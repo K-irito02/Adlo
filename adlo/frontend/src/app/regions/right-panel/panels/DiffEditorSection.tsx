@@ -20,6 +20,7 @@ import { LazyMarkdownPreviewWrapper } from '@features/preview';
 import { resolvePreviewOwner } from '@features/preview/previewExternal';
 import { FilePreviewRenderers } from '../FilePreviewRenderers';
 import { openMarkdownFileLink, openUrlByMethod } from '@features/preview/openByMethod';
+import { useMarkdownEmbedSrc } from '@features/preview/useMarkdownEmbedSrc';
 import { StickyContext } from '../editor-support/stickyContextView';
 import { usePreviewStickyContext, useStickyContext } from '../hooks';
 import { outlineForChangePreview } from '@features/outline';
@@ -216,6 +217,12 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
       },
     }),
     [changePreview?.path, selectedChangePreviewWorkspaceId],
+  );
+
+  // 变更面板 markdown 预览的内嵌资源解析：与文件面板同源（当前变更文件所属工作区）。
+  const resolveEmbedSrc = useMarkdownEmbedSrc(
+    selectedChangePreviewWorkspaceId,
+    changePreview?.path ?? selectedChangePreviewPath,
   );
 
   // 内容区无预览时直接留空（事项1）：不渲染"当前没有检测到文件变更"等空态文字。
@@ -448,6 +455,7 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
             <LazyMarkdownPreviewWrapper
               content={changePreview.currentContent}
               linkHandlers={markdownLinkHandlers}
+              resolveEmbedSrc={resolveEmbedSrc}
             />
             {/* 不渲染落点高亮覆盖层：变更面板无检索模式，大纲导航按设计只定位不闪烁 */}
           </div>

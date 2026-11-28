@@ -371,3 +371,21 @@ export function resolveMarkdownFileLink(
   }
   return toWindowsPath(joinPathSegments(workspaceRoot, resolved));
 }
+
+/**
+ * Markdown 内嵌资源（图片 / 音频 / 视频 / PDF）路径解析：与文件链接共用同一套
+ * 规则（相对当前 md 目录、`/` 工作区根、工作区内绝对路径、`file://`），
+ * 越界或不可解析返回 null。返回工作区内相对路径（正斜杠）。
+ */
+export function resolveMarkdownAssetRelative(
+  workspaceRoot: string,
+  currentRelPath: string,
+  src: string,
+): string | null {
+  const abs = resolveMarkdownFileLink(workspaceRoot, currentRelPath, src);
+  if (!abs) {
+    return null;
+  }
+  const rel = workspaceRelative(workspaceRoot, abs);
+  return rel ? toForwardSlashes(rel) : null;
+}

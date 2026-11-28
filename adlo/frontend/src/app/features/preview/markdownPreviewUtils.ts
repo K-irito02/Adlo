@@ -20,6 +20,50 @@ export interface MarkdownPreviewProps {
   /** 链接点击委托（可选）：不传时 http(s) 链接走外部打开兜底，
    * 文件链接保持静默（调用方必须注入 onOpenFile 才能打开工作区文件）。 */
   linkHandlers?: MarkdownLinkHandlers;
+  /** 内嵌资源来源解析（可选）：接收 Markdown 原始 `src`，返回 WebView 可加载的
+   *  URL；返回 null 时保留原始 `src`。不传时行为与旧版一致。 */
+  resolveEmbedSrc?: MarkdownEmbedSrcResolver;
+}
+
+/** 内嵌资源解析器：图片 / 音频 / 视频 / PDF 共用。 */
+export type MarkdownEmbedSrcResolver = (rawSrc: string) => Promise<string | null>;
+
+export type MarkdownMediaKind = 'image' | 'audio' | 'video' | 'pdf';
+
+const AUDIO_EXTENSIONS = new Set([
+  'mp3',
+  'wav',
+  'ogg',
+  'oga',
+  'm4a',
+  'aac',
+  'flac',
+  'opus',
+  'weba',
+]);
+const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'ogv', 'mov', 'm4v']);
+
+/**
+ * 按扩展名判定内嵌类型。查询串 / 锚点先剥掉（`a.MP4?raw=1#t=3` 仍是 video）；
+ * 无扩展名或未知扩展按图片处理，保持旧行为。
+ */
+export function mediaKindFromSrc(src: string): MarkdownMediaKind {
+  const clean = src.trim().split('#', 1)[0]!.split('?', 1)[0]!;
+  const dot = clean.lastIndexOf('.');
+  if (dot < 0) {
+    return 'image';
+  }
+  const ext = clean.slice(dot + 1).toLowerCase();
+  if (ext === 'pdf') {
+    return 'pdf';
+  }
+  if (AUDIO_EXTENSIONS.has(ext)) {
+    return 'audio';
+  }
+  if (VIDEO_EXTENSIONS.has(ext)) {
+    return 'video';
+  }
+  return 'image';
 }
 
 export interface FrontmatterEntry {
@@ -345,6 +389,30 @@ function createMdInstance(starryEnabled: boolean): MarkdownIt {
       return true;
     }
     return defaultValidateLink(url);
+  };
+
+  // 内嵌资源（图片 / 音频 / 视频 / PDF）：保留原始 src，另写 `data-adl-md-src`，
+  // 由 MarkdownPreview 在渲染后按工作区路径异步解析成可加载 URL。
+  // 不注入解析器时元素仍带原始 src，行为与旧版一致（剪贴板 Markdown 不受影响）。
+  md.renderer.rules.image = (tokens, idx, options, env, self) => {
+    const token = tokens[idx]!;
+    const src = token.attrGet('src') ?? '';
+    const title = token.attrGet('title');
+    const alt = self.renderInlineAsText(token.children ?? [], options, env);
+    const kind = mediaKindFromSrc(src);
+    const srcAttr = escapeHtml(src);
+    const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
+    const dataAttrs = ` data-adl-md-src="${srcAttr}" data-adl-md-kind="${kind}"`;
+    if (kind === 'audio') {
+      return `<audio class="adl-md-audio" controls preload="metadata" src="${srcAttr}"${titleAttr}${dataAttrs}></audio>`;
+    }
+    if (kind === 'video') {
+      return `<video class="adl-md-video" controls preload="metadata" playsinline src="${srcAttr}"${titleAttr}${dataAttrs}></video>`;
+    }
+    if (kind === 'pdf') {
+      return `<div class="adl-md-pdf"${dataAttrs}><a class="adl-md-pdf__fallback" href="${srcAttr}"${titleAttr}>${escapeHtml(alt || src)}</a></div>`;
+    }
+    return `<img class="adl-md-image" src="${srcAttr}" alt="${escapeHtml(alt)}"${titleAttr} loading="lazy" decoding="async"${dataAttrs}>`;
   };
 
   const defaultHeadingOpen =

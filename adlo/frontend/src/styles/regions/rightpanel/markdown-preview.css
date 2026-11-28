@@ -747,6 +747,49 @@
   border: none;
 }
 
+/* 内嵌资源（图片 / 音频 / 视频 / PDF）：PDF 先渲染容器，解析后再注入 iframe。 */
+.adl-markdown-preview .adl-md-image {
+  max-width: 100%;
+  height: auto;
+}
+
+.adl-markdown-preview .adl-md-video {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 12px 0;
+  border-radius: var(--radius-md, 6px);
+  background: var(--surface-raised);
+}
+
+.adl-markdown-preview .adl-md-audio {
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+}
+
+.adl-markdown-preview .adl-md-pdf {
+  margin: 12px 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md, 6px);
+  overflow: hidden;
+  background: var(--surface-raised);
+}
+
+.adl-markdown-preview .adl-md-pdf__fallback {
+  display: inline-block;
+  padding: var(--space-3, 8px) var(--space-4, 12px);
+}
+
+.adl-markdown-preview .adl-md-pdf__frame {
+  display: block;
+  width: 100%;
+  height: 70vh;
+  min-height: 320px;
+  border: 0;
+  background: var(--surface-raised);
+}
+
 @media (max-width: 760px) {
   .adl-markdown-preview {
     padding: var(--space-6) var(--space-5) 18vh;

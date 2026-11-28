@@ -22,6 +22,13 @@ vi.mock('@i18n/useTCopy', () => ({
   }),
 }));
 
+const embedResolver = vi.fn(async () => null);
+let markdownProps: { content?: string; resolveEmbedSrc?: unknown } = {};
+
+vi.mock('@features/preview/useMarkdownEmbedSrc', () => ({
+  useMarkdownEmbedSrc: () => embedResolver,
+}));
+
 vi.mock('@features/preview', () => ({
   LazyPdfPreviewWrapper: ({ data }: { data: ArrayBuffer }) => (
     <div data-testid="pdf-viewer" data-bytes={data.byteLength} />
@@ -29,9 +36,10 @@ vi.mock('@features/preview', () => ({
   LazyDocxPreviewWrapper: () => <div data-testid="docx-viewer" />,
   LazyXlsxPreviewWrapper: () => <div data-testid="xlsx-viewer" />,
   LazyPptxPreviewWrapper: () => <div data-testid="pptx-viewer" />,
-  LazyMarkdownPreviewWrapper: ({ content }: { content: string }) => (
-    <div data-testid="markdown-viewer">{content}</div>
-  ),
+  LazyMarkdownPreviewWrapper: (props: { content: string; resolveEmbedSrc?: unknown }) => {
+    markdownProps = props;
+    return <div data-testid="markdown-viewer">{props.content}</div>;
+  },
   LazyMediaPreviewWrapper: () => null,
   PreviewLoadingGate: () => <div data-testid="loading-gate" />,
   UnsupportedPreviewCard: ({ title }: { title: string }) => (
@@ -232,5 +240,23 @@ describe('FilePreviewRenderers 办公分支', () => {
 
     expect(screen.getByTestId('markdown-viewer')).toBeTruthy();
     expect(screen.getByTestId('files-preview-sticky-context')).toBeTruthy();
+  });
+
+  it('markdown 预览接到工作区感知的内嵌资源解析器', () => {
+    render(
+      <FilePreviewRenderers
+        editorSurfaceRef={noopRef}
+        fileCategory="markdown"
+        fileContent={'![shot](./docs/assets/screenshots/main-zh-CN.png)'}
+        fileMedia={null}
+        filePath="docs/readme.md"
+        workspaceId="ws"
+        fileMediaLoading={false}
+        theme="dark"
+      />,
+    );
+
+    expect(screen.getByTestId('markdown-viewer')).toBeTruthy();
+    expect(markdownProps.resolveEmbedSrc).toBe(embedResolver);
   });
 });

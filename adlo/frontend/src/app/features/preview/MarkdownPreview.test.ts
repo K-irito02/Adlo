@@ -56,6 +56,39 @@ describe('MarkdownPreview', () => {
     expect(html).toContain('<a href="http://example.com/a">');
   });
 
+  it('marks relative image sources for workspace resolution', () => {
+    const html = renderMarkdownPreviewHtml('![shot](./docs/assets/screenshots/main-zh-CN.png)');
+    expect(html).toContain('data-adl-md-src="./docs/assets/screenshots/main-zh-CN.png"');
+    expect(html).toContain('data-adl-md-kind="image"');
+    expect(html).toContain('class="adl-md-image"');
+  });
+
+  it('renders audio, video and pdf embeds by file extension', () => {
+    const audio = renderMarkdownPreviewHtml('![clip](./media/voice.mp3)');
+    expect(audio).toContain('<audio');
+    expect(audio).toContain('data-adl-md-kind="audio"');
+
+    const video = renderMarkdownPreviewHtml('![clip](./media/demo.mp4)');
+    expect(video).toContain('<video');
+    expect(video).toContain('data-adl-md-kind="video"');
+
+    const pdf = renderMarkdownPreviewHtml('![spec](./media/spec.pdf)');
+    expect(pdf).toContain('data-adl-md-kind="pdf"');
+    expect(pdf).toContain('class="adl-md-pdf"');
+  });
+
+  it('ignores query strings and fragments when detecting the embed kind', () => {
+    const html = renderMarkdownPreviewHtml('![clip](./media/demo.MP4?raw=1#t=3)');
+    expect(html).toContain('data-adl-md-kind="video"');
+  });
+
+  it('keeps remote images as plain image embeds', () => {
+    const html = renderMarkdownPreviewHtml('![remote](https://example.com/a.png)');
+    expect(html).toContain('<img');
+    expect(html).toContain('data-adl-md-kind="image"');
+    expect(html).toContain('src="https://example.com/a.png"');
+  });
+
   it('renders leading frontmatter as a generic property table', () => {
     const content = [
       '---',

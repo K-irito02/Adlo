@@ -1,10 +1,10 @@
-import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { MarkdownPreviewProps } from './markdownPreviewUtils';
 import { slugify, useMarkdownPreviewHtml } from './markdownPreviewUtils';
 import { ensureMarkdownThemeCss, useResolvedMarkdownTheme } from './markdownTheme';
 import DOMPurify from 'dompurify';
 
-export function MarkdownPreview({ content, linkHandlers }: MarkdownPreviewProps) {
+export function MarkdownPreview({ content, linkHandlers, resolveEmbedSrc }: MarkdownPreviewProps) {
   const mdTheme = useResolvedMarkdownTheme();
   const html = useMarkdownPreviewHtml(content);
   // DOMPurify 默认会剥掉 `file:` 协议的 href（见 sanitize 处的 ALLOWED_URI_REGEXP）：
@@ -29,6 +29,47 @@ export function MarkdownPreview({ content, linkHandlers }: MarkdownPreviewProps)
   useLayoutEffect(() => {
     ensureMarkdownThemeCss();
   }, []);
+
+  // 内嵌资源解析：正文由 innerHTML 注入，图片/音视频/PDF 的 src 需要按当前
+  // 工作区路径换成可加载 URL（/workspace/media）。每次 HTML 重写后重跑；
+  // 未注入解析器时保持原始 src（旧行为）。
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || !resolveEmbedSrc) {
+      return undefined;
+    }
+    let cancelled = false;
+    const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-adl-md-src]'));
+    for (const node of nodes) {
+      const raw = node.dataset.adlMdSrc;
+      if (!raw || node.dataset.adlMdResolved === '1') {
+        continue;
+      }
+      node.dataset.adlMdResolved = '1';
+      void (async () => {
+        try {
+          const url = await resolveEmbedSrc(raw);
+          if (cancelled || !url || !node.isConnected) {
+            return;
+          }
+          if (node.dataset.adlMdKind === 'pdf') {
+            const frame = document.createElement('iframe');
+            frame.className = 'adl-md-pdf__frame';
+            frame.title = raw;
+            frame.setAttribute('src', url);
+            node.replaceChildren(frame);
+            return;
+          }
+          node.setAttribute('src', url);
+        } catch (error) {
+          console.warn('[markdown-preview] embed source resolution failed:', error);
+        }
+      })();
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [sanitizedHtml, resolveEmbedSrc]);
 
   // 点击委托：预览正文由 dangerouslySetInnerHTML 生成，无法在 JSX 上挂 onClick，
   // 故在容器上统一代理。凡命中 <a href> 一律 preventDefault——宿主 WebView 绝不能

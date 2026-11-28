@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { render, fireEvent, waitFor } from '@testing-library/react';
 import DOMPurify from 'dompurify';
 import { MarkdownPreview } from '../MarkdownPreview';
 
@@ -126,5 +126,57 @@ describe('MarkdownPreview link delegation', () => {
     expect(openExternal).toHaveBeenCalledTimes(3);
     expect(onOpenFile).not.toHaveBeenCalled();
     delete (window as unknown as { digitalLife?: unknown }).digitalLife;
+  });
+});
+
+describe('MarkdownPreview embedded media resolution', () => {
+  const mediaUrl = (raw: string) =>
+    `http://127.0.0.1:1/workspace/media?path=${encodeURIComponent(raw)}&v=1`;
+
+  it('resolves relative image sources through the provided resolver', async () => {
+    const resolveEmbedSrc = vi.fn(async (raw: string) => mediaUrl(raw));
+    const { container } = render(
+      <MarkdownPreview
+        content={'![shot](./docs/assets/screenshots/main-zh-CN.png)'}
+        resolveEmbedSrc={resolveEmbedSrc}
+      />,
+    );
+    await waitFor(() => {
+      expect(container.querySelector('img')?.getAttribute('src')).toBe(
+        mediaUrl('./docs/assets/screenshots/main-zh-CN.png'),
+      );
+    });
+    expect(resolveEmbedSrc).toHaveBeenCalledWith('./docs/assets/screenshots/main-zh-CN.png');
+  });
+
+  it('resolves audio and video embeds', async () => {
+    const resolveEmbedSrc = vi.fn(async (raw: string) => mediaUrl(raw));
+    const { container } = render(
+      <MarkdownPreview
+        content={'![voice](./m/voice.mp3)\n\n![clip](./m/demo.mp4)'}
+        resolveEmbedSrc={resolveEmbedSrc}
+      />,
+    );
+    await waitFor(() => {
+      expect(container.querySelector('audio')?.getAttribute('src')).toBe(mediaUrl('./m/voice.mp3'));
+      expect(container.querySelector('video')?.getAttribute('src')).toBe(mediaUrl('./m/demo.mp4'));
+    });
+  });
+
+  it('injects an iframe for pdf embeds', async () => {
+    const resolveEmbedSrc = vi.fn(async (raw: string) => mediaUrl(raw));
+    const { container } = render(
+      <MarkdownPreview content={'![spec](./m/spec.pdf)'} resolveEmbedSrc={resolveEmbedSrc} />,
+    );
+    await waitFor(() => {
+      expect(container.querySelector('.adl-md-pdf iframe')?.getAttribute('src')).toBe(
+        mediaUrl('./m/spec.pdf'),
+      );
+    });
+  });
+
+  it('leaves raw sources untouched without a resolver', () => {
+    const { container } = render(<MarkdownPreview content={'![shot](./a.png)'} />);
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('./a.png');
   });
 });

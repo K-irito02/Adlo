@@ -11,6 +11,7 @@ import {
   buildPreviewCacheKey,
 } from '@features/preview';
 import { openMarkdownFileLink, openUrlByMethod } from '@features/preview/openByMethod';
+import { useMarkdownEmbedSrc } from '@features/preview/useMarkdownEmbedSrc';
 import { RevealHighlightLayers } from '@components/RevealHighlight';
 import { HeavyPreviewGate } from './HeavyPreviewGate';
 import { formatBytes } from '@root/design-system/html';
@@ -332,6 +333,8 @@ const FilePreviewRenderers = React.memo(function FilePreviewRenderers({
   stickyContextModel,
 }: FilePreviewRenderersProps) {
   const { t } = useTCopy();
+  // Markdown 内嵌资源（图片/音频/视频/PDF）解析：按当前文件所属工作区与路径。
+  const resolveEmbedSrc = useMarkdownEmbedSrc(workspaceId, filePath);
 
   // 加载宽限：读取阶段与 chunk/渲染阶段共享同一个 150ms 宽限窗口，
   // 避免“读取扫光 → 空白 → 渲染扫光”的二次闪烁。
@@ -430,6 +433,7 @@ const FilePreviewRenderers = React.memo(function FilePreviewRenderers({
         <LazyMarkdownPreviewWrapper
           content={fileContent ?? ''}
           linkHandlers={markdownLinkHandlers}
+          resolveEmbedSrc={resolveEmbedSrc}
         />
         {/* 检索跳转落点高亮：视口夹层裁剪溢出，高亮条铺满预览面并与左右边缘贴合 */}
         <RevealHighlightLayers />

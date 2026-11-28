@@ -47,6 +47,7 @@ import {
   openFileByMethod,
   openMarkdownFileLink,
   openUrlByMethod,
+  resolveMarkdownAssetRelative,
   resolveLinkWorkspace,
   resolveMarkdownFileLink,
   resolveOwningWorkspace,
@@ -235,6 +236,34 @@ describe('resolveMarkdownFileLink', () => {
   });
   it('rejects protocol-relative network URLs instead of resolving them as files', () => {
     expect(resolveMarkdownFileLink('C:\\ws', 'a.md', '//cdn.example.com/x.md')).toBeNull();
+  });
+});
+
+describe('resolveMarkdownAssetRelative', () => {
+  it('resolves a relative asset against the markdown file directory', () => {
+    expect(resolveMarkdownAssetRelative('C:\\ws', 'docs/guide/intro.md', '../assets/a.png')).toBe(
+      'docs/assets/a.png',
+    );
+  });
+
+  it('treats a leading slash as workspace-root relative', () => {
+    expect(resolveMarkdownAssetRelative('C:\\ws', 'docs/a.md', '/docs/assets/a.png')).toBe(
+      'docs/assets/a.png',
+    );
+  });
+
+  it('accepts absolute and file:// paths inside the workspace', () => {
+    expect(resolveMarkdownAssetRelative('C:\\ws', 'a.md', 'C:\\ws\\docs\\a.png')).toBe(
+      'docs/a.png',
+    );
+    expect(resolveMarkdownAssetRelative('C:\\ws', 'a.md', 'file:///C:/ws/docs/a.png')).toBe(
+      'docs/a.png',
+    );
+  });
+
+  it('returns null for paths outside the workspace', () => {
+    expect(resolveMarkdownAssetRelative('C:\\ws', 'a.md', '../../outside.png')).toBeNull();
+    expect(resolveMarkdownAssetRelative('C:\\ws', 'a.md', 'D:/other/a.png')).toBeNull();
   });
 });
 
