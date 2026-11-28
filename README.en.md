@@ -1,0 +1,94 @@
+# Adlo · 安洛
+
+[中文](./README.md) | English
+
+A Windows desktop workbench that brings workspaces, editor, terminal, and a built-in browser into a single window.
+
+[Download latest](https://github.com/K-irito02/Adlo/releases/latest) · [Gitee releases](https://gitee.com/K_irito/Adlo/releases) · [Issues](https://github.com/K-irito02/Adlo/issues)
+
+![Adlo main window](./docs/assets/screenshots/main-en-US.png)
+
+## What it is
+
+Adlo (安洛) is a local desktop workbench built with Rust + Tauri 2.x. After opening a workspace, you can browse the file tree, edit code, run terminal commands, use the built-in browser, and review Git changes in one interface.
+
+## Highlights
+
+### Workspace and editor
+
+- Multiple workspaces, file tree, and outline parsing
+- File search with paged results, ignore rules, and workspace binding
+- CodeMirror editor, file preview, and diff view (inline / side-by-side)
+- Save flow: Ctrl+S, idle autosave, and external change guards
+
+### Terminal
+
+- Multi-session PTY powered by xterm.js
+- Multiple panes per terminal tab, even / free layouts, ratio and pixel dragging
+- Persisted layouts and annotations
+
+### Built-in browser
+
+- WebView / iframe dual mode
+- Tabs, bookmarks, history, and downloads
+- Site metadata cache
+
+### Git
+
+- Change inspection, patch preview / apply / rollback
+- Snapshots and worktree switching
+
+### System and storage
+
+- Clipboard history, system monitor, OS credential store
+- Unified data root, startup migration, storage group in settings
+- Chinese and English UI, light and dark themes
+
+## Download and install
+
+- Requires Windows x64
+- Installer: NSIS (.exe), signed; SHA-256 checksums published with each release
+- App data directory: `%APPDATA%\com.adlo.app`
+- First launch runs environment preparation (Node / Git / Bash detection) and needs network access; mirrors can be configured in settings
+
+Linux and macOS are not supported yet.
+
+## Quick start (development)
+
+Requirements: Node.js 24.15+, pnpm 11.x+, Rust 1.85+
+
+| Mode | Command (run in `adlo/`) | Description |
+| --- | --- | --- |
+| Tauri desktop | `pnpm run dev:tauri` | Production-grade desktop app |
+| Browser preview | `pnpm run dev:browser` | Fast iteration in the browser |
+| Both | `pnpm run dev:both` | Cross-surface consistency checks |
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Desktop shell | Tauri 2.x |
+| Backend | Rust + tokio + rusqlite |
+| Frontend | React 19 + Vite + Zustand + TypeScript |
+
+## Repository layout
+
+| Directory | Purpose |
+| --- | --- |
+| [adlo/](./adlo/) | Implementation workspace: Rust + Tauri 2.x desktop app |
+| [docs/](./docs/) | Architecture, development constraints, knowledge base |
+| [docs/analysis/adlo/](./docs/analysis/adlo/) | Source map for Adlo (progressive index) |
+| `references/` | External reference sources (fetched locally, not tracked) |
+
+## Documentation
+
+- [AGENTS.md](./AGENTS.md) — Governance and coding standards
+- [CONTRIBUTING.md](./CONTRIBUTING.md) — Contribution guide
+- [GLOSSARY.md](./GLOSSARY.md) — Domain glossary
+- [CONTEXT.md](./CONTEXT.md) — Architecture and implementation notes
+- [adlo/README.md](./adlo/README.md) — Implementation workspace quick start
+- [docs/knowledge-base/README.md](./docs/knowledge-base/README.md) — Lessons learned index
+
+## License
+
+[MIT](./LICENSE) © 2026 K-irito02
