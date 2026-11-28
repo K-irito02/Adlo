@@ -4,7 +4,8 @@
 
 把工作区、编辑器、终端与内置浏览器收进同一个窗口的 Windows 桌面工作台。
 
-[下载最新版本](https://github.com/K-irito02/Adlo/releases/latest) · [Gitee 发布页](https://gitee.com/K_irito/Adlo/releases) · [问题反馈](https://github.com/K-irito02/Adlo/issues)
+GitHub：[发布页](https://github.com/K-irito02/Adlo/releases/latest) · [问题反馈](https://github.com/K-irito02/Adlo/issues)  
+Gitee：[发布页](https://gitee.com/K_irito/Adlo/releases) · [问题反馈](https://gitee.com/K_irito/Adlo/issues)
 
 ![Adlo 主界面](./docs/assets/screenshots/main-zh-CN.png)
 

@@ -4,7 +4,8 @@
 
 A Windows desktop workbench that brings workspaces, editor, terminal, and a built-in browser into a single window.
 
-[Download latest](https://github.com/K-irito02/Adlo/releases/latest) · [Gitee releases](https://gitee.com/K_irito/Adlo/releases) · [Issues](https://github.com/K-irito02/Adlo/issues)
+GitHub: [Releases](https://github.com/K-irito02/Adlo/releases/latest) · [Issues](https://github.com/K-irito02/Adlo/issues)  
+Gitee: [Releases](https://gitee.com/K_irito/Adlo/releases) · [Issues](https://gitee.com/K_irito/Adlo/issues)
 
 ![Adlo main window](./docs/assets/screenshots/main-en-US.png)
 
