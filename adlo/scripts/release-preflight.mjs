@@ -1,28 +1,32 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { existsSync, statfsSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { planArchivePath } from "./release/local-package.mjs";
 import {
   collectPreflight,
+  decodeUpdaterPubkey,
   inspectVersions,
   resolveArchiveRoot,
+  resolvePasswordConflict,
   resolveSigningConfig,
 } from "./release/preflight.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ADLO_ROOT = resolve(HERE, "..");
 const REPO_ROOT = resolve(ADLO_ROOT, "..");
+const TAURI_CONF = join(ADLO_ROOT, "src-tauri", "tauri.conf.json");
 
-function git(args) {
-  const result = spawnSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" });
+function git(args, options = {}) {
+  const result = spawnSync("git", args, { cwd: REPO_ROOT, encoding: "utf8", ...options });
   return result.status === 0 ? result.stdout.trim() : null;
 }
 
+/** 只读 HKCU：进程环境可能是旧 shell 继承下来的值，不能拿来代表用户设置。 */
 function userEnvironment(name) {
-  if (process.env[name]) return process.env[name];
   const result = spawnSync(
     "powershell",
     ["-NoProfile", "-Command", `[Environment]::GetEnvironmentVariable('${name}','User')`],
@@ -66,19 +70,131 @@ function inspectArchive(version, sha) {
   return { exists: existsSync(archiveDir), oldArtifacts, archiveDir };
 }
 
+function inspectTag(version) {
+  const name = `v${version}`;
+  const head = git(["rev-parse", "HEAD"]);
+  if (!version || !head) return null;
+  return {
+    name,
+    head,
+    local: git(["rev-list", "-n", "1", name]),
+    origin: remoteTagSha("origin", name),
+    gitee: remoteTagSha("gitee", name),
+  };
+}
+
+/** 读取远程 tag 指向的 commit；网络失败时返回 null，调用方按警告输出。 */
+function remoteTagSha(remote, tag) {
+  const result = spawnSync("git", ["ls-remote", "--tags", remote, `refs/tags/${tag}`], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+  if (result.status !== 0) return null;
+  const lines = result.stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const shaFor = (suffix) => {
+    const line = lines.find((candidate) => candidate.endsWith(`refs/tags/${tag}${suffix}`));
+    return line ? line.split(/\s+/)[0] : null;
+  };
+  // annotated tag 的 peeled 行（`^{}`）才是提交，优先用它。
+  return shaFor("^{}") ?? shaFor("");
+}
+
+function inspectUpdaterPubkey() {
+  try {
+    const pubkey = JSON.parse(readFileSync(TAURI_CONF, "utf8")).plugins?.updater?.pubkey;
+    if (!pubkey) return { ok: false, keyId: null, error: "plugins.updater.pubkey is missing" };
+    return decodeUpdaterPubkey(pubkey);
+  } catch (error) {
+    return { ok: false, keyId: null, error: `tauri.conf.json unreadable: ${error.message}` };
+  }
+}
+
+/** 签名 key 路径：内容注入写临时 key 文件，显式路径优先，最后回落到用户默认 key。 */
+function signingKeyPath(workDir) {
+  if (process.env.TAURI_SIGNING_PRIVATE_KEY) {
+    const keyPath = join(workDir, "adlo.key");
+    writeFileSync(keyPath, process.env.TAURI_SIGNING_PRIVATE_KEY);
+    return keyPath;
+  }
+  if (process.env.TAURI_SIGNING_PRIVATE_KEY_PATH) {
+    return process.env.TAURI_SIGNING_PRIVATE_KEY_PATH;
+  }
+  return process.env.USERPROFILE ? join(process.env.USERPROFILE, ".tauri", "adlo.key") : null;
+}
+
+function firstLine(text) {
+  const line =
+    String(text ?? "")
+      .split(/\r?\n/)
+      .find((candidate) => candidate.trim() !== "") ?? "";
+  return line.trim().slice(0, 200);
+}
+
+/** 用真实密钥试签一段文本，让密码错误或 key 损坏在构建前暴露。 */
+function testSign(keyPath, password) {
+  if (!keyPath || !existsSync(keyPath)) {
+    // 不打印路径：路径可能来自环境变量的敏感注入。
+    return { ok: false, error: "signing key file not found" };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "adl-preflight-sign-"));
+  try {
+    const messagePath = join(dir, "message.txt");
+    writeFileSync(messagePath, `adlo preflight ${new Date().toISOString()}\n`, "utf8");
+    const result = spawnSync("cargo", ["tauri", "signer", "sign", "-f", keyPath, messagePath], {
+      cwd: ADLO_ROOT,
+      env: { ...process.env, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password ?? "" },
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    if (result.status === 0) return { ok: true, error: null };
+    const detail =
+      firstLine(result.stderr) ||
+      firstLine(result.stdout) ||
+      result.error?.message ||
+      `signer exited with code ${result.status}`;
+    return { ok: false, error: detail.slice(0, 200) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function main() {
   const versions = inspectVersions(REPO_ROOT);
+  const password = resolvePasswordConflict(
+    process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? "",
+    userEnvironment("TAURI_SIGNING_PRIVATE_KEY_PASSWORD"),
+  );
   const signing = resolveSigningConfig(
-    {
-      ...process.env,
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: userEnvironment("TAURI_SIGNING_PRIVATE_KEY_PASSWORD"),
-    },
+    { ...process.env, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password.password ?? "" },
     process.env.USERPROFILE,
   );
   const gitState = inspectGit();
   const disk = inspectDisk();
   const archive = inspectArchive(versions.versions.tauri, gitState.head);
-  const report = collectPreflight({ versions, signing, git: gitState, disk, archive });
+
+  const workDir = mkdtempSync(join(tmpdir(), "adl-preflight-key-"));
+  let report;
+  try {
+    report = collectPreflight({
+      versions,
+      signing: {
+        ...signing,
+        pubkey: inspectUpdaterPubkey(),
+        testSign: testSign(signingKeyPath(workDir), password.password),
+        passwordConflict: password.conflict,
+      },
+      git: gitState,
+      disk,
+      archive,
+      tag: inspectTag(versions.versions.tauri),
+    });
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
   console.log(JSON.stringify(report, null, 2));
   if (!report.ok) process.exit(1);
 }

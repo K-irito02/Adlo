@@ -52,12 +52,66 @@ export function resolveSigningConfig(env, userProfile) {
   };
 }
 
-export function collectPreflight({ versions, signing, git, disk, archive }) {
+/**
+ * 把更新器公钥按 base64 解出 UTF-8 文本，校验其中确实有 minisign 的 `RW…` 公钥行。
+ * 双重 base64 编码是最常见的配置事故：解码一次只会得到一段 base64 文本，没有 RW 行。
+ */
+export function decodeUpdaterPubkey(pubkey) {
+  if (typeof pubkey !== "string" || pubkey.trim() === "") {
+    return { ok: false, keyId: null, error: "pubkey is empty" };
+  }
+  const compact = pubkey.replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(compact)) {
+    return { ok: false, keyId: null, error: "pubkey is not valid base64" };
+  }
+  const text = Buffer.from(compact, "base64").toString("utf8");
+  if (!/^RW/m.test(text)) {
+    return {
+      ok: false,
+      keyId: null,
+      error: "decoded pubkey has no RW minisign key line (double base64 encoding?)",
+    };
+  }
+  // 注释行里 key id 的写法不完全统一，正则放宽到「key 后面跟一段字母数字」。
+  const match = /untrusted comment:[^\n]*?key:?\s*([0-9A-Za-z]+)/i.exec(text);
+  return { ok: true, keyId: match ? match[1] : null, error: null };
+}
+
+/**
+ * 进程环境与 HKCU 里的签名密码可能不一致（`setx` 之后旧 shell 仍带着旧值）。
+ * 冲突时以用户环境变量为准并标记冲突，交由调用方在前置校验里阻断。
+ */
+export function resolvePasswordConflict(envPassword, userPassword) {
+  const envValue = typeof envPassword === "string" && envPassword !== "" ? envPassword : null;
+  const userValue = typeof userPassword === "string" && userPassword !== "" ? userPassword : null;
+  if (envValue && userValue) {
+    if (envValue === userValue) {
+      return { password: envValue, source: "process-env", conflict: false };
+    }
+    return { password: userValue, source: "user-env", conflict: true };
+  }
+  if (envValue) return { password: envValue, source: "process-env", conflict: false };
+  if (userValue) return { password: userValue, source: "user-env", conflict: false };
+  return { password: null, source: "missing", conflict: false };
+}
+
+export function collectPreflight({ versions, signing, git, disk, archive, tag }) {
   const blockers = [];
   const warnings = [];
   if (!versions.ok) blockers.push(`version check failed: ${versions.errors.join("; ")}`);
   if (!signing.keyConfigured) blockers.push("signing private key is not configured");
   if (!signing.passwordConfigured) blockers.push("signing password is not configured");
+  if (signing.pubkey && !signing.pubkey.ok) {
+    blockers.push(`updater pubkey invalid: ${signing.pubkey.error}`);
+  }
+  if (signing.testSign && !signing.testSign.ok) {
+    blockers.push(`signing test failed: ${signing.testSign.error}`);
+  }
+  if (signing.passwordConflict) {
+    blockers.push(
+      "TAURI_SIGNING_PRIVATE_KEY_PASSWORD differs between process env and HKCU (stale shell env likely)",
+    );
+  }
   if (!git.branch || git.branch === "HEAD") blockers.push("Git branch is detached or missing");
   if (git.dirty) blockers.push("working tree is dirty");
   if (!git.remotes?.origin) blockers.push("missing origin remote");
@@ -69,6 +123,24 @@ export function collectPreflight({ versions, signing, git, disk, archive }) {
   if (archive.oldArtifacts > 0) {
     warnings.push(`${archive.oldArtifacts} old artifact(s) will be backed up before local build`);
   }
+  if (tag) {
+    if (tag.local && tag.local !== tag.head) {
+      // 发布后 HEAD 领先 tag 属正常状态；发布命令会硬校验，这里只提示。
+      warnings.push(
+        `local tag ${tag.name} points to ${tag.local}, expected HEAD ${tag.head} ` +
+          `(fix: git tag -f ${tag.name} ${tag.head})`,
+      );
+    }
+    for (const remote of ["origin", "gitee"]) {
+      const sha = tag[remote];
+      if (sha && sha !== tag.head) {
+        warnings.push(`remote tag ${tag.name} on ${remote} points to ${sha}`);
+      }
+    }
+    if (!tag.local && !tag.origin && !tag.gitee) {
+      warnings.push(`tag ${tag.name} does not exist yet`);
+    }
+  }
   return {
     ok: blockers.length === 0,
     blockers,
@@ -78,6 +150,7 @@ export function collectPreflight({ versions, signing, git, disk, archive }) {
     git,
     disk,
     archive,
+    tag: tag ?? null,
   };
 }
 

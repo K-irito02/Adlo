@@ -173,6 +173,11 @@ export function startLogged({ name, commandText, cwd = process.cwd(), root, forc
   return { ...paths, pid: child.pid };
 }
 
+function logExcerpt(logPath, tail) {
+  const text = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
+  return text.trim() === "" ? "(log is empty)" : tailText(text, tail);
+}
+
 export async function waitLogged({ name, root, tail = 80, timeoutMs = DEFAULT_TIMEOUT_MS }) {
   const paths = buildPaths(root, name);
   const meta = readJson(paths.metaPath);
@@ -183,10 +188,15 @@ export async function waitLogged({ name, root, tail = 80, timeoutMs = DEFAULT_TI
   let result = readJson(paths.resultPath);
   while (!result) {
     if (!isPidAlive(meta.workerPid)) {
-      throw new Error(`logged job ${name} stopped without a result file`);
+      throw new Error(
+        `logged job ${name} stopped without a result file; log=${paths.logPath}\n` +
+          logExcerpt(paths.logPath, tail),
+      );
     }
     if (Date.now() >= deadline) {
-      throw new Error(`timed out waiting for ${name}; log=${paths.logPath}`);
+      throw new Error(
+        `timed out waiting for ${name}; log=${paths.logPath}\n` + logExcerpt(paths.logPath, tail),
+      );
     }
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
     result = readJson(paths.resultPath);

@@ -329,6 +329,8 @@ pnpm run check:rust:changed                # Rust 受影响 crate
 | 工程基线           | `.husky/pre-push`、`adlo/src-tauri/capabilities/*.json`、`adlo/src-tauri/tauri.conf.json`、`adlo/.cargo/config.toml`、`adlo/clippy.toml`、`adlo/rustfmt.toml`、根 `.editorconfig` | 门禁命令 / Command 登记与通配 / CSP 与 `withGlobalTauri` / 构建基线；未触及表态无需 |
 | 本技能归档         | `docs/root-cause-to-close/YYYY-MM/README.md`                                                                                                                                      | 追加 `progress-...md` 链接（最新在最后）；用过 brainstorming 则确认设计文档已索引   |
 
+**领域模型判定顺序：** 判定「领域模型无需」前，先列出本次变更引入的新名词 / 概念（功能名、UI 概念、协议名），逐个判定是否需要 GLOSSARY 术语或 ADR；「无新术语」必须附候选清单与理由。
+
 UI 引入可复用模式或修正规范时，提取标准并更新 `docs/design-system/` 与对应手册。用户可感知行为 / 术语变化时同步 `GLOSSARY.md` 与 `docs/adr/`；只改代码不改领域模型，视为 P5 未完成。
 
 **Exit criteria：** 十类文档逐项表态，更新文件已列出，三目录哈希一致，索引已登记。完成后直接进 P6（结算性工作，无需再批）。

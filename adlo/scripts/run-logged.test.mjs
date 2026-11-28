@@ -164,3 +164,42 @@ test("detached start can be awaited and returns the child exit code", async () =
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("reports the log tail when a worker exits without a result file", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-logged-dead-"));
+  try {
+    writeFileSync(
+      join(dir, "dead.meta.json"),
+      JSON.stringify({ name: "dead", root: dir, workerPid: 999_999 }),
+    );
+    writeFileSync(join(dir, "dead.log"), "line one\nline two\nfailed here\n");
+    await assert.rejects(
+      () => waitLogged({ name: "dead", root: dir, tail: 2, timeoutMs: 5_000 }),
+      (error) => {
+        assert.match(error.message, /stopped without a result file/);
+        assert.match(error.message, /log=.*dead\.log/);
+        assert.match(error.message, /line two\nfailed here/);
+        return true;
+      },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("marks an empty log when a worker exits without a result file", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-logged-dead-empty-"));
+  try {
+    writeFileSync(
+      join(dir, "dead.meta.json"),
+      JSON.stringify({ name: "dead", root: dir, workerPid: 999_999 }),
+    );
+    writeFileSync(join(dir, "dead.log"), "");
+    await assert.rejects(
+      () => waitLogged({ name: "dead", root: dir, timeoutMs: 5_000 }),
+      /\(log is empty\)/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

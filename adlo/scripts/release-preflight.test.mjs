@@ -5,7 +5,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { collectPreflight, inspectVersions, resolveSigningConfig } from "./release/preflight.mjs";
+import {
+  collectPreflight,
+  decodeUpdaterPubkey,
+  inspectVersions,
+  resolvePasswordConflict,
+  resolveSigningConfig,
+} from "./release/preflight.mjs";
 
 function write(path, content) {
   mkdirSync(dirname(path), { recursive: true });
@@ -128,4 +134,104 @@ test("blocks dirty trees, missing signatures, low disk, archive collisions and m
       fragment,
     );
   }
+});
+
+test("decodes the updater pubkey and extracts the minisign key id", () => {
+  const comment = "untrusted comment: minisign public key: 2C3A2F1D0B7C0E9F";
+  const pubkey = Buffer.from(
+    `${comment}\nRWQfMMk9AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n`,
+  ).toString("base64");
+  assert.deepEqual(decodeUpdaterPubkey(pubkey), {
+    ok: true,
+    keyId: "2C3A2F1D0B7C0E9F",
+    error: null,
+  });
+});
+
+test("rejects double base64, non-base64 and RW-less updater pubkeys", () => {
+  const valid = Buffer.from("untrusted comment: minisign public key: ABC\nRWQabc\n").toString(
+    "base64",
+  );
+  const doubled = decodeUpdaterPubkey(Buffer.from(valid).toString("base64"));
+  assert.equal(doubled.ok, false);
+  assert.equal(doubled.keyId, null);
+  assert.match(doubled.error, /RW/);
+
+  const notBase64 = decodeUpdaterPubkey("this is not base64!!");
+  assert.equal(notBase64.ok, false);
+  assert.match(notBase64.error, /base64/);
+
+  const noKeyLine = decodeUpdaterPubkey(Buffer.from("plain text, no key line").toString("base64"));
+  assert.equal(noKeyLine.ok, false);
+});
+
+test("resolves signing password conflicts without trimming", () => {
+  assert.deepEqual(resolvePasswordConflict("old", "new"), {
+    password: "new",
+    source: "user-env",
+    conflict: true,
+  });
+  assert.deepEqual(resolvePasswordConflict("only-env", ""), {
+    password: "only-env",
+    source: "process-env",
+    conflict: false,
+  });
+  assert.deepEqual(resolvePasswordConflict("", "only-user"), {
+    password: "only-user",
+    source: "user-env",
+    conflict: false,
+  });
+  assert.deepEqual(resolvePasswordConflict("", ""), {
+    password: null,
+    source: "missing",
+    conflict: false,
+  });
+
+  // 密码可能含空格，不能 trim。
+  assert.equal(resolvePasswordConflict(" padded ", undefined).password, " padded ");
+  assert.deepEqual(resolvePasswordConflict("same", "same"), {
+    password: "same",
+    source: "process-env",
+    conflict: false,
+  });
+});
+
+test("flags tag drift: local/remote mismatches and missing tag warn", () => {
+  const local = cleanInput();
+  local.tag = {
+    name: "v1.0.0",
+    head: "abc1234",
+    local: "def5678",
+    origin: "abc1234",
+    gitee: "abc1234",
+  };
+  const localResult = collectPreflight(local);
+  assert.equal(localResult.ok, true);
+  assert.ok(
+    localResult.warnings.some((warning) => warning.includes("local tag v1.0.0 points to def5678")),
+  );
+
+  const remote = cleanInput();
+  remote.tag = {
+    name: "v1.0.0",
+    head: "abc1234",
+    local: "abc1234",
+    origin: "def5678",
+    gitee: "abc1234",
+  };
+  const remoteResult = collectPreflight(remote);
+  assert.equal(remoteResult.ok, true);
+  assert.ok(
+    remoteResult.warnings.some((warning) =>
+      warning.includes("remote tag v1.0.0 on origin points to def5678"),
+    ),
+  );
+
+  const missing = cleanInput();
+  missing.tag = { name: "v1.0.0", head: "abc1234", local: null, origin: null, gitee: null };
+  const missingResult = collectPreflight(missing);
+  assert.equal(missingResult.ok, true);
+  assert.ok(
+    missingResult.warnings.some((warning) => warning.includes("tag v1.0.0 does not exist yet")),
+  );
 });

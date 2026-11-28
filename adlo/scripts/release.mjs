@@ -89,13 +89,18 @@ function resolveGiteeToken() {
   if (process.env.GITEE_TOKEN) {
     return process.env.GITEE_TOKEN;
   }
+  const token = userEnvironment("GITEE_TOKEN").trim();
+  return token || null;
+}
+
+/** 只读 HKCU；进程环境可能是旧 shell 继承下来的值。 */
+function userEnvironment(name) {
   const probe = spawnSync(
     "powershell",
-    ["-NoProfile", "-Command", "[Environment]::GetEnvironmentVariable('GITEE_TOKEN','User')"],
+    ["-NoProfile", "-Command", `[Environment]::GetEnvironmentVariable('${name}','User')`],
     { encoding: "utf8" },
   );
-  const token = (probe.stdout ?? "").trim();
-  return token || null;
+  return (probe.stdout ?? "").replace(/\r?\n$/, "");
 }
 
 function replaceVersion(file, pattern, version, kind) {
@@ -134,22 +139,18 @@ function bump(version) {
   log(`version bumped to ${version} in tauri.conf / 2 x package.json`);
 }
 
-/** 签名密码：环境变量优先，其次当前用户注册表（`setx` 之后老进程看不到）。 */
+/** 签名密码：env 与 HKCU 都读；两者不一致说明 shell 里是旧值，构建到最后才会报 Wrong password。 */
 function resolveSigningPassword() {
-  if (process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD) {
-    return process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD;
+  const envPassword = process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || "";
+  const userPassword = userEnvironment("TAURI_SIGNING_PRIVATE_KEY_PASSWORD");
+  if (envPassword && userPassword && envPassword !== userPassword) {
+    fail(
+      "TAURI_SIGNING_PRIVATE_KEY_PASSWORD differs between process env and HKCU; " +
+        "a stale shell env is likely. Re-run in a fresh shell or set the env var to the HKCU value.",
+    );
   }
-  const probe = spawnSync(
-    "powershell",
-    [
-      "-NoProfile",
-      "-Command",
-      "[Environment]::GetEnvironmentVariable('TAURI_SIGNING_PRIVATE_KEY_PASSWORD','User')",
-    ],
-    { encoding: "utf8" },
-  );
   // 只去掉行尾换行：密码本身可能含空格，不能用 trim。
-  return (probe.stdout ?? "").replace(/\r?\n$/, "") || null;
+  return envPassword || userPassword || null;
 }
 
 function build() {
@@ -274,6 +275,73 @@ function gh(args) {
   run("gh", args, { cwd: REPO_ROOT });
 }
 
+function gitOutput(args, options = {}) {
+  const result = spawnSync("git", args, { cwd: REPO_ROOT, encoding: "utf8", ...options });
+  if (result.error || result.status !== 0) {
+    return {
+      ok: false,
+      error: result.error?.message ?? ((result.stderr ?? "").trim() || `exit ${result.status}`),
+    };
+  }
+  return { ok: true, output: result.stdout.trim() };
+}
+
+function remoteTagState(remote, tag) {
+  const result = gitOutput(["ls-remote", "--tags", remote, `refs/tags/${tag}`], {
+    timeout: 30_000,
+  });
+  if (!result.ok) return { sha: null, error: result.error };
+  const lines = result.output
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const shaFor = (suffix) => {
+    const line = lines.find((candidate) => candidate.endsWith(`refs/tags/${tag}${suffix}`));
+    return line ? line.split(/\s+/)[0] : null;
+  };
+  return { sha: shaFor("^{}") ?? shaFor(""), error: null };
+}
+
+/**
+ * 发布前硬校验 tag：本地与两个远程都必须存在且指向 HEAD。
+ * gh 会按远端 tag 定位发布提交，tag 指错会让 Release 落在别的提交上。
+ */
+function assertTagOnHead(version, head) {
+  const tag = `v${version}`;
+  const local = gitOutput(["rev-list", "-n", "1", tag]);
+  if (!local.ok || !local.output) {
+    fail(
+      `local tag ${tag} does not exist. No Release exists yet, so creating it on HEAD is safe:\n` +
+        `  git tag -f ${tag} ${head}`,
+    );
+  }
+  if (local.output !== head) {
+    fail(
+      `local tag ${tag} points to ${local.output}, expected HEAD ${head}.\n` +
+        `No Release exists yet, so re-creating it on HEAD is safe:\n  git tag -f ${tag} ${head}`,
+    );
+  }
+  for (const remote of ["origin", "gitee"]) {
+    const state = remoteTagState(remote, tag);
+    if (state.error) {
+      fail(`cannot confirm remote tag ${tag} on ${remote}: ${state.error}`);
+    }
+    if (!state.sha) {
+      fail(
+        `remote tag ${tag} is missing on ${remote}.\nPush the corrected tag:\n` +
+          `  git push ${remote} :refs/tags/${tag}\n  git push ${remote} ${tag}`,
+      );
+    }
+    if (state.sha !== head) {
+      fail(
+        `remote tag ${tag} on ${remote} points to ${state.sha}, expected HEAD ${head}.\n` +
+          `Re-create it:\n  git push ${remote} :refs/tags/${tag}\n  git push ${remote} ${tag}`,
+      );
+    }
+  }
+  log(`tag ${tag} verified on HEAD (local, origin, gitee)`);
+}
+
 async function publish({ tag, notesFile, prerelease }) {
   const version = readVersion();
   if (tag !== `v${version}`) {
@@ -301,6 +369,7 @@ async function publish({ tag, notesFile, prerelease }) {
   if (dirty) {
     log("warning: publishing a dirty working tree (--allow-dirty)");
   }
+  assertTagOnHead(version, head);
 
   const notes = notesFile
     ? readFileSync(resolve(REPO_ROOT, notesFile), "utf8")
@@ -443,7 +512,7 @@ async function verify(tag) {
 }
 
 /** 发布后立刻校验时，CDN 可能还缓存着「资产不存在」的 404 —— 重试几轮再判失败。 */
-async function fetchWithRetry(url, options = {}, attempts = 4, delayMs = 15_000) {
+async function fetchWithRetry(url, options = {}, attempts = 6, delayMs = 20_000) {
   let lastError = "unknown error";
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
