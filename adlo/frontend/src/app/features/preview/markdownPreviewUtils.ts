@@ -21,7 +21,8 @@ export interface MarkdownPreviewProps {
    * 文件链接保持静默（调用方必须注入 onOpenFile 才能打开工作区文件）。 */
   linkHandlers?: MarkdownLinkHandlers;
   /** 内嵌资源来源解析（可选）：接收 Markdown 原始 `src`，返回 WebView 可加载的
-   *  URL；返回 null 时保留原始 `src`。不传时行为与旧版一致。 */
+   *  URL；返回 null 时回退到原始 `src`。不传时图片仍带原始 src，音视频/PDF 按
+   *  扩展名渲染（沿用原始 src / 回退链接）。 */
   resolveEmbedSrc?: MarkdownEmbedSrcResolver;
 }
 
@@ -393,7 +394,8 @@ function createMdInstance(starryEnabled: boolean): MarkdownIt {
 
   // 内嵌资源（图片 / 音频 / 视频 / PDF）：保留原始 src，另写 `data-adl-md-src`，
   // 由 MarkdownPreview 在渲染后按工作区路径异步解析成可加载 URL。
-  // 不注入解析器时元素仍带原始 src，行为与旧版一致（剪贴板 Markdown 不受影响）。
+  // 不注入解析器时元素保留原始 src：图片行为不变，音视频/PDF 仍按扩展名渲染
+  // （无解析器时沿用原始 src，PDF 保留回退链接）。
   md.renderer.rules.image = (tokens, idx, options, env, self) => {
     const token = tokens[idx]!;
     const src = token.attrGet('src') ?? '';

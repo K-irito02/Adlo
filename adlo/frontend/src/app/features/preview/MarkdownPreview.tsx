@@ -31,8 +31,8 @@ export function MarkdownPreview({ content, linkHandlers, resolveEmbedSrc }: Mark
   }, []);
 
   // 内嵌资源解析：正文由 innerHTML 注入，图片/音视频/PDF 的 src 需要按当前
-  // 工作区路径换成可加载 URL（/workspace/media）。每次 HTML 重写后重跑；
-  // 未注入解析器时保持原始 src（旧行为）。
+  // 工作区路径换成可加载 URL（/workspace/media）。每次 effect 重跑（含 resolver
+  // 随工作区/文件变化）都重新解析；未注入解析器时保留原始 src。
   useEffect(() => {
     const root = rootRef.current;
     if (!root || !resolveEmbedSrc) {
@@ -42,22 +42,45 @@ export function MarkdownPreview({ content, linkHandlers, resolveEmbedSrc }: Mark
     const nodes = Array.from(root.querySelectorAll<HTMLElement>('[data-adl-md-src]'));
     for (const node of nodes) {
       const raw = node.dataset.adlMdSrc;
-      if (!raw || node.dataset.adlMdResolved === '1') {
+      if (!raw) {
         continue;
       }
-      node.dataset.adlMdResolved = '1';
       void (async () => {
         try {
           const url = await resolveEmbedSrc(raw);
-          if (cancelled || !url || !node.isConnected) {
+          if (cancelled || !node.isConnected) {
             return;
           }
           if (node.dataset.adlMdKind === 'pdf') {
+            const existing = node.querySelector('iframe');
+            const fallback = node.querySelector('.adl-md-pdf__fallback');
+            if (!url) {
+              // 解析失败：撤掉旧 iframe，恢复回退链接，避免残留旧工作区 URL。
+              existing?.remove();
+              fallback?.removeAttribute('hidden');
+              return;
+            }
+            // 远程 PDF 只保留回退链接：iframe 会把第三方页面引入预览区，
+            // 绕过工作区边界与 DOMPurify。
+            if (/^(?:https?:|blob:|\/\/)/i.test(raw)) {
+              existing?.remove();
+              fallback?.removeAttribute('hidden');
+              return;
+            }
+            existing?.remove();
+            fallback?.setAttribute('hidden', '');
             const frame = document.createElement('iframe');
             frame.className = 'adl-md-pdf__frame';
             frame.title = raw;
             frame.setAttribute('src', url);
-            node.replaceChildren(frame);
+            node.append(frame);
+            return;
+          }
+          if (!url) {
+            // 失败时回退原始 src，绝不让上一次的旧 URL 留在节点上。
+            if (node.getAttribute('src') !== raw) {
+              node.setAttribute('src', raw);
+            }
             return;
           }
           node.setAttribute('src', url);

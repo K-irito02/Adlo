@@ -175,6 +175,73 @@ describe('MarkdownPreview embedded media resolution', () => {
     });
   });
 
+  it('keeps remote pdf as a fallback link instead of an iframe', async () => {
+    const resolveEmbedSrc = vi.fn(async (raw: string) => raw);
+    const { container } = render(
+      <MarkdownPreview
+        content={'![spec](https://example.com/spec.pdf)'}
+        resolveEmbedSrc={resolveEmbedSrc}
+      />,
+    );
+    await waitFor(() => {
+      expect(resolveEmbedSrc).toHaveBeenCalledWith('https://example.com/spec.pdf');
+    });
+    expect(container.querySelector('.adl-md-pdf iframe')).toBeNull();
+    expect(container.querySelector('.adl-md-pdf__fallback')).not.toBeNull();
+  });
+
+  it('re-resolves when the resolver changes without content change', async () => {
+    const first = vi.fn(async () => 'http://127.0.0.1:1/one.png');
+    const second = vi.fn(async () => 'http://127.0.0.1:2/two.png');
+    const { container, rerender } = render(
+      <MarkdownPreview content={'![shot](./a.png)'} resolveEmbedSrc={first} />,
+    );
+    await waitFor(() => {
+      expect(container.querySelector('img')?.getAttribute('src')).toBe(
+        'http://127.0.0.1:1/one.png',
+      );
+    });
+    rerender(<MarkdownPreview content={'![shot](./a.png)'} resolveEmbedSrc={second} />);
+    await waitFor(() => {
+      expect(container.querySelector('img')?.getAttribute('src')).toBe(
+        'http://127.0.0.1:2/two.png',
+      );
+    });
+  });
+
+  it('falls back to the raw source when re-resolution fails', async () => {
+    const first = vi.fn(async () => 'http://127.0.0.1:1/one.png');
+    const second = vi.fn(async () => null);
+    const { container, rerender } = render(
+      <MarkdownPreview content={'![shot](./a.png)'} resolveEmbedSrc={first} />,
+    );
+    await waitFor(() => {
+      expect(container.querySelector('img')?.getAttribute('src')).toBe(
+        'http://127.0.0.1:1/one.png',
+      );
+    });
+    rerender(<MarkdownPreview content={'![shot](./a.png)'} resolveEmbedSrc={second} />);
+    await waitFor(() => {
+      expect(container.querySelector('img')?.getAttribute('src')).toBe('./a.png');
+    });
+  });
+
+  it('restores the pdf fallback link when re-resolution fails', async () => {
+    const first = vi.fn(async (raw: string) => mediaUrl(raw));
+    const second = vi.fn(async () => null);
+    const { container, rerender } = render(
+      <MarkdownPreview content={'![spec](./m/spec.pdf)'} resolveEmbedSrc={first} />,
+    );
+    await waitFor(() => {
+      expect(container.querySelector('.adl-md-pdf iframe')).not.toBeNull();
+    });
+    rerender(<MarkdownPreview content={'![spec](./m/spec.pdf)'} resolveEmbedSrc={second} />);
+    await waitFor(() => {
+      expect(container.querySelector('.adl-md-pdf iframe')).toBeNull();
+    });
+    expect(container.querySelector('.adl-md-pdf__fallback')?.hasAttribute('hidden')).toBe(false);
+  });
+
   it('leaves raw sources untouched without a resolver', () => {
     const { container } = render(<MarkdownPreview content={'![shot](./a.png)'} />);
     expect(container.querySelector('img')?.getAttribute('src')).toBe('./a.png');

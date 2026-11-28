@@ -2,7 +2,7 @@ import type { StoreState } from '@stores/StoreState';
 import { requestMediaSource, resolveWorkspaceRootForMedia } from '@stores/mediaSourceResolver';
 import { resolveMarkdownAssetRelative } from './openByMethod';
 
-/** 远程 / 内联资源：无需工作区解析，原样交给 `<img>` / `<video>`。 */
+/** 远程 / 内联资源：无需工作区解析，原样交给图片、音视频或 PDF 容器。 */
 const PASSTHROUGH_RE = /^(?:https?:|data:|blob:)/i;
 
 /**
@@ -12,7 +12,7 @@ const PASSTHROUGH_RE = /^(?:https?:|data:|blob:)/i;
  * - 远程 / `data:` / `blob:` / 协议相对：原样返回，不探测；
  * - 相对当前 md 目录、`/` 工作区根、工作区内绝对路径与 `file://`：解析为工作区
  *   相对路径后走 `mediaSource`（HEAD 探测 + 带 mtime 的 URL）；
- * - 越界、路径未知、探测失败：返回 null，调用方保留原始 `src`。
+ * - 越界、路径未知、探测失败：返回 null，调用方回退到原始 `src`。
  */
 export async function resolveMarkdownEmbedSrc(
   state: StoreState,
