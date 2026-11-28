@@ -20,6 +20,7 @@ Adlo (安洛) is a local desktop workbench built with Rust + Tauri 2.x. After op
 - Multiple workspaces, file tree, and outline parsing
 - File search with paged results, ignore rules, and workspace binding
 - CodeMirror editor, file preview, and diff view (inline / side-by-side)
+- Markdown preview embeds images, audio, video, and PDF (relative, workspace-root, absolute, and `file://` paths)
 - Save flow: Ctrl+S, idle autosave, and external change guards
 
 ### Terminal

@@ -46,3 +46,4 @@
 | 2026-11-28 | [progress-2026-11-27-231334.md](./progress-2026-11-27-231334.md) | 普通站点 `window.open` 下载未接管导致新建 WebView2 卡顿：全站明确扩展名走隐藏 iframe 原生下载，宽松路径保留新标签；ADR 0039 修订；P4 R1 rev1–rev4 + R2 rev4 零问题，真机无冻结 |
 | 2026-11-28 | [progress-2026-11-28-025523.md](./progress-2026-11-28-025523.md) | SettingsPanel Escape 关闭用例全量高负载偶发失败：标题出现早于 passive effect 安装，测试改为等待焦点进入对话框；R1/R2 rev1 零问题，check:all 589 files / 5645 tests 通过 |
 | 2026-11-28 | [progress-2026-11-28-053055.md](./progress-2026-11-28-053055.md) | dev Tauri 重启后中心前台浏览器标签的原生 WebView2 在开屏阶段露出遮挡：中心 overlay 判据漏开屏（右侧面板已含）→ 补 `startupOverlayHidden` 并接线；R1/R2 rev1 零问题，check:changed 39 tests 通过 |
+| 2026-11-29 | [progress-2026-11-29-020027.md](./progress-2026-11-29-020027.md) | Markdown 预览内嵌资源：相对/工作区根/绝对路径/`file://` 图片经 `/workspace/media` 解析，音频/视频/PDF 按扩展名渲染，远程 PDF 不内嵌；文件/变更两面板共用；ADR 0040；P4 R1 rev1–rev3 + R2 rev3 零问题 |

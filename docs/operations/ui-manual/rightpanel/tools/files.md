@@ -394,6 +394,20 @@ await page.click('.adl-btn--primary.adl-btn--square');
 | Markdown 正文最大宽度 | 预览区布局约束 | 阅读态内容宽度控制 | 避免 `.md` 预览横向铺满后难以阅读 |
 | Markdown 代码块底色 | 预览区代码块样式 + 语法高亮 token | 预览态中的代码片段 | 让 Markdown 预览与编辑态语义一致 |
 
+### Markdown 内嵌资源
+
+> Markdown 预览中的 `![]()` 按扩展名渲染：图片为 `<img>`，`.mp3/.wav/.m4a/.ogg/.flac` 为音频播放器，`.mp4/.webm/.ogv/.mov/.m4v` 为视频播放器，`.pdf` 为内嵌文档容器。
+
+| 能力 | 规则 |
+|------|------|
+| 路径 | 相对当前 md 目录、`/` 工作区根、工作区内绝对路径、`file://`；越界或不存在时回退原始 `src` |
+| 来源 | 本地文件统一走 `workspace.mediaSource` → `/workspace/media` Range URL；远程 `http(s)` / `data:` 原样加载 |
+| PDF 远程 | 只保留回退链接，不注入 iframe，避免第三方页面进入预览区 |
+| 加载 | 图片 `loading="lazy"`，滚动进入视口才发起请求 |
+| 失败 | 0 字节、解码不支持等只影响自身，不中断整页 |
+
+> 文件面板与变更面板共用 `useMarkdownEmbedSrc`；变更面板按变更文件自身的工作区与相对路径解析。
+
 ### 行号切换行为
 
 > 通过"更多操作"菜单中的"行号"选项可切换行号显示。
