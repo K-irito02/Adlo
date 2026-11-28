@@ -386,6 +386,10 @@ _Avoid_: 头部元数据, YAML 头, front matter
 文档头在预览中的键值呈现，作为正文之前的独立属性区。
 _Avoid_: 元数据卡片, frontmatter 卡片, 属性面板
 
+**Markdown 内嵌资源 (Markdown Embed)**:
+Markdown 正文通过 `![]()` 引用的本地或远程资源，在预览中按扩展名呈现为图片、音频、视频或 PDF 文档。
+_Avoid_: 内嵌文件, 附件, 媒体嵌入, 嵌入对象
+
 ### 文件树与图标
 
 **文件树 (File Tree)**:

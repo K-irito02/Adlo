@@ -39,7 +39,6 @@
 - [0017 书签为独立实体，导入导出保留来源标签弱引用](./0017-bookmark-transfer-and-identity.md) — 书签条目与活标签页解耦
 - [0020 网站图标以共享镜像为真源，书签图标快照只播种不落持久层](./0020-site-icon-mirror-and-bookmark-snapshot.md) — 快照不写持久层，真实图标可覆盖；被动行首字母占位
 - [0021 站点元数据失败墓碑持久化 + 请求键别名回写](./0021-site-meta-failure-tombstone-and-alias-backfill.md) — 失败不再零缓存；重定向站点请求键别名回写；标题-only 条目仍补抓（2026-11-19 修订）
-- [0040 Markdown 预览内嵌资源统一走工作区媒体端点](./0040-markdown-preview-embedded-media.md) — 复用 `/workspace/media`；远程 PDF 不内嵌
 - [0022 本地文件按可信文档打开，WebView2 环境参数全应用一致](./0022-local-file-trust-and-webview2-environment.md) — 同 UDF 参数逐字一致，可渲染扩展白名单
 - [0023 智能体文件链接的未知工作区：内存隐藏工作区（superseded）](./0023-agent-link-unknown-workspace-registration.md) — 原「登记为已添加工作区」已由同日修订取代：不登记侧栏、内存隐藏根、保存前读盘比对
 - [0024 智能体站点规则合并：站点优先、同 id 替换、停用只作用全局](./0024-agent-site-rule-merge-order.md) — 规则顺序有语义；停用站点规则不回退全局同 id；命中需可解析目标
@@ -55,6 +54,8 @@
 - [0035 DSH 端口占用先确认，断连自动恢复并提示](./0035-dsh-port-conflict-confirm-and-recovery-toast.md) — 不静默杀进程；force 接手；扫光加载 toast 常驻到标签打开；入口共用解析器
 - [0038 浏览器更多操作菜单按标签定位 DevTools、清理站点化、重载只影响当前标签](./0038-browser-menu-devtools-and-cleanup-scope.md) — DevTools 按 tab 定位；发布版逐 WebView 控制 inspector；清理带完成回执；清缓存后只重载该标签
 - [0039 下载卡片以记录为骨架，重下载复用记录，迁移只搬记录内文件](./0039-download-card-file-state-and-migration.md) — 瞬时文件状态 + 单列表；同文档下载避免新建标签；pending 复用原 id；tracked-only 迁移
+- [0040 Markdown 预览内嵌资源统一走工作区媒体端点](./0040-markdown-preview-embedded-media.md) — 复用 `/workspace/media`；远程 PDF 不内嵌
+
 ## 品牌、工具链与 Git 可视化
 
 - [0013 品牌改名后保留 `adl` 工程前缀](./0013-retain-adl-prefix-after-rename.md)
