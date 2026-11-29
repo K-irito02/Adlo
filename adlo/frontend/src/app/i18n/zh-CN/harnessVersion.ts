@@ -50,4 +50,11 @@ export const harnessVersionZh = {
   harnessVersionResetDefaults: '恢复默认',
   harnessVersionResetDone: '已恢复默认设置',
   harnessVersionOpFailed: '操作失败',
+  harnessVersionNoReleases: '官方暂无可安装版本',
+  harnessVersionUpdateUnknown: '无法确认最新版本，请检查下载源或稍后重试',
+  harnessVersionErrorNetwork: '网络或下载源不可达，请检查网络、代理与下载源设置',
+  harnessVersionErrorNotFound: '官方或镜像源暂无该版本，可能是镜像同步延迟',
+  harnessVersionErrorIo: '本地文件操作失败，可能是磁盘空间不足、文件被占用或权限不足',
+  harnessVersionErrorInvalid: '版本号或请求参数无效',
+  harnessVersionErrorBusy: '已有版本任务正在进行，请等待完成后再试',
 };

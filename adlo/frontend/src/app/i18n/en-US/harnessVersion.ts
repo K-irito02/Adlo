@@ -51,4 +51,16 @@ export const harnessVersionEn = {
   harnessVersionResetDefaults: 'Reset to defaults',
   harnessVersionResetDone: 'Settings reset to defaults',
   harnessVersionOpFailed: 'Operation failed',
+  harnessVersionNoReleases: 'No installable release upstream',
+  harnessVersionUpdateUnknown:
+    'Could not confirm the latest version; check the download source or retry later',
+  harnessVersionErrorNetwork:
+    'Network or download source unreachable; check network, proxy and download source settings',
+  harnessVersionErrorNotFound:
+    'This version is not available upstream or on the mirror yet (mirror sync may lag)',
+  harnessVersionErrorIo:
+    'Local file operation failed; the disk may be full, or a file is locked or not writable',
+  harnessVersionErrorInvalid: 'Invalid version or request parameters',
+  harnessVersionErrorBusy:
+    'Another version task is already running; wait for it to finish and retry',
 };

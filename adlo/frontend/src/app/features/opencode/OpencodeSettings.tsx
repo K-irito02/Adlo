@@ -14,6 +14,7 @@ import {
   type HarnessVersionSlotContext,
 } from '@features/harness/HarnessVersionCard';
 import { useHarnessBlockRefresh } from '@features/harness/hooks/useHarnessBlockRefresh';
+import { resetHarnessVersionOps } from '@features/harness/harnessVersionOps';
 import type { OpencodeBridge, OpencodeSourceStatus } from '@shared/ipc/opencode';
 import {
   createOpencodeVersionBridge,
@@ -212,6 +213,7 @@ export function OpencodeSettings() {
         // 先清旧快照再预热：否则预热 no-op，重挂首帧闪现旧值。
         resetOpencodeSnapshotCache();
         await prefetchOpencodeSnapshot();
+        resetHarnessVersionOps('opencode');
         setCardEpoch((epoch) => epoch + 1);
       } catch {
         showToast(t.harnessVersionOpFailed, 'error');

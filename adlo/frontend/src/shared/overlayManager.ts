@@ -5,6 +5,9 @@ const OVERLAY_SELECTORS = [
   '.adl-search-engine-popover',
   '.adl-download-menu',
   '.adl-confirm-overlay',
+  '.adl-about-dialog-overlay',
+  '.adl-fr-overlay',
+  '.adl-fr-report-overlay',
   '.adl-hamburger__dropdown',
   '.adl-hamburger__submenu',
   '.hint-card',
@@ -12,8 +15,6 @@ const OVERLAY_SELECTORS = [
   '.adl-clipboard-viewer',
   '.adl-toast',
   '.toast-card',
-  '.adl-statusbar__menu',
-  '.adl-statusbar__model-menu',
   '.adl-conflict-modal-overlay',
   '.adl-notif-dropdown',
 ] as const;
@@ -44,7 +45,9 @@ type SubscriberCallback = (isOverlapped: boolean) => void;
  *
  * 仅检查元素自身（不查祖先链）：`display:none`/`visibility:hidden` 祖先会使
  * 后代 rect 归零或继承隐藏而被兜住；唯独祖先 `opacity:0`（子自身 opacity 仍为 1）
- * 不在覆盖范围 —— 当前选择器均为叶子节点，无此模式，新增选择器时须复核该假设。
+ * 不在覆盖范围 —— 当前选择器命中遮罩/弹层的最外层容器（挂载方式不同：部分
+ * Portal 到 body，部分内联），已核对范围内不存在祖先 `opacity:0` 的模式；
+ * 新增选择器时须复核该假设。
  */
 function isVisibleOverlay(el: Element): boolean {
   const rect = el.getBoundingClientRect();
@@ -119,10 +122,6 @@ class OverlayManagerClass {
       }
     }
     return false;
-  }
-
-  getSelector(): string {
-    return this.selector;
   }
 
   private scheduleCheck = () => {

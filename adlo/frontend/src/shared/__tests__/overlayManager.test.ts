@@ -33,6 +33,11 @@ describe('WEBVIEW_OVERLAY_SELECTOR', () => {
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-search-engine-popover');
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-download-menu');
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-confirm-overlay');
+    // 关于组「许可 / 致谢 / 第三方声明」弹窗：Portal 到 body，必须参与遮挡判定。
+    expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-about-dialog-overlay');
+    // 首次运行准备向导与其失败报告遮罩：全屏 Portal 覆盖层，运行时可由设置组重新打开。
+    expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-fr-overlay');
+    expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-fr-report-overlay');
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-hamburger__dropdown');
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-hamburger__submenu');
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.hint-card');
@@ -40,8 +45,6 @@ describe('WEBVIEW_OVERLAY_SELECTOR', () => {
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-clipboard-viewer');
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-toast');
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.toast-card');
-    expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-statusbar__menu');
-    expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-statusbar__model-menu');
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-conflict-modal-overlay');
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-notif-dropdown');
     // 项目自定义 tooltip 故意不隐藏 WebView（hover 即藏会导致页面闪烁，2026-09-30 用户需求）；
@@ -55,7 +58,7 @@ describe('WEBVIEW_OVERLAY_SELECTOR', () => {
 
   it('以逗号分隔的合法 querySelectorAll 格式', () => {
     const parts = WEBVIEW_OVERLAY_SELECTOR.split(',').map((s) => s.trim());
-    expect(parts.length).toBe(17);
+    expect(parts.length).toBe(18);
     expect(parts.every((s) => s.startsWith('.'))).toBe(true);
   });
 });
@@ -77,12 +80,6 @@ describe('OverlayManager', () => {
 
   afterEach(() => {
     document.body.innerHTML = '';
-  });
-
-  describe('getSelector', () => {
-    it('返回 WEBVIEW_OVERLAY_SELECTOR 常量', () => {
-      expect(manager.getSelector()).toBe(WEBVIEW_OVERLAY_SELECTOR);
-    });
   });
 
   describe('checkOverlap', () => {

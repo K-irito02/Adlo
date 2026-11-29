@@ -20,8 +20,23 @@
 3. 消息转录缺失时，用「进度文件 + 审查报告 + 命令输出」重建时间线；只存在于对话里的关键决定，补写进进度文件（唯一真源）。
 4. 引用日志/抓包前按脱敏红线处理（密钥、token → `<REDACTED>`），只摘承载信号的行。
 
+## 跨时段诊断的日志保留
+
+默认日志模式会覆盖上一次会话；早间失败、晚间复查这类跨时段问题很容易丢失证据（2026-11-29 实测：早间安装失败，可用服务端日志最早只到 20:15）。需要保留重启前证据时，用 multi 模式启动：
+
+```powershell
+pnpm dev:tauri -- --log-mode multi
+# 或分别设置：--terminal-log-mode multi --debug-log-mode multi
+pnpm dev:preview -- --log-mode multi
+```
+
+- multi 会为每次启动生成独立文件；事后按 `LastWriteTime` 取对应时段。
+- 只说“复现过”而没有对应日志，不算证据；先确认目标时段有独立日志文件，再开始诊断。
+- 长期方案（是否把 dev 默认改为保留最近 N 次）需另行评估磁盘成本，不在本文默认约定内。
+
 ## 相关
 
+- [agent-products.md](./agent-products.md) — 各 Agent 产品的 shell 拦截实况与新产品验证流程
 - [domain.md](./domain.md) — 领域词表与 ADR 的读取约定
 - [commands.md](../../.agents/rules/commands.md#测试命令) — 长门禁的正确执行方式（落盘后读 tail）
 - 技能 `retro`、`root-cause-to-close`

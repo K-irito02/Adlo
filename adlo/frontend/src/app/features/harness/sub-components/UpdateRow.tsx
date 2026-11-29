@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useTCopy } from '@i18n/useTCopy';
 import { SettingsHintButton } from '@components/settings/SettingsHintButton';
+import { RowErrorNote } from './RowErrorNote';
 
 interface UpdateRowProps {
   mode: 'install' | 'check';
@@ -15,6 +16,9 @@ interface UpdateRowProps {
   desc?: string;
   /** 检查更新发现的新版本提示（标题下方中性徽章组；无新版本时为 null）。 */
   updateNote?: ReactNode;
+  /** 检查更新/更新失败原因；可关闭。 */
+  error?: string;
+  onDismissError?: () => void;
   disabled: boolean;
   onInstall: () => void;
   onCheck: () => void;
@@ -33,6 +37,8 @@ export function UpdateRow({
   hint,
   desc,
   updateNote,
+  error,
+  onDismissError,
   disabled,
   onInstall,
   onCheck,
@@ -55,6 +61,7 @@ export function UpdateRow({
           </small>
         ) : null}
         {updateNote}
+        <RowErrorNote message={error} onDismiss={onDismissError} />
       </div>
       <div className="adl-settings-row__control adl-harness-version__version-actions">
         {mode === 'install' && hasLatest && !catalogFailed ? (

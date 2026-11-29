@@ -8,6 +8,7 @@ import type {
 } from '../harnessVersionBridge';
 
 type Run = (
+  rowKey: string,
   action: () => Promise<HarnessVersionResult>,
   successMessage: string | null,
   mutation?: HarnessVersionMutation,
@@ -38,7 +39,7 @@ export function useHarnessVersionActions<TSource>({ bridge, run, current }: Opti
       if (!trimmed) {
         return;
       }
-      void run(() => bridge.install(trimmed), t.harnessVersionInstallStarted, 'install');
+      void run(trimmed, () => bridge.install(trimmed), t.harnessVersionInstallStarted, 'install');
     },
     [bridge, run, t],
   );
@@ -54,7 +55,7 @@ export function useHarnessVersionActions<TSource>({ bridge, run, current }: Opti
         return;
       }
       setUninstallArmed(null);
-      void run(() => bridge.uninstall(version), t.harnessVersionUninstalled, 'uninstall');
+      void run(version, () => bridge.uninstall(version), t.harnessVersionUninstalled, 'uninstall');
     },
     [bridge, current, run, t, uninstallArmed],
   );
@@ -64,10 +65,10 @@ export function useHarnessVersionActions<TSource>({ bridge, run, current }: Opti
       const deferredChange = bridge.changeSourceMode;
       if (bridge.capabilities?.sourceModeChange === 'deferred' && deferredChange) {
         // 延迟确认模式：对话框、立即/下次启动语义与提示都由适配器拥有。
-        void run(() => deferredChange(mode), null);
+        void run('source', () => deferredChange(mode), null);
         return;
       }
-      void run(() => bridge.saveSourceMode(mode), t.harnessVersionSourceSaved);
+      void run('source', () => bridge.saveSourceMode(mode), t.harnessVersionSourceSaved);
     },
     [bridge, run, t],
   );
@@ -76,15 +77,15 @@ export function useHarnessVersionActions<TSource>({ bridge, run, current }: Opti
   const handleVersionReinstall = useCallback(
     (version: string) => {
       if (version === current) {
-        void run(() => bridge.reinstall(), t.harnessVersionReinstalled, 'reinstall');
+        void run(version, () => bridge.reinstall(), t.harnessVersionReinstalled, 'reinstall');
         return;
       }
       const reinstallVersion = bridge.reinstallVersion;
       if (reinstallVersion) {
-        void run(() => reinstallVersion(version), null);
+        void run(version, () => reinstallVersion(version), null);
         return;
       }
-      void run(() => bridge.install(version), t.harnessVersionInstallStarted, 'install');
+      void run(version, () => bridge.install(version), t.harnessVersionInstallStarted, 'install');
     },
     [bridge, current, run, t],
   );

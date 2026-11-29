@@ -170,6 +170,141 @@ afterEach(() => {
 });
 
 describe('HarnessVersionCard', () => {
+  it('keeps an in-flight install visible after the settings group is remounted', async () => {
+    let resolveInstall: (value: HarnessVersionResult) => void = () => {};
+    const installPromise = new Promise<HarnessVersionResult>((resolve) => {
+      resolveInstall = resolve;
+    });
+    let installed = false;
+    const before = snapshot({
+      status: status({ currentSelected: null, installed: [], latestAvailable: '1.2.0' }),
+      catalog: DSH_CATALOG,
+    });
+    const after = snapshot({
+      status: status({
+        currentSelected: '1.2.0',
+        installed: ['1.2.0'],
+        latestAvailable: '1.2.0',
+        hasUpdate: false,
+      }),
+      catalog: DSH_CATALOG,
+    });
+    const load = vi.fn(async () => (installed ? after : before));
+    const install = vi.fn(async () => {
+      const result = await installPromise;
+      installed = true;
+      return result;
+    });
+    const base = {
+      opsKey: 'test-remount-install',
+      peekSnapshot: () => before,
+      load,
+      install,
+      getTask: vi.fn(async () => ({
+        kind: 'dsh-install' as const,
+        version: '1.2.0',
+        phase: 'installing' as const,
+        percent: 40,
+        done: 4,
+        total: 10,
+        cancellable: true,
+      })),
+    };
+    const firstBridge = makeBridge(base);
+    const first = renderCard(firstBridge);
+    // 稳定通道最新版未安装 → 「安装」。
+    fireEvent.click(
+      within(channelRow('stable')).getByRole('button', { name: 'harnessVersionInstall' }),
+    );
+    await waitFor(() => expect(install).toHaveBeenCalledWith('1.2.0'));
+    first.unmount();
+
+    // 切走再回来：新的桥对象（真实路径也会重建适配器），但 opsKey 相同。
+    const secondBridge = makeBridge({ ...base, install: vi.fn(async () => OK) });
+    renderCard(secondBridge);
+
+    // 忙碌与在途任务跨卸载存活：安装按钮禁用，任务阶段仍显示。
+    const installButtons = within(channelRow('stable')).queryAllByRole('button', {
+      name: 'harnessVersionInstall',
+    });
+    expect(installButtons.length === 0 || installButtons[0].hasAttribute('disabled')).toBe(true);
+    await waitFor(() =>
+      expect(channelRow('stable').textContent).toContain('harnessVersionPhaseInstalling'),
+    );
+
+    await act(async () => {
+      resolveInstall(OK);
+      await installPromise;
+    });
+    // 完成后共享快照被刷新，重挂的卡片显示新当前版本（不是操作前的状态）。
+    await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(2));
+    expect(channelRow('stable').textContent).toContain('harnessVersionCurrentBadge');
+  });
+
+  it('keeps the failure reason when the operation fails after leaving the group', async () => {
+    let resolveInstall: (value: HarnessVersionResult) => void = () => {};
+    const installPromise = new Promise<HarnessVersionResult>((resolve) => {
+      resolveInstall = resolve;
+    });
+    const initial = snapshot({
+      status: status({ currentSelected: null, installed: [], latestAvailable: '1.2.0' }),
+      catalog: DSH_CATALOG,
+    });
+    const base = {
+      opsKey: 'test-error-after-unmount',
+      peekSnapshot: () => initial,
+      load: vi.fn(async () => initial),
+      install: vi.fn(() => installPromise),
+    };
+    const first = renderCard(makeBridge(base));
+    fireEvent.click(
+      within(channelRow('stable')).getByRole('button', { name: 'harnessVersionInstall' }),
+    );
+    await waitFor(() => expect(base.install).toHaveBeenCalledWith('1.2.0'));
+    first.unmount();
+
+    await act(async () => {
+      resolveInstall({
+        ok: false,
+        error: 'npm error code E404 404 Not Found',
+        errorCode: 'IO_ERROR',
+      });
+      await installPromise;
+    });
+
+    // 重挂：行内错误仍在（不依赖当前挂载实例的 state），且可关闭。
+    renderCard(makeBridge({ ...base, install: vi.fn(async () => OK) }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('harnessVersionErrorNotFound');
+    fireEvent.click(within(alert).getByRole('button', { name: 'close' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows a closable inline reason when a version operation fails', async () => {
+    const bridge = makeBridge({
+      initial: snapshot({
+        status: status({ currentSelected: null, installed: [], latestAvailable: '1.2.0' }),
+        catalog: DSH_CATALOG,
+      }),
+      install: vi.fn(async () => ({
+        ok: false,
+        error: 'npm error code E404 404 Not Found',
+        errorCode: 'IO_ERROR',
+      })),
+    });
+    renderCard(bridge);
+
+    fireEvent.click(
+      within(channelRow('stable')).getByRole('button', { name: 'harnessVersionInstall' }),
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('harnessVersionErrorNotFound');
+    expect(bridge.notify).toHaveBeenCalledWith('npm error code E404 404 Not Found', 'error');
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'close' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('installs the selected stable version through the injected bridge', async () => {
     const bridge = makeBridge({
       initial: snapshot({
@@ -901,8 +1036,10 @@ describe('HarnessVersionCard', () => {
     fireEvent.click(
       within(channelRow('stable')).getByRole('button', { name: 'harnessVersionInstall' }),
     );
+    // 忙碌后立即拉一次任务（重挂不必等 800ms）。
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(800);
+      await Promise.resolve();
+      await Promise.resolve();
     });
     expect(screen.getByText('dshTaskStageInstalling')).toBeInTheDocument();
     expect(screen.getByText('3/10')).toBeInTheDocument();

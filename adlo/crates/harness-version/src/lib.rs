@@ -24,14 +24,8 @@ pub mod task_kind {
     pub const OPENCODE_INSTALL: &str = "opencode-install";
 }
 
-/// npm registry 上 @deepseek-ai/dsh 最新版本元数据端点（默认官方源）。
-pub const REGISTRY_LATEST: &str = "https://registry.npmjs.org/@deepseek-ai/dsh/latest";
-
-/// npm 上 dsh 包名（registry 路径段；catalog 查询用 `{base}/{DSH_PACKAGE}`）。
-pub const DSH_PACKAGE: &str = "@deepseek-ai/dsh";
-
 /// 按用户下载源配置拼接 registry 基址（尊重镜像；默认 registry.npmjs.org）。
-/// 此前 `latest_available` 硬编码官方源，镜像用户查更新直连官方源，失败即误报“已是最新”。
+/// 此前 `latest_available_for` 硬编码官方源，镜像用户查更新直连官方源，失败即误报“已是最新”。
 fn registry_base(data_dir: &Path) -> Result<String, AppError> {
     let config = adl_download_source::load(data_dir)?;
     Ok(adl_download_source::resolve_registry(&config).trim_end_matches('/').to_string())
@@ -53,8 +47,8 @@ pub struct VersionStatus {
     pub latest_available: Option<String>,
     /// 是否有更新的正式版（统一走 semver 比较，不再用忽略 pre 后缀的 tokens 口径）。
     pub has_update: bool,
-    /// 最新预发布版本（按描述符的预发布标签取值，缺失时回退为 semver 最大的预发布号；
-    /// 多包线时取各腿该值的较新者）。
+    /// 最新预发布版本（预发布桶按 semver 降序的首位；多包线时取各腿该值的较新者）。
+    /// 不读 dist-tags：上游 `next` 可能滞后于实际更新的 alpha。
     /// `None` 表示官方暂无预发布或查询失败（见 `prerelease_unknown` 区分）。
     pub prerelease_available: Option<String>,
     /// 当前选中版本是否有更新的预发布可尝试（尝鲜通道提示用）。
@@ -209,14 +203,9 @@ fn latest_is_newer(cur: &[u64], latest: &[u64]) -> bool {
     false
 }
 
-/// 只读查询 registry 返回 dsh 最新可用版本（不下载）。
-/// 按用户下载源配置走镜像（此前硬编码官方源，见 `registry_base` 注释）。
-/// 返回 dist-tag `latest` 的指向（注意：它本身可能是 rc；正式版口径见 catalog）。
-pub async fn latest_available(data_dir: &Path) -> Result<Option<String>, AppError> {
-    latest_available_for(&spec::DSH, data_dir).await
-}
-
-/// 同 [`latest_available`]，按任意 harness 描述符查询其 `latest` 标签。
+/// 按任意 harness 描述符只读查询 registry 返回的 `latest` 标签（不下载）。
+/// 按用户下载源配置走镜像；返回 dist-tag `latest` 的指向（注意：它本身可能是 rc；
+/// 正式版口径见 catalog）。
 pub async fn latest_available_for(
     spec: &spec::HarnessSpec,
     data_dir: &Path,
@@ -246,8 +235,10 @@ pub async fn latest_available_for(
 /// 从 packument JSON 拆出官方版本目录（纯函数，便于离线单测）。
 /// `stable` = semver `pre` 为空；其余按描述符的预发布前缀过滤后进 `prerelease`；
 /// 各按 semver 降序，并按描述符限量截断。
-/// `latest_stable` 优先取 `dist-tags.latest`（须落在正式版桶，否则回退桶首），
-/// `latest_prerelease` 按描述符的标签回退顺序取值（同理），再回退桶首。
+/// `latest_stable` 优先取 `dist-tags.latest`（须落在正式版桶，否则回退桶首）；
+/// `latest_prerelease` 恒取预发布桶首（semver 降序），**不**读 dist-tags —— 上游的
+/// `next` 标签可能长期停在旧 rc（同时更新的 alpha 只挂在 `alpha` 标签甚至无标签），
+/// 按标签顺序取会漏掉真正更新的预发布。
 fn parse_catalog(json: &serde_json::Value, policy: &spec::CatalogPolicy) -> VersionCatalog {
     let empty_map = serde_json::Map::new();
     let versions = json.get("versions").and_then(|v| v.as_object()).unwrap_or(&empty_map);
@@ -291,12 +282,9 @@ fn parse_catalog(json: &serde_json::Value, policy: &spec::CatalogPolicy) -> Vers
     } else {
         stable_infos.first().map(|i| i.version.clone())
     };
-    let latest_prerelease = policy
-        .prerelease_tags
-        .iter()
-        .filter_map(|tag| tag_of(tag))
-        .find(|v| prerelease_infos.iter().any(|i| &i.version == v))
-        .or_else(|| prerelease_infos.first().map(|i| i.version.clone()));
+    // 预发布最新版只用桶首（semver 降序）：dist-tags 由上游维护，可能滞后
+    //（实测 `@deepseek-ai/dsh` 的 next 停在 0.2.2-rc.5，而 0.2.3-alpha.3 已发布）。
+    let latest_prerelease = prerelease_infos.first().map(|i| i.version.clone());
     VersionCatalog {
         stable: stable_infos,
         prerelease: prerelease_infos,
@@ -313,8 +301,9 @@ pub async fn fetch_catalog(data_dir: &Path) -> Result<VersionCatalog, AppError> 
 /// 合并多条包线的版本目录（OpenCode 1.x `opencode-ai` + 2.x `@opencode/cli`）。
 ///
 /// 单条腿失败时保留其它腿的结果（并记 warn）；全部失败才返回错误。
-/// 单条腿直接返回该腿的原始目录，保留 `dist-tags` 对 `latest`/预发布的指向；
-/// 多条腿合并后按 semver 降序去重，latest 取各腿 `latest` 的较新者。
+/// 单条腿直接返回该腿目录（`latest_stable` 保留 `dist-tags.latest` 的指向，
+/// `latest_prerelease` 取预发布桶首）；多条腿合并后按 semver 降序去重，
+/// `latest_*` 取各腿对应值的较新者。
 pub async fn fetch_catalog_for_lines(
     specs: &[&spec::HarnessSpec],
     data_dir: &Path,
@@ -368,9 +357,10 @@ pub async fn fetch_catalog_for_lines_with_status(
 
 /// 把一条腿的目录并入合并结果。
 ///
-/// 桶按 semver 降序去重；`latest_*` 必须保留该腿 `dist-tags` 的指向（目录端点语义），
-/// 不能退化为桶首。注意：跨包线的预发布标识不在同一命名空间（1.x `beta-<时间戳>` /
-/// 2.x `beta-<构建序号>`），`max_semver` 在这里只表示「字符串较新」，没有跨线语义。
+/// 桶按 semver 降序去重；`latest_stable` 保留 `dist-tags.latest` 的指向，
+/// `latest_prerelease` 已是各腿的桶首，取较新者即可。注意：跨包线的预发布标识
+/// 不在同一命名空间（1.x `beta-<时间戳>` / 2.x `beta-<构建序号>`），`max_semver`
+/// 在这里只表示「字符串较新」，没有跨线语义。
 fn merge_catalog(into: &mut VersionCatalog, other: VersionCatalog) {
     into.stable.extend(other.stable);
     into.prerelease.extend(other.prerelease);
@@ -644,10 +634,6 @@ pub async fn get_version_status_for(
 /// 升级：安装最新正式版并选中。
 /// 正式版取自 catalog（`latest` dist-tag 可能指向 rc，不能直接当稳定版用）；
 /// catalog 不可达时回退 dist-tag（旧行为），两者皆无则报错。
-pub async fn update(root: &Path, data_dir: &Path) -> Result<String, AppError> {
-    update_with_task(root, data_dir, &ProgressTask::new()).await
-}
-
 pub async fn update_with_task(
     root: &Path,
     data_dir: &Path,
@@ -680,14 +666,6 @@ pub async fn update_for(
 
 /// 安装指定版本（正式版或预发布均可）：校验版本号与官方发布状态，
 /// 真下载到 `installed/<version>/`；select=true 时并选中（默认语义）。
-pub async fn install_version(
-    root: &Path,
-    data_dir: &Path,
-    version: &str,
-) -> Result<String, AppError> {
-    install_version_with_task(root, data_dir, version, &ProgressTask::new(), true).await
-}
-
 pub async fn install_version_with_task(
     root: &Path,
     data_dir: &Path,
@@ -763,11 +741,7 @@ pub async fn uninstall_for(
 }
 
 /// 重装：真重新安装当前选中版本，保持选中状态。
-/// 语义为“修当前版本”，不是“升到最新”（升级走 `update`）。
-pub async fn reinstall(root: &Path, data_dir: &Path) -> Result<String, AppError> {
-    reinstall_with_task(root, data_dir, &ProgressTask::new()).await
-}
-
+/// 语义为“修当前版本”，不是“升到最新”（升级走 `update_with_task`）。
 pub async fn reinstall_with_task(
     root: &Path,
     data_dir: &Path,
@@ -1251,6 +1225,26 @@ mod tests {
     }
 
     #[test]
+    fn parse_catalog_uses_newest_prerelease_even_when_dist_tags_lag() {
+        // 实测上游：next=0.2.2-rc.5 长期未更新，alpha=0.2.3-alpha.3 才是最新预发布。
+        // `latest_prerelease` 必须取版本序首位，不能按标签顺序取 next。
+        let json = serde_json::json!({
+            "dist-tags": { "latest": "0.2.2-rc.5", "next": "0.2.2-rc.5", "alpha": "0.2.3-alpha.3" },
+            "versions": {
+                "0.2.2-rc.5": {},
+                "0.2.3-alpha.2": {},
+                "0.2.3-alpha.3": {}
+            },
+            "time": {}
+        });
+        let catalog = parse_catalog(&json, &spec::DSH.catalog);
+        assert_eq!(catalog.prerelease.first().map(|i| i.version.as_str()), Some("0.2.3-alpha.3"));
+        assert_eq!(catalog.latest_prerelease.as_deref(), Some("0.2.3-alpha.3"));
+        // latest 标签指向预发布时不落正式版桶，稳定通道保持为空。
+        assert_eq!(catalog.latest_stable, None);
+    }
+
+    #[test]
     fn opencode_catalog_keeps_latest_50_stable_and_latest_50_beta() {
         let mut versions = serde_json::Map::new();
         for i in 1..=60 {
@@ -1290,7 +1284,7 @@ mod tests {
         });
         let catalog = parse_catalog(&json, &spec::DSH.catalog);
         assert_eq!(catalog.latest_stable.as_deref(), Some("0.1.0"));
-        // 无 next/alpha 标签时回退预发布桶首
+        // 预发布恒取桶首（与本 fixture 是否含 next/alpha 标签无关）
         assert_eq!(catalog.latest_prerelease.as_deref(), Some("0.2.0-rc.2"));
     }
 
@@ -1327,10 +1321,14 @@ mod tests {
     async fn install_version_rejects_invalid_semver_offline() {
         let root = fresh_root("install_bad");
         let data_dir = fresh_root("install_bad_data");
-        let err =
-            install_version(&root, &data_dir, "not-a-version").await.expect_err("should error");
+        let task = ProgressTask::new();
+        let err = install_version_with_task(&root, &data_dir, "not-a-version", &task, true)
+            .await
+            .expect_err("should error");
         assert!(matches!(err, AppError::InvalidInput(_)));
-        let err = install_version(&root, &data_dir, "  bogus!!  ").await.expect_err("should error");
+        let err = install_version_with_task(&root, &data_dir, "  bogus!!  ", &task, true)
+            .await
+            .expect_err("should error");
         assert!(matches!(err, AppError::InvalidInput(_)));
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&data_dir);
@@ -1465,6 +1463,61 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data_dir);
     }
 
+    #[tokio::test]
+    async fn dsh_status_reports_prerelease_update_from_catalog_bucket() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind stub");
+        let port = listener.local_addr().expect("addr").port();
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let Ok((mut socket, _)) = listener.accept().await else { break };
+                let mut buf = vec![0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let first = String::from_utf8_lossy(&buf[..n])
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                let body = if first.contains("/latest") {
+                    r#"{"version":"0.2.0"}"#
+                } else {
+                    r#"{"versions":{"0.2.0":{},"0.2.1-rc.1":{}},"time":{},"dist-tags":{"latest":"0.2.0","next":"0.2.1-rc.1"}}"#
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(resp.as_bytes()).await.ok();
+            }
+        });
+        let root = fresh_root("status_dsh_prerelease");
+        let marker = root.join("installed/0.2.0/node_modules/@deepseek-ai/dsh/lib");
+        std::fs::create_dir_all(&marker).expect("mkdir installed version");
+        std::fs::write(marker.join("bin.js"), b"fake-dsh").expect("write marker");
+        std::fs::write(root.join("selected.txt"), "0.2.0\n").expect("write selected");
+        let data_dir = fresh_root("status_dsh_prerelease_data");
+        std::fs::create_dir_all(data_dir.join("config")).expect("mkdir config");
+        std::fs::write(
+            data_dir.join("config").join("download-sources.json"),
+            format!(
+                r#"{{"npm_registry": "http://127.0.0.1:{port}", "proxy": {{"mode": "none", "http_proxy": null, "https_proxy": null, "no_proxy": null}}}}"#
+            ),
+        )
+        .expect("write config");
+
+        let status = get_version_status(&root, &data_dir).await.expect("status should resolve");
+        assert_eq!(status.current_selected.as_deref(), Some("0.2.0"));
+        assert_eq!(status.latest_available.as_deref(), Some("0.2.0"));
+        assert!(!status.has_update);
+        assert_eq!(status.prerelease_available.as_deref(), Some("0.2.1-rc.1"));
+        assert!(status.has_prerelease_update);
+        assert!(!status.prerelease_unknown);
+
+        server.abort();
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
     #[test]
     fn merge_catalog_orders_both_package_lines_and_dedupes() {
         let mut merged = VersionCatalog {
@@ -1509,7 +1562,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn single_line_catalog_keeps_the_dist_tag_prerelease() {
+    async fn single_line_catalog_ignores_stale_dist_tag_for_prerelease() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind stub");
         let port = listener.local_addr().expect("addr").port();
@@ -1517,7 +1570,8 @@ mod tests {
             let Ok((mut socket, _)) = listener.accept().await else { return };
             let mut buf = vec![0u8; 4096];
             let _ = socket.read(&mut buf).await;
-            // beta 标签指向的版本不是桶首（桶首是 beta-2026…）：必须保留标签语义。
+            // beta 标签停在旧版本（beta-19507），桶首才是真正更新的预发布：
+            // 最新预发布必须取桶首，不能跟随滞后的 dist-tag。
             let body = r#"{"versions":{"0.0.0-beta-202608110357":{},"0.0.0-beta-19507":{}},"time":{},"dist-tags":{"beta":"0.0.0-beta-19507"}}"#;
             let resp = format!(
                 "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
@@ -1536,7 +1590,7 @@ mod tests {
         .expect("write config");
         let catalog =
             fetch_catalog_for_lines(&[&spec::OPENCODE], &data_dir).await.expect("single catalog");
-        assert_eq!(catalog.latest_prerelease.as_deref(), Some("0.0.0-beta-19507"));
+        assert_eq!(catalog.latest_prerelease.as_deref(), Some("0.0.0-beta-202608110357"));
         server.abort();
         let _ = std::fs::remove_dir_all(&data_dir);
     }

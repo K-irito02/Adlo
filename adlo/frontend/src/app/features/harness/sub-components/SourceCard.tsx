@@ -7,6 +7,7 @@ import {
 } from '@components/settings/SettingsRefreshButton';
 import { SettingsSelect } from '@components/settings/SettingsSelect';
 import type { HarnessVersionSourceMode } from '../harnessVersionBridge';
+import { RowErrorNote } from './RowErrorNote';
 
 export interface HarnessSourceOption {
   value: string;
@@ -19,6 +20,9 @@ interface SourceRowProps {
   hint: string;
   /** 标签下描述小字；缺省不渲染。 */
   desc?: string;
+  /** 来源切换失败原因；可关闭。 */
+  error?: string;
+  onDismissError?: () => void;
   disabled: boolean;
   /** 本行刷新（来源腿）：标题右侧悬停显现；缺省不渲染。 */
   refresh?: SettingsRowRefreshState;
@@ -33,6 +37,8 @@ export function SourceRow({
   options,
   hint,
   desc,
+  error,
+  onDismissError,
   disabled,
   refresh,
   note,
@@ -54,6 +60,7 @@ export function SourceRow({
         </div>
         {desc ? <small>{desc}</small> : null}
         {note}
+        <RowErrorNote message={error} onDismiss={onDismissError} />
       </div>
       <div className="adl-settings-row__control">
         <SettingsSelect

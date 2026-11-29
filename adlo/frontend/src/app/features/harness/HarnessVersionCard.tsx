@@ -283,7 +283,7 @@ export function HarnessVersionCard<TSource = unknown>({
     source: data.source,
     sourceExtra: data.sourceExtra,
     systemManaged: data.systemManaged,
-    run: data.run,
+    run: (action, successMessage) => data.run(null, action, successMessage),
   };
 
   const updateMode = bridge.capabilities?.updateAction ?? 'install';
@@ -292,7 +292,7 @@ export function HarnessVersionCard<TSource = unknown>({
       ? () => bridge.checkUpdate?.() ?? Promise.resolve({ ok: false })
       : () => bridge.update();
   const switchVersion = (version: string) =>
-    void data.run(() => bridge.revert(version), t.harnessVersionSwitched, 'switch');
+    void data.run(version, () => bridge.revert(version), t.harnessVersionSwitched, 'switch');
 
   const showCounts =
     bridge.capabilities?.taskCounts === true &&
@@ -323,45 +323,50 @@ export function HarnessVersionCard<TSource = unknown>({
     { value: 'host', label: t.harnessVersionSourceHost },
   ];
 
-  const channelRow = (channel: 'stable' | 'prerelease') => (
-    <ChannelRow
-      channel={channel}
-      title={
-        (channel === 'stable' ? bridge.labels?.stable : bridge.labels?.prerelease) ??
-        (channel === 'stable' ? t.harnessVersionStable : t.harnessVersionPrerelease)
-      }
-      hint={channel === 'stable' ? slots.stableHint : slots.prereleaseHint}
-      desc={channel === 'stable' ? slots.descStable : slots.descPrerelease}
-      infos={channel === 'stable' ? stableInfos : prereleaseInfos}
-      effective={channel === 'stable' ? stableEffective : prereleaseEffective}
-      current={data.current}
-      installed={data.installed}
-      unknown={data.channelUnknown}
-      emptyText={
-        channel === 'stable' ? t.harnessVersionStableEmpty : t.harnessVersionPrereleaseEmpty
-      }
-      disabled={data.disabled}
-      // 每行刷新只影响本行：其它行的按钮保持可用（用户要求不联动）。
-      refresh={refreshFor(
-        channel,
-        channel === 'stable' ? t.harnessVersionStable : t.harnessVersionPrerelease,
-      )}
-      spinning={refreshing.has(channel)}
-      menuOpen={menu.openChannel === channel}
-      menuGeometry={menu.menuGeometry}
-      menuPanelRef={menu.menuPanelRef}
-      fixedWidth={channel === 'stable' ? menu.menuWidths.stable : menu.menuWidths.prerelease}
-      task={channelTask(channel === 'stable' ? stableEffective : prereleaseEffective)}
-      uninstallArmed={actions.uninstallArmed}
-      formatVersion={formatVersion}
-      onToggle={menu.toggleChannelMenu}
-      onPick={menu.pickChannelVersion}
-      onInstall={actions.installVersion}
-      onUninstall={actions.handleUninstall}
-      onReinstall={actions.handleVersionReinstall}
-      onSwitch={switchVersion}
-    />
-  );
+  const channelRow = (channel: 'stable' | 'prerelease') => {
+    const effective = channel === 'stable' ? stableEffective : prereleaseEffective;
+    return (
+      <ChannelRow
+        channel={channel}
+        title={
+          (channel === 'stable' ? bridge.labels?.stable : bridge.labels?.prerelease) ??
+          (channel === 'stable' ? t.harnessVersionStable : t.harnessVersionPrerelease)
+        }
+        hint={channel === 'stable' ? slots.stableHint : slots.prereleaseHint}
+        desc={channel === 'stable' ? slots.descStable : slots.descPrerelease}
+        infos={channel === 'stable' ? stableInfos : prereleaseInfos}
+        effective={effective}
+        current={data.current}
+        installed={data.installed}
+        unknown={data.channelUnknown}
+        emptyText={
+          channel === 'stable' ? t.harnessVersionStableEmpty : t.harnessVersionPrereleaseEmpty
+        }
+        disabled={data.disabled}
+        // 每行刷新只影响本行：其它行的按钮保持可用（用户要求不联动）。
+        refresh={refreshFor(
+          channel,
+          channel === 'stable' ? t.harnessVersionStable : t.harnessVersionPrerelease,
+        )}
+        spinning={refreshing.has(channel)}
+        menuOpen={menu.openChannel === channel}
+        menuGeometry={menu.menuGeometry}
+        menuPanelRef={menu.menuPanelRef}
+        fixedWidth={channel === 'stable' ? menu.menuWidths.stable : menu.menuWidths.prerelease}
+        task={channelTask(effective)}
+        error={effective === null ? undefined : data.rowErrorFor(effective)}
+        onDismissError={effective === null ? undefined : () => data.dismissRowError(effective)}
+        uninstallArmed={actions.uninstallArmed}
+        formatVersion={formatVersion}
+        onToggle={menu.toggleChannelMenu}
+        onPick={menu.pickChannelVersion}
+        onInstall={actions.installVersion}
+        onUninstall={actions.handleUninstall}
+        onReinstall={actions.handleVersionReinstall}
+        onSwitch={switchVersion}
+      />
+    );
+  };
 
   return (
     <div className="adl-harness-version">
@@ -383,6 +388,8 @@ export function HarnessVersionCard<TSource = unknown>({
           hint={slots.sourceHint ?? t.harnessVersionSourceHint}
           desc={slots.descSource}
           disabled={data.disabled}
+          error={data.rowErrorFor('source')}
+          onDismissError={() => data.dismissRowError('source')}
           refresh={refreshFor('source', t.harnessVersionSourceTitle)}
           note={renderSlot(slots.sourceNote, slotContext)}
           onChange={(mode: HarnessVersionSourceMode) => actions.handleSourceChange(mode)}
@@ -419,9 +426,13 @@ export function HarnessVersionCard<TSource = unknown>({
               hint={slots.checkHint}
               desc={slots.descCheck}
               updateNote={updateNote}
+              error={data.rowErrorFor('update')}
+              onDismissError={() => data.dismissRowError('update')}
               disabled={data.disabled}
-              onInstall={() => void data.run(runUpdateAction, t.harnessVersionUpdated, 'update')}
-              onCheck={() => void data.run(runUpdateAction, null)}
+              onInstall={() =>
+                void data.run('update', runUpdateAction, t.harnessVersionUpdated, 'update')
+              }
+              onCheck={() => void data.run('update', runUpdateAction, null)}
             />
             {channelRow('stable')}
             {channelRow('prerelease')}
@@ -443,7 +454,11 @@ export function HarnessVersionCard<TSource = unknown>({
         <ResetSourceRow
           disabled={data.disabled}
           atDefault={data.source?.mode === 'auto'}
-          onReset={() => void data.run(() => bridge.resetSourceMode(), t.harnessVersionResetDone)}
+          error={data.rowErrorFor('reset')}
+          onDismissError={() => data.dismissRowError('reset')}
+          onReset={() =>
+            void data.run('reset', () => bridge.resetSourceMode(), t.harnessVersionResetDone)
+          }
         />
       ) : null}
     </div>

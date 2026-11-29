@@ -28,7 +28,6 @@ export const opencodeEn = {
   opencodeUpdateHint:
     'Queries the official source once. A newer version is flagged on the Check for updates row, including prereleases. Failures (e.g. offline) are reported as a failed check.',
   opencodeCheckUpdateFailed: 'Update check failed',
-  opencodeCheckUpdateNoStable: 'No stable release upstream',
   opencodeCheckUpdateFound: 'New stable release {version}',
   opencodeCheckUpdatePrerelease: 'New prerelease {version} available',
   opencodeStable: 'Stable',

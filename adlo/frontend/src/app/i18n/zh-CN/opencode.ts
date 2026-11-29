@@ -28,7 +28,6 @@ export const opencodeZh = {
   opencodeUpdateHint:
     '点一下就去官方源查一遍，有新版本会在「检查更新」这一行标出来，预发布的新版本也会提示。如果查不到（比如没联网），会告诉你检查失败。',
   opencodeCheckUpdateFailed: '检查更新失败',
-  opencodeCheckUpdateNoStable: '官方暂无正式版本',
   opencodeCheckUpdateFound: '发现正式版本 {version}',
   opencodeCheckUpdatePrerelease: '发现预发布版本 {version}',
   opencodeStable: '正式版本',
