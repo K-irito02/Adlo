@@ -329,7 +329,6 @@ export function createDshVersionBridge(
       return OFFLINE;
     }
     state().setDshOpBusy(true);
-    errorSince = Date.now();
     try {
       // 卸载非当前版本不影响运行中的进程：只刷新来源读数。
       if (kind === 'uninstall' && !uninstallInUse) {

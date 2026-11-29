@@ -31,6 +31,9 @@ describe('compareHarnessVersions', () => {
     expect(compareHarnessVersions('2.0.0-rc.2', '2.0.0-rc.10')).toBeLessThan(0);
     expect(compareHarnessVersions('2.0.0-alpha.1', '2.0.0-beta.1')).toBeLessThan(0);
     expect(compareHarnessVersions('bogus', '1.0.0')).toBeNull();
+    // 空段/空串不是合法版本，不能被 Number('') === 0 当成 0。
+    expect(compareHarnessVersions('1..2', '1.0.0')).toBeNull();
+    expect(compareHarnessVersions('', '1.0.0')).toBeNull();
   });
 });
 

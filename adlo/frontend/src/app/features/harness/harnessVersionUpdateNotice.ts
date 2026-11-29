@@ -18,7 +18,11 @@ function parseVersion(version: string): ParsedVersion | null {
   const dash = core.indexOf('-');
   const main = dash === -1 ? core : core.slice(0, dash);
   const pre = dash === -1 ? [] : core.slice(dash + 1).split('.');
-  const numbers = main.split('.').map((part) => Number(part));
+  const parts = main.split('.');
+  if (parts.some((part) => part === '')) {
+    return null;
+  }
+  const numbers = parts.map((part) => Number(part));
   if (numbers.length === 0 || numbers.some((n) => !Number.isInteger(n) || n < 0)) {
     return null;
   }

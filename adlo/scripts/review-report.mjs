@@ -28,6 +28,14 @@ export function createReport(path, { scope, phase, rev, force = false }) {
   return text;
 }
 
+/**
+ * 结论行只认“行首（可带列表符）的 需修复项：”，正文里复述「上一轮结论：需修复项 0」
+ * 不算结论行；数值后可带括号说明（与 check-review-gate 的口径一致）。
+ */
+const CONCLUSION_LINE_RE = /^[ \t]*(?:[-*+][ \t]+)?需修复项[ \t]*[:：]/u;
+const CONCLUSION_VALUE_RE =
+  /^[ \t]*(?:[-*+][ \t]+)?需修复项[ \t]*[:：][ \t]*(0|[1-9]\d*)(?:[ \t]*[（(][^\r\n]*[）)])?[ \t]*$/u;
+
 export function validateReport(input) {
   const text = input.replace(/\r\n/g, "\n");
   const errors = [];
@@ -36,27 +44,22 @@ export function validateReport(input) {
       errors.push(`missing section: ## ${section}`);
     }
   }
-  const exactMatches = [...text.matchAll(/^- 需修复项：(0|[1-9]\d*)$/gm)];
-  const conclusionLines = text.split("\n").filter((line) => line.includes("需修复项"));
+  const conclusionLines = text.split("\n").filter((line) => CONCLUSION_LINE_RE.test(line));
+  const exactLines = conclusionLines.filter((line) => CONCLUSION_VALUE_RE.test(line));
   const renderLines = () => conclusionLines.map((line) => JSON.stringify(line.trim())).join(", ");
-  if (exactMatches.length === 0) {
+  if (exactLines.length === 0) {
     errors.push(
       conclusionLines.length > 0
-        ? `missing exact conclusion line "- 需修复项：N" (found ${conclusionLines.length} line(s) mentioning 需修复项: ${renderLines()})`
-        : 'missing exact conclusion line: "- 需修复项：N"',
+        ? `missing conclusion line "- 需修复项：N" (found ${conclusionLines.length} line(s): ${renderLines()})`
+        : 'missing conclusion line: "- 需修复项：N"',
     );
-  } else if (exactMatches.length > 1) {
-    errors.push("multiple conclusion lines; keep exactly one");
-  } else if (conclusionLines.length !== 1) {
+  } else if (exactLines.length > 1 || conclusionLines.length > 1) {
     errors.push(
-      `additional 需修复项 lines are not allowed; keep exactly one conclusion line (found: ${renderLines()})`,
+      `multiple conclusion lines; keep exactly one (found ${conclusionLines.length}: ${renderLines()})`,
     );
   }
-  return {
-    ok: errors.length === 0,
-    errors,
-    count: exactMatches.length === 1 ? Number(exactMatches[0][1]) : null,
-  };
+  const count = exactLines.length === 1 ? Number(CONCLUSION_VALUE_RE.exec(exactLines[0])[1]) : null;
+  return { ok: errors.length === 0, errors, count };
 }
 
 export function validateReportFile(path) {

@@ -9,6 +9,8 @@
 **主代理每轮命令（子代理不执行）**：
 
 ```powershell
+# 修复循环先跑秒级注释断言检查，避免完整门禁因“唯一/总是/都会”等措辞返工
+pnpm --dir adlo run check:comment-claims
 # 在 <worktree>/adlo 下执行
 # 每个 rev（修复轮）：check:review = 静态项 + Rust fmt/clippy（无 vitest / cargo test）
 # 脚本默认 `--base merge-base`；若手工跑 check:changed 且改动已提交，也必须用 `--base merge-base`，
@@ -17,6 +19,12 @@ pnpm --dir frontend run check:review
 # 仅当本轮所有 scope 零问题（P4 收尾候选）：完整门禁（含 vitest）
 pnpm --dir frontend run check:changed
 ```
+
+**审查代理类型（硬性）**：R1/R2 必须派发可写报告的 general-purpose 子代理，并先用
+`pnpm --dir adlo run review:report -- create <报告路径> --scope <scope> --phase <r1|r2> --rev <N>`
+生成骨架；子代理只填空。Explore / 只读检索代理只返回代码片段，不得作为审查代理。
+结论行写 `- 需修复项：N` 或 `- 需修复项：N（说明）`；正文复述历史结论（如
+“上一轮结论「需修复项：0」”）不算结论行。
 
 **完整门禁只跑一次**：只有“本轮所有 scope 都零问题、准备进 R2 / 退出 P4”的那个 rev 才跑 `check:changed`；其余 rev 一律 `check:review`。2026-11-22 实测：完整门禁单次 230–237s；2026-11-24 的 13 个 rev 中在多数 rev 重复跑完整门禁，白耗约 30–40 分钟。
 
@@ -137,7 +145,7 @@ pnpm --dir frontend run check:changed
 
 - 主表只列「需修复」项；可选/风格/记录不修项统一放在「记录不修」一节，一行一条，不进入主表。
 - 每个 scope 的 low 最多 3 条；超过时合并为一条概括，细节放报告末尾，避免淹没高价值发现。
-- **复审收敛（rev≥2）**：主表只收「上一轮主表 finding 未关闭」与「本次修复引入的回归 / 契约错误」；更早的 pre-existing low 放「记录不修」（除非会改变行为或事实）。目标是把零问题收敛到修复质量，而不是无限挖历史旁支。
+- **复审收敛（rev≥2）**：主表只收「上一轮主表 finding 未关闭」与「本次修复引入的回归 / 契约错误」；更早的 pre-existing low 若属于**死代码 / 无效守卫 / 失效注释**，先核实零引用/无生产者/未被本次改动掩盖，再记录并修复（用户 2026-11-30 决定，不再只记录）；纯风格与可选优化仍放「记录不修」。
 - **同一 rev 批量修低危项**：R1/R2 的多条 low 在同一轮一次修完，下一轮只对已修项做定向复核；禁止一项一个 rev（2026-11-22 实测：R2 的注释/测试锁类 low 分散修导致 rev2→rev6 五个快照）。
 
 返回消息只给：报告路径 + ≤5 行摘要 + 「需修复项：N」。主代理收到后必须先运行 `pnpm --dir adlo run review:report -- check <报告路径>`，确认文件实际存在、必要章节齐全、结论行合法，再运行 `check-review-gate`；子代理的口头“已写入”不算物证。

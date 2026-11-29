@@ -6,6 +6,8 @@ const OVERLAY_SELECTORS = [
   '.adl-download-menu',
   '.adl-confirm-overlay',
   '.adl-about-dialog-overlay',
+  '.adl-fr-overlay',
+  '.adl-fr-report-overlay',
   '.adl-hamburger__dropdown',
   '.adl-hamburger__submenu',
   '.hint-card',

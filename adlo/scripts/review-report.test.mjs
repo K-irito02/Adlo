@@ -34,18 +34,46 @@ test("accepts an exact non-zero conclusion", () => {
 });
 
 test("rejects malformed counts that merely start with zero", () => {
-  for (const count of ["0.5", "0/1", "0abc", "0（说明）", "00"]) {
+  for (const count of ["0.5", "0/1", "0abc", "00"]) {
     const result = validateReport(validReport(count));
     assert.equal(result.ok, false, `expected ${count} to fail`);
     assert.ok(result.errors.some((error) => error.includes("需修复项")));
   }
 });
 
-test("names the near-miss conclusion line in the error", () => {
-  const result = validateReport(validReport("0（说明）"));
+test("accepts a parenthetical explanation after the conclusion count", () => {
+  assert.deepEqual(validateReport(validReport("0（critical 0 / high 0）")), {
+    ok: true,
+    errors: [],
+    count: 0,
+  });
+  assert.deepEqual(validateReport(validReport("2（critical 1 / medium 1）")), {
+    ok: true,
+    errors: [],
+    count: 2,
+  });
+});
+
+test("ignores prose mentions of 需修复项 outside the conclusion line", () => {
+  const text = validReport(0).replace(
+    "## 结论\n",
+    "## 结论\n\n- 上一轮结论「需修复项：0」，本轮继续复核。\n",
+  );
+  assert.deepEqual(validateReport(text), { ok: true, errors: [], count: 0 });
+});
+
+test("rejects multiple conclusion lines", () => {
+  const text = validReport(0).replace("## 结论\n", "## 结论\n\n- 需修复项：1\n");
+  const result = validateReport(text);
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some((error) => error.includes("multiple conclusion lines")));
+});
+
+test("names the offending conclusion line in the error", () => {
+  const result = validateReport(validReport("0abc"));
   assert.equal(result.ok, false);
   assert.ok(
-    result.errors.some((error) => error.includes("需修复项") && error.includes("0（说明）")),
+    result.errors.some((error) => error.includes("需修复项") && error.includes("0abc")),
     "error should quote the offending line so the fix is obvious",
   );
 });

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { HarnessVersionSnapshot, HarnessVersionStatus } from '../harnessVersionBridge';
-import { getHarnessVersionOpsStore, resolveHarnessVersionOpsKey } from '../harnessVersionOps';
+import {
+  getHarnessVersionOpsStore,
+  resetHarnessVersionOps,
+  resolveHarnessVersionOpsKey,
+} from '../harnessVersionOps';
 
 function status(overrides: Partial<HarnessVersionStatus> = {}): HarnessVersionStatus {
   return {
@@ -67,5 +71,18 @@ describe('harnessVersionOps', () => {
     const bridge = {};
     expect(resolveHarnessVersionOpsKey(bridge)).toBe(resolveHarnessVersionOpsKey(bridge));
     expect(resolveHarnessVersionOpsKey(bridge)).not.toBe('dsh');
+  });
+
+  it('clears snapshot and row errors on group reset', () => {
+    const store = getHarnessVersionOpsStore('ops-reset');
+    store.setRowError('1.0.0', 'boom');
+    const generation = store.nextLoadGeneration();
+    expect(store.applySnapshotIfLatest(snapshot('1.0.0'), generation)).toBe(true);
+
+    resetHarnessVersionOps('ops-reset');
+
+    const reset = getHarnessVersionOpsStore('ops-reset');
+    expect(reset.getSnapshot().snapshot).toBeNull();
+    expect(reset.getRowError('1.0.0')).toBeUndefined();
   });
 });

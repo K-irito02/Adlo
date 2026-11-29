@@ -29,14 +29,13 @@ const INITIAL: HarnessVersionOpsSnapshot = {
 
 class HarnessVersionOpsStore {
   private state: HarnessVersionOpsSnapshot = INITIAL;
-  private cache: HarnessVersionOpsSnapshot = INITIAL;
   private listeners = new Set<Listener>();
   /** 快照代际：只有最后发起的 load 允许写回（跨组件实例共享，防迟到响应覆盖）。 */
   private loadGeneration = 0;
 
   constructor(private readonly key: string) {}
 
-  readonly getSnapshot = (): HarnessVersionOpsSnapshot => this.cache;
+  readonly getSnapshot = (): HarnessVersionOpsSnapshot => this.state;
 
   readonly subscribe = (listener: Listener): (() => void) => {
     this.listeners.add(listener);
@@ -48,7 +47,6 @@ class HarnessVersionOpsStore {
 
   private publish(next: HarnessVersionOpsSnapshot): void {
     this.state = next;
-    this.cache = next;
     for (const listener of this.listeners) {
       listener();
     }
@@ -74,7 +72,6 @@ class HarnessVersionOpsStore {
       return;
     }
     this.state = { ...this.state, snapshot: seed };
-    this.cache = this.state;
   }
 
   /** 取一次代际号；`applySnapshotIfLatest` 只接受最新代际的写回。 */

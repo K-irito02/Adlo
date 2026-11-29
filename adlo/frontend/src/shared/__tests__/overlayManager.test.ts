@@ -35,6 +35,9 @@ describe('WEBVIEW_OVERLAY_SELECTOR', () => {
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-confirm-overlay');
     // 关于组「许可 / 致谢 / 第三方声明」弹窗：Portal 到 body，必须参与遮挡判定。
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-about-dialog-overlay');
+    // 首次运行准备向导与其失败报告遮罩：全屏 Portal 覆盖层，运行时可由设置组重新打开。
+    expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-fr-overlay');
+    expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-fr-report-overlay');
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-hamburger__dropdown');
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.adl-hamburger__submenu');
     expect(WEBVIEW_OVERLAY_SELECTOR).toContain('.hint-card');
@@ -55,7 +58,7 @@ describe('WEBVIEW_OVERLAY_SELECTOR', () => {
 
   it('以逗号分隔的合法 querySelectorAll 格式', () => {
     const parts = WEBVIEW_OVERLAY_SELECTOR.split(',').map((s) => s.trim());
-    expect(parts.length).toBe(16);
+    expect(parts.length).toBe(18);
     expect(parts.every((s) => s.startsWith('.'))).toBe(true);
   });
 });

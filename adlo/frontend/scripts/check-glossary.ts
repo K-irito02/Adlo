@@ -12,7 +12,8 @@ const glossaryPath =
 
 const IMPLEMENTATION_TOKEN = /`[^`]*(\/|\\|::|\.(?:rs|ts|tsx|js|jsx|css|json|toml|sql)\b)[^`]*`/;
 /** 领域词表不承载实现名词；需要引用的实现细节放 ADR/架构文档。 */
-const IMPLEMENTATION_NOUN = /IndexedDB|localStorage|object URL|asset 协议|<video>|<canvas>/i;
+const IMPLEMENTATION_NOUN =
+  /IndexedDB|localStorage|object URL|asset 协议|<video>|<canvas>|模块级|opsKey|useState|props\b|store\/actions|toast|插槽/i;
 const NUMERIC_COUNT = /\d+\s*个/;
 const ALLOW_MARKER = 'glossary-allow';
 

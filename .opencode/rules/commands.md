@@ -143,6 +143,9 @@ pnpm --dir frontend run test:watch
 ### 门禁调用策略（省时）
 
 ```powershell
+# 新增/修改注释后先跑秒级注释断言检查，避免完整门禁因“唯一/总是/都会”返工
+pnpm run check:comment-claims
+
 # 中间修复轮：只跑 lint/format/typecheck，不跑 vitest
 pnpm --dir frontend run check:changed -- --skip-tests
 

@@ -36,6 +36,7 @@ describe('describeHarnessVersionError', () => {
     expect(describeHarnessVersionError(t, 'NOT_FOUND', undefined)).toBe(
       'harnessVersionErrorNotFound',
     );
+    // OpenCode 的取消会原样透传 CANCELLED（不设 cancelled），行内提示需保持本地化。
     expect(describeHarnessVersionError(t, 'CANCELLED', undefined)).toBe('harnessVersionCancelled');
   });
 

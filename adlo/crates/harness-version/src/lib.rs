@@ -1463,6 +1463,61 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data_dir);
     }
 
+    #[tokio::test]
+    async fn dsh_status_reports_prerelease_update_from_catalog_bucket() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind stub");
+        let port = listener.local_addr().expect("addr").port();
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let Ok((mut socket, _)) = listener.accept().await else { break };
+                let mut buf = vec![0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let first = String::from_utf8_lossy(&buf[..n])
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                let body = if first.contains("/latest") {
+                    r#"{"version":"0.2.0"}"#
+                } else {
+                    r#"{"versions":{"0.2.0":{},"0.2.1-rc.1":{}},"time":{},"dist-tags":{"latest":"0.2.0","next":"0.2.1-rc.1"}}"#
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(resp.as_bytes()).await.ok();
+            }
+        });
+        let root = fresh_root("status_dsh_prerelease");
+        let marker = root.join("installed/0.2.0/node_modules/@deepseek-ai/dsh/lib");
+        std::fs::create_dir_all(&marker).expect("mkdir installed version");
+        std::fs::write(marker.join("bin.js"), b"fake-dsh").expect("write marker");
+        std::fs::write(root.join("selected.txt"), "0.2.0\n").expect("write selected");
+        let data_dir = fresh_root("status_dsh_prerelease_data");
+        std::fs::create_dir_all(data_dir.join("config")).expect("mkdir config");
+        std::fs::write(
+            data_dir.join("config").join("download-sources.json"),
+            format!(
+                r#"{{"npm_registry": "http://127.0.0.1:{port}", "proxy": {{"mode": "none", "http_proxy": null, "https_proxy": null, "no_proxy": null}}}}"#
+            ),
+        )
+        .expect("write config");
+
+        let status = get_version_status(&root, &data_dir).await.expect("status should resolve");
+        assert_eq!(status.current_selected.as_deref(), Some("0.2.0"));
+        assert_eq!(status.latest_available.as_deref(), Some("0.2.0"));
+        assert!(!status.has_update);
+        assert_eq!(status.prerelease_available.as_deref(), Some("0.2.1-rc.1"));
+        assert!(status.has_prerelease_update);
+        assert!(!status.prerelease_unknown);
+
+        server.abort();
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
     #[test]
     fn merge_catalog_orders_both_package_lines_and_dedupes() {
         let mut merged = VersionCatalog {
