@@ -93,6 +93,10 @@ Agent 在触发验收时，先评估变更范围，确定测试层级：
 
 effect / action 若先 `await` 拉取数据再读 store（如打开下载卡片先 `fetchDownloads()` 再取 ids 刷新文件状态），必须有一条**冷启动**用例：store 初始为空，拉取完成后断言后续调用使用的是新拉取到的数据。只有「store 已有数据」的温路径用例不算覆盖——渲染快照里的 ids 在拉取前就为空的缺陷不会被温路径发现。
 
+### Portal 组件测试 → 查 `document.body`
+
+`createPortal` 挂载的对话框 / 菜单 / Toast：断言从 `document.body` 查，不用 `render()` 的 `container`（portal 内容不在其中）。
+
 ### 询问机制
 
 以下情况 Agent 必须向用户询问，而不是自行生成：
@@ -138,10 +142,6 @@ effect / action 若先 `await` 拉取数据再读 store（如打开下载卡片�
 4. **合并前 / 发布打包 Tauri 前**：全量测试 + 双端验证
 
 **全量审批**：第 4 步（以及任何 `check:full`、`cargo test --workspace`、`cargo tauri build`）执行前**必须通知用户并取得批准**，不得自行全量。日常开发只跑受影响测试（前端 `pnpm check:changed` 或 `vitest related`，Rust `cargo test -p <crate>`）。
-
-### 关于修复
-
-ESLint、Prettier、Clippy、rustfmt 四个工具先**检测并自动修复**（写入文件），然后再次运行验证修复结果。修复后如果产生了代码变更，重新执行步骤 1 中的类型检查和编译检查。
 
 ### 修复约束
 

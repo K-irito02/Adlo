@@ -306,6 +306,7 @@ run('glossary', 'npx tsx scripts/check-glossary.ts');
 
 if (docsChanged.length > 0) {
   run('docs links', 'node ../scripts/check-docs-links.mjs');
+  run('readme parity', 'node ../scripts/check-readme-parity.mjs');
   run('knowledge base counts', 'node ../scripts/check-kb-counts.mjs');
   run('ui manual selectors', 'node ../scripts/check-ui-manual-selectors.mjs');
   run('context budget', 'node ../scripts/check-context-budget.mjs');

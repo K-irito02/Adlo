@@ -67,6 +67,19 @@ test("known flaky tests are registered and excluded from check:changed", () => {
   assert.match(changedGate, /--exclude/);
 });
 
+test("bilingual README parity is wired into repo, changed and pre-commit gates", () => {
+  // 2026-11-30 retro：只改中文 README 的提交曾全绿通过，英文版漂移靠用户发现。
+  assert.equal(pkg.scripts["check:readme-parity"], "node ./scripts/check-readme-parity.mjs");
+  assert.match(pkg.scripts["check:repo"], /check:readme-parity/);
+  const changedGate = readFileSync(
+    new URL("../frontend/scripts/check-changed.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(changedGate, /check-readme-parity\.mjs/);
+  const hook = readFileSync(new URL("../../.husky/pre-commit", import.meta.url), "utf8");
+  assert.match(hook, /check:readme-parity/);
+});
+
 test("check:all and pre-push share the repo-level gate (check:repo)", () => {
   // 曾经的缝隙：check:all 不含 scripts:format:check / e2e:typecheck，合并门禁全绿后
   // 仍会在 pre-push 被拦下。两处必须引用同一个聚合脚本，否则组合会再次漂移。

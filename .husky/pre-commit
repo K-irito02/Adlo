@@ -107,6 +107,14 @@ STEP="check-no-new-any"
 STEP="check:comment-claims"
 BASE="$(git merge-base origin/HEAD HEAD 2>/dev/null || git rev-parse HEAD)"
 ( cd "$ROOT/adlo" && node scripts/check-comment-claims.mjs --base "$BASE" )
+# 根 README 双语对齐：只改一版就提交时立刻拦下（2026-11-30 retro）。
+STEP="check:readme-parity"
+README_STAGED="$(echo "$STAGED" | grep -E '^README(\.en)?\.md$' || true)"
+if [ -n "$README_STAGED" ]; then
+  ( cd "$ROOT/adlo" && node scripts/check-readme-parity.mjs )
+else
+  echo "[pre-commit] check:readme-parity: no staged README, skipped"
+fi
 # staged Rust 源码格式：本仓 rustfmt 门禁原本只在 check:review / pre-push，
 # 修复子代理提交后才发现未格式化会产生额外清理提交（2026-11-27 retro）。
 STEP="cargo fmt"

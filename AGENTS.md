@@ -17,10 +17,11 @@
 
 ## 代码知识图谱
 
-- **符号 / 调用链 / 影响面**：用 `codegraph_explore` 一次拿源码与调用路径（如「星标 → store → 树节点」）；技能 `codegraph-knowledge-graph`，符号查询 `maxFiles: 3`。
-- **触发条件**：一次改动要跨 ≥3 个调用点、或跨 Rust / TS 边界找调用链时，先用 `codegraph_explore` 拿到全部调用点与源码，再逐文件读；不要先 grep 再逐个 read。
-- **字面量检索**（i18n 文案、CSS 类名 / 选择器、菜单 / 命令键值、配置键）：用 `grep`；图谱按词法召回，字面量查询会带出无关源码。
-- **单文件细节**：用 `read`。
+**先判检索类型，再选工具：**
+
+- **符号 / 调用链 → `codegraph_explore`**：跨 ≥3 个调用点或 Rust / TS 边界找调用链时，一次拿源码与调用路径（技能 `codegraph-knowledge-graph`，`maxFiles: 3`）；不要先 grep 再逐个 read。
+- **字面量 → `grep`**：i18n key、UI 文案、CSS 类名 / 选择器、菜单 / 命令键值、配置键；图谱按词法召回，会把文案搜成无关符号。
+- **单文件细节 → `read`**。
 - **外部参考代码直接复用**须标注 MIT 来源；渐进式源码索引见 [docs/analysis/adlo/](./docs/analysis/adlo/)。
 
 ## 并行开发（多会话 / 多 agent）
@@ -35,7 +36,8 @@
 
 ## 工具选择（Agent）
 
-- **检索用 `grep`，读文本用 `read`**：`grep` 不给上下文行，要看上下文用 `read` 取行段；`Select-String` 与 `Get-ChildItem -Recurse` 在部分 Agent 产品会被拒绝（OpenCode 有 deny 配置，Trae 当前不会），**不要依赖拦截**，统一改用 `grep` / `glob` / `git ls-files` / 单层 `Get-ChildItem <dir>`；各产品实测见 [docs/agents/agent-products.md](./docs/agents/agent-products.md)。`Get-Content` / `cat` 在 GBK 控制台会把 UTF-8 中文打成乱码。
+- **检索 → `grep`；读文本 → `read`**：`grep` 不给上下文行，要看上下文用 `read` 取行段。
+- **shell 只跑命令**：`Select-String` / `Get-ChildItem -Recurse` / `Get-Content` 不使用，产品差异与编码陷阱见 [docs/agents/agent-products.md](./docs/agents/agent-products.md)。
 - **文件名检索用 `glob` / `git ls-files`**；`git grep` 不用。
 - **短输出**用工具自带参数（如 `--reporter=dot`）或 `Select-Object -Last`；**长门禁 / 开发服务器**先落盘再读 tail（管道会缓冲到进程退出，看似挂起）。
 - **站点元数据**用 `dump-site-meta`：在 `adlo/` 下运行 `cargo run -p adl-browser --example dump-site-meta -- <数据根> [url] [--missing-favicon]`（免装 sqlite3 CLI）。

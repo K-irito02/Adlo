@@ -21,6 +21,11 @@
 4. **补规则**：若该产品无拦截，不要依赖规则声称的 guardrail；把「检索用 `grep` 工具」作为正向指令保留在 always-loaded 规则里。
 5. **复核时机**：产品大版本升级、权限配置变更、或连续两次出现命令级误用时重跑探针并更新本表。
 
+## 编码陷阱（与产品无关）
+
+- `Get-Content` / `cat` 在 GBK 控制台会把 UTF-8 中文打成乱码，不要用它们读文本；一律用 `read` 工具。
+- `Select-String` / `Get-ChildItem -Recurse` 不要依赖命令级拦截（各产品实况见上表），检索用 `grep` 工具，文件名用 `glob` / `git ls-files`，列目录用单层 `Get-ChildItem <dir>`。
+
 ## 与规则的关系
 
 - [shell-encoding.md](../../.agents/rules/shell-encoding.md)：正文检索/文件读取的约束；本表决定「拦截是否可依赖」。

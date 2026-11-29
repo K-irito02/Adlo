@@ -51,3 +51,4 @@
 | 2026-11-29 | [progress-2026-11-29-213842.md](./progress-2026-11-29-213842.md) | 剪贴板放大查看：图片改变换视区（100% = 适应窗口、普通滚轮指针锚定、拖拽平移、双击复位）+ 关闭口径收紧（遮罩点击不再关闭，只留 `Escape` 与 `×`）；锚定/钳制数学抽到 `preview/zoomPanMath.ts` 与中心媒体预览共用；P4 R1 rev1–rev3 + R2 rev3 零问题；收尾后补 ADR 0041 与术语两条 |
 | 2026-11-30 | [progress-2026-11-30-015228.md](./progress-2026-11-30-015228.md) | 右侧面板两处 UI 回归：新建文件/文件夹确认按钮恢复与取消同款（`ghost`）、切换分支弹窗 5 处 Tooltip + 复制分支名改原生 `title`；README 两处文案改「桌面应用」；P4 R1/R2 双 scope rev1 均零问题 |
 | 2026-11-30 | [progress-2026-11-30-023559.md](./progress-2026-11-30-023559.md) | README 中英文文案对齐：英文版去 `Windows` / `local`、`workbench` 改 `desktop app`、品牌统一 `Adlo · 安洛`；保留用户既有内容；仅文档改动，跳过 R1/R2 |
+| 2026-11-30 | [progress-2026-11-30-025105.md](./progress-2026-11-30-025105.md) | 落地 retro 四项：中英文 README parity 门禁（含 pre-commit / check:changed / check:repo 接线）、AGENTS 检索与工具指针增强、Portal 测试规则三目录镜像、shell 编码陷阱下沉；`check:repo` 全绿 |
