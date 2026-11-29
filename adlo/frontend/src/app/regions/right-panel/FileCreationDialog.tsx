@@ -100,7 +100,7 @@ function FileCreationDialog({
           </button>
           <button
             type="button"
-            className="adl-btn adl-btn--primary-soft adl-btn--square"
+            className="adl-btn adl-btn--ghost adl-btn--square"
             onClick={() => void handleSubmit()}
             disabled={submitting}
             aria-busy={submitting ? 'true' : undefined}

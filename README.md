@@ -2,7 +2,7 @@
 
 中文 | [English](./README.en.md)
 
-把工作区、编辑器、终端与内置浏览器收进同一个窗口的 Windows 桌面工作台。
+把工作区、编辑器、终端与内置浏览器收进同一个窗口的桌面应用。
 
 GitHub：[发布页](https://github.com/K-irito02/Adlo/releases/latest) · [问题反馈](https://github.com/K-irito02/Adlo/issues)  
 Gitee：[发布页](https://gitee.com/K_irito/Adlo/releases) · [问题反馈](https://gitee.com/K_irito/Adlo/issues)
@@ -11,7 +11,7 @@ Gitee：[发布页](https://gitee.com/K_irito/Adlo/releases) · [问题反馈](h
 
 ## 它是什么
 
-Adlo（安洛）是基于 Rust + Tauri 2.x 构建的本地桌面工作台。打开一个工作区后，可以在同一界面里查看文件树、编辑代码、运行终端命令、浏览网页，并审阅 Git 变更。
+Adlo · 安洛 是基于 Rust + Tauri 2.x 构建的本地桌面应用。打开一个工作区后，可以在同一界面里查看文件树、编辑代码、运行终端命令、浏览网页，并审阅 Git 变更。
 
 ## 主要能力
 

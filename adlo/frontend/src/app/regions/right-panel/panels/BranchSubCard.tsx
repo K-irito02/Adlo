@@ -15,7 +15,6 @@ import { formatT } from '@i18n/formatT';
 import { useAppStore } from '@stores/slicedStore';
 import { SearchInput } from '@components/SearchInput';
 import { Spinner } from '@components/Spinner';
-import { TooltipSimple } from '@components/Tooltip';
 import { CopyButton } from '@components/CopyButton';
 import { LoadingRow, EmptyRow } from '@components/LoadingRow';
 import { HintCardTrigger } from '@components/HintCard';
@@ -384,41 +383,40 @@ export function BranchSubCard({
                 <span className="adl-changes-branch-item-name">{branch.name}</span>
                 {branch.name === currentBranch ? <IconCheck size={14} decorative /> : null}
                 {branch.divergeStatus === 'ahead' ? (
-                  <TooltipSimple content={divergeHint(branch)} placement="top">
-                    <span
-                      className="adl-changes-branch-diverge"
-                      role="img"
-                      aria-label={divergeHint(branch)}
-                    >
-                      <IconBranchAhead size={14} decorative />
-                    </span>
-                  </TooltipSimple>
+                  <span
+                    className="adl-changes-branch-diverge"
+                    role="img"
+                    aria-label={divergeHint(branch)}
+                    title={divergeHint(branch)}
+                  >
+                    <IconBranchAhead size={14} decorative />
+                  </span>
                 ) : null}
                 {branch.divergeStatus === 'behind' ? (
-                  <TooltipSimple content={divergeHint(branch)} placement="top">
-                    <span
-                      className="adl-changes-branch-diverge"
-                      role="img"
-                      aria-label={divergeHint(branch)}
-                    >
-                      <IconBranchBehind size={14} decorative />
-                    </span>
-                  </TooltipSimple>
+                  <span
+                    className="adl-changes-branch-diverge"
+                    role="img"
+                    aria-label={divergeHint(branch)}
+                    title={divergeHint(branch)}
+                  >
+                    <IconBranchBehind size={14} decorative />
+                  </span>
                 ) : null}
                 {branch.divergeStatus === 'diverged' ? (
-                  <TooltipSimple content={divergeHint(branch)} placement="top">
-                    <span
-                      className="adl-changes-branch-diverge"
-                      role="img"
-                      aria-label={divergeHint(branch)}
-                    >
-                      <IconBranchDiverged size={14} decorative />
-                    </span>
-                  </TooltipSimple>
+                  <span
+                    className="adl-changes-branch-diverge"
+                    role="img"
+                    aria-label={divergeHint(branch)}
+                    title={divergeHint(branch)}
+                  >
+                    <IconBranchDiverged size={14} decorative />
+                  </span>
                 ) : null}
                 {branch.hasStash || (branch.name === currentBranch && hasDirtyChanges) ? (
-                  <TooltipSimple
-                    content={
+                  <span
+                    className="adl-icon-pending-commit"
+                    role="img"
+                    aria-label={
                       branch.hasStash
                         ? (t.changesBranchStashCount as string).replace(
                             '{count}',
@@ -426,23 +424,17 @@ export function BranchSubCard({
                           )
                         : (t.changesPendingCommit as string)
                     }
-                    placement="top"
+                    title={
+                      branch.hasStash
+                        ? (t.changesBranchStashCount as string).replace(
+                            '{count}',
+                            String(branch.stashCount ?? 1),
+                          )
+                        : (t.changesPendingCommit as string)
+                    }
                   >
-                    <span
-                      className="adl-icon-pending-commit"
-                      role="img"
-                      aria-label={
-                        branch.hasStash
-                          ? (t.changesBranchStashCount as string).replace(
-                              '{count}',
-                              String(branch.stashCount ?? 1),
-                            )
-                          : (t.changesPendingCommit as string)
-                      }
-                    >
-                      <IconPendingCommit size={14} decorative />
-                    </span>
-                  </TooltipSimple>
+                    <IconPendingCommit size={14} decorative />
+                  </span>
                 ) : null}
                 {branch.local ? (
                   <span className="adl-changes-branch-badge adl-changes-branch-badge--local">
@@ -455,17 +447,16 @@ export function BranchSubCard({
                   </span>
                 ) : null}
                 {branch.worktreePath ? (
-                  <TooltipSimple content={t.changesBranchWorktree as string} placement="top">
-                    <span
-                      className="adl-changes-branch-badge adl-changes-branch-badge--worktree"
-                      role="img"
-                      aria-label={t.changesBranchWorktree as string}
-                    >
-                      <IconGitBranch size={12} decorative />
-                    </span>
-                  </TooltipSimple>
+                  <span
+                    className="adl-changes-branch-badge adl-changes-branch-badge--worktree"
+                    role="img"
+                    aria-label={t.changesBranchWorktree as string}
+                    title={t.changesBranchWorktree as string}
+                  >
+                    <IconGitBranch size={12} decorative />
+                  </span>
                 ) : null}
-                <CopyButton text={branch.name} size={12} />
+                <CopyButton text={branch.name} size={12} nativeTooltip />
               </button>
             ))
           )}
