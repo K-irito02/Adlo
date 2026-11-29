@@ -1,4 +1,5 @@
 import test from "node:test";
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -51,4 +52,12 @@ test("domain-modeling overlays apply independently to pristine upstream content"
   assert.doesNotMatch(text, /places an \*\*Order\*\*/);
   assert.match(text, /Reference other glossary terms in plain text or with Markdown links\./);
   assert.match(text, /No emphasis in definitions\./);
+});
+
+test("tolerates the `--` that pnpm forwards before the command", () => {
+  // 文档用法是 `pnpm run skills:mirror -- --all`，pnpm 会把 `--` 一起传进来；这里用无副作用的 `help` 验证解析。
+  const script = fileURLToPath(new URL("./skills-sync.mjs", import.meta.url));
+  const result = spawnSync(process.execPath, [script, "--", "help"], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /skills:<command>/);
 });

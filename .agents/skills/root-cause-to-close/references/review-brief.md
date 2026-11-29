@@ -23,10 +23,11 @@ pnpm --dir frontend run check:changed
 - **范围归属**：派发前写一份 `--scopes <json|file>`（可传内联 JSON 或 JSON 文件路径，形状见下），快照会生成 `## Scope ownership` 并拒绝同一文件归入多个 scope。启用 `--scopes` 时，**每个 review 文件都必须有 owner**；存在未归属文件时快照直接失败，确有人工例外才用 `--allow-unowned`。每个文件只有一个 owner；其他 scope 只读上下文、不产出 finding。
   ```json
   {
-    "browser-injection": ["adlo/crates/browser/src/init_script.js", "adlo/crates/browser/src/webview2_*.rs"],
+    "browser-injection": ["adlo/crates/browser/src/**", "adlo/crates/browser/src/webview2_*.rs"],
     "downloads-lifecycle": ["adlo/src-tauri/src/commands/download_commands.rs"]
   }
   ```
+  路径支持 `dir/**` 与 `*` 通配（`matchesScopePattern`），**按目录圈 scope**，不要逐文件枚举：修复轮新增的文件会漏归属，快照直接失败，白跑一次快照。
 
 - 仓库根：以主代理在提示词里给出的工作树为准。
 - 快照目录：`.review-diffs/`；本轮清单：`manifest-rev<N>.md`（由 `review-snapshot.mjs` 生成）。快照会临时 `git add -N` 未跟踪文件，并在退出时恢复索引；若手工生成快照，提交前自行 `git reset -- <untracked>`，否则 `lint-staged` 会拒绝 intent-to-add。
@@ -116,7 +117,7 @@ pnpm --dir frontend run check:changed
 
 **报告前缀由当前阶段决定，不由审查内容决定**：针对 R1 finding 的定向确认仍写 `<scope>-r1-rev<N>-report.md`；只有 `check-review-gate.mjs --phase r2` 通过后，才写 `<scope>-r2-rev<N>-report.md`。把 R1 复核写成 r2 会让门控继续读到 R1 非零（2026-11-22 实测：多花一轮三份确认）。
 
-写入主代理指定的 `.review-diffs/<scope>-r1-rev<N>-report.md`（R2 用 `<scope>-r2-rev<N>-report.md`）。主代理可先用 `pnpm --dir adlo run review:report -- create <path> --scope <scope> --phase <r1|r2> --rev <N>` 生成骨架；子代理只在该文件写入内容。报告必须包含：
+写入主代理指定的 `.review-diffs/<scope>-r1-rev<N>-report.md`（R2 用 `<scope>-r2-rev<N>-report.md`）。**派发前**主代理先用 `pnpm --dir adlo run review:report -- create <path> --scope <scope> --phase <r1|r2> --rev <N>` 建好骨架，子代理只在骨架上填空——手写整份报告极易踩结论行格式。报告必须包含：
 
 ```
 ## 范围
@@ -128,8 +129,11 @@ pnpm --dir frontend run check:changed
 - 证据：
 - 建议修复：
 ## 结论
-- 需修复项：N（critical/high/medium/low 各 N）；N=0 也必须写「需修复项：0」，可另附「本轮零问题」说明
+- 需修复项：N
+- critical/high/medium/low：各 N
 ```
+
+**结论行是机械契约**（`review-report.mjs` 按 `^- 需修复项：(0|[1-9]\d*)$` 精确匹配）：该行独占一行、不带括号说明，严重度计数另起一行。全文只允许出现这一处「需修复项」字样——在「上轮问题关闭情况」里转述上一轮结论时写「上轮主表为零」或直接指向报告路径；引用该短语会被判 `additional 需修复项 lines`。
 
 「需修复」= critical/high/medium，或会改变行为/事实的 low（错误注释、失效引用、错误文案）。纯风格、可选优化、已记录理由的保留项不算。**文档类 low（`docs/**`、治理文档、`.agents|.opencode|.trae` 中的事实/措辞/测试标题）不在 R1/R2 范围：不要写进主表，放「记录不修」并注明 P5 处理。**
 

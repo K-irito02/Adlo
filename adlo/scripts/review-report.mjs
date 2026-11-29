@@ -71,7 +71,9 @@ export function validateReportFile(path) {
   }
 }
 
-function parseArgs(argv) {
+function parseArgs(rawArgv) {
+  // `pnpm run review:report -- check <path>` 会把 `--` 当普通参数传进来（位置随 pnpm 版本而定），先全部剥掉。
+  const argv = rawArgv.filter((arg) => arg !== "--");
   const command = argv[0];
   if (command === "create") {
     const path = argv[1];

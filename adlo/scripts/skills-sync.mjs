@@ -601,7 +601,9 @@ function verifyCommand() {
   console.log("[skills:verify] ok");
 }
 
-function parseArgs(argv) {
+function parseArgs(rawArgv) {
+  // `pnpm run skills:mirror -- --all` 会把 `--` 当普通参数传进来（位置随 pnpm 版本而定），先全部剥掉。
+  const argv = rawArgv.filter((arg) => arg !== "--");
   const options = {
     command: argv[0] ?? "help",
     skills: [],

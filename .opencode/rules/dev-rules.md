@@ -126,6 +126,10 @@ Agent 在完成任何代码修改、Bug 修复、新功能实现或重构后，�
 - **禁止 `unwrap()`**：使用 `?` 运算符或模式匹配
 - 错误类型使用 `thiserror` + `AppError` 统一处理
 
+### 注释与断言
+
+注释只写代码与测试能证明的事实。写范围、极值、唯一性时给出证据：数字直接引常量或用「当前实现…」表述；确需保留绝对措辞时在该行加 `claim-allow: <证据>`。`check:changed` 的 comment-claims 会对「必然 / 总是 / 永远 / 唯一 / 全部…都 / 一律」一类措辞要证据。
+
 ### 样式与组件边界
 - **禁止跨 feature 复用 BEM 类名**（如 OpenCode 组复用 `.adl-dsh-settings__*`）：各自建命名空间；确实通用的控件样式放共享样式表（`styles/components/`），不要在业务样式里互借。
 - **样式与组件同域**：区域样式放 `styles/regions/<feature>.css`，由 `styles/index.css` 统一 `@import`。

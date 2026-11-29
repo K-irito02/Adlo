@@ -1,4 +1,5 @@
 import test from "node:test";
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -93,6 +94,21 @@ test("validates a report file and reports missing files", () => {
     createReport(path, { scope: "scope", phase: "r1", rev: 1 });
     assert.deepEqual(validateReportFile(path), { ok: true, errors: [], count: 0 });
     assert.equal(validateReportFile(join(dir, "missing.md")).ok, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("accepts the `--` that pnpm forwards before the command", () => {
+  // 技能文档记录的命令是 `pnpm run review:report -- check <path>`，pnpm 会把 `--` 一起传进来。
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-report-"));
+  try {
+    const path = join(dir, "scope-r1-rev1-report.md");
+    createReport(path, { scope: "scope", phase: "r1", rev: 1 });
+    const script = fileURLToPath(new URL("./review-report.mjs", import.meta.url));
+    const result = spawnSync(process.execPath, [script, "--", "check", path], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /需修复项：0/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

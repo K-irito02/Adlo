@@ -36,6 +36,56 @@
 - 健康基线：console 应出现 `[adl-bridge] using adl-server at http://127.0.0.1:<port>`（手册 §9 标记）；favicon 404 是常态噪音，忽略。
 - **"UI 动了" ≠ "日志写了"，两者都要断言**：实测点击"打开浏览器"后快照 diff 证明新标签页已建，但 `debug-logs-browser` 行数未增（该路径本就不写埋点）。只看其一会得出错误结论。
 
+### 3.1 模态 / 剪贴板类界面的三个坑（2026-11-29 实测）
+
+- **首启向导遮罩吃掉所有点击**：浏览器预览下 `POST /env/install` 返回 400，向导停在「首次运行准备 10%」，`[data-testid=first-run-wizard]` 的遮罩整窗拦截指针（报 `<div class="adl-splash__grid"> intercepts pointer events`），而该阶段容器内查不到任何 `button`。驱动前先注入样式隐藏：
+  `await page.addStyleTag({ content: '[data-testid=first-run-wizard],.adl-fr-overlay,.adl-splash{display:none!important;pointer-events:none!important}' })`。
+  这本身是待修的产品缺口（准备阶段没有退出路径），只在验证时绕开，不要写进用例。
+- **剪贴板行是 `div[role=button]`**：`.adl-clipboard__list li button` 会先命中 hover 才出现的行尾操作按钮（删除 / 放大 / 复制）。整行点击用 `.adl-clipboard-row`；`aria-label` 是「图片 刚刚」这类动态文案，按角色定位不稳。
+- **mock 剪贴板恒空**：`frontend/src/mock/mock-clipboard.ts` 的 `list` 返回 `[]`，要看图片必须往 dev 实例种数据（配方见下）。
+
+种一条图片条目（`dev:preview` 起过一次即可生成库；表结构见 `crates/clipboard/src/store.rs`，一行 JSON 实体）：
+
+```js
+// node --experimental-sqlite seed.mjs
+import { readFileSync, copyFileSync, statSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+
+const dataDir = '<repo>/adlo/.adl-instance/ad-server-data';
+const src = '<repo>/docs/assets/screenshots/main-zh-CN.png'; // 任意 PNG
+const id = randomUUID();
+const buf = readFileSync(src);
+const imagePath = `${dataDir}\\clipboard\\images\\${id}.png`;
+const thumbPath = `${dataDir}\\clipboard\\thumbs\\${id}.png`;
+copyFileSync(src, imagePath);
+copyFileSync(src, thumbPath);
+
+const json = {
+  id,
+  kind: 'image',
+  content: null,
+  digest: `seed-${id}`,
+  imagePath,
+  thumbPath,
+  imageWidth: buf.readUInt32BE(16),
+  imageHeight: buf.readUInt32BE(20),
+  imageBytes: statSync(imagePath).size,
+  htmlPath: null,
+  rtfPath: null,
+  sourceApp: 'seed',
+  createdAt: Date.now(),
+};
+
+new DatabaseSync(`${dataDir}\\data.db`)
+  .prepare(
+    'insert into clipboard_items (id, workspace_id, session_id, status, updated_at, json) values (?, null, null, ?, ?, ?)',
+  )
+  .run(id, 'image', json.createdAt, JSON.stringify(json));
+```
+
+验证完按 id 删行并删掉这两个 PNG；数据只在 dev 实例库里，不进仓库。
+
 ## 4. 能力边界
 
 - 能：快照 refs 定位、fill/click/check、eval 断言、console/requests 排障、route mock、tracing、screenshot。
