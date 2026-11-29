@@ -39,6 +39,19 @@ describe('harness version note color (user-approved dimmed blue)', () => {
     expect(body).toContain('color: var(--harness-note-fg)');
   });
 
+  it('darkens the inline error color for light theme and keeps danger for dark', () => {
+    // 亮色下 `--danger` 对白底对比不足：必须混入正文色压深；暗色保持原 danger。
+    const row = ruleBody(harnessCss, '.adl-harness-version__row-error');
+    expect(row).not.toBeNull();
+    expect(row).toContain('color: var(--adl-harness-error-fg)');
+    const light = ruleBody(harnessCss, '.adl-harness-version');
+    expect(light).toContain(
+      '--adl-harness-error-fg: color-mix(in srgb, var(--danger) 55%, var(--text-primary))',
+    );
+    const dark = ruleBody(harnessCss, "[data-theme='dark'] .adl-harness-version");
+    expect(dark).toContain('--adl-harness-error-fg: var(--danger)');
+  });
+
   it('keeps the opencode source-summary mode muted with a compound selector', () => {
     // 失败模式是静默的：规则被删或被更特异的 `.adl-settings-row__label-text span`
     // 压掉时，DOM 文案不变、组件测试仍全绿，所以这里直接锁 CSS 体。

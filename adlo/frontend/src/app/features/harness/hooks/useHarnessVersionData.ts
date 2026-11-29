@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useTCopy } from '@i18n/useTCopy';
 import type {
   HarnessVersionBridge,
@@ -7,6 +7,8 @@ import type {
   HarnessVersionResult,
   HarnessVersionSnapshot,
 } from '../harnessVersionBridge';
+import { describeHarnessVersionError } from '../harnessVersionError';
+import { getHarnessVersionOpsStore, resolveHarnessVersionOpsKey } from '../harnessVersionOps';
 import { useHarnessVersionTaskPoll } from './useHarnessVersionTaskPoll';
 
 /**
@@ -47,68 +49,67 @@ function withInstalledInfos(
  * 版本卡片的数据面：快照、忙碌门与变更执行（任务行由
  * {@link useHarnessVersionTaskPoll} 单独负责）。
  *
- * `run` 负责忙碌态、取消/失败映射、适配器的 `afterMutation` 收尾与成功文案；
- * 具体动作由调用方传入（保持动作定义与界面同层，便于阅读）。
+ * 状态按 `bridge.opsKey` 存在模块级 ops store：设置面板切组会卸载卡片，但在途
+ * 操作与完成后的快照必须跨卸载存活（否则重挂后像是被中止）。`run` 负责忙碌态、
+ * 取消/失败映射、适配器的 `afterMutation` 收尾、行内错误与成功文案。
  */
 export function useHarnessVersionData<TSource>(bridge: HarnessVersionBridge<TSource>) {
   const { t } = useTCopy();
-  // 会话级种子：切组重挂首帧即瞬显（store/模块缓存常驻），后台仍静默再验证；
-  // 冷启动无种子时为 null，卡片画骨架。
-  const [snapshot, setSnapshot] = useState<HarnessVersionSnapshot<TSource> | null>(() => {
-    try {
-      return bridge.peekSnapshot?.() ?? null;
-    } catch {
-      return null;
-    }
-  });
-  const [busy, setBusy] = useState(false);
-  const task = useHarnessVersionTaskPoll(bridge, busy);
+  const opsKey = resolveHarnessVersionOpsKey(bridge);
+  const ops = useMemo(() => getHarnessVersionOpsStore(opsKey), [opsKey]);
 
-  const applySnapshot = useCallback((next: HarnessVersionSnapshot<TSource>) => {
-    setSnapshot((previous) => ({
-      // 腿级降级：某一路读取失败时保留上一次的值（与迁移前 OpenCode 行为一致）。
-      status: next.status ?? previous?.status ?? null,
-      catalog: next.catalog ?? previous?.catalog ?? null,
-      source: next.source ?? previous?.source ?? null,
-      sourceExtra: next.sourceExtra ?? previous?.sourceExtra ?? null,
-      failed: next.failed === true && next.status === null && (previous?.status ?? null) === null,
-      catalogFailed: next.catalogFailed === true,
-    }));
-  }, []);
+  // 会话级种子：切组重挂首帧即瞬显（store/模块缓存常驻），后台仍静默再验证；
+  // 冷启动无种子时为 null，卡片画骨架。ops 已有快照时以它为准（可能比缓存更新）。
+  // 播种必须在首次 useSyncExternalStore 读取前完成（静默写入，不触发渲染期更新）。
+  if (ops.getSnapshot().snapshot === null) {
+    try {
+      ops.seedSnapshot(bridge.peekSnapshot?.() ?? null);
+    } catch {
+      // peek 失败按冷启动处理；错误态由 refresh 的 failed 支路承载。
+    }
+  }
+  const opsState = useSyncExternalStore(ops.subscribe, ops.getSnapshot);
+
+  const snapshot = opsState.snapshot as HarnessVersionSnapshot<TSource> | null;
+  const busy = opsState.busy;
+  const task = useHarnessVersionTaskPoll(bridge, busy, ops);
 
   // 只有「最后发起」的那次 load 允许写回：首屏 effect、显式刷新与操作收尾
-  // 都会各自发起 load，若按到达顺序覆盖，先发后到的旧快照会回退读数。
-  const loadSeqRef = useRef(0);
+  // 各发起一次 load。代际存在 ops store（跨组件实例共享），非最新代际的写回
+  // 会被丢弃（契约见 harnessVersionOps.test.ts）。
   const refresh = useCallback(
     async (options?: { notifyFailure?: boolean }) => {
-      const seq = ++loadSeqRef.current;
+      const generation = ops.nextLoadGeneration();
       try {
         const next = await bridge.load();
-        if (seq !== loadSeqRef.current) {
+        if (!ops.applySnapshotIfLatest(next, generation)) {
           return;
         }
-        applySnapshot(next);
         bridge.onSnapshot?.(next);
         if (options?.notifyFailure && next.failed === true) {
           bridge.notify(t.harnessVersionLoadFailed, 'error');
         }
       } catch {
-        if (seq !== loadSeqRef.current) {
+        if (
+          !ops.applySnapshotIfLatest(
+            {
+              status: null,
+              catalog: null,
+              source: null,
+              sourceExtra: null,
+              failed: true,
+            },
+            generation,
+          )
+        ) {
           return;
         }
-        applySnapshot({
-          status: null,
-          catalog: null,
-          source: null,
-          sourceExtra: null,
-          failed: true,
-        });
         if (options?.notifyFailure) {
           bridge.notify(t.harnessVersionLoadFailed, 'error');
         }
       }
     },
-    [applySnapshot, bridge, t],
+    [bridge, ops, t],
   );
 
   // 首屏与操作后共用同一刷新路径（避免两处各写一份失败快照字面量）。
@@ -116,9 +117,15 @@ export function useHarnessVersionData<TSource>(bridge: HarnessVersionBridge<TSou
     void refresh();
   }, [refresh]);
 
-  const { clearTask } = task;
+  const describeFailure = useCallback(
+    (result: HarnessVersionResult) =>
+      describeHarnessVersionError(t, result.errorCode, result.error),
+    [t],
+  );
+
   const run = useCallback(
     async (
+      rowKey: string | null,
       action: () => Promise<HarnessVersionResult>,
       successMessage: string | null,
       mutation?: HarnessVersionMutation,
@@ -126,8 +133,11 @@ export function useHarnessVersionData<TSource>(bridge: HarnessVersionBridge<TSou
       if (!bridge.available) {
         return;
       }
-      setBusy(true);
-      clearTask();
+      ops.setBusy(true);
+      ops.clearTask();
+      if (rowKey !== null) {
+        ops.clearRowError(rowKey);
+      }
       try {
         const result = await action();
         if (!result.ok) {
@@ -135,6 +145,9 @@ export function useHarnessVersionData<TSource>(bridge: HarnessVersionBridge<TSou
             bridge.notify(t.harnessVersionCancelled, 'warning');
           } else if (!result.silent) {
             bridge.notify(result.error || t.harnessVersionOpFailed, 'error');
+          }
+          if (!result.cancelled && rowKey !== null) {
+            ops.setRowError(rowKey, describeFailure(result));
           }
           return;
         }
@@ -147,6 +160,9 @@ export function useHarnessVersionData<TSource>(bridge: HarnessVersionBridge<TSou
             } else if (!follow.silent) {
               bridge.notify(follow.error || t.harnessVersionOpFailed, 'error');
             }
+            if (!follow.cancelled && rowKey !== null) {
+              ops.setRowError(rowKey, describeFailure(follow));
+            }
             return;
           }
         }
@@ -157,19 +173,22 @@ export function useHarnessVersionData<TSource>(bridge: HarnessVersionBridge<TSou
         }
       } catch {
         bridge.notify(t.harnessVersionOpFailed, 'error');
+        if (rowKey !== null) {
+          ops.setRowError(rowKey, t.harnessVersionOpFailed);
+        }
       } finally {
-        clearTask();
+        ops.clearTask();
         // 先刷新再降 busy：刷新期间读数保持扫光、任务行沿用上次阶段（收尾中），
         // 避免「安装成功 → 短暂显示未安装 → 徽章才出现」的闪变（与 DSH 重启长尾同口径）。
         // 内层 finally 兜底：refresh 的 notify 抛错时也必须释放忙碌态，否则整卡永久禁用。
         try {
           await refresh();
         } finally {
-          setBusy(false);
+          ops.setBusy(false);
         }
       }
     },
-    [bridge, clearTask, refresh, t],
+    [bridge, describeFailure, ops, refresh, t],
   );
 
   const status = snapshot?.status ?? null;
@@ -218,7 +237,7 @@ export function useHarnessVersionData<TSource>(bridge: HarnessVersionBridge<TSou
   /**
    * 来源快照未到（且状态也没到、加载未失败）：此刻无法判断是否系统托管。
    * **先不渲染**「当前版本」行，否则它会先出现、拿到快照后再被隐藏
-   * （DSH 冷启动进组时闪一下）。加载失败时 `sourcePending=false`，错误读数照常显示；
+   *（DSH 冷启动进组时闪一下）。加载失败时 `sourcePending=false`，错误读数照常显示；
    * 只失败来源腿而状态已到时同样不算 pending（否则该行永远不出现）。
    */
   const sourcePending = source === null && status === null && snapshot?.failed !== true;
@@ -255,5 +274,7 @@ export function useHarnessVersionData<TSource>(bridge: HarnessVersionBridge<TSou
     hasLiveTask: task.hasLiveTask,
     stageText: task.stageText,
     cancelLabel: task.cancelLabel,
+    rowErrorFor: (key: string) => ops.getRowError(key),
+    dismissRowError: (key: string) => ops.clearRowError(key),
   };
 }

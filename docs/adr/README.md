@@ -18,6 +18,7 @@
 - [0010 宿主托管 OpenCode CLI 使用独立会话数据库](./0010-hosted-opencode-database-isolation.md)
 - [0011 OpenCode CLI 2.x 与 1.x 共用一套版本管理 UI](./0011-opencode-2x-package-line.md)
 - [0012 环境依赖通过进程级 PATH 注入生效](./0012-env-dependency-path-injection.md)
+- [0041 版本操作跨设置组存活；检查更新徽章双通道、提示单通道](./0041-harness-version-session-and-update-notice.md) — 状态按 opsKey 持久；最新预发布取桶首；提示按时间线择一、徽章并存；失败行内原因
 
 ## 网络与来源
 

@@ -231,6 +231,54 @@ describe('opencodeVersionBridge', () => {
     expect(notify).toHaveBeenCalledWith('harnessVersionNoUpdate', 'success');
   });
 
+  it('checkUpdate announces only the later channel when both have updates', async () => {
+    const notify = vi.fn();
+    const { raw, adapter } = makeBridge({}, { notify });
+    raw.getVersionStatus = vi.fn(async () =>
+      ok({
+        currentSelected: '1.0.0',
+        installed: ['1.0.0'],
+        latestAvailable: '1.2.0',
+        hasUpdate: true,
+        prereleaseAvailable: '1.3.0-rc.1',
+        hasPrereleaseUpdate: true,
+        prereleaseUnknown: false,
+      }),
+    );
+    raw.getVersionCatalog = vi.fn(async () =>
+      ok({
+        stable: [{ version: '1.2.0', publishedAt: '2026-02-01T00:00:00Z' }],
+        prerelease: [{ version: '1.3.0-rc.1', publishedAt: '2026-03-01T00:00:00Z' }],
+        latestStable: '1.2.0',
+        latestPrerelease: '1.3.0-rc.1',
+      }),
+    );
+
+    await adapter.checkUpdate?.();
+    expect(notify).toHaveBeenCalledWith('opencodeCheckUpdatePrerelease', 'success');
+    expect(notify).not.toHaveBeenCalledWith('opencodeCheckUpdateFound', 'success');
+  });
+
+  it('checkUpdate reports unknown instead of up-to-date when the prerelease leg is incomplete', async () => {
+    const notify = vi.fn();
+    const { raw, adapter } = makeBridge({}, { notify });
+    raw.getVersionStatus = vi.fn(async () =>
+      ok({
+        currentSelected: '1.4.0',
+        installed: ['1.4.0'],
+        latestAvailable: '1.4.0',
+        hasUpdate: false,
+        prereleaseAvailable: null,
+        hasPrereleaseUpdate: false,
+        prereleaseUnknown: true,
+      }),
+    );
+
+    await adapter.checkUpdate?.();
+    expect(notify).toHaveBeenCalledWith('harnessVersionUpdateUnknown', 'warning');
+    expect(notify).not.toHaveBeenCalledWith('harnessVersionNoUpdate', 'success');
+  });
+
   it('checkUpdate reports a failed check when the status leg fails', async () => {
     const notify = vi.fn();
     const { raw, adapter } = makeBridge(

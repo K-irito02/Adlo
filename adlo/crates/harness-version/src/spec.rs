@@ -44,8 +44,6 @@ pub struct CatalogPolicy {
     pub prerelease_limit: Option<usize>,
     /// 预发布版本必须匹配的 pre 段前缀（None = 所有 pre 段）。
     pub prerelease_prefix: Option<&'static str>,
-    /// 「最新预发布」的 dist-tag 回退顺序。
-    pub prerelease_tags: &'static [&'static str],
 }
 
 /// 单个 harness 的静态描述符。
@@ -77,13 +75,7 @@ pub const DSH: HarnessSpec = HarnessSpec {
     channel: InstallChannel::Npm,
     marker_rel: "node_modules/@deepseek-ai/dsh/lib/bin.js",
     system_bin: "dsh",
-    catalog: CatalogPolicy {
-        stable_limit: None,
-        prerelease_limit: None,
-        prerelease_prefix: None,
-        // DSH 的预发布通道为 next，历史上还用过 alpha。
-        prerelease_tags: &["next", "alpha"],
-    },
+    catalog: CatalogPolicy { stable_limit: None, prerelease_limit: None, prerelease_prefix: None },
 };
 
 /// OpenCode 版本目录里的可执行文件相对路径（平台包内布局固定为 `bin/opencode*`）。
@@ -104,7 +96,6 @@ pub const OPENCODE: HarnessSpec = HarnessSpec {
         stable_limit: Some(50),
         prerelease_limit: Some(50),
         prerelease_prefix: Some("beta-"),
-        prerelease_tags: &["beta"],
     },
 };
 
@@ -122,7 +113,6 @@ pub const OPENCODE_V2: HarnessSpec = HarnessSpec {
         stable_limit: Some(50),
         prerelease_limit: Some(50),
         prerelease_prefix: Some("beta-"),
-        prerelease_tags: &["beta"],
     },
 };
 
@@ -177,7 +167,6 @@ mod tests {
         assert_eq!(DSH.package, "@deepseek-ai/dsh");
         assert_eq!(DSH.catalog.stable_limit, None);
         assert_eq!(DSH.catalog.prerelease_limit, None);
-        assert_eq!(DSH.catalog.prerelease_tags, &["next", "alpha"]);
     }
 
     #[test]
@@ -189,7 +178,6 @@ mod tests {
         assert_eq!(OPENCODE.catalog.stable_limit, Some(50));
         assert_eq!(OPENCODE.catalog.prerelease_limit, Some(50));
         assert_eq!(OPENCODE.catalog.prerelease_prefix, Some("beta-"));
-        assert_eq!(OPENCODE.catalog.prerelease_tags, &["beta"]);
     }
 
     #[test]

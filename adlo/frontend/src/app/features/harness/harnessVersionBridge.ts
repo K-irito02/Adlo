@@ -51,6 +51,8 @@ export interface HarnessVersionResult {
   cancelled?: boolean;
   /** 已本地化的错误文案；缺省时卡片回退到通用失败文案。 */
   error?: string;
+  /** IPC 错误码（用于把失败原因归类成对应的行内提示）。 */
+  errorCode?: string;
   /**
    * 适配器已通过其它通道提示（如工具自己的 toast / 全局错误卡片），
    * 卡片不再追加提示。
@@ -133,6 +135,12 @@ export interface HarnessVersionLabels {
 export interface HarnessVersionBridge<TSource = unknown> {
   /** 已本地化的工具名，用于通用文案的 `{tool}` 插值。 */
   toolName: string;
+  /**
+   * 操作状态的持久键（DSH / opencode）。卡片按它把忙碌态、任务行、快照与行内
+   * 错误保存为模块级会话状态：切换设置组会卸载卡片，但版本操作不中断，重挂后
+   * 必须恢复同一份进度。缺省按桥对象身份生成临时键（测试/临时适配器）。
+   */
+  opsKey?: string;
   /** 底层桥是否可用；false 时卡片所有操作保持禁用。 */
   available: boolean;
   /**

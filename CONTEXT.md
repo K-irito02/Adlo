@@ -74,12 +74,16 @@ DSH 与 OpenCode CLI 共用一张版本卡片 `features/harness/HarnessVersionCa
 |---|---|
 | 通用卡片 | `features/harness/HarnessVersionCard.tsx`：来源三态、当前版本单值读数、检查更新（含更新徽章）、双通道选择、进度与取消、卸载二次确认；「系统安装」真实生效（`HarnessVersionSourceStatus.systemManaged`）时隐藏当前版本行（管理三行另由 `managed` 门控，含待切换来源），`slotContext.systemManaged` 供插槽复用同一事实 |
 | 桥接接口 | `features/harness/harnessVersionBridge.ts`：卡片唯一依赖的接缝（测试注入假桥）；`managed`（含待切换/钉住系统）与 `systemManaged`（仅真实生效）刻意分开 |
+| 操作会话状态 | `features/harness/harnessVersionOps.ts`：按 `opsKey` 保存快照/忙碌/任务/行内错误，跨设置组卸载存活；快照写回按 store 代际守卫，空闲且无行内错误才回收 |
 | DSH 适配器 | `features/dsh/dshVersionBridge.ts`：把 DSH store/actions 映射为桥；运行态与来源读数经 `DshVersionReadout` 插槽注入 |
 | DSH 组外壳 | `features/dsh/DshSettings.tsx`：块头锚点 `anchorFor('dsh','version')`、只读来源摘要卡 `anchorFor('dsh','source')`、组级重置 |
 | OpenCode 适配器 | `features/opencode/opencodeVersionBridge.ts` + `OpencodeSettings.tsx`（终端可用性插槽） |
 
 状态在 `stores/slices/dshSlice.ts`、动作在 `stores/actions/dshActions.ts`；样式为
 `styles/regions/harness-version.css`（卡片）+ `styles/regions/dsh-settings.css`（组内控件）。
+「最新预发布」取官方预发布桶（semver 降序）首位，不跟随可能滞后的 `dist-tags`；检查更新徽章
+按两个通道各自是否有更新独立显示，toast 先按当前版本过滤候选、只播报发布时间较晚的通道
+（时间缺失回退版本序，见 ADR 0041）。
 设置搜索索引的 `dsh/version`、`dsh/source` 锚点与 `dsh` / `opencode` 分组标识保持不变。
 
 **卡片行显隐矩阵**（术语见 GLOSSARY「管理项 / 系统托管 / 待切换来源」，实现见上表两处派生值）：

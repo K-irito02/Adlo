@@ -14,6 +14,13 @@
 /* 卡片根节点自成作用域但不产生盒子：子卡片直接按组 section 间距排列。 */
 .adl-harness-version {
   display: contents;
+  /* 行内失败原因文字色：`--danger` 在亮色下对白底对比不足，与正文色混合压深；
+     暗色下保持原 `--danger`（对深底已有足够对比）。 */
+  --adl-harness-error-fg: color-mix(in srgb, var(--danger) 55%, var(--text-primary));
+}
+
+[data-theme='dark'] .adl-harness-version {
+  --adl-harness-error-fg: var(--danger);
 }
 
 /* 块内统一的「压暗蓝」文字色：提示小字（row-warn）、当前版本菜单项共用同一个值
@@ -295,6 +302,40 @@
   -webkit-line-clamp: unset;
   line-clamp: unset;
   overflow: visible;
+}
+
+/* 行内失败原因（安装/卸载/重装/检查更新失败）：红色、可关闭，与 toast 并存。
+   回到设置组后仍能看到失败原因，避免「操作像被中止但没有反馈」。 */
+.adl-harness-version__row-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  color: var(--adl-harness-error-fg);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.adl-harness-version__row-error-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.adl-harness-version__row-error-dismiss {
+  flex: 0 0 auto;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
+.adl-harness-version__row-error-dismiss:hover {
+  color: var(--text-primary);
 }
 
 /* DSH 来源切换对话框正文：保留原文换行（对话框为 Portal，不在卡片子树内）。 */

@@ -3,6 +3,7 @@ import type { CopyDict } from '@i18n/types';
 import { formatT } from '@i18n/formatT';
 import type { OpencodeBridge, OpencodeSourceStatus } from '@shared/ipc/opencode';
 import { detectFastestSource } from '@features/network/sourceAutoDetect';
+import { pickHarnessUpdateCandidate } from '@features/harness/harnessVersionUpdateNotice';
 import type {
   HarnessVersionBridge,
   HarnessVersionResult,
@@ -26,7 +27,9 @@ export interface OpencodeVersionBridgeDeps {
 }
 
 function toResult(result: IpcResult<unknown>): HarnessVersionResult {
-  return result.ok ? { ok: true } : { ok: false, error: result.error.message };
+  return result.ok
+    ? { ok: true }
+    : { ok: false, error: result.error.message, errorCode: result.error.code };
 }
 
 function toSourceStatus(source: OpencodeSourceStatus): HarnessVersionSourceStatus {
@@ -189,6 +192,7 @@ export function createOpencodeVersionBridge(
 
   return {
     toolName,
+    opsKey: 'opencode',
     available,
     // 预发布版本显示为 `beta-xxxx`，不展示 semver 的 `0.0.0-` 前缀；安装仍用原始版本。
     formatVersion,
@@ -243,9 +247,10 @@ export function createOpencodeVersionBridge(
     },
     peekSourceMode: () => cachedSnapshot?.source?.mode ?? readPersistedMode(),
     /**
-     * 只检查更新（「检查更新」行）：查询 + 提示，不安装。结果文案三态
-     * （无稳定版 / 发现新版 / 已是最新，含预发布分支；失败给失败提示，
-     * 保证点击必有反馈）。
+     * 只检查更新（「检查更新」行）：查询 + 提示，不安装。
+     *
+     * 结果分支：发现正式/预发布（双候选按发布时间择一）/ 预发布通道未知 /
+     * 暂无可安装版本 / 已是最新 / 检查失败。失败也给提示，保证点击必有反馈。
      */
     checkUpdate: async (): Promise<HarnessVersionResult> => {
       if (!bridge) {
@@ -262,36 +267,35 @@ export function createOpencodeVersionBridge(
           return { ok: true };
         }
         const next = status.data;
+        const nextCatalog = catalog.ok ? catalog.data : (cachedSnapshot?.catalog ?? null);
         cachedSnapshot = {
           status: next,
           // 目录腿失败时保留旧目录值（通道行仍可展示上次结果），但失败标记必须如实置位。
-          catalog: catalog.ok ? catalog.data : (cachedSnapshot?.catalog ?? null),
+          catalog: nextCatalog,
           source: cachedSnapshot?.source ?? null,
           sourceExtra: cachedSnapshot?.sourceExtra ?? null,
           catalogFailed: !catalog.ok,
         };
-        if (!next.latestAvailable) {
-          if (next.hasPrereleaseUpdate && next.prereleaseAvailable) {
-            notify(
-              t.opencodeCheckUpdatePrerelease.replace(
-                '{version}',
-                formatVersion(next.prereleaseAvailable),
-              ),
-              'success',
-            );
-          } else {
-            notify(t.opencodeCheckUpdateNoStable, 'warning');
-          }
+        const notice = pickHarnessUpdateCandidate(next, nextCatalog);
+        if (notice) {
+          const template =
+            notice.channel === 'stable'
+              ? t.opencodeCheckUpdateFound
+              : t.opencodeCheckUpdatePrerelease;
+          notify(template.replace('{version}', formatVersion(notice.version)), 'success');
           return { ok: true };
         }
-        if (next.hasUpdate) {
-          notify(
-            t.opencodeCheckUpdateFound.replace('{version}', formatVersion(next.latestAvailable)),
-            'success',
-          );
-        } else {
-          notify(t.harnessVersionNoUpdate, 'success');
+        // 预发布通道未知时不能断言「已是最新」：稳定版读数存在也可能漏掉
+        // 目录腿失败而缺失的预发布更新。
+        if (next.prereleaseUnknown) {
+          notify(t.harnessVersionUpdateUnknown, 'warning');
+          return { ok: true };
         }
+        if (!next.latestAvailable && !next.prereleaseAvailable) {
+          notify(t.harnessVersionNoReleases, 'warning');
+          return { ok: true };
+        }
+        notify(t.harnessVersionNoUpdate, 'success');
         return { ok: true };
       } catch {
         notify(t.opencodeCheckUpdateFailed, 'error');

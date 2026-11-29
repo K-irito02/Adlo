@@ -47,3 +47,4 @@
 | 2026-11-28 | [progress-2026-11-28-025523.md](./progress-2026-11-28-025523.md) | SettingsPanel Escape 关闭用例全量高负载偶发失败：标题出现早于 passive effect 安装，测试改为等待焦点进入对话框；R1/R2 rev1 零问题，check:all 589 files / 5645 tests 通过 |
 | 2026-11-28 | [progress-2026-11-28-053055.md](./progress-2026-11-28-053055.md) | dev Tauri 重启后中心前台浏览器标签的原生 WebView2 在开屏阶段露出遮挡：中心 overlay 判据漏开屏（右侧面板已含）→ 补 `startupOverlayHidden` 并接线；R1/R2 rev1 零问题，check:changed 39 tests 通过 |
 | 2026-11-29 | [progress-2026-11-29-020027.md](./progress-2026-11-29-020027.md) | Markdown 预览内嵌资源：相对/工作区根/绝对路径/`file://` 图片经 `/workspace/media` 解析，音频/视频/PDF 按扩展名渲染，远程 PDF 不内嵌；文件/变更两面板共用；ADR 0040；P4 R1 rev1–rev3 + R2 rev3 零问题 |
+| 2026-11-29 | [progress-2026-11-29-213146.md](./progress-2026-11-29-213146.md) | DSH/OpenCode 版本组：切组卸载丢忙碌/任务/快照/错误 → ops 会话态 + 代际守卫；最新预发布改取桶首（dist-tag 滞后）；检查更新徽章双通道、toast 单通道；失败行内可关闭原因（load silent 根因）；关于弹窗纳入 WebView 遮挡清单；ADR 0041；P4 R1 rev1–rev3 + R2 rev3–rev4 零问题 |

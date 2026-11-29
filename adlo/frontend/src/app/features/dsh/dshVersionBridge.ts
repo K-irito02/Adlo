@@ -16,13 +16,14 @@ import type {
   HarnessVersionTone,
 } from '../harness/harnessVersionBridge';
 import { dshManageVisible, ensureDshRunning, type DshMayRestartResult } from './dshVersionRuntime';
+import { pickHarnessUpdateCandidate } from '../harness/harnessVersionUpdateNotice';
 
 /** 适配器依赖的最小 action 面（由 `useAppActions()` 提供）。 */
 export interface DshVersionBridgeActions {
   fetchDshSettingsSnapshot: (silent?: boolean) => Promise<boolean>;
   fetchSourceStatus: (silent?: boolean) => Promise<boolean>;
   fetchVersionTask: () => Promise<void>;
-  fetchDshVersionStatus: () => Promise<boolean>;
+  fetchDshVersionStatus: (silent?: boolean) => Promise<boolean>;
   fetchVersionCatalog: (silent?: boolean) => Promise<boolean>;
   cancelVersionTask: () => Promise<boolean>;
   updateDsh: () => Promise<boolean>;
@@ -70,12 +71,33 @@ export function createDshVersionBridge(
   /** 卸载当前版本前冻结的上下文（操作后 store 已翻新，读不到旧值）。 */
   let uninstallInUse = false;
   let preRunningUrl: string | null = null;
+  /** 本次操作开始时间：只认此后新入队/更新的错误，避免把别的 dsh 错误挂到本行。 */
+  let errorSince = 0;
 
   const cancelRequested = () => state().versionTaskCancelRequested === true;
 
-  /** 失败收尾：取消请求 → 警告；其余静默（action 已记录全局错误卡片）。 */
-  const failed = (): HarnessVersionResult =>
-    cancelRequested() ? { ok: false, cancelled: true } : { ok: false, silent: true };
+  /** 最近一次本操作期间入队的 DSH 错误（action 已 `captureError`）：供行内小字取原因。 */
+  const recentError = (): { code: string; detail: string } | null => {
+    const entries = state().errorToasts.filter(
+      (entry) => entry.scope === 'dsh' && !entry.silent && (entry.lastSeenAt ?? 0) >= errorSince,
+    );
+    const last = entries[entries.length - 1];
+    return last ? { code: last.code, detail: last.detail } : null;
+  };
+
+  /**
+   * 失败收尾：取消请求 → 警告；有本操作期间的可读原因时静默交给行内小字；
+   * 没有原因则回退通用失败文案并让卡片补一条 toast。
+   */
+  const failed = (): HarnessVersionResult => {
+    if (cancelRequested()) {
+      return { ok: false, cancelled: true };
+    }
+    const error = recentError();
+    return error
+      ? { ok: false, silent: true, error: error.detail, errorCode: error.code }
+      : { ok: false, error: t.harnessVersionOpFailed };
+  };
 
   /** 异常兜底：取消请求 → 警告；否则给出该操作迁移前的失败文案。 */
   const thrown = (message: string): HarnessVersionResult =>
@@ -122,6 +144,7 @@ export function createDshVersionBridge(
     }
     lastTarget = trimmed;
     state().setDshOpBusy(true);
+    errorSince = Date.now();
     try {
       const ok = await actions.installDshVersion(trimmed, true);
       if (!ok) {
@@ -141,6 +164,7 @@ export function createDshVersionBridge(
     }
     lastTarget = version;
     state().setDshOpBusy(true);
+    errorSince = Date.now();
     try {
       const ok = await actions.revertDsh(version);
       if (!ok) {
@@ -164,6 +188,7 @@ export function createDshVersionBridge(
     // 被卸载的是当前选中版本 → 完成后必须重启（唯一需要重启的情形）。
     uninstallInUse = version === state().versionStatus?.currentSelected;
     state().setDshOpBusy(true);
+    errorSince = Date.now();
     try {
       const ok = await actions.uninstallDsh(version);
       if (!ok) {
@@ -183,6 +208,7 @@ export function createDshVersionBridge(
     }
     lastTarget = state().versionStatus?.currentSelected ?? null;
     state().setDshOpBusy(true);
+    errorSince = Date.now();
     try {
       const ok = await actions.reinstallDsh();
       if (!ok) {
@@ -206,6 +232,7 @@ export function createDshVersionBridge(
     }
     lastTarget = version;
     state().setDshOpBusy(true);
+    errorSince = Date.now();
     try {
       const ok = await actions.installDshVersion(version, false);
       if (!ok) {
@@ -227,6 +254,7 @@ export function createDshVersionBridge(
       return OFFLINE;
     }
     state().setDshOpBusy(true);
+    errorSince = Date.now();
     try {
       const ok = await actions.updateDsh();
       if (!ok) {
@@ -242,35 +270,48 @@ export function createDshVersionBridge(
   };
 
   /**
-   * 只检查更新（DSH 的「检查更新」行）：查询 + 提示，不安装。结果文案沿用
-   * 迁移前的三态（含失败分支；旧 `handleCheckUpdate` 在抓取失败时直接返回，
-   * 不做旧值推断——失败只记全局错误卡片；此处额外给一个失败 toast，保证点击
-   * 必有反馈，避免“只闪一下”的无响应感）。
+   * 只检查更新（DSH 的「检查更新」行）：查询 + 提示，不安装。
+   *
+   * 结果文案先按「当前版本是否有更新」过滤出正式/预发布候选，再按发布时间取较晚者：
+   * 正式版晚于预发布 → 只提示正式版（正式版已覆盖预发布内容）；反之只提示预发布。
+   * 两个通道各自的最新版徽章不受此约束（由卡片按 `hasUpdate` 独立渲染）。
    */
   const checkUpdate = async (): Promise<HarnessVersionResult> => {
     if (!bridge) {
       return OFFLINE;
     }
     try {
-      const ok = await actions.fetchDshVersionStatus();
-      if (!ok) {
+      const [statusOk] = await Promise.all([
+        actions.fetchDshVersionStatus(true),
+        actions.fetchVersionCatalog(true),
+      ]);
+      if (!statusOk) {
         notify(t.dshCheckUpdateFailed, 'error');
         return { ok: true };
       }
       const st = state().versionStatus;
-      if (!st?.latestAvailable) {
-        if (st?.hasPrereleaseUpdate && st.prereleaseAvailable) {
-          notify(withVersion(t.dshCheckUpdatePrerelease, st.prereleaseAvailable), 'success');
-        } else {
-          notify(t.dshCheckUpdateNoStable, 'warning');
-        }
-      } else if (st.hasUpdate) {
-        notify(withVersion(t.dshCheckUpdateFound, st.latestAvailable), 'success');
-      } else {
-        notify(t.harnessVersionNoUpdate, 'success');
+      if (!st) {
+        notify(t.dshCheckUpdateFailed, 'error');
+        return { ok: true };
       }
-      // 检查更新顺带静默刷新官方目录，供正式版/预发布列表展示。
-      void actions.fetchVersionCatalog(true);
+      const notice = pickHarnessUpdateCandidate(st, state().versionCatalog);
+      if (notice) {
+        const template =
+          notice.channel === 'stable' ? t.dshCheckUpdateFound : t.dshCheckUpdatePrerelease;
+        notify(withVersion(template, notice.version), 'success');
+        return { ok: true };
+      }
+      // 预发布通道未知时不能断言「已是最新」：哪怕稳定版读数存在，也可能有
+      // 目录腿失败而漏掉的预发布更新。
+      if (st.prereleaseUnknown) {
+        notify(t.harnessVersionUpdateUnknown, 'warning');
+        return { ok: true };
+      }
+      if (!st.latestAvailable && !st.prereleaseAvailable) {
+        notify(t.harnessVersionNoReleases, 'warning');
+        return { ok: true };
+      }
+      notify(t.harnessVersionNoUpdate, 'success');
       return { ok: true };
     } catch {
       notify(t.dshCheckUpdateFailed, 'error');
@@ -288,6 +329,7 @@ export function createDshVersionBridge(
       return OFFLINE;
     }
     state().setDshOpBusy(true);
+    errorSince = Date.now();
     try {
       // 卸载非当前版本不影响运行中的进程：只刷新来源读数。
       if (kind === 'uninstall' && !uninstallInUse) {
@@ -385,6 +427,7 @@ export function createDshVersionBridge(
 
   return {
     toolName,
+    opsKey: 'dsh',
     available,
     capabilities: {
       uninstallConfirm: true,
@@ -405,9 +448,10 @@ export function createDshVersionBridge(
     taskCancelLabel,
     load: async () => {
       // 首屏/操作后一次原子快照：source + version + catalog 同一次提交。
-      // 失败时必须透出 failed（旧读数会保留）：显式刷新据此弹失败提示，
-      // 否则设置组刷新失败会完全静默。
-      const ok = await actions.fetchDshSettingsSnapshot();
+      // 必须 silent：操作失败的全局错误卡刚入队，非 silent 读取会在入口
+      // `clearError(scope='dsh')` 把它立刻清掉（用户实测：失败后看不到 toast）。
+      // 显式刷新失败由 refresh({ notifyFailure: true }) 统一提示。
+      const ok = await actions.fetchDshSettingsSnapshot(true);
       const snap = readSnapshot();
       return ok ? snap : { ...snap, failed: true };
     },

@@ -12,8 +12,9 @@ import { formatPublishedAt } from '../harnessVersionFormat';
 import type { HarnessChannelKey, HarnessMenuGeometry } from '../hooks/useHarnessVersionChannelMenu';
 import type { HarnessVersionTask } from '../harnessVersionBridge';
 import { CheckIcon, ChevronDownIcon } from './icons';
+import { RowErrorNote } from './RowErrorNote';
 
-export interface HarnessChannelInfo {
+interface HarnessChannelInfo {
   version: string;
   publishedAt: string | null;
 }
@@ -55,6 +56,9 @@ interface ChannelRowProps {
   refresh?: SettingsRowRefreshState;
   /** 控件区扫光态（本腿刷新在途且已有旧值）。 */
   spinning?: boolean;
+  /** 本行操作失败原因（安装/卸载/重装/切换）；可关闭。 */
+  error?: string;
+  onDismissError?: () => void;
   uninstallArmed: string | null;
   onToggle: (channel: HarnessChannelKey, anchor: HTMLElement) => void;
   onPick: (channel: HarnessChannelKey, version: string) => void;
@@ -87,6 +91,8 @@ export function ChannelRow({
   task,
   refresh,
   spinning,
+  error,
+  onDismissError,
   uninstallArmed,
   formatVersion,
   onToggle,
@@ -111,6 +117,7 @@ export function ChannelRow({
           <SettingsRowRefresh refresh={refresh} disabled={disabled} />
         </div>
         {desc ? <small>{desc}</small> : null}
+        <RowErrorNote message={error} onDismiss={onDismissError} />
       </div>
       <div className="adl-settings-row__control">
         <div className="adl-harness-version__control-slot adl-harness-version__control-slot--start">

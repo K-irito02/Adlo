@@ -100,6 +100,7 @@ beforeEach(() => {
     dshRestarting: false,
     dshOpBusy: false,
     toasts: [],
+    errorToasts: [],
   });
 });
 
@@ -141,14 +142,22 @@ describe('dshVersionBridge', () => {
     expect(actions.cancelVersionTask).toHaveBeenCalledTimes(1);
   });
 
-  it('reports a failed action silently (the action already recorded the error)', async () => {
-    const actions = makeActions({ installDshVersion: vi.fn(async () => false) });
+  it('surfaces the action-recorded error silently for the inline row reason', async () => {
+    const actions = makeActions({
+      installDshVersion: vi.fn(async () => {
+        // 真实 action 失败时会 captureError(scope='dsh')：桥据此把错误码与详情交给行内提示。
+        useAppStore.getState().reportError('IO_ERROR', 'npm error code E404', 'dsh');
+        return false;
+      }),
+    });
     const bridge = makeBridge(actions);
 
     const result = await bridge.install('9.9.9');
     expect(result.ok).toBe(false);
     expect(result.cancelled).toBeFalsy();
-    expect(result.error).toBeUndefined();
+    expect(result.silent).toBe(true);
+    expect(result.error).toBe('npm error code E404');
+    expect(result.errorCode).toBe('IO_ERROR');
     // 操作结束后释放 store 级 busy 门（否则入口守卫会一直拦截打开）。
     expect(useAppStore.getState().dshOpBusy).toBe(false);
   });
@@ -282,6 +291,8 @@ describe('dshVersionBridge', () => {
     const snapshot = await bridge.load();
 
     expect(actions.fetchDshSettingsSnapshot).toHaveBeenCalledTimes(1);
+    // silent 读取是「失败 toast 不被收尾刷新清掉」的根因修复：改回无参会变红。
+    expect(actions.fetchDshSettingsSnapshot).toHaveBeenCalledWith(true);
     expect(snapshot.status?.currentSelected).toBe('1.0.0');
     expect(snapshot.source).toEqual({
       mode: 'auto',
@@ -414,12 +425,13 @@ describe('dshVersionBridge', () => {
     await expect(bridge.checkUpdate?.()).resolves.toMatchObject({ ok: true });
 
     expect(actions.fetchDshVersionStatus).toHaveBeenCalledTimes(1);
+    expect(actions.fetchDshVersionStatus).toHaveBeenCalledWith(true);
     expect(actions.updateDsh).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith('发现新版本 1.3.0', 'success');
     expect(actions.fetchVersionCatalog).toHaveBeenCalledWith(true);
   });
 
-  it('warns when no stable release exists but a prerelease is available', async () => {
+  it('reports the prerelease when no stable release exists', async () => {
     useAppStore.setState({
       versionStatus: status({
         latestAvailable: null,
@@ -436,15 +448,104 @@ describe('dshVersionBridge', () => {
     expect(notify).not.toHaveBeenCalledWith('harnessVersionNoUpdate', 'success');
   });
 
-  it('warns instead of claiming up-to-date when no stable version can be resolved', async () => {
+  it('mentions only the later channel when both stable and prerelease have updates', async () => {
     useAppStore.setState({
-      versionStatus: status({ latestAvailable: null, hasUpdate: false }),
+      versionStatus: status({
+        latestAvailable: '1.2.0',
+        hasUpdate: true,
+        prereleaseAvailable: '2.0.0-rc.1',
+        hasPrereleaseUpdate: true,
+      }),
+      versionCatalog: {
+        stable: [{ version: '1.2.0', publishedAt: '2026-03-01T00:00:00.000Z' }],
+        prerelease: [{ version: '2.0.0-rc.1', publishedAt: '2026-02-01T00:00:00.000Z' }],
+        latestStable: '1.2.0',
+        latestPrerelease: '2.0.0-rc.1',
+      },
     });
     const notify = vi.fn();
     const bridge = makeBridge(makeActions(), { notify, t: checkT });
 
     await bridge.checkUpdate?.();
-    expect(notify).toHaveBeenCalledWith('dshCheckUpdateNoStable', 'warning');
+    // 正式版发布时间更晚 → 只提示正式版，不再同时播报预发布。
+    expect(notify).toHaveBeenCalledWith('发现新版本 1.2.0', 'success');
+    expect(notify).not.toHaveBeenCalledWith('有新的预发布版本 2.0.0-rc.1 可尝试', 'success');
+  });
+
+  it('mentions the prerelease when it was published after the stable release', async () => {
+    useAppStore.setState({
+      versionStatus: status({
+        latestAvailable: '1.2.0',
+        hasUpdate: true,
+        prereleaseAvailable: '1.3.0-rc.1',
+        hasPrereleaseUpdate: true,
+      }),
+      versionCatalog: {
+        stable: [{ version: '1.2.0', publishedAt: '2026-02-01T00:00:00.000Z' }],
+        prerelease: [{ version: '1.3.0-rc.1', publishedAt: '2026-03-01T00:00:00.000Z' }],
+        latestStable: '1.2.0',
+        latestPrerelease: '1.3.0-rc.1',
+      },
+    });
+    const notify = vi.fn();
+    const bridge = makeBridge(makeActions(), { notify, t: checkT });
+
+    await bridge.checkUpdate?.();
+    expect(notify).toHaveBeenCalledWith('有新的预发布版本 1.3.0-rc.1 可尝试', 'success');
+    expect(notify).not.toHaveBeenCalledWith('发现新版本 1.2.0', 'success');
+  });
+
+  it('reports no installable release when neither channel has any version', async () => {
+    useAppStore.setState({
+      versionStatus: status({
+        latestAvailable: null,
+        hasUpdate: false,
+        prereleaseAvailable: null,
+        hasPrereleaseUpdate: false,
+      }),
+    });
+    const notify = vi.fn();
+    const bridge = makeBridge(makeActions(), { notify, t: checkT });
+
+    await bridge.checkUpdate?.();
+    expect(notify).toHaveBeenCalledWith('harnessVersionNoReleases', 'warning');
+  });
+
+  it('reports unknown when the stable reading exists but the prerelease channel is incomplete', async () => {
+    // 目录腿部分失败：latestAvailable 有值但预发布未知，不能断言“已是最新”。
+    useAppStore.setState({
+      versionStatus: status({
+        latestAvailable: '1.0.0',
+        hasUpdate: false,
+        prereleaseAvailable: null,
+        hasPrereleaseUpdate: false,
+        prereleaseUnknown: true,
+      }),
+    });
+    const notify = vi.fn();
+    const bridge = makeBridge(makeActions(), { notify, t: checkT });
+
+    await bridge.checkUpdate?.();
+    expect(notify).toHaveBeenCalledWith('harnessVersionUpdateUnknown', 'warning');
+    expect(notify).not.toHaveBeenCalledWith('harnessVersionNoUpdate', 'success');
+  });
+
+  it('reports unknown when both channels are empty and the prerelease channel is incomplete', async () => {
+    useAppStore.setState({
+      versionStatus: status({
+        latestAvailable: null,
+        hasUpdate: false,
+        prereleaseAvailable: null,
+        hasPrereleaseUpdate: false,
+        prereleaseUnknown: true,
+      }),
+    });
+    const notify = vi.fn();
+    const bridge = makeBridge(makeActions(), { notify, t: checkT });
+
+    await bridge.checkUpdate?.();
+    expect(notify).toHaveBeenCalledWith('harnessVersionUpdateUnknown', 'warning');
+    expect(notify).not.toHaveBeenCalledWith('harnessVersionNoReleases', 'warning');
   });
 
   it('reports up to date only when a latest stable version is known', async () => {
@@ -468,7 +569,7 @@ describe('dshVersionBridge', () => {
     await expect(bridge.checkUpdate?.()).resolves.toMatchObject({ ok: true });
     expect(actions.updateDsh).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith('dshCheckUpdateFailed', 'error');
-    expect(notify).not.toHaveBeenCalledWith('dshCheckUpdateNoStable', 'warning');
+    expect(actions.updateDsh).not.toHaveBeenCalled();
   });
 
   it('owns the DSH stage text (counts inline) and per-kind cancel labels', () => {
