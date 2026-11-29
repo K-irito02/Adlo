@@ -13,8 +13,6 @@ const OVERLAY_SELECTORS = [
   '.adl-clipboard-viewer',
   '.adl-toast',
   '.toast-card',
-  '.adl-statusbar__menu',
-  '.adl-statusbar__model-menu',
   '.adl-conflict-modal-overlay',
   '.adl-notif-dropdown',
 ] as const;
@@ -122,10 +120,6 @@ class OverlayManagerClass {
       }
     }
     return false;
-  }
-
-  getSelector(): string {
-    return this.selector;
   }
 
   private scheduleCheck = () => {

@@ -24,14 +24,8 @@ pub mod task_kind {
     pub const OPENCODE_INSTALL: &str = "opencode-install";
 }
 
-/// npm registry 上 @deepseek-ai/dsh 最新版本元数据端点（默认官方源）。
-pub const REGISTRY_LATEST: &str = "https://registry.npmjs.org/@deepseek-ai/dsh/latest";
-
-/// npm 上 dsh 包名（registry 路径段；catalog 查询用 `{base}/{DSH_PACKAGE}`）。
-pub const DSH_PACKAGE: &str = "@deepseek-ai/dsh";
-
 /// 按用户下载源配置拼接 registry 基址（尊重镜像；默认 registry.npmjs.org）。
-/// 此前 `latest_available` 硬编码官方源，镜像用户查更新直连官方源，失败即误报“已是最新”。
+/// 此前 `latest_available_for` 硬编码官方源，镜像用户查更新直连官方源，失败即误报“已是最新”。
 fn registry_base(data_dir: &Path) -> Result<String, AppError> {
     let config = adl_download_source::load(data_dir)?;
     Ok(adl_download_source::resolve_registry(&config).trim_end_matches('/').to_string())
@@ -209,14 +203,9 @@ fn latest_is_newer(cur: &[u64], latest: &[u64]) -> bool {
     false
 }
 
-/// 只读查询 registry 返回 dsh 最新可用版本（不下载）。
-/// 按用户下载源配置走镜像（此前硬编码官方源，见 `registry_base` 注释）。
-/// 返回 dist-tag `latest` 的指向（注意：它本身可能是 rc；正式版口径见 catalog）。
-pub async fn latest_available(data_dir: &Path) -> Result<Option<String>, AppError> {
-    latest_available_for(&spec::DSH, data_dir).await
-}
-
-/// 同 [`latest_available`]，按任意 harness 描述符查询其 `latest` 标签。
+/// 按任意 harness 描述符只读查询 registry 返回的 `latest` 标签（不下载）。
+/// 按用户下载源配置走镜像；返回 dist-tag `latest` 的指向（注意：它本身可能是 rc；
+/// 正式版口径见 catalog）。
 pub async fn latest_available_for(
     spec: &spec::HarnessSpec,
     data_dir: &Path,
@@ -645,10 +634,6 @@ pub async fn get_version_status_for(
 /// 升级：安装最新正式版并选中。
 /// 正式版取自 catalog（`latest` dist-tag 可能指向 rc，不能直接当稳定版用）；
 /// catalog 不可达时回退 dist-tag（旧行为），两者皆无则报错。
-pub async fn update(root: &Path, data_dir: &Path) -> Result<String, AppError> {
-    update_with_task(root, data_dir, &ProgressTask::new()).await
-}
-
 pub async fn update_with_task(
     root: &Path,
     data_dir: &Path,
@@ -681,14 +666,6 @@ pub async fn update_for(
 
 /// 安装指定版本（正式版或预发布均可）：校验版本号与官方发布状态，
 /// 真下载到 `installed/<version>/`；select=true 时并选中（默认语义）。
-pub async fn install_version(
-    root: &Path,
-    data_dir: &Path,
-    version: &str,
-) -> Result<String, AppError> {
-    install_version_with_task(root, data_dir, version, &ProgressTask::new(), true).await
-}
-
 pub async fn install_version_with_task(
     root: &Path,
     data_dir: &Path,
@@ -764,11 +741,7 @@ pub async fn uninstall_for(
 }
 
 /// 重装：真重新安装当前选中版本，保持选中状态。
-/// 语义为“修当前版本”，不是“升到最新”（升级走 `update`）。
-pub async fn reinstall(root: &Path, data_dir: &Path) -> Result<String, AppError> {
-    reinstall_with_task(root, data_dir, &ProgressTask::new()).await
-}
-
+/// 语义为“修当前版本”，不是“升到最新”（升级走 `update_with_task`）。
 pub async fn reinstall_with_task(
     root: &Path,
     data_dir: &Path,
@@ -1348,10 +1321,14 @@ mod tests {
     async fn install_version_rejects_invalid_semver_offline() {
         let root = fresh_root("install_bad");
         let data_dir = fresh_root("install_bad_data");
-        let err =
-            install_version(&root, &data_dir, "not-a-version").await.expect_err("should error");
+        let task = ProgressTask::new();
+        let err = install_version_with_task(&root, &data_dir, "not-a-version", &task, true)
+            .await
+            .expect_err("should error");
         assert!(matches!(err, AppError::InvalidInput(_)));
-        let err = install_version(&root, &data_dir, "  bogus!!  ").await.expect_err("should error");
+        let err = install_version_with_task(&root, &data_dir, "  bogus!!  ", &task, true)
+            .await
+            .expect_err("should error");
         assert!(matches!(err, AppError::InvalidInput(_)));
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&data_dir);
