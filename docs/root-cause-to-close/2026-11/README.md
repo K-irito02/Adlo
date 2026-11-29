@@ -50,3 +50,4 @@
 | 2026-11-29 | [progress-2026-11-29-213146.md](./progress-2026-11-29-213146.md) | DSH/OpenCode 版本组：切组卸载丢忙碌/任务/快照/错误 → ops 会话态 + 代际守卫；最新预发布改取桶首（dist-tag 滞后）；检查更新徽章双通道、toast 单通道；失败行内可关闭原因（load silent 根因）；关于弹窗纳入 WebView 遮挡清单；ADR 0042；P4 R1 rev1–rev3 + R2 rev3–rev4 零问题 |
 | 2026-11-29 | [progress-2026-11-29-213842.md](./progress-2026-11-29-213842.md) | 剪贴板放大查看：图片改变换视区（100% = 适应窗口、普通滚轮指针锚定、拖拽平移、双击复位）+ 关闭口径收紧（遮罩点击不再关闭，只留 `Escape` 与 `×`）；锚定/钳制数学抽到 `preview/zoomPanMath.ts` 与中心媒体预览共用；P4 R1 rev1–rev3 + R2 rev3 零问题；收尾后补 ADR 0041 与术语两条 |
 | 2026-11-30 | [progress-2026-11-30-015228.md](./progress-2026-11-30-015228.md) | 右侧面板两处 UI 回归：新建文件/文件夹确认按钮恢复与取消同款（`ghost`）、切换分支弹窗 5 处 Tooltip + 复制分支名改原生 `title`；README 两处文案改「桌面应用」；P4 R1/R2 双 scope rev1 均零问题 |
+| 2026-11-30 | [progress-2026-11-30-023559.md](./progress-2026-11-30-023559.md) | README 中英文文案对齐：英文版去 `Windows` / `local`、`workbench` 改 `desktop app`、品牌统一 `Adlo · 安洛`；保留用户既有内容；仅文档改动，跳过 R1/R2 |

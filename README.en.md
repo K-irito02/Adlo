@@ -2,7 +2,7 @@
 
 [中文](./README.md) | English
 
-A Windows desktop workbench that brings workspaces, editor, terminal, and a built-in browser into a single window.
+A desktop app that brings workspaces, editor, terminal, and a built-in browser into a single window.
 
 GitHub: [Releases](https://github.com/K-irito02/Adlo/releases/latest) · [Issues](https://github.com/K-irito02/Adlo/issues)  
 Gitee: [Releases](https://gitee.com/K_irito/Adlo/releases) · [Issues](https://gitee.com/K_irito/Adlo/issues)
@@ -11,7 +11,7 @@ Gitee: [Releases](https://gitee.com/K_irito/Adlo/releases) · [Issues](https://g
 
 ## What it is
 
-Adlo (安洛) is a local desktop workbench built with Rust + Tauri 2.x. After opening a workspace, you can browse the file tree, edit code, run terminal commands, use the built-in browser, and review Git changes in one interface.
+Adlo · 安洛 is a desktop app built with Rust + Tauri 2.x. After opening a workspace, you can browse the file tree, edit code, run terminal commands, use the built-in browser, and review Git changes in one interface.
 
 ## Highlights
 
