@@ -23,7 +23,9 @@ import { clipboardTextStats } from './clipboardTextStats';
 import { formatClipboardBytes } from './clipboardBytes';
 import { getClipboardKindLabel } from './clipboardKind';
 import { createUndoStack } from './clipboardUndoStack';
+import { IMAGE_ZOOM_MAX, IMAGE_ZOOM_MIN, IMAGE_ZOOM_STEP } from './imageZoomPan';
 import { injectPreviewStyles, previewDocumentCss } from './previewDocument';
+import { useImageZoomPan } from './useImageZoomPan';
 import {
   readClipboardViewerPreview,
   readClipboardViewerWrap,
@@ -37,10 +39,7 @@ interface ClipboardItemViewerProps {
   onClose: () => void;
 }
 
-/** 图片缩放比例范围与步长（与文本字号缩放同为 0.1 步长）。 */
-const IMAGE_ZOOM_MIN = 0.25;
-const IMAGE_ZOOM_MAX = 4;
-/** 文本字号缩放范围与步长（与图片缩放同为 0.1 步长）。 */
+/** 文本字号缩放范围与步长；图片缩放的上下限与步长见 imageZoomPan（100% = 适应窗口）。 */
 const FONT_ZOOM_MIN = 0.5;
 const FONT_ZOOM_MAX = 4;
 const ZOOM_STEP = 0.1;
@@ -119,9 +118,11 @@ function readPreviewSurfaceColor(): string {
  * - 自动换行状态同时作用于源码视图、Markdown 预览与富文本预览（关闭时横向滚动查看）
  * - 编辑按钮为开关：再次点击即提交并退出编辑态（失败/空白留编辑态）
  * - 关闭自动换行时由项目自定义横向滚动条（HScrollbar）承载溢出内容（富文本走注入的内横滚）
- * - 图片条目：工具栏展示尺寸/格式/体积读数与 25%~400% 缩放（适应窗口复位到 100%）
+ * - 图片条目：工具栏展示尺寸/格式/体积读数与 25%~400% 缩放（100% = 适应窗口）；
+ *   视区内普通滚轮按指针锚定缩放、放大后可拖拽平移、双击复位（见 `useImageZoomPan`）
  * - "保存为文件"走系统原生「另存为」对话框（预填 `clipboard-<id>.<ext>`，可改名改位置）
- * - 遮罩点击 / Escape / 关闭按钮均可关闭；关闭即保存（含卸载时的未落盘改动）
+ * - 关闭只有两个出口：`Escape` 与右上角关闭按钮。遮罩点击**不再**关闭 —— 用户拖选文本
+ *   或想点回弹窗时极易误触，误关掉正在看的内容；关闭即保存（含卸载时的未落盘改动）
  */
 export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps) {
   const { t, formatT } = useTCopy();
@@ -145,6 +146,13 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
   );
   const [fontScale, setFontScale] = useState(1);
   const [imageScale, setImageScale] = useState(1);
+  // 图片面的缩放/平移手势：缩放值仍由 `imageScale` 单一持有（工具栏读数即真值），
+  // 手势只负责「怎么从 A 变到 B」，锚定与边界钳制在 hook 内完成。
+  const imageZoom = useImageZoomPan({
+    scale: imageScale,
+    onScaleChange: setImageScale,
+    resetKey: item.id,
+  });
   // 自动换行 / 预览是持久化偏好（registry 的 clipboardViewer* 键），首帧读水合缓存。
   const [wrap, setWrap] = useState(readClipboardViewerWrap);
   const [previewing, setPreviewing] = useState(readClipboardViewerPreview);
@@ -215,9 +223,10 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
   // 横向滚动条（关闭自动换行时承载溢出内容）。deps 覆盖一切会改变内容宽度的状态，
   //  `useRevealScrollbar` 每次 deps 变化都重测几何（其 ResizeObserver 只观察容器自身，
   //  观察不到内容宽度变化）。`previewSrcDoc` 是 htmlText/wrap/fontScale 的 memo 结果，
-  //  不必重复列入（列入只会让大字符串重算多触发一次重测）。
+  //  不必重复列入（列入只会让大字符串重算多触发一次重测）。图片面不在滚动容器内
+  // （拖拽平移取代滚动），故缩放不入 deps。
   const hScrollbar = useRevealScrollbar(
-    [item.id, isImage, draft, editText, htmlText, fontScale, imageScale, wrap, editing, previewing],
+    [item.id, draft, editText, htmlText, fontScale, wrap, editing, previewing],
     'horizontal',
   );
 
@@ -597,14 +606,6 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
     imageMetaParts.push(formatT(t, 'clipboardImageByteSize', { size: imageBytes }));
   }
   const imageMeta = imageMetaParts.join(t.clipboardImageMetaSeparator);
-  // 显示宽度 = 原始宽度 × 比例，放大时放开 max-width 让滚动容器可横向滚动；100% 时回到 max-width:100% 自适应。
-  const imageStyle =
-    item.imageWidth != null
-      ? {
-          width: Math.round(item.imageWidth * imageScale),
-          maxWidth: imageScale > 1 ? 'none' : '100%',
-        }
-      : undefined;
   // 排版（仅纯文本视图 / 编辑器用；预览面各自有渲染器）：
   // 关闭自动换行时必须同时解除 CSS 的 `word-break: break-word` —— 它是
   // `overflow-wrap: anywhere` 的废弃别名，会为避免溢出而在词内折行；留着它，
@@ -624,22 +625,15 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
   const previewLabel = isHtml ? t.clipboardPreviewRich : t.clipboardPreviewMarkdown;
 
   return createPortal(
-    <div
-      className="adl-clipboard-viewer"
-      onClick={(event) => {
-        // 仅遮罩自身被点击时关闭：文本中拖选后松手到卡片外不应关闭（与清空确认框一致）。
-        if (event.target === event.currentTarget) {
-          void closeAndMaybeSave();
-        }
-      }}
-    >
+    // 遮罩本身不再承担关闭：误触（拖选后松手到卡片外、想点回弹窗）会关掉正在看的内容。
+    // 关闭只有 `Escape` 与右上角关闭按钮两个显式出口。
+    <div className="adl-clipboard-viewer">
       <div
         ref={panelRef}
         className="adl-clipboard-viewer__panel"
         role="dialog"
         aria-modal="true"
         aria-label={t.clipboardZoomView}
-        onClick={(event) => event.stopPropagation()}
       >
         <div className="adl-clipboard-viewer__header">
           <span className="adl-clipboard-viewer__title">{getClipboardKindLabel(item.kind, t)}</span>
@@ -750,21 +744,28 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
             contentSurfaceActive ? ' adl-clipboard-viewer__body--active' : ''
           }`}
         >
-          <CustomScrollArea
-            shellClassName="adl-clipboard-viewer__scroll-shell"
-            scrollClassName="adl-clipboard-viewer__scroll"
-            scrollbarClassName="adl-clipboard-viewer__scrollbar"
-            thumbClassName="adl-clipboard-viewer__scrollbar-thumb"
-            scrollRef={hScrollbar.scrollRef}
-          >
-            {isImage ? (
-              <div className="adl-clipboard-viewer__image-wrap">
+          {isImage ? (
+            // 图片面不走滚动容器：固定视区 + 内层 stage 变换（与中心媒体预览同源）。
+            // 滚轮按指针锚定缩放、放大后拖拽平移、双击复位；100% 恒为适应窗口。
+            <div
+              ref={imageZoom.viewportRef}
+              className={`adl-clipboard-viewer__image-stage${
+                imageZoom.canPan ? ' is-zoomed' : ''
+              }${imageZoom.dragging ? ' is-dragging' : ''}`}
+              onPointerDown={imageZoom.onPointerDown}
+              onPointerMove={imageZoom.onPointerMove}
+              onPointerUp={imageZoom.onPointerUp}
+              onPointerCancel={imageZoom.onPointerCancel}
+              onDoubleClick={imageZoom.onDoubleClick}
+            >
+              <div className="adl-clipboard-viewer__image-stage-inner" style={imageZoom.stageStyle}>
                 {displayUrl ? (
                   <img
                     className="adl-clipboard-viewer__image"
                     src={displayUrl}
                     alt={t.clipboardImage}
-                    style={imageStyle}
+                    // 原生拖影会与外层拖拽平移抢指针，必须禁用。
+                    draggable={false}
                     onError={() =>
                       setImageStage((prev) => (prev === 'original' ? 'thumb' : 'none'))
                     }
@@ -773,77 +774,87 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
                   <IconFileImage size={48} decorative />
                 )}
               </div>
-            ) : (
-              // 浏览与预览面常驻挂载、只翻 `hidden`：条件卸载会在每次切换时重建子树——
-              // 文本首切 `React.lazy` 分包未到即空白一帧，富文本每次重挂 iframe 即重载
-              // 文档，叠加底色瞬切就是"闪跳晃"。常驻后懒加载与文档加载在弹窗打开时
-              // 即完成（隐藏面不可见），切换只剩属性翻转。`display:block` 类会覆盖
-              // UA 的 `[hidden]` 样式，显隐由 `__scroll > [hidden]` 规则兜底。
-              // 编辑器仍条件挂载（轻量，重建可接受）；编辑态下浏览/预览面保持挂载
-              // （隐藏），故编辑→预览同样无重建。
-              <>
-                <pre
-                  className="adl-clipboard-viewer__text"
-                  style={textTypography}
-                  hidden={editing || previewActive}
-                >
-                  {draft}
-                </pre>
-                {isHtml ? (
-                  <iframe
-                    className="adl-clipboard-viewer__rich"
-                    sandbox=""
-                    srcDoc={previewSrcDoc}
-                    title={t.clipboardHtml}
-                    hidden={editing || !previewActive}
-                  />
-                ) : (
-                  // 纯文本按 Markdown 渲染：复用右侧面板同一渲染器（DOMPurify +
-                  // markdown-it html:false），顺带让本分支也走外层自绘滚动条。
-                  // 关闭自动换行时用 `nowrap`（不能用 `pre`）：`pre` 会保留 markdown
-                  // 输出里块与块之间的源码换行，在预览面制造额外行距（表现为段落间隔很大）；
-                  // `nowrap` 只禁止折行，溢出的横向滚动交给外层。换行态保持原生渲染，不注入。
-                  // 字号缩放经 `--text-base` 变量跟随：`.adl-markdown-preview.markdown-body`
-                  // 自设 `font-size: var(--text-base, 16px)`（见 markdown-preview.css 缩放钩子），
-                  // 包层改 `font-size` 会被该声明覆盖而无效；改变量则容器与 em 子级整体等比缩放。
-                  <div
-                    className="adl-clipboard-viewer__markdown"
-                    hidden={editing || !previewActive}
-                    style={
-                      {
-                        '--text-base': `${(16 * Math.round(fontScale * 100)) / 100}px`,
-                        ...(wrap
-                          ? {}
-                          : {
-                              whiteSpace: 'nowrap' as const,
-                              wordBreak: 'normal' as const,
-                              overflowWrap: 'normal' as const,
-                            }),
-                      } as CSSProperties
-                    }
+            </div>
+          ) : (
+            <>
+              <CustomScrollArea
+                shellClassName="adl-clipboard-viewer__scroll-shell"
+                scrollClassName="adl-clipboard-viewer__scroll"
+                scrollbarClassName="adl-clipboard-viewer__scrollbar"
+                thumbClassName="adl-clipboard-viewer__scrollbar-thumb"
+                scrollRef={hScrollbar.scrollRef}
+              >
+                {/* 浏览与预览面常驻挂载、只翻 `hidden`：条件卸载会在每次切换时重建子树——
+               文本首切 `React.lazy` 分包未到即空白一帧，富文本每次重挂 iframe 即重载
+               文档，叠加底色瞬切就是"闪跳晃"。常驻后懒加载与文档加载在弹窗打开时
+               即完成（隐藏面不可见），切换只剩属性翻转。`display:block` 类会覆盖
+               UA 的 `[hidden]` 样式，显隐由 `__scroll > [hidden]` 规则兜底。
+               编辑器仍条件挂载（轻量，重建可接受）；编辑态下浏览/预览面保持挂载
+               （隐藏），故编辑→预览同样无重建。 */}
+                <>
+                  <pre
+                    className="adl-clipboard-viewer__text"
+                    style={textTypography}
+                    hidden={editing || previewActive}
                   >
-                    <LazyMarkdownPreviewWrapper content={draft} />
-                  </div>
+                    {draft}
+                  </pre>
+                  {isHtml ? (
+                    <iframe
+                      className="adl-clipboard-viewer__rich"
+                      sandbox=""
+                      srcDoc={previewSrcDoc}
+                      title={t.clipboardHtml}
+                      hidden={editing || !previewActive}
+                    />
+                  ) : (
+                    // 纯文本按 Markdown 渲染：复用右侧面板同一渲染器（DOMPurify +
+                    // markdown-it html:false），顺带让本分支也走外层自绘滚动条。
+                    // 关闭自动换行时用 `nowrap`（不能用 `pre`）：`pre` 会保留 markdown
+                    // 输出里块与块之间的源码换行，在预览面制造额外行距（表现为段落间隔很大）；
+                    // `nowrap` 只禁止折行，溢出的横向滚动交给外层。换行态保持原生渲染，不注入。
+                    // 字号缩放经 `--text-base` 变量跟随：`.adl-markdown-preview.markdown-body`
+                    // 自设 `font-size: var(--text-base, 16px)`（见 markdown-preview.css 缩放钩子），
+                    // 包层改 `font-size` 会被该声明覆盖而无效；改变量则容器与 em 子级整体等比缩放。
+                    <div
+                      className="adl-clipboard-viewer__markdown"
+                      hidden={editing || !previewActive}
+                      style={
+                        {
+                          '--text-base': `${(16 * Math.round(fontScale * 100)) / 100}px`,
+                          ...(wrap
+                            ? {}
+                            : {
+                                whiteSpace: 'nowrap' as const,
+                                wordBreak: 'normal' as const,
+                                overflowWrap: 'normal' as const,
+                              }),
+                        } as CSSProperties
+                      }
+                    >
+                      <LazyMarkdownPreviewWrapper content={draft} />
+                    </div>
+                  )}
+                </>
+                {editing && (
+                  <textarea
+                    ref={editorRef}
+                    className="adl-clipboard-viewer__editor"
+                    aria-label={t.clipboardEdit}
+                    value={editText}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      stackRef.current.push(next);
+                      updateEditText(next);
+                    }}
+                    style={textTypography}
+                  />
                 )}
-              </>
-            )}
-            {editing && (
-              <textarea
-                ref={editorRef}
-                className="adl-clipboard-viewer__editor"
-                aria-label={t.clipboardEdit}
-                value={editText}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  stackRef.current.push(next);
-                  updateEditText(next);
-                }}
-                style={textTypography}
-              />
-            )}
-          </CustomScrollArea>
-          {/* 横向点态常驻条（文件/变更面板同款）：关闭自动换行时承载溢出内容的横向滚动。 */}
-          <HScrollbar controller={hScrollbar} />
+              </CustomScrollArea>
+              {/* 横向点态常驻条（文件/变更面板同款）：关闭自动换行时承载溢出内容的横向滚动。 */}
+              <HScrollbar controller={hScrollbar} />
+            </>
+          )}
         </div>
 
         <div className="adl-clipboard-viewer__tools">
@@ -853,9 +864,7 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
               <button
                 type="button"
                 className="adl-icon-btn adl-icon-btn--xs"
-                onClick={() =>
-                  setImageScale((s) => Math.max(IMAGE_ZOOM_MIN, +(s - ZOOM_STEP).toFixed(2)))
-                }
+                onClick={() => imageZoom.zoomTo(imageScale - IMAGE_ZOOM_STEP)}
                 aria-label={t.clipboardImageZoomOut}
               >
                 −
@@ -865,8 +874,8 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
                 value={imageScale}
                 min={IMAGE_ZOOM_MIN}
                 max={IMAGE_ZOOM_MAX}
-                onReset={() => setImageScale(1)}
-                onCommit={setImageScale}
+                onReset={() => imageZoom.zoomTo(1)}
+                onCommit={(value) => imageZoom.zoomTo(value)}
                 resetLabel={t.clipboardImageZoomReset}
                 inputLabel={t.clipboardZoomInput}
                 rangeHint={formatT(t, 'clipboardZoomRange', {
@@ -877,9 +886,7 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
               <button
                 type="button"
                 className="adl-icon-btn adl-icon-btn--xs"
-                onClick={() =>
-                  setImageScale((s) => Math.min(IMAGE_ZOOM_MAX, +(s + ZOOM_STEP).toFixed(2)))
-                }
+                onClick={() => imageZoom.zoomTo(imageScale + IMAGE_ZOOM_STEP)}
                 aria-label={t.clipboardImageZoomIn}
               >
                 +
@@ -887,7 +894,7 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
               <button
                 type="button"
                 className="adl-icon-btn adl-icon-btn--xs adl-clipboard-viewer__fit"
-                onClick={() => setImageScale(1)}
+                onClick={() => imageZoom.resetZoom()}
                 aria-label={t.clipboardImageFitWindow}
               >
                 {t.clipboardImageFitWindow}

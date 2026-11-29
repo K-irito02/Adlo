@@ -44,7 +44,13 @@
 - 预览底色铺满整个内容区（`.adl-clipboard-viewer__body--active`）；Markdown 自身的 canvas 底色在弹窗内透明
 - 预览排版与右侧文件/变更面板的 `.md` 预览一致（含 ≤760px 窄视口）：padding 由样式测试守护；关闭自动换行时用 `nowrap`，只禁折行、不放大段间距
 - 图片条目：展示后端**原图**（`GET /clipboard/image/:filename`）；原图缺失/加载失败时依次回退到缩略图 → 图标占位
-- 关闭方式：`Escape` / 点击遮罩 / 右上角 `×`；关闭后焦点归还打开它的行按钮
+- 图片缩放/平移（视区内，与中心媒体预览同口径）：
+  - **100% = 适应窗口**（打开即整图可见）；工具栏 `−` / 百分比读数 / `+` 步进 10%，范围 25%–400%，「适应窗口」复位到 100% 并清掉平移
+  - **普通滚轮**直接缩放，按指针位置锚定（指针下那一点保持不动）；`Ctrl/⌘ + 滚轮`与触控板捏合等效
+  - 放大后可**拖拽平移**（超过 4px 才进入拖拽，光标变抓手）；画面小于视区的轴恒居中，图片不会被拖出视区
+  - **双击图片**复位到 100%
+  - 图片面不提供滚动条（平移由拖拽承担），滚动条只服务文本 / 预览面
+- 关闭方式：**只有** `Escape` 与右上角 `×` 两个出口。点击遮罩**不再关闭**（拖选文本后松手到卡片外、想点回弹窗时容易误触）；关闭后焦点归还打开它的行按钮
 - 焦点陷阱：`Tab` 圈在覆盖层内（`aria-modal`）
 - Tauri 模式：覆盖层已注册到 `shared/overlayManager.ts`（`OVERLAY_SELECTORS`），浏览器 WebView 会为其让位，避免 WebView2 原生表面覆盖模态框
 
@@ -88,7 +94,8 @@
 | `__tests__/ClipboardHistoryHeader.test.tsx` | 计数、清空分支（全清 / 仅删可见）、动态文案、失效筛选回退、禁用态、菜单计数、键盘与焦点契约、清空进行中行为 |
 | `__tests__/ClipboardHistoryList.test.tsx` | 空态区分、行渲染、计数下传、加载态、触底自动续页 |
 | `__tests__/ClipboardItemRow.test.tsx` | 徽章/时间戳、行点击放大、复制（文本/图片）、删除、互斥路径 |
-| `__tests__/ClipboardItemViewer.test.tsx` | 全文展示、Escape/遮罩关闭、Tab 陷阱与焦点归还、原图与三级回退、原生 title、换行/预览持久化、RTF 不进入预览面 |
+| `__tests__/ClipboardItemViewer.test.tsx` | 全文展示、Escape 关闭 / 遮罩点击不关闭、Tab 陷阱与焦点归还、原图与三级回退、图片滚轮锚定缩放 / 拖拽平移 / 双击复位 / 适应窗口、原生 title、换行/预览持久化、RTF 不进入预览面 |
+| `../preview/__tests__/zoomPanMath.test.ts` | 缩放锚定（`anchorOffset`）与平移边界（`clampPanOffset`）纯函数，中心媒体预览与弹窗共用 |
 | `../../styles/clipboard-viewer-markdown.test.ts` | 弹窗 Markdown padding 与右侧面板一致（含窄视口）、不铺 canvas 底色 |
 
 ## 相关文档

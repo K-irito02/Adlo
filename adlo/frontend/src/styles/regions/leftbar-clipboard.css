@@ -631,17 +631,48 @@
   background: transparent;
 }
 
-.adl-clipboard-viewer__image-wrap {
+/* 图片视区：固定尺寸 + 内层 stage 变换（与中心区媒体预览同源）。
+   100% = 适应窗口 —— 图片按 max-width/height 贴合视区，缩放只是 transform、
+   不参与布局，因此图片面不再有滚动条：平移由拖拽承担。 */
+.adl-clipboard-viewer__image-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
-  /* safe：放大到超出容器时退回 flex-start，避免居中所致的左侧溢出无法滚动到 */
-  align-items: safe center;
-  justify-content: safe center;
-  min-height: 100%;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
   padding: var(--space-3);
+  /* 触摸手势与文本选择不抢指针；wheel 由组件的非 passive 监听接管 */
+  touch-action: none;
+  user-select: none;
+}
+
+.adl-clipboard-viewer__image-stage.is-zoomed {
+  cursor: grab;
+}
+
+.adl-clipboard-viewer__image-stage.is-dragging {
+  cursor: grabbing;
+}
+
+/* 显式撑满视区：否则图片的 `max-width:100%` 会以「内容宽度」为基准，大图溢出视区。 */
+.adl-clipboard-viewer__image-stage-inner {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  will-change: transform;
 }
 
 .adl-clipboard-viewer__image {
+  /* 内在尺寸 + 不超过视区：元素盒子贴合画面，拖拽边界按它计算 */
   max-width: 100%;
+  max-height: 100%;
+  width: auto;
   height: auto;
   display: block;
   border-radius: var(--radius-sm);

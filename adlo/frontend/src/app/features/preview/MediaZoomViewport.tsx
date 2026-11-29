@@ -8,6 +8,7 @@ import {
   ZOOM_STEP_BUTTON,
   ZOOM_STEP_WHEEL,
 } from './mediaZoomLimits';
+import { anchorOffset, clampPanOffset, type Point, type Size } from './zoomPanMath';
 
 export type MediaZoomKind = 'image' | 'video';
 
@@ -24,11 +25,6 @@ export interface MediaZoomViewportProps {
 
 /** 拖拽判定阈值：小于它视为点击（视频要保留播放/暂停）。 */
 const DRAG_THRESHOLD_PX = 4;
-
-interface Point {
-  x: number;
-  y: number;
-}
 
 interface ZoomView {
   zoom: number;
@@ -92,37 +88,26 @@ export function MediaZoomViewport({
     return { width: viewport.clientWidth, height: viewport.clientHeight };
   }, []);
 
+  /** 画面盒子的**未缩放**尺寸：img/video 在 stage 内按 max-width/height 贴合，
+   *  竖图/全景图在未填满的轴上远小于 stage；若按 stage 计算边界，画面可被拖出视区。 */
+  const readContentSize = useCallback((size: Size, layoutZoom: number): Size => {
+    const media = viewportRef.current?.querySelector<HTMLElement>('img, video');
+    const rect = media?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0 || layoutZoom <= 0) {
+      return size;
+    }
+    return { width: rect.width / layoutZoom, height: rect.height / layoutZoom };
+  }, []);
+
   const clampOffset = useCallback(
-    (
-      next: Point,
-      nextZoom: number,
-      size: { width: number; height: number },
-      layoutZoom: number,
-    ): Point => {
-      if (nextZoom <= 1) {
-        return { x: 0, y: 0 };
-      }
-      // 画面盒子的**未缩放**尺寸：img/video 在 stage 内按 max-width/height 贴合，
-      // 竖图/全景图在未填满的轴上远小于 stage；若按 stage 计算边界，画面可被拖出视区。
-      let contentWidth = size.width;
-      let contentHeight = size.height;
-      const media = viewportRef.current?.querySelector<HTMLElement>('img, video');
-      if (media && layoutZoom > 0) {
-        const rect = media.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          contentWidth = rect.width / layoutZoom;
-          contentHeight = rect.height / layoutZoom;
-        }
-      }
-      // 放大后每边可移动 (content * zoom - viewport) / 2；画面仍小于视区的轴只允许居中。
-      const maxX = Math.max(0, (contentWidth * nextZoom - size.width) / 2);
-      const maxY = Math.max(0, (contentHeight * nextZoom - size.height) / 2);
-      return {
-        x: Math.min(maxX, Math.max(-maxX, next.x)),
-        y: Math.min(maxY, Math.max(-maxY, next.y)),
-      };
-    },
-    [],
+    (next: Point, nextZoom: number, size: Size, layoutZoom: number): Point =>
+      clampPanOffset({
+        offset: next,
+        zoom: nextZoom,
+        content: readContentSize(size, layoutZoom),
+        viewport: size,
+      }),
+    [readContentSize],
   );
 
   /** 以视区内的一个锚点缩放（缺省 = 视区中心，按钮路径）。 */
@@ -140,11 +125,13 @@ export function MediaZoomViewport({
         }
         // 让锚点下的内容在缩放前后保持不动：
         // 屏幕坐标 = C + off + z·(p−C)，故 off₂ = off₁·r + (1−r)(A−C)（r = z₂/z₁）。
-        const ratio = nextZoom / current.zoom;
-        const next = {
-          x: current.offset.x * ratio + (anchorX - centerX) * (1 - ratio),
-          y: current.offset.y * ratio + (anchorY - centerY) * (1 - ratio),
-        };
+        const next = anchorOffset({
+          offset: current.offset,
+          fromZoom: current.zoom,
+          toZoom: nextZoom,
+          anchor: { x: anchorX, y: anchorY },
+          center: { x: centerX, y: centerY },
+        });
         return {
           zoom: nextZoom,
           offset: clampOffset(next, nextZoom, size, current.zoom),
