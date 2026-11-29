@@ -13,16 +13,28 @@ use adl_storage::Database;
 use adl_storage::durable::DurableSessionManager;
 use adl_sysmon::SystemMonitor;
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex as AsyncMutex;
 
 static COUNTER: AtomicU16 = AtomicU16::new(0);
 
+/// Per-run temp dir. A PID alone is not a unique key: Windows recycles PIDs, so
+/// a new test process can land on a stale dir whose DB still holds rows from a
+/// previous run (this made clipboard `clear` count leftover items). Per-run
+/// nanosecond entropy keeps two runs apart even when the PID is reused.
+fn test_data_dir(n: u16) -> PathBuf {
+    let nanos =
+        SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock before epoch").as_nanos();
+    std::env::temp_dir().join(format!("adl-server-test-{}-{nanos}-{n}", std::process::id()))
+}
+
 /// Build a temp `ServerState` with real (empty) clipboard/sysmon backing.
 pub fn test_server_state() -> ServerState {
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("adl-server-test-{}-{n}", std::process::id()));
+    let dir = test_data_dir(n);
     std::fs::create_dir_all(&dir).ok();
     let db = Database::open(&dir.join("test.db")).expect("open test db");
     db.init_schema().expect("init test schema");
@@ -81,5 +93,17 @@ pub fn test_server_state() -> ServerState {
         workspace_watchers: Arc::new(StdMutex::new(
             crate::workspace_watch::WorkspaceWatchers::new(),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_data_dir;
+
+    #[test]
+    fn temp_dir_is_unique_per_process_run() {
+        // Two invocations with the same PID and counter simulate two separate
+        // test processes (PID reuse); they must not resolve to the same dir.
+        assert_ne!(test_data_dir(7), test_data_dir(7));
     }
 }
