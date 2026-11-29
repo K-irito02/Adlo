@@ -40,6 +40,6 @@ if (a.target === '_blank' && /^https?:|^mailto:|^tel:/.test(a.href)) {
 
 ## 相关
 
-- [ADR 0034](../../adr/0034-browser-subwebview-blank-links-own-the-tab.md)
+- [ADR 0043](../../adr/0043-browser-subwebview-blank-links-own-the-tab.md)
 - [browser-link-interception.md](./browser-link-interception.md)
 - 实现：`adlo/crates/browser/src/init_script.js`

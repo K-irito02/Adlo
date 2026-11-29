@@ -35,7 +35,7 @@
 - `initScriptNavigation.test.ts:187-188` 沿用 rev3 的「原生新窗口路由无法执行」措辞：实际被阻断的还有 Adlo 自己的 JS 路由 `__adlRouteNewWindowEvent`（其入口检查 `event.defaultPrevented`），严格说不是「原生」WebView2 新窗口。语义上「preventDefault 后默认新窗口动作不执行」仍成立，且该措辞非 rev4 引入；按 rev≥2 收敛约定不移入主表。
 - `browser-remote` 除 https 之外还限定 `webviews: ["adl-browser-view-*"]`，静默标签 `adl-silent-view-*` 即便在 https 也无 capability 覆盖；注释只写「covers only https origins」（必要条件陈述），结论「两处都被 ACL 拒绝」不受影响，属精度备注。
 - rev3「记录不修」中的 pre-existing 项（`__adlPatchShellOpen` stub 分支无用例、`browser_webview.rs:322-326` 文档、旧用例标题、`useBrowserPanelHandlers.ts:17` 注释属 dsh-port scope）本轮未复核、不带入主表。
-- `docs/**`（`builtin-browser.md`、knowledge-base、ADR 0034/0035、progress）的事实与措辞留给 P5，未计入本报告。
+- `docs/**`（`builtin-browser.md`、knowledge-base、ADR 0043/0035、progress）的事实与措辞留给 P5，未计入本报告。
 
 ## 结论
 

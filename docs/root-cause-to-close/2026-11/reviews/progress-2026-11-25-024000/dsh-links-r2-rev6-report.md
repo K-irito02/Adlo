@@ -4,7 +4,7 @@
 
 - rev：rev6（base `595216f1`）；scope：dsh-links（`adlo/crates/browser/src/init_script.js`、`adlo/frontend/src/app/App.tsx`、`adlo/frontend/src/app/features/browser/BrowserPanel.tsx`、`adlo/frontend/src/app/features/browser/initScriptNavigation.test.ts`、`adlo/frontend/src/app/features/center/CenterBrowserView.tsx`）。
 - 输入：`.review-diffs/manifest-rev6.md` + 上述 5 个 `-rev6.diff`（base→rev6 累计 diff，只看本轮）。
-- 只读执行：未跑 git / 测试套件 / 门禁，未启动 dev server / 浏览器（无端口占用、无后台进程），未改源码/配置。额外只读核对：`crates/browser/src/browser_webview.rs`（`set_agent_intercept_for_all`）、`src-tauri/src/commands/browser.rs:1759-1780`、`app/stores/actions/generalActions.ts:222-239`、`docs/adr/0034-browser-subwebview-blank-links-own-the-tab.md`（判断「依赖既有行为」与命令名引用）。
+- 只读执行：未跑 git / 测试套件 / 门禁，未启动 dev server / 浏览器（无端口占用、无后台进程），未改源码/配置。额外只读核对：`crates/browser/src/browser_webview.rs`（`set_agent_intercept_for_all`）、`src-tauri/src/commands/browser.rs:1759-1780`、`app/stores/actions/generalActions.ts:222-239`、`docs/adr/0043-browser-subwebview-blank-links-own-the-tab.md`（判断「依赖既有行为」与命令名引用）。
 - 本轮相对 rev5 的实际改动（按 rev5 报告描述 + rev6 diff 定位）：
   1. `init_script.js:781-783` window.open 小节注释改为「其余 **http(s)** URL 交回 origOpen（非 http(s) 返回 null）」；
   2. `init_script.js:41-44` 顶部安装期 gate 注释重写（原文「disabling takes effect immediately through their runtime checks」→「need a reload to install or remove」）；
@@ -22,7 +22,7 @@
    - 行为未变（只改注释）；rev5 报告里点名的三处相互矛盾已消除。
 2. **rev5「记录不修」各项状态：** `__adlIsSiteChrome` 双次祖先链、shell guard 与 `__adlPatchShellOpen` 非重复防御、`auxclick` 预防性匹配、stub 分支无覆盖、`<header>` 用例标题措辞、marker 用例重叠等均无变化，仍按记录保留；其中 `BrowserPanel.tsx` / `CenterBrowserView.tsx` 的 `t` 注释已被本轮改写（见下「记录不修」第 4 条，结论不变）。
 3. **无回归可判于 App.tsx：** rev6 仍只有 import（`:30`）+ 单点挂载（`:345`）`<DshPortConflictDialog />`，无重复挂载/死挂载。
-4. **本轮行为变更与 ADR 一致性（必查「依赖既有行为」）：** 移除 window.open 的 agent URL 拦截属 ADR 0034 决定 3 的明文内容（「`window.open` 的 agent URL 拦截移除（无 DOM 上下文，登录/反馈等入口保持原生）」），代码、ADR 与 `generalActions.ts:225-227`（两条安装期路径只在重载后变化）三方一致；`browser_set_agent_intercept` 命令名在 `src-tauri/src/main.rs:179`、`commands/browser.rs:1760`、`permissions/digital-life.toml` 均存在，注释引用未失效。
+4. **本轮行为变更与 ADR 一致性（必查「依赖既有行为」）：** 移除 window.open 的 agent URL 拦截属 ADR 0043 决定 3 的明文内容（「`window.open` 的 agent URL 拦截移除（无 DOM 上下文，登录/反馈等入口保持原生）」），代码、ADR 与 `generalActions.ts:225-227`（两条安装期路径只在重载后变化）三方一致；`browser_set_agent_intercept` 命令名在 `src-tauri/src/main.rs:179`、`commands/browser.rs:1760`、`permissions/digital-life.toml` 均存在，注释引用未失效。
 5. **顶层安装期注释新表述可证：** `window.open` 重写 gate 在 `:785`、SPA nav-guard gate 在 `:899`（`if (!__adlIsAgentHost()) return;`），均为安装期判断；`:41-42` 的「click interception reads `__adlAgentInterceptEnabled` at event time」由 `:638` → `:45-48` 证明，配置刷新走 `browser_webview.rs:327-383` 的 `eval_js`。
 
 ## 新增发现
@@ -41,7 +41,7 @@
 4. `BrowserPanel.tsx:246`/`:456`、`CenterBrowserView.tsx:202` 注释「事项 2：dsh 断连恢复提示（t.dshRecovering）」只点了 `t` 的一项用途：`useBrowserPanelHandlers.ts:18` 的 `t` 类型为 `Pick<CopyDict, 'dshRecovering' | 'dshStarting'>`，`useBrowserPanelAddressSubmit.ts:31-34` / `useCenterBrowserAddressSubmit.ts` 的 `t` 还承载 `browserLocalFileDesktopOnly` / `browserLocalFileUnsupported`。比旧注释（`dshPortFreed 全量 copy`）准确，属精度不足而非错误；rev5 已记录，结论不变。
 5. `init_script.js` 的 `__adlPatchShellOpen` stub 分支（`:500-513` 一带）无测试覆盖，`beforeAll` 预设 `__TAURI_INTERNALS__`（测试 `:385-387`）后更不会执行；已知记录项。
 6. marker 用例 `initScriptNavigation.test.ts:183-192` 与行为用例重叠，仅源码子串断言；rev5 已记为噪音。
-7. 「site chrome」/「站点 chrome」作为本轮新引入的领域说法未进 `GLOSSARY.md`（ADR 0034 决定 3 有描述）；`GLOSSARY.md`/`docs/**` 属 P5 范围，不计入本报告。
+7. 「site chrome」/「站点 chrome」作为本轮新引入的领域说法未进 `GLOSSARY.md`（ADR 0043 决定 3 有描述）；`GLOSSARY.md`/`docs/**` 属 P5 范围，不计入本报告。
 8. `init_script.js:804/808/820/831/856/863/866/877` 的 `console.log('[ADL-DL-JS] …')` 为 base 既有，非本轮新增；其中 `:831` 因本轮移除 agent-send 分支而变为常走路径（页面 devtools 可见完整 URL）。与 `:740-742` 用 `console.debug` 的既有约定不完全一致，留作下次触碰该文件时统一。
 9. 清理视角已核对但判为正当保留：`__adlRouteNewWindowEvent` 对 site chrome 放行后，中键点击仍先由 capture 处理器的 middle 分支（`:644-660`）投递且 `preventDefault`，bubble 侧因 `defaultPrevented` 早退（`:600`），无重复开标签；`__adlPatchShellOpen` 的 250ms×20 轮询在成功/超限后 self-clear，无遗留 timer；`__adlIsSiteChrome` 对 Shadow DOM 内元素不穿透（`parentElement` 在 shadow root 处为 null → 返回 false），属启发式边界，非本轮回归。
 

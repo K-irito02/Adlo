@@ -21,6 +21,6 @@
 
 ## 关联
 
-- [ADR 0034](../../adr/0034-browser-subwebview-blank-links-own-the-tab.md) — 子 WebView 的 `target=_blank` 由应用内新标签接管
+- [ADR 0043](../../adr/0043-browser-subwebview-blank-links-own-the-tab.md) — 子 WebView 的 `target=_blank` 由应用内新标签接管
 - `adlo/src-tauri/capabilities/default.json`、`browser-remote.json`
 - [browser-subwebview-link-hijack-2026-11-25.md](../browser/browser-subwebview-link-hijack-2026-11-25.md)
