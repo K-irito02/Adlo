@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   compareOpencodeSemver,
   mergeOpencodeCatalogs,
@@ -7,6 +7,19 @@ import {
 } from '../mock-opencode';
 
 describe('mockOpencode', () => {
+  beforeEach(() => {
+    // 实时目录是网络依赖：`opencode-ai`（1.x，~800KB）与 `@opencode/cli`（2.x）共用 10s 超时，
+    // 慢网下大包被 abort 后只合并出 2.x 一条线，`installVersion('1.19.4')` 就会被判定为
+    // 「上游未发布」（2026-11-30 实测 5 跑 3 败，探针显示 50 vs 100 条）。
+    // 本组用例验证的是 mock 状态机，固定让两条包线都取不到，走 FALLBACK_CATALOG 离线快照；
+    // 目录解析与双线合并由下方 parse/merge 用例覆盖。
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 404, json: async () => ({}) }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it(
     'installs, switches and uninstalls versions with fallback selection',
     { timeout: 30000 },
