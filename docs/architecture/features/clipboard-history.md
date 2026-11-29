@@ -30,7 +30,7 @@
   - 自动换行与预览是持久化偏好，登记键为 `adl:ui.clipboardViewerWrap` / `adl:ui.clipboardViewerPreview`（默认 `true` / `false`）。
   - Markdown 预览复用右侧面板的 `MarkdownPreview`：默认与窄视口（≤760px）的 padding 均与 `regions/rightpanel/markdown-preview.css` 对齐；不换行用 `white-space: nowrap`（不能用 `pre`，否则块间源码换行会放大行距）。
   - 预览/编辑底色由 `.adl-clipboard-viewer__body--active` 铺满整个内容区；Markdown 自身的 `--md-canvas-default` 在弹窗内被清为透明。
-  - 图片条目走**变换视区**而非滚动容器：100% = 适应窗口（`max-width/max-height:100%`），缩放由内层 stage 的 `translate() scale()` 承担；普通滚轮按指针锚定缩放、放大后拖拽平移、双击复位。锚定与边界钳制复用 `preview/zoomPanMath.ts`（`anchorOffset` / `clampPanOffset`），与中心媒体预览同源。
+  - 图片条目走**变换视区**而非滚动容器：100% = 适应窗口（`max-width/max-height:100%`），缩放由内层 stage 的 `translate() scale()` 承担；普通滚轮按指针锚定缩放、放大后拖拽平移、双击复位。锚定与边界钳制复用 `preview/zoomPanMath.ts`（`anchorOffset` / `clampPanOffset`），与中心媒体预览同源；基准口径见 [ADR 0041](../../adr/0041-image-zoom-baseline-is-fit-to-window.md)。
   - 关闭只有 `Escape` 与右上角 `×` 两个出口：点击遮罩不再关闭（避免拖选或误触关掉正在看的内容）；编辑态「保存失败 → 放弃更改 / 继续编辑」链路不变。
 
 ## 测试
