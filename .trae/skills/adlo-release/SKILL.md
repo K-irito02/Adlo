@@ -1,6 +1,6 @@
 ---
 name: adlo-release
-description: 发布 Adlo 桌面应用的新版本——三处版本号同步、GitHub + Gitee 双源 Release、minisign 签名、NSIS 安装包与 latest.json 清单，并用 verify 自检两个更新源；也覆盖只构建不发布的本地签名包与离线验签。当用户说「发版 / 发布新版本 / 打个 tag / 升版本号 / 同步 Gitee / 补发 Release / 只构建不发布 / 客户端收不到更新 / 检查更新清单」时使用。
+description: 发布 Adlo 桌面应用的新版本——三处版本号同步、GitHub + Gitee 双源 Release、minisign 签名、NSIS 安装包与 latest.json 清单，并用 verify 自检两个更新源；写发布说明前自动收集上次发布以来关闭的 issue、合并的 PR 与提交，整理成简洁友好的更新内容并交用户确认；也覆盖只构建不发布的本地签名包与离线验签。当用户说「发版 / 发布新版本 / 打个 tag / 升版本号 / 同步 Gitee / 补发 Release / 只构建不发布 / 客户端收不到更新 / 检查更新清单 / 整理发布说明 / 更新内容 / 发版文案」时使用。
 ---
 
 # Adlo 发版（本地脚本版）
@@ -44,8 +44,15 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    ```
    核对 `tauri.conf.json` / `adlo/package.json` / `adlo/frontend/package.json`；`Cargo.toml` 仍是旧值，这是对的。
    依赖有变化时先 `notices:generate` 并提交生成物（`release:build` 会离线复核）。
-5. **写发布说明**：`.release/notes.md`（已 gitignore）。首段就是卡片摘要（客户端只取第一个非空段落并剥 Markdown），
-   不要用标题/列表开头；全文 ≤ **4000 字符**；测试版写明「测试版本（非正式发布）」；
+5. **整理发布说明（自动收集更新内容 → 草稿 → 用户确认）**：文案只从这里出，依次做四件事：
+   1. **定区间**：`git describe --tags --abbrev=0` 取上一个 release tag（如 `v0.1.0`），`git log -1 --format=%cI <tag>` 取它的时间；比较区间是 `<tag>..HEAD`，issue / PR 从该日期（保险起见往前一天，避免时区漏项）算起。仓库没有任何 tag 时按「首个版本」处理，日期取首个提交（`git log --reverse --format=%cI | Select-Object -First 1`），并在草稿里注明。
+   2. **采集素材**：三条来源都要查，命令与字段见 [references/release-notes.md](./references/release-notes.md)——
+      - 关闭的 issue：`gh search issues ... closed:>=YYYY-MM-DD`；
+      - 合并的 PR：`gh pr list --state merged --search "merged:>=YYYY-MM-DD"`；
+      - 区间提交：`git log <tag>..HEAD --pretty=format:"%h %s"`。
+      `gh` 未登录先按第 1 步的 `gh auth status` 处理；查不到结果不要凭空编，只用能查到的来源归纳，并在草稿末尾说明缺口。
+   3. **写草稿**：按参考模板排版——首段是一句友好的纯文字摘要（客户端只取第一个非空段落并剥 Markdown，**不要**用标题/列表/链接开头）；后面用轻量 emoji 分组列出用户可感知的变化；每条一句话、动词或结果开头、同主题合并，去掉 merge / 纯 chore / 版本号 bump 等噪声；全文 ≤ **4000 字符**；测试版在首段写明「测试版本（非正式发布）」。
+   4. **交用户确认**：把草稿**原样**展示给用户，问「确认用这版，还是要改？」；**用户确认前不要写入 `.release/notes.md`，也不要继续第 6 步**。用户提出修改就改完再展示一次，确认后才落盘（`.release/notes.md` 已 gitignore）。
    **正式发布必须传 `--notes-file`**，不传时脚本用测试版默认文案。
 6. **提交 + 推送**：
    ```powershell
@@ -107,6 +114,8 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 | --- | --- |
 | `working tree is dirty` | 回第 6 步 commit + push；不要 `--allow-dirty` |
 | tag / 版本不符 | 确认三处版本与 tag 一致后重跑 |
+| gh 查不到关闭 issue / 合并 PR | 先 `gh auth status`；确认 `closed:>=` / `merged:>=` 用的是 tag 日期往前一天；仍为空就只用 `git log` 归纳，并在草稿注明来源缺口 |
+| 仓库还没有 tag（首版） | 日期取首个提交，草稿注明「首个版本」；不要编造「相比上版」的措辞 |
 | tag 已存在但 Release 不存在 | `gh` 会复用旧 tag；先删 tag 再发 |
 | GitHub 成功、Gitee 失败 | **不重跑 publish**：① 确认 Gitee 有该 commit；② 网页建 Release（target `main`）；③ 传 `Adlo_X.Y.Z_x64-setup.exe`、`.exe.sig`、`.release/vX.Y.Z/gitee/SHA256SUMS.txt`；④ 把 `.release/vX.Y.Z/gitee/latest.json` 提交到 Gitee `release/latest.json`；⑤ 重跑 verify |
 | Gitee Release 已建 / 附件不全 / 重试 400/409 | 只补缺附件与清单，不再 create |
@@ -125,6 +134,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 - [ ] `check:all` + 双端验证通过并获批准
 - [ ] 依赖有变化时 `notices:check` 通过
 - [ ] `setup.exe` + `.sig` 为本次产出；verify 两行 `OK`
-- [ ] notes 首段可独立成句、≤ 4000 字符、性质写明
+- [ ] 更新内容由上次 tag 至今的 issue + PR + 提交收集，草稿经用户确认后才写入 notes
+- [ ] notes 首段可独立成句、≤ 4000 字符、性质写明、分组排版美观
 - [ ] 干净安装 + 旧版本→新版本升级通过（代理开/关）
 - [ ] 记录版本、链接、SHA-256、验证时间与网络
