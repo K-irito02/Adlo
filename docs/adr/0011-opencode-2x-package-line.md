@@ -26,8 +26,10 @@ OpenCode 1.x 发布在 npm `opencode-ai`（当前 latest 1.19.5）；2.x CLI 发
 4. 托管数据库按包线隔离：`OPENCODE_DB=<...>/managed/v1|v2/opencode.db`，避免 2.x 迁移
    schema 后 1.x 打不开；2.x 额外隔离 `XDG_DATA_HOME` / `XDG_STATE_HOME`，并通过 PATH 中的
    `opencode` 包装脚本强制 `--standalone`，只运行自己的私人 server，不连接桌面版正在运行的
-   background service。同时注入 `OPENCODE_DISABLE_AUTOUPDATE=1`，版本升级统一走应用设置，
-   禁止 TUI 内 `/update` 原地替换二进制。
+   background service。注入 `OPENCODE_DISABLE_AUTOUPDATE=1` 禁用后台自动检查；v2 采用
+   live home（`OPENCODE_TEST_HOME` + Git Bash wrapper + 同卷 `XDG_CACHE_HOME` +
+   保留真实 `XDG_CONFIG_HOME`），使官方 TUI `/update` 可对 live exe 生效，ad-server
+   对账后导入新版本、更新 selected、删除旧版本并通知设置卡刷新（见 ADR-0010 修订）。
    - 脚本落点：`<harnesses>/opencode/managed/shim/`；Windows 同时写 `opencode.cmd`（cmd /
      PowerShell）与无扩展名 `opencode`（Git Bash 不解析 `.cmd`），unix 只写 `opencode`。
    - 已在 Windows 实测：把 shim 目录前置到 Windows 形式 PATH 后，Git Bash 的

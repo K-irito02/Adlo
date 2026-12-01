@@ -103,6 +103,26 @@ describe('appUpdateSlice', () => {
     expect(cards[0]?.type).toBe('update');
   });
 
+  it('按界面语言请求对应语言的更新说明（英文界面 → en）', async () => {
+    const bridge = installBridge();
+    const state = setup();
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue('en-US');
+
+    await state.checkAppUpdate();
+
+    expect(bridge.check).toHaveBeenCalledWith('en');
+  });
+
+  it('按界面语言请求对应语言的更新说明（中文界面 → zh）', async () => {
+    const bridge = installBridge();
+    const state = setup();
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-CN');
+
+    await state.checkAppUpdate();
+
+    expect(bridge.check).toHaveBeenCalledWith('zh');
+  });
+
   it('同版本同一天重复检查不会重复弹通知', async () => {
     installBridge();
     const state = setup();

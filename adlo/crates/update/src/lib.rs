@@ -1,8 +1,8 @@
-//! 应用自身更新的纯逻辑：更新源顺序、平台键、版本择优与更新说明裁剪。
+//! 应用自身更新的纯逻辑：更新源顺序、平台键、版本择优与更新说明整理。
 //!
 //! 这里**不做网络请求，也不做下载与安装**：清单拉取、签名校验、下载与运行安装器
 //! 都由桌面壳调用官方 `tauri-plugin-updater` 完成（见 ADR-0026）。放在独立 crate 里的
-//! 原因是这些规则需要单元测试，且前端契约（版本号、说明首段）与 UI 文案解耦。
+//! 原因是这些规则需要单元测试，且前端契约（版本号、说明全文）与 UI 文案解耦。
 
 use adl_errors::AppError;
 use semver::Version;
@@ -113,35 +113,53 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
     }
 }
 
-/// 把发布说明裁成卡片可用的纯文本：只取第一个非空段落，去掉 Markdown 记号，
-/// 压平空白，超长按字符边界截断并补省略号。
+/// 把发布说明整理成卡片可用的纯文本：按界面语言取出对应语言段落，去掉 Markdown
+/// 记号，保留段落换行，超长按字符边界截断并补省略号。
+///
+/// 发布说明的约定是「中文在前，`## English`（或 `## 英文`）之后是英文」
+/// （见 `.agents/skills/adlo-release/references/release-notes.md`）：
+/// - `language == "en"` 且有英文分区 → 只取英文分区；
+/// - `language == "zh"` 且有英文分区 → 只取英文分区之前的中文部分；
+/// - 没有英文分区 → 原样使用全文（旧版本说明只有一种语言时也能正常显示）。
 ///
 /// 卡片不渲染 Markdown（见 ADR-0026 的版本约定），所以这里必须产出纯文本，
 /// 否则用户会在通知卡里看到 `## ` 之类的原始记号。
-pub fn summarize_notes(raw: &str, max_chars: usize) -> String {
+pub fn summarize_notes(raw: &str, language: &str, max_chars: usize) -> String {
     let normalized = raw.replace("\r\n", "\n");
-    let mut lines: Vec<String> = Vec::new();
-    let mut started = false;
-    for line in normalized.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            if started {
-                break;
+    let lines: Vec<&str> = normalized.lines().collect();
+    let english_start = lines.iter().position(|line| is_english_section_heading(line));
+    let selected: &[&str] = match (language, english_start) {
+        ("en", Some(index)) => &lines[index + 1..],
+        ("zh", Some(index)) => &lines[..index],
+        _ => &lines,
+    };
+
+    let mut cleaned: Vec<String> = Vec::new();
+    for line in selected {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            // 段落之间只留一个空行；开头空行直接丢弃。
+            if cleaned.last().is_some_and(|last| !last.is_empty()) {
+                cleaned.push(String::new());
             }
             continue;
         }
-        started = true;
-        lines.push(clean_markdown_line(line));
+        let line = clean_markdown_line(trimmed);
+        if !line.is_empty() {
+            cleaned.push(line);
+        }
+    }
+    while cleaned.last().is_some_and(|line| line.is_empty()) {
+        cleaned.pop();
     }
 
-    let paragraph = lines
-        .iter()
-        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
+    truncate_chars(&cleaned.join("\n"), max_chars)
+}
 
-    truncate_chars(&paragraph, max_chars)
+/// 发布说明里的语言分界标题：`## English` / `## 英文`。
+fn is_english_section_heading(line: &str) -> bool {
+    let heading = line.trim().trim_start_matches('#').trim();
+    heading.eq_ignore_ascii_case("english") || heading == "英文"
 }
 
 /// 去掉行首的 Markdown 记号（标题、引用、列表）与行内记号（反引号、链接、强调）。
@@ -242,29 +260,47 @@ mod tests {
     }
 
     #[test]
-    fn summarize_notes_keeps_first_paragraph_only() {
+    fn summarize_notes_keeps_all_paragraphs_with_line_breaks() {
         let raw = "## 修复\n- 更新不再丢失\n- 修复崩溃\n\n其余细节见 Release。";
-        let summary = summarize_notes(raw, 40);
-        assert_eq!(summary, "修复 更新不再丢失 修复崩溃");
+        let summary = summarize_notes(raw, "zh", 400);
+        assert_eq!(summary, "修复\n更新不再丢失\n修复崩溃\n\n其余细节见 Release。");
+    }
+
+    #[test]
+    fn summarize_notes_picks_language_section_by_heading() {
+        let raw = "中文首段\n\n## 修复\n- 修复崩溃\n\n---\n\n## English\n\nThe first English paragraph.\n\n### Fixes\n- Fixed a crash";
+        assert_eq!(summarize_notes(raw, "zh", 400), "中文首段\n\n修复\n修复崩溃");
+        assert_eq!(
+            summarize_notes(raw, "en", 400),
+            "The first English paragraph.\n\nFixes\nFixed a crash"
+        );
+    }
+
+    #[test]
+    fn summarize_notes_falls_back_to_whole_text_without_language_section() {
+        let raw = "只有一个语言段的说明。";
+        assert_eq!(summarize_notes(raw, "en", 400), "只有一个语言段的说明。");
+        assert_eq!(summarize_notes(raw, "zh", 400), "只有一个语言段的说明。");
     }
 
     #[test]
     fn summarize_notes_truncates_on_char_boundary() {
         let raw = "这是一个非常长的更新说明，用来验证按字符而不是字节截断。";
-        let summary = summarize_notes(raw, 6);
+        let summary = summarize_notes(raw, "zh", 6);
         assert_eq!(summary, "这是一个非常…");
     }
 
     #[test]
     fn summarize_notes_handles_empty_input() {
-        assert_eq!(summarize_notes("   \n\n  ", 20), "");
+        assert_eq!(summarize_notes("   \n\n  ", "zh", 20), "");
+        assert_eq!(summarize_notes("中文\n\n## English\n", "en", 20), "");
     }
 
     #[test]
     fn summarize_notes_strips_inline_markdown() {
-        assert_eq!(summarize_notes("修复 `a` 崩溃", 40), "修复 a 崩溃");
-        assert_eq!(summarize_notes("[详情](https://example.com) 见说明", 40), "详情 见说明");
-        assert_eq!(summarize_notes("**重点** 与 ~~旧值~~", 40), "重点 与 旧值");
+        assert_eq!(summarize_notes("修复 `a` 崩溃", "zh", 40), "修复 a 崩溃");
+        assert_eq!(summarize_notes("[详情](https://example.com) 见说明", "zh", 40), "详情 见说明");
+        assert_eq!(summarize_notes("**重点** 与 ~~旧值~~", "zh", 40), "重点 与 旧值");
     }
 
     #[test]

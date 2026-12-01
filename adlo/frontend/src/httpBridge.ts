@@ -1396,7 +1396,7 @@ export function createHttpBridge({
     // preview/mock bridges use the shared unsupported implementation.
     update: {
       supported: false,
-      check: () => taskNotSupported<AppUpdateCheckResult>('update.check'),
+      check: (_language) => taskNotSupported<AppUpdateCheckResult>('update.check'),
       download: () => taskNotSupported<void>('update.download'),
       install: () => taskNotSupported<void>('update.install'),
       onProgress: () => () => undefined,

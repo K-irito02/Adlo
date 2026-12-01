@@ -53,7 +53,12 @@ git log v0.1.0..HEAD --pretty=format:"%h %s"
 
 ## 4. 排版模板
 
-首段 = 卡片摘要：客户端只取**第一个非空段落**并剥 Markdown，所以必须是一句独立、通顺的纯文字，不要用标题、列表、链接开头；issue 编号不要放进首段。
+客户端通知卡**按界面语言只展示一种语言**，并保留完整段落（默认两行，可展开读全文）。因此发布说明必须写成中英双语，规则：
+
+- **中文在前，`## English` 单独一行作为语言分界**，之后是英文；客户端中文取分界之前、英文取分界之后。
+- 说明里没有 `## English` 时，客户端会把整篇当作当前语言显示（旧版单语说明的兼容行为）。
+- 中文、英文**各 ≤ 4000 字符**，两种语言讲同一批变更，不要一边多一边少。
+- 卡片不渲染 Markdown：标题、列表、链接都会被剥成纯文本，所以两种语言的开头摘要都要是一句独立、通顺的人话，不要用列表/链接开头；issue 编号不要放进摘要。
 
 ```markdown
 这个版本让工作区和终端更顺手，修掉了几个影响日常使用的问题，并优化了更新体验。
@@ -72,15 +77,36 @@ git log v0.1.0..HEAD --pretty=format:"%h %s"
 
 ## 📝 其他
 - 依赖升级与文档补漏
+
+---
+
+## English
+
+This release makes workspaces and the terminal smoother, fixes several everyday issues, and improves the update experience.
+
+### ✨ New
+- Batch-open recent projects from the workspace switcher (#128)
+- Tab shortcuts for the terminal, no mouse needed (#131)
+
+### 🐛 Fixes
+- Fixed the large-file preview occasionally hanging (#126)
+- Fixed the sidebar width resetting after an upgrade (#133)
+
+### 🔧 Improvements
+- Faster cold start and noticeably quicker first workspace open
+- Clearer messages when an update check fails
+
+### 📝 Other
+- Dependency bumps and documentation fixes
 ```
 
 排版规则：
 
-- 分组顺序固定：新功能 → 修复 → 优化 → 其他；**没有内容的分组直接删掉**，不要留空标题。
+- 每种语言的分组顺序固定：新功能 → 修复 → 优化 → 其他；**没有内容的分组直接删掉**，不要留空标题。
 - emoji 只用作分组标记，保持轻量克制；正文不堆 emoji。
-- 测试版在首段开头写「测试版本（非正式发布）：」，例如「测试版本（非正式发布）：这个版本主要验证 xxx……」。
-- 全文 ≤ **4000 字符**。条目 6–12 条为宜；素材少就少写，不硬凑。
-- 排版要在 GitHub / Gitee Release 页面预览时层次清晰；首段单独读也像一句完整的人话。
+- 测试版在两种语言开头都写「测试版本（非正式发布）：」/「Test build (not a stable release): 」。
+- 每种语言 ≤ **4000 字符**（客户端上限 8000，留出双份余量）。条目 6–12 条为宜；素材少就少写，不硬凑。
+- 排版要在 GitHub / Gitee Release 页面预览时层次清晰；两种语言各自单独读也像完整的人话。
 
 ## 5. 用户确认门
 

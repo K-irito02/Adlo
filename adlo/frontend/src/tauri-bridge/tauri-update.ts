@@ -5,7 +5,7 @@ import { invokeIpc, subscribeChannel } from './tauri-shared';
 export function createTauriUpdateBridge(): UpdateBridge {
   return {
     supported: true,
-    check: () => invokeIpc<AppUpdateCheckResult>('app_update_check'),
+    check: (language) => invokeIpc<AppUpdateCheckResult>('app_update_check', { language }),
     download: () => invokeIpc<void>('app_update_download'),
     install: () => invokeIpc<void>('app_update_install'),
     onProgress: (listener) =>

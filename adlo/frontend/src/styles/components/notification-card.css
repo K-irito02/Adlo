@@ -179,6 +179,10 @@
   font-size: 12px;
   line-height: 1.55;
   color: var(--text-secondary);
+  /* 说明是纯文本但保留段落换行（Rust 侧 `summarize_notes` 产出的换行符），
+     缺 pre-wrap 时多段内容会被折成一行、看起来像只有一句。 */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;

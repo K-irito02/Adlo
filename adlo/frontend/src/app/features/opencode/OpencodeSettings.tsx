@@ -26,6 +26,7 @@ import { OpencodeOfficialLinksCard } from './sub-components/OpencodeOfficialLink
 import { OpencodeSourceSummaryCard } from './sub-components/OpencodeSourceSummaryCard';
 import { OpencodeVersionSourceNote } from './sub-components/OpencodeVersionSourceNote';
 import { executeOpencodeResetPlan } from '@shared/settings-reset/opencodeReset';
+import { isTauriShell, subscribeChannel } from '../../../tauri-bridge/tauri-shared';
 
 /**
  * 终端可用性开关行（OpenCode 专属来源插槽）：新终端窗口自动启用 + 说明小字。
@@ -171,6 +172,17 @@ export function OpencodeSettings() {
     },
     [],
   );
+
+  // Tauri 壳：官方 /update 覆盖 live exe 后由后端推送事件，触发静默刷新。
+  useEffect(() => {
+    if (!isTauriShell()) {
+      return;
+    }
+    return subscribeChannel<void>('digital-life://opencode-version-changed', () => {
+      resetOpencodeSnapshotCache();
+      void cardRef.current?.refreshAll();
+    });
+  }, []);
 
   const openGroupResetDialog = useCallback(() => {
     if (groupResetOpen || groupResetBusy) {

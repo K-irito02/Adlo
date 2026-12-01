@@ -386,8 +386,11 @@
   cursor: pointer;
 }
 
-/* Hide entire gutter area when line numbers are disabled
-   Use :scope > to target only direct children, avoiding hidden gutters in nested CodeMirror instances */
-.adl-cm-no-gutters > .cm-gutters {
+/* Hide entire gutter area when line numbers are disabled.
+   `.cm-gutters` 不是 wrapper 的直接子节点（wrapper > .cm-editor > .cm-scroller > .cm-gutters），
+   旧的直接子选择器写法永远不命中，关行号后仍残留装订线宽度。
+   用后代选择器 + `.cm-scroller >` 限定层级（max-depth 3）：既覆盖 inline/side-by-side 的
+   merge 变更条，又不会误伤外层容器里嵌套的其它 CodeMirror 实例。 */
+.adl-cm-no-gutters .cm-scroller > .cm-gutters {
   display: none !important;
 }

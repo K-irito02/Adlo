@@ -78,11 +78,11 @@ pub struct VersionCatalog {
     pub latest_prerelease: Option<String>,
 }
 
-pub(crate) fn selected_file(root: &Path) -> PathBuf {
+pub fn selected_file(root: &Path) -> PathBuf {
     root.join("selected.txt")
 }
 
-pub(crate) fn installed_dir(root: &Path) -> PathBuf {
+pub fn installed_dir(root: &Path) -> PathBuf {
     root.join("installed")
 }
 
@@ -91,7 +91,7 @@ pub(crate) fn installed_dir(root: &Path) -> PathBuf {
 /// 预发布版本号无法从 major 反推包线：1.x 与 2.x 的 beta 都是 `0.0.0-beta-*`。
 /// 安装时把包名写进版本目录，后续安装/卸载/终端注入/数据库隔离按它路由；
 /// 旧版本没有该标记时由调用方回退到「major >= 2 → 2.x」规则。
-pub(crate) const LINE_MARKER: &str = ".adl-package";
+pub const LINE_MARKER: &str = ".adl-package";
 
 /// 本 crate 已知的全部包线（读标记时按 npm 包名反查）。
 fn all_specs() -> [&'static spec::HarnessSpec; 3] {

@@ -1113,6 +1113,14 @@
       },
       "homepage": "https://github.com/toyobayashi/wasm-util#readme"
     },
+    "@xterm/addon-webgl@0.19.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "git+https://github.com/xtermjs/xterm.js.git#master",
+        "type": "git"
+      },
+      "homepage": "https://github.com/xtermjs/xterm.js/tree/master#readme"
+    },
     "fsevents@2.3.3": {
       "license": "MIT",
       "repository": {

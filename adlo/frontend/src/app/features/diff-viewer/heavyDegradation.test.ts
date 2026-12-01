@@ -24,7 +24,8 @@ const diffSectionSource = readFileSync(
 describe('heavy diff degradation wiring (方案A)', () => {
   it('inline：重型关字符标记 / gutter / 删除块着色，只读下关合并按钮', () => {
     expect(inlineSource).toContain('highlightChanges: !isHeavy && !isDegraded');
-    expect(inlineSource).toContain('gutter: !isHeavy');
+    // 行号关闭时 merge gutter 也必须关闭（整条装订线隐藏）。
+    expect(inlineSource).toContain('gutter: !isHeavy && lineNumbersEnabled');
     expect(inlineSource).toContain('syntaxHighlightDeletions: !isHeavy');
     expect(inlineSource).toContain('classifyDiffTier');
   });
@@ -35,7 +36,7 @@ describe('heavy diff degradation wiring (方案A)', () => {
 
   it('side-by-side：重型同样降级（双 pane 双倍成本）', () => {
     expect(sideBySideSource).toContain('highlightChanges: !isHeavy && !isDegraded');
-    expect(sideBySideSource).toContain('gutter: !isHeavy');
+    expect(sideBySideSource).toContain('gutter: !isHeavy && lineNumbersEnabled');
     expect(sideBySideSource).toContain('classifyDiffTier');
   });
 

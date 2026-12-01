@@ -6,7 +6,7 @@
 
 | 关注点 | 落点 |
 | --- | --- |
-| 多源结论合并、说明裁剪、版本择优（纯逻辑 + 单测） | `adlo/crates/update/src/lib.rs` |
+| 多源结论合并、说明按界面语言取段、版本择优（纯逻辑 + 单测） | `adlo/crates/update/src/lib.rs` |
 | 检查 / 下载 / 安装三条命令，进度事件，代理接入，`on_before_exit` 收尾 | `adlo/src-tauri/src/commands/update.rs` |
 | updater 插件注册、公钥与 endpoints、NSIS 钩子声明 | `adlo/src-tauri/tauri.conf.json` |
 | 安装前结束 sidecar（避免 `adl-server.exe` 文件锁） | `adlo/src-tauri/installer-hooks.nsh` + `adl_server.rs::terminate` |
@@ -22,4 +22,5 @@
 
 - 客户端「收不到更新」：先看两个清单 URL 是否 200、版本号是否与 `tauri.conf.json` 一致（`pnpm --dir adlo run release:verify -- --tag vX.Y.Z`）。
 - 单源故障不应导致失败：`adl_update::decide` 的语义是「有更新取最高 / 任一源说已是最新即已是最新 / 全不可用才失败」。
+- 更新说明是中英双语（中文在前、`## English` 分界）：`app_update_check` 接收 `language`（`zh` / `en`），`summarize_notes` 只取对应语言并保留完整段落；没有英文分界时退回全文（旧版单语说明）。卡片两行截断 + 折叠展开，不渲染 Markdown。
 - 安装报文件锁：`installer-hooks.nsh` 必须被注入（`release:build` 会在构建后断言 `installer.nsi` 含该 include）。

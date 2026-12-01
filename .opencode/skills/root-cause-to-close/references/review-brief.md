@@ -110,6 +110,13 @@ pnpm --dir frontend run check:changed
 - create/acquire、rekey/rename、release/detach、drop/dispose、miss/error、teardown 路径是否都清理或转移该 key 的状态；新增容器必须与同文件既有容器（如 `pendingOutput`、`writeBuffers`）保持同等生命周期覆盖。
 - 异步 flush buffer（rAF/microtask/timer）必须有上限与明确溢出策略；rekey 前同步落地或安全转移待 flush 数据，避免旧 key 回调 no-op 导致静默丢失。
 
+### 4.3 托管运行时 / reconcile 专项（R1 必查，判断项）
+
+涉及宿主管理的 CLI/runtime（env/home 重定向、shim/wrapper、live 路径导入、版本对账）时，逐条核对：
+
+- **real-home 缺失兜底**：设置 `HOME` / `XDG_CONFIG_HOME` / `OPENCODE_TEST_HOME` 等重定向时，若无法解析真实 home，必须有显式兜底（例如回退到受管目录并告警），不能静默跳过设置——否则下游工具会回退到不可控默认位置。
+- **reconcile 元数据不一致不可静默**：导入/对账时若 selected/installed/live 指纹元数据不一致或缺失，不能直接 `return` 假装无事；应按可证明的状态分支处理（导入、告警、或明确失败），并只在能确认旧版本目录确实存在时删除旧版本。
+
 ## 5. 每轮必查的强制项（R1/R2 通用）
 
 - **注释与实现漂移**：diff 里每个被改动函数/组件，其相邻注释都要与最终行为对照；注释承诺得比实现多，按需修复项处理（不是风格问题）。
