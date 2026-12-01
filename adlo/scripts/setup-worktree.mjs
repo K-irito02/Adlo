@@ -1,5 +1,5 @@
 /**
- * 工作树一次性初始化：git hooks + CodeGraph 索引 + 第三方技能恢复。
+ * 工作树一次性初始化：git hooks + CodeGraph 索引 + 第三方技能恢复 + 媒体仓 junction。
  *
  * 用法（任意工作树、任意槽位）：
  *   pnpm --dir adlo run setup:worktree
@@ -9,9 +9,10 @@
  *   （索引内容跟随该工作树的分支与文件，不能跨工作树共用）。
  * - 第三方技能：`.agents/skills/` 里的第三方技能不入库（见 .gitignore），新克隆
  *   按 `.agents/.skill-lock.json` 从各自上游恢复；已有目录时跳过。
+ * - 媒体仓技能：真源在独立仓 `MediaWorkspace`，本仓用 junction 引用（不复制实体）。
  */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -92,5 +93,55 @@ if (process.env.ADL_SKIP_SKILLS_RESTORE === "1") {
     console.warn(
       "[setup] third-party skill restore failed; run `pnpm --dir adlo run skills:restore` when online.",
     );
+  }
+}
+
+// 4) 媒体仓技能 junction（工作树级，幂等）
+//    媒体类技能（video-shotcraft 等）的真源在独立仓 MediaWorkspace，
+//    本仓用 junction 引用，不复制实体（避免每棵树各存 55MB）。
+//    用 junction 而非符号链接：git 把符号链接当文件跟踪，且 core.symlinks=false 时
+//    新克隆得到的是普通文本文件、技能无法加载；junction 被 git 当目录，天然不入库。
+const MEDIA_REPO = process.env.ADL_MEDIA_REPO ?? "E:\\AI-DIGITAL-LIFE\\MediaWorkspace";
+const MEDIA_SKILLS = [
+  { name: "video-shotcraft", source: path.join(MEDIA_REPO, "skills", "video-shotcraft") },
+];
+const SKILL_DIRS = [".agents/skills", ".opencode/skills", ".trae/skills"];
+
+function ensureJunction(linkPath, target) {
+  if (existsSync(target)) {
+    const stat = lstatSync(linkPath, { throwIfNoEntry: false });
+    if (stat?.isSymbolicLink()) {
+      const current = readlinkSync(linkPath);
+      if (path.resolve(current) === path.resolve(target)) {
+        return "ok";
+      }
+      rmSync(linkPath, { force: true });
+    } else if (stat) {
+      rmSync(linkPath, { recursive: true, force: true });
+    }
+  }
+  mkdirSync(path.dirname(linkPath), { recursive: true });
+  symlinkSync(target, linkPath, "junction");
+  return "created";
+}
+
+if (!existsSync(MEDIA_REPO)) {
+  console.warn(`[setup] media repo not found at ${MEDIA_REPO}; skipped media skill junctions.`);
+} else {
+  for (const { name, source } of MEDIA_SKILLS) {
+    if (!existsSync(path.join(source, "SKILL.md"))) {
+      console.warn(`[setup] media skill '${name}' missing under ${source}; skipped.`);
+      continue;
+    }
+    const results = [];
+    for (const dir of SKILL_DIRS) {
+      const linkPath = path.join(repoRoot, dir, name);
+      try {
+        results.push(`${dir}:${ensureJunction(linkPath, source)}`);
+      } catch (error) {
+        console.warn(`[setup] failed to link ${linkPath}: ${error.message}`);
+      }
+    }
+    console.log(`[setup] media skill '${name}' junctions -> ${results.join(", ")}`);
   }
 }

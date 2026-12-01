@@ -11,6 +11,8 @@
 
 > `references/`（主工作树本地，未入库）：外部参考源码，供开发参考与复用；工作树中不存在。
 
+> **媒体仓**：`E:\AI-DIGITAL-LIFE\MediaWorkspace`（独立 Git 仓）——宣传图 / 视频 / 宣传物料的技能、产物与文档全在该仓，规则见其 `AGENTS.md`。本仓通过 `.agents/skills/` 的 junction 引用其技能（如 `video-shotcraft`）；`pnpm --dir adlo run setup:worktree` 会建好这些 junction。
+
 ## 项目形态
 
 当前形态：**桌面应用宿主**（工作区、编辑器、终端、浏览器、存储与系统能力）。技术栈与功能清单见 [adlo/AGENTS.md](./adlo/AGENTS.md)；范围边界见 [phase-boundary.md](.agents/rules/phase-boundary.md)。
