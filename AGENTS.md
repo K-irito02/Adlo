@@ -83,6 +83,7 @@
 
 ## Agent skills
 
+- **加载方式**：技能唯一入口是 `.agents/skills/<name>/SKILL.md`。宿主技能工具里查不到某个技能时（用户说“用 X 技能”、工具报 not found），直接 `read` 该文件，别改去猜别的路径——注册方式因宿主而异，`SKILLS.md` §加载入口 只承诺路径。
 - **Issue tracker**：GitHub Issues（`K-irito02/Adlo`，`gh` CLI）；五个 triage 标签（`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` / `wontfix`）见 `docs/agents/triage-labels.md`。
 - **术语 / 决策**：术语表 `GLOSSARY.md`；决策记录 [docs/adr/](docs/adr/)（按域索引 `docs/adr/README.md`）。行为、术语或契约变化时用 `domain-modeling` 同步两者（P5 强制项）。
 - 详见 `docs/agents/`。

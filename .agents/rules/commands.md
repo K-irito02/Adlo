@@ -77,6 +77,15 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 - 浏览器模式（`dev:browser`，无 adl-server）下 `--log-level` / `--terminal-log-mode` 无后端可作用；需完整后端日志请用 `dev:preview` / `dev:tauri` / `dev:both`
 - adl-server 不可达时 `app` 域**失败即失败**（不再回退 mock，以错误卡呈现）；若页面日志出现兜底地址 `127.0.0.1:61234`，说明该页面来自**未注入 `VITE_ADL_SERVER_URL` 的 Vite 实例**（请打开启动脚本打印的那个地址）
 
+### 日志检索（`log:tail`）
+
+`pnpm run log:tail -- --file <abs> [--grep <regex>] [--tail <n>] [--max-line-chars <n>]`
+
+- `--grep` 走 JS 正则字面量，**不支持 `(?i)` 之类内联 flag**（会报 `Invalid group`）：大小写不敏感请写显式字符类（`[Pp]ty`、`(WARN|ERROR)`）。
+- 输出每行带 `行号: ` 前缀（如 `3676: 2026-12-01T…`），按裸行做 `grep -o | paste` 聚合会错位；聚合统计先 `--tail <n>` 限窗，再用**同一行内**的锚点字段（`session_id=`、`bytes=`）配对。
+- 被 `--grep` 过滤后仍然很长时加 `--max-line-chars`（超长行默认只留头尾），别把整段 PTY 输出灌进上下文。
+- `.adl-logs/` 虽在 `.gitignore` 里，**给绝对路径时 `Grep` / `read` 都能读**（实测）：纯关键词 + 要行号上下文时直接用 `Grep`，比串管道快；需要按时间窗切片或单行原样（含 `session_id=`/`bytes=` 这类字段）时再用 `log:tail`。
+
 ## 测试命令
 
 | 命令 | 用途 |

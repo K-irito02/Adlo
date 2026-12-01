@@ -162,6 +162,7 @@ agent_created: true
    - **成环四标准（缺一不算）：** 变红能力（断言用户原症状，而非「没崩」）；确定性（次次同判；偶发 bug 先把复现率抬到可调试）；秒级；可无人值守运行。
    - **最小化：** 偶发问题先做维度分离对照（隔离 vs 全量、单 worker vs 并行、有缓存 vs 无缓存、CI vs 本地、固定 seed vs 随机）；再逐个砍输入 / 调用方 / 配置 / 数据 / 步骤，每砍一次重跑，只保留「去掉即变绿」的要素。
    - **无成环命令不进 P1**；先按脱敏红线向用户索取复现条件，不猜。
+   - **自己启动实例前先护住证据**：dev 默认 `overwrite`，下一次启动会覆盖前端 console 的 `debug-logs.txt`；启动自己的实例前先读走上一轮日志，或改用 `--log-mode multi`（终端与 console 同时按启动切分，见 [session-evidence.md](../../../docs/agents/session-evidence.md)）。
 3. **查近期变更** — `git log --oneline -20`；怀疑某提交则 `git bisect`。
 4. **多组件取证** — 能断点 / REPL 先断点（一个断点胜过十行日志）；否则在组件边界埋点记录进出状态，先定位「哪一层坏」。诊断日志带唯一前缀 `[DBG-xxxx]`，P6 单 grep 清零。性能退化不看日志：先建基线测量（计时 harness / profiler / query plan），先测量后修。
 5. **数据流追踪** — 从表象向上追到源头，在源头修。前端用 `new Error().stack` + `console.error`；Rust 用 `tracing::error!` / `dbg!`；在危险操作**前**记录。
