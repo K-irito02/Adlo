@@ -133,6 +133,19 @@ describe('MarkdownPreview embedded media resolution', () => {
   const mediaUrl = (raw: string) =>
     `http://127.0.0.1:1/workspace/media?path=${encodeURIComponent(raw)}&v=1`;
 
+  /** PDF iframe 托管在 closed shadow root 内（规避 React DevTools 跨域遍历崩溃）。 */
+  const findPdfFrame = (container: HTMLElement): HTMLIFrameElement | null => {
+    const host = container.querySelector<HTMLElement & { __adlShadowRoot?: ShadowRoot }>(
+      '.adl-md-pdf__frame-host',
+    );
+    const shadow = host?.shadowRoot ?? host?.__adlShadowRoot;
+    if (shadow) {
+      return shadow.querySelector<HTMLIFrameElement>('iframe');
+    }
+    // 兼容：旧结构下 iframe 直接在 DOM 中（回归时应为 null）。
+    return container.querySelector<HTMLIFrameElement>('.adl-md-pdf iframe');
+  };
+
   it('resolves relative image sources through the provided resolver', async () => {
     const resolveEmbedSrc = vi.fn(async (raw: string) => mediaUrl(raw));
     const { container } = render(
@@ -169,10 +182,26 @@ describe('MarkdownPreview embedded media resolution', () => {
       <MarkdownPreview content={'![spec](./m/spec.pdf)'} resolveEmbedSrc={resolveEmbedSrc} />,
     );
     await waitFor(() => {
-      expect(container.querySelector('.adl-md-pdf iframe')?.getAttribute('src')).toBe(
-        mediaUrl('./m/spec.pdf'),
-      );
+      expect(findPdfFrame(container)?.getAttribute('src')).toBe(mediaUrl('./m/spec.pdf'));
     });
+  });
+
+  it('hosts pdf embed iframe in a closed shadow root to avoid DevTools cross-origin traversal', async () => {
+    // 回归：裸 <iframe> 会被 React DevTools logComponentRender 遍历 fiber.stateNode.children，
+    // 跨域 src 时读取 contentWindow.$$typeof 抛 SecurityError，破坏 React 状态（点击失效）。
+    const resolveEmbedSrc = vi.fn(async (raw: string) => mediaUrl(raw));
+    const { container } = render(
+      <MarkdownPreview content={'![spec](./m/spec.pdf)'} resolveEmbedSrc={resolveEmbedSrc} />,
+    );
+    await waitFor(() => {
+      expect(findPdfFrame(container)).not.toBeNull();
+    });
+    expect(container.querySelector('.adl-md-pdf iframe')).toBeNull();
+    const host = container.querySelector<HTMLElement & { __adlShadowRoot?: ShadowRoot }>(
+      '.adl-md-pdf__frame-host',
+    );
+    expect(host).not.toBeNull();
+    expect(host?.shadowRoot ?? host?.__adlShadowRoot).not.toBeNull();
   });
 
   it('keeps remote pdf as a fallback link instead of an iframe', async () => {
@@ -186,7 +215,7 @@ describe('MarkdownPreview embedded media resolution', () => {
     await waitFor(() => {
       expect(resolveEmbedSrc).toHaveBeenCalledWith('https://example.com/spec.pdf');
     });
-    expect(container.querySelector('.adl-md-pdf iframe')).toBeNull();
+    expect(findPdfFrame(container)).toBeNull();
     expect(container.querySelector('.adl-md-pdf__fallback')).not.toBeNull();
   });
 
@@ -233,11 +262,11 @@ describe('MarkdownPreview embedded media resolution', () => {
       <MarkdownPreview content={'![spec](./m/spec.pdf)'} resolveEmbedSrc={first} />,
     );
     await waitFor(() => {
-      expect(container.querySelector('.adl-md-pdf iframe')).not.toBeNull();
+      expect(findPdfFrame(container)).not.toBeNull();
     });
     rerender(<MarkdownPreview content={'![spec](./m/spec.pdf)'} resolveEmbedSrc={second} />);
     await waitFor(() => {
-      expect(container.querySelector('.adl-md-pdf iframe')).toBeNull();
+      expect(findPdfFrame(container)).toBeNull();
     });
     expect(container.querySelector('.adl-md-pdf__fallback')?.hasAttribute('hidden')).toBe(false);
   });

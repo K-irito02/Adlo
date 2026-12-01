@@ -104,6 +104,69 @@ function readPreviewSurfaceColor(): string {
   return readThemeVar('--surface-editing', isDarkPreviewTheme() ? '#242427' : '#f0f0f1');
 }
 
+function RichHtmlPreview({
+  className,
+  hidden,
+  sandbox,
+  srcDoc,
+  title,
+}: {
+  className: string;
+  hidden: boolean;
+  sandbox: string;
+  srcDoc: string;
+  title: string;
+}) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const srcDocRef = useRef(srcDoc);
+  srcDocRef.current = srcDoc;
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) {
+      return;
+    }
+    if (frameRef.current?.isConnected) {
+      return;
+    }
+    const shadow =
+      (host as HTMLElement & { __adlShadowRoot?: ShadowRoot }).__adlShadowRoot ??
+      host.attachShadow({ mode: 'closed' });
+    (host as HTMLElement & { __adlShadowRoot?: ShadowRoot }).__adlShadowRoot = shadow;
+    shadow.replaceChildren();
+    const frame = document.createElement('iframe');
+    frame.className = className;
+    frame.title = title;
+    frame.setAttribute('sandbox', sandbox);
+    frame.style.display = 'block';
+    frame.style.width = '100%';
+    frame.style.height = '100%';
+    frame.style.border = '0';
+    frame.style.background = 'transparent';
+    frame.setAttribute('srcdoc', srcDocRef.current);
+    shadow.append(frame);
+    frameRef.current = frame;
+  }, [className, sandbox, title]);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    const host = hostRef.current;
+    if (host) {
+      host.setAttribute('srcdoc', srcDoc);
+      host.setAttribute('data-srcdoc', srcDoc);
+    }
+    if (!frame) {
+      return;
+    }
+    if (frame.getAttribute('srcdoc') !== srcDoc) {
+      frame.setAttribute('srcdoc', srcDoc);
+    }
+  }, [srcDoc]);
+
+  return <div ref={hostRef} className={className} hidden={hidden} data-srcdoc={srcDoc} />;
+}
+
 /**
  * 剪贴板条目放大查看覆盖层（createPortal + 遮罩 + 卡片）。
  * - 头部：标题靠左，**居中**按钮组（复制 / 换行 / 编辑 / 预览 / 保存为文件）；
@@ -800,7 +863,7 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
                     {draft}
                   </pre>
                   {isHtml ? (
-                    <iframe
+                    <RichHtmlPreview
                       className="adl-clipboard-viewer__rich"
                       sandbox=""
                       srcDoc={previewSrcDoc}

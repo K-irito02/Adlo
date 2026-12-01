@@ -782,12 +782,15 @@
   padding: var(--space-3, 8px) var(--space-4, 12px);
 }
 
-.adl-markdown-preview .adl-md-pdf__frame {
+/* 宿主放在 light DOM 以继承布局尺寸；真实 iframe 在 closed shadow root 内，
+   避免 React DevTools 遍历 fiber.stateNode.children 时读取跨域 contentWindow.$$typeof。 */
+.adl-markdown-preview .adl-md-pdf__frame-host {
   display: block;
   width: 100%;
   height: 70vh;
   min-height: 320px;
   border: 0;
+  overflow: hidden;
   background: var(--surface-raised);
 }
 

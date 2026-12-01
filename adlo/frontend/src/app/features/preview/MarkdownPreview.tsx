@@ -52,28 +52,44 @@ export function MarkdownPreview({ content, linkHandlers, resolveEmbedSrc }: Mark
             return;
           }
           if (node.dataset.adlMdKind === 'pdf') {
-            const existing = node.querySelector('iframe');
+            const existingHost = node.querySelector<HTMLElement>('.adl-md-pdf__frame-host');
+            // 兼容旧结构（直接子 iframe）；正常路径下不应出现。
+            const legacyFrame = node.querySelector('iframe');
             const fallback = node.querySelector('.adl-md-pdf__fallback');
             if (!url) {
               // 解析失败：撤掉旧 iframe，恢复回退链接，避免残留旧工作区 URL。
-              existing?.remove();
+              existingHost?.remove();
+              legacyFrame?.remove();
               fallback?.removeAttribute('hidden');
               return;
             }
             // 远程 PDF 只保留回退链接：iframe 会把第三方页面引入预览区，
             // 绕过工作区边界与 DOMPurify。
             if (/^(?:https?:|blob:|\/\/)/i.test(raw)) {
-              existing?.remove();
+              existingHost?.remove();
+              legacyFrame?.remove();
               fallback?.removeAttribute('hidden');
               return;
             }
-            existing?.remove();
+            existingHost?.remove();
+            legacyFrame?.remove();
             fallback?.setAttribute('hidden', '');
+            const host = document.createElement('div');
+            host.className = 'adl-md-pdf__frame-host';
+            const shadow = host.attachShadow({ mode: 'closed' });
+            // 测试可通过该属性访问 closed shadow root（element.shadowRoot 对 closed 返回 null）。
+            (host as HTMLElement & { __adlShadowRoot?: ShadowRoot }).__adlShadowRoot = shadow;
             const frame = document.createElement('iframe');
             frame.className = 'adl-md-pdf__frame';
             frame.title = raw;
             frame.setAttribute('src', url);
-            node.append(frame);
+            frame.style.display = 'block';
+            frame.style.width = '100%';
+            frame.style.height = '100%';
+            frame.style.border = '0';
+            frame.style.background = 'var(--surface-raised)';
+            shadow.append(frame);
+            node.append(host);
             return;
           }
           if (!url) {
