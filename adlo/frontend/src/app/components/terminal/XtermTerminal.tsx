@@ -108,6 +108,14 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
             return;
           }
           if (!shouldFitTerminal(container)) {
+            if (!import.meta.env.TEST) {
+              console.debug('[adl-terminal]', 'resize.skip-fit', {
+                sessionId,
+                hidden: document.hidden,
+                width: container.clientWidth,
+                height: container.clientHeight,
+              });
+            }
             return;
           }
           try {
@@ -115,8 +123,22 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
           } catch {
             return;
           }
+          try {
+            entry.terminal.refresh(0, Math.max(0, entry.terminal.rows - 1));
+          } catch {
+            // refresh failure should not block resize propagation
+          }
           const dims = entry.fitAddon.proposeDimensions();
           if (dims) {
+            if (!import.meta.env.TEST) {
+              console.debug('[adl-terminal]', 'resize.fit', {
+                sessionId,
+                cols: dims.cols,
+                rows: dims.rows,
+                width: container.clientWidth,
+                height: container.clientHeight,
+              });
+            }
             onResizeRef.current?.(dims.cols, dims.rows);
           }
         }, 120);

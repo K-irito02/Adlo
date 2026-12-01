@@ -4,6 +4,13 @@ import { XtermTerminal } from '../XtermTerminal';
 import { terminalXtermPool } from '@features/terminal/terminalXtermPool';
 import { setWindowFocused } from '@features/terminal/terminalFitGuard';
 
+vi.mock('@xterm/addon-webgl', () => ({
+  WebglAddon: class {
+    onContextLoss(): void {}
+    dispose(): void {}
+  },
+}));
+
 class CapturingResizeObserver {
   static instances: CapturingResizeObserver[] = [];
   private callback: ResizeObserverCallback;

@@ -1,9 +1,20 @@
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
+import { WebglAddon } from '@xterm/addon-webgl';
 import { useAppStore } from '@stores/slicedStore';
 import { clampTerminalFontSize } from '@stores/slices/terminalSliceTypes';
 import { shouldFitTerminal } from './terminalFitGuard';
+
+const TERM_LOG_PREFIX = '[adl-terminal]';
+const isTermTestEnv = import.meta.env.TEST;
+
+function termDebug(event: string, payload: Record<string, unknown>): void {
+  if (isTermTestEnv) {
+    return;
+  }
+  console.debug(TERM_LOG_PREFIX, event, payload);
+}
 
 /** 当前生效字号：store 值经统一钳制（与写侧/读侧同口径）。 */
 export function readTerminalFontSize(): number {
@@ -18,10 +29,14 @@ export interface PooledXterm {
   fitAddon: FitAddon;
   hostEl: HTMLDivElement;
   sessionId: string;
+  webglAddon?: WebglAddon;
+  renderer: 'webgl' | 'canvas';
 }
 
 export class TerminalXtermPool {
   private pool = new Map<string, PooledXterm>();
+  private writeBuffers = new Map<string, string[]>();
+  private writeFlushScheduled = new Set<string>();
   /**
    * 会话出生尺寸（PTY 创建时刻的实测列/行）：acquire 建实例时同步套用，
    * 保证池几何与 PTY 几何从出生就一致。shell 按 PTY 尺寸排版输出，
@@ -55,7 +70,7 @@ export class TerminalXtermPool {
     if (cols <= 0 || rows <= 0) {
       return;
     }
-    const existing = this.pool.get(sessionId);
+    const existing = this.get(sessionId);
     if (existing) {
       // 实例已存在：kill→重新激活的 rekey 复用路径会先改名再调用本方法，
       // 必须就地 resize；acquire 命中分支不消费「待消费出生尺寸表」。
@@ -121,11 +136,59 @@ export class TerminalXtermPool {
     return null;
   }
 
+  private enqueueWrite(sessionId: string, data: string): void {
+    const existing = this.get(sessionId);
+    if (!existing) {
+      this.write(sessionId, data);
+      return;
+    }
+    if (isTermTestEnv) {
+      existing.terminal.write(data);
+      return;
+    }
+    const chunks = this.writeBuffers.get(sessionId) ?? [];
+    chunks.push(data);
+    this.writeBuffers.set(sessionId, chunks);
+    if (this.writeFlushScheduled.has(sessionId)) {
+      return;
+    }
+    this.writeFlushScheduled.add(sessionId);
+    requestAnimationFrame(() => {
+      this.writeFlushScheduled.delete(sessionId);
+      const pending = this.writeBuffers.get(sessionId);
+      if (!pending || pending.length === 0) {
+        return;
+      }
+      this.writeBuffers.delete(sessionId);
+      const entry = this.get(sessionId);
+      if (!entry) {
+        return;
+      }
+      const joined = pending.join('');
+      const start = performance.now();
+      entry.terminal.write(joined, () => {
+        const flushMs = Math.round(performance.now() - start);
+        if (flushMs >= 16 || joined.length >= 32 * 1024) {
+          termDebug('output.flush', {
+            sessionId,
+            chunks: pending.length,
+            bytes: joined.length,
+            flushMs,
+          });
+        }
+      });
+    });
+  }
+
   /** 向会话写入输出；池条目尚未建立时先缓冲，acquire 时补写。 */
   write(sessionId: string, data: string): void {
-    const existing = this.pool.get(sessionId);
+    const existing = this.get(sessionId);
     if (existing) {
-      existing.terminal.write(data);
+      if (isTermTestEnv) {
+        existing.terminal.write(data);
+        return;
+      }
+      this.enqueueWrite(sessionId, data);
       return;
     }
     const buffered = (this.pendingOutput.get(sessionId) ?? '') + data;
@@ -133,6 +196,7 @@ export class TerminalXtermPool {
       // 首屏补写是尽力而为：超限时整段丢弃，避免按 UTF-16 码元截断切坏转义序列/代理对，
       // 把后半段控制序列补进新终端造成错误状态。条目数由 release/dropPending 清理。
       this.pendingOutput.delete(sessionId);
+      termDebug('pending.drop-overflow', { sessionId, buffered: buffered.length });
       return;
     }
     this.pendingOutput.set(sessionId, buffered);
@@ -154,11 +218,15 @@ export class TerminalXtermPool {
     if (fromSessionId === toSessionId) {
       return this.pool.has(toSessionId);
     }
-    const entry = this.pool.get(fromSessionId);
+    const entry = this.get(fromSessionId);
     if (!entry) {
       this.dropPending(fromSessionId);
+      this.writeBuffers.delete(fromSessionId);
+      this.writeFlushScheduled.delete(fromSessionId);
       return false;
     }
+    this.writeBuffers.delete(fromSessionId);
+    this.writeFlushScheduled.delete(fromSessionId);
     this.pool.delete(fromSessionId);
     entry.sessionId = toSessionId;
     this.pool.set(toSessionId, entry);
@@ -188,6 +256,37 @@ export class TerminalXtermPool {
     this.pendingOutput.delete(sessionId);
   }
 
+  private tryLoadWebglAddon(terminal: Terminal, sessionId: string): WebglAddon | undefined {
+    if (isTermTestEnv) {
+      return undefined;
+    }
+    try {
+      const addon = new WebglAddon();
+      addon.onContextLoss(() => {
+        termDebug('renderer.webgl-context-lost', { sessionId });
+        try {
+          addon.dispose();
+        } catch {
+          // ignore dispose failure; xterm falls back to canvas renderer
+        }
+        const entry = this.get(sessionId);
+        if (entry?.webglAddon === addon) {
+          entry.webglAddon = undefined;
+          entry.renderer = 'canvas';
+        }
+      });
+      terminal.loadAddon(addon);
+      termDebug('renderer.webgl-enabled', { sessionId });
+      return addon;
+    } catch (error) {
+      termDebug('renderer.webgl-fallback', {
+        sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return undefined;
+    }
+  }
+
   acquire(sessionId: string, container: HTMLDivElement): PooledXterm {
     // 同一容器只允许挂一个 hostEl。会话 id 变化（重启恢复时旧会话被新会话替换）会让
     // 新 entry 被 append 到同一个容器，若不摘掉旧 entry 就会上下堆叠、互相遮挡。
@@ -198,7 +297,7 @@ export class TerminalXtermPool {
       }
     }
 
-    const existing = this.pool.get(sessionId);
+    const existing = this.get(sessionId);
     if (existing) {
       this.flushPending(sessionId, existing.terminal);
       if (existing.hostEl.parentElement !== container) {
@@ -206,9 +305,27 @@ export class TerminalXtermPool {
         if (shouldFitTerminal(existing.hostEl)) {
           try {
             existing.fitAddon.fit();
-          } catch {
-            // 实例已释放或尺寸不可测；消费侧 XtermTerminal 的 ResizeObserver 会重 fit
+            existing.terminal.refresh(0, Math.max(0, existing.terminal.rows - 1));
+            const dims = existing.fitAddon.proposeDimensions();
+            termDebug('reattach.fit', {
+              sessionId,
+              cols: dims?.cols,
+              rows: dims?.rows,
+              renderer: existing.renderer,
+            });
+          } catch (error) {
+            termDebug('reattach.fit-error', {
+              sessionId,
+              error: error instanceof Error ? error.message : String(error),
+            });
           }
+        } else {
+          termDebug('reattach.skip-fit', {
+            sessionId,
+            hidden: document.hidden,
+            width: existing.hostEl.clientWidth,
+            height: existing.hostEl.clientHeight,
+          });
         }
       }
       return existing;
@@ -239,6 +356,7 @@ export class TerminalXtermPool {
     terminal.loadAddon(fitAddon);
     terminal.loadAddon(new WebLinksAddon());
     terminal.open(hostEl);
+    const webglAddon = this.tryLoadWebglAddon(terminal, sessionId);
 
     // 出生尺寸同步套用（见 setBirthDims）：新建实例默认 80×24，
     // 若容器此时尚未布局，rAF fit 会量出极小值并粘住；
@@ -262,8 +380,17 @@ export class TerminalXtermPool {
       fitAddon,
       hostEl,
       sessionId,
+      webglAddon,
+      renderer: webglAddon ? 'webgl' : 'canvas',
     };
     this.pool.set(sessionId, entry);
+    termDebug('acquire.create', {
+      sessionId,
+      renderer: entry.renderer,
+      fontSize: terminal.options.fontSize,
+      fontFamily: terminal.options.fontFamily,
+      devicePixelRatio: window.devicePixelRatio,
+    });
 
     this.flushPending(sessionId, terminal);
 
@@ -273,6 +400,13 @@ export class TerminalXtermPool {
       }
       try {
         fitAddon.fit();
+        terminal.refresh(0, Math.max(0, terminal.rows - 1));
+        const dims = fitAddon.proposeDimensions();
+        termDebug('acquire.initial-fit', {
+          sessionId,
+          cols: dims?.cols,
+          rows: dims?.rows,
+        });
       } catch {
         // Container may have been disposed
       }
@@ -283,13 +417,24 @@ export class TerminalXtermPool {
 
   release(sessionId: string): void {
     this.dropPending(sessionId);
-    const entry = this.pool.get(sessionId);
+    this.writeBuffers.delete(sessionId);
+    this.writeFlushScheduled.delete(sessionId);
+    const entry = this.get(sessionId);
     if (!entry) {
       this.birthDims.delete(sessionId);
       return;
     }
 
-    entry.terminal.dispose();
+    try {
+      entry.webglAddon?.dispose();
+    } catch {
+      // ignore addon dispose failures during teardown
+    }
+    try {
+      entry.terminal.dispose();
+    } catch {
+      // ignore terminal dispose failures during teardown
+    }
     entry.hostEl.remove();
     this.pool.delete(sessionId);
     this.birthDims.delete(sessionId);
@@ -309,7 +454,9 @@ export class TerminalXtermPool {
     for (const entry of this.pool.values()) {
       // 赋值在 try 之外：options 写入失败是真缺陷，应直接抛出而不是吞掉；
       // 只有 fit() 本身失败（实例已释放 / 尺寸不可测）才静默。
-      entry.terminal.options.fontSize = effective;
+      if (entry.terminal.options) {
+        entry.terminal.options.fontSize = effective;
+      }
       if (shouldFitTerminal(entry.hostEl)) {
         try {
           entry.fitAddon.fit();

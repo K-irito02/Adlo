@@ -188,12 +188,14 @@ export class TerminalPtyRuntime {
           `adl:terminal:first-output:${event.sessionId}`,
         );
       }
-      const pooled = terminalXtermPool.get(event.sessionId);
-      if (pooled) {
-        pooled.terminal.write(event.data);
-      } else {
-        terminalXtermPool.write(event.sessionId, event.data);
+      if (!import.meta.env.TEST && event.data.length >= 16384) {
+        console.debug('[adl-terminal]', 'output.chunk', {
+          sessionId: event.sessionId,
+          bytes: event.data.length,
+          pooled: terminalXtermPool.get(event.sessionId) !== undefined,
+        });
       }
+      terminalXtermPool.write(event.sessionId, event.data);
     });
     this.unsubPtyOutput = unsub;
   };
@@ -263,6 +265,9 @@ export class TerminalPtyRuntime {
     }
     this.ptyDims.set(sessionId, { cols, rows });
     window.digitalLife.pty.resize(sessionId, cols, rows);
+    if (!import.meta.env.TEST) {
+      console.debug('[adl-terminal]', 'pty.resize', { sessionId, cols, rows });
+    }
   };
 
   /**
@@ -470,13 +475,36 @@ export class TerminalPtyRuntime {
           return;
         }
         if (pane.sessionId && this.liveSessionIds.has(pane.sessionId)) {
-          // PTY 存活：pool entry 已有完整 buffer，只需 fit 和 focus。
+          // PTY 存活：pool entry 已有完整 buffer，只需 fit/focus，并在可见时同步 PTY 尺寸。
           // 窗口最小化/面板隐藏时跳过 fit（容器会塌缩到极小，fit 会重排/丢失历史），
           // 但焦点仍要交给终端：fit 门控不该影响键盘焦点归属。
           const pooled = terminalXtermPool.get(pane.sessionId);
           if (pooled) {
             if (shouldFitTerminal(pooled.hostEl)) {
-              pooled.fitAddon.fit();
+              try {
+                pooled.fitAddon.fit();
+                const dims = pooled.fitAddon.proposeDimensions();
+                if (dims && dims.cols > 0 && dims.rows > 0) {
+                  this.applySessionSize(pane.sessionId, dims.cols, dims.rows);
+                }
+                pooled.terminal.refresh(0, Math.max(0, pooled.terminal.rows - 1));
+                if (!import.meta.env.TEST) {
+                  console.debug('[adl-terminal]', 'activate.fit-sync', {
+                    sessionId: pane.sessionId,
+                    paneId,
+                    cols: dims?.cols,
+                    rows: dims?.rows,
+                  });
+                }
+              } catch (error) {
+                if (!import.meta.env.TEST) {
+                  console.debug('[adl-terminal]', 'activate.fit-error', {
+                    sessionId: pane.sessionId,
+                    paneId,
+                    error: error instanceof Error ? error.message : String(error),
+                  });
+                }
+              }
             }
             pooled.terminal.focus();
           }

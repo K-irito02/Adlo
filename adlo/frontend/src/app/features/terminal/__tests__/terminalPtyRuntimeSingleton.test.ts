@@ -6,6 +6,13 @@ import { useTerminalPtyLifecycle } from '../useTerminalPtyLifecycle';
 import { terminalPtyRuntime } from '../terminalPtyRuntime';
 import { terminalXtermPool, type PooledXterm } from '../terminalXtermPool';
 
+vi.mock('@xterm/addon-webgl', () => ({
+  WebglAddon: class {
+    onContextLoss(): void {}
+    dispose(): void {}
+  },
+}));
+
 interface PtyEvent {
   sessionId: string;
   data: string;
@@ -25,6 +32,7 @@ function fakePooledEntry(): PooledXterm {
     fitAddon: {} as PooledXterm['fitAddon'],
     hostEl: document.createElement('div'),
     sessionId: 's1',
+    renderer: 'canvas',
   };
 }
 
