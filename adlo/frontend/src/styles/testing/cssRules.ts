@@ -59,6 +59,34 @@ export function ruleBody(css: string, selector: string): string | null {
 }
 
 /**
+ * 枚举样式表里的全部规则（选择器 + 规则体），供**全表**断言使用（负向断言需要，
+ * 按选择器前缀取规则的 `findRuleGroups` 只能证明某一处写法）。
+ *
+ * 口径：先剥注释再按 `选择器{规则体}` 切分；at-rule 自身的块内部还有花括号，
+ * 不会被本切片返回，其内部规则照常返回。选择器边界与 `findRuleGroups` 一致：
+ * 取同一段里最后一个 `;` 之后的部分（`@import …;` / `@charset …;` 因此不会并入
+ * 下一条选择器）。选择器内连续空白折叠为单个空格，便于与固定写法逐字比较。
+ */
+export function listRuleGroups(css: string): { selector: string; body: string }[] {
+  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules: { selector: string; body: string }[] = [];
+  const rulePattern = /([^{}]+)\{([^{}]*)\}/g;
+  let match = rulePattern.exec(stripped);
+  while (match !== null) {
+    const head = match[1];
+    const selector = head
+      .slice(head.lastIndexOf(';') + 1)
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (selector !== '') {
+      rules.push({ selector, body: match[2] });
+    }
+    match = rulePattern.exec(stripped);
+  }
+  return rules;
+}
+
+/**
  * 选择器与传入值**完全一致**的规则体（排除 `:hover:not(:disabled)` 等复合变体）。
  * 与 `ruleBody` 同源（同一套注释/边界判定），供需要区分前缀选择器的负向断言使用。
  */

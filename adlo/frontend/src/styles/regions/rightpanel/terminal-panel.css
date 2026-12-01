@@ -495,7 +495,12 @@
   background: transparent !important;
 }
 
-.adl-terminal-canvas .xterm canvas {
+/* 底色只落**主渲染画布**：WebGL 渲染器另会挂叠加渲染层画布（`BaseRenderLayer`
+   以 `xterm-<id>-layer` 命名并加 `z-index: 2`，如链接层 `.xterm-link-layer`），
+   这些层只画局部内容、其余像素全透明；若被「所有 canvas 统一上底色」命中，
+   就变成盖在文字层之上的整屏色板，终端有输出却整屏空白。
+   底色与 xterm 主题 background 同源（--bg-terminal）。 */
+.adl-terminal-canvas .xterm canvas:not([class*='-layer']) {
   background: var(--bg-terminal);
 }
 

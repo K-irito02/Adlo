@@ -57,6 +57,7 @@ GitHub CI 面板 UI、菜单、对话框、i18n。
 | [terminal-shell-menu-hover-lessons-2026-09-13.md](./terminal/terminal-shell-menu-hover-lessons-2026-09-13.md) | 复合按钮悬停菜单（子菜单卸载不触发 mouseleave）+ 去抖写污染水合测试 |
 | [terminal-xterm-v6-scrollbar-copypaste-lessons-2026-09-13.md](./terminal/terminal-xterm-v6-scrollbar-copypaste-lessons-2026-09-13.md) | xterm v6 自绘滚动条覆盖法 + 原生事件复制粘贴 + flex 拖拽裁剪 |
 | [terminal-history-live-parity-2026-09-15.md](./terminal/terminal-history-live-parity-2026-09-15.md) | 只读历史与实时终端一致性四处同口径（空格还原、Tango 调色板、出生几何、关闭落盘） |
+| [terminal-canvas-overlay-cover-2026-12-01.md](./terminal/terminal-canvas-overlay-cover-2026-12-01.md) | 整屏空白根因：WebGL 叠加渲染层被「统一画布底色」盖住（缓冲区取证 + CSS 守卫自证） |
 
 ### [search/](./search/)
 
