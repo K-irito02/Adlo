@@ -1,7 +1,7 @@
 # Shadow DOM iframe SecurityError 终极修复经验
 
 **来源**：2026-06-17 重构洞察修复（第 71 轮）
-**涉及文件**：`frontend/src/app/features/browser/SafeIframe.tsx`
+**涉及文件**：`frontend/src/app/features/browser/SafeIframe.tsx`；后续同类应用：`frontend/src/app/features/preview/MarkdownPreview.tsx`（本地 PDF embed）、`frontend/src/app/features/clipboard-history/ClipboardItemViewer.tsx`（富文本预览）
 
 ## 问题
 

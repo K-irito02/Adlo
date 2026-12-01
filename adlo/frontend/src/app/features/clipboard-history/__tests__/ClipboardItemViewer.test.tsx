@@ -650,15 +650,34 @@ describe('ClipboardItemViewer', () => {
       vi.fn().mockResolvedValue({ ok: true, text: async () => '<p>rich</p>' }),
     );
     renderViewer(makeItem({ kind: 'html', content: 'plain', htmlPath: 'a.html' }));
-    const iframeBefore = document.querySelector('.adl-clipboard-viewer__rich') as HTMLIFrameElement;
-    expect(iframeBefore).not.toBeNull();
-    expect(iframeBefore.hidden).toBe(true);
+    const hostBefore = document.querySelector('.adl-clipboard-viewer__rich') as HTMLElement;
+    expect(hostBefore).not.toBeNull();
+    expect(hostBefore.hidden).toBe(true);
 
     await userEvent.click(screen.getByRole('button', { name: '预览富文本' }));
-    const iframeOpen = document.querySelector('.adl-clipboard-viewer__rich') as HTMLIFrameElement;
-    // 同一 iframe 翻 hidden：文档不重载，切换无重载闪
-    expect(iframeOpen).toBe(iframeBefore);
-    expect(iframeOpen.hidden).toBe(false);
+    const hostOpen = document.querySelector('.adl-clipboard-viewer__rich') as HTMLElement;
+    // 同一宿主翻 hidden：文档不重载，切换无重载闪
+    expect(hostOpen).toBe(hostBefore);
+    expect(hostOpen.hidden).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('hosts rich preview iframe in a closed shadow root to avoid DevTools cross-origin traversal', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: true, text: async () => '<p>rich</p>' }),
+    );
+    renderViewer(makeItem({ kind: 'html', content: 'plain', htmlPath: 'a.html' }));
+    await userEvent.click(screen.getByRole('button', { name: '预览富文本' }));
+
+    const host = document.querySelector<HTMLElement & { __adlShadowRoot?: ShadowRoot }>(
+      '.adl-clipboard-viewer__rich',
+    );
+    expect(host).not.toBeNull();
+    const shadow = host?.shadowRoot ?? host?.__adlShadowRoot;
+    expect(shadow).not.toBeNull();
+    expect(shadow?.querySelector('iframe')?.getAttribute('srcdoc')).toContain('<p>rich</p>');
+    expect(document.querySelector('.adl-clipboard-viewer__rich iframe')).toBeNull();
     vi.unstubAllGlobals();
   });
 

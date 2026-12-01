@@ -127,7 +127,11 @@ function RichHtmlPreview({
     if (!host) {
       return;
     }
-    if (frameRef.current?.isConnected) {
+    const existing = frameRef.current;
+    if (existing?.isConnected) {
+      existing.className = className;
+      existing.title = title;
+      existing.setAttribute('sandbox', sandbox);
       return;
     }
     const shadow =
