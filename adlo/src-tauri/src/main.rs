@@ -43,13 +43,28 @@ fn main() {
     // 事项 17 路线 A：`MediaSessionService` 关掉 Chromium 自带的媒体会话（它归属
     // `msedgewebview2.exe`，卡片恒显示「未知应用」），改由 Rust 侧自建 SMTC
     // （见 `commands::media_session`）。与 `tauri.conf.json` 的 additionalBrowserArgs 同步。
+    //
+    // 调试端口：本函数会**覆盖**外部传入的 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`
+    // （直接 export 无效），故 dev 构建另认 `ADL_WEBVIEW_DEBUG_PORT`，把
+    // `--remote-debugging-port` 拼进同一份 args，供 CDP 读页面像素与运行时状态
+    // （渲染类缺陷只能这样取证，见 `adlo/AGENTS.md#调试工具`）。
+    // 发布构建忽略该变量：生产包不开放调试端口。
+    let debug_port =
+        if cfg!(debug_assertions) { std::env::var("ADL_WEBVIEW_DEBUG_PORT").ok() } else { None };
+    let mut webview_args = String::from(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,MediaSessionService",
+    );
+    if let Some(port) = debug_port
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && value.chars().all(|c| c.is_ascii_digit()))
+    {
+        webview_args.push_str(&format!(" --remote-debugging-port={port}"));
+    }
     // SAFETY: Called once at startup before any other threads. Safe despite
     // Rust 2024 marking set_var as unsafe (no concurrent reads of these vars).
     unsafe {
-        std::env::set_var(
-            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,MediaSessionService",
-        );
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", webview_args);
     }
 
     let builder = tauri::Builder::default();

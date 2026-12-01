@@ -36,3 +36,7 @@
 
 - dev 模式在 DevTools Performance 面板看 `adl:terminal:*` 标记（attach/pty-return/first-output）。
 - 终端日志按进程落 `.adl-logs/`；前端调试日志写入同名目录（界面不再提供复制按钮，Agent / 控制台通过 `window.__exportDebugLogs` 读取）。
+- 「终端空白 / 画不出东西」先分清数据层与绘制层：`ADL_WEBVIEW_DEBUG_PORT=<port> pnpm dev:tauri`（dev 构建才认该变量）挂 CDP，用
+  `Runtime.evaluate` 里 `import('/src/app/features/terminal/terminalXtermPool.ts')` 拿页面同一模块实例读 `pool` 内 `Terminal.buffer`，
+  再用 `Page.captureScreenshot` 看合成后的像素。判据与坑见
+  [terminal-canvas-overlay-cover-2026-12-01.md](../../knowledge-base/interaction/terminal/terminal-canvas-overlay-cover-2026-12-01.md)。

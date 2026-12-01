@@ -15,6 +15,7 @@ Lessons and fixes related to multi-workspace terminal, panel, and UI alignment f
 - [interactive-terminal.md](./interactive-terminal.md) — Interactive terminal implementation
 - [interactive-terminal.md](./interactive-terminal.md) — Interactive terminal implementation
 - [large-file-diff-degradation-2026-10-14.md](./large-file-diff-degradation-2026-10-14.md) — 超大变更文件差异渲染：挂载成本、双侧取大门、plain 降级、fold 轮询风暴、就绪才切换
+- [markdown-preview-link-routing-2026-10-18.md](./markdown-preview-link-routing-2026-10-18.md) — Markdown 预览正文三类链接（章节锚点 / 文件索引 / 网址）的点击路由与滚动跟随
 - [search-workspace-binding-2026-10-14.md](./search-workspace-binding-2026-10-14.md) — 文件检索工作区绑定、命中显式打开、ripgrep 式大文件检索、覆盖锚重定
 - [stats-fix.md](./stats-fix.md) — Stats display fix
 - [terminal-binding.md](./terminal-binding.md) — Terminal binding implementation
