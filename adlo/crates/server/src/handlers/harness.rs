@@ -298,12 +298,25 @@ fn managed_terminal_env(
         ));
         let real_home = std::env::var_os("OPENCODE_ORIGINAL_HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
-            .or_else(|| std::env::var_os("HOME"));
-        if let Some(home) = real_home {
-            let config_home = std::env::var_os("XDG_CONFIG_HOME")
-                .unwrap_or_else(|| PathBuf::from(home).join(".config").into_os_string());
-            env.push((OsString::from("XDG_CONFIG_HOME"), config_home));
-        }
+            .or_else(|| std::env::var_os("HOME"))
+            .or_else(|| {
+                let drive = std::env::var_os("HOMEDRIVE")?;
+                let path = std::env::var_os("HOMEPATH")?;
+                let mut s = drive;
+                s.push(path);
+                Some(s)
+            });
+        let config_home = std::env::var_os("XDG_CONFIG_HOME").unwrap_or_else(|| {
+            if let Some(home) = real_home {
+                PathBuf::from(home).join(".config").into_os_string()
+            } else {
+                tracing::warn!(
+                    "opencode: cannot resolve real home; falling back to managed config dir"
+                );
+                managed.join("config").into_os_string()
+            }
+        });
+        env.push((OsString::from("XDG_CONFIG_HOME"), config_home));
         // 同卷 cache：RetainedImage 在 global.cache 创建硬链接保留运行中 exe；
         // 跨卷硬链接失败（非致命但会告警）。放在 managed 下与 live exe 同卷。
         env.push((OsString::from("XDG_CACHE_HOME"), managed.join("cache").into_os_string()));
@@ -346,10 +359,7 @@ fn parse_opencode_version_output(text: &str) -> Option<String> {
 /// 托管已装版本、更新 selected、删除旧版本，并返回新版本号。
 ///
 /// 只处理 v2（有 live home）；1.x 无 /update curl 路径。
-fn reconcile_live_version(
-    harness_root: &Path,
-    data_dir: &Path,
-) -> Result<Option<String>, AppError> {
+fn reconcile_live_version(harness_root: &Path) -> Result<Option<String>, AppError> {
     let selected = match hv::read_selected_for(&spec::OPENCODE, harness_root)? {
         Some(v) => v,
         None => return Ok(None),
@@ -371,10 +381,6 @@ fn reconcile_live_version(
         tracing::warn!(live_ver, selected, "opencode: live exe version is not a v2 line; ignoring");
         return Ok(None);
     }
-    if !hv::is_version_installed_for(&spec::OPENCODE, harness_root, &selected) {
-        return Ok(None);
-    }
-
     tracing::info!(from = %selected, to = %live_ver, "opencode: detected live /update; importing");
 
     let installed_dir = hv::installed_dir(harness_root).join(&live_ver);
@@ -411,8 +417,6 @@ fn reconcile_live_version(
     // 确保 live exe 与新已装版本硬链接对齐（live 目前是 updater 写入的独立文件）。
     relink_live_exe(harness_root, &installed_dir, line.marker_rel);
 
-    // data_dir 当前未直接用到，但保留签名以便后续扩展（如记录来源）。
-    let _ = data_dir;
     Ok(Some(live_ver))
 }
 
@@ -555,16 +559,13 @@ pub async fn get_version_status(State(state): State<ServerState>) -> impl IntoRe
     let harness_root = root(&state);
     let data_dir = state.storage.paths().root.clone();
     let reconcile_root = harness_root.clone();
-    let reconcile_data = data_dir.clone();
     let changed = {
         let _guard = state.opencode_version_lock.lock().await;
-        tokio::task::spawn_blocking(move || {
-            reconcile_live_version(&reconcile_root, &reconcile_data)
-        })
-        .await
-        .ok()
-        .and_then(|r| r.ok())
-        .flatten()
+        tokio::task::spawn_blocking(move || reconcile_live_version(&reconcile_root))
+            .await
+            .ok()
+            .and_then(|r| r.ok())
+            .flatten()
     };
     if changed.is_some() {
         refresh_managed_bins(&state);

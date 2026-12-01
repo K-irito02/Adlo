@@ -242,7 +242,8 @@ pub fn start_background_tasks(app: &tauri::AppHandle, state: &AppState) {
                 let mut last_fingerprint: Option<(u64, std::time::SystemTime)> = None;
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                    let fingerprint = std::fs::metadata(&live_exe)
+                    let fingerprint = tokio::fs::metadata(&live_exe)
+                        .await
                         .ok()
                         .and_then(|m| Some((m.len(), m.modified().ok()?)));
                     if fingerprint == last_fingerprint {

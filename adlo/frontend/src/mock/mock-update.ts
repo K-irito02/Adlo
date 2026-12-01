@@ -17,7 +17,7 @@ const unsupported = <T>(): Promise<IpcResult<T>> =>
 export function createMockUpdateBridge(): UpdateBridge {
   return {
     supported: false,
-    check: () => unsupported(),
+    check: (_language) => unsupported(),
     download: () => unsupported(),
     install: () => unsupported(),
     onProgress: () => () => undefined,
