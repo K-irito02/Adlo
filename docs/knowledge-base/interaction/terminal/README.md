@@ -9,4 +9,5 @@
 | [terminal-multipane-layout-2026-10-08.md](./terminal-multipane-layout-2026-10-08.md) | 多窗口终端：窗格模型、布局引擎、自定义布局卡片（React 内联几何、池释放、按标签持久化） |
 | [terminal-history-live-parity-2026-09-15.md](./terminal-history-live-parity-2026-09-15.md) | ⚠️ 已废弃：只读历史与实时终端一致性（历史记录） |
 | [terminal-shell-menu-hover-lessons-2026-09-13.md](./terminal-shell-menu-hover-lessons-2026-09-13.md) | 终端复合按钮悬停菜单（子菜单卸载、去抖污染） |
+| [terminal-xterm-tui-hardening-2026-12-01.md](./terminal-xterm-tui-hardening-2026-12-01.md) | xterm.js TUI 显示异常候选加固：WebGL 回退、reattach/resize refresh、rAF 写入合并与 `[adl-terminal]` 观测（未证实根因） |
 | [terminal-xterm-v6-scrollbar-copypaste-lessons-2026-09-13.md](./terminal-xterm-v6-scrollbar-copypaste-lessons-2026-09-13.md) | 终端 xterm v6 自绘滚动条与原生复制粘贴经验 |
