@@ -17,7 +17,7 @@
 |------|------|------|
 | Superpowers 体系技能 | 来自开源项目 [obra/superpowers](https://github.com/obra/superpowers) 的技能体系，覆盖需求澄清、计划、执行、审查、验证与技能会话诊断等研发全流程 | 15 |
 | Matt Pocock 工程技能 | 来自 [mattpocock/skills](https://github.com/mattpocock/skills)（[aihero.dev](https://www.aihero.dev/skills)）的 engineering / productivity / misc 三个分类，覆盖需求成型、规格与工单、实现、TDD、审查、诊断、域建模、代码库架构，以及会话交接、教学、写作与仓库脚手架 | 28 |
-| 其他社区技能 | 从社区技能仓库安装的技能（来源见 `.agents/.skill-lock.json`），涵盖技能创建、浏览器自动化、UI/UX 设计、MCP 构建与 Google Stitch 设计规范等 | 9 |
+| 其他社区技能 | 从社区技能仓库安装的技能（来源见 `.agents/.skill-lock.json`），涵盖技能创建、浏览器自动化、UI/UX 设计、MCP 构建与 Google Stitch 设计规范等 | 8 |
 | 项目自建技能 | 为本仓库定制的技能，与本项目的治理规则、文档体系、运行方式强绑定 | 9 |
 | **合计** | 数量以 `.agents/skills/` 实际目录为准 | **60** |
 
