@@ -21,7 +21,7 @@
 
 **先判检索类型，再选工具：**
 
-- **符号 / 调用链 → `codegraph_explore`**：跨 ≥3 个调用点或 Rust / TS 边界找调用链时，一次拿源码与调用路径（技能 `codegraph-knowledge-graph`，`maxFiles: 3`）；不要先 grep 再逐个 read。
+- **符号 / 调用链 → `codegraph_explore`**：跨 ≥3 个调用点或 Rust / TS 边界找调用链时，一次拿源码与调用路径（技能 `codegraph-knowledge-graph`，`maxFiles: 3`）；不要先 grep 再逐个 read。典型：追 handler/env/shim/reconcile 链路时，先 `codegraph_explore` 取入口 + 调用路径，再用 `read` 精读具体实现。
 - **字面量 → `grep`**：i18n key、UI 文案、CSS 类名 / 选择器、菜单 / 命令键值、配置键；图谱按词法召回，会把文案搜成无关符号。
 - **单文件细节 → `read`**。
 - **外部参考代码直接复用**须标注 MIT 来源；渐进式源码索引见 [docs/analysis/adlo/](./docs/analysis/adlo/)。
@@ -59,6 +59,7 @@
 | `check-agent-dirs` | capability 通配、e2e 配置泄漏生产、`.agents` / `.opencode` / `.trae` 镜像不同步 |
 | `check-stale-terms` | 标识符回潮 |
 | `check-no-new-any` | store 新增 `as any` / `as unknown as` |
+| `check-bridge-parity` | 共享 IPC Bridge 接口方法签名变更但四端实现未同步 |
 | `check-source-hygiene` | 调试日志遗留生产、未发布兼容代码、违反「工具选择」（shell 权限 + 脚本） |
 
 判断项（审查判断，不自动拦截）：见 [review-judgements.md](.agents/rules/review-judgements.md)（按需加载，审查代理逐条核对越权、分层、凭据、单端、i18n、iframe/WebView、面板归属计数等）。

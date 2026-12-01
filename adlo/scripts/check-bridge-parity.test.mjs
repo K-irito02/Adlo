@@ -1,0 +1,82 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { checkBridgeParityDiff, scanBridgeSignatureChanges } from "./check-bridge-parity.mjs";
+
+const diff = (file, ...lines) =>
+  [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, ...lines].join("\n");
+
+describe("check-bridge-parity", () => {
+  it("flags missing impl when bridge method signature changes", () => {
+    const d = diff(
+      "adlo/frontend/src/shared/ipc/update.ts",
+      "@@ -40,1 +40,1 @@ export interface UpdateBridge {",
+      "-  check: () => Promise<IpcResult<AppUpdateCheckResult>>;",
+      "+  check: (language: AppUpdateNotesLanguage) => Promise<IpcResult<AppUpdateCheckResult>>;",
+    );
+    const violations = checkBridgeParityDiff(d);
+    const missing = violations.map((v) => v.missingImpl).sort();
+    assert.deepEqual(missing, [
+      "adlo/frontend/src/httpBridge.ts",
+      "adlo/frontend/src/mock/mock-update.ts",
+      "adlo/frontend/src/tauri-bridge/tauri-update.ts",
+    ]);
+  });
+
+  it("passes when all mapped impls are touched", () => {
+    const d = [
+      diff(
+        "adlo/frontend/src/shared/ipc/update.ts",
+        "@@ -40,1 +40,1 @@ export interface UpdateBridge {",
+        "-  check: () => Promise<IpcResult<AppUpdateCheckResult>>;",
+        "+  check: (language: AppUpdateNotesLanguage) => Promise<IpcResult<AppUpdateCheckResult>>;",
+      ),
+      diff("adlo/frontend/src/httpBridge.ts", "@@ -1,1 +1,1 @@", "-old", "+new"),
+      diff("adlo/frontend/src/mock/mock-update.ts", "@@ -1,1 +1,1 @@", "-old", "+new"),
+      diff("adlo/frontend/src/tauri-bridge/tauri-update.ts", "@@ -1,1 +1,1 @@", "-old", "+new"),
+    ].join("\n");
+    assert.deepEqual(checkBridgeParityDiff(d), []);
+  });
+
+  it("ignores non-bridge files", () => {
+    const d = diff(
+      "adlo/frontend/src/app/stores/slices/appUpdateSlice.ts",
+      "@@ -1,1 +1,1 @@",
+      "-  check: () => foo(),",
+      "+  check: (x: string) => foo(x),",
+    );
+    assert.deepEqual(checkBridgeParityDiff(d), []);
+  });
+
+  it("ignores digital-life.ts aggregator", () => {
+    const d = diff(
+      "adlo/frontend/src/shared/ipc/digital-life.ts",
+      "@@ -1,1 +1,1 @@ export interface DigitalLifeBridge {",
+      "-  subscribeModelStream: () => void;",
+      "+  subscribeModelStream: (x: string) => void;",
+    );
+    assert.deepEqual(checkBridgeParityDiff(d), []);
+  });
+
+  it("ignores comment-only changes", () => {
+    const d = diff(
+      "adlo/frontend/src/shared/ipc/update.ts",
+      "@@ -40,1 +40,1 @@ export interface UpdateBridge {",
+      "-  // check: () => void;",
+      "+  // check: (x: string) => void;",
+    );
+    assert.deepEqual(scanBridgeSignatureChanges(d), []);
+  });
+
+  it("reports which domain changed", () => {
+    const d = diff(
+      "adlo/frontend/src/shared/ipc/window.ts",
+      "@@ -10,1 +10,1 @@ export interface WindowBridge {",
+      "-  setTitle: (title: string) => Promise<IpcResult<void>>;",
+      "+  setTitle: (title: string, subtitle?: string) => Promise<IpcResult<void>>;",
+    );
+    const violations = checkBridgeParityDiff(d);
+    assert.ok(violations.length > 0);
+    assert.ok(violations.every((v) => v.stem === "window"));
+    assert.ok(violations.some((v) => v.missingImpl.endsWith("mock/mock-window.ts")));
+  });
+});

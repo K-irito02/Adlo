@@ -292,6 +292,10 @@ run('typecheck (dev tooling)', 'npx tsc --noEmit -p dev/tsconfig.json');
 // 与 pre-commit 同一棘轮，提前到日常门禁：store 测试新增 `as any` 不再等到
 // 最后一次提交才暴露（2026-11-15 R2 实测 22 处）。
 run('store cast ratchet', `node ../scripts/check-no-new-any.mjs --base ${quote(base)}`);
+run(
+  'bridge parity (changed files only)',
+  `node ../scripts/check-bridge-parity.mjs --base ${quote(base)}`,
+);
 
 // 秒级检查先跑（i18n / 注释断言 / 术语表 / 文档），失败即停：这些检查放在 Rust 与
 // vitest 之后时，一处措辞错误会让整条门禁重跑一遍（2026-11-21 retro 实测多花约 5 分钟）。

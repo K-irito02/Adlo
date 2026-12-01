@@ -86,7 +86,7 @@ if (isTauri) { /* has code */ } else { /* nothing */ }
 | `preview-bridge/index.ts` | **必须在 spread 之后显式 override 为 `http.<domain>.<method>`**。不能放进 `preferHttpWhenReachable` 的 `syncReturnMethods`（那是 fallback-first：会返回 mock 的桩值），否则预览模式下静默拿到空值（如 URL 恒为 `''`，图片渲染成占位图标） |
 | `mock/*` | 返回空实现/桩值（`''`、`() => {}`） |
 
-> 新增同步方法时，若忘记 preview-bridge 的 override，类型检查与测试都不会报错 —— 必须在 Code Review 中按名核对。
+> 新增同步方法时，若忘记 preview-bridge 的 override，类型检查与测试都不会报错 —— 必须在 Code Review 中按名核对。`adlo/scripts/check-bridge-parity.mjs` 会在 diff-ratchet 模式下检查共享 IPC Bridge 接口方法签名变更是否同步触达四端实现（pre-commit / check:changed / check:repo）。
 
 ## 桌面壳独有域（`supported` 回落）
 

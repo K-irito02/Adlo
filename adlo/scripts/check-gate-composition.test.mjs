@@ -12,7 +12,12 @@ test("comment claims and fast checks run before the slow legs in check:changed",
   // 2026-11-21 retro：措辞类失败必须排在 Rust / vitest 之前，避免整条门禁重跑。
   const rustLeg = text.indexOf("run('rust (affected crates)'");
   assert.ok(rustLeg > 0, "rust leg must be identifiable in check:changed");
-  for (const fast of ["check-comment-claims.mjs", "check-i18n-coverage.ts", "check-glossary.ts"]) {
+  for (const fast of [
+    "check-comment-claims.mjs",
+    "check-i18n-coverage.ts",
+    "check-glossary.ts",
+    "check-bridge-parity.mjs",
+  ]) {
     const fastAt = text.indexOf(fast);
     assert.ok(fastAt > 0, `${fast} must be wired into check:changed`);
     assert.ok(fastAt < rustLeg, `${fast} must run before the Rust leg (fast checks first)`);
@@ -80,6 +85,19 @@ test("bilingual README parity is wired into repo, changed and pre-commit gates",
   assert.match(hook, /check:readme-parity/);
 });
 
+test("bridge parity ratchet is wired into repo, changed and pre-commit gates", () => {
+  // 2026-12-01 retro：UpdateBridge.check(language) 四端签名漂移，TS 少参兼容未拦住。
+  assert.equal(pkg.scripts["check:bridge-parity"], "node ./scripts/check-bridge-parity.mjs");
+  assert.match(pkg.scripts["check:repo"], /check:bridge-parity/);
+  const changedGate = readFileSync(
+    new URL("../frontend/scripts/check-changed.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(changedGate, /check-bridge-parity\.mjs/);
+  const hook = readFileSync(new URL("../../.husky/pre-commit", import.meta.url), "utf8");
+  assert.match(hook, /check-bridge-parity/);
+});
+
 test("check:all and pre-push share the repo-level gate (check:repo)", () => {
   // 曾经的缝隙：check:all 不含 scripts:format:check / e2e:typecheck，合并门禁全绿后
   // 仍会在 pre-push 被拦下。两处必须引用同一个聚合脚本，否则组合会再次漂移。
@@ -88,6 +106,7 @@ test("check:all and pre-push share the repo-level gate (check:repo)", () => {
   for (const gate of [
     "check:css-globals",
     "check:css-vars",
+    "check:bridge-parity",
     "test:scripts",
     "scripts:format:check",
     "e2e:typecheck",
