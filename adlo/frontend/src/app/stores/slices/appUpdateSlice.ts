@@ -1,6 +1,7 @@
 import type { AppUpdateProgress } from '../../../shared/ipc/update';
 import type { StoreState } from '../StoreState';
 import { persistField } from '../persisted/apply';
+import { resolveAppLanguage } from '../../i18n/resolveLanguage';
 
 export type AppUpdateStatus =
   | 'idle'
@@ -97,7 +98,10 @@ export const createAppUpdateSlice = (
     const downloadedVersion = status === 'downloaded' ? get().appUpdateVersion : null;
 
     set({ appUpdateStatus: 'checking', appUpdateError: null });
-    const result = await update.check();
+    // 说明按界面语言只取一段：中文取 `## English` 之前，英文取其之后。
+    const notesLanguage =
+      resolveAppLanguage(get().appInfo?.config?.language) === 'en-US' ? 'en' : 'zh';
+    const result = await update.check(notesLanguage);
     const checkedAt = Date.now();
     const persisted = { ...get().appUpdatePersisted, lastCheckedAt: checkedAt };
 

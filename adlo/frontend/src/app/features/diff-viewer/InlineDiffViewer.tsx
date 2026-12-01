@@ -164,7 +164,9 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
       unifiedMergeView({
         original,
         highlightChanges: !isHeavy && !isDegraded,
-        gutter: !isHeavy,
+        // 关闭「行号」时整条装订线（行号 / 折叠 / merge 变更条）都要消失，
+        // merge gutter 是构造期选项，不能只靠 CSS 兜底。
+        gutter: !isHeavy && lineNumbersEnabled,
         mergeControls: isHeavy && readOnly ? false : true,
         syntaxHighlightDeletions: !isHeavy,
         collapseUnchanged: collapseUnchanged ? COLLAPSE_UNCHANGED_CONFIG : undefined,

@@ -84,7 +84,7 @@ fn main() {
             // 剪贴板/系统监控全走 adl-server HTTP（adl-server 的 init_server_state 已启动
             // 唯一剪贴板监听并写 data.db；桌面/浏览器前端均读 data.db），桌面壳不注入
             // Managed 剪贴板/系统监控 state，也不启动重复监听。
-            setup::start_background_tasks(&app_state);
+            setup::start_background_tasks(&app.handle().clone(), &app_state);
             app.manage(app_state);
             app.manage(commands::update::UpdateState::default());
             Ok(())

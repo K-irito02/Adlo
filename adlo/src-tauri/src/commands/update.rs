@@ -34,7 +34,7 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 /// 安装包下载的整体超时：CDN 半挂（连上但不发数据）时不能无限停在某个百分比。
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(900);
 /// 卡片里展示的更新说明上限（字符）。卡片自己用两行截断 + 展开滚动消化长文案。
-const NOTES_MAX_CHARS: usize = 4000;
+const NOTES_MAX_CHARS: usize = 8000;
 /// 进度事件的最小间隔字节数。
 const PROGRESS_EMIT_STEP: u64 = 512 * 1024;
 
@@ -58,7 +58,7 @@ pub struct UpdateCheck {
     pub current_version: String,
     pub available: bool,
     pub version: Option<String>,
-    /// 已裁剪为纯文本首段（卡片不渲染 Markdown）。
+    /// 已按界面语言整理成纯文本（保留段落换行，卡片不渲染 Markdown）。
     pub notes: Option<String>,
     /// 插件给出的时间字符串（不保证 RFC 3339）；前端目前不渲染。
     pub published_at: Option<String>,
@@ -68,7 +68,7 @@ pub struct UpdateCheck {
 }
 
 #[tauri::command]
-pub async fn app_update_check(app: AppHandle) -> IpcResult<UpdateCheck> {
+pub async fn app_update_check(app: AppHandle, language: String) -> IpcResult<UpdateCheck> {
     let current_version = app.package_info().version.to_string();
     // 未发布阶段的开发构建没有可用的 `latest.json`：插件会对两个源各打一条 ERROR，
     // 把普通 dev 启动日志染红。开发构建直接返回「无更新」，发布构建保持真实检查。
@@ -93,7 +93,7 @@ pub async fn app_update_check(app: AppHandle) -> IpcResult<UpdateCheck> {
                 .update
                 .body
                 .as_deref()
-                .map(|body| summarize_notes(body, NOTES_MAX_CHARS))
+                .map(|body| summarize_notes(body, &language, NOTES_MAX_CHARS))
                 .filter(|notes| !notes.is_empty()),
             published_at: found.update.date.as_ref().map(|date| date.to_string()),
             source: Some(found.source.to_string()),

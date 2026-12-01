@@ -193,16 +193,17 @@ fn log_settings_delta(
     }
 }
 
-/// Start background tasks for the system shell: hot-reload `config.json` into
-/// the shell's in-memory config (used by the kept app commands). The in-process
-/// SSE server and durable-session recovery now live in the adl-server process —
-/// this shell no longer runs them.
-pub fn start_background_tasks(state: &AppState) {
+/// Start background tasks for the system shell.
+pub fn start_background_tasks(app: &tauri::AppHandle, state: &AppState) {
     let config_dir = state.storage.paths().config_dir.clone();
     let config_arc = state.config.clone();
     let log_manager = state.log_manager.clone();
     let log_overrides = state.log_overrides;
     let page_meta_svc = state.browser_manager.page_meta_service().clone();
+
+    let app_handle_for_poller = app.clone();
+    let ad_server = state.ad_server.clone();
+    let storage_root = state.storage.paths().root.clone();
 
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("failed to create background tokio runtime");
@@ -213,6 +214,59 @@ pub fn start_background_tasks(state: &AppState) {
             tokio::spawn(async move {
                 if let Err(e) = page_meta_svc.preload().await {
                     tracing::warn!(error = %e, "site-meta-cache preload failed");
+                }
+            });
+
+            // 方案 A：监听 live exe 变化（官方 /update 覆盖），触发对账并通知前端。
+            tokio::spawn(async move {
+                use tauri::Emitter;
+                let live_exe = if cfg!(windows) {
+                    storage_root
+                        .join("harnesses")
+                        .join("opencode")
+                        .join("managed")
+                        .join("update-home")
+                        .join(".opencode")
+                        .join("bin")
+                        .join("opencode.exe")
+                } else {
+                    storage_root
+                        .join("harnesses")
+                        .join("opencode")
+                        .join("managed")
+                        .join("update-home")
+                        .join(".opencode")
+                        .join("bin")
+                        .join("opencode")
+                };
+                let mut last_fingerprint: Option<(u64, std::time::SystemTime)> = None;
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                    let fingerprint = std::fs::metadata(&live_exe)
+                        .ok()
+                        .and_then(|m| Some((m.len(), m.modified().ok()?)));
+                    if fingerprint == last_fingerprint {
+                        continue;
+                    }
+                    let had_baseline = last_fingerprint.is_some();
+                    last_fingerprint = fingerprint;
+                    // 首次观测只建基线；文件消失不触发；真正变化时对账并通知。
+                    if !had_baseline || fingerprint.is_none() {
+                        continue;
+                    }
+                    if let Some(base_url) = ad_server.base_url() {
+                        let url = format!("{base_url}/opencode/get-version-status");
+                        let client = reqwest::Client::builder()
+                            .timeout(std::time::Duration::from_secs(8))
+                            .build();
+                        if let Ok(client) = client {
+                            let _ = client.post(&url).json(&serde_json::json!({})).send().await;
+                        }
+                    }
+                    let _ = app_handle_for_poller.emit(
+                        "digital-life://opencode-version-changed",
+                        serde_json::json!({}),
+                    );
                 }
             });
             // ConfigWatcher hot-reloads config.json into the shell config.

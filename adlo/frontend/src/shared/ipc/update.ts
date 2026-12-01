@@ -1,12 +1,21 @@
 import type { IpcResult } from '@adlo/kernel';
 
+/**
+ * 更新说明按界面语言取段：
+ * - `'zh'`：取 `## English`（或 `## 英文`）之前的中文部分；
+ * - `'en'`：取该标题之后的英文部分。
+ *
+ * 说明里没有英文分区时，两种语言都退回全文（旧版本说明只有一种语言）。
+ */
+export type AppUpdateNotesLanguage = 'zh' | 'en';
+
 /** `app_update_check` 的返回载荷（Rust 侧 `UpdateCheck`，camelCase）。 */
 export interface AppUpdateCheckResult {
   /** 当前安装版本，取自壳层 `package_info`，与「关于」页同源。 */
   currentVersion: string;
   available: boolean;
   version: string | null;
-  /** 已裁剪为纯文本首段；卡片不渲染 Markdown。 */
+  /** 已按界面语言整理成纯文本（保留段落换行）；卡片不渲染 Markdown。 */
   notes: string | null;
   publishedAt: string | null;
   /** 命中的更新源 URL。 */
@@ -30,7 +39,7 @@ export interface AppUpdateProgress {
 export interface UpdateBridge {
   readonly supported: boolean;
   /** @command app_update_check */
-  check: () => Promise<IpcResult<AppUpdateCheckResult>>;
+  check: (language: AppUpdateNotesLanguage) => Promise<IpcResult<AppUpdateCheckResult>>;
   /** 只下载、不安装；结果留在壳层内存里等用户点安装（ADR-0027）。 @command app_update_download */
   download: () => Promise<IpcResult<void>>;
   /** 安装已下载的更新；Windows 上会关闭应用并自动重启。 @command app_update_install */

@@ -197,7 +197,8 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
       b: { doc: modified, extensions: bExts },
       parent: containerRef.current,
       collapseUnchanged: collapseUnchanged ? COLLAPSE_UNCHANGED_CONFIG : undefined,
-      gutter: !isHeavy,
+      // 关闭「行号」时 merge 变更条 gutter 也必须一并消失（见 cm-overrides.css 同名注释）。
+      gutter: !isHeavy && lineNumbersEnabled,
       highlightChanges: !isHeavy && !isDegraded,
     });
 
@@ -243,6 +244,8 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
     // （重型↔普通切换必须重建 MergeView，否则新旧选项混用）。
     isHeavy,
     isDegraded,
+    // merge gutter 是构造期选项：行号开关切换必须重建 MergeView。
+    lineNumbersEnabled,
   ]);
 
   useEffect(() => {
