@@ -60,6 +60,7 @@ export class TerminalXtermPool {
    * acquire 时一次性写入，避免丢首屏输出。单条有上限；条目在 release/dropPending 时清理。 */
   private pendingOutput = new Map<string, string>();
   private static MAX_PENDING_OUTPUT = 256 * 1024;
+  private static MAX_PENDING_WRITE_BYTES = 256 * 1024;
 
   /**
    * 记录会话出生尺寸（PTY 创建后、XtermTerminal 挂载前调用，挂载时 acquire 消费）。
@@ -136,6 +137,31 @@ export class TerminalXtermPool {
     return null;
   }
 
+  private flushWriteBufferSync(sessionId: string): number {
+    this.writeFlushScheduled.delete(sessionId);
+    const pending = this.writeBuffers.get(sessionId);
+    if (!pending || pending.length === 0) {
+      return 0;
+    }
+    this.writeBuffers.delete(sessionId);
+    const entry = this.get(sessionId);
+    if (!entry) {
+      return 0;
+    }
+    const joined = pending.join('');
+    try {
+      entry.terminal.write(joined);
+    } catch (error) {
+      termDebug('output.flush-sync-error', {
+        sessionId,
+        bytes: joined.length,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return 0;
+    }
+    return joined.length;
+  }
+
   private enqueueWrite(sessionId: string, data: string): void {
     const existing = this.get(sessionId);
     if (!existing) {
@@ -147,8 +173,23 @@ export class TerminalXtermPool {
       return;
     }
     const chunks = this.writeBuffers.get(sessionId) ?? [];
-    chunks.push(data);
-    this.writeBuffers.set(sessionId, chunks);
+    const bufferedBytes = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    if (
+      bufferedBytes > 0 &&
+      bufferedBytes + data.length > TerminalXtermPool.MAX_PENDING_WRITE_BYTES
+    ) {
+      const flushed = this.flushWriteBufferSync(sessionId);
+      if (flushed > 0) {
+        termDebug('output.flush-cap', {
+          sessionId,
+          flushedBytes: flushed,
+          incomingBytes: data.length,
+        });
+      }
+    }
+    const nextChunks = this.writeBuffers.get(sessionId) ?? [];
+    nextChunks.push(data);
+    this.writeBuffers.set(sessionId, nextChunks);
     if (this.writeFlushScheduled.has(sessionId)) {
       return;
     }
@@ -225,8 +266,7 @@ export class TerminalXtermPool {
       this.writeFlushScheduled.delete(fromSessionId);
       return false;
     }
-    this.writeBuffers.delete(fromSessionId);
-    this.writeFlushScheduled.delete(fromSessionId);
+    this.flushWriteBufferSync(fromSessionId);
     this.pool.delete(fromSessionId);
     entry.sessionId = toSessionId;
     this.pool.set(toSessionId, entry);
