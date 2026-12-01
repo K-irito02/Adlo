@@ -39,6 +39,8 @@ pnpm --dir frontend run check:changed
 
 - 仓库根：以主代理在提示词里给出的工作树为准。
 - 快照目录：`.review-diffs/`；本轮清单：`manifest-rev<N>.md`（由 `review-snapshot.mjs` 生成）。快照会临时 `git add -N` 未跟踪文件，并在退出时恢复索引；若手工生成快照，提交前自行 `git reset -- <untracked>`，否则 `lint-staged` 会拒绝 intent-to-add。
+  - **目录消失降级**：若 `.review-diffs/` 在生成后消失（观察到的环境清理/同步现象），不要重复生成覆盖证据；改用 `node adlo/scripts/review-snapshot.mjs --rev <N> --out "$env:TEMP\opencode\review-diffs-rev<N>"` 生成稳定快照，报告也写入同一目录，并在 `check-review-gate` / `archive-review-reports` 传 `--dir <该目录>`。在进度文件记录实际快照目录与现象。
+  - **gitignored 读取**：`read`/`grep` 可能受 `.gitignore` 影响漏读快照/报告；定位用 `Get-ChildItem -LiteralPath <dir> -Force`，读取用 `pnpm --dir adlo run log:tail -- --file <abs> --tail <n>`（UTF-8 安全）。
 - 快照文件命名：仓库相对路径中的 `/` 和 `.` 换成 `_`，后缀 `-rev<N>.diff`。
 - **只看本轮 rev**，不要复用旧快照、不要看增量 diff。
 - 子代理禁止运行 `git diff/log/show`，禁止修改源码/配置；只允许写自己的报告文件。
@@ -91,6 +93,7 @@ pnpm --dir frontend run check:changed
 - **依赖既有行为**：若本轮实现依赖某条既有行为，而上游 ADR 对该行为有明文决定，必须核对该 ADR 与代码是否一致（不限于本轮 diff 行）。
 - **跨 IPC 错误哨兵**：Tauri 命令 `Err(CommandError)` 经 `AppError` 的 Display 会带前缀（如 `Internal error: downloads_active`），且 `invoke` reject 的是普通对象而非 `Error`。消费者用 `===` 比对裸哨兵在真实链路永不命中：必须从 plain-object rejection 显式取 `.message` 并用 `includes` 匹配；仅当前端自己生成的 message（如 `REFRESH_FAILED`）可用严格相等。
 - **复用记录开新一轮**：DB 记录被 reset 复用为新一次尝试时，所有被下游当作查找键的字段（url / file_path / tab id 等）必须一并刷新，否则按旧键查找的完成事件、原生 operation 与缓存会失配。
+- **跨域 iframe / DevTools 隔离**：凡为规避 React DevTools 遍历跨域/opaque-origin iframe `contentWindow` 而改用 closed shadow DOM host，回归测试必须断言 host 存在、`shadowRoot ?? __adlShadowRoot` 内含目标 iframe、light DOM 无直系 iframe（`querySelector('.host iframe') === null`）；删除 shadow 包装后测试必须变红。参考 `docs/knowledge-base/browser/webview-embed/safe-iframe-shadow-dom-fix-2026-06-17.md`。
 
 ### 4.1 异步状态变更专项（R1 必查）
 

@@ -41,3 +41,4 @@ Shadow DOM 是**浏览器原生的 DOM 隔离边界**：
 - **CSS 作用域隔离**：影子 DOM 内的样式与主文档完全隔离，需要在影子树内自行定义样式或使用内联样式
 - **容器 `<div>` 必须接收 `className`**：即使 iframe 在影子树内，容器的尺寸和定位仍依赖主文档 CSS
 - **不要与 Angular/React/Vue 框架的 DOM 遍历机制硬碰硬**——用浏览器的原生隔离 API（Shadow DOM）从根源阻止访问
+- **回归测试必须锁结构**：凡以 closed shadow DOM 隔离跨域/opaque-origin iframe 规避 DevTools 遍历，测试要断言 host 存在、`shadowRoot ?? __adlShadowRoot` 内含目标 iframe、light DOM 无直系 iframe；仅按 class/srcdoc 断言 host 会漏掉“退回直系 iframe”的回归

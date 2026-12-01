@@ -250,6 +250,7 @@ P3 自动化通过后必须停下，按 §2.2 用 grilling 轮次报告验证结
    - **临时文件守卫：** 未跟踪的纯数字名 / `.tmp/.log/.out/.bak` 会被拒绝；临时脚本 / 输出放 `$env:TEMP` 或 `.review-diffs/tmp/`；确需纳入用 `--allow-untracked`。
    - **绝对断言门控：** 新增注释含「必然 / 永远 / always / never…」会生成 `claims-rev<N>.md` + `claims-ack-rev<N>.md`；逐条标 `[x]` 并写证据 / 降级措辞后脚本才放行。`--allow-claims` 只在每条断言都已由代码 / 测试证明时使用。
 3. 子代理只读快照；终端 `git diff` 由主代理执行。每轮修复后 rev 递增**全量重生成**，复审看最新完整 diff（不看增量、不复用旧快照）。派发时给 `manifest-rev<N>.md` 路径。
+   - **目录消失降级：** 若 `.review-diffs/` 生成后消失（观察到的环境清理/同步现象），不要重复生成覆盖证据；改用 `--out "$env:TEMP\opencode\review-diffs-rev<N>"` 生成稳定快照，报告同目录，`check-review-gate` / `archive-review-reports` 传 `--dir <该目录>`，并在进度文件记录实际目录与现象。
 
 **派发前自检（判断项）：**
 
