@@ -203,7 +203,7 @@ function main() {
   } catch (error) {
     console.error(`[review-gate] ${String(error)}`);
     console.error(
-      "usage: node scripts/check-review-gate.mjs --phase r1|r2|exit [--dir .review-diffs] [--progress <file>]",
+      "usage: node scripts/check-review-gate.mjs --phase r1|r2|exit|p6 [--dir .review-diffs] [--progress <file>]",
     );
     process.exit(1);
   }
@@ -264,7 +264,7 @@ function main() {
         console.error(`  missing from archive: ${name}`);
       }
       console.error(
-        "  hint: node adlo/scripts/archive-review-reports.mjs --progress <progress.md>",
+        "  hint: node adlo/scripts/archive-review-reports.mjs --progress <progress.md> --cleanup",
       );
       process.exit(1);
     }

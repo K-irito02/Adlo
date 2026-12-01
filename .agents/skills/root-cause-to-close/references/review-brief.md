@@ -103,6 +103,13 @@ pnpm --dir frontend run check:changed
 - 失败是否只中止目标操作，而不是全局阻塞所有文件/入口。
 - **一次性初始化守卫**（`initializedRef` 等）：是否按领域键（workspace / chart / tab）作用域化，或能证明 effect 自身收敛（写入后判据立即为假）；全局布尔守卫会把「第一次不巧」固化成永久缺省（2026-11-26 实证：默认时间范围只写首个 workspace，三个图表的时间范围控件消失）。
 
+### 4.2 Session-keyed 容器生命周期专项（R1 必查）
+
+凡 diff 新增或修改按 session/key 分桶的 `Map`/`Set`/buffer/timer，逐条核对：
+
+- create/acquire、rekey/rename、release/detach、drop/dispose、miss/error、teardown 路径是否都清理或转移该 key 的状态；新增容器必须与同文件既有容器（如 `pendingOutput`、`writeBuffers`）保持同等生命周期覆盖。
+- 异步 flush buffer（rAF/microtask/timer）必须有上限与明确溢出策略；rekey 前同步落地或安全转移待 flush 数据，避免旧 key 回调 no-op 导致静默丢失。
+
 ## 5. 每轮必查的强制项（R1/R2 通用）
 
 - **注释与实现漂移**：diff 里每个被改动函数/组件，其相邻注释都要与最终行为对照；注释承诺得比实现多，按需修复项处理（不是风格问题）。

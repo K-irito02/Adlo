@@ -359,8 +359,7 @@ UI 引入可复用模式或修正规范时，提取标准并更新 `docs/design-
 - [ ] `debug-logs*.txt`、`debug-logs-browser*.txt`、`adl-server-logs*.txt` 运行残留。
 - [ ] 根 `test-artifacts/` 超 3 天临时文件。
 - [ ] `grep` 确认 `[DBG-` 诊断前缀清零；有残留先删。
-- [ ] 运行 `node adlo/scripts/archive-review-reports.mjs --progress <progress.md>` 把最后一轮 `*-report.md` 归档到 `docs/root-cause-to-close/YYYY-MM/reviews/<progress-stem>/`（只归档报告，不归档 diff；同名覆盖，只留最终轮）；再跑 `node adlo/scripts/check-review-gate.mjs --phase p6 --progress <progress.md>` 校验归档完整（缺失即退出 1）。
-- [ ] 删除 `.review-diffs/` 全部快照。
+- [ ] 运行 `node adlo/scripts/archive-review-reports.mjs --progress <progress.md> --cleanup`：归档最后一轮 `*-report.md` → 校验报告格式 → 校验 P6 归档门 → 删除 `.review-diffs/`。禁止把拷贝与 `Remove-Item .review-diffs` 链在同一 shell 命令里；若不用 `--cleanup`，必须先手动跑 `node adlo/scripts/check-review-gate.mjs --phase p6 --progress <progress.md>` 通过后再删快照。
 - [ ] 用过 `playwright-cli`：`close-all` 关闭残留会话，删除仓库内 `.playwright-cli/` 与测试截图；Temp 产物整批删除。
 
 **边界：** 上述「本技能自有临时产物」才属预授权；`.run-logs/`、`diagnostic-logs/`、发布态 `<数据根>/logs/` 及被跟踪文件需另行询问。删除未提交源码 / 他人改动 / 被跟踪文件、或 `cargo clean` 等破坏性操作前，必须先问用户。

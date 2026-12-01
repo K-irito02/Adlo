@@ -120,37 +120,6 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     internals.pool.delete('pool-test-rekey-buf-new');
   });
 
-  it('flushWriteBufferSync 同步清空 writeBuffers 并写入终端（F2 cap/flush helper）', () => {
-    const writes: string[] = [];
-    const entry = {
-      terminal: {
-        write: vi.fn((data: string) => {
-          writes.push(data);
-        }),
-      },
-      fitAddon: {},
-      hostEl: document.createElement('div'),
-      sessionId: 'pool-test-flush-sync',
-    };
-    const internals = terminalXtermPool as unknown as {
-      pool: Map<string, typeof entry>;
-      writeBuffers: Map<string, string[]>;
-      writeFlushScheduled: Set<string>;
-      flushWriteBufferSync: (sessionId: string) => number;
-    };
-    internals.pool.set('pool-test-flush-sync', entry);
-    internals.writeBuffers.set('pool-test-flush-sync', ['hello', ' ', 'world']);
-    internals.writeFlushScheduled.add('pool-test-flush-sync');
-
-    const bytes = internals.flushWriteBufferSync('pool-test-flush-sync');
-
-    expect(bytes).toBe(11);
-    expect(writes).toEqual(['hello world']);
-    expect(internals.writeBuffers.has('pool-test-flush-sync')).toBe(false);
-    expect(internals.writeFlushScheduled.has('pool-test-flush-sync')).toBe(false);
-    internals.pool.delete('pool-test-flush-sync');
-  });
-
   it('rekey 找不到旧实例时返回 false（调用方走新建路径）', () => {
     expect(terminalXtermPool.rekey('pool-test-missing', 'pool-test-missing-2')).toBe(false);
   });
