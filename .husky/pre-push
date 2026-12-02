@@ -19,6 +19,25 @@ on_exit() {
 }
 trap on_exit EXIT
 
+# 纯 tag 推送（发版打 tag）不必重跑代码门禁：tag 指向的提交在推分支时已经过门禁，
+# 且 release:publish 另外校验 tag == HEAD。git 通过 stdin 传四元组：
+#   <local ref> <local sha> <remote ref> <remote sha>
+# 只有 tag 推送时才跳过：上面统计到的每个 remote ref 逐个匹配 refs/tags/* 才成立；
+# 没读到任何 ref（手工调用钩子）按全量处理。
+REFS=0
+TAG_ONLY=1
+while read -r local_ref local_sha remote_ref remote_sha; do
+  REFS=$((REFS + 1))
+  case "$remote_ref" in
+    refs/tags/*) ;;
+    *) TAG_ONLY=0 ;;
+  esac
+done
+if [ "$REFS" -gt 0 ] && [ "$TAG_ONLY" -eq 1 ]; then
+  echo "[pre-push] tag-only push: commit already gated, skipping code gates"
+  exit 0
+fi
+
 # Dev tooling syntax (scripts sit outside eslint/tsc scope).
 STEP="dev tooling syntax"
 ( cd "$ROOT/adlo" && for f in scripts/*.mjs; do node --check "$f"; done )

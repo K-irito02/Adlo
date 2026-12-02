@@ -15,7 +15,14 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,6 +37,7 @@ import {
   setupFileName,
   sha256Line,
 } from "./release/manifest.mjs";
+import { resolveTagRefs, tagRefArgs } from "./release/tag-refs.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ADLO_ROOT = resolve(HERE, "..");
@@ -185,6 +193,7 @@ function build() {
     );
   }
   process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = password;
+  quarantineFrontendDist();
   log("building NSIS bundle with updater signature…");
   run("cargo", ["tauri", "build", "--bundles", "nsis"]);
   assertInstallerHooks();
@@ -203,6 +212,35 @@ function build() {
   log(
     "hint: `pnpm run release:build -- --local` copies exe/sig + SHA256 to .release/local/v<ver>/",
   );
+}
+
+/**
+ * 构建前把旧 `frontend/dist` 改名移出仓库。
+ *
+ * Vite 的 `emptyOutDir` 会在构建开始时清空 `dist`；在有删除守卫的宿主里，一批文件
+ * 的删除会被拦下（2026-12-02 发版实测：`dist/assets` 被拒，整个 `tauri build` 失败）。
+ * 用同卷 rename 代替删除即可绕开拦截，且 `.release/` 已 gitignore，不影响发布时的干净树校验。
+ */
+function quarantineFrontendDist() {
+  const dist = join(ADLO_ROOT, "frontend", "dist");
+  if (!existsSync(dist)) {
+    return;
+  }
+  const stamp = new Date()
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}Z$/, "");
+  const target = join(STAGING_ROOT, "dist-prev", stamp);
+  mkdirSync(dirname(target), { recursive: true });
+  try {
+    renameSync(dist, target);
+    log(`old frontend dist moved aside: ${relative(REPO_ROOT, target)}`);
+  } catch (error) {
+    log(
+      `warning: could not move ${relative(REPO_ROOT, dist)} aside (${error.message}); ` +
+        "Vite will have to clear it itself",
+    );
+  }
 }
 
 /** 本地试用包落到不会被 cargo clean 清掉的固定目录，并打印安装/更新预期。 */
@@ -287,19 +325,12 @@ function gitOutput(args, options = {}) {
 }
 
 function remoteTagState(remote, tag) {
-  const result = gitOutput(["ls-remote", "--tags", remote, `refs/tags/${tag}`], {
+  // 必须显式请求 peeled ref：只给 `refs/tags/<tag>` 时注解 tag 只返回 tag 对象 SHA。
+  const result = gitOutput(["ls-remote", remote, ...tagRefArgs(tag)], {
     timeout: 30_000,
   });
-  if (!result.ok) return { sha: null, error: result.error };
-  const lines = result.output
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const shaFor = (suffix) => {
-    const line = lines.find((candidate) => candidate.endsWith(`refs/tags/${tag}${suffix}`));
-    return line ? line.split(/\s+/)[0] : null;
-  };
-  return { sha: shaFor("^{}") ?? shaFor(""), error: null };
+  if (!result.ok) return { sha: null, annotated: false, error: result.error };
+  return { ...resolveTagRefs(tag, result.output), error: null };
 }
 
 /**

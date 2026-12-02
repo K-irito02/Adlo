@@ -32,15 +32,40 @@ test("push:both pushes both remotes and verifies the resulting SHAs", () => {
   assert.match(text, /ls-remote/);
 });
 
-test("check:all includes the full frontend gate (static + tests)", () => {
-  assert.match(pkg.scripts["check:all"], /frontend:check:full/);
+test("check:all delegates to the step table that also drives --from resumes", async () => {
+  // 2026-12-02 发版：`&&` 链在 clippy 后被中断只能整条重跑，改为可续跑的步骤表。
+  assert.equal(pkg.scripts["check:all"], "node ./scripts/check-all.mjs");
   assert.equal(pkg.scripts["frontend:check:full"], "pnpm --dir frontend run check:full");
+  const { STEPS } = await import("./check-all.mjs");
+  assert.equal(STEPS.at(-1), "frontend:check:full");
+  for (const gate of [
+    "check:repo",
+    "cargo:fmt:check",
+    "cargo:clippy",
+    "cargo:check",
+    "cargo:test",
+    "frontend:check:full",
+  ]) {
+    assert.ok(STEPS.includes(gate), `check:all must run ${gate}`);
+  }
 });
 
-test("check:all still runs the cargo gates", () => {
+test("check:all still runs the cargo gates", async () => {
+  const { STEPS } = await import("./check-all.mjs");
   for (const gate of ["cargo:fmt:check", "cargo:clippy", "cargo:check", "cargo:test"]) {
-    assert.match(pkg.scripts["check:all"], new RegExp(gate));
+    assert.ok(STEPS.includes(gate), `check:all must run ${gate}`);
   }
+});
+
+test("pre-push skips code gates for tag-only pushes", () => {
+  // 2026-12-02 发版：发版打 tag 触发的 pre-push 重复跑了整条 check:repo（每次约 5 分钟），
+  // 且同一命令里连推两次时第二次偶发失败。tag 指向的提交在推分支时已过门禁。
+  const hook = readFileSync(new URL("../../.husky/pre-push", import.meta.url), "utf8");
+  assert.match(hook, /read -r local_ref local_sha remote_ref remote_sha/);
+  assert.match(hook, /refs\/tags\/\*/);
+  assert.match(hook, /TAG_ONLY/);
+  // 本用例同时确认门禁本体仍在：钩子照样调用 check:repo。
+  assert.match(hook, /pnpm run check:repo/);
 });
 
 test("daily check:changed wires affected Rust tests and accepts --base", () => {
@@ -98,7 +123,7 @@ test("bridge parity ratchet is wired into repo, changed and pre-commit gates", (
   assert.match(hook, /check-bridge-parity/);
 });
 
-test("check:all and pre-push share the repo-level gate (check:repo)", () => {
+test("check:all and pre-push share the repo-level gate (check:repo)", async () => {
   // 曾经的缝隙：check:all 不含 scripts:format:check / e2e:typecheck，合并门禁全绿后
   // 仍会在 pre-push 被拦下。两处必须引用同一个聚合脚本，否则组合会再次漂移。
   const repo = pkg.scripts["check:repo"];
@@ -113,7 +138,8 @@ test("check:all and pre-push share the repo-level gate (check:repo)", () => {
   ]) {
     assert.match(repo, new RegExp(gate));
   }
-  assert.match(pkg.scripts["check:all"], /check:repo/);
+  const { STEPS } = await import("./check-all.mjs");
+  assert.ok(STEPS.includes("check:repo"), "check:all must run the shared repo gate");
 
   const hook = readFileSync(new URL("../../.husky/pre-push", import.meta.url), "utf8");
   assert.match(hook, /pnpm run check:repo/);
