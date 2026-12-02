@@ -364,10 +364,12 @@ const fail = (message: string) => Promise.resolve({ ok: false as const, error: {
 export const mockOpencode: OpencodeBridge = {
   getVersionTask: () => ok<DshVersionTaskResult>({ task: null }),
   cancelVersionTask: () => ok(true),
-  getVersionStatus: async () => {
-    const live = await fetchLiveCatalog();
-    if (live) {
-      syncLiveStatus(live);
+  getVersionStatus: async (options?: { localOnly?: boolean }) => {
+    if (!options?.localOnly) {
+      const live = await fetchLiveCatalog();
+      if (live) {
+        syncLiveStatus(live);
+      }
     }
     return ok({ ...status, installed: [...status.installed] });
   },

@@ -241,6 +241,33 @@ export function createOpencodeVersionBridge(
       return snapshot;
     },
     peekSnapshot: () => cachedSnapshot,
+    /**
+     * 首帧快速快照：只查本地「当前选中 + 已安装」（不查 registry），目录/来源沿用
+     * 上一次完整快照。TUI `/update` 后设置组重挂时先立即显示新版本，再由 `load`
+     * 补齐远端通道读数，避免等待 registry 的 1–2 秒里仍显示旧版本。
+     */
+    loadFast: async (): Promise<HarnessVersionSnapshot<OpencodeSourceStatus> | null> => {
+      if (!bridge) {
+        return null;
+      }
+      try {
+        const status = await bridge.getVersionStatus({ localOnly: true });
+        if (!status.ok) {
+          return null;
+        }
+        const snapshot: HarnessVersionSnapshot<OpencodeSourceStatus> = {
+          status: status.data,
+          catalog: cachedSnapshot?.catalog ?? null,
+          source: cachedSnapshot?.source ?? null,
+          sourceExtra: cachedSnapshot?.sourceExtra ?? null,
+          catalogFailed: cachedSnapshot?.catalogFailed ?? false,
+        };
+        cachedSnapshot = snapshot;
+        return snapshot;
+      } catch {
+        return null;
+      }
+    },
     // 宿主派生态跟随「最后发起」的快照；source 腿失败时传 null，摘要卡可如实进入失败态。
     onSnapshot: (snapshot) => {
       onSource?.(snapshot.sourceExtra ?? null);

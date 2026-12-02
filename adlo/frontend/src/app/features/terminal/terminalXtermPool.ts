@@ -29,8 +29,8 @@ export interface PooledXterm {
   fitAddon: FitAddon;
   hostEl: HTMLDivElement;
   sessionId: string;
+  /** TUI（备用屏幕）期间启用的 WebGL 渲染器；shell 不加载。 */
   webglAddon?: WebglAddon;
-  renderer: 'webgl' | 'canvas';
 }
 
 export class TerminalXtermPool {
@@ -296,6 +296,41 @@ export class TerminalXtermPool {
     this.pendingOutput.delete(sessionId);
   }
 
+  /**
+   * TUI（备用屏幕）启用 WebGL 渲染器；shell 保持默认 DOM 渲染器。
+   *
+   * shell 需要逐帧 resize 实时重排，DOM 渲染器才能避免 WebGL「resize 清空画布」的黑帧；
+   * TUI 拖动期间冻结、只在停止后提交，且收到 SIGWINCH 会自行清屏重绘。
+   * 切换渲染器会改变字符宽度度量，调用方需在切换后重新 fit 一次。
+   */
+  enableWebgl(sessionId: string): void {
+    const entry = this.get(sessionId);
+    if (!entry || entry.webglAddon) {
+      return;
+    }
+    const addon = this.tryLoadWebglAddon(entry.terminal, sessionId);
+    if (!addon) {
+      return;
+    }
+    entry.webglAddon = addon;
+    termDebug('renderer.webgl-enabled', { sessionId });
+  }
+
+  /** 离开备用屏幕时恢复 DOM 渲染器（shell 逐帧 resize 需要）。 */
+  disableWebgl(sessionId: string): void {
+    const entry = this.get(sessionId);
+    if (!entry?.webglAddon) {
+      return;
+    }
+    try {
+      entry.webglAddon.dispose();
+    } catch {
+      // dispose 失败时由渲染器自身回退
+    }
+    entry.webglAddon = undefined;
+    termDebug('renderer.webgl-disabled', { sessionId });
+  }
+
   private tryLoadWebglAddon(terminal: Terminal, sessionId: string): WebglAddon | undefined {
     if (isTermTestEnv) {
       return undefined;
@@ -307,16 +342,14 @@ export class TerminalXtermPool {
         try {
           addon.dispose();
         } catch {
-          // ignore dispose failure; xterm falls back to canvas renderer
+          // ignore dispose failure; xterm falls back to DOM renderer
         }
         const entry = this.get(sessionId);
         if (entry?.webglAddon === addon) {
           entry.webglAddon = undefined;
-          entry.renderer = 'canvas';
         }
       });
       terminal.loadAddon(addon);
-      termDebug('renderer.webgl-enabled', { sessionId });
       return addon;
     } catch (error) {
       termDebug('renderer.webgl-fallback', {
@@ -351,7 +384,6 @@ export class TerminalXtermPool {
               sessionId,
               cols: dims?.cols,
               rows: dims?.rows,
-              renderer: existing.renderer,
             });
           } catch (error) {
             termDebug('reattach.fit-error', {
@@ -396,7 +428,6 @@ export class TerminalXtermPool {
     terminal.loadAddon(fitAddon);
     terminal.loadAddon(new WebLinksAddon());
     terminal.open(hostEl);
-    const webglAddon = this.tryLoadWebglAddon(terminal, sessionId);
 
     // 出生尺寸同步套用（见 setBirthDims）：新建实例默认 80×24，
     // 若容器此时尚未布局，rAF fit 会量出极小值并粘住；
@@ -420,13 +451,10 @@ export class TerminalXtermPool {
       fitAddon,
       hostEl,
       sessionId,
-      webglAddon,
-      renderer: webglAddon ? 'webgl' : 'canvas',
     };
     this.pool.set(sessionId, entry);
     termDebug('acquire.create', {
       sessionId,
-      renderer: entry.renderer,
       fontSize: terminal.options.fontSize,
       fontFamily: terminal.options.fontFamily,
       devicePixelRatio: window.devicePixelRatio,

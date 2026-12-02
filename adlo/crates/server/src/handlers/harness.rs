@@ -89,32 +89,72 @@ async fn spec_for_new_install(
     }
 }
 
-fn managed_base(harness_root: &Path) -> PathBuf {
-    harness_root.parent().unwrap_or(harness_root).join("managed")
+/// live exe 相关路径：统一由存储路径解析提供，避免服务端与 Tauri 壳各写一份布局。
+struct LivePaths {
+    live: PathBuf,
+    record: PathBuf,
+    pending_remove: PathBuf,
+}
+
+fn live_paths(state: &ServerState) -> LivePaths {
+    let paths = state.storage.paths();
+    LivePaths {
+        live: paths.harness_live_exe(HARNESS_KEY),
+        record: paths.harness_live_record(HARNESS_KEY),
+        pending_remove: paths.harness_pending_remove(HARNESS_KEY),
+    }
 }
 
 /// 2.x `/update`（curl 安装法）使用的隔离 home：
 /// `OPENCODE_TEST_HOME=<update-home>` 让 `Global.home` 落在这里，
 /// 官方安装脚本写入 `$HOME/.opencode/bin/opencode.exe`，因此 live exe 与
 /// curlBinary 指向同一路径，`/update` 能识别为 curl 安装。
-fn update_home_dir(harness_root: &Path) -> PathBuf {
-    managed_base(harness_root).join("update-home")
+fn update_home_dir(managed_dir: &Path) -> PathBuf {
+    managed_dir.join("update-home")
 }
 
-/// live exe 路径：`<update-home>/.opencode/bin/opencode[.exe]`。
-/// 这是官方安装脚本的目标，也是 shim 实际执行的二进制。
-fn live_exe_path(harness_root: &Path, marker_rel: &str) -> PathBuf {
-    update_home_dir(harness_root)
-        .join(".opencode")
-        .join("bin")
-        .join(Path::new(marker_rel).file_name().unwrap_or_default())
+/// live exe 的链接记录（版本 + 文件指纹）。
+///
+/// 用途：区分「live 是应用链接的那份」与「上游 `/update` 改写的那份」，从而
+/// 1) 对账不会把用户在设置里切换的版本改回去；2) 状态查询无需每次启动 exe 取版本。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+struct LiveLinkRecord {
+    version: String,
+    len: u64,
+    mtime_ms: u64,
+}
+
+fn file_mtime_ms(path: &Path) -> Option<u64> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    u64::try_from(modified.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).ok()
+}
+
+fn live_fingerprint(path: &Path) -> Option<(u64, u64)> {
+    let metadata = std::fs::metadata(path).ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    Some((metadata.len(), file_mtime_ms(path)?))
+}
+
+fn read_live_record(path: &Path) -> Option<LiveLinkRecord> {
+    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+}
+
+fn write_live_record(path: &Path, version: &str, live: &Path) -> bool {
+    let Some((len, mtime_ms)) = live_fingerprint(live) else {
+        return false;
+    };
+    let record = LiveLinkRecord { version: version.to_string(), len, mtime_ms };
+    let Ok(raw) = serde_json::to_string(&record) else {
+        return false;
+    };
+    std::fs::write(path, raw).is_ok()
 }
 
 /// shim 到 live exe 的相对路径（shim 位于 `managed/shim/`）。
-fn live_shim_target(harness_root: &Path, marker_rel: &str) -> String {
-    let rel = live_exe_path(harness_root, marker_rel);
-    let shim_dir = managed_base(harness_root).join("shim");
-    pathdiff_like(&shim_dir, &rel)
+fn live_shim_target(shim_dir: &Path, live: &Path) -> String {
+    pathdiff_like(shim_dir, live)
 }
 
 /// 简单的相对路径拼接：从 `from_dir` 指向 `to`，不依赖 pathdiff crate。
@@ -139,16 +179,16 @@ fn pathdiff_like(from_dir: &Path, to: &Path) -> String {
 }
 
 /// Windows 的 `opencode.cmd`：强制 `--standalone`，目标是 live exe。
-fn opencode_shim_cmd(harness_root: &Path, marker_rel: &str) -> String {
-    let target = live_shim_target(harness_root, marker_rel).replace('/', "\\");
+fn opencode_shim_cmd(shim_dir: &Path, live: &Path) -> String {
+    let target = live_shim_target(shim_dir, live).replace('/', "\\");
     format!("@echo off\r\n\"%~dp0{target}\" --standalone %*\r\n")
 }
 
 /// POSIX 的 `opencode`（unix 直接用；Windows 上供 Git Bash 命中，因为 bash 不解析 `.cmd`）。
-fn opencode_shim_sh(harness_root: &Path, marker_rel: &str) -> String {
+fn opencode_shim_sh(shim_dir: &Path, live: &Path) -> String {
     format!(
         "#!/bin/sh\nexec \"$(dirname \"$0\")/{}\" --standalone \"$@\"\n",
-        live_shim_target(harness_root, marker_rel)
+        live_shim_target(shim_dir, live)
     )
 }
 
@@ -156,15 +196,12 @@ fn opencode_shim_sh(harness_root: &Path, marker_rel: &str) -> String {
 ///
 /// Windows 同时写 `.cmd`（cmd/PowerShell 命中）与无扩展名 sh 脚本（Git Bash 不解析
 /// `.cmd`，只写 `.cmd` 时 bash 会落到 bin 目录里的裸 exe，绕过 `--standalone`）。
-fn write_shims(shim_dir: &Path, harness_root: &Path, marker_rel: &str) -> bool {
+fn write_shims(shim_dir: &Path, live: &Path) -> bool {
     let written = if cfg!(windows) {
-        std::fs::write(shim_dir.join("opencode.cmd"), opencode_shim_cmd(harness_root, marker_rel))
-            .is_ok()
-            && std::fs::write(shim_dir.join("opencode"), opencode_shim_sh(harness_root, marker_rel))
-                .is_ok()
+        std::fs::write(shim_dir.join("opencode.cmd"), opencode_shim_cmd(shim_dir, live)).is_ok()
+            && std::fs::write(shim_dir.join("opencode"), opencode_shim_sh(shim_dir, live)).is_ok()
     } else {
-        std::fs::write(shim_dir.join("opencode"), opencode_shim_sh(harness_root, marker_rel))
-            .is_ok()
+        std::fs::write(shim_dir.join("opencode"), opencode_shim_sh(shim_dir, live)).is_ok()
     };
     #[cfg(unix)]
     let written = written && {
@@ -173,6 +210,16 @@ fn write_shims(shim_dir: &Path, harness_root: &Path, marker_rel: &str) -> bool {
             .is_ok()
     };
     written
+}
+
+/// cmd 包装器里的值转义：`%` 会被 cmd 当变量展开，必须写成 `%%`；引号会破坏 `set "K=V"`。
+fn batch_value(value: &str) -> String {
+    value.replace('%', "%%").replace('"', "")
+}
+
+/// POSIX 单引号包裹：值内的 `'` 用 `'\''` 断开再拼接。
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 /// 解析可用于 `OPENCODE_GIT_BASH_PATH` 的真实 bash.exe。
@@ -194,13 +241,17 @@ fn resolve_git_bash(data_dir: &Path) -> Option<PathBuf> {
     None
 }
 
-/// 写入 Git Bash 包装器：设置 `HOME=<update-home>` 后委托给真实 bash.exe。
+/// 写入 Git Bash 包装器：设置 `HOME=<update-home>` 与代理环境后委托给真实 bash.exe。
+///
 /// OpenCode updater 通过 `OPENCODE_GIT_BASH_PATH` 调用它，从而让官方安装脚本
 /// 把 `$HOME/.opencode/bin/opencode.exe` 写到 Adlo 的 live 路径。
+/// `proxy_env` 只写入这个包装器（作用域限定在 `/update` 脚本），不污染终端全局环境；
+/// 上游安装脚本直接 curl `registry.npmjs.org`，不走应用镜像，代理是当前实现中可用的加速手段。
 fn write_git_bash_wrapper(
     shim_dir: &Path,
     update_home: &Path,
     real_bash: &Path,
+    proxy_env: &[(String, String)],
 ) -> Option<PathBuf> {
     let wrapper = if cfg!(windows) {
         shim_dir.join("opencode-git-bash.cmd")
@@ -211,11 +262,29 @@ fn write_git_bash_wrapper(
         // HOME 用 Windows 路径即可，Git Bash/MSYS 会转换；保持 ASCII 安全。
         let home = update_home.to_string_lossy().replace('/', "\\");
         let bash = real_bash.to_string_lossy().replace('/', "\\");
-        format!("@echo off\r\nset \"HOME={home}\"\r\n\"{bash}\" %*\r\nexit /b %errorlevel%\r\n")
+        let mut lines = format!("@echo off\r\nset \"HOME={}\"\r\n", batch_value(&home));
+        for (key, value) in proxy_env {
+            lines.push_str(&format!("set \"{key}={}\"\r\n", batch_value(value)));
+            let lower = key.to_ascii_lowercase();
+            if lower != *key {
+                lines.push_str(&format!("set \"{lower}={}\"\r\n", batch_value(value)));
+            }
+        }
+        lines.push_str(&format!("\"{}\" %*\r\nexit /b %errorlevel%\r\n", batch_value(&bash)));
+        lines
     } else {
         let home = update_home.to_string_lossy();
         let bash = real_bash.to_string_lossy();
-        format!("#!/bin/sh\nexport HOME=\"{home}\"\nexec \"{bash}\" \"$@\"\n")
+        let mut lines = format!("#!/bin/sh\nexport HOME={}\n", shell_quote(&home));
+        for (key, value) in proxy_env {
+            lines.push_str(&format!("export {key}={}\n", shell_quote(value)));
+            let lower = key.to_ascii_lowercase();
+            if lower != *key {
+                lines.push_str(&format!("export {lower}={}\n", shell_quote(value)));
+            }
+        }
+        lines.push_str(&format!("exec \"{}\" \"$@\"\n", bash.replace('"', "")));
+        lines
     };
     std::fs::write(&wrapper, content).ok()?;
     #[cfg(unix)]
@@ -226,10 +295,17 @@ fn write_git_bash_wrapper(
     Some(wrapper)
 }
 
-/// 确保 live exe 存在。若缺失则从当前已装版本创建（优先硬链接，同卷回退复制）。
-/// 若已存在则不覆盖：`/update` 可能已写入新版本，由 reconcile 负责导入。
-fn ensure_live_exe(harness_root: &Path, version_dir: &Path, marker_rel: &str) -> bool {
-    let live = live_exe_path(harness_root, marker_rel);
+/// 把 live exe 指向指定已装版本（优先硬链接，同卷回退复制），成功后更新链接记录。
+///
+/// Windows 上 live 正在运行时无法删除/替换：返回 false，调用方保留旧 live 并在后续
+/// 刷新/状态查询中重试（见 [`sync_live_exe`]）。
+fn link_live_to(
+    live: &Path,
+    record_path: &Path,
+    version_dir: &Path,
+    marker_rel: &str,
+    version: &str,
+) -> bool {
     let target = version_dir.join(marker_rel);
     if !target.is_file() {
         return false;
@@ -239,10 +315,53 @@ fn ensure_live_exe(harness_root: &Path, version_dir: &Path, marker_rel: &str) ->
             return false;
         }
     }
-    if live.is_file() {
+    if std::fs::remove_file(live).is_err() && live.exists() {
+        tracing::debug!(
+            live = %live.display(),
+            "opencode: live exe is in use; version switch will be retried"
+        );
+        return false;
+    }
+    if !link_or_copy(&target, live) {
+        return false;
+    }
+    write_live_record(record_path, version, live)
+}
+
+/// 让 live exe 与 selected 版本对齐，同时保护「上游 `/update` 刚写入的 live」。
+///
+/// - live 缺失 → 链接 selected；
+/// - 记录指纹与 live 一致但版本与 selected 不同 → 用户切换了版本，尝试重新链接
+///   （运行中的 live 无法替换时静默保留，后续重试）；
+/// - 记录指纹与 live 不一致 → 上游 `/update` 改写过 live，保留交给对账导入。
+fn sync_live_exe(
+    live: &Path,
+    record_path: &Path,
+    version_dir: &Path,
+    marker_rel: &str,
+    version: &str,
+) -> bool {
+    if !live.is_file() {
+        return link_live_to(live, record_path, version_dir, marker_rel, version);
+    }
+    let Some(record) = read_live_record(record_path) else {
+        // 旧安装/首次升级：先读 live 版本。与 selected 不同时可能是上游 /update
+        // 在应用关闭期间写入的新版本——保留给对账导入，不能在这里写记录把它吞掉。
+        let Some(live_version) = read_live_exe_version(live) else {
+            return false;
+        };
+        if live_version != version {
+            return true;
+        }
+        return write_live_record(record_path, &live_version, live);
+    };
+    if live_fingerprint(live) != Some((record.len, record.mtime_ms)) {
         return true;
     }
-    link_or_copy(&target, &live)
+    if record.version == version {
+        return true;
+    }
+    link_live_to(live, record_path, version_dir, marker_rel, version)
 }
 
 fn link_or_copy(src: &Path, dst: &Path) -> bool {
@@ -265,7 +384,7 @@ fn link_or_copy(src: &Path, dst: &Path) -> bool {
 ///   `OPENCODE_GIT_BASH_PATH` 指向设置 HOME 的 bash 包装器、`XDG_CACHE_HOME`
 ///   与 update-home 同卷以避免 RetainedImage 跨卷硬链接失败。
 fn managed_terminal_env(
-    harness_root: &Path,
+    managed_dir: &Path,
     line: &spec::HarnessSpec,
     effective: hv::EffectiveSource,
     injection_enabled: bool,
@@ -275,8 +394,7 @@ fn managed_terminal_env(
         return Vec::new();
     }
     let line_dir = if is_v2_line(line) { "v2" } else { "v1" };
-    let base = managed_base(harness_root);
-    let managed = base.join(line_dir);
+    let managed = managed_dir.join(line_dir);
     let db = managed.join("opencode.db");
     let mut env = vec![
         (OsString::from("OPENCODE_DB"), db.into_os_string()),
@@ -294,7 +412,7 @@ fn managed_terminal_env(
         // 固定 XDG_CONFIG_HOME 到真实配置目录，否则用户的 opencode 配置/认证会丢失。
         env.push((
             OsString::from("OPENCODE_TEST_HOME"),
-            update_home_dir(harness_root).into_os_string(),
+            update_home_dir(managed_dir).into_os_string(),
         ));
         let real_home = std::env::var_os("OPENCODE_ORIGINAL_HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
@@ -355,30 +473,148 @@ fn parse_opencode_version_output(text: &str) -> Option<String> {
     None
 }
 
-/// 检测 live exe 是否被官方 `/update` 覆盖：若版本与当前选中不同，则导入为
-/// 托管已装版本、更新 selected、删除旧版本，并返回新版本号。
+/// 读取待删清单（换行分隔）。
+fn read_pending_remove(path: &Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .map(|raw| {
+            raw.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 把「被 /update 替换的旧版本」记入待删清单（幂等）。
+fn schedule_remove_version(pending_remove: &Path, version: &str) {
+    let mut versions = read_pending_remove(pending_remove);
+    if versions.iter().any(|line| line == version) {
+        return;
+    }
+    versions.push(version.to_string());
+    if let Some(parent) = pending_remove.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Err(e) = std::fs::write(pending_remove, versions.join("\n") + "\n") {
+        tracing::warn!(error = %e, "opencode: failed to persist pending version removal");
+    }
+}
+
+/// 重试删除待删清单里的旧版本；`keep_version` / 当前 selected 不会被本函数删除。
 ///
+/// 删除失败（旧 exe 仍被运行中的 TUI 占用）时保留条目，下次状态查询再试——
+/// Windows 上运行中的 exe 无法删除，一次失败后不能就此永久残留版本目录。
+fn retry_pending_removals(harness_root: &Path, pending_remove: &Path, keep_version: &str) {
+    retry_pending_removals_with(harness_root, pending_remove, keep_version, |path| {
+        std::fs::remove_dir_all(path)
+    });
+}
+
+/// 同 [`retry_pending_removals`]，删除动作可注入（单测无需真实文件占用）。
+fn retry_pending_removals_with(
+    harness_root: &Path,
+    pending_remove: &Path,
+    keep_version: &str,
+    remove: impl Fn(&Path) -> std::io::Result<()>,
+) {
+    let pending = read_pending_remove(pending_remove);
+    if pending.is_empty() {
+        return;
+    }
+    let selected = hv::read_selected_for(&spec::OPENCODE, harness_root).ok().flatten();
+    let mut remaining = Vec::new();
+    for version in pending {
+        if version == keep_version || selected.as_deref() == Some(version.as_str()) {
+            continue;
+        }
+        let dir = hv::installed_dir(harness_root).join(&version);
+        if !dir.is_dir() {
+            continue;
+        }
+        match remove(&dir) {
+            Ok(()) => {
+                tracing::info!(version, "opencode: removed replaced version after /update");
+            },
+            Err(e) => {
+                tracing::info!(
+                    version,
+                    error = %e,
+                    "opencode: replaced version is still in use; will retry"
+                );
+                remaining.push(version);
+            },
+        }
+    }
+    if remaining.is_empty() {
+        let _ = std::fs::remove_file(pending_remove);
+        return;
+    }
+    if let Err(e) = std::fs::write(pending_remove, remaining.join("\n") + "\n") {
+        tracing::warn!(error = %e, "opencode: failed to update pending version removal list");
+    }
+}
+
+/// 检测 live exe 是否被官方 `/update` 覆盖：live 指纹与链接记录不一致时导入为
+/// 托管已装版本、更新 selected、登记删除旧版本，并返回新版本号。
+///
+/// 指纹与记录一致时直接返回 None：既避免每次状态查询都启动 exe 取版本，也保证
+/// 用户在设置里切换版本后不会被对账逻辑反转（切换动作由 `refresh_managed_bins`
+/// / `align_live_to_selected` 负责把 live 重新对齐到 selected）。
 /// 只处理 v2（有 live home）；1.x 无 /update curl 路径。
-fn reconcile_live_version(harness_root: &Path) -> Result<Option<String>, AppError> {
+fn reconcile_live_version(
+    harness_root: &Path,
+    live: &Path,
+    record_path: &Path,
+    pending_remove: &Path,
+) -> Result<Option<String>, AppError> {
+    reconcile_live_version_with(
+        harness_root,
+        live,
+        record_path,
+        pending_remove,
+        read_live_exe_version,
+    )
+}
+
+/// 同 [`reconcile_live_version`]，版本读取可注入（单测无需真实可执行文件）。
+fn reconcile_live_version_with(
+    harness_root: &Path,
+    live: &Path,
+    record_path: &Path,
+    pending_remove: &Path,
+    read_version: impl Fn(&Path) -> Option<String>,
+) -> Result<Option<String>, AppError> {
     let selected = match hv::read_selected_for(&spec::OPENCODE, harness_root)? {
         Some(v) => v,
         None => return Ok(None),
     };
     let line = spec_for_version(harness_root, &selected);
-    if !is_v2_line(line) {
+    if !is_v2_line(line) || !live.is_file() {
         return Ok(None);
     }
-    let live = live_exe_path(harness_root, line.marker_rel);
-    let Some(live_ver) = read_live_exe_version(&live) else {
+    let record = read_live_record(record_path);
+    if let (Some(record), Some(fingerprint)) = (record.as_ref(), live_fingerprint(live)) {
+        if (record.len, record.mtime_ms) == fingerprint {
+            return Ok(None);
+        }
+    }
+    let Some(live_ver) = read_version(live) else {
         return Ok(None);
     };
-    if live_ver == selected {
+    if record.as_ref().is_some_and(|r| r.version == live_ver) {
+        // 内容变了但版本没变（如上游原地重装）：只刷新指纹。
+        write_live_record(record_path, &live_ver, live);
         return Ok(None);
     }
-    // 仅接受可解析且属于同一 harness 包线的版本。
-    let live_line = spec_for_version(harness_root, &live_ver);
+    // 同一 v2 live 路径上的预发布（major 0）无法按版本号反推包线，按 v2 处理。
+    let live_line = if live_ver.starts_with("0.0.0-") {
+        &spec::OPENCODE_V2
+    } else {
+        spec_for_version(harness_root, &live_ver)
+    };
     if !is_v2_line(live_line) {
-        tracing::warn!(live_ver, selected, "opencode: live exe version is not a v2 line; ignoring");
+        tracing::warn!(
+            %live_ver,
+            %selected,
+            "opencode: live exe version is not a v2 line; ignoring"
+        );
         return Ok(None);
     }
     tracing::info!(from = %selected, to = %live_ver, "opencode: detected live /update; importing");
@@ -389,9 +625,13 @@ fn reconcile_live_version(harness_root: &Path) -> Result<Option<String>, AppErro
         std::fs::create_dir_all(parent)
             .map_err(|e| AppError::Io(format!("create imported version dir: {e}")))?;
     }
-    // 从 live exe 复制到版本目录（保留 live exe 本身；refresh 会把 live 重新链接到版本目录）。
-    std::fs::copy(&live, &marker_path)
-        .map_err(|e| AppError::Io(format!("copy live exe into installed: {e}")))?;
+    // 同卷硬链接：避免复制 ~279MB；跨卷时 link_or_copy 自动回退复制。
+    if !link_or_copy(live, &marker_path) {
+        return Err(AppError::Io(format!(
+            "import live exe into installed failed: {}",
+            marker_path.display()
+        )));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -400,41 +640,29 @@ fn reconcile_live_version(harness_root: &Path) -> Result<Option<String>, AppErro
     }
     std::fs::write(installed_dir.join(hv::LINE_MARKER), format!("{}\n", spec::OPENCODE_V2.package))
         .map_err(|e| AppError::Io(format!("write imported package marker: {e}")))?;
-
     std::fs::write(hv::selected_file(harness_root), format!("{live_ver}\n"))
         .map_err(|e| AppError::Io(format!("write selected: {e}")))?;
-
-    // 用户确认：自动删除旧版本。
-    if live_ver != selected {
-        let old_dir = hv::installed_dir(harness_root).join(&selected);
-        if old_dir.is_dir() {
-            if let Err(e) = std::fs::remove_dir_all(&old_dir) {
-                tracing::warn!(path = %old_dir.display(), error = %e, "opencode: failed to remove old version after /update import");
-            }
-        }
-    }
-
-    // 确保 live exe 与新已装版本硬链接对齐（live 目前是 updater 写入的独立文件）。
-    relink_live_exe(harness_root, &installed_dir, line.marker_rel);
+    // live 现在与 installed 同 inode；记录指纹即可，无需再删/链 live。
+    write_live_record(record_path, &live_ver, live);
+    // 用户确认：自动删除旧版本；失败（旧 exe 仍被占用）时留给后续重试。
+    schedule_remove_version(pending_remove, &selected);
+    retry_pending_removals(harness_root, pending_remove, &live_ver);
 
     Ok(Some(live_ver))
 }
 
-/// 把 live exe 重新链接到指定已装版本（remove + hardlink/copy）。
-fn relink_live_exe(harness_root: &Path, version_dir: &Path, marker_rel: &str) {
-    let live = live_exe_path(harness_root, marker_rel);
-    let target = version_dir.join(marker_rel);
-    if !target.is_file() {
-        return;
+/// 把 live exe 对齐到 selected（用户切换版本后立即尝试；运行中占用时等下次重试）。
+fn align_live_to_selected(harness_root: &Path, live: &Path, record_path: &Path) -> bool {
+    let Some(selected) = hv::read_selected_for(&spec::OPENCODE, harness_root).ok().flatten() else {
+        return false;
+    };
+    let line = spec_for_version(harness_root, &selected);
+    if !is_v2_line(line) || !hv::is_version_installed_for(&spec::OPENCODE, harness_root, &selected)
+    {
+        return false;
     }
-    if let Some(parent) = live.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    // 先删再链：避免 Windows 上覆盖已打开文件的问题；此时 updater 已完成。
-    let _ = std::fs::remove_file(&live);
-    if !link_or_copy(&target, &live) {
-        tracing::warn!(live = %live.display(), target = %target.display(), "opencode: failed to relink live exe");
-    }
+    let version_dir = hv::installed_dir(harness_root).join(&selected);
+    sync_live_exe(live, record_path, &version_dir, line.marker_rel, &selected)
 }
 
 /// 按当前「版本来源 + 已装版本」刷新终端 PATH 与数据隔离注入。
@@ -442,13 +670,19 @@ fn relink_live_exe(harness_root: &Path, version_dir: &Path, marker_rel: &str) {
 /// 只有解析为宿主托管且该版本完整安装时才注入；system / 未安装 → 清空。
 /// 在启动与每次版本变更/来源切换后调用（新会话生效）。
 pub fn refresh_managed_bins(state: &ServerState) {
-    let harness_root = root(state);
-    let data_dir = &state.storage.paths().root;
+    let paths = state.storage.paths();
+    let harness_root = paths.harness_versions_dir(HARNESS_KEY);
+    let managed_dir = paths.harness_managed_dir(HARNESS_KEY);
+    let live = paths.harness_live_exe(HARNESS_KEY);
+    let live_record = paths.harness_live_record(HARNESS_KEY);
+    let data_dir = &paths.root;
     let config = adl_download_source::load(data_dir);
     let injection_enabled = config.as_ref().map(|c| c.opencode_terminal_injection).unwrap_or(true);
     let mode = config
+        .as_ref()
         .map(|c| c.opencode_version_source)
         .unwrap_or(adl_download_source::VersionSourceMode::Auto);
+    let proxy_env = config.as_ref().map(adl_download_source::child_proxy_env).unwrap_or_default();
     let selected = hv::read_selected_for(&spec::OPENCODE, &harness_root).ok().flatten();
     let line = selected.as_deref().map(|version| spec_for_version(&harness_root, version));
     let installed = selected
@@ -470,28 +704,32 @@ pub fn refresh_managed_bins(state: &ServerState) {
             line.marker_rel,
         ));
         if is_v2_line(line) {
-            let shim_dir = managed_base(&harness_root).join("shim");
+            let shim_dir = managed_dir.join("shim");
             if std::fs::create_dir_all(&shim_dir).is_ok() {
                 // 方案 A：live exe 位于 update-home/.opencode/bin，官方 /update 覆盖它。
+                // 切换版本时把 live 重新指到 selected；运行中的 live 占用会失败并等重试。
                 let version_dir = hv::installed_dir(&harness_root).join(version);
-                let live_ok = ensure_live_exe(&harness_root, &version_dir, line.marker_rel);
-                if !live_ok {
-                    tracing::warn!(version, "opencode: live exe missing and could not be created");
+                if !sync_live_exe(&live, &live_record, &version_dir, line.marker_rel, version) {
+                    tracing::warn!(
+                        version,
+                        "opencode: live exe missing or not replaceable; version switch will be retried"
+                    );
                 }
                 // Git Bash 包装器：updater 通过 OPENCODE_GIT_BASH_PATH 调用它，
-                // 包装器设置 HOME=update-home，使官方安装脚本写入 live 路径。
+                // 包装器设置 HOME=update-home 与代理，使官方安装脚本写入 live 路径。
                 if let Some(real_bash) = resolve_git_bash(data_dir) {
                     git_bash_wrapper = write_git_bash_wrapper(
                         &shim_dir,
-                        &update_home_dir(&harness_root),
+                        &update_home_dir(&managed_dir),
                         &real_bash,
+                        &proxy_env,
                     );
                 } else {
                     tracing::debug!(
                         "opencode: no git bash found; /update curl flow may be unavailable"
                     );
                 }
-                let written = write_shims(&shim_dir, &harness_root, line.marker_rel);
+                let written = write_shims(&shim_dir, &live);
                 if written {
                     dirs.insert(0, shim_dir);
                 } else {
@@ -505,7 +743,7 @@ pub fn refresh_managed_bins(state: &ServerState) {
     let env = active
         .map(|(_, line)| {
             managed_terminal_env(
-                &harness_root,
+                &managed_dir,
                 line,
                 effective,
                 injection_enabled,
@@ -553,22 +791,55 @@ fn try_begin(state: &ServerState, kind: &str, version: &str) -> Result<(), AppEr
     }
 }
 
-/// `POST /opencode/get-version-status`
-pub async fn get_version_status(State(state): State<ServerState>) -> impl IntoResponse {
-    // 方案 A：官方 /update 会覆盖 live exe。先对账，再返回状态。
+/// `POST /opencode/get-version-status` body `{ localOnly? }`
+///
+/// `localOnly=true` 只返回本地「当前选中 + 已安装」（不查 registry），供设置卡
+/// 首帧快速刷新；随后前端仍会发一次完整请求补齐远端通道读数。
+pub async fn get_version_status(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "camelCase")]
+    struct Input {
+        #[serde(default)]
+        local_only: bool,
+    }
+    let input: Input = ipc::json_body(body).await.unwrap_or_default();
+    // 方案 A：官方 /update 会覆盖 live exe。先对账（含旧版本删除重试），
+    // 再把 live 对齐到 selected（切换版本时 live 可能被运行中的 TUI 占用，失败留待重试）。
     let harness_root = root(&state);
+    let live = live_paths(&state);
     let data_dir = state.storage.paths().root.clone();
     let reconcile_root = harness_root.clone();
     let changed = {
         let _guard = state.opencode_version_lock.lock().await;
-        tokio::task::spawn_blocking(move || reconcile_live_version(&reconcile_root))
-            .await
-            .ok()
-            .and_then(|r| r.ok())
-            .flatten()
+        tokio::task::spawn_blocking(move || {
+            let changed = reconcile_live_version(
+                &reconcile_root,
+                &live.live,
+                &live.record,
+                &live.pending_remove,
+            )?;
+            if let Some(selected) =
+                hv::read_selected_for(&spec::OPENCODE, &reconcile_root).ok().flatten()
+            {
+                retry_pending_removals(&reconcile_root, &live.pending_remove, &selected);
+            }
+            let aligned = align_live_to_selected(&reconcile_root, &live.live, &live.record);
+            Ok::<_, AppError>((changed, aligned))
+        })
+        .await
+        .ok()
+        .and_then(|r| r.ok())
     };
-    if changed.is_some() {
+    if changed.is_some_and(|(imported, aligned)| imported.is_some() || aligned) {
         refresh_managed_bins(&state);
+    }
+    if input.local_only {
+        let result = hv::local_version_status_for(&spec::OPENCODE, &harness_root)
+            .map(|v| serde_json::json!(v));
+        return ipc::to_response(result);
     }
     let result = hv::get_version_status_for_lines(OPENCODE_LINES, &harness_root, &data_dir)
         .await
@@ -669,6 +940,7 @@ pub async fn revert(
         Ok(v) => v,
         Err((_, msg)) => return ipc::to_response(Err(AppError::InvalidInput(msg))),
     };
+    let _guard = state.opencode_version_lock.lock().await;
     let result = hv::revert_for(
         spec_for_version(&root(&state), &input.version),
         &root(&state),
@@ -676,6 +948,7 @@ pub async fn revert(
     )
     .await
     .map(|v| serde_json::json!(v));
+    drop(_guard);
     refresh_managed_bins(&state);
     ipc::to_response(result)
 }
@@ -860,24 +1133,57 @@ mod tests {
         if cfg!(windows) { "bin/opencode.exe" } else { "bin/opencode" }
     }
 
+    fn installed_marker(root: &Path, version: &str) -> PathBuf {
+        root.join("installed").join(version).join(opencode_bin_marker())
+    }
+
+    /// 写入一个「已完整安装」的 v2 版本，并把 selected 指到它。
+    fn write_installed(root: &Path, version: &str, content: &str) {
+        let marker = installed_marker(root, version);
+        std::fs::create_dir_all(marker.parent().expect("marker parent")).expect("version dir");
+        std::fs::write(&marker, content).expect("write marker");
+        std::fs::write(
+            root.join("installed").join(version).join(".adl-package"),
+            "@opencode/cli\n",
+        )
+        .expect("write package line");
+        std::fs::write(root.join("selected.txt"), format!("{version}\n")).expect("write selected");
+    }
+
+    /// `(live exe, 链接记录, 待删清单)`：与 kernel 存储路径布局一致。
+    fn managed_paths(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
+        let managed = root.join("managed");
+        let live = managed
+            .join("update-home")
+            .join(".opencode")
+            .join("bin")
+            .join(opencode_bin_marker().trim_start_matches("bin/"));
+        (live, managed.join("live-link.json"), managed.join("pending-remove.txt"))
+    }
+
     #[test]
     fn opencode_shims_force_standalone_with_relative_targets() {
         let marker = opencode_bin_marker();
         let root = temp_root("shim-target");
-        let harness_root = root.join("versions");
-        std::fs::create_dir_all(&harness_root).expect("harness root");
+        let shim_dir = root.join("managed").join("shim");
+        let live = root
+            .join("managed")
+            .join("update-home")
+            .join(".opencode")
+            .join("bin")
+            .join(marker.trim_start_matches("bin/"));
         // shim 在 managed/shim，live exe 在 managed/update-home/.opencode/bin/。
-        let target = live_shim_target(&harness_root, marker);
+        let target = live_shim_target(&shim_dir, &live);
         assert_eq!(
             target,
             format!("../update-home/.opencode/bin/{}", marker.trim_start_matches("bin/"))
         );
         assert_eq!(
-            opencode_shim_cmd(&harness_root, marker),
+            opencode_shim_cmd(&shim_dir, &live),
             format!("@echo off\r\n\"%~dp0{}\" --standalone %*\r\n", target.replace('/', "\\"))
         );
         assert_eq!(
-            opencode_shim_sh(&harness_root, marker),
+            opencode_shim_sh(&shim_dir, &live),
             format!("#!/bin/sh\nexec \"$(dirname \"$0\")/{target}\" --standalone \"$@\"\n")
         );
         let _ = std::fs::remove_dir_all(&root);
@@ -886,25 +1192,50 @@ mod tests {
     #[test]
     fn write_shims_persists_both_entry_points_on_windows() {
         let root = temp_root("shims");
-        let harness_root = root.join("versions");
         let shim_dir = root.join("managed").join("shim");
-        std::fs::create_dir_all(&harness_root).expect("harness root");
+        let live = root
+            .join("managed")
+            .join("update-home")
+            .join(".opencode")
+            .join("bin")
+            .join(opencode_bin_marker().trim_start_matches("bin/"));
         std::fs::create_dir_all(&shim_dir).expect("shim dir");
-        let marker = opencode_bin_marker();
-        assert!(write_shims(&shim_dir, &harness_root, marker));
+        assert!(write_shims(&shim_dir, &live));
         assert!(shim_dir.join("opencode").is_file());
         #[cfg(windows)]
         {
             assert!(shim_dir.join("opencode.cmd").is_file());
             assert_eq!(
                 std::fs::read_to_string(shim_dir.join("opencode.cmd")).expect("cmd shim"),
-                opencode_shim_cmd(&harness_root, marker)
+                opencode_shim_cmd(&shim_dir, &live)
             );
         }
         assert_eq!(
             std::fs::read_to_string(shim_dir.join("opencode")).expect("sh shim"),
-            opencode_shim_sh(&harness_root, marker)
+            opencode_shim_sh(&shim_dir, &live)
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn git_bash_wrapper_embeds_proxy_env_in_both_cases() {
+        let root = temp_root("wrapper-proxy");
+        let shim_dir = root.join("managed").join("shim");
+        std::fs::create_dir_all(&shim_dir).expect("shim dir");
+        let update_home = root.join("managed").join("update-home");
+        let bash = root.join("bash.exe");
+        std::fs::write(&bash, b"fake").expect("fake bash");
+        let proxy = vec![
+            ("HTTPS_PROXY".to_string(), "http://127.0.0.1:7890".to_string()),
+            ("NO_PROXY".to_string(), String::new()),
+        ];
+        let wrapper = write_git_bash_wrapper(&shim_dir, &update_home, &bash, &proxy)
+            .expect("wrapper written");
+        let content = std::fs::read_to_string(&wrapper).expect("wrapper");
+        assert!(content.contains("HOME="));
+        assert!(content.contains("HTTPS_PROXY=http://127.0.0.1:7890"));
+        assert!(content.contains("https_proxy=http://127.0.0.1:7890"));
+        assert!(content.contains("NO_PROXY="));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -981,11 +1312,11 @@ mod tests {
 
     #[test]
     fn managed_env_isolates_opencode_db_by_package_line() {
-        let harness_root = Path::new("data/harnesses/opencode/versions");
-        let expected = Path::new("data/harnesses/opencode/managed/v1").join("opencode.db");
+        let managed_dir = Path::new("data/harnesses/opencode/managed");
+        let expected = managed_dir.join("v1").join("opencode.db");
 
         let env =
-            managed_terminal_env(harness_root, &spec::OPENCODE, EffectiveSource::Host, true, None);
+            managed_terminal_env(managed_dir, &spec::OPENCODE, EffectiveSource::Host, true, None);
         assert_eq!(env.len(), 2);
         assert_eq!(env[0].0, OsString::from("OPENCODE_DB"));
         assert_eq!(Path::new(&env[0].1), expected);
@@ -995,7 +1326,7 @@ mod tests {
         // 2.x：隔离 XDG，并注入 live home / 同卷 cache / git bash wrapper（方案 A）。
         let wrapper = Path::new("data/harnesses/opencode/managed/shim/opencode-git-bash.cmd");
         let v2 = managed_terminal_env(
-            harness_root,
+            managed_dir,
             &spec::OPENCODE_V2,
             EffectiveSource::Host,
             true,
@@ -1012,24 +1343,12 @@ mod tests {
         assert!(keys.contains(&"XDG_CONFIG_HOME".to_string()));
         assert!(keys.contains(&"XDG_CACHE_HOME".to_string()));
         assert!(keys.contains(&"OPENCODE_GIT_BASH_PATH".to_string()));
-        assert_eq!(
-            Path::new(&v2[0].1),
-            Path::new("data/harnesses/opencode/managed/v2").join("opencode.db")
-        );
-        assert_eq!(
-            Path::new(&v2[2].1),
-            Path::new("data/harnesses/opencode/managed/v2").join("data")
-        );
-        assert_eq!(
-            Path::new(&v2[3].1),
-            Path::new("data/harnesses/opencode/managed/v2").join("state")
-        );
-        assert_eq!(Path::new(&v2[4].1), Path::new("data/harnesses/opencode/managed/update-home"));
+        assert_eq!(Path::new(&v2[0].1), managed_dir.join("v2").join("opencode.db"));
+        assert_eq!(Path::new(&v2[2].1), managed_dir.join("v2").join("data"));
+        assert_eq!(Path::new(&v2[3].1), managed_dir.join("v2").join("state"));
+        assert_eq!(Path::new(&v2[4].1), managed_dir.join("update-home"));
         let cache = v2.iter().find(|(k, _)| k == "XDG_CACHE_HOME").expect("cache");
-        assert_eq!(
-            Path::new(&cache.1),
-            Path::new("data/harnesses/opencode/managed/v2").join("cache")
-        );
+        assert_eq!(Path::new(&cache.1), managed_dir.join("v2").join("cache"));
         let git_bash = v2.iter().find(|(k, _)| k == "OPENCODE_GIT_BASH_PATH").expect("git bash");
         assert_eq!(Path::new(&git_bash.1), wrapper);
 
@@ -1039,10 +1358,200 @@ mod tests {
             (EffectiveSource::Host, false),
         ] {
             assert!(
-                managed_terminal_env(harness_root, &spec::OPENCODE, effective, enabled, None)
+                managed_terminal_env(managed_dir, &spec::OPENCODE, effective, enabled, None)
                     .is_empty(),
                 "unexpected env for {effective:?} enabled={enabled}"
             );
         }
+    }
+
+    #[test]
+    fn link_live_to_switches_target_and_updates_record() {
+        let root = temp_root("link-live");
+        write_installed(&root, "1.0.0", "v1");
+        write_installed(&root, "2.0.0", "v2");
+        let (live, record, _) = managed_paths(&root);
+        let marker = opencode_bin_marker();
+        assert!(link_live_to(
+            &live,
+            &record,
+            &root.join("installed").join("1.0.0"),
+            marker,
+            "1.0.0"
+        ));
+        assert_eq!(std::fs::read(&live).expect("live"), b"v1");
+        assert_eq!(read_live_record(&record).expect("record").version, "1.0.0");
+
+        // 用户切换版本：记录指纹与 live 一致 → 允许重新指向 2.0.0。
+        assert!(sync_live_exe(
+            &live,
+            &record,
+            &root.join("installed").join("2.0.0"),
+            marker,
+            "2.0.0"
+        ));
+        assert_eq!(std::fs::read(&live).expect("live"), b"v2");
+        assert_eq!(read_live_record(&record).expect("record").version, "2.0.0");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sync_live_exe_preserves_an_upstream_replacement() {
+        let root = temp_root("sync-upstream");
+        write_installed(&root, "1.0.0", "v1");
+        write_installed(&root, "2.0.0", "v2");
+        let (live, record, _) = managed_paths(&root);
+        let marker = opencode_bin_marker();
+        assert!(link_live_to(
+            &live,
+            &record,
+            &root.join("installed").join("1.0.0"),
+            marker,
+            "1.0.0"
+        ));
+        // 上游 /update 用新文件替换 live（长度不同 → 指纹变化）。
+        std::fs::remove_file(&live).expect("remove live");
+        std::fs::write(&live, "upstream-new-version").expect("write live");
+        // selected 仍是 2.0.0：同步必须保留上游写入的文件，交给对账导入。
+        assert!(sync_live_exe(
+            &live,
+            &record,
+            &root.join("installed").join("2.0.0"),
+            marker,
+            "2.0.0"
+        ));
+        assert_eq!(std::fs::read(&live).expect("live"), b"upstream-new-version");
+        assert_eq!(read_live_record(&record).expect("record").version, "1.0.0");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reconcile_imports_upstream_update_and_removes_replaced_version() {
+        let root = temp_root("reconcile-import");
+        write_installed(&root, "2.4.2", "old");
+        let (live, record, pending) = managed_paths(&root);
+        let marker = opencode_bin_marker();
+        assert!(link_live_to(
+            &live,
+            &record,
+            &root.join("installed").join("2.4.2"),
+            marker,
+            "2.4.2"
+        ));
+        // 上游把 live 替换为 2.4.3。
+        std::fs::remove_file(&live).expect("remove live");
+        std::fs::write(&live, "new-exe-content").expect("write live");
+
+        let changed = reconcile_live_version_with(&root, &live, &record, &pending, |_| {
+            Some("2.4.3".to_string())
+        })
+        .expect("reconcile");
+        assert_eq!(changed.as_deref(), Some("2.4.3"));
+        assert_eq!(
+            hv::read_selected_for(&spec::OPENCODE, &root).expect("selected").as_deref(),
+            Some("2.4.3")
+        );
+        assert_eq!(
+            std::fs::read(installed_marker(&root, "2.4.3")).expect("imported"),
+            b"new-exe-content"
+        );
+        assert_eq!(read_live_record(&record).expect("record").version, "2.4.3");
+        assert!(!root.join("installed").join("2.4.2").exists(), "old version should be removed");
+        assert!(!pending.exists(), "pending list should be cleared");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reconcile_does_not_revert_a_user_version_switch() {
+        let root = temp_root("reconcile-no-revert");
+        write_installed(&root, "2.4.2", "old");
+        write_installed(&root, "2.4.3", "new");
+        let (live, record, pending) = managed_paths(&root);
+        let marker = opencode_bin_marker();
+        assert!(link_live_to(
+            &live,
+            &record,
+            &root.join("installed").join("2.4.3"),
+            marker,
+            "2.4.3"
+        ));
+        // 用户切到 2.4.2（selected 写入），此时 live 仍是 2.4.3。
+        std::fs::write(root.join("selected.txt"), "2.4.2\n").expect("selected");
+
+        let changed = reconcile_live_version_with(&root, &live, &record, &pending, |_| {
+            Some("2.4.3".to_string())
+        })
+        .expect("reconcile");
+        assert_eq!(changed, None);
+        assert_eq!(
+            hv::read_selected_for(&spec::OPENCODE, &root).expect("selected").as_deref(),
+            Some("2.4.2")
+        );
+        assert!(root.join("installed").join("2.4.2").is_dir());
+
+        // 对齐动作才把 live 切到用户选择（写 record 后对账不再反转）。
+        assert!(align_live_to_selected(&root, &live, &record));
+        assert_eq!(std::fs::read(&live).expect("live"), b"old");
+        assert_eq!(read_live_record(&record).expect("record").version, "2.4.2");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reconcile_accepts_v2_prerelease_live_version() {
+        let root = temp_root("reconcile-prerelease");
+        write_installed(&root, "2.4.3", "stable");
+        let (live, record, pending) = managed_paths(&root);
+        let marker = opencode_bin_marker();
+        assert!(link_live_to(
+            &live,
+            &record,
+            &root.join("installed").join("2.4.3"),
+            marker,
+            "2.4.3"
+        ));
+        std::fs::remove_file(&live).expect("remove live");
+        std::fs::write(&live, "beta-exe").expect("write live");
+
+        let changed = reconcile_live_version_with(&root, &live, &record, &pending, |_| {
+            Some("0.0.0-beta-19507".to_string())
+        })
+        .expect("reconcile");
+        assert_eq!(changed.as_deref(), Some("0.0.0-beta-19507"));
+        assert_eq!(
+            std::fs::read_to_string(
+                root.join("installed").join("0.0.0-beta-19507").join(".adl-package")
+            )
+            .expect("package line")
+            .trim(),
+            "@opencode/cli"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pending_removal_is_retried_after_the_lock_is_released() {
+        let root = temp_root("pending-remove");
+        write_installed(&root, "2.4.2", "old");
+        std::fs::write(root.join("selected.txt"), "2.4.3\n").expect("selected");
+        let (_, _, pending) = managed_paths(&root);
+        schedule_remove_version(&pending, "2.4.2");
+        assert!(pending.is_file());
+
+        let locked = std::cell::Cell::new(true);
+        retry_pending_removals_with(&root, &pending, "2.4.3", |path| {
+            if locked.get() {
+                Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "in use"))
+            } else {
+                std::fs::remove_dir_all(path)
+            }
+        });
+        assert!(root.join("installed").join("2.4.2").is_dir(), "locked version must stay");
+        assert!(pending.is_file(), "pending entry must remain for retry");
+
+        locked.set(false);
+        retry_pending_removals(&root, &pending, "2.4.3");
+        assert!(!root.join("installed").join("2.4.2").exists());
+        assert!(!pending.exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

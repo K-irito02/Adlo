@@ -154,6 +154,12 @@ export interface HarnessVersionBridge<TSource = unknown> {
   /** 首屏/操作完成后重新读取版本状态。 */
   load: () => Promise<HarnessVersionSnapshot<TSource>>;
   /**
+   * 首屏快速快照（可选，渐进加载）：只读本地「当前选中 + 已安装」，
+   * 先让卡片立即显示最新选择，再由 `load` 补齐远端通道/最新版本。
+   * 用于 TUI `/update` 后设置组重挂时避免等待 registry 的 1–2 秒仍显示旧版本。
+   */
+  loadFast?: () => Promise<HarnessVersionSnapshot<TSource> | null>;
+  /**
    * 快照写回后的回调（已过「最后发起」序号守卫）。适配器用它同步宿主侧派生态，
    * 避免先发后到的旧快照覆盖较新的状态。
    */

@@ -1244,8 +1244,14 @@ export function createHttpBridge({
     opencode: {
       getVersionTask: () => call<DshVersionTaskResult>(baseUrl, '/opencode/version-task', POST({})),
       cancelVersionTask: () => call<boolean>(baseUrl, '/opencode/cancel-version-task', POST({})),
-      getVersionStatus: () =>
-        call<DshVersionStatus>(baseUrl, '/opencode/get-version-status', POST({})),
+      getVersionStatus: (options?: { localOnly?: boolean }) =>
+        call<DshVersionStatus>(
+          baseUrl,
+          '/opencode/get-version-status',
+          POST({
+            localOnly: options?.localOnly === true,
+          }),
+        ),
       getVersionCatalog: () =>
         call<DshVersionCatalog>(baseUrl, '/opencode/version-catalog', POST({})),
       installVersion: (version: string, select?: boolean) =>

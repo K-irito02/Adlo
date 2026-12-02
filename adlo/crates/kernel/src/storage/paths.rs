@@ -93,6 +93,33 @@ impl StoragePaths {
         self.harnesses_dir.join(harness).join("versions")
     }
 
+    /// 某个 harness 的托管数据根：`<harnesses>/<key>/managed/`。
+    pub fn harness_managed_dir(&self, harness: &str) -> PathBuf {
+        self.harnesses_dir.join(harness).join("managed")
+    }
+
+    /// 宿主托管 CLI 的 live 可执行文件（官方安装脚本写入位置）。
+    ///
+    /// 目前仅 OpenCode 2.x 使用：`<managed>/update-home/.opencode/bin/opencode[.exe]`。
+    /// ad-server 对账与 Tauri 壳监听共用本方法，避免两处硬编码布局漂移。
+    pub fn harness_live_exe(&self, harness: &str) -> PathBuf {
+        self.harness_managed_dir(harness)
+            .join("update-home")
+            .join(".opencode")
+            .join("bin")
+            .join(if cfg!(windows) { "opencode.exe" } else { "opencode" })
+    }
+
+    /// live exe 的链接记录（版本 + 文件指纹）：`<managed>/live-link.json`。
+    pub fn harness_live_record(&self, harness: &str) -> PathBuf {
+        self.harness_managed_dir(harness).join("live-link.json")
+    }
+
+    /// 被 `/update` 替换后待删除的旧版本清单：`<managed>/pending-remove.txt`。
+    pub fn harness_pending_remove(&self, harness: &str) -> PathBuf {
+        self.harness_managed_dir(harness).join("pending-remove.txt")
+    }
+
     /// 由 locator 解析出全部路径。
     ///
     /// 规则：先取 unified 根（`selection.root` 或 `defaults.root`），逐字段按该根拼接；

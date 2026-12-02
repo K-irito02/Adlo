@@ -113,6 +113,22 @@ describe('opencodeVersionBridge', () => {
     expect(peekOpencodeSource()?.config.npm_registry).toBe('https://registry.npmjs.org');
   });
 
+  it('loadFast reads only the local status and reuses the cached catalog/source', async () => {
+    const { raw, adapter } = makeBridge();
+    const cold = await adapter.loadFast?.();
+    expect(raw.getVersionStatus).toHaveBeenCalledWith({ localOnly: true });
+    expect(raw.getVersionCatalog).not.toHaveBeenCalled();
+    expect(cold?.status?.currentSelected).toBe('1.3.0');
+    expect(cold?.catalog).toBeNull();
+    expect(cold?.sourceExtra).toBeNull();
+
+    // 完整 load 后缓存补齐；再次快速加载会沿用目录/来源，只刷新本地状态。
+    await adapter.load();
+    const warm = await adapter.loadFast?.();
+    expect(warm?.catalog).not.toBeNull();
+    expect(warm?.sourceExtra).not.toBeNull();
+  });
+
   it('optimises the auto source before installing and never in manual mode', async () => {
     const saveSourceConfig = vi.fn(async () => true);
     const probe = (latency: number) => ({ reachable: true, latency_ms: latency, error: null });

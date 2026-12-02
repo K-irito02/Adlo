@@ -193,6 +193,20 @@ fn log_settings_delta(
     }
 }
 
+/// live 链接记录与 selected 不一致（切换版本因 live 被运行中的 TUI 占用而待重试）
+/// 时返回 true。Tauri 壳据此周期性触发对账接口，完成延迟的版本切换与旧版本删除。
+fn pending_live_switch(versions_dir: &Path, record_path: &Path) -> bool {
+    let record_version = std::fs::read_to_string(record_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|value| value.get("version").and_then(|v| v.as_str()).map(str::to_string));
+    let selected = std::fs::read_to_string(versions_dir.join("selected.txt"))
+        .ok()
+        .map(|raw| raw.trim().to_string())
+        .filter(|value| !value.is_empty());
+    matches!((record_version, selected), (Some(record), Some(selected)) if record != selected)
+}
+
 /// Start background tasks for the system shell.
 pub fn start_background_tasks(app: &tauri::AppHandle, state: &AppState) {
     let config_dir = state.storage.paths().config_dir.clone();
@@ -203,7 +217,11 @@ pub fn start_background_tasks(app: &tauri::AppHandle, state: &AppState) {
 
     let app_handle_for_poller = app.clone();
     let ad_server = state.ad_server.clone();
-    let storage_root = state.storage.paths().root.clone();
+    // OpenCode 2.x 托管 live 路径与对账状态文件：统一由存储路径解析，避免与 ad-server 各写一份布局。
+    let opencode_live_exe = state.storage.paths().harness_live_exe("opencode");
+    let opencode_versions_dir = state.storage.paths().harness_versions_dir("opencode");
+    let opencode_live_record = state.storage.paths().harness_live_record("opencode");
+    let opencode_pending_remove = state.storage.paths().harness_pending_remove("opencode");
 
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("failed to create background tokio runtime");
@@ -217,42 +235,33 @@ pub fn start_background_tasks(app: &tauri::AppHandle, state: &AppState) {
                 }
             });
 
-            // 方案 A：监听 live exe 变化（官方 /update 覆盖），触发对账并通知前端。
+            // 方案 A：监听 live exe 变化（官方 /update 覆盖），触发对账并通知前端；
+            // 另每 10 秒重试「待切换的 live 版本 / 待删除旧版本」（Windows 上运行中的
+            // exe 无法替换，切换只能等旧 TUI 退出后由这里补做）。
             tokio::spawn(async move {
                 use tauri::Emitter;
-                let live_exe = if cfg!(windows) {
-                    storage_root
-                        .join("harnesses")
-                        .join("opencode")
-                        .join("managed")
-                        .join("update-home")
-                        .join(".opencode")
-                        .join("bin")
-                        .join("opencode.exe")
-                } else {
-                    storage_root
-                        .join("harnesses")
-                        .join("opencode")
-                        .join("managed")
-                        .join("update-home")
-                        .join(".opencode")
-                        .join("bin")
-                        .join("opencode")
-                };
-                let mut last_fingerprint: Option<(u64, std::time::SystemTime)> = None;
+                let initial = tokio::fs::metadata(&opencode_live_exe)
+                    .await
+                    .ok()
+                    .and_then(|m| Some((m.len(), m.modified().ok()?)));
+                let mut last_fingerprint = initial;
+                let mut ticks: u64 = 0;
                 loop {
-                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                    let fingerprint = tokio::fs::metadata(&live_exe)
+                    // 250ms 轮询：`metadata` 成本极低（4 次/秒），但能把 `/update`
+                    // 覆盖 live 后的感知延迟压到 ≤0.25s（设置卡再用本地快速快照立即显示）。
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                    ticks = ticks.wrapping_add(1);
+                    let fingerprint = tokio::fs::metadata(&opencode_live_exe)
                         .await
                         .ok()
                         .and_then(|m| Some((m.len(), m.modified().ok()?)));
-                    if fingerprint == last_fingerprint {
-                        continue;
-                    }
-                    let had_baseline = last_fingerprint.is_some();
+                    let changed = fingerprint.is_some() && fingerprint != last_fingerprint;
                     last_fingerprint = fingerprint;
-                    // 首次观测只建基线；文件消失不触发；真正变化时对账并通知。
-                    if !had_baseline || fingerprint.is_none() {
+                    // 待切换 live / 待删旧版本：每 40 tick（10s）重试一次。
+                    let needs_retry = ticks % 40 == 0
+                        && (pending_live_switch(&opencode_versions_dir, &opencode_live_record)
+                            || opencode_pending_remove.exists());
+                    if !changed && !needs_retry {
                         continue;
                     }
                     if let Some(base_url) = ad_server.base_url() {
@@ -264,10 +273,13 @@ pub fn start_background_tasks(app: &tauri::AppHandle, state: &AppState) {
                             let _ = client.post(&url).json(&serde_json::json!({})).send().await;
                         }
                     }
-                    let _ = app_handle_for_poller.emit(
-                        "digital-life://opencode-version-changed",
-                        serde_json::json!({}),
-                    );
+                    // 只有 /update 改写 live 才通知前端；待切换/待删的重试静默处理。
+                    if changed {
+                        let _ = app_handle_for_poller.emit(
+                            "digital-life://opencode-version-changed",
+                            serde_json::json!({}),
+                        );
+                    }
                 }
             });
             // ConfigWatcher hot-reloads config.json into the shell config.

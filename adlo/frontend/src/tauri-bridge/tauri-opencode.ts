@@ -5,7 +5,7 @@ export function createTauriOpencodeBridge(httpOpencode: OpencodeBridge): Opencod
   return {
     getVersionTask: httpOpencode.getVersionTask,
     cancelVersionTask: httpOpencode.cancelVersionTask,
-    getVersionStatus: httpOpencode.getVersionStatus,
+    getVersionStatus: (options?: { localOnly?: boolean }) => httpOpencode.getVersionStatus(options),
     getVersionCatalog: httpOpencode.getVersionCatalog,
     installVersion: httpOpencode.installVersion,
     update: httpOpencode.update,

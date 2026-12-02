@@ -306,6 +306,54 @@ pub fn no_proxy_env_value(raw: &str) -> String {
         .join(",")
 }
 
+/// 导出给外部子进程（如 OpenCode `/update` 的 curl 安装脚本）的代理环境变量。
+///
+/// - `Manual`：用配置里显式填写的值；未填写的项输出空串（调用方据此清除继承值）。
+/// - `Auto`：与 [`build_http_client`] 同源（scheme 专用 env → Windows 注册表系统代理
+///   → `ALL_PROXY`），`NO_PROXY` 归一为逗号分隔。
+/// - `None`：显式清空代理并置 `NO_PROXY=*`，避免继承到已失效的代理变量。
+///
+/// 返回值只包含大写键；写入 cmd/sh 包装器时调用方再补一份小写键（curl 读取小写）。
+pub fn child_proxy_env(config: &DownloadSourceConfig) -> Vec<(String, String)> {
+    match config.proxy.mode {
+        ProxyMode::Manual => vec![
+            (
+                "HTTP_PROXY".to_string(),
+                config
+                    .proxy
+                    .http_proxy
+                    .as_deref()
+                    .and_then(normalize_proxy_url)
+                    .unwrap_or_default(),
+            ),
+            (
+                "HTTPS_PROXY".to_string(),
+                config
+                    .proxy
+                    .https_proxy
+                    .as_deref()
+                    .and_then(normalize_proxy_url)
+                    .unwrap_or_default(),
+            ),
+            (
+                "NO_PROXY".to_string(),
+                no_proxy_env_value(config.proxy.no_proxy.as_deref().unwrap_or_default()),
+            ),
+        ],
+        ProxyMode::Auto => vec![
+            ("HTTP_PROXY".to_string(), env_proxy_for_scheme(false).unwrap_or_default()),
+            ("HTTPS_PROXY".to_string(), env_proxy_for_scheme(true).unwrap_or_default()),
+            ("NO_PROXY".to_string(), no_proxy_env_value(&auto_no_proxy())),
+        ],
+        ProxyMode::None => vec![
+            ("HTTP_PROXY".to_string(), String::new()),
+            ("HTTPS_PROXY".to_string(), String::new()),
+            ("ALL_PROXY".to_string(), String::new()),
+            ("NO_PROXY".to_string(), "*".to_string()),
+        ],
+    }
+}
+
 /// 读取环境变量并去掉首尾空白；空串按「未设置」处理（与 hyper-util 的 `is_empty()` 口径一致）。
 fn env_trimmed(name: &str) -> Option<String> {
     std::env::var(name)
@@ -710,6 +758,38 @@ mod tests {
         let json = r#"{ "npm_registry": "https://registry.npmmirror.com" }"#;
         let config: DownloadSourceConfig = serde_json::from_str(json).unwrap();
         assert_eq!(config.version_source, VersionSourceMode::Auto);
+    }
+
+    #[test]
+    fn child_proxy_env_exports_manual_values_and_normalizes_no_proxy() {
+        let config = DownloadSourceConfig {
+            proxy: ProxyConfig {
+                mode: ProxyMode::Manual,
+                http_proxy: Some("127.0.0.1:7890".to_string()),
+                https_proxy: Some("http://127.0.0.1:7891".to_string()),
+                no_proxy: Some("localhost\n127.0.0.1".to_string()),
+            },
+            ..Default::default()
+        };
+        let env: std::collections::HashMap<String, String> =
+            child_proxy_env(&config).into_iter().collect();
+        assert_eq!(env.get("HTTP_PROXY").map(String::as_str), Some("http://127.0.0.1:7890"));
+        assert_eq!(env.get("HTTPS_PROXY").map(String::as_str), Some("http://127.0.0.1:7891"));
+        assert_eq!(env.get("NO_PROXY").map(String::as_str), Some("localhost,127.0.0.1"));
+    }
+
+    #[test]
+    fn child_proxy_env_none_mode_clears_proxy_and_sets_no_proxy_star() {
+        let config = DownloadSourceConfig {
+            proxy: ProxyConfig { mode: ProxyMode::None, ..Default::default() },
+            ..Default::default()
+        };
+        let env: std::collections::HashMap<String, String> =
+            child_proxy_env(&config).into_iter().collect();
+        assert_eq!(env.get("HTTP_PROXY").map(String::as_str), Some(""));
+        assert_eq!(env.get("HTTPS_PROXY").map(String::as_str), Some(""));
+        assert_eq!(env.get("ALL_PROXY").map(String::as_str), Some(""));
+        assert_eq!(env.get("NO_PROXY").map(String::as_str), Some("*"));
     }
 
     #[test]

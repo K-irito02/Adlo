@@ -40,7 +40,14 @@ export interface OpencodeSourceStatus {
 export interface OpencodeBridge {
   getVersionTask: () => Promise<IpcResult<DshVersionTaskResult>>;
   cancelVersionTask: () => Promise<IpcResult<boolean>>;
-  getVersionStatus: () => Promise<IpcResult<DshVersionStatus>>;
+  /**
+   * 版本状态。
+   *
+   * `localOnly` 跳过 registry 查询，只返回本地「当前选中 + 已安装」：
+   * 设置卡首帧用它快速刷新（TUI `/update` 后立即显示新版本），随后再用完整状态补齐
+   * 远端通道/最新版本读数。
+   */
+  getVersionStatus: (options?: { localOnly?: boolean }) => Promise<IpcResult<DshVersionStatus>>;
   getVersionCatalog: () => Promise<IpcResult<DshVersionCatalog>>;
   installVersion: (version: string, select?: boolean) => Promise<IpcResult<string>>;
   update: () => Promise<IpcResult<string>>;

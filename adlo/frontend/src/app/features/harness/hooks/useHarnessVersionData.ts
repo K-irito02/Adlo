@@ -81,6 +81,18 @@ export function useHarnessVersionData<TSource>(bridge: HarnessVersionBridge<TSou
     async (options?: { notifyFailure?: boolean }) => {
       const generation = ops.nextLoadGeneration();
       try {
+        // 渐进加载：先应用本地快照（当前选中/已安装），让卡片立即反映最新版本；
+        // 随后完整 load 再用目录/来源覆盖。快速腿失败不影响主路径。
+        if (bridge.loadFast) {
+          try {
+            const fast = await bridge.loadFast();
+            if (fast !== null && ops.applySnapshotIfLatest(fast, generation)) {
+              bridge.onSnapshot?.(fast);
+            }
+          } catch {
+            // 快速腿只用于首帧，失败由完整 load 兜底。
+          }
+        }
         const next = await bridge.load();
         if (!ops.applySnapshotIfLatest(next, generation)) {
           return;

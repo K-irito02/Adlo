@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { terminalXtermPool } from '@features/terminal/terminalXtermPool';
 import { shouldFitTerminal } from '@features/terminal/terminalFitGuard';
+import { TerminalResizeController } from '@features/terminal/terminalResizeController';
 import '@xterm/xterm/css/xterm.css';
 
 export interface XtermTerminalHandle {
@@ -90,48 +91,73 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
       // 无需 dispose；entry 为池化共享实例，逻辑等价，重复挂载无副作用。
       entry.terminal.attachCustomKeyEventHandler(customKeyHandler);
 
-      // 自身容器尺寸变化时重新 fit 并把尺寸上报给 PTY。
-      // 覆盖：面板缩放、主题切换、容器尺寸变化。
-      // 去抖 120ms：连续拖拽不会把 ConPTY 打成整屏重绘风暴（ConPTY 每次 resize 都会重发整屏）。
+      // 自身容器尺寸变化时逐帧测量并套用到网格：普通 shell 本地 reflow、TUI 传统 resize
+      // （内容按单元格保留），终端面板边缘随窗口实时变化；PTY 尺寸停止变化后再同步一次。
+      // TUI 收到 SIGWINCH 会清整屏重绘，逐帧通知会让拖动过程持续闪烁，故延迟上报。
       //
-      // 最小化/面板隐藏时容器会塌缩到极小（实测 23×6）：此时 fit 会把 xterm 收缩并
-      // 重排缓冲区，恢复后历史记录丢失。用 shouldFitTerminal 跳过隐藏/零尺寸状态，
-      // 恢复可见后由 ResizeObserver 与 visibilitychange 重新 fit 到真实尺寸。
-      let resizeTimer: ReturnType<typeof setTimeout> | null = null;
-      const scheduleFit = () => {
-        if (resizeTimer) {
-          clearTimeout(resizeTimer);
-        }
-        resizeTimer = setTimeout(() => {
-          resizeTimer = null;
-          if (!entry.hostEl.isConnected) {
-            return;
-          }
-          if (!shouldFitTerminal(container)) {
-            if (!import.meta.env.TEST) {
-              console.debug('[adl-terminal]', 'resize.skip-fit', {
-                sessionId,
-                hidden: document.hidden,
-                width: container.clientWidth,
-                height: container.clientHeight,
-              });
+      // 渲染器按缓冲区切换：普通 shell 用 DOM 渲染器（逐帧 resize 可实时重排、无黑帧）；
+      // 备用屏幕（TUI）用 WebGL 渲染器 + 冻结提交（拖动期间不 resize，避开 WebGL resize
+      // 清空画布导致的持续黑屏）。切换点只在进入/离开 TUI 时发生，切换后补一次 fit 收敛。
+      //
+      // 最小化/面板隐藏时容器会塌缩到极小（实测 23×6）：此时 resize 会重排缓冲区，
+      // 恢复后历史记录丢失。用 shouldFitTerminal 跳过隐藏/零尺寸状态，
+      // 恢复可见后由 ResizeObserver 与 visibilitychange 重新收敛。
+      const resizeController = new TerminalResizeController(
+        {
+          canFit: () => entry.hostEl.isConnected && shouldFitTerminal(container),
+          isTui: () => {
+            try {
+              return entry.terminal.buffer.active.type === 'alternate';
+            } catch {
+              return false;
             }
-            return;
-          }
-          try {
-            entry.fitAddon.fit();
-          } catch {
-            return;
-          }
-          try {
-            entry.terminal.refresh(0, Math.max(0, entry.terminal.rows - 1));
-          } catch {
-            // refresh failure should not block resize propagation
-          }
-          const dims = entry.fitAddon.proposeDimensions();
-          if (dims) {
+          },
+          measure: () => {
+            try {
+              const dims = entry.fitAddon.proposeDimensions();
+              return dims ? { cols: dims.cols, rows: dims.rows } : null;
+            } catch {
+              return null;
+            }
+          },
+          apply: (dims) => {
+            if (entry.terminal.cols === dims.cols && entry.terminal.rows === dims.rows) {
+              return;
+            }
+            // WebGL 渲染器 resize 时画布尺寸与纹理会短暂不同步，合成器会把旧帧拉伸到新尺寸，
+            // 表现为「TUI 瞬间假变大再消失」。提交时先隐藏终端，等下一帧渲染完成再显示。
+            const element = entry.terminal.element;
+            if (entry.webglAddon && element) {
+              element.style.visibility = 'hidden';
+              try {
+                entry.terminal.resize(dims.cols, dims.rows);
+              } catch {
+                // 实例已释放：忽略，下次可见时会重新收敛
+              }
+              requestAnimationFrame(() => {
+                element.style.visibility = '';
+              });
+              return;
+            }
+            try {
+              entry.terminal.resize(dims.cols, dims.rows);
+            } catch {
+              // 实例已释放：忽略，下次可见时会重新收敛
+            }
+          },
+          report: (cols, rows) => onResizeRef.current?.(cols, rows),
+          refresh: () => {
+            try {
+              entry.terminal.refresh(0, Math.max(0, entry.terminal.rows - 1));
+            } catch {
+              // refresh 失败不阻塞尺寸传播
+            }
+          },
+        },
+        {
+          onMeasure: (dims) => {
             if (!import.meta.env.TEST) {
-              console.debug('[adl-terminal]', 'resize.fit', {
+              console.debug('[adl-terminal]', 'resize.measure', {
                 sessionId,
                 cols: dims.cols,
                 rows: dims.rows,
@@ -139,27 +165,50 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
                 height: container.clientHeight,
               });
             }
-            onResizeRef.current?.(dims.cols, dims.rows);
-          }
-        }, 120);
+          },
+        },
+      );
+      // 备用屏幕（TUI）切 WebGL 渲染器、回到 shell 切回 DOM 渲染器。
+      // 两种渲染器测出的字符宽度不同，切换后补一次 fit 让网格对齐当前渲染器。
+      let refitTimer: ReturnType<typeof setTimeout> | null = null;
+      const refitAfterRendererChange = () => {
+        requestAnimationFrame(() => resizeController.requestFit());
+        if (refitTimer !== null) {
+          clearTimeout(refitTimer);
+        }
+        refitTimer = setTimeout(() => resizeController.requestFit(), 80);
       };
-      const observer = new ResizeObserver(scheduleFit);
-      const onVisibilityChange = () => {
+      const buffer = entry.terminal.buffer;
+      const bufferSubscription = buffer?.onBufferChange
+        ? buffer.onBufferChange((next) => {
+            if (next.type === 'alternate') {
+              terminalXtermPool.enableWebgl(entry.sessionId);
+            } else {
+              terminalXtermPool.disableWebgl(entry.sessionId);
+            }
+            refitAfterRendererChange();
+          })
+        : null;
+
+      const observer = new ResizeObserver(() => resizeController.requestFit());
+      const onVisibilityOrFocus = () => {
         if (!document.hidden) {
-          scheduleFit();
+          resizeController.requestFit();
         }
       };
-      document.addEventListener('visibilitychange', onVisibilityChange);
-      window.addEventListener('focus', scheduleFit);
+      document.addEventListener('visibilitychange', onVisibilityOrFocus);
+      window.addEventListener('focus', onVisibilityOrFocus);
       observer.observe(container);
 
       return () => {
-        if (resizeTimer) {
-          clearTimeout(resizeTimer);
-        }
         observer.disconnect();
-        document.removeEventListener('visibilitychange', onVisibilityChange);
-        window.removeEventListener('focus', scheduleFit);
+        document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+        window.removeEventListener('focus', onVisibilityOrFocus);
+        resizeController.dispose();
+        bufferSubscription?.dispose();
+        if (refitTimer !== null) {
+          clearTimeout(refitTimer);
+        }
         disposable.dispose();
         // 不释放 pool entry — 保留 xterm 实例和 buffer，切换标签时不丢失内容。
         // 常规路径由标签/窗格关闭释放；会话替换失败、创建期间窗格被关闭或抛异常时也会释放。

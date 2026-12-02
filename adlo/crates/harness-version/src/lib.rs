@@ -610,6 +610,25 @@ pub async fn get_version_status_for_lines(
     }
 }
 
+/// 只读本地版本状态（不访问 registry）：当前选中 + 已安装列表。
+///
+/// 设置卡首帧用它快速刷新（TUI `/update` 后立即显示新版本），随后完整
+/// [`get_version_status_for_lines`] 用真实目录/最新版本覆盖远端字段。
+pub fn local_version_status_for(
+    spec: &spec::HarnessSpec,
+    root: &Path,
+) -> Result<VersionStatus, AppError> {
+    Ok(VersionStatus {
+        current_selected: read_selected_for(spec, root)?,
+        installed: list_installed_for(spec, root)?,
+        latest_available: None,
+        has_update: false,
+        prerelease_available: None,
+        has_prerelease_update: false,
+        prerelease_unknown: true,
+    })
+}
+
 fn max_semver(a: Option<String>, b: Option<String>) -> Option<String> {
     match (a, b) {
         (None, other) | (other, None) => other,

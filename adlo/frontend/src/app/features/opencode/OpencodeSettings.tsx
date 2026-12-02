@@ -179,7 +179,8 @@ export function OpencodeSettings() {
       return;
     }
     return subscribeChannel<void>('digital-life://opencode-version-changed', () => {
-      resetOpencodeSnapshotCache();
+      // 不清快照：渐进加载会先用本地状态覆盖当前版本，同时沿用缓存中的目录/来源，
+      // 避免卡片在远端读数回来前短暂丢失管理行。
       void cardRef.current?.refreshAll();
     });
   }, []);

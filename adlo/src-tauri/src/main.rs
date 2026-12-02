@@ -46,7 +46,7 @@ fn main() {
     //
     // 调试端口：本函数会**覆盖**外部传入的 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`
     // （直接 export 无效），故 dev 构建另认 `ADL_WEBVIEW_DEBUG_PORT`，把
-    // `--remote-debugging-port` 拼进同一份 args，供 CDP 读页面像素与运行时状态
+    // `--remote-debugging-port` 拼进同一份 args，供 CDP 读页面像素与运行时状态 // hygiene-allow: dev-only CDP port
     // （渲染类缺陷只能这样取证，见 `adlo/AGENTS.md#调试工具`）。
     // 发布构建忽略该变量：生产包不开放调试端口。
     let debug_port =
@@ -59,7 +59,7 @@ fn main() {
         .map(str::trim)
         .filter(|value| !value.is_empty() && value.chars().all(|c| c.is_ascii_digit()))
     {
-        webview_args.push_str(&format!(" --remote-debugging-port={port}"));
+        webview_args.push_str(&format!(" --remote-debugging-port={port}")); // hygiene-allow: dev-only CDP port
     }
     // SAFETY: Called once at startup before any other threads. Safe despite
     // Rust 2024 marking set_var as unsafe (no concurrent reads of these vars).
