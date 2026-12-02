@@ -1,11 +1,11 @@
 {
-  "version": "0.1.1",
-  "notes": "这个版本让剪贴板图片查看和设置里的版本信息更好用，同时修正了几处界面与更新提示的小问题。\n\n## ✨ 新功能\n- 剪贴板图片查看器支持缩放与平移，看大图更方便\n\n## 🐛 修复\n- 修复新建文件/文件夹弹窗确认按钮样式不一致\n- 修复分支切换弹窗的提示不够清晰\n- 修复 DSH / OpenCode 版本卡片切换设置分组后状态丢失\n- 修复预发布版本识别不准、更新提示与徽标状态不一致\n- 修复关于页打开许可与声明弹窗时中间视图未隐藏\n\n## 🔧 优化\n- 工具安装/卸载失败时显示明确的提示与原因\n- 更新检查按发布通道给出更准确的状态提示\n\n> 本次 GitHub 未返回区间内关闭的 issue 与合并的 PR，更新内容仅按提交归纳。\n",
-  "pub_date": "2026-11-29T21:02:21Z",
+  "version": "0.1.2",
+  "notes": "这个版本修掉了几处日常使用里的小毛病：差异视图、Markdown 预览、终端重连后的输出和 OpenCode 更新都更可靠，终端尺寸跟随也更顺。\n\n## 🐛 修复\n- 修复差异视图关闭行号后仍显示合并装订线的问题\n- 修复含内嵌 PDF 的 Markdown 预览在打开开发者工具后可能点击失效的问题\n- 修复终端重连后偶发丢失一段输出、写入队列积压的问题\n- 修复 OpenCode 更新后旧版本残留、托管切换不生效的问题\n\n## 🔧 优化\n- 终端渲染升级：TUI 程序改用 GPU 渲染，滚动与重绘更流畅\n- 终端尺寸实时跟随窗口变化，拖动结束后一次性定稿\n- 更新说明按界面语言展示完整内容，支持换行与展开\n- OpenCode 更新改走应用代理，设置面板状态刷新更快\n\n---\n\n## English\n\nThis release cleans up a few everyday rough edges: the diff view, Markdown previews, terminal output after a reconnect, and OpenCode updates are all more reliable, and terminal resizing now follows the window smoothly.\n\n### 🐛 Fixes\n- Fixed the merge gutter staying visible in the diff view after turning off line numbers\n- Fixed Markdown previews with embedded PDFs sometimes ignoring clicks after opening DevTools\n- Fixed terminal output occasionally being lost after a reconnect, and the write queue backing up\n- Fixed stale OpenCode versions and managed switches not taking effect after an update\n\n### 🔧 Improvements\n- Terminal rendering upgrade: TUI apps now render on the GPU for smoother scrolling and redraws\n- Terminal size follows window changes in real time and settles once you stop dragging\n- Update notes show the full localized text with line breaks and expandable detail\n- OpenCode updates now go through the app proxy, and the settings panel refreshes sooner\n",
+  "pub_date": "2026-12-02T09:45:36Z",
   "platforms": {
     "windows-x86_64": {
-      "url": "https://gitee.com/K_irito/Adlo/releases/download/v0.1.1/Adlo_0.1.1_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVlg1S3RVeERKb3hTU2J5VEVHYVFYZHZHQWxLUysxUjBUWGdSeWRsWXI2a1RiZGZhZUEvOU8yNExoaEdhc3FJRTkrTjhTbTdYSW9tYU5iSkpnWTR6K2xqTU4rR2JYMnd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTg1NzM2CWZpbGU6QWRsb18wLjEuMV94NjQtc2V0dXAuZXhlClR3ZHZ6NjVCTU10Q1g1b0UyRVB5dGZXT090VjVreTZOS0NLM0xIcmZnR29Ydml0ekdhY2dlLzFtSWFPeHo4T1dMMXZMcFRQTndLNXNTVWQzZTVLWENRPT0K"
+      "url": "https://gitee.com/K_irito/Adlo/releases/download/v0.1.2/Adlo_0.1.2_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUVlg1S3RVeERKb3dNQWJiYk5NRDFaYytUYk1NTjFrT1lkV1hmYnA2YjhtaFJZNjZyZ2F2SGx6ZGxQOVhYTmxXY0llaUtSZFRocnl5emZZdVRCNEppdUlRRWRRa253cndVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjAyMjA3CWZpbGU6QWRsb18wLjEuMl94NjQtc2V0dXAuZXhlClhoSTZEdWkvWmx1eUh0eGZNZHpSQ0tibDdHSnlnWUVtaTA3aDVJMkQrczl3WHJGOFNYNmpod3VtdnI2aWN1SHJSMWowVU15SGZoblVRRTgxK3ZkbUNnPT0K"
     }
   }
 }
