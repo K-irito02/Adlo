@@ -635,6 +635,9 @@ function main() {
         console.error(
           "[review-snapshot] add them to --scopes (or pass --allow-unowned for a deliberate exception).",
         );
+        console.error(
+          '[review-snapshot] tip: prefer directory globs (e.g. "dir/**") in --scopes so new sibling files stay owned.',
+        );
         process.exit(1);
       }
     }

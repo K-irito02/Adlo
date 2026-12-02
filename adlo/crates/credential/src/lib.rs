@@ -24,6 +24,26 @@ pub const CI_CREDENTIAL_ACCOUNT: &str = "ci-access-token";
 const HKDF_SALT: &[u8] = b"adl-credential-machine-key-salt-v1";
 const HKDF_INFO: &[u8] = b"adl-credential-aes-256-gcm-key-v1";
 
+/// 强制使用加密文件后端（供集成测试调用，跳过系统钥匙串）。
+///
+/// 用进程内开关而不是环境变量：集成测试并行执行，`std::env::set_var` 与其他线程
+/// 同时读取环境变量在 edition 2024 下是不安全行为。只影响本进程后续的
+/// `CredentialStore` 构造。
+static FORCE_FILE_BACKEND: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// 测试接缝：让本进程的凭据读写走加密文件后端。
+///
+/// 真实钥匙串在 Windows 上写入/删除偶发滞后，并发测试还会互相污染同一个固定账户；
+/// 调用方须在首次构造 `CredentialStore` 之前调用。
+pub fn force_file_backend_for_tests() {
+    FORCE_FILE_BACKEND.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn file_backend_forced() -> bool {
+    FORCE_FILE_BACKEND.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 pub struct CredentialStore {
     service: String,
     account: String,
@@ -597,7 +617,7 @@ impl KeyringBackend {
     /// the latter, the caller falls back to the encrypted-file backend instead
     /// of failing hard at first use.
     fn try_new(service: &str, account: &str) -> Result<keyring::Entry, ()> {
-        if !keyring_usable() {
+        if file_backend_forced() || !keyring_usable() {
             return Err(());
         }
         keyring::Entry::new(service, account).map_err(|_| ())

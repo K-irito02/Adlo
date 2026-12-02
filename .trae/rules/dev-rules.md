@@ -17,6 +17,7 @@ alwaysApply: true
 - 全量/发布门禁（`check:full`、`check:all`、`cargo test --workspace`、`cargo tauri build`）执行前必须通知用户并获批准。
 - 前端格式化配置以 `adlo/frontend/` 下的 `.prettierrc` / `.prettierignore` 为准（根目录同名文件不生效）。
 - **提交遇 `.git/index.lock`**：pre-commit 会在 hook 内 `git add` 规范化后的文件，Windows 上偶发锁释放滞后。不要删锁文件；等待 3–5 秒重试同一提交，连续 3 次仍失败再报告用户。
+- **提交在 lint-staged 清理后无步骤名地 exit 1**：hook 进程可能在 lint-staged 收尾阶段被 MSYS/Node 异常终止（无 `[pre-commit] FAILED at step` 输出）。等待 3–5 秒重试；仍失败时先跑 `git hook run pre-commit` 验证 hook 本身（exit 0 即属 git/MSYS 侧偶发），再重试。不要 `--no-verify`。
 
 Agent 在完成任何代码修改、Bug 修复、新功能实现或重构后，必须自动执行该流程，**不得跳过**。
 
@@ -43,6 +44,7 @@ Agent 在完成任何代码修改、Bug 修复、新功能实现或重构后，�
 5. **持续增强**：评估并改进执行框架，处理意外边缘情况
 6. **超时基线**：vitest 冷跑预留 ≥300s；`check:changed` 通常约 150s，但 `src/test-setup.ts` 等共享 setup 变更会让 `vitest related` fan-out 到 500+ 文件（约 10–13 min），此时超时设 **1800s**；修复循环可先 `--skip-tests` + 定向测试，最终快照再跑全量。长命令一律显式设 timeout，不依赖默认 120s。
 7. **安装源回退**：`pnpm install` 遇网络错误（`error 23` / `ECONNRESET`）时加 `--registry=https://registry.npmmirror.com` 重试
+8. **退出码判断**：长命令 / 测试不要用 `Select-Object` 等管道判断结果（管道会吞掉原命令退出码）；重定向到文件后读 tail，并用 `$LASTEXITCODE` 判定成败
 
 ## 代码修改规则
 

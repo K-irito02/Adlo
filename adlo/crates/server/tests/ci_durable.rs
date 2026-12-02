@@ -26,6 +26,14 @@ use std::time::{Duration, Instant};
 /// two token-writing tests must not run concurrently (they share the slot).
 static TOKEN_TEST_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// 让本测试进程把凭据写入临时数据目录的加密文件，而不是真实系统钥匙串。
+///
+/// Windows Credential Manager 的写入/删除偶发滞后（实测 20s 轮询仍读到旧值），
+/// 且测试会改写用户真实 token。
+fn force_file_credential_backend() {
+    adl_credential::force_file_backend_for_tests();
+}
+
 /// Poll POST /ci/access-token/has until it settles on `expected`, bounded to
 /// 20s (Windows Credential Manager is eventually consistent for fresh writes).
 async fn poll_has_token(state: adl_server::ServerState, expected: bool, uri: &str) -> Value {
@@ -50,6 +58,7 @@ async fn poll_has_token(state: adl_server::ServerState, expected: bool, uri: &st
 /// `clearAccessToken`). The token is never read back over HTTP.
 #[tokio::test]
 async fn set_has_clear_access_token_round_trip() {
+    force_file_credential_backend();
     let _token_guard = TOKEN_TEST_MUTEX.lock().await;
     let state = common::state("ci-api").await;
 
@@ -84,6 +93,7 @@ async fn set_has_clear_access_token_round_trip() {
 /// `adl_credential::set_ci_access_token`, which deletes on empty input).
 #[tokio::test]
 async fn set_access_token_empty_clears() {
+    force_file_credential_backend();
     let _token_guard = TOKEN_TEST_MUTEX.lock().await;
     let state = common::state("ci-api").await;
     let (_, _) = common::send_post(state.clone(), "/ci/access-token/clear", Some(json!({}))).await;
@@ -96,6 +106,8 @@ async fn set_access_token_empty_clears() {
     let (status, body) =
         common::send_post(state.clone(), "/ci/access-token", Some(json!({ "token": "  " }))).await;
     assert_eq!(status, axum::http::StatusCode::OK, "body: {body}");
+    // 空 token 的删除失败会以 200 + ok:false 返回；先断言响应，避免只看到轮询超时。
+    assert_eq!(body["ok"], true, "clear-by-empty failed: {body}");
     let _ = poll_has_token(state, false, "/ci/access-token/has").await;
 }
 
