@@ -339,6 +339,9 @@ pub fn child_proxy_env(config: &DownloadSourceConfig) -> Vec<(String, String)> {
                 "NO_PROXY".to_string(),
                 no_proxy_env_value(config.proxy.no_proxy.as_deref().unwrap_or_default()),
             ),
+            // Manual 没有通用代理项：显式清空，避免 curl 在 scheme 变量为空时回退到
+            // 终端继承的 all_proxy / ALL_PROXY。
+            ("ALL_PROXY".to_string(), String::new()),
         ],
         ProxyMode::Auto => vec![
             ("HTTP_PROXY".to_string(), env_proxy_for_scheme(false).unwrap_or_default()),
@@ -776,6 +779,8 @@ mod tests {
         assert_eq!(env.get("HTTP_PROXY").map(String::as_str), Some("http://127.0.0.1:7890"));
         assert_eq!(env.get("HTTPS_PROXY").map(String::as_str), Some("http://127.0.0.1:7891"));
         assert_eq!(env.get("NO_PROXY").map(String::as_str), Some("localhost,127.0.0.1"));
+        // 手动模式没有通用代理项：必须显式清空，避免 curl 回退继承的 ALL_PROXY。
+        assert_eq!(env.get("ALL_PROXY").map(String::as_str), Some(""));
     }
 
     #[test]

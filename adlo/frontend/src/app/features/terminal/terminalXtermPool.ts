@@ -299,7 +299,7 @@ export class TerminalXtermPool {
   /**
    * TUI（备用屏幕）启用 WebGL 渲染器；shell 保持默认 DOM 渲染器。
    *
-   * shell 需要逐帧 resize 实时重排，DOM 渲染器才能避免 WebGL「resize 清空画布」的黑帧；
+   * shell 约 16Hz 限频重排即可实时跟随，DOM 渲染器才能避免 WebGL「resize 清空画布」的黑帧；
    * TUI 拖动期间冻结、只在停止后提交，且收到 SIGWINCH 会自行清屏重绘。
    * 切换渲染器会改变字符宽度度量，调用方需在切换后重新 fit 一次。
    */
@@ -316,7 +316,7 @@ export class TerminalXtermPool {
     termDebug('renderer.webgl-enabled', { sessionId });
   }
 
-  /** 离开备用屏幕时恢复 DOM 渲染器（shell 逐帧 resize 需要）。 */
+  /** 离开备用屏幕时恢复 DOM 渲染器（shell 限频重排需要）。 */
   disableWebgl(sessionId: string): void {
     const entry = this.get(sessionId);
     if (!entry?.webglAddon) {

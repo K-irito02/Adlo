@@ -54,6 +54,14 @@ describe('mockOpencode', () => {
     expect(source.ok && source.data.versionSource.effective).toBe('none');
     await mockOpencode.saveVersionSource('auto');
   });
+
+  it('serves the local status without touching the network when localOnly is set', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const local = await mockOpencode.getVersionStatus({ localOnly: true });
+    expect(local.ok).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });
 
 describe('parseOpencodePackument', () => {

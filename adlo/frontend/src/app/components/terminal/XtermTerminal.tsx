@@ -91,11 +91,12 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
       // 无需 dispose；entry 为池化共享实例，逻辑等价，重复挂载无副作用。
       entry.terminal.attachCustomKeyEventHandler(customKeyHandler);
 
-      // 自身容器尺寸变化时逐帧测量并套用到网格：普通 shell 本地 reflow、TUI 传统 resize
-      // （内容按单元格保留），终端面板边缘随窗口实时变化；PTY 尺寸停止变化后再同步一次。
-      // TUI 收到 SIGWINCH 会清整屏重绘，逐帧通知会让拖动过程持续闪烁，故延迟上报。
+      // 自身容器尺寸变化时测量并提交：普通 shell 约 16Hz 限频重排并同步上报 PTY
+      // （内容持续跟随窗口，但避免逐帧换行点反复变化造成左右抖动）；TUI 拖动期间
+      // 冻结，尺寸停止变化 100ms 后一次提交并全量重绘（避开 SIGWINCH 清屏重绘与
+      // WebGL resize 黑帧）。
       //
-      // 渲染器按缓冲区切换：普通 shell 用 DOM 渲染器（逐帧 resize 可实时重排、无黑帧）；
+      // 渲染器按缓冲区切换：普通 shell 用 DOM 渲染器（resize 可实时重排、无黑帧）；
       // 备用屏幕（TUI）用 WebGL 渲染器 + 冻结提交（拖动期间不 resize，避开 WebGL resize
       // 清空画布导致的持续黑屏）。切换点只在进入/离开 TUI 时发生，切换后补一次 fit 收敛。
       //
@@ -179,13 +180,26 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
         refitTimer = setTimeout(() => resizeController.requestFit(), 80);
       };
       const buffer = entry.terminal.buffer;
+      const syncRendererForBuffer = (type: string) => {
+        if (type === 'alternate') {
+          terminalXtermPool.enableWebgl(entry.sessionId);
+        } else {
+          terminalXtermPool.disableWebgl(entry.sessionId);
+        }
+      };
+      // 挂载时按当前缓冲区对齐渲染器：池条目在标签切换/中心视图关闭期间继续存活，
+      // 离屏阶段进出备用屏幕没有订阅可观察，重挂时必须主动同步一次。
+      const hadWebgl = Boolean(entry.webglAddon);
+      const initialBufferType = buffer?.active?.type;
+      if (initialBufferType) {
+        syncRendererForBuffer(initialBufferType);
+        if (Boolean(entry.webglAddon) !== hadWebgl) {
+          refitAfterRendererChange();
+        }
+      }
       const bufferSubscription = buffer?.onBufferChange
         ? buffer.onBufferChange((next) => {
-            if (next.type === 'alternate') {
-              terminalXtermPool.enableWebgl(entry.sessionId);
-            } else {
-              terminalXtermPool.disableWebgl(entry.sessionId);
-            }
+            syncRendererForBuffer(next.type);
             refitAfterRendererChange();
           })
         : null;

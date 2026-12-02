@@ -70,6 +70,17 @@ wrapper 满足上游 curl 安装法的 home/execPath 约束；`OPENCODE_DISABLE_
 仅禁用后台检查，不再禁止手动 `/update`。`/update` 覆盖 live exe 后，ad-server 对账
 导入新版本、更新 selected、删除旧版本并刷新 managed bins，Tauri 壳发事件刷新设置卡。
 
+## 修订（2026-12-02，live 链接与对账加固）
+
+补充 `/update` 之后的版本一致性与设置刷新细节：
+
+- **live 链接记录**：`managed/live-link.json` 保存 `{ version, len, mtime_ms }` 指纹。只有「指纹与 live 一致但版本与 selected 不同」才视为用户切换并重新链接；指纹不一致视为上游 `/update` 改写，保留给对账导入，不覆盖、不反转用户选择。
+- **刷新判据**：`sync_live_exe` / `align_live_to_selected` 返回 `Unchanged / Linked / Deferred`；只有真正导入新版本或本次重新链接成功（`Linked`）才刷新托管 bins，稳态状态查询不再重复 spawn `where` / `--version` 或重写 shim。
+- **待删重试**：被替换版本写入 `pending-remove.txt`，每次状态查询与 Tauri 壳的周期重试都会尝试删除；选中版本与保留版本（`keep_version`）不删；删除失败保留条目等下次重试。
+- **Tauri 壳 watcher**：250ms 轮询 live exe 指纹，内容变化（含上游 `/update` 与应用内版本切换）时触发对账并通知前端；待切换 live / 待删旧版本的周期重试只发 `{ localOnly: true }`，不重复查询 registry。重试判据仅对「2.x 包线且已安装 exe」的选中版本成立（1.x 无 live 路径）。
+- **代理注入**：应用代理（大小写两套 + `NO_PROXY`，Manual 模式显式清空 `ALL_PROXY`）写入 updater 专用 Git Bash wrapper，仅影响 TUI `/update` 的 curl 安装脚本，不改终端全局环境。
+- **设置卡快速状态**：`getVersionStatus({ localOnly })` 只返回本地「当前选中 + 已安装」，卡片首帧先应用快速快照，再由完整请求补齐目录/来源。
+
 ## Considered Options
 
 - **不隔离，只检测并提示**：用户仍无法使用托管版本，`opencode` 启动失败；不解决核心诉求。

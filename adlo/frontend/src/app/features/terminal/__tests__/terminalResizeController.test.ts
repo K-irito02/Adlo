@@ -185,6 +185,67 @@ describe('TerminalResizeController', () => {
     expect(harness.state.reports).toHaveLength(1);
   });
 
+  it('keeps the deferred TUI size when settle fires while the pane cannot fit', () => {
+    const harness = createHarness();
+    harness.state.isTui = true;
+    harness.state.dims = { cols: 90, rows: 24 };
+    harness.controller.requestFit();
+    harness.flushFrame();
+    harness.advance(50);
+
+    // 面板隐藏 / 失焦让 settle 到点时不可提交：目标必须保留。
+    harness.state.canFit = false;
+    harness.advance(TERMINAL_RESIZE_SETTLE_MS);
+    expect(harness.state.applyCalls).toEqual([]);
+
+    harness.state.canFit = true;
+    harness.controller.requestFit();
+    harness.flushFrame();
+    harness.advance(TERMINAL_RESIZE_SETTLE_MS);
+    expect(harness.state.applyCalls).toEqual([{ cols: 90, rows: 24 }]);
+    expect(harness.state.reports).toEqual([[90, 24]]);
+  });
+
+  it('drops the frozen TUI target when the buffer switches back to shell', () => {
+    const harness = createHarness();
+    harness.state.isTui = true;
+    harness.state.dims = { cols: 90, rows: 24 };
+    harness.controller.requestFit();
+    harness.flushFrame();
+    harness.advance(50);
+
+    // 回到 shell：旧渲染器测得的冻结目标不能再覆盖新网格。
+    harness.state.isTui = false;
+    harness.state.dims = { cols: 100, rows: 24 };
+    harness.controller.requestFit();
+    harness.flushFrame();
+    expect(harness.state.applyCalls).toEqual([{ cols: 100, rows: 24 }]);
+
+    harness.advance(TERMINAL_RESIZE_SETTLE_MS * 2);
+    expect(harness.state.applyCalls).toEqual([{ cols: 100, rows: 24 }]);
+    expect(harness.state.reports).toEqual([[100, 24]]);
+  });
+
+  it('drops a frozen TUI target when settle fires after the buffer left the TUI', () => {
+    const harness = createHarness();
+    harness.state.isTui = true;
+    harness.state.dims = { cols: 90, rows: 24 };
+    harness.controller.requestFit();
+    harness.flushFrame();
+
+    // 离开 TUI 后 settle 先到点：旧渲染器度量不得提交。
+    harness.state.isTui = false;
+    harness.advance(TERMINAL_RESIZE_SETTLE_MS);
+    expect(harness.state.applyCalls).toEqual([]);
+    expect(harness.state.reports).toEqual([]);
+
+    // shell 分支随后按新渲染器重新测量提交。
+    harness.state.dims = { cols: 100, rows: 24 };
+    harness.controller.requestFit();
+    harness.flushFrame();
+    expect(harness.state.applyCalls).toEqual([{ cols: 100, rows: 24 }]);
+  });
+
   it('drops pending frame and deferred TUI commit on dispose', () => {
     const harness = createHarness();
     harness.state.isTui = true;
@@ -192,7 +253,10 @@ describe('TerminalResizeController', () => {
     harness.flushFrame();
     expect(harness.state.applyCalls).toEqual([]);
 
+    // 再挂起一帧（不 flush）后销毁：被取消的帧不得执行。
+    harness.controller.requestFit();
     harness.controller.dispose();
+    harness.flushFrame();
     harness.advance(500);
     expect(harness.state.applyCalls).toEqual([]);
     expect(harness.state.reports).toEqual([]);

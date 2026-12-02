@@ -39,3 +39,18 @@
 
 - WebGL `onContextLoss` 捕获创建时 sessionId；rekey 后 renderer 诊断字段可能不更新，不影响终端功能。
 - 单个超 256KB chunk 在空 writeBuffer 时仍入队等待 rAF；多 chunk 累积受 cap 约束。
+
+## 修订（2026-12-02）：尺寸策略定稿与渲染器分工
+
+resize 问题的根因已定位并修复（不再是「候选加固」）：原实现用 120ms 尾去抖把本地 fit 与 PTY 上报串行化，连续拖动期间不执行，停止后才补一帧。最终策略：
+
+| 缓冲区 | 渲染器 | 尺寸提交 | 说明 |
+| --- | --- | --- | --- |
+| 普通 shell | DOM | rAF 合并 + 60ms 限频提交并同步 PTY，尾帧补一次 | 逐帧重排会让长行换行点每帧变化，叠加指针微小来回移动表现为左右抖动 |
+| TUI（备用屏幕） | WebGL | 拖动期间冻结，停止 100ms 后一次提交 + 全量重绘 | 逐帧 resize 会清空画布产生黑屏，且 SIGWINCH 会触发整屏重绘 |
+
+- 渲染器按 `terminal.buffer.onBufferChange` 切换：进入备用屏幕加载 WebglAddon，回到 shell dispose；`XtermTerminal` 挂载时也按当前缓冲区同步一次（池条目在标签切换期间存活）。两种渲染器字符宽度不同，切换后补一次 fit。
+- TUI 提交前临时 `visibility: hidden`、下一帧恢复，消除 WebGL 画布 resize 的「瞬间假变大」。
+- 最小化/失焦/面板隐藏时不测量；恢复可见由 ResizeObserver / `visibilitychange` / `focus` 重新收敛。
+
+`[adl-terminal]` 日志键（尺寸相关）：`resize.measure`、`renderer.webgl-enabled` / `renderer.webgl-disabled` / `renderer.webgl-fallback` / `renderer.webgl-context-lost`。

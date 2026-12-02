@@ -8,7 +8,8 @@
 | 层 | 文件 | 职责 |
 | --- | --- | --- |
 | 运行时单例 | `frontend/src/app/features/terminal/terminalPtyRuntime.ts` | PTY 创建/输出订阅/kill/激活；kill→重建的 rekey 与输出缓冲 |
-| xterm 池 | `frontend/src/app/features/terminal/terminalXtermPool.ts` | 按 sessionId 持有 xterm；离屏测量、rekey、待补写输出、fit/主题/字号 |
+| xterm 池 | `frontend/src/app/features/terminal/terminalXtermPool.ts` | 按 sessionId 持有 xterm；离屏测量、rekey、待补写输出、fit/主题/字号、按缓冲区切换渲染器 |
+| 尺寸控制 | `frontend/src/app/features/terminal/terminalResizeController.ts` | rAF 合并尺寸请求；shell 限频提交、TUI 冻结后一次提交 |
 | 视图 Hook | `frontend/src/app/features/terminal/useTerminalPtyLifecycle.ts` | 启动单例、活动标签激活 effect、转发输入/缩放/kill |
 | 窗格组件 | `components/terminal/TerminalPaneView.tsx` | 单窗口：xterm + 右上角动作 + 错误提示 |
 | 网格/布局 | `components/terminal/TerminalPaneGrid.tsx`、`features/terminal/useTerminalPaneLayout.ts`、`terminalPaneLayout.ts` | 均分/自由布局、边界拖拽、按标签持久化 |
@@ -26,6 +27,15 @@
 4. kill 只清 PTY 与运行时账本、保留 xterm 池；重新激活时 `rekey` 复用实例并写 RIS（`\x1bc`）清屏。
 5. 关闭窗口/标签时 `release` 池条目并丢弃缓冲；替换失败、创建期间窗口被关或抛异常同样释放。
 
+## 尺寸策略
+
+窗口/面板尺寸变化由 `TerminalResizeController` 统一调度，按缓冲区类型分两条路径：
+
+- **普通 shell**：DOM 渲染器；rAF 合并请求后按 60ms 间隔提交 `terminal.resize()` 并同步上报 PTY，尾帧补一次。内容持续跟随窗口，同时避免逐帧换行点反复变化造成的左右抖动。
+- **TUI（备用屏幕）**：WebGL 渲染器；拖动期间冻结（不改网格、不通知 PTY），尺寸停止变化 100ms 后一次提交并全量重绘。提交时先 `visibility: hidden`、下一帧再恢复，消除 WebGL 画布 resize 的「瞬间假变大」。离开 TUI 后残留的冻结目标直接丢弃，由 shell 分支按新渲染器重新测量。
+- **渲染器切换**：`terminalXtermPool` 在进入备用屏幕时加载 WebglAddon、回到 shell 时 dispose；`XtermTerminal` 订阅 `terminal.buffer.onBufferChange`，挂载时也按 `buffer.active.type` 同步一次（池条目在标签切换期间存活），切换后补一次 fit 收敛两种渲染器的字符宽度差异。
+- 最小化/面板隐藏/窗口失焦时跳过测量（`shouldFitTerminal`），恢复可见后由 ResizeObserver / `visibilitychange` / `focus` 重新收敛。
+
 ## 布局持久化
 
 - `terminalPaneLayoutStore` 按标签 id 保存 `mode`（equal/free）、列/行比例与自由模式矩形。
@@ -35,6 +45,7 @@
 ## 调试入口
 
 - dev 模式在 DevTools Performance 面板看 `adl:terminal:*` 标记（attach/pty-return/first-output）。
+- 尺寸/渲染器相关日志统一前缀 `[adl-terminal]`（`console.debug`）：`resize.measure`（提交后的列/行与容器宽高）、`renderer.webgl-enabled` / `renderer.webgl-disabled` / `renderer.webgl-fallback` / `renderer.webgl-context-lost`。
 - 终端日志按进程落 `.adl-logs/`；前端调试日志写入同名目录（界面不再提供复制按钮，Agent / 控制台通过 `window.__exportDebugLogs` 读取）。
 - 「终端空白 / 画不出东西」先分清数据层与绘制层：`ADL_WEBVIEW_DEBUG_PORT=<port> pnpm dev:tauri`（dev 构建才认该变量）挂 CDP，用
   `Runtime.evaluate` 里 `import('/src/app/features/terminal/terminalXtermPool.ts')` 拿页面同一模块实例读 `pool` 内 `Terminal.buffer`，

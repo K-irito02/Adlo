@@ -30,26 +30,52 @@ function flushFrame() {
 }
 
 describe('XtermTerminal resize guard', () => {
-  const fit = vi.fn();
   const proposeDimensions = vi.fn(() => ({ cols: 23, rows: 6 }));
   const hostEl = document.createElement('div');
+  const terminalElement = document.createElement('div');
+  let bufferType: 'normal' | 'alternate' = 'normal';
+  const bufferListeners: ((next: { type: 'normal' | 'alternate' }) => void)[] = [];
+  let webglAddon: { dispose: () => void } | undefined;
   const entry = {
     sessionId: 'pty-test',
     hostEl,
+    get webglAddon() {
+      return webglAddon;
+    },
+    set webglAddon(next: { dispose: () => void } | undefined) {
+      webglAddon = next;
+    },
     terminal: {
       onData: vi.fn(() => ({ dispose: vi.fn() })),
       attachCustomKeyEventHandler: vi.fn(),
       focus: vi.fn(),
       rows: 6,
+      cols: 23,
       resize: vi.fn(),
       refresh: vi.fn(),
+      element: terminalElement,
+      buffer: {
+        get active() {
+          return { type: bufferType };
+        },
+        onBufferChange: (callback: (next: { type: 'normal' | 'alternate' }) => void) => {
+          bufferListeners.push(callback);
+          return { dispose: vi.fn() };
+        },
+      },
     },
-    fitAddon: { fit, proposeDimensions },
+    fitAddon: { proposeDimensions },
   };
 
   beforeEach(() => {
     CapturingResizeObserver.instances = [];
     rafQueue.length = 0;
+    bufferType = 'normal';
+    bufferListeners.length = 0;
+    webglAddon = undefined;
+    terminalElement.style.visibility = '';
+    entry.terminal.resize.mockClear();
+    entry.terminal.refresh.mockClear();
     vi.stubGlobal('ResizeObserver', CapturingResizeObserver);
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
       rafQueue.push(callback);
@@ -57,7 +83,6 @@ describe('XtermTerminal resize guard', () => {
     });
     vi.stubGlobal('cancelAnimationFrame', () => {});
     vi.spyOn(terminalXtermPool, 'acquire').mockReturnValue(entry as never);
-    fit.mockClear();
     proposeDimensions.mockClear();
     proposeDimensions.mockReturnValue({ cols: 23, rows: 6 });
     setWindowFocused(true);
@@ -192,5 +217,73 @@ describe('XtermTerminal resize guard', () => {
     });
     expect(onResize).toHaveBeenCalledTimes(2);
     expect(onResize).toHaveBeenLastCalledWith(50, 12);
+  });
+
+  it('aligns the renderer with the current buffer on mount', () => {
+    const enable = vi.spyOn(terminalXtermPool, 'enableWebgl');
+    const disable = vi.spyOn(terminalXtermPool, 'disableWebgl');
+    renderTerminal();
+    // shell 缓冲区：重挂时确保回到 DOM 渲染器（离屏期间可能进过 TUI）。
+    expect(disable).toHaveBeenCalledWith('pty-test');
+    expect(enable).not.toHaveBeenCalled();
+  });
+
+  it('switches to WebGL when the buffer enters the alternate screen and refits', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const enable = vi.spyOn(terminalXtermPool, 'enableWebgl').mockImplementation(() => {
+      webglAddon = { dispose: vi.fn() };
+    });
+    vi.spyOn(terminalXtermPool, 'disableWebgl').mockImplementation(() => {
+      webglAddon = undefined;
+    });
+    renderTerminal();
+
+    act(() => {
+      bufferType = 'alternate';
+      bufferListeners.forEach((callback) => callback({ type: 'alternate' }));
+    });
+    expect(enable).toHaveBeenCalledWith('pty-test');
+    // 切换后补 fit：refit 的 rAF 先请求，再由下一帧测量并进入 TUI 冻结提交。
+    proposeDimensions.mockReturnValue({ cols: 100, rows: 30 });
+    act(() => {
+      flushFrame();
+      flushFrame();
+      vi.advanceTimersByTime(120);
+      flushFrame();
+    });
+    expect(entry.terminal.resize).toHaveBeenCalledWith(100, 30);
+  });
+
+  it('hides the WebGL canvas for one frame when committing a TUI resize', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    vi.spyOn(terminalXtermPool, 'enableWebgl').mockImplementation(() => {
+      webglAddon = { dispose: vi.fn() };
+    });
+    vi.spyOn(terminalXtermPool, 'disableWebgl').mockImplementation(() => {
+      webglAddon = undefined;
+    });
+    renderTerminal();
+
+    act(() => {
+      bufferType = 'alternate';
+      bufferListeners.forEach((callback) => callback({ type: 'alternate' }));
+    });
+    proposeDimensions.mockReturnValue({ cols: 100, rows: 30 });
+    const observer = CapturingResizeObserver.instances.at(-1);
+    act(() => {
+      observer?.trigger();
+      flushFrame();
+    });
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+
+    // TUI 冻结结束提交：先隐藏画布等下一帧渲染完成。
+    expect(entry.terminal.resize).toHaveBeenCalledWith(100, 30);
+    expect(terminalElement.style.visibility).toBe('hidden');
+    act(() => {
+      flushFrame();
+    });
+    expect(terminalElement.style.visibility).toBe('');
   });
 });

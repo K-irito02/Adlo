@@ -328,11 +328,25 @@ fn link_live_to(
     write_live_record(record_path, version, live)
 }
 
+/// live exe 与 selected 的对齐结果。
+///
+/// 调用方据此决定是否刷新托管 bins：只有真正重新链接（`Linked`）才需要重写
+/// shim / wrapper；`Deferred` 表示运行中的 live 无法替换，等后续重试。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LiveSyncOutcome {
+    /// live 已与 selected 一致，无需动作。
+    Unchanged,
+    /// 本次重新链接成功。
+    Linked,
+    /// 需要切换但 live 被占用或链接失败，等待重试。
+    Deferred,
+}
+
 /// 让 live exe 与 selected 版本对齐，同时保护「上游 `/update` 刚写入的 live」。
 ///
 /// - live 缺失 → 链接 selected；
 /// - 记录指纹与 live 一致但版本与 selected 不同 → 用户切换了版本，尝试重新链接
-///   （运行中的 live 无法替换时静默保留，后续重试）；
+///   （运行中的 live 无法替换时返回 `Deferred`，后续重试）；
 /// - 记录指纹与 live 不一致 → 上游 `/update` 改写过 live，保留交给对账导入。
 fn sync_live_exe(
     live: &Path,
@@ -340,28 +354,40 @@ fn sync_live_exe(
     version_dir: &Path,
     marker_rel: &str,
     version: &str,
-) -> bool {
+) -> LiveSyncOutcome {
     if !live.is_file() {
-        return link_live_to(live, record_path, version_dir, marker_rel, version);
+        return if link_live_to(live, record_path, version_dir, marker_rel, version) {
+            LiveSyncOutcome::Linked
+        } else {
+            LiveSyncOutcome::Deferred
+        };
     }
     let Some(record) = read_live_record(record_path) else {
         // 旧安装/首次升级：先读 live 版本。与 selected 不同时可能是上游 /update
         // 在应用关闭期间写入的新版本——保留给对账导入，不能在这里写记录把它吞掉。
         let Some(live_version) = read_live_exe_version(live) else {
-            return false;
+            return LiveSyncOutcome::Deferred;
         };
         if live_version != version {
-            return true;
+            return LiveSyncOutcome::Unchanged;
         }
-        return write_live_record(record_path, &live_version, live);
+        return if write_live_record(record_path, &live_version, live) {
+            LiveSyncOutcome::Unchanged
+        } else {
+            LiveSyncOutcome::Deferred
+        };
     };
     if live_fingerprint(live) != Some((record.len, record.mtime_ms)) {
-        return true;
+        return LiveSyncOutcome::Unchanged;
     }
     if record.version == version {
-        return true;
+        return LiveSyncOutcome::Unchanged;
     }
-    link_live_to(live, record_path, version_dir, marker_rel, version)
+    if link_live_to(live, record_path, version_dir, marker_rel, version) {
+        LiveSyncOutcome::Linked
+    } else {
+        LiveSyncOutcome::Deferred
+    }
 }
 
 fn link_or_copy(src: &Path, dst: &Path) -> bool {
@@ -652,14 +678,14 @@ fn reconcile_live_version_with(
 }
 
 /// 把 live exe 对齐到 selected（用户切换版本后立即尝试；运行中占用时等下次重试）。
-fn align_live_to_selected(harness_root: &Path, live: &Path, record_path: &Path) -> bool {
+fn align_live_to_selected(harness_root: &Path, live: &Path, record_path: &Path) -> LiveSyncOutcome {
     let Some(selected) = hv::read_selected_for(&spec::OPENCODE, harness_root).ok().flatten() else {
-        return false;
+        return LiveSyncOutcome::Unchanged;
     };
     let line = spec_for_version(harness_root, &selected);
     if !is_v2_line(line) || !hv::is_version_installed_for(&spec::OPENCODE, harness_root, &selected)
     {
-        return false;
+        return LiveSyncOutcome::Unchanged;
     }
     let version_dir = hv::installed_dir(harness_root).join(&selected);
     sync_live_exe(live, record_path, &version_dir, line.marker_rel, &selected)
@@ -709,10 +735,12 @@ pub fn refresh_managed_bins(state: &ServerState) {
                 // 方案 A：live exe 位于 update-home/.opencode/bin，官方 /update 覆盖它。
                 // 切换版本时把 live 重新指到 selected；运行中的 live 占用会失败并等重试。
                 let version_dir = hv::installed_dir(&harness_root).join(version);
-                if !sync_live_exe(&live, &live_record, &version_dir, line.marker_rel, version) {
+                let outcome =
+                    sync_live_exe(&live, &live_record, &version_dir, line.marker_rel, version);
+                if outcome == LiveSyncOutcome::Deferred {
                     tracing::warn!(
                         version,
-                        "opencode: live exe missing or not replaceable; version switch will be retried"
+                        "opencode: live exe sync deferred (missing, unreadable or not replaceable); will be retried"
                     );
                 }
                 // Git Bash 包装器：updater 通过 OPENCODE_GIT_BASH_PATH 调用它，
@@ -833,7 +861,11 @@ pub async fn get_version_status(
         .ok()
         .and_then(|r| r.ok())
     };
-    if changed.is_some_and(|(imported, aligned)| imported.is_some() || aligned) {
+    // 只有真正导入新版本或重新链接 live 才刷新托管 bins；稳态查询（Unchanged）
+    // 不再重复 spawn `where`/`--version` 并重写 shim。
+    if changed
+        .is_some_and(|(imported, aligned)| imported.is_some() || aligned == LiveSyncOutcome::Linked)
+    {
         refresh_managed_bins(&state);
     }
     if input.local_only {
@@ -1383,13 +1415,10 @@ mod tests {
         assert_eq!(read_live_record(&record).expect("record").version, "1.0.0");
 
         // 用户切换版本：记录指纹与 live 一致 → 允许重新指向 2.0.0。
-        assert!(sync_live_exe(
-            &live,
-            &record,
-            &root.join("installed").join("2.0.0"),
-            marker,
-            "2.0.0"
-        ));
+        assert_eq!(
+            sync_live_exe(&live, &record, &root.join("installed").join("2.0.0"), marker, "2.0.0"),
+            LiveSyncOutcome::Linked
+        );
         assert_eq!(std::fs::read(&live).expect("live"), b"v2");
         assert_eq!(read_live_record(&record).expect("record").version, "2.0.0");
         let _ = std::fs::remove_dir_all(&root);
@@ -1413,13 +1442,10 @@ mod tests {
         std::fs::remove_file(&live).expect("remove live");
         std::fs::write(&live, "upstream-new-version").expect("write live");
         // selected 仍是 2.0.0：同步必须保留上游写入的文件，交给对账导入。
-        assert!(sync_live_exe(
-            &live,
-            &record,
-            &root.join("installed").join("2.0.0"),
-            marker,
-            "2.0.0"
-        ));
+        assert_eq!(
+            sync_live_exe(&live, &record, &root.join("installed").join("2.0.0"), marker, "2.0.0"),
+            LiveSyncOutcome::Unchanged
+        );
         assert_eq!(std::fs::read(&live).expect("live"), b"upstream-new-version");
         assert_eq!(read_live_record(&record).expect("record").version, "1.0.0");
         let _ = std::fs::remove_dir_all(&root);
@@ -1490,7 +1516,7 @@ mod tests {
         assert!(root.join("installed").join("2.4.2").is_dir());
 
         // 对齐动作才把 live 切到用户选择（写 record 后对账不再反转）。
-        assert!(align_live_to_selected(&root, &live, &record));
+        assert_eq!(align_live_to_selected(&root, &live, &record), LiveSyncOutcome::Linked);
         assert_eq!(std::fs::read(&live).expect("live"), b"old");
         assert_eq!(read_live_record(&record).expect("record").version, "2.4.2");
         let _ = std::fs::remove_dir_all(&root);
@@ -1551,6 +1577,22 @@ mod tests {
         locked.set(false);
         retry_pending_removals(&root, &pending, "2.4.3");
         assert!(!root.join("installed").join("2.4.2").exists());
+        assert!(!pending.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pending_removal_keeps_the_selected_version() {
+        let root = temp_root("pending-keep-selected");
+        write_installed(&root, "2.4.2", "exe");
+        std::fs::write(root.join("selected.txt"), "2.4.2\n").expect("selected");
+        let (_, _, pending) = managed_paths(&root);
+        schedule_remove_version(&pending, "2.4.2");
+
+        retry_pending_removals_with(&root, &pending, "2.4.3", |path| std::fs::remove_dir_all(path));
+
+        // selected 指向该版本时必须保留（用户刚选的版本不能被对账删掉），条目同时清掉。
+        assert!(root.join("installed").join("2.4.2").is_dir());
         assert!(!pending.exists());
         let _ = std::fs::remove_dir_all(&root);
     }

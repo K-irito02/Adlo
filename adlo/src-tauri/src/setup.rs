@@ -193,6 +193,36 @@ fn log_settings_delta(
     }
 }
 
+/// OpenCode 2.x / 1.x 包标记（版本目录内 `.adl-package` 的内容）。
+const OPENCODE_V2_PACKAGE: &str = "@opencode/cli";
+const OPENCODE_V1_PACKAGE: &str = "opencode-ai";
+
+/// 从版本号取 major；`0.0.0-beta-*` 等预发布返回 0。
+fn version_major(version: &str) -> Option<u64> {
+    version.split(['-', '+']).next()?.split('.').next()?.parse().ok()
+}
+
+/// selected 是否属于 2.x 包线且已完整安装（live exe 只服务 2.x）。
+///
+/// 包线判定与 server 的 `spec_for_version` 同口径：标记为已知包名时按标记；
+/// 标记缺失或无法识别时回退「major >= 2」（预发布按 1.x）。1.x 版本没有 live
+/// 路径，切换后 `live-link.json` 会停在旧的 2.x 记录；若只比较 record 与
+/// selected，重试判据会永久为真、每 10 秒触发一次 localOnly 状态请求。
+fn is_opencode_v2_installed(versions_dir: &Path, version: &str) -> bool {
+    let dir = versions_dir.join("installed").join(version);
+    let marker = std::fs::read_to_string(dir.join(".adl-package")).ok();
+    let is_v2 = match marker.as_deref().map(str::trim) {
+        Some(OPENCODE_V2_PACKAGE) => true,
+        Some(OPENCODE_V1_PACKAGE) => false,
+        _ => version_major(version).is_some_and(|major| major >= 2),
+    };
+    if !is_v2 {
+        return false;
+    }
+    let exe = if cfg!(windows) { "opencode.exe" } else { "opencode" };
+    dir.join("bin").join(exe).is_file()
+}
+
 /// live 链接记录与 selected 不一致（切换版本因 live 被运行中的 TUI 占用而待重试）
 /// 时返回 true。Tauri 壳据此周期性触发对账接口，完成延迟的版本切换与旧版本删除。
 fn pending_live_switch(versions_dir: &Path, record_path: &Path) -> bool {
@@ -204,7 +234,14 @@ fn pending_live_switch(versions_dir: &Path, record_path: &Path) -> bool {
         .ok()
         .map(|raw| raw.trim().to_string())
         .filter(|value| !value.is_empty());
-    matches!((record_version, selected), (Some(record), Some(selected)) if record != selected)
+    let Some(selected) = selected else {
+        return false;
+    };
+    // 只有 2.x 已安装版本才需要 live 对齐；1.x / 未安装版本没有 live 可切。
+    if !is_opencode_v2_installed(versions_dir, &selected) {
+        return false;
+    }
+    record_version.as_deref() != Some(selected.as_str())
 }
 
 /// Start background tasks for the system shell.
@@ -247,8 +284,8 @@ pub fn start_background_tasks(app: &tauri::AppHandle, state: &AppState) {
                 let mut last_fingerprint = initial;
                 let mut ticks: u64 = 0;
                 loop {
-                    // 250ms 轮询：`metadata` 成本极低（4 次/秒），但能把 `/update`
-                    // 覆盖 live 后的感知延迟压到 ≤0.25s（设置卡再用本地快速快照立即显示）。
+                    // 250ms 轮询：`metadata` 成本极低（4 次/秒），让 live exe 内容变化
+                    // 尽快触发对账；完整感知还包含 POST、对账与前端刷新耗时。
                     tokio::time::sleep(std::time::Duration::from_millis(250)).await;
                     ticks = ticks.wrapping_add(1);
                     let fingerprint = tokio::fs::metadata(&opencode_live_exe)
@@ -270,10 +307,16 @@ pub fn start_background_tasks(app: &tauri::AppHandle, state: &AppState) {
                             .timeout(std::time::Duration::from_secs(8))
                             .build();
                         if let Ok(client) = client {
-                            let _ = client.post(&url).json(&serde_json::json!({})).send().await;
+                            // 重试只需本地对账 + 待删清理，localOnly 跳过 registry 查询。
+                            let _ = client
+                                .post(&url)
+                                .json(&serde_json::json!({ "localOnly": true }))
+                                .send()
+                                .await;
                         }
                     }
-                    // 只有 /update 改写 live 才通知前端；待切换/待删的重试静默处理。
+                    // live exe 内容变化（含上游 /update 与应用内版本切换）才通知前端；
+                    // 待切换/待删的重试静默处理。
                     if changed {
                         let _ = app_handle_for_poller.emit(
                             "digital-life://opencode-version-changed",
@@ -402,6 +445,71 @@ mod tests {
         assert!(is_writable(&root));
         // 探针写入后应已清理。
         assert!(!root.join(".adl-write-probe").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pending_live_switch_only_tracks_installed_v2_selections() {
+        let root = temp_root("pending-live");
+        let record = root.join("live-link.json");
+        std::fs::write(&record, r#"{"version":"2.4.3","len":1,"mtime_ms":1}"#).unwrap();
+        std::fs::write(root.join("selected.txt"), "1.19.5\n").unwrap();
+        // 1.x 版本没有 live 路径：选中 1.x 后重试判据必须收敛。
+        let v1_dir = root.join("installed").join("1.19.5");
+        std::fs::create_dir_all(v1_dir.join("bin")).unwrap();
+        std::fs::write(v1_dir.join(".adl-package"), "opencode-ai\n").unwrap();
+        std::fs::write(
+            v1_dir.join("bin").join(if cfg!(windows) { "opencode.exe" } else { "opencode" }),
+            b"x",
+        )
+        .unwrap();
+        assert!(!pending_live_switch(&root, &record));
+
+        // 2.x 已安装且与记录不一致 → 需要重试。
+        std::fs::write(root.join("selected.txt"), "2.4.4\n").unwrap();
+        let v2_dir = root.join("installed").join("2.4.4");
+        std::fs::create_dir_all(v2_dir.join("bin")).unwrap();
+        std::fs::write(v2_dir.join(".adl-package"), "@opencode/cli\n").unwrap();
+        std::fs::write(
+            v2_dir.join("bin").join(if cfg!(windows) { "opencode.exe" } else { "opencode" }),
+            b"x",
+        )
+        .unwrap();
+        assert!(pending_live_switch(&root, &record));
+
+        // 记录与选中一致 → 无需重试。
+        std::fs::write(&record, r#"{"version":"2.4.4","len":1,"mtime_ms":1}"#).unwrap();
+        assert!(!pending_live_switch(&root, &record));
+
+        // 无标记的旧 2.x 安装按 major >= 2 视作 v2（与 server 的 spec_for_version 同口径）。
+        std::fs::write(root.join("selected.txt"), "2.4.5\n").unwrap();
+        let legacy_dir = root.join("installed").join("2.4.5");
+        std::fs::create_dir_all(legacy_dir.join("bin")).unwrap();
+        std::fs::write(
+            legacy_dir.join("bin").join(if cfg!(windows) { "opencode.exe" } else { "opencode" }),
+            b"x",
+        )
+        .unwrap();
+        assert!(pending_live_switch(&root, &record));
+
+        // 2.x 标记但可执行文件缺失（安装不完整）：不得触发 live 重试。
+        std::fs::write(root.join("selected.txt"), "2.4.6\n").unwrap();
+        let broken_dir = root.join("installed").join("2.4.6");
+        std::fs::create_dir_all(&broken_dir).unwrap();
+        std::fs::write(broken_dir.join(".adl-package"), "@opencode/cli\n").unwrap();
+        assert!(!pending_live_switch(&root, &record));
+
+        // 标记内容损坏/未知：与 server 一致按 major 回退为 v2。
+        std::fs::write(root.join("selected.txt"), "2.4.7\n").unwrap();
+        let corrupt_dir = root.join("installed").join("2.4.7");
+        std::fs::create_dir_all(corrupt_dir.join("bin")).unwrap();
+        std::fs::write(corrupt_dir.join(".adl-package"), "corrupted-marker\n").unwrap();
+        std::fs::write(
+            corrupt_dir.join("bin").join(if cfg!(windows) { "opencode.exe" } else { "opencode" }),
+            b"x",
+        )
+        .unwrap();
+        assert!(pending_live_switch(&root, &record));
         let _ = std::fs::remove_dir_all(&root);
     }
 

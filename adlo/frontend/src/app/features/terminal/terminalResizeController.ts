@@ -140,14 +140,23 @@ export class TerminalResizeController {
     }
     if (this.target.isTui()) {
       this.pending = false;
-      if (this.lastGrid !== null && sameViewport(this.lastGrid, dims)) {
+      // 目标未变化：只重置停止计时，避免拖动中的重复测量拖长冻结窗口。
+      if (this.deferred !== null && sameViewport(this.deferred, dims)) {
+        this.scheduleSettle();
         return;
       }
-      this.lastGrid = dims;
+      // 与已提交网格一致且没有待提交目标：无需重排。
+      if (this.deferred === null && this.lastGrid !== null && sameViewport(this.lastGrid, dims)) {
+        return;
+      }
       this.deferred = dims;
       this.scheduleSettle();
       return;
     }
+    // 回到 shell：TUI 遗留的冻结目标与 settle 定时器必须失效，否则到点会用
+    // 另一套渲染器测得的旧尺寸反向覆盖当前网格。
+    this.clearSettleTimer();
+    this.deferred = null;
     if (this.lastGrid !== null && sameViewport(this.lastGrid, dims)) {
       this.pending = false;
       return;
@@ -184,14 +193,23 @@ export class TerminalResizeController {
     this.clearSettleTimer();
     this.settleTimer = this.timing.setTimer(() => {
       this.settleTimer = null;
-      if (this.disposed || !this.target.canFit()) {
+      if (this.disposed || this.deferred === null) {
+        return;
+      }
+      // 提交时机不可用（失焦 / 面板隐藏 / 容器零尺寸）：保留目标尺寸，
+      // 恢复可见后的 requestFit 会重新进入 settle，最终尺寸不会被丢弃。
+      if (!this.target.canFit()) {
+        this.pending = true;
+        return;
+      }
+      // 缓冲区已切回 shell：目标来自另一套渲染器的字符度量，必须丢弃，
+      // 由 shell 分支按当前渲染器重新测量提交。
+      if (!this.target.isTui()) {
+        this.deferred = null;
         return;
       }
       const deferred = this.deferred;
       this.deferred = null;
-      if (deferred === null) {
-        return;
-      }
       this.commit(deferred);
       this.target.refresh?.();
     }, this.settleMs);
