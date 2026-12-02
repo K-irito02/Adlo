@@ -76,7 +76,8 @@ export function main(argv = process.argv.slice(2)) {
       return result.status ?? 1;
     }
   }
-  console.log(`[check:all] all ${STEPS.length} step(s) passed`);
+  const scope = start > 0 ? `${remaining.length} step(s) from ${STEPS[start]}` : STEPS.length;
+  console.log(`[check:all] passed: ${scope}`);
   return 0;
 }
 
