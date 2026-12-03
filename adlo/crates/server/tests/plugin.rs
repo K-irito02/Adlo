@@ -235,3 +235,51 @@ async fn consent_rejects_unknown_capability() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"]["code"], json!("INVALID_INPUT"));
 }
+
+#[tokio::test]
+async fn unknown_status_is_a_client_error_not_storage() {
+    let state = state().await;
+    let source = write_plugin_dir("1.0.0");
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/import",
+        Some(json!({ "sourcePath": source.to_string_lossy() })),
+    )
+    .await;
+
+    let (status, body) = send(
+        state,
+        Method::POST,
+        "/plugin/status",
+        Some(json!({ "id": "dev.example.demo", "status": "bogus" })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["code"], json!("INVALID_INPUT"));
+}
+
+#[tokio::test]
+async fn stopping_without_consent_is_rejected() {
+    let state = state().await;
+    let source = write_plugin_dir("1.0.0");
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/import",
+        Some(json!({ "sourcePath": source.to_string_lossy() })),
+    )
+    .await;
+
+    let (status, body) = send(
+        state,
+        Method::POST,
+        "/plugin/status",
+        Some(json!({ "id": "dev.example.demo", "status": "stopped" })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["code"], json!("APPROVAL_REQUIRED"));
+}

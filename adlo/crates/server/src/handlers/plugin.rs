@@ -132,7 +132,16 @@ pub async fn set_status(
     };
     let result = run_blocking(move || {
         let registry = registry(&state)?;
-        let status = PluginStatus::parse(&parsed.status)?;
+        let status = match parsed.status.as_str() {
+            "enabled" => PluginStatus::Enabled,
+            "stopped" => PluginStatus::Stopped,
+            "disabled" => PluginStatus::Disabled,
+            other => {
+                return Err(AppError::InvalidInput(format!(
+                    "未知插件状态 {other}（只允许 enabled / stopped / disabled）"
+                )));
+            },
+        };
         registry.set_status(&parsed.id, status)?;
         Ok(serde_json::to_value(summarize(registry.get(&parsed.id)?))?)
     })

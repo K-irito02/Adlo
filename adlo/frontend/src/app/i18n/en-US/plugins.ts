@@ -11,9 +11,10 @@ export const pluginsEn = {
   pluginStatusStopped: 'Stopped',
   pluginStatusDisabled: 'Disabled',
   pluginEnable: 'Enable',
-  pluginDisable: 'Disable',
   pluginDetailTitle: 'Plugin details',
-  pluginRevokeHint: 'Unchecking revokes that capability; re-granting asks for confirmation again.',
+  pluginRevokeHint:
+    'Unchecking revokes it (injected scripts stop after a reload); re-granting asks again.',
+  pluginGrantTitle: 'Confirm permissions again',
   pluginOriginsLabel: 'Content-script origins',
   pluginNoOrigins: 'No content-script origins declared',
   pluginConsentTitle: 'Confirm permissions before enabling',

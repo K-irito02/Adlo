@@ -57,16 +57,19 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
       id: string,
       status: PluginSummary['status'],
     ): Promise<IpcResult<PluginSummary>> => {
+      clearError(get, SCOPE);
       const result = await window.digitalLife.plugin.setStatus(id, status);
-      if (result.ok) {
-        await get().refreshPlugins();
+      if (!result.ok) {
+        captureError(get, result.error, SCOPE);
+        return result;
       }
+      await get().refreshPlugins();
       return result;
     },
 
     /**
-     * [recordConsent - 记录用户同意的能力集合]
-     * @reads pluginSlice.plugins
+     * [recordPluginConsent - 记录用户同意的能力集合]
+     * @reads 无
      * @writes pluginSlice.plugins
      * @see shared/ipc/plugin.ts → plugin.recordConsent
      * @see mock-bridge.ts → plugin.recordConsent
@@ -76,10 +79,13 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
       id: string,
       grants: string[],
     ): Promise<IpcResult<PluginSummary>> => {
+      clearError(get, SCOPE);
       const result = await window.digitalLife.plugin.recordConsent(id, grants);
-      if (result.ok) {
-        await get().refreshPlugins();
+      if (!result.ok) {
+        captureError(get, result.error, SCOPE);
+        return result;
       }
+      await get().refreshPlugins();
       return result;
     },
 
@@ -92,10 +98,13 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
      * @see preview-bridge/index.ts → plugin.setGrants
      */
     setPluginGrants: async (id: string, grants: string[]): Promise<IpcResult<PluginSummary>> => {
+      clearError(get, SCOPE);
       const result = await window.digitalLife.plugin.setGrants(id, grants);
-      if (result.ok) {
-        await get().refreshPlugins();
+      if (!result.ok) {
+        captureError(get, result.error, SCOPE);
+        return result;
       }
+      await get().refreshPlugins();
       return result;
     },
   };

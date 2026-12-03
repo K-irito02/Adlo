@@ -75,4 +75,30 @@ describe('plugin bridge parity', () => {
     expect(init?.method).toBe('POST');
     expect(init?.body).toBe(JSON.stringify({ sourcePath: 'C:/plugins/demo' }));
   });
+
+  it('http mutations post to their dedicated routes', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ ok: true, data: {} }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const bridge = createHttpBridge({ baseUrl: BASE_URL }).plugin;
+
+    await bridge.setStatus('dev.example.demo', 'enabled');
+    await bridge.recordConsent('dev.example.demo', ['panel.ui']);
+    await bridge.setGrants('dev.example.demo', []);
+
+    const calls = fetchMock.mock.calls.map(([url, init]) => ({
+      url: String(url),
+      body: init?.body,
+    }));
+    expect(calls.map((call) => call.url.split('/plugin/')[1])).toEqual([
+      'status',
+      'consent',
+      'grants',
+    ]);
+    expect(calls[0].body).toBe(JSON.stringify({ id: 'dev.example.demo', status: 'enabled' }));
+    expect(calls[1].body).toBe(JSON.stringify({ id: 'dev.example.demo', grants: ['panel.ui'] }));
+    expect(calls[2].body).toBe(JSON.stringify({ id: 'dev.example.demo', grants: [] }));
+  });
 });

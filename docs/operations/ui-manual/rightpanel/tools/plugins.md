@@ -48,3 +48,10 @@
 | 命令 `view.plugins` | `Ctrl/Cmd + Shift + X` |
 | 标题栏「视图」菜单 | 「打开插件面板」 |
 | 右侧工具切换器 | terminal 与 settings 之间的「插件」tab |
+
+## 已知限制
+
+- 授权接口（`/plugin/consent`、`/plugin/status`、`/plugin/grants`）与 ad-server 的其它本地路由一样
+  **没有鉴权**（见 `SECURITY.md`）。插件沙箱 iframe 与该服务同机，理论上可自行调用同意接口；
+  本轮先如实记录，接口鉴权/来源校验随票 07（浏览器模式与安全收口）处理。
+- 撤销授权只影响后续导航：已注入的内容脚本需要重载页面才会停止，界面文案已按此说明。

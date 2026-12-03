@@ -62,8 +62,9 @@ impl TryFrom<RawRow> for InstalledPlugin {
         })?;
         let status = PluginStatus::parse(&raw.status)?;
         let grants = parse_grants(&id, &raw.grants)?;
-        let capabilities = declared_capabilities(&id, &raw.manifest_json)?;
-        let origins = declared_origins(&raw.manifest_json)?;
+        let manifest = parse_manifest_json(&id, &raw.manifest_json)?;
+        let capabilities = declared_capabilities(&id, &manifest)?;
+        let origins = declared_origins(&manifest);
         Ok(Self {
             id,
             name: raw.name,
@@ -100,12 +101,15 @@ fn parse_grants(id: &PluginId, raw: &str) -> Result<Vec<CapabilityId>, AppError>
     Ok(grants)
 }
 
+fn parse_manifest_json(id: &PluginId, manifest_json: &str) -> Result<serde_json::Value, AppError> {
+    serde_json::from_str(manifest_json)
+        .map_err(|error| AppError::Storage(format!("插件 {id} 的清单原文无法解析：{error}")))
+}
+
 /// 从落库的清单原文里取网页注入的 origin 范围（安装时已校验格式）。
-fn declared_origins(manifest_json: &str) -> Result<Vec<String>, AppError> {
-    let value: serde_json::Value = serde_json::from_str(manifest_json)
-        .map_err(|error| AppError::Storage(format!("插件清单原文无法解析：{error}")))?;
+fn declared_origins(value: &serde_json::Value) -> Vec<String> {
     let Some(items) = value.get("capabilities").and_then(serde_json::Value::as_array) else {
-        return Ok(Vec::new());
+        return Vec::new();
     };
     let mut origins = Vec::new();
     for item in items {
@@ -118,16 +122,14 @@ fn declared_origins(manifest_json: &str) -> Result<Vec<String>, AppError> {
             }
         }
     }
-    Ok(origins)
+    origins
 }
 
 /// 从落库的清单原文里取声明的能力 ID（安装时已校验，这里只做投影）。
 fn declared_capabilities(
     id: &PluginId,
-    manifest_json: &str,
+    value: &serde_json::Value,
 ) -> Result<Vec<CapabilityId>, AppError> {
-    let value: serde_json::Value = serde_json::from_str(manifest_json)
-        .map_err(|error| AppError::Storage(format!("插件 {id} 的清单原文无法解析：{error}")))?;
     let Some(items) = value.get("capabilities").and_then(serde_json::Value::as_array) else {
         return Ok(Vec::new());
     };

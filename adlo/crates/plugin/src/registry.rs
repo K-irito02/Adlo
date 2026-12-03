@@ -315,16 +315,17 @@ impl PluginRegistry {
     /// 记录插件当前状态。启用前必须已确认授权，且所属域在当前宿主可用。
     pub fn set_status(&self, id: &str, status: PluginStatus) -> Result<(), AppError> {
         let plugin = self.get(id)?;
-        if status == PluginStatus::Enabled {
+        if status != PluginStatus::Disabled {
             if !self.domains.is_enabled(&plugin.domain) {
                 return Err(AppError::InvalidInput(format!(
                     "插件 {id} 所属域 {} 在当前宿主不可用",
                     plugin.domain
                 )));
             }
+            // stopped 仍会挂载面板沙箱（决策 C），所以未同意时同样不能离开 disabled。
             if !plugin.consented {
                 return Err(AppError::ApprovalRequired(format!(
-                    "插件 {id} 尚未确认授权，不能启用"
+                    "插件 {id} 尚未确认授权，不能启用或停止在运行态"
                 )));
             }
         }
@@ -886,5 +887,48 @@ mod tests {
         assert!(registry.list().unwrap().is_empty(), "旧列集应被重建为空表");
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         assert_eq!(registry.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn stopping_requires_consent_too() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = open(&fixture);
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+
+        let error = registry
+            .set_status("dev.example.demo", PluginStatus::Stopped)
+            .expect_err("stopped 仍会挂载面板沙箱，未同意时必须拒绝");
+
+        assert!(matches!(error, AppError::ApprovalRequired(_)), "{error}");
+        assert_eq!(registry.get("dev.example.demo").unwrap().status, PluginStatus::Disabled);
+    }
+
+    #[test]
+    fn summary_projects_declared_origins() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        fs::write(
+            fixture.source.join("adlo-plugin.json"),
+            r#"{
+              "spec": "adlo-plugin/0.1",
+              "id": "dev.example.demo",
+              "name": "演示插件",
+              "version": "1.0.0",
+              "domain": "browser",
+              "capabilities": [
+                { "id": "browser.contentScript", "matches": ["http://localhost:5173/*", "https://docs.internal/*"], "js": "content.js" }
+              ]
+            }"#,
+        )
+        .unwrap();
+        fs::write(fixture.source.join("content.js"), "// noop").unwrap();
+        let registry = open(&fixture);
+
+        let plugin = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+
+        assert_eq!(
+            plugin.origins,
+            vec!["http://localhost:5173/*".to_string(), "https://docs.internal/*".to_string()]
+        );
+        assert_eq!(plugin.capabilities, vec![CapabilityId::ContentScript]);
     }
 }

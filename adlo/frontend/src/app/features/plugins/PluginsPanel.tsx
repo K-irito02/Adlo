@@ -85,10 +85,12 @@ export function PluginsPanel() {
       setError(null);
       if (plugin.grants.includes(capability)) {
         const remaining = plugin.grants.filter((grant) => grant !== capability);
+        setBusy(true);
         void setPluginGrants(plugin.id, remaining).then((result) => {
           if (!result.ok) {
             setError(result.error.message);
           }
+          setBusy(false);
         });
         return;
       }
@@ -179,14 +181,6 @@ export function PluginsPanel() {
             plugin={selected}
             busy={busy}
             onEnable={() => requestEnable(selected)}
-            onDisable={() => {
-              setError(null);
-              void setPluginStatus(selected.id, 'disabled').then((result) => {
-                if (!result.ok) {
-                  setError(result.error.message);
-                }
-              });
-            }}
             onToggleCapability={(capability) => handleToggleCapability(selected, capability)}
           />
         ) : null}
@@ -194,7 +188,7 @@ export function PluginsPanel() {
 
       <ConfirmDialog
         open={consent !== null}
-        title={t.pluginConsentTitle}
+        title={consent?.mode === 'grant' ? t.pluginGrantTitle : t.pluginConsentTitle}
         message={t.pluginConsentIntro}
         details={
           <>
@@ -267,13 +261,11 @@ function PluginDetail({
   plugin,
   busy,
   onEnable,
-  onDisable,
   onToggleCapability,
 }: {
   plugin: PluginSummary;
   busy: boolean;
   onEnable: () => void;
-  onDisable: () => void;
   onToggleCapability: (capability: string) => void;
 }) {
   const { t } = useTCopy();
@@ -293,14 +285,6 @@ function PluginDetail({
           onClick={onEnable}
         >
           {t.pluginEnable}
-        </button>
-        <button
-          type="button"
-          className="adl-tool-context__iconbtn"
-          disabled={busy || plugin.status === 'disabled'}
-          onClick={onDisable}
-        >
-          {t.pluginDisable}
         </button>
       </div>
       <div style={{ opacity: 0.7, marginBottom: 6 }}>{t.pluginRevokeHint}</div>
