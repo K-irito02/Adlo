@@ -8,6 +8,7 @@ export const menuZh = {
   menuOpenFilePanel: '打开 · 文件面板',
   menuOpenChangesPanel: '打开 · 变更面板',
   menuOpenBrowserPanel: '打开 · 浏览器面板',
+  menuOpenPluginsPanel: '打开 · 插件面板',
   menuOpenTerminalPanel: '打开 · 终端面板',
   menuExit: '退出',
   menuZoomIn: '放大',

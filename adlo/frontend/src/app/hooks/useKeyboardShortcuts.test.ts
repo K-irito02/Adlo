@@ -19,6 +19,7 @@ function fullCallbacks(overrides = {}) {
     openChangesView: vi.fn(),
     openBrowserView: vi.fn(),
     openTerminalView: vi.fn(),
+    openPluginsView: vi.fn(),
     zoomIn: vi.fn(),
     zoomOut: vi.fn(),
     resetZoom: vi.fn(),
@@ -34,6 +35,16 @@ describe('useKeyboardShortcuts extended dispatch', () => {
     );
     dispatchKey('`', { ctrlKey: true, shiftKey: true });
     expect(onOpenTerminalView).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('dispatches view.plugins on Ctrl+Shift+X', () => {
+    const onOpenPluginsView = vi.fn();
+    const { unmount } = renderHook(() =>
+      useKeyboardShortcuts(fullCallbacks({ openPluginsView: onOpenPluginsView })),
+    );
+    dispatchKey('x', { ctrlKey: true, shiftKey: true });
+    expect(onOpenPluginsView).toHaveBeenCalledTimes(1);
     unmount();
   });
 

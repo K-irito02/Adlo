@@ -1,5 +1,7 @@
 import React from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { IconPlus, IconRefreshCw } from '@icons';
+import { LoadingRow } from '@components/LoadingRow';
 import { TooltipSimple } from '@components/Tooltip';
 import { useTCopy } from '@i18n/useTCopy';
 import { useAppStore } from '@stores/slicedStore';
@@ -13,10 +15,11 @@ import type { PluginSummary } from '@shared/ipc/plugin';
  */
 export function PluginsPanel() {
   const { t } = useTCopy();
-  const plugins = useAppStore((s) => s.plugins);
+  const plugins = useAppStore(useShallow((s) => s.plugins));
   const loading = useAppStore((s) => s.pluginsLoading);
   const refreshPlugins = useAppStore((s) => s.refreshPlugins);
   const importPlugin = useAppStore((s) => s.importPlugin);
+  const isTauri = useAppStore((s) => s.isTauri);
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -27,7 +30,7 @@ export function PluginsPanel() {
     setError(null);
     const picked = await window.digitalLife.workspace.pickDirectory();
     if (!picked.ok) {
-      setError(picked.error.message);
+      setError(picked.error.code === 'NOT_SUPPORTED' ? t.pluginEmptyBrowser : picked.error.message);
       return;
     }
     if (!picked.data) {
@@ -50,7 +53,10 @@ export function PluginsPanel() {
             type="button"
             className="adl-tool-context__iconbtn"
             aria-label={t.pluginRefresh}
-            onClick={() => void refreshPlugins()}
+            onClick={() => {
+              setError(null);
+              void refreshPlugins();
+            }}
           >
             <IconRefreshCw size={14} decorative />
           </button>
@@ -60,6 +66,8 @@ export function PluginsPanel() {
             type="button"
             className="adl-tool-context__iconbtn"
             aria-label={t.pluginImport}
+            title={isTauri ? t.pluginImport : t.pluginEmptyBrowser}
+            disabled={!isTauri}
             onClick={() => void handleImport()}
           >
             <IconPlus size={14} decorative />
@@ -70,10 +78,10 @@ export function PluginsPanel() {
       <div className="adl-tool-navigator__content">
         {error ? <p className="adl-empty-hint">{error}</p> : null}
         {loading && plugins.length === 0 ? (
-          <p className="adl-empty-hint">{t.pluginLoading}</p>
+          <LoadingRow variant="center" message={t.pluginLoading} />
         ) : plugins.length === 0 ? (
           <div className="adl-multitree__empty">
-            <p className="adl-empty-hint">{t.pluginEmpty}</p>
+            <p className="adl-empty-hint">{isTauri ? t.pluginEmpty : t.pluginEmptyBrowser}</p>
           </div>
         ) : (
           <ul style={{ listStyle: 'none', margin: 0, padding: '8px 12px' }}>

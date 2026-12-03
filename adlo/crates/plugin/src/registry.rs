@@ -23,7 +23,7 @@ use crate::domain::{CapabilityId, DomainId, DomainRegistry};
 use crate::ids::PluginId;
 use crate::manifest::{MANIFEST_FILE, Manifest};
 use adl_errors::AppError;
-use rows::{RawRow, StoredRow, encode_grants, encode_ids, path_text};
+use rows::{RawRow, encode_grants, path_text};
 
 /// 连接池上限；登记表只做短事务，8 足够覆盖桌面 + ad-server 并发。
 const POOL_SIZE: u32 = 8;
@@ -40,7 +40,6 @@ CREATE TABLE IF NOT EXISTS plugins (
     status        TEXT NOT NULL,
     consented     INTEGER NOT NULL,
     grants        TEXT NOT NULL,
-    capabilities  TEXT NOT NULL,
     manifest_json TEXT NOT NULL,
     install_dir   TEXT NOT NULL,
     source_dir    TEXT NOT NULL,
@@ -49,14 +48,12 @@ CREATE TABLE IF NOT EXISTS plugins (
 ";
 
 const COLUMNS: &str = "id, name, version, domain, status, consented, grants, \
-                       capabilities, install_dir, source_dir, installed_at";
+                       manifest_json, install_dir, source_dir, installed_at";
 
 static SQL_LIST: LazyLock<String> =
     LazyLock::new(|| format!("SELECT {COLUMNS} FROM plugins ORDER BY id"));
 static SQL_ONE: LazyLock<String> =
     LazyLock::new(|| format!("SELECT {COLUMNS} FROM plugins WHERE id = ?1"));
-static SQL_STORED: LazyLock<String> =
-    LazyLock::new(|| format!("SELECT {COLUMNS}, manifest_json FROM plugins WHERE id = ?1"));
 
 /// 持久化的插件生命周期状态。运行态（running / error）是派生值，不落库。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -372,21 +369,21 @@ impl PluginRegistry {
     }
 
     /// 取整行快照（含清单原文），用于安装失败的补偿回滚。
-    fn snapshot(&self, id: &str) -> Result<Option<StoredRow>, AppError> {
+    fn snapshot(&self, id: &str) -> Result<Option<RawRow>, AppError> {
         let conn = self.connection()?;
-        conn.query_row(&SQL_STORED, params![id], StoredRow::from_row)
+        conn.query_row(&SQL_ONE, params![id], RawRow::from_row)
             .optional()
             .map_err(|error| AppError::Storage(format!("读取插件登记快照失败：{error}")))
     }
 
-    fn restore_snapshot(&self, id: &str, previous: Option<&StoredRow>) -> Result<(), AppError> {
+    fn restore_snapshot(&self, id: &str, previous: Option<&RawRow>) -> Result<(), AppError> {
         let conn = self.connection()?;
         match previous {
             Some(row) => conn.execute(
                 "INSERT OR REPLACE INTO plugins (
                      id, name, version, domain, status, consented, grants,
-                     capabilities, manifest_json, install_dir, source_dir, installed_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                     manifest_json, install_dir, source_dir, installed_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     row.id,
                     row.name,
@@ -395,7 +392,6 @@ impl PluginRegistry {
                     row.status,
                     row.consented,
                     row.grants,
-                    row.capabilities,
                     row.manifest_json,
                     row.install_dir,
                     row.source_dir,
@@ -468,8 +464,8 @@ impl PluginRegistry {
         conn.execute(
             "INSERT INTO plugins (
                  id, name, version, domain, status, consented, grants,
-                 capabilities, manifest_json, install_dir, source_dir, installed_at
-             ) VALUES (?1, ?2, ?3, ?4, 'disabled', 0, '[]', ?5, ?6, ?7, ?8, ?9)
+                 manifest_json, install_dir, source_dir, installed_at
+             ) VALUES (?1, ?2, ?3, ?4, 'disabled', 0, '[]', ?5, ?6, ?7, ?8)
              ON CONFLICT(id) DO UPDATE SET
                  name = excluded.name,
                  version = excluded.version,
@@ -477,7 +473,6 @@ impl PluginRegistry {
                  status = 'disabled',
                  consented = 0,
                  grants = '[]',
-                 capabilities = excluded.capabilities,
                  manifest_json = excluded.manifest_json,
                  install_dir = excluded.install_dir,
                  source_dir = excluded.source_dir,
@@ -487,7 +482,6 @@ impl PluginRegistry {
                 manifest.name,
                 manifest.version.to_string(),
                 manifest.domain.as_str(),
-                encode_ids(&manifest.capability_ids()),
                 manifest_json,
                 path_text(install_dir),
                 path_text(source_dir),

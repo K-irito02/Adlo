@@ -7,7 +7,12 @@ const SCOPE = 'plugin';
 
 export function createPluginActions(set: StoreApi<StoreState>['setState'], get: () => StoreState) {
   return {
-    /** 从登记表刷新插件列表（面板挂载与导入后调用）。 */
+    /**
+     * 从登记表刷新插件列表（面板挂载与导入后调用）。
+     * @reads 无
+     * @writes pluginSlice.plugins, pluginSlice.pluginsLoading
+     * @see shared/ipc/plugin.ts → plugin.list
+     */
     refreshPlugins: async () => {
       set({ pluginsLoading: true });
       clearError(get, SCOPE);
@@ -21,9 +26,10 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
     },
 
     /**
-     * 从本地目录导入插件；成功后就地刷新列表。
-     *
-     * 返回值原样交给调用方，供面板显示行内错误（例如清单不合法）。
+     * 从本地目录导入插件；成功后重新拉取登记表，避免本地追加导致重复行。
+     * @reads 无
+     * @writes pluginSlice.plugins
+     * @see shared/ipc/plugin.ts → plugin.importFolder
      */
     importPlugin: async (sourcePath: string): Promise<IpcResult<PluginSummary>> => {
       clearError(get, SCOPE);
@@ -31,7 +37,7 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
       if (!result.ok) {
         return result;
       }
-      set({ plugins: [...get().plugins, result.data] });
+      await get().refreshPlugins();
       return result;
     },
   };

@@ -1,6 +1,4 @@
 export const pluginsEn = {
-  toolPlugins: 'Plugins',
-  menuOpenPluginsPanel: 'Open Plugins Panel',
   pluginImport: 'Import Plugin',
   pluginRefresh: 'Refresh plugin list',
   pluginEmpty: 'No plugins yet. Import a folder that contains adlo-plugin.json.',

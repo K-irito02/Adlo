@@ -8,6 +8,7 @@ export const menuEn = {
   menuOpenFilePanel: 'Open File Panel',
   menuOpenChangesPanel: 'Open Changes Panel',
   menuOpenBrowserPanel: 'Open Browser Panel',
+  menuOpenPluginsPanel: 'Open Plugins Panel',
   menuOpenTerminalPanel: 'Open Terminal Panel',
   menuExit: 'Exit',
   menuZoomIn: 'Zoom In',

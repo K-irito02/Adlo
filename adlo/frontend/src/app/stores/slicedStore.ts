@@ -95,7 +95,7 @@ export const useSlicedAppStore = create<StoreState>((set, get) => ({
   ...createBrowserSearchEnginesSlice(set, get), // 浏览器搜索引擎配置
   ...createBrowserSlice(set, get), // 浏览器核心状态（导航栏、视图模式、持久化）
   ...createReferenceSlice(set, get), // 参考代码仓库管理
-  ...createPluginSlice(set), // 插件登记表镜像（面板列表 + tab 徽标）
+  ...createPluginSlice(), // 插件登记表镜像（面板列表 + tab 徽标）
   ...createToastSlice(set, get), // 全局 Toast 通知
   ...createErrorToastSlice(set, get), // 报错 Toast 队列（右下角持久）
   ...createNotificationSlice(set, get), // 通知系统

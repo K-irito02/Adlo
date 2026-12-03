@@ -3,14 +3,16 @@
 //! 业务逻辑全部在 `adl-plugin` 内核里；这里只做参数解析、状态读取、错误映射与
 //! 序列化。安装与卸载是阻塞 I/O，统一走 `run_blocking`。
 
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::response::IntoResponse;
+
 use crate::ServerState;
 use crate::ipc;
 use adl_errors::AppError;
 use adl_plugin::{InstalledPlugin, PluginRegistry};
-use axum::extract::State;
-use axum::response::IntoResponse;
-use std::path::Path;
-use std::sync::Arc;
 
 /// 面板需要的插件摘要；字段与 `shared/ipc/plugin.ts` 的 `PluginSummary` 对齐。
 #[derive(Debug, serde::Serialize)]

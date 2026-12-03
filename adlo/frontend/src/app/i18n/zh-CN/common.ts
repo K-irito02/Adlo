@@ -28,6 +28,7 @@ export const commonZh = {
   toolFiles: '文件',
   toolChanges: '变更',
   toolBrowser: '浏览器',
+  toolPlugins: '插件',
   toolTerminal: '终端',
   toolSwitcher: '工具切换',
   statusHealthy: '健康',

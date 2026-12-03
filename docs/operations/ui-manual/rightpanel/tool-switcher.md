@@ -96,7 +96,7 @@ const activeTool = await page.evaluate(() => {
 ### 折叠 / 展开
 
 ```javascript
-// 折叠（隐藏五个面板的第一行工具栏）
+// 折叠（隐藏各面板的第一行工具栏）
 await page.click('button[aria-label="折叠工具栏"]');
 await page.waitForSelector('.adl-rightpanel--toolbar-collapsed');
 
@@ -111,7 +111,7 @@ await page.waitForSelector('.adl-rightpanel:not(.adl-rightpanel--toolbar-collaps
 |----|----|
 | 面板根节点状态类 | `.adl-rightpanel--toolbar-collapsed` |
 | 持久化键 | `adl:ui.rightPanelToolbarCollapsed` |
-| 作用范围 | 全局一份，五个工具面板统一（不按面板拆分） |
+| 作用范围 | 全局一份，各工具面板统一（不按面板拆分） |
 
 折叠后各工具面板第一行工具栏隐藏（文件/变更/浏览器/终端为 `.adl-tool-context`，设置为设置面板头部），工具切换器保留；中心的终端/浏览器工具栏不受影响。
 
