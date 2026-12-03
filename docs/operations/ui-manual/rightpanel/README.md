@@ -7,7 +7,7 @@
 ```
 ┌────────────────────────────────────────┐
 │ [14] Tool Switcher                     │
-│ [文件|变更|浏览器|终端|设置]           │
+│ [文件|变更|浏览器|终端|插件|设置]           │
 ├────────────────────────────────────────┤
 │ [17] Tool Panel Content                │
 │                                        │
@@ -37,7 +37,7 @@
 | `plugins` | 插件 | [tools/plugins.md](./tools/plugins.md) | 插件登记表、导入入口（APS） |
 | `settings` | 设置 | [tools/settings.md](./tools/settings.md) | 应用设置（通用/工作区/存储/快捷键/浏览器/DSH，无模型组） |
 
-> `communicate`（通信面板）已随分支 `remove-communicate-panel` 彻底删除（含 ToolId 成员），当前切换器展示 5 项。
+> `communicate`（通信面板）已随分支 `remove-communicate-panel` 彻底删除（含 ToolId 成员），当前切换器展示 6 项（含插件）。
 
 > `audit`、`models` 非 ToolId（审计面板与模型面板均不存在；模型经设置 DSH 组管理）。
 

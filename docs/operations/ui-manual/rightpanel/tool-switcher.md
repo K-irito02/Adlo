@@ -34,6 +34,7 @@
 | 变更 | "变更" | `-changes-panel` |
 | 浏览器 | "浏览器" | `-browser-panel` |
 | 终端 | "终端" | `-terminal-panel` |
+| 插件 | "插件" | `-plugins-panel` |
 | 设置 | "设置" | `-settings-panel` |
 
 > `audit`、`models` 非 ToolId（`models-panel` 不存在）。

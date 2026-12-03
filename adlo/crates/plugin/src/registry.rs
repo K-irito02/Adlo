@@ -47,6 +47,20 @@ CREATE TABLE IF NOT EXISTS plugins (
 );
 ";
 
+const EXPECTED_COLUMNS: [&str; 11] = [
+    "id",
+    "name",
+    "version",
+    "domain",
+    "status",
+    "consented",
+    "grants",
+    "manifest_json",
+    "install_dir",
+    "source_dir",
+    "installed_at",
+];
+
 const COLUMNS: &str = "id, name, version, domain, status, consented, grants, \
                        manifest_json, install_dir, source_dir, installed_at";
 
@@ -54,6 +68,36 @@ static SQL_LIST: LazyLock<String> =
     LazyLock::new(|| format!("SELECT {COLUMNS} FROM plugins ORDER BY id"));
 static SQL_ONE: LazyLock<String> =
     LazyLock::new(|| format!("SELECT {COLUMNS} FROM plugins WHERE id = ?1"));
+
+/// 列集与当前实现不一致时重建登记表。
+///
+/// 未发布阶段的取舍：不写迁移与兼容分支；旧列集（例如中间版本加过的
+/// `capabilities`）会让新代码的 INSERT 直接违反约束，因此这里清表重建。
+fn ensure_schema(conn: &Connection) -> Result<(), AppError> {
+    let mut stmt = conn
+        .prepare("PRAGMA table_info(plugins)")
+        .map_err(|error| AppError::Storage(format!("读取插件表结构失败：{error}")))?;
+    let existing: Vec<String> = stmt
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|error| AppError::Storage(format!("读取插件表结构失败：{error}")))?
+        .collect::<Result<_, _>>()
+        .map_err(|error| AppError::Storage(format!("读取插件表结构失败：{error}")))?;
+    drop(stmt);
+
+    let expected: Vec<String> = EXPECTED_COLUMNS.iter().map(|name| (*name).to_string()).collect();
+    if !existing.is_empty() && existing != expected {
+        tracing::warn!(
+            existing = ?existing,
+            expected = ?expected,
+            "插件登记表列集与当前实现不一致，按未发布策略重建"
+        );
+        conn.execute_batch("DROP TABLE plugins;")
+            .map_err(|error| AppError::Storage(format!("重建插件登记表失败：{error}")))?;
+    }
+
+    conn.execute_batch(SCHEMA)
+        .map_err(|error| AppError::Storage(format!("创建插件登记表失败：{error}")))
+}
 
 /// 持久化的插件生命周期状态。运行态（running / error）是派生值，不落库。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,8 +182,7 @@ impl PluginRegistry {
         bootstrap
             .pragma_update(None, "journal_mode", "WAL")
             .map_err(|error| AppError::Storage(format!("切换 WAL 失败：{error}")))?;
-        bootstrap
-            .execute_batch(SCHEMA)
+        ensure_schema(&bootstrap)
             .map_err(|error| AppError::Storage(format!("初始化插件登记表失败：{error}")))?;
         drop(bootstrap);
 
@@ -818,5 +861,28 @@ mod tests {
             .expect_err("未同意前不能写授权");
 
         assert!(matches!(error, AppError::ApprovalRequired(_)), "{error}");
+    }
+
+    #[test]
+    fn legacy_column_set_is_rebuilt_on_open() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        {
+            // 中间版本（01b 初稿）多出 capabilities 列且无默认值，直接 INSERT 会违反约束。
+            let conn = Connection::open(&fixture.db).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE plugins (
+                     id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL,
+                     domain TEXT NOT NULL, status TEXT NOT NULL, consented INTEGER NOT NULL,
+                     grants TEXT NOT NULL, capabilities TEXT NOT NULL, manifest_json TEXT NOT NULL,
+                     install_dir TEXT NOT NULL, source_dir TEXT NOT NULL, installed_at TEXT NOT NULL
+                 );",
+            )
+            .unwrap();
+        }
+
+        let registry = open(&fixture);
+        assert!(registry.list().unwrap().is_empty(), "旧列集应被重建为空表");
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        assert_eq!(registry.list().unwrap().len(), 1);
     }
 }
