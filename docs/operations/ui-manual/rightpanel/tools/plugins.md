@@ -48,7 +48,7 @@
 | `plugin.storage.get` | `{ key }` | `{ value: string \| null }` | `plugin.storage` |
 | `plugin.storage.set` | `{ key, value }` | `{}` | `plugin.storage` |
 | `plugin.storage.delete` | `{ key }` | `{ deleted: boolean }` | `plugin.storage` |
-| `browser.inject` | `{ code }` | —— | `browser.contentScript` |
+| `browser.inject` | — | `{ dispatched, skipped, url }`（桌面）；浏览器模式 `NOT_SUPPORTED` | `browser.contentScript` |
 
 `browser.inject` 尚未落地，返回 `NOT_SUPPORTED`。**授权判定先于实现**：未授权时一律
 `PLUGIN_CAPABILITY_DENIED`；参数不合法时返回 `PLUGIN_BAD_PARAMS`，都不会触达宿主存储。
@@ -82,7 +82,7 @@
 | 注入时机 | 桌面端在浏览器标签页加载完成时自动注入；判定每次都重新走登记表 |
 | 判定顺序 | 已启用 → 已授权 `browser.contentScript` → origin 命中；任一不满足都不执行任何代码 |
 | 非 http(s) 页面 | `file:` / `data:` / `about:` 一律不注入 |
-| 注入位置 | 页面主世界（与页面脚本同权），样式立即插入、脚本等 `DOMContentLoaded` 再跑 |
+| 注入位置 | 页面主世界（与页面脚本同权）；宿主在页面加载完成后注入，此时通常直接执行，若页面仍在解析则等 `DOMContentLoaded` |
 
 未注入时的原因（总线与宿主日志共用同一组字符串）：
 
@@ -94,7 +94,8 @@
 | `SCRIPT_UNREADABLE` | 脚本文件缺失、超限或不是 UTF-8 |
 
 总线方法 `browser.inject`（需 `browser.contentScript` 授权）请求把该插件声明的脚本
-注入**当前活动浏览器标签页**，返回 `{ injected, skipped, url }`；注入内容来自清单声明，
+注入**当前活动浏览器标签页**，返回 `{ dispatched, skipped, url }`；`dispatched` 只表示
+WebView 已接收 `eval`，脚本是否实际执行以页面内表现为准。注入内容来自清单声明，
 插件不能在运行时传代码。浏览器模式没有 DOM 注入通道，该方法返回 `NOT_SUPPORTED`。
 
 ## 交互
@@ -121,8 +122,9 @@
 
 - **撤销授权不会撤回已注入的脚本**：撤销后不再注入新的页面，已打开的页面要等重新加载
   才不再执行；界面文案按「需重载页面」说明。
-- **内容脚本与页面脚本同权**：脚本在页面主世界执行，能看到页面自身的全局对象（页面
-  本来就能看到的东西）；宿主不向它传任何上下文对象，跨到宿主只能走消息总线。
+- **内容脚本与页面脚本同权**：脚本在页面主世界执行，能看到页面自身的全局对象；在
+  https 远程页面上也继承该页面已有的 `core:default` IPC 能力（页面本来就能做的），
+  但拿不到插件授权、存储与总线以外的东西。宿主不向它传任何上下文对象。
 
 - 授权接口（`/plugin/consent`、`/plugin/status`、`/plugin/grants`）与 ad-server 的其它本地路由一样
   **没有鉴权**（见 `SECURITY.md`）。插件沙箱 iframe 与该服务同机，理论上可自行调用同意接口；

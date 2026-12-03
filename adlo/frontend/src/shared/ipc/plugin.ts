@@ -31,14 +31,14 @@ export interface PluginSummary {
 /**
  * 内容脚本的一次注入结果。
  *
- * `injected` 是实际执行了脚本的插件标识（自动注入时可能包含多个插件）；
+ * `dispatched` 是已把脚本派发给 WebView 的插件标识（`eval` 没有执行回执）；
  * `skipped` 给出未注入的插件与原因（`NOT_ENABLED` / `NOT_GRANTED` /
  * `ORIGIN_MISMATCH` / `SCRIPT_UNREADABLE`）。
  */
 export interface InjectionReport {
   tabId: string;
   url: string;
-  injected: string[];
+  dispatched: string[];
   skipped: { id: string; reason: string }[];
 }
 

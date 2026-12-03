@@ -150,7 +150,7 @@ fn main() {
             // 表现为"打开本地文件明显变慢"。
             // 插件内容脚本：只在真实 http(s) 页面上按 origin 注入；判定在 ad-server
             // 内核里做（未启用 / 未授权 / origin 不命中都不执行任何代码）。
-            if matches!(payload.url().scheme(), "http" | "https") {
+            if adl_plugin::is_injectable_url(payload.url().as_str()) {
                 if let Some(tab_id) = webview.label().strip_prefix("adl-browser-view-") {
                     commands::plugin_content::inject_for_page(
                         webview.app_handle().clone(),

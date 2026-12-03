@@ -6,9 +6,12 @@
 //! 由前端桥接直接回 `NOT_SUPPORTED`，不经过这里。
 //!
 //! 注入结果只回给调用方（总线的 `browser.inject`）：票 05 要求结果仅经类型化消息
-//! 总线回传，因此这里不再额外广播事件。
+//! 总线回传，因此这里不再额外广播事件。`dispatched` 只表示 WebView2 已接收 `eval`
+//! 调用，不代表脚本已完成执行（WebView2 的 `eval` 没有执行回执）。
 
-use std::time::Duration;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tauri::Manager;
@@ -20,6 +23,8 @@ use adl_errors::AppError;
 const CONTENT_SCRIPT_TIMEOUT: Duration = Duration::from_secs(3);
 /// 页面 URL 的传输上限，与 ad-server 侧校验保持一致。
 const MAX_URL_LEN: usize = 4096;
+/// 同一标签页的同一 URL 在这个窗口内只注入一次，挡掉重复的页面加载事件。
+const RECENT_URL_WINDOW: Duration = Duration::from_secs(2);
 
 /// 一次注入的可观测结果。
 #[derive(Debug, Clone, serde::Serialize)]
@@ -27,8 +32,8 @@ const MAX_URL_LEN: usize = 4096;
 pub struct InjectionReport {
     pub tab_id: String,
     pub url: String,
-    /// 实际执行了脚本的插件标识。
-    pub injected: Vec<String>,
+    /// 已把脚本派发给页面的插件标识（不代表脚本已经执行完）。
+    pub dispatched: Vec<String>,
     /// 未注入的插件与原因（`NOT_ENABLED` / `NOT_GRANTED` / `ORIGIN_MISMATCH` / `SCRIPT_UNREADABLE`）。
     pub skipped: Vec<SkippedPlugin>,
 }
@@ -40,11 +45,37 @@ pub struct SkippedPlugin {
     pub reason: String,
 }
 
-fn http_client() -> Result<reqwest::Client, AppError> {
-    reqwest::Client::builder()
-        .timeout(CONTENT_SCRIPT_TIMEOUT)
-        .build()
-        .map_err(|error| AppError::Internal(format!("构建插件注入客户端失败：{error}")))
+/// 复用连接池，避免每次页面加载都重新建客户端。
+fn http_client() -> Result<&'static reqwest::Client, AppError> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    Ok(CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(CONTENT_SCRIPT_TIMEOUT)
+            .build()
+            .expect("failed to build plugin content-script client")
+    }))
+}
+
+/// 最近一次注入过的 `(tab_id, url)`；只挡重复事件，不阻止插件主动导航后再次注入。
+fn recent_injections() -> &'static Mutex<HashMap<(String, String), Instant>> {
+    static RECENT: OnceLock<Mutex<HashMap<(String, String), Instant>>> = OnceLock::new();
+    RECENT.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// 原子地占一个 `(tab, url)` 名额；最近注入过则返回 `false`。
+fn claim_injection_slot(tab_id: &str, url: &str) -> bool {
+    let Ok(mut recent) = recent_injections().lock() else {
+        // 锁中毒时宁可放行：页面本身还有去重标记，这里只是性能/循环保护。
+        return true;
+    };
+    let now = Instant::now();
+    recent.retain(|_, at| now.duration_since(*at) < RECENT_URL_WINDOW);
+    let key = (tab_id.to_string(), url.to_string());
+    if recent.contains_key(&key) {
+        return false;
+    }
+    recent.insert(key, now);
+    true
 }
 
 /// 向 ad-server 询问「这个 URL 该注入哪些插件脚本」。
@@ -55,59 +86,76 @@ async fn fetch_evals(
     plugin_id: Option<&str>,
     page_url: &str,
 ) -> Result<(Vec<(String, Vec<String>)>, Vec<SkippedPlugin>), AppError> {
-    let client = http_client()?;
     let mut body = json!({ "url": page_url });
     if let Some(id) = plugin_id {
         body["id"] = json!(id);
     }
-    let response = client
+    let response = http_client()?
         .post(format!("{base_url}/plugin/content-scripts"))
         .json(&body)
         .send()
         .await
         .map_err(|error| AppError::Internal(format!("请求插件内容脚本失败：{error}")))?;
+    let status = response.status();
     let payload: Value = response
         .json()
         .await
         .map_err(|error| AppError::Internal(format!("解析插件内容脚本响应失败：{error}")))?;
     if payload.get("ok").and_then(Value::as_bool) != Some(true) {
+        let code = payload.pointer("/error/code").and_then(Value::as_str).unwrap_or("");
         let message = payload
             .pointer("/error/message")
             .and_then(Value::as_str)
             .unwrap_or("插件内容脚本判定失败");
-        return Err(AppError::Internal(message.to_string()));
+        return Err(match code {
+            "NOT_FOUND" => AppError::NotFound(message.to_string()),
+            "INVALID_INPUT" => AppError::InvalidInput(message.to_string()),
+            "APPROVAL_REQUIRED" => AppError::ApprovalRequired(message.to_string()),
+            "SECURITY_ERROR" => AppError::Security(message.to_string()),
+            _ => AppError::Internal(format!("{status} {message}")),
+        });
     }
+    let plugins = payload
+        .pointer("/data/plugins")
+        .and_then(Value::as_array)
+        .ok_or_else(|| AppError::Internal("插件内容脚本响应缺少 plugins 数组".to_string()))?;
 
     let mut inject = Vec::new();
     let mut skipped = Vec::new();
-    let plugins =
-        payload.pointer("/data/plugins").and_then(Value::as_array).cloned().unwrap_or_default();
     for plugin in plugins {
-        let id = plugin.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+        let id = plugin
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| AppError::Internal("插件内容脚本响应缺少 id".to_string()))?
+            .to_string();
         if plugin.get("injected").and_then(Value::as_bool) == Some(true) {
-            let evals = plugin
+            let items = plugin
                 .get("evals")
                 .and_then(Value::as_array)
-                .map(|items| {
-                    items.iter().filter_map(Value::as_str).map(ToString::to_string).collect()
-                })
-                .unwrap_or_default();
+                .ok_or_else(|| AppError::Internal(format!("插件 {id} 的注入响应缺少 evals")))?;
+            let mut evals = Vec::with_capacity(items.len());
+            for item in items {
+                evals.push(
+                    item.as_str()
+                        .ok_or_else(|| {
+                            AppError::Internal(format!("插件 {id} 的 evals 含非字符串条目"))
+                        })?
+                        .to_string(),
+                );
+            }
             inject.push((id, evals));
         } else {
-            skipped.push(SkippedPlugin {
-                id,
-                reason: plugin
-                    .get("reason")
-                    .and_then(Value::as_str)
-                    .unwrap_or("ORIGIN_MISMATCH")
-                    .to_string(),
-            });
+            let reason = plugin
+                .get("reason")
+                .and_then(Value::as_str)
+                .ok_or_else(|| AppError::Internal(format!("插件 {id} 的跳过响应缺少 reason")))?;
+            skipped.push(SkippedPlugin { id, reason: reason.to_string() });
         }
     }
     Ok((inject, skipped))
 }
 
-/// 把结果写进一个具体 WebView 标签页；已卸载的标签页直接跳过。
+/// 把结果写进一个具体 WebView 标签页；已卸载的标签页返回空列表。
 fn apply_evals(
     app: &tauri::AppHandle,
     label: &str,
@@ -116,20 +164,20 @@ fn apply_evals(
     let Some(webview) = app.get_webview(label) else {
         return Vec::new();
     };
-    let mut injected = Vec::new();
+    let mut dispatched = Vec::new();
     for (id, scripts) in evals {
         let mut ok = true;
         for script in scripts {
             if let Err(error) = webview.eval(script) {
-                tracing::warn!(plugin = %id, error = %error, "注入插件内容脚本失败");
+                tracing::warn!(plugin = %id, error = %error, "派发插件内容脚本失败");
                 ok = false;
             }
         }
         if ok {
-            injected.push(id.clone());
+            dispatched.push(id.clone());
         }
     }
-    injected
+    dispatched
 }
 
 /// 页面加载完成后自动注入（宿主侧声明式路径）。
@@ -137,7 +185,11 @@ fn apply_evals(
 /// 在独立任务里跑：`on_page_load` 回调处于主线程且不在 tokio 上下文里，直接发
 /// HTTP 会卡住页面；失败只记日志，不影响页面本身。
 pub(crate) fn inject_for_page(app: tauri::AppHandle, label: String, tab_id: String, url: String) {
-    if url.len() > MAX_URL_LEN {
+    if url.len() > MAX_URL_LEN || !adl_plugin::is_injectable_url(&url) {
+        return;
+    }
+    if !claim_injection_slot(&tab_id, &url) {
+        tracing::debug!(tab = %tab_id, url = %url, "同一 URL 刚注入过，跳过重复事件");
         return;
     }
     tauri::async_runtime::spawn(async move {
@@ -156,9 +208,9 @@ pub(crate) fn inject_for_page(app: tauri::AppHandle, label: String, tab_id: Stri
                 return;
             },
         };
-        let injected = apply_evals(&app, &label, &evals);
-        if !injected.is_empty() {
-            tracing::info!(tab = %tab_id, plugins = ?injected, "已注入插件内容脚本");
+        let dispatched = apply_evals(&app, &label, &evals);
+        if !dispatched.is_empty() {
+            tracing::info!(tab = %tab_id, plugins = ?dispatched, "已派发插件内容脚本");
         }
         if !skipped.is_empty() {
             tracing::debug!(tab = %tab_id, skipped = ?skipped, "跳过未注入的插件");
@@ -175,9 +227,17 @@ pub async fn plugin_inject_content(
     app: tauri::AppHandle,
     plugin_id: String,
     tab_id: String,
+) -> adl_types::IpcResult<InjectionReport> {
+    crate::commands::ipc(inject_content(app, plugin_id, tab_id).await)
+}
+
+async fn inject_content(
+    app: tauri::AppHandle,
+    plugin_id: String,
+    tab_id: String,
 ) -> Result<InjectionReport, AppError> {
     if tab_id.trim().is_empty() {
-        return Err(AppError::InvalidInput("缺少浏览器标签标识".to_string()));
+        return Err(AppError::InvalidInput("没有活动的浏览器标签页，无法注入内容脚本".to_string()));
     }
     let label = adl_browser::webview_label(&tab_id);
     let webview = app
@@ -187,8 +247,8 @@ pub async fn plugin_inject_content(
         .url()
         .map_err(|error| AppError::Internal(format!("读取标签页地址失败：{error}")))?
         .to_string();
-    if url.len() > MAX_URL_LEN {
-        return Err(AppError::InvalidInput("页面 URL 过长".to_string()));
+    if url.len() > MAX_URL_LEN || !adl_plugin::is_injectable_url(&url) {
+        return Err(AppError::InvalidInput("当前页面不是可注入的 http(s) 页面".to_string()));
     }
     let base_url = {
         let state = app.state::<AppState>();
@@ -197,6 +257,6 @@ pub async fn plugin_inject_content(
     .ok_or_else(|| AppError::Internal("ad-server 未就绪，无法判定内容脚本".to_string()))?;
 
     let (evals, skipped) = fetch_evals(&base_url, Some(&plugin_id), &url).await?;
-    let injected = apply_evals(&app, &label, &evals);
-    Ok(InjectionReport { tab_id, url, injected, skipped })
+    let dispatched = apply_evals(&app, &label, &evals);
+    Ok(InjectionReport { tab_id, url, dispatched, skipped })
 }

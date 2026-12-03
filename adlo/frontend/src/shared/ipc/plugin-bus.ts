@@ -7,7 +7,8 @@
  * `PLUGIN_CAPABILITY_DENIED`。
  *
  * 能力落地：`plugin.storage.*` 交给宿主桥接（`/plugin/storage/*`），由内核按
- * 插件身份过滤命名空间；`browser.inject` 仍回 `NOT_SUPPORTED`。
+ * 插件身份过滤命名空间；`browser.inject` 在桌面走 WebView 注入，浏览器模式回
+ * `NOT_SUPPORTED`。
  */
 
 import type { IpcResult } from '@adlo/kernel';
@@ -217,7 +218,7 @@ export async function handlePluginBusRequest(
         id,
         () => host.injectContent(context.pluginId),
         (report) => ({
-          injected: report.injected,
+          dispatched: report.dispatched,
           skipped: report.skipped,
           url: report.url,
         }),

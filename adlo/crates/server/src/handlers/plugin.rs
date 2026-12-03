@@ -309,24 +309,45 @@ struct ContentScriptBody {
     id: Option<String>,
 }
 
+/// 单次响应里所有 eval 字符串的总预算（4 MB）。插件数量与条目数都不设上限，
+/// 但总量必须有界，避免「N 个插件各自 1 MB」把本地服务响应撑爆。
+const MAX_CONTENT_SCRIPT_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
 /// 单个插件的注入判定 → 宿主可直接消费的形状。
 ///
 /// `evals` 是包好的 `eval` 字符串：注入策略与包装都在内核里，宿主只负责执行，
 /// 避免两端各写一份脚本拼接逻辑。
-fn content_script_wire(id: &str, decision: ContentScriptDecision) -> serde_json::Value {
+fn content_script_wire(
+    id: &str,
+    decision: ContentScriptDecision,
+    budget: &mut usize,
+) -> Result<serde_json::Value, AppError> {
     match decision {
-        ContentScriptDecision::Inject(scripts) => serde_json::json!({
-            "id": id,
-            "injected": true,
-            "reason": serde_json::Value::Null,
-            "evals": scripts.iter().map(wrap_for_eval).collect::<Vec<_>>(),
-        }),
-        ContentScriptDecision::Skipped(reason) => serde_json::json!({
+        ContentScriptDecision::Inject(scripts) => {
+            let mut evals = Vec::with_capacity(scripts.len());
+            for script in &scripts {
+                let eval = wrap_for_eval(script);
+                *budget = budget.saturating_add(eval.len());
+                if *budget > MAX_CONTENT_SCRIPT_RESPONSE_BYTES {
+                    return Err(AppError::InvalidInput(
+                        "内容脚本总量超过 4 MB 上限，请减少插件脚本".to_string(),
+                    ));
+                }
+                evals.push(eval);
+            }
+            Ok(serde_json::json!({
+                "id": id,
+                "injected": true,
+                "reason": serde_json::Value::Null,
+                "evals": evals,
+            }))
+        },
+        ContentScriptDecision::Skipped(reason) => Ok(serde_json::json!({
             "id": id,
             "injected": false,
             "reason": reason.as_str(),
             "evals": [],
-        }),
+        })),
     }
 }
 
@@ -351,12 +372,39 @@ pub async fn content_scripts(
             Some(id) => vec![(id.to_string(), registry.content_scripts_for(id, &parsed.url)?)],
             None => registry.content_scripts_for_all(&parsed.url)?,
         };
+        let mut budget = 0usize;
         let plugins: Vec<serde_json::Value> = decisions
             .into_iter()
-            .map(|(id, decision)| content_script_wire(&id, decision))
-            .collect();
+            .map(|(id, decision)| content_script_wire(&id, decision, &mut budget))
+            .collect::<Result<_, _>>()?;
         Ok(serde_json::json!({ "url": parsed.url, "plugins": plugins }))
     })
     .await;
     ipc::to_response(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use adl_plugin::ContentScript;
+
+    #[test]
+    fn content_script_response_budget_is_enforced() {
+        let script = ContentScript {
+            plugin_id: "dev.example.demo".to_string(),
+            matches: vec!["*://*/*".to_string()],
+            js: "a".repeat(MAX_CONTENT_SCRIPT_RESPONSE_BYTES),
+            css: None,
+        };
+        let mut budget = 0usize;
+
+        let error = content_script_wire(
+            "dev.example.demo",
+            ContentScriptDecision::Inject(vec![script]),
+            &mut budget,
+        )
+        .expect_err("超过总预算必须拒绝");
+
+        assert!(matches!(error, AppError::InvalidInput(_)), "{error}");
+    }
 }

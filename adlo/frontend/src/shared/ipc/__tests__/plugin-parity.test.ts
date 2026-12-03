@@ -144,4 +144,25 @@ describe('plugin bridge parity', () => {
       expect(result.error.code).toBe('NOT_SUPPORTED');
     }
   });
+  it('tauri inject delegates to the desktop command', async () => {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const report = {
+      tabId: 'tab-1',
+      url: 'https://example.com/',
+      dispatched: ['dev.example.demo'],
+      skipped: [],
+    };
+    vi.mocked(invoke).mockResolvedValueOnce({ ok: true, data: report });
+
+    const result = await createTauriBridge(BASE_URL).plugin.injectContent(
+      'dev.example.demo',
+      'tab-1',
+    );
+
+    expect(invoke).toHaveBeenCalledWith('plugin_inject_content', {
+      pluginId: 'dev.example.demo',
+      tabId: 'tab-1',
+    });
+    expect(result).toEqual({ ok: true, data: report });
+  });
 });

@@ -271,7 +271,10 @@ fn validate_origin_pattern(pattern: &str) -> Result<(), AppError> {
     let Some((scheme, _)) = pattern.split_once("://") else {
         return Err(invalid("必须是 scheme://host/path 形式"));
     };
-    if !matches!(scheme, "*" | "http" | "https") {
+    if !scheme.eq_ignore_ascii_case("*")
+        && !scheme.eq_ignore_ascii_case("http")
+        && !scheme.eq_ignore_ascii_case("https")
+    {
         return Err(invalid("scheme 只支持 * / http / https"));
     }
     Ok(())
@@ -473,6 +476,15 @@ mod tests {
             let error = Manifest::parse(&body).expect_err("非法匹配模式必须被拒绝");
             assert!(format!("{error}").contains("matches"), "{pattern}: {error}");
         }
+    }
+
+    #[test]
+    fn accepts_case_insensitive_schemes() {
+        let body = manifest_text(
+            r#"{ "id": "panel.ui" }, { "id": "browser.contentScript", "matches": ["HTTPS://example.com/*"], "js": "content.js" }"#,
+            "",
+        );
+        assert!(Manifest::parse(&body).is_ok());
     }
 
     #[test]

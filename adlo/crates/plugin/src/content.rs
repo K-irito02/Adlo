@@ -15,12 +15,14 @@ use crate::{InstalledPlugin, PluginRegistry, PluginStatus};
 use adl_errors::AppError;
 
 /// 单个脚本/样式文件的字节上限：内容脚本是本地文本，超出即视为异常。
-pub const MAX_CONTENT_SCRIPT_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_CONTENT_SCRIPT_BYTES: usize = 1024 * 1024;
 
 /// 一条命中的注入声明（一个 `browser.contentScript` 条目）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContentScript {
-    /// 该条目声明的 origin 范围，原样回传，便于宿主与插件对齐「为什么注入」。
+    /// 注入目标插件；宿主按它给页面去重，避免同一文档被重复注入。
+    pub plugin_id: String,
+    /// 命中的条目声明的 origin 范围。
     pub matches: Vec<String>,
     pub js: String,
     pub css: Option<String>,
@@ -153,7 +155,12 @@ impl PluginRegistry {
                 },
                 None => None,
             };
-            scripts.push(ContentScript { matches: matches.clone(), js, css });
+            scripts.push(ContentScript {
+                plugin_id: plugin.id.as_str().to_string(),
+                matches: matches.clone(),
+                js,
+                css,
+            });
         }
 
         if scripts.is_empty() {
@@ -193,7 +200,7 @@ fn parse_page_url(page_url: &str) -> Option<Url> {
 /// - `host` 支持 `*`（任意主机）与 `*.` 前缀（任意子域，不含裸域）；
 /// - `port` 缺省表示不限端口，写死则要求精确相等；
 /// - `path` 按 glob 比对，`*` 匹配任意长度（含 `/`），`?` 匹配单个字符。
-pub fn url_matches_pattern(pattern: &str, url: &Url) -> bool {
+fn url_matches_pattern(pattern: &str, url: &Url) -> bool {
     let Some((scheme_pattern, rest)) = pattern.split_once("://") else {
         return false;
     };
@@ -312,24 +319,33 @@ pub fn is_injectable_url(page_url: &str) -> bool {
 /// 注入的代码在页面主世界执行、与页面脚本同权——这是内容脚本的固有语义，宿主不
 /// 额外传任何上下文对象，插件要跨到宿主只能走消息总线。
 pub fn wrap_for_eval(script: &ContentScript) -> String {
+    let plugin_id = serde_json::to_string(&script.plugin_id).unwrap_or_else(|_| "\"\"".to_string());
     let css = script
         .css
         .as_ref()
         .map(|css| serde_json::to_string(css).unwrap_or_else(|_| "\"\"".to_string()))
         .unwrap_or_else(|| "null".to_string());
+    // 插件代码内联执行：页面普遍有 CSP，`new Function` / `eval` 可能被
+    // `unsafe-eval` 禁用。末尾强制换行，防止插件代码以 `//` 注释结尾时吞掉本函数的
+    // 闭合括号；语法错误仍属于插件自身的无效代码，页面控制台会记录运行时错误。
     format!(
         r#"(function(){{
   try {{
+    var key = {plugin_id};
+    var marks = window.__adlPluginInjected || (window.__adlPluginInjected = {{}});
+    if (marks[key]) {{ return; }}
+    marks[key] = true;
     var css = {css};
     if (css) {{
       var style = document.createElement('style');
-      style.setAttribute('data-adlo-plugin', '1');
+      style.setAttribute('data-adlo-plugin', key);
       style.textContent = css;
       (document.head || document.documentElement).appendChild(style);
     }}
     function run() {{
       try {{
 {js}
+
       }} catch (error) {{
         console.error('[adlo-plugin] content script failed', error);
       }}
@@ -340,7 +356,7 @@ pub fn wrap_for_eval(script: &ContentScript) -> String {
       run();
     }}
   }} catch (error) {{
-    console.error('[adlo-plugin] style injection failed', error);
+    console.error('[adlo-plugin] injection failed', error);
   }}
 }})();"#,
         js = script.js
@@ -432,6 +448,7 @@ mod tests {
     #[test]
     fn wrapping_injects_css_before_js_and_escapes_css() {
         let script = ContentScript {
+            plugin_id: "dev.example.demo".to_string(),
             matches: vec!["*://*/*".to_string()],
             js: "window.__x = 1;".to_string(),
             css: Some("body{background:\"red\"}".to_string()),
@@ -444,6 +461,23 @@ mod tests {
         assert!(wrapped.contains("body{background:\\\"red\\\"}"), "{wrapped}");
         assert!(wrapped.find("createElement('style')").unwrap() < wrapped.find("__x = 1").unwrap());
         assert!(wrapped.contains("DOMContentLoaded"), "脚本要等 DOM 就绪再跑");
+        assert!(wrapped.contains("__adlPluginInjected"), "同一文档按插件去重");
+        assert!(wrapped.contains("marks[key]"), "{wrapped}");
+    }
+
+    #[test]
+    fn wrapping_keeps_a_trailing_line_comment_from_swallowing_the_closure() {
+        let script = ContentScript {
+            plugin_id: "dev.example.demo".to_string(),
+            matches: vec!["*://*/*".to_string()],
+            js: "window.__x = 1; // trailing comment".to_string(),
+            css: None,
+        };
+
+        let wrapped = wrap_for_eval(&script);
+
+        assert!(wrapped.contains("// trailing comment\n"), "插件代码后必须有换行");
+        assert!(wrapped.trim_end().ends_with("})();"));
     }
 }
 
@@ -495,7 +529,6 @@ mod registry_tests {
         let registry = fixture.open();
         registry.install_from_dir(&fixture.dir("demo"), INSTALLED_AT).unwrap();
 
-        // 刚装好：未同意、未启用。
         assert_eq!(
             registry.content_scripts_for("dev.example.demo", "https://example.com/a").unwrap(),
             ContentScriptDecision::Skipped(SkipReason::NotEnabled)
@@ -525,7 +558,6 @@ mod registry_tests {
         let fixture = fixture(&script_caps(r#"["https://example.com/*"]"#));
         let registry = fixture.open();
         registry.install_from_dir(&fixture.dir("demo"), INSTALLED_AT).unwrap();
-        // 声明了内容脚本但只同意面板能力。
         registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
         registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
 
@@ -549,6 +581,7 @@ mod registry_tests {
         assert_eq!(
             registry.content_scripts_for("dev.example.demo", "https://example.com/a").unwrap(),
             ContentScriptDecision::Inject(vec![ContentScript {
+                plugin_id: "dev.example.demo".to_string(),
                 matches: vec!["https://example.com/*".to_string()],
                 js: "document.body.dataset.adlo = '1';".to_string(),
                 css: Some("body{outline:1px solid red;}".to_string()),
@@ -558,7 +591,6 @@ mod registry_tests {
 
     #[test]
     fn each_declared_origin_is_decided_independently() {
-        // 一份能力声明覆盖多个 origin：只有命中的那个页面被注入。
         let fixture = fixture(&script_caps(r#"["https://a.example/*", "https://b.example/*"]"#));
         let registry = fixture.open();
         ready(&registry, &fixture.dir("demo"));
@@ -579,6 +611,19 @@ mod registry_tests {
                 .unwrap(),
             ContentScriptDecision::Skipped(SkipReason::NoMatch),
             "子域后缀不得被当作同一 origin"
+        );
+    }
+
+    #[test]
+    fn stopped_plugin_is_not_injected() {
+        let fixture = fixture(&script_caps(r#"["https://example.com/*"]"#));
+        let registry = fixture.open();
+        ready(&registry, &fixture.dir("demo"));
+        registry.set_status("dev.example.demo", PluginStatus::Stopped).unwrap();
+
+        assert_eq!(
+            registry.content_scripts_for("dev.example.demo", "https://example.com/a").unwrap(),
+            ContentScriptDecision::Skipped(SkipReason::NotEnabled)
         );
     }
 
