@@ -91,14 +91,14 @@ afterEach(() => {
 });
 
 describe('PluginsPanel', () => {
-  it('renders a registered plugin with version and consent state', async () => {
+  it('renders a registered plugin with its category path in list mode', async () => {
     stubBridge([pluginFixture()]);
 
     renderPanel();
 
     expect(await screen.findByText('演示插件')).toBeInTheDocument();
-    expect(screen.getByText('v1.0.0')).toBeInTheDocument();
-    expect(screen.getByText('待确认')).toBeInTheDocument();
+    // 列表模式展示插件名称 + 所属分类路径（未归属 → 默认分类）。
+    expect(screen.getByText('默认分类')).toBeInTheDocument();
   });
 
   it('shows the empty hint after loading with no plugins', async () => {
@@ -124,7 +124,7 @@ describe('PluginsPanel', () => {
     const calls = stubBridge([pluginFixture()]);
 
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
     fireEvent.click(screen.getByRole('button', { name: '启用' }));
 
     const dialog = await screen.findByRole('dialog');
@@ -147,7 +147,7 @@ describe('PluginsPanel', () => {
     const calls = stubBridge([pluginFixture()]);
 
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
     fireEvent.click(screen.getByRole('button', { name: '启用' }));
     fireEvent.click(await screen.findByRole('button', { name: '取消' }));
 
@@ -161,7 +161,7 @@ describe('PluginsPanel', () => {
     ]);
 
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'plugin.storage' }));
 
     await waitFor(() =>
@@ -207,7 +207,7 @@ describe('PluginsPanel', () => {
     );
 
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
 
     const detail = await screen.findByRole('region', { name: '插件详情' });
     // 注入被标为不可用并给出原因；面板 UI 仍标为可用。
@@ -220,7 +220,7 @@ describe('PluginsPanel', () => {
     stubBridge([pluginFixture({ capabilities: ['panel.ui', 'browser.contentScript'] })]);
 
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
 
     const detail = await screen.findByRole('region', { name: '插件详情' });
     expect(detail).not.toHaveTextContent('本环境不可用');
@@ -239,7 +239,7 @@ describe('PluginsPanel', () => {
     );
 
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
     fireEvent.click(screen.getByRole('button', { name: '启用' }));
 
     const dialog = await screen.findByRole('dialog');
@@ -317,7 +317,7 @@ describe('PluginsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '搜索插件' }));
     expect(content()).toHaveAttribute('data-mode', 'search');
     expect(screen.getByRole('searchbox', { name: '搜索插件' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '演示插件' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /演示插件/ })).toBeNull();
     expect(screen.getByRole('region', { name: '插件详情' })).toBeInTheDocument();
   });
 
@@ -325,7 +325,7 @@ describe('PluginsPanel', () => {
     stubBridge([pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui'] })]);
 
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
     expect(await screen.findByRole('region', { name: '插件详情' })).toBeInTheDocument();
     expect(document.querySelector('.adl-tool-navigator')).not.toBeNull();
 

@@ -35,6 +35,12 @@
 | `.adl-plugin-tree__head:hover .adl-plugin-tree__count` | 悬停分类时隐藏计数 |
 | `.adl-plugin-tree__head:hover .adl-plugin-tree__hover` | 悬停分类时显示尾部「添加插件 / 分类操作」按钮 |
 | `.adl-plugin-tree__plugin` | 分类下插件行；`.is-selected` 表示选中 |
+| `.adl-plugin-list` | 列表模式扁平列表（`role="listbox"`） |
+| `.adl-plugin-list__row` | 列表行（`role="option"`）；`.is-selected` 表示选中 |
+| `.adl-plugin-list__logo` | 行首域兜底图标（browser/terminal/其它） |
+| `.adl-plugin-list__path` | 所属分类路径（`A / B`） |
+| `.adl-plugin-list__status` | 行末状态点（`.is-ok`/`.is-warn`/`.is-off`），悬停隐藏 |
+| `.adl-plugin-list__hover` | 悬停时显示的「更多操作」图标按钮（默认 `display:none`） |
 | `.adl-multitree__empty` | 空态容器 |
 | `.adl-empty-hint` | 空态/错误提示文本 |
 | `.adl-confirm-overlay` | 授权确认弹窗遮罩（复用通用确认弹窗） |
@@ -48,7 +54,7 @@
 | 工具栏第一行 | 左：导航折叠（`aria-label="右侧面板-切换左侧边栏"`，`aria-pressed` 表示导航区当前可见）。右：「更多操作」（`aria-label="更多操作"`，打开目录/开发文档/关于，当前为占位项）。**不含**导入/刷新/搜索/启停禁/卸载/排序 |
 | 导航区第一行 | 左：全部展开/折叠（目录模式对全部分类含嵌套生效）+ 标题「插件」；右：插件总数（含 0）+ 刷新 |
 | 导航区第二行 | 左：插件目录 / 插件列表 / 搜索插件（`aria-pressed` 标当前态）；右：目录模式「导入插件 + 新建分类」，列表模式「新建分类」，搜索模式无按钮（新建分类语义随票 14 落地） |
-| 下方区域 | 随模式即时替换：目录模式为吸顶分类树（见下节）；列表模式为插件列表；搜索模式为搜索输入框。列表/搜索特化由票 12/13 补齐。切换模式不丢失当前选中插件与详情 |
+| 下方区域 | 随模式即时替换：目录模式为吸顶分类树（见下节）；列表模式为扁平列表（见「列表模式」）；搜索模式为搜索输入框（特化见票 13）。切换模式不丢失当前选中插件与详情 |
 
 折叠导航区只收起左侧导航列，主区（插件详情与沙箱）保持可用，不会变成空白面板。模式选择持久化到 `adl:plugins.navigatorMode`（localStorage，全局一份）。
 
@@ -80,6 +86,18 @@
 非法落点（父目录拖进自己的后代、分类拖到自身、分类落到插件行）显示禁用光标并拒绝，**不改数据**；落点指示复用 `.adl-dnd-insert-line` / `.adl-dnd-into`（中性色，portal 到 body）。拖拽后分类顺序、归属、分类内插件顺序分别持久化到 `adl:plugins.categories|categoryByPlugin|categoryOrder`。
 
 选择器：`[data-plugin-dnd="category:<id>"]` / `[data-plugin-dnd="plugin:<id>"]` 为落点判定锚；落点指示类见 `.adl-dnd-overlay` / `.adl-dnd-insert-line` / `.adl-dnd-into`。
+
+## 列表模式（票 12）
+
+| 项 | 约定 |
+| --- | --- |
+| 行结构 | 行首域兜底图标 + 插件名称 + 所属分类路径（`A / B`，未归属显示默认分类名）；不显示域文字标注。行是原生 button，指针与 Enter/Space 均可选中；可访问名含名称、分类路径、状态与是否已同意 |
+| 状态点 | 只在行末（`is-ok` 启用 / `is-warn` 停止 / `is-off` 禁用，`role="img"` + `aria-label`）；鼠标悬停或键盘聚焦该行时透明隐藏，让位「更多操作」图标按钮 |
+| 选中 | 点击行选中，详情与沙箱在主区展示；`.is-selected` 高亮（与目录树同用 `--accent-soft`） |
+| 更多操作 | 行末悬停/聚焦出现的图标按钮（`opacity` 切换，仍在 tab 序内；动作见票 15） |
+| 空态 | 无插件时整块不渲染 |
+
+> 列表 logo 当前为**域兜底图标**；插件自带 `icon`（清单 `icon` 字段，宿主读成 data URL）的呈现属 §7 I 的 01b+12+15 工作，本轮未扩展 `PluginSummary` 契约，已在 README §8 登记为延后项。列表模式不参与拖拽（拖拽仅目录树，票 11）；行右键菜单属 11/15 范畴。
 
 ## 面板沙箱与消息总线
 

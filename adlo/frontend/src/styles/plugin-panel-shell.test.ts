@@ -57,4 +57,24 @@ describe('plugin panel shell contract', () => {
     );
     expect(hoverButtons).toContain('display: flex');
   });
+
+  it('hides the list status dot on hover/focus and reveals the more-actions entry', () => {
+    // 票 12：状态点在行末，悬停/聚焦时隐藏让位「更多操作」。
+    // 用 opacity 而非 display:none，保证「更多操作」按钮仍在 tab 序内。
+    const hideStatus = ruleBody(
+      filesPanelCss,
+      '.adl-plugin-list__row:hover .adl-plugin-list__status',
+    );
+    expect(hideStatus).toContain('opacity: 0');
+    const showHover = ruleBody(
+      filesPanelCss,
+      '.adl-plugin-list__row:hover .adl-plugin-list__hover',
+    );
+    expect(showHover).toContain('opacity: 1');
+    expect(showHover).toContain('pointer-events: auto');
+    // 默认隐藏「更多操作」，只在悬停/聚焦出现。
+    const defaultHover = ruleBody(filesPanelCss, '.adl-plugin-list__hover');
+    expect(defaultHover).toContain('opacity: 0');
+    expect(defaultHover).toContain('pointer-events: none');
+  });
 });

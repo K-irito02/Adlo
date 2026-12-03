@@ -557,3 +557,133 @@ body.adl-plugin-dnd-not-allowed .adl-plugin-tree__plugin,
 body.adl-plugin-dnd-not-allowed .adl-plugin-tree button {
   cursor: not-allowed;
 }
+
+/* ── 插件列表模式（票 12）：书签列表同款扁平行 ── */
+.adl-plugin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.adl-plugin-list__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  padding: 0 var(--space-3) 0 var(--space-1);
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: pointer;
+}
+
+.adl-plugin-list__row:hover,
+.adl-plugin-list__row:focus-within {
+  background: var(--bg-hover);
+}
+
+.adl-plugin-list__row.is-selected {
+  background: var(--accent-soft);
+}
+
+/* 行主按钮铺满可用宽度，原生 button 保证指针与键盘均可选中。 */
+.adl-plugin-list__main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.adl-plugin-list__logo {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.adl-plugin-list__body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.adl-plugin-list__name {
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adl-plugin-list__path {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 状态点只在行末；悬停或键盘聚焦时隐藏并让位「更多操作」。
+ * 用 opacity + pointer-events 而非 display:none，保证「更多操作」按钮仍在 tab 序内。 */
+.adl-plugin-list__status {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  transition: opacity var(--duration-150) var(--ease-default);
+}
+
+.adl-plugin-list__status.is-ok {
+  background: var(--success);
+}
+
+.adl-plugin-list__status.is-warn {
+  background: var(--warning);
+}
+
+.adl-plugin-list__status.is-off {
+  background: var(--text-muted);
+}
+
+.adl-plugin-list__hover {
+  flex: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.adl-plugin-list__row:hover .adl-plugin-list__status,
+.adl-plugin-list__row:focus-within .adl-plugin-list__status {
+  opacity: 0;
+}
+
+.adl-plugin-list__row:hover .adl-plugin-list__hover,
+.adl-plugin-list__row:focus-within .adl-plugin-list__hover {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.adl-plugin-list__mini {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.adl-plugin-list__mini:hover {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}

@@ -25,6 +25,7 @@ import { capabilityAvailability } from '@shared/ipc/plugin';
 import { DEFAULT_PLUGIN_CATEGORY } from '@stores/slices/pluginCategorySlice';
 import { PluginSandbox } from './PluginSandbox';
 import { PluginCategoryTree } from './PluginCategoryTree';
+import { PluginFlatList } from './PluginFlatList';
 
 type ConsentMode = 'enable' | 'grant';
 
@@ -361,16 +362,16 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   </label>
                 </div>
               ) : (
-                <ul style={{ listStyle: 'none', margin: 0, padding: '8px 12px' }}>
-                  {plugins.map((plugin) => (
-                    <PluginRow
-                      key={plugin.id}
-                      plugin={plugin}
-                      selected={plugin.id === selectedId}
-                      onSelect={() => setSelectedId(plugin.id)}
-                    />
-                  ))}
-                </ul>
+                <PluginFlatList
+                  plugins={plugins}
+                  categories={pluginCategories}
+                  categoryByPlugin={pluginCategoryByPlugin}
+                  selectedPluginId={selectedId}
+                  onSelectPlugin={(id) => setSelectedId(id)}
+                  onOpenPluginMenu={() => {
+                    // 插件行「更多操作」菜单动作（禁用/卸载等）见票 15；12 只提供入口。
+                  }}
+                />
               )}
             </div>
           </aside>
@@ -462,49 +463,6 @@ function ModeButton({
         {icon}
       </button>
     </TooltipSimple>
-  );
-}
-
-function PluginRow({
-  plugin,
-  selected,
-  onSelect,
-}: {
-  plugin: PluginSummary;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  const { t } = useTCopy();
-  const statusLabel =
-    plugin.status === 'enabled'
-      ? t.pluginStatusEnabled
-      : plugin.status === 'stopped'
-        ? t.pluginStatusStopped
-        : t.pluginStatusDisabled;
-  return (
-    <li
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        padding: '6px 4px',
-        borderBottom: '1px solid var(--adl-border-subtle, rgba(127, 127, 127, 0.18))',
-      }}
-    >
-      <button
-        type="button"
-        aria-pressed={selected}
-        onClick={onSelect}
-        style={{ flex: 1, textAlign: 'left', background: 'none', border: 0, padding: 0 }}
-      >
-        {plugin.name}
-      </button>
-      <span style={{ opacity: 0.65 }}>v{plugin.version}</span>
-      <span style={{ opacity: 0.65 }}>{statusLabel}</span>
-      <span style={{ opacity: 0.65 }}>
-        {plugin.consented ? t.pluginConsented : t.pluginPendingConsent}
-      </span>
-    </li>
   );
 }
 
