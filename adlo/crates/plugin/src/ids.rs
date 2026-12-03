@@ -9,6 +9,7 @@ use adl_errors::AppError;
 pub struct PluginId(String);
 
 impl PluginId {
+    /// 注册表主键与授权记账使用的字符串形式。
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -46,6 +47,7 @@ impl fmt::Display for PluginId {
 pub struct SafeRelPath(String);
 
 impl SafeRelPath {
+    /// 相对插件目录的路径文本，供宿主拼接资源 URL。
     pub fn as_str(&self) -> &str {
         &self.0
     }

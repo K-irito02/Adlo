@@ -3,24 +3,27 @@
 //! 独立数据库（`plugins.db`）而非主 `data.db`：插件内核要能脱离 Adlo 应用单独
 //! 复用，且插件数据可按需整体清理。建表用 `CREATE TABLE IF NOT EXISTS`；当前
 //! 代码不含迁移分支或旧格式兼容。
+//!
+//! 表结构不用 `EntityTable`，由下方 `SCHEMA` 常量自描述：本 crate 要能脱离主库
+//! 独立复用，不接入主库的建表/迁移链路。
+
+mod rows;
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use adl_errors::AppError;
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::{Connection, OptionalExtension, params};
 use semver::Version;
 
-mod rows;
-
 use crate::copy;
-use crate::domain::{CapabilityId, DomainKind, DomainRegistry};
+use crate::domain::{CapabilityId, DomainId, DomainRegistry};
 use crate::ids::PluginId;
 use crate::manifest::{MANIFEST_FILE, Manifest};
-use rows::{RawRow, encode_grants, path_text};
+use adl_errors::AppError;
+use rows::{RawRow, StoredRow, encode_grants, path_text};
 
 /// 连接池上限；登记表只做短事务，8 足够覆盖桌面 + ad-server 并发。
 const POOL_SIZE: u32 = 8;
@@ -51,6 +54,8 @@ static SQL_LIST: LazyLock<String> =
     LazyLock::new(|| format!("SELECT {COLUMNS} FROM plugins ORDER BY id"));
 static SQL_ONE: LazyLock<String> =
     LazyLock::new(|| format!("SELECT {COLUMNS} FROM plugins WHERE id = ?1"));
+static SQL_STORED: LazyLock<String> =
+    LazyLock::new(|| format!("SELECT {COLUMNS}, manifest_json FROM plugins WHERE id = ?1"));
 
 /// 持久化的插件生命周期状态。运行态（running / error）是派生值，不落库。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +66,7 @@ pub enum PluginStatus {
 }
 
 impl PluginStatus {
+    /// 落库与前端展示共用的状态字符串。
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Enabled => "enabled",
@@ -91,11 +97,12 @@ pub struct InstalledPlugin {
     pub id: PluginId,
     pub name: String,
     pub version: Version,
-    pub domain: DomainKind,
+    pub domain: DomainId,
     pub status: PluginStatus,
     pub consented: bool,
     pub grants: Vec<CapabilityId>,
     pub install_dir: PathBuf,
+    /// 导入时的源目录，供界面展示与排查；运行期不读它。
     pub source_dir: PathBuf,
     pub installed_at: String,
 }
@@ -231,22 +238,24 @@ impl PluginRegistry {
             self.discard_staging(&staging);
             return Err(error);
         }
-        if let Err(error) = copy::ensure_icon(&staging, &manifest) {
+        if let Err(error) = copy::ensure_declared_files(&staging, &manifest) {
             self.discard_staging(&staging);
             return Err(error);
         }
 
         let install_dir = self.plugins_dir.join(id.as_str());
+        // 先落登记、再换目录：崩溃窗口落在“登记已是新版本、目录可能仍是旧版本”，
+        // 此时插件为 disabled + 未同意，用户必须重新同意才会运行（决策 H）。
+        let previous = self.snapshot(id.as_str())?;
+        self.upsert(&manifest, &manifest_json, &install_dir, source_dir, installed_at)?;
         let guard = match copy::DirGuard::swap_in(&staging, &install_dir) {
             Ok(guard) => guard,
             Err(error) => {
                 self.discard_staging(&staging);
+                self.restore_snapshot(id.as_str(), previous.as_ref())?;
                 return Err(error);
             },
         };
-
-        // 登记写入失败时 guard 会在 Drop 中回滚目录，旧副本原样归位。
-        self.upsert(&manifest, &manifest_json, &install_dir, source_dir, installed_at)?;
         guard.commit();
 
         self.get(id.as_str())
@@ -256,7 +265,7 @@ impl PluginRegistry {
     pub fn set_status(&self, id: &str, status: PluginStatus) -> Result<(), AppError> {
         let plugin = self.get(id)?;
         if status == PluginStatus::Enabled {
-            if !self.domains.is_enabled(plugin.domain) {
+            if !self.domains.is_enabled(&plugin.domain) {
                 return Err(AppError::InvalidInput(format!(
                     "插件 {id} 所属域 {} 在当前宿主不可用",
                     plugin.domain
@@ -276,27 +285,30 @@ impl PluginRegistry {
 
     /// 写入授权列表（逐项撤销走这里）；只允许授权清单里声明过的能力。
     pub fn set_grants(&self, id: &str, grants: &[CapabilityId]) -> Result<(), AppError> {
-        let manifest = self.manifest_of(id)?;
-        let accepted = self.validate_grants(id, &manifest, grants)?;
-        let conn = self.connection()?;
-        conn.execute(
-            "UPDATE plugins SET grants = ?2 WHERE id = ?1",
-            params![id, encode_grants(&accepted)],
-        )
-        .map_err(|error| AppError::Storage(format!("写入插件授权失败：{error}")))?;
-        Ok(())
+        self.write_grants(id, grants, false)
     }
 
     /// 记录用户已确认授权，并一次性写入授权列表（同意流程专用）。
     pub fn record_consent(&self, id: &str, grants: &[CapabilityId]) -> Result<(), AppError> {
+        self.write_grants(id, grants, true)
+    }
+
+    fn write_grants(
+        &self,
+        id: &str,
+        grants: &[CapabilityId],
+        consent: bool,
+    ) -> Result<(), AppError> {
         let manifest = self.manifest_of(id)?;
         let accepted = self.validate_grants(id, &manifest, grants)?;
+        let sql = if consent {
+            "UPDATE plugins SET consented = 1, grants = ?2 WHERE id = ?1"
+        } else {
+            "UPDATE plugins SET grants = ?2 WHERE id = ?1"
+        };
         let conn = self.connection()?;
         let changed = conn
-            .execute(
-                "UPDATE plugins SET consented = 1, grants = ?2 WHERE id = ?1",
-                params![id, encode_grants(&accepted)],
-            )
+            .execute(sql, params![id, encode_grants(&accepted)])
             .map_err(|error| AppError::Storage(format!("写入插件授权失败：{error}")))?;
         if changed == 0 {
             return Err(AppError::NotFound(format!("插件 {id} 不存在")));
@@ -332,6 +344,42 @@ impl PluginRegistry {
         self.pool
             .get()
             .map_err(|error| AppError::Storage(format!("获取插件登记表连接失败：{error}")))
+    }
+
+    /// 取整行快照（含清单原文），用于安装失败的补偿回滚。
+    fn snapshot(&self, id: &str) -> Result<Option<StoredRow>, AppError> {
+        let conn = self.connection()?;
+        conn.query_row(&SQL_STORED, params![id], StoredRow::from_row)
+            .optional()
+            .map_err(|error| AppError::Storage(format!("读取插件登记快照失败：{error}")))
+    }
+
+    fn restore_snapshot(&self, id: &str, previous: Option<&StoredRow>) -> Result<(), AppError> {
+        let conn = self.connection()?;
+        match previous {
+            Some(row) => conn.execute(
+                "INSERT OR REPLACE INTO plugins (
+                     id, name, version, domain, status, consented, grants,
+                     manifest_json, install_dir, source_dir, installed_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    row.id,
+                    row.name,
+                    row.version,
+                    row.domain,
+                    row.status,
+                    row.consented,
+                    row.grants,
+                    row.manifest_json,
+                    row.install_dir,
+                    row.source_dir,
+                    row.installed_at,
+                ],
+            ),
+            None => conn.execute("DELETE FROM plugins WHERE id = ?1", params![id]),
+        }
+        .map_err(|error| AppError::Storage(format!("回滚插件登记失败：{error}")))?;
+        Ok(())
     }
 
     fn find(&self, id: &str) -> Result<Option<InstalledPlugin>, AppError> {
@@ -486,7 +534,7 @@ mod tests {
         assert_eq!(plugin.id.as_str(), "dev.example.demo");
         assert_eq!(plugin.name, "演示插件");
         assert_eq!(plugin.version.to_string(), "1.0.0");
-        assert_eq!(plugin.domain, DomainKind::Browser);
+        assert_eq!(plugin.domain.as_str(), "browser");
         assert_eq!(plugin.status, PluginStatus::Disabled);
         assert!(!plugin.consented);
         assert!(plugin.grants.is_empty());
@@ -631,14 +679,44 @@ mod tests {
     }
 
     #[test]
-    fn orphan_staging_directories_are_cleaned_on_open() {
+    fn fresh_staging_directories_survive_open() {
         let fixture = make_fixture("1.0.0", "browser", "");
-        fs::create_dir_all(fixture.plugins_dir.join(".staging-leftover")).unwrap();
-        fs::create_dir_all(fixture.plugins_dir.join(".trash-leftover")).unwrap();
+        fs::create_dir_all(fixture.plugins_dir.join(".staging-inflight")).unwrap();
+        fs::create_dir_all(fixture.plugins_dir.join(".trash-inflight")).unwrap();
 
         let _registry = open(&fixture);
 
-        assert_eq!(fs::read_dir(&fixture.plugins_dir).unwrap().count(), 0);
+        // 另一进程可能正在安装；刚创建的暂存目录不能被当孤儿删掉。
+        assert_eq!(fs::read_dir(&fixture.plugins_dir).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn failed_upgrade_keeps_previous_install() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = open(&fixture);
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
+        registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
+
+        // 新版本清单合法，但缺入口文件：导入应在落盘/记账前失败。
+        let broken = make_fixture("2.0.0", "browser", "");
+        fs::remove_file(broken.source.join("panel/index.html")).unwrap();
+        let error = registry
+            .install_from_dir(&broken.source, INSTALLED_AT)
+            .expect_err("缺少入口文件必须失败");
+        assert!(
+            matches!(error, AppError::InvalidInput(ref message) if message.contains("entry.panel")),
+            "{error}"
+        );
+
+        let plugin = registry.get("dev.example.demo").unwrap();
+        assert_eq!(plugin.version.to_string(), "1.0.0");
+        assert_eq!(plugin.status, PluginStatus::Enabled);
+        assert!(plugin.consented);
+        assert_eq!(
+            fs::read_to_string(plugin.install_dir.join("panel/index.html")).unwrap(),
+            "1.0.0"
+        );
     }
 
     #[test]

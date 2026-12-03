@@ -4,12 +4,11 @@
 //! 或域-能力错配时整份拒绝。
 
 use semver::Version;
-
-use adl_errors::AppError;
 use serde::Deserialize;
 
-use crate::domain::{CapabilityId, DomainKind, DomainRegistry};
+use crate::domain::{CapabilityId, DomainId, DomainRegistry};
 use crate::ids::{PluginId, SafeRelPath};
+use adl_errors::AppError;
 
 /// 清单文件名；导入流程只读取这个文件。
 pub const MANIFEST_FILE: &str = "adlo-plugin.json";
@@ -32,6 +31,7 @@ pub enum Capability {
 }
 
 impl Capability {
+    /// 该能力声明的稳定 ID。
     pub fn id(&self) -> CapabilityId {
         match self {
             Self::PanelUi => CapabilityId::PanelUi,
@@ -49,12 +49,12 @@ pub struct Manifest {
     pub id: PluginId,
     pub name: String,
     pub version: Version,
-    pub domain: DomainKind,
+    pub domain: DomainId,
     /// 面板入口页（相对插件目录）；由 `panel.ui` 能力要求，二者必须成对出现。
     pub entry: Option<SafeRelPath>,
     pub capabilities: Vec<Capability>,
     pub icon: Option<SafeRelPath>,
-    /// 最低宿主版本；宿主在启用前用 [`Manifest::is_compatible_with`] 判断。
+    /// 最低宿主版本；安装时用 [`Manifest::is_compatible_with`] 与宿主版本比较。
     pub min_host: Option<Version>,
 }
 
@@ -79,7 +79,12 @@ impl Manifest {
         let id = PluginId::parse(&raw.id)?;
         let name = validate_name(&raw.name)?;
         let version = parse_version("version", &raw.version)?;
-        let domain = DomainKind::parse(&raw.domain)?;
+        let domain = DomainId::parse(&raw.domain)?;
+        if domains.spec(&domain).is_none() {
+            return Err(AppError::InvalidInput(format!(
+                "清单字段 domain 的域 {domain} 未在当前宿主注册"
+            )));
+        }
         let min_host = match raw.min_host.as_deref() {
             Some(text) => Some(parse_version("minHost", text)?),
             None => None,
@@ -89,7 +94,7 @@ impl Manifest {
             None => None,
         };
 
-        let allowed = domains.allowed_capabilities(domain);
+        let allowed = domains.allowed_capabilities(&domain);
         let mut capabilities = Vec::with_capacity(raw.capabilities.len());
         for capability in &raw.capabilities {
             let parsed = parse_capability(capability)?;
@@ -303,4 +308,210 @@ struct RawCapability {
     js: Option<String>,
     #[serde(default)]
     css: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::DomainSpec;
+
+    fn manifest_text(capabilities: &str, extra: &str) -> String {
+        format!(
+            r#"{{
+              "spec": "adlo-plugin/0.1",
+              "id": "dev.example.demo",
+              "name": "演示插件",
+              "version": "0.3.1",
+              "domain": "browser",
+              "entry": {{ "panel": "panel/index.html" }},
+              "capabilities": [ {capabilities} ]{extra}
+            }}"#
+        )
+    }
+
+    #[test]
+    fn parses_minimal_valid_manifest() {
+        let json = manifest_text(
+            r#"{ "id": "panel.ui" },
+               { "id": "plugin.storage", "quotaKb": 5120 },
+               { "id": "browser.contentScript", "matches": ["http://localhost:5173/*"], "js": "content.js", "css": "content.css" }"#,
+            r#", "icon": "assets/icon.png", "minHost": "0.1.0""#,
+        );
+        let manifest = Manifest::parse(&json).expect("合法清单必须通过");
+
+        assert_eq!(manifest.id.as_str(), "dev.example.demo");
+        assert_eq!(manifest.name, "演示插件");
+        assert_eq!(manifest.version.to_string(), "0.3.1");
+        assert_eq!(manifest.domain.as_str(), "browser");
+        assert_eq!(
+            manifest.capability_ids(),
+            vec![CapabilityId::PanelUi, CapabilityId::Storage, CapabilityId::ContentScript]
+        );
+        assert!(manifest.declares(CapabilityId::PanelUi));
+        assert_eq!(manifest.entry.as_ref().map(SafeRelPath::as_str), Some("panel/index.html"));
+        assert_eq!(manifest.icon.as_ref().map(SafeRelPath::as_str), Some("assets/icon.png"));
+        assert!(manifest.is_compatible_with(&Version::parse("0.1.0").unwrap()));
+        assert!(!manifest.is_compatible_with(&Version::parse("0.0.9").unwrap()));
+    }
+
+    #[test]
+    fn rejects_unsupported_spec() {
+        let json = manifest_text(r#"{ "id": "panel.ui" }"#, "")
+            .replace("adlo-plugin/0.1", "adlo-plugin/0.2");
+        let error = Manifest::parse(&json).expect_err("未知规范必须被拒绝");
+        assert!(format!("{error}").contains("不受支持"), "{error}");
+    }
+
+    #[test]
+    fn rejects_unknown_manifest_field() {
+        let json = manifest_text(r#"{ "id": "panel.ui" }"#, r#", "autoRun": true"#);
+        let error = Manifest::parse(&json).expect_err("未知字段必须被拒绝");
+        assert!(format!("{error}").contains("JSON"), "{error}");
+    }
+
+    #[test]
+    fn rejects_unknown_capability() {
+        let json = manifest_text(r#"{ "id": "panel.experimental" }"#, "");
+        let error = Manifest::parse(&json).expect_err("未知能力必须被拒绝");
+        assert!(format!("{error}").contains("未知能力"), "{error}");
+    }
+
+    #[test]
+    fn rejects_unknown_domain() {
+        let json =
+            manifest_text(r#"{ "id": "panel.ui" }"#, "").replace("\"browser\"", "\"docker\"");
+        let error = Manifest::parse(&json).expect_err("未注册域必须被拒绝");
+        assert!(format!("{error}").contains("未在当前宿主注册"), "{error}");
+    }
+
+    #[test]
+    fn accepts_custom_registered_domain() {
+        let mut domains = DomainRegistry::v1();
+        domains
+            .register(DomainSpec::new(
+                DomainId::parse("docker").unwrap(),
+                true,
+                vec![CapabilityId::PanelUi],
+            ))
+            .unwrap();
+        let json =
+            manifest_text(r#"{ "id": "panel.ui" }"#, "").replace("\"browser\"", "\"docker\"");
+
+        let manifest = Manifest::parse_with(&json, &domains).expect("自定义域应被接受");
+        assert_eq!(manifest.domain.as_str(), "docker");
+    }
+
+    #[test]
+    fn rejects_capability_not_allowed_for_domain() {
+        let json = manifest_text(
+            r#"{ "id": "browser.contentScript", "matches": ["http://localhost/*"], "js": "content.js" }"#,
+            "",
+        )
+        .replace("\"browser\"", "\"terminal\"");
+        let error = Manifest::parse(&json).expect_err("终端域不允许内容脚本");
+        assert!(format!("{error}").contains("不能用于域"), "{error}");
+    }
+
+    #[test]
+    fn rejects_duplicate_capability() {
+        let json = manifest_text(r#"{ "id": "panel.ui" }, { "id": "panel.ui" }"#, "");
+        let error = Manifest::parse(&json).expect_err("重复能力必须被拒绝");
+        assert!(format!("{error}").contains("重复声明"), "{error}");
+    }
+
+    #[test]
+    fn rejects_panel_ui_without_entry() {
+        let json = r#"{
+          "spec": "adlo-plugin/0.1",
+          "id": "dev.example.demo",
+          "name": "演示插件",
+          "version": "0.3.1",
+          "domain": "browser",
+          "capabilities": [ { "id": "panel.ui" } ]
+        }"#;
+        let error = Manifest::parse(json).expect_err("panel.ui 必须配入口");
+        assert!(format!("{error}").contains("entry.panel"), "{error}");
+    }
+
+    #[test]
+    fn rejects_entry_without_panel_ui() {
+        let json = manifest_text(r#"{ "id": "plugin.storage" }"#, "");
+        let error = Manifest::parse(&json).expect_err("入口必须声明 panel.ui");
+        assert!(format!("{error}").contains("panel.ui"), "{error}");
+    }
+
+    #[test]
+    fn rejects_escaping_paths() {
+        let json = manifest_text(r#"{ "id": "panel.ui" }"#, "")
+            .replace("panel/index.html", "../outside/index.html");
+        let error = Manifest::parse(&json).expect_err("越界入口必须被拒绝");
+        assert!(format!("{error}").contains(".."), "{error}");
+
+        let json = manifest_text(
+            r#"{ "id": "browser.contentScript", "matches": ["http://localhost/*"], "js": "../evil.js" }"#,
+            "",
+        );
+        let error = Manifest::parse(&json).expect_err("越界脚本必须被拒绝");
+        assert!(format!("{error}").contains(".."), "{error}");
+    }
+
+    #[test]
+    fn rejects_content_script_without_matches_or_js() {
+        let json = manifest_text(r#"{ "id": "browser.contentScript", "js": "content.js" }"#, "");
+        let error = Manifest::parse(&json).expect_err("缺少 matches 必须被拒绝");
+        assert!(format!("{error}").contains("matches"), "{error}");
+
+        let json = manifest_text(
+            r#"{ "id": "browser.contentScript", "matches": ["http://localhost/*"] }"#,
+            "",
+        );
+        let error = Manifest::parse(&json).expect_err("缺少 js 必须被拒绝");
+        assert!(format!("{error}").contains("js"), "{error}");
+    }
+
+    #[test]
+    fn rejects_storage_quota_out_of_range() {
+        for quota in ["0", "1048577"] {
+            let json =
+                manifest_text(&format!(r#"{{ "id": "plugin.storage", "quotaKb": {quota} }}"#), "");
+            let error = Manifest::parse(&json).expect_err("越界配额必须被拒绝");
+            assert!(format!("{error}").contains("quotaKb"), "{error}");
+        }
+    }
+
+    #[test]
+    fn storage_quota_is_optional() {
+        let json = r#"{
+          "spec": "adlo-plugin/0.1",
+          "id": "dev.example.demo",
+          "name": "演示插件",
+          "version": "0.3.1",
+          "domain": "browser",
+          "capabilities": [ { "id": "plugin.storage" } ]
+        }"#;
+        let manifest = Manifest::parse(json).expect("缺省配额应被接受");
+        assert_eq!(manifest.capabilities, vec![Capability::Storage { quota_kb: None }]);
+    }
+
+    #[test]
+    fn rejects_extra_scope_on_panel_ui() {
+        let json = manifest_text(r#"{ "id": "panel.ui", "quotaKb": 128 }"#, "");
+        let error = Manifest::parse(&json).expect_err("panel.ui 不接受作用域字段");
+        assert!(format!("{error}").contains("额外作用域"), "{error}");
+    }
+
+    #[test]
+    fn rejects_icon_with_bad_extension() {
+        let json = manifest_text(r#"{ "id": "panel.ui" }"#, r#", "icon": "assets/icon.gif""#);
+        let error = Manifest::parse(&json).expect_err("图标格式必须受支持");
+        assert!(format!("{error}").contains(".png"), "{error}");
+    }
+
+    #[test]
+    fn rejects_invalid_identifier() {
+        let json =
+            manifest_text(r#"{ "id": "panel.ui" }"#, "").replace("dev.example.demo", "Dev.Example");
+        let error = Manifest::parse(&json).expect_err("大写标识必须被拒绝");
+        assert!(format!("{error}").contains("小写字母"), "{error}");
+    }
 }

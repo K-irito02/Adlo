@@ -6,13 +6,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 
+use crate::manifest::{Capability, Manifest};
 use adl_errors::AppError;
-
-use crate::manifest::Manifest;
 
 /// 图标上限（字节）：64 KB。
 const ICON_MAX_BYTES: u64 = 64 * 1024;
+
+/// 孤儿目录的“成熟”阈值：短于它的暂存目录可能是另一进程正在进行的安装。
+const ORPHAN_MIN_AGE: Duration = Duration::from_secs(10 * 60);
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -24,6 +27,8 @@ pub(crate) fn unique_suffix() -> String {
 
 /// 递归复制插件目录。当前实现对符号链接报错，并拒绝解析后落在源目录之外的条目
 /// （junction 与目录重定向会在此被拦下）。
+///
+/// 已知边界：当前实现不区分硬链接；源目录里的硬链接文件会被当作普通文件复制。
 pub(crate) fn copy_tree(source: &Path, target: &Path) -> Result<(), AppError> {
     let root = fs::canonicalize(source)
         .map_err(|error| AppError::Io(format!("插件目录不可访问 {}：{error}", source.display())))?;
@@ -70,25 +75,42 @@ fn link_rejected(path: &Path) -> AppError {
     AppError::InvalidInput(format!("插件目录包含指向外部的链接，已拒绝导入：{}", path.display()))
 }
 
-/// 确认清单声明的图标存在且不超过上限。只在暂存目录上做，失败不污染正式副本。
-pub(crate) fn ensure_icon(staging: &Path, manifest: &Manifest) -> Result<(), AppError> {
-    let Some(icon) = manifest.icon.as_ref() else {
-        return Ok(());
-    };
-    let path = staging.join(icon.as_str());
-    let metadata = fs::metadata(&path).map_err(|error| {
-        AppError::InvalidInput(format!(
-            "清单字段 icon 指向的文件不可用（{}）：{error}",
-            icon.as_str()
-        ))
-    })?;
-    if metadata.len() > ICON_MAX_BYTES {
-        return Err(AppError::InvalidInput(format!(
-            "清单字段 icon 不得超过 {} KB",
-            ICON_MAX_BYTES / 1024
-        )));
+/// 确认清单引用的文件都在暂存目录里：入口页、内容脚本/样式、图标。
+///
+/// 只读形状无法发现“声明了但文件不存在”，这类错误留到导入时暴露，且不污染正式副本。
+pub(crate) fn ensure_declared_files(staging: &Path, manifest: &Manifest) -> Result<(), AppError> {
+    if let Some(entry) = manifest.entry.as_ref() {
+        require_file(staging, entry.as_str(), "entry.panel")?;
+    }
+    for capability in &manifest.capabilities {
+        if let Capability::ContentScript { js, css, .. } = capability {
+            require_file(staging, js.as_str(), "capabilities.js")?;
+            if let Some(css) = css.as_ref() {
+                require_file(staging, css.as_str(), "capabilities.css")?;
+            }
+        }
+    }
+    if let Some(icon) = manifest.icon.as_ref() {
+        let metadata = require_file(staging, icon.as_str(), "icon")?;
+        if metadata.len() > ICON_MAX_BYTES {
+            return Err(AppError::InvalidInput(format!(
+                "清单字段 icon 不得超过 {} KB",
+                ICON_MAX_BYTES / 1024
+            )));
+        }
     }
     Ok(())
+}
+
+fn require_file(
+    staging: &Path,
+    relative: &str,
+    field: &str,
+) -> Result<std::fs::Metadata, AppError> {
+    let path = staging.join(relative);
+    fs::metadata(&path).map_err(|error| {
+        AppError::InvalidInput(format!("清单字段 {field} 指向的文件不可用（{relative}）：{error}"))
+    })
 }
 
 /// 目录切换的守卫：持有期间新副本已就位、旧副本在 `.trash-*`。
@@ -203,7 +225,15 @@ pub(crate) fn remove_dir_if_present(dir: &Path) -> Result<(), AppError> {
 }
 
 /// 清理上次异常退出遗留的 `.staging-*` / `.trash-*` 目录。
+///
+/// 只清理“成熟”的目录：桌面进程与 ad-server 可能共用同一数据根，短于阈值的目录
+/// 可能属于另一进程正在进行的安装。
 pub(crate) fn cleanup_orphans(plugins_dir: &Path) {
+    cleanup_orphans_older_than(plugins_dir, ORPHAN_MIN_AGE);
+}
+
+/// 按给定阈值清理孤儿目录；阈值可注入，便于测试。
+pub(crate) fn cleanup_orphans_older_than(plugins_dir: &Path, min_age: Duration) {
     let Ok(entries) = fs::read_dir(plugins_dir) else {
         return;
     };
@@ -211,6 +241,24 @@ pub(crate) fn cleanup_orphans(plugins_dir: &Path) {
         let name = entry.file_name();
         let name = name.to_string_lossy();
         if !(name.starts_with(".staging-") || name.starts_with(".trash-")) {
+            continue;
+        }
+        let modified = match entry.metadata().and_then(|metadata| metadata.modified()) {
+            Ok(modified) => modified,
+            Err(error) => {
+                tracing::warn!(
+                    path = %entry.path().display(),
+                    error = %error,
+                    "读取插件暂存目录时间失败，跳过清理"
+                );
+                continue;
+            },
+        };
+        let age = match SystemTime::now().duration_since(modified) {
+            Ok(age) => age,
+            Err(_) => continue,
+        };
+        if age < min_age {
             continue;
         }
         if let Err(error) = fs::remove_dir_all(entry.path()) {
@@ -228,4 +276,75 @@ pub(crate) fn ensure_plugins_dir(plugins_dir: &Path) -> Result<(), AppError> {
     fs::create_dir_all(plugins_dir).map_err(|error| {
         AppError::Io(format!("创建插件目录失败 {}：{error}", plugins_dir.display()))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest() -> Manifest {
+        Manifest::parse(
+            r#"{
+              "spec": "adlo-plugin/0.1",
+              "id": "dev.example.demo",
+              "name": "演示插件",
+              "version": "1.0.0",
+              "domain": "browser",
+              "entry": { "panel": "panel/index.html" },
+              "capabilities": [
+                { "id": "panel.ui" },
+                { "id": "browser.contentScript", "matches": ["http://localhost/*"], "js": "content.js" }
+              ]
+            }"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn cleanup_removes_orphans_older_than_threshold() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join(".staging-leftover")).unwrap();
+        fs::create_dir_all(temp.path().join(".trash-leftover")).unwrap();
+        fs::create_dir_all(temp.path().join("dev.example.demo")).unwrap();
+
+        cleanup_orphans_older_than(temp.path(), Duration::ZERO);
+
+        let names: Vec<String> = fs::read_dir(temp.path())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["dev.example.demo".to_string()]);
+    }
+
+    #[test]
+    fn cleanup_keeps_fresh_orphans() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join(".staging-inflight")).unwrap();
+
+        cleanup_orphans(temp.path());
+
+        assert!(temp.path().join(".staging-inflight").exists());
+    }
+
+    #[test]
+    fn declared_files_missing_entry_is_reported() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join("content.js"), "// noop").unwrap();
+
+        let error =
+            ensure_declared_files(temp.path(), &manifest()).expect_err("缺少入口页必须报错");
+
+        assert!(format!("{error}").contains("entry.panel"), "{error}");
+    }
+
+    #[test]
+    fn declared_files_all_present_passes() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("panel")).unwrap();
+        fs::write(temp.path().join("panel/index.html"), "<html></html>").unwrap();
+        fs::write(temp.path().join("content.js"), "// noop").unwrap();
+
+        ensure_declared_files(temp.path(), &manifest()).expect("文件齐全应通过");
+    }
 }

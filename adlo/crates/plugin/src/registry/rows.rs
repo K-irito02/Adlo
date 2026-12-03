@@ -1,18 +1,20 @@
 //! 登记表行形状与语义类型的转换。
 //!
-//! SQL 里全是 TEXT/INTEGER，语义（标识、semver、能力 ID）在转成 `InstalledPlugin`
-//! 时才校验；登记数据损坏会以 `Storage` 错误显式暴露，而不是静默降级。
+//! SQL 里全是 TEXT/INTEGER，语义（标识、semver、域、能力 ID）在转成
+//! `InstalledPlugin` 时才校验；登记数据损坏会以 `Storage` 错误显式暴露，
+//! 而不是降级成一条看似正常的记录。
 
 use std::path::PathBuf;
 
-use adl_errors::AppError;
 use semver::Version;
 
-use super::{InstalledPlugin, PluginStatus};
-use crate::domain::{CapabilityId, DomainKind};
+use crate::domain::{CapabilityId, DomainId};
 use crate::ids::PluginId;
+use adl_errors::AppError;
 
-/// 登记表原始行。
+use super::{InstalledPlugin, PluginStatus};
+
+/// 登记表原始行（不含清单原文）。
 pub(super) struct RawRow {
     pub(super) id: String,
     pub(super) name: String,
@@ -47,11 +49,15 @@ impl TryFrom<RawRow> for InstalledPlugin {
     type Error = AppError;
 
     fn try_from(raw: RawRow) -> Result<Self, AppError> {
-        let id = PluginId::parse(&raw.id)?;
+        let id = PluginId::parse(&raw.id).map_err(|error| {
+            AppError::Storage(format!("插件登记表中的标识 {:?} 不合法：{error}", raw.id))
+        })?;
         let version = Version::parse(&raw.version).map_err(|error| {
             AppError::Storage(format!("插件 {id} 的登记版本 {:?} 无法解析：{error}", raw.version))
         })?;
-        let domain = DomainKind::parse(&raw.domain)?;
+        let domain = DomainId::parse(&raw.domain).map_err(|error| {
+            AppError::Storage(format!("插件 {id} 的域记录 {:?} 不合法：{error}", raw.domain))
+        })?;
         let status = PluginStatus::parse(&raw.status)?;
         let grants = parse_grants(&id, &raw.grants)?;
         Ok(Self {
@@ -65,6 +71,39 @@ impl TryFrom<RawRow> for InstalledPlugin {
             install_dir: PathBuf::from(raw.install_dir),
             source_dir: PathBuf::from(raw.source_dir),
             installed_at: raw.installed_at,
+        })
+    }
+}
+
+/// 完整行（含清单原文），用于安装补偿回滚。
+pub(super) struct StoredRow {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) version: String,
+    pub(super) domain: String,
+    pub(super) status: String,
+    pub(super) consented: i64,
+    pub(super) grants: String,
+    pub(super) manifest_json: String,
+    pub(super) install_dir: String,
+    pub(super) source_dir: String,
+    pub(super) installed_at: String,
+}
+
+impl StoredRow {
+    pub(super) fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get("id")?,
+            name: row.get("name")?,
+            version: row.get("version")?,
+            domain: row.get("domain")?,
+            status: row.get("status")?,
+            consented: row.get("consented")?,
+            grants: row.get("grants")?,
+            manifest_json: row.get("manifest_json")?,
+            install_dir: row.get("install_dir")?,
+            source_dir: row.get("source_dir")?,
+            installed_at: row.get("installed_at")?,
         })
     }
 }
