@@ -1,7 +1,7 @@
 //! 插件面板资源的只读解析：把「插件 id + 相对路径」映射到宿主副本里的文件。
 //!
-//! 桌面端（`plugin://` 协议）与浏览器端（`/plugin-assets/…` 路由）共用这里的
-//! 判定：只允许副本目录内的普通文件，拒绝越界路径、符号链接与超大文件。
+//! 桌面端（`plugin://` 协议）与浏览器端（`/plugin-asset` 路由）共用这里的判定：
+//! 只允许副本目录内的普通文件；越界路径、解析后落在目录外的链接与超大文件会被拒绝。
 
 use std::fs;
 use std::path::Path;
@@ -28,9 +28,14 @@ pub fn read_plugin_asset(
 ) -> Result<ResolvedAsset, AppError> {
     let id = PluginId::parse(plugin_id)?;
     let relative = SafeRelPath::parse("asset", relative)?;
+    let plugins_root = fs::canonicalize(plugins_dir)
+        .map_err(|error| AppError::NotFound(format!("插件根目录不可用：{error}")))?;
     let root = plugins_dir.join(id.as_str());
     let root = fs::canonicalize(&root)
         .map_err(|error| AppError::NotFound(format!("插件 {id} 的副本目录不可用：{error}")))?;
+    if root.parent() != Some(plugins_root.as_path()) {
+        return Err(AppError::Security(format!("插件 {id} 的副本目录不在插件根目录下，已拒绝")));
+    }
     let candidate = root.join(relative.as_str());
     let resolved = fs::canonicalize(&candidate)
         .map_err(|error| AppError::NotFound(format!("插件资源 {relative} 不存在：{error}")))?;
@@ -54,7 +59,7 @@ pub fn read_plugin_asset(
 }
 
 /// 按扩展名给出 Content-Type；未知类型按二进制处理，避免误当 HTML 执行。
-pub fn content_type_for(path: &str) -> &'static str {
+pub(crate) fn content_type_for(path: &str) -> &'static str {
     let lower = path.to_ascii_lowercase();
     if lower.ends_with(".html") || lower.ends_with(".htm") {
         "text/html; charset=utf-8"

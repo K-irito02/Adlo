@@ -34,9 +34,9 @@
 
 | 项 | 约定 |
 | --- | --- |
-| 桌面资源 | `plugin://` 协议（Windows 映射为 `http://plugin.localhost/<id>/<path>`），CSP `frame-src http:` 已覆盖 |
+| 桌面资源 | `plugin://` 协议；当前仅 Windows 桌面（`http://plugin.localhost/<id>/<path>`），CSP `frame-src http:` 已覆盖 |
 | 浏览器资源 | `GET /plugin-asset?id=<插件标识>&path=<相对路径>` |
-| iframe | `sandbox="allow-scripts"`（不带 `allow-same-origin`）→ opaque origin，读不到宿主 Cookie/localStorage/全局对象 |
+| iframe | `sandbox="allow-scripts"`（不带 `allow-same-origin`）→ opaque origin，读不到宿主 Cookie/localStorage/全局对象；资源响应另带 `Content-Security-Policy: sandbox allow-scripts; connect-src 'none'`（禁止插件自行 fetch 本地服务，能力只能走总线），防止被顶层打开后以 ad-server 源执行 |
 | 挂载时机 | 只在插件 tab 激活 + 选中 `enabled/stopped` 插件时挂载；切走即卸载销毁 |
 | 消息总线 | 插件 `postMessage` → 宿主校验 `event.source` 与 `event.origin === "null"` → 按方法所需能力查授权 → 回复 |
 

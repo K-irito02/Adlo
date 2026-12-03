@@ -200,7 +200,7 @@ pub struct AssetQuery {
 /// `GET /plugin-asset?id=…&path=…`：读取插件面板的静态资源。
 ///
 /// 桌面端走 `plugin://` 协议，浏览器模式走这里；两端的路径判定都在内核
-/// `read_plugin_asset` 里（当前实现会拒绝越界路径、符号链接与超过 8 MB 的文件）。
+/// `read_plugin_asset` 里（当前实现会拒绝越界路径、解析后落在目录外的链接与超过 8 MB 的文件）。
 pub async fn asset(
     State(state): State<ServerState>,
     Query(query): Query<AssetQuery>,

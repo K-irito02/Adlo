@@ -34,6 +34,7 @@ pub fn serve(app: &tauri::AppHandle, request: tauri::http::Request<Vec<u8>>) -> 
             .header(header::CONTENT_TYPE, asset.content_type)
             .header(header::CACHE_CONTROL, "no-cache")
             .header("x-content-type-options", "nosniff")
+            .header("content-security-policy", "sandbox allow-scripts; connect-src 'none'")
             .body(Body::Owned(asset.bytes))
             .unwrap_or_else(|_| error_response(StatusCode::INTERNAL_SERVER_ERROR)),
         Err(error) => {
@@ -54,5 +55,9 @@ fn error_response(status: StatusCode) -> Response<Body> {
         .status(status)
         .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
         .body(body)
-        .unwrap_or_else(|_| Response::new(Body::Owned(Vec::new())))
+        .unwrap_or_else(|_| {
+            let mut fallback = Response::new(Body::Owned(Vec::new()));
+            *fallback.status_mut() = status;
+            fallback
+        })
 }

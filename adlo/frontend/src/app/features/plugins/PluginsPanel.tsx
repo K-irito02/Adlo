@@ -46,7 +46,11 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   // 决策 J：只在插件 tab 激活、选中已启用/停止且声明了面板入口时挂载沙箱；
   // 切走标签即卸载 iframe，沙箱与其监听器一并销毁。
   const sandboxUrl =
-    active && selected && selected.status !== 'disabled' && selected.panelEntry
+    active &&
+    selected &&
+    selected.status !== 'disabled' &&
+    selected.panelEntry &&
+    selected.grants.includes('panel.ui')
       ? window.digitalLife.plugin.panelUrl(selected.id, selected.panelEntry)
       : null;
 
@@ -183,7 +187,9 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
           </ul>
         )}
 
-        {sandboxUrl && selected ? <PluginSandbox plugin={selected} url={sandboxUrl} /> : null}
+        {sandboxUrl && selected ? (
+          <PluginSandbox key={selected.id} plugin={selected} url={sandboxUrl} />
+        ) : null}
 
         {selected ? (
           <PluginDetail
