@@ -385,6 +385,7 @@ interface PluginActions {
   ) => Promise<PluginIpcResult<PluginSummary>>;
   recordPluginConsent: (id: string, grants: string[]) => Promise<PluginIpcResult<PluginSummary>>;
   setPluginGrants: (id: string, grants: string[]) => Promise<PluginIpcResult<PluginSummary>>;
+  uninstallPlugin: (id: string) => Promise<PluginIpcResult<void>>;
 }
 
 interface UtilitiesActions {

@@ -672,3 +672,62 @@ async fn content_scripts_reject_unknown_plugin() {
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     assert_eq!(body["error"]["code"], json!("NOT_FOUND"));
 }
+
+#[tokio::test]
+async fn uninstall_clears_registry_storage_and_copy() {
+    let state = state().await;
+    let source = write_plugin_dir_with("dev.example.demo", "1.0.0", STORAGE_CAPS);
+    install_ready(state.clone(), "dev.example.demo", &source).await;
+    storage_set(state.clone(), "dev.example.demo", "k", "v").await;
+
+    let (status, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/uninstall",
+        Some(json!({ "id": "dev.example.demo" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "ok": true, "data": null }));
+
+    let (_, list) = send(state.clone(), Method::GET, "/plugin/list", None).await;
+    assert_eq!(list["data"], json!([]), "登记项必须清空");
+
+    // 存储随身份一起消失：重装同 id 也读不到旧数据。
+    let (status, body) = storage_get(state.clone(), "dev.example.demo", "k").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], json!("NOT_FOUND"));
+
+    // 宿主副本被删除，用户源目录保留。
+    assert!(!state.data_dir.join("plugins/dev.example.demo").exists(), "副本必须删除");
+    assert!(source.join("panel/index.html").exists(), "用户源目录不得被改动");
+}
+
+#[tokio::test]
+async fn uninstall_unknown_plugin_is_not_found() {
+    let state = state().await;
+    let (status, body) = send(
+        state,
+        Method::POST,
+        "/plugin/uninstall",
+        Some(json!({ "id": "dev.example.missing" })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], json!("NOT_FOUND"));
+}
+
+#[tokio::test]
+async fn uninstall_rejects_a_malformed_body() {
+    let state = state().await;
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/plugin/uninstall")
+        .header("content-type", "application/json")
+        .body(Body::from("{ not json"))
+        .unwrap();
+    let resp = app_router(state.clone()).with_state(state).oneshot(req).await.unwrap();
+
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}

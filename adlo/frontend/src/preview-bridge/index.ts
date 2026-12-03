@@ -264,7 +264,8 @@ export async function setupPreviewBridge(): Promise<void> {
       mockDigitalLifeBridge.snapshot,
     ),
     // 登记表由 ad-server 提供；`preferHttpWhenReachable` 在探测不到服务时改用
-    // mock（空表 + import NOT_SUPPORTED）。
+    // mock（空表 + import/uninstall 均 NOT_SUPPORTED）。卸载等生命周期方法经该代理
+    // 委托 http 端，无需单独实现。
     plugin: {
       ...preferHttpWhenReachable<PluginBridge>(
         adlServerBaseUrl,

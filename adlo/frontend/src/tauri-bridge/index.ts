@@ -56,7 +56,7 @@ export function createTauriBridge(baseUrl?: string): DigitalLifeBridge {
     // `workspace.onFileChanged` (a Tauri channel subscription) are Tauri shell
     // capabilities with NO ad-server HTTP route.
     // 插件面板入口由 `plugin://` 协议提供（Windows → `http://plugin.localhost`），
-    // 其余插件业务仍走 ad-server HTTP。
+    // 其余插件业务（含 `uninstall`）仍走 ad-server HTTP，经 `...http` 继承。
     plugin: {
       ...http.plugin,
       panelUrl: (pluginId: string, entry: string) =>

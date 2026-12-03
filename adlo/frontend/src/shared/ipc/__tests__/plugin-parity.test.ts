@@ -87,6 +87,7 @@ describe('plugin bridge parity', () => {
     await bridge.setStatus('dev.example.demo', 'enabled');
     await bridge.recordConsent('dev.example.demo', ['panel.ui']);
     await bridge.setGrants('dev.example.demo', []);
+    await bridge.uninstall('dev.example.demo');
 
     const calls = fetchMock.mock.calls.map(([url, init]) => ({
       url: String(url),
@@ -96,10 +97,12 @@ describe('plugin bridge parity', () => {
       'status',
       'consent',
       'grants',
+      'uninstall',
     ]);
     expect(calls[0].body).toBe(JSON.stringify({ id: 'dev.example.demo', status: 'enabled' }));
     expect(calls[1].body).toBe(JSON.stringify({ id: 'dev.example.demo', grants: ['panel.ui'] }));
     expect(calls[2].body).toBe(JSON.stringify({ id: 'dev.example.demo', grants: [] }));
+    expect(calls[3].body).toBe(JSON.stringify({ id: 'dev.example.demo' }));
   });
 
   it('http storage calls pass values straight through', async () => {

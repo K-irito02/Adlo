@@ -339,6 +339,13 @@ impl PluginRegistry {
                     "插件 {id} 尚未确认授权，不能启用或停止在运行态"
                 )));
             }
+            // 副本被外部删除后不能再进入运行态：面板与内容脚本都要从副本读文件，
+            // 放行只会得到一个看似启用、实际打不开的插件。
+            if !self.plugins_dir.join(plugin.id.as_str()).is_dir() {
+                return Err(AppError::InvalidInput(format!(
+                    "插件 {id} 的宿主副本缺失，请重新导入后再启用"
+                )));
+            }
         }
         let conn = self.connection()?;
         conn.execute("UPDATE plugins SET status = ?2 WHERE id = ?1", params![id, status.as_str()])
@@ -919,5 +926,119 @@ mod tests {
             vec!["http://localhost:5173/*".to_string(), "https://docs.internal/*".to_string()]
         );
         assert_eq!(plugin.capabilities, vec![CapabilityId::ContentScript]);
+    }
+
+    /// 禁用保留授权与副本，重新启用后状态与授权完整恢复（票 06）。
+    #[test]
+    fn disable_keeps_grants_and_copy_then_reenable_restores() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        let installed = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        registry
+            .record_consent("dev.example.demo", &[CapabilityId::PanelUi, CapabilityId::Storage])
+            .unwrap();
+        registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
+
+        registry.set_status("dev.example.demo", PluginStatus::Disabled).unwrap();
+
+        let disabled = registry.get("dev.example.demo").unwrap();
+        assert_eq!(disabled.status, PluginStatus::Disabled);
+        assert!(disabled.consented, "禁用不得清除同意");
+        assert_eq!(disabled.grants, vec![CapabilityId::PanelUi, CapabilityId::Storage]);
+        assert!(installed.install_dir.exists(), "禁用不得删除宿主副本");
+
+        registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
+        let reenabled = registry.get("dev.example.demo").unwrap();
+        assert_eq!(reenabled.status, PluginStatus::Enabled);
+        assert_eq!(reenabled.grants, disabled.grants);
+    }
+
+    /// 卸载后重装同一 id 不继承旧存储（存储随插件身份消失，票 06）。
+    ///
+    /// 登记项 / 副本 / 源目录的断言已在 `uninstall_removes_copy_but_keeps_source`
+    /// 与 `storage::tests::uninstall_drops_storage` 覆盖，这里只锁新增契约：身份重置。
+    #[test]
+    fn reinstall_after_uninstall_does_not_inherit_storage() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        registry
+            .record_consent("dev.example.demo", &[CapabilityId::PanelUi, CapabilityId::Storage])
+            .unwrap();
+        registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
+        registry.storage_set("dev.example.demo", "k", "v", INSTALLED_AT).unwrap();
+
+        registry.uninstall("dev.example.demo").unwrap();
+        // 同版本可直接重装（旧登记已不存在）。
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        registry
+            .record_consent("dev.example.demo", &[CapabilityId::PanelUi, CapabilityId::Storage])
+            .unwrap();
+        registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
+
+        assert_eq!(
+            registry.storage_get("dev.example.demo", "k").unwrap(),
+            None,
+            "重装不得继承上个身份的存储"
+        );
+    }
+
+    /// 未安装直接进入运行态被拒（非法跃迁），错误可读。
+    #[test]
+    fn enabling_an_unknown_plugin_is_rejected() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+
+        let error = registry
+            .set_status("dev.example.demo", PluginStatus::Enabled)
+            .expect_err("未登记插件不能启用");
+
+        assert!(matches!(error, AppError::NotFound(_)), "{error}");
+        assert!(registry.list().unwrap().is_empty());
+    }
+
+    /// 副本被外部删除后不能再进入运行态，避免留下“已启用但打不开”的插件。
+    #[test]
+    fn enabling_without_a_copy_is_rejected() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        let plugin = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
+        fs::remove_dir_all(&plugin.install_dir).unwrap();
+
+        let error = registry
+            .set_status("dev.example.demo", PluginStatus::Enabled)
+            .expect_err("副本缺失必须拒绝启用");
+
+        assert!(
+            matches!(error, AppError::InvalidInput(ref message) if message.contains("副本")),
+            "{error}"
+        );
+        assert_eq!(registry.get("dev.example.demo").unwrap().status, PluginStatus::Disabled);
+    }
+
+    /// 版本变更后、重新同意前不能运行（新增契约：同意门在重导入后仍生效）。
+    ///
+    /// 版本 / status / consented / grants 的落库断言已由
+    /// `version_change_disables_and_clears_grants` 覆盖，这里只锁“确认前被拦住”。
+    #[test]
+    fn version_change_re_blocks_enabling_until_consent() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
+        registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
+
+        let upgraded = make_fixture("2.0.0", "browser", "");
+        registry.install_from_dir(&upgraded.source, INSTALLED_AT).unwrap();
+
+        let error = registry
+            .set_status("dev.example.demo", PluginStatus::Enabled)
+            .expect_err("确认前不能运行");
+        assert!(matches!(error, AppError::ApprovalRequired(_)), "{error}");
+        // 重新确认后才可运行。
+        registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
+        registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
+        assert_eq!(registry.get("dev.example.demo").unwrap().status, PluginStatus::Enabled);
     }
 }

@@ -89,6 +89,15 @@ export interface PluginBridge {
   setGrants(id: string, grants: string[]): Promise<IpcResult<PluginSummary>>;
 
   /**
+   * 卸载插件：删除登记项、授权、宿主副本与存储命名空间。
+   *
+   * 只删宿主副本，**不触碰用户源目录**；属于不可恢复操作，调用方应先让用户确认。
+   * @command POST /plugin/uninstall
+   * @see httpBridge.ts → plugin.uninstall
+   */
+  uninstall(id: string): Promise<IpcResult<void>>;
+
+  /**
    * 读插件私有存储里的一个键；不存在时 `data` 为 `null`。
    *
    * `id` 由宿主从沙箱上下文填入，插件无法指定别人的命名空间。

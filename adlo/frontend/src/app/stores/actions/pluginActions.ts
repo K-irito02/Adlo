@@ -107,5 +107,24 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
       await get().refreshPlugins();
       return result;
     },
+
+    /**
+     * [uninstallPlugin - 卸载插件并刷新列表]
+     * @reads 无
+     * @writes pluginSlice.plugins
+     * @see shared/ipc/plugin.ts → plugin.uninstall
+     * @see mock-bridge.ts → plugin.uninstall
+     * @see preview-bridge/index.ts → plugin.uninstall
+     */
+    uninstallPlugin: async (id: string): Promise<IpcResult<void>> => {
+      clearError(get, SCOPE);
+      const result = await window.digitalLife.plugin.uninstall(id);
+      if (!result.ok) {
+        captureError(get, result.error, SCOPE);
+        return result;
+      }
+      await get().refreshPlugins();
+      return result;
+    },
   };
 }

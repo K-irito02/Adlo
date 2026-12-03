@@ -119,6 +119,12 @@ struct GrantsBody {
     grants: Vec<String>,
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IdBody {
+    id: String,
+}
+
 fn capability_ids(raw: &[String]) -> Result<Vec<CapabilityId>, AppError> {
     raw.iter()
         .map(|id| {
@@ -188,6 +194,27 @@ pub async fn set_grants(
         let grants = capability_ids(&parsed.grants)?;
         registry.set_grants(&parsed.id, &grants)?;
         Ok(serde_json::to_value(summarize(registry.get(&parsed.id)?))?)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// `POST /plugin/uninstall`：卸载插件——删除登记项、授权、宿主副本与存储命名空间。
+///
+/// 只删宿主副本与登记，**不触碰用户源目录**；登记项与存储行在同一事务里删除，
+/// 副本在事务提交后清理（失败由守卫挪回）。
+pub async fn uninstall(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: IdBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        registry.uninstall(&parsed.id)?;
+        Ok(serde_json::Value::Null)
     })
     .await;
     ipc::to_response(result)

@@ -44,6 +44,7 @@ function stubBridge(plugins: PluginSummary[]): BridgeCalls {
       setStatus: calls.setStatus,
       recordConsent: calls.recordConsent,
       setGrants: calls.setGrants,
+      uninstall: vi.fn(async () => ({ ok: true, data: undefined })),
       panelUrl: vi.fn((id: string, entry: string) => `plugin://${id}/${entry}`),
     },
     workspace: { pickDirectory: vi.fn(async () => ({ ok: true, data: undefined })) },

@@ -46,6 +46,7 @@ pub fn app_router(_state: ServerState) -> Router<ServerState> {
         .route("/plugin/status", post(handlers::plugin::set_status))
         .route("/plugin/consent", post(handlers::plugin::record_consent))
         .route("/plugin/grants", post(handlers::plugin::set_grants))
+        .route("/plugin/uninstall", post(handlers::plugin::uninstall))
         .route("/plugin/storage/get", post(handlers::plugin::storage_get))
         .route("/plugin/storage/set", post(handlers::plugin::storage_set))
         .route("/plugin/storage/delete", post(handlers::plugin::storage_delete))
