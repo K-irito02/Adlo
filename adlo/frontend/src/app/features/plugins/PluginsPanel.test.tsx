@@ -30,7 +30,14 @@ interface BridgeCalls {
   setGrants: ReturnType<typeof vi.fn>;
 }
 
-function stubBridge(plugins: PluginSummary[]): BridgeCalls {
+/**
+ * `unsupported` 模拟桥接层的环境能力判定：桌面传空（全可用），
+ * 浏览器传 `browser.contentScript` 不可用——与 httpBridge 同源。
+ */
+function stubBridge(
+  plugins: PluginSummary[],
+  unsupported: Record<string, 'NOT_SUPPORTED_IN_BROWSER'> = {},
+): BridgeCalls {
   const calls: BridgeCalls = {
     list: vi.fn(async () => ({ ok: true, data: plugins })),
     setStatus: vi.fn(async () => ({ ok: true, data: plugins[0] })),
@@ -45,6 +52,7 @@ function stubBridge(plugins: PluginSummary[]): BridgeCalls {
       recordConsent: calls.recordConsent,
       setGrants: calls.setGrants,
       uninstall: vi.fn(async () => ({ ok: true, data: undefined })),
+      capabilityUnsupportedReason: vi.fn((id: string) => unsupported[id] ?? null),
       panelUrl: vi.fn((id: string, entry: string) => `plugin://${id}/${entry}`),
     },
     workspace: { pickDirectory: vi.fn(async () => ({ ok: true, data: undefined })) },
@@ -167,5 +175,57 @@ describe('PluginsPanel', () => {
       </TCopyProvider>,
     );
     expect(screen.queryByTitle('演示插件')).not.toBeInTheDocument();
+  });
+
+  it('marks content-script injection unavailable when the bridge says browser mode', async () => {
+    stubBridge(
+      [
+        pluginFixture({
+          capabilities: ['panel.ui', 'browser.contentScript'],
+          origins: ['https://example.com/*'],
+        }),
+      ],
+      { 'browser.contentScript': 'NOT_SUPPORTED_IN_BROWSER' },
+    );
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+
+    const detail = await screen.findByRole('region', { name: '插件详情' });
+    // 注入被标为不可用并给出原因；面板 UI 仍标为可用。
+    expect(detail).toHaveTextContent('本环境不可用（浏览器模式不支持网页注入');
+    const panelRow = screen.getByRole('checkbox', { name: 'panel.ui' }).closest('li');
+    expect(panelRow).toHaveTextContent('本环境可用');
+  });
+
+  it('shows every capability as available when the bridge reports desktop support', async () => {
+    stubBridge([pluginFixture({ capabilities: ['panel.ui', 'browser.contentScript'] })]);
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+
+    const detail = await screen.findByRole('region', { name: '插件详情' });
+    expect(detail).not.toHaveTextContent('本环境不可用');
+    expect(detail).toHaveTextContent('本环境可用');
+  });
+
+  it('surfaces unavailability inside the consent dialog too', async () => {
+    stubBridge(
+      [
+        pluginFixture({
+          capabilities: ['panel.ui', 'browser.contentScript'],
+          origins: ['https://example.com/*'],
+        }),
+      ],
+      { 'browser.contentScript': 'NOT_SUPPORTED_IN_BROWSER' },
+    );
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    fireEvent.click(screen.getByRole('button', { name: '启用' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('browser.contentScript');
+    expect(dialog).toHaveTextContent('本环境不可用（浏览器模式不支持网页注入');
   });
 });

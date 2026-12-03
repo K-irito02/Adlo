@@ -274,6 +274,8 @@ export async function setupPreviewBridge(): Promise<void> {
       ),
       // 同步方法必须显式委托 http，不能落在 preferHttp 的 mock-first 分支。
       panelUrl: http.plugin.panelUrl,
+      // 同步判定同样显式委托 http：浏览器模式的能力可用性与 http 端一致。
+      capabilityUnsupportedReason: http.plugin.capabilityUnsupportedReason,
     },
     reference: preferHttpWhenReachable<ReferenceBridge>(
       adlServerBaseUrl,

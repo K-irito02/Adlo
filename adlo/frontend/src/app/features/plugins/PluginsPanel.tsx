@@ -6,7 +6,8 @@ import { LoadingRow } from '@components/LoadingRow';
 import { TooltipSimple } from '@components/Tooltip';
 import { useTCopy } from '@i18n/useTCopy';
 import { useAppStore } from '@stores/slicedStore';
-import type { PluginSummary } from '@shared/ipc/plugin';
+import type { CapabilityAvailability, PluginSummary } from '@shared/ipc/plugin';
+import { capabilityAvailability } from '@shared/ipc/plugin';
 import { PluginSandbox } from './PluginSandbox';
 
 type ConsentMode = 'enable' | 'grant';
@@ -207,9 +208,15 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
         message={t.pluginConsentIntro}
         details={
           <>
-            {consent?.selected.map((capability) => (
-              <div key={capability}>{capability}</div>
-            ))}
+            {consent?.selected.map((capability) => {
+              const reason = window.digitalLife.plugin.capabilityUnsupportedReason(capability);
+              return (
+                <div key={capability} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <span>{capability}</span>
+                  <CapabilityStatusLabel available={reason === null} reason={reason} />
+                </div>
+              );
+            })}
             <div>{t.pluginOriginsLabel}</div>
             {selected && selected.origins.length > 0 ? (
               selected.origins.map((origin) => <div key={origin}>{origin}</div>)
@@ -284,6 +291,10 @@ function PluginDetail({
   onToggleCapability: (capability: string) => void;
 }) {
   const { t } = useTCopy();
+  const availability = capabilityAvailability(
+    plugin.capabilities,
+    window.digitalLife.plugin.capabilityUnsupportedReason,
+  );
   return (
     <section
       aria-label={t.pluginDetailTitle}
@@ -304,17 +315,18 @@ function PluginDetail({
       </div>
       <div style={{ opacity: 0.7, marginBottom: 6 }}>{t.pluginRevokeHint}</div>
       <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-        {plugin.capabilities.map((capability) => (
-          <li key={capability}>
+        {availability.map((capability) => (
+          <li key={capability.id} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               <input
                 type="checkbox"
-                checked={plugin.grants.includes(capability)}
+                checked={plugin.grants.includes(capability.id)}
                 disabled={busy}
-                onChange={() => onToggleCapability(capability)}
+                onChange={() => onToggleCapability(capability.id)}
               />
-              {capability}
+              {capability.id}
             </label>
+            <CapabilityStatusLabel available={capability.available} reason={capability.reason} />
           </li>
         ))}
       </ul>
@@ -329,5 +341,29 @@ function PluginDetail({
         <div style={{ opacity: 0.7 }}>{t.pluginNoOrigins}</div>
       )}
     </section>
+  );
+}
+
+/** 能力可用性标注：详情列表与同意弹窗共用，保证两处提示一致。 */
+function CapabilityStatusLabel({
+  available,
+  reason,
+}: {
+  available: boolean;
+  reason: CapabilityAvailability['reason'];
+}) {
+  const { t, formatT: format } = useTCopy();
+  if (available) {
+    return <span style={{ opacity: 0.65, fontSize: '0.9em' }}>{t.pluginCapabilityAvailable}</span>;
+  }
+  const translated = reason
+    ? reason === 'NOT_SUPPORTED_IN_BROWSER'
+      ? t.pluginUnavailableNotSupportedInBrowser
+      : t.pluginUnavailableGeneric
+    : t.pluginUnavailableGeneric;
+  return (
+    <span style={{ opacity: 0.65, fontSize: '0.9em' }}>
+      {format(t, 'pluginCapabilityUnavailableReason', { reason: translated })}
+    </span>
   );
 }

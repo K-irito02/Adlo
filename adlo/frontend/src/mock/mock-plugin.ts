@@ -23,6 +23,8 @@ export const mockPlugin: PluginBridge = {
   setGrants: async () => notSupported(),
   // 没有任何可加载的沙箱文档：返回空串，界面据此不挂载 iframe。
   panelUrl: () => '',
+  // mock 没有真实插件可展示；同步判定恒为「可用」（空表下不会被调用）。
+  capabilityUnsupportedReason: () => null,
 };
 
 function notSupported() {

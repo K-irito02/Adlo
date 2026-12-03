@@ -43,6 +43,37 @@ export interface InjectionReport {
 }
 
 /**
+ * 插件能力在某个运行环境下的可用性。
+ *
+ * `available` 表示当前环境能真正提供该能力；不可用时 `reason` 是稳定字符串，
+ * 由界面翻译成中英文案后展示，不静默失败。
+ */
+export type CapabilityUnavailableReason = 'NOT_SUPPORTED_IN_BROWSER';
+
+export interface CapabilityAvailability {
+  id: string;
+  available: boolean;
+  /** 不可用原因；可用时为 `null`。 */
+  reason: CapabilityUnavailableReason | null;
+}
+
+/**
+ * 把「能力 → 不可用原因」的判定投影成可用性列表。
+ *
+ * 判定来源是桥接层的同步方法 `capabilityUnsupportedReason`（各端按自身环境实现），
+ * 消费端据此展示，不靠 `isTauriShell()` 自行推断——环境差异由四端实现表达。
+ */
+export function capabilityAvailability(
+  capabilities: string[],
+  unsupportedReason: (id: string) => CapabilityUnavailableReason | null,
+): CapabilityAvailability[] {
+  return capabilities.map((id) => {
+    const reason = unsupportedReason(id);
+    return { id, available: reason === null, reason };
+  });
+}
+
+/**
  * 插件域桥接。
  *
  * 业务逻辑在 `adl-plugin` 内核里，桌面与浏览器模式都经 ad-server 的 `/plugin/*`
@@ -128,6 +159,16 @@ export interface PluginBridge {
    * @see tauri-bridge/index.ts → plugin.injectContent（Tauri invoke）
    */
   injectContent(pluginId: string, tabId: string): Promise<IpcResult<InjectionReport>>;
+
+  /**
+   * 同步返回某能力在当前运行环境不可用的稳定原因；可用时为 `null`。
+   *
+   * 环境差异由四端实现表达（桌面全可用；浏览器模式 `browser.contentScript`
+   * 不可用），消费端据此展示可用性，不靠 `isTauriShell()` 自行推断。
+   * @see httpBridge.ts → plugin.capabilityUnsupportedReason
+   * @see tauri-bridge/index.ts → plugin.capabilityUnsupportedReason（桌面覆盖为全可用）
+   */
+  capabilityUnsupportedReason(capabilityId: string): CapabilityUnavailableReason | null;
 
   /**
    * 面板入口的绝对 URL（同步返回，不发起请求）。

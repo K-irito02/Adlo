@@ -1354,6 +1354,9 @@ export function createHttpBridge({
           message: '浏览器模式不支持内容脚本注入，请在桌面端使用该能力',
         },
       }),
+      // 浏览器模式不可用的能力（与上面的 injectContent 判定同源）：内容脚本注入。
+      capabilityUnsupportedReason: (capabilityId: string) =>
+        capabilityId === 'browser.contentScript' ? 'NOT_SUPPORTED_IN_BROWSER' : null,
       panelUrl: (pluginId: string, entry: string) =>
         `${baseUrl}/plugin-asset?id=${encodeURIComponent(pluginId)}&path=${encodeURIComponent(entry)}`,
     },

@@ -18,4 +18,8 @@ export const pluginsZh = {
   pluginConsentTitle: '启用前确认授权',
   pluginConsentIntro: '该插件将获得以下能力。所有插件一律按不可信处理，授权可随时逐项撤销。',
   pluginConfirmConsent: '确认授权',
+  pluginCapabilityAvailable: '本环境可用',
+  pluginCapabilityUnavailableReason: '本环境不可用（{reason}）',
+  pluginUnavailableNotSupportedInBrowser: '浏览器模式不支持网页注入，请在桌面端使用',
+  pluginUnavailableGeneric: '当前环境不支持该能力',
 } as const;

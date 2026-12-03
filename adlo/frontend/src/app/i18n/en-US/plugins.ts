@@ -21,4 +21,9 @@ export const pluginsEn = {
   pluginConsentIntro:
     'This plugin will receive the capabilities below. Every plugin is treated as untrusted; grants can be revoked one by one.',
   pluginConfirmConsent: 'Confirm',
+  pluginCapabilityAvailable: 'Available here',
+  pluginCapabilityUnavailableReason: 'Unavailable here ({reason})',
+  pluginUnavailableNotSupportedInBrowser:
+    'Browser mode cannot inject into pages; use the desktop app for this capability.',
+  pluginUnavailableGeneric: 'This capability is not supported in the current environment.',
 } as const;

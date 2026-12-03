@@ -147,6 +147,18 @@ describe('plugin bridge parity', () => {
       expect(result.error.code).toBe('NOT_SUPPORTED');
     }
   });
+  it('capability availability matches the runtime (http=browser, tauri=desktop)', () => {
+    const http = createHttpBridge({ baseUrl: BASE_URL }).plugin;
+    const tauri = createTauriBridge(BASE_URL).plugin;
+
+    // 浏览器模式：内容脚本注入不可用；其余能力可用。
+    expect(http.capabilityUnsupportedReason('browser.contentScript')).toBe(
+      'NOT_SUPPORTED_IN_BROWSER',
+    );
+    expect(http.capabilityUnsupportedReason('plugin.storage')).toBeNull();
+    // 桌面壳：全部可用。
+    expect(tauri.capabilityUnsupportedReason('browser.contentScript')).toBeNull();
+  });
   it('tauri inject delegates to the desktop command', async () => {
     const { invoke } = await import('@tauri-apps/api/core');
     const report = {
