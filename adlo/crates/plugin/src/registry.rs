@@ -1,64 +1,32 @@
-//! 插件注册表：把校验通过的插件复制进宿主数据目录，并在独立 SQLite 中记账。
+//! 插件登记表：把校验通过的插件复制进宿主数据目录，并在独立 SQLite 中记账。
+//!
+//! 独立数据库（`plugins.db`）而非主 `data.db`：插件内核要能脱离 Adlo 应用单独
+//! 复用，且插件数据可按需整体清理。建表用 `CREATE TABLE IF NOT EXISTS`；当前
+//! 代码不含迁移分支或旧格式兼容。
 
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::LazyLock;
+use std::time::Duration;
 
+use adl_errors::AppError;
+use r2d2::Pool;
+use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::{Connection, OptionalExtension, params};
+use semver::Version;
 
-use crate::error::PluginError;
-use crate::manifest::{DomainKind, Manifest};
+mod rows;
 
-/// 宿主侧持有的插件副本与记账信息。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InstalledPlugin {
-    pub id: String,
-    pub name: String,
-    pub version: String,
-    pub domain: DomainKind,
-    pub status: PluginStatus,
-    pub consented: bool,
-    pub grants: Vec<String>,
-    pub install_dir: PathBuf,
-    pub source_dir: PathBuf,
-    pub installed_at: String,
-}
+use crate::copy;
+use crate::domain::{CapabilityId, DomainKind, DomainRegistry};
+use crate::ids::PluginId;
+use crate::manifest::{MANIFEST_FILE, Manifest};
+use rows::{RawRow, encode_grants, path_text};
 
-/// 持久化的插件生命周期状态。运行态（running/error）是派生值，不落库。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PluginStatus {
-    Enabled,
-    Stopped,
-    Disabled,
-}
+/// 连接池上限；登记表只做短事务，8 足够覆盖桌面 + ad-server 并发。
+const POOL_SIZE: u32 = 8;
 
-impl PluginStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Enabled => "enabled",
-            Self::Stopped => "stopped",
-            Self::Disabled => "disabled",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Result<Self, PluginError> {
-        match raw {
-            "enabled" => Ok(Self::Enabled),
-            "stopped" => Ok(Self::Stopped),
-            "disabled" => Ok(Self::Disabled),
-            other => Err(PluginError::Corrupt {
-                id: String::new(),
-                reason: format!("未知状态 {other}"),
-            }),
-        }
-    }
-}
-
-impl std::fmt::Display for PluginStatus {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
+/// 单条语句等待写锁的上限，避免并发安装直接报 `database is locked`。
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS plugins (
@@ -76,185 +44,342 @@ CREATE TABLE IF NOT EXISTS plugins (
 );
 ";
 
-const SELECT_COLUMNS: &str = "id, name, version, domain, status, consented, grants, \
-                              manifest_json, install_dir, source_dir, installed_at";
+const COLUMNS: &str = "id, name, version, domain, status, consented, grants, \
+                       install_dir, source_dir, installed_at";
 
-/// 清单文件名；导入流程只读取此文件。
-pub const MANIFEST_FILE: &str = "adlo-plugin.json";
+static SQL_LIST: LazyLock<String> =
+    LazyLock::new(|| format!("SELECT {COLUMNS} FROM plugins ORDER BY id"));
+static SQL_ONE: LazyLock<String> =
+    LazyLock::new(|| format!("SELECT {COLUMNS} FROM plugins WHERE id = ?1"));
 
-/// 插件图标上限（字节），与 README §7 决策 I 一致。
-const ICON_MAX_BYTES: u64 = 64 * 1024;
+/// 持久化的插件生命周期状态。运行态（running / error）是派生值，不落库。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginStatus {
+    Enabled,
+    Stopped,
+    Disabled,
+}
 
-/// 插件注册表。数据库与插件副本目录都由调用方给定，crate 不解析宿主数据根。
+impl PluginStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Enabled => "enabled",
+            Self::Stopped => "stopped",
+            Self::Disabled => "disabled",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, AppError> {
+        match raw {
+            "enabled" => Ok(Self::Enabled),
+            "stopped" => Ok(Self::Stopped),
+            "disabled" => Ok(Self::Disabled),
+            other => Err(AppError::Storage(format!("插件登记表中的状态 {other:?} 无法识别"))),
+        }
+    }
+}
+
+impl std::fmt::Display for PluginStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// 宿主侧持有的插件副本与记账信息（等于登记表一行的语义）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledPlugin {
+    pub id: PluginId,
+    pub name: String,
+    pub version: Version,
+    pub domain: DomainKind,
+    pub status: PluginStatus,
+    pub consented: bool,
+    pub grants: Vec<CapabilityId>,
+    pub install_dir: PathBuf,
+    pub source_dir: PathBuf,
+    pub installed_at: String,
+}
+
+/// 插件登记表。数据库路径、副本目录与宿主版本都由调用方给定。
 pub struct PluginRegistry {
-    conn: Connection,
+    pool: Pool<SqliteConnectionManager>,
     plugins_dir: PathBuf,
+    domains: DomainRegistry,
+    host_version: Version,
 }
 
 impl PluginRegistry {
-    /// 打开（必要时创建）注册表，并确保副本目录存在。
-    pub fn open(db_path: &Path, plugins_dir: &Path) -> Result<Self, PluginError> {
+    /// 打开（必要时创建）登记表，并清理上次异常退出遗留的暂存目录。
+    pub fn open(
+        db_path: &Path,
+        plugins_dir: &Path,
+        host_version: Version,
+    ) -> Result<Self, AppError> {
+        copy::ensure_plugins_dir(plugins_dir)?;
+        copy::cleanup_orphans(plugins_dir);
+
         if let Some(parent) = db_path.parent() {
-            fs::create_dir_all(parent)?;
+            std::fs::create_dir_all(parent).map_err(|error| {
+                AppError::Io(format!("创建插件登记表目录失败 {}：{error}", parent.display()))
+            })?;
         }
-        fs::create_dir_all(plugins_dir)?;
-        let conn = Connection::open(db_path)?;
-        conn.execute_batch(SCHEMA)?;
-        Ok(Self { conn, plugins_dir: plugins_dir.to_path_buf() })
+
+        // WAL 需要排他锁，必须在连接池建立之前用一条独立连接切换一次。
+        let bootstrap = Connection::open(db_path)
+            .map_err(|error| AppError::Storage(format!("打开插件登记表失败：{error}")))?;
+        bootstrap
+            .pragma_update(None, "journal_mode", "WAL")
+            .map_err(|error| AppError::Storage(format!("切换 WAL 失败：{error}")))?;
+        bootstrap
+            .execute_batch(SCHEMA)
+            .map_err(|error| AppError::Storage(format!("初始化插件登记表失败：{error}")))?;
+        drop(bootstrap);
+
+        let manager = SqliteConnectionManager::file(db_path).with_init(|conn| {
+            conn.busy_timeout(BUSY_TIMEOUT)?;
+            conn.pragma_update(None, "foreign_keys", "ON")?;
+            Ok(())
+        });
+        let pool = Pool::builder()
+            .max_size(POOL_SIZE)
+            .build(manager)
+            .map_err(|error| AppError::Storage(format!("创建插件连接池失败：{error}")))?;
+
+        Ok(Self {
+            pool,
+            plugins_dir: plugins_dir.to_path_buf(),
+            domains: DomainRegistry::v1(),
+            host_version,
+        })
+    }
+
+    /// 替换域集合（宿主注册自定义域后用这个入口）。
+    pub fn with_domains(mut self, domains: DomainRegistry) -> Self {
+        self.domains = domains;
+        self
     }
 
     /// 全部已登记插件，按标识排序。
-    pub fn list(&self) -> Result<Vec<InstalledPlugin>, PluginError> {
-        let sql = format!("SELECT {SELECT_COLUMNS} FROM plugins ORDER BY id");
-        let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map([], row_to_plugin)?;
+    pub fn list(&self) -> Result<Vec<InstalledPlugin>, AppError> {
+        let conn = self.connection()?;
+        let mut stmt = conn
+            .prepare(&SQL_LIST)
+            .map_err(|error| AppError::Storage(format!("读取插件列表失败：{error}")))?;
+        let rows = stmt
+            .query_map([], RawRow::from_row)
+            .map_err(|error| AppError::Storage(format!("读取插件列表失败：{error}")))?;
         let mut plugins = Vec::new();
         for row in rows {
-            plugins.push(row?);
+            let raw =
+                row.map_err(|error| AppError::Storage(format!("读取插件列表失败：{error}")))?;
+            plugins.push(InstalledPlugin::try_from(raw)?);
         }
         Ok(plugins)
     }
 
     /// 按标识取单个插件。
-    pub fn get(&self, id: &str) -> Result<InstalledPlugin, PluginError> {
-        let sql = format!("SELECT {SELECT_COLUMNS} FROM plugins WHERE id = ?1");
-        self.conn
-            .query_row(&sql, params![id], row_to_plugin)
-            .optional()?
-            .ok_or_else(|| PluginError::NotFound { id: id.to_string() })
+    pub fn get(&self, id: &str) -> Result<InstalledPlugin, AppError> {
+        self.find(id)?.ok_or_else(|| AppError::NotFound(format!("插件 {id} 不存在")))
+    }
+
+    /// 已登记插件的清单（重新解析落库原文，保证与安装时看到的一致）。
+    pub fn manifest_of(&self, id: &str) -> Result<Manifest, AppError> {
+        let conn = self.connection()?;
+        let json: Option<String> = conn
+            .query_row("SELECT manifest_json FROM plugins WHERE id = ?1", params![id], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(|error| AppError::Storage(format!("读取插件清单失败：{error}")))?;
+        let json = json.ok_or_else(|| AppError::NotFound(format!("插件 {id} 不存在")))?;
+        Manifest::parse_with(&json, &self.domains)
     }
 
     /// 从本地目录导入插件：校验清单 → 复制副本 → 记账。
     ///
-    /// 同版本重复导入被拒绝；版本变化视为重新导入，副本替换、授权清空并回到
+    /// 同版本重复导入被拒绝；版本变化视为重新导入：副本替换、授权清空，回到
     /// `disabled + 未同意`，等待用户重新确认。
     pub fn install_from_dir(
         &self,
         source_dir: &Path,
         installed_at: &str,
-    ) -> Result<InstalledPlugin, PluginError> {
-        let manifest_path = source_dir.join(MANIFEST_FILE);
-        let raw = match fs::read_to_string(&manifest_path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Err(PluginError::InvalidField {
-                    field: "adlo-plugin.json",
-                    reason: "插件目录缺少 adlo-plugin.json".to_string(),
-                });
-            },
-            Err(error) => return Err(PluginError::Io(error)),
-        };
-        let manifest = Manifest::parse(&raw)?;
-        let id = manifest.id.as_str().to_string();
+    ) -> Result<InstalledPlugin, AppError> {
+        let manifest_json = self.read_manifest_file(source_dir)?;
+        let manifest = Manifest::parse_with(&manifest_json, &self.domains)?;
+        if !manifest.is_compatible_with(&self.host_version) {
+            return Err(AppError::InvalidInput(format!(
+                "插件 {} 要求宿主版本不低于 {}，当前为 {}",
+                manifest.id,
+                manifest.min_host.as_ref().map(ToString::to_string).unwrap_or_default(),
+                self.host_version
+            )));
+        }
 
-        let existing = self.find(&id)?;
-        if let Some(existing) = existing.as_ref() {
-            if existing.version == manifest.version.to_string() {
-                return Err(PluginError::AlreadyInstalled {
-                    id: id.clone(),
-                    version: existing.version.clone(),
-                });
+        let id = manifest.id.clone();
+        if let Some(existing) = self.find(id.as_str())? {
+            if existing.version == manifest.version {
+                return Err(AppError::InvalidInput(format!(
+                    "插件 {id} 的版本 {} 已安装，如需更新请修改 version 后重新导入",
+                    existing.version
+                )));
             }
         }
 
-        let staging = self.plugins_dir.join(format!(".staging-{id}-{}", unique_stamp()));
-        if let Err(error) = copy_tree(source_dir, &staging) {
-            let _ = fs::remove_dir_all(&staging);
+        let staging =
+            self.plugins_dir.join(format!(".staging-{}-{}", id.as_str(), copy::unique_suffix()));
+        if let Err(error) = copy::copy_tree(source_dir, &staging) {
+            self.discard_staging(&staging);
             return Err(error);
         }
-        if let Err(error) = check_icon(&staging, &manifest) {
-            let _ = fs::remove_dir_all(&staging);
-            return Err(error);
-        }
-
-        let install_dir = self.plugins_dir.join(&id);
-        if let Some(existing) = existing.as_ref() {
-            remove_dir_if_present(&existing.install_dir)?;
-        }
-        if let Err(error) = fs::rename(&staging, &install_dir) {
-            let _ = fs::remove_dir_all(&staging);
-            return Err(PluginError::Io(error));
-        }
-
-        if let Err(error) = self.upsert(&manifest, &raw, &install_dir, source_dir, installed_at) {
-            let _ = fs::remove_dir_all(&install_dir);
+        if let Err(error) = copy::ensure_icon(&staging, &manifest) {
+            self.discard_staging(&staging);
             return Err(error);
         }
 
-        self.get(&id)
+        let install_dir = self.plugins_dir.join(id.as_str());
+        let guard = match copy::DirGuard::swap_in(&staging, &install_dir) {
+            Ok(guard) => guard,
+            Err(error) => {
+                self.discard_staging(&staging);
+                return Err(error);
+            },
+        };
+
+        // 登记写入失败时 guard 会在 Drop 中回滚目录，旧副本原样归位。
+        self.upsert(&manifest, &manifest_json, &install_dir, source_dir, installed_at)?;
+        guard.commit();
+
+        self.get(id.as_str())
     }
 
-    /// 记录插件当前状态；不可用域不允许被启用。
-    pub fn set_status(&self, id: &str, status: PluginStatus) -> Result<(), PluginError> {
+    /// 记录插件当前状态。启用前必须已确认授权，且所属域在当前宿主可用。
+    pub fn set_status(&self, id: &str, status: PluginStatus) -> Result<(), AppError> {
         let plugin = self.get(id)?;
-        if status == PluginStatus::Enabled && !plugin.domain.is_enabled() {
-            return Err(PluginError::DomainUnavailable {
-                id: id.to_string(),
-                domain: plugin.domain.as_str().to_string(),
-            });
+        if status == PluginStatus::Enabled {
+            if !self.domains.is_enabled(plugin.domain) {
+                return Err(AppError::InvalidInput(format!(
+                    "插件 {id} 所属域 {} 在当前宿主不可用",
+                    plugin.domain
+                )));
+            }
+            if !plugin.consented {
+                return Err(AppError::ApprovalRequired(format!(
+                    "插件 {id} 尚未确认授权，不能启用"
+                )));
+            }
         }
-        self.conn.execute(
-            "UPDATE plugins SET status = ?2 WHERE id = ?1",
-            params![id, status.as_str()],
-        )?;
+        let conn = self.connection()?;
+        conn.execute("UPDATE plugins SET status = ?2 WHERE id = ?1", params![id, status.as_str()])
+            .map_err(|error| AppError::Storage(format!("更新插件状态失败：{error}")))?;
         Ok(())
     }
 
-    /// 写入授权列表；只允许授权清单里声明过的能力。
-    pub fn set_grants(&self, id: &str, grants: &[&str]) -> Result<(), PluginError> {
+    /// 写入授权列表（逐项撤销走这里）；只允许授权清单里声明过的能力。
+    pub fn set_grants(&self, id: &str, grants: &[CapabilityId]) -> Result<(), AppError> {
         let manifest = self.manifest_of(id)?;
+        let accepted = self.validate_grants(id, &manifest, grants)?;
+        let conn = self.connection()?;
+        conn.execute(
+            "UPDATE plugins SET grants = ?2 WHERE id = ?1",
+            params![id, encode_grants(&accepted)],
+        )
+        .map_err(|error| AppError::Storage(format!("写入插件授权失败：{error}")))?;
+        Ok(())
+    }
+
+    /// 记录用户已确认授权，并一次性写入授权列表（同意流程专用）。
+    pub fn record_consent(&self, id: &str, grants: &[CapabilityId]) -> Result<(), AppError> {
+        let manifest = self.manifest_of(id)?;
+        let accepted = self.validate_grants(id, &manifest, grants)?;
+        let conn = self.connection()?;
+        let changed = conn
+            .execute(
+                "UPDATE plugins SET consented = 1, grants = ?2 WHERE id = ?1",
+                params![id, encode_grants(&accepted)],
+            )
+            .map_err(|error| AppError::Storage(format!("写入插件授权失败：{error}")))?;
+        if changed == 0 {
+            return Err(AppError::NotFound(format!("插件 {id} 不存在")));
+        }
+        Ok(())
+    }
+
+    /// 卸载：删除登记项与宿主副本，**不触碰用户源目录**。
+    ///
+    /// 先把副本移进 trash 再删登记；登记删除失败时副本会由守卫挪回原位。
+    pub fn uninstall(&self, id: &str) -> Result<(), AppError> {
+        let plugin = self.get(id)?;
+        // 只用登记表里的 id 拼路径，不信任落库的绝对路径。
+        let install_dir = self.plugins_dir.join(plugin.id.as_str());
+        let guard =
+            if install_dir.exists() { Some(copy::DirGuard::detach(&install_dir)?) } else { None };
+
+        let conn = self.connection()?;
+        let deleted = conn
+            .execute("DELETE FROM plugins WHERE id = ?1", params![id])
+            .map_err(|error| AppError::Storage(format!("删除插件登记失败：{error}")))?;
+        if deleted == 0 {
+            return Err(AppError::NotFound(format!("插件 {id} 不存在")));
+        }
+        drop(conn);
+        if let Some(guard) = guard {
+            guard.commit();
+        }
+        Ok(())
+    }
+
+    fn connection(&self) -> Result<r2d2::PooledConnection<SqliteConnectionManager>, AppError> {
+        self.pool
+            .get()
+            .map_err(|error| AppError::Storage(format!("获取插件登记表连接失败：{error}")))
+    }
+
+    fn find(&self, id: &str) -> Result<Option<InstalledPlugin>, AppError> {
+        let conn = self.connection()?;
+        let raw = conn
+            .query_row(&SQL_ONE, params![id], RawRow::from_row)
+            .optional()
+            .map_err(|error| AppError::Storage(format!("读取插件登记失败：{error}")))?;
+        raw.map(InstalledPlugin::try_from).transpose()
+    }
+
+    fn read_manifest_file(&self, source_dir: &Path) -> Result<String, AppError> {
+        let path = source_dir.join(MANIFEST_FILE);
+        std::fs::read_to_string(&path).map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => AppError::InvalidInput(format!(
+                "插件目录缺少 {MANIFEST_FILE}：{}",
+                source_dir.display()
+            )),
+            _ => AppError::Io(format!("读取插件清单失败 {}：{error}", path.display())),
+        })
+    }
+
+    fn discard_staging(&self, staging: &Path) {
+        if let Err(error) = copy::remove_dir_if_present(staging) {
+            tracing::warn!(
+                path = %staging.display(),
+                error = %format!("{error}"),
+                "清理插件暂存目录失败"
+            );
+        }
+    }
+
+    fn validate_grants(
+        &self,
+        id: &str,
+        manifest: &Manifest,
+        grants: &[CapabilityId],
+    ) -> Result<Vec<CapabilityId>, AppError> {
         let mut accepted = Vec::with_capacity(grants.len());
         for grant in grants {
-            if !manifest.declares(grant) {
-                return Err(PluginError::UndeclaredGrant {
-                    id: id.to_string(),
-                    capability: (*grant).to_string(),
-                });
+            if !manifest.declares(*grant) {
+                return Err(AppError::Security(format!("插件 {id} 未声明能力 {grant}，不能授权")));
             }
-            if !accepted.iter().any(|existing: &String| existing == grant) {
-                accepted.push((*grant).to_string());
+            if !accepted.contains(grant) {
+                accepted.push(*grant);
             }
         }
-        let serialized = serde_json::to_string(&accepted)?;
-        self.conn
-            .execute("UPDATE plugins SET grants = ?2 WHERE id = ?1", params![id, serialized])?;
-        Ok(())
-    }
-
-    /// 记录用户是否已完成该身份的显式同意。
-    pub fn set_consented(&self, id: &str, consented: bool) -> Result<(), PluginError> {
-        let changed = self.conn.execute(
-            "UPDATE plugins SET consented = ?2 WHERE id = ?1",
-            params![id, i64::from(consented)],
-        )?;
-        if changed == 0 {
-            return Err(PluginError::NotFound { id: id.to_string() });
-        }
-        Ok(())
-    }
-
-    /// 卸载：删除注册项与宿主副本，**不触碰用户源目录**。
-    pub fn uninstall(&self, id: &str) -> Result<(), PluginError> {
-        let plugin = self.get(id)?;
-        self.conn.execute("DELETE FROM plugins WHERE id = ?1", params![id])?;
-        remove_dir_if_present(&plugin.install_dir)
-    }
-
-    /// 已登记插件的清单（重新解析落库的原文，保证与安装时一致）。
-    pub fn manifest_of(&self, id: &str) -> Result<Manifest, PluginError> {
-        let json: Option<String> = self
-            .conn
-            .query_row("SELECT manifest_json FROM plugins WHERE id = ?1", params![id], |row| {
-                row.get(0)
-            })
-            .optional()?;
-        let json = json.ok_or_else(|| PluginError::NotFound { id: id.to_string() })?;
-        Manifest::parse(&json)
-    }
-
-    fn find(&self, id: &str) -> Result<Option<InstalledPlugin>, PluginError> {
-        let sql = format!("SELECT {SELECT_COLUMNS} FROM plugins WHERE id = ?1");
-        self.conn.query_row(&sql, params![id], row_to_plugin).optional().map_err(PluginError::from)
+        Ok(accepted)
     }
 
     fn upsert(
@@ -264,8 +389,9 @@ impl PluginRegistry {
         install_dir: &Path,
         source_dir: &Path,
         installed_at: &str,
-    ) -> Result<(), PluginError> {
-        self.conn.execute(
+    ) -> Result<(), AppError> {
+        let conn = self.connection()?;
+        conn.execute(
             "INSERT INTO plugins (
                  id, name, version, domain, status, consented, grants,
                  manifest_json, install_dir, source_dir, installed_at
@@ -291,119 +417,19 @@ impl PluginRegistry {
                 path_text(source_dir),
                 installed_at,
             ],
-        )?;
+        )
+        .map_err(|error| AppError::Storage(format!("写入插件登记失败：{error}")))?;
         Ok(())
     }
 }
 
-/// 读取一行登记记录。`manifest_json` 不在此结构里暴露，按需经 `manifest_of` 取。
-fn row_to_plugin(row: &rusqlite::Row<'_>) -> rusqlite::Result<InstalledPlugin> {
-    let id: String = row.get(0)?;
-    let status_raw: String = row.get(4)?;
-    let domain_raw: String = row.get(3)?;
-    let grants_raw: String = row.get(6)?;
-    let domain = DomainKind::parse(&domain_raw).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(3, rusqlite::types::Type::Text, Box::new(error))
-    })?;
-    let status = PluginStatus::parse(&status_raw).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, Box::new(error))
-    })?;
-    let grants: Vec<String> = serde_json::from_str(&grants_raw).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(6, rusqlite::types::Type::Text, Box::new(error))
-    })?;
-    Ok(InstalledPlugin {
-        id,
-        name: row.get(1)?,
-        version: row.get(2)?,
-        domain,
-        status,
-        consented: row.get::<_, i64>(5)? != 0,
-        grants,
-        install_dir: PathBuf::from(row.get::<_, String>(8)?),
-        source_dir: PathBuf::from(row.get::<_, String>(9)?),
-        installed_at: row.get(10)?,
-    })
-}
-
-fn path_text(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
-}
-
-/// 递归复制插件目录；当前实现遇到符号链接直接报错，避免复制越出源目录。
-fn copy_tree(source: &Path, target: &Path) -> Result<(), PluginError> {
-    let metadata = fs::symlink_metadata(source)?;
-    if metadata.file_type().is_symlink() {
-        return Err(PluginError::InvalidPath {
-            path: path_text(source),
-            reason: "插件目录不能包含符号链接",
-        });
-    }
-    if metadata.is_file() {
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::copy(source, target)?;
-        return Ok(());
-    }
-    fs::create_dir_all(target)?;
-    for entry in fs::read_dir(source)? {
-        let entry = entry?;
-        let file_type = entry.file_type()?;
-        if file_type.is_symlink() {
-            return Err(PluginError::InvalidPath {
-                path: path_text(&entry.path()),
-                reason: "插件目录不能包含符号链接",
-            });
-        }
-        copy_tree(&entry.path(), &target.join(entry.file_name()))?;
-    }
-    Ok(())
-}
-
-fn check_icon(staging: &Path, manifest: &Manifest) -> Result<(), PluginError> {
-    let Some(icon) = manifest.icon.as_ref() else {
-        return Ok(());
-    };
-    let path = staging.join(icon.as_str());
-    let metadata = match fs::metadata(&path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(PluginError::InvalidPath {
-                path: icon.as_str().to_string(),
-                reason: "清单声明的图标文件不存在",
-            });
-        },
-        Err(error) => return Err(PluginError::Io(error)),
-    };
-    if metadata.len() > ICON_MAX_BYTES {
-        return Err(PluginError::InvalidField {
-            field: "icon",
-            reason: format!("图标不得超过 {} KB", ICON_MAX_BYTES / 1024),
-        });
-    }
-    Ok(())
-}
-
-fn remove_dir_if_present(dir: &Path) -> Result<(), PluginError> {
-    if !dir.exists() {
-        return Ok(());
-    }
-    fs::remove_dir_all(dir)?;
-    Ok(())
-}
-
-fn unique_stamp() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or_default()
-}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
-    fn manifest_json(version: &str, domain: &str) -> String {
-        // 终端/应用域在 v1 只允许面板 UI，能力表随域收窄，避免触发能力-域校验。
+    fn manifest_json(version: &str, domain: &str, extra: &str) -> String {
+        // 终端/应用域在 v1 只允许面板 UI，能力表随域收窄。
         let capabilities = if domain == "browser" {
             r#"{ "id": "panel.ui" }, { "id": "plugin.storage", "quotaKb": 1024 }"#
         } else {
@@ -417,7 +443,7 @@ mod tests {
               "version": "{version}",
               "domain": "{domain}",
               "entry": {{ "panel": "panel/index.html" }},
-              "capabilities": [ {capabilities} ]
+              "capabilities": [ {capabilities} ]{extra}
             }}"#
         )
     }
@@ -429,31 +455,37 @@ mod tests {
         plugins_dir: PathBuf,
     }
 
-    fn make_fixture(version: &str, domain: &str) -> Fixture {
+    fn make_fixture(version: &str, domain: &str, extra: &str) -> Fixture {
         let temp = tempfile::tempdir().unwrap();
         let source = temp.path().join("source");
         fs::create_dir_all(source.join("panel")).unwrap();
-        fs::write(source.join("adlo-plugin.json"), manifest_json(version, domain)).unwrap();
+        fs::write(source.join("adlo-plugin.json"), manifest_json(version, domain, extra)).unwrap();
         fs::write(source.join("panel/index.html"), version).unwrap();
-        let db = temp.path().join("plugins.db");
-        let plugins_dir = temp.path().join("plugins");
-        Fixture { _temp: temp, source, db, plugins_dir }
+        Fixture {
+            db: temp.path().join("plugins.db"),
+            plugins_dir: temp.path().join("plugins"),
+            _temp: temp,
+            source,
+        }
     }
 
     fn open(fixture: &Fixture) -> PluginRegistry {
-        PluginRegistry::open(&fixture.db, &fixture.plugins_dir).unwrap()
+        PluginRegistry::open(&fixture.db, &fixture.plugins_dir, Version::parse("0.1.0").unwrap())
+            .unwrap()
     }
+
+    const INSTALLED_AT: &str = "2026-12-03T12:00:00Z";
 
     #[test]
     fn install_copies_files_and_registers_plugin() {
-        let fixture = make_fixture("1.0.0", "browser");
+        let fixture = make_fixture("1.0.0", "browser", "");
         let registry = open(&fixture);
 
-        let plugin = registry.install_from_dir(&fixture.source, "2026-12-03T12:00:00Z").unwrap();
+        let plugin = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
-        assert_eq!(plugin.id, "dev.example.demo");
+        assert_eq!(plugin.id.as_str(), "dev.example.demo");
         assert_eq!(plugin.name, "演示插件");
-        assert_eq!(plugin.version, "1.0.0");
+        assert_eq!(plugin.version.to_string(), "1.0.0");
         assert_eq!(plugin.domain, DomainKind::Browser);
         assert_eq!(plugin.status, PluginStatus::Disabled);
         assert!(!plugin.consented);
@@ -465,46 +497,53 @@ mod tests {
 
     #[test]
     fn invalid_manifest_leaves_no_trace() {
-        let fixture = make_fixture("1.0.0", "browser");
+        let fixture = make_fixture("1.0.0", "browser", "");
         fs::write(fixture.source.join("adlo-plugin.json"), "{ not json").unwrap();
         let registry = open(&fixture);
 
         let error = registry
-            .install_from_dir(&fixture.source, "2026-12-03T12:00:00Z")
+            .install_from_dir(&fixture.source, INSTALLED_AT)
             .expect_err("invalid manifest must fail");
 
-        assert!(matches!(error, PluginError::Json(_)), "{error}");
+        assert!(
+            matches!(error, AppError::InvalidInput(ref message) if message.contains("JSON")),
+            "{error}"
+        );
         assert!(registry.list().unwrap().is_empty());
         assert_eq!(fs::read_dir(&fixture.plugins_dir).unwrap().count(), 0);
     }
 
     #[test]
     fn reimport_same_version_is_rejected() {
-        let fixture = make_fixture("1.0.0", "browser");
+        let fixture = make_fixture("1.0.0", "browser", "");
         let registry = open(&fixture);
-        registry.install_from_dir(&fixture.source, "2026-12-03T12:00:00Z").unwrap();
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
         let error = registry
-            .install_from_dir(&fixture.source, "2026-12-03T12:05:00Z")
+            .install_from_dir(&fixture.source, INSTALLED_AT)
             .expect_err("same version must be rejected");
 
-        assert!(matches!(error, PluginError::AlreadyInstalled { .. }), "{error}");
+        assert!(
+            matches!(error, AppError::InvalidInput(ref message) if message.contains("已安装")),
+            "{error}"
+        );
         assert_eq!(registry.list().unwrap().len(), 1);
     }
 
     #[test]
     fn version_change_disables_and_clears_grants() {
-        let fixture = make_fixture("1.0.0", "browser");
+        let fixture = make_fixture("1.0.0", "browser", "");
         let registry = open(&fixture);
-        registry.install_from_dir(&fixture.source, "2026-12-03T12:00:00Z").unwrap();
-        registry.set_grants("dev.example.demo", &["panel.ui", "plugin.storage"]).unwrap();
-        registry.set_consented("dev.example.demo", true).unwrap();
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        registry
+            .record_consent("dev.example.demo", &[CapabilityId::PanelUi, CapabilityId::Storage])
+            .unwrap();
         registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
 
-        let upgraded = make_fixture("2.0.0", "browser");
-        let plugin = registry.install_from_dir(&upgraded.source, "2026-12-03T12:30:00Z").unwrap();
+        let upgraded = make_fixture("2.0.0", "browser", "");
+        let plugin = registry.install_from_dir(&upgraded.source, INSTALLED_AT).unwrap();
 
-        assert_eq!(plugin.version, "2.0.0");
+        assert_eq!(plugin.version.to_string(), "2.0.0");
         assert_eq!(plugin.status, PluginStatus::Disabled);
         assert!(!plugin.consented);
         assert!(plugin.grants.is_empty());
@@ -516,9 +555,9 @@ mod tests {
 
     #[test]
     fn uninstall_removes_copy_but_keeps_source() {
-        let fixture = make_fixture("1.0.0", "browser");
+        let fixture = make_fixture("1.0.0", "browser", "");
         let registry = open(&fixture);
-        let plugin = registry.install_from_dir(&fixture.source, "2026-12-03T12:00:00Z").unwrap();
+        let plugin = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
         registry.uninstall("dev.example.demo").unwrap();
 
@@ -529,11 +568,10 @@ mod tests {
 
     #[test]
     fn grants_and_status_survive_reopen() {
-        let fixture = make_fixture("1.0.0", "browser");
+        let fixture = make_fixture("1.0.0", "browser", "");
         let registry = open(&fixture);
-        registry.install_from_dir(&fixture.source, "2026-12-03T12:00:00Z").unwrap();
-        registry.set_grants("dev.example.demo", &["panel.ui"]).unwrap();
-        registry.set_consented("dev.example.demo", true).unwrap();
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
         registry.set_status("dev.example.demo", PluginStatus::Stopped).unwrap();
         drop(registry);
 
@@ -542,34 +580,99 @@ mod tests {
 
         assert_eq!(plugin.status, PluginStatus::Stopped);
         assert!(plugin.consented);
-        assert_eq!(plugin.grants, vec!["panel.ui".to_string()]);
+        assert_eq!(plugin.grants, vec![CapabilityId::PanelUi]);
+    }
+
+    #[test]
+    fn enabling_without_consent_is_rejected() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = open(&fixture);
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+
+        let error = registry
+            .set_status("dev.example.demo", PluginStatus::Enabled)
+            .expect_err("consent gate must hold");
+
+        assert!(matches!(error, AppError::ApprovalRequired(_)), "{error}");
+        assert_eq!(registry.get("dev.example.demo").unwrap().status, PluginStatus::Disabled);
     }
 
     #[test]
     fn undeclared_grant_is_rejected() {
-        let fixture = make_fixture("1.0.0", "browser");
+        let fixture = make_fixture("1.0.0", "browser", "");
         let registry = open(&fixture);
-        registry.install_from_dir(&fixture.source, "2026-12-03T12:00:00Z").unwrap();
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
         let error = registry
-            .set_grants("dev.example.demo", &["browser.contentScript"])
+            .record_consent("dev.example.demo", &[CapabilityId::ContentScript])
             .expect_err("grants must be declared");
 
-        assert!(matches!(error, PluginError::UndeclaredGrant { .. }), "{error}");
-        assert!(registry.get("dev.example.demo").unwrap().grants.is_empty());
+        assert!(matches!(error, AppError::Security(_)), "{error}");
+        let plugin = registry.get("dev.example.demo").unwrap();
+        assert!(!plugin.consented);
+        assert!(plugin.grants.is_empty());
     }
 
     #[test]
     fn disabled_domain_cannot_be_enabled() {
-        let fixture = make_fixture("1.0.0", "terminal");
+        let fixture = make_fixture("1.0.0", "terminal", "");
         let registry = open(&fixture);
-        registry.install_from_dir(&fixture.source, "2026-12-03T12:00:00Z").unwrap();
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
 
         let error = registry
             .set_status("dev.example.demo", PluginStatus::Enabled)
             .expect_err("terminal domain is reserved");
 
-        assert!(matches!(error, PluginError::DomainUnavailable { .. }), "{error}");
-        assert_eq!(registry.get("dev.example.demo").unwrap().status, PluginStatus::Disabled);
+        assert!(
+            matches!(error, AppError::InvalidInput(ref message) if message.contains("不可用")),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn orphan_staging_directories_are_cleaned_on_open() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        fs::create_dir_all(fixture.plugins_dir.join(".staging-leftover")).unwrap();
+        fs::create_dir_all(fixture.plugins_dir.join(".trash-leftover")).unwrap();
+
+        let _registry = open(&fixture);
+
+        assert_eq!(fs::read_dir(&fixture.plugins_dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn host_older_than_min_host_is_rejected() {
+        let fixture = make_fixture("1.0.0", "browser", r#", "minHost": "9.0.0""#);
+        let registry = open(&fixture);
+
+        let error = registry
+            .install_from_dir(&fixture.source, INSTALLED_AT)
+            .expect_err("minHost must gate installation");
+
+        assert!(
+            matches!(error, AppError::InvalidInput(ref message) if message.contains("宿主版本")),
+            "{error}"
+        );
+        assert!(registry.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn oversized_icon_is_rejected_without_trace() {
+        let fixture = make_fixture("1.0.0", "browser", r#", "icon": "assets/icon.png""#);
+        fs::create_dir_all(fixture.source.join("assets")).unwrap();
+        fs::write(fixture.source.join("assets/icon.png"), vec![0_u8; 70 * 1024]).unwrap();
+        let registry = open(&fixture);
+
+        let error = registry
+            .install_from_dir(&fixture.source, INSTALLED_AT)
+            .expect_err("oversized icon must be rejected");
+
+        assert!(
+            matches!(error, AppError::InvalidInput(ref message) if message.contains("64 KB")),
+            "{error}"
+        );
+        assert!(registry.list().unwrap().is_empty());
+        assert_eq!(fs::read_dir(&fixture.plugins_dir).unwrap().count(), 0);
     }
 }

@@ -1,0 +1,93 @@
+//! 登记表行形状与语义类型的转换。
+//!
+//! SQL 里全是 TEXT/INTEGER，语义（标识、semver、能力 ID）在转成 `InstalledPlugin`
+//! 时才校验；登记数据损坏会以 `Storage` 错误显式暴露，而不是静默降级。
+
+use std::path::PathBuf;
+
+use adl_errors::AppError;
+use semver::Version;
+
+use super::{InstalledPlugin, PluginStatus};
+use crate::domain::{CapabilityId, DomainKind};
+use crate::ids::PluginId;
+
+/// 登记表原始行。
+pub(super) struct RawRow {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) version: String,
+    pub(super) domain: String,
+    pub(super) status: String,
+    pub(super) consented: i64,
+    pub(super) grants: String,
+    pub(super) install_dir: String,
+    pub(super) source_dir: String,
+    pub(super) installed_at: String,
+}
+
+impl RawRow {
+    pub(super) fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get("id")?,
+            name: row.get("name")?,
+            version: row.get("version")?,
+            domain: row.get("domain")?,
+            status: row.get("status")?,
+            consented: row.get("consented")?,
+            grants: row.get("grants")?,
+            install_dir: row.get("install_dir")?,
+            source_dir: row.get("source_dir")?,
+            installed_at: row.get("installed_at")?,
+        })
+    }
+}
+
+impl TryFrom<RawRow> for InstalledPlugin {
+    type Error = AppError;
+
+    fn try_from(raw: RawRow) -> Result<Self, AppError> {
+        let id = PluginId::parse(&raw.id)?;
+        let version = Version::parse(&raw.version).map_err(|error| {
+            AppError::Storage(format!("插件 {id} 的登记版本 {:?} 无法解析：{error}", raw.version))
+        })?;
+        let domain = DomainKind::parse(&raw.domain)?;
+        let status = PluginStatus::parse(&raw.status)?;
+        let grants = parse_grants(&id, &raw.grants)?;
+        Ok(Self {
+            id,
+            name: raw.name,
+            version,
+            domain,
+            status,
+            consented: raw.consented != 0,
+            grants,
+            install_dir: PathBuf::from(raw.install_dir),
+            source_dir: PathBuf::from(raw.source_dir),
+            installed_at: raw.installed_at,
+        })
+    }
+}
+
+/// 授权列表的落库形式：能力 ID 只含小写字母、点与短横线，可直接拼 JSON 数组。
+pub(super) fn encode_grants(grants: &[CapabilityId]) -> String {
+    let items: Vec<String> = grants.iter().map(|grant| format!("\"{}\"", grant.as_str())).collect();
+    format!("[{}]", items.join(","))
+}
+
+fn parse_grants(id: &PluginId, raw: &str) -> Result<Vec<CapabilityId>, AppError> {
+    let stored: Vec<String> = serde_json::from_str(raw)
+        .map_err(|error| AppError::Storage(format!("插件 {id} 的授权记录无法解析：{error}")))?;
+    let mut grants = Vec::with_capacity(stored.len());
+    for capability in stored {
+        let parsed = CapabilityId::parse(&capability).ok_or_else(|| {
+            AppError::Storage(format!("插件 {id} 的授权记录含未知能力 {capability:?}"))
+        })?;
+        grants.push(parsed);
+    }
+    Ok(grants)
+}
+
+pub(super) fn path_text(path: &std::path::Path) -> String {
+    path.to_string_lossy().into_owned()
+}
