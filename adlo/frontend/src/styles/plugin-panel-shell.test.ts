@@ -1,0 +1,44 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { describe, it, expect } from 'vitest';
+import { ruleBody } from './testing/cssRules';
+
+const filesPanelCss = readFileSync(
+  new URL('./regions/rightpanel/files-panel-core.css', import.meta.url),
+  'utf8',
+);
+
+/**
+ * 插件面板外壳（票 09）的 CSS 契约：
+ * - 主体用两列 grid（导航列 + 常驻主区），不是把 `.adl-tool-surface` 的
+ *   三列 grid（56/220/1fr）原样沿用；
+ * - 折叠导航列时收成单列（`no-navigator`），主区仍在；
+ * - 导航内容区可滚动，长列表不撑破 `overflow:hidden` 的侧栏；
+ * - 工具栏第一行与其它面板同高（40px）。
+ *
+ * 这些是「删掉就出错」的约束：去掉 `display:grid` 后两列布局失效、去掉
+ * `overflow-y:auto` 后长列表被裁切、去掉 40px 后工具栏高度与其它面板不一致。
+ */
+describe('plugin panel shell contract', () => {
+  it('lays out the surface as a two-column grid with a collapsing single-column mode', () => {
+    const surface = ruleBody(filesPanelCss, '.adl-tool-surface--plugins');
+    expect(surface).toContain('display: grid');
+    expect(surface).toContain('grid-template-columns');
+
+    const collapsed = ruleBody(filesPanelCss, '.adl-tool-surface--plugins.no-navigator');
+    expect(collapsed).toContain('grid-template-columns: minmax(0, 1fr)');
+  });
+
+  it('scrolls navigator content instead of clipping it', () => {
+    const content = ruleBody(
+      filesPanelCss,
+      '.adl-tool-surface--plugins > .adl-tool-navigator > .adl-tool-navigator__content',
+    );
+    expect(content).toContain('overflow-y: auto');
+  });
+
+  it('keeps the first-row toolbar on the shared 40px baseline', () => {
+    const toolbar = ruleBody(filesPanelCss, '.adl-tool-context--plugins');
+    expect(toolbar).toContain('min-height: 40px');
+  });
+});

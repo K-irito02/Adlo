@@ -6,6 +6,7 @@ import type {
   ToolId,
   FilesNavigatorMode,
   ChangesNavigatorMode,
+  PluginsNavigatorMode,
   FilesSearchViewMode,
   FilesSearchScope,
 } from '../types';
@@ -147,6 +148,7 @@ export interface UISlice {
   fileTreeRevealRequest: FileTreeRevealRequest | null;
   filesNavigatorMode: FilesNavigatorMode;
   changesNavigatorMode: ChangesNavigatorMode;
+  pluginsNavigatorMode: PluginsNavigatorMode;
   filesSearchView: FilesSearchViewMode;
   filesSearchScope: FilesSearchScope;
   filePreviewModeByPath: FilePreviewModeState;
@@ -287,6 +289,7 @@ export interface UISlice {
   /** 消费（清除）定位滚动请求：成功滚动后调用，避免 remount 重放。 */
   consumeFileTreeReveal: () => void;
   setFilesNavigatorMode: (mode: FilesNavigatorMode) => void;
+  setPluginsNavigatorMode: (mode: PluginsNavigatorMode) => void;
   setFilesSearchView: (view: FilesSearchViewMode) => void;
   setFilesSearchScope: (scope: FilesSearchScope) => void;
   setFilePreviewModeForPath: (workspaceId: string, path: string, previewEnabled: boolean) => void;

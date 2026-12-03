@@ -65,6 +65,7 @@ export const createUISlice = (
     isFetching: {},
     filesNavigatorMode: 'tree',
     changesNavigatorMode: 'tree',
+    pluginsNavigatorMode: 'tree',
     filesSearchView: 'list',
     filesSearchScope: 'content',
     filePreviewModeByPath: {},
@@ -109,6 +110,9 @@ export const createUISlice = (
 
     setFilesNavigatorMode: (mode) => {
       set(persistField('adl:files.navigatorMode', mode));
+    },
+    setPluginsNavigatorMode: (mode) => {
+      set(persistField('adl:plugins.navigatorMode', mode));
     },
     setFilesSearchView: (view) => {
       set(persistField('adl:files.searchView', view));

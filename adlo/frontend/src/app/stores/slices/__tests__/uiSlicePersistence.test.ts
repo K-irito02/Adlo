@@ -17,6 +17,19 @@ describe('uiSlice persistence', () => {
     expect(hydrateAll().patch.filesNavigatorMode).toBe('search');
   });
 
+  it('restores pluginsNavigatorMode after a simulated restart', () => {
+    const patch = persistField('adl:plugins.navigatorMode', 'list');
+    flushCrossSliceWrites();
+    resetHydrationForTest();
+    expect(patch).toEqual({ pluginsNavigatorMode: 'list' });
+    expect(hydrateAll().patch.pluginsNavigatorMode).toBe('list');
+  });
+
+  it('falls back to tree for an unknown persisted plugins mode', () => {
+    localStorage.setItem('adl:plugins.navigatorMode', 'bogus');
+    expect(hydrateAll().patch.pluginsNavigatorMode).toBe('tree');
+  });
+
   it('restores leftPanelWidth after a simulated restart', () => {
     persistField('adl:ui.leftPanelWidth', 220);
     flushCrossSliceWrites();

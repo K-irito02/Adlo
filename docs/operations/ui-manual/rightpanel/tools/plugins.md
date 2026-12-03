@@ -1,7 +1,8 @@
 # 插件工具面板
 
-> 右侧第五个工具面板（terminal 之后、settings 之前），展示 Adlo 插件（APS）登记表中的插件；导入入口在面板工具栏，
-> 选中插件后在其下方挂载面板 UI 沙箱。三态生命周期的列表形态与操作入口由票 15 补齐；本页记录当前已落地的数据语义。
+> 右侧第五个工具面板（terminal 之后、settings 之前），展示 Adlo 插件（APS）登记表中的插件。
+> 工具栏第一行只有导航折叠，最右侧固定「更多操作」；导航区为双行（展开折叠 + 标题 + 计数 + 刷新 / 目录·列表·搜索三模式 + 按模式条件出现的按钮）。
+> 选中插件后在其下方挂载面板 UI 沙箱。三态生命周期的列表形态与操作入口由票 15 补齐；本页记录当前已落地的数据语义与选择器。
 
 ## 架构说明
 
@@ -18,17 +19,33 @@
 
 | 选择器 | 说明 |
 | --- | --- |
-| `.adl-tool-panel` | 面板外壳（与其他工具面板共用） |
-| `.adl-tool-context` | 面板工具栏第一行 |
-| `.adl-tool-context__iconbtn` | 工具栏图标按钮（导入 / 刷新） |
-| `.adl-tool-navigator__context-title` | 工具栏标题（「插件」） |
-| `.adl-tool-navigator__context-count` | 工具栏计数（已登记插件数） |
+| `.adl-tool-panel` | 插件面板外壳（与其它工具面板共用） |
+| `.adl-tool-context--plugins` | 工具栏第一行（仅导航折叠 + 更多操作） |
+| `.adl-tool-context__iconbtn` | 工具栏/导航区图标按钮 |
+| `.adl-tool-surface--plugins` | 面板主体（两列：导航区 + 主区）；折叠时加 `.no-navigator` 收成单列 |
+| `.adl-tool-navigator` | 导航区容器（折叠时不渲染） |
+| `.adl-tool-navigator__context` | 导航区第一行：全部展开折叠 + 标题 + 计数 + 刷新 |
+| `.adl-tool-navigator__context--secondary` | 导航区第二行：三模式 + 按模式条件出现的按钮 |
+| `.adl-tool-navigator__context-title` | 导航区标题（「插件」） |
+| `.adl-tool-navigator__context-count` | 插件总数（随增删实时更新） |
+| `.adl-tool-navigator__context-btn.is-active` | 模式按钮当前态（同时带 `aria-pressed`） |
 | `.adl-tool-navigator__content` | 列表区域容器 |
 | `.adl-multitree__empty` | 空态容器 |
 | `.adl-empty-hint` | 空态/错误提示文本 |
 | `.adl-confirm-overlay` | 授权确认弹窗遮罩（复用通用确认弹窗） |
 | `.adl-confirm-dialog` | 授权确认弹窗主体，`role="dialog"` |
 | `iframe[title=插件名]` | 插件面板沙箱：`sandbox="allow-scripts"`，opaque origin |
+
+## 导航区（票 09）
+
+| 区域 | 内容 |
+| --- | --- |
+| 工具栏第一行 | 左：导航折叠（`aria-label="右侧面板-切换左侧边栏"`，`aria-pressed` 表示导航区当前可见）。右：「更多操作」（`aria-label="更多操作"`，打开目录/开发文档/关于，当前为占位项）。**不含**导入/刷新/搜索/启停禁/卸载/排序 |
+| 导航区第一行 | 左：全部展开/折叠（占位，实际行为随票 10 目录树落地）+ 标题「插件」；右：插件总数（含 0）+ 刷新 |
+| 导航区第二行 | 左：插件目录 / 插件列表 / 搜索插件（`aria-pressed` 标当前态）；右：目录模式「导入插件 + 新建分类」，列表模式「新建分类」，搜索模式无按钮（新建分类为占位，随票 10/14 落地） |
+| 下方区域 | 随模式即时替换：目录/列表显示插件列表（`data-mode` 标记模式），搜索模式显示搜索输入框；内容特化（吸顶树、列表、搜索结果）由票 10/12/13 补齐。切换模式不丢失当前选中插件与详情 |
+
+折叠导航区只收起左侧导航列，主区（插件详情与沙箱）保持可用，不会变成空白面板。模式选择持久化到 `adl:plugins.navigatorMode`（localStorage，全局一份）。
 
 ## 面板沙箱与消息总线
 

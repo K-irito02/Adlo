@@ -69,7 +69,20 @@ function renderPanel() {
 }
 
 afterEach(() => {
-  useAppStore.setState({ plugins: [], pluginsLoading: false, isTauri: true });
+  useAppStore.setState({
+    plugins: [],
+    pluginsLoading: false,
+    isTauri: true,
+    pluginsNavigatorMode: 'tree',
+    navigatorCollapsedByTool: {
+      files: false,
+      changes: false,
+      browser: false,
+      terminal: false,
+      plugins: false,
+      settings: false,
+    },
+  });
 });
 
 describe('PluginsPanel', () => {
@@ -227,5 +240,96 @@ describe('PluginsPanel', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('browser.contentScript');
     expect(dialog).toHaveTextContent('本环境不可用（浏览器模式不支持网页注入');
+  });
+
+  it('toolbar first row keeps only navigator toggle and more-actions', async () => {
+    stubBridge([pluginFixture()]);
+
+    renderPanel();
+    await screen.findByText('演示插件');
+
+    const toolbar = document.querySelector('.adl-tool-context--plugins') as HTMLElement;
+    const buttons = toolbar.querySelectorAll('button');
+    // 第一行仅两个按钮：导航折叠 + 更多操作。
+    expect(buttons).toHaveLength(2);
+    expect(toolbar.querySelector('[aria-label="更多操作"]')).not.toBeNull();
+    // 导入/刷新/搜索不在第一行。
+    expect(toolbar.querySelector('[aria-label="导入插件"]')).toBeNull();
+    expect(toolbar.querySelector('[aria-label="刷新插件列表"]')).toBeNull();
+  });
+
+  it('shows three mode buttons with an explicit current state', async () => {
+    stubBridge([pluginFixture()]);
+
+    renderPanel();
+    await screen.findByText('演示插件');
+
+    const tree = screen.getByRole('button', { name: '插件目录' });
+    const list = screen.getByRole('button', { name: '插件列表' });
+    const search = screen.getByRole('button', { name: '搜索插件' });
+    expect(tree).toHaveAttribute('aria-pressed', 'true');
+    expect(list).toHaveAttribute('aria-pressed', 'false');
+    expect(search).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('reveals conditional right-side buttons per mode', async () => {
+    stubBridge([pluginFixture()]);
+
+    renderPanel();
+    await screen.findByText('演示插件');
+
+    // 目录模式：添加插件 + 新建分类。
+    expect(screen.getByRole('button', { name: '导入插件' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新建分类' })).toBeInTheDocument();
+
+    // 列表模式：只显示新建分类。
+    fireEvent.click(screen.getByRole('button', { name: '插件列表' }));
+    expect(screen.queryByRole('button', { name: '导入插件' })).toBeNull();
+    expect(screen.getByRole('button', { name: '新建分类' })).toBeInTheDocument();
+
+    // 搜索模式：不显示任何右侧条件按钮。
+    fireEvent.click(screen.getByRole('button', { name: '搜索插件' }));
+    expect(screen.queryByRole('button', { name: '导入插件' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '新建分类' })).toBeNull();
+  });
+
+  it('switches the lower area per mode without losing the selected plugin', async () => {
+    stubBridge([pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui'] })]);
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    expect(await screen.findByRole('region', { name: '插件详情' })).toBeInTheDocument();
+
+    // 目录模式：列表内容区带 mode=tree。
+    const content = () => document.querySelector('.adl-tool-navigator__content');
+    expect(content()).toHaveAttribute('data-mode', 'tree');
+
+    fireEvent.click(screen.getByRole('button', { name: '插件列表' }));
+    expect(content()).toHaveAttribute('data-mode', 'list');
+    expect(screen.getByRole('region', { name: '插件详情' })).toBeInTheDocument();
+
+    // 搜索模式：下方替换为搜索输入，插件列表消失；详情仍在。
+    fireEvent.click(screen.getByRole('button', { name: '搜索插件' }));
+    expect(content()).toHaveAttribute('data-mode', 'search');
+    expect(screen.getByRole('searchbox', { name: '搜索插件' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '演示插件' })).toBeNull();
+    expect(screen.getByRole('region', { name: '插件详情' })).toBeInTheDocument();
+  });
+
+  it('collapsing the navigator hides only the sidebar and keeps detail/sandbox', async () => {
+    stubBridge([pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui'] })]);
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    expect(await screen.findByRole('region', { name: '插件详情' })).toBeInTheDocument();
+    expect(document.querySelector('.adl-tool-navigator')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '右侧面板-切换左侧边栏' }));
+
+    // 导航侧栏收起，但工具栏、详情与沙箱仍在；面板不是空白。
+    expect(document.querySelector('.adl-tool-navigator')).toBeNull();
+    expect(document.querySelector('.adl-tool-context--plugins')).not.toBeNull();
+    expect(screen.getByRole('region', { name: '插件详情' })).toBeInTheDocument();
+    expect(document.querySelector('iframe[title="演示插件"]')).not.toBeNull();
   });
 });

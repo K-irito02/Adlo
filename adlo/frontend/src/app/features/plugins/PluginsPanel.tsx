@@ -1,11 +1,24 @@
 import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { IconPlus, IconRefreshCw } from '@icons';
+import {
+  IconPlus,
+  IconRefreshCw,
+  IconPanelLeft,
+  IconPanelLeftClose,
+  IconFolder,
+  IconLayoutList,
+  IconSearch,
+  IconUnfoldVertical,
+  IconMoreVertical,
+  IconNewFolderBrowser,
+} from '@icons';
 import { ConfirmDialog } from '@components/ConfirmDialog';
+import { ContextMenu, type ContextMenuItem } from '@components/ContextMenu';
 import { LoadingRow } from '@components/LoadingRow';
 import { TooltipSimple } from '@components/Tooltip';
 import { useTCopy } from '@i18n/useTCopy';
 import { useAppStore } from '@stores/slicedStore';
+import type { PluginsNavigatorMode } from '@stores/types';
 import type { CapabilityAvailability, PluginSummary } from '@shared/ipc/plugin';
 import { capabilityAvailability } from '@shared/ipc/plugin';
 import { PluginSandbox } from './PluginSandbox';
@@ -18,10 +31,10 @@ interface ConsentState {
 }
 
 /**
- * 插件面板骨架（票 01b/02）：导入入口、插件列表与授权详情。
- *
- * 完整的导航区、目录/列表/搜索三模式与摘要卡片由票 09–17 重写；这里保持最小实现，
- * 只验证 IPC 接线、同意流程与逐项撤销在双端的行为。
+ * 插件面板（票 09 外壳与双行导航区）：工具栏第一行只保留导航折叠，右侧固定「更多操作」；
+ * 导航区上部分两行——第一行（全部展开折叠 + 标题 + 计数 + 刷新），第二行（目录/列表/搜索三模式 +
+ * 按模式条件出现的右侧按钮）。三模式的内容特化（树/列表/搜索）由票 10/12/13 补齐，
+ * 本票让下方区域随模式即时替换且不丢失选中项。
  */
 export function PluginsPanel({ active = true }: { active?: boolean }) {
   const { t } = useTCopy();
@@ -33,11 +46,17 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const recordPluginConsent = useAppStore((s) => s.recordPluginConsent);
   const setPluginGrants = useAppStore((s) => s.setPluginGrants);
   const isTauri = useAppStore((s) => s.isTauri);
+  const navigatorCollapsed = useAppStore((s) => s.navigatorCollapsedByTool.plugins ?? false);
+  const toggleNavigator = useAppStore((s) => s.toggleNavigator);
+  const navigatorMode = useAppStore((s) => s.pluginsNavigatorMode);
+  const setNavigatorMode = useAppStore((s) => s.setPluginsNavigatorMode);
 
   const [error, setError] = React.useState<string | null>(null);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [consent, setConsent] = React.useState<ConsentState | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [moreMenuPos, setMoreMenuPos] = React.useState<{ x: number; y: number } | null>(null);
+  const moreButtonRef = React.useRef<HTMLButtonElement | null>(null);
 
   React.useEffect(() => {
     void refreshPlugins();
@@ -137,70 +156,210 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
     setConsent(null);
   }, [consent, selected, recordPluginConsent, setPluginStatus]);
 
+  const moreMenuItems: ContextMenuItem[] = [
+    { id: 'open-dir', label: t.pluginOpenDir, disabled: true },
+    { id: 'dev-doc', label: t.pluginDevDoc, disabled: true },
+    { id: 'about', label: t.pluginAbout, disabled: true },
+  ];
+
   return (
     <div className="adl-tool-panel">
-      <div className="adl-tool-context">
-        <span className="adl-tool-navigator__context-title">{t.toolPlugins}</span>
-        <span className="adl-tool-navigator__context-count">{plugins.length}</span>
-        <span style={{ flex: 1 }} />
-        <TooltipSimple content={t.pluginRefresh} placement="top">
-          <button
-            type="button"
-            className="adl-tool-context__iconbtn"
-            aria-label={t.pluginRefresh}
-            onClick={handleRefresh}
-          >
-            <IconRefreshCw size={14} decorative />
-          </button>
-        </TooltipSimple>
-        <TooltipSimple content={t.pluginImport} placement="top">
-          <button
-            type="button"
-            className="adl-tool-context__iconbtn"
-            aria-label={t.pluginImport}
-            title={isTauri ? t.pluginImport : t.pluginEmptyBrowser}
-            disabled={!isTauri}
-            onClick={() => void handleImport()}
-          >
-            <IconPlus size={14} decorative />
-          </button>
-        </TooltipSimple>
+      <div className="adl-tool-context adl-tool-context--plugins" aria-label={t.toolPlugins}>
+        <div className="adl-tool-context__group adl-tool-context__group--grow">
+          <TooltipSimple content={t.panelNavigatorToggle} placement="top">
+            <button
+              type="button"
+              className="adl-tool-context__iconbtn adl-tool-context__iconbtn--leading"
+              onClick={() => toggleNavigator('plugins')}
+              aria-label={t.panelNavigatorToggle}
+              aria-pressed={!navigatorCollapsed ? 'true' : 'false'}
+            >
+              {navigatorCollapsed ? (
+                <IconPanelLeftClose size={14} decorative />
+              ) : (
+                <IconPanelLeft size={14} decorative />
+              )}
+            </button>
+          </TooltipSimple>
+        </div>
+        <div className="adl-tool-context__group">
+          <TooltipSimple content={t.pluginMoreActions} placement="top">
+            <button
+              ref={moreButtonRef}
+              type="button"
+              className={`adl-tool-context__iconbtn${moreMenuPos ? ' is-open' : ''}`}
+              onClick={() => {
+                const rect = moreButtonRef.current?.getBoundingClientRect();
+                if (rect) {
+                  setMoreMenuPos({ x: rect.left, y: rect.bottom + 4 });
+                }
+              }}
+              aria-label={t.pluginMoreActions}
+              aria-haspopup="menu"
+              aria-expanded={moreMenuPos ? 'true' : 'false'}
+            >
+              <IconMoreVertical size={14} decorative />
+            </button>
+          </TooltipSimple>
+        </div>
       </div>
 
-      <div className="adl-tool-navigator__content">
-        {error ? <p className="adl-empty-hint">{error}</p> : null}
-        {loading && plugins.length === 0 ? (
-          <LoadingRow variant="center" message={t.pluginLoading} />
-        ) : plugins.length === 0 ? (
-          <div className="adl-multitree__empty">
-            <p className="adl-empty-hint">{isTauri ? t.pluginEmpty : t.pluginEmptyBrowser}</p>
-          </div>
-        ) : (
-          <ul style={{ listStyle: 'none', margin: 0, padding: '8px 12px' }}>
-            {plugins.map((plugin) => (
-              <PluginRow
-                key={plugin.id}
-                plugin={plugin}
-                selected={plugin.id === selectedId}
-                onSelect={() => setSelectedId(plugin.id)}
-              />
-            ))}
-          </ul>
-        )}
+      <div
+        className={`adl-tool-surface adl-tool-surface--plugins${navigatorCollapsed ? ' no-navigator' : ''}`}
+      >
+        {!navigatorCollapsed ? (
+          <aside className="adl-tool-navigator" aria-label={t.toolPlugins}>
+            {/* 第一行：展开/折叠 + 标题 + 计数 + 刷新 */}
+            <div className="adl-tool-navigator__context">
+              <div className="adl-tool-navigator__context-group adl-tool-navigator__context-group--actions">
+                <TooltipSimple content={t.pluginExpandAll} placement="top">
+                  <button
+                    type="button"
+                    className="adl-tool-context__iconbtn adl-tool-navigator__context-btn"
+                    disabled
+                    aria-label={t.pluginExpandAll}
+                  >
+                    <IconUnfoldVertical size={14} decorative />
+                  </button>
+                </TooltipSimple>
+                <span className="adl-tool-navigator__context-title">{t.toolPlugins}</span>
+              </div>
+              <div className="adl-tool-navigator__context-group adl-tool-navigator__context-group--utility">
+                <span className="adl-tool-navigator__context-count">{plugins.length}</span>
+                <TooltipSimple content={t.pluginRefresh} placement="top">
+                  <button
+                    type="button"
+                    className="adl-tool-context__iconbtn adl-tool-navigator__context-btn"
+                    onClick={handleRefresh}
+                    aria-label={t.pluginRefresh}
+                  >
+                    <IconRefreshCw size={14} decorative />
+                  </button>
+                </TooltipSimple>
+              </div>
+            </div>
 
-        {sandboxUrl && selected ? (
-          <PluginSandbox key={selected.id} plugin={selected} url={sandboxUrl} />
+            {/* 第二行：三模式 + 按模式条件出现的右侧按钮 */}
+            <div className="adl-tool-navigator__context adl-tool-navigator__context--secondary">
+              <div className="adl-tool-navigator__context-group adl-tool-navigator__context-group--actions">
+                <ModeButton
+                  mode="tree"
+                  current={navigatorMode}
+                  onSelect={setNavigatorMode}
+                  icon={<IconFolder size={14} decorative />}
+                  label={t.pluginModeTree}
+                />
+                <ModeButton
+                  mode="list"
+                  current={navigatorMode}
+                  onSelect={setNavigatorMode}
+                  icon={<IconLayoutList size={14} decorative />}
+                  label={t.pluginModeList}
+                />
+                <ModeButton
+                  mode="search"
+                  current={navigatorMode}
+                  onSelect={setNavigatorMode}
+                  icon={<IconSearch size={14} decorative />}
+                  label={t.pluginModeSearch}
+                />
+              </div>
+              <div className="adl-tool-navigator__context-group adl-tool-navigator__context-group--utility">
+                {navigatorMode === 'tree' ? (
+                  <TooltipSimple content={t.pluginImport} placement="top">
+                    <button
+                      type="button"
+                      className="adl-tool-context__iconbtn adl-tool-navigator__context-btn"
+                      aria-label={t.pluginImport}
+                      title={isTauri ? t.pluginImport : t.pluginEmptyBrowser}
+                      disabled={!isTauri}
+                      onClick={() => void handleImport()}
+                    >
+                      <IconPlus size={14} decorative />
+                    </button>
+                  </TooltipSimple>
+                ) : null}
+                {navigatorMode === 'tree' || navigatorMode === 'list' ? (
+                  <TooltipSimple content={t.pluginNewCategory} placement="top">
+                    <button
+                      type="button"
+                      className="adl-tool-context__iconbtn adl-tool-navigator__context-btn"
+                      aria-label={t.pluginNewCategory}
+                      disabled
+                    >
+                      <IconNewFolderBrowser size={14} decorative />
+                    </button>
+                  </TooltipSimple>
+                ) : null}
+              </div>
+            </div>
+
+            {/* 下方区域随模式即时替换（内容特化由票 10/12/13 补齐）： */}
+            <div className="adl-tool-navigator__content" data-mode={navigatorMode}>
+              {error ? <p className="adl-empty-hint">{error}</p> : null}
+              {loading && plugins.length === 0 ? (
+                <LoadingRow variant="center" message={t.pluginLoading} />
+              ) : plugins.length === 0 ? (
+                <div className="adl-multitree__empty">
+                  <p className="adl-empty-hint">
+                    {navigatorMode === 'search'
+                      ? t.pluginModeSearch
+                      : isTauri
+                        ? t.pluginEmpty
+                        : t.pluginEmptyBrowser}
+                  </p>
+                </div>
+              ) : navigatorMode === 'search' ? (
+                <div>
+                  <label className="adl-tool-search adl-tool-search--navigator">
+                    <IconSearch size={12} decorative />
+                    <input
+                      type="search"
+                      placeholder={t.pluginModeSearch}
+                      aria-label={t.pluginModeSearch}
+                    />
+                  </label>
+                </div>
+              ) : (
+                <ul style={{ listStyle: 'none', margin: 0, padding: '8px 12px' }}>
+                  {plugins.map((plugin) => (
+                    <PluginRow
+                      key={plugin.id}
+                      plugin={plugin}
+                      selected={plugin.id === selectedId}
+                      onSelect={() => setSelectedId(plugin.id)}
+                    />
+                  ))}
+                </ul>
+              )}
+            </div>
+          </aside>
         ) : null}
 
-        {selected ? (
-          <PluginDetail
-            plugin={selected}
-            busy={busy}
-            onEnable={() => requestEnable(selected)}
-            onToggleCapability={(capability) => handleToggleCapability(selected, capability)}
-          />
-        ) : null}
+        {/* 主区常驻：折叠导航列后，详情与沙箱仍在（sandbox 仅在插件 tab 激活时挂载）。 */}
+        <div className="adl-tool-primary adl-tool-primary--scrollable">
+          {sandboxUrl && selected ? (
+            <PluginSandbox key={selected.id} plugin={selected} url={sandboxUrl} />
+          ) : null}
+
+          {selected ? (
+            <PluginDetail
+              plugin={selected}
+              busy={busy}
+              onEnable={() => requestEnable(selected)}
+              onToggleCapability={(capability) => handleToggleCapability(selected, capability)}
+            />
+          ) : null}
+        </div>
       </div>
+
+      {moreMenuPos ? (
+        <ContextMenu
+          items={moreMenuItems}
+          position={moreMenuPos}
+          onClose={() => setMoreMenuPos(null)}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={consent !== null}
@@ -233,6 +392,36 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
         onCancel={() => setConsent(null)}
       />
     </div>
+  );
+}
+
+/** 导航模式按钮：明确的当前态（aria-pressed + is-active），指针与键盘均可操作。 */
+function ModeButton({
+  mode,
+  current,
+  onSelect,
+  icon,
+  label,
+}: {
+  mode: PluginsNavigatorMode;
+  current: PluginsNavigatorMode;
+  onSelect: (mode: PluginsNavigatorMode) => void;
+  icon: React.ReactNode;
+  label: string;
+}) {
+  const active = current === mode;
+  return (
+    <TooltipSimple content={label} placement="top">
+      <button
+        type="button"
+        className={`adl-tool-context__iconbtn adl-tool-navigator__context-btn${active ? ' is-active' : ''}`}
+        onClick={() => onSelect(mode)}
+        aria-label={label}
+        aria-pressed={active ? 'true' : 'false'}
+      >
+        {icon}
+      </button>
+    </TooltipSimple>
   );
 }
 

@@ -26,4 +26,13 @@ export const pluginsEn = {
   pluginUnavailableNotSupportedInBrowser:
     'Browser mode cannot inject into pages; use the desktop app for this capability.',
   pluginUnavailableGeneric: 'This capability is not supported in the current environment.',
+  pluginExpandAll: 'Expand all',
+  pluginMoreActions: 'More actions',
+  pluginOpenDir: 'Open plugin folder',
+  pluginDevDoc: 'Plugin developer docs',
+  pluginAbout: 'About the plugin system',
+  pluginModeTree: 'Plugin folders',
+  pluginModeList: 'Plugin list',
+  pluginModeSearch: 'Search plugins',
+  pluginNewCategory: 'New category',
 } as const;

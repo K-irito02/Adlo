@@ -22,4 +22,13 @@ export const pluginsZh = {
   pluginCapabilityUnavailableReason: '本环境不可用（{reason}）',
   pluginUnavailableNotSupportedInBrowser: '浏览器模式不支持网页注入，请在桌面端使用',
   pluginUnavailableGeneric: '当前环境不支持该能力',
+  pluginExpandAll: '全部展开',
+  pluginMoreActions: '更多操作',
+  pluginOpenDir: '打开插件目录',
+  pluginDevDoc: '插件开发文档',
+  pluginAbout: '关于插件系统',
+  pluginModeTree: '插件目录',
+  pluginModeList: '插件列表',
+  pluginModeSearch: '搜索插件',
+  pluginNewCategory: '新建分类',
 } as const;

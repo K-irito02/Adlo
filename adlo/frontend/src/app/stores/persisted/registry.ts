@@ -87,6 +87,7 @@ import type {
   ToolId,
   FilesNavigatorMode,
   ChangesNavigatorMode,
+  PluginsNavigatorMode,
   FilesSearchViewMode,
   FilesSearchScope,
   TerminalProfile,
@@ -553,6 +554,13 @@ export const registry = {
     fallback: 'tree',
     scope: 'global',
     read: readStringEnum<FilesNavigatorMode>(['tree', 'search', 'outline'] as const),
+  }),
+  'adl:plugins.navigatorMode': defineEntry<PluginsNavigatorMode>({
+    key: 'adl:plugins.navigatorMode',
+    field: 'pluginsNavigatorMode',
+    fallback: 'tree',
+    scope: 'global',
+    read: readStringEnum<PluginsNavigatorMode>(['tree', 'list', 'search'] as const),
   }),
   'adl:changes.navigatorMode': defineEntry<ChangesNavigatorMode>({
     key: 'adl:changes.navigatorMode',
