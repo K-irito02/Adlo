@@ -283,3 +283,51 @@ async fn stopping_without_consent_is_rejected() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"]["code"], json!("APPROVAL_REQUIRED"));
 }
+
+async fn send_raw(
+    state: adl_server::ServerState,
+    uri: &str,
+) -> (StatusCode, Option<String>, String) {
+    let req = Request::builder().method(Method::GET).uri(uri).body(Body::empty()).unwrap();
+    let resp = app_router(state.clone()).with_state(state).oneshot(req).await.unwrap();
+    let status = resp.status();
+    let content_type = resp
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(ToString::to_string);
+    let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+    (status, content_type, String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn write_plugin_asset(root: &std::path::Path) {
+    let dir = root.join("plugins/dev.example.demo/panel");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("index.html"), "<html>panel</html>").unwrap();
+}
+
+#[tokio::test]
+async fn serves_plugin_assets_with_content_type() {
+    let state = state().await;
+    write_plugin_asset(&state.data_dir);
+
+    let (status, content_type, body) =
+        send_raw(state, "/plugin-asset?id=dev.example.demo&path=panel/index.html").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(content_type.as_deref(), Some("text/html; charset=utf-8"));
+    assert_eq!(body, "<html>panel</html>");
+}
+
+#[tokio::test]
+async fn rejects_plugin_asset_traversal() {
+    let state = state().await;
+    write_plugin_asset(&state.data_dir);
+    std::fs::write(state.data_dir.join("secret.txt"), "secret").unwrap();
+
+    let (status, _, body) =
+        send_raw(state, "/plugin-asset?id=dev.example.demo&path=../secret.txt").await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.contains("INVALID_INPUT") || body.contains("SECURITY"), "{body}");
+}

@@ -148,6 +148,8 @@ pub struct InstalledPlugin {
     pub capabilities: Vec<CapabilityId>,
     /// 清单声明的网页注入 origin 范围（来自 `browser.contentScript.matches`）。
     pub origins: Vec<String>,
+    /// 面板入口页（相对副本目录）；无面板 UI 的插件为 `None`。
+    pub panel_entry: Option<String>,
     pub install_dir: PathBuf,
     /// 导入时的源目录，供界面展示与排查；运行期不读它。
     pub source_dir: PathBuf,
@@ -606,6 +608,7 @@ mod tests {
         assert_eq!(plugin.status, PluginStatus::Disabled);
         assert!(!plugin.consented);
         assert!(plugin.grants.is_empty());
+        assert_eq!(plugin.panel_entry.as_deref(), Some("panel/index.html"));
         assert!(plugin.install_dir.join("panel/index.html").exists());
         assert!(fixture.source.join("panel/index.html").exists(), "源目录不得被改动");
         assert_eq!(registry.list().unwrap().len(), 1);

@@ -1339,6 +1339,8 @@ export function createHttpBridge({
         call<PluginSummary>(baseUrl, '/plugin/consent', POST({ id, grants })),
       setGrants: (id: string, grants: string[]) =>
         call<PluginSummary>(baseUrl, '/plugin/grants', POST({ id, grants })),
+      panelUrl: (pluginId: string, entry: string) =>
+        `${baseUrl}/plugin-asset?id=${encodeURIComponent(pluginId)}&path=${encodeURIComponent(entry)}`,
     },
 
     // ── GitHub / CI domain (token is write-only — set/clear/has only).

@@ -79,6 +79,9 @@ fn main() {
     };
 
     builder
+        .register_uri_scheme_protocol("plugin", |context, request| {
+            commands::plugin_assets::serve(context.app_handle(), request)
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())

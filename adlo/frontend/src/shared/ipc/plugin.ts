@@ -23,6 +23,8 @@ export interface PluginSummary {
   capabilities: string[];
   /** 清单声明的网页注入 origin 范围。 */
   origins: string[];
+  /** 面板入口页（相对副本目录）；无面板 UI 时为 `null`。 */
+  panelEntry: string | null;
   installedAt: string;
 }
 
@@ -71,4 +73,14 @@ export interface PluginBridge {
    * @see httpBridge.ts → plugin.setGrants
    */
   setGrants(id: string, grants: string[]): Promise<IpcResult<PluginSummary>>;
+
+  /**
+   * 面板入口的绝对 URL（同步返回，不发起请求）。
+   *
+   * 桌面端由 `plugin://` 协议提供，浏览器模式由 ad-server `/plugin-asset` 提供；
+   * 该文档只允许加载在 `sandbox="allow-scripts"` 的 iframe 中（opaque origin）。
+   * @see tauri-bridge/index.ts → plugin.panelUrl（`http://plugin.localhost`）
+   * @see preview-bridge/index.ts → plugin.panelUrl（委托 http）
+   */
+  panelUrl(pluginId: string, entry: string): string;
 }

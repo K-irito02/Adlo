@@ -265,11 +265,15 @@ export async function setupPreviewBridge(): Promise<void> {
     ),
     // 登记表由 ad-server 提供；`preferHttpWhenReachable` 在探测不到服务时改用
     // mock（空表 + import NOT_SUPPORTED）。
-    plugin: preferHttpWhenReachable<PluginBridge>(
-      adlServerBaseUrl,
-      http.plugin,
-      mockDigitalLifeBridge.plugin,
-    ),
+    plugin: {
+      ...preferHttpWhenReachable<PluginBridge>(
+        adlServerBaseUrl,
+        http.plugin,
+        mockDigitalLifeBridge.plugin,
+      ),
+      // 同步方法必须显式委托 http，不能落在 preferHttp 的 mock-first 分支。
+      panelUrl: http.plugin.panelUrl,
+    },
     reference: preferHttpWhenReachable<ReferenceBridge>(
       adlServerBaseUrl,
       http.reference,

@@ -8,7 +8,7 @@
 | 端 | 后端实现 | 说明 |
 | --- | --- | --- |
 | Tauri 桌面 | ad-server `GET /plugin/list`、`POST /plugin/import` | 业务域与浏览器模式共用同一组路由；目录选择走 `workspace.pickDirectory`（Tauri invoke） |
-| 浏览器模式（ad-server 可达） | `GET /plugin/list` | 只读查看登记表；导入入口禁用（目录选择与副本复制都依赖桌面壳） |
+| 浏览器模式（ad-server 可达） | `GET /plugin/list` + `GET /plugin-asset` | 只读查看登记表与面板资源；导入入口禁用（目录选择与副本复制都依赖桌面壳） |
 | 浏览器预览（ad-server 不可达） | `mock/mock-plugin.ts` | 列表为空，导入返回 `NOT_SUPPORTED`，不伪造已安装插件 |
 
 插件文件落在宿主数据根：登记表 `<root>/plugins.db`，副本 `<root>/plugins/<插件标识>/`。
@@ -28,6 +28,21 @@
 | `.adl-empty-hint` | 空态/错误提示文本 |
 | `.adl-confirm-overlay` | 授权确认弹窗遮罩（复用通用确认弹窗） |
 | `.adl-confirm-dialog` | 授权确认弹窗主体，`role="dialog"` |
+| `iframe[title=插件名]` | 插件面板沙箱：`sandbox="allow-scripts"`，opaque origin |
+
+## 面板沙箱与消息总线
+
+| 项 | 约定 |
+| --- | --- |
+| 桌面资源 | `plugin://` 协议（Windows 映射为 `http://plugin.localhost/<id>/<path>`），CSP `frame-src http:` 已覆盖 |
+| 浏览器资源 | `GET /plugin-asset?id=<插件标识>&path=<相对路径>` |
+| iframe | `sandbox="allow-scripts"`（不带 `allow-same-origin`）→ opaque origin，读不到宿主 Cookie/localStorage/全局对象 |
+| 挂载时机 | 只在插件 tab 激活 + 选中 `enabled/stopped` 插件时挂载；切走即卸载销毁 |
+| 消息总线 | 插件 `postMessage` → 宿主校验 `event.source` 与 `event.origin === "null"` → 按方法所需能力查授权 → 回复 |
+
+当前总线方法：`host.info`（无需授权）、`plugin.storage.get|set`（需 `plugin.storage`）、
+`browser.inject`（需 `browser.contentScript`）。后两者在能力落地前返回 `NOT_SUPPORTED`，
+但**授权判定先于实现**：未授权时一律 `PLUGIN_CAPABILITY_DENIED`。
 
 ## 交互
 

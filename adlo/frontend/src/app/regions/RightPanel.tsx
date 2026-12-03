@@ -132,7 +132,7 @@ const ActiveToolPanel = React.memo(function ActiveToolPanel({
       </div>
       <div hidden={activeTool !== 'plugins'} style={{ height: '100%', minHeight: 0 }}>
         <Suspense fallback={<PanelSkeleton />}>
-          <PluginsPanel />
+          <PluginsPanel active={activeTool === 'plugins'} />
         </Suspense>
       </div>
       <div hidden={activeTool !== 'settings'} style={{ height: '100%', minHeight: 0 }}>

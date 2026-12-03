@@ -65,6 +65,7 @@ impl TryFrom<RawRow> for InstalledPlugin {
         let manifest = parse_manifest_json(&id, &raw.manifest_json)?;
         let capabilities = declared_capabilities(&id, &manifest)?;
         let origins = declared_origins(&manifest);
+        let panel_entry = declared_panel_entry(&manifest);
         Ok(Self {
             id,
             name: raw.name,
@@ -75,6 +76,7 @@ impl TryFrom<RawRow> for InstalledPlugin {
             grants,
             capabilities,
             origins,
+            panel_entry,
             install_dir: PathBuf::from(raw.install_dir),
             source_dir: PathBuf::from(raw.source_dir),
             installed_at: raw.installed_at,
@@ -104,6 +106,15 @@ fn parse_grants(id: &PluginId, raw: &str) -> Result<Vec<CapabilityId>, AppError>
 fn parse_manifest_json(id: &PluginId, manifest_json: &str) -> Result<serde_json::Value, AppError> {
     serde_json::from_str(manifest_json)
         .map_err(|error| AppError::Storage(format!("插件 {id} 的清单原文无法解析：{error}")))
+}
+
+/// 从落库的清单原文里取面板入口（安装时已校验路径形状）。
+fn declared_panel_entry(value: &serde_json::Value) -> Option<String> {
+    value
+        .get("entry")
+        .and_then(|entry| entry.get("panel"))
+        .and_then(serde_json::Value::as_str)
+        .map(ToString::to_string)
 }
 
 /// 从落库的清单原文里取网页注入的 origin 范围（安装时已校验格式）。

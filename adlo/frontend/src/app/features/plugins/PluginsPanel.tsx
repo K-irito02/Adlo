@@ -7,6 +7,7 @@ import { TooltipSimple } from '@components/Tooltip';
 import { useTCopy } from '@i18n/useTCopy';
 import { useAppStore } from '@stores/slicedStore';
 import type { PluginSummary } from '@shared/ipc/plugin';
+import { PluginSandbox } from './PluginSandbox';
 
 type ConsentMode = 'enable' | 'grant';
 
@@ -21,7 +22,7 @@ interface ConsentState {
  * 完整的导航区、目录/列表/搜索三模式与摘要卡片由票 09–17 重写；这里保持最小实现，
  * 只验证 IPC 接线、同意流程与逐项撤销在双端的行为。
  */
-export function PluginsPanel() {
+export function PluginsPanel({ active = true }: { active?: boolean }) {
   const { t } = useTCopy();
   const plugins = useAppStore(useShallow((s) => s.plugins));
   const loading = useAppStore((s) => s.pluginsLoading);
@@ -42,6 +43,12 @@ export function PluginsPanel() {
   }, [refreshPlugins]);
 
   const selected = plugins.find((plugin) => plugin.id === selectedId) ?? null;
+  // 决策 J：只在插件 tab 激活、选中已启用/停止且声明了面板入口时挂载沙箱；
+  // 切走标签即卸载 iframe，沙箱与其监听器一并销毁。
+  const sandboxUrl =
+    active && selected && selected.status !== 'disabled' && selected.panelEntry
+      ? window.digitalLife.plugin.panelUrl(selected.id, selected.panelEntry)
+      : null;
 
   const handleRefresh = React.useCallback(() => {
     setError(null);
@@ -175,6 +182,8 @@ export function PluginsPanel() {
             ))}
           </ul>
         )}
+
+        {sandboxUrl && selected ? <PluginSandbox plugin={selected} url={sandboxUrl} /> : null}
 
         {selected ? (
           <PluginDetail

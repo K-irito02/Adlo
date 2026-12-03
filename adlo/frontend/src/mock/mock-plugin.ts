@@ -16,6 +16,8 @@ export const mockPlugin: PluginBridge = {
   setStatus: async () => notSupported(),
   recordConsent: async () => notSupported(),
   setGrants: async () => notSupported(),
+  // 没有任何可加载的沙箱文档：返回空串，界面据此不挂载 iframe。
+  panelUrl: () => '',
 };
 
 function notSupported() {

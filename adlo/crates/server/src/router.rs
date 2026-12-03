@@ -42,6 +42,7 @@ pub fn app_router(_state: ServerState) -> Router<ServerState> {
         // Plugin domain（APS 内核；桌面与浏览器模式共用同一登记表）
         .route("/plugin/list", get(handlers::plugin::list))
         .route("/plugin/import", post(handlers::plugin::import))
+        .route("/plugin-asset", get(handlers::plugin::asset))
         .route("/plugin/status", post(handlers::plugin::set_status))
         .route("/plugin/consent", post(handlers::plugin::record_consent))
         .route("/plugin/grants", post(handlers::plugin::set_grants))

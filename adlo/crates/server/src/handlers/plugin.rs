@@ -6,13 +6,14 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Query, State};
+use axum::http::header;
 use axum::response::IntoResponse;
 
 use crate::ServerState;
 use crate::ipc;
 use adl_errors::AppError;
-use adl_plugin::{CapabilityId, InstalledPlugin, PluginRegistry, PluginStatus};
+use adl_plugin::{CapabilityId, InstalledPlugin, PluginRegistry, PluginStatus, read_plugin_asset};
 
 /// 面板需要的插件摘要；字段与 `shared/ipc/plugin.ts` 的 `PluginSummary` 对齐。
 #[derive(Debug, serde::Serialize)]
@@ -27,6 +28,7 @@ struct PluginSummary {
     grants: Vec<String>,
     capabilities: Vec<String>,
     origins: Vec<String>,
+    panel_entry: Option<String>,
     installed_at: String,
 }
 
@@ -63,6 +65,7 @@ fn summarize(plugin: InstalledPlugin) -> PluginSummary {
         grants: plugin.grants.iter().map(|id| id.as_str().to_string()).collect(),
         capabilities: plugin.capabilities.iter().map(|id| id.as_str().to_string()).collect(),
         origins: plugin.origins,
+        panel_entry: plugin.panel_entry,
         installed_at: plugin.installed_at,
     }
 }
@@ -185,4 +188,32 @@ pub async fn set_grants(
     })
     .await;
     ipc::to_response(result)
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetQuery {
+    id: String,
+    path: String,
+}
+
+/// `GET /plugin-asset?id=…&path=…`：读取插件面板的静态资源。
+///
+/// 桌面端走 `plugin://` 协议，浏览器模式走这里；两端的路径判定都在内核
+/// `read_plugin_asset` 里（当前实现会拒绝越界路径、符号链接与超过 8 MB 的文件）。
+pub async fn asset(
+    State(state): State<ServerState>,
+    Query(query): Query<AssetQuery>,
+) -> axum::response::Response {
+    let plugins_dir = state.storage.paths().root.join("plugins");
+    let result =
+        run_blocking(move || read_plugin_asset(&plugins_dir, &query.id, &query.path)).await;
+    match result {
+        Ok(asset) => (
+            [(header::CONTENT_TYPE, asset.content_type), (header::CACHE_CONTROL, "no-cache")],
+            asset.bytes,
+        )
+            .into_response(),
+        Err(error) => ipc::to_response(Err(error)).into_response(),
+    }
 }

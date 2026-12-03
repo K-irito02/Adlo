@@ -8,12 +8,14 @@
 //! 字段只做校验、不执行；能力需显式声明，授权按插件身份记账，本 crate 只接受
 //! 清单里声明过的能力。
 
+mod assets;
 mod copy;
 mod domain;
 mod ids;
 mod manifest;
 mod registry;
 
+pub use assets::*;
 pub use domain::*;
 pub use ids::*;
 pub use manifest::*;

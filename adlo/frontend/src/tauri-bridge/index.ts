@@ -54,6 +54,17 @@ export function createTauriBridge(baseUrl?: string): DigitalLifeBridge {
     // (OS file-manager reveal), `workspace.openInDefaultApp` (OS default player) and
     // `workspace.onFileChanged` (a Tauri channel subscription) are Tauri shell
     // capabilities with NO ad-server HTTP route.
+    // 插件面板入口由 `plugin://` 协议提供（Windows → `http://plugin.localhost`），
+    // 其余插件业务仍走 ad-server HTTP。
+    plugin: {
+      ...http.plugin,
+      panelUrl: (pluginId: string, entry: string) =>
+        `http://plugin.localhost/${encodeURIComponent(pluginId)}/${entry
+          .split('/')
+          .map(encodeURIComponent)
+          .join('/')}`,
+    },
+
     workspace: {
       ...http.workspace,
       pickDirectory: tauriWorkspace.pickDirectory,

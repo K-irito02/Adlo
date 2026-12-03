@@ -17,6 +17,7 @@ function pluginFixture(overrides: Partial<PluginSummary> = {}): PluginSummary {
     grants: [],
     capabilities: ['panel.ui', 'plugin.storage'],
     origins: ['http://localhost:5173/*'],
+    panelEntry: 'panel/index.html',
     installedAt: '2026-12-03T00:00:00Z',
     ...overrides,
   };
@@ -43,6 +44,7 @@ function stubBridge(plugins: PluginSummary[]): BridgeCalls {
       setStatus: calls.setStatus,
       recordConsent: calls.recordConsent,
       setGrants: calls.setGrants,
+      panelUrl: vi.fn((id: string, entry: string) => `plugin://${id}/${entry}`),
     },
     workspace: { pickDirectory: vi.fn(async () => ({ ok: true, data: undefined })) },
   };
@@ -138,5 +140,31 @@ describe('PluginsPanel', () => {
     await waitFor(() =>
       expect(calls.setGrants).toHaveBeenCalledWith('dev.example.demo', ['panel.ui']),
     );
+  });
+
+  it('mounts the sandbox only while the panel is active', async () => {
+    stubBridge([
+      pluginFixture({
+        consented: true,
+        status: 'enabled',
+        grants: ['panel.ui'],
+        panelEntry: 'panel/index.html',
+      }),
+    ]);
+
+    const { rerender } = render(
+      <TCopyProvider t={zhCN} locale="zh-CN">
+        <PluginsPanel active />
+      </TCopyProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    expect(screen.getByTitle('演示插件')).toBeInTheDocument();
+
+    rerender(
+      <TCopyProvider t={zhCN} locale="zh-CN">
+        <PluginsPanel active={false} />
+      </TCopyProvider>,
+    );
+    expect(screen.queryByTitle('演示插件')).not.toBeInTheDocument();
   });
 });
