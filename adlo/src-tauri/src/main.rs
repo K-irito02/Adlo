@@ -148,6 +148,18 @@ fn main() {
             // 只对真实可渲染页面发（跳过初始 about:blank，否则会在真实页面加载前就揭示）。
             // `file` 也必须发：本地文件没有 page-ready 时只能等兜底定时器揭示，
             // 表现为"打开本地文件明显变慢"。
+            // 插件内容脚本：只在真实 http(s) 页面上按 origin 注入；判定在 ad-server
+            // 内核里做（未启用 / 未授权 / origin 不命中都不执行任何代码）。
+            if matches!(payload.url().scheme(), "http" | "https") {
+                if let Some(tab_id) = webview.label().strip_prefix("adl-browser-view-") {
+                    commands::plugin_content::inject_for_page(
+                        webview.app_handle().clone(),
+                        webview.label().to_string(),
+                        tab_id.to_string(),
+                        payload.url().to_string(),
+                    );
+                }
+            }
             if matches!(payload.url().scheme(), "http" | "https" | "file") {
                 if let Some(tab_id) = webview.label().strip_prefix("adl-browser-view-") {
                     let _ = webview.app_handle().emit(
@@ -195,6 +207,7 @@ fn main() {
             commands::platform::workspace_reveal_in_file_manager,
             commands::platform::workspace_open_in_default_app,
             commands::media_session::media_session_update,
+            commands::plugin_content::plugin_inject_content,
             commands::media_session::media_session_clear,
             commands::browser::browser_create_for_tab,
             commands::browser::browser_activate_tab,

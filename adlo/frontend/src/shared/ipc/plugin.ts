@@ -29,6 +29,20 @@ export interface PluginSummary {
 }
 
 /**
+ * 内容脚本的一次注入结果。
+ *
+ * `injected` 是实际执行了脚本的插件标识（自动注入时可能包含多个插件）；
+ * `skipped` 给出未注入的插件与原因（`NOT_ENABLED` / `NOT_GRANTED` /
+ * `ORIGIN_MISMATCH` / `SCRIPT_UNREADABLE`）。
+ */
+export interface InjectionReport {
+  tabId: string;
+  url: string;
+  injected: string[];
+  skipped: { id: string; reason: string }[];
+}
+
+/**
  * 插件域桥接。
  *
  * 业务逻辑在 `adl-plugin` 内核里，桌面与浏览器模式都经 ad-server 的 `/plugin/*`
@@ -96,6 +110,15 @@ export interface PluginBridge {
    * @see httpBridge.ts → plugin.deleteStorage
    */
   deleteStorage(id: string, key: string): Promise<IpcResult<boolean>>;
+
+  /**
+   * 把该插件声明的内容脚本注入指定浏览器标签页，返回可观测结果。
+   *
+   * 判定（启用 / 授权 / origin）在 ad-server 内核里完成；浏览器模式没有等价的
+   * DOM 注入能力，直接返回 `NOT_SUPPORTED`，不伪造注入。
+   * @see tauri-bridge/index.ts → plugin.injectContent（Tauri invoke）
+   */
+  injectContent(pluginId: string, tabId: string): Promise<IpcResult<InjectionReport>>;
 
   /**
    * 面板入口的绝对 URL（同步返回，不发起请求）。

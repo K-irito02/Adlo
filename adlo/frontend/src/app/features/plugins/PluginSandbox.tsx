@@ -1,5 +1,7 @@
 import React from 'react';
 import type { PluginSummary } from '@shared/ipc/plugin';
+import { useAppStore } from '@stores/slicedStore';
+import type { PluginBusHost } from '@shared/ipc/plugin-bus';
 import { handlePluginBusRequest } from '@shared/ipc/plugin-bus';
 
 interface PluginSandboxProps {
@@ -28,15 +30,24 @@ export function PluginSandbox({ plugin, url }: PluginSandboxProps) {
         return;
       }
       const context = { pluginId: plugin.id, version: plugin.version, grants: plugin.grants };
-      void handlePluginBusRequest(context, event.data, window.digitalLife.plugin).then(
-        (response) => {
-          // 异步返回时插件可能已切换/卸载：丢弃，避免把旧请求的应答投给新文档。
-          if (!response || cancelled) {
-            return;
-          }
-          frame.contentWindow?.postMessage(response, '*');
-        },
-      );
+      // 注入目标取「当前活动浏览器标签」：插件不知道标签 id，也不该由它指定。
+      const host: PluginBusHost = {
+        readStorage: (id, key) => window.digitalLife.plugin.readStorage(id, key),
+        writeStorage: (id, key, value) => window.digitalLife.plugin.writeStorage(id, key, value),
+        deleteStorage: (id, key) => window.digitalLife.plugin.deleteStorage(id, key),
+        injectContent: (id) =>
+          window.digitalLife.plugin.injectContent(
+            id,
+            useAppStore.getState().browserActiveTabId ?? '',
+          ),
+      };
+      void handlePluginBusRequest(context, event.data, host).then((response) => {
+        // 异步返回时插件可能已切换/卸载：丢弃，避免把旧请求的应答投给新文档。
+        if (!response || cancelled) {
+          return;
+        }
+        frame.contentWindow?.postMessage(response, '*');
+      });
     };
 
     window.addEventListener('message', handleMessage);

@@ -1345,6 +1345,14 @@ export function createHttpBridge({
         call<void>(baseUrl, '/plugin/storage/set', POST({ id, key, value })),
       deleteStorage: (id: string, key: string) =>
         call<boolean>(baseUrl, '/plugin/storage/delete', POST({ id, key })),
+      // 浏览器模式没有 WebView 注入通道：明确回 NOT_SUPPORTED，不假装成功。
+      injectContent: async () => ({
+        ok: false,
+        error: {
+          code: 'NOT_SUPPORTED',
+          message: '浏览器模式不支持内容脚本注入，请在桌面端使用该能力',
+        },
+      }),
       panelUrl: (pluginId: string, entry: string) =>
         `${baseUrl}/plugin-asset?id=${encodeURIComponent(pluginId)}&path=${encodeURIComponent(entry)}`,
     },

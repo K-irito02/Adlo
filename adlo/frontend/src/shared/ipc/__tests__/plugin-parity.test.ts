@@ -133,4 +133,15 @@ describe('plugin bridge parity', () => {
       { route: 'storage/delete', body: JSON.stringify({ id: 'dev.example.demo', key: 'theme' }) },
     ]);
   });
+  it('http injection is explicitly unsupported in browser mode', async () => {
+    const result = await createHttpBridge({ baseUrl: BASE_URL }).plugin.injectContent(
+      'dev.example.demo',
+      'tab-1',
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe('NOT_SUPPORTED');
+    }
+  });
 });

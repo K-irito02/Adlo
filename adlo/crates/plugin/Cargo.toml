@@ -19,6 +19,7 @@ serde_json.workspace = true
 r2d2.workspace = true
 r2d2_sqlite.workspace = true
 tracing.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

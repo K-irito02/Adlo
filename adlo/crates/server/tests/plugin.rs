@@ -68,11 +68,33 @@ fn write_plugin_dir_with(id: &str, version: &str, capabilities: &str) -> std::pa
     dir
 }
 
-/// 导入 → 同意 → 启用，返回启用后的摘要响应体。
+/// 带内容脚本声明的插件目录：`<id>` 可被 `content.js` 里的标记串识别。
+fn write_content_plugin_dir(id: &str, matches: &str, extra_caps: &str) -> std::path::PathBuf {
+    let capabilities = format!(
+        r#"{{ "id": "panel.ui" }}, {{ "id": "browser.contentScript", "matches": {matches}, "js": "content.js", "css": "content.css" }}{extra_caps}"#
+    );
+    let dir = write_plugin_dir_with(id, "1.0.0", &capabilities);
+    std::fs::write(dir.join("content.js"), format!("document.body.dataset.adloPlugin = '{id}';"))
+        .unwrap();
+    std::fs::write(dir.join("content.css"), "body{outline:1px solid red;}").unwrap();
+    dir
+}
+
+/// 导入 → 同意（默认面板 + 存储）→ 启用，返回启用后的摘要响应体。
 async fn install_ready(
     state: adl_server::ServerState,
     id: &str,
     source: &std::path::Path,
+) -> Value {
+    install_ready_with(state, id, source, &["panel.ui", "plugin.storage"]).await
+}
+
+/// 指定授权集合的导入 → 同意 → 启用。
+async fn install_ready_with(
+    state: adl_server::ServerState,
+    id: &str,
+    source: &std::path::Path,
+    grants: &[&str],
 ) -> Value {
     let (status, body) = send(
         state.clone(),
@@ -87,7 +109,7 @@ async fn install_ready(
         state.clone(),
         Method::POST,
         "/plugin/consent",
-        Some(json!({ "id": id, "grants": ["panel.ui", "plugin.storage"] })),
+        Some(json!({ "id": id, "grants": grants })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -497,6 +519,155 @@ async fn storage_rejects_write_over_quota() {
 async fn storage_rejects_unknown_plugin() {
     let state = state().await;
     let (status, body) = storage_set(state, "dev.example.missing", "k", "v").await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], json!("NOT_FOUND"));
+}
+
+#[tokio::test]
+async fn content_scripts_are_scoped_to_the_declared_origin() {
+    let state = state().await;
+    let source = write_content_plugin_dir("dev.example.demo", r#"["https://example.com/*"]"#, "");
+    install_ready_with(
+        state.clone(),
+        "dev.example.demo",
+        &source,
+        &["panel.ui", "browser.contentScript"],
+    )
+    .await;
+
+    let (status, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/content-scripts",
+        Some(json!({ "url": "https://example.com/page" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let plugin = &body["data"]["plugins"][0];
+    assert_eq!(plugin["id"], json!("dev.example.demo"));
+    assert_eq!(plugin["injected"], json!(true));
+    assert_eq!(plugin["reason"], json!(null));
+    let evals = plugin["evals"].as_array().unwrap();
+    assert_eq!(evals.len(), 1);
+    let eval = evals[0].as_str().unwrap();
+    assert!(eval.contains("dataset.adloPlugin = 'dev.example.demo'"), "{eval}");
+    assert!(eval.contains("outline:1px solid red"), "{eval}");
+
+    // 未命中的 origin 完全不注入，并给出可读原因。
+    let (status, body) = send(
+        state,
+        Method::POST,
+        "/plugin/content-scripts",
+        Some(json!({ "url": "https://evil.test/page" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["plugins"][0]["injected"], json!(false));
+    assert_eq!(body["data"]["plugins"][0]["reason"], json!("ORIGIN_MISMATCH"));
+    assert_eq!(body["data"]["plugins"][0]["evals"], json!([]));
+}
+
+#[tokio::test]
+async fn content_scripts_require_the_grant() {
+    let state = state().await;
+    let source = write_content_plugin_dir("dev.example.demo", r#"["*://*/*"]"#, "");
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/import",
+        Some(json!({ "sourcePath": source.to_string_lossy() })),
+    )
+    .await;
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/consent",
+        Some(json!({ "id": "dev.example.demo", "grants": ["panel.ui"] })),
+    )
+    .await;
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/status",
+        Some(json!({ "id": "dev.example.demo", "status": "enabled" })),
+    )
+    .await;
+
+    let (status, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/content-scripts",
+        Some(json!({ "url": "https://example.com/" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["plugins"][0]["injected"], json!(false));
+    assert_eq!(body["data"]["plugins"][0]["reason"], json!("NOT_GRANTED"));
+    assert_eq!(body["data"]["plugins"][0]["evals"], json!([]));
+
+    // 单插件查询形态：只回该插件，且原因一致。
+    let (_, body) = send(
+        state,
+        Method::POST,
+        "/plugin/content-scripts",
+        Some(json!({ "id": "dev.example.demo", "url": "https://example.com/" })),
+    )
+    .await;
+    assert_eq!(body["data"]["plugins"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn content_scripts_stop_after_revoke() {
+    let state = state().await;
+    let source = write_content_plugin_dir("dev.example.demo", r#"["https://example.com/*"]"#, "");
+    install_ready_with(
+        state.clone(),
+        "dev.example.demo",
+        &source,
+        &["panel.ui", "browser.contentScript"],
+    )
+    .await;
+
+    let (_, before) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/content-scripts",
+        Some(json!({ "id": "dev.example.demo", "url": "https://example.com/" })),
+    )
+    .await;
+    assert_eq!(before["data"]["plugins"][0]["injected"], json!(true));
+
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/grants",
+        Some(json!({ "id": "dev.example.demo", "grants": ["panel.ui"] })),
+    )
+    .await;
+
+    let (_, after) = send(
+        state,
+        Method::POST,
+        "/plugin/content-scripts",
+        Some(json!({ "id": "dev.example.demo", "url": "https://example.com/" })),
+    )
+    .await;
+    assert_eq!(after["data"]["plugins"][0]["injected"], json!(false));
+    assert_eq!(after["data"]["plugins"][0]["reason"], json!("NOT_GRANTED"));
+    assert_eq!(after["data"]["plugins"][0]["evals"], json!([]));
+}
+
+#[tokio::test]
+async fn content_scripts_reject_unknown_plugin() {
+    let state = state().await;
+    let (status, body) = send(
+        state,
+        Method::POST,
+        "/plugin/content-scripts",
+        Some(json!({ "id": "dev.example.missing", "url": "https://example.com/" })),
+    )
+    .await;
 
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     assert_eq!(body["error"]["code"], json!("NOT_FOUND"));

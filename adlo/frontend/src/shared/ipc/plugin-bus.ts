@@ -11,6 +11,7 @@
  */
 
 import type { IpcResult } from '@adlo/kernel';
+import type { InjectionReport } from './plugin';
 
 export const PLUGIN_BUS_VERSION = 1;
 
@@ -29,6 +30,8 @@ export interface PluginBusHost {
   readStorage(pluginId: string, key: string): Promise<IpcResult<string | null>>;
   writeStorage(pluginId: string, key: string, value: string): Promise<IpcResult<void>>;
   deleteStorage(pluginId: string, key: string): Promise<IpcResult<boolean>>;
+  /** 把插件的声明式脚本注入当前活动标签页；浏览器模式回 `NOT_SUPPORTED`。 */
+  injectContent(pluginId: string): Promise<IpcResult<InjectionReport>>;
 }
 
 export interface PluginBusRequest {
@@ -209,8 +212,16 @@ export async function handlePluginBusRequest(
       );
     }
     case 'browser.inject':
-      // 授权已通过，但内容注入尚未在本阶段落地：明确回 NOT_SUPPORTED，不伪造结果。
-      return failure(id, 'NOT_SUPPORTED', '该能力尚未在当前宿主版本提供');
+      // 注入内容来自清单声明，插件不能在运行时传代码；返回注入结果或明确原因。
+      return forward(
+        id,
+        () => host.injectContent(context.pluginId),
+        (report) => ({
+          injected: report.injected,
+          skipped: report.skipped,
+          url: report.url,
+        }),
+      );
     default:
       return failure(id, 'PLUGIN_METHOD_UNKNOWN', `未知的插件方法 ${method}`);
   }

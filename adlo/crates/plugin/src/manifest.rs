@@ -268,6 +268,12 @@ fn validate_origin_pattern(pattern: &str) -> Result<(), AppError> {
     if pattern.contains('<') || pattern.contains('>') {
         return Err(invalid("包含非法字符"));
     }
+    let Some((scheme, _)) = pattern.split_once("://") else {
+        return Err(invalid("必须是 scheme://host/path 形式"));
+    };
+    if !matches!(scheme, "*" | "http" | "https") {
+        return Err(invalid("scheme 只支持 * / http / https"));
+    }
     Ok(())
 }
 
@@ -453,6 +459,20 @@ mod tests {
         );
         let error = Manifest::parse(&json).expect_err("越界脚本必须被拒绝");
         assert!(format!("{error}").contains(".."), "{error}");
+    }
+
+    #[test]
+    fn rejects_match_patterns_without_a_supported_scheme() {
+        for pattern in ["example.com/*", "ftp://example.com/*", "https:/example.com"] {
+            let body = manifest_text(
+                &format!(
+                    r#"{{ "id": "browser.contentScript", "matches": ["{pattern}"], "js": "content.js" }}"#
+                ),
+                "",
+            );
+            let error = Manifest::parse(&body).expect_err("非法匹配模式必须被拒绝");
+            assert!(format!("{error}").contains("matches"), "{pattern}: {error}");
+        }
     }
 
     #[test]

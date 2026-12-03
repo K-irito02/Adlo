@@ -13,7 +13,10 @@ use axum::response::IntoResponse;
 use crate::ServerState;
 use crate::ipc;
 use adl_errors::AppError;
-use adl_plugin::{CapabilityId, InstalledPlugin, PluginRegistry, PluginStatus, read_plugin_asset};
+use adl_plugin::{
+    CapabilityId, ContentScriptDecision, InstalledPlugin, PluginRegistry, PluginStatus,
+    read_plugin_asset, wrap_for_eval,
+};
 
 /// 面板需要的插件摘要；字段与 `shared/ipc/plugin.ts` 的 `PluginSummary` 对齐。
 #[derive(Debug, serde::Serialize)]
@@ -292,6 +295,67 @@ pub async fn storage_delete(
         let registry = registry(&state)?;
         let deleted = registry.storage_delete(&parsed.id, &parsed.key)?;
         Ok(serde_json::json!(deleted))
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentScriptBody {
+    url: String,
+    /// 只判定某个插件；缺省时判定全部已登记插件（宿主自动注入用）。
+    #[serde(default)]
+    id: Option<String>,
+}
+
+/// 单个插件的注入判定 → 宿主可直接消费的形状。
+///
+/// `evals` 是包好的 `eval` 字符串：注入策略与包装都在内核里，宿主只负责执行，
+/// 避免两端各写一份脚本拼接逻辑。
+fn content_script_wire(id: &str, decision: ContentScriptDecision) -> serde_json::Value {
+    match decision {
+        ContentScriptDecision::Inject(scripts) => serde_json::json!({
+            "id": id,
+            "injected": true,
+            "reason": serde_json::Value::Null,
+            "evals": scripts.iter().map(wrap_for_eval).collect::<Vec<_>>(),
+        }),
+        ContentScriptDecision::Skipped(reason) => serde_json::json!({
+            "id": id,
+            "injected": false,
+            "reason": reason.as_str(),
+            "evals": [],
+        }),
+    }
+}
+
+/// `POST /plugin/content-scripts`：按页面 URL 判定该注入哪些插件脚本。
+///
+/// 判定（启用 / 授权 / origin 匹配）全部在内核；未启用或未授权的插件返回
+/// `reason`，不会返回任何待执行脚本。
+pub async fn content_scripts(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: ContentScriptBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    if parsed.url.len() > 4096 {
+        return ipc::to_response(Err(AppError::InvalidInput("页面 URL 过长".to_string())));
+    }
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let decisions = match parsed.id.as_deref() {
+            Some(id) => vec![(id.to_string(), registry.content_scripts_for(id, &parsed.url)?)],
+            None => registry.content_scripts_for_all(&parsed.url)?,
+        };
+        let plugins: Vec<serde_json::Value> = decisions
+            .into_iter()
+            .map(|(id, decision)| content_script_wire(&id, decision))
+            .collect();
+        Ok(serde_json::json!({ "url": parsed.url, "plugins": plugins }))
     })
     .await;
     ipc::to_response(result)

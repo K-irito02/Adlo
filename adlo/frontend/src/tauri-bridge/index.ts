@@ -1,4 +1,5 @@
 import type { DigitalLifeBridge } from '../shared/ipc/digital-life';
+import type { InjectionReport } from '../shared/ipc/plugin';
 import type {
   StorageApplyResult,
   StorageBridge,
@@ -63,6 +64,9 @@ export function createTauriBridge(baseUrl?: string): DigitalLifeBridge {
           .split('/')
           .map(encodeURIComponent)
           .join('/')}`,
+      // 内容脚本注入是桌面独有的 WebView 能力：判定仍在 ad-server，壳只执行 eval。
+      injectContent: (pluginId: string, tabId: string) =>
+        invokeIpc<InjectionReport>('plugin_inject_content', { pluginId, tabId }),
     },
 
     workspace: {

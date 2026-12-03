@@ -425,6 +425,11 @@ impl PluginRegistry {
         Ok(())
     }
 
+    /// 插件副本根目录；宿主读资源时按 `plugins_dir + id` 重建路径，不信任落库绝对路径。
+    pub(crate) fn plugins_dir(&self) -> &Path {
+        &self.plugins_dir
+    }
+
     pub(crate) fn connection(
         &self,
     ) -> Result<r2d2::PooledConnection<SqliteConnectionManager>, AppError> {
