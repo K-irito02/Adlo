@@ -117,6 +117,11 @@ export {
   DEFAULT_PLUGIN_CATEGORY,
   createPluginCategorySlice,
 } from './slices/pluginCategorySlice';
+export {
+  type PluginCategoryMove,
+  type PluginCategoryMoveError,
+  applyPluginCategoryMove,
+} from './slices/pluginCategoryOrder';
 
 // Toast 切片（全局通知）
 export { type ToastSlice, createToastSlice } from './slices/toastSlice';

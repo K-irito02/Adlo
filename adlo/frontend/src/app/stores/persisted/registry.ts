@@ -590,6 +590,13 @@ export const registry = {
     scope: 'global',
     read: readBooleanRecord,
   }),
+  'adl:plugins.categoryOrder': defineEntry<Record<string, string[]>>({
+    key: 'adl:plugins.categoryOrder',
+    field: 'pluginCategoryOrder',
+    fallback: {},
+    scope: 'global',
+    read: readStringArrayRecord,
+  }),
   'adl:changes.navigatorMode': defineEntry<ChangesNavigatorMode>({
     key: 'adl:changes.navigatorMode',
     field: 'changesNavigatorMode',

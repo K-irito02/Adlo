@@ -5,6 +5,8 @@ import { useTCopy } from '@i18n/useTCopy';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import type { PluginCategory } from '@stores/slices/pluginCategorySlice';
 import { DEFAULT_PLUGIN_CATEGORY } from '@stores/slices/pluginCategorySlice';
+import { DndOverlay } from '@features/dnd/DndOverlay';
+import { usePluginTreeDnd } from './usePluginTreeDnd';
 
 /** 树节点：分类或分类下的插件，按渲染顺序扁平化（便于 sticky 头逐行跟随）。 */
 interface TreeGroup {
@@ -19,6 +21,8 @@ interface PluginCategoryTreeProps {
   plugins: PluginSummary[];
   categories: PluginCategory[];
   categoryByPlugin: Record<string, string>;
+  /** 分类内插件顺序（票 11）；缺省按登记表顺序。 */
+  categoryOrder: Record<string, string[]>;
   expanded: Record<string, boolean>;
   selectedPluginId: string | null;
   onSelectPlugin: (id: string) => void;
@@ -38,6 +42,7 @@ interface PluginCategoryTreeProps {
  */
 export function PluginCategoryTree(props: PluginCategoryTreeProps) {
   const { t } = useTCopy();
+  const dnd = usePluginTreeDnd();
   const isExpanded = (id: string) => props.expanded[id] ?? true;
 
   // 默认分类固定存在且在最前；用户分类按数组顺序。
@@ -53,8 +58,20 @@ export function PluginCategoryTree(props: PluginCategoryTreeProps) {
     return knownCategoryIds.has(assigned) ? assigned : DEFAULT_PLUGIN_CATEGORY;
   };
 
-  const pluginsOf = (categoryId: string) =>
-    props.plugins.filter((plugin) => categoryOf(plugin.id) === categoryId);
+  const pluginsOf = (categoryId: string) => {
+    const members = props.plugins.filter((plugin) => categoryOf(plugin.id) === categoryId);
+    // 按分类内显式顺序排序；未列入的插件按登记表顺序排在后面（票 11）。
+    const order = props.categoryOrder[categoryId] ?? [];
+    if (order.length === 0) {
+      return members;
+    }
+    const rank = new Map(order.map((id, index) => [id, index]));
+    return [...members].sort((a, b) => {
+      const ai = rank.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+      const bi = rank.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+      return ai - bi;
+    });
+  };
 
   // 构造分类组（含嵌套）。默认分类始终渲染（即便为空，它是导入的兜底归属）；
   // 用户分类只在「自身或子孙分类有插件」时渲染，避免空分类噪音。
@@ -101,6 +118,7 @@ export function PluginCategoryTree(props: PluginCategoryTreeProps) {
         <div
           className="adl-plugin-tree__head"
           data-depth={group.depth}
+          data-plugin-dnd={`category:${group.category.id}`}
           // 原型规则：顶层吸顶在 0，所有嵌套分类头统一下移一个分类头高度（26px），
           // 不随层级累加，保证「滚出即离开视口」而非深层分类钉在很下方。
           style={{ top: `${group.depth === 0 ? 0 : 26}px`, paddingLeft: 8 + group.depth * 14 }}
@@ -178,6 +196,7 @@ export function PluginCategoryTree(props: PluginCategoryTreeProps) {
                   key={plugin.id}
                   type="button"
                   className={`adl-plugin-tree__plugin${plugin.id === props.selectedPluginId ? ' is-selected' : ''}`}
+                  data-plugin-dnd={`plugin:${plugin.id}`}
                   style={{ paddingLeft: 20 + group.depth * 12 }}
                   aria-pressed={plugin.id === props.selectedPluginId}
                   aria-label={plugin.name}
@@ -197,8 +216,16 @@ export function PluginCategoryTree(props: PluginCategoryTreeProps) {
   };
 
   return (
-    <div className="adl-plugin-tree" role="tree" aria-label={t.pluginModeTree}>
+    <div
+      className="adl-plugin-tree"
+      role="tree"
+      aria-label={t.pluginModeTree}
+      onPointerDown={dnd.handlers.onPointerDown}
+      onClickCapture={dnd.handlers.onClickCapture}
+    >
       {topGroups.map(renderGroup)}
+      {/* 落点指示必须经 portal 到 body（右侧面板容器有 transform，见 ADR 0025）；禁用态由光标表达。 */}
+      <DndOverlay indicator={dnd.indicator} />
     </div>
   );
 }

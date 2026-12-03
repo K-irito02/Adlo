@@ -37,6 +37,7 @@ describe('uiSlice persistence', () => {
     ]);
     persistField('adl:plugins.categoryByPlugin', { 'dev.example.demo': 'api-sub' });
     persistField('adl:plugins.categoryExpanded', { 'browser-tools': false });
+    persistField('adl:plugins.categoryOrder', { 'api-sub': ['dev.example.demo'] });
     flushCrossSliceWrites();
     resetHydrationForTest();
 
@@ -47,6 +48,7 @@ describe('uiSlice persistence', () => {
     ]);
     expect(patch.pluginCategoryByPlugin).toEqual({ 'dev.example.demo': 'api-sub' });
     expect(patch.pluginCategoryExpanded).toEqual({ 'browser-tools': false });
+    expect(patch.pluginCategoryOrder).toEqual({ 'api-sub': ['dev.example.demo'] });
   });
 
   it('restores leftPanelWidth after a simulated restart', () => {

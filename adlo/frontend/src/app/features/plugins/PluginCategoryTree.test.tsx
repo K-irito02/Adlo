@@ -32,10 +32,12 @@ function renderTree({
   plugins,
   categoryByPlugin = {},
   expanded = {},
+  categoryOrder = {},
 }: {
   plugins: PluginSummary[];
   categoryByPlugin?: Record<string, string>;
   expanded?: Record<string, boolean>;
+  categoryOrder?: Record<string, string[]>;
 }) {
   render(
     <TCopyProvider t={zhCN} locale="zh-CN">
@@ -43,6 +45,7 @@ function renderTree({
         plugins={plugins}
         categories={categories}
         categoryByPlugin={categoryByPlugin}
+        categoryOrder={categoryOrder}
         expanded={expanded}
         selectedPluginId={null}
         onSelectPlugin={vi.fn()}

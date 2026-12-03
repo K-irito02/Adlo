@@ -541,3 +541,19 @@
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
+
+/* ── 插件树拖拽（票 11）：复用 tree-dnd.css 的 --adl-dnd-* 中性落点反馈 ── */
+body.adl-plugin-dnd-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* 禁止态只显示禁用光标、不显示投放指示（GLOSSARY「禁止态」）。行内元素各自声明
+ * cursor（head/plugin 为 pointer），逐条覆盖而不是依赖继承。 */
+body.adl-plugin-dnd-not-allowed,
+body.adl-plugin-dnd-not-allowed .adl-plugin-tree,
+body.adl-plugin-dnd-not-allowed .adl-plugin-tree__head,
+body.adl-plugin-dnd-not-allowed .adl-plugin-tree__plugin,
+body.adl-plugin-dnd-not-allowed .adl-plugin-tree button {
+  cursor: not-allowed;
+}

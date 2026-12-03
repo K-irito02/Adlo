@@ -78,6 +78,7 @@ afterEach(() => {
     pluginCategories: [],
     pluginCategoryByPlugin: {},
     pluginCategoryExpanded: {},
+    pluginCategoryOrder: {},
     navigatorCollapsedByTool: {
       files: false,
       changes: false,

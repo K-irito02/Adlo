@@ -3,6 +3,11 @@ import type { StoreApi } from 'zustand';
 import type { IpcResult, PluginSummary } from '@shared/ipc/plugin';
 import { persistField } from '../persisted/apply';
 import { DEFAULT_PLUGIN_CATEGORY } from '../slices/pluginCategorySlice';
+import {
+  applyPluginCategoryMove,
+  type PluginCategoryMove,
+  type PluginCategoryMoveError,
+} from '../slices/pluginCategoryOrder';
 import { captureError, clearError } from '../shared';
 
 const SCOPE = 'plugin';
@@ -153,6 +158,34 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
         byCategory[category.id] = expanded;
       }
       set(persistField('adl:plugins.categoryExpanded', byCategory));
+    },
+
+    /**
+     * [movePluginCategoryNode - 应用一次拖拽重排（票 11），返回错误码或 null]
+     * @reads pluginCategories, pluginCategoryByPlugin, pluginCategoryOrder, plugins
+     * @writes 分类/归属/顺序三条持久化键
+     */
+    movePluginCategoryNode: (move: PluginCategoryMove): PluginCategoryMoveError | null => {
+      const state = get();
+      const result = applyPluginCategoryMove(
+        {
+          pluginCategories: state.pluginCategories,
+          pluginCategoryByPlugin: state.pluginCategoryByPlugin,
+          pluginCategoryOrder: state.pluginCategoryOrder,
+          pluginIds: state.plugins.map((plugin) => plugin.id),
+        },
+        move,
+      );
+      if (!result.ok) {
+        return result.error;
+      }
+      // 分类与顺序分别落盘；归属键只在插件移动时变化。
+      set({
+        ...persistField('adl:plugins.categories', result.state.pluginCategories),
+        ...persistField('adl:plugins.categoryByPlugin', result.state.pluginCategoryByPlugin),
+        ...persistField('adl:plugins.categoryOrder', result.state.pluginCategoryOrder),
+      });
+      return null;
     },
   };
 }

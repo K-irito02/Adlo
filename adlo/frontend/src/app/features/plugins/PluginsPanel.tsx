@@ -56,6 +56,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const pluginCategories = useAppStore(useShallow((s) => s.pluginCategories));
   const pluginCategoryByPlugin = useAppStore(useShallow((s) => s.pluginCategoryByPlugin));
   const pluginCategoryExpanded = useAppStore(useShallow((s) => s.pluginCategoryExpanded));
+  const pluginCategoryOrder = useAppStore(useShallow((s) => s.pluginCategoryOrder));
   const togglePluginCategoryExpanded = useAppStore((s) => s.togglePluginCategoryExpanded);
   const setAllPluginCategoriesExpanded = useAppStore((s) => s.setAllPluginCategoriesExpanded);
 
@@ -334,6 +335,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   plugins={plugins}
                   categories={pluginCategories}
                   categoryByPlugin={pluginCategoryByPlugin}
+                  categoryOrder={pluginCategoryOrder}
                   expanded={pluginCategoryExpanded}
                   selectedPluginId={selectedId}
                   onSelectPlugin={(id) => {

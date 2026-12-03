@@ -9,18 +9,21 @@ export interface PluginCategory {
 /** 默认分类 id：始终存在，删除流程不可移除（见票 14）。 */
 export const DEFAULT_PLUGIN_CATEGORY = 'default';
 
-/** 插件目录模式的树模型：分类 + 插件归属 + 展开态。持久化见 `adl:plugins.*`。 */
+/** 插件目录模式的树模型：分类 + 插件归属 + 展开态 + 分类内插件顺序。持久化见 `adl:plugins.*`。 */
 export interface PluginCategorySlice {
-  /** 用户创建的分类（不含默认分类；默认分类由宿主始终合成）。 */
+  /** 用户创建的分类（不含默认分类；默认分类由宿主始终合成）。顺序即顶层分类顺序。 */
   pluginCategories: PluginCategory[];
   /** 插件 → 分类归属；缺省视为默认分类。 */
   pluginCategoryByPlugin: Record<string, string>;
   /** 分类展开态（键 = 分类 id）；缺省按展开处理。 */
   pluginCategoryExpanded: Record<string, boolean>;
+  /** 分类内插件顺序（键 = 分类 id，值 = 插件 id 列表）；缺省的插件按登记表顺序追加在后（票 11）。 */
+  pluginCategoryOrder: Record<string, string[]>;
 }
 
 export const createPluginCategorySlice = (): PluginCategorySlice => ({
   pluginCategories: [],
   pluginCategoryByPlugin: {},
   pluginCategoryExpanded: {},
+  pluginCategoryOrder: {},
 });
