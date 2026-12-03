@@ -28,6 +28,7 @@ import {
   createBrowserLandingSlice,
   createBrowserSearchEnginesSlice,
   createBrowserSlice,
+  createPluginSlice,
   createReferenceSlice,
   createToastSlice,
   createErrorToastSlice,
@@ -49,6 +50,7 @@ import {
   createSearchActions,
   createFetchActions,
   createGeneralActions,
+  createPluginActions,
   createReferenceActions,
   createUtilitiesActions,
   createDshActions,
@@ -93,6 +95,7 @@ export const useSlicedAppStore = create<StoreState>((set, get) => ({
   ...createBrowserSearchEnginesSlice(set, get), // 浏览器搜索引擎配置
   ...createBrowserSlice(set, get), // 浏览器核心状态（导航栏、视图模式、持久化）
   ...createReferenceSlice(set, get), // 参考代码仓库管理
+  ...createPluginSlice(set), // 插件登记表镜像（面板列表 + tab 徽标）
   ...createToastSlice(set, get), // 全局 Toast 通知
   ...createErrorToastSlice(set, get), // 报错 Toast 队列（右下角持久）
   ...createNotificationSlice(set, get), // 通知系统
@@ -121,6 +124,7 @@ export const useSlicedAppStore = create<StoreState>((set, get) => ({
   ...createSearchActions(set, get), // 搜索操作
   ...createFetchActions(set, get), // 数据拉取（indexStatus, repoMap）
   ...createGeneralActions(set, get), // 通用操作（bootstrap, updatePreferences）
+  ...createPluginActions(set, get), // 插件导入与列表刷新
   ...createReferenceActions(set, get), // 参考代码仓库操作
   ...createUtilitiesActions(set, get), // 系统工具操作（剪贴板历史、系统监控）
   ...createDshActions(set, get), // dsh 宿主壳操作（打开/关闭/版本管理）

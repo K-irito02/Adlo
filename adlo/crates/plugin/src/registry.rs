@@ -23,7 +23,7 @@ use crate::domain::{CapabilityId, DomainId, DomainRegistry};
 use crate::ids::PluginId;
 use crate::manifest::{MANIFEST_FILE, Manifest};
 use adl_errors::AppError;
-use rows::{RawRow, StoredRow, encode_grants, path_text};
+use rows::{RawRow, StoredRow, encode_grants, encode_ids, path_text};
 
 /// 连接池上限；登记表只做短事务，8 足够覆盖桌面 + ad-server 并发。
 const POOL_SIZE: u32 = 8;
@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS plugins (
     status        TEXT NOT NULL,
     consented     INTEGER NOT NULL,
     grants        TEXT NOT NULL,
+    capabilities  TEXT NOT NULL,
     manifest_json TEXT NOT NULL,
     install_dir   TEXT NOT NULL,
     source_dir    TEXT NOT NULL,
@@ -48,7 +49,7 @@ CREATE TABLE IF NOT EXISTS plugins (
 ";
 
 const COLUMNS: &str = "id, name, version, domain, status, consented, grants, \
-                       install_dir, source_dir, installed_at";
+                       capabilities, install_dir, source_dir, installed_at";
 
 static SQL_LIST: LazyLock<String> =
     LazyLock::new(|| format!("SELECT {COLUMNS} FROM plugins ORDER BY id"));
@@ -102,6 +103,8 @@ pub struct InstalledPlugin {
     pub status: PluginStatus,
     pub consented: bool,
     pub grants: Vec<CapabilityId>,
+    /// 清单声明的全部能力（授权是它的子集）。
+    pub capabilities: Vec<CapabilityId>,
     pub install_dir: PathBuf,
     /// 导入时的源目录，供界面展示与排查；运行期不读它。
     pub source_dir: PathBuf,
@@ -382,8 +385,8 @@ impl PluginRegistry {
             Some(row) => conn.execute(
                 "INSERT OR REPLACE INTO plugins (
                      id, name, version, domain, status, consented, grants,
-                     manifest_json, install_dir, source_dir, installed_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                     capabilities, manifest_json, install_dir, source_dir, installed_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     row.id,
                     row.name,
@@ -392,6 +395,7 @@ impl PluginRegistry {
                     row.status,
                     row.consented,
                     row.grants,
+                    row.capabilities,
                     row.manifest_json,
                     row.install_dir,
                     row.source_dir,
@@ -464,8 +468,8 @@ impl PluginRegistry {
         conn.execute(
             "INSERT INTO plugins (
                  id, name, version, domain, status, consented, grants,
-                 manifest_json, install_dir, source_dir, installed_at
-             ) VALUES (?1, ?2, ?3, ?4, 'disabled', 0, '[]', ?5, ?6, ?7, ?8)
+                 capabilities, manifest_json, install_dir, source_dir, installed_at
+             ) VALUES (?1, ?2, ?3, ?4, 'disabled', 0, '[]', ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(id) DO UPDATE SET
                  name = excluded.name,
                  version = excluded.version,
@@ -473,6 +477,7 @@ impl PluginRegistry {
                  status = 'disabled',
                  consented = 0,
                  grants = '[]',
+                 capabilities = excluded.capabilities,
                  manifest_json = excluded.manifest_json,
                  install_dir = excluded.install_dir,
                  source_dir = excluded.source_dir,
@@ -482,6 +487,7 @@ impl PluginRegistry {
                 manifest.name,
                 manifest.version.to_string(),
                 manifest.domain.as_str(),
+                encode_ids(&manifest.capability_ids()),
                 manifest_json,
                 path_text(install_dir),
                 path_text(source_dir),

@@ -1,0 +1,51 @@
+import type { IpcResult } from '@adlo/kernel';
+
+export type { IpcResult };
+
+/** 插件生命周期状态；运行态（running / error）由宿主派生，不入库。 */
+export type PluginStatus = 'enabled' | 'stopped' | 'disabled';
+
+/**
+ * 插件面板需要的摘要。字段与 `adl-server` 的 `PluginSummary` 一一对应，
+ * 形状变更需同步 `shared/ipc/__tests__/plugin-parity.test.ts`。
+ */
+export interface PluginSummary {
+  id: string;
+  name: string;
+  version: string;
+  domain: string;
+  status: PluginStatus;
+  /** 用户是否已完成该插件身份的显式授权确认。 */
+  consented: boolean;
+  /** 已授权能力 ID。 */
+  grants: string[];
+  /** 清单声明的全部能力 ID。 */
+  capabilities: string[];
+  installedAt: string;
+}
+
+/**
+ * 插件域桥接。
+ *
+ * 业务逻辑在 `adl-plugin` 内核里，桌面与浏览器模式都经 ad-server 的 `/plugin/*`
+ * 路由访问（见 `adding-an-ipc-domain.md`）；目录选择仍由桌面壳的
+ * `workspace.pickDirectory` 提供，浏览器模式没有等价入口。
+ */
+export interface PluginBridge {
+  /**
+   * 列出全部已登记插件。
+   * @command GET /plugin/list
+   * @see httpBridge.ts → plugin.list
+   */
+  list(): Promise<IpcResult<PluginSummary[]>>;
+
+  /**
+   * 从本地目录导入插件：复制副本、校验清单、登记。
+   *
+   * `sourcePath` 来自 `workspace.pickDirectory()`（桌面）；浏览器模式调用会得到
+   * `NOT_SUPPORTED`，界面需据此禁用入口而不是伪装成功。
+   * @command POST /plugin/import
+   * @see httpBridge.ts → plugin.importFolder
+   */
+  importFolder(sourcePath: string): Promise<IpcResult<PluginSummary>>;
+}

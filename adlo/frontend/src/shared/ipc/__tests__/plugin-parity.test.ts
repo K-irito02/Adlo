@@ -1,0 +1,78 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
+vi.mock('@tauri-apps/plugin-shell', () => ({ open: vi.fn() }));
+
+import type { PluginBridge } from '../plugin';
+import { createHttpBridge } from '../../../httpBridge';
+import { createTauriBridge } from '../../../tauri-bridge/index';
+import { mockPlugin } from '../../../mock/mock-plugin';
+
+const BASE_URL = 'http://127.0.0.1:9999';
+
+const sortedKeys = (bridge: PluginBridge): string[] => Object.keys(bridge).sort();
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('plugin bridge parity', () => {
+  it('exposes the same method set on tauri / http / mock', () => {
+    const tauri = createTauriBridge(BASE_URL);
+    const http = createHttpBridge({ baseUrl: BASE_URL });
+
+    expect(sortedKeys(http.plugin)).toEqual(sortedKeys(mockPlugin));
+    expect(sortedKeys(tauri.plugin)).toEqual(sortedKeys(mockPlugin));
+  });
+
+  it('mock import reports NOT_SUPPORTED instead of faking success', async () => {
+    const result = await mockPlugin.importFolder('C:/plugins/demo');
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe('NOT_SUPPORTED');
+    }
+  });
+
+  it('http list maps the /plugin/list envelope to summaries', async () => {
+    const summary = {
+      id: 'dev.example.demo',
+      name: '演示插件',
+      version: '1.0.0',
+      domain: 'browser',
+      status: 'disabled',
+      consented: false,
+      grants: [],
+      capabilities: ['panel.ui'],
+      installedAt: '2026-12-03T00:00:00Z',
+    };
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ ok: true, data: [summary] }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await createHttpBridge({ baseUrl: BASE_URL }).plugin.list();
+
+    expect(result).toEqual({ ok: true, data: [summary] });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain('/plugin/list');
+    expect(init?.method).toBe('GET');
+  });
+
+  it('http import posts the source path', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ ok: true, data: {} }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createHttpBridge({ baseUrl: BASE_URL }).plugin.importFolder('C:/plugins/demo');
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toContain('/plugin/import');
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBe(JSON.stringify({ sourcePath: 'C:/plugins/demo' }));
+  });
+});

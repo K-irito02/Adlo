@@ -6,6 +6,7 @@ import type { DurableBridge } from '../shared/ipc/durable';
 import type { GitHubBridge } from '../shared/ipc/github';
 import type { ReferenceBridge } from '../shared/ipc/reference';
 import type { RetrievalBridge } from '../shared/ipc/retrieval';
+import type { PluginBridge } from '../shared/ipc/plugin';
 import type { SnapshotBridge } from '../shared/ipc/snapshot';
 import type { ClipboardBridge } from '../shared/ipc/clipboard';
 import { createPreviewFileSaveBridge } from './preview-file-save';
@@ -261,6 +262,13 @@ export async function setupPreviewBridge(): Promise<void> {
       adlServerBaseUrl,
       http.snapshot,
       mockDigitalLifeBridge.snapshot,
+    ),
+    // 登记表由 ad-server 提供；`preferHttpWhenReachable` 在探测不到服务时改用
+    // mock（空表 + import NOT_SUPPORTED）。
+    plugin: preferHttpWhenReachable<PluginBridge>(
+      adlServerBaseUrl,
+      http.plugin,
+      mockDigitalLifeBridge.plugin,
     ),
     reference: preferHttpWhenReachable<ReferenceBridge>(
       adlServerBaseUrl,

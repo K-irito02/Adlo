@@ -110,6 +110,7 @@ export { type BrowserSlice, createBrowserSlice } from './slices/browserSlice';
 
 // Reference 切片
 export { type ReferenceSlice, createReferenceSlice } from './slices/referenceSlice';
+export { type PluginSlice, createPluginSlice } from './slices/pluginSlice';
 
 // Toast 切片（全局通知）
 export { type ToastSlice, createToastSlice } from './slices/toastSlice';

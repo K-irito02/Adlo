@@ -538,7 +538,14 @@ export const registry = {
     fallback: 'files',
     scope: 'global',
     // 旧值 'communicate'（已删除面板）的本地残留不在白名单内，readStringEnum 回落 fallback 'files'。
-    read: readStringEnum<ToolId>(['files', 'changes', 'browser', 'terminal', 'settings'] as const),
+    read: readStringEnum<ToolId>([
+      'files',
+      'changes',
+      'browser',
+      'terminal',
+      'plugins',
+      'settings',
+    ] as const),
   }),
   'adl:files.navigatorMode': defineEntry<FilesNavigatorMode>({
     key: 'adl:files.navigatorMode',

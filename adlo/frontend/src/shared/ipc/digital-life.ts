@@ -25,6 +25,7 @@ import type { PatchBridge } from './patch';
 import type { PtyBridge } from './pty';
 import type { BrowserBridge } from './browser';
 import type { GitHubBridge } from './github';
+import type { PluginBridge } from './plugin';
 import type { SnapshotBridge } from './snapshot';
 import type { ReferenceBridge } from './reference';
 import type { DurableBridge } from './durable';
@@ -147,6 +148,8 @@ export interface DigitalLifeBridge {
   github: GitHubBridge;
   /** 快照管理子模块 */
   snapshot: SnapshotBridge;
+  /** 插件系统（APS）子模块 */
+  plugin: PluginBridge;
   /** 参考代码仓库管理子模块 */
   reference: ReferenceBridge;
   /** 持久化会话管理子模块 */

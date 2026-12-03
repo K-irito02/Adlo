@@ -197,6 +197,7 @@ pub async fn init_server_state(
     let state = ServerState {
         data_dir: data_dir.to_path_buf(),
         storage: storage.clone(),
+        plugins: crate::state::init_plugin_registry(&storage.paths().root),
         db,
         config: Arc::new(RwLock::new(config)),
         event_bus,

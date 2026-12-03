@@ -24,6 +24,7 @@
  * `subscribeTerminalStream` maps bash tool output, and `subscribePtyOutput`
  * reuses the shared `/pty` WebSocket client (Task 6).
  */
+import type { PluginSummary } from './shared/ipc/plugin';
 import type {
   AgentRunStatus,
   AppInfo,
@@ -1325,6 +1326,13 @@ export function createHttpBridge({
         ),
       pruneSnapshots: (workspaceId: string, workspaceRoot: string) =>
         call<number>(baseUrl, '/snapshot/prune', POST({ workspaceId, workspaceRoot })),
+    },
+
+    // ── Plugin domain (APS registry; import needs a desktop folder picker).
+    plugin: {
+      list: () => call<PluginSummary[]>(baseUrl, '/plugin/list', GET()),
+      importFolder: (sourcePath: string) =>
+        call<PluginSummary>(baseUrl, '/plugin/import', POST({ sourcePath })),
     },
 
     // ── GitHub / CI domain (token is write-only — set/clear/has only).

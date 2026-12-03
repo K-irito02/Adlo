@@ -1,5 +1,5 @@
 // 右侧面板工具 ID（通信面板已彻底删除，见分支 remove-communicate-panel，需要时从 Git 恢复）。
-export type ToolId = 'files' | 'changes' | 'browser' | 'terminal' | 'settings';
+export type ToolId = 'files' | 'changes' | 'browser' | 'terminal' | 'plugins' | 'settings';
 export type ChatMode = 'plan' | 'debug' | 'ask';
 export type TerminalProfile = 'powershell' | 'bash' | 'cmd';
 export type FilesNavigatorMode = 'tree' | 'search' | 'outline';

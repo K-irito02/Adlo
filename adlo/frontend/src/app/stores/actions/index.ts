@@ -6,6 +6,7 @@ export { createSearchActions } from './searchActions';
 export { createFetchActions } from './fetchActions';
 export { createGeneralActions } from './generalActions';
 export { createReferenceActions } from './referenceActions';
+export { createPluginActions } from './pluginActions';
 export { createUtilitiesActions } from './utilitiesActions';
 export { createDshActions } from './dshActions';
 export { createEnvActions } from './envActions';

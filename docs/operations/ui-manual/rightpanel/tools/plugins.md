@@ -1,0 +1,44 @@
+# 插件工具面板
+
+> 右侧第六个工具面板，展示 Adlo 插件（APS）登记表中的插件；导入入口在面板工具栏，
+> 插件界面（面板 UI 沙箱）与生命周期操作由后续票补齐。
+
+## 架构说明
+
+| 端 | 后端实现 | 说明 |
+| --- | --- | --- |
+| Tauri 桌面 | ad-server `GET /plugin/list`、`POST /plugin/import` | 业务域与浏览器模式共用同一组路由；目录选择走 `workspace.pickDirectory`（Tauri invoke） |
+| 浏览器模式（ad-server 可达） | 同上 | 可查看/导入登记表内容，但导入目录仍由界面选择；内容注入等原生能力标记为不支持 |
+| 浏览器预览（ad-server 不可达） | `mock/mock-plugin.ts` | 列表为空，导入返回 `NOT_SUPPORTED`，不伪造已安装插件 |
+
+插件文件落在宿主数据根：登记表 `<root>/plugins.db`，副本 `<root>/plugins/<插件标识>/`。
+用户源目录只读，卸载不会删除它。
+
+## 容器选择器
+
+| 选择器 | 说明 |
+| --- | --- |
+| `.adl-tool-panel` | 面板外壳（与其他工具面板共用） |
+| `.adl-tool-context` | 面板工具栏第一行 |
+| `.adl-tool-context__iconbtn` | 工具栏图标按钮（导入 / 刷新） |
+| `.adl-tool-navigator__context-title` | 工具栏标题（「插件」） |
+| `.adl-tool-navigator__context-count` | 工具栏计数（已登记插件数） |
+| `.adl-tool-navigator__content` | 列表区域容器 |
+| `.adl-multitree__empty` | 空态容器 |
+| `.adl-empty-hint` | 空态/错误提示文本 |
+
+## 交互
+
+- **导入插件**：`aria-label="导入插件"` 的工具栏按钮 → 原生目录选择器 → 导入并刷新列表。
+  清单不合法时错误文案显示在列表区域顶部，不写入登记表。
+- **刷新**：`aria-label="刷新插件列表"` 的工具栏按钮，仅重新读取登记表，不扫描插件目录。
+- **徽标**：工具切换器上的插件 tab 徽标为「待处置数」（未完成授权确认的插件数），为 0 时不显示。
+- **浏览器模式**：导入返回 `NOT_SUPPORTED`，界面显示「请在桌面端导入」而不是静默失败。
+
+## 快捷键与菜单
+
+| 入口 | 键位 / 位置 |
+| --- | --- |
+| 命令 `view.plugins` | `Ctrl/Cmd + Shift + X` |
+| 标题栏「视图」菜单 | 「打开插件面板」 |
+| 右侧工具切换器 | terminal 与 settings 之间的「插件」tab |

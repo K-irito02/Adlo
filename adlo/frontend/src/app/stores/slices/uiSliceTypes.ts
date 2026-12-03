@@ -121,6 +121,7 @@ export function defaultNavigatorCollapsed(): Record<ToolId, boolean> {
     changes: false,
     browser: false,
     terminal: false,
+    plugins: false,
     settings: false,
   };
 }

@@ -23,6 +23,7 @@ import { settingsZh } from './settings';
 import { notificationZh } from './notification';
 import { errorsZh } from './errors';
 import { utilitiesZh } from './utilities';
+import { pluginsZh } from './plugins';
 export const zhCN = {
   ...menuZh,
   ...workspaceZh,
@@ -49,4 +50,5 @@ export const zhCN = {
   ...notificationZh,
   ...errorsZh,
   ...utilitiesZh,
+  ...pluginsZh,
 } as const;

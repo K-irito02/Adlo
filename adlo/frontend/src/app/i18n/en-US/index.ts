@@ -23,6 +23,7 @@ import { settingsEn } from './settings';
 import { notificationEn } from './notification';
 import { errorsEn } from './errors';
 import { utilitiesEn } from './utilities';
+import { pluginsEn } from './plugins';
 export const enUS = {
   ...menuEn,
   ...workspaceEn,
@@ -49,4 +50,5 @@ export const enUS = {
   ...notificationEn,
   ...errorsEn,
   ...utilitiesEn,
+  ...pluginsEn,
 } as const;

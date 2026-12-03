@@ -7,6 +7,7 @@ import {
   IconGlobe,
   IconPanelRight,
   IconPanelRightClose,
+  IconPlug,
   IconTerminal,
   IconSettings,
 } from '@icons';
@@ -56,6 +57,12 @@ const TAB_META: {
     commandId: 'view.terminal',
     icon: <IconTerminal size={16} decorative />,
     labelKey: 'toolTerminal',
+  },
+  {
+    id: 'plugins',
+    commandId: 'view.plugins',
+    icon: <IconPlug size={16} decorative />,
+    labelKey: 'toolPlugins',
   },
   {
     id: 'settings',

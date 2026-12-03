@@ -1,0 +1,128 @@
+//! Plugin domain HTTP endpoints (`/plugin/list`, `/plugin/import`).
+//!
+//! 每个用例都用独立的 `ServerState`（独立数据根）驱动 `app_router`，不启端口。
+
+#![allow(clippy::unwrap_used)]
+
+use adl_server::engine::init_server_state;
+use adl_server::router::app_router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+async fn state() -> adl_server::ServerState {
+    let dir = std::env::temp_dir().join(format!("adl-plugin-api-{}", uuid::Uuid::new_v4()));
+    let storage = adl_server::engine::storage_from_locator(
+        &adl_kernel::storage::StorageLocator::default(),
+        &dir,
+    );
+    init_server_state(&dir, storage).await.unwrap()
+}
+
+async fn send(
+    state: adl_server::ServerState,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut builder = Request::builder().method(method).uri(uri);
+    if body.is_some() {
+        builder = builder.header("content-type", "application/json");
+    }
+    let body_bytes = body.map(|v| Body::from(v.to_string())).unwrap_or_else(Body::empty);
+    let req = builder.body(body_bytes).unwrap();
+    let resp = app_router(state.clone()).with_state(state).oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 256 * 1024).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+fn write_plugin_dir(version: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("adl-plugin-src-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(dir.join("panel")).unwrap();
+    std::fs::write(
+        dir.join("adlo-plugin.json"),
+        format!(
+            r#"{{
+              "spec": "adlo-plugin/0.1",
+              "id": "dev.example.demo",
+              "name": "演示插件",
+              "version": "{version}",
+              "domain": "browser",
+              "entry": {{ "panel": "panel/index.html" }},
+              "capabilities": [ {{ "id": "panel.ui" }} ]
+            }}"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join("panel/index.html"), "<html></html>").unwrap();
+    dir
+}
+
+#[tokio::test]
+async fn list_is_empty_on_a_fresh_data_root() {
+    let state = state().await;
+    let (status, body) = send(state, Method::GET, "/plugin/list", None).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({ "ok": true, "data": [] }));
+}
+
+#[tokio::test]
+async fn import_then_list_returns_the_plugin() {
+    let state = state().await;
+    let source = write_plugin_dir("1.0.0");
+    let (status, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/import",
+        Some(json!({ "sourcePath": source.to_string_lossy() })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["ok"], json!(true));
+    assert_eq!(body["data"]["id"], json!("dev.example.demo"));
+    assert_eq!(body["data"]["status"], json!("disabled"));
+    assert_eq!(body["data"]["consented"], json!(false));
+    assert_eq!(body["data"]["capabilities"], json!(["panel.ui"]));
+
+    let (_, list) = send(state, Method::GET, "/plugin/list", None).await;
+    assert_eq!(list["data"].as_array().unwrap().len(), 1);
+    assert_eq!(list["data"][0]["version"], json!("1.0.0"));
+}
+
+#[tokio::test]
+async fn import_with_missing_manifest_is_a_client_error() {
+    let state = state().await;
+    let empty = std::env::temp_dir().join(format!("adl-plugin-empty-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&empty).unwrap();
+
+    let (status, body) = send(
+        state,
+        Method::POST,
+        "/plugin/import",
+        Some(json!({ "sourcePath": empty.to_string_lossy() })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["ok"], json!(false));
+    assert_eq!(body["error"]["code"], json!("INVALID_INPUT"));
+    assert!(body["error"]["message"].as_str().unwrap().contains("adlo-plugin.json"), "{body}");
+}
+
+#[tokio::test]
+async fn import_rejects_a_malformed_body() {
+    let state = state().await;
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/plugin/import")
+        .header("content-type", "application/json")
+        .body(Body::from("{ not json"))
+        .unwrap();
+    let resp = app_router(state.clone()).with_state(state).oneshot(req).await.unwrap();
+
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
