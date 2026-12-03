@@ -41,4 +41,20 @@ describe('plugin panel shell contract', () => {
     const toolbar = ruleBody(filesPanelCss, '.adl-tool-context--plugins');
     expect(toolbar).toContain('min-height: 40px');
   });
+
+  it('pins category heads with sticky and hides counts on hover', () => {
+    const head = ruleBody(filesPanelCss, '.adl-plugin-tree__head');
+    expect(head).toContain('position: sticky');
+    // 吸顶头必须不透明背景：半透明会让滚过的行透出来。
+    expect(head).toContain('background: var(--bg-secondary)');
+
+    const hover = ruleBody(filesPanelCss, '.adl-plugin-tree__head:hover .adl-plugin-tree__count');
+    expect(hover).toContain('display: none');
+
+    const hoverButtons = ruleBody(
+      filesPanelCss,
+      '.adl-plugin-tree__head:hover .adl-plugin-tree__hover',
+    );
+    expect(hoverButtons).toContain('display: flex');
+  });
 });

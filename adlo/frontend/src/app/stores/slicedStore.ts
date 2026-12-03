@@ -29,6 +29,7 @@ import {
   createBrowserSearchEnginesSlice,
   createBrowserSlice,
   createPluginSlice,
+  createPluginCategorySlice,
   createReferenceSlice,
   createToastSlice,
   createErrorToastSlice,
@@ -96,6 +97,7 @@ export const useSlicedAppStore = create<StoreState>((set, get) => ({
   ...createBrowserSlice(set, get), // 浏览器核心状态（导航栏、视图模式、持久化）
   ...createReferenceSlice(set, get), // 参考代码仓库管理
   ...createPluginSlice(), // 插件登记表镜像（面板列表 + tab 徽标）
+  ...createPluginCategorySlice(), // 插件分类树模型（目录模式，票 10）
   ...createToastSlice(set, get), // 全局 Toast 通知
   ...createErrorToastSlice(set, get), // 报错 Toast 队列（右下角持久）
   ...createNotificationSlice(set, get), // 通知系统

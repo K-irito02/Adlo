@@ -31,6 +31,7 @@ import type { BrowserSearchEnginesSlice } from './slices/browserSearchEnginesSli
 import type { BrowserSlice } from './slices/browserSlice';
 import type { ReferenceSlice } from './slices/referenceSlice';
 import type { PluginSlice } from './slices/pluginSlice';
+import type { PluginCategorySlice } from './slices/pluginCategorySlice';
 import type { IpcResult as PluginIpcResult, PluginSummary } from '@shared/ipc/plugin';
 import type { ToastSlice } from './slices/toastSlice';
 import type { ErrorToastSlice } from './slices/errorToastSlice';
@@ -129,6 +130,7 @@ type AllSlices = [
   BrowserSlice,
   ReferenceSlice,
   PluginSlice,
+  PluginCategorySlice,
   ToastSlice,
   ErrorToastSlice,
   NotificationSlice,
@@ -386,6 +388,8 @@ interface PluginActions {
   recordPluginConsent: (id: string, grants: string[]) => Promise<PluginIpcResult<PluginSummary>>;
   setPluginGrants: (id: string, grants: string[]) => Promise<PluginIpcResult<PluginSummary>>;
   uninstallPlugin: (id: string) => Promise<PluginIpcResult<void>>;
+  togglePluginCategoryExpanded: (categoryId: string) => void;
+  setAllPluginCategoriesExpanded: (expanded: boolean) => void;
 }
 
 interface UtilitiesActions {

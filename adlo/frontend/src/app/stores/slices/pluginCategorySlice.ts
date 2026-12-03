@@ -1,0 +1,26 @@
+/** 插件分类（目录模式树节点）。默认分类固定存在、不可删除。 */
+export interface PluginCategory {
+  id: string;
+  name: string;
+  /** 父分类 id；`null` 表示顶层分类。 */
+  parent: string | null;
+}
+
+/** 默认分类 id：始终存在，删除流程不可移除（见票 14）。 */
+export const DEFAULT_PLUGIN_CATEGORY = 'default';
+
+/** 插件目录模式的树模型：分类 + 插件归属 + 展开态。持久化见 `adl:plugins.*`。 */
+export interface PluginCategorySlice {
+  /** 用户创建的分类（不含默认分类；默认分类由宿主始终合成）。 */
+  pluginCategories: PluginCategory[];
+  /** 插件 → 分类归属；缺省视为默认分类。 */
+  pluginCategoryByPlugin: Record<string, string>;
+  /** 分类展开态（键 = 分类 id）；缺省按展开处理。 */
+  pluginCategoryExpanded: Record<string, boolean>;
+}
+
+export const createPluginCategorySlice = (): PluginCategorySlice => ({
+  pluginCategories: [],
+  pluginCategoryByPlugin: {},
+  pluginCategoryExpanded: {},
+});

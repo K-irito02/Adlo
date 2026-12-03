@@ -8,6 +8,7 @@ import {
   IconFolder,
   IconLayoutList,
   IconSearch,
+  IconFoldVertical,
   IconUnfoldVertical,
   IconMoreVertical,
   IconNewFolderBrowser,
@@ -21,7 +22,9 @@ import { useAppStore } from '@stores/slicedStore';
 import type { PluginsNavigatorMode } from '@stores/types';
 import type { CapabilityAvailability, PluginSummary } from '@shared/ipc/plugin';
 import { capabilityAvailability } from '@shared/ipc/plugin';
+import { DEFAULT_PLUGIN_CATEGORY } from '@stores/slices/pluginCategorySlice';
 import { PluginSandbox } from './PluginSandbox';
+import { PluginCategoryTree } from './PluginCategoryTree';
 
 type ConsentMode = 'enable' | 'grant';
 
@@ -50,6 +53,15 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const toggleNavigator = useAppStore((s) => s.toggleNavigator);
   const navigatorMode = useAppStore((s) => s.pluginsNavigatorMode);
   const setNavigatorMode = useAppStore((s) => s.setPluginsNavigatorMode);
+  const pluginCategories = useAppStore(useShallow((s) => s.pluginCategories));
+  const pluginCategoryByPlugin = useAppStore(useShallow((s) => s.pluginCategoryByPlugin));
+  const pluginCategoryExpanded = useAppStore(useShallow((s) => s.pluginCategoryExpanded));
+  const togglePluginCategoryExpanded = useAppStore((s) => s.togglePluginCategoryExpanded);
+  const setAllPluginCategoriesExpanded = useAppStore((s) => s.setAllPluginCategoriesExpanded);
+
+  // 目录模式「全部展开/折叠」按钮的状态：只要还有分类处于折叠态，就显示为「未全部展开」。
+  const categoryIds = [DEFAULT_PLUGIN_CATEGORY, ...pluginCategories.map((category) => category.id)];
+  const allCategoriesExpanded = categoryIds.every((id) => pluginCategoryExpanded[id] ?? true);
 
   const [error, setError] = React.useState<string | null>(null);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
@@ -212,14 +224,22 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
             {/* 第一行：展开/折叠 + 标题 + 计数 + 刷新 */}
             <div className="adl-tool-navigator__context">
               <div className="adl-tool-navigator__context-group adl-tool-navigator__context-group--actions">
-                <TooltipSimple content={t.pluginExpandAll} placement="top">
+                <TooltipSimple
+                  content={allCategoriesExpanded ? t.pluginCollapseAll : t.pluginExpandAll}
+                  placement="top"
+                >
                   <button
                     type="button"
                     className="adl-tool-context__iconbtn adl-tool-navigator__context-btn"
-                    disabled
-                    aria-label={t.pluginExpandAll}
+                    disabled={navigatorMode !== 'tree'}
+                    aria-label={allCategoriesExpanded ? t.pluginCollapseAll : t.pluginExpandAll}
+                    onClick={() => setAllPluginCategoriesExpanded(!allCategoriesExpanded)}
                   >
-                    <IconUnfoldVertical size={14} decorative />
+                    {allCategoriesExpanded ? (
+                      <IconFoldVertical size={14} decorative />
+                    ) : (
+                      <IconUnfoldVertical size={14} decorative />
+                    )}
                   </button>
                 </TooltipSimple>
                 <span className="adl-tool-navigator__context-title">{t.toolPlugins}</span>
@@ -294,7 +314,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
               </div>
             </div>
 
-            {/* 下方区域随模式即时替换（内容特化由票 10/12/13 补齐）： */}
+            {/* 下方区域随模式即时替换：目录模式为吸顶分类树（票 10）；列表/搜索特化由 12/13。 */}
             <div className="adl-tool-navigator__content" data-mode={navigatorMode}>
               {error ? <p className="adl-empty-hint">{error}</p> : null}
               {loading && plugins.length === 0 ? (
@@ -309,6 +329,24 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                         : t.pluginEmptyBrowser}
                   </p>
                 </div>
+              ) : navigatorMode === 'tree' ? (
+                <PluginCategoryTree
+                  plugins={plugins}
+                  categories={pluginCategories}
+                  categoryByPlugin={pluginCategoryByPlugin}
+                  expanded={pluginCategoryExpanded}
+                  selectedPluginId={selectedId}
+                  onSelectPlugin={(id) => {
+                    setSelectedId(id);
+                  }}
+                  onToggleCategory={togglePluginCategoryExpanded}
+                  onAddPluginToCategory={() => {
+                    // 归属规则与导入动作见票 14；10 只提供入口（按钮已渲染）。
+                  }}
+                  onOpenCategoryMenu={() => {
+                    // 分类右键菜单的动作（删除等）见票 14/16；10 只提供入口。
+                  }}
+                />
               ) : navigatorMode === 'search' ? (
                 <div>
                   <label className="adl-tool-search adl-tool-search--navigator">

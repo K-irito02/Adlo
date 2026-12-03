@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import { useAppStore } from '@stores/slicedStore';
@@ -60,7 +60,8 @@ function stubBridge(
   return calls;
 }
 
-function renderPanel() {
+function renderPanel(mode: 'tree' | 'list' | 'search' = 'list') {
+  useAppStore.setState({ pluginsNavigatorMode: mode });
   render(
     <TCopyProvider t={zhCN} locale="zh-CN">
       <PluginsPanel />
@@ -74,6 +75,9 @@ afterEach(() => {
     pluginsLoading: false,
     isTauri: true,
     pluginsNavigatorMode: 'tree',
+    pluginCategories: [],
+    pluginCategoryByPlugin: {},
+    pluginCategoryExpanded: {},
     navigatorCollapsedByTool: {
       files: false,
       changes: false,
@@ -108,7 +112,7 @@ describe('PluginsPanel', () => {
     stubBridge([]);
     useAppStore.setState({ isTauri: false });
 
-    renderPanel();
+    renderPanel('tree');
 
     const importButton = screen.getByRole('button', { name: '导入插件' });
     expect(importButton).toBeDisabled();
@@ -261,7 +265,7 @@ describe('PluginsPanel', () => {
   it('shows three mode buttons with an explicit current state', async () => {
     stubBridge([pluginFixture()]);
 
-    renderPanel();
+    renderPanel('tree');
     await screen.findByText('演示插件');
 
     const tree = screen.getByRole('button', { name: '插件目录' });
@@ -275,7 +279,7 @@ describe('PluginsPanel', () => {
   it('reveals conditional right-side buttons per mode', async () => {
     stubBridge([pluginFixture()]);
 
-    renderPanel();
+    renderPanel('tree');
     await screen.findByText('演示插件');
 
     // 目录模式：添加插件 + 新建分类。
@@ -296,7 +300,7 @@ describe('PluginsPanel', () => {
   it('switches the lower area per mode without losing the selected plugin', async () => {
     stubBridge([pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui'] })]);
 
-    renderPanel();
+    renderPanel('tree');
     fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
     expect(await screen.findByRole('region', { name: '插件详情' })).toBeInTheDocument();
 
@@ -331,5 +335,92 @@ describe('PluginsPanel', () => {
     expect(document.querySelector('.adl-tool-context--plugins')).not.toBeNull();
     expect(screen.getByRole('region', { name: '插件详情' })).toBeInTheDocument();
     expect(document.querySelector('iframe[title="演示插件"]')).not.toBeNull();
+  });
+
+  describe('directory mode tree', () => {
+    const nested = () => {
+      useAppStore.setState({
+        pluginCategories: [
+          { id: 'browser-tools', name: '浏览器工具', parent: null },
+          { id: 'api-sub', name: '本地 API', parent: 'browser-tools' },
+        ],
+        pluginCategoryByPlugin: {
+          'dev.example.orphan': 'api-sub',
+        },
+        pluginCategoryExpanded: {},
+      });
+    };
+
+    it('groups plugins under default and nested categories with sticky-head markup', async () => {
+      stubBridge([
+        pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' }),
+        pluginFixture({ id: 'dev.example.nested', name: '嵌套插件' }),
+      ]);
+      useAppStore.setState({
+        pluginCategories: [
+          { id: 'browser-tools', name: '浏览器工具', parent: null },
+          { id: 'api-sub', name: '本地 API', parent: 'browser-tools' },
+        ],
+        pluginCategoryByPlugin: { 'dev.example.nested': 'api-sub' },
+        pluginCategoryExpanded: {},
+      });
+
+      renderPanel('tree');
+
+      // 默认分类承接未归属插件；嵌套分类承接已归属插件。
+      expect(await screen.findByText('默认分类')).toBeInTheDocument();
+      expect(screen.getByText('浏览器工具')).toBeInTheDocument();
+      expect(screen.getByText('本地 API')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '无归属插件' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '嵌套插件' })).toBeInTheDocument();
+
+      // 每个分类头都是吸顶头（sticky 由 CSS 提供；此处只断言标记与嵌套偏移）。
+      expect(document.querySelectorAll('.adl-plugin-tree__head').length).toBeGreaterThanOrEqual(3);
+      // 嵌套分类头统一下移一个分类头高度（原型规则，不随层级累加）。
+      const nestedHead = screen
+        .getByText('本地 API')
+        .closest('.adl-plugin-tree__head') as HTMLElement;
+      expect(nestedHead.style.top).toBe('26px');
+      // 顶层分类头吸顶在 0。
+      const topHead = screen
+        .getByText('浏览器工具')
+        .closest('.adl-plugin-tree__head') as HTMLElement;
+      expect(topHead.style.top).toBe('0px');
+    });
+
+    it('renders per-category add-plugin and menu entry buttons on category heads', async () => {
+      stubBridge([pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' })]);
+      nested();
+
+      renderPanel('tree');
+      const defaultHead = (await screen.findByText('默认分类')).closest(
+        '.adl-plugin-tree__head',
+      ) as HTMLElement;
+
+      // 尾部按钮存在（悬停显示由 CSS `.adl-plugin-tree__head:hover` 控制）。
+      expect(
+        within(defaultHead).getByRole('button', { name: '添加插件到此分类' }),
+      ).toBeInTheDocument();
+      expect(within(defaultHead).getByRole('button', { name: '分类操作' })).toBeInTheDocument();
+    });
+
+    it('expands and collapses every category (including nested) via the header toggle', async () => {
+      stubBridge([pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' })]);
+      nested();
+
+      renderPanel('tree');
+      await screen.findByText('默认分类');
+
+      // 全部折叠：分类头 aria-expanded 全为 false，插件行不渲染。
+      fireEvent.click(screen.getByRole('button', { name: '全部折叠' }));
+      for (const head of document.querySelectorAll('.adl-plugin-tree__head')) {
+        expect(head).toHaveAttribute('aria-expanded', 'false');
+      }
+      expect(screen.queryByRole('button', { name: '无归属插件' })).toBeNull();
+
+      // 全部展开：恢复。
+      fireEvent.click(screen.getByRole('button', { name: '全部展开' }));
+      expect(screen.getByRole('button', { name: '无归属插件' })).toBeInTheDocument();
+    });
   });
 });

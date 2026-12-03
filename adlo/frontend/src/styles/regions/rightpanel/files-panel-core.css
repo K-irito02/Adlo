@@ -410,3 +410,134 @@
 .adl-tool-context--plugins {
   min-height: 40px;
 }
+
+/* ── 插件目录树（票 10）── */
+.adl-plugin-tree {
+  position: relative;
+  padding: var(--space-1) 0;
+}
+
+.adl-plugin-tree__group {
+  position: relative;
+}
+
+/* 吸顶分类头：粘在滚动容器顶端；嵌套分类用内联 top 逐层下移（一个分类头高度）。
+ * 背景必须不透明：吸顶头在滚动时遮挡其上方内容，半透明会让行透出来。 */
+.adl-plugin-tree__head {
+  position: sticky;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 var(--space-2);
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: pointer;
+}
+
+/* 嵌套分类头用更浅一层的背景，视觉上区分层级。 */
+.adl-plugin-tree__children .adl-plugin-tree__head {
+  background: var(--bg);
+}
+
+.adl-plugin-tree__head:hover {
+  background: var(--bg-hover);
+}
+
+.adl-plugin-tree__chevron {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.adl-plugin-tree__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.adl-plugin-tree__count {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  padding: 0 4px;
+}
+
+.adl-plugin-tree__hover {
+  display: none;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 悬停分类时隐藏计数、显示尾部按钮（添加插件 / 更多）。 */
+.adl-plugin-tree__head:hover .adl-plugin-tree__hover {
+  display: flex;
+}
+
+.adl-plugin-tree__head:hover .adl-plugin-tree__count {
+  display: none;
+}
+
+.adl-plugin-tree__mini {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.adl-plugin-tree__mini:hover {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.adl-plugin-tree__plugin {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding-right: var(--space-2);
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.adl-plugin-tree__plugin:hover {
+  background: var(--bg-hover);
+}
+
+.adl-plugin-tree__plugin.is-selected {
+  background: var(--accent-soft);
+}
+
+.adl-plugin-tree__plugin-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+.adl-plugin-tree__plugin-version {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}

@@ -11,6 +11,7 @@ export const PERSIST_DOMAINS = [
   'search',
   'session',
   'center',
+  'plugins',
   'env',
   'update',
 ] as const;

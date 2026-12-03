@@ -1,6 +1,8 @@
 import type { StoreState } from '../StoreState';
 import type { StoreApi } from 'zustand';
 import type { IpcResult, PluginSummary } from '@shared/ipc/plugin';
+import { persistField } from '../persisted/apply';
+import { DEFAULT_PLUGIN_CATEGORY } from '../slices/pluginCategorySlice';
 import { captureError, clearError } from '../shared';
 
 const SCOPE = 'plugin';
@@ -125,6 +127,32 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
       }
       await get().refreshPlugins();
       return result;
+    },
+
+    /**
+     * [togglePluginCategoryExpanded - 展开/折叠单个分类（目录模式，票 10）]
+     * @reads pluginCategorySlice.pluginCategoryExpanded
+     * @writes pluginCategorySlice.pluginCategoryExpanded（持久化 adl:plugins.categoryExpanded）
+     */
+    togglePluginCategoryExpanded: (categoryId: string) => {
+      const current = get().pluginCategoryExpanded;
+      const next = { ...current, [categoryId]: !(current[categoryId] ?? true) };
+      set(persistField('adl:plugins.categoryExpanded', next));
+    },
+
+    /**
+     * [setAllPluginCategoriesExpanded - 全部展开/折叠（含嵌套目录，票 10）]
+     * @reads pluginCategorySlice.pluginCategories
+     * @writes pluginCategorySlice.pluginCategoryExpanded（持久化 adl:plugins.categoryExpanded）
+     */
+    setAllPluginCategoriesExpanded: (expanded: boolean) => {
+      const byCategory: Record<string, boolean> = {};
+      // 默认分类始终参与；用户分类逐个写入，缺省的嵌套目录按同一值展开。
+      byCategory[DEFAULT_PLUGIN_CATEGORY] = expanded;
+      for (const category of get().pluginCategories) {
+        byCategory[category.id] = expanded;
+      }
+      set(persistField('adl:plugins.categoryExpanded', byCategory));
     },
   };
 }

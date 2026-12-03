@@ -92,6 +92,7 @@ import type {
   FilesSearchScope,
   TerminalProfile,
 } from '../types';
+import type { PluginCategory } from '../slices/pluginCategorySlice';
 import type {
   HeatmapTab,
   ChartColorPreset,
@@ -561,6 +562,33 @@ export const registry = {
     fallback: 'tree',
     scope: 'global',
     read: readStringEnum<PluginsNavigatorMode>(['tree', 'list', 'search'] as const),
+  }),
+  // 插件目录树（票 10）：用户分类（默认分类由宿主合成，不入库）、插件归属、分类展开态。
+  'adl:plugins.categories': defineEntry<PluginCategory[]>({
+    key: 'adl:plugins.categories',
+    field: 'pluginCategories',
+    fallback: [],
+    scope: 'global',
+    read: readObjectArray<PluginCategory>(
+      (item) =>
+        typeof item.id === 'string' &&
+        typeof item.name === 'string' &&
+        (item.parent === null || typeof item.parent === 'string'),
+    ),
+  }),
+  'adl:plugins.categoryByPlugin': defineEntry<Record<string, string>>({
+    key: 'adl:plugins.categoryByPlugin',
+    field: 'pluginCategoryByPlugin',
+    fallback: {},
+    scope: 'global',
+    read: readStringRecord,
+  }),
+  'adl:plugins.categoryExpanded': defineEntry<Record<string, boolean>>({
+    key: 'adl:plugins.categoryExpanded',
+    field: 'pluginCategoryExpanded',
+    fallback: {},
+    scope: 'global',
+    read: readBooleanRecord,
   }),
   'adl:changes.navigatorMode': defineEntry<ChangesNavigatorMode>({
     key: 'adl:changes.navigatorMode',

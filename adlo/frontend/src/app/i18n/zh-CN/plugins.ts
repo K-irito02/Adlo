@@ -23,6 +23,7 @@ export const pluginsZh = {
   pluginUnavailableNotSupportedInBrowser: '浏览器模式不支持网页注入，请在桌面端使用',
   pluginUnavailableGeneric: '当前环境不支持该能力',
   pluginExpandAll: '全部展开',
+  pluginCollapseAll: '全部折叠',
   pluginMoreActions: '更多操作',
   pluginOpenDir: '打开插件目录',
   pluginDevDoc: '插件开发文档',
@@ -31,4 +32,9 @@ export const pluginsZh = {
   pluginModeList: '插件列表',
   pluginModeSearch: '搜索插件',
   pluginNewCategory: '新建分类',
+  pluginDefaultCategory: '默认分类',
+  pluginAddPluginToCategory: '添加插件到此分类',
+  pluginCategoryMenu: '分类操作',
+  pluginCategoryExpand: '展开分类',
+  pluginCategoryCollapse: '折叠分类',
 } as const;

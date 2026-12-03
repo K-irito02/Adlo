@@ -30,6 +30,25 @@ describe('uiSlice persistence', () => {
     expect(hydrateAll().patch.pluginsNavigatorMode).toBe('tree');
   });
 
+  it('restores plugin categories, plugin→category assignment and expanded state', () => {
+    persistField('adl:plugins.categories', [
+      { id: 'browser-tools', name: '浏览器工具', parent: null },
+      { id: 'api-sub', name: '本地 API', parent: 'browser-tools' },
+    ]);
+    persistField('adl:plugins.categoryByPlugin', { 'dev.example.demo': 'api-sub' });
+    persistField('adl:plugins.categoryExpanded', { 'browser-tools': false });
+    flushCrossSliceWrites();
+    resetHydrationForTest();
+
+    const patch = hydrateAll().patch;
+    expect(patch.pluginCategories).toEqual([
+      { id: 'browser-tools', name: '浏览器工具', parent: null },
+      { id: 'api-sub', name: '本地 API', parent: 'browser-tools' },
+    ]);
+    expect(patch.pluginCategoryByPlugin).toEqual({ 'dev.example.demo': 'api-sub' });
+    expect(patch.pluginCategoryExpanded).toEqual({ 'browser-tools': false });
+  });
+
   it('restores leftPanelWidth after a simulated restart', () => {
     persistField('adl:ui.leftPanelWidth', 220);
     flushCrossSliceWrites();
