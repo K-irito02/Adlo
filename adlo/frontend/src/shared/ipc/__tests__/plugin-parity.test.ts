@@ -102,8 +102,8 @@ describe('plugin bridge parity', () => {
     expect(calls[2].body).toBe(JSON.stringify({ id: 'dev.example.demo', grants: [] }));
   });
 
-  it('http storage calls unwrap the envelope fields', async () => {
-    const bodies = [{ value: 'dark' }, { stored: true }, { deleted: true }];
+  it('http storage calls pass values straight through', async () => {
+    const bodies: unknown[] = ['dark', null, true];
     let index = 0;
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) =>

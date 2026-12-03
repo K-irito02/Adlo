@@ -4,14 +4,15 @@
 //! 只能传插件标识，读不到别的命名空间；沙箱拿不到宿主连接，只能经消息总线请求。
 //! 配额取自清单的 `plugin.storage.quotaKb`，缺省用 [`DEFAULT_QUOTA_KB`]。
 
+use rusqlite::{OptionalExtension, TransactionBehavior};
+
 use crate::PluginRegistry;
 use crate::domain::CapabilityId;
 use crate::manifest::Manifest;
 use adl_errors::AppError;
-use rusqlite::OptionalExtension;
 
 /// 清单未声明 `quotaKb` 时的宿主默认配额。
-pub const DEFAULT_QUOTA_KB: u32 = 5120;
+pub(crate) const DEFAULT_QUOTA_KB: u32 = 5120;
 
 /// 单条键的长度上限（字节）；键是插件自定义的短标识，不需要长文本。
 const KEY_MAX_BYTES: usize = 256;
@@ -53,12 +54,18 @@ impl PluginRegistry {
 
         let quota_kb = self.storage_quota_kb(id)?;
         let quota_bytes = u64::from(quota_kb) * 1024;
-        let conn = self.connection()?;
-        let used: i64 = conn
+        let incoming = value.len() as u64;
+
+        // 用量判定与写入放在同一个即时事务里：先取写锁再统计，避免并发写各自
+        // 通过检查后一起超额。
+        let mut conn = self.connection()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| AppError::Storage(format!("开启存储写事务失败：{error}")))?;
+        let used: i64 = tx
             .query_row(SQL_USED_BYTES, rusqlite::params![id, key], |row| row.get(0))
             .map_err(|error| AppError::Storage(format!("统计插件 {id} 的存储用量失败：{error}")))?;
-        let used = u64::try_from(used).unwrap_or(0);
-        let incoming = value.len() as u64;
+        let used = used.max(0) as u64;
         if used + incoming > quota_bytes {
             return Err(AppError::InvalidInput(format!(
                 "插件 {id} 的存储配额不足：上限 {quota_kb} KB，已用 {} KB，本次写入 {} KB",
@@ -67,7 +74,7 @@ impl PluginRegistry {
             )));
         }
 
-        conn.execute(
+        tx.execute(
             "INSERT INTO plugin_storage (plugin_id, key, value, updated_at)
              VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(plugin_id, key) DO UPDATE SET
@@ -76,6 +83,7 @@ impl PluginRegistry {
             rusqlite::params![id, key, value, updated_at],
         )
         .map_err(|error| AppError::Storage(format!("写入插件 {id} 的存储失败：{error}")))?;
+        tx.commit().map_err(|error| AppError::Storage(format!("提交存储写事务失败：{error}")))?;
         Ok(())
     }
 
@@ -102,7 +110,7 @@ impl PluginRegistry {
 }
 
 /// 从清单里取 `plugin.storage.quotaKb`。
-pub fn quota_of(manifest: &Manifest) -> Option<u32> {
+fn quota_of(manifest: &Manifest) -> Option<u32> {
     manifest.capabilities.iter().find_map(|capability| match capability {
         crate::manifest::Capability::Storage { quota_kb } => *quota_kb,
         _ => None,
@@ -119,6 +127,7 @@ fn require_storage_grant(plugin: &crate::InstalledPlugin) -> Result<(), AppError
     Ok(())
 }
 
+/// `stopped` 仍挂载面板沙箱（决策 C），所以只有 `disabled` 拒绝写入。
 fn require_running(id: &str, status: crate::PluginStatus) -> Result<(), AppError> {
     if status == crate::PluginStatus::Disabled {
         return Err(AppError::InvalidInput(format!("插件 {id} 未启用，不能修改存储")));
@@ -141,57 +150,25 @@ fn validate_key(id: &str, key: &str) -> Result<(), AppError> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
-    use crate::PluginRegistry;
-    use semver::Version;
-    use std::path::{Path, PathBuf};
+    use crate::test_support::{Fixture, INSTALLED_AT as NOW, fixture_multi, manifest_body};
 
-    const NOW: &str = "2026-12-03T12:00:00Z";
-
-    struct Fixture {
-        temp: tempfile::TempDir,
-        db: PathBuf,
-        plugins_dir: PathBuf,
+    /// 单插件夹具：只声明 `panel.ui` + `plugin.storage`。
+    fn one(quota: Option<u32>) -> Fixture {
+        let manifest = storage_manifest("dev.example.demo", quota);
+        fixture_multi(&[("demo", &manifest)])
     }
 
-    impl Fixture {
-        fn new(files: &[(&str, &str)]) -> Self {
-            let temp = tempfile::tempdir().unwrap();
-            for (name, body) in files {
-                let dir = temp.path().join(name);
-                std::fs::create_dir_all(dir.join("panel")).unwrap();
-                std::fs::write(dir.join("panel/index.html"), name).unwrap();
-                std::fs::write(dir.join("adlo-plugin.json"), body).unwrap();
-            }
-            Self {
-                db: temp.path().join("plugins.db"),
-                plugins_dir: temp.path().join("plugins"),
-                temp,
-            }
-        }
-
-        fn source(&self, name: &str) -> PathBuf {
-            self.temp.path().join(name)
-        }
-
-        fn open(&self) -> PluginRegistry {
-            PluginRegistry::open(&self.db, &self.plugins_dir, Version::parse("0.1.0").unwrap())
-                .unwrap()
-        }
-    }
-
-    fn manifest(id: &str, quota: Option<u32>) -> String {
+    fn storage_manifest(id: &str, quota: Option<u32>) -> String {
         let quota = quota.map(|kb| format!(", \"quotaKb\": {kb}")).unwrap_or_default();
-        format!(
-            r#"{{
-              "spec": "adlo-plugin/0.1",
-              "id": "{id}",
-              "name": "{id}",
-              "version": "1.0.0",
-              "domain": "browser",
-              "entry": {{ "panel": "panel/index.html" }},
-              "capabilities": [{{ "id": "panel.ui" }}, {{ "id": "plugin.storage"{quota} }}]
-            }}"#
+        manifest_body(
+            id,
+            "1.0.0",
+            "browser",
+            &format!(r#"{{ "id": "panel.ui" }}, {{ "id": "plugin.storage"{quota} }}"#),
+            "",
         )
     }
 
@@ -205,10 +182,10 @@ mod tests {
 
     #[test]
     fn data_survives_reopen() {
-        let fixture = Fixture::new(&[("demo", &manifest("dev.example.demo", Some(64)))]);
+        let fixture = one(Some(64));
         {
             let registry = fixture.open();
-            ready(&registry, &fixture.source("demo"), "dev.example.demo");
+            ready(&registry, &fixture.dir("demo"), "dev.example.demo");
             registry.storage_set("dev.example.demo", "theme", "dark", NOW).unwrap();
         }
 
@@ -221,13 +198,13 @@ mod tests {
 
     #[test]
     fn namespaces_are_isolated() {
-        let fixture = Fixture::new(&[
-            ("a", &manifest("dev.example.a", Some(64))),
-            ("b", &manifest("dev.example.b", Some(64))),
+        let fixture = fixture_multi(&[
+            ("a", &storage_manifest("dev.example.a", Some(64))),
+            ("b", &storage_manifest("dev.example.b", Some(64))),
         ]);
         let registry = fixture.open();
-        ready(&registry, &fixture.source("a"), "dev.example.a");
-        ready(&registry, &fixture.source("b"), "dev.example.b");
+        ready(&registry, &fixture.dir("a"), "dev.example.a");
+        ready(&registry, &fixture.dir("b"), "dev.example.b");
 
         registry.storage_set("dev.example.a", "shared", "from-a", NOW).unwrap();
         registry.storage_set("dev.example.b", "shared", "from-b", NOW).unwrap();
@@ -247,9 +224,9 @@ mod tests {
     #[test]
     fn ungranted_plugin_cannot_read_or_write() {
         use crate::CapabilityId;
-        let fixture = Fixture::new(&[("demo", &manifest("dev.example.demo", Some(64)))]);
+        let fixture = one(Some(64));
         let registry = fixture.open();
-        registry.install_from_dir(&fixture.source("demo"), NOW).unwrap();
+        registry.install_from_dir(&fixture.dir("demo"), NOW).unwrap();
         registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
         registry.set_status("dev.example.demo", crate::PluginStatus::Enabled).unwrap();
 
@@ -268,9 +245,9 @@ mod tests {
 
     #[test]
     fn quota_is_enforced_without_partial_write() {
-        let fixture = Fixture::new(&[("demo", &manifest("dev.example.demo", Some(1)))]);
+        let fixture = one(Some(1));
         let registry = fixture.open();
-        ready(&registry, &fixture.source("demo"), "dev.example.demo");
+        ready(&registry, &fixture.dir("demo"), "dev.example.demo");
 
         registry.storage_set("dev.example.demo", "k1", &"a".repeat(900), NOW).unwrap();
 
@@ -289,9 +266,9 @@ mod tests {
 
     #[test]
     fn disabled_plugin_cannot_write() {
-        let fixture = Fixture::new(&[("demo", &manifest("dev.example.demo", Some(64)))]);
+        let fixture = one(Some(64));
         let registry = fixture.open();
-        ready(&registry, &fixture.source("demo"), "dev.example.demo");
+        ready(&registry, &fixture.dir("demo"), "dev.example.demo");
         registry.set_status("dev.example.demo", crate::PluginStatus::Disabled).unwrap();
 
         let error = registry.storage_set("dev.example.demo", "k", "v", NOW).unwrap_err();
@@ -300,9 +277,9 @@ mod tests {
 
     #[test]
     fn delete_reports_whether_a_row_existed() {
-        let fixture = Fixture::new(&[("demo", &manifest("dev.example.demo", Some(64)))]);
+        let fixture = one(Some(64));
         let registry = fixture.open();
-        ready(&registry, &fixture.source("demo"), "dev.example.demo");
+        ready(&registry, &fixture.dir("demo"), "dev.example.demo");
         registry.storage_set("dev.example.demo", "k", "v", NOW).unwrap();
 
         assert!(registry.storage_delete("dev.example.demo", "k").unwrap());
@@ -312,9 +289,9 @@ mod tests {
 
     #[test]
     fn uninstall_drops_storage() {
-        let fixture = Fixture::new(&[("demo", &manifest("dev.example.demo", Some(64)))]);
+        let fixture = one(Some(64));
         let registry = fixture.open();
-        ready(&registry, &fixture.source("demo"), "dev.example.demo");
+        ready(&registry, &fixture.dir("demo"), "dev.example.demo");
         registry.storage_set("dev.example.demo", "k", "v", NOW).unwrap();
 
         registry.uninstall("dev.example.demo").unwrap();
@@ -327,13 +304,61 @@ mod tests {
 
     #[test]
     fn rejects_unusable_keys() {
-        let fixture = Fixture::new(&[("demo", &manifest("dev.example.demo", Some(64)))]);
+        let fixture = one(Some(64));
         let registry = fixture.open();
-        ready(&registry, &fixture.source("demo"), "dev.example.demo");
+        ready(&registry, &fixture.dir("demo"), "dev.example.demo");
 
         for key in ["", "   ", "a\u{0}b", &"k".repeat(KEY_MAX_BYTES + 1)] {
             let error = registry.storage_set("dev.example.demo", key, "v", NOW).unwrap_err();
             assert!(matches!(error, AppError::InvalidInput(_)), "键 {key:?}：{error}");
         }
+    }
+
+    #[test]
+    fn key_at_the_length_limit_is_accepted() {
+        let fixture = one(Some(64));
+        let registry = fixture.open();
+        ready(&registry, &fixture.dir("demo"), "dev.example.demo");
+
+        let key = "k".repeat(KEY_MAX_BYTES);
+        registry.storage_set("dev.example.demo", &key, "v", NOW).unwrap();
+
+        assert_eq!(registry.storage_get("dev.example.demo", &key).unwrap().as_deref(), Some("v"));
+    }
+
+    #[test]
+    fn column_rebuild_also_drops_storage() {
+        let fixture = one(Some(64));
+        {
+            let registry = fixture.open();
+            ready(&registry, &fixture.dir("demo"), "dev.example.demo");
+            registry.storage_set("dev.example.demo", "k", "v", NOW).unwrap();
+
+            // 模拟中间版本的列集：多一列，触发重建分支。
+            let conn = registry.connection().unwrap();
+            conn.execute_batch(
+                "ALTER TABLE plugins ADD COLUMN capabilities TEXT NOT NULL DEFAULT '';",
+            )
+            .unwrap();
+        }
+
+        let reopened = fixture.open();
+        let conn = reopened.connection().unwrap();
+        let left: i64 =
+            conn.query_row("SELECT COUNT(*) FROM plugin_storage", [], |row| row.get(0)).unwrap();
+
+        assert!(reopened.list().unwrap().is_empty(), "旧列集应被重建为空表");
+        assert_eq!(left, 0, "重建登记表时存储行必须一起丢弃，否则重装同 id 会继承旧数据");
+    }
+
+    #[test]
+    fn omitted_quota_uses_host_default() {
+        let fixture = one(None);
+        let registry = fixture.open();
+        ready(&registry, &fixture.dir("demo"), "dev.example.demo");
+
+        // 未声明 quotaKb 时按宿主默认配额放行 1 MB 写入。
+        registry.storage_set("dev.example.demo", "k", &"a".repeat(1024 * 1024), NOW).unwrap();
+        assert_eq!(DEFAULT_QUOTA_KB, 5120);
     }
 }

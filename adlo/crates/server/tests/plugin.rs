@@ -345,17 +345,13 @@ async fn stopping_without_consent_is_rejected() {
 async fn send_raw(
     state: adl_server::ServerState,
     uri: &str,
-) -> (StatusCode, Option<String>, String) {
+) -> (StatusCode, axum::http::HeaderMap, String) {
     let req = Request::builder().method(Method::GET).uri(uri).body(Body::empty()).unwrap();
     let resp = app_router(state.clone()).with_state(state).oneshot(req).await.unwrap();
     let status = resp.status();
-    let content_type = resp
-        .headers()
-        .get(axum::http::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .map(ToString::to_string);
+    let headers = resp.headers().clone();
     let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
-    (status, content_type, String::from_utf8_lossy(&bytes).into_owned())
+    (status, headers, String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn write_plugin_asset(root: &std::path::Path) {
@@ -369,11 +365,20 @@ async fn serves_plugin_assets_with_content_type() {
     let state = state().await;
     write_plugin_asset(&state.data_dir);
 
-    let (status, content_type, body) =
+    let (status, headers, body) =
         send_raw(state, "/plugin-asset?id=dev.example.demo&path=panel/index.html").await;
 
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(content_type.as_deref(), Some("text/html; charset=utf-8"));
+    let header = |name: &str| {
+        headers.get(name).and_then(|value| value.to_str().ok()).map(ToString::to_string)
+    };
+    assert_eq!(header("content-type").as_deref(), Some("text/html; charset=utf-8"));
+    // 资源可被顶层打开：必须按沙箱文档执行，且禁止自行联网绕过总线。
+    assert_eq!(
+        header("content-security-policy").as_deref(),
+        Some("sandbox allow-scripts; connect-src 'none'")
+    );
+    assert_eq!(header("x-content-type-options").as_deref(), Some("nosniff"));
     assert_eq!(body, "<html>panel</html>");
 }
 
@@ -405,16 +410,16 @@ async fn storage_roundtrip_keeps_namespaces_apart() {
 
     let (status, body) = storage_get(state.clone(), "dev.example.a", "shared").await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["value"], json!("from-a"));
+    assert_eq!(body["data"], json!("from-a"));
     let (status, body) = storage_get(state.clone(), "dev.example.b", "shared").await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["value"], json!("from-b"));
+    assert_eq!(body["data"], json!("from-b"));
 
     // 另一插件独有键在自己的命名空间里不存在。
     storage_set(state.clone(), "dev.example.a", "only-a", "x").await;
     let (status, body) = storage_get(state.clone(), "dev.example.b", "only-a").await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["value"], json!(null));
+    assert_eq!(body["data"], json!(null));
 
     let (status, body) = send(
         state,
@@ -424,7 +429,7 @@ async fn storage_roundtrip_keeps_namespaces_apart() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["deleted"], json!(true));
+    assert_eq!(body["data"], json!(true));
 }
 
 #[tokio::test]
@@ -470,7 +475,7 @@ async fn storage_without_grant_is_rejected_and_writes_nothing() {
     )
     .await;
     let (_, body) = storage_get(state, "dev.example.demo", "k").await;
-    assert_eq!(body["data"]["value"], json!(null));
+    assert_eq!(body["data"], json!(null));
 }
 
 #[tokio::test]
@@ -485,7 +490,7 @@ async fn storage_rejects_write_over_quota() {
     assert_eq!(body["error"]["code"], json!("INVALID_INPUT"));
 
     let (_, body) = storage_get(state, "dev.example.demo", "k").await;
-    assert_eq!(body["data"]["value"], json!(null));
+    assert_eq!(body["data"], json!(null));
 }
 
 #[tokio::test]

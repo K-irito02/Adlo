@@ -16,9 +16,11 @@ mod manifest;
 mod registry;
 mod storage;
 
+#[cfg(test)]
+mod test_support;
+
 pub use assets::*;
 pub use domain::*;
 pub use ids::*;
 pub use manifest::*;
 pub use registry::*;
-pub use storage::*;

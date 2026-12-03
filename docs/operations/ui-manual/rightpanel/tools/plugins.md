@@ -1,14 +1,14 @@
 # 插件工具面板
 
 > 右侧第五个工具面板（terminal 之后、settings 之前），展示 Adlo 插件（APS）登记表中的插件；导入入口在面板工具栏，
-> 插件界面（面板 UI 沙箱）与生命周期操作由后续票补齐。
+> 选中插件后在其下方挂载面板 UI 沙箱。三态生命周期入口与列表形态由后续票补齐。
 
 ## 架构说明
 
 | 端 | 后端实现 | 说明 |
 | --- | --- | --- |
 | Tauri 桌面 | ad-server `GET /plugin/list`、`POST /plugin/import` | 业务域与浏览器模式共用同一组路由；目录选择走 `workspace.pickDirectory`（Tauri invoke） |
-| 浏览器模式（ad-server 可达） | `GET /plugin/list` + `GET /plugin-asset` | 只读查看登记表与面板资源；导入入口禁用（目录选择与副本复制都依赖桌面壳） |
+| 浏览器模式（ad-server 可达） | `GET /plugin/list` + `GET /plugin-asset` | 查看登记表与面板资源；插件存储读写由宿主代发（插件自身仍不能直连）；导入入口禁用（目录选择与副本复制都依赖桌面壳） |
 | 浏览器预览（ad-server 不可达） | `mock/mock-plugin.ts` | 列表为空，导入返回 `NOT_SUPPORTED`，不伪造已安装插件 |
 
 插件文件落在宿主数据根：登记表 `<root>/plugins.db`，副本 `<root>/plugins/<插件标识>/`。

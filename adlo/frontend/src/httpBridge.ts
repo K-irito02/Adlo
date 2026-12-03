@@ -1339,30 +1339,12 @@ export function createHttpBridge({
         call<PluginSummary>(baseUrl, '/plugin/consent', POST({ id, grants })),
       setGrants: (id: string, grants: string[]) =>
         call<PluginSummary>(baseUrl, '/plugin/grants', POST({ id, grants })),
-      readStorage: async (id: string, key: string) => {
-        const result = await call<{ value: string | null }>(
-          baseUrl,
-          '/plugin/storage/get',
-          POST({ id, key }),
-        );
-        return result.ok ? { ok: true as const, data: result.data.value } : result;
-      },
-      writeStorage: async (id: string, key: string, value: string) => {
-        const result = await call<unknown>(
-          baseUrl,
-          '/plugin/storage/set',
-          POST({ id, key, value }),
-        );
-        return result.ok ? { ok: true as const, data: undefined } : result;
-      },
-      deleteStorage: async (id: string, key: string) => {
-        const result = await call<{ deleted: boolean }>(
-          baseUrl,
-          '/plugin/storage/delete',
-          POST({ id, key }),
-        );
-        return result.ok ? { ok: true as const, data: result.data.deleted } : result;
-      },
+      readStorage: (id: string, key: string) =>
+        call<string | null>(baseUrl, '/plugin/storage/get', POST({ id, key })),
+      writeStorage: (id: string, key: string, value: string) =>
+        call<void>(baseUrl, '/plugin/storage/set', POST({ id, key, value })),
+      deleteStorage: (id: string, key: string) =>
+        call<boolean>(baseUrl, '/plugin/storage/delete', POST({ id, key })),
       panelUrl: (pluginId: string, entry: string) =>
         `${baseUrl}/plugin-asset?id=${encodeURIComponent(pluginId)}&path=${encodeURIComponent(entry)}`,
     },

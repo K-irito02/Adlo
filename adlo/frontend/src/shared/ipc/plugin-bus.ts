@@ -94,6 +94,14 @@ function readKey(params: unknown): string | null {
   if (new TextEncoder().encode(key).length > KEY_MAX_BYTES) {
     return null;
   }
+  // 与内核 `validate_key` 保持一致：控制字符不进入存储层。
+  const hasControl = [...key].some((char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code < 0x20 || code === 0x7f;
+  });
+  if (hasControl) {
+    return null;
+  }
   return key;
 }
 
@@ -105,6 +113,30 @@ function fromResult<T>(id: string, result: IpcResult<T>, pick: (data: T) => unkn
     return failure(id, code, result.error.message);
   }
   return success(id, pick(result.data));
+}
+
+/**
+ * 调宿主并转成响应；宿主桥接本身抛错时回 `PLUGIN_HOST_ERROR`。
+ *
+ * 总线上不允许出现未处理的拒绝：请求方拿不到响应就会永久等待，且宿主会留下
+ * 一条无人处理的 Promise 拒绝。
+ */
+async function forward<T>(
+  id: string,
+  call: () => Promise<IpcResult<T>>,
+  pick: (data: T) => unknown,
+): Promise<PluginBusResponse> {
+  let result: IpcResult<T>;
+  try {
+    result = await call();
+  } catch (error) {
+    return failure(
+      id,
+      'PLUGIN_HOST_ERROR',
+      error instanceof Error ? error.message : '宿主调用失败',
+    );
+  }
+  return fromResult(id, result, pick);
 }
 
 /**
@@ -145,8 +177,11 @@ export async function handlePluginBusRequest(
       if (key === null) {
         return failure(id, 'PLUGIN_BAD_PARAMS', '存储键必须是非空字符串且不超过 256 字节');
       }
-      const result = await host.readStorage(context.pluginId, key);
-      return fromResult(id, result, (value) => ({ value }));
+      return forward(
+        id,
+        () => host.readStorage(context.pluginId, key),
+        (value) => ({ value }),
+      );
     }
     case 'plugin.storage.set': {
       const key = readKey(params);
@@ -154,16 +189,24 @@ export async function handlePluginBusRequest(
       if (key === null || typeof value !== 'string') {
         return failure(id, 'PLUGIN_BAD_PARAMS', '写入需要非空键与字符串值');
       }
-      const result = await host.writeStorage(context.pluginId, key, value);
-      return fromResult(id, result, () => ({}));
+      return forward(
+        id,
+        () => host.writeStorage(context.pluginId, key, value),
+        () => ({}),
+      );
     }
     case 'plugin.storage.delete': {
       const key = readKey(params);
       if (key === null) {
         return failure(id, 'PLUGIN_BAD_PARAMS', '存储键必须是非空字符串且不超过 256 字节');
       }
-      const result = await host.deleteStorage(context.pluginId, key);
-      return fromResult(id, result, (deleted) => ({ deleted }));
+      return forward(
+        id,
+        () => host.deleteStorage(context.pluginId, key),
+        (deleted) => ({
+          deleted,
+        }),
+      );
     }
     case 'browser.inject':
       // 授权已通过，但内容注入尚未在本阶段落地：明确回 NOT_SUPPORTED，不伪造结果。

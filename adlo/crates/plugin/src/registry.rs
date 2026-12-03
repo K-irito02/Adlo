@@ -99,7 +99,8 @@ fn ensure_schema(conn: &Connection) -> Result<(), AppError> {
             expected = ?expected,
             "插件登记表列集与当前实现不一致，按未发布策略重建"
         );
-        conn.execute_batch("DROP TABLE plugins;")
+        // 登记表与存储表同属一次重建：只丢登记表会让重装同 id 的插件继承旧数据。
+        conn.execute_batch("DROP TABLE plugins; DROP TABLE IF EXISTS plugin_storage;")
             .map_err(|error| AppError::Storage(format!("重建插件登记表失败：{error}")))?;
     }
 
@@ -560,61 +561,26 @@ impl PluginRegistry {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::fs;
 
-    fn manifest_json(version: &str, domain: &str, extra: &str) -> String {
-        // 终端/应用域在 v1 只允许面板 UI，能力表随域收窄。
-        let capabilities = if domain == "browser" {
-            r#"{ "id": "panel.ui" }, { "id": "plugin.storage", "quotaKb": 1024 }"#
-        } else {
-            r#"{ "id": "panel.ui" }"#
-        };
-        format!(
-            r#"{{
-              "spec": "adlo-plugin/0.1",
-              "id": "dev.example.demo",
-              "name": "演示插件",
-              "version": "{version}",
-              "domain": "{domain}",
-              "entry": {{ "panel": "panel/index.html" }},
-              "capabilities": [ {capabilities} ]{extra}
-            }}"#
-        )
-    }
+    use super::*;
 
-    struct Fixture {
-        _temp: tempfile::TempDir,
-        source: PathBuf,
-        db: PathBuf,
-        plugins_dir: PathBuf,
-    }
+    use crate::test_support::{Fixture, INSTALLED_AT, capabilities_for};
 
     fn make_fixture(version: &str, domain: &str, extra: &str) -> Fixture {
-        let temp = tempfile::tempdir().unwrap();
-        let source = temp.path().join("source");
-        fs::create_dir_all(source.join("panel")).unwrap();
-        fs::write(source.join("adlo-plugin.json"), manifest_json(version, domain, extra)).unwrap();
-        fs::write(source.join("panel/index.html"), version).unwrap();
-        Fixture {
-            db: temp.path().join("plugins.db"),
-            plugins_dir: temp.path().join("plugins"),
-            _temp: temp,
-            source,
-        }
+        crate::test_support::fixture(
+            "dev.example.demo",
+            version,
+            domain,
+            capabilities_for(domain),
+            extra,
+        )
     }
-
-    fn open(fixture: &Fixture) -> PluginRegistry {
-        PluginRegistry::open(&fixture.db, &fixture.plugins_dir, Version::parse("0.1.0").unwrap())
-            .unwrap()
-    }
-
-    const INSTALLED_AT: &str = "2026-12-03T12:00:00Z";
 
     #[test]
     fn install_copies_files_and_registers_plugin() {
         let fixture = make_fixture("1.0.0", "browser", "");
-        let registry = open(&fixture);
+        let registry = fixture.open();
 
         let plugin = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
@@ -635,7 +601,7 @@ mod tests {
     fn invalid_manifest_leaves_no_trace() {
         let fixture = make_fixture("1.0.0", "browser", "");
         fs::write(fixture.source.join("adlo-plugin.json"), "{ not json").unwrap();
-        let registry = open(&fixture);
+        let registry = fixture.open();
 
         let error = registry
             .install_from_dir(&fixture.source, INSTALLED_AT)
@@ -652,7 +618,7 @@ mod tests {
     #[test]
     fn reimport_same_version_is_rejected() {
         let fixture = make_fixture("1.0.0", "browser", "");
-        let registry = open(&fixture);
+        let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
         let error = registry
@@ -669,7 +635,7 @@ mod tests {
     #[test]
     fn version_change_disables_and_clears_grants() {
         let fixture = make_fixture("1.0.0", "browser", "");
-        let registry = open(&fixture);
+        let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry
             .record_consent("dev.example.demo", &[CapabilityId::PanelUi, CapabilityId::Storage])
@@ -692,7 +658,7 @@ mod tests {
     #[test]
     fn uninstall_removes_copy_but_keeps_source() {
         let fixture = make_fixture("1.0.0", "browser", "");
-        let registry = open(&fixture);
+        let registry = fixture.open();
         let plugin = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
         registry.uninstall("dev.example.demo").unwrap();
@@ -705,13 +671,13 @@ mod tests {
     #[test]
     fn grants_and_status_survive_reopen() {
         let fixture = make_fixture("1.0.0", "browser", "");
-        let registry = open(&fixture);
+        let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
         registry.set_status("dev.example.demo", PluginStatus::Stopped).unwrap();
         drop(registry);
 
-        let reopened = open(&fixture);
+        let reopened = fixture.open();
         let plugin = reopened.get("dev.example.demo").unwrap();
 
         assert_eq!(plugin.status, PluginStatus::Stopped);
@@ -722,7 +688,7 @@ mod tests {
     #[test]
     fn enabling_without_consent_is_rejected() {
         let fixture = make_fixture("1.0.0", "browser", "");
-        let registry = open(&fixture);
+        let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
         let error = registry
@@ -736,7 +702,7 @@ mod tests {
     #[test]
     fn undeclared_grant_is_rejected() {
         let fixture = make_fixture("1.0.0", "browser", "");
-        let registry = open(&fixture);
+        let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
         let error = registry
@@ -752,7 +718,7 @@ mod tests {
     #[test]
     fn disabled_domain_cannot_be_enabled() {
         let fixture = make_fixture("1.0.0", "terminal", "");
-        let registry = open(&fixture);
+        let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
 
@@ -772,7 +738,7 @@ mod tests {
         fs::create_dir_all(fixture.plugins_dir.join(".staging-inflight")).unwrap();
         fs::create_dir_all(fixture.plugins_dir.join(".trash-inflight")).unwrap();
 
-        let _registry = open(&fixture);
+        let _registry = fixture.open();
 
         // 另一进程可能正在安装；刚创建的暂存目录不能被当孤儿删掉。
         assert_eq!(fs::read_dir(&fixture.plugins_dir).unwrap().count(), 2);
@@ -781,7 +747,7 @@ mod tests {
     #[test]
     fn failed_upgrade_keeps_previous_install() {
         let fixture = make_fixture("1.0.0", "browser", "");
-        let registry = open(&fixture);
+        let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
         registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
@@ -810,7 +776,7 @@ mod tests {
     #[test]
     fn host_older_than_min_host_is_rejected() {
         let fixture = make_fixture("1.0.0", "browser", r#", "minHost": "9.0.0""#);
-        let registry = open(&fixture);
+        let registry = fixture.open();
 
         let error = registry
             .install_from_dir(&fixture.source, INSTALLED_AT)
@@ -828,7 +794,7 @@ mod tests {
         let fixture = make_fixture("1.0.0", "browser", r#", "icon": "assets/icon.png""#);
         fs::create_dir_all(fixture.source.join("assets")).unwrap();
         fs::write(fixture.source.join("assets/icon.png"), vec![0_u8; 70 * 1024]).unwrap();
-        let registry = open(&fixture);
+        let registry = fixture.open();
 
         let error = registry
             .install_from_dir(&fixture.source, INSTALLED_AT)
@@ -845,7 +811,7 @@ mod tests {
     #[test]
     fn revoking_grant_keeps_consent() {
         let fixture = make_fixture("1.0.0", "browser", "");
-        let registry = open(&fixture);
+        let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry
             .record_consent("dev.example.demo", &[CapabilityId::PanelUi, CapabilityId::Storage])
@@ -861,7 +827,7 @@ mod tests {
     #[test]
     fn expanding_grant_without_consent_is_rejected() {
         let fixture = make_fixture("1.0.0", "browser", "");
-        let registry = open(&fixture);
+        let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
 
@@ -876,7 +842,7 @@ mod tests {
     #[test]
     fn editing_grants_before_consent_is_rejected() {
         let fixture = make_fixture("1.0.0", "browser", "");
-        let registry = open(&fixture);
+        let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
         let error = registry
@@ -903,7 +869,7 @@ mod tests {
             .unwrap();
         }
 
-        let registry = open(&fixture);
+        let registry = fixture.open();
         assert!(registry.list().unwrap().is_empty(), "旧列集应被重建为空表");
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         assert_eq!(registry.list().unwrap().len(), 1);
@@ -912,7 +878,7 @@ mod tests {
     #[test]
     fn stopping_requires_consent_too() {
         let fixture = make_fixture("1.0.0", "browser", "");
-        let registry = open(&fixture);
+        let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
         let error = registry
@@ -941,7 +907,7 @@ mod tests {
         )
         .unwrap();
         fs::write(fixture.source.join("content.js"), "// noop").unwrap();
-        let registry = open(&fixture);
+        let registry = fixture.open();
 
         let plugin = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 

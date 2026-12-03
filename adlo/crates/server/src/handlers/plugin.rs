@@ -210,7 +210,13 @@ pub async fn asset(
         run_blocking(move || read_plugin_asset(&plugins_dir, &query.id, &query.path)).await;
     match result {
         Ok(asset) => (
-            [(header::CONTENT_TYPE, asset.content_type), (header::CACHE_CONTROL, "no-cache")],
+            [
+                (header::CONTENT_TYPE, asset.content_type),
+                (header::CACHE_CONTROL, "no-cache"),
+                // 资源被顶层打开时也按沙箱文档执行，且禁止自行联网：能力只能走消息总线。
+                (header::CONTENT_SECURITY_POLICY, "sandbox allow-scripts; connect-src 'none'"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
             asset.bytes,
         )
             .into_response(),
@@ -248,7 +254,7 @@ pub async fn storage_get(
     let result = run_blocking(move || {
         let registry = registry(&state)?;
         let value = registry.storage_get(&parsed.id, &parsed.key)?;
-        Ok(serde_json::json!({ "value": value }))
+        Ok(serde_json::json!(value))
     })
     .await;
     ipc::to_response(result)
@@ -267,7 +273,7 @@ pub async fn storage_set(
         let registry = registry(&state)?;
         let updated_at = chrono::Utc::now().to_rfc3339();
         registry.storage_set(&parsed.id, &parsed.key, &parsed.value, &updated_at)?;
-        Ok(serde_json::json!({ "stored": true }))
+        Ok(serde_json::Value::Null)
     })
     .await;
     ipc::to_response(result)
@@ -285,7 +291,7 @@ pub async fn storage_delete(
     let result = run_blocking(move || {
         let registry = registry(&state)?;
         let deleted = registry.storage_delete(&parsed.id, &parsed.key)?;
-        Ok(serde_json::json!({ "deleted": deleted }))
+        Ok(serde_json::json!(deleted))
     })
     .await;
     ipc::to_response(result)

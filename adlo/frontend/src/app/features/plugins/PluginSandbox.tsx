@@ -44,7 +44,7 @@ export function PluginSandbox({ plugin, url }: PluginSandboxProps) {
       cancelled = true;
       window.removeEventListener('message', handleMessage);
     };
-  }, [plugin.id, plugin.version, plugin.grants]);
+  }, [plugin.id, plugin.version, plugin.grants, url]);
 
   return (
     <iframe
