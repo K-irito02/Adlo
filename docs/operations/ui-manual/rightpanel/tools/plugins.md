@@ -50,8 +50,9 @@
 | `plugin.storage.delete` | `{ key }` | `{ deleted: boolean }` | `plugin.storage` |
 | `browser.inject` | — | `{ dispatched, skipped, url }`（桌面）；浏览器模式 `NOT_SUPPORTED` | `browser.contentScript` |
 
-`browser.inject` 尚未落地，返回 `NOT_SUPPORTED`。**授权判定先于实现**：未授权时一律
+`browser.inject` 桌面端把插件的声明式脚本注入当前活动标签页并返回上述结果；浏览器模式没有 DOM 注入通道，返回 `NOT_SUPPORTED`。**授权判定先于执行**：未授权时一律
 `PLUGIN_CAPABILITY_DENIED`；参数不合法时返回 `PLUGIN_BAD_PARAMS`，都不会触达宿主存储。
+完整的清单字段、总线契约与生命周期语义见 [APS 规范](../../../../plugin-spec/SPEC.md)。
 
 ## 插件私有存储
 

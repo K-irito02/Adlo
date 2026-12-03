@@ -68,3 +68,10 @@
 - [0026 应用更新走官方 updater，清单双源（Gitee 优先、GitHub 兜底）](./0026-app-update-via-official-updater-dual-source.md) — 签名不可关闭；只发 NSIS 按当前用户安装；Gitee 清单落仓库 raw 文件
 - [0027 更新安装不设拦截弹窗：下载完成用铃铛绿点与卡片文案告知](./0027-update-install-without-confirmation-dialog.md) — 卡片文案须写明立即关闭并重启
 - [0028 发布只走本地脚本，不引入 CI](./0028-local-release-scripts-only.md) — 密钥与令牌不出本机；脏工作区默认拒绝发布
+
+## 插件系统（APS）
+
+- [0044 自研 Adlo 插件系统，不做 Chrome/Edge 扩展兼容](./0044-self-hosted-plugin-system-not-webextension.md) — WebView2 原生扩展无 UI 入口、profile 级、无商店
+- [0045 所有插件一律不可信（含用户自写），按身份显式授权](./0045-plugins-always-untrusted.md) — 声明+批准、可撤销、注入按 origin 限定
+- [0046 插件内核与引擎适配层分离](./0046-plugin-kernel-engine-adapter-separation.md) — 内核独立 crate，环境差异用能力可用性声明
+- [0047 插件双端一致性例外：导入仅桌面、注入不支持](./0047-plugin-dual-end-consistency-exceptions.md) — 声明式能力可用性，不伪造等价行为

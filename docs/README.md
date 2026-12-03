@@ -16,6 +16,7 @@
 | [analysis/adlo/](./analysis/adlo/) | Adlo 源码地图 — 渐进式索引（快查/总览/架构/包索引/10 功能深度/4 编码模式） |
 | [plans/](./plans/) | 功能实施计划（按领域与月份归档：browser/git/ui/refactoring/workspace 等） |
 | [specs/](./specs/) | 功能规格设计（与 plans/ 对应） |
+| [plugin-spec/](./plugin-spec/) | Adlo Plugin Spec（APS）规范与文档索引（第三方宿主接入用） |
 | [operations/](./operations/) | 操作手册与 UI 使用说明（ui-manual） |
 | [runbooks/](./runbooks/) | 环境依赖 runbook 索引（正文在前端源码目录，随诊断载荷复制） |
 | [root-cause-to-close/](./root-cause-to-close/) | 根因排查 → 收尾归档全流程的进度记录（按月归档） |
