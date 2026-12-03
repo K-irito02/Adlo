@@ -75,6 +75,7 @@ impl PluginStatus {
         }
     }
 
+    /// 解析落库的状态字符串；无法识别时按登记数据损坏处理。
     pub fn parse(raw: &str) -> Result<Self, AppError> {
         match raw {
             "enabled" => Ok(Self::Enabled),
@@ -247,7 +248,12 @@ impl PluginRegistry {
         // 先落登记、再换目录：崩溃窗口落在“登记已是新版本、目录可能仍是旧版本”，
         // 此时插件为 disabled + 未同意，用户必须重新同意才会运行（决策 H）。
         let previous = self.snapshot(id.as_str())?;
-        self.upsert(&manifest, &manifest_json, &install_dir, source_dir, installed_at)?;
+        if let Err(error) =
+            self.upsert(&manifest, &manifest_json, &install_dir, source_dir, installed_at)
+        {
+            self.discard_staging(&staging);
+            return Err(error);
+        }
         let guard = match copy::DirGuard::swap_in(&staging, &install_dir) {
             Ok(guard) => guard,
             Err(error) => {
@@ -293,6 +299,9 @@ impl PluginRegistry {
         self.write_grants(id, grants, true)
     }
 
+    /// 只做撤销：写入的授权必须是「已同意集合」的子集。
+    ///
+    /// 新增授权必须先经同意流程（[`PluginRegistry::record_consent`]），避免绕过授权界面提权。
     fn write_grants(
         &self,
         id: &str,
@@ -301,6 +310,19 @@ impl PluginRegistry {
     ) -> Result<(), AppError> {
         let manifest = self.manifest_of(id)?;
         let accepted = self.validate_grants(id, &manifest, grants)?;
+        if !consent {
+            let plugin = self.get(id)?;
+            if !plugin.consented {
+                return Err(AppError::ApprovalRequired(format!(
+                    "插件 {id} 尚未确认授权，不能修改授权"
+                )));
+            }
+            if let Some(extra) = accepted.iter().find(|grant| !plugin.grants.contains(grant)) {
+                return Err(AppError::ApprovalRequired(format!(
+                    "插件 {id} 的能力 {extra} 尚未获得同意，新增授权需重新确认"
+                )));
+            }
+        }
         let sql = if consent {
             "UPDATE plugins SET consented = 1, grants = ?2 WHERE id = ?1"
         } else {
@@ -752,5 +774,49 @@ mod tests {
         );
         assert!(registry.list().unwrap().is_empty());
         assert_eq!(fs::read_dir(&fixture.plugins_dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn revoking_grant_keeps_consent() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = open(&fixture);
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        registry
+            .record_consent("dev.example.demo", &[CapabilityId::PanelUi, CapabilityId::Storage])
+            .unwrap();
+
+        registry.set_grants("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
+
+        let plugin = registry.get("dev.example.demo").unwrap();
+        assert!(plugin.consented);
+        assert_eq!(plugin.grants, vec![CapabilityId::PanelUi]);
+    }
+
+    #[test]
+    fn expanding_grant_without_consent_is_rejected() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = open(&fixture);
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
+
+        let error = registry
+            .set_grants("dev.example.demo", &[CapabilityId::PanelUi, CapabilityId::Storage])
+            .expect_err("新增授权必须重新同意");
+
+        assert!(matches!(error, AppError::ApprovalRequired(_)), "{error}");
+        assert_eq!(registry.get("dev.example.demo").unwrap().grants, vec![CapabilityId::PanelUi]);
+    }
+
+    #[test]
+    fn editing_grants_before_consent_is_rejected() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = open(&fixture);
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+
+        let error = registry
+            .set_grants("dev.example.demo", &[CapabilityId::PanelUi])
+            .expect_err("未同意前不能写授权");
+
+        assert!(matches!(error, AppError::ApprovalRequired(_)), "{error}");
     }
 }

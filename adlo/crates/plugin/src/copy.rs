@@ -14,8 +14,9 @@ use adl_errors::AppError;
 /// 图标上限（字节）：64 KB。
 const ICON_MAX_BYTES: u64 = 64 * 1024;
 
-/// 孤儿目录的“成熟”阈值：短于它的暂存目录可能是另一进程正在进行的安装。
-const ORPHAN_MIN_AGE: Duration = Duration::from_secs(10 * 60);
+/// 孤儿目录的“成熟”阈值：短于它的暂存目录可能属于另一进程正在进行的安装。
+/// 取 30 分钟，覆盖慢速磁盘上大目录的复制时间。
+const ORPHAN_MIN_AGE: Duration = Duration::from_secs(30 * 60);
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -188,7 +189,13 @@ impl Drop for DirGuard {
             return;
         }
         if self.remove_install_on_drop {
-            let _ = fs::remove_dir_all(&self.install_dir);
+            if let Err(error) = fs::remove_dir_all(&self.install_dir) {
+                tracing::warn!(
+                    path = %self.install_dir.display(),
+                    error = %error,
+                    "回滚时清理新副本失败，留待下次启动清理"
+                );
+            }
         }
         if let Some(trash) = self.trash.take() {
             restore(&trash, &self.install_dir);
@@ -234,8 +241,16 @@ pub(crate) fn cleanup_orphans(plugins_dir: &Path) {
 
 /// 按给定阈值清理孤儿目录；阈值可注入，便于测试。
 pub(crate) fn cleanup_orphans_older_than(plugins_dir: &Path, min_age: Duration) {
-    let Ok(entries) = fs::read_dir(plugins_dir) else {
-        return;
+    let entries = match fs::read_dir(plugins_dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            tracing::warn!(
+                path = %plugins_dir.display(),
+                error = %error,
+                "读取插件目录失败，跳过孤儿清理"
+            );
+            return;
+        },
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
@@ -346,5 +361,41 @@ mod tests {
         fs::write(temp.path().join("content.js"), "// noop").unwrap();
 
         ensure_declared_files(temp.path(), &manifest()).expect("文件齐全应通过");
+    }
+
+    #[test]
+    fn declared_files_missing_js_is_reported() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("panel")).unwrap();
+        fs::write(temp.path().join("panel/index.html"), "<html></html>").unwrap();
+
+        let error = ensure_declared_files(temp.path(), &manifest()).expect_err("缺少脚本必须报错");
+
+        assert!(format!("{error}").contains("capabilities.js"), "{error}");
+    }
+
+    #[test]
+    fn declared_files_missing_css_is_reported() {
+        let json = r#"{
+              "spec": "adlo-plugin/0.1",
+              "id": "dev.example.demo",
+              "name": "演示插件",
+              "version": "1.0.0",
+              "domain": "browser",
+              "entry": { "panel": "panel/index.html" },
+              "capabilities": [
+                { "id": "panel.ui" },
+                { "id": "browser.contentScript", "matches": ["http://localhost/*"], "js": "content.js", "css": "content.css" }
+              ]
+            }"#;
+        let manifest = Manifest::parse(json).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("panel")).unwrap();
+        fs::write(temp.path().join("panel/index.html"), "<html></html>").unwrap();
+        fs::write(temp.path().join("content.js"), "// noop").unwrap();
+
+        let error = ensure_declared_files(temp.path(), &manifest).expect_err("缺少样式必须报错");
+
+        assert!(format!("{error}").contains("capabilities.css"), "{error}");
     }
 }

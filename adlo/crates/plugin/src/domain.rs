@@ -58,6 +58,7 @@ impl DomainId {
         &self.0
     }
 
+    /// 校验并构造域标识：1–32 位小写字母、数字或短横线。
     pub fn parse(raw: &str) -> Result<Self, AppError> {
         let invalid =
             |reason: &str| AppError::InvalidInput(format!("插件域标识 {raw:?} 不合法：{reason}"));
