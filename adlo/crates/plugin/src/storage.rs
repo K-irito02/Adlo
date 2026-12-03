@@ -15,6 +15,9 @@ use adl_errors::AppError;
 pub(crate) const DEFAULT_QUOTA_KB: u32 = 5120;
 
 /// 单条键的长度上限（字节）；键是插件自定义的短标识，不需要长文本。
+///
+/// 与 `shared/ipc/plugin-bus.ts` 的 `KEY_MAX_BYTES` 成对：两侧的边界用例各自钉住
+/// 字面量，改动一侧必须同步另一侧，否则超长键会在总线放行、到内核才被拒绝。
 const KEY_MAX_BYTES: usize = 256;
 
 /// 已用字节数的统计口径：SQLite 的 `LENGTH` 对 TEXT 返回字符数，转 BLOB 才是字节。
@@ -25,6 +28,9 @@ impl PluginRegistry {
     /// 读取插件自己的一个键；不存在时返回 `None`。
     ///
     /// 读取同样要求已授权 `plugin.storage`：未授权的插件不应通过读取探测宿主状态。
+    ///
+    /// 与写入不同，读取不看生命周期状态：它不改变任何数据，且 `disabled` 的插件
+    /// 面板不会挂载，实际只有宿主自己会读。
     pub fn storage_get(&self, id: &str, key: &str) -> Result<Option<String>, AppError> {
         let plugin = self.get(id)?;
         require_storage_grant(&plugin)?;
@@ -258,10 +264,15 @@ mod tests {
 
         // 覆写自身按「排除当前键后的用量」算，不重复占额。
         registry.storage_set("dev.example.demo", "k1", &"c".repeat(1000), NOW).unwrap();
-        // 但单值本身超过上限仍要拒绝。
+        // 但单值本身超过上限仍要拒绝，且不得覆盖已有内容。
         let too_large =
             registry.storage_set("dev.example.demo", "k1", &"d".repeat(2000), NOW).unwrap_err();
         assert!(matches!(too_large, AppError::InvalidInput(_)), "{too_large}");
+        assert_eq!(
+            registry.storage_get("dev.example.demo", "k1").unwrap(),
+            Some("c".repeat(1000)),
+            "被配额拒绝的覆写不得改动原值"
+        );
     }
 
     #[test]
@@ -316,6 +327,7 @@ mod tests {
 
     #[test]
     fn key_at_the_length_limit_is_accepted() {
+        assert_eq!(KEY_MAX_BYTES, 256, "总线侧同名字面量必须与这里一致");
         let fixture = one(Some(64));
         let registry = fixture.open();
         ready(&registry, &fixture.dir("demo"), "dev.example.demo");
@@ -360,5 +372,49 @@ mod tests {
         // 未声明 quotaKb 时按宿主默认配额放行 1 MB 写入。
         registry.storage_set("dev.example.demo", "k", &"a".repeat(1024 * 1024), NOW).unwrap();
         assert_eq!(DEFAULT_QUOTA_KB, 5120);
+    }
+
+    #[test]
+    fn concurrent_writes_cannot_exceed_quota() {
+        let fixture = one(Some(1));
+        let registry = fixture.open();
+        ready(&registry, &fixture.dir("demo"), "dev.example.demo");
+        let started = std::sync::Barrier::new(2);
+
+        let results = std::thread::scope(|scope| {
+            let handles: Vec<_> = ["k1", "k2"]
+                .into_iter()
+                .map(|key| {
+                    let registry = &registry;
+                    let started = &started;
+                    scope.spawn(move || {
+                        started.wait();
+                        registry.storage_set("dev.example.demo", key, &"a".repeat(600), NOW)
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|handle| handle.join().unwrap()).collect::<Vec<_>>()
+        });
+
+        // 1 KB 配额下 600 + 600 只能成一个：先拿到写锁的那个赢。
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        let stored: usize = ["k1", "k2"]
+            .iter()
+            .filter_map(|key| registry.storage_get("dev.example.demo", key).unwrap())
+            .map(|value| value.len())
+            .sum();
+        assert_eq!(stored, 600, "并发写入后总量必须仍在配额内");
+    }
+
+    #[test]
+    fn stopped_plugin_can_still_write() {
+        let fixture = one(Some(64));
+        let registry = fixture.open();
+        ready(&registry, &fixture.dir("demo"), "dev.example.demo");
+        registry.set_status("dev.example.demo", crate::PluginStatus::Stopped).unwrap();
+
+        // 决策 C：stopped 仍挂载面板沙箱，因此仍可读写自己的存储。
+        registry.storage_set("dev.example.demo", "k", "v", NOW).unwrap();
+        assert_eq!(registry.storage_get("dev.example.demo", "k").unwrap().as_deref(), Some("v"));
     }
 }

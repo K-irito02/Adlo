@@ -94,10 +94,10 @@ function readKey(params: unknown): string | null {
   if (new TextEncoder().encode(key).length > KEY_MAX_BYTES) {
     return null;
   }
-  // 与内核 `validate_key` 保持一致：控制字符不进入存储层。
+  // 与内核 `validate_key` 保持一致：控制字符（C0 与 C1，含 DEL）都不进入存储层。
   const hasControl = [...key].some((char) => {
     const code = char.codePointAt(0) ?? 0;
-    return code < 0x20 || code === 0x7f;
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f);
   });
   if (hasControl) {
     return null;

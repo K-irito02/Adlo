@@ -419,7 +419,6 @@ impl PluginRegistry {
         tx.execute("DELETE FROM plugin_storage WHERE plugin_id = ?1", params![id])
             .map_err(|error| AppError::Storage(format!("清理插件存储失败：{error}")))?;
         tx.commit().map_err(|error| AppError::Storage(format!("提交卸载事务失败：{error}")))?;
-        drop(conn);
         if let Some(guard) = guard {
             guard.commit();
         }
@@ -564,7 +563,6 @@ mod tests {
     use std::fs;
 
     use super::*;
-
     use crate::test_support::{Fixture, INSTALLED_AT, capabilities_for};
 
     fn make_fixture(version: &str, domain: &str, extra: &str) -> Fixture {
