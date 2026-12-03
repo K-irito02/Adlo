@@ -227,6 +227,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "adl-plugin"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "adl-pty"
 version = "0.1.0"
 dependencies = [
