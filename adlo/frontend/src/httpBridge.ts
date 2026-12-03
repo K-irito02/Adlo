@@ -1333,6 +1333,12 @@ export function createHttpBridge({
       list: () => call<PluginSummary[]>(baseUrl, '/plugin/list', GET()),
       importFolder: (sourcePath: string) =>
         call<PluginSummary>(baseUrl, '/plugin/import', POST({ sourcePath })),
+      setStatus: (id: string, status: string) =>
+        call<PluginSummary>(baseUrl, '/plugin/status', POST({ id, status })),
+      recordConsent: (id: string, grants: string[]) =>
+        call<PluginSummary>(baseUrl, '/plugin/consent', POST({ id, grants })),
+      setGrants: (id: string, grants: string[]) =>
+        call<PluginSummary>(baseUrl, '/plugin/grants', POST({ id, grants })),
     },
 
     // ── GitHub / CI domain (token is write-only — set/clear/has only).

@@ -167,6 +167,7 @@ describe('useRightPanelViewProps badges.changes（与变更面板同源）', () 
       status: 'disabled' as const,
       grants: [],
       capabilities: ['panel.ui'],
+      origins: [],
       installedAt: '2026-12-03T00:00:00Z',
     };
     useAppStore.setState({

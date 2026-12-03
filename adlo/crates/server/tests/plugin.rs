@@ -126,3 +126,112 @@ async fn import_rejects_a_malformed_body() {
 
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn enabling_requires_consent_then_works() {
+    let state = state().await;
+    let source = write_plugin_dir("1.0.0");
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/import",
+        Some(json!({ "sourcePath": source.to_string_lossy() })),
+    )
+    .await;
+
+    let (status, denied) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/status",
+        Some(json!({ "id": "dev.example.demo", "status": "enabled" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(denied["error"]["code"], json!("APPROVAL_REQUIRED"));
+
+    let (status, consented) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/consent",
+        Some(json!({ "id": "dev.example.demo", "grants": ["panel.ui"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{consented}");
+    assert_eq!(consented["data"]["consented"], json!(true));
+    assert_eq!(consented["data"]["grants"], json!(["panel.ui"]));
+
+    let (status, enabled) = send(
+        state,
+        Method::POST,
+        "/plugin/status",
+        Some(json!({ "id": "dev.example.demo", "status": "enabled" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{enabled}");
+    assert_eq!(enabled["data"]["status"], json!("enabled"));
+}
+
+#[tokio::test]
+async fn grants_can_only_be_revoked() {
+    let state = state().await;
+    let source = write_plugin_dir("1.0.0");
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/import",
+        Some(json!({ "sourcePath": source.to_string_lossy() })),
+    )
+    .await;
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/consent",
+        Some(json!({ "id": "dev.example.demo", "grants": ["panel.ui"] })),
+    )
+    .await;
+
+    let (status, revoked) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/grants",
+        Some(json!({ "id": "dev.example.demo", "grants": [] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{revoked}");
+    assert_eq!(revoked["data"]["grants"], json!([]));
+    assert_eq!(revoked["data"]["consented"], json!(true));
+
+    let (status, expanded) = send(
+        state,
+        Method::POST,
+        "/plugin/grants",
+        Some(json!({ "id": "dev.example.demo", "grants": ["panel.ui"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(expanded["error"]["code"], json!("APPROVAL_REQUIRED"));
+}
+
+#[tokio::test]
+async fn consent_rejects_unknown_capability() {
+    let state = state().await;
+    let source = write_plugin_dir("1.0.0");
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/import",
+        Some(json!({ "sourcePath": source.to_string_lossy() })),
+    )
+    .await;
+
+    let (status, body) = send(
+        state,
+        Method::POST,
+        "/plugin/consent",
+        Some(json!({ "id": "dev.example.demo", "grants": ["browser.teleport"] })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["code"], json!("INVALID_INPUT"));
+}

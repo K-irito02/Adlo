@@ -44,5 +44,59 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
       await get().refreshPlugins();
       return result;
     },
+
+    /**
+     * [setPluginStatus - 变更插件生命周期状态]
+     * @reads pluginSlice.plugins
+     * @writes pluginSlice.plugins
+     * @see shared/ipc/plugin.ts → plugin.setStatus
+     * @see mock-bridge.ts → plugin.setStatus
+     * @see preview-bridge/index.ts → plugin.setStatus
+     */
+    setPluginStatus: async (
+      id: string,
+      status: PluginSummary['status'],
+    ): Promise<IpcResult<PluginSummary>> => {
+      const result = await window.digitalLife.plugin.setStatus(id, status);
+      if (result.ok) {
+        await get().refreshPlugins();
+      }
+      return result;
+    },
+
+    /**
+     * [recordConsent - 记录用户同意的能力集合]
+     * @reads pluginSlice.plugins
+     * @writes pluginSlice.plugins
+     * @see shared/ipc/plugin.ts → plugin.recordConsent
+     * @see mock-bridge.ts → plugin.recordConsent
+     * @see preview-bridge/index.ts → plugin.recordConsent
+     */
+    recordPluginConsent: async (
+      id: string,
+      grants: string[],
+    ): Promise<IpcResult<PluginSummary>> => {
+      const result = await window.digitalLife.plugin.recordConsent(id, grants);
+      if (result.ok) {
+        await get().refreshPlugins();
+      }
+      return result;
+    },
+
+    /**
+     * [setPluginGrants - 逐项撤销插件授权]
+     * @reads pluginSlice.plugins
+     * @writes pluginSlice.plugins
+     * @see shared/ipc/plugin.ts → plugin.setGrants
+     * @see mock-bridge.ts → plugin.setGrants
+     * @see preview-bridge/index.ts → plugin.setGrants
+     */
+    setPluginGrants: async (id: string, grants: string[]): Promise<IpcResult<PluginSummary>> => {
+      const result = await window.digitalLife.plugin.setGrants(id, grants);
+      if (result.ok) {
+        await get().refreshPlugins();
+      }
+      return result;
+    },
   };
 }

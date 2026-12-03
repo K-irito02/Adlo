@@ -21,6 +21,8 @@ export interface PluginSummary {
   grants: string[];
   /** 清单声明的全部能力 ID。 */
   capabilities: string[];
+  /** 清单声明的网页注入 origin 范围。 */
+  origins: string[];
   installedAt: string;
 }
 
@@ -48,4 +50,25 @@ export interface PluginBridge {
    * @see httpBridge.ts → plugin.importFolder
    */
   importFolder(sourcePath: string): Promise<IpcResult<PluginSummary>>;
+
+  /**
+   * 变更生命周期状态；启用前内核会校验授权确认与域可用性。
+   * @command POST /plugin/status
+   * @see httpBridge.ts → plugin.setStatus
+   */
+  setStatus(id: string, status: PluginStatus): Promise<IpcResult<PluginSummary>>;
+
+  /**
+   * 记录用户已同意的能力集合（同意流程）。
+   * @command POST /plugin/consent
+   * @see httpBridge.ts → plugin.recordConsent
+   */
+  recordConsent(id: string, grants: string[]): Promise<IpcResult<PluginSummary>>;
+
+  /**
+   * 逐项撤销授权；新增授权必须走 `recordConsent`。
+   * @command POST /plugin/grants
+   * @see httpBridge.ts → plugin.setGrants
+   */
+  setGrants(id: string, grants: string[]): Promise<IpcResult<PluginSummary>>;
 }

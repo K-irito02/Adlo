@@ -146,6 +146,8 @@ pub struct InstalledPlugin {
     pub grants: Vec<CapabilityId>,
     /// 清单声明的全部能力（授权是它的子集）。
     pub capabilities: Vec<CapabilityId>,
+    /// 清单声明的网页注入 origin 范围（来自 `browser.contentScript.matches`）。
+    pub origins: Vec<String>,
     pub install_dir: PathBuf,
     /// 导入时的源目录，供界面展示与排查；运行期不读它。
     pub source_dir: PathBuf,

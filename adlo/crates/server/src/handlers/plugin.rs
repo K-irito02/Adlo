@@ -12,7 +12,7 @@ use axum::response::IntoResponse;
 use crate::ServerState;
 use crate::ipc;
 use adl_errors::AppError;
-use adl_plugin::{InstalledPlugin, PluginRegistry};
+use adl_plugin::{CapabilityId, InstalledPlugin, PluginRegistry, PluginStatus};
 
 /// 面板需要的插件摘要；字段与 `shared/ipc/plugin.ts` 的 `PluginSummary` 对齐。
 #[derive(Debug, serde::Serialize)]
@@ -26,6 +26,7 @@ struct PluginSummary {
     consented: bool,
     grants: Vec<String>,
     capabilities: Vec<String>,
+    origins: Vec<String>,
     installed_at: String,
 }
 
@@ -61,6 +62,7 @@ fn summarize(plugin: InstalledPlugin) -> PluginSummary {
         consented: plugin.consented,
         grants: plugin.grants.iter().map(|id| id.as_str().to_string()).collect(),
         capabilities: plugin.capabilities.iter().map(|id| id.as_str().to_string()).collect(),
+        origins: plugin.origins,
         installed_at: plugin.installed_at,
     }
 }
@@ -92,6 +94,85 @@ pub async fn import(
         let installed_at = chrono::Utc::now().to_rfc3339();
         let plugin = registry.install_from_dir(Path::new(&parsed.source_path), &installed_at)?;
         Ok(serde_json::to_value(summarize(plugin))?)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StatusBody {
+    id: String,
+    status: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GrantsBody {
+    id: String,
+    grants: Vec<String>,
+}
+
+fn capability_ids(raw: &[String]) -> Result<Vec<CapabilityId>, AppError> {
+    raw.iter()
+        .map(|id| {
+            CapabilityId::parse(id).ok_or_else(|| AppError::InvalidInput(format!("未知能力 {id}")))
+        })
+        .collect()
+}
+
+/// `POST /plugin/status`：启用 / 停止 / 禁用。启用前内核会校验授权确认与域可用性。
+pub async fn set_status(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: StatusBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let status = PluginStatus::parse(&parsed.status)?;
+        registry.set_status(&parsed.id, status)?;
+        Ok(serde_json::to_value(summarize(registry.get(&parsed.id)?))?)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// `POST /plugin/consent`：记录用户已同意的能力集合（同意流程）。
+pub async fn record_consent(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: GrantsBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let grants = capability_ids(&parsed.grants)?;
+        registry.record_consent(&parsed.id, &grants)?;
+        Ok(serde_json::to_value(summarize(registry.get(&parsed.id)?))?)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// `POST /plugin/grants`：逐项撤销；新增授权必须走同意接口。
+pub async fn set_grants(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: GrantsBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let grants = capability_ids(&parsed.grants)?;
+        registry.set_grants(&parsed.id, &grants)?;
+        Ok(serde_json::to_value(summarize(registry.get(&parsed.id)?))?)
     })
     .await;
     ipc::to_response(result)

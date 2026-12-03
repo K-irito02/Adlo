@@ -13,4 +13,17 @@ export const mockPlugin: PluginBridge = {
       message: 'mock 环境没有插件目录，请在桌面端导入插件',
     },
   }),
+  setStatus: async () => notSupported(),
+  recordConsent: async () => notSupported(),
+  setGrants: async () => notSupported(),
 };
+
+function notSupported() {
+  return {
+    ok: false as const,
+    error: {
+      code: 'NOT_SUPPORTED' as const,
+      message: 'mock 环境没有插件登记表，请连接 ad-server',
+    },
+  };
+}

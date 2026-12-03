@@ -9,4 +9,13 @@ export const pluginsZh = {
   pluginStatusEnabled: '启用',
   pluginStatusStopped: '停止',
   pluginStatusDisabled: '禁用',
+  pluginEnable: '启用',
+  pluginDisable: '禁用',
+  pluginDetailTitle: '插件详情',
+  pluginRevokeHint: '取消勾选即撤销该能力；重新勾选需再次确认。',
+  pluginOriginsLabel: '网页注入范围',
+  pluginNoOrigins: '未声明网页注入范围',
+  pluginConsentTitle: '启用前确认授权',
+  pluginConsentIntro: '该插件将获得以下能力。所有插件一律按不可信处理，授权可随时逐项撤销。',
+  pluginConfirmConsent: '确认授权',
 } as const;

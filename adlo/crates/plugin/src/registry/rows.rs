@@ -63,6 +63,7 @@ impl TryFrom<RawRow> for InstalledPlugin {
         let status = PluginStatus::parse(&raw.status)?;
         let grants = parse_grants(&id, &raw.grants)?;
         let capabilities = declared_capabilities(&id, &raw.manifest_json)?;
+        let origins = declared_origins(&raw.manifest_json)?;
         Ok(Self {
             id,
             name: raw.name,
@@ -72,6 +73,7 @@ impl TryFrom<RawRow> for InstalledPlugin {
             consented: raw.consented != 0,
             grants,
             capabilities,
+            origins,
             install_dir: PathBuf::from(raw.install_dir),
             source_dir: PathBuf::from(raw.source_dir),
             installed_at: raw.installed_at,
@@ -96,6 +98,27 @@ fn parse_grants(id: &PluginId, raw: &str) -> Result<Vec<CapabilityId>, AppError>
         grants.push(parsed);
     }
     Ok(grants)
+}
+
+/// 从落库的清单原文里取网页注入的 origin 范围（安装时已校验格式）。
+fn declared_origins(manifest_json: &str) -> Result<Vec<String>, AppError> {
+    let value: serde_json::Value = serde_json::from_str(manifest_json)
+        .map_err(|error| AppError::Storage(format!("插件清单原文无法解析：{error}")))?;
+    let Some(items) = value.get("capabilities").and_then(serde_json::Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    let mut origins = Vec::new();
+    for item in items {
+        let Some(matches) = item.get("matches").and_then(serde_json::Value::as_array) else {
+            continue;
+        };
+        for pattern in matches {
+            if let Some(text) = pattern.as_str() {
+                origins.push(text.to_string());
+            }
+        }
+    }
+    Ok(origins)
 }
 
 /// 从落库的清单原文里取声明的能力 ID（安装时已校验，这里只做投影）。

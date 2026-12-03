@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import { useAppStore } from '@stores/slicedStore';
@@ -6,26 +6,55 @@ import { TCopyProvider } from '@i18n/TCopyContext';
 import { zhCN } from '@i18n/zh-CN';
 import { PluginsPanel } from './PluginsPanel';
 
-const plugin: PluginSummary = {
-  id: 'dev.example.demo',
-  name: '演示插件',
-  version: '1.0.0',
-  domain: 'browser',
-  status: 'disabled',
-  consented: false,
-  grants: [],
-  capabilities: ['panel.ui'],
-  installedAt: '2026-12-03T00:00:00Z',
-};
+function pluginFixture(overrides: Partial<PluginSummary> = {}): PluginSummary {
+  return {
+    id: 'dev.example.demo',
+    name: '演示插件',
+    version: '1.0.0',
+    domain: 'browser',
+    status: 'disabled',
+    consented: false,
+    grants: [],
+    capabilities: ['panel.ui', 'plugin.storage'],
+    origins: ['http://localhost:5173/*'],
+    installedAt: '2026-12-03T00:00:00Z',
+    ...overrides,
+  };
+}
 
-function stubBridge(plugins: PluginSummary[]) {
+interface BridgeCalls {
+  list: ReturnType<typeof vi.fn>;
+  setStatus: ReturnType<typeof vi.fn>;
+  recordConsent: ReturnType<typeof vi.fn>;
+  setGrants: ReturnType<typeof vi.fn>;
+}
+
+function stubBridge(plugins: PluginSummary[]): BridgeCalls {
+  const calls: BridgeCalls = {
+    list: vi.fn(async () => ({ ok: true, data: plugins })),
+    setStatus: vi.fn(async () => ({ ok: true, data: plugins[0] })),
+    recordConsent: vi.fn(async () => ({ ok: true, data: plugins[0] })),
+    setGrants: vi.fn(async () => ({ ok: true, data: plugins[0] })),
+  };
   (window as unknown as { digitalLife: unknown }).digitalLife = {
     plugin: {
-      list: vi.fn(async () => ({ ok: true, data: plugins })),
+      list: calls.list,
       importFolder: vi.fn(),
+      setStatus: calls.setStatus,
+      recordConsent: calls.recordConsent,
+      setGrants: calls.setGrants,
     },
     workspace: { pickDirectory: vi.fn(async () => ({ ok: true, data: undefined })) },
   };
+  return calls;
+}
+
+function renderPanel() {
+  render(
+    <TCopyProvider t={zhCN} locale="zh-CN">
+      <PluginsPanel />
+    </TCopyProvider>,
+  );
 }
 
 afterEach(() => {
@@ -34,13 +63,9 @@ afterEach(() => {
 
 describe('PluginsPanel', () => {
   it('renders a registered plugin with version and consent state', async () => {
-    stubBridge([plugin]);
+    stubBridge([pluginFixture()]);
 
-    render(
-      <TCopyProvider t={zhCN} locale="zh-CN">
-        <PluginsPanel />
-      </TCopyProvider>,
-    );
+    renderPanel();
 
     expect(await screen.findByText('演示插件')).toBeInTheDocument();
     expect(screen.getByText('v1.0.0')).toBeInTheDocument();
@@ -50,11 +75,7 @@ describe('PluginsPanel', () => {
   it('shows the empty hint after loading with no plugins', async () => {
     stubBridge([]);
 
-    render(
-      <TCopyProvider t={zhCN} locale="zh-CN">
-        <PluginsPanel />
-      </TCopyProvider>,
-    );
+    renderPanel();
 
     expect(await screen.findByText(/还没有插件/)).toBeInTheDocument();
   });
@@ -63,14 +84,59 @@ describe('PluginsPanel', () => {
     stubBridge([]);
     useAppStore.setState({ isTauri: false });
 
-    render(
-      <TCopyProvider t={zhCN} locale="zh-CN">
-        <PluginsPanel />
-      </TCopyProvider>,
-    );
+    renderPanel();
 
     const importButton = screen.getByRole('button', { name: '导入插件' });
     expect(importButton).toBeDisabled();
     expect(importButton).toHaveAttribute('title', expect.stringContaining('桌面端'));
+  });
+
+  it('asks for consent before enabling and records the accepted capabilities', async () => {
+    const calls = stubBridge([pluginFixture()]);
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    fireEvent.click(screen.getByRole('button', { name: '启用' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('启用前确认授权');
+    expect(dialog).toHaveTextContent('http://localhost:5173/*');
+
+    fireEvent.click(screen.getByRole('button', { name: '确认授权' }));
+
+    await waitFor(() => expect(calls.recordConsent).toHaveBeenCalledTimes(1));
+    expect(calls.recordConsent).toHaveBeenCalledWith('dev.example.demo', [
+      'panel.ui',
+      'plugin.storage',
+    ]);
+    await waitFor(() =>
+      expect(calls.setStatus).toHaveBeenCalledWith('dev.example.demo', 'enabled'),
+    );
+  });
+
+  it('cancelling consent leaves the plugin disabled', async () => {
+    const calls = stubBridge([pluginFixture()]);
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    fireEvent.click(screen.getByRole('button', { name: '启用' }));
+    fireEvent.click(await screen.findByRole('button', { name: '取消' }));
+
+    expect(calls.recordConsent).not.toHaveBeenCalled();
+    expect(calls.setStatus).not.toHaveBeenCalled();
+  });
+
+  it('revokes a granted capability by unchecking it', async () => {
+    const calls = stubBridge([
+      pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui', 'plugin.storage'] }),
+    ]);
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'plugin.storage' }));
+
+    await waitFor(() =>
+      expect(calls.setGrants).toHaveBeenCalledWith('dev.example.demo', ['panel.ui']),
+    );
   });
 });

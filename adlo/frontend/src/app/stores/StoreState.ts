@@ -379,6 +379,12 @@ interface ReferenceActions {
 interface PluginActions {
   refreshPlugins: () => Promise<void>;
   importPlugin: (sourcePath: string) => Promise<PluginIpcResult<PluginSummary>>;
+  setPluginStatus: (
+    id: string,
+    status: PluginSummary['status'],
+  ) => Promise<PluginIpcResult<PluginSummary>>;
+  recordPluginConsent: (id: string, grants: string[]) => Promise<PluginIpcResult<PluginSummary>>;
+  setPluginGrants: (id: string, grants: string[]) => Promise<PluginIpcResult<PluginSummary>>;
 }
 
 interface UtilitiesActions {

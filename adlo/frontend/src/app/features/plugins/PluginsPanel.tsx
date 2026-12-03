@@ -1,17 +1,25 @@
 import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { IconPlus, IconRefreshCw } from '@icons';
+import { ConfirmDialog } from '@components/ConfirmDialog';
 import { LoadingRow } from '@components/LoadingRow';
 import { TooltipSimple } from '@components/Tooltip';
 import { useTCopy } from '@i18n/useTCopy';
 import { useAppStore } from '@stores/slicedStore';
 import type { PluginSummary } from '@shared/ipc/plugin';
 
+type ConsentMode = 'enable' | 'grant';
+
+interface ConsentState {
+  mode: ConsentMode;
+  selected: string[];
+}
+
 /**
- * 插件面板骨架（票 01b）：导入入口 + 已登记插件的最小列表。
+ * 插件面板骨架（票 01b/02）：导入入口、插件列表与授权详情。
  *
- * 完整的导航区、目录/列表/搜索三模式与摘要卡片由票 09–17 重写；这里刻意保持
- * 最小实现，只验证 IPC 接线与双端行为。
+ * 完整的导航区、目录/列表/搜索三模式与摘要卡片由票 09–17 重写；这里保持最小实现，
+ * 只验证 IPC 接线、同意流程与逐项撤销在双端的行为。
  */
 export function PluginsPanel() {
   const { t } = useTCopy();
@@ -19,10 +27,24 @@ export function PluginsPanel() {
   const loading = useAppStore((s) => s.pluginsLoading);
   const refreshPlugins = useAppStore((s) => s.refreshPlugins);
   const importPlugin = useAppStore((s) => s.importPlugin);
+  const setPluginStatus = useAppStore((s) => s.setPluginStatus);
+  const recordPluginConsent = useAppStore((s) => s.recordPluginConsent);
+  const setPluginGrants = useAppStore((s) => s.setPluginGrants);
   const isTauri = useAppStore((s) => s.isTauri);
+
   const [error, setError] = React.useState<string | null>(null);
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [consent, setConsent] = React.useState<ConsentState | null>(null);
+  const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
+    void refreshPlugins();
+  }, [refreshPlugins]);
+
+  const selected = plugins.find((plugin) => plugin.id === selectedId) ?? null;
+
+  const handleRefresh = React.useCallback(() => {
+    setError(null);
     void refreshPlugins();
   }, [refreshPlugins]);
 
@@ -42,6 +64,65 @@ export function PluginsPanel() {
     }
   }, [importPlugin, t.pluginEmptyBrowser]);
 
+  const requestEnable = React.useCallback(
+    (plugin: PluginSummary) => {
+      setError(null);
+      if (!plugin.consented) {
+        setConsent({ mode: 'enable', selected: [...plugin.capabilities] });
+        return;
+      }
+      void setPluginStatus(plugin.id, 'enabled').then((result) => {
+        if (!result.ok) {
+          setError(result.error.message);
+        }
+      });
+    },
+    [setPluginStatus],
+  );
+
+  const handleToggleCapability = React.useCallback(
+    (plugin: PluginSummary, capability: string) => {
+      setError(null);
+      if (plugin.grants.includes(capability)) {
+        const remaining = plugin.grants.filter((grant) => grant !== capability);
+        void setPluginGrants(plugin.id, remaining).then((result) => {
+          if (!result.ok) {
+            setError(result.error.message);
+          }
+        });
+        return;
+      }
+      // 新增授权必须经过同意流程，不能直接写 grants。
+      setConsent({
+        mode: 'grant',
+        selected: [...plugin.grants, capability],
+      });
+    },
+    [setPluginGrants],
+  );
+
+  const confirmConsent = React.useCallback(async () => {
+    if (!consent || !selected) {
+      return;
+    }
+    setBusy(true);
+    const consented = await recordPluginConsent(selected.id, consent.selected);
+    if (!consented.ok) {
+      setError(consented.error.message);
+      setBusy(false);
+      setConsent(null);
+      return;
+    }
+    if (consent.mode === 'enable') {
+      const enabled = await setPluginStatus(selected.id, 'enabled');
+      if (!enabled.ok) {
+        setError(enabled.error.message);
+      }
+    }
+    setBusy(false);
+    setConsent(null);
+  }, [consent, selected, recordPluginConsent, setPluginStatus]);
+
   return (
     <div className="adl-tool-panel">
       <div className="adl-tool-context">
@@ -53,10 +134,7 @@ export function PluginsPanel() {
             type="button"
             className="adl-tool-context__iconbtn"
             aria-label={t.pluginRefresh}
-            onClick={() => {
-              setError(null);
-              void refreshPlugins();
-            }}
+            onClick={handleRefresh}
           >
             <IconRefreshCw size={14} decorative />
           </button>
@@ -86,16 +164,71 @@ export function PluginsPanel() {
         ) : (
           <ul style={{ listStyle: 'none', margin: 0, padding: '8px 12px' }}>
             {plugins.map((plugin) => (
-              <PluginRow key={plugin.id} plugin={plugin} />
+              <PluginRow
+                key={plugin.id}
+                plugin={plugin}
+                selected={plugin.id === selectedId}
+                onSelect={() => setSelectedId(plugin.id)}
+              />
             ))}
           </ul>
         )}
+
+        {selected ? (
+          <PluginDetail
+            plugin={selected}
+            busy={busy}
+            onEnable={() => requestEnable(selected)}
+            onDisable={() => {
+              setError(null);
+              void setPluginStatus(selected.id, 'disabled').then((result) => {
+                if (!result.ok) {
+                  setError(result.error.message);
+                }
+              });
+            }}
+            onToggleCapability={(capability) => handleToggleCapability(selected, capability)}
+          />
+        ) : null}
       </div>
+
+      <ConfirmDialog
+        open={consent !== null}
+        title={t.pluginConsentTitle}
+        message={t.pluginConsentIntro}
+        details={
+          <>
+            {consent?.selected.map((capability) => (
+              <div key={capability}>{capability}</div>
+            ))}
+            <div>{t.pluginOriginsLabel}</div>
+            {selected && selected.origins.length > 0 ? (
+              selected.origins.map((origin) => <div key={origin}>{origin}</div>)
+            ) : (
+              <div>{t.pluginNoOrigins}</div>
+            )}
+          </>
+        }
+        confirmLabel={t.pluginConfirmConsent}
+        cancelLabel={t.cancel}
+        busy={busy}
+        tone="primary"
+        onConfirm={() => void confirmConsent()}
+        onCancel={() => setConsent(null)}
+      />
     </div>
   );
 }
 
-function PluginRow({ plugin }: { plugin: PluginSummary }) {
+function PluginRow({
+  plugin,
+  selected,
+  onSelect,
+}: {
+  plugin: PluginSummary;
+  selected: boolean;
+  onSelect: () => void;
+}) {
   const { t } = useTCopy();
   const statusLabel =
     plugin.status === 'enabled'
@@ -113,12 +246,89 @@ function PluginRow({ plugin }: { plugin: PluginSummary }) {
         borderBottom: '1px solid var(--adl-border-subtle, rgba(127, 127, 127, 0.18))',
       }}
     >
-      <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>{plugin.name}</span>
+      <button
+        type="button"
+        aria-pressed={selected}
+        onClick={onSelect}
+        style={{ flex: 1, textAlign: 'left', background: 'none', border: 0, padding: 0 }}
+      >
+        {plugin.name}
+      </button>
       <span style={{ opacity: 0.65 }}>v{plugin.version}</span>
       <span style={{ opacity: 0.65 }}>{statusLabel}</span>
       <span style={{ opacity: 0.65 }}>
         {plugin.consented ? t.pluginConsented : t.pluginPendingConsent}
       </span>
     </li>
+  );
+}
+
+function PluginDetail({
+  plugin,
+  busy,
+  onEnable,
+  onDisable,
+  onToggleCapability,
+}: {
+  plugin: PluginSummary;
+  busy: boolean;
+  onEnable: () => void;
+  onDisable: () => void;
+  onToggleCapability: (capability: string) => void;
+}) {
+  const { t } = useTCopy();
+  return (
+    <section
+      aria-label={t.pluginDetailTitle}
+      style={{ padding: '10px 12px', borderTop: '1px solid rgba(127, 127, 127, 0.24)' }}
+    >
+      <h3 style={{ margin: '0 0 6px', fontSize: 'inherit' }}>
+        {t.pluginDetailTitle} · {plugin.name}
+      </h3>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+        <button
+          type="button"
+          className="adl-tool-context__iconbtn"
+          disabled={busy || plugin.status === 'enabled'}
+          onClick={onEnable}
+        >
+          {t.pluginEnable}
+        </button>
+        <button
+          type="button"
+          className="adl-tool-context__iconbtn"
+          disabled={busy || plugin.status === 'disabled'}
+          onClick={onDisable}
+        >
+          {t.pluginDisable}
+        </button>
+      </div>
+      <div style={{ opacity: 0.7, marginBottom: 6 }}>{t.pluginRevokeHint}</div>
+      <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+        {plugin.capabilities.map((capability) => (
+          <li key={capability}>
+            <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input
+                type="checkbox"
+                checked={plugin.grants.includes(capability)}
+                disabled={busy}
+                onChange={() => onToggleCapability(capability)}
+              />
+              {capability}
+            </label>
+          </li>
+        ))}
+      </ul>
+      <div style={{ opacity: 0.7, marginTop: 6 }}>{t.pluginOriginsLabel}</div>
+      {plugin.origins.length > 0 ? (
+        <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+          {plugin.origins.map((origin) => (
+            <li key={origin}>{origin}</li>
+          ))}
+        </ul>
+      ) : (
+        <div style={{ opacity: 0.7 }}>{t.pluginNoOrigins}</div>
+      )}
+    </section>
   );
 }

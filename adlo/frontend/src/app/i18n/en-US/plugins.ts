@@ -10,4 +10,14 @@ export const pluginsEn = {
   pluginStatusEnabled: 'Enabled',
   pluginStatusStopped: 'Stopped',
   pluginStatusDisabled: 'Disabled',
+  pluginEnable: 'Enable',
+  pluginDisable: 'Disable',
+  pluginDetailTitle: 'Plugin details',
+  pluginRevokeHint: 'Unchecking revokes that capability; re-granting asks for confirmation again.',
+  pluginOriginsLabel: 'Content-script origins',
+  pluginNoOrigins: 'No content-script origins declared',
+  pluginConsentTitle: 'Confirm permissions before enabling',
+  pluginConsentIntro:
+    'This plugin will receive the capabilities below. Every plugin is treated as untrusted; grants can be revoked one by one.',
+  pluginConfirmConsent: 'Confirm',
 } as const;
