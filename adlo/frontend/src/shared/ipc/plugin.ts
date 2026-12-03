@@ -75,6 +75,29 @@ export interface PluginBridge {
   setGrants(id: string, grants: string[]): Promise<IpcResult<PluginSummary>>;
 
   /**
+   * 读插件私有存储里的一个键；不存在时 `data` 为 `null`。
+   *
+   * `id` 由宿主从沙箱上下文填入，插件无法指定别人的命名空间。
+   * @command POST /plugin/storage/get
+   * @see httpBridge.ts → plugin.readStorage
+   */
+  readStorage(id: string, key: string): Promise<IpcResult<string | null>>;
+
+  /**
+   * 写入插件私有存储；超配额或未授权时不写入并返回明确错误。
+   * @command POST /plugin/storage/set
+   * @see httpBridge.ts → plugin.writeStorage
+   */
+  writeStorage(id: string, key: string, value: string): Promise<IpcResult<void>>;
+
+  /**
+   * 删除插件私有存储里的一个键；`data` 表示是否确有数据被删除。
+   * @command POST /plugin/storage/delete
+   * @see httpBridge.ts → plugin.deleteStorage
+   */
+  deleteStorage(id: string, key: string): Promise<IpcResult<boolean>>;
+
+  /**
    * 面板入口的绝对 URL（同步返回，不发起请求）。
    *
    * 桌面端由 `plugin://` 协议提供，浏览器模式由 ad-server `/plugin-asset` 提供；

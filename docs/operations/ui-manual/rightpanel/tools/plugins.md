@@ -38,11 +38,31 @@
 | 浏览器资源 | `GET /plugin-asset?id=<插件标识>&path=<相对路径>` |
 | iframe | `sandbox="allow-scripts"`（不带 `allow-same-origin`）→ opaque origin，读不到宿主 Cookie/localStorage/全局对象；资源响应另带 `Content-Security-Policy: sandbox allow-scripts; connect-src 'none'`（禁止插件自行 fetch 本地服务，能力只能走总线），防止被顶层打开后以 ad-server 源执行 |
 | 挂载时机 | 只在插件 tab 激活 + 选中 `enabled/stopped` 插件时挂载；切走即卸载销毁 |
-| 消息总线 | 插件 `postMessage` → 宿主校验 `event.source` 与 `event.origin === "null"` → 按方法所需能力查授权 → 回复 |
+| 消息总线 | 插件 `postMessage` → 宿主校验 `event.source` 与 `event.origin === "null"` → 按方法所需能力查授权 → 调用宿主桥接（异步）→ 回复 |
 
-当前总线方法：`host.info`（无需授权）、`plugin.storage.get|set`（需 `plugin.storage`）、
-`browser.inject`（需 `browser.contentScript`）。后两者在能力落地前返回 `NOT_SUPPORTED`，
-但**授权判定先于实现**：未授权时一律 `PLUGIN_CAPABILITY_DENIED`。
+当前总线方法：
+
+| 方法 | 参数 | 返回 | 必需能力 |
+| --- | --- | --- | --- |
+| `host.info` | — | `{ busVersion, pluginId, version, grants }` | 无 |
+| `plugin.storage.get` | `{ key }` | `{ value: string \| null }` | `plugin.storage` |
+| `plugin.storage.set` | `{ key, value }` | `{}` | `plugin.storage` |
+| `plugin.storage.delete` | `{ key }` | `{ deleted: boolean }` | `plugin.storage` |
+| `browser.inject` | `{ code }` | —— | `browser.contentScript` |
+
+`browser.inject` 尚未落地，返回 `NOT_SUPPORTED`。**授权判定先于实现**：未授权时一律
+`PLUGIN_CAPABILITY_DENIED`；参数不合法时返回 `PLUGIN_BAD_PARAMS`，都不会触达宿主存储。
+
+## 插件私有存储
+
+- 键值表在 `plugins.db` 的 `plugin_storage(plugin_id, key, value, updated_at)`，主键是
+  `(plugin_id, key)`：两个插件用同一个键名互不干扰，跨插件读取在 SQL 层就不成立。
+- 插件只能经总线读写自己的命名空间：`plugin_id` 由宿主从沙箱上下文填入，请求参数里
+  没有「别人的 id」这个字段；沙箱是 opaque origin 且资源响应禁止 `connect`，摸不到宿主数据库。
+- 配额取自清单 `plugin.storage.quotaKb`，缺省 5120 KB。写入前按「同插件其它键的字节和 +
+  本次值」判定，超限直接失败且**不覆盖原值**；覆写同一个键不重复占额。
+- 卸载插件时连同其存储行一起删除（同一事务），重新导入不继承上个身份的数据。
+- 键要求非空、无控制字符、不超过 256 字节；值必须是字符串。
 
 ## 交互
 

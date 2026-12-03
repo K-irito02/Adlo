@@ -17,6 +17,7 @@ export function PluginSandbox({ plugin, url }: PluginSandboxProps) {
   const frameRef = React.useRef<HTMLIFrameElement>(null);
 
   React.useEffect(() => {
+    let cancelled = false;
     const handleMessage = (event: MessageEvent) => {
       const frame = frameRef.current;
       if (!frame || event.source !== frame.contentWindow) {
@@ -26,17 +27,23 @@ export function PluginSandbox({ plugin, url }: PluginSandboxProps) {
       if (event.origin !== 'null') {
         return;
       }
-      const response = handlePluginBusRequest(
-        { pluginId: plugin.id, version: plugin.version, grants: plugin.grants },
-        event.data,
+      const context = { pluginId: plugin.id, version: plugin.version, grants: plugin.grants };
+      void handlePluginBusRequest(context, event.data, window.digitalLife.plugin).then(
+        (response) => {
+          // 异步返回时插件可能已切换/卸载：丢弃，避免把旧请求的应答投给新文档。
+          if (!response || cancelled) {
+            return;
+          }
+          frame.contentWindow?.postMessage(response, '*');
+        },
       );
-      if (response) {
-        frame.contentWindow?.postMessage(response, '*');
-      }
     };
 
     window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('message', handleMessage);
+    };
   }, [plugin.id, plugin.version, plugin.grants]);
 
   return (

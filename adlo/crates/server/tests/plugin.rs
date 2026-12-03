@@ -4,6 +4,9 @@
 
 #![allow(clippy::unwrap_used)]
 
+const STORAGE_CAPS: &str = r#"{ "id": "panel.ui" }, { "id": "plugin.storage", "quotaKb": 64 }"#;
+const TINY_CAPS: &str = r#"{ "id": "panel.ui" }, { "id": "plugin.storage", "quotaKb": 1 }"#;
+
 use adl_server::engine::init_server_state;
 use adl_server::router::app_router;
 use axum::body::Body;
@@ -39,6 +42,11 @@ async fn send(
 }
 
 fn write_plugin_dir(version: &str) -> std::path::PathBuf {
+    write_plugin_dir_with("dev.example.demo", version, r#"{ "id": "panel.ui" }"#)
+}
+
+/// 指定 id 与能力表的插件目录，供命名空间/配额用例使用。
+fn write_plugin_dir_with(id: &str, version: &str, capabilities: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("adl-plugin-src-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(dir.join("panel")).unwrap();
     std::fs::write(
@@ -46,18 +54,68 @@ fn write_plugin_dir(version: &str) -> std::path::PathBuf {
         format!(
             r#"{{
               "spec": "adlo-plugin/0.1",
-              "id": "dev.example.demo",
-              "name": "演示插件",
+              "id": "{id}",
+              "name": "{id}",
               "version": "{version}",
               "domain": "browser",
               "entry": {{ "panel": "panel/index.html" }},
-              "capabilities": [ {{ "id": "panel.ui" }} ]
+              "capabilities": [ {capabilities} ]
             }}"#
         ),
     )
     .unwrap();
     std::fs::write(dir.join("panel/index.html"), "<html></html>").unwrap();
     dir
+}
+
+/// 导入 → 同意 → 启用，返回启用后的摘要响应体。
+async fn install_ready(
+    state: adl_server::ServerState,
+    id: &str,
+    source: &std::path::Path,
+) -> Value {
+    let (status, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/import",
+        Some(json!({ "sourcePath": source.to_string_lossy() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/consent",
+        Some(json!({ "id": id, "grants": ["panel.ui", "plugin.storage"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) =
+        send(state, Method::POST, "/plugin/status", Some(json!({ "id": id, "status": "enabled" })))
+            .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+async fn storage_set(
+    state: adl_server::ServerState,
+    id: &str,
+    key: &str,
+    value: &str,
+) -> (StatusCode, Value) {
+    send(
+        state,
+        Method::POST,
+        "/plugin/storage/set",
+        Some(json!({ "id": id, "key": key, "value": value })),
+    )
+    .await
+}
+
+async fn storage_get(state: adl_server::ServerState, id: &str, key: &str) -> (StatusCode, Value) {
+    send(state, Method::POST, "/plugin/storage/get", Some(json!({ "id": id, "key": key }))).await
 }
 
 #[tokio::test]
@@ -330,4 +388,111 @@ async fn rejects_plugin_asset_traversal() {
 
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(body.contains("INVALID_INPUT") || body.contains("SECURITY"), "{body}");
+}
+
+#[tokio::test]
+async fn storage_roundtrip_keeps_namespaces_apart() {
+    let state = state().await;
+    let source_a = write_plugin_dir_with("dev.example.a", "1.0.0", STORAGE_CAPS);
+    let source_b = write_plugin_dir_with("dev.example.b", "1.0.0", STORAGE_CAPS);
+    install_ready(state.clone(), "dev.example.a", &source_a).await;
+    install_ready(state.clone(), "dev.example.b", &source_b).await;
+
+    let (status, body) = storage_set(state.clone(), "dev.example.a", "shared", "from-a").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = storage_set(state.clone(), "dev.example.b", "shared", "from-b").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = storage_get(state.clone(), "dev.example.a", "shared").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["value"], json!("from-a"));
+    let (status, body) = storage_get(state.clone(), "dev.example.b", "shared").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["value"], json!("from-b"));
+
+    // 另一插件独有键在自己的命名空间里不存在。
+    storage_set(state.clone(), "dev.example.a", "only-a", "x").await;
+    let (status, body) = storage_get(state.clone(), "dev.example.b", "only-a").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["value"], json!(null));
+
+    let (status, body) = send(
+        state,
+        Method::POST,
+        "/plugin/storage/delete",
+        Some(json!({ "id": "dev.example.a", "key": "shared" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["deleted"], json!(true));
+}
+
+#[tokio::test]
+async fn storage_without_grant_is_rejected_and_writes_nothing() {
+    let state = state().await;
+    let source = write_plugin_dir_with("dev.example.demo", "1.0.0", STORAGE_CAPS);
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/import",
+        Some(json!({ "sourcePath": source.to_string_lossy() })),
+    )
+    .await;
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/consent",
+        Some(json!({ "id": "dev.example.demo", "grants": ["panel.ui"] })),
+    )
+    .await;
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/status",
+        Some(json!({ "id": "dev.example.demo", "status": "enabled" })),
+    )
+    .await;
+
+    let (status, body) = storage_set(state.clone(), "dev.example.demo", "k", "v").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["code"], json!("APPROVAL_REQUIRED"));
+
+    let (status, body) = storage_get(state.clone(), "dev.example.demo", "k").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["code"], json!("APPROVAL_REQUIRED"));
+
+    // 补授权后仍为空，证明被拒的写入没有落库。
+    send(
+        state.clone(),
+        Method::POST,
+        "/plugin/consent",
+        Some(json!({ "id": "dev.example.demo", "grants": ["panel.ui", "plugin.storage"] })),
+    )
+    .await;
+    let (_, body) = storage_get(state, "dev.example.demo", "k").await;
+    assert_eq!(body["data"]["value"], json!(null));
+}
+
+#[tokio::test]
+async fn storage_rejects_write_over_quota() {
+    let state = state().await;
+    let source = write_plugin_dir_with("dev.example.demo", "1.0.0", TINY_CAPS);
+    install_ready(state.clone(), "dev.example.demo", &source).await;
+
+    let (status, body) =
+        storage_set(state.clone(), "dev.example.demo", "k", &"a".repeat(2000)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["code"], json!("INVALID_INPUT"));
+
+    let (_, body) = storage_get(state, "dev.example.demo", "k").await;
+    assert_eq!(body["data"]["value"], json!(null));
+}
+
+#[tokio::test]
+async fn storage_rejects_unknown_plugin() {
+    let state = state().await;
+    let (status, body) = storage_set(state, "dev.example.missing", "k", "v").await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], json!("NOT_FOUND"));
 }

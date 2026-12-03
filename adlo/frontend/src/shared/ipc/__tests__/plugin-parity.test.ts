@@ -101,4 +101,36 @@ describe('plugin bridge parity', () => {
     expect(calls[1].body).toBe(JSON.stringify({ id: 'dev.example.demo', grants: ['panel.ui'] }));
     expect(calls[2].body).toBe(JSON.stringify({ id: 'dev.example.demo', grants: [] }));
   });
+
+  it('http storage calls unwrap the envelope fields', async () => {
+    const bodies = [{ value: 'dark' }, { stored: true }, { deleted: true }];
+    let index = 0;
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ ok: true, data: bodies[index++] }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const bridge = createHttpBridge({ baseUrl: BASE_URL }).plugin;
+
+    const read = await bridge.readStorage('dev.example.demo', 'theme');
+    const write = await bridge.writeStorage('dev.example.demo', 'theme', 'dark');
+    const removed = await bridge.deleteStorage('dev.example.demo', 'theme');
+
+    expect(read).toEqual({ ok: true, data: 'dark' });
+    expect(write.ok).toBe(true);
+    expect(removed).toEqual({ ok: true, data: true });
+
+    const calls = fetchMock.mock.calls.map(([url, init]) => ({
+      route: String(url).split('/plugin/')[1],
+      body: init?.body,
+    }));
+    expect(calls).toEqual([
+      { route: 'storage/get', body: JSON.stringify({ id: 'dev.example.demo', key: 'theme' }) },
+      {
+        route: 'storage/set',
+        body: JSON.stringify({ id: 'dev.example.demo', key: 'theme', value: 'dark' }),
+      },
+      { route: 'storage/delete', body: JSON.stringify({ id: 'dev.example.demo', key: 'theme' }) },
+    ]);
+  });
 });

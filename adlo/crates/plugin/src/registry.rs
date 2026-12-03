@@ -45,6 +45,14 @@ CREATE TABLE IF NOT EXISTS plugins (
     source_dir    TEXT NOT NULL,
     installed_at  TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS plugin_storage (
+    plugin_id  TEXT NOT NULL,
+    key        TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (plugin_id, key)
+);
 ";
 
 const EXPECTED_COLUMNS: [&str; 11] = [
@@ -396,13 +404,20 @@ impl PluginRegistry {
         let guard =
             if install_dir.exists() { Some(copy::DirGuard::detach(&install_dir)?) } else { None };
 
-        let conn = self.connection()?;
-        let deleted = conn
+        let mut conn = self.connection()?;
+        let tx = conn
+            .transaction()
+            .map_err(|error| AppError::Storage(format!("开启卸载事务失败：{error}")))?;
+        let deleted = tx
             .execute("DELETE FROM plugins WHERE id = ?1", params![id])
             .map_err(|error| AppError::Storage(format!("删除插件登记失败：{error}")))?;
         if deleted == 0 {
             return Err(AppError::NotFound(format!("插件 {id} 不存在")));
         }
+        // 存储随插件身份一起消失，避免同名插件重新导入后读到上个身份的旧数据。
+        tx.execute("DELETE FROM plugin_storage WHERE plugin_id = ?1", params![id])
+            .map_err(|error| AppError::Storage(format!("清理插件存储失败：{error}")))?;
+        tx.commit().map_err(|error| AppError::Storage(format!("提交卸载事务失败：{error}")))?;
         drop(conn);
         if let Some(guard) = guard {
             guard.commit();
@@ -410,7 +425,9 @@ impl PluginRegistry {
         Ok(())
     }
 
-    fn connection(&self) -> Result<r2d2::PooledConnection<SqliteConnectionManager>, AppError> {
+    pub(crate) fn connection(
+        &self,
+    ) -> Result<r2d2::PooledConnection<SqliteConnectionManager>, AppError> {
         self.pool
             .get()
             .map_err(|error| AppError::Storage(format!("获取插件登记表连接失败：{error}")))

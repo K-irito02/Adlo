@@ -217,3 +217,76 @@ pub async fn asset(
         Err(error) => ipc::to_response(Err(error)).into_response(),
     }
 }
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StorageKeyBody {
+    id: String,
+    key: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StorageSetBody {
+    id: String,
+    key: String,
+    value: String,
+}
+
+/// `POST /plugin/storage/get`：读插件自己命名空间里的一个键。
+///
+/// 插件身份由调用方传入（宿主从消息总线的沙箱上下文取得），内核再按身份过滤，
+/// 因此跨插件读取在 SQL 层就不成立。
+pub async fn storage_get(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: StorageKeyBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let value = registry.storage_get(&parsed.id, &parsed.key)?;
+        Ok(serde_json::json!({ "value": value }))
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// `POST /plugin/storage/set`：写入插件自己的键；超配额或未授权时不写入。
+pub async fn storage_set(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: StorageSetBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let updated_at = chrono::Utc::now().to_rfc3339();
+        registry.storage_set(&parsed.id, &parsed.key, &parsed.value, &updated_at)?;
+        Ok(serde_json::json!({ "stored": true }))
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// `POST /plugin/storage/delete`：删除插件自己的键，返回是否确有数据被删除。
+pub async fn storage_delete(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: StorageKeyBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let deleted = registry.storage_delete(&parsed.id, &parsed.key)?;
+        Ok(serde_json::json!({ "deleted": deleted }))
+    })
+    .await;
+    ipc::to_response(result)
+}

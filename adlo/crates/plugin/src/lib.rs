@@ -14,9 +14,11 @@ mod domain;
 mod ids;
 mod manifest;
 mod registry;
+mod storage;
 
 pub use assets::*;
 pub use domain::*;
 pub use ids::*;
 pub use manifest::*;
 pub use registry::*;
+pub use storage::*;
