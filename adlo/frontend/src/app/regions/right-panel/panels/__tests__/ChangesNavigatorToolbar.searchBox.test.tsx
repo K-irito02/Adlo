@@ -19,7 +19,9 @@ function renderToolbar() {
     changesStatusFilter: new Set<'staged' | 'modified' | 'untracked'>(),
     onStatusFilterClick: vi.fn(),
     hasChangeEntries: true,
-    totalChangesStats: { staged: 1, unstaged: 2, untracked: 3 },
+    // 三档计数刻意互异、且都不是 1/2/3（与档位序号同形会掩盖「计数写死成序号」），
+    // 也不与总计数 3 重复。
+    totalChangesStats: { staged: 4, unstaged: 6, untracked: 9 },
     canToggleNavigatorStructure: true,
     structureToggleExpanded: false,
     onToggleStructure: vi.fn(),
@@ -51,24 +53,22 @@ describe('ChangesNavigatorToolbar status filter area', () => {
     expect(container.querySelector('input')).toBeNull();
   });
 
-  it('shows each status filter with its own count, and nothing else', () => {
+  it('shows each status filter with only its own count', () => {
     renderToolbar();
 
     // 每档计数必须落在「该档按钮自己的子树」里：取共享父容器的 textContent
     // 会把三档数字混在一起，把 staged/unstaged 取值互换仍能通过。
+    // fixture 取 4/6/9：与档位序号（1/2/3）不同形，写死序号会被抓。
     for (const [label, count] of [
-      [zhCN.changesStaged, 1],
-      [zhCN.changesModified, 2],
-      [zhCN.changesUntracked, 3],
+      [zhCN.changesStaged, 4],
+      [zhCN.changesModified, 6],
+      [zhCN.changesUntracked, 9],
     ] as const) {
       const button = screen.getByRole('button', { name: label }) as HTMLElement;
       expect(button.textContent).toContain(String(count));
     }
-    // 三档计数互不相同：若实现把计数写死或串了档位，上面的逐档断言会失败。
-    const counts = [1, 2, 3];
-    expect(new Set(counts).size).toBe(3);
 
-    // 筛选行里只有这三个按钮（多出控件会改变按钮数）。
+    // 筛选行内只有这三个按钮（多出按钮会改变数量）。
     const filterRow = document.querySelector('.adl-tool-navigator__summary-stats') as HTMLElement;
     expect(filterRow.querySelectorAll('button')).toHaveLength(3);
   });
