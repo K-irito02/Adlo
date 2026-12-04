@@ -36,7 +36,8 @@ import { PluginCategoryDialog } from './PluginCategoryDialog';
 import { pluginDomainLabel } from './pluginDomainLabel';
 import { PluginLogo } from './pluginLogo';
 import { categoryPath } from './pluginCategoryPath';
-import { PLUGIN_DEV_DOC_URL, PLUGIN_SYSTEM_ABOUT_URL } from './pluginPanelUrls';
+import { NavigatorResizeHandle } from '@components/NavigatorResizeHandle';
+import { useNavigatorResize } from '@hooks/useNavigatorResize';
 
 type ConsentMode = 'enable' | 'grant';
 
@@ -97,6 +98,13 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const assignPluginToCategory = useAppStore((s) => s.assignPluginToCategory);
   const deletePluginCategoryNode = useAppStore((s) => s.deletePluginCategoryNode);
   const renamePluginCategory = useAppStore((s) => s.renamePluginCategory);
+  const pluginsNavigatorWidth = useAppStore((s) => s.pluginsNavigatorWidth);
+  const setPluginsNavigatorWidth = useAppStore((s) => s.setPluginsNavigatorWidth);
+  const { handlePointerDown: handleNavigatorResizeStart } = useNavigatorResize({
+    onWidthCommit: setPluginsNavigatorWidth,
+    minWidth: 180,
+    maxWidth: 300,
+  });
 
   // 目录模式「全部展开/折叠」按钮的状态：只要还有分类处于折叠态，就显示为「未全部展开」。
   const categoryIds = [DEFAULT_PLUGIN_CATEGORY, ...pluginCategories.map((category) => category.id)];
@@ -379,14 +387,47 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const pendingCategory = pendingCategoryDelete
     ? (pluginCategories.find((category) => category.id === pendingCategoryDelete) ?? null)
     : null;
-  /** 「更多操作」的目标：当前选中插件（没有选中时退回第一个，仍无则为空菜单）。 */
-  const moreTarget = selected ?? plugins[0] ?? null;
+  /**
+   * 在右侧文件面板打开宿主本地的插件规范。
+   *
+   * 规范正文由桌面壳编译期嵌入并落盘到数据根（`plugin.localSpecDoc` 返回其绝对路径），
+   * 再用既有的「外部文件」链路打开——不登记侧栏工作区、不污染工作区列表。
+   * 浏览器模式没有宿主文件系统：桥接回 `NOT_SUPPORTED`，这里给出可读提示。
+   */
+  const openPluginSpecDoc = React.useCallback(async () => {
+    setError(null);
+    const resolved = await window.digitalLife.plugin.localSpecDoc();
+    if (!resolved.ok) {
+      setError(
+        resolved.error.code === 'NOT_SUPPORTED'
+          ? t.pluginDevDocDesktopOnly
+          : resolved.error.message,
+      );
+      return;
+    }
+    const opened = await useAppStore.getState().openFileOutsideWorkspaces(resolved.data);
+    if (opened) {
+      // 文件已读进「文件」面板，但当前可能还停在插件面板 —— 必须切过去，
+      // 否则用户看不到任何变化（与 openByMethod 打开外部文件同一语义）。
+      useAppStore.getState().navigateRightTool('files');
+    } else {
+      setError(t.pluginDevDocOpenFailed);
+    }
+  }, [t.pluginDevDocDesktopOnly, t.pluginDevDocOpenFailed]);
 
   /**
-   * 「更多操作」：打开插件目录 / 插件开发文档 / 关于插件系统（票 15 决策 I）。
+   * 「更多操作」目标：仅当前**选中**的插件。
    *
-   * 目录走宿主 `revealInFileManager`（只读副本目录，不碰用户源目录）；文档与关于
-   * 打开的是公开链接。
+   * 不退回 `plugins[0]`：按钮上不显示目标，静默换目标会让「打开选中插件目录」
+   * 指向用户没选的那个插件。无选中时对应项直接禁用。
+   */
+  const moreTarget = selected;
+
+  /**
+   * 「更多操作」：打开选中插件目录 / 打开插件开发文档。
+   *
+   * 目录走宿主 `revealInFileManager`（宿主只读副本目录，不碰用户源目录）；
+   * 文档在宿主持有一份本地副本，经右侧文件面板打开（见 `openPluginSpecDoc`）。
    */
   const moreMenuItems: ContextMenuItem[] = [
     {
@@ -402,12 +443,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
     {
       id: 'dev-doc',
       label: t.pluginDevDoc,
-      action: () => void window.digitalLife.window.openExternal(PLUGIN_DEV_DOC_URL),
-    },
-    {
-      id: 'about',
-      label: t.pluginAbout,
-      action: () => void window.digitalLife.window.openExternal(PLUGIN_SYSTEM_ABOUT_URL),
+      action: () => void openPluginSpecDoc(),
     },
   ];
   /** 分类右键 / 尾部「分类操作」菜单（票 16）：新建子分类 / 在此添加插件 / 重命名 / 删除分类。 */
@@ -478,6 +514,9 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
               )}
             </button>
           </TooltipSimple>
+          {/* 与文件/变更/浏览器/终端第一行同构：导航折叠按钮右侧固定一条细分隔线，
+              即便右侧暂时没有其它按钮，也保持五个面板的分隔语义一致。 */}
+          <span className="adl-tool-context__separator" aria-hidden="true" />
         </div>
         <div className="adl-tool-context__group">
           <TooltipSimple content={t.pluginMoreActions} placement="top">
@@ -503,6 +542,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
 
       <div
         className={`adl-tool-surface adl-tool-surface--plugins${navigatorCollapsed ? ' no-navigator' : ''}`}
+        style={{ '--adl-files-nav-width': `${pluginsNavigatorWidth}px` } as React.CSSProperties}
       >
         {!navigatorCollapsed ? (
           <aside className="adl-tool-navigator" aria-label={t.toolPlugins}>
@@ -610,15 +650,24 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
               {error ? <p className="adl-empty-hint">{error}</p> : null}
               {loading && plugins.length === 0 ? (
                 <LoadingRow variant="center" message={t.pluginLoading} />
+              ) : navigatorMode === 'search' ? (
+                /* 搜索模式先于空态判定：筛选区与搜索框必须常驻（与浏览器面板一致），
+                   空登记表也要能进入筛选/检索，空结果由 PluginSearchMode 自己提示。 */
+                <PluginSearchMode
+                  plugins={plugins}
+                  categories={pluginCategories}
+                  categoryByPlugin={pluginCategoryByPlugin}
+                  selectedPluginId={selectedId}
+                  statusFilter={pluginStatusFilter}
+                  query={pluginSearchQuery}
+                  onToggleFilter={togglePluginStatusFilter}
+                  onQueryChange={setPluginSearchQuery}
+                  onSelectPlugin={(id) => setSelectedId(id)}
+                  onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
+                />
               ) : plugins.length === 0 ? (
                 <div className="adl-multitree__empty">
-                  <p className="adl-empty-hint">
-                    {navigatorMode === 'search'
-                      ? t.pluginModeSearch
-                      : isTauri
-                        ? t.pluginEmpty
-                        : t.pluginEmptyBrowser}
-                  </p>
+                  <p className="adl-empty-hint">{isTauri ? t.pluginEmpty : t.pluginEmptyBrowser}</p>
                 </div>
               ) : navigatorMode === 'tree' ? (
                 <PluginCategoryTree
@@ -643,19 +692,6 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   }
                   onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
                 />
-              ) : navigatorMode === 'search' ? (
-                <PluginSearchMode
-                  plugins={plugins}
-                  categories={pluginCategories}
-                  categoryByPlugin={pluginCategoryByPlugin}
-                  selectedPluginId={selectedId}
-                  statusFilter={pluginStatusFilter}
-                  query={pluginSearchQuery}
-                  onToggleFilter={togglePluginStatusFilter}
-                  onQueryChange={setPluginSearchQuery}
-                  onSelectPlugin={(id) => setSelectedId(id)}
-                  onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
-                />
               ) : (
                 <PluginFlatList
                   plugins={plugins}
@@ -667,6 +703,16 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                 />
               )}
             </div>
+            {/* 拖拽线必须留在 `.adl-tool-navigator` 内部：`useNavigatorResize` 用
+                `event.currentTarget.closest('.adl-tool-navigator')` 定位被拖拽容器，
+                放到 aside 外层会让 closest 找不到节点、拖动完全无响应。 */}
+            <NavigatorResizeHandle
+              label={t.resizePluginsNavigator}
+              minWidth={180}
+              maxWidth={300}
+              currentWidth={pluginsNavigatorWidth}
+              onPointerDown={handleNavigatorResizeStart}
+            />
           </aside>
         ) : null}
 

@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>原型 · 右侧面板「插件」图标候选</title>
+    <link rel="stylesheet" href="../../src/styles/index.css" />
+    <style>
+      /* ==========================================================================
+         PROTOTYPE — 一次性文件，不进入生产。
+         目的：挑选右侧面板工具切换器里的「插件」图标。
+         尺寸与真实工具切换器一致：30px 按钮 / 16px 图标 / 直角悬停灰底。
+         选择结果请复制底部编号发给助手。
+         ========================================================================== */
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 28px 24px 96px;
+        background: var(--bg);
+        color: var(--text-primary);
+        font-family: var(--font-ui, system-ui, sans-serif);
+      }
+      main {
+        max-width: 1040px;
+        margin: 0 auto;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 22px;
+        letter-spacing: -0.01em;
+      }
+      .lead {
+        margin: 0 0 20px;
+        max-width: 720px;
+        color: var(--text-secondary);
+        font-size: 13px;
+        line-height: 1.6;
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px;
+        margin-bottom: 22px;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        background: var(--bg-secondary);
+      }
+      .bar__label {
+        font-size: 12px;
+        color: var(--text-muted);
+        margin-right: 4px;
+      }
+      .bar button {
+        padding: 4px 10px;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-sm);
+        background: var(--bg);
+        color: var(--text-secondary);
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .bar button.is-active {
+        background: var(--bg-hover);
+        color: var(--text-primary);
+        font-weight: var(--font-semibold);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+        gap: 14px;
+      }
+      .card {
+        padding: 14px;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        background: var(--bg-secondary);
+        cursor: pointer;
+      }
+      .card.is-picked {
+        border-color: var(--accent);
+        box-shadow: inset 0 0 0 1px var(--accent);
+      }
+      .card__head {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .card__no {
+        font-size: 11px;
+        font-weight: var(--font-semibold);
+        color: var(--text-muted);
+        letter-spacing: 0.08em;
+      }
+      .card__name {
+        font-size: 13px;
+        font-weight: var(--font-semibold);
+      }
+      .card__why {
+        margin: 0 0 12px;
+        font-size: 11px;
+        line-height: 1.6;
+        color: var(--text-muted);
+      }
+      /* 真实工具切换器的按钮尺寸与三态 */
+      .strip {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px;
+        border-radius: var(--radius-sm);
+        background: var(--bg);
+        border: 1px solid var(--border-subtle);
+      }
+      .strip__btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        color: var(--text-secondary);
+        cursor: pointer;
+      }
+      .strip__btn--hover {
+        background: var(--bg-hover);
+        color: var(--text-primary);
+      }
+      .strip__btn--active {
+        background: var(--bg-hover);
+        color: var(--text-primary);
+      }
+      .strip__caption {
+        margin-left: 4px;
+        font-size: 10px;
+        color: var(--text-muted);
+      }
+      .big {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px dashed var(--border-subtle);
+      }
+      .big__item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        font-size: 10px;
+        color: var(--text-muted);
+      }
+      .big__item svg {
+        color: var(--text-primary);
+      }
+      .out {
+        margin-top: 26px;
+        padding: 12px 14px;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        background: var(--bg-secondary);
+        font-size: 12px;
+        line-height: 1.7;
+      }
+      .out code {
+        font-family: var(--font-mono, monospace);
+        color: var(--text-primary);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>右侧面板 · 「插件」图标候选</h1>
+      <p class="lead">
+        每张卡片里的图标条与真实工具切换器同尺寸（30px 按钮 / 16px 图标），并排给出<strong>常态</strong>、<strong>悬停</strong>、<strong>激活</strong>三种状态；下方 48px 放大图用于看细节。点卡片选中，底部会生成可复制的编号。
+      </p>
+
+      <div class="bar">
+        <span class="bar__label">主题</span>
+        <button type="button" data-theme-btn="dark" class="is-active">暗色</button>
+        <button type="button" data-theme-btn="light">亮色</button>
+        <span class="bar__label" style="margin-left: 12px">对比</span>
+        <button type="button" data-current="A" class="is-active" data-compare="A">含现状（A）</button>
+        <button type="button" data-compare="none">只看候选</button>
+      </div>
+
+      <div class="grid" id="grid"></div>
+
+      <div class="out">
+        <div>已选：<code id="picked">未选择</code></div>
+        <div style="color: var(--text-muted)">
+          把「已选」后面的编号（例如 <code>C</code>）发给助手即可；也可直接说「用第 3 个」。
+        </div>
+      </div>
+    </main>
+
+    <script>
+      /**
+       * 候选定义。全部 24×24 / stroke 2 / round —— 与仓库现有 @icons 同一绘制口径，
+       * 选中后可直接落成 icons/*.tsx 里的 make(...)。
+       */
+      const CANDIDATES = [
+        {
+          id: 'A',
+          name: '插头 Plug（现状）',
+          why: '当前实现。语义直白，但「插头」偏向硬件供电，与「扩展/插件」的软件语义有距离。',
+          body: `
+            <path d="M9 2v5" />
+            <path d="M15 2v5" />
+            <path d="M18 8H6v4a6 6 0 0 0 12 0V8z" />
+            <path d="M12 18v3" />`,
+        },
+        {
+          id: 'B',
+          name: '拼图 Jigsaw',
+          why: '行业最通用的「扩展」隐喻（浏览器扩展、VS Code 扩展都用它），辨识度最高，不会与硬件混淆。',
+          body: `
+            <path d="M11 3h7a1 1 0 0 1 1 1v7" />
+            <path d="M13 21H6a1 1 0 0 1-1-1v-7" />
+            <path d="M3 13h7a1 1 0 0 1 1 1v7" />
+            <path d="M21 11v7a1 1 0 0 1-1 1h-7" />
+            <path d="M9 11h6v6h-6z" />`,
+        },
+        {
+          id: 'C',
+          name: '双模块联动',
+          why: '两个方块以短杆相连，表达「宿主 + 插件」的成对关系，几何感强、小尺寸下不易糊。',
+          body: `
+            <rect x="3" y="3" width="8" height="8" rx="2" />
+            <rect x="13" y="13" width="8" height="8" rx="2" />
+            <path d="M11 7h3a2 2 0 0 1 2 2v3" />`,
+        },
+        {
+          id: 'D',
+          name: '电源插口 Socket',
+          why: '比插头更「接口」：面板 + 两个插孔，暗示宿主对外提供的挂载点。',
+          body: `
+            <rect x="5" y="3" width="14" height="18" rx="3" />
+            <circle cx="9.5" cy="10" r="1.3" />
+            <circle cx="14.5" cy="10" r="1.3" />
+            <path d="M10 17h4" />`,
+        },
+        {
+          id: 'E',
+          name: '扩展包 Package',
+          why: '立方体 + 折角，读作「一个可安装的包」。与设置里的「存储/依赖」类图标区分度够。',
+          body: `
+            <path d="M12 3 20 7.5v9L12 21 4 16.5V7.5z" />
+            <path d="M4 7.5 12 12l8-4.5" />
+            <path d="M12 12v9" />`,
+        },
+        {
+          id: 'F',
+          name: '电路节点',
+          why: '中心节点向四方伸出触点，表达「挂到宿主总线上」。最抽象，但最像「系统组件」。',
+          body: `
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 3v6" />
+            <path d="M12 15v6" />
+            <path d="M3 12h6" />
+            <path d="M15 12h6" />
+            <circle cx="12" cy="2.4" r="1.1" />
+            <circle cx="12" cy="21.6" r="1.1" />
+            <circle cx="2.4" cy="12" r="1.1" />
+            <circle cx="21.6" cy="12" r="1.1" />`,
+        },
+        {
+          id: 'G',
+          name: '插头 + 齿轮',
+          why: '插头加一枚小齿轮，强调「可配置的插件」。信息量偏大，14–16px 下齿轮会糊。',
+          body: `
+            <path d="M8 2v4" />
+            <path d="M13 2v4" />
+            <path d="M16 7H5v3a5.5 5.5 0 0 0 11 0V7z" />
+            <path d="M10.5 16v2.5" />
+            <circle cx="18.5" cy="17.5" r="2.6" />
+            <path d="M18.5 13.4v1.2M18.5 20.4v1.2M14.4 17.5h1.2M21.4 17.5h1.2" />`,
+        },
+        {
+          id: 'H',
+          name: '收纳格 Tray',
+          why: '托盘 + 分格，读作「已装载的插件集合」。与列表语义贴近，但对「单插件」暗示较弱。',
+          body: `
+            <rect x="3" y="4" width="18" height="16" rx="2.5" />
+            <path d="M3 10h18" />
+            <path d="M11 4v6" />
+            <path d="M6.5 14h4" />
+            <path d="M13.5 14h4" />`,
+        },
+      ];
+
+      const grid = document.getElementById('grid');
+      const pickedOut = document.getElementById('picked');
+      let picked = null;
+      let compare = 'A';
+
+      function svg(body, size) {
+        return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+      }
+
+      function render() {
+        grid.innerHTML = '';
+        const list = CANDIDATES.filter((c) => compare === 'A' || c.id !== 'A');
+        for (const c of list) {
+          const card = document.createElement('div');
+          card.className = `card${picked === c.id ? ' is-picked' : ''}`;
+          card.dataset.id = c.id;
+          card.innerHTML = `
+            <div class="card__head">
+              <span class="card__no">${c.id}</span>
+              <span class="card__name">${c.name}</span>
+            </div>
+            <p class="card__why">${c.why}</p>
+            <div class="strip">
+              <button type="button" class="strip__btn" title="常态">${svg(c.body, 16)}</button>
+              <button type="button" class="strip__btn strip__btn--hover" title="悬停">${svg(c.body, 16)}</button>
+              <button type="button" class="strip__btn strip__btn--active" title="激活">${svg(c.body, 16)}</button>
+              <span class="strip__caption">常态 / 悬停 / 激活</span>
+            </div>
+            <div class="big">
+              <div class="big__item">${svg(c.body, 48)}<span>48px 放大</span></div>
+              <div class="big__item">${svg(c.body, 14)}<span>14px（导航区）</span></div>
+            </div>`;
+          card.addEventListener('click', () => {
+            picked = picked === c.id ? null : c.id;
+            render();
+          });
+          grid.appendChild(card);
+        }
+        pickedOut.textContent = picked ? `${picked} — ${CANDIDATES.find((c) => c.id === picked).name}` : '未选择';
+      }
+
+      document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.documentElement.setAttribute('data-theme', btn.dataset.themeBtn);
+          document.querySelectorAll('[data-theme-btn]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        });
+      });
+
+      document.querySelectorAll('[data-compare]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          compare = btn.dataset.compare;
+          document.querySelectorAll('[data-compare]').forEach((b) => b.classList.toggle('is-active', b === btn));
+          render();
+        });
+      });
+
+      render();
+    </script>
+  </body>
+</html>

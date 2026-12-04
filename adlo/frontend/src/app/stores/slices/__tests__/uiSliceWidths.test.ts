@@ -16,6 +16,9 @@ import {
   DEFAULT_BROWSER_NAVIGATOR_WIDTH,
   BROWSER_NAVIGATOR_WIDTH_MIN,
   BROWSER_NAVIGATOR_WIDTH_MAX,
+  PLUGINS_NAVIGATOR_WIDTH_MIN,
+  PLUGINS_NAVIGATOR_WIDTH_MAX,
+  DEFAULT_PLUGINS_NAVIGATOR_WIDTH,
   SETTINGS_NAVIGATOR_WIDTH_MIN,
   DEFAULT_SETTINGS_NAVIGATOR_WIDTH,
 } from '../uiSliceTypes';
@@ -116,6 +119,7 @@ describe('uiSliceWidths leftbarWidth persistence', () => {
     expect(DEFAULT_FILES_NAVIGATOR_WIDTH).toBe(FILES_NAVIGATOR_WIDTH_MIN);
     expect(DEFAULT_CHANGES_NAVIGATOR_WIDTH).toBe(CHANGES_NAVIGATOR_WIDTH_MIN);
     expect(DEFAULT_BROWSER_NAVIGATOR_WIDTH).toBe(BROWSER_NAVIGATOR_WIDTH_MIN);
+    expect(DEFAULT_PLUGINS_NAVIGATOR_WIDTH).toBe(PLUGINS_NAVIGATOR_WIDTH_MIN);
     expect(DEFAULT_TERMINAL_NAVIGATOR_WIDTH).toBe(TERMINAL_NAVIGATOR_WIDTH_MIN);
     expect(DEFAULT_SETTINGS_NAVIGATOR_WIDTH).toBe(SETTINGS_NAVIGATOR_WIDTH_MIN);
   });
@@ -159,5 +163,22 @@ describe('uiSliceWidths leftbarWidth persistence', () => {
 
     flushCrossSliceWrites();
     expect(JSON.parse(localStorage.getItem('adl:browser.navigatorWidth') as string)).toBe(200);
+  });
+
+  it('clamps the plugins navigator width and persists it for restart', () => {
+    const { current } = createSlice();
+    expect(current().pluginsNavigatorWidth).toBe(DEFAULT_PLUGINS_NAVIGATOR_WIDTH);
+
+    current().setPluginsNavigatorWidth(0);
+    expect(current().pluginsNavigatorWidth).toBe(PLUGINS_NAVIGATOR_WIDTH_MIN);
+
+    current().setPluginsNavigatorWidth(9999);
+    expect(current().pluginsNavigatorWidth).toBe(PLUGINS_NAVIGATOR_WIDTH_MAX);
+
+    current().setPluginsNavigatorWidth(240);
+    expect(current().pluginsNavigatorWidth).toBe(240);
+
+    flushCrossSliceWrites();
+    expect(JSON.parse(localStorage.getItem('adl:plugins.navigatorWidth') as string)).toBe(240);
   });
 });

@@ -25,6 +25,9 @@ import {
   BROWSER_NAVIGATOR_WIDTH_MIN,
   BROWSER_NAVIGATOR_WIDTH_MAX,
   DEFAULT_BROWSER_NAVIGATOR_WIDTH,
+  PLUGINS_NAVIGATOR_WIDTH_MIN,
+  PLUGINS_NAVIGATOR_WIDTH_MAX,
+  DEFAULT_PLUGINS_NAVIGATOR_WIDTH,
   GITHUB_NAVIGATOR_WIDTH_MIN,
   GITHUB_NAVIGATOR_WIDTH_MAX,
   DEFAULT_GITHUB_NAVIGATOR_WIDTH,
@@ -43,6 +46,7 @@ export type UIWidthSlice = Pick<
   | 'filesNavigatorWidth'
   | 'changesNavigatorWidth'
   | 'browserNavigatorWidth'
+  | 'pluginsNavigatorWidth'
   | 'gitHubNavigatorWidth'
   | 'settingsNavigatorWidth'
   | 'setActiveRightTool'
@@ -57,6 +61,7 @@ export type UIWidthSlice = Pick<
   | 'setFilesNavigatorWidth'
   | 'setChangesNavigatorWidth'
   | 'setBrowserNavigatorWidth'
+  | 'setPluginsNavigatorWidth'
   | 'setGitHubNavigatorWidth'
   | 'setSettingsNavigatorWidth'
 >;
@@ -74,6 +79,7 @@ export function createUIWidthSlice(
     filesNavigatorWidth: DEFAULT_FILES_NAVIGATOR_WIDTH,
     changesNavigatorWidth: DEFAULT_CHANGES_NAVIGATOR_WIDTH,
     browserNavigatorWidth: DEFAULT_BROWSER_NAVIGATOR_WIDTH,
+    pluginsNavigatorWidth: DEFAULT_PLUGINS_NAVIGATOR_WIDTH,
     gitHubNavigatorWidth: DEFAULT_GITHUB_NAVIGATOR_WIDTH,
     settingsNavigatorWidth: DEFAULT_SETTINGS_NAVIGATOR_WIDTH,
 
@@ -139,6 +145,14 @@ export function createUIWidthSlice(
         persistField(
           'adl:browser.navigatorWidth',
           clamp(width, BROWSER_NAVIGATOR_WIDTH_MIN, BROWSER_NAVIGATOR_WIDTH_MAX),
+        ),
+      );
+    },
+    setPluginsNavigatorWidth: (width) => {
+      set(
+        persistField(
+          'adl:plugins.navigatorWidth',
+          clamp(width, PLUGINS_NAVIGATOR_WIDTH_MIN, PLUGINS_NAVIGATOR_WIDTH_MAX),
         ),
       );
     },

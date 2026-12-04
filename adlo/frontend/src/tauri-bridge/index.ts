@@ -72,6 +72,8 @@ export function createTauriBridge(baseUrl?: string): DigitalLifeBridge {
       clearStorage: (id: string) => http.plugin.clearStorage(id),
       // 桌面壳提供全部能力；覆盖 http 端「浏览器模式不可用」的判定。
       capabilityUnsupportedReason: () => null,
+      // 规范正文编译期嵌入桌面壳，落盘到数据根后可被右侧文件面板直接打开。
+      localSpecDoc: () => invokeIpc<string>('plugin_local_spec_doc'),
     },
 
     workspace: {

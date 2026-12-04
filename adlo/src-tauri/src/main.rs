@@ -208,6 +208,7 @@ fn main() {
             commands::platform::workspace_open_in_default_app,
             commands::media_session::media_session_update,
             commands::plugin_content::plugin_inject_content,
+            commands::plugin_docs::plugin_local_spec_doc,
             commands::media_session::media_session_clear,
             commands::browser::browser_create_for_tab,
             commands::browser::browser_activate_tab,

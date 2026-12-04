@@ -10,6 +10,7 @@ pub mod media_session;
 pub mod platform;
 pub mod plugin_assets;
 pub mod plugin_content;
+pub mod plugin_docs;
 pub mod port_scan;
 pub mod reserved;
 pub mod storage;

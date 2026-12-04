@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
-import { ruleBody } from './testing/cssRules';
+import { ruleBody, exactRuleBody } from './testing/cssRules';
 
 const filesPanelCss = readFileSync(
   new URL('./regions/rightpanel/files-panel-core.css', import.meta.url),
@@ -20,13 +20,23 @@ const filesPanelCss = readFileSync(
  * `overflow-y:auto` 后长列表被裁切、去掉 40px 后工具栏高度与其它面板不一致。
  */
 describe('plugin panel shell contract', () => {
-  it('lays out the surface as a two-column grid with a collapsing single-column mode', () => {
+  it('lays out the surface as a flex row whose navigator width is driven by the shared width variable', () => {
+    // 与文件/变更/浏览器/终端同构：拖拽线写的是导航列 inline width，
+    // grid 轨道会吃掉 inline width，因此这里必须是 flex 而不是两列 grid。
     const surface = ruleBody(filesPanelCss, '.adl-tool-surface--plugins');
-    expect(surface).toContain('display: grid');
-    expect(surface).toContain('grid-template-columns');
+    expect(surface).toContain('display: flex');
+    expect(surface).not.toContain('grid-template-columns');
 
-    const collapsed = ruleBody(filesPanelCss, '.adl-tool-surface--plugins.no-navigator');
-    expect(collapsed).toContain('grid-template-columns: minmax(0, 1fr)');
+    const navigator = ruleBody(filesPanelCss, '.adl-tool-surface--plugins > .adl-tool-navigator');
+    expect(navigator).toContain('width: var(--adl-files-nav-width');
+    expect(navigator).toContain('flex: 0 0 auto');
+
+    // 折叠：导航列不再占位，主区独占（不再是单列 grid）。
+    const collapsed = ruleBody(
+      filesPanelCss,
+      '.adl-tool-surface--plugins.no-navigator > .adl-tool-navigator',
+    );
+    expect(collapsed).toContain('display: none');
   });
 
   it('scrolls navigator content instead of clipping it', () => {
@@ -76,6 +86,35 @@ describe('plugin panel shell contract', () => {
     const defaultHover = ruleBody(filesPanelCss, '.adl-plugin-list__hover');
     expect(defaultHover).toContain('opacity: 0');
     expect(defaultHover).toContain('pointer-events: none');
+  });
+
+  it('spans the search area edge to edge with an equal-width filter row', () => {
+    // 回归（2026-12-04）：`.adl-plugin-search` 曾自带 padding，把搜索区（渐变底 +
+    // border-bottom 分隔线）四周内缩——用户看到「渐变没铺满」「分隔线是中断的」。
+    // 同时筛选按钮规则用了 `>` 直接子级选择器，放进搜索容器后全部失效、按钮退回窄条。
+    const shell = ruleBody(filesPanelCss, '.adl-plugin-search');
+    expect(shell).toContain('padding: 0');
+    expect(shell).not.toContain('grid-template-columns');
+
+    const searchArea = ruleBody(
+      filesPanelCss,
+      '.adl-plugin-search .adl-tool-navigator__context--search',
+    );
+    expect(searchArea).toContain('border-bottom: 1px solid var(--border-subtle)');
+    expect(searchArea).toContain('background: linear-gradient');
+
+    // 三档严格等分，按钮撑满所在列。
+    const stats = ruleBody(filesPanelCss, '.adl-plugin-search .adl-tool-navigator__summary-stats');
+    expect(stats).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
+    expect(stats).toContain('width: 100%');
+
+    const stat = exactRuleBody(
+      filesPanelCss,
+      '.adl-plugin-search .adl-tool-navigator__summary-stat',
+    );
+    // 插件面板不再自己定义按钮本体：观感与尺寸来自共享基类，避免三面板漂移。
+    expect(stat).toBeNull();
+    expect(stats).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
   });
 
   it('keeps the detail action bar visible and marks the active state without hover', () => {

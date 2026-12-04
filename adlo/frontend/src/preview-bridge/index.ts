@@ -279,6 +279,8 @@ export async function setupPreviewBridge(): Promise<void> {
       clearStorage: http.plugin.clearStorage,
       // 同步判定同样显式委托 http：浏览器模式的能力可用性与 http 端一致。
       capabilityUnsupportedReason: http.plugin.capabilityUnsupportedReason,
+      // 宿主本地文件同样显式委托 http：浏览器模式回 NOT_SUPPORTED。
+      localSpecDoc: http.plugin.localSpecDoc,
     },
     reference: preferHttpWhenReachable<ReferenceBridge>(
       adlServerBaseUrl,

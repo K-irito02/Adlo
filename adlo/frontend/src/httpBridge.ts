@@ -1362,6 +1362,16 @@ export function createHttpBridge({
         capabilityId === 'browser.contentScript' ? 'NOT_SUPPORTED_IN_BROWSER' : null,
       panelUrl: (pluginId: string, entry: string) =>
         `${baseUrl}/plugin-asset?id=${encodeURIComponent(pluginId)}&path=${encodeURIComponent(entry)}`,
+      // 这份规范是桌面壳自带的本地文件（编译期嵌入 + 写数据根），浏览器端没有宿主
+      // 文件系统可打开，明确回 NOT_SUPPORTED 而不是伪造路径。
+      localSpecDoc: async () => ({
+        ok: false,
+        error: {
+          code: 'NOT_SUPPORTED',
+          message:
+            '[httpBridge] browser mode has no local plugin spec file; use the desktop app to open it in the file panel.',
+        },
+      }),
     },
 
     // ── GitHub / CI domain (token is write-only — set/clear/has only).

@@ -326,12 +326,17 @@ export const IconSparkles = make(
   </>,
 );
 
+/**
+ * 插件（扩展）图标：立方体 + 折角，读作「一个可安装的扩展包」。
+ *
+ * 原实现是 `plug`（插头），偏硬件供电语义；拼图虽通用但与仓库其它图标风格差异较大，
+ * 这里取几何化的扩展包。`ToolSwitcher` 的「插件」标签用它。
+ */
 export const IconPlug = make(
   <>
-    <path d="M9 2v5" />
-    <path d="M15 2v5" />
-    <path d="M18 8H6v4a6 6 0 0 0 12 0V8z" />
-    <path d="M12 18v3" />
+    <path d="M12 3 20 7.5v9L12 21 4 16.5V7.5z" />
+    <path d="M4 7.5 12 12l8-4.5" />
+    <path d="M12 12v9" />
   </>,
 );
 

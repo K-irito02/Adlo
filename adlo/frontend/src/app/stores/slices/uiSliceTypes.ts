@@ -50,6 +50,10 @@ export const DEFAULT_CHANGES_NAVIGATOR_WIDTH = CHANGES_NAVIGATOR_WIDTH_MIN;
 export const BROWSER_NAVIGATOR_WIDTH_MIN = 180;
 export const BROWSER_NAVIGATOR_WIDTH_MAX = 300;
 export const DEFAULT_BROWSER_NAVIGATOR_WIDTH = BROWSER_NAVIGATOR_WIDTH_MIN;
+/* 插件导航列与浏览器/终端/变更同档：列表行以插件名为主要内容，300px 足够。 */
+export const PLUGINS_NAVIGATOR_WIDTH_MIN = 180;
+export const PLUGINS_NAVIGATOR_WIDTH_MAX = 300;
+export const DEFAULT_PLUGINS_NAVIGATOR_WIDTH = PLUGINS_NAVIGATOR_WIDTH_MIN;
 export const GITHUB_NAVIGATOR_WIDTH_MIN = 180;
 export const GITHUB_NAVIGATOR_WIDTH_MAX = 420;
 export const DEFAULT_GITHUB_NAVIGATOR_WIDTH = 200;
@@ -136,6 +140,7 @@ export interface UISlice {
   filesNavigatorWidth: number;
   changesNavigatorWidth: number;
   browserNavigatorWidth: number;
+  pluginsNavigatorWidth: number;
   gitHubNavigatorWidth: number;
   settingsNavigatorWidth: number;
   isFetching: Record<string, boolean>;
@@ -278,6 +283,7 @@ export interface UISlice {
   setFilesNavigatorWidth: (width: number) => void;
   setChangesNavigatorWidth: (width: number) => void;
   setBrowserNavigatorWidth: (width: number) => void;
+  setPluginsNavigatorWidth: (width: number) => void;
   setGitHubNavigatorWidth: (width: number) => void;
   setSettingsNavigatorWidth: (width: number) => void;
   setIsFetching: (key: string, value: boolean) => void;

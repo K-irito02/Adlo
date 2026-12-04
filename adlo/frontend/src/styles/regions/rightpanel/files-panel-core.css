@@ -382,21 +382,31 @@
   overflow: visible;
 }
 
-/* 插件面板（票 09）：导航列 + 常驻主区；折叠时只剩主区。 */
+/* 插件面板（票 09）：导航列 + 常驻主区；折叠时只剩主区。
+   与文件/变更/浏览器/终端同构：flex 容器 + 导航列固定宽度变量，
+   拖拽线写的是导航列 inline width，grid 轨道会吃掉 inline width，故不用 grid。 */
 .adl-tool-surface--plugins {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  position: relative;
+  display: flex;
   min-height: 0;
   height: 100%;
 }
 
-.adl-tool-surface--plugins.no-navigator {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 .adl-tool-surface--plugins > .adl-tool-navigator {
+  width: var(--adl-files-nav-width, 180px);
+  flex: 0 0 auto;
   min-width: 0;
   min-height: 0;
+}
+
+/* 折叠导航列：宽度归零、去掉右边框，主区占满（与 .is-navigator-collapsed 同语义）。 */
+.adl-tool-surface--plugins.no-navigator > .adl-tool-navigator {
+  display: none;
+}
+
+.adl-tool-surface--plugins > .adl-tool-primary {
+  flex: 1;
+  min-width: 0;
 }
 
 /* 导航区内容可滚动：长列表不撑破 overflow:hidden 的侧栏。 */
@@ -712,28 +722,78 @@ body.adl-plugin-dnd-not-allowed .adl-plugin-tree button {
 }
 
 /* ── 插件搜索模式（票 13）：筛选区在搜索框上方，结果复用列表行 ── */
-/* 容器撑满内容区并自身 flex 布局：只有结果列表滚动，筛选区与搜索框常驻（原型固定 search area）。 */
+/* 容器撑满内容区并自身 flex 布局：只有结果列表滚动，筛选区与搜索框常驻（原型固定 search area）。
+ * 刻意不加 padding：搜索区的渐变底与底部分隔线必须贴着导航列左右边缘铺满，
+ * 内边距由搜索区自身与结果行各自持有。 */
 .adl-plugin-search {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2);
+  gap: 0;
+  padding: 0;
   min-height: 0;
   height: 100%;
 }
 
-.adl-plugin-search > .adl-tool-navigator__summary-stats {
+/* 筛选区 + 搜索框的容器：与「右侧浏览器面板 → 搜索标签」同一套观感
+ * （padding / 渐变底 / 底部分隔线）。浏览器面板的规则作用域是
+ * `.adl-tool-panel--browser`，插件面板没有该类名，因此在这里以同一个
+ * `.adl-tool-navigator__context--search` 类名复刻，避免两处样式漂移。
+ * 该容器的 border-bottom 就是「搜索框下方的分割线」，横贯整个导航列宽度。 */
+.adl-plugin-search .adl-tool-navigator__context--search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, var(--surface-subtle), transparent);
+}
+
+/* 搜索框：与浏览器面板搜索框同款（去边框盒、平底、28px 高、无 focus 环）。 */
+.adl-plugin-search .adl-tool-search--navigator {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  box-shadow: none;
+}
+
+.adl-plugin-search .adl-tool-search--navigator:focus-within {
+  outline: none;
+  box-shadow: none;
+}
+
+.adl-plugin-search .adl-tool-search--navigator input {
+  border: none;
+  background: transparent;
+  outline: none;
+  box-shadow: none;
+}
+
+/* 三档筛选等宽：minmax(0,1fr) 保证三列严格等分（gap 取 space-1：
+ * 插件导航列最窄 180px，收窄间距保证每档仍有足够点击宽度）。 */
+.adl-plugin-search .adl-tool-navigator__summary-stats {
   flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+  width: 100%;
+}
+
+/* 筛选按钮本体（高度、底色、悬停、激活态）统一由共享基类
+ * `.adl-tool-navigator__summary-stat`（files-navigator.css）定义，
+ * 插件 / 浏览器 / 变更三个面板共用同一套观感，此处不再覆盖。 */
+
+.adl-plugin-search .adl-tool-navigator__summary-label {
+  color: var(--text-muted);
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .adl-plugin-search > .adl-tool-search {
   flex: none;
-}
-
-.adl-plugin-search__hint {
-  flex: none;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
 }
 
 .adl-plugin-search > .adl-plugin-list {

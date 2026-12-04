@@ -63,17 +63,29 @@ function renderSearch({
 }
 
 describe('PluginSearchMode', () => {
-  it('places the status filter group above the search box', () => {
+  it('places the status filter group above the search box in the browser-style search container', () => {
     renderSearch();
 
     const root = document.querySelector('.adl-plugin-search') as HTMLElement;
     const group = root.querySelector('.adl-tool-navigator__summary-stats') as HTMLElement;
     const searchbox = screen.getByRole('searchbox', { name: '搜索插件' });
-    // DOM 顺序：筛选组 → 搜索框 → 结果计数 → 结果列表。
+    // 筛选组 → 搜索框，二者同在浏览器面板同款搜索容器内（容器自带底部分隔线）。
     expect(
       searchbox.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_PRECEDING,
     ).toBeTruthy();
-    expect(root.firstElementChild).toBe(group);
+    const searchArea = root.querySelector('.adl-tool-navigator__context--search') as HTMLElement;
+    expect(searchArea).not.toBeNull();
+    expect(searchArea.contains(group)).toBe(true);
+    expect(searchArea.contains(searchbox)).toBe(true);
+    // 搜索区是第一个子元素（结果列表在其下）。
+    expect(root.firstElementChild).toBe(searchArea);
+  });
+
+  it('does not render a result-count hint line', () => {
+    // 用户要求去掉「筛选结果 N 项 · 可多选…」提示行：空态由结果区自行提示。
+    renderSearch({ statusFilter: new Set(['stopped']) });
+    expect(document.querySelector('.adl-plugin-search__hint')).toBeNull();
+    expect(screen.queryByText(/筛选结果/)).toBeNull();
   });
 
   it('shows per-status counts and toggles a filter on click', () => {
@@ -94,29 +106,26 @@ describe('PluginSearchMode', () => {
     expect(screen.getByRole('button', { name: '停止 1' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('filters results by status and shows the result count', () => {
+  it('filters results by status', () => {
     renderSearch({ statusFilter: new Set(['stopped']) });
 
-    // 只有停止插件出现在结果里（行内名称 + 计数文案）。
+    // 只有停止插件出现在结果里。
     expect(screen.getByRole('button', { name: /停止插件/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /启用插件/ })).toBeNull();
-    expect(screen.getByText(/筛选结果 1 项/)).toBeInTheDocument();
   });
 
   it('shows an empty placeholder when the combined search yields nothing', () => {
     renderSearch({ query: '启用', statusFilter: new Set(['disabled']) });
-    expect(screen.getByText(/筛选结果 0 项/)).toBeInTheDocument();
     expect(screen.getByText('没有匹配的插件')).toBeInTheDocument();
   });
 
   it('applies the name/id query and combines with the status filter', () => {
     renderSearch({ query: '启用', statusFilter: new Set(['enabled']) });
     expect(screen.getByRole('button', { name: /启用插件/ })).toBeInTheDocument();
-    expect(screen.getByText(/筛选结果 1 项/)).toBeInTheDocument();
 
     // 查询命中但状态被筛掉 → 无结果。
     renderSearch({ query: '启用', statusFilter: new Set(['disabled']) });
-    expect(screen.getByText(/筛选结果 0 项/)).toBeInTheDocument();
+    expect(screen.getByText('没有匹配的插件')).toBeInTheDocument();
   });
 
   it('forwards query edits to the store callback', () => {

@@ -59,9 +59,12 @@ export const pluginsEn = {
   pluginExpandAll: 'Expand all',
   pluginCollapseAll: 'Collapse all',
   pluginMoreActions: 'More actions',
-  pluginOpenDir: 'Open plugin folder',
-  pluginDevDoc: 'Plugin developer docs',
-  pluginAbout: 'About the plugin system',
+  pluginOpenDir: 'Open selected plugin folder',
+  pluginDevDoc: 'Open plugin developer docs',
+  pluginDevDocDesktopOnly:
+    'Browser mode has no local host file; open the plugin developer docs in the desktop app.',
+  pluginDevDocOpenFailed:
+    'The plugin developer docs are in place but the file panel could not open them. Please retry.',
   pluginModeTree: 'Plugin folders',
   pluginModeList: 'Plugin list',
   pluginModeSearch: 'Search plugins',
@@ -73,7 +76,6 @@ export const pluginsEn = {
   pluginCategoryCollapse: 'Collapse category',
   pluginSearchFilters: 'Filter by status',
   pluginSearchPlaceholder: 'Search plugin name / ID',
-  pluginSearchResultCount: '{count} result(s) · multi-select; click a filter again to clear',
   pluginSearchNoResults: 'No matching plugins',
   pluginCategoryNamePlaceholder: 'Category name',
   pluginCategoryDelete: 'Delete category',

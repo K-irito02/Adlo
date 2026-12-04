@@ -210,4 +210,17 @@ export interface PluginBridge {
    * @see preview-bridge/index.ts → plugin.panelUrl（委托 http）
    */
   panelUrl(pluginId: string, entry: string): string;
+
+  /**
+   * 宿主本地插件规范的绝对路径（桌面壳能力；不存在则落盘后返回）。
+   *
+   * 规范正文在桌面端编译期嵌入二进制，写成 `<数据根>/docs/plugin-spec/SPEC.md`，
+   * 用户可在资源管理器直接查看；界面用 `openFileOutsideWorkspaces` 在右侧文件面板打开。
+   * 浏览器模式没有宿主文件系统，返回 `NOT_SUPPORTED`。
+   * @command plugin_local_spec_doc
+   * @see tauri-bridge/index.ts → plugin.localSpecDoc
+   * @see mock/mock-plugin.ts → plugin.localSpecDoc
+   * @see preview-bridge/index.ts → plugin.localSpecDoc
+   */
+  localSpecDoc(): Promise<IpcResult<string>>;
 }

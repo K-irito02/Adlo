@@ -81,6 +81,9 @@ import {
   BROWSER_NAVIGATOR_WIDTH_MIN,
   BROWSER_NAVIGATOR_WIDTH_MAX,
   DEFAULT_BROWSER_NAVIGATOR_WIDTH,
+  PLUGINS_NAVIGATOR_WIDTH_MIN,
+  PLUGINS_NAVIGATOR_WIDTH_MAX,
+  DEFAULT_PLUGINS_NAVIGATOR_WIDTH,
   defaultNavigatorCollapsed,
 } from '../slices/uiSliceTypes';
 import type {
@@ -489,6 +492,13 @@ export const registry = {
     fallback: DEFAULT_FILES_NAVIGATOR_WIDTH,
     scope: 'global',
     read: readNumberInRange(FILES_NAVIGATOR_WIDTH_MIN, FILES_NAVIGATOR_WIDTH_MAX),
+  }),
+  'adl:plugins.navigatorWidth': defineEntry<number>({
+    key: 'adl:plugins.navigatorWidth',
+    field: 'pluginsNavigatorWidth',
+    fallback: DEFAULT_PLUGINS_NAVIGATOR_WIDTH,
+    scope: 'global',
+    read: readNumberInRange(PLUGINS_NAVIGATOR_WIDTH_MIN, PLUGINS_NAVIGATOR_WIDTH_MAX),
   }),
   'adl:changes.navigatorWidth': defineEntry<number>({
     key: 'adl:changes.navigatorWidth',

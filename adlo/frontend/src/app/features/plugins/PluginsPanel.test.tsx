@@ -35,6 +35,7 @@ interface BridgeCalls {
   uninstall: ReturnType<typeof vi.fn>;
   revealInFileManager: ReturnType<typeof vi.fn>;
   openExternal: ReturnType<typeof vi.fn>;
+  localSpecDoc: ReturnType<typeof vi.fn>;
 }
 
 /**
@@ -56,6 +57,10 @@ function stubBridge(
     uninstall: vi.fn(async () => ({ ok: true, data: undefined })),
     revealInFileManager: vi.fn(async () => ({ ok: true, data: true })),
     openExternal: vi.fn(async () => undefined),
+    localSpecDoc: vi.fn(async () => ({
+      ok: true as const,
+      data: 'C:/data/docs/plugin-spec/SPEC.md',
+    })),
   };
   (window as unknown as { digitalLife: unknown }).digitalLife = {
     plugin: {
@@ -72,6 +77,7 @@ function stubBridge(
       uninstall: calls.uninstall,
       capabilityUnsupportedReason: vi.fn((id: string) => unsupported[id] ?? null),
       panelUrl: vi.fn((id: string, entry: string) => `plugin://${id}/${entry}`),
+      localSpecDoc: calls.localSpecDoc,
     },
     workspace: {
       pickDirectory: vi.fn(async () => ({ ok: true, data: importedPath })),
@@ -288,6 +294,22 @@ describe('PluginsPanel', () => {
     expect(toolbar.querySelector('[aria-label="刷新插件列表"]')).toBeNull();
   });
 
+  it('keeps the shared hairline right of the navigator toggle like every other panel', async () => {
+    // 回归：文件/变更/浏览器/终端第一行都有 `.adl-tool-context__separator`，
+    // 插件面板曾经漏掉。即便右侧暂时没有按钮，分隔语义也要保持一致。
+    stubBridge([pluginFixture()]);
+
+    renderPanel();
+    await screen.findByText('演示插件');
+
+    const toolbar = document.querySelector('.adl-tool-context--plugins') as HTMLElement;
+    const toggle = toolbar.querySelector('[aria-label="右侧面板-切换左侧边栏"]');
+    expect(toggle).not.toBeNull();
+    // TooltipSimple 会把按钮包一层 `.tooltip-trigger`，分隔线紧跟在该包裹之后。
+    const trigger = toggle?.closest('.tooltip-trigger');
+    expect(trigger?.nextElementSibling).toHaveClass('adl-tool-context__separator');
+  });
+
   it('shows three mode buttons with an explicit current state', async () => {
     stubBridge([pluginFixture()]);
 
@@ -323,6 +345,55 @@ describe('PluginsPanel', () => {
     expect(screen.queryByRole('button', { name: '新建分类' })).toBeNull();
   });
 
+  it('keeps the search filters and search box visible when the registry is empty', async () => {
+    // 回归：空登记表曾把整个搜索模式短路成空态文案，筛选三档与搜索框一起消失。
+    // 浏览器面板在零结果时仍渲染筛选区 + 搜索框，这里必须同构。
+    stubBridge([]);
+
+    renderPanel('search');
+
+    // 空结果提示在结果区（不是整块替换掉搜索区）。
+    expect(await screen.findByText('没有匹配的插件')).toBeInTheDocument();
+    // 三档筛选（多选）常驻，各档计数为 0。
+    for (const label of ['启用 0', '停止 0', '禁用 0']) {
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+    }
+    // 搜索框常驻且可输入。
+    const searchbox = screen.getByRole('searchbox', { name: '搜索插件' });
+    expect(searchbox).toBeInTheDocument();
+    fireEvent.change(searchbox, { target: { value: 'abc' } });
+    expect(useAppStore.getState().pluginSearchQuery).toBe('abc');
+  });
+
+  it('mounts the resize handle inside the navigator so dragging can find its container', async () => {
+    // 回归：useNavigatorResize 用 `event.currentTarget.closest('.adl-tool-navigator')`
+    // 定位被拖拽的容器。把手柄挂到 aside 外层时 closest 返回 null（提前 return），
+    // 拖动完全无响应且没有任何报错——只有断言 DOM 归属才能锁住。
+    stubBridge([pluginFixture()]);
+
+    renderPanel();
+    await screen.findByText('演示插件');
+
+    const navigator = document.querySelector('.adl-tool-navigator') as HTMLElement;
+    const handle = document.querySelector('.adl-tool-navigator__resize-handle') as HTMLElement;
+    expect(handle).not.toBeNull();
+    expect(navigator.contains(handle)).toBe(true);
+    // 手柄所在节点必须能 closest 回导航列自身。
+    expect(handle.closest('.adl-tool-navigator')).toBe(navigator);
+  });
+
+  it('unmounts the resize handle together with a collapsed navigator', async () => {
+    stubBridge([pluginFixture()]);
+
+    renderPanel();
+    await screen.findByText('演示插件');
+    expect(document.querySelector('.adl-tool-navigator__resize-handle')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '右侧面板-切换左侧边栏' }));
+    // 导航列整体卸载，手柄不得悬空留在折叠态。
+    expect(document.querySelector('.adl-tool-navigator__resize-handle')).toBeNull();
+  });
+
   it('switches the lower area per mode without losing the selected plugin', async () => {
     stubBridge([pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui'] })]);
 
@@ -343,7 +414,8 @@ describe('PluginsPanel', () => {
     expect(content()).toHaveAttribute('data-mode', 'search');
     expect(screen.getByRole('searchbox', { name: '搜索插件' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '启用 1' })).toBeInTheDocument();
-    expect(screen.getByText(/筛选结果 1 项/)).toBeInTheDocument();
+    // 结果本身就是反馈：不再渲染「筛选结果 N 项」提示行。
+    expect(screen.queryByText(/筛选结果/)).toBeNull();
     expect(screen.getByRole('region', { name: '插件详情' })).toBeInTheDocument();
   });
 
@@ -824,7 +896,7 @@ describe('PluginsPanel', () => {
       expect(screen.getByRole('button', { name: /演示插件/ })).toBeInTheDocument();
     });
 
-    it('opens the plugin folder for the selected plugin from the toolbar more-actions', async () => {
+    it('opens the selected plugin folder from the toolbar more-actions', async () => {
       const calls = stubBridge([
         pluginFixture({ installDir: 'C:/plugins/dev.example.demo' }),
         pluginFixture({
@@ -839,7 +911,7 @@ describe('PluginsPanel', () => {
       fireEvent.click(screen.getAllByRole('button', { name: '更多操作' })[0]);
 
       const menu = await screen.findByRole('menu');
-      fireEvent.click(within(menu).getByRole('menuitem', { name: '打开插件目录' }));
+      fireEvent.click(within(menu).getByRole('menuitem', { name: '打开选中插件目录' }));
 
       // 打开的是当前选中插件的副本目录。
       await waitFor(() =>
@@ -847,18 +919,68 @@ describe('PluginsPanel', () => {
       );
     });
 
-    it('opens the developer docs from the toolbar more-actions', async () => {
+    it('disables opening a plugin folder while nothing is selected', async () => {
+      // 回归：曾用 `selected ?? plugins[0]`，未选中时会静默打开列表第一个插件的目录，
+      // 而按钮上没有任何目标提示。现在无选中即禁用，不猜目标。
+      stubBridge([pluginFixture({ installDir: 'C:/plugins/dev.example.demo' })]);
+
+      renderPanel();
+      await screen.findByText('演示插件');
+      fireEvent.click(screen.getAllByRole('button', { name: '更多操作' })[0]);
+
+      const menu = await screen.findByRole('menu');
+      expect(within(menu).getByRole('menuitem', { name: '打开选中插件目录' })).toBeDisabled();
+    });
+
+    it('opens the local plugin spec in the right file panel instead of an external link', async () => {
       const calls = stubBridge([pluginFixture()]);
+      calls.localSpecDoc.mockResolvedValue({
+        ok: true,
+        data: 'C:/data/docs/plugin-spec/SPEC.md',
+      });
+      const openFileOutsideWorkspaces = vi.fn(async () => true);
+      useAppStore.setState({ openFileOutsideWorkspaces });
 
       renderPanel();
       await screen.findByText('演示插件');
       fireEvent.click(screen.getAllByRole('button', { name: '更多操作' })[0]);
       fireEvent.click(
-        within(await screen.findByRole('menu')).getByRole('menuitem', { name: '插件开发文档' }),
+        within(await screen.findByRole('menu')).getByRole('menuitem', { name: '打开插件开发文档' }),
       );
 
-      await waitFor(() => expect(calls.openExternal).toHaveBeenCalled());
-      expect(String(calls.openExternal.mock.calls[0][0])).toContain('plugin-spec');
+      // 不再外链仓库；改为在右侧文件面板打开宿主本地副本。
+      await waitFor(() => expect(calls.localSpecDoc).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(openFileOutsideWorkspaces).toHaveBeenCalledWith('C:/data/docs/plugin-spec/SPEC.md'),
+      );
+      expect(calls.openExternal).not.toHaveBeenCalled();
+      // 必须在右侧「文件」面板可见：只读进隐藏面板会让用户觉得「点了没反应」。
+      await waitFor(() => expect(useAppStore.getState().activeRightTool).toBe('files'));
+    });
+
+    it('explains that the plugin spec needs the desktop app in browser mode', async () => {
+      const calls = stubBridge([pluginFixture()]);
+      calls.localSpecDoc.mockResolvedValue({
+        ok: false,
+        error: {
+          code: 'NOT_SUPPORTED',
+          message: '[httpBridge] browser mode has no local plugin spec file',
+        },
+      });
+      const openFileOutsideWorkspaces = vi.fn(async () => true);
+      useAppStore.setState({ openFileOutsideWorkspaces });
+
+      renderPanel();
+      await screen.findByText('演示插件');
+      fireEvent.click(screen.getAllByRole('button', { name: '更多操作' })[0]);
+      fireEvent.click(
+        within(await screen.findByRole('menu')).getByRole('menuitem', { name: '打开插件开发文档' }),
+      );
+
+      await waitFor(() => expect(calls.localSpecDoc).toHaveBeenCalledTimes(1));
+      // 不伪造成功：给出明确的桌面端提示，且不尝试打开任何文件。
+      expect(await screen.findByText(/请用桌面端打开插件开发文档/)).toBeInTheDocument();
+      expect(openFileOutsideWorkspaces).not.toHaveBeenCalled();
     });
 
     it('creates a subcategory under the category whose menu was opened', async () => {

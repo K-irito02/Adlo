@@ -58,43 +58,43 @@ export function PluginSearchMode(props: PluginSearchModeProps) {
 
   return (
     <div className="adl-plugin-search">
-      {/* 筛选区严格位于搜索框上方；三档多选、各自计数，再次点击已选项取消。 */}
-      <div
-        className="adl-tool-navigator__summary-stats"
-        role="group"
-        aria-label={t.pluginSearchFilters}
-      >
-        {FILTERS.map((filter) => {
-          const active = props.statusFilter.has(filter);
-          return (
-            <button
-              key={filter}
-              type="button"
-              className={`adl-tool-navigator__summary-stat${active ? ' is-active' : ''}`}
-              aria-pressed={active}
-              aria-label={`${filterLabels[filter]} ${counts[filter]}`}
-              onClick={() => props.onToggleFilter(filter)}
-            >
-              <span className="adl-tool-navigator__summary-label">{filterLabels[filter]}</span>
-              <strong className="adl-tool-navigator__summary-value">{counts[filter]}</strong>
-            </button>
-          );
-        })}
-      </div>
+      {/* 筛选区 + 搜索框装在浏览器面板同款搜索容器里：同一组 padding / 渐变底 /
+          底部分隔线。容器本身带 border-bottom，即搜索框下方的分割线。 */}
+      <div className="adl-tool-navigator__context adl-tool-navigator__context--search">
+        {/* 筛选区严格位于搜索框上方；三档多选、各自计数，再次点击已选项取消。 */}
+        <div
+          className="adl-tool-navigator__summary-stats"
+          role="group"
+          aria-label={t.pluginSearchFilters}
+        >
+          {FILTERS.map((filter) => {
+            const active = props.statusFilter.has(filter);
+            return (
+              <button
+                key={filter}
+                type="button"
+                className={`adl-tool-navigator__summary-stat${active ? ' is-active' : ''}`}
+                aria-pressed={active}
+                aria-label={`${filterLabels[filter]} ${counts[filter]}`}
+                onClick={() => props.onToggleFilter(filter)}
+              >
+                <span className="adl-tool-navigator__summary-label">{filterLabels[filter]}</span>
+                <strong className="adl-tool-navigator__summary-value">{counts[filter]}</strong>
+              </button>
+            );
+          })}
+        </div>
 
-      <label className="adl-tool-search adl-tool-search--navigator">
-        <IconSearch size={12} decorative />
-        <input
-          type="search"
-          value={props.query}
-          onChange={(event) => props.onQueryChange(event.target.value)}
-          placeholder={t.pluginSearchPlaceholder}
-          aria-label={t.pluginModeSearch}
-        />
-      </label>
-
-      <div className="adl-plugin-search__hint" role="status" aria-live="polite">
-        {t.pluginSearchResultCount.replace('{count}', String(results.length))}
+        <label className="adl-tool-search adl-tool-search--navigator">
+          <IconSearch size={12} decorative />
+          <input
+            type="search"
+            value={props.query}
+            onChange={(event) => props.onQueryChange(event.target.value)}
+            placeholder={t.pluginSearchPlaceholder}
+            aria-label={t.pluginModeSearch}
+          />
+        </label>
       </div>
 
       {results.length === 0 ? (
