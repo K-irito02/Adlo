@@ -19,10 +19,6 @@ const changesPanelCss = readFileSync(
   new URL('./regions/rightpanel/changes-panel.css', import.meta.url),
   'utf8',
 );
-const changesToolbarSource = readFileSync(
-  new URL('../app/regions/right-panel/panels/ChangesNavigatorToolbar.tsx', import.meta.url),
-  'utf8',
-);
 
 /**
  * 右侧面板「状态筛选按钮」三面板一致性契约（插件 / 浏览器 / 变更）。
@@ -133,13 +129,12 @@ describe('right-panel status filter buttons: single source of truth', () => {
       'changes status-filter area must not gain a search box',
     ).toEqual([]);
 
-    // 工具栏组件全文不含搜索框：变更面板的搜索入口是既有的「分支搜索」
-    // （另外一处，与状态筛选区无关），状态筛选区当前与将来都不该有输入框。
-    // 回归：曾按「summary 起点 → changesUntracked 后第一个 </div>」切片，终点正好
-    // 落在 summary-stats 的闭合标签上 —— 在统计行之后（仍属筛选区）加搜索框仍在
-    // 切片之外，断言依旧全绿。改为全文件负向断言，不依赖单个 </div> 位置。
-    expect(changesToolbarSource).not.toContain('adl-tool-search');
-    expect(changesToolbarSource).not.toContain('<input');
+    // 工具栏是否渲染搜索框由真正的 DOM 用例锁定：
+    // `panels/__tests__/ChangesNavigatorToolbar.searchBox.test.tsx`（渲染后断言无
+    // searchbox / 无 input）。这里只补一条 CSS 侧的最小守卫，防止在筛选区作用域
+    // 内新增搜索框样式（`.adl-changes-branch-search` 是既有的分支搜索，不算违规）。
+    // 备注：字符串扫描挡不住共享组件（如封装好的 SearchInput 不含该类名），
+    // 因此不作为这条约束的主要证据。
 
     // 筛选区本身仍保留渐变底与底部分隔线（与插件/浏览器面板同一观感）。
     const changesFilterArea = exactRuleBody(filesNavigatorCss, '.adl-tool-navigator__summary');
