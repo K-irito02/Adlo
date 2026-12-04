@@ -1,12 +1,15 @@
 [package]
 name = "adl-errors"
-version.workspace = true
-edition.workspace = true
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+description = "Adlo structured error type shared by the plugin kernel and other reusable crates."
+repository = "https://github.com/K-irito02/Adlo"
 
-[lints]
-workspace = true
-
+# 显式版本而非 `.workspace = true`：本 crate 与 `adl-plugin` 必须能脱离
+# Adlo workspace 单独构建（内核独立发布，见 docs/plugin-spec/README.md）。
 [dependencies]
-thiserror.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

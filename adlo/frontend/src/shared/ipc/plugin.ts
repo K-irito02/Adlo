@@ -25,6 +25,18 @@ export interface PluginSummary {
   origins: string[];
   /** 面板入口页（相对副本目录）；无面板 UI 时为 `null`。 */
   panelEntry: string | null;
+  /**
+   * 声明式图标（相对副本目录，`.png` / `.svg`，≤64KB）；缺省为 `null`，界面回落域图标。
+   *
+   * 取 URL 用 `panelUrl(plugin.id, icon)`：两端的资源协议相同，不必新增方法。
+   */
+  icon: string | null;
+  /**
+   * 宿主副本目录（绝对路径）。
+   *
+   * 只给界面「打开插件目录」用：用户源目录只读，卸载也只删副本；运行期不读这个字段。
+   */
+  installDir: string;
   installedAt: string;
 }
 
@@ -159,6 +171,16 @@ export interface PluginBridge {
    * @see httpBridge.ts → plugin.deleteStorage
    */
   deleteStorage(id: string, key: string): Promise<IpcResult<boolean>>;
+
+  /**
+   * 清空该插件的全部私有存储键（「清空本插件数据」）。
+   *
+   * 保留登记项、授权与宿主副本，只把私有存储清空；`data` 是删除的行数。
+   * 与逐键 `deleteStorage` 不同，这是显式用户意图，不看生命周期状态与存储授权。
+   * @command POST /plugin/storage/clear
+   * @see httpBridge.ts → plugin.clearStorage
+   */
+  clearStorage(id: string): Promise<IpcResult<number>>;
 
   /**
    * 把该插件声明的内容脚本注入指定浏览器标签页，返回可观测结果。

@@ -109,6 +109,20 @@ impl PluginRegistry {
         Ok(deleted > 0)
     }
 
+    /// 清空该插件的全部私有存储键（「清空本插件数据」，票 15 决策 I）。
+    ///
+    /// 与逐键 `storage_delete` 不同，这是显式的用户意图，因此不看生命周期状态、
+    /// 也不要求 `plugin.storage` 仍被授权：禁用/重新确认后用户仍应能清干净自己的数据。
+    /// 返回删除的行数（0 表示本来就没有数据）。
+    pub fn storage_clear(&self, id: &str) -> Result<u64, AppError> {
+        self.get(id)?;
+        let conn = self.connection()?;
+        let deleted = conn
+            .execute("DELETE FROM plugin_storage WHERE plugin_id = ?1", rusqlite::params![id])
+            .map_err(|error| AppError::Storage(format!("清空插件 {id} 的存储失败：{error}")))?;
+        Ok(deleted as u64)
+    }
+
     /// 该插件当前生效的配额（KB）：清单声明优先，否则宿主默认值。
     fn storage_quota_kb(&self, id: &str) -> Result<u32, AppError> {
         Ok(quota_of(&self.manifest_of(id)?).unwrap_or(DEFAULT_QUOTA_KB))
@@ -284,6 +298,41 @@ mod tests {
 
         let error = registry.storage_set("dev.example.demo", "k", "v", NOW).unwrap_err();
         assert!(matches!(error, AppError::InvalidInput(_)), "{error}");
+    }
+
+    /// 「清空本插件数据」：删掉该插件的全部私有存储行，但保留登记项、授权与副本。
+    ///
+    /// 与卸载不同——插件仍在、下次启用后从空存储开始；不看生命周期状态（显式用户意图）。
+    #[test]
+    fn storage_clear_removes_every_key_but_keeps_the_plugin() {
+        let fixture = one(Some(64));
+        let registry = fixture.open();
+        ready(&registry, &fixture.dir("demo"), "dev.example.demo");
+        registry.storage_set("dev.example.demo", "a", "1", NOW).unwrap();
+        registry.storage_set("dev.example.demo", "b", "2", NOW).unwrap();
+
+        assert_eq!(registry.storage_clear("dev.example.demo").unwrap(), 2);
+
+        assert_eq!(registry.storage_get("dev.example.demo", "a").unwrap(), None);
+        assert_eq!(registry.storage_get("dev.example.demo", "b").unwrap(), None);
+        // 登记项与授权仍在：清空数据不等于卸载。
+        let plugin = registry.get("dev.example.demo").unwrap();
+        assert!(plugin.consented);
+        assert!(plugin.grants.contains(&CapabilityId::Storage));
+        // 再次写入从空存储起算（不残留配额占用）。
+        registry.storage_set("dev.example.demo", "c", &"x".repeat(60 * 1024), NOW).unwrap();
+    }
+
+    /// 空存储清空返回 0；未知插件返回 NOT_FOUND（不创建幽灵行）。
+    #[test]
+    fn storage_clear_reports_zero_and_rejects_unknown_plugin() {
+        let fixture = one(Some(64));
+        let registry = fixture.open();
+        ready(&registry, &fixture.dir("demo"), "dev.example.demo");
+
+        assert_eq!(registry.storage_clear("dev.example.demo").unwrap(), 0);
+        let error = registry.storage_clear("dev.example.missing").expect_err("未知插件必须被拒绝");
+        assert!(matches!(error, AppError::NotFound(_)), "{error}");
     }
 
     #[test]

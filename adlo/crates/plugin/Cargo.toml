@@ -1,25 +1,33 @@
 [package]
 name = "adl-plugin"
-version.workspace = true
-edition.workspace = true
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+description = "Adlo Plugin Spec (APS) kernel: manifest validation, copy-in install, registry, grants and lifecycle."
+repository = "https://github.com/K-irito02/Adlo"
+homepage = "https://github.com/K-irito02/Adlo"
+keywords = ["adlo", "plugin", "aps"]
+categories = ["development-tools"]
+readme = "README.md"
 
 [lib]
 name = "adl_plugin"
 path = "src/lib.rs"
 
-[lints]
-workspace = true
-
+# 依赖显式写版本（不用 `.workspace = true`）：本 crate 必须能脱离 Adlo
+# workspace 单独构建/安装，第三方宿主才可复用内核而不拉入应用代码。
+# 同步 workspace 依赖清单时同步这里（`cargo check -p adl-plugin` 会暴露漂移）。
 [dependencies]
-adl-errors = { path = "../errors" }
-serde.workspace = true
-semver.workspace = true
-rusqlite.workspace = true
-serde_json.workspace = true
-r2d2.workspace = true
-r2d2_sqlite.workspace = true
-tracing.workspace = true
-url.workspace = true
+adl-errors = { version = "0.1.0", path = "../errors" }
+serde = { version = "1", features = ["derive"] }
+semver = "1"
+rusqlite = { version = "0.39", features = ["bundled", "serde_json"] }
+serde_json = "1"
+r2d2 = "0.8"
+r2d2_sqlite = "0.34"
+tracing = "0.1"
+url = "2"
 
 [dev-dependencies]
-tempfile.workspace = true
+tempfile = "3"

@@ -276,6 +276,7 @@ export async function setupPreviewBridge(): Promise<void> {
       panelUrl: http.plugin.panelUrl,
       // 「重新确认权限」同理：在两端都是登记表变更，浏览器模式可达时直接落 http 路由。
       reconsent: http.plugin.reconsent,
+      clearStorage: http.plugin.clearStorage,
       // 同步判定同样显式委托 http：浏览器模式的能力可用性与 http 端一致。
       capabilityUnsupportedReason: http.plugin.capabilityUnsupportedReason,
     },

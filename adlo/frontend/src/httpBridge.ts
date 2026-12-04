@@ -1347,6 +1347,7 @@ export function createHttpBridge({
         call<void>(baseUrl, '/plugin/storage/set', POST({ id, key, value })),
       deleteStorage: (id: string, key: string) =>
         call<boolean>(baseUrl, '/plugin/storage/delete', POST({ id, key })),
+      clearStorage: (id: string) => call<number>(baseUrl, '/plugin/storage/clear', POST({ id })),
       // 浏览器模式没有 WebView 注入通道：明确回 NOT_SUPPORTED，不假装成功。
       injectContent: async () => ({
         ok: false,

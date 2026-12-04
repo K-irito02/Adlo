@@ -69,6 +69,7 @@ export function createTauriBridge(baseUrl?: string): DigitalLifeBridge {
         invokeIpc<InjectionReport>('plugin_inject_content', { pluginId, tabId }),
       // 「重新确认权限」只是登记表变更，继续走 ad-server；显式列出便于四端对照。
       reconsent: (id: string) => http.plugin.reconsent(id),
+      clearStorage: (id: string) => http.plugin.clearStorage(id),
       // 桌面壳提供全部能力；覆盖 http 端「浏览器模式不可用」的判定。
       capabilityUnsupportedReason: () => null,
     },

@@ -1,0 +1,35 @@
+{
+  "name": "@adlo/plugin-sdk",
+  "version": "0.1.0",
+  "description": "Adlo Plugin Spec (APS) 的插件侧 SDK：消息总线客户端、清单类型与握手。",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/K-irito02/Adlo",
+    "directory": "adlo/packages/plugin-sdk"
+  },
+  "keywords": [
+    "adlo",
+    "plugin",
+    "aps",
+    "sdk"
+  ],
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
+}

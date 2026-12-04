@@ -501,6 +501,44 @@ async fn storage_without_grant_is_rejected_and_writes_nothing() {
 }
 
 #[tokio::test]
+async fn storage_clear_removes_every_key_but_keeps_the_plugin() {
+    let state = state().await;
+    let source = write_plugin_dir_with("dev.example.demo", "1.0.0", STORAGE_CAPS);
+    install_ready(state.clone(), "dev.example.demo", &source).await;
+    storage_set(state.clone(), "dev.example.demo", "a", "1").await;
+    storage_set(state.clone(), "dev.example.demo", "b", "2").await;
+
+    let (status, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/storage/clear",
+        Some(json!({ "id": "dev.example.demo" })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"], json!(2));
+    let (_, body) = storage_get(state.clone(), "dev.example.demo", "a").await;
+    assert_eq!(body["data"], json!(null));
+
+    // 插件仍在登记表里：清空数据不是卸载。
+    let (_, list) = send(state.clone(), Method::GET, "/plugin/list", None).await;
+    assert_eq!(list["data"].as_array().unwrap().len(), 1);
+    assert!(state.data_dir.join("plugins/dev.example.demo").exists());
+
+    // 未知插件：NOT_FOUND，不创建幽灵行。
+    let (status, body) = send(
+        state,
+        Method::POST,
+        "/plugin/storage/clear",
+        Some(json!({ "id": "dev.example.missing" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], json!("NOT_FOUND"));
+}
+
+#[tokio::test]
 async fn storage_rejects_write_over_quota() {
     let state = state().await;
     let source = write_plugin_dir_with("dev.example.demo", "1.0.0", TINY_CAPS);

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>本地页面便签</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 12px;
+        font: 13px/1.6 system-ui, sans-serif;
+        color: #ddd;
+        background: #1b1b1b;
+      }
+      textarea {
+        width: 100%;
+        min-height: 96px;
+        resize: vertical;
+        padding: 8px;
+        border-radius: 8px;
+        border: 1px solid #3a3a3a;
+        background: #111;
+        color: inherit;
+        font: inherit;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 8px;
+      }
+      button {
+        padding: 4px 10px;
+        border-radius: 6px;
+        border: 1px solid #3a3a3a;
+        background: #262626;
+        color: inherit;
+        cursor: pointer;
+      }
+      .status {
+        opacity: 0.7;
+      }
+    </style>
+  </head>
+  <body>
+    <textarea id="note" placeholder="为当前站点写一条便签…"></textarea>
+    <div class="row">
+      <button id="save" type="button">保存</button>
+      <button id="clear" type="button">清空</button>
+      <span class="status" id="status" role="status" aria-live="polite"></span>
+    </div>
+    <script type="module" src="./panel.js"></script>
+  </body>
+</html>

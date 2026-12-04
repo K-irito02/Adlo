@@ -19,6 +19,8 @@ function plugin(overrides: Partial<PluginSummary> = {}): PluginSummary {
     capabilities: ['panel.ui'],
     origins: [],
     panelEntry: 'panel/index.html',
+    icon: null,
+    installDir: 'C:/plugins/dev.example.demo',
     installedAt: '2026-12-03T00:00:00Z',
     ...overrides,
   };

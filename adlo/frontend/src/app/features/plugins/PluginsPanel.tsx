@@ -33,9 +33,10 @@ import { PluginCategoryTree } from './PluginCategoryTree';
 import { PluginFlatList } from './PluginFlatList';
 import { PluginSearchMode } from './PluginSearchMode';
 import { PluginCategoryDialog } from './PluginCategoryDialog';
-import { PluginDomainIcon } from './pluginDomain';
 import { pluginDomainLabel } from './pluginDomainLabel';
+import { PluginLogo } from './pluginLogo';
 import { categoryPath } from './pluginCategoryPath';
+import { PLUGIN_DEV_DOC_URL, PLUGIN_SYSTEM_ABOUT_URL } from './pluginPanelUrls';
 
 type ConsentMode = 'enable' | 'grant';
 
@@ -47,7 +48,7 @@ interface ConsentState {
 
 /** 待确认的破坏性操作（卸载 / 重新确认权限），确认后才调用桥接。 */
 interface PendingAction {
-  kind: 'uninstall' | 'reconsent';
+  kind: 'uninstall' | 'reconsent' | 'clearData';
   pluginId: string;
 }
 
@@ -73,6 +74,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const recordPluginConsent = useAppStore((s) => s.recordPluginConsent);
   const setPluginGrants = useAppStore((s) => s.setPluginGrants);
   const reconsentPlugin = useAppStore((s) => s.reconsentPlugin);
+  const clearPluginData = useAppStore((s) => s.clearPluginData);
   const uninstallPlugin = useAppStore((s) => s.uninstallPlugin);
   const isTauri = useAppStore((s) => s.isTauri);
   const navigatorCollapsed = useAppStore((s) => s.navigatorCollapsedByTool.plugins ?? false);
@@ -283,6 +285,11 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
       } else if (selectedId === target.id) {
         setSelectedId(null);
       }
+    } else if (pending.kind === 'clearData') {
+      const result = await clearPluginData(target.id);
+      if (!result.ok) {
+        setError(result.error.message);
+      }
     } else {
       const result = await reconsentPlugin(target.id);
       if (!result.ok) {
@@ -290,16 +297,19 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
       }
     }
     setBusy(false);
-  }, [pending, pluginById, reconsentPlugin, selectedId, uninstallPlugin]);
+  }, [pending, pluginById, clearPluginData, reconsentPlugin, selectedId, uninstallPlugin]);
 
   const runPluginAction = React.useCallback(
-    (pluginId: string, action: 'enable' | 'stop' | 'disable' | 'reconsent' | 'uninstall') => {
+    (
+      pluginId: string,
+      action: 'enable' | 'stop' | 'disable' | 'reconsent' | 'uninstall' | 'clearData',
+    ) => {
       const plugin = pluginById(pluginId);
       if (!plugin) {
         return;
       }
       setSelectedId(pluginId);
-      if (action === 'reconsent' || action === 'uninstall') {
+      if (action === 'reconsent' || action === 'uninstall' || action === 'clearData') {
         setPending({ kind: action, pluginId });
         return;
       }
@@ -347,6 +357,14 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
         action: () => runPluginAction(plugin.id, 'reconsent'),
       },
       {
+        id: 'clear-data',
+        label: t.pluginClearData,
+        icon: <IconRefreshCw size={12} decorative />,
+        hint: t.pluginClearDataHint,
+        action: () => runPluginAction(plugin.id, 'clearData'),
+      },
+      { id: 'sep-2', separator: true },
+      {
         id: 'uninstall',
         label: t.pluginUninstall,
         icon: <IconTrash size={12} decorative />,
@@ -356,18 +374,42 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
     ];
   }, [pluginMenu, pluginById, runPluginAction, t]);
 
-  const moreMenuItems: ContextMenuItem[] = [
-    { id: 'open-dir', label: t.pluginOpenDir, disabled: true },
-    { id: 'dev-doc', label: t.pluginDevDoc, disabled: true },
-    { id: 'about', label: t.pluginAbout, disabled: true },
-  ];
-
   const pendingPlugin = pending ? pluginById(pending.pluginId) : null;
   const consentPlugin = consent ? pluginById(consent.pluginId) : null;
   const pendingCategory = pendingCategoryDelete
     ? (pluginCategories.find((category) => category.id === pendingCategoryDelete) ?? null)
     : null;
+  /** 「更多操作」的目标：当前选中插件（没有选中时退回第一个，仍无则为空菜单）。 */
+  const moreTarget = selected ?? plugins[0] ?? null;
 
+  /**
+   * 「更多操作」：打开插件目录 / 插件开发文档 / 关于插件系统（票 15 决策 I）。
+   *
+   * 目录走宿主 `revealInFileManager`（只读副本目录，不碰用户源目录）；文档与关于
+   * 打开的是公开链接。
+   */
+  const moreMenuItems: ContextMenuItem[] = [
+    {
+      id: 'open-dir',
+      label: t.pluginOpenDir,
+      disabled: !moreTarget,
+      action: () => {
+        if (moreTarget) {
+          void window.digitalLife.workspace.revealInFileManager(moreTarget.installDir);
+        }
+      },
+    },
+    {
+      id: 'dev-doc',
+      label: t.pluginDevDoc,
+      action: () => void window.digitalLife.window.openExternal(PLUGIN_DEV_DOC_URL),
+    },
+    {
+      id: 'about',
+      label: t.pluginAbout,
+      action: () => void window.digitalLife.window.openExternal(PLUGIN_SYSTEM_ABOUT_URL),
+    },
+  ];
   /** 分类右键 / 尾部「分类操作」菜单（票 16）：新建子分类 / 在此添加插件 / 重命名 / 删除分类。 */
   const categoryMenuItems: ContextMenuItem[] = React.useMemo(() => {
     if (!categoryMenu) {
@@ -380,7 +422,11 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
       {
         id: 'new-sub',
         label: t.pluginCategoryNewSubcategory,
-        disabled: true,
+        // 与「新建分类」共用命名对话框：先选中当前分类，再按票 14 的嵌套规则新建。
+        action: () => {
+          selectPluginCategory(categoryId);
+          setCategoryDialog({ mode: 'create' });
+        },
       },
       {
         id: 'add-plugin',
@@ -705,10 +751,16 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
         title={
           pending?.kind === 'uninstall'
             ? t.pluginUninstallConfirmTitle
-            : t.pluginReconsentConfirmTitle
+            : pending?.kind === 'clearData'
+              ? t.pluginClearDataConfirmTitle
+              : t.pluginReconsentConfirmTitle
         }
         message={
-          pending?.kind === 'uninstall' ? t.pluginUninstallConfirmMessage : t.pluginReconsentIntro
+          pending?.kind === 'uninstall'
+            ? t.pluginUninstallConfirmMessage
+            : pending?.kind === 'clearData'
+              ? t.pluginClearDataConfirmMessage
+              : t.pluginReconsentIntro
         }
         details={
           pendingPlugin ? (
@@ -717,10 +769,16 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
             </div>
           ) : undefined
         }
-        confirmLabel={pending?.kind === 'uninstall' ? t.pluginUninstall : t.pluginReconsent}
+        confirmLabel={
+          pending?.kind === 'uninstall'
+            ? t.pluginUninstall
+            : pending?.kind === 'clearData'
+              ? t.pluginClearData
+              : t.pluginReconsent
+        }
         cancelLabel={t.cancel}
         busy={busy}
-        tone={pending?.kind === 'uninstall' ? 'danger' : 'warning'}
+        tone={pending?.kind === 'reconsent' ? 'warning' : 'danger'}
         onConfirm={() => void confirmPending()}
         onCancel={() => setPending(null)}
       />
@@ -829,8 +887,8 @@ function PluginDetail({
       style={{ padding: '10px 12px', borderTop: '1px solid rgba(127, 127, 127, 0.24)' }}
     >
       <div className="adl-plugin-detail__head">
-        <span className="adl-plugin-detail__logo" aria-hidden="true">
-          <PluginDomainIcon domain={plugin.domain} />
+        <span className="adl-plugin-detail__logo">
+          <PluginLogo plugin={plugin} />
         </span>
         <h3 className="adl-plugin-detail__title">{plugin.name}</h3>
         <div className="adl-plugin-detail__badges">

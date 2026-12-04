@@ -13,6 +13,7 @@ interface PluginTestStore {
   refreshPlugins: () => Promise<void>;
   uninstallPlugin: ReturnType<typeof createPluginActions>['uninstallPlugin'];
   reconsentPlugin: ReturnType<typeof createPluginActions>['reconsentPlugin'];
+  clearPluginData: ReturnType<typeof createPluginActions>['clearPluginData'];
 }
 
 function pluginFixture(overrides: Partial<PluginSummary> = {}): PluginSummary {
@@ -27,6 +28,8 @@ function pluginFixture(overrides: Partial<PluginSummary> = {}): PluginSummary {
     capabilities: ['panel.ui'],
     origins: [],
     panelEntry: 'panel/index.html',
+    icon: null,
+    installDir: 'C:/plugins/dev.example.demo',
     installedAt: '2026-12-03T00:00:00Z',
     ...overrides,
   };
@@ -49,6 +52,7 @@ function makeStore() {
     }),
     uninstallPlugin: createPluginActions(set as never, get as never).uninstallPlugin,
     reconsentPlugin: createPluginActions(set as never, get as never).reconsentPlugin,
+    clearPluginData: createPluginActions(set as never, get as never).clearPluginData,
   }));
 }
 
@@ -98,6 +102,45 @@ describe('reconsentPlugin', () => {
     expect(result.ok).toBe(false);
     expect(store.getState().refreshPlugins).not.toHaveBeenCalled();
     expect(store.getState().errorToasts).toHaveLength(1);
+  });
+});
+
+describe('clearPluginData', () => {
+  const clearMock = vi.fn();
+
+  beforeEach(() => {
+    clearMock.mockReset();
+    Object.assign(window, { digitalLife: { plugin: { clearStorage: clearMock } } });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'digitalLife');
+  });
+
+  it('reports the number of removed keys and does not refresh the list', async () => {
+    clearMock.mockResolvedValueOnce({ ok: true, data: 3 });
+    const store = makeStore();
+
+    const result = await store.getState().clearPluginData('dev.example.demo');
+
+    expect(result).toEqual({ ok: true, data: 3 });
+    expect(clearMock).toHaveBeenCalledWith('dev.example.demo');
+    // 清空数据不动登记表，没有必要刷新列表。
+    expect(store.getState().refreshPlugins).not.toHaveBeenCalled();
+  });
+
+  it('captures the error when the bridge rejects', async () => {
+    clearMock.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'NOT_FOUND', message: '插件不存在' },
+    });
+    const store = makeStore();
+
+    const result = await store.getState().clearPluginData('dev.example.demo');
+
+    expect(result.ok).toBe(false);
+    expect(store.getState().errorToasts).toHaveLength(1);
+    expect(store.getState().errorToasts[0].scope).toBe('plugin');
   });
 });
 

@@ -159,6 +159,9 @@ pub struct InstalledPlugin {
     pub origins: Vec<String>,
     /// 面板入口页（相对副本目录）；无面板 UI 的插件为 `None`。
     pub panel_entry: Option<String>,
+    /// 声明式图标（相对副本目录，`.png` / `.svg`）；缺省时界面回落域图标。
+    pub icon: Option<String>,
+    /// 宿主副本目录（绝对路径）；仅供宿主界面「打开插件目录」使用，运行期不读它。
     pub install_dir: PathBuf,
     /// 导入时的源目录，供界面展示与排查；运行期不读它。
     pub source_dir: PathBuf,

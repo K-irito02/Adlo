@@ -19,6 +19,7 @@ export const mockPlugin: PluginBridge = {
   readStorage: async () => notSupported(),
   writeStorage: async () => notSupported(),
   deleteStorage: async () => notSupported(),
+  clearStorage: async () => notSupported(),
   injectContent: async () => notSupported(),
   recordConsent: async () => notSupported(),
   setGrants: async () => notSupported(),

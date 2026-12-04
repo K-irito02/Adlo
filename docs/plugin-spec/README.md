@@ -10,7 +10,9 @@ Adlo 自研插件系统的规范与文档索引。规范与实现解耦：第三
 
 ## 相关
 
-- 内核实现：`adlo/crates/plugin`（crate `adl-plugin`）
+- 内核实现：`adlo/crates/plugin`（crate `adl-plugin`，含独立构建说明）
+- 插件侧 SDK：`adlo/packages/plugin-sdk`（`@adlo/plugin-sdk`：清单校验 + 总线客户端）
+- 第三方接入演练：`adlo/packages/plugin-sdk/examples/local-page-notes/`
 - IPC 契约：`adlo/frontend/src/shared/ipc/plugin.ts`、`plugin-bus.ts`
 - 界面手册：[plugins.md](../operations/ui-manual/rightpanel/tools/plugins.md)
 - 术语：[GLOSSARY.md](../../GLOSSARY.md)（插件、能力、授权记录、私有存储、配额、卸载、版本变更、能力可用性）
@@ -23,4 +25,5 @@ Adlo 自研插件系统的规范与文档索引。规范与实现解耦：第三
 ## 范围说明
 
 - v1 只实现浏览器域（`panel.ui`、`plugin.storage`、`browser.contentScript`）；终端与应用域仅登记为扩展点。
-- 插件侧 SDK 的独立发布与第三方接入演练见后继票（08b），不在本规范文档内。
+- 插件侧 SDK 与第三方接入演练已落地（`adlo/packages/plugin-sdk`）：内核可脱离 Adlo
+  workspace 独立构建，第三方仅凭本规范与 SDK 即可接入；实际发布到 crates.io / npm 仍留待 v1 之后。

@@ -620,6 +620,15 @@ body.adl-plugin-dnd-not-allowed .adl-plugin-tree button {
   height: 22px;
   flex: none;
   color: var(--text-secondary);
+  overflow: hidden;
+}
+
+/* 插件自带 logo：等比缩放并裁成方块；加载失败时组件回落到域图标。 */
+.adl-plugin-logo__img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
 }
 
 .adl-plugin-list__body {
@@ -783,6 +792,7 @@ body.adl-plugin-dnd-not-allowed .adl-plugin-tree button {
   border-radius: var(--radius-sm);
   background: var(--bg-muted);
   color: var(--text-secondary);
+  overflow: hidden;
 }
 
 .adl-plugin-detail__title {

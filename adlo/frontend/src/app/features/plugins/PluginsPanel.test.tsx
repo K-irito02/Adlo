@@ -18,6 +18,8 @@ function pluginFixture(overrides: Partial<PluginSummary> = {}): PluginSummary {
     capabilities: ['panel.ui', 'plugin.storage'],
     origins: ['http://localhost:5173/*'],
     panelEntry: 'panel/index.html',
+    icon: null,
+    installDir: 'C:/plugins/dev.example.demo',
     installedAt: '2026-12-03T00:00:00Z',
     ...overrides,
   };
@@ -29,7 +31,10 @@ interface BridgeCalls {
   recordConsent: ReturnType<typeof vi.fn>;
   setGrants: ReturnType<typeof vi.fn>;
   reconsent: ReturnType<typeof vi.fn>;
+  clearStorage: ReturnType<typeof vi.fn>;
   uninstall: ReturnType<typeof vi.fn>;
+  revealInFileManager: ReturnType<typeof vi.fn>;
+  openExternal: ReturnType<typeof vi.fn>;
 }
 
 /**
@@ -47,7 +52,10 @@ function stubBridge(
     recordConsent: vi.fn(async () => ({ ok: true, data: plugins[0] })),
     setGrants: vi.fn(async () => ({ ok: true, data: plugins[0] })),
     reconsent: vi.fn(async () => ({ ok: true, data: plugins[0] })),
+    clearStorage: vi.fn(async () => ({ ok: true, data: 3 })),
     uninstall: vi.fn(async () => ({ ok: true, data: undefined })),
+    revealInFileManager: vi.fn(async () => ({ ok: true, data: true })),
+    openExternal: vi.fn(async () => undefined),
   };
   (window as unknown as { digitalLife: unknown }).digitalLife = {
     plugin: {
@@ -60,11 +68,16 @@ function stubBridge(
       recordConsent: calls.recordConsent,
       setGrants: calls.setGrants,
       reconsent: calls.reconsent,
+      clearStorage: calls.clearStorage,
       uninstall: calls.uninstall,
       capabilityUnsupportedReason: vi.fn((id: string) => unsupported[id] ?? null),
       panelUrl: vi.fn((id: string, entry: string) => `plugin://${id}/${entry}`),
     },
-    workspace: { pickDirectory: vi.fn(async () => ({ ok: true, data: importedPath })) },
+    workspace: {
+      pickDirectory: vi.fn(async () => ({ ok: true, data: importedPath })),
+      revealInFileManager: calls.revealInFileManager,
+    },
+    window: { openExternal: calls.openExternal },
   };
   return calls;
 }
@@ -766,6 +779,115 @@ describe('PluginsPanel', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
 
       expect(await screen.findByText('本地接口')).toBeInTheDocument();
+    });
+  });
+
+  describe('leftover entries (icon / clear data / more actions / subcategory)', () => {
+    it('shows the plugin icon when declared and falls back to the domain icon on load failure', async () => {
+      stubBridge([
+        pluginFixture({ icon: 'assets/icon.png', installDir: 'C:/plugins/dev.example.demo' }),
+      ]);
+      renderPanel();
+
+      const logo = (await screen.findByRole('button', { name: /演示插件/ })).querySelector(
+        '.adl-plugin-list__logo img',
+      ) as HTMLImageElement | null;
+      expect(logo).not.toBeNull();
+      expect(logo?.getAttribute('src')).toBe('plugin://dev.example.demo/assets/icon.png');
+
+      // 加载失败 → 组件回落域图标（img 消失）。
+      fireEvent.error(logo as HTMLImageElement);
+      const fallback = screen
+        .getByRole('button', { name: /演示插件/ })
+        .querySelector('.adl-plugin-list__logo');
+      expect(fallback?.querySelector('img')).toBeNull();
+      expect(fallback?.querySelector('svg')).not.toBeNull();
+    });
+
+    it('clears plugin data only after confirmation and keeps the plugin listed', async () => {
+      const calls = stubBridge([pluginFixture({ consented: true, status: 'enabled' })]);
+
+      renderPanel();
+      const row = (await screen.findByRole('button', { name: /演示插件/ })).closest(
+        '.adl-plugin-list__row',
+      ) as HTMLElement;
+      fireEvent.contextMenu(row);
+      fireEvent.click(await screen.findByRole('menuitem', { name: /清空本插件数据/ }));
+
+      const dialog = await screen.findByRole('dialog', { name: '确认清空插件数据' });
+      expect(dialog).toHaveTextContent('不可撤销');
+      expect(calls.clearStorage).not.toHaveBeenCalled();
+
+      fireEvent.click(within(dialog).getByRole('button', { name: '清空本插件数据' }));
+      await waitFor(() => expect(calls.clearStorage).toHaveBeenCalledWith('dev.example.demo'));
+      // 清空数据不是卸载：插件仍在列表里。
+      expect(screen.getByRole('button', { name: /演示插件/ })).toBeInTheDocument();
+    });
+
+    it('opens the plugin folder for the selected plugin from the toolbar more-actions', async () => {
+      const calls = stubBridge([
+        pluginFixture({ installDir: 'C:/plugins/dev.example.demo' }),
+        pluginFixture({
+          id: 'dev.example.other',
+          name: '其它插件',
+          installDir: 'C:/plugins/other',
+        }),
+      ]);
+
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /其它插件/ }));
+      fireEvent.click(screen.getAllByRole('button', { name: '更多操作' })[0]);
+
+      const menu = await screen.findByRole('menu');
+      fireEvent.click(within(menu).getByRole('menuitem', { name: '打开插件目录' }));
+
+      // 打开的是当前选中插件的副本目录。
+      await waitFor(() =>
+        expect(calls.revealInFileManager).toHaveBeenCalledWith('C:/plugins/other'),
+      );
+    });
+
+    it('opens the developer docs from the toolbar more-actions', async () => {
+      const calls = stubBridge([pluginFixture()]);
+
+      renderPanel();
+      await screen.findByText('演示插件');
+      fireEvent.click(screen.getAllByRole('button', { name: '更多操作' })[0]);
+      fireEvent.click(
+        within(await screen.findByRole('menu')).getByRole('menuitem', { name: '插件开发文档' }),
+      );
+
+      await waitFor(() => expect(calls.openExternal).toHaveBeenCalled());
+      expect(String(calls.openExternal.mock.calls[0][0])).toContain('plugin-spec');
+    });
+
+    it('creates a subcategory under the category whose menu was opened', async () => {
+      stubBridge([pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' })]);
+      useAppStore.setState({
+        pluginCategories: [
+          { id: 'tools', name: '工具', parent: null },
+          { id: 'other', name: '其它', parent: null },
+        ],
+        pluginCategoryByPlugin: { 'dev.example.orphan': 'tools' },
+        pluginCategoryExpanded: {},
+        selectedPluginCategoryId: 'other',
+      });
+      renderPanel('tree');
+
+      fireEvent.contextMenu(await screen.findByRole('treeitem', { name: '工具' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: '新建子分类' }));
+
+      const dialog = await screen.findByRole('dialog', { name: '新建分类' });
+      fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: '工具子层' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
+
+      await waitFor(() => {
+        const created = useAppStore
+          .getState()
+          .pluginCategories.find((category) => category.name === '工具子层');
+        // 归属以被点开菜单的分类为准，而不是旧的选中值。
+        expect(created?.parent).toBe('tools');
+      });
     });
   });
 

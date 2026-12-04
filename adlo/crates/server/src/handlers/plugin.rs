@@ -32,6 +32,7 @@ struct PluginSummary {
     capabilities: Vec<String>,
     origins: Vec<String>,
     panel_entry: Option<String>,
+    icon: Option<String>,
     installed_at: String,
 }
 
@@ -69,6 +70,7 @@ fn summarize(plugin: InstalledPlugin) -> PluginSummary {
         capabilities: plugin.capabilities.iter().map(|id| id.as_str().to_string()).collect(),
         origins: plugin.origins,
         panel_entry: plugin.panel_entry,
+        icon: plugin.icon,
         installed_at: plugin.installed_at,
     }
 }
@@ -324,6 +326,24 @@ pub async fn storage_set(
         let updated_at = chrono::Utc::now().to_rfc3339();
         registry.storage_set(&parsed.id, &parsed.key, &parsed.value, &updated_at)?;
         Ok(serde_json::Value::Null)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// `POST /plugin/storage/clear`：清空某插件的全部私有存储（保留登记项/授权/副本）。
+pub async fn storage_clear(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: IdBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let deleted = registry.storage_clear(&parsed.id)?;
+        Ok(serde_json::Value::from(deleted))
     })
     .await;
     ipc::to_response(result)

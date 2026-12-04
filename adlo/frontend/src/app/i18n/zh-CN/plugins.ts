@@ -14,6 +14,12 @@ export const pluginsZh = {
   pluginDisable: '禁用',
   pluginUninstall: '卸载',
   pluginReconsent: '重新确认权限',
+  pluginClearData: '清空本插件数据',
+  pluginClearDataHint:
+    '只清空该插件的私有存储，保留登记项、授权与宿主副本；插件本身与用户源目录都不受影响。',
+  pluginClearDataConfirmTitle: '确认清空插件数据',
+  pluginClearDataConfirmMessage:
+    '将删除该插件的全部私有存储键，插件保留、下次启用从空存储开始。此操作不可撤销。',
   pluginLifecycleActions: '生命周期操作',
   pluginDetailStatus: '当前状态：{status}',
   pluginUninstallConfirmTitle: '确认卸载',

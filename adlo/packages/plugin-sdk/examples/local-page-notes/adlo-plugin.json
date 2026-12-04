@@ -1,0 +1,20 @@
+{
+  "spec": "adlo-plugin/0.1",
+  "id": "dev.example.local-page-notes",
+  "name": "本地页面便签",
+  "version": "0.1.0",
+  "domain": "browser",
+  "entry": { "panel": "panel/index.html" },
+  "capabilities": [
+    { "id": "panel.ui" },
+    { "id": "plugin.storage", "quotaKb": 256 },
+    {
+      "id": "browser.contentScript",
+      "matches": ["https://*.example.com/*"],
+      "js": "content.js",
+      "css": "content.css"
+    }
+  ],
+  "icon": "assets/icon.svg",
+  "minHost": "0.1.0"
+}

@@ -15,6 +15,12 @@ export const pluginsEn = {
   pluginDisable: 'Disable',
   pluginUninstall: 'Uninstall',
   pluginReconsent: 'Confirm permissions again',
+  pluginClearData: 'Clear plugin data',
+  pluginClearDataHint:
+    'Clears only this plugin private storage. The registry entry, grants and host copy are kept; the plugin and its source folder are untouched.',
+  pluginClearDataConfirmTitle: 'Confirm clearing plugin data',
+  pluginClearDataConfirmMessage:
+    'Deletes every private storage key of this plugin. The plugin stays and starts from empty storage next time. This cannot be undone.',
   pluginLifecycleActions: 'Lifecycle actions',
   pluginDetailStatus: 'Current status: {status}',
   pluginUninstallConfirmTitle: 'Confirm uninstall',

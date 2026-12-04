@@ -4,7 +4,7 @@ import { useTCopy } from '@i18n/useTCopy';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import type { PluginCategory } from '@stores/slices/pluginCategorySlice';
 import { categoryPath } from './pluginCategoryPath';
-import { PluginDomainIcon } from './pluginDomain';
+import { PluginLogo } from './pluginLogo';
 
 interface PluginFlatListProps {
   plugins: PluginSummary[];
@@ -69,9 +69,7 @@ export function PluginFlatList(props: PluginFlatListProps) {
                 aria-label={`${plugin.name} · ${path} · ${statusLabel} · ${consentLabel}`}
                 onClick={() => props.onSelectPlugin(plugin.id)}
               >
-                <span className="adl-plugin-list__logo" aria-hidden="true">
-                  <PluginDomainIcon domain={plugin.domain} />
-                </span>
+                <PluginLogo plugin={plugin} className="adl-plugin-list__logo" />
                 <span className="adl-plugin-list__body">
                   <span className="adl-plugin-list__name">{plugin.name}</span>
                   <span className="adl-plugin-list__path">{path}</span>

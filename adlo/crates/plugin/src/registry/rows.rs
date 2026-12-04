@@ -66,6 +66,7 @@ impl TryFrom<RawRow> for InstalledPlugin {
         let capabilities = declared_capabilities(&id, &manifest)?;
         let origins = declared_origins(&manifest);
         let panel_entry = declared_panel_entry(&manifest);
+        let icon = declared_icon(&manifest);
         Ok(Self {
             id,
             name: raw.name,
@@ -77,6 +78,7 @@ impl TryFrom<RawRow> for InstalledPlugin {
             capabilities,
             origins,
             panel_entry,
+            icon,
             install_dir: PathBuf::from(raw.install_dir),
             source_dir: PathBuf::from(raw.source_dir),
             installed_at: raw.installed_at,
@@ -115,6 +117,11 @@ fn declared_panel_entry(value: &serde_json::Value) -> Option<String> {
         .and_then(|entry| entry.get("panel"))
         .and_then(serde_json::Value::as_str)
         .map(ToString::to_string)
+}
+
+/// 从落库的清单原文里取图标相对路径（安装时已校验扩展名与体积）。
+fn declared_icon(value: &serde_json::Value) -> Option<String> {
+    value.get("icon").and_then(serde_json::Value::as_str).map(ToString::to_string)
 }
 
 /// 从落库的清单原文里取网页注入的 origin 范围（安装时已校验格式）。

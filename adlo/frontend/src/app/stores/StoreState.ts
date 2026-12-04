@@ -394,6 +394,7 @@ interface PluginActions {
   recordPluginConsent: (id: string, grants: string[]) => Promise<PluginIpcResult<PluginSummary>>;
   setPluginGrants: (id: string, grants: string[]) => Promise<PluginIpcResult<PluginSummary>>;
   reconsentPlugin: (id: string) => Promise<PluginIpcResult<PluginSummary>>;
+  clearPluginData: (id: string) => Promise<PluginIpcResult<number>>;
   uninstallPlugin: (id: string) => Promise<PluginIpcResult<void>>;
   togglePluginCategoryExpanded: (categoryId: string) => void;
   setAllPluginCategoriesExpanded: (expanded: boolean) => void;

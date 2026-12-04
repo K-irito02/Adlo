@@ -169,6 +169,8 @@ describe('useRightPanelViewProps badges.changes（与变更面板同源）', () 
       capabilities: ['panel.ui'],
       origins: [],
       panelEntry: null,
+      icon: null,
+      installDir: 'C:/plugins',
       installedAt: '2026-12-03T00:00:00Z',
     };
     useAppStore.setState({

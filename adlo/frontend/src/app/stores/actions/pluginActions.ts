@@ -145,6 +145,23 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
     },
 
     /**
+     * [clearPluginData - 清空某插件的私有存储（保留登记项、授权与副本）]
+     * @reads 无
+     * @writes 无（插件数据在宿主持久层，下一次 refresh 读回）
+     * @see shared/ipc/plugin.ts → plugin.clearStorage
+     * @see mock-bridge.ts → plugin.clearStorage
+     * @see preview-bridge/index.ts → plugin.clearStorage
+     */
+    clearPluginData: async (id: string): Promise<IpcResult<number>> => {
+      clearError(get, SCOPE);
+      const result = await window.digitalLife.plugin.clearStorage(id);
+      if (!result.ok) {
+        captureError(get, result.error, SCOPE);
+      }
+      return result;
+    },
+
+    /**
      * [uninstallPlugin - 卸载插件并刷新列表]
      * @reads 无
      * @writes pluginSlice.plugins

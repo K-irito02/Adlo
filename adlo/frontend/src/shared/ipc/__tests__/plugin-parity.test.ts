@@ -109,7 +109,7 @@ describe('plugin bridge parity', () => {
   });
 
   it('http storage calls pass values straight through', async () => {
-    const bodies: unknown[] = ['dark', null, true];
+    const bodies: unknown[] = ['dark', null, true, 5];
     let index = 0;
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) =>
@@ -121,10 +121,12 @@ describe('plugin bridge parity', () => {
     const read = await bridge.readStorage('dev.example.demo', 'theme');
     const write = await bridge.writeStorage('dev.example.demo', 'theme', 'dark');
     const removed = await bridge.deleteStorage('dev.example.demo', 'theme');
+    const cleared = await bridge.clearStorage('dev.example.demo');
 
     expect(read).toEqual({ ok: true, data: 'dark' });
     expect(write.ok).toBe(true);
     expect(removed).toEqual({ ok: true, data: true });
+    expect(cleared).toEqual({ ok: true, data: 5 });
 
     const calls = fetchMock.mock.calls.map(([url, init]) => ({
       route: String(url).split('/plugin/')[1],
@@ -137,6 +139,7 @@ describe('plugin bridge parity', () => {
         body: JSON.stringify({ id: 'dev.example.demo', key: 'theme', value: 'dark' }),
       },
       { route: 'storage/delete', body: JSON.stringify({ id: 'dev.example.demo', key: 'theme' }) },
+      { route: 'storage/clear', body: JSON.stringify({ id: 'dev.example.demo' }) },
     ]);
   });
   it('http injection is explicitly unsupported in browser mode', async () => {
