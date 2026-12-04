@@ -22,7 +22,7 @@
 | `.adl-tool-panel` | 插件面板外壳（与其它工具面板共用） |
 | `.adl-tool-context--plugins` | 工具栏第一行（仅导航折叠 + 更多操作） |
 | `.adl-tool-context__iconbtn` | 工具栏/导航区图标按钮 |
-| `.adl-tool-surface--plugins` | 面板主体（两列：导航区 + 主区）；折叠时加 `.no-navigator` 收成单列 |
+| `.adl-tool-surface--plugins` | 面板主体（flex 行：导航区 `width: var(--adl-files-nav-width)` + 主区 flex:1）。折叠时导航列整段不渲染，无折叠态类名 |
 | `.adl-tool-navigator` | 导航区容器（折叠时不渲染） |
 | `.adl-tool-navigator__context` | 导航区第一行：全部展开折叠 + 标题 + 计数 + 刷新 |
 | `.adl-tool-navigator__context--secondary` | 导航区第二行：三模式 + 按模式条件出现的按钮 |
@@ -48,7 +48,8 @@
 | `.adl-plugin-detail__summary` | 摘要卡片（分类路径、信任模型、状态、版本/域、能力徽标、origin） |
 | `.adl-plugin-detail__chip` | 摘要里的能力 / origin 徽标 |
 | `.adl-plugin-search` | 搜索模式容器（筛选区 + 搜索框 + 结果） |
-| `.adl-plugin-search__hint` | 搜索模式结果计数文案 |
+| `.adl-tool-navigator__context--search` | 搜索模式的筛选区 + 搜索框容器（共享规则，底部分隔线横贯导航列） |
+| `.adl-tool-search--navigator` | 搜索框本体（共享规则，与浏览器面板同款） |
 | `.adl-multitree__empty` | 空态容器 |
 | `.adl-empty-hint` | 空态/错误提示文本 |
 | `.adl-confirm-overlay` | 授权确认弹窗遮罩（复用通用确认弹窗） |
@@ -60,12 +61,23 @@
 
 | 区域 | 内容 |
 | --- | --- |
-| 工具栏第一行 | 左：导航折叠（`aria-label="右侧面板-切换左侧边栏"`，`aria-pressed` 表示导航区当前可见）。右：「更多操作」（`aria-label="更多操作"`）：打开当前选中插件的宿主副本目录 / 插件开发文档 / 关于插件系统。**不含**导入/刷新/搜索/启停禁/卸载/排序 |
+| 工具栏第一行 | 左：导航折叠（`aria-label="右侧面板-切换左侧边栏"`，`aria-pressed` 表示导航区当前可见）+ 视觉分隔线（与文件/变更/浏览器/终端同构，右侧即便暂无按钮也保留）。右：「更多操作」（`aria-label="更多操作"`）：打开选中插件目录 / 打开插件开发文档。**不含**导入/刷新/搜索/启停禁/卸载/排序 |
 | 导航区第一行 | 左：全部展开/折叠（目录模式对全部分类含嵌套生效）+ 标题「插件」；右：插件总数（含 0）+ 刷新 |
 | 导航区第二行 | 左：插件目录 / 插件列表 / 搜索插件（`aria-pressed` 标当前态）；右：目录模式「导入插件 + 新建分类」，列表模式「新建分类」（建为顶层，避免隐藏选中态误建嵌套），搜索模式无按钮 |
 | 下方区域 | 随模式即时替换：目录模式为吸顶分类树（见下节）；列表模式为扁平列表（见「列表模式」）；搜索模式为筛选区 + 搜索框 + 结果（见「搜索模式」）。切换模式不丢失当前选中插件与详情 |
 
-折叠导航区只收起左侧导航列，主区（插件详情与沙箱）保持可用，不会变成空白面板。模式选择持久化到 `adl:plugins.navigatorMode`（localStorage，全局一份）。
+折叠导航区只收起左侧导航列，主区（插件详情与沙箱）保持可用，不会变成空白面板。折叠时整段导航列不渲染（不是靠 CSS 收窄），因此也没有对应的折叠态类名。模式选择持久化到 `adl:plugins.navigatorMode`（localStorage，全局一份）。
+
+**导航列宽度可拖拽**：右边缘拖拽线范围 180–300px（与浏览器/终端/变更导航列一致），松手后宽度持久化到 `adl:plugins.navigatorWidth`。拖拽线挂在 `.adl-tool-navigator` 内部——`useNavigatorResize` 靠 `event.currentTarget.closest('.adl-tool-navigator')` 定位被拖拽容器。
+
+## 「更多操作」菜单
+
+| 菜单项 | 语义 |
+| --- | --- |
+| 打开选中插件目录 | 在系统文件管理器中打开当前**选中**插件的宿主只读副本目录（`PluginSummary.installDir`）。无选中插件时该项禁用——不会静默退回列表第一个。用户源目录只读，永不被修改 |
+| 打开插件开发文档 | 把编译期内嵌的 APS 规范写到 `<数据根>/docs/plugin-spec/SPEC.md`，再在右侧**文件面板**打开该本地文件（内容不同即刷新；用户也可在资源管理器直接查看）。浏览器模式没有宿主文件系统，提示改用桌面端 |
+
+「关于插件系统」已删除：它指向的仓库首页与「关于」组完全重复，零增量。
 
 ## 目录模式（票 10）
 
@@ -112,14 +124,20 @@
 
 | 项 | 约定 |
 | --- | --- |
-| 布局 | 筛选区**位于搜索框上方**；搜索框；结果计数文案；结果列表（复用列表模式行） |
-| 三档筛选 | 启用 / 停止 / 禁用各一个按钮，显示该档当前数量；可任意组合多选，再次点击已选项取消；取消全部即显示全部 |
+| 入口 | **空登记表下也能进入**：渲染分支里搜索模式先于空态判定，筛选区与搜索框常驻（与浏览器面板一致）；加载期仍显示加载行 |
+| 布局 | 筛选区 + 搜索框装在 `.adl-tool-navigator__context--search` 容器内（与「右侧浏览器面板 → 搜索标签」同一套 padding / 渐变底 / 底部分隔线，声明在共享 `files-navigator.css`）；结果列表在其下，只有列表滚动 |
+| 搜索框 | 与浏览器面板搜索框同款：平底无边框、28px 高、focus 不描环。下方那条分隔线就是容器的 `border-bottom`，横贯整个导航列宽度 |
+| 三档筛选 | 启用 / 停止 / 禁用各一个按钮，显示该档当前数量；可任意组合多选，再次点击已选项取消；取消全部即显示全部。三个按钮严格等长等宽（`repeat(3, minmax(0,1fr))`） |
+| 筛选按钮尺寸 | 与浏览器 / 变更面板**完全一致**：40px 高、平底 `--bg-elevated`、悬停只换底色、激活态透明融底 + 标签加粗。本体声明只有一份（`files-navigator.css` 的 `.adl-tool-navigator__summary-stat`），面板不得各自覆盖 |
+| 结果计数提示 | **不显示**「筛选结果 N 项」一类提示行——结果列表本身就是反馈，空结果由空态文案承担 |
 | 筛选持久化 | `adl:plugins.statusFilter`（localStorage，数组）；非法成员读侧逐个过滤 |
 | 查询 | 按插件**名称或标识**实时过滤，大小写不敏感；查询为瞬态（不入库） |
-| 叠加 | 查询与三档筛选同时生效；结果计数 `筛选结果 N 项` |
+| 叠加 | 查询与三档筛选同时生效 |
 | 结果行 | 与列表模式同款（域兜底图标 + 名称 + 路径 + 状态点 + 悬停更多操作） |
 
-选择器：`.adl-plugin-search`（容器）、`.adl-plugin-search__hint`（结果计数）；筛选按钮复用 `.adl-tool-navigator__summary-stat`（`aria-pressed` 标当前态）。
+选择器：`.adl-plugin-search`（容器）、`.adl-tool-navigator__context--search`（筛选区 + 搜索框容器）、`.adl-tool-search--navigator`（搜索框，共享）；筛选按钮复用 `.adl-tool-navigator__summary-stat`（`aria-pressed` 标当前态）。
+
+> **跨面板契约**：`src/styles/status-filter-consistency.test.ts` 锁住「三面板筛选按钮单一真源」「悬停只换底色」「激活态标签加粗」以及「搜索区/搜索框只在共享样式表定义一份（全量扫描 rightpanel 样式表，防止无作用域规则被其它文件按 import 顺序覆盖）」。
 
 ## 添加插件与新建分类（票 14）
 
