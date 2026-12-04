@@ -26,6 +26,7 @@ import { DEFAULT_PLUGIN_CATEGORY } from '@stores/slices/pluginCategorySlice';
 import { PluginSandbox } from './PluginSandbox';
 import { PluginCategoryTree } from './PluginCategoryTree';
 import { PluginFlatList } from './PluginFlatList';
+import { PluginSearchMode } from './PluginSearchMode';
 
 type ConsentMode = 'enable' | 'grant';
 
@@ -60,6 +61,10 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const pluginCategoryOrder = useAppStore(useShallow((s) => s.pluginCategoryOrder));
   const togglePluginCategoryExpanded = useAppStore((s) => s.togglePluginCategoryExpanded);
   const setAllPluginCategoriesExpanded = useAppStore((s) => s.setAllPluginCategoriesExpanded);
+  const pluginStatusFilter = useAppStore((s) => s.pluginStatusFilter);
+  const togglePluginStatusFilter = useAppStore((s) => s.togglePluginStatusFilter);
+  const pluginSearchQuery = useAppStore((s) => s.pluginSearchQuery);
+  const setPluginSearchQuery = useAppStore((s) => s.setPluginSearchQuery);
 
   // 目录模式「全部展开/折叠」按钮的状态：只要还有分类处于折叠态，就显示为「未全部展开」。
   const categoryIds = [DEFAULT_PLUGIN_CATEGORY, ...pluginCategories.map((category) => category.id)];
@@ -351,16 +356,20 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   }}
                 />
               ) : navigatorMode === 'search' ? (
-                <div>
-                  <label className="adl-tool-search adl-tool-search--navigator">
-                    <IconSearch size={12} decorative />
-                    <input
-                      type="search"
-                      placeholder={t.pluginModeSearch}
-                      aria-label={t.pluginModeSearch}
-                    />
-                  </label>
-                </div>
+                <PluginSearchMode
+                  plugins={plugins}
+                  categories={pluginCategories}
+                  categoryByPlugin={pluginCategoryByPlugin}
+                  selectedPluginId={selectedId}
+                  statusFilter={pluginStatusFilter}
+                  query={pluginSearchQuery}
+                  onToggleFilter={togglePluginStatusFilter}
+                  onQueryChange={setPluginSearchQuery}
+                  onSelectPlugin={(id) => setSelectedId(id)}
+                  onOpenPluginMenu={() => {
+                    // 搜索结果的更多操作（禁用/卸载等）见票 15；13 只提供入口。
+                  }}
+                />
               ) : (
                 <PluginFlatList
                   plugins={plugins}

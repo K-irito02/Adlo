@@ -41,4 +41,8 @@ export const pluginsEn = {
   pluginCategoryMenu: 'Category actions',
   pluginCategoryExpand: 'Expand category',
   pluginCategoryCollapse: 'Collapse category',
+  pluginSearchFilters: 'Filter by status',
+  pluginSearchPlaceholder: 'Search plugin name / ID',
+  pluginSearchResultCount: '{count} result(s) · multi-select; click a filter again to clear',
+  pluginSearchNoResults: 'No matching plugins',
 } as const;

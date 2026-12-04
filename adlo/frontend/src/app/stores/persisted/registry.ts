@@ -92,7 +92,7 @@ import type {
   FilesSearchScope,
   TerminalProfile,
 } from '../types';
-import type { PluginCategory } from '../slices/pluginCategorySlice';
+import type { PluginCategory, PluginStatusFilter } from '../slices/pluginCategorySlice';
 import type {
   HeatmapTab,
   ChartColorPreset,
@@ -596,6 +596,14 @@ export const registry = {
     fallback: {},
     scope: 'global',
     read: readStringArrayRecord,
+  }),
+  // 搜索模式的状态多选筛选（票 13）：空集 = 不过滤；非法成员逐个过滤。
+  'adl:plugins.statusFilter': defineEntry<Set<PluginStatusFilter>>({
+    key: 'adl:plugins.statusFilter',
+    field: 'pluginStatusFilter',
+    fallback: new Set(),
+    scope: 'global',
+    read: readStringSet<PluginStatusFilter>(['enabled', 'stopped', 'disabled'] as const),
   }),
   'adl:changes.navigatorMode': defineEntry<ChangesNavigatorMode>({
     key: 'adl:changes.navigatorMode',

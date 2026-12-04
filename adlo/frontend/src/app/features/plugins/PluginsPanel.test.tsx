@@ -313,11 +313,12 @@ describe('PluginsPanel', () => {
     expect(content()).toHaveAttribute('data-mode', 'list');
     expect(screen.getByRole('region', { name: '插件详情' })).toBeInTheDocument();
 
-    // 搜索模式：下方替换为搜索输入，插件列表消失；详情仍在。
+    // 搜索模式：下方替换为筛选区 + 搜索输入框 + 结果（无筛选时显示全部）；详情仍在。
     fireEvent.click(screen.getByRole('button', { name: '搜索插件' }));
     expect(content()).toHaveAttribute('data-mode', 'search');
     expect(screen.getByRole('searchbox', { name: '搜索插件' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /演示插件/ })).toBeNull();
+    expect(screen.getByRole('button', { name: '启用 1' })).toBeInTheDocument();
+    expect(screen.getByText(/筛选结果 1 项/)).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '插件详情' })).toBeInTheDocument();
   });
 

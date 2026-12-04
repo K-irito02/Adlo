@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { persistField } from '@stores/persisted/apply';
+import { persist } from '@stores/persisted/persist';
 import { hydrateAll, resetHydrationForTest } from '@stores/persisted/hydrate';
 import { flushCrossSliceWrites } from '@stores/storageHelpers';
 
@@ -49,6 +50,18 @@ describe('uiSlice persistence', () => {
     expect(patch.pluginCategoryByPlugin).toEqual({ 'dev.example.demo': 'api-sub' });
     expect(patch.pluginCategoryExpanded).toEqual({ 'browser-tools': false });
     expect(patch.pluginCategoryOrder).toEqual({ 'api-sub': ['dev.example.demo'] });
+  });
+
+  it('restores the plugin status filter and rejects unknown members', () => {
+    persist('adl:plugins.statusFilter', ['enabled', 'stopped'] as never);
+    flushCrossSliceWrites();
+    resetHydrationForTest();
+    expect(hydrateAll().patch.pluginStatusFilter).toEqual(new Set(['enabled', 'stopped']));
+
+    // 非法成员被逐个过滤。
+    resetHydrationForTest();
+    localStorage.setItem('adl:plugins.statusFilter', JSON.stringify(['enabled', 'bogus']));
+    expect(hydrateAll().patch.pluginStatusFilter).toEqual(new Set(['enabled']));
   });
 
   it('restores leftPanelWidth after a simulated restart', () => {

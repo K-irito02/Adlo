@@ -37,4 +37,8 @@ export const pluginsZh = {
   pluginCategoryMenu: '分类操作',
   pluginCategoryExpand: '展开分类',
   pluginCategoryCollapse: '折叠分类',
+  pluginSearchFilters: '按状态筛选',
+  pluginSearchPlaceholder: '搜索插件名称 / ID',
+  pluginSearchResultCount: '筛选结果 {count} 项 · 可多选，再次点击已选筛选可取消',
+  pluginSearchNoResults: '没有匹配的插件',
 } as const;

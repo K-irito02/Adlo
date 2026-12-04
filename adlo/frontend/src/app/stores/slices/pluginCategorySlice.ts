@@ -9,6 +9,9 @@ export interface PluginCategory {
 /** 默认分类 id：始终存在，删除流程不可移除（见票 14）。 */
 export const DEFAULT_PLUGIN_CATEGORY = 'default';
 
+/** 插件状态筛选档位（票 13，多选）。 */
+export type PluginStatusFilter = 'enabled' | 'stopped' | 'disabled';
+
 /** 插件目录模式的树模型：分类 + 插件归属 + 展开态 + 分类内插件顺序。持久化见 `adl:plugins.*`。 */
 export interface PluginCategorySlice {
   /** 用户创建的分类（不含默认分类；默认分类由宿主始终合成）。顺序即顶层分类顺序。 */
@@ -19,6 +22,10 @@ export interface PluginCategorySlice {
   pluginCategoryExpanded: Record<string, boolean>;
   /** 分类内插件顺序（键 = 分类 id，值 = 插件 id 列表）；缺省的插件按登记表顺序追加在后（票 11）。 */
   pluginCategoryOrder: Record<string, string[]>;
+  /** 搜索模式的状态多选筛选（票 13）；空集表示不筛选。持久化见 `adl:plugins.statusFilter`。 */
+  pluginStatusFilter: Set<PluginStatusFilter>;
+  /** 搜索模式的查询串（瞬态，不持久化；按名称或标识过滤）。 */
+  pluginSearchQuery: string;
 }
 
 export const createPluginCategorySlice = (): PluginCategorySlice => ({
@@ -26,4 +33,6 @@ export const createPluginCategorySlice = (): PluginCategorySlice => ({
   pluginCategoryByPlugin: {},
   pluginCategoryExpanded: {},
   pluginCategoryOrder: {},
+  pluginStatusFilter: new Set<PluginStatusFilter>(),
+  pluginSearchQuery: '',
 });

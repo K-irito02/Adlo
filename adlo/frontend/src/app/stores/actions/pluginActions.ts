@@ -2,7 +2,8 @@ import type { StoreState } from '../StoreState';
 import type { StoreApi } from 'zustand';
 import type { IpcResult, PluginSummary } from '@shared/ipc/plugin';
 import { persistField } from '../persisted/apply';
-import { DEFAULT_PLUGIN_CATEGORY } from '../slices/pluginCategorySlice';
+import { persist } from '../persisted/persist';
+import { DEFAULT_PLUGIN_CATEGORY, type PluginStatusFilter } from '../slices/pluginCategorySlice';
 import {
   applyPluginCategoryMove,
   type PluginCategoryMove,
@@ -186,6 +187,31 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
         ...persistField('adl:plugins.categoryOrder', result.state.pluginCategoryOrder),
       });
       return null;
+    },
+
+    /**
+     * [togglePluginStatusFilter - 切换一个状态筛选档（票 13，多选可取消）]
+     * @reads pluginCategorySlice.pluginStatusFilter
+     * @writes pluginCategorySlice.pluginStatusFilter（持久化 adl:plugins.statusFilter）
+     */
+    togglePluginStatusFilter: (filter: PluginStatusFilter) => {
+      const next = new Set(get().pluginStatusFilter);
+      if (next.has(filter)) {
+        next.delete(filter);
+      } else {
+        next.add(filter);
+      }
+      // Set 不能直接 JSON 序列化；落盘为数组（与读侧 readStringSet 成对）。
+      persist('adl:plugins.statusFilter', [...next] as never);
+      set({ pluginStatusFilter: next });
+    },
+
+    /**
+     * [setPluginSearchQuery - 搜索模式的查询串（瞬态，不持久化）]
+     * @writes pluginCategorySlice.pluginSearchQuery
+     */
+    setPluginSearchQuery: (query: string) => {
+      set({ pluginSearchQuery: query });
     },
   };
 }
