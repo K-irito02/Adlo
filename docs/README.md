@@ -12,7 +12,6 @@
 | [plans/infrastructure/](./plans/infrastructure/) | 基础设施实施计划（磁盘清理、构建优化等） |
 | [specs/agent/](./specs/agent/) | Agent 系统功能规格设计 |
 | [knowledge-base/](./knowledge-base/) | 经验教训与总结（按领域分类：重构、浏览器、交互优化、代码质量、CI 监控、多工作区、Tauri 后端） |
-| [maoxiong-vpn/](./maoxiong-vpn/) | maoxiong-vpn 订阅规则源配置（sub_rules.toml：规则集与代理组生成逻辑） |
 | [analysis/adlo/](./analysis/adlo/) | Adlo 源码地图 — 渐进式索引（快查/总览/架构/包索引/10 功能深度/4 编码模式） |
 | [plans/](./plans/) | 功能实施计划（按领域与月份归档：browser/git/ui/refactoring/workspace 等） |
 | [specs/](./specs/) | 功能规格设计（与 plans/ 对应） |
@@ -29,6 +28,15 @@
 | [.editorconfig](../.editorconfig) | 编辑器格式配置（缩进、换行符、编码） |
 | [.prettierrc](../adlo/frontend/.prettierrc) | Prettier 格式化配置（前端工作区） |
 | [.prettierignore](../.prettierignore) | Prettier 忽略规则 |
+
+## 本地目录（不入库）
+
+这些目录在 `.gitignore` 中，只存在于本机，不出现在仓库：
+
+| 目录 | 内容 |
+|------|------|
+| `maoxiong-vpn/` | 代理客户端订阅规则源（本地个人资料） |
+| `roadmap/` | 未来工作与待完成任务（`FUTURE-ROADMAP.md`，本地规划） |
 
 ## 快速导航
 

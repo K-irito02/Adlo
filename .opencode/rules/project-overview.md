@@ -71,5 +71,4 @@ alwaysApply: true
 - [GLOSSARY.md](../../GLOSSARY.md) — 领域术语表
 - [CONTEXT.md](../../CONTEXT.md) — 架构与实现说明
 - [SECURITY.md](../../SECURITY.md) — 安全策略
-- [FUTURE-ROADMAP.md](../../FUTURE-ROADMAP.md) — 未来工作
 - [commands.md](./commands.md) — 常用命令速查

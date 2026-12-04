@@ -144,7 +144,6 @@ const ROOT_DOC_FILES = new Set([
   "AGENTS.md",
   "CONTEXT.md",
   "CONTRIBUTING.md",
-  "FUTURE-ROADMAP.md",
   "GLOSSARY.md",
   "README.md",
   "RELEASE-CHECKLIST.md",

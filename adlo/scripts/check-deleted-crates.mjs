@@ -6,7 +6,7 @@
  *
  * Scope (maintained docs only):
  *   .agents/rules/           (the editable rule source)
- *   root governance *.md    (AGENTS/README/CONTEXT/CONTRIBUTING/RULES/SKILLS/SECURITY/FUTURE-ROADMAP)
+ *   root governance *.md    (AGENTS/README/CONTEXT/CONTRIBUTING/RULES/SKILLS/SECURITY)
  *   adlo/AGENTS.md, adlo/README.md, adlo/CONTRIBUTING.md, adlo/public/project-design-standard.{md,html}
  *   docs/analysis/, docs/architecture/, docs/development/, docs/design-system/, docs/operations/
  *
@@ -41,7 +41,6 @@ const SCAN_FILES = [
   "RULES.md",
   "SKILLS.md",
   "SECURITY.md",
-  "FUTURE-ROADMAP.md",
   "adlo/AGENTS.md",
   "adlo/README.md",
   "adlo/CONTRIBUTING.md",

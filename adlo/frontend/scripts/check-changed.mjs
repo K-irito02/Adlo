@@ -230,7 +230,7 @@ const cssChanges = changed.filter((f) => /^src\/.*\.css$/.test(f));
 // 文档/治理变更：`check:repo` 里的 docs-links / kb-counts / ui-manual / context-budget
 // 平时只在 pre-push 跑；P5 文档同步常发生在收尾，这里按变更自动带上，避免漂移到推送才暴露。
 const DOC_PATH_PATTERN =
-  /^(?:docs\/|\.agents\/|\.opencode\/|\.trae\/|GLOSSARY\.md$|CONTEXT\.md$|AGENTS\.md$|README\.md$|RULES\.md$|SKILLS\.md$|CONTRIBUTING\.md$|SECURITY\.md$|FUTURE-ROADMAP\.md$|RELEASE-CHECKLIST\.md$|adlo\/(?:AGENTS|README|CONTRIBUTING)\.md$)/;
+  /^(?:docs\/|\.agents\/|\.opencode\/|\.trae\/|GLOSSARY\.md$|CONTEXT\.md$|AGENTS\.md$|README\.md$|RULES\.md$|SKILLS\.md$|CONTRIBUTING\.md$|SECURITY\.md$|RELEASE-CHECKLIST\.md$|adlo\/(?:AGENTS|README|CONTRIBUTING)\.md$)/;
 const docsChanged = repoChanged.filter((file) => DOC_PATH_PATTERN.test(file));
 
 console.log(

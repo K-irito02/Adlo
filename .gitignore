@@ -59,6 +59,12 @@ digitalLife/
 .commandcode/
 .scratch/
 
+# 本地个人资料与本地规划（不入库）
+# - maoxiong-vpn/：代理客户端订阅规则源
+# - roadmap/：FUTURE-ROADMAP.md（未来工作与待完成任务）
+docs/maoxiong-vpn/
+docs/roadmap/
+
 # Closing-workflow review snapshots (regenerable via git diff, deleted in Step 5)
 .review-diffs/
 

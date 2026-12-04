@@ -41,7 +41,7 @@ description: Audit and sync governance docs (rules, AGENTS.md, READMEs, root doc
 | 规则文件 | 全部 `*.md` | `.agents/rules/`（真源，同步后仅审计此目录） | 七维全量 |
 | AGENTS.md | 根 / 实现工作区 | `AGENTS.md`、`adlo/AGENTS.md` | 七维全量 |
 | README.md | 根 / 实现工作区 | `README.md`、`adlo/README.md` | 七维全量 |
-| 根治理文档（Tier 1） | `CONTEXT.md`、`CONTRIBUTING.md`、`adlo/CONTRIBUTING.md`、`SECURITY.md`、`FUTURE-ROADMAP.md`、`RULES.md`、`SKILLS.md`、`docs/development/project-engineering-constraints.md` | 见路径 | 七维全量 |
+| 根治理文档（Tier 1） | `CONTEXT.md`、`CONTRIBUTING.md`、`adlo/CONTRIBUTING.md`、`SECURITY.md`、`RULES.md`、`SKILLS.md`、`docs/development/project-engineering-constraints.md` | 见路径 | 七维全量 |
 | 内容目录（Tier 2） | 全部 `*.md` | `docs/analysis/`、`docs/architecture/`、`docs/design-system/`、`docs/development/`、`docs/operations/` | 治理一致性（见阶段 2）；不要求 frontmatter |
 | 工程基线（Tier 3） | `.husky/pre-push`（本地门禁）；Tauri `adlo/src-tauri/capabilities/*.json`、`adlo/src-tauri/tauri.conf.json`；构建 `adlo/.cargo/config.toml`、`adlo/clippy.toml`、`adlo/rustfmt.toml`、根 `.editorconfig` | 见路径 | 仅核对被规则引用的关键字段 |
 

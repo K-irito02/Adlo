@@ -105,7 +105,6 @@ docs/
 | `CONTRIBUTING.md` | 贡献指南 |
 | `SECURITY.md` | 安全策略 |
 | `CONTEXT.md` | 术语表 |
-| `FUTURE-ROADMAP.md` | 远期路线图 |
 | `LICENSE` | 许可证 |
 | `CHANGELOG.md` | 变更日志（如有） |
 

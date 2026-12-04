@@ -98,7 +98,6 @@ git worktree add "E:/AI-DIGITAL-LIFE/SourceWorkspace-worktrees/<branch>" -b <bra
 ├── GLOSSARY.md          # 领域术语表
 ├── CONTEXT.md           # 架构与实现说明
 ├── SECURITY.md          # 安全策略
-├── FUTURE-ROADMAP.md    # 未来工作
 ├── package.json         # 仓库根工具链（Husky / lint-staged / Prettier）
 ├── .husky/              # Git 钩子（pre-commit / pre-push）
 ├── .agents/             # 规则与技能真源（同步到 .opencode / .trae）
@@ -168,6 +167,5 @@ git worktree add "E:/AI-DIGITAL-LIFE/SourceWorkspace-worktrees/<branch>" -b <bra
 - [GLOSSARY.md](./GLOSSARY.md) — 领域术语表
 - [CONTEXT.md](./CONTEXT.md) — 架构与实现说明
 - [SECURITY.md](./SECURITY.md) — 安全策略
-- [FUTURE-ROADMAP.md](./FUTURE-ROADMAP.md) — 未来工作
 - [LICENSE](./LICENSE) — MIT 许可证
 - [docs/](./docs/) — 架构设计、知识库、设计系统
