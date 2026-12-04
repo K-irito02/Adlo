@@ -55,6 +55,10 @@ digitalLife/
 # Superpower IDE runtime cache
 .superpowers/
 
+# Agent scratch space and command-code local state (per-machine, per-session)
+.commandcode/
+.scratch/
+
 # Closing-workflow review snapshots (regenerable via git diff, deleted in Step 5)
 .review-diffs/
 
