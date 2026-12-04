@@ -529,9 +529,10 @@
   flex: 0 0 auto;
 }
 
-.adl-tool-navigator__context--search {
-  padding-top: 0;
-}
+/* `.adl-tool-navigator__context--search` 的 padding 由共享规则
+ * （files-navigator.css）定义。此处曾有一条面板作用域外的 `padding-top: 0`
+ * 孤儿规则：终端面板并不渲染该容器，它只会按 import 顺序覆盖插件/浏览器
+ * 搜索区的上内边距（2026-12-05 R2 复审实测 8px → 0），已删除。 */
 
 /* 已清理（2026-09-13）：`.adl-tool-sidebar` 及 legacy "Terminal" 段
   （`.adl-terminal-runner` / `.adl-terminal-output` / `.adl-select`）经代码区扫描

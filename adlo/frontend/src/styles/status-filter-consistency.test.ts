@@ -1,7 +1,20 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { exactRuleBody, findRuleGroups, listRuleGroups } from './testing/cssRules';
+
+const rightPanelDir = fileURLToPath(new URL('./regions/rightpanel/', import.meta.url));
+
+/** 全部 rightpanel 样式表的绝对路径（下沉后的无作用域规则可能与任意一份互相覆盖）。 */
+const allRightPanelSheets = readdirSync(rightPanelDir)
+  .filter((name) => name.endsWith('.css'))
+  .map((name) => path.join(rightPanelDir, name))
+  .sort();
+
+/** 按绝对路径读样式表（与上面的 `readFileSync(new URL(...))` 等价，供全量扫描用）。 */
+const readSheet = (file: string) => readFileSync(file, 'utf8');
 
 const filesNavigatorCss = readFileSync(
   new URL('./regions/rightpanel/files-navigator.css', import.meta.url),
@@ -117,8 +130,20 @@ describe('right-panel status filter buttons: single source of truth', () => {
   it('defines the navigator search area and search box only in the shared stylesheet', () => {
     // 2026-12-05 R2：浏览器与插件面板曾各自逐字复刻同一组声明（搜索容器 5 条、
     // 搜索框 7 条、focus 环），已下沉到 files-navigator.css。这里锁住「只有一份」。
+    //
+    // 必须扫**全部** rightpanel 样式表，而不是只扫那两个面板的文件：下沉成无作用域
+    // 选择器后，其它样式表里的同名规则会按 import 顺序覆盖共享声明。
+    // 本契约即由 terminal-panel.css 的一处孤儿 `padding-top: 0` 实测触发而写
+    // （它把插件/浏览器搜索区的上内边距从 8px 压成 0，下沉前被面板侧 0-2-0 压制）。
+    //
     // 注：`summary-label` 只对比「裸选择器」——面板可以合法保留激活态排版
     // （`.is-active .summary-label` 加粗着色），那不是重复定义。
+    const allRightPanelCss = allRightPanelSheets.map((file) => ({ file, css: readSheet(file) }));
+    // 面板/其它样式表可以补**布局修饰**（如 search-panel.css 只给
+    // `.adl-tool-search--navigator` 设 width/min-width，是合法的分层）；
+    // 禁止的是重复声明共享规则已经定义的那批属性（外观本体）。
+    const OWNED_PROPERTIES =
+      /(?:^|[;{])\s*(height|padding|padding-top|padding-bottom|padding-left|padding-right|border|border-top|border-bottom|border-radius|background|background-color|box-shadow|outline|gap|display|flex-direction)\s*:/;
     for (const [selector, allowPanelSuffix] of [
       ['.adl-tool-navigator__context--search', false],
       ['.adl-tool-search--navigator', false],
@@ -128,10 +153,10 @@ describe('right-panel status filter buttons: single source of truth', () => {
         exactRuleBody(filesNavigatorCss, selector),
         `${selector} must live in shared CSS`,
       ).not.toBeNull();
-      for (const [panel, css] of [
-        ['plugin', filesPanelCoreCss],
-        ['browser', browserWebviewCss],
-      ] as const) {
+      for (const { file, css } of allRightPanelCss) {
+        if (file.endsWith('files-navigator.css')) {
+          continue;
+        }
         const redeclared = listRuleGroups(css).some((rule) => {
           if (!rule.selector.endsWith(selector)) {
             return false;
@@ -144,9 +169,12 @@ describe('right-panel status filter buttons: single source of truth', () => {
           ) {
             return false;
           }
-          return true;
+          // 只报「重复声明了共享规则已定义的外观属性」。
+          return OWNED_PROPERTIES.test(rule.body.replace(/\/\*[\s\S]*?\*\//g, ''));
         });
-        expect(redeclared, `${panel} panel must not redeclare ${selector}`).toBe(false);
+        expect(redeclared, `${path.basename(file)} must not redeclare ${selector} appearance`).toBe(
+          false,
+        );
       }
     }
   });
