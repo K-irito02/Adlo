@@ -98,6 +98,7 @@ function navigatorCollapsedFor(browser: boolean) {
   return {
     browser,
     terminal: false,
+    plugins: false,
     files: false,
     changes: false,
     settings: false,

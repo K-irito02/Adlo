@@ -6,26 +6,22 @@ import test from "node:test";
 
 import {
   cleanLogPath,
+  cleanWorktree,
   directorySize,
   formatBytes,
-  formatDelta,
+  migrateLegacyState,
   parseArgs,
   readLastCleanEvent,
   recordCleanEvent,
   removePath,
   selectWorktrees,
 } from "./worktree-disk.mjs";
+import { INSTANCE_STATE_DIRNAME } from "./instance-id.mjs";
 
 test("formatBytes picks a readable unit", () => {
   assert.equal(formatBytes(0), "0 B");
   assert.equal(formatBytes(1536), "1.5 KB");
   assert.equal(formatBytes(1.25 * 1024 ** 3), "1.3 GB");
-});
-
-test("formatDelta signs reclaimed space", () => {
-  assert.equal(formatDelta(1024 ** 3), "+1.0 GB");
-  assert.equal(formatDelta(-512 * 1024 ** 2), "-512 MB");
-  assert.equal(formatDelta(0), "0 B");
 });
 
 test("parseArgs defaults to a read-only report over all worktrees", () => {
@@ -34,12 +30,14 @@ test("parseArgs defaults to a read-only report over all worktrees", () => {
     only: [],
     clean: false,
     dryRun: false,
-    keepNodeModules: false,
+    includeNodeModules: false,
     includeInstanceState: false,
     force: false,
     help: false,
   });
-  assert.equal(parseArgs(["--clean", "--keep-node-modules"]).keepNodeModules, true);
+  assert.equal(parseArgs(["--clean", "--include-node-modules"]).includeNodeModules, true);
+  // Legacy alias keeps its old meaning: dependencies stay.
+  assert.equal(parseArgs(["--clean", "--keep-node-modules"]).includeNodeModules, false);
   assert.throws(() => parseArgs(["--nope"]), /unknown option/);
 });
 
@@ -133,6 +131,78 @@ test("clean log survives a corrupted last line", () => {
     recordCleanEvent(root, { at: "2026-11-25T00:00:00.000Z", tree: "main" });
     fs.appendFileSync(cleanLogPath(path.join(root, "adlo")), "{not json\n", "utf8");
     assert.equal(readLastCleanEvent(root), null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** Minimal fake worktree: `<root>/adlo/{target,.adl-instance,node_modules}`. */
+function makeFakeWorktree() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "adl-wt-"));
+  const adlo = path.join(root, "adlo");
+  fs.mkdirSync(path.join(adlo, "target", "debug"), { recursive: true });
+  fs.writeFileSync(path.join(adlo, "target", "debug", "adlo.exe"), "x");
+  fs.mkdirSync(path.join(adlo, INSTANCE_STATE_DIRNAME), { recursive: true });
+  fs.writeFileSync(path.join(adlo, INSTANCE_STATE_DIRNAME, "locator.json"), "{}");
+  fs.mkdirSync(path.join(adlo, "node_modules", "pkg"), { recursive: true });
+  fs.writeFileSync(path.join(adlo, "node_modules", "pkg", "index.js"), "x");
+  return { root, adlo };
+}
+
+test("cleanWorktree defaults to deleting target/ only", () => {
+  const { root, adlo } = makeFakeWorktree();
+  try {
+    cleanWorktree(root, parseArgs(["--clean"]));
+    assert.equal(fs.existsSync(path.join(adlo, "target")), false);
+    assert.equal(fs.existsSync(path.join(adlo, "node_modules")), true);
+    assert.equal(fs.existsSync(path.join(adlo, INSTANCE_STATE_DIRNAME)), true);
+    assert.equal(readLastCleanEvent(root).deleted.join(","), "target");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("cleanWorktree includes node_modules and instance state only when asked", () => {
+  const { root, adlo } = makeFakeWorktree();
+  try {
+    cleanWorktree(
+      root,
+      parseArgs(["--clean", "--include-node-modules", "--include-instance-state"]),
+    );
+    assert.equal(fs.existsSync(path.join(adlo, "target")), false);
+    assert.equal(fs.existsSync(path.join(adlo, "node_modules")), false);
+    // The clean-event log recreates a bare .adl-instance/ holding only the trace.
+    assert.equal(fs.existsSync(path.join(adlo, INSTANCE_STATE_DIRNAME, "locator.json")), false);
+    assert.equal(
+      readLastCleanEvent(root).deleted.sort().join(","),
+      ".adl-instance,node_modules,target",
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("cleanWorktree --dry-run deletes nothing", () => {
+  const { root, adlo } = makeFakeWorktree();
+  try {
+    cleanWorktree(root, parseArgs(["--clean", "--dry-run"]));
+    assert.equal(directorySize(path.join(adlo, "target")).bytes > 0, true);
+    assert.equal(readLastCleanEvent(root), null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("migrateLegacyState moves target/adl-instance out before target/ is deleted", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "adl-legacy-"));
+  const adlo = path.join(root, "adlo");
+  try {
+    fs.mkdirSync(path.join(adlo, "target", "adl-instance"), { recursive: true });
+    fs.writeFileSync(path.join(adlo, "target", "adl-instance", "locator.json"), "{}");
+    assert.equal(migrateLegacyState(adlo, path.join(adlo, "target")), true);
+    assert.equal(fs.existsSync(path.join(adlo, INSTANCE_STATE_DIRNAME, "locator.json")), true);
+    // Second run has nothing to migrate.
+    assert.equal(migrateLegacyState(adlo, path.join(adlo, "target")), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

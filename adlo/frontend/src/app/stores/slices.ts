@@ -110,6 +110,18 @@ export { type BrowserSlice, createBrowserSlice } from './slices/browserSlice';
 
 // Reference 切片
 export { type ReferenceSlice, createReferenceSlice } from './slices/referenceSlice';
+export { type PluginSlice, createPluginSlice } from './slices/pluginSlice';
+export {
+  type PluginCategory,
+  type PluginCategorySlice,
+  DEFAULT_PLUGIN_CATEGORY,
+  createPluginCategorySlice,
+} from './slices/pluginCategorySlice';
+export {
+  type PluginCategoryMove,
+  type PluginCategoryMoveError,
+  applyPluginCategoryMove,
+} from './slices/pluginCategoryOrder';
 
 // Toast 切片（全局通知）
 export { type ToastSlice, createToastSlice } from './slices/toastSlice';

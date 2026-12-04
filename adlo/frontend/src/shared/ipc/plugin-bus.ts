@@ -1,0 +1,229 @@
+/**
+ * 插件面板的类型化消息总线（宿主侧协议）。
+ *
+ * 方向：插件 iframe → `window.postMessage` → 宿主校验来源/授权 → 回复。
+ * 约束：插件文档运行在 `sandbox="allow-scripts"` 的 opaque origin 里，拿不到宿主
+ * 全局对象；当前实现对每条请求按 `method → 必需能力` 做一次判定，未授权时返回
+ * `PLUGIN_CAPABILITY_DENIED`。
+ *
+ * 能力落地：`plugin.storage.*` 交给宿主桥接（`/plugin/storage/*`），由内核按
+ * 插件身份过滤命名空间；`browser.inject` 在桌面走 WebView 注入，浏览器模式回
+ * `NOT_SUPPORTED`。
+ */
+
+import type { IpcResult } from '@adlo/kernel';
+import type { InjectionReport } from './plugin';
+
+export const PLUGIN_BUS_VERSION = 1;
+
+/** 存储键上限，与内核 `storage::KEY_MAX_BYTES` 一致（超限由内核再拒一次）。 */
+const KEY_MAX_BYTES = 256;
+
+export interface PluginBusContext {
+  pluginId: string;
+  version: string;
+  /** 当前已授权能力 ID。 */
+  grants: string[];
+}
+
+/** 总线需要的宿主能力；由调用方注入，测试可替换为内存实现。 */
+export interface PluginBusHost {
+  readStorage(pluginId: string, key: string): Promise<IpcResult<string | null>>;
+  writeStorage(pluginId: string, key: string, value: string): Promise<IpcResult<void>>;
+  deleteStorage(pluginId: string, key: string): Promise<IpcResult<boolean>>;
+  /** 把插件的声明式脚本注入当前活动标签页；浏览器模式回 `NOT_SUPPORTED`。 */
+  injectContent(pluginId: string): Promise<IpcResult<InjectionReport>>;
+}
+
+export interface PluginBusRequest {
+  kind: 'request';
+  id: string;
+  method: string;
+  params?: unknown;
+}
+
+export interface PluginBusResponse {
+  kind: 'response';
+  id: string;
+  ok: boolean;
+  data?: unknown;
+  error?: { code: string; message: string };
+}
+
+/** 方法到必需能力的映射；`null` 表示无需授权（只读宿主信息）。 */
+export function requiredCapability(method: string): string | null {
+  switch (method) {
+    case 'plugin.storage.get':
+    case 'plugin.storage.set':
+    case 'plugin.storage.delete':
+      return 'plugin.storage';
+    case 'browser.inject':
+      return 'browser.contentScript';
+    default:
+      return null;
+  }
+}
+
+function isRequest(payload: unknown): payload is PluginBusRequest {
+  if (typeof payload !== 'object' || payload === null) {
+    return false;
+  }
+  const candidate = payload as Partial<PluginBusRequest>;
+  return (
+    candidate.kind === 'request' &&
+    typeof candidate.id === 'string' &&
+    candidate.id.length > 0 &&
+    typeof candidate.method === 'string' &&
+    candidate.method.length > 0
+  );
+}
+
+function success(id: string, data: unknown): PluginBusResponse {
+  return { kind: 'response', id, ok: true, data };
+}
+
+function failure(id: string, code: string, message: string): PluginBusResponse {
+  return { kind: 'response', id, ok: false, error: { code, message } };
+}
+
+/** 读参数里的键；类型不对或超长时返回 `null`（调用方回 `PLUGIN_BAD_PARAMS`）。 */
+function readKey(params: unknown): string | null {
+  if (typeof params !== 'object' || params === null) {
+    return null;
+  }
+  const key = (params as { key?: unknown }).key;
+  if (typeof key !== 'string' || key.trim().length === 0) {
+    return null;
+  }
+  if (new TextEncoder().encode(key).length > KEY_MAX_BYTES) {
+    return null;
+  }
+  // 与内核 `validate_key` 保持一致：控制字符（C0 与 C1，含 DEL）都不进入存储层。
+  const hasControl = [...key].some((char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f);
+  });
+  if (hasControl) {
+    return null;
+  }
+  return key;
+}
+
+/** 逐项转成插件可见的响应；把宿主侧的授权错误收敛成总线自己的错误码。 */
+function fromResult<T>(id: string, result: IpcResult<T>, pick: (data: T) => unknown) {
+  if (!result.ok) {
+    const code =
+      result.error.code === 'APPROVAL_REQUIRED' ? 'PLUGIN_CAPABILITY_DENIED' : result.error.code;
+    return failure(id, code, result.error.message);
+  }
+  return success(id, pick(result.data));
+}
+
+/**
+ * 调宿主并转成响应；宿主桥接本身抛错时回 `PLUGIN_HOST_ERROR`。
+ *
+ * 总线上不允许出现未处理的拒绝：请求方拿不到响应就会永久等待，且宿主会留下
+ * 一条无人处理的 Promise 拒绝。
+ */
+async function forward<T>(
+  id: string,
+  call: () => Promise<IpcResult<T>>,
+  pick: (data: T) => unknown,
+): Promise<PluginBusResponse> {
+  let result: IpcResult<T>;
+  try {
+    result = await call();
+  } catch (error) {
+    return failure(
+      id,
+      'PLUGIN_HOST_ERROR',
+      error instanceof Error ? error.message : '宿主调用失败',
+    );
+  }
+  return fromResult(id, result, pick);
+}
+
+/**
+ * 处理一条来自插件 iframe 的请求。
+ *
+ * 返回 `null` 表示这条消息不是本协议请求，调用方应直接忽略（例如别的 iframe 或
+ * 宿主的内部消息）。
+ */
+export async function handlePluginBusRequest(
+  context: PluginBusContext,
+  payload: unknown,
+  host: PluginBusHost,
+): Promise<PluginBusResponse | null> {
+  if (!isRequest(payload)) {
+    return null;
+  }
+  const { id, method, params } = payload;
+
+  const required = requiredCapability(method);
+  if (required !== null && !context.grants.includes(required)) {
+    return failure(
+      id,
+      'PLUGIN_CAPABILITY_DENIED',
+      `插件 ${context.pluginId} 未授权能力 ${required}`,
+    );
+  }
+
+  switch (method) {
+    case 'host.info':
+      return success(id, {
+        busVersion: PLUGIN_BUS_VERSION,
+        pluginId: context.pluginId,
+        version: context.version,
+        grants: context.grants,
+      });
+    case 'plugin.storage.get': {
+      const key = readKey(params);
+      if (key === null) {
+        return failure(id, 'PLUGIN_BAD_PARAMS', '存储键必须是非空字符串且不超过 256 字节');
+      }
+      return forward(
+        id,
+        () => host.readStorage(context.pluginId, key),
+        (value) => ({ value }),
+      );
+    }
+    case 'plugin.storage.set': {
+      const key = readKey(params);
+      const value = (params as { value?: unknown } | null)?.value;
+      if (key === null || typeof value !== 'string') {
+        return failure(id, 'PLUGIN_BAD_PARAMS', '写入需要非空键与字符串值');
+      }
+      return forward(
+        id,
+        () => host.writeStorage(context.pluginId, key, value),
+        () => ({}),
+      );
+    }
+    case 'plugin.storage.delete': {
+      const key = readKey(params);
+      if (key === null) {
+        return failure(id, 'PLUGIN_BAD_PARAMS', '存储键必须是非空字符串且不超过 256 字节');
+      }
+      return forward(
+        id,
+        () => host.deleteStorage(context.pluginId, key),
+        (deleted) => ({
+          deleted,
+        }),
+      );
+    }
+    case 'browser.inject':
+      // 注入内容来自清单声明，插件不能在运行时传代码；返回注入结果或明确原因。
+      return forward(
+        id,
+        () => host.injectContent(context.pluginId),
+        (report) => ({
+          dispatched: report.dispatched,
+          skipped: report.skipped,
+          url: report.url,
+        }),
+      );
+    default:
+      return failure(id, 'PLUGIN_METHOD_UNKNOWN', `未知的插件方法 ${method}`);
+  }
+}

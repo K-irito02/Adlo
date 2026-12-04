@@ -82,6 +82,16 @@ function ensureCache(entry) {
   return dir;
 }
 
+/** True for a junction / symlinked directory (Windows junction reports isSymbolicLink). */
+function isLinkedDir(fullPath) {
+  try {
+    const stat = fs.lstatSync(fullPath);
+    return stat.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 function listFiles(root, base = "") {
   const out = [];
   for (const entry of fs.readdirSync(path.join(root, base), { withFileTypes: true })) {
@@ -90,7 +100,9 @@ function listFiles(root, base = "") {
       // VCS metadata does not belong to a skill: root-level skill repos carry a
       // `.git` after cloning, and copying it would both bloat the tree and make
       // the mirror digest unstable.
-      if (entry.name === ".git") {
+      // Linked directories are separate trees (the media repo); stay at this
+      // level and do not descend into them.
+      if (entry.name === ".git" || isLinkedDir(path.join(root, rel))) {
         continue;
       }
       out.push(...listFiles(root, rel));
@@ -130,27 +142,82 @@ function diffSnapshots(a, b) {
   };
 }
 
-async function copyDirBatched(src, dest, options) {
+/** One-line copy summary; `linked` marks a preserved junction instead of a copy. */
+function formatStats(stats) {
+  if (stats.linked) {
+    return "kept link";
+  }
+  const parts = [];
+  if (stats.copied > 0) parts.push(`${stats.copied} written`);
+  if (stats.removed > 0) parts.push(`${stats.removed} removed`);
+  if (stats.unchanged > 0) parts.push(`${stats.unchanged} unchanged`);
+  return parts.length > 0 ? parts.join(", ") : "no changes";
+}
+
+/**
+ * Copy one skill tree, touching only what actually differs.
+ *
+ * Why not `rmSync(dest)` + full rewrite: `.agents/skills` and `.opencode/skills`
+ * are watched by the host agent (OpenCode subscribes them as directory watchers
+ * and rescans on change). Deleting every skill directory and writing the whole
+ * tree back, even when nothing changed, floods that watcher and the host restarts
+ * its server mid-turn. Diffing first means a no-op mirror emits no fs events, and
+ * a real sync emits only the changed paths.
+ *
+ * A linked skill (e.g. the media repo's `video-shotcraft`) stays a link: the
+ * setup script owns that junction, and writing a real directory in its place both
+ * duplicates a large tree and re-emits it into the storm.
+ */
+export async function syncSkillTree(src, dest, options) {
   const files = listFiles(src);
+  const stats = { copied: 0, unchanged: 0, removed: 0, linked: false };
+
+  // A linked mirror (e.g. the media repo junction) is already the source of truth.
+  // Writing through it or replacing it with a real directory is what caused the
+  // host watcher storm, so leave it exactly as the setup script created it.
+  if (isLinkedDir(dest)) {
+    stats.linked = true;
+    if (options.dryRun) {
+      console.log(`  keep link ${dest} -> ${fs.realpathSync.native(dest)}`);
+    }
+    return stats;
+  }
+
   if (!options.dryRun) {
-    fs.rmSync(dest, { recursive: true, force: true });
     fs.mkdirSync(dest, { recursive: true });
   }
+
+  const wanted = new Set(files);
   for (let index = 0; index < files.length; index += options.batchSize) {
     const batch = files.slice(index, index + options.batchSize);
     for (const rel of batch) {
-      if (options.dryRun) {
+      const source = path.join(src, rel);
+      const target = path.join(dest, rel);
+      // Same bytes → no write, no watcher event.
+      if (fs.existsSync(target) && fileDigest(source) === fileDigest(target)) {
+        stats.unchanged += 1;
         continue;
       }
-      const target = path.join(dest, rel);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.copyFileSync(path.join(src, rel), target);
+      if (!options.dryRun) {
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.copyFileSync(source, target);
+      }
+      stats.copied += 1;
     }
     if (index + options.batchSize < files.length) {
       await sleep(options.pauseMs);
     }
   }
-  return files.length;
+
+  if (!options.dryRun) {
+    // Prune only files the source no longer has; each deletion is one event.
+    const stale = listFiles(dest).filter((rel) => !wanted.has(rel));
+    for (const rel of stale) {
+      fs.rmSync(path.join(dest, rel), { force: true });
+      stats.removed += 1;
+    }
+  }
+  return stats;
 }
 
 export function parseOverlay(text) {
@@ -306,8 +373,8 @@ async function applyCommand(options) {
     if (!fs.existsSync(source)) {
       throw new Error(`upstream path missing for ${name}: ${entry.skillPath}`);
     }
-    const count = await copyDirBatched(source, path.join(agentsRoot, name), options);
-    console.log(`${options.dryRun ? "DRY" : "APPLIED"} ${name} (${count} files)`);
+    const stats = await syncSkillTree(source, path.join(agentsRoot, name), options);
+    console.log(`${options.dryRun ? "DRY" : "APPLIED"} ${name} (${formatStats(stats)})`);
     for (const overlay of loadOverlays(name)) {
       console.log(`  overlay ${overlay.name}: ${applyOverlay(name, overlay, options)}`);
     }
@@ -367,8 +434,8 @@ async function restoreCommand(options) {
         console.log(`SKIP ${name}: upstream path missing (${entry.skillPath})`);
         continue;
       }
-      const count = await copyDirBatched(source, path.join(agentsRoot, name), options);
-      console.log(`RESTORED ${name} (${count} files)`);
+      const stats = await syncSkillTree(source, path.join(agentsRoot, name), options);
+      console.log(`RESTORED ${name} (${formatStats(stats)})`);
       if (!options.dryRun) {
         restored.push(name);
       }
@@ -397,6 +464,7 @@ async function mirrorCommand(options) {
     throw new Error("--prune needs --all (a filtered mirror must not delete other skills)");
   }
   let failed = false;
+  let touched = 0;
   for (const mirror of mirrors) {
     const mirrorRoot = path.join(repoRoot, mirror);
     for (const name of names) {
@@ -408,6 +476,17 @@ async function mirrorCommand(options) {
           failed = true;
           continue;
         }
+        // A link is an accepted mirror form only when it resolves to the source.
+        if (isLinkedDir(dest)) {
+          const resolves =
+            fs.realpathSync.native(dest).toLowerCase() ===
+            fs.realpathSync.native(source).toLowerCase();
+          if (!resolves) {
+            console.log(`DIFFERS ${mirror}/${name} (link -> ${fs.realpathSync.native(dest)})`);
+            failed = true;
+          }
+          continue;
+        }
         const diff = diffSnapshots(snapshot(source), snapshot(dest));
         if (diff.added.length + diff.removed.length + diff.changed.length > 0) {
           console.log(
@@ -416,8 +495,16 @@ async function mirrorCommand(options) {
           failed = true;
         }
       } else {
-        const count = await copyDirBatched(source, dest, options);
-        console.log(`${options.dryRun ? "DRY" : "MIRROR"} ${mirror}/${name} (${count} files)`);
+        const stats = await syncSkillTree(source, dest, options);
+        if (stats.copied + stats.removed > 0) {
+          touched += 1;
+        }
+        // Stay quiet for unchanged skills: one line per touched mirror only.
+        if (stats.copied + stats.removed > 0 || stats.linked) {
+          console.log(
+            `${options.dryRun ? "DRY" : "MIRROR"} ${mirror}/${name} (${formatStats(stats)})`,
+          );
+        }
       }
     }
     if (options.prune && !options.check) {
@@ -439,6 +526,10 @@ async function mirrorCommand(options) {
     } else {
       console.log("[skills:mirror] ok");
     }
+  } else if (!options.dryRun) {
+    // One summary line instead of 60+ per-skill lines; the per-skill lines above
+    // only appear for skills that actually changed.
+    console.log(`[skills:mirror] up to date (${touched} skill(s) changed)`);
   }
 }
 

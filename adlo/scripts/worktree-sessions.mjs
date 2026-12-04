@@ -11,8 +11,13 @@
  *   pnpm run worktree:sessions -- --stale-only          # list only stale active entries
  *   pnpm run worktree:sessions -- --reap                # mark stale actives paused (3d default)
  *   pnpm run worktree:sessions -- --reap --older-than 7d
+ *   pnpm run worktree:sessions -- --purge               # delete closed entries older than 30d
+ *   pnpm run worktree:sessions -- --purge --purge-after 90d --dry-run
  *
- * Only `status: active` entries older than the threshold are touched; every other
+ * `--reap` also runs the purge, so the routine maintenance command keeps the
+ * registry from growing without bound. Closed entries (`done` / `merged` /
+ * `paused`) older than `--purge-after` (default 30d) are deleted; entries that
+ * are still `active` are skipped by the purge regardless of age. Every other
  * field is preserved. This script is meant to be run by a human, not by an agent
  * on someone else's session file.
  */
@@ -37,14 +42,21 @@ export function parseDuration(text) {
 export function parseArgs(argv) {
   const options = {
     reap: false,
+    purge: false,
+    dryRun: false,
     staleOnly: false,
     olderThanMs: 3 * 24 * 60 * 60 * 1000,
+    purgeAfterMs: 30 * 24 * 60 * 60 * 1000,
     help: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--reap") {
       options.reap = true;
+    } else if (arg === "--purge") {
+      options.purge = true;
+    } else if (arg === "--dry-run") {
+      options.dryRun = true;
     } else if (arg === "--stale-only") {
       options.staleOnly = true;
     } else if (arg === "--older-than") {
@@ -53,6 +65,13 @@ export function parseArgs(argv) {
         throw new Error("--older-than needs a value (e.g. 3d or 48h)");
       }
       options.olderThanMs = parseDuration(next);
+      index += 1;
+    } else if (arg === "--purge-after") {
+      const next = argv[index + 1];
+      if (!next) {
+        throw new Error("--purge-after needs a value (e.g. 30d)");
+      }
+      options.purgeAfterMs = parseDuration(next);
       index += 1;
     } else if (arg === "--help" || arg === "-h") {
       options.help = true;
@@ -108,6 +127,59 @@ function reapEntry(entry, now) {
   fs.writeFileSync(entry.file, `${JSON.stringify(entry.record, null, 2)}\n`, "utf8");
 }
 
+const CLOSED_STATUSES = new Set(["done", "merged", "paused"]);
+
+/**
+ * Age used for purging: the newest of the file mtime and the recorded closure
+ * timestamps, so an entry that was closed later (or touched for notes) is not
+ * deleted early. Callers filter on `status` via `CLOSED_STATUSES`.
+ */
+export function purgeAgeMs(entry, now) {
+  let ageMs = entry.ageMs;
+  for (const key of ["endedAt", "mergedAt", "pausedAt"]) {
+    const stamp = Date.parse(entry.record?.[key] ?? "");
+    if (Number.isFinite(stamp)) {
+      ageMs = Math.min(ageMs, Math.max(0, now - stamp));
+    }
+  }
+  return ageMs;
+}
+
+/** Closed registry entries older than `purgeAfterMs` (pure; caller deletes). */
+export function selectPurgeCandidates(entries, { purgeAfterMs, now = Date.now() }) {
+  return entries.filter(
+    (entry) => CLOSED_STATUSES.has(entry.record?.status) && purgeAgeMs(entry, now) >= purgeAfterMs,
+  );
+}
+
+function purge(entries, options, now) {
+  const candidates = selectPurgeCandidates(entries, { purgeAfterMs: options.purgeAfterMs, now });
+  if (candidates.length === 0) {
+    console.log("[worktree:sessions] purge: nothing older than the threshold");
+    return 0;
+  }
+  for (const entry of candidates) {
+    const age = formatAge(purgeAgeMs(entry, now));
+    if (options.dryRun) {
+      console.log(
+        `[worktree:sessions] DRY-RUN would purge ${entry.name} (${age}, ${entry.record.status})`,
+      );
+      continue;
+    }
+    try {
+      fs.rmSync(entry.file, { force: true });
+      console.log(`[worktree:sessions] purged ${entry.name} (${age}, ${entry.record.status})`);
+    } catch (error) {
+      console.error(`[worktree:sessions] purge failed for ${entry.name}: ${error.message}`);
+    }
+  }
+  const prefix = options.dryRun ? "DRY-RUN " : "";
+  console.log(
+    `[worktree:sessions] ${prefix}purge: ${candidates.length} entr${candidates.length === 1 ? "y" : "ies"} older than ${formatAge(options.purgeAfterMs)}`,
+  );
+  return candidates.length;
+}
+
 function printUsage() {
   console.log(
     [
@@ -116,7 +188,10 @@ function printUsage() {
       "  (no flags)                 list every registry entry",
       "  --stale-only               list only active entries older than the threshold",
       "  --older-than <3d|48h>      staleness threshold (default 3d)",
-      "  --reap                     mark stale active entries as paused",
+      "  --reap                     mark stale active entries as paused (runs purge too)",
+      "  --purge                    delete closed entries older than --purge-after",
+      "  --purge-after <30d>        purge threshold (default 30d)",
+      "  --dry-run                  print what purge would delete",
     ].join("\n"),
   );
 }
@@ -168,26 +243,51 @@ function main() {
     );
   }
 
-  if (!options.reap) {
-    const candidates = entries.filter(isStale).length;
-    if (candidates > 0) {
+  if (!options.reap && !options.purge) {
+    const stale = entries.filter(isStale).length;
+    if (stale > 0) {
       console.log(
-        `[worktree:sessions] ${candidates} stale active entr${candidates === 1 ? "y" : "ies"}; add --reap to close them out`,
+        `[worktree:sessions] ${stale} stale active entr${stale === 1 ? "y" : "ies"}; add --reap to close them out`,
+      );
+    }
+    const purgeable = selectPurgeCandidates(entries, {
+      purgeAfterMs: options.purgeAfterMs,
+      now,
+    }).length;
+    if (purgeable > 0) {
+      console.log(
+        `[worktree:sessions] ${purgeable} closed entr${purgeable === 1 ? "y" : "ies"} older than ${formatAge(
+          options.purgeAfterMs,
+        )}; add --purge to delete them`,
       );
     }
     return;
   }
 
-  const reaped = entries.filter(isStale);
-  for (const entry of reaped) {
-    reapEntry(entry, now);
+  if (options.reap) {
+    const reaped = entries.filter(isStale);
+    for (const entry of reaped) {
+      if (options.dryRun) {
+        console.log(`[worktree:sessions] DRY-RUN would reap ${entry.name} -> paused`);
+        continue;
+      }
+      reapEntry(entry, now);
+      console.log(
+        `[worktree:sessions] reaped ${entry.name} -> paused (age ${formatAge(entry.ageMs)})`,
+      );
+    }
+    const prefix = options.dryRun ? "DRY-RUN " : "";
     console.log(
-      `[worktree:sessions] reaped ${entry.name} -> paused (age ${formatAge(entry.ageMs)})`,
+      `[worktree:sessions] ${prefix}reaped ${reaped.length} entr${reaped.length === 1 ? "y" : "ies"}`,
     );
   }
-  console.log(
-    `[worktree:sessions] reaped ${reaped.length} entr${reaped.length === 1 ? "y" : "ies"}`,
-  );
+
+  // `--reap` implies purge: the routine command keeps the registry bounded.
+  // Re-read so entries that were just reaped counted at their new mtime.
+  const fresh = options.dryRun ? entries : readEntries(sessionsDir, Date.now());
+  if (options.purge || options.reap) {
+    purge(fresh, options, Date.now());
+  }
 }
 
 const entry = process.argv[1] ? path.resolve(process.argv[1]) : "";

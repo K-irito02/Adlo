@@ -28,6 +28,7 @@ export const commonEn = {
   toolFiles: 'Files',
   toolChanges: 'Changes',
   toolBrowser: 'Browser',
+  toolPlugins: 'Plugins',
   toolTerminal: 'Terminal',
   toolSwitcher: 'Tool Switcher',
   statusHealthy: 'healthy',

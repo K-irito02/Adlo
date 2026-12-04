@@ -27,6 +27,7 @@ import { mockWindow } from './mock/mock-window';
 import { mockApp } from './mock/mock-app';
 import { mockBrowser } from './mock/mock-browser';
 import { mockGithub } from './mock/mock-ci';
+import { mockPlugin } from './mock/mock-plugin';
 import { mockSnapshot } from './mock/mock-snapshot';
 import { mockReference } from './mock/mock-reference';
 import { mockDurable } from './mock/mock-durable';
@@ -131,6 +132,7 @@ export const mockDigitalLifeBridge: DigitalLifeBridge = {
   browser: mockBrowser,
   github: mockGithub,
   snapshot: mockSnapshot,
+  plugin: mockPlugin,
   reference: mockReference,
   durable: mockDurable,
   reserved: mockReserved,

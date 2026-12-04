@@ -28,3 +28,4 @@ export * from './opencode';
 export * from './system_monitor';
 export * from './workspace';
 export * from './patch';
+export * from './plugin';

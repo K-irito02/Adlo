@@ -39,7 +39,9 @@
 
 ## 大目录与分批
 
-- 复制按 `--batch-size`（默认 100 文件）与 `--pause-ms`（默认 10ms）分批，避免一次写入 1600+ 文件导致 watcher / server 重启。
+- 镜像/复制是**增量**的：逐文件比对后只写有差异的路径，源与镜像一致时不产生任何写入。`.agents/skills` 与 `.opencode/skills` 是宿主 agent 自己 watch 的目录（OpenCode 会订阅并 rescan），整目录删除再重写会打断那次会话的服务端；增量写入把事件量降到「真实变更数」。
+- junction（如媒体仓 `video-shotcraft`）由 `setup:worktree` 建立，`skills-sync` 见到链接就跳过，既不写穿它，也不会用实体目录替换它。
+- 复制仍按 `--batch-size`（默认 100 文件）与 `--pause-ms`（默认 10ms）分批，让单次同步的写入速率可控。
 - 上游 clone 默认在操作系统临时目录（`adlo-skills-cache`），**不要**放进 `adlo/`；需要固定位置时用 `ADL_SKILLS_CACHE` 指向仓库外路径。
 - `taste-skill` 含 1600+ 个资源文件；更新后优先跑 `skills:mirror -- --all --check`，再正式同步。
 - `video-shotcraft` 是**根目录型技能**：上游仓库根即技能根，`skillPath` 记为 `.`。`skills-sync` 的 `listFiles` 在读写两侧都跳过 `.git`，因此 `apply` / `audit` 都能直接处理它（审计结果为 `IDENTICAL`），不需要手工复制。

@@ -66,6 +66,11 @@ const IMPL_MAP = {
     preview: [],
   },
   patch: { mock: ["mock/mock-patch.ts"], tauri: [], preview: ["preview-bridge/preview-patch.ts"] },
+  plugin: {
+    mock: ["mock/mock-plugin.ts"],
+    tauri: ["tauri-bridge/index.ts"],
+    preview: ["preview-bridge/index.ts"],
+  },
   pty: {
     mock: ["mock/mock-terminal.ts", "mock/mock-shared-pty.ts"],
     tauri: ["tauri-bridge/index.ts"],

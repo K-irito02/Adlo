@@ -1,9 +1,11 @@
 // 右侧面板工具 ID（通信面板已彻底删除，见分支 remove-communicate-panel，需要时从 Git 恢复）。
-export type ToolId = 'files' | 'changes' | 'browser' | 'terminal' | 'settings';
+export type ToolId = 'files' | 'changes' | 'browser' | 'terminal' | 'plugins' | 'settings';
 export type ChatMode = 'plan' | 'debug' | 'ask';
 export type TerminalProfile = 'powershell' | 'bash' | 'cmd';
 export type FilesNavigatorMode = 'tree' | 'search' | 'outline';
 export type ChangesNavigatorMode = 'tree' | 'list' | 'outline';
+/** 插件面板导航模式：目录（吸顶分类树）/ 列表 / 搜索（票 09–13）。 */
+export type PluginsNavigatorMode = 'tree' | 'list' | 'search';
 /** 检索文件模式下的结果展示形式：文件树 / 文件列表 /（选中文件的）文档大纲 */
 export type FilesSearchViewMode = 'tree' | 'list' | 'outline';
 /** 检索文件模式下的检索范围：文件名 / 文件内容 */

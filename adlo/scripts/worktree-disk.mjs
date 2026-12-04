@@ -8,14 +8,22 @@
  *   pnpm run worktree:disk                              # report all worktrees
  *   pnpm run worktree:disk -- --current                 # only this worktree
  *   pnpm run worktree:disk -- --only main,slot-1        # named worktrees only
- *   pnpm run worktree:disk -- --clean                   # delete target/ + node_modules/
+ *   pnpm run worktree:disk -- --clean                   # delete target/
  *   pnpm run worktree:disk -- --only main --clean       # clean named worktrees
- *   pnpm run worktree:disk -- --clean --keep-node-modules
+ *   pnpm run worktree:disk -- --clean --include-node-modules
  *   pnpm run worktree:disk -- --clean --dry-run
  *   pnpm run worktree:disk -- --clean --include-instance-state
  *
+ * Payload default is `target/` only: `node_modules/` and `.adl-instance/` are the
+ * expensive-to-rebuild dependencies/state, so deleting them is opt-in
+ * (`--include-node-modules` / `--include-instance-state`).
+ *
  * `--only` exists so a session can clean a worktree it does not own without
  * `cd`-ing into it (the skill forbids entering another session's worktree).
+ *
+ * A tree claimed by another session's `status: active` registry entry is skipped
+ * unless `--force` (same guard shape as the locked dev image): the parallel-branch
+ * skill only allows cleaning a tree that is not in use.
  *
  * Dev instance state (`<adlo>/.adl-instance/`) is preserved by default. A legacy
  * `target/adl-instance/` is migrated there before `target/` is removed. Every
@@ -33,7 +41,12 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { findLockedDevExecutables } from "./dev-instance.mjs";
 import { INSTANCE_STATE_DIRNAME } from "./instance-id.mjs";
-import { formatAge, listWorktrees } from "./worktree-registry.mjs";
+import {
+  formatAge,
+  listWorktrees,
+  readActiveSessions,
+  summarizeSessions,
+} from "./worktree-registry.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -51,19 +64,13 @@ export function formatBytes(bytes) {
   return `${value.toFixed(digits)} ${BYTE_UNITS[unit]}`;
 }
 
-/** Signed variant for free-space deltas (`+105.2 GB`, `-512 MB`, `0 B`). */
-export function formatDelta(bytes) {
-  const sign = bytes > 0 ? "+" : bytes < 0 ? "-" : "";
-  return `${sign}${formatBytes(Math.abs(bytes))}`;
-}
-
 export function parseArgs(argv) {
   const options = {
     current: false,
     only: [],
     clean: false,
     dryRun: false,
-    keepNodeModules: false,
+    includeNodeModules: false,
     includeInstanceState: false,
     force: false,
     help: false,
@@ -91,7 +98,10 @@ export function parseArgs(argv) {
     } else if (arg === "--dry-run") {
       options.dryRun = true;
     } else if (arg === "--keep-node-modules") {
-      options.keepNodeModules = true;
+      // Legacy alias: keeping dependencies is now the default.
+      options.includeNodeModules = false;
+    } else if (arg === "--include-node-modules") {
+      options.includeNodeModules = true;
     } else if (arg === "--include-instance-state") {
       options.includeInstanceState = true;
     } else if (arg === "--force") {
@@ -227,9 +237,12 @@ function describeWorktree(worktreePath) {
       targetFiles += size.files;
     }
   }
+  const branch = git(["branch", "--show-current"], worktreePath) || "(detached)";
+  const sessions = readActiveSessions(worktreePath);
   return {
     path: worktreePath,
-    branch: git(["branch", "--show-current"], worktreePath) || "(detached)",
+    branch,
+    label: branch === "(detached)" ? path.basename(worktreePath) : branch,
     dirty: git(["status", "--porcelain"], worktreePath).split(/\r?\n/).filter(Boolean).length,
     target: { bytes: targetBytes, files: targetFiles, parts },
     legacyState: parts["adl-instance"] ?? { bytes: 0, files: 0 },
@@ -239,10 +252,11 @@ function describeWorktree(worktreePath) {
     nodeModules: fs.existsSync(path.join(adlo, "node_modules"))
       ? directorySize(path.join(adlo, "node_modules"))
       : { bytes: 0, files: 0 },
+    sessions,
   };
 }
 
-function migrateLegacyState(adlo, target) {
+export function migrateLegacyState(adlo, target) {
   const legacy = path.join(target, "adl-instance");
   const state = path.join(adlo, INSTANCE_STATE_DIRNAME);
   if (!fs.existsSync(legacy) || fs.existsSync(state)) {
@@ -287,21 +301,32 @@ export function readLastCleanEvent(worktreePath) {
   }
 }
 
-function cleanWorktree(worktreePath, options) {
+export function cleanWorktree(worktreePath, options) {
   const adlo = path.join(worktreePath, "adlo");
   const target = path.join(adlo, "target");
   const nodeModules = path.join(adlo, "node_modules");
   const state = path.join(adlo, INSTANCE_STATE_DIRNAME);
-  const label = path.basename(worktreePath);
+
+  const info = describeWorktree(worktreePath);
 
   const locked = findLockedDevExecutables(adlo);
   if (locked.length > 0 && !options.force) {
-    console.log(`[worktree:disk] SKIP ${label}: dev image locked (${locked.join(", ")})`);
+    console.log(`[worktree:disk] SKIP ${info.label}: dev image locked (${locked.join(", ")})`);
     console.log("[worktree:disk]   run `pnpm --dir adlo run dev:stop` first, or pass --force");
     return { skipped: true };
   }
 
-  const info = describeWorktree(worktreePath);
+  const foreign = info.sessions.filter(
+    ({ record }) =>
+      !process.env.OPENCODE_SESSION_ID || record.owner !== process.env.OPENCODE_SESSION_ID,
+  );
+  if (foreign.length > 0 && !options.force) {
+    const claimed = foreign.map(({ record, name }) => record.session ?? name).join(", ");
+    console.log(`[worktree:disk] SKIP ${info.label}: claimed by active session (${claimed})`);
+    console.log("[worktree:disk]   close it, or pass --force after user approval");
+    return { skipped: true };
+  }
+
   const plan = [];
   const deleted = [];
   let plannedBytes = 0;
@@ -310,7 +335,7 @@ function cleanWorktree(worktreePath, options) {
     plannedBytes += info.target.bytes;
     deleted.push("target");
   }
-  if (!options.keepNodeModules && fs.existsSync(nodeModules)) {
+  if (options.includeNodeModules && fs.existsSync(nodeModules)) {
     plan.push(`node_modules (${formatBytes(info.nodeModules.bytes)})`);
     plannedBytes += info.nodeModules.bytes;
     deleted.push("node_modules");
@@ -322,43 +347,49 @@ function cleanWorktree(worktreePath, options) {
   }
 
   if (plan.length === 0) {
-    console.log(`[worktree:disk] ${label}: nothing to clean`);
+    console.log(`[worktree:disk] ${info.label}: nothing to clean`);
     return { skipped: false };
   }
   if (options.dryRun) {
-    console.log(`[worktree:disk] DRY-RUN ${label}: would delete ${plan.join(", ")}`);
+    console.log(`[worktree:disk] DRY-RUN ${info.label}: would delete ${plan.join(", ")}`);
     return { skipped: false };
   }
 
   const freeBefore = freeBytes(worktreePath);
   try {
     if (!options.includeInstanceState && migrateLegacyState(adlo, target)) {
-      console.log(`[worktree:disk] ${label}: migrated legacy target/adl-instance -> .adl-instance`);
+      console.log(
+        `[worktree:disk] ${info.label}: migrated legacy target/adl-instance -> .adl-instance`,
+      );
     }
     removePath(target);
-    if (!options.keepNodeModules) {
+    if (options.includeNodeModules) {
       removePath(nodeModules);
     }
     if (options.includeInstanceState) {
       removePath(state);
     }
   } catch (error) {
-    console.error(`[worktree:disk] FAILED ${label}: ${error.message}`);
+    console.error(`[worktree:disk] FAILED ${info.label}: ${error.message}`);
     return { skipped: true };
   }
 
   const freeAfter = freeBytes(worktreePath);
   const freeDelta = freeBefore !== null && freeAfter !== null ? freeAfter - freeBefore : null;
-  console.log(`[worktree:disk] cleaned ${label}: ${plan.join(", ")}`);
+  console.log(`[worktree:disk] cleaned ${info.label}: ${plan.join(", ")}`);
   if (freeDelta !== null) {
+    // Planned size is the file-byte sum; the delta is what the volume actually got
+    // back (allocation/rounding differ, and other processes may write meanwhile).
     console.log(
-      `[worktree:disk]   free ${formatBytes(freeBefore)} -> ${formatBytes(freeAfter)} (Δ ${formatDelta(freeDelta)})`,
+      `[worktree:disk]   reclaimed ${formatBytes(Math.max(0, freeDelta))} (planned ${formatBytes(
+        plannedBytes,
+      )}); free ${formatBytes(freeBefore)} -> ${formatBytes(freeAfter)}`,
     );
   }
   try {
     const file = recordCleanEvent(worktreePath, {
       at: new Date().toISOString(),
-      tree: label,
+      tree: info.label,
       path: worktreePath,
       branch: info.branch,
       deleted,
@@ -366,7 +397,7 @@ function cleanWorktree(worktreePath, options) {
       freeBefore,
       freeAfter,
       freeDelta,
-      keepNodeModules: options.keepNodeModules,
+      includeNodeModules: options.includeNodeModules,
       includeInstanceState: options.includeInstanceState,
     });
     console.log(
@@ -386,10 +417,11 @@ function printUsage() {
       "  (no flags)                report every worktree",
       "  --only <branch|dir>[,…]   restrict report/clean (comma or space separated)",
       "  --current                 only the worktree containing the current directory",
-      "  --clean                   delete target/ + node_modules/ (dry-run with --dry-run)",
-      "  --keep-node-modules       keep node_modules when cleaning",
+      "  --clean                   delete target/ (see opt-in payload flags)",
+      "  --include-node-modules    also delete node_modules when cleaning",
       "  --include-instance-state  also delete .adl-instance (dev DB + WebView profile)",
-      "  --force                   clean even when a dev image is locked",
+      "  --dry-run                 print the payload without deleting",
+      "  --force                   clean despite a locked dev image or a claiming session",
       "",
       `Clean events append to <adlo>/${INSTANCE_STATE_DIRNAME}/${CLEAN_LOG_FILENAME}.`,
     ].join("\n"),
@@ -436,7 +468,7 @@ function main() {
       const lastClean = readLastCleanEvent(worktree.path);
       const cleanedAt = lastClean?.at ? Date.parse(lastClean.at) : NaN;
       return {
-        branch: info.branch,
+        branch: info.label,
         dirty: String(info.dirty),
         target: formatBytes(info.target.bytes),
         debug: formatBytes(info.target.parts.debug?.bytes ?? 0),
@@ -445,69 +477,30 @@ function main() {
         state: formatBytes(info.state.bytes),
         nodeModules: formatBytes(info.nodeModules.bytes),
         cleaned: Number.isNaN(cleanedAt) ? "—" : formatAge(Math.max(0, Date.now() - cleanedAt)),
+        session: summarizeSessions(info.sessions),
         path: info.path,
       };
     });
-    const width = (header, values) =>
-      Math.max(header.length, ...values.map((value) => String(value).length));
-    const branchWidth = width(
-      "branch",
-      rows.map((row) => row.branch),
+    const columns = [
+      ["branch", "branch"],
+      ["dirty", "dirty"],
+      ["target", "target"],
+      ["debug", "debug"],
+      ["release", "release"],
+      ["legacy", "legacyState"],
+      ["state", "state"],
+      ["modules", "nodeModules"],
+      ["cleaned", "cleaned"],
+      ["session", "session"],
+    ];
+    const widths = columns.map(([header, key]) =>
+      Math.max(header.length, ...rows.map((row) => String(row[key]).length)),
     );
-    const dirtyWidth = width(
-      "dirty",
-      rows.map((row) => row.dirty),
-    );
-    const targetWidth = width(
-      "target",
-      rows.map((row) => row.target),
-    );
-    const debugWidth = width(
-      "debug",
-      rows.map((row) => row.debug),
-    );
-    const releaseWidth = width(
-      "release",
-      rows.map((row) => row.release),
-    );
-    const legacyWidth = width(
-      "legacy",
-      rows.map((row) => row.legacyState),
-    );
-    const stateWidth = width(
-      "state",
-      rows.map((row) => row.state),
-    );
-    const modulesWidth = width(
-      "modules",
-      rows.map((row) => row.nodeModules),
-    );
-    const cleanedWidth = width(
-      "cleaned",
-      rows.map((row) => row.cleaned),
-    );
-
-    console.log(
-      `  ${"branch".padEnd(branchWidth)}  ${"dirty".padEnd(dirtyWidth)}  ${"target".padEnd(
-        targetWidth,
-      )}  ${"debug".padEnd(debugWidth)}  ${"release".padEnd(releaseWidth)}  ${"legacy".padEnd(
-        legacyWidth,
-      )}  ${"state".padEnd(stateWidth)}  ${"modules".padEnd(modulesWidth)}  ${"cleaned".padEnd(
-        cleanedWidth,
-      )}  path`,
-    );
+    const render = (cells) =>
+      cells.map((cell, index) => String(cell).padEnd(widths[index])).join("  ");
+    console.log(`  ${render(columns.map(([header]) => header))}  path`);
     for (const row of rows) {
-      console.log(
-        `  ${row.branch.padEnd(branchWidth)}  ${row.dirty.padEnd(dirtyWidth)}  ${row.target.padEnd(
-          targetWidth,
-        )}  ${row.debug.padEnd(debugWidth)}  ${row.release.padEnd(
-          releaseWidth,
-        )}  ${row.legacyState.padEnd(legacyWidth)}  ${row.state.padEnd(
-          stateWidth,
-        )}  ${row.nodeModules.padEnd(modulesWidth)}  ${row.cleaned.padEnd(
-          cleanedWidth,
-        )}  ${row.path}`,
-      );
+      console.log(`  ${render(columns.map(([, key]) => row[key]))}  ${row.path}`);
     }
     return;
   }

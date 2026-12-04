@@ -87,10 +87,12 @@ import type {
   ToolId,
   FilesNavigatorMode,
   ChangesNavigatorMode,
+  PluginsNavigatorMode,
   FilesSearchViewMode,
   FilesSearchScope,
   TerminalProfile,
 } from '../types';
+import type { PluginCategory, PluginStatusFilter } from '../slices/pluginCategorySlice';
 import type {
   HeatmapTab,
   ChartColorPreset,
@@ -538,7 +540,14 @@ export const registry = {
     fallback: 'files',
     scope: 'global',
     // 旧值 'communicate'（已删除面板）的本地残留不在白名单内，readStringEnum 回落 fallback 'files'。
-    read: readStringEnum<ToolId>(['files', 'changes', 'browser', 'terminal', 'settings'] as const),
+    read: readStringEnum<ToolId>([
+      'files',
+      'changes',
+      'browser',
+      'terminal',
+      'plugins',
+      'settings',
+    ] as const),
   }),
   'adl:files.navigatorMode': defineEntry<FilesNavigatorMode>({
     key: 'adl:files.navigatorMode',
@@ -546,6 +555,55 @@ export const registry = {
     fallback: 'tree',
     scope: 'global',
     read: readStringEnum<FilesNavigatorMode>(['tree', 'search', 'outline'] as const),
+  }),
+  'adl:plugins.navigatorMode': defineEntry<PluginsNavigatorMode>({
+    key: 'adl:plugins.navigatorMode',
+    field: 'pluginsNavigatorMode',
+    fallback: 'tree',
+    scope: 'global',
+    read: readStringEnum<PluginsNavigatorMode>(['tree', 'list', 'search'] as const),
+  }),
+  // 插件目录树（票 10）：用户分类（默认分类由宿主合成，不入库）、插件归属、分类展开态。
+  'adl:plugins.categories': defineEntry<PluginCategory[]>({
+    key: 'adl:plugins.categories',
+    field: 'pluginCategories',
+    fallback: [],
+    scope: 'global',
+    read: readObjectArray<PluginCategory>(
+      (item) =>
+        typeof item.id === 'string' &&
+        typeof item.name === 'string' &&
+        (item.parent === null || typeof item.parent === 'string'),
+    ),
+  }),
+  'adl:plugins.categoryByPlugin': defineEntry<Record<string, string>>({
+    key: 'adl:plugins.categoryByPlugin',
+    field: 'pluginCategoryByPlugin',
+    fallback: {},
+    scope: 'global',
+    read: readStringRecord,
+  }),
+  'adl:plugins.categoryExpanded': defineEntry<Record<string, boolean>>({
+    key: 'adl:plugins.categoryExpanded',
+    field: 'pluginCategoryExpanded',
+    fallback: {},
+    scope: 'global',
+    read: readBooleanRecord,
+  }),
+  'adl:plugins.categoryOrder': defineEntry<Record<string, string[]>>({
+    key: 'adl:plugins.categoryOrder',
+    field: 'pluginCategoryOrder',
+    fallback: {},
+    scope: 'global',
+    read: readStringArrayRecord,
+  }),
+  // 搜索模式的状态多选筛选（票 13）：空集 = 不过滤；非法成员逐个过滤。
+  'adl:plugins.statusFilter': defineEntry<Set<PluginStatusFilter>>({
+    key: 'adl:plugins.statusFilter',
+    field: 'pluginStatusFilter',
+    fallback: new Set(),
+    scope: 'global',
+    read: readStringSet<PluginStatusFilter>(['enabled', 'stopped', 'disabled'] as const),
   }),
   'adl:changes.navigatorMode': defineEntry<ChangesNavigatorMode>({
     key: 'adl:changes.navigatorMode',

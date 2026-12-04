@@ -1,0 +1,182 @@
+import type { IpcResult } from '@adlo/kernel';
+
+export type { IpcResult };
+
+/** 插件生命周期状态；运行态（running / error）由宿主派生，不入库。 */
+export type PluginStatus = 'enabled' | 'stopped' | 'disabled';
+
+/**
+ * 插件面板需要的摘要。字段与 `adl-server` 的 `PluginSummary` 一一对应，
+ * 形状变更需同步 `shared/ipc/__tests__/plugin-parity.test.ts`。
+ */
+export interface PluginSummary {
+  id: string;
+  name: string;
+  version: string;
+  domain: string;
+  status: PluginStatus;
+  /** 用户是否已完成该插件身份的显式授权确认。 */
+  consented: boolean;
+  /** 已授权能力 ID。 */
+  grants: string[];
+  /** 清单声明的全部能力 ID。 */
+  capabilities: string[];
+  /** 清单声明的网页注入 origin 范围。 */
+  origins: string[];
+  /** 面板入口页（相对副本目录）；无面板 UI 时为 `null`。 */
+  panelEntry: string | null;
+  installedAt: string;
+}
+
+/**
+ * 内容脚本的一次注入结果。
+ *
+ * `dispatched` 是已把脚本派发给 WebView 的插件标识（`eval` 没有执行回执）；
+ * `skipped` 给出未注入的插件与原因（`NOT_ENABLED` / `NOT_GRANTED` /
+ * `ORIGIN_MISMATCH` / `SCRIPT_UNREADABLE`）。
+ */
+export interface InjectionReport {
+  tabId: string;
+  url: string;
+  dispatched: string[];
+  skipped: { id: string; reason: string }[];
+}
+
+/**
+ * 插件能力在某个运行环境下的可用性。
+ *
+ * `available` 表示当前环境能真正提供该能力；不可用时 `reason` 是稳定字符串，
+ * 由界面翻译成中英文案后展示，不静默失败。
+ */
+export type CapabilityUnavailableReason = 'NOT_SUPPORTED_IN_BROWSER';
+
+export interface CapabilityAvailability {
+  id: string;
+  available: boolean;
+  /** 不可用原因；可用时为 `null`。 */
+  reason: CapabilityUnavailableReason | null;
+}
+
+/**
+ * 把「能力 → 不可用原因」的判定投影成可用性列表。
+ *
+ * 判定来源是桥接层的同步方法 `capabilityUnsupportedReason`（各端按自身环境实现），
+ * 消费端据此展示，不靠 `isTauriShell()` 自行推断——环境差异由四端实现表达。
+ */
+export function capabilityAvailability(
+  capabilities: string[],
+  unsupportedReason: (id: string) => CapabilityUnavailableReason | null,
+): CapabilityAvailability[] {
+  return capabilities.map((id) => {
+    const reason = unsupportedReason(id);
+    return { id, available: reason === null, reason };
+  });
+}
+
+/**
+ * 插件域桥接。
+ *
+ * 业务逻辑在 `adl-plugin` 内核里，桌面与浏览器模式都经 ad-server 的 `/plugin/*`
+ * 路由访问（见 `adding-an-ipc-domain.md`）；目录选择仍由桌面壳的
+ * `workspace.pickDirectory` 提供，浏览器模式没有等价入口。
+ */
+export interface PluginBridge {
+  /**
+   * 列出全部已登记插件。
+   * @command GET /plugin/list
+   * @see httpBridge.ts → plugin.list
+   */
+  list(): Promise<IpcResult<PluginSummary[]>>;
+
+  /**
+   * 从本地目录导入插件：复制副本、校验清单、登记。
+   *
+   * `sourcePath` 来自 `workspace.pickDirectory()`（桌面）；浏览器模式调用会得到
+   * `NOT_SUPPORTED`，界面需据此禁用入口而不是伪装成功。
+   * @command POST /plugin/import
+   * @see httpBridge.ts → plugin.importFolder
+   */
+  importFolder(sourcePath: string): Promise<IpcResult<PluginSummary>>;
+
+  /**
+   * 变更生命周期状态；启用前内核会校验授权确认与域可用性。
+   * @command POST /plugin/status
+   * @see httpBridge.ts → plugin.setStatus
+   */
+  setStatus(id: string, status: PluginStatus): Promise<IpcResult<PluginSummary>>;
+
+  /**
+   * 记录用户已同意的能力集合（同意流程）。
+   * @command POST /plugin/consent
+   * @see httpBridge.ts → plugin.recordConsent
+   */
+  recordConsent(id: string, grants: string[]): Promise<IpcResult<PluginSummary>>;
+
+  /**
+   * 逐项撤销授权；新增授权必须走 `recordConsent`。
+   * @command POST /plugin/grants
+   * @see httpBridge.ts → plugin.setGrants
+   */
+  setGrants(id: string, grants: string[]): Promise<IpcResult<PluginSummary>>;
+
+  /**
+   * 卸载插件：删除登记项、授权、宿主副本与存储命名空间。
+   *
+   * 只删宿主副本，**不触碰用户源目录**；属于不可恢复操作，调用方应先让用户确认。
+   * @command POST /plugin/uninstall
+   * @see httpBridge.ts → plugin.uninstall
+   */
+  uninstall(id: string): Promise<IpcResult<void>>;
+
+  /**
+   * 读插件私有存储里的一个键；不存在时 `data` 为 `null`。
+   *
+   * `id` 由宿主从沙箱上下文填入，插件无法指定别人的命名空间。
+   * @command POST /plugin/storage/get
+   * @see httpBridge.ts → plugin.readStorage
+   */
+  readStorage(id: string, key: string): Promise<IpcResult<string | null>>;
+
+  /**
+   * 写入插件私有存储；超配额或未授权时不写入并返回明确错误。
+   * @command POST /plugin/storage/set
+   * @see httpBridge.ts → plugin.writeStorage
+   */
+  writeStorage(id: string, key: string, value: string): Promise<IpcResult<void>>;
+
+  /**
+   * 删除插件私有存储里的一个键；`data` 表示是否确有数据被删除。
+   * @command POST /plugin/storage/delete
+   * @see httpBridge.ts → plugin.deleteStorage
+   */
+  deleteStorage(id: string, key: string): Promise<IpcResult<boolean>>;
+
+  /**
+   * 把该插件声明的内容脚本注入指定浏览器标签页，返回可观测结果。
+   *
+   * 判定（启用 / 授权 / origin）在 ad-server 内核里完成；浏览器模式没有等价的
+   * DOM 注入能力，直接返回 `NOT_SUPPORTED`，不伪造注入。
+   * @see tauri-bridge/index.ts → plugin.injectContent（Tauri invoke）
+   */
+  injectContent(pluginId: string, tabId: string): Promise<IpcResult<InjectionReport>>;
+
+  /**
+   * 同步返回某能力在当前运行环境不可用的稳定原因；可用时为 `null`。
+   *
+   * 环境差异由四端实现表达（桌面全可用；浏览器模式 `browser.contentScript`
+   * 不可用），消费端据此展示可用性，不靠 `isTauriShell()` 自行推断。
+   * @see httpBridge.ts → plugin.capabilityUnsupportedReason
+   * @see tauri-bridge/index.ts → plugin.capabilityUnsupportedReason（桌面覆盖为全可用）
+   */
+  capabilityUnsupportedReason(capabilityId: string): CapabilityUnavailableReason | null;
+
+  /**
+   * 面板入口的绝对 URL（同步返回，不发起请求）。
+   *
+   * 桌面端由 `plugin://` 协议提供，浏览器模式由 ad-server `/plugin-asset` 提供；
+   * 该文档只允许加载在 `sandbox="allow-scripts"` 的 iframe 中（opaque origin）。
+   * @see tauri-bridge/index.ts → plugin.panelUrl（`http://plugin.localhost`）
+   * @see preview-bridge/index.ts → plugin.panelUrl（委托 http）
+   */
+  panelUrl(pluginId: string, entry: string): string;
+}

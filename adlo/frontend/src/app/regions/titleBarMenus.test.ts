@@ -24,6 +24,7 @@ describe('titleBarMenus derived shortcuts', () => {
       'open-files-panel',
       'open-changes-panel',
       'open-browser-panel',
+      'open-plugins-panel',
       'open-terminal-panel',
       'zoom-in',
       'zoom-out',

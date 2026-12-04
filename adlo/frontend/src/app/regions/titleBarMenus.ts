@@ -74,6 +74,12 @@ export function useViewMenuItems(
       action: () => navigateRightTool('browser'),
     },
     {
+      id: 'open-plugins-panel',
+      label: t.menuOpenPluginsPanel,
+      shortcut: displayShortcut(keybinds, 'view.plugins'),
+      action: () => navigateRightTool('plugins'),
+    },
+    {
       id: 'open-terminal-panel',
       label: t.menuOpenTerminalPanel,
       shortcut: displayShortcut(keybinds, 'view.terminal'),

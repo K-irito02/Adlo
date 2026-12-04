@@ -15,6 +15,7 @@ commands.allow = [
   "workspace_open_in_default_app",
   "media_session_update",
   "media_session_clear",
+  "plugin_inject_content",
   "platform_open_path",
   "app_save_file",
   "browser_create_for_tab",

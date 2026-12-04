@@ -7,7 +7,7 @@
 ```
 ┌────────────────────────────────────────┐
 │ [14] Tool Switcher                     │
-│ [文件|变更|浏览器|终端|设置]           │
+│ [文件|变更|浏览器|终端|插件|设置]           │
 ├────────────────────────────────────────┤
 │ [17] Tool Panel Content                │
 │                                        │
@@ -34,9 +34,10 @@
 | `changes` | 变更 | [tools/changes.md](./tools/changes.md) | Git 变更、补丁预览 |
 | `browser` | 浏览器 | [tools/browser.md](./tools/browser.md) | 内嵌浏览器 |
 | `terminal` | 终端 | [tools/terminal.md](./tools/terminal.md) | 命令执行终端 |
+| `plugins` | 插件 | [tools/plugins.md](./tools/plugins.md) | 插件登记表、导入入口（APS） |
 | `settings` | 设置 | [tools/settings.md](./tools/settings.md) | 应用设置（通用/工作区/存储/快捷键/浏览器/DSH，无模型组） |
 
-> `communicate`（通信面板）已随分支 `remove-communicate-panel` 彻底删除（含 ToolId 成员），当前切换器展示 5 项。
+> `communicate`（通信面板）已随分支 `remove-communicate-panel` 彻底删除（含 ToolId 成员），当前切换器展示 6 项（含插件）。
 
 > `audit`、`models` 非 ToolId（审计面板与模型面板均不存在；模型经设置 DSH 组管理）。
 
@@ -75,7 +76,7 @@ await page.click('button[aria-label="展开工具栏"]');
 await page.waitForSelector('.adl-rightpanel:not(.adl-rightpanel--toolbar-collapsed)');
 ```
 
-> 状态全局一份（`adl:ui.rightPanelToolbarCollapsed`），五个工具面板统一折叠；折叠后只隐藏各面板第一行工具栏，工具切换器保留。
+> 状态全局一份（`adl:ui.rightPanelToolbarCollapsed`），各工具面板统一折叠；折叠后只隐藏各面板第一行工具栏，工具切换器保留。
 
 ### 折叠右侧面板
 

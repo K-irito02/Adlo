@@ -1,10 +1,19 @@
 import test from "node:test";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  lstatSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyOverlayText, parseOverlay } from "./skills-sync.mjs";
+import { applyOverlayText, parseOverlay, syncSkillTree } from "./skills-sync.mjs";
 
 const overlayDir = fileURLToPath(new URL("../skills-overlays/domain-modeling/", import.meta.url));
 
@@ -60,4 +69,83 @@ test("tolerates the `--` that pnpm forwards before the command", () => {
   const result = spawnSync(process.execPath, [script, "--", "help"], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /skills:<command>/);
+});
+
+/** Temp source/destination pair for the incremental-sync tests. */
+function makeTrees() {
+  const root = mkdtempSync(join(tmpdir(), "adl-skill-sync-"));
+  const src = join(root, "src");
+  const dest = join(root, "dest");
+  mkdirSync(join(src, "assets"), { recursive: true });
+  writeFileSync(join(src, "SKILL.md"), "# Skill\n");
+  writeFileSync(join(src, "assets", "a.txt"), "a");
+  return { root, src, dest };
+}
+
+const OPTIONS = { dryRun: false, batchSize: 100, pauseMs: 0 };
+
+test("syncing unchanged content writes nothing (no watcher events)", async () => {
+  const { root, src, dest } = makeTrees();
+  try {
+    const first = await syncSkillTree(src, dest, OPTIONS);
+    assert.equal(first.copied, 2);
+
+    const second = await syncSkillTree(src, dest, OPTIONS);
+    assert.deepEqual(
+      { copied: second.copied, removed: second.removed, unchanged: second.unchanged },
+      { copied: 0, removed: 0, unchanged: 2 },
+    );
+    assert.equal(readFileSync(join(dest, "SKILL.md"), "utf8"), "# Skill\n");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("sync only rewrites changed files and prunes files removed upstream", async () => {
+  const { root, src, dest } = makeTrees();
+  try {
+    await syncSkillTree(src, dest, OPTIONS);
+    writeFileSync(join(src, "SKILL.md"), "# Skill v2\n");
+    rmSync(join(src, "assets", "a.txt"));
+    writeFileSync(join(src, "extra.md"), "extra");
+
+    const stats = await syncSkillTree(src, dest, OPTIONS);
+    assert.deepEqual({ copied: stats.copied, removed: stats.removed }, { copied: 2, removed: 1 });
+    assert.equal(readFileSync(join(dest, "SKILL.md"), "utf8"), "# Skill v2\n");
+    assert.equal(readdirSync(join(dest, "assets")).length, 0);
+    assert.equal(readFileSync(join(dest, "extra.md"), "utf8"), "extra");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("dry-run counts changes but touches nothing", async () => {
+  const { root, src, dest } = makeTrees();
+  try {
+    const stats = await syncSkillTree(src, dest, { ...OPTIONS, dryRun: true });
+    assert.equal(stats.copied, 2);
+    assert.equal(readdirSync(root).includes("dest"), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("an existing junction is preserved instead of being materialised", async () => {
+  const root = mkdtempSync(join(tmpdir(), "adl-skill-link-"));
+  const real = join(root, "media-skill");
+  const dest = join(root, "mirror-skill");
+  try {
+    mkdirSync(real, { recursive: true });
+    writeFileSync(join(real, "SKILL.md"), "# linked\n");
+    const made = spawnSync("cmd", ["/c", "mklink", "/J", dest, real], { encoding: "utf8" });
+    assert.equal(made.status, 0, "mklink /J must succeed for this test");
+
+    const stats = await syncSkillTree(real, dest, OPTIONS);
+    assert.equal(stats.linked, true);
+    assert.equal(stats.copied, 0);
+    // Still a link, not a copied directory.
+    assert.equal(lstatSync(dest).isSymbolicLink(), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

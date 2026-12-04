@@ -1,0 +1,546 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PluginSummary } from '@shared/ipc/plugin';
+import { useAppStore } from '@stores/slicedStore';
+import { TCopyProvider } from '@i18n/TCopyContext';
+import { zhCN } from '@i18n/zh-CN';
+import { PluginsPanel } from './PluginsPanel';
+
+function pluginFixture(overrides: Partial<PluginSummary> = {}): PluginSummary {
+  return {
+    id: 'dev.example.demo',
+    name: '演示插件',
+    version: '1.0.0',
+    domain: 'browser',
+    status: 'disabled',
+    consented: false,
+    grants: [],
+    capabilities: ['panel.ui', 'plugin.storage'],
+    origins: ['http://localhost:5173/*'],
+    panelEntry: 'panel/index.html',
+    installedAt: '2026-12-03T00:00:00Z',
+    ...overrides,
+  };
+}
+
+interface BridgeCalls {
+  list: ReturnType<typeof vi.fn>;
+  setStatus: ReturnType<typeof vi.fn>;
+  recordConsent: ReturnType<typeof vi.fn>;
+  setGrants: ReturnType<typeof vi.fn>;
+}
+
+/**
+ * `unsupported` 模拟桥接层的环境能力判定：桌面传空（全可用），
+ * 浏览器传 `browser.contentScript` 不可用——与 httpBridge 同源。
+ */
+function stubBridge(
+  plugins: PluginSummary[],
+  unsupported: Record<string, 'NOT_SUPPORTED_IN_BROWSER'> = {},
+  importedPath: string | undefined = undefined,
+): BridgeCalls {
+  const calls: BridgeCalls = {
+    list: vi.fn(async () => ({ ok: true, data: plugins })),
+    setStatus: vi.fn(async () => ({ ok: true, data: plugins[0] })),
+    recordConsent: vi.fn(async () => ({ ok: true, data: plugins[0] })),
+    setGrants: vi.fn(async () => ({ ok: true, data: plugins[0] })),
+  };
+  (window as unknown as { digitalLife: unknown }).digitalLife = {
+    plugin: {
+      list: calls.list,
+      importFolder: vi.fn(async () => ({
+        ok: true,
+        data: pluginFixture({ id: 'dev.example.new' }),
+      })),
+      setStatus: calls.setStatus,
+      recordConsent: calls.recordConsent,
+      setGrants: calls.setGrants,
+      uninstall: vi.fn(async () => ({ ok: true, data: undefined })),
+      capabilityUnsupportedReason: vi.fn((id: string) => unsupported[id] ?? null),
+      panelUrl: vi.fn((id: string, entry: string) => `plugin://${id}/${entry}`),
+    },
+    workspace: { pickDirectory: vi.fn(async () => ({ ok: true, data: importedPath })) },
+  };
+  return calls;
+}
+
+function renderPanel(mode: 'tree' | 'list' | 'search' = 'list') {
+  useAppStore.setState({ pluginsNavigatorMode: mode });
+  render(
+    <TCopyProvider t={zhCN} locale="zh-CN">
+      <PluginsPanel />
+    </TCopyProvider>,
+  );
+}
+
+afterEach(() => {
+  useAppStore.setState({
+    plugins: [],
+    pluginsLoading: false,
+    isTauri: true,
+    pluginsNavigatorMode: 'tree',
+    pluginCategories: [],
+    pluginCategoryByPlugin: {},
+    pluginCategoryExpanded: {},
+    pluginCategoryOrder: {},
+    pluginStatusFilter: new Set(),
+    pluginSearchQuery: '',
+    selectedPluginCategoryId: null,
+    navigatorCollapsedByTool: {
+      files: false,
+      changes: false,
+      browser: false,
+      terminal: false,
+      plugins: false,
+      settings: false,
+    },
+  });
+});
+
+describe('PluginsPanel', () => {
+  it('renders a registered plugin with its category path in list mode', async () => {
+    stubBridge([pluginFixture()]);
+
+    renderPanel();
+
+    expect(await screen.findByText('演示插件')).toBeInTheDocument();
+    // 列表模式展示插件名称 + 所属分类路径（未归属 → 默认分类）。
+    expect(screen.getByText('默认分类')).toBeInTheDocument();
+  });
+
+  it('shows the empty hint after loading with no plugins', async () => {
+    stubBridge([]);
+
+    renderPanel();
+
+    expect(await screen.findByText(/还没有插件/)).toBeInTheDocument();
+  });
+
+  it('disables the import entry in browser mode and explains why', async () => {
+    stubBridge([]);
+    useAppStore.setState({ isTauri: false });
+
+    renderPanel('tree');
+
+    const importButton = screen.getByRole('button', { name: '导入插件' });
+    expect(importButton).toBeDisabled();
+    expect(importButton).toHaveAttribute('title', expect.stringContaining('桌面端'));
+  });
+
+  it('asks for consent before enabling and records the accepted capabilities', async () => {
+    const calls = stubBridge([pluginFixture()]);
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+    fireEvent.click(screen.getByRole('button', { name: '启用' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('启用前确认授权');
+    expect(dialog).toHaveTextContent('http://localhost:5173/*');
+
+    fireEvent.click(screen.getByRole('button', { name: '确认授权' }));
+
+    await waitFor(() => expect(calls.recordConsent).toHaveBeenCalledTimes(1));
+    expect(calls.recordConsent).toHaveBeenCalledWith('dev.example.demo', [
+      'panel.ui',
+      'plugin.storage',
+    ]);
+    await waitFor(() =>
+      expect(calls.setStatus).toHaveBeenCalledWith('dev.example.demo', 'enabled'),
+    );
+  });
+
+  it('cancelling consent leaves the plugin disabled', async () => {
+    const calls = stubBridge([pluginFixture()]);
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+    fireEvent.click(screen.getByRole('button', { name: '启用' }));
+    fireEvent.click(await screen.findByRole('button', { name: '取消' }));
+
+    expect(calls.recordConsent).not.toHaveBeenCalled();
+    expect(calls.setStatus).not.toHaveBeenCalled();
+  });
+
+  it('revokes a granted capability by unchecking it', async () => {
+    const calls = stubBridge([
+      pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui', 'plugin.storage'] }),
+    ]);
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'plugin.storage' }));
+
+    await waitFor(() =>
+      expect(calls.setGrants).toHaveBeenCalledWith('dev.example.demo', ['panel.ui']),
+    );
+  });
+
+  it('mounts the sandbox only while the panel is active', async () => {
+    stubBridge([
+      pluginFixture({
+        consented: true,
+        status: 'enabled',
+        grants: ['panel.ui'],
+        panelEntry: 'panel/index.html',
+      }),
+    ]);
+
+    const { rerender } = render(
+      <TCopyProvider t={zhCN} locale="zh-CN">
+        <PluginsPanel active />
+      </TCopyProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    expect(screen.getByTitle('演示插件')).toBeInTheDocument();
+
+    rerender(
+      <TCopyProvider t={zhCN} locale="zh-CN">
+        <PluginsPanel active={false} />
+      </TCopyProvider>,
+    );
+    expect(screen.queryByTitle('演示插件')).not.toBeInTheDocument();
+  });
+
+  it('marks content-script injection unavailable when the bridge says browser mode', async () => {
+    stubBridge(
+      [
+        pluginFixture({
+          capabilities: ['panel.ui', 'browser.contentScript'],
+          origins: ['https://example.com/*'],
+        }),
+      ],
+      { 'browser.contentScript': 'NOT_SUPPORTED_IN_BROWSER' },
+    );
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+
+    const detail = await screen.findByRole('region', { name: '插件详情' });
+    // 注入被标为不可用并给出原因；面板 UI 仍标为可用。
+    expect(detail).toHaveTextContent('本环境不可用（浏览器模式不支持网页注入');
+    const panelRow = screen.getByRole('checkbox', { name: 'panel.ui' }).closest('li');
+    expect(panelRow).toHaveTextContent('本环境可用');
+  });
+
+  it('shows every capability as available when the bridge reports desktop support', async () => {
+    stubBridge([pluginFixture({ capabilities: ['panel.ui', 'browser.contentScript'] })]);
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+
+    const detail = await screen.findByRole('region', { name: '插件详情' });
+    expect(detail).not.toHaveTextContent('本环境不可用');
+    expect(detail).toHaveTextContent('本环境可用');
+  });
+
+  it('surfaces unavailability inside the consent dialog too', async () => {
+    stubBridge(
+      [
+        pluginFixture({
+          capabilities: ['panel.ui', 'browser.contentScript'],
+          origins: ['https://example.com/*'],
+        }),
+      ],
+      { 'browser.contentScript': 'NOT_SUPPORTED_IN_BROWSER' },
+    );
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+    fireEvent.click(screen.getByRole('button', { name: '启用' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('browser.contentScript');
+    expect(dialog).toHaveTextContent('本环境不可用（浏览器模式不支持网页注入');
+  });
+
+  it('toolbar first row keeps only navigator toggle and more-actions', async () => {
+    stubBridge([pluginFixture()]);
+
+    renderPanel();
+    await screen.findByText('演示插件');
+
+    const toolbar = document.querySelector('.adl-tool-context--plugins') as HTMLElement;
+    const buttons = toolbar.querySelectorAll('button');
+    // 第一行仅两个按钮：导航折叠 + 更多操作。
+    expect(buttons).toHaveLength(2);
+    expect(toolbar.querySelector('[aria-label="更多操作"]')).not.toBeNull();
+    // 导入/刷新/搜索不在第一行。
+    expect(toolbar.querySelector('[aria-label="导入插件"]')).toBeNull();
+    expect(toolbar.querySelector('[aria-label="刷新插件列表"]')).toBeNull();
+  });
+
+  it('shows three mode buttons with an explicit current state', async () => {
+    stubBridge([pluginFixture()]);
+
+    renderPanel('tree');
+    await screen.findByText('演示插件');
+
+    const tree = screen.getByRole('button', { name: '插件目录' });
+    const list = screen.getByRole('button', { name: '插件列表' });
+    const search = screen.getByRole('button', { name: '搜索插件' });
+    expect(tree).toHaveAttribute('aria-pressed', 'true');
+    expect(list).toHaveAttribute('aria-pressed', 'false');
+    expect(search).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('reveals conditional right-side buttons per mode', async () => {
+    stubBridge([pluginFixture()]);
+
+    renderPanel('tree');
+    await screen.findByText('演示插件');
+
+    // 目录模式：添加插件 + 新建分类。
+    expect(screen.getByRole('button', { name: '导入插件' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新建分类' })).toBeInTheDocument();
+
+    // 列表模式：只显示新建分类。
+    fireEvent.click(screen.getByRole('button', { name: '插件列表' }));
+    expect(screen.queryByRole('button', { name: '导入插件' })).toBeNull();
+    expect(screen.getByRole('button', { name: '新建分类' })).toBeInTheDocument();
+
+    // 搜索模式：不显示任何右侧条件按钮。
+    fireEvent.click(screen.getByRole('button', { name: '搜索插件' }));
+    expect(screen.queryByRole('button', { name: '导入插件' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '新建分类' })).toBeNull();
+  });
+
+  it('switches the lower area per mode without losing the selected plugin', async () => {
+    stubBridge([pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui'] })]);
+
+    renderPanel('tree');
+    fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
+    expect(await screen.findByRole('region', { name: '插件详情' })).toBeInTheDocument();
+
+    // 目录模式：列表内容区带 mode=tree。
+    const content = () => document.querySelector('.adl-tool-navigator__content');
+    expect(content()).toHaveAttribute('data-mode', 'tree');
+
+    fireEvent.click(screen.getByRole('button', { name: '插件列表' }));
+    expect(content()).toHaveAttribute('data-mode', 'list');
+    expect(screen.getByRole('region', { name: '插件详情' })).toBeInTheDocument();
+
+    // 搜索模式：下方替换为筛选区 + 搜索输入框 + 结果（无筛选时显示全部）；详情仍在。
+    fireEvent.click(screen.getByRole('button', { name: '搜索插件' }));
+    expect(content()).toHaveAttribute('data-mode', 'search');
+    expect(screen.getByRole('searchbox', { name: '搜索插件' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '启用 1' })).toBeInTheDocument();
+    expect(screen.getByText(/筛选结果 1 项/)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '插件详情' })).toBeInTheDocument();
+  });
+
+  it('collapsing the navigator hides only the sidebar and keeps detail/sandbox', async () => {
+    stubBridge([pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui'] })]);
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+    expect(await screen.findByRole('region', { name: '插件详情' })).toBeInTheDocument();
+    expect(document.querySelector('.adl-tool-navigator')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '右侧面板-切换左侧边栏' }));
+
+    // 导航侧栏收起，但工具栏、详情与沙箱仍在；面板不是空白。
+    expect(document.querySelector('.adl-tool-navigator')).toBeNull();
+    expect(document.querySelector('.adl-tool-context--plugins')).not.toBeNull();
+    expect(screen.getByRole('region', { name: '插件详情' })).toBeInTheDocument();
+    expect(document.querySelector('iframe[title="演示插件"]')).not.toBeNull();
+  });
+
+  describe('directory mode tree', () => {
+    const nested = () => {
+      useAppStore.setState({
+        pluginCategories: [
+          { id: 'browser-tools', name: '浏览器工具', parent: null },
+          { id: 'api-sub', name: '本地 API', parent: 'browser-tools' },
+        ],
+        pluginCategoryByPlugin: {
+          'dev.example.orphan': 'api-sub',
+        },
+        pluginCategoryExpanded: {},
+      });
+    };
+
+    it('groups plugins under default and nested categories with sticky-head markup', async () => {
+      stubBridge([
+        pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' }),
+        pluginFixture({ id: 'dev.example.nested', name: '嵌套插件' }),
+      ]);
+      useAppStore.setState({
+        pluginCategories: [
+          { id: 'browser-tools', name: '浏览器工具', parent: null },
+          { id: 'api-sub', name: '本地 API', parent: 'browser-tools' },
+        ],
+        pluginCategoryByPlugin: { 'dev.example.nested': 'api-sub' },
+        pluginCategoryExpanded: {},
+      });
+
+      renderPanel('tree');
+
+      // 默认分类承接未归属插件；嵌套分类承接已归属插件。
+      expect(await screen.findByText('默认分类')).toBeInTheDocument();
+      expect(screen.getByText('浏览器工具')).toBeInTheDocument();
+      expect(screen.getByText('本地 API')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '无归属插件' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '嵌套插件' })).toBeInTheDocument();
+
+      // 每个分类头都是吸顶头（sticky 由 CSS 提供；此处只断言标记与嵌套偏移）。
+      expect(document.querySelectorAll('.adl-plugin-tree__head').length).toBeGreaterThanOrEqual(3);
+      // 嵌套分类头统一下移一个分类头高度（原型规则，不随层级累加）。
+      const nestedHead = screen
+        .getByText('本地 API')
+        .closest('.adl-plugin-tree__head') as HTMLElement;
+      expect(nestedHead.style.top).toBe('26px');
+      // 顶层分类头吸顶在 0。
+      const topHead = screen
+        .getByText('浏览器工具')
+        .closest('.adl-plugin-tree__head') as HTMLElement;
+      expect(topHead.style.top).toBe('0px');
+    });
+
+    it('renders per-category add-plugin and menu entry buttons on category heads', async () => {
+      stubBridge([pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' })]);
+      nested();
+
+      renderPanel('tree');
+      const defaultHead = (await screen.findByText('默认分类')).closest(
+        '.adl-plugin-tree__head',
+      ) as HTMLElement;
+
+      // 尾部按钮存在（悬停显示由 CSS `.adl-plugin-tree__head:hover` 控制）。
+      expect(
+        within(defaultHead).getByRole('button', { name: '添加插件到此分类' }),
+      ).toBeInTheDocument();
+      expect(within(defaultHead).getByRole('button', { name: '分类操作' })).toBeInTheDocument();
+    });
+
+    it('expands and collapses every category (including nested) via the header toggle', async () => {
+      stubBridge([pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' })]);
+      nested();
+
+      renderPanel('tree');
+      await screen.findByText('默认分类');
+
+      // 全部折叠：分类头 aria-expanded 全为 false，插件行不渲染。
+      fireEvent.click(screen.getByRole('button', { name: '全部折叠' }));
+      for (const head of document.querySelectorAll('.adl-plugin-tree__head')) {
+        expect(head).toHaveAttribute('aria-expanded', 'false');
+      }
+      expect(screen.queryByRole('button', { name: '无归属插件' })).toBeNull();
+
+      // 全部展开：恢复。
+      fireEvent.click(screen.getByRole('button', { name: '全部展开' }));
+      expect(screen.getByRole('button', { name: '无归属插件' })).toBeInTheDocument();
+    });
+  });
+
+  describe('category placement (ticket 14)', () => {
+    it('creates a top-level category from the dialog when nothing is selected', async () => {
+      stubBridge([pluginFixture()]);
+      renderPanel('tree');
+      await screen.findByText('演示插件');
+
+      fireEvent.click(screen.getByRole('button', { name: '新建分类' }));
+      const dialog = await screen.findByRole('dialog', { name: '新建分类' });
+      fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: '我的顶层' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
+
+      // 新分类出现且为顶层（无父），并自动选中。
+      expect(await screen.findByText('我的顶层')).toBeInTheDocument();
+      const created = useAppStore.getState().pluginCategories.find((c) => c.name === '我的顶层');
+      expect(created?.parent).toBeNull();
+      expect(useAppStore.getState().selectedPluginCategoryId).toBe(created?.id);
+    });
+
+    it('creates a nested category under the selected category', async () => {
+      stubBridge([pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' })]);
+      useAppStore.setState({
+        pluginCategories: [{ id: 'tools', name: '工具', parent: null }],
+        pluginCategoryByPlugin: {},
+        pluginCategoryExpanded: {},
+        // 先选中该分类，空分类才会在树中渲染，供点击/归属。
+        selectedPluginCategoryId: 'tools',
+      });
+      renderPanel('tree');
+      await screen.findByRole('treeitem', { name: '工具' });
+
+      fireEvent.click(screen.getByRole('button', { name: '新建分类' }));
+      const dialog = await screen.findByRole('dialog', { name: '新建分类' });
+      fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: '子目录' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
+
+      await screen.findByText('子目录');
+      const created = useAppStore.getState().pluginCategories.find((c) => c.name === '子目录');
+      expect(created?.parent).toBe('tools');
+    });
+
+    it('imports into the default category when nothing is selected', async () => {
+      stubBridge([pluginFixture()], {}, '/picked/plugin');
+      renderPanel('tree');
+      await screen.findByText('演示插件');
+
+      fireEvent.click(screen.getByRole('button', { name: '导入插件' }));
+
+      // 未选中分类 → 不写归属（缺省即默认分类，避免多写一条记录）。
+      await waitFor(() =>
+        expect(window.digitalLife.plugin.importFolder).toHaveBeenCalledWith('/picked/plugin'),
+      );
+      expect(useAppStore.getState().pluginCategoryByPlugin['dev.example.new']).toBeUndefined();
+    });
+
+    it('imports into the selected category', async () => {
+      stubBridge(
+        [pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' })],
+        {},
+        '/picked/p',
+      );
+      useAppStore.setState({
+        pluginCategories: [{ id: 'tools', name: '工具', parent: null }],
+        pluginCategoryByPlugin: {},
+        pluginCategoryExpanded: {},
+        selectedPluginCategoryId: 'tools',
+      });
+      renderPanel('tree');
+      await screen.findByRole('treeitem', { name: '工具' });
+
+      fireEvent.click(screen.getByRole('button', { name: '导入插件' }));
+
+      await waitFor(() =>
+        expect(useAppStore.getState().pluginCategoryByPlugin['dev.example.new']).toBe('tools'),
+      );
+    });
+
+    it('the per-category "add plugin" entry attributes to that category even with a different selection', async () => {
+      // 回归：悬停入口必须用点击的分类归属，而不是读到旧选中值（闭包陷阱）。
+      stubBridge(
+        [pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' })],
+        {},
+        '/picked/h',
+      );
+      useAppStore.setState({
+        pluginCategories: [
+          { id: 'tools', name: '工具', parent: null },
+          { id: 'others', name: '其它', parent: null },
+        ],
+        // 当前选中「其它」，但点击「工具」的添加按钮。
+        pluginCategoryByPlugin: { 'dev.example.orphan': 'tools' },
+        pluginCategoryExpanded: { tools: true, others: true },
+        selectedPluginCategoryId: 'others',
+      });
+      renderPanel('tree');
+      const head = await screen.findByRole('treeitem', { name: '工具' });
+      fireEvent.click(within(head).getByRole('button', { name: '添加插件到此分类' }));
+
+      await waitFor(() =>
+        expect(useAppStore.getState().pluginCategoryByPlugin['dev.example.new']).toBe('tools'),
+      );
+    });
+
+    it('selects a category with keyboard Enter', async () => {
+      stubBridge([pluginFixture()]);
+      renderPanel('tree');
+      const head = await screen.findByRole('treeitem', { name: '默认分类' });
+      fireEvent.keyDown(head, { key: 'Enter' });
+      expect(useAppStore.getState().selectedPluginCategoryId).toBe('default');
+    });
+  });
+});

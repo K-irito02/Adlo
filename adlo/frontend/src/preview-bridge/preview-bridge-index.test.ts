@@ -178,6 +178,24 @@ describe('preview-bridge reachable-server workspace merge (Task 7 wave 4)', () =
   });
 
   it(
+    'plugin.uninstall delegates to the ad-server route when reachable',
+    { timeout: 10000 },
+    async () => {
+      // preview 的 plugin 端由 preferHttpWhenReachable 代理：可达时卸载必须落到 http 路由，
+      // 而不是回落 mock（NOT_SUPPORTED）。锁住第四端确实接上了 lifecycle 新方法。
+      const { bridge, fetchMock } = await setupBridge();
+
+      const res = await bridge.plugin.uninstall('dev.example.demo');
+
+      expect(res.ok).toBe(true);
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/plugin/uninstall'),
+        expect.objectContaining({ method: 'POST' }),
+      );
+    },
+  );
+
+  it(
     'workspace.pickDirectory / revealInFileManager still use the preview impl in the fallback (unreachable) case',
     { timeout: 10000 },
     async () => {

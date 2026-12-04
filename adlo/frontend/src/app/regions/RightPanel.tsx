@@ -14,6 +14,9 @@ const BrowserPanel = lazy(() =>
 const TerminalPanel = lazy(() =>
   import('../features/terminal').then((m) => ({ default: m.TerminalPanel })),
 );
+const PluginsPanel = lazy(() =>
+  import('../features/plugins/PluginsPanel').then((m) => ({ default: m.PluginsPanel })),
+);
 const SettingsPanel = lazy(() =>
   import('../components/settings/SettingsPanel').then((m) => ({ default: m.SettingsPanel })),
 );
@@ -125,6 +128,11 @@ const ActiveToolPanel = React.memo(function ActiveToolPanel({
       <div hidden={activeTool !== 'terminal'} style={{ height: '100%', minHeight: 0 }}>
         <Suspense fallback={<PanelSkeleton />}>
           <TerminalPanel />
+        </Suspense>
+      </div>
+      <div hidden={activeTool !== 'plugins'} style={{ height: '100%', minHeight: 0 }}>
+        <Suspense fallback={<PanelSkeleton />}>
+          <PluginsPanel active={activeTool === 'plugins'} />
         </Suspense>
       </div>
       <div hidden={activeTool !== 'settings'} style={{ height: '100%', minHeight: 0 }}>

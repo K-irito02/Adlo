@@ -24,6 +24,7 @@ const badges: Record<ToolId, number> = {
   changes: 0,
   browser: 0,
   terminal: 0,
+  plugins: 0,
   settings: 0,
 };
 
@@ -53,16 +54,23 @@ describe('ToolSwitcher', () => {
     expect(screen.queryByRole('tab', { name: 'toolModels' })).not.toBeInTheDocument();
   });
 
-  it('renders the remaining tool tabs including settings', () => {
+  it('renders all six tool tabs including plugins and settings', () => {
     renderSwitcher();
-    const labels = ['toolFiles', 'toolChanges', 'toolBrowser', 'toolTerminal', 'toolSettings'];
+    const labels = [
+      'toolFiles',
+      'toolChanges',
+      'toolBrowser',
+      'toolTerminal',
+      'toolPlugins',
+      'toolSettings',
+    ];
     for (const label of labels) {
       expect(screen.getByRole('tab', { name: label })).toBeInTheDocument();
     }
-    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(screen.getAllByRole('tab')).toHaveLength(6);
   });
 
-  it('renders five tool tabs and no removed communicate tab', () => {
+  it('renders the plugins tab and no removed communicate tab', () => {
     renderSwitcher();
     expect(screen.queryByRole('tab', { name: 'toolCommunicate' })).not.toBeInTheDocument();
   });

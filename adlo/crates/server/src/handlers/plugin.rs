@@ -1,0 +1,437 @@
+//! Plugin domain HTTP handlers.
+//!
+//! 业务逻辑全部在 `adl-plugin` 内核里；这里只做参数解析、状态读取、错误映射与
+//! 序列化。安装与卸载是阻塞 I/O，统一走 `run_blocking`。
+
+use std::path::Path;
+use std::sync::Arc;
+
+use axum::extract::{Query, State};
+use axum::http::header;
+use axum::response::IntoResponse;
+
+use crate::ServerState;
+use crate::ipc;
+use adl_errors::AppError;
+use adl_plugin::{
+    CapabilityId, ContentScriptDecision, InstalledPlugin, PluginRegistry, PluginStatus,
+    read_plugin_asset, wrap_for_eval,
+};
+
+/// 面板需要的插件摘要；字段与 `shared/ipc/plugin.ts` 的 `PluginSummary` 对齐。
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginSummary {
+    id: String,
+    name: String,
+    version: String,
+    domain: String,
+    status: String,
+    consented: bool,
+    grants: Vec<String>,
+    capabilities: Vec<String>,
+    origins: Vec<String>,
+    panel_entry: Option<String>,
+    installed_at: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportBody {
+    source_path: String,
+}
+
+async fn run_blocking<T, F>(f: F) -> Result<T, AppError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, AppError> + Send + 'static,
+{
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|error| AppError::Internal(format!("spawn_blocking failed: {error}")))?
+}
+
+fn registry(state: &ServerState) -> Result<&Arc<PluginRegistry>, AppError> {
+    state.plugins.as_ref().ok_or_else(|| {
+        AppError::Storage("插件登记表不可用：服务启动时初始化失败，请查看日志".to_string())
+    })
+}
+
+fn summarize(plugin: InstalledPlugin) -> PluginSummary {
+    PluginSummary {
+        id: plugin.id.as_str().to_string(),
+        name: plugin.name,
+        version: plugin.version.to_string(),
+        domain: plugin.domain.as_str().to_string(),
+        status: plugin.status.as_str().to_string(),
+        consented: plugin.consented,
+        grants: plugin.grants.iter().map(|id| id.as_str().to_string()).collect(),
+        capabilities: plugin.capabilities.iter().map(|id| id.as_str().to_string()).collect(),
+        origins: plugin.origins,
+        panel_entry: plugin.panel_entry,
+        installed_at: plugin.installed_at,
+    }
+}
+
+/// `GET /plugin/list`：全部已登记插件，按标识排序。
+pub async fn list(State(state): State<ServerState>) -> impl IntoResponse {
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let plugins = registry.list()?;
+        Ok(serde_json::to_value(plugins.into_iter().map(summarize).collect::<Vec<_>>())?)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// `POST /plugin/import`：从本地目录导入插件。
+///
+/// 目录路径由桌面端的原生选择器给出；浏览器模式没有等价入口（见票 07 的降级约定）。
+pub async fn import(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: ImportBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let installed_at = chrono::Utc::now().to_rfc3339();
+        let plugin = registry.install_from_dir(Path::new(&parsed.source_path), &installed_at)?;
+        Ok(serde_json::to_value(summarize(plugin))?)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StatusBody {
+    id: String,
+    status: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GrantsBody {
+    id: String,
+    grants: Vec<String>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IdBody {
+    id: String,
+}
+
+fn capability_ids(raw: &[String]) -> Result<Vec<CapabilityId>, AppError> {
+    raw.iter()
+        .map(|id| {
+            CapabilityId::parse(id).ok_or_else(|| AppError::InvalidInput(format!("未知能力 {id}")))
+        })
+        .collect()
+}
+
+/// `POST /plugin/status`：启用 / 停止 / 禁用。启用前内核会校验授权确认与域可用性。
+pub async fn set_status(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: StatusBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let status = match parsed.status.as_str() {
+            "enabled" => PluginStatus::Enabled,
+            "stopped" => PluginStatus::Stopped,
+            "disabled" => PluginStatus::Disabled,
+            other => {
+                return Err(AppError::InvalidInput(format!(
+                    "未知插件状态 {other}（只允许 enabled / stopped / disabled）"
+                )));
+            },
+        };
+        registry.set_status(&parsed.id, status)?;
+        Ok(serde_json::to_value(summarize(registry.get(&parsed.id)?))?)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// `POST /plugin/consent`：记录用户已同意的能力集合（同意流程）。
+pub async fn record_consent(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: GrantsBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let grants = capability_ids(&parsed.grants)?;
+        registry.record_consent(&parsed.id, &grants)?;
+        Ok(serde_json::to_value(summarize(registry.get(&parsed.id)?))?)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// `POST /plugin/grants`：逐项撤销；新增授权必须走同意接口。
+pub async fn set_grants(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: GrantsBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let grants = capability_ids(&parsed.grants)?;
+        registry.set_grants(&parsed.id, &grants)?;
+        Ok(serde_json::to_value(summarize(registry.get(&parsed.id)?))?)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// `POST /plugin/uninstall`：卸载插件——删除登记项、授权、宿主副本与存储命名空间。
+///
+/// 只删宿主副本与登记，**不触碰用户源目录**；登记项与存储行在同一事务里删除，
+/// 副本在事务提交后清理（失败由守卫挪回）。
+pub async fn uninstall(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: IdBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        registry.uninstall(&parsed.id)?;
+        Ok(serde_json::Value::Null)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetQuery {
+    id: String,
+    path: String,
+}
+
+/// `GET /plugin-asset?id=…&path=…`：读取插件面板的静态资源。
+///
+/// 桌面端走 `plugin://` 协议，浏览器模式走这里；两端的路径判定都在内核
+/// `read_plugin_asset` 里（当前实现会拒绝越界路径、解析后落在目录外的链接与超过 8 MB 的文件）。
+pub async fn asset(
+    State(state): State<ServerState>,
+    Query(query): Query<AssetQuery>,
+) -> axum::response::Response {
+    let plugins_dir = state.storage.paths().root.join("plugins");
+    let result =
+        run_blocking(move || read_plugin_asset(&plugins_dir, &query.id, &query.path)).await;
+    match result {
+        Ok(asset) => (
+            [
+                (header::CONTENT_TYPE, asset.content_type),
+                (header::CACHE_CONTROL, "no-cache"),
+                // 资源被顶层打开时也按沙箱文档执行，且禁止自行联网：能力只能走消息总线。
+                (header::CONTENT_SECURITY_POLICY, "sandbox allow-scripts; connect-src 'none'"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            asset.bytes,
+        )
+            .into_response(),
+        Err(error) => ipc::to_response(Err(error)).into_response(),
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StorageKeyBody {
+    id: String,
+    key: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StorageSetBody {
+    id: String,
+    key: String,
+    value: String,
+}
+
+/// `POST /plugin/storage/get`：读插件自己命名空间里的一个键。
+///
+/// 插件身份由调用方传入（宿主从消息总线的沙箱上下文取得），内核再按身份过滤，
+/// 因此跨插件读取在 SQL 层就不成立。
+pub async fn storage_get(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: StorageKeyBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let value = registry.storage_get(&parsed.id, &parsed.key)?;
+        Ok(serde_json::json!(value))
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// `POST /plugin/storage/set`：写入插件自己的键；超配额或未授权时不写入。
+pub async fn storage_set(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: StorageSetBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let updated_at = chrono::Utc::now().to_rfc3339();
+        registry.storage_set(&parsed.id, &parsed.key, &parsed.value, &updated_at)?;
+        Ok(serde_json::Value::Null)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// `POST /plugin/storage/delete`：删除插件自己的键，返回是否确有数据被删除。
+pub async fn storage_delete(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: StorageKeyBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let deleted = registry.storage_delete(&parsed.id, &parsed.key)?;
+        Ok(serde_json::json!(deleted))
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentScriptBody {
+    url: String,
+    /// 只判定某个插件；缺省时判定全部已登记插件（宿主自动注入用）。
+    #[serde(default)]
+    id: Option<String>,
+}
+
+/// 单次响应里所有 eval 字符串的总预算（4 MB）。插件数量与条目数都不设上限，
+/// 但总量必须有界，避免「N 个插件各自 1 MB」把本地服务响应撑爆。
+const MAX_CONTENT_SCRIPT_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
+/// 单个插件的注入判定 → 宿主可直接消费的形状。
+///
+/// `evals` 是包好的 `eval` 字符串：注入策略与包装都在内核里，宿主只负责执行，
+/// 避免两端各写一份脚本拼接逻辑。
+fn content_script_wire(
+    id: &str,
+    decision: ContentScriptDecision,
+    budget: &mut usize,
+) -> Result<serde_json::Value, AppError> {
+    match decision {
+        ContentScriptDecision::Inject(scripts) => {
+            let mut evals = Vec::with_capacity(scripts.len());
+            for script in &scripts {
+                let eval = wrap_for_eval(script);
+                *budget = budget.saturating_add(eval.len());
+                if *budget > MAX_CONTENT_SCRIPT_RESPONSE_BYTES {
+                    return Err(AppError::InvalidInput(
+                        "内容脚本总量超过 4 MB 上限，请减少插件脚本".to_string(),
+                    ));
+                }
+                evals.push(eval);
+            }
+            Ok(serde_json::json!({
+                "id": id,
+                "injected": true,
+                "reason": serde_json::Value::Null,
+                "evals": evals,
+            }))
+        },
+        ContentScriptDecision::Skipped(reason) => Ok(serde_json::json!({
+            "id": id,
+            "injected": false,
+            "reason": reason.as_str(),
+            "evals": [],
+        })),
+    }
+}
+
+/// `POST /plugin/content-scripts`：按页面 URL 判定该注入哪些插件脚本。
+///
+/// 判定（启用 / 授权 / origin 匹配）全部在内核；未启用或未授权的插件返回
+/// `reason`，不会返回任何待执行脚本。
+pub async fn content_scripts(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: ContentScriptBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    if parsed.url.len() > 4096 {
+        return ipc::to_response(Err(AppError::InvalidInput("页面 URL 过长".to_string())));
+    }
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let decisions = match parsed.id.as_deref() {
+            Some(id) => vec![(id.to_string(), registry.content_scripts_for(id, &parsed.url)?)],
+            None => registry.content_scripts_for_all(&parsed.url)?,
+        };
+        let mut budget = 0usize;
+        let plugins: Vec<serde_json::Value> = decisions
+            .into_iter()
+            .map(|(id, decision)| content_script_wire(&id, decision, &mut budget))
+            .collect::<Result<_, _>>()?;
+        Ok(serde_json::json!({ "url": parsed.url, "plugins": plugins }))
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use adl_plugin::ContentScript;
+
+    #[test]
+    fn content_script_response_budget_is_enforced() {
+        let script = ContentScript {
+            plugin_id: "dev.example.demo".to_string(),
+            matches: vec!["*://*/*".to_string()],
+            js: "a".repeat(MAX_CONTENT_SCRIPT_RESPONSE_BYTES),
+            css: None,
+        };
+        let mut budget = 0usize;
+
+        let error = content_script_wire(
+            "dev.example.demo",
+            ContentScriptDecision::Inject(vec![script]),
+            &mut budget,
+        )
+        .expect_err("超过总预算必须拒绝");
+
+        assert!(matches!(error, AppError::InvalidInput(_)), "{error}");
+    }
+}

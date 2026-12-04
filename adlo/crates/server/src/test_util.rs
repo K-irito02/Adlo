@@ -63,6 +63,7 @@ pub fn test_server_state() -> ServerState {
     ServerState {
         data_dir: dir.clone(),
         storage,
+        plugins: crate::state::init_plugin_registry(&dir),
         db: db.clone(),
         config: Arc::new(RwLock::new(AppConfig::default())),
         event_bus: EventBus::new(256),

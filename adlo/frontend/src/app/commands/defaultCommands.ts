@@ -48,6 +48,12 @@ export const DEFAULT_COMMANDS: CommandMeta[] = [
     defaultKeybind: 'mod+shift+b',
   },
   {
+    id: 'view.plugins',
+    titleKey: 'menuOpenPluginsPanel',
+    group: 'view',
+    defaultKeybind: 'mod+shift+x',
+  },
+  {
     id: 'view.terminal',
     titleKey: 'menuOpenTerminalPanel',
     group: 'view',

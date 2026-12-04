@@ -1,4 +1,5 @@
 import type { DigitalLifeBridge } from '../shared/ipc/digital-life';
+import type { InjectionReport } from '../shared/ipc/plugin';
 import type {
   StorageApplyResult,
   StorageBridge,
@@ -54,6 +55,22 @@ export function createTauriBridge(baseUrl?: string): DigitalLifeBridge {
     // (OS file-manager reveal), `workspace.openInDefaultApp` (OS default player) and
     // `workspace.onFileChanged` (a Tauri channel subscription) are Tauri shell
     // capabilities with NO ad-server HTTP route.
+    // 插件面板入口由 `plugin://` 协议提供（Windows → `http://plugin.localhost`），
+    // 其余插件业务（含 `uninstall`）仍走 ad-server HTTP，经 `...http` 继承。
+    plugin: {
+      ...http.plugin,
+      panelUrl: (pluginId: string, entry: string) =>
+        `http://plugin.localhost/${encodeURIComponent(pluginId)}/${entry
+          .split('/')
+          .map(encodeURIComponent)
+          .join('/')}`,
+      // 内容脚本注入是桌面独有的 WebView 能力：判定仍在 ad-server，壳只执行 eval。
+      injectContent: (pluginId: string, tabId: string) =>
+        invokeIpc<InjectionReport>('plugin_inject_content', { pluginId, tabId }),
+      // 桌面壳提供全部能力；覆盖 http 端「浏览器模式不可用」的判定。
+      capabilityUnsupportedReason: () => null,
+    },
+
     workspace: {
       ...http.workspace,
       pickDirectory: tauriWorkspace.pickDirectory,

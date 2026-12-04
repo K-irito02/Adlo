@@ -30,6 +30,14 @@ import type { BrowserLandingSlice } from './slices/browserLandingSlice';
 import type { BrowserSearchEnginesSlice } from './slices/browserSearchEnginesSlice';
 import type { BrowserSlice } from './slices/browserSlice';
 import type { ReferenceSlice } from './slices/referenceSlice';
+import type { PluginSlice } from './slices/pluginSlice';
+import type {
+  PluginCategory,
+  PluginCategorySlice,
+  PluginStatusFilter,
+} from './slices/pluginCategorySlice';
+import type { PluginCategoryMove, PluginCategoryMoveError } from './slices/pluginCategoryOrder';
+import type { IpcResult as PluginIpcResult, PluginSummary } from '@shared/ipc/plugin';
 import type { ToastSlice } from './slices/toastSlice';
 import type { ErrorToastSlice } from './slices/errorToastSlice';
 import type { NotificationSlice } from './slices/notificationSlice';
@@ -126,6 +134,8 @@ type AllSlices = [
   BrowserSearchEnginesSlice,
   BrowserSlice,
   ReferenceSlice,
+  PluginSlice,
+  PluginCategorySlice,
   ToastSlice,
   ErrorToastSlice,
   NotificationSlice,
@@ -373,6 +383,26 @@ interface ReferenceActions {
   removeReference: (dataDir: string, name: string) => Promise<void>;
 }
 
+interface PluginActions {
+  refreshPlugins: () => Promise<void>;
+  importPlugin: (sourcePath: string) => Promise<PluginIpcResult<PluginSummary>>;
+  setPluginStatus: (
+    id: string,
+    status: PluginSummary['status'],
+  ) => Promise<PluginIpcResult<PluginSummary>>;
+  recordPluginConsent: (id: string, grants: string[]) => Promise<PluginIpcResult<PluginSummary>>;
+  setPluginGrants: (id: string, grants: string[]) => Promise<PluginIpcResult<PluginSummary>>;
+  uninstallPlugin: (id: string) => Promise<PluginIpcResult<void>>;
+  togglePluginCategoryExpanded: (categoryId: string) => void;
+  setAllPluginCategoriesExpanded: (expanded: boolean) => void;
+  movePluginCategoryNode: (move: PluginCategoryMove) => PluginCategoryMoveError | null;
+  togglePluginStatusFilter: (filter: PluginStatusFilter) => void;
+  setPluginSearchQuery: (query: string) => void;
+  selectPluginCategory: (categoryId: string | null) => void;
+  addPluginCategory: (name: string) => PluginCategory;
+  assignPluginToCategory: (pluginId: string, categoryId: string) => void;
+}
+
 interface UtilitiesActions {
   fetchClipboardHistory: (background?: boolean) => Promise<void>;
   removeClipboardItem: (id: string) => Promise<void>;
@@ -445,6 +475,7 @@ type AllActions = [
   SearchActions,
   DataFetchActions,
   ReferenceActions,
+  PluginActions,
   UtilitiesActions,
   DshActions,
   CenterActions,

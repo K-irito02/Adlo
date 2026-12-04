@@ -22,6 +22,7 @@ adl-hosted = { path = "../adl-hosted" }
 adl-kernel = { path = "../kernel" }
 adl-logging = { path = "../adl-logging" }
 adl-migration = { path = "../migration" }
+adl-plugin = { path = "../plugin" }
 adl-pty = { path = "../pty" }
 adl-storage = { path = "../storage" }
 adl-sysmon = { path = "../sysmon" }
@@ -30,6 +31,7 @@ adl-webapp-host = { path = "../webapp-host" }
 adl-workspace = { path = "../workspace" }
 async-trait.workspace = true
 axum = { version = "0.7", features = ["ws"] }
+chrono.workspace = true
 dirs.workspace = true
 futures.workspace = true
 reqwest.workspace = true

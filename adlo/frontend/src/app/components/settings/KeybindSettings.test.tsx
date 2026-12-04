@@ -163,7 +163,8 @@ describe('KeybindSettings', () => {
     );
 
     const rowResets = screen.getAllByLabelText('settingsShortcutsResetOneFor');
-    expect(rowResets.length).toBe(16);
+    // 17 条快捷键：原 16 条 + 插件面板（view.plugins，票 09）。
+    expect(rowResets.length).toBe(17);
   });
 
   it('filters commands by keybind text (raw mod+n)', () => {

@@ -1,0 +1,25 @@
+[package]
+name = "adl-plugin"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "adl_plugin"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+adl-errors = { path = "../errors" }
+serde.workspace = true
+semver.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+r2d2.workspace = true
+r2d2_sqlite.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

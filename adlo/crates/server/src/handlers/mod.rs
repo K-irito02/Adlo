@@ -7,6 +7,7 @@ pub mod env;
 pub mod harness;
 pub mod health;
 pub mod patch;
+pub mod plugin;
 pub mod reference;
 pub mod retrieval;
 pub mod snapshot;

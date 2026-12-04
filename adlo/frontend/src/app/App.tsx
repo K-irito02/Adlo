@@ -152,6 +152,7 @@ export function App() {
     openFilesView: () => navigateRightTool('files'),
     openChangesView: () => navigateRightTool('changes'),
     openBrowserView: () => navigateRightTool('browser'),
+    openPluginsView: () => navigateRightTool('plugins'),
     openTerminalView: () => navigateRightTool('terminal'),
     zoomIn: () => zoomBy(ZOOM_STEP),
     zoomOut: () => zoomBy(-ZOOM_STEP),

@@ -105,4 +105,25 @@ pub struct ServerState {
     /// 文件监听注册表：当前活动工作区 + 侧栏里所有已添加工作区（每根一个 watcher；
     /// 启动失败 warn 降级为该根无自动刷新，不影响其它根）。
     pub(crate) workspace_watchers: Arc<StdMutex<crate::workspace_watch::WorkspaceWatchers>>,
+    /// 插件登记表。初始化失败时为 `None`，插件域返回可读错误而不阻断服务启动。
+    pub plugins: Option<Arc<adl_plugin::PluginRegistry>>,
+}
+
+/// 打开插件登记表（`<root>/plugins.db` + `<root>/plugins/`）。
+///
+/// 失败只记录日志并返回 `None`：插件子系统不可用不应阻断工作区、终端等主链路。
+pub fn init_plugin_registry(root: &std::path::Path) -> Option<Arc<adl_plugin::PluginRegistry>> {
+    let host_version = semver::Version::parse(env!("CARGO_PKG_VERSION"))
+        .expect("CARGO_PKG_VERSION 必须是合法 semver");
+    match adl_plugin::PluginRegistry::open(
+        &root.join("plugins.db"),
+        &root.join("plugins"),
+        host_version,
+    ) {
+        Ok(registry) => Some(Arc::new(registry)),
+        Err(error) => {
+            tracing::warn!(error = %error, "插件登记表初始化失败，插件面板暂不可用");
+            None
+        },
+    }
 }

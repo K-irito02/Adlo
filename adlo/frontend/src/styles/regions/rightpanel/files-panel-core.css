@@ -381,3 +381,366 @@
   position: relative;
   overflow: visible;
 }
+
+/* 插件面板（票 09）：导航列 + 常驻主区；折叠时只剩主区。 */
+.adl-tool-surface--plugins {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 0;
+  height: 100%;
+}
+
+.adl-tool-surface--plugins.no-navigator {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.adl-tool-surface--plugins > .adl-tool-navigator {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 导航区内容可滚动：长列表不撑破 overflow:hidden 的侧栏。 */
+.adl-tool-surface--plugins > .adl-tool-navigator > .adl-tool-navigator__content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 搜索模式：内层容器自身滚动结果列表，外层不再滚动（否则筛选区会随长列表滚走）。 */
+.adl-tool-surface--plugins
+  > .adl-tool-navigator
+  > .adl-tool-navigator__content[data-mode='search'] {
+  overflow: hidden;
+}
+
+/* 工具栏第一行与其它面板同构（40px 高）。 */
+.adl-tool-context--plugins {
+  min-height: 40px;
+}
+
+/* ── 插件目录树（票 10）── */
+.adl-plugin-tree {
+  position: relative;
+  padding: var(--space-1) 0;
+}
+
+.adl-plugin-tree__group {
+  position: relative;
+}
+
+/* 吸顶分类头：粘在滚动容器顶端；嵌套分类用内联 top 逐层下移（一个分类头高度）。
+ * 背景必须不透明：吸顶头在滚动时遮挡其上方内容，半透明会让行透出来。 */
+.adl-plugin-tree__head {
+  position: sticky;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 var(--space-2);
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: pointer;
+}
+
+/* 嵌套分类头用更浅一层的背景，视觉上区分层级。 */
+.adl-plugin-tree__children .adl-plugin-tree__head {
+  background: var(--bg);
+}
+
+.adl-plugin-tree__head:hover {
+  background: var(--bg-hover);
+}
+
+/* 选中分类（票 14：决定「添加插件/新建分类」归属）。吸顶头必须保持不透明，
+ * 故不用半透明的 --accent-soft，改用不透明的次级底色 + 加粗文字标记选中。 */
+.adl-plugin-tree__head.is-selected {
+  background: var(--bg-hover);
+  font-weight: 600;
+}
+
+.adl-plugin-tree__chevron {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.adl-plugin-tree__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.adl-plugin-tree__count {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  padding: 0 4px;
+}
+
+.adl-plugin-tree__hover {
+  display: none;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 悬停分类时隐藏计数、显示尾部按钮（添加插件 / 更多）。 */
+.adl-plugin-tree__head:hover .adl-plugin-tree__hover {
+  display: flex;
+}
+
+.adl-plugin-tree__head:hover .adl-plugin-tree__count {
+  display: none;
+}
+
+.adl-plugin-tree__mini {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.adl-plugin-tree__mini:hover {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.adl-plugin-tree__plugin {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding-right: var(--space-2);
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.adl-plugin-tree__plugin:hover {
+  background: var(--bg-hover);
+}
+
+.adl-plugin-tree__plugin.is-selected {
+  background: var(--accent-soft);
+}
+
+.adl-plugin-tree__plugin-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+.adl-plugin-tree__plugin-version {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* ── 插件树拖拽（票 11）：复用 tree-dnd.css 的 --adl-dnd-* 中性落点反馈 ── */
+body.adl-plugin-dnd-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* 禁止态只显示禁用光标、不显示投放指示（GLOSSARY「禁止态」）。行内元素各自声明
+ * cursor（head/plugin 为 pointer），逐条覆盖而不是依赖继承。 */
+body.adl-plugin-dnd-not-allowed,
+body.adl-plugin-dnd-not-allowed .adl-plugin-tree,
+body.adl-plugin-dnd-not-allowed .adl-plugin-tree__head,
+body.adl-plugin-dnd-not-allowed .adl-plugin-tree__plugin,
+body.adl-plugin-dnd-not-allowed .adl-plugin-tree button {
+  cursor: not-allowed;
+}
+
+/* ── 插件列表模式（票 12）：书签列表同款扁平行 ── */
+.adl-plugin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.adl-plugin-list__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  padding: 0 var(--space-3) 0 var(--space-1);
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: pointer;
+}
+
+.adl-plugin-list__row:hover,
+.adl-plugin-list__row:focus-within {
+  background: var(--bg-hover);
+}
+
+.adl-plugin-list__row.is-selected {
+  background: var(--accent-soft);
+}
+
+/* 行主按钮铺满可用宽度，原生 button 保证指针与键盘均可选中。 */
+.adl-plugin-list__main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.adl-plugin-list__logo {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.adl-plugin-list__body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.adl-plugin-list__name {
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adl-plugin-list__path {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 状态点只在行末；悬停或键盘聚焦时隐藏并让位「更多操作」。
+ * 用 opacity + pointer-events 而非 display:none，保证「更多操作」按钮仍在 tab 序内。 */
+.adl-plugin-list__status {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  transition: opacity var(--duration-150) var(--ease-default);
+}
+
+.adl-plugin-list__status.is-ok {
+  background: var(--success);
+}
+
+.adl-plugin-list__status.is-warn {
+  background: var(--warning);
+}
+
+.adl-plugin-list__status.is-off {
+  background: var(--text-muted);
+}
+
+.adl-plugin-list__hover {
+  flex: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.adl-plugin-list__row:hover .adl-plugin-list__status,
+.adl-plugin-list__row:focus-within .adl-plugin-list__status {
+  opacity: 0;
+}
+
+.adl-plugin-list__row:hover .adl-plugin-list__hover,
+.adl-plugin-list__row:focus-within .adl-plugin-list__hover {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.adl-plugin-list__mini {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.adl-plugin-list__mini:hover {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+/* ── 插件搜索模式（票 13）：筛选区在搜索框上方，结果复用列表行 ── */
+/* 容器撑满内容区并自身 flex 布局：只有结果列表滚动，筛选区与搜索框常驻（原型固定 search area）。 */
+.adl-plugin-search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  min-height: 0;
+  height: 100%;
+}
+
+.adl-plugin-search > .adl-tool-navigator__summary-stats {
+  flex: none;
+}
+
+.adl-plugin-search > .adl-tool-search {
+  flex: none;
+}
+
+.adl-plugin-search__hint {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.adl-plugin-search > .adl-plugin-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 结果为空时的占位（复用空态样式）。 */
+.adl-plugin-search__empty {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}

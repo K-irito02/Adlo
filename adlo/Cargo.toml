@@ -6,6 +6,7 @@ members = [
     "crates/errors",
     "crates/migration",
     "crates/storage",
+    "crates/plugin",
     "crates/workspace",
     "crates/outline",
     "crates/pty",
@@ -75,6 +76,10 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 tokio-util = { version = "0.7", features = ["rt", "io"] }
 indexmap = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+tempfile = "3"
+percent-encoding = "2"
+r2d2 = "0.8"
+r2d2_sqlite = "0.34"
 
 [profile.dev]
 opt-level = 0

@@ -227,6 +227,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "adl-plugin"
+version = "0.1.0"
+dependencies = [
+ "adl-errors",
+ "r2d2",
+ "r2d2_sqlite",
+ "rusqlite",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "adl-pty"
 version = "0.1.0"
 dependencies = [
@@ -258,6 +274,7 @@ dependencies = [
  "adl-kernel",
  "adl-logging",
  "adl-migration",
+ "adl-plugin",
  "adl-pty",
  "adl-storage",
  "adl-sysmon",
@@ -266,6 +283,7 @@ dependencies = [
  "adl-workspace",
  "async-trait",
  "axum 0.7.9",
+ "chrono",
  "dirs 5.0.1",
  "futures",
  "reqwest",
@@ -374,6 +392,7 @@ dependencies = [
  "adl-kernel",
  "adl-logging",
  "adl-migration",
+ "adl-plugin",
  "adl-storage",
  "adl-types",
  "adl-update",
@@ -381,6 +400,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "futures",
+ "percent-encoding",
  "reqwest",
  "serde",
  "serde_json",

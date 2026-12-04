@@ -6,6 +6,7 @@ import type { DurableBridge } from '../shared/ipc/durable';
 import type { GitHubBridge } from '../shared/ipc/github';
 import type { ReferenceBridge } from '../shared/ipc/reference';
 import type { RetrievalBridge } from '../shared/ipc/retrieval';
+import type { PluginBridge } from '../shared/ipc/plugin';
 import type { SnapshotBridge } from '../shared/ipc/snapshot';
 import type { ClipboardBridge } from '../shared/ipc/clipboard';
 import { createPreviewFileSaveBridge } from './preview-file-save';
@@ -262,6 +263,20 @@ export async function setupPreviewBridge(): Promise<void> {
       http.snapshot,
       mockDigitalLifeBridge.snapshot,
     ),
+    // 登记表由 ad-server 提供；`preferHttpWhenReachable` 在探测不到服务时改用
+    // mock（空表 + import/uninstall 均 NOT_SUPPORTED）。卸载等生命周期方法经该代理
+    // 委托 http 端，无需单独实现。
+    plugin: {
+      ...preferHttpWhenReachable<PluginBridge>(
+        adlServerBaseUrl,
+        http.plugin,
+        mockDigitalLifeBridge.plugin,
+      ),
+      // 同步方法必须显式委托 http，不能落在 preferHttp 的 mock-first 分支。
+      panelUrl: http.plugin.panelUrl,
+      // 同步判定同样显式委托 http：浏览器模式的能力可用性与 http 端一致。
+      capabilityUnsupportedReason: http.plugin.capabilityUnsupportedReason,
+    },
     reference: preferHttpWhenReachable<ReferenceBridge>(
       adlServerBaseUrl,
       http.reference,

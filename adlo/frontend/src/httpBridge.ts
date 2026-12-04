@@ -24,6 +24,7 @@
  * `subscribeTerminalStream` maps bash tool output, and `subscribePtyOutput`
  * reuses the shared `/pty` WebSocket client (Task 6).
  */
+import type { PluginSummary } from './shared/ipc/plugin';
 import type {
   AgentRunStatus,
   AppInfo,
@@ -1325,6 +1326,39 @@ export function createHttpBridge({
         ),
       pruneSnapshots: (workspaceId: string, workspaceRoot: string) =>
         call<number>(baseUrl, '/snapshot/prune', POST({ workspaceId, workspaceRoot })),
+    },
+
+    // ── Plugin domain (APS registry; import needs a desktop folder picker).
+    plugin: {
+      list: () => call<PluginSummary[]>(baseUrl, '/plugin/list', GET()),
+      importFolder: (sourcePath: string) =>
+        call<PluginSummary>(baseUrl, '/plugin/import', POST({ sourcePath })),
+      setStatus: (id: string, status: string) =>
+        call<PluginSummary>(baseUrl, '/plugin/status', POST({ id, status })),
+      recordConsent: (id: string, grants: string[]) =>
+        call<PluginSummary>(baseUrl, '/plugin/consent', POST({ id, grants })),
+      setGrants: (id: string, grants: string[]) =>
+        call<PluginSummary>(baseUrl, '/plugin/grants', POST({ id, grants })),
+      uninstall: (id: string) => call<void>(baseUrl, '/plugin/uninstall', POST({ id })),
+      readStorage: (id: string, key: string) =>
+        call<string | null>(baseUrl, '/plugin/storage/get', POST({ id, key })),
+      writeStorage: (id: string, key: string, value: string) =>
+        call<void>(baseUrl, '/plugin/storage/set', POST({ id, key, value })),
+      deleteStorage: (id: string, key: string) =>
+        call<boolean>(baseUrl, '/plugin/storage/delete', POST({ id, key })),
+      // 浏览器模式没有 WebView 注入通道：明确回 NOT_SUPPORTED，不假装成功。
+      injectContent: async () => ({
+        ok: false,
+        error: {
+          code: 'NOT_SUPPORTED',
+          message: '浏览器模式不支持内容脚本注入，请在桌面端使用该能力',
+        },
+      }),
+      // 浏览器模式不可用的能力（与上面的 injectContent 判定同源）：内容脚本注入。
+      capabilityUnsupportedReason: (capabilityId: string) =>
+        capabilityId === 'browser.contentScript' ? 'NOT_SUPPORTED_IN_BROWSER' : null,
+      panelUrl: (pluginId: string, entry: string) =>
+        `${baseUrl}/plugin-asset?id=${encodeURIComponent(pluginId)}&path=${encodeURIComponent(entry)}`,
     },
 
     // ── GitHub / CI domain (token is write-only — set/clear/has only).

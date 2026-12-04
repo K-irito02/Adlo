@@ -39,6 +39,18 @@ async fn cors_layer(request: axum::http::Request<Body>, next: Next) -> Response<
 pub fn app_router(_state: ServerState) -> Router<ServerState> {
     Router::new()
         .route("/health", get(health::health))
+        // Plugin domain（APS 内核；桌面与浏览器模式共用同一登记表）
+        .route("/plugin/list", get(handlers::plugin::list))
+        .route("/plugin/import", post(handlers::plugin::import))
+        .route("/plugin-asset", get(handlers::plugin::asset))
+        .route("/plugin/status", post(handlers::plugin::set_status))
+        .route("/plugin/consent", post(handlers::plugin::record_consent))
+        .route("/plugin/grants", post(handlers::plugin::set_grants))
+        .route("/plugin/uninstall", post(handlers::plugin::uninstall))
+        .route("/plugin/storage/get", post(handlers::plugin::storage_get))
+        .route("/plugin/storage/set", post(handlers::plugin::storage_set))
+        .route("/plugin/storage/delete", post(handlers::plugin::storage_delete))
+        .route("/plugin/content-scripts", post(handlers::plugin::content_scripts))
         // App / preferences domain (browser-mode mirror of the shell app commands)
         .route("/app/info", get(handlers::app::get_info))
         .route("/app/preferences", post(handlers::app::update_preferences))

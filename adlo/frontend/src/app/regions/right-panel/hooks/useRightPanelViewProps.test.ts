@@ -158,4 +158,28 @@ describe('useRightPanelViewProps badges.changes（与变更面板同源）', () 
 
     expect(result.current.badges.changes).toBe(2);
   });
+
+  it('插件徽标只统计待确认授权的插件', () => {
+    const base = {
+      name: '演示插件',
+      version: '1.0.0',
+      domain: 'browser',
+      status: 'disabled' as const,
+      grants: [],
+      capabilities: ['panel.ui'],
+      origins: [],
+      panelEntry: null,
+      installedAt: '2026-12-03T00:00:00Z',
+    };
+    useAppStore.setState({
+      plugins: [
+        { ...base, id: 'dev.example.a', consented: false },
+        { ...base, id: 'dev.example.b', consented: true },
+      ],
+    });
+
+    const { result } = renderHook(() => useRightPanelViewProps());
+
+    expect(result.current.badges.plugins).toBe(1);
+  });
 });

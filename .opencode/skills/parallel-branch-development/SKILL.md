@@ -304,8 +304,8 @@ pnpm --dir "$ROOT/adlo" run check:all
 | 分支已合并   | 保留目录，注册表 `status: merged`                                     |
 | 分支被放弃   | 保留目录，`status: done`，`notes` 写明原因                            |
 | 会话结束     | 只更新注册表，不动目录                                                |
-| 只清产物     | `pnpm --dir adlo run worktree:disk -- --only <branch,…> --clean`（默认删 `target/` + `node_modules/`，保留 `.adl-instance`；其余开关见 `-- --help`） |
-| 注册表 stale | `pnpm --dir adlo run worktree:sessions -- --reap --older-than 3d`     |
+| 只清产物     | `pnpm --dir adlo run worktree:disk -- --only <branch,…> --clean`（默认只删 `target/`；其余开关见 `-- --help`） |
+| 注册表 stale | `pnpm --dir adlo run worktree:sessions -- --reap --older-than 3d`（顺带 purge 过期已关闭条目） |
 
 保留的目的是保住 `target/`、`node_modules/` 与 `adlo/.adl-instance/`（dev 实例 DB / WebView2 profile / locator，已移出 `target`，`cargo clean` 不再误删）。只有三种情况清理：用户明确要求；该工作树无 active 会话且 `target` 超 30 GB；目录已 `prunable`。
 
@@ -356,7 +356,7 @@ Remove-Item -LiteralPath "\\?\$WT_ROOT\<name>" -Recurse -Force # 整删后重跑
 
 `mode` = `new-worktree` / `existing-worktree`；`slot` = 工作树目录名；`history` 记录该工作树承载过的分支（固定绑定下一般只有一条，特批换分支后追加）；`status` 状态机 `active → paused → merged / done`（后两者均保留目录）。
 
-stale `active`（>24h 未更新）用 `pnpm --dir adlo run worktree:sessions -- --stale-only` 核对，`-- --reap --older-than 3d` 收口：脚本只把超阈值条目改为 `paused` 并追加 `notes`，不删文件。
+stale `active`（>24h 未更新）用 `pnpm --dir adlo run worktree:sessions -- --stale-only` 核对，`-- --reap --older-than 3d` 收口：脚本把超阈值条目改为 `paused` 并追加 `notes`，随后 purge 过期已关闭条目。
 
 写注册表文件必须显式 UTF-8 无 BOM（`[System.IO.File]::WriteAllText($p, $json, [System.Text.UTF8Encoding]::new($false))`）；禁止经 PowerShell 管道/重定向传文本（CJK 会被写成 `?`），见规则 `shell-encoding.md`。
 

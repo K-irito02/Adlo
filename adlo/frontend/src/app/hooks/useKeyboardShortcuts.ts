@@ -13,6 +13,7 @@ export interface ActionCallbacks {
   openChangesView: () => void;
   openBrowserView: () => void;
   openTerminalView: () => void;
+  openPluginsView: () => void;
   zoomIn: () => void;
   zoomOut: () => void;
   resetZoom: () => void;
@@ -27,6 +28,7 @@ const COMMAND_HANDLERS: Record<string, (callbacks: ActionCallbacks) => void> = {
   'view.changes': (cb) => cb.openChangesView(),
   'view.browser': (cb) => cb.openBrowserView(),
   'view.terminal': (cb) => cb.openTerminalView(),
+  'view.plugins': (cb) => cb.openPluginsView(),
   'zoom.in': (cb) => cb.zoomIn(),
   'zoom.out': (cb) => cb.zoomOut(),
   'zoom.reset': (cb) => cb.resetZoom(),
