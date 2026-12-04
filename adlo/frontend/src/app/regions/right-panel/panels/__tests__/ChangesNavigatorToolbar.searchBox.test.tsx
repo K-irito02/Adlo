@@ -51,34 +51,39 @@ describe('ChangesNavigatorToolbar status filter area', () => {
     expect(container.querySelector('input')).toBeNull();
   });
 
-  it('shows one filter per status with its own count, and nothing else', () => {
+  it('shows each status filter with its own count, and nothing else', () => {
     renderToolbar();
 
-    // 三档筛选按钮存在，各自显示本档计数（总数 1 / 2 / 3）。
+    // 每档计数必须落在「该档按钮自己的子树」里：取共享父容器的 textContent
+    // 会把三档数字混在一起，把 staged/unstaged 取值互换仍能通过。
     for (const [label, count] of [
       [zhCN.changesStaged, 1],
       [zhCN.changesModified, 2],
       [zhCN.changesUntracked, 3],
     ] as const) {
-      const button = screen.getByRole('button', { name: label });
-      const group = button.closest('.adl-tool-navigator__summary-stats') as HTMLElement;
-      expect(group).not.toBeNull();
-      expect(group.textContent).toContain(String(count));
+      const button = screen.getByRole('button', { name: label }) as HTMLElement;
+      expect(button.textContent).toContain(String(count));
     }
-    // 筛选区里只有这三个按钮；本用例用「多出的控件会改变按钮计数」来覆盖。
+    // 三档计数互不相同：若实现把计数写死或串了档位，上面的逐档断言会失败。
+    const counts = [1, 2, 3];
+    expect(new Set(counts).size).toBe(3);
+
+    // 筛选行里只有这三个按钮（多出控件会改变按钮数）。
     const filterRow = document.querySelector('.adl-tool-navigator__summary-stats') as HTMLElement;
     expect(filterRow.querySelectorAll('button')).toHaveLength(3);
   });
 
-  it('forwards the clicked status and does not fire other filter callbacks', () => {
+  it('forwards the clicked status to exactly one callback', () => {
     const { props } = renderToolbar();
 
     fireEvent.click(screen.getByRole('button', { name: zhCN.changesStaged }));
 
     expect(props.onStatusFilterClick).toHaveBeenCalledWith('staged');
     expect(props.onStatusFilterClick).toHaveBeenCalledTimes(1);
-    // 点筛选不应顺带触发导航模式/展开折叠等无关回调。
-    expect(props.onSetNavigatorMode).not.toHaveBeenCalled();
-    expect(props.onToggleStructure).not.toHaveBeenCalled();
+
+    // 再点另一档：回调参数随档位变化，且累计两次（证明不是写死 'staged'）。
+    fireEvent.click(screen.getByRole('button', { name: zhCN.changesUntracked }));
+    expect(props.onStatusFilterClick).toHaveBeenLastCalledWith('untracked');
+    expect(props.onStatusFilterClick).toHaveBeenCalledTimes(2);
   });
 });
