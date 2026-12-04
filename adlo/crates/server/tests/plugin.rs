@@ -171,6 +171,17 @@ async fn import_then_list_returns_the_plugin() {
     let (_, list) = send(state, Method::GET, "/plugin/list", None).await;
     assert_eq!(list["data"].as_array().unwrap().len(), 1);
     assert_eq!(list["data"][0]["version"], json!("1.0.0"));
+    // 回归（2026-12-05）：`installDir` 曾被前端「打开选中插件目录」读取，
+    // 但 `summarize` 没把它带出去 —— 界面拿到 undefined 后静默失败。
+    let install_dir = list["data"][0]["installDir"].as_str().unwrap();
+    assert!(
+        install_dir.ends_with("dev.example.demo"),
+        "installDir 必须是宿主副本目录，实际 {install_dir}"
+    );
+    assert!(
+        std::path::Path::new(install_dir).is_absolute(),
+        "installDir 必须是绝对路径（界面直接交给文件管理器）"
+    );
 }
 
 #[tokio::test]

@@ -33,6 +33,9 @@ struct PluginSummary {
     origins: Vec<String>,
     panel_entry: Option<String>,
     icon: Option<String>,
+    /// 宿主副本目录（绝对路径）。界面「打开选中插件目录」消费它；
+    /// 缺失时该动作会拿到 `undefined` 并静默失败。
+    install_dir: String,
     installed_at: String,
 }
 
@@ -71,6 +74,7 @@ fn summarize(plugin: InstalledPlugin) -> PluginSummary {
         origins: plugin.origins,
         panel_entry: plugin.panel_entry,
         icon: plugin.icon,
+        install_dir: plugin.install_dir.to_string_lossy().into_owned(),
         installed_at: plugin.installed_at,
     }
 }
