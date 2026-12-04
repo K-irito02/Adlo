@@ -28,6 +28,10 @@ import type { PluginsNavigatorMode } from '@stores/types';
 import type { CapabilityAvailability, PluginSummary } from '@shared/ipc/plugin';
 import { capabilityAvailability } from '@shared/ipc/plugin';
 import { DEFAULT_PLUGIN_CATEGORY, type PluginCategory } from '@stores/slices/pluginCategorySlice';
+import {
+  PLUGINS_NAVIGATOR_WIDTH_MIN,
+  PLUGINS_NAVIGATOR_WIDTH_MAX,
+} from '@stores/slices/uiSliceTypes';
 import { PluginSandbox } from './PluginSandbox';
 import { PluginCategoryTree } from './PluginCategoryTree';
 import { PluginFlatList } from './PluginFlatList';
@@ -102,8 +106,8 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const setPluginsNavigatorWidth = useAppStore((s) => s.setPluginsNavigatorWidth);
   const { handlePointerDown: handleNavigatorResizeStart } = useNavigatorResize({
     onWidthCommit: setPluginsNavigatorWidth,
-    minWidth: 180,
-    maxWidth: 300,
+    minWidth: PLUGINS_NAVIGATOR_WIDTH_MIN,
+    maxWidth: PLUGINS_NAVIGATOR_WIDTH_MAX,
   });
 
   // 目录模式「全部展开/折叠」按钮的状态：只要还有分类处于折叠态，就显示为「未全部展开」。
@@ -407,8 +411,9 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
     }
     const opened = await useAppStore.getState().openFileOutsideWorkspaces(resolved.data);
     if (opened) {
-      // 文件已读进「文件」面板，但当前可能还停在插件面板 —— 必须切过去，
-      // 否则用户看不到任何变化（与 openByMethod 打开外部文件同一语义）。
+      // 已发起在「文件」面板打开（返回 true 表示路径可解析并已发起读取），
+      // 但当前可能还停在插件面板 —— 必须切过去，否则用户看不到任何变化
+      // （与 openByMethod 打开外部文件同一语义）。
       useAppStore.getState().navigateRightTool('files');
     } else {
       setError(t.pluginDevDocOpenFailed);
@@ -651,8 +656,9 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
               {loading && plugins.length === 0 ? (
                 <LoadingRow variant="center" message={t.pluginLoading} />
               ) : navigatorMode === 'search' ? (
-                /* 搜索模式先于空态判定：筛选区与搜索框必须常驻（与浏览器面板一致），
-                   空登记表也要能进入筛选/检索，空结果由 PluginSearchMode 自己提示。 */
+                /* 搜索模式先于空态判定：加载完成后筛选区与搜索框常驻（与浏览器面板一致），
+                   空登记表也能进入筛选/检索；空结果由 PluginSearchMode 自己提示。
+                   加载期（loading && 空表）仍走上面的 LoadingRow 分支。 */
                 <PluginSearchMode
                   plugins={plugins}
                   categories={pluginCategories}
@@ -708,8 +714,8 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                 放到 aside 外层会让 closest 找不到节点、拖动完全无响应。 */}
             <NavigatorResizeHandle
               label={t.resizePluginsNavigator}
-              minWidth={180}
-              maxWidth={300}
+              minWidth={PLUGINS_NAVIGATOR_WIDTH_MIN}
+              maxWidth={PLUGINS_NAVIGATOR_WIDTH_MAX}
               currentWidth={pluginsNavigatorWidth}
               onPointerDown={handleNavigatorResizeStart}
             />

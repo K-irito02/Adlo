@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
-import { exactRuleBody, findRuleGroups, ruleBody } from './testing/cssRules';
+import { exactRuleBody, findRuleGroups, listRuleGroups } from './testing/cssRules';
 
 const filesNavigatorCss = readFileSync(
   new URL('./regions/rightpanel/files-navigator.css', import.meta.url),
@@ -13,6 +13,14 @@ const filesPanelCoreCss = readFileSync(
 );
 const browserWebviewCss = readFileSync(
   new URL('./regions/rightpanel/browser-webview.css', import.meta.url),
+  'utf8',
+);
+const changesPanelCss = readFileSync(
+  new URL('./regions/rightpanel/changes-panel.css', import.meta.url),
+  'utf8',
+);
+const changesToolbarSource = readFileSync(
+  new URL('../app/regions/right-panel/panels/ChangesNavigatorToolbar.tsx', import.meta.url),
   'utf8',
 );
 
@@ -65,18 +73,28 @@ describe('right-panel status filter buttons: single source of truth', () => {
 
   it('no panel re-declares the button body inside its own scope', () => {
     // 面板作用域只允许调栅格（summary-stats）与标签（summary-label）。
-    const scopedOverrides: { css: string; selector: string }[] = [
-      {
-        css: filesPanelCoreCss,
-        selector: '.adl-plugin-search .adl-tool-navigator__summary-stat',
-      },
-      {
-        css: browserWebviewCss,
-        selector: '.adl-tool-panel--browser .adl-tool-navigator__summary-stat',
-      },
-    ];
-    for (const { css, selector } of scopedOverrides) {
-      expect(exactRuleBody(css, selector), `${selector} must not redeclare the body`).toBeNull();
+    // 回归：曾用 `exactRuleBody` 逐字匹配裸基类选择器，`:hover` / `:focus-visible` /
+    // `.is-active` 等变体全部漏网——而本轮修掉的浏览器面板漂移恰恰是 hover 底色。
+    // 改为枚举面板作用域内所有含 `summary-stat` 的规则，逐条断言不是「本体声明」。
+    const BODY_PROPERTIES =
+      /(?:^|[;{])\s*(min-height|height|background|background-color|box-shadow|border|border-color|padding)\s*:/;
+    for (const [panel, css] of [
+      ['plugin', filesPanelCoreCss],
+      ['browser', browserWebviewCss],
+      ['changes', changesPanelCss],
+    ] as const) {
+      const offending = listRuleGroups(css).filter((rule) => {
+        // 只看面板作用域内的 summary-stat 规则（共享基类在 files-navigator.css，不在此列）。
+        if (!rule.selector.includes('summary-stat')) {
+          return false;
+        }
+        // 标签排版（颜色/字号/字重）不是「本体」。
+        return BODY_PROPERTIES.test(rule.body.replace(/\/\*[\s\S]*?\*\//g, ''));
+      });
+      expect(
+        offending.map((rule) => `${panel}: ${rule.selector}`),
+        `${panel} panel must not redeclare the filter button body`,
+      ).toEqual([]);
     }
   });
 
@@ -100,11 +118,32 @@ describe('right-panel status filter buttons: single source of truth', () => {
     expect(baseGrid).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
   });
 
-  it('keeps the changes panel toolbar free of a search box', () => {
-    // 用户明确要求：不为变更面板新增搜索框（只统一筛选区观感）。
-    expect(browserWebviewCss).not.toContain('.adl-tool-panel--changes .adl-tool-search');
-    const changesToolbar = ruleBody(filesNavigatorCss, '.adl-tool-navigator__summary');
-    expect(changesToolbar).toContain('border-bottom: 1px solid var(--border-subtle)');
-    expect(changesToolbar).toContain('background: linear-gradient');
+  it('keeps the changes status-filter area free of a search box', () => {
+    // 用户明确要求：不为变更面板的「状态筛选区」新增搜索框（只统一筛选观感）。
+    // 回归：曾只断言 browser-webview.css（浏览器面板样式表）里不存在该选择器，
+    // 而变更面板的样式在 changes-panel.css、结构在 ChangesNavigatorToolbar.tsx ——
+    // 往变更筛选区加搜索框根本不会触碰前者，该断言恒真。
+    // 注意：`.adl-changes-branch-search` 是变更面板既有的「分支搜索框」，与筛选区无关，
+    // 因此断言收窄到状态筛选区作用域（`.adl-tool-navigator__summary`）内。
+    const summaryScopedSearchRules = listRuleGroups(changesPanelCss)
+      .filter((rule) => rule.selector.includes('adl-tool-navigator__summary'))
+      .filter((rule) => rule.selector.includes('adl-tool-search'));
+    expect(
+      summaryScopedSearchRules.map((rule) => rule.selector),
+      'changes status-filter area must not gain a search box',
+    ).toEqual([]);
+
+    // 工具栏组件里筛选区固定渲染三档按钮，不含输入框。
+    const filterSection = changesToolbarSource.slice(
+      changesToolbarSource.indexOf('className="adl-tool-navigator__summary"'),
+      changesToolbarSource.indexOf('</div>', changesToolbarSource.indexOf('changesUntracked')),
+    );
+    expect(filterSection).not.toContain('adl-tool-search');
+    expect(filterSection).not.toContain('<input');
+
+    // 筛选区本身仍保留渐变底与底部分隔线（与插件/浏览器面板同一观感）。
+    const changesFilterArea = exactRuleBody(filesNavigatorCss, '.adl-tool-navigator__summary');
+    expect(changesFilterArea).toContain('border-bottom: 1px solid var(--border-subtle)');
+    expect(changesFilterArea).toContain('background: linear-gradient');
   });
 });

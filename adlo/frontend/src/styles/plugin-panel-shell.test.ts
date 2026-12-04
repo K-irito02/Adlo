@@ -10,13 +10,14 @@ const filesPanelCss = readFileSync(
 
 /**
  * 插件面板外壳（票 09）的 CSS 契约：
- * - 主体用两列 grid（导航列 + 常驻主区），不是把 `.adl-tool-surface` 的
- *   三列 grid（56/220/1fr）原样沿用；
- * - 折叠导航列时收成单列（`no-navigator`），主区仍在；
+ * - 主体是 flex 行（导航列宽度由 `--adl-files-nav-width` inline 变量驱动），不是三列
+ *   grid（56/220/1fr）——拖拽线写的是导航列 inline width，grid 轨道会吃掉它；
+ * - 折叠导航列时 `PluginsPanel` 整段不渲染 `.adl-tool-navigator`，故不存在对应的
+ *   折叠态 CSS（该断言在 `PluginsPanel.test.tsx` 的 DOM 用例里）；
  * - 导航内容区可滚动，长列表不撑破 `overflow:hidden` 的侧栏；
  * - 工具栏第一行与其它面板同高（40px）。
  *
- * 这些是「删掉就出错」的约束：去掉 `display:grid` 后两列布局失效、去掉
+ * 这些是「删掉就出错」的约束：去掉 `display:flex` 后两区不再并排、去掉
  * `overflow-y:auto` 后长列表被裁切、去掉 40px 后工具栏高度与其它面板不一致。
  */
 describe('plugin panel shell contract', () => {
@@ -31,12 +32,8 @@ describe('plugin panel shell contract', () => {
     expect(navigator).toContain('width: var(--adl-files-nav-width');
     expect(navigator).toContain('flex: 0 0 auto');
 
-    // 折叠：导航列不再占位，主区独占（不再是单列 grid）。
-    const collapsed = ruleBody(
-      filesPanelCss,
-      '.adl-tool-surface--plugins.no-navigator > .adl-tool-navigator',
-    );
-    expect(collapsed).toContain('display: none');
+    // 折叠态没有对应 CSS：PluginsPanel 在 navigatorCollapsed 时整段不渲染导航列，
+    // 该行为的断言在 PluginsPanel.test.tsx（DOM 用例），不在这里锁一条死规则。
   });
 
   it('scrolls navigator content instead of clipping it', () => {

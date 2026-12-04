@@ -943,6 +943,9 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       await screen.findByText('演示插件');
+      // 关键前置：把当前面板置为「插件」。activeRightTool 初值本就是 'files'，
+      // 不先切换的话「打开后切到文件面板」的断言恒真（删掉实现也不会红）。
+      useAppStore.setState({ activeRightTool: 'plugins' });
       fireEvent.click(screen.getAllByRole('button', { name: '更多操作' })[0]);
       fireEvent.click(
         within(await screen.findByRole('menu')).getByRole('menuitem', { name: '打开插件开发文档' }),
@@ -954,8 +957,10 @@ describe('PluginsPanel', () => {
         expect(openFileOutsideWorkspaces).toHaveBeenCalledWith('C:/data/docs/plugin-spec/SPEC.md'),
       );
       expect(calls.openExternal).not.toHaveBeenCalled();
-      // 必须在右侧「文件」面板可见：只读进隐藏面板会让用户觉得「点了没反应」。
+      // 必须在右侧「文件」面板可见：只发起打开而不切面板会让用户觉得「点了没反应」。
       await waitFor(() => expect(useAppStore.getState().activeRightTool).toBe('files'));
+      // navigateRightTool 同时展开右侧面板，折叠态下切换才不会「切了但看不见」。
+      expect(useAppStore.getState().rightCollapsed).toBe(false);
     });
 
     it('explains that the plugin spec needs the desktop app in browser mode', async () => {

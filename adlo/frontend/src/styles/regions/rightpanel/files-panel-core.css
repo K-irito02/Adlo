@@ -399,10 +399,8 @@
   min-height: 0;
 }
 
-/* 折叠导航列：宽度归零、去掉右边框，主区占满（与 .is-navigator-collapsed 同语义）。 */
-.adl-tool-surface--plugins.no-navigator > .adl-tool-navigator {
-  display: none;
-}
+/* 折叠导航列：`PluginsPanel` 在该状态下整段不渲染 `.adl-tool-navigator`，
+   故这里无需再写「宽度归零 / display:none」的 CSS——不存在的节点无法被样式命中。 */
 
 .adl-tool-surface--plugins > .adl-tool-primary {
   flex: 1;
@@ -792,9 +790,8 @@ body.adl-plugin-dnd-not-allowed .adl-plugin-tree button {
   white-space: nowrap;
 }
 
-.adl-plugin-search > .adl-tool-search {
-  flex: none;
-}
+/* 搜索框的排版由 `.adl-plugin-search .adl-tool-search--navigator` 承担；
+ * 它已移入 `.adl-tool-navigator__context--search`，不再是本容器的直系子节点。 */
 
 .adl-plugin-search > .adl-plugin-list {
   flex: 1;

@@ -24,7 +24,17 @@ const SPEC_RELATIVE_PATH: &str = "docs/plugin-spec/SPEC.md";
 /// 确保宿主持有一份最新的插件规范，并返回其绝对路径。
 ///
 /// 幂等：目录不存在则创建；内容与内嵌版本一致时不重写（省 IO 且保留用户的 mtime）。
-pub fn ensure_local_plugin_spec(data_root: &std::path::Path) -> Result<PathBuf, AppError> {
+///
+/// 只接受绝对数据根：调用方（`openFileOutsideWorkspaces` → `splitAbsolutePath`）
+/// 按绝对路径解析，相对路径会落到进程 CWD 且被消费端拒绝——命令成功但用户看到
+/// 打开失败。与同层 `tree_cache_dir_from_state` 的守卫同口径（fail-loud）。
+fn ensure_local_plugin_spec(data_root: &std::path::Path) -> Result<PathBuf, AppError> {
+    if !data_root.is_absolute() {
+        return Err(AppError::InvalidInput(format!(
+            "plugin spec data root is not absolute: {}",
+            data_root.display()
+        )));
+    }
     let target = data_root.join(SPEC_RELATIVE_PATH);
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(|error| {
@@ -69,18 +79,34 @@ mod tests {
     }
 
     #[test]
-    fn writes_the_spec_once_and_reports_a_stable_path() {
+    fn writes_the_spec_once_and_reports_a_stable_absolute_path() {
         let root = temp_root("write");
         let first = ensure_local_plugin_spec(&root).unwrap();
         assert!(first.is_file());
         assert!(first.ends_with("SPEC.md"));
+        // 调用方按绝对路径解析（splitAbsolutePath 拒绝相对路径），必须如实返回。
+        assert!(first.is_absolute());
         assert_eq!(std::fs::read_to_string(&first).unwrap(), PLUGIN_SPEC_MARKDOWN);
 
-        // 幂等：再次调用返回同一路径，内容不变。
+        // 幂等且不重写：内容一致时第二次调用不触碰磁盘 —— 用 mtime 证明。
+        let mtime_before = std::fs::metadata(&first).unwrap().modified().unwrap();
         let second = ensure_local_plugin_spec(&root).unwrap();
         assert_eq!(first, second);
         assert_eq!(std::fs::read_to_string(&second).unwrap(), PLUGIN_SPEC_MARKDOWN);
+        let mtime_after = std::fs::metadata(&second).unwrap().modified().unwrap();
+        assert_eq!(
+            mtime_before, mtime_after,
+            "up-to-date copy must not be rewritten (mtime changed)"
+        );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_a_relative_data_root_instead_of_writing_into_the_cwd() {
+        // 回归：数据根可被配成相对路径（storage preflight 允许），若照写会落到进程
+        // CWD 并返回相对路径；消费端 splitAbsolutePath 拒绝 → 命令成功但打不开。
+        let err = ensure_local_plugin_spec(std::path::Path::new("relative/root"));
+        assert!(err.is_err(), "relative data root must be rejected");
     }
 
     #[test]

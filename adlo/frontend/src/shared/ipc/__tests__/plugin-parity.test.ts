@@ -153,6 +153,26 @@ describe('plugin bridge parity', () => {
       expect(result.error.code).toBe('NOT_SUPPORTED');
     }
   });
+  it('http and mock report localSpecDoc as NOT_SUPPORTED instead of a fake path', async () => {
+    // 回归：本能力在浏览器端没有宿主文件系统；若返回伪造的成功路径，
+    // 面板会拿它去打开文件（用户看到「已就位但打不开」而不是桌面端提示）。
+    const http = createHttpBridge({ baseUrl: BASE_URL }).plugin;
+    for (const result of [await http.localSpecDoc(), await mockPlugin.localSpecDoc()]) {
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error.code).toBe('NOT_SUPPORTED');
+      }
+    }
+  });
+  it('tauri localSpecDoc delegates to the desktop command', async () => {
+    const { invoke } = await import('@tauri-apps/api/core');
+    vi.mocked(invoke).mockResolvedValueOnce({ ok: true, data: 'C:/data/docs/plugin-spec/SPEC.md' });
+
+    const result = await createTauriBridge(BASE_URL).plugin.localSpecDoc();
+
+    expect(invoke).toHaveBeenCalledWith('plugin_local_spec_doc', undefined);
+    expect(result).toEqual({ ok: true, data: 'C:/data/docs/plugin-spec/SPEC.md' });
+  });
   it('capability availability matches the runtime (http=browser, tauri=desktop)', () => {
     const http = createHttpBridge({ baseUrl: BASE_URL }).plugin;
     const tauri = createTauriBridge(BASE_URL).plugin;
