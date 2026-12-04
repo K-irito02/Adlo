@@ -546,7 +546,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
       </div>
 
       <div
-        className={`adl-tool-surface adl-tool-surface--plugins${navigatorCollapsed ? ' no-navigator' : ''}`}
+        className="adl-tool-surface adl-tool-surface--plugins"
         style={{ '--adl-files-nav-width': `${pluginsNavigatorWidth}px` } as React.CSSProperties}
       >
         {!navigatorCollapsed ? (

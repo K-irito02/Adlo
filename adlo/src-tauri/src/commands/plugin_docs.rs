@@ -23,7 +23,7 @@ const SPEC_RELATIVE_PATH: &str = "docs/plugin-spec/SPEC.md";
 
 /// 确保宿主持有一份最新的插件规范，并返回其绝对路径。
 ///
-/// 幂等：目录不存在则创建；内容与内嵌版本一致时不重写（省 IO 且保留用户的 mtime）。
+/// 幂等：目录不存在则创建；内容与内嵌版本一致时**不写盘**（只读比对，保留用户的 mtime）。
 ///
 /// 只接受绝对数据根：调用方（`openFileOutsideWorkspaces` → `splitAbsolutePath`）
 /// 按绝对路径解析，相对路径会落到进程 CWD 且被消费端拒绝——命令成功但用户看到
@@ -88,15 +88,18 @@ mod tests {
         assert!(first.is_absolute());
         assert_eq!(std::fs::read_to_string(&first).unwrap(), PLUGIN_SPEC_MARKDOWN);
 
-        // 幂等且不重写：内容一致时第二次调用不触碰磁盘 —— 用 mtime 证明。
-        let mtime_before = std::fs::metadata(&first).unwrap().modified().unwrap();
+        // 幂等且不重写：把目标钉到一个远古时间戳再调用一次。
+        // 若实现每次都写盘，mtime 会被刷新到「现在」；只比较两次 mtime 相等不够
+        // （Windows 时钟粒度粗，重写可能落在同一 tick），因此先钉死基准时间。
+        let pinned = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        std::fs::File::options().write(true).open(&first).unwrap().set_modified(pinned).unwrap();
         let second = ensure_local_plugin_spec(&root).unwrap();
         assert_eq!(first, second);
         assert_eq!(std::fs::read_to_string(&second).unwrap(), PLUGIN_SPEC_MARKDOWN);
-        let mtime_after = std::fs::metadata(&second).unwrap().modified().unwrap();
         assert_eq!(
-            mtime_before, mtime_after,
-            "up-to-date copy must not be rewritten (mtime changed)"
+            std::fs::metadata(&second).unwrap().modified().unwrap(),
+            pinned,
+            "up-to-date copy must not be rewritten (pinned mtime changed)"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

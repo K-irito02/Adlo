@@ -118,6 +118,10 @@ afterEach(() => {
       plugins: false,
       settings: false,
     },
+    // 每次用例重置导航上下文：部分用例会前置改写这两项以摆脱默认值，
+    // 不复位会让断言依赖执行顺序。
+    activeRightTool: 'files',
+    rightCollapsed: false,
   });
 });
 
@@ -939,13 +943,16 @@ describe('PluginsPanel', () => {
         data: 'C:/data/docs/plugin-spec/SPEC.md',
       });
       const openFileOutsideWorkspaces = vi.fn(async () => true);
-      useAppStore.setState({ openFileOutsideWorkspaces });
+      // 前置：停在插件面板，且右侧面板处于折叠态。两者初值都不是这样，
+      // 不先置位的话「切到 files」「展开面板」两条断言都恒真（空转）。
+      useAppStore.setState({
+        openFileOutsideWorkspaces,
+        activeRightTool: 'plugins',
+        rightCollapsed: true,
+      });
 
       renderPanel();
       await screen.findByText('演示插件');
-      // 关键前置：把当前面板置为「插件」。activeRightTool 初值本就是 'files'，
-      // 不先切换的话「打开后切到文件面板」的断言恒真（删掉实现也不会红）。
-      useAppStore.setState({ activeRightTool: 'plugins' });
       fireEvent.click(screen.getAllByRole('button', { name: '更多操作' })[0]);
       fireEvent.click(
         within(await screen.findByRole('menu')).getByRole('menuitem', { name: '打开插件开发文档' }),

@@ -133,13 +133,13 @@ describe('right-panel status filter buttons: single source of truth', () => {
       'changes status-filter area must not gain a search box',
     ).toEqual([]);
 
-    // 工具栏组件里筛选区固定渲染三档按钮，不含输入框。
-    const filterSection = changesToolbarSource.slice(
-      changesToolbarSource.indexOf('className="adl-tool-navigator__summary"'),
-      changesToolbarSource.indexOf('</div>', changesToolbarSource.indexOf('changesUntracked')),
-    );
-    expect(filterSection).not.toContain('adl-tool-search');
-    expect(filterSection).not.toContain('<input');
+    // 工具栏组件全文不含搜索框：变更面板的搜索入口是既有的「分支搜索」
+    // （另外一处，与状态筛选区无关），状态筛选区当前与将来都不该有输入框。
+    // 回归：曾按「summary 起点 → changesUntracked 后第一个 </div>」切片，终点正好
+    // 落在 summary-stats 的闭合标签上 —— 在统计行之后（仍属筛选区）加搜索框仍在
+    // 切片之外，断言依旧全绿。改为全文件负向断言，不依赖单个 </div> 位置。
+    expect(changesToolbarSource).not.toContain('adl-tool-search');
+    expect(changesToolbarSource).not.toContain('<input');
 
     // 筛选区本身仍保留渐变底与底部分隔线（与插件/浏览器面板同一观感）。
     const changesFilterArea = exactRuleBody(filesNavigatorCss, '.adl-tool-navigator__summary');
