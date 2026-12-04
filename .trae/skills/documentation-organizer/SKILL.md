@@ -96,7 +96,8 @@ docs/
 
 **2.2 根目录保留文件**
 
-根目录仅保留以下项目级文档，其余移入 `docs/`：
+根目录仅保留项目级文档，其余移入 `docs/`。允许清单见
+`adlo/scripts/root-docs.mjs`（门禁读同一份），本表只作示意：
 
 | 文件 | 说明 |
 |------|------|
@@ -105,7 +106,7 @@ docs/
 | `CONTRIBUTING.md` | 贡献指南 |
 | `SECURITY.md` | 安全策略 |
 | `CONTEXT.md` | 术语表 |
-| `LICENSE` | 许可证 |
+| `LICENSE` | 许可证（无扫描价值） |
 | `CHANGELOG.md` | 变更日志（如有） |
 
 **2.3 命名规范**

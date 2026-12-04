@@ -28,3 +28,7 @@ adlo/frontend/src/types/
 adlo/frontend/*.config.ts
 adlo/frontend/*.config.js
 adlo/frontend/*.d.ts
+
+# Prose in docs/ is hand-formatted (tables, CJK alignment). No format:check covers it,
+# and prettier --write would rewrite hundreds of lines there; keep it out of the tool's scope.
+docs/

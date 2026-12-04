@@ -26,6 +26,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { findLatestProgressFile, hasP3P4Approval } from "./check-review-gate.mjs";
 import { claimKind, isCommentLine } from "./comment-claims.mjs";
+import { ROOT_DOC_FILES } from "./root-docs.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..", "..");
@@ -140,17 +141,8 @@ export function buildScopeOwnership(files, scopeMap) {
 }
 
 /** 文档/治理文件：P4 不审（P5 统一同步），避免文档措辞把审查轮次拖长。 */
-const ROOT_DOC_FILES = new Set([
-  "AGENTS.md",
-  "CONTEXT.md",
-  "CONTRIBUTING.md",
-  "GLOSSARY.md",
-  "README.md",
-  "RELEASE-CHECKLIST.md",
-  "RULES.md",
-  "SECURITY.md",
-  "SKILLS.md",
-]);
+// 清单真源见 `root-docs.mjs`：根文档增删只改那里，三个门禁脚本自动跟随。
+const ROOT_DOC_SET = new Set(ROOT_DOC_FILES);
 
 export function isDocsArtifact(file) {
   const normalized = file.replace(/\\/g, "/");
@@ -162,7 +154,7 @@ export function isDocsArtifact(file) {
     normalized === "adlo/AGENTS.md" ||
     normalized === "adlo/README.md" ||
     normalized === "adlo/CONTRIBUTING.md" ||
-    ROOT_DOC_FILES.has(normalized)
+    ROOT_DOC_SET.has(normalized)
   );
 }
 

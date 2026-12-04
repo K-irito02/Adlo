@@ -102,6 +102,13 @@ STEP="check-deleted-crates"
 ( cd "$ROOT/adlo" && node scripts/check-deleted-crates.mjs )
 STEP="check-no-new-any"
 ( cd "$ROOT/adlo" && node scripts/check-no-new-any.mjs )
+# 已跟踪 ∩ 已忽略：`.gitignore` 对已跟踪文件无效，`git rm --cached` 没落地时只有这里能发现。
+STEP="check-tracked-ignored"
+( cd "$ROOT/adlo" && node scripts/check-tracked-ignored.mjs )
+# 源码裸中文字面量（与 check:changed 同一门禁，提前到提交时拦）：
+# 桥接层诊断文案用英文，UI 文案必须走 i18n 字典。
+STEP="no bare CJK source"
+( cd "$ROOT/adlo/frontend" && node scripts/check-no-cjk-source.mjs )
 STEP="check-bridge-parity"
 ( cd "$ROOT/adlo" && node scripts/check-bridge-parity.mjs )
 # 新增注释里的绝对/计数断言：与 review-snapshot 同一套启发式，提前到提交时拦。

@@ -162,10 +162,12 @@ pnpm --dir frontend run check:changed -- --skip-tests
 pnpm --dir frontend run check:changed
 ```
 
-- 门禁 / 构建是 5–10 分钟级长命令：统一用 `pnpm run check:all:log` / `pnpm run release:build:log` 启动，再用 `pnpm run wait:logged -- --name check-all`（或 `release-build`）等待并读取尾部；固定名包装会自动把上一轮证据归档到 `<name>.previous-<timestamp>/`，可安全重复运行。不要前台缓冲输出等超时。底层实现见 `adlo/scripts/run-logged.mjs`，result JSON 保留原始退出码。
+- 门禁 / 构建是 5–10 分钟级长命令：统一用 `pnpm run check:all:log` / `pnpm run check:repo:log` / `pnpm run release:build:log` 启动，再用 `pnpm run wait:logged -- --name check-all`（或 `check-repo`、`release-build`）等待并读取尾部；固定名包装会自动把上一轮证据归档到 `<name>.previous-<timestamp>/`，可安全重复运行。不要前台缓冲输出等超时。底层实现见 `adlo/scripts/run-logged.mjs`，result JSON 保留原始退出码。
+- **改完再验一次用 `check:repo:log`**：只跑仓库不变量（秒级子集），不是 `check:all`。修复循环本身用 `check:changed --base merge-base`（覆盖分支分叉点..HEAD），别每轮重跑全量 `check:repo`。
 - 只看末尾用 `Select-Object -Last <N>`；**不要**用 `Select-String`/`rg` 过滤命令输出（内容检索一律用 `grep` 工具，见 shell-encoding 规则）。
 - 单次任务里不要把完整门禁跑成每一轮修复的固定动作：中间轮 `--skip-tests`，只在生成审查快照前与提交前跑完整版。
 - **大批量变更先看规模**：一次动上千文件（删除 / 迁移 / 批量 ignore）时先 `git status --porcelain | wc -l`、`git diff --cached --stat | tail -1`；要路径就按前缀过滤（`git diff --cached --name-only -- <dir>`）。直接 `git status` 会打印数千行，把上下文窗口灌满。
+- **把目录移出仓库**（保留本机文件）：`git rm -r --cached <dir>` + `.gitignore` 加该目录，然后**用 `git ls-files -ci --exclude-standard` 验收**——`.gitignore` 对已跟踪文件无效，`git check-ignore` 只证明规则命中、`git status` 的 `D` 暂存会被后续 `stash`/`add -A` 抹掉（2026-12-04 实测两次「成功」提交后文件仍在树里）。`check:tracked-ignored` 已把这条做成门禁。
 
 ## 终端调试
 

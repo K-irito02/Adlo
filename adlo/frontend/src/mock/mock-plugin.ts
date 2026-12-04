@@ -3,6 +3,8 @@ import type { PluginBridge } from '../shared/ipc/plugin';
 /**
  * 纯前端 mock：没有文件系统，`list` 返回空登记表，`importFolder` 明确回
  * `NOT_SUPPORTED`（不伪造导入成功）。
+ *
+ * 消息是给开发者看的诊断文本（界面按 `error.code` 决定文案），与 httpBridge 同用英文。
  */
 export const mockPlugin: PluginBridge = {
   list: async () => ({ ok: true, data: [] }),
@@ -10,7 +12,7 @@ export const mockPlugin: PluginBridge = {
     ok: false,
     error: {
       code: 'NOT_SUPPORTED',
-      message: 'mock 环境没有插件目录，请在桌面端导入插件',
+      message: '[mock] no plugin folder in the mock environment; import on the desktop app',
     },
   }),
   setStatus: async () => notSupported(),
@@ -34,7 +36,7 @@ function notSupported() {
     ok: false as const,
     error: {
       code: 'NOT_SUPPORTED' as const,
-      message: 'mock 环境没有插件登记表，请连接 ad-server',
+      message: '[mock] no plugin registry in the mock environment; connect to ad-server',
     },
   };
 }

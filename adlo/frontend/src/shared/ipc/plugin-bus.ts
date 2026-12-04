@@ -9,6 +9,9 @@
  * 能力落地：`plugin.storage.*` 交给宿主桥接（`/plugin/storage/*`），由内核按
  * 插件身份过滤命名空间；`browser.inject` 在桌面走 WebView 注入，浏览器模式回
  * `NOT_SUPPORTED`。
+ *
+ * 响应消息是给插件开发者看的诊断文本（宿主界面按 `error.code` 决定展示），
+ * 与httpBridge / mock 同用英文，不进 i18n 字典。
  */
 
 import type { IpcResult } from '@adlo/kernel';
@@ -18,6 +21,9 @@ export const PLUGIN_BUS_VERSION = 1;
 
 /** 存储键上限，与内核 `storage::KEY_MAX_BYTES` 一致（超限由内核再拒一次）。 */
 const KEY_MAX_BYTES = 256;
+
+/** 键不合规时的统一响应文案（`plugin.storage.*` 三个方法共用）。 */
+const INVALID_KEY_MESSAGE = 'storage key must be a non-empty string of at most 256 bytes';
 
 export interface PluginBusContext {
   pluginId: string;
@@ -137,7 +143,7 @@ async function forward<T>(
     return failure(
       id,
       'PLUGIN_HOST_ERROR',
-      error instanceof Error ? error.message : '宿主调用失败',
+      error instanceof Error ? error.message : 'host call failed',
     );
   }
   return fromResult(id, result, pick);
@@ -164,7 +170,7 @@ export async function handlePluginBusRequest(
     return failure(
       id,
       'PLUGIN_CAPABILITY_DENIED',
-      `插件 ${context.pluginId} 未授权能力 ${required}`,
+      `plugin ${context.pluginId} has not been granted capability ${required}`,
     );
   }
 
@@ -179,7 +185,7 @@ export async function handlePluginBusRequest(
     case 'plugin.storage.get': {
       const key = readKey(params);
       if (key === null) {
-        return failure(id, 'PLUGIN_BAD_PARAMS', '存储键必须是非空字符串且不超过 256 字节');
+        return failure(id, 'PLUGIN_BAD_PARAMS', INVALID_KEY_MESSAGE);
       }
       return forward(
         id,
@@ -191,7 +197,11 @@ export async function handlePluginBusRequest(
       const key = readKey(params);
       const value = (params as { value?: unknown } | null)?.value;
       if (key === null || typeof value !== 'string') {
-        return failure(id, 'PLUGIN_BAD_PARAMS', '写入需要非空键与字符串值');
+        return failure(
+          id,
+          'PLUGIN_BAD_PARAMS',
+          'writing requires a non-empty key and a string value',
+        );
       }
       return forward(
         id,
@@ -202,7 +212,7 @@ export async function handlePluginBusRequest(
     case 'plugin.storage.delete': {
       const key = readKey(params);
       if (key === null) {
-        return failure(id, 'PLUGIN_BAD_PARAMS', '存储键必须是非空字符串且不超过 256 字节');
+        return failure(id, 'PLUGIN_BAD_PARAMS', INVALID_KEY_MESSAGE);
       }
       return forward(
         id,
@@ -224,6 +234,6 @@ export async function handlePluginBusRequest(
         }),
       );
     default:
-      return failure(id, 'PLUGIN_METHOD_UNKNOWN', `未知的插件方法 ${method}`);
+      return failure(id, 'PLUGIN_METHOD_UNKNOWN', `unknown plugin bus method ${method}`);
   }
 }

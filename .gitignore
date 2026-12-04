@@ -35,6 +35,11 @@ npm-debug.log*
 # Test artifacts
 dogfood-output/
 
+# 交接文档属于会话临时产物：handoff 技能要求写到系统临时目录（%TEMP%），
+# 不进仓库。历史漂移积累过 12 份 docs/handoff-*.md（2026-12-04 清理），
+# 这条规则让复发无法悄悄发生。
+docs/handoff-*.md
+
 # Phase 4 review diff snapshots (temporary, regenerated each review round)
 .review-diffs/
 

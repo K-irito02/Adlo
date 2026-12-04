@@ -16,6 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { i18nTestScopes } from './i18n-test-scope.mjs';
 import { isRustPath } from '../../scripts/check-rust-changed.mjs';
+import { GOVERNANCE_DOC_PATTERN } from '../../scripts/root-docs.mjs';
 
 const options = parseArgs(process.argv.slice(2));
 
@@ -229,8 +230,8 @@ const srcChanges = changed.filter((f) => /^(src|dev)\//.test(f) && /\.(ts|tsx|js
 const cssChanges = changed.filter((f) => /^src\/.*\.css$/.test(f));
 // 文档/治理变更：`check:repo` 里的 docs-links / kb-counts / ui-manual / context-budget
 // 平时只在 pre-push 跑；P5 文档同步常发生在收尾，这里按变更自动带上，避免漂移到推送才暴露。
-const DOC_PATH_PATTERN =
-  /^(?:docs\/|\.agents\/|\.opencode\/|\.trae\/|GLOSSARY\.md$|CONTEXT\.md$|AGENTS\.md$|README\.md$|RULES\.md$|SKILLS\.md$|CONTRIBUTING\.md$|SECURITY\.md$|RELEASE-CHECKLIST\.md$|adlo\/(?:AGENTS|README|CONTRIBUTING)\.md$)/;
+// 根文档清单真源见 `adlo/scripts/root-docs.mjs`（增删根文档只改那里）。
+const DOC_PATH_PATTERN = new RegExp(GOVERNANCE_DOC_PATTERN);
 const docsChanged = repoChanged.filter((file) => DOC_PATH_PATTERN.test(file));
 
 console.log(

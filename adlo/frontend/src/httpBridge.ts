@@ -1353,7 +1353,8 @@ export function createHttpBridge({
         ok: false,
         error: {
           code: 'NOT_SUPPORTED',
-          message: '浏览器模式不支持内容脚本注入，请在桌面端使用该能力',
+          message:
+            '[httpBridge] browser mode has no WebView injection channel; use the desktop app for plugin.contentScript.',
         },
       }),
       // 浏览器模式不可用的能力（与上面的 injectContent 判定同源）：内容脚本注入。

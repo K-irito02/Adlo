@@ -23,6 +23,8 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { GOVERNANCE_DOC_FILES } from "./root-docs.mjs";
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 const SCAN_DIRS = [
@@ -33,20 +35,7 @@ const SCAN_DIRS = [
   "docs/design-system",
   "docs/operations",
 ];
-const SCAN_FILES = [
-  "AGENTS.md",
-  "README.md",
-  "CONTEXT.md",
-  "CONTRIBUTING.md",
-  "RULES.md",
-  "SKILLS.md",
-  "SECURITY.md",
-  "adlo/AGENTS.md",
-  "adlo/README.md",
-  "adlo/CONTRIBUTING.md",
-  "adlo/public/project-design-standard.md",
-  "adlo/public/project-design-standard.html",
-];
+const SCAN_FILES = GOVERNANCE_DOC_FILES;
 const TEXT_FILE = /\.(md|html)$/i;
 
 /** 已删除的标识符 → 替代写法（提示用）。 */
