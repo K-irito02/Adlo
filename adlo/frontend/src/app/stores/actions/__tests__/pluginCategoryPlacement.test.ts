@@ -7,6 +7,7 @@ interface TestStore {
   pluginCategories: PluginCategory[];
   pluginCategoryByPlugin: Record<string, string>;
   pluginCategoryExpanded: Record<string, boolean>;
+  pluginCategoryOrder: Record<string, string[]>;
   selectedPluginCategoryId: string | null;
   pluginStatusFilter: Set<'enabled' | 'stopped' | 'disabled'>;
   pluginSearchQuery: string;
@@ -16,6 +17,8 @@ interface TestStore {
   selectPluginCategory: ReturnType<typeof createPluginActions>['selectPluginCategory'];
   addPluginCategory: ReturnType<typeof createPluginActions>['addPluginCategory'];
   assignPluginToCategory: ReturnType<typeof createPluginActions>['assignPluginToCategory'];
+  renamePluginCategory: ReturnType<typeof createPluginActions>['renamePluginCategory'];
+  deletePluginCategoryNode: ReturnType<typeof createPluginActions>['deletePluginCategoryNode'];
 }
 
 function makeStore(categories: PluginCategory[] = []) {
@@ -25,6 +28,7 @@ function makeStore(categories: PluginCategory[] = []) {
       pluginCategories: categories,
       pluginCategoryByPlugin: {},
       pluginCategoryExpanded: {},
+      pluginCategoryOrder: {},
       selectedPluginCategoryId: null,
       pluginStatusFilter: new Set(),
       pluginSearchQuery: '',
@@ -34,6 +38,8 @@ function makeStore(categories: PluginCategory[] = []) {
       selectPluginCategory: actions.selectPluginCategory,
       addPluginCategory: actions.addPluginCategory,
       assignPluginToCategory: actions.assignPluginToCategory,
+      renamePluginCategory: actions.renamePluginCategory,
+      deletePluginCategoryNode: actions.deletePluginCategoryNode,
     };
   });
 }
@@ -90,5 +96,70 @@ describe('plugin category placement (ticket 14)', () => {
     const category = store.getState().addPluginCategory('  子层  ');
     // store 只 trim、不兜底文案；空名兜底由面板用 i18n 默认名完成。
     expect(category.name).toBe('子层');
+  });
+});
+
+describe('plugin category rename and cascade delete (ticket 16)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  const nested = (): PluginCategory[] => [
+    { id: 'tools', name: '工具', parent: null },
+    { id: 'api', name: 'API', parent: 'tools' },
+    { id: 'other', name: '其它', parent: null },
+  ];
+
+  it('renames a category in place and leaves the rest untouched', () => {
+    const store = makeStore(nested());
+    expect(store.getState().renamePluginCategory('api', '  接口  ')).toBe(true);
+
+    const renamed = store.getState().pluginCategories.find((category) => category.id === 'api');
+    expect(renamed?.name).toBe('接口');
+    expect(store.getState().pluginCategories).toHaveLength(3);
+  });
+
+  it('rejects renaming the default category or an unknown one', () => {
+    const store = makeStore(nested());
+    expect(store.getState().renamePluginCategory('default', '改名')).toBe(false);
+    expect(store.getState().renamePluginCategory('ghost', '改名')).toBe(false);
+    expect(store.getState().renamePluginCategory('api', '   ')).toBe(false);
+  });
+
+  it('deletes the category with all nested subcategories and moves plugins to default', () => {
+    const store = makeStore(nested());
+    store.setState({
+      pluginCategoryByPlugin: { 'dev.example.tool': 'tools', 'dev.example.api': 'api' },
+      pluginCategoryOrder: { tools: ['dev.example.tool'], api: ['dev.example.api'] },
+      selectedPluginCategoryId: 'api',
+    });
+
+    expect(store.getState().deletePluginCategoryNode('tools')).toBeNull();
+
+    expect(store.getState().pluginCategories.map((category) => category.id)).toEqual(['other']);
+    // 插件未删除：归属清空后按缺省落到默认分类。
+    expect(store.getState().pluginCategoryByPlugin).toEqual({});
+    expect(store.getState().pluginCategoryOrder).toEqual({});
+    // 选中的子分类被删掉后，选中态一并清空。
+    expect(store.getState().selectedPluginCategoryId).toBeNull();
+  });
+
+  it('keeps the selection when a different category is deleted', () => {
+    const store = makeStore(nested());
+    store.setState({ selectedPluginCategoryId: 'other' });
+
+    expect(store.getState().deletePluginCategoryNode('api')).toBeNull();
+    expect(store.getState().selectedPluginCategoryId).toBe('other');
+    expect(store.getState().pluginCategories.map((category) => category.id)).toEqual([
+      'tools',
+      'other',
+    ]);
+  });
+
+  it('surfaces a stable error for the default category and unknown ids', () => {
+    const store = makeStore(nested());
+    expect(store.getState().deletePluginCategoryNode('default')).toBe('default-category');
+    expect(store.getState().deletePluginCategoryNode('ghost')).toBe('category-not-found');
+    expect(store.getState().pluginCategories).toHaveLength(3);
   });
 });

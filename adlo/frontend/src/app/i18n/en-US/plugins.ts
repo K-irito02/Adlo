@@ -70,4 +70,14 @@ export const pluginsEn = {
   pluginSearchResultCount: '{count} result(s) · multi-select; click a filter again to clear',
   pluginSearchNoResults: 'No matching plugins',
   pluginCategoryNamePlaceholder: 'Category name',
+  pluginCategoryDelete: 'Delete category',
+  pluginCategoryDeleteHint:
+    'This category and every nested subcategory will be deleted; plugins inside them are not deleted and move to the Default category. This cannot be undone.',
+  pluginCategoryDeleteConfirmTitle: 'Confirm category deletion',
+  pluginCategoryDeleteConfirmMessage:
+    'This deletes the category and all nested subcategories; plugins inside them move to the Default category. This cannot be undone.',
+  pluginCategoryDeleteDefaultDenied: 'The Default category cannot be deleted',
+  pluginCategoryNewSubcategory: 'New subcategory',
+  pluginCategoryAddPluginHere: 'Add plugin here',
+  pluginCategoryRename: 'Rename',
 } as const;

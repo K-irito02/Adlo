@@ -675,6 +675,100 @@ describe('PluginsPanel', () => {
     });
   });
 
+  describe('category menu and cascade delete (ticket 16)', () => {
+    const nested = () => {
+      useAppStore.setState({
+        pluginCategories: [
+          { id: 'tools', name: '工具', parent: null },
+          { id: 'api', name: '接口', parent: 'tools' },
+        ],
+        pluginCategoryByPlugin: { 'dev.example.orphan': 'api' },
+        pluginCategoryExpanded: {},
+        pluginCategoryOrder: { api: ['dev.example.orphan'] },
+      });
+    };
+
+    it('offers a delete entry with an explanation hint on the category menu', async () => {
+      stubBridge([pluginFixture({ id: 'dev.example.orphan', name: '嵌套插件' })]);
+      nested();
+      renderPanel('tree');
+
+      const head = await screen.findByRole('treeitem', { name: '工具' });
+      fireEvent.contextMenu(head);
+
+      const menu = await screen.findByRole('menu');
+      const deleteItem = within(menu).getByRole('menuitem', { name: /删除分类/ });
+      expect(deleteItem).toBeInTheDocument();
+      // `!` 说明卡入口：悬停展示删除范围（嵌套子目录一并删除、插件移入默认分类、不可撤销）。
+      expect(deleteItem.querySelector('.adl-menu-item__hint')).not.toBeNull();
+    });
+
+    it('does not delete anything when the confirmation is cancelled', async () => {
+      stubBridge([pluginFixture({ id: 'dev.example.orphan', name: '嵌套插件' })]);
+      nested();
+      renderPanel('tree');
+
+      fireEvent.contextMenu(await screen.findByRole('treeitem', { name: '工具' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: /删除分类/ }));
+
+      const dialog = await screen.findByRole('dialog', { name: '确认删除分类' });
+      expect(dialog).toHaveTextContent('嵌套子目录');
+      fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+
+      expect(useAppStore.getState().pluginCategories).toHaveLength(2);
+    });
+
+    it('deletes nested categories and moves their plugins to the default category', async () => {
+      stubBridge([pluginFixture({ id: 'dev.example.orphan', name: '嵌套插件' })]);
+      nested();
+      renderPanel('tree');
+
+      fireEvent.contextMenu(await screen.findByRole('treeitem', { name: '工具' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: /删除分类/ }));
+      const dialog = await screen.findByRole('dialog', { name: '确认删除分类' });
+      fireEvent.click(within(dialog).getByRole('button', { name: '删除分类' }));
+
+      // 两个分类一起消失。
+      await waitFor(() => expect(useAppStore.getState().pluginCategories).toEqual([]));
+      expect(screen.queryByRole('treeitem', { name: '工具' })).toBeNull();
+      expect(screen.queryByText('接口')).toBeNull();
+
+      // 插件仍在登记表里，黄归属清空后回落默认分类。
+      expect(useAppStore.getState().pluginCategoryByPlugin).toEqual({});
+      const defaultGroup = screen
+        .getByText('默认分类')
+        .closest('.adl-plugin-tree__group') as HTMLElement;
+      expect(within(defaultGroup).getByRole('button', { name: '嵌套插件' })).toBeInTheDocument();
+    });
+
+    it('disables rename and delete for the default category', async () => {
+      stubBridge([pluginFixture()]);
+      renderPanel('tree');
+
+      fireEvent.contextMenu(await screen.findByRole('treeitem', { name: '默认分类' }));
+      const menu = await screen.findByRole('menu');
+      expect(within(menu).getByRole('menuitem', { name: '重命名' })).toBeDisabled();
+      expect(within(menu).getByRole('menuitem', { name: /删除分类/ })).toBeDisabled();
+    });
+
+    it('renames a category through the shared naming dialog', async () => {
+      stubBridge([pluginFixture({ id: 'dev.example.orphan', name: '嵌套插件' })]);
+      nested();
+      renderPanel('tree');
+
+      fireEvent.contextMenu(await screen.findByRole('treeitem', { name: '接口' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }));
+
+      const dialog = await screen.findByRole('dialog', { name: '重命名' });
+      const input = within(dialog).getByRole('textbox');
+      expect(input).toHaveValue('接口');
+      fireEvent.change(input, { target: { value: '本地接口' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
+
+      expect(await screen.findByText('本地接口')).toBeInTheDocument();
+    });
+  });
+
   describe('main-content summary (ticket 17)', () => {
     it('folds category, trust, status, version/domain, grants and origins into the summary card', async () => {
       stubBridge([

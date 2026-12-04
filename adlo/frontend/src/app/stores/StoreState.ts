@@ -37,6 +37,7 @@ import type {
   PluginStatusFilter,
 } from './slices/pluginCategorySlice';
 import type { PluginCategoryMove, PluginCategoryMoveError } from './slices/pluginCategoryOrder';
+import type { PluginCategoryDeleteError } from './slices/pluginCategoryDelete';
 import type { IpcResult as PluginIpcResult, PluginSummary } from '@shared/ipc/plugin';
 import type { ToastSlice } from './slices/toastSlice';
 import type { ErrorToastSlice } from './slices/errorToastSlice';
@@ -397,6 +398,8 @@ interface PluginActions {
   togglePluginCategoryExpanded: (categoryId: string) => void;
   setAllPluginCategoriesExpanded: (expanded: boolean) => void;
   movePluginCategoryNode: (move: PluginCategoryMove) => PluginCategoryMoveError | null;
+  renamePluginCategory: (categoryId: string, name: string) => boolean;
+  deletePluginCategoryNode: (categoryId: string) => PluginCategoryDeleteError | null;
   togglePluginStatusFilter: (filter: PluginStatusFilter) => void;
   setPluginSearchQuery: (query: string) => void;
   selectPluginCategory: (categoryId: string | null) => void;

@@ -14,6 +14,10 @@ import {
   type PluginCategoryMove,
   type PluginCategoryMoveError,
 } from '../slices/pluginCategoryOrder';
+import {
+  deletePluginCategory,
+  type PluginCategoryDeleteError,
+} from '../slices/pluginCategoryDelete';
 import { captureError, clearError } from '../shared';
 
 const SCOPE = 'plugin';
@@ -209,6 +213,61 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
         ...persistField('adl:plugins.categories', result.state.pluginCategories),
         ...persistField('adl:plugins.categoryByPlugin', result.state.pluginCategoryByPlugin),
         ...persistField('adl:plugins.categoryOrder', result.state.pluginCategoryOrder),
+      });
+      return null;
+    },
+
+    /**
+     * [renamePluginCategory - 重命名分类（票 16）]
+     * @writes pluginCategories（持久化 adl:plugins.categories）
+     */
+    renamePluginCategory: (categoryId: string, name: string): boolean => {
+      const trimmed = name.trim();
+      const categories = get().pluginCategories;
+      if (!trimmed || categoryId === DEFAULT_PLUGIN_CATEGORY) {
+        return false;
+      }
+      if (!categories.some((category) => category.id === categoryId)) {
+        return false;
+      }
+      const nextCategories = categories.map((category) =>
+        category.id === categoryId ? { ...category, name: trimmed } : category,
+      );
+      set(persistField('adl:plugins.categories', nextCategories));
+      return true;
+    },
+
+    /**
+     * [deletePluginCategoryNode - 删除分类及其所有嵌套子目录（票 16）]
+     *
+     * 分类下的插件不删除，移入默认分类（清掉归属映射）；操作不可撤销。
+     * @reads pluginCategories, pluginCategoryByPlugin, pluginCategoryOrder
+     * @writes 分类/归属/顺序三条持久化键，选中分类按需清空
+     */
+    deletePluginCategoryNode: (categoryId: string): PluginCategoryDeleteError | null => {
+      const state = get();
+      const result = deletePluginCategory(
+        {
+          pluginCategories: state.pluginCategories,
+          pluginCategoryByPlugin: state.pluginCategoryByPlugin,
+          pluginCategoryOrder: state.pluginCategoryOrder,
+        },
+        categoryId,
+      );
+      if (!result.ok) {
+        return result.error;
+      }
+      // 被删除的分类若正处于选中态，清空选中避免指向不存在的节点。
+      const selected =
+        state.selectedPluginCategoryId &&
+        result.removedCategoryIds.includes(state.selectedPluginCategoryId)
+          ? null
+          : state.selectedPluginCategoryId;
+      set({
+        ...persistField('adl:plugins.categories', result.state.pluginCategories),
+        ...persistField('adl:plugins.categoryByPlugin', result.state.pluginCategoryByPlugin),
+        ...persistField('adl:plugins.categoryOrder', result.state.pluginCategoryOrder),
+        selectedPluginCategoryId: selected,
       });
       return null;
     },

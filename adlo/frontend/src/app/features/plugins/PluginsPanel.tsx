@@ -51,8 +51,9 @@ interface PendingAction {
   pluginId: string;
 }
 
-interface PluginMenuState {
-  pluginId: string;
+/** 右键 / 尾部「更多操作」菜单锚点。 */
+interface MenuState {
+  id: string;
   position: { x: number; y: number };
 }
 
@@ -92,6 +93,8 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const selectPluginCategory = useAppStore((s) => s.selectPluginCategory);
   const addPluginCategory = useAppStore((s) => s.addPluginCategory);
   const assignPluginToCategory = useAppStore((s) => s.assignPluginToCategory);
+  const deletePluginCategoryNode = useAppStore((s) => s.deletePluginCategoryNode);
+  const renamePluginCategory = useAppStore((s) => s.renamePluginCategory);
 
   // 目录模式「全部展开/折叠」按钮的状态：只要还有分类处于折叠态，就显示为「未全部展开」。
   const categoryIds = [DEFAULT_PLUGIN_CATEGORY, ...pluginCategories.map((category) => category.id)];
@@ -101,21 +104,36 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [consent, setConsent] = React.useState<ConsentState | null>(null);
   const [pending, setPending] = React.useState<PendingAction | null>(null);
-  const [pluginMenu, setPluginMenu] = React.useState<PluginMenuState | null>(null);
+  const [pluginMenu, setPluginMenu] = React.useState<MenuState | null>(null);
+  const [categoryMenu, setCategoryMenu] = React.useState<MenuState | null>(null);
+  const [pendingCategoryDelete, setPendingCategoryDelete] = React.useState<string | null>(null);
+  const [categoryDialog, setCategoryDialog] = React.useState<{
+    mode: 'create' | 'rename';
+    categoryId?: string;
+    initialValue?: string;
+  } | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [moreMenuPos, setMoreMenuPos] = React.useState<{ x: number; y: number } | null>(null);
   const moreButtonRef = React.useRef<HTMLButtonElement | null>(null);
-  const [categoryDialogOpen, setCategoryDialogOpen] = React.useState(false);
 
-  const submitNewCategory = React.useCallback(
+  /** 新建 / 重命名共用一个命名对话框。 */
+  const submitCategoryName = React.useCallback(
     (name: string) => {
-      setCategoryDialogOpen(false);
+      const dialog = categoryDialog;
+      setCategoryDialog(null);
       const trimmed = name.trim();
-      // 空名兜底为默认名（store 只接收最终名称，避免硬编码文案落在 store 层）。
-      addPluginCategory(trimmed || t.pluginNewCategory);
+      if (!dialog || !trimmed) {
+        return;
+      }
+      if (dialog.mode === 'create') {
+        // 空名兜底由对话框调用方决定；这里只处理非空输入。
+        addPluginCategory(trimmed);
+      } else if (dialog.categoryId) {
+        renamePluginCategory(dialog.categoryId, trimmed);
+      }
       setError(null);
     },
-    [addPluginCategory, t.pluginNewCategory],
+    [addPluginCategory, categoryDialog, renamePluginCategory],
   );
 
   React.useEffect(() => {
@@ -295,7 +313,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
 
   /** 插件右键/行末菜单：四项生命周期操作 + 重新确认权限（票 15）。 */
   const pluginMenuItems: ContextMenuItem[] = React.useMemo(() => {
-    const plugin = pluginMenu ? pluginById(pluginMenu.pluginId) : null;
+    const plugin = pluginMenu ? pluginById(pluginMenu.id) : null;
     if (!plugin) {
       return [];
     }
@@ -346,6 +364,54 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
 
   const pendingPlugin = pending ? pluginById(pending.pluginId) : null;
   const consentPlugin = consent ? pluginById(consent.pluginId) : null;
+  const pendingCategory = pendingCategoryDelete
+    ? (pluginCategories.find((category) => category.id === pendingCategoryDelete) ?? null)
+    : null;
+
+  /** 分类右键 / 尾部「分类操作」菜单（票 16）：新建子分类 / 在此添加插件 / 重命名 / 删除分类。 */
+  const categoryMenuItems: ContextMenuItem[] = React.useMemo(() => {
+    if (!categoryMenu) {
+      return [];
+    }
+    const categoryId = categoryMenu.id;
+    const isDefault = categoryId === DEFAULT_PLUGIN_CATEGORY;
+    const current = pluginCategories.find((category) => category.id === categoryId);
+    return [
+      {
+        id: 'new-sub',
+        label: t.pluginCategoryNewSubcategory,
+        disabled: true,
+      },
+      {
+        id: 'add-plugin',
+        label: t.pluginCategoryAddPluginHere,
+        action: () => {
+          selectPluginCategory(categoryId);
+          void handleImport(categoryId);
+        },
+      },
+      { id: 'sep-1', separator: true },
+      {
+        id: 'rename',
+        label: t.pluginCategoryRename,
+        disabled: isDefault,
+        action: () =>
+          setCategoryDialog({
+            mode: 'rename',
+            categoryId,
+            initialValue: current?.name ?? t.pluginDefaultCategory,
+          }),
+      },
+      {
+        id: 'delete',
+        label: t.pluginCategoryDelete,
+        danger: true,
+        hint: t.pluginCategoryDeleteHint,
+        disabled: isDefault,
+        action: () => setPendingCategoryDelete(categoryId),
+      },
+    ];
+  }, [categoryMenu, handleImport, pluginCategories, selectPluginCategory, t]);
 
   return (
     <div className="adl-tool-panel">
@@ -483,7 +549,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                         if (navigatorMode !== 'tree') {
                           selectPluginCategory(null);
                         }
-                        setCategoryDialogOpen(true);
+                        setCategoryDialog({ mode: 'create' });
                       }}
                     >
                       <IconNewFolderBrowser size={14} decorative />
@@ -526,10 +592,10 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                     // 票 14：悬停「添加插件」把脚本归入该分类（显式传目标，避免读到旧选中值）。
                     void handleImport(categoryId);
                   }}
-                  onOpenCategoryMenu={() => {
-                    // 分类右键菜单的动作（删除等）见票 16。
-                  }}
-                  onOpenPluginMenu={(pluginId, position) => setPluginMenu({ pluginId, position })}
+                  onOpenCategoryMenu={(categoryId, position) =>
+                    setCategoryMenu({ id: categoryId, position })
+                  }
+                  onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
                 />
               ) : navigatorMode === 'search' ? (
                 <PluginSearchMode
@@ -542,7 +608,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   onToggleFilter={togglePluginStatusFilter}
                   onQueryChange={setPluginSearchQuery}
                   onSelectPlugin={(id) => setSelectedId(id)}
-                  onOpenPluginMenu={(pluginId, position) => setPluginMenu({ pluginId, position })}
+                  onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
                 />
               ) : (
                 <PluginFlatList
@@ -551,7 +617,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   categoryByPlugin={pluginCategoryByPlugin}
                   selectedPluginId={selectedId}
                   onSelectPlugin={(id) => setSelectedId(id)}
-                  onOpenPluginMenu={(pluginId, position) => setPluginMenu({ pluginId, position })}
+                  onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
                 />
               )}
             </div>
@@ -595,10 +661,43 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
         />
       ) : null}
 
+      {categoryMenu ? (
+        <ContextMenu
+          items={categoryMenuItems}
+          position={categoryMenu.position}
+          onClose={() => setCategoryMenu(null)}
+        />
+      ) : null}
+
       <PluginCategoryDialog
-        open={categoryDialogOpen}
-        onSubmit={submitNewCategory}
-        onCancel={() => setCategoryDialogOpen(false)}
+        open={categoryDialog !== null}
+        title={categoryDialog?.mode === 'rename' ? t.pluginCategoryRename : t.pluginNewCategory}
+        initialValue={categoryDialog?.initialValue ?? ''}
+        onSubmit={submitCategoryName}
+        onCancel={() => setCategoryDialog(null)}
+      />
+
+      <ConfirmDialog
+        open={pendingCategoryDelete !== null}
+        title={t.pluginCategoryDeleteConfirmTitle}
+        message={t.pluginCategoryDeleteConfirmMessage}
+        details={
+          pendingCategory ? (
+            <div style={{ fontWeight: 600 }}>{pendingCategory.name}</div>
+          ) : undefined
+        }
+        confirmLabel={t.pluginCategoryDelete}
+        cancelLabel={t.cancel}
+        busy={busy}
+        tone="danger"
+        onConfirm={() => {
+          if (pendingCategoryDelete) {
+            const error = deletePluginCategoryNode(pendingCategoryDelete);
+            setError(error === 'default-category' ? t.pluginCategoryDeleteDefaultDenied : null);
+          }
+          setPendingCategoryDelete(null);
+        }}
+        onCancel={() => setPendingCategoryDelete(null)}
       />
 
       <ConfirmDialog

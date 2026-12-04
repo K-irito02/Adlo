@@ -66,4 +66,14 @@ export const pluginsZh = {
   pluginSearchResultCount: '筛选结果 {count} 项 · 可多选，再次点击已选筛选可取消',
   pluginSearchNoResults: '没有匹配的插件',
   pluginCategoryNamePlaceholder: '分类名称',
+  pluginCategoryDelete: '删除分类',
+  pluginCategoryDeleteHint:
+    '该分类及其所有嵌套子目录会一并删除；分类下的插件不会被删除，会自动移动到「默认分类」。此操作不可撤销。',
+  pluginCategoryDeleteConfirmTitle: '确认删除分类',
+  pluginCategoryDeleteConfirmMessage:
+    '此操作将删除该分类及其所有嵌套子目录，分类下的插件会自动移动到「默认分类」。此操作不可撤销。',
+  pluginCategoryDeleteDefaultDenied: '默认分类不可删除',
+  pluginCategoryNewSubcategory: '新建子分类',
+  pluginCategoryAddPluginHere: '在此添加插件',
+  pluginCategoryRename: '重命名',
 } as const;

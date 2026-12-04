@@ -4,26 +4,36 @@ import { useTCopy } from '@i18n/useTCopy';
 
 interface PluginCategoryDialogProps {
   open: boolean;
+  /** 对话框标题与可访问名（新建 / 重命名共用）。 */
+  title: string;
+  /** 初值（重命名时填入当前名称）。 */
+  initialValue?: string;
   /** 提交新分类名称；空名由调用方兜底默认名。 */
   onSubmit: (name: string) => void;
   onCancel: () => void;
 }
 
 /**
- * 新建插件分类的命名对话框（票 14）。复用文件创建对话框的 `adl-prompt-modal` 视觉与
- * 键盘语义（Enter 提交 / Escape 取消），避免自造模态。
+ * 插件分类的命名对话框（票 14 新建 / 票 16 重命名）。复用文件创建对话框的
+ * `adl-prompt-modal` 视觉与键盘语义（Enter 提交 / Escape 取消），避免自造模态。
  */
-export function PluginCategoryDialog({ open, onSubmit, onCancel }: PluginCategoryDialogProps) {
+export function PluginCategoryDialog({
+  open,
+  title,
+  initialValue = '',
+  onSubmit,
+  onCancel,
+}: PluginCategoryDialogProps) {
   const { t } = useTCopy();
   const [value, setValue] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (open) {
-      setValue('');
+      setValue(initialValue);
       inputRef.current?.focus();
     }
-  }, [open]);
+  }, [open, initialValue]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
@@ -50,14 +60,9 @@ export function PluginCategoryDialog({ open, onSubmit, onCancel }: PluginCategor
         }
       }}
     >
-      <div
-        className="adl-prompt-modal__panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t.pluginNewCategory}
-      >
+      <div className="adl-prompt-modal__panel" role="dialog" aria-modal="true" aria-label={title}>
         <div className="adl-prompt-modal__header">
-          {t.pluginNewCategory}
+          {title}
           <button
             type="button"
             className="adl-prompt-modal__header-close"
