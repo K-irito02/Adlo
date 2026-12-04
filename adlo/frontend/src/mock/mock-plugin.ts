@@ -14,6 +14,7 @@ export const mockPlugin: PluginBridge = {
     },
   }),
   setStatus: async () => notSupported(),
+  reconsent: async () => notSupported(),
   uninstall: async () => notSupported(),
   readStorage: async () => notSupported(),
   writeStorage: async () => notSupported(),

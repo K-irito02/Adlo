@@ -12,6 +12,11 @@ import {
   IconUnfoldVertical,
   IconMoreVertical,
   IconNewFolderBrowser,
+  IconPlay,
+  IconStopCircle,
+  IconXCircle,
+  IconTrash,
+  IconShield,
 } from '@icons';
 import { ConfirmDialog } from '@components/ConfirmDialog';
 import { ContextMenu, type ContextMenuItem } from '@components/ContextMenu';
@@ -33,7 +38,19 @@ type ConsentMode = 'enable' | 'grant';
 
 interface ConsentState {
   mode: ConsentMode;
+  pluginId: string;
   selected: string[];
+}
+
+/** 待确认的破坏性操作（卸载 / 重新确认权限），确认后才调用桥接。 */
+interface PendingAction {
+  kind: 'uninstall' | 'reconsent';
+  pluginId: string;
+}
+
+interface PluginMenuState {
+  pluginId: string;
+  position: { x: number; y: number };
 }
 
 /**
@@ -51,6 +68,8 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const setPluginStatus = useAppStore((s) => s.setPluginStatus);
   const recordPluginConsent = useAppStore((s) => s.recordPluginConsent);
   const setPluginGrants = useAppStore((s) => s.setPluginGrants);
+  const reconsentPlugin = useAppStore((s) => s.reconsentPlugin);
+  const uninstallPlugin = useAppStore((s) => s.uninstallPlugin);
   const isTauri = useAppStore((s) => s.isTauri);
   const navigatorCollapsed = useAppStore((s) => s.navigatorCollapsedByTool.plugins ?? false);
   const toggleNavigator = useAppStore((s) => s.toggleNavigator);
@@ -78,6 +97,8 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const [error, setError] = React.useState<string | null>(null);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [consent, setConsent] = React.useState<ConsentState | null>(null);
+  const [pending, setPending] = React.useState<PendingAction | null>(null);
+  const [pluginMenu, setPluginMenu] = React.useState<PluginMenuState | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [moreMenuPos, setMoreMenuPos] = React.useState<{ x: number; y: number } | null>(null);
   const moreButtonRef = React.useRef<HTMLButtonElement | null>(null);
@@ -146,14 +167,21 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
     [importPlugin, assignPluginToCategory, t.pluginEmptyBrowser],
   );
 
-  const requestEnable = React.useCallback(
-    (plugin: PluginSummary) => {
+  /** 插件当前摘要（按 id 从最新列表取，菜单操作不受选中项影响）。 */
+  const pluginById = React.useCallback(
+    (id: string) => plugins.find((plugin) => plugin.id === id) ?? null,
+    [plugins],
+  );
+
+  /** 启用 / 停止 / 禁用三态切换：停止与禁用的区别由内核保证（停止仍可挂载沙箱）。 */
+  const requestStatus = React.useCallback(
+    (plugin: PluginSummary, status: PluginSummary['status']) => {
       setError(null);
-      if (!plugin.consented) {
-        setConsent({ mode: 'enable', selected: [...plugin.capabilities] });
+      if (status === 'enabled' && !plugin.consented) {
+        setConsent({ mode: 'enable', pluginId: plugin.id, selected: [...plugin.capabilities] });
         return;
       }
-      void setPluginStatus(plugin.id, 'enabled').then((result) => {
+      void setPluginStatus(plugin.id, status).then((result) => {
         if (!result.ok) {
           setError(result.error.message);
         }
@@ -179,6 +207,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
       // 新增授权必须经过同意流程，不能直接写 grants。
       setConsent({
         mode: 'grant',
+        pluginId: plugin.id,
         selected: [...plugin.grants, capability],
       });
     },
@@ -186,11 +215,16 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   );
 
   const confirmConsent = React.useCallback(async () => {
-    if (!consent || !selected) {
+    if (!consent) {
+      return;
+    }
+    const target = pluginById(consent.pluginId);
+    if (!target) {
+      setConsent(null);
       return;
     }
     setBusy(true);
-    const consented = await recordPluginConsent(selected.id, consent.selected);
+    const consented = await recordPluginConsent(target.id, consent.selected);
     if (!consented.ok) {
       setError(consented.error.message);
       setBusy(false);
@@ -198,20 +232,117 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
       return;
     }
     if (consent.mode === 'enable') {
-      const enabled = await setPluginStatus(selected.id, 'enabled');
+      const enabled = await setPluginStatus(target.id, 'enabled');
       if (!enabled.ok) {
         setError(enabled.error.message);
       }
     }
     setBusy(false);
     setConsent(null);
-  }, [consent, selected, recordPluginConsent, setPluginStatus]);
+  }, [consent, pluginById, recordPluginConsent, setPluginStatus]);
+
+  /**
+   * 卸载与「重新确认权限」都是不可恢复/需二次确认的操作：
+   * 先记下待办，确认弹窗里才真正调用桥接。
+   */
+  const confirmPending = React.useCallback(async () => {
+    if (!pending) {
+      return;
+    }
+    const target = pluginById(pending.pluginId);
+    setPending(null);
+    if (!target) {
+      return;
+    }
+    setBusy(true);
+    if (pending.kind === 'uninstall') {
+      const result = await uninstallPlugin(target.id);
+      if (!result.ok) {
+        setError(result.error.message);
+      } else if (selectedId === target.id) {
+        setSelectedId(null);
+      }
+    } else {
+      const result = await reconsentPlugin(target.id);
+      if (!result.ok) {
+        setError(result.error.message);
+      }
+    }
+    setBusy(false);
+  }, [pending, pluginById, reconsentPlugin, selectedId, uninstallPlugin]);
+
+  const runPluginAction = React.useCallback(
+    (pluginId: string, action: 'enable' | 'stop' | 'disable' | 'reconsent' | 'uninstall') => {
+      const plugin = pluginById(pluginId);
+      if (!plugin) {
+        return;
+      }
+      setSelectedId(pluginId);
+      if (action === 'reconsent' || action === 'uninstall') {
+        setPending({ kind: action, pluginId });
+        return;
+      }
+      requestStatus(
+        plugin,
+        action === 'stop' ? 'stopped' : action === 'disable' ? 'disabled' : 'enabled',
+      );
+    },
+    [pluginById, requestStatus],
+  );
+
+  /** 插件右键/行末菜单：四项生命周期操作 + 重新确认权限（票 15）。 */
+  const pluginMenuItems: ContextMenuItem[] = React.useMemo(() => {
+    const plugin = pluginMenu ? pluginById(pluginMenu.pluginId) : null;
+    if (!plugin) {
+      return [];
+    }
+    return [
+      {
+        id: 'enable',
+        label: t.pluginEnable,
+        icon: <IconPlay size={12} decorative />,
+        disabled: plugin.status === 'enabled',
+        action: () => runPluginAction(plugin.id, 'enable'),
+      },
+      {
+        id: 'stop',
+        label: t.pluginStop,
+        icon: <IconStopCircle size={12} decorative />,
+        disabled: plugin.status === 'stopped',
+        action: () => runPluginAction(plugin.id, 'stop'),
+      },
+      {
+        id: 'disable',
+        label: t.pluginDisable,
+        icon: <IconXCircle size={12} decorative />,
+        disabled: plugin.status === 'disabled',
+        action: () => runPluginAction(plugin.id, 'disable'),
+      },
+      { id: 'sep-1', separator: true },
+      {
+        id: 'reconsent',
+        label: t.pluginReconsent,
+        icon: <IconShield size={12} decorative />,
+        action: () => runPluginAction(plugin.id, 'reconsent'),
+      },
+      {
+        id: 'uninstall',
+        label: t.pluginUninstall,
+        icon: <IconTrash size={12} decorative />,
+        danger: true,
+        action: () => runPluginAction(plugin.id, 'uninstall'),
+      },
+    ];
+  }, [pluginMenu, pluginById, runPluginAction, t]);
 
   const moreMenuItems: ContextMenuItem[] = [
     { id: 'open-dir', label: t.pluginOpenDir, disabled: true },
     { id: 'dev-doc', label: t.pluginDevDoc, disabled: true },
     { id: 'about', label: t.pluginAbout, disabled: true },
   ];
+
+  const pendingPlugin = pending ? pluginById(pending.pluginId) : null;
+  const consentPlugin = consent ? pluginById(consent.pluginId) : null;
 
   return (
     <div className="adl-tool-panel">
@@ -393,8 +524,9 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                     void handleImport(categoryId);
                   }}
                   onOpenCategoryMenu={() => {
-                    // 分类右键菜单的动作（删除等）见票 14/16。
+                    // 分类右键菜单的动作（删除等）见票 16。
                   }}
+                  onOpenPluginMenu={(pluginId, position) => setPluginMenu({ pluginId, position })}
                 />
               ) : navigatorMode === 'search' ? (
                 <PluginSearchMode
@@ -407,9 +539,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   onToggleFilter={togglePluginStatusFilter}
                   onQueryChange={setPluginSearchQuery}
                   onSelectPlugin={(id) => setSelectedId(id)}
-                  onOpenPluginMenu={() => {
-                    // 搜索结果的更多操作（禁用/卸载等）见票 15；13 只提供入口。
-                  }}
+                  onOpenPluginMenu={(pluginId, position) => setPluginMenu({ pluginId, position })}
                 />
               ) : (
                 <PluginFlatList
@@ -418,9 +548,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   categoryByPlugin={pluginCategoryByPlugin}
                   selectedPluginId={selectedId}
                   onSelectPlugin={(id) => setSelectedId(id)}
-                  onOpenPluginMenu={() => {
-                    // 插件行「更多操作」菜单动作（禁用/卸载等）见票 15；12 只提供入口。
-                  }}
+                  onOpenPluginMenu={(pluginId, position) => setPluginMenu({ pluginId, position })}
                 />
               )}
             </div>
@@ -437,7 +565,9 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
             <PluginDetail
               plugin={selected}
               busy={busy}
-              onEnable={() => requestEnable(selected)}
+              onStatusChange={(status) => requestStatus(selected, status)}
+              onReconsent={() => runPluginAction(selected.id, 'reconsent')}
+              onUninstall={() => runPluginAction(selected.id, 'uninstall')}
               onToggleCapability={(capability) => handleToggleCapability(selected, capability)}
             />
           ) : null}
@@ -452,10 +582,43 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
         />
       ) : null}
 
+      {pluginMenu ? (
+        <ContextMenu
+          items={pluginMenuItems}
+          position={pluginMenu.position}
+          onClose={() => setPluginMenu(null)}
+        />
+      ) : null}
+
       <PluginCategoryDialog
         open={categoryDialogOpen}
         onSubmit={submitNewCategory}
         onCancel={() => setCategoryDialogOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={pending !== null}
+        title={
+          pending?.kind === 'uninstall'
+            ? t.pluginUninstallConfirmTitle
+            : t.pluginReconsentConfirmTitle
+        }
+        message={
+          pending?.kind === 'uninstall' ? t.pluginUninstallConfirmMessage : t.pluginReconsentIntro
+        }
+        details={
+          pendingPlugin ? (
+            <div style={{ fontWeight: 600 }}>
+              {pendingPlugin.name} · v{pendingPlugin.version}
+            </div>
+          ) : undefined
+        }
+        confirmLabel={pending?.kind === 'uninstall' ? t.pluginUninstall : t.pluginReconsent}
+        cancelLabel={t.cancel}
+        busy={busy}
+        tone={pending?.kind === 'uninstall' ? 'danger' : 'warning'}
+        onConfirm={() => void confirmPending()}
+        onCancel={() => setPending(null)}
       />
 
       <ConfirmDialog
@@ -474,8 +637,8 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
               );
             })}
             <div>{t.pluginOriginsLabel}</div>
-            {selected && selected.origins.length > 0 ? (
-              selected.origins.map((origin) => <div key={origin}>{origin}</div>)
+            {consentPlugin && consentPlugin.origins.length > 0 ? (
+              consentPlugin.origins.map((origin) => <div key={origin}>{origin}</div>)
             ) : (
               <div>{t.pluginNoOrigins}</div>
             )}
@@ -525,12 +688,16 @@ function ModeButton({
 function PluginDetail({
   plugin,
   busy,
-  onEnable,
+  onStatusChange,
+  onReconsent,
+  onUninstall,
   onToggleCapability,
 }: {
   plugin: PluginSummary;
   busy: boolean;
-  onEnable: () => void;
+  onStatusChange: (status: PluginSummary['status']) => void;
+  onReconsent: () => void;
+  onUninstall: () => void;
   onToggleCapability: (capability: string) => void;
 }) {
   const { t } = useTCopy();
@@ -538,23 +705,69 @@ function PluginDetail({
     plugin.capabilities,
     window.digitalLife.plugin.capabilityUnsupportedReason,
   );
+  const statusLabel =
+    plugin.status === 'enabled'
+      ? t.pluginStatusEnabled
+      : plugin.status === 'stopped'
+        ? t.pluginStatusStopped
+        : t.pluginStatusDisabled;
   return (
     <section
       aria-label={t.pluginDetailTitle}
+      className="adl-plugin-detail"
       style={{ padding: '10px 12px', borderTop: '1px solid rgba(127, 127, 127, 0.24)' }}
     >
       <h3 style={{ margin: '0 0 6px', fontSize: 'inherit' }}>
         {t.pluginDetailTitle} · {plugin.name}
       </h3>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-        <button
-          type="button"
-          className="adl-tool-context__iconbtn"
-          disabled={busy || plugin.status === 'enabled'}
-          onClick={onEnable}
-        >
-          {t.pluginEnable}
-        </button>
+      {/* 四项操作与右键菜单同源：当前状态对应按钮高亮（aria-pressed），执行后两处状态同步。 */}
+      <div
+        className="adl-plugin-detail__actions"
+        role="group"
+        aria-label={t.pluginLifecycleActions}
+      >
+        <StatusActionButton
+          label={t.pluginEnable}
+          active={plugin.status === 'enabled'}
+          disabled={busy}
+          icon={<IconPlay size={12} decorative />}
+          onClick={() => onStatusChange('enabled')}
+        />
+        <StatusActionButton
+          label={t.pluginStop}
+          active={plugin.status === 'stopped'}
+          disabled={busy}
+          icon={<IconStopCircle size={12} decorative />}
+          onClick={() => onStatusChange('stopped')}
+        />
+        <StatusActionButton
+          label={t.pluginDisable}
+          active={plugin.status === 'disabled'}
+          disabled={busy}
+          icon={<IconXCircle size={12} decorative />}
+          onClick={() => onStatusChange('disabled')}
+        />
+        <StatusActionButton
+          label={t.pluginUninstall}
+          active={false}
+          danger
+          disabled={busy}
+          icon={<IconTrash size={12} decorative />}
+          onClick={onUninstall}
+        />
+      </div>
+      <div className="adl-plugin-detail__meta" role="status">
+        {t.pluginDetailStatus.replace('{status}', statusLabel)}
+      </div>
+      <div className="adl-plugin-detail__actions">
+        <StatusActionButton
+          label={t.pluginReconsent}
+          active={false}
+          warning
+          disabled={busy}
+          icon={<IconShield size={12} decorative />}
+          onClick={onReconsent}
+        />
       </div>
       <div style={{ opacity: 0.7, marginBottom: 6 }}>{t.pluginRevokeHint}</div>
       <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
@@ -584,6 +797,44 @@ function PluginDetail({
         <div style={{ opacity: 0.7 }}>{t.pluginNoOrigins}</div>
       )}
     </section>
+  );
+}
+
+/** 详情区动作按钮：当前状态高亮（aria-pressed），危险/警告语义按色调表达。 */ function StatusActionButton({
+  label,
+  icon,
+  active,
+  disabled,
+  danger,
+  warning,
+  onClick,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  active: boolean;
+  disabled?: boolean;
+  danger?: boolean;
+  warning?: boolean;
+  onClick: () => void;
+}) {
+  const tone = danger
+    ? ' adl-btn--danger-soft'
+    : warning
+      ? ' adl-btn--warning-soft'
+      : active
+        ? ' adl-btn--primary-soft'
+        : ' adl-btn--neutral-soft';
+  return (
+    <button
+      type="button"
+      className={`adl-btn adl-btn--sm${tone}${active ? ' is-active' : ''}`}
+      aria-pressed={active}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {icon}
+      {label}
+    </button>
   );
 }
 

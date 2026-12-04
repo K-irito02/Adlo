@@ -67,6 +67,8 @@ export function createTauriBridge(baseUrl?: string): DigitalLifeBridge {
       // 内容脚本注入是桌面独有的 WebView 能力：判定仍在 ad-server，壳只执行 eval。
       injectContent: (pluginId: string, tabId: string) =>
         invokeIpc<InjectionReport>('plugin_inject_content', { pluginId, tabId }),
+      // 「重新确认权限」只是登记表变更，继续走 ad-server；显式列出便于四端对照。
+      reconsent: (id: string) => http.plugin.reconsent(id),
       // 桌面壳提供全部能力；覆盖 http 端「浏览器模式不可用」的判定。
       capabilityUnsupportedReason: () => null,
     },

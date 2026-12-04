@@ -2,7 +2,7 @@
 //!
 //! 独立数据库（`plugins.db`）而非主 `data.db`：插件内核要能脱离 Adlo 应用单独
 //! 复用，且插件数据可按需整体清理。建表用 `CREATE TABLE IF NOT EXISTS`；当前
-//! 代码不含迁移分支或旧格式兼容。
+//! 代码不含迁移分支，也不保留历史数据。
 //!
 //! 表结构不用 `EntityTable`，由下方 `SCHEMA` 常量自描述：本 crate 要能脱离主库
 //! 独立复用，不接入主库的建表/迁移链路。
@@ -396,6 +396,26 @@ impl PluginRegistry {
         let changed = conn
             .execute(sql, params![id, encode_grants(&accepted)])
             .map_err(|error| AppError::Storage(format!("写入插件授权失败：{error}")))?;
+        if changed == 0 {
+            return Err(AppError::NotFound(format!("插件 {id} 不存在")));
+        }
+        Ok(())
+    }
+
+    /// 清空授权确认并把插件置为禁用（手动「重新确认权限」的前半段，票 15）。
+    ///
+    /// 与 [`PluginRegistry::set_grants`] 不同，这里允许把 `consented` 归零：用户明确要求
+    /// 重新走一次同意流程，现状（副本 / 存储）保留，下一次启用必须重新确认能力。
+    /// 单条 UPDATE 原子完成，避免出现「已清授权但仍 enabled」的中间态。
+    pub fn reset_consent(&self, id: &str) -> Result<(), AppError> {
+        self.get(id)?;
+        let conn = self.connection()?;
+        let changed = conn
+            .execute(
+                "UPDATE plugins SET consented = 0, grants = '[]', status = ?2 WHERE id = ?1",
+                params![id, PluginStatus::Disabled.as_str()],
+            )
+            .map_err(|error| AppError::Storage(format!("重置插件授权失败：{error}")))?;
         if changed == 0 {
             return Err(AppError::NotFound(format!("插件 {id} 不存在")));
         }
@@ -1015,6 +1035,48 @@ mod tests {
             "{error}"
         );
         assert_eq!(registry.get("dev.example.demo").unwrap().status, PluginStatus::Disabled);
+    }
+
+    /// 手动「重新确认权限」：清空授权与同意标记、把插件置为禁用，副本与存储保留（票 15）。
+    #[test]
+    fn reset_consent_clears_grants_and_disables_but_keeps_copy() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        let installed = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        registry
+            .record_consent("dev.example.demo", &[CapabilityId::PanelUi, CapabilityId::Storage])
+            .unwrap();
+        registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
+        registry.storage_set("dev.example.demo", "k", "v", INSTALLED_AT).unwrap();
+
+        registry.reset_consent("dev.example.demo").unwrap();
+
+        let reset = registry.get("dev.example.demo").unwrap();
+        assert_eq!(reset.status, PluginStatus::Disabled, "重新确认后必须回到禁用");
+        assert!(!reset.consented, "重新确认必须清空同意标记");
+        assert!(reset.grants.is_empty(), "重新确认必须清空授权");
+        assert!(installed.install_dir.exists(), "重新确认不得删除宿主副本");
+        let denied =
+            registry.storage_get("dev.example.demo", "k").expect_err("授权已清空后不能再读存储");
+        assert!(matches!(denied, AppError::ApprovalRequired(_)), "{denied}");
+
+        // 同意门重新生效：不确认就不能启用。
+        let error = registry
+            .set_status("dev.example.demo", PluginStatus::Enabled)
+            .expect_err("重新确认后未同意不能启用");
+        assert!(matches!(error, AppError::ApprovalRequired(_)), "{error}");
+        assert_eq!(registry.get("dev.example.demo").unwrap().status, PluginStatus::Disabled);
+    }
+
+    /// 未知插件重置授权被拒（不创建幽灵行）。
+    #[test]
+    fn reset_consent_rejects_unknown_plugin() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+
+        let error = registry.reset_consent("dev.example.demo").expect_err("未登记插件不能重置授权");
+        assert!(matches!(error, AppError::NotFound(_)), "{error}");
+        assert!(registry.list().unwrap().is_empty());
     }
 
     /// 版本变更后、重新同意前不能运行（新增契约：同意门在重导入后仍生效）。

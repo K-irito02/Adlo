@@ -704,6 +704,55 @@ async fn uninstall_clears_registry_storage_and_copy() {
 }
 
 #[tokio::test]
+async fn reconsent_clears_grants_and_returns_disabled() {
+    let state = state().await;
+    let source = write_plugin_dir_with("dev.example.demo", "1.0.0", STORAGE_CAPS);
+    install_ready(state.clone(), "dev.example.demo", &source).await;
+
+    let (status, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/reconsent",
+        Some(json!({ "id": "dev.example.demo" })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["status"], json!("disabled"));
+    assert_eq!(body["data"]["consented"], json!(false));
+    assert_eq!(body["data"]["grants"], json!([]));
+
+    // 副本仍在：重新确认不删除任何文件。
+    assert!(state.data_dir.join("plugins/dev.example.demo").exists());
+
+    // 同意门重新生效：未确认不能启用。
+    let (status, denied) = send(
+        state,
+        Method::POST,
+        "/plugin/status",
+        Some(json!({ "id": "dev.example.demo", "status": "enabled" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(denied["error"]["code"], json!("APPROVAL_REQUIRED"));
+}
+
+#[tokio::test]
+async fn reconsent_unknown_plugin_is_not_found() {
+    let state = state().await;
+    let (status, body) = send(
+        state,
+        Method::POST,
+        "/plugin/reconsent",
+        Some(json!({ "id": "dev.example.missing" })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], json!("NOT_FOUND"));
+}
+
+#[tokio::test]
 async fn uninstall_unknown_plugin_is_not_found() {
     let state = state().await;
     let (status, body) = send(

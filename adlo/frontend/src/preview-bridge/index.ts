@@ -274,6 +274,8 @@ export async function setupPreviewBridge(): Promise<void> {
       ),
       // 同步方法必须显式委托 http，不能落在 preferHttp 的 mock-first 分支。
       panelUrl: http.plugin.panelUrl,
+      // 「重新确认权限」同理：在两端都是登记表变更，浏览器模式可达时直接落 http 路由。
+      reconsent: http.plugin.reconsent,
       // 同步判定同样显式委托 http：浏览器模式的能力可用性与 http 端一致。
       capabilityUnsupportedReason: http.plugin.capabilityUnsupportedReason,
     },

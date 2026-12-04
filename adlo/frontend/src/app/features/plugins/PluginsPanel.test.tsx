@@ -28,6 +28,8 @@ interface BridgeCalls {
   setStatus: ReturnType<typeof vi.fn>;
   recordConsent: ReturnType<typeof vi.fn>;
   setGrants: ReturnType<typeof vi.fn>;
+  reconsent: ReturnType<typeof vi.fn>;
+  uninstall: ReturnType<typeof vi.fn>;
 }
 
 /**
@@ -44,6 +46,8 @@ function stubBridge(
     setStatus: vi.fn(async () => ({ ok: true, data: plugins[0] })),
     recordConsent: vi.fn(async () => ({ ok: true, data: plugins[0] })),
     setGrants: vi.fn(async () => ({ ok: true, data: plugins[0] })),
+    reconsent: vi.fn(async () => ({ ok: true, data: plugins[0] })),
+    uninstall: vi.fn(async () => ({ ok: true, data: undefined })),
   };
   (window as unknown as { digitalLife: unknown }).digitalLife = {
     plugin: {
@@ -55,7 +59,8 @@ function stubBridge(
       setStatus: calls.setStatus,
       recordConsent: calls.recordConsent,
       setGrants: calls.setGrants,
-      uninstall: vi.fn(async () => ({ ok: true, data: undefined })),
+      reconsent: calls.reconsent,
+      uninstall: calls.uninstall,
       capabilityUnsupportedReason: vi.fn((id: string) => unsupported[id] ?? null),
       panelUrl: vi.fn((id: string, entry: string) => `plugin://${id}/${entry}`),
     },
@@ -541,6 +546,132 @@ describe('PluginsPanel', () => {
       const head = await screen.findByRole('treeitem', { name: '默认分类' });
       fireEvent.keyDown(head, { key: 'Enter' });
       expect(useAppStore.getState().selectedPluginCategoryId).toBe('default');
+    });
+  });
+
+  describe('three-state lifecycle (ticket 15)', () => {
+    it('shows the four lifecycle actions in the main content with the current state highlighted', async () => {
+      stubBridge([pluginFixture({ consented: true, status: 'stopped', grants: ['panel.ui'] })]);
+
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+
+      const detail = await screen.findByRole('region', { name: '插件详情' });
+      for (const label of ['启用', '停止', '禁用', '卸载']) {
+        expect(within(detail).getByRole('button', { name: label })).toBeInTheDocument();
+      }
+      // 当前状态（停止）对应的按钮高亮，其余不高亮。
+      expect(within(detail).getByRole('button', { name: '停止' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      expect(within(detail).getByRole('button', { name: '启用' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      expect(detail).toHaveTextContent('当前状态：停止');
+    });
+
+    it('switches between enabled / stopped / disabled from the main content', async () => {
+      const calls = stubBridge([
+        pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui'] }),
+      ]);
+
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+      const detail = await screen.findByRole('region', { name: '插件详情' });
+
+      fireEvent.click(within(detail).getByRole('button', { name: '停止' }));
+      await waitFor(() =>
+        expect(calls.setStatus).toHaveBeenCalledWith('dev.example.demo', 'stopped'),
+      );
+
+      fireEvent.click(within(detail).getByRole('button', { name: '禁用' }));
+      await waitFor(() =>
+        expect(calls.setStatus).toHaveBeenCalledWith('dev.example.demo', 'disabled'),
+      );
+    });
+
+    it('opens the same lifecycle menu from a plugin row context menu', async () => {
+      const calls = stubBridge([pluginFixture({ consented: true, status: 'stopped' })]);
+
+      renderPanel();
+      const row = (await screen.findByRole('button', { name: /演示插件/ })).closest(
+        '.adl-plugin-list__row',
+      ) as HTMLElement;
+      fireEvent.contextMenu(row);
+
+      const menu = await screen.findByRole('menu');
+      expect(within(menu).getByRole('menuitem', { name: '启用' })).toBeInTheDocument();
+      expect(within(menu).getByRole('menuitem', { name: '卸载' })).toBeInTheDocument();
+
+      fireEvent.click(within(menu).getByRole('menuitem', { name: '禁用' }));
+      await waitFor(() =>
+        expect(calls.setStatus).toHaveBeenCalledWith('dev.example.demo', 'disabled'),
+      );
+    });
+
+    it('opens the lifecycle menu from a tree plugin row too', async () => {
+      const calls = stubBridge([pluginFixture({ consented: true, status: 'enabled' })]);
+      renderPanel('tree');
+
+      const row = await screen.findByRole('button', { name: '演示插件' });
+      fireEvent.contextMenu(row);
+
+      const menu = await screen.findByRole('menu');
+      fireEvent.click(within(menu).getByRole('menuitem', { name: '停止' }));
+      await waitFor(() =>
+        expect(calls.setStatus).toHaveBeenCalledWith('dev.example.demo', 'stopped'),
+      );
+    });
+
+    it('asks for confirmation before uninstalling and clears the selection afterwards', async () => {
+      const calls = stubBridge([pluginFixture({ consented: true, status: 'enabled' })]);
+
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+      const detail = await screen.findByRole('region', { name: '插件详情' });
+      fireEvent.click(within(detail).getByRole('button', { name: '卸载' }));
+
+      const dialog = await screen.findByRole('dialog', { name: '确认卸载' });
+      expect(dialog).toHaveTextContent('不可撤销');
+      expect(calls.uninstall).not.toHaveBeenCalled();
+
+      fireEvent.click(within(dialog).getByRole('button', { name: '卸载' }));
+      await waitFor(() => expect(calls.uninstall).toHaveBeenCalledWith('dev.example.demo'));
+    });
+
+    it('re-consent clears grants and disables the plugin after confirmation', async () => {
+      const calls = stubBridge([
+        pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui'] }),
+      ]);
+
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+      const detail = await screen.findByRole('region', { name: '插件详情' });
+      fireEvent.click(within(detail).getByRole('button', { name: '重新确认权限' }));
+
+      const dialog = await screen.findByRole('dialog', { name: '重新确认权限' });
+      expect(dialog).toHaveTextContent('清空该插件的授权记录');
+      fireEvent.click(within(dialog).getByRole('button', { name: '重新确认权限' }));
+
+      await waitFor(() => expect(calls.reconsent).toHaveBeenCalledWith('dev.example.demo'));
+    });
+
+    it('enabling an unconsented plugin still asks for consent first', async () => {
+      const calls = stubBridge([pluginFixture({ consented: false })]);
+
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+      const detail = await screen.findByRole('region', { name: '插件详情' });
+      fireEvent.click(within(detail).getByRole('button', { name: '启用' }));
+
+      const dialog = await screen.findByRole('dialog', { name: '启用前确认授权' });
+      fireEvent.click(within(dialog).getByRole('button', { name: '确认授权' }));
+
+      await waitFor(() =>
+        expect(calls.setStatus).toHaveBeenCalledWith('dev.example.demo', 'enabled'),
+      );
     });
   });
 });

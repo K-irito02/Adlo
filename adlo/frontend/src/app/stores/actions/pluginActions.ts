@@ -122,6 +122,25 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
     },
 
     /**
+     * [reconsentPlugin - 手动「重新确认权限」：清授权 + 置禁用，副本与存储保留]
+     * @reads 无
+     * @writes pluginSlice.plugins
+     * @see shared/ipc/plugin.ts → plugin.reconsent
+     * @see mock-bridge.ts → plugin.reconsent
+     * @see preview-bridge/index.ts → plugin.reconsent
+     */
+    reconsentPlugin: async (id: string): Promise<IpcResult<PluginSummary>> => {
+      clearError(get, SCOPE);
+      const result = await window.digitalLife.plugin.reconsent(id);
+      if (!result.ok) {
+        captureError(get, result.error, SCOPE);
+        return result;
+      }
+      await get().refreshPlugins();
+      return result;
+    },
+
+    /**
      * [uninstallPlugin - 卸载插件并刷新列表]
      * @reads 无
      * @writes pluginSlice.plugins

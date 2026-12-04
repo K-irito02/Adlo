@@ -64,7 +64,14 @@ export function PluginFlatList(props: PluginFlatListProps) {
         const consentLabel = plugin.consented ? t.pluginConsented : t.pluginPendingConsent;
         return (
           <li key={plugin.id} className="adl-plugin-list__item">
-            <div className={`adl-plugin-list__row${selected ? ' is-selected' : ''}`}>
+            <div
+              className={`adl-plugin-list__row${selected ? ' is-selected' : ''}`}
+              onContextMenu={(event) => {
+                // 行右键与行末「更多操作」打开同一个菜单（票 15）。
+                event.preventDefault();
+                props.onOpenPluginMenu(plugin.id, { x: event.clientX, y: event.clientY });
+              }}
+            >
               <button
                 type="button"
                 className="adl-plugin-list__main"

@@ -199,6 +199,26 @@ pub async fn set_grants(
     ipc::to_response(result)
 }
 
+/// `POST /plugin/reconsent`：手动「重新确认权限」——清空授权与同意标记并置为禁用。
+///
+/// 副本与存储保留；客户端随后需重新走同意流程，确认前插件保持不可用（票 15）。
+pub async fn reconsent(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: IdBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        registry.reset_consent(&parsed.id)?;
+        Ok(serde_json::to_value(summarize(registry.get(&parsed.id)?))?)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
 /// `POST /plugin/uninstall`：卸载插件——删除登记项、授权、宿主副本与存储命名空间。
 ///
 /// 只删宿主副本与登记，**不触碰用户源目录**；登记项与存储行在同一事务里删除，

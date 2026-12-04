@@ -11,6 +11,18 @@ export const pluginsEn = {
   pluginStatusStopped: 'Stopped',
   pluginStatusDisabled: 'Disabled',
   pluginEnable: 'Enable',
+  pluginStop: 'Stop',
+  pluginDisable: 'Disable',
+  pluginUninstall: 'Uninstall',
+  pluginReconsent: 'Confirm permissions again',
+  pluginLifecycleActions: 'Lifecycle actions',
+  pluginDetailStatus: 'Current status: {status}',
+  pluginUninstallConfirmTitle: 'Confirm uninstall',
+  pluginUninstallConfirmMessage:
+    'Removes the registry entry, grants, host copy and private storage of this plugin. The user source folder is kept. This cannot be undone.',
+  pluginReconsentConfirmTitle: 'Confirm permissions again',
+  pluginReconsentIntro:
+    'Clears this plugin grants and stops it (sets it to disabled) immediately. The host copy and storage are kept; enabling again requires confirming its capabilities.',
   pluginDetailTitle: 'Plugin details',
   pluginRevokeHint:
     'Unchecking revokes it (injected scripts stop after a reload); re-granting asks again.',

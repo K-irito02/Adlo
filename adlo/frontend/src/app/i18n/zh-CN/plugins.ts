@@ -10,6 +10,18 @@ export const pluginsZh = {
   pluginStatusStopped: '停止',
   pluginStatusDisabled: '禁用',
   pluginEnable: '启用',
+  pluginStop: '停止',
+  pluginDisable: '禁用',
+  pluginUninstall: '卸载',
+  pluginReconsent: '重新确认权限',
+  pluginLifecycleActions: '生命周期操作',
+  pluginDetailStatus: '当前状态：{status}',
+  pluginUninstallConfirmTitle: '确认卸载',
+  pluginUninstallConfirmMessage:
+    '将删除该插件的登记项、授权记录、宿主副本与私有存储。用户源目录不会被删除，此操作不可撤销。',
+  pluginReconsentConfirmTitle: '重新确认权限',
+  pluginReconsentIntro:
+    '将立即清空该插件的授权记录并停止运行（置为禁用），宿主副本与存储保留。确认后需重新同意能力才能再次启用。',
   pluginDetailTitle: '插件详情',
   pluginRevokeHint: '取消勾选即撤销该能力（已注入的脚本需重载页面后失效）；重新勾选需再次确认。',
   pluginGrantTitle: '重新确认授权',

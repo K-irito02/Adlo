@@ -54,6 +54,7 @@ function renderTree({
         onToggleCategory={vi.fn()}
         onAddPluginToCategory={vi.fn()}
         onOpenCategoryMenu={vi.fn()}
+        onOpenPluginMenu={vi.fn()}
       />
     </TCopyProvider>,
   );

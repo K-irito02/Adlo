@@ -744,3 +744,23 @@ body.adl-plugin-dnd-not-allowed .adl-plugin-tree button {
   color: var(--text-muted);
   font-size: var(--text-xs);
 }
+
+/* ── 插件详情区动作（票 15）：启用 / 停止 / 禁用 / 卸载同排，当前状态高亮 ── */
+.adl-plugin-detail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+/* 当前状态按钮：不依赖 hover 即可辨认（静止态也在面板里可见）。 */
+.adl-plugin-detail__actions .adl-btn.is-active {
+  box-shadow: inset 0 0 0 1px var(--btn-primary-soft-border);
+  font-weight: var(--font-semibold);
+}
+
+.adl-plugin-detail__meta {
+  margin-bottom: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}

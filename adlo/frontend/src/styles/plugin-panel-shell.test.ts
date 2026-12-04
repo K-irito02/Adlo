@@ -77,4 +77,12 @@ describe('plugin panel shell contract', () => {
     expect(defaultHover).toContain('opacity: 0');
     expect(defaultHover).toContain('pointer-events: none');
   });
+
+  it('keeps the detail action bar visible and marks the active state without hover', () => {
+    // 票 15：主内容区四项操作是常驻可见的，当前状态不能只靠 hover 表达。
+    const actions = ruleBody(filesPanelCss, '.adl-plugin-detail__actions');
+    expect(actions).toContain('display: flex');
+    const active = ruleBody(filesPanelCss, '.adl-plugin-detail__actions .adl-btn.is-active');
+    expect(active).toContain('box-shadow');
+  });
 });

@@ -34,6 +34,8 @@ interface PluginCategoryTreeProps {
   onAddPluginToCategory: (categoryId: string) => void;
   /** 分类右键菜单入口（删除等动作见票 14/16）。 */
   onOpenCategoryMenu: (categoryId: string, position: { x: number; y: number }) => void;
+  /** 插件行右键菜单入口（启用/停止/禁用/重新确认/卸载，票 15）。 */
+  onOpenPluginMenu: (pluginId: string, position: { x: number; y: number }) => void;
 }
 
 /**
@@ -216,6 +218,11 @@ export function PluginCategoryTree(props: PluginCategoryTreeProps) {
                   aria-label={plugin.name}
                   title={`${plugin.name} v${plugin.version} · ${statusLabel}`}
                   onClick={() => props.onSelectPlugin(plugin.id)}
+                  onContextMenu={(event) => {
+                    // 插件行右键：与列表模式同款生命周期菜单（票 15）。
+                    event.preventDefault();
+                    props.onOpenPluginMenu(plugin.id, { x: event.clientX, y: event.clientY });
+                  }}
                 >
                   <span className="adl-plugin-tree__plugin-name">{plugin.name}</span>
                   <span className="adl-plugin-tree__plugin-version">v{plugin.version}</span>

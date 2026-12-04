@@ -12,6 +12,7 @@ interface PluginTestStore {
   clearErrorToasts: (scope?: string) => void;
   refreshPlugins: () => Promise<void>;
   uninstallPlugin: ReturnType<typeof createPluginActions>['uninstallPlugin'];
+  reconsentPlugin: ReturnType<typeof createPluginActions>['reconsentPlugin'];
 }
 
 function pluginFixture(overrides: Partial<PluginSummary> = {}): PluginSummary {
@@ -47,6 +48,7 @@ function makeStore() {
       set({ plugins: [] });
     }),
     uninstallPlugin: createPluginActions(set as never, get as never).uninstallPlugin,
+    reconsentPlugin: createPluginActions(set as never, get as never).reconsentPlugin,
   }));
 }
 
@@ -59,6 +61,44 @@ beforeEach(() => {
 
 afterEach(() => {
   Reflect.deleteProperty(window, 'digitalLife');
+});
+
+describe('reconsentPlugin', () => {
+  const reconsentMock = vi.fn();
+
+  beforeEach(() => {
+    reconsentMock.mockReset();
+    Object.assign(window, { digitalLife: { plugin: { reconsent: reconsentMock } } });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'digitalLife');
+  });
+
+  it('refreshes the list after a successful re-consent reset', async () => {
+    reconsentMock.mockResolvedValueOnce({ ok: true, data: pluginFixture({ status: 'disabled' }) });
+    const store = makeStore();
+
+    const result = await store.getState().reconsentPlugin('dev.example.demo');
+
+    expect(result.ok).toBe(true);
+    expect(reconsentMock).toHaveBeenCalledWith('dev.example.demo');
+    expect(store.getState().refreshPlugins).toHaveBeenCalledTimes(1);
+  });
+
+  it('captures the error and does not refresh when the bridge rejects', async () => {
+    reconsentMock.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'NOT_FOUND', message: '插件不存在' },
+    });
+    const store = makeStore();
+
+    const result = await store.getState().reconsentPlugin('dev.example.demo');
+
+    expect(result.ok).toBe(false);
+    expect(store.getState().refreshPlugins).not.toHaveBeenCalled();
+    expect(store.getState().errorToasts).toHaveLength(1);
+  });
 });
 
 describe('uninstallPlugin', () => {

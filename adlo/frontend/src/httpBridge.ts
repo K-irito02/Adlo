@@ -1339,6 +1339,7 @@ export function createHttpBridge({
         call<PluginSummary>(baseUrl, '/plugin/consent', POST({ id, grants })),
       setGrants: (id: string, grants: string[]) =>
         call<PluginSummary>(baseUrl, '/plugin/grants', POST({ id, grants })),
+      reconsent: (id: string) => call<PluginSummary>(baseUrl, '/plugin/reconsent', POST({ id })),
       uninstall: (id: string) => call<void>(baseUrl, '/plugin/uninstall', POST({ id })),
       readStorage: (id: string, key: string) =>
         call<string | null>(baseUrl, '/plugin/storage/get', POST({ id, key })),

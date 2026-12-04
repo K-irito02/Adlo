@@ -120,6 +120,15 @@ export interface PluginBridge {
   setGrants(id: string, grants: string[]): Promise<IpcResult<PluginSummary>>;
 
   /**
+   * 手动「重新确认权限」：清空授权与同意标记、把插件置为禁用，副本与存储保留。
+   *
+   * 用于版本变更后或用户主动要求重新走同意流程；确认前插件保持不可用。
+   * @command POST /plugin/reconsent
+   * @see httpBridge.ts → plugin.reconsent
+   */
+  reconsent(id: string): Promise<IpcResult<PluginSummary>>;
+
+  /**
    * 卸载插件：删除登记项、授权、宿主副本与存储命名空间。
    *
    * 只删宿主副本，**不触碰用户源目录**；属于不可恢复操作，调用方应先让用户确认。
