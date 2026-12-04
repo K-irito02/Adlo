@@ -10,10 +10,9 @@
   background: var(--bg-input, var(--surface-subtle));
 }
 
-.adl-tool-search--navigator {
-  width: 100%;
-  min-width: 0;
-}
+/* `.adl-tool-search--navigator` 的 width/min-width 已并入共享规则
+ * （files-navigator.css），此处不再单独定义——该类若在两个顶层文件各写一次
+ * 会被 `check:css-globals` 判为重复全局类。 */
 
 .adl-tool-search__icon--address {
   flex: 0 0 auto;

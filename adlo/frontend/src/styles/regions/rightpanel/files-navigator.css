@@ -136,7 +136,9 @@
   background: linear-gradient(180deg, var(--surface-subtle), transparent);
 }
 
-/* 导航列搜索框：平底无边框、28px 高、focus 不描环。同上，两面板共用。 */
+/* 导航列搜索框：平底无边框、28px 高、focus 不描环。同上，两面板共用。
+ * `width/min-width` 两行原在 search-panel.css 作为布局修饰，一并收敛到这里，
+ * 避免该类在两个顶层文件各定义一次（`check:css-globals` 拦截项）。 */
 .adl-tool-search--navigator {
   width: 100%;
   min-width: 0;
