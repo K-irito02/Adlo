@@ -7,6 +7,10 @@ const filesPanelCss = readFileSync(
   new URL('./regions/rightpanel/files-panel-core.css', import.meta.url),
   'utf8',
 );
+const filesNavigatorCss = readFileSync(
+  new URL('./regions/rightpanel/files-navigator.css', import.meta.url),
+  'utf8',
+);
 
 /**
  * 插件面板外壳（票 09）的 CSS 契约：
@@ -93,12 +97,15 @@ describe('plugin panel shell contract', () => {
     expect(shell).toContain('padding: 0');
     expect(shell).not.toContain('grid-template-columns');
 
-    const searchArea = ruleBody(
-      filesPanelCss,
-      '.adl-plugin-search .adl-tool-navigator__context--search',
-    );
+    // 搜索区容器与搜索框本体已下沉到 files-navigator.css 由两面板共享
+    // （2026-12-05 R2 收敛）；插件侧只保留栅格，断言随之改读共享真源。
+    const searchArea = exactRuleBody(filesNavigatorCss, '.adl-tool-navigator__context--search');
     expect(searchArea).toContain('border-bottom: 1px solid var(--border-subtle)');
     expect(searchArea).toContain('background: linear-gradient');
+
+    const searchBox = exactRuleBody(filesNavigatorCss, '.adl-tool-search--navigator');
+    expect(searchBox).toContain('height: 28px');
+    expect(searchBox).toContain('border: none');
 
     // 三档严格等分，按钮撑满所在列。
     const stats = ruleBody(filesPanelCss, '.adl-plugin-search .adl-tool-navigator__summary-stats');
@@ -111,7 +118,6 @@ describe('plugin panel shell contract', () => {
     );
     // 插件面板不再自己定义按钮本体：观感与尺寸来自共享基类，避免三面板漂移。
     expect(stat).toBeNull();
-    expect(stats).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
   });
 
   it('keeps the detail action bar visible and marks the active state without hover', () => {

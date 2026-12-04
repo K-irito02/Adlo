@@ -125,6 +125,41 @@
   text-align: center;
 }
 
+/* 导航列「搜索区」：容器自带底部分隔线 + 渐变底，横贯整个导航列宽度。
+ * 浏览器面板与插件面板共用（此前两处逐字重复，2026-12-05 R2 收敛）。 */
+.adl-tool-navigator__context--search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, var(--surface-subtle), transparent);
+}
+
+/* 导航列搜索框：平底无边框、28px 高、focus 不描环。同上，两面板共用。 */
+.adl-tool-search--navigator {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  box-shadow: none;
+}
+
+.adl-tool-search--navigator:focus-within {
+  outline: none;
+  box-shadow: none;
+}
+
+.adl-tool-search--navigator input {
+  border: none;
+  background: transparent;
+  outline: none;
+  box-shadow: none;
+}
+
 .adl-tool-navigator__summary-code {
   display: inline-flex;
   align-items: center;

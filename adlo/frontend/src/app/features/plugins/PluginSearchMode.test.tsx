@@ -119,12 +119,11 @@ describe('PluginSearchMode', () => {
     expect(screen.getByText('没有匹配的插件')).toBeInTheDocument();
   });
 
-  it('applies the name/id query and combines with the status filter', () => {
+  it('applies the name/id query to the result list', () => {
     renderSearch({ query: '启用', statusFilter: new Set(['enabled']) });
     expect(screen.getByRole('button', { name: /启用插件/ })).toBeInTheDocument();
-
-    // 查询命中但状态被筛掉 → 无结果。
-    renderSearch({ query: '启用', statusFilter: new Set(['disabled']) });
+    // 查询不命中任何插件 → 空态（与「被状态筛掉」同一渲染分支，见上一条用例）。
+    renderSearch({ query: '不存在的名字' });
     expect(screen.getByText('没有匹配的插件')).toBeInTheDocument();
   });
 

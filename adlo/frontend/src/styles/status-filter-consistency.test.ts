@@ -114,8 +114,44 @@ describe('right-panel status filter buttons: single source of truth', () => {
     expect(baseGrid).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
   });
 
+  it('defines the navigator search area and search box only in the shared stylesheet', () => {
+    // 2026-12-05 R2：浏览器与插件面板曾各自逐字复刻同一组声明（搜索容器 5 条、
+    // 搜索框 7 条、focus 环），已下沉到 files-navigator.css。这里锁住「只有一份」。
+    // 注：`summary-label` 只对比「裸选择器」——面板可以合法保留激活态排版
+    // （`.is-active .summary-label` 加粗着色），那不是重复定义。
+    for (const [selector, allowPanelSuffix] of [
+      ['.adl-tool-navigator__context--search', false],
+      ['.adl-tool-search--navigator', false],
+      ['.adl-tool-navigator__summary-label', true],
+    ] as const) {
+      expect(
+        exactRuleBody(filesNavigatorCss, selector),
+        `${selector} must live in shared CSS`,
+      ).not.toBeNull();
+      for (const [panel, css] of [
+        ['plugin', filesPanelCoreCss],
+        ['browser', browserWebviewCss],
+      ] as const) {
+        const redeclared = listRuleGroups(css).some((rule) => {
+          if (!rule.selector.endsWith(selector)) {
+            return false;
+          }
+          // `summary-label` 允许面板保留激活态排版（`.is-active …-label`）——
+          // 那不是重复定义本体，只是给「选中态」补色/加粗。
+          if (
+            allowPanelSuffix &&
+            /\.is-active\s+$/.test(rule.selector.slice(0, -selector.length))
+          ) {
+            return false;
+          }
+          return true;
+        });
+        expect(redeclared, `${panel} panel must not redeclare ${selector}`).toBe(false);
+      }
+    }
+  });
+
   it('keeps the changes status-filter area free of a search box', () => {
-    // 用户明确要求：不为变更面板的「状态筛选区」新增搜索框（只统一筛选观感）。
     // 回归：曾只断言 browser-webview.css（浏览器面板样式表）里不存在该选择器，
     // 而变更面板的样式在 changes-panel.css、结构在 ChangesNavigatorToolbar.tsx ——
     // 往变更筛选区加搜索框根本不会触碰前者，该断言恒真。
