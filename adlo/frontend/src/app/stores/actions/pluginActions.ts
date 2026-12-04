@@ -1,9 +1,14 @@
 import type { StoreState } from '../StoreState';
 import type { StoreApi } from 'zustand';
 import type { IpcResult, PluginSummary } from '@shared/ipc/plugin';
+import { createId } from '@adlo/kernel';
 import { persistField } from '../persisted/apply';
 import { persist } from '../persisted/persist';
-import { DEFAULT_PLUGIN_CATEGORY, type PluginStatusFilter } from '../slices/pluginCategorySlice';
+import {
+  DEFAULT_PLUGIN_CATEGORY,
+  type PluginCategory,
+  type PluginStatusFilter,
+} from '../slices/pluginCategorySlice';
 import {
   applyPluginCategoryMove,
   type PluginCategoryMove,
@@ -212,6 +217,63 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
      */
     setPluginSearchQuery: (query: string) => {
       set({ pluginSearchQuery: query });
+    },
+
+    /**
+     * [selectPluginCategory - 选中目录模式下的分类（瞬态，票 14 归属依据）]
+     * @writes pluginCategorySlice.selectedPluginCategoryId
+     */
+    selectPluginCategory: (categoryId: string | null) => {
+      set({ selectedPluginCategoryId: categoryId });
+    },
+
+    /**
+     * [addPluginCategory - 新建分类（票 14）]
+     *
+     * 未选中分类 → 顶层目录；选中分类 → 该分类下的嵌套子目录。新增后自动展开并选中。
+     * @reads selectedPluginCategoryId
+     * @writes pluginCategories（持久化 adl:plugins.categories）、pluginCategoryExpanded
+     */
+    addPluginCategory: (name: string): PluginCategory => {
+      const trimmed = name.trim();
+      const parent = get().selectedPluginCategoryId;
+      // 归属：选中一个非默认分类时作为其嵌套子目录，否则作为顶层目录。
+      const parentId = parent && parent !== DEFAULT_PLUGIN_CATEGORY ? parent : null;
+      const category: PluginCategory = {
+        // 当前实现复用 kernel `createId` 生成 id（与既有工具同源）。
+        id: createId('cat'),
+        name: trimmed,
+        parent: parentId,
+      };
+      const nextCategories = [...get().pluginCategories, category];
+      const nextExpanded = { ...get().pluginCategoryExpanded, [category.id]: true };
+      if (parentId) {
+        // 展开父分类，确保新子目录可见。
+        nextExpanded[parentId] = true;
+      }
+      set({
+        ...persistField('adl:plugins.categories', nextCategories),
+        ...persistField('adl:plugins.categoryExpanded', nextExpanded),
+        selectedPluginCategoryId: category.id,
+      });
+      return category;
+    },
+
+    /**
+     * [assignPluginToCategory - 把插件归入某分类（票 14：导入后落到选中分类）]
+     * @writes pluginCategoryByPlugin（持久化 adl:plugins.categoryByPlugin）
+     */
+    assignPluginToCategory: (pluginId: string, categoryId: string) => {
+      // 默认分类不落盘（缺省即默认）；未知分类直接忽略，避免写入悬空归属。
+      if (categoryId === DEFAULT_PLUGIN_CATEGORY) {
+        return;
+      }
+      const known = get().pluginCategories.some((category) => category.id === categoryId);
+      if (!known) {
+        return;
+      }
+      const nextByPlugin = { ...get().pluginCategoryByPlugin, [pluginId]: categoryId };
+      set(persistField('adl:plugins.categoryByPlugin', nextByPlugin));
     },
   };
 }

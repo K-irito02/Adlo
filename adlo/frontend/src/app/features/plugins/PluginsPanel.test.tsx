@@ -37,6 +37,7 @@ interface BridgeCalls {
 function stubBridge(
   plugins: PluginSummary[],
   unsupported: Record<string, 'NOT_SUPPORTED_IN_BROWSER'> = {},
+  importedPath: string | undefined = undefined,
 ): BridgeCalls {
   const calls: BridgeCalls = {
     list: vi.fn(async () => ({ ok: true, data: plugins })),
@@ -47,7 +48,10 @@ function stubBridge(
   (window as unknown as { digitalLife: unknown }).digitalLife = {
     plugin: {
       list: calls.list,
-      importFolder: vi.fn(),
+      importFolder: vi.fn(async () => ({
+        ok: true,
+        data: pluginFixture({ id: 'dev.example.new' }),
+      })),
       setStatus: calls.setStatus,
       recordConsent: calls.recordConsent,
       setGrants: calls.setGrants,
@@ -55,7 +59,7 @@ function stubBridge(
       capabilityUnsupportedReason: vi.fn((id: string) => unsupported[id] ?? null),
       panelUrl: vi.fn((id: string, entry: string) => `plugin://${id}/${entry}`),
     },
-    workspace: { pickDirectory: vi.fn(async () => ({ ok: true, data: undefined })) },
+    workspace: { pickDirectory: vi.fn(async () => ({ ok: true, data: importedPath })) },
   };
   return calls;
 }
@@ -79,6 +83,9 @@ afterEach(() => {
     pluginCategoryByPlugin: {},
     pluginCategoryExpanded: {},
     pluginCategoryOrder: {},
+    pluginStatusFilter: new Set(),
+    pluginSearchQuery: '',
+    selectedPluginCategoryId: null,
     navigatorCollapsedByTool: {
       files: false,
       changes: false,
@@ -423,6 +430,117 @@ describe('PluginsPanel', () => {
       // 全部展开：恢复。
       fireEvent.click(screen.getByRole('button', { name: '全部展开' }));
       expect(screen.getByRole('button', { name: '无归属插件' })).toBeInTheDocument();
+    });
+  });
+
+  describe('category placement (ticket 14)', () => {
+    it('creates a top-level category from the dialog when nothing is selected', async () => {
+      stubBridge([pluginFixture()]);
+      renderPanel('tree');
+      await screen.findByText('演示插件');
+
+      fireEvent.click(screen.getByRole('button', { name: '新建分类' }));
+      const dialog = await screen.findByRole('dialog', { name: '新建分类' });
+      fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: '我的顶层' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
+
+      // 新分类出现且为顶层（无父），并自动选中。
+      expect(await screen.findByText('我的顶层')).toBeInTheDocument();
+      const created = useAppStore.getState().pluginCategories.find((c) => c.name === '我的顶层');
+      expect(created?.parent).toBeNull();
+      expect(useAppStore.getState().selectedPluginCategoryId).toBe(created?.id);
+    });
+
+    it('creates a nested category under the selected category', async () => {
+      stubBridge([pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' })]);
+      useAppStore.setState({
+        pluginCategories: [{ id: 'tools', name: '工具', parent: null }],
+        pluginCategoryByPlugin: {},
+        pluginCategoryExpanded: {},
+        // 先选中该分类，空分类才会在树中渲染，供点击/归属。
+        selectedPluginCategoryId: 'tools',
+      });
+      renderPanel('tree');
+      await screen.findByRole('treeitem', { name: '工具' });
+
+      fireEvent.click(screen.getByRole('button', { name: '新建分类' }));
+      const dialog = await screen.findByRole('dialog', { name: '新建分类' });
+      fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: '子目录' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
+
+      await screen.findByText('子目录');
+      const created = useAppStore.getState().pluginCategories.find((c) => c.name === '子目录');
+      expect(created?.parent).toBe('tools');
+    });
+
+    it('imports into the default category when nothing is selected', async () => {
+      stubBridge([pluginFixture()], {}, '/picked/plugin');
+      renderPanel('tree');
+      await screen.findByText('演示插件');
+
+      fireEvent.click(screen.getByRole('button', { name: '导入插件' }));
+
+      // 未选中分类 → 不写归属（缺省即默认分类，避免多写一条记录）。
+      await waitFor(() =>
+        expect(window.digitalLife.plugin.importFolder).toHaveBeenCalledWith('/picked/plugin'),
+      );
+      expect(useAppStore.getState().pluginCategoryByPlugin['dev.example.new']).toBeUndefined();
+    });
+
+    it('imports into the selected category', async () => {
+      stubBridge(
+        [pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' })],
+        {},
+        '/picked/p',
+      );
+      useAppStore.setState({
+        pluginCategories: [{ id: 'tools', name: '工具', parent: null }],
+        pluginCategoryByPlugin: {},
+        pluginCategoryExpanded: {},
+        selectedPluginCategoryId: 'tools',
+      });
+      renderPanel('tree');
+      await screen.findByRole('treeitem', { name: '工具' });
+
+      fireEvent.click(screen.getByRole('button', { name: '导入插件' }));
+
+      await waitFor(() =>
+        expect(useAppStore.getState().pluginCategoryByPlugin['dev.example.new']).toBe('tools'),
+      );
+    });
+
+    it('the per-category "add plugin" entry attributes to that category even with a different selection', async () => {
+      // 回归：悬停入口必须用点击的分类归属，而不是读到旧选中值（闭包陷阱）。
+      stubBridge(
+        [pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' })],
+        {},
+        '/picked/h',
+      );
+      useAppStore.setState({
+        pluginCategories: [
+          { id: 'tools', name: '工具', parent: null },
+          { id: 'others', name: '其它', parent: null },
+        ],
+        // 当前选中「其它」，但点击「工具」的添加按钮。
+        pluginCategoryByPlugin: { 'dev.example.orphan': 'tools' },
+        pluginCategoryExpanded: { tools: true, others: true },
+        selectedPluginCategoryId: 'others',
+      });
+      renderPanel('tree');
+      const head = await screen.findByRole('treeitem', { name: '工具' });
+      fireEvent.click(within(head).getByRole('button', { name: '添加插件到此分类' }));
+
+      await waitFor(() =>
+        expect(useAppStore.getState().pluginCategoryByPlugin['dev.example.new']).toBe('tools'),
+      );
+    });
+
+    it('selects a category with keyboard Enter', async () => {
+      stubBridge([pluginFixture()]);
+      renderPanel('tree');
+      const head = await screen.findByRole('treeitem', { name: '默认分类' });
+      fireEvent.keyDown(head, { key: 'Enter' });
+      expect(useAppStore.getState().selectedPluginCategoryId).toBe('default');
     });
   });
 });

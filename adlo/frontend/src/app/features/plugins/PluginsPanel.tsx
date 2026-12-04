@@ -27,6 +27,7 @@ import { PluginSandbox } from './PluginSandbox';
 import { PluginCategoryTree } from './PluginCategoryTree';
 import { PluginFlatList } from './PluginFlatList';
 import { PluginSearchMode } from './PluginSearchMode';
+import { PluginCategoryDialog } from './PluginCategoryDialog';
 
 type ConsentMode = 'enable' | 'grant';
 
@@ -65,6 +66,10 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const togglePluginStatusFilter = useAppStore((s) => s.togglePluginStatusFilter);
   const pluginSearchQuery = useAppStore((s) => s.pluginSearchQuery);
   const setPluginSearchQuery = useAppStore((s) => s.setPluginSearchQuery);
+  const selectedPluginCategoryId = useAppStore((s) => s.selectedPluginCategoryId);
+  const selectPluginCategory = useAppStore((s) => s.selectPluginCategory);
+  const addPluginCategory = useAppStore((s) => s.addPluginCategory);
+  const assignPluginToCategory = useAppStore((s) => s.assignPluginToCategory);
 
   // 目录模式「全部展开/折叠」按钮的状态：只要还有分类处于折叠态，就显示为「未全部展开」。
   const categoryIds = [DEFAULT_PLUGIN_CATEGORY, ...pluginCategories.map((category) => category.id)];
@@ -76,6 +81,18 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const [busy, setBusy] = React.useState(false);
   const [moreMenuPos, setMoreMenuPos] = React.useState<{ x: number; y: number } | null>(null);
   const moreButtonRef = React.useRef<HTMLButtonElement | null>(null);
+  const [categoryDialogOpen, setCategoryDialogOpen] = React.useState(false);
+
+  const submitNewCategory = React.useCallback(
+    (name: string) => {
+      setCategoryDialogOpen(false);
+      const trimmed = name.trim();
+      // 空名兜底为默认名（store 只接收最终名称，避免硬编码文案落在 store 层）。
+      addPluginCategory(trimmed || t.pluginNewCategory);
+      setError(null);
+    },
+    [addPluginCategory, t.pluginNewCategory],
+  );
 
   React.useEffect(() => {
     void refreshPlugins();
@@ -98,21 +115,36 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
     void refreshPlugins();
   }, [refreshPlugins]);
 
-  const handleImport = React.useCallback(async () => {
-    setError(null);
-    const picked = await window.digitalLife.workspace.pickDirectory();
-    if (!picked.ok) {
-      setError(picked.error.code === 'NOT_SUPPORTED' ? t.pluginEmptyBrowser : picked.error.message);
-      return;
-    }
-    if (!picked.data) {
-      return;
-    }
-    const result = await importPlugin(picked.data);
-    if (!result.ok) {
-      setError(result.error.code === 'NOT_SUPPORTED' ? t.pluginEmptyBrowser : result.error.message);
-    }
-  }, [importPlugin, t.pluginEmptyBrowser]);
+  const handleImport = React.useCallback(
+    async (targetCategoryId?: string) => {
+      setError(null);
+      const picked = await window.digitalLife.workspace.pickDirectory();
+      if (!picked.ok) {
+        setError(
+          picked.error.code === 'NOT_SUPPORTED' ? t.pluginEmptyBrowser : picked.error.message,
+        );
+        return;
+      }
+      if (!picked.data) {
+        return;
+      }
+      const result = await importPlugin(picked.data);
+      if (!result.ok) {
+        setError(
+          result.error.code === 'NOT_SUPPORTED' ? t.pluginEmptyBrowser : result.error.message,
+        );
+        return;
+      }
+      // 票 14：未选中分类 → 进默认分类（不写归属，取值缺省即默认）；选中非默认分类 → 归入该分类。
+      // 显式传入的 target 优先（悬停「添加插件」直接传该分类），否则读最新 store 值（避免闭包读到旧选中）。
+      const explicit = targetCategoryId ?? useAppStore.getState().selectedPluginCategoryId ?? null;
+      const target = explicit && explicit !== DEFAULT_PLUGIN_CATEGORY ? explicit : null;
+      if (target) {
+        assignPluginToCategory(result.data.id, target);
+      }
+    },
+    [importPlugin, assignPluginToCategory, t.pluginEmptyBrowser],
+  );
 
   const requestEnable = React.useCallback(
     (plugin: PluginSummary) => {
@@ -312,7 +344,13 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                       type="button"
                       className="adl-tool-context__iconbtn adl-tool-navigator__context-btn"
                       aria-label={t.pluginNewCategory}
-                      disabled
+                      onClick={() => {
+                        // 列表模式看不到分类树，选中态不可见；避免误建嵌套 → 新建为顶层。
+                        if (navigatorMode !== 'tree') {
+                          selectPluginCategory(null);
+                        }
+                        setCategoryDialogOpen(true);
+                      }}
                     >
                       <IconNewFolderBrowser size={14} decorative />
                     </button>
@@ -344,15 +382,18 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   categoryOrder={pluginCategoryOrder}
                   expanded={pluginCategoryExpanded}
                   selectedPluginId={selectedId}
+                  selectedCategoryId={selectedPluginCategoryId}
                   onSelectPlugin={(id) => {
                     setSelectedId(id);
                   }}
+                  onSelectCategory={(categoryId) => selectPluginCategory(categoryId)}
                   onToggleCategory={togglePluginCategoryExpanded}
-                  onAddPluginToCategory={() => {
-                    // 归属规则与导入动作见票 14；10 只提供入口（按钮已渲染）。
+                  onAddPluginToCategory={(categoryId) => {
+                    // 票 14：悬停「添加插件」把脚本归入该分类（显式传目标，避免读到旧选中值）。
+                    void handleImport(categoryId);
                   }}
                   onOpenCategoryMenu={() => {
-                    // 分类右键菜单的动作（删除等）见票 14/16；10 只提供入口。
+                    // 分类右键菜单的动作（删除等）见票 14/16。
                   }}
                 />
               ) : navigatorMode === 'search' ? (
@@ -410,6 +451,12 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
           onClose={() => setMoreMenuPos(null)}
         />
       ) : null}
+
+      <PluginCategoryDialog
+        open={categoryDialogOpen}
+        onSubmit={submitNewCategory}
+        onCancel={() => setCategoryDialogOpen(false)}
+      />
 
       <ConfirmDialog
         open={consent !== null}

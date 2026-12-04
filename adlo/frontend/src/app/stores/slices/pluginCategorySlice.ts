@@ -26,6 +26,8 @@ export interface PluginCategorySlice {
   pluginStatusFilter: Set<PluginStatusFilter>;
   /** 搜索模式的查询串（瞬态，不持久化；按名称或标识过滤）。 */
   pluginSearchQuery: string;
+  /** 目录模式下选中的分类（瞬态，不持久化；决定「添加插件/新建分类」的归属）。 */
+  selectedPluginCategoryId: string | null;
 }
 
 export const createPluginCategorySlice = (): PluginCategorySlice => ({
@@ -35,4 +37,5 @@ export const createPluginCategorySlice = (): PluginCategorySlice => ({
   pluginCategoryOrder: {},
   pluginStatusFilter: new Set<PluginStatusFilter>(),
   pluginSearchQuery: '',
+  selectedPluginCategoryId: null,
 });

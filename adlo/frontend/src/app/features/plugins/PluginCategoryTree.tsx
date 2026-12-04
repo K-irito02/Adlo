@@ -25,7 +25,10 @@ interface PluginCategoryTreeProps {
   categoryOrder: Record<string, string[]>;
   expanded: Record<string, boolean>;
   selectedPluginId: string | null;
+  /** 选中的分类（票 14：决定「添加插件/新建分类」的归属），高亮显示。 */
+  selectedCategoryId: string | null;
   onSelectPlugin: (id: string) => void;
+  onSelectCategory: (categoryId: string) => void;
   onToggleCategory: (categoryId: string) => void;
   /** 悬停分类尾部的「添加插件」入口（归属规则见票 14）。 */
   onAddPluginToCategory: (categoryId: string) => void;
@@ -99,8 +102,10 @@ export function PluginCategoryTree(props: PluginCategoryTreeProps) {
       .filter(
         (group) =>
           group.category.id === DEFAULT_PLUGIN_CATEGORY ||
-          group.plugins.length > 0 ||
-          group.childGroups.length > 0,
+          // 票 14：选中的空分类、以及它下面新建的子目录也要可见（不因无插件被隐藏）。
+          group.category.id === props.selectedCategoryId ||
+          group.childGroups.length > 0 ||
+          group.plugins.length > 0,
       );
   };
 
@@ -116,20 +121,29 @@ export function PluginCategoryTree(props: PluginCategoryTreeProps) {
     return (
       <div className="adl-plugin-tree__group" key={group.category.id}>
         <div
-          className="adl-plugin-tree__head"
+          className={`adl-plugin-tree__head${group.category.id === props.selectedCategoryId ? ' is-selected' : ''}`}
           data-depth={group.depth}
           data-plugin-dnd={`category:${group.category.id}`}
           // 原型规则：顶层吸顶在 0，所有嵌套分类头统一下移一个分类头高度（26px），
           // 不随层级累加，保证「滚出即离开视口」而非深层分类钉在很下方。
           style={{ top: `${group.depth === 0 ? 0 : 26}px`, paddingLeft: 8 + group.depth * 14 }}
-          onClick={() => props.onToggleCategory(group.category.id)}
+          onClick={() => props.onSelectCategory(group.category.id)}
           onContextMenu={(event) => {
             event.preventDefault();
             props.onOpenCategoryMenu(group.category.id, { x: event.clientX, y: event.clientY });
           }}
           role="treeitem"
+          tabIndex={0}
+          aria-selected={group.category.id === props.selectedCategoryId}
           aria-expanded={open}
           aria-label={group.category.name}
+          onKeyDown={(event) => {
+            // 键盘可达（票 14）：Enter/Space 选中分类，与指针单击等价。
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              props.onSelectCategory(group.category.id);
+            }
+          }}
         >
           <button
             type="button"

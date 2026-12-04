@@ -45,4 +45,5 @@ export const pluginsEn = {
   pluginSearchPlaceholder: 'Search plugin name / ID',
   pluginSearchResultCount: '{count} result(s) · multi-select; click a filter again to clear',
   pluginSearchNoResults: 'No matching plugins',
+  pluginCategoryNamePlaceholder: 'Category name',
 } as const;

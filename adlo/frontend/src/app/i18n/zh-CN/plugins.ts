@@ -41,4 +41,5 @@ export const pluginsZh = {
   pluginSearchPlaceholder: '搜索插件名称 / ID',
   pluginSearchResultCount: '筛选结果 {count} 项 · 可多选，再次点击已选筛选可取消',
   pluginSearchNoResults: '没有匹配的插件',
+  pluginCategoryNamePlaceholder: '分类名称',
 } as const;

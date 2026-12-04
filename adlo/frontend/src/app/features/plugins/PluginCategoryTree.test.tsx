@@ -48,7 +48,9 @@ function renderTree({
         categoryOrder={categoryOrder}
         expanded={expanded}
         selectedPluginId={null}
+        selectedCategoryId={null}
         onSelectPlugin={vi.fn()}
+        onSelectCategory={vi.fn()}
         onToggleCategory={vi.fn()}
         onAddPluginToCategory={vi.fn()}
         onOpenCategoryMenu={vi.fn()}

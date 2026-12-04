@@ -31,7 +31,11 @@ import type { BrowserSearchEnginesSlice } from './slices/browserSearchEnginesSli
 import type { BrowserSlice } from './slices/browserSlice';
 import type { ReferenceSlice } from './slices/referenceSlice';
 import type { PluginSlice } from './slices/pluginSlice';
-import type { PluginCategorySlice, PluginStatusFilter } from './slices/pluginCategorySlice';
+import type {
+  PluginCategory,
+  PluginCategorySlice,
+  PluginStatusFilter,
+} from './slices/pluginCategorySlice';
 import type { PluginCategoryMove, PluginCategoryMoveError } from './slices/pluginCategoryOrder';
 import type { IpcResult as PluginIpcResult, PluginSummary } from '@shared/ipc/plugin';
 import type { ToastSlice } from './slices/toastSlice';
@@ -394,6 +398,9 @@ interface PluginActions {
   movePluginCategoryNode: (move: PluginCategoryMove) => PluginCategoryMoveError | null;
   togglePluginStatusFilter: (filter: PluginStatusFilter) => void;
   setPluginSearchQuery: (query: string) => void;
+  selectPluginCategory: (categoryId: string | null) => void;
+  addPluginCategory: (name: string) => PluginCategory;
+  assignPluginToCategory: (pluginId: string, categoryId: string) => void;
 }
 
 interface UtilitiesActions {

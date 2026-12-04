@@ -452,6 +452,13 @@
   background: var(--bg-hover);
 }
 
+/* 选中分类（票 14：决定「添加插件/新建分类」归属）。吸顶头必须保持不透明，
+ * 故不用半透明的 --accent-soft，改用不透明的次级底色 + 加粗文字标记选中。 */
+.adl-plugin-tree__head.is-selected {
+  background: var(--bg-hover);
+  font-weight: 600;
+}
+
 .adl-plugin-tree__chevron {
   display: grid;
   place-items: center;
