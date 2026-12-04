@@ -8,7 +8,7 @@ description = "Adlo structured error type shared by the plugin kernel and other 
 repository = "https://github.com/K-irito02/Adlo"
 
 # 显式版本而非 `.workspace = true`：本 crate 与 `adl-plugin` 必须能脱离
-# Adlo workspace 单独构建（内核独立发布，见 docs/plugin-spec/README.md）。
+# Adlo workspace 单独构建（见 docs/plugin-spec/README.md「范围说明」）。
 [dependencies]
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

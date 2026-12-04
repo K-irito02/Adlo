@@ -1,10 +1,13 @@
 # 第三方接入演练（APS 0.1）
 
-本目录是 **08b 的验收物**：一个只依赖 [APS 规范](../../docs/plugin-spec/SPEC.md) 与
-[`@adlo/plugin-sdk`](../../packages/plugin-sdk) 的插件工程，**不引用 Adlo 应用代码**。
+本目录是一个**只依赖 [APS 规范](../../docs/plugin-spec/SPEC.md) 与
+[`@adlo/plugin-sdk`](../../packages/plugin-sdk) 的插件工程**，不引用 Adlo 应用代码。
 
-它同时充当活文档：如果你能照它写完一个插件并通过 `node --test`，说明规范与 SDK 已经
-足够自洽，不需要读 Adlo 源码。
+它同时充当活文档：如果你能照它写完一个插件并通过 `node --test`，说明规范与 SDK
+已经足够自洽，不需要读 Adlo 源码。
+
+> 范围：只覆盖静态正确性（清单合法、声明文件存在、无越权面）。真实宿主的端到端
+> 验收等插件系统稳定后再评估，当前不实施。
 
 ## 文件
 

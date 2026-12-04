@@ -57,7 +57,7 @@ export function checkStatic(crateDirs = { plugin: pluginDir, errors: errorsDir }
       );
     }
     if (!/^\s*license\s*=/m.test(graph) || !/^\s*description\s*=/m.test(graph)) {
-      problems.push(`${label}: Cargo.toml 缺少 license / description（独立发布的必需元数据）`);
+      problems.push(`${label}: Cargo.toml 缺少 license / description（独立分发所需的元数据）`);
     }
 
     // 依赖区里的 path 依赖只能落在 adlo/crates/ 内；出现别处说明内核混入了应用代码。

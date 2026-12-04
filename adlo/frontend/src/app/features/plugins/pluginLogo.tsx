@@ -15,7 +15,7 @@ function DomainFallback({ domain }: { domain: string }) {
 }
 
 /**
- * 插件 logo（票 12 延后项）：优先用清单声明的 `icon`，缺失或加载失败时回落域图标。
+ * 插件 logo：优先用清单声明的 `icon`，缺失或加载失败时回落域图标。
  *
  * `pluginUrl` 由调用方传入（`plugin.panelUrl(plugin.id, icon)`），保证桌面 `plugin://`
  * 与浏览器 `/plugin-asset` 两端口径一致；资源本身仍受内核的越界/体积校验。

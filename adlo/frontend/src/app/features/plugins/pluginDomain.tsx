@@ -1,7 +1,7 @@
 import { IconGlobe, IconTerminal, IconPlug } from '@icons';
 
 /**
- * 插件域 → 兜底图标（清单 `icon` 尚未接入，见票 12 延后项）。
+ * 插件域 → 兜底图标：清单未声明 `icon`、或 `PluginLogo` 加载失败时使用。
  *
  * 树、列表与详情摘要共用同一套映射，避免三处各写一条 if 链后漂移。
  */

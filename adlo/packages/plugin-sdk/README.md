@@ -51,3 +51,8 @@ node packages/plugin-sdk/examples/local-page-notes/check.mjs
 ```
 
 两条例行都挂在 `check:repo`（`test:plugin-sdk`）上，任一失败即门禁红。
+
+## 范围
+
+本包只做「按规范接入」所需的最小表面。对外发布（npm 包、版本策略）与端到端
+接入验收等插件系统稳定后再评估，当前不实施。

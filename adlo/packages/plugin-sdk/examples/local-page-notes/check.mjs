@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 第三方接入演练的自检（08b）：只依赖规范 + SDK，不启动宿主。
+ * 接入演练的自检：只依赖规范 + SDK，不启动宿主。
  *
  * 覆盖三点：
  * 1. 本目录的 `adlo-plugin.json` 能被 SDK 的 `validateManifest` 接受；
