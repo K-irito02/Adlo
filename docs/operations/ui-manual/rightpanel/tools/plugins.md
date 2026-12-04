@@ -44,6 +44,9 @@
 | `.adl-plugin-detail` | 插件详情区（主内容区）；顶部动作条含启用/停止/禁用/卸载 |
 | `.adl-plugin-detail__actions` | 详情区动作条（按钮组，当前状态对应按钮 `is-active` + `aria-pressed`） |
 | `.adl-plugin-detail__meta` | 详情区当前状态文案 |
+| `.adl-plugin-detail__head` | 详情头部：域图标 + 名称 + 一律不可信/状态/域/版本徽标 |
+| `.adl-plugin-detail__summary` | 摘要卡片（分类路径、信任模型、状态、版本/域、能力徽标、origin） |
+| `.adl-plugin-detail__chip` | 摘要里的能力 / origin 徽标 |
 | `.adl-plugin-search` | 搜索模式容器（筛选区 + 搜索框 + 结果） |
 | `.adl-plugin-search__hint` | 搜索模式结果计数文案 |
 | `.adl-multitree__empty` | 空态容器 |
@@ -240,6 +243,23 @@ WebView 已接收 `eval`，脚本是否实际执行以页面内表现为准。�
 - 版本变化不静默升级：只在新版本被显式重新导入时发现，确认前插件保持不可用。
 
 接口：`POST /plugin/status`（三态切换）、`POST /plugin/reconsent`（重新确认权限）、`POST /plugin/uninstall`（卸载）。桌面与浏览器模式共用同一组路由；浏览器预览（ad-server 不可达）没有登记表，卸载回 `NOT_SUPPORTED` 而不是伪造成功。
+
+## 主内容区摘要（票 17）
+
+原左侧下「选中插件 · 摘要」不再单独存在；它承载的信息全部并入主内容区的摘要卡片。
+
+| 摘要项 | 内容 |
+| --- | --- |
+| 所属分类 | `A / B` 路径（未归属 → 默认分类名） |
+| 信任模型 | 「一律不可信 · 按身份记账」 |
+| 运行状态 | 启用 / 停止 / 禁用（与状态点、详情动作条同源） |
+| 版本 / 域 | `v<版本> · <域>`（浏览器域 / 终端域 / 应用域） |
+| 已授权能力 | 能力徽标列表；无授权时显示「未授权任何能力」 |
+| 网页注入范围 | origin 徽标列表；无声明时显示「未声明网页注入范围」 |
+
+摘要卡片位于详情头部（域图标 + 名称 + 一律不可信/状态/域/版本徽标）与四项生命周期操作之下；切换选中插件时摘要随之刷新，与左侧选中态一致。
+
+选择器：`.adl-plugin-detail__head`（头部）、`.adl-plugin-detail__badges` / `.adl-plugin-detail__badge`（徽标）、`.adl-plugin-detail__summary`（摘要卡片）、`.adl-plugin-detail__summary-grid` / `.adl-plugin-detail__summary-item`（摘要网格）、`.adl-plugin-detail__chip`（能力与 origin 徽标）。
 
 ## 快捷键与菜单
 

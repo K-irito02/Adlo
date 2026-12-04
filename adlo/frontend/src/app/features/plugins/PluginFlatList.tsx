@@ -1,20 +1,10 @@
-import { IconGlobe, IconTerminal, IconPlug, IconMoreVertical } from '@icons';
+import { IconMoreVertical } from '@icons';
 import { TooltipSimple } from '@components/Tooltip';
 import { useTCopy } from '@i18n/useTCopy';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import type { PluginCategory } from '@stores/slices/pluginCategorySlice';
 import { categoryPath } from './pluginCategoryPath';
-
-/** 域 → 兜底图标（无插件自带图标时使用；browser=globe、terminal=terminal、其它=plug）。 */
-function DomainIcon({ domain }: { domain: string }) {
-  if (domain === 'browser') {
-    return <IconGlobe size={14} decorative />;
-  }
-  if (domain === 'terminal') {
-    return <IconTerminal size={14} decorative />;
-  }
-  return <IconPlug size={14} decorative />;
-}
+import { PluginDomainIcon } from './pluginDomain';
 
 interface PluginFlatListProps {
   plugins: PluginSummary[];
@@ -80,7 +70,7 @@ export function PluginFlatList(props: PluginFlatListProps) {
                 onClick={() => props.onSelectPlugin(plugin.id)}
               >
                 <span className="adl-plugin-list__logo" aria-hidden="true">
-                  <DomainIcon domain={plugin.domain} />
+                  <PluginDomainIcon domain={plugin.domain} />
                 </span>
                 <span className="adl-plugin-list__body">
                   <span className="adl-plugin-list__name">{plugin.name}</span>

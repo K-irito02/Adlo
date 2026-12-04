@@ -674,4 +674,64 @@ describe('PluginsPanel', () => {
       );
     });
   });
+
+  describe('main-content summary (ticket 17)', () => {
+    it('folds category, trust, status, version/domain, grants and origins into the summary card', async () => {
+      stubBridge([
+        pluginFixture({
+          consented: true,
+          status: 'enabled',
+          grants: ['panel.ui'],
+          origins: ['https://example.com/*'],
+        }),
+      ]);
+      useAppStore.setState({
+        pluginCategories: [{ id: 'tools', name: '工具', parent: null }],
+        pluginCategoryByPlugin: { 'dev.example.demo': 'tools' },
+      });
+
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+
+      const summary = await screen.findByRole('region', { name: '摘要' });
+      expect(summary).toHaveTextContent('所属分类');
+      expect(summary).toHaveTextContent('工具');
+      expect(summary).toHaveTextContent('一律不可信 · 按身份记账');
+      expect(summary).toHaveTextContent('运行状态');
+      expect(summary).toHaveTextContent('启用');
+      expect(summary).toHaveTextContent('版本 / 域');
+      expect(summary).toHaveTextContent('v1.0.0 · 浏览器域');
+      expect(summary).toHaveTextContent('已授权能力');
+      expect(summary).toHaveTextContent('panel.ui');
+      expect(summary).toHaveTextContent('https://example.com/*');
+    });
+
+    it('declares no grants and no origins when the plugin has none', async () => {
+      stubBridge([pluginFixture({ consented: false, grants: [], origins: [] })]);
+
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+
+      const summary = await screen.findByRole('region', { name: '摘要' });
+      expect(summary).toHaveTextContent('未授权任何能力');
+      expect(summary).toHaveTextContent('未声明网页注入范围');
+    });
+
+    it('refreshes the summary and action state when another plugin is selected', async () => {
+      stubBridge([
+        pluginFixture({ id: 'dev.example.a', name: '第一个插件', status: 'enabled' }),
+        pluginFixture({ id: 'dev.example.b', name: '第二个插件', status: 'disabled' }),
+      ]);
+
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /第一个插件/ }));
+      let summary = await screen.findByRole('region', { name: '摘要' });
+      expect(summary).toHaveTextContent('启用');
+
+      fireEvent.click(screen.getByRole('button', { name: /第二个插件/ }));
+      summary = await screen.findByRole('region', { name: '摘要' });
+      expect(summary).toHaveTextContent('禁用');
+      expect(screen.getByRole('region', { name: '插件详情' })).toHaveTextContent('第二个插件');
+    });
+  });
 });

@@ -24,6 +24,18 @@ export const pluginsEn = {
   pluginReconsentIntro:
     'Clears this plugin grants and stops it (sets it to disabled) immediately. The host copy and storage are kept; enabling again requires confirming its capabilities.',
   pluginDetailTitle: 'Plugin details',
+  pluginSummaryTitle: 'Summary',
+  pluginSummaryCategory: 'Category',
+  pluginSummaryTrust: 'Trust model',
+  pluginSummaryTrustValue: 'Always untrusted · tracked per identity',
+  pluginSummaryStatus: 'Runtime status',
+  pluginSummaryVersionDomain: 'Version / domain',
+  pluginSummaryGrants: 'Granted capabilities',
+  pluginSummaryNoGrants: 'No capability granted',
+  pluginTrustBadge: 'Untrusted',
+  pluginDomainBrowser: 'Browser domain',
+  pluginDomainTerminal: 'Terminal domain',
+  pluginDomainApp: 'App domain',
   pluginRevokeHint:
     'Unchecking revokes it (injected scripts stop after a reload); re-granting asks again.',
   pluginGrantTitle: 'Confirm permissions again',

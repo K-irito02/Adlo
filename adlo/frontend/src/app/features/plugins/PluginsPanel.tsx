@@ -27,12 +27,15 @@ import { useAppStore } from '@stores/slicedStore';
 import type { PluginsNavigatorMode } from '@stores/types';
 import type { CapabilityAvailability, PluginSummary } from '@shared/ipc/plugin';
 import { capabilityAvailability } from '@shared/ipc/plugin';
-import { DEFAULT_PLUGIN_CATEGORY } from '@stores/slices/pluginCategorySlice';
+import { DEFAULT_PLUGIN_CATEGORY, type PluginCategory } from '@stores/slices/pluginCategorySlice';
 import { PluginSandbox } from './PluginSandbox';
 import { PluginCategoryTree } from './PluginCategoryTree';
 import { PluginFlatList } from './PluginFlatList';
 import { PluginSearchMode } from './PluginSearchMode';
 import { PluginCategoryDialog } from './PluginCategoryDialog';
+import { PluginDomainIcon } from './pluginDomain';
+import { pluginDomainLabel } from './pluginDomainLabel';
+import { categoryPath } from './pluginCategoryPath';
 
 type ConsentMode = 'enable' | 'grant';
 
@@ -565,6 +568,8 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
             <PluginDetail
               plugin={selected}
               busy={busy}
+              categories={pluginCategories}
+              categoryByPlugin={pluginCategoryByPlugin}
               onStatusChange={(status) => requestStatus(selected, status)}
               onReconsent={() => runPluginAction(selected.id, 'reconsent')}
               onUninstall={() => runPluginAction(selected.id, 'uninstall')}
@@ -688,6 +693,8 @@ function ModeButton({
 function PluginDetail({
   plugin,
   busy,
+  categories,
+  categoryByPlugin,
   onStatusChange,
   onReconsent,
   onUninstall,
@@ -695,6 +702,8 @@ function PluginDetail({
 }: {
   plugin: PluginSummary;
   busy: boolean;
+  categories: PluginCategory[];
+  categoryByPlugin: Record<string, string>;
   onStatusChange: (status: PluginSummary['status']) => void;
   onReconsent: () => void;
   onUninstall: () => void;
@@ -711,15 +720,27 @@ function PluginDetail({
       : plugin.status === 'stopped'
         ? t.pluginStatusStopped
         : t.pluginStatusDisabled;
+  const statusTone =
+    plugin.status === 'enabled' ? 'is-ok' : plugin.status === 'stopped' ? 'is-warn' : 'is-off';
+  const path = categoryPath(categories, categoryByPlugin, plugin.id, t.pluginDefaultCategory);
   return (
     <section
       aria-label={t.pluginDetailTitle}
       className="adl-plugin-detail"
       style={{ padding: '10px 12px', borderTop: '1px solid rgba(127, 127, 127, 0.24)' }}
     >
-      <h3 style={{ margin: '0 0 6px', fontSize: 'inherit' }}>
-        {t.pluginDetailTitle} · {plugin.name}
-      </h3>
+      <div className="adl-plugin-detail__head">
+        <span className="adl-plugin-detail__logo" aria-hidden="true">
+          <PluginDomainIcon domain={plugin.domain} />
+        </span>
+        <h3 className="adl-plugin-detail__title">{plugin.name}</h3>
+        <div className="adl-plugin-detail__badges">
+          <span className="adl-plugin-detail__badge">{t.pluginTrustBadge}</span>
+          <span className={`adl-plugin-detail__badge ${statusTone}`}>{statusLabel}</span>
+          <span className="adl-plugin-detail__badge">{pluginDomainLabel(plugin.domain, t)}</span>
+          <span className="adl-plugin-detail__badge">v{plugin.version}</span>
+        </div>
+      </div>
       {/* 四项操作与右键菜单同源：当前状态对应按钮高亮（aria-pressed），执行后两处状态同步。 */}
       <div
         className="adl-plugin-detail__actions"
@@ -769,6 +790,60 @@ function PluginDetail({
           onClick={onReconsent}
         />
       </div>
+
+      {/* 摘要卡片：原左侧下「选中插件 · 摘要」的全部信息（票 17）。 */}
+      <section className="adl-plugin-detail__summary" aria-label={t.pluginSummaryTitle}>
+        <h4 className="adl-plugin-detail__summary-title">{t.pluginSummaryTitle}</h4>
+        <div className="adl-plugin-detail__summary-grid">
+          <div className="adl-plugin-detail__summary-item">
+            <span className="adl-plugin-detail__summary-label">{t.pluginSummaryCategory}</span>
+            <span>{path}</span>
+          </div>
+          <div className="adl-plugin-detail__summary-item">
+            <span className="adl-plugin-detail__summary-label">{t.pluginSummaryTrust}</span>
+            <span>{t.pluginSummaryTrustValue}</span>
+          </div>
+          <div className="adl-plugin-detail__summary-item">
+            <span className="adl-plugin-detail__summary-label">{t.pluginSummaryStatus}</span>
+            <span>{statusLabel}</span>
+          </div>
+          <div className="adl-plugin-detail__summary-item">
+            <span className="adl-plugin-detail__summary-label">{t.pluginSummaryVersionDomain}</span>
+            <span>
+              v{plugin.version} · {pluginDomainLabel(plugin.domain, t)}
+            </span>
+          </div>
+          <div className="adl-plugin-detail__summary-item adl-plugin-detail__summary-item--wide">
+            <span className="adl-plugin-detail__summary-label">{t.pluginSummaryGrants}</span>
+            {plugin.grants.length > 0 ? (
+              <span className="adl-plugin-detail__chips">
+                {plugin.grants.map((grant) => (
+                  <span key={grant} className="adl-plugin-detail__chip">
+                    {grant}
+                  </span>
+                ))}
+              </span>
+            ) : (
+              <span className="adl-plugin-detail__muted">{t.pluginSummaryNoGrants}</span>
+            )}
+          </div>
+          <div className="adl-plugin-detail__summary-item adl-plugin-detail__summary-item--wide">
+            <span className="adl-plugin-detail__summary-label">{t.pluginOriginsLabel}</span>
+            {plugin.origins.length > 0 ? (
+              <span className="adl-plugin-detail__chips">
+                {plugin.origins.map((origin) => (
+                  <span key={origin} className="adl-plugin-detail__chip">
+                    {origin}
+                  </span>
+                ))}
+              </span>
+            ) : (
+              <span className="adl-plugin-detail__muted">{t.pluginNoOrigins}</span>
+            )}
+          </div>
+        </div>
+      </section>
+
       <div style={{ opacity: 0.7, marginBottom: 6 }}>{t.pluginRevokeHint}</div>
       <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
         {availability.map((capability) => (
@@ -786,21 +861,12 @@ function PluginDetail({
           </li>
         ))}
       </ul>
-      <div style={{ opacity: 0.7, marginTop: 6 }}>{t.pluginOriginsLabel}</div>
-      {plugin.origins.length > 0 ? (
-        <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
-          {plugin.origins.map((origin) => (
-            <li key={origin}>{origin}</li>
-          ))}
-        </ul>
-      ) : (
-        <div style={{ opacity: 0.7 }}>{t.pluginNoOrigins}</div>
-      )}
     </section>
   );
 }
 
-/** 详情区动作按钮：当前状态高亮（aria-pressed），危险/警告语义按色调表达。 */ function StatusActionButton({
+/** 详情区动作按钮：当前状态高亮（aria-pressed），危险/警告语义按色调表达。 */
+function StatusActionButton({
   label,
   icon,
   active,
