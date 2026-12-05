@@ -1,0 +1,309 @@
+(function () {
+  "use strict";
+
+  // 同一文档的去重由宿主负责（wrap_for_eval 的 __adlPluginInjected）；停用后宿主会清掉
+  // 那个标记并允许再次注入，所以这里不能自己加「只跑一次」的页面级开关。
+
+  // 与 content.mjs 中的同名函数逐字一致（内容脚本不能 import）。
+  // 一致性由 content.test.mjs 的文本断言锁住，改一处必须改另一处。
+  function isTranslatableTag(tag) {
+    return ![
+      "SCRIPT",
+      "STYLE",
+      "NOSCRIPT",
+      "CODE",
+      "PRE",
+      "TEXTAREA",
+      "INPUT",
+      "SVG",
+      "CANVAS",
+    ].includes(tag);
+  }
+
+  function splitIntoBatches(nodes, { maxNodes, maxChars }) {
+    const batches = [];
+    let current = [];
+    let chars = 0;
+    for (const node of nodes) {
+      const size = (node.textContent ?? "").length;
+      if (
+        current.length >= maxNodes ||
+        (chars + size > maxChars && current.length > 0)
+      ) {
+        batches.push(current);
+        current = [];
+        chars = 0;
+      }
+      current.push(node);
+      chars += size;
+    }
+    if (current.length > 0) batches.push(current);
+    return batches;
+  }
+
+  const PLUGIN_ID = "adlo.builtin.translate";
+  const STATUS_ATTR = "data-adl-translate-status";
+  const MARK = "data-adl-translated";
+
+  // 每次 apply 领一个编号；restore 递增编号让在途翻译立刻失效，避免还原后
+  // 还在跑的 await 把译文写回页面。
+  let runId = 0;
+  let activeTranslator = null;
+
+  function readConfig() {
+    // 配置按插件 id 分槽（宿主编排把配置写进 hooks[id].config）。
+    // 全局 window.__adlPluginConfig 是同批注入的共享便利通道，不可靠（会被别的插件覆盖）。
+    const hooks = window.__adlPluginHooks;
+    const mine = hooks && hooks[PLUGIN_ID];
+    const cfg = mine && mine.config;
+    if (!cfg || typeof cfg.targetLang !== "string" || !cfg.targetLang)
+      return null;
+    return cfg;
+  }
+
+  function showStatus(text, tone) {
+    let el = document.querySelector(`[${STATUS_ATTR}]`);
+    if (!el) {
+      el = document.createElement("div");
+      el.setAttribute(STATUS_ATTR, "1");
+      // 角标本身不该进翻译队列：translate="no" 会被 collectTextNodes 的过滤跳过。
+      el.setAttribute("translate", "no");
+      el.style.cssText =
+        "position:fixed;right:12px;bottom:12px;z-index:2147483647;padding:6px 10px;" +
+        "border-radius:8px;font:12px/1.4 system-ui;opacity:.9;pointer-events:none;" +
+        "background:#111;color:#fff";
+      (document.body || document.documentElement).appendChild(el);
+    }
+    el.textContent = text;
+    el.style.background = tone === "error" ? "#7f1d1d" : "#111";
+    if (tone === "done") {
+      setTimeout(() => el.remove(), 3000);
+    }
+  }
+
+  function insecureContext() {
+    return (
+      location.protocol !== "https:" &&
+      location.hostname !== "localhost" &&
+      location.hostname !== "127.0.0.1"
+    );
+  }
+
+  function collectTextNodes() {
+    const walker = document.createTreeWalker(
+      document.body || document.documentElement,
+      NodeFilter.SHOW_TEXT,
+    );
+    const nodes = [];
+    let node = walker.nextNode();
+    while (node) {
+      const parent = node.parentElement;
+      if (parent && isTranslatableTag(parent.tagName)) {
+        const text = (node.textContent ?? "").trim();
+        // 与 content.mjs 的 chunkNodes 行为一致：空白、已翻译、可编辑、translate="no" 都跳过。
+        if (
+          text.length > 1 &&
+          !parent.hasAttribute(MARK) &&
+          !parent.hasAttribute("contenteditable") &&
+          parent.getAttribute("translate") !== "no"
+        ) {
+          nodes.push(node);
+        }
+      }
+      node = walker.nextNode();
+    }
+    return nodes;
+  }
+
+  function detectSourceLanguage(nodes) {
+    // 源语言：先用 LanguageDetector 探测前 500 字符。页面语言可能是日文/法文，
+    // 写死 'en' 会让非英文页面全部落到 unavailable。探测不可用 / 抛错 / 置信度
+    // 不足时才回退 'en'。
+    if (typeof LanguageDetector === "undefined") return Promise.resolve("en");
+    const sample = nodes
+      .slice(0, 20)
+      .map((n) => n.textContent ?? "")
+      .join(" ")
+      .slice(0, 500);
+    if (!sample.trim()) return Promise.resolve("en");
+    return (async () => {
+      let detector = null;
+      try {
+        detector = await LanguageDetector.create();
+        const results = await detector.detect(sample);
+        const top = results && results[0];
+        if (
+          top &&
+          top.detectedLanguage &&
+          top.detectedLanguage !== "und" &&
+          (top.confidence ?? 0) >= 0.5
+        ) {
+          return top.detectedLanguage;
+        }
+      } catch (error) {
+        console.warn(
+          "[adlo-translate] language detection failed, assuming en",
+          error,
+        );
+      } finally {
+        try {
+          detector?.destroy?.();
+        } catch {
+          /* 忽略销毁失败 */
+        }
+      }
+      return "en";
+    })();
+  }
+
+  async function translateBatch(batch, translator, token) {
+    // 逐节点翻译：文本节点本身可能含换行，用 join('\n')/split('\n') 对齐
+    // 行数会错位（错位替换比不翻译更糟）。逐条 await 保证 1:1。
+    for (const node of batch) {
+      if (token !== runId) return;
+      const text = node.textContent ?? "";
+      if (!text.trim()) continue;
+      const out = await translator.translate(text);
+      if (token !== runId) return;
+      if (node.__adlOriginal === undefined) node.__adlOriginal = text;
+      node.textContent = out;
+      node.parentElement?.setAttribute(MARK, "1");
+    }
+  }
+
+  async function apply() {
+    const token = ++runId;
+    const config = readConfig();
+    if (!config) {
+      showStatus("请先在插件面板选择目标语言", "error");
+      return;
+    }
+    if (insecureContext()) {
+      showStatus("当前页面不支持端侧翻译（需要 https 或 localhost）", "error");
+      return;
+    }
+    if (typeof Translator === "undefined") {
+      showStatus("当前浏览器内核不支持端侧翻译（需要 WebView2 148+）", "error");
+      return;
+    }
+    const nodes = collectTextNodes();
+    if (nodes.length === 0) {
+      showStatus("没有需要翻译的文本", "done");
+      return;
+    }
+    showStatus("翻译中…");
+
+    const sourceLanguage = await detectSourceLanguage(nodes);
+    if (token !== runId) return;
+
+    const options = { sourceLanguage, targetLanguage: config.targetLang };
+    // 源语言未知时逐个语言对探测代价太高；用可用性探测兜底，失败再提示。
+    let availability = "unavailable";
+    try {
+      availability = await Translator.availability(options);
+    } catch (error) {
+      if (token !== runId) return;
+      showStatus(`翻译不可用：${String(error)}`, "error");
+      return;
+    }
+    if (token !== runId) return;
+    if (availability === "unavailable") {
+      showStatus(`不支持 ${config.targetLang} 这一语言对`, "error");
+      return;
+    }
+    if (availability === "downloadable" || availability === "downloading") {
+      showStatus("正在下载语言包…");
+    }
+
+    let translator;
+    try {
+      translator = await Translator.create({
+        ...options,
+        monitor(m) {
+          m.addEventListener("downloadprogress", (event) => {
+            showStatus(
+              `正在下载语言包… ${Math.round((event.loaded ?? 0) * 100)}%`,
+            );
+          });
+        },
+      });
+    } catch (error) {
+      if (token !== runId) return;
+      showStatus(`无法创建翻译会话：${String(error)}`, "error");
+      return;
+    }
+    if (token !== runId) {
+      translator.destroy?.();
+      return;
+    }
+    activeTranslator = translator;
+
+    try {
+      for (const batch of splitIntoBatches(nodes, {
+        maxNodes: 20,
+        maxChars: 4000,
+      })) {
+        if (token !== runId) break;
+        await translateBatch(batch, translator, token);
+      }
+      if (token === runId) showStatus("翻译完成", "done");
+    } catch (error) {
+      if (token === runId) showStatus(`翻译失败：${String(error)}`, "error");
+    } finally {
+      if (activeTranslator === translator) activeTranslator = null;
+      try {
+        translator.destroy?.();
+      } catch {
+        /* restore 可能已经销毁过该会话 */
+      }
+    }
+  }
+
+  function restore() {
+    // 递增编号让在途翻译失效；可重复调用（第二次没有可还原内容，直接清角标）。
+    runId += 1;
+    if (activeTranslator) {
+      try {
+        activeTranslator.destroy?.();
+      } catch {
+        /* 忽略销毁失败 */
+      }
+      activeTranslator = null;
+    }
+
+    document
+      .querySelectorAll(`[${MARK}]`)
+      .forEach((el) => el.removeAttribute(MARK));
+
+    const root = document.body || document.documentElement;
+    if (root) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node) {
+        if (node.__adlOriginal !== undefined) {
+          node.textContent = node.__adlOriginal;
+          delete node.__adlOriginal;
+        }
+        node = walker.nextNode();
+      }
+    }
+
+    document.querySelector(`[${STATUS_ATTR}]`)?.remove();
+  }
+
+  // 还原钩子按插件 id 分槽注册：宿主的 restore_script 只调用本插件的 restore，
+  // 不会在多插件同页时误调别人的还原函数。
+  const hooks = window.__adlPluginHooks || (window.__adlPluginHooks = {});
+  hooks[PLUGIN_ID] = Object.assign(hooks[PLUGIN_ID] || {}, { restore });
+
+  window.addEventListener("adl:plugin-config", (event) => {
+    // 只响应本插件的配置推送：宿主会向页面广播，同页可能有多个插件的监听。
+    const pluginId = event?.detail?.pluginId;
+    if (pluginId && pluginId !== PLUGIN_ID) return;
+    // 配置推送脚本已经写好 hooks[id].config，这里先还原再按新配置重译。
+    restore();
+    void apply();
+  });
+
+  void apply();
+})();
