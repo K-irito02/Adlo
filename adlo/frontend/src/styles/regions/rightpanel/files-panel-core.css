@@ -797,6 +797,25 @@ body.adl-plugin-dnd-not-allowed .adl-plugin-tree button {
   color: var(--text-muted);
 }
 
+/* ── 详情区开关行 / 恢复行（票 11）：文案或插件名在左，控件在右 ── */
+.adl-plugin-detail__toolbar {
+  margin-bottom: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--bg-muted);
+}
+
+/* 行内是「标签 + 开关」或「插件名 + 恢复按钮」：统一两端对齐，避免控件换行掉下去。 */
+.adl-plugin-detail__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1-5) 0;
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
 /* ── 详情头部与摘要卡片（票 17）：原左侧下「选中插件 · 摘要」已并入主内容区 ── */
 .adl-plugin-detail__head {
   display: flex;

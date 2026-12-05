@@ -782,18 +782,25 @@ describe('PluginsPanel', () => {
       // 列表行的可访问名含分类 / 状态 / 授权后缀，复用既有用例的正则写法。
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
 
-      fireEvent.click(screen.getByRole('switch', { name: /中间区/ })); // glossary-allow: 用户指定文案
-
-      const afterCenter = useAppStore.getState().pluginToolbarVisible[pluginFixture().id];
-      expect(afterCenter.center).toBe(true);
-      expect(afterCenter.panel).toBe(false);
-
-      // 第二台宿主单独切换：只改 panel，不能反过来动 center。
+      // 先开 panel：若 panel 开关误写 center，此时 center 仍为 false，断言立即暴露。
       fireEvent.click(screen.getByRole('switch', { name: /右侧浏览器面板/ }));
 
-      const afterPanel = useAppStore.getState().pluginToolbarVisible[pluginFixture().id];
-      expect(afterPanel.center).toBe(true);
-      expect(afterPanel.panel).toBe(true);
+      const afterPanelOnly = useAppStore.getState().pluginToolbarVisible[pluginFixture().id];
+      expect(afterPanelOnly.center).toBe(false);
+      expect(afterPanelOnly.panel).toBe(true);
+
+      fireEvent.click(screen.getByRole('switch', { name: /中间区/ })); // glossary-allow: 用户指定文案
+
+      const afterBoth = useAppStore.getState().pluginToolbarVisible[pluginFixture().id];
+      expect(afterBoth.center).toBe(true);
+      expect(afterBoth.panel).toBe(true);
+
+      // 再把 center 关回去：若某个开关写错宿主，最终态会偏离 { center: false, panel: true }。
+      fireEvent.click(screen.getByRole('switch', { name: /中间区/ })); // glossary-allow: 用户指定文案
+
+      const afterCenterOff = useAppStore.getState().pluginToolbarVisible[pluginFixture().id];
+      expect(afterCenterOff.center).toBe(false);
+      expect(afterCenterOff.panel).toBe(true);
     });
 
     it('does not show any activation control inside the panel', async () => {
@@ -801,8 +808,15 @@ describe('PluginsPanel', () => {
       renderPanel();
       await waitFor(() => expect(screen.getByText('演示插件')).toBeInTheDocument());
 
-      expect(screen.queryByText(/已激活/)).toBeNull();
-      expect(screen.queryByText(/未激活/)).toBeNull();
+      // 必须先选中插件：PluginDetail 只在选中后挂载，否则断言扫的是空区域。
+      fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+      const detail = await screen.findByRole('region', { name: '插件详情' });
+
+      expect(within(detail).queryByText(/已激活/)).toBeNull();
+      expect(within(detail).queryByText(/未激活/)).toBeNull();
+      // 文案 grep 抓不到 aria-label：按可访问名再查一遍按钮与开关。
+      expect(within(detail).queryByRole('button', { name: /激活|activate/i })).toBeNull();
+      expect(within(detail).queryByRole('switch', { name: /激活|activate/i })).toBeNull();
     });
 
     it('offers restore for a dismissed builtin plugin', async () => {

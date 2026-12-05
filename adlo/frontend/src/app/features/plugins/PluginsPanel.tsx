@@ -172,7 +172,11 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const confirmRestore = React.useCallback(async () => {
     const targetId = pendingRestore;
     setPendingRestore(null);
-    if (!targetId) {
+    // 对话框打开期间目标可能已从可恢复列表消失（别处恢复或目录刷新）：只清空、不调桥接。
+    if (
+      !targetId ||
+      !pluginBuiltins.some((entry) => entry.id === targetId && entry.dismissed && !entry.installed)
+    ) {
       return;
     }
     setBusy(true);
@@ -181,7 +185,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
       setError(result.error.message);
     }
     setBusy(false);
-  }, [pendingRestore, restorePlugin]);
+  }, [pendingRestore, pluginBuiltins, restorePlugin]);
 
   const selected = plugins.find((plugin) => plugin.id === selectedId) ?? null;
   // 决策 J：只在插件 tab 激活、选中已启用/停止且声明了面板入口时挂载沙箱；
@@ -783,7 +787,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   <span>{entry.name}</span>
                   <button
                     type="button"
-                    className="adl-tool-context__iconbtn"
+                    className="adl-btn adl-btn--sm adl-btn--neutral-soft"
                     onClick={() => setPendingRestore(entry.id)}
                   >
                     {t.pluginBuiltinRestore}
@@ -1080,22 +1084,22 @@ function PluginDetail({
       <section className="adl-plugin-detail__toolbar" aria-label={t.pluginToolbarSection}>
         <h4 className="adl-plugin-detail__summary-title">{t.pluginToolbarSection}</h4>
         <label className="adl-plugin-detail__toggle">
+          <span>{t.pluginToolbarShowInCenter}</span>
           <input
             type="checkbox"
             role="switch"
             checked={toolbarVisible.center}
             onChange={(event) => onToolbarVisibleChange('center', event.target.checked)}
           />
-          {t.pluginToolbarShowInCenter}
         </label>
         <label className="adl-plugin-detail__toggle">
+          <span>{t.pluginToolbarShowInPanel}</span>
           <input
             type="checkbox"
             role="switch"
             checked={toolbarVisible.panel}
             onChange={(event) => onToolbarVisibleChange('panel', event.target.checked)}
           />
-          {t.pluginToolbarShowInPanel}
         </label>
         <p className="adl-plugin-detail__muted">{t.pluginToolbarHint}</p>
       </section>
