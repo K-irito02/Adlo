@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS plugins (
     manifest_json TEXT NOT NULL,
     install_dir   TEXT NOT NULL,
     source_dir    TEXT NOT NULL,
-    installed_at  TEXT NOT NULL
+    installed_at  TEXT NOT NULL,
+    builtin       INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS plugin_storage (
@@ -53,9 +54,14 @@ CREATE TABLE IF NOT EXISTS plugin_storage (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (plugin_id, key)
 );
+
+CREATE TABLE IF NOT EXISTS builtin_plugins (
+    plugin_id TEXT PRIMARY KEY,
+    dismissed INTEGER NOT NULL
+);
 ";
 
-const EXPECTED_COLUMNS: [&str; 11] = [
+const EXPECTED_COLUMNS: [&str; 12] = [
     "id",
     "name",
     "version",
@@ -67,10 +73,11 @@ const EXPECTED_COLUMNS: [&str; 11] = [
     "install_dir",
     "source_dir",
     "installed_at",
+    "builtin",
 ];
 
 const COLUMNS: &str = "id, name, version, domain, status, consented, grants, \
-                       manifest_json, install_dir, source_dir, installed_at";
+                       manifest_json, install_dir, source_dir, installed_at, builtin";
 
 static SQL_LIST: LazyLock<String> =
     LazyLock::new(|| format!("SELECT {COLUMNS} FROM plugins ORDER BY id"));
@@ -100,8 +107,14 @@ fn ensure_schema(conn: &Connection) -> Result<(), AppError> {
             "插件登记表列集与当前实现不一致，按未发布策略重建"
         );
         // 登记表与存储表同属一次重建：只丢登记表会让重装同 id 的插件继承旧数据。
-        conn.execute_batch("DROP TABLE plugins; DROP TABLE IF EXISTS plugin_storage;")
-            .map_err(|error| AppError::Storage(format!("重建插件登记表失败：{error}")))?;
+        // 墓碑表必须跟着清：漏掉 `builtin_plugins` 会让重建后的内置插件带着
+        // 「已卸载」墓碑永久消失，用户再也装不回来。
+        conn.execute_batch(
+            "DROP TABLE plugins;
+             DROP TABLE IF EXISTS plugin_storage;
+             DROP TABLE IF EXISTS builtin_plugins;",
+        )
+        .map_err(|error| AppError::Storage(format!("重建插件登记表失败：{error}")))?;
     }
 
     conn.execute_batch(SCHEMA)
@@ -152,6 +165,8 @@ pub struct InstalledPlugin {
     pub domain: DomainId,
     pub status: PluginStatus,
     pub consented: bool,
+    /// 出厂内置插件标记；普通导入恒为 `false`，只有宿主注册内置插件时置位。
+    pub builtin: bool,
     pub grants: Vec<CapabilityId>,
     /// 清单声明的全部能力（授权是它的子集）。
     pub capabilities: Vec<CapabilityId>,
@@ -260,6 +275,20 @@ impl PluginRegistry {
             .map_err(|error| AppError::Storage(format!("读取插件清单失败：{error}")))?;
         let json = json.ok_or_else(|| AppError::NotFound(format!("插件 {id} 不存在")))?;
         Manifest::parse_with(&json, &self.domains)
+    }
+
+    /// 该插件是否被用户卸载过（仅内置插件会有墓碑行）。
+    pub fn builtin_dismissed(&self, id: &str) -> Result<bool, AppError> {
+        let conn = self.connection()?;
+        let value: Option<i64> = conn
+            .query_row(
+                "SELECT dismissed FROM builtin_plugins WHERE plugin_id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| AppError::Storage(format!("读取内置插件墓碑失败：{error}")))?;
+        Ok(value.unwrap_or(0) != 0)
     }
 
     /// 从本地目录导入插件：校验清单 → 复制副本 → 记账。
@@ -482,8 +511,8 @@ impl PluginRegistry {
             Some(row) => conn.execute(
                 "INSERT OR REPLACE INTO plugins (
                      id, name, version, domain, status, consented, grants,
-                     manifest_json, install_dir, source_dir, installed_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                     manifest_json, install_dir, source_dir, installed_at, builtin
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     row.id,
                     row.name,
@@ -496,6 +525,7 @@ impl PluginRegistry {
                     row.install_dir,
                     row.source_dir,
                     row.installed_at,
+                    row.builtin,
                 ],
             ),
             None => conn.execute("DELETE FROM plugins WHERE id = ?1", params![id]),
@@ -906,6 +936,43 @@ mod tests {
         assert!(registry.list().unwrap().is_empty(), "旧列集应被重建为空表");
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         assert_eq!(registry.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rebuilt_schema_drops_builtin_tombstones_too() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        {
+            // 模拟上一版列集：缺 builtin 列
+            let conn = Connection::open(&fixture.db).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE plugins (
+                     id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL,
+                     domain TEXT NOT NULL, status TEXT NOT NULL, consented INTEGER NOT NULL,
+                     grants TEXT NOT NULL, manifest_json TEXT NOT NULL,
+                     install_dir TEXT NOT NULL, source_dir TEXT NOT NULL, installed_at TEXT NOT NULL
+                 );
+                 CREATE TABLE builtin_plugins (plugin_id TEXT PRIMARY KEY, dismissed INTEGER NOT NULL);
+                 INSERT INTO builtin_plugins VALUES ('adlo.builtin.translate', 1);",
+            )
+            .unwrap();
+        }
+
+        let registry = fixture.open();
+
+        assert!(
+            !registry.builtin_dismissed("adlo.builtin.translate").unwrap(),
+            "重建必须连墓碑一起清，否则出厂插件永远不出现"
+        );
+    }
+
+    #[test]
+    fn freshly_installed_plugin_is_not_builtin() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+
+        let plugin = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+
+        assert!(!plugin.builtin);
     }
 
     #[test]

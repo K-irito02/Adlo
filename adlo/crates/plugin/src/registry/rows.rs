@@ -27,6 +27,7 @@ pub(super) struct RawRow {
     pub(super) install_dir: String,
     pub(super) source_dir: String,
     pub(super) installed_at: String,
+    pub(super) builtin: i64,
 }
 
 impl RawRow {
@@ -43,6 +44,7 @@ impl RawRow {
             install_dir: row.get("install_dir")?,
             source_dir: row.get("source_dir")?,
             installed_at: row.get("installed_at")?,
+            builtin: row.get("builtin")?,
         })
     }
 }
@@ -74,6 +76,7 @@ impl TryFrom<RawRow> for InstalledPlugin {
             domain,
             status,
             consented: raw.consented != 0,
+            builtin: raw.builtin != 0,
             grants,
             capabilities,
             origins,
