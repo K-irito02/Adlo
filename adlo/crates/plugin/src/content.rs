@@ -318,9 +318,18 @@ pub fn is_injectable_url(page_url: &str) -> bool {
 /// `DOMContentLoaded`（页面仍在解析时）再跑，避免脚本拿到半成品 DOM。
 /// 注入的代码在页面主世界执行、与页面脚本同权——这是内容脚本的固有语义，宿主不
 /// 额外传任何上下文对象，插件要跨到宿主只能走消息总线。
+///
+/// **配置必须同时落在 IIFE 局部变量与按 id 分槽的钩子表里**：`run()` 可能被推迟到
+/// `DOMContentLoaded`，若只写全局 `window.__adlPluginConfig`，同批注入的另一个插件会先把它
+/// 覆盖掉，本插件随后就拿着别人的配置执行。
 pub fn wrap_for_eval(script: &ContentScript, config: Option<&str>) -> String {
     let plugin_id = serde_json::to_string(&script.plugin_id).unwrap_or_else(|_| "\"\"".to_string());
-    let config_json = config.unwrap_or("null");
+    // 配置来自插件的私有存储（不可信输入）。解析后重新序列化，避免插件写坏一个 JSON
+    // 就让整个包装脚本（含 CSS 插入）语法错误、静默失效；解析失败按「无配置」处理。
+    let config_json = config
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "null".to_string());
     let css = script
         .css
         .as_ref()
@@ -336,7 +345,8 @@ pub fn wrap_for_eval(script: &ContentScript, config: Option<&str>) -> String {
     var marks = window.__adlPluginInjected || (window.__adlPluginInjected = {{}});
     if (marks[key]) {{ return; }}
     marks[key] = true;
-    window.__adlPluginConfig = {config_json};
+    var cfg = {config_json};
+    window.__adlPluginConfig = cfg;
     var css = {css};
     if (css) {{
       var style = document.createElement('style');
@@ -344,6 +354,10 @@ pub fn wrap_for_eval(script: &ContentScript, config: Option<&str>) -> String {
       style.textContent = css;
       (document.head || document.documentElement).appendChild(style);
     }}
+    // 还原钩子按插件 id 分槽：单例全局会让 restore_script(A) 调到 B 的函数。
+    var hooks = window.__adlPluginHooks || (window.__adlPluginHooks = {{}});
+    var mine = hooks[key] || (hooks[key] = {{}});
+    mine.config = cfg;
     function run() {{
       try {{
 {js}
@@ -371,16 +385,26 @@ pub fn wrap_for_eval(script: &ContentScript, config: Option<&str>) -> String {
 /// 与「同一文档每插件只注入一次」不冲突。
 pub fn config_eval(plugin_id: &str, config_json: &str) -> String {
     let key = serde_json::to_string(plugin_id).unwrap_or_else(|_| "\"\"".to_string());
+    // 与 wrap_for_eval 同一套净化：配置是不可信输入，解析失败按「无配置」处理。
+    let safe = serde_json::from_str::<serde_json::Value>(config_json)
+        .map(|value| value.to_string())
+        .unwrap_or_else(|_| "null".to_string());
     format!(
         r#"(function(){{ try {{
-  window.__adlPluginConfig = {config_json};
-  var cfg = window.__adlPluginConfig;
+  var cfg = {safe};
+  window.__adlPluginConfig = cfg;
+  var hooks = window.__adlPluginHooks || (window.__adlPluginHooks = {{}});
+  var mine = hooks[{key}] || (hooks[{key}] = {{}});
+  mine.config = cfg;
   window.dispatchEvent(new CustomEvent('adl:plugin-config', {{ detail: {{ pluginId: {key}, config: cfg }} }}));
 }} catch (e) {{ console.error('[adlo-plugin] config push failed', e); }} }})();"#
     )
 }
 
-/// 取消激活脚本：请插件自行还原，再清注入标记并派发停用事件。
+/// 取消激活脚本：请插件自行还原，再清注入标记、移除它注入的样式并派发停用事件。
+///
+/// 还原钩子按插件 id 分槽（`window.__adlPluginHooks[id].restore`）：单例全局时，
+/// `restore_script(A)` 取到的是最后一次注册的钩子，多插件同页会调错插件。
 ///
 /// 标记必须清：否则用户再次点激活时会被页面内的去重逻辑挡掉，表现为「点了没反应」。
 pub fn restore_script(plugin_id: &str) -> String {
@@ -388,10 +412,16 @@ pub fn restore_script(plugin_id: &str) -> String {
     format!(
         r#"(function(){{ try {{
   var key = {key};
-  try {{ if (typeof window.__adlPluginRestore === 'function') {{ window.__adlPluginRestore(); }} }} catch (e) {{
-    console.error('[adlo-plugin] restore hook failed', e);
-  }}
+  var hooks = window.__adlPluginHooks && window.__adlPluginHooks[key];
+  try {{
+    if (hooks && typeof hooks.restore === 'function') {{ hooks.restore(); }}
+  }} catch (e) {{ console.error('[adlo-plugin] restore hook failed', e); }}
+  if (hooks) {{ delete hooks.restore; }}
   if (window.__adlPluginInjected) {{ delete window.__adlPluginInjected[key]; }}
+  var styles = document.querySelectorAll('style[data-adlo-plugin]');
+  for (var i = 0; i < styles.length; i += 1) {{
+    if (styles[i].getAttribute('data-adlo-plugin') === key) {{ styles[i].remove(); }}
+  }}
   window.dispatchEvent(new CustomEvent('adl:plugin-deactivate', {{ detail: {{ pluginId: key }} }}));
 }} catch (e) {{ console.error('[adlo-plugin] restore failed', e); }} }})();"#
     )
@@ -525,12 +555,31 @@ mod tests {
 
         let wrapped = wrap_for_eval(&script, Some(r#"{"targetLang":"ja"}"#));
 
+        // 配置写进 IIFE 局部变量（`cfg`），而不是只写全局：run() 可能被推迟到
+        // DOMContentLoaded，同批注入的另一个插件会把全局覆盖掉。
+        assert!(wrapped.contains(r#"var cfg = {"targetLang":"ja"};"#), "{wrapped}");
         assert!(
-            wrapped.contains(r#"window.__adlPluginConfig = {"targetLang":"ja"};"#),
-            "{wrapped}"
+            wrapped.find("var cfg = ").unwrap() < wrapped.find("__seen = ").unwrap(),
+            "配置必须写在插件代码之前"
         );
-        // 配置必须写在插件代码之前，插件一进来就能读到
-        assert!(wrapped.find("__adlPluginConfig =").unwrap() < wrapped.find("__seen = ").unwrap());
+        // 按插件 id 分槽的钩子表必须同时拿到这份配置
+        assert!(wrapped.contains("mine.config = cfg;"), "{wrapped}");
+    }
+
+    #[test]
+    fn wrapping_sanitises_malformed_config_instead_of_breaking_the_wrapper() {
+        let script = ContentScript {
+            plugin_id: "dev.example.demo".to_string(),
+            matches: vec!["*://*/*".to_string()],
+            js: "void 0;".to_string(),
+            css: Some("body{outline:1px solid red;}".to_string()),
+        };
+
+        // 插件自己写坏的 JSON：不能让整个包装脚本语法错误（那会连 CSS 一起失效）。
+        let wrapped = wrap_for_eval(&script, Some(r#"{"targetLang":"#));
+
+        assert!(wrapped.contains("var cfg = null;"), "{wrapped}");
+        assert!(wrapped.contains("outline:1px solid red"), "CSS 仍须插入");
     }
 
     #[test]
@@ -544,25 +593,40 @@ mod tests {
 
         let wrapped = wrap_for_eval(&script, None);
 
-        assert!(wrapped.contains("window.__adlPluginConfig = null;"), "{wrapped}");
+        assert!(wrapped.contains("var cfg = null;"), "{wrapped}");
     }
 
     #[test]
     fn config_eval_is_repeatable_and_does_not_mark_injected() {
         let eval = config_eval("dev.example.demo", r#"{"targetLang":"ja"}"#);
 
-        assert!(eval.contains(r#"window.__adlPluginConfig = {"targetLang":"ja"};"#), "{eval}");
+        assert!(eval.contains(r#"var cfg = {"targetLang":"ja"};"#), "{eval}");
         assert!(eval.contains("adl:plugin-config"), "必须派发配置变更事件");
         assert!(!eval.contains("__adlPluginInjected"), "配置推送不得写入注入去重标记");
     }
 
     #[test]
-    fn restore_script_clears_the_injected_mark_and_calls_the_hook() {
+    fn config_eval_rejects_malformed_json() {
+        let eval = config_eval("dev.example.demo", r#"{"targetLang":"#);
+
+        assert!(eval.contains("var cfg = null;"), "{eval}");
+    }
+
+    #[test]
+    fn restore_script_clears_the_mark_and_calls_the_per_plugin_hook() {
         let eval = restore_script("dev.example.demo");
 
-        assert!(eval.contains("__adlPluginRestore"), "必须调用插件自己的还原函数");
-        assert!(eval.contains("__adlPluginInjected"), "必须清除注入标记，否则无法再次激活");
+        // 必须是「删除」而不是「读取」：只断言 contains 的话，把 delete 换成一次读取也照样通过。
+        assert!(
+            eval.contains("delete window.__adlPluginInjected[key];"),
+            "必须清除注入标记，否则无法再次激活：{eval}"
+        );
+        // 钩子按 id 分槽，不能是单例全局——否则多插件同页会调到别人的还原函数。
+        assert!(eval.contains("window.__adlPluginHooks[key]"), "{eval}");
+        assert!(eval.contains("hooks.restore"), "{eval}");
         assert!(eval.contains("adl:plugin-deactivate"), "必须派发停用事件兜底");
+        // 插件注入的样式也要一并移除，否则停用后页面样式残留。
+        assert!(eval.contains("style[data-adlo-plugin]"), "{eval}");
     }
 }
 

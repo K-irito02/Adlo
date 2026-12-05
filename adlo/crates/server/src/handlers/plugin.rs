@@ -448,7 +448,15 @@ pub async fn content_scripts(
         let plugins: Vec<serde_json::Value> = decisions
             .into_iter()
             .map(|(id, decision)| {
-                let config = registry.config_of(&id).ok().flatten();
+                let config = match registry.config_of(&id) {
+                    Ok(config) => config,
+                    Err(error) => {
+                        // 配置读不出来不等于插件不该注入：按「无配置」降级，但留痕，
+                        // 否则会静默丢掉所有配置且无从排查。
+                        tracing::warn!(plugin = %id, error = %error, "读取插件配置失败，按无配置注入");
+                        None
+                    },
+                };
                 content_script_wire(&id, decision, config.as_deref(), &mut budget)
             })
             .collect::<Result<_, _>>()?;
@@ -482,5 +490,64 @@ mod tests {
         .expect_err("超过总预算必须拒绝");
 
         assert!(matches!(error, AppError::InvalidInput(_)), "{error}");
+    }
+
+    #[test]
+    fn content_script_wire_embeds_the_config_it_is_given() {
+        let script = ContentScript {
+            plugin_id: "dev.example.demo".to_string(),
+            matches: vec!["*://*/*".to_string()],
+            js: "void 0;".to_string(),
+            css: None,
+        };
+        let mut budget = 0usize;
+
+        let wire = content_script_wire(
+            "dev.example.demo",
+            ContentScriptDecision::Inject(vec![script]),
+            Some(r#"{"targetLang":"ja"}"#),
+            &mut budget,
+        )
+        .expect("应当产出一条注入项");
+
+        let eval = wire["evals"][0].as_str().expect("evals 必须是非空字符串数组");
+        assert!(eval.contains(r#"var cfg = {"targetLang":"ja"};"#), "{eval}");
+    }
+
+    /// 每插件必须拿到**自己**的配置。
+    ///
+    /// 回归保护：若把 config 的解析提到 map 之外（第一个 id 的结果复用到所有插件），
+    /// 这段代码照样编译、照样过其它测试，但两个插件会互相污染对方的配置。
+    #[test]
+    fn each_plugin_gets_its_own_config() {
+        let make = |id: &str| ContentScript {
+            plugin_id: id.to_string(),
+            matches: vec!["*://*/*".to_string()],
+            js: "void 0;".to_string(),
+            css: None,
+        };
+        let mut budget = 0usize;
+
+        let first = content_script_wire(
+            "dev.example.a",
+            ContentScriptDecision::Inject(vec![make("dev.example.a")]),
+            Some(r#"{"targetLang":"ja"}"#),
+            &mut budget,
+        )
+        .unwrap();
+        let second = content_script_wire(
+            "dev.example.b",
+            ContentScriptDecision::Inject(vec![make("dev.example.b")]),
+            Some(r#"{"targetLang":"de"}"#),
+            &mut budget,
+        )
+        .unwrap();
+
+        let a = first["evals"][0].as_str().unwrap();
+        let b = second["evals"][0].as_str().unwrap();
+        assert!(a.contains(r#""ja""#), "a 必须拿到自己的配置：{a}");
+        assert!(!a.contains(r#""de""#), "a 不得拿到 b 的配置：{a}");
+        assert!(b.contains(r#""de""#), "b 必须拿到自己的配置：{b}");
+        assert!(!b.contains(r#""ja""#), "b 不得拿到 a 的配置：{b}");
     }
 }
