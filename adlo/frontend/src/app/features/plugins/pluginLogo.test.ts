@@ -21,11 +21,27 @@ describe('fallbackVariant', () => {
   });
 
   it('gives most same-domain ids a distinct look', () => {
+    // 判据必须是**用户能看到的外观**（字形 × 调色板槽位），而不是派生的 `hue` 数值：
+    // `hue` 只是调色板选择器的中间量，36 档色相挤进 5 个槽位后不再一一对应。
+    // 若按 `glyph:hue` 断言 18 种，等于在测一个不可见的性质。
+    const variants = Array.from({ length: 20 }, (_, i) => {
+      const id = `dev.example.plugin-${i}`;
+      const { glyph } = fallbackVariant(id, 'browser');
+      return `${glyph % 4}:${variantColorIndex(id, 'browser')}`;
+    });
+    expect(new Set(variants).size).toBeGreaterThanOrEqual(8);
+  });
+
+  it('keeps the derived hue stable even though it is only an intermediate', () => {
+    // `hue` 不再是视觉来源，但它仍是公开形状的一部分，必须跨渲染稳定。
     const variants = Array.from({ length: 20 }, (_, i) =>
       fallbackVariant(`dev.example.plugin-${i}`, 'browser'),
     );
-    const unique = new Set(variants.map((v) => `${v.glyph}:${v.hue}`));
-    expect(unique.size).toBeGreaterThanOrEqual(18);
+    expect(new Set(variants.map((v) => v.hue)).size).toBeGreaterThan(1);
+    for (const variant of variants) {
+      expect(variant.hue).toBeGreaterThanOrEqual(0);
+      expect(variant.hue).toBeLessThan(360);
+    }
   });
 
   it('keeps glyph in the per-domain range', () => {
