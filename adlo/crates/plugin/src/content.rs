@@ -319,9 +319,9 @@ pub fn is_injectable_url(page_url: &str) -> bool {
 /// 注入的代码在页面主世界执行、与页面脚本同权——这是内容脚本的固有语义，宿主不
 /// 额外传任何上下文对象，插件要跨到宿主只能走消息总线。
 ///
-/// **配置必须同时落在 IIFE 局部变量与按 id 分槽的钩子表里**：`run()` 可能被推迟到
-/// `DOMContentLoaded`，若只写全局 `window.__adlPluginConfig`，同批注入的另一个插件会先把它
-/// 覆盖掉，本插件随后就拿着别人的配置执行。
+/// **配置先落在 IIFE 局部变量与按 id 分槽的钩子表里，共享全局只在 `run()` 内、插件代码
+/// 之前一刻写**：`run()` 可能被推迟到 `DOMContentLoaded`，若在包装时就写全局，同批注入的
+/// 另一个插件会在本插件执行前把它覆盖掉，本插件随后就拿着别人的配置执行。
 pub fn wrap_for_eval(script: &ContentScript, config: Option<&str>) -> String {
     let plugin_id = serde_json::to_string(&script.plugin_id).unwrap_or_else(|_| "\"\"".to_string());
     // 配置来自插件的私有存储（不可信输入）。解析后重新序列化，避免插件写坏一个 JSON
@@ -346,7 +346,6 @@ pub fn wrap_for_eval(script: &ContentScript, config: Option<&str>) -> String {
     if (marks[key]) {{ return; }}
     marks[key] = true;
     var cfg = {config_json};
-    window.__adlPluginConfig = cfg;
     var css = {css};
     if (css) {{
       var style = document.createElement('style');
@@ -360,6 +359,9 @@ pub fn wrap_for_eval(script: &ContentScript, config: Option<&str>) -> String {
     mine.config = cfg;
     function run() {{
       try {{
+        // 全局便利通道只在插件代码**执行前一刻**写：注入包装时文档可能还在解析，
+        // run() 会被推迟到 DOMContentLoaded，那时同批注入的另一个插件可能已经写过全局。
+        window.__adlPluginConfig = cfg;
 {js}
 
       }} catch (error) {{
@@ -545,7 +547,7 @@ mod tests {
     }
 
     #[test]
-    fn wrapping_embeds_config_before_the_plugin_code() {
+    fn wrapping_writes_the_global_config_only_inside_run_before_the_plugin_code() {
         let script = ContentScript {
             plugin_id: "dev.example.demo".to_string(),
             matches: vec!["*://*/*".to_string()],
@@ -555,13 +557,26 @@ mod tests {
 
         let wrapped = wrap_for_eval(&script, Some(r#"{"targetLang":"ja"}"#));
 
-        // 配置写进 IIFE 局部变量（`cfg`），而不是只写全局：run() 可能被推迟到
-        // DOMContentLoaded，同批注入的另一个插件会把全局覆盖掉。
+        // 配置必须先进 IIFE 局部变量（`cfg`）：run() 可能被推迟到 DOMContentLoaded，
+        // 那时同批注入的另一个插件可能已经写过全局。
         assert!(wrapped.contains(r#"var cfg = {"targetLang":"ja"};"#), "{wrapped}");
         assert!(
             wrapped.find("var cfg = ").unwrap() < wrapped.find("__seen = ").unwrap(),
             "配置必须写在插件代码之前"
         );
+
+        // 共享全局只能有一个写入点，且必须在 run() 内、插件代码之前：
+        // 包装时写全局会让后注入的插件覆盖先注入插件的配置。
+        assert_eq!(
+            wrapped.matches("window.__adlPluginConfig = ").count(),
+            1,
+            "共享全局只能有一个写入点：{wrapped}"
+        );
+        let write = wrapped.find("window.__adlPluginConfig = ").unwrap();
+        let run_start = wrapped.find("function run()").unwrap();
+        assert!(write > run_start, "全局配置必须在 run() 内写，而不是包装时写：{wrapped}");
+        assert!(write < wrapped.find("__seen = ").unwrap(), "全局配置必须先于插件代码：{wrapped}");
+
         // 按插件 id 分槽的钩子表必须同时拿到这份配置
         assert!(wrapped.contains("mine.config = cfg;"), "{wrapped}");
     }
@@ -594,6 +609,13 @@ mod tests {
         let wrapped = wrap_for_eval(&script, None);
 
         assert!(wrapped.contains("var cfg = null;"), "{wrapped}");
+        // 缺省也只在 run() 内写全局：包装时不写，避免覆盖同批其它插件的配置。
+        assert_eq!(wrapped.matches("window.__adlPluginConfig = ").count(), 1, "{wrapped}");
+        assert!(
+            wrapped.find("window.__adlPluginConfig = ").unwrap()
+                > wrapped.find("function run()").unwrap(),
+            "{wrapped}"
+        );
     }
 
     #[test]

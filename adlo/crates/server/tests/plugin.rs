@@ -723,6 +723,65 @@ async fn content_scripts_reject_unknown_plugin() {
 }
 
 #[tokio::test]
+async fn content_scripts_each_plugin_gets_its_own_config() {
+    let state = state().await;
+    let storage_cap = r#", { "id": "plugin.storage", "quotaKb": 64 }"#;
+    let source_a = write_content_plugin_dir("dev.example.a", r#"["*://*/*"]"#, storage_cap);
+    let source_b = write_content_plugin_dir("dev.example.b", r#"["*://*/*"]"#, storage_cap);
+    install_ready_with(
+        state.clone(),
+        "dev.example.a",
+        &source_a,
+        &["panel.ui", "plugin.storage", "browser.contentScript"],
+    )
+    .await;
+    install_ready_with(
+        state.clone(),
+        "dev.example.b",
+        &source_b,
+        &["panel.ui", "plugin.storage", "browser.contentScript"],
+    )
+    .await;
+
+    // 两个插件都匹配 `*://*/*`，同一次请求会一起判定 —— 这正是配置串台的场景。
+    let (status, body) =
+        storage_set(state.clone(), "dev.example.a", "__adl.config", r#"{"targetLang":"ja"}"#).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) =
+        storage_set(state.clone(), "dev.example.b", "__adl.config", r#"{"targetLang":"de"}"#).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = send(
+        state,
+        Method::POST,
+        "/plugin/content-scripts",
+        Some(json!({ "url": "https://example.com/page" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let plugins = body["data"]["plugins"].as_array().unwrap();
+    assert_eq!(plugins.len(), 2, "{body}");
+    let wire_for = |id: &str| {
+        let entry = plugins
+            .iter()
+            .find(|entry| entry["id"] == json!(id))
+            .unwrap_or_else(|| panic!("响应里缺少 {id}：{body}"));
+        assert_eq!(entry["injected"], json!(true), "{entry}");
+        entry["evals"][0].as_str().unwrap().to_string()
+    };
+
+    // 每个插件必须拿到自己 id 的配置：若把 config_of 提到 map 之外复用第一个 id 的
+    // 结果，下面的断言会同时失败。
+    let a = wire_for("dev.example.a");
+    assert!(a.contains(r#""ja""#), "a 必须拿到自己的配置：{a}");
+    assert!(!a.contains(r#""de""#), "a 不得拿到 b 的配置：{a}");
+    let b = wire_for("dev.example.b");
+    assert!(b.contains(r#""de""#), "b 必须拿到自己的配置：{b}");
+    assert!(!b.contains(r#""ja""#), "b 不得拿到 a 的配置：{b}");
+}
+
+#[tokio::test]
 async fn uninstall_clears_registry_storage_and_copy() {
     let state = state().await;
     let source = write_plugin_dir_with("dev.example.demo", "1.0.0", STORAGE_CAPS);
