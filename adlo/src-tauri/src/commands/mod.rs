@@ -8,6 +8,7 @@ pub mod download_commands;
 pub mod file_save;
 pub mod media_session;
 pub mod platform;
+pub mod plugin_activation;
 pub mod plugin_assets;
 pub mod plugin_content;
 pub mod plugin_docs;
