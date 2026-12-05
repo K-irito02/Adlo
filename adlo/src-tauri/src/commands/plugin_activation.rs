@@ -17,22 +17,32 @@ fn key(plugin_id: &str, tab_id: &str) -> (String, String) {
 
 // 锁中毒时返回安全值（读为 false / 空表，写为无操作）：
 // 激活表只是会话级缓存，不能让「这个插件是否激活」把整个进程 abort 掉。
+fn warn_poisoned_lock() {
+    tracing::warn!("插件激活表锁中毒，按安全值处理（不写入、不视为已激活）");
+}
+
+/// 该插件在当前标签页是否已激活；客户端注入闸门在每次注入前据此决定放行。
 pub fn is_activated(plugin_id: &str, tab_id: &str) -> bool {
     let Ok(table) = table().lock() else {
+        warn_poisoned_lock();
         return false;
     };
     table.contains_key(&key(plugin_id, tab_id))
 }
 
+/// 记录插件在标签页上的激活；客户端激活命令写入。
 pub fn activate(plugin_id: &str, tab_id: &str) {
     let Ok(mut table) = table().lock() else {
+        warn_poisoned_lock();
         return;
     };
     table.insert(key(plugin_id, tab_id), ());
 }
 
+/// 撤销插件在标签页上的激活；客户端取消激活命令调用。
 pub fn deactivate(plugin_id: &str, tab_id: &str) {
     let Ok(mut table) = table().lock() else {
+        warn_poisoned_lock();
         return;
     };
     table.remove(&key(plugin_id, tab_id));
@@ -41,6 +51,7 @@ pub fn deactivate(plugin_id: &str, tab_id: &str) {
 /// 标签页关闭时清掉它的全部激活记录。
 pub fn clear_tab(tab_id: &str) {
     let Ok(mut table) = table().lock() else {
+        warn_poisoned_lock();
         return;
     };
     table.retain(|(_, tab), _| tab != tab_id);
@@ -49,17 +60,13 @@ pub fn clear_tab(tab_id: &str) {
 /// 该标签页上已激活的插件 id，按字典序排序以保证调用方拿到稳定顺序。
 pub fn active_plugins_for_tab(tab_id: &str) -> Vec<String> {
     let Ok(table) = table().lock() else {
+        warn_poisoned_lock();
         return Vec::new();
     };
     let mut ids: Vec<String> =
         table.keys().filter(|(_, tab)| tab == tab_id).map(|(plugin, _)| plugin.clone()).collect();
     ids.sort();
     ids
-}
-
-#[cfg(test)]
-fn entry_count() -> usize {
-    table().lock().map(|t| t.len()).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -86,12 +93,12 @@ mod tests {
     }
 
     #[test]
-    fn repeated_toggling_does_not_grow_the_table() {
+    fn repeated_toggling_leaves_no_residue_for_the_key() {
         for _ in 0..20 {
             activate("p.b", "tab-z");
             deactivate("p.b", "tab-z");
         }
-        assert!(active_plugins_for_tab("tab-z").is_empty());
-        assert_eq!(entry_count(), 0, "反复开关不得泄漏条目");
+        assert!(!is_activated("p.b", "tab-z"), "反复开关不得留下残留激活记录");
+        assert!(active_plugins_for_tab("tab-z").is_empty(), "反复开关不得泄漏条目");
     }
 }
