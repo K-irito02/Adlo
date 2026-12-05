@@ -34,7 +34,8 @@ pub struct InjectionReport {
     pub url: String,
     /// 已把脚本派发给页面的插件标识（不代表脚本已经执行完）。
     pub dispatched: Vec<String>,
-    /// 未注入的插件与原因（`NOT_ENABLED` / `NOT_GRANTED` / `ORIGIN_MISMATCH` / `SCRIPT_UNREADABLE`）。
+    /// 未注入的插件与原因（`NOT_ENABLED` / `NOT_GRANTED` / `ORIGIN_MISMATCH` /
+    /// `SCRIPT_UNREADABLE` / `NOT_ACTIVATED`）。
     pub skipped: Vec<SkippedPlugin>,
 }
 
@@ -321,11 +322,17 @@ async fn toggle_activation(
             state.ad_server.base_url()
         }
         .ok_or_else(|| AppError::Internal("ad-server 未就绪".to_string()))?;
-        let (evals, _skipped) = fetch_evals(&base_url, Some(&plugin_id), &url).await?;
+        let (evals, skipped) = fetch_evals(&base_url, Some(&plugin_id), &url).await?;
+        // 内核拒绝时不能只点亮图标：把 skipped 的原因翻译成用户能懂的报错，
+        // 否则界面显示已激活、页面却毫无变化。
+        ensure_activation_allowed(&plugin_id, &evals, &skipped)?;
         // 先登记再注入：并发的页面加载此时已能看到激活状态，不会被闸门挡掉。
         crate::commands::plugin_activation::activate(&plugin_id, &tab_id);
         apply_evals(&app, &label, &evals);
     } else {
+        // 先改表再还原：还原脚本 eval 失败时闸门已经落下，后续页面加载不会再注入；
+        // 代价是当前文档保留已注入的 DOM 效果，直到下一次刷新。这里的取舍是宁可
+        // 漏掉一次立即还原，也不能让「已停用」状态被后续注入绕过。
         crate::commands::plugin_activation::deactivate(&plugin_id, &tab_id);
         if let Err(error) = webview.eval(adl_plugin::restore_script(&plugin_id)) {
             tracing::warn!(plugin = %plugin_id, error = %error, "派发插件还原脚本失败");
@@ -338,6 +345,37 @@ async fn toggle_activation(
         plugin_id,
         active,
     })
+}
+
+/// 激活前置校验：内核拒绝（返回空 `evals`）时把 `skipped` 的原因翻译成错误。
+///
+/// 自动注入路径不走这里——它只记录跳过原因，不向页面报错。
+fn ensure_activation_allowed(
+    plugin_id: &str,
+    evals: &[(String, Vec<String>)],
+    skipped: &[SkippedPlugin],
+) -> Result<(), AppError> {
+    if !evals.is_empty() {
+        return Ok(());
+    }
+    let reason =
+        skipped.iter().find(|entry| entry.id == plugin_id).map(|entry| entry.reason.as_str());
+    Err(activation_error(reason))
+}
+
+/// 把内核给出的跳过原因翻译成激活失败时返回给界面的错误。
+fn activation_error(reason: Option<&str>) -> AppError {
+    match reason {
+        Some("NOT_ENABLED") => AppError::InvalidInput("插件未启用，请先在插件面板启用".to_string()),
+        Some("NOT_GRANTED") => AppError::ApprovalRequired("插件未授权网页注入能力".to_string()),
+        Some("ORIGIN_MISMATCH") => {
+            AppError::InvalidInput("当前页面不在该插件的注入范围内".to_string())
+        },
+        Some("SCRIPT_UNREADABLE") => {
+            AppError::Internal("插件脚本不可读，请重新导入插件".to_string())
+        },
+        _ => AppError::Internal("插件内容脚本判定失败".to_string()),
+    }
 }
 
 /// `plugin_push_config`：把插件的持久化配置推送到指定标签页的当前文档。
@@ -357,6 +395,9 @@ async fn push_config(
     plugin_id: String,
     tab_id: String,
 ) -> Result<(), AppError> {
+    if tab_id.trim().is_empty() {
+        return Err(AppError::InvalidInput("没有活动的浏览器标签页，无法推送插件配置".to_string()));
+    }
     let label = adl_browser::webview_label(&tab_id);
     let webview = app
         .get_webview(&label)
@@ -394,8 +435,114 @@ async fn fetch_config(base_url: &str, plugin_id: &str) -> Result<Option<String>,
         .json()
         .await
         .map_err(|error| AppError::Internal(format!("解析插件配置响应失败：{error}")))?;
+    Ok(config_from_payload(&payload))
+}
+
+/// 从 `/plugin/storage/get` 的回包里取出配置字符串。
+///
+/// 只有 `ok: true` 且 `data` 是字符串才算有配置；非 ok 回包与 `data: null`
+/// 都按「无配置」处理，避免配置缺失阻断激活流程。
+fn config_from_payload(payload: &Value) -> Option<String> {
     if payload.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Ok(None);
+        return None;
     }
-    Ok(payload.pointer("/data").and_then(Value::as_str).map(str::to_string))
+    payload.pointer("/data").and_then(Value::as_str).map(str::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_payload_ok_with_string() {
+        let payload = json!({ "ok": true, "data": "{\"targetLang\":\"ja\"}" });
+        assert_eq!(config_from_payload(&payload).as_deref(), Some("{\"targetLang\":\"ja\"}"));
+    }
+
+    #[test]
+    fn config_payload_ok_with_null_data() {
+        let payload = json!({ "ok": true, "data": null });
+        assert_eq!(config_from_payload(&payload), None);
+    }
+
+    #[test]
+    fn config_payload_error_envelope() {
+        let payload =
+            json!({ "ok": false, "error": { "code": "NOT_GRANTED", "message": "no grant" } });
+        assert_eq!(config_from_payload(&payload), None);
+    }
+
+    #[test]
+    fn activation_guard_rejects_empty_evals() {
+        let skipped =
+            vec![SkippedPlugin { id: "demo".to_string(), reason: "NOT_GRANTED".to_string() }];
+        assert!(matches!(
+            ensure_activation_allowed("demo", &[], &skipped),
+            Err(AppError::ApprovalRequired(message)) if message == "插件未授权网页注入能力"
+        ));
+    }
+
+    #[test]
+    fn activation_guard_rejects_unknown_plugin_with_empty_evals() {
+        let skipped =
+            vec![SkippedPlugin { id: "other".to_string(), reason: "NOT_ENABLED".to_string() }];
+        assert!(matches!(
+            ensure_activation_allowed("demo", &[], &skipped),
+            Err(AppError::Internal(message)) if message == "插件内容脚本判定失败"
+        ));
+        assert!(matches!(
+            ensure_activation_allowed("demo", &[], &[]),
+            Err(AppError::Internal(message)) if message == "插件内容脚本判定失败"
+        ));
+    }
+
+    #[test]
+    fn activation_guard_allows_non_empty_evals() {
+        let evals = vec![("demo".to_string(), vec!["void 0;".to_string()])];
+        assert!(ensure_activation_allowed("demo", &evals, &[]).is_ok());
+    }
+
+    #[test]
+    fn activation_reason_not_enabled() {
+        assert!(matches!(
+            activation_error(Some("NOT_ENABLED")),
+            AppError::InvalidInput(message) if message == "插件未启用，请先在插件面板启用"
+        ));
+    }
+
+    #[test]
+    fn activation_reason_not_granted() {
+        assert!(matches!(
+            activation_error(Some("NOT_GRANTED")),
+            AppError::ApprovalRequired(message) if message == "插件未授权网页注入能力"
+        ));
+    }
+
+    #[test]
+    fn activation_reason_origin_mismatch() {
+        assert!(matches!(
+            activation_error(Some("ORIGIN_MISMATCH")),
+            AppError::InvalidInput(message) if message == "当前页面不在该插件的注入范围内"
+        ));
+    }
+
+    #[test]
+    fn activation_reason_script_unreadable() {
+        assert!(matches!(
+            activation_error(Some("SCRIPT_UNREADABLE")),
+            AppError::Internal(message) if message == "插件脚本不可读，请重新导入插件"
+        ));
+    }
+
+    #[test]
+    fn activation_reason_unknown_or_missing() {
+        assert!(matches!(
+            activation_error(Some("SOMETHING_ELSE")),
+            AppError::Internal(message) if message == "插件内容脚本判定失败"
+        ));
+        assert!(matches!(
+            activation_error(None),
+            AppError::Internal(message) if message == "插件内容脚本判定失败"
+        ));
+    }
 }
