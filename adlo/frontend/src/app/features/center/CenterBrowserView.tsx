@@ -15,6 +15,7 @@ import { BrowserLandingPage } from '@features/browser/browser-landing';
 import { BrowserIframeErrorOverlay } from '@features/browser/BrowserIframeErrorOverlay';
 import { ExternalLinkError } from '@features/browser/ExternalLinkError';
 import { BrowserDownloadButton } from '@features/browser/BrowserDownloadButton';
+import { BrowserPluginBar } from '@features/browser/BrowserPluginBar';
 import { BrowserMenuDropdown } from '@features/browser/BrowserMenuDropdown';
 import { SearchEnginePopover } from '@features/browser/SearchEnginePopover';
 import { SafeIframe } from '@features/browser/SafeIframe';
@@ -541,6 +542,7 @@ export function CenterBrowserView({ browserTabId }: CenterBrowserViewProps) {
             </TooltipSimple>
           </label>
         </div>
+        <BrowserPluginBar surface="center" activeTabId={activeTab?.id} />
         <div className="adl-tool-context__group adl-tool-context__group--files-actions">
           <TooltipSimple content={t.browserSearchEngineSettings} placement="top">
             <button

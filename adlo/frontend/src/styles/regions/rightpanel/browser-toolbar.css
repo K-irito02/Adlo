@@ -213,3 +213,12 @@
   background: var(--surface);
   box-shadow: var(--shadow-md);
 }
+
+/* ─── Browser Toolbar Plugin Icons ─── */
+/* 插件图标按钮沿用共享的 `.adl-tool-context__iconbtn.is-active`（面板灰底）
+   激活视觉，这里不重复声明颜色；只补齐 logo 在 28px 按钮内的尺寸。 */
+.adl-browser-plugin-btn .adl-plugin-logo__img {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+}

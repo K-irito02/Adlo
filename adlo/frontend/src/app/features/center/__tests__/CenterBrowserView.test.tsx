@@ -6,6 +6,7 @@ import { TCopyProvider } from '@i18n/TCopyContext';
 import { useAppStore } from '@stores/slicedStore';
 import { browserPool } from '@features/browser/browserPoolSingleton';
 import type { CopyDict } from '@i18n/types';
+import type { PluginSummary } from '@shared/ipc/plugin';
 import type { BrowserTabState } from '@stores/slices/browserSlice';
 import type { ShortcutSite } from '@stores/slices/browserLandingSlice';
 import type * as BrowserLandingModule from '@features/browser/browser-landing';
@@ -104,6 +105,26 @@ function renderView(browserTabId: string) {
   );
 }
 
+/** 构造一个「中心可见」的插件摘要，用于驱动插件图标组真实渲染出按钮。 */
+function makeVisiblePlugin(): PluginSummary {
+  return {
+    id: 'p.center',
+    name: '中心插件',
+    version: '1.0.0',
+    domain: 'browser',
+    status: 'enabled',
+    consented: true,
+    grants: ['browser.contentScript'],
+    capabilities: ['browser.contentScript'],
+    origins: ['*://*/*'],
+    panelEntry: null,
+    icon: null,
+    installDir: 'C:/p',
+    installedAt: '2026-12-05T00:00:00Z',
+    builtin: false,
+  };
+}
+
 afterEach(() => {
   embedState.blocked = true;
   embedState.cached = true;
@@ -117,6 +138,9 @@ afterEach(() => {
     browserShortcuts: [],
     browserPendingBookmark: null,
     startupOverlayHidden: false,
+    plugins: [],
+    pluginToolbarVisible: {},
+    pluginTabActivation: {},
   });
   hostProbe.overlayActive = null;
 });
@@ -433,6 +457,33 @@ describe('CenterBrowserView', () => {
     } finally {
       useAppStore.setState({ isTauri: false });
     }
+  });
+
+  it('mounts the plugin bar between the address field and the search-engine button', () => {
+    // 接线守卫：插件图标组必须作为工具栏的直接子节点，落在地址栏之后、
+    // 右侧 actions 分组之前。渲染一个「中心可见」的插件，让组件真实产出按钮，
+    // 才能用 DOM 顺序把接入点钉死（无插件时组件返回 null，断不出位置）。
+    const tab = makeTab('b1', 'https://x.test');
+    useAppStore.setState({
+      browserTabs: [tab],
+      browserTabsById: { b1: tab },
+      browserActiveTabId: 'b1',
+      plugins: [makeVisiblePlugin()],
+      pluginToolbarVisible: { 'p.center': { center: true, panel: false } },
+    });
+    renderView('b1');
+
+    const address = document.querySelector('.adl-tool-search--address');
+    const actions = document.querySelector('.adl-tool-context__group--files-actions');
+    const bar = document.querySelector('.adl-browser-plugin-btn');
+    expect(address).not.toBeNull();
+    expect(actions).not.toBeNull();
+    expect(bar).not.toBeNull();
+    // 地址栏在插件之前，插件在 actions 分组之前——同时校验「仍在 actions 分组外」，
+    // 挪进分组内部（即便顺序仍靠前）也会让下面的 contains 断言失败。
+    expect(address!.compareDocumentPosition(bar!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bar!.compareDocumentPosition(actions!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(actions!.contains(bar!)).toBe(false);
   });
 
   it('工具栏复用面板作用域类（地址栏 / 菜单 / 收缩行为与右侧面板同源）', () => {
