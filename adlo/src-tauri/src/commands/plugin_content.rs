@@ -201,13 +201,22 @@ pub(crate) fn inject_for_page(app: tauri::AppHandle, label: String, tab_id: Stri
             tracing::debug!("ad-server 未就绪，跳过插件内容脚本注入");
             return;
         };
-        let (evals, skipped) = match fetch_evals(&base_url, None, &url).await {
+        let (mut evals, mut skipped) = match fetch_evals(&base_url, None, &url).await {
             Ok(result) => result,
             Err(error) => {
                 tracing::warn!(error = %error, "获取插件内容脚本失败");
                 return;
             },
         };
+        // 激活闸：只对「用户在工具栏点过」的标签页注入。新标签页、后台标签页从未登记，
+        // 因此天然不注入——标签页维度的激活判定就在这一处收窄。
+        evals.retain(|(id, _)| {
+            let active = crate::commands::plugin_activation::is_activated(id, &tab_id);
+            if !active {
+                skipped.push(SkippedPlugin { id: id.clone(), reason: "NOT_ACTIVATED".to_string() });
+            }
+            active
+        });
         let dispatched = apply_evals(&app, &label, &evals);
         if !dispatched.is_empty() {
             tracing::info!(tab = %tab_id, plugins = ?dispatched, "已派发插件内容脚本");
@@ -259,4 +268,134 @@ async fn inject_content(
     let (evals, skipped) = fetch_evals(&base_url, Some(&plugin_id), &url).await?;
     let dispatched = apply_evals(&app, &label, &evals);
     Ok(InjectionReport { tab_id, url, dispatched, skipped })
+}
+
+/// 一次激活开关的可观测结果：回带该标签页当前的激活集合，调用方无需再查。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivationReport {
+    pub tab_id: String,
+    pub plugin_id: String,
+    pub active: bool,
+    pub plugins: Vec<String>,
+}
+
+/// `plugin_toggle_activation`：在指定标签页上激活 / 停用插件。
+///
+/// 激活只对当前文档生效：登记激活表（让同一标签页的后续页面加载能通过闸门）
+/// 并把该插件的脚本注入当前文档；停用则请页面自行还原并撤销登记。
+#[tauri::command]
+pub async fn plugin_toggle_activation(
+    app: tauri::AppHandle,
+    plugin_id: String,
+    tab_id: String,
+    active: bool,
+) -> adl_types::IpcResult<ActivationReport> {
+    crate::commands::ipc(toggle_activation(app, plugin_id, tab_id, active).await)
+}
+
+async fn toggle_activation(
+    app: tauri::AppHandle,
+    plugin_id: String,
+    tab_id: String,
+    active: bool,
+) -> Result<ActivationReport, AppError> {
+    if tab_id.trim().is_empty() {
+        return Err(AppError::InvalidInput("没有活动的浏览器标签页".to_string()));
+    }
+    let label = adl_browser::webview_label(&tab_id);
+    let webview = app
+        .get_webview(&label)
+        .ok_or_else(|| AppError::NotFound(format!("浏览器标签 {tab_id} 不存在")))?;
+
+    if active {
+        let url = webview
+            .url()
+            .map_err(|error| AppError::Internal(format!("读取标签页地址失败：{error}")))?
+            .to_string();
+        if !adl_plugin::is_injectable_url(&url) {
+            return Err(AppError::InvalidInput("当前页面不是可注入的 http(s) 页面".to_string()));
+        }
+        let base_url = {
+            let state = app.state::<AppState>();
+            state.ad_server.base_url()
+        }
+        .ok_or_else(|| AppError::Internal("ad-server 未就绪".to_string()))?;
+        let (evals, _skipped) = fetch_evals(&base_url, Some(&plugin_id), &url).await?;
+        // 先登记再注入：并发的页面加载此时已能看到激活状态，不会被闸门挡掉。
+        crate::commands::plugin_activation::activate(&plugin_id, &tab_id);
+        apply_evals(&app, &label, &evals);
+    } else {
+        crate::commands::plugin_activation::deactivate(&plugin_id, &tab_id);
+        if let Err(error) = webview.eval(adl_plugin::restore_script(&plugin_id)) {
+            tracing::warn!(plugin = %plugin_id, error = %error, "派发插件还原脚本失败");
+        }
+    }
+
+    Ok(ActivationReport {
+        plugins: crate::commands::plugin_activation::active_plugins_for_tab(&tab_id),
+        tab_id,
+        plugin_id,
+        active,
+    })
+}
+
+/// `plugin_push_config`：把插件的持久化配置推送到指定标签页的当前文档。
+///
+/// 配置存在插件命名空间的保留键 `__adl.config` 里；未授权 / 未设置都按「无配置」处理。
+#[tauri::command]
+pub async fn plugin_push_config(
+    app: tauri::AppHandle,
+    plugin_id: String,
+    tab_id: String,
+) -> adl_types::IpcResult<()> {
+    crate::commands::ipc(push_config(app, plugin_id, tab_id).await)
+}
+
+async fn push_config(
+    app: tauri::AppHandle,
+    plugin_id: String,
+    tab_id: String,
+) -> Result<(), AppError> {
+    let label = adl_browser::webview_label(&tab_id);
+    let webview = app
+        .get_webview(&label)
+        .ok_or_else(|| AppError::NotFound(format!("浏览器标签 {tab_id} 不存在")))?;
+    let base_url = {
+        let state = app.state::<AppState>();
+        state.ad_server.base_url()
+    }
+    .ok_or_else(|| AppError::Internal("ad-server 未就绪".to_string()))?;
+    let config = fetch_config(&base_url, &plugin_id).await?;
+    webview
+        .eval(adl_plugin::config_eval(&plugin_id, config.as_deref().unwrap_or("null")))
+        .map_err(|error| AppError::Internal(format!("推送插件配置失败：{error}")))?;
+    Ok(())
+}
+
+/// `plugin_active_for_tab`：查询该标签页上已激活的插件 id（稳定排序）。
+#[tauri::command]
+pub fn plugin_active_for_tab(tab_id: String) -> adl_types::IpcResult<Vec<String>> {
+    crate::commands::ipc(Ok(crate::commands::plugin_activation::active_plugins_for_tab(&tab_id)))
+}
+
+/// 读插件的持久化配置（保留键 `__adl.config`）。
+///
+/// 复用 `POST /plugin/storage/get`：内核在插件缺少 `plugin.storage` 授权时返回
+/// `Ok(None)`，HTTP 层映射成成功的 `null`，因此非 ok 回包在本实现里按「无配置」处理。
+async fn fetch_config(base_url: &str, plugin_id: &str) -> Result<Option<String>, AppError> {
+    let response = http_client()?
+        .post(format!("{base_url}/plugin/storage/get"))
+        .json(&json!({ "id": plugin_id, "key": "__adl.config" }))
+        .send()
+        .await
+        .map_err(|error| AppError::Internal(format!("请求插件配置失败：{error}")))?;
+    let payload: Value = response
+        .json()
+        .await
+        .map_err(|error| AppError::Internal(format!("解析插件配置响应失败：{error}")))?;
+    if payload.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Ok(None);
+    }
+    Ok(payload.pointer("/data").and_then(Value::as_str).map(str::to_string))
 }

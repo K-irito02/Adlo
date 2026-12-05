@@ -1369,6 +1369,8 @@ pub fn browser_destroy_tab(
     state: State<'_, AppState>,
     tab_id: String,
 ) -> Result<IpcResult<()>, CommandError> {
+    // 标签页关闭即清掉它的激活记录：激活是一次性会话状态，不能跨标签页泄漏。
+    crate::commands::plugin_activation::clear_tab(&tab_id);
     Ok(ipc(state.browser_manager.destroy_tab(&tab_id)))
 }
 
