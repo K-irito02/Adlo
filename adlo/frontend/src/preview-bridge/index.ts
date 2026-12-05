@@ -274,6 +274,8 @@ export async function setupPreviewBridge(): Promise<void> {
       ),
       // 同步方法必须显式委托 http，不能落在 preferHttp 的 mock-first 分支。
       panelUrl: http.plugin.panelUrl,
+      // 内置目录 / 恢复 / 标签页激活与配置推送都是异步方法，经上面的
+      // `preferHttpWhenReachable` 代理继承，本端不单独实现。
       // 「重新确认权限」同理：在两端都是登记表变更，浏览器模式可达时直接落 http 路由。
       reconsent: http.plugin.reconsent,
       clearStorage: http.plugin.clearStorage,

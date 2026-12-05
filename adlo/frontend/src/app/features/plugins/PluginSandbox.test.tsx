@@ -11,6 +11,7 @@ const plugin: PluginSummary = {
   domain: 'browser',
   status: 'enabled',
   consented: true,
+  builtin: false,
   grants: ['plugin.storage'],
   capabilities: ['plugin.storage'],
   origins: [],

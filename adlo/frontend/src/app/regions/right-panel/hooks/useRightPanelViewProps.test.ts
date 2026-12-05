@@ -165,6 +165,7 @@ describe('useRightPanelViewProps badges.changes（与变更面板同源）', () 
       version: '1.0.0',
       domain: 'browser',
       status: 'disabled' as const,
+      builtin: false,
       grants: [],
       capabilities: ['panel.ui'],
       origins: [],

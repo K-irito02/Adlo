@@ -5,6 +5,9 @@ export type { IpcResult };
 /** 插件生命周期状态；运行态（running / error）由宿主派生，不入库。 */
 export type PluginStatus = 'enabled' | 'stopped' | 'disabled';
 
+/** 插件界面承载面：中栏（翻译等主视图）或右侧面板。 */
+export type PluginSurface = 'center' | 'panel';
+
 /**
  * 插件面板需要的摘要。字段与 `adl-server` 的 `PluginSummary` 一一对应，
  * 形状变更需同步 `shared/ipc/__tests__/plugin-parity.test.ts`。
@@ -17,6 +20,8 @@ export interface PluginSummary {
   status: PluginStatus;
   /** 用户是否已完成该插件身份的显式授权确认。 */
   consented: boolean;
+  /** 出厂内置插件标记；普通导入恒为 `false`。 */
+  builtin: boolean;
   /** 已授权能力 ID。 */
   grants: string[];
   /** 清单声明的全部能力 ID。 */
@@ -38,6 +43,34 @@ export interface PluginSummary {
    */
   installDir: string;
   installedAt: string;
+}
+
+/**
+ * 内置插件目录的一行：宿主内嵌的出厂插件 + 当前登记 / 墓碑状态。
+ *
+ * `installed` 表示登记表里仍存在该插件；`dismissed` 表示用户卸载过它（墓碑），
+ * 宿主启动时不再自动补登记，需用户显式「恢复」。
+ */
+export interface BuiltinPluginEntry {
+  id: string;
+  name: string;
+  version: string;
+  installed: boolean;
+  dismissed: boolean;
+}
+
+/**
+ * 一次标签页激活切换的结果。
+ *
+ * `plugins` 是该标签页此时处于激活状态的插件 id 全量列表，前端据此整表覆盖，
+ * 避免逐个增量更新导致的漂移。
+ */
+export interface ActivationReport {
+  tabId: string;
+  pluginId: string;
+  active: boolean;
+  /** 该标签页当前处于激活状态的插件 id 全量列表（前端据此整表覆盖）。 */
+  plugins: string[];
 }
 
 /**
@@ -181,6 +214,25 @@ export interface PluginBridge {
    * @see httpBridge.ts → plugin.clearStorage
    */
   clearStorage(id: string): Promise<IpcResult<number>>;
+
+  /** 内置插件目录 + 当前登记 / 墓碑状态。 */
+  listBuiltin(): Promise<IpcResult<BuiltinPluginEntry[]>>;
+
+  /** 恢复被卸载的内置插件；非内置插件返回 NOT_FOUND。 */
+  restore(id: string): Promise<IpcResult<PluginSummary>>;
+
+  /** 切换某标签页对该插件的激活状态；浏览器模式返回 NOT_SUPPORTED。 */
+  toggleActivation(
+    pluginId: string,
+    tabId: string,
+    active: boolean,
+  ): Promise<IpcResult<ActivationReport>>;
+
+  /** 把该插件的最新配置推给指定标签页；浏览器模式返回 NOT_SUPPORTED。 */
+  pushConfig(pluginId: string, tabId: string): Promise<IpcResult<void>>;
+
+  /** 读某标签页当前激活的插件列表（渲染灰底用）；浏览器模式返回空数组。 */
+  activePluginsForTab(tabId: string): Promise<IpcResult<string[]>>;
 
   /**
    * 把该插件声明的内容脚本注入指定浏览器标签页，返回可观测结果。

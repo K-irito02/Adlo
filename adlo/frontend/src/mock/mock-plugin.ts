@@ -8,6 +8,9 @@ import type { PluginBridge } from '../shared/ipc/plugin';
  */
 export const mockPlugin: PluginBridge = {
   list: async () => ({ ok: true, data: [] }),
+  // mock 没有内嵌目录：内置目录为空表，恢复只能落 NOT_SUPPORTED。
+  listBuiltin: async () => ({ ok: true, data: [] }),
+  restore: async () => notSupported(),
   importFolder: async () => ({
     ok: false,
     error: {
@@ -23,6 +26,9 @@ export const mockPlugin: PluginBridge = {
   deleteStorage: async () => notSupported(),
   clearStorage: async () => notSupported(),
   injectContent: async () => notSupported(),
+  toggleActivation: async () => notSupported(),
+  pushConfig: async () => notSupported(),
+  activePluginsForTab: async () => ({ ok: true, data: [] }),
   recordConsent: async () => notSupported(),
   setGrants: async () => notSupported(),
   // 没有任何可加载的沙箱文档：返回空串，界面据此不挂载 iframe。

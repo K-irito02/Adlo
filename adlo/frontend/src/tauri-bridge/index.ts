@@ -1,5 +1,5 @@
 import type { DigitalLifeBridge } from '../shared/ipc/digital-life';
-import type { InjectionReport } from '../shared/ipc/plugin';
+import type { ActivationReport, InjectionReport } from '../shared/ipc/plugin';
 import type {
   StorageApplyResult,
   StorageBridge,
@@ -67,6 +67,13 @@ export function createTauriBridge(baseUrl?: string): DigitalLifeBridge {
       // 内容脚本注入是桌面独有的 WebView 能力：判定仍在 ad-server，壳只执行 eval。
       injectContent: (pluginId: string, tabId: string) =>
         invokeIpc<InjectionReport>('plugin_inject_content', { pluginId, tabId }),
+      // 标签页激活切换与配置推送同样是桌面独有的 WebView 能力，走原生命令。
+      toggleActivation: (pluginId: string, tabId: string, active: boolean) =>
+        invokeIpc<ActivationReport>('plugin_toggle_activation', { pluginId, tabId, active }),
+      pushConfig: (pluginId: string, tabId: string) =>
+        invokeIpc<void>('plugin_push_config', { pluginId, tabId }),
+      activePluginsForTab: (tabId: string) =>
+        invokeIpc<string[]>('plugin_active_for_tab', { tabId }),
       // 「重新确认权限」只是登记表变更，继续走 ad-server；显式列出便于四端对照。
       reconsent: (id: string) => http.plugin.reconsent(id),
       clearStorage: (id: string) => http.plugin.clearStorage(id),

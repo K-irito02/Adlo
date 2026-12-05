@@ -43,6 +43,7 @@ describe('plugin bridge parity', () => {
       domain: 'browser',
       status: 'disabled',
       consented: false,
+      builtin: false,
       grants: [],
       capabilities: ['panel.ui'],
       installedAt: '2026-12-03T00:00:00Z',
@@ -205,5 +206,29 @@ describe('plugin bridge parity', () => {
       tabId: 'tab-1',
     });
     expect(result).toEqual({ ok: true, data: report });
+  });
+  it('exposes the builtin catalog and restore on every end', async () => {
+    const http = createHttpBridge({ baseUrl: BASE_URL });
+    expect(typeof http.plugin.listBuiltin).toBe('function');
+    expect(typeof http.plugin.restore).toBe('function');
+
+    const tauri = createTauriBridge(BASE_URL);
+    expect(typeof tauri.plugin.listBuiltin).toBe('function');
+    expect(typeof tauri.plugin.restore).toBe('function');
+
+    expect(typeof mockPlugin.listBuiltin).toBe('function');
+    expect(typeof mockPlugin.restore).toBe('function');
+  });
+
+  it('reports activation as unsupported in browser mode', async () => {
+    const result = await createHttpBridge({ baseUrl: BASE_URL }).plugin.toggleActivation(
+      'adlo.builtin.translate',
+      'browser-1',
+      true,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe('NOT_SUPPORTED');
+    }
   });
 });

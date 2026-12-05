@@ -24,7 +24,7 @@
  * `subscribeTerminalStream` maps bash tool output, and `subscribePtyOutput`
  * reuses the shared `/pty` WebSocket client (Task 6).
  */
-import type { PluginSummary } from './shared/ipc/plugin';
+import type { BuiltinPluginEntry, PluginSummary } from './shared/ipc/plugin';
 import type {
   AgentRunStatus,
   AppInfo,
@@ -189,6 +189,21 @@ function notSupported<T>(what: string): IpcResult<T> {
     error: {
       code: NOT_SUPPORTED_CODE,
       message: `[httpBridge] ${what} is a Tauri shell capability with no ad-server HTTP route; the shell bridge overrides it.`,
+    },
+  };
+}
+
+/**
+ * 浏览器模式没有 WebView 注入通道：内容脚本注入与标签页激活切换都只能回
+ * `NOT_SUPPORTED`。文案只在这里维护一处，避免各方法各自写一份而漂移。
+ */
+function notSupportedInjection<T>(): IpcResult<T> {
+  return {
+    ok: false,
+    error: {
+      code: NOT_SUPPORTED_CODE,
+      message:
+        '[httpBridge] browser mode has no WebView injection channel; use the desktop app for plugin.contentScript.',
     },
   };
 }
@@ -1331,6 +1346,8 @@ export function createHttpBridge({
     // ── Plugin domain (APS registry; import needs a desktop folder picker).
     plugin: {
       list: () => call<PluginSummary[]>(baseUrl, '/plugin/list', GET()),
+      listBuiltin: () => call<BuiltinPluginEntry[]>(baseUrl, '/plugin/builtin', GET()),
+      restore: (id: string) => call<PluginSummary>(baseUrl, '/plugin/restore', POST({ id })),
       importFolder: (sourcePath: string) =>
         call<PluginSummary>(baseUrl, '/plugin/import', POST({ sourcePath })),
       setStatus: (id: string, status: string) =>
@@ -1349,14 +1366,12 @@ export function createHttpBridge({
         call<boolean>(baseUrl, '/plugin/storage/delete', POST({ id, key })),
       clearStorage: (id: string) => call<number>(baseUrl, '/plugin/storage/clear', POST({ id })),
       // 浏览器模式没有 WebView 注入通道：明确回 NOT_SUPPORTED，不假装成功。
-      injectContent: async () => ({
-        ok: false,
-        error: {
-          code: 'NOT_SUPPORTED',
-          message:
-            '[httpBridge] browser mode has no WebView injection channel; use the desktop app for plugin.contentScript.',
-        },
-      }),
+      injectContent: async () => notSupportedInjection(),
+      // 标签页激活切换与配置推送同样依赖 WebView 注入通道，沿用同一形状与文案。
+      toggleActivation: async () => notSupportedInjection(),
+      pushConfig: async () => notSupportedInjection(),
+      // 没有可激活的标签页时自然就是空表，不必报错让界面处理。
+      activePluginsForTab: async () => ({ ok: true, data: [] }),
       // 浏览器模式不可用的能力（与上面的 injectContent 判定同源）：内容脚本注入。
       capabilityUnsupportedReason: (capabilityId: string) =>
         capabilityId === 'browser.contentScript' ? 'NOT_SUPPORTED_IN_BROWSER' : null,

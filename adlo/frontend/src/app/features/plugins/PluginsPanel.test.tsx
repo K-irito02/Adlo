@@ -14,6 +14,7 @@ function pluginFixture(overrides: Partial<PluginSummary> = {}): PluginSummary {
     domain: 'browser',
     status: 'disabled',
     consented: false,
+    builtin: false,
     grants: [],
     capabilities: ['panel.ui', 'plugin.storage'],
     origins: ['http://localhost:5173/*'],
