@@ -40,8 +40,9 @@ test("no arguments mean the whole table", () => {
 
 test("--from resumes at the named step", () => {
   const { start, remaining } = resolveStart(["--from", "cargo:clippy"]);
-  assert.equal(start, 2);
-  assert.deepEqual(remaining, STEPS.slice(2));
+  // 起点由步骤表本身决定，不写死序号：往表里加步骤时这条断言不该失效。
+  assert.equal(start, STEPS.indexOf("cargo:clippy"));
+  assert.deepEqual(remaining, STEPS.slice(start));
   assert.equal(remaining[0], "cargo:clippy");
 });
 

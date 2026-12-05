@@ -32,6 +32,8 @@
 
 **开工铁律：** 改任何文件前，先输出该技能 §2 的 `[ENV]` 快照并经用户选定工作树（`pnpm --dir adlo run worktree:env`）。新工作树先跑 `pnpm --dir adlo run setup:worktree`（hooks + CodeGraph 索引）。
 
+**本地规划文档不入库，但必须跨工作树对齐。** `docs/roadmap/`（未来工作与待完成任务）在 `.gitignore` 里，各工作树各存一份会分叉（曾出现 slot-1 有、main 与 slot-2 没有）。改完这类文档后跑 `pnpm --dir adlo run local-docs:sync`：同步源是**最近修改**的那份，同一时间被改且内容不同会报冲突并拒绝覆盖。`check:all` 里的 `check:local-docs` 步会校验是否已对齐（分叉即失败），只有一棵工作树时自动跳过。
+
 ## 问题排查与调试
 
 **先定位根本原因，再修复**；无法定位时用调试手段代替猜测。全流程用 [root-cause-to-close](.agents/skills/root-cause-to-close/SKILL.md) 技能。调试工具见 [adlo/AGENTS.md#调试工具](./adlo/AGENTS.md#调试工具)，排查规范见 [dev-rules.md](.agents/rules/dev-rules.md#问题排查规范)。排查具体功能前先读 [docs/knowledge-base/README.md](./docs/knowledge-base/README.md) 下对应域（如 Git 可视化 → `code-quality/git-vis-charts/`）；桌面壳 UI 的持久化状态（localStorage）用 `adlo/scripts/read-webview-state.mjs` 只读读取。
