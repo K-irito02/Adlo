@@ -355,6 +355,105 @@ impl PluginRegistry {
         self.get(id.as_str())
     }
 
+    /// 登记一个内置插件；同版本已登记 → 原样返回；被用户卸载过 → 跳过。
+    ///
+    /// 与 [`PluginRegistry::install_from_dir`] 的区别只有三点：置 `builtin`、
+    /// 出厂视为已同意、直接置为 `enabled`。清单校验与副本复制仍走同一条路径，
+    /// 不放松任何校验。
+    pub fn ensure_builtin(
+        &self,
+        source_dir: &Path,
+        installed_at: &str,
+    ) -> Result<Option<InstalledPlugin>, AppError> {
+        let manifest_json = self.read_manifest_file(source_dir)?;
+        let manifest = Manifest::parse_with(&manifest_json, &self.domains)?;
+        let id = manifest.id.as_str().to_string();
+
+        if self.builtin_dismissed(&id)? {
+            return Ok(None);
+        }
+        self.register_builtin(&manifest, &id, source_dir, installed_at).map(Some)
+    }
+
+    /// 清除卸载墓碑并重新登记（界面「恢复」入口）。
+    ///
+    /// 墓碑只在登记成功之后才清：登记失败时必须保留「已卸载」状态，否则用户
+    /// 既没恢复插件，也不再能在可恢复列表里看到它。
+    pub fn restore_builtin(
+        &self,
+        id: &str,
+        source_dir: &Path,
+        installed_at: &str,
+    ) -> Result<InstalledPlugin, AppError> {
+        let manifest_json = self.read_manifest_file(source_dir)?;
+        let manifest = Manifest::parse_with(&manifest_json, &self.domains)?;
+        // 源目录与请求的 id 不一致时直接拒绝：否则会登记另一个插件，而请求的
+        // 墓碑仍在，界面看到的「恢复」既没生效也说不清原因。
+        if manifest.id.as_str() != id {
+            return Err(AppError::InvalidInput(format!(
+                "恢复内置插件 {id} 失败：源目录清单声明的标识为 {}",
+                manifest.id
+            )));
+        }
+        let restored = self.register_builtin(&manifest, id, source_dir, installed_at)?;
+
+        let conn = self.connection()?;
+        conn.execute(
+            "DELETE FROM builtin_plugins WHERE plugin_id = ?1",
+            params![restored.id.as_str()],
+        )
+        .map_err(|error| AppError::Storage(format!("清除内置插件墓碑失败：{error}")))?;
+        Ok(restored)
+    }
+
+    /// 内置插件的登记本体（不看墓碑，由调用方决定是否允许恢复）。
+    ///
+    /// 同版本已登记时原样返回：`install_from_dir` 会拒绝同版本重装，这里必须
+    /// 早退，既避免报错也保住用户数据与既有授权状态。这里也不「顺手修正」既有行：
+    /// `builtin` / `status` / `consented` 一旦写入就归用户所有，宿主不能因为启动
+    /// 时看到同名同版本、就悄悄接管用户自己导入的插件，或因一次崩溃把它拉回
+    /// 用户已经关掉的状态。
+    fn register_builtin(
+        &self,
+        manifest: &Manifest,
+        id: &str,
+        source_dir: &Path,
+        installed_at: &str,
+    ) -> Result<InstalledPlugin, AppError> {
+        match self.get(id) {
+            Ok(existing) => {
+                if existing.version == manifest.version {
+                    return Ok(existing);
+                }
+            },
+            // 未登记，继续安装；其余错误（如数据库读失败）必须上抛，不能当成
+            // 「未安装」直接覆盖一个可能存在的登记项。
+            Err(AppError::NotFound(_)) => {},
+            Err(error) => return Err(error),
+        }
+
+        let installed = self.install_from_dir(source_dir, installed_at)?;
+        let grants: Vec<CapabilityId> = installed.capabilities.clone();
+        // 顺序不可颠倒：`set_status(Enabled)` 要求已同意且副本存在。
+        self.record_consent(id, &grants)?;
+        self.set_status(id, PluginStatus::Enabled)?;
+        // `upsert` 有意不写 `builtin`（普通升级不得误标），内置标记单独补。
+        self.mark_builtin(id)?;
+        self.get(id)
+    }
+
+    /// 把一行标记为内置插件；只有本模块的登记路径会调用。
+    fn mark_builtin(&self, id: &str) -> Result<(), AppError> {
+        let conn = self.connection()?;
+        let changed = conn
+            .execute("UPDATE plugins SET builtin = 1 WHERE id = ?1", params![id])
+            .map_err(|error| AppError::Storage(format!("标记内置插件失败：{error}")))?;
+        if changed == 0 {
+            return Err(AppError::NotFound(format!("插件 {id} 不存在")));
+        }
+        Ok(())
+    }
+
     /// 记录插件当前状态。启用前必须已确认授权，且所属域在当前宿主可用。
     pub fn set_status(&self, id: &str, status: PluginStatus) -> Result<(), AppError> {
         let plugin = self.get(id)?;
@@ -468,11 +567,26 @@ impl PluginRegistry {
         let tx = conn
             .transaction()
             .map_err(|error| AppError::Storage(format!("开启卸载事务失败：{error}")))?;
+        // `builtin` 必须在事务内重新读：事务外的 `self.get` 可能已被并发卸载改过期，
+        // 而墓碑是否该写取决于删除那一刻这一行的真实归属。
+        let builtin: Option<i64> = tx
+            .query_row("SELECT builtin FROM plugins WHERE id = ?1", params![id], |row| row.get(0))
+            .optional()
+            .map_err(|error| AppError::Storage(format!("读取插件内置标记失败：{error}")))?;
         let deleted = tx
             .execute("DELETE FROM plugins WHERE id = ?1", params![id])
             .map_err(|error| AppError::Storage(format!("删除插件登记失败：{error}")))?;
         if deleted == 0 {
             return Err(AppError::NotFound(format!("插件 {id} 不存在")));
+        }
+        // 墓碑与删除同事务提交：提交失败时不会留下「插件仍在、却被标记为已卸载」。
+        if builtin.unwrap_or(0) != 0 {
+            tx.execute(
+                "INSERT INTO builtin_plugins (plugin_id, dismissed) VALUES (?1, 1)
+                 ON CONFLICT(plugin_id) DO UPDATE SET dismissed = 1",
+                params![id],
+            )
+            .map_err(|error| AppError::Storage(format!("写入内置插件墓碑失败：{error}")))?;
         }
         // 存储随插件身份一起消失，避免同名插件重新导入后读到上个身份的旧数据。
         tx.execute("DELETE FROM plugin_storage WHERE plugin_id = ?1", params![id])
@@ -963,6 +1077,258 @@ mod tests {
             !registry.builtin_dismissed("adlo.builtin.translate").unwrap(),
             "重建必须连墓碑一起清，否则出厂插件永远不出现"
         );
+    }
+
+    /// 墓碑表形状必须与 `SCHEMA` 声明一致：`ensure_schema` 只校验 `plugins` 列集，
+    /// 本用例直接读出 `builtin_plugins` 的列名、类型、NOT NULL 与主键，避免写入方
+    /// SQL 与建表语句漂移。
+    #[test]
+    fn builtin_tombstone_table_matches_declared_shape() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        let conn = registry.connection().unwrap();
+
+        let mut stmt = conn.prepare("PRAGMA table_info(builtin_plugins)").unwrap();
+        // (列名, 类型, 是否 NOT NULL, 是否主键)
+        let columns: Vec<(String, String, i64, i64)> = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get(3)?, row.get(5)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+
+        assert_eq!(
+            columns,
+            vec![
+                ("plugin_id".to_string(), "TEXT".to_string(), 0, 1),
+                ("dismissed".to_string(), "INTEGER".to_string(), 1, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn ensure_builtin_registers_consented_and_enabled() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+
+        let plugin = registry
+            .ensure_builtin(&fixture.source, INSTALLED_AT)
+            .unwrap()
+            .expect("未卸载的内置插件应被登记");
+
+        assert!(plugin.builtin);
+        assert!(plugin.consented, "内置插件出厂即视为已同意");
+        assert_eq!(plugin.status, PluginStatus::Enabled);
+        assert_eq!(plugin.grants, plugin.capabilities, "授权应为清单声明的全部能力");
+        assert!(plugin.install_dir.join("panel/index.html").exists(), "副本必须落盘");
+    }
+
+    #[test]
+    fn ensure_builtin_is_idempotent_for_same_version() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
+        // 内置插件出厂已授权全部能力（含 plugin.storage），可以直接写用户数据。
+        registry.storage_set("dev.example.demo", "user-note", "kept", INSTALLED_AT).unwrap();
+
+        let again = registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap().unwrap();
+
+        assert_eq!(again.version.to_string(), "1.0.0");
+        assert!(again.builtin);
+        assert_eq!(again.status, PluginStatus::Enabled);
+        assert_eq!(
+            registry.storage_get("dev.example.demo", "user-note").unwrap().as_deref(),
+            Some("kept"),
+            "同版本启动不得重装、不得丢用户数据"
+        );
+    }
+
+    #[test]
+    fn ensure_builtin_skips_a_dismissed_plugin() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
+        registry.uninstall("dev.example.demo").unwrap();
+
+        assert!(registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap().is_none());
+        assert!(registry.builtin_dismissed("dev.example.demo").unwrap());
+        assert!(registry.list().unwrap().is_empty(), "跳过时不得偷偷重建登记项");
+    }
+
+    #[test]
+    fn restore_builtin_brings_a_dismissed_plugin_back() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
+        registry.uninstall("dev.example.demo").unwrap();
+
+        let restored =
+            registry.restore_builtin("dev.example.demo", &fixture.source, INSTALLED_AT).unwrap();
+
+        assert!(restored.builtin);
+        assert!(restored.consented);
+        assert_eq!(restored.status, PluginStatus::Enabled);
+        assert!(!registry.builtin_dismissed("dev.example.demo").unwrap());
+    }
+
+    /// 恢复失败时必须保留墓碑：否则用户既没恢复插件，也不再能在可恢复列表看到它。
+    #[test]
+    fn failed_restore_keeps_the_tombstone() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
+        registry.uninstall("dev.example.demo").unwrap();
+
+        // 清单合法但缺入口文件：登记会在落盘前失败。
+        let broken = make_fixture("1.0.0", "browser", "");
+        fs::remove_file(broken.source.join("panel/index.html")).unwrap();
+        let error = registry
+            .restore_builtin("dev.example.demo", &broken.source, INSTALLED_AT)
+            .expect_err("缺入口文件必须失败");
+
+        assert!(
+            matches!(error, AppError::InvalidInput(ref message) if message.contains("entry.panel")),
+            "{error}"
+        );
+        assert!(registry.builtin_dismissed("dev.example.demo").unwrap(), "失败不得清墓碑");
+        assert!(registry.list().unwrap().is_empty());
+    }
+
+    /// 恢复时源目录清单标识与请求 id 不符必须拒绝，避免登记错插件却清错墓碑。
+    #[test]
+    fn restore_builtin_rejects_a_mismatched_source() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
+        registry.uninstall("dev.example.demo").unwrap();
+
+        let other = crate::test_support::fixture(
+            "dev.example.other",
+            "1.0.0",
+            "browser",
+            capabilities_for("browser"),
+            "",
+        );
+        let error = registry
+            .restore_builtin("dev.example.demo", &other.source, INSTALLED_AT)
+            .expect_err("标识不符必须拒绝");
+
+        assert!(
+            matches!(error, AppError::InvalidInput(ref message) if message.contains("dev.example.other")),
+            "{error}"
+        );
+        assert!(registry.builtin_dismissed("dev.example.demo").unwrap());
+    }
+
+    #[test]
+    fn uninstalling_a_plain_plugin_leaves_no_tombstone() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+
+        registry.uninstall("dev.example.demo").unwrap();
+
+        assert!(!registry.builtin_dismissed("dev.example.demo").unwrap());
+    }
+
+    /// 卸载未知插件走 `deleted == 0 → NotFound` 分支，事务不提交：不能留下墓碑，
+    /// 否则「恢复」区会凭空出现一个从未登记过的内置标识。
+    #[test]
+    fn uninstalling_an_unknown_plugin_leaves_no_tombstone() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+
+        let error = registry.uninstall("dev.example.demo").expect_err("未登记插件不能卸载");
+
+        assert!(matches!(error, AppError::NotFound(_)), "{error}");
+        assert!(!registry.builtin_dismissed("dev.example.demo").unwrap());
+    }
+
+    /// 卸载内置插件必须留下墓碑，且事务提交后副本与登记项都已消失。
+    #[test]
+    fn uninstalling_a_builtin_writes_the_tombstone() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        let plugin = registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap().unwrap();
+
+        registry.uninstall("dev.example.demo").unwrap();
+
+        assert!(registry.builtin_dismissed("dev.example.demo").unwrap());
+        assert!(registry.list().unwrap().is_empty());
+        assert!(!plugin.install_dir.exists(), "卸载必须删掉内置副本");
+        assert!(fixture.source.join("panel/index.html").exists(), "源目录不得被改动");
+    }
+
+    /// 内置插件版本升级：走普通升级路径（重置为待同意）后必须重新置回
+    /// `builtin + 已同意 + enabled`，否则升级过的内置插件会变成「停用的普通插件」。
+    #[test]
+    fn ensure_builtin_upgrades_and_restores_the_builtin_state() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
+
+        let upgraded = make_fixture("2.0.0", "browser", "");
+        let plugin = registry.ensure_builtin(&upgraded.source, INSTALLED_AT).unwrap().unwrap();
+
+        assert_eq!(plugin.version.to_string(), "2.0.0");
+        assert!(plugin.builtin);
+        assert!(plugin.consented);
+        assert_eq!(plugin.status, PluginStatus::Enabled);
+        assert_eq!(
+            fs::read_to_string(plugin.install_dir.join("panel/index.html")).unwrap(),
+            "2.0.0",
+            "升级必须替换副本"
+        );
+    }
+
+    /// 重启不得改写用户对内置插件做的生命周期选择（三态语义：disabled/stopped 归用户）。
+    #[test]
+    fn ensure_builtin_does_not_override_user_lifecycle_choice() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
+        registry.set_status("dev.example.demo", PluginStatus::Disabled).unwrap();
+
+        let again = registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap().unwrap();
+
+        assert_eq!(
+            again.status,
+            PluginStatus::Disabled,
+            "启动登记不得把用户停用的插件拉回 enabled"
+        );
+        assert!(again.builtin);
+    }
+
+    /// 内置标记必须能往返读取（否则 `freshly_installed_plugin_is_not_builtin`
+    /// 的断言无法证伪）。
+    #[test]
+    fn builtin_mark_round_trips_through_the_registry() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
+        drop(registry);
+
+        let reopened = fixture.open();
+        assert!(reopened.get("dev.example.demo").unwrap().builtin, "重开登记表后仍必须是内置");
+    }
+
+    /// 普通升级路径（`install_from_dir`）不得把内置行降级成普通插件。
+    ///
+    /// `upsert` 有意不写 `builtin`；这里钉住这个约定，避免某次「顺手补齐 INSERT
+    /// 列」把内置标记冲掉、让插件从可恢复列表里消失。
+    #[test]
+    fn plain_reimport_keeps_an_existing_builtin_row() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
+
+        let upgraded = make_fixture("2.0.0", "browser", "");
+        let plugin = registry.install_from_dir(&upgraded.source, INSTALLED_AT).unwrap();
+
+        assert!(plugin.builtin, "普通重导入不得重置内置标记");
+        assert!(!plugin.consented, "升级仍按普通路径回到待同意");
+        assert_eq!(plugin.status, PluginStatus::Disabled);
     }
 
     #[test]
