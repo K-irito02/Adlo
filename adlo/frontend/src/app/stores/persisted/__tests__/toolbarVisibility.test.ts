@@ -28,7 +28,7 @@ describe('readToolbarVisibility', () => {
   });
 
   it('rejects an entry missing a boolean field', () => {
-    // 缺 panel 表示写入中途失败或旧格式残留，无法确定 panel 的真实值。
+    // 缺 panel 表示写入中途失败或数据不完整，无法确定 panel 的真实值。
     expect(readToolbarVisibility({ 'p.a': { center: true } })).toBeUndefined();
   });
 
