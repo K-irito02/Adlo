@@ -93,6 +93,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm --dir frontend run test` | 前端单元/组件测试（Vitest，jsdom 环境） |
 | `pnpm --dir frontend run test:watch` | 前端测试 watch 模式（开发时使用） |
 | `pnpm --dir frontend run test:one -- <文件…>` | 定向跑指定测试文件；固定 `--reporter=dot --silent=passed-only`，避免刷屏与 ANSI 噪声 |
+| `pnpm --dir frontend run test:mutation -- --file <源码> --find <原文本> --replace <替换文本> --test <用例文件> [--test-name <标题>] [--expect-green]` | **删除性推演自动化**：施加变更 → 跑该用例 → 断言变红 → 源码在 finally 中还原。退出码 0 表示符合预期；`--expect-green` 反向验证「该变更不应影响此用例」。 |
 | `pnpm --dir frontend run coverage` | 前端覆盖率收集 |
 | `pnpm --dir frontend run typecheck` | 前端类型检查 |
 | `pnpm --dir frontend run typecheck:dev` | 前端 dev 工具链类型检查（CI 门禁） |

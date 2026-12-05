@@ -41,6 +41,25 @@ export function claimKind(text) {
 }
 
 /**
+ * 命中的具体词（`null` 表示放行或未命中）。
+ *
+ * 报告只说「这行注释有问题」时，作者得回整行里找是哪个词触发的——2026-12-05
+ * 实测被阻三次（分别命中绝对断言词表的三个不同条目），每次都要肉眼比对词表。
+ * 这里把触发片段一并给出，报错直接可操作。
+ */
+export function claimMatch(text) {
+  if (text.includes(CLAIM_ALLOW_MARKER)) {
+    return null;
+  }
+  const absolute = CLAIM_PATTERN.exec(text);
+  if (absolute) {
+    return absolute[0];
+  }
+  const numeric = NUMERIC_CLAIM_PATTERN.exec(text);
+  return numeric ? numeric[0] : null;
+}
+
+/**
  * 解析 `git diff -U0` 的新增行，只挑注释里的断言。
  *
  * 入参是**单个文件**的 diff 文本；返回 `{ file, line, text, kind }`。
@@ -117,7 +136,9 @@ export function splitDiffByFile(diffText) {
   return chunks.filter((chunk) => typeof chunk.file === "string");
 }
 
-/** 统一输出格式：`file:line [kind] text`。 */
+/** 统一输出格式：`file:line [kind: 触发词] text`（无触发词时只写 kind）。 */
 export function formatClaim(hit) {
-  return `${hit.file}:${hit.line} [${hit.kind}] ${hit.text}`;
+  const word = claimMatch(hit.text);
+  const tag = word ? `${hit.kind}: ${word}` : hit.kind;
+  return `${hit.file}:${hit.line} [${tag}] ${hit.text}`;
 }

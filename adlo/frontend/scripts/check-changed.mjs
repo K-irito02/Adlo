@@ -281,6 +281,15 @@ run('vite config load', 'node scripts/check-vite-config.mjs');
 run('source hygiene', 'node ../scripts/check-source-hygiene.mjs');
 // CSS 架构机械禁令（keyframes 属性 / `*` / `!important`）：只扫新增行，行级 allow 标记豁免。
 run('css architecture', 'node scripts/check-css-architecture.mjs');
+// 同一顶层类在两个样式表各定义一次会被后者静默覆盖（`.adl-btn` 曾踩过）。
+// 此检查原只在 `check:repo`（合并前全仓门禁）里跑，日常改动期间看不见——
+// 2026-12-05 实测：下沉共享规则后残留一份同名定义，`check:changed` 连过多轮。
+run('css duplicate globals', 'node ../scripts/check-css-globals.mjs');
+// 无作用域规则被**其它**样式表的同名规则按 import 顺序覆盖（与上一条互补：
+// 上一条查「同一类重复定义」，本条查「同一类的属性被别处再声明一次」）。
+// 2026-12-05 R2 rev7 实测：下沉 `.adl-tool-navigator__context--search` 后，
+// terminal-panel.css 的孤儿 `padding-top: 0` 把搜索区上内边距 8px 压成 0。
+run('css cascade overlap', 'node ../scripts/check-css-cascade.mjs');
 run('css variables', 'node ../scripts/check-css-vars.mjs');
 run('dead code (changed files only)', 'node scripts/check-dead-code.mjs');
 run(

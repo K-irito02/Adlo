@@ -13,6 +13,7 @@
     "typecheck:dev": "tsc --noEmit -p dev/tsconfig.json",
     "test": "node scripts/run-vitest.mjs run",
     "test:watch": "node scripts/run-vitest.mjs",
+    "test:mutation": "node scripts/mutation-check.mjs",
     "test:changed": "node scripts/run-vitest.mjs run --changed",
     "test:one": "node scripts/run-vitest.mjs run --reporter=dot --silent=passed-only",
     "test:flaky": "node scripts/run-flaky-tests.mjs",

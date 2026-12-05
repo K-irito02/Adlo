@@ -12,7 +12,15 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const STYLES_DIR = path.join(ROOT, "frontend/src/styles");
-const TOP_LEVEL_CLASS = /^\.([a-z0-9-]+)\s*\{/;
+/**
+ * 顶层单类选择器：行首 `.adl-x {`（原实现口径）。
+ *
+ * 2026-12-05 retro 曾尝试扩展为「分组/伪类首位」，但那会一次性翻出 40+ 处
+ * 存量重复（`.adl-tool-navigator` 等核心类分散在多个文件），属历史拆分而非
+ * 本次退化。本检查定位是「拦截**新增**重复」，故保持原有字符集与行首口径，
+ * 存量收敛另列为独立事项。
+ */
+const TOP_LEVEL_CLASS = /^([.][a-z0-9-]+)\s*\{/;
 
 /**
  * 既有重复定义基线：这些类在本次检查引入前就已存在于多个 region 文件，
@@ -41,7 +49,11 @@ export function findDuplicateGlobals(entries) {
       if (!match) {
         continue;
       }
-      const cls = match[1];
+      // 捕获组是带点的完整选择器（`.adl-x`），去掉首点得到类名。
+      const cls = match[1].slice(1);
+      if (!cls) {
+        continue;
+      }
       if (!byClass.has(cls)) {
         byClass.set(cls, new Set());
       }
