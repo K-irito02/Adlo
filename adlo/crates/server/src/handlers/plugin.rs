@@ -391,13 +391,14 @@ const MAX_CONTENT_SCRIPT_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 fn content_script_wire(
     id: &str,
     decision: ContentScriptDecision,
+    config: Option<&str>,
     budget: &mut usize,
 ) -> Result<serde_json::Value, AppError> {
     match decision {
         ContentScriptDecision::Inject(scripts) => {
             let mut evals = Vec::with_capacity(scripts.len());
             for script in &scripts {
-                let eval = wrap_for_eval(script);
+                let eval = wrap_for_eval(script, config);
                 *budget = budget.saturating_add(eval.len());
                 if *budget > MAX_CONTENT_SCRIPT_RESPONSE_BYTES {
                     return Err(AppError::InvalidInput(
@@ -446,7 +447,10 @@ pub async fn content_scripts(
         let mut budget = 0usize;
         let plugins: Vec<serde_json::Value> = decisions
             .into_iter()
-            .map(|(id, decision)| content_script_wire(&id, decision, &mut budget))
+            .map(|(id, decision)| {
+                let config = registry.config_of(&id).ok().flatten();
+                content_script_wire(&id, decision, config.as_deref(), &mut budget)
+            })
             .collect::<Result<_, _>>()?;
         Ok(serde_json::json!({ "url": parsed.url, "plugins": plugins }))
     })
@@ -472,6 +476,7 @@ mod tests {
         let error = content_script_wire(
             "dev.example.demo",
             ContentScriptDecision::Inject(vec![script]),
+            None,
             &mut budget,
         )
         .expect_err("超过总预算必须拒绝");

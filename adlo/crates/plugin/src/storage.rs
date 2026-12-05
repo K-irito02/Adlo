@@ -24,6 +24,9 @@ const KEY_MAX_BYTES: usize = 256;
 const SQL_USED_BYTES: &str = "SELECT COALESCE(SUM(LENGTH(CAST(value AS BLOB))), 0) \
                               FROM plugin_storage WHERE plugin_id = ?1 AND key <> ?2";
 
+/// 宿主保留配置键：插件写入它，宿主在注入时读出并注入为 `window.__adlPluginConfig`。
+pub(crate) const RESERVED_CONFIG_KEY: &str = "__adl.config";
+
 impl PluginRegistry {
     /// 读取插件自己的一个键；不存在时返回 `None`。
     ///
@@ -126,6 +129,25 @@ impl PluginRegistry {
     /// 该插件当前生效的配额（KB）：清单声明优先，否则宿主默认值。
     fn storage_quota_kb(&self, id: &str) -> Result<u32, AppError> {
         Ok(quota_of(&self.manifest_of(id)?).unwrap_or(DEFAULT_QUOTA_KB))
+    }
+
+    /// 读取宿主保留配置键 `__adl.config`。
+    ///
+    /// 未授权 `plugin.storage` 或键不存在都返回 `None`（不是错误）：插件可以只声明
+    /// `browser.contentScript` 而不用存储，注入时不应因此失败。
+    pub fn config_of(&self, id: &str) -> Result<Option<String>, AppError> {
+        let plugin = self.get(id)?;
+        if !plugin.grants.contains(&CapabilityId::Storage) {
+            return Ok(None);
+        }
+        let conn = self.connection()?;
+        conn.query_row(
+            "SELECT value FROM plugin_storage WHERE plugin_id = ?1 AND key = ?2",
+            rusqlite::params![id, RESERVED_CONFIG_KEY],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| AppError::Storage(format!("读取插件 {id} 的配置失败：{error}")))
     }
 }
 

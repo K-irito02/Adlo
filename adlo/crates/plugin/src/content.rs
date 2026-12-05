@@ -318,8 +318,9 @@ pub fn is_injectable_url(page_url: &str) -> bool {
 /// `DOMContentLoaded`（页面仍在解析时）再跑，避免脚本拿到半成品 DOM。
 /// 注入的代码在页面主世界执行、与页面脚本同权——这是内容脚本的固有语义，宿主不
 /// 额外传任何上下文对象，插件要跨到宿主只能走消息总线。
-pub fn wrap_for_eval(script: &ContentScript) -> String {
+pub fn wrap_for_eval(script: &ContentScript, config: Option<&str>) -> String {
     let plugin_id = serde_json::to_string(&script.plugin_id).unwrap_or_else(|_| "\"\"".to_string());
+    let config_json = config.unwrap_or("null");
     let css = script
         .css
         .as_ref()
@@ -335,6 +336,7 @@ pub fn wrap_for_eval(script: &ContentScript) -> String {
     var marks = window.__adlPluginInjected || (window.__adlPluginInjected = {{}});
     if (marks[key]) {{ return; }}
     marks[key] = true;
+    window.__adlPluginConfig = {config_json};
     var css = {css};
     if (css) {{
       var style = document.createElement('style');
@@ -360,6 +362,38 @@ pub fn wrap_for_eval(script: &ContentScript) -> String {
   }}
 }})();"#,
         js = script.js
+    )
+}
+
+/// 配置推送脚本：可重复执行，不参与注入去重。
+///
+/// 页面已在运行时改配置 / 激活宿主都走它；它不写 `__adlPluginInjected`，因此
+/// 与「同一文档每插件只注入一次」不冲突。
+pub fn config_eval(plugin_id: &str, config_json: &str) -> String {
+    let key = serde_json::to_string(plugin_id).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        r#"(function(){{ try {{
+  window.__adlPluginConfig = {config_json};
+  var cfg = window.__adlPluginConfig;
+  window.dispatchEvent(new CustomEvent('adl:plugin-config', {{ detail: {{ pluginId: {key}, config: cfg }} }}));
+}} catch (e) {{ console.error('[adlo-plugin] config push failed', e); }} }})();"#
+    )
+}
+
+/// 取消激活脚本：请插件自行还原，再清注入标记并派发停用事件。
+///
+/// 标记必须清：否则用户再次点激活时会被页面内的去重逻辑挡掉，表现为「点了没反应」。
+pub fn restore_script(plugin_id: &str) -> String {
+    let key = serde_json::to_string(plugin_id).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        r#"(function(){{ try {{
+  var key = {key};
+  try {{ if (typeof window.__adlPluginRestore === 'function') {{ window.__adlPluginRestore(); }} }} catch (e) {{
+    console.error('[adlo-plugin] restore hook failed', e);
+  }}
+  if (window.__adlPluginInjected) {{ delete window.__adlPluginInjected[key]; }}
+  window.dispatchEvent(new CustomEvent('adl:plugin-deactivate', {{ detail: {{ pluginId: key }} }}));
+}} catch (e) {{ console.error('[adlo-plugin] restore failed', e); }} }})();"#
     )
 }
 
@@ -454,7 +488,7 @@ mod tests {
             css: Some("body{background:\"red\"}".to_string()),
         };
 
-        let wrapped = wrap_for_eval(&script);
+        let wrapped = wrap_for_eval(&script, None);
 
         assert!(wrapped.contains("createElement('style')"), "{wrapped}");
         assert!(wrapped.contains(&script.js));
@@ -474,10 +508,61 @@ mod tests {
             css: None,
         };
 
-        let wrapped = wrap_for_eval(&script);
+        let wrapped = wrap_for_eval(&script, None);
 
         assert!(wrapped.contains("// trailing comment\n"), "插件代码后必须有换行");
         assert!(wrapped.trim_end().ends_with("})();"));
+    }
+
+    #[test]
+    fn wrapping_embeds_config_before_the_plugin_code() {
+        let script = ContentScript {
+            plugin_id: "dev.example.demo".to_string(),
+            matches: vec!["*://*/*".to_string()],
+            js: "window.__seen = window.__adlPluginConfig;".to_string(),
+            css: None,
+        };
+
+        let wrapped = wrap_for_eval(&script, Some(r#"{"targetLang":"ja"}"#));
+
+        assert!(
+            wrapped.contains(r#"window.__adlPluginConfig = {"targetLang":"ja"};"#),
+            "{wrapped}"
+        );
+        // 配置必须写在插件代码之前，插件一进来就能读到
+        assert!(wrapped.find("__adlPluginConfig =").unwrap() < wrapped.find("__seen = ").unwrap());
+    }
+
+    #[test]
+    fn wrapping_embeds_null_config_when_absent() {
+        let script = ContentScript {
+            plugin_id: "dev.example.demo".to_string(),
+            matches: vec!["*://*/*".to_string()],
+            js: "void 0;".to_string(),
+            css: None,
+        };
+
+        let wrapped = wrap_for_eval(&script, None);
+
+        assert!(wrapped.contains("window.__adlPluginConfig = null;"), "{wrapped}");
+    }
+
+    #[test]
+    fn config_eval_is_repeatable_and_does_not_mark_injected() {
+        let eval = config_eval("dev.example.demo", r#"{"targetLang":"ja"}"#);
+
+        assert!(eval.contains(r#"window.__adlPluginConfig = {"targetLang":"ja"};"#), "{eval}");
+        assert!(eval.contains("adl:plugin-config"), "必须派发配置变更事件");
+        assert!(!eval.contains("__adlPluginInjected"), "配置推送不得写入注入去重标记");
+    }
+
+    #[test]
+    fn restore_script_clears_the_injected_mark_and_calls_the_hook() {
+        let eval = restore_script("dev.example.demo");
+
+        assert!(eval.contains("__adlPluginRestore"), "必须调用插件自己的还原函数");
+        assert!(eval.contains("__adlPluginInjected"), "必须清除注入标记，否则无法再次激活");
+        assert!(eval.contains("adl:plugin-deactivate"), "必须派发停用事件兜底");
     }
 }
 
@@ -489,13 +574,15 @@ mod registry_tests {
     use crate::domain::CapabilityId;
     use crate::test_support::{Fixture, INSTALLED_AT, fixture_multi, manifest_body};
 
-    /// 声明 `panel.ui` + 给定的 contentScript 条目。
+    /// 声明 `panel.ui` + `plugin.storage` + 给定的 contentScript 条目。
+    ///
+    /// `plugin.storage` 只声明、不自动授权：配置读取用例需要它，默认 `ready()` 不授予。
     fn fixture(entries: &str) -> Fixture {
         let manifest = manifest_body(
             "dev.example.demo",
             "1.0.0",
             "browser",
-            &format!(r#"{{ "id": "panel.ui" }}{entries}"#),
+            &format!(r#"{{ "id": "panel.ui" }}, {{ "id": "plugin.storage" }}{entries}"#),
             "",
         );
         let fixture = fixture_multi(&[("demo", &manifest)]);
@@ -684,5 +771,50 @@ mod registry_tests {
         assert!(decisions[0].1.is_injected(), "a 命中并已授权");
         assert_eq!(decisions[0].1.skip_reason(), None);
         assert_eq!(decisions[1].1.skip_reason(), Some("NOT_ENABLED"));
+    }
+
+    #[test]
+    fn config_of_returns_none_without_storage_grant() {
+        let fixture = fixture(&script_caps(r#"["https://example.com/*"]"#));
+        let registry = fixture.open();
+        ready(&registry, &fixture.dir("demo"));
+        // ready() 只授予了 PanelUi + ContentScript，没有 Storage
+        assert_eq!(registry.config_of("dev.example.demo").unwrap(), None);
+    }
+
+    #[test]
+    fn config_of_reads_the_reserved_key() {
+        let fixture = fixture(&script_caps(r#"["https://example.com/*"]"#));
+        let registry = fixture.open();
+        registry.install_from_dir(&fixture.dir("demo"), INSTALLED_AT).unwrap();
+        registry
+            .record_consent(
+                "dev.example.demo",
+                &[CapabilityId::PanelUi, CapabilityId::ContentScript, CapabilityId::Storage],
+            )
+            .unwrap();
+        registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
+        registry
+            .storage_set(
+                "dev.example.demo",
+                "__adl.config",
+                r#"{"targetLang":"zh-Hans"}"#,
+                INSTALLED_AT,
+            )
+            .unwrap();
+
+        assert_eq!(
+            registry.config_of("dev.example.demo").unwrap().as_deref(),
+            Some(r#"{"targetLang":"zh-Hans"}"#)
+        );
+    }
+
+    #[test]
+    fn config_of_returns_none_when_key_absent() {
+        let fixture = fixture(&script_caps(r#"["https://example.com/*"]"#));
+        let registry = fixture.open();
+        registry.install_from_dir(&fixture.dir("demo"), INSTALLED_AT).unwrap();
+        registry.record_consent("dev.example.demo", &[CapabilityId::Storage]).unwrap();
+        assert_eq!(registry.config_of("dev.example.demo").unwrap(), None);
     }
 }
