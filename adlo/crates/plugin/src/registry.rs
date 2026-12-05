@@ -397,12 +397,28 @@ impl PluginRegistry {
         }
         let restored = self.register_builtin(&manifest, id, source_dir, installed_at)?;
 
-        let conn = self.connection()?;
-        conn.execute(
-            "DELETE FROM builtin_plugins WHERE plugin_id = ?1",
-            params![restored.id.as_str()],
-        )
-        .map_err(|error| AppError::Storage(format!("清除内置插件墓碑失败：{error}")))?;
+        // 登记已提交，插件此刻就可用：清墓碑只是收尾。这里失败若上抛 `Err`，界面会
+        // 以为恢复没成功，却留下「已登记 + 仍有墓碑」的状态，后续 `ensure_builtin`
+        // 反而会跳过它；因此只告警，仍按成功返回。
+        match self.connection() {
+            Ok(conn) => {
+                if let Err(error) = conn.execute(
+                    "DELETE FROM builtin_plugins WHERE plugin_id = ?1",
+                    params![restored.id.as_str()],
+                ) {
+                    tracing::warn!(
+                        plugin = id,
+                        error = %error,
+                        "清除内置插件墓碑失败，插件已恢复但墓碑仍在"
+                    );
+                }
+            },
+            Err(error) => tracing::warn!(
+                plugin = id,
+                error = %error,
+                "清除内置插件墓碑失败（获取连接出错），插件已恢复但墓碑仍在"
+            ),
+        }
         Ok(restored)
     }
 
@@ -413,6 +429,10 @@ impl PluginRegistry {
     /// `builtin` / `status` / `consented` 一旦写入就归用户所有，宿主不能因为启动
     /// 时看到同名同版本、就悄悄接管用户自己导入的插件，或因一次崩溃把它拉回
     /// 用户已经关掉的状态。
+    ///
+    /// 同版本早退有意不校验副本是否存在：目的是保住用户数据，副本缺失由
+    /// `set_status` 与面板暴露，不在启动期报错；也有意不把同版本的普通行提升为
+    /// 内置，避免接管用户自行导入的插件。
     fn register_builtin(
         &self,
         manifest: &Manifest,
@@ -420,23 +440,51 @@ impl PluginRegistry {
         source_dir: &Path,
         installed_at: &str,
     ) -> Result<InstalledPlugin, AppError> {
-        match self.get(id) {
+        // 升级前先记住用户的选择：`install_from_dir` 会把行重置为
+        // `disabled + 未同意`，直接按出厂默认处理等于每次升级都强行重新启用。
+        let previous = match self.get(id) {
             Ok(existing) => {
                 if existing.version == manifest.version {
                     return Ok(existing);
                 }
+                Some(existing)
             },
-            // 未登记，继续安装；其余错误（如数据库读失败）必须上抛，不能当成
-            // 「未安装」直接覆盖一个可能存在的登记项。
-            Err(AppError::NotFound(_)) => {},
-            Err(error) => return Err(error),
-        }
+            Err(AppError::NotFound(_)) => None,
+            // 读登记失败不阻断启动：按出厂默认继续登记，并留下可排查的告警。
+            Err(error) => {
+                tracing::warn!(
+                    plugin = id,
+                    error = %error,
+                    "读取内置插件既有登记失败，按出厂默认继续登记"
+                );
+                None
+            },
+        };
 
         let installed = self.install_from_dir(source_dir, installed_at)?;
         let grants: Vec<CapabilityId> = installed.capabilities.clone();
-        // 顺序不可颠倒：`set_status(Enabled)` 要求已同意且副本存在。
-        self.record_consent(id, &grants)?;
-        self.set_status(id, PluginStatus::Enabled)?;
+        match previous {
+            // 首次登记：出厂即同意全部声明能力并启用。
+            None => {
+                // 顺序不可颠倒：`set_status(Enabled)` 要求已同意且副本存在。
+                self.record_consent(id, &grants)?;
+                self.set_status(id, PluginStatus::Enabled)?;
+            },
+            // 已有登记：恢复用户原来的生命周期选择。`install_from_dir` 已把行重置为
+            // `disabled`，用户停用的不需要再同意一次；`enabled` / `stopped` 因版本
+            // 变化必须重新同意（授权不自动继承），但状态仍归用户。
+            // 用户自己导入的普通行（`builtin == false`）不在这里接管：保持
+            // `install_from_dir` 落下的 `disabled`，仍需走普通确认流程。
+            Some(previous) => {
+                if previous.builtin
+                    && previous.consented
+                    && previous.status != PluginStatus::Disabled
+                {
+                    self.record_consent(id, &grants)?;
+                    self.set_status(id, previous.status)?;
+                }
+            },
+        }
         // `upsert` 有意不写 `builtin`（普通升级不得误标），内置标记单独补。
         self.mark_builtin(id)?;
         self.get(id)
@@ -752,6 +800,11 @@ mod tests {
             capabilities_for(domain),
             extra,
         )
+    }
+
+    fn tombstone_row_count(registry: &PluginRegistry) -> i64 {
+        let conn = registry.connection().unwrap();
+        conn.query_row("SELECT COUNT(*) FROM builtin_plugins", [], |row| row.get(0)).unwrap()
     }
 
     #[test]
@@ -1163,6 +1216,9 @@ mod tests {
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
         registry.uninstall("dev.example.demo").unwrap();
 
+        // 这里只断言正常路径：清墓碑失败无法在不破坏数据库的前提下构造，而它按设计
+        // 只记 `tracing::warn!` 仍返回 `Ok` —— 登记已提交、插件已可用，把收尾失败
+        // 报成错误会让界面误判「没恢复」，并留下 ensure_builtin 会跳过的中间态。
         let restored =
             registry.restore_builtin("dev.example.demo", &fixture.source, INSTALLED_AT).unwrap();
 
@@ -1238,11 +1294,15 @@ mod tests {
     fn uninstalling_an_unknown_plugin_leaves_no_tombstone() {
         let fixture = make_fixture("1.0.0", "browser", "");
         let registry = fixture.open();
+        let before = tombstone_row_count(&registry);
 
         let error = registry.uninstall("dev.example.demo").expect_err("未登记插件不能卸载");
 
         assert!(matches!(error, AppError::NotFound(_)), "{error}");
         assert!(!registry.builtin_dismissed("dev.example.demo").unwrap());
+        // 未知 id 本来就没有行，只看 `builtin_dismissed` 无法证伪早退路径；
+        // 本用例改为比较墓碑行数，覆盖 `deleted == 0` 不提交事务这一行为。
+        assert_eq!(tombstone_row_count(&registry), before, "未登记插件的卸载不得提交任何墓碑");
     }
 
     /// 卸载内置插件必须留下墓碑，且事务提交后副本与登记项都已消失。
@@ -1280,6 +1340,39 @@ mod tests {
             "2.0.0",
             "升级必须替换副本"
         );
+    }
+
+    /// 应用更新不得把用户停用的内置插件重新启用（升级后状态归用户所有）。
+    #[test]
+    fn upgrade_keeps_a_user_disabled_builtin_disabled() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
+        registry.set_status("dev.example.demo", PluginStatus::Disabled).unwrap();
+
+        let upgraded = make_fixture("2.0.0", "browser", "");
+        let plugin = registry.ensure_builtin(&upgraded.source, INSTALLED_AT).unwrap().unwrap();
+
+        assert_eq!(plugin.version.to_string(), "2.0.0");
+        assert!(plugin.builtin);
+        assert_eq!(plugin.status, PluginStatus::Disabled, "升级不得复活用户停用的内置插件");
+    }
+
+    /// 用户把内置插件停在「已停止」时，升级后仍应停在 stopped（而不是 enabled）。
+    #[test]
+    fn upgrade_keeps_a_user_stopped_builtin_stopped() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
+        registry.set_status("dev.example.demo", PluginStatus::Stopped).unwrap();
+
+        let upgraded = make_fixture("2.0.0", "browser", "");
+        let plugin = registry.ensure_builtin(&upgraded.source, INSTALLED_AT).unwrap().unwrap();
+
+        assert_eq!(plugin.version.to_string(), "2.0.0");
+        assert!(plugin.builtin);
+        assert!(plugin.consented, "版本变化仍要重新同意");
+        assert_eq!(plugin.status, PluginStatus::Stopped, "升级不得把 stopped 变成 enabled");
     }
 
     /// 重启不得改写用户对内置插件做的生命周期选择（三态语义：disabled/stopped 归用户）。
