@@ -26,6 +26,17 @@ export const pluginsEn = {
     'Deletes every private storage key of this plugin. The plugin stays and starts from empty storage next time. This cannot be undone.',
   pluginLifecycleActions: 'Lifecycle actions',
   pluginDetailStatus: 'Current status: {status}',
+  pluginToolbarSection: 'Browser toolbar',
+  pluginToolbarShowInCenter: 'Show in the center browser toolbar',
+  pluginToolbarShowInPanel: 'Show in the right browser panel toolbar',
+  pluginToolbarHint:
+    'Once enabled, click the icon in the browser tab toolbar to activate it for the current page',
+  pluginBuiltinBadge: 'Built-in plugin · factory granted',
+  pluginBuiltinRestore: 'Restore',
+  pluginBuiltinUninstalled: 'Uninstalled (built-in plugin)',
+  pluginBuiltinRestoreTitle: 'Restore built-in plugin',
+  pluginBuiltinRestoreMessage:
+    'Re-registers the plugin and returns it to factory state (granted, enabled, hidden from the toolbar by default).',
   pluginUninstallConfirmTitle: 'Confirm uninstall',
   pluginUninstallConfirmMessage:
     'Removes the registry entry, grants, host copy and private storage of this plugin. The user source folder is kept. This cannot be undone.',

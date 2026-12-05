@@ -37,6 +37,8 @@ interface BridgeCalls {
   revealInFileManager: ReturnType<typeof vi.fn>;
   openExternal: ReturnType<typeof vi.fn>;
   localSpecDoc: ReturnType<typeof vi.fn>;
+  listBuiltin: ReturnType<typeof vi.fn>;
+  restore: ReturnType<typeof vi.fn>;
 }
 
 /**
@@ -62,6 +64,8 @@ function stubBridge(
       ok: true as const,
       data: 'C:/data/docs/plugin-spec/SPEC.md',
     })),
+    listBuiltin: vi.fn(async () => ({ ok: true, data: [] })),
+    restore: vi.fn(async () => ({ ok: true, data: plugins[0] })),
   };
   (window as unknown as { digitalLife: unknown }).digitalLife = {
     plugin: {
@@ -79,6 +83,8 @@ function stubBridge(
       capabilityUnsupportedReason: vi.fn((id: string) => unsupported[id] ?? null),
       panelUrl: vi.fn((id: string, entry: string) => `plugin://${id}/${entry}`),
       localSpecDoc: calls.localSpecDoc,
+      listBuiltin: calls.listBuiltin,
+      restore: calls.restore,
     },
     workspace: {
       pickDirectory: vi.fn(async () => ({ ok: true, data: importedPath })),
@@ -102,6 +108,8 @@ afterEach(() => {
   useAppStore.setState({
     plugins: [],
     pluginsLoading: false,
+    pluginToolbarVisible: {},
+    pluginBuiltins: [],
     isTauri: true,
     pluginsNavigatorMode: 'tree',
     pluginCategories: [],
@@ -762,6 +770,66 @@ describe('PluginsPanel', () => {
       await waitFor(() =>
         expect(calls.setStatus).toHaveBeenCalledWith('dev.example.demo', 'enabled'),
       );
+    });
+  });
+
+  describe('browser toolbar section', () => {
+    it('toggles one host without touching the other', async () => {
+      const calls = stubBridge([pluginFixture({ status: 'enabled', consented: true })]);
+      renderPanel();
+
+      await waitFor(() => expect(calls.list).toHaveBeenCalled());
+      // 列表行的可访问名含分类 / 状态 / 授权后缀，复用既有用例的正则写法。
+      fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+
+      fireEvent.click(screen.getByRole('switch', { name: /中间区/ })); // glossary-allow: 用户指定文案
+
+      const afterCenter = useAppStore.getState().pluginToolbarVisible[pluginFixture().id];
+      expect(afterCenter.center).toBe(true);
+      expect(afterCenter.panel).toBe(false);
+
+      // 第二台宿主单独切换：只改 panel，不能反过来动 center。
+      fireEvent.click(screen.getByRole('switch', { name: /右侧浏览器面板/ }));
+
+      const afterPanel = useAppStore.getState().pluginToolbarVisible[pluginFixture().id];
+      expect(afterPanel.center).toBe(true);
+      expect(afterPanel.panel).toBe(true);
+    });
+
+    it('does not show any activation control inside the panel', async () => {
+      stubBridge([pluginFixture({ status: 'enabled', consented: true })]);
+      renderPanel();
+      await waitFor(() => expect(screen.getByText('演示插件')).toBeInTheDocument());
+
+      expect(screen.queryByText(/已激活/)).toBeNull();
+      expect(screen.queryByText(/未激活/)).toBeNull();
+    });
+
+    it('offers restore for a dismissed builtin plugin', async () => {
+      const calls = stubBridge([]);
+      calls.listBuiltin.mockResolvedValue({
+        ok: true,
+        data: [
+          {
+            id: 'adlo.builtin.translate',
+            name: '翻译',
+            version: '0.1.0',
+            installed: false,
+            dismissed: true,
+          },
+        ],
+      });
+      renderPanel();
+
+      const restoreButton = await screen.findByRole('button', { name: /恢复/ });
+      expect(restoreButton).toBeInTheDocument();
+
+      // 二次确认后才真正调用桥接，且确认后清空待办。
+      fireEvent.click(restoreButton);
+      const dialog = await screen.findByRole('dialog', { name: '恢复内置插件' });
+      fireEvent.click(within(dialog).getByRole('button', { name: '恢复' }));
+
+      await waitFor(() => expect(calls.restore).toHaveBeenCalledWith('adlo.builtin.translate'));
     });
   });
 

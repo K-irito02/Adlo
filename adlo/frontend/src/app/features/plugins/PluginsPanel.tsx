@@ -25,7 +25,7 @@ import { TooltipSimple } from '@components/Tooltip';
 import { useTCopy } from '@i18n/useTCopy';
 import { useAppStore } from '@stores/slicedStore';
 import type { PluginsNavigatorMode } from '@stores/types';
-import type { CapabilityAvailability, PluginSummary } from '@shared/ipc/plugin';
+import type { CapabilityAvailability, PluginSurface, PluginSummary } from '@shared/ipc/plugin';
 import { capabilityAvailability } from '@shared/ipc/plugin';
 import { DEFAULT_PLUGIN_CATEGORY, type PluginCategory } from '@stores/slices/pluginCategorySlice';
 import {
@@ -81,6 +81,11 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const reconsentPlugin = useAppStore((s) => s.reconsentPlugin);
   const clearPluginData = useAppStore((s) => s.clearPluginData);
   const uninstallPlugin = useAppStore((s) => s.uninstallPlugin);
+  const pluginToolbarVisible = useAppStore((s) => s.pluginToolbarVisible);
+  const setPluginToolbarVisible = useAppStore((s) => s.setPluginToolbarVisible);
+  const pluginBuiltins = useAppStore((s) => s.pluginBuiltins);
+  const refreshBuiltinPlugins = useAppStore((s) => s.refreshBuiltinPlugins);
+  const restorePlugin = useAppStore((s) => s.restorePlugin);
   const isTauri = useAppStore((s) => s.isTauri);
   const navigatorCollapsed = useAppStore((s) => s.navigatorCollapsedByTool.plugins ?? false);
   const toggleNavigator = useAppStore((s) => s.toggleNavigator);
@@ -127,6 +132,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
     initialValue?: string;
   } | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [pendingRestore, setPendingRestore] = React.useState<string | null>(null);
   const [moreMenuPos, setMoreMenuPos] = React.useState<{ x: number; y: number } | null>(null);
   const moreButtonRef = React.useRef<HTMLButtonElement | null>(null);
 
@@ -153,6 +159,29 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   React.useEffect(() => {
     void refreshPlugins();
   }, [refreshPlugins]);
+
+  // 内置插件目录不在别处 bootstrap：面板挂载时拉一次，供「恢复」入口使用。
+  React.useEffect(() => {
+    void refreshBuiltinPlugins();
+  }, [refreshBuiltinPlugins]);
+
+  // 只列「装过又卸掉」的内置插件：仍在登记表里的不重复提供恢复入口。
+  const restorableBuiltins = pluginBuiltins.filter((entry) => entry.dismissed && !entry.installed);
+  const pendingRestoreEntry =
+    restorableBuiltins.find((entry) => entry.id === pendingRestore) ?? null;
+  const confirmRestore = React.useCallback(async () => {
+    const targetId = pendingRestore;
+    setPendingRestore(null);
+    if (!targetId) {
+      return;
+    }
+    setBusy(true);
+    const result = await restorePlugin(targetId);
+    if (!result.ok) {
+      setError(result.error.message);
+    }
+    setBusy(false);
+  }, [pendingRestore, restorePlugin]);
 
   const selected = plugins.find((plugin) => plugin.id === selectedId) ?? null;
   // 决策 J：只在插件 tab 激活、选中已启用/停止且声明了面板入口时挂载沙箱；
@@ -737,8 +766,31 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
               onStatusChange={(status) => requestStatus(selected, status)}
               onReconsent={() => runPluginAction(selected.id, 'reconsent')}
               onUninstall={() => runPluginAction(selected.id, 'uninstall')}
+              toolbarVisible={pluginToolbarVisible[selected.id] ?? { center: false, panel: false }}
+              onToolbarVisibleChange={(surface, visible) =>
+                setPluginToolbarVisible(selected.id, surface, visible)
+              }
               onToggleCapability={(capability) => handleToggleCapability(selected, capability)}
             />
+          ) : null}
+
+          {/* 恢复入口：内置插件被卸载后留下墓碑，这里提供显式「恢复」。 */}
+          {restorableBuiltins.length > 0 ? (
+            <section className="adl-plugin-detail" aria-label={t.pluginBuiltinRestoreTitle}>
+              <h4 className="adl-plugin-detail__summary-title">{t.pluginBuiltinUninstalled}</h4>
+              {restorableBuiltins.map((entry) => (
+                <div key={entry.id} className="adl-plugin-detail__toggle">
+                  <span>{entry.name}</span>
+                  <button
+                    type="button"
+                    className="adl-tool-context__iconbtn"
+                    onClick={() => setPendingRestore(entry.id)}
+                  >
+                    {t.pluginBuiltinRestore}
+                  </button>
+                </div>
+              ))}
+            </section>
           ) : null}
         </div>
       </div>
@@ -865,6 +917,23 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
         onConfirm={() => void confirmConsent()}
         onCancel={() => setConsent(null)}
       />
+
+      <ConfirmDialog
+        open={pendingRestore !== null}
+        title={t.pluginBuiltinRestoreTitle}
+        message={t.pluginBuiltinRestoreMessage}
+        details={
+          pendingRestoreEntry ? (
+            <div style={{ fontWeight: 600 }}>{pendingRestoreEntry.name}</div>
+          ) : undefined
+        }
+        confirmLabel={t.pluginBuiltinRestore}
+        cancelLabel={t.cancel}
+        busy={busy}
+        tone="primary"
+        onConfirm={() => void confirmRestore()}
+        onCancel={() => setPendingRestore(null)}
+      />
     </div>
   );
 }
@@ -904,19 +973,23 @@ function PluginDetail({
   busy,
   categories,
   categoryByPlugin,
+  toolbarVisible,
   onStatusChange,
   onReconsent,
   onUninstall,
   onToggleCapability,
+  onToolbarVisibleChange,
 }: {
   plugin: PluginSummary;
   busy: boolean;
   categories: PluginCategory[];
   categoryByPlugin: Record<string, string>;
+  toolbarVisible: { center: boolean; panel: boolean };
   onStatusChange: (status: PluginSummary['status']) => void;
   onReconsent: () => void;
   onUninstall: () => void;
   onToggleCapability: (capability: string) => void;
+  onToolbarVisibleChange: (surface: PluginSurface, visible: boolean) => void;
 }) {
   const { t } = useTCopy();
   const availability = capabilityAvailability(
@@ -948,6 +1021,9 @@ function PluginDetail({
           <span className={`adl-plugin-detail__badge ${statusTone}`}>{statusLabel}</span>
           <span className="adl-plugin-detail__badge">{pluginDomainLabel(plugin.domain, t)}</span>
           <span className="adl-plugin-detail__badge">v{plugin.version}</span>
+          {plugin.builtin ? (
+            <span className="adl-plugin-detail__badge">{t.pluginBuiltinBadge}</span>
+          ) : null}
         </div>
       </div>
       {/* 四项操作与右键菜单同源：当前状态对应按钮高亮（aria-pressed），执行后两处状态同步。 */}
@@ -999,6 +1075,30 @@ function PluginDetail({
           onClick={onReconsent}
         />
       </div>
+
+      {/* 工具栏归属：只决定「显示在哪个宿主的工具栏」，激活仍按标签页在工具栏里切换。 */}
+      <section className="adl-plugin-detail__toolbar" aria-label={t.pluginToolbarSection}>
+        <h4 className="adl-plugin-detail__summary-title">{t.pluginToolbarSection}</h4>
+        <label className="adl-plugin-detail__toggle">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={toolbarVisible.center}
+            onChange={(event) => onToolbarVisibleChange('center', event.target.checked)}
+          />
+          {t.pluginToolbarShowInCenter}
+        </label>
+        <label className="adl-plugin-detail__toggle">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={toolbarVisible.panel}
+            onChange={(event) => onToolbarVisibleChange('panel', event.target.checked)}
+          />
+          {t.pluginToolbarShowInPanel}
+        </label>
+        <p className="adl-plugin-detail__muted">{t.pluginToolbarHint}</p>
+      </section>
 
       {/* 摘要卡片：原左侧下「选中插件 · 摘要」的全部信息（票 17）。 */}
       <section className="adl-plugin-detail__summary" aria-label={t.pluginSummaryTitle}>

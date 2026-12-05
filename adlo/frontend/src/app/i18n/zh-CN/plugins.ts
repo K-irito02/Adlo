@@ -25,6 +25,16 @@ export const pluginsZh = {
     '将删除该插件的全部私有存储键，插件保留、下次启用从空存储开始。此操作不可撤销。',
   pluginLifecycleActions: '生命周期操作',
   pluginDetailStatus: '当前状态：{status}',
+  pluginToolbarSection: '浏览器工具栏',
+  pluginToolbarShowInCenter: '显示在中间区浏览器工具栏', // glossary-allow: 用户指定文案
+  pluginToolbarShowInPanel: '显示在右侧浏览器面板工具栏',
+  pluginToolbarHint: '启用后，点浏览器标签页工具栏上的图标即可对当前网页启用',
+  pluginBuiltinBadge: '内置插件 · 出厂授权',
+  pluginBuiltinRestore: '恢复',
+  pluginBuiltinUninstalled: '已卸载（内置插件）',
+  pluginBuiltinRestoreTitle: '恢复内置插件',
+  pluginBuiltinRestoreMessage:
+    '将重新登记该插件并回到出厂状态（已授权、已启用、工具栏默认不显示）。',
   pluginUninstallConfirmTitle: '确认卸载',
   pluginUninstallConfirmMessage:
     '将删除该插件的登记项、授权记录、宿主副本与私有存储。用户源目录不会被删除，此操作不可撤销。',
