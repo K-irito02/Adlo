@@ -888,3 +888,78 @@ async fn uninstall_rejects_a_malformed_body() {
 
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
+
+/// 内置插件播种：沿用生产入口的同一个函数，避免测试与生产走两条路径。
+fn seed_builtins(state: &adl_server::ServerState) {
+    let registry = state.plugins.clone().expect("插件登记表必须可用");
+    adl_server::builtin_plugins::seed(&registry, &state.storage.paths().root);
+}
+
+#[tokio::test]
+async fn builtin_endpoint_lists_embedded_plugins_with_state() {
+    let state = state().await;
+    seed_builtins(&state);
+
+    let (status, body) = send(state, Method::GET, "/plugin/builtin", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let entries = body["data"].as_array().expect("data 必须是数组");
+    let translate = entries
+        .iter()
+        .find(|e| e["id"] == "adlo.builtin.translate")
+        .expect("内置翻译插件必须出现在目录里");
+    assert_eq!(translate["installed"].as_bool(), Some(true), "seed 后应已登记");
+    assert_eq!(translate["dismissed"].as_bool(), Some(false));
+}
+
+#[tokio::test]
+async fn seed_registers_builtin_as_consented_and_enabled() {
+    let state = state().await;
+    seed_builtins(&state);
+
+    let (_, list) = send(state, Method::GET, "/plugin/list", None).await;
+    let translate = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "adlo.builtin.translate")
+        .expect("内置插件必须已登记");
+    assert_eq!(translate["builtin"].as_bool(), Some(true));
+    assert_eq!(translate["consented"].as_bool(), Some(true), "出厂即视为已同意");
+    assert_eq!(translate["status"].as_str(), Some("enabled"));
+}
+
+#[tokio::test]
+async fn restore_endpoint_reinstates_a_dismissed_builtin() {
+    let state = state().await;
+    seed_builtins(&state);
+
+    let (status, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/uninstall",
+        Some(json!({ "id": "adlo.builtin.translate" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (_, listed) = send(state.clone(), Method::GET, "/plugin/builtin", None).await;
+    let translate = listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == "adlo.builtin.translate")
+        .unwrap();
+    assert_eq!(translate["dismissed"].as_bool(), Some(true), "卸载后必须留下墓碑");
+
+    let (status, restored) = send(
+        state,
+        Method::POST,
+        "/plugin/restore",
+        Some(json!({ "id": "adlo.builtin.translate" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{restored}");
+    assert_eq!(restored["data"]["builtin"].as_bool(), Some(true));
+    assert_eq!(restored["data"]["status"].as_str(), Some("enabled"));
+}

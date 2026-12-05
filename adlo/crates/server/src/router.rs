@@ -53,6 +53,8 @@ pub fn app_router(_state: ServerState) -> Router<ServerState> {
         .route("/plugin/storage/delete", post(handlers::plugin::storage_delete))
         .route("/plugin/storage/clear", post(handlers::plugin::storage_clear))
         .route("/plugin/content-scripts", post(handlers::plugin::content_scripts))
+        .route("/plugin/builtin", get(handlers::plugin::list_builtin))
+        .route("/plugin/restore", post(handlers::plugin::restore))
         // App / preferences domain (browser-mode mirror of the shell app commands)
         .route("/app/info", get(handlers::app::get_info))
         .route("/app/preferences", post(handlers::app::update_preferences))

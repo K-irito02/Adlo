@@ -61,6 +61,12 @@ async fn main() {
         },
     };
 
+    // 生产入口在初始化成功后播种内置插件；测试按需显式调用同一个函数，
+    // 避免 `init_server_state` 自带副作用（`list_is_empty_on_a_fresh_data_root` 等）。
+    if let Some(registry) = state.plugins.clone() {
+        adl_server::builtin_plugins::seed(&registry, &state.storage.paths().root);
+    }
+
     if print_env {
         let root = state.storage.paths().root.clone();
         let dirs = adl_env::path_env::path_dirs(&root).unwrap_or_default();

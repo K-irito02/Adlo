@@ -463,7 +463,7 @@ impl PluginRegistry {
 
         let installed = self.install_from_dir(source_dir, installed_at)?;
         let grants: Vec<CapabilityId> = installed.capabilities.clone();
-        match previous {
+        match previous.as_ref() {
             // 首次登记：出厂即同意全部声明能力并启用。
             None => {
                 // 顺序不可颠倒：`set_status(Enabled)` 要求已同意且副本存在。
@@ -486,7 +486,15 @@ impl PluginRegistry {
             },
         }
         // `upsert` 有意不写 `builtin`（普通升级不得误标），内置标记单独补。
-        self.mark_builtin(id)?;
+        // 只可能标记两种情况：首次登记，或这一行本来就是内置（版本升级）。用户
+        // 自己导入的普通行即使占用了内置 id，也不得被启动期的登记悄悄接管。
+        let should_mark = match previous.as_ref() {
+            None => true,
+            Some(previous) => previous.builtin,
+        };
+        if should_mark {
+            self.mark_builtin(id)?;
+        }
         self.get(id)
     }
 
@@ -1288,8 +1296,10 @@ mod tests {
         assert!(!registry.builtin_dismissed("dev.example.demo").unwrap());
     }
 
-    /// 卸载未知插件走 `deleted == 0 → NotFound` 分支，事务不提交：不能留下墓碑，
-    /// 否则「恢复」区会凭空出现一个从未登记过的内置标识。
+    /// 卸载未知插件不得写入墓碑：否则「恢复」区会凭空出现一个从未登记过的内置标识。
+    ///
+    /// 未知 id 本来就没有行，所以这条用例证明的是「墓碑不是无条件写入」——
+    /// 写入路径必须由真实的内置行驱动，而不是任何一次卸载都补一条。
     #[test]
     fn uninstalling_an_unknown_plugin_leaves_no_tombstone() {
         let fixture = make_fixture("1.0.0", "browser", "");
@@ -1301,7 +1311,7 @@ mod tests {
         assert!(matches!(error, AppError::NotFound(_)), "{error}");
         assert!(!registry.builtin_dismissed("dev.example.demo").unwrap());
         // 未知 id 本来就没有行，只看 `builtin_dismissed` 无法证伪早退路径；
-        // 本用例改为比较墓碑行数，覆盖 `deleted == 0` 不提交事务这一行为。
+        // 本用例改为比较墓碑行数，覆盖「墓碑不是被无条件写入」这一行为。
         assert_eq!(tombstone_row_count(&registry), before, "未登记插件的卸载不得提交任何墓碑");
     }
 
@@ -1432,6 +1442,27 @@ mod tests {
         let plugin = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
         assert!(!plugin.builtin);
+    }
+
+    /// 用户自己导入的普通插件占用内置 id 时，启动期登记不得把它接管为内置。
+    ///
+    /// 版本不同会走升级分支（`install_from_dir` + 恢复生命周期），此时不能顺手
+    /// 补 `builtin = 1`：那一行的归属仍是用户，`ensure_builtin` 只该在首次登记或
+    /// 已内置行升级时置位。
+    #[test]
+    fn ensure_builtin_does_not_claim_a_plain_plugin_on_the_same_id() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        let plain = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
+        assert!(!plain.builtin);
+
+        let upgraded = make_fixture("2.0.0", "browser", "");
+        let plugin = registry.ensure_builtin(&upgraded.source, INSTALLED_AT).unwrap().unwrap();
+
+        assert_eq!(plugin.version.to_string(), "2.0.0");
+        assert!(!plugin.builtin, "用户自装插件不得被启动期登记接管为内置");
+        assert!(!plugin.consented, "普通行仍要走自己的同意流程");
+        assert_eq!(plugin.status, PluginStatus::Disabled);
     }
 
     #[test]

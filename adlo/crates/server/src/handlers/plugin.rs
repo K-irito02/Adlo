@@ -33,6 +33,8 @@ struct PluginSummary {
     origins: Vec<String>,
     panel_entry: Option<String>,
     icon: Option<String>,
+    /// 出厂内置插件标记：普通导入恒为 `false`，只有宿主注册内置插件时置位。
+    builtin: bool,
     /// 宿主副本目录（绝对路径）。界面「打开选中插件目录」消费它；
     /// 缺失时该动作会拿到 `undefined` 并静默失败。
     install_dir: String,
@@ -74,6 +76,7 @@ fn summarize(plugin: InstalledPlugin) -> PluginSummary {
         origins: plugin.origins,
         panel_entry: plugin.panel_entry,
         icon: plugin.icon,
+        builtin: plugin.builtin,
         install_dir: plugin.install_dir.to_string_lossy().into_owned(),
         installed_at: plugin.installed_at,
     }
@@ -244,6 +247,58 @@ pub async fn uninstall(
     })
     .await;
     ipc::to_response(result)
+}
+
+/// `GET /plugin/builtin`：内嵌内置插件目录 + 当前登记 / 墓碑状态。
+pub async fn list_builtin(State(state): State<ServerState>) -> impl IntoResponse {
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let entries: Vec<BuiltinEntry> = crate::builtin_plugins::BUILTIN_PLUGINS
+            .iter()
+            .map(|plugin| {
+                Ok(BuiltinEntry {
+                    id: plugin.id.to_string(),
+                    name: plugin.name.to_string(),
+                    version: plugin.version.to_string(),
+                    installed: registry.get(plugin.id).is_ok(),
+                    dismissed: registry.builtin_dismissed(plugin.id)?,
+                })
+            })
+            .collect::<Result<_, AppError>>()?;
+        Ok(serde_json::to_value(entries)?)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// `POST /plugin/restore`：恢复被卸载的内置插件。
+pub async fn restore(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let parsed: IdBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
+    };
+    let result = run_blocking(move || {
+        let registry = registry(&state)?;
+        let source = state.storage.paths().root.join("builtin-plugins").join(&parsed.id);
+        let installed_at = chrono::Utc::now().to_rfc3339();
+        let plugin = registry.restore_builtin(&parsed.id, &source, &installed_at)?;
+        Ok(serde_json::to_value(summarize(plugin))?)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BuiltinEntry {
+    id: String,
+    name: String,
+    version: String,
+    installed: bool,
+    dismissed: bool,
 }
 
 #[derive(Debug, serde::Deserialize)]
