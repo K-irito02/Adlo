@@ -186,4 +186,31 @@ describe('useBrowserSuspendScheduler whitelist (事项 4)', () => {
     expect(suspended).toContain('y');
     hook.unmount();
   });
+
+  it('挂起某标签时只丢弃它自己的插件激活条目', () => {
+    vi.useFakeTimers();
+    const removeFromPool = vi.fn(async (_tabId: string) => {});
+    // 两个标签都超期：挂起调度会销毁 y，但不得动 keep 的激活条目。
+    useAppStore.setState({
+      pluginTabActivation: { keep: ['p.a'], y: ['p.a'] },
+    });
+    seedHook(hookTabs(), 'w');
+    const hook = renderHook(() =>
+      useBrowserSuspendScheduler({
+        isVisible: true,
+        removeFromPool,
+        isTabInPool: () => true,
+      }),
+    );
+    // 先记录 y 的激活时间，再令其闲置超期；本用例覆盖 y 被挂起的情形。
+    useAppStore.setState({ browserActiveTabId: 'y' });
+    vi.advanceTimersByTime(20_000);
+    useAppStore.setState({ browserActiveTabId: '' });
+    vi.advanceTimersByTime(20_000);
+
+    expect(removeFromPool.mock.calls.map((call) => call[0])).toContain('y');
+    expect(useAppStore.getState().pluginTabActivation.y).toBeUndefined();
+    expect(useAppStore.getState().pluginTabActivation.keep).toEqual(['p.a']);
+    hook.unmount();
+  });
 });

@@ -38,7 +38,12 @@ import type {
 } from './slices/pluginCategorySlice';
 import type { PluginCategoryMove, PluginCategoryMoveError } from './slices/pluginCategoryOrder';
 import type { PluginCategoryDeleteError } from './slices/pluginCategoryDelete';
-import type { IpcResult as PluginIpcResult, PluginSummary } from '@shared/ipc/plugin';
+import type {
+  ActivationReport,
+  IpcResult as PluginIpcResult,
+  PluginSummary,
+  PluginSurface,
+} from '@shared/ipc/plugin';
 import type { ToastSlice } from './slices/toastSlice';
 import type { ErrorToastSlice } from './slices/errorToastSlice';
 import type { NotificationSlice } from './slices/notificationSlice';
@@ -406,6 +411,21 @@ interface PluginActions {
   selectPluginCategory: (categoryId: string | null) => void;
   addPluginCategory: (name: string) => PluginCategory;
   assignPluginToCategory: (pluginId: string, categoryId: string) => void;
+  /** 切换某宿主（中栏 / 右侧面板）的插件工具栏可见性（持久化）。 */
+  setPluginToolbarVisible: (pluginId: string, surface: PluginSurface, visible: boolean) => void;
+  /** 切换标签页对该插件的激活；桥接不支持时 captureError 后返回错误结果。 */
+  togglePluginTabActivation: (
+    pluginId: string,
+    tabId: string,
+  ) => Promise<PluginIpcResult<ActivationReport>>;
+  /** 从后端重读某标签页的激活列表（挂起恢复后对齐用）。 */
+  syncTabActivation: (tabId: string) => Promise<void>;
+  /** 标签被销毁/关闭时丢弃其激活条目。 */
+  pruneTabActivation: (tabId: string) => void;
+  /** 拉取内置插件目录（含已卸载的墓碑）。 */
+  refreshBuiltinPlugins: () => Promise<void>;
+  /** 恢复被卸载的内置插件并刷新列表。 */
+  restorePlugin: (id: string) => Promise<PluginIpcResult<PluginSummary>>;
 }
 
 interface UtilitiesActions {

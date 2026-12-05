@@ -425,6 +425,31 @@ function readAppUpdatePersisted(raw: unknown): AppUpdatePersistedState | undefin
 }
 
 /**
+ * 插件工具栏可见性：键 = 插件 id，值必须同时给出布尔 center / panel。
+ * 逐项校验——任一插件条目的 center/panel 不是布尔即整体拒绝（回退空表），
+ * 与其它 Record 校验器同口径，避免半截数据在渲染期才暴露。
+ */
+function readToolbarVisibility(
+  raw: unknown,
+): Record<string, { center: boolean; panel: boolean }> | undefined {
+  if (!isPlainRecord(raw)) {
+    return undefined;
+  }
+  const out: Record<string, { center: boolean; panel: boolean }> = {};
+  for (const [id, value] of Object.entries(raw)) {
+    if (!isPlainRecord(value)) {
+      return undefined;
+    }
+    const entry = value;
+    if (typeof entry.center !== 'boolean' || typeof entry.panel !== 'boolean') {
+      return undefined;
+    }
+    out[id] = { center: entry.center, panel: entry.panel };
+  }
+  return out;
+}
+
+/**
  * 中心登记表 —— 全局唯一事实来源。
  *
  * 规则：
@@ -614,6 +639,15 @@ export const registry = {
     fallback: new Set(),
     scope: 'global',
     read: readStringSet<PluginStatusFilter>(['enabled', 'stopped', 'disabled'] as const),
+  }),
+  // 插件工具栏开关（每宿主一行 center / panel）；缺省即两处都不显示。
+  'adl:plugins.toolbarVisible': defineEntry<Record<string, { center: boolean; panel: boolean }>>({
+    key: 'adl:plugins.toolbarVisible',
+    field: 'pluginToolbarVisible',
+    fallback: {},
+    scope: 'global',
+    // 逐项校验：任一插件条目的 center/panel 不是布尔即整体拒绝（回退空表）。
+    read: readToolbarVisibility,
   }),
   'adl:changes.navigatorMode': defineEntry<ChangesNavigatorMode>({
     key: 'adl:changes.navigatorMode',

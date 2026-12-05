@@ -118,6 +118,9 @@ export function useBrowserSuspendScheduler(opts: SchedulerOptions) {
       const suspendedThisTick = new Set<string>();
 
       const suspendTab = (tabId: string) => {
+        // 挂起会销毁 WebView，后端随之清掉该标签的插件激活表；
+        // 前端同步丢条目，避免恢复后显示一个实际不生效的「已激活」图标。
+        useAppStore.getState().pruneTabActivation(tabId);
         void removeFromPool(tabId).catch((e) =>
           console.warn('destroyTab failed, tab left in pool:', e),
         );

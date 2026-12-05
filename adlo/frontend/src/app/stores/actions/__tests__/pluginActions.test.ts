@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { createStore } from 'zustand';
+import { useAppStore } from '@stores/slicedStore';
 import { createPluginActions } from '../pluginActions';
 import type { PluginSummary } from '../../../../shared/ipc/plugin';
 
@@ -58,14 +59,85 @@ function makeStore() {
 }
 
 const uninstallMock = vi.fn();
+/** 工具栏可见性走完整 store（涉及持久化写盘通道），激活同步同理。 */
+const toggleActivationMock = vi.fn();
 
 beforeEach(() => {
   uninstallMock.mockReset();
-  Object.assign(window, { digitalLife: { plugin: { uninstall: uninstallMock } } });
+  toggleActivationMock.mockReset();
+  Object.assign(window, {
+    digitalLife: { plugin: { uninstall: uninstallMock, toggleActivation: toggleActivationMock } },
+  });
+  // 每个用例从干净状态开始：可见性与激活表都是可写字段。
+  useAppStore.setState({ pluginToolbarVisible: {}, pluginTabActivation: {} });
 });
 
 afterEach(() => {
   Reflect.deleteProperty(window, 'digitalLife');
+});
+
+describe('toolbar visibility', () => {
+  it('persists one host at a time without touching the other', () => {
+    useAppStore.getState().setPluginToolbarVisible('dev.example.demo', 'center', true);
+
+    const visible = useAppStore.getState().pluginToolbarVisible['dev.example.demo'];
+    expect(visible.center).toBe(true);
+    expect(visible.panel ?? false).toBe(false);
+  });
+});
+
+describe('tab activation', () => {
+  it('overwrites the tab list from the bridge report', async () => {
+    toggleActivationMock.mockResolvedValueOnce({
+      ok: true,
+      data: { tabId: 'tab-1', pluginId: 'p.a', active: true, plugins: ['p.a'] },
+    });
+
+    await useAppStore.getState().togglePluginTabActivation('p.a', 'tab-1');
+
+    expect(useAppStore.getState().pluginTabActivation['tab-1']).toEqual(['p.a']);
+  });
+
+  it('leaves other tabs untouched', async () => {
+    toggleActivationMock.mockResolvedValueOnce({
+      ok: true,
+      data: { tabId: 'tab-1', pluginId: 'p.a', active: true, plugins: ['p.a'] },
+    });
+    await useAppStore.getState().togglePluginTabActivation('p.a', 'tab-1');
+    toggleActivationMock.mockResolvedValueOnce({
+      ok: true,
+      data: { tabId: 'tab-2', pluginId: 'p.a', active: true, plugins: ['p.a'] },
+    });
+
+    await useAppStore.getState().togglePluginTabActivation('p.a', 'tab-2');
+
+    expect(useAppStore.getState().pluginTabActivation['tab-1']).toEqual(['p.a']);
+    expect(useAppStore.getState().pluginTabActivation['tab-2']).toEqual(['p.a']);
+  });
+
+  it('captures the error without throwing when the bridge is NOT_SUPPORTED (browser mode)', async () => {
+    useAppStore.setState({ errorToasts: [] });
+    toggleActivationMock.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'NOT_SUPPORTED', message: '浏览器模式不支持插件激活' },
+    });
+
+    const result = await useAppStore.getState().togglePluginTabActivation('p.a', 'tab-3');
+
+    expect(result.ok).toBe(false);
+    expect(useAppStore.getState().pluginTabActivation['tab-3']).toBeUndefined();
+    expect(useAppStore.getState().errorToasts.some((t) => t.scope === 'plugin')).toBe(true);
+  });
+
+  it('drops a closed tab entry', () => {
+    useAppStore.setState({ pluginTabActivation: { 'tab-9': ['p.a'], 'tab-10': ['p.b'] } });
+
+    useAppStore.getState().pruneTabActivation('tab-9');
+
+    expect(useAppStore.getState().pluginTabActivation['tab-9']).toBeUndefined();
+    // 其余标签的条目必须原样保留（否则挂起一个标签会连带清空别的标签）。
+    expect(useAppStore.getState().pluginTabActivation['tab-10']).toEqual(['p.b']);
+  });
 });
 
 describe('reconsentPlugin', () => {

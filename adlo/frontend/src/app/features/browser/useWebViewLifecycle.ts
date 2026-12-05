@@ -363,6 +363,14 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
             getInitialViewportSize?.(),
           );
 
+          // 新建/重建 WebView 后回读一次插件激活表：挂起销毁已在后端清空激活，
+          // 前端在这里与后端对齐，避免显示一个实际不生效的「已激活」图标。
+          // 失败静默忽略（对齐动作，不打扰用户）。
+          void useAppStore
+            .getState()
+            .syncTabActivation(currentTabId)
+            .catch(() => {});
+
           // 创建期间可能已切走，或该标签已被下载效果标记为下载标签（A+ 已把焦点
           // 切回来源页）。此时不要再激活/揭示，WebView 保持屏外直到终止态关闭。
           if (ac.signal.aborted || activeTabSnapshotRef.current?.id !== currentTabId) {

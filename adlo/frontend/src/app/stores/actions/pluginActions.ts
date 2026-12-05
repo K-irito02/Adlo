@@ -1,6 +1,6 @@
 import type { StoreState } from '../StoreState';
 import type { StoreApi } from 'zustand';
-import type { IpcResult, PluginSummary } from '@shared/ipc/plugin';
+import type { IpcResult, PluginSurface, PluginSummary, ActivationReport } from '@shared/ipc/plugin';
 import { createId } from '@adlo/kernel';
 import { persistField } from '../persisted/apply';
 import { persist } from '../persisted/persist';
@@ -369,6 +369,114 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
       }
       const nextByPlugin = { ...get().pluginCategoryByPlugin, [pluginId]: categoryId };
       set(persistField('adl:plugins.categoryByPlugin', nextByPlugin));
+    },
+
+    /**
+     * [setPluginToolbarVisible - 切换某宿主（中栏 / 右侧面板）的插件工具栏可见性]
+     * @reads pluginToolbarVisible
+     * @writes pluginToolbarVisible（持久化 adl:plugins.toolbarVisible）
+     */
+    setPluginToolbarVisible: (pluginId: string, surface: PluginSurface, visible: boolean) => {
+      // 缺省视作两个宿主都不显示；只覆盖被点的那一处，另一处保持原值。
+      const current = get().pluginToolbarVisible[pluginId] ?? { center: false, panel: false };
+      const next = {
+        ...get().pluginToolbarVisible,
+        [pluginId]: { ...current, [surface]: visible },
+      };
+      set(persistField('adl:plugins.toolbarVisible', next));
+    },
+
+    /**
+     * [togglePluginTabActivation - 切换某标签页对该插件的激活状态]
+     *
+     * 后端返回该标签页当前激活插件的全量列表，前端据此整表覆盖（不做增量），
+     * 避免两端各自加减导致漂移。浏览器模式桥接返回 NOT_SUPPORTED：
+     * 按本文件既定模式 captureError 后返回，不抛异常；面板据错误卡展示。
+     * @reads pluginTabActivation
+     * @writes pluginTabActivation[tabId]
+     * @see shared/ipc/plugin.ts → plugin.toggleActivation
+     */
+    togglePluginTabActivation: async (
+      pluginId: string,
+      tabId: string,
+    ): Promise<IpcResult<ActivationReport>> => {
+      const list = get().pluginTabActivation[tabId] ?? [];
+      const active = !list.includes(pluginId);
+      const result = await window.digitalLife.plugin.toggleActivation(pluginId, tabId, active);
+      if (!result.ok) {
+        captureError(get, result.error, SCOPE);
+        return result;
+      }
+      set({
+        pluginTabActivation: {
+          ...get().pluginTabActivation,
+          [tabId]: result.data.plugins,
+        },
+      });
+      return result;
+    },
+
+    /**
+     * [syncTabActivation - 从后端重读某标签页的激活列表]
+     *
+     * 挂起会销毁 WebView 并清掉后端激活表；标签恢复重建后必须回读一次，
+     * 否则前端仍显示"已激活"图标而实际没有生效的插件。
+     * 读失败静默忽略——这是对齐动作，不值得弹错误卡。
+     * @writes pluginTabActivation[tabId]
+     * @see shared/ipc/plugin.ts → plugin.activePluginsForTab
+     */
+    syncTabActivation: async (tabId: string) => {
+      const result = await window.digitalLife.plugin.activePluginsForTab(tabId);
+      if (!result.ok) {
+        return;
+      }
+      set({ pluginTabActivation: { ...get().pluginTabActivation, [tabId]: result.data } });
+    },
+
+    /**
+     * [pruneTabActivation - 标签被销毁/关闭时丢弃其激活条目]
+     *
+     * 挂起（browserPool.destroyTab → browser_destroy_tab）已让后端清掉激活，
+     * 前端若不删就会留下指向不存在激活的陈旧图标。
+     * @writes pluginTabActivation（移除 tabId 键）
+     */
+    pruneTabActivation: (tabId: string) => {
+      if (!(tabId in get().pluginTabActivation)) {
+        return;
+      }
+      const { [tabId]: _removed, ...rest } = get().pluginTabActivation;
+      set({ pluginTabActivation: rest });
+    },
+
+    /**
+     * [refreshBuiltinPlugins - 拉取内置插件目录（含墓碑状态）]
+     * @writes pluginBuiltins
+     * @see shared/ipc/plugin.ts → plugin.listBuiltin
+     */
+    refreshBuiltinPlugins: async () => {
+      const result = await window.digitalLife.plugin.listBuiltin();
+      if (!result.ok) {
+        captureError(get, result.error, SCOPE);
+        return;
+      }
+      set({ pluginBuiltins: result.data });
+    },
+
+    /**
+     * [restorePlugin - 恢复被卸载的内置插件，并刷新插件与目录列表]
+     * @writes pluginSlice.plugins, pluginSlice.pluginBuiltins
+     * @see shared/ipc/plugin.ts → plugin.restore
+     */
+    restorePlugin: async (id: string): Promise<IpcResult<PluginSummary>> => {
+      clearError(get, SCOPE);
+      const result = await window.digitalLife.plugin.restore(id);
+      if (!result.ok) {
+        captureError(get, result.error, SCOPE);
+        return result;
+      }
+      await get().refreshPlugins();
+      await get().refreshBuiltinPlugins();
+      return result;
     },
   };
 }
