@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import { useAppStore } from '@stores/slicedStore';
@@ -53,7 +53,10 @@ describe('BrowserPluginBar', () => {
 
   it('renders only plugins visible on this host', () => {
     useAppStore.setState({
-      plugins: [plugin({ id: 'p.center' }), plugin({ id: 'p.panel' })],
+      plugins: [
+        plugin({ id: 'p.center', name: '中心插件' }),
+        plugin({ id: 'p.panel', name: '面板插件' }),
+      ],
       pluginToolbarVisible: {
         'p.center': { center: true, panel: false },
         'p.panel': { center: false, panel: true },
@@ -62,7 +65,10 @@ describe('BrowserPluginBar', () => {
 
     renderBar('center');
 
-    expect(screen.getByRole('button', { name: /演示插件/ })).toBeInTheDocument();
+    // 断言按名字落在「中栏可见」的插件上：若过滤把 panel 与 center 弄反，
+    // 这里会出现「面板插件」而不是「中心插件」，用例即失败。
+    expect(screen.getByRole('button', { name: /中心插件/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /面板插件/ })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button')).toHaveLength(1);
   });
 
@@ -85,14 +91,17 @@ describe('BrowserPluginBar', () => {
 
   it('marks the button active only for the current tab', () => {
     useAppStore.setState({
-      plugins: [plugin()],
+      plugins: [plugin({ id: 'p.a', name: '当前标签页插件' })],
       pluginToolbarVisible: { 'p.a': { center: true, panel: false } },
       pluginTabActivation: { 'tab-1': ['p.a'], 'tab-2': [] },
     });
 
     renderBar('center');
 
-    expect(screen.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /当前标签页插件/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   it('is not pressed when only another tab is activated', () => {
@@ -124,10 +133,11 @@ describe('BrowserPluginBar', () => {
     expect(toggle).toHaveBeenCalledWith('p.a', 'tab-1');
   });
 
-  it('shows the failure toast when the toggle bridge rejects', async () => {
+  it('does not report a second toast when the toggle bridge fails', async () => {
+    // 失败由 store 的 captureError 统一展示；组件不得再弹一条 toast。
     const toggle = vi.fn(async () => ({
       ok: false as const,
-      error: { code: 'NOT_SUPPORTED_IN_BROWSER', message: 'nope' },
+      error: { code: 'NOT_SUPPORTED', message: 'nope' },
     }));
     const toast = vi.fn();
     useAppStore.setState({
@@ -140,8 +150,47 @@ describe('BrowserPluginBar', () => {
     renderBar('center');
     fireEvent.click(screen.getByRole('button'));
 
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(zhCN.pluginToolbarToggleFailed, 'error'),
+    await vi.waitFor(() => expect(toggle).toHaveBeenCalledWith('p.a', 'tab-1'));
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('disables the button when the plugin lacks consent', () => {
+    useAppStore.setState({
+      plugins: [plugin({ consented: false })],
+      pluginToolbarVisible: { 'p.a': { center: true, panel: false } },
+    });
+
+    renderBar('center');
+
+    expect(screen.getByRole('button')).toBeDisabled();
+  });
+
+  it('disables the button when there is no active tab', () => {
+    useAppStore.setState({
+      plugins: [plugin()],
+      pluginToolbarVisible: { 'p.a': { center: true, panel: false } },
+    });
+
+    render(
+      <TCopyProvider t={zhCN} locale="zh-CN">
+        <BrowserPluginBar surface="center" />
+      </TCopyProvider>,
     );
+
+    const button = screen.getByRole('button');
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('keeps an already-active plugin clickable so it can be turned off', () => {
+    useAppStore.setState({
+      plugins: [plugin({ consented: false })],
+      pluginToolbarVisible: { 'p.a': { center: true, panel: false } },
+      pluginTabActivation: { 'tab-1': ['p.a'] },
+    });
+
+    renderBar('center');
+
+    expect(screen.getByRole('button')).toBeEnabled();
   });
 });

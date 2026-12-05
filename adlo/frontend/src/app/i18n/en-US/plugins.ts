@@ -13,7 +13,6 @@ export const pluginsEn = {
   pluginToolbarActivated: 'Active on this page',
   pluginToolbarDeactivated: 'Not active',
   pluginToolbarNeedConsent: 'Confirm permissions in the plugin panel first',
-  pluginToolbarToggleFailed: 'Failed to toggle the plugin state',
   pluginEnable: 'Enable',
   pluginStop: 'Stop',
   pluginDisable: 'Disable',

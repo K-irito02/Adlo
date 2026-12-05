@@ -3,6 +3,7 @@ import { createStore } from 'zustand';
 import { useAppStore } from '@stores/slicedStore';
 import { createPluginActions } from '../pluginActions';
 import type { PluginSummary } from '../../../../shared/ipc/plugin';
+import { pluginsZh } from '../../../i18n/zh-CN/plugins';
 
 /** pluginActions 依赖的最小 store 表面；只用真实实现覆盖被测的 uninstallPlugin。 */
 interface PluginTestStore {
@@ -121,16 +122,20 @@ describe('tab activation', () => {
 
   it('captures the error without throwing when the bridge is NOT_SUPPORTED (browser mode)', async () => {
     useAppStore.setState({ errorToasts: [] });
+    const language = vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-CN');
     toggleActivationMock.mockResolvedValueOnce({
       ok: false,
       error: { code: 'NOT_SUPPORTED', message: '浏览器模式不支持插件激活' },
     });
 
     const result = await useAppStore.getState().togglePluginTabActivation('p.a', 'tab-3');
+    language.mockRestore();
 
     expect(result.ok).toBe(false);
     expect(useAppStore.getState().pluginTabActivation['tab-3']).toBeUndefined();
-    expect(useAppStore.getState().errorToasts.some((t) => t.scope === 'plugin')).toBe(true);
+    // NOT_SUPPORTED 的技术诊断必须换成可操作的提示，而不是原样进错误卡。
+    const toast = useAppStore.getState().errorToasts.find((t) => t.scope === 'plugin');
+    expect(toast?.detail).toBe(pluginsZh.pluginUnavailableNotSupportedInBrowser);
   });
 
   it('drops a closed tab entry', () => {

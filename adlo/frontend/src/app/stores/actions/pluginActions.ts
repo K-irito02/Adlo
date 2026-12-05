@@ -19,8 +19,18 @@ import {
   type PluginCategoryDeleteError,
 } from '../slices/pluginCategoryDelete';
 import { captureError, clearError } from '../shared';
+import { pluginsZh } from '../../i18n/zh-CN/plugins';
+import { pluginsEn } from '../../i18n/en-US/plugins';
+import { resolveAppLanguage } from '../../i18n/resolveLanguage';
 
 const SCOPE = 'plugin';
+
+/** 浏览器模式没有注入通道：把桥接的技术诊断换成用户能照做的句子（错误卡共用）。 */
+function notSupportedMessage(get: () => StoreState): string {
+  const dict =
+    resolveAppLanguage(get().appInfo?.config?.language) === 'en-US' ? pluginsEn : pluginsZh;
+  return dict.pluginUnavailableNotSupportedInBrowser;
+}
 
 export function createPluginActions(set: StoreApi<StoreState>['setState'], get: () => StoreState) {
   return {
@@ -404,7 +414,13 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
       const active = !list.includes(pluginId);
       const result = await window.digitalLife.plugin.toggleActivation(pluginId, tabId, active);
       if (!result.ok) {
-        captureError(get, result.error, SCOPE);
+        // 浏览器模式的 NOT_SUPPORTED 是技术诊断，先换成可操作文案再入错误卡；
+        // 其余错误保留后端原文。所有消费方共用这一处映射。
+        const error =
+          result.error.code === 'NOT_SUPPORTED'
+            ? { ...result.error, message: notSupportedMessage(get) }
+            : result.error;
+        captureError(get, error, SCOPE);
         return result;
       }
       set({

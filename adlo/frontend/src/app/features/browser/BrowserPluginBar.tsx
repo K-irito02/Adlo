@@ -4,6 +4,9 @@ import { TooltipSimple } from '@components/Tooltip';
 import { PluginLogo } from '@features/plugins/pluginLogo';
 import { useTCopy } from '@i18n/useTCopy';
 
+/** 稳定的空数组引用：无激活标签页时 selector 返回它，`Object.is` 才能短路避免重渲染。 */
+const EMPTY: string[] = [];
+
 /**
  * 浏览器工具栏的插件图标组（中心与右侧面板共用）。
  *
@@ -20,15 +23,15 @@ export function BrowserPluginBar({
   activeTabId?: string;
 }) {
   const { t } = useTCopy();
-  // 四个选择器都返回 store 里的原始引用（数组 / 对象 / action），不在选择器里派生新值，
-  // 避免每次 refreshPlugins 造成额外重渲染；过滤放在 render 内按当前 props 计算。
+  // 选择器只返回 store 里的原始引用；激活列表按当前标签页切片，避免其他标签页
+  // 切换时整表换引用导致本组件跟着重渲染。
   const plugins = useAppStore((s) => s.plugins);
   const visible = useAppStore((s) => s.pluginToolbarVisible);
-  const activation = useAppStore((s) => s.pluginTabActivation);
+  const activeIds = useAppStore((s) =>
+    activeTabId ? (s.pluginTabActivation[activeTabId] ?? EMPTY) : EMPTY,
+  );
   const toggle = useAppStore((s) => s.togglePluginTabActivation);
-  const showToast = useAppStore((s) => s.showToast);
 
-  const activeIds = (activeTabId ? activation[activeTabId] : undefined) ?? [];
   const shown = plugins.filter(
     (plugin) => plugin.status === 'enabled' && (visible[plugin.id]?.[surface] ?? false),
   );
@@ -48,6 +51,9 @@ export function BrowserPluginBar({
       <span className="adl-tool-context__separator" aria-hidden="true" />
       {shown.map((plugin) => {
         const active = activeIds.includes(plugin.id);
+        // 没有授权且未激活时点击只会被桥接拒绝（面板已提示需先授权），直接禁用；
+        // 已激活的仍可点，用户才能把它关掉。
+        const disabled = !activeTabId || (!plugin.consented && !active);
         return (
           <TooltipSimple key={plugin.id} content={labelFor(plugin, active)} placement="top">
             <button
@@ -55,16 +61,17 @@ export function BrowserPluginBar({
               className={`adl-tool-context__iconbtn adl-browser-plugin-btn${active ? ' is-active' : ''}`}
               aria-label={labelFor(plugin, active)}
               aria-pressed={active ? 'true' : 'false'}
+              aria-disabled={disabled ? 'true' : undefined}
+              disabled={disabled}
               onClick={() => {
                 if (!activeTabId) {
                   return;
                 }
-                // 桥接不支持（浏览器模式）或后端拒绝时提示用户，不让按钮静默失败。
-                void toggle(plugin.id, activeTabId).then((result) => {
-                  if (!result.ok) {
-                    showToast(t.pluginToolbarToggleFailed, 'error');
-                  }
-                });
+                // 失败由 store 的 captureError 统一报错（错误卡），这里不再重复提示；
+                // catch 兜住桥接抛出的异常，避免未处理的 rejection。
+                void toggle(plugin.id, activeTabId)
+                  .then(() => {})
+                  .catch(() => {});
               }}
             >
               <PluginLogo plugin={plugin} />

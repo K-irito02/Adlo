@@ -12,7 +12,6 @@ export const pluginsZh = {
   pluginToolbarActivated: '已激活（当前页面）',
   pluginToolbarDeactivated: '未激活',
   pluginToolbarNeedConsent: '需先在插件面板确认授权',
-  pluginToolbarToggleFailed: '切换插件状态失败',
   pluginEnable: '启用',
   pluginStop: '停止',
   pluginDisable: '禁用',
