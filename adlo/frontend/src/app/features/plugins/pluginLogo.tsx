@@ -5,81 +5,82 @@
 import React from 'react';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import {
+  IconClearDisplay,
+  IconCpu,
+  IconDatabase,
   IconGlobe,
   IconGlobePlus,
   IconGlobeSearch,
   IconGlobeSettings,
   IconHash,
+  IconKeyboard,
+  IconNewTabPage,
   IconPlug,
+  IconShield,
   IconSparkles,
   IconTerminal,
   IconTerminalDirectory,
   IconWand,
+  IconWorld,
   type IconComponent,
 } from '@icons';
 
 const LOGO_SIZE = 14;
 
-/** 每域 4 档字形，只有这 4 个取值（`glyph` 恒小于 4）。 */
-const GLYPH_COUNT = 4;
 /**
- * 色相档数：4 档字形 × 36 档色相 ⇒ 同域 144 种组合。
+ * 兜底图标用两个独立维度相乘来区分同域插件：字形（`glyph`）× 色相（`hue`）。
  *
- * 取 36 而不是更少的档数是实测结论：20 个同域 id 落进 4×8=32 格时，
- * 不同组合数的期望只有约 15（生日问题），「至少 18 个不同」会变成靠具体 id
- * 碰运气；扩大到 144 格后同一断言才有余量，对任意 id 都成立。
+ * 色相在 `var(--accent)` 上旋转：亮 / 暗两套主题里它分别是 `#2563eb` / `#60a5fa`
+ * 的饱和蓝，`hue-rotate` 才有可旋转的彩度。上一版把 `filter: hue-rotate` 直接
+ * 加在继承 `--text-secondary` 的灰色图标上，灰色不带色相，36 档渲染结果相同；
+ * 本版先给容器指定 `color: var(--accent)`，再旋转。
  *
- * 注意：`hue` 现在只作为**调色板选择器**使用（见 `PALETTE_STEP_DEG`），
- * 不再用于 `filter: hue-rotate`——36 档保留是为了让 `glyph:hue` 派生值高度分散。
+ * 组合空间：browser 6 × 36 = 216、terminal 5 × 36 = 180、默认族 6 × 36 = 216。
  */
 const HUE_STEPS = 36;
 const HUE_STEP_DEG = 360 / HUE_STEPS;
 
 /**
- * 兜底图标的调色板：全部来自主题 token，亮暗两套都有同语义的对应值。
+ * 字形族：域只决定「像什么」，同域内的区分由字形下标 + 色相共同承担。
  *
- * 选色依据「肉眼可分辨」而不是色相环距离：
- * - `--accent` 蓝、`--success` 绿、`--warning` 琥珀、`--accent-violet` 紫、
- *   `--text-secondary` 中性灰（保留原来的默认观感）。
- * - 刻意避开 `--info`：暗色主题里它与 `--accent` 同为 `#60a5fa`，两个槽位会重色。
+ * 只挑 `@icons` 里的中性图标，不采用品牌 logo（`IconProfilePowerShell` /
+ * `IconProfileBash` / `IconProfileCmd` / `IconDeepSeek`）——把品牌图标当成通用
+ * 插件兜底，会让人误以为插件就是那个产品。
  */
-const VARIANT_COLORS = [
-  'var(--accent)',
-  'var(--success)',
-  'var(--warning)',
-  'var(--accent-violet)',
-  'var(--text-secondary)',
-] as const;
-
-/** 每个调色板槽位覆盖的色相宽度（5 槽 × 72° = 360°）。 */
-const PALETTE_STEP_DEG = 360 / VARIANT_COLORS.length;
-
-/**
- * 字形族：域只决定「像什么」，同域内的区分交给 `glyph` 下标，`hue` 兜余下差异。
- *
- * 列表长度不足 4 时按下标取模循环（某些域在图标库里确实凑不出 4 个合规字形，
- * 此时宁可重复字形也不硬造语义不符的图标）。
- */
-const DOMAIN_GLYPHS: Record<string, readonly IconComponent[]> = {
-  // 浏览器域：4 个 Globe 变体，语义一致且轮廓差异明显。
-  browser: [IconGlobe, IconGlobeSearch, IconGlobeSettings, IconGlobePlus],
-  // 终端域：3 个中性字形——终端窗、终端目录、`#`（shell 提示符）。
-  // 图标库没有更多非品牌终端字形（PowerShell / Bash / Cmd 是品牌 logo，用给通用插件会误导）。
-  terminal: [IconTerminal, IconTerminalDirectory, IconHash],
+export const DOMAIN_GLYPHS: Record<string, readonly IconComponent[]> = {
+  // 浏览器域：4 个 Globe 变体（圆环轮廓 + 不同角标）、一个标签页窗口、一个实心世界地图。
+  browser: [
+    IconGlobe,
+    IconGlobeSearch,
+    IconGlobeSettings,
+    IconGlobePlus,
+    IconNewTabPage,
+    IconWorld,
+  ],
+  // 终端域：终端窗、终端目录、`#`（shell 提示符）、清屏、键盘。品牌终端 logo 未采用。
+  terminal: [IconTerminal, IconTerminalDirectory, IconHash, IconClearDisplay, IconKeyboard],
 };
 
-/** 未登记域（含 app 等）的通用字形族。 */
-const DEFAULT_GLYPHS: readonly IconComponent[] = [IconPlug, IconWand, IconSparkles];
+/** 未登记域（含 `app`）的通用字形族：插头 / 魔棒 / 星芒 / 芯片 / 数据库 / 盾牌。 */
+export const DEFAULT_GLYPHS: readonly IconComponent[] = [
+  IconPlug,
+  IconWand,
+  IconSparkles,
+  IconCpu,
+  IconDatabase,
+  IconShield,
+];
+
+/** 域 → 字形族；未登记域落到通用族。 */
+function glyphFamily(domain: string): readonly IconComponent[] {
+  return DOMAIN_GLYPHS[domain] ?? DEFAULT_GLYPHS;
+}
 
 /**
  * 由插件 id 稳定派生兜底图标的外观。
  *
  * 用 FNV-1a 而不是 `Math.random`：同一插件每次渲染必须一致，否则列表滚动、
- * 面板重挂载时图标会跳变。域只决定字形族（Globe / Terminal / Plug…），
- * id 决定同域内的区分度。
- *
- * `hue` 保留 `{ glyph, hue }` 的公开形状（测试按它断言分布），但它现在只是
- * **调色板选择器的中间量**：`variantColorIndex` 把 360° 均分成调色板槽位。
+ * 面板重挂载时图标会跳变。域决定字形族与哈希盐，id 决定族内字形下标与色相。
  */
 export function fallbackVariant(pluginId: string, domain: string): { glyph: number; hue: number } {
   let hash = 2166136261;
@@ -88,39 +89,28 @@ export function fallbackVariant(pluginId: string, domain: string): { glyph: numb
     hash = Math.imul(hash, 16777619) >>> 0;
   }
   const domainSalt = domain.length * 31;
-  const glyph = (hash + domainSalt) % GLYPH_COUNT;
+  const glyph = (hash + domainSalt) % glyphFamily(domain).length;
   // 取高位而不是与字形同源的低位，避免字形相同的 id 在色相上也成组。
   const hue = (((hash >>> 8) + domainSalt) % HUE_STEPS) * HUE_STEP_DEG;
   return { glyph, hue };
 }
 
 /**
- * 兜底图标的调色板下标（`0..VARIANT_COLORS.length-1`），由 id 稳定派生。
+ * 兜底图标：先给容器上饱和基色，再用 `filter: hue-rotate` 旋转到该 id 的色相。
  *
- * 只暴露下标而不是颜色字符串，调用方再做 `VARIANT_COLORS[idx]`，这样测试能断言
- * 「下标确定且在范围内」，而不必去解析 CSS 变量名。
- */
-export function variantColorIndex(pluginId: string, domain: string): number {
-  const { hue } = fallbackVariant(pluginId, domain);
-  return Math.floor(hue / PALETTE_STEP_DEG) % VARIANT_COLORS.length;
-}
-
-/**
- * 兜底图标：字形 + 调色板双信号区分同域插件。
- *
- * **为什么不再用 `filter: hue-rotate`**：图标是内联 SVG 并继承 `currentColor`，
- * 而容器 CSS（`.adl-plugin-list__logo`）把它设成 `--text-secondary`——一个无彩度
- * 的灰色。灰色没有可度量的色相，`hue-rotate` 作用其上是不产生任何像素变化的
- * 数学空操作（36 档「色相」在屏幕上完全一样）。因此改为直接给容器指定
- * `color: var(--…)`：从主题调色板里挑一个槽位，保持「颜色必须走 CSS 变量」的约束，
- * 同时在亮 / 暗两套主题下都真实可见。
+ * `hue === 0` 时省略 `filter`：`hue-rotate(0deg)` 是空操作，省掉让 DOM 干净一点。
+ * 颜色只走 `var(--accent)`，没有任何字面色值。
  */
 function DomainFallback({ pluginId, domain }: { pluginId: string; domain: string }) {
-  const { glyph } = fallbackVariant(pluginId, domain);
-  const glyphs = DOMAIN_GLYPHS[domain] ?? DEFAULT_GLYPHS;
-  const Icon = glyphs[glyph % glyphs.length];
+  const { glyph, hue } = fallbackVariant(pluginId, domain);
+  const glyphs = glyphFamily(domain);
+  const Icon = glyphs[glyph] ?? glyphs[0];
+  const style: React.CSSProperties = { color: 'var(--accent)' };
+  if (hue !== 0) {
+    style.filter = `hue-rotate(${hue}deg)`;
+  }
   return (
-    <span aria-hidden="true" style={{ color: VARIANT_COLORS[variantColorIndex(pluginId, domain)] }}>
+    <span aria-hidden="true" style={style}>
       <Icon size={LOGO_SIZE} decorative />
     </span>
   );

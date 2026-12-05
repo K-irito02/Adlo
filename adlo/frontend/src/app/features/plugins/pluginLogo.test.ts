@@ -1,13 +1,40 @@
 import { describe, expect, it } from 'vitest';
-import { fallbackVariant, variantColorIndex } from './pluginLogo';
+import { IconDeepSeek, IconProfileBash, IconProfileCmd, IconProfilePowerShell } from '@icons';
+import { DEFAULT_GLYPHS, DOMAIN_GLYPHS, fallbackVariant } from './pluginLogo';
+
+/** 单域 20 个 id 的派生集合（测试数据统一在这里生成）。 */
+function variantsFor(domain: string, count = 20) {
+  return Array.from({ length: count }, (_, i) =>
+    fallbackVariant(`dev.example.plugin-${i}`, domain),
+  );
+}
+
+function looksFor(domain: string): Set<string> {
+  return new Set(variantsFor(domain).map((v) => `${v.glyph}:${v.hue}`));
+}
+
+/**
+ * 「双维相乘」判据：不同外观数必须同时多于字形数**和**色相数。
+ *
+ * 任一维度塌成常量时，外观数会退化到另一维度，下面的两个 `>` 比较就会失败——
+ * 这让字形与色相都必须真实参与区分，而不是纸面上乘了一个看不见的维度。
+ */
+function expectDimensionsMultiply(domain: string): Set<string> {
+  const looks = looksFor(domain);
+  const glyphs = new Set(variantsFor(domain).map((v) => v.glyph));
+  const hues = new Set(variantsFor(domain).map((v) => v.hue));
+  expect(looks.size).toBeGreaterThan(glyphs.size);
+  expect(looks.size).toBeGreaterThan(hues.size);
+  return looks;
+}
 
 describe('fallbackVariant', () => {
   it('is stable for the same id', () => {
     expect(fallbackVariant('dev.example.a', 'browser')).toEqual(
       fallbackVariant('dev.example.a', 'browser'),
     );
-    // 只比两次对 4 档字形只有 1/4 的捕捉率（随机实现有 25% 概率碰巧相等）。
-    // 列表滚动 / 面板重挂载会反复调用，这里按渲染次数连取 50 次，稳定性才有牙。
+    // 单次两连比只能捕捉一部分随机漂移；列表滚动 / 面板重挂载会反复调用，
+    // 这里按渲染次数连取 50 次，稳定性才有牙。
     const first = fallbackVariant('dev.example.a', 'browser');
     for (let i = 0; i < 50; i += 1) {
       expect(fallbackVariant('dev.example.a', 'browser')).toEqual(first);
@@ -15,76 +42,86 @@ describe('fallbackVariant', () => {
   });
 
   it('never drifts across repeated derivations', () => {
-    // 同日同域反复派生也必须一致（含色相），不随调用顺序漂移。
     const variants = Array.from({ length: 20 }, () => fallbackVariant('dev.example.a', 'browser'));
     expect(new Set(variants.map((v) => `${v.glyph}:${v.hue}`)).size).toBe(1);
   });
 
-  it('gives most same-domain ids a distinct look', () => {
-    // 判据必须是**用户能看到的外观**（字形 × 调色板槽位），而不是派生的 `hue` 数值：
-    // `hue` 只是调色板选择器的中间量，36 档色相挤进 5 个槽位后不再一一对应。
-    // 若按 `glyph:hue` 断言 18 种，等于在测一个不可见的性质。
-    const variants = Array.from({ length: 20 }, (_, i) => {
-      const id = `dev.example.plugin-${i}`;
-      const { glyph } = fallbackVariant(id, 'browser');
-      return `${glyph % 4}:${variantColorIndex(id, 'browser')}`;
-    });
-    expect(new Set(variants).size).toBeGreaterThanOrEqual(8);
+  it('gives most same-domain ids a distinct look (browser)', () => {
+    // 判据是用户能看到的外观：字形 × 色相。把 `hue` 改成常量 0 时外观退化到
+    // 只剩字形数，把 `glyph` 改成常量 0 时退化到只剩色相数；两种塌陷分别让
+    // `expectDimensionsMultiply` 里的一个 `>` 比较失败。
+    const looks = expectDimensionsMultiply('browser');
+    expect(looks.size).toBeGreaterThanOrEqual(18);
   });
 
-  it('keeps the derived hue stable even though it is only an intermediate', () => {
-    // `hue` 不再是视觉来源，但它仍是公开形状的一部分，必须跨渲染稳定。
-    const variants = Array.from({ length: 20 }, (_, i) =>
-      fallbackVariant(`dev.example.plugin-${i}`, 'browser'),
-    );
-    expect(new Set(variants.map((v) => v.hue)).size).toBeGreaterThan(1);
-    for (const variant of variants) {
-      expect(variant.hue).toBeGreaterThanOrEqual(0);
-      expect(variant.hue).toBeLessThan(360);
+  it('gives most same-domain ids a distinct look (terminal)', () => {
+    const looks = expectDimensionsMultiply('terminal');
+    expect(looks.size).toBeGreaterThanOrEqual(18);
+  });
+
+  it('gives most same-domain ids a distinct look (app / unknown domain)', () => {
+    for (const domain of ['app', 'unknown-domain']) {
+      const looks = expectDimensionsMultiply(domain);
+      expect(looks.size).toBeGreaterThanOrEqual(18);
     }
   });
 
   it('keeps glyph in the per-domain range', () => {
-    for (let i = 0; i < 10; i += 1) {
-      const { glyph } = fallbackVariant(`x${i}`, 'browser');
-      expect(glyph).toBeGreaterThanOrEqual(0);
-      expect(glyph).toBeLessThan(4);
-    }
-  });
-
-  it('derives a deterministic palette index in range 0..4', () => {
-    // 调色板共 5 个槽位（BROWSER / terminal / 其它域共用同一张表）。
-    for (const domain of ['browser', 'terminal', 'app', 'unknown-domain']) {
-      for (let i = 0; i < 20; i += 1) {
-        const id = `dev.example.plugin-${i}`;
-        const first = variantColorIndex(id, domain);
-        expect(Number.isInteger(first)).toBe(true);
-        expect(first).toBeGreaterThanOrEqual(0);
-        expect(first).toBeLessThan(5);
-        // 同 id 反复派生必须落在同一个槽位（列表滚动 / 重挂载不跳色）。
-        for (let n = 0; n < 10; n += 1) {
-          expect(variantColorIndex(id, domain)).toBe(first);
-        }
+    const counts: Record<string, number> = {
+      browser: DOMAIN_GLYPHS.browser.length,
+      terminal: DOMAIN_GLYPHS.terminal.length,
+      app: DEFAULT_GLYPHS.length,
+      'unknown-domain': DEFAULT_GLYPHS.length,
+    };
+    for (const [domain, count] of Object.entries(counts)) {
+      for (let i = 0; i < 40; i += 1) {
+        const { glyph } = fallbackVariant(`x${i}`, domain);
+        expect(Number.isInteger(glyph)).toBe(true);
+        expect(glyph).toBeGreaterThanOrEqual(0);
+        expect(glyph).toBeLessThan(count);
       }
     }
   });
 
-  it('uses the palette to multiply the visible combinations beyond glyphs', () => {
-    // 这是「颜色有牙」的判据：本用例断言同域 20 个 id 的可区分组合数严格大于
-    // 字形数。把 `variantColorIndex` 改成常量 0 时，下面的比较会失败。
-    const glyphCounts: Record<string, number> = { browser: 4, terminal: 3, app: 3 };
-    const minimums: Record<string, number> = { browser: 8, terminal: 5, app: 5 };
-    for (const [domain, glyphCount] of Object.entries(glyphCounts)) {
-      const combos = new Set(
-        Array.from({ length: 20 }, (_, i) => {
-          const id = `dev.example.plugin-${i}`;
-          const { glyph } = fallbackVariant(id, domain);
-          return `${glyph % glyphCount}:${variantColorIndex(id, domain)}`;
-        }),
-      );
-      expect(combos.size).toBeGreaterThanOrEqual(minimums[domain]);
-      // 必须明显多于「只有字形」时能看到的外观数。
-      expect(combos.size).toBeGreaterThan(glyphCount);
+  it('derives a hue on the 10-degree grid in [0, 350]', () => {
+    for (const domain of ['browser', 'terminal', 'app', 'unknown-domain']) {
+      for (let i = 0; i < 40; i += 1) {
+        const { hue } = fallbackVariant(`x${i}`, domain);
+        expect(hue % 10).toBe(0);
+        expect(hue).toBeGreaterThanOrEqual(0);
+        expect(hue).toBeLessThanOrEqual(350);
+      }
+    }
+  });
+
+  it('spreads glyphs across the whole family rather than clustering', () => {
+    // 20 个 id 应覆盖几乎整个字形族；把 `glyph` 压成常量 0 时只剩 1 种。
+    expect(new Set(variantsFor('browser').map((v) => v.glyph)).size).toBeGreaterThanOrEqual(5);
+    expect(new Set(variantsFor('terminal').map((v) => v.glyph)).size).toBeGreaterThanOrEqual(4);
+    expect(new Set(variantsFor('app').map((v) => v.glyph)).size).toBeGreaterThanOrEqual(5);
+  });
+
+  it('spreads hues across the whole circle rather than clustering', () => {
+    // 20 个 id 落在 36 档色相上应当铺开；把 `hue` 压成常量 0 时只剩 1 档。
+    const hues = new Set(variantsFor('browser').map((v) => v.hue));
+    expect(hues.size).toBeGreaterThanOrEqual(12);
+  });
+
+  it('keeps glyph families at their documented sizes', () => {
+    expect(DOMAIN_GLYPHS.browser).toHaveLength(6);
+    expect(DOMAIN_GLYPHS.terminal).toHaveLength(5);
+    expect(DEFAULT_GLYPHS).toHaveLength(6);
+  });
+
+  it('never uses a brand logo as a generic fallback glyph', () => {
+    // 品牌图标（PowerShell / Bash / Cmd / DeepSeek）用给通用插件会误导，
+    // 因此三个字形族都不包含它们。
+    const brand = [IconProfilePowerShell, IconProfileBash, IconProfileCmd, IconDeepSeek];
+    const families = [DOMAIN_GLYPHS.browser, DOMAIN_GLYPHS.terminal, DEFAULT_GLYPHS];
+    for (const family of families) {
+      for (const icon of family) {
+        expect(brand).not.toContain(icon);
+      }
     }
   });
 });
