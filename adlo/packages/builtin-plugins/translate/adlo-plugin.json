@@ -1,0 +1,15 @@
+{
+  "spec": "adlo-plugin/0.1",
+  "id": "adlo.builtin.translate",
+  "name": "翻译",
+  "version": "0.1.0",
+  "domain": "browser",
+  "entry": { "panel": "panel/index.html" },
+  "capabilities": [
+    { "id": "panel.ui" },
+    { "id": "plugin.storage", "quotaKb": 64 },
+    { "id": "browser.contentScript", "matches": ["*://*/*"], "js": "content.js" }
+  ],
+  "icon": "assets/icon.svg",
+  "minHost": "0.1.0"
+}
