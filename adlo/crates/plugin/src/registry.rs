@@ -473,9 +473,12 @@ impl PluginRegistry {
             // 已有登记：恢复用户原来的生命周期选择。`install_from_dir` 已把行重置为
             // `disabled`，用户停用的不需要再同意一次；`enabled` / `stopped` 因版本
             // 变化必须重新同意（授权不自动继承），但状态仍归用户。
-            // 用户自己导入的普通行（`builtin == false`）不在这里接管：保持
-            // `install_from_dir` 落下的 `disabled`，仍需走普通确认流程。
+            // 有意为之：用户自装的普通行占用内置 id 时，内容仍会被内置副本覆盖
+            // （副本替换、同意与状态按普通导入重置），只是不补 `builtin` 标记——
+            // 让用户自装的插件冒充出厂插件，比覆盖它更糟。
             Some(previous) => {
+                // 普通行（`builtin == false`）不在这里接管：保持 `install_from_dir`
+                // 落下的 `disabled`，仍需走普通确认流程。
                 if previous.builtin
                     && previous.consented
                     && previous.status != PluginStatus::Disabled
@@ -1446,7 +1449,9 @@ mod tests {
 
     /// 用户自己导入的普通插件占用内置 id 时，启动期登记不得把它接管为内置。
     ///
-    /// 版本不同会走升级分支（`install_from_dir` + 恢复生命周期），此时不能顺手
+    /// 有意为之：内容仍会被内置副本覆盖（副本替换、同意与状态重置），只有
+    /// `builtin` 标记不补——让用户自装的插件冒充出厂插件，比覆盖它更糟。
+    /// 但版本不同会走升级分支（`install_from_dir` + 恢复生命周期），此时不能顺手
     /// 补 `builtin = 1`：那一行的归属仍是用户，`ensure_builtin` 只该在首次登记或
     /// 已内置行升级时置位。
     #[test]

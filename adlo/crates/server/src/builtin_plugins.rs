@@ -34,6 +34,11 @@ pub const BUILTIN_PLUGINS: &[BuiltinPlugin] = &[BuiltinPlugin {
     ],
 }];
 
+/// 该 id 是否是宿主内置的插件（与内嵌资源表对表）。
+pub fn is_builtin_id(id: &str) -> bool {
+    BUILTIN_PLUGINS.iter().any(|plugin| plugin.id == id)
+}
+
 /// 把内置插件资源落盘到 `<root>/builtin-plugins/<id>/`，返回各插件源目录。
 pub fn materialize(root: &std::path::Path) -> Result<Vec<(String, PathBuf)>, adl_errors::AppError> {
     let mut out = Vec::with_capacity(BUILTIN_PLUGINS.len());
@@ -73,5 +78,31 @@ pub fn seed(registry: &adl_plugin::PluginRegistry, root: &std::path::Path) {
             }
         },
         Err(error) => tracing::warn!(error = %error, "内置插件资源落盘失败"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 取某条目录项里内嵌的清单原文（`adlo-plugin.json`）。
+    fn manifest_json(plugin: &BuiltinPlugin) -> Option<&'static str> {
+        plugin.files.iter().find(|(rel, _)| *rel == "adlo-plugin.json").map(|(_, body)| *body)
+    }
+
+    /// 目录里的 `id` / `name` / `version` 是清单的副本，两者漂移会让
+    /// `/plugin/builtin` 报告过期版本，或让条目因 id 不符而无法恢复。
+    #[test]
+    fn catalog_metadata_matches_the_embedded_manifest() {
+        for plugin in BUILTIN_PLUGINS {
+            let raw = manifest_json(plugin)
+                .unwrap_or_else(|| panic!("内置插件 {} 缺少 adlo-plugin.json", plugin.id));
+            let manifest: serde_json::Value =
+                serde_json::from_str(raw).expect("内嵌清单必须是合法 JSON");
+
+            assert_eq!(manifest["id"], plugin.id, "目录 id 与清单 id 漂移");
+            assert_eq!(manifest["name"], plugin.name, "目录 name 与清单 name 漂移");
+            assert_eq!(manifest["version"], plugin.version, "目录 version 与清单 version 漂移");
+        }
     }
 }

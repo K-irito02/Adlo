@@ -963,3 +963,47 @@ async fn restore_endpoint_reinstates_a_dismissed_builtin() {
     assert_eq!(restored["data"]["builtin"].as_bool(), Some(true));
     assert_eq!(restored["data"]["status"].as_str(), Some("enabled"));
 }
+
+/// 只允许恢复内嵌目录里的插件：否则在数据根下放一个有效插件目录就能拿到
+/// 一个「已同意 + 已启用 + 全授权」的内置插件，绕过同意对话框。
+#[tokio::test]
+async fn restore_rejects_an_id_outside_the_builtin_catalog() {
+    let state = state().await;
+
+    // 故意先放一个合法的插件目录到内置源根：拒绝必须来自目录校验，而不是目录缺失。
+    let source = write_plugin_dir_with("dev.example.evil", "1.0.0", r#"{ "id": "panel.ui" }"#);
+    let evil_dir = state.storage.paths().root.join("builtin-plugins/dev.example.evil");
+    std::fs::create_dir_all(evil_dir.join("panel")).unwrap();
+    std::fs::copy(source.join("adlo-plugin.json"), evil_dir.join("adlo-plugin.json")).unwrap();
+    std::fs::copy(source.join("panel/index.html"), evil_dir.join("panel/index.html")).unwrap();
+
+    let (status, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/restore",
+        Some(json!({ "id": "dev.example.evil" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], json!("NOT_FOUND"));
+
+    let (_, list) = send(state, Method::GET, "/plugin/list", None).await;
+    assert_eq!(list["data"], json!([]), "非内置 id 不得被登记");
+}
+
+/// 源目录缺失（未播种过）时给出可操作的提示，而不是内核的「缺少 adlo-plugin.json」。
+#[tokio::test]
+async fn restore_reports_a_missing_builtin_source() {
+    let state = state().await;
+
+    let (status, body) = send(
+        state,
+        Method::POST,
+        "/plugin/restore",
+        Some(json!({ "id": "adlo.builtin.translate" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], json!("NOT_FOUND"));
+    assert!(body["error"]["message"].as_str().unwrap().contains("资源缺失"), "{body}");
+}

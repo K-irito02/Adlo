@@ -260,7 +260,11 @@ pub async fn list_builtin(State(state): State<ServerState>) -> impl IntoResponse
                     id: plugin.id.to_string(),
                     name: plugin.name.to_string(),
                     version: plugin.version.to_string(),
-                    installed: registry.get(plugin.id).is_ok(),
+                    installed: match registry.get(plugin.id) {
+                        Ok(_) => true,
+                        Err(AppError::NotFound(_)) => false,
+                        Err(error) => return Err(error),
+                    },
                     dismissed: registry.builtin_dismissed(plugin.id)?,
                 })
             })
@@ -282,7 +286,20 @@ pub async fn restore(
     };
     let result = run_blocking(move || {
         let registry = registry(&state)?;
+        // 只允许恢复宿主内嵌目录里的插件：否则任何能在数据根下放一个有效插件
+        // 目录的人，都能绕过同意对话框拿到一个自带全部授权的内置插件。
+        if !crate::builtin_plugins::is_builtin_id(&parsed.id) {
+            return Err(AppError::NotFound(format!("内置插件 {} 不存在", parsed.id)));
+        }
         let source = state.storage.paths().root.join("builtin-plugins").join(&parsed.id);
+        // 资源目录由启动期播种落盘；缺失时内核只会报「缺少 adlo-plugin.json」，
+        // 对按「恢复」的用户毫无意义，这里先给出可操作的提示。
+        if !source.is_dir() {
+            return Err(AppError::NotFound(format!(
+                "内置插件 {} 的资源缺失，请重启应用后重试",
+                parsed.id
+            )));
+        }
         let installed_at = chrono::Utc::now().to_rfc3339();
         let plugin = registry.restore_builtin(&parsed.id, &source, &installed_at)?;
         Ok(serde_json::to_value(summarize(plugin))?)
