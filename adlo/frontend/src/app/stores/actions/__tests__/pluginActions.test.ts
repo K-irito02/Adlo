@@ -88,6 +88,8 @@ describe('toolbar visibility', () => {
 
 describe('tab activation', () => {
   it('overwrites the tab list from the bridge report', async () => {
+    // 预置一条陈旧条目：若实现是「追加」而非「覆盖」，它会残留在结果里。
+    useAppStore.setState({ pluginTabActivation: { 'tab-1': ['p.old'] } });
     toggleActivationMock.mockResolvedValueOnce({
       ok: true,
       data: { tabId: 'tab-1', pluginId: 'p.a', active: true, plugins: ['p.a'] },
@@ -96,6 +98,8 @@ describe('tab activation', () => {
     await useAppStore.getState().togglePluginTabActivation('p.a', 'tab-1');
 
     expect(useAppStore.getState().pluginTabActivation['tab-1']).toEqual(['p.a']);
+    // 追加实现会得到 ['p.old', 'p.a']，这条断言必须排除它。
+    expect(useAppStore.getState().pluginTabActivation['tab-1']).not.toContain('p.old');
   });
 
   it('leaves other tabs untouched', async () => {

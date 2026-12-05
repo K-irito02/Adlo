@@ -429,7 +429,7 @@ function readAppUpdatePersisted(raw: unknown): AppUpdatePersistedState | undefin
  * 逐项校验——任一插件条目的 center/panel 不是布尔即整体拒绝（回退空表），
  * 与其它 Record 校验器同口径，避免半截数据在渲染期才暴露。
  */
-function readToolbarVisibility(
+export function readToolbarVisibility(
   raw: unknown,
 ): Record<string, { center: boolean; panel: boolean }> | undefined {
   if (!isPlainRecord(raw)) {
