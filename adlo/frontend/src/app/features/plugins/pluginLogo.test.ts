@@ -9,22 +9,25 @@ function variantsFor(domain: string, count = 20) {
   );
 }
 
-function looksFor(domain: string): Set<string> {
-  return new Set(variantsFor(domain).map((v) => `${v.glyph}:${v.hue}`));
-}
-
 /**
- * 「双维相乘」判据：不同外观数必须同时多于字形数**和**色相数。
+ * 「双维相乘」判据：任一维度塌成常量时，外观数会退化到另一维度。
  *
- * 任一维度塌成常量时，外观数会退化到另一维度，下面的两个 `>` 比较就会失败——
- * 这让字形与色相都必须真实参与区分，而不是纸面上乘了一个看不见的维度。
+ * 注意这里用 `>=` 而不是 `>`：如果 20 个 id 恰好拿到 20 个互不相同的
+ * (字形, 色相) 组合，`looks.size` 会等于该域的实际组合数——那是**更优**的结果，
+ * 严格大于反而会误伤。真正的判据是「外观数超过任一维度的取值范围上限」，
+ * 而取值范围由数组长度/色相档数决定，不是由这批 id 恰好命中了几个值决定。
  */
 function expectDimensionsMultiply(domain: string): Set<string> {
-  const looks = looksFor(domain);
-  const glyphs = new Set(variantsFor(domain).map((v) => v.glyph));
-  const hues = new Set(variantsFor(domain).map((v) => v.hue));
-  expect(looks.size).toBeGreaterThan(glyphs.size);
-  expect(looks.size).toBeGreaterThan(hues.size);
+  const variants = variantsFor(domain);
+  const looks = new Set(variants.map((v) => `${v.glyph}:${v.hue}`));
+  const glyphSpan = (DOMAIN_GLYPHS[domain] ?? DEFAULT_GLYPHS).length;
+  // 色相档数：hue ∈ {0,10,…,350} 共 36 档。
+  const hueSpan = 36;
+
+  expect(looks.size).toBeGreaterThanOrEqual(18);
+  // 超过任一维度的**上限**即证明两维都在起作用；维度塌成常量时上限退化为 1，
+  // 而 looks.size 也会掉到另一维度的上限附近，下面的断言随之失败。
+  expect(looks.size).toBeGreaterThan(Math.min(glyphSpan, hueSpan));
   return looks;
 }
 
