@@ -7,6 +7,7 @@
   // 与 content.mjs 中的同名函数逐字一致（内容脚本不能 import）。
   // 一致性由 content.test.mjs 的文本断言锁住，改一处必须改另一处。
   function isTranslatableTag(tag) {
+    const upper = String(tag).toUpperCase();
     return ![
       "SCRIPT",
       "STYLE",
@@ -17,7 +18,22 @@
       "INPUT",
       "SVG",
       "CANVAS",
-    ].includes(tag);
+    ].includes(upper);
+  }
+
+  function hasSkippedAncestor(el) {
+    const stop = el.ownerDocument ? el.ownerDocument.body : null;
+    let current = el;
+    while (current && current !== stop) {
+      if (!isTranslatableTag(current.tagName)) return true;
+      if (current.hasAttribute("data-adl-translated")) return true;
+      // contenteditable="false" 是显式关闭，其余取值（空串 / "true" / "plaintext-only"）都可编辑。
+      const editable = current.getAttribute("contenteditable");
+      if (editable !== null && editable !== "false") return true;
+      if (current.getAttribute("translate") === "no") return true;
+      current = current.parentElement;
+    }
+    return false;
   }
 
   function splitIntoBatches(nodes, { maxNodes, maxChars }) {
@@ -85,7 +101,9 @@
     return (
       location.protocol !== "https:" &&
       location.hostname !== "localhost" &&
-      location.hostname !== "127.0.0.1"
+      location.hostname !== "127.0.0.1" &&
+      // IPv6 回环地址在 URL 里带方括号，也属于安全上下文。
+      location.hostname !== "[::1]"
     );
   }
 
@@ -98,18 +116,9 @@
     let node = walker.nextNode();
     while (node) {
       const parent = node.parentElement;
-      if (parent && isTranslatableTag(parent.tagName)) {
-        const text = (node.textContent ?? "").trim();
-        // 与 content.mjs 的 chunkNodes 行为一致：空白、已翻译、可编辑、translate="no" 都跳过。
-        if (
-          text.length > 1 &&
-          !parent.hasAttribute(MARK) &&
-          !parent.hasAttribute("contenteditable") &&
-          parent.getAttribute("translate") !== "no"
-        ) {
-          nodes.push(node);
-        }
-      }
+      // 与 content.mjs 的 chunkNodes 行为一致：空白节点跳过；父元素自身或任一祖先
+      // 命中可编辑区 / translate="no" / 代码类标签 / 已翻译标记时整体跳过。
+      if (parent && !hasSkippedAncestor(parent)) nodes.push(node);
       node = walker.nextNode();
     }
     return nodes;
@@ -195,6 +204,15 @@
 
     const sourceLanguage = await detectSourceLanguage(nodes);
     if (token !== runId) return;
+
+    // 源语言已经是目标语言：没有再翻译的意义，直接提示并结束。
+    if (
+      sourceLanguage === config.targetLang ||
+      sourceLanguage.toLowerCase() === config.targetLang.toLowerCase()
+    ) {
+      showStatus("页面已经是目标语言", "done");
+      return;
+    }
 
     const options = { sourceLanguage, targetLanguage: config.targetLang };
     // 源语言未知时逐个语言对探测代价太高；用可用性探测兜底，失败再提示。
@@ -294,16 +312,51 @@
   // 还原钩子按插件 id 分槽注册：宿主的 restore_script 只调用本插件的 restore，
   // 不会在多插件同页时误调别人的还原函数。
   const hooks = window.__adlPluginHooks || (window.__adlPluginHooks = {});
-  hooks[PLUGIN_ID] = Object.assign(hooks[PLUGIN_ID] || {}, { restore });
 
-  window.addEventListener("adl:plugin-config", (event) => {
+  // 停用后宿主会 delete __adlPluginInjected[id]，再次激活会重新注入一个新的 IIFE。
+  // 旧实例的监听器和 runId 闭包不清掉会累积：多个监听同时响应配置推送、两套 runId
+  // 交错写页面。这里先回收上一代实例，再注册本代监听。
+  const previous = hooks[PLUGIN_ID];
+  if (previous && typeof previous.dispose === "function") {
+    try {
+      previous.dispose();
+    } catch {
+      /* 上一代实例回收失败不应阻断新实例 */
+    }
+  }
+
+  function dispose() {
+    // 让本代在途翻译失效，销毁会话，并摘掉配置监听。
+    runId += 1;
+    if (activeTranslator) {
+      try {
+        activeTranslator.destroy?.();
+      } catch {
+        /* 忽略销毁失败 */
+      }
+      activeTranslator = null;
+    }
+    window.removeEventListener("adl:plugin-config", onConfig);
+    if (hooks[PLUGIN_ID] && hooks[PLUGIN_ID].dispose === dispose) {
+      delete hooks[PLUGIN_ID].dispose;
+    }
+  }
+
+  function onConfig(event) {
     // 只响应本插件的配置推送：宿主会向页面广播，同页可能有多个插件的监听。
     const pluginId = event?.detail?.pluginId;
     if (pluginId && pluginId !== PLUGIN_ID) return;
     // 配置推送脚本已经写好 hooks[id].config，这里先还原再按新配置重译。
     restore();
     void apply();
+  }
+
+  hooks[PLUGIN_ID] = Object.assign(hooks[PLUGIN_ID] || {}, {
+    restore,
+    dispose,
   });
+
+  window.addEventListener("adl:plugin-config", onConfig);
 
   void apply();
 })();
