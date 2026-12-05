@@ -203,7 +203,7 @@ function notSupportedInjection<T>(): IpcResult<T> {
     error: {
       code: NOT_SUPPORTED_CODE,
       message:
-        '[httpBridge] browser mode has no WebView injection channel; use the desktop app for plugin.contentScript.',
+        '[httpBridge] browser mode has no WebView injection channel; plugin activation and content-script injection require the desktop app.',
     },
   };
 }

@@ -195,6 +195,16 @@ describe('preview-bridge reachable-server workspace merge (Task 7 wave 4)', () =
     },
   );
 
+  it('keeps the composed plugin key set identical to http', { timeout: 10000 }, async () => {
+    // preview plugin 系 http-or-mock spread + 显式同步方法委托：内置目录 / 恢复 /
+    // 标签页激活 / 配置推送 / 空表读取五个新方法必须与 http 端键集一致，
+    // 加专属键而不同步契约时告警（与上面的 clipboard 断言同形）。
+    const { bridge } = await setupBridge();
+    const { createHttpBridge } = await import('../httpBridge');
+    const http = createHttpBridge({ baseUrl: 'http://127.0.0.1:1' });
+    expect(Object.keys(bridge.plugin).sort()).toEqual(Object.keys(http.plugin).sort());
+  });
+
   it(
     'workspace.pickDirectory / revealInFileManager still use the preview impl in the fallback (unreachable) case',
     { timeout: 10000 },

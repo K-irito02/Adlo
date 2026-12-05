@@ -207,17 +207,109 @@ describe('plugin bridge parity', () => {
     });
     expect(result).toEqual({ ok: true, data: report });
   });
-  it('exposes the builtin catalog and restore on every end', async () => {
-    const http = createHttpBridge({ baseUrl: BASE_URL });
-    expect(typeof http.plugin.listBuiltin).toBe('function');
-    expect(typeof http.plugin.restore).toBe('function');
+  it('http listBuiltin hits the builtin route', async () => {
+    const entries = [
+      {
+        id: 'adlo.builtin.translate',
+        name: '翻译',
+        version: '1.0.0',
+        installed: true,
+        dismissed: false,
+      },
+    ];
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ ok: true, data: entries }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
 
-    const tauri = createTauriBridge(BASE_URL);
-    expect(typeof tauri.plugin.listBuiltin).toBe('function');
-    expect(typeof tauri.plugin.restore).toBe('function');
+    const result = await createHttpBridge({ baseUrl: BASE_URL }).plugin.listBuiltin();
 
-    expect(typeof mockPlugin.listBuiltin).toBe('function');
-    expect(typeof mockPlugin.restore).toBe('function');
+    expect(result).toEqual({ ok: true, data: entries });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe(`${BASE_URL}/plugin/builtin`);
+    expect(init?.method).toBe('GET');
+  });
+
+  it('http restore posts the plugin id', async () => {
+    const summary = {
+      id: 'adlo.builtin.translate',
+      name: '翻译',
+      version: '1.0.0',
+      domain: 'browser',
+      status: 'enabled',
+      consented: true,
+      builtin: true,
+      grants: ['panel.ui'],
+      capabilities: ['panel.ui'],
+      installedAt: '2026-12-03T00:00:00Z',
+    };
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ ok: true, data: summary }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createHttpBridge({ baseUrl: BASE_URL }).plugin.restore('adlo.builtin.translate');
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe(`${BASE_URL}/plugin/restore`);
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBe(JSON.stringify({ id: 'adlo.builtin.translate' }));
+  });
+
+  it('http activePluginsForTab returns an empty list', async () => {
+    // 浏览器模式没有可激活的标签页：必须直接回空表，且绝不发请求。
+    const fetchMock = vi.fn(async () => {
+      throw new Error('activePluginsForTab must not hit the network');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await createHttpBridge({ baseUrl: BASE_URL }).plugin.activePluginsForTab(
+      'tab-1',
+    );
+
+    expect(result).toEqual({ ok: true, data: [] });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('mock pushConfig and toggleActivation report NOT_SUPPORTED', async () => {
+    const toggled = await mockPlugin.toggleActivation('adlo.builtin.translate', 'tab-1', true);
+    const pushed = await mockPlugin.pushConfig('adlo.builtin.translate', 'tab-1');
+
+    expect(toggled.ok).toBe(false);
+    if (!toggled.ok) {
+      expect(toggled.error.code).toBe('NOT_SUPPORTED');
+    }
+    expect(pushed.ok).toBe(false);
+    if (!pushed.ok) {
+      expect(pushed.error.code).toBe('NOT_SUPPORTED');
+    }
+    expect(await mockPlugin.activePluginsForTab('tab-1')).toEqual({ ok: true, data: [] });
+  });
+
+  it('tauri activation commands delegate with camelCase args', async () => {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const report = { tabId: 't', pluginId: 'p', active: true, plugins: ['p'] };
+    vi.mocked(invoke)
+      .mockResolvedValueOnce({ ok: true, data: report })
+      .mockResolvedValueOnce({ ok: true, data: undefined })
+      .mockResolvedValueOnce({ ok: true, data: ['p'] });
+
+    const bridge = createTauriBridge(BASE_URL).plugin;
+    const toggled = await bridge.toggleActivation('p', 't', true);
+    await bridge.pushConfig('p', 't');
+    const active = await bridge.activePluginsForTab('t');
+
+    expect(invoke).toHaveBeenCalledWith('plugin_toggle_activation', {
+      pluginId: 'p',
+      tabId: 't',
+      active: true,
+    });
+    expect(invoke).toHaveBeenCalledWith('plugin_push_config', { pluginId: 'p', tabId: 't' });
+    expect(invoke).toHaveBeenCalledWith('plugin_active_for_tab', { tabId: 't' });
+    expect(toggled).toEqual({ ok: true, data: report });
+    expect(active).toEqual({ ok: true, data: ['p'] });
   });
 
   it('reports activation as unsupported in browser mode', async () => {
