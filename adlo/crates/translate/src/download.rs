@@ -265,7 +265,8 @@ mod tests {
 
     #[test]
     fn not_installed_for_empty_dir() {
-        let tmp = std::env::temp_dir().join("adl-translate-test-empty");
+        let tmp =
+            std::env::temp_dir().join(format!("adl-translate-empty-{}", uuid::Uuid::new_v4()));
         let _ = std::fs::remove_dir_all(&tmp);
         assert!(!is_installed(&tmp, &pack_with_no_files()));
     }
@@ -298,7 +299,8 @@ mod tests {
     #[test]
     fn install_with_zero_files_creates_directory_and_succeeds() {
         // 空文件列表（例如清单只声明元数据）应创建目录并成功返回，不 panic。
-        let tmp = std::env::temp_dir().join("adl-translate-test-install-empty");
+        let tmp = std::env::temp_dir()
+            .join(format!("adl-translate-install-empty-{}", uuid::Uuid::new_v4()));
         let _ = std::fs::remove_dir_all(&tmp);
         let client = reqwest::Client::new();
         let rt = tokio::runtime::Runtime::new().expect("构建 runtime");
@@ -326,7 +328,8 @@ mod tests {
     #[test]
     fn empty_file_path_is_a_config_error() {
         // path 为空说明清单坏了：无法拼出任何地址，必须明确报错。
-        let tmp = std::env::temp_dir().join("adl-translate-test-empty-path");
+        let tmp =
+            std::env::temp_dir().join(format!("adl-translate-empty-path-{}", uuid::Uuid::new_v4()));
         let _ = std::fs::remove_dir_all(&tmp);
         let pack = ResolvedPack {
             directory: PathBuf::from("en-xx"),

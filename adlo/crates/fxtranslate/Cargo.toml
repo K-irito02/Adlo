@@ -13,6 +13,9 @@
 edition = "2021"
 name = "fxtranslate"
 version = "0.5.0"
+# 上游已有 `autoexamples/autotests = false`（它自己的仓库布局会显式声明 targets）。
+# 作为下游依赖时这正是我们要的：只编译 lib，不拉进它那些依赖未启用 feature 的
+# examples / tests。正确性由本仓库自己的 parity 与基准测试覆盖。
 build = "build.rs"
 autolib = false
 autobins = false
@@ -157,6 +160,25 @@ optional = true
 
 [build-dependencies.cc]
 version = "1"
+
+# Vendored（见 VENDORED.md）：上游代码原样保留，以便新版可直接覆盖。
+# 它的文档格式与若干 clippy 风格不符合本仓库规范，但**不该由我们改**——
+# 改了就无法再「用新版整体覆盖」同步上游。这里显式豁免，让
+# `cargo clippy -- -D warnings` 不会因此让全量门禁失败。
+# 这些 lint 只影响 vendored crate 自身，不影响我们写的代码。
+[lints.rust]
+missing_docs = "allow"
+unsafe_op_in_unsafe_fn = "allow"
+
+[lints.clippy]
+doc_lazy_continuation = "allow"
+needless_range_loop = "allow"
+large_enum_variant = "allow"
+identity_op = "allow"
+erasing_op = "allow"
+manual_div_ceil = "allow"
+needless_return = "allow"
+useless_vec = "allow"
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies.wasm-bindgen-test]
 version = "0.3"

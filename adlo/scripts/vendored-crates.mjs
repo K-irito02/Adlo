@@ -21,6 +21,18 @@
 const VENDORED_CRATES = ["adlo/crates/fxtranslate"];
 
 /**
+ * vendored crate 对应的 Cargo 包名（供 `cargo clippy --exclude` 使用）。
+ *
+ * 这些 crate 是**整体拷贝进来的上游源码**：它们自带的 `examples/` 与 `tests/`
+ * 依赖上游仓库布局和未默认启用的 feature，作为下游依赖时 `--all-targets`
+ * 编译不过。我们不能改它们（否则无法再用新版整体覆盖），因此
+ * 质量门禁在 workspace 级运行时把它们的 target 排除在外。
+ *
+ * 覆盖它们正确性的是本仓库自己写的测试（如 `crates/translate/tests/real_model.rs`）。
+ */
+const VENDORED_PACKAGES = ["fxtranslate"];
+
+/**
  * True for a path inside a vendored third-party crate.
  *
  * 匹配目录本身及其下任意文件；用 `/` 前缀比较，避免 `fxtranslate-foo`
@@ -36,4 +48,9 @@ export function isVendoredCratePath(relativePath) {
 /** 供测试与其它脚本读取当前登记的 vendored crate 列表。 */
 export function vendoredCrates() {
   return [...VENDORED_CRATES];
+}
+
+/** 供质量门禁 `cargo clippy --exclude` 使用的包名列表。 */
+export function vendoredPackages() {
+  return [...VENDORED_PACKAGES];
 }

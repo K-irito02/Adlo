@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isVendoredCratePath, vendoredCrates } from "./vendored-crates.mjs";
+import { isVendoredCratePath, vendoredCrates, vendoredPackages } from "./vendored-crates.mjs";
 
 test("matches the vendored crate directory itself and any file under it", () => {
   assert.equal(isVendoredCratePath("adlo/crates/fxtranslate"), true);
@@ -34,4 +34,22 @@ test("returned list is a copy, not the internal array", () => {
   const first = vendoredCrates();
   first.push("adlo/crates/bogus");
   assert.equal(vendoredCrates().includes("adlo/crates/bogus"), false);
+});
+
+test("vendoredPackages lists the Cargo package names for --exclude", () => {
+  const packages = vendoredPackages();
+  assert.ok(packages.length > 0, "至少登记一个 vendored 包名");
+  // 包名用于 `cargo clippy --exclude <pkg>`：必须是非空、无路径分隔符的裸名。
+  for (const pkg of packages) {
+    assert.equal(pkg.includes("/"), false, `${pkg} 应是裸包名`);
+    assert.equal(pkg.includes("\\"), false, `${pkg} 应是裸包名`);
+    assert.ok(pkg.length > 0);
+  }
+  assert.ok(packages.includes("fxtranslate"), "当前 vendored 引擎应登记为 fxtranslate");
+});
+
+test("vendoredPackages returns a copy", () => {
+  const first = vendoredPackages();
+  first.push("bogus");
+  assert.equal(vendoredPackages().includes("bogus"), false);
 });

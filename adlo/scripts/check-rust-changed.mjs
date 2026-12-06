@@ -20,6 +20,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { findLockedDevExecutables, devStopHint } from "./dev-instance.mjs";
+import { vendoredPackages } from "./vendored-crates.mjs";
 
 const implRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cargo = process.platform === "win32" ? "cargo.exe" : "cargo";
@@ -195,9 +196,23 @@ export function clippyArgs(files) {
     if (!shellChanged) {
       args.push("--exclude", "adlo");
     }
+    // vendored crate 的 examples/tests 依赖上游仓库布局，作为下游依赖编译不过；
+    // 它们的正确性由我们自己的测试覆盖（见 scripts/vendored-crates.mjs）。
+    for (const pkg of vendoredPackages()) {
+      args.push("--exclude", pkg);
+    }
   } else {
     for (const pkg of dirs.map(packageNameOf)) {
+      // vendored crate 自身变更时也跳过：我们不改它的 target，改了就无法同步上游。
+      if (vendoredPackages().includes(pkg)) {
+        continue;
+      }
       args.push("-p", pkg);
+    }
+    if (args.length === 1) {
+      // 变更只落在 vendored crate：没有需要 clippy 的第一方 crate。
+      console.log("[check-rust] clippy skipped (only vendored crate changed)");
+      return null;
     }
   }
   args.push("--all-targets", "--", "-D", "warnings");
@@ -271,6 +286,10 @@ function main() {
   }
   if (options.all || rustFiles.length > 0) {
     const args = clippyArgs(rustFiles);
+    if (args === null) {
+      // 变更只落在 vendored crate：没有需要 clippy 的第一方 crate。
+      return;
+    }
     // 含壳层时先 stage sidecar：`src-tauri` 的 build script 会校验
     // `bundle.externalBin`（`src-tauri/binaries/adl-server-<triple>.exe`），
     // 干净工作树直接 clippy 会以「resource path ... doesn't exist」失败。

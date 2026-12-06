@@ -678,7 +678,13 @@ export function FirstRunProvisioningWizard({ onClose }: FirstRunProvisioningWiza
   }>({ installed: false, totalSize: 0, busy: false, progressText: '', error: null });
 
   const refreshModel = useCallback(async () => {
-    const result = await window.digitalLife.translate.status().catch(() => null);
+    // 桥可能没有 translate 域（旧宿主 / 浏览器模式的旧桥）：按「无模型信息」处理，
+    // 而不是让 `undefined.status()` 抛错把整个向导弄崩。
+    const bridge = window.digitalLife?.translate;
+    if (!bridge) {
+      return;
+    }
+    const result = await bridge.status().catch(() => null);
     if (!result?.ok) {
       return;
     }
@@ -705,11 +711,15 @@ export function FirstRunProvisioningWizard({ onClose }: FirstRunProvisioningWiza
   }, [phase, refreshModel]);
 
   const downloadModel = useCallback(async () => {
+    const bridge = window.digitalLife?.translate;
+    if (!bridge) {
+      return;
+    }
     setModel((prev) => ({ ...prev, busy: true, error: null }));
     // 下载是长任务（约 32 MB）；轮询让进度可见，而不是让按钮一直转圈。
     const timer = window.setInterval(() => void refreshModel(), 800);
     try {
-      const result = await window.digitalLife.translate.install('en', 'zh-Hans');
+      const result = await bridge.install('en', 'zh-Hans');
       if (!result.ok) {
         setModel((prev) => ({ ...prev, error: result.error.message }));
       }

@@ -148,6 +148,9 @@ test("clippyArgs scopes to changed crates and excludes the shell when it did not
     "--workspace",
     "--exclude",
     "adlo",
+    // vendored crate 的 examples/tests 作为下游依赖编译不过，必须排除。
+    "--exclude",
+    "fxtranslate",
     "--all-targets",
     "--",
     "-D",
@@ -162,6 +165,11 @@ test("clippyArgs scopes to changed crates and excludes the shell when it did not
     "-D",
     "warnings",
   ]);
+});
+
+test("clippyArgs skips a change that only touches a vendored crate", () => {
+  // 我们不改 vendored crate 的 target（改了就无法同步上游），所以没有可 lint 的第一方代码。
+  assert.equal(clippyArgs(["adlo/crates/fxtranslate/src/lib.rs"]), null);
 });
 
 test("shouldStageSidecar only when clippy compiles the shell", () => {

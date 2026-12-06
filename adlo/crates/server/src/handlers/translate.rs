@@ -440,16 +440,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn batch_limit_is_sane() {
-        // 上限应能容纳整页长文，但不至于让一次请求无限膨胀。
-        assert!(MAX_BATCH_ITEMS >= 500, "整页翻译应能一次送上千段");
-        assert!(MAX_BATCH_ITEMS <= 10_000, "上限不应大到失去保护意义");
+    fn batch_limit_rejects_one_past_the_cap() {
+        // 断言「恰好超限会被拒」而不是「常量大于某个数」——后者 clippy 会判为常量断言，
+        // 且无法证明保护真的生效。
+        let request = RunRequest {
+            source: "en".into(),
+            target: "zh-Hans".into(),
+            texts: vec![String::new(); MAX_BATCH_ITEMS + 1],
+        };
+        let rt = tokio::runtime::Runtime::new().expect("构建 runtime");
+        let state = crate::test_util::test_server_state();
+        let err = rt.block_on(run_inner(&state, request)).expect_err("超限必须被拒绝");
+        assert!(matches!(err, AppError::InvalidInput(_)), "实际：{err}");
     }
 
     #[test]
-    fn text_limit_covers_a_long_paragraph() {
-        // 8000 字符约等于一整屏密集正文；再长应让调用方按句切分。
-        assert!(MAX_TEXT_CHARS >= 2000);
+    fn text_limit_rejects_one_past_the_cap() {
+        let request = RunRequest {
+            source: "en".into(),
+            target: "zh-Hans".into(),
+            texts: vec!["a".repeat(MAX_TEXT_CHARS + 1)],
+        };
+        let rt = tokio::runtime::Runtime::new().expect("构建 runtime");
+        let state = crate::test_util::test_server_state();
+        let err = rt.block_on(run_inner(&state, request)).expect_err("超长单段必须被拒绝");
+        assert!(matches!(err, AppError::InvalidInput(_)), "实际：{err}");
     }
 
     #[test]

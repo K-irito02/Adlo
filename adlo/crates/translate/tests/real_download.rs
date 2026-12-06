@@ -17,16 +17,10 @@ fn enabled() -> bool {
     matches!(std::env::var("ADL_TRANSLATE_DOWNLOAD_TEST").as_deref(), Ok("1"))
 }
 
-/// 临时目录，测试结束后删除。
+/// 测试用临时目录：按 crate 名 + uuid 命名，避免并发用例互相覆盖。
 fn temp_root(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "adl-translate-dl-{name}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or_default()
-    ));
+    let dir =
+        std::env::temp_dir().join(format!("adl-translate-dl-{name}-{}", uuid::Uuid::new_v4()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
