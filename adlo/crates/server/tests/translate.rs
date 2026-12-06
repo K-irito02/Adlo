@@ -137,20 +137,20 @@ async fn uninstall_unknown_pair_is_not_found() {
 }
 
 #[tokio::test]
-async fn status_reports_effective_source() {
+async fn status_reports_effective_source_order() {
     let state = common::state("translate-source-status").await;
     let (status, body) = common::send_request(state, Method::GET, "/translate/status", None).await;
 
     assert_eq!(status, StatusCode::OK, "body={body}");
     let source = &body["data"]["source"];
-    // 全新数据根：没有镜像配置，因此实际走 canonical（第三方地址）。
+    // 全新数据根：没有镜像配置，默认走 Gitee → GitHub 双源。
     assert_eq!(source["mirrorBase"], serde_json::Value::Null);
-    assert_eq!(source["effective"], "canonical");
-    assert_eq!(source["allowCanonicalFallback"], true);
+    assert_eq!(source["allowDefaultFallback"], true);
+    assert_eq!(source["order"], json!(["gitee", "github"]));
 }
 
 #[tokio::test]
-async fn setting_a_mirror_flips_effective_source() {
+async fn setting_a_mirror_puts_it_first_in_order() {
     let state = common::state("translate-source-set").await;
     let (status, body) = common::send_request(
         state.clone(),
@@ -158,19 +158,37 @@ async fn setting_a_mirror_flips_effective_source() {
         "/translate/source",
         Some(json!({
             "mirrorBase": "https://models.example.com/adlo",
-            "allowCanonicalFallback": false
+            "allowDefaultFallback": true
         })),
     )
     .await;
 
     assert_eq!(status, StatusCode::OK, "body={body}");
-    assert_eq!(body["data"]["effective"], "mirror");
     assert_eq!(body["data"]["mirrorBase"], "https://models.example.com/adlo");
+    assert_eq!(body["data"]["order"], json!(["mirror", "gitee", "github"]));
 
     // 再次读 status，应反映同一配置（持久化已生效）。
     let (_, status_body) =
         common::send_request(state, Method::GET, "/translate/status", None).await;
-    assert_eq!(status_body["data"]["source"]["effective"], "mirror");
+    assert_eq!(status_body["data"]["source"]["order"], json!(["mirror", "gitee", "github"]));
+}
+
+#[tokio::test]
+async fn mirror_without_fallback_is_the_only_source() {
+    let state = common::state("translate-source-mirror-only").await;
+    let (status, body) = common::send_request(
+        state,
+        Method::POST,
+        "/translate/source",
+        Some(json!({
+            "mirrorBase": "https://models.example.com/adlo",
+            "allowDefaultFallback": false
+        })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    assert_eq!(body["data"]["order"], json!(["mirror"]));
 }
 
 #[tokio::test]
@@ -180,7 +198,7 @@ async fn rejects_non_http_mirror() {
         state,
         Method::POST,
         "/translate/source",
-        Some(json!({ "mirrorBase": "ftp://x/y", "allowCanonicalFallback": true })),
+        Some(json!({ "mirrorBase": "ftp://x/y", "allowDefaultFallback": true })),
     )
     .await;
 
@@ -189,41 +207,57 @@ async fn rejects_non_http_mirror() {
 }
 
 #[tokio::test]
-async fn rejects_disabling_fallback_without_a_mirror() {
-    // 这个组合会让模型无法下载：保存时就拒绝，而不是等用户点下载才报错。
-    let state = common::state("translate-source-nofallback").await;
-    let (status, body) = common::send_request(
-        state,
-        Method::POST,
-        "/translate/source",
-        Some(json!({ "mirrorBase": null, "allowCanonicalFallback": false })),
-    )
-    .await;
-
-    assert_eq!(status, StatusCode::BAD_REQUEST, "body={body}");
-    assert_eq!(body["error"]["code"], "INVALID_INPUT");
-}
-
-#[tokio::test]
-async fn clearing_the_mirror_returns_to_canonical() {
+async fn clearing_the_mirror_returns_to_default_sources() {
     let state = common::state("translate-source-clear").await;
     let (_, first) = common::send_request(
         state.clone(),
         Method::POST,
         "/translate/source",
-        Some(json!({ "mirrorBase": "https://m.example.com", "allowCanonicalFallback": true })),
+        Some(json!({ "mirrorBase": "https://m.example.com", "allowDefaultFallback": true })),
     )
     .await;
-    assert_eq!(first["data"]["effective"], "mirror");
+    assert_eq!(first["data"]["order"], json!(["mirror", "gitee", "github"]));
 
     let (status, cleared) = common::send_request(
         state,
         Method::POST,
         "/translate/source",
-        Some(json!({ "mirrorBase": "", "allowCanonicalFallback": true })),
+        Some(json!({ "mirrorBase": "", "allowDefaultFallback": true })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "body={cleared}");
-    assert_eq!(cleared["data"]["effective"], "canonical");
     assert_eq!(cleared["data"]["mirrorBase"], serde_json::Value::Null);
+    assert_eq!(cleared["data"]["order"], json!(["gitee", "github"]));
+}
+
+#[tokio::test]
+async fn purge_cleans_model_directory_and_is_idempotent() {
+    let state = common::state("translate-purge").await;
+    let root = state.data_dir.join("translation-models");
+    std::fs::create_dir_all(root.join("en-zh-Hans")).expect("建目录");
+    std::fs::write(root.join("en-zh-Hans").join("model.bin"), vec![0u8; 1024]).expect("写文件");
+
+    let (status, body) = common::send_request(
+        state.clone(),
+        Method::POST,
+        "/translate/purge",
+        Some(json!({ "pluginId": "adlo.builtin.translate" })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    assert_eq!(body["data"]["removedPacks"], 1);
+    assert!(body["data"]["removedBytes"].as_u64().unwrap() >= 1024);
+    assert!(!root.exists(), "模型目录应被删除");
+
+    // 再清一次：目录已不在，仍应成功且计数为 0（幂等）。
+    let (status, again) = common::send_request(
+        state,
+        Method::POST,
+        "/translate/purge",
+        Some(json!({ "pluginId": "adlo.builtin.translate" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "body={again}");
+    assert_eq!(again["data"]["removedPacks"], 0);
 }

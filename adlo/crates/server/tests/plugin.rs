@@ -896,6 +896,55 @@ fn seed_builtins(state: &adl_server::ServerState) {
 }
 
 #[tokio::test]
+async fn uninstalling_translate_plugin_removes_downloaded_models() {
+    // 卸载内置翻译插件时，必须连带清掉下载的模型：几十 MB 留在磁盘上没有用处，
+    // 用户也会合理地认为「卸载 = 数据也清掉」。
+    let state = state().await;
+    seed_builtins(&state);
+
+    // 造一个已下载的模型目录 + 源配置。
+    let models = state.data_dir.join("translation-models").join("en-zh-Hans");
+    std::fs::create_dir_all(&models).expect("建模型目录");
+    std::fs::write(models.join("model.bin"), vec![0u8; 2048]).expect("写模型文件");
+    std::fs::write(state.data_dir.join("model-source.json"), b"{}").expect("写源配置");
+
+    let (status, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/uninstall",
+        Some(json!({ "id": "adlo.builtin.translate" })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!state.data_dir.join("translation-models").exists(), "模型目录应被删除");
+    assert!(!state.data_dir.join("model-source.json").exists(), "模型源配置应被删除");
+}
+
+#[tokio::test]
+async fn uninstalling_other_plugins_keeps_translate_models() {
+    // 反向护栏：别的插件卸载不该误删翻译模型。
+    let state = state().await;
+    seed_builtins(&state);
+
+    let models = state.data_dir.join("translation-models").join("en-zh-Hans");
+    std::fs::create_dir_all(&models).expect("建模型目录");
+    std::fs::write(models.join("model.bin"), vec![0u8; 16]).expect("写模型文件");
+
+    let (status, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/uninstall",
+        // 不存在的插件：卸载会失败，但更重要的是不该碰模型目录。
+        Some(json!({ "id": "dev.example.someone-else" })),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(state.data_dir.join("translation-models").exists(), "非翻译插件卸载不应删除翻译模型");
+}
+
+#[tokio::test]
 async fn builtin_endpoint_lists_embedded_plugins_with_state() {
     let state = state().await;
     seed_builtins(&state);

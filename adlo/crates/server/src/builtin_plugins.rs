@@ -39,6 +39,17 @@ pub fn is_builtin_id(id: &str) -> bool {
     BUILTIN_PLUGINS.iter().any(|plugin| plugin.id == id)
 }
 
+/// 内置翻译插件的 id。
+///
+/// 单独提出来是因为它带**外部数据**（下载的模型，几十 MB）：卸载时要连带清理，
+/// 而不像其它内置插件那样只删登记与副本。
+pub const TRANSLATE_PLUGIN_ID: &str = "adlo.builtin.translate";
+
+/// 该 id 是否是内置翻译插件（决定卸载时是否清理模型数据）。
+pub fn is_translate_plugin(id: &str) -> bool {
+    id == TRANSLATE_PLUGIN_ID
+}
+
 /// 把内置插件资源落盘到 `<root>/builtin-plugins/<id>/`，返回各插件源目录。
 pub fn materialize(root: &std::path::Path) -> Result<Vec<(String, PathBuf)>, adl_errors::AppError> {
     let mut out = Vec::with_capacity(BUILTIN_PLUGINS.len());

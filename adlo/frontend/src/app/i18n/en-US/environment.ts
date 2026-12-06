@@ -139,6 +139,19 @@ export const environmentEn = {
   firstRunRetriesExhausted: '3 retries used',
   firstRunSummaryAllReady: 'All ready',
   firstRunSummaryFailed: '{ready} ready, {failed} failed',
+  // Optional: translation model (kept separate from the required items above)
+  firstRunTranslateModelTitle: 'Translation model',
+  firstRunTranslateModelOptional: 'Optional',
+  firstRunTranslateModelHint:
+    'Used to translate English pages into Chinese. Translation runs entirely on this machine — no network needed, and page content is never sent to any server.',
+  firstRunTranslateModelInstalled: 'Downloaded. Translation is ready.',
+  firstRunTranslateModelDownload: 'Download model',
+  firstRunTranslateModelDownloading: 'Downloading…',
+  firstRunTranslateModelSize: 'about {mb} MB',
+  firstRunTranslateModelProgress: 'Downloading {pct}%',
+  firstRunTranslateModelFailed: 'Download failed: {message}',
+  firstRunTranslateModelLater:
+    'Skipping it does not affect anything else. You can download it later from the Translate plugin in the right-side plugin panel.',
   firstRunSystemNote: 'System install',
   firstRunHostedNote: 'Host-managed',
   firstRunBashBundled: 'Included with Git',

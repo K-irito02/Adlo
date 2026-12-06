@@ -40,6 +40,12 @@ export function PluginSandbox({ plugin, url }: PluginSandboxProps) {
             id,
             useAppStore.getState().browserActiveTabId ?? '',
           ),
+        // 翻译模型下载/卸载：面板据此让用户按需下载，不必去首启向导。
+        translate: {
+          status: () => window.digitalLife.translate.status(),
+          install: (source, target) => window.digitalLife.translate.install(source, target),
+          uninstall: (source, target) => window.digitalLife.translate.uninstall(source, target),
+        },
       };
       void handlePluginBusRequest(context, event.data, host).then((response) => {
         // 异步返回时插件可能已切换/卸载：丢弃，避免把旧请求的应答投给新文档。

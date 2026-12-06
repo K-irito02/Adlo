@@ -663,6 +663,68 @@ export function FirstRunProvisioningWizard({ onClose }: FirstRunProvisioningWiza
   const doneCount = items.filter((item) => item.status === 'done').length;
   const allDone = phase === 'done' && failed.length === 0;
 
+  // ── 可选：翻译模型下载 ────────────────────────────────────────────
+  //
+  // 与 node/git/dsh/opencode 的区别（用户明确要求）：
+  // - **不是必需项**：不参与「准备完成」的判定，不下载也能正常进入应用；
+  // - 只影响「翻译」这一个功能，用户可以在插件面板里随时补下；
+  // - 因此单独一块、单独一个按钮，排在必需项之后。
+  const [model, setModel] = useState<{
+    installed: boolean;
+    totalSize: number;
+    busy: boolean;
+    progressText: string;
+    error: string | null;
+  }>({ installed: false, totalSize: 0, busy: false, progressText: '', error: null });
+
+  const refreshModel = useCallback(async () => {
+    const result = await window.digitalLife.translate.status().catch(() => null);
+    if (!result?.ok) {
+      return;
+    }
+    const pack = result.data.packs.find(
+      (item) => item.source === 'en' && item.target === 'zh-Hans',
+    );
+    setModel((prev) => ({
+      ...prev,
+      installed: Boolean(pack?.installed),
+      totalSize: pack?.totalSize ?? 0,
+      progressText: result.data.progress
+        ? formatT(t, 'firstRunTranslateModelProgress', {
+            pct: String(Math.round((result.data.progress.fraction ?? 0) * 100)),
+          })
+        : '',
+    }));
+  }, [t]);
+
+  // 只在准备完成后查一次：向导运行中查没有意义（用户还没看到这一块）。
+  useEffect(() => {
+    if (phase === 'done') {
+      void refreshModel();
+    }
+  }, [phase, refreshModel]);
+
+  const downloadModel = useCallback(async () => {
+    setModel((prev) => ({ ...prev, busy: true, error: null }));
+    // 下载是长任务（约 32 MB）；轮询让进度可见，而不是让按钮一直转圈。
+    const timer = window.setInterval(() => void refreshModel(), 800);
+    try {
+      const result = await window.digitalLife.translate.install('en', 'zh-Hans');
+      if (!result.ok) {
+        setModel((prev) => ({ ...prev, error: result.error.message }));
+      }
+    } catch (error) {
+      setModel((prev) => ({
+        ...prev,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+    } finally {
+      window.clearInterval(timer);
+      setModel((prev) => ({ ...prev, busy: false, progressText: '' }));
+      await refreshModel();
+    }
+  }, [refreshModel]);
+
   const title =
     phase === 'done'
       ? failed.length > 0
@@ -881,6 +943,49 @@ export function FirstRunProvisioningWizard({ onClose }: FirstRunProvisioningWiza
           )}
           {guideRow(t.harnessWizardDsh, 'dsh', t.settingsDsh)}
           {guideRow(t.harnessWizardOpencode, 'opencode', t.settingsOpencode)}
+        </div>
+        {/* 可选：翻译模型。与上面的必需项区分开——不下载也能正常使用应用。 */}
+        <div className="adl-fr-optional" data-testid="first-run-translate-model">
+          <div className="adl-fr-optional__head">
+            <span className="adl-fr-optional__title">{t.firstRunTranslateModelTitle}</span>
+            <span className="adl-fr-optional__badge">{t.firstRunTranslateModelOptional}</span>
+          </div>
+          <p className="adl-fr-optional__hint">{t.firstRunTranslateModelHint}</p>
+          {model.installed ? (
+            <div className="adl-fr-optional__row">
+              <span className="adl-fr-optional__state">{t.firstRunTranslateModelInstalled}</span>
+            </div>
+          ) : (
+            <div className="adl-fr-optional__row">
+              <button
+                type="button"
+                className="adl-fr-btn adl-fr-btn--secondary"
+                onClick={() => void downloadModel()}
+                disabled={model.busy}
+                data-testid="first-run-translate-model-download"
+              >
+                {model.busy
+                  ? t.firstRunTranslateModelDownloading
+                  : t.firstRunTranslateModelDownload}
+              </button>
+              <span className="adl-fr-optional__size">
+                {formatT(t, 'firstRunTranslateModelSize', {
+                  mb: (model.totalSize / (1024 * 1024)).toFixed(1),
+                })}
+              </span>
+            </div>
+          )}
+          {model.progressText ? (
+            <div className="adl-fr-optional__progress">{model.progressText}</div>
+          ) : null}
+          {model.error ? (
+            <div className="adl-fr-optional__error">
+              {formatT(t, 'firstRunTranslateModelFailed', { message: model.error })}
+            </div>
+          ) : null}
+          <p className="adl-fr-optional__hint adl-fr-optional__hint--small">
+            {t.firstRunTranslateModelLater}
+          </p>
         </div>
         {failed.length > 0 ? (
           <div className="adl-fr-fail">

@@ -17,18 +17,18 @@ use serde::{Deserialize, Serialize};
 pub struct ModelFile {
     /// 相对文件名；也是落盘时相对语言对目录的路径。
     pub name: String,
-    /// 清单里的 canonical 下载地址（当前为 Mozilla CDN）。
+    /// 在 Release 资产 / 镜像里的相对路径（如 `model.enzh.intgemm.alphas.bin.zst`）。
     ///
-    /// 这是**兜底**地址，不是首选：配置了自托管镜像时优先走镜像（见
-    /// [`ModelSourceConfig::candidates`](crate::ModelSourceConfig::candidates)）。
-    pub url: String,
-    /// 在镜像 / 发布桶里的相对路径（如 `translations-models-v2/<hash>.zst`）。
+    /// 默认源（Gitee / GitHub Release）与自建镜像都拼在各自的基址后面，
+    /// 因此一个 `path` 同时服务所有来源。
+    pub path: String,
+    /// 可选的直链覆盖。
     ///
-    /// 与 `url` 分开存的原因：换镜像时只改配置里的基址，文件路径保持不变；
-    /// 也不必从 URL 里反向解析路径（不同 CDN 的路径结构可能不同）。
-    /// 缺省时回落到 `url`（老清单兼容）。
-    #[serde(default)]
-    pub path: Option<String>,
+    /// 留空时由 [`ModelSourceConfig::candidates`](crate::ModelSourceConfig::candidates)
+    /// 按「镜像 → Gitee → GitHub」推导。仅当某个文件确实不在 Release 里、
+    /// 或需要指向特例地址时才填。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     /// 解压后的字节数；用于进度与完整性预检。
     pub size: u64,
     /// 解压后内容的 sha256（小写十六进制）。
@@ -39,19 +39,9 @@ pub struct ModelFile {
 }
 
 impl ModelFile {
-    /// 供镜像拼接用的相对路径：优先 `path`，缺省时从 `url` 里截取路径部分。
-    ///
-    /// 截取失败（URL 畸形）时返回空串，由调用方按错误处理——不猜一个可能错的路径。
+    /// 镜像 / Release 里用的相对路径。
     pub fn mirror_path(&self) -> &str {
-        if let Some(path) = self.path.as_deref() {
-            return path.trim_start_matches('/');
-        }
-        // `https://host/a/b.zst` → `a/b.zst`
-        self.url
-            .split_once("://")
-            .and_then(|(_, rest)| rest.split_once('/'))
-            .map(|(_, path)| path)
-            .unwrap_or("")
+        self.path.trim_start_matches('/')
     }
 }
 
@@ -294,13 +284,13 @@ mod tests {
           "display_name": "英语 → 简体中文",
           "architecture": "base-memory",
           "files": [
-            { "name": "model.enzh.intgemm.alphas.bin", "url": "https://example.invalid/m.zst",
+            { "name": "model.enzh.intgemm.alphas.bin", "path": "model.enzh.intgemm.alphas.bin.zst",
               "size": 43840000, "sha256": "aa", "compression": "zstd" },
-            { "name": "srcvocab.enzh.spm", "url": "https://example.invalid/s.zst",
+            { "name": "srcvocab.enzh.spm", "path": "srcvocab.enzh.spm.zst",
               "size": 807000, "sha256": "bb", "compression": "zstd" },
-            { "name": "trgvocab.enzh.spm", "url": "https://example.invalid/t.zst",
+            { "name": "trgvocab.enzh.spm", "path": "trgvocab.enzh.spm.zst",
               "size": 776000, "sha256": "cc", "compression": "zstd" },
-            { "name": "lex.50.50.enzh.s2t.bin", "url": "https://example.invalid/l.zst",
+            { "name": "lex.50.50.enzh.s2t.bin", "path": "lex.50.50.enzh.s2t.bin.zst",
               "size": 6500000, "sha256": "dd", "compression": "zstd" }
           ]
         }
@@ -345,7 +335,7 @@ mod tests {
     #[test]
     fn incomplete_pack_lists_missing_files() {
         let raw = r#"{"version":1,"packs":[{"source":"en","target":"ja","files":[
-            {"name":"model.enja.intgemm.alphas.bin","url":"u","size":1,"sha256":"a"}
+            {"name":"model.enja.intgemm.alphas.bin","path":"model.enja.bin.zst","size":1,"sha256":"a"}
         ]}]}"#;
         let m = ModelManifest::from_json(raw).expect("应能解析");
         let err = m.resolve("en", "ja").expect_err("缺词表必须报错");
@@ -361,7 +351,7 @@ mod tests {
     #[test]
     fn rejects_path_traversal_in_file_names() {
         let raw = r#"{"version":1,"packs":[{"source":"en","target":"xx","files":[
-            {"name":"../escape.bin","url":"u","size":1,"sha256":"a"}
+            {"name":"../escape.bin","path":"../escape.bin.zst","size":1,"sha256":"a"}
         ]}]}"#;
         let m = ModelManifest::from_json(raw).expect("应能解析");
         let err = m.resolve("en", "xx").expect_err("路径跳跃必须被拒绝");

@@ -83,16 +83,21 @@ pub async fn install_pack(
 
         let mirror_path = file.mirror_path();
         if mirror_path.is_empty() {
+            return Err(AppError::Config(format!("{} 的 path 为空，无法确定下载地址", file.name)));
+        }
+        // 直链覆盖优先（清单里显式给了 url），否则按「镜像 → Gitee → GitHub」推导。
+        let candidates = match file.url.as_deref() {
+            Some(url) if !url.trim().is_empty() => vec![crate::source::Candidate {
+                url: url.trim().to_string(),
+                origin: crate::source::Origin::Overridden,
+            }],
+            _ => source.candidates(mirror_path),
+        };
+        if candidates.is_empty() {
             return Err(AppError::Config(format!(
-                "{} 既没有 path 也没有可解析的 url，无法确定镜像路径",
+                "{} 没有可用的下载来源（既没有直链，也没有镜像/默认源）",
                 file.name
             )));
-        }
-        let candidates = source.candidates(&file.url, mirror_path);
-        if candidates.is_empty() {
-            return Err(AppError::Config(
-                "模型下载源配置为「仅镜像」但没有配置镜像地址".to_string(),
-            ));
         }
 
         let mut last_error = None;
@@ -305,9 +310,23 @@ mod tests {
     }
 
     #[test]
-    fn mirror_only_without_mirror_fails_loudly_before_network() {
-        // 「仅镜像但没配镜像」是配置错误：必须给出可读错误，不能悄悄用第三方地址。
-        let tmp = std::env::temp_dir().join("adl-translate-test-no-source");
+    fn no_mirror_still_uses_default_sources() {
+        // 「不回落」只在**配置了镜像**时才有意义：没有镜像时，默认源就是实际生效的
+        // 下载地址，此时拒绝下载等于把功能弄坏。这里验证该组合仍会给出候选。
+        let source = crate::source::ModelSourceConfig {
+            mirror_base: None,
+            allow_default_fallback: false,
+            ..Default::default()
+        };
+        let candidates = source.candidates("model.bin.zst");
+        assert_eq!(candidates.len(), 2, "仍应有 Gitee + GitHub 两个默认源");
+        assert_eq!(candidates[0].origin, crate::source::Origin::Default("gitee"));
+    }
+
+    #[test]
+    fn empty_file_path_is_a_config_error() {
+        // path 为空说明清单坏了：无法拼出任何地址，必须明确报错。
+        let tmp = std::env::temp_dir().join("adl-translate-test-empty-path");
         let _ = std::fs::remove_dir_all(&tmp);
         let pack = ResolvedPack {
             directory: PathBuf::from("en-xx"),
@@ -318,8 +337,8 @@ mod tests {
                 architecture: String::new(),
                 files: vec![crate::manifest::ModelFile {
                     name: "model.bin".into(),
-                    url: "https://example.invalid/m.zst".into(),
-                    path: Some("m.zst".into()),
+                    path: "///".into(),
+                    url: None,
                     size: 4,
                     sha256: "00".repeat(32),
                     compression: None,
@@ -329,16 +348,12 @@ mod tests {
             src_vocab: "src.spm".into(),
             trg_vocab: "trg.spm".into(),
         };
-        let source = crate::source::ModelSourceConfig {
-            mirror_base: None,
-            allow_canonical_fallback: false,
-            ..Default::default()
-        };
+        let source = crate::source::ModelSourceConfig::default();
         let client = reqwest::Client::new();
         let rt = tokio::runtime::Runtime::new().expect("构建 runtime");
         let err = rt
             .block_on(install_pack(&client, &tmp, &pack, &source, None))
-            .expect_err("没有可用源时必须报错");
+            .expect_err("空 path 必须报错");
         assert!(matches!(err, AppError::Config(_)), "应是配置错误：{err}");
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -348,11 +363,11 @@ mod tests {
 mod mirror_path_tests {
     use crate::manifest::ModelFile;
 
-    fn file(url: &str, path: Option<&str>) -> ModelFile {
+    fn file(path: &str) -> ModelFile {
         ModelFile {
             name: "x.bin".into(),
-            url: url.into(),
-            path: path.map(str::to_string),
+            path: path.into(),
+            url: None,
             size: 1,
             sha256: String::new(),
             compression: None,
@@ -360,20 +375,15 @@ mod mirror_path_tests {
     }
 
     #[test]
-    fn explicit_path_wins_and_leading_slash_is_stripped() {
-        let f = file("https://a/b/c.zst", Some("/translations-models-v2/x.zst"));
-        assert_eq!(f.mirror_path(), "translations-models-v2/x.zst");
+    fn leading_slash_is_stripped_from_path() {
+        let f = file("/model.enzh.intgemm.alphas.bin.zst");
+        assert_eq!(f.mirror_path(), "model.enzh.intgemm.alphas.bin.zst");
     }
 
     #[test]
-    fn falls_back_to_url_path_when_path_absent() {
-        let f = file("https://host.example/main-workspace/x.zst", None);
-        assert_eq!(f.mirror_path(), "main-workspace/x.zst");
-    }
-
-    #[test]
-    fn malformed_url_yields_empty_path_not_a_guess() {
-        let f = file("not-a-url", None);
-        assert_eq!(f.mirror_path(), "");
+    fn plain_release_asset_name_is_kept_as_is() {
+        // Release 资产名就是平的：不含目录层级。
+        let f = file("srcvocab.enzh.spm.zst");
+        assert_eq!(f.mirror_path(), "srcvocab.enzh.spm.zst");
     }
 }

@@ -9,32 +9,28 @@
       "files": [
         {
           "name": "model.enzh.intgemm.alphas.bin",
-          "url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/321191b6-2c42-4bca-84ec-b7b074b67bd6.zst",
-          "path": "translations-models-v2/321191b6-2c42-4bca-84ec-b7b074b67bd6.zst",
+          "path": "model.enzh.intgemm.alphas.bin.zst",
           "size": 43849787,
           "sha256": "4e5accc141373565ddc8fa1565bceaa8d0c3482a82cab8131c719ebcc6c2157c",
           "compression": "zstd"
         },
         {
           "name": "srcvocab.enzh.spm",
-          "url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/83278466-fec4-4944-a99d-c2372fa9de88.zst",
-          "path": "translations-models-v2/83278466-fec4-4944-a99d-c2372fa9de88.zst",
+          "path": "srcvocab.enzh.spm.zst",
           "size": 806952,
           "sha256": "bd9b65504acc6d9726dd281f7defc2adb7c2c22d0688fe2f84697de25197c8c5",
           "compression": "zstd"
         },
         {
           "name": "trgvocab.enzh.spm",
-          "url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/84236654-1b66-42fc-9ba2-74c37f27e5eb.zst",
-          "path": "translations-models-v2/84236654-1b66-42fc-9ba2-74c37f27e5eb.zst",
+          "path": "trgvocab.enzh.spm.zst",
           "size": 772004,
           "sha256": "aded6993c36e440284d11cec3f6b8aef9c0e43188a772d80be342a713adf223d",
           "compression": "zstd"
         },
         {
           "name": "lex.50.50.enzh.s2t.bin",
-          "url": "https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/translations-models-v2/900beaed-2dba-4a88-ad7c-852ec9e73f6a.zst",
-          "path": "translations-models-v2/900beaed-2dba-4a88-ad7c-852ec9e73f6a.zst",
+          "path": "lex.50.50.enzh.s2t.bin.zst",
           "size": 6506248,
           "sha256": "4a5e5827788060f1d718a8132b69440929387514a045796e9b77f935db68c055",
           "compression": "zstd"

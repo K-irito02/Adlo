@@ -78,4 +78,16 @@ export interface TranslateBridge {
    * @command POST /translate/uninstall (body { source, target })
    */
   uninstall: (source: string, target: string) => Promise<IpcResult<{ removed: boolean }>>;
+
+  /**
+   * 删除**该插件的全部翻译数据**（缓存目录里的所有语言对 + 源配置）。
+   *
+   * 插件卸载时由宿主调用：模型动辄几十 MB，卸载后留在磁盘上没有任何用处，
+   * 且用户会合理地认为「卸载 = 数据也清掉」。
+   *
+   * @command POST /translate/purge (body { pluginId })
+   */
+  purgePluginData: (
+    pluginId: string,
+  ) => Promise<IpcResult<{ removedBytes: number; removedPacks: number }>>;
 }

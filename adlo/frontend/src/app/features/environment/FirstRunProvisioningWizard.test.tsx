@@ -192,10 +192,7 @@ function seedStore() {
   } as unknown as Parameters<typeof useAppStore.setState>[0]);
 }
 
-function installBridge(
-  envGetStatus: ReturnType<typeof vi.fn>,
-  envInstall: ReturnType<typeof vi.fn>,
-) {
+function installBridge(envGetStatus: ReturnType<typeof vi.fn>, envInstall = vi.fn()) {
   const dsh = {
     getSourceStatus: vi.fn(async () => harnessSource(true)),
     getVersionStatus: vi.fn(async () => harnessStatus()),
@@ -218,6 +215,35 @@ function installBridge(
     },
     dsh,
     opencode,
+    translate: {
+      status: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          packs: [
+            {
+              source: 'en',
+              target: 'zh-Hans',
+              displayName: '英语 → 简体中文',
+              architecture: 'base-memory',
+              totalSize: 33 * 1024 * 1024,
+              installed: false,
+            },
+          ],
+          engineReady: true,
+          progress: null,
+        },
+      })),
+      install: vi.fn(async () => ({
+        ok: true as const,
+        data: { installed: true, alreadyInstalled: false },
+      })),
+      run: vi.fn(async () => ({ ok: true as const, data: [] })),
+      uninstall: vi.fn(async () => ({ ok: true as const, data: { removed: true } })),
+      purgePluginData: vi.fn(async () => ({
+        ok: true as const,
+        data: { removedBytes: 0, removedPacks: 0 },
+      })),
+    },
   };
   return { dsh, opencode };
 }
@@ -707,5 +733,95 @@ describe('FirstRunProvisioningWizard', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // ── 可选：翻译模型 ──────────────────────────────────────────────
+  //
+  // 关键行为（用户明确要求）：模型**不是**必需项，不下载也必须能走到完成页；
+  // 用户可以在完成页按需下载。
+
+  it('完成页出现可选的翻译模型区块，且不参与「准备完成」判定', async () => {
+    installBridge(vi.fn(async () => ({ ok: true, data: envFixture(true) })));
+    render(
+      <TestProvider>
+        <FirstRunProvisioningWizard onClose={() => {}} />
+      </TestProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('first-run-translate-model')).toBeTruthy();
+    });
+    // 未下载时给出下载按钮，并明确标注「可选」。
+    expect(screen.getByTestId('first-run-translate-model-download')).toBeTruthy();
+    expect(screen.getByText('firstRunTranslateModelOptional')).toBeTruthy();
+    // 说明文字必须存在：让用户知道这模型是干什么的。
+    expect(screen.getByText('firstRunTranslateModelHint')).toBeTruthy();
+  });
+
+  it('点「下载模型」会调用 install 并刷新为已安装', async () => {
+    installBridge(vi.fn(async () => ({ ok: true, data: envFixture(true) })));
+    render(
+      <TestProvider>
+        <FirstRunProvisioningWizard onClose={() => {}} />
+      </TestProvider>,
+    );
+
+    const button = await screen.findByTestId('first-run-translate-model-download');
+
+    // 点之前：未安装。点之后让 status 报「已安装」。
+    const bridge = (window as unknown as { digitalLife: { translate: Record<string, unknown> } })
+      .digitalLife.translate;
+    let installed = false;
+    bridge.status = vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        packs: [
+          {
+            source: 'en',
+            target: 'zh-Hans',
+            displayName: '英语 → 简体中文',
+            architecture: 'base-memory',
+            totalSize: 33 * 1024 * 1024,
+            installed,
+          },
+        ],
+        engineReady: true,
+        progress: null,
+      },
+    }));
+    const install = vi.fn(async () => {
+      installed = true;
+      return { ok: true as const, data: { installed: true, alreadyInstalled: false } };
+    });
+    bridge.install = install;
+
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    await waitFor(() => {
+      expect(install).toHaveBeenCalledWith('en', 'zh-Hans');
+    });
+    // 下载完成后按钮消失，变为「已下载」说明。
+    await waitFor(() => {
+      expect(screen.queryByTestId('first-run-translate-model-download')).toBeNull();
+      expect(screen.getByText('firstRunTranslateModelInstalled')).toBeTruthy();
+    });
+  });
+
+  it('翻译桥不可用时不崩，仍可完成准备', async () => {
+    installBridge(vi.fn(async () => ({ ok: true, data: envFixture(true) })));
+    // 删掉 translate：模拟浏览器模式或旧宿主。
+    delete (window as unknown as { digitalLife: { translate?: unknown } }).digitalLife.translate;
+    render(
+      <TestProvider>
+        <FirstRunProvisioningWizard onClose={() => {}} />
+      </TestProvider>,
+    );
+
+    // 不抛错，且完成页仍可达。
+    await waitFor(() => {
+      expect(screen.getByText('firstRunTitleDone')).toBeTruthy();
+    });
   });
 });

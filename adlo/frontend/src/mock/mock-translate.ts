@@ -35,4 +35,5 @@ export const mockTranslate: TranslateBridge = {
       message: `[mock] no on-device translation engine; cannot uninstall the ${source} -> ${target} model`,
     },
   }),
+  purgePluginData: async () => ({ ok: true, data: { removedBytes: 0, removedPacks: 0 } }),
 };

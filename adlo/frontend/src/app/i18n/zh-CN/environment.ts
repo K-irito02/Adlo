@@ -134,6 +134,19 @@ export const environmentZh = {
   firstRunRetriesExhausted: '已用尽 3 次重试',
   firstRunSummaryAllReady: '全部就绪',
   firstRunSummaryFailed: '已就绪 {ready} 项，{failed} 项失败',
+  // 可选：翻译模型（与上面的必需项区分）
+  firstRunTranslateModelTitle: '翻译模型',
+  firstRunTranslateModelOptional: '可选',
+  firstRunTranslateModelHint:
+    '用于把英文网页翻译成中文。翻译完全在本机运行，不需要联网，也不会把网页内容发到任何服务器。',
+  firstRunTranslateModelInstalled: '已下载，翻译功能可用。',
+  firstRunTranslateModelDownload: '下载模型',
+  firstRunTranslateModelDownloading: '下载中…',
+  firstRunTranslateModelSize: '约 {mb} MB',
+  firstRunTranslateModelProgress: '下载中 {pct}%',
+  firstRunTranslateModelFailed: '下载失败：{message}',
+  firstRunTranslateModelLater:
+    '不下载不影响其它功能。之后随时可以在右侧插件面板的「翻译」插件里补下载。',
   firstRunSystemNote: '系统安装',
   firstRunHostedNote: '宿主托管',
   firstRunBashBundled: '随 Git 提供',

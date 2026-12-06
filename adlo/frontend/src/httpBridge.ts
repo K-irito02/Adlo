@@ -1467,6 +1467,12 @@ export function createHttpBridge({
         call<string[]>(baseUrl, '/translate/run', POST({ source, target, texts })),
       uninstall: (source: string, target: string) =>
         call<{ removed: boolean }>(baseUrl, '/translate/uninstall', POST({ source, target })),
+      purgePluginData: (pluginId: string) =>
+        call<{ removedBytes: number; removedPacks: number }>(
+          baseUrl,
+          '/translate/purge',
+          POST({ pluginId }),
+        ),
     } satisfies TranslateBridge,
 
     // ── System-monitor domain.

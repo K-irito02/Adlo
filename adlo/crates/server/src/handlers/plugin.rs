@@ -232,6 +232,9 @@ pub async fn reconsent(
 ///
 /// 只删宿主副本与登记，**不触碰用户源目录**；登记项与存储行在同一事务里删除，
 /// 副本在事务提交后清理（失败由守卫挪回）。
+///
+/// 另外：卸载**内置翻译插件**时，连带删除它下载的模型文件。模型动辄几十 MB，
+/// 留在磁盘上没有用处；用户也会合理地认为「卸载 = 数据也清掉」。
 pub async fn uninstall(
     State(state): State<ServerState>,
     body: axum::body::Bytes,
@@ -240,13 +243,50 @@ pub async fn uninstall(
         Ok(parsed) => parsed,
         Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
     };
+    let plugin_id = parsed.id.clone();
+    // 先取出清理模型所需的数据，避免 `state` 被移进闭包后还要用。
+    let data_dir = state.data_dir.clone();
+    let translator = state.translator.clone();
+
     let result = run_blocking(move || {
         let registry = registry(&state)?;
         registry.uninstall(&parsed.id)?;
         Ok(serde_json::Value::Null)
     })
     .await;
+
+    // 模型清理放在登记表删除之后：即使清理失败，插件也已经卸载掉了，
+    // 不该因为「磁盘上多了几个文件」把卸载整体报成失败。
+    if result.is_ok() && crate::builtin_plugins::is_translate_plugin(&plugin_id) {
+        purge_translate_data(&data_dir, translator.as_deref(), &plugin_id);
+    }
     ipc::to_response(result)
+}
+
+/// 删除翻译模型的全部本地数据（模型目录 + 源配置）。
+///
+/// 失败只记日志：卸载已经成功，残留文件属于可清理的卫生问题，
+/// 不该让用户看到一个「卸载失败」但其实插件已经没了的状态。
+fn purge_translate_data(
+    data_dir: &std::path::Path,
+    translator: Option<&adl_translate::Translator>,
+    plugin_id: &str,
+) {
+    if let Some(translator) = translator {
+        // 先关引擎线程：Windows 上映射中的模型文件删不掉（mmap 是默认加载路径）。
+        translator.shutdown();
+    }
+    let root = data_dir.join("translation-models");
+    if root.exists() {
+        match std::fs::remove_dir_all(&root) {
+            Ok(()) => tracing::info!(plugin = plugin_id, "已删除翻译模型目录"),
+            Err(error) => {
+                tracing::warn!(plugin = plugin_id, error = %error, "删除翻译模型目录失败")
+            },
+        }
+    }
+    let config = adl_translate::source::config_path(data_dir);
+    let _ = std::fs::remove_file(&config);
 }
 
 /// `GET /plugin/builtin`：内嵌内置插件目录 + 当前登记 / 墓碑状态。

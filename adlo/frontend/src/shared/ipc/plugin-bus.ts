@@ -39,6 +39,17 @@ export interface PluginBusHost {
   deleteStorage(pluginId: string, key: string): Promise<IpcResult<boolean>>;
   /** 把插件的声明式脚本注入当前活动标签页；浏览器模式回 `NOT_SUPPORTED`。 */
   injectContent(pluginId: string): Promise<IpcResult<InjectionReport>>;
+  /**
+   * 翻译能力代理。只有声明了 `panel.ui` 的翻译类插件会用到。
+   *
+   * 为什么走总线而不是让面板直接调 `window.digitalLife`：插件面板运行在
+   * `sandbox="allow-scripts"` 的 opaque origin 里，拿不到宿主全局对象。
+   */
+  translate?: {
+    status(): Promise<IpcResult<unknown>>;
+    install(source: string, target: string): Promise<IpcResult<unknown>>;
+    uninstall(source: string, target: string): Promise<IpcResult<unknown>>;
+  };
 }
 
 export interface PluginBusRequest {
@@ -65,6 +76,11 @@ export function requiredCapability(method: string): string | null {
       return 'plugin.storage';
     case 'browser.inject':
       return 'browser.contentScript';
+    // 翻译能力要求面板 UI 授权：没有面板就没有触发下载/卸载的入口。
+    case 'translate.status':
+    case 'translate.install':
+    case 'translate.uninstall':
+      return 'panel.ui';
     default:
       return null;
   }
@@ -233,7 +249,60 @@ export async function handlePluginBusRequest(
           url: report.url,
         }),
       );
+    // ── 翻译能力（仅翻译类插件使用）─────────────────────────────────
+    //
+    // 模型不随安装包分发，必须由用户显式触发下载；下载入口就在翻译插件的
+    // 主内容区（面板）。面板拿不到宿主全局对象，所以这些方法经总线转发。
+    case 'translate.status': {
+      const proxy = host.translate;
+      if (!proxy) {
+        return failure(id, 'PLUGIN_CAPABILITY_DENIED', 'host does not expose translation');
+      }
+      return forward(
+        id,
+        () => proxy.status(),
+        (data) => data,
+      );
+    }
+    case 'translate.install': {
+      const proxy = host.translate;
+      if (!proxy) {
+        return failure(id, 'PLUGIN_CAPABILITY_DENIED', 'host does not expose translation');
+      }
+      const target = readPackParams(params);
+      return forward(
+        id,
+        () => proxy.install(target.source, target.target),
+        (data) => data,
+      );
+    }
+    case 'translate.uninstall': {
+      const proxy = host.translate;
+      if (!proxy) {
+        return failure(id, 'PLUGIN_CAPABILITY_DENIED', 'host does not expose translation');
+      }
+      const target = readPackParams(params);
+      return forward(
+        id,
+        () => proxy.uninstall(target.source, target.target),
+        (data) => data,
+      );
+    }
     default:
       return failure(id, 'PLUGIN_METHOD_UNKNOWN', `unknown plugin bus method ${method}`);
   }
+}
+
+/**
+ * 校验 `{ source, target }` 参数。
+ *
+ * 缺省回落到「英语 → 简体中文」：内置翻译插件当前只有这一个语言对，
+ * 面板不传参时即指它。非法类型按同一默认处理，而不是抛错打断面板交互。
+ */
+function readPackParams(raw: unknown): { source: string; target: string } {
+  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const source = typeof record.source === 'string' && record.source.trim() ? record.source : 'en';
+  const target =
+    typeof record.target === 'string' && record.target.trim() ? record.target : 'zh-Hans';
+  return { source, target };
 }

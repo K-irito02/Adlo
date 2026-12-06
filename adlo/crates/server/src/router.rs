@@ -61,6 +61,7 @@ pub fn app_router(_state: ServerState) -> Router<ServerState> {
         .route("/translate/run", post(handlers::translate::run))
         .route("/translate/uninstall", post(handlers::translate::uninstall))
         .route("/translate/source", post(handlers::translate::set_source))
+        .route("/translate/purge", post(handlers::translate::purge))
         // App / preferences domain (browser-mode mirror of the shell app commands)
         .route("/app/info", get(handlers::app::get_info))
         .route("/app/preferences", post(handlers::app::update_preferences))

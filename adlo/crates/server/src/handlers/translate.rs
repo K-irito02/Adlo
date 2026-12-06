@@ -91,15 +91,23 @@ fn status_inner(state: &ServerState) -> Result<Value, AppError> {
     let progress =
         state.translate_progress.lock().ok().and_then(|guard| guard.as_ref().map(progress_to_json));
 
-    // 当前下载源：让「模型从哪来」在界面上可见——正式发布要求自托管，
-    // 但用户/运维必须能确认此刻实际用的是镜像还是第三方地址。
+    // 当前下载源：让「模型从哪来」在界面上可见。
+    // 默认是「Gitee → GitHub」双源；配置了 mirrorBase 则镜像优先。
     let model_source = adl_translate::source::load(&state.data_dir);
     let mirror = model_source.normalized_mirror();
     let source_info = json!({
         "mirrorBase": mirror,
-        "allowCanonicalFallback": model_source.allow_canonical_fallback,
-        // `mirror` = 走自有镜像；`canonical` = 走清单里的第三方地址。
-        "effective": if mirror.is_some() { "mirror" } else { "canonical" },
+        "allowDefaultFallback": model_source.allow_default_fallback,
+        // 实际会尝试的来源顺序，供界面展示「将从哪里下载」。
+        "order": if mirror.is_some() {
+            if model_source.allow_default_fallback {
+                json!(["mirror", "gitee", "github"])
+            } else {
+                json!(["mirror"])
+            }
+        } else {
+            json!(["gitee", "github"])
+        },
     });
 
     Ok(json!({
@@ -116,9 +124,9 @@ pub struct SourceRequest {
     /// 镜像根地址；`null` / 空串表示清除镜像配置。
     #[serde(default)]
     pub mirror_base: Option<String>,
-    /// 镜像失败时是否退回 canonical URL。
+    /// 镜像失败时是否回落到默认源（Gitee / GitHub）。
     #[serde(default = "default_true")]
-    pub allow_canonical_fallback: bool,
+    pub allow_default_fallback: bool,
 }
 
 fn default_true() -> bool {
@@ -127,8 +135,8 @@ fn default_true() -> bool {
 
 /// `POST /translate/source`
 ///
-/// 设置模型下载源。正式发布要求指向自有镜像；该端点是运维/高级设置入口，
-/// 普通用户不会用到。写入前不做网络探测——配置错误会在下次安装时以可读错误暴露。
+/// 设置模型下载源。默认走「Gitee → GitHub」双源，运维可覆盖为自建镜像。
+/// 写入前不做网络探测——配置错误会在下次安装时以可读错误暴露。
 pub async fn set_source(
     State(state): State<ServerState>,
     Json(request): Json<SourceRequest>,
@@ -146,24 +154,28 @@ fn set_source_inner(state: &ServerState, request: SourceRequest) -> Result<Value
     let candidate = adl_translate::ModelSourceConfig {
         version: 1,
         mirror_base: mirror_base.clone(),
-        allow_canonical_fallback: request.allow_canonical_fallback,
+        allow_default_fallback: request.allow_default_fallback,
     };
     if mirror_base.is_some() && candidate.normalized_mirror().is_none() {
         return Err(AppError::InvalidInput("镜像地址必须以 http:// 或 https:// 开头".to_string()));
-    }
-    if mirror_base.is_none() && !request.allow_canonical_fallback {
-        return Err(AppError::InvalidInput(
-            "没有配置镜像地址时不能关闭 canonical 兜底，否则模型无法下载".to_string(),
-        ));
     }
 
     adl_translate::source::save(&state.data_dir, &candidate)?;
     let mirror = candidate.normalized_mirror();
     Ok(json!({
         "mirrorBase": mirror,
-        "allowCanonicalFallback": candidate.allow_canonical_fallback,
-        "effective": if mirror.is_some() { "mirror" } else { "canonical" },
+        "allowDefaultFallback": candidate.allow_default_fallback,
+        "order": source_order(mirror.is_some(), candidate.allow_default_fallback),
     }))
+}
+
+/// 实际会尝试的来源顺序（供界面展示「将从哪里下载」）。
+fn source_order(has_mirror: bool, allow_default: bool) -> Value {
+    match (has_mirror, allow_default) {
+        (true, true) => json!(["mirror", "gitee", "github"]),
+        (true, false) => json!(["mirror"]),
+        (false, _) => json!(["gitee", "github"]),
+    }
 }
 
 fn progress_to_json(p: &adl_translate::DownloadProgress) -> Value {
@@ -344,6 +356,83 @@ fn uninstall_inner(state: &ServerState, request: UninstallRequest) -> Result<Val
 
 fn display(path: &Path) -> String {
     path.display().to_string()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PurgeRequest {
+    /// 发起清理的插件 id，仅用于日志归属与审计。
+    pub plugin_id: String,
+}
+
+/// `POST /translate/purge`
+///
+/// 删除**翻译功能的全部本地数据**：所有已下载的语言对 + 源配置。
+///
+/// 由宿主在卸载「内置翻译」插件时调用。模型动辄几十 MB，卸载后留在磁盘上没有
+/// 用处；用户也会合理地认为「卸载 = 数据也清掉」。
+///
+/// 注意这里是**翻译能力自己的**缓存根（`<data_dir>/translation-models`），
+/// 不是插件的私有存储——后者由插件登记表的卸载路径独立删除。
+pub async fn purge(
+    State(state): State<ServerState>,
+    Json(request): Json<PurgeRequest>,
+) -> (axum::http::StatusCode, Json<Value>) {
+    crate::ipc::to_response(purge_inner(&state, request))
+}
+
+fn purge_inner(state: &ServerState, request: PurgeRequest) -> Result<Value, AppError> {
+    let root = cache_root(state);
+
+    // 先关掉所有引擎线程：Windows 上映射中的模型文件删不掉，而 mmap 是默认加载路径。
+    if let Some(translator) = state.translator.as_ref() {
+        translator.shutdown();
+    }
+
+    let mut removed_bytes = 0u64;
+    let mut removed_packs = 0usize;
+
+    if root.exists() {
+        // 统计与删除都只做一层：缓存根下每个子目录就是一个语言对。
+        for entry in std::fs::read_dir(&root)
+            .map_err(|e| AppError::Io(format!("无法读取 {}：{e}", display(&root))))?
+        {
+            let Ok(entry) = entry else { continue };
+            let path = entry.path();
+            removed_bytes += path_size(&path);
+            if path.is_dir() {
+                removed_packs += 1;
+            }
+        }
+        std::fs::remove_dir_all(&root)
+            .map_err(|e| AppError::Io(format!("无法删除 {}：{e}", display(&root))))?;
+    }
+
+    // 源配置也一并清掉：它是这台机器上「翻译功能」的本地状态，不是应用级设置。
+    let config_path = adl_translate::source::config_path(&state.data_dir);
+    let _ = std::fs::remove_file(&config_path);
+
+    tracing::info!(
+        plugin = %request.plugin_id,
+        packs = removed_packs,
+        bytes = removed_bytes,
+        "已清理翻译数据"
+    );
+
+    Ok(json!({
+        "removedBytes": removed_bytes,
+        "removedPacks": removed_packs,
+    }))
+}
+
+/// 递归统计一个路径占用的字节数（目录不存在或读取失败时按 0 计）。
+fn path_size(path: &Path) -> u64 {
+    let Ok(meta) = path.metadata() else { return 0 };
+    if meta.is_file() {
+        return meta.len();
+    }
+    let Ok(entries) = std::fs::read_dir(path) else { return 0 };
+    entries.flatten().map(|entry| path_size(&entry.path())).sum()
 }
 
 #[cfg(test)]

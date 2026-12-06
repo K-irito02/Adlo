@@ -46,6 +46,55 @@
         opacity: 0.6;
         font-size: 11px;
       }
+      .sep {
+        border: 0;
+        border-top: 1px solid currentColor;
+        opacity: 0.15;
+        margin: 2px 0;
+      }
+      .model {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .model__head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .model__title {
+        font-weight: 600;
+      }
+      .model__size {
+        font-size: 11px;
+        opacity: 0.55;
+      }
+      .model__state {
+        margin: 0;
+      }
+      .model__progress {
+        margin: 0;
+        font-size: 11px;
+        opacity: 0.7;
+        min-height: 1em;
+      }
+      .secondary {
+        font: inherit;
+        padding: 4px 12px;
+        border-radius: 6px;
+        border: 1px solid currentColor;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+        opacity: 0.8;
+      }
+      .secondary:hover {
+        opacity: 1;
+      }
+      [hidden] {
+        display: none !important;
+      }
     </style>
   </head>
   <body>
@@ -77,6 +126,25 @@
       选好语言后点「保存」。打开网页后，点浏览器标签页工具栏上的翻译图标即可翻译当前页面。
       已翻译的页面改了语言时：先点一次图标停用（还原原文），再点一次即按新语言重译。
     </p>
+
+    <hr class="sep" />
+
+    <section class="model" aria-labelledby="model-title">
+      <div class="model__head">
+        <span id="model-title" class="model__title">翻译模型</span>
+        <span id="model-size" class="model__size"></span>
+      </div>
+      <p id="model-state" class="model__state" role="status" aria-live="polite">检查中…</p>
+      <div class="actions">
+        <button id="model-install" type="button" class="primary" hidden>下载模型</button>
+        <button id="model-remove" type="button" class="secondary" hidden>删除模型</button>
+      </div>
+      <p id="model-progress" class="model__progress" role="status" aria-live="polite"></p>
+      <p class="hint">
+        翻译完全在本机运行，不需要联网。模型文件约 32 MB，只下载一次；下载后可离线使用。
+        若这里不下载，也可以在首启「运行准备」里选择下载。
+      </p>
+    </section>
     <script>
       // 宿主目前不会向插件面板注入 `AdloPluginSDK` 全局对象，所以这里按 SPEC §7
       // 的 message-bus 协议手写收发；等宿主的 SDK 注入落地后，应改用 SDK 客户端替换本实现。
@@ -186,7 +254,105 @@
         setStatus('语言已更改，点「保存」生效。');
       });
 
+      // ── 翻译模型 ──────────────────────────────────────────────────
+      //
+      // 模型不随安装包分发，必须由用户显式下载。下载入口有两处：首启「运行准备」
+      // 与这里。面板运行在 sandbox 里，拿不到宿主全局对象，所以经 plugin-bus
+      // 的 translate.* 方法转发。
+
+      const modelState = document.getElementById('model-state');
+      const modelSize = document.getElementById('model-size');
+      const modelInstall = document.getElementById('model-install');
+      const modelRemove = document.getElementById('model-remove');
+      const modelProgress = document.getElementById('model-progress');
+
+      /** 当前语言对。内置插件目前只有 en→zh-Hans 一份模型。 */
+      const PACK = { source: 'en', target: 'zh-Hans' };
+
+      function formatMB(bytes) {
+        if (!bytes) return '';
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      }
+
+      function setModelUI(state) {
+        // state: { installed, totalSize, progress }
+        if (!state) {
+          modelState.textContent = '无法读取模型状态';
+          modelInstall.hidden = true;
+          modelRemove.hidden = true;
+          return;
+        }
+        if (state.progress) {
+          const pct = Math.round((state.progress.fraction ?? 0) * 100);
+          modelProgress.textContent = `下载中 ${pct}%（${state.progress.current ?? ''}）`;
+        } else {
+          modelProgress.textContent = '';
+        }
+
+        if (state.installed) {
+          modelState.textContent = '已下载，可离线翻译。';
+          modelInstall.hidden = true;
+          modelRemove.hidden = false;
+        } else if (state.progress) {
+          modelState.textContent = '正在下载…';
+          modelInstall.hidden = true;
+          modelRemove.hidden = true;
+        } else {
+          modelState.textContent = '尚未下载。下载后才能翻译网页。';
+          modelInstall.hidden = false;
+          modelRemove.hidden = true;
+        }
+      }
+
+      /** 读状态并刷新 UI；找不到语言对时按「未下载」处理。 */
+      async function refreshModel() {
+        try {
+          const data = await call('translate.status', {});
+          const pack = (data?.packs ?? []).find(
+            (item) => item.source === PACK.source && item.target === PACK.target,
+          );
+          modelSize.textContent = pack ? formatMB(pack.totalSize) : '';
+          setModelUI({
+            installed: Boolean(pack?.installed),
+            progress: data?.progress ?? null,
+          });
+          return Boolean(pack?.installed);
+        } catch (error) {
+          modelState.textContent = `读取模型状态失败：${error.code ?? 'UNKNOWN'}`;
+          return false;
+        }
+      }
+
+      modelInstall.addEventListener('click', async () => {
+        modelInstall.disabled = true;
+        modelState.textContent = '正在下载…';
+        // 下载是长任务；轮询状态让进度可见，而不是让界面停在「正在下载…」。
+        const timer = setInterval(() => void refreshModel(), 800);
+        try {
+          await call('translate.install', PACK);
+        } catch (error) {
+          modelState.textContent = `下载失败：${error.code ?? 'UNKNOWN'}。稍后可重试。`;
+        } finally {
+          clearInterval(timer);
+          modelInstall.disabled = false;
+          await refreshModel();
+        }
+      });
+
+      modelRemove.addEventListener('click', async () => {
+        modelRemove.disabled = true;
+        try {
+          await call('translate.uninstall', PACK);
+        } catch (error) {
+          modelState.textContent = `删除失败：${error.code ?? 'UNKNOWN'}`;
+        } finally {
+          modelRemove.disabled = false;
+          await refreshModel();
+        }
+      });
+
       void load();
+      void refreshModel();
     </script>
   </body>
 </html>

@@ -52,7 +52,26 @@ mod tests {
                     file.name
                 );
                 assert!(file.size > 0, "{} 的体积应为正数", file.name);
-                assert!(file.url.starts_with("https://"), "{} 应使用 https", file.name);
+                // 默认源（Gitee/GitHub Release）由代码推导，清单只需 path。
+                assert!(!file.path.is_empty(), "{} 应有 path", file.name);
+                assert!(!file.path.contains(".."), "{} 的 path 不应包含路径跳跃", file.name);
+                if let Some(url) = file.url.as_deref() {
+                    assert!(url.starts_with("https://"), "{} 的直链应使用 https", file.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bundled_manifest_has_no_third_party_cdn_urls() {
+        // 回归护栏：模型已改为从本项目自己的 Release 分发，清单里不应再出现
+        // 第三方 CDN 的直链（Mozilla 那套托管不构成对下游的稳定契约）。
+        let manifest = bundled_manifest().expect("内嵌清单必须能解析");
+        for pack in &manifest.packs {
+            for file in &pack.files {
+                if let Some(url) = file.url.as_deref() {
+                    assert!(!url.contains("mozilla.net"), "{} 仍指向第三方 CDN：{url}", file.name);
+                }
             }
         }
     }
