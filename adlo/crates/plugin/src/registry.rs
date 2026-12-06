@@ -21,7 +21,7 @@ use semver::Version;
 use crate::copy;
 use crate::domain::{CapabilityId, DomainId, DomainRegistry};
 use crate::ids::PluginId;
-use crate::manifest::{MANIFEST_FILE, Manifest};
+use crate::manifest::{Capability, MANIFEST_FILE, Manifest};
 use adl_errors::AppError;
 use rows::{RawRow, encode_grants, path_text};
 
@@ -300,6 +300,18 @@ impl PluginRegistry {
         source_dir: &Path,
         installed_at: &str,
     ) -> Result<InstalledPlugin, AppError> {
+        self.install_from_dir_inner(source_dir, installed_at, false)
+    }
+
+    /// 安装实现；`allow_same_version` 仅供内置插件刷新副本使用（源码随宿主发布，
+    /// 开发期改插件不升版本号是常态）。用户导入路径恒为 `false`——同版本重导必须拒绝，
+    /// 否则用户会以为「又装了一遍」却拿到同一份。
+    fn install_from_dir_inner(
+        &self,
+        source_dir: &Path,
+        installed_at: &str,
+        allow_same_version: bool,
+    ) -> Result<InstalledPlugin, AppError> {
         let manifest_json = self.read_manifest_file(source_dir)?;
         let manifest = Manifest::parse_with(&manifest_json, &self.domains)?;
         if !manifest.is_compatible_with(&self.host_version) {
@@ -313,7 +325,7 @@ impl PluginRegistry {
 
         let id = manifest.id.clone();
         if let Some(existing) = self.find(id.as_str())? {
-            if existing.version == manifest.version {
+            if existing.version == manifest.version && !allow_same_version {
                 return Err(AppError::InvalidInput(format!(
                     "插件 {id} 的版本 {} 已安装，如需更新请修改 version 后重新导入",
                     existing.version
@@ -424,15 +436,12 @@ impl PluginRegistry {
 
     /// 内置插件的登记本体（不看墓碑，由调用方决定是否允许恢复）。
     ///
-    /// 同版本已登记时原样返回：`install_from_dir` 会拒绝同版本重装，这里必须
-    /// 早退，既避免报错也保住用户数据与既有授权状态。这里也不「顺手修正」既有行：
-    /// `builtin` / `status` / `consented` 一旦写入就归用户所有，宿主不能因为启动
-    /// 时看到同名同版本、就悄悄接管用户自己导入的插件，或因一次崩溃把它拉回
-    /// 用户已经关掉的状态。
+    /// 同版本已登记时**不再无条件早退**：内置插件的源码随宿主发布，源码改变但版本号
+    /// 未变时（开发期改面板、改内容脚本），不加判据就会让旧副本一直停留在旧代码上。
+    /// 这里比对内容指纹，副本一致才早退；不一致则走「重装副本但保留用户状态」的路径。
     ///
-    /// 同版本早退有意不校验副本是否存在：目的是保住用户数据，副本缺失由
-    /// `set_status` 与面板暴露，不在启动期报错；也有意不把同版本的普通行提升为
-    /// 内置，避免接管用户自行导入的插件。
+    /// 仍不「顺手修正」既有行：`builtin` 保持原值、`status` / `consented` 由调用方
+    /// 按升级分支处理，避免接管用户自行导入的插件或复活用户关掉的状态。
     fn register_builtin(
         &self,
         manifest: &Manifest,
@@ -444,7 +453,11 @@ impl PluginRegistry {
         // `disabled + 未同意`，直接按出厂默认处理等于每次升级都强行重新启用。
         let previous = match self.get(id) {
             Ok(existing) => {
-                if existing.version == manifest.version {
+                // 版本相同也要看内容：源码随宿主发布，开发期改插件不升版本号是常态。
+                // 副本指纹一致才早退，否则继续走安装路径刷新副本。
+                if existing.version == manifest.version
+                    && self.install_matches_source(&existing, source_dir)
+                {
                     return Ok(existing);
                 }
                 Some(existing)
@@ -461,7 +474,8 @@ impl PluginRegistry {
             },
         };
 
-        let installed = self.install_from_dir(source_dir, installed_at)?;
+        // 内置插件允许同版本刷新：源码随宿主发布，开发期改插件不升版本号是常态。
+        let installed = self.install_from_dir_inner(source_dir, installed_at, true)?;
         let grants: Vec<CapabilityId> = installed.capabilities.clone();
         match previous.as_ref() {
             // 首次登记：出厂即同意全部声明能力并启用。
@@ -471,20 +485,36 @@ impl PluginRegistry {
                 self.set_status(id, PluginStatus::Enabled)?;
             },
             // 已有登记：恢复用户原来的生命周期选择。`install_from_dir` 已把行重置为
-            // `disabled`，用户停用的不需要再同意一次；`enabled` / `stopped` 因版本
-            // 变化必须重新同意（授权不自动继承），但状态仍归用户。
+            // `disabled`，用户停用的不需要再同意一次。
             // 有意为之：用户自装的普通行占用内置 id 时，内容仍会被内置副本覆盖
             // （副本替换、同意与状态按普通导入重置），只是不补 `builtin` 标记——
             // 让用户自装的插件冒充出厂插件，比覆盖它更糟。
             Some(previous) => {
                 // 普通行（`builtin == false`）不在这里接管：保持 `install_from_dir`
                 // 落下的 `disabled`，仍需走普通确认流程。
-                if previous.builtin
-                    && previous.consented
-                    && previous.status != PluginStatus::Disabled
-                {
-                    self.record_consent(id, &grants)?;
-                    self.set_status(id, previous.status)?;
+                if previous.builtin {
+                    // 同版本只是源码刷新（开发期改面板/脚本），授权与状态原样保留，
+                    // 不要求用户重新同意；版本变化才需要重新确认能力集合。
+                    //
+                    // 注意 `install_from_dir_inner` 已经把行重置成 `consented = 0`，
+                    // 所以同版本刷新同样要补写授权——否则 `set_status` 会被同意门挡住。
+                    // `needs_consent` 只决定「是否按清单重新授权」，不决定「是否跳过授权写入」。
+                    let same_version = previous.version == manifest.version;
+                    if same_version && previous.consented {
+                        // 源码刷新：沿用既有授权（与清单声明的交集），保住用户选择。
+                        let kept: Vec<CapabilityId> = previous
+                            .grants
+                            .iter()
+                            .copied()
+                            .filter(|grant| grants.contains(grant))
+                            .collect();
+                        self.record_consent(id, &kept)?;
+                    } else {
+                        self.record_consent(id, &grants)?;
+                    }
+                    if previous.status != PluginStatus::Disabled {
+                        self.set_status(id, previous.status)?;
+                    }
                 }
             },
         }
@@ -499,6 +529,44 @@ impl PluginRegistry {
             self.mark_builtin(id)?;
         }
         self.get(id)
+    }
+
+    /// 副本与源目录的内容是否一致（用于判断内置插件是否需要在同版本下刷新副本）。
+    ///
+    /// 只比对「清单声明的文件」（面板入口、内容脚本、样式、图标）：这些是插件的可执行
+    /// 内容与服务界面。任一文件缺失或字节不同即视为需要刷新。
+    fn install_matches_source(&self, existing: &InstalledPlugin, source_dir: &Path) -> bool {
+        let id = existing.id.as_str();
+        let manifest = match self.manifest_of(id) {
+            Ok(manifest) => manifest,
+            Err(_) => return false,
+        };
+        let install_dir = self.plugins_dir.join(id);
+        let mut relatives: Vec<String> = Vec::new();
+        if let Some(entry) = manifest.entry.as_ref() {
+            relatives.push(entry.as_str().to_string());
+        }
+        if let Some(icon) = manifest.icon.as_ref() {
+            relatives.push(icon.as_str().to_string());
+        }
+        for capability in &manifest.capabilities {
+            if let Capability::ContentScript { js, css, .. } = capability {
+                relatives.push(js.as_str().to_string());
+                if let Some(css) = css.as_ref() {
+                    relatives.push(css.as_str().to_string());
+                }
+            }
+        }
+        for relative in relatives {
+            let installed = std::fs::read(install_dir.join(&relative));
+            let source = std::fs::read(source_dir.join(&relative));
+            match (installed, source) {
+                (Ok(a), Ok(b)) if a == b => {},
+                // 任一侧读不出来都按「需要刷新」处理：宁可重装一次也不让旧副本沉默留存。
+                _ => return false,
+            }
+        }
+        true
     }
 
     /// 把一行标记为内置插件；只有本模块的登记路径会调用。
@@ -1237,6 +1305,49 @@ mod tests {
         assert!(restored.consented);
         assert_eq!(restored.status, PluginStatus::Enabled);
         assert!(!registry.builtin_dismissed("dev.example.demo").unwrap());
+    }
+
+    /// 同版本下改了内置插件的源码，副本必须刷新。
+    ///
+    /// 内置插件的源码随宿主发布：开发期改面板/内容脚本往往不改版本号，若同版本
+    /// 不加判据就早退，运行副本会停在旧代码上——用户看到的界面与仓库里的源码不一致。
+    #[test]
+    fn same_version_source_change_refreshes_the_copy() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
+
+        // 改源目录里的入口页（安装夹具把它写成版本号），版本号保持不变。
+        fs::write(fixture.source.join("panel/index.html"), "patched").unwrap();
+        let refreshed = registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap().unwrap();
+
+        assert_eq!(refreshed.version.to_string(), "1.0.0");
+        assert_eq!(
+            fs::read_to_string(refreshed.install_dir.join("panel/index.html")).unwrap(),
+            "patched",
+            "同版本但内容变了，副本必须刷新"
+        );
+        assert!(refreshed.builtin, "刷新不得丢失内置标记");
+        assert_eq!(refreshed.status, PluginStatus::Enabled, "刷新不得改动生命周期");
+        assert!(refreshed.consented, "同版本刷新不要求重新同意");
+    }
+
+    /// 内容没变时同版本必须早退：不能每次都重装（会白白清掉用户数据）。
+    #[test]
+    fn same_version_unchanged_source_keeps_the_copy_untouched() {
+        let fixture = make_fixture("1.0.0", "browser", "");
+        let registry = fixture.open();
+        registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
+        registry.storage_set("dev.example.demo", "note", "kept", INSTALLED_AT).unwrap();
+
+        let again = registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap().unwrap();
+
+        assert_eq!(
+            registry.storage_get("dev.example.demo", "note").unwrap().as_deref(),
+            Some("kept"),
+            "内容一致时不得重装（重装会重置状态并丢用户数据）"
+        );
+        assert_eq!(again.status, PluginStatus::Enabled);
     }
 
     /// 恢复失败时必须保留墓碑：否则用户既没恢复插件，也不再能在可恢复列表看到它。
