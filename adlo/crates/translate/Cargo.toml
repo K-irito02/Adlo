@@ -10,8 +10,15 @@ adl-errors = { path = "../errors" }
 # 默认开 `fast`（含 gemmology SIMD 内核 + mmap + lean-embed）；模型下载不走上游的
 # `net` feature —— 上游 README 明确要求下游自托管模型，见 crates/fxtranslate/VENDORED.md。
 fxtranslate = { path = "../fxtranslate", features = ["threads"] }
+# zstd 解压：Firefox 模型的既有打包方式。复用 `ruzstd`（与上游同源，纯 Rust，
+# 无 C 工具链），版本与 fxtranslate 的 `download` feature 保持一致。
+ruzstd = "0.7"
+reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

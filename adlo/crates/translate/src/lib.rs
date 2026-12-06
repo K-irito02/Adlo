@@ -16,8 +16,14 @@
 //! 指针，上游只实现 `Sync` 而未实现 `Send`，所以引擎不能跨线程移动。详见
 //! [`translator`] 模块文档。对外暴露的 [`Translator`] 本身是 `Send + Sync`。
 
+mod bundled;
+mod download;
 mod manifest;
 mod translator;
 
+pub use bundled::{BUNDLED_MANIFEST_JSON, bundled_manifest};
+pub use download::{
+    DownloadProgress, ProgressFn, install_from_manifest_json, install_pack, is_installed,
+};
 pub use manifest::{ManifestError, ModelFile, ModelManifest, ModelPack, PackPaths, ResolvedPack};
 pub use translator::{Translator, TranslatorError, models_present, pack_dir_of};
