@@ -180,6 +180,45 @@
     }
   }
 
+  function trace(...args) {
+    // [DBG-TR] 前缀便于在日志里单 grep 定位「卡在哪一步」。
+    console.log("[DBG-TR]", ...args);
+    // 页面 console 只在 DevTools 可见；经宿主通道转发一份，日志文件里也能查到。
+    try {
+      const message = args
+        .map((value) => (typeof value === "string" ? value : JSON.stringify(value)))
+        .join(" ");
+      if (
+        typeof chrome !== "undefined" &&
+        chrome.webview &&
+        chrome.webview.postMessage
+      ) {
+        chrome.webview.postMessage({ type: "dl-log", level: "info", msg: "[DBG-TR] " + message });
+      }
+    } catch {
+      /* 通道不可用时只保留 console 输出 */
+    }
+  }
+
+  /** 给任意 Promise 加超时，避免端侧 API 不返回时界面永久停在「翻译中…」。 */
+  function withTimeout(promise, ms, label) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error(`${label} 超时（${ms}ms 未返回）`));
+      }, ms);
+      promise.then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      );
+    });
+  }
+
   async function apply() {
     const token = ++runId;
     const config = readConfig();
@@ -202,9 +241,11 @@
       return;
     }
     showStatus("翻译中…");
+    trace("apply start", { target: config.targetLang, nodes: nodes.length });
 
-    const sourceLanguage = await detectSourceLanguage(nodes);
+    const sourceLanguage = await withTimeout(detectSourceLanguage(nodes), 5000, "语言探测");
     if (token !== runId) return;
+    trace("detected source", sourceLanguage);
 
     // 源语言已经是目标语言：没有再翻译的意义，直接提示并结束。
     if (
@@ -219,9 +260,11 @@
     // 源语言未知时逐个语言对探测代价太高；用可用性探测兜底，失败再提示。
     let availability = "unavailable";
     try {
-      availability = await Translator.availability(options);
+      availability = await withTimeout(Translator.availability(options), 10000, "availability");
+      trace("availability", availability, options);
     } catch (error) {
       if (token !== runId) return;
+      trace("availability failed", String(error));
       showStatus(`翻译不可用：${String(error)}`, "error");
       return;
     }
@@ -236,18 +279,26 @@
 
     let translator;
     try {
-      translator = await Translator.create({
-        ...options,
-        monitor(m) {
-          m.addEventListener("downloadprogress", (event) => {
-            showStatus(
-              `正在下载语言包… ${Math.round((event.loaded ?? 0) * 100)}%`,
-            );
-          });
-        },
-      });
+      // `create` 在语言包需要下载时会一直等到下载完成（可能几分钟）。
+      // 给一个较长的上限：超时后提示「下载未完成」，而不是让界面永久停在「翻译中…」。
+      translator = await withTimeout(
+        Translator.create({
+          ...options,
+          monitor(m) {
+            m.addEventListener("downloadprogress", (event) => {
+              const pct = Math.round((event.loaded ?? 0) * 100);
+              trace("download progress", pct);
+              showStatus(`正在下载语言包… ${pct}%`);
+            });
+          },
+        }),
+        120000,
+        "创建翻译会话",
+      );
+      trace("translator created");
     } catch (error) {
       if (token !== runId) return;
+      trace("create failed", String(error));
       showStatus(`无法创建翻译会话：${String(error)}`, "error");
       return;
     }
