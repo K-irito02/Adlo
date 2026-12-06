@@ -77,7 +77,7 @@
     return cfg;
   }
 
-  function showStatus(text, tone) {
+  function showStatus(text, tone, stayMs) {
     let el = document.querySelector(`[${STATUS_ATTR}]`);
     if (!el) {
       el = document.createElement("div");
@@ -92,8 +92,11 @@
     }
     el.textContent = text;
     el.style.background = tone === "error" ? "#7f1d1d" : "#111";
+    // 错误默认常驻（除非显式给时长）：用户需要读完说明才知道下一步做什么。
     if (tone === "done") {
       setTimeout(() => el.remove(), 3000);
+    } else if (tone === "error" && stayMs) {
+      setTimeout(() => el.remove(), stayMs);
     }
   }
 
@@ -128,6 +131,11 @@
     // 源语言：先用 LanguageDetector 探测前 500 字符。页面语言可能是日文/法文，
     // 写死 'en' 会让非英文页面全部落到 unavailable。探测不可用 / 抛错 / 置信度
     // 不足时才回退 'en'。
+    //
+    // **实测（2026-12-06，WebView2 158）**：`LanguageDetector.create()` 在本机
+    // 可能永久不返回（既 resolve 也不 reject）。所以这里不走 Promise 链，
+    // 而是把探测包进「谁先到用谁」的竞速：探测或 1.5 秒计时器。
+    // 探测慢不该拖住整页翻译——源语言退回 'en' 仍能尝试翻译。
     if (typeof LanguageDetector === "undefined") return Promise.resolve("en");
     const sample = nodes
       .slice(0, 20)
@@ -135,7 +143,8 @@
       .join(" ")
       .slice(0, 500);
     if (!sample.trim()) return Promise.resolve("en");
-    return (async () => {
+
+    const probe = (async () => {
       let detector = null;
       try {
         detector = await LanguageDetector.create();
@@ -150,10 +159,7 @@
           return top.detectedLanguage;
         }
       } catch (error) {
-        console.warn(
-          "[adlo-translate] language detection failed, assuming en",
-          error,
-        );
+        trace("language detection failed", String(error));
       } finally {
         try {
           detector?.destroy?.();
@@ -163,6 +169,12 @@
       }
       return "en";
     })();
+
+    // 竞速：探测挂死时 1.5 秒后按 'en' 继续；挂死的 Promise 留在后台，不阻塞翻译。
+    return Promise.race([
+      probe,
+      new Promise((resolve) => setTimeout(() => resolve("en"), 1500)),
+    ]);
   }
 
   async function translateBatch(batch, translator, token) {
@@ -270,7 +282,17 @@
     }
     if (token !== runId) return;
     if (availability === "unavailable") {
-      showStatus(`不支持 ${config.targetLang} 这一语言对`, "error");
+      // 实测（2026-12-06，WebView2 158）：本机探测的 14 个目标语言对均返回
+      // unavailable，即端侧翻译模型不可用。文案必须说明「当前设备用不了端侧翻译」，
+      // 而不是让用户以为选错了语言。
+      const env = typeof Translator === "undefined" ? "（未暴露 Translator API）" : "";
+      trace("availability unavailable", JSON.stringify(options));
+      showStatus(
+        `当前浏览器内核没有可用的端侧翻译模型${env}，暂时无法翻译。` +
+          `可在插件面板换一个目标语言再试；若仍不行，说明该功能需要可用的端侧模型。`,
+        "error",
+        12000,
+      );
       return;
     }
     if (availability === "downloadable" || availability === "downloading") {
