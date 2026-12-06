@@ -50,10 +50,14 @@ pub fn is_installed(cache_root: &Path, pack: &ResolvedPack) -> bool {
 ///
 /// 返回落盘后的三个关键路径。任一步失败时，该文件对应的 `.part` 会被清掉，
 /// 不会留下「看起来装好了」的中间态。
+///
+/// `source` 决定优先从镜像还是 canonical 地址下载；每个文件按候选顺序尝试，
+/// 全部失败才报错（错误里带最后一次的真实原因）。
 pub async fn install_pack(
     client: &reqwest::Client,
     cache_root: &Path,
     pack: &ResolvedPack,
+    source: &crate::source::ModelSourceConfig,
     progress: Option<ProgressFn<'_>>,
 ) -> Result<crate::manifest::PackPaths, AppError> {
     let dir = cache_root.join(&pack.directory);
@@ -77,7 +81,43 @@ pub async fn install_pack(
             }
         }
 
-        download_one(client, file, &target, done_before, total, progress).await?;
+        let mirror_path = file.mirror_path();
+        if mirror_path.is_empty() {
+            return Err(AppError::Config(format!(
+                "{} 既没有 path 也没有可解析的 url，无法确定镜像路径",
+                file.name
+            )));
+        }
+        let candidates = source.candidates(&file.url, mirror_path);
+        if candidates.is_empty() {
+            return Err(AppError::Config(
+                "模型下载源配置为「仅镜像」但没有配置镜像地址".to_string(),
+            ));
+        }
+
+        let mut last_error = None;
+        for candidate in &candidates {
+            match download_one(client, file, candidate, &target, done_before, total, progress).await
+            {
+                Ok(()) => {
+                    last_error = None;
+                    break;
+                },
+                Err(error) => {
+                    tracing::warn!(
+                        file = %file.name,
+                        origin = candidate.origin.as_str(),
+                        url = %candidate.url,
+                        error = %error,
+                        "模型文件下载失败，尝试下一个源"
+                    );
+                    last_error = Some(error);
+                },
+            }
+        }
+        if let Some(error) = last_error {
+            return Err(error);
+        }
         done_before += file.size;
     }
 
@@ -87,6 +127,7 @@ pub async fn install_pack(
 async fn download_one(
     client: &reqwest::Client,
     file: &ModelFile,
+    candidate: &crate::source::Candidate,
     target: &PathBuf,
     done_before: u64,
     total: u64,
@@ -95,15 +136,16 @@ async fn download_one(
     let part = with_suffix(target, ".part");
 
     let response = client
-        .get(&file.url)
+        .get(&candidate.url)
         .send()
         .await
         .map_err(|e| AppError::Network(format!("下载 {} 失败：{e}", file.name)))?;
     if !response.status().is_success() {
         return Err(AppError::Network(format!(
-            "下载 {} 失败：HTTP {}",
+            "下载 {} 失败：HTTP {}（{}）",
             file.name,
-            response.status()
+            response.status(),
+            candidate.origin.as_str()
         )));
     }
 
@@ -178,12 +220,13 @@ pub async fn install_from_manifest_json(
     manifest_json: &str,
     source: &str,
     target: &str,
+    model_source: &crate::source::ModelSourceConfig,
     progress: Option<ProgressFn<'_>>,
 ) -> Result<crate::manifest::PackPaths, AppError> {
     let manifest = ModelManifest::from_json(manifest_json)
         .map_err(|e| AppError::Config(format!("模型清单不可用：{e}")))?;
     let pack = manifest.resolve(source, target).map_err(|e| AppError::NotFound(format!("{e}")))?;
-    install_pack(client, cache_root, &pack, progress).await
+    install_pack(client, cache_root, &pack, model_source, progress).await
 }
 
 #[cfg(test)]
@@ -254,9 +297,83 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
         let client = reqwest::Client::new();
         let rt = tokio::runtime::Runtime::new().expect("构建 runtime");
-        let result = rt.block_on(install_pack(&client, &tmp, &pack_with_no_files(), None));
+        let source = crate::source::ModelSourceConfig::default();
+        let result = rt.block_on(install_pack(&client, &tmp, &pack_with_no_files(), &source, None));
         assert!(result.is_ok(), "空文件列表应成功：{result:?}");
         assert!(tmp.join("en-xx").is_dir(), "应创建语言对目录");
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn mirror_only_without_mirror_fails_loudly_before_network() {
+        // 「仅镜像但没配镜像」是配置错误：必须给出可读错误，不能悄悄用第三方地址。
+        let tmp = std::env::temp_dir().join("adl-translate-test-no-source");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let pack = ResolvedPack {
+            directory: PathBuf::from("en-xx"),
+            pack: ModelPack {
+                source: "en".into(),
+                target: "xx".into(),
+                display_name: String::new(),
+                architecture: String::new(),
+                files: vec![crate::manifest::ModelFile {
+                    name: "model.bin".into(),
+                    url: "https://example.invalid/m.zst".into(),
+                    path: Some("m.zst".into()),
+                    size: 4,
+                    sha256: "00".repeat(32),
+                    compression: None,
+                }],
+            },
+            model: "model.bin".into(),
+            src_vocab: "src.spm".into(),
+            trg_vocab: "trg.spm".into(),
+        };
+        let source = crate::source::ModelSourceConfig {
+            mirror_base: None,
+            allow_canonical_fallback: false,
+            ..Default::default()
+        };
+        let client = reqwest::Client::new();
+        let rt = tokio::runtime::Runtime::new().expect("构建 runtime");
+        let err = rt
+            .block_on(install_pack(&client, &tmp, &pack, &source, None))
+            .expect_err("没有可用源时必须报错");
+        assert!(matches!(err, AppError::Config(_)), "应是配置错误：{err}");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod mirror_path_tests {
+    use crate::manifest::ModelFile;
+
+    fn file(url: &str, path: Option<&str>) -> ModelFile {
+        ModelFile {
+            name: "x.bin".into(),
+            url: url.into(),
+            path: path.map(str::to_string),
+            size: 1,
+            sha256: String::new(),
+            compression: None,
+        }
+    }
+
+    #[test]
+    fn explicit_path_wins_and_leading_slash_is_stripped() {
+        let f = file("https://a/b/c.zst", Some("/translations-models-v2/x.zst"));
+        assert_eq!(f.mirror_path(), "translations-models-v2/x.zst");
+    }
+
+    #[test]
+    fn falls_back_to_url_path_when_path_absent() {
+        let f = file("https://host.example/main-workspace/x.zst", None);
+        assert_eq!(f.mirror_path(), "main-workspace/x.zst");
+    }
+
+    #[test]
+    fn malformed_url_yields_empty_path_not_a_guess() {
+        let f = file("not-a-url", None);
+        assert_eq!(f.mirror_path(), "");
     }
 }

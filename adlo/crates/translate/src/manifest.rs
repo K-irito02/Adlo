@@ -17,8 +17,18 @@ use serde::{Deserialize, Serialize};
 pub struct ModelFile {
     /// 相对文件名；也是落盘时相对语言对目录的路径。
     pub name: String,
-    /// 下载地址。
+    /// 清单里的 canonical 下载地址（当前为 Mozilla CDN）。
+    ///
+    /// 这是**兜底**地址，不是首选：配置了自托管镜像时优先走镜像（见
+    /// [`ModelSourceConfig::candidates`](crate::ModelSourceConfig::candidates)）。
     pub url: String,
+    /// 在镜像 / 发布桶里的相对路径（如 `translations-models-v2/<hash>.zst`）。
+    ///
+    /// 与 `url` 分开存的原因：换镜像时只改配置里的基址，文件路径保持不变；
+    /// 也不必从 URL 里反向解析路径（不同 CDN 的路径结构可能不同）。
+    /// 缺省时回落到 `url`（老清单兼容）。
+    #[serde(default)]
+    pub path: Option<String>,
     /// 解压后的字节数；用于进度与完整性预检。
     pub size: u64,
     /// 解压后内容的 sha256（小写十六进制）。
@@ -26,6 +36,23 @@ pub struct ModelFile {
     /// 传输编码；`None` 表示原样下载。
     #[serde(default)]
     pub compression: Option<Compression>,
+}
+
+impl ModelFile {
+    /// 供镜像拼接用的相对路径：优先 `path`，缺省时从 `url` 里截取路径部分。
+    ///
+    /// 截取失败（URL 畸形）时返回空串，由调用方按错误处理——不猜一个可能错的路径。
+    pub fn mirror_path(&self) -> &str {
+        if let Some(path) = self.path.as_deref() {
+            return path.trim_start_matches('/');
+        }
+        // `https://host/a/b.zst` → `a/b.zst`
+        self.url
+            .split_once("://")
+            .and_then(|(_, rest)| rest.split_once('/'))
+            .map(|(_, path)| path)
+            .unwrap_or("")
+    }
 }
 
 /// 下载内容的传输编码。

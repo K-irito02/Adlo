@@ -1,14 +1,23 @@
 //! 端侧离线翻译引擎。
 //!
 //! 把 Firefox Translations 的 Bergamot/Marian int8 模型包成宿主可用的翻译服务：
-//! 模型清单（自托管分发 + 校验）、引擎生命周期、批量翻译。
+//! 模型清单（自托管分发 + 校验）、下载源策略、引擎生命周期、批量翻译。
 //!
-//! # 为什么要自己做模型分发
+//! # 模型从哪来
 //!
-//! 上游 `fxtranslate` 有内置的 `net` 模型下载，但从 Mozilla 的 Remote Settings / CDN
-//! 拉取。上游 README 明确写了这是给 Firefox 的流量、不构成对下游的稳定契约，要求
-//! 下游自托管。因此本 crate **不用** 上游 `net` feature，改为读一份自带的分发清单
-//! （[`ModelManifest`]），从我们控制的地址下载并按 sha256 校验。
+//! 模型不随安装包分发（约 49.5 MB/语言对，只有真正用到才需要）。下载地址由
+//! [`ModelSourceConfig`] 决定：
+//!
+//! - 配置了 `mirrorBase` → 优先走自己的镜像；
+//! - 否则 / 镜像失败且允许兜底 → 走清单里的 canonical URL（当前为 Mozilla CDN）。
+//!
+//! 上游 `fxtranslate` 的 README 明确要求下游自托管模型（那套 CDN 是给 Firefox 的
+//! 流量，不构成对第三方的稳定契约），所以正式发布前必须把 `mirrorBase` 指向自有
+//! 镜像并把 `allowCanonicalFallback` 关掉。见 [`ModelSourceConfig`] 与
+//! `crates/fxtranslate/VENDORED.md`。
+//!
+//! 换源只改「从哪拿」，不改「拿到的是什么」：每个文件仍按清单 `sha256` 校验
+//! 解压后的明文内容。
 //!
 //! # 线程模型
 //!
@@ -19,6 +28,7 @@
 mod bundled;
 mod download;
 mod manifest;
+pub mod source;
 mod translator;
 
 pub use bundled::{BUNDLED_MANIFEST_JSON, bundled_manifest};
@@ -26,4 +36,5 @@ pub use download::{
     DownloadProgress, ProgressFn, install_from_manifest_json, install_pack, is_installed,
 };
 pub use manifest::{ManifestError, ModelFile, ModelManifest, ModelPack, PackPaths, ResolvedPack};
+pub use source::{Candidate, ModelSourceConfig, Origin};
 pub use translator::{Translator, TranslatorError, models_present, pack_dir_of};

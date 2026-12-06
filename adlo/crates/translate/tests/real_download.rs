@@ -82,7 +82,9 @@ fn downloads_verifies_and_translates() {
     let client = reqwest::Client::builder().build().expect("构建 HTTP 客户端");
     let rt = tokio::runtime::Runtime::new().expect("构建 runtime");
     let started = Instant::now();
-    let paths = rt.block_on(install_pack(&client, &cache_root, &pack, None)).expect("下载应成功");
+    let source = adl_translate::ModelSourceConfig::default();
+    let paths =
+        rt.block_on(install_pack(&client, &cache_root, &pack, &source, None)).expect("下载应成功");
     eprintln!("下载并校验完成，耗时 {:?}", started.elapsed());
 
     // 3) 落盘检查：三个关键文件都在，且 `.part` 没有残留
@@ -129,8 +131,10 @@ fn wrong_hash_is_rejected_before_landing() {
     let pack = manifest.resolve("en", "zh-Hans").expect("应能解析");
     let client = reqwest::Client::new();
     let rt = tokio::runtime::Runtime::new().expect("构建 runtime");
-    let err =
-        rt.block_on(install_pack(&client, &cache_root, &pack, None)).expect_err("哈希不符必须报错");
+    let source = adl_translate::ModelSourceConfig::default();
+    let err = rt
+        .block_on(install_pack(&client, &cache_root, &pack, &source, None))
+        .expect_err("哈希不符必须报错");
     eprintln!("按预期拒绝：{err}");
 
     let target: PathBuf = cache_root.join("en-zh-Hans").join("model.enzh.intgemm.alphas.bin");

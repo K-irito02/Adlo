@@ -91,10 +91,78 @@ fn status_inner(state: &ServerState) -> Result<Value, AppError> {
     let progress =
         state.translate_progress.lock().ok().and_then(|guard| guard.as_ref().map(progress_to_json));
 
+    // 当前下载源：让「模型从哪来」在界面上可见——正式发布要求自托管，
+    // 但用户/运维必须能确认此刻实际用的是镜像还是第三方地址。
+    let model_source = adl_translate::source::load(&state.data_dir);
+    let mirror = model_source.normalized_mirror();
+    let source_info = json!({
+        "mirrorBase": mirror,
+        "allowCanonicalFallback": model_source.allow_canonical_fallback,
+        // `mirror` = 走自有镜像；`canonical` = 走清单里的第三方地址。
+        "effective": if mirror.is_some() { "mirror" } else { "canonical" },
+    });
+
     Ok(json!({
         "packs": packs,
         "engineReady": state.translator.is_some(),
         "progress": progress,
+        "source": source_info,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceRequest {
+    /// 镜像根地址；`null` / 空串表示清除镜像配置。
+    #[serde(default)]
+    pub mirror_base: Option<String>,
+    /// 镜像失败时是否退回 canonical URL。
+    #[serde(default = "default_true")]
+    pub allow_canonical_fallback: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// `POST /translate/source`
+///
+/// 设置模型下载源。正式发布要求指向自有镜像；该端点是运维/高级设置入口，
+/// 普通用户不会用到。写入前不做网络探测——配置错误会在下次安装时以可读错误暴露。
+pub async fn set_source(
+    State(state): State<ServerState>,
+    Json(request): Json<SourceRequest>,
+) -> (axum::http::StatusCode, Json<Value>) {
+    crate::ipc::to_response(set_source_inner(&state, request))
+}
+
+fn set_source_inner(state: &ServerState, request: SourceRequest) -> Result<Value, AppError> {
+    let mirror_base = request.mirror_base.and_then(|raw| {
+        let trimmed = raw.trim().to_string();
+        if trimmed.is_empty() { None } else { Some(trimmed) }
+    });
+
+    // 提前校验：非法地址在保存时就拒绝，而不是等用户点「下载模型」才报错。
+    let candidate = adl_translate::ModelSourceConfig {
+        version: 1,
+        mirror_base: mirror_base.clone(),
+        allow_canonical_fallback: request.allow_canonical_fallback,
+    };
+    if mirror_base.is_some() && candidate.normalized_mirror().is_none() {
+        return Err(AppError::InvalidInput("镜像地址必须以 http:// 或 https:// 开头".to_string()));
+    }
+    if mirror_base.is_none() && !request.allow_canonical_fallback {
+        return Err(AppError::InvalidInput(
+            "没有配置镜像地址时不能关闭 canonical 兜底，否则模型无法下载".to_string(),
+        ));
+    }
+
+    adl_translate::source::save(&state.data_dir, &candidate)?;
+    let mirror = candidate.normalized_mirror();
+    Ok(json!({
+        "mirrorBase": mirror,
+        "allowCanonicalFallback": candidate.allow_canonical_fallback,
+        "effective": if mirror.is_some() { "mirror" } else { "canonical" },
     }))
 }
 
@@ -151,6 +219,9 @@ async fn install_inner(state: &ServerState, request: InstallRequest) -> Result<V
         }
     };
 
+    // 模型下载源（镜像优先、canonical 兜底）；见 adl_translate::ModelSourceConfig。
+    let model_source = adl_translate::source::load(&state.data_dir);
+
     // 进度回调跨线程：用 Arc 包住 state 里的锁句柄。
     let progress_slot = std::sync::Arc::clone(&state.translate_progress);
     let callback = std::sync::Arc::new(move |snapshot: adl_translate::DownloadProgress| {
@@ -160,7 +231,8 @@ async fn install_inner(state: &ServerState, request: InstallRequest) -> Result<V
     });
     let progress_ref: &(dyn Fn(adl_translate::DownloadProgress) + Send + Sync) = &*callback;
 
-    let result = adl_translate::install_pack(&client, &root, &pack, Some(progress_ref)).await;
+    let result =
+        adl_translate::install_pack(&client, &root, &pack, &model_source, Some(progress_ref)).await;
 
     // 无论成败都清掉进度：留着会让 UI 停在一个再也不会动的百分比上。
     if let Ok(mut guard) = state.translate_progress.lock() {
