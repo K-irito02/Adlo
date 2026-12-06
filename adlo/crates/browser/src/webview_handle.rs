@@ -1,6 +1,8 @@
 use adl_errors::AppError;
 use std::sync::Arc;
 
+use crate::webview2_postmessage::TranslateRequest;
+
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Bounds {
     pub x: f64,
@@ -142,6 +144,17 @@ pub trait WebView2EventBridge: Send + Sync {
     ///
     /// Default no-op so the silent meta bridge ignores it.
     fn emit_media_state(&self, _tab_id: &str, _state: &BrowserMediaState) {}
+
+    /// 处理页面发来的翻译请求（postMessage `{type:'adl-translate', ...}`）。
+    ///
+    /// 页面侧没有推理能力（第三方页面 CSP 常禁 `unsafe-eval`，WASM 编不了），
+    /// 所以翻译请求转到宿主进程的真实引擎。实现方负责异步翻译，完成后用
+    /// `reply_script` 生成回填脚本 eval 回该标签页。
+    ///
+    /// `tab_id` 既做日志归属，也用于定位要回填的 WebView（实现方按 label 解析）。
+    ///
+    /// Default no-op so the silent meta bridge ignores it.
+    fn translate_page(&self, _tab_id: &str, _request: &TranslateRequest) {}
 }
 
 /// 浏览器标签页的媒体快照（事项 17 路线 A）。

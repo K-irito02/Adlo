@@ -102,6 +102,11 @@ mod imp {
                             return Ok(());
                         }
 
+                        if let Some(request) = super::translate_request_from_message(&json_str) {
+                            bridge_for_handler.translate_page(&tab_id_for_handler, &request);
+                            return Ok(());
+                        }
+
                         if let Some(link) = super::agent_link_from_message(&json_str) {
                             bridge_for_handler.emit_agent_link(
                                 &tab_id_for_handler,
@@ -301,10 +306,100 @@ pub fn open_new_tab_request_from_message(json: &str) -> Option<OpenNewTabRequest
     Some(OpenNewTabRequest { url: url.to_string(), referrer })
 }
 
+/// 生成回填脚本：把译文或错误通过 `CustomEvent` 交给页面里的等待者。
+///
+/// 用事件而不是直接调用：页面可能已经导航/关闭，事件在无监听者时是安全的空操作，
+/// 而直接引用某个全局函数会在页面更新后抛错。`request_id` 由页面生成，页面侧按它
+/// 配对等待中的 Promise。
+///
+/// 文本用 `serde_json` 序列化，避免引号/换行/Unicode 行分隔符破坏脚本语法。
+pub fn reply_script(request_id: &str, result: &Result<Vec<String>, String>) -> String {
+    let id = serde_json::to_string(request_id).unwrap_or_else(|_| "\"\"".to_string());
+    let payload = match result {
+        Ok(texts) => {
+            let texts = serde_json::to_string(texts).unwrap_or_else(|_| "[]".to_string());
+            format!("{{ ok: true, texts: {texts} }}")
+        },
+        Err(message) => {
+            let message = serde_json::to_string(message).unwrap_or_else(|_| "\"\"".to_string());
+            format!("{{ ok: false, error: {message} }}")
+        },
+    };
+    format!(
+        r#"(function(){{ try {{
+  var detail = {payload};
+  detail.type = 'adl-translate-reply';
+  detail.requestId = {id};
+  window.dispatchEvent(new CustomEvent('adl-translate-reply', {{ detail: detail }}));
+}} catch (e) {{ console.error('[adlo-plugin] translate reply failed', e); }} }})();"#
+    )
+}
+
 /// Parsed `{type:'save-blob', fileName, dataBase64}` postMessage.
 pub struct SaveBlobRequest {
     pub file_name: String,
     pub data_base64: String,
+}
+
+/// Parsed `{type:'adl-translate', requestId, source, target, texts}` postMessage.
+///
+/// 页面侧不跑推理（第三方页面 CSP 常禁 `unsafe-eval`，WASM 编不了），翻译请求
+/// 经这里转给宿主进程的真实引擎，结果再 eval 回页面。`request_id` 由页面生成、
+/// 原样带回，用于把响应配回等待中的 Promise。
+pub struct TranslateRequest {
+    pub request_id: String,
+    pub source: String,
+    pub target: String,
+    pub texts: Vec<String>,
+}
+
+/// 单条消息里最多多少段文本；与 adl-server `/translate/run` 的上限保持一致。
+const TRANSLATE_MAX_BATCH: usize = 2000;
+const TRANSLATE_MAX_REQUEST_ID_LEN: usize = 128;
+const TRANSLATE_MAX_LANG_LEN: usize = 32;
+/// 单段字符上限（同样与 adl-server 对齐）。超限直接拒，避免页面把整篇文章当一段发。
+const TRANSLATE_MAX_TEXT_CHARS: usize = 8000;
+
+/// Parse `{type:'adl-translate', requestId, source, target, texts}`.
+///
+/// 任何站点都能 post 这条消息，所以这里做完整边界校验：字段类型、批量、单段长度、
+/// 语言码形态。不合法就返回 `None`，由调用方静默忽略——页面侧会因超时得到明确错误，
+/// 而不是收到一个伪造的空译文。
+pub fn translate_request_from_message(json: &str) -> Option<TranslateRequest> {
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    if value.get("type").and_then(|t| t.as_str()) != Some("adl-translate") {
+        return None;
+    }
+    let request_id = value.get("requestId").and_then(|v| v.as_str())?.trim();
+    if request_id.is_empty() || request_id.len() > TRANSLATE_MAX_REQUEST_ID_LEN {
+        return None;
+    }
+    let source = value.get("source").and_then(|v| v.as_str()).unwrap_or("en").trim();
+    let target = value.get("target").and_then(|v| v.as_str())?.trim();
+    if target.is_empty()
+        || target.len() > TRANSLATE_MAX_LANG_LEN
+        || source.len() > TRANSLATE_MAX_LANG_LEN
+    {
+        return None;
+    }
+    let texts: Vec<String> = value
+        .get("texts")
+        .and_then(|v| v.as_array())?
+        .iter()
+        .map(|item| item.as_str().unwrap_or("").to_string())
+        .collect();
+    if texts.is_empty() || texts.len() > TRANSLATE_MAX_BATCH {
+        return None;
+    }
+    if texts.iter().any(|t| t.chars().count() > TRANSLATE_MAX_TEXT_CHARS) {
+        return None;
+    }
+    Some(TranslateRequest {
+        request_id: request_id.to_string(),
+        source: source.to_string(),
+        target: target.to_string(),
+        texts,
+    })
 }
 
 /// Base64 payload ceiling for the postMessage hop: 96 MiB bounds the base64
@@ -424,7 +519,8 @@ pub fn browser_media_state_from_message(
 mod tests {
     use super::{
         agent_link_from_message, browser_media_state_from_message,
-        open_new_tab_request_from_message, save_blob_failure_from_message, save_blob_from_message,
+        open_new_tab_request_from_message, reply_script, save_blob_failure_from_message,
+        save_blob_from_message, translate_request_from_message,
     };
 
     /// URL-only view of the request parser used by the legacy tests below.
@@ -611,6 +707,100 @@ mod tests {
         assert_eq!(open_new_tab_request_from_message(json).unwrap().referrer, None);
         let empty = r#"{"type":"open-new-tab","url":"https://a.com/new","referrer":""}"#;
         assert_eq!(open_new_tab_request_from_message(empty).unwrap().referrer, None);
+    }
+
+    #[test]
+    fn translate_message_parses_a_well_formed_request() {
+        let json = r#"{"type":"adl-translate","requestId":"tr-1","source":"en","target":"zh-Hans","texts":["hello","world"]}"#;
+        let request = translate_request_from_message(json).expect("合法请求应被解析");
+        assert_eq!(request.request_id, "tr-1");
+        assert_eq!(request.source, "en");
+        assert_eq!(request.target, "zh-Hans");
+        assert_eq!(request.texts, vec!["hello", "world"]);
+    }
+
+    #[test]
+    fn translate_message_defaults_source_to_english() {
+        let json =
+            r#"{"type":"adl-translate","requestId":"tr-2","target":"zh-Hans","texts":["x"]}"#;
+        assert_eq!(translate_request_from_message(json).unwrap().source, "en");
+    }
+
+    #[test]
+    fn translate_message_rejects_wrong_type_and_missing_fields() {
+        // 不是本协议
+        assert!(
+            translate_request_from_message(r#"{"type":"meta","requestId":"a","target":"zh"}"#)
+                .is_none()
+        );
+        // 缺 requestId
+        assert!(
+            translate_request_from_message(
+                r#"{"type":"adl-translate","target":"zh-Hans","texts":["x"]}"#
+            )
+            .is_none()
+        );
+        // 缺 target
+        assert!(
+            translate_request_from_message(
+                r#"{"type":"adl-translate","requestId":"a","texts":["x"]}"#
+            )
+            .is_none()
+        );
+        // 空 texts
+        assert!(
+            translate_request_from_message(
+                r#"{"type":"adl-translate","requestId":"a","target":"zh-Hans","texts":[]}"#
+            )
+            .is_none()
+        );
+        // 坏 JSON
+        assert!(translate_request_from_message("{oops}").is_none());
+    }
+
+    #[test]
+    fn translate_message_rejects_oversized_batches() {
+        // 超过 2000 段的请求必须被拒，避免页面把整篇文档一次发来。
+        let texts: Vec<String> = (0..2001).map(|i| format!("\"t{i}\"")).collect();
+        let json = format!(
+            r#"{{"type":"adl-translate","requestId":"a","target":"zh-Hans","texts":[{}]}}"#,
+            texts.join(",")
+        );
+        assert!(translate_request_from_message(&json).is_none());
+    }
+
+    #[test]
+    fn translate_message_rejects_oversized_single_text() {
+        let long = "a".repeat(8001);
+        let json = format!(
+            r#"{{"type":"adl-translate","requestId":"a","target":"zh-Hans","texts":["{long}"]}}"#
+        );
+        assert!(translate_request_from_message(&json).is_none());
+    }
+
+    #[test]
+    fn reply_script_carries_texts_and_escapes_them() {
+        // 译文里带引号、换行、反斜杠时脚本必须仍然合法。
+        let texts = vec!["他说：\"好\"".to_string(), "line1\nline2".to_string()];
+        let script = reply_script("tr-9", &Ok(texts.clone()));
+        assert!(script.contains("adl-translate-reply"), "应派发本协议事件");
+        assert!(script.contains(r#""tr-9""#), "应带回 requestId");
+        // 关键：注入的文本不能破坏脚本结构（序列化会把引号转义成 \"）。
+        assert!(script.contains(r#"\"好\""#), "引号应被转义，实际：{script}");
+        assert!(script.contains(r"line1\nline2"), "换行应被转义");
+    }
+
+    #[test]
+    fn reply_script_marks_errors() {
+        let script = reply_script("tr-10", &Err("模型尚未安装".to_string()));
+        assert!(script.contains("ok: false"), "错误应答应带 ok: false");
+        assert!(script.contains("模型尚未安装"));
+    }
+
+    #[test]
+    fn reply_script_tolerates_empty_text_list() {
+        let script = reply_script("tr-11", &Ok(Vec::new()));
+        assert!(script.contains("texts: []"));
     }
 
     #[test]

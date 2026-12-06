@@ -231,20 +231,122 @@
     });
   }
 
+  // ───────────────────────── 宿主翻译引擎桥 ─────────────────────────
+  //
+  // 网页里不跑推理：第三方页面普遍有 CSP，`unsafe-eval` 常被禁，WASM 在上游页面
+  // 根本编译不了（实测 github.com 即如此）。真实模型在宿主进程里跑，页面只经
+  // `chrome.webview.postMessage` 请求、由宿主回填结果（见 crates/browser/src/
+  // webview2_postmessage.rs 的请求/响应通道）。
+  //
+  // 宿主不可用（浏览器预览等）时 `hostTranslate` 返回 null，调用方退回端侧
+  // `Translator` API。两条路都没有时给出可读说明。
+
+  var HOST_REQUEST_TIMEOUT_MS = 120000;
+  var hostRequestSeq = 0;
+  var hostPending = Object.create(null);
+
+  function canUseHost() {
+    try {
+      return (
+        typeof chrome !== "undefined" &&
+        !!chrome.webview &&
+        typeof chrome.webview.postMessage === "function"
+      );
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function onHostReply(event) {
+    try {
+      var data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+      if (!data || data.type !== "adl-translate-reply") return;
+      var pending = hostPending[data.requestId];
+      if (!pending) return;
+      delete hostPending[data.requestId];
+      clearTimeout(pending.timer);
+      if (data.ok) pending.resolve(data.texts || []);
+      else pending.reject(new Error(data.error || "宿主翻译失败"));
+    } catch (error) {
+      /* 非本协议消息，忽略 */
+    }
+  }
+
+  if (canUseHost() && typeof chrome.webview.addEventListener === "function") {
+    chrome.webview.addEventListener("message", onHostReply);
+  }
+
+  /**
+   * 经宿主批量翻译；宿主不可用时返回 null（由调用方退回端侧 API）。
+   * 宿主明确报「未安装模型」时抛错——那需要用户去装模型，不该静默换路。
+   */
+  async function hostTranslate(texts) {
+    if (!canUseHost()) return null;
+    var requestId = "tr-" + ++hostRequestSeq + "-" + Date.now();
+    var config = readConfig();
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () {
+        delete hostPending[requestId];
+        reject(new Error("宿主翻译超时（" + Math.round(HOST_REQUEST_TIMEOUT_MS / 1000) + " 秒未返回）"));
+      }, HOST_REQUEST_TIMEOUT_MS);
+      hostPending[requestId] = { resolve: resolve, reject: reject, timer: timer };
+      try {
+        chrome.webview.postMessage({
+          type: "adl-translate",
+          requestId: requestId,
+          pluginId: PLUGIN_ID,
+          source: "en",
+          target: config ? config.targetLang : "zh-Hans",
+          texts: texts,
+        });
+      } catch (error) {
+        clearTimeout(timer);
+        delete hostPending[requestId];
+        reject(error);
+      }
+    });
+  }
+
+  /** 用宿主引擎翻译一批节点；成功返回 true。 */
+  async function applyViaHost(nodes, token) {
+    var texts = nodes.map(function (node) {
+      return node.textContent || "";
+    });
+    var translated;
+    try {
+      translated = await hostTranslate(texts);
+    } catch (error) {
+      if (token !== runId) return true;
+      trace("host translate failed", String(error));
+      // 宿主有引擎但模型没装：这类错误必须说清楚下一步（去面板装模型），
+      // 不能退回端侧 API 掩盖成「内核不支持」。
+      var message = String(error && error.message ? error.message : error);
+      if (message.indexOf("尚未安装") !== -1 || message.indexOf("NOT_FOUND") !== -1) {
+        showStatus("翻译模型尚未安装：请在右侧插件面板点「下载模型」后再试", "error", 12000);
+      } else {
+        showStatus("宿主翻译失败：" + message, "error", 12000);
+      }
+      return true;
+    }
+    if (translated === null) return false;
+    if (token !== runId) return true;
+    for (var i = 0; i < nodes.length; i += 1) {
+      var node = nodes[i];
+      var out = translated[i];
+      if (typeof out !== "string" || !out) continue;
+      if (node.__adlOriginal === undefined) node.__adlOriginal = node.textContent || "";
+      node.textContent = out;
+      if (node.parentElement) node.parentElement.setAttribute(MARK, "1");
+    }
+    return true;
+  }
+
   async function apply() {
     const token = ++runId;
     const config = readConfig();
     if (!config) {
       // 文案要给出**可执行的下一步**：只说「未配置」用户不知道去哪里配。
       showStatus("请先在右侧插件面板的「翻译」里选好目标语言并点保存", "error");
-      return;
-    }
-    if (insecureContext()) {
-      showStatus("当前页面不支持端侧翻译（需要 https 或 localhost）", "error");
-      return;
-    }
-    if (typeof Translator === "undefined") {
-      showStatus("当前浏览器内核不支持端侧翻译（需要 WebView2 148+）", "error");
       return;
     }
     const nodes = collectTextNodes();
@@ -254,6 +356,42 @@
     }
     showStatus("翻译中…");
     trace("apply start", { target: config.targetLang, nodes: nodes.length });
+
+    // 首选宿主引擎：它是真正能用的那条路（真实模型、AVIF/多线程、离线）。
+    if (canUseHost()) {
+      // 分批送：一次几百个节点会让单条消息过大，也让进度无从体现。
+      const batches = splitIntoBatches(nodes, { maxNodes: 200, maxChars: 20000 });
+      let index = 0;
+      for (const batch of batches) {
+        if (token !== runId) return;
+        const handled = await applyViaHost(batch, token);
+        if (token !== runId) return;
+        if (handled) {
+          index += batch.length;
+          showStatus("翻译中… " + index + "/" + nodes.length);
+        } else {
+          // 宿主明确不可用（浏览器预览）：跳出，走下面的端侧 API 路径。
+          break;
+        }
+      }
+      if (token !== runId) return;
+      if (index > 0) {
+        showStatus("翻译完成", "done");
+        return;
+      }
+    }
+
+    // 兜底：WebView2 自带的端侧 API。实测多数环境模型不可用，但 API 存在时
+    // 仍值得一试（用户的机器可能已装模型）。
+    if (insecureContext()) {
+      showStatus("当前页面不支持端侧翻译（需要 https 或 localhost）", "error");
+      return;
+    }
+    if (typeof Translator === "undefined") {
+      showStatus("当前浏览器内核不支持端侧翻译（需要 WebView2 148+）", "error");
+      return;
+    }
+    showStatus("翻译中…");
 
     const sourceLanguage = await withTimeout(detectSourceLanguage(nodes), 5000, "语言探测");
     if (token !== runId) return;

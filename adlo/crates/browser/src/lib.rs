@@ -49,6 +49,9 @@ pub use webview2_background::{normalize_color_scheme, theme_to_rgb};
 pub use webview2_cleanup::{
     clear_cache_and_reload, clear_cookies, clear_site_cookies, clear_site_data_and_reload,
 };
+pub use webview2_postmessage::{
+    TranslateRequest, reply_script as translate_reply_script, translate_request_from_message,
+};
 pub use webview2_profile::set_profile_color_scheme as webview2_set_profile_color_scheme;
 pub use webview2_reload::reload_ignoring_cache;
 
