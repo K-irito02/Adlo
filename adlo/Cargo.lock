@@ -331,9 +331,12 @@ dependencies = [
  "adl-errors",
  "fxtranslate",
  "hex",
+ "reqwest",
+ "ruzstd",
  "serde",
  "serde_json",
  "sha2",
+ "tokio",
  "tracing",
 ]
 

@@ -11,7 +11,8 @@
 pub const BUNDLED_MANIFEST_JSON: &str = include_str!("../models/manifest.json");
 
 /// 解析内嵌清单；失败说明打包的 JSON 坏了（属于构建缺陷，由测试兜住）。
-pub fn bundled_manifest() -> Result<crate::manifest::ModelManifest, crate::manifest::ManifestError> {
+pub fn bundled_manifest() -> Result<crate::manifest::ModelManifest, crate::manifest::ManifestError>
+{
     crate::manifest::ModelManifest::from_json(BUNDLED_MANIFEST_JSON)
 }
 
