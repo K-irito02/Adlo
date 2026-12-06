@@ -20,6 +20,7 @@ const ADLO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 /** 顺序即依赖顺序：秒级仓库卫生 → Rust 静态/动态检查 → 最慢的前端全量。 */
 export const STEPS = [
   "check:repo",
+  "check:local-docs",
   "cargo:fmt:check",
   "cargo:clippy",
   "cargo:check",
