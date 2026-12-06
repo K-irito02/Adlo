@@ -33,6 +33,7 @@ import type { ReservedBridge } from './reserved';
 import type { StorageBridge } from './storage';
 import type { UpdateBridge } from './update';
 import type { MediaSessionBridge } from './mediaSession';
+import type { TranslateBridge } from './translate';
 
 /** SSE wire event type (formerly in part-stream/partStoreTypes) */
 export type SseWireEvent =
@@ -158,6 +159,11 @@ export interface DigitalLifeBridge {
   reserved: ReservedBridge;
   /** 系统剪贴板历史子模块 */
   clipboard: ClipboardBridge;
+  /**
+   * 端侧离线翻译子模块（真实模型在宿主进程里跑，网页侧不参与推理）。
+   * @see translate.ts
+   */
+  translate: TranslateBridge;
   /** 通用「另存为」壳层能力（剪贴板另存、书签导出等都走它）。 */
   fileSave: FileSaveBridge;
   /** 系统状态监控子模块 */

@@ -97,6 +97,7 @@ import type { OpencodeSourceStatus } from './shared/ipc/opencode';
 import type { DurableSessionState } from './shared/ipc/durable';
 import type { EnvBridge, EnvSourceMode, EnvStatus } from './shared/ipc/env';
 import type { ClipboardBridge } from './shared/ipc/clipboard';
+import type { TranslateBridge, TranslateStatus } from './shared/ipc/translate';
 import type { FileSaveBridge, FileSaveResult } from './shared/ipc/fileSave';
 import type { SystemMonitorBridge } from './shared/ipc/system_monitor';
 import type {
@@ -1452,6 +1453,21 @@ export function createHttpBridge({
       getRtfUrl: (rtfPath: string) => clipboardAssetUrl(baseUrl, 'rtf', rtfPath),
       onChanged: (listener: () => void) => getWorkspaceEvents().onClipboardChanged(listener),
     } satisfies ClipboardBridge,
+
+    // ── Translation domain（端侧离线翻译；推理在宿主进程内完成）。
+    translate: {
+      status: () => call<TranslateStatus>(baseUrl, '/translate/status', GET()),
+      install: (source: string, target: string) =>
+        call<{ installed: boolean; alreadyInstalled: boolean }>(
+          baseUrl,
+          '/translate/install',
+          POST({ source, target }),
+        ),
+      run: (source: string, target: string, texts: string[]) =>
+        call<string[]>(baseUrl, '/translate/run', POST({ source, target, texts })),
+      uninstall: (source: string, target: string) =>
+        call<{ removed: boolean }>(baseUrl, '/translate/uninstall', POST({ source, target })),
+    } satisfies TranslateBridge,
 
     // ── System-monitor domain.
     systemMonitor: {

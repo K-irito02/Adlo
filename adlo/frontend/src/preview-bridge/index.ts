@@ -11,6 +11,7 @@ import type { SnapshotBridge } from '../shared/ipc/snapshot';
 import type { ClipboardBridge } from '../shared/ipc/clipboard';
 import { createPreviewFileSaveBridge } from './preview-file-save';
 import type { SystemMonitorBridge } from '../shared/ipc/system_monitor';
+import type { TranslateBridge } from '../shared/ipc/translate';
 import type { StorageBridge } from '../shared/ipc/storage';
 import type { EnvBridge } from '../shared/ipc/env';
 import type { DigitalLifeBridge } from '../shared/ipc/digital-life';
@@ -322,6 +323,13 @@ export async function setupPreviewBridge(): Promise<void> {
       adlServerBaseUrl,
       http.systemMonitor,
       mockDigitalLifeBridge.systemMonitor,
+    ),
+    // Translation: ad-server 可达时用真实引擎，否则退回 mock（明确报 NOT_SUPPORTED，
+    // 而不是假装翻译成功）。
+    translate: preferHttpWhenReachable<TranslateBridge>(
+      adlServerBaseUrl,
+      http.translate,
+      mockDigitalLifeBridge.translate,
     ),
     // Storage domain: httpBridge against the Task 2 `/storage/*` routes when the
     // ad-server is reachable, mock otherwise. B5: the browser cannot restart the
