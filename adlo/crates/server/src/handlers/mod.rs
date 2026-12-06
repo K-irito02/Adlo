@@ -13,6 +13,7 @@ pub mod retrieval;
 pub mod snapshot;
 pub mod storage;
 pub mod system_monitor;
+pub mod translate;
 pub mod workspace;
 pub mod workspace_git;
 pub mod workspace_git_vis;

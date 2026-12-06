@@ -94,6 +94,8 @@ pub fn test_server_state() -> ServerState {
         workspace_watchers: Arc::new(StdMutex::new(
             crate::workspace_watch::WorkspaceWatchers::new(),
         )),
+        translator: Some(Arc::new(adl_translate::Translator::new())),
+        translate_progress: Arc::new(StdMutex::new(None)),
     }
 }
 

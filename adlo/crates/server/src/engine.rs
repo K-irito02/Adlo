@@ -228,6 +228,8 @@ pub async fn init_server_state(
         workspace_watchers: Arc::new(StdMutex::new(
             crate::workspace_watch::WorkspaceWatchers::new(),
         )),
+        translator: Some(Arc::new(adl_translate::Translator::new())),
+        translate_progress: Arc::new(StdMutex::new(None)),
     };
     // 启动时按当前来源刷新终端 PATH 注入（只影响之后新建的会话）。
     // 先应用 env 依赖目录（宿主副本 / 指定路径；dsh 拉起与内部 git 都走 PATH），

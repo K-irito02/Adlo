@@ -55,6 +55,11 @@ pub fn app_router(_state: ServerState) -> Router<ServerState> {
         .route("/plugin/content-scripts", post(handlers::plugin::content_scripts))
         .route("/plugin/builtin", get(handlers::plugin::list_builtin))
         .route("/plugin/restore", post(handlers::plugin::restore))
+        // Translation domain（端侧离线翻译；桌面与浏览器模式共用端点）
+        .route("/translate/status", get(handlers::translate::status))
+        .route("/translate/install", post(handlers::translate::install))
+        .route("/translate/run", post(handlers::translate::run))
+        .route("/translate/uninstall", post(handlers::translate::uninstall))
         // App / preferences domain (browser-mode mirror of the shell app commands)
         .route("/app/info", get(handlers::app::get_info))
         .route("/app/preferences", post(handlers::app::update_preferences))

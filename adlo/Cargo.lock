@@ -278,6 +278,7 @@ dependencies = [
  "adl-pty",
  "adl-storage",
  "adl-sysmon",
+ "adl-translate",
  "adl-types",
  "adl-webapp-host",
  "adl-workspace",

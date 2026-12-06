@@ -107,6 +107,15 @@ pub struct ServerState {
     pub(crate) workspace_watchers: Arc<StdMutex<crate::workspace_watch::WorkspaceWatchers>>,
     /// 插件登记表。初始化失败时为 `None`，插件域返回可读错误而不阻断服务启动。
     pub plugins: Option<Arc<adl_plugin::PluginRegistry>>,
+    /// 端侧翻译引擎。`None` 表示不可用（初始化失败），翻译端点返回可读错误。
+    ///
+    /// 引擎按语言对懒加载、每对独占一个线程（见 `adl_translate::Translator` 文档）。
+    pub translator: Option<Arc<adl_translate::Translator>>,
+    /// 当前模型下载进度（`None` = 没有进行中的下载）。
+    ///
+    /// 放在状态里而不是走事件流：一次安装就是单条长任务，前端轮询
+    /// `GET /translate/status` 即可，无需为它引入任务队列。
+    pub translate_progress: Arc<StdMutex<Option<adl_translate::DownloadProgress>>>,
 }
 
 /// 打开插件登记表（`<root>/plugins.db` + `<root>/plugins/`）。
