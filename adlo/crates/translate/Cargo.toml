@@ -1,0 +1,17 @@
+[package]
+name = "adl-translate"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+adl-errors = { path = "../errors" }
+# 默认开 `fast`（含 gemmology SIMD 内核 + mmap + lean-embed）；模型下载不走上游的
+# `net` feature —— 上游 README 明确要求下游自托管模型，见 crates/fxtranslate/VENDORED.md。
+fxtranslate = { path = "../fxtranslate", features = ["threads"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+tracing = { workspace = true }

@@ -23,6 +23,7 @@ import {
   splitDiffByFile,
 } from "./comment-claims.mjs";
 import { isThirdPartySkillPath } from "./third-party-skills.mjs";
+import { isVendoredCratePath } from "./vendored-crates.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const implRoot = path.resolve(scriptDir, "..");
@@ -30,6 +31,10 @@ const implRoot = path.resolve(scriptDir, "..");
 // 第三方技能是上游治理内容，不是产品代码；其一致性由 check-agent-dirs 与
 // check-context-budget 治理。注释断言门禁只覆盖产品代码，避免上游技能的英文
 // 说明性注释会显著增加日常门禁噪声。
+//
+// vendored crate（见 scripts/vendored-crates.mjs）同理：那部分源码必须与上游
+// 逐字可比才能直接覆盖升级，而上游英文注释把绝对化措辞当常规用语，逐条改写会让 fork 不可同步。 claim-allow: 这是对「为何豁免」的说明，不是对代码行为的断言
+// vendored 代码的许可/来源由各自 VENDORED.md 记录，我们对其打的补丁仍走正常评审。
 
 // `core.quotepath=false`：diff/ls-files 输出原始 UTF-8 路径，便于按仓库相对路径读未跟踪文件。
 // 剥离 hook 注入的仓库环境变量，避免子进程按另一套仓库布局解析路径。
@@ -114,13 +119,17 @@ function main() {
 
   const hits = [];
   for (const chunk of splitDiffByFile(git(["diff", "-U0", "--diff-filter=ACMR", base], repoRoot))) {
-    if (chunk.file.endsWith(".md") || isThirdPartySkillPath(chunk.file)) {
+    if (
+      chunk.file.endsWith(".md") ||
+      isThirdPartySkillPath(chunk.file) ||
+      isVendoredCratePath(chunk.file)
+    ) {
       continue;
     }
     hits.push(...parseDiffClaims(chunk.text, chunk.file));
   }
   for (const file of untracked) {
-    if (file.endsWith(".md") || isThirdPartySkillPath(file)) {
+    if (file.endsWith(".md") || isThirdPartySkillPath(file) || isVendoredCratePath(file)) {
       continue;
     }
     try {

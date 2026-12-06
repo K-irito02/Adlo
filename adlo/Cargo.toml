@@ -25,6 +25,8 @@ members = [
     "crates/adl-hosted",
     "crates/adl-env",
     "crates/update",
+    "crates/fxtranslate",
+    "crates/translate",
     "src-tauri",
 ]
 

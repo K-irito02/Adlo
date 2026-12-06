@@ -16,6 +16,19 @@ prune = "clean"
 # 增量编译会话由 clean-target.ps1 在 target/debug 超阈值时全量清理，重新启用增量编译以加速开发迭代
 #（2026-07-18 曾因 rustc 1.96 ICE 关闭，1.97.1 已修复）
 
+# 端侧翻译的 SIMD 门禁（详见 crates/fxtranslate/VENDORED.md）。
+#
+# `fxtranslate` 的 SIMD 内核编译失败时会**静默**退回标量路径——没有任何报错，
+# 只是慢 6.5 倍（实测 en→zh 单句 17.8 ms → 115.3 ms，整页 0.9 s → 5.9 s）。
+# 上游在 Windows/MSVC 上恰好踩中两个这样的坑（`-mavx2` 语法错误、
+# `std::aligned_alloc` 不存在），我们已 fork 修掉；这个变量是第二道防线：
+# 让「SIMD 不可用」变成构建失败，而不是悄悄降级。
+#
+# 代价：构建机必须有 C++17 工具链（MSVC Build Tools 的 cl.exe）。Rust 在 Windows
+# 上本来就需要同一套 Build Tools 的链接器，因此不引入额外前置条件。
+[env]
+FXTRANSLATE_REQUIRE_SIMD = "1"
+
 # 第三方依赖：仅保留行号级调试信息，PDB 体积缩至 ~1/10
 #（请勿删除 —— target/debug 曾达 130+ GB，97 GB 为依赖全量 debug 类型的 .pdb）
 [profile.dev.package."*"]
@@ -64,6 +77,10 @@ debug = 2
 [profile.dev.package.adl-sysmon]
 debug = 2
 [profile.dev.package.adl-types]
+debug = 2
+[profile.dev.package.adl-translate]
+debug = 2
+[profile.dev.package.fxtranslate]
 debug = 2
 [profile.dev.package.adl-webapp-host]
 debug = 2
