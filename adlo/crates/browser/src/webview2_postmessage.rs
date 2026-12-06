@@ -306,30 +306,32 @@ pub fn open_new_tab_request_from_message(json: &str) -> Option<OpenNewTabRequest
     Some(OpenNewTabRequest { url: url.to_string(), referrer })
 }
 
-/// 生成回填脚本：把译文或错误通过 `CustomEvent` 交给页面里的等待者。
+/// 生成回填脚本：把译文或错误交给页面里的等待者。
 ///
-/// 用事件而不是直接调用：页面可能已经导航/关闭，事件在无监听者时是安全的空操作，
-/// 而直接引用某个全局函数会在页面更新后抛错。`request_id` 由页面生成，页面侧按它
-/// 配对等待中的 Promise。
+/// 页面通过 `PostWebMessageAsString`（`chrome.webview.postMessage`）收结果——
+/// 与请求方向同一条通道，不需要在页面里再装监听器，也不受页面 CSP 影响
+/// （`eval` 在第三方页面上可能被禁）。
+///
+/// 注意方向：宿主 → 页面用 `PostWebMessageAsString`，脚本里即
+/// `chrome.webview.addEventListener('message', …)` 收到的那条。这里生成的是一段
+/// **页面内执行的脚本**，它把结果写进页面自己的等待表。
 ///
 /// 文本用 `serde_json` 序列化，避免引号/换行/Unicode 行分隔符破坏脚本语法。
 pub fn reply_script(request_id: &str, result: &Result<Vec<String>, String>) -> String {
     let id = serde_json::to_string(request_id).unwrap_or_else(|_| "\"\"".to_string());
-    let payload = match result {
+    let (ok, payload_field) = match result {
         Ok(texts) => {
             let texts = serde_json::to_string(texts).unwrap_or_else(|_| "[]".to_string());
-            format!("{{ ok: true, texts: {texts} }}")
+            (true, format!("texts: {texts}"))
         },
         Err(message) => {
             let message = serde_json::to_string(message).unwrap_or_else(|_| "\"\"".to_string());
-            format!("{{ ok: false, error: {message} }}")
+            (false, format!("error: {message}"))
         },
     };
     format!(
         r#"(function(){{ try {{
-  var detail = {payload};
-  detail.type = 'adl-translate-reply';
-  detail.requestId = {id};
+  var detail = {{ type: 'adl-translate-reply', requestId: {id}, ok: {ok}, {payload_field} }};
   window.dispatchEvent(new CustomEvent('adl-translate-reply', {{ detail: detail }}));
 }} catch (e) {{ console.error('[adlo-plugin] translate reply failed', e); }} }})();"#
     )

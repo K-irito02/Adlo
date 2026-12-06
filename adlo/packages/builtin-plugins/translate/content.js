@@ -205,7 +205,11 @@
         chrome.webview &&
         chrome.webview.postMessage
       ) {
-        chrome.webview.postMessage({ type: "dl-log", level: "info", msg: "[DBG-TR] " + message });
+        // 必须序列化成字符串：宿主用 TryGetWebMessageAsString 读取，直接发对象会
+        // 得到 E_INVALIDARG 被静默丢弃（init_script.js 同此约定）。
+        chrome.webview.postMessage(
+          JSON.stringify({ type: "dl-log", level: "info", msg: "[DBG-TR] " + message }),
+        );
       }
     } catch {
       /* 通道不可用时只保留 console 输出 */
@@ -275,6 +279,11 @@
   if (canUseHost() && typeof chrome.webview.addEventListener === "function") {
     chrome.webview.addEventListener("message", onHostReply);
   }
+  // 回填脚本用 CustomEvent 派发（宿主侧 reply_script），这里同时监听，
+  // 两条路都被覆盖：宿主既可以 postMessage 回，也可以 eval 一个事件。
+  window.addEventListener("adl-translate-reply", function (event) {
+    onHostReply({ data: event.detail });
+  });
 
   /**
    * 经宿主批量翻译；宿主不可用时返回 null（由调用方退回端侧 API）。
@@ -291,14 +300,18 @@
       }, HOST_REQUEST_TIMEOUT_MS);
       hostPending[requestId] = { resolve: resolve, reject: reject, timer: timer };
       try {
-        chrome.webview.postMessage({
-          type: "adl-translate",
-          requestId: requestId,
-          pluginId: PLUGIN_ID,
-          source: "en",
-          target: config ? config.targetLang : "zh-Hans",
-          texts: texts,
-        });
+        // 必须序列化成字符串：宿主用 TryGetWebMessageAsString 读取，发对象会被
+        // 静默丢弃（E_INVALIDARG），表现为请求石沉大海。
+        chrome.webview.postMessage(
+          JSON.stringify({
+            type: "adl-translate",
+            requestId: requestId,
+            pluginId: PLUGIN_ID,
+            source: "en",
+            target: config ? config.targetLang : "zh-Hans",
+            texts: texts,
+          }),
+        );
       } catch (error) {
         clearTimeout(timer);
         delete hostPending[requestId];
