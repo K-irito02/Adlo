@@ -343,12 +343,14 @@ props: { surface: 'center' | 'panel'; activeTabId?: string }
 
 ```
 adlo-plugin.json
-panel/index.html
-panel/panel.js
-panel/panel.css
+panel/index.html     # 自包含单文件：内联 <style> 与 <script>
 content.js
 assets/icon.svg
 ```
+
+> 面板必须是**自包含单文件**：桌面端 `plugin://` 与浏览器端 `/plugin-asset?id=…&path=…` 的
+> URL 形态不同，任何相对引用（`panel.css` / `panel.js`）在浏览器模式都会解析到站点根而 404。
+> 内联后两端都只加载一个文档，从根上消除这类跨端路径问题。
 
 清单：
 

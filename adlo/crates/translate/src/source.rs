@@ -47,6 +47,18 @@ pub struct DefaultSource {
 ///
 /// 顺序是语义的一部分：先命中的来源胜出。与 `adl-update::UPDATE_SOURCES` 同一取舍——
 /// 中国大陆直连 Gitee 更稳，海外直连 GitHub 更稳，各自先试离家近的那个。
+///
+/// # ⚠️ `models-v1` 是**不可变**的
+///
+/// 这两个地址指向已发布的 Release。已发布客户端里的这份常量就此固化，用户端不会
+/// 自动更新，所以：
+///
+/// - **不要删除 `models-v1`**：删了这些用户点「下载模型」会全部失败。
+/// - **不要往 `models-v1` 覆盖上传新文件**：旧客户端的清单记着旧 `sha256`，
+///   文件被换掉后它们会下载成功但校验失败，表现为「模型损坏」且无法自愈。
+///
+/// 换模型时：建新 tag（`models-v2`……）、改这里的基址、同时保留旧 tag。
+/// 详见 `crates/translate/models/NOTICE.md#分发位置`。
 pub const DEFAULT_SOURCES: [DefaultSource; 2] = [
     DefaultSource {
         name: "gitee",

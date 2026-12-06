@@ -845,8 +845,6 @@ pub const BUILTIN_PLUGINS: &[BuiltinPlugin] = &[BuiltinPlugin {
     files: &[
         ("adlo-plugin.json", include_str!("../../../packages/builtin-plugins/translate/adlo-plugin.json")),
         ("panel/index.html", include_str!("../../../packages/builtin-plugins/translate/panel/index.html")),
-        ("panel/panel.js", include_str!("../../../packages/builtin-plugins/translate/panel/panel.js")),
-        ("panel/panel.css", include_str!("../../../packages/builtin-plugins/translate/panel/panel.css")),
         ("content.js", include_str!("../../../packages/builtin-plugins/translate/content.js")),
         ("assets/icon.svg", include_str!("../../../packages/builtin-plugins/translate/assets/icon.svg")),
     ],
