@@ -54,7 +54,7 @@ alwaysApply: false
 
 > `check:changed` 检测到 Rust 变更时会调用 `scripts/check-rust-changed.mjs`：`cargo fmt --all -- --check` 总是执行，clippy 与受影响 crate 的单测仅在 Rust 变更时执行（普通 crate 跑 `--lib`；bin-only 的 `src-tauri`/`adlo` 跑 `--bins`，否则 `-p adlo --lib` 会以「no library targets」失败）；`--skip-test` 只用于排查脚本本身。前端解析后的 base 会透传给 Rust 检查；已提交的检查用 `--base merge-base`。
 
-> `check:changed` 先跑秒级检查（`check:comment-claims` 注释断言 / i18n / 术语表 / 文档链接），失败即停；Rust 与 vitest 放在最后，避免一处措辞错误让整条门禁重跑。新增代码注释里的绝对/计数断言应改写为可验证表述，或在行尾加 `claim-allow: <证据>`。该检查只覆盖产品代码；`.agents/skills/`、`.opencode/skills/`、`.trae/skills/` 的第三方/治理内容由 `check-agent-dirs` 与 `check-context-budget` 治理，不参与注释断言门禁。
+> `check:changed` 先跑秒级检查（`check:comment-claims` 注释断言 / i18n / 术语表 / 文档链接），失败即停；Rust 与 vitest 放在最后，避免一处措辞错误让整条门禁重跑。新增代码注释里的绝对/计数断言应改写为可验证表述，或在行尾加 `claim-allow: <证据>`。**写「反例说明」时**（`注意不要写成 X，那样 Y 不生效`）同样会被判为断言：这类句子确实要保留「为什么不能那样写」的信息，最省事的出路是行尾 `claim-allow: 反例说明，非行为断言`，而不是把句子改得读不出警示意图。该检查只覆盖产品代码；`.agents/skills/`、`.opencode/skills/`、`.trae/skills/` 的第三方/治理内容由 `check-agent-dirs` 与 `check-context-budget` 治理，不参与注释断言门禁。
 
 > `check:repo` 的 e2e 类型检查经 `adlo/scripts/e2e-typecheck.mjs` 包装：Windows 上 `tsc --noEmit` 偶发进程级崩溃（`0xC0000409`，stdout/stderr 全空），同一命令重跑即过；包装只在「非零退出且没有任何输出」时自动重试一次，带诊断输出的真实类型错误原样失败。
 

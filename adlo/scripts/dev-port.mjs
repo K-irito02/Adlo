@@ -15,6 +15,40 @@ import net from "node:net";
 export const DEV_PORT_BASE = 5173;
 
 /**
+ * 本工作树的首选 CDP 端口：主工作树 9333，`<pool>/slot-N` → 9333+N。
+ *
+ * 与 `preferredDevPort` 同一派生规则，理由也一样：CDP 端口由
+ * `ADL_WEBVIEW_DEBUG_PORT` 决定，多个工作树同时用同一个固定值（历史上是写死的 9333）
+ * 时**后启动的那个会静默拿不到端口**，而先启动的实例照常响应——于是
+ * `curl 127.0.0.1:9333/json/list` 返回的是**别人的窗口**，看起来像"插件清单为空"
+ * "标签页不存在"这类业务 bug。2026-12-06 实测踩过：排查了 20+ 次工具调用才发现
+ * 连的是 slot-2 的实例。
+ *
+ * 基准值定义在 `cdp-owner.mjs`（归属查询与派生共用一处，避免两个基准漂移）。
+ */
+export { CDP_PORT_BASE } from "./cdp-owner.mjs";
+import { CDP_PORT_BASE } from "./cdp-owner.mjs";
+
+/**
+ * 只认 `slot-N`（与 `preferredDevPort` 一致）；其它目录名返回 `undefined`，
+ * 由调用方回落到基准端口。
+ */
+export function preferredCdpPort(suffix) {
+  if (!suffix) {
+    return CDP_PORT_BASE;
+  }
+  const match = /^slot-(\d+)$/.exec(suffix);
+  if (!match) {
+    return undefined;
+  }
+  const index = Number.parseInt(match[1], 10);
+  if (!Number.isInteger(index) || index < 1 || index > 200) {
+    return undefined;
+  }
+  return CDP_PORT_BASE + index;
+}
+
+/**
  * 本工作树的首选 dev 端口：主工作树 5173，`<pool>/slot-N` → 5173+N。
  *
  * 只认 `slot-N` 这一种目录命名（与并行手册一致）：任意 `-数字` 后缀（如 `session-2`、

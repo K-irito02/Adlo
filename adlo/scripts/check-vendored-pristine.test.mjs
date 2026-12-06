@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { isUpstreamModification, isUpstreamSource } from "./check-vendored-pristine.mjs";
+
+// 这些用例锁住 check-vendored-pristine 的两条语义：
+//   1. 首次引入 vendored crate（全部源码相对 base 是 A/新增）不算违规；
+//   2. 之后改了上游源码的**内容**必须报违规。
+//
+// 2026-12-06 实测踩过坑：第一版用 `git diff --name-status`（含 A），
+// 于是把 vendored crate 首次入库的全部 .hpp/.rs 当成「被改动」误报。
+
+test("first import reports no violations (added files are not modifications)", () => {
+  // 首次引入：全部是 A。
+  const statuses = ["A", "A", "A", "A"];
+  assert.equal(statuses.some(isUpstreamModification), false);
+});
+
+test("editing an upstream source file reports a violation", () => {
+  assert.equal(isUpstreamModification("M"), true);
+});
+
+test("adding a new file next to upstream sources is not a modification", () => {
+  assert.equal(isUpstreamModification("A"), false);
+});
+
+test("deleting an upstream file is not flagged as content modification", () => {
+  // 删除由 review 判断（可能是清理打包残留），不属于「改了原文」。
+  assert.equal(isUpstreamModification("D"), false);
+});
+
+test("upstream source extensions are recognised", () => {
+  for (const file of ["src/lib.rs", "src/shim.cpp", "vendor/x.h", "vendor/y.hpp"]) {
+    assert.equal(isUpstreamSource(file), true, `${file} 应视为上游源码`);
+  }
+});
+
+test("downstream adaptation files are allowed", () => {
+  // 这些是我们必须改的（lints / features / 来源记录），不算改上游源码。
+  for (const file of ["Cargo.toml", "VENDORED.md", "Cargo.lock", ".cargo-ok"]) {
+    assert.equal(isUpstreamSource(file), false, `${file} 应被允许`);
+  }
+});

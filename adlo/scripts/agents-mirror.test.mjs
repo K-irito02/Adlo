@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseArgs, syncDirectory } from "./agents-mirror.mjs";
+import { mirrorRules, parseArgs, syncDirectory } from "./agents-mirror.mjs";
 
 function tempDirs() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "adl-agents-mirror-"));
@@ -50,4 +50,20 @@ test("syncDirectory copies changed files and prunes mirror-only files", () => {
 test("parseArgs only accepts check/prune/help", () => {
   assert.deepEqual(parseArgs(["--check"]), { check: true, prune: false, help: false });
   assert.throws(() => parseArgs(["--nope"]), /unknown argument/);
+});
+
+test("mirrorRules covers both rules and skills groups", () => {
+  // 回归护栏：只同步 rules 时，改了 .agents/skills 却没有任何命令能同步，
+  // 只能手工复制，而 check-agent-dirs 会校验 skills 镜像（本用例覆盖这一缺口）。
+  const results = mirrorRules({ check: true });
+  const mirrors = results.map((r) => r.mirror);
+  assert.ok(
+    mirrors.some((m) => m.includes("/rules")),
+    "应覆盖 rules",
+  );
+  assert.ok(
+    mirrors.some((m) => m.includes("/skills")),
+    "应覆盖 skills",
+  );
+  assert.equal(mirrors.length, 4, "两组 × 两个镜像目录");
 });

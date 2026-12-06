@@ -6,6 +6,7 @@ import {
   hostFromArgs,
   parsePortEnv,
   portFromArgs,
+  preferredCdpPort,
   preferredDevPort,
   reachableHost,
   stripServerArgs,
@@ -22,6 +23,21 @@ test("slot worktrees get a stable per-slot port", () => {
   assert.equal(preferredDevPort("slot-1"), 5174);
   assert.equal(preferredDevPort("slot-2"), 5175);
   assert.equal(preferredDevPort("slot-12"), 5185);
+});
+
+// CDP 端口同样按工作树派生：多个工作树用同一个固定值时，后启动的实例静默
+// 拿不到端口，先启动的照常响应——探到的窗口属于别人。派生消除这个根因。
+test("CDP port derives per worktree, offset from 9333", () => {
+  assert.equal(preferredCdpPort(null), 9333);
+  assert.equal(preferredCdpPort(""), 9333);
+  assert.equal(preferredCdpPort("slot-1"), 9334);
+  assert.equal(preferredCdpPort("slot-2"), 9335);
+});
+
+test("unknown worktree names get no CDP derivation (caller omits the port)", () => {
+  // 不认识的目录名（session-2 / pr-42）不派生：它们可能与槽位撞车。
+  assert.equal(preferredCdpPort("session-2"), undefined);
+  assert.equal(preferredCdpPort("pr-42"), undefined);
 });
 
 test("only slot-N gets a derived port; other numeric suffixes could collide", () => {

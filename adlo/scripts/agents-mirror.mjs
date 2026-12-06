@@ -15,8 +15,18 @@ import { fileURLToPath } from "node:url";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "../..");
-const SOURCE = ".agents/rules";
-const MIRRORS = [".opencode/rules", ".trae/rules"];
+
+/**
+ * 需要三端（`.agents` / `.opencode` / `.trae`）逐字一致的目录组。
+ *
+ * `check-agent-dirs` 校验两组镜像，所以同步也必须覆盖两组——否则改了 `.agents/skills`
+ * 却没有任何命令能同步，只能手工复制（2026-12-06 实测：`agents:mirror` 只覆盖 rules，
+ * skills 镜像已分叉而命令报成功，测试失败）。
+ */
+const MIRROR_GROUPS = [
+  { source: ".agents/rules", mirrors: [".opencode/rules", ".trae/rules"] },
+  { source: ".agents/skills", mirrors: [".opencode/skills", ".trae/skills"] },
+];
 
 function listFiles(root) {
   const files = [];
@@ -70,15 +80,18 @@ export function syncDirectory(sourceRoot, mirrorRoot, options = {}) {
   return drifted;
 }
 
+/** 同步全部镜像组；返回每组的结果（drifted 为同步前计算，用于报告）。 */
 export function mirrorRules(options = {}) {
-  const sourceRoot = path.join(repoRoot, SOURCE);
-  if (!fs.existsSync(sourceRoot)) {
-    throw new Error(`source rules directory not found: ${SOURCE}`);
-  }
   const results = [];
-  for (const mirror of MIRRORS) {
-    const drifted = syncDirectory(sourceRoot, path.join(repoRoot, mirror), options);
-    results.push({ mirror, drifted });
+  for (const group of MIRROR_GROUPS) {
+    const sourceRoot = path.join(repoRoot, group.source);
+    if (!fs.existsSync(sourceRoot)) {
+      throw new Error(`source directory not found: ${group.source}`);
+    }
+    for (const mirror of group.mirrors) {
+      const drifted = syncDirectory(sourceRoot, path.join(repoRoot, mirror), options);
+      results.push({ mirror, drifted });
+    }
   }
   return results;
 }
@@ -118,7 +131,7 @@ function main() {
       for (const file of drift) console.error(`  - ${file}`);
       process.exit(1);
     }
-    console.log("[agents-mirror] OK (rules mirrors match .agents/rules)");
+    console.log("[agents-mirror] OK (rules + skills mirrors match .agents)");
     return;
   }
   console.log(`[agents-mirror] synced ${results.length} mirrors; ${drift.length} file(s) updated`);

@@ -12,7 +12,8 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { DEV_PORT_BASE } from "./dev-port.mjs";
+import { DEV_PORT_BASE, preferredCdpPort } from "./dev-port.mjs";
+import { scanCdpPorts } from "./cdp-owner.mjs";
 import { INSTANCE_STATE_DIRNAME, resolveInstance } from "./instance-id.mjs";
 
 const HOST = "127.0.0.1";
@@ -87,6 +88,9 @@ const marker = readMarker(markerFile);
 const worktreeRoot = fs.existsSync(path.join(process.cwd(), "adlo", "package.json"))
   ? process.cwd()
   : path.dirname(process.cwd());
+/** 本工作树目录名（`slot-1` / 主工作树为 `(main)`），用于 CDP 归属比对。 */
+const ownSuffix = path.basename(worktreeRoot);
+const ownCdpPort = preferredCdpPort(ownSuffix === "SourceWorkspace" ? "" : ownSuffix);
 
 const rows = [];
 for (const port of PORTS) {
@@ -135,5 +139,37 @@ if (rows.length === 0) {
         `[dev:status] 警告：端口 ${row.port} 运行在 preview/mock 回退（无 ad-server），app 域调用会失败。`,
       );
     }
+  }
+}
+
+// ── CDP（WebView2 调试端口）归属 ─────────────────────────────────────────
+//
+// CDP 端口彼此不隔离：多个工作树用同一个 ADL_WEBVIEW_DEBUG_PORT 时，后启动的那个
+// 静默拿不到端口，先启动的照常响应。于是探到的窗口可能属于**别的工作树**——
+// 2026-12-06 实测把 slot-2 的「插件清单为空」当成自己的 bug 排查了很久。
+// 这里按 /json/list 的 url 反推归属，让「我连的是谁」一步可查。
+const cdpRows = await scanCdpPorts();
+if (cdpRows.length === 0) {
+  console.log(
+    `[dev:status] 无 CDP 端口在监听（${9333}..${9333 + 9}）；桌面实例未开调试端口或未启动。`,
+  );
+} else {
+  console.log("[dev:status] CDP（WebView2 调试端口）所有权：");
+  for (const row of cdpRows) {
+    const mine = ownCdpPort !== undefined && row.port === ownCdpPort;
+    const flag = mine ? "  ← 本工作树" : "  ← 其它工作树";
+    console.log(`  cdp=${row.port} owner=${row.owner}${flag}  page=${row.sampleUrl}`);
+  }
+  const foreign = cdpRows.filter((row) => ownCdpPort === undefined || row.port !== ownCdpPort);
+  if (foreign.length > 0) {
+    console.warn(
+      "[dev:status] 警告：存在不属于本工作树的 CDP 端口。连 CDP 前先确认端口归属，" +
+        "否则读到的可能是别的工作树的窗口状态（表现为「插件清单为空」「标签页不存在」这类假象）。",
+    );
+  }
+  if (ownCdpPort === undefined) {
+    console.warn(
+      `[dev:status] 提示：无法从目录名（${ownSuffix}）派生 CDP 端口；本工作树请显式设 ADL_WEBVIEW_DEBUG_PORT 到一个未占用端口。`,
+    );
   }
 }

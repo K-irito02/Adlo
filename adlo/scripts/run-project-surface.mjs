@@ -5,7 +5,7 @@ import process from "node:process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { debugLogModeForVite, parseLogFlags } from "../frontend/dev/logFlags.mjs";
-import { resolveDevPort, stripServerArgs } from "./dev-port.mjs";
+import { preferredCdpPort, resolveDevPort, stripServerArgs } from "./dev-port.mjs";
 import { isInstanceLocatorPath, resolveInstance } from "./instance-id.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -177,6 +177,23 @@ async function main() {
   delete appEnv.ADL_PORT;
   delete appEnv.PORT;
   delete appEnv.ADL_DEV_TOKEN;
+
+  // CDP 调试端口按工作树派生（主工作树 9333，slot-N → 9333+N）。
+  //
+  // 显式设了 ADL_WEBVIEW_DEBUG_PORT 就尊重它（排查时可能想固定端口）；否则派生。
+  // 不派生时，各工作树若沿用同一个 9333，后启动的实例静默拿不到端口，先启动的照常响应，
+  // 于是探到的窗口属于别人（2026-12-06 实测把 slot-2 的状态当成自己的 bug 排查了很久）。
+  if (!appEnv.ADL_WEBVIEW_DEBUG_PORT) {
+    const preferred = preferredCdpPort(instance.suffix);
+    if (preferred !== undefined) {
+      appEnv.ADL_WEBVIEW_DEBUG_PORT = String(preferred);
+    }
+  }
+  const cdpPort = appEnv.ADL_WEBVIEW_DEBUG_PORT;
+  if (cdpPort && process.env.ADL_WEBVIEW_DEBUG_PORT !== cdpPort) {
+    // 显式提示，避免 agent/用户继续按 9333 去连。
+    console.log(`[adl-run] cdp=${cdpPort}（CDP 调试端口，按工作树派生；连之前先核对归属）`);
+  }
 
   pruneStaleBuildScriptOutputs();
   ensureFrontendDist();

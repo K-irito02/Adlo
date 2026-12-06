@@ -32,7 +32,7 @@
 
 **开工铁律：** 改任何文件前，先输出该技能 §2 的 `[ENV]` 快照并经用户选定工作树（`pnpm --dir adlo run worktree:env`）。新工作树先跑 `pnpm --dir adlo run setup:worktree`（hooks + CodeGraph 索引）。
 
-**本地规划文档不入库，但必须跨工作树对齐。** `docs/roadmap/`（未来工作与待完成任务）在 `.gitignore` 里，各工作树各存一份会分叉（曾出现 slot-1 有、main 与 slot-2 没有）。改完这类文档后跑 `pnpm --dir adlo run local-docs:sync`：同步源是**最近修改**的那份，同一时间被改且内容不同会报冲突并拒绝覆盖。`check:all` 里的 `check:local-docs` 步会校验是否已对齐（分叉即失败），只有一棵工作树时自动跳过。
+**本地规划文档不入库，但必须跨工作树对齐。** `docs/roadmap/` 在 `.gitignore` 里，各存一份会分叉。改完跑 `pnpm --dir adlo run local-docs:sync`（同步源 = 最近修改的那份；同刻被改且内容不同则报冲突）。`check:local-docs` 校验对齐，单工作树自动跳过。
 
 ## 问题排查与调试
 
@@ -47,10 +47,6 @@
 - **站点元数据**用 `dump-site-meta`：在 `adlo/` 下运行 `cargo run -p adl-browser --example dump-site-meta -- <数据根> [url] [--missing-favicon]`（免装 sqlite3 CLI）。
 - **外部产品对标 / 长文档调研**：优先用 `research` 技能派子代理；主上下文只收摘要、来源链接与适配结论。
 - **批量修改源码 / 文档**用 `edit` / `write`；shell 内联 `-replace` / `Add-Content` / here-string / `sed` / `node -e` 会破坏 CJK（见 [shell-encoding.md](.agents/rules/shell-encoding.md)，已由 `.opencode/opencode.json` 权限拒绝）。提交信息 / 参数含这些字样时用 `git commit -F <文件>`。
-
-## 磁盘空间
-
-见 [adlo/AGENTS.md#磁盘空间管理](./adlo/AGENTS.md#磁盘空间管理)；`target/debug` 超阈值时在 `adlo/` 下清理（删除不可恢复）。
 
 ## 禁止项
 
@@ -70,12 +66,11 @@
 
 所有功能必须在 **Tauri 桌面应用** 和 **浏览器模式** 中保持**功能行为一致**；实现策略可因环境而异（Tauri 有 Rust 后端 + SQLite，浏览器仅 WebView + Web API）：
 
-- **功能行为必须一致**：用户可感知的输入→输出、交互流程、数据结果在两种模式下相同
-- **实现策略可以不同**：存储后端（SQLite vs IndexedDB）、系统能力（原生对话框 vs Web API）、性能特征等可因环境采取不同方案
-- **统一接口抽象**：通过接口（如 `TerminalOutputStore`、`PreviewBridge`）隔离环境差异，消费端不感知底层实现
+- **行为一致，策略可异**：用户可感知的输入→输出、交互与结果相同；存储后端（SQLite vs IndexedDB）、系统能力（原生对话框 vs Web API）可不同。
+- **统一接口隔离差异**：经 `TerminalOutputStore`、`PreviewBridge` 等抽象，消费端不感知实现。
 - **新增 IPC 方法必须同步实现** `tauri-bridge.ts` / `preview-bridge/` / `mock-bridge.ts`
 
-> **桌面 E2E（opt-in）**：在 `adlo/` 下运行 `pnpm run e2e`（仓库根用 `pnpm --dir adlo run e2e`），用 `@wdio/tauri-service` 驱动真实 Tauri 窗口，作为桌面-only 交互的补充冒烟；**不替代**双端人工验证，也不属于 `check:all`。入口与排障见技能 `desktop-e2e-wdio`。
+> **桌面 E2E（opt-in）**：在 `adlo/` 下运行 `pnpm run e2e`，用 `@wdio/tauri-service` 驱动真实 Tauri 窗口，作为桌面-only 交互的补充冒烟；**不替代**双端人工验证，不属于 `check:all`。入口见技能 `desktop-e2e-wdio`。
 
 ## 编码规范
 

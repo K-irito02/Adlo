@@ -133,6 +133,11 @@ if [ -n "$RUSTFILES" ]; then
 else
   echo "[pre-commit] cargo fmt: no staged Rust sources, skipped"
 fi
+# vendored 源码必须与上游逐字可比。`cargo fmt` 没有 --exclude，上面那步若被
+# `--no-verify` 绕过或用 `cargo fmt`（非 --check）修格式，会把 vendored crate 也改掉。
+# 这一步直接比 git，不依赖任何格式化工具的行为。
+STEP="check:vendored-pristine"
+( cd "$ROOT/adlo" && node scripts/check-vendored-pristine.mjs --base "$BASE" )
 STEP="notices:check"
 DEPS="$(echo "$STAGED" | grep -E '^adlo/(Cargo\.lock|Cargo\.toml|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|^adlo/frontend/package\.json$' || true)"
 if [ -n "$DEPS" ]; then
