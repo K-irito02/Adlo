@@ -1,4 +1,5 @@
 import type { CopyKey } from '@i18n/types';
+import { MPL_2_0_TEXT } from './mplLicenseText';
 
 /**
  * 第三方声明：随包分发的素材与移植/改编代码。
@@ -131,5 +132,24 @@ export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
     detailKey: 'aboutNoticeLucide',
     url: 'https://lucide.dev/',
     text: LUCIDE_LICENSE_TEXT,
+  },
+  // ── 端侧翻译：引擎与模型 ──────────────────────────────────────────
+  //
+  // 这两条锁文件覆盖不到，必须手工登记：
+  // - `fxtranslate` 是 vendored 源码（不在 Cargo.lock 里，且我们打了补丁）；
+  // - 模型文件是**资产**不是依赖（由本项目 Release 分发，不在任何锁文件里）。
+  {
+    name: 'fxtranslate',
+    license: 'MPL-2.0',
+    detailKey: 'aboutNoticeFxTranslate',
+    url: 'https://github.com/gregtatum/translations',
+    text: MPL_2_0_TEXT,
+  },
+  {
+    name: 'Firefox Translations Models',
+    license: 'MPL-2.0',
+    detailKey: 'aboutNoticeFirefoxModels',
+    url: 'https://github.com/mozilla/translations',
+    text: MPL_2_0_TEXT,
   },
 ];

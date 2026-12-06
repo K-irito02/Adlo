@@ -475,8 +475,8 @@ describe('AboutSettings', () => {
     expect(dialog.textContent).toContain('上游未随包提供许可全文。');
     expect(dialog.textContent).toContain('上游许可文件未提供版权行');
     expect(dialog.textContent).toContain('Copyright (c) 2024 Alpha');
-    // 5 条随包声明（含 Lucide）+ alpha 1 + beta 1（gamma 没有正文）。
-    expect(dialog.querySelectorAll('details')).toHaveLength(7);
+    // 7 条随包声明（原来的 5 条 + fxtranslate + Firefox 模型）+ alpha 1 + beta 1（gamma 没有正文）。
+    expect(dialog.querySelectorAll('details')).toHaveLength(9);
 
     const search = screen.getByRole('searchbox');
     const top = dialog.querySelector('.adl-about-notices__top');

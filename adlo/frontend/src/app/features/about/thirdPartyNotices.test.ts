@@ -57,4 +57,24 @@ describe('third-party notices', () => {
     expect(byName.get('Untitled UI')?.copyright).toBe('Copyright (c) 2025 Untitled UI');
     expect(byName.get('Devicons')?.copyright).toBeUndefined();
   });
+
+  it('declares the on-device translation engine and models under MPL-2.0', () => {
+    // 这两条锁文件覆盖不到，属于必须手工登记的资产/源码：
+    // - fxtranslate 是 vendored 源码（不在 Cargo.lock，且我们打了补丁）；
+    // - 模型文件是资产，由本项目 Release 分发。
+    // MPL-2.0 §3.4 要求再分发时保留许可声明，删掉这两条即违约。
+    const byName = new Map(THIRD_PARTY_NOTICES.map((notice) => [notice.name, notice]));
+
+    const engine = byName.get('fxtranslate');
+    expect(engine?.license).toBe('MPL-2.0');
+    expect(engine?.url).toContain('translations');
+    // 许可全文必须真的内嵌（非空且包含关键条款文本）。
+    expect(engine?.text).toContain('Mozilla Public License Version 2.0');
+    expect(engine?.text.length).toBeGreaterThan(10_000);
+
+    const models = byName.get('Firefox Translations Models');
+    expect(models?.license).toBe('MPL-2.0');
+    expect(models?.url).toContain('mozilla/translations');
+    expect(models?.text).toContain('Mozilla Public License Version 2.0');
+  });
 });
