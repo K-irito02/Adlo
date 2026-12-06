@@ -184,7 +184,8 @@
     const token = ++runId;
     const config = readConfig();
     if (!config) {
-      showStatus("请先在插件面板选择目标语言", "error");
+      // 文案要给出**可执行的下一步**：只说「未配置」用户不知道去哪里配。
+      showStatus("请先在右侧插件面板的「翻译」里选好目标语言并点保存", "error");
       return;
     }
     if (insecureContext()) {

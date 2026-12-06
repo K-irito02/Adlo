@@ -21,6 +21,26 @@
         margin: 0;
         opacity: 0.75;
       }
+      .actions {
+        display: flex;
+        gap: 8px;
+      }
+      .primary {
+        font: inherit;
+        padding: 4px 12px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        background: #2563eb;
+        color: #fff;
+        cursor: pointer;
+      }
+      .primary:hover {
+        background: #1d4ed8;
+      }
+      .primary:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
       .hint {
         margin: 0;
         opacity: 0.6;
@@ -49,8 +69,14 @@
         <option value="vi">Tiếng Việt</option>
       </select>
     </label>
+    <div class="actions">
+      <button id="save" type="button" class="primary">保存</button>
+    </div>
     <p id="status" class="status" role="status" aria-live="polite"></p>
-    <p class="hint">面板只做设置。打开网页后，点浏览器标签页工具栏上的翻译图标即可翻译当前页面。</p>
+    <p class="hint">
+      选好语言后点「保存」。打开网页后，点浏览器标签页工具栏上的翻译图标即可翻译当前页面。
+      已翻译的页面改了语言时：先点一次图标停用（还原原文），再点一次即按新语言重译。
+    </p>
     <script>
       // 宿主目前不会向插件面板注入 `AdloPluginSDK` 全局对象，所以这里按 SPEC §7
       // 的 message-bus 协议手写收发；等宿主的 SDK 注入落地后，应改用 SDK 客户端替换本实现。
@@ -73,6 +99,7 @@
 
       const select = document.getElementById('target-lang');
       const status = document.getElementById('status');
+      const saveButton = document.getElementById('save');
       const options = Array.from(select.options);
 
       const setStatus = (text) => {
@@ -112,7 +139,10 @@
           return;
         }
         if (!stored?.value) {
-          setStatus('尚未保存设置，已按浏览器语言选中默认语言。');
+          // 默认语言只是「预选」，尚未落盘：必须用显式「保存」写入。
+          // 同理，若用户选中的就是默认值（值未变化 → change 不触发），
+          // 只靠 change 自动保存会一直写不进去。
+          setStatus('尚未保存设置。确认下面选中的语言后点「保存」。');
           return;
         }
         let config;
@@ -120,26 +150,40 @@
           config = JSON.parse(stored.value);
         } catch {
           // JSON.parse 抛 SyntaxError，没有 .code；这里的失败不是总线错误，单独说明。
-          setStatus('已保存的设置不是有效的 JSON，已改用默认语言。');
+          setStatus('已保存的设置不是有效的 JSON，已改用默认语言，请重新保存。');
           return;
         }
         if (!config?.targetLang || !applyLang(config.targetLang)) {
-          setStatus('已保存的语言不在支持列表里，已改用默认语言。');
+          setStatus('已保存的语言不在支持列表里，已改用默认语言，请重新保存。');
           return;
         }
-        setStatus('设置已载入');
+        setStatus(`已保存：${select.options[select.selectedIndex].text}`);
       }
 
-      select.addEventListener('change', async () => {
+      /** 显式保存：不依赖 change 事件，因此「选中默认值」也能落盘。 */
+      async function save() {
+        const label = select.options[select.selectedIndex].text;
+        saveButton.disabled = true;
         try {
           await call('plugin.storage.set', {
             key: KEY,
             value: JSON.stringify({ targetLang: select.value }),
           });
-          setStatus('已保存。已打开的页面会在下次点击工具栏图标时使用新语言。');
+          setStatus(`已保存：${label}。已翻译的页面请先点一次图标停用、再点一次按新语言重译。`);
         } catch (error) {
           setStatus(`保存失败：${error.code ?? 'UNKNOWN'}`);
+        } finally {
+          saveButton.disabled = false;
         }
+      }
+
+      saveButton.addEventListener('click', () => {
+        void save();
+      });
+
+      // 下拉变化只提示「记得保存」：不自动写库，避免用户还在挑语言时就落盘一半状态。
+      select.addEventListener('change', () => {
+        setStatus('语言已更改，点「保存」生效。');
       });
 
       void load();
