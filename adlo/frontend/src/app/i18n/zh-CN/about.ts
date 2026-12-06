@@ -51,6 +51,10 @@ export const aboutZh = {
   aboutNoticeUntitledUi: '文件类型图标素材。',
   aboutNoticeDevicons: '开发者与技术图标；启动器中的 DeepSeek 标识来源于此，并改为中性色。',
   aboutNoticeLucide: '部分动画图标的图标来源；lucide-animated 的图标路径源自 Lucide。',
+  aboutNoticeFxTranslate:
+    '端侧翻译引擎（Firefox Translations 推理引擎的 Rust 实现）。本项目以 vendored 方式引入，并修复了其在 Windows 上的两个构建缺陷。',
+  aboutNoticeFirefoxModels:
+    '端侧翻译模型（英语 → 简体中文）。模型文件与本项目一同分发，未作修改；下载后可离线使用，翻译过程不联网。',
   aboutNoticesTotals: '共 {total} 项，{unknown} 项未声明许可证，{missing} 项缺许可全文',
   aboutNoticesSearchPlaceholder: '搜索名称、版本、许可证或说明',
   aboutNoticesNoResults: '没有匹配的条目。',

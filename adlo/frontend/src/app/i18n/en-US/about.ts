@@ -55,6 +55,10 @@ export const aboutEn = {
     'Developer and technology icons; the DeepSeek mark in the launcher comes from here and was recolored.',
   aboutNoticeLucide:
     'Icon source for some animated icons; the icon paths in lucide-animated come from Lucide.',
+  aboutNoticeFxTranslate:
+    'On-device translation engine (a Rust implementation of the Firefox Translations inference engine). Vendored here with fixes for two Windows build defects.',
+  aboutNoticeFirefoxModels:
+    'On-device translation model (English → Simplified Chinese). The model files ship with this project unmodified; once downloaded, translation works offline and never uploads page content.',
   aboutNoticesTotals:
     '{total} packages, {unknown} without a declared license, {missing} without license text',
   aboutNoticesSearchPlaceholder: 'Search name, version, license or description',
