@@ -2,7 +2,7 @@ import { IconSearch } from '@icons';
 import { useTCopy } from '@i18n/useTCopy';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import type { PluginCategory, PluginStatusFilter } from '@stores/slices/pluginCategorySlice';
-import { PluginFlatList } from './PluginFlatList';
+import { PluginList } from './PluginList';
 
 const FILTERS: PluginStatusFilter[] = ['enabled', 'stopped', 'disabled'];
 
@@ -18,6 +18,17 @@ interface PluginSearchModeProps {
   onSelectPlugin: (id: string) => void;
   /** 行右键/更多操作入口（动作见票 15）。 */
   onOpenPluginMenu: (pluginId: string, position: { x: number; y: number }) => void;
+  /** 结果行的文案（列表模式同源）。 */
+  labels: {
+    defaultCategory: string;
+    statusEnabled: string;
+    statusStopped: string;
+    statusDisabled: string;
+    moreActions: string;
+    listLabel: string;
+    consentGranted: string;
+    consentPending: string;
+  };
 }
 
 /** 名称或标识是否命中查询（大小写不敏感；空查询恒真）。 */
@@ -100,13 +111,15 @@ export function PluginSearchMode(props: PluginSearchModeProps) {
       {results.length === 0 ? (
         <div className="adl-plugin-search__empty">{t.pluginSearchNoResults}</div>
       ) : (
-        <PluginFlatList
+        <PluginList
           plugins={results}
           categories={props.categories}
           categoryByPlugin={props.categoryByPlugin}
           selectedPluginId={props.selectedPluginId}
           onSelectPlugin={props.onSelectPlugin}
           onOpenPluginMenu={props.onOpenPluginMenu}
+          groupByCategory={false}
+          labels={props.labels}
         />
       )}
     </div>

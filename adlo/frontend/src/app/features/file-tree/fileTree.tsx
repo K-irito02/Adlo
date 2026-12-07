@@ -25,11 +25,13 @@ interface VirtualNodeProps<T extends FileTreeRenderableNode> {
   externalChangePath: string | undefined;
   onToggle: (path: string) => void;
   onOpenFile: (relativePath: string) => void;
+  onActivateDirectory?: (path: string) => void;
   renderMeta?: (node: T) => React.ReactNode;
   renderCount?: (node: T) => React.ReactNode;
   renderIconBefore?: (node: T) => React.ReactNode;
   getNodeClassName?: (node: T) => string | undefined;
   getNodeTitle?: (node: T) => string | undefined;
+  getNodeDataAttributes?: (node: T) => Record<`data-${string}`, string> | undefined;
   onShowContextMenu?: (event: React.MouseEvent<HTMLDivElement>, node: T) => void;
   expandLabel: string;
   collapseLabel: string;
@@ -51,11 +53,13 @@ function VirtualNodeComponent<T extends FileTreeRenderableNode>({
   externalChangePath,
   onToggle,
   onOpenFile,
+  onActivateDirectory,
   renderMeta,
   renderCount,
   renderIconBefore,
   getNodeClassName,
   getNodeTitle,
+  getNodeDataAttributes,
   onShowContextMenu,
   expandLabel,
   collapseLabel,
@@ -109,11 +113,13 @@ function VirtualNodeComponent<T extends FileTreeRenderableNode>({
 
   const handleActivate = useCallback(() => {
     if (isDirectory) {
+      // 目录行激活：先通知调用方「选中该项」，再切换展开（与插件分类头语义一致）。
+      onActivateDirectory?.(node.path);
       onToggle(node.path);
     } else {
       onOpenFile(node.path);
     }
-  }, [isDirectory, onToggle, onOpenFile, node.path]);
+  }, [isDirectory, onActivateDirectory, onToggle, onOpenFile, node.path]);
 
   // useMemo (not useCallback) because the result can be `undefined`
   // when onShowContextMenu is not provided. useCallback always returns
@@ -149,6 +155,7 @@ function VirtualNodeComponent<T extends FileTreeRenderableNode>({
       label={node.name}
       nodePath={node.path}
       nodeTitle={nodeTitle}
+      dataAttributes={getNodeDataAttributes?.(node)}
       iconBefore={
         isDirectory ? undefined : customIconBefore ? (
           customIconBefore
@@ -190,11 +197,14 @@ export function FileTree<T extends FileTreeRenderableNode>({
   externalChangePath,
   onToggle,
   onOpenFile,
+  onActivateDirectory,
   renderMeta,
   renderCount,
   renderIconBefore,
   getNodeClassName,
   getNodeTitle,
+  getNodeDataAttributes,
+  onNodeContextMenu,
   getContextMenuItems,
   contextMenuPersistRef,
   clearMenuHighlightRef,
@@ -291,9 +301,23 @@ export function FileTree<T extends FileTreeRenderableNode>({
     [onOpenFile],
   );
 
+  const handleActivateDirectory = useCallback(
+    (path: string) => {
+      onActivateDirectory?.(path);
+    },
+    [onActivateDirectory],
+  );
+
   const handleShowContextMenu = useCallback(
     (event: React.MouseEvent<HTMLDivElement>, node: T) => {
       event.preventDefault();
+
+      // 调用方接管右键（面板级菜单，坐标由它自己定位）：不进入本组件的内建菜单流程。
+      if (onNodeContextMenu) {
+        onNodeContextMenu(event, node);
+        return;
+      }
+
       if (contextMenuPersistRef) {
         contextMenuPersistRef.current = false;
       }
@@ -333,7 +357,7 @@ export function FileTree<T extends FileTreeRenderableNode>({
         multiSelectedNodes,
       });
     },
-    [getContextMenuItems, contextMenuPersistRef, selectedPaths, nodes],
+    [getContextMenuItems, onNodeContextMenu, contextMenuPersistRef, selectedPaths, nodes],
   );
 
   return (
@@ -375,12 +399,16 @@ export function FileTree<T extends FileTreeRenderableNode>({
                 externalChangePath={externalChangePath}
                 onToggle={handleToggleDirectory}
                 onOpenFile={handleOpenFile}
+                onActivateDirectory={onActivateDirectory ? handleActivateDirectory : undefined}
                 renderMeta={renderMeta}
                 renderCount={renderCount}
                 renderIconBefore={renderIconBefore}
                 getNodeClassName={getNodeClassName}
                 getNodeTitle={getNodeTitle}
-                onShowContextMenu={getContextMenuItems ? handleShowContextMenu : undefined}
+                getNodeDataAttributes={getNodeDataAttributes}
+                onShowContextMenu={
+                  getContextMenuItems || onNodeContextMenu ? handleShowContextMenu : undefined
+                }
                 expandLabel={expandLabel}
                 collapseLabel={collapseLabel}
                 flat={flat}

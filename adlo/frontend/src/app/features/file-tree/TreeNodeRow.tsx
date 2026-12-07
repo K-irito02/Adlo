@@ -36,6 +36,14 @@ interface TreeNodeRowProps {
   children?: React.ReactNode;
   nodePath?: string;
   nodeTitle?: string;
+  /**
+   * 透传到 `<li>` 上的额外 data 属性。
+   *
+   * 插件目录树用 `data-plugin-dnd` 标记拖拽落点语义（`usePluginTreeDnd` 靠
+   * `closest('[data-plugin-dnd]')` 找行）；把属性挂在行元素上而不是外层包装，
+   * 才能保证 `elementFromPoint` 命中的就是它。
+   */
+  dataAttributes?: Record<`data-${string}`, string>;
   style?: React.CSSProperties;
 }
 
@@ -73,6 +81,7 @@ export const TreeNodeRow = React.memo(function TreeNodeRow({
   children,
   nodePath,
   nodeTitle,
+  dataAttributes,
   style,
 }: TreeNodeRowProps) {
   return (
@@ -89,6 +98,7 @@ export const TreeNodeRow = React.memo(function TreeNodeRow({
       }
       role="treeitem"
       aria-expanded={hasChildren ? (isExpanded ? 'true' : 'false') : undefined}
+      {...dataAttributes}
     >
       <div
         className={`adl-tree-node__row${rowClassName ? ` ${rowClassName}` : ''}`}

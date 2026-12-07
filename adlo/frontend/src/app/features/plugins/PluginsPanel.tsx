@@ -33,8 +33,8 @@ import {
   PLUGINS_NAVIGATOR_WIDTH_MAX,
 } from '@stores/slices/uiSliceTypes';
 import { PluginSandbox } from './PluginSandbox';
-import { PluginCategoryTree } from './PluginCategoryTree';
-import { PluginFlatList } from './PluginFlatList';
+import { PluginTree } from './PluginTree';
+import { PluginList } from './PluginList';
 import { PluginSearchMode } from './PluginSearchMode';
 import { PluginCategoryDialog } from './PluginCategoryDialog';
 import { pluginDomainLabel } from './pluginDomainLabel';
@@ -703,13 +703,23 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   onQueryChange={setPluginSearchQuery}
                   onSelectPlugin={(id) => setSelectedId(id)}
                   onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
+                  labels={{
+                    defaultCategory: t.pluginDefaultCategory,
+                    statusEnabled: t.pluginStatusEnabled,
+                    statusStopped: t.pluginStatusStopped,
+                    statusDisabled: t.pluginStatusDisabled,
+                    moreActions: t.pluginMoreActions,
+                    listLabel: t.pluginModeSearch,
+                    consentGranted: t.pluginConsented,
+                    consentPending: t.pluginPendingConsent,
+                  }}
                 />
               ) : plugins.length === 0 ? (
                 <div className="adl-multitree__empty">
                   <p className="adl-empty-hint">{isTauri ? t.pluginEmpty : t.pluginEmptyBrowser}</p>
                 </div>
               ) : navigatorMode === 'tree' ? (
-                <PluginCategoryTree
+                <PluginTree
                   plugins={plugins}
                   categories={pluginCategories}
                   categoryByPlugin={pluginCategoryByPlugin}
@@ -730,15 +740,38 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                     setCategoryMenu({ id: categoryId, position })
                   }
                   onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
+                  labels={{
+                    addPluginToCategory: t.pluginAddPluginToCategory,
+                    categoryMenu: t.pluginCategoryMenu,
+                    pluginMenu: t.pluginMoreActions,
+                    defaultCategory: t.pluginDefaultCategory,
+                    statusEnabled: t.pluginStatusEnabled,
+                    statusStopped: t.pluginStatusStopped,
+                    statusDisabled: t.pluginStatusDisabled,
+                    expand: t.pluginCategoryExpand,
+                    collapse: t.pluginCategoryCollapse,
+                  }}
                 />
               ) : (
-                <PluginFlatList
+                <PluginList
                   plugins={plugins}
                   categories={pluginCategories}
                   categoryByPlugin={pluginCategoryByPlugin}
                   selectedPluginId={selectedId}
                   onSelectPlugin={(id) => setSelectedId(id)}
                   onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
+                  /* 列表模式把「分组」当分隔行：与本面板目录模式的段结构同序，避免两模式条目顺序跳变。 */
+                  groupByCategory
+                  labels={{
+                    defaultCategory: t.pluginDefaultCategory,
+                    statusEnabled: t.pluginStatusEnabled,
+                    statusStopped: t.pluginStatusStopped,
+                    statusDisabled: t.pluginStatusDisabled,
+                    moreActions: t.pluginMoreActions,
+                    listLabel: t.pluginModeList,
+                    consentGranted: t.pluginConsented,
+                    consentPending: t.pluginPendingConsent,
+                  }}
                 />
               )}
             </div>

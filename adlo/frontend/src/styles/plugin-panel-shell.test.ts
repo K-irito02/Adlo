@@ -53,33 +53,28 @@ describe('plugin panel shell contract', () => {
     expect(toolbar).toContain('min-height: 40px');
   });
 
-  it('pins category heads with sticky and hides counts on hover', () => {
-    const head = ruleBody(filesPanelCss, '.adl-plugin-tree__head');
-    expect(head).toContain('position: sticky');
-    // 吸顶头必须不透明背景：半透明会让滚过的行透出来。
-    expect(head).toContain('background: var(--bg-secondary)');
-
-    const hover = ruleBody(filesPanelCss, '.adl-plugin-tree__head:hover .adl-plugin-tree__count');
-    expect(hover).toContain('display: none');
-
-    const hoverButtons = ruleBody(
+  it('keeps the section header on the shared workspace-header contract', () => {
+    // 顶层分类改由 SectionHeader + `.adl-multitree-entry__header` 渲染：
+    // 吸顶、不透明底、悬停让位计数都由文件面板那份规则提供，插件面板不得自建。
+    expect(ruleBody(filesPanelCss, '.adl-plugin-tree__head')).toBeNull();
+    // 悬停让位：插件分类的行内动作与文件面板「悬停工作区名隐藏计数」同一条链。
+    const hover = ruleBody(
       filesPanelCss,
-      '.adl-plugin-tree__head:hover .adl-plugin-tree__hover',
+      '.adl-multitree-entry__namezone:hover .adl-plugin-tree__actions',
     );
-    expect(hoverButtons).toContain('display: flex');
+    expect(hover).toContain('opacity: 1');
   });
 
   it('hides the list status dot on hover/focus and reveals the more-actions entry', () => {
-    // 票 12：状态点在行末，悬停/聚焦时隐藏让位「更多操作」。
-    // 用 opacity 而非 display:none，保证「更多操作」按钮仍在 tab 序内。
+    // 插件列表行由通用扁平列表渲染：状态点与悬停动作用同一套可见性规则。
     const hideStatus = ruleBody(
       filesPanelCss,
-      '.adl-plugin-list__row:hover .adl-plugin-list__status',
+      '.adl-plugin-flat__row:hover .adl-plugin-list__status',
     );
     expect(hideStatus).toContain('opacity: 0');
     const showHover = ruleBody(
       filesPanelCss,
-      '.adl-plugin-list__row:hover .adl-plugin-list__hover',
+      '.adl-plugin-flat__row:hover .adl-plugin-list__hover',
     );
     expect(showHover).toContain('opacity: 1');
     expect(showHover).toContain('pointer-events: auto');

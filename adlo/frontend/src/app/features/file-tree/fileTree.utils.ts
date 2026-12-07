@@ -50,6 +50,13 @@ export interface FileTreeProps<T extends FileTreeRenderableNode> {
   onToggle: (path: string) => void;
   onOpenFile: (relativePath: string) => void;
   /**
+   * 目录行被激活（点击行本体）时回调，先于 `onToggle`。
+   *
+   * 插件目录树用它把「点击分类」当作选中分类（chevron 才负责展开/折叠），
+   * 与改造前的分类头语义一致；其它树不传即无行为。
+   */
+  onActivateDirectory?: (path: string) => void;
+  /**
    * 文件悬停通知（事项4 hover 预取用）：悬停落到文件节点时触发，
    * 目录不触发。缺省不传则无任何行为（文件面板等不启用预取）。
    */
@@ -59,6 +66,18 @@ export interface FileTreeProps<T extends FileTreeRenderableNode> {
   renderIconBefore?: (node: T) => React.ReactNode;
   getNodeClassName?: (node: T) => string | undefined;
   getNodeTitle?: (node: T) => string | undefined;
+  /**
+   * 透传到行 `<li>` 上的额外 data 属性。
+   *
+   * 拖拽落点判定（`closest('[data-plugin-dnd]')` / `elementFromPoint`）要求属性
+   * 落在行元素本身；插件目录树用它标记 `category:<id>` / `plugin:<id>`。
+   */
+  getNodeDataAttributes?: (node: T) => Record<`data-${string}`, string> | undefined;
+  /**
+   * 自定义右键处理：提供时 FileTree 不再自建菜单，改由调用方在点击坐标处打开。
+   * 插件面板用它把右键直接交给面板级的生命周期菜单（菜单项与列表模式同源）。
+   */
+  onNodeContextMenu?: (event: React.MouseEvent<HTMLDivElement>, node: T) => void;
   getContextMenuItems?: (node: T, multiSelectedNodes: T[]) => FileTreeContextMenuItem<T>[];
   contextMenuPersistRef?: React.MutableRefObject<boolean>;
   clearMenuHighlightRef?: React.MutableRefObject<(() => void) | undefined>;

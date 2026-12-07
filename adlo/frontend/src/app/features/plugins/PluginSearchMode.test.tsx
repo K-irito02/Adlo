@@ -58,6 +58,16 @@ function renderSearch({
         onQueryChange={onQueryChange}
         onSelectPlugin={vi.fn()}
         onOpenPluginMenu={vi.fn()}
+        labels={{
+          defaultCategory: '默认分类',
+          statusEnabled: '启用',
+          statusStopped: '停止',
+          statusDisabled: '禁用',
+          moreActions: '更多操作',
+          listLabel: '搜索插件',
+          consentGranted: '已授权',
+          consentPending: '待确认',
+        }}
       />
     </TCopyProvider>,
   );

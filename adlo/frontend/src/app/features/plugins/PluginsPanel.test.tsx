@@ -463,7 +463,7 @@ describe('PluginsPanel', () => {
       });
     };
 
-    it('groups plugins under default and nested categories with sticky-head markup', async () => {
+    it('groups plugins under default and nested categories with the workspace-header markup', async () => {
       stubBridge([
         pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' }),
         pluginFixture({ id: 'dev.example.nested', name: '嵌套插件' }),
@@ -486,34 +486,31 @@ describe('PluginsPanel', () => {
       expect(screen.getByRole('button', { name: '无归属插件' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: '嵌套插件' })).toBeInTheDocument();
 
-      // 每个分类头都是吸顶头（sticky 由 CSS 提供；此处只断言标记与嵌套偏移）。
-      expect(document.querySelectorAll('.adl-plugin-tree__head').length).toBeGreaterThanOrEqual(3);
-      // 嵌套分类头统一下移一个分类头高度（原型规则，不随层级累加）。
-      const nestedHead = screen
-        .getByText('本地 API')
-        .closest('.adl-plugin-tree__head') as HTMLElement;
-      expect(nestedHead.style.top).toBe('26px');
-      // 顶层分类头吸顶在 0。
-      const topHead = screen
+      // 顶层分类 = 段头，与文件面板工作区头同一套 DOM/样式（不再自建吸顶分类头）。
+      const topHeader = screen
         .getByText('浏览器工具')
-        .closest('.adl-plugin-tree__head') as HTMLElement;
-      expect(topHead.style.top).toBe('0px');
+        .closest('.adl-multitree-entry__header') as HTMLElement;
+      expect(topHeader).not.toBeNull();
+      expect(topHeader.querySelector('.adl-multitree-entry__expand-btn')).not.toBeNull();
+      // 嵌套子分类是段内目录行（文件树原语），不是第二套吸顶头。
+      const nestedRow = screen.getByText('本地 API').closest('li') as HTMLElement;
+      expect(nestedRow.className).toContain('adl-filetree__node--directory');
     });
 
-    it('renders per-category add-plugin and menu entry buttons on category heads', async () => {
+    it('renders per-category add-plugin and menu entry buttons on the section header', async () => {
       stubBridge([pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' })]);
       nested();
 
       renderPanel('tree');
-      const defaultHead = (await screen.findByText('默认分类')).closest(
-        '.adl-plugin-tree__head',
+      const defaultHeader = (await screen.findByText('默认分类')).closest(
+        '.adl-multitree-entry__header',
       ) as HTMLElement;
 
-      // 尾部按钮存在（悬停显示由 CSS `.adl-plugin-tree__head:hover` 控制）。
+      // 尾部按钮存在（悬停显示由 CSS 控制）。
       expect(
-        within(defaultHead).getByRole('button', { name: '添加插件到此分类' }),
+        within(defaultHeader).getByRole('button', { name: '添加插件到此分类' }),
       ).toBeInTheDocument();
-      expect(within(defaultHead).getByRole('button', { name: '分类操作' })).toBeInTheDocument();
+      expect(within(defaultHeader).getByRole('button', { name: '分类操作' })).toBeInTheDocument();
     });
 
     it('expands and collapses every category (including nested) via the header toggle', async () => {
@@ -523,10 +520,10 @@ describe('PluginsPanel', () => {
       renderPanel('tree');
       await screen.findByText('默认分类');
 
-      // 全部折叠：分类头 aria-expanded 全为 false，插件行不渲染。
+      // 全部折叠：段头与段内目录行 aria-expanded 全为 false，插件行不渲染。
       fireEvent.click(screen.getByRole('button', { name: '全部折叠' }));
-      for (const head of document.querySelectorAll('.adl-plugin-tree__head')) {
-        expect(head).toHaveAttribute('aria-expanded', 'false');
+      for (const header of document.querySelectorAll('.adl-plugin-tree [aria-expanded]')) {
+        expect(header).toHaveAttribute('aria-expanded', 'false');
       }
       expect(screen.queryByRole('button', { name: '无归属插件' })).toBeNull();
 
@@ -564,7 +561,7 @@ describe('PluginsPanel', () => {
         selectedPluginCategoryId: 'tools',
       });
       renderPanel('tree');
-      await screen.findByRole('treeitem', { name: '工具' });
+      await screen.findByRole('button', { name: '工具' });
 
       fireEvent.click(screen.getByRole('button', { name: '新建分类' }));
       const dialog = await screen.findByRole('dialog', { name: '新建分类' });
@@ -603,7 +600,7 @@ describe('PluginsPanel', () => {
         selectedPluginCategoryId: 'tools',
       });
       renderPanel('tree');
-      await screen.findByRole('treeitem', { name: '工具' });
+      await screen.findByRole('button', { name: '工具' });
 
       fireEvent.click(screen.getByRole('button', { name: '导入插件' }));
 
@@ -630,8 +627,8 @@ describe('PluginsPanel', () => {
         selectedPluginCategoryId: 'others',
       });
       renderPanel('tree');
-      const head = await screen.findByRole('treeitem', { name: '工具' });
-      fireEvent.click(within(head).getByRole('button', { name: '添加插件到此分类' }));
+      const header = await screen.findByRole('button', { name: '工具' });
+      fireEvent.click(within(header).getByRole('button', { name: '添加插件到此分类' }));
 
       await waitFor(() =>
         expect(useAppStore.getState().pluginCategoryByPlugin['dev.example.new']).toBe('tools'),
@@ -641,8 +638,8 @@ describe('PluginsPanel', () => {
     it('selects a category with keyboard Enter', async () => {
       stubBridge([pluginFixture()]);
       renderPanel('tree');
-      const head = await screen.findByRole('treeitem', { name: '默认分类' });
-      fireEvent.keyDown(head, { key: 'Enter' });
+      const header = await screen.findByRole('button', { name: '默认分类' });
+      fireEvent.keyDown(header, { key: 'Enter' });
       expect(useAppStore.getState().selectedPluginCategoryId).toBe('default');
     });
   });
@@ -695,7 +692,7 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       const row = (await screen.findByRole('button', { name: /演示插件/ })).closest(
-        '.adl-plugin-list__row',
+        '.adl-plugin-flat__row',
       ) as HTMLElement;
       fireEvent.contextMenu(row);
 
@@ -865,8 +862,8 @@ describe('PluginsPanel', () => {
       nested();
       renderPanel('tree');
 
-      const head = await screen.findByRole('treeitem', { name: '工具' });
-      fireEvent.contextMenu(head);
+      const header = await screen.findByRole('button', { name: '工具' });
+      fireEvent.contextMenu(header);
 
       const menu = await screen.findByRole('menu');
       const deleteItem = within(menu).getByRole('menuitem', { name: /删除分类/ });
@@ -880,7 +877,7 @@ describe('PluginsPanel', () => {
       nested();
       renderPanel('tree');
 
-      fireEvent.contextMenu(await screen.findByRole('treeitem', { name: '工具' }));
+      fireEvent.contextMenu(await screen.findByRole('button', { name: '工具' }));
       fireEvent.click(await screen.findByRole('menuitem', { name: /删除分类/ }));
 
       const dialog = await screen.findByRole('dialog', { name: '确认删除分类' });
@@ -895,29 +892,29 @@ describe('PluginsPanel', () => {
       nested();
       renderPanel('tree');
 
-      fireEvent.contextMenu(await screen.findByRole('treeitem', { name: '工具' }));
+      fireEvent.contextMenu(await screen.findByRole('button', { name: '工具' }));
       fireEvent.click(await screen.findByRole('menuitem', { name: /删除分类/ }));
       const dialog = await screen.findByRole('dialog', { name: '确认删除分类' });
       fireEvent.click(within(dialog).getByRole('button', { name: '删除分类' }));
 
       // 两个分类一起消失。
       await waitFor(() => expect(useAppStore.getState().pluginCategories).toEqual([]));
-      expect(screen.queryByRole('treeitem', { name: '工具' })).toBeNull();
+      expect(screen.queryByRole('button', { name: '工具' })).toBeNull();
       expect(screen.queryByText('接口')).toBeNull();
 
       // 插件仍在登记表里，黄归属清空后回落默认分类。
       expect(useAppStore.getState().pluginCategoryByPlugin).toEqual({});
-      const defaultGroup = screen
+      const defaultSection = screen
         .getByText('默认分类')
-        .closest('.adl-plugin-tree__group') as HTMLElement;
-      expect(within(defaultGroup).getByRole('button', { name: '嵌套插件' })).toBeInTheDocument();
+        .closest('.adl-multitree-entry') as HTMLElement;
+      expect(within(defaultSection).getByRole('button', { name: '嵌套插件' })).toBeInTheDocument();
     });
 
     it('disables rename and delete for the default category', async () => {
       stubBridge([pluginFixture()]);
       renderPanel('tree');
 
-      fireEvent.contextMenu(await screen.findByRole('treeitem', { name: '默认分类' }));
+      fireEvent.contextMenu(await screen.findByRole('button', { name: '默认分类' }));
       const menu = await screen.findByRole('menu');
       expect(within(menu).getByRole('menuitem', { name: '重命名' })).toBeDisabled();
       expect(within(menu).getByRole('menuitem', { name: /删除分类/ })).toBeDisabled();
@@ -928,7 +925,9 @@ describe('PluginsPanel', () => {
       nested();
       renderPanel('tree');
 
-      fireEvent.contextMenu(await screen.findByRole('treeitem', { name: '接口' }));
+      // 嵌套子分类是段内目录行（文件树原语），右键打开的是同一份分类菜单。
+      const apiRow = await screen.findByText('接口');
+      fireEvent.contextMenu(apiRow.closest('.adl-filetree__row') as HTMLElement);
       fireEvent.click(await screen.findByRole('menuitem', { name: '重命名' }));
 
       const dialog = await screen.findByRole('dialog', { name: '重命名' });
@@ -948,9 +947,11 @@ describe('PluginsPanel', () => {
       ]);
       renderPanel();
 
-      const logo = (await screen.findByRole('button', { name: /演示插件/ })).querySelector(
-        '.adl-plugin-list__logo img',
-      ) as HTMLImageElement | null;
+      const row = (await screen.findByRole('button', { name: /演示插件/ })).closest(
+        '.adl-filetree__row',
+      ) as HTMLElement;
+      // Logo 是行内与标签并列的元素（与书签 favicon 同位置），不在标签按钮内部。
+      const logo = row.querySelector('.adl-plugin-list__logo img') as HTMLImageElement | null;
       expect(logo).not.toBeNull();
       expect(logo?.getAttribute('src')).toBe('plugin://dev.example.demo/assets/icon.png');
 
@@ -958,6 +959,7 @@ describe('PluginsPanel', () => {
       fireEvent.error(logo as HTMLImageElement);
       const fallback = screen
         .getByRole('button', { name: /演示插件/ })
+        .closest('.adl-filetree__row')!
         .querySelector('.adl-plugin-list__logo');
       expect(fallback?.querySelector('img')).toBeNull();
       expect(fallback?.querySelector('svg')).not.toBeNull();
@@ -968,7 +970,7 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       const row = (await screen.findByRole('button', { name: /演示插件/ })).closest(
-        '.adl-plugin-list__row',
+        '.adl-plugin-flat__row',
       ) as HTMLElement;
       fireEvent.contextMenu(row);
       fireEvent.click(await screen.findByRole('menuitem', { name: /清空本插件数据/ }));
@@ -1091,7 +1093,7 @@ describe('PluginsPanel', () => {
       });
       renderPanel('tree');
 
-      fireEvent.contextMenu(await screen.findByRole('treeitem', { name: '工具' }));
+      fireEvent.contextMenu(await screen.findByRole('button', { name: '工具' }));
       fireEvent.click(await screen.findByRole('menuitem', { name: '新建子分类' }));
 
       const dialog = await screen.findByRole('dialog', { name: '新建分类' });

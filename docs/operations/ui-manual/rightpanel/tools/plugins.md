@@ -30,15 +30,21 @@
 | `.adl-tool-navigator__context-count` | 插件总数（随增删实时更新） |
 | `.adl-tool-navigator__context-btn.is-active` | 模式按钮当前态（同时带 `aria-pressed`） |
 | `.adl-tool-navigator__content` | 列表区域容器（目录模式挂载分类树） |
-| `.adl-plugin-tree` | 目录模式分类树（`role="tree"`） |
-| `.adl-plugin-tree__head` | 分类头：`position: sticky` 吸顶；嵌套分类用内联 `top` 逐层下移 |
-| `.adl-plugin-tree__head:hover .adl-plugin-tree__count` | 悬停分类时隐藏计数 |
-| `.adl-plugin-tree__head:hover .adl-plugin-tree__hover` | 悬停分类时显示尾部「添加插件 / 分类操作」按钮 |
-| `.adl-plugin-tree__plugin` | 分类下插件行；`.is-selected` 表示选中 |
-| `.adl-plugin-list` | 列表模式扁平列表（`role="listbox"`） |
-| `.adl-plugin-list__row` | 列表行（`role="option"`）；`.is-selected` 表示选中 |
-| `.adl-plugin-list__logo` | 行首 logo（插件自带 `icon` 或域兜底图标） |
-| `.adl-plugin-list__path` | 所属分类路径（`A / B`） |
+| `.adl-plugin-tree` | 目录模式树容器（`role="tree"`：段头 + 段内树） |
+| `.adl-multitree-entry__header` | **顶层分类的段头**：与文件面板「工作区标题」同一套 DOM/样式（吸顶、悬停让位计数、`aria-expanded`） |
+| `.adl-multitree-entry__expand-btn` | 段头的文件夹展开/折叠按钮（不是 chevron） |
+| `.adl-multitree-entry__namezone:hover .adl-plugin-tree__actions` | 悬停段头时显示「添加插件 / 分类操作」 |
+| `.adl-filetree__node--directory` | **嵌套子分类**：文件树目录行（`FileTree` / `TreeNodeRow`），与文件面板子目录同款 |
+| `.adl-filetree__node--file` | **插件行**：文件树文件行；行首是插件 Logo（对应文件类型图标） |
+| `.adl-plugin-tree__logo` | 插件行行首 Logo 槽（16px，与文件类型图标同尺寸） |
+| `.adl-plugin-tree__version` | 插件行行末版本号 |
+| `.adl-plugin-tree__status` | 插件行状态点（`.is-ok`/`.is-warn`/`.is-off`） |
+| `[data-plugin-dnd="category:<id>"]` | 拖拽落点锚：段头与段内目录行 |
+| `[data-plugin-dnd="plugin:<id>"]` | 拖拽落点锚：插件行 |
+| `.adl-plugin-flat` | 列表模式的扁平列表容器（通用 `FlatEntryList`） |
+| `.adl-plugin-flat__row` | 列表行（与书签列表行同高 28px） |
+| `.adl-plugin-list__logo` | 行首 Logo（插件自带 `icon` 或域兜底图标；与书签行图标同位置） |
+| `.adl-plugin-flat-separator` | 列表模式的分类分组分隔行（与书签列表「子目录」分隔同款） |
 | `.adl-plugin-list__status` | 行末状态点（`.is-ok`/`.is-warn`/`.is-off`），悬停隐藏 |
 | `.adl-plugin-list__hover` | 悬停/聚焦时显示的「更多操作」图标按钮（默认 `opacity:0` + `pointer-events:none`） |
 | `.adl-plugin-detail` | 插件详情区（主内容区）；顶部动作条含启用/停止/禁用/卸载 |
