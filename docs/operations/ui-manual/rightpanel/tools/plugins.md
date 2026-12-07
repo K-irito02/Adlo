@@ -47,11 +47,18 @@
 | `.adl-plugin-flat-separator` | 列表模式的分类分组分隔行（与书签列表「子目录」分隔同款） |
 | `.adl-plugin-list__status` | 行末状态点（`.is-ok`/`.is-warn`/`.is-off`），悬停隐藏 |
 | `.adl-plugin-list__hover` | 悬停/聚焦时显示的「更多操作」图标按钮（默认 `opacity:0` + `pointer-events:none`） |
-| `.adl-plugin-detail` | 插件详情区（主内容区）；顶部动作条含启用/停止/禁用/卸载 |
-| `.adl-plugin-detail__actions` | 详情区动作条（按钮组，当前状态对应按钮 `is-active` + `aria-pressed`） |
-| `.adl-plugin-detail__meta` | 详情区当前状态文案 |
-| `.adl-plugin-detail__head` | 详情头部：域图标 + 名称 + 一律不可信/状态/域/版本徽标 |
-| `.adl-plugin-detail__summary` | 摘要卡片（分类路径、信任模型、状态、版本/域、能力徽标、origin） |
+| `.adl-plugin-primary` | 主内容区（宿主优先布局：插件界面 → 状态条 → 详情抽屉，纵向单列） |
+| `.adl-plugin-primary__stage` | 插件自己的界面区（占满剩余高度；无界面时显示占位说明） |
+| `.adl-plugin-placeholder` | 无插件界面时的占位（图标 + 「为什么没有界面」） |
+| `.adl-plugin-detail-region` | 「插件详情」区域：状态条 + 详情抽屉的容器（`role="region"`） |
+| `.adl-plugin-bar` | 状态条（常驻）：Logo + 名称 + 版本 + 运行状态点 + 分类路径 + 生命周期操作 + 抽屉开关 |
+| `.adl-plugin-bar__status` | 运行状态（点 + 文案，全界面**只此一处**；`.is-ok`/`.is-warn`/`.is-off`） |
+| `.adl-plugin-bar__segmented` | 启用 / 停止 / 禁用三段切换（当前态 `is-active` + `aria-pressed`） |
+| `.adl-plugin-drawer` | 详情抽屉（默认收起；展开后自身滚动，`max-height: 46%`） |
+| `.adl-plugin-drawer__row` | 抽屉内一行（左标签 / 右开关，布尔项复用 `.adl-settings-toggle`） |
+| `.adl-plugin-drawer__dl` | 摘要的键值表（分类、信任模型、版本/域、网页注入范围） |
+| `.adl-plugin-drawer__footer` | 危险操作条（重新确认权限 / 卸载） |
+| `.adl-plugin-detail` | 内置插件被卸载后的「恢复」入口块 |
 | `.adl-plugin-detail__chip` | 摘要里的能力 / origin 徽标 |
 | `.adl-plugin-search` | 搜索模式容器（筛选区 + 搜索框 + 结果） |
 | `.adl-tool-navigator__context--search` | 搜索模式的筛选区 + 搜索框容器（共享规则，底部分隔线横贯导航列） |
@@ -272,20 +279,18 @@ WebView 已接收 `eval`，脚本是否实际执行以页面内表现为准。�
 
 ## 主内容区摘要（票 17）
 
-原左侧下「选中插件 · 摘要」不再单独存在；它承载的信息全部并入主内容区的摘要卡片。
+原左侧下「选中插件 · 摘要」不再单独存在；它承载的信息并入主内容区**详情抽屉**的摘要键值表。
 
 | 摘要项 | 内容 |
 | --- | --- |
 | 所属分类 | `A / B` 路径（未归属 → 默认分类名） |
 | 信任模型 | 「一律不可信 · 按身份记账」 |
-| 运行状态 | 启用 / 停止 / 禁用（与状态点、详情动作条同源） |
-| 版本 / 域 | `v<版本> · <域>`（浏览器域 / 终端域 / 应用域） |
-| 已授权能力 | 能力徽标列表；无授权时显示「未授权任何能力」 |
+| 版本 / 域 | `v<版本> · <域>`（浏览器域 / 终端域 / 应用域）；内置插件追加「内置插件 · 出厂授权」 |
 | 网页注入范围 | origin 徽标列表；无声明时显示「未声明网页注入范围」 |
 
-摘要卡片位于详情头部（域图标 + 名称 + 一律不可信/状态/域/版本徽标）与四项生命周期操作之下；切换选中插件时摘要随之刷新，与左侧选中态一致。
+运行状态**不在摘要里**：它只在常驻状态条上出现一次（状态点 + 文案），摘要因此不会与状态条重复。能力授权也不在摘要里，而是抽屉末尾的「权限」分组逐项列出。
 
-选择器：`.adl-plugin-detail__head`（头部）、`.adl-plugin-detail__badges` / `.adl-plugin-detail__badge`（徽标）、`.adl-plugin-detail__summary`（摘要卡片）、`.adl-plugin-detail__summary-grid` / `.adl-plugin-detail__summary-item`（摘要网格）、`.adl-plugin-detail__chip`（能力与 origin 徽标）。
+选择器：`.adl-plugin-bar`（状态条）、`.adl-plugin-drawer__dl`（摘要键值表）、`.adl-plugin-drawer__row`（权限行）、`.adl-plugin-detail__chip`（能力与 origin 徽标）。
 
 ## 分类菜单与级联删除（票 16）
 

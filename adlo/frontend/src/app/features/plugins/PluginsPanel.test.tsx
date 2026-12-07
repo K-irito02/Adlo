@@ -206,7 +206,8 @@ describe('PluginsPanel', () => {
 
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'plugin.storage' }));
+    fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'plugin.storage' }));
 
     await waitFor(() =>
       expect(calls.setGrants).toHaveBeenCalledWith('dev.example.demo', ['panel.ui']),
@@ -229,14 +230,14 @@ describe('PluginsPanel', () => {
       </TCopyProvider>,
     );
     fireEvent.click(await screen.findByRole('button', { name: '演示插件' }));
-    expect(screen.getByTitle('演示插件')).toBeInTheDocument();
+    expect(document.querySelector('iframe[title="演示插件"]')).not.toBeNull();
 
     rerender(
       <TCopyProvider t={zhCN} locale="zh-CN">
         <PluginsPanel active={false} />
       </TCopyProvider>,
     );
-    expect(screen.queryByTitle('演示插件')).not.toBeInTheDocument();
+    expect(document.querySelector('iframe[title="演示插件"]')).toBeNull();
   });
 
   it('marks content-script injection unavailable when the bridge says browser mode', async () => {
@@ -252,11 +253,12 @@ describe('PluginsPanel', () => {
 
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
 
     const detail = await screen.findByRole('region', { name: '插件详情' });
     // 注入被标为不可用并给出原因；面板 UI 仍标为可用。
     expect(detail).toHaveTextContent('本环境不可用（浏览器模式不支持网页注入');
-    const panelRow = screen.getByRole('checkbox', { name: 'panel.ui' }).closest('li');
+    const panelRow = screen.getByRole('switch', { name: 'panel.ui' }).closest('div');
     expect(panelRow).toHaveTextContent('本环境可用');
   });
 
@@ -265,6 +267,7 @@ describe('PluginsPanel', () => {
 
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
 
     const detail = await screen.findByRole('region', { name: '插件详情' });
     expect(detail).not.toHaveTextContent('本环境不可用');
@@ -650,11 +653,14 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+      fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
 
       const detail = await screen.findByRole('region', { name: '插件详情' });
-      for (const label of ['启用', '停止', '禁用', '卸载']) {
+      // 三态切换常驻在状态条上；卸载属破坏性操作，收在展开后的抽屉里。
+      for (const label of ['启用', '停止', '禁用']) {
         expect(within(detail).getByRole('button', { name: label })).toBeInTheDocument();
       }
+      expect(within(detail).getByRole('button', { name: '卸载' })).toBeInTheDocument();
       // 当前状态（停止）对应的按钮高亮，其余不高亮。
       expect(within(detail).getByRole('button', { name: '停止' })).toHaveAttribute(
         'aria-pressed',
@@ -664,7 +670,8 @@ describe('PluginsPanel', () => {
         'aria-pressed',
         'false',
       );
-      expect(detail).toHaveTextContent('当前状态：停止');
+      // 运行状态在状态条上表达（点 + 文案），不再另设「当前状态」行。
+      expect(detail).toHaveTextContent('停止');
     });
 
     it('switches between enabled / stopped / disabled from the main content', async () => {
@@ -725,6 +732,7 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+      fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
       const detail = await screen.findByRole('region', { name: '插件详情' });
       fireEvent.click(within(detail).getByRole('button', { name: '卸载' }));
 
@@ -743,6 +751,7 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+      fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
       const detail = await screen.findByRole('region', { name: '插件详情' });
       fireEvent.click(within(detail).getByRole('button', { name: '重新确认权限' }));
 
@@ -758,8 +767,8 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-      const detail = await screen.findByRole('region', { name: '插件详情' });
-      fireEvent.click(within(detail).getByRole('button', { name: '启用' }));
+      // 生命周期按钮在常驻状态条上（不需要展开抽屉）。
+      fireEvent.click(await screen.findByRole('button', { name: '启用' }));
 
       const dialog = await screen.findByRole('dialog', { name: '启用前确认授权' });
       fireEvent.click(within(dialog).getByRole('button', { name: '确认授权' }));
@@ -778,6 +787,7 @@ describe('PluginsPanel', () => {
       await waitFor(() => expect(calls.list).toHaveBeenCalled());
       // 列表行的可访问名含分类 / 状态 / 授权后缀，复用既有用例的正则写法。
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+      fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
 
       // 先开 panel：若 panel 开关误写 center，此时 center 仍为 false，断言立即暴露。
       fireEvent.click(screen.getByRole('switch', { name: /右侧浏览器面板/ }));
@@ -1111,6 +1121,12 @@ describe('PluginsPanel', () => {
   });
 
   describe('main-content summary (ticket 17)', () => {
+    /** 详情抽屉默认收起：展开后再断言摘要内容。 */
+    async function openDetails(): Promise<void> {
+      fireEvent.click(screen.getByRole('button', { name: '显示插件详情与权限' }));
+      await screen.findByRole('region', { name: '插件详情' });
+    }
+
     it('folds category, trust, status, version/domain, grants and origins into the summary card', async () => {
       stubBridge([
         pluginFixture({
@@ -1127,28 +1143,27 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+      await openDetails();
 
       const summary = await screen.findByRole('region', { name: '摘要' });
       expect(summary).toHaveTextContent('所属分类');
       expect(summary).toHaveTextContent('工具');
       expect(summary).toHaveTextContent('一律不可信 · 按身份记账');
-      expect(summary).toHaveTextContent('运行状态');
-      expect(summary).toHaveTextContent('启用');
       expect(summary).toHaveTextContent('版本 / 域');
       expect(summary).toHaveTextContent('v1.0.0 · 浏览器域');
-      expect(summary).toHaveTextContent('已授权能力');
-      expect(summary).toHaveTextContent('panel.ui');
       expect(summary).toHaveTextContent('https://example.com/*');
+      // 运行状态只在状态条上表达一次，摘要里不再重复。
+      expect(within(summary).queryByText('运行状态')).toBeNull();
     });
 
-    it('declares no grants and no origins when the plugin has none', async () => {
+    it('declares no origins when the plugin has none', async () => {
       stubBridge([pluginFixture({ consented: false, grants: [], origins: [] })]);
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+      await openDetails();
 
       const summary = await screen.findByRole('region', { name: '摘要' });
-      expect(summary).toHaveTextContent('未授权任何能力');
       expect(summary).toHaveTextContent('未声明网页注入范围');
     });
 
@@ -1160,13 +1175,13 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /第一个插件/ }));
-      let summary = await screen.findByRole('region', { name: '摘要' });
-      expect(summary).toHaveTextContent('启用');
+      await openDetails();
+      expect(screen.getByRole('region', { name: '插件详情' })).toHaveTextContent('第一个插件');
 
       fireEvent.click(screen.getByRole('button', { name: /第二个插件/ }));
-      summary = await screen.findByRole('region', { name: '摘要' });
-      expect(summary).toHaveTextContent('禁用');
-      expect(screen.getByRole('region', { name: '插件详情' })).toHaveTextContent('第二个插件');
+      const detail = await screen.findByRole('region', { name: '插件详情' });
+      expect(detail).toHaveTextContent('第二个插件');
+      expect(screen.getByRole('region', { name: '摘要' })).toHaveTextContent('默认分类');
     });
   });
 });

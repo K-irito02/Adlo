@@ -17,6 +17,8 @@ import {
   IconXCircle,
   IconTrash,
   IconShield,
+  IconChevronDown,
+  IconChevronRight,
 } from '@icons';
 import { ConfirmDialog } from '@components/ConfirmDialog';
 import { ContextMenu, type ContextMenuItem } from '@components/ContextMenu';
@@ -134,6 +136,8 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const [busy, setBusy] = React.useState(false);
   const [pendingRestore, setPendingRestore] = React.useState<string | null>(null);
   const [moreMenuPos, setMoreMenuPos] = React.useState<{ x: number; y: number } | null>(null);
+  /** 详情抽屉是否展开：默认收起（只留状态条），需要时再展开。 */
+  const [detailOpen, setDetailOpen] = React.useState(false);
   const moreButtonRef = React.useRef<HTMLButtonElement | null>(null);
 
   /** 新建 / 重命名共用一个命名对话框。 */
@@ -788,27 +792,67 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
           </aside>
         ) : null}
 
-        {/* 主区常驻：折叠导航列后，详情与沙箱仍在（sandbox 仅在插件 tab 激活时挂载）。 */}
-        <div className="adl-tool-primary adl-tool-primary--scrollable">
-          {sandboxUrl && selected ? (
-            <PluginSandbox key={selected.id} plugin={selected} url={sandboxUrl} />
-          ) : null}
-
+        {/* 主区常驻：折叠导航列后，插件界面与详情仍在（sandbox 仅在插件 tab 激活时挂载）。
+            布局按「宿主优先」：插件自己的界面占满主区，宿主元信息收进底部状态条 +
+            可折叠的详情抽屉（默认收起），用户不必先把插件面板挤到一条缝里再去找状态。 */}
+        <div className="adl-tool-primary adl-plugin-primary">
           {selected ? (
-            <PluginDetail
-              plugin={selected}
-              busy={busy}
-              categories={pluginCategories}
-              categoryByPlugin={pluginCategoryByPlugin}
-              onStatusChange={(status) => requestStatus(selected, status)}
-              onReconsent={() => runPluginAction(selected.id, 'reconsent')}
-              onUninstall={() => runPluginAction(selected.id, 'uninstall')}
-              toolbarVisible={pluginToolbarVisible[selected.id] ?? { center: false, panel: false }}
-              onToolbarVisibleChange={(surface, visible) =>
-                setPluginToolbarVisible(selected.id, surface, visible)
-              }
-              onToggleCapability={(capability) => handleToggleCapability(selected, capability)}
-            />
+            <>
+              <div className="adl-plugin-primary__stage">
+                {sandboxUrl ? (
+                  <PluginSandbox key={selected.id} plugin={selected} url={sandboxUrl} />
+                ) : (
+                  <PluginSurfacePlaceholder
+                    plugin={selected}
+                    reason={
+                      selected.status === 'disabled'
+                        ? 'disabled'
+                        : !selected.panelEntry
+                          ? 'no-panel'
+                          : 'no-grant'
+                    }
+                  />
+                )}
+              </div>
+
+              {/* 状态条与抽屉同属「插件详情」区域：选中插件后区域即存在，
+                  生命周期操作常驻，抽屉内的权限项需展开后才挂载。 */}
+              <div
+                className="adl-plugin-detail-region"
+                role="region"
+                aria-label={t.pluginDetailTitle}
+              >
+                <PluginDetailBar
+                  plugin={selected}
+                  busy={busy}
+                  categories={pluginCategories}
+                  categoryByPlugin={pluginCategoryByPlugin}
+                  open={detailOpen}
+                  onToggleOpen={() => setDetailOpen((open) => !open)}
+                  onStatusChange={(status) => requestStatus(selected, status)}
+                />
+
+                {detailOpen ? (
+                  <PluginDetailPanel
+                    plugin={selected}
+                    busy={busy}
+                    categories={pluginCategories}
+                    categoryByPlugin={pluginCategoryByPlugin}
+                    toolbarVisible={
+                      pluginToolbarVisible[selected.id] ?? { center: false, panel: false }
+                    }
+                    onToolbarVisibleChange={(surface, visible) =>
+                      setPluginToolbarVisible(selected.id, surface, visible)
+                    }
+                    onToggleCapability={(capability) =>
+                      handleToggleCapability(selected, capability)
+                    }
+                    onReconsent={() => runPluginAction(selected.id, 'reconsent')}
+                    onUninstall={() => runPluginAction(selected.id, 'uninstall')}
+                  />
+                ) : null}
+              </div>
+            </>
           ) : null}
 
           {/* 恢复入口：内置插件被卸载后留下墓碑，这里提供显式「恢复」。 */}
@@ -1005,34 +1049,59 @@ function ModeButton({
   );
 }
 
-function PluginDetail({
+/**
+ * 插件自己界面的占位：说明「为什么这里没有插件界面」。
+ *
+ * 沙箱只在「插件 tab 激活 + 选中 enabled/stopped + 声明了 panelEntry + 已授权 panel.ui」
+ * 时挂载；其余情况给出可读原因，而不是留一块空白。
+ */
+function PluginSurfacePlaceholder({
+  plugin,
+  reason,
+}: {
+  plugin: PluginSummary;
+  reason: 'disabled' | 'no-panel' | 'no-grant';
+}) {
+  const { t } = useTCopy();
+  const message =
+    reason === 'disabled'
+      ? t.pluginPlaceholderDisabled
+      : reason === 'no-grant'
+        ? t.pluginPlaceholderNoGrant
+        : t.pluginPlaceholderNoPanel;
+  return (
+    <div className="adl-plugin-placeholder">
+      <span className="adl-plugin-placeholder__logo">
+        <PluginLogo plugin={plugin} />
+      </span>
+      <p className="adl-plugin-placeholder__text">{message}</p>
+    </div>
+  );
+}
+
+/**
+ * 主区底部状态条：插件名 + 状态 + 生命周期操作 + 详情抽屉开关。
+ *
+ * 运行状态只在这里表达一次（点 + 文案），抽屉里的摘要不再重复「当前状态」。
+ */
+function PluginDetailBar({
   plugin,
   busy,
   categories,
   categoryByPlugin,
-  toolbarVisible,
+  open,
+  onToggleOpen,
   onStatusChange,
-  onReconsent,
-  onUninstall,
-  onToggleCapability,
-  onToolbarVisibleChange,
 }: {
   plugin: PluginSummary;
   busy: boolean;
   categories: PluginCategory[];
   categoryByPlugin: Record<string, string>;
-  toolbarVisible: { center: boolean; panel: boolean };
+  open: boolean;
+  onToggleOpen: () => void;
   onStatusChange: (status: PluginSummary['status']) => void;
-  onReconsent: () => void;
-  onUninstall: () => void;
-  onToggleCapability: (capability: string) => void;
-  onToolbarVisibleChange: (surface: PluginSurface, visible: boolean) => void;
 }) {
   const { t } = useTCopy();
-  const availability = capabilityAvailability(
-    plugin.capabilities,
-    window.digitalLife.plugin.capabilityUnsupportedReason,
-  );
   const statusLabel =
     plugin.status === 'enabled'
       ? t.pluginStatusEnabled
@@ -1043,171 +1112,235 @@ function PluginDetail({
     plugin.status === 'enabled' ? 'is-ok' : plugin.status === 'stopped' ? 'is-warn' : 'is-off';
   const path = categoryPath(categories, categoryByPlugin, plugin.id, t.pluginDefaultCategory);
   return (
-    <section
-      aria-label={t.pluginDetailTitle}
-      className="adl-plugin-detail"
-      style={{ padding: '10px 12px', borderTop: '1px solid rgba(127, 127, 127, 0.24)' }}
-    >
-      <div className="adl-plugin-detail__head">
-        <span className="adl-plugin-detail__logo">
+    <div className="adl-plugin-bar">
+      <div className="adl-plugin-bar__identity">
+        {' '}
+        <span className="adl-plugin-bar__logo">
           <PluginLogo plugin={plugin} />
         </span>
-        <h3 className="adl-plugin-detail__title">{plugin.name}</h3>
-        <div className="adl-plugin-detail__badges">
-          <span className="adl-plugin-detail__badge">{t.pluginTrustBadge}</span>
-          <span className={`adl-plugin-detail__badge ${statusTone}`}>{statusLabel}</span>
-          <span className="adl-plugin-detail__badge">{pluginDomainLabel(plugin.domain, t)}</span>
-          <span className="adl-plugin-detail__badge">v{plugin.version}</span>
-          {plugin.builtin ? (
-            <span className="adl-plugin-detail__badge">{t.pluginBuiltinBadge}</span>
-          ) : null}
-        </div>
-      </div>
-      {/* 四项操作与右键菜单同源：当前状态对应按钮高亮（aria-pressed），执行后两处状态同步。 */}
-      <div
-        className="adl-plugin-detail__actions"
-        role="group"
-        aria-label={t.pluginLifecycleActions}
-      >
-        <StatusActionButton
-          label={t.pluginEnable}
-          active={plugin.status === 'enabled'}
-          disabled={busy}
-          icon={<IconPlay size={12} decorative />}
-          onClick={() => onStatusChange('enabled')}
-        />
-        <StatusActionButton
-          label={t.pluginStop}
-          active={plugin.status === 'stopped'}
-          disabled={busy}
-          icon={<IconStopCircle size={12} decorative />}
-          onClick={() => onStatusChange('stopped')}
-        />
-        <StatusActionButton
-          label={t.pluginDisable}
-          active={plugin.status === 'disabled'}
-          disabled={busy}
-          icon={<IconXCircle size={12} decorative />}
-          onClick={() => onStatusChange('disabled')}
-        />
-        <StatusActionButton
-          label={t.pluginUninstall}
-          active={false}
-          danger
-          disabled={busy}
-          icon={<IconTrash size={12} decorative />}
-          onClick={onUninstall}
-        />
-      </div>
-      <div className="adl-plugin-detail__meta" role="status">
-        {t.pluginDetailStatus.replace('{status}', statusLabel)}
-      </div>
-      <div className="adl-plugin-detail__actions">
-        <StatusActionButton
-          label={t.pluginReconsent}
-          active={false}
-          warning
-          disabled={busy}
-          icon={<IconShield size={12} decorative />}
-          onClick={onReconsent}
-        />
+        <span className="adl-plugin-bar__name" title={plugin.name}>
+          {plugin.name}
+        </span>
+        <span className="adl-plugin-bar__version">v{plugin.version}</span>
+        <span className={`adl-plugin-bar__status ${statusTone}`}>
+          <span className="adl-plugin-bar__dot" aria-hidden="true" />
+          {statusLabel}
+        </span>
+        <span className="adl-plugin-bar__path" title={path}>
+          {path}
+        </span>
       </div>
 
-      {/* 工具栏归属：只决定「显示在哪个宿主的工具栏」，激活仍按标签页在工具栏里切换。 */}
-      <section className="adl-plugin-detail__toolbar" aria-label={t.pluginToolbarSection}>
-        <h4 className="adl-plugin-detail__summary-title">{t.pluginToolbarSection}</h4>
-        <label className="adl-plugin-detail__toggle">
-          <span>{t.pluginToolbarShowInCenter}</span>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={toolbarVisible.center}
-            onChange={(event) => onToolbarVisibleChange('center', event.target.checked)}
+      <div className="adl-plugin-bar__actions" role="group" aria-label={t.pluginLifecycleActions}>
+        <div className="adl-plugin-bar__segmented">
+          <StatusActionButton
+            label={t.pluginEnable}
+            active={plugin.status === 'enabled'}
+            disabled={busy}
+            icon={<IconPlay size={12} decorative />}
+            onClick={() => onStatusChange('enabled')}
           />
-        </label>
-        <label className="adl-plugin-detail__toggle">
-          <span>{t.pluginToolbarShowInPanel}</span>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={toolbarVisible.panel}
-            onChange={(event) => onToolbarVisibleChange('panel', event.target.checked)}
+          <StatusActionButton
+            label={t.pluginStop}
+            active={plugin.status === 'stopped'}
+            disabled={busy}
+            icon={<IconStopCircle size={12} decorative />}
+            onClick={() => onStatusChange('stopped')}
           />
-        </label>
-        <p className="adl-plugin-detail__muted">{t.pluginToolbarHint}</p>
-      </section>
-
-      {/* 摘要卡片：原左侧下「选中插件 · 摘要」的全部信息（票 17）。 */}
-      <section className="adl-plugin-detail__summary" aria-label={t.pluginSummaryTitle}>
-        <h4 className="adl-plugin-detail__summary-title">{t.pluginSummaryTitle}</h4>
-        <div className="adl-plugin-detail__summary-grid">
-          <div className="adl-plugin-detail__summary-item">
-            <span className="adl-plugin-detail__summary-label">{t.pluginSummaryCategory}</span>
-            <span>{path}</span>
-          </div>
-          <div className="adl-plugin-detail__summary-item">
-            <span className="adl-plugin-detail__summary-label">{t.pluginSummaryTrust}</span>
-            <span>{t.pluginSummaryTrustValue}</span>
-          </div>
-          <div className="adl-plugin-detail__summary-item">
-            <span className="adl-plugin-detail__summary-label">{t.pluginSummaryStatus}</span>
-            <span>{statusLabel}</span>
-          </div>
-          <div className="adl-plugin-detail__summary-item">
-            <span className="adl-plugin-detail__summary-label">{t.pluginSummaryVersionDomain}</span>
-            <span>
-              v{plugin.version} · {pluginDomainLabel(plugin.domain, t)}
-            </span>
-          </div>
-          <div className="adl-plugin-detail__summary-item adl-plugin-detail__summary-item--wide">
-            <span className="adl-plugin-detail__summary-label">{t.pluginSummaryGrants}</span>
-            {plugin.grants.length > 0 ? (
-              <span className="adl-plugin-detail__chips">
-                {plugin.grants.map((grant) => (
-                  <span key={grant} className="adl-plugin-detail__chip">
-                    {grant}
-                  </span>
-                ))}
-              </span>
-            ) : (
-              <span className="adl-plugin-detail__muted">{t.pluginSummaryNoGrants}</span>
-            )}
-          </div>
-          <div className="adl-plugin-detail__summary-item adl-plugin-detail__summary-item--wide">
-            <span className="adl-plugin-detail__summary-label">{t.pluginOriginsLabel}</span>
-            {plugin.origins.length > 0 ? (
-              <span className="adl-plugin-detail__chips">
-                {plugin.origins.map((origin) => (
-                  <span key={origin} className="adl-plugin-detail__chip">
-                    {origin}
-                  </span>
-                ))}
-              </span>
-            ) : (
-              <span className="adl-plugin-detail__muted">{t.pluginNoOrigins}</span>
-            )}
-          </div>
+          <StatusActionButton
+            label={t.pluginDisable}
+            active={plugin.status === 'disabled'}
+            disabled={busy}
+            icon={<IconXCircle size={12} decorative />}
+            onClick={() => onStatusChange('disabled')}
+          />
         </div>
-      </section>
+        <button
+          type="button"
+          className={`adl-btn adl-btn--sm adl-btn--neutral-soft${open ? ' is-open' : ''}`}
+          aria-expanded={open}
+          aria-label={open ? t.pluginDetailToggleHide : t.pluginDetailToggleShow}
+          title={open ? t.pluginDetailToggleHide : t.pluginDetailToggleShow}
+          onClick={onToggleOpen}
+        >
+          {open ? (
+            <IconChevronDown size={12} decorative />
+          ) : (
+            <IconChevronRight size={12} decorative />
+          )}
+          {t.pluginDetailToggleShow}
+        </button>
+      </div>
+    </div>
+  );
+}
 
-      <div style={{ opacity: 0.7, marginBottom: 6 }}>{t.pluginRevokeHint}</div>
-      <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-        {availability.map((capability) => (
-          <li key={capability.id} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <input
-                type="checkbox"
-                checked={plugin.grants.includes(capability.id)}
-                disabled={busy}
-                onChange={() => onToggleCapability(capability.id)}
+/**
+ * 详情抽屉：工具栏归属、摘要、逐项能力授权、危险操作。
+ *
+ * 默认收起（状态条只保留名称与状态）；展开后按纵向分组排布，
+ * 布尔项复用设计系统的 `.adl-settings-toggle`，能力标识复用既有 chip 样式。
+ */
+function PluginDetailPanel({
+  plugin,
+  busy,
+  categories,
+  categoryByPlugin,
+  toolbarVisible,
+  onReconsent,
+  onUninstall,
+  onToggleCapability,
+  onToolbarVisibleChange,
+}: {
+  plugin: PluginSummary;
+  busy: boolean;
+  categories: PluginCategory[];
+  categoryByPlugin: Record<string, string>;
+  toolbarVisible: { center: boolean; panel: boolean };
+  onReconsent: () => void;
+  onUninstall: () => void;
+  onToggleCapability: (capability: string) => void;
+  onToolbarVisibleChange: (surface: PluginSurface, visible: boolean) => void;
+}) {
+  const { t } = useTCopy();
+  const availability = capabilityAvailability(
+    plugin.capabilities,
+    window.digitalLife.plugin.capabilityUnsupportedReason,
+  );
+  const path = categoryPath(categories, categoryByPlugin, plugin.id, t.pluginDefaultCategory);
+  return (
+    <div className="adl-plugin-drawer">
+      <div className="adl-plugin-drawer__grid">
+        {/* 工具栏归属：只决定「显示在哪个宿主的工具栏」，激活仍按标签页在工具栏里切换。 */}
+        <section className="adl-plugin-drawer__group" aria-label={t.pluginToolbarSection}>
+          <h4 className="adl-plugin-drawer__title">{t.pluginToolbarSection}</h4>
+          <div className="adl-plugin-drawer__rows">
+            <div className="adl-plugin-drawer__row">
+              <span className="adl-plugin-drawer__row-label">{t.pluginToolbarShowInCenter}</span>
+              <ToggleSwitch
+                checked={toolbarVisible.center}
+                label={t.pluginToolbarShowInCenter}
+                onChange={(next) => onToolbarVisibleChange('center', next)}
               />
-              {capability.id}
-            </label>
-            <CapabilityStatusLabel available={capability.available} reason={capability.reason} />
-          </li>
-        ))}
-      </ul>
-    </section>
+            </div>
+            <div className="adl-plugin-drawer__row">
+              <span className="adl-plugin-drawer__row-label">{t.pluginToolbarShowInPanel}</span>
+              <ToggleSwitch
+                checked={toolbarVisible.panel}
+                label={t.pluginToolbarShowInPanel}
+                onChange={(next) => onToolbarVisibleChange('panel', next)}
+              />
+            </div>
+          </div>
+          <p className="adl-plugin-drawer__hint">{t.pluginToolbarHint}</p>
+        </section>
+
+        {/* 摘要：只放「在哪、属于谁、什么版本」；运行状态已在状态条上表达。 */}
+        <section className="adl-plugin-drawer__group" aria-label={t.pluginSummaryTitle}>
+          <h4 className="adl-plugin-drawer__title">{t.pluginSummaryTitle}</h4>
+          <dl className="adl-plugin-drawer__dl">
+            <dt>{t.pluginSummaryCategory}</dt>
+            <dd>{path}</dd>
+            <dt>{t.pluginSummaryTrust}</dt>
+            <dd>{t.pluginSummaryTrustValue}</dd>
+            <dt>{t.pluginSummaryVersionDomain}</dt>
+            <dd>
+              v{plugin.version} · {pluginDomainLabel(plugin.domain, t)}
+              {plugin.builtin ? ` · ${t.pluginBuiltinBadge}` : ''}
+            </dd>
+            <dt>{t.pluginOriginsLabel}</dt>
+            <dd>
+              {plugin.origins.length > 0 ? (
+                <span className="adl-plugin-detail__chips">
+                  {plugin.origins.map((origin) => (
+                    <span key={origin} className="adl-plugin-detail__chip">
+                      {origin}
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <span className="adl-plugin-drawer__muted">{t.pluginNoOrigins}</span>
+              )}
+            </dd>
+          </dl>
+        </section>
+
+        {/* 能力授权：一行一项、右侧开关；不可用的能力标注原因而不是静默禁用。 */}
+        <section className="adl-plugin-drawer__group adl-plugin-drawer__group--wide">
+          <h4 className="adl-plugin-drawer__title">{t.pluginDetailPermissionsTitle}</h4>
+          <div className="adl-plugin-drawer__rows">
+            {availability.map((capability) => (
+              <div key={capability.id} className="adl-plugin-drawer__row">
+                <span className="adl-plugin-drawer__row-label">
+                  <span className="adl-plugin-detail__chip">{capability.id}</span>
+                  <CapabilityStatusLabel
+                    available={capability.available}
+                    reason={capability.reason}
+                  />
+                </span>
+                <ToggleSwitch
+                  checked={plugin.grants.includes(capability.id)}
+                  label={capability.id}
+                  disabled={busy || !capability.available}
+                  onChange={() => onToggleCapability(capability.id)}
+                />
+              </div>
+            ))}
+          </div>
+          <p className="adl-plugin-drawer__hint">{t.pluginRevokeHint}</p>
+        </section>
+      </div>
+
+      <div className="adl-plugin-drawer__footer">
+        <button
+          type="button"
+          className="adl-btn adl-btn--sm adl-btn--warning-soft"
+          disabled={busy}
+          onClick={onReconsent}
+        >
+          <IconShield size={12} decorative />
+          {t.pluginReconsent}
+        </button>
+        <button
+          type="button"
+          className="adl-btn adl-btn--sm adl-btn--danger-soft"
+          disabled={busy}
+          onClick={onUninstall}
+        >
+          <IconTrash size={12} decorative />
+          {t.pluginUninstall}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** 设计系统开关（`.adl-settings-toggle`）：详情抽屉内所有布尔项共用。 */
+function ToggleSwitch({
+  checked,
+  label,
+  disabled,
+  onChange,
+}: {
+  checked: boolean;
+  label: string;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      className={`adl-settings-toggle${checked ? ' is-on' : ''}`}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="adl-settings-toggle__track">
+        <span className="adl-settings-toggle__thumb" />
+      </span>
+    </button>
   );
 }
 

@@ -106,7 +106,7 @@ export function PluginList({
                   }}
                 >
                   <IconMoreVertical size={12} decorative />
-                </button>{' '}
+                </button>
               </TooltipSimple>
             </span>
           ),

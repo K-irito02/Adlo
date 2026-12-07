@@ -24,7 +24,6 @@ export const pluginsZh = {
   pluginClearDataConfirmMessage:
     '将删除该插件的全部私有存储键，插件保留、下次启用从空存储开始。此操作不可撤销。',
   pluginLifecycleActions: '生命周期操作',
-  pluginDetailStatus: '当前状态：{status}',
   pluginToolbarSection: '浏览器工具栏',
   pluginToolbarShowInCenter: '显示在中间区浏览器工具栏', // glossary-allow: 用户指定文案
   pluginToolbarShowInPanel: '显示在右侧浏览器面板工具栏',
@@ -46,11 +45,7 @@ export const pluginsZh = {
   pluginSummaryCategory: '所属分类',
   pluginSummaryTrust: '信任模型',
   pluginSummaryTrustValue: '一律不可信 · 按身份记账',
-  pluginSummaryStatus: '运行状态',
   pluginSummaryVersionDomain: '版本 / 域',
-  pluginSummaryGrants: '已授权能力',
-  pluginSummaryNoGrants: '未授权任何能力',
-  pluginTrustBadge: '一律不可信',
   pluginDomainBrowser: '浏览器域',
   pluginDomainTerminal: '终端域',
   pluginDomainApp: '应用域',
@@ -95,4 +90,10 @@ export const pluginsZh = {
   pluginCategoryNewSubcategory: '新建子分类',
   pluginCategoryAddPluginHere: '在此添加插件',
   pluginCategoryRename: '重命名',
+  pluginDetailToggleShow: '显示插件详情与权限',
+  pluginDetailToggleHide: '收起插件详情与权限',
+  pluginDetailPermissionsTitle: '权限',
+  pluginPlaceholderDisabled: '插件已禁用，启用后显示它自己的界面。',
+  pluginPlaceholderNoPanel: '这个插件没有提供面板界面，信息见下方详情。',
+  pluginPlaceholderNoGrant: '插件尚未获得「panel.ui」授权，授权后才会显示界面。',
 } as const;

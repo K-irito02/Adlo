@@ -25,7 +25,6 @@ export const pluginsEn = {
   pluginClearDataConfirmMessage:
     'Deletes every private storage key of this plugin. The plugin stays and starts from empty storage next time. This cannot be undone.',
   pluginLifecycleActions: 'Lifecycle actions',
-  pluginDetailStatus: 'Current status: {status}',
   pluginToolbarSection: 'Browser toolbar',
   pluginToolbarShowInCenter: 'Show in the center browser toolbar',
   pluginToolbarShowInPanel: 'Show in the right browser panel toolbar',
@@ -48,11 +47,7 @@ export const pluginsEn = {
   pluginSummaryCategory: 'Category',
   pluginSummaryTrust: 'Trust model',
   pluginSummaryTrustValue: 'Always untrusted · tracked per identity',
-  pluginSummaryStatus: 'Runtime status',
   pluginSummaryVersionDomain: 'Version / domain',
-  pluginSummaryGrants: 'Granted capabilities',
-  pluginSummaryNoGrants: 'No capability granted',
-  pluginTrustBadge: 'Untrusted',
   pluginDomainBrowser: 'Browser domain',
   pluginDomainTerminal: 'Terminal domain',
   pluginDomainApp: 'App domain',
@@ -102,4 +97,11 @@ export const pluginsEn = {
   pluginCategoryNewSubcategory: 'New subcategory',
   pluginCategoryAddPluginHere: 'Add plugin here',
   pluginCategoryRename: 'Rename',
+  pluginDetailToggleShow: 'Show plugin details and permissions',
+  pluginDetailToggleHide: 'Hide plugin details and permissions',
+  pluginDetailPermissionsTitle: 'Permissions',
+  pluginPlaceholderDisabled: 'This plugin is disabled. Enable it to show its own interface.',
+  pluginPlaceholderNoPanel: 'This plugin has no panel interface; see the details below.',
+  pluginPlaceholderNoGrant:
+    'The plugin has not been granted "panel.ui" yet; its interface appears after consent.',
 } as const;

@@ -115,11 +115,12 @@ describe('plugin panel shell contract', () => {
     expect(stat).toBeNull();
   });
 
-  it('keeps the detail action bar visible and marks the active state without hover', () => {
-    // 票 15：主内容区四项操作是常驻可见的，当前状态不能只靠 hover 表达。
-    const actions = ruleBody(filesPanelCss, '.adl-plugin-detail__actions');
-    expect(actions).toContain('display: flex');
-    const active = ruleBody(filesPanelCss, '.adl-plugin-detail__actions .adl-btn.is-active');
-    expect(active).toContain('box-shadow');
+  it('keeps the lifecycle controls visible and marks the active state without hover', () => {
+    // 主内容区的三态切换常驻在状态条上，当前状态不靠 hover 表达：
+    // 分段容器给底，当前按钮用 `is-active` + 描边强调。
+    const segmented = exactRuleBody(filesPanelCss, '.adl-plugin-bar__segmented');
+    expect(segmented).toContain('display: inline-flex');
+    const active = exactRuleBody(filesPanelCss, '.adl-plugin-bar__segmented .adl-btn.is-active');
+    expect(active).toContain('border-color: var(--btn-primary-soft-border)');
   });
 });
