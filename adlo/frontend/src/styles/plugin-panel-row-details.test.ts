@@ -106,12 +106,14 @@ describe('plugin flat list row details', () => {
 
   it('swaps the nested-category count for the category-actions button on hover', () => {
     // 与段头同一套交互：静止显数字，悬停数字淡出、动作按钮出现在同一槽位。
+    // 右内距必须与段头动作同值（--space-2）：段头 `.adl-multitree-entry__actions`
+    // 用的就是它，用 --space-3 会让两者相差 4px（用户反馈位置不一致）。
     const meta = exactRuleBody(
       filesPanelCss,
       '.adl-plugin-tree__node--category > .adl-tree-node__row > .adl-filetree__meta',
     );
     expect(meta).toContain('position: absolute');
-    expect(meta).toContain('right: var(--space-3)');
+    expect(meta).toContain('right: var(--space-2)');
     expect(
       ruleBody(
         filesPanelCss,

@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { createDragGhost, type DragGhostHandle } from '@features/dnd/dragGhost';
-import { closestElement, rowZone } from '@features/dnd/rowZone';
+import { closestElement } from '@features/dnd/rowZone';
 import { useAppStore } from '@stores/slicedStore';
 import type { PluginCategoryMove } from '@stores/slices/pluginCategoryOrder';
+import {
+  categoryNodeKey,
+  isDescendant,
+  pluginNodeKey,
+  siblingKeysFor,
+} from '@stores/slices/pluginCategoryOrder';
 import { DEFAULT_PLUGIN_CATEGORY } from '@stores/slices/pluginCategorySlice';
 
 const DRAG_THRESHOLD = 4;
@@ -35,6 +41,61 @@ interface DropComputation {
   indicator: PluginTreeDndIndicator;
 }
 
+/**
+ * 顶层（分类行的 `parent === null`）插入。
+ *
+ * 顶层没有插件，顺序仍以 `pluginCategories` 数组表达；锚点下标按数组位置算。
+ * 插件没有「顶层」概念（插件必须属于某个分类），因此只有分类能走这条路径。
+ */
+function computeTopLevelInsert(
+  payload: DragPayload,
+  info: { kind: 'category' | 'plugin'; id: string },
+  after: boolean,
+  rect: DOMRect,
+  insertLine: (after: boolean) => PluginTreeDndIndicator,
+): DropComputation | null {
+  if (info.kind !== 'category') {
+    return { indicator: insertLine(after) };
+  }
+  if (payload.kind !== 'category') {
+    // 插件拖到顶层分类行上下缘 = 插到该分类内部的最前/最后。
+    const state = useAppStore.getState();
+    const moveState = {
+      pluginCategories: state.pluginCategories,
+      pluginCategoryByPlugin: state.pluginCategoryByPlugin,
+      pluginCategoryOrder: state.pluginCategoryOrder,
+      pluginIds: state.plugins.map((plugin) => plugin.id),
+    };
+    const sequence = siblingKeysFor(moveState, info.id);
+    const index = after ? sequence.length : 0;
+    return {
+      move: {
+        kind: 'plugin',
+        id: payload.id,
+        target: { kind: 'insert', categoryId: info.id, index },
+      },
+      indicator: insertLine(after),
+    };
+  }
+  const state = useAppStore.getState();
+  const siblings = state.pluginCategories.filter((category) => category.parent === null);
+  const ownIndex = siblings.findIndex((category) => category.id === info.id);
+  let index = (ownIndex < 0 ? 0 : ownIndex) + (after ? 1 : 0);
+  const movingIndex = siblings.findIndex((category) => category.id === payload.id);
+  if (movingIndex >= 0 && movingIndex < index) {
+    index -= 1;
+  }
+  void rect;
+  return {
+    move: {
+      kind: 'category',
+      id: payload.id,
+      target: { kind: 'insert', parent: null, index },
+    },
+    indicator: insertLine(after),
+  };
+}
+
 interface PluginTreeDndHandlers {
   onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
   onClickCapture: (event: ReactMouseEvent<HTMLElement>) => void;
@@ -46,18 +107,18 @@ interface PluginTreeDndResult {
 }
 
 /**
- * 分类头 / 分类行的纵向三区判定。
+ * 行内三区判定：上 / 下各 25% 为插入带，中间 50% 为放入带。
  *
- * 与 `rowZone` 的 20/60/20 相比，把中段（放入）收窄到 40%，上下插入带各占 30%：
- * 分类行只有 24–34px 高，20% 只有 5–7px，鼠标难以稳定落进去（用户反馈
- * 「拖到文件夹之间触发不了插入」）。放入整类仍由行中央那一带承担。
+ * 与文件面板 / 浏览器书签树的 `rowZone` 同一口径：**拖到两行之间**才插入，
+ * **落到行上**才放入。此前分类行用 30/40/30（插入带偏宽、行中间容易误判成插入），
+ * 插件行则整行都算插入，两处都与其它面板不一致（用户反馈）。
  */
-function categoryRowZone(clientY: number, rect: DOMRect): 'before' | 'after' | 'middle' {
+function rowZone(clientY: number, rect: DOMRect): 'before' | 'after' | 'middle' {
   const y = clientY - rect.top;
-  if (y <= rect.height * 0.3) {
+  if (y <= rect.height * 0.25) {
     return 'before';
   }
-  if (y >= rect.height * 0.7) {
+  if (y >= rect.height * 0.75) {
     return 'after';
   }
   return 'middle';
@@ -132,7 +193,16 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
 
   useEffect(() => () => cleanup(), [cleanup]);
 
-  /** 以某一行为锚点计算落点（主命中路径与「最近行」兜底共用同一套规则）。 */
+  /**
+   * 以某一行为锚点计算落点（主命中路径与「最近行」兜底共用同一套规则）。
+   *
+   * 落点语义与文件面板 / 浏览器书签树一致：
+   * - 行的**上 / 下边缘**（各 25%）→ 插到这个兄弟位置；
+   * - 行的**中间带**（50%）→ 放入（仅分类行；插件没有「放进插件」的语义）。
+   *
+   * 同级序列是「子目录 + 插件」混合的一条顺序表，所以插件行也能作为插入锚点：
+   * 把插件拖到某个子目录之上，或把子目录拖到某个插件之下，都只改顺序表。
+   */
   const computeDropOnRow = useCallback(
     (
       row: HTMLElement,
@@ -159,99 +229,82 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
       });
 
       const state = useAppStore.getState();
-      const categoryZone = categoryRowZone(clientY, rect);
-      const rowMidZone = rowZone(clientY, rect);
+      const moveState = {
+        pluginCategories: state.pluginCategories,
+        pluginCategoryByPlugin: state.pluginCategoryByPlugin,
+        pluginCategoryOrder: state.pluginCategoryOrder,
+        pluginIds: state.plugins.map((plugin) => plugin.id),
+      };
+      // 缝隙兜底时由调用方给定方向；否则按行的上下/中间三区判定。
+      const zone =
+        insertAfterHint === undefined
+          ? rowZone(clientY, rect)
+          : insertAfterHint
+            ? 'after'
+            : 'before';
 
-      // 分类行整行都参与：中间带 = 放入该分类，上下缘 = 同级插入。
-      if (info.kind === 'category') {
-        if (insertAfterHint === undefined && categoryZone === 'middle') {
+      if (zone === 'middle') {
+        // 中间带 = 放入。只有分类能作为「放入」目标（分类可嵌套分类 / 收纳插件）。
+        if (info.kind === 'category') {
           const move: PluginCategoryMove =
             payload.kind === 'plugin'
               ? { kind: 'plugin', id: payload.id, target: { kind: 'into', categoryId: info.id } }
               : { kind: 'category', id: payload.id, target: { kind: 'into', categoryId: info.id } };
           return { move, indicator: indicatorFor('into') };
         }
-        const after = insertAfterHint ?? categoryZone === 'after';
-        const parent = state.pluginCategories.find((c) => c.id === info.id)?.parent ?? null;
-        const siblings = state.pluginCategories.filter((c) => c.parent === parent);
-        let index = siblings.findIndex((c) => c.id === info.id) + (after ? 1 : 0) || 0;
-        if (siblings.length === 0) {
-          index = 0;
-        }
-        const movingIndex = siblings.findIndex((c) => c.id === payload.id);
-        if (movingIndex >= 0 && movingIndex < index) {
-          index -= 1;
-        }
-        if (payload.kind === 'category') {
-          return {
-            move: {
-              kind: 'category',
-              id: payload.id,
-              target: { kind: 'insert', parent, index },
-            },
-            indicator: insertLine(after),
-          };
-        }
-        // 插件拖到分类行上下缘：插到该分类（作为归属）的顺序首/尾。
-        const order = state.pluginCategoryOrder[info.id] ?? [];
-        const insertAt = after ? order.length : 0;
-        return {
-          move: {
-            kind: 'plugin',
-            id: payload.id,
-            target: { kind: 'insert', categoryId: info.id, index: insertAt },
-          },
-          indicator: insertLine(after),
-        };
+        // 插件行中部：没有「放进插件」这种语义。
+        return { indicator: indicatorFor('invalid') };
       }
 
-      // 插件行：只支持前后插入（同分类内重排）。
-      //
-      // 拖**目录**到插件行也是合法操作：同级顺序里子目录排在插件之前，用户把目录
-      // 拖到插件的上缘/下缘，表达的是「插到这个兄弟位置」。此前这里直接判 invalid，
-      // 于是「把目录插到插件与其它目录之间」做不成（用户反馈）。
-      const targetCategoryId = state.pluginCategoryByPlugin[info.id] ?? DEFAULT_PLUGIN_CATEGORY;
-      const after = insertAfterHint ?? rowMidZone === 'after';
+      const after = zone === 'after';
+
+      // 锚点所在的「同级序列」及其父级：分类行的父级是它的 parent，插件行的父级是
+      // 它当前归属的分类。两者都指向同一条混合顺序表。
+      const anchorKey =
+        info.kind === 'category' ? categoryNodeKey(info.id) : pluginNodeKey(info.id);
+      const parentCategoryId =
+        info.kind === 'category'
+          ? (state.pluginCategories.find((c) => c.id === info.id)?.parent ?? null)
+          : (state.pluginCategoryByPlugin[info.id] ?? DEFAULT_PLUGIN_CATEGORY);
+      if (parentCategoryId === null) {
+        // 顶层没有插件，只有分类：顶层顺序仍以 pluginCategories 数组表达。
+        return computeTopLevelInsert(payload, info, after, rect, insertLine);
+      }
+
+      const sequence = siblingKeysFor(moveState, parentCategoryId);
+      const movingKey =
+        payload.kind === 'category' ? categoryNodeKey(payload.id) : pluginNodeKey(payload.id);
+      const anchorIndex = sequence.indexOf(anchorKey);
+      let index = anchorIndex < 0 ? sequence.length : anchorIndex + (after ? 1 : 0);
+      // `reinsert` 在「移除后」的列表上下标：被拖项原本在前面时要前移一位。
+      const movingIndex = sequence.indexOf(movingKey);
+      if (movingIndex >= 0 && movingIndex < index) {
+        index -= 1;
+      }
 
       if (payload.kind === 'category') {
-        // 目录没有「放进插件」的语义：缝隙兜底（insertAfterHint 已给）时按最近行插，
-        // 直接命中插件行中部则无效。
-        if (insertAfterHint === undefined && rowMidZone === 'middle') {
+        // 拖进自己的后代是非法的（会形成环）。
+        if (
+          info.kind === 'category' &&
+          (info.id === payload.id || isDescendant(state.pluginCategories, info.id, payload.id))
+        ) {
           return { indicator: indicatorFor('invalid') };
-        }
-        const parent =
-          state.pluginCategories.find((c) => c.id === targetCategoryId)?.parent ?? null;
-        const siblings = state.pluginCategories.filter((c) => c.parent === parent);
-        const anchorIndex = siblings.findIndex((c) => c.id === targetCategoryId);
-        let index = anchorIndex < 0 ? siblings.length : anchorIndex + (after ? 1 : 0);
-        const movingIndex = siblings.findIndex((c) => c.id === payload.id);
-        if (movingIndex >= 0 && movingIndex < index) {
-          index -= 1;
         }
         return {
           move: {
             kind: 'category',
             id: payload.id,
-            target: { kind: 'insert', parent, index },
+            target: { kind: 'insert', parent: parentCategoryId, index },
           },
           indicator: insertLine(after),
         };
       }
 
-      // 插件 → 插件：`reinsert` 在「移除后」的列表上下标，因此索引按去重后坐标
-      // 计算：目标在被拖拽项之后且同属时，前移一位。
-      const order = state.pluginCategoryOrder[targetCategoryId] ?? [];
-      const ownIndex = order.indexOf(info.id);
-      let index = (ownIndex < 0 ? 0 : ownIndex) + (after ? 1 : 0);
-      const movingOwnIndex = order.indexOf(payload.id);
-      if (movingOwnIndex >= 0 && movingOwnIndex < index) {
-        index -= 1;
-      }
       return {
         move: {
           kind: 'plugin',
           id: payload.id,
-          target: { kind: 'insert', categoryId: targetCategoryId, index },
+          target: { kind: 'insert', categoryId: parentCategoryId, index },
         },
         indicator: insertLine(after),
       };

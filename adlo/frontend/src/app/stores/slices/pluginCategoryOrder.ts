@@ -5,25 +5,58 @@ import { DEFAULT_PLUGIN_CATEGORY } from './pluginCategorySlice';
  * 插件目录树的重排模型（票 11）。
  *
  * 分类与插件仍由 `pluginCategories` / `pluginCategoryByPlugin` 持有；这里只做
- * 「分类排序 / 插件归属 / 分类内插件顺序」的纯函数变换与合法性校验，供 UI 拖拽
- * 与未来的智能体 mutation 共用。
+ * 「同级顺序 / 插件归属」的纯函数变换与合法性校验，供 UI 拖拽与未来的智能体
+ * mutation 共用。
+ *
+ * **同级顺序是混合的**：一个分类的子孙里既有子目录也有插件，两者共用同一条
+ * 顺序表（`pluginCategoryOrder[categoryId]`，元素是节点键 `category:<id>` /
+ * `plugin:<id>`）。这样一次「插入」拖拽才能把插件放到子目录之上，也能把子目录
+ * 放到插件之间——与文件面板 / 浏览器书签树的同级拖拽一致。
+ *
+ * 没有顺序表时按默认顺序渲染：**子目录在前、插件在后**（与文件面板后端
+ * `kind.cmp` 的目录优先一致）。用户拖过一次之后，顺序表即成为该级的渲染依据。
  */
+
+/** 节点键前缀：分类。 */
+export const CATEGORY_NODE_KEY_PREFIX = 'category:';
+/** 节点键前缀：插件。 */
+export const PLUGIN_NODE_KEY_PREFIX = 'plugin:';
+
+export function categoryNodeKey(categoryId: string): string {
+  return `${CATEGORY_NODE_KEY_PREFIX}${categoryId}`;
+}
+
+export function pluginNodeKey(pluginId: string): string {
+  return `${PLUGIN_NODE_KEY_PREFIX}${pluginId}`;
+}
+
+export function parseSiblingKey(key: string): { kind: 'category' | 'plugin'; id: string } | null {
+  if (key.startsWith(CATEGORY_NODE_KEY_PREFIX)) {
+    return { kind: 'category', id: key.slice(CATEGORY_NODE_KEY_PREFIX.length) };
+  }
+  if (key.startsWith(PLUGIN_NODE_KEY_PREFIX)) {
+    return { kind: 'plugin', id: key.slice(PLUGIN_NODE_KEY_PREFIX.length) };
+  }
+  return null;
+}
 
 export type PluginCategoryMove =
   | {
-      /** 插件：拖入某分类（改归属）或在分类内插入/改顺序。 */
+      /** 插件：拖入某分类（改归属）或在某分类的同级序列里插入。 */
       kind: 'plugin';
       id: string;
       target:
         | { kind: 'into'; categoryId: string }
+        /** `index` 是该分类同级混合序列（子目录 + 插件）里的目标位置。 */
         | { kind: 'insert'; categoryId: string; index: number };
     }
   | {
-      /** 分类：嵌套到另一分类、移动到顶层某位置，或拖回顶层空白处。 */
+      /** 分类：嵌套到另一分类、移动到某级序列里，或拖回顶层。 */
       kind: 'category';
       id: string;
       target:
         | { kind: 'into'; categoryId: string }
+        /** `index` 是 `parent` 同级混合序列里的目标位置。 */
         | { kind: 'insert'; parent: string | null; index: number }
         | { kind: 'new-root'; index?: number };
     };
@@ -76,10 +109,6 @@ export function isDescendant(
   return false;
 }
 
-function contains(list: string[], value: string): boolean {
-  return list.includes(value);
-}
-
 /**
  * 把「某种前顺序 + 新位置」表述为「去掉 id 后在某下标插入」。下标按去重后的列表计算。
  * 找不到 id 时按末尾插入处理。
@@ -89,6 +118,54 @@ function reinsert(list: string[], id: string, index: number): string[] {
   const clamped = Math.max(0, Math.min(index, without.length));
   without.splice(clamped, 0, id);
   return without;
+}
+
+function pluginParentOf(state: PluginCategoryMoveState, pluginId: string): string {
+  const assigned = state.pluginCategoryByPlugin[pluginId] ?? DEFAULT_PLUGIN_CATEGORY;
+  return effectiveCategories(state.pluginCategories).some((c) => c.id === assigned)
+    ? assigned
+    : DEFAULT_PLUGIN_CATEGORY;
+}
+
+/** 某分类下「没有用户自定义顺序时」的同级序列：子目录在前、插件在后。 */
+function defaultSiblingKeys(state: PluginCategoryMoveState, categoryId: string): string[] {
+  const directories = state.pluginCategories
+    .filter((category) => category.parent === categoryId)
+    .map((category) => categoryNodeKey(category.id));
+  const plugins = state.pluginIds
+    .filter((pluginId) => pluginParentOf(state, pluginId) === categoryId)
+    .map((pluginId) => pluginNodeKey(pluginId));
+  return [...directories, ...plugins];
+}
+
+/**
+ * 某分类当前生效的同级序列。
+ *
+ * 存过顺序表就以它为准，但会剔除**已经失效**的键（分类被删 / 插件换了归属），
+ * 并把新增成员按默认顺序追加在末尾——避免顺序表陈旧导致节点凭空消失。
+ */
+export function siblingKeysFor(state: PluginCategoryMoveState, categoryId: string): string[] {
+  const fallback = defaultSiblingKeys(state, categoryId);
+  const stored = state.pluginCategoryOrder[categoryId];
+  if (!stored || stored.length === 0) {
+    return fallback;
+  }
+  const valid = new Set(fallback);
+  const kept = stored.filter((key) => valid.has(key));
+  const seen = new Set(kept);
+  return [...kept, ...fallback.filter((key) => !seen.has(key))];
+}
+
+/** 从所有分类的同级序列里移除某个节点键。 */
+function withoutKeyEverywhere(
+  order: Record<string, string[]>,
+  key: string,
+): Record<string, string[]> {
+  const next: Record<string, string[]> = {};
+  for (const [categoryId, list] of Object.entries(order)) {
+    next[categoryId] = list.filter((entry) => entry !== key);
+  }
+  return next;
 }
 
 /** 校验一次移动是否合法；不合法给出稳定错误码。 */
@@ -137,11 +214,11 @@ export function validatePluginCategoryMove(
 /**
  * 应用一次移动，返回新状态；不合法时返回错误码（不改动原状态）。
  *
- * - 插件 into：改归属，并把该插件追加到目标分类顺序末尾。
- * - 插件 insert：改归属并按 index 在目标分类顺序中插入。
- * - 分类 into：把分类的 parent 改为目标分类（成为嵌套子目录）。
- * - 分类 insert：在指定 parent 下按 index 重排；`parent=null` 为顶层。
- * - 分类 new-root：拖回顶层空白处，按 index 放到顶层顺序。
+ * - 插件 into：改归属，并把该插件追加到目标分类同级序列末尾。
+ * - 插件 insert：改归属并按 `index` 在该分类同级序列中插入。
+ * - 分类 into：把分类的 parent 改为目标分类（成为嵌套子目录），追加在末尾。
+ * - 分类 insert：在 `parent` 同级序列中按 `index` 重排；`parent=null` 为顶层。
+ * - 分类 new-root：拖回顶层，按 `index` 放到顶层顺序。
  */
 export function applyPluginCategoryMove(
   state: PluginCategoryMoveState,
@@ -154,17 +231,12 @@ export function applyPluginCategoryMove(
 
   if (move.kind === 'plugin') {
     const categoryId = move.target.categoryId;
-    const nextOrder: Record<string, string[]> = { ...state.pluginCategoryOrder };
-    // 从原分类顺序里摘除，再按目标位置插入。
-    for (const [key, list] of Object.entries(nextOrder)) {
-      if (contains(list, move.id)) {
-        nextOrder[key] = list.filter((entry) => entry !== move.id);
-      }
-    }
-    const targetList = nextOrder[categoryId] ?? [];
+    const key = pluginNodeKey(move.id);
+    // 先按「移动前」的同级序列算出落点（此时目标分类可能还没有顺序表）。
+    const targetList = siblingKeysFor(state, categoryId);
     const index = move.target.kind === 'into' ? targetList.length : move.target.index;
-    nextOrder[categoryId] = reinsert(targetList, move.id, index);
-
+    const nextOrder = withoutKeyEverywhere(state.pluginCategoryOrder, key);
+    nextOrder[categoryId] = reinsert(targetList, key, index);
     return {
       ok: true,
       state: {
@@ -186,29 +258,50 @@ export function applyPluginCategoryMove(
   if (!moved) {
     return { ok: false, error: 'category-not-found' };
   }
-  const withParent: PluginCategory = { ...moved, parent: nextParent };
-  const rest = state.pluginCategories.filter((category) => category.id !== move.id);
+  const key = categoryNodeKey(move.id);
 
-  // 目标 parent 下的兄弟顺序（不含被移动项）。
-  const siblingIds = rest
-    .filter((category) => category.parent === nextParent)
-    .map((category) => category.id);
-  const index =
-    move.target.kind === 'insert'
-      ? move.target.index
-      : move.target.kind === 'new-root'
-        ? (move.target.index ?? siblingIds.length)
-        : siblingIds.length;
-  const orderedSiblings = reinsert(siblingIds, move.id, index);
+  // 顶层没有插件，顺序仍以 `pluginCategories` 数组为准；嵌套层用同级序列。
+  if (nextParent === null) {
+    const withParent: PluginCategory = { ...moved, parent: null };
+    const rest = state.pluginCategories.filter((category) => category.id !== move.id);
+    const siblingIds = rest
+      .filter((category) => category.parent === null)
+      .map((category) => category.id);
+    const index =
+      move.target.kind === 'insert'
+        ? move.target.index
+        : move.target.kind === 'new-root'
+          ? (move.target.index ?? siblingIds.length)
+          : siblingIds.length;
+    const orderedSiblings = reinsert(siblingIds, move.id, index);
+    const byId = new Map<string, PluginCategory>(rest.map((category) => [category.id, category]));
+    byId.set(move.id, withParent);
+    const siblingSet = new Set(orderedSiblings);
+    const others = rest.filter((category) => !siblingSet.has(category.id));
+    const orderedGroup = orderedSiblings.map((id) => byId.get(id) as PluginCategory);
+    return {
+      ok: true,
+      state: {
+        ...state,
+        pluginCategories: [...others, ...orderedGroup],
+        // 离开原来的父级后，同级序列里也不能留着它。
+        pluginCategoryOrder: withoutKeyEverywhere(state.pluginCategoryOrder, key),
+      },
+    };
+  }
 
-  // 回写：目标 parent 的成员按 orderedSiblings 顺序放置，其余分类保持原相对顺序。
-  const byId = new Map<string, PluginCategory>(rest.map((category) => [category.id, category]));
-  byId.set(move.id, withParent);
-  const siblingSet = new Set(orderedSiblings);
-  const others = rest.filter((category) => !siblingSet.has(category.id));
-  const orderedGroup = orderedSiblings.map((id) => byId.get(id) as PluginCategory);
+  const nextOrder = withoutKeyEverywhere(state.pluginCategoryOrder, key);
+  const targetList = siblingKeysFor(state, nextParent);
+  const index = move.target.kind === 'insert' ? move.target.index : targetList.length;
+  nextOrder[nextParent] = reinsert(targetList, key, index);
   return {
     ok: true,
-    state: { ...state, pluginCategories: [...others, ...orderedGroup] },
+    state: {
+      ...state,
+      pluginCategories: state.pluginCategories.map((category) =>
+        category.id === move.id ? { ...category, parent: nextParent } : category,
+      ),
+      pluginCategoryOrder: nextOrder,
+    },
   };
 }

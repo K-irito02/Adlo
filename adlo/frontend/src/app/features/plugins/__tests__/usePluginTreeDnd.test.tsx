@@ -182,8 +182,9 @@ describe('usePluginTreeDnd', () => {
     expect(move.mock.calls[0][0].target.kind).not.toBe('into');
   });
 
-  it('prefers insert over into at the outer 30% of a category row', () => {
-    // 20% 的插入带在 24–34px 高的分类行上只有 5–7px，鼠标很难命中（用户反馈）。
+  it('treats the middle of a row as "into" and only the edges as insert', () => {
+    // 用户要求与文件面板 / 浏览器面板同一触发点：拖到行上=放入，拖到行与行之间=插入。
+    // 行高 40px：y=20 落在中间 50%（10..30）→ 放入。
     const move = vi.fn().mockReturnValue(null);
     seedStore(move);
 
@@ -193,7 +194,27 @@ describe('usePluginTreeDnd', () => {
     const target = screen.getByTestId('cat-tools');
     setRect(target, 40);
 
-    // 40px 行高：y=8 落在上 30%（≤12）→ 插入而不是放入。
+    moveTo(source, target, 20);
+    dropAt(target, 20);
+
+    expect(move).toHaveBeenCalledWith({
+      kind: 'category',
+      id: 'misc',
+      target: { kind: 'into', categoryId: 'tools' },
+    });
+  });
+
+  it('inserts when the pointer is at the top edge of a category row', () => {
+    const move = vi.fn().mockReturnValue(null);
+    seedStore(move);
+
+    render(<Harness />);
+    const source = screen.getByTestId('cat-misc');
+    setRect(source);
+    const target = screen.getByTestId('cat-tools');
+    setRect(target, 40);
+
+    // 40px 行高：y=8 落在上 25%（≤10）→ 插入而不是放入。
     moveTo(source, target, 8);
     dropAt(target, 8);
 
@@ -202,6 +223,22 @@ describe('usePluginTreeDnd', () => {
       id: 'misc',
       target: { kind: 'insert', parent: null, index: 0 },
     });
+  });
+
+  it('rejects a drop on the middle of a plugin row (no "into plugin" semantics)', () => {
+    const move = vi.fn().mockReturnValue(null);
+    seedStore(move);
+
+    render(<Harness />);
+    const source = screen.getByTestId('cat-misc');
+    setRect(source);
+    const target = screen.getByTestId('plugin-a');
+    setRect(target, 40);
+
+    moveTo(source, target, 20);
+    dropAt(target, 20);
+
+    expect(move).not.toHaveBeenCalled();
   });
 
   it('promotes a nested category back to the top when dropped outside any row', () => {

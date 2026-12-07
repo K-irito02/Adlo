@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { PluginCategory } from '../pluginCategorySlice';
 import {
   applyPluginCategoryMove,
+  categoryNodeKey,
   isDescendant,
+  pluginNodeKey,
+  siblingKeysFor,
   type PluginCategoryMoveState,
 } from '../pluginCategoryOrder';
 
@@ -16,7 +19,11 @@ function state(overrides: Partial<PluginCategoryMoveState> = {}): PluginCategory
   return {
     pluginCategories: categories,
     pluginCategoryByPlugin: { a: 'default', b: 'tools', c: 'tools' },
-    pluginCategoryOrder: { default: ['a'], tools: ['b', 'c'] },
+    // 同级序列是混合的（子目录 + 插件），键带 `category:` / `plugin:` 前缀。
+    pluginCategoryOrder: {
+      default: [pluginNodeKey('a')],
+      tools: [categoryNodeKey('sub'), pluginNodeKey('b'), pluginNodeKey('c')],
+    },
     pluginIds: ['a', 'b', 'c'],
     ...overrides,
   };
@@ -43,7 +50,13 @@ describe('applyPluginCategoryMove — plugin', () => {
       return;
     }
     expect(result.state.pluginCategoryByPlugin.a).toBe('tools');
-    expect(result.state.pluginCategoryOrder.tools).toEqual(['b', 'c', 'a']);
+    expect(result.state.pluginCategoryOrder.tools).toEqual([
+      categoryNodeKey('sub'),
+      pluginNodeKey('b'),
+      pluginNodeKey('c'),
+      pluginNodeKey('a'),
+    ]);
+    // 离开默认分类后，其同级序列里也不再留下它。
     expect(result.state.pluginCategoryOrder.default).toEqual([]);
   });
 
@@ -58,7 +71,49 @@ describe('applyPluginCategoryMove — plugin', () => {
     if (!result.ok) {
       return;
     }
-    expect(result.state.pluginCategoryOrder.tools).toEqual(['c', 'b']);
+    // index 是混合序列里的下标：插到最前 → 排在子目录之前。
+    expect(result.state.pluginCategoryOrder.tools).toEqual([
+      pluginNodeKey('c'),
+      categoryNodeKey('sub'),
+      pluginNodeKey('b'),
+    ]);
+  });
+
+  it('lets a plugin be inserted above a sibling subfolder', () => {
+    // 用户要求：默认子目录在前，但拖拽插入必须能改变它（与文件面板一致）。
+    const result = applyPluginCategoryMove(state(), {
+      kind: 'plugin',
+      id: 'b',
+      target: { kind: 'insert', categoryId: 'tools', index: 0 },
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.state.pluginCategoryOrder.tools).toEqual([
+      pluginNodeKey('b'),
+      categoryNodeKey('sub'),
+      pluginNodeKey('c'),
+    ]);
+  });
+
+  it('lets a subfolder be inserted between two plugins', () => {
+    const result = applyPluginCategoryMove(state(), {
+      kind: 'category',
+      id: 'sub',
+      target: { kind: 'insert', parent: 'tools', index: 1 },
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.state.pluginCategoryOrder.tools).toEqual([
+      pluginNodeKey('b'),
+      categoryNodeKey('sub'),
+      pluginNodeKey('c'),
+    ]);
   });
 
   it('rejects a missing plugin or target category', () => {
@@ -145,17 +200,56 @@ describe('applyPluginCategoryMove — category', () => {
   });
 
   it('moves a plugin down within a category without shifting extras', () => {
-    // [b, c]：把 b 插到 c 之后（index=1，删除后坐标）。
+    // [sub, b, c]：把 b 插到 c 之后。
     const result = applyPluginCategoryMove(state(), {
       kind: 'plugin',
       id: 'b',
-      target: { kind: 'insert', categoryId: 'tools', index: 1 },
+      target: { kind: 'insert', categoryId: 'tools', index: 2 },
     });
     expect(result.ok).toBe(true);
     if (!result.ok) {
       return;
     }
-    expect(result.state.pluginCategoryOrder.tools).toEqual(['c', 'b']);
+    expect(result.state.pluginCategoryOrder.tools).toEqual([
+      categoryNodeKey('sub'),
+      pluginNodeKey('c'),
+      pluginNodeKey('b'),
+    ]);
+  });
+
+  it('appends newly discovered siblings after the stored order', () => {
+    // 存过顺序但后来新增了成员：已有顺序不动，新成员按默认顺序追加在末尾。
+    const custom = state({
+      pluginCategoryOrder: { tools: [pluginNodeKey('c')] },
+    });
+    expect(siblingKeysFor(custom, 'tools')).toEqual([
+      pluginNodeKey('c'),
+      categoryNodeKey('sub'),
+      pluginNodeKey('b'),
+    ]);
+  });
+
+  it('drops stale keys from a stored sibling order', () => {
+    // 分类被删 / 插件换了归属后，顺序表里的死键不能再渲染出来。
+    const stale = state({
+      pluginCategoryOrder: {
+        tools: [categoryNodeKey('gone'), pluginNodeKey('ghost'), pluginNodeKey('b')],
+      },
+    });
+    expect(siblingKeysFor(stale, 'tools')).toEqual([
+      pluginNodeKey('b'),
+      categoryNodeKey('sub'),
+      pluginNodeKey('c'),
+    ]);
+  });
+
+  it('defaults to subfolders before plugins when no order is stored', () => {
+    const bare = state({ pluginCategoryOrder: {} });
+    expect(siblingKeysFor(bare, 'tools')).toEqual([
+      categoryNodeKey('sub'),
+      pluginNodeKey('b'),
+      pluginNodeKey('c'),
+    ]);
   });
 
   it('does not mutate the input state on an invalid move', () => {

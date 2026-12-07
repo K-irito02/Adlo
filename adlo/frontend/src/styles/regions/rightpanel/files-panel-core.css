@@ -483,11 +483,15 @@
 /* 嵌套目录行：计数常驻在右，悬停时让位给「分类操作」。
  *
  * 行内的动作挂在 `.adl-filetree__meta` 里、且在计数**之前**（DOM 顺序），
- * 不脱流就会把按钮排在数字左边（用户反馈）。这里把它绝对定位到与段头动作
- * 相同的位置（右侧同内距），悬停时计数淡出，两者在同一槽位互换。 */
+ * 不脱流就会把按钮排在数字左边（用户反馈）。这里把它绝对定位，悬停时计数淡出，
+ * 两者在同一槽位互换。
+ *
+ * 右内距取 `--space-2`（不是行所用的 `--space-3`）：段头的动作规则
+ * （`.adl-multitree-entry__actions`）用的是 `right: --space-2`，实测顶层按钮右缘
+ * 比嵌套按钮短 4px（用户反馈两者位置不一致）。这里跟段头同一个内距。 */
 .adl-plugin-tree__node--category > .adl-tree-node__row > .adl-filetree__meta {
   position: absolute;
-  right: var(--space-3);
+  right: var(--space-2);
   top: 50%;
   transform: translateY(-50%);
   z-index: 2;

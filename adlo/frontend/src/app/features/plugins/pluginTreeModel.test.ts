@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PluginSummary } from '@shared/ipc/plugin';
+import { categoryNodeKey, pluginNodeKey } from '@stores/slices/pluginCategoryOrder';
 import { buildPluginTree, collectCategoryPaths } from './pluginTreeModel';
 
 function plugin(overrides: Partial<PluginSummary> = {}): PluginSummary {
@@ -121,9 +122,23 @@ describe('buildPluginTree', () => {
   it('orders plugins inside a category by the explicit order list', () => {
     const tree = build({
       plugins: [plugin({ id: 'a', name: 'A' }), plugin({ id: 'b', name: 'B' })],
-      categoryOrder: { default: ['b', 'a'] },
+      // 同级序列用带前缀的节点键（与拖拽写入的顺序表同一形态）。
+      categoryOrder: { default: [pluginNodeKey('b'), pluginNodeKey('a')] },
     });
     expect(tree[0].children.map((node) => node.name)).toEqual(['B', 'A']);
+  });
+
+  it('honours a stored order that puts a plugin above a sibling subfolder', () => {
+    // 默认是子目录在前，但一次拖拽插入可以把这个顺序反过来（与文件面板一致）。
+    const tree = build({
+      categories: [{ id: 'child', name: '子目录', parent: 'default' }],
+      plugins: [plugin({ id: 'p1', name: '插件一' })],
+      categoryOrder: {
+        default: [pluginNodeKey('p1'), categoryNodeKey('child')],
+      },
+    });
+    const defaultNode = tree.find((node) => node.categoryId === 'default')!;
+    expect(defaultNode.children.map((node) => node.nodeType)).toEqual(['plugin', 'category']);
   });
 
   it('carries plugin status and version for the row badge', () => {
