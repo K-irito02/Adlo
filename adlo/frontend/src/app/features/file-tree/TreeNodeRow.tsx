@@ -109,8 +109,11 @@ export const TreeNodeRow = React.memo(function TreeNodeRow({
             type="button"
             className={`adl-tree-node__toggle${toggleClassName ? ` ${toggleClassName}` : ''}`}
             onClick={onToggle}
-            aria-label={isExpanded ? collapseLabel : expandLabel}
+            // 名称恒定（状态交给 `aria-expanded`）：名称随状态变会让读屏播报
+            // 「折叠分类，已展开」这类自相矛盾组合。视觉提示走 `title`。
+            aria-label={expandLabel}
             aria-expanded={isExpanded ? 'true' : 'false'}
+            title={isExpanded ? collapseLabel : expandLabel}
           >
             {isExpanded ? (
               <IconChevronDown size={12} decorative />

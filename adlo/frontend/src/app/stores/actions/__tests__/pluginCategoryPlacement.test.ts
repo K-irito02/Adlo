@@ -83,12 +83,14 @@ describe('plugin category placement (ticket 14)', () => {
   });
 
   it('forces a top-level category when the explicit parent is null', () => {
-    // 列表模式看不到分类树：本用例覆盖「显式 null → 顶层」，且不改写目录模式的选中指示。
+    // 列表模式看不到分类树：本用例覆盖「显式 null → 顶层」。
+    // 建完会主动选中新分类（既有行为），因此这里不声称「不改写选中」。
     const store = makeStore([{ id: 'tools', name: '工具', parent: null }]);
     store.getState().selectPluginCategory('tools');
 
     const category = store.getState().addPluginCategory('顶层', null);
     expect(category.parent).toBeNull();
+    expect(store.getState().selectedPluginCategoryId).toBe(category.id);
   });
 
   it('falls back to top level when the explicit parent no longer exists', () => {

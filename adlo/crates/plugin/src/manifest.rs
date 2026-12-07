@@ -354,6 +354,15 @@ mod tests {
     }
 
     #[test]
+    fn rejects_the_removed_domain_field() {
+        // 反向锁：`domain` 是已删除的字段。若有人把它加回清单契约（或改成可忽略），
+        // 这条会变红——否则「删域」只是删了代码，清单仍能带着它通过校验。
+        let json = manifest_text(r#"{ "id": "panel.ui" }"#, r#", "domain": "tools""#);
+        let error = Manifest::parse(&json).expect_err("已删除的 domain 字段必须被拒绝");
+        assert!(format!("{error}").contains("JSON"), "{error}");
+    }
+
+    #[test]
     fn rejects_unknown_capability() {
         let json = manifest_text(r#"{ "id": "panel.experimental" }"#, "");
         let error = Manifest::parse(&json).expect_err("未知能力必须被拒绝");

@@ -1,5 +1,6 @@
 import type { PluginCategory } from './pluginCategorySlice';
 import { DEFAULT_PLUGIN_CATEGORY } from './pluginCategorySlice';
+import { CATEGORY_NODE_KEY_PREFIX, PLUGIN_NODE_KEY_PREFIX } from './pluginCategoryOrder';
 
 /**
  * 删除分类的级联模型（票 16）。
@@ -18,7 +19,7 @@ export interface PluginCategoryDeleteState {
   pluginCategories: PluginCategory[];
   /** 插件 → 分类归属；缺省视为默认分类。 */
   pluginCategoryByPlugin: Record<string, string>;
-  /** 分类内插件顺序（键 = 分类 id）。 */
+  /** 同级顺序（键 = 分类 id，值 = `category:<id>` / `plugin:<id>` 混合节点键序列）。 */
   pluginCategoryOrder: Record<string, string[]>;
 }
 
@@ -81,12 +82,28 @@ export function deletePluginCategory(
     }
   }
 
-  // 顺序：这些分类的顺序表一并丢弃，插件本身仍在登记表里。
+  // 顺序：这些分类的顺序表一并丢弃；父级序列里指向被删分类的兄弟键也要摘掉。
+  //
+  // 序列元素是混合节点键（`category:<id>` / `plugin:<id>`）。只按裸 id 过滤
+  // （`removed.has(entry)`）匹配不到 `category:<id>`，被删分类会在父级表里
+  // 留下长期死键——渲染靠 `siblingKeysFor` 的失效剔除遮住，但落盘数据会累积。
+  const removedCategoryKeys = new Set(
+    removedCategoryIds.map((id) => `${CATEGORY_NODE_KEY_PREFIX}${id}`),
+  );
+  // 被删分类里的插件会回到默认分类，它们原本挂在被删分类下的顺序条目也应移除。
+  const removedPluginKeys = new Set(
+    Object.entries(state.pluginCategoryByPlugin)
+      .filter(([, assigned]) => removed.has(assigned))
+      .map(([pluginId]) => `${PLUGIN_NODE_KEY_PREFIX}${pluginId}`),
+  );
   const pluginCategoryOrder: Record<string, string[]> = {};
   for (const [key, list] of Object.entries(state.pluginCategoryOrder)) {
-    if (!removed.has(key)) {
-      pluginCategoryOrder[key] = list.filter((entry) => !removed.has(entry));
+    if (removed.has(key)) {
+      continue;
     }
+    pluginCategoryOrder[key] = list.filter(
+      (entry) => !removedCategoryKeys.has(entry) && !removedPluginKeys.has(entry),
+    );
   }
 
   return {

@@ -52,7 +52,8 @@ export interface FileTreeProps<T extends FileTreeRenderableNode> {
   /**
    * 目录行被激活（点击行本体）时回调，先于 `onToggle`。
    *
-   * 插件目录树用它把「点击分类」当作选中分类（chevron 才负责展开/折叠），
+   * 插件目录树用它把「点击分类」当作选中分类。注意：点击目录行本体**仍会**切换
+   * 展开（`fileTree.tsx` 的 `handleActivate` 先调本回调再调 `onToggle`），
    * 与改造前的分类头语义一致；其它树不传即无行为。
    */
   onActivateDirectory?: (path: string) => void;

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark" data-variant="a">
+<html lang="zh-CN" data-theme="dark" data-variant="c">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -1285,7 +1285,8 @@
         toggle.setAttribute('aria-expanded', String(open));
       });
 
-      apply(params.get('variant') || 'a', false);
+      // 默认 C「档案式」：A / B 在定稿时被否，保留仅作对照。
+      apply(params.get('variant') || 'c', false);
     </script>
   </body>
 </html>

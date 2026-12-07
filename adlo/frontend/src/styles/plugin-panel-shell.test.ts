@@ -55,7 +55,9 @@ describe('plugin panel shell contract', () => {
 
   it('keeps the section header on the shared workspace-header contract', () => {
     // 顶层分类改由 SectionHeader + `.adl-multitree-entry__header` 渲染：
-    // 吸顶、不透明底、悬停让位计数都由文件面板那份规则提供，插件面板不得自建。
+    // 段头结构、内距与「悬停让位计数」复用文件面板那份规则，插件面板不得自建。
+    // （吸顶与不透明底只在文件 / 变更树的 `--sticky-headers` 变体下生效，
+    // 插件目录树用 `CustomScrollArea`、不启用吸顶。）
     expect(ruleBody(filesPanelCss, '.adl-plugin-tree__head')).toBeNull();
     // 悬停让位：插件分类的行内动作与文件面板「悬停工作区名隐藏计数」同一条链。
     const hover = ruleBody(

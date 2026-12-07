@@ -22,7 +22,7 @@ export interface PluginTreeNode extends FileTreeRenderableNode {
   categoryId?: string;
   /** 插件节点：插件 id。 */
   pluginId?: string;
-  /** 分类节点：该分类下的直接插件数（与吸顶头右侧计数一致）。 */
+  /** 分类节点：该分类下的直接插件数（与段头右侧计数一致）。 */
   pluginCount?: number;
   /** 插件节点：用于行内状态点与徽标。 */
   status?: PluginSummary['status'];
@@ -46,11 +46,11 @@ export const PLUGIN_NODE_PREFIX = 'plugin:';
 /**
  * 分类 + 插件 → `FileTree` 可渲染的节点树。
  *
- * 语义与改造前的 `PluginCategoryTree` 完全一致（逐条沿用，避免行为漂移）：
+ * 语义基线如下，其中标注为本轮差异的两处相对改造前的 `PluginCategoryTree` 有意改动：
  * - 默认分类固定存在且排在最前，承接未归属与归属悬空的插件；
  * - 用户分类始终渲染——**空分类也保留**（用户刚建的空目录必须一直看得见，
- *   否则「建了又消失」；曾按「无插件且无子分类就丢弃」隐藏，见下方 keep 规则）；
- * - 分类内插件按 `categoryOrder` 排序，未列入的按登记表顺序追加在后；
+ *   否则「建了又消失」；改前按「无插件且无子分类就丢弃」隐藏）← 差异之一；
+ * - 分类内插件按 `categoryOrder` 排序，未列入的按登记表顺序追加在后 ← 差异之二；
  * - 自环 / 重复访问的分类跳过（防无限递归）；父分类不存在的孤立分类提升为顶层。
  */
 export function buildPluginTree(input: BuildPluginTreeInput): PluginTreeNode[] {
@@ -162,21 +162,6 @@ export function buildPluginTree(input: BuildPluginTreeInput): PluginTreeNode[] {
   return topCategories
     .map((category) => buildGroup(category, 0, new Set()))
     .filter((node): node is PluginTreeNode => node !== null);
-}
-
-/** 收集树中全部目录节点路径（供「全部展开 / 折叠」）。 */
-export function collectCategoryPaths(nodes: PluginTreeNode[]): string[] {
-  const paths: string[] = [];
-  const visit = (items: PluginTreeNode[]) => {
-    items.forEach((item) => {
-      if (item.kind === 'directory') {
-        paths.push(item.path);
-        visit(item.children);
-      }
-    });
-  };
-  visit(nodes);
-  return paths;
 }
 
 /** 顶层分类段：段头 = 顶层分类，段内 = 嵌套子分类 + 插件。 */

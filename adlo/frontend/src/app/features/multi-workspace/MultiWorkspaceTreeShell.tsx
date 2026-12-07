@@ -21,9 +21,9 @@ export interface MultiWorkspaceTreeShellProps {
 /**
  * 工作区多段树容器。
  *
- * 容器逻辑（吸顶类名、点击外部清选中、DnD 插槽）已下沉到 `SectionTreeShell`，
- * 三个面板共用同一份实现；本组件只保留「段 = 工作区」的语义包装，
- * 以便文件 / 变更 / 终端面板的调用方无需改动。
+ * 容器逻辑（吸顶类名、点击外部清选中、DnD 插槽）已下沉到 `SectionTreeShell`；
+ * 本组件只保留「段 = 工作区」的语义包装。当前调用方是文件面板与变更面板
+ * （终端面板走 `MultiWorkspaceContainer`，不经过本组件）。
  */
 export const MultiWorkspaceTreeShell = React.memo(function MultiWorkspaceTreeShell({
   visibleWorkspaces,

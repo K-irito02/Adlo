@@ -144,9 +144,14 @@ export function FlatEntryList<TSource>({
     [rowEntries],
   );
   // 选中项可能在第 80 行之后：窗口必须至少覆盖它，否则切到列表模式后看不到选中反馈。
-  const selectedIndex = selectedKey ? positionByKey.get(selectedKey) : undefined;
+  //
+  // 必须用它在 `entries` 里的**真实下标**（含分隔行），不能拿「行内序号」——
+  // 分组列表每组带一个分隔行，行序号 ≥ 80 时真实下标更大，按行序号截取会把
+  // 选中的行切在窗口之外。
+  const selectedEntryIndex =
+    selectedKey === null ? -1 : entries.findIndex((entry) => entry.key === selectedKey);
   const effectiveVisibleCount =
-    selectedIndex === undefined ? visibleCount : Math.max(visibleCount, selectedIndex + 1);
+    selectedEntryIndex < 0 ? visibleCount : Math.max(visibleCount, selectedEntryIndex + 1);
   const visibleEntries = useMemo(
     () => entries.slice(0, effectiveVisibleCount),
     [entries, effectiveVisibleCount],

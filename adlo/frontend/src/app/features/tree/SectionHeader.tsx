@@ -7,8 +7,6 @@ export interface SectionHeaderProps {
   /** 悬停提示，缺省用 `label`。 */
   title?: string;
   isExpanded: boolean;
-  /** 当前所在段（工作区面板的「当前工作区」语义）；插件面板用于「选中分类」。 */
-  isCurrent?: boolean;
   /** 行末常驻计数。 */
   count?: React.ReactNode;
   onToggle: () => void;
@@ -42,7 +40,6 @@ export const SectionHeader = React.memo(function SectionHeader({
   label,
   title,
   isExpanded,
-  isCurrent = false,
   count,
   onToggle,
   onSelect,
@@ -69,7 +66,7 @@ export const SectionHeader = React.memo(function SectionHeader({
 
   return (
     <div
-      className={`adl-multitree-entry__header${isCurrent ? ' is-current' : ''}`}
+      className="adl-multitree-entry__header"
       onContextMenu={onContextMenu}
       data-plugin-dnd={dataPluginDnd}
     >
@@ -78,8 +75,14 @@ export const SectionHeader = React.memo(function SectionHeader({
           type="button"
           className={`adl-multitree-entry__expand-btn${isExpanded ? ' is-expanded' : ''}`}
           onClick={onToggle}
-          aria-label={isExpanded ? collapseLabel : expandLabel}
+          /* 名称恒定 + `aria-expanded` 表达状态。
+           *
+           * 仓库约束：名称随状态变化时不得再加状态属性，两者只能取其一。
+           * 这里保留状态属性（读屏可直接播报已展开/已折叠），标签用恒定的
+           * 「展开/折叠」——两者不再同时随状态变化。 */
+          aria-label={expandLabel}
           aria-expanded={isExpanded}
+          title={isExpanded ? collapseLabel : expandLabel}
         >
           {isExpanded ? (
             <IconFolderOpen size={14} decorative />

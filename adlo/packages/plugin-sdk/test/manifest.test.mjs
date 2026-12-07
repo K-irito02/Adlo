@@ -46,6 +46,15 @@ describe("validateManifest", () => {
     assert.match(result.error.message, /未知清单字段/);
   });
 
+  it("rejects the removed `domain` field", () => {
+    // 回归：插件不再有「域」概念。若把 "domain" 加回 `KNOWN_FIELDS`，SDK 会
+    // 接受第三方清单里的该字段，而宿主 `deny_unknown_fields` 仍拒绝 —— 两端分叉。
+    const result = validateManifest({ ...valid, domain: "browser" });
+
+    assert.equal(result.ok, false);
+    assert.match(result.error.message, /未知清单字段/);
+  });
+
   it("rejects an unknown capability id", () => {
     const result = validateManifest({
       ...valid,
@@ -56,6 +65,22 @@ describe("validateManifest", () => {
     assert.equal(result.ok, false);
     assert.match(result.error.message, /未知能力/);
     assert.equal(result.error.code, "INVALID_INPUT");
+  });
+
+  it("rejects a capability id named after an Object prototype key", () => {
+    // 回归：`id in KNOWN_CAPABILITY_FIELDS` 会把 `constructor` / `toString` 当成已知能力，
+    // 随后按其取值的 `.has()` 抛 TypeError（而不是返回可读的校验错误）。
+    for (const id of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      const result = validateManifest({
+        ...valid,
+        entry: undefined,
+        capabilities: [{ id }],
+      });
+
+      assert.equal(result.ok, false, `${id} must be rejected`);
+      assert.match(result.error.message, /未知能力/);
+      assert.equal(result.error.code, "INVALID_INPUT");
+    }
   });
 
   it("rejects duplicate capabilities", () => {

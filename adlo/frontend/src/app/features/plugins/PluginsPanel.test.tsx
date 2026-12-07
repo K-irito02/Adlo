@@ -765,6 +765,37 @@ describe('PluginsPanel', () => {
       );
     });
 
+    describe('plugin surface placeholder', () => {
+      it('explains the missing panel instead of blaming the disabled state', async () => {
+        // 回归：插件同时「已禁用」且「没有声明 panelEntry」时，旧判定先看 disabled，
+        // 于是承诺「启用后显示它自己的界面」——但这类插件并没有界面可显示。
+        stubBridge([pluginFixture({ status: 'disabled', panelEntry: null })]);
+
+        renderPanel();
+        fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+        const detail = await screen.findByRole('region', { name: '插件详情' });
+        const surface = within(detail).getByRole('region', { name: '插件界面' });
+
+        expect(
+          within(surface).getByText('这个插件没有提供面板界面，信息见下方详情。'),
+        ).toBeInTheDocument();
+        expect(within(surface).queryByText('插件已禁用，启用后显示它自己的界面。')).toBeNull();
+      });
+
+      it('blames the disabled state when the plugin does declare a panel', async () => {
+        stubBridge([pluginFixture({ status: 'disabled', panelEntry: 'panel/index.html' })]);
+
+        renderPanel();
+        fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+        const detail = await screen.findByRole('region', { name: '插件详情' });
+        const surface = within(detail).getByRole('region', { name: '插件界面' });
+
+        expect(
+          within(surface).getByText('插件已禁用，启用后显示它自己的界面。'),
+        ).toBeInTheDocument();
+      });
+    });
+
     it('opens the lifecycle menu from a tree plugin row too', async () => {
       const calls = stubBridge([pluginFixture({ consented: true, status: 'enabled' })]);
       renderPanel('tree');

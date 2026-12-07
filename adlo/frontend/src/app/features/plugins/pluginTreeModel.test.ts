@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import { categoryNodeKey, pluginNodeKey } from '@stores/slices/pluginCategoryOrder';
-import { buildPluginTree, collectCategoryPaths } from './pluginTreeModel';
+import { buildPluginTree } from './pluginTreeModel';
 
 function plugin(overrides: Partial<PluginSummary> = {}): PluginSummary {
   return {
@@ -150,16 +150,5 @@ describe('buildPluginTree', () => {
       status: 'enabled',
       version: '2.3.4',
     });
-  });
-});
-
-describe('collectCategoryPaths', () => {
-  it('returns every directory path in document order', () => {
-    const tree = build({
-      categories: [{ id: 'parent', name: '父', parent: null }],
-      plugins: [plugin({ id: 'p1' })],
-      categoryByPlugin: { p1: 'parent' },
-    });
-    expect(collectCategoryPaths(tree)).toEqual(['category:default', 'category:parent']);
   });
 });

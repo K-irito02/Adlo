@@ -17,7 +17,7 @@ import { DEFAULT_PLUGIN_CATEGORY } from './pluginCategorySlice';
  * `kind.cmp` 的目录优先一致）。用户拖过一次之后，顺序表即成为该级的渲染依据。
  */
 
-/** 节点键前缀：分类。 */
+/** 节点键前缀：分类。仅本模块与删除流程拼接混合键时使用。 */
 export const CATEGORY_NODE_KEY_PREFIX = 'category:';
 /** 节点键前缀：插件。 */
 export const PLUGIN_NODE_KEY_PREFIX = 'plugin:';
@@ -28,16 +28,6 @@ export function categoryNodeKey(categoryId: string): string {
 
 export function pluginNodeKey(pluginId: string): string {
   return `${PLUGIN_NODE_KEY_PREFIX}${pluginId}`;
-}
-
-export function parseSiblingKey(key: string): { kind: 'category' | 'plugin'; id: string } | null {
-  if (key.startsWith(CATEGORY_NODE_KEY_PREFIX)) {
-    return { kind: 'category', id: key.slice(CATEGORY_NODE_KEY_PREFIX.length) };
-  }
-  if (key.startsWith(PLUGIN_NODE_KEY_PREFIX)) {
-    return { kind: 'plugin', id: key.slice(PLUGIN_NODE_KEY_PREFIX.length) };
-  }
-  return null;
 }
 
 export type PluginCategoryMove =

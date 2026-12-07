@@ -455,9 +455,9 @@
 }
 
 /* 选中分类（当前所在顶层文件夹）与文件面板「当前工作区」同款：
- * 不透明底 + 左侧 3px 指示竖线。规则真源在 file-tree-browser.css 的
- * `.adl-multitree-entry.is-current …`，此处不再重复声明——`is-current` 挂在
- * `.adl-multitree-entry` 包装上即可命中那一组规则。 */
+ * 灰底（`--bg-hover`，半透明 token）+ 左侧 3px 指示竖线。规则真源在
+ * file-tree-browser.css 的 `.adl-multitree-entry.is-current …`，此处不再重复
+ * 声明——`is-current` 挂在 `.adl-multitree-entry` 包装上即可命中那一组规则。 */
 
 /* 状态点与「更多操作」共用的 18px 行末槽：右边缘与目录行的计数对齐，
  * 悬停时两者在同一位置互换，行宽不跳动。 */
@@ -678,9 +678,13 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   flex: none;
 }
 
-/* 插件列表的 Logo：直接复用文件树的 20px 图标槽（`.adl-filetree__file-icon`），
- * 与书签 favicon 完全同构 —— 槽宽、图片尺寸、`overflow` 都来自那一份规则，
- * 插件侧不再自行声明第二套（此前 16px 自定义槽 + 100% 图片会被裁切并压到名称上）。 */
+/* 插件列表的 Logo 槽：沿用文件树图标槽的 20px 尺寸（`.adl-filetree__file-icon`
+ * 是那套尺寸的真源），但类名不同、由插件侧显式声明 —— 因为这里还要覆盖 `color`
+ * 与 `overflow: visible`（兜底图标是继承 `currentColor` 的 SVG，裁切会把圆角切掉）。
+ *
+ * 若日后调整图标槽尺寸，两处要一起改：`files-navigator.css` 的
+ * `.adl-filetree__file-icon` 与这里。图片本体 14px，比书签 favicon 的 16px 略小
+ * （插件 logo 多为满版图形，小一号视觉重量才相当）。 */
 .adl-plugin-flat .adl-plugin-list__logo {
   display: inline-flex;
   align-items: center;
@@ -693,7 +697,7 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   color: var(--text-secondary);
 }
 
-/* 插件自带 logo：等比缩放并裁成方块；加载失败时组件回落到域图标。 */
+/* 插件自带 logo：等比缩放并裁成方块；加载失败时组件回落到按 id 派生的兜底图标。 */
 .adl-plugin-logo__img {
   width: 14px;
   height: 14px;
@@ -714,12 +718,15 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   flex: none;
 }
 
-/* 状态点：右对齐在槽内，与目录行的计数同一条右边缘。 */
+/* 状态点：右对齐在槽内，与目录行的计数同一条右边缘。
+ *
+ * 与树侧 `.adl-plugin-tree__status` 同值：槽已 `justify-content: flex-end`，
+ * 再留 `margin-right` 就会让点的右缘比计数短，两处不在一条竖线上（用户反馈）。 */
 .adl-plugin-list__status {
   width: 6px;
   height: 6px;
   margin-left: auto;
-  margin-right: 5px;
+  margin-right: 0;
   flex: none;
   border-radius: 50%;
   transition: opacity var(--duration-150) var(--ease-default);

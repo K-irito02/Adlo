@@ -8,7 +8,7 @@
          --------------------------------------------------------------------------
          运行在宿主的 opaque-origin 沙箱 iframe 里：读不到宿主的 CSS 变量，
          所以主题由宿主经 URL 参数 `?theme=light|dark` 传入，这里自己定义一套
-         与宿主同源的语义变量（灰阶 + 单一强调色，不使用纯黑/纯白）。
+         与宿主同源的语义变量（中性灰阶 + 主按钮对比色）。
 
          布局是「一张纵向设置页」：分组 → 组标题 → 说明 → 内容 → 提示。
          提示文字在卡片外侧，与宿主插件面板的档案式分组保持一致。
@@ -28,7 +28,9 @@
         --space-6: 24px;
       }
 
-      /* 暗色（宿主默认）：与宿主 themes.css 的灰阶取值一致。 */
+      /* 暗色：`:root` 缺省即暗色（宿主未传 `?theme` 时落到这里），
+       * 与 `[data-theme='dark']` 同一套取值。数值是本面板自备的一套，
+       * 宿主 themes.css 改动不会自动同步过来。 */
       :root,
       :root[data-theme='dark'] {
         --bg: #141414;
@@ -38,14 +40,10 @@
         --text-primary: #ededed;
         --text-secondary: #b4b4b4;
         --text-muted: #8a8a8a;
-        --accent: #7aa2f7;
-        --accent-fg: #10131a;
-        --btn-bg: #262626;
         --btn-bg-hover: #303030;
         --btn-primary-bg: #e6e6e6;
         --btn-primary-fg: #141414;
         --btn-primary-bg-hover: #f5f5f5;
-        --success: #4ade80;
       }
 
       /* 亮色 */
@@ -57,14 +55,10 @@
         --text-primary: #222222;
         --text-secondary: #4d4d4d;
         --text-muted: #767676;
-        --accent: #2563eb;
-        --accent-fg: #ffffff;
-        --btn-bg: #ffffff;
         --btn-bg-hover: #f0f0f0;
         --btn-primary-bg: #2b2b28;
         --btn-primary-fg: #f7f5ef;
         --btn-primary-bg-hover: #3a3a35;
-        --success: #15803d;
       }
 
       * {
@@ -195,11 +189,7 @@
         color: var(--text-secondary);
       }
 
-      .status--ok {
-        color: var(--success);
-      }
-
-      /* 提示文字：始终在卡片外侧，比正文更弱，最多两行不喧宾夺主。 */
+      /* 提示文字：始终在卡片外侧，比正文更弱。 */
       .hint {
         margin: 0;
         font-size: 11px;

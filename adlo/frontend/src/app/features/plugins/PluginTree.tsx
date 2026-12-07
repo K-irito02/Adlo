@@ -36,6 +36,8 @@ export interface PluginTreeProps {
     categoryMenu: string;
     pluginMenu: string;
     defaultCategory: string;
+    /** 整棵树的无障碍名（模式名，不是某个分类名）。 */
+    treeLabel: string;
     statusEnabled: string;
     statusStopped: string;
     statusDisabled: string;
@@ -364,8 +366,10 @@ export function PluginTree({
   return (
     <div
       className="adl-plugin-tree"
-      role="tree"
-      aria-label={labels.defaultCategory}
+      /* 外层只是分组容器：每个段内的 `FileTree` 自己渲染 `role="tree"`，
+       * 外层再声明 tree 会形成 tree 套 tree。名称也不该用某个分类名。 */
+      role="group"
+      aria-label={labels.treeLabel}
       onClick={handleTreeClick}
       onPointerDown={dnd.handlers.onPointerDown}
       onClickCapture={dnd.handlers.onClickCapture}

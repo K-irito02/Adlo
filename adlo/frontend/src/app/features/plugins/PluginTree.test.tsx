@@ -64,6 +64,7 @@ function renderTree({
       categoryMenu: '分类操作',
       pluginMenu: '插件操作',
       defaultCategory: '默认分类',
+      treeLabel: '插件目录',
       statusEnabled: '启用',
       statusStopped: '停止',
       statusDisabled: '禁用',
@@ -129,6 +130,21 @@ describe('PluginTree', () => {
     expect(li.className).toContain('adl-filetree__node--directory');
     // 段头吃掉了顶层分类这一层，所以段内树的第一层深度为 1。
     expect(li).toHaveAttribute('data-depth', '1');
+  });
+
+  it('offers only the category menu on a nested category row (no add-plugin button)', () => {
+    // 回归：分类行的悬停动作只有「分类操作」一项；添加插件已收进该菜单，
+    // 不再有独立按钮。（对应 styles 侧「无 add-plugin 残留类」的那条断言。）
+    renderTree({
+      plugins: [plugin({ id: 'p1', name: '嵌套插件' })],
+      categoryByPlugin: { p1: 'api-sub' },
+    });
+    const row = treeRow('本地 API');
+    const actions = row.querySelector('.adl-plugin-tree__category-actions');
+    expect(actions).not.toBeNull();
+    const buttons = within(actions as HTMLElement).getAllByRole('button');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAccessibleName('分类操作');
   });
 
   it('falls an unknown category assignment back to the default section', () => {
@@ -211,10 +227,11 @@ describe('PluginTree', () => {
       plugins: [plugin({ id: 'p1', name: '插件一' })],
       categoryByPlugin: { p1: 'api-sub' },
     });
-    expect(sectionHeader('默认分类').closest('[data-plugin-dnd]')).toHaveAttribute(
-      'data-plugin-dnd',
-      'category:default',
-    );
+    // 断言属性挂在段头**自身**：若挂回段包装，`closest` 也会向上找到包装并通过，
+    // 于是实际把 `data-plugin-dnd` 挂回包装的回归不会被这条用例发现。
+    const header = sectionHeader('默认分类');
+    expect(header).toHaveAttribute('data-plugin-dnd', 'category:default');
+    expect(header.closest('[data-plugin-dnd]')).toBe(header);
     expect(treeRow('插件一').closest('li')).toHaveAttribute('data-plugin-dnd', 'plugin:p1');
     expect(treeRow('本地 API').closest('li')).toHaveAttribute(
       'data-plugin-dnd',

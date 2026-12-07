@@ -141,12 +141,14 @@
   gap: 1px;
 }
 
-/* 终端树：当前所在的顶层文件夹（活动标签所属工作区）与文件面板
+/* 终端树：当前所在的顶层文件夹（用户点击选中的分组，不由活动标签推断）与文件面板
  * 「当前工作区」同款 —— 灰底 + 左侧 3px 竖线。
  *
  * 文件面板那组规则挂在 `.adl-multitree-entry.is-current` 上，但终端树的
  * `.adl-multitree--terminal .adl-multitree-entry__header` 自带 `border-radius: 0`
- * 与吸顶重置，且终端容器另有一套底色重置；这里显式声明，保证三处观感一致。 */
+ * 且终端容器另有一套底色重置；这里显式声明，保证与文件面板同观感。
+ * （浏览器书签的竖线结构相同，但底色是 `--bg-active`、竖线 `left: 4px`，
+ * 因表头带负外边距补偿——四处并非同一份 token。） */
 .adl-multitree--terminal .adl-multitree-entry.is-current > .adl-multitree-entry__header {
   background: var(--bg-hover);
 }
@@ -169,9 +171,6 @@
 
 .adl-multitree--terminal .adl-multitree-entry.is-current > .adl-multitree-entry__header:hover {
   background: var(--bg-active);
-}
-
-.adl-multitree--terminal .adl-multitree-entry {
 }
 
 .adl-multitree--terminal .adl-multitree-entry__header {

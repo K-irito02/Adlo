@@ -58,9 +58,10 @@ describe('plugin tree row details', () => {
     ).toBeNull();
   });
 
-  it('shows only the category menu on category rows (no add-plugin button)', () => {
+  it('leaves no add-plugin-only style behind on category rows', () => {
     // 「添加插件到此分类」不再是独立按钮，改为分类菜单里的一项。
-    // 本锁只证明树里没有任何 add-plugin 专属类（按钮移除后不应有残留样式）。
+    // 按钮是否存在由组件层断言（PluginTree.test.tsx「nested category row offers only the
+    // category menu」）；这里只锁「移除后没有残留的 add-plugin 专属样式类」。
     expect(ruleBody(filesPanelCss, '.adl-plugin-tree__add')).toBeNull();
   });
 });
@@ -80,7 +81,7 @@ describe('plugin flat list row details', () => {
     const logo = exactRuleBody(filesPanelCss, '.adl-plugin-flat .adl-plugin-list__logo');
     expect(logo).toContain('width: 20px');
     expect(logo).toContain('overflow: visible');
-    // 图片本体 14px，与书签 favicon 一致。
+    // 图片本体 14px；比书签 favicon 的 16px 略小（满版图形视觉重量相当）。
     expect(exactRuleBody(filesPanelCss, '.adl-plugin-logo__img')).toContain('width: 14px');
   });
 
@@ -99,9 +100,11 @@ describe('plugin flat list row details', () => {
     expect(ruleBody(filesPanelCss, '.adl-plugin-tree .adl-tree-node__row')).toContain(
       'padding-right: var(--space-3)',
     );
-    // 状态点右对齐在槽内，不再留 5px 内距（那会让点比计数短 5px）。
-    const status = exactRuleBody(filesPanelCss, '.adl-plugin-tree__status');
-    expect(status).toContain('margin-right: 0');
+    // 目录模式（树）与列表模式的状态点都要右对齐在槽内：留 5px 会让点比计数短 5px。
+    const treeStatus = exactRuleBody(filesPanelCss, '.adl-plugin-tree__status');
+    expect(treeStatus).toContain('margin-right: 0');
+    const listStatus = exactRuleBody(filesPanelCss, '.adl-plugin-list__status');
+    expect(listStatus).toContain('margin-right: 0');
   });
 
   it('swaps the nested-category count for the category-actions button on hover', () => {

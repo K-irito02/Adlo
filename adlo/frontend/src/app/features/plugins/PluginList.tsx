@@ -3,7 +3,8 @@ import { IconMoreVertical } from '@icons';
 import { TooltipSimple } from '@components/Tooltip';
 import { FlatEntryList, type FlatEntry } from '@features/tree/FlatEntryList';
 import type { PluginSummary } from '@shared/ipc/plugin';
-import type { PluginCategory } from '@stores/slices/pluginCategorySlice';
+import { DEFAULT_PLUGIN_CATEGORY, type PluginCategory } from '@stores/slices/pluginCategorySlice';
+import { siblingKeysFor } from '@stores/slices/pluginCategoryOrder';
 import { categoryPath } from './pluginCategoryPath';
 import { PluginLogo } from './pluginLogo';
 
@@ -11,6 +12,13 @@ export interface PluginListProps {
   plugins: PluginSummary[];
   categories: PluginCategory[];
   categoryByPlugin: Record<string, string>;
+  /**
+   * 同级顺序（`category:<id>` / `plugin:<id>` 混合键）。
+   *
+   * 列表模式的**组序**由分类树派生（默认分类在前、子目录按同级序列），**组内行序**
+   * 也按同一份 `siblingKeysFor`，因此与目录模式切换时不跳位；不传则按下同级缺省序。
+   */
+  categoryOrder?: Record<string, string[]>;
   selectedPluginId: string | null;
   onSelectPlugin: (id: string) => void;
   /** 行末「更多操作」入口（生命周期菜单，与目录模式同源）。 */
@@ -18,8 +26,8 @@ export interface PluginListProps {
   /**
    * 是否按分类插分组分隔行。
    *
-   * 模式决定：列表模式按分类分组（与目录模式的段顺序一致，两模式切换时条目位置不跳变）；
-   * 搜索模式不分组（结果按筛选/查询自然排序）。
+   * 模式决定：列表模式按分类分组（组序来自分类树、组内行序来自同级序列，与目录模式
+   * 同源，切换时不跳位）；搜索模式不分组（结果按筛选/查询自然排序）。
    */
   groupByCategory: boolean;
   labels: {
@@ -51,6 +59,7 @@ export function PluginList({
   plugins,
   categories,
   categoryByPlugin,
+  categoryOrder,
   selectedPluginId,
   onSelectPlugin,
   onOpenPluginMenu,
@@ -120,27 +129,81 @@ export function PluginList({
       return rowsOf(plugins);
     }
 
-    // 分组：按分类路径分组，组间插分隔行（与书签列表「子目录」分隔同款）。
-    const groups = new Map<string, PluginSummary[]>();
-    for (const plugin of plugins) {
-      const path = categoryPath(categories, categoryByPlugin, plugin.id, labels.defaultCategory);
-      const bucket = groups.get(path);
-      if (bucket) {
-        bucket.push(plugin);
-      } else {
-        groups.set(path, [plugin]);
+    // 分组：按分类分组，组间插分隔行（与书签列表「子目录」分隔同款）。
+    //
+    // 组序与组内行序都从同一份「分类树 + 同级序列」派生（与目录模式同源）：
+    // 只在登记表顺序上分组的话，用户拖过顺序后切模式条目会跳位，嵌套子目录
+    // 的组序也会与目录模式不一致。
+    const moveState = {
+      pluginCategories: categories,
+      pluginCategoryByPlugin: categoryByPlugin,
+      pluginCategoryOrder: categoryOrder ?? {},
+      pluginIds: plugins.map((plugin) => plugin.id),
+    };
+    // 与 `buildPluginTree` 相同：默认分类固定在最前，父级缺失的孤立分类提升为顶层。
+    const allCategoryIds = new Set<string>([
+      DEFAULT_PLUGIN_CATEGORY,
+      ...categories.map((category) => category.id),
+    ]);
+    const resolveCategoryOf = (pluginId: string): string => {
+      const assigned = categoryByPlugin[pluginId] ?? DEFAULT_PLUGIN_CATEGORY;
+      return allCategoryIds.has(assigned) ? assigned : DEFAULT_PLUGIN_CATEGORY;
+    };
+    // 分类的深度优先次序：顶层按分类表顺序，子级按同级序列（子目录在前）。
+    const orderedCategoryIds: string[] = [];
+    const visitedCategory = new Set<string>();
+    const visitCategory = (categoryId: string) => {
+      if (visitedCategory.has(categoryId)) {
+        return;
+      }
+      visitedCategory.add(categoryId);
+      orderedCategoryIds.push(categoryId);
+      for (const key of siblingKeysFor(moveState, categoryId)) {
+        if (key.startsWith('category:')) {
+          visitCategory(key.slice('category:'.length));
+        }
+      }
+    };
+    visitCategory(DEFAULT_PLUGIN_CATEGORY);
+    for (const category of categories) {
+      if (category.parent === null || !allCategoryIds.has(category.parent)) {
+        visitCategory(category.id);
       }
     }
+
     const result: FlatEntry<PluginSummary>[] = [];
-    for (const [path, group] of groups) {
-      result.push({ kind: 'separator', key: `sep:${path}`, label: path });
-      result.push(...rowsOf(group));
+    for (const categoryId of orderedCategoryIds) {
+      const members = plugins.filter((plugin) => resolveCategoryOf(plugin.id) === categoryId);
+      if (members.length === 0) {
+        continue;
+      }
+      // 组内行序：按该分类的同级序列里插件键的次序；不在序列里的追加在后。
+      const rank = new Map(
+        siblingKeysFor(moveState, categoryId)
+          .filter((key) => key.startsWith('plugin:'))
+          .map((key, index) => [key.slice('plugin:'.length), index] as const),
+      );
+      const ordered = [...members].sort(
+        (left, right) =>
+          (rank.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+          (rank.get(right.id) ?? Number.MAX_SAFE_INTEGER),
+      );
+      const path = categoryPath(
+        categories,
+        categoryByPlugin,
+        ordered[0].id,
+        labels.defaultCategory,
+      );
+      // key 用分类 id 而不是展示路径：同名兄弟分类 / 不同层的同名路径会撞 key。
+      result.push({ kind: 'separator', key: `sep:${categoryId}`, label: path });
+      result.push(...rowsOf(ordered));
     }
     return result;
   }, [
     plugins,
     categories,
     categoryByPlugin,
+    categoryOrder,
     groupByCategory,
     labels.defaultCategory,
     labels.moreActions,

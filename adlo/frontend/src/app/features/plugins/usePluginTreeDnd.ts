@@ -45,18 +45,15 @@ interface DropComputation {
  * 顶层（分类行的 `parent === null`）插入。
  *
  * 顶层没有插件，顺序仍以 `pluginCategories` 数组表达；锚点下标按数组位置算。
- * 插件没有「顶层」概念（插件必须属于某个分类），因此只有分类能走这条路径。
+ * 插件自身没有「顶层归属」，但把插件拖到顶层分类行的上下缘是合法操作——
+ * 语义是「插到该分类内部的最前 / 最后」，由本函数开头的插件分支处理。
  */
 function computeTopLevelInsert(
   payload: DragPayload,
   info: { kind: 'category' | 'plugin'; id: string },
   after: boolean,
-  rect: DOMRect,
   insertLine: (after: boolean) => PluginTreeDndIndicator,
 ): DropComputation | null {
-  if (info.kind !== 'category') {
-    return { indicator: insertLine(after) };
-  }
   if (payload.kind !== 'category') {
     // 插件拖到顶层分类行上下缘 = 插到该分类内部的最前/最后。
     const state = useAppStore.getState();
@@ -85,7 +82,6 @@ function computeTopLevelInsert(
   if (movingIndex >= 0 && movingIndex < index) {
     index -= 1;
   }
-  void rect;
   return {
     move: {
       kind: 'category',
@@ -109,9 +105,9 @@ interface PluginTreeDndResult {
 /**
  * 行内三区判定：上 / 下各 25% 为插入带，中间 50% 为放入带。
  *
- * 与文件面板 / 浏览器书签树的 `rowZone` 同一口径：**拖到两行之间**才插入，
- * **落到行上**才放入。此前分类行用 30/40/30（插入带偏宽、行中间容易误判成插入），
- * 插件行则整行都算插入，两处都与其它面板不一致（用户反馈）。
+ * 阈值 25% 是本轮按用户要求定下的，**与** `@features/dnd/rowZone` 的 20%
+ * **不同**——两者刻意分开，改动其中一处不会静默影响另一处。语义一致：
+ * 拖到行的上下缘算插入，落到行中央算放入。
  */
 function rowZone(clientY: number, rect: DOMRect): 'before' | 'after' | 'middle' {
   const y = clientY - rect.top;
@@ -168,12 +164,27 @@ function parseDndTarget(row: HTMLElement | null): DragPayload | null {
 }
 
 /**
+ * `targetId` 是否就是 `payloadCategoryId` 本身或其后代。
+ *
+ * 拖拽环校验的统一判据：「放入」与「插入」两条路径都必须用它，
+ * 否则会把分类拖进自己的子树，被 store 拒绝后表现为「有落点、没变化」。
+ */
+function isSelfOrDescendant(
+  categories: Parameters<typeof isDescendant>[0],
+  targetId: string,
+  payloadCategoryId: string,
+): boolean {
+  return targetId === payloadCategoryId || isDescendant(categories, targetId, payloadCategoryId);
+}
+
+/**
  * 插件目录树的 Pointer 拖拽（票 11）。
  *
  * 与文件树 / 书签树同构：4px 阈值后启用，`elementFromPoint` 命中目标行，
- * 抬起副本固定跟随光标；禁止 HTML5 DnD（见 ADR 0025）。落点判定：
- * - 落到分类头：插件「放入该分类」，分类「嵌套进该分类」；
- * - 落到行上下 20%：按层级插入；无效落点（父目录进后代、自环）标红并拒绝。
+ * 抬起副本固定跟随光标；禁止 HTML5 DnD（见 ADR 0025）。落点判定按行内三区：
+ * - 行的**中间带**（50%）：插件「放入该分类」、分类「嵌套进该分类」（仅分类行）；
+ * - 行的**上下缘**（各 25%）：插到该行的同级兄弟位置（分类与插件都可作锚点）。
+ * 无效落点（分类拖进自己或后代）标红并拒绝。
  */
 export function usePluginTreeDnd(): PluginTreeDndResult {
   const movePluginCategoryNode = useAppStore((s) => s.movePluginCategoryNode);
@@ -246,6 +257,15 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
       if (zone === 'middle') {
         // 中间带 = 放入。只有分类能作为「放入」目标（分类可嵌套分类 / 收纳插件）。
         if (info.kind === 'category') {
+          // 环校验必须覆盖「放入」：把分类拖到自身或后代分类行的中央，若照样亮出
+          // 放入高亮，松手会被 store 的 `category-into-self` / `category-into-descendant`
+          // 静默拒绝——用户看到「有落点、顺序没变」。插入分支的校验偏下，这里单独判。
+          if (
+            payload.kind === 'category' &&
+            isSelfOrDescendant(state.pluginCategories, info.id, payload.id)
+          ) {
+            return { indicator: indicatorFor('invalid') };
+          }
           const move: PluginCategoryMove =
             payload.kind === 'plugin'
               ? { kind: 'plugin', id: payload.id, target: { kind: 'into', categoryId: info.id } }
@@ -268,7 +288,7 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
           : (state.pluginCategoryByPlugin[info.id] ?? DEFAULT_PLUGIN_CATEGORY);
       if (parentCategoryId === null) {
         // 顶层没有插件，只有分类：顶层顺序仍以 pluginCategories 数组表达。
-        return computeTopLevelInsert(payload, info, after, rect, insertLine);
+        return computeTopLevelInsert(payload, info, after, insertLine);
       }
 
       const sequence = siblingKeysFor(moveState, parentCategoryId);
@@ -283,10 +303,16 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
       }
 
       if (payload.kind === 'category') {
-        // 拖进自己的后代是非法的（会形成环）。
+        // 拖进自己或自己的后代都非法（会形成环）。
+        //
+        // 校验必须看**锚点所在的那一级**（`parentCategoryId`），而不是只看锚点行
+        // 本身是不是分类：把分类 A 拖到 A 内部某个插件行的上下缘时，锚点行是插件，
+        // 但那一级的父级仍是 A —— 不校验就会画出合法插入线，松手后被 store 的
+        // `category-into-self` / `category-into-descendant` 静默拒绝。
         if (
-          info.kind === 'category' &&
-          (info.id === payload.id || isDescendant(state.pluginCategories, info.id, payload.id))
+          info.id === payload.id ||
+          (parentCategoryId !== null &&
+            isSelfOrDescendant(state.pluginCategories, parentCategoryId, payload.id))
         ) {
           return { indicator: indicatorFor('invalid') };
         }
@@ -326,12 +352,16 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
       // 落在行与行之间的缝隙（树容器的 padding / 行间 gap）：按光标纵向位置
       // 找最近一行，判定「插到它前面 / 后面」。否则这些缝隙会被当成「树外空白」，
       // 拖到两行之间就变成「恢复顶层」而不是插入。
+      //
+      // 关键：最近行若算出**非法落点**（例如嵌套分类拖到自己的行旁缝隙，insert 分支
+      // 判为环）必须原样返回该指示器，不能丢弃结果继续往下走——否则会回落成
+      // 「恢复顶层」，在一个应判无效的位置静默改变结构。
       const nearest = nearestRowAt(clientY);
       if (nearest) {
         const nearestRect = nearest.getBoundingClientRect();
         const after = clientY > nearestRect.top + nearestRect.height / 2;
         const computed = computeDropOnRow(nearest, payload, clientY, after);
-        if (computed?.move) {
+        if (computed) {
           return computed;
         }
       }

@@ -767,7 +767,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
               </div>
             </div>
 
-            {/* 下方区域随模式即时替换：目录模式为吸顶分类树（票 10）；列表/搜索特化由 12/13。 */}
+            {/* 下方区域随模式即时替换：目录模式为分类树（段头 + 段内层级行）；列表/搜索特化由 12/13。 */}
             <div className="adl-tool-navigator__content" data-mode={navigatorMode}>
               {error ? <p className="adl-empty-hint">{error}</p> : null}
               {loading && plugins.length === 0 ? (
@@ -824,6 +824,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                     categoryMenu: t.pluginCategoryMenu,
                     pluginMenu: t.pluginMoreActions,
                     defaultCategory: t.pluginDefaultCategory,
+                    treeLabel: t.pluginModeTree,
                     statusEnabled: t.pluginStatusEnabled,
                     statusStopped: t.pluginStatusStopped,
                     statusDisabled: t.pluginStatusDisabled,
@@ -836,10 +837,12 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   plugins={plugins}
                   categories={pluginCategories}
                   categoryByPlugin={pluginCategoryByPlugin}
+                  categoryOrder={pluginCategoryOrder}
                   selectedPluginId={selectedId}
                   onSelectPlugin={(id) => setSelectedId(id)}
                   onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
-                  /* 列表模式把「分组」当分隔行：与本面板目录模式的段结构同序，避免两模式条目顺序跳变。 */
+                  /* 列表模式把「分组」当分隔行：组序来自分类树、组内行序来自同级序列，
+                     与目录模式同源，切换模式时条目不跳位。 */
                   groupByCategory
                   labels={{
                     defaultCategory: t.pluginDefaultCategory,
@@ -883,7 +886,8 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   </div>
                 </div>
 
-                {/* 状态行：运行状态 + 三态切换。全界面只有这一处表达「运行状态」。 */}
+                {/* 状态行：运行状态 + 三态切换。主区内只在状态行表达「运行状态」；
+                    导航列的插件行末另有状态点（行内速览，非文字表述）。 */}
                 <div className="adl-plugin-archive__statusline">
                   <span
                     className={`adl-plugin-archive__status ${
@@ -940,10 +944,12 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                     <PluginSurfacePlaceholder
                       plugin={selected}
                       reason={
-                        selected.status === 'disabled'
-                          ? 'disabled'
-                          : !selected.panelEntry
-                            ? 'no-panel'
+                        // 先判结构性原因：没有声明面板的插件禁用与否都没有界面，
+                        // 说「启用后显示它自己的界面」是假承诺（见 pluginPlaceholderDisabled）。
+                        !selected.panelEntry
+                          ? 'no-panel'
+                          : selected.status === 'disabled'
+                            ? 'disabled'
                             : 'no-grant'
                       }
                     />

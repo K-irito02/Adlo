@@ -39,6 +39,22 @@ function setRect(element: HTMLElement, height = 40): void {
     }) as DOMRect;
 }
 
+/** 指定纵向位置的 rect：用于构造「两行之间的缝隙」。 */
+function setRectAt(element: HTMLElement, top: number, height: number): void {
+  element.getBoundingClientRect = () =>
+    ({
+      top,
+      left: 0,
+      right: 200,
+      bottom: top + height,
+      width: 200,
+      height,
+      x: 0,
+      y: top,
+      toJSON: () => ({}),
+    }) as DOMRect;
+}
+
 type ElementFromPointDocument = Document & {
   elementFromPoint?: (x: number, y: number) => Element | null;
 };
@@ -74,8 +90,41 @@ function seedStore(move: ReturnType<typeof vi.fn>) {
       { id: 'misc', name: '其它', parent: null },
     ],
     pluginCategoryByPlugin: { a: 'tools', b: 'tools' },
-    pluginCategoryOrder: { tools: ['a', 'b'] },
-    plugins: [],
+    // 同级序列是混合键（`category:` / `plugin:`）。若只写裸插件 id，`siblingKeysFor`
+    // 会把它当成失效键剔除、下标恒退化为 0，测试就测不到真实路径。
+    pluginCategoryOrder: { tools: ['plugin:a', 'plugin:b'] },
+    plugins: [
+      {
+        id: 'a',
+        name: 'A',
+        version: '1.0.0',
+        status: 'disabled',
+        consented: false,
+        builtin: false,
+        grants: [],
+        capabilities: [],
+        origins: [],
+        panelEntry: 'panel/index.html',
+        icon: null,
+        installDir: '/plugins/a',
+        installedAt: '2026-12-03T00:00:00Z',
+      },
+      {
+        id: 'b',
+        name: 'B',
+        version: '1.0.0',
+        status: 'disabled',
+        consented: false,
+        builtin: false,
+        grants: [],
+        capabilities: [],
+        origins: [],
+        panelEntry: 'panel/index.html',
+        icon: null,
+        installDir: '/plugins/b',
+        installedAt: '2026-12-03T00:00:00Z',
+      },
+    ],
     movePluginCategoryNode: move,
   });
 }
@@ -166,20 +215,28 @@ describe('usePluginTreeDnd', () => {
 
     render(<Harness />);
     const source = screen.getByTestId('plugin-a');
-    setRect(source);
+    const above = screen.getByTestId('cat-tools');
+    const below = screen.getByTestId('cat-misc');
+    // 给两行真实 rect：above 在 0–40，below 在 46–86，中间 40–46 是真实缝隙。
+    setRectAt(above, 0, 40);
+    setRectAt(below, 46, 40);
+    setRectAt(source, 200, 40);
 
-    // 树容器本身（行间缝隙）：光标落在 cat-tools 与 cat-misc 的界线附近。
+    // 树容器本身（行间缝隙）：光标落在两行之间的空白，不属于任何行。
     const gap = screen.getByTestId('root');
     withElementFromPoint(gap, () => {
-      fireEvent.pointerDown(source, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
-      fireEvent.pointerMove(window, { clientX: 0, clientY: 45, pointerId: 1 });
-      fireEvent.pointerUp(window, { clientX: 0, clientY: 45, pointerId: 1 });
+      fireEvent.pointerDown(source, { button: 0, clientX: 0, clientY: 200, pointerId: 1 });
+      fireEvent.pointerMove(window, { clientX: 0, clientY: 43, pointerId: 1 });
+      fireEvent.pointerUp(window, { clientX: 0, clientY: 43, pointerId: 1 });
     });
 
-    // 两个测试行都固定在 top=0/bottom=40，缝隙只能靠「最近行」兜底；
-    // 这里断言的是「有落点、且是 insert 而不是 into」。
-    expect(move).toHaveBeenCalled();
-    expect(move.mock.calls[0][0].target.kind).not.toBe('into');
+    // 必须落到相邻行所在的这一级，且是插入而不是放入/恢复顶层。
+    expect(move).toHaveBeenCalledTimes(1);
+    const arg = move.mock.calls[0][0];
+    expect(arg.kind).toBe('plugin');
+    expect(arg.target.kind).toBe('insert');
+    // 目标分类是插件 a 的归属（tools）。
+    expect(arg.target.categoryId).toBe('tools');
   });
 
   it('treats the middle of a row as "into" and only the edges as insert', () => {
@@ -238,6 +295,104 @@ describe('usePluginTreeDnd', () => {
     moveTo(source, target, 20);
     dropAt(target, 20);
 
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it('rejects dropping a category onto a plugin row inside itself', () => {
+    // 回归（用户反馈）：把分类 A 拖到 A 内部某个插件行的上下缘，原先会画出合法
+    // 插入线，但 store 的 `category-into-self` 静默拒绝 → 「有落点、顺序不变」。
+    const move = vi.fn().mockReturnValue(null);
+    seedStore(move);
+
+    render(<Harness />);
+    const source = screen.getByTestId('cat-tools');
+    const target = screen.getByTestId('plugin-a');
+    setRect(source);
+    setRect(target);
+
+    // 拖到插件行上缘（插入带）
+    moveTo(source, target, 4);
+    dropAt(target, 4);
+
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it('rejects dropping a category onto the middle of itself or a descendant', () => {
+    // 回归：中间带「放入」分支此前完全不校验环。把分类拖到自身 / 后代分类行的
+    // 中央会亮「放入」高亮，松手被 store 拒绝 → 用户看到「有落点、没有变化」。
+    const move = vi.fn().mockReturnValue(null);
+    useAppStore.setState({
+      pluginCategories: [
+        { id: 'tools', name: '工具', parent: null },
+        { id: 'sub', name: '子目录', parent: 'tools' },
+        { id: 'misc', name: '其它', parent: null },
+      ],
+      pluginCategoryByPlugin: {},
+      pluginCategoryOrder: {},
+      plugins: [],
+      movePluginCategoryNode: move,
+    });
+
+    render(<Harness />);
+    const target = screen.getByTestId('cat-tools');
+    setRect(target);
+
+    // ① 拖到自己身上（中间带）
+    {
+      const source = screen.getByTestId('cat-tools');
+      setRect(source);
+      moveTo(source, target, 20);
+      dropAt(target, 20);
+    }
+    // ② 拖到后代分类上（中间带）——本例后代是 sub，用同一行冒充后代层级
+    {
+      const source = screen.getByTestId('cat-tools');
+      const child = screen.getByTestId('cat-misc');
+      // misc 是顶层；这里把 target 换成 sub 的标记以保证语义正确。
+      child.setAttribute('data-plugin-dnd', 'category:sub');
+      setRect(child);
+      moveTo(source, child, 20);
+      dropAt(child, 20);
+      child.setAttribute('data-plugin-dnd', 'category:misc');
+    }
+
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it('keeps an invalid gap drop invalid instead of falling back to "restore to top"', () => {
+    // 回归：缝隙兜底把「最近行」算成非法落点（环）后，旧实现会丢弃结果继续走到
+    // 「树外空白」，把嵌套分类静默提升为顶层。现在必须原样保留 invalid。
+    const move = vi.fn().mockReturnValue(null);
+    useAppStore.setState({
+      pluginCategories: [
+        { id: 'tools', name: '工具', parent: null },
+        { id: 'sub', name: '子目录', parent: 'tools' },
+      ],
+      pluginCategoryByPlugin: {},
+      pluginCategoryOrder: { tools: ['category:sub'] },
+      plugins: [],
+      movePluginCategoryNode: move,
+    });
+
+    render(<Harness />);
+    // 让 sub 这一行成为「最近行」，且 source 就是 sub 本身：算出的 insert 是环。
+    const row = screen.getByTestId('cat-tools');
+    row.setAttribute('data-plugin-dnd', 'category:sub');
+    const source = row;
+    const below = screen.getByTestId('cat-misc');
+    // 构造真实缝隙：sub 行 100–140，misc 行 150–190，光标 145 落在两行之间。
+    setRectAt(row, 100, 40);
+    setRectAt(below, 150, 40);
+
+    const gap = screen.getByTestId('root');
+    withElementFromPoint(gap, () => {
+      fireEvent.pointerDown(source, { button: 0, clientX: 0, clientY: 200, pointerId: 1 });
+      fireEvent.pointerMove(window, { clientX: 0, clientY: 145, pointerId: 1 });
+      fireEvent.pointerUp(window, { clientX: 0, clientY: 145, pointerId: 1 });
+    });
+
+    // 缝隙把 sub 解析成「插到 sub 的父级 tools 里」= 自我环，必须保持 invalid，
+    // 不能回落成 new-root（把 sub 静默提升为顶层）。
     expect(move).not.toHaveBeenCalled();
   });
 

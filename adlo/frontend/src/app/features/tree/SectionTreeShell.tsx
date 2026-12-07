@@ -4,10 +4,12 @@ import type { WorkspaceTreeDndHandlers } from '@features/workspace-file-tree/use
 /**
  * 多段树容器的通用骨架。
  *
- * 三个面板共用同一套「多段 + 段头吸顶 + 段内树」结构：
- * - 文件面板：段 = 工作区
- * - 浏览器书签列表：段 = 工作区目录 / 自建目录 / 历史目录
- * - 插件目录 / 插件列表：段 = 顶层分类
+ * 抽取时覆盖「多段 + 段头吸顶 + 段内树」结构，当前有两个调用方：
+ * - 文件面板：段 = 工作区（`MultiWorkspaceFileTree`）
+ * - 变更面板：段 = 工作区（`MultiWorkspaceChangesTree`）
+ *
+ * 两者都经 `MultiWorkspaceTreeShell` 包一层。浏览器书签、插件目录 / 插件列表
+ * 最终各自走 `FlatEntryList` 或自建 `CustomScrollArea`，不经过本组件。
  *
  * 从前 `MultiWorkspaceTreeShell` 只服务工作区（`RecentWorkspaceEntry`），
  * 其余面板各自复制一份容器逻辑（点击外部清选中、吸顶类名、DnD 处理器插槽），

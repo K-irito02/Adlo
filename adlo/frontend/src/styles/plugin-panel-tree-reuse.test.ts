@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { ruleBody } from './testing/cssRules';
+import { exactRuleBody, ruleBody } from './testing/cssRules';
 
 const filesPanelCss = readFileSync(
   new URL('./regions/rightpanel/files-panel-core.css', import.meta.url),
@@ -39,9 +39,11 @@ describe('plugin panel reuses the shared tree primitives', () => {
 
   it('matches the bookmark flat list row metrics', () => {
     // 行高 / 内距必须与书签列表一致，否则「插件列表 ≡ 书签列表」不成立。
-    const row = ruleBody(filesPanelCss, '.adl-plugin-flat .adl-plugin-flat__row');
+    // 用精确断言锁全值：子串匹配 `padding: 0 var(--space-3)` 对旧错误值
+    // `0 var(--space-3) 0 var(--space-1)` 同样成立（此前就把脏值放过去了）。
+    const row = exactRuleBody(filesPanelCss, '.adl-plugin-flat .adl-plugin-flat__row');
     expect(row).toContain('min-height: 28px');
-    expect(row).toContain('padding: 0 var(--space-3)');
+    expect(row).toContain('padding: 0 var(--space-3) 0 var(--space-0-5)');
   });
 
   it('hides the hover actions until the row is hovered or focused', () => {

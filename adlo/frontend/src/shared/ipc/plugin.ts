@@ -9,8 +9,9 @@ export type PluginStatus = 'enabled' | 'stopped' | 'disabled';
 export type PluginSurface = 'center' | 'panel';
 
 /**
- * 插件面板需要的摘要。字段与 `adl-server` 的 `PluginSummary` 一一对应，
- * 形状变更需同步 `shared/ipc/__tests__/plugin-parity.test.ts`。
+ * 插件面板需要的摘要。字段须与 `adl-server` 的 `PluginSummary` 保持一致
+ * （形状由代码审查核对；`plugin-parity.test.ts` 只锁四端 bridge 的方法集，
+ * 不做字段形状断言）。
  */
 export interface PluginSummary {
   id: string;
@@ -19,7 +20,15 @@ export interface PluginSummary {
   status: PluginStatus;
   /** 用户是否已完成该插件身份的显式授权确认。 */
   consented: boolean;
-  /** 出厂内置插件标记；普通导入恒为 `false`。 */
+  /**
+   * 出厂内置插件标记。
+   *
+   * 首次以普通导入方式装入**新** id 时为 `false`；已内置的插件走普通重导入
+   * （版本升级 / 同 id 重装）会保留该标记——`upsert` 的冲突分支不更新此列。
+   *
+   * 前端面板当前不直接读取它（内置插件的恢复入口走 `pluginBuiltins` 目录），
+   * 但它是内核区分「出厂内置 / 用户导入」的真实状态，属于契约的一部分。
+   */
   builtin: boolean;
   /** 已授权能力 ID。 */
   grants: string[];
@@ -30,7 +39,8 @@ export interface PluginSummary {
   /** 面板入口页（相对副本目录）；无面板 UI 时为 `null`。 */
   panelEntry: string | null;
   /**
-   * 声明式图标（相对副本目录，`.png` / `.svg`，≤64KB）；缺省为 `null`，界面回落域图标。
+   * 声明式图标（相对副本目录，`.png` / `.svg`，≤64KB）；缺省为 `null`，
+   * 界面回落按插件 id 派生的兜底图标。
    *
    * 取 URL 用 `panelUrl(plugin.id, icon)`：两端的资源协议相同，不必新增方法。
    */
@@ -41,6 +51,15 @@ export interface PluginSummary {
    * 只给界面「打开插件目录」用：用户源目录只读，卸载也只删副本；运行期不读这个字段。
    */
   installDir: string;
+  /**
+   * 最近一次导入登记的时间戳（ISO 8601）。
+   *
+   * 版本升级或同 id 重导入会把 `upsert` 的冲突分支刷新为当次时间，
+   * 因此它不表达「首次安装时间」。
+   *
+   * 前端当前没有读取点；它由内核在登记时写入并作为契约字段返回，
+   * 供诊断与后续排序使用。
+   */
   installedAt: string;
 }
 
@@ -143,7 +162,7 @@ export interface PluginBridge {
   importFolder(sourcePath: string): Promise<IpcResult<PluginSummary>>;
 
   /**
-   * 变更生命周期状态；启用前内核会校验授权确认与域可用性。
+   * 变更生命周期状态；启用前内核会校验授权确认与宿主副本存在。
    * @command POST /plugin/status
    * @see httpBridge.ts → plugin.setStatus
    */

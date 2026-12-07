@@ -235,4 +235,36 @@ describe('FileTree', () => {
     expect(markup).toContain('adl-tree-node is-selected');
     expect(markup).not.toContain('is-weak-selected');
   });
+
+  it('keeps the toggle name constant and expresses state only via aria-expanded', () => {
+    // 仓库 a11y 约束：名称随状态变化时不得再加 aria-expanded；用状态属性则名称必须恒定。
+    // 回归：展开/折叠前后按钮名称曾分别取 Collapse / Expand，与 aria-expanded 并存。
+    const nodes: FileTreeRenderableNode[] = [
+      { path: 'src', name: 'src', kind: 'directory', children: [] },
+    ];
+    const render = (expanded: boolean) =>
+      renderToStaticMarkup(
+        <FileTree
+          nodes={nodes}
+          selectedFilePath={undefined}
+          expandedPaths={expanded ? { src: true } : {}}
+          onToggle={() => undefined}
+          onOpenFile={() => undefined}
+          expandLabel="Expand"
+          collapseLabel="Collapse"
+        />,
+      );
+
+    const collapsed = render(false);
+    const expanded = render(true);
+    for (const markup of [collapsed, expanded]) {
+      expect(markup).toContain('aria-label="Expand"');
+      expect(markup).not.toContain('aria-label="Collapse"');
+    }
+    expect(collapsed).toContain('aria-expanded="false"');
+    expect(expanded).toContain('aria-expanded="true"');
+    // 视觉提示仍随状态变化（走 title），不影响无障碍名。
+    expect(collapsed).toContain('title="Expand"');
+    expect(expanded).toContain('title="Collapse"');
+  });
 });

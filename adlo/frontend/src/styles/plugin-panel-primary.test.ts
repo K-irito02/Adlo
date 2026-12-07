@@ -33,8 +33,9 @@ describe('plugin primary area keeps the plugin surface in front', () => {
     expect(surface).toContain('display: flex');
   });
 
-  it('expresses the running state once, in the status line', () => {
-    // 状态点与文案同在状态行；摘要里不再有「运行状态」这一项。
+  it('draws the ok status as a round dot using the success token', () => {
+    // 这里只锁视觉：状态点圆 + 成功色。「只在一处表达」由 DOM 用例
+    // （PluginsPanel.test.tsx 的状态行断言）覆盖，CSS 文本断言不涉及。
     expect(exactRuleBody(filesPanelCss, '.adl-plugin-archive__status-dot')).toContain(
       'border-radius: 50%',
     );

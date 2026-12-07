@@ -107,12 +107,22 @@ fn ensure_schema(conn: &Connection) -> Result<(), AppError> {
         // 登记表与存储表同属一次重建：只丢登记表会让重装同 id 的插件继承旧数据。
         // 墓碑表必须跟着清：漏掉 `builtin_plugins` 会让重建后的内置插件带着
         // 「已卸载」墓碑永久消失，用户再也装不回来。
-        conn.execute_batch(
-            "DROP TABLE plugins;
-             DROP TABLE IF EXISTS plugin_storage;
-             DROP TABLE IF EXISTS builtin_plugins;",
-        )
-        .map_err(|error| AppError::Storage(format!("重建插件登记表失败：{error}")))?;
+        //
+        // 必须在一个事务里：三条 DROP 中途失败时，若只删掉了 `plugins`，下次启动
+        // `existing` 为空会跳过重建，残留的 `plugin_storage` / 墓碑就再也没人清。
+        let transaction = conn
+            .unchecked_transaction()
+            .map_err(|error| AppError::Storage(format!("重建插件登记表失败：{error}")))?;
+        transaction
+            .execute_batch(
+                "DROP TABLE plugins;
+                 DROP TABLE IF EXISTS plugin_storage;
+                 DROP TABLE IF EXISTS builtin_plugins;",
+            )
+            .map_err(|error| AppError::Storage(format!("重建插件登记表失败：{error}")))?;
+        transaction
+            .commit()
+            .map_err(|error| AppError::Storage(format!("重建插件登记表失败：{error}")))?;
     }
 
     conn.execute_batch(SCHEMA)
@@ -483,7 +493,8 @@ impl PluginRegistry {
                     //
                     // 注意 `install_from_dir_inner` 已经把行重置成 `consented = 0`，
                     // 所以同版本刷新同样要补写授权——否则 `set_status` 会被同意门挡住。
-                    // `needs_consent` 只决定「是否按清单重新授权」，不决定「是否跳过授权写入」。
+                    // 是否沿用既有授权由下面的 `same_version && previous.consented` 决定，
+                    // 与「是否补写授权」是两件事。
                     let same_version = previous.version == manifest.version;
                     if same_version && previous.consented {
                         // 源码刷新：沿用既有授权（与清单声明的交集），保住用户选择。

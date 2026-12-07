@@ -288,7 +288,10 @@ function parseCapabilities(
     }
     const record = item as Record<string, unknown>;
     const id = record.id;
-    if (typeof id !== "string" || !(id in KNOWN_CAPABILITY_FIELDS)) {
+    // 必须走自有属性判定：`id in KNOWN_CAPABILITY_FIELDS` 会把原型链上的
+    // `constructor` / `toString` 当成已知能力，随后按其取值的 `.has()` 直接抛
+    // TypeError（而不是返回可读的校验错误）。
+    if (typeof id !== "string" || !Object.hasOwn(KNOWN_CAPABILITY_FIELDS, id)) {
       return { ok: false, message: `未知能力 ${String(id)}` };
     }
     if (seen.has(id)) {

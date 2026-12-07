@@ -122,4 +122,38 @@ describe('FlatEntryList', () => {
     expect(screen.getAllByRole('treeitem')).toHaveLength(151);
     expect(screen.getByText('行 150').closest('li')).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('keeps the selected row mounted past the first page when separators precede it', () => {
+    // 回归：兜底曾把「行内序号」当成 `entries` 下标。分组列表每组带一个分隔行，
+    // 行序号 ≥ 80 时真实下标更大，按行序号截取会把选中的行切在窗口之外。
+    const entries: FlatEntry<number>[] = [];
+    for (let group = 0; group < 5; group += 1) {
+      entries.push({ kind: 'separator', key: `sep:${group}`, label: `分组 ${group}` });
+      for (let index = 0; index < 30; index += 1) {
+        const id = group * 30 + index;
+        entries.push({
+          kind: 'row' as const,
+          key: `k${id}`,
+          icon: <span />,
+          label: `行 ${id}`,
+          source: id,
+        });
+      }
+    }
+    // 选中第 100 行：前面有 4 个分隔行，真实下标 104，行内序号 100。
+    expect(entries.findIndex((entry) => entry.key === 'k100')).toBe(104);
+
+    render(
+      <FlatEntryList
+        entries={entries}
+        selectedKey="k100"
+        onActivate={() => {}}
+        onContextMenu={() => {}}
+        ariaLabel="列表"
+      />,
+    );
+
+    const selected = screen.getByText('行 100').closest('li');
+    expect(selected).toHaveAttribute('aria-selected', 'true');
+  });
 });
