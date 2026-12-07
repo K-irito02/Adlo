@@ -153,7 +153,7 @@ export function PluginTree({
       if (node.nodeType === 'category' && node.categoryId) {
         const categoryId = node.categoryId;
         return (
-          <span className="adl-plugin-tree__actions">
+          <span className="adl-plugin-tree__category-actions adl-plugin-tree__actions">
             <TooltipSimple content={labels.categoryMenu} placement="top">
               <button
                 type="button"
@@ -263,6 +263,7 @@ export function PluginTree({
     [onOpenCategoryMenu, onOpenPluginMenu],
   );
 
+  /** 一段内节点的公共属性（拖拽语义）。 */
   const getNodeDataAttributes = useCallback((node: PluginTreeNode) => {
     if (node.nodeType === 'category' && node.categoryId) {
       return { 'data-plugin-dnd': `category:${node.categoryId}` };
@@ -300,6 +301,7 @@ export function PluginTree({
           count={section.pluginCount}
           onToggle={() => onToggleCategory(section.id)}
           onSelect={() => onSelectCategory(section.id)}
+          dataPluginDnd={`category:${section.id}`}
           onContextMenu={(event) => {
             event.preventDefault();
             onOpenCategoryMenu(section.id, { x: event.clientX, y: event.clientY });
@@ -383,8 +385,11 @@ export function PluginTree({
             <div
               key={section.id}
               className={`adl-multitree-entry${isSelected ? ' is-current' : ''}`}
-              data-plugin-dnd={`category:${section.id}`}
             >
+              {/* 拖拽语义只挂在段头与行上，**不挂段包装**：挂在包装上时
+                  `closest('[data-plugin-dnd]')` 会让段内每一处空白（含行间缝）
+                  都命中「整个分类」，于是想插到某行前后时永远被解析成「放入该分类」。
+                  树外空白仍靠「找不到目标行」走恢复顶层分支。 */}
               {renderSectionHeader(section)}
               {isExpanded && section.nodes.length > 0 ? (
                 <div className="adl-multitree-entry__tree">

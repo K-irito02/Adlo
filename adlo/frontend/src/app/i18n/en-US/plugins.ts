@@ -47,6 +47,9 @@ export const pluginsEn = {
   pluginSummaryTrust: 'Security note',
   pluginSummaryTrustValue: 'Untrusted, isolated per plugin',
   pluginSummaryVersion: 'Version',
+  pluginSummaryId: 'ID',
+  pluginCopyId: 'Copy ID',
+  pluginIdCopied: 'ID copied',
   pluginRevokeHint:
     'Unchecking revokes it (injected scripts stop after a reload); re-granting asks again.',
   pluginGrantTitle: 'Confirm permissions again',

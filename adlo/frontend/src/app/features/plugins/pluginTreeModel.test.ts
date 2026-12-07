@@ -108,6 +108,16 @@ describe('buildPluginTree', () => {
     expect(defaultNode.children.map((node) => node.name)).toContain('空子目录');
   });
 
+  it('renders subdirectories above plugins at the same level', () => {
+    // 与文件面板（后端 kind.cmp 目录优先）、浏览器书签树一致：同级子目录在插件之上。
+    const tree = build({
+      categories: [{ id: 'child', name: '子目录', parent: 'default' }],
+      plugins: [plugin({ id: 'p1', name: '插件一' })],
+    });
+    const defaultNode = tree.find((node) => node.categoryId === 'default')!;
+    expect(defaultNode.children.map((node) => node.nodeType)).toEqual(['category', 'plugin']);
+  });
+
   it('orders plugins inside a category by the explicit order list', () => {
     const tree = build({
       plugins: [plugin({ id: 'a', name: 'A' }), plugin({ id: 'b', name: 'B' })],

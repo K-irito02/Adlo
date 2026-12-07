@@ -22,6 +22,13 @@ export interface SectionHeaderProps {
   actions?: React.ReactNode;
   expandLabel: string;
   collapseLabel: string;
+  /**
+   * 拖拽落点语义（插件面板用 `category:<id>`）。
+   *
+   * 必须落在段头本身：挂在段包装上时，`closest('[data-plugin-dnd]')` 会让段内
+   * 每一处空白都命中「整个分类」，行级「插入到前后」会被解析成「放入分类」。
+   */
+  dataPluginDnd?: string;
 }
 
 /**
@@ -43,6 +50,7 @@ export const SectionHeader = React.memo(function SectionHeader({
   actions,
   expandLabel,
   collapseLabel,
+  dataPluginDnd,
 }: SectionHeaderProps) {
   const handleNameClick = React.useCallback(() => {
     onSelect?.();
@@ -63,6 +71,7 @@ export const SectionHeader = React.memo(function SectionHeader({
     <div
       className={`adl-multitree-entry__header${isCurrent ? ' is-current' : ''}`}
       onContextMenu={onContextMenu}
+      data-plugin-dnd={dataPluginDnd}
     >
       <div className="adl-multitree-entry__expand">
         <button

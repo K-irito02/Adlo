@@ -45,6 +45,54 @@ interface PluginTreeDndResult {
   handlers: PluginTreeDndHandlers;
 }
 
+/**
+ * 分类头 / 分类行的纵向三区判定。
+ *
+ * 与 `rowZone` 的 20/60/20 相比，把中段（放入）收窄到 40%，上下插入带各占 30%：
+ * 分类行只有 24–34px 高，20% 只有 5–7px，鼠标难以稳定落进去（用户反馈
+ * 「拖到文件夹之间触发不了插入」）。放入整类仍由行中央那一带承担。
+ */
+function categoryRowZone(clientY: number, rect: DOMRect): 'before' | 'after' | 'middle' {
+  const y = clientY - rect.top;
+  if (y <= rect.height * 0.3) {
+    return 'before';
+  }
+  if (y >= rect.height * 0.7) {
+    return 'after';
+  }
+  return 'middle';
+}
+
+/**
+ * 光标纵向位置最近的拖拽行（找不到即 `null`）。
+ *
+ * 只用于「光标落在行与行之间的缝隙」这条兜底路径：缝隙本身不在任何
+ * `[data-plugin-dnd]` 元素内，但用户意图显然是插到相邻两行之间。
+ */
+function nearestRowAt(clientY: number): HTMLElement | null {
+  const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-plugin-dnd]'));
+  let best: HTMLElement | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const row of rows) {
+    const rect = row.getBoundingClientRect();
+    // 点在行内（纵向）时不参与——那属于正常命中路径。
+    if (clientY >= rect.top && clientY <= rect.bottom) {
+      return null;
+    }
+    const distance = clientY < rect.top ? rect.top - clientY : clientY - rect.bottom;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = row;
+    }
+  }
+  // 距最近行超过一行高就不算「行间缝隙」，避免把远离树的点击也吸进来。
+  if (!best) {
+    return null;
+  }
+  const rect = best.getBoundingClientRect();
+  return bestDistance <= rect.height ? best : null;
+}
+
 /** 行元素上记录拖拽语义：`data-plugin-dnd="category:<id>" | "plugin:<id>"`。 */
 function parseDndTarget(row: HTMLElement | null): DragPayload | null {
   const raw = row?.dataset.pluginDnd;
@@ -84,6 +132,133 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
 
   useEffect(() => () => cleanup(), [cleanup]);
 
+  /** 以某一行为锚点计算落点（主命中路径与「最近行」兜底共用同一套规则）。 */
+  const computeDropOnRow = useCallback(
+    (
+      row: HTMLElement,
+      payload: DragPayload,
+      clientY: number,
+      insertAfterHint?: boolean,
+    ): DropComputation | null => {
+      const info = parseDndTarget(row);
+      if (!info) {
+        return null;
+      }
+      const rect = row.getBoundingClientRect();
+      const indicatorFor = (kind: PluginTreeDndIndicator['kind']): PluginTreeDndIndicator => ({
+        kind,
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      });
+      const insertLine = (after: boolean): PluginTreeDndIndicator => ({
+        ...indicatorFor('insert'),
+        top: after ? rect.bottom : rect.top,
+        height: 2,
+      });
+
+      const state = useAppStore.getState();
+      const categoryZone = categoryRowZone(clientY, rect);
+      const rowMidZone = rowZone(clientY, rect);
+
+      // 分类行整行都参与：中间带 = 放入该分类，上下缘 = 同级插入。
+      if (info.kind === 'category') {
+        if (insertAfterHint === undefined && categoryZone === 'middle') {
+          const move: PluginCategoryMove =
+            payload.kind === 'plugin'
+              ? { kind: 'plugin', id: payload.id, target: { kind: 'into', categoryId: info.id } }
+              : { kind: 'category', id: payload.id, target: { kind: 'into', categoryId: info.id } };
+          return { move, indicator: indicatorFor('into') };
+        }
+        const after = insertAfterHint ?? categoryZone === 'after';
+        const parent = state.pluginCategories.find((c) => c.id === info.id)?.parent ?? null;
+        const siblings = state.pluginCategories.filter((c) => c.parent === parent);
+        let index = siblings.findIndex((c) => c.id === info.id) + (after ? 1 : 0) || 0;
+        if (siblings.length === 0) {
+          index = 0;
+        }
+        const movingIndex = siblings.findIndex((c) => c.id === payload.id);
+        if (movingIndex >= 0 && movingIndex < index) {
+          index -= 1;
+        }
+        if (payload.kind === 'category') {
+          return {
+            move: {
+              kind: 'category',
+              id: payload.id,
+              target: { kind: 'insert', parent, index },
+            },
+            indicator: insertLine(after),
+          };
+        }
+        // 插件拖到分类行上下缘：插到该分类（作为归属）的顺序首/尾。
+        const order = state.pluginCategoryOrder[info.id] ?? [];
+        const insertAt = after ? order.length : 0;
+        return {
+          move: {
+            kind: 'plugin',
+            id: payload.id,
+            target: { kind: 'insert', categoryId: info.id, index: insertAt },
+          },
+          indicator: insertLine(after),
+        };
+      }
+
+      // 插件行：只支持前后插入（同分类内重排）。
+      //
+      // 拖**目录**到插件行也是合法操作：同级顺序里子目录排在插件之前，用户把目录
+      // 拖到插件的上缘/下缘，表达的是「插到这个兄弟位置」。此前这里直接判 invalid，
+      // 于是「把目录插到插件与其它目录之间」做不成（用户反馈）。
+      const targetCategoryId = state.pluginCategoryByPlugin[info.id] ?? DEFAULT_PLUGIN_CATEGORY;
+      const after = insertAfterHint ?? rowMidZone === 'after';
+
+      if (payload.kind === 'category') {
+        // 目录没有「放进插件」的语义：缝隙兜底（insertAfterHint 已给）时按最近行插，
+        // 直接命中插件行中部则无效。
+        if (insertAfterHint === undefined && rowMidZone === 'middle') {
+          return { indicator: indicatorFor('invalid') };
+        }
+        const parent =
+          state.pluginCategories.find((c) => c.id === targetCategoryId)?.parent ?? null;
+        const siblings = state.pluginCategories.filter((c) => c.parent === parent);
+        const anchorIndex = siblings.findIndex((c) => c.id === targetCategoryId);
+        let index = anchorIndex < 0 ? siblings.length : anchorIndex + (after ? 1 : 0);
+        const movingIndex = siblings.findIndex((c) => c.id === payload.id);
+        if (movingIndex >= 0 && movingIndex < index) {
+          index -= 1;
+        }
+        return {
+          move: {
+            kind: 'category',
+            id: payload.id,
+            target: { kind: 'insert', parent, index },
+          },
+          indicator: insertLine(after),
+        };
+      }
+
+      // 插件 → 插件：`reinsert` 在「移除后」的列表上下标，因此索引按去重后坐标
+      // 计算：目标在被拖拽项之后且同属时，前移一位。
+      const order = state.pluginCategoryOrder[targetCategoryId] ?? [];
+      const ownIndex = order.indexOf(info.id);
+      let index = (ownIndex < 0 ? 0 : ownIndex) + (after ? 1 : 0);
+      const movingOwnIndex = order.indexOf(payload.id);
+      if (movingOwnIndex >= 0 && movingOwnIndex < index) {
+        index -= 1;
+      }
+      return {
+        move: {
+          kind: 'plugin',
+          id: payload.id,
+          target: { kind: 'insert', categoryId: targetCategoryId, index },
+        },
+        indicator: insertLine(after),
+      };
+    },
+    [],
+  );
+
   const computeDrop = useCallback(
     (
       target: EventTarget | null,
@@ -92,107 +267,36 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
       payload: DragPayload,
     ): DropComputation | null => {
       const row = closestElement(target, '[data-plugin-dnd]');
-      if (!row) {
-        // 树外空白：分类拖出即「恢复为顶层目录」；插件拖出无有效语义（忽略）。
-        if (payload.kind === 'category') {
-          const roots = useAppStore.getState().pluginCategories.filter((c) => c.parent === null);
-          return {
-            move: {
-              kind: 'category',
-              id: payload.id,
-              target: { kind: 'new-root', index: roots.length },
-            },
-            indicator: { kind: 'insert', top: clientY, left: clientX, width: 80, height: 2 },
-          };
+      if (row) {
+        return computeDropOnRow(row, payload, clientY);
+      }
+      // 落在行与行之间的缝隙（树容器的 padding / 行间 gap）：按光标纵向位置
+      // 找最近一行，判定「插到它前面 / 后面」。否则这些缝隙会被当成「树外空白」，
+      // 拖到两行之间就变成「恢复顶层」而不是插入。
+      const nearest = nearestRowAt(clientY);
+      if (nearest) {
+        const nearestRect = nearest.getBoundingClientRect();
+        const after = clientY > nearestRect.top + nearestRect.height / 2;
+        const computed = computeDropOnRow(nearest, payload, clientY, after);
+        if (computed?.move) {
+          return computed;
         }
-        return null;
       }
-      const info = parseDndTarget(row);
-      if (!info) {
-        return null;
-      }
-      const rect = row.getBoundingClientRect();
-
-      const indicatorFor = (kind: PluginTreeDndIndicator['kind']): PluginTreeDndIndicator => ({
-        kind,
-        top: rect.top,
-        left: rect.left,
-        width: rect.width,
-        height: rect.height,
-      });
-
-      // 落到分类头：整行视为「放入该分类」目标（分类嵌套 / 插件改归属）。
-      const isCategoryHead = info.kind === 'category';
-      const zone = rowZone(clientY, rect);
-
-      if (isCategoryHead && zone === 'middle') {
-        const move: PluginCategoryMove =
-          payload.kind === 'plugin'
-            ? { kind: 'plugin', id: payload.id, target: { kind: 'into', categoryId: info.id } }
-            : { kind: 'category', id: payload.id, target: { kind: 'into', categoryId: info.id } };
-        return { move, indicator: indicatorFor('into') };
-      }
-
-      if (info.kind === 'plugin') {
-        // 插件需落到分类/插件；分类落到插件行不构成有效目标（拖回顶层走树外空白）。
-        if (payload.kind === 'category') {
-          return { indicator: indicatorFor('invalid') };
-        }
-        // 插件行：按前后插入到该插件所在分类。`reinsert` 在「移除后」的列表上下标，
-        // 因此索引按去重后坐标计算：目标在被拖拽项之后且同属时，前移一位。
-        const categoryId =
-          useAppStore.getState().pluginCategoryByPlugin[info.id] ?? DEFAULT_PLUGIN_CATEGORY;
-        const order = useAppStore.getState().pluginCategoryOrder[categoryId] ?? [];
-        const ownIndex = order.indexOf(info.id);
-        let index = (ownIndex < 0 ? 0 : ownIndex) + (zone === 'after' ? 1 : 0);
-        const movingOwnIndex = order.indexOf(payload.id);
-        if (movingOwnIndex >= 0 && movingOwnIndex < index) {
-          index -= 1;
-        }
-        const move: PluginCategoryMove = {
-          kind: 'plugin',
-          id: payload.id,
-          target: { kind: 'insert', categoryId, index },
-        };
-        return {
-          move,
-          indicator: {
-            ...indicatorFor('insert'),
-            top: zone === 'after' ? rect.bottom : rect.top,
-            height: 2,
-          },
-        };
-      }
-
-      // 落在分类头的上下缘：按同一 parent 顺序插入（分类）。
+      // 树外空白：分类拖出即「恢复为顶层目录」；插件拖出无有效语义（忽略）。
       if (payload.kind === 'category') {
-        const parent =
-          useAppStore.getState().pluginCategories.find((c) => c.id === info.id)?.parent ?? null;
-        const siblings = useAppStore.getState().pluginCategories.filter((c) => c.parent === parent);
-        const ownIndex = siblings.findIndex((c) => c.id === info.id);
-        let index = (ownIndex < 0 ? 0 : ownIndex) + (zone === 'after' ? 1 : 0);
-        const movingOwnIndex = siblings.findIndex((c) => c.id === payload.id);
-        if (movingOwnIndex >= 0 && movingOwnIndex < index) {
-          index -= 1;
-        }
-        const move: PluginCategoryMove = {
-          kind: 'category',
-          id: payload.id,
-          target: { kind: 'insert', parent, index },
-        };
+        const roots = useAppStore.getState().pluginCategories.filter((c) => c.parent === null);
         return {
-          move,
-          indicator: {
-            ...indicatorFor('insert'),
-            top: zone === 'after' ? rect.bottom : rect.top,
-            height: 2,
+          move: {
+            kind: 'category',
+            id: payload.id,
+            target: { kind: 'new-root', index: roots.length },
           },
+          indicator: { kind: 'insert', top: clientY, left: clientX, width: 80, height: 2 },
         };
       }
-
-      return { indicator: indicatorFor('invalid') };
+      return null;
     },
-    [],
+    [computeDropOnRow],
   );
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {

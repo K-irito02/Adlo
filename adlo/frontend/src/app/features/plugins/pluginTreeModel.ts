@@ -93,7 +93,11 @@ export function buildPluginTree(input: BuildPluginTreeInput): PluginTreeNode[] {
       nodeType: 'category',
       categoryId: category.id,
       pluginCount: plugins.length,
+      // 同级顺序：子目录在前、插件在后。
+      // 与文件面板（后端 `kind.cmp` 目录优先）和浏览器书签树一致；此前是「插件先、
+      // 子目录后」，新分类建出来会排到同级插件下面（用户反馈顺序不对）。
       children: [
+        ...childGroups,
         ...plugins.map(
           (plugin): PluginTreeNode => ({
             path: `${PLUGIN_NODE_PREFIX}${plugin.id}`,
@@ -106,7 +110,6 @@ export function buildPluginTree(input: BuildPluginTreeInput): PluginTreeNode[] {
             children: [],
           }),
         ),
-        ...childGroups,
       ],
     };
     // 空分类也占位：用户新建的分类必须一直可见。此前「无插件且无子分类就整枝丢弃」

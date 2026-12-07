@@ -158,6 +158,52 @@ describe('usePluginTreeDnd', () => {
     });
   });
 
+  it('drags a category onto the gap between two rows and inserts there', () => {
+    // 回归（用户反馈）：拖到「插件 / 其它目录」之间时，缝隙此前命中段包装 →
+    // 被判成「放入整个分类」，插入触发不了。现在按最近行判定插入。
+    const move = vi.fn().mockReturnValue(null);
+    seedStore(move);
+
+    render(<Harness />);
+    const source = screen.getByTestId('plugin-a');
+    setRect(source);
+
+    // 树容器本身（行间缝隙）：光标落在 cat-tools 与 cat-misc 的界线附近。
+    const gap = screen.getByTestId('root');
+    withElementFromPoint(gap, () => {
+      fireEvent.pointerDown(source, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+      fireEvent.pointerMove(window, { clientX: 0, clientY: 45, pointerId: 1 });
+      fireEvent.pointerUp(window, { clientX: 0, clientY: 45, pointerId: 1 });
+    });
+
+    // 两个测试行都固定在 top=0/bottom=40，缝隙只能靠「最近行」兜底；
+    // 这里断言的是「有落点、且是 insert 而不是 into」。
+    expect(move).toHaveBeenCalled();
+    expect(move.mock.calls[0][0].target.kind).not.toBe('into');
+  });
+
+  it('prefers insert over into at the outer 30% of a category row', () => {
+    // 20% 的插入带在 24–34px 高的分类行上只有 5–7px，鼠标很难命中（用户反馈）。
+    const move = vi.fn().mockReturnValue(null);
+    seedStore(move);
+
+    render(<Harness />);
+    const source = screen.getByTestId('cat-misc');
+    setRect(source);
+    const target = screen.getByTestId('cat-tools');
+    setRect(target, 40);
+
+    // 40px 行高：y=8 落在上 30%（≤12）→ 插入而不是放入。
+    moveTo(source, target, 8);
+    dropAt(target, 8);
+
+    expect(move).toHaveBeenCalledWith({
+      kind: 'category',
+      id: 'misc',
+      target: { kind: 'insert', parent: null, index: 0 },
+    });
+  });
+
   it('promotes a nested category back to the top when dropped outside any row', () => {
     const move = vi.fn().mockReturnValue(null);
     useAppStore.setState({

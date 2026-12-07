@@ -93,6 +93,33 @@ describe('plugin flat list row details', () => {
     expect(hover).toContain('right: 0');
   });
 
+  it('right-aligns every row-end slot to the same edge as the section count', () => {
+    // 顶层计数、嵌套目录计数、插件状态点三者必须落在同一条竖线上（用户反馈）。
+    // 段头计数的右缘由 namezone 的 `padding-right: --space-3` 决定，树行与槽必须同值。
+    expect(ruleBody(filesPanelCss, '.adl-plugin-tree .adl-tree-node__row')).toContain(
+      'padding-right: var(--space-3)',
+    );
+    // 状态点右对齐在槽内，不再留 5px 内距（那会让点比计数短 5px）。
+    const status = exactRuleBody(filesPanelCss, '.adl-plugin-tree__status');
+    expect(status).toContain('margin-right: 0');
+  });
+
+  it('swaps the nested-category count for the category-actions button on hover', () => {
+    // 与段头同一套交互：静止显数字，悬停数字淡出、动作按钮出现在同一槽位。
+    const meta = exactRuleBody(
+      filesPanelCss,
+      '.adl-plugin-tree__node--category > .adl-tree-node__row > .adl-filetree__meta',
+    );
+    expect(meta).toContain('position: absolute');
+    expect(meta).toContain('right: var(--space-3)');
+    expect(
+      ruleBody(
+        filesPanelCss,
+        '.adl-plugin-tree__node--category:hover > .adl-tree-node__row > .adl-tree-node__count',
+      ),
+    ).toContain('opacity: 0');
+  });
+
   it('clears the shared label negative margin so the plugin name never covers the logo', () => {
     // 共享 `.adl-filetree__label` 的 `margin: 0 -8px` 是为树干线准备的；
     // 扁平行没有树干线，负边距会把文字拉到 Logo 上（用户反馈「logo 和名称重叠」）。

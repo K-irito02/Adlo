@@ -17,7 +17,9 @@ import {
   IconXCircle,
   IconTrash,
   IconShield,
+  IconCopy,
 } from '@icons';
+import { CopyButton } from '@components/CopyButton';
 import { ConfirmDialog } from '@components/ConfirmDialog';
 import { ContextMenu, type ContextMenuItem } from '@components/ContextMenu';
 import { LoadingRow } from '@components/LoadingRow';
@@ -42,6 +44,25 @@ import { categoryPath } from './pluginCategoryPath';
 import { NavigatorResizeHandle } from '@components/NavigatorResizeHandle';
 import { useNavigatorResize } from '@hooks/useNavigatorResize';
 import { useResolvedTheme } from '@hooks/useResolvedTheme';
+import { copyToClipboard } from '@utils/clipboard';
+
+/**
+ * 插件面板里「点空白取消分类选中」的保留区。
+ *
+ * 行与段头由树自己的 handler 负责（点它们是选中，不是取消）；这里补充：
+ * 工具栏（导入 / 新建分类直接作用于选中分类）、弹层（对话框 / 菜单）。
+ */
+const PANEL_KEEP_SELECTION_SELECTORS = [
+  '.adl-tool-navigator__context',
+  '.adl-multitree-entry__header',
+  '.adl-tree-node',
+  '.adl-multitree-scrollbar',
+  'button',
+  '[role="button"]',
+  '[role="dialog"]',
+  '[role="menu"]',
+  '.adl-sidebar-menu',
+].join(', ');
 
 type ConsentMode = 'enable' | 'grant';
 
@@ -381,58 +402,102 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
     [pluginById, requestStatus],
   );
 
-  /** 插件右键/行末菜单：四项生命周期操作 + 重新确认权限（票 15）。 */
-  const pluginMenuItems: ContextMenuItem[] = React.useMemo(() => {
-    const plugin = pluginMenu ? pluginById(pluginMenu.id) : null;
-    if (!plugin) {
-      return [];
+  /**
+   * 复制插件 ID 到剪贴板。
+   *
+   * 插件 ID 是清单里 `id` 字段（如 `dev.example.translate`），搜索模式按它匹配、
+   * 宿主按它记账，但界面上此前无处可看。失败走统一错误条，不静默吞掉。
+   */
+  const copyPluginId = React.useCallback(async (pluginId: string) => {
+    const result = await copyToClipboard(pluginId);
+    if (!result.ok) {
+      setError(result.error);
     }
-    return [
-      {
-        id: 'enable',
-        label: t.pluginEnable,
-        icon: <IconPlay size={12} decorative />,
-        disabled: plugin.status === 'enabled',
-        action: () => runPluginAction(plugin.id, 'enable'),
-      },
-      {
-        id: 'stop',
-        label: t.pluginStop,
-        icon: <IconStopCircle size={12} decorative />,
-        disabled: plugin.status === 'stopped',
-        action: () => runPluginAction(plugin.id, 'stop'),
-      },
-      {
-        id: 'disable',
-        label: t.pluginDisable,
-        icon: <IconXCircle size={12} decorative />,
-        disabled: plugin.status === 'disabled',
-        action: () => runPluginAction(plugin.id, 'disable'),
-      },
-      { id: 'sep-1', separator: true },
-      {
-        id: 'reconsent',
-        label: t.pluginReconsent,
-        icon: <IconShield size={12} decorative />,
-        action: () => runPluginAction(plugin.id, 'reconsent'),
-      },
-      {
-        id: 'clear-data',
-        label: t.pluginClearData,
-        icon: <IconRefreshCw size={12} decorative />,
-        hint: t.pluginClearDataHint,
-        action: () => runPluginAction(plugin.id, 'clearData'),
-      },
-      { id: 'sep-2', separator: true },
-      {
-        id: 'uninstall',
-        label: t.pluginUninstall,
-        icon: <IconTrash size={12} decorative />,
-        danger: true,
-        action: () => runPluginAction(plugin.id, 'uninstall'),
-      },
-    ];
-  }, [pluginMenu, pluginById, runPluginAction, t]);
+  }, []);
+
+  /**
+   * 面板级「点空白取消分类选中」。
+   *
+   * 树自己的空白处理只覆盖树内；主内容区与导航列的其它空白同样应能取消选中，
+   * 否则选中态只能靠点树来撤销（用户反馈「只有点左侧栏空区域才生效」）。
+   * 保留区（工具栏 / 对话框 / 菜单）的点击不取消：那里的按钮直接作用于选中分类。
+   */
+  const handlePanelClick = React.useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (!useAppStore.getState().selectedPluginCategoryId) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (!target) {
+        return;
+      }
+      if (target.closest(PANEL_KEEP_SELECTION_SELECTORS)) {
+        return;
+      }
+      selectPluginCategory(null);
+    },
+    [selectPluginCategory],
+  );
+
+  /** 插件右键/行末菜单：五项生命周期操作 + 重新确认权限（票 15）。 */ const pluginMenuItems: ContextMenuItem[] =
+    React.useMemo(() => {
+      const plugin = pluginMenu ? pluginById(pluginMenu.id) : null;
+      if (!plugin) {
+        return [];
+      }
+      return [
+        {
+          id: 'enable',
+          label: t.pluginEnable,
+          icon: <IconPlay size={12} decorative />,
+          disabled: plugin.status === 'enabled',
+          action: () => runPluginAction(plugin.id, 'enable'),
+        },
+        {
+          id: 'stop',
+          label: t.pluginStop,
+          icon: <IconStopCircle size={12} decorative />,
+          disabled: plugin.status === 'stopped',
+          action: () => runPluginAction(plugin.id, 'stop'),
+        },
+        {
+          id: 'disable',
+          label: t.pluginDisable,
+          icon: <IconXCircle size={12} decorative />,
+          disabled: plugin.status === 'disabled',
+          action: () => runPluginAction(plugin.id, 'disable'),
+        },
+        { id: 'sep-1', separator: true },
+        {
+          id: 'copy-id',
+          label: t.pluginCopyId,
+          icon: <IconCopy size={12} decorative />,
+          action: () => void copyPluginId(plugin.id),
+        },
+        { id: 'sep-2', separator: true },
+        {
+          id: 'reconsent',
+          label: t.pluginReconsent,
+          icon: <IconShield size={12} decorative />,
+          action: () => runPluginAction(plugin.id, 'reconsent'),
+        },
+        {
+          id: 'clear-data',
+          label: t.pluginClearData,
+          icon: <IconRefreshCw size={12} decorative />,
+          hint: t.pluginClearDataHint,
+          action: () => runPluginAction(plugin.id, 'clearData'),
+        },
+        { id: 'sep-3', separator: true },
+        {
+          id: 'uninstall',
+          label: t.pluginUninstall,
+          icon: <IconTrash size={12} decorative />,
+          danger: true,
+          action: () => runPluginAction(plugin.id, 'uninstall'),
+        },
+      ];
+    }, [pluginMenu, pluginById, runPluginAction, t, copyPluginId]);
 
   const pendingPlugin = pending ? pluginById(pending.pluginId) : null;
   const consentPlugin = consent ? pluginById(consent.pluginId) : null;
@@ -596,6 +661,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
       <div
         className="adl-tool-surface adl-tool-surface--plugins"
         style={{ '--adl-files-nav-width': `${pluginsNavigatorWidth}px` } as React.CSSProperties}
+        onClick={handlePanelClick}
       >
         {!navigatorCollapsed ? (
           <aside className="adl-tool-navigator" aria-label={t.toolPlugins}>
@@ -1269,6 +1335,22 @@ function PluginArchiveSections({
             <dd>{t.pluginSummaryTrustValue}</dd>
             <dt>{t.pluginSummaryVersion}</dt>
             <dd>v{plugin.version}</dd>
+            <dt>{t.pluginSummaryId}</dt>
+            <dd>
+              <span className="adl-plugin-archive__id">
+                <span className="adl-plugin-archive__id-text" title={plugin.id}>
+                  {plugin.id}
+                </span>
+                <CopyButton
+                  text={plugin.id}
+                  size={12}
+                  className="adl-plugin-archive__id-copy"
+                  tooltip={t.pluginCopyId}
+                  tooltipCopied={t.pluginIdCopied}
+                  nativeTooltip
+                />
+              </span>
+            </dd>
             <dt>{t.pluginOriginsLabel}</dt>
             <dd>
               {plugin.origins.length > 0 ? (

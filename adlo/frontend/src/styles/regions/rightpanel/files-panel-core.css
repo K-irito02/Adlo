@@ -471,11 +471,47 @@
   flex: none;
 }
 
+/* 行末右内距与段头对齐。
+ *
+ * 段头计数的右缘 = `.adl-multitree-entry__namezone` 的 `padding-right: --space-3`；
+ * 树行默认只有 `padding-right: --space-2`，于是「子目录的数字 / 插件状态点」比
+ * 顶层目录的数字更靠右，不在一条竖线上（用户反馈）。统一成同一内距。 */
+.adl-plugin-tree .adl-tree-node__row {
+  padding-right: var(--space-3);
+}
+
+/* 嵌套目录行：计数常驻在右，悬停时让位给「分类操作」。
+ *
+ * 行内的动作挂在 `.adl-filetree__meta` 里、且在计数**之前**（DOM 顺序），
+ * 不脱流就会把按钮排在数字左边（用户反馈）。这里把它绝对定位到与段头动作
+ * 相同的位置（右侧同内距），悬停时计数淡出，两者在同一槽位互换。 */
+.adl-plugin-tree__node--category > .adl-tree-node__row > .adl-filetree__meta {
+  position: absolute;
+  right: var(--space-3);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+}
+
+.adl-plugin-tree__node--category > .adl-tree-node__row > .adl-tree-node__count {
+  padding-right: 0;
+}
+
+.adl-plugin-tree__node--category:hover > .adl-tree-node__row > .adl-tree-node__count,
+.adl-plugin-tree__node--category:has(:focus-visible) > .adl-tree-node__row > .adl-tree-node__count {
+  opacity: 0;
+}
+
+/* 状态点：右对齐在槽内，与目录行的计数同一条右边缘。
+ *
+ * 不能像早先那样给右侧留 5px 内距把点「居中」在槽里：那样点的右缘会比
+ * 顶层 / 嵌套目录的计数右缘短 5px，三者不在一条竖线上（用户反馈）。
+ * 槽本身已 `justify-content: flex-end`，右对齐即可与计数对齐。 */
 .adl-plugin-tree__status {
   width: 6px;
   height: 6px;
   margin-left: auto;
-  margin-right: 5px;
+  margin-right: 0;
   flex: none;
   border-radius: 50%;
   transition: opacity var(--duration-150) var(--ease-default);
@@ -1163,6 +1199,37 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
 
 .adl-plugin-archive__muted {
   color: var(--text-muted);
+}
+
+/* 插件 ID：等宽、可点击区域只给复制按钮。
+ * ID 是清单里的机器标识（`dev.example.translate`），用等宽字体与正文区分；
+ * 单行省略，完整值由 title 与复制按钮承担（摘要表要求每行只占一行）。 */
+.adl-plugin-archive__id {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.adl-plugin-archive__id-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
+.adl-plugin-archive__id-copy {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.adl-plugin-archive__id-copy:hover {
+  color: var(--text-primary);
 }
 
 /* origin 以纯文本列出（不再套 chip 的边框与底色）。

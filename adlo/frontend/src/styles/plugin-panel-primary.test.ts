@@ -89,6 +89,15 @@ describe('plugin primary area keeps the plugin surface in front', () => {
     expect(plainList).toContain('white-space: nowrap');
   });
 
+  it('shows the plugin ID as one-line mono text with a copy affordance', () => {
+    // 搜索模式按 ID 匹配，界面上必须能看到它（用户反馈「哪有 ID」）。
+    const idText = exactRuleBody(filesPanelCss, '.adl-plugin-archive__id-text');
+    expect(idText).toContain('font-family: var(--font-mono)');
+    expect(idText).toContain('text-overflow: ellipsis');
+    expect(idText).toContain('white-space: nowrap');
+    expect(exactRuleBody(filesPanelCss, '.adl-plugin-archive__id-copy')).not.toBeNull();
+  });
+
   it('puts the facts left and the danger actions right on the same footer row', () => {
     const footer = exactRuleBody(filesPanelCss, '.adl-plugin-archive__footer');
     expect(footer).toContain('justify-content: space-between');
