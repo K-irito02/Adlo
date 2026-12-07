@@ -18,8 +18,8 @@ use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::{Connection, OptionalExtension, params};
 use semver::Version;
 
+use crate::capability::CapabilityId;
 use crate::copy;
-use crate::domain::{CapabilityId, DomainId, DomainRegistry};
 use crate::ids::PluginId;
 use crate::manifest::{Capability, MANIFEST_FILE, Manifest};
 use adl_errors::AppError;
@@ -36,7 +36,6 @@ CREATE TABLE IF NOT EXISTS plugins (
     id            TEXT PRIMARY KEY,
     name          TEXT NOT NULL,
     version       TEXT NOT NULL,
-    domain        TEXT NOT NULL,
     status        TEXT NOT NULL,
     consented     INTEGER NOT NULL,
     grants        TEXT NOT NULL,
@@ -61,11 +60,10 @@ CREATE TABLE IF NOT EXISTS builtin_plugins (
 );
 ";
 
-const EXPECTED_COLUMNS: [&str; 12] = [
+const EXPECTED_COLUMNS: [&str; 11] = [
     "id",
     "name",
     "version",
-    "domain",
     "status",
     "consented",
     "grants",
@@ -76,7 +74,7 @@ const EXPECTED_COLUMNS: [&str; 12] = [
     "builtin",
 ];
 
-const COLUMNS: &str = "id, name, version, domain, status, consented, grants, \
+const COLUMNS: &str = "id, name, version, status, consented, grants, \
                        manifest_json, install_dir, source_dir, installed_at, builtin";
 
 static SQL_LIST: LazyLock<String> =
@@ -162,7 +160,6 @@ pub struct InstalledPlugin {
     pub id: PluginId,
     pub name: String,
     pub version: Version,
-    pub domain: DomainId,
     pub status: PluginStatus,
     pub consented: bool,
     /// 出厂内置插件标记；普通导入恒为 `false`，只有宿主注册内置插件时置位。
@@ -174,7 +171,7 @@ pub struct InstalledPlugin {
     pub origins: Vec<String>,
     /// 面板入口页（相对副本目录）；无面板 UI 的插件为 `None`。
     pub panel_entry: Option<String>,
-    /// 声明式图标（相对副本目录，`.png` / `.svg`）；缺省时界面回落域图标。
+    /// 声明式图标（相对副本目录，`.png` / `.svg`）；缺省时界面回落兜底图标。
     pub icon: Option<String>,
     /// 宿主副本目录（绝对路径）；仅供宿主界面「打开插件目录」使用，运行期不读它。
     pub install_dir: PathBuf,
@@ -187,7 +184,6 @@ pub struct InstalledPlugin {
 pub struct PluginRegistry {
     pool: Pool<SqliteConnectionManager>,
     plugins_dir: PathBuf,
-    domains: DomainRegistry,
     host_version: Version,
 }
 
@@ -227,18 +223,7 @@ impl PluginRegistry {
             .build(manager)
             .map_err(|error| AppError::Storage(format!("创建插件连接池失败：{error}")))?;
 
-        Ok(Self {
-            pool,
-            plugins_dir: plugins_dir.to_path_buf(),
-            domains: DomainRegistry::v1(),
-            host_version,
-        })
-    }
-
-    /// 替换域集合（宿主注册自定义域后用这个入口）。
-    pub fn with_domains(mut self, domains: DomainRegistry) -> Self {
-        self.domains = domains;
-        self
+        Ok(Self { pool, plugins_dir: plugins_dir.to_path_buf(), host_version })
     }
 
     /// 全部已登记插件，按标识排序。
@@ -274,7 +259,7 @@ impl PluginRegistry {
             .optional()
             .map_err(|error| AppError::Storage(format!("读取插件清单失败：{error}")))?;
         let json = json.ok_or_else(|| AppError::NotFound(format!("插件 {id} 不存在")))?;
-        Manifest::parse_with(&json, &self.domains)
+        Manifest::parse(&json)
     }
 
     /// 该插件是否被用户卸载过（仅内置插件会有墓碑行）。
@@ -313,7 +298,7 @@ impl PluginRegistry {
         allow_same_version: bool,
     ) -> Result<InstalledPlugin, AppError> {
         let manifest_json = self.read_manifest_file(source_dir)?;
-        let manifest = Manifest::parse_with(&manifest_json, &self.domains)?;
+        let manifest = Manifest::parse(&manifest_json)?;
         if !manifest.is_compatible_with(&self.host_version) {
             return Err(AppError::InvalidInput(format!(
                 "插件 {} 要求宿主版本不低于 {}，当前为 {}",
@@ -378,7 +363,7 @@ impl PluginRegistry {
         installed_at: &str,
     ) -> Result<Option<InstalledPlugin>, AppError> {
         let manifest_json = self.read_manifest_file(source_dir)?;
-        let manifest = Manifest::parse_with(&manifest_json, &self.domains)?;
+        let manifest = Manifest::parse(&manifest_json)?;
         let id = manifest.id.as_str().to_string();
 
         if self.builtin_dismissed(&id)? {
@@ -398,7 +383,7 @@ impl PluginRegistry {
         installed_at: &str,
     ) -> Result<InstalledPlugin, AppError> {
         let manifest_json = self.read_manifest_file(source_dir)?;
-        let manifest = Manifest::parse_with(&manifest_json, &self.domains)?;
+        let manifest = Manifest::parse(&manifest_json)?;
         // 源目录与请求的 id 不一致时直接拒绝：否则会登记另一个插件，而请求的
         // 墓碑仍在，界面看到的「恢复」既没生效也说不清原因。
         if manifest.id.as_str() != id {
@@ -581,16 +566,10 @@ impl PluginRegistry {
         Ok(())
     }
 
-    /// 记录插件当前状态。启用前必须已确认授权，且所属域在当前宿主可用。
+    /// 记录插件当前状态。启用前必须已确认授权。
     pub fn set_status(&self, id: &str, status: PluginStatus) -> Result<(), AppError> {
         let plugin = self.get(id)?;
         if status != PluginStatus::Disabled {
-            if !self.domains.is_enabled(&plugin.domain) {
-                return Err(AppError::InvalidInput(format!(
-                    "插件 {id} 所属域 {} 在当前宿主不可用",
-                    plugin.domain
-                )));
-            }
             // stopped 仍会挂载面板沙箱（决策 C），所以未同意时同样不能离开 disabled。
             if !plugin.consented {
                 return Err(AppError::ApprovalRequired(format!(
@@ -751,14 +730,13 @@ impl PluginRegistry {
         match previous {
             Some(row) => conn.execute(
                 "INSERT OR REPLACE INTO plugins (
-                     id, name, version, domain, status, consented, grants,
+                     id, name, version, status, consented, grants,
                      manifest_json, install_dir, source_dir, installed_at, builtin
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     row.id,
                     row.name,
                     row.version,
-                    row.domain,
                     row.status,
                     row.consented,
                     row.grants,
@@ -834,13 +812,12 @@ impl PluginRegistry {
         let conn = self.connection()?;
         conn.execute(
             "INSERT INTO plugins (
-                 id, name, version, domain, status, consented, grants,
+                 id, name, version, status, consented, grants,
                  manifest_json, install_dir, source_dir, installed_at
-             ) VALUES (?1, ?2, ?3, ?4, 'disabled', 0, '[]', ?5, ?6, ?7, ?8)
+             ) VALUES (?1, ?2, ?3, 'disabled', 0, '[]', ?4, ?5, ?6, ?7)
              ON CONFLICT(id) DO UPDATE SET
                  name = excluded.name,
                  version = excluded.version,
-                 domain = excluded.domain,
                  status = 'disabled',
                  consented = 0,
                  grants = '[]',
@@ -852,7 +829,6 @@ impl PluginRegistry {
                 manifest.id.as_str(),
                 manifest.name,
                 manifest.version.to_string(),
-                manifest.domain.as_str(),
                 manifest_json,
                 path_text(install_dir),
                 path_text(source_dir),
@@ -869,16 +845,14 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::test_support::{Fixture, INSTALLED_AT, capabilities_for};
+    use crate::test_support::{Fixture, INSTALLED_AT};
 
-    fn make_fixture(version: &str, domain: &str, extra: &str) -> Fixture {
-        crate::test_support::fixture(
-            "dev.example.demo",
-            version,
-            domain,
-            capabilities_for(domain),
-            extra,
-        )
+    /// 夹具默认声明 `panel.ui` + `plugin.storage`（配额 1024 KB）。
+    const DEFAULT_CAPABILITIES: &str =
+        r#"{ "id": "panel.ui" }, { "id": "plugin.storage", "quotaKb": 1024 }"#;
+
+    fn make_fixture(version: &str, extra: &str) -> Fixture {
+        crate::test_support::fixture("dev.example.demo", version, DEFAULT_CAPABILITIES, extra)
     }
 
     fn tombstone_row_count(registry: &PluginRegistry) -> i64 {
@@ -888,7 +862,7 @@ mod tests {
 
     #[test]
     fn install_copies_files_and_registers_plugin() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
 
         let plugin = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
@@ -896,7 +870,6 @@ mod tests {
         assert_eq!(plugin.id.as_str(), "dev.example.demo");
         assert_eq!(plugin.name, "演示插件");
         assert_eq!(plugin.version.to_string(), "1.0.0");
-        assert_eq!(plugin.domain.as_str(), "browser");
         assert_eq!(plugin.status, PluginStatus::Disabled);
         assert!(!plugin.consented);
         assert!(plugin.grants.is_empty());
@@ -908,7 +881,7 @@ mod tests {
 
     #[test]
     fn invalid_manifest_leaves_no_trace() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         fs::write(fixture.source.join("adlo-plugin.json"), "{ not json").unwrap();
         let registry = fixture.open();
 
@@ -926,7 +899,7 @@ mod tests {
 
     #[test]
     fn reimport_same_version_is_rejected() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
@@ -943,7 +916,7 @@ mod tests {
 
     #[test]
     fn version_change_disables_and_clears_grants() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry
@@ -951,7 +924,7 @@ mod tests {
             .unwrap();
         registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
 
-        let upgraded = make_fixture("2.0.0", "browser", "");
+        let upgraded = make_fixture("2.0.0", "");
         let plugin = registry.install_from_dir(&upgraded.source, INSTALLED_AT).unwrap();
 
         assert_eq!(plugin.version.to_string(), "2.0.0");
@@ -966,7 +939,7 @@ mod tests {
 
     #[test]
     fn uninstall_removes_copy_but_keeps_source() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         let plugin = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
@@ -979,7 +952,7 @@ mod tests {
 
     #[test]
     fn grants_and_status_survive_reopen() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
@@ -996,7 +969,7 @@ mod tests {
 
     #[test]
     fn enabling_without_consent_is_rejected() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
@@ -1010,7 +983,7 @@ mod tests {
 
     #[test]
     fn undeclared_grant_is_rejected() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
@@ -1025,25 +998,8 @@ mod tests {
     }
 
     #[test]
-    fn disabled_domain_cannot_be_enabled() {
-        let fixture = make_fixture("1.0.0", "terminal", "");
-        let registry = fixture.open();
-        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
-        registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
-
-        let error = registry
-            .set_status("dev.example.demo", PluginStatus::Enabled)
-            .expect_err("terminal domain is reserved");
-
-        assert!(
-            matches!(error, AppError::InvalidInput(ref message) if message.contains("不可用")),
-            "{error}"
-        );
-    }
-
-    #[test]
     fn fresh_staging_directories_survive_open() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         fs::create_dir_all(fixture.plugins_dir.join(".staging-inflight")).unwrap();
         fs::create_dir_all(fixture.plugins_dir.join(".trash-inflight")).unwrap();
 
@@ -1055,14 +1011,14 @@ mod tests {
 
     #[test]
     fn failed_upgrade_keeps_previous_install() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
         registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
 
         // 新版本清单合法，但缺入口文件：导入应在落盘/记账前失败。
-        let broken = make_fixture("2.0.0", "browser", "");
+        let broken = make_fixture("2.0.0", "");
         fs::remove_file(broken.source.join("panel/index.html")).unwrap();
         let error = registry
             .install_from_dir(&broken.source, INSTALLED_AT)
@@ -1084,7 +1040,7 @@ mod tests {
 
     #[test]
     fn host_older_than_min_host_is_rejected() {
-        let fixture = make_fixture("1.0.0", "browser", r#", "minHost": "9.0.0""#);
+        let fixture = make_fixture("1.0.0", r#", "minHost": "9.0.0""#);
         let registry = fixture.open();
 
         let error = registry
@@ -1100,7 +1056,7 @@ mod tests {
 
     #[test]
     fn oversized_icon_is_rejected_without_trace() {
-        let fixture = make_fixture("1.0.0", "browser", r#", "icon": "assets/icon.png""#);
+        let fixture = make_fixture("1.0.0", r#", "icon": "assets/icon.png""#);
         fs::create_dir_all(fixture.source.join("assets")).unwrap();
         fs::write(fixture.source.join("assets/icon.png"), vec![0_u8; 70 * 1024]).unwrap();
         let registry = fixture.open();
@@ -1119,7 +1075,7 @@ mod tests {
 
     #[test]
     fn revoking_grant_keeps_consent() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry
@@ -1135,7 +1091,7 @@ mod tests {
 
     #[test]
     fn expanding_grant_without_consent_is_rejected() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
@@ -1150,7 +1106,7 @@ mod tests {
 
     #[test]
     fn editing_grants_before_consent_is_rejected() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
@@ -1163,14 +1119,14 @@ mod tests {
 
     #[test]
     fn legacy_column_set_is_rebuilt_on_open() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         {
             // 中间版本（01b 初稿）多出 capabilities 列且无默认值，直接 INSERT 会违反约束。
             let conn = Connection::open(&fixture.db).unwrap();
             conn.execute_batch(
                 "CREATE TABLE plugins (
                      id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL,
-                     domain TEXT NOT NULL, status TEXT NOT NULL, consented INTEGER NOT NULL,
+                     status TEXT NOT NULL, consented INTEGER NOT NULL,
                      grants TEXT NOT NULL, capabilities TEXT NOT NULL, manifest_json TEXT NOT NULL,
                      install_dir TEXT NOT NULL, source_dir TEXT NOT NULL, installed_at TEXT NOT NULL
                  );",
@@ -1186,14 +1142,14 @@ mod tests {
 
     #[test]
     fn rebuilt_schema_drops_builtin_tombstones_too() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         {
             // 模拟上一版列集：缺 builtin 列
             let conn = Connection::open(&fixture.db).unwrap();
             conn.execute_batch(
                 "CREATE TABLE plugins (
                      id TEXT PRIMARY KEY, name TEXT NOT NULL, version TEXT NOT NULL,
-                     domain TEXT NOT NULL, status TEXT NOT NULL, consented INTEGER NOT NULL,
+                     status TEXT NOT NULL, consented INTEGER NOT NULL,
                      grants TEXT NOT NULL, manifest_json TEXT NOT NULL,
                      install_dir TEXT NOT NULL, source_dir TEXT NOT NULL, installed_at TEXT NOT NULL
                  );
@@ -1216,7 +1172,7 @@ mod tests {
     /// SQL 与建表语句漂移。
     #[test]
     fn builtin_tombstone_table_matches_declared_shape() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         let conn = registry.connection().unwrap();
 
@@ -1241,7 +1197,7 @@ mod tests {
 
     #[test]
     fn ensure_builtin_registers_consented_and_enabled() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
 
         let plugin = registry
@@ -1258,7 +1214,7 @@ mod tests {
 
     #[test]
     fn ensure_builtin_is_idempotent_for_same_version() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
         // 内置插件出厂已授权全部能力（含 plugin.storage），可以直接写用户数据。
@@ -1278,7 +1234,7 @@ mod tests {
 
     #[test]
     fn ensure_builtin_skips_a_dismissed_plugin() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
         registry.uninstall("dev.example.demo").unwrap();
@@ -1290,7 +1246,7 @@ mod tests {
 
     #[test]
     fn restore_builtin_brings_a_dismissed_plugin_back() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
         registry.uninstall("dev.example.demo").unwrap();
@@ -1313,7 +1269,7 @@ mod tests {
     /// 不加判据就早退，运行副本会停在旧代码上——用户看到的界面与仓库里的源码不一致。
     #[test]
     fn same_version_source_change_refreshes_the_copy() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
 
@@ -1335,7 +1291,7 @@ mod tests {
     /// 内容没变时同版本必须早退：不能每次都重装（会白白清掉用户数据）。
     #[test]
     fn same_version_unchanged_source_keeps_the_copy_untouched() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
         registry.storage_set("dev.example.demo", "note", "kept", INSTALLED_AT).unwrap();
@@ -1353,13 +1309,13 @@ mod tests {
     /// 恢复失败时必须保留墓碑：否则用户既没恢复插件，也不再能在可恢复列表看到它。
     #[test]
     fn failed_restore_keeps_the_tombstone() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
         registry.uninstall("dev.example.demo").unwrap();
 
         // 清单合法但缺入口文件：登记会在落盘前失败。
-        let broken = make_fixture("1.0.0", "browser", "");
+        let broken = make_fixture("1.0.0", "");
         fs::remove_file(broken.source.join("panel/index.html")).unwrap();
         let error = registry
             .restore_builtin("dev.example.demo", &broken.source, INSTALLED_AT)
@@ -1376,18 +1332,13 @@ mod tests {
     /// 恢复时源目录清单标识与请求 id 不符必须拒绝，避免登记错插件却清错墓碑。
     #[test]
     fn restore_builtin_rejects_a_mismatched_source() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
         registry.uninstall("dev.example.demo").unwrap();
 
-        let other = crate::test_support::fixture(
-            "dev.example.other",
-            "1.0.0",
-            "browser",
-            capabilities_for("browser"),
-            "",
-        );
+        let other =
+            crate::test_support::fixture("dev.example.other", "1.0.0", DEFAULT_CAPABILITIES, "");
         let error = registry
             .restore_builtin("dev.example.demo", &other.source, INSTALLED_AT)
             .expect_err("标识不符必须拒绝");
@@ -1401,7 +1352,7 @@ mod tests {
 
     #[test]
     fn uninstalling_a_plain_plugin_leaves_no_tombstone() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
@@ -1416,7 +1367,7 @@ mod tests {
     /// 写入路径必须由真实的内置行驱动，而不是任何一次卸载都补一条。
     #[test]
     fn uninstalling_an_unknown_plugin_leaves_no_tombstone() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         let before = tombstone_row_count(&registry);
 
@@ -1432,7 +1383,7 @@ mod tests {
     /// 卸载内置插件必须留下墓碑，且事务提交后副本与登记项都已消失。
     #[test]
     fn uninstalling_a_builtin_writes_the_tombstone() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         let plugin = registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap().unwrap();
 
@@ -1448,11 +1399,11 @@ mod tests {
     /// `builtin + 已同意 + enabled`，否则升级过的内置插件会变成「停用的普通插件」。
     #[test]
     fn ensure_builtin_upgrades_and_restores_the_builtin_state() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
 
-        let upgraded = make_fixture("2.0.0", "browser", "");
+        let upgraded = make_fixture("2.0.0", "");
         let plugin = registry.ensure_builtin(&upgraded.source, INSTALLED_AT).unwrap().unwrap();
 
         assert_eq!(plugin.version.to_string(), "2.0.0");
@@ -1469,12 +1420,12 @@ mod tests {
     /// 应用更新不得把用户停用的内置插件重新启用（升级后状态归用户所有）。
     #[test]
     fn upgrade_keeps_a_user_disabled_builtin_disabled() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
         registry.set_status("dev.example.demo", PluginStatus::Disabled).unwrap();
 
-        let upgraded = make_fixture("2.0.0", "browser", "");
+        let upgraded = make_fixture("2.0.0", "");
         let plugin = registry.ensure_builtin(&upgraded.source, INSTALLED_AT).unwrap().unwrap();
 
         assert_eq!(plugin.version.to_string(), "2.0.0");
@@ -1485,12 +1436,12 @@ mod tests {
     /// 用户把内置插件停在「已停止」时，升级后仍应停在 stopped（而不是 enabled）。
     #[test]
     fn upgrade_keeps_a_user_stopped_builtin_stopped() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
         registry.set_status("dev.example.demo", PluginStatus::Stopped).unwrap();
 
-        let upgraded = make_fixture("2.0.0", "browser", "");
+        let upgraded = make_fixture("2.0.0", "");
         let plugin = registry.ensure_builtin(&upgraded.source, INSTALLED_AT).unwrap().unwrap();
 
         assert_eq!(plugin.version.to_string(), "2.0.0");
@@ -1502,7 +1453,7 @@ mod tests {
     /// 重启不得改写用户对内置插件做的生命周期选择（三态语义：disabled/stopped 归用户）。
     #[test]
     fn ensure_builtin_does_not_override_user_lifecycle_choice() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
         registry.set_status("dev.example.demo", PluginStatus::Disabled).unwrap();
@@ -1521,7 +1472,7 @@ mod tests {
     /// 的断言无法证伪）。
     #[test]
     fn builtin_mark_round_trips_through_the_registry() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
         drop(registry);
@@ -1536,11 +1487,11 @@ mod tests {
     /// 列」把内置标记冲掉、让插件从可恢复列表里消失。
     #[test]
     fn plain_reimport_keeps_an_existing_builtin_row() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.ensure_builtin(&fixture.source, INSTALLED_AT).unwrap();
 
-        let upgraded = make_fixture("2.0.0", "browser", "");
+        let upgraded = make_fixture("2.0.0", "");
         let plugin = registry.install_from_dir(&upgraded.source, INSTALLED_AT).unwrap();
 
         assert!(plugin.builtin, "普通重导入不得重置内置标记");
@@ -1550,7 +1501,7 @@ mod tests {
 
     #[test]
     fn freshly_installed_plugin_is_not_builtin() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
 
         let plugin = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
@@ -1567,12 +1518,12 @@ mod tests {
     /// 已内置行升级时置位。
     #[test]
     fn ensure_builtin_does_not_claim_a_plain_plugin_on_the_same_id() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         let plain = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         assert!(!plain.builtin);
 
-        let upgraded = make_fixture("2.0.0", "browser", "");
+        let upgraded = make_fixture("2.0.0", "");
         let plugin = registry.ensure_builtin(&upgraded.source, INSTALLED_AT).unwrap().unwrap();
 
         assert_eq!(plugin.version.to_string(), "2.0.0");
@@ -1583,7 +1534,7 @@ mod tests {
 
     #[test]
     fn stopping_requires_consent_too() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
@@ -1597,7 +1548,7 @@ mod tests {
 
     #[test]
     fn summary_projects_declared_origins() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         fs::write(
             fixture.source.join("adlo-plugin.json"),
             r#"{
@@ -1605,7 +1556,6 @@ mod tests {
               "id": "dev.example.demo",
               "name": "演示插件",
               "version": "1.0.0",
-              "domain": "browser",
               "capabilities": [
                 { "id": "browser.contentScript", "matches": ["http://localhost:5173/*", "https://docs.internal/*"], "js": "content.js" }
               ]
@@ -1627,7 +1577,7 @@ mod tests {
     /// 禁用保留授权与副本，重新启用后状态与授权完整恢复（票 06）。
     #[test]
     fn disable_keeps_grants_and_copy_then_reenable_restores() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         let installed = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry
@@ -1655,7 +1605,7 @@ mod tests {
     /// 与 `storage::tests::uninstall_drops_storage` 覆盖，这里只锁新增契约：身份重置。
     #[test]
     fn reinstall_after_uninstall_does_not_inherit_storage() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry
@@ -1682,7 +1632,7 @@ mod tests {
     /// 未安装直接进入运行态被拒（非法跃迁），错误可读。
     #[test]
     fn enabling_an_unknown_plugin_is_rejected() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
 
         let error = registry
@@ -1696,7 +1646,7 @@ mod tests {
     /// 副本被外部删除后不能再进入运行态，避免留下“已启用但打不开”的插件。
     #[test]
     fn enabling_without_a_copy_is_rejected() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         let plugin = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
@@ -1716,7 +1666,7 @@ mod tests {
     /// 手动「重新确认权限」：清空授权与同意标记、把插件置为禁用，副本与存储保留（票 15）。
     #[test]
     fn reset_consent_clears_grants_and_disables_but_keeps_copy() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         let installed = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry
@@ -1747,7 +1697,7 @@ mod tests {
     /// 未知插件重置授权被拒（不创建幽灵行）。
     #[test]
     fn reset_consent_rejects_unknown_plugin() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
 
         let error = registry.reset_consent("dev.example.demo").expect_err("未登记插件不能重置授权");
@@ -1761,13 +1711,13 @@ mod tests {
     /// `version_change_disables_and_clears_grants` 覆盖，这里只锁“确认前被拦住”。
     #[test]
     fn version_change_re_blocks_enabling_until_consent() {
-        let fixture = make_fixture("1.0.0", "browser", "");
+        let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
         registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
         registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
 
-        let upgraded = make_fixture("2.0.0", "browser", "");
+        let upgraded = make_fixture("2.0.0", "");
         registry.install_from_dir(&upgraded.source, INSTALLED_AT).unwrap();
 
         let error = registry

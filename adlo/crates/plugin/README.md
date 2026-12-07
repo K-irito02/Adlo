@@ -15,7 +15,7 @@ adl-plugin = { version = "0.1", path = "../adlo/crates/plugin" }
 ```
 
 ```rust
-use adl_plugin::{DomainRegistry, PluginRegistry, PluginStatus};
+use adl_plugin::{PluginRegistry, PluginStatus};
 use semver::Version;
 
 let registry = PluginRegistry::open(

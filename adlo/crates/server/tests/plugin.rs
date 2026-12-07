@@ -57,7 +57,6 @@ fn write_plugin_dir_with(id: &str, version: &str, capabilities: &str) -> std::pa
               "id": "{id}",
               "name": "{id}",
               "version": "{version}",
-              "domain": "browser",
               "entry": {{ "panel": "panel/index.html" }},
               "capabilities": [ {capabilities} ]
             }}"#

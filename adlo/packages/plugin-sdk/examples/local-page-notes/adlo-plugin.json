@@ -3,7 +3,6 @@
   "id": "dev.example.local-page-notes",
   "name": "本地页面便签",
   "version": "0.1.0",
-  "domain": "browser",
   "entry": { "panel": "panel/index.html" },
   "capabilities": [
     { "id": "panel.ui" },

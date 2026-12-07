@@ -16,7 +16,6 @@ export interface PluginSummary {
   id: string;
   name: string;
   version: string;
-  domain: string;
   status: PluginStatus;
   /** 用户是否已完成该插件身份的显式授权确认。 */
   consented: boolean;

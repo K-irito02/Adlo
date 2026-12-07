@@ -63,6 +63,18 @@ export function MultiWorkspaceTerminal({
     return map;
   }, [terminalTabs]);
 
+  /**
+   * 活动标签所属的顶层文件夹 id（无活动标签时为空）。
+   * 终端面板没有独立的「选中工作区」状态，活动标签就是用户当前所在的分组。
+   */
+  const activeWorkspaceKey = useMemo(() => {
+    const active = terminalTabs.find((tab) => tab.id === activeTabId);
+    if (!active) {
+      return '';
+    }
+    return active.workspaceId || INDEPENDENT_WORKSPACE_ID;
+  }, [terminalTabs, activeTabId]);
+
   const independentTabs = tabsByWorkspace[INDEPENDENT_WORKSPACE_ID] ?? [];
 
   const independentWorkspace: RecentWorkspaceEntry = {
@@ -88,6 +100,7 @@ export function MultiWorkspaceTerminal({
         key={INDEPENDENT_WORKSPACE_ID}
         workspace={independentWorkspace}
         isExpanded={expandedStates[INDEPENDENT_WORKSPACE_ID] !== false}
+        isCurrent={activeWorkspaceKey === INDEPENDENT_WORKSPACE_ID}
         tabs={independentTabs}
         activeTabId={activeTabId}
         editingTabId={editingTabId}
@@ -118,6 +131,7 @@ export function MultiWorkspaceTerminal({
               key={workspace.id}
               workspace={workspace}
               isExpanded={isExpanded}
+              isCurrent={activeWorkspaceKey === workspace.id}
               tabs={tabsByWorkspace[workspace.id] ?? []}
               activeTabId={activeTabId}
               editingTabId={editingTabId}

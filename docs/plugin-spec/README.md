@@ -24,7 +24,7 @@ Adlo 自研插件系统的规范与文档索引。规范与实现解耦：第三
 
 ## 范围说明
 
-- v1 只实现浏览器域（`panel.ui`、`plugin.storage`、`browser.contentScript`）；终端与应用域仅登记为扩展点。
+- v1 只实现三种能力（`panel.ui`、`plugin.storage`、`browser.contentScript`）；插件不按「域」分类，分类是纯界面偏好（用户自建，见 GLOSSARY「插件分类」）。
 - 插件侧 SDK 与接入演练已落地（`adlo/packages/plugin-sdk`）：内核可脱离 Adlo workspace
   独立构建，按本规范与 SDK 可接入。
 - 对外发布（crates.io / npm）与端到端接入验收不在当前范围内，等插件系统稳定后再评估。

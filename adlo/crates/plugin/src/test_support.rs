@@ -32,30 +32,14 @@ impl Fixture {
     }
 }
 
-/// 域对应的能力表：终端/应用域在 v1 只允许面板 UI，浏览器域额外给存储。
-pub(crate) fn capabilities_for(domain: &str) -> &'static str {
-    if domain == "browser" {
-        r#"{ "id": "panel.ui" }, { "id": "plugin.storage", "quotaKb": 1024 }"#
-    } else {
-        r#"{ "id": "panel.ui" }"#
-    }
-}
-
 /// 生成清单原文；`capabilities` 是能力数组的内层 JSON，`extra` 追加在清单末尾。
-pub(crate) fn manifest_body(
-    id: &str,
-    version: &str,
-    domain: &str,
-    capabilities: &str,
-    extra: &str,
-) -> String {
+pub(crate) fn manifest_body(id: &str, version: &str, capabilities: &str, extra: &str) -> String {
     format!(
         r#"{{
           "spec": "adlo-plugin/0.1",
           "id": "{id}",
           "name": "演示插件",
           "version": "{version}",
-          "domain": "{domain}",
           "entry": {{ "panel": "panel/index.html" }},
           "capabilities": [ {capabilities} ]{extra}
         }}"#
@@ -80,15 +64,8 @@ pub(crate) fn fixture_multi(plugins: &[(&str, &str)]) -> Fixture {
 }
 
 /// 单插件夹具的便捷入口；入口页内容写成版本号，用例据此判断副本是否被替换。
-pub(crate) fn fixture(
-    id: &str,
-    version: &str,
-    domain: &str,
-    capabilities: &str,
-    extra: &str,
-) -> Fixture {
-    let fixture =
-        fixture_multi(&[("source", &manifest_body(id, version, domain, capabilities, extra))]);
+pub(crate) fn fixture(id: &str, version: &str, capabilities: &str, extra: &str) -> Fixture {
+    let fixture = fixture_multi(&[("source", &manifest_body(id, version, capabilities, extra))]);
     std::fs::write(fixture.source.join("panel/index.html"), version).unwrap();
     fixture
 }

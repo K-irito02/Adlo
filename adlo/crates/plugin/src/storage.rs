@@ -7,7 +7,7 @@
 use rusqlite::{OptionalExtension, TransactionBehavior};
 
 use crate::PluginRegistry;
-use crate::domain::CapabilityId;
+use crate::capability::CapabilityId;
 use crate::manifest::Manifest;
 use adl_errors::AppError;
 
@@ -208,7 +208,6 @@ mod tests {
         manifest_body(
             id,
             "1.0.0",
-            "browser",
             &format!(r#"{{ "id": "panel.ui" }}, {{ "id": "plugin.storage"{quota} }}"#),
             "",
         )

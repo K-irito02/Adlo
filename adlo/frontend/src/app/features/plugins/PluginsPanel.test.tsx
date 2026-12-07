@@ -11,7 +11,6 @@ function pluginFixture(overrides: Partial<PluginSummary> = {}): PluginSummary {
     id: 'dev.example.demo',
     name: '演示插件',
     version: '1.0.0',
-    domain: 'browser',
     status: 'disabled',
     consented: false,
     builtin: false,
@@ -1113,7 +1112,7 @@ describe('PluginsPanel', () => {
   });
 
   describe('main-content summary (ticket 17)', () => {
-    it('folds category, trust, version/domain and origins into the details section', async () => {
+    it('folds category, security note, version and origins into the details section', async () => {
       stubBridge([
         pluginFixture({
           consented: true,
@@ -1134,10 +1133,14 @@ describe('PluginsPanel', () => {
       const summary = await screen.findByRole('region', { name: '摘要' });
       expect(summary).toHaveTextContent('所属分类');
       expect(summary).toHaveTextContent('工具');
-      expect(summary).toHaveTextContent('一律不可信 · 按身份记账');
-      expect(summary).toHaveTextContent('版本 / 域');
-      expect(summary).toHaveTextContent('v1.0.0 · 浏览器域');
+      expect(summary).toHaveTextContent('安全说明');
+      expect(summary).toHaveTextContent('不受信任，按插件隔离');
+      expect(summary).toHaveTextContent('版本');
+      expect(summary).toHaveTextContent('v1.0.0');
       expect(summary).toHaveTextContent('https://example.com/*');
+      // 插件不分区：摘要里不再出现「浏览器域 / 终端域 / 应用域」或出厂标识。
+      expect(summary).not.toHaveTextContent('浏览器域');
+      expect(summary).not.toHaveTextContent('出厂授权');
       // 运行状态只在顶部状态行表达一次，摘要里不再重复。
       expect(within(summary).queryByText('运行状态')).toBeNull();
     });

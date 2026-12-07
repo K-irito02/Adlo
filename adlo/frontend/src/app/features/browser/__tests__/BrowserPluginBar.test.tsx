@@ -11,7 +11,6 @@ function plugin(overrides: Partial<PluginSummary> = {}): PluginSummary {
     id: 'p.a',
     name: '演示插件',
     version: '1.0.0',
-    domain: 'browser',
     status: 'enabled',
     consented: true,
     grants: ['browser.contentScript'],

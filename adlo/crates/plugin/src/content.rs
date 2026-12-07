@@ -9,7 +9,7 @@
 use url::Url;
 
 use crate::assets::read_plugin_asset;
-use crate::domain::CapabilityId;
+use crate::capability::CapabilityId;
 use crate::manifest::{Capability, Manifest};
 use crate::{InstalledPlugin, PluginRegistry, PluginStatus};
 use adl_errors::AppError;
@@ -657,7 +657,7 @@ mod registry_tests {
     use std::fs;
 
     use super::*;
-    use crate::domain::CapabilityId;
+    use crate::capability::CapabilityId;
     use crate::test_support::{Fixture, INSTALLED_AT, fixture_multi, manifest_body};
 
     /// 声明 `panel.ui` + `plugin.storage` + 给定的 contentScript 条目。
@@ -667,7 +667,6 @@ mod registry_tests {
         let manifest = manifest_body(
             "dev.example.demo",
             "1.0.0",
-            "browser",
             &format!(r#"{{ "id": "panel.ui" }}, {{ "id": "plugin.storage" }}{entries}"#),
             "",
         );
@@ -834,11 +833,10 @@ mod registry_tests {
         let a = manifest_body(
             "dev.example.a",
             "1.0.0",
-            "browser",
             &format!(r#"{{ "id": "panel.ui" }}{}"#, script_caps(r#"["https://a.example/*"]"#)),
             "",
         );
-        let b = manifest_body("dev.example.b", "1.0.0", "browser", r#"{ "id": "panel.ui" }"#, "");
+        let b = manifest_body("dev.example.b", "1.0.0", r#"{ "id": "panel.ui" }"#, "");
         let fixture = fixture_multi(&[("a", &a), ("b", &b)]);
         for name in ["a", "b"] {
             fs::write(fixture.dir(name).join("content.js"), "void 0;").unwrap();

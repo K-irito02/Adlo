@@ -9,9 +9,9 @@
 //! 清单里声明过的能力。
 
 mod assets;
+mod capability;
 mod content;
 mod copy;
-mod domain;
 mod ids;
 mod manifest;
 mod registry;
@@ -21,8 +21,8 @@ mod storage;
 mod test_support;
 
 pub use assets::*;
+pub use capability::*;
 pub use content::*;
-pub use domain::*;
 pub use ids::*;
 pub use manifest::*;
 pub use registry::*;

@@ -13,7 +13,6 @@ const valid = {
   id: "dev.example.page-highlight",
   name: "页面高亮助手",
   version: "0.3.1",
-  domain: "browser",
   entry: { panel: "panel/index.html" },
   capabilities: [
     { id: "panel.ui" },

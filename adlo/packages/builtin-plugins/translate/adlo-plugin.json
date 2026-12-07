@@ -3,7 +3,6 @@
   "id": "adlo.builtin.translate",
   "name": "翻译",
   "version": "0.1.0",
-  "domain": "browser",
   "entry": { "panel": "panel/index.html" },
   "capabilities": [
     { "id": "panel.ui" },

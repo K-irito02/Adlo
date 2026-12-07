@@ -30,7 +30,6 @@ export const pluginsEn = {
   pluginToolbarShowInPanel: 'Show in the right browser panel toolbar',
   pluginToolbarHint:
     'Once enabled, click the icon in the browser tab toolbar to activate it for the current page',
-  pluginBuiltinBadge: 'Built-in plugin · factory granted',
   pluginBuiltinRestore: 'Restore',
   pluginBuiltinUninstalled: 'Uninstalled (built-in plugin)',
   pluginBuiltinRestoreTitle: 'Restore built-in plugin',
@@ -45,12 +44,9 @@ export const pluginsEn = {
   pluginDetailTitle: 'Plugin details',
   pluginSummaryTitle: 'Summary',
   pluginSummaryCategory: 'Category',
-  pluginSummaryTrust: 'Trust model',
-  pluginSummaryTrustValue: 'Always untrusted · tracked per identity',
-  pluginSummaryVersionDomain: 'Version / domain',
-  pluginDomainBrowser: 'Browser domain',
-  pluginDomainTerminal: 'Terminal domain',
-  pluginDomainApp: 'App domain',
+  pluginSummaryTrust: 'Security note',
+  pluginSummaryTrustValue: 'Untrusted, isolated per plugin',
+  pluginSummaryVersion: 'Version',
   pluginRevokeHint:
     'Unchecking revokes it (injected scripts stop after a reload); re-granting asks again.',
   pluginGrantTitle: 'Confirm permissions again',

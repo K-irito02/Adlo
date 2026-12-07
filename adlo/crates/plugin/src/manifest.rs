@@ -1,12 +1,12 @@
 //! `adlo-plugin.json` 的强类型表示与校验。
 //!
-//! 当前实现把清单按不可信输入处理：字段集固定，遇到未知字段、未知能力、越界路径
-//! 或域-能力错配时整份拒绝。
+//! 当前实现把清单按不可信输入处理：字段集固定，遇到未知字段、未知能力或越界路径
+//! 时整份拒绝。
 
 use semver::Version;
 use serde::Deserialize;
 
-use crate::domain::{CapabilityId, DomainId, DomainRegistry};
+use crate::capability::CapabilityId;
 use crate::ids::{PluginId, SafeRelPath};
 use adl_errors::AppError;
 
@@ -49,7 +49,6 @@ pub struct Manifest {
     pub id: PluginId,
     pub name: String,
     pub version: Version,
-    pub domain: DomainId,
     /// 面板入口页（相对插件目录）；由 `panel.ui` 能力要求，二者必须成对出现。
     pub entry: Option<SafeRelPath>,
     pub capabilities: Vec<Capability>,
@@ -59,13 +58,8 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    /// 用 Adlo v1 域集合解析清单。
+    /// 解析并校验清单。
     pub fn parse(json: &str) -> Result<Self, AppError> {
-        Self::parse_with(json, &DomainRegistry::v1())
-    }
-
-    /// 用给定域集合解析清单；宿主注册自定义域后走这个入口。
-    pub fn parse_with(json: &str, domains: &DomainRegistry) -> Result<Self, AppError> {
         let raw: RawManifest = serde_json::from_str(json)
             .map_err(|error| AppError::InvalidInput(format!("插件清单不是合法 JSON：{error}")))?;
 
@@ -79,12 +73,6 @@ impl Manifest {
         let id = PluginId::parse(&raw.id)?;
         let name = validate_name(&raw.name)?;
         let version = parse_version("version", &raw.version)?;
-        let domain = DomainId::parse(&raw.domain)?;
-        if domains.spec(&domain).is_none() {
-            return Err(AppError::InvalidInput(format!(
-                "清单字段 domain 的域 {domain} 未在当前宿主注册"
-            )));
-        }
         let min_host = match raw.min_host.as_deref() {
             Some(text) => Some(parse_version("minHost", text)?),
             None => None,
@@ -94,7 +82,6 @@ impl Manifest {
             None => None,
         };
 
-        let allowed = domains.allowed_capabilities(&domain);
         let mut capabilities = Vec::with_capacity(raw.capabilities.len());
         for capability in &raw.capabilities {
             let parsed = parse_capability(capability)?;
@@ -102,14 +89,6 @@ impl Manifest {
                 return Err(AppError::InvalidInput(format!(
                     "清单字段 capabilities 重复声明能力 {}",
                     parsed.id()
-                )));
-            }
-            if !allowed.contains(&parsed.id()) {
-                return Err(AppError::InvalidInput(format!(
-                    "能力 {} 不能用于域 {}：该域允许 {:?}",
-                    parsed.id(),
-                    domain,
-                    allowed.iter().map(|id| id.as_str()).collect::<Vec<_>>()
                 )));
             }
             capabilities.push(parsed);
@@ -134,7 +113,7 @@ impl Manifest {
             _ => {},
         }
 
-        Ok(Self { spec: raw.spec, id, name, version, domain, entry, capabilities, icon, min_host })
+        Ok(Self { spec: raw.spec, id, name, version, entry, capabilities, icon, min_host })
     }
 
     /// 清单声明的能力 ID（顺序与声明一致）。
@@ -288,7 +267,6 @@ struct RawManifest {
     id: String,
     name: String,
     version: String,
-    domain: String,
     #[serde(default)]
     entry: Option<RawEntry>,
     #[serde(default)]
@@ -322,7 +300,6 @@ struct RawCapability {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::DomainSpec;
 
     fn manifest_text(capabilities: &str, extra: &str) -> String {
         format!(
@@ -331,7 +308,6 @@ mod tests {
               "id": "dev.example.demo",
               "name": "演示插件",
               "version": "0.3.1",
-              "domain": "browser",
               "entry": {{ "panel": "panel/index.html" }},
               "capabilities": [ {capabilities} ]{extra}
             }}"#
@@ -351,7 +327,6 @@ mod tests {
         assert_eq!(manifest.id.as_str(), "dev.example.demo");
         assert_eq!(manifest.name, "演示插件");
         assert_eq!(manifest.version.to_string(), "0.3.1");
-        assert_eq!(manifest.domain.as_str(), "browser");
         assert_eq!(
             manifest.capability_ids(),
             vec![CapabilityId::PanelUi, CapabilityId::Storage, CapabilityId::ContentScript]
@@ -386,42 +361,6 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unknown_domain() {
-        let json =
-            manifest_text(r#"{ "id": "panel.ui" }"#, "").replace("\"browser\"", "\"docker\"");
-        let error = Manifest::parse(&json).expect_err("未注册域必须被拒绝");
-        assert!(format!("{error}").contains("未在当前宿主注册"), "{error}");
-    }
-
-    #[test]
-    fn accepts_custom_registered_domain() {
-        let mut domains = DomainRegistry::v1();
-        domains
-            .register(DomainSpec::new(
-                DomainId::parse("docker").unwrap(),
-                true,
-                vec![CapabilityId::PanelUi],
-            ))
-            .unwrap();
-        let json =
-            manifest_text(r#"{ "id": "panel.ui" }"#, "").replace("\"browser\"", "\"docker\"");
-
-        let manifest = Manifest::parse_with(&json, &domains).expect("自定义域应被接受");
-        assert_eq!(manifest.domain.as_str(), "docker");
-    }
-
-    #[test]
-    fn rejects_capability_not_allowed_for_domain() {
-        let json = manifest_text(
-            r#"{ "id": "browser.contentScript", "matches": ["http://localhost/*"], "js": "content.js" }"#,
-            "",
-        )
-        .replace("\"browser\"", "\"terminal\"");
-        let error = Manifest::parse(&json).expect_err("终端域不允许内容脚本");
-        assert!(format!("{error}").contains("不能用于域"), "{error}");
-    }
-
-    #[test]
     fn rejects_duplicate_capability() {
         let json = manifest_text(r#"{ "id": "panel.ui" }, { "id": "panel.ui" }"#, "");
         let error = Manifest::parse(&json).expect_err("重复能力必须被拒绝");
@@ -435,7 +374,6 @@ mod tests {
           "id": "dev.example.demo",
           "name": "演示插件",
           "version": "0.3.1",
-          "domain": "browser",
           "capabilities": [ { "id": "panel.ui" } ]
         }"#;
         let error = Manifest::parse(json).expect_err("panel.ui 必须配入口");
@@ -518,7 +456,6 @@ mod tests {
           "id": "dev.example.demo",
           "name": "演示插件",
           "version": "0.3.1",
-          "domain": "browser",
           "capabilities": [ { "id": "plugin.storage" } ]
         }"#;
         let manifest = Manifest::parse(json).expect("缺省配额应被接受");

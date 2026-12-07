@@ -28,7 +28,7 @@ await bus.call("plugin.storage.set", { key: "note", value: "hi" });
 | 导出                                                       | 作用                                                                           |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | `SUPPORTED_SPEC` / `PLUGIN_BUS_VERSION` / `CAPABILITY_IDS` | 稳定常量：规范标识、总线协议版本、能力 ID                                      |
-| `validateManifest(raw)`                                    | 按规范 §3–§5 校验清单；未知字段/能力、配对关系、配额范围都在这里拦下           |
+| `validateManifest(raw)`                                    | 按规范 §3–§4 校验清单；未知字段/能力、配对关系、配额范围都在这里拦下           |
 | `isSafeRelativePath(value)`                                | 规范 §3.2 的相对路径判定（`entry` / `icon` / `js` / `css`）                    |
 | `requiredCapability(method)`                               | 总线方法 → 必需能力；宿主与插件共用同一张表                                    |
 | `createPluginBusClient(options)`                           | 总线客户端：来源校验（`origin === 'null'` 且 `source === parent`）、超时、释放 |

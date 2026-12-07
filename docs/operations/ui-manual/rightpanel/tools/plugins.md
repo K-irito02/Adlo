@@ -54,15 +54,19 @@
 | `.adl-plugin-primary` | 主内容区（档案式布局：整页纵向档案，主区不滚动） |
 | `.adl-plugin-placeholder` | 无插件界面时的占位（图标 + 「为什么没有界面」） |
 | `.adl-plugin-archive` | **档案页**（主区唯一滚动容器）：纵向排列的插件档案（`role="region"`，名称「插件详情」） |
-| `.adl-plugin-archive__hero` | 档案头部：大标题 + 一行事实（版本 / 域 / 分类）+ 状态行 |
+| `.adl-plugin-archive__hero` | 档案头部：大标题 + 一行事实（版本 / 分类）+ 状态行 |
 | `.adl-plugin-archive__name` | 档案主标题（插件名，比行内名称大一号） |
 | `.adl-plugin-archive__status` | 运行状态（点 + 文案，全界面**只此一处**；`.is-ok`/`.is-warn`/`.is-off`） |
-| `.adl-plugin-archive__segmented` | 启用 / 停止 / 禁用三段切换（当前态 `is-active` + `aria-pressed`） |
+| `.adl-plugin-archive__segmented` | 启用 / 停止 / 禁用三段切换（当前态 `is-active` + `aria-pressed`；圆角取 `--btn-radius`） |
 | `.adl-plugin-archive__section` | 档案分组（插件界面 / 浏览器工具栏 / 权限 / 摘要），全部常驻不折叠 |
+| `.adl-plugin-archive__section-title` | 分组标题：14px / 常规大小写，介于块内正文与档案大标题之间 |
 | `.adl-plugin-archive__surface` | 插件自己的界面区块（`min-height: 260px`；无界面时显示占位） |
 | `.adl-plugin-archive__row` | 分组内一行（左标签 / 右开关，布尔项复用 `.adl-settings-toggle`） |
-| `.adl-plugin-archive__dl` | 摘要的键值表（分类、信任模型、版本/域、网页注入范围） |
-| `.adl-plugin-archive__footer` | 危险操作条（重新确认权限 / 卸载） |
+| `.adl-plugin-archive__table` / `__table-row` | 权限表：三列定宽（能力 / 可用性 / 开关），可用性纵向对齐 |
+| `.adl-plugin-archive__hint` | 分组说明文字（位于卡片**外侧**） |
+| `.adl-plugin-archive__dl` | 摘要的键值表（分类、安全说明、版本、网页注入范围） |
+| `.adl-plugin-archive__plain-list` / `__plain-item` | origin 纯文本列表（无边框、无底色） |
+| `.adl-plugin-archive__footer` | 页脚：左侧版本 / 分类事实，右侧危险操作 |
 | `.adl-plugin-detail` | 内置插件被卸载后的「恢复」入口块 |
 | `.adl-plugin-detail__chip` | 权限 / origin 徽标 |
 | `.adl-plugin-search` | 搜索模式容器（筛选区 + 搜索框 + 结果） |
@@ -130,13 +134,13 @@
 
 | 项 | 约定 |
 | --- | --- |
-| 行结构 | 行首域兜底图标 + 插件名称 + 所属分类路径（`A / B`，未归属显示默认分类名）；不显示域文字标注。行是原生 button，指针与 Enter/Space 均可选中；可访问名含名称、分类路径、状态与是否已同意 |
+| 行结构 | 行首兜底图标 + 插件名称 + 所属分类路径（`A / B`，未归属显示默认分类名）；不显示类型文字标注。行是原生 button，指针与 Enter/Space 均可选中；可访问名含名称、分类路径、状态与是否已同意 |
 | 状态点 | 只在行末（`is-ok` 启用 / `is-warn` 停止 / `is-off` 禁用，`role="img"` + `aria-label`）；鼠标悬停或键盘聚焦该行时透明隐藏，让位「更多操作」图标按钮 |
 | 选中 | 点击行选中，详情与沙箱在主区展示；`.is-selected` 高亮（与目录树同用 `--accent-soft`） |
 | 更多操作 | 行末悬停/聚焦出现的图标按钮（`opacity` 切换，仍在 tab 序内；右键行同样打开生命周期菜单） |
 | 空态 | 无插件时整块不渲染 |
 
-> 列表 logo 优先渲染插件清单声明的 `icon`（`.adl-plugin-logo__img`，经 `panelUrl(id, icon)` 取资源）；未声明或加载失败时回落**域兜底图标**（`.adl-plugin-list__logo`）。列表模式不参与拖拽（拖拽仅目录树，票 11）。
+> 列表 logo 优先渲染插件清单声明的 `icon`（`.adl-plugin-logo__img`，经 `panelUrl(id, icon)` 取资源）；未声明或加载失败时回落**兜底图标**（`.adl-plugin-list__logo`）。列表模式不参与拖拽（拖拽仅目录树，票 11）。
 
 ## 搜索模式（票 13）
 
@@ -151,7 +155,7 @@
 | 筛选持久化 | `adl:plugins.statusFilter`（localStorage，数组）；非法成员读侧逐个过滤 |
 | 查询 | 按插件**名称或标识**实时过滤，大小写不敏感；查询为瞬态（不入库） |
 | 叠加 | 查询与三档筛选同时生效 |
-| 结果行 | 与列表模式同款（域兜底图标 + 名称 + 路径 + 状态点 + 悬停更多操作） |
+| 结果行 | 与列表模式同款（兜底图标 + 名称 + 路径 + 状态点 + 悬停更多操作） |
 
 选择器：`.adl-plugin-search`（容器）、`.adl-tool-navigator__context--search`（筛选区 + 搜索框容器）、`.adl-tool-search--navigator`（搜索框，共享）；筛选按钮复用 `.adl-tool-navigator__summary-stat`（`aria-pressed` 标当前态）。
 
@@ -284,18 +288,20 @@ WebView 已接收 `eval`，脚本是否实际执行以页面内表现为准。�
 
 ## 主内容区摘要（票 17）
 
-原左侧下「选中插件 · 摘要」不再单独存在；它承载的信息并入主内容区**详情抽屉**的摘要键值表。
+原左侧下「选中插件 · 摘要」不再单独存在；它承载的信息并入主内容区档案页的**摘要分组**。
 
 | 摘要项 | 内容 |
 | --- | --- |
 | 所属分类 | `A / B` 路径（未归属 → 默认分类名） |
-| 信任模型 | 「一律不可信 · 按身份记账」 |
-| 版本 / 域 | `v<版本> · <域>`（浏览器域 / 终端域 / 应用域）；内置插件追加「内置插件 · 出厂授权」 |
-| 网页注入范围 | origin 徽标列表；无声明时显示「未声明网页注入范围」 |
+| 安全说明 | 「不受信任，按插件隔离」 |
+| 版本 | `v<版本>` |
+| 网页注入范围 | origin 纯文本列表；无声明时显示「未声明网页注入范围」 |
+
+插件不区分「域」：所有插件同等对待，归属完全由用户自建分类决定，因此摘要里没有域 / 出厂标识。
 
 运行状态**不在摘要里**：它只在档案顶部的状态行出现一次（状态点 + 文案），摘要因此不会与状态行重复。能力授权也不在摘要里，而是「权限」分组逐项列出。
 
-选择器：`.adl-plugin-archive__status`（状态行）、`.adl-plugin-archive__dl`（摘要键值表）、`.adl-plugin-archive__row`（权限行）、`.adl-plugin-detail__chip`（能力与 origin 徽标）。
+选择器：`.adl-plugin-archive__status`（状态行）、`.adl-plugin-archive__dl`（摘要键值表）、`.adl-plugin-archive__table-row`（权限行）、`.adl-plugin-archive__plain-item`（origin 文本）。
 
 ## 分类菜单与级联删除（票 16）
 

@@ -80,7 +80,6 @@ export interface PluginManifest {
   id: string;
   name: string;
   version: string;
-  domain: string;
   entry?: { panel: string };
   capabilities: ManifestCapability[];
   icon?: string;
@@ -97,7 +96,7 @@ export type ManifestCapability =
       css?: string;
     };
 
-/** 清单校验失败时的稳定错误码（与规范 §11 一致）。 */
+/** 清单校验失败时的稳定错误码（与规范 §10 一致）。 */
 export type ManifestErrorCode = "INVALID_INPUT";
 
 export interface ManifestValidation {
@@ -116,7 +115,6 @@ const KNOWN_FIELDS = new Set([
   "id",
   "name",
   "version",
-  "domain",
   "entry",
   "capabilities",
   "icon",
@@ -191,9 +189,6 @@ export function validateManifest(raw: unknown): ManifestValidation {
   ) {
     return invalid("版本必须是严格 semver");
   }
-  if (typeof record.domain !== "string" || record.domain.length === 0) {
-    return invalid("域必须是已注册的宿主域");
-  }
 
   let entry: { panel: string } | undefined;
   if (record.entry !== undefined) {
@@ -253,7 +248,6 @@ export function validateManifest(raw: unknown): ManifestValidation {
       id: record.id,
       name: record.name,
       version: record.version,
-      domain: record.domain,
       entry,
       capabilities: parsed.capabilities,
       icon,

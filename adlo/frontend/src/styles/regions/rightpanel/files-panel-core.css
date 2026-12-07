@@ -624,6 +624,10 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   background: transparent;
   border: none;
   padding: 0;
+  /* 共享规则 `.adl-filetree__label` 带 `margin: 0 -8px`（用来抵消树干线的缩进）。
+   * 扁平行没有树干线，负边距会把标签拉到 Logo 槽上、文字盖住图标（用户反馈）。
+   * 这里显式归零，行内间距只由行的 `gap` 决定。 */
+  margin: 0;
   cursor: pointer;
 }
 
@@ -636,9 +640,9 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   flex: none;
 }
 
-/* Logo：与书签 favicon 同尺寸（14px），且与书签行一样落在
- * `.adl-filetree__file-icon` 的 20px 图标槽里——此前只给了 16px 的自定义槽，
- * 既与书签行的缩进不一致，又让图片溢出压到插件名上。 */
+/* 插件列表的 Logo：直接复用文件树的 20px 图标槽（`.adl-filetree__file-icon`），
+ * 与书签 favicon 完全同构 —— 槽宽、图片尺寸、`overflow` 都来自那一份规则，
+ * 插件侧不再自行声明第二套（此前 16px 自定义槽 + 100% 图片会被裁切并压到名称上）。 */
 .adl-plugin-flat .adl-plugin-list__logo {
   display: inline-flex;
   align-items: center;
@@ -941,19 +945,21 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   color: var(--text-muted);
 }
 
-/* 三态切换合并成一段：当前态由 `is-active` 表达。 */
+/* 三态切换合并成一段：当前态由 `is-active` 表达。
+ * 圆角取按钮基座同一个 `--btn-radius`（偏直角），与项目其它按钮一致。 */
 .adl-plugin-archive__segmented {
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: var(--radius-md);
+  border-radius: var(--btn-radius);
   background: var(--bg-muted);
 }
 
 .adl-plugin-archive__segmented .adl-btn {
   border-color: transparent;
+  border-radius: var(--btn-radius);
   background: transparent;
 }
 
@@ -975,13 +981,14 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   gap: var(--space-2);
 }
 
+/* 区块标题：比块内正文（12px）大一号、比档案大标题（20px）小，
+ * 用字重与留白而不是颜色来分层。 */
 .adl-plugin-archive__section-title {
   margin: 0;
-  font-size: 10px;
+  font-size: var(--text-sm);
   font-weight: var(--font-semibold);
-  letter-spacing: var(--tracking-wider);
-  text-transform: uppercase;
-  color: var(--text-muted);
+  letter-spacing: 0;
+  color: var(--text-primary);
 }
 
 /* 卡片：一块带描边的浅底，与设置面板的卡片同一套观感。 */
@@ -1039,7 +1046,7 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   line-height: var(--leading-relaxed);
 }
 
-/* 一行一项的开关表（工具栏归属 / 能力授权）。 */
+/* 一行一项的开关表（工具栏归属）：左标签 / 右开关，两端对齐。 */
 .adl-plugin-archive__rows {
   display: flex;
   flex-direction: column;
@@ -1066,6 +1073,42 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   gap: var(--space-1-5);
   font-size: var(--text-xs);
   color: var(--text-primary);
+}
+
+/* 权限表：三列定宽，让「本环境可用」成一列而不是跟着能力名漂移。
+ * 用 grid 而非 <table>：面板宽度可拖拽，grid 的 `minmax(0,1fr)` 更容易收边。 */
+.adl-plugin-archive__table {
+  display: flex;
+  flex-direction: column;
+}
+
+.adl-plugin-archive__table-row {
+  display: grid;
+  grid-template-columns: minmax(96px, max-content) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 30px;
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.adl-plugin-archive__table-row:last-child {
+  border-bottom: 0;
+}
+
+.adl-plugin-archive__table-cell {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
+/* 可用性一列左对齐固定起点：三行的「本环境可用」纵向对齐。 */
+.adl-plugin-archive__table-cell--status {
+  font-family: var(--font-sans);
+  color: var(--text-muted);
 }
 
 /* 键值表（详细信息）：标签列按内容收窄，值列吃掉剩余宽度并允许换行。 */
@@ -1100,12 +1143,36 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   color: var(--text-muted);
 }
 
-/* 危险操作单独成条：与只读信息分开，避免误点。 */
+/* origin 以纯文本列出（不再套 chip 的边框与底色）。 */
+.adl-plugin-archive__plain-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.adl-plugin-archive__plain-item {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
+/* 页脚：左侧事实信息、右侧危险操作，同一行两端对齐。 */
 .adl-plugin-archive__footer {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
   padding-top: var(--space-1);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.adl-plugin-archive__footer-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 
 /* ── 恢复入口等遗留块（内置插件被卸载后的墓碑） ── */

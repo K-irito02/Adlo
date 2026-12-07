@@ -25,7 +25,6 @@ struct PluginSummary {
     id: String,
     name: String,
     version: String,
-    domain: String,
     status: String,
     consented: bool,
     grants: Vec<String>,
@@ -68,7 +67,6 @@ fn summarize(plugin: InstalledPlugin) -> PluginSummary {
         id: plugin.id.as_str().to_string(),
         name: plugin.name,
         version: plugin.version.to_string(),
-        domain: plugin.domain.as_str().to_string(),
         status: plugin.status.as_str().to_string(),
         consented: plugin.consented,
         grants: plugin.grants.iter().map(|id| id.as_str().to_string()).collect(),
@@ -142,7 +140,7 @@ fn capability_ids(raw: &[String]) -> Result<Vec<CapabilityId>, AppError> {
         .collect()
 }
 
-/// `POST /plugin/status`：启用 / 停止 / 禁用。启用前内核会校验授权确认与域可用性。
+/// `POST /plugin/status`：启用 / 停止 / 禁用。启用前内核会校验授权确认与副本存在。
 pub async fn set_status(
     State(state): State<ServerState>,
     body: axum::body::Bytes,

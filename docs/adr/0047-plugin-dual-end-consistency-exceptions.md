@@ -10,7 +10,7 @@
 
 ## Decision
 
-对插件域登记三处**显式一致性例外**，用「声明式能力可用性 + 明确不支持结果」表达，而不是伪造等价行为或按 `isTauriShell()` 在前端隐式分叉：
+对插件系统登记三处**显式一致性例外**，用「声明式能力可用性 + 明确不支持结果」表达，而不是伪造等价行为或按 `isTauriShell()` 在前端隐式分叉：
 
 1. **导入仅桌面**：浏览器模式禁用导入入口并说明原因；直接调用 `importFolder` 返回 `NOT_SUPPORTED`。
 2. **内容脚本注入仅桌面**：浏览器模式 `browser.contentScript` 标为不可用（`capabilityUnsupportedReason` 返回 `NOT_SUPPORTED_IN_BROWSER`），`injectContent`/`browser.inject` 返回 `NOT_SUPPORTED`，不伪造 DOM 变更。
@@ -27,6 +27,6 @@
 
 ## Consequences
 
-- 浏览器模式与桌面在导入、注入、本地规范文件三项上明确不同；能力可用性在界面显式展示原因（见 SPEC §10）。
+- 浏览器模式与桌面在导入、注入、本地规范文件三项上明确不同；能力可用性在界面显式展示原因（见 SPEC §9）。
 - 其余契约保持一致；`check-bridge-parity` 保证四端接口形状不漂移。
 - 规范见 [SPEC.md](../plugin-spec/SPEC.md) §10；对应 README §7 决策 D / K。

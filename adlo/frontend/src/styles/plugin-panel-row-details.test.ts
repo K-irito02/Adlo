@@ -74,4 +74,26 @@ describe('plugin flat list row details', () => {
     expect(hover).toContain('position: absolute');
     expect(hover).toContain('right: 0');
   });
+
+  it('clears the shared label negative margin so the plugin name never covers the logo', () => {
+    // 共享 `.adl-filetree__label` 的 `margin: 0 -8px` 是为树干线准备的；
+    // 扁平行没有树干线，负边距会把文字拉到 Logo 上（用户反馈「logo 和名称重叠」）。
+    const label = exactRuleBody(filesPanelCss, '.adl-plugin-flat .adl-filetree__label');
+    expect(label).toContain('margin: 0;');
+  });
+});
+
+describe('top-level folder selection indicator', () => {
+  const browserEntryCss = readFileSync(
+    new URL('./regions/rightpanel/browser-tree-entry.css', import.meta.url),
+    'utf8',
+  );
+
+  it('gives the selected browser bookmark folder a left indicator bar', () => {
+    // 与文件面板「当前工作区」、插件面板「选中分类」同一套视觉：
+    // 3px 竖线 + 灰底，三者语义一致（当前所在的顶层分组）。
+    const bar = exactRuleBody(browserEntryCss, '.adl-browser-entry__header.is-selected::before');
+    expect(bar).toContain('width: 3px');
+    expect(bar).toContain('background: var(--text-primary)');
+  });
 });

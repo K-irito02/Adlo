@@ -27,6 +27,11 @@ import { useTerminalMenu } from './useTerminalMenu';
 export interface WorkspaceTerminalEntryProps {
   workspace: RecentWorkspaceEntry;
   isExpanded: boolean;
+  /**
+   * 是否为「当前所在的顶层文件夹」：活动终端标签属于该工作区时置真。
+   * 与文件 / 浏览器 / 插件面板的「当前分组」同义，用于灰底 + 左侧竖线。
+   */
+  isCurrent?: boolean;
   tabs: TerminalTabState[];
   activeTabId: string | undefined;
   editingTabId: string | null;
@@ -51,6 +56,7 @@ export interface WorkspaceTerminalEntryProps {
 export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry({
   workspace,
   isExpanded,
+  isCurrent = false,
   tabs,
   activeTabId,
   editingTabId,
@@ -128,7 +134,7 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
   return (
     <div
       key={renderKey}
-      className={`adl-multitree-entry${isIndependent ? ' adl-multitree-entry--independent' : ''}${!workspace.available ? ' is-unavailable' : ''}`}
+      className={`adl-multitree-entry${isCurrent ? ' is-current' : ''}${isIndependent ? ' adl-multitree-entry--independent' : ''}${!workspace.available ? ' is-unavailable' : ''}`}
     >
       <div className="adl-multitree-entry__header" data-menu-zone-id={menuId} ref={headerRef}>
         <div className="adl-multitree-entry__expand">

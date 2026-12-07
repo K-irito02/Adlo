@@ -29,6 +29,19 @@
   color: var(--text-primary) !important;
 }
 
+/* 选中项的左侧指示竖线：与文件面板「当前工作区」、插件面板「选中分类」同款
+ * （3px 圆角竖线 + 灰底）。三者共用同一语义：当前所在的顶层分组。 */
+.adl-browser-entry__header.is-selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--text-primary);
+}
+
 .adl-browser-entry__header.is-selected:hover {
   background: var(--bg-active) !important;
   color: var(--text-primary) !important;

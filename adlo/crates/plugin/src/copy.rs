@@ -304,7 +304,6 @@ mod tests {
               "id": "dev.example.demo",
               "name": "演示插件",
               "version": "1.0.0",
-              "domain": "browser",
               "entry": { "panel": "panel/index.html" },
               "capabilities": [
                 { "id": "panel.ui" },
@@ -381,7 +380,6 @@ mod tests {
               "id": "dev.example.demo",
               "name": "演示插件",
               "version": "1.0.0",
-              "domain": "browser",
               "entry": { "panel": "panel/index.html" },
               "capabilities": [
                 { "id": "panel.ui" },

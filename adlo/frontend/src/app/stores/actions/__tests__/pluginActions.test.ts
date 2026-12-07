@@ -23,7 +23,6 @@ function pluginFixture(overrides: Partial<PluginSummary> = {}): PluginSummary {
     id: 'dev.example.demo',
     name: '演示插件',
     version: '1.0.0',
-    domain: 'browser',
     status: 'disabled',
     consented: false,
     builtin: false,

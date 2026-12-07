@@ -52,4 +52,34 @@ describe('plugin primary area keeps the plugin surface in front', () => {
     const row = exactRuleBody(filesPanelCss, '.adl-plugin-archive__row');
     expect(row).toContain('justify-content: space-between');
   });
+
+  it('keeps section titles between body text and the archive heading', () => {
+    // 区块标题比块内正文（12px）大、比档案大标题（20px）小。
+    const title = exactRuleBody(filesPanelCss, '.adl-plugin-archive__section-title');
+    expect(title).toContain('font-size: var(--text-sm)');
+    const heading = exactRuleBody(filesPanelCss, '.adl-plugin-archive__name');
+    expect(heading).toContain('font-size: var(--text-xl)');
+  });
+
+  it('aligns the capability availability column instead of trailing the id', () => {
+    // 权限表三列定宽：「本环境可用」占固定一列，三行纵向对齐。
+    const tableRow = exactRuleBody(filesPanelCss, '.adl-plugin-archive__table-row');
+    expect(tableRow).toContain('grid-template-columns');
+    expect(tableRow).toContain('minmax(96px, max-content)');
+  });
+
+  it('puts the facts left and the danger actions right on the same footer row', () => {
+    const footer = exactRuleBody(filesPanelCss, '.adl-plugin-archive__footer');
+    expect(footer).toContain('justify-content: space-between');
+    expect(exactRuleBody(filesPanelCss, '.adl-plugin-archive__footer-actions')).toContain(
+      'margin-left: auto',
+    );
+  });
+
+  it('uses the shared button radius for the lifecycle segmented control', () => {
+    // 「四角偏直角」= 与 `.adl-btn` 同一个 `--btn-radius`，不再用更大的圆角。
+    const segmented = exactRuleBody(filesPanelCss, '.adl-plugin-archive__segmented');
+    expect(segmented).toContain('border-radius: var(--btn-radius)');
+    expect(segmented).not.toContain('border-radius: var(--radius-md)');
+  });
 });

@@ -163,7 +163,6 @@ describe('useRightPanelViewProps badges.changes（与变更面板同源）', () 
     const base = {
       name: '演示插件',
       version: '1.0.0',
-      domain: 'browser',
       status: 'disabled' as const,
       builtin: false,
       grants: [],

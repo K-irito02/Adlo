@@ -37,11 +37,11 @@ import { PluginTree } from './PluginTree';
 import { PluginList } from './PluginList';
 import { PluginSearchMode } from './PluginSearchMode';
 import { PluginCategoryDialog } from './PluginCategoryDialog';
-import { pluginDomainLabel } from './pluginDomainLabel';
 import { PluginLogo } from './pluginLogo';
 import { categoryPath } from './pluginCategoryPath';
 import { NavigatorResizeHandle } from '@components/NavigatorResizeHandle';
 import { useNavigatorResize } from '@hooks/useNavigatorResize';
+import { useResolvedTheme } from '@hooks/useResolvedTheme';
 
 type ConsentMode = 'enable' | 'grant';
 
@@ -190,7 +190,11 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const selected = plugins.find((plugin) => plugin.id === selectedId) ?? null;
   // 决策 J：只在插件 tab 激活、选中已启用/停止且声明了面板入口时挂载沙箱；
   // 切走标签即卸载 iframe，沙箱与其监听器一并销毁。
-  const sandboxUrl =
+  //
+  // 主题必须以 URL 参数显式传给沙箱：面板是 opaque-origin iframe，读不到宿主的
+  // `data-theme` 与 CSS 变量（插件界面此前只有亮色主题，用户反馈不跟主题）。
+  const resolvedTheme = useResolvedTheme();
+  const sandboxBaseUrl =
     active &&
     selected &&
     selected.status !== 'disabled' &&
@@ -198,6 +202,9 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
     selected.grants.includes('panel.ui')
       ? window.digitalLife.plugin.panelUrl(selected.id, selected.panelEntry)
       : null;
+  const sandboxUrl = sandboxBaseUrl
+    ? `${sandboxBaseUrl}${sandboxBaseUrl.includes('?') ? '&' : '?'}theme=${resolvedTheme}`
+    : null;
 
   const handleRefresh = React.useCallback(() => {
     setError(null);
@@ -796,26 +803,6 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   </span>
                   <div className="adl-plugin-archive__heading">
                     <h2 className="adl-plugin-archive__name">{selected.name}</h2>
-                    <div className="adl-plugin-archive__facts">
-                      <span>v{selected.version}</span>
-                      <span className="adl-plugin-archive__dot" aria-hidden="true" />
-                      <span>{pluginDomainLabel(selected.domain, t)}</span>
-                      <span className="adl-plugin-archive__dot" aria-hidden="true" />
-                      <span>
-                        {categoryPath(
-                          pluginCategories,
-                          pluginCategoryByPlugin,
-                          selected.id,
-                          t.pluginDefaultCategory,
-                        )}
-                      </span>
-                      {selected.grants.includes('panel.ui') ? null : (
-                        <>
-                          <span className="adl-plugin-archive__dot" aria-hidden="true" />
-                          <span>{t.pluginPlaceholderNoGrant}</span>
-                        </>
-                      )}
-                    </div>
                   </div>
                 </div>
 
@@ -899,9 +886,44 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   setPluginToolbarVisible(selected.id, surface, visible)
                 }
                 onToggleCapability={(capability) => handleToggleCapability(selected, capability)}
-                onReconsent={() => runPluginAction(selected.id, 'reconsent')}
-                onUninstall={() => runPluginAction(selected.id, 'uninstall')}
               />
+
+              {/* 页脚：左侧是版本 / 分类等事实信息，右侧是危险操作。
+                  两者同一行，信息靠左、动作靠右。 */}
+              <footer className="adl-plugin-archive__footer">
+                <div className="adl-plugin-archive__facts">
+                  <span>v{selected.version}</span>
+                  <span className="adl-plugin-archive__dot" aria-hidden="true" />
+                  <span>
+                    {categoryPath(
+                      pluginCategories,
+                      pluginCategoryByPlugin,
+                      selected.id,
+                      t.pluginDefaultCategory,
+                    )}
+                  </span>
+                </div>
+                <div className="adl-plugin-archive__footer-actions">
+                  <button
+                    type="button"
+                    className="adl-btn adl-btn--sm adl-btn--warning-soft"
+                    disabled={busy}
+                    onClick={() => runPluginAction(selected.id, 'reconsent')}
+                  >
+                    <IconShield size={12} decorative />
+                    {t.pluginReconsent}
+                  </button>
+                  <button
+                    type="button"
+                    className="adl-btn adl-btn--sm adl-btn--danger-soft"
+                    disabled={busy}
+                    onClick={() => runPluginAction(selected.id, 'uninstall')}
+                  >
+                    <IconTrash size={12} decorative />
+                    {t.pluginUninstall}
+                  </button>
+                </div>
+              </footer>
             </div>
           ) : null}
 
@@ -1141,8 +1163,6 @@ function PluginArchiveSections({
   categories,
   categoryByPlugin,
   toolbarVisible,
-  onReconsent,
-  onUninstall,
   onToggleCapability,
   onToolbarVisibleChange,
 }: {
@@ -1151,8 +1171,6 @@ function PluginArchiveSections({
   categories: PluginCategory[];
   categoryByPlugin: Record<string, string>;
   toolbarVisible: { center: boolean; panel: boolean };
-  onReconsent: () => void;
-  onUninstall: () => void;
   onToggleCapability: (capability: string) => void;
   onToolbarVisibleChange: (surface: PluginSurface, visible: boolean) => void;
 }) {
@@ -1164,7 +1182,8 @@ function PluginArchiveSections({
   const path = categoryPath(categories, categoryByPlugin, plugin.id, t.pluginDefaultCategory);
   return (
     <>
-      {/* 工具栏归属：只决定「显示在哪个宿主的工具栏」，激活仍按标签页在工具栏里切换。 */}
+      {/* 工具栏归属：只决定「显示在哪个宿主的工具栏」，激活仍按标签页在工具栏里切换。
+          提示文字放在方块外侧，属于区块说明而不是卡片内容。 */}
       <section className="adl-plugin-archive__section" aria-label={t.pluginToolbarSection}>
         <h3 className="adl-plugin-archive__section-title">{t.pluginToolbarSection}</h3>
         <div className="adl-plugin-archive__card">
@@ -1186,38 +1205,46 @@ function PluginArchiveSections({
               />
             </div>
           </div>
-          <p className="adl-plugin-archive__hint">{t.pluginToolbarHint}</p>
         </div>
+        <p className="adl-plugin-archive__hint">{t.pluginToolbarHint}</p>
       </section>
 
-      {/* 能力授权：一行一项、右侧开关；不可用的能力标注原因而不是静默禁用。 */}
+      {/* 能力授权：按表格对齐 —— 能力标识一列、可用性一列、开关一列。 */}
       <section className="adl-plugin-archive__section" aria-label={t.pluginDetailPermissionsTitle}>
         <h3 className="adl-plugin-archive__section-title">{t.pluginDetailPermissionsTitle}</h3>
         <div className="adl-plugin-archive__card">
-          <div className="adl-plugin-archive__rows">
+          <div className="adl-plugin-archive__table" role="table">
             {availability.map((capability) => (
-              <div key={capability.id} className="adl-plugin-archive__row">
-                <span className="adl-plugin-archive__row-label">
-                  <span className="adl-plugin-detail__chip">{capability.id}</span>
+              <div key={capability.id} className="adl-plugin-archive__table-row" role="row">
+                <span className="adl-plugin-archive__table-cell" role="cell">
+                  {capability.id}
+                </span>
+                <span
+                  className="adl-plugin-archive__table-cell adl-plugin-archive__table-cell--status"
+                  role="cell"
+                >
                   <CapabilityStatusLabel
                     available={capability.available}
                     reason={capability.reason}
                   />
                 </span>
-                <ToggleSwitch
-                  checked={plugin.grants.includes(capability.id)}
-                  label={capability.id}
-                  disabled={busy || !capability.available}
-                  onChange={() => onToggleCapability(capability.id)}
-                />
+                <span className="adl-plugin-archive__table-cell" role="cell">
+                  <ToggleSwitch
+                    checked={plugin.grants.includes(capability.id)}
+                    label={capability.id}
+                    disabled={busy || !capability.available}
+                    onChange={() => onToggleCapability(capability.id)}
+                  />
+                </span>
               </div>
             ))}
           </div>
-          <p className="adl-plugin-archive__hint">{t.pluginRevokeHint}</p>
         </div>
+        <p className="adl-plugin-archive__hint">{t.pluginRevokeHint}</p>
       </section>
 
-      {/* 详细信息：只放「在哪、属于谁」；运行状态已由顶部状态行表达。 */}
+      {/* 详细信息：只放「在哪、属于谁、什么版本」；运行状态已由顶部状态行表达。
+          域与出厂标识不再出现（插件不分区，分类由用户自建）。 */}
       <section className="adl-plugin-archive__section" aria-label={t.pluginSummaryTitle}>
         <h3 className="adl-plugin-archive__section-title">{t.pluginSummaryTitle}</h3>
         <div className="adl-plugin-archive__card">
@@ -1226,17 +1253,14 @@ function PluginArchiveSections({
             <dd>{path}</dd>
             <dt>{t.pluginSummaryTrust}</dt>
             <dd>{t.pluginSummaryTrustValue}</dd>
-            <dt>{t.pluginSummaryVersionDomain}</dt>
-            <dd>
-              v{plugin.version} · {pluginDomainLabel(plugin.domain, t)}
-              {plugin.builtin ? ` · ${t.pluginBuiltinBadge}` : ''}
-            </dd>
+            <dt>{t.pluginSummaryVersion}</dt>
+            <dd>v{plugin.version}</dd>
             <dt>{t.pluginOriginsLabel}</dt>
             <dd>
               {plugin.origins.length > 0 ? (
-                <span className="adl-plugin-detail__chips">
+                <span className="adl-plugin-archive__plain-list">
                   {plugin.origins.map((origin) => (
-                    <span key={origin} className="adl-plugin-detail__chip">
+                    <span key={origin} className="adl-plugin-archive__plain-item">
                       {origin}
                     </span>
                   ))}
@@ -1248,28 +1272,6 @@ function PluginArchiveSections({
           </dl>
         </div>
       </section>
-
-      {/* 危险操作单独成条：与只读信息分开，避免误点。 */}
-      <div className="adl-plugin-archive__footer">
-        <button
-          type="button"
-          className="adl-btn adl-btn--sm adl-btn--warning-soft"
-          disabled={busy}
-          onClick={onReconsent}
-        >
-          <IconShield size={12} decorative />
-          {t.pluginReconsent}
-        </button>
-        <button
-          type="button"
-          className="adl-btn adl-btn--sm adl-btn--danger-soft"
-          disabled={busy}
-          onClick={onUninstall}
-        >
-          <IconTrash size={12} decorative />
-          {t.pluginUninstall}
-        </button>
-      </div>
     </>
   );
 }

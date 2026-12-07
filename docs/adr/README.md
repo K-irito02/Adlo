@@ -75,3 +75,4 @@
 - [0045 所有插件一律不可信（含用户自写），按身份显式授权](./0045-plugins-always-untrusted.md) — 声明+批准、可撤销、注入按 origin 限定
 - [0046 插件内核与引擎适配层分离](./0046-plugin-kernel-engine-adapter-separation.md) — 内核独立 crate，环境差异用能力可用性声明
 - [0047 插件双端一致性例外：导入仅桌面、注入不支持](./0047-plugin-dual-end-consistency-exceptions.md) — 声明式能力可用性，不伪造等价行为
+- [0048 插件不设「域」：分类是唯一的组织维度](./0048-plugins-have-no-domain.md) — 删除每层渗透的域概念，组织权完全交给用户自建分类

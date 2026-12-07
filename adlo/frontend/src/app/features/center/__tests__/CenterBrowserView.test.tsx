@@ -111,7 +111,6 @@ function makeVisiblePlugin(): PluginSummary {
     id: 'p.center',
     name: '中心插件',
     version: '1.0.0',
-    domain: 'browser',
     status: 'enabled',
     consented: true,
     grants: ['browser.contentScript'],
