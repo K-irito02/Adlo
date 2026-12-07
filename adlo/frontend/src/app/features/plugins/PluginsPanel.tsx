@@ -1228,7 +1228,10 @@ function PluginArchiveSections({
                     reason={capability.reason}
                   />
                 </span>
-                <span className="adl-plugin-archive__table-cell" role="cell">
+                <span
+                  className="adl-plugin-archive__table-cell adl-plugin-archive__table-cell--control"
+                  role="cell"
+                >
                   <ToggleSwitch
                     checked={plugin.grants.includes(capability.id)}
                     label={capability.id}

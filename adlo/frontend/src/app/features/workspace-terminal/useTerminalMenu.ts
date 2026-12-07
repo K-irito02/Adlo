@@ -9,6 +9,8 @@ export interface UseTerminalMenuParams {
   workspace: RecentWorkspaceEntry;
   isIndependent: boolean;
   onToggleExpand: () => void;
+  /** 点击名称时把该顶层文件夹设为「当前」（灰底 + 竖线）。 */
+  onSelectWorkspace?: () => void;
   onHideFromRightPanels: (workspaceId: string) => void;
   onCloseAllTabs: (workspaceId: string) => void;
   onCreateTab: () => void;
@@ -18,6 +20,7 @@ export function useTerminalMenu({
   workspace,
   isIndependent,
   onToggleExpand,
+  onSelectWorkspace,
   onHideFromRightPanels,
   onCloseAllTabs,
   onCreateTab,
@@ -101,8 +104,11 @@ export function useTerminalMenu({
   }, [menuOpen]);
 
   const handleNameClick = useCallback(() => {
+    // 点击名称 = 选中该顶层文件夹（灰底 + 竖线）+ 切换展开。
+    // 选中与展开分开：只切换展开会让用户无法表达「我在这个文件夹里」。
+    onSelectWorkspace?.();
     onToggleExpand();
-  }, [onToggleExpand]);
+  }, [onSelectWorkspace, onToggleExpand]);
 
   const handleNameContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();

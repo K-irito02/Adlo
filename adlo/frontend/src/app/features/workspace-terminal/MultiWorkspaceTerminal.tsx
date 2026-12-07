@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { RecentWorkspaceEntry } from '@shared/ipc';
 import type { TerminalTabState } from '@stores/slices/terminalSlice';
+import { useAppStore } from '@stores/slicedStore';
 import { isPanelTab } from '@stores/slices/tabLocation';
 import { MultiWorkspaceContainer } from '../multi-workspace/MultiWorkspaceContainer';
 import { WorkspaceTerminalEntry } from './WorkspaceTerminalEntry';
@@ -64,16 +65,26 @@ export function MultiWorkspaceTerminal({
   }, [terminalTabs]);
 
   /**
-   * 活动标签所属的顶层文件夹 id（无活动标签时为空）。
-   * 终端面板没有独立的「选中工作区」状态，活动标签就是用户当前所在的分组。
+   * 当前顶层文件夹：由用户点击写入 store（`terminalNavigatorActiveWorkspaceId`），
+   * 而不是由活动标签推断——标签会随切窗格变化，用户要的是稳定的「我在这里」。
+   *
+   * 注意用的是导航选中字段而不是 `terminalWorkspaceId`：后者决定新终端标签绑到
+   * 哪个工作区，拿它当选中指示会让「点一下目录」改写新建落点。
+   * 陈旧 id（工作区已移除）在此派生式回退为空，不写回 store。
    */
-  const activeWorkspaceKey = useMemo(() => {
-    const active = terminalTabs.find((tab) => tab.id === activeTabId);
-    if (!active) {
+  const storedActiveWorkspaceId = useAppStore((state) => state.terminalNavigatorActiveWorkspaceId);
+  const setTerminalNavigatorActiveWorkspace = useAppStore(
+    (state) => state.setTerminalNavigatorActiveWorkspace,
+  );
+  const selectedWorkspaceId = useMemo(() => {
+    if (!storedActiveWorkspaceId) {
       return '';
     }
-    return active.workspaceId || INDEPENDENT_WORKSPACE_ID;
-  }, [terminalTabs, activeTabId]);
+    const selectable =
+      storedActiveWorkspaceId === INDEPENDENT_WORKSPACE_ID ||
+      workspaces.some((workspace) => workspace.id === storedActiveWorkspaceId);
+    return selectable ? storedActiveWorkspaceId : '';
+  }, [storedActiveWorkspaceId, workspaces]);
 
   const independentTabs = tabsByWorkspace[INDEPENDENT_WORKSPACE_ID] ?? [];
 
@@ -100,7 +111,8 @@ export function MultiWorkspaceTerminal({
         key={INDEPENDENT_WORKSPACE_ID}
         workspace={independentWorkspace}
         isExpanded={expandedStates[INDEPENDENT_WORKSPACE_ID] !== false}
-        isCurrent={activeWorkspaceKey === INDEPENDENT_WORKSPACE_ID}
+        isCurrent={selectedWorkspaceId === INDEPENDENT_WORKSPACE_ID}
+        onSelectWorkspace={() => setTerminalNavigatorActiveWorkspace(INDEPENDENT_WORKSPACE_ID)}
         tabs={independentTabs}
         activeTabId={activeTabId}
         editingTabId={editingTabId}
@@ -131,7 +143,8 @@ export function MultiWorkspaceTerminal({
               key={workspace.id}
               workspace={workspace}
               isExpanded={isExpanded}
-              isCurrent={activeWorkspaceKey === workspace.id}
+              isCurrent={selectedWorkspaceId === workspace.id}
+              onSelectWorkspace={() => setTerminalNavigatorActiveWorkspace(workspace.id)}
               tabs={tabsByWorkspace[workspace.id] ?? []}
               activeTabId={activeTabId}
               editingTabId={editingTabId}

@@ -1101,6 +1101,16 @@ export const registry = {
     scope: 'global',
     read: readString,
   }),
+  // 目录树的「当前顶层文件夹」指示（灰底 + 竖线）。与上行是两件事：
+  // 上行决定新终端标签绑到哪个工作区，本行只表达「我现在在哪个分组里」，
+  // 因此用户点击目录不会改写新建落点。陈旧 id 由消费端派生式回退，不写回。
+  'adl:terminal.activeWorkspace': defineEntry<string | null>({
+    key: 'adl:terminal.activeWorkspace',
+    field: 'terminalNavigatorActiveWorkspaceId',
+    fallback: null,
+    scope: 'global',
+    read: (raw) => (raw === null ? null : readString(raw)),
+  }),
   'adl:terminal.showPaneBorders': defineEntry<boolean>({
     key: 'adl:terminal.showPaneBorders',
     field: 'terminalShowPaneBorders',

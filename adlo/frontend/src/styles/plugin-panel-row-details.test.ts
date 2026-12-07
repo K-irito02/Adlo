@@ -43,6 +43,21 @@ describe('plugin tree row details', () => {
     ).toContain('opacity: 0');
   });
 
+  it('reveals hover actions on pointer hover or keyboard focus, never on stale focus', () => {
+    // 不用 `:focus-within`：点击行内按钮后焦点滞留，鼠标移开动作还挂着不退。
+    const rule = ruleBody(
+      filesPanelCss,
+      '.adl-multitree-entry__namezone:hover .adl-plugin-tree__actions',
+    );
+    expect(rule).toContain('opacity: 1');
+    expect(
+      ruleBody(filesPanelCss, '.adl-filetree__row:has(:focus-visible) .adl-plugin-tree__actions'),
+    ).toContain('opacity: 1');
+    expect(
+      ruleBody(filesPanelCss, '.adl-filetree__row:focus-within .adl-plugin-tree__actions'),
+    ).toBeNull();
+  });
+
   it('shows only the category menu on category rows (no add-plugin button)', () => {
     // 「添加插件到此分类」不再是独立按钮，改为分类菜单里的一项。
     // 本锁只证明树里没有任何 add-plugin 专属类（按钮移除后不应有残留样式）。
@@ -54,8 +69,11 @@ describe('plugin flat list row details', () => {
   it('matches the bookmark row left padding so the logo is not clipped', () => {
     // 书签行是 `0 var(--space-3) 0 var(--space-0-5)`；插件行必须一致，
     // 否则 Logo 贴边、被行内 label 覆盖。
-    const row = exactRuleBody(filesPanelCss, '.adl-plugin-flat__row');
+    // 选择器必须带 `.adl-plugin-flat` 前缀压过共享 `.adl-filetree__row`，
+    // 否则 28px 行高与内距被后加载的 24px / 2px 8px 覆盖（用户反馈「文字偏上」）。
+    const row = exactRuleBody(filesPanelCss, '.adl-plugin-flat .adl-plugin-flat__row');
     expect(row).toContain('padding: 0 var(--space-3) 0 var(--space-0-5)');
+    expect(row).toContain('min-height: 28px');
   });
 
   it('puts the logo in a 20px icon slot like the bookmark favicon', () => {
@@ -80,6 +98,13 @@ describe('plugin flat list row details', () => {
     // 扁平行没有树干线，负边距会把文字拉到 Logo 上（用户反馈「logo 和名称重叠」）。
     const label = exactRuleBody(filesPanelCss, '.adl-plugin-flat .adl-filetree__label');
     expect(label).toContain('margin: 0;');
+  });
+
+  it('centres the plugin name vertically inside the flat row', () => {
+    // 共享规则是 block + flex-start，单行名称会贴行顶（用户反馈「翻译偏上」）。
+    const label = exactRuleBody(filesPanelCss, '.adl-plugin-flat .adl-filetree__label');
+    expect(label).toContain('display: flex');
+    expect(label).toContain('align-items: center');
   });
 });
 

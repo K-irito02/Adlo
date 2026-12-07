@@ -499,8 +499,9 @@
   font-weight: var(--font-normal);
 }
 
-/* 分类行的悬停动作（仅「分类操作」）：默认隐藏，悬停或键盘聚焦时出现，
- * 与书签行、文件行的悬停动作同一套可见性规则。 */
+/* 分类行的悬停动作（仅「分类操作」）：默认隐藏。显示条件限定为「指针悬停」或
+ * 「键盘可见焦点」——不用 `:focus-within`：点击行内按钮会把焦点留在行里，
+ * 鼠标移开后动作按钮会一直挂着不退（用户反馈）。 */
 .adl-plugin-tree__actions {
   display: inline-flex;
   align-items: center;
@@ -512,7 +513,8 @@
 
 .adl-multitree-entry__namezone:hover .adl-plugin-tree__actions,
 .adl-filetree__row:hover .adl-plugin-tree__actions,
-.adl-filetree__row:focus-within .adl-plugin-tree__actions {
+.adl-multitree-entry__namezone:has(:focus-visible) .adl-plugin-tree__actions,
+.adl-filetree__row:has(:focus-visible) .adl-plugin-tree__actions {
   opacity: 1;
   pointer-events: auto;
 }
@@ -533,7 +535,7 @@
 /* 插件行悬停：状态点淡出，「更多操作」在同一槽位出现。
  * 用行本身的类做锚（层级保持 3 段以内），只作用于插件行。 */
 .adl-plugin-tree__node--plugin:hover .adl-plugin-tree__status,
-.adl-plugin-tree__node--plugin:focus-within .adl-plugin-tree__status {
+.adl-plugin-tree__node--plugin:has(:focus-visible) .adl-plugin-tree__status {
   opacity: 0;
 }
 
@@ -569,8 +571,13 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
 
 /* 行高与书签列表一致：28px、左右内距与书签行相同。
  * 左侧内距取 `--space-0-5`（与 `.adl-browser-entry__tree--flat .adl-filetree__row`
- * 完全一致）；此前写成 `--space-3`，Logo 被挤到贴着左边、且被行内 label 覆盖。 */
-.adl-plugin-flat__row {
+ * 完全一致）；此前写成 `--space-3`，Logo 被挤到贴着左边、且被行内 label 覆盖。
+ *
+ * 选择器必须带 `.adl-plugin-flat` 前缀（0,2,0）：`.adl-filetree__row` 的共享规则在
+ * file-tree-core.css 里、加载顺序靠后，单类选择器会被它的 `min-height: 24px` +
+ * `padding: 2px 8px` 覆盖——行高退回 24px，单行名称因此相对 Logo / 状态点偏上
+ * （用户反馈「翻译偏上」）。书签列表同样靠 `.adl-browser-entry__tree--flat` 前缀取胜。 */
+.adl-plugin-flat .adl-plugin-flat__row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -580,29 +587,9 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   position: relative;
 }
 
-/* 悬停时行末渐隐遮罩：让位给悬停动作，与书签列表同款。 */
-.adl-plugin-flat__row::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 48px;
-  background: linear-gradient(
-    to right,
-    transparent 0%,
-    var(--bg-occlusion) 40%,
-    var(--bg-occlusion) 100%
-  );
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--duration-150) var(--ease-default);
-  z-index: 1;
-}
-
-.adl-plugin-flat__row:hover::after {
-  opacity: 1;
-}
+/* 不画行末渐隐遮罩：目录模式下插件行悬停只是换底色，列表模式若叠一层
+ * `--bg-occlusion` 渐变，就会看起来像「多盖了一层灰罩」，与目录模式不一致
+ * （用户反馈）。悬停动作靠自身的绝对定位覆盖名称，不需要额外遮罩。 */
 
 /* 选中态不需要本地覆盖：`tree-shared.css` 的
  * `.adl-filetree__item.is-selected > .adl-filetree__row` 已经是单一真源。 */
@@ -615,11 +602,17 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
 .adl-plugin-flat .adl-filetree__label {
   flex: 1;
   min-width: 0;
+  /* 共享规则是 `display: block` + `align-items: flex-start`（为多行文件树标签准备）。
+   * 扁平行里名称是单行，`block` 会让 `align-items` 失效、文字贴着行顶（用户反馈
+   * 「翻译偏上」）。这里改成 flex 并居中，与 Logo、状态点同一条水平中线。 */
+  display: flex;
+  align-items: center;
   text-align: left;
   overflow: hidden;
   text-overflow: clip;
   white-space: nowrap;
   font-size: var(--text-xs);
+  line-height: var(--leading-normal);
   color: var(--text-primary);
   background: transparent;
   border: none;
@@ -629,6 +622,11 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
    * 这里显式归零，行内间距只由行的 `gap` 决定。 */
   margin: 0;
   cursor: pointer;
+}
+
+/* 标签内容行同样居中：共享规则在 label-content 上用的也是 flex-start。 */
+.adl-plugin-flat .adl-filetree__node-main {
+  align-items: center;
 }
 
 .adl-plugin-flat .adl-filetree__meta {
@@ -713,13 +711,15 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   background: var(--text-muted);
 }
 
+/* 悬停 / 键盘可见焦点时：状态点淡出，「更多操作」在同一槽位出现。
+ * 与树模式同源，不用 `:focus-within`（点击后焦点滞留会让按钮挂住不退）。 */
 .adl-plugin-flat__row:hover .adl-plugin-list__status,
-.adl-plugin-flat__row:focus-within .adl-plugin-list__status {
+.adl-plugin-flat__row:has(:focus-visible) .adl-plugin-list__status {
   opacity: 0;
 }
 
 .adl-plugin-flat__row:hover .adl-plugin-list__hover,
-.adl-plugin-flat__row:focus-within .adl-plugin-list__hover {
+.adl-plugin-flat__row:has(:focus-visible) .adl-plugin-list__hover {
   opacity: 1;
   pointer-events: auto;
 }
@@ -904,14 +904,13 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
 
 /* ---------- 状态行：运行状态 + 三态切换 ---------- */
 
+/* 不描边框、不铺独立底色——它与档案页其余内容同属一张页面，
+ * 加边框会让人以为是一个可交互的卡片（用户反馈）。 */
 .adl-plugin-archive__statusline {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--bg-secondary);
+  padding: var(--space-1) 0;
 }
 
 /* 运行状态：整页只有这一处表达，点 + 文案。 */
@@ -999,13 +998,12 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   padding: var(--space-2) var(--space-3);
 }
 
-/* 插件自己的界面：给足空间，同时不被下方信息无限挤压。 */
+/* 插件自己的界面：给足空间，同时不被下方信息无限挤压。
+ * 不描边框：区块标题已经标出范围，再加一圈描边会与页面其它部分割裂。 */
 .adl-plugin-archive__surface {
   min-height: 260px;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
   background: var(--bg);
   overflow: hidden;
 }
@@ -1075,18 +1073,26 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   color: var(--text-primary);
 }
 
-/* 权限表：三列定宽，让「本环境可用」成一列而不是跟着能力名漂移。
- * 用 grid 而非 <table>：面板宽度可拖拽，grid 的 `minmax(0,1fr)` 更容易收边。 */
+/* 权限表：三列（能力 / 可用性 / 开关）。
+ *
+ * 关键在**列宽共享**：每行若是独立 grid，列宽按各自内容算，第二列起点就会
+ * 逐行漂移（用户反馈「本环境可用没对齐」）。列定义放在容器上，行用 `subgrid`
+ * 继承同一组列，三行的可用性提示因此落在同一条垂直线上。
+ *
+ * 两侧等宽（1fr / auto / 1fr）而不是 `max-content` 起头：只让中间列在自己的
+ * 空间里居中，仍然贴着能力名的右缘（用户反馈「还是太靠左」）；两侧等宽后
+ * 中间列的中线就是整行的中线，「本环境可用」才真正落在行中央。 */
 .adl-plugin-archive__table {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  column-gap: var(--space-2);
 }
 
 .adl-plugin-archive__table-row {
   display: grid;
-  grid-template-columns: minmax(96px, max-content) minmax(0, 1fr) auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--space-2);
   min-height: 30px;
   padding: var(--space-1) 0;
   border-bottom: 1px solid var(--border-subtle);
@@ -1105,29 +1111,45 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   color: var(--text-primary);
 }
 
-/* 可用性一列左对齐固定起点：三行的「本环境可用」纵向对齐。 */
+/* 可用性一列：水平居中。它与左侧能力名、右侧开关同排，
+ * 居中后三行的提示落在同一列中心，不贴着能力名。 */
 .adl-plugin-archive__table-cell--status {
+  justify-content: center;
   font-family: var(--font-sans);
   color: var(--text-muted);
 }
 
-/* 键值表（详细信息）：标签列按内容收窄，值列吃掉剩余宽度并允许换行。 */
+/* 开关一列贴右：中间列居中后，两侧各占一列，开关不能跟着漂到行中间。 */
+.adl-plugin-archive__table-cell--control {
+  justify-content: flex-end;
+}
+
+/* 键值表（详细信息）：标签列按内容收窄、值列靠右并吃掉剩余宽度。
+ *
+ * 值必须单行：中英文混排时长文案（如「不受信任，按插件隔离」）会把一行拆成
+ * 两行、把表格撑高（用户反馈）。这里统一 `nowrap` + 省略号，任何语言都只占一行；
+ * 超出可用宽度时由省略号收尾，而不是换行。 */
 .adl-plugin-archive__dl {
   display: grid;
   grid-template-columns: minmax(72px, max-content) minmax(0, 1fr);
   gap: var(--space-1-5) var(--space-3);
   margin: 0;
+  align-items: baseline;
 }
 
 .adl-plugin-archive__dl dt {
   font-size: var(--text-xs);
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .adl-plugin-archive__dl dd {
   margin: 0;
   min-width: 0;
-  overflow-wrap: anywhere;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--text-xs);
   color: var(--text-primary);
 }
@@ -1143,29 +1165,38 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   color: var(--text-muted);
 }
 
-/* origin 以纯文本列出（不再套 chip 的边框与底色）。 */
+/* origin 以纯文本列出（不再套 chip 的边框与底色）。
+ * 单行：摘要表要求每行只占一行，因此多个 origin 用「· 」连接式排布并允许横向省略。
+ * `vertical-align: top` 去掉 inline-flex 自带的基线留白，否则这一行会比其它三行高 1px。 */
 .adl-plugin-archive__plain-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: inline-flex;
+  align-items: baseline;
+  vertical-align: top;
+  gap: var(--space-1);
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .adl-plugin-archive__plain-item {
-  overflow-wrap: anywhere;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--text-primary);
 }
 
-/* 页脚：左侧事实信息、右侧危险操作，同一行两端对齐。 */
+/* 页脚：左侧事实信息、右侧危险操作，同一行两端对齐。
+ * 不画分隔线：它与上方内容同属一张档案页，一条横线会把页脚切成分离的条。 */
 .adl-plugin-archive__footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   flex-wrap: wrap;
-  padding-top: var(--space-1);
-  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-2);
 }
 
 .adl-plugin-archive__footer-actions {

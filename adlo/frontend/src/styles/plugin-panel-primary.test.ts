@@ -62,17 +62,50 @@ describe('plugin primary area keeps the plugin surface in front', () => {
   });
 
   it('aligns the capability availability column instead of trailing the id', () => {
-    // 权限表三列定宽：「本环境可用」占固定一列，三行纵向对齐。
+    // 权限表用 subgrid 共享列宽：每行独立 grid 会让第二列起点逐行漂移。
+    // 两侧等宽（1fr / auto / 1fr）让中间列的中线就是整行中线。
+    const table = exactRuleBody(filesPanelCss, '.adl-plugin-archive__table');
+    expect(table).toContain('display: grid');
+    expect(table).toContain('grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)');
     const tableRow = exactRuleBody(filesPanelCss, '.adl-plugin-archive__table-row');
-    expect(tableRow).toContain('grid-template-columns');
-    expect(tableRow).toContain('minmax(96px, max-content)');
+    expect(tableRow).toContain('grid-template-columns: subgrid');
+  });
+
+  it('centres the availability label inside its column', () => {
+    // 纵向对齐之后再水平居中：贴左会显得「挂在能力名右边」（用户反馈）。
+    const status = exactRuleBody(filesPanelCss, '.adl-plugin-archive__table-cell--status');
+    expect(status).toContain('justify-content: center');
+  });
+
+  it('right-aligns the summary values and keeps every row on one line', () => {
+    // 摘要值靠右成一条边；中英文长文案都只占一行，超宽用省略号收尾而不是换行。
+    const value = exactRuleBody(filesPanelCss, '.adl-plugin-archive__dl dd');
+    expect(value).toContain('text-align: right');
+    expect(value).toContain('white-space: nowrap');
+    expect(value).toContain('text-overflow: ellipsis');
+    // 多个 origin 也排成一行，不再纵向堆叠把表格撑高。
+    const plainList = exactRuleBody(filesPanelCss, '.adl-plugin-archive__plain-list');
+    expect(plainList).toContain('inline-flex');
+    expect(plainList).toContain('white-space: nowrap');
   });
 
   it('puts the facts left and the danger actions right on the same footer row', () => {
     const footer = exactRuleBody(filesPanelCss, '.adl-plugin-archive__footer');
     expect(footer).toContain('justify-content: space-between');
+    // 不加分隔线：页脚与上方内容同属一张档案页。
+    expect(footer).not.toContain('border-top');
     expect(exactRuleBody(filesPanelCss, '.adl-plugin-archive__footer-actions')).toContain(
       'margin-left: auto',
+    );
+  });
+
+  it('drops the decorative boxes around the status line and the plugin surface', () => {
+    // 状态行与插件界面区块都不描边框：区块标题已经标出范围。
+    expect(exactRuleBody(filesPanelCss, '.adl-plugin-archive__statusline')).not.toContain(
+      'border: 1px solid',
+    );
+    expect(exactRuleBody(filesPanelCss, '.adl-plugin-archive__surface')).not.toContain(
+      'border: 1px solid',
     );
   });
 

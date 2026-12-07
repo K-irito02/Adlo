@@ -28,10 +28,15 @@ export interface WorkspaceTerminalEntryProps {
   workspace: RecentWorkspaceEntry;
   isExpanded: boolean;
   /**
-   * 是否为「当前所在的顶层文件夹」：活动终端标签属于该工作区时置真。
-   * 与文件 / 浏览器 / 插件面板的「当前分组」同义，用于灰底 + 左侧竖线。
+   * 是否为「当前所在的顶层文件夹」。
+   *
+   * 语义由用户点击决定：点某个顶层文件夹即选中它（灰底 + 左侧竖线），
+   * 与文件面板「当前工作区」同款。不再由活动标签推断——标签会随切窗格变化，
+   * 而用户要的是「我现在在这个文件夹里」的稳定指示。
    */
   isCurrent?: boolean;
+  /** 选中该顶层文件夹（点击名称时触发）。 */
+  onSelectWorkspace?: () => void;
   tabs: TerminalTabState[];
   activeTabId: string | undefined;
   editingTabId: string | null;
@@ -57,6 +62,7 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
   workspace,
   isExpanded,
   isCurrent = false,
+  onSelectWorkspace,
   tabs,
   activeTabId,
   editingTabId,
@@ -106,6 +112,7 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
     workspace,
     isIndependent,
     onToggleExpand,
+    onSelectWorkspace,
     onHideFromRightPanels,
     onCloseAllTabs,
     onCreateTab,

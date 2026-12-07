@@ -39,7 +39,7 @@ describe('plugin panel reuses the shared tree primitives', () => {
 
   it('matches the bookmark flat list row metrics', () => {
     // 行高 / 内距必须与书签列表一致，否则「插件列表 ≡ 书签列表」不成立。
-    const row = ruleBody(filesPanelCss, '.adl-plugin-flat__row');
+    const row = ruleBody(filesPanelCss, '.adl-plugin-flat .adl-plugin-flat__row');
     expect(row).toContain('min-height: 28px');
     expect(row).toContain('padding: 0 var(--space-3)');
   });

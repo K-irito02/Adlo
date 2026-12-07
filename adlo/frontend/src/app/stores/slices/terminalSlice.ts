@@ -82,6 +82,15 @@ export interface TerminalSlice {
   terminalNavigatorWidth: number;
   terminalWorkspaceExpanded: Record<string, boolean>;
   terminalWorkspaceId: string;
+  /**
+   * 终端面板「当前所在的顶层文件夹」（灰底 + 左侧竖线）。
+   *
+   * 与 `terminalWorkspaceId` 是两件事：后者决定**新终端标签绑到哪个工作区**，
+   * 前者只表达「我现在在目录树的哪个分组里」。混用会让点击目录改写新建落点。
+   * 语义与文件面板 `fileNavigatorActiveWorkspaceId` 同构：用户点击写入、可持久化、
+   * 陈旧 id（工作区已移除）由消费端派生式回退而不是写回。
+   */
+  terminalNavigatorActiveWorkspaceId: string | null;
   /** 窗格边界线总开关（更多终端操作 → 边界线，默认开：均分见分割线、自由见窗格边框） */
   terminalShowPaneBorders: boolean;
   /** 活动窗格高亮总开关（更多终端操作 → 活动窗口高亮，默认开，中性描边） */
@@ -122,6 +131,8 @@ export interface TerminalSlice {
   setTerminalNavigatorWidth: (width: number) => void;
   setTerminalWorkspaceExpanded: (expanded: Record<string, boolean>) => void;
   setTerminalWorkspaceId: (workspaceId: string) => void;
+  /** 选中目录树里的顶层文件夹（只影响「当前分组」指示，不影响新建落点）。 */
+  setTerminalNavigatorActiveWorkspace: (workspaceId: string | null) => void;
   setTerminalShowPaneBorders: (enabled: boolean) => void;
   setTerminalShowActiveHighlight: (enabled: boolean) => void;
   setTerminalFontSize: (size: number) => void;
@@ -142,6 +153,7 @@ export const createTerminalSlice = (
     terminalNavigatorWidth: DEFAULT_TERMINAL_NAVIGATOR_WIDTH,
     terminalWorkspaceExpanded: {},
     terminalWorkspaceId: '',
+    terminalNavigatorActiveWorkspaceId: null,
     terminalShowPaneBorders: true,
     terminalShowActiveHighlight: true,
     terminalFontSize: TERMINAL_FONT_SIZE_DEFAULT,
@@ -443,6 +455,11 @@ export const createTerminalSlice = (
     setTerminalWorkspaceId: (workspaceId) => {
       persist('adl:terminal.workspaceId', workspaceId);
       set({ terminalWorkspaceId: workspaceId });
+    },
+
+    setTerminalNavigatorActiveWorkspace: (workspaceId) => {
+      set({ terminalNavigatorActiveWorkspaceId: workspaceId });
+      persist('adl:terminal.activeWorkspace', workspaceId);
     },
 
     setTerminalShowPaneBorders: (enabled) => {
