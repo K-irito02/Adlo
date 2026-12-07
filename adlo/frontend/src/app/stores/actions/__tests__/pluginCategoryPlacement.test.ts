@@ -71,11 +71,42 @@ describe('plugin category placement (ticket 14)', () => {
     expect(store.getState().pluginCategoryExpanded.tools).toBe(true);
   });
 
-  it('treats the default category selection as top-level', () => {
+  it('honours an explicit parent regardless of the live selection', () => {
+    // 右键「新建子分类」时用户已明确指向该分类，不应再依赖树上的选中态。
+    const store = makeStore([{ id: 'tools', name: '工具', parent: null }]);
+    store.getState().selectPluginCategory(null);
+
+    const child = store.getState().addPluginCategory('子目录', 'tools');
+    expect(child.parent).toBe('tools');
+    // 建完自动选中新分类（既有行为：新目录要可见可继续操作）。
+    expect(store.getState().selectedPluginCategoryId).toBe(child.id);
+  });
+
+  it('forces a top-level category when the explicit parent is null', () => {
+    // 列表模式看不到分类树：本用例覆盖「显式 null → 顶层」，且不改写目录模式的选中指示。
+    const store = makeStore([{ id: 'tools', name: '工具', parent: null }]);
+    store.getState().selectPluginCategory('tools');
+
+    const category = store.getState().addPluginCategory('顶层', null);
+    expect(category.parent).toBeNull();
+  });
+
+  it('falls back to top level when the explicit parent no longer exists', () => {
+    // 悬空父级不能让新分类凭空消失。
+    const store = makeStore();
+    const category = store.getState().addPluginCategory('孤儿', 'ghost');
+    expect(category.parent).toBeNull();
+    expect(store.getState().pluginCategories).toContainEqual(category);
+  });
+
+  it('creates a nested category under the selected default category', () => {
+    // 默认分类也是用户可见的顶层文件夹，必须能在它下面建子目录。
+    // 回归：此前把默认分类特判为顶层，点默认分类再新建会被静默提升成顶层。
     const store = makeStore();
     store.getState().selectPluginCategory('default');
     const category = store.getState().addPluginCategory('新层');
-    expect(category.parent).toBeNull();
+    expect(category.parent).toBe('default');
+    expect(store.getState().pluginCategoryExpanded.default).toBe(true);
   });
 
   it('assigns an imported plugin to a category by id', () => {

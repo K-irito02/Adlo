@@ -28,7 +28,6 @@ function build(overrides: Partial<Parameters<typeof buildPluginTree>[0]> = {}) {
     categoryByPlugin: {},
     categoryOrder: {},
     defaultCategoryName: '默认分类',
-    selectedCategoryId: null,
     ...overrides,
   });
 }
@@ -90,21 +89,23 @@ describe('buildPluginTree', () => {
     expect(tree.length).toBeLessThan(4);
   });
 
-  it('hides categories with no plugins and no children', () => {
+  it('keeps a category that has neither plugins nor children', () => {
+    // 回归（用户反馈）：新建的空目录在选中别的分类后「自动消失」。
+    // 分类是用户自建的组织结构，是否为空由用户决定，宿主不得代为隐藏。
     const tree = build({
       categories: [{ id: 'empty', name: '空分类', parent: null }],
       plugins: [plugin()],
-    });
-    expect(tree.map((node) => node.name)).toEqual(['默认分类']);
-  });
-
-  it('keeps a selected empty category visible', () => {
-    const tree = build({
-      categories: [{ id: 'empty', name: '空分类', parent: null }],
-      plugins: [plugin()],
-      selectedCategoryId: 'empty',
     });
     expect(tree.map((node) => node.name)).toEqual(['默认分类', '空分类']);
+  });
+
+  it('keeps an empty nested category under its parent', () => {
+    const tree = build({
+      categories: [{ id: 'child', name: '空子目录', parent: 'default' }],
+      plugins: [plugin()],
+    });
+    const defaultNode = tree.find((node) => node.categoryId === 'default')!;
+    expect(defaultNode.children.map((node) => node.name)).toContain('空子目录');
   });
 
   it('orders plugins inside a category by the explicit order list', () => {

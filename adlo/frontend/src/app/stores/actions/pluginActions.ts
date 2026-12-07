@@ -335,15 +335,28 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
     /**
      * [addPluginCategory - 新建分类（票 14）]
      *
-     * 未选中分类 → 顶层目录；选中分类 → 该分类下的嵌套子目录。新增后自动展开并选中。
+     * 父级来源，按优先级：
+     * 1. `explicitParentId` 显式给出（`null` = 强制顶层）；调用方已经知道该建在哪，
+     *    不应依赖（也不应改写）当前的树选中态；
+     * 2. 否则取当前选中分类 → 在其下建嵌套子目录（**含默认分类**：默认分类也是用户
+     *    可见的顶层文件夹，必须能在它下面建子目录）；
+     * 3. 没有任何选中 → 顶层目录。
+     * 新增后自动展开并选中。
      * @reads selectedPluginCategoryId
      * @writes pluginCategories（持久化 adl:plugins.categories）、pluginCategoryExpanded
      */
-    addPluginCategory: (name: string): PluginCategory => {
+    addPluginCategory: (name: string, explicitParentId?: string | null): PluginCategory => {
       const trimmed = name.trim();
-      const parent = get().selectedPluginCategoryId;
-      // 归属：选中一个非默认分类时作为其嵌套子目录，否则作为顶层目录。
-      const parentId = parent && parent !== DEFAULT_PLUGIN_CATEGORY ? parent : null;
+      // undefined = 未指定，回退到当前选中；null = 调用方明确要求顶层。
+      const candidate =
+        explicitParentId !== undefined ? explicitParentId : get().selectedPluginCategoryId;
+      // 悬空父级（分类已被删除）不能让新分类凭空消失：退回顶层。
+      const parentId =
+        candidate === null || candidate === DEFAULT_PLUGIN_CATEGORY
+          ? candidate
+          : get().pluginCategories.some((category) => category.id === candidate)
+            ? candidate
+            : null;
       const category: PluginCategory = {
         // 当前实现复用 kernel `createId` 生成 id（与既有工具同源）。
         id: createId('cat'),

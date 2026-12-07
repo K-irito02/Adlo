@@ -30,8 +30,6 @@ export interface BuildPluginTreeInput {
   categoryByPlugin: Record<string, string>;
   categoryOrder: Record<string, string[]>;
   defaultCategoryName: string;
-  /** 当前选中分类；选中的空分类也要可见。 */
-  selectedCategoryId: string | null;
 }
 
 /** 分类节点路径前缀，保证与插件节点（`plugin:`）不冲突。 */
@@ -44,7 +42,8 @@ export const PLUGIN_NODE_PREFIX = 'plugin:';
  *
  * 语义与改造前的 `PluginCategoryTree` 完全一致（逐条沿用，避免行为漂移）：
  * - 默认分类固定存在且排在最前，承接未归属与归属悬空的插件；
- * - 用户分类只在「自身或子孙分类有插件」或「被选中」时渲染，避免空分类噪音；
+ * - 用户分类始终渲染——**空分类也保留**（用户刚建的空目录必须一直看得见，
+ *   否则「建了又消失」；曾按「无插件且无子分类就丢弃」隐藏，见下方 keep 规则）；
  * - 分类内插件按 `categoryOrder` 排序，未列入的按登记表顺序追加在后；
  * - 自环 / 重复访问的分类跳过（防无限递归）；父分类不存在的孤立分类提升为顶层。
  */
@@ -110,13 +109,10 @@ export function buildPluginTree(input: BuildPluginTreeInput): PluginTreeNode[] {
         ...childGroups,
       ],
     };
-    // 空分类不占位：默认分类始终保留（承接未归属插件的兜底归属），
-    // 被选中的空分类也保留；其余「无插件且无子分类」的分类整枝丢弃。
-    const keep =
-      category.id === DEFAULT_PLUGIN_CATEGORY ||
-      category.id === input.selectedCategoryId ||
-      node.children.length > 0;
-    return keep ? node : null;
+    // 空分类也占位：用户新建的分类必须一直可见。此前「无插件且无子分类就整枝丢弃」
+    // 会让刚建好的空目录在选中别的分类后消失（用户反馈）。分类是用户自建的组织结构，
+    // 是否为空由用户决定，宿主不代为隐藏。
+    return node;
   };
 
   const topCategories = allCategories.filter((category) => {

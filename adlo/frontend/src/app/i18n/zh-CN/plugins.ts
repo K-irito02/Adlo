@@ -74,6 +74,7 @@ export const pluginsZh = {
   pluginSearchFilters: '按状态筛选',
   pluginSearchPlaceholder: '搜索插件名称 / ID',
   pluginSearchNoResults: '没有匹配的插件',
+  pluginSearchHint: '输入关键词搜索插件',
   pluginCategoryNamePlaceholder: '分类名称',
   pluginCategoryDelete: '删除分类',
   pluginCategoryDeleteHint:

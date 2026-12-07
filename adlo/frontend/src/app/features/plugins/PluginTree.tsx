@@ -27,7 +27,7 @@ export interface PluginTreeProps {
   selectedPluginId: string | null;
   selectedCategoryId: string | null;
   onSelectPlugin: (pluginId: string) => void;
-  onSelectCategory: (categoryId: string) => void;
+  onSelectCategory: (categoryId: string | null) => void;
   onToggleCategory: (categoryId: string) => void;
   onOpenCategoryMenu: (categoryId: string, position: { x: number; y: number }) => void;
   onOpenPluginMenu: (pluginId: string, position: { x: number; y: number }) => void;
@@ -49,6 +49,10 @@ const STATUS_CLASS: Record<PluginSummary['status'], string> = {
   stopped: 'is-warn',
   disabled: 'is-off',
 };
+
+/** 命中这些祖先的任何点击都不算「点空白」：行 / 段头 / 滚动条 / 菜单按钮。 */
+const HIT_SELECTORS =
+  '.adl-multitree-entry__header, .adl-tree-node, .adl-multitree-scrollbar, button, [role="button"]';
 
 /**
  * 插件目录模式：与「文件面板 → 文件树」同构。
@@ -83,16 +87,8 @@ export function PluginTree({
         categoryByPlugin,
         categoryOrder,
         defaultCategoryName: labels.defaultCategory,
-        selectedCategoryId,
       }),
-    [
-      categories,
-      plugins,
-      categoryByPlugin,
-      categoryOrder,
-      labels.defaultCategory,
-      selectedCategoryId,
-    ],
+    [categories, plugins, categoryByPlugin, categoryOrder, labels.defaultCategory],
   );
 
   const pluginById = useMemo(
@@ -342,11 +338,33 @@ export function PluginTree({
     ],
   );
 
+  /**
+   * 点击树内空白处取消分类选中。
+   *
+   * 只有「点击目标确实是空白容器」时才清空：行、段头、滚动条都放过，
+   * 否则点分类本身会被这个 handler 立刻撤销（事件从子节点冒泡上来）。
+   * 有选中态才能表达「接下来建到哪」，清空后新建分类回到顶层。
+   */
+  const handleTreeClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (!selectedCategoryId) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (!target || target.closest(HIT_SELECTORS)) {
+        return;
+      }
+      onSelectCategory(null);
+    },
+    [onSelectCategory, selectedCategoryId],
+  );
+
   return (
     <div
       className="adl-plugin-tree"
       role="tree"
       aria-label={labels.defaultCategory}
+      onClick={handleTreeClick}
       onPointerDown={dnd.handlers.onPointerDown}
       onClickCapture={dnd.handlers.onClickCapture}
     >

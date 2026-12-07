@@ -364,8 +364,8 @@ describe('PluginsPanel', () => {
 
     renderPanel('search');
 
-    // 空结果提示在结果区（不是整块替换掉搜索区）。
-    expect(await screen.findByText('没有匹配的插件')).toBeInTheDocument();
+    // 空查询只给引导（不再默认列出全部插件）；空登记表同样走这条引导。
+    expect(await screen.findByText('输入关键词搜索插件')).toBeInTheDocument();
     // 三档筛选（多选）常驻，各档计数为 0。
     for (const label of ['启用 0', '停止 0', '禁用 0']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
@@ -554,7 +554,6 @@ describe('PluginsPanel', () => {
         pluginCategories: [{ id: 'tools', name: '工具', parent: null }],
         pluginCategoryByPlugin: {},
         pluginCategoryExpanded: {},
-        // 先选中该分类，空分类才会在树中渲染，供点击/归属。
         selectedPluginCategoryId: 'tools',
       });
       renderPanel('tree');
@@ -568,6 +567,65 @@ describe('PluginsPanel', () => {
       await screen.findByText('子目录');
       const created = useAppStore.getState().pluginCategories.find((c) => c.name === '子目录');
       expect(created?.parent).toBe('tools');
+    });
+
+    it('creates a nested category under the default category', async () => {
+      // 回归（用户反馈）：在「默认分类」下新建子分类曾被静默提升成顶层。
+      stubBridge([pluginFixture()]);
+      useAppStore.setState({ pluginCategories: [], selectedPluginCategoryId: 'default' });
+      renderPanel('tree');
+      await screen.findByText('演示插件');
+
+      fireEvent.click(screen.getByRole('button', { name: '新建分类' }));
+      const dialog = await screen.findByRole('dialog', { name: '新建分类' });
+      fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: '默认下' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
+
+      const created = useAppStore.getState().pluginCategories.find((c) => c.name === '默认下');
+      expect(created?.parent).toBe('default');
+    });
+
+    it('clears the selection when the empty area of the tree is clicked, so the next category is top-level', async () => {
+      // 回归（用户反馈）：选中顶层文件夹后无处取消，导致「新建分类」总被当成建子目录。
+      stubBridge([pluginFixture()]);
+      renderPanel('tree');
+      await screen.findByText('演示插件');
+
+      fireEvent.click(screen.getByRole('button', { name: '默认分类' }));
+      expect(useAppStore.getState().selectedPluginCategoryId).toBe('default');
+
+      const tree = document.querySelector('.adl-plugin-tree') as HTMLElement;
+      fireEvent.click(tree);
+      expect(useAppStore.getState().selectedPluginCategoryId).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: '新建分类' }));
+      const dialog = await screen.findByRole('dialog', { name: '新建分类' });
+      fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: '取消后顶层' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
+
+      const created = useAppStore.getState().pluginCategories.find((c) => c.name === '取消后顶层');
+      expect(created?.parent).toBeNull();
+    });
+
+    it('always creates a top-level category from list mode without touching the tree selection', async () => {
+      // 列表模式看不到分类树：新建落顶层，且不清掉目录模式的选中指示。
+      stubBridge([pluginFixture()]);
+      useAppStore.setState({
+        pluginCategories: [{ id: 'tools', name: '工具', parent: null }],
+        pluginCategoryByPlugin: {},
+        pluginCategoryExpanded: {},
+        selectedPluginCategoryId: 'tools',
+      });
+      renderPanel('list');
+      await screen.findByText('演示插件');
+
+      fireEvent.click(screen.getByRole('button', { name: '新建分类' }));
+      const dialog = await screen.findByRole('dialog', { name: '新建分类' });
+      fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: '列表顶层' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: '确认' }));
+
+      const created = useAppStore.getState().pluginCategories.find((c) => c.name === '列表顶层');
+      expect(created?.parent).toBeNull();
     });
 
     it('imports into the default category when nothing is selected', async () => {

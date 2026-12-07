@@ -81,6 +81,7 @@ export const pluginsEn = {
   pluginSearchFilters: 'Filter by status',
   pluginSearchPlaceholder: 'Search plugin name / ID',
   pluginSearchNoResults: 'No matching plugins',
+  pluginSearchHint: 'Type a keyword to search plugins',
   pluginCategoryNamePlaceholder: 'Category name',
   pluginCategoryDelete: 'Delete category',
   pluginCategoryDeleteHint:

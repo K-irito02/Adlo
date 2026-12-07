@@ -409,7 +409,7 @@ interface PluginActions {
   togglePluginStatusFilter: (filter: PluginStatusFilter) => void;
   setPluginSearchQuery: (query: string) => void;
   selectPluginCategory: (categoryId: string | null) => void;
-  addPluginCategory: (name: string) => PluginCategory;
+  addPluginCategory: (name: string, explicitParentId?: string | null) => PluginCategory;
   assignPluginToCategory: (pluginId: string, categoryId: string) => void;
   /** 切换某宿主（中栏 / 右侧面板）的插件工具栏可见性（持久化）。 */
   setPluginToolbarVisible: (pluginId: string, surface: PluginSurface, visible: boolean) => void;

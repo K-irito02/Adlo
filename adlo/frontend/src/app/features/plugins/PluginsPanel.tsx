@@ -130,6 +130,13 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
     mode: 'create' | 'rename';
     categoryId?: string;
     initialValue?: string;
+    /**
+     * 新建时的父级分类。`null` = 顶层；`undefined` = 沿用当前选中（树上的点击）。
+     *
+     * 记在对话框上而不是只读 store 选中态：列表模式看不到分类树，若为了「建顶层」
+     * 去改 store 选中，会把目录模式的选中指示一并清掉。
+     */
+    parentId?: string | null;
   } | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [pendingRestore, setPendingRestore] = React.useState<string | null>(null);
@@ -147,7 +154,8 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
       }
       if (dialog.mode === 'create') {
         // 空名兜底由对话框调用方决定；这里只处理非空输入。
-        addPluginCategory(trimmed);
+        // `parentId` 显式给出时按它建（列表模式建顶层）；未给出时沿用树上的选中。
+        addPluginCategory(trimmed, dialog.parentId);
       } else if (dialog.categoryId) {
         renamePluginCategory(dialog.categoryId, trimmed);
       }
@@ -503,10 +511,10 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
       {
         id: 'new-sub',
         label: t.pluginCategoryNewSubcategory,
-        // 与「新建分类」共用命名对话框：先选中当前分类，再按票 14 的嵌套规则新建。
+        // 显式传父级，不靠「先改选中再读选中」的副作用：用户点的就是这个分类，
+        // 建子目录不应依赖树上的选中态是否还在。
         action: () => {
-          selectPluginCategory(categoryId);
-          setCategoryDialog({ mode: 'create' });
+          setCategoryDialog({ mode: 'create', parentId: categoryId });
         },
       },
       {
@@ -676,11 +684,14 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                       className="adl-tool-context__iconbtn adl-tool-navigator__context-btn"
                       aria-label={t.pluginNewCategory}
                       onClick={() => {
-                        // 列表模式看不到分类树，选中态不可见；避免误建嵌套 → 新建为顶层。
-                        if (navigatorMode !== 'tree') {
-                          selectPluginCategory(null);
-                        }
-                        setCategoryDialog({ mode: 'create' });
+                        // 列表模式看不到分类树，选中态不可见：新建顶层（不改 store 选中，
+                        // 否则会把目录模式里的选中指示一并清掉）。目录模式沿用当前选中：
+                        // 有选中 → 建到该分类下，无选中 → 顶层。
+                        setCategoryDialog(
+                          navigatorMode === 'tree'
+                            ? { mode: 'create' }
+                            : { mode: 'create', parentId: null },
+                        );
                       }}
                     >
                       <IconNewFolderBrowser size={14} decorative />

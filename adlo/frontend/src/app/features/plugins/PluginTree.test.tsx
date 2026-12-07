@@ -176,9 +176,10 @@ describe('PluginTree', () => {
     );
   });
 
-  it('hides a non-default category with no plugins and no children', () => {
+  it('keeps an empty category visible instead of hiding it', () => {
+    // 回归（用户反馈）：空目录「建好又消失」。分类是用户自建结构，宿主不代为隐藏。
     renderTree({ plugins: [plugin()] });
-    expect(screen.queryByText('浏览器工具')).toBeNull();
+    expect(screen.getByText('浏览器工具')).toBeInTheDocument();
     expect(screen.getByText('默认分类')).toBeInTheDocument();
   });
 
@@ -219,6 +220,42 @@ describe('PluginTree', () => {
       'data-plugin-dnd',
       'category:api-sub',
     );
+  });
+
+  it('clears the category selection when the empty area of the tree is clicked', () => {
+    // 回归（用户反馈）：选中顶层文件夹后无处取消，导致「新建分类」总被当成建子目录。
+    const onSelectCategory = vi.fn();
+    renderTree({
+      plugins: [plugin()],
+      selectedCategoryId: 'default',
+      handlers: { onSelectCategory },
+    });
+
+    fireEvent.click(document.querySelector('.adl-plugin-tree') as HTMLElement);
+    expect(onSelectCategory).toHaveBeenCalledWith(null);
+  });
+
+  it('does not clear the selection when a real row is clicked', () => {
+    const onSelectCategory = vi.fn();
+    renderTree({
+      plugins: [plugin({ id: 'p1', name: '插件一' })],
+      selectedCategoryId: 'default',
+      handlers: { onSelectCategory },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '插件一' }));
+    expect(onSelectCategory).not.toHaveBeenCalledWith(null);
+
+    fireEvent.click(screen.getByRole('button', { name: '默认分类' }));
+    expect(onSelectCategory).toHaveBeenCalledWith('default');
+  });
+
+  it('ignores empty-area clicks when nothing is selected', () => {
+    const onSelectCategory = vi.fn();
+    renderTree({ plugins: [plugin()], handlers: { onSelectCategory } });
+
+    fireEvent.click(document.querySelector('.adl-plugin-tree') as HTMLElement);
+    expect(onSelectCategory).not.toHaveBeenCalled();
   });
 
   it('selects a plugin when its row is clicked', () => {

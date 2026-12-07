@@ -31,18 +31,22 @@ interface PluginSearchModeProps {
   };
 }
 
-/** 名称或标识是否命中查询（大小写不敏感；空查询恒真）。 */
+/** 名称或标识是否命中查询（大小写不敏感）。 */
 function matchesQuery(plugin: PluginSummary, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) {
-    return true;
+    return false;
   }
   return plugin.name.toLowerCase().includes(needle) || plugin.id.toLowerCase().includes(needle);
 }
 
 /**
  * 插件搜索模式（票 13）：筛选区位于搜索框上方，启用/停止/禁用三档可多选、再次点击取消、
- * 各自显示当前数量；取消全部筛选即显示全部。下方结果列表复用列表模式的行样式。
+ * 各自显示当前数量。下方结果列表复用列表模式的行样式。
+ *
+ * 空查询**不列任何插件**：本模式是「搜索」，进入即列出全部已有插件会让人误以为
+ * 那就是搜索结果（用户反馈）。空查询时只给一行提示，输入后才出结果——与浏览器面板
+ * 的搜索模式同一条规则（`mergeSearchResults`：空查询返回空）。
  */
 export function PluginSearchMode(props: PluginSearchModeProps) {
   const { t } = useTCopy();
@@ -61,11 +65,14 @@ export function PluginSearchMode(props: PluginSearchModeProps) {
     disabled: t.pluginStatusDisabled,
   };
 
-  const results = props.plugins.filter(
-    (plugin) =>
-      matchesQuery(plugin, props.query) &&
-      (props.statusFilter.size === 0 || props.statusFilter.has(plugin.status)),
-  );
+  const hasQuery = props.query.trim().length > 0;
+  const results = hasQuery
+    ? props.plugins.filter(
+        (plugin) =>
+          matchesQuery(plugin, props.query) &&
+          (props.statusFilter.size === 0 || props.statusFilter.has(plugin.status)),
+      )
+    : [];
 
   return (
     <div className="adl-plugin-search">
@@ -108,7 +115,10 @@ export function PluginSearchMode(props: PluginSearchModeProps) {
         </label>
       </div>
 
-      {results.length === 0 ? (
+      {!hasQuery ? (
+        // 空查询：只给引导，不列任何插件（列表在这一步前没有被调用，天然不会渲染）。
+        <div className="adl-plugin-search__empty">{t.pluginSearchHint}</div>
+      ) : results.length === 0 ? (
         <div className="adl-plugin-search__empty">{t.pluginSearchNoResults}</div>
       ) : (
         <PluginList

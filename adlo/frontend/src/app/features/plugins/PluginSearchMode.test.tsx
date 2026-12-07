@@ -117,11 +117,29 @@ describe('PluginSearchMode', () => {
   });
 
   it('filters results by status', () => {
-    renderSearch({ statusFilter: new Set(['stopped']) });
+    renderSearch({ query: '插件', statusFilter: new Set(['stopped']) });
 
     // 只有停止插件出现在结果里。
     expect(screen.getByRole('button', { name: /停止插件/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /启用插件/ })).toBeNull();
+  });
+
+  it('lists nothing before the user types a query', () => {
+    // 回归（用户反馈）：进入搜索模式曾把全部插件当结果列出来，
+    // 空查询必须只给引导，与浏览器面板搜索同一条规则。
+    renderSearch();
+    expect(screen.queryByRole('button', { name: /启用插件/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /停止插件/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /禁用插件/ })).toBeNull();
+    expect(screen.getByText('输入关键词搜索插件')).toBeInTheDocument();
+    expect(screen.queryByText('没有匹配的插件')).toBeNull();
+  });
+
+  it('still shows the status filters with their counts before any query', () => {
+    renderSearch();
+    expect(screen.getByRole('button', { name: '启用 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '停止 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '禁用 1' })).toBeInTheDocument();
   });
 
   it('shows an empty placeholder when the combined search yields nothing', () => {
