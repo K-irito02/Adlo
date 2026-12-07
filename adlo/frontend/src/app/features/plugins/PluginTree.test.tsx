@@ -59,11 +59,9 @@ function renderTree({
     onSelectPlugin: vi.fn(),
     onSelectCategory: vi.fn(),
     onToggleCategory: vi.fn(),
-    onAddPluginToCategory: vi.fn(),
     onOpenCategoryMenu: vi.fn(),
     onOpenPluginMenu: vi.fn(),
     labels: {
-      addPluginToCategory: '添加插件到此分类',
       categoryMenu: '分类操作',
       pluginMenu: '插件操作',
       defaultCategory: '默认分类',

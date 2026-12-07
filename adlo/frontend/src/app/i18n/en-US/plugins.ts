@@ -79,7 +79,6 @@ export const pluginsEn = {
   pluginModeSearch: 'Search plugins',
   pluginNewCategory: 'New category',
   pluginDefaultCategory: 'Default category',
-  pluginAddPluginToCategory: 'Add plugin to this category',
   pluginCategoryMenu: 'Category actions',
   pluginCategoryExpand: 'Expand category',
   pluginCategoryCollapse: 'Collapse category',
@@ -97,9 +96,8 @@ export const pluginsEn = {
   pluginCategoryNewSubcategory: 'New subcategory',
   pluginCategoryAddPluginHere: 'Add plugin here',
   pluginCategoryRename: 'Rename',
-  pluginDetailToggleShow: 'Show plugin details and permissions',
-  pluginDetailToggleHide: 'Hide plugin details and permissions',
   pluginDetailPermissionsTitle: 'Permissions',
+  pluginSurfaceSection: 'Plugin interface',
   pluginPlaceholderDisabled: 'This plugin is disabled. Enable it to show its own interface.',
   pluginPlaceholderNoPanel: 'This plugin has no panel interface; see the details below.',
   pluginPlaceholderNoGrant:

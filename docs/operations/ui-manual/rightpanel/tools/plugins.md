@@ -32,34 +32,39 @@
 | `.adl-tool-navigator__content` | 列表区域容器（目录模式挂载分类树） |
 | `.adl-plugin-tree` | 目录模式树容器（`role="tree"`：段头 + 段内树） |
 | `.adl-multitree-entry__header` | **顶层分类的段头**：与文件面板「工作区标题」同一套 DOM/样式（吸顶、悬停让位计数、`aria-expanded`） |
+| `.adl-multitree-entry.is-current` | **选中分类指示**：与文件面板「当前工作区」同款（灰色底 + 左侧 3px 竖线） |
 | `.adl-multitree-entry__expand-btn` | 段头的文件夹展开/折叠按钮（不是 chevron） |
-| `.adl-multitree-entry__namezone:hover .adl-plugin-tree__actions` | 悬停段头时显示「添加插件 / 分类操作」 |
+| `.adl-multitree-entry__namezone:hover .adl-plugin-tree__actions` | 悬停段头时显示「分类操作」（不再有「添加插件到此分类」按钮） |
 | `.adl-filetree__node--directory` | **嵌套子分类**：文件树目录行（`FileTree` / `TreeNodeRow`），与文件面板子目录同款 |
-| `.adl-filetree__node--file` | **插件行**：文件树文件行；行首是插件 Logo（对应文件类型图标） |
+| `.adl-plugin-tree__node--plugin` | **插件行**：文件树文件行（`adl-filetree__node--file`）上的附加类；行首是插件 Logo |
+| `.adl-plugin-tree__node--plugin > … > .adl-tree-node__label` | 插件名比分类名小一号（11.5px / 常规字重） |
 | `.adl-plugin-tree__logo` | 插件行行首 Logo 槽（16px，与文件类型图标同尺寸） |
-| `.adl-plugin-tree__version` | 插件行行末版本号 |
-| `.adl-plugin-tree__status` | 插件行状态点（`.is-ok`/`.is-warn`/`.is-off`） |
+| `.adl-plugin-tree__slot` | 插件行行末 18px 槽：状态点与「更多操作」叠放，右边缘与目录计数对齐 |
+| `.adl-plugin-tree__status` | 插件行状态点（`.is-ok`/`.is-warn`/`.is-off`），**悬停 / 键盘聚焦时淡出** |
+| `.adl-plugin-tree__slot > .adl-plugin-tree__actions` | 插件行的「更多操作」（绝对定位铺满槽；效果等同右键该插件） |
 | `[data-plugin-dnd="category:<id>"]` | 拖拽落点锚：段头与段内目录行 |
 | `[data-plugin-dnd="plugin:<id>"]` | 拖拽落点锚：插件行 |
 | `.adl-plugin-flat` | 列表模式的扁平列表容器（通用 `FlatEntryList`） |
-| `.adl-plugin-flat__row` | 列表行（与书签列表行同高 28px） |
-| `.adl-plugin-list__logo` | 行首 Logo（插件自带 `icon` 或域兜底图标；与书签行图标同位置） |
+| `.adl-plugin-flat__row` | 列表行（与书签列表行同高 28px、左内距 `--space-0-5` 一致） |
+| `.adl-plugin-flat .adl-plugin-list__logo` | 行首 Logo 槽（20px 图标槽 + 14px 图片，与书签 favicon 同尺寸） |
 | `.adl-plugin-flat-separator` | 列表模式的分类分组分隔行（与书签列表「子目录」分隔同款） |
-| `.adl-plugin-list__status` | 行末状态点（`.is-ok`/`.is-warn`/`.is-off`），悬停隐藏 |
-| `.adl-plugin-list__hover` | 悬停/聚焦时显示的「更多操作」图标按钮（默认 `opacity:0` + `pointer-events:none`） |
-| `.adl-plugin-primary` | 主内容区（宿主优先布局：插件界面 → 状态条 → 详情抽屉，纵向单列） |
-| `.adl-plugin-primary__stage` | 插件自己的界面区（占满剩余高度；无界面时显示占位说明） |
+| `.adl-plugin-list__slot` | 行末 18px 槽：状态点与「更多操作」同一位置互换，右侧不留空档 |
+| `.adl-plugin-list__status` | 行末状态点（`.is-ok`/`.is-warn`/`.is-off`），悬停时淡出 |
+| `.adl-plugin-list__hover` | 「更多操作」按钮（绝对定位铺满槽；默认 `opacity:0` + `pointer-events:none`） |
+| `.adl-plugin-primary` | 主内容区（档案式布局：整页纵向档案，主区不滚动） |
 | `.adl-plugin-placeholder` | 无插件界面时的占位（图标 + 「为什么没有界面」） |
-| `.adl-plugin-detail-region` | 「插件详情」区域：状态条 + 详情抽屉的容器（`role="region"`） |
-| `.adl-plugin-bar` | 状态条（常驻）：Logo + 名称 + 版本 + 运行状态点 + 分类路径 + 生命周期操作 + 抽屉开关 |
-| `.adl-plugin-bar__status` | 运行状态（点 + 文案，全界面**只此一处**；`.is-ok`/`.is-warn`/`.is-off`） |
-| `.adl-plugin-bar__segmented` | 启用 / 停止 / 禁用三段切换（当前态 `is-active` + `aria-pressed`） |
-| `.adl-plugin-drawer` | 详情抽屉（默认收起；展开后自身滚动，`max-height: 46%`） |
-| `.adl-plugin-drawer__row` | 抽屉内一行（左标签 / 右开关，布尔项复用 `.adl-settings-toggle`） |
-| `.adl-plugin-drawer__dl` | 摘要的键值表（分类、信任模型、版本/域、网页注入范围） |
-| `.adl-plugin-drawer__footer` | 危险操作条（重新确认权限 / 卸载） |
+| `.adl-plugin-archive` | **档案页**（主区唯一滚动容器）：纵向排列的插件档案（`role="region"`，名称「插件详情」） |
+| `.adl-plugin-archive__hero` | 档案头部：大标题 + 一行事实（版本 / 域 / 分类）+ 状态行 |
+| `.adl-plugin-archive__name` | 档案主标题（插件名，比行内名称大一号） |
+| `.adl-plugin-archive__status` | 运行状态（点 + 文案，全界面**只此一处**；`.is-ok`/`.is-warn`/`.is-off`） |
+| `.adl-plugin-archive__segmented` | 启用 / 停止 / 禁用三段切换（当前态 `is-active` + `aria-pressed`） |
+| `.adl-plugin-archive__section` | 档案分组（插件界面 / 浏览器工具栏 / 权限 / 摘要），全部常驻不折叠 |
+| `.adl-plugin-archive__surface` | 插件自己的界面区块（`min-height: 260px`；无界面时显示占位） |
+| `.adl-plugin-archive__row` | 分组内一行（左标签 / 右开关，布尔项复用 `.adl-settings-toggle`） |
+| `.adl-plugin-archive__dl` | 摘要的键值表（分类、信任模型、版本/域、网页注入范围） |
+| `.adl-plugin-archive__footer` | 危险操作条（重新确认权限 / 卸载） |
 | `.adl-plugin-detail` | 内置插件被卸载后的「恢复」入口块 |
-| `.adl-plugin-detail__chip` | 摘要里的能力 / origin 徽标 |
+| `.adl-plugin-detail__chip` | 权限 / origin 徽标 |
 | `.adl-plugin-search` | 搜索模式容器（筛选区 + 搜索框 + 结果） |
 | `.adl-tool-navigator__context--search` | 搜索模式的筛选区 + 搜索框容器（共享规则，底部分隔线横贯导航列） |
 | `.adl-tool-search--navigator` | 搜索框本体（共享规则，与浏览器面板同款） |
@@ -288,9 +293,9 @@ WebView 已接收 `eval`，脚本是否实际执行以页面内表现为准。�
 | 版本 / 域 | `v<版本> · <域>`（浏览器域 / 终端域 / 应用域）；内置插件追加「内置插件 · 出厂授权」 |
 | 网页注入范围 | origin 徽标列表；无声明时显示「未声明网页注入范围」 |
 
-运行状态**不在摘要里**：它只在常驻状态条上出现一次（状态点 + 文案），摘要因此不会与状态条重复。能力授权也不在摘要里，而是抽屉末尾的「权限」分组逐项列出。
+运行状态**不在摘要里**：它只在档案顶部的状态行出现一次（状态点 + 文案），摘要因此不会与状态行重复。能力授权也不在摘要里，而是「权限」分组逐项列出。
 
-选择器：`.adl-plugin-bar`（状态条）、`.adl-plugin-drawer__dl`（摘要键值表）、`.adl-plugin-drawer__row`（权限行）、`.adl-plugin-detail__chip`（能力与 origin 徽标）。
+选择器：`.adl-plugin-archive__status`（状态行）、`.adl-plugin-archive__dl`（摘要键值表）、`.adl-plugin-archive__row`（权限行）、`.adl-plugin-detail__chip`（能力与 origin 徽标）。
 
 ## 分类菜单与级联删除（票 16）
 

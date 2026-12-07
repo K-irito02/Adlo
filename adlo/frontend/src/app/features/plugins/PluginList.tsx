@@ -85,29 +85,31 @@ export function PluginList({
           }`,
           title: `${plugin.name} · ${path} · ${statusLabelOf(plugin.status)}`,
           trailing: (
-            <span
-              className={`adl-plugin-list__status ${STATUS_CLASS[plugin.status]}`}
-              role="img"
-              title={statusLabelOf(plugin.status)}
-              aria-label={statusLabelOf(plugin.status)}
-            />
-          ),
-          actions: (
-            <span className="adl-plugin-list__hover">
-              <TooltipSimple content={labels.moreActions} placement="top">
-                <button
-                  type="button"
-                  className="adl-icon-btn adl-icon-btn--xs"
-                  aria-label={labels.moreActions}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-                    onOpenPluginMenu(plugin.id, { x: rect.right + 4, y: rect.top });
-                  }}
-                >
-                  <IconMoreVertical size={12} decorative />
-                </button>
-              </TooltipSimple>
+            // 状态点与「更多操作」共用同一个行末槽：静止时点常驻，悬停时点淡出、
+            // 按钮出现在**同一位置**（按钮绝对定位，不占额外宽度，右侧不再留空档）。
+            <span className="adl-plugin-list__slot">
+              <span
+                className={`adl-plugin-list__status ${STATUS_CLASS[plugin.status]}`}
+                role="img"
+                title={statusLabelOf(plugin.status)}
+                aria-label={statusLabelOf(plugin.status)}
+              />
+              <span className="adl-plugin-list__hover">
+                <TooltipSimple content={labels.moreActions} placement="top">
+                  <button
+                    type="button"
+                    className="adl-icon-btn adl-icon-btn--xs"
+                    aria-label={labels.moreActions}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+                      onOpenPluginMenu(plugin.id, { x: rect.right + 4, y: rect.top });
+                    }}
+                  >
+                    <IconMoreVertical size={12} decorative />
+                  </button>
+                </TooltipSimple>
+              </span>
             </span>
           ),
           source: plugin,

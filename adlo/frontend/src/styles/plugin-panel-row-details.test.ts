@@ -1,0 +1,77 @@
+// @vitest-environment node
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { exactRuleBody, ruleBody } from './testing/cssRules';
+
+const filesPanelCss = readFileSync(
+  new URL('./regions/rightpanel/files-panel-core.css', import.meta.url),
+  'utf8',
+);
+
+/**
+ * 插件目录 / 列表两模式的行内细节契约（2026-12-07 用户逐条指定）。
+ *
+ * 这些是「改回去就会出错」的观感约束，锁住声明字符串；真实级联由
+ * `ui-probe.mjs` 的 getComputedStyle 取证。
+ */
+describe('plugin tree row details', () => {
+  it('keeps the plugin name one step smaller than category names', () => {
+    // 分类是层级骨架、插件是叶子内容：插件名用更小字号区分层级。
+    const pluginLabel = exactRuleBody(
+      filesPanelCss,
+      '.adl-plugin-tree__node--plugin > .adl-tree-node__row > .adl-tree-node__label',
+    );
+    expect(pluginLabel).toContain('font-size: 11.5px');
+  });
+
+  it('aligns the status dot with the directory count via a shared 18px slot', () => {
+    // 状态点与「更多操作」叠在同一个 18px 槽里，右边缘与 `.adl-filetree__count` 对齐。
+    const slot = exactRuleBody(filesPanelCss, '.adl-plugin-tree__slot');
+    expect(slot).toContain('width: 18px');
+    expect(slot).toContain('justify-content: flex-end');
+    // 悬停动作绝对定位铺满槽：出现时不推动状态点，也不改变行宽。
+    const actionsInSlot = exactRuleBody(
+      filesPanelCss,
+      '.adl-plugin-tree__slot > .adl-plugin-tree__actions',
+    );
+    expect(actionsInSlot).toContain('position: absolute');
+  });
+
+  it('hides the status dot on hover so the more-actions entry takes its place', () => {
+    expect(
+      ruleBody(filesPanelCss, '.adl-plugin-tree__node--plugin:hover .adl-plugin-tree__status'),
+    ).toContain('opacity: 0');
+  });
+
+  it('shows only the category menu on category rows (no add-plugin button)', () => {
+    // 「添加插件到此分类」不再是独立按钮，改为分类菜单里的一项。
+    // 本锁只证明树里没有任何 add-plugin 专属类（按钮移除后不应有残留样式）。
+    expect(ruleBody(filesPanelCss, '.adl-plugin-tree__add')).toBeNull();
+  });
+});
+
+describe('plugin flat list row details', () => {
+  it('matches the bookmark row left padding so the logo is not clipped', () => {
+    // 书签行是 `0 var(--space-3) 0 var(--space-0-5)`；插件行必须一致，
+    // 否则 Logo 贴边、被行内 label 覆盖。
+    const row = exactRuleBody(filesPanelCss, '.adl-plugin-flat__row');
+    expect(row).toContain('padding: 0 var(--space-3) 0 var(--space-0-5)');
+  });
+
+  it('puts the logo in a 20px icon slot like the bookmark favicon', () => {
+    const logo = exactRuleBody(filesPanelCss, '.adl-plugin-flat .adl-plugin-list__logo');
+    expect(logo).toContain('width: 20px');
+    expect(logo).toContain('overflow: visible');
+    // 图片本体 14px，与书签 favicon 一致。
+    expect(exactRuleBody(filesPanelCss, '.adl-plugin-logo__img')).toContain('width: 14px');
+  });
+
+  it('pins the status dot and the more-actions button to the same 18px slot', () => {
+    const slot = exactRuleBody(filesPanelCss, '.adl-plugin-list__slot');
+    expect(slot).toContain('width: 18px');
+    expect(slot).toContain('justify-content: flex-end');
+    const hover = exactRuleBody(filesPanelCss, '.adl-plugin-list__hover');
+    expect(hover).toContain('position: absolute');
+    expect(hover).toContain('right: 0');
+  });
+});

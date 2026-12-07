@@ -430,7 +430,7 @@
  *
  * 结构复用「文件面板 → 文件树」：顶层分类 = 段头（.adl-multitree-entry__header），
  * 嵌套子分类 = 目录行、插件 = 文件行（FileTree / TreeNodeRow）。
- * 因此这里只补「插件特有的行内元素」（Logo / 版本 / 状态点 / 悬停动作），
+ * 因此这里只补「插件特有的行内元素」（Logo / 状态点 / 悬停动作），
  * 行高、缩进、树干线、悬停底色、选中态全部沿用文件树的既有规则。
  */
 .adl-plugin-tree {
@@ -454,20 +454,31 @@
   color: var(--text-secondary);
 }
 
-/* 行末版本号：弱化到与分类路径同级，不与名称抢注意力。 */
-.adl-plugin-tree__version {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  white-space: nowrap;
+/* 选中分类（当前所在顶层文件夹）与文件面板「当前工作区」同款：
+ * 不透明底 + 左侧 3px 指示竖线。规则真源在 file-tree-browser.css 的
+ * `.adl-multitree-entry.is-current …`，此处不再重复声明——`is-current` 挂在
+ * `.adl-multitree-entry` 包装上即可命中那一组规则。 */
+
+/* 状态点与「更多操作」共用的 18px 行末槽：右边缘与目录行的计数对齐，
+ * 悬停时两者在同一位置互换，行宽不跳动。 */
+.adl-plugin-tree__slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 18px;
+  height: 18px;
+  flex: none;
 }
 
-/* 状态点：与书签列表的状态点同一套色调 token（success / warning / muted）。 */
 .adl-plugin-tree__status {
   width: 6px;
   height: 6px;
+  margin-left: auto;
+  margin-right: 5px;
   flex: none;
   border-radius: 50%;
+  transition: opacity var(--duration-150) var(--ease-default);
 }
 
 .adl-plugin-tree__status.is-ok {
@@ -482,7 +493,13 @@
   background: var(--text-muted);
 }
 
-/* 分类行的悬停动作（添加插件 / 分类操作）：默认隐藏，悬停或键盘聚焦时出现，
+/* 插件名比分类名小一号：分类是层级骨架，插件是叶子内容，字号区分层级。 */
+.adl-plugin-tree__node--plugin > .adl-tree-node__row > .adl-tree-node__label {
+  font-size: 11.5px;
+  font-weight: var(--font-normal);
+}
+
+/* 分类行的悬停动作（仅「分类操作」）：默认隐藏，悬停或键盘聚焦时出现，
  * 与书签行、文件行的悬停动作同一套可见性规则。 */
 .adl-plugin-tree__actions {
   display: inline-flex;
@@ -500,8 +517,23 @@
   pointer-events: auto;
 }
 
+/* 插件行末槽里的动作：绝对定位铺满槽，出场时不推动前面的状态点。 */
+.adl-plugin-tree__slot > .adl-plugin-tree__actions {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
 /* 段头悬停时同样让位：与文件面板「悬停工作区名隐藏计数」一致。 */
 .adl-multitree-entry__namezone:hover .adl-plugin-tree__actions + .adl-multitree-entry__count {
+  opacity: 0;
+}
+
+/* 插件行悬停：状态点淡出，「更多操作」在同一槽位出现。
+ * 用行本身的类做锚（层级保持 3 段以内），只作用于插件行。 */
+.adl-plugin-tree__node--plugin:hover .adl-plugin-tree__status,
+.adl-plugin-tree__node--plugin:focus-within .adl-plugin-tree__status {
   opacity: 0;
 }
 
@@ -535,13 +567,15 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   padding-left: 0;
 }
 
-/* 行高与书签列表一致：28px、左右内距与书签行相同。 */
+/* 行高与书签列表一致：28px、左右内距与书签行相同。
+ * 左侧内距取 `--space-0-5`（与 `.adl-browser-entry__tree--flat .adl-filetree__row`
+ * 完全一致）；此前写成 `--space-3`，Logo 被挤到贴着左边、且被行内 label 覆盖。 */
 .adl-plugin-flat__row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-height: 28px;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-3) 0 var(--space-0-5);
   cursor: pointer;
   position: relative;
 }
@@ -602,34 +636,67 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   flex: none;
 }
 
-/* Logo：与书签 favicon 同尺寸（16px）。 */
-.adl-plugin-list__logo {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
+/* Logo：与书签 favicon 同尺寸（14px），且与书签行一样落在
+ * `.adl-filetree__file-icon` 的 20px 图标槽里——此前只给了 16px 的自定义槽，
+ * 既与书签行的缩进不一致，又让图片溢出压到插件名上。 */
+.adl-plugin-flat .adl-plugin-list__logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
   flex: none;
-  overflow: hidden;
+  overflow: visible;
   color: var(--text-secondary);
 }
 
 /* 插件自带 logo：等比缩放并裁成方块；加载失败时组件回落到域图标。 */
 .adl-plugin-logo__img {
-  width: 100%;
-  height: 100%;
+  width: 14px;
+  height: 14px;
   object-fit: contain;
   border-radius: var(--radius-sm);
 }
 
-/* 状态点：常驻行末，悬停/聚焦时淡出让位给「更多操作」。 */
+/* 行末槽：状态点与「更多操作」叠放在同一位置。
+ * 静止时点右对齐常驻；悬停 / 键盘聚焦时点淡出、按钮在同一位置出现，
+ * 两者不互相推挤，右侧也不留出空档。 */
+.adl-plugin-list__slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+/* 状态点：右对齐在槽内，与目录行的计数同一条右边缘。 */
 .adl-plugin-list__status {
   width: 6px;
   height: 6px;
+  margin-left: auto;
+  margin-right: 5px;
   flex: none;
   border-radius: 50%;
   transition: opacity var(--duration-150) var(--ease-default);
 }
 
+/* 「更多操作」按钮绝对定位铺满槽：出现时不改变行内布局宽度。 */
+.adl-plugin-list__hover {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-150) var(--ease-default);
+}
+
+/* 状态点色调（沿用 success / warning / muted 三档 token）。 */
 .adl-plugin-list__status.is-ok {
   background: var(--success);
 }
@@ -640,15 +707,6 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
 
 .adl-plugin-list__status.is-off {
   background: var(--text-muted);
-}
-
-/* 悬停动作：默认隐藏（仍在 tab 序内），悬停或键盘聚焦时显示。 */
-.adl-plugin-list__hover {
-  display: inline-flex;
-  align-items: center;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--duration-150) var(--ease-default);
 }
 
 .adl-plugin-flat__row:hover .adl-plugin-list__status,
@@ -752,10 +810,11 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   font-size: var(--text-xs);
 }
 
-/* ── 插件主内容区：「宿主优先」布局 ──
+/* ── 插件主内容区：档案式布局 ──
  *
- * 结构（自上而下）：插件自己的界面（占满剩余高度）→ 状态条（常驻）→ 详情抽屉（默认收起）。
- * 页面只有主区这一处滚动，插件界面不与自己粘性定位的宿主信息争高度。
+ * 整页是一张纵向「插件档案」：大标题 + 一行状态 → 插件自己的界面 → 工具栏归属 →
+ * 权限 → 详细信息 → 危险操作。主区承载档案页的滚动，各区块按内容自然增高；
+ * 插件界面区块给一个下限，避免它被下方信息压没。
  */
 .adl-plugin-primary {
   display: flex;
@@ -764,16 +823,187 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   overflow: hidden;
 }
 
-/* 插件界面：吃掉主区剩余高度；插件自己的内容在自己的 iframe 里滚动。 */
-.adl-plugin-primary__stage {
+.adl-plugin-archive {
   flex: 1 1 auto;
-  min-height: 120px;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  overflow: auto;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-6) var(--space-8);
 }
 
-.adl-plugin-primary__stage > iframe {
+/* ---------- 头部：大标题 + 一行事实 ---------- */
+
+.adl-plugin-archive__hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.adl-plugin-archive__identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.adl-plugin-archive__logo {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: var(--radius-md);
+  background: var(--bg-muted);
+  color: var(--text-secondary);
+  overflow: hidden;
+}
+
+.adl-plugin-archive__heading {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* 档案页的主标题：比行内名称大一号，但仍受面板宽度约束，超长省略。 */
+.adl-plugin-archive__name {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xl);
+  font-weight: var(--font-semibold);
+  letter-spacing: var(--tracking-tight);
+  color: var(--text-primary);
+}
+
+.adl-plugin-archive__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* 事实之间的小圆点分隔（不用 `·` 字符，避免与内容里的标点混淆）。 */
+.adl-plugin-archive__dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+/* ---------- 状态行：运行状态 + 三态切换 ---------- */
+
+.adl-plugin-archive__statusline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+}
+
+/* 运行状态：整页只有这一处表达，点 + 文案。 */
+.adl-plugin-archive__status {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.adl-plugin-archive__status-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.adl-plugin-archive__status.is-ok .adl-plugin-archive__status-dot {
+  background: var(--success);
+}
+
+.adl-plugin-archive__status.is-warn .adl-plugin-archive__status-dot {
+  background: var(--warning);
+}
+
+.adl-plugin-archive__status.is-off {
+  color: var(--text-muted);
+}
+
+/* 三态切换合并成一段：当前态由 `is-active` 表达。 */
+.adl-plugin-archive__segmented {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--bg-muted);
+}
+
+.adl-plugin-archive__segmented .adl-btn {
+  border-color: transparent;
+  background: transparent;
+}
+
+.adl-plugin-archive__segmented .adl-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.adl-plugin-archive__segmented .adl-btn.is-active {
+  background: var(--bg);
+  border-color: var(--btn-primary-soft-border);
+  font-weight: var(--font-semibold);
+}
+
+/* ---------- 区块：插件界面 / 工具栏 / 权限 / 详细信息 ---------- */
+
+.adl-plugin-archive__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.adl-plugin-archive__section-title {
+  margin: 0;
+  font-size: 10px;
+  font-weight: var(--font-semibold);
+  letter-spacing: var(--tracking-wider);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* 卡片：一块带描边的浅底，与设置面板的卡片同一套观感。 */
+.adl-plugin-archive__card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  padding: var(--space-2) var(--space-3);
+}
+
+/* 插件自己的界面：给足空间，同时不被下方信息无限挤压。 */
+.adl-plugin-archive__surface {
+  min-height: 260px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.adl-plugin-archive__surface > iframe {
   flex: 1 1 auto;
   min-height: 0;
 }
@@ -809,182 +1039,13 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   line-height: var(--leading-relaxed);
 }
 
-/* 状态条 + 详情抽屉同属一个「插件详情」区域；两者纵向排布，抽屉在下方。 */
-.adl-plugin-detail-region {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-/* 状态条：插件身份在左、生命周期与抽屉开关在右，与其它面板的工具栏同一套间距。 */
-.adl-plugin-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 44px;
-  padding: var(--space-1-5) var(--space-3);
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg);
-}
-
-.adl-plugin-bar__identity {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-}
-
-.adl-plugin-bar__logo {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  flex: none;
-  border-radius: var(--radius-sm);
-  background: var(--bg-muted);
-  color: var(--text-secondary);
-  overflow: hidden;
-}
-
-.adl-plugin-bar__name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
-  color: var(--text-primary);
-}
-
-.adl-plugin-bar__version {
-  flex: none;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-/* 运行状态：整块只有这一处，点 + 文案同时出现，不再另设「当前状态」行。 */
-.adl-plugin-bar__status {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-}
-
-.adl-plugin-bar__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-muted);
-}
-
-.adl-plugin-bar__status.is-ok .adl-plugin-bar__dot {
-  background: var(--success);
-}
-
-.adl-plugin-bar__status.is-warn .adl-plugin-bar__dot {
-  background: var(--warning);
-}
-
-.adl-plugin-bar__status.is-off {
-  color: var(--text-muted);
-}
-
-.adl-plugin-bar__path {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.adl-plugin-bar__actions {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-}
-
-/* 三态切换合并成一段：当前态由 `is-active` 表达，避免四个等权按钮并排抢注意力。 */
-.adl-plugin-bar__segmented {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-md);
-  background: var(--bg-muted);
-}
-
-.adl-plugin-bar__segmented .adl-btn {
-  border-color: transparent;
-  background: transparent;
-}
-
-.adl-plugin-bar__segmented .adl-btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-}
-
-.adl-plugin-bar__segmented .adl-btn.is-active {
-  background: var(--bg);
-  border-color: var(--btn-primary-soft-border);
-  font-weight: var(--font-semibold);
-}
-
-/* 详情抽屉：占据主区下方，自身滚动，不挤压插件界面到不可用高度。 */
-.adl-plugin-drawer {
-  flex: 0 1 auto;
-  max-height: 46%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg-secondary);
-  overflow: hidden;
-}
-
-.adl-plugin-drawer__grid {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: var(--space-4);
-  padding: var(--space-3);
-}
-
-.adl-plugin-drawer__group {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-/* 能力授权表在窄面板里占满整行，避免被压成两列细条。 */
-.adl-plugin-drawer__group--wide {
-  grid-column: 1 / -1;
-}
-
-.adl-plugin-drawer__title {
-  margin: 0;
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
-  letter-spacing: var(--tracking-wide);
-  text-transform: uppercase;
-  color: var(--text-secondary);
-}
-
-.adl-plugin-drawer__rows {
+/* 一行一项的开关表（工具栏归属 / 能力授权）。 */
+.adl-plugin-archive__rows {
   display: flex;
   flex-direction: column;
 }
 
-.adl-plugin-drawer__row {
+.adl-plugin-archive__row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -994,11 +1055,11 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.adl-plugin-drawer__row:last-child {
+.adl-plugin-archive__row:last-child {
   border-bottom: 0;
 }
 
-.adl-plugin-drawer__row-label {
+.adl-plugin-archive__row-label {
   min-width: 0;
   display: flex;
   align-items: center;
@@ -1007,19 +1068,20 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   color: var(--text-primary);
 }
 
-.adl-plugin-drawer__dl {
+/* 键值表（详细信息）：标签列按内容收窄，值列吃掉剩余宽度并允许换行。 */
+.adl-plugin-archive__dl {
   display: grid;
   grid-template-columns: minmax(72px, max-content) minmax(0, 1fr);
-  gap: var(--space-1) var(--space-3);
+  gap: var(--space-1-5) var(--space-3);
   margin: 0;
 }
 
-.adl-plugin-drawer__dl dt {
+.adl-plugin-archive__dl dt {
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
 
-.adl-plugin-drawer__dl dd {
+.adl-plugin-archive__dl dd {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1027,26 +1089,23 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   color: var(--text-primary);
 }
 
-.adl-plugin-drawer__hint {
+.adl-plugin-archive__hint {
   margin: var(--space-1) 0 0;
   font-size: var(--text-xs);
   line-height: var(--leading-relaxed);
   color: var(--text-muted);
 }
 
-.adl-plugin-drawer__muted {
+.adl-plugin-archive__muted {
   color: var(--text-muted);
 }
 
 /* 危险操作单独成条：与只读信息分开，避免误点。 */
-.adl-plugin-drawer__footer {
-  flex: none;
+.adl-plugin-archive__footer {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg);
+  padding-top: var(--space-1);
 }
 
 /* ── 恢复入口等遗留块（内置插件被卸载后的墓碑） ── */

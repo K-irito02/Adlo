@@ -206,7 +206,6 @@ describe('PluginsPanel', () => {
 
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-    fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
     fireEvent.click(await screen.findByRole('switch', { name: 'plugin.storage' }));
 
     await waitFor(() =>
@@ -253,7 +252,6 @@ describe('PluginsPanel', () => {
 
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-    fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
 
     const detail = await screen.findByRole('region', { name: '插件详情' });
     // 注入被标为不可用并给出原因；面板 UI 仍标为可用。
@@ -267,7 +265,6 @@ describe('PluginsPanel', () => {
 
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-    fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
 
     const detail = await screen.findByRole('region', { name: '插件详情' });
     expect(detail).not.toHaveTextContent('本环境不可用');
@@ -500,7 +497,7 @@ describe('PluginsPanel', () => {
       expect(nestedRow.className).toContain('adl-filetree__node--directory');
     });
 
-    it('renders per-category add-plugin and menu entry buttons on the section header', async () => {
+    it('renders only the category-menu entry on the section header', async () => {
       stubBridge([pluginFixture({ id: 'dev.example.orphan', name: '无归属插件' })]);
       nested();
 
@@ -509,11 +506,9 @@ describe('PluginsPanel', () => {
         '.adl-multitree-entry__header',
       ) as HTMLElement;
 
-      // 尾部按钮存在（悬停显示由 CSS 控制）。
-      expect(
-        within(defaultHeader).getByRole('button', { name: '添加插件到此分类' }),
-      ).toBeInTheDocument();
+      // 悬停只显示「分类操作」；「添加插件到此分类」不再是独立按钮（在菜单里）。
       expect(within(defaultHeader).getByRole('button', { name: '分类操作' })).toBeInTheDocument();
+      expect(within(defaultHeader).queryByRole('button', { name: '添加插件到此分类' })).toBeNull();
     });
 
     it('expands and collapses every category (including nested) via the header toggle', async () => {
@@ -630,8 +625,10 @@ describe('PluginsPanel', () => {
         selectedPluginCategoryId: 'others',
       });
       renderPanel('tree');
+      // 悬停动作只保留「分类操作」；「在此添加插件」在它的菜单里（与悬停入口同源）。
       const header = await screen.findByRole('button', { name: '工具' });
-      fireEvent.click(within(header).getByRole('button', { name: '添加插件到此分类' }));
+      fireEvent.click(within(header).getByRole('button', { name: '分类操作' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: '在此添加插件' }));
 
       await waitFor(() =>
         expect(useAppStore.getState().pluginCategoryByPlugin['dev.example.new']).toBe('tools'),
@@ -653,14 +650,12 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-      fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
 
       const detail = await screen.findByRole('region', { name: '插件详情' });
-      // 三态切换常驻在状态条上；卸载属破坏性操作，收在展开后的抽屉里。
-      for (const label of ['启用', '停止', '禁用']) {
+      // 三态切换在顶部状态行，卸载在档案底部的危险操作条；档案式下两者都常驻。
+      for (const label of ['启用', '停止', '禁用', '卸载']) {
         expect(within(detail).getByRole('button', { name: label })).toBeInTheDocument();
       }
-      expect(within(detail).getByRole('button', { name: '卸载' })).toBeInTheDocument();
       // 当前状态（停止）对应的按钮高亮，其余不高亮。
       expect(within(detail).getByRole('button', { name: '停止' })).toHaveAttribute(
         'aria-pressed',
@@ -732,7 +727,6 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-      fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
       const detail = await screen.findByRole('region', { name: '插件详情' });
       fireEvent.click(within(detail).getByRole('button', { name: '卸载' }));
 
@@ -751,7 +745,6 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-      fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
       const detail = await screen.findByRole('region', { name: '插件详情' });
       fireEvent.click(within(detail).getByRole('button', { name: '重新确认权限' }));
 
@@ -787,7 +780,6 @@ describe('PluginsPanel', () => {
       await waitFor(() => expect(calls.list).toHaveBeenCalled());
       // 列表行的可访问名含分类 / 状态 / 授权后缀，复用既有用例的正则写法。
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-      fireEvent.click(await screen.findByRole('button', { name: '显示插件详情与权限' }));
 
       // 先开 panel：若 panel 开关误写 center，此时 center 仍为 false，断言立即暴露。
       fireEvent.click(screen.getByRole('switch', { name: /右侧浏览器面板/ }));
@@ -1121,13 +1113,7 @@ describe('PluginsPanel', () => {
   });
 
   describe('main-content summary (ticket 17)', () => {
-    /** 详情抽屉默认收起：展开后再断言摘要内容。 */
-    async function openDetails(): Promise<void> {
-      fireEvent.click(screen.getByRole('button', { name: '显示插件详情与权限' }));
-      await screen.findByRole('region', { name: '插件详情' });
-    }
-
-    it('folds category, trust, status, version/domain, grants and origins into the summary card', async () => {
+    it('folds category, trust, version/domain and origins into the details section', async () => {
       stubBridge([
         pluginFixture({
           consented: true,
@@ -1143,8 +1129,8 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-      await openDetails();
 
+      // 档案式：所有分组常驻，无需展开。
       const summary = await screen.findByRole('region', { name: '摘要' });
       expect(summary).toHaveTextContent('所属分类');
       expect(summary).toHaveTextContent('工具');
@@ -1152,7 +1138,7 @@ describe('PluginsPanel', () => {
       expect(summary).toHaveTextContent('版本 / 域');
       expect(summary).toHaveTextContent('v1.0.0 · 浏览器域');
       expect(summary).toHaveTextContent('https://example.com/*');
-      // 运行状态只在状态条上表达一次，摘要里不再重复。
+      // 运行状态只在顶部状态行表达一次，摘要里不再重复。
       expect(within(summary).queryByText('运行状态')).toBeNull();
     });
 
@@ -1161,13 +1147,12 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-      await openDetails();
 
       const summary = await screen.findByRole('region', { name: '摘要' });
       expect(summary).toHaveTextContent('未声明网页注入范围');
     });
 
-    it('refreshes the summary and action state when another plugin is selected', async () => {
+    it('refreshes the archive when another plugin is selected', async () => {
       stubBridge([
         pluginFixture({ id: 'dev.example.a', name: '第一个插件', status: 'enabled' }),
         pluginFixture({ id: 'dev.example.b', name: '第二个插件', status: 'disabled' }),
@@ -1175,7 +1160,6 @@ describe('PluginsPanel', () => {
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /第一个插件/ }));
-      await openDetails();
       expect(screen.getByRole('region', { name: '插件详情' })).toHaveTextContent('第一个插件');
 
       fireEvent.click(screen.getByRole('button', { name: /第二个插件/ }));

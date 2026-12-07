@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo } from 'react';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import type { PluginCategory } from '@stores/slices/pluginCategorySlice';
-import { IconMoreVertical, IconPlus } from '@icons';
+import { IconMoreVertical } from '@icons';
 import { TooltipSimple } from '@components/Tooltip';
 import { CustomScrollArea } from '@features/file-tree/CustomScrollArea';
 import { FileTree } from '@features/file-tree';
@@ -29,12 +29,10 @@ export interface PluginTreeProps {
   onSelectPlugin: (pluginId: string) => void;
   onSelectCategory: (categoryId: string) => void;
   onToggleCategory: (categoryId: string) => void;
-  onAddPluginToCategory: (categoryId: string) => void;
   onOpenCategoryMenu: (categoryId: string, position: { x: number; y: number }) => void;
   onOpenPluginMenu: (pluginId: string, position: { x: number; y: number }) => void;
   /** 行内按钮与状态文案。 */
   labels: {
-    addPluginToCategory: string;
     categoryMenu: string;
     pluginMenu: string;
     defaultCategory: string;
@@ -73,7 +71,6 @@ export function PluginTree({
   onSelectPlugin,
   onSelectCategory,
   onToggleCategory,
-  onAddPluginToCategory,
   onOpenCategoryMenu,
   onOpenPluginMenu,
   labels,
@@ -149,26 +146,18 @@ export function PluginTree({
     return node.pluginCount ?? 0;
   }, []);
 
-  /** 嵌套子分类行行末：悬停显示「添加插件 / 分类菜单」；插件行：版本号 + 状态点。 */
+  /**
+   * 插件行行末：状态点常驻，悬停或键盘聚焦时让位给「更多操作」。
+   *
+   * 分类行的「添加插件 / 分类操作」按钮已移到段落头与嵌套目录行的悬停动作里，
+   * 这里不再重复（见 `SectionHeader` / `renderCount`）。
+   */
   const renderMeta = useCallback(
     (node: PluginTreeNode) => {
       if (node.nodeType === 'category' && node.categoryId) {
         const categoryId = node.categoryId;
         return (
           <span className="adl-plugin-tree__actions">
-            <TooltipSimple content={labels.addPluginToCategory} placement="top">
-              <button
-                type="button"
-                className="adl-icon-btn adl-icon-btn--xs"
-                aria-label={labels.addPluginToCategory}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onAddPluginToCategory(categoryId);
-                }}
-              >
-                <IconPlus size={12} decorative />
-              </button>
-            </TooltipSimple>
             <TooltipSimple content={labels.categoryMenu} placement="top">
               <button
                 type="button"
@@ -186,30 +175,44 @@ export function PluginTree({
           </span>
         );
       }
-      if (node.nodeType === 'plugin' && node.status) {
-        return (
-          <>
-            {node.version ? (
-              <span className="adl-plugin-tree__version">v{node.version}</span>
-            ) : null}
-            <span
-              className={`adl-plugin-tree__status ${STATUS_CLASS[node.status]}`}
-              role="img"
-              title={statusLabelOf(node.status)}
-              aria-label={statusLabelOf(node.status)}
-            />
-          </>
-        );
+      if (node.nodeType !== 'plugin' || !node.status) {
+        return undefined;
       }
-      return undefined;
+      const statusLabel = statusLabelOf(node.status);
+      const pluginId = node.pluginId;
+      const openMenu = (event: React.MouseEvent<HTMLElement>) => {
+        event.stopPropagation();
+        const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+        if (pluginId) {
+          onOpenPluginMenu(pluginId, { x: rect.left, y: rect.bottom });
+        }
+      };
+      // 状态点与「更多操作」共用同一个 18px 行末槽：静止时点常驻，悬停时点淡出、
+      // 按钮出现在**同一位置**（不占额外布局宽度，量词与目录行的计数右对齐）。
+      return (
+        <span className="adl-plugin-tree__slot">
+          <span
+            className={`adl-plugin-tree__status ${STATUS_CLASS[node.status]}`}
+            role="img"
+            title={statusLabel}
+            aria-label={statusLabel}
+          />
+          <span className="adl-plugin-tree__actions">
+            <TooltipSimple content={labels.pluginMenu} placement="top">
+              <button
+                type="button"
+                className="adl-icon-btn adl-icon-btn--xs"
+                aria-label={labels.pluginMenu}
+                onClick={openMenu}
+              >
+                <IconMoreVertical size={12} decorative />
+              </button>
+            </TooltipSimple>
+          </span>
+        </span>
+      );
     },
-    [
-      labels.addPluginToCategory,
-      labels.categoryMenu,
-      onAddPluginToCategory,
-      onOpenCategoryMenu,
-      statusLabelOf,
-    ],
+    [labels.categoryMenu, labels.pluginMenu, onOpenCategoryMenu, onOpenPluginMenu, statusLabelOf],
   );
 
   const renderIconBefore = useCallback(
@@ -294,12 +297,10 @@ export function PluginTree({
   const renderSectionHeader = useCallback(
     (section: PluginSection) => {
       const isExpanded = expanded[section.id] ?? true;
-      const isSelected = selectedCategoryId === section.id;
       return (
         <SectionHeader
           label={section.name}
           isExpanded={isExpanded}
-          isCurrent={isSelected}
           count={section.pluginCount}
           onToggle={() => onToggleCategory(section.id)}
           onSelect={() => onSelectCategory(section.id)}
@@ -309,19 +310,6 @@ export function PluginTree({
           }}
           actions={
             <span className="adl-plugin-tree__actions">
-              <TooltipSimple content={labels.addPluginToCategory} placement="top">
-                <button
-                  type="button"
-                  className="adl-icon-btn adl-icon-btn--xs"
-                  aria-label={labels.addPluginToCategory}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onAddPluginToCategory(section.id);
-                  }}
-                >
-                  <IconPlus size={12} decorative />
-                </button>
-              </TooltipSimple>
               <TooltipSimple content={labels.categoryMenu} placement="top">
                 <button
                   type="button"
@@ -345,12 +333,12 @@ export function PluginTree({
     },
     [
       expanded,
-      labels,
-      onAddPluginToCategory,
+      labels.categoryMenu,
+      labels.collapse,
+      labels.expand,
       onOpenCategoryMenu,
       onSelectCategory,
       onToggleCategory,
-      selectedCategoryId,
     ],
   );
 
@@ -370,10 +358,13 @@ export function PluginTree({
       >
         {sections.map((section) => {
           const isExpanded = expanded[section.id] ?? true;
+          // 选中分类 = 文件面板的「当前工作区」：`.is-current` 挂在段包装上，
+          // 直接复用 file-tree-browser.css 那组「灰色底 + 左侧 3px 指示竖线」规则。
+          const isSelected = selectedCategoryId === section.id;
           return (
             <div
               key={section.id}
-              className="adl-multitree-entry"
+              className={`adl-multitree-entry${isSelected ? ' is-current' : ''}`}
               data-plugin-dnd={`category:${section.id}`}
             >
               {renderSectionHeader(section)}

@@ -116,11 +116,14 @@ describe('plugin panel shell contract', () => {
   });
 
   it('keeps the lifecycle controls visible and marks the active state without hover', () => {
-    // 主内容区的三态切换常驻在状态条上，当前状态不靠 hover 表达：
+    // 档案页顶部的三态切换常驻，当前状态不靠 hover 表达：
     // 分段容器给底，当前按钮用 `is-active` + 描边强调。
-    const segmented = exactRuleBody(filesPanelCss, '.adl-plugin-bar__segmented');
+    const segmented = exactRuleBody(filesPanelCss, '.adl-plugin-archive__segmented');
     expect(segmented).toContain('display: inline-flex');
-    const active = exactRuleBody(filesPanelCss, '.adl-plugin-bar__segmented .adl-btn.is-active');
+    const active = exactRuleBody(
+      filesPanelCss,
+      '.adl-plugin-archive__segmented .adl-btn.is-active',
+    );
     expect(active).toContain('border-color: var(--btn-primary-soft-border)');
   });
 });
