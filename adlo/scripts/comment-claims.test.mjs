@@ -25,6 +25,27 @@ test("classifies absolute and numeric claims", () => {
   assert.equal(claimKind("// 普通说明"), null);
 });
 
+test("catches the claim shapes that slipped through in the 2026-12-07 session", () => {
+  // 那一轮 15+ 条注释漂移里只有一个被旧模式抓到；以下每条都是实际写错并被
+  // R1/R2 审查抓出来的假断言，现在必须当场被门禁拦下。
+  assert.equal(claimKind("// 运行状态在主区内只此一处表达"), "absolute");
+  assert.equal(claimKind("// 该图标槽仅此一处声明"), "absolute");
+  assert.equal(claimKind("// 全应用只有这一份清洗"), "absolute");
+  assert.equal(claimKind("// 语义与改造前完全一致"), "absolute");
+  assert.equal(claimKind("// 与 themes.css 逐值一致"), "absolute");
+  assert.equal(claimKind("// 图片尺寸与书签 favicon 同尺寸"), "absolute");
+  assert.equal(claimKind("// 下拉框与菜单卡片同宽"), "absolute");
+  assert.equal(claimKind("// 提示文字最多两行不喧宾夺主"), "absolute");
+  assert.equal(claimKind("// 该标记恒为 false"), "absolute");
+});
+
+test("keeps provable-by-shape wording out of the net", () => {
+  // `同构` 是架构对称描述，不是可证伪取值；`最多等待 N ms` 是超时预算，不是行数上限。
+  assert.equal(claimKind("// 与 DSH 块同构"), null);
+  assert.equal(claimKind("// 最多等待 2.5s，失败回退 GitHub"), null);
+  assert.equal(claimKind("// 单次任务内最多写入轮数封顶"), null);
+});
+
 test("claim-allow suppresses the line", () => {
   assert.equal(claimKind("// 唯一入口 claim-allow: 由 router 单点构造"), null);
 });

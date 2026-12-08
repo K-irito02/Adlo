@@ -181,7 +181,7 @@ export interface PluginSection {
  *
  * 这是插件目录模式的主入口：顶层分类渲染成「段头」（与文件面板的工作区文件夹同构），
  * 段内才是 `FileTree` 的层级行，因此「顶层插件目录 ≡ 顶层工作区文件夹」。
- * 语义与 `buildPluginTree` 完全一致（同一套归属 / 自环 / 孤儿 / 空分类规则）。
+ * 段来自 `buildPluginTree` 的直接映射，归属 / 自环 / 孤儿 / 空分类规则只在那一处定义。
  */
 export function buildPluginSections(input: BuildPluginTreeInput): PluginSection[] {
   return buildPluginTree(input).map((node) => ({

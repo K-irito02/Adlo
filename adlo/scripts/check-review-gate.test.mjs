@@ -1,11 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
   evaluateArchiveGate,
   evaluateExitGate,
   evaluateR2Gate,
+  evaluateSnapshotFreshness,
   hasP3P4Approval,
   latestR1Reports,
+  readSnapshotEntries,
 } from "./check-review-gate.mjs";
 
 const report = (scope, rev, conclusion) => ({
@@ -153,5 +159,79 @@ describe("P3→P4 approval gate", () => {
   it("rejects pending / missing markers", () => {
     assert.equal(hasP3P4Approval("- P3→P4 用户批准：待定"), false);
     assert.equal(hasP3P4Approval("# 进度\n\n- 状态：进行中\n"), false);
+  });
+});
+
+describe("snapshot freshness", () => {
+  /**
+   * 用真实临时文件 + 真实 `git hash-object` 验证：这里要证明的是「快照记录的
+   * blob 与工作区当前内容是否一致」，mock 掉 hash 计算就等于什么都没测。
+   */
+  const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+    encoding: "utf8",
+  }).trim();
+  const relFile = path.join("adlo", "scripts", "check-review-gate.mjs");
+
+  it("reads the target path and blob out of a snapshot diff", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "review-gate-"));
+    try {
+      const blob = execFileSync("git", ["hash-object", "--", relFile], {
+        encoding: "utf8",
+        cwd: repoRoot,
+      }).trim();
+      writeFileSync(
+        path.join(dir, "adlo_scripts_check-review-gate.mjs-rev2.diff"),
+        [
+          "diff --git a/adlo/scripts/check-review-gate.mjs b/adlo/scripts/check-review-gate.mjs",
+          `index aaaaaaaa..${blob} 100644`,
+          "--- a/adlo/scripts/check-review-gate.mjs",
+          "+++ b/adlo/scripts/check-review-gate.mjs",
+          "@@ -1 +1 @@",
+          "+// x",
+        ].join("\n"),
+      );
+      const entries = readSnapshotEntries(dir);
+      assert.equal(entries.length, 1);
+      assert.equal(entries[0].file, relFile.replace(/\\/g, "/"));
+      assert.equal(entries[0].base, blob);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("marks a snapshot stale when the worktree blob differs", () => {
+    const fresh = evaluateSnapshotFreshness([
+      {
+        name: "x-rev2.diff",
+        file: relFile,
+        base: execFileSync("git", ["hash-object", "--", relFile], {
+          encoding: "utf8",
+          cwd: repoRoot,
+        }).trim(),
+      },
+    ]);
+    assert.equal(fresh[0].stale, false);
+
+    const stale = evaluateSnapshotFreshness([
+      { name: "x-rev2.diff", file: relFile, base: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" },
+    ]);
+    assert.equal(stale[0].stale, true);
+    assert.match(stale[0].reason, /snapshot deadbeefd vs worktree/);
+  });
+
+  it("flags a snapshot for a file that no longer exists", () => {
+    const result = evaluateSnapshotFreshness([
+      { name: "gone-rev2.diff", file: "adlo/does-not-exist.ts", base: "abc1234" },
+    ]);
+    assert.equal(result[0].stale, true);
+    assert.match(result[0].reason, /no longer exists/);
+  });
+
+  it("skips new-file snapshots that carry no blob hash", () => {
+    // `new file mode` 的 diff 没有 index 右侧可比；跳过而不是误判过期。
+    assert.deepEqual(
+      evaluateSnapshotFreshness([{ name: "n-rev2.diff", file: relFile, base: "" }]),
+      [],
+    );
   });
 });

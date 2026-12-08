@@ -15,6 +15,7 @@
  *   `docs/root-cause-to-close/<YYYY-MM>/reviews/<progress-stem>/`；
  *   `.review-diffs` 仍在时还要求归档文件名与最新快照逐一同名。
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -23,6 +24,10 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REPORT_RE = /^(.+)-r1-rev(\d+)-report\.md$/;
 const R2_REPORT_RE = /^(.+)-r2-rev(\d+)-report\.md$/;
+/** 快照 diff：`<safe-path>-rev<N>.diff`（`safeSnapshotName` 把 `/` 与 `.` 换成 `_`）。 */
+const SNAPSHOT_RE = /^(.+)-rev(\d+)\.diff$/;
+const INDEX_LINE_RE = /^index ([0-9a-f]+)\.\.([0-9a-f]+)/m;
+const TARGET_LINE_RE = /^\+\+\+ b\/(.+?)(?:\t.*)?$/m;
 const CONCLUSION_RE = /^[ \t]*(?:[-*+][ \t]+)?需修复项[ \t]*[:：][ \t]*(.*)$/gmu;
 const ZERO_VALUE_RE = /^0(?:[ \t]*[（(][^\r\n]*[）)])?$/u;
 
@@ -196,6 +201,88 @@ function readReportEntries(dir) {
     .map((name) => ({ name, text: readFileSync(path.join(dir, name), "utf8") }));
 }
 
+function git(args) {
+  const env = { ...process.env };
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"]) {
+    delete env[key];
+  }
+  return execFileSync("git", ["-c", "core.quotepath=false", ...args], {
+    cwd: ROOT,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 16 * 1024 * 1024,
+    env,
+  });
+}
+
+/**
+ * 快照是否仍描述**当前工作区**。
+ *
+ * 技能规定「每轮修复后 rev 递增全量重生成快照」，但纯文字规则会被跳过：
+ * 2026-12-07 实测 rev2 快照在 02:41 生成、R1 修复在 04:1x 落地，随后直接派发了
+ * R2。那一轮靠子代理自己 `git hash-object` 比对才发现快照过期（报告开头写了
+ * 「快照时效说明」），换个较真的程度差一点的代理就是在审旧代码，而门禁照样
+ * 返回 OK —— 假绿。
+ *
+ * 判据取快照 diff 的 `index <old>..<new>` 行右侧：它就是写入快照那一刻文件的
+ * `git hash-object`。与当前工作区比对即可，毫秒级、无需重跑 git diff。
+ *
+ * @param {{name: string, file: string, base: string}[]} snapshots
+ * @returns {{name: string, file: string, stale: boolean, reason: string}[]}
+ */
+export function evaluateSnapshotFreshness(snapshots) {
+  const results = [];
+  for (const snapshot of snapshots) {
+    const expected = snapshot.base;
+    if (!expected) {
+      // 新增文件（`new file mode`）没有 index 右侧的 blob 可比重算，跳过。
+      continue;
+    }
+    let actual;
+    try {
+      actual = git(["hash-object", "--", snapshot.file]).trim();
+    } catch {
+      results.push({
+        name: snapshot.name,
+        file: snapshot.file,
+        stale: true,
+        reason: "file no longer exists (snapshot references a deleted path)",
+      });
+      continue;
+    }
+    const stale = !actual.startsWith(expected) && !expected.startsWith(actual);
+    results.push({
+      name: snapshot.name,
+      file: snapshot.file,
+      stale,
+      reason: stale ? `snapshot ${expected.slice(0, 9)} vs worktree ${actual.slice(0, 9)}` : "",
+    });
+  }
+  return results;
+}
+
+/** 扫描目录里的快照 diff，抽出「仓库相对路径 + 期望 blob」。 */
+export function readSnapshotEntries(dir) {
+  if (!existsSync(dir)) {
+    return [];
+  }
+  const entries = [];
+  for (const name of readdirSync(dir)) {
+    if (!SNAPSHOT_RE.test(name)) {
+      continue;
+    }
+    const text = readFileSync(path.join(dir, name), "utf8");
+    const target = TARGET_LINE_RE.exec(text);
+    const index = INDEX_LINE_RE.exec(text);
+    // 删除文件的 `+++ /dev/null` 不匹配 TARGET_LINE_RE；新增文件无 index 行。
+    if (!target) {
+      continue;
+    }
+    entries.push({ name, file: target[1], base: index ? index[2] : "" });
+  }
+  return entries;
+}
+
 function main() {
   let options;
   try {
@@ -278,6 +365,23 @@ function main() {
     process.exit(1);
   }
   const entries = readReportEntries(options.dir);
+  // 快照过期 = 审查对象不是当前代码。R2 / exit 都要查；R1 首轮快照刚生成，
+  // 由技能流程保证，这里不重复。
+  const stale = evaluateSnapshotFreshness(readSnapshotEntries(options.dir)).filter(
+    (item) => item.stale,
+  );
+  if (stale.length > 0) {
+    console.error(
+      "[review-gate] snapshots are stale: the reviewed code is not the current worktree.",
+    );
+    for (const item of stale) {
+      console.error(`  - ${item.name} (${item.file}): ${item.reason}`);
+    }
+    console.error(
+      "  hint: rerun `node adlo/scripts/review-snapshot.mjs --rev <N>` (same rev is fine) so reports match the code.",
+    );
+    process.exit(1);
+  }
   if (options.phase === "exit") {
     const result = evaluateExitGate(entries);
     if (!result.ok) {

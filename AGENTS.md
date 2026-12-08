@@ -50,15 +50,9 @@
 
 ## 禁止项
 
-> 「自动校验」由 pre-commit 强制执行，保留门禁（`--no-verify` 不是常规出口）；更细的规范见 [`.agents/rules/`](.agents/rules/)。
+> 「自动校验」由 pre-commit 强制执行，保留门禁（`--no-verify` 不是常规出口）。
 
-| 检查 | 拦截内容 |
-| --- | --- |
-| `check-agent-dirs` | capability 通配、e2e 配置泄漏生产、`.agents` / `.opencode` / `.trae` 镜像不同步 |
-| `check-stale-terms` | 标识符回潮 |
-| `check-no-new-any` | store 新增 `as any` / `as unknown as` |
-| `check-bridge-parity` | 共享 IPC Bridge 接口方法签名变更但四端实现未同步 |
-| `check-source-hygiene` | 调试日志遗留生产、未发布兼容代码、违反「工具选择」（shell 权限 + 脚本） |
+拦截项与规则以 `adlo/package.json` 的 `check-*` 脚本为唯一真源（脚本自打印规则与修复提示，此处不复制）。常用命令见 [commands.md](.agents/rules/commands.md)。
 
 判断项（审查判断，不自动拦截）：见 [review-judgements.md](.agents/rules/review-judgements.md)（按需加载，审查代理逐条核对越权、分层、凭据、单端、i18n、iframe/WebView、面板归属计数等）。
 

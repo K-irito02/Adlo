@@ -103,7 +103,13 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm --dir frontend run check:changed` | 受影响范围门禁（前端 + 自动带 Rust 受影响 crate 的 fmt/clippy/test） |
 | `pnpm --dir frontend run check:review` | 审查修复轮：静态项 + Rust fmt/clippy（不跑 vitest / cargo test），默认 `--base merge-base`，提交后也能覆盖 |
 | `pnpm --dir frontend run check:changed --base HEAD` | 未提交的修复循环只查本轮改动；已提交/checkpoint 后改用 `--base merge-base`（base=HEAD 且工作区无改动会直接失败） |
-| `pnpm run check:comment-claims` | 新增代码注释里的绝对/计数断言（`唯一`/`总是`/`覆盖 N 个用例`…）；行尾 `claim-allow: <证据>` 放行，`check:changed` 自动执行 |
+| `pnpm run check:comment-claims` | 新增代码注释里的绝对/计数断言（`唯一`/`总是`/`只此一处`/`完全一致`/`同尺寸`/`最多 N 行`…）；行尾 `claim-allow: <证据>` 放行，`check:changed` 自动执行 |
+| `pnpm run check:ui-manual` | `docs/operations/ui-manual/**` 里的 CSS 选择器必须仍存在于样式表（29 个手册文件，`check:repo` 自动执行）。脚本真名 `scripts/check-ui-manual-selectors.mjs` |
+| `pnpm run check:glossary` | `GLOSSARY.md` 结构 + 术语定义里不得出现实现细节/路径 token/强调记号（`check:repo` 自动执行） |
+| `pnpm run review:snapshot -- --rev <N> [--scopes <json>]` | P4 审查快照：每文件 diff + manifest + claims；`--scopes` 生成 scope 归属 |
+| `pnpm run review:report -- create <path> --scope <s> --phase <r1\|r2> --rev <N>` | 建审查报告骨架（子代理只在骨架上填空）；`-- check <path>` 校验物证 |
+| `pnpm run check:review-gate -- --phase <r1\|r2\|exit\|p6>` | P4 顺序门控：`r2` = R1 各 scope 零问题且**快照未过期**；`exit` = R1+R2 都零；`p6` = 报告已归档 |
+| `pnpm run review:archive -- --progress <progress.md> [--cleanup]` | 归档最后一轮报告并校验格式；`--cleanup` 顺带删 `.review-diffs/` |
 | `pnpm run agents:mirror` | 把 `.agents/rules` 同步到 `.opencode/rules` / `.trae/rules`（合并冲突时只改 `.agents` 源，再跑本命令） |
 | `pnpm run check:script-lint` | dev 脚本重复 `case` / 重复对象键检查（`adlo/scripts` 不在前端 ESLint 范围；pre-commit 与 `check:repo` 自动执行） |
 | `pnpm run cargo:test` | Rust 全量测试（内部先 `stage:sidecar`；裸 `cargo test --workspace` 需先 staging） |

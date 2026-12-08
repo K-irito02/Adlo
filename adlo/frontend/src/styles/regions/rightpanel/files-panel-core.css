@@ -443,7 +443,7 @@
 
 /* 段内树与工作区树同一份缩进（.adl-multitree-entry__tree 规则已由文件面板提供）。 */
 
-/* 插件 Logo：与文件类型图标同尺寸（16px），落在图标槽内。 */
+/* 插件 Logo 槽：沿用文件类型图标槽的 16px 尺寸，独立声明（本槽 `overflow: hidden`）。 */
 .adl-plugin-tree__logo {
   display: grid;
   place-items: center;
@@ -610,8 +610,8 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
 }
 
 /* 行高与书签列表一致：28px、左右内距与书签行相同。
- * 左侧内距取 `--space-0-5`（与 `.adl-browser-entry__tree--flat .adl-filetree__row`
- * 完全一致）；此前写成 `--space-3`，Logo 被挤到贴着左边、且被行内 label 覆盖。
+ * 左侧内距取 `--space-0-5`（书签行 `.adl-browser-entry__tree--flat .adl-filetree__row`
+ * 也是这个值）；此前写成 `--space-3`，Logo 被挤到贴着左边、且被行内 label 覆盖。
  *
  * 选择器必须带 `.adl-plugin-flat` 前缀（0,2,0）：`.adl-filetree__row` 的共享规则在
  * file-tree-core.css 里、加载顺序靠后，单类选择器会被它的 `min-height: 24px` +
@@ -960,7 +960,7 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   padding: var(--space-1) 0;
 }
 
-/* 运行状态：整页只有这一处表达，点 + 文案。 */
+/* 运行状态：主区内只在状态行以「点 + 文案」表达；导航列插件行末另有状态点作速览。 */
 .adl-plugin-archive__status {
   flex: 1 1 auto;
   min-width: 0;
