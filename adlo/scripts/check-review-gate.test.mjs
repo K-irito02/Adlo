@@ -8,7 +8,6 @@ import {
   evaluateArchiveGate,
   evaluateExitGate,
   evaluateR1ZeroGate,
-  evaluateR2Gate,
   evaluateSnapshotFreshness,
   hasP3P4Approval,
   latestR1Reports,
@@ -43,7 +42,7 @@ describe("check-review-gate", () => {
   });
 
   it("passes only when every scope's latest report says 需修复项：0", () => {
-    const result = evaluateR2Gate([
+    const result = evaluateR1ZeroGate([
       report("favicon", 7, 0),
       report("tree-menus", 7, "0（本轮零问题）"),
     ]);
@@ -52,32 +51,32 @@ describe("check-review-gate", () => {
   });
 
   it("fails when one scope's latest report is non-zero", () => {
-    const result = evaluateR2Gate([report("favicon", 7, 0), report("tree-menus", 7, 2)]);
+    const result = evaluateR1ZeroGate([report("favicon", 7, 0), report("tree-menus", 7, 2)]);
     assert.equal(result.ok, false);
     assert.deepEqual(result.failing, [{ scope: "tree-menus", rev: 7 }]);
   });
 
   it("rejects malformed counts that merely start with zero", () => {
     for (const conclusion of ["0.5", "0/1", "0abc", "00", "0e0"]) {
-      const result = evaluateR2Gate([report("tree-menus", 7, conclusion)]);
+      const result = evaluateR1ZeroGate([report("tree-menus", 7, conclusion)]);
       assert.equal(result.ok, false, `expected ${conclusion} to fail`);
       assert.deepEqual(result.failing, [{ scope: "tree-menus", rev: 7 }]);
     }
   });
 
   it("ignores older revs when the latest is zero", () => {
-    const result = evaluateR2Gate([report("favicon", 6, 3), report("favicon", 7, 0)]);
+    const result = evaluateR1ZeroGate([report("favicon", 6, 3), report("favicon", 7, 0)]);
     assert.equal(result.ok, true);
   });
 
   it("fails with no reports (nothing to prove R1 is zero)", () => {
-    const result = evaluateR2Gate([]);
+    const result = evaluateR1ZeroGate([]);
     assert.equal(result.ok, false);
     assert.deepEqual(result.scopes, []);
   });
 
   it("only accepts R1 report names; the old <scope>-rev name is ignored", () => {
-    const result = evaluateR2Gate([{ name: "core-rev3-report.md", text: "需修复项：0" }]);
+    const result = evaluateR1ZeroGate([{ name: "core-rev3-report.md", text: "需修复项：0" }]);
     assert.equal(result.ok, false);
     assert.deepEqual(result.scopes, []);
   });

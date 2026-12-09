@@ -167,9 +167,6 @@ export function evaluateR1ZeroGate(entries) {
   return scopeGate(latestR1Reports(entries));
 }
 
-/** 旧名保留给既有调用点；语义是「R1 最新一轮是否全零」。 */
-export const evaluateR2Gate = evaluateR1ZeroGate; // claim-allow: 兼容别名，行为与 evaluateR1ZeroGate 相同
-
 /**
  * P4 退出：R1 与 R2 都必须是「最新一轮零问题」，且各自至少有一份报告。
  * @param {{name: string, text: string}[]} entries
