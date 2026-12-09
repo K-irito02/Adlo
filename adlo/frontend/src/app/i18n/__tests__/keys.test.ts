@@ -545,10 +545,6 @@ describe('i18n en-US namespace keys', () => {
       'environmentSourceSystem',
       'environmentSourceHost',
       'environmentSourceCustom',
-      // Bash 来源（系统 Git / WSL / MSYS2）
-      'environmentBashGitBundled',
-      'environmentBashWsl',
-      'environmentBashMsys2',
       // 按钮行
       'environmentInstall',
       'environmentSwitch',

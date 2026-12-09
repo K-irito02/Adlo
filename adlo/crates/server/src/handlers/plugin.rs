@@ -168,26 +168,7 @@ pub async fn set_status(
     ipc::to_response(result)
 }
 
-/// `POST /plugin/consent`：记录用户已同意的能力集合（同意流程）。
-pub async fn record_consent(
-    State(state): State<ServerState>,
-    body: axum::body::Bytes,
-) -> impl IntoResponse {
-    let parsed: GrantsBody = match ipc::json_body(body).await {
-        Ok(parsed) => parsed,
-        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
-    };
-    let result = run_blocking(move || {
-        let registry = registry(&state)?;
-        let grants = capability_ids(&parsed.grants)?;
-        registry.record_consent(&parsed.id, &grants)?;
-        Ok(serde_json::to_value(summarize(registry.get(&parsed.id)?))?)
-    })
-    .await;
-    ipc::to_response(result)
-}
-
-/// `POST /plugin/grants`：逐项撤销；新增授权必须走同意接口。
+/// `POST /plugin/grants`：写入授权集合（面板「权限」表开关，勾选即授权、取消即撤销）。
 pub async fn set_grants(
     State(state): State<ServerState>,
     body: axum::body::Bytes,
@@ -200,26 +181,6 @@ pub async fn set_grants(
         let registry = registry(&state)?;
         let grants = capability_ids(&parsed.grants)?;
         registry.set_grants(&parsed.id, &grants)?;
-        Ok(serde_json::to_value(summarize(registry.get(&parsed.id)?))?)
-    })
-    .await;
-    ipc::to_response(result)
-}
-
-/// `POST /plugin/reconsent`：手动「重新确认权限」——清空授权与同意标记并置为禁用。
-///
-/// 副本与存储保留；客户端随后需重新走同意流程，确认前插件保持不可用（票 15）。
-pub async fn reconsent(
-    State(state): State<ServerState>,
-    body: axum::body::Bytes,
-) -> impl IntoResponse {
-    let parsed: IdBody = match ipc::json_body(body).await {
-        Ok(parsed) => parsed,
-        Err((_, message)) => return ipc::to_response(Err(AppError::InvalidInput(message))),
-    };
-    let result = run_blocking(move || {
-        let registry = registry(&state)?;
-        registry.reset_consent(&parsed.id)?;
         Ok(serde_json::to_value(summarize(registry.get(&parsed.id)?))?)
     })
     .await;
@@ -325,7 +286,7 @@ pub async fn restore(
     let result = run_blocking(move || {
         let registry = registry(&state)?;
         // 只允许恢复宿主内嵌目录里的插件：否则任何能在数据根下放一个有效插件
-        // 目录的人，都能绕过同意对话框拿到一个自带全部授权的内置插件。
+        // 目录的人，都能登记出一个自带全部授权的内置插件。
         if !crate::builtin_plugins::is_builtin_id(&parsed.id) {
             return Err(AppError::NotFound(format!("内置插件 {} 不存在", parsed.id)));
         }
@@ -497,18 +458,20 @@ const MAX_CONTENT_SCRIPT_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 /// 单个插件的注入判定 → 宿主可直接消费的形状。
 ///
 /// `evals` 是包好的 `eval` 字符串：注入策略与包装都在内核里，宿主只负责执行，
-/// 避免两端各写一份脚本拼接逻辑。
+/// 避免两端各写一份脚本拼接逻辑。宿主语言 / 主题随包装一起下发，页面内 UI
+/// （如翻译角标）据此跟随应用设置。
 fn content_script_wire(
     id: &str,
     decision: ContentScriptDecision,
     config: Option<&str>,
+    env: adl_plugin::HostEnv<'_>,
     budget: &mut usize,
 ) -> Result<serde_json::Value, AppError> {
     match decision {
         ContentScriptDecision::Inject(scripts) => {
             let mut evals = Vec::with_capacity(scripts.len());
             for script in &scripts {
-                let eval = wrap_for_eval(script, config);
+                let eval = wrap_for_eval(script, config, env);
                 *budget = budget.saturating_add(eval.len());
                 if *budget > MAX_CONTENT_SCRIPT_RESPONSE_BYTES {
                     return Err(AppError::InvalidInput(
@@ -548,8 +511,15 @@ pub async fn content_scripts(
     if parsed.url.len() > 4096 {
         return ipc::to_response(Err(AppError::InvalidInput("页面 URL 过长".to_string())));
     }
+    // 宿主语言 / 主题：页面内 UI（如翻译角标）要跟随应用设置。读不到按「跟随系统」，
+    // 由脚本自行解析，不会把界面钉在某个硬编码语言上。
+    let (language, theme) = match state.config.read() {
+        Ok(config) => (config.language.clone(), theme_mode_str(config.theme_mode)),
+        Err(_) => ("system".to_string(), "system".to_string()),
+    };
     let result = run_blocking(move || {
         let registry = registry(&state)?;
+        let env = adl_plugin::HostEnv { language: &language, theme: &theme };
         let decisions = match parsed.id.as_deref() {
             Some(id) => vec![(id.to_string(), registry.content_scripts_for(id, &parsed.url)?)],
             None => registry.content_scripts_for_all(&parsed.url)?,
@@ -567,13 +537,23 @@ pub async fn content_scripts(
                         None
                     },
                 };
-                content_script_wire(&id, decision, config.as_deref(), &mut budget)
+                content_script_wire(&id, decision, config.as_deref(), env, &mut budget)
             })
             .collect::<Result<_, _>>()?;
         Ok(serde_json::json!({ "url": parsed.url, "plugins": plugins }))
     })
     .await;
     ipc::to_response(result)
+}
+
+/// `ThemeMode` 的线上取值（与 `serde(rename_all = "lowercase")` 一致）。
+fn theme_mode_str(mode: adl_types::ThemeMode) -> String {
+    match mode {
+        adl_types::ThemeMode::Light => "light",
+        adl_types::ThemeMode::Dark => "dark",
+        adl_types::ThemeMode::System => "system",
+    }
+    .to_string()
 }
 
 #[cfg(test)]
@@ -595,6 +575,7 @@ mod tests {
             "dev.example.demo",
             ContentScriptDecision::Inject(vec![script]),
             None,
+            adl_plugin::HostEnv::default(),
             &mut budget,
         )
         .expect_err("超过总预算必须拒绝");
@@ -616,11 +597,14 @@ mod tests {
             "dev.example.demo",
             ContentScriptDecision::Inject(vec![script]),
             Some(r#"{"targetLang":"ja"}"#),
+            adl_plugin::HostEnv { language: "en-US", theme: "dark" },
             &mut budget,
         )
         .expect("应当产出一条注入项");
 
         let eval = wire["evals"][0].as_str().expect("evals 必须是非空字符串数组");
         assert!(eval.contains(r#"var cfg = {"targetLang":"ja"};"#), "{eval}");
+        // 宿主环境随包装下发：页面内 UI（角标）要跟随应用语言与主题。
+        assert!(eval.contains(r#"language: "en-US", theme: "dark""#), "{eval}");
     }
 }

@@ -151,4 +151,26 @@ describe('buildPluginTree', () => {
       version: '2.3.4',
     });
   });
+
+  it('pins uninstalled builtins to the default category as removed rows', () => {
+    const tree = build({
+      // 用户自建分类即使存在，墓碑也只回默认分类（用户要求「回到默认分类」）。
+      categories: [{ id: 'tools', name: '工具', parent: null }],
+      plugins: [plugin({ id: 'p1' })],
+      categoryByPlugin: { p1: 'tools' },
+      removedBuiltins: [{ id: 'adlo.builtin.translate', name: '翻译', version: '0.1.0' }],
+    });
+
+    const defaultCategory = tree[0];
+    expect(defaultCategory.categoryId).toBe('default');
+    const removed = defaultCategory.children.find(
+      (node) => node.pluginId === 'adlo.builtin.translate',
+    );
+    expect(removed).toMatchObject({ removed: true, nodeType: 'plugin', name: '翻译' });
+    // 计数把墓碑算进默认分类，段头右侧数字与实际可见行一致。
+    expect(defaultCategory.pluginCount).toBe(1);
+    // 其它分类不会重复出现墓碑。
+    const tools = tree.find((node) => node.categoryId === 'tools');
+    expect(tools?.children.some((node) => node.removed)).toBe(false);
+  });
 });

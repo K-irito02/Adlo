@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { IconAlertTriangle, IconGlobe } from '@icons';
+import { IconAlertCircle, IconGlobe } from '@icons';
 import type { CopyDict, CopyKey } from '@i18n/types';
 
 export interface ExternalLinkErrorProps {
@@ -27,7 +27,7 @@ export function ExternalLinkError({
 
   return (
     <div className={containerClass}>
-      <IconAlertTriangle size={28} decorative className="adl-browser-error__icon" />
+      <IconAlertCircle size={28} decorative className="adl-browser-error__icon" />
       <p className="adl-browser-error-text">{t[errorKey]}</p>
       <button
         type="button"

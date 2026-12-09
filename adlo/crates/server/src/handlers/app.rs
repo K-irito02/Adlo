@@ -256,10 +256,57 @@ pub async fn apply_log_settings(
     ipc::to_response(Ok(serde_json::json!(null)))
 }
 
+/// POST `/app/host-env` — **仅运行时**同步宿主语言 / 主题（不触碰 `config.json`）。
+///
+/// 桌面壳改语言 / 主题时，落盘由壳完成；adl-server 只在启动时读 `config.json`，
+/// 内存里的 `state.config.language` / `theme_mode` 会停在启动值。插件内容脚本注入
+/// （`/plugin/content-scripts`）读的正是这份内存值，不同步就会「切了语言要重启才生效」
+/// 且与浏览器模式（走 `/app/preferences` 就地更新）行为不一致。
+///
+/// 与 `/app/log-settings` 同一条思路：只改运行期、不落盘 —— 桌面壳负责落盘，
+/// 此处若再写盘会用 server 的旧内存快照覆盖壳刚写的其它字段。
+pub async fn sync_host_env(State(state): State<ServerState>, body: Bytes) -> impl IntoResponse {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct HostEnvBody {
+        language: Option<String>,
+        theme_mode: Option<adl_types::types::ThemeMode>,
+    }
+
+    let parsed: HostEnvBody = match ipc::json_body(body).await {
+        Ok(parsed) => parsed,
+        Err((status, message)) => {
+            return (
+                status,
+                axum::Json(serde_json::json!({
+                    "ok": false,
+                    "error": { "code": "INVALID_INPUT", "message": message },
+                })),
+            );
+        },
+    };
+    if parsed.language.is_none() && parsed.theme_mode.is_none() {
+        return ipc::to_response(Ok(serde_json::json!(null)));
+    }
+    let mut config = match state.config.write() {
+        Ok(config) => config,
+        Err(_) => {
+            return ipc::to_response(Err(AppError::Internal("config lock poisoned".into())));
+        },
+    };
+    if let Some(language) = parsed.language {
+        config.language = language;
+    }
+    if let Some(theme_mode) = parsed.theme_mode {
+        config.theme_mode = theme_mode;
+    }
+    drop(config);
+    ipc::to_response(Ok(serde_json::json!(null)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::engine_version_from_user_agent;
-
     #[test]
     fn extracts_edge_version_from_webview2_user_agent() {
         let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \

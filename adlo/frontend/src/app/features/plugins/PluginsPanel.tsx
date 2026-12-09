@@ -16,19 +16,20 @@ import {
   IconStopCircle,
   IconXCircle,
   IconTrash,
-  IconShield,
   IconCopy,
+  IconAlertCircle,
 } from '@icons';
 import { CopyButton } from '@components/CopyButton';
 import { ConfirmDialog } from '@components/ConfirmDialog';
 import { ContextMenu, type ContextMenuItem } from '@components/ContextMenu';
+import { HintCardTrigger } from '@components/HintCard';
 import { LoadingRow } from '@components/LoadingRow';
 import { TooltipSimple } from '@components/Tooltip';
 import { useTCopy } from '@i18n/useTCopy';
 import { useAppStore } from '@stores/slicedStore';
 import type { PluginsNavigatorMode } from '@stores/types';
 import type { CapabilityAvailability, PluginSurface, PluginSummary } from '@shared/ipc/plugin';
-import { capabilityAvailability } from '@shared/ipc/plugin';
+import { capabilityAvailability, capabilityPurposeKey } from '@shared/ipc/plugin';
 import { DEFAULT_PLUGIN_CATEGORY, type PluginCategory } from '@stores/slices/pluginCategorySlice';
 import {
   PLUGINS_NAVIGATOR_WIDTH_MIN,
@@ -64,17 +65,33 @@ const PANEL_KEEP_SELECTION_SELECTORS = [
   '.adl-sidebar-menu',
 ].join(', ');
 
-type ConsentMode = 'enable' | 'grant';
-
-interface ConsentState {
-  mode: ConsentMode;
-  pluginId: string;
-  selected: string[];
+/**
+ * Dev-only：把能力模拟成「环境不可用」，用于人工查看警告图标与说明卡片。
+ *
+ * 两种开关（都只在 dev 构建生效，生产里 `import.meta.env.DEV` 为 false，整段被静态剔除）：
+ * - `localStorage['dev:pluginCapabilityWarning'] = <capabilityId>`：只模拟那一条能力；
+ * - `localStorage['dev:pluginCapabilityWarning'] = '*'`：模拟该插件的**全部**能力，
+ *   便于一眼看清权限表里所有异常行的图标排布。
+ */
+function simulatedWarningReason(capabilityId: string): CapabilityAvailability['reason'] {
+  if (!import.meta.env.DEV) {
+    return null;
+  }
+  try {
+    const target = localStorage.getItem('dev:pluginCapabilityWarning');
+    if (!target) {
+      return null;
+    }
+    return target === '*' || target === capabilityId ? 'NOT_SUPPORTED_IN_BROWSER' : null;
+  } catch {
+    return null;
+  }
 }
 
-/** 待确认的破坏性操作（卸载 / 重新确认权限），确认后才调用桥接。 */
+/**
+ * 待确认的破坏性操作（卸载 / 清空数据），确认后才调用桥接。 */
 interface PendingAction {
-  kind: 'uninstall' | 'reconsent' | 'clearData';
+  kind: 'uninstall' | 'clearData';
   pluginId: string;
 }
 
@@ -97,9 +114,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const refreshPlugins = useAppStore((s) => s.refreshPlugins);
   const importPlugin = useAppStore((s) => s.importPlugin);
   const setPluginStatus = useAppStore((s) => s.setPluginStatus);
-  const recordPluginConsent = useAppStore((s) => s.recordPluginConsent);
   const setPluginGrants = useAppStore((s) => s.setPluginGrants);
-  const reconsentPlugin = useAppStore((s) => s.reconsentPlugin);
   const clearPluginData = useAppStore((s) => s.clearPluginData);
   const uninstallPlugin = useAppStore((s) => s.uninstallPlugin);
   const pluginToolbarVisible = useAppStore((s) => s.pluginToolbarVisible);
@@ -142,7 +157,6 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
 
   const [error, setError] = React.useState<string | null>(null);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
-  const [consent, setConsent] = React.useState<ConsentState | null>(null);
   const [pending, setPending] = React.useState<PendingAction | null>(null);
   const [pluginMenu, setPluginMenu] = React.useState<MenuState | null>(null);
   const [categoryMenu, setCategoryMenu] = React.useState<MenuState | null>(null);
@@ -195,34 +209,45 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   }, [refreshBuiltinPlugins]);
 
   // 只列「装过又卸掉」的内置插件：仍在登记表里的不重复提供恢复入口。
-  const restorableBuiltins = pluginBuiltins.filter((entry) => entry.dismissed && !entry.installed);
+  //
+  // 还要剔除「已出现在 plugins 里」的 id：`refreshPluginLists` 是两条腿分别判断的，
+  // 若「内置目录成功、登记表失败」就会出现「登记表仍是卸载前的旧行 + 墓碑已就绪」，
+  // 而墓碑与插件行共用 `plugin:<id>` 这个 key —— 左侧会同时渲染同名两行并触发
+  // React key 冲突。这里以登记表为准：能查到插件行时不显示墓碑。
+  const restorableBuiltins = pluginBuiltins.filter(
+    (entry) =>
+      entry.dismissed && !entry.installed && !plugins.some((plugin) => plugin.id === entry.id),
+  );
   const pendingRestoreEntry =
     restorableBuiltins.find((entry) => entry.id === pendingRestore) ?? null;
   const confirmRestore = React.useCallback(async () => {
-    const targetId = pendingRestore;
-    setPendingRestore(null);
     // 对话框打开期间目标可能已从可恢复列表消失（别处恢复或目录刷新）：只清空、不调桥接。
-    if (
-      !targetId ||
-      !pluginBuiltins.some((entry) => entry.id === targetId && entry.dismissed && !entry.installed)
-    ) {
+    // 以 `pendingRestoreEntry` 为判据，不再从 pluginBuiltins 二次推导，避免两套口径分叉。
+    const target = pendingRestoreEntry;
+    setPendingRestore(null);
+    if (!target) {
       return;
     }
     setBusy(true);
-    const result = await restorePlugin(targetId);
+    const result = await restorePlugin(target.id);
     if (!result.ok) {
       setError(result.error.message);
     }
     setBusy(false);
-  }, [pendingRestore, pluginBuiltins, restorePlugin]);
+  }, [pendingRestoreEntry, restorePlugin]);
 
   const selected = plugins.find((plugin) => plugin.id === selectedId) ?? null;
+  /** 选中的是被卸载的内置插件（墓碑）：主区只显示「恢复」。 */
+  const selectedRemoved = selected
+    ? null
+    : (restorableBuiltins.find((entry) => entry.id === selectedId) ?? null);
   // 决策 J：只在插件 tab 激活、选中已启用/停止且声明了面板入口时挂载沙箱；
   // 切走标签即卸载 iframe，沙箱与其监听器一并销毁。
   //
-  // 主题必须以 URL 参数显式传给沙箱：面板是 opaque-origin iframe，读不到宿主的
-  // `data-theme` 与 CSS 变量（插件界面此前只有亮色主题，用户反馈不跟主题）。
+  // 主题与语言都必须以 URL 参数显式传给沙箱：面板是 opaque-origin iframe，读不到宿主的
+  // `data-theme`、CSS 变量与 i18n 字典（插件界面此前只有亮色主题、文案固定中文）。
   const resolvedTheme = useResolvedTheme();
+  const { locale } = useTCopy();
   const sandboxBaseUrl =
     active &&
     selected &&
@@ -232,7 +257,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
       ? window.digitalLife.plugin.panelUrl(selected.id, selected.panelEntry)
       : null;
   const sandboxUrl = sandboxBaseUrl
-    ? `${sandboxBaseUrl}${sandboxBaseUrl.includes('?') ? '&' : '?'}theme=${resolvedTheme}`
+    ? `${sandboxBaseUrl}${sandboxBaseUrl.includes('?') ? '&' : '?'}theme=${resolvedTheme}&locale=${locale}`
     : null;
 
   const handleRefresh = React.useCallback(() => {
@@ -281,10 +306,8 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const requestStatus = React.useCallback(
     (plugin: PluginSummary, status: PluginSummary['status']) => {
       setError(null);
-      if (status === 'enabled' && !plugin.consented) {
-        setConsent({ mode: 'enable', pluginId: plugin.id, selected: [...plugin.capabilities] });
-        return;
-      }
+      // 不再有「启用前确认授权」流程（2026-12-08 决策）：导入即视为已知情，
+      // 能力默认全关，启用不需要额外确认。
       void setPluginStatus(plugin.id, status).then((result) => {
         if (!result.ok) {
           setError(result.error.message);
@@ -297,57 +320,25 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const handleToggleCapability = React.useCallback(
     (plugin: PluginSummary, capability: string) => {
       setError(null);
-      if (plugin.grants.includes(capability)) {
-        const remaining = plugin.grants.filter((grant) => grant !== capability);
-        setBusy(true);
-        void setPluginGrants(plugin.id, remaining).then((result) => {
-          if (!result.ok) {
-            setError(result.error.message);
-          }
-          setBusy(false);
-        });
-        return;
-      }
-      // 新增授权必须经过同意流程，不能直接写 grants。
-      setConsent({
-        mode: 'grant',
-        pluginId: plugin.id,
-        selected: [...plugin.grants, capability],
+      // 直接写授权，不再弹二次确认（2026-12-08 产品决策）：默认全关，用户在
+      // 「权限」表里勾选即生效；取消勾选同样即时撤销。
+      const next = plugin.grants.includes(capability)
+        ? plugin.grants.filter((grant) => grant !== capability)
+        : [...plugin.grants, capability];
+      setBusy(true);
+      void setPluginGrants(plugin.id, next).then((result) => {
+        if (!result.ok) {
+          setError(result.error.message);
+        }
+        setBusy(false);
       });
     },
     [setPluginGrants],
   );
 
-  const confirmConsent = React.useCallback(async () => {
-    if (!consent) {
-      return;
-    }
-    const target = pluginById(consent.pluginId);
-    if (!target) {
-      setConsent(null);
-      return;
-    }
-    setBusy(true);
-    const consented = await recordPluginConsent(target.id, consent.selected);
-    if (!consented.ok) {
-      setError(consented.error.message);
-      setBusy(false);
-      setConsent(null);
-      return;
-    }
-    if (consent.mode === 'enable') {
-      const enabled = await setPluginStatus(target.id, 'enabled');
-      if (!enabled.ok) {
-        setError(enabled.error.message);
-      }
-    }
-    setBusy(false);
-    setConsent(null);
-  }, [consent, pluginById, recordPluginConsent, setPluginStatus]);
-
   /**
-   * 卸载与「重新确认权限」都是不可恢复/需二次确认的操作：
-   * 先记下待办，确认弹窗里才真正调用桥接。
+   * 卸载与「清空插件数据」都是破坏性操作：先记下待办，确认弹窗里才真正调用桥接。
+   * 权限开关不走这里——勾选即授权、取消即撤销，没有二次确认。
    */
   const confirmPending = React.useCallback(async () => {
     if (!pending) {
@@ -363,34 +354,31 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
       const result = await uninstallPlugin(target.id);
       if (!result.ok) {
         setError(result.error.message);
-      } else if (selectedId === target.id) {
-        setSelectedId(null);
-      }
-    } else if (pending.kind === 'clearData') {
-      const result = await clearPluginData(target.id);
-      if (!result.ok) {
-        setError(result.error.message);
+      } else {
+        // 内置插件卸载后会留下墓碑：保持选中，主区直接显示「恢复」。第三方插件
+        // 已不在登记表里，选中项作废，主区回落到空态。
+        // 判定用卸载前那一行的 `builtin` 标记：`pluginBuiltins` 在本次闭包里还是旧值。
+        if (!target.builtin) {
+          setSelectedId(null);
+        }
       }
     } else {
-      const result = await reconsentPlugin(target.id);
+      const result = await clearPluginData(target.id);
       if (!result.ok) {
         setError(result.error.message);
       }
     }
     setBusy(false);
-  }, [pending, pluginById, clearPluginData, reconsentPlugin, selectedId, uninstallPlugin]);
+  }, [pending, pluginById, clearPluginData, uninstallPlugin]);
 
   const runPluginAction = React.useCallback(
-    (
-      pluginId: string,
-      action: 'enable' | 'stop' | 'disable' | 'reconsent' | 'uninstall' | 'clearData',
-    ) => {
+    (pluginId: string, action: 'enable' | 'stop' | 'disable' | 'uninstall' | 'clearData') => {
       const plugin = pluginById(pluginId);
       if (!plugin) {
         return;
       }
       setSelectedId(pluginId);
-      if (action === 'reconsent' || action === 'uninstall' || action === 'clearData') {
+      if (action === 'uninstall' || action === 'clearData') {
         setPending({ kind: action, pluginId });
         return;
       }
@@ -439,68 +427,61 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
     [selectPluginCategory],
   );
 
-  /** 插件右键/行末菜单：五项生命周期操作 + 重新确认权限（票 15）。 */ const pluginMenuItems: ContextMenuItem[] =
-    React.useMemo(() => {
-      const plugin = pluginMenu ? pluginById(pluginMenu.id) : null;
-      if (!plugin) {
-        return [];
-      }
-      return [
-        {
-          id: 'enable',
-          label: t.pluginEnable,
-          icon: <IconPlay size={12} decorative />,
-          disabled: plugin.status === 'enabled',
-          action: () => runPluginAction(plugin.id, 'enable'),
-        },
-        {
-          id: 'stop',
-          label: t.pluginStop,
-          icon: <IconStopCircle size={12} decorative />,
-          disabled: plugin.status === 'stopped',
-          action: () => runPluginAction(plugin.id, 'stop'),
-        },
-        {
-          id: 'disable',
-          label: t.pluginDisable,
-          icon: <IconXCircle size={12} decorative />,
-          disabled: plugin.status === 'disabled',
-          action: () => runPluginAction(plugin.id, 'disable'),
-        },
-        { id: 'sep-1', separator: true },
-        {
-          id: 'copy-id',
-          label: t.pluginCopyId,
-          icon: <IconCopy size={12} decorative />,
-          action: () => void copyPluginId(plugin.id),
-        },
-        { id: 'sep-2', separator: true },
-        {
-          id: 'reconsent',
-          label: t.pluginReconsent,
-          icon: <IconShield size={12} decorative />,
-          action: () => runPluginAction(plugin.id, 'reconsent'),
-        },
-        {
-          id: 'clear-data',
-          label: t.pluginClearData,
-          icon: <IconRefreshCw size={12} decorative />,
-          hint: t.pluginClearDataHint,
-          action: () => runPluginAction(plugin.id, 'clearData'),
-        },
-        { id: 'sep-3', separator: true },
-        {
-          id: 'uninstall',
-          label: t.pluginUninstall,
-          icon: <IconTrash size={12} decorative />,
-          danger: true,
-          action: () => runPluginAction(plugin.id, 'uninstall'),
-        },
-      ];
-    }, [pluginMenu, pluginById, runPluginAction, t, copyPluginId]);
+  /** 插件右键/行末菜单：三态切换 + 复制 ID + 清空数据 + 卸载（分隔线分组）。 */
+  const pluginMenuItems: ContextMenuItem[] = React.useMemo(() => {
+    const plugin = pluginMenu ? pluginById(pluginMenu.id) : null;
+    if (!plugin) {
+      return [];
+    }
+    return [
+      {
+        id: 'enable',
+        label: t.pluginEnable,
+        icon: <IconPlay size={12} decorative />,
+        disabled: plugin.status === 'enabled',
+        action: () => runPluginAction(plugin.id, 'enable'),
+      },
+      {
+        id: 'stop',
+        label: t.pluginStop,
+        icon: <IconStopCircle size={12} decorative />,
+        disabled: plugin.status === 'stopped',
+        action: () => runPluginAction(plugin.id, 'stop'),
+      },
+      {
+        id: 'disable',
+        label: t.pluginDisable,
+        icon: <IconXCircle size={12} decorative />,
+        disabled: plugin.status === 'disabled',
+        action: () => runPluginAction(plugin.id, 'disable'),
+      },
+      { id: 'sep-1', separator: true },
+      {
+        id: 'copy-id',
+        label: t.pluginCopyId,
+        icon: <IconCopy size={12} decorative />,
+        action: () => void copyPluginId(plugin.id),
+      },
+      { id: 'sep-2', separator: true },
+      {
+        id: 'clear-data',
+        label: t.pluginClearData,
+        icon: <IconRefreshCw size={12} decorative />,
+        hint: t.pluginClearDataHint,
+        action: () => runPluginAction(plugin.id, 'clearData'),
+      },
+      { id: 'sep-3', separator: true },
+      {
+        id: 'uninstall',
+        label: t.pluginUninstall,
+        icon: <IconTrash size={12} decorative />,
+        danger: true,
+        action: () => runPluginAction(plugin.id, 'uninstall'),
+      },
+    ];
+  }, [pluginMenu, pluginById, runPluginAction, t, copyPluginId]);
 
   const pendingPlugin = pending ? pluginById(pending.pluginId) : null;
-  const consentPlugin = consent ? pluginById(consent.pluginId) : null;
   const pendingCategory = pendingCategoryDelete
     ? (pluginCategories.find((category) => category.id === pendingCategoryDelete) ?? null)
     : null;
@@ -792,69 +773,81 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                     statusEnabled: t.pluginStatusEnabled,
                     statusStopped: t.pluginStatusStopped,
                     statusDisabled: t.pluginStatusDisabled,
+                    statusRemoved: t.pluginBuiltinUninstalled,
                     moreActions: t.pluginMoreActions,
                     listLabel: t.pluginModeSearch,
                     consentGranted: t.pluginConsented,
                     consentPending: t.pluginPendingConsent,
                   }}
                 />
-              ) : plugins.length === 0 ? (
-                <div className="adl-multitree__empty">
-                  <p className="adl-empty-hint">{isTauri ? t.pluginEmpty : t.pluginEmptyBrowser}</p>
-                </div>
               ) : navigatorMode === 'tree' ? (
-                <PluginTree
-                  plugins={plugins}
-                  categories={pluginCategories}
-                  categoryByPlugin={pluginCategoryByPlugin}
-                  categoryOrder={pluginCategoryOrder}
-                  expanded={pluginCategoryExpanded}
-                  selectedPluginId={selectedId}
-                  selectedCategoryId={selectedPluginCategoryId}
-                  onSelectPlugin={(id) => {
-                    setSelectedId(id);
-                  }}
-                  onSelectCategory={(categoryId) => selectPluginCategory(categoryId)}
-                  onToggleCategory={togglePluginCategoryExpanded}
-                  onOpenCategoryMenu={(categoryId, position) =>
-                    setCategoryMenu({ id: categoryId, position })
-                  }
-                  onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
-                  labels={{
-                    categoryMenu: t.pluginCategoryMenu,
-                    pluginMenu: t.pluginMoreActions,
-                    defaultCategory: t.pluginDefaultCategory,
-                    treeLabel: t.pluginModeTree,
-                    statusEnabled: t.pluginStatusEnabled,
-                    statusStopped: t.pluginStatusStopped,
-                    statusDisabled: t.pluginStatusDisabled,
-                    expand: t.pluginCategoryExpand,
-                    collapse: t.pluginCategoryCollapse,
-                  }}
-                />
+                <>
+                  {/* 空登记表不替换整棵树：内置「默认分类」与用户自建分类必须始终可见。
+                      空态提示由 PluginTree 放进**每个展开的空分类内部**，不再钉在树顶
+                      （用户反馈：顶部提示会被误读成整个目录都空）。 */}
+                  <PluginTree
+                    plugins={plugins}
+                    categories={pluginCategories}
+                    categoryByPlugin={pluginCategoryByPlugin}
+                    categoryOrder={pluginCategoryOrder}
+                    expanded={pluginCategoryExpanded}
+                    selectedPluginId={selectedId}
+                    selectedCategoryId={selectedPluginCategoryId}
+                    onSelectPlugin={(id) => {
+                      setSelectedId(id);
+                    }}
+                    onSelectCategory={(categoryId) => selectPluginCategory(categoryId)}
+                    onToggleCategory={togglePluginCategoryExpanded}
+                    onOpenCategoryMenu={(categoryId, position) =>
+                      setCategoryMenu({ id: categoryId, position })
+                    }
+                    onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
+                    removedBuiltins={restorableBuiltins}
+                    emptyHint={isTauri ? t.pluginEmpty : t.pluginEmptyBrowser}
+                    labels={{
+                      categoryMenu: t.pluginCategoryMenu,
+                      pluginMenu: t.pluginMoreActions,
+                      defaultCategory: t.pluginDefaultCategory,
+                      treeLabel: t.pluginModeTree,
+                      statusEnabled: t.pluginStatusEnabled,
+                      statusStopped: t.pluginStatusStopped,
+                      statusDisabled: t.pluginStatusDisabled,
+                      statusRemoved: t.pluginBuiltinUninstalled,
+                      expand: t.pluginCategoryExpand,
+                      collapse: t.pluginCategoryCollapse,
+                    }}
+                  />
+                </>
               ) : (
-                <PluginList
-                  plugins={plugins}
-                  categories={pluginCategories}
-                  categoryByPlugin={pluginCategoryByPlugin}
-                  categoryOrder={pluginCategoryOrder}
-                  selectedPluginId={selectedId}
-                  onSelectPlugin={(id) => setSelectedId(id)}
-                  onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
-                  /* 列表模式把「分组」当分隔行：组序来自分类树、组内行序来自同级序列，
-                     与目录模式同源，切换模式时条目不跳位。 */
-                  groupByCategory
-                  labels={{
-                    defaultCategory: t.pluginDefaultCategory,
-                    statusEnabled: t.pluginStatusEnabled,
-                    statusStopped: t.pluginStatusStopped,
-                    statusDisabled: t.pluginStatusDisabled,
-                    moreActions: t.pluginMoreActions,
-                    listLabel: t.pluginModeList,
-                    consentGranted: t.pluginConsented,
-                    consentPending: t.pluginPendingConsent,
-                  }}
-                />
+                <>
+                  {/* 列表模式：空态提示由 PluginList 放在滚动区顶部（列表本身没有分类段），
+                      墓碑行与目录模式同源、固定挂在默认分类分组里。 */}
+                  <PluginList
+                    plugins={plugins}
+                    categories={pluginCategories}
+                    categoryByPlugin={pluginCategoryByPlugin}
+                    categoryOrder={pluginCategoryOrder}
+                    removedBuiltins={restorableBuiltins}
+                    selectedPluginId={selectedId}
+                    onSelectPlugin={(id) => setSelectedId(id)}
+                    onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
+                    /* 列表模式把「分组」当分隔行：组序来自分类树、组内行序来自同级序列，
+                       与目录模式同源，切换模式时条目不跳位。 */
+                    groupByCategory
+                    emptyHint={isTauri ? t.pluginEmpty : t.pluginEmptyBrowser}
+                    labels={{
+                      defaultCategory: t.pluginDefaultCategory,
+                      statusEnabled: t.pluginStatusEnabled,
+                      statusStopped: t.pluginStatusStopped,
+                      statusDisabled: t.pluginStatusDisabled,
+                      statusRemoved: t.pluginBuiltinUninstalled,
+                      moreActions: t.pluginMoreActions,
+                      listLabel: t.pluginModeList,
+                      consentGranted: t.pluginConsented,
+                      consentPending: t.pluginPendingConsent,
+                    }}
+                  />
+                </>
               )}
             </div>
             {/* 拖拽线必须留在 `.adl-tool-navigator` 内部：`useNavigatorResize` 用
@@ -874,7 +867,20 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
             布局按「档案式」：整页是一张纵向档案——大标题 + 一行状态 → 插件自己的界面 →
             工具栏归属 → 权限 → 详细信息。页面只有主区这一处滚动。 */}
         <div className="adl-tool-primary adl-plugin-primary">
-          {selected ? (
+          {selectedRemoved ? (
+            /* 选中的是「已卸载的内置插件」：主区只有一个居中的轻量「恢复」按钮，
+               其余内容（含名称提示行）一律不渲染 —— 用户要求「什么都没有，只有这个按钮」。
+               插件身份已在左侧树行与按钮的确认弹窗里表达。 */
+            <div className="adl-plugin-removed" data-testid="plugin-removed-surface">
+              <button
+                type="button"
+                className="adl-plugin-removed__restore"
+                onClick={() => setPendingRestore(selectedRemoved.id)}
+              >
+                {t.pluginBuiltinRestore}
+              </button>
+            </div>
+          ) : selected ? (
             <div className="adl-plugin-archive" role="region" aria-label={t.pluginDetailTitle}>
               <header className="adl-plugin-archive__hero">
                 <div className="adl-plugin-archive__identity">
@@ -989,15 +995,6 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                 <div className="adl-plugin-archive__footer-actions">
                   <button
                     type="button"
-                    className="adl-btn adl-btn--sm adl-btn--warning-soft"
-                    disabled={busy}
-                    onClick={() => runPluginAction(selected.id, 'reconsent')}
-                  >
-                    <IconShield size={12} decorative />
-                    {t.pluginReconsent}
-                  </button>
-                  <button
-                    type="button"
                     className="adl-btn adl-btn--sm adl-btn--danger-soft"
                     disabled={busy}
                     onClick={() => runPluginAction(selected.id, 'uninstall')}
@@ -1008,25 +1005,6 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                 </div>
               </footer>
             </div>
-          ) : null}
-
-          {/* 恢复入口：内置插件被卸载后留下墓碑，这里提供显式「恢复」。 */}
-          {restorableBuiltins.length > 0 ? (
-            <section className="adl-plugin-detail" aria-label={t.pluginBuiltinRestoreTitle}>
-              <h4 className="adl-plugin-detail__summary-title">{t.pluginBuiltinUninstalled}</h4>
-              {restorableBuiltins.map((entry) => (
-                <div key={entry.id} className="adl-plugin-detail__toggle">
-                  <span>{entry.name}</span>
-                  <button
-                    type="button"
-                    className="adl-btn adl-btn--sm adl-btn--neutral-soft"
-                    onClick={() => setPendingRestore(entry.id)}
-                  >
-                    {t.pluginBuiltinRestore}
-                  </button>
-                </div>
-              ))}
-            </section>
           ) : null}
         </div>
       </div>
@@ -1039,7 +1017,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
         />
       ) : null}
 
-      {pluginMenu ? (
+      {pluginMenu && pluginMenuItems.length > 0 ? (
         <ContextMenu
           items={pluginMenuItems}
           position={pluginMenu.position}
@@ -1091,16 +1069,12 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
         title={
           pending?.kind === 'uninstall'
             ? t.pluginUninstallConfirmTitle
-            : pending?.kind === 'clearData'
-              ? t.pluginClearDataConfirmTitle
-              : t.pluginReconsentConfirmTitle
+            : t.pluginClearDataConfirmTitle
         }
         message={
           pending?.kind === 'uninstall'
             ? t.pluginUninstallConfirmMessage
-            : pending?.kind === 'clearData'
-              ? t.pluginClearDataConfirmMessage
-              : t.pluginReconsentIntro
+            : t.pluginClearDataConfirmMessage
         }
         details={
           pendingPlugin ? (
@@ -1109,49 +1083,12 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
             </div>
           ) : undefined
         }
-        confirmLabel={
-          pending?.kind === 'uninstall'
-            ? t.pluginUninstall
-            : pending?.kind === 'clearData'
-              ? t.pluginClearData
-              : t.pluginReconsent
-        }
+        confirmLabel={pending?.kind === 'uninstall' ? t.pluginUninstall : t.pluginClearData}
         cancelLabel={t.cancel}
         busy={busy}
-        tone={pending?.kind === 'reconsent' ? 'warning' : 'danger'}
+        tone="danger"
         onConfirm={() => void confirmPending()}
         onCancel={() => setPending(null)}
-      />
-
-      <ConfirmDialog
-        open={consent !== null}
-        title={consent?.mode === 'grant' ? t.pluginGrantTitle : t.pluginConsentTitle}
-        message={t.pluginConsentIntro}
-        details={
-          <>
-            {consent?.selected.map((capability) => {
-              const reason = window.digitalLife.plugin.capabilityUnsupportedReason(capability);
-              return (
-                <div key={capability} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <span>{capability}</span>
-                  <CapabilityStatusLabel available={reason === null} reason={reason} />
-                </div>
-              );
-            })}
-            <div>{t.pluginOriginsLabel}</div>
-            {consentPlugin && consentPlugin.origins.length > 0 ? (
-              consentPlugin.origins.map((origin) => <div key={origin}>{origin}</div>)
-            ) : (
-              <div>{t.pluginNoOrigins}</div>
-            )}
-          </>
-        }
-        confirmLabel={t.pluginConfirmConsent}
-        cancelLabel={t.cancel}
-        busy={busy}
-        tone="primary"
-        onConfirm={() => void confirmConsent()}
-        onCancel={() => setConsent(null)}
       />
 
       <ConfirmDialog
@@ -1160,7 +1097,9 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
         message={t.pluginBuiltinRestoreMessage}
         details={
           pendingRestoreEntry ? (
-            <div style={{ fontWeight: 600 }}>{pendingRestoreEntry.name}</div>
+            <div style={{ fontWeight: 600 }}>
+              {pendingRestoreEntry.name} · v{pendingRestoreEntry.version}
+            </div>
           ) : undefined
         }
         confirmLabel={t.pluginBuiltinRestore}
@@ -1258,9 +1197,15 @@ function PluginArchiveSections({
   onToolbarVisibleChange: (surface: PluginSurface, visible: boolean) => void;
 }) {
   const { t } = useTCopy();
+  // 说明文案走 i18n 字典：`capabilityPurposeKey` 只给键，未知能力用兜底键。
+  const purposeOf = (id: string) => {
+    const key = capabilityPurposeKey(id);
+    return key ? t[key] : t.pluginCapabilityPurposeUnknown;
+  };
+  // 可用性判定：桥接给出的「环境不支持」+ dev-only 的模拟警告（Q14，验收后可去掉）。
   const availability = capabilityAvailability(
     plugin.capabilities,
-    window.digitalLife.plugin.capabilityUnsupportedReason,
+    (id) => simulatedWarningReason(id) ?? window.digitalLife.plugin.capabilityUnsupportedReason(id),
   );
   const path = categoryPath(categories, categoryByPlugin, plugin.id, t.pluginDefaultCategory);
   return (
@@ -1292,15 +1237,26 @@ function PluginArchiveSections({
         <p className="adl-plugin-archive__hint">{t.pluginToolbarHint}</p>
       </section>
 
-      {/* 能力授权：按表格对齐 —— 能力标识一列、可用性一列、开关一列。 */}
+      {/* 能力授权：四列 —— 能力标识 / 作用说明 / 可用性（仅异常时出现图标）/ 开关。
+          可用性列在正常时留空：满屏「本环境可用」只是噪音，用户的注意力应该落在
+          真正的异常上。异常时给一个可悬停的警告图标，点开/悬停能看到完整原因并复制。 */}
       <section className="adl-plugin-archive__section" aria-label={t.pluginDetailPermissionsTitle}>
         <h3 className="adl-plugin-archive__section-title">{t.pluginDetailPermissionsTitle}</h3>
         <div className="adl-plugin-archive__card">
-          <div className="adl-plugin-archive__table" role="table">
+          <div className="adl-plugin-archive__table adl-plugin-archive__table--caps" role="table">
             {availability.map((capability) => (
               <div key={capability.id} className="adl-plugin-archive__table-row" role="row">
                 <span className="adl-plugin-archive__table-cell" role="cell">
                   {capability.id}
+                </span>
+                <span
+                  className="adl-plugin-archive__table-cell adl-plugin-archive__table-cell--purpose"
+                  role="cell"
+                  title={purposeOf(capability.id)}
+                >
+                  {/* 省略号挂在真正承载文本的 span 上：单元格是 flex 容器，
+                      `text-overflow` 直接挂它会变成硬裁剪（见 CSS 注释）。 */}
+                  <span>{purposeOf(capability.id)}</span>
                 </span>
                 <span
                   className="adl-plugin-archive__table-cell adl-plugin-archive__table-cell--status"
@@ -1309,6 +1265,7 @@ function PluginArchiveSections({
                   <CapabilityStatusLabel
                     available={capability.available}
                     reason={capability.reason}
+                    capabilityId={capability.id}
                   />
                 </span>
                 <span
@@ -1344,9 +1301,6 @@ function PluginArchiveSections({
             <dt>{t.pluginSummaryId}</dt>
             <dd>
               <span className="adl-plugin-archive__id">
-                <span className="adl-plugin-archive__id-text" title={plugin.id}>
-                  {plugin.id}
-                </span>
                 <CopyButton
                   text={plugin.id}
                   size={12}
@@ -1355,6 +1309,9 @@ function PluginArchiveSections({
                   tooltipCopied={t.pluginIdCopied}
                   nativeTooltip
                 />
+                <span className="adl-plugin-archive__id-text" title={plugin.id}>
+                  {plugin.id}
+                </span>
               </span>
             </dd>
             <dt>{t.pluginOriginsLabel}</dt>
@@ -1407,31 +1364,21 @@ function ToggleSwitch({
   );
 }
 
-/** 详情区动作按钮：当前状态高亮（aria-pressed），危险/警告语义按色调表达。 */
+/** 详情区动作按钮：当前状态高亮（aria-pressed）。 */
 function StatusActionButton({
   label,
   icon,
   active,
   disabled,
-  danger,
-  warning,
   onClick,
 }: {
   label: string;
   icon: React.ReactNode;
   active: boolean;
   disabled?: boolean;
-  danger?: boolean;
-  warning?: boolean;
   onClick: () => void;
 }) {
-  const tone = danger
-    ? ' adl-btn--danger-soft'
-    : warning
-      ? ' adl-btn--warning-soft'
-      : active
-        ? ' adl-btn--primary-soft'
-        : ' adl-btn--neutral-soft';
+  const tone = active ? ' adl-btn--primary-soft' : ' adl-btn--neutral-soft';
   return (
     <button
       type="button"
@@ -1446,26 +1393,66 @@ function StatusActionButton({
   );
 }
 
-/** 能力可用性标注：详情列表与同意弹窗共用，保证两处提示一致。 */
+/**
+ * 能力可用性标注。
+ *
+ * 可用时**不渲染任何内容**：「本环境可用」这类正向文案在每一行重复出现只是噪音，
+ * 用户的注意力该落在真正的异常上（用户 2026-12-08 要求）。
+ *
+ * 不可用时给一个圆形警告图标；悬停展开项目的「说明卡」（`HintCard`，与设置页的
+ * `?` 提示同一个组件与版式，而不是轻量 tooltip），卡片内含完整原因、「复制说明」
+ * 按钮，方便用户把诊断交给插件作者。
+ */
 function CapabilityStatusLabel({
   available,
   reason,
+  capabilityId,
 }: {
   available: boolean;
   reason: CapabilityAvailability['reason'];
+  /** 仅用于无障碍名称与复制内容里指明是哪条能力。 */
+  capabilityId?: string;
 }) {
-  const { t, formatT: format } = useTCopy();
+  const { t } = useTCopy();
   if (available) {
-    return <span style={{ opacity: 0.65, fontSize: '0.9em' }}>{t.pluginCapabilityAvailable}</span>;
+    return null;
   }
-  const translated = reason
+  const detail = reason
     ? reason === 'NOT_SUPPORTED_IN_BROWSER'
       ? t.pluginUnavailableNotSupportedInBrowser
       : t.pluginUnavailableGeneric
     : t.pluginUnavailableGeneric;
+  const copyText = capabilityId ? `${capabilityId}: ${detail}` : detail;
+  const ariaLabel = capabilityId
+    ? `${capabilityId}: ${t.pluginCapabilityWarningTitle}`
+    : t.pluginCapabilityWarningTitle;
   return (
-    <span style={{ opacity: 0.65, fontSize: '0.9em' }}>
-      {format(t, 'pluginCapabilityUnavailableReason', { reason: translated })}
-    </span>
+    <HintCardTrigger
+      placement="right"
+      content={
+        <div className="adl-capability-warning">
+          <div className="adl-capability-warning__title">{t.pluginCapabilityWarningTitle}</div>
+          <div className="adl-capability-warning__body">{detail}</div>
+          {/* 能力标识与复制按钮同一行：标识吃掉剩余宽度，复制固定在最右端。 */}
+          <div className="adl-capability-warning__idrow">
+            {capabilityId ? (
+              <span className="adl-capability-warning__id">{capabilityId}</span>
+            ) : null}
+            <CopyButton
+              text={copyText}
+              size={12}
+              className="adl-capability-warning__copy"
+              tooltip={t.pluginCapabilityCopyDetail}
+              tooltipCopied={t.pluginIdCopied}
+              nativeTooltip
+            />
+          </div>
+        </div>
+      }
+    >
+      <span className="adl-plugin-archive__table-warning" role="img" aria-label={ariaLabel}>
+        <IconAlertCircle size={14} decorative />
+      </span>
+    </HintCardTrigger>
   );
 }

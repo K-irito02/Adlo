@@ -32,6 +32,17 @@ import { DshPortConflictDialog } from './features/dsh/DshPortConflictDialog';
 import { useAppUpdateWatcher } from './hooks/useAppUpdateWatcher';
 import type { BrowserNewTabRequest } from '@shared/ipc/browser';
 
+/**
+ * 开发期「首启完成态」预览开关（localStorage）。
+ *
+ * 只为查看完成态 UI（尤其是可选的翻译模型卡片），不会真的安装依赖。
+ * 生产构建里 `import.meta.env.DEV` 为 false，读取处整段被静态剔除。
+ *
+ * 键名刻意不用 `adl:` 前缀：启动时的 `cleanupUnregisteredKeys` 会删掉所有不在
+ * 登记表内的 `adl:*` 键，用该前缀会让开关在重启后静默失效。
+ */
+const DEV_FIRST_RUN_PREVIEW_KEY = 'dev:firstRunPreview';
+
 export function App() {
   const errorToasts = useAppStore((state) => state.errorToasts);
   const { appInfo, leftCollapsed, leftbarWidth, rightCollapsed, rightPanelWidth } = useAppStore(
@@ -215,6 +226,30 @@ export function App() {
   const skipAutomaticFirstRun =
     (import.meta.env.DEV || import.meta.env.VITE_ADL_E2E === '1') &&
     import.meta.env.VITE_ADL_SKIP_FIRST_RUN === '1';
+  // Dev-only: 直接打开「完成态」的首启向导，用来查看可选的翻译模型卡片等 UI，
+  // 不会真的去安装 node / git。用 localStorage 键 `dev:firstRunPreview` 打开
+  //（刻意不用 `adl:` 前缀：启动清理会删掉未登记的 `adl:*` 键）。
+  // 生产构建里 `import.meta.env.DEV` 为 false，整段被静态剔除。
+  //
+  // **访问 `localStorage` 本身**也要在 try 内：禁用存储 / opaque origin 时，
+  // 连 `typeof localStorage` 求值都可能先抛 `SecurityError`（属性访问器抛错），
+  // 放在 try 外同样会拦住整个 App 挂载。
+  const [previewFirstRun] = useState(() => {
+    if (!import.meta.env.DEV) {
+      return false;
+    }
+    try {
+      return localStorage.getItem(DEV_FIRST_RUN_PREVIEW_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    if (!previewFirstRun) {
+      return;
+    }
+    setShowEnvWizard(true);
+  }, [previewFirstRun]);
   useEffect(() => {
     void (async () => {
       await applyPendingVersionSource();
@@ -363,7 +398,12 @@ export function App() {
         {activeNotification && (
           <ConflictModal notification={activeNotification} onDismiss={dismissPopup} />
         )}
-        {showEnvWizard && <FirstRunProvisioningWizard onClose={() => setShowEnvWizard(false)} />}
+        {showEnvWizard && (
+          <FirstRunProvisioningWizard
+            onClose={() => setShowEnvWizard(false)}
+            previewOnly={previewFirstRun}
+          />
+        )}
       </TCopyProvider>
       <StartupOverlayWrapper visible={!overlayHidden} />
     </ErrorBoundary>

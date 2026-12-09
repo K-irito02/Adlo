@@ -1353,11 +1353,8 @@ export function createHttpBridge({
         call<PluginSummary>(baseUrl, '/plugin/import', POST({ sourcePath })),
       setStatus: (id: string, status: string) =>
         call<PluginSummary>(baseUrl, '/plugin/status', POST({ id, status })),
-      recordConsent: (id: string, grants: string[]) =>
-        call<PluginSummary>(baseUrl, '/plugin/consent', POST({ id, grants })),
       setGrants: (id: string, grants: string[]) =>
         call<PluginSummary>(baseUrl, '/plugin/grants', POST({ id, grants })),
-      reconsent: (id: string) => call<PluginSummary>(baseUrl, '/plugin/reconsent', POST({ id })),
       uninstall: (id: string) => call<void>(baseUrl, '/plugin/uninstall', POST({ id })),
       readStorage: (id: string, key: string) =>
         call<string | null>(baseUrl, '/plugin/storage/get', POST({ id, key })),
@@ -1463,16 +1460,8 @@ export function createHttpBridge({
           '/translate/install',
           POST({ source, target }),
         ),
-      run: (source: string, target: string, texts: string[]) =>
-        call<string[]>(baseUrl, '/translate/run', POST({ source, target, texts })),
       uninstall: (source: string, target: string) =>
         call<{ removed: boolean }>(baseUrl, '/translate/uninstall', POST({ source, target })),
-      purgePluginData: (pluginId: string) =>
-        call<{ removedBytes: number; removedPacks: number }>(
-          baseUrl,
-          '/translate/purge',
-          POST({ pluginId }),
-        ),
     } satisfies TranslateBridge,
 
     // ── System-monitor domain.

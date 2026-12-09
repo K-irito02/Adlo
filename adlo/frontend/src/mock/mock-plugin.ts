@@ -19,7 +19,6 @@ export const mockPlugin: PluginBridge = {
     },
   }),
   setStatus: async () => notSupported(),
-  reconsent: async () => notSupported(),
   uninstall: async () => notSupported(),
   readStorage: async () => notSupported(),
   writeStorage: async () => notSupported(),
@@ -29,7 +28,6 @@ export const mockPlugin: PluginBridge = {
   toggleActivation: async () => notSupported(),
   pushConfig: async () => notSupported(),
   activePluginsForTab: async () => ({ ok: true, data: [] }),
-  recordConsent: async () => notSupported(),
   setGrants: async () => notSupported(),
   // 没有任何可加载的沙箱文档：返回空串，界面据此不挂载 iframe。
   panelUrl: () => '',

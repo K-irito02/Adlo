@@ -7,7 +7,7 @@ import {
   IconMoreVertical,
   IconFolder,
   IconFolderOpen,
-  IconAlertTriangle,
+  IconAlertCircle,
 } from '@icons';
 import { FileTree, type FileTreeContextMenuItem } from '@features/file-tree';
 import { TooltipSimple } from '@components/Tooltip';
@@ -369,7 +369,7 @@ export const WorkspaceChangesEntry = React.memo(function WorkspaceChangesEntry({
             />
           ) : error ? (
             <div className="adl-multitree-entry__error">
-              <IconAlertTriangle size={14} decorative />
+              <IconAlertCircle size={14} decorative />
               <span>{error}</span>
             </div>
           ) : (

@@ -1,7 +1,7 @@
 export const pluginsEn = {
   pluginImport: 'Import Plugin',
   pluginRefresh: 'Refresh plugin list',
-  pluginEmpty: 'No plugins yet. Import a folder that contains adlo-plugin.json.',
+  pluginEmpty: 'No plugins',
   pluginEmptyBrowser:
     'Browser mode cannot import plugins. Import on the desktop app, then come back here.',
   pluginLoading: 'Loading plugins…',
@@ -17,7 +17,6 @@ export const pluginsEn = {
   pluginStop: 'Stop',
   pluginDisable: 'Disable',
   pluginUninstall: 'Uninstall',
-  pluginReconsent: 'Confirm permissions again',
   pluginClearData: 'Clear plugin data',
   pluginClearDataHint:
     'Clears only this plugin private storage. The registry entry, grants and host copy are kept; the plugin and its source folder are untouched.',
@@ -34,13 +33,10 @@ export const pluginsEn = {
   pluginBuiltinUninstalled: 'Uninstalled (built-in plugin)',
   pluginBuiltinRestoreTitle: 'Restore built-in plugin',
   pluginBuiltinRestoreMessage:
-    'Re-registers the plugin and returns it to factory state (granted, enabled, hidden from the toolbar by default).',
+    'Re-registers the plugin, grants all of its capabilities again and enables it. Toolbar visibility settings are kept (private storage was cleared on uninstall).',
   pluginUninstallConfirmTitle: 'Confirm uninstall',
   pluginUninstallConfirmMessage:
     'Removes the registry entry, grants, host copy and private storage of this plugin. The user source folder is kept. This cannot be undone.',
-  pluginReconsentConfirmTitle: 'Confirm permissions again',
-  pluginReconsentIntro:
-    'Clears this plugin grants and stops it (sets it to disabled) immediately. The host copy and storage are kept; enabling again requires confirming its capabilities.',
   pluginDetailTitle: 'Plugin details',
   pluginSummaryTitle: 'Summary',
   pluginSummaryCategory: 'Category',
@@ -51,16 +47,17 @@ export const pluginsEn = {
   pluginCopyId: 'Copy ID',
   pluginIdCopied: 'ID copied',
   pluginRevokeHint:
-    'Unchecking revokes it (injected scripts stop after a reload); re-granting asks again.',
-  pluginGrantTitle: 'Confirm permissions again',
+    'Checking grants it, unchecking revokes it; injected scripts stop after a reload.',
+  pluginCapabilityPurposeUnknown: 'The plugin declares what this capability does',
+  pluginCapabilityPurposePanelUi: "Render the plugin's own interface inside the plugin panel",
+  pluginCapabilityPurposeStorage:
+    "Store this plugin's private settings and data (invisible to other plugins)",
+  pluginCapabilityPurposeContentScript:
+    'Inject a script into the current page to read or modify its content',
+  pluginCapabilityWarningTitle: 'Not available here',
+  pluginCapabilityCopyDetail: 'Copy details',
   pluginOriginsLabel: 'Content-script origins',
   pluginNoOrigins: 'No content-script origins declared',
-  pluginConsentTitle: 'Confirm permissions before enabling',
-  pluginConsentIntro:
-    'This plugin will receive the capabilities below. Every plugin is treated as untrusted; grants can be revoked one by one.',
-  pluginConfirmConsent: 'Confirm',
-  pluginCapabilityAvailable: 'Available here',
-  pluginCapabilityUnavailableReason: 'Unavailable here ({reason})',
   pluginUnavailableNotSupportedInBrowser:
     'Browser mode cannot inject into pages; use the desktop app for this capability.',
   pluginUnavailableGeneric: 'This capability is not supported in the current environment.',

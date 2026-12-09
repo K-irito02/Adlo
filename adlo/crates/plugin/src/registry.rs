@@ -288,14 +288,22 @@ impl PluginRegistry {
 
     /// 从本地目录导入插件：校验清单 → 复制副本 → 记账。
     ///
-    /// 同版本重复导入被拒绝；版本变化视为重新导入：副本替换、授权清空，回到
-    /// `disabled + 未同意`，等待用户重新确认。
+    /// 同版本重复导入被拒绝；版本变化视为重新导入：副本替换、授权清空，回到 `disabled`。
+    ///
+    /// 授权语义（2026-12-08 产品决策）：不再有「导入时一次性授权」流程。导入即视为
+    /// 已知情，落成「已确认 + 零授权」，能力全部默认关闭，由用户在面板的「权限」表里
+    /// 逐项开启。默认全关比一次性全开更稳：插件启用后也做不了任何未授权的事。
     pub fn install_from_dir(
         &self,
         source_dir: &Path,
         installed_at: &str,
     ) -> Result<InstalledPlugin, AppError> {
-        self.install_from_dir_inner(source_dir, installed_at, false)
+        let installed = self.install_from_dir_inner(source_dir, installed_at, false)?;
+        // 2026-12-08 产品决策：取消「导入时一次性授权」流程。导入即视为已知情，
+        // 直接置为「已确认、零授权」——能力全部默认关闭，由用户在面板的「权限」
+        // 表里逐项开启；插件启用后也做不了任何未授权的事。
+        self.record_consent(installed.id.as_str(), &[])?;
+        self.get(installed.id.as_str())
     }
 
     /// 安装实现；`allow_same_version` 仅供内置插件刷新副本使用（源码随宿主发布，
@@ -340,8 +348,10 @@ impl PluginRegistry {
         }
 
         let install_dir = self.plugins_dir.join(id.as_str());
-        // 先落登记、再换目录：崩溃窗口落在“登记已是新版本、目录可能仍是旧版本”，
-        // 此时插件为 disabled + 未同意，用户必须重新同意才会运行（决策 H）。
+        // 先落登记、再换目录：崩溃窗口落在「登记已是新版本、目录可能仍是旧版本」，
+        // 此时行是 `consented = 0` 且 `set_status` 的同意门会挡住启用；界面没有
+        // 「重新确认」入口。同版本重导会被拒绝，可执行的动作是提升版本号后重新导入，
+        // 或卸载后重装。
         let previous = self.snapshot(id.as_str())?;
         if let Err(error) =
             self.upsert(&manifest, &manifest_json, &install_dir, source_dir, installed_at)
@@ -362,11 +372,15 @@ impl PluginRegistry {
         self.get(id.as_str())
     }
 
-    /// 登记一个内置插件；同版本已登记 → 原样返回；被用户卸载过 → 跳过。
+    /// 登记内置插件；被用户卸载过（有墓碑）→ 跳过（恢复入口走 `restore_builtin`）。
     ///
-    /// 与 [`PluginRegistry::install_from_dir`] 的区别只有三点：置 `builtin`、
-    /// 出厂视为已同意、直接置为 `enabled`。清单校验与副本复制仍走同一条路径，
-    /// 不放松任何校验。
+    /// 与 [`PluginRegistry::install_from_dir`] 的差异集中在授权与生命周期：内置行出厂即
+    /// 授权全部声明能力（普通导入是零授权），首次登记直接置为 `enabled`，已登记的内置行
+    /// 刷新后回填原 `status`；占用同一 id 的普通行不在这里接管，只补「已确认 + 零授权」。
+    /// 具体分支见实现。清单校验与副本复制仍走同一条路径，不放松任何校验。
+    ///
+    /// 同版本检测按「版本 + 副本指纹」：源码随宿主发布，开发期改插件不升版本号是常态，
+    /// 指纹一致才早退，否则刷新副本。
     pub fn ensure_builtin(
         &self,
         source_dir: &Path,
@@ -444,8 +458,8 @@ impl PluginRegistry {
         source_dir: &Path,
         installed_at: &str,
     ) -> Result<InstalledPlugin, AppError> {
-        // 升级前先记住用户的选择：`install_from_dir` 会把行重置为
-        // `disabled + 未同意`，直接按出厂默认处理等于每次升级都强行重新启用。
+        // 升级前先记住用户的选择：底层的 `install_from_dir_inner` → `upsert` 会把行
+        // 重置为 `disabled + consented = 0`，直接按出厂默认处理等于每次升级都强行重新启用。
         let previous = match self.get(id) {
             Ok(existing) => {
                 // 版本相同也要看内容：源码随宿主发布，开发期改插件不升版本号是常态。
@@ -479,17 +493,19 @@ impl PluginRegistry {
                 self.record_consent(id, &grants)?;
                 self.set_status(id, PluginStatus::Enabled)?;
             },
-            // 已有登记：恢复用户原来的生命周期选择。`install_from_dir` 已把行重置为
-            // `disabled`，用户停用的不需要再同意一次。
+            // 已有登记：恢复用户原来的生命周期选择。`install_from_dir_inner` → `upsert`
+            // 已把行重置为 `disabled`，用户停用的不需要再同意一次。
             // 有意为之：用户自装的普通行占用内置 id 时，内容仍会被内置副本覆盖
             // （副本替换、同意与状态按普通导入重置），只是不补 `builtin` 标记——
             // 让用户自装的插件冒充出厂插件，比覆盖它更糟。
             Some(previous) => {
-                // 普通行（`builtin == false`）不在这里接管：保持 `install_from_dir`
-                // 落下的 `disabled`，仍需走普通确认流程。
+                // 普通行（`builtin == false`）不在这里接管内置标记，但仍要补「已确认」：
+                // 2026-12-08 起导入即视为已知情（`install_from_dir` 会写 `consented = 1`），
+                // 而 `upsert` 在重装时把它重置成 0。不补的话这一行会永久停在
+                // 「未确认」——`set_status` 的同意门挡住启用，界面又没有重新确认入口。
                 if previous.builtin {
-                    // 同版本只是源码刷新（开发期改面板/脚本），授权与状态原样保留，
-                    // 不要求用户重新同意；版本变化才需要重新确认能力集合。
+                    // 同版本只是源码刷新（开发期改面板/脚本），授权与状态原样保留；
+                    // 版本变化则把授权集合重置后写回声明能力（无用户确认环节）。
                     //
                     // 注意 `install_from_dir_inner` 已经把行重置成 `consented = 0`，
                     // 所以同版本刷新同样要补写授权——否则 `set_status` 会被同意门挡住。
@@ -511,6 +527,10 @@ impl PluginRegistry {
                     if previous.status != PluginStatus::Disabled {
                         self.set_status(id, previous.status)?;
                     }
+                } else {
+                    // 普通行占用内置 id：不动 `builtin`，但补齐「已确认 + 零授权」，
+                    // 与 `install_from_dir` 的新语义一致（否则这一行会永久卡在未确认）。
+                    self.record_consent(id, &[])?;
                 }
             },
         }
@@ -601,19 +621,21 @@ impl PluginRegistry {
         Ok(())
     }
 
-    /// 写入授权列表（逐项撤销走这里）；只允许授权清单里声明过的能力。
+    /// 写入授权列表（面板「权限」表的开关走这里）。
+    ///
+    /// 只允许授权清单里声明过的能力（`validate_grants`）；不再要求「新增授权先经
+    /// 同意流程」——2026-12-08 产品决策废除了二次确认对话框，用户在表格里直接勾选
+    /// 即生效，`consented` 只表示「已了解该插件声明的能力集合」。
     pub fn set_grants(&self, id: &str, grants: &[CapabilityId]) -> Result<(), AppError> {
         self.write_grants(id, grants, false)
     }
 
-    /// 记录用户已确认授权，并一次性写入授权列表（同意流程专用）。
+    /// 记录用户已确认授权，并一次性写入授权列表（首次登记 / 恢复内置插件用）。
     pub fn record_consent(&self, id: &str, grants: &[CapabilityId]) -> Result<(), AppError> {
         self.write_grants(id, grants, true)
     }
 
-    /// 只做撤销：写入的授权必须是「已同意集合」的子集。
-    ///
-    /// 新增授权必须先经同意流程（[`PluginRegistry::record_consent`]），避免绕过授权界面提权。
+    /// 写入授权；`consent` 为真时同时把 `consented` 置 1。
     fn write_grants(
         &self,
         id: &str,
@@ -622,19 +644,6 @@ impl PluginRegistry {
     ) -> Result<(), AppError> {
         let manifest = self.manifest_of(id)?;
         let accepted = self.validate_grants(id, &manifest, grants)?;
-        if !consent {
-            let plugin = self.get(id)?;
-            if !plugin.consented {
-                return Err(AppError::ApprovalRequired(format!(
-                    "插件 {id} 尚未确认授权，不能修改授权"
-                )));
-            }
-            if let Some(extra) = accepted.iter().find(|grant| !plugin.grants.contains(grant)) {
-                return Err(AppError::ApprovalRequired(format!(
-                    "插件 {id} 的能力 {extra} 尚未获得同意，新增授权需重新确认"
-                )));
-            }
-        }
         let sql = if consent {
             "UPDATE plugins SET consented = 1, grants = ?2 WHERE id = ?1"
         } else {
@@ -644,26 +653,6 @@ impl PluginRegistry {
         let changed = conn
             .execute(sql, params![id, encode_grants(&accepted)])
             .map_err(|error| AppError::Storage(format!("写入插件授权失败：{error}")))?;
-        if changed == 0 {
-            return Err(AppError::NotFound(format!("插件 {id} 不存在")));
-        }
-        Ok(())
-    }
-
-    /// 清空授权确认并把插件置为禁用（手动「重新确认权限」的前半段，票 15）。
-    ///
-    /// 与 [`PluginRegistry::set_grants`] 不同，这里允许把 `consented` 归零：用户明确要求
-    /// 重新走一次同意流程，现状（副本 / 存储）保留，下一次启用必须重新确认能力。
-    /// 单条 UPDATE 原子完成，避免出现「已清授权但仍 enabled」的中间态。
-    pub fn reset_consent(&self, id: &str) -> Result<(), AppError> {
-        self.get(id)?;
-        let conn = self.connection()?;
-        let changed = conn
-            .execute(
-                "UPDATE plugins SET consented = 0, grants = '[]', status = ?2 WHERE id = ?1",
-                params![id, PluginStatus::Disabled.as_str()],
-            )
-            .map_err(|error| AppError::Storage(format!("重置插件授权失败：{error}")))?;
         if changed == 0 {
             return Err(AppError::NotFound(format!("插件 {id} 不存在")));
         }
@@ -882,8 +871,8 @@ mod tests {
         assert_eq!(plugin.name, "演示插件");
         assert_eq!(plugin.version.to_string(), "1.0.0");
         assert_eq!(plugin.status, PluginStatus::Disabled);
-        assert!(!plugin.consented);
-        assert!(plugin.grants.is_empty());
+        assert!(plugin.consented, "导入即视为已知情，不再走授权向导");
+        assert!(plugin.grants.is_empty(), "能力默认全关");
         assert_eq!(plugin.panel_entry.as_deref(), Some("panel/index.html"));
         assert!(plugin.install_dir.join("panel/index.html").exists());
         assert!(fixture.source.join("panel/index.html").exists(), "源目录不得被改动");
@@ -940,8 +929,8 @@ mod tests {
 
         assert_eq!(plugin.version.to_string(), "2.0.0");
         assert_eq!(plugin.status, PluginStatus::Disabled);
-        assert!(!plugin.consented);
-        assert!(plugin.grants.is_empty());
+        assert!(plugin.consented, "重导入仍视为已知情");
+        assert!(plugin.grants.is_empty(), "版本变更后授权清空");
         assert_eq!(
             fs::read_to_string(plugin.install_dir.join("panel/index.html")).unwrap(),
             "2.0.0"
@@ -979,17 +968,18 @@ mod tests {
     }
 
     #[test]
-    fn enabling_without_consent_is_rejected() {
+    fn enabling_after_import_needs_no_extra_consent() {
+        // 2026-12-08 决策：导入即视为已知情，启用不再经过二次确认；能力本身是
+        // 默认全关的，用户按需在「权限」表里开启。
         let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
-        let error = registry
-            .set_status("dev.example.demo", PluginStatus::Enabled)
-            .expect_err("consent gate must hold");
+        registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
 
-        assert!(matches!(error, AppError::ApprovalRequired(_)), "{error}");
-        assert_eq!(registry.get("dev.example.demo").unwrap().status, PluginStatus::Disabled);
+        let plugin = registry.get("dev.example.demo").unwrap();
+        assert_eq!(plugin.status, PluginStatus::Enabled);
+        assert!(plugin.grants.is_empty(), "启用不等于授权能力");
     }
 
     #[test]
@@ -1004,7 +994,7 @@ mod tests {
 
         assert!(matches!(error, AppError::Security(_)), "{error}");
         let plugin = registry.get("dev.example.demo").unwrap();
-        assert!(!plugin.consented);
+        assert!(plugin.consented, "导入时已确认，失败的授权写入不回退该标记");
         assert!(plugin.grants.is_empty());
     }
 
@@ -1101,31 +1091,21 @@ mod tests {
     }
 
     #[test]
-    fn expanding_grant_without_consent_is_rejected() {
+    fn expanding_grants_needs_no_second_confirmation() {
+        // 2026-12-08 决策：废除「新增授权必须重新确认」的二次确认对话框。
+        // 用户在「权限」表里勾选即写入，插件能立刻用到该能力。
         let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
-        registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
 
-        let error = registry
+        registry
             .set_grants("dev.example.demo", &[CapabilityId::PanelUi, CapabilityId::Storage])
-            .expect_err("新增授权必须重新同意");
+            .unwrap();
 
-        assert!(matches!(error, AppError::ApprovalRequired(_)), "{error}");
-        assert_eq!(registry.get("dev.example.demo").unwrap().grants, vec![CapabilityId::PanelUi]);
-    }
-
-    #[test]
-    fn editing_grants_before_consent_is_rejected() {
-        let fixture = make_fixture("1.0.0", "");
-        let registry = fixture.open();
-        registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
-
-        let error = registry
-            .set_grants("dev.example.demo", &[CapabilityId::PanelUi])
-            .expect_err("未同意前不能写授权");
-
-        assert!(matches!(error, AppError::ApprovalRequired(_)), "{error}");
+        assert_eq!(
+            registry.get("dev.example.demo").unwrap().grants,
+            vec![CapabilityId::PanelUi, CapabilityId::Storage]
+        );
     }
 
     #[test]
@@ -1406,8 +1386,8 @@ mod tests {
         assert!(fixture.source.join("panel/index.html").exists(), "源目录不得被改动");
     }
 
-    /// 内置插件版本升级：走普通升级路径（重置为待同意）后必须重新置回
-    /// `builtin + 已同意 + enabled`，否则升级过的内置插件会变成「停用的普通插件」。
+    /// 内置插件版本升级：走普通升级路径（授权集合被重置）后必须重新置回
+    /// `builtin + 已确认 + 声明能力的全部授权`，否则升级过的内置插件会变成「停用的普通插件」。
     #[test]
     fn ensure_builtin_upgrades_and_restores_the_builtin_state() {
         let fixture = make_fixture("1.0.0", "");
@@ -1420,6 +1400,9 @@ mod tests {
         assert_eq!(plugin.version.to_string(), "2.0.0");
         assert!(plugin.builtin);
         assert!(plugin.consented);
+        // 版本升级会把授权集合重置后再写回全部声明能力（无用户确认环节）：
+        // 这条断言让上面 doc 的「声明能力的全部授权」可证伪。
+        assert_eq!(plugin.grants, plugin.capabilities, "升级后应恢复全部声明能力的授权");
         assert_eq!(plugin.status, PluginStatus::Enabled);
         assert_eq!(
             fs::read_to_string(plugin.install_dir.join("panel/index.html")).unwrap(),
@@ -1457,7 +1440,7 @@ mod tests {
 
         assert_eq!(plugin.version.to_string(), "2.0.0");
         assert!(plugin.builtin);
-        assert!(plugin.consented, "版本变化仍要重新同意");
+        assert!(plugin.consented, "内置插件的版本刷新沿用出厂「已确认」语义");
         assert_eq!(plugin.status, PluginStatus::Stopped, "升级不得把 stopped 变成 enabled");
     }
 
@@ -1506,7 +1489,8 @@ mod tests {
         let plugin = registry.install_from_dir(&upgraded.source, INSTALLED_AT).unwrap();
 
         assert!(plugin.builtin, "普通重导入不得重置内置标记");
-        assert!(!plugin.consented, "升级仍按普通路径回到待同意");
+        assert!(plugin.consented, "普通导入即视为已知情");
+        assert!(plugin.grants.is_empty(), "能力默认全关");
         assert_eq!(plugin.status, PluginStatus::Disabled);
     }
 
@@ -1539,22 +1523,23 @@ mod tests {
 
         assert_eq!(plugin.version.to_string(), "2.0.0");
         assert!(!plugin.builtin, "用户自装插件不得被启动期登记接管为内置");
-        assert!(!plugin.consented, "普通行仍要走自己的同意流程");
+        assert!(plugin.consented, "普通导入即视为已知情");
+        assert!(plugin.grants.is_empty(), "能力默认全关");
         assert_eq!(plugin.status, PluginStatus::Disabled);
     }
 
     #[test]
-    fn stopping_requires_consent_too() {
+    fn stopping_after_import_needs_no_extra_consent() {
+        // 导入即视为已知情（2026-12-08 决策），stopped 同样不再被同意门拦住。
         let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
 
-        let error = registry
-            .set_status("dev.example.demo", PluginStatus::Stopped)
-            .expect_err("stopped 仍会挂载面板沙箱，未同意时必须拒绝");
+        registry.set_status("dev.example.demo", PluginStatus::Stopped).unwrap();
 
-        assert!(matches!(error, AppError::ApprovalRequired(_)), "{error}");
-        assert_eq!(registry.get("dev.example.demo").unwrap().status, PluginStatus::Disabled);
+        let plugin = registry.get("dev.example.demo").unwrap();
+        assert_eq!(plugin.status, PluginStatus::Stopped);
+        assert!(plugin.grants.is_empty(), "停止不会自动授权任何能力");
     }
 
     #[test]
@@ -1674,69 +1659,26 @@ mod tests {
         assert_eq!(registry.get("dev.example.demo").unwrap().status, PluginStatus::Disabled);
     }
 
-    /// 手动「重新确认权限」：清空授权与同意标记、把插件置为禁用，副本与存储保留（票 15）。
-    #[test]
-    fn reset_consent_clears_grants_and_disables_but_keeps_copy() {
-        let fixture = make_fixture("1.0.0", "");
-        let registry = fixture.open();
-        let installed = registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
-        registry
-            .record_consent("dev.example.demo", &[CapabilityId::PanelUi, CapabilityId::Storage])
-            .unwrap();
-        registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
-        registry.storage_set("dev.example.demo", "k", "v", INSTALLED_AT).unwrap();
-
-        registry.reset_consent("dev.example.demo").unwrap();
-
-        let reset = registry.get("dev.example.demo").unwrap();
-        assert_eq!(reset.status, PluginStatus::Disabled, "重新确认后必须回到禁用");
-        assert!(!reset.consented, "重新确认必须清空同意标记");
-        assert!(reset.grants.is_empty(), "重新确认必须清空授权");
-        assert!(installed.install_dir.exists(), "重新确认不得删除宿主副本");
-        let denied =
-            registry.storage_get("dev.example.demo", "k").expect_err("授权已清空后不能再读存储");
-        assert!(matches!(denied, AppError::ApprovalRequired(_)), "{denied}");
-
-        // 同意门重新生效：不确认就不能启用。
-        let error = registry
-            .set_status("dev.example.demo", PluginStatus::Enabled)
-            .expect_err("重新确认后未同意不能启用");
-        assert!(matches!(error, AppError::ApprovalRequired(_)), "{error}");
-        assert_eq!(registry.get("dev.example.demo").unwrap().status, PluginStatus::Disabled);
-    }
-
-    /// 未知插件重置授权被拒（不创建幽灵行）。
-    #[test]
-    fn reset_consent_rejects_unknown_plugin() {
-        let fixture = make_fixture("1.0.0", "");
-        let registry = fixture.open();
-
-        let error = registry.reset_consent("dev.example.demo").expect_err("未登记插件不能重置授权");
-        assert!(matches!(error, AppError::NotFound(_)), "{error}");
-        assert!(registry.list().unwrap().is_empty());
-    }
-
-    /// 版本变更后、重新同意前不能运行（新增契约：同意门在重导入后仍生效）。
+    /// 版本变更后重新导入：授权清空（默认全关）但仍可直接启用（无二次确认流程）。
     ///
-    /// 版本 / status / consented / grants 的落库断言已由
-    /// `version_change_disables_and_clears_grants` 覆盖，这里只锁“确认前被拦住”。
+    /// 2026-12-08 产品决策后，`install_from_dir` 落成「已确认 + 零授权」；版本升级
+    /// 同样如此，用户不需要再走一次授权向导，启用后自行在「权限」表里开启。
     #[test]
-    fn version_change_re_blocks_enabling_until_consent() {
+    fn version_change_resets_grants_but_allows_enabling() {
         let fixture = make_fixture("1.0.0", "");
         let registry = fixture.open();
         registry.install_from_dir(&fixture.source, INSTALLED_AT).unwrap();
-        registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
+        registry.set_grants("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
         registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
 
         let upgraded = make_fixture("2.0.0", "");
-        registry.install_from_dir(&upgraded.source, INSTALLED_AT).unwrap();
+        let reinstalled = registry.install_from_dir(&upgraded.source, INSTALLED_AT).unwrap();
 
-        let error = registry
-            .set_status("dev.example.demo", PluginStatus::Enabled)
-            .expect_err("确认前不能运行");
-        assert!(matches!(error, AppError::ApprovalRequired(_)), "{error}");
-        // 重新确认后才可运行。
-        registry.record_consent("dev.example.demo", &[CapabilityId::PanelUi]).unwrap();
+        assert_eq!(reinstalled.version, semver::Version::parse("2.0.0").unwrap());
+        assert!(reinstalled.consented, "导入即视为已知情");
+        assert!(reinstalled.grants.is_empty(), "版本变更后授权清空（默认全关）");
+
+        // 无二次确认：直接可启用。
         registry.set_status("dev.example.demo", PluginStatus::Enabled).unwrap();
         assert_eq!(registry.get("dev.example.demo").unwrap().status, PluginStatus::Enabled);
     }

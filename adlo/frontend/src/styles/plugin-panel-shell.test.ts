@@ -18,11 +18,13 @@ const filesNavigatorCss = readFileSync(
  *   grid（56/220/1fr）——拖拽线写的是导航列 inline width，grid 轨道会吃掉它；
  * - 折叠导航列时 `PluginsPanel` 整段不渲染 `.adl-tool-navigator`，故不存在对应的
  *   折叠态 CSS（该断言在 `PluginsPanel.test.tsx` 的 DOM 用例里）；
- * - 导航内容区可滚动，长列表不撑破 `overflow:hidden` 的侧栏；
+ * - 导航内容区**自己不滚动**（`overflow: hidden`）：滚动交给内层
+ *   `CustomScrollArea`，外层只负责撑满高度并给出 flex 列上下文；
  * - 工具栏第一行与其它面板同高（40px）。
  *
- * 这些是「删掉就出错」的约束：去掉 `display:flex` 后两区不再并排、去掉
- * `overflow-y:auto` 后长列表被裁切、去掉 40px 后工具栏高度与其它面板不一致。
+ * 这些是「删掉就出错」的约束：去掉 `display:flex` 后两区不再并排、
+ * 内容区去掉 `display:flex; flex-direction:column` 后内层滚动容器高度退化为 auto
+ * （列表模式滚不动、只被裁切）、去掉 40px 后工具栏高度与其它面板不一致。
  */
 describe('plugin panel shell contract', () => {
   it('lays out the surface as a flex row whose navigator width is driven by the shared width variable', () => {
@@ -40,12 +42,28 @@ describe('plugin panel shell contract', () => {
     // 该行为的断言在 PluginsPanel.test.tsx（DOM 用例），不在这里锁一条死规则。
   });
 
-  it('scrolls navigator content instead of clipping it', () => {
+  it('gives the navigator content a flex column so the inner scroll area can size itself', () => {
+    // 滚动交给内层 CustomScrollArea（外层**不得**自己 `overflow-y: auto`）：
+    // 外层必须是 flex 列容器，`.adl-multitree` 的 `flex: 1; min-height: 0`
+    // 才有确定高度；否则列表模式的高度退化为 auto、内层滚不动，只被裁掉。
     const content = ruleBody(
       filesPanelCss,
       '.adl-tool-surface--plugins > .adl-tool-navigator > .adl-tool-navigator__content',
     );
-    expect(content).toContain('overflow-y: auto');
+    expect(content).toContain('display: flex');
+    expect(content).toContain('flex-direction: column');
+    // 外层自己不再滚动，避免出现第二条滚动条。
+    expect(content).toContain('overflow: hidden');
+    expect(content).not.toContain('overflow-y: auto');
+  });
+
+  it('overrides the shared empty-hint spacing with a more specific selector', () => {
+    // 空态提示复用了共享的 `.adl-empty-hint`，而共享规则在本文件之后加载；
+    // 单类选择器会被「同特异性 + 更晚加载」覆盖（实测 padding 变成 16px）。
+    // 因此本面板的规则必须是两段选择器，与加载顺序无关。
+    const hint = ruleBody(filesPanelCss, '.adl-empty-hint.adl-plugin-tree__empty-hint');
+    expect(hint).toContain('margin: 0 0 var(--space-2)');
+    expect(hint).toContain('padding: 0 var(--space-3)');
   });
 
   it('keeps the first-row toolbar on the shared 40px baseline', () => {

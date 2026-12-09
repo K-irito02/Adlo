@@ -9,14 +9,30 @@ interface PluginSandboxProps {
   url: string;
 }
 
+/** 面板未报高度前的兜底高度（px）：足够显示「语言对 + 模型」两块而不留大片空白。 */
+const DEFAULT_HEIGHT = 240;
+/** 面板可用高度上限（px）：超过后由档案页滚动，避免一个面板把整页撑到不可用。 */
+const MAX_HEIGHT = 900;
+/** 宿主报告的尺寸变化消息（面板自适应高度协议）。 */
+const PANEL_RESIZE_KIND = 'adl-panel-resize';
+
 /**
  * 插件面板沙箱：`sandbox="allow-scripts"`（不带 `allow-same-origin`）→ opaque origin，
  * 插件拿不到宿主 Cookie / localStorage / 全局对象。所有能力调用只经受控消息总线。
+ *
+ * 高度：面板经 `adl-panel-resize` 上报内容高度，宿主按它撑开 iframe，让插件内容
+ * 与档案页其余区块在同一层滚动。此前固定 320px 会形成内层滚动条（及其主题差异）。
  *
  * 组件卸载即销毁 iframe；父组件只在「插件 tab 激活 + 选中已启用插件」时挂载它。
  */
 export function PluginSandbox({ plugin, url }: PluginSandboxProps) {
   const frameRef = React.useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = React.useState(DEFAULT_HEIGHT);
+
+  // 语种或主题变化会重建 URL：高度重新量一次，避免上一份内容的高度残留。
+  React.useEffect(() => {
+    setHeight(DEFAULT_HEIGHT);
+  }, [url]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -27,6 +43,15 @@ export function PluginSandbox({ plugin, url }: PluginSandboxProps) {
       }
       // sandbox 不带 allow-same-origin 时，插件文档的 origin 序列化为 "null"。
       if (event.origin !== 'null') {
+        return;
+      }
+      const payload = event.data as { kind?: unknown; height?: unknown } | null;
+      if (payload?.kind === PANEL_RESIZE_KIND) {
+        const next = Number(payload.height);
+        // 非法值忽略：面板可能报 0（首帧未布局）或字符串，不能因此塌成 0 高。
+        if (Number.isFinite(next) && next > 0) {
+          setHeight(Math.min(Math.ceil(next), MAX_HEIGHT));
+        }
         return;
       }
       const context = { pluginId: plugin.id, version: plugin.version, grants: plugin.grants };
@@ -72,9 +97,9 @@ export function PluginSandbox({ plugin, url }: PluginSandboxProps) {
       referrerPolicy="no-referrer"
       style={{
         width: '100%',
-        height: 320,
+        height,
         border: 0,
-        borderTop: '1px solid var(--adl-border-subtle, rgba(127, 127, 127, 0.24))',
+        display: 'block',
         background: 'transparent',
       }}
     />

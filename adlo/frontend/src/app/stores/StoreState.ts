@@ -396,9 +396,7 @@ interface PluginActions {
     id: string,
     status: PluginSummary['status'],
   ) => Promise<PluginIpcResult<PluginSummary>>;
-  recordPluginConsent: (id: string, grants: string[]) => Promise<PluginIpcResult<PluginSummary>>;
   setPluginGrants: (id: string, grants: string[]) => Promise<PluginIpcResult<PluginSummary>>;
-  reconsentPlugin: (id: string) => Promise<PluginIpcResult<PluginSummary>>;
   clearPluginData: (id: string) => Promise<PluginIpcResult<number>>;
   uninstallPlugin: (id: string) => Promise<PluginIpcResult<void>>;
   togglePluginCategoryExpanded: (categoryId: string) => void;
@@ -424,6 +422,13 @@ interface PluginActions {
   pruneTabActivation: (tabId: string) => void;
   /** 拉取内置插件目录（含已卸载的墓碑）。 */
   refreshBuiltinPlugins: () => Promise<void>;
+  /**
+   * 并发拉取「插件登记表 + 内置目录」，合并成一次写入。
+   *
+   * 卸载 / 恢复会同时改动这两份数据；分两次 set 会在两次渲染之间露出中间态
+   * （空树或同名两行），表现为左侧树闪烁。
+   */
+  refreshPluginLists: () => Promise<void>;
   /** 恢复被卸载的内置插件并刷新列表。 */
   restorePlugin: (id: string) => Promise<PluginIpcResult<PluginSummary>>;
 }

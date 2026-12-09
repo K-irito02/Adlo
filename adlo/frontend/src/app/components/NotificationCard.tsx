@@ -1,5 +1,5 @@
 import { useTCopy } from '@i18n/useTCopy';
-import { IconAlertTriangle, IconClose } from '@icons';
+import { IconAlertCircle, IconClose } from '@icons';
 import { formatRelativeTime } from '@utils/relativeTime';
 import { CopyButton } from './CopyButton';
 import type { NotificationData } from '@stores/slices/notificationSlice';
@@ -26,7 +26,7 @@ export function NotificationCard({
   return (
     <div className="adl-notif-card" role="alert">
       <div className="adl-notif-card__header">
-        <IconAlertTriangle className="adl-notif-card__icon" size={16} />
+        <IconAlertCircle className="adl-notif-card__icon" size={16} />
         <span className="adl-notif-card__title">{displayTitle}</span>
         <button
           type="button"

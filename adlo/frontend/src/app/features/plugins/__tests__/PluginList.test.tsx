@@ -29,6 +29,7 @@ const labels = {
   statusEnabled: '启用',
   statusStopped: '停止',
   statusDisabled: '禁用',
+  statusRemoved: '已卸载（内置插件）',
   moreActions: '更多操作',
   listLabel: '插件列表',
   consentGranted: '已授权',

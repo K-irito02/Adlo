@@ -407,17 +407,19 @@
   min-width: 0;
 }
 
-/* 导航区内容可滚动：长列表不撑破 overflow:hidden 的侧栏。 */
+/* 导航区内容不再自己滚动：三种模式的滚动都交给 `CustomScrollArea`（3px 细条，
+ * 与文件树同一根），外层只负责撑满高度并按模式切换。搜索模式原本就是内层滚动；
+ * 目录 / 列表模式现在同源，切模式时滚动条观感一致（用户反馈）。
+ *
+ * 必须是 flex 列容器：内层 `.adl-multitree` 靠 `flex: 1; min-height: 0` 取得确定高度，
+ * 才能让 `.adl-multitree-scroll { height: 100% }` 成立并算出可滚动区。若这里只是块级
+ * （无 `display: flex`），列表模式下 `.adl-multitree` 高度为 auto，内层滚动永不出现，
+ * 超出一屏的行会被 `overflow: hidden` 直接裁掉（用户可见「列表滚不动」）。 */
 .adl-tool-surface--plugins > .adl-tool-navigator > .adl-tool-navigator__content {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-}
-
-/* 搜索模式：内层容器自身滚动结果列表，外层不再滚动（否则筛选区会随长列表滚走）。 */
-.adl-tool-surface--plugins
-  > .adl-tool-navigator
-  > .adl-tool-navigator__content[data-mode='search'] {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
@@ -525,11 +527,18 @@
   background: var(--success);
 }
 
+/* 停止 = 暂时挂起（仍可挂载），用警告色。 */
 .adl-plugin-tree__status.is-warn {
   background: var(--warning);
 }
 
+/* 禁用 = 用户主动关掉，用危险色：与「已卸载」的灰色区分（2026-12-08 语义调整）。 */
 .adl-plugin-tree__status.is-off {
+  background: var(--danger);
+}
+
+/* 已卸载的内置插件（墓碑）：中性灰，表示「不在了但可恢复」。 */
+.adl-plugin-tree__status.is-removed {
   background: var(--text-muted);
 }
 
@@ -573,9 +582,11 @@
 }
 
 /* 插件行悬停：状态点淡出，「更多操作」在同一槽位出现。
- * 用行本身的类做锚（层级保持 3 段以内），只作用于插件行。 */
-.adl-plugin-tree__node--plugin:hover .adl-plugin-tree__status,
-.adl-plugin-tree__node--plugin:has(:focus-visible) .adl-plugin-tree__status {
+ * 用行本身的类做锚（层级保持 3 段以内），只作用于插件行。
+ * 墓碑（`is-removed`）例外：它没有「更多操作」可以顶替，灰点淡出后行末会空一片，
+ * 反而看不出「已卸载」这个状态，所以保持常驻。 */
+.adl-plugin-tree__node--plugin:hover .adl-plugin-tree__status:not(.is-removed),
+.adl-plugin-tree__node--plugin:has(:focus-visible) .adl-plugin-tree__status:not(.is-removed) {
   opacity: 0;
 }
 
@@ -697,6 +708,12 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   color: var(--text-secondary);
 }
 
+/* 墓碑行的 Logo 与状态点同调：整体压到中性灰，避免「已卸载」行还留着彩色图标。 */
+.adl-plugin-flat .adl-plugin-list__logo--removed {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
 /* 插件自带 logo：等比缩放并裁成方块；加载失败时组件回落到按 id 派生的兜底图标。 */
 .adl-plugin-logo__img {
   width: 14px;
@@ -745,7 +762,7 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   transition: opacity var(--duration-150) var(--ease-default);
 }
 
-/* 状态点色调（沿用 success / warning / muted 三档 token）。 */
+/* 状态点色调：与树侧同源（success / warning / danger / muted 四档）。 */
 .adl-plugin-list__status.is-ok {
   background: var(--success);
 }
@@ -754,14 +771,20 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   background: var(--warning);
 }
 
+/* 禁用 = 危险色；与「已卸载」的灰色区分（2026-12-08 语义调整）。 */
 .adl-plugin-list__status.is-off {
+  background: var(--danger);
+}
+
+.adl-plugin-list__status.is-removed {
   background: var(--text-muted);
 }
 
 /* 悬停 / 键盘可见焦点时：状态点淡出，「更多操作」在同一槽位出现。
- * 与树模式同源，不用 `:focus-within`（点击后焦点滞留会让按钮挂住不退）。 */
-.adl-plugin-flat__row:hover .adl-plugin-list__status,
-.adl-plugin-flat__row:has(:focus-visible) .adl-plugin-list__status {
+ * 与树模式同源，不用 `:focus-within`（点击后焦点滞留会让按钮挂住不退）。
+ * 墓碑（`is-removed`）例外：它没有「更多操作」顶替，灰点必须常驻。 */
+.adl-plugin-flat__row:hover .adl-plugin-list__status:not(.is-removed),
+.adl-plugin-flat__row:has(:focus-visible) .adl-plugin-list__status:not(.is-removed) {
   opacity: 0;
 }
 
@@ -842,11 +865,11 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
 /* 搜索框的排版由共享规则 `.adl-tool-search--navigator`（files-navigator.css）承担；
  * 它已移入 `.adl-tool-navigator__context--search`，不再是本容器的直系子节点。 */
 
-/* 插件列表与搜索结果列表同一套滚动契约：列表自身滚动，筛选区常驻。 */
-.adl-plugin-search .adl-plugin-flat {
+/* 结果列表与目录树共用同一根自定义滚动条（`CustomScrollArea`）：
+ * 容器只需要撑满剩余高度，滚动由内层 `.adl-multitree-scroll` 承担。 */
+.adl-plugin-search .adl-multitree {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
 }
 
 /* 结果为空时的占位（复用空态样式）。 */
@@ -1045,19 +1068,23 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   padding: var(--space-2) var(--space-3);
 }
 
-/* 插件自己的界面：给足空间，同时不被下方信息无限挤压。
- * 不描边框：区块标题已经标出范围，再加一圈描边会与页面其它部分割裂。 */
+/* 插件自己的界面：承载区是「裸」的 —— 不描边框、不铺独立底色、不加分隔线，
+ * 内容左缘与区块标题同一条竖线（用户反馈：此前 iframe 自带 24px 内距，内容整体偏右）。
+ * 高度由面板自己上报（`adl-panel-resize`），因此承载区不设最小高度：
+ * 设了会在 iframe 下方留一条空白，看起来像多出一段边距。 */
 .adl-plugin-archive__surface {
-  min-height: 260px;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
-  overflow: hidden;
+  background: transparent;
+  overflow: visible;
 }
 
+/* iframe 高度由 React 内联样式给出（面板上报值），这里不再 flex 拉伸：
+ * 拉伸会让 iframe 比内容更高，底部留白并被算进「可滚动高度」。 */
 .adl-plugin-archive__surface > iframe {
-  flex: 1 1 auto;
-  min-height: 0;
+  display: block;
+  width: 100%;
+  border: 0;
 }
 
 /* 无插件界面时的占位：图标 + 一句原因，居中不喧哗。 */
@@ -1120,15 +1147,11 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   color: var(--text-primary);
 }
 
-/* 权限表：三列（能力 / 可用性 / 开关）。
+/* 权限表基类（默认三列，UI 实际由 `.adl-plugin-archive__table--caps` 覆盖成四列：
+ * 能力 / 作用说明 / 可用性 / 开关）。
  *
- * 关键在**列宽共享**：每行若是独立 grid，列宽按各自内容算，第二列起点就会
- * 逐行漂移（用户反馈「本环境可用没对齐」）。列定义放在容器上，行用 `subgrid`
- * 继承同一组列，三行的可用性提示因此落在同一条垂直线上。
- *
- * 两侧等宽（1fr / auto / 1fr）而不是 `max-content` 起头：只让中间列在自己的
- * 空间里居中，仍然贴着能力名的右缘（用户反馈「还是太靠左」）；两侧等宽后
- * 中间列的中线就是整行的中线，「本环境可用」才真正落在行中央。 */
+ * 关键在**列宽共享**：每行若是独立 grid，列宽按各自内容算，列起点就会逐行漂移。
+ * 列定义放在容器上，行用 `subgrid` 继承同一组列，各列的垂直对齐因此一致。 */
 .adl-plugin-archive__table {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -1284,41 +1307,134 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   margin-left: auto;
 }
 
-/* ── 恢复入口等遗留块（内置插件被卸载后的墓碑） ── */
-.adl-plugin-detail__actions .adl-btn.is-active {
-  box-shadow: inset 0 0 0 1px var(--btn-primary-soft-border);
-  font-weight: var(--font-semibold);
+/* 空登记表提示：留在树内（不替换整棵树），因此需要自己与首段之间留白。
+ *
+ * 选择器必须两段（`.adl-empty-hint.adl-plugin-tree__empty-hint`）：它复用了共享的
+ * `.adl-empty-hint`（`tree-shared.css`，带 16px 上下内距）。加载顺序是
+ * `files-panel.css`（`@import` 本文件）先、`files-navigator.css`（`@import` 共享树样式）
+ * 后，共享规则因此**晚于**本文件生效；单类选择器特异性相同、谁能生效只取决于加载顺序，
+ * 本文件的留白会被覆盖掉（`getComputedStyle` 实测 `padding: 16px 8px`）。
+ * 提高一段特异性与加载顺序无关。 */
+.adl-empty-hint.adl-plugin-tree__empty-hint {
+  margin: 0 0 var(--space-2);
+  padding: 0 var(--space-3);
+  text-align: left;
 }
 
-/* ── 详情区开关行 / 恢复行：文案或插件名在左，控件在右 ── */
-.adl-plugin-detail__toggle {
+/* 已卸载内置插件的主区：只有一个居中的轻量「恢复」按钮（非实心、偏直角、带边框）。 */
+.adl-plugin-removed {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-1-5) 0;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-6);
+}
+
+.adl-plugin-removed__restore {
+  /* 高度约 25px（4px 上下内距 + 1px 边框 ×2 + 12px×1.25 行高）：原
+   * `space-2 / space-5` + 14px 字号把它撑到近 40px，单独放在空白主区里显得笨重（用户反馈）。
+   * 小号按钮的尺度与全项目次级按钮一致。 */
+  padding: var(--space-1) var(--space-4);
+  border: 1px solid var(--border-default);
+  /* 与全项目按钮同一个「偏直角」圆角。 */
+  border-radius: var(--btn-radius);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
   font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-150) var(--ease-default),
+    border-color var(--duration-150) var(--ease-default);
+}
+
+.adl-plugin-removed__restore:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.adl-plugin-removed__restore:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 var(--focus-ring-width) var(--focus-ring);
+}
+
+/* 权限表：四列（能力 / 作用说明 / 可用性 / 开关）。
+ * 说明列吃掉剩余宽度并单行省略，可用性列只在异常时有图标，因此很窄。 */
+.adl-plugin-archive__table--caps {
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto auto;
+}
+
+/* 说明单元格本身是 flex（与其它 cell 共用 `display: flex` 基类），
+ * `text-overflow` 只对块级 / inline 盒子生效，直接挂在这层会被**硬裁剪**——
+ * 用户反馈「没有省略号、是截断」。省略号必须落在真正承载文本的子元素上，
+ * 因此这里把单元格保持 flex、由 `--purpose` 内的 span 负责省略。 */
+.adl-plugin-archive__table-cell--purpose {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+}
+
+.adl-plugin-archive__table-cell--purpose > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 异常态图标：圆形描边样式，可悬停展开说明卡（HintCard），因此需要指针。 */
+.adl-plugin-archive__table-warning {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--warning);
+  cursor: help;
+}
+
+/* 能力警告说明卡（HintCard 内壳）：标题 + 正文 + 「能力标识 · 复制」一行。 */
+.adl-capability-warning {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  max-width: 320px;
+}
+
+.adl-capability-warning__title {
+  font-weight: var(--font-semibold);
   color: var(--text-primary);
 }
 
-.adl-plugin-detail__summary-title {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
-  color: var(--text-secondary);
+.adl-capability-warning__body {
+  line-height: var(--leading-relaxed);
+  color: var(--text-muted);
 }
 
-.adl-plugin-detail__chips {
+/* 能力标识 + 复制按钮同一行：标识吃掉剩余宽度（过长省略），复制固定在最右端。 */
+.adl-capability-warning__idrow {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-top: var(--space-1);
 }
 
-.adl-plugin-detail__chip {
-  padding: 1px 6px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-secondary);
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
+.adl-capability-warning__id {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.adl-capability-warning__copy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
 }

@@ -27,10 +27,14 @@ describe('plugin primary area keeps the plugin surface in front', () => {
     expect(archive).toContain('flex-direction: column');
   });
 
-  it('gives the plugin surface a real minimum height instead of a fixed 320px strip', () => {
+  it('lets the plugin surface size itself from the panel instead of a fixed strip', () => {
+    // 2026-12-08 用户反馈：固定高度（320px / 260px 最小高度）会形成内层滚动条，
+    // 且沙箱文档的滚动条与宿主不同源、不跟主题。现在高度由面板经
+    // `adl-panel-resize` 上报，承载区本身不兜底撑高，也不画边框。
     const surface = exactRuleBody(filesPanelCss, '.adl-plugin-archive__surface');
-    expect(surface).toContain('min-height: 260px');
     expect(surface).toContain('display: flex');
+    expect(surface).not.toContain('min-height');
+    expect(surface).not.toContain('overflow: hidden');
   });
 
   it('draws the ok status as a round dot using the success token', () => {
@@ -62,9 +66,10 @@ describe('plugin primary area keeps the plugin surface in front', () => {
     expect(heading).toContain('font-size: var(--text-xl)');
   });
 
-  it('aligns the capability availability column instead of trailing the id', () => {
-    // 权限表用 subgrid 共享列宽：每行独立 grid 会让第二列起点逐行漂移。
-    // 两侧等宽（1fr / auto / 1fr）让中间列的中线就是整行中线。
+  it('shares one column grid across capability rows via subgrid', () => {
+    // 基类是三列（能力 / 可用性 / 开关），UI 再由 `--caps` 覆盖成四列
+    // （能力 / 作用说明 / 可用性 / 开关）。两种形态都靠 subgrid 共享列宽：
+    // 每行独立 grid 会让列起点逐行漂移。
     const table = exactRuleBody(filesPanelCss, '.adl-plugin-archive__table');
     expect(table).toContain('display: grid');
     expect(table).toContain('grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)');

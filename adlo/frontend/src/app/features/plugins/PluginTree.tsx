@@ -24,6 +24,8 @@ export interface PluginTreeProps {
   categoryOrder: Record<string, string[]>;
   /** 分类 id → 是否展开（缺省展开）。 */
   expanded: Record<string, boolean>;
+  /** 已卸载的内置插件（墓碑）：固定挂在默认分类下，状态点灰、不可拖拽。 */
+  removedBuiltins: { id: string; name: string; version: string }[];
   selectedPluginId: string | null;
   selectedCategoryId: string | null;
   onSelectPlugin: (pluginId: string) => void;
@@ -41,9 +43,13 @@ export interface PluginTreeProps {
     statusEnabled: string;
     statusStopped: string;
     statusDisabled: string;
+    /** 已卸载的内置插件（墓碑）状态点文案。 */
+    statusRemoved: string;
     expand: string;
     collapse: string;
   };
+  /** 展开后的空分类里显示的一句提示（追加在分类内部，而不是树顶部）。 */
+  emptyHint?: string;
 }
 
 const STATUS_CLASS: Record<PluginSummary['status'], string> = {
@@ -80,6 +86,8 @@ export function PluginTree({
   onOpenCategoryMenu,
   onOpenPluginMenu,
   labels,
+  removedBuiltins,
+  emptyHint,
 }: PluginTreeProps) {
   const sections = useMemo(
     () =>
@@ -89,8 +97,9 @@ export function PluginTree({
         categoryByPlugin,
         categoryOrder,
         defaultCategoryName: labels.defaultCategory,
+        removedBuiltins,
       }),
-    [categories, plugins, categoryByPlugin, categoryOrder, labels.defaultCategory],
+    [categories, plugins, categoryByPlugin, categoryOrder, labels.defaultCategory, removedBuiltins],
   );
 
   const pluginById = useMemo(
@@ -173,7 +182,24 @@ export function PluginTree({
           </span>
         );
       }
-      if (node.nodeType !== 'plugin' || !node.status) {
+      if (node.nodeType !== 'plugin') {
+        return undefined;
+      }
+      // 已卸载的内置插件：中性灰点 + 「已卸载」文案，且不提供「更多操作」
+      //（生命周期菜单对墓碑没有意义，恢复入口在主内容区）。
+      if (node.removed) {
+        return (
+          <span className="adl-plugin-tree__slot">
+            <span
+              className="adl-plugin-tree__status is-removed"
+              role="img"
+              title={labels.statusRemoved}
+              aria-label={labels.statusRemoved}
+            />
+          </span>
+        );
+      }
+      if (!node.status) {
         return undefined;
       }
       const statusLabel = statusLabelOf(node.status);
@@ -210,13 +236,41 @@ export function PluginTree({
         </span>
       );
     },
-    [labels.categoryMenu, labels.pluginMenu, onOpenCategoryMenu, onOpenPluginMenu, statusLabelOf],
+    [
+      labels.categoryMenu,
+      labels.pluginMenu,
+      labels.statusRemoved,
+      onOpenCategoryMenu,
+      onOpenPluginMenu,
+      statusLabelOf,
+    ],
   );
 
   const renderIconBefore = useCallback(
     (node: PluginTreeNode) => {
       if (node.nodeType !== 'plugin' || !node.pluginId) {
         return undefined;
+      }
+      // 墓碑不在登记表里，用内置目录那一行构造最小插件对象给 Logo 兜底图标用。
+      if (node.removed) {
+        const entry = removedBuiltins.find((item) => item.id === node.pluginId);
+        if (!entry) {
+          return undefined;
+        }
+        return (
+          <span className="adl-plugin-tree__logo">
+            <PluginLogo
+              plugin={
+                {
+                  id: entry.id,
+                  name: entry.name,
+                  version: entry.version,
+                  icon: null,
+                } as PluginSummary
+              }
+            />
+          </span>
+        );
       }
       const plugin = pluginById.get(node.pluginId);
       if (!plugin) {
@@ -228,7 +282,7 @@ export function PluginTree({
         </span>
       );
     },
-    [pluginById],
+    [pluginById, removedBuiltins],
   );
 
   const getNodeClassName = useCallback(
@@ -241,6 +295,9 @@ export function PluginTree({
 
   const getNodeTitle = useCallback(
     (node: PluginTreeNode) => {
+      if (node.removed) {
+        return `${node.name} v${node.version ?? ''} · ${labels.statusRemoved}`;
+      }
       if (node.nodeType === 'plugin' && node.pluginId) {
         const plugin = pluginById.get(node.pluginId);
         if (plugin) {
@@ -249,13 +306,18 @@ export function PluginTree({
       }
       return node.name;
     },
-    [pluginById, statusLabelOf],
+    [labels.statusRemoved, pluginById, statusLabelOf],
   );
 
   const handleNodeContextMenu = useCallback(
     (event: React.MouseEvent<HTMLDivElement>, node: PluginTreeNode) => {
       if (node.nodeType === 'category' && node.categoryId) {
         onOpenCategoryMenu(node.categoryId, { x: event.clientX, y: event.clientY });
+        return;
+      }
+      // 墓碑（已卸载的内置插件）没有任何生命周期操作：不弹菜单。它不在登记表里，
+      // 菜单项集合会是空的，弹出的就只是一张「残缺的空卡片」（用户反馈）。
+      if (node.removed) {
         return;
       }
       if (node.nodeType === 'plugin' && node.pluginId) {
@@ -267,10 +329,11 @@ export function PluginTree({
 
   /** 一段内节点的公共属性（拖拽语义）。 */
   const getNodeDataAttributes = useCallback((node: PluginTreeNode) => {
+    // 已卸载的内置插件不打拖拽锚点：它固定回默认分类，不该被拖进别的目录。
     if (node.nodeType === 'category' && node.categoryId) {
       return { 'data-plugin-dnd': `category:${node.categoryId}` };
     }
-    if (node.nodeType === 'plugin' && node.pluginId) {
+    if (node.nodeType === 'plugin' && node.pluginId && !node.removed) {
       return { 'data-plugin-dnd': `plugin:${node.pluginId}` };
     }
     return undefined;
@@ -395,28 +458,34 @@ export function PluginTree({
                   都命中「整个分类」，于是想插到某行前后时永远被解析成「放入该分类」。
                   树外空白仍靠「找不到目标行」走恢复顶层分支。 */}
               {renderSectionHeader(section)}
-              {isExpanded && section.nodes.length > 0 ? (
-                <div className="adl-multitree-entry__tree">
-                  <FileTree<PluginTreeNode>
-                    nodes={section.nodes}
-                    selectedFilePath={
-                      selectedPluginId ? `${PLUGIN_NODE_PREFIX}${selectedPluginId}` : undefined
-                    }
-                    expandedPaths={expandedPathsFor(section)}
-                    onToggle={handleToggleNode}
-                    onOpenFile={handleOpenFile}
-                    onActivateDirectory={handleActivateNestedCategory}
-                    renderMeta={renderMeta}
-                    renderCount={renderCount}
-                    renderIconBefore={renderIconBefore}
-                    getNodeClassName={getNodeClassName}
-                    getNodeTitle={getNodeTitle}
-                    getNodeDataAttributes={getNodeDataAttributes}
-                    onNodeContextMenu={handleNodeContextMenu}
-                    expandLabel={labels.expand}
-                    collapseLabel={labels.collapse}
-                  />
-                </div>
+              {isExpanded ? (
+                section.nodes.length > 0 ? (
+                  <div className="adl-multitree-entry__tree">
+                    <FileTree<PluginTreeNode>
+                      nodes={section.nodes}
+                      selectedFilePath={
+                        selectedPluginId ? `${PLUGIN_NODE_PREFIX}${selectedPluginId}` : undefined
+                      }
+                      expandedPaths={expandedPathsFor(section)}
+                      onToggle={handleToggleNode}
+                      onOpenFile={handleOpenFile}
+                      onActivateDirectory={handleActivateNestedCategory}
+                      renderMeta={renderMeta}
+                      renderCount={renderCount}
+                      renderIconBefore={renderIconBefore}
+                      getNodeClassName={getNodeClassName}
+                      getNodeTitle={getNodeTitle}
+                      getNodeDataAttributes={getNodeDataAttributes}
+                      onNodeContextMenu={handleNodeContextMenu}
+                      expandLabel={labels.expand}
+                      collapseLabel={labels.collapse}
+                    />
+                  </div>
+                ) : emptyHint ? (
+                  /* 空分类提示挂在**该分类内部**（折叠起来时一同隐藏）：
+                     放在树顶部会让用户误以为整个目录都是空的。 */
+                  <p className="adl-empty-hint adl-plugin-tree__empty-hint">{emptyHint}</p>
+                ) : null
               ) : null}
             </div>
           );

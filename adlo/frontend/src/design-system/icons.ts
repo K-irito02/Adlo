@@ -25,7 +25,6 @@ export type IconName =
   | 'info'
   | 'check'
   | 'close'
-  | 'alert-triangle'
   | 'alert-octagon'
   | 'alert-circle'
   | 'shield'
@@ -118,7 +117,7 @@ export type IconName =
   | 'at-sign'
   | 'quote';
 
-export type IconSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+export type IconSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
 const ICON_PATHS: Record<IconName, string> = {
   home: '<path d="M3 12 12 4l9 8" /><path d="M5 10v10h14V10" />',
@@ -133,8 +132,6 @@ const ICON_PATHS: Record<IconName, string> = {
   info: '<circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" />',
   check: '<path d="m5 12 5 5L20 7" />',
   close: '<path d="M6 6 18 18" /><path d="M18 6 6 18" />',
-  'alert-triangle':
-    '<path d="M10.3 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /><path d="M12 9v4" /><path d="M12 17h.01" />',
   'alert-octagon':
     '<polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2" /><path d="M12 8v4" /><path d="M12 16h.01" />',
   'alert-circle': '<circle cx="12" cy="12" r="10" /><path d="M12 8v4" /><path d="M12 16h.01" />',
@@ -289,7 +286,6 @@ const SIZE_CLASS: Record<IconSize, string> = {
   md: 'icon--md',
   lg: 'icon--lg',
   xl: 'icon--xl',
-  '2xl': 'icon--2xl',
 };
 
 export function renderIcon(name: IconName, options: RenderIconOptions = {}): RawHtml {
@@ -311,8 +307,4 @@ export function renderIcon(name: IconName, options: RenderIconOptions = {}): Raw
   return raw(
     `<svg class="${cssClasses}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${a11yAttrs}>${path}</svg>`,
   );
-}
-
-export function listIcons(): IconName[] {
-  return Object.keys(ICON_PATHS) as IconName[];
 }

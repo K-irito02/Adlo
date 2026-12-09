@@ -1,17 +1,18 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <style>
       /* ==========================================================================
          翻译插件面板
          --------------------------------------------------------------------------
-         运行在宿主的 opaque-origin 沙箱 iframe 里：读不到宿主的 CSS 变量，
-         所以主题由宿主经 URL 参数 `?theme=light|dark` 传入，这里自己定义一套
-         与宿主同源的语义变量（中性灰阶 + 主按钮对比色）。
+         运行在宿主的 opaque-origin 沙箱 iframe 里：读不到宿主的 CSS 变量与 i18n 字典，
+         所以主题与语言都由宿主经 URL 参数传入（`?theme=light|dark` / `?locale=zh-CN|en-US`），
+         这里自己定义一套与宿主同源的语义变量与文案表。
 
-         布局是「一张纵向设置页」：分组 → 组标题 → 说明 → 内容 → 提示。
-         提示文字在卡片外侧，与宿主插件面板的档案式分组保持一致。
+         布局：「单列档案」——与宿主插件档案页同一个左缘、同一个分组节奏。
+         高度：内容有多高就报多高（`adl-panel-resize`），由宿主的档案页负责滚动，
+         面板自己不出现内层滚动条。
          ========================================================================== */
       :root {
         --font-sans:
@@ -25,16 +26,12 @@
         --space-2: 8px;
         --space-3: 12px;
         --space-5: 20px;
-        --space-6: 24px;
       }
 
-      /* 暗色：`:root` 缺省即暗色（宿主未传 `?theme` 时落到这里），
-       * 与 `[data-theme='dark']` 同一套取值。数值是本面板自备的一套，
-       * 宿主 themes.css 改动不会自动同步过来。 */
+      /* 暗色：`:root` 缺省即暗色（宿主未传 `?theme` 时落到这里）。 */
       :root,
       :root[data-theme='dark'] {
         --bg: #141414;
-        --bg-secondary: #1a1a1a;
         --surface: #1a1a1a;
         --border: rgba(255, 255, 255, 0.09);
         --text-primary: #ededed;
@@ -44,13 +41,16 @@
         --btn-primary-bg: #e6e6e6;
         --btn-primary-fg: #141414;
         --btn-primary-bg-hover: #f5f5f5;
+        --scroll-thumb: rgba(255, 255, 255, 0.22);
+        --scroll-thumb-hover: rgba(255, 255, 255, 0.34);
+        /* 成功态语义色：面板跑在 opaque-origin 沙箱里读不到宿主 token，必须自带一份。 */
+        --success: #4ade80;
       }
 
       /* 亮色 */
       :root[data-theme='light'] {
         --bg: #f8f8f8;
-        --bg-secondary: #f2f2f2;
-        --surface: #fbfbfb;
+        --surface: #ffffff;
         --border: rgba(34, 34, 34, 0.1);
         --text-primary: #222222;
         --text-secondary: #4d4d4d;
@@ -59,6 +59,9 @@
         --btn-primary-bg: #2b2b28;
         --btn-primary-fg: #f7f5ef;
         --btn-primary-bg-hover: #3a3a35;
+        --scroll-thumb: rgba(34, 34, 34, 0.24);
+        --scroll-thumb-hover: rgba(34, 34, 34, 0.4);
+        --success: #16a34a;
       }
 
       * {
@@ -68,11 +71,25 @@
       html,
       body {
         margin: 0;
-        height: 100%;
       }
 
+      /* 由面板自己铺底色：iframe 文档的画布默认是白色，`background: transparent`
+       * 在深色宿主里会变成「白底 + 浅灰字」。`color-scheme` 同时让原生控件
+       * （select / scrollbar 等）跟随主题。html 与 body 都铺，避免内容不足一屏时
+       * 露出画布默认白。 */
+      html {
+        background: var(--bg);
+        color-scheme: dark;
+      }
+
+      :root[data-theme='light'],
+      :root[data-theme='light'] body {
+        color-scheme: light;
+      }
+
+      /* 面板不自带外框内距：左缘必须与宿主区块标题对齐（宿主档案页已给 24px）。 */
       body {
-        padding: var(--space-5) var(--space-6) var(--space-6);
+        padding: 0;
         font-family: var(--font-sans);
         font-size: 12px;
         line-height: 1.6;
@@ -81,7 +98,39 @@
         display: flex;
         flex-direction: column;
         gap: var(--space-5);
-        overflow-y: auto;
+        /* 不内层滚动：高度由宿主按上报值撑开（`adl-panel-resize`），
+         * 整张档案页一处滚动。这里用 visible 而不是 hidden，避免 1px 取整把底边裁掉。 */
+        overflow: visible;
+      }
+
+      /* 滚动条跟随主题（兜底：宿主未接管高度时仍可能出现）。 */
+      html,
+      body,
+      * {
+        scrollbar-color: var(--scroll-thumb) transparent;
+        scrollbar-width: thin;
+      }
+
+      ::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+      }
+
+      ::-webkit-scrollbar-thumb {
+        background: var(--scroll-thumb);
+        border-radius: 999px;
+        border: 2px solid transparent;
+        background-clip: padding-box;
+      }
+
+      ::-webkit-scrollbar-thumb:hover {
+        background: var(--scroll-thumb-hover);
+        background-clip: padding-box;
+        border: 2px solid transparent;
+      }
+
+      ::-webkit-scrollbar-track {
+        background: transparent;
       }
 
       /* ---------- 分组 ---------- */
@@ -111,40 +160,49 @@
         background: var(--surface);
       }
 
-      /* 行：左标签 / 右内容，两端对齐。 */
+      /* 单行：左侧状态文案，右侧体积 + 操作按钮，整行不换行。 */
       .row {
         display: flex;
         align-items: center;
-        justify-content: space-between;
         gap: var(--space-2);
-        min-height: 30px;
+        min-height: 26px;
       }
 
       .row__label {
-        flex: none;
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
         color: var(--text-secondary);
       }
 
-      .row__value {
+      .row__size {
+        flex: none;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      /* 语言对：只读事实，不是下拉框。 */
+      .pair {
         display: flex;
         align-items: center;
         gap: var(--space-2);
-        min-width: 0;
+        min-height: 26px;
       }
 
-      select {
-        font: inherit;
-        min-width: 160px;
-        padding: var(--space-1) var(--space-2);
+      .pair__lang {
+        font-size: 12px;
         color: var(--text-primary);
-        background: var(--bg-secondary);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-sm);
       }
 
-      select:focus-visible {
-        outline: none;
-        border-color: var(--text-primary);
+      .pair__lang--target {
+        font-weight: 600;
+      }
+
+      .pair__arrow {
+        color: var(--text-muted);
       }
 
       /* ---------- 按钮：与宿主 `.adl-btn` 同族的两种变体 ---------- */
@@ -154,6 +212,8 @@
         border-radius: var(--radius-sm);
         border: 1px solid transparent;
         cursor: pointer;
+        white-space: nowrap;
+        flex: none;
         transition:
           background-color 150ms ease,
           color 150ms ease;
@@ -183,10 +243,42 @@
         cursor: default;
       }
 
-      /* ---------- 文本 ---------- */
-      .status {
-        margin: 0;
-        color: var(--text-secondary);
+      /* 按钮内反馈：文案隐藏占位（按钮尺寸不变），图标在按钮内居中覆盖。
+       * 与宿主 `.adl-btn-loading` 同一套约定。 */
+      button.is-loading {
+        position: relative;
+      }
+
+      button.is-loading > #model-action-text {
+        visibility: hidden;
+      }
+
+      .action-icon {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+      }
+
+      .action-icon--success {
+        color: var(--success);
+      }
+
+      .spin {
+        width: 12px;
+        height: 12px;
+        border: 1.5px solid currentColor;
+        border-right-color: transparent;
+        border-radius: 50%;
+        animation: spin 720ms linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
       }
 
       /* 提示文字：始终在卡片外侧，比正文更弱。 */
@@ -194,25 +286,6 @@
         margin: 0;
         font-size: 11px;
         line-height: 1.6;
-        color: var(--text-muted);
-      }
-
-      .model-meta {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: var(--space-2);
-      }
-
-      .model-size {
-        font-family: var(--font-mono);
-        font-size: 11px;
-        color: var(--text-muted);
-      }
-
-      .model-progress {
-        min-height: 1em;
-        font-size: 11px;
         color: var(--text-muted);
       }
 
@@ -229,65 +302,99 @@
   </head>
   <body>
     <section class="group" aria-labelledby="lang-title">
-      <h2 id="lang-title" class="group__title">翻译语言</h2>
+      <h2 id="lang-title" class="group__title" data-i18n="langGroupTitle">翻译语言</h2>
       <div class="card">
-        <div class="row">
-          <label class="row__label" for="target-lang">翻译成</label>
-          <div class="row__value">
-            <select id="target-lang">
-              <option value="zh-Hans">简体中文</option>
-              <option value="zh-Hant">繁體中文</option>
-              <option value="en">English</option>
-              <option value="ja">日本語</option>
-              <option value="ko">한국어</option>
-              <option value="fr">Français</option>
-              <option value="de">Deutsch</option>
-              <option value="es">Español</option>
-              <option value="ru">Русский</option>
-              <option value="pt">Português</option>
-              <option value="it">Italiano</option>
-              <option value="ar">العربية</option>
-              <option value="hi">हिन्दी</option>
-              <option value="th">ไทย</option>
-              <option value="vi">Tiếng Việt</option>
-            </select>
-            <button id="save" type="button" class="primary">保存</button>
-          </div>
+        <div class="pair">
+          <span class="pair__lang" data-i18n="sourceLang">英语</span>
+          <span class="pair__arrow" aria-hidden="true">→</span>
+          <span class="pair__lang pair__lang--target" data-i18n="targetLang">简体中文</span>
         </div>
-        <p id="status" class="status" role="status" aria-live="polite"></p>
       </div>
-      <p class="hint">
-        选好语言后点「保存」。打开网页后点浏览器工具栏上的翻译图标即可翻译当前页面；改语言时先停用再启用一次。
+      <p class="hint" data-i18n="langHint">
+        在下方「浏览器工具栏」区域开启显示到工具栏后，点浏览器工具栏上的翻译图标即可翻译当前页面。
       </p>
     </section>
 
     <section class="group" aria-labelledby="model-title">
-      <h2 id="model-title" class="group__title">翻译模型</h2>
+      <h2 id="model-title" class="group__title" data-i18n="modelGroupTitle">翻译模型</h2>
       <div class="card">
-        <div class="model-meta">
-          <span id="model-state" class="status" role="status" aria-live="polite">检查中…</span>
-          <span id="model-size" class="model-size"></span>
-        </div>
         <div class="row">
-          <button id="model-install" type="button" class="primary" hidden>下载模型</button>
-          <button id="model-remove" type="button" class="secondary" hidden>删除模型</button>
+          <span id="model-state" class="row__label" role="status" aria-live="polite">…</span>
+          <span id="model-size" class="row__size"></span>
+          <button id="model-action" type="button" class="primary" hidden>
+            <span id="model-action-text" data-i18n="downloadModel">下载模型</span>
+            <span id="model-action-icon" class="action-icon" hidden aria-hidden="true"></span>
+          </button>
         </div>
-        <p id="model-progress" class="model-progress" role="status" aria-live="polite"></p>
       </div>
-      <p class="hint">
-        翻译完全在本机运行，不需要联网。模型约 32 MB，只下载一次，下载后可离线使用；也可以在首启「运行准备」里下载。
+      <p class="hint" data-i18n="modelHint">
+        翻译完全在本机运行，不需要联网。也可以在首启「运行准备」里下载。
       </p>
     </section>
     <script>
       // 宿主目前不会向插件面板注入 `AdloPluginSDK` 全局对象，所以这里按 SPEC §6
-      // 的 message-bus 协议手写收发；等宿主的 SDK 注入落地后，应改用 SDK 客户端替换本实现。
+      // 的 message-bus 协议手写收发。
       //
-      // 主题：宿主经 URL 参数 `?theme=light|dark` 传入并写在 <html data-theme>，
-      // 面板不依赖宿主 CSS 变量（沙箱是 opaque origin）。
-      const THEME = new URLSearchParams(window.location.search).get('theme');
+      // 主题与语言：宿主经 URL 参数传入（沙箱是 opaque origin，读不到宿主主题与字典）。
+      const PARAMS = new URLSearchParams(window.location.search);
+      const THEME = PARAMS.get('theme');
+      const LOCALE = PARAMS.get('locale') === 'en-US' ? 'en-US' : 'zh-CN';
       document.documentElement.dataset.theme = THEME === 'light' ? 'light' : 'dark';
+      document.documentElement.lang = LOCALE;
 
-      const KEY = '__adl.config';
+      /** 面板文案表：只覆盖本面板自己的文字（宿主 i18n 字典进不来）。 */
+      const COPY = {
+        'zh-CN': {
+          langGroupTitle: '翻译语言',
+          sourceLang: '英语',
+          targetLang: '简体中文',
+          langHint:
+            '在下方「浏览器工具栏」区域开启显示到工具栏后，点浏览器工具栏上的翻译图标即可翻译当前页面。',
+          modelGroupTitle: '翻译模型',
+          modelChecking: '检查中…',
+          modelInstalled: '已下载',
+          modelNotInstalled: '尚未下载',
+          modelDownloading: '正在下载…',
+          modelUnknown: '无法读取模型状态',
+          modelInstallFailed: '读取模型状态失败：',
+          downloadModel: '下载模型',
+          removeModel: '删除模型',
+          modelHint: '翻译完全在本机运行，不需要联网。也可以在首启「运行准备」里下载。',
+          downloadFailed: '下载失败：',
+          downloadRetryLater: '。稍后可重试。',
+          removeFailed: '删除失败：',
+        },
+        'en-US': {
+          langGroupTitle: 'Translation language',
+          sourceLang: 'English',
+          targetLang: 'Simplified Chinese',
+          langHint:
+            'Turn on “Show in toolbar” in the “Browser toolbar” section below, then click the translate icon in the browser toolbar to translate the current page.',
+          modelGroupTitle: 'Translation model',
+          modelChecking: 'Checking…',
+          modelInstalled: 'Downloaded',
+          modelNotInstalled: 'Not downloaded',
+          modelDownloading: 'Downloading…',
+          modelUnknown: 'Model status unavailable',
+          modelInstallFailed: 'Failed to read model status: ',
+          downloadModel: 'Download model',
+          removeModel: 'Remove model',
+          modelHint:
+            'Translation runs entirely on this machine — no network needed. You can also download it from first-run setup.',
+          downloadFailed: 'Download failed: ',
+          downloadRetryLater: '. You can retry later.',
+          removeFailed: 'Remove failed: ',
+        },
+      };
+      const text = COPY[LOCALE];
+
+      // 静态文案：元素上标了 `data-i18n`，按当前语言填一遍。
+      document.querySelectorAll('[data-i18n]').forEach((element) => {
+        const key = element.dataset.i18n;
+        if (typeof text[key] === 'string') {
+          element.textContent = text[key];
+        }
+      });
 
       function call(method, params) {
         return new Promise((resolve, reject) => {
@@ -304,143 +411,93 @@
         });
       }
 
-      const select = document.getElementById('target-lang');
-      const status = document.getElementById('status');
-      const saveButton = document.getElementById('save');
-      const options = Array.from(select.options);
-
-      const setStatus = (text) => {
-        status.textContent = text;
-      };
-
-      /** 按浏览器界面语言挑默认目标语言：先精确匹配，再退到主语言子标签，最后用 en。 */
-      function detectDefaultLang() {
-        const language = (navigator.language || '').toLowerCase();
-        const values = options.map((option) => option.value.toLowerCase());
-        const exact = values.indexOf(language);
-        if (exact >= 0) return options[exact].value;
-        const primary = language.split('-')[0];
-        const byPrimary = values.findIndex((value) => value === primary);
-        if (byPrimary >= 0) return options[byPrimary].value;
-        const byPrimaryPrefix = values.findIndex((value) => value.startsWith(`${primary}-`));
-        if (byPrimaryPrefix >= 0) return options[byPrimaryPrefix].value;
-        return 'en';
-      }
-
-      /** 已保存的语言值可能来自旧版本；不在选项里就退回默认值，避免下拉显示空白。 */
-      function applyLang(value) {
-        if (options.some((option) => option.value === value)) {
-          select.value = value;
-          return true;
-        }
-        return false;
-      }
-
-      async function load() {
-        select.value = detectDefaultLang();
-        let stored;
-        try {
-          stored = await call('plugin.storage.get', { key: KEY });
-        } catch (error) {
-          setStatus(`读取设置失败：${error.code ?? 'UNKNOWN'}`);
-          return;
-        }
-        if (!stored?.value) {
-          // 默认语言只是「预选」，尚未落盘：必须用显式「保存」写入。
-          // 同理，若用户选中的就是默认值（值未变化 → change 不触发），
-          // 只靠 change 自动保存会一直写不进去。
-          setStatus('尚未保存设置。确认下面选中的语言后点「保存」。');
-          return;
-        }
-        let config;
-        try {
-          config = JSON.parse(stored.value);
-        } catch {
-          // JSON.parse 抛 SyntaxError，没有 .code；这里的失败不是总线错误，单独说明。
-          setStatus('已保存的设置不是有效的 JSON，已改用默认语言，请重新保存。');
-          return;
-        }
-        if (!config?.targetLang || !applyLang(config.targetLang)) {
-          setStatus('已保存的语言不在支持列表里，已改用默认语言，请重新保存。');
-          return;
-        }
-        setStatus(`已保存：${select.options[select.selectedIndex].text}`);
-      }
-
-      /** 显式保存：不依赖 change 事件，因此「选中默认值」也能落盘。 */
-      async function save() {
-        const label = select.options[select.selectedIndex].text;
-        saveButton.disabled = true;
-        try {
-          await call('plugin.storage.set', {
-            key: KEY,
-            value: JSON.stringify({ targetLang: select.value }),
-          });
-          setStatus(`已保存：${label}。已翻译的页面请先点一次图标停用、再点一次按新语言重译。`);
-        } catch (error) {
-          setStatus(`保存失败：${error.code ?? 'UNKNOWN'}`);
-        } finally {
-          saveButton.disabled = false;
+      /**
+       * 把自身内容高度报给宿主。
+       *
+       * 面板没有内层滚动条：档案页本身就在滚动，iframe 再滚一层会双滚动、也会
+       * 在扫描滚动条主题时露馅（沙箱文档的滚动条样式与宿主不同源）。
+       */
+      function reportHeight() {
+        const height = Math.ceil(document.body.getBoundingClientRect().height);
+        if (height > 0) {
+          window.parent.postMessage({ kind: 'adl-panel-resize', height }, '*');
         }
       }
 
-      saveButton.addEventListener('click', () => {
-        void save();
-      });
-
-      // 下拉变化只提示「记得保存」：不自动写库，避免用户还在挑语言时就落盘一半状态。
-      select.addEventListener('change', () => {
-        setStatus('语言已更改，点「保存」生效。');
-      });
-
-      // ── 翻译模型 ──────────────────────────────────────────────────
-      //
-      // 模型不随安装包分发，必须由用户显式下载。下载入口有两处：首启「运行准备」
-      // 与这里。面板运行在 sandbox 里，拿不到宿主全局对象，所以经 plugin-bus
-      // 的 translate.* 方法转发。
+      if (typeof ResizeObserver === 'function') {
+        new ResizeObserver(reportHeight).observe(document.body);
+      } else {
+        window.addEventListener('load', reportHeight);
+      }
 
       const modelState = document.getElementById('model-state');
       const modelSize = document.getElementById('model-size');
-      const modelInstall = document.getElementById('model-install');
-      const modelRemove = document.getElementById('model-remove');
-      const modelProgress = document.getElementById('model-progress');
+      const modelAction = document.getElementById('model-action');
+      const modelActionText = document.getElementById('model-action-text');
+      const modelActionIcon = document.getElementById('model-action-icon');
 
-      /** 当前语言对。内置插件目前只有 en→zh-Hans 一份模型。 */
+      /** 当前语言对。内置插件目前只有 en→zh-Hans 一份单向模型。 */
       const PACK = { source: 'en', target: 'zh-Hans' };
+      /** 成功打勾的停留时长：与宿主首启卡片一致。 */
+      const SUCCESS_FLASH_MS = 1200;
 
       function formatMB(bytes) {
         if (!bytes) return '';
         return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
       }
 
+      /** 按钮内的三态图标：空闲无图标、下载中转圈、成功打勾。 */
+      function setActionIcon(phase) {
+        modelAction.classList.toggle('is-loading', phase !== 'idle');
+        modelActionIcon.hidden = phase === 'idle';
+        modelActionIcon.classList.toggle('action-icon--success', phase === 'success');
+        modelActionIcon.replaceChildren();
+        if (phase === 'downloading') {
+          const dot = document.createElement('span');
+          dot.className = 'spin';
+          modelActionIcon.appendChild(dot);
+        } else if (phase === 'success') {
+          const tick = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          tick.setAttribute('viewBox', '0 0 24 24');
+          tick.setAttribute('width', '12');
+          tick.setAttribute('height', '12');
+          tick.setAttribute('fill', 'none');
+          tick.setAttribute('stroke', 'currentColor');
+          tick.setAttribute('stroke-width', '2.6');
+          tick.setAttribute('stroke-linecap', 'round');
+          tick.setAttribute('stroke-linejoin', 'round');
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+          path.setAttribute('points', '20 6 9 17 4 12');
+          tick.appendChild(path);
+          modelActionIcon.appendChild(tick);
+        }
+      }
+
+      /** 按安装状态切按钮文案、语义色与动作（不涉及下载中的临时态）。 */
+      function applyIdleAction(installed) {
+        modelAction.hidden = false;
+        modelActionText.textContent = installed ? text.removeModel : text.downloadModel;
+        // 下载是主操作（实底按钮），删除是次要操作（描边按钮）。
+        modelAction.classList.toggle('primary', !installed);
+        modelAction.classList.toggle('secondary', installed);
+        modelAction.dataset.action = installed ? 'remove' : 'install';
+      }
+
       function setModelUI(state) {
-        // state: { installed, totalSize, progress }
         if (!state) {
-          modelState.textContent = '无法读取模型状态';
-          modelInstall.hidden = true;
-          modelRemove.hidden = true;
+          modelState.textContent = text.modelUnknown;
+          modelAction.hidden = true;
           return;
         }
-        if (state.progress) {
-          const pct = Math.round((state.progress.fraction ?? 0) * 100);
-          modelProgress.textContent = `下载中 ${pct}%（${state.progress.current ?? ''}）`;
-        } else {
-          modelProgress.textContent = '';
-        }
-
         if (state.installed) {
-          modelState.textContent = '已下载，可离线翻译。';
-          modelInstall.hidden = true;
-          modelRemove.hidden = false;
+          modelState.textContent = text.modelInstalled;
         } else if (state.progress) {
-          modelState.textContent = '正在下载…';
-          modelInstall.hidden = true;
-          modelRemove.hidden = true;
+          modelState.textContent = text.modelDownloading;
         } else {
-          modelState.textContent = '尚未下载。下载后才能翻译网页。';
-          modelInstall.hidden = false;
-          modelRemove.hidden = true;
+          modelState.textContent = text.modelNotInstalled;
         }
+        applyIdleAction(Boolean(state.installed));
+        setActionIcon('idle');
       }
 
       /** 读状态并刷新 UI；找不到语言对时按「未下载」处理。 */
@@ -457,40 +514,42 @@
           });
           return Boolean(pack?.installed);
         } catch (error) {
-          modelState.textContent = `读取模型状态失败：${error.code ?? 'UNKNOWN'}`;
+          modelState.textContent = `${text.modelInstallFailed}${error.code ?? 'UNKNOWN'}`;
           return false;
         }
       }
-
-      modelInstall.addEventListener('click', async () => {
-        modelInstall.disabled = true;
-        modelState.textContent = '正在下载…';
-        // 下载是长任务；轮询状态让进度可见，而不是让界面停在「正在下载…」。
-        const timer = setInterval(() => void refreshModel(), 800);
+      /** 下载 / 删除共用一次点击：按 `data-action` 分派。 */
+      modelAction.addEventListener('click', async () => {
+        if (modelAction.disabled) return;
+        const action = modelAction.dataset.action === 'remove' ? 'remove' : 'install';
+        modelAction.disabled = true;
+        setActionIcon('downloading');
+        // 不再渲染独立进度行：反馈全部收进按钮（转圈 → 打勾 → 删除模型）。
         try {
-          await call('translate.install', PACK);
-        } catch (error) {
-          modelState.textContent = `下载失败：${error.code ?? 'UNKNOWN'}。稍后可重试。`;
-        } finally {
-          clearInterval(timer);
-          modelInstall.disabled = false;
+          if (action === 'install') {
+            await call('translate.install', PACK);
+          } else {
+            await call('translate.uninstall', PACK);
+          }
           await refreshModel();
+          if (action === 'install') {
+            setActionIcon('success');
+            setTimeout(() => {
+              if (modelAction.dataset.action === 'remove') setActionIcon('idle');
+            }, SUCCESS_FLASH_MS);
+          }
+        } catch (error) {
+          modelState.textContent =
+            action === 'install'
+              ? `${text.downloadFailed}${error.code ?? 'UNKNOWN'}${text.downloadRetryLater}`
+              : `${text.removeFailed}${error.code ?? 'UNKNOWN'}`;
+          setActionIcon('idle');
+        } finally {
+          modelAction.disabled = false;
         }
       });
 
-      modelRemove.addEventListener('click', async () => {
-        modelRemove.disabled = true;
-        try {
-          await call('translate.uninstall', PACK);
-        } catch (error) {
-          modelState.textContent = `删除失败：${error.code ?? 'UNKNOWN'}`;
-        } finally {
-          modelRemove.disabled = false;
-          await refreshModel();
-        }
-      });
-
-      void load();
+      modelState.textContent = text.modelChecking;
       void refreshModel();
     </script>
   </body>

@@ -13,8 +13,11 @@ interface PluginTestStore {
   reportError: (code: string, detail: string, scope?: string) => string;
   clearErrorToasts: (scope?: string) => void;
   refreshPlugins: () => Promise<void>;
+  refreshBuiltinPlugins: () => Promise<void>;
+  refreshPluginLists: () => Promise<void>;
+  pluginBuiltins?: unknown[];
   uninstallPlugin: ReturnType<typeof createPluginActions>['uninstallPlugin'];
-  reconsentPlugin: ReturnType<typeof createPluginActions>['reconsentPlugin'];
+  restorePlugin: ReturnType<typeof createPluginActions>['restorePlugin'];
   clearPluginData: ReturnType<typeof createPluginActions>['clearPluginData'];
 }
 
@@ -52,8 +55,12 @@ function makeStore() {
     refreshPlugins: vi.fn(async () => {
       set({ plugins: [] });
     }),
+    refreshBuiltinPlugins: vi.fn(async () => {}),
+    refreshPluginLists: vi.fn(async () => {
+      set({ plugins: [], pluginBuiltins: [] });
+    }),
     uninstallPlugin: createPluginActions(set as never, get as never).uninstallPlugin,
-    reconsentPlugin: createPluginActions(set as never, get as never).reconsentPlugin,
+    restorePlugin: createPluginActions(set as never, get as never).restorePlugin,
     clearPluginData: createPluginActions(set as never, get as never).clearPluginData,
   }));
 }
@@ -148,41 +155,207 @@ describe('tab activation', () => {
   });
 });
 
-describe('reconsentPlugin', () => {
-  const reconsentMock = vi.fn();
+describe('refreshPluginLists', () => {
+  it('writes both lists in a single set (no intermediate empty tree)', async () => {
+    // 用真实 store 与真实 bridge mock：验证「只 set 一次」这一契约本身。
+    const listMock = vi.fn(async () => ({ ok: true as const, data: [] }));
+    const builtinMock = vi.fn(async () => ({ ok: true as const, data: [] }));
+    Object.assign(window, {
+      digitalLife: { plugin: { list: listMock, listBuiltin: builtinMock } },
+    });
 
-  beforeEach(() => {
-    reconsentMock.mockReset();
-    Object.assign(window, { digitalLife: { plugin: { reconsent: reconsentMock } } });
+    const writes: string[] = [];
+    let prevPlugins = useAppStore.getState().plugins;
+    let prevBuiltins = useAppStore.getState().pluginBuiltins;
+    const unsubscribe = useAppStore.subscribe((state) => {
+      // 只统计「列表字段被替换」的写入：clearError 清空陈旧报错也会 set 一次，
+      // 但那次不改列表引用，与闪烁无关。
+      if (state.plugins !== prevPlugins || state.pluginBuiltins !== prevBuiltins) {
+        writes.push(`${state.plugins.length}:${state.pluginBuiltins.length}`);
+        prevPlugins = state.plugins;
+        prevBuiltins = state.pluginBuiltins;
+      }
+    });
+
+    await useAppStore.getState().refreshPluginLists();
+    unsubscribe();
+
+    expect(listMock).toHaveBeenCalledTimes(1);
+    expect(builtinMock).toHaveBeenCalledTimes(1);
+    // 中间不应出现「plugins 先换、builtins 后换」的两次列表写入。
+    expect(writes.length).toBe(1);
   });
 
-  afterEach(() => {
-    Reflect.deleteProperty(window, 'digitalLife');
+  it('keeps the other list when only one side fails', async () => {
+    // 单边失败只更新成功那份：失败侧保持上一份引用，不能误清空。
+    const listMock = vi.fn(async () => ({
+      ok: false as const,
+      error: { code: 'STORAGE', message: '登记表读取失败' },
+    }));
+    const builtinMock = vi.fn(async () => ({
+      ok: true as const,
+      data: [
+        {
+          id: 'adlo.builtin.translate',
+          name: '翻译',
+          version: '0.1.0',
+          installed: false,
+          dismissed: true,
+        },
+      ],
+    }));
+    Object.assign(window, {
+      digitalLife: { plugin: { list: listMock, listBuiltin: builtinMock } },
+    });
+
+    const pluginsBefore = useAppStore.getState().plugins;
+    await useAppStore.getState().refreshPluginLists();
+
+    expect(useAppStore.getState().plugins).toBe(pluginsBefore);
+    expect(useAppStore.getState().pluginBuiltins).toHaveLength(1);
+    expect(useAppStore.getState().errorToasts.length).toBeGreaterThan(0);
   });
 
-  it('refreshes the list after a successful re-consent reset', async () => {
-    reconsentMock.mockResolvedValueOnce({ ok: true, data: pluginFixture({ status: 'disabled' }) });
+  it('keeps both lists untouched when both sides fail', async () => {
+    const fail = { ok: false as const, error: { code: 'STORAGE', message: '读取失败' } };
+    const listMock = vi.fn(async () => fail);
+    const builtinMock = vi.fn(async () => fail);
+    Object.assign(window, {
+      digitalLife: { plugin: { list: listMock, listBuiltin: builtinMock } },
+    });
+
+    const pluginsBefore = useAppStore.getState().plugins;
+    const builtinsBefore = useAppStore.getState().pluginBuiltins;
+    await useAppStore.getState().refreshPluginLists();
+
+    expect(useAppStore.getState().plugins).toBe(pluginsBefore);
+    expect(useAppStore.getState().pluginBuiltins).toBe(builtinsBefore);
+  });
+
+  it('ignores a stale refreshPlugins response that lands after the merge', async () => {
+    // 代际守卫：较早发出的 list 晚到，不能把旧插件行写回（否则与墓碑并存）。
+    let resolveEarly: ((value: unknown) => void) | undefined;
+    let call = 0;
+    const listMock = vi.fn(() => {
+      call += 1;
+      if (call === 1) {
+        // 第一次（旧的）刷新：挂起，稍后才回包
+        return new Promise((resolve) => {
+          resolveEarly = resolve;
+        });
+      }
+      // 第二次（合并刷新）：立即返回最新空表
+      return Promise.resolve({ ok: true as const, data: [] });
+    });
+    const builtinMock = vi.fn(async () => ({ ok: true as const, data: [] }));
+    Object.assign(window, {
+      digitalLife: { plugin: { list: listMock, listBuiltin: builtinMock } },
+    });
+
+    // 1) 发起一次「刷新」（慢响应，还没落定）
+    const staleRefresh = useAppStore.getState().refreshPlugins();
+    // 2) 期间发起合并刷新，它是更新的一次请求
+    await useAppStore.getState().refreshPluginLists();
+    // 3) 慢响应此刻才回来，带着旧插件行
+    resolveEarly?.({ ok: true, data: [pluginFixture({ id: 'ghost.plugin', name: '幽灵插件' })] });
+    await staleRefresh;
+
+    // 旧响应必须被丢弃：列表里不出现幽灵插件。
+    expect(useAppStore.getState().plugins.some((p) => p.id === 'ghost.plugin')).toBe(false);
+    // 且不能把 loading 留在 true（否则首屏加载行不消失）。
+    expect(useAppStore.getState().pluginsLoading).toBe(false);
+  });
+
+  it('ignores a stale merged-refresh response that lands after a newer single-channel refresh', async () => {
+    // 反方向代际守卫：较早发出的**合并刷新**晚于更新的单频道请求落地时，两个频道
+    // 都必须丢弃旧结果。删掉 `refreshPluginLists` 里的两处 `delete patch.*` 会变红。
+    let resolveMergedList: ((value: unknown) => void) | undefined;
+    let resolveMergedBuiltin: ((value: unknown) => void) | undefined;
+    let listCall = 0;
+    let builtinCall = 0;
+    const listMock = vi.fn(() => {
+      listCall += 1;
+      if (listCall === 1) {
+        return new Promise((resolve) => {
+          resolveMergedList = resolve;
+        });
+      }
+      return Promise.resolve({ ok: true as const, data: [] });
+    });
+    const builtinMock = vi.fn(() => {
+      builtinCall += 1;
+      if (builtinCall === 1) {
+        return new Promise((resolve) => {
+          resolveMergedBuiltin = resolve;
+        });
+      }
+      return Promise.resolve({ ok: true as const, data: [] });
+    });
+    Object.assign(window, {
+      digitalLife: { plugin: { list: listMock, listBuiltin: builtinMock } },
+    });
+
+    // 1) 先发起合并刷新（两个请求都挂起）
+    const staleMerged = useAppStore.getState().refreshPluginLists();
+    // 2) 期间更新的单频道请求落地，抢在两个频道上写入新值
+    await useAppStore.getState().refreshPlugins();
+    await useAppStore.getState().refreshBuiltinPlugins();
+    // 3) 旧合并响应此刻才回来，携带过时的「幽灵插件 + 已复活墓碑」
+    resolveMergedList?.({
+      ok: true,
+      data: [pluginFixture({ id: 'ghost.plugin', name: '幽灵插件' })],
+    });
+    resolveMergedBuiltin?.({
+      ok: true,
+      data: [
+        {
+          id: 'adlo.builtin.translate',
+          name: '翻译',
+          version: '0.1.0',
+          installed: false,
+          dismissed: true,
+        },
+      ],
+    });
+    await staleMerged;
+
+    // 两个频道都不能被过时的合并结果覆盖。
+    expect(useAppStore.getState().plugins.some((p) => p.id === 'ghost.plugin')).toBe(false);
+    expect(useAppStore.getState().pluginBuiltins).toHaveLength(0);
+  });
+});
+
+describe('restorePlugin', () => {
+  it('refreshes both lists in one merged write after a successful restore', async () => {
+    const restoreMock = vi.fn(async () => ({ ok: true as const, data: pluginFixture() }));
+    const listMock = vi.fn(async () => ({ ok: true as const, data: [pluginFixture()] }));
+    const builtinMock = vi.fn(async () => ({ ok: true as const, data: [] }));
+    Object.assign(window, {
+      digitalLife: { plugin: { restore: restoreMock, list: listMock, listBuiltin: builtinMock } },
+    });
+
     const store = makeStore();
-
-    const result = await store.getState().reconsentPlugin('dev.example.demo');
+    const result = await store.getState().restorePlugin('dev.example.demo');
 
     expect(result.ok).toBe(true);
-    expect(reconsentMock).toHaveBeenCalledWith('dev.example.demo');
-    expect(store.getState().refreshPlugins).toHaveBeenCalledTimes(1);
+    // 与卸载同源：一次合并写入，绝不回退成分两次顺序刷新（那是闪烁的根因）。
+    expect(store.getState().refreshPluginLists).toHaveBeenCalledTimes(1);
+    expect(store.getState().refreshPlugins).not.toHaveBeenCalled();
+    expect(store.getState().refreshBuiltinPlugins).not.toHaveBeenCalled();
   });
 
-  it('captures the error and does not refresh when the bridge rejects', async () => {
-    reconsentMock.mockResolvedValueOnce({
-      ok: false,
+  it('does not refresh when the bridge rejects', async () => {
+    const restoreMock = vi.fn(async () => ({
+      ok: false as const,
       error: { code: 'NOT_FOUND', message: '插件不存在' },
-    });
-    const store = makeStore();
+    }));
+    Object.assign(window, { digitalLife: { plugin: { restore: restoreMock } } });
 
-    const result = await store.getState().reconsentPlugin('dev.example.demo');
+    const store = makeStore();
+    const result = await store.getState().restorePlugin('dev.example.demo');
 
     expect(result.ok).toBe(false);
-    expect(store.getState().refreshPlugins).not.toHaveBeenCalled();
-    expect(store.getState().errorToasts).toHaveLength(1);
+    expect(store.getState().refreshPluginLists).not.toHaveBeenCalled();
   });
 });
 
@@ -226,7 +399,7 @@ describe('clearPluginData', () => {
 });
 
 describe('uninstallPlugin', () => {
-  it('refreshes the list after a successful uninstall', async () => {
+  it('refreshes both lists in one write after a successful uninstall', async () => {
     uninstallMock.mockResolvedValueOnce({ ok: true, data: null });
     const store = makeStore();
 
@@ -234,7 +407,10 @@ describe('uninstallPlugin', () => {
 
     expect(result).toEqual({ ok: true, data: null });
     expect(uninstallMock).toHaveBeenCalledWith('dev.example.demo');
-    expect(store.getState().refreshPlugins).toHaveBeenCalledTimes(1);
+    // 一次合并写入：分两次顺序 set 会露出「空树 / 同名两行」的中间帧（左侧树闪烁）。
+    expect(store.getState().refreshPluginLists).toHaveBeenCalledTimes(1);
+    expect(store.getState().refreshPlugins).not.toHaveBeenCalled();
+    expect(store.getState().refreshBuiltinPlugins).not.toHaveBeenCalled();
     expect(store.getState().plugins).toEqual([]);
   });
 
@@ -248,7 +424,7 @@ describe('uninstallPlugin', () => {
     const result = await store.getState().uninstallPlugin('dev.example.demo');
 
     expect(result.ok).toBe(false);
-    expect(store.getState().refreshPlugins).not.toHaveBeenCalled();
+    expect(store.getState().refreshPluginLists).not.toHaveBeenCalled();
     expect(store.getState().errorToasts).toHaveLength(1);
     expect(store.getState().errorToasts[0].scope).toBe('plugin');
   });

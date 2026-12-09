@@ -55,6 +55,54 @@ describe('PluginSandbox', () => {
     expect(frame.getAttribute('src')).toContain('/dev.example.demo/panel/index.html');
   });
 
+  it('draws no separator line and no frame around the panel', () => {
+    // 用户反馈 2026-12-08：区块标题下方多出一条分隔线、插件内容整体偏右。
+    // 分隔线来自 iframe 的内联 borderTop，已经移交给面板自己的样式控制。
+    stubHost(async () => ({ ok: true, data: null }));
+    render(<PluginSandbox plugin={plugin} url="http://plugin.localhost/p" />);
+
+    const frame = screen.getByTitle('演示插件') as HTMLIFrameElement;
+    // 只允许整体 `border: 0`：本用例断言 style 里没有 `border-top` 声明。
+    expect(frame.style.border).toBe('0px');
+    expect(frame.getAttribute('style') ?? '').not.toContain('border-top');
+  });
+
+  it('grows to the height the panel reports instead of scrolling inside the frame', () => {
+    // 固定高度会形成内层滚动条（且沙箱文档的滚动条与宿主不同源）。面板上报
+    // `adl-panel-resize` 后宿主把 iframe 撑开，让档案页统一滚动。
+    stubHost(async () => ({ ok: true, data: null }));
+    render(<PluginSandbox plugin={plugin} url="http://plugin.localhost/p" />);
+
+    const frame = screen.getByTitle('演示插件') as HTMLIFrameElement;
+    expect(frame.style.height).toBe('240px');
+
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { kind: 'adl-panel-resize', height: 372 },
+        origin: 'null',
+        source: frame.contentWindow,
+      }),
+    );
+
+    return waitFor(() => expect(frame.style.height).toBe('372px'));
+  });
+
+  it('ignores a bogus resize payload instead of collapsing to zero height', () => {
+    stubHost(async () => ({ ok: true, data: null }));
+    render(<PluginSandbox plugin={plugin} url="http://plugin.localhost/p" />);
+
+    const frame = screen.getByTitle('演示插件') as HTMLIFrameElement;
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { kind: 'adl-panel-resize', height: 0 },
+        origin: 'null',
+        source: frame.contentWindow,
+      }),
+    );
+
+    expect(frame.style.height).toBe('240px');
+  });
+
   it('answers a bus request that comes from its own frame', async () => {
     const host = stubHost(async () => ({ ok: true, data: 'dark' }));
     render(<PluginSandbox plugin={plugin} url="http://plugin.localhost/p" />);

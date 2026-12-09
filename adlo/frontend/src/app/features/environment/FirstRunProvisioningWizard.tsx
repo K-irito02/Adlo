@@ -12,6 +12,7 @@ import {
 } from '@features/opencode/opencodeVersionBridge';
 import { IconCheck } from '@icons';
 import type { EnvStatus } from '../../../shared/ipc/env';
+import { FlashIcon } from '@components/settings/actionFlash';
 import './firstRunProvisioning.css';
 
 /**
@@ -82,6 +83,21 @@ function initialItems(): ItemState[] {
   }));
 }
 
+/** 仅开发期预览用：五项都按「已完成」起步，直接进入完成态 UI。 */
+function previewItems(note: string): ItemState[] {
+  return ITEM_IDS.map((id) => ({
+    id,
+    status: 'done',
+    progress: 100,
+    attempt: 1,
+    retries: 0,
+    error: null,
+    note,
+    system: false,
+    history: [],
+  }));
+}
+
 const TICK = (
   <svg
     viewBox="0 0 256 256"
@@ -142,9 +158,19 @@ function ItemIcon({ status }: { status: ItemStatus }) {
 
 export interface FirstRunProvisioningWizardProps {
   onClose: () => void;
+  /**
+   * 仅开发期：跳过真实准备流程，直接把五项标成完成并进入「准备完成」态。
+   *
+   * 用途是让人在没有安装任何依赖的机器上查看完成态 UI（尤其是可选的翻译模型
+   * 下载卡片），不必真的下载 node / git。生产构建不会传这个属性。
+   */
+  previewOnly?: boolean;
 }
 
-export function FirstRunProvisioningWizard({ onClose }: FirstRunProvisioningWizardProps) {
+export function FirstRunProvisioningWizard({
+  onClose,
+  previewOnly = false,
+}: FirstRunProvisioningWizardProps) {
   const { t, locale } = useTCopy();
   const actions = useAppActions();
   const appInfo = useAppStore((s) => s.appInfo);
@@ -154,16 +180,21 @@ export function FirstRunProvisioningWizard({ onClose }: FirstRunProvisioningWiza
   const setEnvWizardSkippedAt = useAppStore((s) => s.setEnvWizardSkippedAt);
   const showToast = useAppStore((s) => s.showToast);
 
-  const [items, setItems] = useState<ItemState[]>(initialItems);
+  const [items, setItems] = useState<ItemState[]>(() =>
+    previewOnly ? previewItems(t.firstRunHostedNote) : initialItems(),
+  );
   // 初值取 `running`：挂载 effect 立刻开始准备，`detecting` 从来没有独立视觉
   // （标题在非 done 时恒为 `firstRunTitleRunning`）。真正的首帧防护在页脚：
   // 终态必须显式判 `phase === 'done'`（见下方 footer 注释）；初值只是让两态模型成立。
-  const [phase, setPhase] = useState<'running' | 'done'>('running');
+  // 开发期预览直接进完成态：没有待办项时 `runProvisioning` 也会立刻 `finish()`。
+  const [phase, setPhase] = useState<'running' | 'done'>(previewOnly ? 'done' : 'running');
   const [activeId, setActiveId] = useState<ItemId | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportText, setReportText] = useState('');
   const [copyFlash, setCopyFlash] = useState(false);
   const copyFlashTimer = useRef<number | null>(null);
+  /** 「下载成功」打勾回显的定时器：与 `copyFlashTimer` 同样登记，卸载时取消。 */
+  const modelFlashTimer = useRef<number | null>(null);
 
   const itemsRef = useRef<ItemState[]>(items);
   const runIdRef = useRef(0);
@@ -648,12 +679,18 @@ export function FirstRunProvisioningWizard({ onClose }: FirstRunProvisioningWiza
       return;
     }
     startedRef.current = true;
-    void runProvisioning('initial');
+    // 开发期预览：五项已是 done，跑真实流程只会白跑一遍探测，直接跳过。
+    if (!previewOnly) {
+      void runProvisioning('initial');
+    }
     return () => {
       mountedRef.current = false;
       runIdRef.current += 1;
       if (copyFlashTimer.current !== null) {
         window.clearTimeout(copyFlashTimer.current);
+      }
+      if (modelFlashTimer.current !== null) {
+        window.clearTimeout(modelFlashTimer.current);
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -669,13 +706,18 @@ export function FirstRunProvisioningWizard({ onClose }: FirstRunProvisioningWiza
   // - **不是必需项**：不参与「准备完成」的判定，不下载也能正常进入应用；
   // - 只影响「翻译」这一个功能，用户可以在插件面板里随时补下；
   // - 因此单独一块、单独一个按钮，排在必需项之后。
+  //
+  // 三态（用户 2026-12-08 要求）：空闲 → 按钮内圆圈 → 按钮内打勾 → 删除模型。
+  // 当前实现不在按钮之外渲染进度行或「已下载」文案；进行中的反馈只在按钮内部，
+  // 失败时的错误文案仍显示在卡片底部的错误行。
   const [model, setModel] = useState<{
     installed: boolean;
     totalSize: number;
-    busy: boolean;
-    progressText: string;
+    phase: 'idle' | 'downloading' | 'success';
     error: string | null;
-  }>({ installed: false, totalSize: 0, busy: false, progressText: '', error: null });
+    /** 失败是否来自「删除模型」：决定渲染哪条错误文案（非删除统一按下载失败）。 */
+    errorAction: 'remove' | null;
+  }>({ installed: false, totalSize: 0, phase: 'idle', error: null, errorAction: null });
 
   const refreshModel = useCallback(async () => {
     // 桥可能没有 translate 域（旧宿主 / 浏览器模式的旧桥）：按「无模型信息」处理，
@@ -695,13 +737,8 @@ export function FirstRunProvisioningWizard({ onClose }: FirstRunProvisioningWiza
       ...prev,
       installed: Boolean(pack?.installed),
       totalSize: pack?.totalSize ?? 0,
-      progressText: result.data.progress
-        ? formatT(t, 'firstRunTranslateModelProgress', {
-            pct: String(Math.round((result.data.progress.fraction ?? 0) * 100)),
-          })
-        : '',
     }));
-  }, [t]);
+  }, []);
 
   // 只在准备完成后查一次：向导运行中查没有意义（用户还没看到这一块）。
   useEffect(() => {
@@ -710,28 +747,67 @@ export function FirstRunProvisioningWizard({ onClose }: FirstRunProvisioningWiza
     }
   }, [phase, refreshModel]);
 
+  /** 成功打勾的停留时长：足够看清，又不至于让用户以为按钮卡住。 */
+  const MODEL_FLASH_MS = 1200;
+
   const downloadModel = useCallback(async () => {
     const bridge = window.digitalLife?.translate;
     if (!bridge) {
       return;
     }
-    setModel((prev) => ({ ...prev, busy: true, error: null }));
-    // 下载是长任务（约 32 MB）；轮询让进度可见，而不是让按钮一直转圈。
-    const timer = window.setInterval(() => void refreshModel(), 800);
+    setModel((prev) => ({ ...prev, phase: 'downloading', error: null, errorAction: null }));
     try {
       const result = await bridge.install('en', 'zh-Hans');
       if (!result.ok) {
-        setModel((prev) => ({ ...prev, error: result.error.message }));
+        setModel((prev) => ({ ...prev, phase: 'idle', error: result.error.message }));
+        return;
       }
+      // 打勾回显后落回「删除模型」态（已安装由 refreshModel 读回）。
+      await refreshModel();
+      setModel((prev) => ({ ...prev, phase: 'success' }));
+      if (modelFlashTimer.current !== null) {
+        window.clearTimeout(modelFlashTimer.current);
+      }
+      modelFlashTimer.current = window.setTimeout(() => {
+        modelFlashTimer.current = null;
+        setModel((prev) => (prev.phase === 'success' ? { ...prev, phase: 'idle' } : prev));
+      }, MODEL_FLASH_MS);
     } catch (error) {
       setModel((prev) => ({
         ...prev,
+        phase: 'idle',
         error: error instanceof Error ? error.message : String(error),
       }));
-    } finally {
-      window.clearInterval(timer);
-      setModel((prev) => ({ ...prev, busy: false, progressText: '' }));
+    }
+  }, [refreshModel]);
+
+  const removeModel = useCallback(async () => {
+    const bridge = window.digitalLife?.translate;
+    if (!bridge) {
+      return;
+    }
+    setModel((prev) => ({ ...prev, phase: 'downloading', error: null, errorAction: null }));
+    try {
+      const result = await bridge.uninstall('en', 'zh-Hans');
+      if (!result.ok) {
+        setModel((prev) => ({
+          ...prev,
+          phase: 'idle',
+          error: result.error.message,
+          errorAction: 'remove',
+        }));
+        return;
+      }
       await refreshModel();
+    } catch (error) {
+      setModel((prev) => ({
+        ...prev,
+        phase: 'idle',
+        error: error instanceof Error ? error.message : String(error),
+        errorAction: 'remove',
+      }));
+    } finally {
+      setModel((prev) => (prev.phase === 'downloading' ? { ...prev, phase: 'idle' } : prev));
     }
   }, [refreshModel]);
 
@@ -954,48 +1030,67 @@ export function FirstRunProvisioningWizard({ onClose }: FirstRunProvisioningWiza
           {guideRow(t.harnessWizardDsh, 'dsh', t.settingsDsh)}
           {guideRow(t.harnessWizardOpencode, 'opencode', t.settingsOpencode)}
         </div>
-        {/* 可选：翻译模型。与上面的必需项区分开——不下载也能正常使用应用。 */}
+        {/* 可选：翻译模型。与上面的必需项区分开——不下载也能正常使用应用。
+            布局：标题行 = 左「翻译模型 + 可选」，右「约 49.5 MB + 按钮」；
+            说明文字两级同字号、列点两行；下载中的进度反馈收进按钮内部（失败文案在卡片底部）。 */}
         <div className="adl-fr-optional" data-testid="first-run-translate-model">
           <div className="adl-fr-optional__head">
             <span className="adl-fr-optional__title">{t.firstRunTranslateModelTitle}</span>
             <span className="adl-fr-optional__badge">{t.firstRunTranslateModelOptional}</span>
+            <span className="adl-fr-optional__spacer" />
+            <span className="adl-fr-optional__size">
+              {formatT(t, 'firstRunTranslateModelSize', {
+                mb: (model.totalSize / (1024 * 1024)).toFixed(1),
+              })}
+            </span>
+            <button
+              type="button"
+              className={`adl-fr-btn adl-fr-btn--secondary adl-fr-btn--sm ${
+                model.phase !== 'idle' ? 'adl-btn-loading' : ''
+              }`}
+              onClick={() => void (model.installed ? removeModel() : downloadModel())}
+              disabled={model.phase === 'downloading'}
+              aria-busy={model.phase === 'downloading'}
+              data-testid={
+                model.installed
+                  ? 'first-run-translate-model-remove'
+                  : 'first-run-translate-model-download'
+              }
+            >
+              <span className={model.phase !== 'idle' ? 'adl-btn-loading__text' : undefined}>
+                {model.installed
+                  ? t.firstRunTranslateModelRemove
+                  : t.firstRunTranslateModelDownload}
+              </span>
+              {model.phase !== 'idle' ? (
+                <span
+                  className={`adl-btn-loading__spinner${
+                    model.phase === 'success' ? ' adl-btn-loading__spinner--success' : ''
+                  }`}
+                  aria-hidden="true"
+                >
+                  <FlashIcon phase={model.phase === 'success' ? 'success' : 'loading'} />
+                </span>
+              ) : null}
+            </button>
           </div>
           <p className="adl-fr-optional__hint">{t.firstRunTranslateModelHint}</p>
-          {model.installed ? (
-            <div className="adl-fr-optional__row">
-              <span className="adl-fr-optional__state">{t.firstRunTranslateModelInstalled}</span>
-            </div>
-          ) : (
-            <div className="adl-fr-optional__row">
-              <button
-                type="button"
-                className="adl-fr-btn adl-fr-btn--secondary"
-                onClick={() => void downloadModel()}
-                disabled={model.busy}
-                data-testid="first-run-translate-model-download"
-              >
-                {model.busy
-                  ? t.firstRunTranslateModelDownloading
-                  : t.firstRunTranslateModelDownload}
-              </button>
-              <span className="adl-fr-optional__size">
-                {formatT(t, 'firstRunTranslateModelSize', {
-                  mb: (model.totalSize / (1024 * 1024)).toFixed(1),
-                })}
-              </span>
-            </div>
-          )}
-          {model.progressText ? (
-            <div className="adl-fr-optional__progress">{model.progressText}</div>
-          ) : null}
+          <ul className="adl-fr-optional__hint adl-fr-optional__points">
+            <li>{t.firstRunTranslateModelLaterPoint1}</li>
+            <li>{t.firstRunTranslateModelLaterPoint2}</li>
+          </ul>
           {model.error ? (
             <div className="adl-fr-optional__error">
-              {formatT(t, 'firstRunTranslateModelFailed', { message: model.error })}
+              {/* 删除失败不能说成「下载失败」：两条文案分开（用户可据此判断该重试哪个动作）。 */}
+              {formatT(
+                t,
+                model.errorAction === 'remove'
+                  ? 'firstRunTranslateModelRemoveFailed'
+                  : 'firstRunTranslateModelFailed',
+                { message: model.error },
+              )}
             </div>
           ) : null}
-          <p className="adl-fr-optional__hint adl-fr-optional__hint--small">
-            {t.firstRunTranslateModelLater}
-          </p>
         </div>
         {failed.length > 0 ? (
           <div className="adl-fr-fail">

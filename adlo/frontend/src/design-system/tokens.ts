@@ -89,14 +89,7 @@ export const DURATION_TOKENS = [
   'duration-editorial',
 ] as const;
 
-export const ICON_SIZE_TOKENS = [
-  'icon-xs',
-  'icon-sm',
-  'icon-md',
-  'icon-lg',
-  'icon-xl',
-  'icon-2xl',
-] as const;
+export const ICON_SIZE_TOKENS = ['icon-xs', 'icon-sm', 'icon-md', 'icon-lg', 'icon-xl'] as const;
 
 export const LAYOUT_TOKENS = [
   'titlebar-height',

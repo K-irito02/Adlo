@@ -781,7 +781,7 @@ await page.dblclick('.adl-landing-volume__percent'); // 双击百分比输入
 | 选择器 | 说明 |
 |--------|------|
 | `.adl-browser-error-container--active` | 错误提示容器（仅在加载失败时出现） |
-| `.adl-browser-error__icon` | 警告三角图标（IconAlertTriangle, 28px） |
+| `.adl-browser-error__icon` | 圆形警告图标（IconAlertCircle, 28px） |
 | `.adl-browser-error-text` | 错误说明文字 |
 | `.adl-browser-external-btn--prominent` | 错误容器内的"在外部浏览器打开"按钮 |
 

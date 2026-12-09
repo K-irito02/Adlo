@@ -32,7 +32,7 @@ const TOAST_GAP = 8;
 
 const TOAST_ICONS: Record<ToastType, IconName> = {
   success: 'check-circle',
-  warning: 'alert-triangle',
+  warning: 'alert-circle',
   error: 'x-circle',
 };
 

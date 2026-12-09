@@ -44,9 +44,7 @@ pub fn app_router(_state: ServerState) -> Router<ServerState> {
         .route("/plugin/import", post(handlers::plugin::import))
         .route("/plugin-asset", get(handlers::plugin::asset))
         .route("/plugin/status", post(handlers::plugin::set_status))
-        .route("/plugin/consent", post(handlers::plugin::record_consent))
         .route("/plugin/grants", post(handlers::plugin::set_grants))
-        .route("/plugin/reconsent", post(handlers::plugin::reconsent))
         .route("/plugin/uninstall", post(handlers::plugin::uninstall))
         .route("/plugin/storage/get", post(handlers::plugin::storage_get))
         .route("/plugin/storage/set", post(handlers::plugin::storage_set))
@@ -66,6 +64,7 @@ pub fn app_router(_state: ServerState) -> Router<ServerState> {
         .route("/app/info", get(handlers::app::get_info))
         .route("/app/preferences", post(handlers::app::update_preferences))
         .route("/app/log-settings", post(handlers::app::apply_log_settings))
+        .route("/app/host-env", post(handlers::app::sync_host_env))
         // Workspace domain
         .route("/workspace/open", post(handlers::workspace::open))
         .route("/workspace/add", post(handlers::workspace::add))

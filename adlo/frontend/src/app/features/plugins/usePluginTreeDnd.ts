@@ -22,6 +22,10 @@ interface DragPayload {
 interface DragSession {
   payload: DragPayload;
   row: HTMLElement;
+  /** 导航树根：落点在它之外（主内容区 / 插件界面 iframe）时整次拖拽忽略。 */
+  tree: HTMLElement | null;
+  /** 发起拖拽的那根指针；多指 / 别的指针的移动必须忽略。 */
+  pointerId: number;
   startX: number;
   startY: number;
   active: boolean;
@@ -344,7 +348,14 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
       clientX: number,
       clientY: number,
       payload: DragPayload,
+      tree: HTMLElement | null,
     ): DropComputation | null => {
+      // 拖出插件导航树（例如拖到主内容区的「插件界面」iframe 上）：两种语义都
+      // 不做任何改动，也不画落点。此前分类会被当成「树外空白」恢复成顶层目录，
+      // 用户看到的是「拖到插件界面上，分类自己跳回顶层」。
+      if (tree && !(target instanceof Node && tree.contains(target))) {
+        return null;
+      }
       const row = closestElement(target, '[data-plugin-dnd]');
       if (row) {
         return computeDropOnRow(row, payload, clientY);
@@ -365,7 +376,7 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
           return computed;
         }
       }
-      // 树外空白：分类拖出即「恢复为顶层目录」；插件拖出无有效语义（忽略）。
+      // 树内空白：分类拖出即「恢复为顶层目录」；插件拖出无有效语义（忽略）。
       if (payload.kind === 'category') {
         const roots = useAppStore.getState().pluginCategories.filter((c) => c.parent === null);
         return {
@@ -395,6 +406,8 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
     sessionRef.current = {
       payload,
       row,
+      tree: row.closest<HTMLElement>('.adl-plugin-tree'),
+      pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       active: false,
@@ -415,6 +428,10 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
       if (!session) {
         return;
       }
+      // 只认发起拖拽的那根指针；别的指针（多指 / 指针 ID 复用的残留）的移动忽略。
+      if (event.pointerId !== session.pointerId) {
+        return;
+      }
       if (!session.active) {
         if (
           Math.hypot(event.clientX - session.startX, event.clientY - session.startY) <
@@ -424,12 +441,26 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
         }
         session.active = true;
         session.ghost = createDragGhost(session.row, event.clientX, event.clientY);
+        // 指针捕获：插件界面是 sandbox iframe（独立文档），不捕获时指针一进
+        // iframe 宿主就收不到 pointermove/pointerup——副本停在边界不跟随，
+        // 松手也收不到，拖拽看起来「卡掉」。文件树 / 书签树同此处理。
+        try {
+          session.row.setPointerCapture(session.pointerId);
+        } catch {
+          // 捕获是尽力而为：窗口级监听仍能兜住未进入 iframe 的路径。
+        }
         document.body.classList.add('adl-plugin-dnd-dragging');
       }
       event.preventDefault();
       session.ghost?.move(event.clientX, event.clientY);
       const target = document.elementFromPoint(event.clientX, event.clientY);
-      const computation = computeDrop(target, event.clientX, event.clientY, session.payload);
+      const computation = computeDrop(
+        target,
+        event.clientX,
+        event.clientY,
+        session.payload,
+        session.tree,
+      );
       lastComputationRef.current = computation;
       setIndicator(computation?.indicator ?? null);
       document.body.classList.toggle(
@@ -443,6 +474,9 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
       if (!session) {
         return;
       }
+      if (event.pointerId !== session.pointerId) {
+        return;
+      }
       const wasActive = session.active;
       const computation = lastComputationRef.current;
       if (wasActive) {
@@ -451,7 +485,7 @@ export function usePluginTreeDnd(): PluginTreeDndResult {
         if (computation?.move) {
           void movePluginCategoryNode(computation.move);
         }
-        // 非法落点（computation.move 缺失）不改数据，仅结束拖拽。
+        // 非法 / 忽略的落点（computation.move 缺失）不改数据，仅结束拖拽。
       }
       cleanup();
       window.setTimeout(() => {

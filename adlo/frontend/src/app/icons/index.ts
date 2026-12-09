@@ -1,3 +1,11 @@
+/**
+ * 应用级图标库（lucide 风格，颜色统一继承 `currentColor`）。
+ *
+ * 图标按语义分组定义在各文件里、由本 barrel 统一再导出；使用点按需引入，
+ * 未被任何页面引用的图标留在库内，供后续功能直接取用 —— 与
+ * `design-system/icons.ts` 的图标目录同一取舍，零引用不等于死代码。
+ * 构建工厂与 viewBox 约定见 `helper.tsx`。
+ */
 export type { IconSize, IconProps, IconComponent } from './helper';
 export { make, makeThin, makeFilled, makeFilledStroked } from './helper';
 export {
@@ -118,7 +126,7 @@ export {
 export {
   IconCheckCircle,
   IconXCircle,
-  IconAlertTriangle,
+  IconAlertCircle,
   IconStopCircle,
   IconLoader,
   IconDot,

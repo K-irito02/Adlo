@@ -146,6 +146,29 @@
   opacity: 0.55;
 }
 
+/* 待办项的「心跳」脉冲：一大一小地呼吸，避免五项全是静止灰点时被误读成卡死。
+ * 只作用于 pending 图标内的圆点；完成 / 失败 / 进行中的图标不走这条规则。
+ *
+ * 圆点本身是 5px 的方块视觉（border-radius: 2px），放大后会露出「圆方形」的斜角，
+ * 因此这里显式改成 50% 圆形：放大过程中始终是圆。 */
+.adl-fr-ico--pending .adl-fr-dot {
+  border-radius: 50%;
+  animation: adl-fr-dot-pulse 1.4s ease-in-out infinite;
+  transform-origin: center;
+}
+
+@keyframes adl-fr-dot-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.4;
+  }
+  50% {
+    transform: scale(1.55);
+    opacity: 0.85;
+  }
+}
+
 .adl-fr-spinner {
   width: 12px;
   height: 12px;
@@ -244,15 +267,22 @@
   border-radius: 10px;
 }
 
+/* 标题行：左「翻译模型 + 可选」，右「约 49.5 MB + 动作按钮」两端对齐。 */
 .adl-fr-optional__head {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 24px;
 }
 
 .adl-fr-optional__title {
   font-size: 12px;
   color: var(--text-primary);
+}
+
+/* 把体积与按钮推到最右，标题与徽章贴左。 */
+.adl-fr-optional__spacer {
+  flex: 1 1 auto;
 }
 
 /* 「可选」标记：小号灰底胶囊，避免被误读成进度项。 */
@@ -265,6 +295,7 @@
   letter-spacing: 0.04em;
 }
 
+/* 说明文字：两段同一字号（用户要求），比正文更弱。 */
 .adl-fr-optional__hint {
   margin: 0;
   font-size: 11px;
@@ -272,28 +303,18 @@
   color: var(--text-muted);
 }
 
-.adl-fr-optional__hint--small {
-  font-size: 10px;
-  opacity: 0.85;
+/* 列点两行：每行独立，超长自动换行（不省略、不横向溢出）。 */
+.adl-fr-optional__points {
+  margin: 0;
+  padding-left: 1.2em;
+  list-style: disc;
 }
 
-.adl-fr-optional__row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.adl-fr-optional__state {
-  font-size: 12px;
-  color: var(--text-primary);
+.adl-fr-optional__points > li {
+  overflow-wrap: anywhere;
 }
 
 .adl-fr-optional__size {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.adl-fr-optional__progress {
   font-size: 11px;
   color: var(--text-muted);
 }
@@ -443,6 +464,15 @@
   background: var(--surface-hover);
 }
 
+/* 小号动作按钮（翻译模型的下载 / 删除）：比页脚按钮小一号，
+ * 圆角与全项目 `.adl-btn` 同一个 `--btn-radius`（偏直角），不再用 8px 大圆角。 */
+.adl-fr-btn--sm {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--btn-radius);
+  font-size: 11.5px;
+}
+
 .adl-fr-link {
   padding: 0;
   border: 0;
@@ -581,7 +611,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .adl-fr-spinner,
-  .adl-fr-shimmer {
+  .adl-fr-shimmer,
+  .adl-fr-ico--pending .adl-fr-dot {
     animation: none;
   }
 

@@ -91,20 +91,21 @@ function envFixture(nodeReady: boolean): EnvStatus {
   };
 }
 
-function harnessSource(system: boolean) {
+/** 系统来源的 harness（4 个调用点都用这一形态；host 形态见 `harnessSourceHost`）。 */
+function harnessSource() {
   return {
     ok: true as const,
     data: {
-      system: system ? { path: 'C:/Program Files/DSH/dsh.exe', version: '1.0.0' } : null,
+      system: { path: 'C:/Program Files/DSH/dsh.exe', version: '1.0.0' },
       versionSource: {
         mode: 'auto' as const,
-        effective: system ? ('system' as const) : ('host' as const),
+        effective: 'system' as const,
         resolvedByMode: {
-          auto: system ? ('system' as const) : ('host' as const),
+          auto: 'system' as const,
           system: 'system' as const,
           host: 'host' as const,
         },
-        hostVersion: system ? null : '1.0.0',
+        hostVersion: null,
       },
       config: { version_source: 'auto' as const, source_mode: 'auto' as const, npm_registry: '' },
       terminalInjection: true,
@@ -194,14 +195,14 @@ function seedStore() {
 
 function installBridge(envGetStatus: ReturnType<typeof vi.fn>, envInstall = vi.fn()) {
   const dsh = {
-    getSourceStatus: vi.fn(async () => harnessSource(true)),
+    getSourceStatus: vi.fn(async () => harnessSource()),
     getVersionStatus: vi.fn(async () => harnessStatus()),
     getVersionCatalog: vi.fn(async () => harnessCatalog()),
     installVersion: vi.fn(async () => ({ ok: true, data: '1.0.0' })),
     getVersionTask: vi.fn(async () => ({ ok: true, data: { task: null } })),
   };
   const opencode = {
-    getSourceStatus: vi.fn(async () => harnessSource(true)),
+    getSourceStatus: vi.fn(async () => harnessSource()),
     getVersionStatus: vi.fn(async () => harnessStatus()),
     getVersionCatalog: vi.fn(async () => harnessCatalog()),
     installVersion: vi.fn(async () => ({ ok: true, data: '1.0.0' })),
@@ -237,12 +238,7 @@ function installBridge(envGetStatus: ReturnType<typeof vi.fn>, envInstall = vi.f
         ok: true as const,
         data: { installed: true, alreadyInstalled: false },
       })),
-      run: vi.fn(async () => ({ ok: true as const, data: [] })),
       uninstall: vi.fn(async () => ({ ok: true as const, data: { removed: true } })),
-      purgePluginData: vi.fn(async () => ({
-        ok: true as const,
-        data: { removedBytes: 0, removedPacks: 0 },
-      })),
     },
   };
   return { dsh, opencode };
@@ -574,7 +570,7 @@ describe('FirstRunProvisioningWizard', () => {
         ok: false,
         error: { message: 'offline' },
       });
-      asMock(opencode.getSourceStatus).mockResolvedValue(harnessSource(true));
+      asMock(opencode.getSourceStatus).mockResolvedValue(harnessSource());
 
       render(
         <TestProvider>
@@ -630,7 +626,7 @@ describe('FirstRunProvisioningWizard', () => {
       asMock(dsh.getVersionStatus).mockResolvedValue(harnessStatus());
       asMock(dsh.getVersionCatalog).mockResolvedValue(harnessCatalog());
       asMock(dsh.installVersion).mockResolvedValue({ ok: false, error: { message: 'boom' } });
-      asMock(opencode.getSourceStatus).mockResolvedValue(harnessSource(true));
+      asMock(opencode.getSourceStatus).mockResolvedValue(harnessSource());
 
       render(
         <TestProvider>
@@ -802,11 +798,125 @@ describe('FirstRunProvisioningWizard', () => {
     await waitFor(() => {
       expect(install).toHaveBeenCalledWith('en', 'zh-Hans');
     });
-    // 下载完成后按钮消失，变为「已下载」说明。
+    // 下载完成后按钮就地变成「删除模型」：不再显示「已下载」文案（用户要求）。
     await waitFor(() => {
       expect(screen.queryByTestId('first-run-translate-model-download')).toBeNull();
-      expect(screen.getByText('firstRunTranslateModelInstalled')).toBeTruthy();
+      expect(screen.getByTestId('first-run-translate-model-remove')).toBeTruthy();
     });
+    expect(screen.queryByText('firstRunTranslateModelInstalled')).toBeNull();
+  });
+
+  it('翻译模型：标题行右侧放体积与动作按钮，说明文字列点两行', async () => {
+    installBridge(vi.fn(async () => ({ ok: true, data: envFixture(true) })));
+    render(
+      <TestProvider>
+        <FirstRunProvisioningWizard onClose={() => {}} />
+      </TestProvider>,
+    );
+
+    const block = await screen.findByTestId('first-run-translate-model');
+    // 标题行同时承载「翻译模型 + 可选 + 体积 + 按钮」。
+    const head = block.querySelector('.adl-fr-optional__head');
+    expect(head).not.toBeNull();
+    expect(head!.querySelector('.adl-fr-optional__title')).toBeTruthy();
+    expect(head!.querySelector('.adl-fr-optional__badge')).toBeTruthy();
+    expect(head!.querySelector('.adl-fr-optional__spacer')).toBeTruthy();
+    expect(head!.querySelector('.adl-fr-optional__size')).toBeTruthy();
+    expect(head!.querySelector('button')).toBeTruthy();
+    // 说明文字：主说明 + 两条列点，字号同一套 class（不再有 --small 变体）。
+    expect(block.querySelectorAll('.adl-fr-optional__points > li')).toHaveLength(2);
+    expect(block.querySelector('.adl-fr-optional__hint--small')).toBeNull();
+    // 不再渲染独立的进度行（反馈收进按钮内部）。
+    expect(block.querySelector('.adl-fr-optional__progress')).toBeNull();
+  });
+
+  it('点「删除模型」会调用 uninstall 并回到下载按钮', async () => {
+    installBridge(vi.fn(async () => ({ ok: true, data: envFixture(true) })));
+    render(
+      <TestProvider>
+        <FirstRunProvisioningWizard onClose={() => {}} />
+      </TestProvider>,
+    );
+
+    const bridge = (window as unknown as { digitalLife: { translate: Record<string, unknown> } })
+      .digitalLife.translate;
+    let installed = true;
+    bridge.status = vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        packs: [
+          {
+            source: 'en',
+            target: 'zh-Hans',
+            displayName: '英语 → 简体中文',
+            architecture: 'base-memory',
+            totalSize: 33 * 1024 * 1024,
+            installed,
+          },
+        ],
+        engineReady: true,
+        progress: null,
+      },
+    }));
+    const uninstall = vi.fn(async () => {
+      installed = false;
+      return { ok: true as const, data: { removed: true } };
+    });
+    bridge.uninstall = uninstall;
+
+    const remove = await screen.findByTestId('first-run-translate-model-remove');
+    await act(async () => {
+      fireEvent.click(remove);
+    });
+
+    await waitFor(() => expect(uninstall).toHaveBeenCalledWith('en', 'zh-Hans'));
+    await waitFor(() =>
+      expect(screen.getByTestId('first-run-translate-model-download')).toBeTruthy(),
+    );
+  });
+
+  it('删除模型失败时展示「删除失败」文案，而不是「下载失败」', async () => {
+    installBridge(vi.fn(async () => ({ ok: true, data: envFixture(true) })));
+    render(
+      <TestProvider>
+        <FirstRunProvisioningWizard onClose={() => {}} />
+      </TestProvider>,
+    );
+
+    const bridge = (window as unknown as { digitalLife: { translate: Record<string, unknown> } })
+      .digitalLife.translate;
+    bridge.status = vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        packs: [
+          {
+            source: 'en',
+            target: 'zh-Hans',
+            displayName: '英语 → 简体中文',
+            architecture: 'base-memory',
+            totalSize: 33 * 1024 * 1024,
+            installed: true,
+          },
+        ],
+        engineReady: true,
+        progress: null,
+      },
+    }));
+    bridge.uninstall = vi.fn(async () => ({
+      ok: false as const,
+      error: { code: 'IO_ERROR', message: '文件被占用' },
+    }));
+
+    const remove = await screen.findByTestId('first-run-translate-model-remove');
+    await act(async () => {
+      fireEvent.click(remove);
+    });
+
+    // mockT 回显键名：断言的是「选了哪条错误键」，而不是页面上的中文字面量。
+    await waitFor(() =>
+      expect(screen.getByText(/firstRunTranslateModelRemoveFailed/)).toBeTruthy(),
+    );
+    expect(screen.queryByText(/firstRunTranslateModelFailed(?!Remove)/)).toBeNull();
   });
 
   it('翻译桥不可用时不崩，仍可完成准备', async () => {

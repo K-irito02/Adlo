@@ -7,7 +7,7 @@ import {
   IconMoreVertical,
   IconFolder,
   IconFolderOpen,
-  IconAlertTriangle,
+  IconAlertCircle,
   IconCopy,
   IconEyeOff,
   IconUpload,
@@ -477,7 +477,7 @@ export const WorkspaceFileTreeEntry = React.memo(function WorkspaceFileTreeEntry
             <LoadingRow />
           ) : error ? (
             <div className="adl-multitree-entry__error">
-              <IconAlertTriangle size={14} decorative />
+              <IconAlertCircle size={14} decorative />
               <span>{error}</span>
             </div>
           ) : (

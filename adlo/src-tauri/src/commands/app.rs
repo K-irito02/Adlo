@@ -99,6 +99,31 @@ fn log_settings_patch_body(change: &adl_logging::LogSettingsChange) -> AppPrefer
     }
 }
 
+/// 把宿主语言 / 主题推给 adl-server 的**运行时**内存（不落盘，落盘真源是壳）。
+///
+/// 插件的页面内 UI（如翻译角标）在注入时读 server 内存里的 `state.config.language` /
+/// `theme_mode`；该进程只在启动时读 `config.json`。桌面端改语言 / 主题走
+/// `app_update_preferences`（只把日志字段转发给 server），若不同步这两项，
+/// 角标要重启应用才跟随，且与浏览器模式（`/app/preferences` 就地更新）不一致。
+fn forward_host_env_to_server(
+    client: reqwest::Client,
+    base_url: String,
+    config: &adl_kernel::config::AppConfig,
+) {
+    let body = serde_json::json!({
+        "language": config.language,
+        "themeMode": config.theme_mode,
+    });
+    tauri::async_runtime::spawn(async move {
+        let resp = client.post(format!("{base_url}/app/host-env")).json(&body).send().await;
+        match resp {
+            Ok(r) if r.status().is_success() => {},
+            Ok(r) => tracing::warn!(status = %r.status(), "ad-server rejected forwarded host env"),
+            Err(e) => tracing::warn!(error = %e, "forwarding host env to ad-server failed"),
+        }
+    });
+}
+
 /// 把日志设置推给 adl-server 子进程（其 LogManager 只在**启动时**读 config.json）。
 ///
 /// 走 `/app/log-settings`（仅运行时、不落盘）——落盘由壳在调用处一次性完成，
@@ -282,6 +307,12 @@ pub async fn app_update_preferences(
     //    见 helper 注释）。转发完整变更：server 侧用同样的锁定语义自行丢弃被锁字段。
     if let Some(base_url) = state.ad_server.base_url() {
         forward_log_settings_to_server(adl_server_http_client(), base_url, full_change);
+    }
+    // 5) 语言 / 主题同理推给 ad-server 的运行时内存：插件注入（翻译角标）读的是那份值。
+    if let Some(base_url) = state.ad_server.base_url() {
+        if let Ok(config) = state.config.read() {
+            forward_host_env_to_server(adl_server_http_client(), base_url, &config);
+        }
     }
     state.event_bus.emit(adl_kernel::events::AppEvent::ConfigChanged);
     let current_workspace = fetch_current_workspace(&state).await;

@@ -25,6 +25,48 @@ import { resolveAppLanguage } from '../../i18n/resolveLanguage';
 
 const SCOPE = 'plugin';
 
+/**
+ * 插件列表请求的代际计数（模块级，按频道分开）。
+ *
+ * 两个频道独立计数：`plugins`（登记表）与 `pluginBuiltins`（内置目录）。
+ * 合并刷新 `refreshPluginLists` 会同时推进两个频道，因此它是「两个频道都更新」的请求。
+ *
+ * 守卫的目的：较早发出的 `plugin.list` 若晚于一次合并刷新落地，会把已卸载的插件行
+ * 写回、而 `pluginBuiltins` 保持新值 —— 正好复现「插件行 + 同名墓碑」的中间态。
+ * 共用同一个计数时两个频道会互相把对方判旧，因此这里按频道分开。
+ */
+let pluginListGeneration = 0;
+let builtinListGeneration = 0;
+/**
+ * `refreshPlugins` 的在途请求数：`pluginsLoading` 直接由它派生。
+ *
+ * 不能「每个响应各自 set(false)」：旧响应被代际守卫丢弃时若顺手置 false，
+ * 更新的请求还在路上，加载行会提前消失；反之若丢弃时不置 false，加载行会永久停留。
+ */
+let pluginListPending = 0;
+
+/** 开始一次新的登记表请求，返回本次频道内代际。 */
+function beginPluginListRequest(): number {
+  pluginListGeneration += 1;
+  return pluginListGeneration;
+}
+
+/** 该次登记表请求是否仍是最新一次。 */
+function isLatestPluginListRequest(generation: number): boolean {
+  return generation === pluginListGeneration;
+}
+
+/** 开始一次新的内置目录请求，返回本次频道内代际。 */
+function beginBuiltinListRequest(): number {
+  builtinListGeneration += 1;
+  return builtinListGeneration;
+}
+
+/** 该次内置目录请求是否仍是最新一次。 */
+function isLatestBuiltinListRequest(generation: number): boolean {
+  return generation === builtinListGeneration;
+}
+
 /** 浏览器模式没有注入通道：把桥接的技术诊断换成用户能照做的句子（错误卡共用）。 */
 function notSupportedMessage(get: () => StoreState): string {
   const dict =
@@ -43,15 +85,24 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
      * @see preview-bridge/index.ts → plugin.list
      */
     refreshPlugins: async () => {
+      const generation = beginPluginListRequest();
+      pluginListPending += 1;
       set({ pluginsLoading: true });
       clearError(get, SCOPE);
       const result = await window.digitalLife.plugin.list();
-      if (!result.ok) {
-        captureError(get, result.error, SCOPE);
-        set({ pluginsLoading: false });
+      // 无论本次响应是否被丢弃，都要结算在途计数：loading 只反映「还有请求在路上」。
+      pluginListPending = Math.max(0, pluginListPending - 1);
+      // 旧响应晚到：丢弃数据，避免把已卸载的插件行写回。
+      if (!isLatestPluginListRequest(generation)) {
+        set({ pluginsLoading: pluginListPending > 0 });
         return;
       }
-      set({ plugins: result.data, pluginsLoading: false });
+      if (!result.ok) {
+        captureError(get, result.error, SCOPE);
+        set({ pluginsLoading: pluginListPending > 0 });
+        return;
+      }
+      set({ plugins: result.data, pluginsLoading: pluginListPending > 0 });
     },
 
     /**
@@ -74,7 +125,7 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
 
     /**
      * [setPluginStatus - 变更插件生命周期状态]
-     * @reads pluginSlice.plugins
+     * @reads 无
      * @writes pluginSlice.plugins
      * @see shared/ipc/plugin.ts → plugin.setStatus
      * @see mock-bridge.ts → plugin.setStatus
@@ -95,30 +146,8 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
     },
 
     /**
-     * [recordPluginConsent - 记录用户同意的能力集合]
+     * [setPluginGrants - 逐项授予 / 撤销插件授权]
      * @reads 无
-     * @writes pluginSlice.plugins
-     * @see shared/ipc/plugin.ts → plugin.recordConsent
-     * @see mock-bridge.ts → plugin.recordConsent
-     * @see preview-bridge/index.ts → plugin.recordConsent
-     */
-    recordPluginConsent: async (
-      id: string,
-      grants: string[],
-    ): Promise<IpcResult<PluginSummary>> => {
-      clearError(get, SCOPE);
-      const result = await window.digitalLife.plugin.recordConsent(id, grants);
-      if (!result.ok) {
-        captureError(get, result.error, SCOPE);
-        return result;
-      }
-      await get().refreshPlugins();
-      return result;
-    },
-
-    /**
-     * [setPluginGrants - 逐项撤销插件授权]
-     * @reads pluginSlice.plugins
      * @writes pluginSlice.plugins
      * @see shared/ipc/plugin.ts → plugin.setGrants
      * @see mock-bridge.ts → plugin.setGrants
@@ -127,25 +156,6 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
     setPluginGrants: async (id: string, grants: string[]): Promise<IpcResult<PluginSummary>> => {
       clearError(get, SCOPE);
       const result = await window.digitalLife.plugin.setGrants(id, grants);
-      if (!result.ok) {
-        captureError(get, result.error, SCOPE);
-        return result;
-      }
-      await get().refreshPlugins();
-      return result;
-    },
-
-    /**
-     * [reconsentPlugin - 手动「重新确认权限」：清授权 + 置禁用，副本与存储保留]
-     * @reads 无
-     * @writes pluginSlice.plugins
-     * @see shared/ipc/plugin.ts → plugin.reconsent
-     * @see mock-bridge.ts → plugin.reconsent
-     * @see preview-bridge/index.ts → plugin.reconsent
-     */
-    reconsentPlugin: async (id: string): Promise<IpcResult<PluginSummary>> => {
-      clearError(get, SCOPE);
-      const result = await window.digitalLife.plugin.reconsent(id);
       if (!result.ok) {
         captureError(get, result.error, SCOPE);
         return result;
@@ -172,9 +182,72 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
     },
 
     /**
-     * [uninstallPlugin - 卸载插件并刷新列表]
+     * [refreshPluginLists - 并发拉取「登记表 + 内置目录」并一次性写入]
+     *
+     * 卸载 / 恢复会同时改动这两份数据：分两次顺序 set 时，两次渲染之间会短暂出现
+     * 「登记表已空但墓碑还没来」（左侧树闪成空态）或「插件已回来但墓碑还在」
+     * （同一插件显示成两行）的中间帧——用户可见的闪烁。这里两个请求并发发出，
+     * 结果合并进**一次** `set`，渲染层只看到最终形状。
+     *
+     * 刻意不置 `pluginsLoading`：卸载最后一个插件后 `plugins` 会变空，
+     * 置 loading 会让 `loading && plugins.length === 0` 的分支把整棵树换成加载行。
+     * 这里只做数据写入，loading 语义归 `refreshPlugins`（首屏加载用）。
      * @reads 无
-     * @writes pluginSlice.plugins
+     * @writes pluginSlice.plugins, pluginSlice.pluginBuiltins
+     * @see shared/ipc/plugin.ts → plugin.list
+     * @see shared/ipc/plugin.ts → plugin.listBuiltin
+     */
+    refreshPluginLists: async (): Promise<void> => {
+      // 合并刷新同时推进两个频道：它之后落定的旧单频道响应应当被丢弃。
+      const pluginsGeneration = beginPluginListRequest();
+      const builtinsGeneration = beginBuiltinListRequest();
+      clearError(get, SCOPE);
+      const [pluginsResult, builtinsResult] = await Promise.all([
+        window.digitalLife.plugin.list(),
+        window.digitalLife.plugin.listBuiltin(),
+      ]);
+      // 两边都失败时保持原状并报错；单边失败只更新成功的那一份，避免误清空。
+      if (!pluginsResult.ok && !builtinsResult.ok) {
+        captureError(get, pluginsResult.error, SCOPE);
+        return;
+      }
+      const patch: Partial<StoreState> = {};
+      if (pluginsResult.ok) {
+        patch.plugins = pluginsResult.data;
+      }
+      if (builtinsResult.ok) {
+        patch.pluginBuiltins = builtinsResult.data;
+      }
+      // 两个频道各自判最新：任一频道已被更新的请求接管就跳过该频道的写入，
+      // 但另一频道仍可落地（单边失败语义与代际守卫互不干扰）。
+      if (!isLatestPluginListRequest(pluginsGeneration)) {
+        delete patch.plugins;
+      }
+      if (!isLatestBuiltinListRequest(builtinsGeneration)) {
+        delete patch.pluginBuiltins;
+      }
+      if (!pluginsResult.ok) {
+        captureError(get, pluginsResult.error, SCOPE);
+      }
+      if (!builtinsResult.ok) {
+        captureError(get, builtinsResult.error, SCOPE);
+      }
+      if (Object.keys(patch).length === 0) {
+        return;
+      }
+      set(patch);
+    },
+
+    /**
+     * [uninstallPlugin - 卸载插件并刷新列表]
+     *
+     * 内置插件卸载后要在登记表里留下墓碑，界面据此提供「恢复」入口。墓碑状态住在
+     * `pluginBuiltins` 里，因此这里必须**同时**刷新内置目录：只刷 `plugins` 会让
+     * 卸载后的内置插件从界面彻底消失、没有任何恢复入口（用户反馈）。
+     *
+     * 两份数据经 `refreshPluginLists` 一次性写入：分两次 set 会让左侧树闪一下空态。
+     * @reads 无
+     * @writes pluginSlice.plugins, pluginSlice.pluginBuiltins
      * @see shared/ipc/plugin.ts → plugin.uninstall
      * @see mock-bridge.ts → plugin.uninstall
      * @see preview-bridge/index.ts → plugin.uninstall
@@ -186,7 +259,7 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
         captureError(get, result.error, SCOPE);
         return result;
       }
-      await get().refreshPlugins();
+      await get().refreshPluginLists();
       return result;
     },
 
@@ -483,7 +556,12 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
      * @see shared/ipc/plugin.ts → plugin.listBuiltin
      */
     refreshBuiltinPlugins: async () => {
+      const generation = beginBuiltinListRequest();
       const result = await window.digitalLife.plugin.listBuiltin();
+      // 旧响应晚到：丢弃，避免把已被恢复掉的墓碑写回。
+      if (!isLatestBuiltinListRequest(generation)) {
+        return;
+      }
       if (!result.ok) {
         captureError(get, result.error, SCOPE);
         return;
@@ -493,6 +571,9 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
 
     /**
      * [restorePlugin - 恢复被卸载的内置插件，并刷新插件与目录列表]
+     *
+     * 与卸载同理：两份数据必须一次性写入，否则会先出现「墓碑 + 插件同名两行」的
+     * 中间帧（用户可见的闪烁）。
      * @writes pluginSlice.plugins, pluginSlice.pluginBuiltins
      * @see shared/ipc/plugin.ts → plugin.restore
      */
@@ -503,8 +584,7 @@ export function createPluginActions(set: StoreApi<StoreState>['setState'], get: 
         captureError(get, result.error, SCOPE);
         return result;
       }
-      await get().refreshPlugins();
-      await get().refreshBuiltinPlugins();
+      await get().refreshPluginLists();
       return result;
     },
   };

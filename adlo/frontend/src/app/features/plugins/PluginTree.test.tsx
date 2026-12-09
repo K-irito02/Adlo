@@ -60,6 +60,7 @@ function renderTree({
     onToggleCategory: vi.fn(),
     onOpenCategoryMenu: vi.fn(),
     onOpenPluginMenu: vi.fn(),
+    removedBuiltins: [],
     labels: {
       categoryMenu: '分类操作',
       pluginMenu: '插件操作',
@@ -68,6 +69,7 @@ function renderTree({
       statusEnabled: '启用',
       statusStopped: '停止',
       statusDisabled: '禁用',
+      statusRemoved: '已卸载（内置插件）',
       expand: '展开',
       collapse: '折叠',
     },
@@ -293,5 +295,38 @@ describe('PluginTree', () => {
     renderTree({ plugins: [plugin({ id: 'p1', name: '插件一', status: 'enabled' })] });
     const li = treeRow('插件一').closest('li') as HTMLElement;
     expect(li.querySelector('.adl-plugin-tree__status.is-ok')).not.toBeNull();
+  });
+
+  it('renders a removed builtin with a neutral dot and no dnd anchor', () => {
+    renderTree({
+      plugins: [plugin({ id: 'p1', name: '插件一' })],
+      handlers: {
+        removedBuiltins: [{ id: 'adlo.builtin.translate', name: '翻译', version: '0.1.0' }],
+      },
+    });
+
+    const li = treeRow('翻译').closest('li') as HTMLElement;
+    expect(li.querySelector('.adl-plugin-tree__status.is-removed')).not.toBeNull();
+    // 墓碑不参与拖拽：行上不应有 `data-plugin-dnd` 锚点。
+    expect(treeRow('翻译').getAttribute('data-plugin-dnd')).toBeNull();
+    // 也不提供「更多操作」（生命周期菜单对已卸载插件没有意义）。
+    expect(within(li).queryByRole('button', { name: '插件操作' })).toBeNull();
+  });
+
+  it('shows the empty hint inside an expanded empty category, not above the tree', () => {
+    renderTree({ plugins: [], handlers: { emptyHint: '暂无插件' } });
+
+    const hint = screen.getByText('暂无插件');
+    // 提示必须在段包装内部（与段头同级），而不是树容器最前面。
+    const entry = hint.closest('.adl-multitree-entry');
+    expect(entry).not.toBeNull();
+    expect(entry?.querySelector('.adl-multitree-entry__header')).not.toBeNull();
+    expect(document.querySelector('.adl-plugin-tree > .adl-plugin-tree__empty-hint')).toBeNull();
+  });
+
+  it('hides the empty hint when the empty category is collapsed', () => {
+    renderTree({ plugins: [], expanded: { default: false }, handlers: { emptyHint: '暂无插件' } });
+
+    expect(screen.queryByText('暂无插件')).toBeNull();
   });
 });

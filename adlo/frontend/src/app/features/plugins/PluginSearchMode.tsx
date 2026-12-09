@@ -24,6 +24,8 @@ interface PluginSearchModeProps {
     statusEnabled: string;
     statusStopped: string;
     statusDisabled: string;
+    /** 已卸载的内置插件（墓碑）状态文案；搜索模式不列墓碑，但类型与列表同源。 */
+    statusRemoved: string;
     moreActions: string;
     listLabel: string;
     consentGranted: string;

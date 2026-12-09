@@ -43,7 +43,7 @@ export function useRightPanelViewProps() {
   // 面板列表/树/计数均不重复计入（与 useBrowserTabs / useTerminalPanel 同一口径）。
   const panelBrowserTabCount = panelTabSelectors.usePanelBrowserTabCount();
   const panelTerminalTabCount = panelTabSelectors.usePanelTerminalTabCount();
-  // 待处置插件数：未完成授权确认的插件。版本待确认按决策 H 折叠为未同意；
+  // 待处置插件数：未完成授权确认的插件（导入即 consented，故通常为 0）；
   // 运行态 error 待票 06 落地后并入此口径。
   const pluginsNeedingAction = useAppStore((s) => s.plugins.filter((p) => !p.consented).length);
 

@@ -1,6 +1,6 @@
 // src/app/components/terminal/TerminalPaneView.tsx
 import { useRef } from 'react';
-import { IconAlertTriangle } from '@icons';
+import { IconAlertCircle } from '@icons';
 import { useTCopy } from '@i18n/useTCopy';
 import type { TerminalPane } from '@stores/slices/terminalSliceTypes';
 import { XtermTerminal, type XtermTerminalHandle } from './XtermTerminal';
@@ -61,7 +61,7 @@ export function TerminalPaneView({
       />
       {hasError && (
         <div className="adl-terminal-error-note">
-          <IconAlertTriangle size={14} decorative />
+          <IconAlertCircle size={14} decorative />
           <span>{t.terminalShellNotFound}</span>
         </div>
       )}

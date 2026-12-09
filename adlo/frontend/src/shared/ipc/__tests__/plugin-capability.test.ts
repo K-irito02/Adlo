@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capabilityAvailability } from '../plugin';
+import { capabilityAvailability, capabilityPurposeKey } from '../plugin';
 import type { CapabilityUnavailableReason } from '../plugin';
 
 /** 桌面壳：全部能力可用（对应 tauri-bridge 的覆盖实现）。 */
@@ -41,5 +41,29 @@ describe('capabilityAvailability', () => {
 
     expect(result.map((entry) => entry.id)).toEqual(['panel.ui', 'plugin.storage']);
     expect(result.every((entry) => entry.available && entry.reason === null)).toBe(true);
+  });
+});
+
+describe('capabilityPurposeKey', () => {
+  it('maps the three declared capabilities to their i18n keys', () => {
+    expect(capabilityPurposeKey('panel.ui')).toBe('pluginCapabilityPurposePanelUi');
+    expect(capabilityPurposeKey('plugin.storage')).toBe('pluginCapabilityPurposeStorage');
+    expect(capabilityPurposeKey('browser.contentScript')).toBe(
+      'pluginCapabilityPurposeContentScript',
+    );
+  });
+
+  it('returns null for unknown capabilities', () => {
+    expect(capabilityPurposeKey('browser.teleport')).toBeNull();
+    expect(capabilityPurposeKey('')).toBeNull();
+  });
+
+  it('does not leak Object.prototype members as capability purposes', () => {
+    // 能力 id 是外部字符串：原型链键必须走 Object.hasOwn，否则会返回函数/对象，
+    // 调用方 `t[key]` 拿到 undefined 而渲染空白（兜底文案失效）。
+    expect(capabilityPurposeKey('constructor')).toBeNull();
+    expect(capabilityPurposeKey('__proto__')).toBeNull();
+    expect(capabilityPurposeKey('toString')).toBeNull();
+    expect(capabilityPurposeKey('hasOwnProperty')).toBeNull();
   });
 });

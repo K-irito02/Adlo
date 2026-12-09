@@ -307,7 +307,7 @@ Used in the dashboard health / retrieval grids.
 
 ```ts
 renderIcon("home", { size: "md", decorative: true });
-renderIcon("alert-triangle", { size: "lg", title: "Warning" });
+renderIcon("alert-circle", { size: "lg", title: "Warning" });
 ```
 
 - `decorative: true` → `aria-hidden="true" focusable="false"`.
@@ -364,7 +364,7 @@ React API: `Toast` and `ToastContainer` from `frontend/src/app/components/Toast.
 | Type | Icon | Color | Use Case |
 |------|------|-------|----------|
 | `success` | Circle + checkmark (`check-circle`) | `var(--color-success)` (green) | Success confirmations |
-| `warning` | Triangle (`alert-triangle`) | `var(--color-warning)` (orange) | Warnings, prompts |
+| `warning` | Circle + exclamation (`alert-circle`) | `var(--color-warning)` (orange) | Warnings, prompts |
 | `error` | Circle + cross (`x-circle`) | `var(--color-danger)` (red) | Error messages |
 
 ### Design Specifications

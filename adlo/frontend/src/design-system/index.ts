@@ -10,13 +10,7 @@ export {
   type Renderable,
 } from './html';
 
-export {
-  renderIcon,
-  listIcons,
-  type IconName,
-  type IconSize,
-  type RenderIconOptions,
-} from './icons';
+export { renderIcon, type IconName, type IconSize, type RenderIconOptions } from './icons';
 
 export {
   ThemeController,

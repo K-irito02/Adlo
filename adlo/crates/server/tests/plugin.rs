@@ -107,7 +107,7 @@ async fn install_ready_with(
     let (status, body) = send(
         state.clone(),
         Method::POST,
-        "/plugin/consent",
+        "/plugin/grants",
         Some(json!({ "id": id, "grants": grants })),
     )
     .await;
@@ -164,7 +164,9 @@ async fn import_then_list_returns_the_plugin() {
     assert_eq!(body["ok"], json!(true));
     assert_eq!(body["data"]["id"], json!("dev.example.demo"));
     assert_eq!(body["data"]["status"], json!("disabled"));
-    assert_eq!(body["data"]["consented"], json!(false));
+    // 2026-12-08 决策：导入即视为已知情（consented = true），但能力默认全关。
+    assert_eq!(body["data"]["consented"], json!(true));
+    assert_eq!(body["data"]["grants"], json!([]));
     assert_eq!(body["data"]["capabilities"], json!(["panel.ui"]));
 
     let (_, list) = send(state, Method::GET, "/plugin/list", None).await;
@@ -218,7 +220,7 @@ async fn import_rejects_a_malformed_body() {
 }
 
 #[tokio::test]
-async fn enabling_requires_consent_then_works() {
+async fn imported_plugin_can_be_enabled_without_a_consent_step() {
     let state = state().await;
     let source = write_plugin_dir("1.0.0");
     send(
@@ -229,27 +231,7 @@ async fn enabling_requires_consent_then_works() {
     )
     .await;
 
-    let (status, denied) = send(
-        state.clone(),
-        Method::POST,
-        "/plugin/status",
-        Some(json!({ "id": "dev.example.demo", "status": "enabled" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(denied["error"]["code"], json!("APPROVAL_REQUIRED"));
-
-    let (status, consented) = send(
-        state.clone(),
-        Method::POST,
-        "/plugin/consent",
-        Some(json!({ "id": "dev.example.demo", "grants": ["panel.ui"] })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{consented}");
-    assert_eq!(consented["data"]["consented"], json!(true));
-    assert_eq!(consented["data"]["grants"], json!(["panel.ui"]));
-
+    // 二次确认流程已废除：导入即已确认，启用不再要求先走同意接口。
     let (status, enabled) = send(
         state,
         Method::POST,
@@ -259,10 +241,12 @@ async fn enabling_requires_consent_then_works() {
     .await;
     assert_eq!(status, StatusCode::OK, "{enabled}");
     assert_eq!(enabled["data"]["status"], json!("enabled"));
+    // 启用不补授权：能力仍全关，等用户在权限表里逐项开启。
+    assert_eq!(enabled["data"]["grants"], json!([]));
 }
 
 #[tokio::test]
-async fn grants_can_only_be_revoked() {
+async fn grants_can_be_granted_and_revoked_in_place() {
     let state = state().await;
     let source = write_plugin_dir("1.0.0");
     send(
@@ -272,16 +256,21 @@ async fn grants_can_only_be_revoked() {
         Some(json!({ "sourcePath": source.to_string_lossy() })),
     )
     .await;
-    send(
+
+    // 勾选即授权（不再有「新增授权必须先同意」的门槛）。
+    let (status, granted) = send(
         state.clone(),
         Method::POST,
-        "/plugin/consent",
+        "/plugin/grants",
         Some(json!({ "id": "dev.example.demo", "grants": ["panel.ui"] })),
     )
     .await;
+    assert_eq!(status, StatusCode::OK, "{granted}");
+    assert_eq!(granted["data"]["grants"], json!(["panel.ui"]));
 
+    // 取消勾选即撤销，consented 不受影响。
     let (status, revoked) = send(
-        state.clone(),
+        state,
         Method::POST,
         "/plugin/grants",
         Some(json!({ "id": "dev.example.demo", "grants": [] })),
@@ -290,20 +279,10 @@ async fn grants_can_only_be_revoked() {
     assert_eq!(status, StatusCode::OK, "{revoked}");
     assert_eq!(revoked["data"]["grants"], json!([]));
     assert_eq!(revoked["data"]["consented"], json!(true));
-
-    let (status, expanded) = send(
-        state,
-        Method::POST,
-        "/plugin/grants",
-        Some(json!({ "id": "dev.example.demo", "grants": ["panel.ui"] })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(expanded["error"]["code"], json!("APPROVAL_REQUIRED"));
 }
 
 #[tokio::test]
-async fn consent_rejects_unknown_capability() {
+async fn grants_reject_unknown_capability() {
     let state = state().await;
     let source = write_plugin_dir("1.0.0");
     send(
@@ -317,7 +296,7 @@ async fn consent_rejects_unknown_capability() {
     let (status, body) = send(
         state,
         Method::POST,
-        "/plugin/consent",
+        "/plugin/grants",
         Some(json!({ "id": "dev.example.demo", "grants": ["browser.teleport"] })),
     )
     .await;
@@ -351,7 +330,7 @@ async fn unknown_status_is_a_client_error_not_storage() {
 }
 
 #[tokio::test]
-async fn stopping_without_consent_is_rejected() {
+async fn stopping_an_imported_plugin_succeeds() {
     let state = state().await;
     let source = write_plugin_dir("1.0.0");
     send(
@@ -362,6 +341,7 @@ async fn stopping_without_consent_is_rejected() {
     )
     .await;
 
+    // 导入即已确认，停止（仍会挂载沙箱）不再被同意门拦住。
     let (status, body) = send(
         state,
         Method::POST,
@@ -370,8 +350,8 @@ async fn stopping_without_consent_is_rejected() {
     )
     .await;
 
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body["error"]["code"], json!("APPROVAL_REQUIRED"));
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["status"], json!("stopped"));
 }
 
 async fn send_raw(
@@ -478,7 +458,7 @@ async fn storage_without_grant_is_rejected_and_writes_nothing() {
     send(
         state.clone(),
         Method::POST,
-        "/plugin/consent",
+        "/plugin/grants",
         Some(json!({ "id": "dev.example.demo", "grants": ["panel.ui"] })),
     )
     .await;
@@ -502,7 +482,7 @@ async fn storage_without_grant_is_rejected_and_writes_nothing() {
     send(
         state.clone(),
         Method::POST,
-        "/plugin/consent",
+        "/plugin/grants",
         Some(json!({ "id": "dev.example.demo", "grants": ["panel.ui", "plugin.storage"] })),
     )
     .await;
@@ -630,7 +610,7 @@ async fn content_scripts_require_the_grant() {
     send(
         state.clone(),
         Method::POST,
-        "/plugin/consent",
+        "/plugin/grants",
         Some(json!({ "id": "dev.example.demo", "grants": ["panel.ui"] })),
     )
     .await;
@@ -663,6 +643,46 @@ async fn content_scripts_require_the_grant() {
     )
     .await;
     assert_eq!(body["data"]["plugins"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn content_scripts_follow_the_runtime_host_env() {
+    // 回归（R1 rev1 F1）：桌面端改语言 / 主题走 `/app/host-env` 同步到 server 运行时；
+    // 注入下发的 env 必须跟着变，否则角标要重启应用才跟随。
+    let state = state().await;
+    let source = write_content_plugin_dir("dev.example.demo", r#"["https://example.com/*"]"#, "");
+    install_ready_with(
+        state.clone(),
+        "dev.example.demo",
+        &source,
+        &["panel.ui", "browser.contentScript"],
+    )
+    .await;
+
+    let (status, _) = send(
+        state.clone(),
+        Method::POST,
+        "/app/host-env",
+        Some(json!({ "language": "en-US", "themeMode": "light" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (_, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/content-scripts",
+        Some(json!({ "id": "dev.example.demo", "url": "https://example.com/" })),
+    )
+    .await;
+    let script = body["data"]["plugins"][0]["evals"][0]["script"]
+        .as_str()
+        .or_else(|| body["data"]["plugins"][0]["evals"][0].as_str())
+        .unwrap_or_default();
+    assert!(
+        script.contains("en-US") || script.contains("\\\"theme\\\":\\\"light\\\""),
+        "注入的环境必须反映运行时下发的语言 / 主题，实际：{body}"
+    );
 }
 
 #[tokio::test]
@@ -808,55 +828,6 @@ async fn uninstall_clears_registry_storage_and_copy() {
     // 宿主副本被删除，用户源目录保留。
     assert!(!state.data_dir.join("plugins/dev.example.demo").exists(), "副本必须删除");
     assert!(source.join("panel/index.html").exists(), "用户源目录不得被改动");
-}
-
-#[tokio::test]
-async fn reconsent_clears_grants_and_returns_disabled() {
-    let state = state().await;
-    let source = write_plugin_dir_with("dev.example.demo", "1.0.0", STORAGE_CAPS);
-    install_ready(state.clone(), "dev.example.demo", &source).await;
-
-    let (status, body) = send(
-        state.clone(),
-        Method::POST,
-        "/plugin/reconsent",
-        Some(json!({ "id": "dev.example.demo" })),
-    )
-    .await;
-
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["data"]["status"], json!("disabled"));
-    assert_eq!(body["data"]["consented"], json!(false));
-    assert_eq!(body["data"]["grants"], json!([]));
-
-    // 副本仍在：重新确认不删除任何文件。
-    assert!(state.data_dir.join("plugins/dev.example.demo").exists());
-
-    // 同意门重新生效：未确认不能启用。
-    let (status, denied) = send(
-        state,
-        Method::POST,
-        "/plugin/status",
-        Some(json!({ "id": "dev.example.demo", "status": "enabled" })),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(denied["error"]["code"], json!("APPROVAL_REQUIRED"));
-}
-
-#[tokio::test]
-async fn reconsent_unknown_plugin_is_not_found() {
-    let state = state().await;
-    let (status, body) = send(
-        state,
-        Method::POST,
-        "/plugin/reconsent",
-        Some(json!({ "id": "dev.example.missing" })),
-    )
-    .await;
-
-    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
-    assert_eq!(body["error"]["code"], json!("NOT_FOUND"));
 }
 
 #[tokio::test]
@@ -1013,7 +984,7 @@ async fn restore_endpoint_reinstates_a_dismissed_builtin() {
 }
 
 /// 只允许恢复内嵌目录里的插件：否则在数据根下放一个有效插件目录就能拿到
-/// 一个「已同意 + 已启用 + 全授权」的内置插件，绕过同意对话框。
+/// 一个「已同意 + 已启用 + 全授权」的内置插件，绕过内置目录校验。
 #[tokio::test]
 async fn restore_rejects_an_id_outside_the_builtin_catalog() {
     let state = state().await;

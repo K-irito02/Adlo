@@ -60,11 +60,89 @@
   const PLUGIN_ID = "adlo.builtin.translate";
   const STATUS_ATTR = "data-adl-translate-status";
   const MARK = "data-adl-translated";
+  /** 内置插件当前只有一份单向模型：英文 → 简体中文。 */
+  const DEFAULT_TARGET_LANG = "zh-Hans";
 
   // 每次 apply 领一个编号；restore 递增编号让在途翻译立刻失效，避免还原后
   // 还在跑的 await 把译文写回页面。
   let runId = 0;
   let activeTranslator = null;
+
+  // ── 宿主语言 / 主题 ────────────────────────────────────────────
+  //
+  // 宿主在注入包装里下发 `window.__adlPluginHostEnv = { language, theme }`，两者都可能是
+  // `'system'`，由这里按浏览器偏好解析（与宿主 `resolveLanguage` 同一套规则）。
+  // 页面内 UI（下面的角标）因此跟随应用设置，而不是写死中文 + 深色。
+  const DEFAULT_HOST_ENV = { language: "system", theme: "system" };
+
+  function readHostEnv() {
+    const raw = window.__adlPluginHostEnv;
+    return raw && typeof raw === "object" ? raw : DEFAULT_HOST_ENV;
+  }
+
+  function resolveLocale(language) {
+    const normalized = typeof language === "string" ? language.trim().toLowerCase() : "";
+    if (normalized === "en-us") return "en-US";
+    if (normalized === "zh-cn") return "zh-CN";
+    const nav = (navigator.language || "").toLowerCase();
+    return nav.indexOf("zh") === 0 ? "zh-CN" : "en-US";
+  }
+
+  function resolveTheme(theme) {
+    if (theme === "light" || theme === "dark") return theme;
+    try {
+      return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    } catch (error) {
+      return "dark";
+    }
+  }
+
+  /** 角标文案表：与宿主 i18n 同口径（zh-CN / en-US 两套）。 */
+  const STATUS_COPY = {
+    "zh-CN": {
+      translating: () => "翻译中…",
+      translatingProgress: (done, total) => "翻译中… " + done + "/" + total,
+      done: () => "翻译完成",
+      noText: () => "没有需要翻译的文本",
+      alreadyTarget: () => "页面已经是目标语言",
+      hostFailed: (message) => "宿主翻译失败：" + message,
+      modelMissing: () =>
+        "翻译模型尚未安装：请在右侧插件面板点「下载模型」后再试",
+      insecure: () => "当前页面不支持端侧翻译（需要 https 或 localhost）",
+      noApi: () => "当前浏览器内核不支持端侧翻译（需要 WebView2 148+）",
+      unavailable: (error) => "翻译不可用：" + error,
+      noModel: () =>
+        "当前浏览器内核没有可用的端侧翻译模型，暂时无法翻译。" +
+        "可在右侧插件面板确认模型已下载，或换用支持端侧翻译的浏览器内核。",
+      downloadingPack: () => "正在下载语言包…",
+      downloadingPackPct: (pct) => "正在下载语言包… " + pct + "%",
+      createFailed: (error) => "无法创建翻译会话：" + error,
+      failed: (error) => "翻译失败：" + error,
+    },
+    "en-US": {
+      translating: () => "Translating…",
+      translatingProgress: (done, total) => "Translating… " + done + "/" + total,
+      done: () => "Translation complete",
+      noText: () => "Nothing to translate on this page",
+      alreadyTarget: () => "This page is already in the target language",
+      hostFailed: (message) => "Host translation failed: " + message,
+      modelMissing: () =>
+        "Translation model isn't installed. Download it from the Translate plugin in the right-side panel, then try again.",
+      insecure: () => "This page can't be translated locally (needs https or localhost)",
+      noApi: () => "This runtime has no on-device translation support (needs WebView2 148+)",
+      unavailable: (error) => "Translation unavailable: " + error,
+      noModel: () =>
+        "This runtime has no on-device translation model available right now.",
+      downloadingPack: () => "Downloading language pack…",
+      downloadingPackPct: (pct) => "Downloading language pack… " + pct + "%",
+      createFailed: (error) => "Couldn't start a translation session: " + error,
+      failed: (error) => "Translation failed: " + error,
+    },
+  };
+
+  function copyFor() {
+    return STATUS_COPY[resolveLocale(readHostEnv().language)];
+  }
 
   function readConfig() {
     // 配置按插件 id 分槽（宿主编排把配置写进 hooks[id].config）。
@@ -72,32 +150,66 @@
     const hooks = window.__adlPluginHooks;
     const mine = hooks && hooks[PLUGIN_ID];
     const cfg = mine && mine.config;
-    if (!cfg || typeof cfg.targetLang !== "string" || !cfg.targetLang)
-      return null;
-    return cfg;
+    if (cfg && typeof cfg.targetLang === "string" && cfg.targetLang) return cfg;
+    // 当前只有一份语言对（en → zh-Hans），面板不再有语言选择，配置可能从未写过。
+    // 缺省按这一份语言对翻译，而不是拒绝服务。
+    return { targetLang: DEFAULT_TARGET_LANG };
   }
 
-  function showStatus(text, tone, stayMs) {
+  /** 角标配色：四角直角、统一蓝底（亮暗两套蓝），不使用白/黑填充。 */
+  const BADGE_THEME = {
+    light: { info: "#2563eb", error: "#b91c1c", color: "#ffffff" },
+    dark: { info: "#1d4ed8", error: "#991b1b", color: "#ffffff" },
+  };
+
+  /** 最近一次角标内容：语言/主题变化时就地重绘，不用等下一次操作。 */
+  let lastStatus = null;
+
+  function paintStatus(el, tone) {
+    const palette = BADGE_THEME[resolveTheme(readHostEnv().theme)];
+    el.style.background = tone === "error" ? palette.error : palette.info;
+    el.style.color = palette.color;
+  }
+
+  function showStatus(build, tone, stayMs) {
+    const copy = copyFor();
+    lastStatus = { build, tone };
     let el = document.querySelector(`[${STATUS_ATTR}]`);
     if (!el) {
       el = document.createElement("div");
       el.setAttribute(STATUS_ATTR, "1");
       // 角标本身不该进翻译队列：translate="no" 会被 collectTextNodes 的过滤跳过。
       el.setAttribute("translate", "no");
+      el.setAttribute("role", "status");
       el.style.cssText =
         "position:fixed;right:12px;bottom:12px;z-index:2147483647;padding:6px 10px;" +
-        "border-radius:8px;font:12px/1.4 system-ui;opacity:.9;pointer-events:none;" +
-        "background:#111;color:#fff";
+        // 四角完全直角：不用圆角。
+        "border-radius:0;font:12px/1.4 system-ui;opacity:.94;pointer-events:none;";
       (document.body || document.documentElement).appendChild(el);
     }
-    el.textContent = text;
-    el.style.background = tone === "error" ? "#7f1d1d" : "#111";
+    el.textContent = build(copy);
+    paintStatus(el, tone);
     // 错误默认常驻（除非显式给时长）：用户需要读完说明才知道下一步做什么。
     if (tone === "done") {
       setTimeout(() => el.remove(), 3000);
     } else if (tone === "error" && stayMs) {
       setTimeout(() => el.remove(), stayMs);
     }
+  }
+
+  /** 宿主推送新语言/主题（`adl:plugin-host-env`）或系统配色变化时就地重绘角标。 */
+  function repaintStatus() {
+    const el = document.querySelector(`[${STATUS_ATTR}]`);
+    if (!el || !lastStatus) return;
+    el.textContent = lastStatus.build(copyFor());
+    paintStatus(el, lastStatus.tone);
+  }
+
+  window.addEventListener("adl:plugin-host-env", repaintStatus);
+  try {
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaintStatus);
+  } catch (error) {
+    /* 旧内核没有 addEventListener：角标只在下一次刷新时跟随主题 */
   }
 
   function insecureContext() {
@@ -335,9 +447,9 @@
       // 不能退回端侧 API 掩盖成「内核不支持」。
       var message = String(error && error.message ? error.message : error);
       if (message.indexOf("尚未安装") !== -1 || message.indexOf("NOT_FOUND") !== -1) {
-        showStatus("翻译模型尚未安装：请在右侧插件面板点「下载模型」后再试", "error", 12000);
+        showStatus((copy) => copy.modelMissing(), "error", 12000);
       } else {
-        showStatus("宿主翻译失败：" + message, "error", 12000);
+        showStatus((copy) => copy.hostFailed(message), "error", 12000);
       }
       return true;
     }
@@ -356,18 +468,14 @@
 
   async function apply() {
     const token = ++runId;
+    // 当前只有一份语言对，配置缺失不再是错误：按缺省目标语言翻译。
     const config = readConfig();
-    if (!config) {
-      // 文案要给出**可执行的下一步**：只说「未配置」用户不知道去哪里配。
-      showStatus("请先在右侧插件面板的「翻译」里选好目标语言并点保存", "error");
-      return;
-    }
     const nodes = collectTextNodes();
     if (nodes.length === 0) {
-      showStatus("没有需要翻译的文本", "done");
+      showStatus((copy) => copy.noText(), "done");
       return;
     }
-    showStatus("翻译中…");
+    showStatus((copy) => copy.translating());
     trace("apply start", { target: config.targetLang, nodes: nodes.length });
 
     // 首选宿主引擎：它是真正能用的那条路（真实模型、AVIF/多线程、离线）。
@@ -381,7 +489,7 @@
         if (token !== runId) return;
         if (handled) {
           index += batch.length;
-          showStatus("翻译中… " + index + "/" + nodes.length);
+          showStatus((copy) => copy.translatingProgress(index, nodes.length));
         } else {
           // 宿主明确不可用（浏览器预览）：跳出，走下面的端侧 API 路径。
           break;
@@ -389,7 +497,7 @@
       }
       if (token !== runId) return;
       if (index > 0) {
-        showStatus("翻译完成", "done");
+        showStatus((copy) => copy.done(), "done");
         return;
       }
     }
@@ -397,14 +505,14 @@
     // 兜底：WebView2 自带的端侧 API。实测多数环境模型不可用，但 API 存在时
     // 仍值得一试（用户的机器可能已装模型）。
     if (insecureContext()) {
-      showStatus("当前页面不支持端侧翻译（需要 https 或 localhost）", "error");
+      showStatus((copy) => copy.insecure(), "error");
       return;
     }
     if (typeof Translator === "undefined") {
-      showStatus("当前浏览器内核不支持端侧翻译（需要 WebView2 148+）", "error");
+      showStatus((copy) => copy.noApi(), "error");
       return;
     }
-    showStatus("翻译中…");
+    showStatus((copy) => copy.translating());
 
     const sourceLanguage = await withTimeout(detectSourceLanguage(nodes), 5000, "语言探测");
     if (token !== runId) return;
@@ -415,7 +523,7 @@
       sourceLanguage === config.targetLang ||
       sourceLanguage.toLowerCase() === config.targetLang.toLowerCase()
     ) {
-      showStatus("页面已经是目标语言", "done");
+      showStatus((copy) => copy.alreadyTarget(), "done");
       return;
     }
 
@@ -428,7 +536,7 @@
     } catch (error) {
       if (token !== runId) return;
       trace("availability failed", String(error));
-      showStatus(`翻译不可用：${String(error)}`, "error");
+      showStatus((copy) => copy.unavailable(String(error)), "error");
       return;
     }
     if (token !== runId) return;
@@ -436,18 +544,12 @@
       // 实测（2026-12-06，WebView2 158）：本机探测的 14 个目标语言对均返回
       // unavailable，即端侧翻译模型不可用。文案必须说明「当前设备用不了端侧翻译」，
       // 而不是让用户以为选错了语言。
-      const env = typeof Translator === "undefined" ? "（未暴露 Translator API）" : "";
       trace("availability unavailable", JSON.stringify(options));
-      showStatus(
-        `当前浏览器内核没有可用的端侧翻译模型${env}，暂时无法翻译。` +
-          `可在插件面板换一个目标语言再试；若仍不行，说明该功能需要可用的端侧模型。`,
-        "error",
-        12000,
-      );
+      showStatus((copy) => copy.noModel(), "error", 12000);
       return;
     }
     if (availability === "downloadable" || availability === "downloading") {
-      showStatus("正在下载语言包…");
+      showStatus((copy) => copy.downloadingPack());
     }
 
     let translator;
@@ -461,7 +563,7 @@
             m.addEventListener("downloadprogress", (event) => {
               const pct = Math.round((event.loaded ?? 0) * 100);
               trace("download progress", pct);
-              showStatus(`正在下载语言包… ${pct}%`);
+              showStatus((copy) => copy.downloadingPackPct(pct));
             });
           },
         }),
@@ -472,7 +574,7 @@
     } catch (error) {
       if (token !== runId) return;
       trace("create failed", String(error));
-      showStatus(`无法创建翻译会话：${String(error)}`, "error");
+      showStatus((copy) => copy.createFailed(String(error)), "error");
       return;
     }
     if (token !== runId) {
@@ -489,9 +591,9 @@
         if (token !== runId) break;
         await translateBatch(batch, translator, token);
       }
-      if (token === runId) showStatus("翻译完成", "done");
+      if (token === runId) showStatus((copy) => copy.done(), "done");
     } catch (error) {
-      if (token === runId) showStatus(`翻译失败：${String(error)}`, "error");
+      if (token === runId) showStatus((copy) => copy.failed(String(error)), "error");
     } finally {
       if (activeTranslator === translator) activeTranslator = null;
       try {

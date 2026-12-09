@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useRef, useState, useMemo } from 'react';
-import { IconAlertTriangle, IconCircle } from '@icons';
+import { IconAlertCircle, IconCircle } from '@icons';
 import { FileIcon } from '@shared/file-icon';
 import { CustomScrollArea } from './CustomScrollArea';
 import { TreeNodeRow } from './TreeNodeRow';
@@ -171,7 +171,7 @@ function VirtualNodeComponent<T extends FileTreeRenderableNode>({
         customMeta || isExternal || isDirty ? (
           <>
             {customMeta}
-            {isExternal ? <IconAlertTriangle size={12} decorative /> : null}
+            {isExternal ? <IconAlertCircle size={12} decorative /> : null}
             {isDirty ? (
               <IconCircle size={12} decorative className="adl-filetree__dirty-dot" />
             ) : null}

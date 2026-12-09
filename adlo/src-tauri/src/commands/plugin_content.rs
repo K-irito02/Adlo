@@ -408,10 +408,43 @@ async fn push_config(
     }
     .ok_or_else(|| AppError::Internal("ad-server 未就绪".to_string()))?;
     let config = fetch_config(&base_url, &plugin_id).await?;
+    // 语言 / 主题属于宿主事实：从 ad-server 的 `/app/info` 读；读不到时显式回落到
+    // 「跟随系统」两个标记值（与脚本侧 `resolveLocale` / `resolveTheme` 的判据一致）。
+    let (language, theme) = fetch_host_env(&base_url)
+        .await
+        .unwrap_or_else(|| ("system".to_string(), "system".to_string()));
+    let host_env = adl_plugin::HostEnv { language: language.as_str(), theme: theme.as_str() };
     webview
-        .eval(adl_plugin::config_eval(&plugin_id, config.as_deref().unwrap_or("null")))
+        .eval(adl_plugin::config_eval(&plugin_id, config.as_deref().unwrap_or("null"), host_env))
         .map_err(|error| AppError::Internal(format!("推送插件配置失败：{error}")))?;
     Ok(())
+}
+
+/// 从 ad-server 读宿主的语言 / 主题设置，用于给页面内 UI（角标）注入环境。
+///
+/// 读取失败不阻断注入：调用方回落到默认值（`system` / `system`），脚本自行解析，
+/// 界面也不会卡在某个硬编码语言上。`config.language` / `config.themeMode` 的取值
+/// 直接来自 `AppConfig`（如 `zh-CN` / `system` / `dark`）。
+async fn fetch_host_env(base_url: &str) -> Option<(String, String)> {
+    let client = http_client().ok()?;
+    let payload: Value =
+        client.get(format!("{base_url}/app/info")).send().await.ok()?.json().await.ok()?;
+    host_env_from_payload(&payload)
+}
+
+/// 从 `/app/info` 的响应体里取语言 / 主题。
+///
+/// 响应形状是 `{ ok, data }`，`data` 本身就是 `AppInfo`（字段平铺，`config` 是它的
+/// 直接子字段）。抽成纯函数是为了能用真实响应形状写单测——指针写错时
+/// 只会静默回落到 `system`，没有人会注意到。
+fn host_env_from_payload(payload: &Value) -> Option<(String, String)> {
+    if payload.get("ok").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let config = payload.pointer("/data/config")?;
+    let language = config.get("language").and_then(Value::as_str)?;
+    let theme = config.get("themeMode").and_then(Value::as_str)?;
+    Some((language.to_string(), theme.to_string()))
 }
 
 /// `plugin_active_for_tab`：查询该标签页上已激活的插件 id（稳定排序）。
@@ -470,6 +503,34 @@ mod tests {
         let payload =
             json!({ "ok": false, "error": { "code": "NOT_GRANTED", "message": "no grant" } });
         assert_eq!(config_from_payload(&payload), None);
+    }
+
+    #[test]
+    fn host_env_reads_the_real_app_info_shape() {
+        // 回归（R1 rev2）：`/app/info` 的真实形状是 `{ ok, data }`，`data` 就是 `AppInfo`
+        // 本身（`config` 是直接子字段）。此前读 `/data/info/config` 取不到值，
+        // 于是静默回落到 system/system。
+        let payload = json!({
+            "ok": true,
+            "data": {
+                "appName": "Adlo",
+                "version": "0.1.0",
+                "config": { "language": "en-US", "themeMode": "light" }
+            }
+        });
+        assert_eq!(
+            host_env_from_payload(&payload),
+            Some(("en-US".to_string(), "light".to_string()))
+        );
+    }
+
+    #[test]
+    fn host_env_is_none_for_error_envelope_or_missing_config() {
+        let error = json!({ "ok": false, "error": { "code": "INTERNAL", "message": "boom" } });
+        assert_eq!(host_env_from_payload(&error), None);
+
+        let no_config = json!({ "ok": true, "data": { "appName": "Adlo" } });
+        assert_eq!(host_env_from_payload(&no_config), None);
     }
 
     #[test]

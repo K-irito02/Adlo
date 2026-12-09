@@ -18,7 +18,12 @@ export interface PluginSummary {
   name: string;
   version: string;
   status: PluginStatus;
-  /** 用户是否已完成该插件身份的显式授权确认。 */
+  /**
+   * 是否已了解该插件声明的能力集合。
+   *
+   * 导入与内置登记即视为已知情（内核写入 `consented = 1`），不再有单独的确认流程；
+   * 能力是否可用由 `grants` 决定。
+   */
   consented: boolean;
   /**
    * 出厂内置插件标记。
@@ -26,8 +31,9 @@ export interface PluginSummary {
    * 首次以普通导入方式装入**新** id 时为 `false`；已内置的插件走普通重导入
    * （版本升级 / 同 id 重装）会保留该标记——`upsert` 的冲突分支不更新此列。
    *
-   * 前端面板当前不直接读取它（内置插件的恢复入口走 `pluginBuiltins` 目录），
-   * 但它是内核区分「出厂内置 / 用户导入」的真实状态，属于契约的一部分。
+   * 前端面板在卸载后用它决定选中项的归宿（内置插件留墓碑、第三方回落空态），
+   * 恢复入口本身走 `pluginBuiltins` 目录。它也是内核区分「出厂内置 / 用户导入」的
+   * 真实状态，属于契约的一部分。
    */
   builtin: boolean;
   /** 已授权能力 ID。 */
@@ -57,8 +63,8 @@ export interface PluginSummary {
    * 版本升级或同 id 重导入会把 `upsert` 的冲突分支刷新为当次时间，
    * 因此它不表达「首次安装时间」。
    *
-   * 前端当前没有读取点；它由内核在登记时写入并作为契约字段返回，
-   * 供诊断与后续排序使用。
+   * 前端当前无读取点；它作为登记行的契约字段随响应返回，保留是为了让 TS 类型
+   * 与后端 serde 形状一致（删掉会让契约失真）。
    */
   installedAt: string;
 }
@@ -81,7 +87,8 @@ export interface BuiltinPluginEntry {
  * 一次标签页激活切换的结果。
  *
  * `plugins` 是该标签页此时处于激活状态的插件 id 全量列表，前端据此整表覆盖，
- * 避免逐个增量更新导致的漂移。
+ * 避免逐个增量更新导致的漂移。其余字段由后端随响应返回，前端当前不读取
+ * （保留以让 TS 类型与 serde 形状一致）。
  */
 export interface ActivationReport {
   tabId: string;
@@ -97,6 +104,7 @@ export interface ActivationReport {
  * `dispatched` 是已把脚本派发给 WebView 的插件标识（`eval` 没有执行回执）；
  * `skipped` 给出未注入的插件与原因（`NOT_ENABLED` / `NOT_GRANTED` /
  * `ORIGIN_MISMATCH` / `SCRIPT_UNREADABLE` / `NOT_ACTIVATED`）。
+ * `tabId` 由后端随响应返回，前端当前不读取。
  */
 export interface InjectionReport {
   tabId: string;
@@ -112,6 +120,35 @@ export interface InjectionReport {
  * 由界面翻译成中英文案后展示，不静默失败。
  */
 export type CapabilityUnavailableReason = 'NOT_SUPPORTED_IN_BROWSER';
+
+/**
+ * 能力的「一句话作用」：面板「权限」表里的一列，帮助用户判断是否该授权。
+ *
+ * 故意放在前端而不是清单里：清单由插件作者编写，让插件自己写界面文案等于把 UI
+ * 质量交给第三方。这里是宿主对已知能力的解释——表里只放「能力 → i18n 键」的
+ * 对应关系，具体文案留在两种语言的字典里，未知能力由调用方用兜底键。
+ */
+export type CapabilityPurposeKey =
+  | 'pluginCapabilityPurposePanelUi'
+  | 'pluginCapabilityPurposeStorage'
+  | 'pluginCapabilityPurposeContentScript';
+
+const CAPABILITY_PURPOSE_KEYS: Record<string, CapabilityPurposeKey> = {
+  'panel.ui': 'pluginCapabilityPurposePanelUi',
+  'plugin.storage': 'pluginCapabilityPurposeStorage',
+  'browser.contentScript': 'pluginCapabilityPurposeContentScript',
+};
+
+/**
+ * 取能力的说明文案键；未知能力返回 `null`，由调用方改用兜底文案。
+ *
+ * 必须走 `Object.hasOwn`：能力 id 是外部字符串，`constructor` / `__proto__` /
+ * `toString` 这类原型链键会取到函数或对象，既不满足返回类型，也会让调用方
+ * `t[key]` 拿到 `undefined` 而渲染空白（兜底文案失效）。
+ */
+export function capabilityPurposeKey(id: string): CapabilityPurposeKey | null {
+  return Object.hasOwn(CAPABILITY_PURPOSE_KEYS, id) ? CAPABILITY_PURPOSE_KEYS[id] : null;
+}
 
 export interface CapabilityAvailability {
   id: string;
@@ -162,34 +199,18 @@ export interface PluginBridge {
   importFolder(sourcePath: string): Promise<IpcResult<PluginSummary>>;
 
   /**
-   * 变更生命周期状态；启用前内核会校验授权确认与宿主副本存在。
+   * 变更生命周期状态；启用前内核会校验宿主副本存在。
    * @command POST /plugin/status
    * @see httpBridge.ts → plugin.setStatus
    */
   setStatus(id: string, status: PluginStatus): Promise<IpcResult<PluginSummary>>;
 
   /**
-   * 记录用户已同意的能力集合（同意流程）。
-   * @command POST /plugin/consent
-   * @see httpBridge.ts → plugin.recordConsent
-   */
-  recordConsent(id: string, grants: string[]): Promise<IpcResult<PluginSummary>>;
-
-  /**
-   * 逐项撤销授权；新增授权必须走 `recordConsent`。
+   * 写入授权集合（勾选即授权、取消即撤销，无二次确认）。
    * @command POST /plugin/grants
    * @see httpBridge.ts → plugin.setGrants
    */
   setGrants(id: string, grants: string[]): Promise<IpcResult<PluginSummary>>;
-
-  /**
-   * 手动「重新确认权限」：清空授权与同意标记、把插件置为禁用，副本与存储保留。
-   *
-   * 用于版本变更后或用户主动要求重新走同意流程；确认前插件保持不可用。
-   * @command POST /plugin/reconsent
-   * @see httpBridge.ts → plugin.reconsent
-   */
-  reconsent(id: string): Promise<IpcResult<PluginSummary>>;
 
   /**
    * 卸载插件：删除登记项、授权、宿主副本与存储命名空间。

@@ -27,6 +27,8 @@ export interface PluginTreeNode extends FileTreeRenderableNode {
   /** 插件节点：用于行内状态点与徽标。 */
   status?: PluginSummary['status'];
   version?: string;
+  /** 已卸载的内置插件（墓碑）：状态点灰、不可拖拽、主区只显示「恢复」。 */
+  removed?: boolean;
 }
 
 export interface BuildPluginTreeInput {
@@ -36,6 +38,13 @@ export interface BuildPluginTreeInput {
   categoryByPlugin: Record<string, string>;
   categoryOrder: Record<string, string[]>;
   defaultCategoryName: string;
+  /**
+   * 被卸载的内置插件（墓碑）——它们不在 `plugins` 里，但仍要出现在树中：
+   * 固定在默认分类下，状态点显示为「已卸载」。
+   *
+   * 用户 2026-12-08 明确要求：内置插件被卸载后不要从左侧边栏消失，且回到默认分类。
+   */
+  removedBuiltins?: { id: string; name: string; version: string }[];
 }
 
 /** 分类节点路径前缀，保证与插件节点（`plugin:`）不冲突。 */
@@ -93,19 +102,34 @@ export function buildPluginTree(input: BuildPluginTreeInput): PluginTreeNode[] {
     });
   };
 
-  const buildGroup = (
-    category: PluginCategory,
-    depth: number,
-    visited: ReadonlySet<string>,
-  ): PluginTreeNode | null => {
+  /**
+   * 已卸载的内置插件：只在「默认分类」下出现，状态点用中性灰。
+   *
+   * 它们不在 `plugins` 里（登记表已删行），因此单独构造节点；`removed` 让界面把它
+   * 与普通插件区分开（不可拖拽、主区显示「恢复」而不是插件详情）。
+   */
+  const removedNodesOf = (categoryId: string): PluginTreeNode[] =>
+    categoryId === DEFAULT_PLUGIN_CATEGORY
+      ? (input.removedBuiltins ?? []).map((entry) => ({
+          path: `${PLUGIN_NODE_PREFIX}${entry.id}`,
+          name: entry.name,
+          kind: 'file' as const,
+          nodeType: 'plugin' as const,
+          pluginId: entry.id,
+          version: entry.version,
+          removed: true,
+          children: [] as PluginTreeNode[],
+        }))
+      : [];
+
+  const buildGroup = (category: PluginCategory, visited: ReadonlySet<string>): PluginTreeNode => {
     const nextVisited = new Set(visited);
     nextVisited.add(category.id);
     const childCategories = allCategories.filter((candidate) => candidate.parent === category.id);
     const plugins = pluginsOf(category.id);
     const childGroups = childCategories
       .filter((candidate) => !nextVisited.has(candidate.id))
-      .map((candidate) => buildGroup(candidate, depth + 1, nextVisited))
-      .filter((candidate): candidate is PluginTreeNode => candidate !== null);
+      .map((candidate) => buildGroup(candidate, nextVisited));
 
     const categoryNodeOf = new Map(
       childGroups.map((node) => [categoryNodeKey(node.categoryId ?? ''), node]),
@@ -135,6 +159,10 @@ export function buildPluginTree(input: BuildPluginTreeInput): PluginTreeNode[] {
         children.push(node);
       }
     }
+    // 已卸载的内置插件固定追加在默认分类末尾：它们不在同级序列里（登记表已删行，
+    // 序列中的键会失效被剔除），也不该参与拖拽排序。
+    const removedNodes = removedNodesOf(category.id);
+    children.push(...removedNodes);
 
     const node: PluginTreeNode = {
       path: `${CATEGORY_NODE_PREFIX}${category.id}`,
@@ -142,7 +170,7 @@ export function buildPluginTree(input: BuildPluginTreeInput): PluginTreeNode[] {
       kind: 'directory',
       nodeType: 'category',
       categoryId: category.id,
-      pluginCount: plugins.length,
+      pluginCount: plugins.length + removedNodes.length,
       children,
     };
     // 空分类也占位：用户新建的分类必须一直可见。此前「无插件且无子分类就整枝丢弃」
@@ -159,9 +187,7 @@ export function buildPluginTree(input: BuildPluginTreeInput): PluginTreeNode[] {
     return !allCategories.some((candidate) => candidate.id === category.parent);
   });
 
-  return topCategories
-    .map((category) => buildGroup(category, 0, new Set()))
-    .filter((node): node is PluginTreeNode => node !== null);
+  return topCategories.map((category) => buildGroup(category, new Set()));
 }
 
 /** 顶层分类段：段头 = 顶层分类，段内 = 嵌套子分类 + 插件。 */

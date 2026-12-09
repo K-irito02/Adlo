@@ -28,9 +28,7 @@ function pluginFixture(overrides: Partial<PluginSummary> = {}): PluginSummary {
 interface BridgeCalls {
   list: ReturnType<typeof vi.fn>;
   setStatus: ReturnType<typeof vi.fn>;
-  recordConsent: ReturnType<typeof vi.fn>;
   setGrants: ReturnType<typeof vi.fn>;
-  reconsent: ReturnType<typeof vi.fn>;
   clearStorage: ReturnType<typeof vi.fn>;
   uninstall: ReturnType<typeof vi.fn>;
   revealInFileManager: ReturnType<typeof vi.fn>;
@@ -52,9 +50,7 @@ function stubBridge(
   const calls: BridgeCalls = {
     list: vi.fn(async () => ({ ok: true, data: plugins })),
     setStatus: vi.fn(async () => ({ ok: true, data: plugins[0] })),
-    recordConsent: vi.fn(async () => ({ ok: true, data: plugins[0] })),
     setGrants: vi.fn(async () => ({ ok: true, data: plugins[0] })),
-    reconsent: vi.fn(async () => ({ ok: true, data: plugins[0] })),
     clearStorage: vi.fn(async () => ({ ok: true, data: 3 })),
     uninstall: vi.fn(async () => ({ ok: true, data: undefined })),
     revealInFileManager: vi.fn(async () => ({ ok: true, data: true })),
@@ -74,9 +70,7 @@ function stubBridge(
         data: pluginFixture({ id: 'dev.example.new' }),
       })),
       setStatus: calls.setStatus,
-      recordConsent: calls.recordConsent,
       setGrants: calls.setGrants,
-      reconsent: calls.reconsent,
       clearStorage: calls.clearStorage,
       uninstall: calls.uninstall,
       capabilityUnsupportedReason: vi.fn((id: string) => unsupported[id] ?? null),
@@ -149,7 +143,7 @@ describe('PluginsPanel', () => {
 
     renderPanel();
 
-    expect(await screen.findByText(/还没有插件/)).toBeInTheDocument();
+    expect(await screen.findByText('暂无插件')).toBeInTheDocument();
   });
 
   it('disables the import entry in browser mode and explains why', async () => {
@@ -163,39 +157,32 @@ describe('PluginsPanel', () => {
     expect(importButton).toHaveAttribute('title', expect.stringContaining('桌面端'));
   });
 
-  it('asks for consent before enabling and records the accepted capabilities', async () => {
+  it('enables a plugin directly without asking for consent again', async () => {
     const calls = stubBridge([pluginFixture()]);
 
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
     fireEvent.click(screen.getByRole('button', { name: '启用' }));
 
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('启用前确认授权');
-    expect(dialog).toHaveTextContent('http://localhost:5173/*');
-
-    fireEvent.click(screen.getByRole('button', { name: '确认授权' }));
-
-    await waitFor(() => expect(calls.recordConsent).toHaveBeenCalledTimes(1));
-    expect(calls.recordConsent).toHaveBeenCalledWith('dev.example.demo', [
-      'panel.ui',
-      'plugin.storage',
-    ]);
+    // 2026-12-08 决策：导入即视为已知情，启用不再有确认弹窗。
     await waitFor(() =>
       expect(calls.setStatus).toHaveBeenCalledWith('dev.example.demo', 'enabled'),
     );
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('cancelling consent leaves the plugin disabled', async () => {
-    const calls = stubBridge([pluginFixture()]);
+  it('keeps unimported-capability grants untouched when enabling', async () => {
+    // 第三方导入即「已同意 + 能力全关」：启用不补授权，等用户在权限表里勾选。
+    const calls = stubBridge([pluginFixture({ consented: true })]);
 
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
     fireEvent.click(screen.getByRole('button', { name: '启用' }));
-    fireEvent.click(await screen.findByRole('button', { name: '取消' }));
 
-    expect(calls.recordConsent).not.toHaveBeenCalled();
-    expect(calls.setStatus).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(calls.setStatus).toHaveBeenCalledWith('dev.example.demo', 'enabled'),
+    );
+    expect(calls.setGrants).not.toHaveBeenCalled();
   });
 
   it('revokes a granted capability by unchecking it', async () => {
@@ -253,24 +240,15 @@ describe('PluginsPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
 
     const detail = await screen.findByRole('region', { name: '插件详情' });
-    // 注入被标为不可用并给出原因；面板 UI 仍标为可用。
-    expect(detail).toHaveTextContent('本环境不可用（浏览器模式不支持网页注入');
-    const panelRow = screen.getByRole('switch', { name: 'panel.ui' }).closest('div');
-    expect(panelRow).toHaveTextContent('本环境可用');
+    // 不可用行给一个警告图标（可用性列正常时留空）；面板 UI 行没有图标。
+    const warning = within(detail).getByRole('img', { name: /browser\.contentScript/ });
+    expect(warning).toBeInTheDocument();
+    const panelRow = screen.getByRole('switch', { name: 'panel.ui' }).closest('[role="row"]');
+    expect(panelRow).not.toBeNull();
+    expect(within(panelRow as HTMLElement).queryByRole('img')).toBeNull();
   });
 
-  it('shows every capability as available when the bridge reports desktop support', async () => {
-    stubBridge([pluginFixture({ capabilities: ['panel.ui', 'browser.contentScript'] })]);
-
-    renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-
-    const detail = await screen.findByRole('region', { name: '插件详情' });
-    expect(detail).not.toHaveTextContent('本环境不可用');
-    expect(detail).toHaveTextContent('本环境可用');
-  });
-
-  it('surfaces unavailability inside the consent dialog too', async () => {
+  it('opens a hint card (not a tooltip) from the capability warning icon', async () => {
     stubBridge(
       [
         pluginFixture({
@@ -283,11 +261,52 @@ describe('PluginsPanel', () => {
 
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-    fireEvent.click(screen.getByRole('button', { name: '启用' }));
 
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('browser.contentScript');
-    expect(dialog).toHaveTextContent('本环境不可用（浏览器模式不支持网页注入');
+    // 图标本身是圆形的告警图标，而不是三角警示。
+    const trigger = document.querySelector('.adl-plugin-archive__table-warning');
+    expect(trigger).not.toBeNull();
+
+    // 点击展开的是项目统一的「说明卡」（.hint-card），不是 tooltip。
+    fireEvent.click(trigger as HTMLElement);
+    const card = await screen.findByText('本环境不可用');
+    expect(card.closest('.hint-card')).not.toBeNull();
+    expect(document.querySelector('.adl-capability-warning__id')).toHaveTextContent(
+      'browser.contentScript',
+    );
+    expect(screen.queryByTestId('tooltip-content')).toBeNull();
+
+    // 复制按钮与能力标识同一行、固定在最右端。
+    const copy = document.querySelector('.adl-capability-warning__copy');
+    expect(copy).not.toBeNull();
+    expect(copy?.parentElement?.className).toContain('adl-capability-warning__idrow');
+  });
+
+  it('renders the purpose cell with an inner ellipsis wrapper', async () => {
+    stubBridge([pluginFixture({ capabilities: ['panel.ui'] })]);
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+
+    const cell = await screen.findByText('在插件面板内渲染插件自己的界面');
+    // 省略号必须挂在真正承载文本的内层 span 上：单元格本身是 flex 容器，
+    // 直接给它 `text-overflow` 只会硬裁剪（用户反馈「被截断、没有 ...」）。
+    const purposeCell = cell.closest('.adl-plugin-archive__table-cell--purpose');
+    expect(purposeCell).not.toBeNull();
+    expect(cell.tagName).toBe('SPAN');
+    expect(purposeCell?.getAttribute('title')).toBe('在插件面板内渲染插件自己的界面');
+  });
+
+  it('shows every capability as available when the bridge reports desktop support', async () => {
+    stubBridge([pluginFixture({ capabilities: ['panel.ui', 'browser.contentScript'] })]);
+
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+
+    const detail = await screen.findByRole('region', { name: '插件详情' });
+    // 可用时不画任何可用性文案 / 图标：只在异常处出现。
+    expect(within(detail).queryByRole('img')).toBeNull();
+    expect(detail).not.toHaveTextContent('本环境可用');
+    expect(detail).not.toHaveTextContent('本环境不可用');
   });
 
   it('toolbar first row keeps only navigator toggle and more-actions', async () => {
@@ -826,24 +845,38 @@ describe('PluginsPanel', () => {
       await waitFor(() => expect(calls.uninstall).toHaveBeenCalledWith('dev.example.demo'));
     });
 
-    it('re-consent clears grants and disables the plugin after confirmation', async () => {
+    it('has no re-confirm-permissions entry anywhere in the detail pane', async () => {
+      stubBridge([pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui'] })]);
+
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+      const detail = await screen.findByRole('region', { name: '插件详情' });
+
+      // 2026-12-08 决策：彻底移除「重新确认权限」（菜单 / 页脚 / 弹窗三处都不再存在）。
+      expect(within(detail).queryByRole('button', { name: /重新确认/ })).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('toggles a capability immediately without a confirmation dialog', async () => {
       const calls = stubBridge([
         pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui'] }),
       ]);
 
       renderPanel();
       fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
-      const detail = await screen.findByRole('region', { name: '插件详情' });
-      fireEvent.click(within(detail).getByRole('button', { name: '重新确认权限' }));
+      fireEvent.click(await screen.findByRole('switch', { name: 'plugin.storage' }));
 
-      const dialog = await screen.findByRole('dialog', { name: '重新确认权限' });
-      expect(dialog).toHaveTextContent('清空该插件的授权记录');
-      fireEvent.click(within(dialog).getByRole('button', { name: '重新确认权限' }));
-
-      await waitFor(() => expect(calls.reconsent).toHaveBeenCalledWith('dev.example.demo'));
+      // 取消二次确认：勾选即写授权，且不会有任何弹窗挡住这一步。
+      await waitFor(() =>
+        expect(calls.setGrants).toHaveBeenCalledWith('dev.example.demo', [
+          'panel.ui',
+          'plugin.storage',
+        ]),
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    it('enabling an unconsented plugin still asks for consent first', async () => {
+    it('enabling an unconsented plugin does not ask for consent first', async () => {
       const calls = stubBridge([pluginFixture({ consented: false })]);
 
       renderPanel();
@@ -851,12 +884,10 @@ describe('PluginsPanel', () => {
       // 生命周期按钮在常驻状态条上（不需要展开抽屉）。
       fireEvent.click(await screen.findByRole('button', { name: '启用' }));
 
-      const dialog = await screen.findByRole('dialog', { name: '启用前确认授权' });
-      fireEvent.click(within(dialog).getByRole('button', { name: '确认授权' }));
-
       await waitFor(() =>
         expect(calls.setStatus).toHaveBeenCalledWith('dev.example.demo', 'enabled'),
       );
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
   });
 
@@ -922,15 +953,141 @@ describe('PluginsPanel', () => {
       });
       renderPanel();
 
-      const restoreButton = await screen.findByRole('button', { name: /恢复/ });
-      expect(restoreButton).toBeInTheDocument();
+      // 墓碑留在左侧列表里（灰度状态点），选中后主区只有一个「恢复」按钮。
+      fireEvent.click(await screen.findByRole('button', { name: /翻译/ }));
+      const surface = await screen.findByTestId('plugin-removed-surface');
+      const restoreButton = within(surface).getByRole('button', { name: '恢复' });
+      // 主区除恢复入口外不再显示档案（权限 / 详情都不出现）。
+      expect(screen.queryByRole('region', { name: '插件详情' })).toBeNull();
+      expect(screen.queryByRole('switch', { name: /plugin\.storage/ })).toBeNull();
+      // 严格「只有一个按钮」：连名称提示行也不渲染（用户要求主区什么都没了）。
+      expect(surface.textContent).toBe('恢复');
 
-      // 二次确认后才真正调用桥接，且确认后清空待办。
       fireEvent.click(restoreButton);
       const dialog = await screen.findByRole('dialog', { name: '恢复内置插件' });
+      // 文案必须与真实行为一致（能力重新授权并启用、工具栏设置保留）。
+      expect(dialog).toHaveTextContent('全部能力重新授权并启用');
       fireEvent.click(within(dialog).getByRole('button', { name: '恢复' }));
 
       await waitFor(() => expect(calls.restore).toHaveBeenCalledWith('adlo.builtin.translate'));
+    });
+
+    it('does not open an empty context menu card on a tombstone row', async () => {
+      // 回归（用户 2026-12-09 反馈）：右键已卸载的内置插件会出现一张残缺的空菜单卡片。
+      // 根因：墓碑不在登记表里，`pluginMenuItems` 返回空数组，但菜单节点仍无条件渲染。
+      const calls = stubBridge([]);
+      calls.listBuiltin.mockResolvedValue({
+        ok: true,
+        data: [
+          {
+            id: 'adlo.builtin.translate',
+            name: '翻译',
+            version: '0.1.0',
+            installed: false,
+            dismissed: true,
+          },
+        ],
+      });
+      renderPanel('tree');
+
+      const row = await screen.findByText('翻译');
+      fireEvent.contextMenu(row);
+      fireEvent.mouseDown(row, { button: 2 });
+
+      // 不应有任何菜单容器出现（.adl-sidebar-menu 是 ContextMenu 的根）。
+      expect(document.querySelector('.adl-sidebar-menu')).toBeNull();
+    });
+
+    it('never renders the same plugin twice when a stale tombstone coexists with its row', async () => {
+      // 回归（R1 rev1 F3）：`refreshPluginLists` 两条腿分别判断，若「内置目录成功、登记表失败」
+      // 就会出现「登记表仍是卸载前的旧行 + 墓碑已就绪」。墓碑与插件行共用 `plugin:<id>` 这个
+      // key，会同时渲染同名两行并触发 React key 冲突。以登记表为准：有插件行时不显示墓碑。
+      const calls = stubBridge([
+        pluginFixture({ id: 'adlo.builtin.translate', name: '翻译', status: 'enabled' }),
+      ]);
+      calls.listBuiltin.mockResolvedValue({
+        ok: true,
+        data: [
+          {
+            id: 'adlo.builtin.translate',
+            name: '翻译',
+            version: '0.1.0',
+            installed: false,
+            dismissed: true,
+          },
+        ],
+      });
+      renderPanel('tree');
+
+      await screen.findByText('翻译');
+      const rows = screen.getAllByText('翻译').filter((el) => el.closest('.adl-filetree__row'));
+      expect(rows).toHaveLength(1);
+      expect(document.querySelectorAll('.adl-plugin-tree__status.is-removed')).toHaveLength(0);
+    });
+
+    it('refreshes the builtin catalog after uninstall so the tombstone shows up (regression)', async () => {
+      // 回归（用户反馈 2026-12-08）：卸载内置「翻译」后插件彻底消失、没有任何恢复入口。
+      // 根因：`uninstallPlugin` 只刷 `plugins`，不刷 `pluginBuiltins`，墓碑状态因此
+      // 进不了界面（`restorableBuiltins` 依赖它）。
+      const calls = stubBridge([
+        pluginFixture({
+          id: 'adlo.builtin.translate',
+          name: '翻译',
+          consented: true,
+          status: 'enabled',
+          grants: ['panel.ui'],
+        }),
+      ]);
+      calls.listBuiltin.mockResolvedValue({
+        ok: true,
+        data: [
+          {
+            id: 'adlo.builtin.translate',
+            name: '翻译',
+            version: '0.1.0',
+            installed: true,
+            dismissed: false,
+          },
+        ],
+      });
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /翻译/ }));
+      fireEvent.click(await screen.findByRole('button', { name: '卸载' }));
+      const dialog = await screen.findByRole('dialog', { name: '确认卸载' });
+
+      // 卸载后：登记表清空、墓碑出现。
+      calls.list.mockResolvedValue({ ok: true, data: [] });
+      calls.listBuiltin.mockResolvedValue({
+        ok: true,
+        data: [
+          {
+            id: 'adlo.builtin.translate',
+            name: '翻译',
+            version: '0.1.0',
+            installed: false,
+            dismissed: true,
+          },
+        ],
+      });
+      fireEvent.click(within(dialog).getByRole('button', { name: '卸载' }));
+
+      await waitFor(() => expect(calls.uninstall).toHaveBeenCalledWith('adlo.builtin.translate'));
+      // 关键：内置目录必须被重新拉取，否则墓碑行不会出现。
+      await waitFor(() => expect(calls.listBuiltin.mock.calls.length).toBeGreaterThan(1));
+      // 墓碑仍在左侧列表里；选中后主区出现「恢复」按钮。
+      fireEvent.click(await screen.findByRole('button', { name: /翻译/ }));
+      expect(await screen.findByTestId('plugin-removed-surface')).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: '恢复' })).toBeInTheDocument();
+    });
+
+    it('keeps the default category visible after the last plugin is uninstalled (regression)', async () => {
+      // 回归（用户反馈 2026-12-08）：卸载最后一个插件后「默认分类」顶层文件夹一起消失。
+      // 分类是持久结构，空登记表只能追加提示，不能替换整棵树。
+      stubBridge([]);
+      renderPanel('tree');
+
+      // 没有任何插件时，「默认分类」段头仍在。
+      expect(await screen.findByText('默认分类')).toBeInTheDocument();
     });
   });
 
@@ -1232,6 +1389,34 @@ describe('PluginsPanel', () => {
       expect(summary).not.toHaveTextContent('出厂授权');
       // 运行状态只在顶部状态行表达一次，摘要里不再重复。
       expect(within(summary).queryByText('运行状态')).toBeNull();
+    });
+
+    it('places the copy-ID button before the ID text (user feedback 2026-12-08)', async () => {
+      // 摘要表的「ID」行：复制按钮在左、ID 在右。旧实现把按钮放在 ID 之后，
+      // 用户明确要求移到左边（与其它行「先动作后值」的读法一致）。
+      stubBridge([pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui'] })]);
+
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+
+      const summary = await screen.findByRole('region', { name: '摘要' });
+      const idValue = summary.querySelector('.adl-plugin-archive__id');
+      expect(idValue).not.toBeNull();
+      const [first, second] = Array.from(idValue!.children);
+      expect(first?.classList.contains('adl-plugin-archive__id-copy')).toBe(true);
+      expect(second?.classList.contains('adl-plugin-archive__id-text')).toBe(true);
+    });
+
+    it('passes the app language to the sandbox along with the theme', async () => {
+      // 沙箱是 opaque origin：读不到宿主 i18n 字典，语言必须经 URL 参数显式下发。
+      stubBridge([pluginFixture({ consented: true, status: 'enabled', grants: ['panel.ui'] })]);
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: /演示插件/ }));
+
+      const frame = await screen.findByTitle('演示插件');
+      const src = frame.getAttribute('src') ?? '';
+      expect(src).toContain('theme=');
+      expect(src).toContain('locale=zh-CN');
     });
 
     it('declares no origins when the plugin has none', async () => {

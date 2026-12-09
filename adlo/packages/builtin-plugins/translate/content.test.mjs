@@ -231,3 +231,54 @@ test("content.js carries verbatim copies of the pure helpers from content.mjs", 
     );
   }
 });
+
+test("status badge is square-cornered and painted in theme-aware blue", () => {
+  // 用户要求（2026-12-08）：角标四角完全直角；填充统一用蓝色，亮暗各一套；
+  // 不使用白/黑填充。
+  const js = readFileSync(new URL("./content.js", import.meta.url), "utf8");
+
+  assert.ok(js.includes("border-radius:0"), "角标必须是直角（border-radius:0）");
+  assert.ok(
+    /const BADGE_THEME = \{[\s\S]*?light:[\s\S]*?dark:/.test(js),
+    "角标配色必须区分亮 / 暗两套",
+  );
+
+  const palette = extractFunction(js, "paintStatus");
+  // 取色必须真的来自配色表：`paintStatus` 里要出现 `BADGE_THEME` 的引用，
+  // 不能靠「全文包含 BADGE_THEME 定义」兜底（那样删掉取色逻辑也不会变红）。
+  assert.ok(palette.includes("BADGE_THEME"), "取色必须来自 BADGE_THEME 配色表");
+  // 不允许再出现硬编码的黑 / 白填充（`#111` / `#fff` 是旧实现的填充色）。
+  assert.ok(!/#111\b/.test(js), "不得用 #111 填充角标");
+  assert.ok(
+    !/background:#fff\b/.test(js),
+    "不得用 #fff 填充角标",
+  );
+});
+
+test("status badge follows the host language and theme", () => {
+  const js = readFileSync(new URL("./content.js", import.meta.url), "utf8");
+
+  assert.ok(js.includes("__adlPluginHostEnv"), "必须读宿主下发的语言 / 主题");
+  assert.ok(js.includes("adl:plugin-host-env"), "宿主推送语言 / 主题变化时要就地重绘");
+  assert.ok(js.includes("STATUS_COPY"), "角标文案必须走中 / 英两套表");
+  assert.ok(js.includes('"zh-CN"') && js.includes('"en-US"'), "两套语言都要有");
+  // 语言必须**取自宿主下发的值**，而不是常量查表：
+  // `copyFor` 里出现 `readHostEnv()`、且不是恒返回某一套表（删掉跟随逻辑必须变红）。
+  const copyFor = extractFunction(js, "copyFor");
+  assert.ok(copyFor.includes("readHostEnv"), "copyFor 必须从宿主环境读语言");
+  assert.ok(
+    !/return\s+STATUS_COPY\[\s*["']zh-CN["']\s*\]/.test(copyFor),
+    "copyFor 不得恒返回某一套文案（否则语言不跟随宿主）",
+  );
+
+  // 本用例断言：没有 `showStatus("…")` / `showStatus(`…`)` 这种直接传字符串的调用。
+  // 原因：语言需要就地热切换，实现里传入的是「取文案的函数」。
+  assert.ok(
+    !/showStatus\(\s*["'`]/.test(js),
+    "showStatus 不得直接传字符串：语言需要热切换，必须传取文案的函数",
+  );
+  assert.ok(
+    !/showStatus\(\s*`/.test(js),
+    "showStatus 不得直接传模板字符串：语言需要热切换，必须传取文案的函数",
+  );
+});

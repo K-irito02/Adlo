@@ -277,8 +277,7 @@ export async function setupPreviewBridge(): Promise<void> {
       panelUrl: http.plugin.panelUrl,
       // 内置目录 / 恢复 / 标签页激活与配置推送都是异步方法，经上面的
       // `preferHttpWhenReachable` 代理继承，本端不单独实现。
-      // 「重新确认权限」同理：在两端都是登记表变更，浏览器模式可达时直接落 http 路由。
-      reconsent: http.plugin.reconsent,
+      // 清空插件私有存储同理：由 ad-server 负责，浏览器模式可达时直接落 http 路由。
       clearStorage: http.plugin.clearStorage,
       // 同步判定同样显式委托 http：浏览器模式的能力可用性与 http 端一致。
       capabilityUnsupportedReason: http.plugin.capabilityUnsupportedReason,

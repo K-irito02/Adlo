@@ -53,9 +53,12 @@ describe('plugin panel reuses the shared tree primitives', () => {
     ).toContain('opacity: 1');
   });
 
-  it('scrolls the plugin search result list instead of the whole navigator', () => {
-    expect(ruleBody(filesPanelCss, '.adl-plugin-search .adl-plugin-flat')).toContain(
-      'overflow-y: auto',
-    );
+  it('gives the plugin search result list a sized scroll container', () => {
+    // 结果列表与目录树共用 CustomScrollArea：容器只负责撑满剩余高度，
+    // 真正的滚动层是内层 `.adl-multitree-scroll`（不再由 `.adl-plugin-flat` 自己滚）。
+    const container = ruleBody(filesPanelCss, '.adl-plugin-search .adl-multitree');
+    expect(container).toContain('flex: 1');
+    expect(container).toContain('min-height: 0');
+    expect(ruleBody(filesPanelCss, '.adl-plugin-flat')).not.toContain('overflow-y: auto');
   });
 });

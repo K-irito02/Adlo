@@ -312,6 +312,28 @@ pub fn is_injectable_url(page_url: &str) -> bool {
     parse_page_url(page_url).is_some()
 }
 
+/// 宿主环境（语言 / 主题）：注入给插件脚本，让页面内的 UI 跟随应用设置。
+///
+/// 内容脚本运行在第三方页面的主世界里，拿不到宿主 `config.json`，也无法从页面
+/// 可靠推断用户偏好，因此两项都由宿主显式下发：
+/// - `language`：`config.language` 原值（`zh-CN` / `en-US` / `system`）；
+///   取 `system` 时脚本按 `navigator.language` 解析，与宿主 `resolveLanguage` 同规则。
+/// - `theme`：`config.theme_mode` 原值（`light` / `dark` / `system`）；
+///   取 `system` 时脚本按 `prefers-color-scheme` 解析（WebView2 的
+///   `PreferredColorScheme` 已按应用主题设置，该媒体查询与宿主解析结果一致）。
+#[derive(Debug, Clone, Copy)]
+pub struct HostEnv<'a> {
+    pub language: &'a str,
+    pub theme: &'a str,
+}
+
+impl Default for HostEnv<'_> {
+    fn default() -> Self {
+        // 拿不到配置时按「跟随系统」注入，脚本自行解析，不会硬编码成某个语言/主题。
+        Self { language: "system", theme: "system" }
+    }
+}
+
 /// 把一条注入内容包成可直接 `eval` 的脚本（宿主适配层只负责把字符串交给 WebView）。
 ///
 /// 形态：IIFE + 内部 try/catch，插件脚本抛错不影响页面；样式立即插入，脚本等
@@ -322,7 +344,7 @@ pub fn is_injectable_url(page_url: &str) -> bool {
 /// **配置先落在 IIFE 局部变量与按 id 分槽的钩子表里，共享全局只在 `run()` 内、插件代码
 /// 之前一刻写**：`run()` 可能被推迟到 `DOMContentLoaded`，若在包装时就写全局，同批注入的
 /// 另一个插件会在本插件执行前把它覆盖掉，本插件随后就拿着别人的配置执行。
-pub fn wrap_for_eval(script: &ContentScript, config: Option<&str>) -> String {
+pub fn wrap_for_eval(script: &ContentScript, config: Option<&str>, env: HostEnv<'_>) -> String {
     let plugin_id = serde_json::to_string(&script.plugin_id).unwrap_or_else(|_| "\"\"".to_string());
     // 配置来自插件的私有存储（不可信输入）。解析后重新序列化，避免插件写坏一个 JSON
     // 就让整个包装脚本（含 CSS 插入）语法错误、静默失效；解析失败按「无配置」处理。
@@ -330,6 +352,9 @@ pub fn wrap_for_eval(script: &ContentScript, config: Option<&str>) -> String {
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
         .map(|value| value.to_string())
         .unwrap_or_else(|| "null".to_string());
+    // 宿主语言 / 主题同样是外部输入：按 JSON 字符串转义，避免引号打断包装脚本。
+    let language = serde_json::to_string(env.language).unwrap_or_else(|_| "\"system\"".to_string());
+    let theme = serde_json::to_string(env.theme).unwrap_or_else(|_| "\"system\"".to_string());
     let css = script
         .css
         .as_ref()
@@ -347,6 +372,9 @@ pub fn wrap_for_eval(script: &ContentScript, config: Option<&str>) -> String {
     marks[key] = true;
     var cfg = {config_json};
     var css = {css};
+    // 宿主语言 / 主题：页面内 UI（如角标）据此跟随应用设置，而不是写死中文/深色。
+    var hostEnv = {{ language: {language}, theme: {theme} }};
+    window.__adlPluginHostEnv = hostEnv;
     if (css) {{
       var style = document.createElement('style');
       style.setAttribute('data-adlo-plugin', key);
@@ -385,16 +413,22 @@ pub fn wrap_for_eval(script: &ContentScript, config: Option<&str>) -> String {
 ///
 /// 页面已在运行时改配置 / 激活宿主都走它；它不写 `__adlPluginInjected`，因此
 /// 与「同一文档每插件只注入一次」不冲突。
-pub fn config_eval(plugin_id: &str, config_json: &str) -> String {
+pub fn config_eval(plugin_id: &str, config_json: &str, env: HostEnv<'_>) -> String {
     let key = serde_json::to_string(plugin_id).unwrap_or_else(|_| "\"\"".to_string());
     // 与 wrap_for_eval 同一套净化：配置是不可信输入，解析失败按「无配置」处理。
     let safe = serde_json::from_str::<serde_json::Value>(config_json)
         .map(|value| value.to_string())
         .unwrap_or_else(|_| "null".to_string());
+    let language = serde_json::to_string(env.language).unwrap_or_else(|_| "\"system\"".to_string());
+    let theme = serde_json::to_string(env.theme).unwrap_or_else(|_| "\"system\"".to_string());
     format!(
         r#"(function(){{ try {{
   var cfg = {safe};
+  var hostEnv = {{ language: {language}, theme: {theme} }};
   window.__adlPluginConfig = cfg;
+  window.__adlPluginHostEnv = hostEnv;
+  // 已注入的插件若已在页面上画了 UI（如角标），配置推送时就地更新语言与主题。
+  window.dispatchEvent(new CustomEvent('adl:plugin-host-env', {{ detail: hostEnv }}));
   var hooks = window.__adlPluginHooks || (window.__adlPluginHooks = {{}});
   var mine = hooks[{key}] || (hooks[{key}] = {{}});
   mine.config = cfg;
@@ -520,7 +554,7 @@ mod tests {
             css: Some("body{background:\"red\"}".to_string()),
         };
 
-        let wrapped = wrap_for_eval(&script, None);
+        let wrapped = wrap_for_eval(&script, None, HostEnv::default());
 
         assert!(wrapped.contains("createElement('style')"), "{wrapped}");
         assert!(wrapped.contains(&script.js));
@@ -540,7 +574,7 @@ mod tests {
             css: None,
         };
 
-        let wrapped = wrap_for_eval(&script, None);
+        let wrapped = wrap_for_eval(&script, None, HostEnv::default());
 
         assert!(wrapped.contains("// trailing comment\n"), "插件代码后必须有换行");
         assert!(wrapped.trim_end().ends_with("})();"));
@@ -555,7 +589,7 @@ mod tests {
             css: None,
         };
 
-        let wrapped = wrap_for_eval(&script, Some(r#"{"targetLang":"ja"}"#));
+        let wrapped = wrap_for_eval(&script, Some(r#"{"targetLang":"ja"}"#), HostEnv::default());
 
         // 配置必须先进 IIFE 局部变量（`cfg`）：run() 可能被推迟到 DOMContentLoaded，
         // 那时同批注入的另一个插件可能已经写过全局。
@@ -591,7 +625,7 @@ mod tests {
         };
 
         // 插件自己写坏的 JSON：不能让整个包装脚本语法错误（那会连 CSS 一起失效）。
-        let wrapped = wrap_for_eval(&script, Some(r#"{"targetLang":"#));
+        let wrapped = wrap_for_eval(&script, Some(r#"{"targetLang":"#), HostEnv::default());
 
         assert!(wrapped.contains("var cfg = null;"), "{wrapped}");
         assert!(wrapped.contains("outline:1px solid red"), "CSS 仍须插入");
@@ -606,7 +640,7 @@ mod tests {
             css: None,
         };
 
-        let wrapped = wrap_for_eval(&script, None);
+        let wrapped = wrap_for_eval(&script, None, HostEnv::default());
 
         assert!(wrapped.contains("var cfg = null;"), "{wrapped}");
         // 缺省也只在 run() 内写全局：包装时不写，避免覆盖同批其它插件的配置。
@@ -620,7 +654,7 @@ mod tests {
 
     #[test]
     fn config_eval_is_repeatable_and_does_not_mark_injected() {
-        let eval = config_eval("dev.example.demo", r#"{"targetLang":"ja"}"#);
+        let eval = config_eval("dev.example.demo", r#"{"targetLang":"ja"}"#, HostEnv::default());
 
         assert!(eval.contains(r#"var cfg = {"targetLang":"ja"};"#), "{eval}");
         assert!(eval.contains("adl:plugin-config"), "必须派发配置变更事件");
@@ -629,9 +663,50 @@ mod tests {
 
     #[test]
     fn config_eval_rejects_malformed_json() {
-        let eval = config_eval("dev.example.demo", r#"{"targetLang":"#);
+        let eval = config_eval("dev.example.demo", r#"{"targetLang":"#, HostEnv::default());
 
         assert!(eval.contains("var cfg = null;"), "{eval}");
+    }
+
+    #[test]
+    fn wrapping_carries_the_host_language_and_theme() {
+        // 页面内 UI（翻译角标）要跟随应用语言与主题：两者随注入包装下发，
+        // 且以 JSON 字符串形式出现，避免引号打断包装脚本。
+        let script = ContentScript {
+            plugin_id: "dev.example.demo".to_string(),
+            matches: vec!["*://*/*".to_string()],
+            js: "void 0;".to_string(),
+            css: None,
+        };
+
+        let wrapped = wrap_for_eval(&script, None, HostEnv { language: "en-US", theme: "light" });
+
+        assert!(wrapped.contains(r#"language: "en-US", theme: "light""#), "{wrapped}");
+        assert!(wrapped.contains("window.__adlPluginHostEnv"), "{wrapped}");
+    }
+
+    #[test]
+    fn config_eval_broadcasts_host_env_for_live_repaint() {
+        let eval =
+            config_eval("dev.example.demo", "null", HostEnv { language: "zh-CN", theme: "dark" });
+
+        assert!(eval.contains("adl:plugin-host-env"), "必须派发宿主环境变更事件：{eval}");
+        assert!(eval.contains(r#"language: "zh-CN", theme: "dark""#), "{eval}");
+    }
+
+    #[test]
+    fn config_eval_has_no_bare_identifier_placeholders() {
+        // 模板里的 `{key}` 占位必须落在字符串字面量位置上：漏写一处会生成
+        // 未定义的裸标识符（如 `hooks[key]`），运行时抛 `ReferenceError` 被 catch 吞掉，
+        // 表现为「配置推送静默失效」。
+        let eval = config_eval("dev.example.demo", "null", HostEnv::default());
+
+        assert!(
+            eval.contains(r#"hooks["dev.example.demo"]"#),
+            "钩子槽必须用字符串字面量索引：{eval}"
+        );
+        assert!(!eval.contains("hooks[key]"), "不得残留裸标识符 hooks[key]：{eval}");
+        assert!(!eval.contains("hooks[key] ="), "创建钩子槽也必须用字符串字面量：{eval}");
     }
 
     #[test]
