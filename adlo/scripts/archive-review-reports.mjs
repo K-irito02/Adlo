@@ -84,6 +84,25 @@ function main() {
   }
 
   const archiveDir = path.join(path.dirname(progress), "reviews", path.basename(progress, ".md"));
+
+  // 先全量校验，再落盘：拷贝后才发现格式错误会留下半套归档，且被门控当成
+  // 「已归档」放行（2026-12-09 实测）。
+  const invalid = [];
+  for (const report of reports) {
+    const result = validateReportFile(path.join(options.dir, report.name));
+    if (!result.ok) {
+      invalid.push({ name: report.name, errors: result.errors });
+    }
+  }
+  if (invalid.length > 0) {
+    console.error("[archive-reviews] report structure invalid; nothing copied.");
+    for (const { name, errors } of invalid) {
+      console.error(`- ${name}`);
+      for (const err of errors) console.error(`  ${err}`);
+    }
+    process.exit(1);
+  }
+
   mkdirSync(archiveDir, { recursive: true });
 
   const archived = [];
@@ -91,12 +110,6 @@ function main() {
     const src = path.join(options.dir, report.name);
     const dst = path.join(archiveDir, report.name);
     copyFileSync(src, dst);
-    const result = validateReportFile(dst);
-    if (!result.ok) {
-      console.error(`[archive-reviews] archived report invalid: ${path.relative(ROOT, dst)}`);
-      for (const err of result.errors) console.error(`- ${err}`);
-      process.exit(1);
-    }
     archived.push({ name: report.name, dst });
   }
 

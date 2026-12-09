@@ -14,6 +14,7 @@ import {
   parseArgs,
   parseScopesInput,
   safeSnapshotName,
+  suggestScopeGlobs,
   validateClaimAck,
   writeClaimAckTemplate,
 } from "./review-snapshot.mjs";
@@ -100,7 +101,7 @@ test("collects absolute and numeric claims with new-file line numbers", () => {
   const file = "adlo/frontend/src/foo.ts";
   try {
     writeFileSync(
-      join(dir, `${safeSnapshotName(file)}-rev5.diff`),
+      join(dir, `${safeSnapshotName(file)}-r1-rev5.diff`),
       [
         "@@ -1,0 +10,3 @@",
         "+// 永远只刷新当前工作区",
@@ -108,7 +109,7 @@ test("collects absolute and numeric claims with new-file line numbers", () => {
         "+const value = 1;",
       ].join("\n"),
     );
-    const result = collectClaimHints([file], dir, 5);
+    const result = collectClaimHints([file], dir, "r1", 5);
     assert.equal(result.count, 2);
     assert.deepEqual(
       result.hints.map((hit) => [hit.line, hit.kind]),
@@ -117,7 +118,7 @@ test("collects absolute and numeric claims with new-file line numbers", () => {
         [11, "numeric"],
       ],
     );
-    const body = readFileSync(join(dir, "claims-rev5.md"), "utf8");
+    const body = readFileSync(join(dir, "claims-r1-rev5.md"), "utf8");
     assert.match(body, /绝对断言/);
     assert.match(body, /数字断言/);
   } finally {
@@ -130,7 +131,7 @@ test("collects Chinese universal-quantifier claims (所有…都 / 全部…都)
   const file = "adlo/frontend/src/foo.ts";
   try {
     writeFileSync(
-      join(dir, `${safeSnapshotName(file)}-rev9.diff`),
+      join(dir, `${safeSnapshotName(file)}-r1-rev9.diff`),
       [
         "@@ -1,0 +1,3 @@",
         "+// 所有可见列表都会过滤掉隐藏工作区",
@@ -138,7 +139,7 @@ test("collects Chinese universal-quantifier claims (所有…都 / 全部…都)
         "+// 遍历所有工作区",
       ].join("\n"),
     );
-    const result = collectClaimHints([file], dir, 9);
+    const result = collectClaimHints([file], dir, "r1", 9);
     assert.deepEqual(
       result.hints.map((hit) => hit.line),
       [1, 2],
@@ -153,15 +154,15 @@ test("clears stale claims and ack files when a regenerated rev has no claims", (
   const file = "adlo/frontend/src/foo.ts";
   try {
     writeFileSync(
-      join(dir, `${safeSnapshotName(file)}-rev6.diff`),
+      join(dir, `${safeSnapshotName(file)}-r2-rev6.diff`),
       "@@ -1,0 +1,1 @@\n+const v = 1;",
     );
-    writeFileSync(join(dir, "claims-rev6.md"), "stale");
-    writeFileSync(join(dir, "claims-ack-rev6.md"), "stale");
-    const result = collectClaimHints([file], dir, 6);
+    writeFileSync(join(dir, "claims-r2-rev6.md"), "stale");
+    writeFileSync(join(dir, "claims-ack-r2-rev6.md"), "stale");
+    const result = collectClaimHints([file], dir, "r2", 6);
     assert.equal(result.count, 0);
-    assert.equal(existsSync(join(dir, "claims-rev6.md")), false);
-    assert.equal(existsSync(join(dir, "claims-ack-rev6.md")), false);
+    assert.equal(existsSync(join(dir, "claims-r2-rev6.md")), false);
+    assert.equal(existsSync(join(dir, "claims-ack-r2-rev6.md")), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -169,14 +170,14 @@ test("clears stale claims and ack files when a regenerated rev has no claims", (
 
 test("ack template carries forward claims with identical text from a prior rev", () => {
   const dir = mkdtempSync(join(tmpdir(), "adl-review-snapshot-"));
-  const ackPath = join(dir, "claims-ack-rev8.md");
+  const ackPath = join(dir, "claims-ack-r1-rev8.md");
   try {
     // 模拟上一 rev 的 ack：同文案被勾选、行号改过（代码插入行位移 +1）
     writeFileSync(
-      join(dir, "claims-ack-rev7.md"),
+      join(dir, "claims-ack-r1-rev7.md"),
       "# Claims ack — rev7\n\n- [x] src/a.ts:30 — // always follows through even off the happy path\n",
     );
-    writeClaimAckTemplate(ackPath, 8, [
+    writeClaimAckTemplate(ackPath, "r1", 8, [
       {
         file: "src/a.ts",
         line: 31,
@@ -195,15 +196,15 @@ test("ack template carries forward claims with identical text from a prior rev",
 
 test("ack template carries forward a checked key even when evidence text differs", () => {
   const dir = mkdtempSync(join(tmpdir(), "adl-review-snapshot-"));
-  const ackPath = join(dir, "claims-ack-rev9.md");
+  const ackPath = join(dir, "claims-ack-r1-rev9.md");
   try {
     // 2026-11-15 实测：上一 rev 勾选时写的是解释性证据（不是断言原文），
     // 旧实现只比对证据文本 → identical claims 仍被重写为未勾选。
     writeFileSync(
-      join(dir, "claims-ack-rev8.md"),
+      join(dir, "claims-ack-r1-rev8.md"),
       "# Claims ack — rev8\n\n- [x] src/a.ts:31 — 结构修复；该竞态无公共 API 可达路径，按注释记录\n",
     );
-    writeClaimAckTemplate(ackPath, 9, [
+    writeClaimAckTemplate(ackPath, "r1", 9, [
       { file: "src/a.ts", line: 31, text: "// always carries ownership" },
     ]);
     const text = readFileSync(ackPath, "utf8");
@@ -217,10 +218,10 @@ test("ack template carries forward a checked key even when evidence text differs
 
 test("ack template appends newly collected claims without losing checked ones", () => {
   const dir = mkdtempSync(join(tmpdir(), "adl-review-snapshot-"));
-  const ackPath = join(dir, "claims-ack-rev7.md");
+  const ackPath = join(dir, "claims-ack-r1-rev7.md");
   try {
     writeFileSync(ackPath, "# Claims ack — rev7\n\n- [x] src/a.ts:12 — verified by test\n");
-    writeClaimAckTemplate(ackPath, 7, [
+    writeClaimAckTemplate(ackPath, "r1", 7, [
       { file: "src/a.ts", line: 12, text: "// always" },
       { file: "src/b.ts", line: 4, text: "// 3 个入口" },
     ]);
@@ -238,6 +239,23 @@ test("parses --scopes and --allow-unowned", () => {
   assert.equal(options.scopes, "scopes.json");
   assert.equal(options.allowUnowned, true);
   assert.equal(parseArgs(["--rev", "4"]).allowUnowned, false);
+});
+
+test("parses --phase and defaults to r1", () => {
+  assert.equal(parseArgs([]).phase, "r1");
+  assert.equal(parseArgs(["--phase", "r2"]).phase, "r2");
+  assert.throws(() => parseArgs(["--phase", "r3"]), /--phase must be r1 or r2/);
+});
+
+test("suggests directory globs for unowned review files", () => {
+  assert.deepEqual(
+    suggestScopeGlobs([
+      "adlo/frontend/src/app/i18n/__tests__/keys.test.ts",
+      "adlo/frontend/src/app/i18n/__tests__/other.test.ts",
+      "adlo/frontend/src/styles/tokens.css",
+    ]),
+    ["adlo/frontend/src/app/i18n/__tests__/**", "adlo/frontend/src/styles/**"],
+  );
 });
 
 test("parses inline review scopes JSON", () => {
@@ -350,14 +368,14 @@ test("scope ownership reports duplicates and unowned files", () => {
 
 test("ack template keeps the human-written evidence on an already-checked claim", () => {
   const dir = mkdtempSync(join(tmpdir(), "adl-review-snapshot-"));
-  const ackPath = join(dir, "claims-ack-rev7.md");
+  const ackPath = join(dir, "claims-ack-r1-rev7.md");
   try {
     // 2026-11-14 retro：重写模板曾把「证据：…」覆写成断言原文，审查方看不到放行理由
     writeFileSync(
       ackPath,
       "# Claims ack — rev7\n\n- [x] src/a.ts:12 — 证据：deletion run made this assertion red first\n",
     );
-    writeClaimAckTemplate(ackPath, 7, [
+    writeClaimAckTemplate(ackPath, "r1", 7, [
       { file: "src/a.ts", line: 12, text: "// always" },
       { file: "src/b.ts", line: 4, text: "// 3 个入口" },
     ]);

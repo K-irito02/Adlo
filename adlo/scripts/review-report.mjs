@@ -22,7 +22,9 @@ export function createReport(path, { scope, phase, rev, force = false }) {
   if (existsSync(target) && !force) {
     throw new Error(`report already exists: ${target}`);
   }
-  const text = `## 范围\n\n- scope：${scope}\n- phase：${phase}\n- rev：${rev}\n\n## 上轮问题关闭情况（逐条：已关闭 / 未关闭 + 理由）\n\n- 无上一轮 finding。\n\n## 新增发现\n\n- 无。\n\n## 结论\n\n- 需修复项：0\n- critical/high/medium/low：各 0。\n`;
+  // 结论行留占位符而不是 0：未填写的骨架必须让 `review-report -- check` 与
+  // `check-review-gate` 判为未完成，否则「建好骨架就通过」会变成假绿。
+  const text = `## 范围\n\n- scope：${scope}\n- phase：${phase}\n- rev：${rev}\n\n## 上轮问题关闭情况（逐条：已关闭 / 未关闭 + 理由）\n\n- 无上一轮 finding。\n\n## 新增发现\n\n- 无。\n\n## 结论\n\n- 需修复项：未填写（填 0 或实际发现数）\n- critical/high/medium/low：各 0。\n`;
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, text, "utf8");
   return text;
@@ -103,13 +105,11 @@ function main() {
   const options = parseArgs(process.argv.slice(2));
   if (!options.path) throw new Error("report path is required");
   if (options.command === "create") {
-    const text = createReport(options.path, options);
+    createReport(options.path, options);
     console.log(`[review-report] created ${resolveReportPath(options.path)}`);
-    const result = validateReport(text);
-    if (!result.ok) {
-      console.error(result.errors.join("\n"));
-      process.exit(1);
-    }
+    console.log(
+      '[review-report] skeleton written with "- 需修复项：未填写"; fill it, then run `review-report -- check`.',
+    );
     return;
   }
   const result = validateReportFile(options.path);

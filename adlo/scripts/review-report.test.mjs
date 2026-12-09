@@ -1,7 +1,7 @@
 import test from "node:test";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,16 +15,18 @@ import {
 const validReport = (count = 0) =>
   `## 范围\n\n- test\n\n## 上轮问题关闭情况\n\n- 无\n\n## 新增发现\n\n- 无\n\n## 结论\n\n- 需修复项：${count}\n`;
 
-test("creates a valid report skeleton with the exact zero conclusion", () => {
+test("creates a skeleton with an explicit unfilled marker, not zero", () => {
   const dir = mkdtempSync(join(tmpdir(), "adl-review-report-"));
   try {
     const path = join(dir, "nested", "scope-r1-rev1-report.md");
     const text = createReport(path, { scope: "scope", phase: "r1", rev: 1 });
     assert.match(text, /^## 范围$/m);
     assert.match(text, /^## 结论$/m);
-    assert.match(text, /^- 需修复项：0$/m);
+    assert.match(text, /^- 需修复项：未填写/m);
     assert.equal(readFileSync(path, "utf8"), text);
-    assert.deepEqual(validateReport(text), { ok: true, errors: [], count: 0 });
+    const result = validateReport(text);
+    assert.equal(result.ok, false, "an untouched skeleton must not validate");
+    assert.ok(result.errors.some((error) => error.includes("需修复项")));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -108,7 +110,7 @@ test("refuses to overwrite an existing report unless forced", () => {
     );
     assert.match(
       createReport(path, { scope: "scope", phase: "r1", rev: 1, force: true }),
-      /需修复项：0/,
+      /需修复项：未填写/,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -120,6 +122,8 @@ test("validates a report file and reports missing files", () => {
   try {
     const path = join(dir, "scope-r1-rev1-report.md");
     createReport(path, { scope: "scope", phase: "r1", rev: 1 });
+    assert.equal(validateReportFile(path).ok, false, "skeleton is still unfilled");
+    writeFileSync(path, validReport(0));
     assert.deepEqual(validateReportFile(path), { ok: true, errors: [], count: 0 });
     assert.equal(validateReportFile(join(dir, "missing.md")).ok, false);
   } finally {
@@ -134,6 +138,15 @@ test("accepts the `--` that pnpm forwards before the command", () => {
     const path = join(dir, "scope-r1-rev1-report.md");
     createReport(path, { scope: "scope", phase: "r1", rev: 1 });
     const script = fileURLToPath(new URL("./review-report.mjs", import.meta.url));
+
+    // 未填写的骨架必须先失败，防止「建好骨架就算通过」。
+    const unfilled = spawnSync(process.execPath, [script, "--", "check", path], {
+      encoding: "utf8",
+    });
+    assert.notEqual(unfilled.status, 0);
+    assert.match(unfilled.stderr, /需修复项/);
+
+    writeFileSync(path, validReport(0));
     const result = spawnSync(process.execPath, [script, "--", "check", path], { encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /需修复项：0/);

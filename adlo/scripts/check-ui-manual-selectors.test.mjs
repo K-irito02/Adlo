@@ -3,6 +3,9 @@ import { test } from "node:test";
 import {
   extractAriaSelectors,
   extractClassTokens,
+  extractIconRefs,
+  extractIconSizeRefs,
+  extractRegistryRefs,
   problemKey,
   repoRoot,
   splitByBaseline,
@@ -34,6 +37,39 @@ test("problemKey is line-independent and uses repo-relative path", () => {
     message: 'class ".adl-x" does not exist in frontend/src',
   });
   assert.equal(key, 'docs/x.md :: class ".adl-x" does not exist in frontend/src');
+});
+
+test("extractIconRefs skips link/index lines that name component categories", () => {
+  const refs = extractIconRefs(
+    [
+      "- [components.md](./components.md) — Button/IconStrip/Toast",
+      "| 可用性 | 圆形 (`IconAlertCircle`) |",
+      "| 错误 | 警告三角（IconAlertTriangle, 28px） |",
+    ].join("\n"),
+  );
+  assert.deepEqual(
+    refs.map((ref) => [ref.name, ref.line]),
+    [
+      ["IconAlertCircle", 2],
+      ["IconAlertTriangle", 3],
+    ],
+  );
+});
+
+test("extractRegistryRefs finds renderIcon names", () => {
+  assert.deepEqual(
+    extractRegistryRefs('renderIcon("alert-circle", { size: "lg" });').map((ref) => ref.name),
+    ["alert-circle"],
+  );
+});
+
+test("extractIconSizeRefs only accepts backticked icon tokens", () => {
+  assert.deepEqual(
+    extractIconSizeRefs("`--icon-xs` (12 px) → `--icon-xl` (32 px)\n裸写的 --icon-2xl 不算").map(
+      (ref) => ref.name,
+    ),
+    ["--icon-xs", "--icon-xl"],
+  );
 });
 
 test("splitByBaseline separates fresh problems from known drift", () => {

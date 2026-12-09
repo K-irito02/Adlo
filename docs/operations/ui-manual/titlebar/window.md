@@ -124,8 +124,8 @@ const isMaximized = await page.evaluate(() => {
 
 | 状态 | 图标 | CSS 类名 |
 |------|------|----------|
-| 正常 | 方形 (`IconSquare`) | - |
-| 最大化 | 双矩形 (`IconCopy`) | - |
+| 正常 | 方形 (`IconWindowMaximize`) | - |
+| 最大化 | 双矩形 (`IconWindowRestore`) | - |
 
 ---
 

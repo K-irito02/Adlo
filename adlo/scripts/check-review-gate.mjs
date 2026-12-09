@@ -3,8 +3,9 @@
  * P4 审查顺序门控：R2 派发前置检查。
  *
  * 技能规定「R1 零问题后才能启动 R2」，但纯文字门控在长会话里容易被跳过
- * （2026-11-15 实测 4 次误派发）。本脚本从 `.review-diffs` 读取每个 R1 scope
- * 的**最新** rev 报告，要求全部明确写「需修复项：0」；任一缺失/非零即退出 1。
+ * （2026-11-15 实测 4 次误派发）。本脚本从 `.review-diffs` 读取每个 scope
+ * 的**最新** rev 报告，要求全部明确写「需修复项：0」且报告章节齐全；任一缺失/
+ * 非零/结构不完整即退出 1。快照新鲜度只比较每个文件在**本阶段**的最新 rev。
  *
  * 用法：`node adlo/scripts/check-review-gate.mjs --phase r1|r2|exit|p6 [--dir .review-diffs] [--progress <file>]`
  * - `r1`：检查进度文件的 P3→P4 用户批准标记（防止未经用户验收就开审）。
@@ -20,12 +21,13 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { validateReport } from "./review-report.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REPORT_RE = /^(.+)-r1-rev(\d+)-report\.md$/;
 const R2_REPORT_RE = /^(.+)-r2-rev(\d+)-report\.md$/;
-/** 快照 diff：`<safe-path>-rev<N>.diff`（`safeSnapshotName` 把 `/` 与 `.` 换成 `_`）。 */
-const SNAPSHOT_RE = /^(.+)-rev(\d+)\.diff$/;
+/** 快照 diff：`<safe-path>-<phase>-rev<N>.diff`（`safeSnapshotName` 把 `/` 与 `.` 换成 `_`）。 */
+const SNAPSHOT_RE = /^(.+)-(r1|r2)-rev(\d+)\.diff$/;
 const INDEX_LINE_RE = /^index ([0-9a-f]+)\.\.([0-9a-f]+)/m;
 const TARGET_LINE_RE = /^\+\+\+ b\/(.+?)(?:\t.*)?$/m;
 const CONCLUSION_RE = /^[ \t]*(?:[-*+][ \t]+)?需修复项[ \t]*[:：][ \t]*(.*)$/gmu;
@@ -128,36 +130,52 @@ export function latestR2Reports(entries) {
   return latestReports(entries, R2_REPORT_RE);
 }
 
-/** 最新一轮报告是否每个 scope 都写「需修复项：0」。 */
+/**
+ * 最新一轮报告是否每个 scope 都写「需修复项：0」，且报告本身结构完整。
+ *
+ * 结构校验放在门控里而不是只放在 P6 归档：缺章节的报告在 P4 就该变红，
+ * 不能等到归档时才发现（2026-12-09 实测：一份缺 `## 新增发现` 的报告被
+ * `--phase exit` 放行，直到 P6 才失败）。
+ */
 function scopeGate(reports) {
   if (reports.length === 0) {
-    return { ok: false, scopes: [], failing: [] };
+    return { ok: false, scopes: [], failing: [], invalid: [] };
   }
   const zeroReports = reports.filter((report) => isZeroReport(report.text));
   const zeroScopes = new Set(zeroReports.map((report) => report.scope));
+  const invalid = reports
+    .map((report) => {
+      const result = validateReport(report.text);
+      return result.ok ? null : { scope: report.scope, rev: report.rev, errors: result.errors };
+    })
+    .filter(Boolean);
   return {
-    ok: zeroReports.length === reports.length,
+    ok: zeroReports.length === reports.length && invalid.length === 0,
     scopes: reports.map(({ scope, rev }) => ({ scope, rev })),
     failing: reports
       .filter((report) => !zeroScopes.has(report.scope))
       .map(({ scope, rev }) => ({ scope, rev })),
+    invalid,
   };
 }
 
 /**
  * @param {{name: string, text: string}[]} entries
- * @returns {{ok: boolean, scopes: {scope: string, rev: number}[], failing: {scope: string, rev: number}[]}}
+ * @returns {{ok: boolean, scopes: {scope: string, rev: number}[], failing: {scope: string, rev: number}[], invalid: {scope: string, rev: number, errors: string[]}[]}}
  */
-export function evaluateR2Gate(entries) {
+export function evaluateR1ZeroGate(entries) {
   return scopeGate(latestR1Reports(entries));
 }
+
+/** 旧名保留给既有调用点；语义是「R1 最新一轮是否全零」。 */
+export const evaluateR2Gate = evaluateR1ZeroGate; // claim-allow: 兼容别名，行为与 evaluateR1ZeroGate 相同
 
 /**
  * P4 退出：R1 与 R2 都必须是「最新一轮零问题」，且各自至少有一份报告。
  * @param {{name: string, text: string}[]} entries
  */
 export function evaluateExitGate(entries) {
-  const r1 = evaluateR2Gate(entries);
+  const r1 = evaluateR1ZeroGate(entries);
   const r2 = scopeGate(latestR2Reports(entries));
   return {
     ok: r1.ok && r2.ok,
@@ -261,6 +279,36 @@ export function evaluateSnapshotFreshness(snapshots) {
   return results;
 }
 
+/** 快照文件名里的阶段与 rev：`<file>-<phase>-rev<N>.diff`。 */
+export function parseSnapshotName(name) {
+  const match = SNAPSHOT_RE.exec(name);
+  return match ? { phase: match[2], rev: Number(match[3]) } : null;
+}
+
+/**
+ * 每个文件只保留**本阶段最新 rev** 的快照。
+ *
+ * 为什么不再校验历史 rev：技能要求每轮修复后重生成快照，历史 rev 记录的是旧代码，
+ * 天然与当前工作树不同。2026-12-09 实测：按全部 rev 校验时，每轮修复都要把
+ * rev1..revN 全量重生成一遍（约 55 次快照生成），且所有 rev 内容完全相同，
+ * 复审报告反复把它当异常记录。审查只看最新 rev，新鲜度也只该校验它。
+ */
+export function latestSnapshotEntries(entries) {
+  const latest = new Map();
+  for (const entry of entries) {
+    const parsed = parseSnapshotName(entry.name);
+    if (!parsed) {
+      continue;
+    }
+    const key = `${entry.file}::${parsed.phase}`;
+    const prev = latest.get(key);
+    if (!prev || parsed.rev > prev.rev) {
+      latest.set(key, { ...entry, phase: parsed.phase, rev: parsed.rev });
+    }
+  }
+  return [...latest.values()];
+}
+
 /** 扫描目录里的快照 diff，抽出「仓库相对路径 + 期望 blob」。 */
 export function readSnapshotEntries(dir) {
   if (!existsSync(dir)) {
@@ -278,7 +326,14 @@ export function readSnapshotEntries(dir) {
     if (!target) {
       continue;
     }
-    entries.push({ name, file: target[1], base: index ? index[2] : "" });
+    const parsed = parseSnapshotName(name);
+    entries.push({
+      name,
+      file: target[1],
+      base: index ? index[2] : "",
+      phase: parsed?.phase ?? "",
+      rev: parsed?.rev ?? 0,
+    });
   }
   return entries;
 }
@@ -365,11 +420,13 @@ function main() {
     process.exit(1);
   }
   const entries = readReportEntries(options.dir);
-  // 快照过期 = 审查对象不是当前代码。R2 / exit 都要查；R1 首轮快照刚生成，
-  // 由技能流程保证，这里不重复。
-  const stale = evaluateSnapshotFreshness(readSnapshotEntries(options.dir)).filter(
-    (item) => item.stale,
-  );
+  // 快照过期 = 审查对象不是当前代码。只校验**本阶段最新 rev**：历史 rev 天然
+  // 对应旧代码；R2 阶段也不再看 R1 的快照（审查对象已换成 R2 那批）。
+  const snapshotPhase = options.phase === "r1" ? "r1" : "r2";
+  const snapshotEntries = readSnapshotEntries(options.dir);
+  const phaseEntries = snapshotEntries.filter((entry) => entry.phase === snapshotPhase);
+  const latestEntries = latestSnapshotEntries(phaseEntries);
+  const stale = evaluateSnapshotFreshness(latestEntries).filter((item) => item.stale);
   if (stale.length > 0) {
     console.error(
       "[review-gate] snapshots are stale: the reviewed code is not the current worktree.",
@@ -377,8 +434,12 @@ function main() {
     for (const item of stale) {
       console.error(`  - ${item.name} (${item.file}): ${item.reason}`);
     }
+    const nextRev = Math.max(1, ...phaseEntries.map((entry) => entry.rev)) + 1;
     console.error(
-      "  hint: rerun `node adlo/scripts/review-snapshot.mjs --rev <N>` (same rev is fine) so reports match the code.",
+      `  hint: node adlo/scripts/review-snapshot.mjs --phase ${snapshotPhase} --rev ${nextRev} --scopes <scope-file>`,
+    );
+    console.error(
+      "        only the latest rev per file is compared, so history does not need regenerating.",
     );
     process.exit(1);
   }
@@ -398,6 +459,10 @@ function main() {
       for (const { scope, rev } of result.r2.failing) {
         console.error(`  ${scope} rev${rev}: latest R2 report is not at "需修复项：0"`);
       }
+      for (const { scope, rev, errors } of [...result.r1.invalid, ...result.r2.invalid]) {
+        console.error(`  ${scope} rev${rev}: report structure invalid`);
+        for (const error of errors) console.error(`    - ${error}`);
+      }
       process.exit(1);
     }
     console.log(
@@ -409,7 +474,7 @@ function main() {
     );
     return;
   }
-  const result = evaluateR2Gate(entries);
+  const result = evaluateR1ZeroGate(entries);
   if (!result.ok) {
     console.error("[review-gate] R1 is not at zero; R2 must not start.");
     if (result.scopes.length === 0) {
@@ -417,6 +482,10 @@ function main() {
     }
     for (const { scope, rev } of result.failing) {
       console.error(`  ${scope} rev${rev}: latest R1 report is not at "需修复项：0"`);
+    }
+    for (const { scope, rev, errors } of result.invalid) {
+      console.error(`  ${scope} rev${rev}: report structure invalid`);
+      for (const error of errors) console.error(`    - ${error}`);
     }
     console.error(
       [

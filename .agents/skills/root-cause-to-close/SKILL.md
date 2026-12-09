@@ -215,7 +215,7 @@ agent_created: true
 
 ### P3→P4 门控（用户批准后才进 P4）
 
-P3 自动化通过后必须停下，按 §2.2 用 grilling 轮次报告验证结果并提问，等用户亲自测试（用户可明示免测并授权，视为批准）。获准后**必须在进度文件写入**：`- P3→P4 用户批准：是（YYYY-MM-DD）`；用户明确授权直接收尾时写 `不需要（用户已明确授权直接收尾）`。没有该标记，`review-snapshot.mjs --rev 1` 与 `check-review-gate.mjs --phase r1` 会拒绝。
+P3 自动化通过后必须停下，按 §2.2 用 grilling 轮次报告验证结果并提问，等用户亲自测试（用户可明示免测并授权，视为批准）。获准后**必须在进度文件写入**：`- P3→P4 用户批准：是（YYYY-MM-DD）`；用户明确授权直接收尾时写 `不需要（用户已明确授权直接收尾）`。没有该标记，`review-snapshot.mjs --phase r1 --rev 1` 与 `check-review-gate.mjs --phase r1` 会拒绝。
 
 **两种确认分开记录：**
 
@@ -229,7 +229,7 @@ P3 自动化通过后必须停下，按 §2.2 用 grilling 轮次报告验证结
 
 ### 4a. 前置检查
 
-- **P3→P4 批准门控（机械）：** `node adlo/scripts/check-review-gate.mjs --phase r1 --progress docs/root-cause-to-close/YYYY-MM/progress-*.md`。缺标记则退出 1，rev1 快照不生成（`review-snapshot.mjs --rev 1` 也会复核）。
+- **P3→P4 批准门控（机械）：** `node adlo/scripts/check-review-gate.mjs --phase r1 --progress docs/root-cause-to-close/YYYY-MM/progress-*.md`。缺标记则退出 1，rev1 快照不生成（`review-snapshot.mjs --phase r1 --rev 1` 也会复核）。
 - `git branch --show-current`、`git status --short`；未跟踪文件判定是否为本次产物。
 - 定点预检（源自 `code-review`）：`git rev-parse <定点>` 可解、diff 非空才派发；坏 ref / 空 diff 在此失败。
 - 磁盘（可选）：`pwsh -NoProfile -File adlo/.cargo/clean-target.ps1 -WhatIf` 干跑后问用户；`target/debug` 超 30 GB 才全量 `cargo clean`（永久删除）。
@@ -244,14 +244,14 @@ P3 自动化通过后必须停下，按 §2.2 用 grilling 轮次报告验证结
 **用 merge-base，不用 `origin/HEAD`**：分支落后时后者会把别人已合入 main 的改动算进本次审查。两类都无变更 → 跳过 4c–4e（进度文件记理由），只保留分级测试。
 
 1. `.review-diffs/` 已在 `.gitignore`，P6 删除。**先完成 4c 门禁再生成快照**（格式 / 类型失败发生在快照后会整轮返工）。
-2. **一键快照：** `node adlo/scripts/review-snapshot.mjs --rev <N> [--scopes <json|file>]`。脚本：解析 base（`merge-base(origin/HEAD, HEAD)`，无远端回退 `HEAD`）→ `git add -N` 未跟踪文件 → 每文件写 `<safe>-rev<N>.diff` → 写 `changed-files-rev<N>.txt` / `commits-rev<N>.txt` / `manifest-rev<N>.md`；空 diff 直接失败。文件数明显多于预期时先核对 base 是否等于本分支分叉点。`--scopes` 生成 `## Scope ownership`，同一文件归入多个 scope 时直接失败；路径支持 `dir/**` 与 `*` 通配，按目录圈 scope 而不是逐文件枚举（修复轮新增文件会漏归属，快照直接失败）。
-   - 手工等价物：`git diff --output=<safe>-rev<N>.diff HEAD -- <file>`——**`--output` 必须在 `--` 之前**（否则被当成 pathspec）。
+2. **一键快照：** `node adlo/scripts/review-snapshot.mjs --phase r1|r2 --rev <N> [--scopes <json|file>]`（`--phase` 默认 `r1`）。脚本：解析 base → `git add -N` → 每文件写 `<safe>-<phase>-rev<N>.diff`，并写 `changed-files-` / `commits-` / `manifest-<phase>-rev<N>.md`；空 diff 直接失败。scope 归属规则、默认 scopes 文件与未归属建议见 review-brief §1；按目录圈 scope，不要逐文件枚举。
+   - 手工等价物：`git diff --output=<safe>-<phase>-rev<N>.diff HEAD -- <file>`——**`--output` 必须在 `--` 之前**（否则被当成 pathspec）。
    - **编码安全：** 落盘 diff 用脚本的 `--output` 或 `edit/write`；PowerShell 管道 / `Out-File` 会把 UTF-8 中文转成 GBK 乱码。
    - **未跟踪文件：** 脚本已 `git add -N`；手工执行必须先做，否则快照漏审。
    - **临时文件守卫：** 未跟踪的纯数字名 / `.tmp/.log/.out/.bak` 会被拒绝；临时脚本 / 输出放 `$env:TEMP` 或 `.review-diffs/tmp/`；确需纳入用 `--allow-untracked`。
-   - **绝对断言门控：** 新增注释含「必然 / 永远 / always / never…」会生成 `claims-rev<N>.md` + `claims-ack-rev<N>.md`；逐条标 `[x]` 并写证据 / 降级措辞后脚本才放行。`--allow-claims` 只在每条断言都已由代码 / 测试证明时使用。
-3. 子代理只读快照；终端 `git diff` 由主代理执行。每轮修复后 rev 递增**全量重生成**，复审看最新完整 diff（不看增量、不复用旧快照）。派发时给 `manifest-rev<N>.md` 路径。
-   - **目录消失降级：** 若 `.review-diffs/` 生成后消失（观察到的环境清理/同步现象），不要重复生成覆盖证据；改用 `--out "$env:TEMP\opencode\review-diffs-rev<N>"` 生成稳定快照，报告同目录，`check-review-gate` / `archive-review-reports` 传 `--dir <该目录>`，并在进度文件记录实际目录与现象。
+   - **绝对断言门控：** 新增注释含「必然 / 永远 / always / never…」会生成 `claims-<phase>-rev<N>.md` + `claims-ack-<phase>-rev<N>.md`；逐条标 `[x]` 并写证据 / 降级措辞后脚本才放行。`--allow-claims` 只在每条断言都已由代码 / 测试证明时使用。
+3. 子代理只读快照；终端 `git diff` 由主代理执行。每轮修复后 rev 递增并重生成**该阶段最新快照**；门控只校验每个文件在本阶段的最新 rev（历史 rev 无需重生）。复审看最新完整 diff（不看增量、不复用旧快照）。派发时给 `manifest-<phase>-rev<N>.md` 路径。
+   - **目录消失降级：** 若 `.review-diffs/` 生成后消失（观察到的环境清理/同步现象），不要重复生成覆盖证据；改用 `--out "$env:TEMP\opencode\review-diffs-<phase>-rev<N>"` 生成稳定快照，报告同目录，`check-review-gate` / `archive-review-reports` 传 `--dir <该目录>`，并在进度文件记录实际目录与现象。
 
 **派发前自检（判断项）：**
 
@@ -282,7 +282,7 @@ pnpm run check:rust:changed                # Rust 受影响 crate
 
 1. 两轮都必须跑（有变更时；无变更按 4b 跳过并记理由），每轮至少一次完整子代理派发。「自判干净」「改动小」「上一轮已删日志」都不算跳过理由。**自判 ≠ 审查通过**，只有子代理返回「零问题」才算通过。
 2. **顺序门控：** R2 在 R1 零问题后启动；R1 与 R2 不并行。R1 循环达到「本轮零问题」并记入进度文件后，才允许进 R2；R2 达到「本轮零问题」才允许退出 P4。**派发 R2 前必须跑** `node adlo/scripts/check-review-gate.mjs --phase r2`；**进入 P5 前必须跑** `--phase exit`（R1 / R2 最新报告都须「需修复项：0」且 R2 至少一份）。门控非零时停下。
-3. **每轮都是循环：** `审查（本轮范围）→ 4d 验证 → 4e 修复 → rev 递增全量重生成快照 → 同范围复审`，循环到本轮零问题才放行。
+3. **每轮都是循环：** `审查（本轮范围）→ 4d 验证 → 4e 修复 → rev 递增并重生成最新快照 → 同范围复审`，循环到本轮零问题才放行。
 
 **本轮零问题：** 最新一次子代理审查经 4d 逐项验证后无「需修复」残留（误报 / 有据保留已记理由，且下一轮复审无异议）。「需修复」的完整判定见 `references/review-brief.md` §6。**进度文件 / 设计文档的事实漂移属 P5，写入 P5 台账即视为关闭，不阻塞零问题；代码注释 / i18n 的 low 仍按需修复计。** low 可一次批量修完，只复审一次。
 
@@ -309,7 +309,7 @@ pnpm run check:rust:changed                # Rust 受影响 crate
 - 约束：只修验证通过的问题；守 `.agents/rules/` 与双端一致、i18n、无硬编码文本等治理；不带无关变更。
 - **测试缺口类 finding 一次补齐全分支**：修复「测试没锁住该修复」时，按 helper 的全部分支补用例（值域两端 / 缺失 / 损坏 / 两包线 / 依赖存在与否），不要只补报告举例的那一支，否则下一轮复审会继续发现同源缺口。
 - 修复子代理提交前必须跑 `pnpm --dir frontend run check:review`（在 `adlo/` 下；静态项 + Rust fmt/clippy，无测试），并把退出码写进修复报告。只跑定向测试就提交，会把绝对断言注释和未格式化 Rust 留到事后清理提交（2026-11-27 retro）。
-- 每轮修完必须 rev 递增全量重生成快照，并重跑同范围审查；同一问题 3 轮未解 → 停并报告等指示。
+- 每轮修完必须 rev 递增并重生成最新快照，并重跑同范围审查；同一问题 3 轮未解 → 停并报告等指示。
 
 **Exit criteria：** 已批准收尾（P3→P4 门控通过，或从 P4 直进的已授权）**且** R1 零问题 **且** R2 零问题（先后达标，有进度文件记录；无变更跳过须记理由）**且**分级测试通过。任一轮未跑、未循环至零问题，都不算 P4 完成。
 

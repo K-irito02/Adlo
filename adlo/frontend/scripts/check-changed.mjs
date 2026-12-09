@@ -261,6 +261,13 @@ if (options.fix) {
 
 // 改动文件按「零 warning」收口：warning 不阻断时容易长期残留（本仓实测 Array<T>
 // 警告跨两轮门禁存活）。全量回退保留现状（vite.config 等既有 warning 不在本轮范围）。
+// 注释断言先于静态项：它只读 diff 的新增注释，失败通常只是措辞问题；排在
+// eslint/prettier/tsc 之后时，一处绝对措辞会让整条门禁白跑一两分钟
+// （2026-12-09 实测两次）。
+run(
+  'comment claims (new code comments)',
+  `node ../scripts/check-comment-claims.mjs --base ${quote(base)}`,
+);
 runFileList('eslint', 'npx eslint --max-warnings 0 --no-warn-ignored', lintable, 'npx eslint .');
 runFileList(
   'prettier --check',
@@ -307,12 +314,9 @@ run(
   `node ../scripts/check-bridge-parity.mjs --base ${quote(base)}`,
 );
 
-// 秒级检查先跑（i18n / 注释断言 / 术语表 / 文档），失败即停：这些检查放在 Rust 与
-// vitest 之后时，一处措辞错误会让整条门禁重跑一遍（2026-11-21 retro 实测多花约 5 分钟）。
-run(
-  'comment claims (new code comments)',
-  `node ../scripts/check-comment-claims.mjs --base ${quote(base)}`,
-);
+// 秒级检查（i18n / 术语表 / 文档）在静态项之后、Rust 与 vitest 之前：这些检查
+// 放在 Rust 与 vitest 之后时，一处措辞错误会让整条门禁重跑一遍（2026-11-21 retro）。
+// 注释断言已提前到本函数开头，单独失败时不重复跑静态项。
 run('i18n coverage', 'npx tsx scripts/check-i18n-coverage.ts');
 run('i18n orphan regressions', 'npx tsx scripts/check-i18n-orphans.ts --changed');
 run('no bare CJK source', 'node scripts/check-no-cjk-source.mjs');
@@ -390,4 +394,8 @@ if (options.skipTests) {
   }
 }
 
-console.log('\n[check:changed] OK');
+console.log(
+  options.skipTests
+    ? '\n[check:changed] OK (静态项通过；vitest 未运行 — --skip-tests)'
+    : '\n[check:changed] OK',
+);

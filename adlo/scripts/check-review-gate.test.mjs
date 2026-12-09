@@ -7,21 +7,26 @@ import path from "node:path";
 import {
   evaluateArchiveGate,
   evaluateExitGate,
+  evaluateR1ZeroGate,
   evaluateR2Gate,
   evaluateSnapshotFreshness,
   hasP3P4Approval,
   latestR1Reports,
+  latestSnapshotEntries,
   readSnapshotEntries,
 } from "./check-review-gate.mjs";
 
+const reportText = (conclusion) =>
+  `## 范围\n\n- test\n\n## 上轮问题关闭情况\n\n- 无\n\n## 新增发现\n\n- 无\n\n## 结论\n\n- 需修复项：${conclusion}\n`;
+
 const report = (scope, rev, conclusion) => ({
   name: `${scope}-r1-rev${rev}-report.md`,
-  text: `# Report\n\n## 结论\n\n- 需修复项：${conclusion}\n`,
+  text: reportText(conclusion),
 });
 
 const r2report = (scope, rev, conclusion) => ({
   name: `${scope}-r2-rev${rev}-report.md`,
-  text: `# Report\n\n## 结论\n\n- 需修复项：${conclusion}\n`,
+  text: reportText(conclusion),
 });
 
 describe("check-review-gate", () => {
@@ -75,6 +80,28 @@ describe("check-review-gate", () => {
     const result = evaluateR2Gate([{ name: "core-rev3-report.md", text: "需修复项：0" }]);
     assert.equal(result.ok, false);
     assert.deepEqual(result.scopes, []);
+  });
+
+  it("rejects a report that is structurally incomplete even when it says zero", () => {
+    const malformed = {
+      name: "favicon-r1-rev7-report.md",
+      text: "## 范围\n\n- test\n\n## 结论\n\n- 需修复项：0\n",
+    };
+    const result = evaluateR1ZeroGate([malformed]);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.failing, []);
+    assert.equal(result.invalid.length, 1);
+    assert.ok(result.invalid[0].errors.some((error) => error.includes("新增发现")));
+  });
+
+  it("rejects an untouched skeleton whose conclusion is still 未填写", () => {
+    const skeleton = {
+      name: "favicon-r1-rev1-report.md",
+      text: reportText("未填写（填 0 或实际发现数）"),
+    };
+    const result = evaluateR1ZeroGate([skeleton]);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.failing, [{ scope: "favicon", rev: 1 }]);
   });
 });
 
@@ -180,7 +207,7 @@ describe("snapshot freshness", () => {
         cwd: repoRoot,
       }).trim();
       writeFileSync(
-        path.join(dir, "adlo_scripts_check-review-gate.mjs-rev2.diff"),
+        path.join(dir, "adlo_scripts_check-review-gate.mjs-r1-rev2.diff"),
         [
           "diff --git a/adlo/scripts/check-review-gate.mjs b/adlo/scripts/check-review-gate.mjs",
           `index aaaaaaaa..${blob} 100644`,
@@ -194,6 +221,8 @@ describe("snapshot freshness", () => {
       assert.equal(entries.length, 1);
       assert.equal(entries[0].file, relFile.replace(/\\/g, "/"));
       assert.equal(entries[0].base, blob);
+      assert.equal(entries[0].phase, "r1");
+      assert.equal(entries[0].rev, 2);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -233,5 +262,21 @@ describe("snapshot freshness", () => {
       evaluateSnapshotFreshness([{ name: "n-rev2.diff", file: relFile, base: "" }]),
       [],
     );
+  });
+
+  it("compares only each file's latest rev per phase", () => {
+    const entries = [
+      { name: "a-r1-rev1.diff", file: "a.ts", base: "old", phase: "r1", rev: 1 },
+      { name: "a-r1-rev3.diff", file: "a.ts", base: "new", phase: "r1", rev: 3 },
+      { name: "a-r1-rev2.diff", file: "a.ts", base: "mid", phase: "r1", rev: 2 },
+      { name: "a-r2-rev1.diff", file: "a.ts", base: "r2", phase: "r2", rev: 1 },
+      { name: "b-r1-rev2.diff", file: "b.ts", base: "b2", phase: "r1", rev: 2 },
+    ];
+    const latest = latestSnapshotEntries(entries);
+    assert.deepEqual(latest.map(({ name }) => name).sort(), [
+      "a-r1-rev3.diff",
+      "a-r2-rev1.diff",
+      "b-r1-rev2.diff",
+    ]);
   });
 });

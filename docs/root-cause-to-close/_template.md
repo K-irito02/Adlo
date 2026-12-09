@@ -44,7 +44,7 @@
 
 ## P4 审查
 
-- rev 快照：`.review-diffs/manifest-rev<N>.md`（files / commits / base）
+- rev 快照：`.review-diffs/manifest-<phase>-rev<N>.md`（files / commits / base；R1 / R2 各自一套 rev）
 - R1：`<scope>` rev<N>（需修复 N）→ 修复 → 复审 rev<N+1> …；全部 scope 零问题
 - R2：`<scope>` rev<N>（需修复 N）→ 修复 → 复审 rev<N+1> …；全部 scope 零问题
 - `check-review-gate --phase exit`：OK / 阻塞原因

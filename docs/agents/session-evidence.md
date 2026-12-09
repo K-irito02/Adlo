@@ -11,7 +11,7 @@
 | Shell 工具输出 | `<OpenCode 数据根>/shell/<project-hash>/*.out` | 每次命令的原样输出（门禁计数、失败堆栈、探针 JSON）。Adlo 托管 CLI 下形如 `<Adlo 数据根>\harnesses\opencode\managed\<大版本>\data\opencode\shell\...` | 本机；被杀掉/中止的命令可能不落盘 |
 | 门禁日志 | `$env:TEMP\adl-logs/<name>.log` + `<name>.json` | `check:all:log` / `release:build:log` 的完整输出与退出码；用 `wait:logged -- --name <name>` 读尾部，固定名重跑会归档上一轮到 `<name>.previous-<timestamp>/` | 临时 |
 | 应用日志 | `<repo>/.adl-logs/`、`adlo/.adl-logs/`、`adlo/.run-logs/` | 运行时 ERROR / WARN（见日志协议） | 7 天内 |
-| 审查快照 | `.review-diffs/` | 当轮 diff / manifest / claims | P6 删除（报告已归档）；若目录在生成后消失，改用 `review-snapshot --out $env:TEMP\opencode\review-diffs-rev<N>` 并在 gate/archive 传 `--dir`，记录现象，不重复覆盖证据 |
+| 审查快照 | `.review-diffs/` | 当轮 diff / manifest / claims（文件名带 `r1` / `r2` 阶段） | P6 删除（报告已归档）；若目录在生成后消失，改用 `review-snapshot --out $env:TEMP\opencode\review-diffs-<phase>-rev<N>` 并在 gate/archive 传 `--dir`，记录现象，不重复覆盖证据 |
 
 ## 工作方式
 

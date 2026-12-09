@@ -1,16 +1,22 @@
 /**
- * UI 手册选择器漂移检查：手册里写的 class / aria-label 必须仍存在于代码。
+ * UI 手册与设计文档的符号漂移检查：手册/规范里写的 class、aria-label、图标组件、
+ * `renderIcon` 注册名、`--icon-*` 尺寸 token 必须仍存在于代码。
  *
- * 背景：`docs/operations/ui-manual/**` 是自动化用例的选择器来源，但长期无人校验，
- * 出现过 `.adl-titlebar__drag`（实际已改名）、已删除的主题/语言按钮等失效引用。
+ * 背景：`docs/operations/ui-manual/**` 是自动化用例的选择器来源，`docs/design-system/**`
+ * 是组件规范；两者长期无人校验，出现过 `.adl-titlebar__drag`（实际已改名）、
+ * 已删除的主题/语言按钮、`IconAlertTriangle`（已换圆形）、`--icon-2xl`（token 已删）
+ * 等失效引用。
  *
  * 口径：
  * - class：`.adl-*` 必须出现在 `frontend/src/**` 的 TS/TSX/CSS 中；
  * - aria-label：`aria-label="X"` 必须在 zh-CN / en-US 字典的字符串值中找到 X；
  *   `aria-label*="X"` 按子串匹配。
+ * - 图标组件：`IconXxx` 必须是 `app/icons` / design-system 的导出符号（目录/链接行跳过）；
+ * - 注册名：`renderIcon("x")` 必须是 `ICON_PATHS` 的键；
+ * - 尺寸 token：反引号里的 `--icon-*` 必须在 `styles/tokens.css` 中声明。
  * - 单行含 `ui-manual-allow` 的引用跳过（用于明确的历史/规划页）。
  *
- * 用法：`node scripts/check-ui-manual-selectors.mjs`（已挂入 check:repo）。
+ * 用法：`node scripts/check-ui-manual-selectors.mjs`（已挂入 check:repo / check:changed）。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -19,6 +25,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const repoRoot = path.resolve(here, "../..");
 export const docsRoot = path.join(repoRoot, "docs/operations/ui-manual");
+export const designDocsRoot = path.join(repoRoot, "docs/design-system");
 export const srcRoot = path.join(repoRoot, "adlo/frontend/src");
 const i18nRoot = path.join(srcRoot, "app/i18n");
 const baselinePath = path.join(here, "ui-manual-selectors.baseline.json");
@@ -90,6 +97,128 @@ export function collectKnownStrings() {
   return values;
 }
 
+/** `app/icons` 与设计系统注册表导出的图标符号（组件与 `IconName` 等类型）。 */
+export function collectKnownIconComponents() {
+  const names = new Set();
+  const roots = [path.join(srcRoot, "app/icons"), path.join(srcRoot, "design-system/icons.ts")];
+  for (const root of roots) {
+    const files = fs.statSync(root).isDirectory() ? walk(root, [".ts", ".tsx"]) : [root];
+    for (const file of files) {
+      const text = fs.readFileSync(file, "utf8");
+      for (const match of text.matchAll(
+        /export (?:const|function|type|interface) (Icon[A-Z][A-Za-z0-9]*)/g,
+      )) {
+        names.add(match[1]);
+      }
+    }
+  }
+  return names;
+}
+
+/** 设计系统注册表 `ICON_PATHS` 的键（`renderIcon("…")` 用的名称）。 */
+export function collectKnownRegistryIcons() {
+  const iconsPath = path.join(srcRoot, "design-system/icons.ts");
+  const text = fs.readFileSync(iconsPath, "utf8");
+  const start = text.indexOf("const ICON_PATHS");
+  const block = start >= 0 ? text.slice(start) : text;
+  const names = new Set();
+  for (const match of block.matchAll(/^\s{2}'?([a-z0-9-]+)'?:\s/gm)) {
+    names.add(match[1]);
+  }
+  return names;
+}
+
+/** `tokens.css` 里声明的 `--icon-*` 尺寸 token。 */
+export function collectKnownIconSizeTokens() {
+  const tokensPath = path.join(srcRoot, "styles/tokens.css");
+  if (!fs.existsSync(tokensPath)) return new Set();
+  const text = fs.readFileSync(tokensPath, "utf8");
+  return new Set([...text.matchAll(/(--icon-[a-z0-9-]+)\s*:/g)].map((match) => match[1]));
+}
+
+/** 文档里的图标组件引用；目录/链接行（`](./…`) 里的名称是分类标签，不是组件。 */
+export function extractIconRefs(text) {
+  const out = [];
+  const lines = text.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line.includes("](./")) continue;
+    for (const match of line.matchAll(/\b(Icon[A-Z][A-Za-z0-9]*)\b/g)) {
+      out.push({ name: match[1], line: index + 1, raw: line });
+    }
+  }
+  return out;
+}
+
+/** 文档里的 `renderIcon("name")` 引用。 */
+export function extractRegistryRefs(text) {
+  const out = [];
+  const lines = text.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    for (const match of lines[index].matchAll(/renderIcon\(\s*"([a-z0-9-]+)"/g)) {
+      out.push({ name: match[1], line: index + 1, raw: lines[index] });
+    }
+  }
+  return out;
+}
+
+/** 文档反引号里的 `--icon-*` 尺寸 token。 */
+export function extractIconSizeRefs(text) {
+  const out = [];
+  const lines = text.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    for (const match of lines[index].matchAll(/`(--icon-[a-z0-9-]+)`/g)) {
+      out.push({ name: match[1], line: index + 1, raw: lines[index] });
+    }
+  }
+  return out;
+}
+
+/**
+ * 文档里的代码符号漂移：图标组件名、`renderIcon` 注册名、图标尺寸 token。
+ *
+ * 只做高置信度匹配：图标组件是 PascalCase 标识符、注册名出现在 `renderIcon("…")`、
+ * token 限定在 `--icon-*` 且必须带反引号。任意 `--foo` 反引号会把命令参数
+ * （`--ne` / `--center`）与运行时注入的自定义属性误判进来，因此不纳入。
+ */
+export function checkDocSymbols(files, known) {
+  const problems = [];
+  for (const file of files) {
+    const text = fs.readFileSync(file, "utf8");
+    for (const ref of extractIconRefs(text)) {
+      if (ref.raw.includes(ALLOW_MARKER)) continue;
+      if (!known.icons.has(ref.name)) {
+        problems.push({
+          file,
+          line: ref.line,
+          message: `icon component "${ref.name}" is not exported by app/icons`,
+        });
+      }
+    }
+    for (const ref of extractRegistryRefs(text)) {
+      if (ref.raw.includes(ALLOW_MARKER)) continue;
+      if (!known.registry.has(ref.name)) {
+        problems.push({
+          file,
+          line: ref.line,
+          message: `renderIcon("${ref.name}") is not a design-system ICON_PATHS entry`,
+        });
+      }
+    }
+    for (const ref of extractIconSizeRefs(text)) {
+      if (ref.raw.includes(ALLOW_MARKER)) continue;
+      if (!known.iconSizes.has(ref.name)) {
+        problems.push({
+          file,
+          line: ref.line,
+          message: `icon size token "${ref.name}" is not declared in styles/tokens.css`,
+        });
+      }
+    }
+  }
+  return problems;
+}
+
 export function checkManual(files, knownClasses, knownStrings) {
   const problems = [];
   for (const file of files) {
@@ -151,8 +280,16 @@ function main() {
     console.log("[check:ui-manual] no docs/operations/ui-manual; skipped");
     return;
   }
-  const files = walk(docsRoot, [".md"]);
-  const problems = checkManual(files, collectKnownClasses(), collectKnownStrings());
+  const manualFiles = walk(docsRoot, [".md"]);
+  const symbolFiles = [...manualFiles, ...walk(designDocsRoot, [".md"])];
+  const problems = [
+    ...checkManual(manualFiles, collectKnownClasses(), collectKnownStrings()),
+    ...checkDocSymbols(symbolFiles, {
+      icons: collectKnownIconComponents(),
+      registry: collectKnownRegistryIcons(),
+      iconSizes: collectKnownIconSizeTokens(),
+    }),
+  ];
 
   if (process.argv.includes("--update-baseline")) {
     const entries = [...new Set(problems.map(problemKey))].sort();
@@ -190,7 +327,9 @@ function main() {
     );
     process.exit(1);
   }
-  console.log(`[check:ui-manual] OK (${files.length} manual files, ${baselined.length} baselined)`);
+  console.log(
+    `[check:ui-manual] OK (${manualFiles.length} manual + ${symbolFiles.length - manualFiles.length} design-system files, ${baselined.length} baselined)`,
+  );
 }
 
 const isMain =

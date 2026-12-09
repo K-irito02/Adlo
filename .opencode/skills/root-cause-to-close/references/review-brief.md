@@ -18,6 +18,8 @@ pnpm --dir adlo run check:comment-claims
 pnpm --dir frontend run check:review
 # 仅当本轮所有 scope 零问题（P4 收尾候选）：完整门禁（含 vitest）
 pnpm --dir frontend run check:changed
+# 快照按阶段命名；R1 用默认 --phase r1，R2 起传 --phase r2
+node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>]
 ```
 
 **审查代理类型（硬性）**：R1/R2 必须派发可写报告的 general-purpose 子代理，并先用
@@ -28,7 +30,7 @@ pnpm --dir frontend run check:changed
 
 **完整门禁只跑一次**：只有“本轮所有 scope 都零问题、准备进 R2 / 退出 P4”的那个 rev 才跑 `check:changed`；其余 rev 一律 `check:review`。2026-11-22 实测：完整门禁单次 230–237s；2026-11-24 的 13 个 rev 中在多数 rev 重复跑完整门禁，白耗约 30–40 分钟。
 
-- **范围归属**：派发前写一份 `--scopes <json|file>`（可传内联 JSON 或 JSON 文件路径，形状见下），快照会生成 `## Scope ownership` 并拒绝同一文件归入多个 scope。启用 `--scopes` 时，**每个 review 文件都必须有 owner**；存在未归属文件时快照直接失败，确有人工例外才用 `--allow-unowned`。每个文件只有一个 owner；其他 scope 只读上下文、不产出 finding。
+- **范围归属**：派发前写一份 `--scopes <json|file>`（可传内联 JSON 或 JSON 文件路径，形状见下），快照会生成 `## Scope ownership` 并拒绝同一文件归入多个 scope。省略 `--scopes` 时依次读取 `.review-diffs/scopes.json`、`.review-scopes.json`。启用归属时，**每个 review 文件都必须有 owner**；存在未归属文件时快照直接失败并给出 `dir/**` 建议；确有人工例外才用 `--allow-unowned`。每个文件只有一个 owner；其他 scope 只读上下文、不产出 finding。
   ```json
   {
     "browser-injection": ["adlo/crates/browser/src/**", "adlo/crates/browser/src/webview2_*.rs"],
@@ -38,17 +40,17 @@ pnpm --dir frontend run check:changed
   路径支持 `dir/**` 与 `*` 通配（`matchesScopePattern`），**按目录圈 scope**，不要逐文件枚举：修复轮新增的文件会漏归属，快照直接失败，白跑一次快照。
 
 - 仓库根：以主代理在提示词里给出的工作树为准。
-- 快照目录：`.review-diffs/`；本轮清单：`manifest-rev<N>.md`（由 `review-snapshot.mjs` 生成）。快照会临时 `git add -N` 未跟踪文件，并在退出时恢复索引；若手工生成快照，提交前自行 `git reset -- <untracked>`，否则 `lint-staged` 会拒绝 intent-to-add。
-  - **目录消失降级**：若 `.review-diffs/` 在生成后消失（观察到的环境清理/同步现象），不要重复生成覆盖证据；改用 `node adlo/scripts/review-snapshot.mjs --rev <N> --out "$env:TEMP\opencode\review-diffs-rev<N>"` 生成稳定快照，报告也写入同一目录，并在 `check-review-gate` / `archive-review-reports` 传 `--dir <该目录>`。在进度文件记录实际快照目录与现象。
+- 快照目录：`.review-diffs/`；本轮清单：`manifest-<phase>-rev<N>.md`（由 `review-snapshot.mjs` 生成）。快照会临时 `git add -N` 未跟踪文件，并在退出时恢复索引；若手工生成快照，提交前自行 `git reset -- <untracked>`，否则 `lint-staged` 会拒绝 intent-to-add。
+  - **目录消失降级**：若 `.review-diffs/` 在生成后消失（观察到的环境清理/同步现象），不要重复生成覆盖证据；改用 `node adlo/scripts/review-snapshot.mjs --phase <r1|r2> --rev <N> --out "$env:TEMP\opencode\review-diffs-<phase>-rev<N>"` 生成稳定快照，报告也写入同一目录，并在 `check-review-gate` / `archive-review-reports` 传 `--dir <该目录>`。在进度文件记录实际快照目录与现象。
   - **gitignored 读取**：`read`/`grep` 可能受 `.gitignore` 影响漏读快照/报告；定位用 `Get-ChildItem -LiteralPath <dir> -Force`，读取用 `pnpm --dir adlo run log:tail -- --file <abs> --tail <n>`（UTF-8 安全）。
-- 快照文件命名：仓库相对路径中的 `/` 和 `.` 换成 `_`，后缀 `-rev<N>.diff`。
-- **只看本轮 rev**，不要复用旧快照、不要看增量 diff。
+- 快照文件命名：仓库相对路径中的 `/` 和 `.` 换成 `_`，后缀 `-<phase>-rev<N>.diff`（R1 / R2 各自一套 rev，互不覆盖）。
+- **只看本轮 rev**，不要复用旧快照、不要看增量 diff。派发时读 `manifest-<phase>-rev<N>.md`；`check-review-gate` 只校验每个文件在本阶段的最新 rev，历史 rev 不参与新鲜度判断。
 - 子代理禁止运行 `git diff/log/show`，禁止修改源码/配置；只允许写自己的报告文件。
 - **自行启动的 dev server / 浏览器 / headless Chrome 必须在返回前终止**，使用临时端口与临时数据目录；报告需列出用过的端口并确认已关闭，禁止留下后台进程。
 - 临时脚本、复算输出、重定向文件只能写到 `$env:TEMP` 或 `.review-diffs/tmp/`；禁止写进源码树（快照会拒绝纯数字等临时文件名）。
 - 需要上下文时读取工作区源码（绝对路径）。
 - **不运行测试套件**：不跑 `check:changed`、多文件/全量 vitest、`cargo test --workspace`。判断测试有效性用删除性推演：读用例 + 读实现，说明删掉修复后哪个断言会变红。只有「必须实跑才能判定」时才跑单个测试文件，并在报告里注明跑了哪个；最终门禁由主代理执行。
-- `review-snapshot.mjs` 现在会为新增注释中的绝对断言生成 `claims-ack-rev<N>.md`；未逐条标 `[x]` 时快照命令以非零退出，先核对代码/测试再放行。
+- `review-snapshot.mjs` 现在会为新增注释中的绝对断言生成 `claims-ack-<phase>-rev<N>.md`；未逐条标 `[x]` 时快照命令以非零退出，先核对代码/测试再放行。
 
 ## 2. 规约来源（先读再判断）
 
@@ -134,15 +136,15 @@ pnpm --dir frontend run check:changed
 6. **Rust 导出**：新增 `pub` 是否真有跨 crate 消费方？lib 内部辅助默认 `pub(crate)`；仅测试调用的包装应删除或降级。
    6.1 **Cargo feature/依赖的隐式类型依赖**：建议删除 Cargo feature 或依赖前，先确认被调用 API 的**参数/返回类型**是否来自该 feature（如 `RegCreateKeyExW` 的 `SECURITY_ATTRIBUTES` 来自 `Win32_Security`）。**宏与构建脚本生成的引用同样不可用文本零引用判死**（`#[implement]` 展开引用 `windows_core::`、`generate_context!` 等；2026-11-26 实测按“零引用”删 `windows-core` 直接编译失败）。无法确认就写进「记录不修」，或要求删除后以 `cargo clippy`/`cargo check` 编译通过为准。
 7. **UI/主题真实渲染**：本轮若有 CSS/主题改动，主代理必须附真实浏览器/WebView 的 `getComputedStyle` 证据（至少当前主题；涉及亮暗 token 时两套都读）。仅有 CSS 文本断言、截图或肉眼判断，视为未验证级联，记为需修复。证据用 `node adlo/scripts/ui-probe.mjs --url <预览地址> --selector <css> --props <计算属性>` 采集（Edge/Chrome CDP，无新依赖；先启动 `dev:preview`），不要为取样式占用 Review 面板。
-8. **注释与文案必须与最终代码逐句相符**：新增/修改的注释或 i18n 文案若含绝对断言（必然 / 总是 / 永远 / 不会 / 不可达 / 唯一 / 所有…都 / 全部…都 / 都会 / 一律），必须能由代码或测试证明，否则要求降级措辞；不许把「意图」写成「事实」。同时回扫本轮被取代的旧流程术语（例如「按需登记」「所有可见列表」）是否仍留在注释/文档里。本仓实测：注释漂移占满了 R1/R2 后半场（3 轮完整审查 + 5 次定向复核全在核注释/文案/计数）。
+8. **注释与文案必须与最终代码逐句相符**：新增/修改的注释或 i18n 文案若含绝对断言（必然 / 总是 / 永远 / 不会 / 不可达 / 唯一 / 所有…都 / 全部…都 / 都会 / 一律），必须能由代码或测试证明，否则要求降级措辞；不许把「意图」写成「事实」。同时回扫本轮被取代的旧流程术语（例如「按需登记」「所有可见列表」）是否仍留在注释/文档里。**可枚举清单不复述**：注释里不写「三种构建方式 / 四项检查」这类清单，改为指向定义处（`见 helper.tsx`）——清单会随实现漂移。本仓实测：注释漂移占满了 R1/R2 后半场（3 轮完整审查 + 5 次定向复核全在核注释/文案/计数）。
 9. **测试标题/注释必须与断言一致**：用例名承诺的行为至少有一个会失败的断言；标题写「A 与 B」而只断言 A、写「recovers / 同名 / 删除」却无对应断言，均按「失效文案」记为需修复。删除性推演时先看标题承诺，再看断言是否真能变红。
-10. **IPC/JSON 响应字段必须有读取方**：新增或保留的 serde 字段 / TS interface 字段 / mock 字段若没有任何读取点，按死代码处理；仅用于排障的字段需在契约注释说明，并确实被日志或诊断消费。
+10. **IPC/JSON 响应字段的读取方**：新增/保留的 serde / TS interface / mock 字段若无读取点，按死代码处理；仅用于排障的字段需在契约注释说明并确实被消费。**例外（镜像契约）**：TS 类型直镜像 Rust serde 形状时，字段可无前端读取点，注释写明即可；前端自造、响应里没有的字段不在此列。
 
 ## 6. 报告契约
 
 **报告前缀由当前阶段决定，不由审查内容决定**：针对 R1 finding 的定向确认仍写 `<scope>-r1-rev<N>-report.md`；只有 `check-review-gate.mjs --phase r2` 通过后，才写 `<scope>-r2-rev<N>-report.md`。把 R1 复核写成 r2 会让门控继续读到 R1 非零（2026-11-22 实测：多花一轮三份确认）。
 
-写入主代理指定的 `.review-diffs/<scope>-r1-rev<N>-report.md`（R2 用 `<scope>-r2-rev<N>-report.md`）。**派发前**主代理先用 `pnpm --dir adlo run review:report -- create <path> --scope <scope> --phase <r1|r2> --rev <N>` 建好骨架，子代理只在骨架上填空——手写整份报告极易踩结论行格式。报告必须包含：
+写入主代理指定的 `.review-diffs/<scope>-r1-rev<N>-report.md`（R2 用 `<scope>-r2-rev<N>-report.md`）。**派发前**主代理先用 `pnpm --dir adlo run review:report -- create <path> --scope <scope> --phase <r1|r2> --rev <N>` 建好骨架，子代理只在骨架上填空——手写整份报告极易踩结论行格式。骨架的结论行是 `- 需修复项：未填写`，**它不会通过 `review-report -- check` 或门控**；填完 0 或实际发现数才算完成。报告必须包含：
 
 ```
 ## 范围
@@ -169,7 +171,7 @@ pnpm --dir frontend run check:changed
 - **复审收敛（rev≥2）**：主表只收「上一轮主表 finding 未关闭」与「本次修复引入的回归 / 契约错误」；更早的 pre-existing low 若属于**死代码 / 无效守卫 / 失效注释**，先核实零引用/无生产者/未被本次改动掩盖，再记录并修复（用户 2026-11-30 决定，不再只记录）；纯风格与可选优化仍放「记录不修」。
 - **同一 rev 批量修低危项**：R1/R2 的多条 low 在同一轮一次修完，下一轮只对已修项做定向复核；禁止一项一个 rev（2026-11-22 实测：R2 的注释/测试锁类 low 分散修导致 rev2→rev6 五个快照）。
 
-返回消息只给：报告路径 + ≤5 行摘要 + 「需修复项：N」。主代理收到后必须先运行 `pnpm --dir adlo run review:report -- check <报告路径>`，确认文件实际存在、必要章节齐全、结论行合法，再运行 `check-review-gate`；子代理的口头“已写入”不算物证。
+返回消息只给：报告路径 + ≤5 行摘要 + 「需修复项：N」。主代理收到后必须先运行 `pnpm --dir adlo run review:report -- check <报告路径>`，确认文件实际存在、必要章节齐全、结论行合法，再运行 `check-review-gate`；子代理的口头“已写入”不算物证。门控自己也会复核最新轮报告的章节结构（缺章节直接判失败），这里先跑一次是为了让返工发生在派发下一轮之前。
 
 ## 7. 不修理由
 

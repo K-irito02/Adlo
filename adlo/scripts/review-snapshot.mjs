@@ -8,16 +8,18 @@
  * - 空 diff 静默通过。
  *
  * 用法：
- *   node scripts/review-snapshot.mjs [--base <ref>] [--out <dir>] [--rev <N>]
+ *   node scripts/review-snapshot.mjs [--base <ref>] [--out <dir>] [--phase r1|r2] [--rev <N>]
  *     [--allow-untracked] [--allow-claims] [--allow-empty-scopes] [--exclude-generated] [--include-docs]
  * 默认 base = merge-base(origin/HEAD, HEAD)，无远端时 HEAD；out = 仓库根 .review-diffs。
+ * 快照按阶段命名：`<safe>-<phase>-rev<N>.diff`，清单 `manifest-<phase>-rev<N>.md`；
+ * 同一文件的新鲜度只比较本阶段最新 rev（门控同步如此），历史 rev 无需重生。
  * `--exclude-generated` 不给生成物写 diff（仍列进 changed-files 与 manifest），
  * 用于动辄数 MB 的生成数据；生成物由对应生成器与漂移门禁负责。
  * 默认排除文档（`docs/**`、根治理文档、`.agents|.opencode|.trae/**`）：P4 只审代码，
  * 文档事实与措辞由 P5 统一同步；确需一并审查时传 `--include-docs`。
  *
  * 未跟踪的纯数字名 / `.tmp/.log/.out/.bak` 会被拒绝（审查子代理临时产物）。
- * 新增注释里的绝对断言必须先在 claims-ack-rev<N>.md 逐条标 [x]，否则退出码为 1。
+ * 新增注释里的绝对断言必须先在 claims-ack-<phase>-rev<N>.md 逐条标 [x]，否则退出码为 1。
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -140,6 +142,23 @@ export function buildScopeOwnership(files, scopeMap) {
   return { entries, duplicates, unowned };
 }
 
+/**
+ * 未归属文件 → 建议的目录 glob（按父目录聚合，`dir/**`）。
+ *
+ * 归属按目录圈定后，修复轮新增的同级文件会自动跟随 owner；失败时直接给出可粘贴的
+ * glob 比只列文件名更省一轮（2026-12-09 实测：两次快照因新增测试/样式文件白跑）。
+ */
+export function suggestScopeGlobs(files) {
+  const counts = new Map();
+  for (const file of files) {
+    const dir = file.replace(/\\/g, "/").split("/").slice(0, -1).join("/") || ".";
+    counts.set(dir, (counts.get(dir) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([dir]) => `${dir}/**`);
+}
+
 /** 文档/治理文件：P4 不审（P5 统一同步），避免文档措辞把审查轮次拖长。 */
 // 清单真源见 `root-docs.mjs`：根文档增删只改那里，三个门禁脚本自动跟随。
 const ROOT_DOC_SET = new Set(ROOT_DOC_FILES);
@@ -163,6 +182,7 @@ export function parseArgs(argv) {
     base: null,
     out: ".review-diffs",
     rev: 1,
+    phase: "r1",
     help: false,
     allowUntracked: false,
     allowUnowned: false,
@@ -215,6 +235,12 @@ export function parseArgs(argv) {
       options.base = next();
     } else if (arg === "--out") {
       options.out = next();
+    } else if (arg === "--phase") {
+      const phase = next();
+      if (phase !== "r1" && phase !== "r2") {
+        throw new Error("--phase must be r1 or r2");
+      }
+      options.phase = phase;
     } else if (arg === "--rev") {
       const rev = Number(next());
       if (!Number.isInteger(rev) || rev <= 0) {
@@ -286,21 +312,21 @@ function stageIntentToAdd(allowUntracked) {
 }
 
 /**
- * 从本轮快照里挑出「新增注释 + 断言类措辞」的行，写 `claims-rev<N>.md`。
+ * 从本轮快照里挑出「新增注释 + 断言类措辞」的行，写 `claims-<phase>-rev<N>.md`。
  *
  * 为什么需要：R1/R2 的后半场经常全在核「注释说 X、代码是 Y」。压到审查发现前，
  * 让作者先自读一遍最便宜；这是启发式（只覆盖代码注释，不覆盖文档散文），
- * 未在 claims-ack-rev<N>.md 逐条确认时阻断快照生成（`--allow-claims` 可放行）。
+ * 未在 claims-ack-<phase>-rev<N>.md 逐条确认时阻断快照生成（`--allow-claims` 可放行）。
  * `kind`: `absolute`（必然/唯一…）或 `numeric`（计数/上限，容易随实现漂移）。
  */
-export function collectClaimHints(files, outDir, rev) {
+export function collectClaimHints(files, outDir, phase, rev) {
   const hints = [];
   for (const file of files) {
     // Markdown prose belongs to P5 docs review; this heuristic targets code comments.
     if (file.endsWith(".md")) {
       continue;
     }
-    const diffPath = path.join(outDir, `${safeSnapshotName(file)}-rev${rev}.diff`);
+    const diffPath = path.join(outDir, `${safeSnapshotName(file)}-${phase}-rev${rev}.diff`);
     if (!fs.existsSync(diffPath)) {
       continue;
     }
@@ -328,8 +354,8 @@ export function collectClaimHints(files, outDir, rev) {
       }
     }
   }
-  const claimsPath = path.join(outDir, `claims-rev${rev}.md`);
-  const ackPath = path.join(outDir, `claims-ack-rev${rev}.md`);
+  const claimsPath = path.join(outDir, `claims-${phase}-rev${rev}.md`);
+  const ackPath = path.join(outDir, `claims-ack-${phase}-rev${rev}.md`);
   if (hints.length === 0) {
     // 同 rev 重新生成且已无断言：清掉上一轮的 claims/ack，避免审查代理读取过期清单
     // （本仓实测：修复措辞后 rev1 的旧 claims 文件留在目录里，导致一次假阳性复审）。
@@ -379,7 +405,7 @@ export function validateClaimAck(ackText, hints) {
  * 但 claims-ack 按 rev 独立落盘导致每轮都要重抄；改后按 `file:line` 与断言文本双向匹配前一轮 ack。
  * 只补新增未勾选项，已勾选条目逐条保留。
  */
-export function writeClaimAckTemplate(ackPath, rev, hints) {
+export function writeClaimAckTemplate(ackPath, phase, rev, hints) {
   let existing = "";
   try {
     existing = fs.readFileSync(ackPath, "utf8");
@@ -413,7 +439,7 @@ export function writeClaimAckTemplate(ackPath, rev, hints) {
   const outDir = path.dirname(ackPath);
   try {
     for (const name of fs.readdirSync(outDir)) {
-      const m = /^claims-ack-rev(\d+)\.md$/.exec(name);
+      const m = new RegExp(`^claims-ack-${phase}-rev(\\d+)\\.md$`).exec(name);
       if (!m || Number(m[1]) === rev) {
         continue;
       }
@@ -469,11 +495,11 @@ export function writeClaimAckTemplate(ackPath, rev, hints) {
  * 有新增/变更行 → 列出，提醒逐条重验（line 漂移、措辞变化都会使 carry 失配，模板会漏勾）。
  * 这是「绑定 claims 与 ack」的可见性补充——carry 本身已由 writeClaimAckTemplate 按 file:line+文本双向匹配。
  */
-function reportClaimsDelta(outDir, rev) {
+function reportClaimsDelta(outDir, phase, rev) {
   let prev = 0;
   try {
     for (const name of fs.readdirSync(outDir)) {
-      const m = /^claims-rev(\d+)\.md$/.exec(name);
+      const m = new RegExp(`^claims-${phase}-rev(\\d+)\\.md$`).exec(name);
       if (m && Number(m[1]) < rev) {
         prev = Math.max(prev, Number(m[1]));
       }
@@ -488,7 +514,7 @@ function reportClaimsDelta(outDir, rev) {
     try {
       return new Set(
         fs
-          .readFileSync(path.join(outDir, `claims-rev${revNo}.md`), "utf8")
+          .readFileSync(path.join(outDir, `claims-${phase}-rev${revNo}.md`), "utf8")
           .split(/\r?\n/)
           .filter((line) => line.startsWith("- "))
           .map((line) => line.trim()),
@@ -527,9 +553,26 @@ function main() {
   }
   if (options.help) {
     console.log(
-      "usage: node scripts/review-snapshot.mjs [--base <ref>] [--out <dir>] [--rev <N>] [--progress <file>] [--scopes <json|file>] [--allow-untracked] [--allow-unowned] [--allow-empty-scopes] [--allow-claims] [--exclude-generated] [--include-docs]",
+      "usage: node scripts/review-snapshot.mjs [--base <ref>] [--out <dir>] [--phase r1|r2] [--rev <N>] [--progress <file>] [--scopes <json|file>] [--allow-untracked] [--allow-unowned] [--allow-empty-scopes] [--allow-claims] [--exclude-generated] [--include-docs]",
     );
     return;
+  }
+
+  const outDir = path.resolve(repoRoot, options.out);
+  fs.mkdirSync(outDir, { recursive: true });
+
+  // 未传 --scopes 时按约定找同目录 scopes.json（随快照一起清理），再看仓库根。
+  if (!options.scopes) {
+    for (const candidate of [
+      path.join(outDir, "scopes.json"),
+      path.join(repoRoot, ".review-scopes.json"),
+    ]) {
+      if (fs.existsSync(candidate)) {
+        options.scopes = candidate;
+        console.log(`[review-snapshot] using scopes: ${path.relative(repoRoot, candidate)}`);
+        break;
+      }
+    }
   }
 
   let scopeMap = null;
@@ -542,7 +585,7 @@ function main() {
     }
   }
 
-  if (options.rev === 1) {
+  if (options.rev === 1 && options.phase === "r1") {
     const progressFile = options.progress
       ? path.resolve(repoRoot, options.progress)
       : findLatestProgressFile(repoRoot);
@@ -566,8 +609,6 @@ function main() {
   }
 
   const base = resolveBase(options.base);
-  const outDir = path.resolve(repoRoot, options.out);
-  fs.mkdirSync(outDir, { recursive: true });
 
   let intended;
   try {
@@ -623,6 +664,10 @@ function main() {
         for (const file of ownership.unowned) {
           console.error(`  - ${file}`);
         }
+        console.error("[review-snapshot] suggested globs (paste into --scopes):");
+        for (const glob of suggestScopeGlobs(ownership.unowned)) {
+          console.error(`  - "${glob}"`);
+        }
         console.error(
           "[review-snapshot] add them to --scopes (or pass --allow-unowned for a deliberate exception).",
         );
@@ -647,22 +692,23 @@ function main() {
     }
   }
 
+  const phase = options.phase;
+  const rev = options.rev;
   for (const file of reviewFiles) {
-    const diffPath = path.join(outDir, `${safeSnapshotName(file)}-rev${options.rev}.diff`);
+    const diffPath = path.join(outDir, `${safeSnapshotName(file)}-${phase}-rev${rev}.diff`);
     // --output 必须在 `--` 之前：放到 `--` 之后会被 git 当成 pathspec（本仓实测）。
     git(["diff", `--output=${diffPath}`, base, "--", file]);
   }
 
-  const rev = options.rev;
-  const claimResult = collectClaimHints(reviewFiles, outDir, rev);
+  const claimResult = collectClaimHints(reviewFiles, outDir, phase, rev);
   const claims = claimResult.count;
   fs.writeFileSync(
-    path.join(outDir, `changed-files-rev${rev}.txt`),
+    path.join(outDir, `changed-files-${phase}-rev${rev}.txt`),
     `${files.join("\n")}\n`,
     "utf8",
   );
   const commits = git(["log", "--oneline", `${base}..HEAD`]);
-  fs.writeFileSync(path.join(outDir, `commits-rev${rev}.txt`), `${commits}\n`, "utf8");
+  fs.writeFileSync(path.join(outDir, `commits-${phase}-rev${rev}.txt`), `${commits}\n`, "utf8");
 
   const groups = new Map();
   for (const file of files) {
@@ -681,15 +727,16 @@ function main() {
     )
     .join("\n\n");
   const manifest = [
-    `# Review manifest — rev${rev}`,
+    `# Review manifest — ${phase} rev${rev}`,
     "",
+    `- phase: \`${phase}\``,
     `- base: \`${base}\``,
     `- commits: ${commits ? commits.split("\n").length : 0}`,
     `- files: ${files.length}`,
     "",
     "## 快照命名",
     "",
-    `仓库相对路径中的 \`/\` 和 \`.\` 换成 \`_\`，后缀 \`-rev${rev}.diff\`。只看本轮 rev，不要复用旧快照。`,
+    `仓库相对路径中的 \`/\` 和 \`.\` 换成 \`_\`，后缀 \`-${phase}-rev${rev}.diff\`。只看本轮 rev，不要复用旧快照；下一轮用 \`--phase ${phase} --rev ${rev + 1}\`。`,
     "",
     "## 子代理共享简报",
     "",
@@ -742,20 +789,20 @@ function main() {
         ]
       : []),
   ].join("\n");
-  const manifestPath = path.join(outDir, `manifest-rev${rev}.md`);
+  const manifestPath = path.join(outDir, `manifest-${phase}-rev${rev}.md`);
   fs.writeFileSync(manifestPath, manifest, "utf8");
 
   console.log(
-    `[review-snapshot] base=${base} rev=${rev} files=${files.length} review=${reviewFiles.length} generated-excluded=${generatedFiles.length} docs-excluded=${docsFiles.length} intent-to-add=${intended.length}`,
+    `[review-snapshot] base=${base} phase=${phase} rev=${rev} files=${files.length} review=${reviewFiles.length} generated-excluded=${generatedFiles.length} docs-excluded=${docsFiles.length} intent-to-add=${intended.length}`,
   );
   console.log(`[review-snapshot] out=${path.relative(repoRoot, outDir) || "."}`);
   console.log(`[review-snapshot] manifest=${path.relative(repoRoot, manifestPath)}`);
   if (claims > 0) {
-    console.log(`[review-snapshot] claims=${claims} (见 claims-rev${rev}.md，派发前自读)`);
-    reportClaimsDelta(outDir, rev);
+    console.log(`[review-snapshot] claims=${claims} (见 claims-${phase}-rev${rev}.md，派发前自读)`);
+    reportClaimsDelta(outDir, phase, rev);
     if (!options.allowClaims) {
-      const ackPath = path.join(outDir, `claims-ack-rev${rev}.md`);
-      writeClaimAckTemplate(ackPath, rev, claimResult.hints);
+      const ackPath = path.join(outDir, `claims-ack-${phase}-rev${rev}.md`);
+      writeClaimAckTemplate(ackPath, phase, rev, claimResult.hints);
       const ackText = fs.existsSync(ackPath) ? fs.readFileSync(ackPath, "utf8") : "";
       const ack = validateClaimAck(ackText, claimResult.hints);
       if (!ack.ok) {
@@ -772,10 +819,10 @@ function main() {
     }
   }
   for (const file of reviewFiles) {
-    console.log(`  ${safeSnapshotName(file)}-rev${rev}.diff`);
+    console.log(`  ${safeSnapshotName(file)}-${phase}-rev${rev}.diff`);
   }
   for (const file of generatedFiles) {
-    console.log(`  ${safeSnapshotName(file)}-rev${rev}.diff (generated, diff skipped)`);
+    console.log(`  ${safeSnapshotName(file)}-${phase}-rev${rev}.diff (generated, diff skipped)`);
   }
 }
 
