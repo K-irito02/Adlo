@@ -200,6 +200,21 @@ GitSlice {
 | `MultiWorkspaceChangesTree.tsx` | 多工作区变更树容器：聚合所有工作区的变更 |
 | `WorkspaceChangesEntry.tsx` | 变更条目：变更类型图标、文件路径、变更数量统计 |
 
+### 右侧面板导航树结构（文件 / 变更）
+
+排查「点空白 / 标题高亮 / 滚动 / 展开」类问题时按这一层定位，不要从 `FileNavigatorShell`（1000+ 行）逐个 grep：
+
+| 层 | 文件 | 职责 |
+|----|------|------|
+| 滚动 | `features/file-tree/CustomScrollArea.tsx` | 外壳 `adl-multitree` + 内层 `adl-multitree-scroll` + 自绘滚动条 |
+| 段容器 | `features/tree/SectionTreeShell.tsx` | 渲染各段、吸顶类名、**点击空白清选**（`onClearSelection`）、拖拽处理器插槽 |
+| 段语义 | `features/multi-workspace/MultiWorkspaceTreeShell.tsx` | 只把「段 = 工作区」语义包一层 |
+| 段内容 | `features/workspace-file-tree/MultiWorkspaceFileTree.tsx`、`features/workspace-changes-tree/MultiWorkspaceChangesTree.tsx` | 按工作区渲染条目；`activeWorkspaceId` 只用于 `isCurrent` 高亮 |
+| 条目 | `WorkspaceFileTreeEntry.tsx` / `WorkspaceChangesEntry.tsx` | 段头（点击 = 展开 + 选中工作区）与段内 `FileTree` |
+| 高亮解析 | `regions/right-panel/navigatorHighlight.ts` | 三态：`undefined`（点空白显式清除）不回退、`null`（水合值）回退后端当前工作区、`string` 用派生结果 |
+
+清选写入 `stores/slices/editorSlice.ts` 的 `clearFileTreeClickedNode` / `clearChangesTreeClickedNode`；「点空白却高亮某个工作区」的回归入口是 `navigatorHighlight.test.ts` 与对应面板接线断言。
+
 ### workspace-browser
 
 | 组件 | 说明 |

@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { isUpstreamModification, isUpstreamSource } from "./check-vendored-pristine.mjs";
 
+const CRATE = "adlo/crates/fxtranslate";
+const OTHER_CRATE = "adlo/crates/some-upstream";
+
 // 这些用例锁住 check-vendored-pristine 的两条语义：
 //   1. 首次引入 vendored crate（全部源码相对 base 是 A/新增）不算违规；
 //   2. 之后改了上游源码的**内容**必须报违规。
@@ -30,7 +33,7 @@ test("deleting an upstream file is not flagged as content modification", () => {
 
 test("upstream source extensions are recognised", () => {
   for (const file of ["src/weights.rs", "src/shim.cpp", "vendor/x.h", "vendor/y.hpp"]) {
-    assert.equal(isUpstreamSource(file), true, `${file} 应视为上游源码`);
+    assert.equal(isUpstreamSource(file, CRATE), true, `${file} 应视为上游源码`);
   }
 });
 
@@ -41,9 +44,12 @@ test("downstream adaptation files are allowed", () => {
   }
 });
 
-test("patch 3 files are allowed (runtime CPU gate, see VENDORED.md)", () => {
-  // gemm.rs / lib.rs 承载本地补丁 3；同步步骤与改动范围记录在 crate 的 VENDORED.md。
+test("patch files are only allowed in their registered crate", () => {
+  // 补丁 3 的文件（见 crates/fxtranslate/VENDORED.md）只对登记过的 crate 放行；
+  // 其它 vendored crate 里的同名上游文件仍必须逐字可比。
   for (const file of ["src/gemm.rs", "src/lib.rs"]) {
-    assert.equal(isUpstreamSource(file), false, `${file} 应被允许`);
+    assert.equal(isUpstreamSource(file, CRATE), false, `${CRATE}/${file} 应被允许`);
+    assert.equal(isUpstreamSource(file, OTHER_CRATE), true, `${OTHER_CRATE}/${file} 不应被豁免`);
+    assert.equal(isUpstreamSource(file), true, `${file} 不传 crate 时不应被豁免`);
   }
 });

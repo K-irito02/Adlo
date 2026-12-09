@@ -101,7 +101,9 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm --dir frontend run format:check` | 前端格式检查（修复用 `format`） |
 | `pnpm --dir frontend run check:i18n` | 前端 i18n 覆盖检查（CI 门禁） |
 | `pnpm --dir frontend run check:changed` | 受影响范围门禁（前端 + 自动带 Rust 受影响 crate 的 fmt/clippy/test） |
-| `pnpm --dir frontend run check:review` | 审查修复轮：静态项 + Rust fmt/clippy（不跑 vitest / cargo test），默认 `--base merge-base`，提交后也能覆盖 |
+| `pnpm run check:review` | 审查修复轮：静态项 + Rust fmt/clippy（不跑 vitest / cargo test），默认 `--base merge-base`，提交后也能覆盖（等价于 `pnpm --dir frontend run check:review`） |
+| `pnpm run check:static` | 前端静态门禁全套（lint / typecheck / i18n / glossary / dead-code / gen:check；等价于 `pnpm --dir frontend run check:static`） |
+| `pnpm run check:fast` | 秒级前置检查（`check:comment-claims` + `check:script-lint`）：写完注释先跑它，再跑 `check:review` |
 | `pnpm --dir frontend run check:changed --base HEAD` | 未提交的修复循环只查本轮改动；已提交/checkpoint 后改用 `--base merge-base`（base=HEAD 且工作区无改动会直接失败） |
 | `pnpm run check:comment-claims` | 新增代码注释里的绝对/计数断言（`唯一`/`总是`/`只此一处`/`完全一致`/`同尺寸`/`最多 N 行`…）；行尾 `claim-allow: <证据>` 放行，`check:changed` 自动执行 |
 | `pnpm run check:ui-manual` | `docs/operations/ui-manual/**` 里的 CSS 选择器必须仍存在于样式表（29 个手册文件，`check:repo` 自动执行）。脚本真名 `scripts/check-ui-manual-selectors.mjs` |
@@ -163,8 +165,8 @@ pnpm --dir frontend run test:watch
 ### 门禁调用策略（省时）
 
 ```powershell
-# 新增/修改注释后先跑秒级注释断言检查，避免完整门禁因“唯一/总是/都会”返工
-pnpm run check:comment-claims
+# 新增/修改注释后先跑秒级检查，避免完整门禁因“唯一/总是/都会”返工
+pnpm run check:fast
 
 # 中间修复轮：只跑 lint/format/typecheck，不跑 vitest
 pnpm --dir frontend run check:changed -- --skip-tests

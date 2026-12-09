@@ -19,7 +19,8 @@
  * - 不允许改：`.rs` / `.cpp` / `.h` 等**上游源码**。
  *
  * 只检查**相对本次比对基线**的改动（默认 `HEAD`），所以在 vendored crate 上提交补丁时
- * 需要用行尾标记说明——补丁本身应该是极少数、显式记录在 `VENDORED.md` 的改动。
+ * 需要在该 crate 的 `VENDORED.md` 记录，并把补丁文件登记到下面的 `PATCH_ALLOWED`
+ * ——补丁本身应该是极少数、显式记录的改动。
  *
  * 用法：
  *   node scripts/check-vendored-pristine.mjs              # 比 HEAD（pre-commit 口径）
@@ -35,28 +36,37 @@ import { vendoredCrates } from "./vendored-crates.mjs";
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "../..");
 
-/** 允许在本仓库里改的 vendored 文件（相对 crate 根，正斜杠）。 */
-const ALLOWED = [
-  // 下游适配：features / lints / 包元数据。
+/** 与 crate 无关的适配文件（相对 crate 根）：包元数据、来源记录、crates.io 打包残留。 */
+const COMMON_ALLOWED = [
   "Cargo.toml",
   "Cargo.toml.orig",
   "Cargo.lock",
-  // 来源与补丁记录。
   "VENDORED.md",
-  // 本地补丁 3（运行时 CPU 门禁），来源与同步步骤见 crates/fxtranslate/VENDORED.md。
-  // 注意：本名单按「crate 相对路径」匹配、不区分 crate；当前 vendored 名单里只有
-  // fxtranslate（见 vendored-crates.mjs）。新增 vendored crate 时若它也有同名文件，
-  // 需要把豁免改成按 crate 限定，否则会静默放行其上游改动。
-  "src/gemm.rs",
-  "src/lib.rs",
-  // 打包残留（crates.io 自带，无实际作用）。
   ".cargo-ok",
   ".cargo_vcs_info.json",
 ];
 
-/** 是否属于「上游源码」——这些文件被改就说明 fmt/手改动了 vendored 内容。 */
-export function isUpstreamSource(relPath) {
-  if (ALLOWED.includes(relPath)) {
+/**
+ * 按 crate 登记的补丁文件（crate 仓库相对路径 → 允许改的 crate 相对路径）。
+ *
+ * 只登记真实打过补丁的文件：把 `src/lib.rs` 之类的文件名放进全局名单，会让未来新增的
+ * 任意 vendored crate 静默豁免同名上游文件。新增补丁时同步更新该 crate 的 `VENDORED.md`。
+ */
+const PATCH_ALLOWED = {
+  // 补丁 3：运行时 CPU 门禁，见 crates/fxtranslate/VENDORED.md。
+  "adlo/crates/fxtranslate": ["src/gemm.rs", "src/lib.rs"],
+};
+
+/**
+ * 是否属于「上游源码」——这些文件被改就说明 fmt/手改动了 vendored 内容。
+ *
+ * `crate` 是 vendored crate 的仓库相对路径；不传时只认 crate 无关的适配文件。
+ */
+export function isUpstreamSource(relPath, crate) {
+  if (COMMON_ALLOWED.includes(relPath)) {
+    return false;
+  }
+  if (crate && (PATCH_ALLOWED[crate] ?? []).includes(relPath)) {
     return false;
   }
   return /\.(rs|cpp|h|hpp|cc|c|js|mjs|json|md|toml)$/i.test(relPath);
@@ -152,7 +162,7 @@ function main() {
       continue;
     }
     const rel = file.slice(crate.length + 1);
-    if (!isUpstreamSource(rel)) {
+    if (!isUpstreamSource(rel, crate)) {
       continue;
     }
     problems.push(`${file}（${crate} 的上游源码）`);
@@ -166,8 +176,8 @@ function main() {
     console.error(
       "[vendored-pristine] vendored 源码必须与上游逐字可比，否则无法用新版整体覆盖升级。\n" +
         "  常见原因：跑了 `cargo fmt --all`（它没有 --exclude，会格式化所有 crate）。\n" +
-        "  处置：`git checkout -- <上面的文件>` 还原；确实需要打补丁时，在 VENDORED.md 记录，\n" +
-        "  并把这些文件加进 scripts/check-vendored-pristine.mjs 的 ALLOWED 或改用行尾豁免。",
+        "  处置：`git checkout -- <上面的文件>` 还原；确实需要打补丁时，在该 crate 的 VENDORED.md\n" +
+        "  记录，并把补丁文件加进 scripts/check-vendored-pristine.mjs 的 PATCH_ALLOWED（按 crate 登记）。",
     );
     process.exit(1);
   }

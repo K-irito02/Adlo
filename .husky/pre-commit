@@ -147,5 +147,9 @@ else
 fi
 STEP="dev tooling tests"
 ( cd "$ROOT/adlo" && node --test "scripts/*.test.mjs" )
+# 内置插件的内容脚本测试（切片 / 流式回填 / 两份实现一致性）不在前端 vitest 范围，
+# 也没有其它门禁覆盖；漏接会让这些回归静默通过。
+STEP="builtin plugin tests"
+( cd "$ROOT/adlo" && node --test "packages/builtin-plugins/**/*.test.mjs" )
 
 echo "[pre-commit] OK (tsc + vitest stay in check:changed / pre-push)"

@@ -386,9 +386,10 @@ export function validateClaimAck(ackText, hints) {
 }
 
 /**
- * 写/补 ack 模板：同一 rev 重新生成时保留已勾选条目，并跨 rev 携带——
+ * 写/补 ack 模板：同一 rev 重新生成时保留已勾选条目，并跨 rev / 跨 phase 携带——
  * 本仓实测：同一条断言（DUP_NODES 注释中的「同名…path+depth 相同」）跨 rev1..rev8 措辞不变，
- * 但 claims-ack 按 rev 独立落盘导致每轮都要重抄；改后按 `file:line` 与断言文本双向匹配前一轮 ack。
+ * 但 claims-ack 按 rev 独立落盘导致每轮都要重抄；改后按 `file:line` 与断言文本双向匹配
+ * 已有的 ack（R1 与 R2 的清单通常只差 phase 前缀，没必要重勾一遍）。
  * 只补新增未勾选项，已勾选条目逐条保留。
  */
 export function writeClaimAckTemplate(ackPath, phase, rev, hints) {
@@ -425,11 +426,16 @@ export function writeClaimAckTemplate(ackPath, phase, rev, hints) {
   const outDir = path.dirname(ackPath);
   try {
     for (const name of fs.readdirSync(outDir)) {
-      const m = new RegExp(`^claims-ack-${phase}-rev(\\d+)\\.md$`).exec(name);
-      if (!m || Number(m[1]) === rev) {
+      // 跨 rev 与跨 phase 都携带：同一断言在 R1 / R2 的 ack 文件里各存一份，
+      // 重复手抄没有意义。
+      if (!/^claims-ack-(?:r1|r2)-rev\d+\.md$/.test(name)) {
         continue;
       }
-      for (const line of fs.readFileSync(path.join(outDir, name), "utf8").split(/\r?\n/)) {
+      const candidate = path.join(outDir, name);
+      if (path.resolve(candidate) === path.resolve(ackPath)) {
+        continue;
+      }
+      for (const line of fs.readFileSync(candidate, "utf8").split(/\r?\n/)) {
         const m2 = /^-\s*\[(x| )\]\s+(\S+)(?:\s+—\s+(.+))?$/.exec(line);
         if (!m2 || !/x/i.test(m2[1])) {
           continue;
@@ -451,7 +457,7 @@ export function writeClaimAckTemplate(ackPath, phase, rev, hints) {
   body.push(`# Claims ack — rev${rev}`);
   body.push("");
   body.push(
-    "派发审查前逐条自读：它与**最终代码**相符吗？能由某个测试或分支证明吗？不能就降级措辞或改成不写具体计数。跨 rev 同 key 或同文案断言会自动沿用上一 rev 的勾选。",
+    "派发审查前逐条自读：它与**最终代码**相符吗？能由某个测试或分支证明吗？不能就降级措辞或改成不写具体计数。跨 rev / 跨 phase 同 key 或同文案断言会自动沿用已勾选记录。",
   );
   body.push("");
   for (const hit of hints) {

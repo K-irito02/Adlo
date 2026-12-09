@@ -216,6 +216,30 @@ test("ack template carries forward a checked key even when evidence text differs
   }
 });
 
+test("ack template carries a checked claim across phases (r1 → r2)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-snapshot-"));
+  const ackPath = join(dir, "claims-ack-r2-rev1.md");
+  try {
+    // R1 已逐条确认过的同一断言（行号因修改位移），R2 不应要求重抄。
+    writeFileSync(
+      join(dir, "claims-ack-r1-rev2.md"),
+      "# Claims ack — rev2\n\n- [x] src/gemm.rs:230 — The wasm SIMD128 kernel is the target's own code path, so it always runs.\n",
+    );
+    writeClaimAckTemplate(ackPath, "r2", 1, [
+      {
+        file: "src/gemm.rs",
+        line: 232,
+        text: "The wasm SIMD128 kernel is the target's own code path, so it always runs.",
+      },
+    ]);
+    const text = readFileSync(ackPath, "utf8");
+    assert.match(text, /\[x\] src\/gemm\.rs:232/);
+    assert.match(text, /carried over/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("ack template appends newly collected claims without losing checked ones", () => {
   const dir = mkdtempSync(join(tmpdir(), "adl-review-snapshot-"));
   const ackPath = join(dir, "claims-ack-r1-rev7.md");
