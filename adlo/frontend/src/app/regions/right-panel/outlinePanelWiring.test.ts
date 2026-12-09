@@ -68,6 +68,13 @@ describe('outline panel wiring', () => {
     expect(fileNavigatorShellSource).toContain('onNavigateLine(line, { flash: true })');
   });
 
+  it('marks outline empty hints as region-filling in both panels', () => {
+    // 空态在剩余高度里垂直居中依赖 `adl-empty-hint--fill`；
+    // 只锁 CSS 规则无法发现 JSX 漏挂该类，这里锁两处接线。
+    expect(fileNavigatorShellSource).toContain('className="adl-empty-hint adl-empty-hint--fill"');
+    expect(changesTreePanelSource).toContain('className="adl-empty-hint adl-empty-hint--fill"');
+  });
+
   it('uses the shared outline parser in preview workspace mode', () => {
     expect(previewWorkspaceServiceSource).toContain("from '../../src/shared/outline'");
     expect(previewWorkspaceServiceSource).toContain('return buildOutlineFromContent(');

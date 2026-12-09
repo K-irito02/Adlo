@@ -64,6 +64,28 @@ describe('plugin panel shell contract', () => {
     const hint = ruleBody(filesPanelCss, '.adl-empty-hint.adl-plugin-tree__empty-hint');
     expect(hint).toContain('margin: 0 0 var(--space-2)');
     expect(hint).toContain('padding: 0 var(--space-3)');
+    // 空态必须水平居中（2026-12-09 用户反馈：展开的空分类里「暂无插件」贴在左边）。
+    // 覆盖共享基线时只能改布局，不能把 `text-align` 一起带偏。
+    expect(hint).toContain('text-align: center');
+  });
+
+  it('centres the plugin list empty hint in both axes when the list has no rows', () => {
+    // 列表模式空表时提示独占滚动区；目录模式同一提示仍只水平居中（分类高度由内容决定）。
+    const fill = exactRuleBody(
+      filesPanelCss,
+      '.adl-empty-hint.adl-plugin-tree__empty-hint.adl-plugin-tree__empty-hint--fill',
+    );
+    expect(fill).toContain('min-height: 100%');
+    expect(fill).toContain('align-items: center');
+    expect(fill).toContain('justify-content: center');
+  });
+
+  it('drops the empty file-tree bottom padding so the empty list does not scroll', () => {
+    // 空表时 FlatEntryList 仍渲染空 `<ul class="adl-filetree">`；它的 4px 下内距
+    // 会叠加在 100% 空态与滚动层内距上，产生 4px 可滚动溢出与假滚动条。
+    expect(exactRuleBody(filesPanelCss, '.adl-plugin-flat .adl-filetree:empty')).toContain(
+      'padding-bottom: 0',
+    );
   });
 
   it('keeps the first-row toolbar on the shared 40px baseline', () => {
@@ -133,6 +155,16 @@ describe('plugin panel shell contract', () => {
     );
     // 插件面板不再自己定义按钮本体：观感与尺寸来自共享基类，避免三面板漂移。
     expect(stat).toBeNull();
+  });
+
+  it('centres the plugin search empty hint, including wrapped lines', () => {
+    // 用户 2026-12-09 反馈：英文长句在 180px 侧栏里换行后，第二行没有居中。
+    // flex 的 `justify-content: center` 只居中收缩宽度的盒子；换行后盒子占满宽度，
+    // 必须显式 `text-align: center` 才能逐行居中。
+    const empty = exactRuleBody(filesPanelCss, '.adl-plugin-search__empty');
+    expect(empty).toContain('text-align: center');
+    expect(empty).toContain('align-items: center');
+    expect(empty).toContain('justify-content: center');
   });
 
   it('keeps the lifecycle controls visible and marks the active state without hover', () => {

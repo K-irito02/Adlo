@@ -1054,7 +1054,7 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
             onExpandedIdsChange={persistOutlineIds}
           />
         ) : (
-          <p className="adl-empty-hint">{t.noDiagnostics as string}</p>
+          <p className="adl-empty-hint adl-empty-hint--fill">{t.noDiagnostics as string}</p>
         )
       ) : null}
 

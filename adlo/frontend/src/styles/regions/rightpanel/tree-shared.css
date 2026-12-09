@@ -219,7 +219,11 @@
    选择器不限定标签——浏览器书签/历史树用 `<span class="adl-empty-hint">`
    （MultiTreeEntryShell），旧规则只写 `p.adl-empty-hint` 导致该处完全未命中、
    回落成默认字号大字（用户反馈）。空态文字一律走本规则，各面板只允许覆盖
-   布局（内距/对齐容器），不得再改字号与颜色。 */
+   布局（内距/对齐容器），不得再改字号与颜色。
+
+   水平居中必须覆盖**换行后的每一行**，不能只靠 flex 的 `justify-content`
+   居中一个收缩宽度的盒子：文字换行后盒子已占满可用宽度，行内仍按
+   `text-align` 对齐。窄侧栏 + 英文长句是最容易暴露的组合（用户反馈）。 */
 .adl-empty-hint {
   display: block;
   margin: 0;
@@ -228,6 +232,18 @@
   font-size: var(--text-xs);
   line-height: 1.5;
   text-align: center;
+}
+
+/* 空态独占所在区域时，用该类撑满剩余高度并在垂直方向居中。
+   用于 aside / flex 列容器的直接子元素（文件大纲、变更大纲等）。
+   区域内还有其它内容（分类头、列表行）时只用 `.adl-empty-hint`，
+   不要强行撑满。文字的水平居中仍由基线 `.adl-empty-hint` 承担。 */
+.adl-empty-hint--fill {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* 文案中间嵌图标（如标题栏「添加工作区」按钮）：保持单行内联，窄面板自动换行。 */
@@ -246,11 +262,26 @@
   color: var(--text-secondary);
 }
 
+/* 段树装在滚动层里时（文件 / 变更面板的「无工作区」空态），
+   `SectionTreeShell` 的根 `.adl-multitree` 是滚动层的块级子元素：
+   `flex: 1` 此时失效、高度退化为内容高度，其空态无法吃掉剩余高度。
+   给这层嵌套树一个视口高度下限，`flex: 1` 才有可分配空间。
+   非空树天然被内容撑高，`min-height` 不限制滚动。 */
+.adl-multitree-scroll > .adl-multitree {
+  min-height: 100%;
+}
+
+/* 树 / 列表整体为空时的占位：占有父级剩余高度并在两个方向居中。
+   调用点只与固定高度的工具栏等兄弟共存（浏览器搜索 / 打开标签页），
+   或本身占据滚动层（嵌套树）——它不参与行高竞争，可安全消费剩余高度。
+   文案在子级 `.adl-empty-hint` 中，水平居中由基线负责。 */
 .adl-multitree__empty {
+  flex: 1;
+  min-height: 0;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
 }
 
 .adl-tool-list__item {

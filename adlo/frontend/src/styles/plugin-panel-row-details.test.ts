@@ -91,7 +91,7 @@ describe('plugin flat list row details', () => {
     expect(slot).toContain('justify-content: flex-end');
     const hover = exactRuleBody(filesPanelCss, '.adl-plugin-list__hover');
     expect(hover).toContain('position: absolute');
-    expect(hover).toContain('right: 0');
+    expect(hover).toContain('right: calc(var(--space-2) - var(--space-3))');
   });
 
   it('right-aligns every row-end slot to the same edge as the section count', () => {
@@ -123,6 +123,18 @@ describe('plugin flat list row details', () => {
         '.adl-plugin-tree__node--category:hover > .adl-tree-node__row > .adl-tree-node__count',
       ),
     ).toContain('opacity: 0');
+  });
+
+  it('puts the plugin more-actions button on the same right edge as the category actions', () => {
+    // 2026-12-09 用户反馈：插件行「更多操作」比分类行「分类操作」左 4px。
+    // 分类动作锚在 `right: --space-2`；插件动作在 18px 槽内，槽右缘由行
+    // `padding-right: --space-3` 决定，因此槽内必须抵回这两个 token 的差值。
+    expect(
+      exactRuleBody(filesPanelCss, '.adl-plugin-tree__slot > .adl-plugin-tree__actions'),
+    ).toContain('right: calc(var(--space-2) - var(--space-3))');
+    expect(exactRuleBody(filesPanelCss, '.adl-plugin-list__hover')).toContain(
+      'right: calc(var(--space-2) - var(--space-3))',
+    );
   });
 
   it('clears the shared label negative margin so the plugin name never covers the logo', () => {

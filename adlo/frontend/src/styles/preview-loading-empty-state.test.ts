@@ -182,6 +182,48 @@ describe('空态文字统一规范', () => {
     ).toBe(true);
   });
 
+  it('空态占满区域时在垂直方向居中（fill 与整树空态）', () => {
+    // 用户 2026-12-09 指定：空态独占区域时，水平与垂直都居中；
+    // 换行行由 `text-align: center` 逐行居中，不能只居中一个收缩宽度的盒子。
+    const fill = findRuleGroups(stripComments(treeCss), '.adl-empty-hint--fill');
+    expect(
+      fill.some(
+        (body) =>
+          /display:\s*flex/.test(body) &&
+          /flex:\s*1/.test(body) &&
+          /align-items:\s*center/.test(body) &&
+          /justify-content:\s*center/.test(body),
+      ),
+    ).toBe(true);
+
+    const multitreeEmpty = findRuleGroups(stripComments(treeCss), '.adl-multitree__empty');
+    expect(
+      multitreeEmpty.some(
+        (body) =>
+          /display:\s*flex/.test(body) &&
+          /flex:\s*1/.test(body) &&
+          /align-items:\s*center/.test(body) &&
+          /justify-content:\s*center/.test(body),
+      ),
+    ).toBe(true);
+  });
+
+  it('段树装在滚动层里时也能让空态吃掉剩余高度', () => {
+    // `SectionTreeShell` 的根 `.adl-multitree` 是滚动层的块级子元素，
+    // `flex: 1` 只有在父级是 flex 列时生效；给它一个视口高度下限，
+    // 文件 / 变更面板的「无工作区」空态才会居中而不是贴顶。
+    const nested = findRuleGroups(stripComments(treeCss), '.adl-multitree-scroll > .adl-multitree');
+    expect(nested.some((body) => /min-height:\s*100%/.test(body))).toBe(true);
+  });
+
+  it('检索结果区的空态在剩余高度里垂直居中', () => {
+    const rule = findRuleGroups(
+      stripComments(searchPanelCss),
+      '.adl-search-results-wrap > .adl-empty-hint',
+    );
+    expect(rule.some((body) => /margin-block:\s*auto/.test(body))).toBe(true);
+  });
+
   it('面板规则只覆盖布局，字号/颜色/行高/居中只在基线', () => {
     for (const css of [searchPanelCss, searchSettingsCss, settingsCss]) {
       const rules = findRuleGroups(stripComments(css), '.adl-empty-hint');
@@ -189,7 +231,12 @@ describe('空态文字统一规范', () => {
         expect(body).not.toMatch(/font-size|line-height|text-align|color:/);
       }
     }
-    // 确认读到了真实规则（避免空断言通过）；search-panel 已无覆盖，允许为 0。
+    // 确认读到了真实规则（避免空断言通过）；search-panel 有一条布局覆盖
+    // （`.adl-search-results-wrap > .adl-empty-hint` 的 margin-block），
+    // 字号/颜色/行高/居中仍只在基线。
+    expect(findRuleGroups(stripComments(searchPanelCss), '.adl-empty-hint').length).toBeGreaterThan(
+      0,
+    );
     expect(
       findRuleGroups(stripComments(searchSettingsCss), '.adl-empty-hint').length,
     ).toBeGreaterThan(0);

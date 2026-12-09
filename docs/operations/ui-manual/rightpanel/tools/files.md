@@ -161,8 +161,9 @@ await page.click('button[aria-label="新建文件"]');
 > 文件面板左侧导航器在无工作区时的提示。
 
 - 无任何工作区：显示「点击顶部标题栏 [添加工作区图标] 按钮添加工作区」，图标复用标题栏「添加工作区」的 `IconFolderPlus`。
-- 定位选择器：`.adl-empty-hint`、`.adl-empty-hint__inline`、`.adl-empty-hint__icon`。
+- 定位选择器：`.adl-empty-hint`、`.adl-empty-hint__inline`、`.adl-empty-hint__icon`、`.adl-multitree__empty`。
 - 文字样式：`--text-muted` / `--text-xs`，水平居中；图标颜色 `--text-secondary`。
+- 布局：该提示独占左侧导航器的滚动视口，水平与垂直都居中；换行后每一行也水平居中（依赖 `.adl-empty-hint` 基线的 `text-align: center` 与 `.adl-multitree-scroll > .adl-multitree` 的高度下限）。
 
 ---
 

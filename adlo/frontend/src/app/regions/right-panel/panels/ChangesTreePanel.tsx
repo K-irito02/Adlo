@@ -195,7 +195,7 @@ export function ChangesTreePanel(props: ChangesTreePanelProps) {
             onExpandedIdsChange={onExpandedOutlineIdsChange}
           />
         ) : (
-          <p className="adl-empty-hint">{t.noDiagnostics as string}</p>
+          <p className="adl-empty-hint adl-empty-hint--fill">{t.noDiagnostics as string}</p>
         )
       ) : (
         <CustomScrollArea

@@ -15,6 +15,14 @@ alwaysApply: false
 | 窗口 | 最小宽度 640px |
 | Tooltip | 自定义 Tooltip 组件与原生 `title` 均可使用，具体方案开发时由用户决策（详见 [ui-patterns.md](./ui-patterns.md#9-tooltip)） |
 
+## 空态与区域提示文案
+
+适用于空态、加载、错误等「区域内单独展示的提示文案」（普通标题、说明与列表文本不适用）：
+
+- **水平居中包含换行**：提示必须在所在区域水平居中，换行后的每一行也要居中。只靠 flex 的 `justify-content: center` 不够，必须有 `text-align: center`。
+- **独占区域时两轴居中**：提示是该区域剩余空间的唯一可伸缩内容时，同时垂直居中。优先用 `.adl-empty-hint--fill`（flex 列直接子元素）或 `.adl-multitree__empty`；滚动视口内的嵌套段树由 `.adl-multitree-scroll > .adl-multitree { min-height: 100% }` 提供高度。
+- **面板只覆盖布局**：字号、颜色、行高、`text-align` 只由 `.adl-empty-hint` / `EmptyRow` 基线决定；面板 CSS 只允许覆盖内距与对齐容器，禁止 `text-align: left` 等反向覆盖。
+
 ## Tooltip 组件
 
 | 组件 | 用途 |

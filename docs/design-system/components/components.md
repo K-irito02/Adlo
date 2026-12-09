@@ -128,6 +128,23 @@ Empty states are rendered with the shared classes in
 only. `.adl-sortable-empty` (drop zone) and `.adl-welcome__empty` (center welcome) are the
 documented exceptions.
 
+Layout rules (2026-12-09, user-specified project standard):
+
+- **Horizontal centering includes wrapped lines.** Always keep `text-align: center` on the
+  text element. Flex `justify-content: center` only centers a shrink-to-fit box; once the
+  copy wraps in a narrow sidebar (especially English), the box fills the width and its
+  lines fall back to `start`.
+- **Center on both axes when the hint owns the region.** If the hint is the only
+  flexible content left in its area, use `.adl-empty-hint--fill` (direct child of a flex
+  column) or `.adl-multitree__empty` so it consumes the remaining height and centers
+  vertically. A nested section tree inside a scroll viewport also needs
+  `.adl-multitree-scroll > .adl-multitree { min-height: 100% }`.
+- **Panel CSS overrides layout only.** Font size, colour, line height and `text-align`
+  come from the shared baseline; panel rules may change padding/container alignment only.
+  Do not reintroduce `text-align: left` overrides.
+- Inline hints inside a populated tree/list (for example an empty category) center
+  horizontally only; their height follows the surrounding content.
+
 When the empty state points at a real toolbar action, use `AddWorkspaceHint`
 (`.adl-empty-hint__inline` / `.adl-empty-hint__icon`) to embed the **same icon** between
 the prefix and suffix. Browser category empties (`.adl-browser-category__empty`) are a

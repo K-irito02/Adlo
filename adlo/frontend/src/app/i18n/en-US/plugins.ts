@@ -79,7 +79,7 @@ export const pluginsEn = {
   pluginCategoryExpand: 'Expand category',
   pluginCategoryCollapse: 'Collapse category',
   pluginSearchFilters: 'Filter by status',
-  pluginSearchPlaceholder: 'Search plugin name / ID',
+  pluginSearchPlaceholder: 'Plugin name / ID',
   pluginSearchNoResults: 'No matching plugins',
   pluginSearchHint: 'Type a keyword to search plugins',
   pluginCategoryNamePlaceholder: 'Category name',

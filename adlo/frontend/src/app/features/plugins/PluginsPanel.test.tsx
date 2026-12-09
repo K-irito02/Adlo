@@ -143,7 +143,9 @@ describe('PluginsPanel', () => {
 
     renderPanel();
 
-    expect(await screen.findByText('暂无插件')).toBeInTheDocument();
+    const hint = await screen.findByText('暂无插件');
+    // 列表模式空态需铺满滚动区并居中：类名接线由组件层锁定，CSS 锁负责声明。
+    expect(hint).toHaveClass('adl-plugin-tree__empty-hint--fill');
   });
 
   it('disables the import entry in browser mode and explains why', async () => {

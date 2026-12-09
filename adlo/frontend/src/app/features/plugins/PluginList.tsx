@@ -43,7 +43,7 @@ export interface PluginListProps {
    * 同源，切换时不跳位）；搜索模式不分组（结果按筛选/查询自然排序）。
    */
   groupByCategory: boolean;
-  /** 一条插件都没有时显示在列表内的空态提示（不额外占顶部空间）。 */
+  /** 一条插件都没有时独占列表滚动区的空态提示（水平与垂直居中）。 */
   emptyHint?: string;
   labels: {
     defaultCategory: string;
@@ -116,8 +116,9 @@ export function PluginList({
           }`,
           title: `${plugin.name} · ${path} · ${statusLabelOf(plugin.status)}`,
           trailing: (
-            // 状态点与「更多操作」共用同一个行末槽：静止时点常驻，悬停时点淡出、
-            // 按钮出现在**同一位置**（按钮绝对定位，不占额外宽度，右侧不再留空档）。
+            // 状态点与「更多操作」共用同一块 18px 行末槽：静止时点常驻，悬停时点淡出、
+            // 按钮出现；按钮右缘按分类行动作线对齐（比与计数同线的状态点外移
+            // 一个 token 差值），出现时不占额外布局宽度。
             <span className="adl-plugin-list__slot">
               <span
                 className={`adl-plugin-list__status ${STATUS_CLASS[plugin.status]}`}
@@ -312,7 +313,9 @@ export function PluginList({
       thumbClassName="adl-multitree-scrollbar__thumb"
     >
       {entries.length === 0 && emptyHint ? (
-        <p className="adl-empty-hint adl-plugin-tree__empty-hint">{emptyHint}</p>
+        <p className="adl-empty-hint adl-plugin-tree__empty-hint adl-plugin-tree__empty-hint--fill">
+          {emptyHint}
+        </p>
       ) : null}
       <FlatEntryList<PluginRowSource>
         entries={entries}

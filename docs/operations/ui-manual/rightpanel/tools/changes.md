@@ -518,7 +518,7 @@ await page.click('button[aria-label="回滚补丁"]');
 
 ### 视觉设计
 
-- 居中布局：文字在容器中水平和垂直居中
+- 居中布局：文字在容器中水平和垂直居中；换行后每一行也水平居中（由 `.adl-empty-hint` 基线的 `text-align: center` 保证）。文档大纲无诊断时使用 `.adl-empty-hint--fill` 在剩余高度内两轴居中
 - 无工作区：文案中间嵌入标题栏「添加工作区」同款 `IconFolderPlus` 图标
 - 非 Git 仓库：无卡片底色、无 Git 图标；标题为灰色 `--text-muted` / `--text-xs`；按钮常驻 1px 边框、四角直角、字号同普通提示文案；`!` 位于按钮内部右侧
 - 文字样式：使用 `--text-muted` 颜色，`--text-xs` 字号

@@ -142,7 +142,7 @@
 | 状态点 | 只在行末（`is-ok` 启用 / `is-warn` 停止 / `is-off` 禁用，`role="img"` + `aria-label`）；鼠标悬停或键盘聚焦该行时透明隐藏，让位「更多操作」图标按钮 |
 | 选中 | 点击行选中，详情与沙箱在主区展示；`.is-selected` 高亮（与目录树同用 `--accent-soft`） |
 | 更多操作 | 行末悬停/聚焦出现的图标按钮（`opacity` 切换，仍在 tab 序内；右键行同样打开生命周期菜单） |
-| 空态 | 无插件时整块不渲染 |
+| 空态 | 无插件时提示独占列表滚动区，水平与垂直居中；换行逐行居中（`adl-plugin-tree__empty-hint--fill`）。目录模式的空分类提示只做水平居中 |
 
 > 列表 logo 优先渲染插件清单声明的 `icon`（`.adl-plugin-logo__img`，经 `panelUrl(id, icon)` 取资源）；未声明或加载失败时回落**兜底图标**（`.adl-plugin-list__logo`）。列表模式不参与拖拽（拖拽仅目录树，票 11）。
 
@@ -159,6 +159,7 @@
 | 筛选持久化 | `adl:plugins.statusFilter`（localStorage，数组）；非法成员读侧逐个过滤 |
 | 查询 | 按插件**名称或标识**实时过滤，大小写不敏感；查询为瞬态（不入库）。**空查询不列任何插件**，只显示搜索提示（`pluginSearchHint`） |
 | 叠加 | 查询与三档筛选同时生效 |
+| 空态 | 空查询提示（`pluginSearchHint`）与无结果提示（`pluginSearchNoResults`）在结果区剩余高度内水平、垂直居中；换行逐行居中 |
 | 结果行 | 与列表模式同款（兜底图标 + 名称 + 路径 + 状态点 + 悬停更多操作） |
 
 选择器：`.adl-plugin-search`（容器）、`.adl-tool-navigator__context--search`（筛选区 + 搜索框容器）、`.adl-tool-search--navigator`（搜索框，共享）；筛选按钮复用 `.adl-tool-navigator__summary-stat`（`aria-pressed` 标当前态）。

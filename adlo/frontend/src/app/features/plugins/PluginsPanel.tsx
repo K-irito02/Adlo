@@ -820,7 +820,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                 </>
               ) : (
                 <>
-                  {/* 列表模式：空态提示由 PluginList 放在滚动区顶部（列表本身没有分类段），
+                  {/* 列表模式：空态提示由 PluginList 铺满滚动区并居中；分类以分隔行呈现，
                       墓碑行与目录模式同源、固定挂在默认分类分组里。 */}
                   <PluginList
                     plugins={plugins}

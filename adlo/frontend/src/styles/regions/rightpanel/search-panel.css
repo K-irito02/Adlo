@@ -82,6 +82,12 @@
   gap: var(--space-1);
 }
 
+/* 结果区为空时提示独占该区域：用 auto 纵向外边距在剩余空间里居中；
+   水平方向与换行行由 `.adl-empty-hint` 的 `text-align: center` 保证。 */
+.adl-search-results-wrap > .adl-empty-hint {
+  margin-block: auto;
+}
+
 /* 加载态：纵向布局（动画上、文字下），在结果区居中 */
 .adl-search-loading {
   display: flex;

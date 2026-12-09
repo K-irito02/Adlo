@@ -212,7 +212,8 @@ export function PluginTree({
         }
       };
       // 状态点与「更多操作」共用同一个 18px 行末槽：静止时点常驻，悬停时点淡出、
-      // 按钮出现在**同一位置**（不占额外布局宽度，量词与目录行的计数右对齐）。
+      // 按钮出现；按钮右缘按分类行动作线对齐（比与计数同线的状态点外移一个
+      // token 差值），出现时不占额外布局宽度。
       return (
         <span className="adl-plugin-tree__slot">
           <span

@@ -461,8 +461,9 @@
  * file-tree-browser.css 的 `.adl-multitree-entry.is-current …`，此处不再重复
  * 声明——`is-current` 挂在 `.adl-multitree-entry` 包装上即可命中那一组规则。 */
 
-/* 状态点与「更多操作」共用的 18px 行末槽：右边缘与目录行的计数对齐，
- * 悬停时两者在同一位置互换，行宽不跳动。 */
+/* 状态点与「更多操作」共用的 18px 行末槽：状态点右边缘与目录行的计数对齐。
+ * 悬停时点淡出、按钮出现在同一槽位；按钮右缘按分类行动作线对齐，比状态点
+ * 外移 `space-3 - space-2` 的差值，换出时行宽不跳动。 */
 .adl-plugin-tree__slot {
   position: relative;
   display: inline-flex;
@@ -568,10 +569,14 @@
   pointer-events: auto;
 }
 
-/* 插件行末槽里的动作：绝对定位铺满槽，出场时不推动前面的状态点。 */
+/* 插件行末槽里的动作：绝对定位铺满槽，出场时不推动前面的状态点。
+ *
+ * 右缘要跟分类行的「分类操作」同一条竖线：分类动作锚在 `right: --space-2`，
+ * 槽的右缘由行 `padding-right: --space-3` 决定，槽内 `right: 0` 会让按钮左 4px
+ * （用户反馈）。这里抵回两个 token 的差值；状态点仍在槽内右对齐，与计数同线。 */
 .adl-plugin-tree__slot > .adl-plugin-tree__actions {
   position: absolute;
-  right: 0;
+  right: calc(var(--space-2) - var(--space-3));
   top: 50%;
   transform: translateY(-50%);
 }
@@ -618,6 +623,14 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
 
 .adl-plugin-flat .adl-filetree {
   padding-left: 0;
+}
+
+/* 空表时 FlatEntryList 仍会渲染一个空的 `<ul class="adl-filetree">`（保留 role="tree"）。
+ * 它的 4px 下内距会叠加在 `--fill` 空态的 100% 高度与滚动层内距之上，令
+ * `scrollHeight = clientHeight + 4` 并出现可滚 4px 的自定义滚动条。空列表没有行，
+ * 不需要底部呼吸位；仅 `:empty` 时归零，非空列表保持原内距。 */
+.adl-plugin-flat .adl-filetree:empty {
+  padding-bottom: 0;
 }
 
 /* 行高与书签列表一致：28px、左右内距与书签行相同。
@@ -722,9 +735,10 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   border-radius: var(--radius-sm);
 }
 
-/* 行末槽：状态点与「更多操作」叠放在同一位置。
- * 静止时点右对齐常驻；悬停 / 键盘聚焦时点淡出、按钮在同一位置出现，
- * 两者不互相推挤，右侧也不留出空档。 */
+/* 行末槽：状态点与「更多操作」共用同一块 18px 宽度。
+ * 静止时点右对齐常驻；悬停 / 键盘聚焦时点淡出、按钮出现。
+ * 按钮右缘按分类行动作右缘（`--space-2`）对齐，比与计数同线的状态点外移
+ * 一个 `space-3 - space-2` 的差值；两者换出时不改变行布局宽度。 */
 .adl-plugin-list__slot {
   position: relative;
   display: inline-flex;
@@ -749,10 +763,12 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   transition: opacity var(--duration-150) var(--ease-default);
 }
 
-/* 「更多操作」按钮绝对定位铺满槽：出现时不改变行内布局宽度。 */
+/* 「更多操作」按钮绝对定位铺满槽：出现时不改变行内布局宽度。
+ * 右缘与目录模式的插件行、分类行动作按钮对齐：槽右缘由行 `padding-right: --space-3`
+ * 决定，抵回 `--space-2` 的差值后才落回同一条竖线。 */
 .adl-plugin-list__hover {
   position: absolute;
-  right: 0;
+  right: calc(var(--space-2) - var(--space-3));
   top: 50%;
   transform: translateY(-50%);
   display: inline-flex;
@@ -872,7 +888,12 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   min-height: 0;
 }
 
-/* 结果为空时的占位（复用空态样式）。 */
+/* 结果为空时的占位（复用空态样式）。
+ *
+ * 必须显式 `text-align: center`：只有 `align-items/justify-content: center` 时，
+ * 文字会成为一个收缩宽度的 flex 项；一旦换行（窄侧栏 + 英文长句）该项占满宽度，
+ * 行内文字按默认 `start` 对齐，第二行会明显偏左（用户反馈）。
+ * `line-height` 与 `.adl-empty-hint` 基线一致，避免各面板空态行高漂移。 */
 .adl-plugin-search__empty {
   flex: 1;
   min-height: 0;
@@ -882,6 +903,8 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
   padding: var(--space-3);
   color: var(--text-muted);
   font-size: var(--text-xs);
+  line-height: 1.5;
+  text-align: center;
 }
 
 /* ── 插件主内容区：档案式布局 ──
@@ -1314,11 +1337,25 @@ body.adl-plugin-dnd-not-allowed [data-plugin-dnd] button {
  * `files-panel.css`（`@import` 本文件）先、`files-navigator.css`（`@import` 共享树样式）
  * 后，共享规则因此**晚于**本文件生效；单类选择器特异性相同、谁能生效只取决于加载顺序，
  * 本文件的留白会被覆盖掉（`getComputedStyle` 实测 `padding: 16px 8px`）。
- * 提高一段特异性与加载顺序无关。 */
+ * 提高一段特异性与加载顺序无关。
+ *
+ * `text-align: center` 与共享基线一致：展开的空分类里这行提示独占该段的内容区，
+ * 左对齐会看起来像另一行的标签（用户反馈）。 */
 .adl-empty-hint.adl-plugin-tree__empty-hint {
   margin: 0 0 var(--space-2);
   padding: 0 var(--space-3);
-  text-align: left;
+  text-align: center;
+}
+
+/* 列表模式一条插件都没有时，提示独占整个滚动区，因此在两个方向居中。
+ * 目录模式的同一提示挂在空分类内部（分类高度由内容决定），只做水平居中，
+ * 所以只在列表侧加 `--fill` 修饰类，不把整棵树撑高。 */
+.adl-empty-hint.adl-plugin-tree__empty-hint.adl-plugin-tree__empty-hint--fill {
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
 }
 
 /* 已卸载内置插件的主区：只有一个居中的轻量「恢复」按钮（非实心、偏直角、带边框）。 */
