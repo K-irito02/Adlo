@@ -462,7 +462,7 @@ showToast('Terminal ready', 'success', 'terminal') // position 2
 
 React API entry points: `Tooltip` (provider), `TooltipTrigger` (event wiring), `TooltipContent` (portal surface), `TooltipSimple` (one-shot wrapper). Source: `[Tooltip.tsx](../../../adlo/frontend/src/app/components/Tooltip.tsx)`.
 
-Fold gutter tooltips use `FoldTooltipOverlay` (React portal to `document.body`, 实位 `frontend/src/app/features/editor/FoldTooltipOverlay.tsx`).
+Fold gutter tooltips use `FoldTooltipOverlay` (React portal to `document.body`, 实位 `frontend/src/app/features/editor/FoldTooltipOverlay.tsx`) in the code editor. The diff viewers (Inline / SideBySide) use the browser-native `title` on fold markers and the `…` placeholder instead.
 
 ### Context menu
 
