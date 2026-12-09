@@ -12,7 +12,7 @@ import { indentOnInput, bracketMatching, codeFolding } from '@codemirror/languag
 import { search } from '@codemirror/search';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { getThemeExtension, getPhrasesExtension, type CmPhrases } from '../editor/cmTheme';
-import { createFoldGutterExtension } from '../editor/cmFoldGutter';
+import { createFoldGutterExtension, type FoldTitles } from '../editor/cmFoldGutter';
 import { gutterHoverSync } from '../editor/gutterHoverSync';
 import { scrollLeftSyncExtension } from '../editor/cmScrollSync';
 import type { getChunks } from '@codemirror/merge';
@@ -34,6 +34,7 @@ export function buildSharedExtensions(
   wordWrap: boolean,
   phrases: CmPhrases,
   langExtensions: Extension[] = [],
+  foldTitles?: FoldTitles,
 ): Extension[] {
   const gutterEnabled = lineNumbersEnabled;
   const exts: Extension[] = [
@@ -47,7 +48,7 @@ export function buildSharedExtensions(
     closeBrackets(),
     keymap.of(closeBracketsKeymap),
     codeFolding(),
-    foldGutterCompartment.of(gutterEnabled ? createFoldGutterExtension() : []),
+    foldGutterCompartment.of(gutterEnabled ? createFoldGutterExtension(foldTitles) : []),
     wordWrapCompartment.of(wordWrap ? EditorView.lineWrapping : []),
     scrollLeftSyncExtension,
     gutterHoverSync(),

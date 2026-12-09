@@ -16,6 +16,7 @@ import type { ChangeTreeNode, ChangeEntry } from '../changesTree';
 import type { TreeExpansion } from '@stores/slices/uiSliceTypes';
 import { useTCopy } from '@i18n/useTCopy';
 import type { FileTreeContextMenuItem } from '@features/file-tree';
+import { resolveNavigatorHighlightWorkspaceId } from '../navigatorHighlight';
 
 type ChangeFileState = 'staged' | 'modified' | 'untracked' | 'conflicted';
 
@@ -152,6 +153,15 @@ export function ChangesTreePanel(props: ChangesTreePanelProps) {
 
   const changesNavigatorWidth = useAppStore((state) => state.changesNavigatorWidth);
   const setChangesNavigatorWidth = useAppStore((state) => state.setChangesNavigatorWidth);
+  // 标题高亮单独解析：点击空白显式清除（undefined）后不回退到后端当前激活工作区，
+  // 与文件面板同源，规则见 `regions/right-panel/navigatorHighlight.ts`。
+  const changesNavigatorActiveWorkspaceId = useAppStore(
+    (state) => state.changesNavigatorActiveWorkspaceId,
+  );
+  const highlightWorkspaceId = resolveNavigatorHighlightWorkspaceId(
+    changesNavigatorActiveWorkspaceId,
+    activeWorkspaceId,
+  );
 
   const { handlePointerDown: handleNavigatorResizeStart } = useNavigatorResize({
     onWidthCommit: setChangesNavigatorWidth,
@@ -206,7 +216,7 @@ export function ChangesTreePanel(props: ChangesTreePanelProps) {
         >
           <MultiWorkspaceChangesTree
             workspaces={visibleWorkspaces}
-            activeWorkspaceId={activeWorkspaceId}
+            activeWorkspaceId={highlightWorkspaceId}
             expandedStates={workspaceChangesExpanded}
             treeData={changesTreeData as Record<string, WorkspaceTreeNode[]>}
             loadingStates={workspaceChangesTreeLoading}

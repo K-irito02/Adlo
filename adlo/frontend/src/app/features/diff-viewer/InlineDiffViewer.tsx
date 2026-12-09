@@ -6,6 +6,7 @@ import { unifiedMergeView, uncollapseUnchanged } from '@codemirror/merge';
 import { createFoldGutterExtension } from '../editor/cmFoldGutter';
 import { FoldTooltipOverlay } from '../editor/FoldTooltipOverlay';
 import { useFoldMarkerAutoHide } from '../editor/useFoldMarkerAutoHide';
+import { formatT } from '@app/i18n/formatT';
 import { createEditorRef } from '../editor/editorAdapters';
 import type { DiffEditorRef, EditorRef } from '@stores/types';
 import type { PreviewDiffCollapsedRange } from './changePreviewDiffRanges';
@@ -57,6 +58,14 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
   onCollapsedUnchangedRangesChange?: (ranges: PreviewDiffCollapsedRange[]) => void;
 }) {
   const { t } = useTCopy();
+  // 变更面板要求折叠箭头与 `…` 占位符使用浏览器原生 title；文案仍走 i18n。
+  const foldTitles = useMemo(
+    () => ({
+      fold: (line: number) => formatT(t, 'changesCollapseToLine', { line }),
+      unfold: (line: number) => formatT(t, 'changesExpandToLine', { line }),
+    }),
+    [t],
+  );
   // 重型差异降级（方案A）：任一侧超限即重型（与确认门同阈值），挂载时关高开销选项。
   // 只读预览里 chunk 合并按钮（接受/拒绝）落不了盘，纯摆设，重型下一并关闭。
   const costTier = useMemo(
@@ -81,6 +90,7 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
     // 事项1 根因：无语法加载器的语言（plaintext 等）无法产生折叠标记，
     // 重型/降级档也不值得轮询；跳过 forceParsing 轮询风暴。
     isHeavy || isDegraded || !languageSupportsFolding(language),
+    foldTitles,
   );
 
   const onMountRef = useRef(onMount);
@@ -118,6 +128,7 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
       restoreBlock: t.cmFoldRestore,
       accept: t.cmFoldAccept,
       reject: t.cmFoldReject,
+      unfold: t.expand,
     }),
     [t],
   );
@@ -132,6 +143,7 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
       wordWrap,
       cmPhrases,
       isHeavy ? [] : langExtensions,
+      foldTitles,
     );
     return [
       ...base,
@@ -179,6 +191,7 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
     lineNumbersEnabled,
     wordWrap,
     cmPhrases,
+    foldTitles,
     isHeavy,
     isDegraded,
     langExtensions,
@@ -248,12 +261,14 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
     view.dispatch({
       effects: [
         lineNumbersCompartment.reconfigure(lineNumbersEnabled ? lineNumbers() : []),
-        foldGutterCompartment.reconfigure(lineNumbersEnabled ? createFoldGutterExtension() : []),
+        foldGutterCompartment.reconfigure(
+          lineNumbersEnabled ? createFoldGutterExtension(foldTitles) : [],
+        ),
         wordWrapCompartment.reconfigure(wordWrap ? EditorView.lineWrapping : []),
       ],
     });
     view.requestMeasure();
-  }, [lineNumbersEnabled, wordWrap]);
+  }, [lineNumbersEnabled, wordWrap, foldTitles]);
 
   // 容器尺寸变化（窗口最大化/还原、面板拖拽）后重测量（方案A）：
   // 此前只在挂载与行号/换行切换时 requestMeasure，陈旧尺寸导致
@@ -301,7 +316,7 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
         data-dl-lang={language}
         data-dl-exts={langExtensions.length}
       />
-      <FoldTooltipOverlay view={editorView} />
+      <FoldTooltipOverlay view={editorView} nativeTitles />
     </div>
   );
 });

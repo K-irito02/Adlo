@@ -480,6 +480,8 @@ export interface CmPhrases {
   restoreBlock: string;
   accept: string;
   reject: string;
+  /** 折叠占位符（`…`）的原生 `title` 文案。 */
+  unfold: string;
 }
 
 export function getPhrasesExtension(phrases: CmPhrases): Extension {
@@ -488,5 +490,6 @@ export function getPhrasesExtension(phrases: CmPhrases): Extension {
     'Revert this chunk': phrases.restoreBlock,
     Accept: phrases.accept,
     Reject: phrases.reject,
+    unfold: phrases.unfold,
   });
 }

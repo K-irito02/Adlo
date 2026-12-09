@@ -105,6 +105,7 @@ export function CodeEditor({
       restoreBlock: t.cmFoldRestore,
       accept: t.cmFoldAccept,
       reject: t.cmFoldReject,
+      unfold: t.expand,
     }),
     [t],
   );

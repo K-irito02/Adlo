@@ -28,6 +28,7 @@ import { useShallow } from 'zustand/react/shallow';
 import type { SearchHitEntry } from '@stores/slices/searchSlice';
 import { FileNavigatorToolbar } from './FileNavigatorToolbar';
 import { FileNavigatorTree } from './FileNavigatorTree';
+import { resolveNavigatorHighlightWorkspaceId } from './navigatorHighlight';
 import { FileNavigatorRenaming } from './FileNavigatorRenaming';
 import { SearchLimitHelpCard } from './SearchLimitHelpCard';
 import { SearchSettingsDialog } from './SearchSettingsDialog';
@@ -202,6 +203,12 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
       ? fileNavigatorActiveWorkspaceId
       : undefined;
   const activeWorkspaceId = storedActiveWorkspaceId ?? derivedActiveWorkspaceId;
+  // 标题高亮单独解析：用户点击空白显式清除后不再回退到后端当前激活工作区
+  // （回退会让高亮立刻落回某个工作区，看起来像「点空白反而选中它」）。
+  const navigatorHighlightWorkspaceId = resolveNavigatorHighlightWorkspaceId(
+    fileNavigatorActiveWorkspaceId,
+    activeWorkspaceId,
+  );
 
   // 检索目标工作区：显式选择（检索设置可切换）优先；缺省/陈旧时跟随文件面板高亮
   // （事项 3：默认绑定"高亮竖线 + 常驻灰色背景"的工作区，且与高亮相互独立）。
@@ -804,7 +811,7 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
       {navigatorMode === 'tree' ? (
         <FileNavigatorTree
           visibleWorkspaces={visibleWorkspaces}
-          activeWorkspaceId={activeWorkspaceId}
+          activeWorkspaceId={navigatorHighlightWorkspaceId}
           treeData={workspaceTrees}
           loadingStates={workspaceTreeLoading}
           refreshingStates={workspaceTreeRefreshing}

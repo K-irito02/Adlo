@@ -6,6 +6,7 @@ import { forceParsing } from '@codemirror/language';
 import { createFoldGutterExtension } from '../editor/cmFoldGutter';
 import { FoldTooltipOverlay } from '../editor/FoldTooltipOverlay';
 import { useFoldMarkerAutoHide } from '../editor/useFoldMarkerAutoHide';
+import { formatT } from '@app/i18n/formatT';
 import { createDiffEditorRef } from '../editor/editorAdapters';
 import type { DiffEditorRef, EditorRef } from '@stores/types';
 import type { PreviewDiffCollapsedRange } from './changePreviewDiffRanges';
@@ -59,6 +60,14 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
   onCollapsedUnchangedRangesChange?: (ranges: PreviewDiffCollapsedRange[]) => void;
 }) {
   const { t } = useTCopy();
+  // 变更面板要求折叠箭头与 `…` 占位符使用浏览器原生 title；文案仍走 i18n。
+  const foldTitles = useMemo(
+    () => ({
+      fold: (line: number) => formatT(t, 'changesCollapseToLine', { line }),
+      unfold: (line: number) => formatT(t, 'changesExpandToLine', { line }),
+    }),
+    [t],
+  );
   // 重型差异降级（方案A）：任一侧超限即重型（与确认门同阈值），双 pane 双倍成本。
   // 事项1：分档同时覆盖"体积不大但行数极多"的降级场景。
   const costTier = useMemo(
@@ -82,6 +91,7 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
     // 事项1 根因：plaintext / 无语法加载器的语言无法产生折叠标记，
     // 重型与降级档也不值得为折叠标记轮询；跳过 forceParsing 轮询风暴。
     isHeavy || isDegraded || !languageSupportsFolding(language),
+    foldTitles,
   );
   const [langExtensions, setLangExtensions] = useState<Extension[]>(() =>
     isHeavy ? [] : getLanguageExtensionSync(language),
@@ -123,6 +133,7 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
       restoreBlock: t.cmFoldRestore,
       accept: t.cmFoldAccept,
       reject: t.cmFoldReject,
+      unfold: t.expand,
     }),
     [t],
   );
@@ -138,8 +149,19 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
         wordWrap,
         cmPhrases,
         isHeavy ? [] : langExtensions,
+        foldTitles,
       ),
-    [language, theme, readOnly, lineNumbersEnabled, wordWrap, cmPhrases, isHeavy, langExtensions],
+    [
+      language,
+      theme,
+      readOnly,
+      lineNumbersEnabled,
+      wordWrap,
+      cmPhrases,
+      foldTitles,
+      isHeavy,
+      langExtensions,
+    ],
   );
 
   const emitCollapsedUnchangedRanges = useCallback(
@@ -260,7 +282,9 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
       view.dispatch({
         effects: [
           lineNumbersCompartment.reconfigure(lineNumbersEnabled ? lineNumbers() : []),
-          foldGutterCompartment.reconfigure(lineNumbersEnabled ? createFoldGutterExtension() : []),
+          foldGutterCompartment.reconfigure(
+            lineNumbersEnabled ? createFoldGutterExtension(foldTitles) : [],
+          ),
           wordWrapCompartment.reconfigure(wordWrap ? EditorView.lineWrapping : []),
         ],
       });
@@ -269,7 +293,7 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
     reconfigure(mv.b);
     mv.a.requestMeasure();
     mv.b.requestMeasure();
-  }, [lineNumbersEnabled, wordWrap]);
+  }, [lineNumbersEnabled, wordWrap, foldTitles]);
 
   // Also force-parse syntax tree and reconfigure fold gutter for the right panel (view B).
   // (view A is handled by useFoldMarkerAutoHide's internal poll loop.)
@@ -286,7 +310,9 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
       }
       editorViewB.dispatch({
         effects: [
-          foldGutterCompartment.reconfigure(lineNumbersEnabled ? createFoldGutterExtension() : []),
+          foldGutterCompartment.reconfigure(
+            lineNumbersEnabled ? createFoldGutterExtension(foldTitles) : [],
+          ),
         ],
       });
       editorViewB.requestMeasure();
@@ -294,7 +320,7 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
     return () => {
       cancelled = true;
     };
-  }, [editorViewB, lineNumbersEnabled, isHeavy, isDegraded]);
+  }, [editorViewB, lineNumbersEnabled, isHeavy, isDegraded, foldTitles]);
 
   // 容器尺寸变化（窗口最大化/还原、面板拖拽）后重测量（方案A，同 inline 理由）。
   // rAF 节流：拖拽中 RO 高频触发，逐帧重测会把缩放拖成幻灯片。
@@ -342,8 +368,8 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
         data-dl-lang={language}
         data-dl-exts={langExtensions.length}
       />
-      <FoldTooltipOverlay view={editorViewA} />
-      <FoldTooltipOverlay view={editorViewB} />
+      <FoldTooltipOverlay view={editorViewA} nativeTitles />
+      <FoldTooltipOverlay view={editorViewB} nativeTitles />
     </div>
   );
 });

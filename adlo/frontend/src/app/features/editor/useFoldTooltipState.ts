@@ -62,7 +62,10 @@ function handleGutterFold(view: EditorView, event: MouseEvent): boolean {
 
 /* ── Hook ─────────────────────────────────────── */
 
-export function useFoldTooltipState(view: EditorView | null): {
+export function useFoldTooltipState(
+  view: EditorView | null,
+  nativeTitles = false,
+): {
   tooltip: TooltipState | null;
   tooltipRef: React.RefObject<HTMLDivElement | null>;
 } {
@@ -113,23 +116,30 @@ export function useFoldTooltipState(view: EditorView | null): {
     const editorDom = view.dom;
     const content = view.contentDOM;
 
-    const observer = new MutationObserver((mutations) => {
-      for (const mutation of mutations) {
-        for (const node of mutation.addedNodes) {
-          if (node instanceof HTMLElement) {
-            if (node.matches?.('.cm-foldPlaceholder')) {
-              node.removeAttribute('title');
+    // 原生 title 模式（变更面板）保留 CodeMirror / 折叠标记自己写入的 title；
+    // 自定义 tooltip 模式继续移除占位符 title，避免浏览器原生提示与自定义浮层重叠。
+    let observer: MutationObserver | null = null;
+    if (!nativeTitles) {
+      observer = new MutationObserver((mutations) => {
+        for (const mutation of mutations) {
+          for (const node of mutation.addedNodes) {
+            if (node instanceof HTMLElement) {
+              if (node.matches?.('.cm-foldPlaceholder')) {
+                node.removeAttribute('title');
+              }
+              node
+                .querySelectorAll?.('.cm-foldPlaceholder')
+                .forEach((el) => el.removeAttribute('title'));
             }
-            node
-              .querySelectorAll?.('.cm-foldPlaceholder')
-              .forEach((el) => el.removeAttribute('title'));
           }
         }
+      });
+      if (content) {
+        observer.observe(content, { childList: true, subtree: true });
+        content
+          .querySelectorAll('.cm-foldPlaceholder')
+          .forEach((el) => el.removeAttribute('title'));
       }
-    });
-    if (content) {
-      observer.observe(content, { childList: true, subtree: true });
-      content.querySelectorAll('.cm-foldPlaceholder').forEach((el) => el.removeAttribute('title'));
     }
 
     let rafId = 0;
@@ -149,7 +159,7 @@ export function useFoldTooltipState(view: EditorView | null): {
         updateGutterHoverOverlay(view, null);
 
         const placeholder = target.closest('.cm-foldPlaceholder') as HTMLElement | null;
-        if (placeholder) {
+        if (placeholder && !nativeTitles) {
           const result = computeTooltipFromPlaceholder(view, placeholder, tRef.current);
           if (result) {
             if (hideTimerRef.current !== null) {
@@ -181,7 +191,7 @@ export function useFoldTooltipState(view: EditorView | null): {
       });
 
       const result = computeTooltipFromEvent(view, e, tRef.current);
-      if (result) {
+      if (result && !nativeTitles) {
         if (hideTimerRef.current !== null) {
           clearTimeout(hideTimerRef.current);
           hideTimerRef.current = null;
@@ -258,7 +268,7 @@ export function useFoldTooltipState(view: EditorView | null): {
       if (rafId) {
         cancelAnimationFrame(rafId);
       }
-      observer.disconnect();
+      observer?.disconnect();
       updateGutterHoverOverlay(view, null);
       tooltipVisibleRef.current = false;
       lastMouseEventRef.current = null;
@@ -270,7 +280,7 @@ export function useFoldTooltipState(view: EditorView | null): {
         hideTimerRef.current = null;
       }
     };
-  }, [view, scheduleHide, hide]);
+  }, [view, scheduleHide, hide, nativeTitles]);
 
   useEffect(() => {
     if (!view) {

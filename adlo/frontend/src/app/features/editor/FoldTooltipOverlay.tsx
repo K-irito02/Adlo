@@ -17,13 +17,18 @@ import { FoldContextMenu } from './FoldContextMenu';
 
 interface FoldTooltipOverlayProps {
   view: EditorView | null;
+  /**
+   * 变更面板：折叠箭头与 `…` 占位符使用浏览器原生 `title`，不渲染自定义 tooltip。
+   * 代码编辑器保持原有自定义 tooltip。
+   */
+  nativeTitles?: boolean;
 }
 
 /* ── Component ────────────────────────────────── */
 
-export function FoldTooltipOverlay({ view }: FoldTooltipOverlayProps) {
+export function FoldTooltipOverlay({ view, nativeTitles = false }: FoldTooltipOverlayProps) {
   const { t } = useTCopy();
-  const { tooltip, tooltipRef } = useFoldTooltipState(view);
+  const { tooltip, tooltipRef } = useFoldTooltipState(view, nativeTitles);
   const position = useFoldTooltipPosition(tooltip?.rect ?? null, tooltipRef);
 
   const [contextMenu, setContextMenu] = useState<{
@@ -153,11 +158,13 @@ export function FoldTooltipOverlay({ view }: FoldTooltipOverlayProps) {
 
   return (
     <>
-      <FoldTooltipContent
-        text={tooltip?.text ?? null}
-        position={position}
-        tooltipRef={tooltipRef}
-      />
+      {nativeTitles ? null : (
+        <FoldTooltipContent
+          text={tooltip?.text ?? null}
+          position={position}
+          tooltipRef={tooltipRef}
+        />
+      )}
       <FoldContextMenu
         visible={contextMenu !== null}
         position={contextMenu ?? { x: 0, y: 0 }}

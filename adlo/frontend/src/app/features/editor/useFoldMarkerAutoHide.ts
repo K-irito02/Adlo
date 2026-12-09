@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EditorView } from '@codemirror/view';
 import { forceParsing } from '@codemirror/language';
 import { foldGutterCompartment } from '../diff-viewer/sharedExtensions';
-import { createFoldGutterExtension } from './cmFoldGutter';
+import { createFoldGutterExtension, type FoldTitles } from './cmFoldGutter';
 
 export type FoldMarkerState = 'hidden' | 'visible';
 
@@ -46,6 +46,8 @@ export function useFoldMarkerAutoHide(
    * 「打开时自动显示标记」轮询（悬停仍由 CSS 显示）。
    */
   disabled = false,
+  /** 折叠箭头的原生 title 文案（变更面板）；缺省保持无 title（自定义 tooltip 路径）。 */
+  foldTitles?: FoldTitles,
 ): FoldMarkerState {
   const [state, setState] = useState<FoldMarkerState>('hidden');
   const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -162,7 +164,7 @@ export function useFoldMarkerAutoHide(
       if (view) {
         const doReconfigure = () => {
           view.dispatch({
-            effects: foldGutterCompartment.reconfigure(createFoldGutterExtension()),
+            effects: foldGutterCompartment.reconfigure(createFoldGutterExtension(foldTitles)),
           });
         };
         Promise.resolve(forceParsing(view, view.state.doc.length, FORCE_PARSE_TIMEOUT_MS)).then(
@@ -186,7 +188,7 @@ export function useFoldMarkerAutoHide(
       markerObserver?.disconnect();
       clearTimers();
     };
-  }, [fileKey, containerRef, editorView, clearTimers, startRevealTimer, disabled]);
+  }, [fileKey, containerRef, editorView, clearTimers, startRevealTimer, disabled, foldTitles]);
 
   useEffect(() => {
     if (disabled) {
