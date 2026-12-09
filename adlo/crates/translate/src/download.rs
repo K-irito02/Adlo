@@ -252,6 +252,7 @@ mod tests {
             model: "model.bin".into(),
             src_vocab: "src.spm".into(),
             trg_vocab: "trg.spm".into(),
+            shortlist: None,
         }
     }
 
@@ -350,6 +351,7 @@ mod tests {
             model: "model.bin".into(),
             src_vocab: "src.spm".into(),
             trg_vocab: "trg.spm".into(),
+            shortlist: None,
         };
         let source = crate::source::ModelSourceConfig::default();
         let client = reqwest::Client::new();

@@ -29,7 +29,7 @@ test("deleting an upstream file is not flagged as content modification", () => {
 });
 
 test("upstream source extensions are recognised", () => {
-  for (const file of ["src/lib.rs", "src/shim.cpp", "vendor/x.h", "vendor/y.hpp"]) {
+  for (const file of ["src/weights.rs", "src/shim.cpp", "vendor/x.h", "vendor/y.hpp"]) {
     assert.equal(isUpstreamSource(file), true, `${file} 应视为上游源码`);
   }
 });
@@ -37,6 +37,13 @@ test("upstream source extensions are recognised", () => {
 test("downstream adaptation files are allowed", () => {
   // 这些是我们必须改的（lints / features / 来源记录），不算改上游源码。
   for (const file of ["Cargo.toml", "VENDORED.md", "Cargo.lock", ".cargo-ok"]) {
+    assert.equal(isUpstreamSource(file), false, `${file} 应被允许`);
+  }
+});
+
+test("patch 3 files are allowed (runtime CPU gate, see VENDORED.md)", () => {
+  // gemm.rs / lib.rs 承载本地补丁 3；同步步骤与改动范围记录在 crate 的 VENDORED.md。
+  for (const file of ["src/gemm.rs", "src/lib.rs"]) {
     assert.equal(isUpstreamSource(file), false, `${file} 应被允许`);
   }
 });

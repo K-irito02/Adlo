@@ -321,6 +321,9 @@ fn translate_block(engine: &Engine, texts: &[String]) -> Vec<String> {
 }
 
 /// 建引擎。优先 mmap（权重是文件映射视图，常驻内存更低）；不可用时退回堆加载。
+///
+/// 词法短表存在时一并挂载：每次输出投影从全词表缩到该句的候选集合，是与 Firefox
+/// 参考实现对齐的必要条件，也明显快于全词表。短表缺失或损坏只降级为全词表路径。
 fn build_engine(paths: &PackPaths, threads: usize) -> Result<Engine, TranslatorError> {
     let engine = Engine::load_mmapped(&paths.model, &paths.src_vocab, &paths.trg_vocab)
         .or_else(|mmap_err| {
@@ -328,6 +331,20 @@ fn build_engine(paths: &PackPaths, threads: usize) -> Result<Engine, TranslatorE
             Engine::load(&paths.model, &paths.src_vocab, &paths.trg_vocab)
         })
         .map_err(TranslatorError::EngineLoad)?;
+    let engine = match paths.shortlist.as_ref() {
+        Some(path) => match fxtranslate::shortlist::Shortlist::load(path) {
+            Ok(shortlist) => engine.with_shortlist(shortlist),
+            Err(error) => {
+                tracing::warn!(
+                    path = %path.display(),
+                    error = %error,
+                    "词法短表加载失败，退回全词表投影"
+                );
+                engine
+            },
+        },
+        None => engine,
+    };
     Ok(engine.with_threads(threads))
 }
 
@@ -351,6 +368,7 @@ mod tests {
             model: PathBuf::from("/nonexistent/en-zh-Hans/model.bin"),
             src_vocab: PathBuf::from("/nonexistent/en-zh-Hans/src.spm"),
             trg_vocab: PathBuf::from("/nonexistent/en-zh-Hans/trg.spm"),
+            shortlist: None,
         }
     }
 
@@ -417,6 +435,7 @@ mod tests {
             model: "model.bin".into(),
             src_vocab: "src.spm".into(),
             trg_vocab: "trg.spm".into(),
+            shortlist: None,
         };
         assert!(!models_present(Path::new("/definitely/not/here"), &pack));
     }

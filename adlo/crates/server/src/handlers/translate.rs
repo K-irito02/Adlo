@@ -113,6 +113,10 @@ fn status_inner(state: &ServerState) -> Result<Value, AppError> {
     Ok(json!({
         "packs": packs,
         "engineReady": state.translator.is_some(),
+        // 实际可用的 int8 GEMM 内核：`"scalar"` 表示该构建没有加速内核，或当前
+        // CPU 缺少所需指令集（如 AVX2），引擎已自动保留标量路径。界面据此提示
+        // 「兼容模式」，不必自己判断 CPU。
+        "simdBackend": adl_translate::simd_backend(),
         "progress": progress,
         "source": source_info,
     }))
@@ -478,6 +482,18 @@ mod tests {
         assert_eq!(json["total"], 10);
         assert_eq!(json["current"], "model.bin");
         assert!((json["fraction"].as_f64().unwrap() - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn status_reports_the_active_gemm_backend() {
+        // 界面据此提示「兼容模式」：字段必须存在且为字符串（`"scalar"` 表示无
+        // AVX2/i8mm 加速，引擎已退回标量路径）。
+        let state = crate::test_util::test_server_state();
+        let value = status_inner(&state).expect("status 应能构造");
+        assert!(
+            value["simdBackend"].as_str().is_some(),
+            "status 必须暴露 simdBackend，实际：{value}"
+        );
     }
 
     #[test]

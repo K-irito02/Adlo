@@ -7,6 +7,7 @@ import {
   hasSkippedAncestor,
   isTranslatableTag,
   splitIntoBatches,
+  splitTextIntoChunks,
 } from "./content.mjs";
 
 test("isTranslatableTag accepts content tags and rejects non-content tags", () => {
@@ -72,6 +73,74 @@ test("splitIntoBatches keeps an oversized single node in its own batch", () => {
     batches.map((batch) => batch.length),
     [1, 1],
   );
+});
+
+test("splitIntoBatches measures work items through sizeOf", () => {
+  const items = Array.from({ length: 5 }, () => ({ text: "x".repeat(150) }));
+  const batches = splitIntoBatches(items, {
+    maxNodes: 20,
+    maxChars: 400,
+    sizeOf: (item) => item.text.length,
+  });
+
+  assert.deepEqual(
+    batches.map((batch) => batch.length),
+    [2, 2, 1],
+  );
+});
+
+test("splitTextIntoChunks preserves every character and respects the limit", () => {
+  const text =
+    "The quick brown fox jumps over the lazy dog. ".repeat(40) +
+    "这是一段没有空格的中文长文本，用来验证切片不会丢字。".repeat(30);
+  const chunks = splitTextIntoChunks(text, 120);
+
+  assert.equal(chunks.join(""), text, "切片拼回必须等于原文");
+  for (const chunk of chunks) {
+    assert.ok(chunk.length > 0, "切片不能为空");
+    assert.ok(chunk.length <= 120, `切片 ${chunk.length} 超过上限`);
+  }
+
+  // 模拟流式回填的偏移：每个切片必须是原文对应区间，consumed 最终覆盖全文。
+  let consumed = 0;
+  for (const chunk of chunks) {
+    assert.equal(chunk, text.slice(consumed, consumed + chunk.length));
+    consumed += chunk.length;
+  }
+  assert.equal(consumed, text.length);
+});
+
+test("splitTextIntoChunks prefers sentence boundaries", () => {
+  const text = "First sentence. Second sentence. Third sentence. Fourth sentence.";
+  const chunks = splitTextIntoChunks(text, 24);
+
+  assert.equal(chunks.join(""), text);
+  // 前几片应在句号后切开，而不是把句子从中间截断。
+  assert.ok(chunks[0].endsWith("."), `实际切片：${JSON.stringify(chunks)}`);
+});
+
+test("splitTextIntoChunks never splits a surrogate pair", () => {
+  const text = "😀".repeat(200);
+  const chunks = splitTextIntoChunks(text, 7);
+  const isHigh = (code) => code >= 0xd800 && code <= 0xdbff;
+  const isLow = (code) => code >= 0xdc00 && code <= 0xdfff;
+
+  assert.equal(chunks.join(""), text);
+  for (const chunk of chunks) {
+    // 切片不能以「孤立的高代理」结尾（那说明低代理被留到了下一片）。
+    assert.ok(
+      !isHigh(chunk.charCodeAt(chunk.length - 1)),
+      "切片不能以孤立高代理结尾",
+    );
+    if (isHigh(chunk.charCodeAt(0))) {
+      // 以高代理开头是合法的，但同一片里必须紧跟它的低代理。
+      assert.ok(
+        chunk.length >= 2 && isLow(chunk.charCodeAt(1)),
+        "高代理后必须紧跟低代理",
+      );
+    }
+    assert.ok(!isLow(chunk.charCodeAt(0)), "切片不能以孤立低代理开头");
+  }
 });
 
 /** 构造假元素：只需要 hasAttribute / getAttribute / tagName / parentElement。 */
@@ -221,6 +290,7 @@ test("content.js carries verbatim copies of the pure helpers from content.mjs", 
     "isTranslatableTag",
     "hasSkippedAncestor",
     "splitIntoBatches",
+    "splitTextIntoChunks",
   ]) {
     assert.ok(js.includes(`function ${name}`), `content.js 缺少 ${name}`);
     const normalize = (text) => text.replace(/\s+/g, " ").trim();
@@ -281,4 +351,16 @@ test("status badge follows the host language and theme", () => {
     !/showStatus\(\s*`/.test(js),
     "showStatus 不得直接传模板字符串：语言需要热切换，必须传取文案的函数",
   );
+});
+
+test("panel compat hint is a square-cornered blue chip", () => {
+  const html = readFileSync(new URL("./panel/index.html", import.meta.url), "utf8");
+  const rule = html.match(/\.hint--compat\s*\{([^}]*)\}/);
+  assert.ok(rule, "缺少 .hint--compat 规则");
+  assert.ok(rule[1].includes("border-radius: 0"), "兼容提示必须四角完全直角");
+  assert.ok(rule[1].includes("background: var(--adl-compat-bg)"));
+  assert.ok(rule[1].includes("color: var(--adl-compat-fg)"));
+  // 与宿主「当前版本」徽章同源的亮 / 暗两套压暗蓝。
+  assert.ok(html.includes("--adl-compat-fg: #3c68ca"), "缺少亮色蓝字");
+  assert.ok(html.includes("--adl-compat-fg: #6691c6"), "缺少暗色蓝字");
 });

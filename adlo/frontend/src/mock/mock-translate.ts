@@ -12,7 +12,10 @@ import type { TranslateBridge } from '../shared/ipc';
  * 上层据此可以把「翻译不可用」呈现为可解释的状态，而不是静默失败或假装成功。
  */
 export const mockTranslate: TranslateBridge = {
-  status: async () => ({ ok: true, data: { packs: [], engineReady: false, progress: null } }),
+  status: async () => ({
+    ok: true,
+    data: { packs: [], engineReady: false, simdBackend: 'unavailable', progress: null },
+  }),
   install: async (source: string, target: string) => ({
     ok: false,
     error: {

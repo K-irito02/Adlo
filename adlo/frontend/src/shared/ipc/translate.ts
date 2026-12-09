@@ -65,6 +65,14 @@ export interface TranslateStatus {
   packs: TranslatePack[];
   /** 引擎是否可用；`false` 表示宿主未初始化翻译能力。 */
   engineReady: boolean;
+  /**
+   * 当前进程实际使用的 int8 GEMM 内核（如 `"avx2"` / `"i8mm+neon64"`）。
+   *
+   * `"scalar"` 表示该构建没有加速内核，或当前 CPU 缺少所需指令集（如旧 CPU 无
+   * AVX2），引擎已自动退回纯 Rust 标量路径：翻译仍可用，但速度明显较慢。界面
+   * 据此提示「兼容模式」。
+   */
+  simdBackend: string;
   progress: TranslateProgress | null;
 }
 

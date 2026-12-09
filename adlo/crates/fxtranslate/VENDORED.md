@@ -37,13 +37,28 @@ error C2039: "aligned_alloc": 不是 "std" 的成员
 `std::aligned_alloc` / `std::free`。新增 `aligned_free()` 与分配函数配对，
 5 处 `std::free` 改为 `aligned_free`。
 
+### 补丁 3 — `src/gemm.rs`：运行时 CPU 门禁
+
+SIMD 内核以 `/arch:AVX2`（x86_64）/ `-march=armv8.4-a+i8mm`（aarch64）编译，
+上游没有运行时 CPUID 分发。在没有 AVX2（或 i8mm）的 CPU 上执行 shim 是非法
+指令，会直接杀死宿主进程。
+
+改动：`gemm::cpu_supports_kernel()` 用 `std::is_x86_feature_detected!("avx2")` /
+`is_aarch64_feature_detected!("i8mm")` 做运行时判断；`PreparedB::new` 不支持时
+返回 `None`，`weights::affine` 因而保留原始权重走纯 Rust 标量内核。`backend()` /
+`prepared_bytes()` / `gemm_threads()` 同样先过门禁，避免在旧 CPU 上触碰 shim；
+`backend()` 在旧 CPU 上仍返回编译进二进制的内核名（不执行 shim），供构建期门禁
+识别。`lib.rs` 新增 `gemm_backend()`（编译内核）与 `gemm_available()`（运行期
+可用性），宿主用后者决定 `/translate/status` 的 `simdBackend`（`"scalar"` 即兼容模式）。
+
 ## 同步上游的做法
 
 1. 从 crates.io 下载新版 tarball，解包后整体覆盖本目录
-2. **重新应用上面两处补丁**（用 `grep -n "arch:AVX2" build.rs` 与
-   `grep -n "_aligned_malloc" src/gemmology_shim.cpp` 确认）
+2. **重新应用上面三处补丁**（用 `grep -n "arch:AVX2" build.rs`、
+   `grep -n "_aligned_malloc" src/gemmology_shim.cpp`、
+   `grep -n "cpu_supports_kernel" src/gemm.rs` 确认）
 3. 跑 `cargo test -p adl-translate`（含 parity / 基准门禁）
-4. 升级前先看上游是否已修复这两个问题——已修则删除对应补丁并在本文件记录版本
+4. 升级前先看上游是否已修复这些问题——已修则删除对应补丁并在本文件记录版本
 
 ## 门禁
 

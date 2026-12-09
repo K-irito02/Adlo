@@ -143,6 +143,8 @@ export const environmentZh = {
   firstRunTranslateModelRemoveFailed: '删除模型失败：{message}',
   firstRunTranslateModelLaterPoint1: '不下载不影响其它功能。',
   firstRunTranslateModelLaterPoint2: '之后随时可以在右侧插件面板的「翻译」插件里补下载。',
+  firstRunTranslateModelCompatHint:
+    '当前设备不支持 AVX2 指令集：翻译仍可使用，但会以兼容模式运行，速度明显较慢。',
   firstRunSystemNote: '系统安装',
   firstRunHostedNote: '宿主托管',
   firstRunBashBundled: '随 Git 提供',

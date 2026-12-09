@@ -45,6 +45,11 @@
         --scroll-thumb-hover: rgba(255, 255, 255, 0.34);
         /* 成功态语义色：面板跑在 opaque-origin 沙箱里读不到宿主 token，必须自带一份。 */
         --success: #4ade80;
+        /* 兼容模式提示：与宿主「当前版本」徽章同款（accent 8% 淡蓝底 + 压暗蓝字）。
+           宿主 --accent 暗色为 #60a5fa，--text-muted 暗色为 #707070，
+           62% + 38% 混合得到 #6691c6。 */
+        --adl-compat-bg: color-mix(in srgb, #60a5fa 8%, transparent);
+        --adl-compat-fg: #6691c6;
       }
 
       /* 亮色 */
@@ -62,6 +67,10 @@
         --scroll-thumb: rgba(34, 34, 34, 0.24);
         --scroll-thumb-hover: rgba(34, 34, 34, 0.4);
         --success: #16a34a;
+        /* 兼容模式提示：宿主 --accent 亮色 #2563eb、--text-secondary 亮色 #767676，
+           72% + 28% 混合得到 #3c68ca。 */
+        --adl-compat-bg: color-mix(in srgb, #2563eb 8%, transparent);
+        --adl-compat-fg: #3c68ca;
       }
 
       * {
@@ -289,6 +298,17 @@
         color: var(--text-muted);
       }
 
+      /* 兼容模式提示：四角完全直角（用户要求），淡蓝底 + 压暗蓝字。 */
+      .hint--compat {
+        align-self: flex-start;
+        max-width: 100%;
+        padding: 2px 8px;
+        border-radius: 0;
+        background: var(--adl-compat-bg);
+        color: var(--adl-compat-fg);
+        overflow-wrap: anywhere;
+      }
+
       [hidden] {
         display: none !important;
       }
@@ -330,6 +350,8 @@
       <p class="hint" data-i18n="modelHint">
         翻译完全在本机运行，不需要联网。也可以在首启「运行准备」里下载。
       </p>
+      <!-- CPU 不支持 AVX2 时由脚本取消 hidden：翻译仍可用，但走标量兼容路径。 -->
+      <p id="model-compat" class="hint hint--compat" data-i18n="compatMode" hidden></p>
     </section>
     <script>
       // 宿主目前不会向插件面板注入 `AdloPluginSDK` 全局对象，所以这里按 SPEC §6
@@ -360,6 +382,8 @@
           downloadModel: '下载模型',
           removeModel: '删除模型',
           modelHint: '翻译完全在本机运行，不需要联网。也可以在首启「运行准备」里下载。',
+          compatMode:
+            '当前设备不支持 AVX2 指令集：翻译仍可使用，但会以兼容模式运行，速度明显较慢。',
           downloadFailed: '下载失败：',
           downloadRetryLater: '。稍后可重试。',
           removeFailed: '删除失败：',
@@ -381,6 +405,8 @@
           removeModel: 'Remove model',
           modelHint:
             'Translation runs entirely on this machine — no network needed. You can also download it from first-run setup.',
+          compatMode:
+            'This device lacks the AVX2 instruction set: translation still works, but runs in a compatibility mode that is noticeably slower.',
           downloadFailed: 'Download failed: ',
           downloadRetryLater: '. You can retry later.',
           removeFailed: 'Remove failed: ',
@@ -435,6 +461,7 @@
       const modelAction = document.getElementById('model-action');
       const modelActionText = document.getElementById('model-action-text');
       const modelActionIcon = document.getElementById('model-action-icon');
+      const modelCompat = document.getElementById('model-compat');
 
       /** 当前语言对。内置插件目前只有 en→zh-Hans 一份单向模型。 */
       const PACK = { source: 'en', target: 'zh-Hans' };
@@ -508,6 +535,9 @@
             (item) => item.source === PACK.source && item.target === PACK.target,
           );
           modelSize.textContent = pack ? formatMB(pack.totalSize) : '';
+          // `simdBackend === 'scalar'`：CPU 不支持 AVX2（或该构建无加速内核），
+          // 引擎已退回标量路径。提示一次即可，不阻断下载。
+          modelCompat.hidden = data?.simdBackend !== 'scalar';
           setModelUI({
             installed: Boolean(pack?.installed),
             progress: data?.progress ?? null,

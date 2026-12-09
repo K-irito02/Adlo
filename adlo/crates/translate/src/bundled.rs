@@ -38,6 +38,10 @@ mod tests {
         assert!(resolved.model.starts_with("model."));
         assert!(resolved.src_vocab.starts_with("srcvocab."));
         assert!(resolved.trg_vocab.starts_with("trgvocab."));
+        assert!(
+            resolved.shortlist.as_deref().is_some_and(|name| name.starts_with("lex.")),
+            "内嵌清单应带词法短表（解码加速 + 与 Firefox 参考实现对齐）"
+        );
     }
 
     #[test]

@@ -43,6 +43,9 @@ const ALLOWED = [
   "Cargo.lock",
   // 来源与补丁记录。
   "VENDORED.md",
+  // 本地补丁 3（运行时 CPU 门禁），来源与同步步骤见 crates/fxtranslate/VENDORED.md。
+  "src/gemm.rs",
+  "src/lib.rs",
   // 打包残留（crates.io 自带，无实际作用）。
   ".cargo-ok",
   ".cargo_vcs_info.json",

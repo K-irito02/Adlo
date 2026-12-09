@@ -303,6 +303,26 @@
   color: var(--text-muted);
 }
 
+/* 兼容模式提示：复用设置面板「当前版本」徽章的同款蓝（accent 8% 淡蓝底 +
+   压暗蓝字），但按用户要求四角完全直角（不使用胶囊圆角）。 */
+.adl-fr-optional__compat {
+  --adl-fr-compat-fg: color-mix(in srgb, var(--accent) 72%, var(--text-secondary));
+  align-self: flex-start;
+  max-width: 100%;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--adl-fr-compat-fg);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+[data-theme='dark'] .adl-fr-optional__compat {
+  --adl-fr-compat-fg: color-mix(in srgb, var(--accent) 62%, var(--text-muted));
+}
+
 /* 列点两行：每行独立，超长自动换行（不省略、不横向溢出）。 */
 .adl-fr-optional__points {
   margin: 0;

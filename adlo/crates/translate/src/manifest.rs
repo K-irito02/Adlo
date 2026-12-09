@@ -185,6 +185,7 @@ impl ModelManifest {
             model: model.expect("已确认存在").name.clone(),
             src_vocab: src_vocab.expect("已确认存在").name.clone(),
             trg_vocab: trg_vocab.expect("已确认存在").name.clone(),
+            shortlist: find_by_suffix(pack, "lex").map(|file| file.name.clone()),
         })
     }
 
@@ -208,6 +209,9 @@ pub struct ResolvedPack {
     pub src_vocab: String,
     /// 目标语言词表相对名。
     pub trg_vocab: String,
+    /// 词法短表相对名（`lex.*.s2t.bin`）。清单缺这一项时为 `None`：短表只影响
+    /// 解码速度与参考实现对齐度，缺了仍可翻译。
+    pub shortlist: Option<String>,
 }
 
 impl ResolvedPack {
@@ -218,6 +222,7 @@ impl ResolvedPack {
             model: dir.join(&self.model),
             src_vocab: dir.join(&self.src_vocab),
             trg_vocab: dir.join(&self.trg_vocab),
+            shortlist: self.shortlist.as_ref().map(|name| dir.join(name)),
             directory: dir,
         }
     }
@@ -236,6 +241,8 @@ pub struct PackPaths {
     pub model: PathBuf,
     pub src_vocab: PathBuf,
     pub trg_vocab: PathBuf,
+    /// 词法短表（可选）。缺失或加载失败时引擎退回全词表投影，功能不受影响。
+    pub shortlist: Option<PathBuf>,
 }
 
 impl PackPaths {
@@ -313,7 +320,21 @@ mod tests {
         assert_eq!(r.model, "model.enzh.intgemm.alphas.bin");
         assert_eq!(r.src_vocab, "srcvocab.enzh.spm");
         assert_eq!(r.trg_vocab, "trgvocab.enzh.spm");
+        assert_eq!(r.shortlist.as_deref(), Some("lex.50.50.enzh.s2t.bin"));
         assert_eq!(r.directory, PathBuf::from("en-zh-Hans"));
+    }
+
+    #[test]
+    fn shortlist_is_optional() {
+        // 清单不带 lex 文件时仍可解析：短表只影响解码速度与参考对齐度。
+        let raw = r#"{"version":1,"packs":[{"source":"en","target":"ja","files":[
+            {"name":"model.enja.intgemm.alphas.bin","path":"model.enja.bin.zst","size":1,"sha256":"a"},
+            {"name":"srcvocab.enja.spm","path":"srcvocab.enja.spm.zst","size":1,"sha256":"b"},
+            {"name":"trgvocab.enja.spm","path":"trgvocab.enja.spm.zst","size":1,"sha256":"c"}
+        ]}]}"#;
+        let m = ModelManifest::from_json(raw).expect("应能解析");
+        let r = m.resolve("en", "ja").expect("缺短表不应阻断解析");
+        assert_eq!(r.shortlist, None);
     }
 
     #[test]
@@ -323,6 +344,10 @@ mod tests {
         let paths = r.paths(Path::new("/cache"));
         assert_eq!(paths.model, Path::new("/cache/en-zh-Hans/model.enzh.intgemm.alphas.bin"));
         assert_eq!(paths.src_vocab, Path::new("/cache/en-zh-Hans/srcvocab.enzh.spm"));
+        assert_eq!(
+            paths.shortlist.as_deref(),
+            Some(Path::new("/cache/en-zh-Hans/lex.50.50.enzh.s2t.bin"))
+        );
     }
 
     #[test]

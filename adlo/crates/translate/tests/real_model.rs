@@ -51,11 +51,13 @@ fn en_zh_paths(dir: &std::path::Path) -> PackPaths {
         }
         pack_dir.join(fallback)
     };
+    let shortlist = pick(&["lex."], "lex.bin");
     PackPaths {
         directory: pack_dir.clone(),
         model: pick(&["model."], "model.bin"),
         src_vocab: pick(&["srcvocab."], "srcvocab.spm"),
         trg_vocab: pick(&["trgvocab."], "trgvocab.spm"),
+        shortlist: shortlist.exists().then_some(shortlist),
     }
 }
 
@@ -146,6 +148,7 @@ fn uninstalled_pack_reports_clean_error() {
         model: PathBuf::from("/nonexistent/en-zh-Hans/model.bin"),
         src_vocab: PathBuf::from("/nonexistent/en-zh-Hans/src.spm"),
         trg_vocab: PathBuf::from("/nonexistent/en-zh-Hans/trg.spm"),
+        shortlist: None,
     };
     let err = translator.translate("en", "zh-Hans", &paths, "hello").expect_err("模型不存在应报错");
     assert!(matches!(err, adl_translate::TranslatorError::ModelNotInstalled { .. }));
@@ -166,6 +169,7 @@ fn resolved_pack_is_constructible() {
         model: "model.bin".into(),
         src_vocab: "srcvocab.spm".into(),
         trg_vocab: "trgvocab.spm".into(),
+        shortlist: None,
     };
     assert_eq!(pack.pack.directory_name(), "en-zh-Hans");
 }

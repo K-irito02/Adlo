@@ -717,7 +717,16 @@ export function FirstRunProvisioningWizard({
     error: string | null;
     /** 失败是否来自「删除模型」：决定渲染哪条错误文案（非删除统一按下载失败）。 */
     errorAction: 'remove' | null;
-  }>({ installed: false, totalSize: 0, phase: 'idle', error: null, errorAction: null });
+    /** 宿主实际使用的 GEMM 内核；`"scalar"` 表示 CPU 不支持 AVX2，需提示兼容模式。 */
+    simdBackend: string | null;
+  }>({
+    installed: false,
+    totalSize: 0,
+    phase: 'idle',
+    error: null,
+    errorAction: null,
+    simdBackend: null,
+  });
 
   const refreshModel = useCallback(async () => {
     // 桥可能没有 translate 域（旧宿主 / 浏览器模式的旧桥）：按「无模型信息」处理，
@@ -737,6 +746,7 @@ export function FirstRunProvisioningWizard({
       ...prev,
       installed: Boolean(pack?.installed),
       totalSize: pack?.totalSize ?? 0,
+      simdBackend: result.data.simdBackend ?? null,
     }));
   }, []);
 
@@ -1079,6 +1089,14 @@ export function FirstRunProvisioningWizard({
             <li>{t.firstRunTranslateModelLaterPoint1}</li>
             <li>{t.firstRunTranslateModelLaterPoint2}</li>
           </ul>
+          {model.simdBackend === 'scalar' ? (
+            <p
+              className="adl-fr-optional__hint adl-fr-optional__compat"
+              data-testid="first-run-translate-compat-hint"
+            >
+              {t.firstRunTranslateModelCompatHint}
+            </p>
+          ) : null}
           {model.error ? (
             <div className="adl-fr-optional__error">
               {/* 删除失败不能说成「下载失败」：两条文案分开（用户可据此判断该重试哪个动作）。 */}

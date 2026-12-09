@@ -37,28 +37,64 @@ mod imp {
         fn gemmology_gemm_threads() -> usize;
     }
 
+    /// Whether this CPU can execute the kernel compiled into the shim.
+    ///
+    /// The shim is built with `-mavx2` (x86_64) / `-march=armv8.4-a+i8mm`
+    /// (aarch64) and has no runtime CPUID dispatch of its own. Running any of its
+    /// entry points on a CPU without that feature is an illegal instruction, so
+    /// every shim call is gated on this check; when it is `false` the engine keeps
+    /// the raw weights and uses the scalar kernel instead.
+    pub fn cpu_supports_kernel() -> bool {
+        #[cfg(target_arch = "x86_64")]
+        {
+            std::is_x86_feature_detected!("avx2")
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            std::arch::is_aarch64_feature_detected!("i8mm")
+        }
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        {
+            false
+        }
+    }
+
     /// Cores the intra-op GEMM pool will use (feature `gemm-threads` +
-    /// `FXT_GEMM_THREADS`): `1` = inert (sequential), `0` = feature not compiled.
+    /// `FXT_GEMM_THREADS`): `1` = inert (sequential), `0` = no SIMD kernel.
     pub fn gemm_threads() -> usize {
-        // SAFETY: reads a size from the shim; always valid.
+        if !cpu_supports_kernel() {
+            return 0;
+        }
+        // SAFETY: the shim is only entered when the CPU supports its kernel.
         unsafe { gemmology_gemm_threads() }
     }
 
     /// Total retained bytes of prepared-B weight buffers — the persistent C++
     /// allocations gemmology holds, which dhat (Rust-heap only) cannot see. For
-    /// memory accounting.
+    /// memory accounting. `0` when the kernel cannot run on this CPU.
     pub fn prepared_bytes() -> usize {
-        // SAFETY: reads an atomic counter in the shim; always valid.
+        if !cpu_supports_kernel() {
+            return 0;
+        }
+        // SAFETY: the shim is only entered when the CPU supports its kernel.
         unsafe { gemmology_prepared_bytes() }
     }
 
     /// The xsimd arch the SIMD kernel was compiled for ("i8mm+neon64", "avx2", …),
-    /// read from the compiled shim itself. Lets callers and CI prove which kernel
-    /// is live rather than trusting it didn't silently fall back to scalar — the
-    /// scalar stub below reports "scalar" instead.
+    /// read from the compiled shim itself. Reports the *build* kernel; runtime
+    /// usability is [`cpu_supports_kernel`]. Lets callers and CI prove which kernel
+    /// was compiled rather than trusting it didn't silently fall back to scalar —
+    /// the scalar stub below reports "scalar" instead.
     pub fn backend() -> &'static str {
-        // SAFETY: the shim returns a pointer to a static, NUL-terminated string
-        // (xsimd's `Arch::name()`), valid for the whole program.
+        if !cpu_supports_kernel() {
+            // 报告编译进二进制的内核名，但**不执行 shim**（旧 CPU 上执行它不安全）。
+            // 这样构建期门禁（如 gemm_parity 的 REQUIRE_SIMD）仍能看到真实内核，
+            // 而运行期可用性由 `cpu_supports_kernel()` 单独表达。
+            return if cfg!(target_arch = "x86_64") { "avx2" } else { "i8mm+neon64" };
+        }
+        // SAFETY: the shim is only entered when the CPU supports its kernel; it
+        // returns a pointer to a static, NUL-terminated string (xsimd's
+        // `Arch::name()`), valid for the whole program.
         let name = unsafe { std::ffi::CStr::from_ptr(gemmology_backend_name()) };
         name.to_str().unwrap_or("unknown")
     }
@@ -85,6 +121,11 @@ mod imp {
         /// If `b_transposed.len() != n * k`.
         pub fn new(b_transposed: &[i8], n: usize, k: usize) -> Option<PreparedB> {
             assert_eq!(b_transposed.len(), n * k, "B length must be n * k");
+            // 无 AVX2/i8mm 的 CPU 执行 shim 会是非法指令：返回 None，让调用方保留
+            // 原始权重并走标量内核。
+            if !cpu_supports_kernel() {
+                return None;
+            }
             // SAFETY: pointer/len are consistent with (n, k); the shim only reads
             // n*k bytes and copies them into its own buffer.
             let handle = unsafe { gemmology_prepare_b(b_transposed.as_ptr(), n, k) };
@@ -183,6 +224,11 @@ mod imp {
 #[cfg(all(not(gemmology_simd), target_arch = "wasm32", target_feature = "simd128"))]
 mod imp {
     use core::arch::wasm32::*;
+
+    /// The wasm SIMD128 kernel is the target's own code path, so it always runs.
+    pub fn cpu_supports_kernel() -> bool {
+        true
+    }
 
     /// Always 0 — this kernel is pure Rust with no persistent C++ allocation to
     /// account for (its packed buffer lives on the Rust heap, visible to dhat).
@@ -352,6 +398,12 @@ mod imp {
 /// only to satisfy those call sites and are never reached.
 #[cfg(all(not(gemmology_simd), not(all(target_arch = "wasm32", target_feature = "simd128"))))]
 mod imp {
+    /// No accelerated kernel is compiled for this target, so there is nothing to
+    /// run regardless of the CPU.
+    pub fn cpu_supports_kernel() -> bool {
+        false
+    }
+
     /// Always 0 — no SIMD weights are prepared without a kernel.
     pub fn prepared_bytes() -> usize {
         0
@@ -402,4 +454,17 @@ mod imp {
     }
 }
 
-pub use imp::{backend, gemm_threads, prepared_bytes, PreparedB};
+pub use imp::{backend, cpu_supports_kernel, gemm_threads, prepared_bytes, PreparedB};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prepared_b_availability_matches_cpu_kernel_support() {
+        // k=384 是真实模型的 dim（满足寄存器宽度门槛）。可用性与 CPU 能力必须一致：
+        // 不支持时 new 返回 None，调用方保留原始权重走标量内核。
+        let b = vec![0i8; 32 * 384];
+        assert_eq!(PreparedB::new(&b, 32, 384).is_some(), cpu_supports_kernel());
+    }
+}

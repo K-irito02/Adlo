@@ -61,6 +61,40 @@ pub mod spm;
 pub mod trace;
 pub mod weights;
 
+/// The int8 GEMM kernel compiled into this build (`"avx2"`, `"i8mm+neon64"`,
+/// `"wasm-simd128"`, or `"scalar"`).
+///
+/// This reports the build artifact, not whether the current CPU can run it — use
+/// [`gemm_available`] for the runtime answer. Keeping them separate lets build
+/// gates assert which kernel was compiled while the host reports whether the fast
+/// path is actually usable.
+pub fn gemm_backend() -> &'static str {
+    #[cfg(any(feature = "gemmology", fast_gemm))]
+    {
+        crate::gemm::backend()
+    }
+    #[cfg(not(any(feature = "gemmology", fast_gemm)))]
+    {
+        "scalar"
+    }
+}
+
+/// Whether the compiled int8 GEMM kernel can run on this CPU.
+///
+/// `false` means the engine keeps the scalar path (translation still works, but is
+/// slower). The check is runtime-only: the kernel is compiled with `-mavx2` /
+/// `-march=...i8mm` and would trap on a CPU without that feature.
+pub fn gemm_available() -> bool {
+    #[cfg(any(feature = "gemmology", fast_gemm))]
+    {
+        crate::gemm::cpu_supports_kernel()
+    }
+    #[cfg(not(any(feature = "gemmology", fast_gemm)))]
+    {
+        false
+    }
+}
+
 // Portable model discovery (feature `discovery`; `download` implies it): record
 // parsing, pivot/catalog routing, and the pure verify+decompress. All wasm-safe.
 #[cfg(feature = "discovery")]

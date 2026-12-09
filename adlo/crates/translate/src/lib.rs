@@ -38,3 +38,12 @@ pub use download::{
 pub use manifest::{ManifestError, ModelFile, ModelManifest, ModelPack, PackPaths, ResolvedPack};
 pub use source::{Candidate, ModelSourceConfig, Origin};
 pub use translator::{Translator, TranslatorError, models_present, pack_dir_of};
+
+/// 当前进程实际可用的 int8 GEMM 内核。
+///
+/// `"avx2"` / `"i8mm+neon64"` / `"wasm-simd128"` 表示加速路径生效；`"scalar"`
+/// 表示该构建没有加速内核，或当前 CPU 不支持所需指令集（引擎已自动保留标量路径）。
+/// 宿主用它向界面说明「兼容模式」，不需要自己判断 CPU 特性。
+pub fn simd_backend() -> &'static str {
+    if fxtranslate::gemm_available() { fxtranslate::gemm_backend() } else { "scalar" }
+}

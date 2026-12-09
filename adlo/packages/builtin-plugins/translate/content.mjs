@@ -70,16 +70,18 @@ export function chunkNodes(nodes) {
 }
 
 /**
- * 按「节点数」和「字符数」双上限切批。
+ * 按「条目数」和「字符数」双上限切批。
  *
- * 单个节点超过字符预算时仍单独成批，否则它会卡住后续节点。
+ * 默认按 `textContent` 计量；翻译工作项（`{ text }`）传入 `sizeOf` 即可复用同一套
+ * 切批逻辑。单个条目超过字符预算时仍单独成批，否则它会卡住后续条目。
  */
-export function splitIntoBatches(nodes, { maxNodes, maxChars }) {
+export function splitIntoBatches(items, { maxNodes, maxChars, sizeOf }) {
+  const measure = sizeOf || ((item) => (item.textContent ?? "").length);
   const batches = [];
   let current = [];
   let chars = 0;
-  for (const node of nodes) {
-    const size = (node.textContent ?? "").length;
+  for (const item of items) {
+    const size = measure(item);
     if (
       current.length >= maxNodes ||
       (chars + size > maxChars && current.length > 0)
@@ -88,9 +90,50 @@ export function splitIntoBatches(nodes, { maxNodes, maxChars }) {
       current = [];
       chars = 0;
     }
-    current.push(node);
+    current.push(item);
     chars += size;
   }
   if (current.length > 0) batches.push(current);
   return batches;
+}
+
+/**
+ * 把一段超长文本切成不超过 `maxChars` 的连续片段；按顺序拼回等于原文。
+ *
+ * 先找句末标点，其次空白，最后才按字符硬切，避免把一句话拦腰截断；切片端点
+ * 避开 UTF-16 代理对的一半，防止把 emoji 切成两个孤立代理码元。
+ */
+export function splitTextIntoChunks(text, maxChars) {
+  const limit = Math.max(1, Math.floor(maxChars));
+  const chunks = [];
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(start + limit, text.length);
+    if (end < text.length) {
+      const floor = start + Math.max(1, Math.floor(limit / 2));
+      let cut = -1;
+      for (let i = end; i > floor; i -= 1) {
+        if (".!?。！？；;".includes(text[i - 1])) {
+          cut = i;
+          break;
+        }
+      }
+      if (cut < 0) {
+        for (let i = end; i > floor; i -= 1) {
+          const ch = text[i - 1];
+          if (ch === "\n" || ch === " " || ch === "\t") {
+            cut = i;
+            break;
+          }
+        }
+      }
+      if (cut > start) end = cut;
+      const code = text.charCodeAt(end - 1);
+      if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+      if (end <= start) end = Math.min(start + limit, text.length);
+    }
+    chunks.push(text.slice(start, end));
+    start = end;
+  }
+  return chunks;
 }

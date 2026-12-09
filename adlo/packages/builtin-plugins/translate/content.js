@@ -36,12 +36,13 @@
     return false;
   }
 
-  function splitIntoBatches(nodes, { maxNodes, maxChars }) {
+  function splitIntoBatches(items, { maxNodes, maxChars, sizeOf }) {
+    const measure = sizeOf || ((item) => (item.textContent ?? "").length);
     const batches = [];
     let current = [];
     let chars = 0;
-    for (const node of nodes) {
-      const size = (node.textContent ?? "").length;
+    for (const item of items) {
+      const size = measure(item);
       if (
         current.length >= maxNodes ||
         (chars + size > maxChars && current.length > 0)
@@ -50,11 +51,46 @@
         current = [];
         chars = 0;
       }
-      current.push(node);
+      current.push(item);
       chars += size;
     }
     if (current.length > 0) batches.push(current);
     return batches;
+  }
+
+  function splitTextIntoChunks(text, maxChars) {
+    const limit = Math.max(1, Math.floor(maxChars));
+    const chunks = [];
+    let start = 0;
+    while (start < text.length) {
+      let end = Math.min(start + limit, text.length);
+      if (end < text.length) {
+        const floor = start + Math.max(1, Math.floor(limit / 2));
+        let cut = -1;
+        for (let i = end; i > floor; i -= 1) {
+          if (".!?。！？；;".includes(text[i - 1])) {
+            cut = i;
+            break;
+          }
+        }
+        if (cut < 0) {
+          for (let i = end; i > floor; i -= 1) {
+            const ch = text[i - 1];
+            if (ch === "\n" || ch === " " || ch === "\t") {
+              cut = i;
+              break;
+            }
+          }
+        }
+        if (cut > start) end = cut;
+        const code = text.charCodeAt(end - 1);
+        if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+        if (end <= start) end = Math.min(start + limit, text.length);
+      }
+      chunks.push(text.slice(start, end));
+      start = end;
+    }
+    return chunks;
   }
 
   const PLUGIN_ID = "adlo.builtin.translate";
@@ -67,6 +103,17 @@
   // 还在跑的 await 把译文写回页面。
   let runId = 0;
   let activeTranslator = null;
+
+  // 单个文本节点超过这个长度就切片翻译并流式回填。模型上下文窗口是 128 token
+  // （`fxtranslate::segment::CONTEXT_WINDOW`），英文约 400 字符，取 400 保证切片
+  // 不超窗；同时远低于宿主单段上限（8000 字符），页面不再有可见的字符上限。
+  const MAX_CHUNK_CHARS = 400;
+  // 宿主批量上限：条数与字符数（与宿主 /translate/run 的上限留足余量）。
+  const HOST_BATCH_ITEMS = 200;
+  const HOST_BATCH_CHARS = 20000;
+  // 端侧 API 回退：模型上下文更小，批也更小。
+  const FALLBACK_BATCH_ITEMS = 20;
+  const FALLBACK_BATCH_CHARS = 4000;
 
   // ── 宿主语言 / 主题 ────────────────────────────────────────────
   //
@@ -289,18 +336,59 @@
     ]);
   }
 
-  async function translateBatch(batch, translator, token) {
-    // 逐节点翻译：文本节点本身可能含换行，用 join('\n')/split('\n') 对齐
-    // 行数会错位（错位替换比不翻译更糟）。逐条 await 保证 1:1。
-    for (const node of batch) {
-      if (token !== runId) return;
+  /**
+   * 把待翻译文本节点展开成工作项：短节点整条翻译；长节点按 `MAX_CHUNK_CHARS`
+   * 切片，切片按顺序送回同一个节点（流式回填）。
+   *
+   * `states` 只记录被切片的节点：`original` 在收集时快照，后续切片应用时用
+   * `translated + original.slice(consumed)` 拼回「已译部分 + 未处理原文」。
+   */
+  function buildWorkItems(nodes) {
+    const items = [];
+    const states = new Map();
+    for (const node of nodes) {
       const text = node.textContent ?? "";
-      if (!text.trim()) continue;
-      const out = await translator.translate(text);
+      if (text.length <= MAX_CHUNK_CHARS) {
+        items.push({ node, text, kind: "whole" });
+        continue;
+      }
+      states.set(node, { original: text, consumed: 0, translated: "" });
+      for (const chunk of splitTextIntoChunks(text, MAX_CHUNK_CHARS)) {
+        items.push({ node, text: chunk, kind: "chunk" });
+      }
+    }
+    return { items, states };
+  }
+
+  function applyWholeItem(node, out) {
+    if (typeof out !== "string" || !out) return;
+    if (node.__adlOriginal === undefined) node.__adlOriginal = node.textContent ?? "";
+    node.textContent = out;
+    node.parentElement?.setAttribute(MARK, "1");
+  }
+
+  function applyChunkItem(item, out, states) {
+    const state = states.get(item.node);
+    if (!state) return;
+    // 纯空白切片的译文为空：保留原文，避免把原文吞掉。
+    state.translated += typeof out === "string" && out.trim() ? out : item.text;
+    state.consumed += item.text.length;
+    if (item.node.__adlOriginal === undefined) {
+      item.node.__adlOriginal = state.original;
+    }
+    // 已翻译部分 + 尚未处理的原文：边翻边替换，页面不会先空后长。
+    item.node.textContent = state.translated + state.original.slice(state.consumed);
+    item.node.parentElement?.setAttribute(MARK, "1");
+  }
+
+  function applyItems(items, translated, states, token) {
+    for (let i = 0; i < items.length; i += 1) {
       if (token !== runId) return;
-      if (node.__adlOriginal === undefined) node.__adlOriginal = text;
-      node.textContent = out;
-      node.parentElement?.setAttribute(MARK, "1");
+      if (items[i].kind === "chunk") {
+        applyChunkItem(items[i], translated[i], states);
+      } else {
+        applyWholeItem(items[i].node, translated[i]);
+      }
     }
   }
 
@@ -432,10 +520,10 @@
     });
   }
 
-  /** 用宿主引擎翻译一批节点；成功返回 true。 */
-  async function applyViaHost(nodes, token) {
-    var texts = nodes.map(function (node) {
-      return node.textContent || "";
+  /** 用宿主引擎翻译一批工作项；成功返回 true。 */
+  async function applyViaHost(items, states, token) {
+    var texts = items.map(function (item) {
+      return item.text;
     });
     var translated;
     try {
@@ -455,14 +543,7 @@
     }
     if (translated === null) return false;
     if (token !== runId) return true;
-    for (var i = 0; i < nodes.length; i += 1) {
-      var node = nodes[i];
-      var out = translated[i];
-      if (typeof out !== "string" || !out) continue;
-      if (node.__adlOriginal === undefined) node.__adlOriginal = node.textContent || "";
-      node.textContent = out;
-      if (node.parentElement) node.parentElement.setAttribute(MARK, "1");
-    }
+    applyItems(items, translated, states, token);
     return true;
   }
 
@@ -476,20 +557,30 @@
       return;
     }
     showStatus((copy) => copy.translating());
-    trace("apply start", { target: config.targetLang, nodes: nodes.length });
+    // 长节点切片：页面上不再有字符上限，切片结果按顺序流式回填。
+    const work = buildWorkItems(nodes);
+    trace("apply start", {
+      target: config.targetLang,
+      nodes: nodes.length,
+      items: work.items.length,
+    });
 
     // 首选宿主引擎：它是真正能用的那条路（真实模型、AVIF/多线程、离线）。
     if (canUseHost()) {
-      // 分批送：一次几百个节点会让单条消息过大，也让进度无从体现。
-      const batches = splitIntoBatches(nodes, { maxNodes: 200, maxChars: 20000 });
+      // 分批送：一次几百个工作项会让单条消息过大，也让进度无从体现。
+      const batches = splitIntoBatches(work.items, {
+        maxNodes: HOST_BATCH_ITEMS,
+        maxChars: HOST_BATCH_CHARS,
+        sizeOf: (item) => item.text.length,
+      });
       let index = 0;
       for (const batch of batches) {
         if (token !== runId) return;
-        const handled = await applyViaHost(batch, token);
+        const handled = await applyViaHost(batch, work.states, token);
         if (token !== runId) return;
         if (handled) {
           index += batch.length;
-          showStatus((copy) => copy.translatingProgress(index, nodes.length));
+          showStatus((copy) => copy.translatingProgress(index, work.items.length));
         } else {
           // 宿主明确不可用（浏览器预览）：跳出，走下面的端侧 API 路径。
           break;
@@ -584,12 +675,19 @@
     activeTranslator = translator;
 
     try {
-      for (const batch of splitIntoBatches(nodes, {
-        maxNodes: 20,
-        maxChars: 4000,
+      for (const batch of splitIntoBatches(work.items, {
+        maxNodes: FALLBACK_BATCH_ITEMS,
+        maxChars: FALLBACK_BATCH_CHARS,
+        sizeOf: (item) => item.text.length,
       })) {
         if (token !== runId) break;
-        await translateBatch(batch, translator, token);
+        for (const item of batch) {
+          if (token !== runId) break;
+          const out = await translator.translate(item.text);
+          if (token !== runId) break;
+          if (item.kind === "chunk") applyChunkItem(item, out, work.states);
+          else applyWholeItem(item.node, out);
+        }
       }
       if (token === runId) showStatus((copy) => copy.done(), "done");
     } catch (error) {

@@ -82,6 +82,10 @@ debug = 2
 debug = 2
 [profile.dev.package.fxtranslate]
 debug = 2
+# 端侧翻译的推理热路径：dev 默认 opt-level=0 会让解码（尤其是词法短表的标量列
+# 投影）慢到与发布版相反的量级——实测同一句 dev 45 ms / opt-level=3 5.8 ms。
+# 这里把 vendored 引擎按发布级优化编译，保证 dev 体感与真实性能一致。
+opt-level = 3
 [profile.dev.package.adl-webapp-host]
 debug = 2
 [profile.dev.package.adl-workspace]

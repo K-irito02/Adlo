@@ -231,6 +231,7 @@ function installBridge(envGetStatus: ReturnType<typeof vi.fn>, envInstall = vi.f
             },
           ],
           engineReady: true,
+          simdBackend: 'avx2',
           progress: null,
         },
       })),
@@ -782,6 +783,7 @@ describe('FirstRunProvisioningWizard', () => {
           },
         ],
         engineReady: true,
+        simdBackend: 'avx2',
         progress: null,
       },
     }));
@@ -828,6 +830,42 @@ describe('FirstRunProvisioningWizard', () => {
     expect(block.querySelector('.adl-fr-optional__hint--small')).toBeNull();
     // 不再渲染独立的进度行（反馈收进按钮内部）。
     expect(block.querySelector('.adl-fr-optional__progress')).toBeNull();
+    // AVX2 可用时不显示兼容模式提示。
+    expect(screen.queryByTestId('first-run-translate-compat-hint')).toBeNull();
+  });
+
+  it('CPU 无 AVX2 时提示翻译将以兼容模式运行', async () => {
+    installBridge(vi.fn(async () => ({ ok: true, data: envFixture(true) })));
+    const bridge = (window as unknown as { digitalLife: { translate: Record<string, unknown> } })
+      .digitalLife.translate;
+    bridge.status = vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        packs: [
+          {
+            source: 'en',
+            target: 'zh-Hans',
+            displayName: '英语 → 简体中文',
+            architecture: 'base-memory',
+            totalSize: 33 * 1024 * 1024,
+            installed: true,
+          },
+        ],
+        engineReady: true,
+        simdBackend: 'scalar',
+        progress: null,
+      },
+    }));
+
+    render(
+      <TestProvider>
+        <FirstRunProvisioningWizard onClose={() => {}} />
+      </TestProvider>,
+    );
+
+    const hint = await screen.findByTestId('first-run-translate-compat-hint');
+    // 测试 Provider 的 t 返回 key：断言渲染的是兼容模式这条文案，而不是别的提示。
+    expect(hint.textContent).toBe('firstRunTranslateModelCompatHint');
   });
 
   it('点「删除模型」会调用 uninstall 并回到下载按钮', async () => {
@@ -855,6 +893,7 @@ describe('FirstRunProvisioningWizard', () => {
           },
         ],
         engineReady: true,
+        simdBackend: 'avx2',
         progress: null,
       },
     }));
@@ -899,6 +938,7 @@ describe('FirstRunProvisioningWizard', () => {
           },
         ],
         engineReady: true,
+        simdBackend: 'avx2',
         progress: null,
       },
     }));
