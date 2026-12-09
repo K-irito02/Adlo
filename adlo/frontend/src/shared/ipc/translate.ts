@@ -57,9 +57,9 @@ export interface TranslateProgress {
 /**
  * `GET /translate/status` 的返回。
  *
- * 首启向导只读 `packs` 里的 `installed` / `totalSize`；翻译面板经插件总线读
- * `progress` 判断「是否正在下载」。`engineReady` 当前无消费方，保留是为了让
- * TS 类型与后端响应形状一致。
+ * 首启向导读 `packs` 里的 `installed` / `totalSize`，并读顶层 `simdBackend`
+ * 判断是否提示兼容模式；翻译面板经插件总线读 `progress` 判断「是否正在下载」。
+ * `engineReady` 当前无消费方，保留是为了让 TS 类型与后端响应形状一致。
  */
 export interface TranslateStatus {
   packs: TranslatePack[];

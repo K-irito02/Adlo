@@ -37,7 +37,7 @@ error C2039: "aligned_alloc": 不是 "std" 的成员
 `std::aligned_alloc` / `std::free`。新增 `aligned_free()` 与分配函数配对，
 5 处 `std::free` 改为 `aligned_free`。
 
-### 补丁 3 — `src/gemm.rs`：运行时 CPU 门禁
+### 补丁 3 — `src/gemm.rs` + `src/lib.rs`：运行时 CPU 门禁
 
 SIMD 内核以 `/arch:AVX2`（x86_64）/ `-march=armv8.4-a+i8mm`（aarch64）编译，
 上游没有运行时 CPUID 分发。在没有 AVX2（或 i8mm）的 CPU 上执行 shim 是非法
@@ -56,7 +56,8 @@ SIMD 内核以 `/arch:AVX2`（x86_64）/ `-march=armv8.4-a+i8mm`（aarch64）编
 1. 从 crates.io 下载新版 tarball，解包后整体覆盖本目录
 2. **重新应用上面三处补丁**（用 `grep -n "arch:AVX2" build.rs`、
    `grep -n "_aligned_malloc" src/gemmology_shim.cpp`、
-   `grep -n "cpu_supports_kernel" src/gemm.rs` 确认）
+   `grep -n "cpu_supports_kernel" src/gemm.rs`、
+   `grep -n "gemm_available" src/lib.rs` 确认）
 3. 跑 `cargo test -p adl-translate`（含 parity / 基准门禁）
 4. 升级前先看上游是否已修复这些问题——已修则删除对应补丁并在本文件记录版本
 

@@ -350,7 +350,8 @@
       <p class="hint" data-i18n="modelHint">
         翻译完全在本机运行，不需要联网。也可以在首启「运行准备」里下载。
       </p>
-      <!-- CPU 不支持 AVX2 时由脚本取消 hidden：翻译仍可用，但走标量兼容路径。 -->
+      <!-- 没有可用的 SIMD 内核（构建未含，或 CPU 缺少所需指令集）时由脚本取消 hidden：
+           翻译仍可用，但走标量兼容路径。 -->
       <p id="model-compat" class="hint hint--compat" data-i18n="compatMode" hidden></p>
     </section>
     <script>
@@ -383,7 +384,7 @@
           removeModel: '删除模型',
           modelHint: '翻译完全在本机运行，不需要联网。也可以在首启「运行准备」里下载。',
           compatMode:
-            '当前设备不支持 AVX2 指令集：翻译仍可使用，但会以兼容模式运行，速度明显较慢。',
+            '当前设备未能启用 SIMD 加速（如 CPU 不支持 AVX2 指令集）：翻译仍可使用，但会以兼容模式运行，速度明显较慢。',
           downloadFailed: '下载失败：',
           downloadRetryLater: '。稍后可重试。',
           removeFailed: '删除失败：',
@@ -406,7 +407,7 @@
           modelHint:
             'Translation runs entirely on this machine — no network needed. You can also download it from first-run setup.',
           compatMode:
-            'This device lacks the AVX2 instruction set: translation still works, but runs in a compatibility mode that is noticeably slower.',
+            'SIMD acceleration is unavailable on this device (for example, the CPU lacks AVX2): translation still works, but runs in a compatibility mode that is noticeably slower.',
           downloadFailed: 'Download failed: ',
           downloadRetryLater: '. You can retry later.',
           removeFailed: 'Remove failed: ',
@@ -535,8 +536,8 @@
             (item) => item.source === PACK.source && item.target === PACK.target,
           );
           modelSize.textContent = pack ? formatMB(pack.totalSize) : '';
-          // `simdBackend === 'scalar'`：CPU 不支持 AVX2（或该构建无加速内核），
-          // 引擎已退回标量路径。提示一次即可，不阻断下载。
+          // `simdBackend === 'scalar'`：没有可用的 SIMD 内核（构建未含，或 CPU 缺少所需
+          // 指令集），引擎已退回标量路径。提示一次即可，不阻断下载。
           modelCompat.hidden = data?.simdBackend !== 'scalar';
           setModelUI({
             installed: Boolean(pack?.installed),

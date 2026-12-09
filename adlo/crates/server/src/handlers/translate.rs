@@ -486,13 +486,14 @@ mod tests {
 
     #[test]
     fn status_reports_the_active_gemm_backend() {
-        // 界面据此提示「兼容模式」：字段必须存在且为字符串（`"scalar"` 表示无
-        // AVX2/i8mm 加速，引擎已退回标量路径）。
+        // 界面据此提示「兼容模式」：字段必须存在且为该构建/CPU 实际报告的内核名
+        // （`"scalar"` 表示没有可用的 SIMD 内核，引擎已退回标量路径）。
         let state = crate::test_util::test_server_state();
         let value = status_inner(&state).expect("status 应能构造");
-        assert!(
-            value["simdBackend"].as_str().is_some(),
-            "status 必须暴露 simdBackend，实际：{value}"
+        assert_eq!(
+            value["simdBackend"].as_str(),
+            Some(adl_translate::simd_backend()),
+            "status 的 simdBackend 必须来自运行期内核探测，实际：{value}"
         );
     }
 

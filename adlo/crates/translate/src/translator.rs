@@ -323,7 +323,8 @@ fn translate_block(engine: &Engine, texts: &[String]) -> Vec<String> {
 /// 建引擎。优先 mmap（权重是文件映射视图，常驻内存更低）；不可用时退回堆加载。
 ///
 /// 词法短表存在时一并挂载：每次输出投影从全词表缩到该句的候选集合，是与 Firefox
-/// 参考实现对齐的必要条件，也明显快于全词表。短表缺失或损坏只降级为全词表路径。
+/// 参考实现对齐的必要条件，也明显快于全词表。短表读取失败或格式不自洽（头部长度 /
+/// 偏移越界）时只降级为全词表路径，不影响翻译。
 fn build_engine(paths: &PackPaths, threads: usize) -> Result<Engine, TranslatorError> {
     let engine = Engine::load_mmapped(&paths.model, &paths.src_vocab, &paths.trg_vocab)
         .or_else(|mmap_err| {
@@ -331,21 +332,84 @@ fn build_engine(paths: &PackPaths, threads: usize) -> Result<Engine, TranslatorE
             Engine::load(&paths.model, &paths.src_vocab, &paths.trg_vocab)
         })
         .map_err(TranslatorError::EngineLoad)?;
-    let engine = match paths.shortlist.as_ref() {
-        Some(path) => match fxtranslate::shortlist::Shortlist::load(path) {
-            Ok(shortlist) => engine.with_shortlist(shortlist),
-            Err(error) => {
-                tracing::warn!(
-                    path = %path.display(),
-                    error = %error,
-                    "词法短表加载失败，退回全词表投影"
-                );
-                engine
-            },
-        },
+    let engine = match paths.shortlist.as_deref().and_then(load_shortlist) {
+        Some(shortlist) => engine.with_shortlist(shortlist),
         None => engine,
     };
     Ok(engine.with_threads(threads))
+}
+
+/// 短表文件头的 u64 数量（magic / checksum / firstNum / bestNum / wordToOffsetSize /
+/// shortListsSize，布局见 `fxtranslate::shortlist` 模块文档）。
+const SHORTLIST_HEADER_U64: usize = 6;
+
+/// 按短表的二进制布局读取并校验后再交给上游解析。
+///
+/// `Shortlist::from_bytes` 直接按头部声明的大小索引切片：截断、长度不符或偏移越界
+/// 会 panic（发生在翻译线程内，会让该语言对反复重启后继续 panic）。缓存文件在下载阶段校验过
+/// sha256，但磁盘损坏仍可能发生；这里先把边界校验成 `None` 并告警，调用方退回全词表。
+fn load_shortlist(path: &Path) -> Option<fxtranslate::shortlist::Shortlist> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            tracing::warn!(
+                path = %path.display(),
+                error = %error,
+                "词法短表读取失败，退回全词表投影"
+            );
+            return None;
+        },
+    };
+    match validate_shortlist(&bytes) {
+        Ok(()) => Some(fxtranslate::shortlist::Shortlist::from_bytes(&bytes)),
+        Err(reason) => {
+            tracing::warn!(
+                path = %path.display(),
+                reason,
+                "词法短表格式不自洽，退回全词表投影"
+            );
+            None
+        },
+    }
+}
+
+/// 校验短表头部声明的长度与实际字节数一致，且每个源词偏移单调、落在候选表范围内。
+fn validate_shortlist(bytes: &[u8]) -> Result<(), &'static str> {
+    let word_to_offset_size =
+        usize::try_from(read_shortlist_u64(bytes, 4).ok_or("header truncated")?)
+            .map_err(|_| "size overflow")?;
+    let short_lists_size = usize::try_from(read_shortlist_u64(bytes, 5).ok_or("header truncated")?)
+        .map_err(|_| "size overflow")?;
+    let expected = SHORTLIST_HEADER_U64
+        .checked_add(word_to_offset_size)
+        .ok_or("size overflow")?
+        .checked_mul(8)
+        .ok_or("size overflow")?
+        .checked_add(short_lists_size.checked_mul(4).ok_or("size overflow")?)
+        .ok_or("size overflow")?;
+    if bytes.len() != expected {
+        return Err("length mismatch");
+    }
+    // `candidates` 用 `word_to_offset[w]..word_to_offset[w + 1]` 切片，偏移必须单调不减
+    // 且不超过候选表长度，否则运行期切片越界 panic。
+    let mut previous = 0usize;
+    for index in 0..word_to_offset_size {
+        let offset = usize::try_from(
+            read_shortlist_u64(bytes, SHORTLIST_HEADER_U64 + index).ok_or("offset truncated")?,
+        )
+        .map_err(|_| "size overflow")?;
+        if offset < previous || offset > short_lists_size {
+            return Err("offset out of range");
+        }
+        previous = offset;
+    }
+    Ok(())
+}
+
+fn read_shortlist_u64(bytes: &[u8], index: usize) -> Option<u64> {
+    let start = index.checked_mul(8)?;
+    let end = start.checked_add(8)?;
+    Some(u64::from_le_bytes(bytes.get(start..end)?.try_into().ok()?))
 }
 
 /// 供上层做「模型是否已安装」预检，不必触发加载。
@@ -459,5 +523,69 @@ mod tests {
             .map(|(i, t)| (i, t.as_str()))
             .collect();
         assert!(indexed.is_empty());
+    }
+
+    /// 按 `fxtranslate::shortlist` 的布局拼一份短表字节（头部 6 个 u64 + 偏移表 + 候选表）。
+    fn shortlist_fixture(word_to_offset: &[u64], short_lists: &[u32]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for header in [0u64, 0, 1, 0, word_to_offset.len() as u64, short_lists.len() as u64] {
+            bytes.extend_from_slice(&header.to_le_bytes());
+        }
+        for offset in word_to_offset {
+            bytes.extend_from_slice(&offset.to_le_bytes());
+        }
+        for id in short_lists {
+            bytes.extend_from_slice(&id.to_le_bytes());
+        }
+        bytes
+    }
+
+    /// 进程级互不冲突的临时目录（并发跑同一 crate 的测试时不互删）。
+    fn write_shortlist_temp(name: &str, bytes: &[u8]) -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir()
+            .join(format!("adl-translate-shortlist-{}-{sequence}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("创建临时目录");
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).expect("写临时短表");
+        path
+    }
+
+    #[test]
+    fn shortlist_loader_accepts_consistent_file() {
+        let path = write_shortlist_temp("lex.bin", &shortlist_fixture(&[0, 2], &[10, 11, 12, 13]));
+        let loaded = load_shortlist(&path);
+        let _ = std::fs::remove_dir_all(path.parent().expect("有父目录"));
+        assert!(loaded.is_some(), "长度与偏移自洽的短表应加载成功");
+    }
+
+    #[test]
+    fn shortlist_loader_rejects_truncated_file() {
+        // 截断的头部会让上游 from_bytes 越界 panic，必须在调用前挡掉。
+        let path = write_shortlist_temp("lex.bin", b"shortlist");
+        let loaded = load_shortlist(&path);
+        let _ = std::fs::remove_dir_all(path.parent().expect("有父目录"));
+        assert!(loaded.is_none(), "截断文件必须降级而不是 panic");
+    }
+
+    #[test]
+    fn shortlist_loader_rejects_length_mismatch() {
+        let mut bytes = shortlist_fixture(&[0, 2], &[10, 11, 12]);
+        bytes.extend_from_slice(&[0, 0, 0, 0]);
+        let path = write_shortlist_temp("lex.bin", &bytes);
+        let loaded = load_shortlist(&path);
+        let _ = std::fs::remove_dir_all(path.parent().expect("有父目录"));
+        assert!(loaded.is_none(), "头部声明的长度与实际字节数不符时必须降级");
+    }
+
+    #[test]
+    fn shortlist_loader_rejects_offset_out_of_range() {
+        // 偏移越过候选表长度会让 candidates 的运行期切片越界。
+        let path = write_shortlist_temp("lex.bin", &shortlist_fixture(&[0, 9], &[10, 11, 12, 13]));
+        let loaded = load_shortlist(&path);
+        let _ = std::fs::remove_dir_all(path.parent().expect("有父目录"));
+        assert!(loaded.is_none(), "偏移越界必须降级");
     }
 }

@@ -44,6 +44,9 @@ const ALLOWED = [
   // 来源与补丁记录。
   "VENDORED.md",
   // 本地补丁 3（运行时 CPU 门禁），来源与同步步骤见 crates/fxtranslate/VENDORED.md。
+  // 注意：本名单按「crate 相对路径」匹配、不区分 crate；当前 vendored 名单里只有
+  // fxtranslate（见 vendored-crates.mjs）。新增 vendored crate 时若它也有同名文件，
+  // 需要把豁免改成按 crate 限定，否则会静默放行其上游改动。
   "src/gemm.rs",
   "src/lib.rs",
   // 打包残留（crates.io 自带，无实际作用）。

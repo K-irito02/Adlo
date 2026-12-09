@@ -105,8 +105,9 @@
   let activeTranslator = null;
 
   // 单个文本节点超过这个长度就切片翻译并流式回填。模型上下文窗口是 128 token
-  // （`fxtranslate::segment::CONTEXT_WINDOW`），英文约 400 字符，取 400 保证切片
-  // 不超窗；同时远低于宿主单段上限（8000 字符），页面不再有可见的字符上限。
+  // （`fxtranslate::segment::CONTEXT_WINDOW`），按英文约 4 字符/token 估算，400 字符
+  // 多数切片能落在窗口内；超窗句子由引擎内部硬换行。该值同时远低于宿主单段上限
+  // （8000 字符），页面不再有可见的字符上限。
   const MAX_CHUNK_CHARS = 400;
   // 宿主批量上限：条数与字符数（与宿主 /translate/run 的上限留足余量）。
   const HOST_BATCH_ITEMS = 200;
@@ -278,8 +279,9 @@
     let node = walker.nextNode();
     while (node) {
       const parent = node.parentElement;
-      // 与 content.mjs 的 chunkNodes 行为一致：空白节点跳过；父元素自身或任一祖先
-      // 命中可编辑区 / translate="no" / 代码类标签 / 已翻译标记时整体跳过。
+      // 与 content.mjs 的 chunkNodes 行为一致：父元素自身或任一祖先命中可编辑区 /
+      // translate="no" / 代码类标签 / 已翻译标记时整体跳过；纯空白节点在
+      // buildWorkItems 展开工作项时跳过。
       if (parent && !hasSkippedAncestor(parent)) nodes.push(node);
       node = walker.nextNode();
     }
@@ -348,6 +350,8 @@
     const states = new Map();
     for (const node of nodes) {
       const text = node.textContent ?? "";
+      // 纯空白节点没有翻译价值；端侧 API 对空串的容错不可依赖，直接跳过。
+      if (!text.trim()) continue;
       if (text.length <= MAX_CHUNK_CHARS) {
         items.push({ node, text, kind: "whole" });
         continue;
@@ -520,7 +524,12 @@
     });
   }
 
-  /** 用宿主引擎翻译一批工作项；成功返回 true。 */
+  /**
+   * 用宿主引擎翻译一批工作项。
+   *
+   * 返回 `"ok"`（已回填）/ `"unavailable"`（宿主传输层在调用期间变为不可用，
+   * 调用方可转端侧回退）/ `"error"`（宿主调用失败，调用方停止后续批次，避免偏移错位）。
+   */
   async function applyViaHost(items, states, token) {
     var texts = items.map(function (item) {
       return item.text;
@@ -529,7 +538,7 @@
     try {
       translated = await hostTranslate(texts);
     } catch (error) {
-      if (token !== runId) return true;
+      if (token !== runId) return "ok";
       trace("host translate failed", String(error));
       // 宿主有引擎但模型没装：这类错误必须说清楚下一步（去面板装模型），
       // 不能退回端侧 API 掩盖成「内核不支持」。
@@ -539,12 +548,12 @@
       } else {
         showStatus((copy) => copy.hostFailed(message), "error", 12000);
       }
-      return true;
+      return "error";
     }
-    if (translated === null) return false;
-    if (token !== runId) return true;
+    if (translated === null) return "unavailable";
+    if (token !== runId) return "ok";
     applyItems(items, translated, states, token);
-    return true;
+    return "ok";
   }
 
   async function apply() {
@@ -559,6 +568,12 @@
     showStatus((copy) => copy.translating());
     // 长节点切片：页面上不再有字符上限，切片结果按顺序流式回填。
     const work = buildWorkItems(nodes);
+    // 收集到的节点可能全是纯空白（工作项被跳过）：这属于「没有可翻译文本」，
+    // 不能落到端侧回退去误报「内核不支持」。
+    if (work.items.length === 0) {
+      showStatus((copy) => copy.noText(), "done");
+      return;
+    }
     trace("apply start", {
       target: config.targetLang,
       nodes: nodes.length,
@@ -578,13 +593,14 @@
         if (token !== runId) return;
         const handled = await applyViaHost(batch, work.states, token);
         if (token !== runId) return;
-        if (handled) {
-          index += batch.length;
-          showStatus((copy) => copy.translatingProgress(index, work.items.length));
-        } else {
-          // 宿主明确不可用（浏览器预览）：跳出，走下面的端侧 API 路径。
-          break;
-        }
+        // 宿主传输层在调用期间变为不可用（防御分支；浏览器预览在外层就已跳过宿主路径）：
+        // 跳出，走下面的端侧 API 路径。
+        if (handled === "unavailable") break;
+        // 宿主调用失败：失败批次的切片从未回填，继续处理后续批次会让它们按旧偏移
+        // 写回，造成原文重复 / 译文错位。错误提示已由 applyViaHost 给出，这里直接停。
+        if (handled === "error") return;
+        index += batch.length;
+        showStatus((copy) => copy.translatingProgress(index, work.items.length));
       }
       if (token !== runId) return;
       if (index > 0) {

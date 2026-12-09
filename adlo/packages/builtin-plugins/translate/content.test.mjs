@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  applyChunkItem,
+  buildWorkItems,
   chunkNodes,
   hasSkippedAncestor,
   isTranslatableTag,
+  MAX_CHUNK_CHARS,
   splitIntoBatches,
   splitTextIntoChunks,
 } from "./content.mjs";
@@ -143,7 +146,7 @@ test("splitTextIntoChunks never splits a surrogate pair", () => {
   }
 });
 
-/** 构造假元素：只需要 hasAttribute / getAttribute / tagName / parentElement。 */
+/** 构造假元素：只需要 hasAttribute / getAttribute / setAttribute / tagName / parentElement。 */
 function fakeElement(tagName, attributes = {}, parentElement = null) {
   return {
     tagName,
@@ -151,6 +154,9 @@ function fakeElement(tagName, attributes = {}, parentElement = null) {
     hasAttribute: (name) => Object.hasOwn(attributes, name),
     getAttribute: (name) =>
       Object.hasOwn(attributes, name) ? attributes[name] : null,
+    setAttribute: (name, value) => {
+      attributes[name] = String(value);
+    },
   };
 }
 
@@ -188,6 +194,96 @@ test('chunkNodes drops contenteditable and translate="no" subtrees', () => {
 test("chunkNodes keeps single-character text nodes like content.js", () => {
   const nodes = [fakeText("a", fakeElement("P"))];
   assert.equal(chunkNodes(nodes).length, 1);
+});
+
+test("buildWorkItems expands long nodes into ordered chunks and skips blank nodes", () => {
+  const longText = "A".repeat(900) + ". tail";
+  const shortNode = fakeText("hello", fakeElement("P"));
+  const blankNode = fakeText("   ", fakeElement("P"));
+  const longNode = fakeText(longText, fakeElement("P"));
+
+  const { items, states } = buildWorkItems([shortNode, blankNode, longNode]);
+  const chunkItems = items.filter((item) => item.kind === "chunk");
+
+  // 短节点整条、长节点切片、纯空白节点跳过。
+  assert.equal(items.filter((item) => item.kind === "whole").length, 1);
+  assert.ok(chunkItems.length >= 2, `长节点应切成多片，实际 ${chunkItems.length}`);
+  assert.ok(!items.some((item) => item.node === blankNode), "纯空白节点不应产生工作项");
+  assert.equal(states.has(longNode), true);
+  assert.equal(states.has(shortNode), false);
+  // 切片按序拼回必须等于原文，且每片不超过上限。
+  assert.equal(chunkItems.map((item) => item.text).join(""), longText);
+  for (const item of chunkItems) {
+    assert.ok(item.text.length <= MAX_CHUNK_CHARS, `切片 ${item.text.length} 超过上限`);
+  }
+});
+
+test("buildWorkItems keeps chunks under the host single-segment limit", () => {
+  // 宿主对单段 >8000 字符直接丢弃；切片上限必须远低于该值。
+  assert.ok(
+    MAX_CHUNK_CHARS > 0 && MAX_CHUNK_CHARS <= 8000,
+    `MAX_CHUNK_CHARS=${MAX_CHUNK_CHARS} 必须不超过宿主 8000 字符上限`,
+  );
+  // 常量在 content.js 里另有一份（内容脚本不能 import）：只测 mjs 会漏掉运行期那份。
+  const js = readFileSync(new URL("./content.js", import.meta.url), "utf8");
+  assert.ok(
+    js.includes(`const MAX_CHUNK_CHARS = ${MAX_CHUNK_CHARS};`),
+    "content.js 的 MAX_CHUNK_CHARS 必须与 content.mjs 一致",
+  );
+});
+
+test("all-blank pages report no text instead of falling back to the endpoint API", () => {
+  const js = readFileSync(new URL("./content.js", import.meta.url), "utf8");
+  // 空白节点被 buildWorkItems 跳过后 items 为空，必须报「没有可翻译文本」并 return，
+  // 不能继续走端侧回退误报「内核不支持」。
+  const compact = js.replace(/\s+/g, " ");
+  assert.ok(
+    compact.includes(
+      'if (work.items.length === 0) { showStatus((copy) => copy.noText(), "done"); return; }',
+    ),
+    "无工作项分支必须提示没有可翻译文本并立即返回",
+  );
+});
+
+test("applyChunkItem streams the translated prefix and keeps the untranslated tail", () => {
+  const original = "x".repeat(900);
+  const node = fakeText(original, fakeElement("P"));
+  const { items, states } = buildWorkItems([node]);
+  const chunkItems = items.filter((item) => item.kind === "chunk");
+
+  let translatedSoFar = "";
+  let consumed = 0;
+  chunkItems.forEach((item, index) => {
+    const out = `[${index}]`;
+    applyChunkItem(item, out, states);
+    translatedSoFar += out;
+    consumed += item.text.length;
+    // 每片回填后：已译前缀 + 尚未处理的原文。
+    assert.equal(node.textContent, translatedSoFar + original.slice(consumed));
+  });
+  assert.equal(node.textContent, translatedSoFar, "全部切片回填后不应残留原文");
+  assert.equal(node.__adlOriginal, original);
+  assert.equal(node.parentElement.hasAttribute("data-adl-translated"), true);
+});
+
+test("applyChunkItem keeps the source text when a chunk translation is blank", () => {
+  const original = "y".repeat(900);
+  const node = fakeText(original, fakeElement("P"));
+  const { items, states } = buildWorkItems([node]);
+  const first = items.find((item) => item.kind === "chunk");
+  applyChunkItem(first, "   ", states);
+
+  assert.equal(node.textContent, first.text + original.slice(first.text.length));
+});
+
+test("host batch failure stops the loop instead of advancing offsets", () => {
+  const js = readFileSync(new URL("./content.js", import.meta.url), "utf8");
+  const applyViaHost = extractFunction(js, "applyViaHost");
+
+  // 失败与「宿主不可用」必须区分：失败批次未回填，继续后续批次会让偏移错位。
+  assert.ok(applyViaHost.includes('return "error"'), "宿主调用失败必须返回 error 信号");
+  assert.ok(applyViaHost.includes('return "unavailable"'), "宿主不可用必须单独返回");
+  assert.ok(js.includes('if (handled === "error") return;'), "失败后必须停止后续批次");
 });
 
 test("hasSkippedAncestor walks the whole ancestor chain", () => {
@@ -291,6 +387,8 @@ test("content.js carries verbatim copies of the pure helpers from content.mjs", 
     "hasSkippedAncestor",
     "splitIntoBatches",
     "splitTextIntoChunks",
+    "buildWorkItems",
+    "applyChunkItem",
   ]) {
     assert.ok(js.includes(`function ${name}`), `content.js 缺少 ${name}`);
     const normalize = (text) => text.replace(/\s+/g, " ").trim();

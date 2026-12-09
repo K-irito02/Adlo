@@ -210,8 +210,9 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
     activeWorkspaceId,
   );
 
-  // 检索目标工作区：显式选择（检索设置可切换）优先；缺省/陈旧时跟随文件面板高亮
-  // （事项 3：默认绑定"高亮竖线 + 常驻灰色背景"的工作区，且与高亮相互独立）。
+  // 检索目标工作区：显式选择（检索设置可切换）优先；缺省/陈旧时取面板的
+  // `activeWorkspaceId`。标题高亮可被点空白关闭，而检索目标仍取该值（清除后回退到
+  // 后端当前激活工作区），两者相互独立（事项 3：默认绑定"高亮竖线 + 常驻灰色背景"的工作区）。
   const effectiveSearchWorkspaceId =
     searchTargetWorkspaceId && visibleWorkspaces.some((w) => w.id === searchTargetWorkspaceId)
       ? searchTargetWorkspaceId
@@ -431,7 +432,7 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
     [recentWorkspaces, appInfo?.currentWorkspace?.path, onOpenFile, onOpenFileForWorkspace],
   );
 
-  // 检索范围展示名：统一取"检索目标工作区"（设置可切换，缺省跟随高亮；无则回退后端）。
+  // 检索范围展示名：统一取"检索目标工作区"（设置可切换，缺省跟随选中工作区；无则回退后端）。
   const searchScopeWorkspaceName =
     (effectiveSearchWorkspaceId
       ? visibleWorkspaces.find((w) => w.id === effectiveSearchWorkspaceId)?.name
@@ -616,8 +617,9 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
     }
   }, [navigatorMode]);
 
-  // 进入检索模式的绑定（事项 3 双模式）：跟随模式每次进入都绑定当前高亮（实时跟随，
-  // 修"切换到 B 后仍固定绑定旧目标"）；固定模式绑定持久化的 pinned（陈旧则回退高亮）。
+  // 进入检索模式的绑定（事项 3 双模式）：跟随模式每次进入都绑定当前选中工作区
+  // （实时跟随，修"切换到 B 后仍固定绑定旧目标"）；固定模式绑定持久化的 pinned
+  // （陈旧则回退选中工作区）。
   useEffect(() => {
     if (navigatorMode !== 'search') {
       return;

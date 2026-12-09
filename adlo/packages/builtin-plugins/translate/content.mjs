@@ -137,3 +137,50 @@ export function splitTextIntoChunks(text, maxChars) {
   }
   return chunks;
 }
+
+/** 单个文本节点的切片上限（字符数）：远低于宿主 8000 字符的单段上限。 */
+export const MAX_CHUNK_CHARS = 400;
+
+/** 已翻译标记属性（与 `content.js` 的 `MARK` 同值）。 */
+const MARK = "data-adl-translated";
+
+/**
+ * 把待翻译文本节点展开成工作项：短节点整条翻译；长节点按 `MAX_CHUNK_CHARS`
+ * 切片，切片按顺序送回同一个节点（流式回填）。
+ *
+ * `states` 只记录被切片的节点：`original` 在收集时快照，后续切片应用时用
+ * `translated + original.slice(consumed)` 拼回「已译部分 + 未处理原文」。
+ */
+export function buildWorkItems(nodes) {
+  const items = [];
+  const states = new Map();
+  for (const node of nodes) {
+    const text = node.textContent ?? "";
+    // 纯空白节点没有翻译价值；端侧 API 对空串的容错不可依赖，直接跳过。
+    if (!text.trim()) continue;
+    if (text.length <= MAX_CHUNK_CHARS) {
+      items.push({ node, text, kind: "whole" });
+      continue;
+    }
+    states.set(node, { original: text, consumed: 0, translated: "" });
+    for (const chunk of splitTextIntoChunks(text, MAX_CHUNK_CHARS)) {
+      items.push({ node, text: chunk, kind: "chunk" });
+    }
+  }
+  return { items, states };
+}
+
+/** 把一个切片的译文写回节点：已译部分 + 尚未处理的原文。 */
+export function applyChunkItem(item, out, states) {
+  const state = states.get(item.node);
+  if (!state) return;
+  // 纯空白切片的译文为空：保留原文，避免把原文吞掉。
+  state.translated += typeof out === "string" && out.trim() ? out : item.text;
+  state.consumed += item.text.length;
+  if (item.node.__adlOriginal === undefined) {
+    item.node.__adlOriginal = state.original;
+  }
+  // 已翻译部分 + 尚未处理的原文：边翻边替换，页面不会先空后长。
+  item.node.textContent = state.translated + state.original.slice(state.consumed);
+  item.node.parentElement?.setAttribute(MARK, "1");
+}

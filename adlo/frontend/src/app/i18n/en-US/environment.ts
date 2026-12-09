@@ -150,7 +150,7 @@ export const environmentEn = {
   firstRunTranslateModelLaterPoint2:
     'You can download it later from the Translate plugin in the right-side panel.',
   firstRunTranslateModelCompatHint:
-    'This device lacks the AVX2 instruction set: translation still works, but runs in a compatibility mode that is noticeably slower.',
+    'SIMD acceleration is unavailable on this device (for example, the CPU lacks AVX2): translation still works, but runs in a compatibility mode that is noticeably slower.',
   firstRunSystemNote: 'System install',
   firstRunHostedNote: 'Host-managed',
   firstRunBashBundled: 'Included with Git',

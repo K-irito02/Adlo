@@ -6,11 +6,11 @@ import { resolveNavigatorHighlightWorkspaceId } from './navigatorHighlight';
 describe('导航树工作区标题高亮解析', () => {
   it('显式选中：高亮该工作区（陈旧 id 已由面板上游回退）', () => {
     expect(resolveNavigatorHighlightWorkspaceId('ws-1', 'ws-1')).toBe('ws-1');
-    // 陈旧 id：上游已把 resolvedActiveWorkspaceId 派生回退为可见工作区。
+    // 陈旧 id：上游已把 activeWorkspaceId 派生回退为可见工作区。
     expect(resolveNavigatorHighlightWorkspaceId('ws-stale', 'ws-2')).toBe('ws-2');
   });
 
-  it('从未写过选中记录（null）：回退后端当前激活工作区', () => {
+  it('登记表水合值（null）：从未写过或上次清除后重启，回退后端当前激活工作区', () => {
     expect(resolveNavigatorHighlightWorkspaceId(null, 'ws-2')).toBe('ws-2');
   });
 

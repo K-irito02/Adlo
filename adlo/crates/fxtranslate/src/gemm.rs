@@ -60,7 +60,8 @@ mod imp {
     }
 
     /// Cores the intra-op GEMM pool will use (feature `gemm-threads` +
-    /// `FXT_GEMM_THREADS`): `1` = inert (sequential), `0` = no SIMD kernel.
+    /// `FXT_GEMM_THREADS`): `1` = inert (sequential), `0` = kernel unavailable
+    /// (not compiled in, or the current CPU cannot execute it).
     pub fn gemm_threads() -> usize {
         if !cpu_supports_kernel() {
             return 0;
@@ -80,11 +81,12 @@ mod imp {
         unsafe { gemmology_prepared_bytes() }
     }
 
-    /// The xsimd arch the SIMD kernel was compiled for ("i8mm+neon64", "avx2", …),
-    /// read from the compiled shim itself. Reports the *build* kernel; runtime
-    /// usability is [`cpu_supports_kernel`]. Lets callers and CI prove which kernel
-    /// was compiled rather than trusting it didn't silently fall back to scalar —
-    /// the scalar stub below reports "scalar" instead.
+    /// The xsimd arch the SIMD kernel was compiled for ("i8mm+neon64", "avx2", …).
+    /// Reported from the compiled shim when the CPU can run it, otherwise from the
+    /// build target. Reports the *build* kernel; runtime usability is
+    /// [`cpu_supports_kernel`]. Lets callers and CI prove which kernel was compiled
+    /// rather than trusting it didn't silently fall back to scalar — the scalar
+    /// stub below reports "scalar" instead.
     pub fn backend() -> &'static str {
         if !cpu_supports_kernel() {
             // 报告编译进二进制的内核名，但**不执行 shim**（旧 CPU 上执行它不安全）。

@@ -717,7 +717,7 @@ export function FirstRunProvisioningWizard({
     error: string | null;
     /** 失败是否来自「删除模型」：决定渲染哪条错误文案（非删除统一按下载失败）。 */
     errorAction: 'remove' | null;
-    /** 宿主实际使用的 GEMM 内核；`"scalar"` 表示 CPU 不支持 AVX2，需提示兼容模式。 */
+    /** 宿主实际使用的 GEMM 内核；`"scalar"` 表示没有可用的 SIMD 内核（构建未含或 CPU 缺少所需指令集），需提示兼容模式。 */
     simdBackend: string | null;
   }>({
     installed: false,
