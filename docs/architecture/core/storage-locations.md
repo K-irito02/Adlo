@@ -13,7 +13,7 @@
 
 | 内容 | 路径 |
 | --- | --- |
-| 实例登记（端口 / serverUrl / pid） | `<worktree>/adlo/.adl-instance/dev-instance.json` |
+| 实例登记（mode / port / serverUrl / launcherPid） | `<worktree>/adlo/.adl-instance/dev-instance.json` |
 | locator 指针（使用实例隔离时） | `<worktree>/adlo/.adl-instance/storage-locator.json`（经 `ADL_STORAGE_LOCATOR_PATH` 注入；不存在时按默认根解析） |
 | adl-server（预览 / `serve:server`）数据根 | `<worktree>/adlo/.adl-instance/ad-server-data/`（`data.db`、`tree-cache.db`、`harnesses/`、`clipboard/`、`env-hosted/`） |
 | 桌面壳数据根 | `%APPDATA%\<identifier>\`（`data.db`、`downloads.db`、`site-meta-cache.db`、`tree-cache.db`、`config/`、`webview/`、`adl-backgrounds/`）——站点元数据库与着陆页背景素材在这里；`webview/` 只存子 WebView 的 profile |

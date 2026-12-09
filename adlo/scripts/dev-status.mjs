@@ -4,7 +4,7 @@
  * 用途：排查「这个窗口连的是哪个工作树的前端、有没有真的连上 ad-server、是不是孤儿进程」。
  * - 实例令牌与 `[adl-run]` 启动行里的 `token=` 前缀一致；`/__adl_dev_instance__` 是启动器自证探针。
  * - 启动器会把本次运行写进 `<worktree>/adlo/.adl-instance/dev-instance.json`
- *   （port / serverUrl / launcherPid），dev:status 据此区分「本工作树启动器管理的实例」与孤儿。
+ *   （字段见各启动器的 `writeInstanceMarker` 调用），dev:status 据此区分「本工作树启动器管理的实例」与孤儿。
  *
  * 用法：`pnpm run dev:status`
  */
@@ -14,7 +14,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { DEV_PORT_BASE, preferredCdpPort } from "./dev-port.mjs";
 import { scanCdpPorts } from "./cdp-owner.mjs";
-import { INSTANCE_STATE_DIRNAME, resolveInstance } from "./instance-id.mjs";
+import { resolveInstance } from "./instance-id.mjs";
+import { instanceMarkerPath, readInstanceMarkerState, describeDevServer } from "./dev-instance.mjs";
 
 const HOST = "127.0.0.1";
 const PORTS = Array.from({ length: 10 }, (_, index) => DEV_PORT_BASE + index);
@@ -22,16 +23,7 @@ const TOKEN_PATH = "/__adl_dev_instance__";
 
 function markerPathFor(repoRoot) {
   const instance = resolveInstance({ repoRoot });
-  const dir = instance.stateDir ?? path.join(repoRoot, INSTANCE_STATE_DIRNAME);
-  return path.join(dir, "dev-instance.json");
-}
-
-function readMarker(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
+  return instanceMarkerPath(repoRoot, instance.stateDir);
 }
 
 function isOpen(port) {
@@ -84,7 +76,8 @@ function pidFor(port) {
 }
 
 const markerFile = markerPathFor(process.cwd());
-const marker = readMarker(markerFile);
+const markerState = readInstanceMarkerState(markerFile);
+const marker = markerState.marker;
 const worktreeRoot = fs.existsSync(path.join(process.cwd(), "adlo", "package.json"))
   ? process.cwd()
   : path.dirname(process.cwd());
@@ -98,21 +91,26 @@ for (const port of PORTS) {
     continue;
   }
   const token = await readToken(port);
-  const owns = marker !== null && Number(marker.port) === port;
-  const serverUrl = owns ? (marker.serverUrl ?? null) : null;
+  const described = describeDevServer(marker, port);
+  const serverUrl = described.owns ? (marker.serverUrl ?? null) : null;
   rows.push({
     port,
     token: token ? `${token.slice(0, 8)}…` : "(no token)",
     pid: pidFor(port),
-    server: owns ? (serverUrl ?? "(mock fallback)") : "(unknown)",
+    server: described.server,
     health: serverUrl ? await probeHealth(serverUrl) : "n/a",
-    managed: owns,
+    managed: described.owns,
+    warnMockFallback: described.warnMockFallback,
   });
+}
+
+if (markerState.status === "corrupt") {
+  console.warn(`[dev:status] 警告：标记文件存在但无法解析（可能写到一半或损坏）：${markerFile}`);
 }
 
 if (rows.length === 0) {
   console.log(`[dev:status] no dev frontend listening on ${HOST}:${PORTS[0]}..${PORTS.at(-1)}`);
-  if (marker) {
+  if (marker && markerState.status !== "corrupt") {
     console.warn(
       `[dev:status] 警告：存在上一位启动器留下的标记（port=${marker.port}），但该端口已无监听——进程可能被外部杀掉，标记可删：${markerFile}`,
     );
@@ -134,10 +132,12 @@ if (rows.length === 0) {
         `[dev:status] 警告：端口 ${row.port} 不是本工作树启动器登记的实例（可能是孤儿或别的工作树），` +
           "前端可能没有注入 VITE_ADL_SERVER_URL；重启前先结束该进程（按 pid 精确定位，勿按进程名误杀）。",
       );
-    } else if (row.server === "(mock fallback)") {
-      console.warn(
-        `[dev:status] 警告：端口 ${row.port} 运行在 preview/mock 回退（无 ad-server），app 域调用会失败。`,
-      );
+    } else if (row.warnMockFallback) {
+      const message =
+        marker?.mode === "both"
+          ? `端口 ${row.port} 的浏览器标签页走 preview/mock 回退（桌面窗口仍用内嵌 ad-server），浏览器页的 app 域调用会失败。`
+          : `端口 ${row.port} 运行在 preview/mock 回退（无 ad-server），app 域调用会失败。`;
+      console.warn(`[dev:status] 警告：${message}`);
     }
   }
 }

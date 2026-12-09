@@ -147,7 +147,7 @@ agent_created: true
 
 ### 2.6 测试协议（分级执行）
 
-- **定位范围：** `git diff --name-only` → Rust 按 crate（`cargo test -p <crate>`）、前端按 `__tests__/` 相关文件（`vitest run <file>`）；保持 clippy / tsc 通过（`cargo check` 不单跑，clippy 已覆盖编译）。
+- **定位范围：** `git diff --name-only` → Rust 按 crate（`cargo test -p <crate>`）、前端按 `__tests__/` 相关文件（`pnpm --dir frontend run test:one -- <file…>`）；保持 clippy / tsc 通过（`cargo check` 不单跑，clippy 已覆盖编译）。
 - **默认只跑受影响部分：** 修复后、每轮审查后、收尾均同。全量（`cargo test --workspace` / 前端全量 `test`）仅在变更面广或分级已通过需兜底时、经用户同意后跑；前后端两组放在同一条消息里并行跑。
 - **先单后全：** 迭代期先跑受影响单文件；全量门禁只在落盘与收尾前各跑一次。
 - **已提交后只改文档：** 在 `adlo/` 下运行 `pnpm --dir frontend run check:changed --base merge-base --skip-tests`（只跑静态项）；需要含测试时去掉 `--skip-tests`。不带 `--base` 会把整条分支的用例再跑一遍。

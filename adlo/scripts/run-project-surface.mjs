@@ -7,6 +7,13 @@ import { fileURLToPath } from "node:url";
 import { debugLogModeForVite, parseLogFlags } from "../frontend/dev/logFlags.mjs";
 import { preferredCdpPort, resolveDevPort, stripServerArgs } from "./dev-port.mjs";
 import { isInstanceLocatorPath, resolveInstance } from "./instance-id.mjs";
+import {
+  clearInstanceMarker,
+  instanceMarkerPath,
+  readInstanceMarker,
+  shouldClearMarker,
+  writeInstanceMarker,
+} from "./dev-instance.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,7 +62,10 @@ const appDevExePath = path.join(normalizePath(repoRoot), "target", "debug", appI
 // Per-worktree app identity: isolated app_data_dir + WebView2 user-data folder in
 // worktrees, plain identifier (and real locator) in the main worktree.
 const instance = resolveInstance({ repoRoot });
+const instanceMarker = instanceMarkerPath(repoRoot, instance.stateDir);
 const children = [];
+let markerOwned = false;
+let markerOwner = null;
 
 if (isMain) {
   main().catch((error) => {
@@ -136,6 +146,27 @@ async function main() {
 
   await waitForOwnDevServer(devUrl, devToken, vite, 30_000);
   console.log(`[adl-run] frontend ready at ${devUrl}`);
+  try {
+    markerOwner = {
+      mode,
+      port,
+      // tauri/both 的 ad-server 由应用内嵌，端口不可在启动器侧预知；浏览器模式无后端。
+      serverUrl: null,
+      launcherPid: process.pid,
+    };
+    writeInstanceMarker(instanceMarker, markerOwner);
+    markerOwned = true;
+  } catch (error) {
+    // 标记只是诊断线索：写失败不应阻止 dev 启动。
+    console.warn(
+      `[adl-run] failed to write dev-instance marker: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  vite.once("exit", (code, signal) => {
+    if (!isShuttingDown) {
+      void shutdown(code ?? (signal ? 1 : 0));
+    }
+  });
 
   if (mode === "browser") {
     console.log("[adl-run] browser mode keeps only the Vite dev server running.");
@@ -369,6 +400,10 @@ async function shutdown(exitCode) {
   }
   isShuttingDown = true;
 
+  const currentMarker = readInstanceMarker(instanceMarker);
+  if (markerOwned && shouldClearMarker(markerOwner, currentMarker)) {
+    clearInstanceMarker(instanceMarker);
+  }
   const activeChildren = children.filter((child) => child && !child.killed);
   await Promise.all(activeChildren.map((child) => terminateChild(child.pid)));
   process.exit(exitCode);

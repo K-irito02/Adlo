@@ -18,8 +18,9 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { findLockedDevExecutables } from "./dev-instance.mjs";
 import {
+  activeClaimMessages,
   depsState,
-  formatAge,
+  formatForeignSession,
   listWorktrees,
   readActiveSessions,
   summarizeSessions,
@@ -53,10 +54,7 @@ const allowShared = process.argv.includes("--allow-shared");
 const selfSession = process.env.OPENCODE_SESSION_ID ?? "";
 const foreign = active.filter(({ record }) => !selfSession || record.owner !== selfSession);
 const registry = active[0]?.name ?? "missing";
-const others = foreign.map(
-  ({ record, name, ageMs, stale }) =>
-    `${record.session ?? name} (active${stale ? `, ${formatAge(ageMs)} stale` : ""})`,
-);
+const others = foreign.map(formatForeignSession);
 const deps = depsState(toplevel);
 
 const locked = findLockedDevExecutables(repoRoot);
@@ -81,10 +79,11 @@ const lines = [
 
 console.log(lines.join("\n"));
 
-if (foreign.length > 0 && !allowShared) {
-  console.error(
-    "[worktree:env] another active session claims this worktree; stop or pass --allow-shared after user approval.",
-  );
+const claimMessages = activeClaimMessages(foreign, { allowShared });
+for (const message of claimMessages) {
+  console.error(message);
+}
+if (claimMessages.length > 0) {
   process.exitCode = 2;
 }
 

@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+test("worktree:env prints the shared active-claim messages", () => {
+  const source = readFileSync(new URL("./worktree-env.mjs", import.meta.url), "utf8");
+  assert.match(source, /activeClaimMessages\(foreign, \{ allowShared \}\)/);
+  assert.match(source, /for \(const message of claimMessages\)/);
+  assert.match(source, /process\.exitCode = 2/);
+});

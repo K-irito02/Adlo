@@ -24,8 +24,14 @@
  *     --selector '.adl-toast__message--shimmer' --props color,animation-name
  *   node scripts/ui-probe.mjs --url <url> --reduced-motion \
  *     --selector '.adl-toast__message--shimmer' --props animation-name,color
+ *   # 附着已运行的 WebView2/Chromium（不再新开 Edge）；url 可选，用作 target 过滤
+ *   node scripts/ui-probe.mjs --attach 9334 --url http://127.0.0.1:5174/ \
+ *     --selector '.adl-empty-hint' --props text-align
+ *   # 长脚本从文件读；任意 JS 结果走 --eval-json（无需再塞 CSS 自定义属性）
+ *   node scripts/ui-probe.mjs --url <url> --eval-file inject.js \
+ *     --eval-json "({ height: document.body.scrollHeight })"
  *
- * 输出：JSON（每个 selector 的计算样式；缺失的 selector 标记 missing）。
+ * 输出：JSON（每个 selector 的计算样式；缺失的 selector 标记 missing；--eval-json 结果在 json 字段，无法序列化时输出 null）。
  */
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -44,7 +50,10 @@ export function parseArgs(argv) {
     hover: "",
     clicks: [],
     prelude: "",
+    preludeFile: "",
     afterLoad: "",
+    afterLoadFile: "",
+    jsonExpression: "",
     evalWhen: "",
     focus: "",
     viewport: "",
@@ -53,6 +62,7 @@ export function parseArgs(argv) {
     settle: 300,
     timeout: 60000,
     port: 9333,
+    attachPort: null,
     headless: true,
   };
   for (let index = 0; index < argv.length; index += 1) {
@@ -88,8 +98,17 @@ export function parseArgs(argv) {
       case "--eval":
         options.prelude = next();
         break;
+      case "--eval-file":
+        options.preludeFile = next();
+        break;
+      case "--eval-json":
+        options.jsonExpression = next();
+        break;
       case "--eval-after-load":
         options.afterLoad = next();
+        break;
+      case "--eval-after-load-file":
+        options.afterLoadFile = next();
         break;
       case "--eval-when":
         options.evalWhen = next();
@@ -105,6 +124,9 @@ export function parseArgs(argv) {
         break;
       case "--port":
         options.port = Number.parseInt(next(), 10);
+        break;
+      case "--attach":
+        options.attachPort = Number.parseInt(next(), 10);
         break;
       case "--headed":
         options.headless = false;
@@ -122,8 +144,21 @@ export function parseArgs(argv) {
         throw new Error(`unknown argument: ${arg}`);
     }
   }
-  if (!options.url) throw new Error("--url is required");
-  if (options.selectors.length === 0) throw new Error("at least one --selector is required");
+  if (!options.url && options.attachPort === null) {
+    throw new Error("--url is required unless --attach is used");
+  }
+  if (options.selectors.length === 0 && !options.jsonExpression) {
+    throw new Error("at least one --selector (or --eval-json) is required");
+  }
+  if (options.attachPort !== null) {
+    if (
+      !Number.isInteger(options.attachPort) ||
+      options.attachPort < 1 ||
+      options.attachPort > 65535
+    ) {
+      throw new Error("--attach must be a TCP port between 1 and 65535");
+    }
+  }
   if (options.theme && !["light", "dark"].includes(options.theme)) {
     throw new Error("--theme must be light or dark");
   }
@@ -193,6 +228,49 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** 组装输出；请求了 --eval-json 时固定保留 `json` 键（undefined 记为 null）。 */
+export function buildProbeResult({
+  url,
+  theme,
+  reducedMotion,
+  viewport,
+  results,
+  jsonRequested = false,
+  json,
+}) {
+  return {
+    url,
+    theme: theme || null,
+    reducedMotion,
+    viewport,
+    results,
+    ...(jsonRequested ? { json: json ?? null } : {}),
+  };
+}
+
+/** attach 模式恢复真实窗口主题的表达式；抽成纯构造器便于单测。 */
+export function buildThemeRestoreExpression(originalTheme) {
+  return `(() => {
+    const root = document.documentElement;
+    const theme = ${JSON.stringify(originalTheme.theme)};
+    if (theme === null) root.removeAttribute("data-theme");
+    else root.setAttribute("data-theme", theme);
+    root.style.colorScheme = ${JSON.stringify(originalTheme.colorScheme)};
+    root.classList.toggle("dark", ${Boolean(originalTheme.dark)});
+    return true;
+  })()`;
+}
+
+/** 从 `Runtime.evaluate` 的 exceptionDetails 中提取可读错误（`text` 常见只有 "Uncaught"）。 */
+export function formatEvaluationError(exceptionDetails) {
+  const exception = exceptionDetails?.exception;
+  const description = exception?.description ?? exception?.value;
+  if (typeof description === "string" && description.trim()) {
+    return description.trim();
+  }
+  return String(exceptionDetails?.text ?? "evaluation failed").trim() || "evaluation failed";
+}
+
 /** Windows 上 Edge 会派生渲染进程；只 kill 父进程会留下占用 profile 的孤儿。 */
 function killBrowser(child) {
   if (!child.pid) return;
@@ -222,19 +300,64 @@ async function fetchJson(url) {
   return response.json();
 }
 
-async function waitForPageTarget(port, timeout) {
+/**
+ * 从 `/json/list` 的 target 里挑主页面。
+ *
+ * `preferredUrl` 只按 origin+path 边界匹配（去尾斜杠 / hash），避免
+ * `:5174` 前缀误中 `:51745`。返回 `matched` 让 attach 模式能拒绝静默回退。
+ */
+export function selectPageTarget(pages, preferredUrl = "") {
+  const candidates = pages.filter(
+    (target) => target.type === "page" && target.webSocketDebuggerUrl,
+  );
+  const normalize = (url) => {
+    try {
+      const parsed = new URL(url);
+      parsed.hash = "";
+      return parsed.href.replace(/\/$/, "");
+    } catch {
+      return String(url).replace(/\/$/, "");
+    }
+  };
+  const match = (page) => {
+    const pageUrl = normalize(page.url);
+    const wanted = normalize(preferredUrl);
+    return (
+      pageUrl === wanted || pageUrl.startsWith(`${wanted}/`) || pageUrl.startsWith(`${wanted}?`)
+    );
+  };
+  const preferred = preferredUrl ? candidates.find(match) : null;
+  if (preferred) {
+    return { page: preferred, matched: true };
+  }
+  const fallback = candidates.find((page) => !page.url.startsWith("devtools://")) ?? candidates[0];
+  return { page: fallback ?? null, matched: false };
+}
+
+async function waitForPageTarget(port, timeout, preferredUrl = "", requireMatch = false) {
   const deadline = Date.now() + timeout;
+  let available = [];
   while (Date.now() < deadline) {
     try {
       const targets = await fetchJson(`http://127.0.0.1:${port}/json/list`);
-      const page = targets.find((target) => target.type === "page" && target.webSocketDebuggerUrl);
-      if (page) return page;
+      const { page, matched } = selectPageTarget(targets, preferredUrl);
+      available = targets
+        .filter((target) => target.type === "page" && target.webSocketDebuggerUrl)
+        .map((target) => target.url);
+      if (page && (!requireMatch || matched)) {
+        return page;
+      }
     } catch {
       // browser 尚未监听
     }
     await delay(300);
   }
-  throw new Error(`CDP target not ready on port ${port} within ${timeout}ms`);
+  const availableText =
+    available.length > 0 ? `\navailable targets:\n- ${available.join("\n- ")}` : "";
+  throw new Error(
+    `CDP target not ready on port ${port} within ${timeout}ms` +
+      (preferredUrl ? `\nno page matched --url ${preferredUrl}${availableText}` : ""),
+  );
 }
 
 function connectCdp(wsUrl) {
@@ -275,7 +398,7 @@ async function evaluate(client, expression) {
     awaitPromise: true,
   });
   if (result.exceptionDetails) {
-    throw new Error(result.exceptionDetails.text ?? "evaluation failed");
+    throw new Error(formatEvaluationError(result.exceptionDetails));
   }
   return result.result.value;
 }
@@ -325,35 +448,68 @@ async function hoverElement(client, selector) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  const browser = resolveBrowserPath();
-  if (!browser) {
+  const attach = options.attachPort !== null;
+  const browser = attach ? null : resolveBrowserPath();
+  if (!attach && !browser) {
     console.error(
       "[ui-probe] no Edge/Chrome found. Set ADL_PROBE_BROWSER to the browser executable path.",
     );
     process.exit(2);
   }
+  const prelude =
+    options.preludeFile !== ""
+      ? fs.readFileSync(path.resolve(options.preludeFile), "utf8")
+      : options.prelude;
+  const afterLoad =
+    options.afterLoadFile !== ""
+      ? fs.readFileSync(path.resolve(options.afterLoadFile), "utf8")
+      : options.afterLoad;
 
-  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "adl-ui-probe-"));
-  const child = spawn(
-    browser,
-    [
-      `--remote-debugging-port=${options.port}`,
-      `--user-data-dir=${profileDir}`,
-      ...(options.headless ? ["--headless=new"] : []),
-      "--disable-gpu",
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--window-size=1440,900",
-      options.url,
-    ],
-    { stdio: ["ignore", "ignore", "pipe"] },
-  );
+  let profileDir = null;
+  let child = null;
+  if (!attach) {
+    profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "adl-ui-probe-"));
+    child = spawn(
+      browser,
+      [
+        `--remote-debugging-port=${options.port}`,
+        `--user-data-dir=${profileDir}`,
+        ...(options.headless ? ["--headless=new"] : []),
+        "--disable-gpu",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--window-size=1440,900",
+        options.url,
+      ],
+      { stdio: ["ignore", "ignore", "pipe"] },
+    );
+  }
 
   let client;
+  let originalTheme = null;
   try {
-    const page = await waitForPageTarget(options.port, Math.min(options.timeout, 15000));
+    const page = await waitForPageTarget(
+      attach ? options.attachPort : options.port,
+      Math.min(options.timeout, 15000),
+      options.url,
+      attach && Boolean(options.url),
+    );
+    const probedUrl = page.url;
     client = await connectCdp(page.webSocketDebuggerUrl);
     await client.send("Runtime.enable");
+    if (attach && options.theme) {
+      originalTheme = await evaluate(
+        client,
+        `(() => {
+          const root = document.documentElement;
+          return {
+            theme: root.getAttribute("data-theme"),
+            colorScheme: root.style.colorScheme,
+            dark: root.classList.contains("dark"),
+          };
+        })()`,
+      );
+    }
 
     if (options.viewport) {
       const [width, height] = options.viewport.split("x").map(Number);
@@ -374,8 +530,8 @@ async function main() {
     }
 
     // 进入目标面板：先执行导航前前置脚本，再依次点击；每一步都等目标元素出现。
-    if (options.prelude) {
-      await evaluate(client, options.prelude);
+    if (prelude) {
+      await evaluate(client, prelude);
     }
     for (const selector of options.clicks) {
       const target = buildClickExpressions(selector);
@@ -388,14 +544,14 @@ async function main() {
     if (options.evalWhen) {
       await waitForSelector(client, options.evalWhen, options.timeout);
     }
-    if (options.afterLoad) {
+    if (afterLoad) {
       await waitForExpression(
         client,
         "document.readyState === 'complete'",
         options.timeout,
         "page load",
       );
-      await evaluate(client, options.afterLoad);
+      await evaluate(client, afterLoad);
     }
 
     // 主题与动效偏好：在页面就绪后设置，供亮/暗与 reduced-motion 的样式取证复用。
@@ -437,24 +593,49 @@ async function main() {
       buildProbeExpression(options.selectors, options.props, options.pseudo),
     );
     const viewport = await evaluate(client, "({ width: innerWidth, height: innerHeight })");
+    const json = options.jsonExpression
+      ? await evaluate(client, options.jsonExpression)
+      : undefined;
     console.log(
       JSON.stringify(
-        {
-          url: options.url,
-          theme: options.theme || null,
+        buildProbeResult({
+          url: probedUrl,
+          theme: options.theme,
           reducedMotion: options.reducedMotion,
           viewport,
           results: result,
-        },
+          jsonRequested: Boolean(options.jsonExpression),
+          json,
+        }),
         null,
         2,
       ),
     );
   } finally {
+    if (attach && client) {
+      // attach 改的是真实窗口：主题/仿真必须在断开前恢复（spawn 模式窗口会整体销毁）。
+      try {
+        if (options.viewport) {
+          await client.send("Emulation.clearDeviceMetricsOverride");
+        }
+        if (options.reducedMotion) {
+          await client.send("Emulation.setEmulatedMedia", { media: "", features: [] });
+        }
+        if (originalTheme) {
+          await evaluate(client, buildThemeRestoreExpression(originalTheme));
+        }
+      } catch {
+        // 恢复是 best-effort：不要覆盖已打印的结果或原始异常。
+      }
+    }
     client?.close();
-    killBrowser(child);
-    await delay(300);
-    await removeProfile(profileDir);
+    if (child) {
+      killBrowser(child);
+      await delay(300);
+    }
+    if (profileDir) {
+      await removeProfile(profileDir);
+    }
   }
 }
 

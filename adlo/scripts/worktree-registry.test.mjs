@@ -5,10 +5,13 @@ import path from "node:path";
 import test from "node:test";
 
 import {
+  activeClaimMessages,
   depsState,
   formatAge,
+  formatForeignSession,
   parseWorktreePorcelain,
   readActiveSessions,
+  staleTakeoverHint,
   summarizeSessions,
 } from "./worktree-registry.mjs";
 
@@ -56,6 +59,55 @@ test("formatAge switches from hours to days", () => {
   assert.equal(formatAge(30 * 60 * 1000), "just now");
   assert.equal(formatAge(5 * 60 * 60 * 1000), "5h");
   assert.equal(formatAge(3 * 24 * 60 * 60 * 1000), "3d");
+});
+
+test("formatForeignSession always shows the active age", () => {
+  assert.equal(
+    formatForeignSession({
+      record: { session: "previous" },
+      name: "previous",
+      ageMs: 22.9 * 60 * 60 * 1000,
+      stale: false,
+    }),
+    "previous (active, 22h)",
+  );
+  assert.equal(
+    formatForeignSession({
+      record: { session: "previous" },
+      name: "previous",
+      ageMs: 2 * 24 * 60 * 60 * 1000,
+      stale: true,
+    }),
+    "previous (active, 2d stale)",
+  );
+});
+
+test("staleTakeoverHint only suggests a reap at the 12h boundary", () => {
+  assert.equal(staleTakeoverHint([]), null);
+  assert.equal(staleTakeoverHint([{ ageMs: 12 * 60 * 60 * 1000 - 1 }]), null);
+  assert.equal(
+    staleTakeoverHint([{ ageMs: 12 * 60 * 60 * 1000 }]),
+    "pnpm --dir adlo run worktree:sessions -- --reap --older-than 12h",
+  );
+  assert.equal(
+    staleTakeoverHint([{ ageMs: 22.9 * 60 * 60 * 1000 }]),
+    "pnpm --dir adlo run worktree:sessions -- --reap --older-than 22h",
+  );
+});
+
+test("activeClaimMessages gates the hint on blocked, non-shared claims", () => {
+  assert.deepEqual(activeClaimMessages([]), []);
+  assert.deepEqual(
+    activeClaimMessages([{ ageMs: 12 * 60 * 60 * 1000 }], { allowShared: true }),
+    [],
+  );
+  assert.deepEqual(activeClaimMessages([{ ageMs: 1 * 60 * 60 * 1000 }]), [
+    "[worktree:env] another active session claims this worktree; stop or pass --allow-shared after user approval.",
+  ]);
+  assert.deepEqual(activeClaimMessages([{ ageMs: 12 * 60 * 60 * 1000 }]), [
+    "[worktree:env] another active session claims this worktree; stop or pass --allow-shared after user approval.",
+    "[worktree:env] hint: if that session is stale, ask the user, then run: pnpm --dir adlo run worktree:sessions -- --reap --older-than 12h",
+  ]);
 });
 
 test("readActiveSessions only returns active entries claiming this worktree", () => {

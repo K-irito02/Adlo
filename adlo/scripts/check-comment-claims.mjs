@@ -102,6 +102,14 @@ function resolveBase(explicit, repoRoot) {
   return "HEAD";
 }
 
+function readFileBestEffort(repoRoot, file) {
+  try {
+    return readFileSync(path.join(repoRoot, file), "utf8");
+  } catch {
+    return null;
+  }
+}
+
 function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
@@ -126,16 +134,15 @@ function main() {
     ) {
       continue;
     }
-    hits.push(...parseDiffClaims(chunk.text, chunk.file));
+    hits.push(...parseDiffClaims(chunk.text, chunk.file, readFileBestEffort(repoRoot, chunk.file)));
   }
   for (const file of untracked) {
     if (file.endsWith(".md") || isThirdPartySkillPath(file) || isVendoredCratePath(file)) {
       continue;
     }
-    try {
-      hits.push(...scanFileClaims(readFileSync(path.join(repoRoot, file), "utf8"), file));
-    } catch {
-      // 二进制 / 不可读文件：跳过
+    const content = readFileBestEffort(repoRoot, file);
+    if (content !== null) {
+      hits.push(...scanFileClaims(content, file));
     }
   }
 

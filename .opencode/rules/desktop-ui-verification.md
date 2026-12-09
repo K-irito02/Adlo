@@ -10,6 +10,10 @@ alwaysApply: false
 
 修改桌面端 UI 后，必须重新运行应用以验证效果。**主观 UI/UX 验收由用户完成；CSS 选择器、层叠关系、主题 token 或布局变更还必须做机械计算样式验证**：用 `node adlo/scripts/ui-probe.mjs --url <预览地址> --selector <css> --props <属性>` 读取亮暗两套计算值（`--theme light|dark`），涉及动效时加 `--reduced-motion`；或使用环境内置 browser 工具的 `getComputedStyle`；不能只靠截图/肉眼。
 
+需要读**真实已运行的 WebView2**（有用户数据、无法用新 Edge 复现）时，先按下方 CDP 端口启动，再 `--attach <端口>`（可用 `--url` 过滤 target）；长注入脚本用 `--eval-file` / `--eval-after-load-file`，任意 JS 结果用 `--eval-json`，不必再写临时 CDP 脚本或把 JSON 塞进 CSS 自定义属性。
+
+任意表达式 / 真实悬停 / 拖拽已有 `node adlo/scripts/cdp-eval.mjs --port <cdp端口> --file <js>`（或 `--expr`、`--hover`、`--drag-from/--drag-to`）可用；读计算样式、主题、点击链路再优先 `ui-probe --attach`。
+
 ## 适用范围
 
 | 路径                    | 说明       |
@@ -41,6 +45,9 @@ node adlo/scripts/ui-probe.mjs --url http://127.0.0.1:5174 --eval-when "#app > *
 把 `is-suspended` 换成目标状态类即可；报告里记录端口与命令，结束后终止预览服务。亮暗两套与 reduced-motion 各跑一次。
 
 **注入节点要被 `--hover` / `--focus` 命中**：给注入容器加 `position:fixed; right/bottom; z-index:99999`。默认静态定位会被应用外壳盖住，`Input.dispatchMouseEvent` 落在外壳上，`:hover` 永不生效（2026-11-26 实测：音量胶囊停在 32×32，抬高 z-index 后才读到 44×170）。
+
+**布局探针不要放到视口外**：`content-visibility: auto`（例如 `.adl-multitree-scroll`）会让 `left:-10000px` 的离屏注入跳过布局，`getBoundingClientRect` / `scrollHeight` 读到的是内容高度（2026-12-09 实测：400px 结构量成 24px）。要量矩形/滚动高度时，把注入容器留在视口内再隐藏：
+`position:fixed; left:0; top:0; visibility:hidden; pointer-events:none`；不要用 `left:-10000px`。只验证 `:hover` / `:focus` 时仍可用视口外或抬高 z-index 的做法。
 
 ### 可选自动化冒烟
 

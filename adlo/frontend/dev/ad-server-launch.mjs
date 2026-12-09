@@ -35,17 +35,20 @@
 // orchestrator only runs when this file is the main module.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { debugLogModeForVite, parseLogFlags } from './logFlags.mjs';
-import {
-  INSTANCE_STATE_DIRNAME,
-  isInstanceLocatorPath,
-  resolveInstance,
-} from '../../scripts/instance-id.mjs';
+import { isInstanceLocatorPath, resolveInstance } from '../../scripts/instance-id.mjs';
 import { resolveDevPort, stripServerArgs } from '../../scripts/dev-port.mjs';
+import {
+  clearInstanceMarker,
+  instanceMarkerPath,
+  readInstanceMarker,
+  shouldClearMarker,
+  writeInstanceMarker,
+} from '../../scripts/dev-instance.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -89,33 +92,12 @@ const portLineTimeoutMs = Number.parseInt(
 );
 
 /** 本实例的运行态标记文件：供 dev:status 判断「这个端口有没有注入后端、是不是孤儿」。 */
-function instanceStateDir(instance) {
-  return instance.stateDir ?? path.join(repoRoot, INSTANCE_STATE_DIRNAME);
-}
-
-function writeInstanceMarker(instance, data) {
-  const dir = instanceStateDir(instance);
-  try {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      path.join(dir, 'dev-instance.json'),
-      `${JSON.stringify(data, null, 2)}\n`,
-      'utf8',
-    );
-  } catch (error) {
-    warn(`failed to write dev-instance.json: ${error.message}`);
-  }
-}
-
-function clearInstanceMarker(instance) {
-  try {
-    rmSync(path.join(instanceStateDir(instance), 'dev-instance.json'), { force: true });
-  } catch {
-    // 标记文件只是诊断线索，清理失败不影响退出。
-  }
+function markerPathFor(instance) {
+  return instanceMarkerPath(repoRoot, instance.stateDir);
 }
 
 let currentInstance = null;
+let currentMarker = null;
 
 const log = (...args) => console.log('[adl-dev]', ...args);
 const serverLog = (...args) => console.log('[ad-server]', ...args);
@@ -146,8 +128,12 @@ function killTree(pid) {
 }
 
 function cleanup() {
-  if (currentInstance) {
-    clearInstanceMarker(currentInstance);
+  if (currentMarker) {
+    const path = currentMarker.path;
+    if (shouldClearMarker(currentMarker.owner, readInstanceMarker(path))) {
+      clearInstanceMarker(path);
+    }
+    currentMarker = null;
   }
   if (adServer) {
     // Skip the tree-kill when the child already exited (its process is gone —
@@ -222,14 +208,19 @@ function startVite(adServerBaseUrl, logFlags, frontendPort, runHost) {
     windowsHide: false,
   });
   if (currentInstance) {
-    writeInstanceMarker(currentInstance, {
-      schema: 1,
-      worktree: repoRoot,
-      port: frontendPort,
-      serverUrl: adServerBaseUrl,
-      launcherPid: process.pid,
-      startedAt: new Date().toISOString(),
-    });
+    const path = markerPathFor(currentInstance);
+    const owner = { port: frontendPort, launcherPid: process.pid };
+    try {
+      writeInstanceMarker(path, {
+        mode: 'preview',
+        port: frontendPort,
+        serverUrl: adServerBaseUrl,
+        launcherPid: process.pid,
+      });
+      currentMarker = { path, owner };
+    } catch (error) {
+      warn(`failed to write dev-instance.json: ${error.message}`);
+    }
   }
   viteChild.on('error', (err) => {
     warn(`failed to start Vite: ${err.message}`);

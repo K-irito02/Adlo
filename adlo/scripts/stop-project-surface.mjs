@@ -9,13 +9,30 @@
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { devExecutables, stopDevInstances, waitForDevUnlock } from "./dev-instance.mjs";
+import {
+  clearInstanceMarker,
+  devExecutables,
+  instanceMarkerPath,
+  readInstanceMarker,
+  readInstanceMarkerState,
+  shouldClearMarker,
+  stopDevInstances,
+  waitForDevUnlock,
+  waitForPortClosed,
+} from "./dev-instance.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const { app, server } = devExecutables(repoRoot);
 console.log(`[dev:stop] worktree: ${repoRoot}`);
 console.log(`[dev:stop] targets: ${app}, ${server}`);
+
+const markerPath = instanceMarkerPath(repoRoot);
+const beforeState = readInstanceMarkerState(markerPath);
+const before = beforeState.marker;
+if (beforeState.status === "corrupt") {
+  console.warn(`[dev:stop] 警告：标记文件无法解析，可能无法定位浏览器模式 launcher：${markerPath}`);
+}
 
 stopDevInstances(repoRoot);
 const stillLocked = await waitForDevUnlock(repoRoot);
@@ -28,4 +45,27 @@ if (stillLocked.length > 0) {
   process.exit(1);
 }
 
+const after = readInstanceMarker(markerPath);
+if (after && !shouldClearMarker(before, after)) {
+  console.warn("[dev:stop] 检测到新的 dev 实例已登记；保留 marker，不停止新实例。");
+  process.exit(0);
+}
+
+if (before?.port) {
+  const closed = await waitForPortClosed(Number(before.port));
+  if (!closed) {
+    console.error(
+      `[dev:stop] 端口 ${before.port} 仍在监听；launcher/Vite 可能未停止，保留 marker。`,
+    );
+    process.exit(1);
+  }
+}
+
+// taskkill /F 不给 launcher 执行退出清理的机会；确认端口已关闭后再收口标记。
+const finalMarker = readInstanceMarker(markerPath);
+if (shouldClearMarker(before, finalMarker)) {
+  clearInstanceMarker(markerPath);
+} else {
+  console.warn("[dev:stop] marker 已被新实例替换；保留新实例登记。");
+}
 console.log("[dev:stop] stopped (or nothing was running)");

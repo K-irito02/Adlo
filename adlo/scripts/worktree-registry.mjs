@@ -154,6 +154,40 @@ export function formatAge(ms) {
   return `${Math.floor(hours / 24)}d`;
 }
 
+/** `[ENV] others` 的单项：始终显示年龄；超过 stale 阈值标记 stale。 */
+export function formatForeignSession({ record, name, ageMs, stale }) {
+  return `${record.session ?? name} (active, ${formatAge(ageMs)}${stale ? " stale" : ""})`;
+}
+
+const TAKEOVER_HINT_AFTER_MS = 12 * 60 * 60 * 1000;
+
+/** 活跃占用达到 12h 时给出可执行的 stale 接管命令；否则 null。 */
+export function staleTakeoverHint(sessions, thresholdMs = TAKEOVER_HINT_AFTER_MS) {
+  const oldestAgeMs = Math.max(...sessions.map(({ ageMs }) => ageMs));
+  if (oldestAgeMs < thresholdMs) {
+    return null;
+  }
+  const ageHours = Math.max(1, Math.floor(oldestAgeMs / (60 * 60 * 1000)));
+  return `pnpm --dir adlo run worktree:sessions -- --reap --older-than ${ageHours}h`;
+}
+
+/** Blocked `worktree:env` 的 stderr 消息；空数组表示可以继续。 */
+export function activeClaimMessages(sessions, { allowShared = false } = {}) {
+  if (allowShared || sessions.length === 0) {
+    return [];
+  }
+  const messages = [
+    "[worktree:env] another active session claims this worktree; stop or pass --allow-shared after user approval.",
+  ];
+  const takeover = staleTakeoverHint(sessions);
+  if (takeover) {
+    messages.push(
+      `[worktree:env] hint: if that session is stale, ask the user, then run: ${takeover}`,
+    );
+  }
+  return messages;
+}
+
 /** One-line summary for the `[ENV] others` field / worktree table. */
 export function summarizeSessions(sessions) {
   if (sessions.length === 0) {

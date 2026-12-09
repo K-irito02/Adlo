@@ -27,7 +27,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { findLatestProgressFile, hasP3P4Approval } from "./check-review-gate.mjs";
-import { claimKind, isCommentLine } from "./comment-claims.mjs";
+import { parseDiffClaims } from "./comment-claims.mjs";
 import { ROOT_DOC_FILES } from "./root-docs.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -330,28 +330,14 @@ export function collectClaimHints(files, outDir, phase, rev) {
     if (!fs.existsSync(diffPath)) {
       continue;
     }
-    let newLine = 0;
-    for (const line of fs.readFileSync(diffPath, "utf8").split(/\r?\n/)) {
-      const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-      if (hunk) {
-        newLine = Number(hunk[1]);
-        continue;
-      }
-      if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("\\")) {
-        continue;
-      }
-      if (line.startsWith("+")) {
-        const text = line.slice(1);
-        if (isCommentLine(text)) {
-          const kind = claimKind(text);
-          if (kind) {
-            hints.push({ file, line: newLine, text: text.trim(), kind });
-          }
-        }
-        newLine += 1;
-      } else if (!line.startsWith("-")) {
-        newLine += 1;
-      }
+    let fileContent = null;
+    try {
+      fileContent = fs.readFileSync(path.join(repoRoot, file), "utf8");
+    } catch {
+      // Deleted / unreadable file: fall back to the added-lines block-comment state.
+    }
+    for (const hit of parseDiffClaims(fs.readFileSync(diffPath, "utf8"), file, fileContent)) {
+      hints.push(hit);
     }
   }
   const claimsPath = path.join(outDir, `claims-${phase}-rev${rev}.md`);

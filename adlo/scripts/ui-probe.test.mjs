@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import {
   buildClickExpressions,
   buildProbeExpression,
+  buildProbeResult,
+  buildThemeRestoreExpression,
+  formatEvaluationError,
   parseArgs,
   resolveBrowserPath,
+  selectPageTarget,
 } from "./ui-probe.mjs";
 
 test("parseArgs collects repeatable selectors and prop lists", () => {
@@ -103,6 +108,134 @@ test("parseArgs accepts theme, focus, viewport and reduced-motion overrides", ()
   assert.equal(defaults.focus, "");
   assert.equal(defaults.viewport, "");
   assert.equal(defaults.reducedMotion, false);
+});
+
+test("parseArgs accepts attach, eval files and JSON eval", () => {
+  const options = parseArgs([
+    "--attach",
+    "9334",
+    "--selector",
+    ".adl-empty-hint",
+    "--eval-file",
+    "inject.js",
+    "--eval-after-load-file",
+    "after.js",
+    "--eval-json",
+    "({ height: document.body.scrollHeight })",
+  ]);
+  assert.equal(options.attachPort, 9334);
+  assert.equal(options.url, "");
+  assert.equal(options.preludeFile, "inject.js");
+  assert.equal(options.afterLoadFile, "after.js");
+  assert.equal(options.jsonExpression, "({ height: document.body.scrollHeight })");
+  // --attach 时不要求 --url；--eval-json 时可省略 --selector。
+  assert.doesNotThrow(() => parseArgs(["--attach", "9334", "--eval-json", "document.title"]));
+});
+
+test("parseArgs rejects invalid attach and missing selector without JSON eval", () => {
+  assert.throws(
+    () => parseArgs(["--attach", "0", "--selector", ".a"]),
+    /--attach must be a TCP port/,
+  );
+  assert.throws(
+    () => parseArgs(["--attach", "70000", "--selector", ".a"]),
+    /--attach must be a TCP port/,
+  );
+  assert.throws(() => parseArgs(["--url", "http://x"]), /at least one --selector/);
+});
+
+test("formatEvaluationError prefers the exception description over Uncaught", () => {
+  assert.equal(
+    formatEvaluationError({
+      text: "Uncaught",
+      exception: { description: "TypeError: Cannot read properties of null" },
+    }),
+    "TypeError: Cannot read properties of null",
+  );
+  assert.equal(formatEvaluationError({ text: "Uncaught" }), "Uncaught");
+  assert.equal(formatEvaluationError(null), "evaluation failed");
+});
+
+test("selectPageTarget prefers the URL with an origin/path boundary", () => {
+  const pages = [
+    {
+      type: "page",
+      url: "devtools://devtools/bundled/inspector.html",
+      webSocketDebuggerUrl: "ws-dt",
+    },
+    { type: "page", url: "http://127.0.0.1:51745/", webSocketDebuggerUrl: "ws-51745" },
+    { type: "page", url: "http://127.0.0.1:5174/", webSocketDebuggerUrl: "ws-5174" },
+  ];
+  assert.deepEqual(selectPageTarget(pages, "http://127.0.0.1:5174"), {
+    page: pages[2],
+    matched: true,
+  });
+  assert.deepEqual(selectPageTarget(pages, "http://127.0.0.1:5174/"), {
+    page: pages[2],
+    matched: true,
+  });
+  assert.deepEqual(selectPageTarget(pages, "http://127.0.0.1:9999"), {
+    page: pages[1],
+    matched: false,
+  });
+  assert.deepEqual(selectPageTarget(pages, ""), { page: pages[1], matched: false });
+});
+
+test("buildThemeRestoreExpression restores null and non-null themes", () => {
+  const run = (expression) => {
+    const calls = [];
+    const root = {
+      setAttribute: (name, value) => calls.push(["set", name, value]),
+      removeAttribute: (name) => calls.push(["remove", name]),
+      style: {},
+      classList: { toggle: (name, value) => calls.push(["toggle", name, value]) },
+    };
+    new Function("document", `return ${expression}`)({ documentElement: root });
+    return { calls, root };
+  };
+
+  const cleared = run(buildThemeRestoreExpression({ theme: null, colorScheme: "", dark: false }));
+  assert.deepEqual(cleared.calls[0], ["remove", "data-theme"]);
+  assert.equal(cleared.root.style.colorScheme, "");
+  assert.deepEqual(cleared.calls[1], ["toggle", "dark", false]);
+
+  const restored = run(
+    buildThemeRestoreExpression({ theme: "light", colorScheme: "light", dark: true }),
+  );
+  assert.deepEqual(restored.calls[0], ["set", "data-theme", "light"]);
+  assert.equal(restored.root.style.colorScheme, "light");
+  assert.deepEqual(restored.calls[1], ["toggle", "dark", true]);
+});
+
+test("main calls the theme restore builder in its attach cleanup", () => {
+  const source = readFileSync(new URL("./ui-probe.mjs", import.meta.url), "utf8");
+  assert.match(source, /await evaluate\(client, buildThemeRestoreExpression\(originalTheme\)\)/);
+});
+
+test("buildProbeResult keeps the json key when requested even for undefined", () => {
+  assert.deepEqual(
+    buildProbeResult({
+      url: "http://x",
+      theme: "",
+      reducedMotion: false,
+      viewport: { width: 1, height: 1 },
+      results: [],
+      jsonRequested: true,
+      json: undefined,
+    }).json,
+    null,
+  );
+  assert.equal(
+    "json" in
+      buildProbeResult({
+        url: "http://x",
+        theme: "",
+        reducedMotion: false,
+        viewport: { width: 1, height: 1 },
+        results: [],
+      }),
+    false,
+  );
 });
 
 test("parseArgs validates theme and viewport values", () => {

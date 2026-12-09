@@ -1,5 +1,6 @@
 /**
- * Dev-instance helpers shared by `dev:stop`, `check-rust-changed` and `worktree:env`.
+ * Dev-instance helpers shared by dev and worktree tooling (importers name
+ * themselves at their call sites).
  *
  * The desktop app and its adl-server child live under `<adlo>/target/debug/`.
  * A running instance keeps both images open, which makes sidecar staging and
@@ -7,6 +8,7 @@
  * another worktree's instance (or an installed release build) is never touched.
  */
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { INSTANCE_STATE_DIRNAME } from "./instance-id.mjs";
@@ -17,6 +19,93 @@ export function devExecutables(repoRoot) {
     app: path.join(base, process.platform === "win32" ? "adlo.exe" : "adlo"),
     server: path.join(base, process.platform === "win32" ? "adl-server.exe" : "adl-server"),
   };
+}
+
+/** Path of the launcher marker consumed by `dev:status` / `dev:stop`. */
+export function instanceMarkerPath(repoRoot, stateDir = null) {
+  return path.join(
+    stateDir ?? path.join(path.resolve(repoRoot), INSTANCE_STATE_DIRNAME),
+    "dev-instance.json",
+  );
+}
+
+export function readInstanceMarker(markerPath) {
+  return readInstanceMarkerState(markerPath).marker;
+}
+
+/** Distinguish a missing marker from an unreadable/corrupt one for diagnostics. */
+export function readInstanceMarkerState(markerPath) {
+  let text;
+  try {
+    text = fs.readFileSync(markerPath, "utf8");
+  } catch (error) {
+    return { status: error?.code === "ENOENT" ? "missing" : "corrupt", marker: null };
+  }
+  try {
+    return { status: "ok", marker: JSON.parse(text) };
+  } catch {
+    return { status: "corrupt", marker: null };
+  }
+}
+
+export function writeInstanceMarker(markerPath, data) {
+  fs.mkdirSync(path.dirname(markerPath), { recursive: true });
+  const temp = `${markerPath}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    fs.writeFileSync(temp, `${JSON.stringify(data, null, 2)}\n`, "utf8");
+    fs.renameSync(temp, markerPath);
+  } finally {
+    try {
+      fs.rmSync(temp, { force: true });
+    } catch {
+      // rename already removed the temp file.
+    }
+  }
+}
+
+export function clearInstanceMarker(markerPath) {
+  try {
+    fs.rmSync(markerPath, { force: true });
+  } catch {
+    // 标记只是诊断线索；清理失败不影响退出。
+  }
+}
+
+/** `dev:status` 的 managed/server 判定；抽成纯函数便于测试。 */
+export function describeDevServer(marker, port) {
+  const owns = marker !== null && Number(marker.port) === port;
+  if (!owns) {
+    return { owns: false, server: "(unknown)", warnMockFallback: false };
+  }
+  if (marker.serverUrl) {
+    return { owns: true, server: marker.serverUrl, warnMockFallback: false };
+  }
+  if (marker.mode === "tauri") {
+    return { owns: true, server: "(embedded in app)", warnMockFallback: false };
+  }
+  if (marker.mode === "both") {
+    // 桌面壳有内嵌 server，但 launcher 的浏览器页没有 VITE_ADL_SERVER_URL。
+    return {
+      owns: true,
+      server: "(embedded in app; browser tab mock fallback)",
+      warnMockFallback: true,
+    };
+  }
+  return { owns: true, server: "(mock fallback)", warnMockFallback: true };
+}
+
+/** 只有 marker 仍属于本次实例时才允许清理，避免删掉并发新实例的登记。 */
+export function shouldClearMarker(before, after) {
+  if (!after) {
+    return true;
+  }
+  if (!before) {
+    return false;
+  }
+  return (
+    Number(before.port) === Number(after.port) &&
+    Number(before.launcherPid) === Number(after.launcherPid)
+  );
 }
 
 /** True when the file exists and cannot be opened for writing (typically a running image). */
@@ -37,10 +126,8 @@ export function findLockedDevExecutables(repoRoot) {
 }
 
 function killLauncher(markerPath) {
-  let marker;
-  try {
-    marker = JSON.parse(fs.readFileSync(markerPath, "utf8"));
-  } catch {
+  const marker = readInstanceMarker(markerPath);
+  if (!marker) {
     return;
   }
   const pid = Number(marker?.launcherPid);
@@ -61,7 +148,7 @@ function killLauncher(markerPath) {
 export function stopDevInstances(repoRoot) {
   const root = path.resolve(repoRoot);
   const { app, server } = devExecutables(root);
-  const marker = path.join(root, INSTANCE_STATE_DIRNAME, "dev-instance.json");
+  const marker = instanceMarkerPath(root);
   killLauncher(marker);
 
   if (process.platform === "win32") {
@@ -107,6 +194,37 @@ export function waitForDevUnlock(repoRoot, timeoutMs = 2500) {
     };
     probe();
   });
+}
+
+/** Wait until the dev frontend port is closed; returns false if it is still listening. */
+export function waitForPortClosed(port, timeoutMs = 3000) {
+  const target = Number(port);
+  if (!Number.isInteger(target) || target <= 0) {
+    return Promise.resolve(true);
+  }
+  const deadline = Date.now() + timeoutMs;
+  const probe = () =>
+    new Promise((resolve) => {
+      const socket = net.createConnection({ host: "127.0.0.1", port: target });
+      socket.setTimeout(300);
+      const finish = (open) => {
+        socket.destroy();
+        resolve(open);
+      };
+      socket.once("connect", () => finish(true));
+      socket.once("timeout", () => finish(false));
+      socket.once("error", () => finish(false));
+    });
+  const loop = async () => {
+    while (Date.now() < deadline) {
+      if (!(await probe())) {
+        return true;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return false;
+  };
+  return loop();
 }
 
 /** A one-line hint for fail-fast messages. */

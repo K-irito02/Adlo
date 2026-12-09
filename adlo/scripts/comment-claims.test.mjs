@@ -85,6 +85,39 @@ test("untracked file scan reports 1-based lines", () => {
   ]);
 });
 
+test("block-comment continuation lines are comments", () => {
+  const css = ["/* header", "   it is always true", "   */", "const x = 1; // 唯一"].join("\n");
+  assert.deepEqual(scanFileClaims(css, "a.css"), [
+    { file: "a.css", line: 2, text: "it is always true", kind: "absolute" },
+  ]);
+});
+
+test("diff parsing tracks a newly added block comment across lines", () => {
+  const diff = [
+    "--- a/a.css",
+    "+++ b/a.css",
+    "@@ -0,0 +1,3 @@",
+    "+/* header",
+    "+   it is always true",
+    "+   */",
+  ].join("\n");
+  assert.deepEqual(parseDiffClaims(diff, "a.css"), [
+    { file: "a.css", line: 2, text: "it is always true", kind: "absolute" },
+  ]);
+});
+
+test("diff parsing uses final file content to classify a continuation of an unchanged block", () => {
+  const diff = ["--- a/a.css", "+++ b/a.css", "@@ -1,0 +2,1 @@", "+   it is always true"].join(
+    "\n",
+  );
+  const file = ["/* header", "   it is always true", "   */"].join("\n");
+  assert.deepEqual(parseDiffClaims(diff, "a.css", file), [
+    { file: "a.css", line: 2, text: "it is always true", kind: "absolute" },
+  ]);
+  // 没有最终文件内容时，回退状态无法知道前面有未变更的 /*，保持旧行为。
+  assert.deepEqual(parseDiffClaims(diff, "a.css"), []);
+});
+
 test("splits a multi-file diff into per-file chunks", () => {
   const diff = [
     "diff --git a/adlo/a.ts b/adlo/a.ts",

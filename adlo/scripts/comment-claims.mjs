@@ -44,6 +44,48 @@ export function isCommentLine(text) {
   return COMMENT_LINE_PATTERN.test(text);
 }
 
+function opensUnterminatedBlock(text) {
+  return /^\s*\/\*/.test(text) && !text.slice(text.indexOf("/*") + 2).includes("*/");
+}
+
+function hasBlockCommentEnd(text) {
+  return text.includes("*/");
+}
+
+/**
+ * 计算整份文件中**行首起始**的注释行（1-based）。
+ *
+ * 覆盖 `//`、`/*` 起始及其续行、`*` 续行、`<!--`、`#`（TOML）。
+ * 已知盲区：行尾才出现的 `/*`、行首不是 `/*` 的 JSX 注释、HTML 多行注释续行；
+ * 这些形态仍由评审兜底，不在这里伪称全覆盖。
+ *
+ * 为什么需要：`isCommentLine` 只看单行行首。CSS/JS 的块注释续行通常以空格开头、
+ * 不带 `*`（如 `   示例断言……`），单行判断看不到它仍在 `/* ... *\/` 内，于是绝对
+ * 断言漏检（2026-12-09 R2 实测）。这里用块注释状态覆盖续行。
+ */
+export function commentLineNumbers(content) {
+  const commentLines = new Set();
+  let inBlock = false;
+  content.split(/\r?\n/).forEach((text, index) => {
+    const line = index + 1;
+    if (inBlock) {
+      commentLines.add(line);
+      if (hasBlockCommentEnd(text)) {
+        inBlock = false;
+      }
+      return;
+    }
+    if (!isCommentLine(text)) {
+      return;
+    }
+    commentLines.add(line);
+    if (opensUnterminatedBlock(text)) {
+      inBlock = true;
+    }
+  });
+  return commentLines;
+}
+
 /** `absolute` | `numeric` | `null`；`claim-allow` 行返回 null。 */
 export function claimKind(text) {
   if (text.includes(CLAIM_ALLOW_MARKER)) {
@@ -82,10 +124,16 @@ export function claimMatch(text) {
  *
  * 入参是**单个文件**的 diff 文本；返回 `{ file, line, text, kind }`。
  * 行号从 hunk 头的 `+<start>` 起算，与最终文件一致。
+ *
+ * `fileContent` 可选：给出最终文件内容时用整份文件解析块注释，能覆盖
+ * 「`/*` 本身是上下文、只有续行新增」的情况；未给出时退化为按新增行维护
+ * 块注释状态（覆盖整段新注释）。
  */
-export function parseDiffClaims(diffText, file) {
+export function parseDiffClaims(diffText, file, fileContent = null) {
   const hits = [];
+  const knownCommentLines = fileContent === null ? null : commentLineNumbers(fileContent);
   let newLine = 0;
+  let inBlock = false;
   for (const raw of diffText.split(/\r?\n/)) {
     const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
     if (hunk) {
@@ -97,7 +145,20 @@ export function parseDiffClaims(diffText, file) {
     }
     if (raw.startsWith("+")) {
       const text = raw.slice(1);
-      const kind = isCommentLine(text) ? claimKind(text) : null;
+      let commentLine;
+      if (knownCommentLines) {
+        commentLine = knownCommentLines.has(newLine);
+      } else {
+        commentLine = isCommentLine(text) || inBlock;
+        if (commentLine) {
+          if (opensUnterminatedBlock(text)) {
+            inBlock = true;
+          } else if (inBlock && hasBlockCommentEnd(text)) {
+            inBlock = false;
+          }
+        }
+      }
+      const kind = commentLine ? claimKind(text) : null;
       if (kind) {
         hits.push({ file, line: newLine, text: text.trim(), kind });
       }
@@ -112,8 +173,9 @@ export function parseDiffClaims(diffText, file) {
 /** 扫描整份新文件（未跟踪文件在 diff 里看不到）。 */
 export function scanFileClaims(content, file) {
   const hits = [];
+  const commentLines = commentLineNumbers(content);
   content.split(/\r?\n/).forEach((text, index) => {
-    const kind = isCommentLine(text) ? claimKind(text) : null;
+    const kind = commentLines.has(index + 1) ? claimKind(text) : null;
     if (kind) {
       hits.push({ file, line: index + 1, text: text.trim(), kind });
     }
