@@ -15,10 +15,11 @@
 
 | 触发 | 内容 |
 | --- | --- |
-| push 到 `main` / `slot-*`、任意 PR | `pnpm run check:repo`（仓库不变量 + 脚本测试，约 2 分钟） |
+| push 到 `main`、任意 PR | `pnpm run check:repo`（仓库不变量 + 脚本测试，约 2 分钟） |
 | nightly、`v*` tag、手动触发 | `pnpm run check:all`（全量 Rust + 前端 6000+ 用例） |
 
-- 失败在非 PR 场景自动开/更新 `ci-failure` issue，正文带失败 job → step 与运行链接；`gh` 可用时用 `pnpm run ci:status` / `ci:logs` 在终端取日志尾部。
+- 失败在非 PR 场景自动开/更新 `ci-failure` issue，正文带失败 job → step 与运行链接；同一提交只保留一条 issue（按 SHA 匹配），绿跑后自动关闭。`gh` 可用时用 `pnpm run ci:status` / `ci:logs` 在终端取日志尾部。
+- `slot-1` / `slot-2` 不单独触发 push 运行：三树对齐时只有 `main` 触发，避免同提交三份报告；未合入 `main` 的分支用 PR 或手动触发。
 - 运行列表在公开仓库上可匿名读取，不依赖 `gh` 登录；日志下载才需要 `gh auth login`。
 - 发布（签名、上传 Gitee/GitHub Release）仍只在本机执行，见 ADR-0028；CI 里不存任何签名私钥或发布令牌。
 - Gitee 是代码镜像，不在 Gitee 上另建 CI。

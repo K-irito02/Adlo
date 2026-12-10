@@ -7,10 +7,17 @@ name: CI
 #
 # 频率取舍：每次 push / PR 只跑便宜的 check:repo；check:all 需要编译 Rust 全量 +
 # 6000+ 前端用例，放在 nightly、tag 与手动触发上。
+# push 只在 main 上触发：slot-1 / slot-2 是对齐镜像，同一次推送里若三树都跑，
+# 会得到三份同提交的报告与 issue。
 
 on:
   push:
-    branches: [main, "slot-*"]
+    # 只由 main 触发：三树对齐后一次 push 会同时更新 main / slot-1 / slot-2，
+    # 若每个分支都触发就会得到三份同提交的运行与 issue。未合入 main 的分支用
+    # PR 检查或手动触发（workflow_dispatch 可选 ref）。
+    branches: [main]
+    # tag 推送单独列出：`branches` 过滤不会放行 refs/tags/*，而发布前要跑全量。
+    tags: ["v*"]
   pull_request:
   schedule:
     # 02:00 CST（UTC 18:00）夜间跑一次全量
@@ -201,7 +208,12 @@ jobs:
               labels: label,
               per_page: 50,
             });
-            const existing = open.data.find((issue) => issue.title.startsWith(`CI 失败：${branch}`));
+            // 同一提交只保留一条 issue：手动跑了别的分支、或同一 SHA 重跑时，
+            // 评论到已有 issue 上，而不是再开一条。
+            const shaMark = `提交：\`${context.sha}\``;
+            const existing =
+              open.data.find((issue) => (issue.body || '').includes(shaMark)) ??
+              open.data.find((issue) => issue.title.startsWith(`CI 失败：${branch}`));
 
             if (existing) {
               await github.rest.issues.createComment({
@@ -248,20 +260,27 @@ jobs:
               labels: label,
               per_page: 50,
             });
-            const existing = open.data.find((issue) => issue.title.startsWith(`CI 失败：${branch}`));
-            if (!existing) {
+            // 关闭同一提交的所有 issue：对齐三树只有 main 触发 CI，但手动跑过的
+            // 分支可能留下同 SHA 的 issue；按提交号匹配可以一并收口。
+            const shaMark = `提交：\`${context.sha}\``;
+            const matches = open.data.filter(
+              (issue) =>
+                (issue.body || '').includes(shaMark) || issue.title === `CI 失败：${branch}`,
+            );
+            if (matches.length === 0) {
               core.info(`no open ${label} issue for ${branch}`);
-            } else {
+            }
+            for (const issue of matches) {
               await github.rest.issues.createComment({
                 ...context.repo,
-                issue_number: existing.number,
+                issue_number: issue.number,
                 body: `已恢复：${runUrl}\n\n_由 \`.github/workflows/ci.yml\` 自动关闭。_`,
               });
               await github.rest.issues.update({
                 ...context.repo,
-                issue_number: existing.number,
+                issue_number: issue.number,
                 state: 'closed',
                 state_reason: 'completed',
               });
-              core.info(`closed issue #${existing.number}`);
+              core.info(`closed issue #${issue.number}`);
             }

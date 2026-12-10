@@ -54,7 +54,7 @@ pnpm run dev:both
 
 ### 提交前门禁（本地为主，远程兜底）
 
-lint、类型检查、格式、i18n、术语表、生成物一致性与测试以本地钩子为主门禁。远程 CI 只做兜底：每次 push 跑 `check:repo`，nightly / tag / 手动触发跑 `check:all`；失败会自动开 `ci-failure` issue（含失败 job/step 与运行链接）。查看与修复见 [docs/agents/ci.md](docs/agents/ci.md)。发布链路仍只走本地脚本（ADR-0028），不依赖 CI。在仓库根安装一次即可获得钩子：
+lint、类型检查、格式、i18n、术语表、生成物一致性与测试以本地钩子为主门禁。远程 CI 只做兜底：`main` 的每次 push 跑 `check:repo`，nightly / tag / 手动触发跑 `check:all`；失败会自动开 `ci-failure` issue（含失败 job/step 与运行链接）。查看与修复见 [docs/agents/ci.md](docs/agents/ci.md)。发布链路仍只走本地脚本（ADR-0028），不依赖 CI。在仓库根安装一次即可获得钩子：
 
 ```powershell
 pnpm install    # 根目录；prepare 安装 Husky 并设置 core.hooksPath=.husky

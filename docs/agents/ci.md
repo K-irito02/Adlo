@@ -8,8 +8,10 @@
 
 | 触发 | job | 内容 | 大致耗时 |
 | --- | --- | --- | --- |
-| push 到 `main` / `slot-*`、任意 PR | `repo` | `pnpm run check:repo` | ~2 分钟 |
+| push 到 `main`、任意 PR | `repo` | `pnpm run check:repo` | ~2 分钟 |
 | nightly（02:00 CST）、`v*` tag、手动触发 | `full` | `pnpm run check:all`（含 Rust 全量与前端 6000+ 用例） | ~25–40 分钟 |
+
+`slot-1` / `slot-2` 不单独触发 push 运行：它们是 `main` 的对齐镜像，一次推送三树会得到三份同提交的报告。未合入 `main` 的分支需要远程验证时，开 PR 或在 Actions 页面手动触发并选择该分支。
 
 `full` 不挂在每次 push 上：全量要编译整个 Rust workspace 并跑前端全量，成本放在夜间与发版前更合适。需要立刻验证时在 Actions 页面点 **Run workflow**（`workflow_dispatch`）。
 
@@ -17,8 +19,8 @@ Gitee 只是代码镜像，CI 以 GitHub Actions 为唯一真源。
 
 ## 通知：失败不会被埋掉
 
-1. **失败自动开 issue**：`report` job 在非 PR 的失败运行上创建/更新带 `ci-failure` 标签的 issue，标题为 `CI 失败：<分支>`。issue 正文包含分支、提交、失败的 job 与 step、运行链接，以及本地复现命令。
-2. **恢复后自动关**：同一分支下一次绿跑会由 `report-success` job 在该 issue 下评论并关闭它，避免「已修复」与 issue 列表长期不一致。
+1. **失败自动开 issue**：`report` job 在非 PR 的失败运行上创建/更新带 `ci-failure` 标签的 issue，标题为 `CI 失败：<分支>`。issue 正文包含分支、提交、失败的 job 与 step、运行链接，以及本地复现命令。同一提交（SHA）只保留一条：重跑或从别的分支手动跑时评论到已有 issue。
+2. **恢复后自动关**：同一提交下一次绿跑会由 `report-success` job 在对应 issue 下评论并关闭它（按 SHA 匹配，跨分支同样生效），避免「已修复」与 issue 列表长期不一致。
 3. **GitHub 原生通知**：推送触发者默认会收到失败运行的邮件与网页铃铛（Settings → Notifications → Actions 保持默认即可）。
 4. **PR**：失败直接显示在 PR 的 checks 里，不额外开 issue。
 
