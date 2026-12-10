@@ -18,8 +18,9 @@ Gitee 只是代码镜像，CI 以 GitHub Actions 为唯一真源。
 ## 通知：失败不会被埋掉
 
 1. **失败自动开 issue**：`report` job 在非 PR 的失败运行上创建/更新带 `ci-failure` 标签的 issue，标题为 `CI 失败：<分支>`。issue 正文包含分支、提交、失败的 job 与 step、运行链接，以及本地复现命令。
-2. **GitHub 原生通知**：推送触发者默认会收到失败运行的邮件与网页铃铛（Settings → Notifications → Actions 保持默认即可）。
-3. **PR**：失败直接显示在 PR 的 checks 里，不额外开 issue。
+2. **恢复后自动关**：同一分支下一次绿跑会由 `report-success` job 在该 issue 下评论并关闭它，避免「已修复」与 issue 列表长期不一致。
+3. **GitHub 原生通知**：推送触发者默认会收到失败运行的邮件与网页铃铛（Settings → Notifications → Actions 保持默认即可）。
+4. **PR**：失败直接显示在 PR 的 checks 里，不额外开 issue。
 
 第一次接入时 issue 标签由 workflow 自动创建；如果仓库关了 Issues，需要先打开，否则 `report` job 会在创建 issue 那一步失败（运行日志里能看到 410/403）。
 
@@ -35,9 +36,7 @@ pnpm run ci:logs -- --run 1234567  # 指定运行
 pnpm run ci:logs -- --all          # 连成功步骤的日志一起取
 ```
 
-前置：`gh auth login -h github.com`，scope 勾 `repo`；要推送 `.github/workflows/*` 还需要 `workflow` scope。命令在未登录时会打印这两步而不是抛栈。
-
-拿到 step 名之后本地复现：
+前置：`gh auth login -h github.com`，scope 勾 `repo`；要推送 `.github/workflows/*` 还需要 `workflow` scope。未登录时 `ci:status` 仍能列出运行（公开仓库匿名 REST），`ci:logs` 会打印失败的 job → step 与运行页，只有日志正文需要登录。拿到 step 名之后本地复现：
 
 ```powershell
 pnpm run check:repo

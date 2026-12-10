@@ -37,11 +37,11 @@ const RUN_FIELDS = [
 ].join(",");
 
 const LOGIN_HINT = [
-  "[ci] 下载日志需要已登录的 gh。",
+  "[ci] 完整日志下载需要已登录的 gh。",
   "  1. 安装：winget install GitHub.cli（或 https://cli.github.com/）",
   "  2. 登录：gh auth login -h github.com（勾选 repo；要推送 workflow 文件还需 workflow scope）",
   "  3. 重试：pnpm run ci:logs",
-  "运行列表不需要登录（公开仓库走匿名 REST），失败运行在网页里也能看到。",
+  "未登录时仍可读运行列表与失败步骤名（公开仓库走匿名 REST），只有日志正文需要登录。",
 ].join("\n");
 
 /** `pnpm run x -- --a b` 会传入分隔符；忽略它。 */
@@ -176,16 +176,47 @@ async function listRunsAnonymous({ limit, branch }) {
   const url = new URL(`${API_ROOT}/repos/${slug}/actions/runs`);
   url.searchParams.set("per_page", String(limit));
   if (branch) url.searchParams.set("branch", branch);
+  const body = await fetchJson(url);
+  return (body.workflow_runs ?? []).map(mapApiRun);
+}
+
+async function fetchJson(url) {
   const response = await fetch(url, {
     headers: { accept: "application/vnd.github+json", "user-agent": "adlo-ci-status" },
   });
   if (!response.ok) {
-    throw new Error(
-      `匿名读取 ${slug} 的 Actions 失败：HTTP ${response.status}（私有仓库需要 gh auth login）`,
+    throw new Error(`匿名读取 GitHub API 失败：HTTP ${response.status}`);
+  }
+  return response.json();
+}
+
+/** 匿名读一条运行的 job/step 结论：够定位「哪一步红了」，但没有日志正文。 */
+async function showAnonymousLogs(runId) {
+  const slug = currentRepoSlug();
+  if (!slug) throw new Error("无法从 origin 解析 GitHub 仓库（形如 owner/repo）");
+  let id = runId;
+  if (!id) {
+    const run = pickRunForSha(await listRunsAnonymous({ limit: 20, branch: null }), currentSha());
+    if (!run) throw new Error("HEAD 还没有 CI 运行；推送后再试，或用 --run <id> 指定");
+    id = run.databaseId;
+  }
+  const body = await fetchJson(`${API_ROOT}/repos/${slug}/actions/runs/${id}/jobs?per_page=100`);
+  const jobs = body.jobs ?? [];
+  const failed = jobs.filter((job) => job.conclusion === "failure");
+  console.log(
+    `[ci] 运行 ${id}：${failed.length ? `${failed.length} 个 job 失败` : "没有失败的 job"}`,
+  );
+  for (const job of failed) {
+    const steps = (job.steps ?? [])
+      .filter((step) => step.conclusion === "failure")
+      .map((step) => step.name);
+    console.log(
+      `  - ${job.name}${steps.length ? ` → ${steps.join(", ")}` : ""}（${job.html_url}）`,
     );
   }
-  const body = await response.json();
-  return (body.workflow_runs ?? []).map(mapApiRun);
+  console.log(`\n运行页：https://github.com/${slug}/actions/runs/${id}`);
+  if (failed.length > 0) console.log(LOGIN_HINT);
+  process.exitCode = failed.length > 0 ? 1 : 0;
 }
 
 function currentSha() {
@@ -270,16 +301,10 @@ async function main(argv = process.argv.slice(2)) {
   const options = parseArgs(argv);
   const authed = ghIsAuthenticated();
 
-  if (options.mode === "logs" && !authed) {
-    console.error(LOGIN_HINT);
-    const url = webRunUrl(options.runId);
-    if (url) console.error(`\n网页入口：${url}`);
-    process.exit(2);
-  }
-
   try {
     if (options.mode === "logs") {
-      showLogs(options);
+      if (authed) showLogs(options);
+      else await showAnonymousLogs(options.runId);
       return;
     }
     if (options.watch) {
@@ -307,7 +332,7 @@ async function main(argv = process.argv.slice(2)) {
     if (failing.length > 0) {
       const hint = authed
         ? `pnpm run ci:logs -- --run ${failing[0].databaseId}`
-        : `gh auth login 后 pnpm run ci:logs -- --run ${failing[0].databaseId}`;
+        : `pnpm run ci:logs -- --run ${failing[0].databaseId}（未登录 gh 时给出失败步骤名，完整日志需登录）`;
       console.log(`\n[ci] ${failing.length} 条失败：${hint}`);
     }
   } catch (error) {
