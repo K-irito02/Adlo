@@ -18,6 +18,7 @@ import type { OpencodeBridge, OpencodeSourceStatus } from '@shared/ipc/opencode'
 import {
   createOpencodeVersionBridge,
   peekOpencodeSource,
+  patchOpencodeIsolatedSessionDb,
   prefetchOpencodeSnapshot,
   resetOpencodeSnapshotCache,
 } from './opencodeVersionBridge';
@@ -40,20 +41,26 @@ function SessionDbRows({
   source,
   disabled,
   notify,
+  onSaved,
 }: {
   bridge: OpencodeBridge | undefined;
   source: OpencodeSourceStatus | null;
   disabled: boolean;
   notify: (message: string, tone: 'success' | 'error') => void;
+  /** 写盘成功后回调：宿主同步会话级缓存（不重载整卡），参数为写入后的值。 */
+  onSaved: (enabled: boolean) => void;
 }) {
   const { t } = useTCopy();
-  const remote = source?.isolatedSessionDb ?? false;
-  const [enabled, setEnabled] = useState(remote);
+  const remote = source?.isolatedSessionDb;
+  const [enabled, setEnabled] = useState(remote ?? false);
   const [pending, setPending] = useState(false);
 
-  // 快照刷新（版本操作 / 组级恢复 / 切组回来）后以服务端值为准。
+  // 快照刷新 / 组级恢复 / 切组回来后以服务端值为准；快照缺失（读取失败）时保留本地值，
+  // 避免一次失败的重载把用户刚切换的开关弹回旧状态。
   useEffect(() => {
-    setEnabled(remote);
+    if (remote !== undefined) {
+      setEnabled(remote);
+    }
   }, [remote]);
 
   const toggle = () => {
@@ -69,8 +76,11 @@ function SessionDbRows({
         if (!result.ok) {
           setEnabled(!next);
           notify(result.error.message || t.harnessVersionOpFailed, 'error');
+        } else {
+          // 成功不弹 toast：开关本身就是反馈。同步宿主缓存与侧边栏聚合判定，
+          // 但不重载整卡（重载会拖慢、并可能被旧快照覆盖）。
+          onSaved(next);
         }
-        // 成功不弹 toast：开关本身就是反馈，避免每次切换都多一条成功提示。
       } catch {
         setEnabled(!next);
         notify(t.harnessVersionOpFailed, 'error');
@@ -116,7 +126,7 @@ function SessionDbRows({
  *
  * `resolvedByMode[mode]` 是忽略运行态的偏好解析；`systemPinned` 只用于「系统托管」
  * 说明文案（偏好为系统安装或解析落在系统安装都算用户把版本交给系统维护）。
- * 行级显隐（当前版本行 / 终端开关）不读这里，统一用卡片派生的 `systemManaged`。
+ * 行级显隐（当前版本行 / 会话库开关）不读这里，统一用卡片派生的 `systemManaged`。
  */
 function resolveOpencodeSource(source: OpencodeSourceStatus | null) {
   const mode = source?.versionSource.mode ?? 'auto';
@@ -337,6 +347,17 @@ export function OpencodeSettings() {
                 source={sourceExtra}
                 disabled={disabled}
                 notify={showToast}
+                onSaved={(enabled) => {
+                  // 同步会话级缓存（模块 + ops 快照），不发起网络重载：避免
+                  // 「写盘成功但目录腿失败」弹加载失败、以及旧快照把开关按回旧值。
+                  const patched = patchOpencodeIsolatedSessionDb(enabled);
+                  if (patched) {
+                    setSummarySource(patched);
+                    setOpencodeBlocksAtDefault(
+                      patched.versionSource.mode === 'auto' && enabled === false,
+                    );
+                  }
+                }}
               />
             );
           },

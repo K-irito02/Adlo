@@ -105,7 +105,10 @@ function installBridge(source: OpencodeSourceStatus, status: DshVersionStatus) {
     uninstall: vi.fn(async () => ok(true)),
     reinstall: vi.fn(async () => ok('1.0.0')),
     saveVersionSource: vi.fn(async () => ok(true)),
-    setIsolatedSessionDb: vi.fn(async () => ok(true)),
+    setIsolatedSessionDb: vi.fn(async (enabled: boolean) => {
+      source.isolatedSessionDb = enabled;
+      return ok(true);
+    }),
     cancelVersionTask: vi.fn(async () => ok(true)),
   };
   (window as unknown as { digitalLife?: unknown }).digitalLife = { opencode: bridge };
@@ -147,7 +150,7 @@ describe('OpencodeSettings DSH parity (generic card slots)', () => {
     // 未安装时只显示未安装，不带生效来源小字
     expect(screen.getByText('未安装')).toBeTruthy();
     expect(screen.queryByText(/当前生效来源/)).toBeNull();
-    // 终端开关：新名称 + role=switch（复选框已替换）
+    // 会话库开关：新名称 + role=switch（复选框已替换）
     const toggle = screen.getByRole('switch', { name: '使用独立会话数据库' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(document.querySelector('input[type="checkbox"]')).toBeNull();
@@ -181,7 +184,7 @@ describe('OpencodeSettings DSH parity (generic card slots)', () => {
     expect(screen.queryByText(/可切换到/)).toBeNull();
   });
 
-  it('系统安装时隐藏当前版本/检查更新/正式版/预发布版与终端开关，并显示托管说明', async () => {
+  it('系统安装时隐藏当前版本/检查更新/正式版/预发布版与会话库开关，并显示托管说明', async () => {
     const source = makeSource('system', 'system');
     source.system = { path: '/usr/local/bin/opencode', version: null };
     installBridge(source, makeStatus());
@@ -319,6 +322,32 @@ describe('OpencodeSettings DSH parity (generic card slots)', () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  });
+
+  it('开关写盘成功后同步侧边栏聚合判定，且重挂不闪回旧值', async () => {
+    installBridge(makeSource('auto', 'host'), makeStatus());
+    const view = render(
+      <TestProvider>
+        <OpencodeSettings />
+      </TestProvider>,
+    );
+    await screen.findByText('正式版本');
+    const toggle = screen.getByRole('switch', { name: '使用独立会话数据库' });
+    expect(useAppStore.getState().opencodeBlocksAtDefault).toBe(false);
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    // 默认值 = 自动检测 + 不隔离 → 切到关闭后整组回到默认。
+    await waitFor(() => expect(useAppStore.getState().opencodeBlocksAtDefault).toBe(true));
+
+    view.unmount();
+    render(
+      <TestProvider>
+        <OpencodeSettings />
+      </TestProvider>,
+    );
+    const remounted = screen.getByRole('switch', { name: '使用独立会话数据库' });
+    expect(remounted.getAttribute('aria-checked')).toBe('false');
   });
 
   it('侧边栏组级恢复：pending 弹框，确认后写回自动+独立会话库', async () => {

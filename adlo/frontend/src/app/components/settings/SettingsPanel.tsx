@@ -1098,7 +1098,7 @@ export function SettingsPanel({ settings, onChangeSetting }: SettingsPanelProps)
         return;
       }
       if (group === 'opencode') {
-        // OpenCode CLI 组为自有流程（版本来源 + 终端可用性走 opencode 桥，
+        // OpenCode CLI 组为自有流程（版本来源 + 会话库隔离走 opencode 桥，
         // 无偏好 patch，不进 ResetAll 自动序列）：先关通用确认框，再切组 +
         // 置 pending 信号，由 OpencodeSettings 弹出自有确认对话框并执行。
         setConfirmResetOpen(false);

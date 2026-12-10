@@ -52,7 +52,7 @@ export const opencodeEn = {
     'When off, sessions are shared with OpenCode on your computer; large version gaps may cause compatibility issues.',
   opencodeSessionDb: 'Use isolated session database',
   opencodeSessionDbHint:
-    'Only decides which session database the host-managed OpenCode CLI reads and writes; it does not change which version runs.\n· On: uses this app’s own session database, so it never interferes with the OpenCode you installed (CLI or official desktop app).\n· Off: uses the session database of the OpenCode on your computer, so the same sessions show up in your system OpenCode TUI and the official desktop app.\n· Only new terminal sessions are affected; open terminals keep what they had. You may need to run opencode auth login once.',
+    'Only decides which session database the host-managed OpenCode CLI reads and writes; it does not change which version runs.\n· On: the session database is this app’s own, so sessions are not shared with the OpenCode you installed (CLI or official desktop app); configuration and sign-in credentials stay shared with your system.\n· Off: uses the session database of the OpenCode on your computer, so the same sessions show up in your system OpenCode TUI and the official desktop app.\n· Only new terminal sessions are affected; open terminals keep what they had. You may need to run opencode auth login once.',
   harnessWizardDsh: 'DSH "Web app"',
   harnessWizardOpencode: 'OpenCode CLI',
 };

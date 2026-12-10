@@ -19,7 +19,7 @@ const MENU_OFFSET = 6;
 const MENU_MAX_HEIGHT = 280;
 const MENU_MIN_HEIGHT = 80;
 const VIEWPORT_MARGIN = 8;
-/** 卡片左右内边距合计：让版本号 + 徽章 + 勾 + 箭头单行放下时不挤压换行。 */
+/** 实测宽度之外的留白（不是卡片内边距合计）：让「版本号 + 徽章 + 勾」单行放下时不挤压换行。 */
 const PICKER_EXTRA_WIDTH = 8;
 
 /** 行内选择器的生效版本：用户选择 → 当前版本 → 通道最新。 */
@@ -68,7 +68,7 @@ function maxWidth(a: number | null, b: number | null): number | null {
  * 8px、灰底只剩一小条而版本号/徽章溢到框外。故不可信读数直接丢弃，
  * 交给 `ResizeObserver` 在面板恢复宽度后重测。
  */
-export function readVersionMenuWidth(el: HTMLDivElement | null): number | null {
+function readVersionMenuWidth(el: HTMLDivElement | null): number | null {
   if (!el) {
     return null;
   }
@@ -155,11 +155,13 @@ export function useHarnessVersionChannelMenu({
   // 面板宽度从 0 恢复（切组返回 / 拖动 / 覆盖态切换）时重测：
   // 首帧可能量不到宽度（`scrollWidth = 0`），不重测就会一直用回退值或残留旧宽度。
   useEffect(() => {
-    const anchor =
-      stablePickerSizerRef.current?.closest('.adl-settings-panel') ??
-      stableSizerRef.current?.closest('.adl-settings-panel') ??
-      document.documentElement;
-    if (typeof ResizeObserver === 'undefined' || !anchor) {
+    const anySizer =
+      stablePickerSizerRef.current ??
+      stableSizerRef.current ??
+      prereleasePickerSizerRef.current ??
+      prereleaseSizerRef.current;
+    const anchor = anySizer?.closest('.adl-settings-panel') ?? document.documentElement;
+    if (typeof ResizeObserver === 'undefined') {
       return;
     }
     const observer = new ResizeObserver(() => measureWidths());

@@ -408,13 +408,17 @@ fn link_or_copy(src: &Path, dst: &Path) -> bool {
 ///
 /// - `OPENCODE_DB`：仅在开启独立会话库时注入，隔离会话数据库；
 ///   关闭时沿用用户电脑上 OpenCode（命令行 / 官方桌面版）的会话库，实现会话同步。
+///   注：`OPENCODE_DB` 属「可被用户值覆盖」的变量（见 `managed_bins::user_value_blocks_injection`），
+///   用户已在环境里显式设置时以用户值为准——此时即使本开关开启也不是本应用的库。
 ///   1.x/2.x 按**包线**分目录（预发布版本 major 恒为 0）。
 /// - `OPENCODE_DISABLE_AUTOUPDATE`：禁用后台自动更新检查（手动 `/update` 仍可用）。
-/// - v2 额外：`XDG_DATA_HOME` / `XDG_STATE_HOME` 属会话数据与 service 发现，
-///   跟随独立会话库开关（同开同关）；`OPENCODE_TEST_HOME` 指向 update-home
-///   （让官方 `/update` curl 安装法识别为托管 live 路径）、
-///   `OPENCODE_GIT_BASH_PATH` 指向设置 HOME 的 bash 包装器、`XDG_CACHE_HOME`
-///   与 update-home 同卷以避免 RetainedImage 跨卷硬链接失败——这三项与数据隔离无关，恒注入。
+/// - v2 额外且**恒注入**（与数据隔离无关）：`OPENCODE_TEST_HOME` 指向 update-home，
+///   让官方 `/update` curl 安装法识别为托管 live 路径；`XDG_CONFIG_HOME` 显式固定到
+///   真实用户配置目录，保证配置与认证不随 home 重定向漂移；`XDG_CACHE_HOME`
+///   与 update-home 同卷以避免 RetainedImage 跨卷硬链接失败。
+///   另外，找到 Git Bash 时还会注入 `OPENCODE_GIT_BASH_PATH`（缺失则不注入）。
+///   开启独立会话库时**额外**隔离 `XDG_DATA_HOME` / `XDG_STATE_HOME`
+///   （会话数据与 service 发现），关闭时沿用用户值。
 fn managed_terminal_env(
     managed_dir: &Path,
     line: &spec::HarnessSpec,
@@ -438,16 +442,14 @@ fn managed_terminal_env(
         }
         // /update curl 安装法：OPENCODE_TEST_HOME 让 Global.home 指向 update-home，
         // 安装脚本写入 $HOME/.opencode/bin/opencode.exe，即 live exe。
-        // 但 OPENCODE_TEST_HOME 会改变 Global.home 的默认派生路径，因此必须显式
-        // 固定 XDG_CONFIG_HOME 到真实配置目录，否则用户的 opencode 配置/认证会丢失。
+        // home 被重定向后不能再依赖默认配置目录：显式把 XDG_CONFIG_HOME 固定到真实
+        // 用户配置目录，保证用户的 opencode 配置/认证仍然可用。
         env.push((
             OsString::from("OPENCODE_TEST_HOME"),
             update_home_dir(managed_dir).into_os_string(),
         ));
-        let real_home = std::env::var_os("OPENCODE_ORIGINAL_HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .or_else(|| std::env::var_os("HOME"))
-            .or_else(|| {
+        let real_home =
+            std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).or_else(|| {
                 let drive = std::env::var_os("HOMEDRIVE")?;
                 let path = std::env::var_os("HOMEPATH")?;
                 let mut s = drive;
@@ -700,7 +702,8 @@ fn align_live_to_selected(harness_root: &Path, live: &Path, record_path: &Path) 
 /// 两条语义独立：
 /// - **使用哪个版本**：解析为宿主托管且该版本完整安装 → 注入 bin 目录；
 ///   宿主托管但没有可用版本 / 解析为系统安装 → 不注入，终端回落到系统环境。
-/// - **会话数据库**：只由 `opencode_isolated_session_db` 决定（独立库 or 系统库）。
+/// - **会话数据库**：只由 `opencode_isolated_session_db` 决定默认用哪一份库
+///   （开=本应用独立库；用户已在环境里显式设置 `OPENCODE_DB` 时仍以用户值为准）。
 ///
 /// 在启动与每次版本变更/来源切换后调用（新会话生效）。
 pub fn refresh_managed_bins(state: &ServerState) {
@@ -1345,6 +1348,62 @@ mod tests {
         assert_eq!(spec_for_version(&root, "2.2.5").package, "@opencode/cli");
         assert_eq!(spec_for_version(&root, "not-a-version").package, "opencode-ai");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refresh_managed_bins_injects_version_without_isolating_session_db() {
+        let state = crate::test_util::test_server_state();
+        let paths = state.storage.paths();
+        let harness_root = paths.harness_versions_dir(HARNESS_KEY);
+        // 造一个 v1 包线的「完整安装 + 已选中」托管版本。
+        let version_dir = harness_root.join("installed").join("1.0.0");
+        let marker = version_dir.join(opencode_bin_marker());
+        std::fs::create_dir_all(marker.parent().expect("marker parent")).expect("version dir");
+        std::fs::write(&marker, b"stub").expect("write bin marker");
+        std::fs::write(version_dir.join(".adl-package"), "opencode-ai\n").expect("write package");
+        std::fs::write(harness_root.join("selected.txt"), "1.0.0\n").expect("write selected");
+        // 来源钉死宿主托管；会话库隔离保持默认（关）。
+        let mut config = adl_download_source::load(&paths.root).unwrap_or_default();
+        config.opencode_version_source = adl_download_source::VersionSourceMode::Host;
+        assert!(!config.opencode_isolated_session_db, "默认应为不隔离会话库");
+        adl_download_source::save(&paths.root, &config).expect("save config");
+
+        refresh_managed_bins(&state);
+        let managed = adl_pty::managed_bins::managed_state();
+        assert!(!managed.dirs.is_empty(), "宿主托管版本生效时必须注入 bin 目录");
+        assert!(
+            !managed.env.iter().any(|(k, _)| k.to_string_lossy() == "OPENCODE_DB"),
+            "共用会话库时不得注入 OPENCODE_DB"
+        );
+
+        // 打开独立会话库：同一来源/版本下必须改为注入 OPENCODE_DB。
+        config.opencode_isolated_session_db = true;
+        adl_download_source::save(&paths.root, &config).expect("save config");
+        refresh_managed_bins(&state);
+        let managed = adl_pty::managed_bins::managed_state();
+        assert!(
+            managed.env.iter().any(|(k, _)| k.to_string_lossy() == "OPENCODE_DB"),
+            "独立会话库必须注入 OPENCODE_DB"
+        );
+        adl_pty::managed_bins::set_managed_state(Vec::new(), Vec::new());
+    }
+
+    #[tokio::test]
+    async fn source_status_exposes_isolated_session_db() {
+        let state = crate::test_util::test_server_state();
+        let response = get_source_status(axum::extract::State(state.clone())).await.into_response();
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.expect("body");
+        let value: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+        assert_eq!(value["data"]["isolatedSessionDb"], serde_json::json!(false));
+
+        let root = state.storage.paths().root.clone();
+        let mut config = adl_download_source::load(&root).unwrap_or_default();
+        config.opencode_isolated_session_db = true;
+        adl_download_source::save(&root, &config).expect("save config");
+        let response = get_source_status(axum::extract::State(state)).await.into_response();
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.expect("body");
+        let value: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+        assert_eq!(value["data"]["isolatedSessionDb"], serde_json::json!(true));
     }
 
     #[test]

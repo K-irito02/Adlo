@@ -251,7 +251,7 @@ export const settingsZh = {
   storageCategorySnapshotDesc: '补丁应用前的文件快照，用于回滚与差异比对。',
   storageCategorySnapshotRelated: '与补丁预览、应用、回滚以及差异查看器有关。',
   storageCategoryHarnessesDesc: 'DSH 与 OpenCode 的已下载版本目录（按工具分子目录）。',
-  storageCategoryHarnessesRelated: '与 DSH / OpenCode 设置组的版本管理及终端可用性有关。',
+  storageCategoryHarnessesRelated: '与 DSH / OpenCode 设置组的版本管理及会话数据库有关。',
   storageCategoryLogsDesc:
     '终端日志与调试日志文件，用于问题排查。开发态写入工作树根 .adl-logs，此目录用于发布版。',
   storageCategoryLogsRelated: '与调试工具（日志收起器、控制台导出 API）及问题排查流程有关。',

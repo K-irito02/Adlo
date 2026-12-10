@@ -18,7 +18,7 @@ export function RowErrorNote({ message, onDismiss }: RowErrorNoteProps) {
   }
   return (
     <div className="adl-harness-version__row-error" role="alert">
-      <span className="adl-harness-version__row-error-text">{message}</span>
+      <span>{message}</span>
       {onDismiss ? (
         <button
           type="button"

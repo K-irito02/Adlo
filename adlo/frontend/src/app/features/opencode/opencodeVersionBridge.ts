@@ -4,6 +4,7 @@ import { formatT } from '@i18n/formatT';
 import type { OpencodeBridge, OpencodeSourceStatus } from '@shared/ipc/opencode';
 import { detectFastestSource } from '@features/network/sourceAutoDetect';
 import { pickHarnessUpdateCandidate } from '@features/harness/harnessVersionUpdateNotice';
+import { getHarnessVersionOpsStore } from '@features/harness/harnessVersionOps';
 import type {
   HarnessVersionBridge,
   HarnessVersionResult,
@@ -62,6 +63,13 @@ const MODE_KEY = 'adl:opencode.versionSourceMode';
 
 let cachedSnapshot: HarnessVersionSnapshot<OpencodeSourceStatus> | null = null;
 
+/**
+ * 会话级缓存代际：本地写入（会话库开关）与 `reset` 各调用一次代际自增，并直接改写/清空缓存；
+ * 更早发起的 `load` / `loadFast` / `prefetchOpencodeSnapshot` 落定时不得覆写，
+ * 否则旧读数会把开关按回旧值（表现：切组重挂首帧闪回）。
+ */
+let cacheEpoch = 0;
+
 function readPersistedMode(): HarnessVersionSourceMode | null {
   try {
     const raw = window.localStorage?.getItem(MODE_KEY);
@@ -92,13 +100,14 @@ export function prefetchOpencodeSnapshot(): Promise<void> {
     return Promise.resolve();
   }
   return (async () => {
+    const epoch = cacheEpoch;
     try {
       const [status, catalog, source] = await Promise.all([
         bridge.getVersionStatus(),
         bridge.getVersionCatalog(),
         bridge.getSourceStatus(),
       ]);
-      if (status.ok || catalog.ok || source.ok) {
+      if ((status.ok || catalog.ok || source.ok) && epoch === cacheEpoch) {
         if (source.ok) {
           writePersistedMode(source.data.versionSource.mode);
         }
@@ -120,11 +129,40 @@ export function prefetchOpencodeSnapshot(): Promise<void> {
 /** 测试隔离：模块级缓存跨用例泄漏会让首帧骨架类断言失真。 */
 export function resetOpencodeSnapshotCache(): void {
   cachedSnapshot = null;
+  // 推进代际：reset 之后仍可能在途的旧读不得把缓存写回来。
+  cacheEpoch += 1;
 }
 
 /** 组间切换复用：上次快照里的 OpenCode source-status（避免每次进组都闪扫光骨架）。 */
 export function peekOpencodeSource(): OpencodeSourceStatus | null {
   return cachedSnapshot?.sourceExtra ?? null;
+}
+
+/**
+ * 会话库开关写盘成功后同步会话级缓存（模块快照 + 版本卡 ops 快照）。
+ *
+ * 不发起网络重载：开关是来源级偏好，重读整卡会让「写盘成功但目录腿失败」弹加载失败、
+ * 并可能让更早发起、更晚落地的旧快照把开关按回旧值。这里提升缓存代际并直接改写快照，
+ * 仍在途的旧读落定时因代际不匹配被跳过；版本卡 ops 快照用新代际写回，后落地的旧代际
+ * 写回会被 `applySnapshotIfLatest` 丢弃。
+ */
+export function patchOpencodeIsolatedSessionDb(enabled: boolean): OpencodeSourceStatus | null {
+  const current = cachedSnapshot?.sourceExtra;
+  if (!current) {
+    return null;
+  }
+  const sourceExtra: OpencodeSourceStatus = { ...current, isolatedSessionDb: enabled };
+  cacheEpoch += 1;
+  cachedSnapshot = { ...cachedSnapshot!, sourceExtra };
+  const ops = getHarnessVersionOpsStore('opencode');
+  const snapshot = ops.getSnapshot().snapshot;
+  if (snapshot) {
+    ops.applySnapshotIfLatest(
+      { ...snapshot, sourceExtra } as HarnessVersionSnapshot<unknown>,
+      ops.nextLoadGeneration(),
+    );
+  }
+  return sourceExtra;
 }
 export function createOpencodeVersionBridge(
   deps: OpencodeVersionBridgeDeps,
@@ -214,6 +252,7 @@ export function createOpencodeVersionBridge(
     },
     taskStageText,
     load: async (): Promise<HarnessVersionSnapshot<OpencodeSourceStatus>> => {
+      const epoch = cacheEpoch;
       if (!bridge) {
         return { status: null, catalog: null, source: null, sourceExtra: null, failed: false };
       }
@@ -237,7 +276,9 @@ export function createOpencodeVersionBridge(
         // 与 DSH 适配器同口径：目录拉取失败 → 通道显示「未知」，不得误报「官方暂无」。
         catalogFailed: !catalog.ok,
       };
-      cachedSnapshot = snapshot;
+      if (epoch === cacheEpoch) {
+        cachedSnapshot = snapshot;
+      }
       return snapshot;
     },
     peekSnapshot: () => cachedSnapshot,
@@ -247,6 +288,7 @@ export function createOpencodeVersionBridge(
      * 补齐远端通道读数，避免等待 registry 的 1–2 秒里仍显示旧版本。
      */
     loadFast: async (): Promise<HarnessVersionSnapshot<OpencodeSourceStatus> | null> => {
+      const epoch = cacheEpoch;
       if (!bridge) {
         return null;
       }
@@ -262,7 +304,9 @@ export function createOpencodeVersionBridge(
           sourceExtra: cachedSnapshot?.sourceExtra ?? null,
           catalogFailed: cachedSnapshot?.catalogFailed ?? false,
         };
-        cachedSnapshot = snapshot;
+        if (epoch === cacheEpoch) {
+          cachedSnapshot = snapshot;
+        }
         return snapshot;
       } catch {
         return null;

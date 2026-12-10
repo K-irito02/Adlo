@@ -126,8 +126,10 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
               return;
             }
             // 旧几何下已到达、但还留在 rAF 合批里的输出必须先落地：否则它会被写进刚改
-            // 尺寸的新网格，产生 TUI 自己模型之外的残留单元格（TUI 只补差分，永不覆盖，
-            // 表现为重影 / 错行，只有重启 TUI 才恢复）。与 rekey 前先 flush 同一约束。
+            // 尺寸的新网格，落在应用「最后一次整屏重绘之后」，成为它自己模型之外的残留
+            // 单元格。opencode TUI 实测平时按差分重绘、只在 SIGWINCH 时整屏重绘，因此这些
+            // 残留会一直留到下一次整屏重绘（例如再改一次尺寸）才被覆盖，期间表现为
+            // 重影 / 错行；重启 TUI 同样能恢复。与 rekey 前先 flush 同一约束。
             terminalXtermPool.flushPendingWrites(entry.sessionId);
             // WebGL 渲染器 resize 时画布尺寸与纹理会短暂不同步，合成器会把旧帧拉伸到新尺寸，
             // 表现为「TUI 瞬间假变大再消失」。提交时先隐藏终端，等下一帧渲染完成再显示。

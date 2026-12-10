@@ -51,7 +51,7 @@ export const opencodeZh = {
     '关闭后与电脑上的 OpenCode 共用同一份会话，版本差异较大时可能出现兼容问题。',
   opencodeSessionDb: '使用独立会话数据库',
   opencodeSessionDbHint:
-    '只决定宿主托管的 OpenCode CLI 读写哪一份会话数据库，不影响用哪个版本。\n· 打开：使用本应用自己的会话数据库，不会和你电脑上安装的 OpenCode（命令行或官方桌面版）互相影响。\n· 关闭：使用你电脑上 OpenCode 的会话数据库，因此能和系统里的 OpenCode TUI、官方桌面版看到同一批会话。\n· 只影响新开的终端会话，已打开的终端保持不变；首次使用可能需要执行 opencode auth login。',
+    '只决定宿主托管的 OpenCode CLI 读写哪一份会话数据库，不影响用哪个版本。\n· 打开：会话数据库用本应用自己的库，不和你电脑上安装的 OpenCode（命令行或官方桌面版）共用会话；配置与登录凭据仍与系统共用。\n· 关闭：使用你电脑上 OpenCode 的会话数据库，因此能和系统里的 OpenCode TUI、官方桌面版看到同一批会话。\n· 只影响新开的终端会话，已打开的终端保持不变；首次使用可能需要执行 opencode auth login。',
   harnessWizardDsh: 'DSH「Web 形态」',
   harnessWizardOpencode: 'OpenCode CLI',
 };

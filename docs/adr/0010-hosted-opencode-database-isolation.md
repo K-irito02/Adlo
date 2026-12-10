@@ -99,7 +99,7 @@ wrapper 满足上游 curl 安装法的 home/execPath 约束；`OPENCODE_DISABLE_
 
 选择「关」表示接受与系统上可能不同版本的 OpenCode 共用库，版本差异大时可能不兼容；设置项下方
 用中性小字提示这一点。未发布阶段不做兼容层：旧键 `opencode_terminal_injection` 不再读取，
-新键默认 `true`，因此升级后默认行为与升级前一致。
+新键默认 `false`（用户 2026-12-10 明确要求默认关闭）。
 
 ## Considered Options
 

@@ -39,7 +39,7 @@ describe('harness version note color (user-approved dimmed blue)', () => {
     expect(body).toContain('color: var(--harness-note-fg)');
   });
 
-  it('darkens the inline error color for light theme and keeps danger for dark', () => {
+  it('paints the inline error as a square red block with a hollow red close button', () => {
     // 行内失败原因改为「红字 + 红底直角块」：底色/字色走 pastel danger 令牌，
     // 关闭按钮为空心直角红框（内部填卡片底色，红底不透出）。
     const row = ruleBody(harnessCss, '.adl-harness-version__row-error');
@@ -53,6 +53,12 @@ describe('harness version note color (user-approved dimmed blue)', () => {
     expect(dismiss).toContain('border: 1px solid currentColor');
     expect(dismiss).toContain('background: var(--bg-card)');
     expect(dismiss).toContain('border-radius: 0');
+  });
+
+  it('keeps the version picker at least as wide as its content', () => {
+    const body = ruleBody(harnessCss, '.adl-harness-version__version-picker');
+    expect(body).not.toBeNull();
+    expect(body).toContain('min-width: fit-content');
   });
 
   it('keeps the opencode source-summary mode muted with a compound selector', () => {

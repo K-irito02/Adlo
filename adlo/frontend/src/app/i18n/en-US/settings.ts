@@ -285,7 +285,7 @@ export const settingsEn = {
   storageCategoryHarnessesDesc:
     'Downloaded version directories for DSH and OpenCode (one subdirectory per harness).',
   storageCategoryHarnessesRelated:
-    'Relates to version management in the DSH / OpenCode settings groups and terminal availability.',
+    'Relates to version management in the DSH / OpenCode settings groups and the session database.',
   storageCategoryLogsDesc:
     "Terminal and debug log files used for troubleshooting. Dev builds write to the worktree's .adl-logs; release builds use this directory.",
   storageCategoryLogsRelated:

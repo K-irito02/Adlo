@@ -109,6 +109,24 @@ describe('XtermTerminal resize guard', () => {
     return outer;
   }
 
+  it('flushes buffered output before applying a grid resize (order guard)', () => {
+    // 回归：删掉 XtermTerminal.apply 里的 flushPendingWrites 调用时，本用例必须变红。
+    const flush = vi.spyOn(terminalXtermPool, 'flushPendingWrites').mockReturnValue(0);
+    proposeDimensions.mockReturnValue({ cols: 30, rows: 10 });
+    renderTerminal();
+    const observer = CapturingResizeObserver.instances.at(-1);
+    act(() => {
+      observer?.trigger();
+      flushFrame();
+    });
+    expect(entry.terminal.resize).toHaveBeenCalledWith(30, 10);
+    expect(flush).toHaveBeenCalledWith('pty-test');
+    // 顺序：先落地旧几何输出，再改网格。
+    expect(flush.mock.invocationCallOrder[0]).toBeLessThan(
+      entry.terminal.resize.mock.invocationCallOrder[0],
+    );
+  });
+
   it('does not measure or report a tiny resize while the document is hidden (minimized)', () => {
     // 只伪造定时器，保留自建的 rAF 队列（flushFrame 需要）。
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });

@@ -240,7 +240,7 @@ export interface UISlice {
    */
   opencodeGroupResetPending: boolean;
   /**
-   * OpenCode CLI 组（版本来源 + 终端可用性）是否全默认的聚合信号（transient，不持久化）：
+   * OpenCode CLI 组（版本来源 + 会话库隔离）是否全默认的聚合信号（transient，不持久化）：
    * OpencodeSettings 挂载时按 `source.versionSource.mode === 'auto' && isolatedSessionDb === false`
    * 判定写入，未知（source 为 null）保持启用 fail-open，卸载保留，供侧边栏行 disabled 用。
    */
