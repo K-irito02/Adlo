@@ -11,6 +11,7 @@ import type {
   HarnessVersionStatus,
 } from '../harnessVersionBridge';
 import { DshVersionReadout } from '@features/dsh/DshVersionReadout';
+import { resetResizeObservers, resizeObservers } from '../../../../test-utils/resizeObserver';
 
 /**
  * 旧 DSH 版本管理块的结构契约（基线 `2ea69fd7` 的 `DshVersionManagement` + `dsh-version.css`）：
@@ -97,36 +98,6 @@ function dshBridge(
     notify: vi.fn(),
     ...rest,
   };
-}
-
-/** 捕获 ResizeObserver 实例，供「面板恢复宽度后重测」类用例驱动。 */
-class CapturingResizeObserver {
-  static all: CapturingResizeObserver[] = [];
-  readonly observed: Element[] = [];
-  constructor(private readonly callback: ResizeObserverCallback) {
-    CapturingResizeObserver.all.push(this);
-  }
-  observe(target: Element): void {
-    this.observed.push(target);
-  }
-  unobserve(): void {}
-  disconnect(): void {}
-  takeRecords(): ResizeObserverEntry[] {
-    return [];
-  }
-  trigger(): void {
-    this.callback([], this as unknown as ResizeObserver);
-  }
-  /** 装回原实现（用例结束必须调用）。 */
-  static install(): () => void {
-    const original = globalThis.ResizeObserver;
-    CapturingResizeObserver.all = [];
-    vi.stubGlobal('ResizeObserver', CapturingResizeObserver as unknown as typeof ResizeObserver);
-    return () => {
-      vi.stubGlobal('ResizeObserver', original);
-      CapturingResizeObserver.all = [];
-    };
-  }
 }
 
 /** 造一个真实的设置面板容器：锚点回退分支依赖 `.adl-settings-panel` 祖先。 */
@@ -277,84 +248,76 @@ describe('HarnessVersionCard old-DSH structure', () => {
   it('面板宽度恢复后重测：ResizeObserver 触发时把实测宽度写回下拉框', async () => {
     // 回归：面板先窄/未布局（量不到），恢复宽度后必须重测——删掉 ResizeObserver 重测
     // 逻辑时本用例变红（下拉框会一直保持无宽度 / 旧宽度）。
-    const restore = CapturingResizeObserver.install();
-    try {
-      const panel = settingsPanel();
-      const { container } = renderDshCard(dshBridge(), { container: panel });
-      await screen.findByRole('button', { name: '1.1.0' });
+    resetResizeObservers();
+    const panel = settingsPanel();
+    const { container } = renderDshCard(dshBridge(), { container: panel });
+    await screen.findByRole('button', { name: '1.1.0' });
 
-      // 观测锚点必须是设置面板本身：删掉 observe(anchor) 时本断言变红。
-      // （「撤销锚点回退」由下一个用例保护——本用例 fixture 含稳定尺子，退回 stable-only 仍绿。）
-      const observedPanel = CapturingResizeObserver.all.some((observer) =>
-        observer.observed.some((el) => el === panel),
-      );
-      expect(observedPanel).toBe(true);
+    // 观测锚点必须是设置面板本身：删掉 observe(anchor) 时本断言变红。
+    // （「撤销锚点回退」由下一个用例保护——本用例 fixture 含稳定尺子，退回 stable-only 仍绿。）
+    const observedPanel = resizeObservers().some((observer) =>
+      observer.observed.some((el) => el === panel),
+    );
+    expect(observedPanel).toBe(true);
 
-      const realPickers = [
-        ...container.querySelectorAll<HTMLElement>('.adl-harness-version__version-picker'),
-      ].filter((el) => el.closest('.adl-harness-version__version-sizer') === null);
-      expect(realPickers.length).toBeGreaterThan(0);
-      for (const picker of realPickers) {
-        expect(picker.style.width).toBe('');
-      }
+    const realPickers = [
+      ...container.querySelectorAll<HTMLElement>('.adl-harness-version__version-picker'),
+    ].filter((el) => el.closest('.adl-harness-version__version-sizer') === null);
+    expect(realPickers.length).toBeGreaterThan(0);
+    for (const picker of realPickers) {
+      expect(picker.style.width).toBe('');
+    }
 
-      // 模拟面板恢复宽度：测量尺此时读得到内容宽度（200px）。
-      for (const el of container.querySelectorAll<HTMLElement>(
-        '.adl-harness-version__version-sizer > *',
-      )) {
-        Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 200 });
+    // 模拟面板恢复宽度：测量尺此时读得到内容宽度（200px）。
+    for (const el of container.querySelectorAll<HTMLElement>(
+      '.adl-harness-version__version-sizer > *',
+    )) {
+      Object.defineProperty(el, 'scrollWidth', { configurable: true, value: 200 });
+    }
+    act(() => {
+      for (const observer of resizeObservers()) {
+        observer.trigger();
       }
-      act(() => {
-        for (const observer of CapturingResizeObserver.all) {
-          observer.trigger();
-        }
-      });
-      for (const picker of realPickers) {
-        expect(picker.style.width).toBe('208px');
-      }
-    } finally {
-      restore();
+    });
+    for (const picker of realPickers) {
+      expect(picker.style.width).toBe('208px');
     }
   });
 
   it('只有预发布版本时，重测锚点仍落在设置面板上', async () => {
     // 回归：锚点回退必须覆盖「稳定通道为空、只有预发布尺子」的形态，否则该形态
     // 只能退回 documentElement，面板宽度恢复不会触发重测。
-    const restore = CapturingResizeObserver.install();
-    try {
-      const panel = settingsPanel();
-      renderDshCard(
-        dshBridge({
-          initial: snapshot({
-            // 稳定通道真的为空（无已装、无当前、无最新）：否则已装版本会被并入稳定通道，
-            // 稳定尺子仍然存在，测不到预发布回退分支。
-            status: status({
-              currentSelected: null,
-              installed: [],
-              latestAvailable: null,
-              hasUpdate: false,
-              prereleaseAvailable: '2.0.0-rc.2',
-              hasPrereleaseUpdate: false,
-            }),
-            catalog: {
-              stable: [],
-              prerelease: [{ version: '2.0.0-rc.2', publishedAt: null }],
-              latestStable: null,
-              latestPrerelease: '2.0.0-rc.2',
-            },
+    resetResizeObservers();
+    const panel = settingsPanel();
+    renderDshCard(
+      dshBridge({
+        initial: snapshot({
+          // 稳定通道真的为空（无已装、无当前、无最新）：否则已装版本会被并入稳定通道，
+          // 稳定尺子仍然存在，测不到预发布回退分支。
+          status: status({
+            currentSelected: null,
+            installed: [],
+            latestAvailable: null,
+            hasUpdate: false,
+            prereleaseAvailable: '2.0.0-rc.2',
+            hasPrereleaseUpdate: false,
           }),
+          catalog: {
+            stable: [],
+            prerelease: [{ version: '2.0.0-rc.2', publishedAt: null }],
+            latestStable: null,
+            latestPrerelease: '2.0.0-rc.2',
+          },
         }),
-        { container: panel },
-      );
-      await screen.findByRole('button', { name: '2.0.0-rc.2' });
+      }),
+      { container: panel },
+    );
+    await screen.findByRole('button', { name: '2.0.0-rc.2' });
 
-      const observedPanel = CapturingResizeObserver.all.some((observer) =>
-        observer.observed.some((el) => el === panel),
-      );
-      expect(observedPanel).toBe(true);
-    } finally {
-      restore();
-    }
+    const observedPanel = resizeObservers().some((observer) =>
+      observer.observed.some((el) => el === panel),
+    );
+    expect(observedPanel).toBe(true);
   });
 
   it('不把「量不到宽度」的读数写成 inline width（灰底残缺回归）', async () => {

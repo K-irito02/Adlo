@@ -23,6 +23,25 @@ mod webview_event_bridge;
 
 const BROWSER_TITLE_SCRIPT: &str = include_str!("../scripts/browser-title-eval.js");
 
+/// 发布构建的诊断开关（默认关闭）。
+///
+/// 只有用户**同时**显式设置 `ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` 与
+/// `ADL_WEBVIEW_DEBUG_PORT=<port>` 时，才把调试端口拼进 WebView2 参数。
+/// 用途：用户在正式版能复现、dev 版复现不出的渲染/绘制类缺陷——此时没有 CDP
+/// 就只能靠肉眼描述。端口由 WebView2 固定监听本机回环，且仅对这一次进程有效。
+fn release_debug_allowed(allow_value: Option<&str>) -> bool {
+    allow_value.map(|value| value.trim() == "1").unwrap_or(false)
+}
+
+fn release_debug_port_from_env() -> Option<String> {
+    let allowed =
+        release_debug_allowed(std::env::var("ADL_WEBVIEW_DEBUG_ALLOW_RELEASE").ok().as_deref());
+    if !allowed {
+        return None;
+    }
+    std::env::var("ADL_WEBVIEW_DEBUG_PORT").ok()
+}
+
 fn main() {
     tracing::info!("[ADL-PERF] app start");
 
@@ -45,12 +64,17 @@ fn main() {
     // （见 `commands::media_session`）。与 `tauri.conf.json` 的 additionalBrowserArgs 同步。
     //
     // 调试端口：本函数会**覆盖**外部传入的 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`
-    // （直接 export 无效），故 dev 构建另认 `ADL_WEBVIEW_DEBUG_PORT`，把
-    // `--remote-debugging-port` 拼进同一份 args，供 CDP 读页面像素与运行时状态 // hygiene-allow: dev-only CDP port
+    // （直接 export 无效），故另认 `ADL_WEBVIEW_DEBUG_PORT`，把调试端口参数
+    // 拼进同一份 args，供 CDP 读页面像素与运行时状态 // hygiene-allow: dev-only CDP port
     // （渲染类缺陷只能这样取证，见 `adlo/AGENTS.md#调试工具`）。
-    // 发布构建忽略该变量：生产包不开放调试端口。
-    let debug_port =
-        if cfg!(debug_assertions) { std::env::var("ADL_WEBVIEW_DEBUG_PORT").ok() } else { None };
+    // 发布构建默认忽略该变量；需要用户配合复现时，必须**同时**显式设置
+    // `ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` 才开放（端口固定本机回环，只在用户主动
+    // 开启的这次进程内有效，见 `docs/agents/session-evidence.md`）。
+    let debug_port = if cfg!(debug_assertions) {
+        std::env::var("ADL_WEBVIEW_DEBUG_PORT").ok()
+    } else {
+        release_debug_port_from_env()
+    };
     let mut webview_args = String::from(
         "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,MediaSessionService",
     );
@@ -350,6 +374,17 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn release_debug_port_requires_the_explicit_opt_in() {
+        // 发布构建只认「同时设置允许变量 + 端口」的组合；默认关闭，
+        // 避免普通用户的环境变量意外打开调试端口。
+        assert!(!super::release_debug_allowed(None));
+        assert!(!super::release_debug_allowed(Some("0")));
+        assert!(!super::release_debug_allowed(Some("true")));
+        assert!(super::release_debug_allowed(Some("1")));
+        assert!(super::release_debug_allowed(Some(" 1 ")));
+    }
+
     #[test]
     fn browser_title_eval_skips_non_http_documents() {
         // wry's IPC handler parses the message source URL; file:// paths with

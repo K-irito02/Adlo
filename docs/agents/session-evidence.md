@@ -19,6 +19,8 @@
 2. 需要复核计数、失败原因或工具行为时，读对应的 shell 输出 / 门禁日志 / 应用日志，**不要凭记忆**。
 3. 消息转录缺失时，用「进度文件 + 审查报告 + 命令输出」重建时间线；只存在于对话里的关键决定，补写进进度文件（唯一真源）。
 4. 读真实已运行的 WebView2：先 `pnpm run dev:status` 确认 CDP 端口/owner，再用 `node adlo/scripts/cdp-eval.mjs --port <端口> --file <js>` 执行任意表达式/悬停/拖拽；读计算样式、主题或点击链路用 `node adlo/scripts/ui-probe.mjs --attach <端口>`（可选 `--eval-file` / `--eval-json`）。不要为一次取证手写临时 CDP 脚本。
+   - 正式构建（用户能复现、dev 复现不出的问题）：让用户设 `ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` + `ADL_WEBVIEW_DEBUG_PORT=<port>` 后重启，端口同样固定本机回环，仅本次进程有效（默认关闭）。
+   - 桌面壳的 stdout/stderr 由启动器 tee 到 `<仓库根>/.adl-logs/app-*.log`：PTY/渲染等只在 stdout 出现的行用它配合 `log-tail` 检索。
 5. 引用日志/抓包前按脱敏红线处理（密钥、token → `<REDACTED>`），只摘承载信号的行。
 
 ## 跨时段诊断的日志保留

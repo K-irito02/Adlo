@@ -208,6 +208,14 @@ async function main() {
   delete appEnv.ADL_PORT;
   delete appEnv.PORT;
   delete appEnv.ADL_DEV_TOKEN;
+  // RUST_LOG 是 tracing 的硬上限，会盖掉启动器的 `--log-level`：终端日志文件为空、
+  // 只有部分模块输出，通常就是它（见 `docs/development/log-system-manual.md` FAQ）。
+  // 不擅自删除（排查时可能故意收窄），但显式提示，免得又在一份被过滤的日志里找证据。
+  if (appEnv.RUST_LOG) {
+    console.warn(
+      `[adl-run] RUST_LOG is set (${appEnv.RUST_LOG}) and overrides --log-level; unset it to use the launcher's log level`,
+    );
+  }
 
   // CDP 调试端口按工作树派生（主工作树 9333，slot-N → 9333+N）。
   //
@@ -297,15 +305,51 @@ function pruneStaleBuildScriptOutputs() {
   }
 }
 
+/**
+ * 把桌面壳子进程的输出另存一份到 `.adl-logs/app-<ts>.log`。
+ * 打不开（权限 / 目录被删）时降级为原样 inherit，不阻断启动。
+ */
+function openAppLogTee() {
+  try {
+    const dir = path.join(repoRoot, ".adl-logs");
+    fs.mkdirSync(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const file = path.join(dir, `app-${stamp}.log`);
+    const stream = fs.createWriteStream(file, { flags: "a" });
+    console.warn(`[adl-run] app log: ${file}`);
+    return { stream, file };
+  } catch (error) {
+    console.warn(`[adl-run] app log tee disabled: ${error.message}`);
+    return null;
+  }
+}
+
 function spawnChecked(command, args, envOverrides, cwd = repoRoot) {
+  // 桌面壳（cargo tauri dev）的 stdout 现在同时落一份到 `.adl-logs/app-<ts>.log`：
+  // PTY / 渲染器等 shell 侧 tracing 只在子进程 stdout 出现，而 `log-tail` 只读文件，
+  // 缺了这一份就只能翻启动器控制台（本仓 2026-12-10 实测：为一个 PTY resize 日志
+  // grep 了 10 MB 服务端日志却零命中）。
+  const teeLog = command === cargoCommand ? openAppLogTee() : null;
   const child = spawn(command, args, {
     cwd,
-    stdio: "inherit",
+    stdio: teeLog ? ["inherit", "pipe", "pipe"] : "inherit",
     env: {
       ...process.env,
       ...envOverrides,
     },
   });
+
+  if (teeLog) {
+    child.stdout?.on("data", (chunk) => {
+      process.stdout.write(chunk);
+      teeLog.stream.write(chunk);
+    });
+    child.stderr?.on("data", (chunk) => {
+      process.stderr.write(chunk);
+      teeLog.stream.write(chunk);
+    });
+    child.once("close", () => teeLog.stream.end());
+  }
 
   child.once("error", (error) => {
     console.error(`[adl-run] failed to start ${command}: ${error.message}`);

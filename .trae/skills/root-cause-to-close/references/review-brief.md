@@ -51,6 +51,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 - 需要上下文时读取工作区源码（绝对路径）。
 - **不运行测试套件**：不跑 `check:changed`、多文件/全量 vitest、`cargo test --workspace`。判断测试有效性用删除性推演：读用例 + 读实现，说明删掉修复后哪个断言会变红。只有「必须实跑才能判定」时才跑单个测试文件，并在报告里注明跑了哪个；最终门禁由主代理执行。
 - `review-snapshot.mjs` 现在会为新增注释中的绝对断言生成 `claims-ack-<phase>-rev<N>.md`；未逐条标 `[x]` 时快照命令以非零退出，先核对代码/测试再放行。
+- `review-snapshot.mjs` 为新增/改名的 JS·TS 用例生成 `tests-ack-<phase>-rev<N>.md`；每条写清「删掉哪行修复会变红」，未填满非零退出（`--allow-tests` 可放行）。
 
 ## 2. 规约来源（先读再判断）
 
