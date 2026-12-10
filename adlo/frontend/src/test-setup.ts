@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
+import { installResizeObserverMock, resetResizeObservers } from './test-utils/resizeObserver';
 
 vi.mock('@xterm/addon-webgl', () => ({
   WebglAddon: class {
@@ -16,6 +17,7 @@ vi.mock('@xterm/addon-webgl', () => ({
 // "window is not defined" after teardown.
 afterEach(() => {
   cleanup();
+  resetResizeObservers();
 });
 
 const origConsoleError = console.error;
@@ -52,11 +54,7 @@ if (typeof window !== 'undefined') {
     }),
   });
 
-  class ResizeObserverMock {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  }
+  installResizeObserverMock();
 
   class IntersectionObserverMock {
     readonly root: Element | null = null;
@@ -70,7 +68,6 @@ if (typeof window !== 'undefined') {
     }
   }
 
-  window.ResizeObserver = ResizeObserverMock as unknown as typeof ResizeObserver;
   window.IntersectionObserver = IntersectionObserverMock as unknown as typeof IntersectionObserver;
 
   globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {

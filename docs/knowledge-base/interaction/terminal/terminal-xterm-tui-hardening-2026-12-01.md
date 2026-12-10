@@ -54,3 +54,19 @@ resize 问题的根因已定位并修复（不再是「候选加固」）：原�
 - 最小化/失焦/面板隐藏时不测量；恢复可见由 ResizeObserver / `visibilitychange` / `focus` 重新收敛。
 
 `[adl-terminal]` 日志键（尺寸相关）：`resize.measure`、`renderer.webgl-enabled` / `renderer.webgl-disabled` / `renderer.webgl-fallback` / `renderer.webgl-context-lost`。
+
+## 修订（2026-12-10）：根因确认——resize 前未落地 rAF 合批输出
+
+上面「候选加固」阶段的错位现象在本轮被定位到真正根因（用户在正式版稳定复现、dev 版复现不出，指向生产构建时序）：
+
+- `terminalXtermPool.enqueueWrite` 把 PTY 输出按 `requestAnimationFrame` 合批后再 `terminal.write`；
+- `TerminalResizeController.apply` 是**同步** `terminal.resize()`，可能插到「旧几何那一帧已到达、但还没 flush」之间；
+- 旧几何帧于是被写进刚改尺寸的新网格，产生 TUI 自己模型之外的残留单元格。TUI 平时按差分重绘、只在 SIGWINCH 时整屏重绘，所以这些残留要等到下一次整屏重绘（例如再改一次尺寸）才被覆盖，期间表现为重影 / 错行 / 多层叠加；`refresh` 与滚动都无效，重启 TUI 同样能恢复。
+
+修法：`terminalXtermPool.flushPendingWrites(sessionId)`（包装既有 `flushWriteBufferSync`），`XtermTerminal.apply` 在 `terminal.resize()` 之前调用——与 `rekey` 前先 flush 的既有约束同一条。
+
+取证与证伪记录（dev 实例 + CDP，真实 opencode TUI）：
+
+- 子进程控制台尺寸与 xterm 网格一致（`115x47` / `87x47`），排除「PTY 与网格失配」；
+- 只改行数（47→51→47）或列数（87↔115）后，缓冲区与截图完全一致（`bufferDiffRows=0` / `samePixels=true`），排除「单纯 resize 必然错乱」；
+- 修复后用户在本地产出的 release 构建上按原始触发序列实测不再复现。

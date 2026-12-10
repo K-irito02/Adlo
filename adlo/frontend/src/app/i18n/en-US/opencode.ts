@@ -9,7 +9,7 @@ export const opencodeEn = {
   opencodeSourceTitle: 'Version source',
   opencodeSourceDesc: 'Choose which OpenCode CLI build to use',
   opencodeSourceHint:
-    'Decides which OpenCode CLI build takes effect. Automatic resolves in this order: a version this app installed (host-managed) → a version installed on your computer (system install).\n· The dropdown always shows your choice (Automatic / System install / Host-managed); the blue line under it tells you which source automatic actually resolved to.\n· Whether the "Check for updates", "Stable" and "Prerelease" rows appear tells you whether this app can manage versions: visible means you can install, switch or uninstall here; hidden when the system install is actually in effect or the source is pinned to "System install". The "Current version" and "Auto-enable in new terminal windows" rows are hidden only when the system install is actually in effect.\n· First-run setup uses a system install when present; otherwise it installs the host-managed build, preferring the latest stable release and falling back to the latest prerelease.',
+    'Decides which OpenCode CLI build takes effect. Automatic resolves in this order: a version this app installed (host-managed) → a version installed on your computer (system install).\n· The dropdown always shows your choice (Automatic / System install / Host-managed); the blue line under it tells you which source automatic actually resolved to.\n· Whether the "Check for updates", "Stable" and "Prerelease" rows appear tells you whether this app can manage versions: visible means you can install, switch or uninstall here; hidden when the system install is actually in effect or the source is pinned to "System install". The "Current version" and "Use isolated session database" rows are hidden only when the system install is actually in effect.\n· First-run setup uses a system install when present; otherwise it installs the host-managed build, preferring the latest stable release and falling back to the latest prerelease.',
   opencodeSourceAuto: 'Automatic',
   opencodeSourceSystem: 'System install',
   opencodeSourceHost: 'Host-managed',
@@ -48,12 +48,11 @@ export const opencodeEn = {
   opencodeSourceSummaryHint:
     'The download address actually in use.\n· Read-only; change it in the Network group\n· Automatic picks the faster reachable registry',
   opencodeSourceSummaryGoModify: 'Change',
-  opencodeTerminalNote:
-    'Available in new terminal sessions after install; the managed build uses its own session database (it does not read your local OpenCode database), and already-open terminals must be reopened.',
-  opencodeTerminalInjection: 'Auto-enable in new terminal windows',
-  opencodeTerminalInjectionHint:
-    'When on, new terminal sessions prepend the host-managed directory to PATH and point it at an isolated session database (so it cannot conflict with your own OpenCode install or a newer version); when off, new sessions are left alone. Only new sessions are affected; open terminals keep their old PATH. You may need to run opencode auth login once.',
-  opencodeTerminalInjectionSaved: 'Terminal availability saved',
+  opencodeSessionDbNote:
+    'When off, sessions are shared with OpenCode on your computer; large version gaps may cause compatibility issues.',
+  opencodeSessionDb: 'Use isolated session database',
+  opencodeSessionDbHint:
+    'Only decides which session database the host-managed OpenCode CLI reads and writes; it does not change which version runs.\n· On: the session database is this app’s own, so sessions are not shared with the OpenCode you installed (CLI or official desktop app); configuration and sign-in credentials stay shared with your system.\n· Off: uses the session database of the OpenCode on your computer, so the same sessions show up in your system OpenCode TUI and the official desktop app.\n· Only new terminal sessions are affected; open terminals keep what they had. You may need to run opencode auth login once.',
   harnessWizardDsh: 'DSH "Web app"',
   harnessWizardOpencode: 'OpenCode CLI',
 };

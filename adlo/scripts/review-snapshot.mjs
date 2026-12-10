@@ -20,6 +20,8 @@
  *
  * 未跟踪的纯数字名 / `.tmp/.log/.out/.bak` 会被拒绝（审查子代理临时产物）。
  * 新增注释里的绝对断言必须先在 claims-ack-<phase>-rev<N>.md 逐条标 [x]，否则退出码为 1。
+ * 新增/改名的 JS·TS 用例必须先在 tests-ack-<phase>-rev<N>.md 写清「删掉哪一行修复会让它变红」，
+ * 否则退出码为 1（`--allow-tests` 只在用例确已做过删除性推演时放行）。
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -187,6 +189,7 @@ export function parseArgs(argv) {
     allowUntracked: false,
     allowUnowned: false,
     allowClaims: false,
+    allowTests: false,
     allowEmptyScopes: false,
     excludeGenerated: false,
     includeDocs: false,
@@ -209,6 +212,10 @@ export function parseArgs(argv) {
     }
     if (arg === "--allow-claims") {
       options.allowClaims = true;
+      continue;
+    }
+    if (arg === "--allow-tests") {
+      options.allowTests = true;
       continue;
     }
     if (arg === "--allow-empty-scopes") {
@@ -535,6 +542,147 @@ function reportClaimsDelta(outDir, phase, rev) {
   }
 }
 
+/**
+ * 新增/改名用例的「删掉修复会变红吗」自检清单。
+ *
+ * 为什么需要：R1 后半场有一类反复出现的 finding —— 用例只锁包装层或删掉修复仍全绿，
+ * 主表因此连续几轮都在报同一类「假回归保护」（本仓实测：一个事项的 6 轮 R1 里约 8 条属此类）。
+ * 压到审查发现前：生成 `tests-<phase>-rev<N>.md` + `tests-ack-...md`，作者逐条写清
+ * 「删掉哪一行修复会让该用例变红」，未填满时阻断快照生成（`--allow-tests` 可放行）。
+ * 只解析 JS/TS 测试文件；Rust 的 `#[test]` 由 R1 报告自行核对。
+ */
+const TEST_FILE_PATTERN = /\.(?:test|spec)\.(?:ts|tsx|mts|js|jsx|mjs)$/i;
+
+/** 从 diff 的新增行里抽用例标题（兼容单行、预发布 `it.each([...])(` 与 prettier 折行）。 */
+export function extractTestTitles(addedLines) {
+  const titles = [];
+  for (let index = 0; index < addedLines.length; index += 1) {
+    const line = addedLines[index];
+    const inline = /\b(?:it|test)(?:\.\w+)?\([^'"`\n]*?(['"`])((?:\\.|(?!\1).)+)\1/.exec(line);
+    if (inline) {
+      titles.push(inline[2].trim());
+      continue;
+    }
+    // prettier 折行：`it(` / `it.each([...])(` 单独一行，标题在下一行。
+    if (
+      /\b(?:it|test)(?:\.\w+)?\(.*\(\s*$/.test(line) ||
+      /\b(?:it|test)(?:\.\w+)?\(\s*$/.test(line)
+    ) {
+      const next = addedLines[index + 1] ?? "";
+      const folding = /^\s*(['"`])((?:\\.|(?!\1).)+)\1/.exec(next);
+      if (folding) {
+        titles.push(folding[2].trim());
+      }
+    }
+  }
+  return titles;
+}
+
+/** 收集本轮新增/改名用例：`{ file, name }[]`（按 file+name 去重，保持出现顺序）。 */
+export function collectNewTests(files, outDir, phase, rev) {
+  const seen = new Set();
+  const cases = [];
+  for (const file of files) {
+    if (!TEST_FILE_PATTERN.test(file.replace(/\\/g, "/"))) {
+      continue;
+    }
+    const diffPath = path.join(outDir, `${safeSnapshotName(file)}-${phase}-rev${rev}.diff`);
+    if (!fs.existsSync(diffPath)) {
+      continue;
+    }
+    const addedLines = fs
+      .readFileSync(diffPath, "utf8")
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
+      .map((line) => line.slice(1));
+    for (const name of extractTestTitles(addedLines)) {
+      const key = `${file}::${name}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      cases.push({ file, name });
+    }
+  }
+  return { cases, count: cases.length };
+}
+
+function testCaseKey(item) {
+  return `${item.file}::${item.name}`;
+}
+
+/** Ack 文件里每个用例必须有一行 `- [x] file::用例名 — 删掉哪行会变红`。 */
+export function validateTestsAck(ackText, cases) {
+  const lines = ackText.split(/\r?\n/);
+  const missing = cases.filter(
+    (item) => !lines.some((line) => line.includes(testCaseKey(item)) && /\[x\]/i.test(line)),
+  );
+  return { ok: missing.length === 0, missing };
+}
+
+/** 写/补 tests ack 模板；已勾选条目跨 rev / 跨 phase 沿用（同 claims-ack 口径）。 */
+export function writeTestsAckTemplate(ackPath, phase, rev, cases) {
+  let existing = "";
+  try {
+    existing = fs.readFileSync(ackPath, "utf8");
+  } catch {
+    existing = "";
+  }
+  const existingChecked = new Set();
+  const existingEvidence = new Map();
+  for (const line of existing.split(/\r?\n/)) {
+    const matched = /^-\s*\[(x| )\]\s+(\S+)(?:\s+—\s+(.+))?$/.exec(line);
+    if (!matched || !/x/i.test(matched[1])) {
+      continue;
+    }
+    existingChecked.add(matched[2]);
+    if (matched[3]) {
+      existingEvidence.set(matched[2], matched[3].trim());
+    }
+  }
+  const priorChecked = new Set();
+  const priorEvidence = new Map();
+  const outDir = path.dirname(ackPath);
+  try {
+    for (const name of fs.readdirSync(outDir)) {
+      if (!/^tests-ack-(?:r1|r2)-rev\d+\.md$/.test(name)) {
+        continue;
+      }
+      const candidate = path.join(outDir, name);
+      if (path.resolve(candidate) === path.resolve(ackPath)) {
+        continue;
+      }
+      for (const line of fs.readFileSync(candidate, "utf8").split(/\r?\n/)) {
+        const matched = /^-\s*\[(x| )\]\s+(\S+)(?:\s+—\s+(.+))?$/.exec(line);
+        if (!matched || !/x/i.test(matched[1])) {
+          continue;
+        }
+        priorChecked.add(matched[2]);
+        if (matched[3]) {
+          priorEvidence.set(matched[2], matched[3].trim());
+        }
+      }
+    }
+  } catch {
+    // outDir 不可读：退化为不跨 rev 携带
+  }
+  const body = [
+    `# New tests ack — rev${rev}`,
+    "",
+    "派发审查前逐条写清：**删掉哪一行修复会让这条用例变红**（写不出就是在锁包装层/断言空转）。",
+    "格式：`- [x] <file>::<用例名> — 删掉 <文件:行> 的 <改动> 后此用例变红`。跨 rev 同键自动沿用。",
+    "",
+  ];
+  for (const item of cases) {
+    const key = testCaseKey(item);
+    const checked = existingChecked.has(key) || priorChecked.has(key);
+    const evidence = existingEvidence.get(key) ?? priorEvidence.get(key) ?? "待填：删掉哪行会变红";
+    body.push(`- ${checked ? "[x]" : "[ ]"} ${key} — ${evidence}`);
+  }
+  body.push("");
+  fs.writeFileSync(ackPath, body.join("\n"), "utf8");
+}
+
 function main() {
   let options;
   try {
@@ -545,7 +693,7 @@ function main() {
   }
   if (options.help) {
     console.log(
-      "usage: node scripts/review-snapshot.mjs [--base <ref>] [--out <dir>] [--phase r1|r2] [--rev <N>] [--progress <file>] [--scopes <json|file>] [--allow-untracked] [--allow-unowned] [--allow-empty-scopes] [--allow-claims] [--exclude-generated] [--include-docs]",
+      "usage: node scripts/review-snapshot.mjs [--base <ref>] [--out <dir>] [--phase r1|r2] [--rev <N>] [--progress <file>] [--scopes <json|file>] [--allow-untracked] [--allow-unowned] [--allow-empty-scopes] [--allow-claims] [--allow-tests] [--exclude-generated] [--include-docs]",
     );
     return;
   }
@@ -694,6 +842,7 @@ function main() {
 
   const claimResult = collectClaimHints(reviewFiles, outDir, phase, rev);
   const claims = claimResult.count;
+  const newTests = collectNewTests(reviewFiles, outDir, phase, rev);
   fs.writeFileSync(
     path.join(outDir, `changed-files-${phase}-rev${rev}.txt`),
     `${files.join("\n")}\n`,
@@ -804,6 +953,41 @@ function main() {
             ...ack.missing.map((hit) => `  - ${claimKey(hit)}`),
             `Fill ${path.relative(repoRoot, ackPath)} with "- [x] file:line — evidence", then rerun.`,
             "Use --allow-claims only when every absolute claim is verified by code or a test.",
+          ].join("\n"),
+        );
+        process.exitCode = 1;
+      }
+    }
+  }
+  if (newTests.count > 0) {
+    const listPath = path.join(outDir, `tests-${phase}-rev${rev}.md`);
+    fs.writeFileSync(
+      listPath,
+      [
+        `# 新增/改名用例 — rev${rev}`,
+        "",
+        "逐条回答：删掉哪一行修复会让它变红？写不出就是在锁包装层。",
+        "",
+        ...newTests.cases.map((item) => `- ${item.file} — ${item.name}`),
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    console.log(
+      `[review-snapshot] new-tests=${newTests.count} (见 tests-${phase}-rev${rev}.md，派发前逐条写「删掉哪行会变红」)`,
+    );
+    if (!options.allowTests) {
+      const ackPath = path.join(outDir, `tests-ack-${phase}-rev${rev}.md`);
+      writeTestsAckTemplate(ackPath, phase, rev, newTests.cases);
+      const ackText = fs.existsSync(ackPath) ? fs.readFileSync(ackPath, "utf8") : "";
+      const ack = validateTestsAck(ackText, newTests.cases);
+      if (!ack.ok) {
+        console.error(
+          [
+            `[review-snapshot] new tests not acknowledged (${ack.missing.length} missing):`,
+            ...ack.missing.map((item) => `  - ${testCaseKey(item)}`),
+            `Fill ${path.relative(repoRoot, ackPath)} with "- [x] file::test — 删掉哪行会变红", then rerun.`,
+            "Use --allow-tests only when every new test was verified red-on-fix-removal.",
           ].join("\n"),
         );
         process.exitCode = 1;

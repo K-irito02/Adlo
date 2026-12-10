@@ -108,7 +108,7 @@ function harnessSource() {
         hostVersion: null,
       },
       config: { version_source: 'auto' as const, source_mode: 'auto' as const, npm_registry: '' },
-      terminalInjection: true,
+      isolatedSessionDb: true,
     },
   };
 }
@@ -129,7 +129,7 @@ function harnessSourceNone() {
         hostVersion: null,
       },
       config: { version_source: 'auto' as const, source_mode: 'auto' as const, npm_registry: '' },
-      terminalInjection: true,
+      isolatedSessionDb: true,
     },
   };
 }
@@ -150,7 +150,7 @@ function harnessSourceHost() {
         hostVersion: '1.0.0',
       },
       config: { version_source: 'auto' as const, source_mode: 'auto' as const, npm_registry: '' },
-      terminalInjection: true,
+      isolatedSessionDb: true,
     },
   };
 }

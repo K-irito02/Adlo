@@ -9,7 +9,7 @@ export const opencodeZh = {
   opencodeSourceTitle: '版本来源',
   opencodeSourceDesc: '选择 OpenCode CLI 版本的来源',
   opencodeSourceHint:
-    '决定优先使用哪一个 OpenCode CLI 版本。自动检测的优先级：本应用装好的版本（宿主托管）→ 你电脑上安装的版本（系统安装）。\n· 下拉框始终显示你的选择（自动检测／系统安装／宿主托管）；它下方那行蓝色小字是自动检测实际解析到的来源。\n· “检查更新、正式版本、预发布版本”是否显示，代表本应用当前是否能管理版本：显示即可在这里安装、切换或卸载；系统安装实际生效或来源钉在“系统安装”时隐藏。“当前版本”与“新终端窗口自动启用”同样只在系统安装实际生效时才隐藏。\n· 首次运行准备时：本机已有则直接使用系统安装；没有则安装宿主托管，正式版优先，无正式版退最新预发布版。',
+    '决定优先使用哪一个 OpenCode CLI 版本。自动检测的优先级：本应用装好的版本（宿主托管）→ 你电脑上安装的版本（系统安装）。\n· 下拉框始终显示你的选择（自动检测／系统安装／宿主托管）；它下方那行蓝色小字是自动检测实际解析到的来源。\n· “检查更新、正式版本、预发布版本”是否显示，代表本应用当前是否能管理版本：显示即可在这里安装、切换或卸载；系统安装实际生效或来源钉在“系统安装”时隐藏。“当前版本”与“使用独立会话数据库”同样只在系统安装实际生效时才隐藏。\n· 首次运行准备时：本机已有则直接使用系统安装；没有则安装宿主托管，正式版优先，无正式版退最新预发布版。',
   opencodeSourceAuto: '自动检测',
   opencodeSourceSystem: '系统安装',
   opencodeSourceHost: '宿主托管',
@@ -47,12 +47,11 @@ export const opencodeZh = {
   opencodeSourceSummaryHint:
     '当前实际在用的下载地址。\n· 只读显示，去网络那一组修改\n· 自动检测会在官方和镜像之间选更快能连通的一个',
   opencodeSourceSummaryGoModify: '前往修改',
-  opencodeTerminalNote:
-    '安装后新开终端会话即可直接使用；托管版本使用独立会话数据库（不读取你本机 OpenCode 的数据库），已打开的终端需要重开。',
-  opencodeTerminalInjection: '新终端窗口自动启用',
-  opencodeTerminalInjectionHint:
-    '打开后，新建的终端会话会自动把宿主托管的目录放到 PATH 最前面，并为其指定独立的会话数据库（避免与你自己的 OpenCode 安装/更高版本冲突）；关闭后新会话不再注入。只影响新会话，已打开的终端保持不变。首次使用可能需要在终端里执行 opencode auth login。',
-  opencodeTerminalInjectionSaved: '终端可用性已保存',
+  opencodeSessionDbNote:
+    '关闭后与电脑上的 OpenCode 共用同一份会话，版本差异较大时可能出现兼容问题。',
+  opencodeSessionDb: '使用独立会话数据库',
+  opencodeSessionDbHint:
+    '只决定宿主托管的 OpenCode CLI 读写哪一份会话数据库，不影响用哪个版本。\n· 打开：会话数据库用本应用自己的库，不和你电脑上安装的 OpenCode（命令行或官方桌面版）共用会话；配置与登录凭据仍与系统共用。\n· 关闭：使用你电脑上 OpenCode 的会话数据库，因此能和系统里的 OpenCode TUI、官方桌面版看到同一批会话。\n· 只影响新开的终端会话，已打开的终端保持不变；首次使用可能需要执行 opencode auth login。',
   harnessWizardDsh: 'DSH「Web 形态」',
   harnessWizardOpencode: 'OpenCode CLI',
 };

@@ -250,6 +250,7 @@ P3 自动化通过后必须停下，按 §2.2 用 grilling 轮次报告验证结
    - **未跟踪文件：** 脚本已 `git add -N`；手工执行必须先做，否则快照漏审。
    - **临时文件守卫：** 未跟踪的纯数字名 / `.tmp/.log/.out/.bak` 会被拒绝；临时脚本 / 输出放 `$env:TEMP` 或 `.review-diffs/tmp/`；确需纳入用 `--allow-untracked`。
    - **绝对断言门控：** 新增注释含「必然 / 永远 / always / never…」会生成 `claims-<phase>-rev<N>.md` + `claims-ack-<phase>-rev<N>.md`；逐条标 `[x]` 并写证据 / 降级措辞后脚本才放行。`--allow-claims` 只在每条断言都已由代码 / 测试证明时使用。
+   - **新用例门控：** 见简报 §1（`tests-ack-…`）。
 3. 子代理只读快照；终端 `git diff` 由主代理执行。每轮修复后 rev 递增并重生成**该阶段最新快照**；门控只校验每个文件在本阶段的最新 rev（历史 rev 无需重生）。复审看最新完整 diff（不看增量、不复用旧快照）。派发时给 `manifest-<phase>-rev<N>.md` 路径。
    - **目录消失降级：** 若 `.review-diffs/` 生成后消失（观察到的环境清理/同步现象），不要重复生成覆盖证据；改用 `--out "$env:TEMP\opencode\review-diffs-<phase>-rev<N>"` 生成稳定快照，报告同目录，`check-review-gate` / `archive-review-reports` 传 `--dir <该目录>`，并在进度文件记录实际目录与现象。
 
@@ -435,7 +436,7 @@ UI 引入可复用模式或修正规范时，提取标准并更新 `docs/design-
 - `codegraph-knowledge-graph` — 预检 / P0 的代码探索
 - `test-driven-development` — P2A 失败测试
 - `systematic-debugging` — P0 调查方法论补充；本技能负责端到端编排
-- `diagnosing-bugs` — 紧反馈环 / 排序假设 / 埋点优先级（本技能脱敏红线与 P0 步骤 2/4/7、P2A 接缝的依据）
+- `diagnosing-bugs` — 紧反馈环 / 排序假设 / 埋点优先级（P0 步骤 2/4/7 的依据）
 - `code-review` — 双轴审查与定点 / 规约 / 气味基线（P4 前置预检与 R1 的依据）
 - `verification-before-completion` — 宣告成功前验证
 - `run-project-surfaces` — 按手册启动 Tauri / 浏览器 / 双端（启动器，不代操作）

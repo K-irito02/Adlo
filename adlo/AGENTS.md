@@ -87,7 +87,8 @@ CSS 选择器/层叠/布局/主题变更：按 [desktop-ui-verification.md](../.
 | 后端命令   | `src-tauri/src/commands/app.rs` → `write_debug_logs_to_project`                                  |
 | 日志检索   | `pnpm run log:tail -- --file <path> --grep <regex> [--tail 80] [--max-line-chars 800]`（UTF-8 安全；超长行默认保留头尾并截断，替代被禁的 `Select-String`；`--grep` 支持开头 `(?i)` 忽略大小写） |
 | 持久化状态 | `node scripts/read-webview-state.mjs --identifier <id> --key <localStorage 键>`（只读解码 WebView2 localStorage；落点见 [storage-locations.md](../docs/architecture/core/storage-locations.md)） |
-| 渲染取证   | `ADL_WEBVIEW_DEBUG_PORT=9333 pnpm dev:tauri` → CDP（`/json/list`、`Page.captureScreenshot` 看合成像素、`Runtime.evaluate` 读运行时状态；dev 构建才认该变量，外部 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 会被覆盖）。终端专题见 [terminal.md](../docs/architecture/features/terminal.md#调试入口) |
+| 渲染取证   | `ADL_WEBVIEW_DEBUG_PORT=9333 pnpm dev:tauri` → CDP（`/json/list`、`Page.captureScreenshot`、`Runtime.evaluate`；外部 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 会被覆盖）。正式版默认关；让用户复现时加 `ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` 并设同端口后重启。终端专题见 [terminal.md](../docs/architecture/features/terminal.md#调试入口) |
+| 驱动已运行窗口 | `node scripts/cdp-eval.mjs --port <cdp> --file <js>`（支持 async IIFE/await，可在同一文件里做完「改尺寸 → 等 → 读状态」；另有 `--expr` / `--hover` / `--drag-*`） | 复现或驱动已运行实例时用它，不要自建 CDP 客户端 |
 | CDP 归属   | **连 CDP 前先跑 `pnpm run dev:status`**：它列出每个 CDP 端口的 `owner`（`(main)` / `slot-N`）与页面 URL。端口已按工作树派生（主工作树 9333，slot-N → 9333+N），但显式设过 `ADL_WEBVIEW_DEBUG_PORT` 时仍可能撞。探到别的工作树的窗口会表现为「插件清单为空」「标签页不存在」这类**假象**，不是业务 bug |
 | 网络预检   | `pnpm run probe:net`（长操作前确认 Gitee/GitHub 的 API 与 git 端点可达） |
 | 剪贴板 E2E | `pnpm run test:clipboard-e2e`（会写系统剪贴板，手工触发；断言 `clip.exe` ×N 全部入库） |

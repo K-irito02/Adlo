@@ -301,7 +301,7 @@ const GROUP_BLOCK_ENTRIES: BlockEntry[] = [
     ],
   },
   {
-    // OpenCode CLI「版本管理」块（与 DSH 块同构：来源/终端可用性/当前/检查/正式/预发布/官方信息）。
+    // OpenCode CLI「版本管理」块（与 DSH 块同构：来源/会话库隔离/当前/检查/正式/预发布/官方信息）。
     group: 'opencode',
     anchorId: 'version',
     labelKey: 'opencodeVersionTitle',
@@ -311,8 +311,8 @@ const GROUP_BLOCK_ENTRIES: BlockEntry[] = [
         hintKeys: ['opencodeSourceDesc', 'opencodeSourceHint'],
       },
       {
-        labelKey: 'opencodeTerminalInjection',
-        hintKeys: ['opencodeTerminalInjectionHint', 'opencodeTerminalNote'],
+        labelKey: 'opencodeSessionDb',
+        hintKeys: ['opencodeSessionDbHint', 'opencodeSessionDbNote'],
       },
       {
         labelKey: 'opencodeCurrentVersion',

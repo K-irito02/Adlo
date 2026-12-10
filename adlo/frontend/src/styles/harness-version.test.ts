@@ -39,17 +39,26 @@ describe('harness version note color (user-approved dimmed blue)', () => {
     expect(body).toContain('color: var(--harness-note-fg)');
   });
 
-  it('darkens the inline error color for light theme and keeps danger for dark', () => {
-    // 亮色下 `--danger` 对白底对比不足：必须混入正文色压深；暗色保持原 danger。
+  it('paints the inline error as a square red block with a hollow red close button', () => {
+    // 行内失败原因改为「红字 + 红底直角块」：底色/字色走 pastel danger 令牌，
+    // 关闭按钮为空心直角红框（内部填卡片底色，红底不透出）。
     const row = ruleBody(harnessCss, '.adl-harness-version__row-error');
     expect(row).not.toBeNull();
-    expect(row).toContain('color: var(--adl-harness-error-fg)');
-    const light = ruleBody(harnessCss, '.adl-harness-version');
-    expect(light).toContain(
-      '--adl-harness-error-fg: color-mix(in srgb, var(--danger) 55%, var(--text-primary))',
-    );
-    const dark = ruleBody(harnessCss, "[data-theme='dark'] .adl-harness-version");
-    expect(dark).toContain('--adl-harness-error-fg: var(--danger)');
+    expect(row).toContain('background: var(--pastel-danger-bg)');
+    expect(row).toContain('color: var(--pastel-danger-fg)');
+    expect(row).toContain('border-radius: 0');
+    expect(row).toContain('display: inline-block');
+    const dismiss = ruleBody(harnessCss, '.adl-harness-version__row-error-dismiss');
+    expect(dismiss).not.toBeNull();
+    expect(dismiss).toContain('border: 1px solid currentColor');
+    expect(dismiss).toContain('background: var(--bg-card)');
+    expect(dismiss).toContain('border-radius: 0');
+  });
+
+  it('keeps the version picker at least as wide as its content', () => {
+    const body = ruleBody(harnessCss, '.adl-harness-version__version-picker');
+    expect(body).not.toBeNull();
+    expect(body).toContain('min-width: fit-content');
   });
 
   it('keeps the opencode source-summary mode muted with a compound selector', () => {

@@ -330,7 +330,7 @@ const sourceStatus: OpencodeSourceStatus = {
     hostVersion: MOCK_VERSION,
   },
   config: { version_source: 'auto', source_mode: 'auto', npm_registry: 'https://registry.npmjs.org' },
-  terminalInjection: true,
+  isolatedSessionDb: false,
 };
 
 function syncEffective(): void {
@@ -424,8 +424,8 @@ export const mockOpencode: OpencodeBridge = {
     syncEffective();
     return ok(true);
   },
-  setTerminalInjection: (enabled) => {
-    sourceStatus.terminalInjection = enabled;
+  setIsolatedSessionDb: (enabled) => {
+    sourceStatus.isolatedSessionDb = enabled;
     return ok(true);
   },
 };

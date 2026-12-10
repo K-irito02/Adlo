@@ -11,7 +11,6 @@ import { ConfirmDialog } from '@components/ConfirmDialog';
 import {
   HarnessVersionCard,
   type HarnessVersionCardHandle,
-  type HarnessVersionSlotContext,
 } from '@features/harness/HarnessVersionCard';
 import { useHarnessBlockRefresh } from '@features/harness/hooks/useHarnessBlockRefresh';
 import { resetHarnessVersionOps } from '@features/harness/harnessVersionOps';
@@ -19,6 +18,7 @@ import type { OpencodeBridge, OpencodeSourceStatus } from '@shared/ipc/opencode'
 import {
   createOpencodeVersionBridge,
   peekOpencodeSource,
+  patchOpencodeIsolatedSessionDb,
   prefetchOpencodeSnapshot,
   resetOpencodeSnapshotCache,
 } from './opencodeVersionBridge';
@@ -29,54 +29,88 @@ import { executeOpencodeResetPlan } from '@shared/settings-reset/opencodeReset';
 import { isTauriShell, subscribeChannel } from '../../../tauri-bridge/tauri-shared';
 
 /**
- * 终端可用性开关行（OpenCode 专属来源插槽）：新终端窗口自动启用 + 说明小字。
+ * 会话数据库开关行（OpenCode 专属来源插槽）：只控制「是否使用独立会话数据库」
+ * + 说明小字。
  *
- * 开关走通用 `adl-settings-toggle`（`role=switch`），说明文字下沉为标题下方
- * 中性灰小字；只影响新会话，已打开的终端保持不变。
+ * 这一项是「来源级偏好」，不是版本操作：不走卡片的忙碌门（`run`），否则整卡
+ * 一起置灰、读数扫光，还要等一次完整快照重载才回落——表现为「开关很慢、其它
+ * 设置项跟着变」。这里用本地乐观值立即翻转，失败回滚并提示。
  */
-function TerminalInjectionRows({
+function SessionDbRows({
   bridge,
   source,
   disabled,
-  run,
+  notify,
+  onSaved,
 }: {
   bridge: OpencodeBridge | undefined;
   source: OpencodeSourceStatus | null;
   disabled: boolean;
-  run: HarnessVersionSlotContext<OpencodeSourceStatus>['run'];
+  notify: (message: string, tone: 'success' | 'error') => void;
+  /** 写盘成功后回调：宿主同步会话级缓存（不重载整卡），参数为写入后的值。 */
+  onSaved: (enabled: boolean) => void;
 }) {
   const { t } = useTCopy();
-  const enabled = source?.terminalInjection ?? true;
+  const remote = source?.isolatedSessionDb;
+  const [enabled, setEnabled] = useState(remote ?? false);
+  const [pending, setPending] = useState(false);
+
+  // 快照刷新 / 组级恢复 / 切组回来后以服务端值为准；快照缺失（读取失败）时保留本地值，
+  // 避免一次失败的重载把用户刚切换的开关弹回旧状态。
+  useEffect(() => {
+    if (remote !== undefined) {
+      setEnabled(remote);
+    }
+  }, [remote]);
+
+  const toggle = () => {
+    if (!bridge || pending) {
+      return;
+    }
+    const next = !enabled;
+    setEnabled(next);
+    setPending(true);
+    void (async () => {
+      try {
+        const result = await bridge.setIsolatedSessionDb(next);
+        if (!result.ok) {
+          setEnabled(!next);
+          notify(result.error.message || t.harnessVersionOpFailed, 'error');
+        } else {
+          // 成功不弹 toast：开关本身就是反馈。同步宿主缓存与侧边栏聚合判定，
+          // 但不重载整卡（重载会拖慢、并可能被旧快照覆盖）。
+          onSaved(next);
+        }
+      } catch {
+        setEnabled(!next);
+        notify(t.harnessVersionOpFailed, 'error');
+      } finally {
+        setPending(false);
+      }
+    })();
+  };
+
   return (
     <div
       className="adl-settings-row adl-harness-version__row--center"
-      data-settings-row={t.opencodeTerminalInjection}
+      data-settings-row={t.opencodeSessionDb}
     >
       <div className="adl-settings-row__label">
         <div className="adl-settings-row__label-text">
-          <SettingsHintButton content={t.opencodeTerminalInjectionHint} />
-          <span>{t.opencodeTerminalInjection}</span>
+          <SettingsHintButton content={t.opencodeSessionDbHint} />
+          <span>{t.opencodeSessionDb}</span>
         </div>
-        <small>{t.opencodeTerminalNote}</small>
+        <small>{t.opencodeSessionDbNote}</small>
       </div>
       <div className="adl-settings-row__control">
         <button
           type="button"
           role="switch"
           aria-checked={enabled}
-          aria-label={t.opencodeTerminalInjection}
-          disabled={disabled || !bridge}
+          aria-label={t.opencodeSessionDb}
+          disabled={disabled || !bridge || pending}
           className={`adl-settings-toggle${enabled ? ' is-on' : ''}`}
-          onClick={() => {
-            const next = !enabled;
-            void run(async () => {
-              if (!bridge) {
-                return { ok: false };
-              }
-              const result = await bridge.setTerminalInjection(next);
-              return result.ok ? { ok: true } : { ok: false, error: result.error.message };
-            }, t.opencodeTerminalInjectionSaved);
-          }}
+          onClick={toggle}
         >
           <span className="adl-settings-toggle__track">
             <span className="adl-settings-toggle__thumb" />
@@ -92,7 +126,7 @@ function TerminalInjectionRows({
  *
  * `resolvedByMode[mode]` 是忽略运行态的偏好解析；`systemPinned` 只用于「系统托管」
  * 说明文案（偏好为系统安装或解析落在系统安装都算用户把版本交给系统维护）。
- * 行级显隐（当前版本行 / 终端开关）不读这里，统一用卡片派生的 `systemManaged`。
+ * 行级显隐（当前版本行 / 会话库开关）不读这里，统一用卡片派生的 `systemManaged`。
  */
 function resolveOpencodeSource(source: OpencodeSourceStatus | null) {
   const mode = source?.versionSource.mode ?? 'auto';
@@ -138,7 +172,7 @@ export function OpencodeSettings() {
           }
           // 聚合信号（供侧边栏行禁用判定；来源未知时保持启用 fail-open）。
           setOpencodeBlocksAtDefault(
-            source.versionSource.mode === 'auto' && source.terminalInjection === true,
+            source.versionSource.mode === 'auto' && source.isolatedSessionDb === false,
           );
         },
       }),
@@ -215,8 +249,8 @@ export function OpencodeSettings() {
       try {
         const result = await executeOpencodeResetPlan({
           saveVersionSource: async (mode) => (await rawBridge.saveVersionSource(mode)).ok,
-          setTerminalInjection: async (enabled) =>
-            (await rawBridge.setTerminalInjection(enabled)).ok,
+          setIsolatedSessionDb: async (enabled) =>
+            (await rawBridge.setIsolatedSessionDb(enabled)).ok,
         });
         if (!result.ok) {
           showToast(t.harnessVersionOpFailed, 'error');
@@ -300,19 +334,30 @@ export function OpencodeSettings() {
           descStable: t.opencodeStableDesc,
           prereleaseHint: t.opencodePrereleaseHint,
           descPrerelease: t.opencodePrereleaseDesc,
-          sourceFooter: ({ systemManaged, sourceExtra, disabled, run }) => {
-            // 系统安装生效时版本由用户自行维护，宿主侧没有可注入的 CLI，
-            // 「新终端窗口自动启用」一并隐藏（系统版本本来就在 PATH 上）。
+          sourceFooter: ({ systemManaged, sourceExtra, disabled }) => {
+            // 系统安装生效时版本由用户自行维护，宿主侧不注入任何东西，
+            // 「独立会话数据库」也随之失去意义，一并隐藏。
             // 判据直接用卡片派生的 systemManaged，避免与卡片的隐行规则各写一套。
             if (systemManaged) {
               return null;
             }
             return (
-              <TerminalInjectionRows
+              <SessionDbRows
                 bridge={rawBridge}
                 source={sourceExtra}
                 disabled={disabled}
-                run={run}
+                notify={showToast}
+                onSaved={(enabled) => {
+                  // 同步会话级缓存（模块 + ops 快照），不发起网络重载：避免
+                  // 「写盘成功但目录腿失败」弹加载失败、以及旧快照把开关按回旧值。
+                  const patched = patchOpencodeIsolatedSessionDb(enabled);
+                  if (patched) {
+                    setSummarySource(patched);
+                    setOpencodeBlocksAtDefault(
+                      patched.versionSource.mode === 'auto' && enabled === false,
+                    );
+                  }
+                }}
               />
             );
           },

@@ -34,7 +34,7 @@ export interface HarnessVersionSlotContext<TSource> {
   sourceExtra: TSource | null;
   /**
    * 系统安装真实在生效（卡片据此隐藏了「当前版本」行）。插槽里与版本管理相关的
-   * 控件（如 OpenCode 的终端注入开关）应据同一事实隐藏，避免各算一套判据。
+   * 控件（如 OpenCode 的会话库隔离开关）应据同一事实隐藏，避免各算一套判据。
    */
   systemManaged: boolean;
   /** 走卡片的忙碌/反馈/刷新流程执行一个工具专属操作。 */
@@ -77,7 +77,7 @@ export interface HarnessVersionSlots<TSource> {
   descPrerelease?: string;
   /** 版本来源行内的说明行（工具专属来源解释，旧 DSH 行内警告口径）。 */
   sourceNote?: HarnessVersionSlot<TSource>;
-  /** 来源行之后、当前版本行之前的工具专属行（如 OpenCode 的终端可用性开关）。 */
+  /** 来源行之后、当前版本行之前的工具专属行（如 OpenCode 的会话库隔离开关）。 */
   sourceFooter?: HarnessVersionSlot<TSource>;
   /** 当前版本读数旁的运行态版本号（DSH）；不得承载更新结论、来源说明或运行地址。 */
   runtimeReadout?: HarnessVersionSlot<TSource>;

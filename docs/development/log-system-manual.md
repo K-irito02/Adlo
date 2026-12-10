@@ -133,7 +133,7 @@ pnpm dev:tauri
 
 | 进程 / 模式 | 目录 | 文件名 |
 |-------------|------|--------|
-| Tauri 桌面壳 | `<仓库根>/.adl-logs/` | `terminal-logs*.txt`（壳 tracing）、`debug-logs*.txt`（壳调试日志） |
+| Tauri 桌面壳 | `<仓库根>/.adl-logs/` | `terminal-logs*.txt`（壳 tracing）、`debug-logs*.txt`（壳调试日志）、`app-*.log`（启动器对壳子进程 stdout/stderr 的 tee：PTY/渲染等只在 stdout 出现的行也能用 `log-tail` grep） |
 | 浏览器前端（dev preview service） | `<仓库根>/.adl-logs/` | `debug-logs-browser*.txt`（与壳的 `debug-logs*.txt` **分名**，避免双端并行时互相覆盖） |
 | adl-server 后端引擎 | `<仓库根>/adlo/.adl-logs/` | `adl-server-logs*.txt` |
 
@@ -334,7 +334,7 @@ crates/adl-logging/            # 统一日志 crate
 那是不同故障源，需要按模块单独排查。
 
 ### Q: `.adl-logs/terminal-logs.txt` 为空
-先确认文件层过滤器未被 `RUST_LOG` 收紧到 `error` 以上；若仍为空，按文件写入权限方向排查（如 `OpenOptions` 是否带写权限）。
+先确认 `RUST_LOG` 没把文件层过滤器收紧（启动器在这时会打印 `[adl-run] RUST_LOG is set …` 警告）；若仍为空，按文件写入权限方向排查（如 `OpenOptions` 是否带写权限），或直接读启动器 tee 出来的 `.adl-logs/app-*.log`（壳子进程 stdout 原文）。
 
 ### Q: 日志里出现 `[2m` `[32m` 之类的乱码
 ANSI 颜色码。文件层已 `.with_ansi(false)`；若仍出现请检查该层是否确实调用了它。

@@ -4,7 +4,9 @@ import type { OpencodeBridge, OpencodeSourceStatus } from '@shared/ipc/opencode'
 import type { DshSourceConfig, DshTestResult } from '@shared/ipc/dsh';
 import {
   createOpencodeVersionBridge,
+  patchOpencodeIsolatedSessionDb,
   peekOpencodeSource,
+  prefetchOpencodeSnapshot,
   resetOpencodeSnapshotCache,
 } from '../opencodeVersionBridge';
 
@@ -33,7 +35,7 @@ function sourceStatus(overrides: Partial<OpencodeSourceStatus> = {}): OpencodeSo
       source_mode: 'auto',
       npm_registry: 'https://registry.npmjs.org',
     },
-    terminalInjection: true,
+    isolatedSessionDb: true,
     ...overrides,
   };
 }
@@ -72,7 +74,7 @@ function makeBridge(
     reinstall: vi.fn(async () => ok('1.3.0')),
     getSourceStatus: vi.fn(async () => ok(sourceStatus())),
     saveVersionSource: vi.fn(async () => ok(true)),
-    setTerminalInjection: vi.fn(async () => ok(true)),
+    setIsolatedSessionDb: vi.fn(async () => ok(true)),
     ...bridge,
   } as OpencodeBridge;
   const adapter = createOpencodeVersionBridge({
@@ -111,6 +113,67 @@ describe('opencodeVersionBridge', () => {
     expect(peekOpencodeSource()).toBeNull();
     await adapter.load();
     expect(peekOpencodeSource()?.config.npm_registry).toBe('https://registry.npmjs.org');
+  });
+
+  it('晚到的旧 load 不得覆盖本地写入的会话库开关（cacheEpoch 守卫）', async () => {
+    const { raw, adapter } = makeBridge();
+    await adapter.load(); // 先有缓存，补丁才有落点
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    raw.getSourceStatus = vi.fn(async () => {
+      await gate;
+      return ok(sourceStatus({ isolatedSessionDb: false }));
+    }) as never;
+
+    const slow = adapter.load();
+    patchOpencodeIsolatedSessionDb(true);
+    release();
+    await slow;
+
+    expect(peekOpencodeSource()?.isolatedSessionDb).toBe(true);
+  });
+
+  it('reset 之后在途的旧 prefetch 不得把缓存写回来', async () => {
+    const { raw } = makeBridge();
+    (window as unknown as { digitalLife?: unknown }).digitalLife = { opencode: raw };
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    raw.getSourceStatus = vi.fn(async () => {
+      await gate;
+      return ok(sourceStatus());
+    }) as never;
+
+    const prefetch = prefetchOpencodeSnapshot();
+    resetOpencodeSnapshotCache();
+    release();
+    await prefetch;
+
+    expect(peekOpencodeSource()).toBeNull();
+    delete (window as unknown as { digitalLife?: unknown }).digitalLife;
+  });
+
+  it('reset 之后在途的旧 load 不得把缓存写回来', async () => {
+    const { raw, adapter } = makeBridge();
+    await adapter.load();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    raw.getSourceStatus = vi.fn(async () => {
+      await gate;
+      return ok(sourceStatus());
+    }) as never;
+
+    const slow = adapter.load();
+    resetOpencodeSnapshotCache();
+    release();
+    await slow;
+
+    expect(peekOpencodeSource()).toBeNull();
   });
 
   it('loadFast reads only the local status and reuses the cached catalog/source', async () => {
@@ -306,7 +369,7 @@ describe('opencodeVersionBridge', () => {
     expect(raw.update).not.toHaveBeenCalled();
   });
 
-  it('passes the terminal-injection source data through the snapshot slot', async () => {
+  it('passes the isolated-session-db source data through the snapshot slot', async () => {
     const { adapter } = makeBridge();
     const snapshot = await adapter.load();
 
@@ -316,7 +379,7 @@ describe('opencodeVersionBridge', () => {
       systemManaged: false,
     });
     expect(snapshot.sourceExtra).toMatchObject({
-      terminalInjection: true,
+      isolatedSessionDb: true,
       config: { npm_registry: 'https://registry.npmjs.org' },
     });
   });

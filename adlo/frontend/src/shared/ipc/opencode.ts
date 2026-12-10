@@ -33,8 +33,13 @@ export interface OpencodeSourceStatus {
     source_mode: 'auto' | 'manual';
     npm_registry: string;
   };
-  /** 是否把宿主托管版本注入新终端会话的 PATH。 */
-  terminalInjection: boolean;
+  /**
+   * 宿主托管的 OpenCode CLI 是否使用独立会话数据库。
+   *
+   * 与「是否使用托管版本」无关：来源解析为宿主托管时总会使用托管版本；
+   * 本字段只决定会话库与本应用隔离，还是与系统上的 OpenCode 共用。
+   */
+  isolatedSessionDb: boolean;
 }
 
 export interface OpencodeBridge {
@@ -56,5 +61,5 @@ export interface OpencodeBridge {
   reinstall: () => Promise<IpcResult<string>>;
   getSourceStatus: () => Promise<IpcResult<OpencodeSourceStatus>>;
   saveVersionSource: (mode: DshVersionSourceMode) => Promise<IpcResult<boolean>>;
-  setTerminalInjection: (enabled: boolean) => Promise<IpcResult<boolean>>;
+  setIsolatedSessionDb: (enabled: boolean) => Promise<IpcResult<boolean>>;
 }

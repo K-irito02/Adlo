@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import {
   buildScopeOwnership,
   collectClaimHints,
+  collectNewTests,
+  extractTestTitles,
   findSuspiciousUntracked,
   isGeneratedArtifact,
   matchesScopePattern,
@@ -16,7 +18,9 @@ import {
   safeSnapshotName,
   suggestScopeGlobs,
   validateClaimAck,
+  validateTestsAck,
   writeClaimAckTemplate,
+  writeTestsAckTemplate,
 } from "./review-snapshot.mjs";
 
 test("rejects numeric and temp-looking untracked files", () => {
@@ -51,11 +55,66 @@ test("keeps normal new source and docs files", () => {
   );
 });
 
+test("extracts inline and folded test titles from added lines", () => {
+  const titles = extractTestTitles([
+    "  it('inline title', async () => {",
+    "  it(",
+    "    'folded title',",
+    '  test.each([1])("each title", () => {',
+    "  const it = 1;",
+  ]);
+  assert.deepEqual(titles, ["inline title", "folded title", "each title"]);
+});
+
+test("collectNewTests keeps only test files and dedupes by file+title", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-tests-"));
+  try {
+    writeFileSync(
+      join(dir, "a_test.test.ts-r1-rev1.diff"),
+      ["+++ b/x", "+  it('dup', () => {});", "+  it('dup', () => {});"].join("\n"),
+    );
+    writeFileSync(
+      join(dir, "a_src.ts-r1-rev1.diff"),
+      ["+++ b/x", "+  it('not a test file', () => {});"].join("\n"),
+    );
+    const result = collectNewTests(["a_test.test.ts", "a_src.ts"], dir, "r1", 1);
+    assert.deepEqual(result.cases, [{ file: "a_test.test.ts", name: "dup" }]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("tests ack blocks until every new case names the red-on-removal line", () => {
+  const cases = [
+    { file: "a.test.ts", name: "first" },
+    { file: "a.test.ts", name: "second" },
+  ];
+  assert.equal(validateTestsAck("", cases).ok, false);
+  assert.deepEqual(validateTestsAck("- [x] a.test.ts::first — 删掉 X 后变红", cases).missing, [
+    cases[1],
+  ]);
+
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-tests-"));
+  try {
+    const ackPath = join(dir, "tests-ack-r1-rev1.md");
+    writeTestsAckTemplate(ackPath, "r1", 1, cases);
+    assert.match(readFileSync(ackPath, "utf8"), /\[ \] a\.test\.ts::first/);
+    writeFileSync(ackPath, "- [x] a.test.ts::first — 删掉 X 后变红\n");
+    writeTestsAckTemplate(ackPath, "r1", 2, cases);
+    const text = readFileSync(ackPath, "utf8");
+    assert.match(text, /\[x\] a\.test\.ts::first — 删掉 X 后变红/);
+    assert.match(text, /\[ \] a\.test\.ts::second/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("parses the new escape hatches", () => {
-  const options = parseArgs(["--rev", "3", "--allow-untracked", "--allow-claims"]);
+  const options = parseArgs(["--rev", "3", "--allow-untracked", "--allow-claims", "--allow-tests"]);
   assert.equal(options.rev, 3);
   assert.equal(options.allowUntracked, true);
   assert.equal(options.allowClaims, true);
+  assert.equal(options.allowTests, true);
   assert.equal(options.excludeGenerated, false);
 });
 

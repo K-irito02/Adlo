@@ -70,7 +70,7 @@ export interface HarnessVersionSnapshot<TSource = unknown> {
   status: HarnessVersionStatus | null;
   catalog: HarnessVersionCatalog | null;
   source: HarnessVersionSourceStatus | null;
-  /** 工具专属来源数据（如 OpenCode 的 terminalInjection），原样交给插槽渲染。 */
+  /** 工具专属来源数据（如 OpenCode 的 isolatedSessionDb），原样交给插槽渲染。 */
   sourceExtra?: TSource | null;
   failed?: boolean;
   /**

@@ -87,4 +87,4 @@
 - [docs/development/project-engineering-constraints.md](./docs/development/project-engineering-constraints.md) — 工程约束
 - [docs/development/adding-an-ipc-domain.md](./docs/development/adding-an-ipc-domain.md) — 新增 IPC 域端到端接线清单
 - [docs/knowledge-base/README.md](./docs/knowledge-base/README.md) — 经验教训索引
-- [docs/agents/session-evidence.md](./docs/agents/session-evidence.md) — 会话证据来源（retro / 收尾排查）
+- [docs/agents/session-evidence.md](./docs/agents/session-evidence.md) — 会话证据来源；也写着「驱动/读取已运行实例」的标准做法（`cdp-eval.mjs` / `ui-probe --attach`），复现与取证前先看它

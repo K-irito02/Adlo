@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTCopy } from '@i18n/useTCopy';
 
 export type HarnessChannelKey = 'stable' | 'prerelease';
@@ -19,6 +19,8 @@ const MENU_OFFSET = 6;
 const MENU_MAX_HEIGHT = 280;
 const MENU_MIN_HEIGHT = 80;
 const VIEWPORT_MARGIN = 8;
+/** 实测宽度之外的留白（不是卡片内边距合计）：让「版本号 + 徽章 + 勾」单行放下时不挤压换行。 */
+const PICKER_EXTRA_WIDTH = 8;
 
 /** 行内选择器的生效版本：用户选择 → 当前版本 → 通道最新。 */
 export function pickEffective<T extends { version: string }>(
@@ -55,6 +57,30 @@ function maxWidth(a: number | null, b: number | null): number | null {
     return a;
   }
   return Math.max(a, b);
+}
+
+/**
+ * 读取测量尺宽度（像素），不可信时返回 null。
+ *
+ * 测量尺是 `visibility:hidden` 的绝对定位副本：设置面板处于隐藏态、宽度为 0
+ * 或尚未布局时 `scrollWidth` 读到 0。这种读数一旦写进 state 就会一直粘住
+ * （依赖只有版本列表与徽章文案，布局恢复不会重测），表现为下拉框盒宽只有
+ * 8px、灰底只剩一小条而版本号/徽章溢到框外。故不可信读数直接丢弃，
+ * 交给 `ResizeObserver` 在面板恢复宽度后重测。
+ */
+function readVersionMenuWidth(el: HTMLDivElement | null): number | null {
+  if (!el) {
+    return null;
+  }
+  const contentWidth = Math.ceil(el.scrollWidth);
+  if (contentWidth <= 0) {
+    return null;
+  }
+  const capped = Math.min(
+    contentWidth + PICKER_EXTRA_WIDTH,
+    window.innerWidth - 2 * VIEWPORT_MARGIN,
+  );
+  return capped > 0 ? capped : null;
 }
 
 export interface HarnessChannelMenuOptions {
@@ -102,30 +128,46 @@ export function useHarnessVersionChannelMenu({
   // 分区最长选项实测宽度：下拉框与菜单卡片同宽，取“菜单项 replica”与
   // “下拉框 replica（含箭头）”两者最大。徽章文案随语言变化，故依赖徽章文案重测。
   const installedBadgeText = t.harnessVersionInstalled;
-  useLayoutEffect(() => {
-    const measure = (ref: { current: HTMLDivElement | null }) => {
-      const el = ref.current;
-      if (!el) {
-        return null;
-      }
-      // 卡片内边距（左右 space-1）计入，保证内容不挤压换行；钳制非负与视口。
-      return Math.max(
-        0,
-        Math.min(Math.ceil(el.scrollWidth) + 8, window.innerWidth - 2 * VIEWPORT_MARGIN),
-      );
-    };
+  const measureWidths = useCallback(() => {
     const measured = {
-      stable: maxWidth(measure(stableSizerRef), measure(stablePickerSizerRef)),
-      prerelease: maxWidth(measure(prereleaseSizerRef), measure(prereleasePickerSizerRef)),
+      stable: maxWidth(
+        readVersionMenuWidth(stableSizerRef.current),
+        readVersionMenuWidth(stablePickerSizerRef.current),
+      ),
+      prerelease: maxWidth(
+        readVersionMenuWidth(prereleaseSizerRef.current),
+        readVersionMenuWidth(prereleasePickerSizerRef.current),
+      ),
     };
     // 两个通道的下拉框/菜单保持同一水平宽度：取两者实测最大值。
+    // 都不可测（面板隐藏 / 未布局）时保持 null，让下拉框回退内容宽度而不是写死一个假值。
     const common = maxWidth(measured.stable, measured.prerelease);
     const next = { stable: common, prerelease: common };
     // 相等时复用旧引用，避免无意义重渲染。
     setMenuWidths((prev) =>
       prev.stable === next.stable && prev.prerelease === next.prerelease ? prev : next,
     );
-  }, [stableInfos, prereleaseInfos, installedBadgeText]);
+  }, []);
+  useLayoutEffect(() => {
+    measureWidths();
+  }, [measureWidths, stableInfos, prereleaseInfos, installedBadgeText]);
+
+  // 面板宽度从 0 恢复（切组返回 / 拖动 / 覆盖态切换）时重测：
+  // 首帧可能量不到宽度（`scrollWidth = 0`），不重测就会一直用回退值或残留旧宽度。
+  useEffect(() => {
+    const anySizer =
+      stablePickerSizerRef.current ??
+      stableSizerRef.current ??
+      prereleasePickerSizerRef.current ??
+      prereleaseSizerRef.current;
+    const anchor = anySizer?.closest('.adl-settings-panel') ?? document.documentElement;
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(() => measureWidths());
+    observer.observe(anchor);
+    return () => observer.disconnect();
+  }, [measureWidths, stableInfos, prereleaseInfos]);
 
   /**
    * 版本菜单几何：菜单经 Portal 挂到 body（fixed），不受设置面板滚动容器
