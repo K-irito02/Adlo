@@ -902,6 +902,12 @@ async function main() {
   log(`lockfiles: cargo=${cargoLock.length} external, npm=${npmLock.length} snapshots`);
 
   const metadata = readCargoMetadata();
+  if (CHECK && metadata.size === 0) {
+    process.stderr.write(
+      "[notices] hint: cargo metadata is unavailable offline (it needs every target in Cargo.lock); " +
+        "run `cargo fetch --locked` in adlo/ first\n",
+    );
+  }
   const registryRoots = cargoRegistryRoots();
   const storeMap = new Map([...scanPnpmStores(), ...scanHoistedNodeModules()]);
   log(`local metadata: cargo=${metadata.size}, npm store=${storeMap.size}`);

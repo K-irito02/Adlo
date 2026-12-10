@@ -116,6 +116,14 @@ jobs:
         working-directory: adlo
         run: pnpm --dir frontend run build
 
+      # notices:check 用 `cargo metadata --offline` 解析整张依赖图，而 Cargo.lock
+      # 含所有平台的依赖（gtk / webkit2gtk / objc2 / android_system_properties…）。
+      # Windows runner 上 clippy 只下载当前 target 的 crate，缺包会让 metadata 在
+      # offline 下失败、回退成不完整的声明数据，误报「声明过期」。先取全平台源码。
+      - name: fetch all cargo dependencies
+        working-directory: adlo
+        run: cargo fetch --locked
+
       - name: check:all
         working-directory: adlo
         run: pnpm run check:all
