@@ -232,6 +232,20 @@ describe('HarnessVersionCard old-DSH structure', () => {
     expect(stableRow.className).not.toContain('adl-harness-version__row--center');
   });
 
+  it('不把「量不到宽度」的读数写成 inline width（灰底残缺回归）', async () => {
+    const bridge = dshBridge();
+    const { container } = renderDshCard(bridge);
+    await screen.findByRole('button', { name: '1.1.0' });
+
+    const pickers = container.querySelectorAll<HTMLElement>('.adl-harness-version__version-picker');
+    expect(pickers.length).toBeGreaterThan(0);
+    for (const picker of pickers) {
+      // 本用例环境（jsdom）下 scrollWidth 读数为 0，等价于面板未布局。旧实现会写成 8px，
+      // 于是灰底只剩一小条、版本号/徽章溢出到框外；现在必须保持无 inline width。
+      expect(picker.style.width).toBe('');
+    }
+  });
+
   it('opens the channel picker menu with version/time/badges/check-slot and aria wiring', async () => {
     const bridge = dshBridge();
     const { container } = renderDshCard(bridge);

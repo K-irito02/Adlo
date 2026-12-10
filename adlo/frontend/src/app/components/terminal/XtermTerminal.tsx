@@ -125,6 +125,10 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
             if (entry.terminal.cols === dims.cols && entry.terminal.rows === dims.rows) {
               return;
             }
+            // 旧几何下已到达、但还留在 rAF 合批里的输出必须先落地：否则它会被写进刚改
+            // 尺寸的新网格，产生 TUI 自己模型之外的残留单元格（TUI 只补差分，永不覆盖，
+            // 表现为重影 / 错行，只有重启 TUI 才恢复）。与 rekey 前先 flush 同一约束。
+            terminalXtermPool.flushPendingWrites(entry.sessionId);
             // WebGL 渲染器 resize 时画布尺寸与纹理会短暂不同步，合成器会把旧帧拉伸到新尺寸，
             // 表现为「TUI 瞬间假变大再消失」。提交时先隐藏终端，等下一帧渲染完成再显示。
             const element = entry.terminal.element;

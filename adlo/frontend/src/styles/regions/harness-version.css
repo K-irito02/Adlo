@@ -304,38 +304,46 @@
   overflow: visible;
 }
 
-/* 行内失败原因（安装/卸载/重装/检查更新失败）：红色、可关闭，与 toast 并存。
-   回到设置组后仍能看到失败原因，避免「操作像被中止但没有反馈」。 */
+/* 行内失败原因（安装/卸载/重装/检查更新失败）：红字 + 红色底、四角直角，
+   关闭按钮跟随文案末尾（不是行最右），按钮本身空心红框、无红底。与 toast 并存。 */
 .adl-harness-version__row-error {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-1);
+  /* 底色只包住文案与关闭按钮（不是整行通栏），这样关闭按钮"跟随文案结尾"才成立。 */
+  display: inline-block;
+  max-width: 100%;
   margin-top: var(--space-1);
-  color: var(--adl-harness-error-fg);
+  padding: var(--space-1) var(--space-2);
+  background: var(--pastel-danger-bg);
+  color: var(--pastel-danger-fg);
+  border-radius: 0;
   font-size: var(--text-xs);
   line-height: 1.45;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
-.adl-harness-version__row-error-text {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .adl-harness-version__row-error-dismiss {
-  flex: 0 0 auto;
-  padding: 0 2px;
-  border: 0;
-  background: transparent;
+  /* 空心按钮：内部用卡片底色盖住提示块的红底，只留红框与红叉。
+     SVG 图标由 inline-grid 精确居中（文本 × 受字体基线影响，肉眼会偏）。 */
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-left: var(--space-1);
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 0;
+  background: var(--bg-card);
   color: inherit;
-  font: inherit;
-  line-height: inherit;
+  line-height: 1;
+  vertical-align: -3px;
   cursor: pointer;
 }
 
+/* 悬停只提亮边框与字色，不给按钮加红底（用户要求：空心红框）。 */
 .adl-harness-version__row-error-dismiss:hover {
+  background: transparent;
   color: var(--text-primary);
+  border-color: var(--text-primary);
 }
 
 /* DSH 来源切换对话框正文：保留原文换行（对话框为 Portal，不在卡片子树内）。 */
@@ -507,6 +515,9 @@
   transition: var(--transition-colors);
   flex-shrink: 0;
   justify-content: space-between;
+  /* 兜底：宽度由 JS 实测值写成 inline width，任何异常值都不允许把盒子压得比内容窄
+     （否则灰底只剩一小条、版本号/徽章溢出到框外）。 */
+  min-width: fit-content;
   /* 同行时把右侧按钮组推到最右；换行后按钮组另起一行贴左。 */
   margin-right: auto;
 }

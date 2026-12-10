@@ -221,6 +221,11 @@ export class TerminalXtermPool {
     });
   }
 
+  /** 把某会话已排队待写（rAF 合批）的输出立刻落地，返回落地字节数。 */
+  flushPendingWrites(sessionId: string): number {
+    return this.flushWriteBufferSync(sessionId);
+  }
+
   /** 向会话写入输出；池条目尚未建立时先缓冲，acquire 时补写。 */
   write(sessionId: string, data: string): void {
     const existing = this.get(sessionId);

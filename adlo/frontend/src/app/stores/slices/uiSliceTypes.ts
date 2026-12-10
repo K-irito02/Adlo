@@ -235,13 +235,13 @@ export interface UISlice {
   /**
    * 「OpenCode CLI」组级恢复默认**待处理**信号（transient，不持久化）：与 dsh 同构
    * ——侧边栏重置按钮置 true，OpencodeSettings 承接消费（版本来源走 opencode 桥
-   * saveVersionSource + 终端可用性走 setTerminalInjection，无偏好 patch，
+   * saveVersionSource + 会话库开关走 setIsolatedSessionDb，无偏好 patch，
    * 须自有确认对话框与执行流程）。
    */
   opencodeGroupResetPending: boolean;
   /**
    * OpenCode CLI 组（版本来源 + 终端可用性）是否全默认的聚合信号（transient，不持久化）：
-   * OpencodeSettings 挂载时按 `source.versionSource.mode === 'auto' && terminalInjection === true`
+   * OpencodeSettings 挂载时按 `source.versionSource.mode === 'auto' && isolatedSessionDb === false`
    * 判定写入，未知（source 为 null）保持启用 fail-open，卸载保留，供侧边栏行 disabled 用。
    */
   opencodeBlocksAtDefault: boolean | null;

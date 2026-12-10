@@ -311,8 +311,8 @@ const GROUP_BLOCK_ENTRIES: BlockEntry[] = [
         hintKeys: ['opencodeSourceDesc', 'opencodeSourceHint'],
       },
       {
-        labelKey: 'opencodeTerminalInjection',
-        hintKeys: ['opencodeTerminalInjectionHint', 'opencodeTerminalNote'],
+        labelKey: 'opencodeSessionDb',
+        hintKeys: ['opencodeSessionDbHint', 'opencodeSessionDbNote'],
       },
       {
         labelKey: 'opencodeCurrentVersion',

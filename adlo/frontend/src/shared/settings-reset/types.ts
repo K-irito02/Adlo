@@ -16,7 +16,7 @@ export type GroupResetStep =
   | 'downloadPath'
   | 'downloadPathSwitch'
   | 'saveSourceConfig'
-  | 'terminalInjection'
+  | 'isolatedSessionDb'
   | 'corePaths'
   | 'corePathsPreflight'
   | 'treeCache';

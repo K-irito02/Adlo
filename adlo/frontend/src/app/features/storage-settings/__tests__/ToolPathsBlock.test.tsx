@@ -114,7 +114,7 @@ function opencodeStatus(patch: Partial<OpencodeSourceStatus> = {}): OpencodeSour
       source_mode: 'manual',
       npm_registry: 'https://registry.npmjs.org',
     },
-    terminalInjection: true,
+    isolatedSessionDb: true,
     ...patch,
   };
 }

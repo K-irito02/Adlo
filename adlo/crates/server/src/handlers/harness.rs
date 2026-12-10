@@ -400,38 +400,42 @@ fn link_or_copy(src: &Path, dst: &Path) -> bool {
     std::fs::copy(src, dst).is_ok()
 }
 
-/// 托管 OpenCode 的环境注入：只在宿主托管 + 注入开启时生效。
+/// 托管 OpenCode 的环境注入：只在宿主托管版本生效时调用。
 ///
-/// - `OPENCODE_DB`：隔离会话数据库，避免与用户本机/桌面版 OpenCode 的 schema 冲突；
+/// 两件事必须分开：
+/// - **使用托管版本**由来源解析决定（调用方只在 `EffectiveSource::Host` 时进入本函数）；
+/// - **会话数据库隔离**只由 `isolated_session_db` 决定。
+///
+/// - `OPENCODE_DB`：仅在开启独立会话库时注入，隔离会话数据库；
+///   关闭时沿用用户电脑上 OpenCode（命令行 / 官方桌面版）的会话库，实现会话同步。
 ///   1.x/2.x 按**包线**分目录（预发布版本 major 恒为 0）。
 /// - `OPENCODE_DISABLE_AUTOUPDATE`：禁用后台自动更新检查（手动 `/update` 仍可用）。
-/// - v2 额外：XDG 隔离（避免接管桌面版 service）、`OPENCODE_TEST_HOME` 指向
-///   update-home（让官方 `/update` curl 安装法识别为托管 live 路径）、
+/// - v2 额外：`XDG_DATA_HOME` / `XDG_STATE_HOME` 属会话数据与 service 发现，
+///   跟随独立会话库开关（同开同关）；`OPENCODE_TEST_HOME` 指向 update-home
+///   （让官方 `/update` curl 安装法识别为托管 live 路径）、
 ///   `OPENCODE_GIT_BASH_PATH` 指向设置 HOME 的 bash 包装器、`XDG_CACHE_HOME`
-///   与 update-home 同卷以避免 RetainedImage 跨卷硬链接失败。
+///   与 update-home 同卷以避免 RetainedImage 跨卷硬链接失败——这三项与数据隔离无关，恒注入。
 fn managed_terminal_env(
     managed_dir: &Path,
     line: &spec::HarnessSpec,
-    effective: hv::EffectiveSource,
-    injection_enabled: bool,
+    isolated_session_db: bool,
     git_bash_wrapper: Option<&Path>,
 ) -> Vec<(OsString, OsString)> {
-    if !injection_enabled || effective != hv::EffectiveSource::Host {
-        return Vec::new();
-    }
     let line_dir = if is_v2_line(line) { "v2" } else { "v1" };
     let managed = managed_dir.join(line_dir);
-    let db = managed.join("opencode.db");
-    let mut env = vec![
-        (OsString::from("OPENCODE_DB"), db.into_os_string()),
-        // 禁用后台自动检查；手动 /update 仍由上游处理（方案 A：live home 使其生效）。
-        (OsString::from("OPENCODE_DISABLE_AUTOUPDATE"), OsString::from("1")),
-    ];
+    // 禁用后台自动检查；手动 /update 仍由上游处理（方案 A：live home 使其生效）。
+    let mut env = vec![(OsString::from("OPENCODE_DISABLE_AUTOUPDATE"), OsString::from("1"))];
+    if isolated_session_db {
+        let db = managed.join("opencode.db");
+        env.push((OsString::from("OPENCODE_DB"), db.into_os_string()));
+    }
     if is_v2_line(line) {
-        // 2.x 默认连接后台 service（桌面版也共用同一个 service.json 发现）。
-        // 隔离 XDG state/data，确保托管 CLI 启动自己的 service，不接管桌面版服务。
-        env.push((OsString::from("XDG_DATA_HOME"), managed.join("data").into_os_string()));
-        env.push((OsString::from("XDG_STATE_HOME"), managed.join("state").into_os_string()));
+        if isolated_session_db {
+            // 2.x 默认连接后台 service（桌面版也共用同一个 service.json 发现）。
+            // 隔离 XDG state/data，确保托管 CLI 启动自己的 service，不接管桌面版服务。
+            env.push((OsString::from("XDG_DATA_HOME"), managed.join("data").into_os_string()));
+            env.push((OsString::from("XDG_STATE_HOME"), managed.join("state").into_os_string()));
+        }
         // /update curl 安装法：OPENCODE_TEST_HOME 让 Global.home 指向 update-home，
         // 安装脚本写入 $HOME/.opencode/bin/opencode.exe，即 live exe。
         // 但 OPENCODE_TEST_HOME 会改变 Global.home 的默认派生路径，因此必须显式
@@ -693,7 +697,11 @@ fn align_live_to_selected(harness_root: &Path, live: &Path, record_path: &Path) 
 
 /// 按当前「版本来源 + 已装版本」刷新终端 PATH 与数据隔离注入。
 ///
-/// 只有解析为宿主托管且该版本完整安装时才注入；system / 未安装 → 清空。
+/// 两条语义独立：
+/// - **使用哪个版本**：解析为宿主托管且该版本完整安装 → 注入 bin 目录；
+///   宿主托管但没有可用版本 / 解析为系统安装 → 不注入，终端回落到系统环境。
+/// - **会话数据库**：只由 `opencode_isolated_session_db` 决定（独立库 or 系统库）。
+///
 /// 在启动与每次版本变更/来源切换后调用（新会话生效）。
 pub fn refresh_managed_bins(state: &ServerState) {
     let paths = state.storage.paths();
@@ -703,7 +711,8 @@ pub fn refresh_managed_bins(state: &ServerState) {
     let live_record = paths.harness_live_record(HARNESS_KEY);
     let data_dir = &paths.root;
     let config = adl_download_source::load(data_dir);
-    let injection_enabled = config.as_ref().map(|c| c.opencode_terminal_injection).unwrap_or(true);
+    let isolated_session_db =
+        config.as_ref().map(|c| c.opencode_isolated_session_db).unwrap_or(false);
     let mode = config
         .as_ref()
         .map(|c| c.opencode_version_source)
@@ -717,9 +726,7 @@ pub fn refresh_managed_bins(state: &ServerState) {
     let has_system = hv::detect_system_bin(&spec::OPENCODE).is_some();
     let effective = hv::resolve_effective_source(mode, false, installed, has_system);
     let active = match (&effective, selected.as_deref(), line) {
-        (hv::EffectiveSource::Host, Some(version), Some(line)) if injection_enabled => {
-            Some((version, line))
-        },
+        (hv::EffectiveSource::Host, Some(version), Some(line)) => Some((version, line)),
         _ => None,
     };
     let mut dirs = Vec::new();
@@ -773,8 +780,7 @@ pub fn refresh_managed_bins(state: &ServerState) {
             managed_terminal_env(
                 &managed_dir,
                 line,
-                effective,
-                injection_enabled,
+                isolated_session_db,
                 git_bash_wrapper.as_deref(),
             )
         })
@@ -1091,7 +1097,7 @@ fn source_status_inner(state: &ServerState) -> Result<serde_json::Value, AppErro
             "source_mode": config.source_mode,
             "npm_registry": config.npm_registry,
         },
-        "terminalInjection": config.opencode_terminal_injection,
+        "isolatedSessionDb": config.opencode_isolated_session_db,
     }))
 }
 
@@ -1118,8 +1124,8 @@ pub async fn save_version_source(
     ipc::to_response(result.map(|()| serde_json::json!(true)))
 }
 
-/// `POST /opencode/terminal-injection` body `{ enabled }`
-pub async fn save_terminal_injection(
+/// `POST /opencode/isolated-session-db` body `{ enabled }`
+pub async fn save_isolated_session_db(
     State(state): State<ServerState>,
     body: axum::body::Bytes,
 ) -> impl IntoResponse {
@@ -1134,7 +1140,7 @@ pub async fn save_terminal_injection(
     let result = (|| {
         let data_dir = &state.storage.paths().root;
         let mut config = adl_download_source::load(data_dir)?;
-        config.opencode_terminal_injection = input.enabled;
+        config.opencode_isolated_session_db = input.enabled;
         adl_download_source::save(data_dir, &config)
     })();
     refresh_managed_bins(&state);
@@ -1144,7 +1150,6 @@ pub async fn save_terminal_injection(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use adl_harness_version::EffectiveSource;
 
     fn temp_root(tag: &str) -> PathBuf {
         let dir =
@@ -1343,57 +1348,63 @@ mod tests {
     }
 
     #[test]
-    fn managed_env_isolates_opencode_db_by_package_line() {
+    fn managed_env_switches_session_db_isolation_by_flag() {
         let managed_dir = Path::new("data/harnesses/opencode/managed");
-        let expected = managed_dir.join("v1").join("opencode.db");
+        let v1_db = managed_dir.join("v1").join("opencode.db");
 
-        let env =
-            managed_terminal_env(managed_dir, &spec::OPENCODE, EffectiveSource::Host, true, None);
+        // 1.x + 独立会话库：OPENCODE_DB + 禁用自动更新。
+        let env = managed_terminal_env(managed_dir, &spec::OPENCODE, true, None);
         assert_eq!(env.len(), 2);
-        assert_eq!(env[0].0, OsString::from("OPENCODE_DB"));
-        assert_eq!(Path::new(&env[0].1), expected);
-        assert_eq!(env[1].0, OsString::from("OPENCODE_DISABLE_AUTOUPDATE"));
-        assert_eq!(env[1].1, OsString::from("1"));
+        let db = env.iter().find(|(k, _)| k == "OPENCODE_DB").expect("OPENCODE_DB");
+        assert_eq!(Path::new(&db.1), v1_db);
+        let autoupdate = env
+            .iter()
+            .find(|(k, _)| k == "OPENCODE_DISABLE_AUTOUPDATE")
+            .expect("OPENCODE_DISABLE_AUTOUPDATE");
+        assert_eq!(autoupdate.1, OsString::from("1"));
 
-        // 2.x：隔离 XDG，并注入 live home / 同卷 cache / git bash wrapper（方案 A）。
+        // 1.x + 共用系统会话库：不再注入 OPENCODE_DB，其余策略不变。
+        let shared = managed_terminal_env(managed_dir, &spec::OPENCODE, false, None);
+        assert_eq!(shared.len(), 1);
+        assert_eq!(shared[0].0, OsString::from("OPENCODE_DISABLE_AUTOUPDATE"));
+
+        // 2.x + 独立会话库：XDG 数据/状态同隔离，并注入 live home / 同卷 cache / git bash。
         let wrapper = Path::new("data/harnesses/opencode/managed/shim/opencode-git-bash.cmd");
-        let v2 = managed_terminal_env(
-            managed_dir,
-            &spec::OPENCODE_V2,
-            EffectiveSource::Host,
-            true,
-            Some(wrapper),
-        );
+        let v2 = managed_terminal_env(managed_dir, &spec::OPENCODE_V2, true, Some(wrapper));
         let keys: Vec<String> = v2.iter().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
-        assert!(keys.starts_with(&[
-            "OPENCODE_DB".to_string(),
-            "OPENCODE_DISABLE_AUTOUPDATE".to_string(),
-            "XDG_DATA_HOME".to_string(),
-            "XDG_STATE_HOME".to_string(),
-            "OPENCODE_TEST_HOME".to_string(),
-        ]));
-        assert!(keys.contains(&"XDG_CONFIG_HOME".to_string()));
-        assert!(keys.contains(&"XDG_CACHE_HOME".to_string()));
-        assert!(keys.contains(&"OPENCODE_GIT_BASH_PATH".to_string()));
-        assert_eq!(Path::new(&v2[0].1), managed_dir.join("v2").join("opencode.db"));
-        assert_eq!(Path::new(&v2[2].1), managed_dir.join("v2").join("data"));
-        assert_eq!(Path::new(&v2[3].1), managed_dir.join("v2").join("state"));
-        assert_eq!(Path::new(&v2[4].1), managed_dir.join("update-home"));
-        let cache = v2.iter().find(|(k, _)| k == "XDG_CACHE_HOME").expect("cache");
-        assert_eq!(Path::new(&cache.1), managed_dir.join("v2").join("cache"));
-        let git_bash = v2.iter().find(|(k, _)| k == "OPENCODE_GIT_BASH_PATH").expect("git bash");
-        assert_eq!(Path::new(&git_bash.1), wrapper);
-
-        for (effective, enabled) in [
-            (EffectiveSource::System, true),
-            (EffectiveSource::None, true),
-            (EffectiveSource::Host, false),
+        for key in [
+            "OPENCODE_DB",
+            "OPENCODE_DISABLE_AUTOUPDATE",
+            "XDG_DATA_HOME",
+            "XDG_STATE_HOME",
+            "OPENCODE_TEST_HOME",
+            "XDG_CONFIG_HOME",
+            "XDG_CACHE_HOME",
+            "OPENCODE_GIT_BASH_PATH",
         ] {
-            assert!(
-                managed_terminal_env(managed_dir, &spec::OPENCODE, effective, enabled, None)
-                    .is_empty(),
-                "unexpected env for {effective:?} enabled={enabled}"
-            );
+            assert!(keys.iter().any(|k| k == key), "missing {key}: {keys:?}");
+        }
+        let lookup =
+            |k: &str| v2.iter().find(|(key, _)| key == k).map(|(_, v)| Path::new(v).to_path_buf());
+        assert_eq!(lookup("OPENCODE_DB"), Some(managed_dir.join("v2").join("opencode.db")));
+        assert_eq!(lookup("XDG_DATA_HOME"), Some(managed_dir.join("v2").join("data")));
+        assert_eq!(lookup("XDG_STATE_HOME"), Some(managed_dir.join("v2").join("state")));
+        assert_eq!(lookup("OPENCODE_TEST_HOME"), Some(managed_dir.join("update-home")));
+        assert_eq!(lookup("XDG_CACHE_HOME"), Some(managed_dir.join("v2").join("cache")));
+        assert_eq!(lookup("OPENCODE_GIT_BASH_PATH"), Some(wrapper.to_path_buf()));
+
+        // 2.x + 共用系统会话库：只放弃会话数据/service 隔离（DB 与 XDG data/state），
+        // /update 与缓存/配置相关变量仍保留，否则托管版本无法维护自身安装。
+        let v2_shared = managed_terminal_env(managed_dir, &spec::OPENCODE_V2, false, Some(wrapper));
+        let shared_keys: Vec<String> =
+            v2_shared.iter().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+        for key in ["OPENCODE_DB", "XDG_DATA_HOME", "XDG_STATE_HOME"] {
+            assert!(!shared_keys.iter().any(|k| k == key), "unexpected {key}: {shared_keys:?}");
+        }
+        for key in
+            ["OPENCODE_TEST_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "OPENCODE_GIT_BASH_PATH"]
+        {
+            assert!(shared_keys.iter().any(|k| k == key), "missing {key}: {shared_keys:?}");
         }
     }
 

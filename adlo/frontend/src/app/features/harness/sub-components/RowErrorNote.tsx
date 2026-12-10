@@ -1,4 +1,5 @@
 import { useTCopy } from '@i18n/useTCopy';
+import { IconClose } from '@icons';
 
 interface RowErrorNoteProps {
   /** 已本地化的失败原因；空值时整行不渲染。 */
@@ -26,7 +27,7 @@ export function RowErrorNote({ message, onDismiss }: RowErrorNoteProps) {
           title={t.close}
           onClick={onDismiss}
         >
-          ×
+          <IconClose size={12} decorative />
         </button>
       ) : null}
     </div>

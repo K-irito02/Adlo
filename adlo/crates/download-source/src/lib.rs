@@ -24,8 +24,12 @@ pub struct DownloadSourceConfig {
     pub version_source: VersionSourceMode,
     /// OpenCode 的版本来源偏好（DSH 仍用 `version_source`；两者互不影响）。
     pub opencode_version_source: VersionSourceMode,
-    /// 是否把宿主托管的 OpenCode bin 目录注入新终端会话的 PATH（默认开）。
-    pub opencode_terminal_injection: bool,
+    /// 是否让宿主托管的 OpenCode CLI 使用**独立会话数据库**（默认关）。
+    ///
+    /// 与「是否把托管版本注入终端」无关：只要版本来源解析为宿主托管，
+    /// 新终端会话就使用该版本；本开关只决定托管 CLI 读写哪一份会话库——
+    /// 开=本应用自己的库，关（默认）=用户电脑上 OpenCode（命令行 / 官方桌面版）的库。
+    pub opencode_isolated_session_db: bool,
 }
 
 impl Default for DownloadSourceConfig {
@@ -39,7 +43,7 @@ impl Default for DownloadSourceConfig {
             source_mode: SourceMode::Auto,
             version_source: VersionSourceMode::Auto,
             opencode_version_source: VersionSourceMode::Auto,
-            opencode_terminal_injection: true,
+            opencode_isolated_session_db: false,
         }
     }
 }
@@ -725,6 +729,8 @@ mod tests {
         assert!(config.prefer_offline);
         assert_eq!(config.proxy.mode, ProxyMode::Auto);
         assert_eq!(config.source_mode, SourceMode::Auto);
+        // 默认不隔离会话库：新装用户与系统上的 OpenCode 共用同一份会话。
+        assert!(!config.opencode_isolated_session_db);
     }
 
     /// 缺 source_mode 字段的旧配置文件按 struct 级 serde(default) 落到 Auto。

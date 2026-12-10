@@ -124,6 +124,35 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     expect(terminalXtermPool.rekey('pool-test-missing', 'pool-test-missing-2')).toBe(false);
   });
 
+  it('flushPendingWrites 立刻落地该会话的合批输出（resize 前调用，防旧几何字节落进新网格）', () => {
+    const sessionId = 'pool-test-flush-before-resize';
+    const entry = {
+      terminal: { write: vi.fn() },
+      fitAddon: {},
+      hostEl: document.createElement('div'),
+      sessionId,
+    };
+    const internals = terminalXtermPool as unknown as {
+      pool: Map<string, typeof entry>;
+      writeBuffers: Map<string, string[]>;
+      writeFlushScheduled: Set<string>;
+    };
+    internals.pool.set(sessionId, entry);
+    internals.writeBuffers.set(sessionId, ['old-frame-a', 'old-frame-b']);
+    internals.writeFlushScheduled.add(sessionId);
+
+    expect(terminalXtermPool.flushPendingWrites(sessionId)).toBe('old-frame-aold-frame-b'.length);
+    expect(entry.terminal.write).toHaveBeenCalledWith('old-frame-aold-frame-b');
+    // 已落地：缓冲与待刷标记都清空，后续 rAF 不会再重复写一遍。
+    expect(internals.writeBuffers.has(sessionId)).toBe(false);
+    expect(internals.writeFlushScheduled.has(sessionId)).toBe(false);
+    // 无待写内容时是空操作，不产生额外写入。
+    expect(terminalXtermPool.flushPendingWrites(sessionId)).toBe(0);
+    expect(entry.terminal.write).toHaveBeenCalledTimes(1);
+
+    internals.pool.delete(sessionId);
+  });
+
   it('acquire 把池条目建立前的缓冲补写到新实例（公共路径）', () => {
     const sessionId = 'pool-test-acquire';
     xtermMock.writes.length = 0;

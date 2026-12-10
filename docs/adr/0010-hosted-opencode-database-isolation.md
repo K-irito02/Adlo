@@ -81,6 +81,26 @@ wrapper 满足上游 curl 安装法的 home/execPath 约束；`OPENCODE_DISABLE_
 - **代理注入**：应用代理（大小写两套 + `NO_PROXY`，Manual 模式显式清空 `ALL_PROXY`）写入 updater 专用 Git Bash wrapper，仅影响 TUI `/update` 的 curl 安装脚本，不改终端全局环境。
 - **设置卡快速状态**：`getVersionStatus({ localOnly })` 只返回本地「当前选中 + 已安装」，卡片首帧先应用快速快照，再由完整请求补齐目录/来源。
 
+## 修订（2026-12-10，隔离改为用户可选）
+
+原决策把「注入托管版本」与「隔离会话数据库」绑在同一个开关上（`新终端窗口自动启用`）。实际使用暴露出
+两个问题：关掉它等于连托管版本一起停用（用户以为只是换库）；而想与系统 OpenCode / 官方桌面版
+共享会话的用户没有入口。现拆成两件独立的事：
+
+- **使用哪个版本**：只看版本来源解析。宿主托管且选中版本已安装 → 新会话注入托管 bin；
+  没装/没选 → 不注入，终端回落到系统环境（行为不变，但不再受开关影响）。
+- **用哪份会话数据库**：只看设置项「使用独立会话数据库」（配置字段
+  `opencode_isolated_session_db`，默认关）。
+  - 开：保持本 ADR 原决策的全部隔离变量。
+  - 关（默认）：只放弃会话数据与 service 发现相关变量 —— `OPENCODE_DB`，以及 v2 的
+    `XDG_DATA_HOME` / `XDG_STATE_HOME`；`OPENCODE_DISABLE_AUTOUPDATE`、
+    `OPENCODE_TEST_HOME`、`XDG_CONFIG_HOME`、`XDG_CACHE_HOME`、`OPENCODE_GIT_BASH_PATH`
+    仍注入（它们服务版本维护与配置/缓存，与会话库无关）。
+
+选择「关」表示接受与系统上可能不同版本的 OpenCode 共用库，版本差异大时可能不兼容；设置项下方
+用中性小字提示这一点。未发布阶段不做兼容层：旧键 `opencode_terminal_injection` 不再读取，
+新键默认 `true`，因此升级后默认行为与升级前一致。
+
 ## Considered Options
 
 - **不隔离，只检测并提示**：用户仍无法使用托管版本，`opencode` 启动失败；不解决核心诉求。

@@ -79,7 +79,7 @@ function makeSource(
       source_mode: 'auto',
       npm_registry: 'https://registry.npmjs.org',
     },
-    terminalInjection: true,
+    isolatedSessionDb: true,
   };
 }
 
@@ -105,7 +105,7 @@ function installBridge(source: OpencodeSourceStatus, status: DshVersionStatus) {
     uninstall: vi.fn(async () => ok(true)),
     reinstall: vi.fn(async () => ok('1.0.0')),
     saveVersionSource: vi.fn(async () => ok(true)),
-    setTerminalInjection: vi.fn(async () => ok(true)),
+    setIsolatedSessionDb: vi.fn(async () => ok(true)),
     cancelVersionTask: vi.fn(async () => ok(true)),
   };
   (window as unknown as { digitalLife?: unknown }).digitalLife = { opencode: bridge };
@@ -148,7 +148,7 @@ describe('OpencodeSettings DSH parity (generic card slots)', () => {
     expect(screen.getByText('未安装')).toBeTruthy();
     expect(screen.queryByText(/当前生效来源/)).toBeNull();
     // 终端开关：新名称 + role=switch（复选框已替换）
-    const toggle = screen.getByRole('switch', { name: '新终端窗口自动启用' });
+    const toggle = screen.getByRole('switch', { name: '使用独立会话数据库' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(document.querySelector('input[type="checkbox"]')).toBeNull();
     // 官方版本信息行 + 当前下载源卡
@@ -195,8 +195,8 @@ describe('OpencodeSettings DSH parity (generic card slots)', () => {
     expect(screen.queryByText('检查更新')).toBeNull();
     expect(screen.queryByText('正式版本')).toBeNull();
     expect(screen.queryByText('预发布版本')).toBeNull();
-    // 系统安装的 CLI 本来就在 PATH 上，宿主侧注入开关同样隐藏。
-    expect(screen.queryByRole('switch', { name: '新终端窗口自动启用' })).toBeNull();
+    // 系统安装的 CLI 本来就在 PATH 上，宿主侧的会话库开关同样隐藏。
+    expect(screen.queryByRole('switch', { name: '使用独立会话数据库' })).toBeNull();
     expect(screen.getByText(/本应用不会修改系统安装的版本/)).toBeTruthy();
   });
 
@@ -277,7 +277,51 @@ describe('OpencodeSettings DSH parity (generic card slots)', () => {
     );
   });
 
-  it('侧边栏组级恢复：pending 弹框，确认后写回自动+终端启用', async () => {
+  it('切换会话库开关只翻转自身：其它行不禁用、不等整卡刷新', async () => {
+    const bridge = installBridge(makeSource(), makeStatus());
+    render(
+      <TestProvider>
+        <OpencodeSettings />
+      </TestProvider>,
+    );
+    await screen.findByText('正式版本');
+    const toggle = screen.getByRole('switch', { name: '使用独立会话数据库' });
+    const sourceTrigger = document.querySelector(
+      '.adl-harness-version .adl-settings-dropdown__trigger',
+    ) as HTMLButtonElement;
+    expect(sourceTrigger).not.toBeNull();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(toggle);
+
+    // 乐观翻转：不等 IPC 返回就展示新状态。
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(bridge.setIsolatedSessionDb).toHaveBeenCalledWith(false);
+    // 关键回归：不再走卡片忙碌门，其它控件保持可用。
+    expect(sourceTrigger.disabled).toBe(false);
+    await waitFor(() => expect(toggle.hasAttribute('disabled')).toBe(false));
+  });
+
+  it('会话库开关写盘失败时回滚到原状态', async () => {
+    const bridge = installBridge(makeSource(), makeStatus());
+    bridge.setIsolatedSessionDb = vi.fn(async () => ({
+      ok: false as const,
+      error: { code: 'io', message: '写盘失败' },
+    })) as unknown as typeof bridge.setIsolatedSessionDb;
+    render(
+      <TestProvider>
+        <OpencodeSettings />
+      </TestProvider>,
+    );
+    await screen.findByText('正式版本');
+    const toggle = screen.getByRole('switch', { name: '使用独立会话数据库' });
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  });
+
+  it('侧边栏组级恢复：pending 弹框，确认后写回自动+独立会话库', async () => {
     const bridge = installBridge(makeSource('host'), makeStatus({ hasUpdate: false }));
     render(
       <TestProvider>
@@ -291,7 +335,7 @@ describe('OpencodeSettings DSH parity (generic card slots)', () => {
     expect(await screen.findByText('恢复 OpenCode CLI 全部默认？')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '确认' }));
     await waitFor(() => expect(bridge.saveVersionSource).toHaveBeenCalledWith('auto'));
-    await waitFor(() => expect(bridge.setTerminalInjection).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(bridge.setIsolatedSessionDb).toHaveBeenCalledWith(false));
   });
 
   it('切组重挂命中快照即瞬显：卸载后重挂不画骨架', async () => {
@@ -344,7 +388,7 @@ describe('opencode version card layout adjustments', () => {
     ].map((row) => row.getAttribute('data-settings-row'));
     expect(rows).toEqual([
       '版本来源',
-      '新终端窗口自动启用',
+      '使用独立会话数据库',
       '当前版本',
       '检查更新',
       '正式版本',
@@ -353,7 +397,7 @@ describe('opencode version card layout adjustments', () => {
     ]);
   });
 
-  it('places the terminal-injection toggle in a vertically centered row', async () => {
+  it('places the session-database toggle in a vertically centered row', async () => {
     installBridge(makeSource(), makeStatus());
     render(
       <TestProvider>
@@ -362,7 +406,7 @@ describe('opencode version card layout adjustments', () => {
     );
     await screen.findByText('正式版本');
 
-    const row = document.querySelector('[data-settings-row="新终端窗口自动启用"]') as HTMLElement;
+    const row = document.querySelector('[data-settings-row="使用独立会话数据库"]') as HTMLElement;
     expect(row).not.toBeNull();
     expect(row.className).toContain('adl-harness-version__row--center');
   });

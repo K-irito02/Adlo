@@ -33,7 +33,7 @@ function sourceStatus(overrides: Partial<OpencodeSourceStatus> = {}): OpencodeSo
       source_mode: 'auto',
       npm_registry: 'https://registry.npmjs.org',
     },
-    terminalInjection: true,
+    isolatedSessionDb: true,
     ...overrides,
   };
 }
@@ -72,7 +72,7 @@ function makeBridge(
     reinstall: vi.fn(async () => ok('1.3.0')),
     getSourceStatus: vi.fn(async () => ok(sourceStatus())),
     saveVersionSource: vi.fn(async () => ok(true)),
-    setTerminalInjection: vi.fn(async () => ok(true)),
+    setIsolatedSessionDb: vi.fn(async () => ok(true)),
     ...bridge,
   } as OpencodeBridge;
   const adapter = createOpencodeVersionBridge({
@@ -316,7 +316,7 @@ describe('opencodeVersionBridge', () => {
       systemManaged: false,
     });
     expect(snapshot.sourceExtra).toMatchObject({
-      terminalInjection: true,
+      isolatedSessionDb: true,
       config: { npm_registry: 'https://registry.npmjs.org' },
     });
   });
