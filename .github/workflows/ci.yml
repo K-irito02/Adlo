@@ -260,12 +260,14 @@ jobs:
               labels: label,
               per_page: 50,
             });
-            // 关闭同一提交的所有 issue：对齐三树只有 main 触发 CI，但手动跑过的
-            // 分支可能留下同 SHA 的 issue；按提交号匹配可以一并收口。
+            // 关闭同一提交的 issue；main 绿跑说明对齐后的树是绿的，顺带收口
+            // 旧分支遗留（未合入的分支若真的坏，它自己的手动运行会重新开 issue）。
             const shaMark = `提交：\`${context.sha}\``;
             const matches = open.data.filter(
               (issue) =>
-                (issue.body || '').includes(shaMark) || issue.title === `CI 失败：${branch}`,
+                branch === 'main' ||
+                (issue.body || '').includes(shaMark) ||
+                issue.title === `CI 失败：${branch}`,
             );
             if (matches.length === 0) {
               core.info(`no open ${label} issue for ${branch}`);

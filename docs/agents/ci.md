@@ -20,7 +20,7 @@ Gitee 只是代码镜像，CI 以 GitHub Actions 为唯一真源。
 ## 通知：失败不会被埋掉
 
 1. **失败自动开 issue**：`report` job 在非 PR 的失败运行上创建/更新带 `ci-failure` 标签的 issue，标题为 `CI 失败：<分支>`。issue 正文包含分支、提交、失败的 job 与 step、运行链接，以及本地复现命令。同一提交（SHA）只保留一条：重跑或从别的分支手动跑时评论到已有 issue。
-2. **恢复后自动关**：同一提交下一次绿跑会由 `report-success` job 在对应 issue 下评论并关闭它（按 SHA 匹配，跨分支同样生效），避免「已修复」与 issue 列表长期不一致。
+2. **恢复后自动关**：`main` 的绿跑会关闭所有未收口的 `ci-failure` issue（对齐后的树已经绿了）；非 `main` 的绿跑只关同一提交的 issue。避免「已修复」与 issue 列表长期不一致。
 3. **GitHub 原生通知**：推送触发者默认会收到失败运行的邮件与网页铃铛（Settings → Notifications → Actions 保持默认即可）。
 4. **PR**：失败直接显示在 PR 的 checks 里，不额外开 issue。
 
