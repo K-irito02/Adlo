@@ -74,62 +74,6 @@ crate-type = [
 ]
 path = "src/lib.rs"
 
-[[example]]
-name = "acceptance_probe"
-path = "examples/acceptance_probe.rs"
-
-[[example]]
-name = "kernel_micro"
-path = "examples/kernel_micro.rs"
-
-[[example]]
-name = "speculative_bench"
-path = "examples/speculative_bench.rs"
-
-[[example]]
-name = "spm_encode_ids"
-path = "examples/spm_encode_ids.rs"
-
-[[test]]
-name = "batched_decode"
-path = "tests/batched_decode.rs"
-
-[[test]]
-name = "batched_encode"
-path = "tests/batched_encode.rs"
-
-[[test]]
-name = "decoder_seed"
-path = "tests/decoder_seed.rs"
-
-[[test]]
-name = "float_model"
-path = "tests/float_model.rs"
-
-[[test]]
-name = "gemm_parity"
-path = "tests/gemm_parity.rs"
-
-[[test]]
-name = "packaging"
-path = "tests/packaging.rs"
-
-[[test]]
-name = "spm_oracle"
-path = "tests/spm_oracle.rs"
-
-[[test]]
-name = "spm_parity"
-path = "tests/spm_parity.rs"
-
-[[test]]
-name = "translate"
-path = "tests/translate.rs"
-
-[[test]]
-name = "wemb_read_row"
-path = "tests/wemb_read_row.rs"
-
 [dependencies.dirs]
 version = "6"
 optional = true

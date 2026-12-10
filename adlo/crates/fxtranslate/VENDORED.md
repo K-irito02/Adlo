@@ -64,17 +64,32 @@ rustc 的 `linker_messages` lint 默认 warn，于是在全量重编/重链接�
 复核方法：`cargo build -p fxtranslate -v` 查看 rustc 命令行含 `--allow=linker_messages`；
 或跑一次 `dev:tauri` 确认构建日志不再出现该 warning。
 
+### 补丁 5 — `Cargo.toml`：删除上游显式 `[[test]]` / `[[example]]` 目标
+
+crates.io 发布的清单除了 `autotests = false` 之外，还**显式列出**了 10 个 `[[test]]`
+与 4 个 `[[example]]`。`autotests` 只关掉自动发现，对这些显式目标无效，于是
+`cargo clippy --workspace --all-targets` 仍会编译上游 tests/examples：`tests/packaging.rs`
+依赖未启用的 `net` / `download` feature（`E0432: unresolved import fxtranslate::cache`），
+examples 又触发 clippy 1.97 的新 lint（`disallowed_names`）。这正是本文件「只编译 lib」
+意图的反例。
+
+改动：删除全部 `[[test]]` / `[[example]]` 块，让 `--all-targets` 只覆盖 lib 与 cdylib。
+正确性仍由 `crates/translate` 的 parity / 基准门禁保证（见文末）。
+
+复核：`cargo clippy -p fxtranslate --all-targets -- -D warnings` 应通过，且
+`cargo test -p fxtranslate` 报告 0 个测试目标。
+
 ## 同步上游的做法
 
 1. 从 crates.io 下载新版 tarball，解包后整体覆盖本目录
-2. **重新应用上面四处补丁**（用 `grep -n "arch:AVX2" build.rs`、
+2. **重新应用上面五处补丁**（用 `grep -n "arch:AVX2" build.rs`、
    `grep -n "_aligned_malloc" src/gemmology_shim.cpp`、
    `grep -n "cpu_supports_kernel" src/gemm.rs`、
    `grep -n "gemm_available" src/lib.rs`、
    `grep -n "linker_messages" Cargo.toml` 确认）
 3. 确认 `Cargo.toml` 仍保留 `autolib = false` / `autobins = false` / `autoexamples = false` /
-   `autotests = false` / `autobenches = false`（否则下游 `cargo clippy --all-targets`
-   会拉进上游 examples / tests 编译失败）
+   `autotests = false` / `autobenches = false`，**并删除全部 `[[test]]` / `[[example]]` 块**
+   （`autotests` 管不住显式目标；保留它们会让下游 `cargo clippy --all-targets` 编译失败）
 4. 跑 `cargo test -p adl-translate`（含 parity / 基准门禁）
 5. 升级前先看上游是否已修复这些问题——已修则删除对应补丁并在本文件记录版本
 
