@@ -23,6 +23,7 @@ import {
   formatForeignSession,
   listWorktrees,
   readActiveSessions,
+  sessionsDirFor,
   summarizeSessions,
 } from "./worktree-registry.mjs";
 
@@ -78,6 +79,16 @@ const lines = [
 ];
 
 console.log(lines.join("\n"));
+
+// `registry: missing` 只表示本会话尚未登记，不表示注册表目录不存在；把目录与
+// 登记命令直接打出来，避免 agent 去猜/读错 `.sessions` 路径（不进入 11 行快照）。
+if (registry === "missing") {
+  console.error(
+    "[worktree:env] registry: no active entry for this session; claim with " +
+      "`pnpm --dir adlo run worktree:session -- claim <name>` " +
+      `(dir: ${sessionsDirFor(toplevel)})`,
+  );
+}
 
 const claimMessages = activeClaimMessages(foreign, { allowShared });
 for (const message of claimMessages) {

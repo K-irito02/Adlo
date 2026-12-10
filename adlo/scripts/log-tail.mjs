@@ -8,6 +8,7 @@
  *
  * 用法：
  *   node scripts/log-tail.mjs --file ../.adl-logs/terminal-logs.txt --grep "ERROR|update" --tail 40
+ *   node scripts/log-tail.mjs --file ../.adl-logs/terminal-logs.txt --grep "(?i)warn|error" --tail 40
  *   node scripts/log-tail.mjs --file ../adlo/.adl-logs/adl-server-logs.txt --grep "workspace_get_git_status"
  */
 import { readFileSync, statSync } from "node:fs";
@@ -49,7 +50,8 @@ function truncateLine(line, maxChars) {
 const file = arg("--file");
 if (!file) {
   console.error(
-    "usage: node scripts/log-tail.mjs --file <path> [--grep <regex>] [--tail 80] [--max-line-chars 800]",
+    "usage: node scripts/log-tail.mjs --file <path> [--grep <regex>] [--tail 80] [--max-line-chars 800]\n" +
+      "       --grep accepts a leading (?i) for case-insensitive matching",
   );
   process.exit(1);
 }
@@ -69,8 +71,15 @@ if (!Number.isInteger(maxLineChars) || maxLineChars <= 0) {
 
 let regex = null;
 if (pattern) {
+  // JS 正则不支持内联 flag；兼容常见的 `(?i)` 前缀，转成 i 标志。
+  let source = pattern;
+  let flags = "";
+  if (source.startsWith("(?i)")) {
+    source = source.slice(4);
+    flags = "i";
+  }
   try {
-    regex = new RegExp(pattern);
+    regex = new RegExp(source, flags);
   } catch (error) {
     console.error(`invalid --grep regex: ${error.message}`);
     process.exit(1);

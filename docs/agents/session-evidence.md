@@ -17,6 +17,7 @@
 
 1. 先读进度文件：事项、状态、根因、验证块、P5 台账、清理与提交记录都在那里。
 2. 需要复核计数、失败原因或工具行为时，读对应的 shell 输出 / 门禁日志 / 应用日志，**不要凭记忆**。
+3. 需要原始会话时，用 `pnpm --dir adlo run retro:export`（默认读 `OPENCODE_SESSION_ID`，可传 `-- <id>` / `--out <path>`）导出脱敏转录，再跑 `retro:summary`。注意导出正文是 `[redacted:…]`，只能拿计数/时序；定性结论仍以进度文件、审查报告与命令输出为准。`.opencode/opencode.json` 拒绝 shell 重定向（`Out-File` 等），不要用 `>` 落盘。
 3. 消息转录缺失时，用「进度文件 + 审查报告 + 命令输出」重建时间线；只存在于对话里的关键决定，补写进进度文件（唯一真源）。
 4. 读真实已运行的 WebView2：先 `pnpm run dev:status` 确认 CDP 端口/owner，再用 `node adlo/scripts/cdp-eval.mjs --port <端口> --file <js>` 执行任意表达式/悬停/拖拽；读计算样式、主题或点击链路用 `node adlo/scripts/ui-probe.mjs --attach <端口>`（可选 `--eval-file` / `--eval-json`）。不要为一次取证手写临时 CDP 脚本。
 5. 引用日志/抓包前按脱敏红线处理（密钥、token → `<REDACTED>`），只摘承载信号的行。

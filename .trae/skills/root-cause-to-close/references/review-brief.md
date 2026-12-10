@@ -31,6 +31,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 **完整门禁只跑一次**：只有“本轮所有 scope 都零问题、准备进 R2 / 退出 P4”的那个 rev 才跑 `check:changed`；其余 rev 一律 `check:review`。2026-11-22 实测：完整门禁单次 230–237s；2026-11-24 的 13 个 rev 中在多数 rev 重复跑完整门禁，白耗约 30–40 分钟。
 
 - **范围归属**：派发前写一份 `--scopes <json|file>`（可传内联 JSON 或 JSON 文件路径，形状见下），快照会生成 `## Scope ownership` 并拒绝同一文件归入多个 scope。省略 `--scopes` 时依次读取 `.review-diffs/scopes.json`、`.review-scopes.json`。启用归属时，**每个 review 文件都必须有 owner**；存在未归属文件时快照直接失败并给出 `dir/**` 建议；确有人工例外才用 `--allow-unowned`。每个文件只有一个 owner；其他 scope 只读上下文、不产出 finding。
+  - **小 diff 合并**：同一 rev 内，若某个 scope 的 diff < 40 行且文件不与其它 scope 重叠，可把 2–3 个 scope 合并给同一审查代理；每个 scope 仍各自一份报告、结论独立。这样小修复不必按 scope 数线性增加代理。
   ```json
   {
     "browser-injection": ["adlo/crates/browser/src/**", "adlo/crates/browser/src/webview2_*.rs"],

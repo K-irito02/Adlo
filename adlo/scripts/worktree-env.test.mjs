@@ -8,3 +8,10 @@ test("worktree:env prints the shared active-claim messages", () => {
   assert.match(source, /for \(const message of claimMessages\)/);
   assert.match(source, /process\.exitCode = 2/);
 });
+
+test("worktree:env points a missing registry at the claim command and directory", () => {
+  const source = readFileSync(new URL("./worktree-env.mjs", import.meta.url), "utf8");
+  assert.match(source, /registry === "missing"/);
+  assert.match(source, /worktree:session -- claim/);
+  assert.match(source, /sessionsDirFor\(toplevel\)/);
+});

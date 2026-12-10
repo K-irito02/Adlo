@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { isUpstreamModification, isUpstreamSource } from "./check-vendored-pristine.mjs";
 
 const CRATE = "adlo/crates/fxtranslate";
@@ -41,6 +42,17 @@ test("downstream adaptation files are allowed", () => {
   // 这些是我们必须改的（lints / features / 来源记录），不算改上游源码。
   for (const file of ["Cargo.toml", "VENDORED.md", "Cargo.lock", ".cargo-ok"]) {
     assert.equal(isUpstreamSource(file), false, `${file} 应被允许`);
+  }
+});
+
+test("fxtranslate keeps its Cargo.toml downstream adaptations (patch 4 + auto* flags)", () => {
+  // 整体覆盖上游 tarball 时最容易漏掉的就是 Cargo.toml 里的下游适配。丢掉
+  // linker_messages 会让 dev 构建重新冒出 MSVC 链接噪声；丢掉 auto*=false 会让
+  // cargo clippy --all-targets 拉进上游 examples/tests 而编译失败。
+  const cargo = readFileSync(new URL("../crates/fxtranslate/Cargo.toml", import.meta.url), "utf8");
+  assert.match(cargo, /linker_messages\s*=\s*"allow"/);
+  for (const flag of ["autolib", "autobins", "autoexamples", "autotests", "autobenches"]) {
+    assert.match(cargo, new RegExp(`${flag}\\s*=\\s*false`), `缺少 ${flag} = false`);
   }
 });
 

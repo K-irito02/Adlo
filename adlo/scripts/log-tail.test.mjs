@@ -78,6 +78,14 @@ test("defaults to an 800-character bound", () => {
   assert.equal(content.length, 800);
 });
 
+test("accepts a leading (?i) for case-insensitive matching", () => {
+  const result = runLogTail(["WARN disk", "error io", "info ok"], ["--grep", "(?i)(warn|error)"]);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /WARN disk/);
+  assert.match(result.stdout, /error io/);
+  assert.doesNotMatch(result.stdout, /info ok/);
+});
+
 test("rejects non-positive or fractional line limits", () => {
   for (const value of ["0", "-1", "1.5", "nope"]) {
     const result = runLogTail(["line"], ["--max-line-chars", value]);
