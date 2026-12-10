@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import type { BrowserTabState } from '@stores/slices/browserSlice';
 import { createDragGhost } from '@features/dnd/dragGhost';
 import type { DragGhostHandle } from '@features/dnd/dragGhost';
@@ -85,6 +85,7 @@ function targetIndexAt(
   visibleTabs: BrowserTabState[],
   element: Element | null,
   clientY: number,
+  listRoot: HTMLElement | null,
 ): number | null {
   if (!element) {
     return null;
@@ -94,7 +95,20 @@ function targetIndexAt(
   }
   const row = element.closest<HTMLElement>('[data-tab-index]');
   if (!row) {
-    return null;
+    // 最后一个标签下方的空白区：elementFromPoint 命中的是列表/滚动容器，
+    // 既不是 [data-tab-end] 哨兵（仅 --space-3 高）、也不是 [data-tab-index] 行。
+    // 仅当落点仍在本列表容器内、且指针在最后一行下方时才判为末尾，
+    // 避免拖到面板其它空白区域也误判成「放到末尾」。
+    const zone = listRoot?.closest<HTMLElement>('.adl-multitree-scroll') ?? listRoot;
+    if (!zone || (zone !== element && !zone.contains(element))) {
+      return null;
+    }
+    const rows = listRoot?.querySelectorAll<HTMLElement>('[data-tab-index]');
+    const last = rows?.[rows.length - 1];
+    if (!last) {
+      return null;
+    }
+    return clientY > last.getBoundingClientRect().bottom ? visibleTabs.length : null;
   }
   const index = Number(row.dataset.tabIndex);
   if (!Number.isFinite(index)) {
@@ -107,6 +121,7 @@ function targetIndexAt(
 export function useOpenTabReorder(
   panelTabs: BrowserTabState[],
   onReorder: (tabs: BrowserTabState[]) => void,
+  listRootRef: RefObject<HTMLElement | null>,
 ): OpenTabReorderResult {
   const sessionRef = useRef<TabDragSession | null>(null);
   const suppressClickRef = useRef(false);
@@ -170,7 +185,12 @@ export function useOpenTabReorder(
       event.preventDefault();
       session.ghost?.move(event.clientX, event.clientY);
       const target = document.elementFromPoint(event.clientX, event.clientY);
-      const targetIndex = targetIndexAt(visibleTabsRef.current, target, event.clientY);
+      const targetIndex = targetIndexAt(
+        visibleTabsRef.current,
+        target,
+        event.clientY,
+        listRootRef.current,
+      );
       const valid = targetIndex !== null && validateTarget(panelTabs, session.tabId, targetIndex);
       document.body.classList.toggle('adl-browser-dnd-not-allowed', !valid);
       if (!valid) {
@@ -227,7 +247,7 @@ export function useOpenTabReorder(
       document.removeEventListener('click', blockClick, true);
       document.removeEventListener('auxclick', blockClick, true);
     };
-  }, [cleanup, onReorder, panelTabs, setDropIndex]);
+  }, [cleanup, listRootRef, onReorder, panelTabs, setDropIndex]);
 
   return {
     visibleTabs,

@@ -34,8 +34,8 @@ export function BrowserOpenTabFlatList({
     },
     [onReorderTabs],
   );
-  const reorder = useOpenTabReorder(panelTabs, handleReorder);
   const listRef = useRef<HTMLUListElement | null>(null);
+  const reorder = useOpenTabReorder(panelTabs, handleReorder, listRef);
   const [dropLine, setDropLine] = useState<{ top: number; left: number; width: number } | null>(
     null,
   );

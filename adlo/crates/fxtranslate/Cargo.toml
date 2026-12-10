@@ -169,6 +169,10 @@ version = "1"
 [lints.rust]
 missing_docs = "allow"
 unsafe_op_in_unsafe_fn = "allow"
+# MSVC 链接 cdylib 时 link.exe 把「正在创建库 .lib/.exp」写到 stdout，
+# rustc 的 linker_messages lint 会把它报成 warning（同仓库 src-tauri 与 adl-server
+# 已用同名 allow 处理）。这里按 lint 表豁免，避免改动上游 src/ 影响整体覆盖。
+linker_messages = "allow"
 
 [lints.clippy]
 doc_lazy_continuation = "allow"

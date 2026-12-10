@@ -177,6 +177,127 @@ describe('BrowserOpenTabFlatList reorder', () => {
     ]);
   });
 
+  it('drops at the end when the pointer is over the empty area below the last row', () => {
+    const onReorderTabs = vi.fn();
+    const tabs = [tab('normal-a', false), tab('normal-b', false)];
+    const { container } = render(
+      <TCopyProvider t={t} locale="en-US">
+        <BrowserOpenTabFlatList
+          browserTabs={tabs}
+          activeTabId="normal-a"
+          onSelectTab={vi.fn()}
+          onCloseTab={vi.fn()}
+          onReorderTabs={onReorderTabs}
+        />
+      </TCopyProvider>,
+    );
+
+    const list = container.querySelector('.adl-filetree') as HTMLElement;
+    const source = screen.getByText('normal-a').closest('[data-path]') as HTMLElement;
+    const lastRow = screen.getByText('normal-b').closest('[data-path]') as HTMLElement;
+    setRect(source);
+    setRect(lastRow);
+
+    const doc = document as Document & {
+      elementFromPoint?: (x: number, y: number) => Element | null;
+    };
+    const originalElementFromPoint = doc.elementFromPoint;
+    // 末尾空白区：命中的是列表容器本身（既非行、也非 data-tab-end 哨兵），
+    // 指针在最后一行 rect.bottom 之下。
+    doc.elementFromPoint = () => list;
+    try {
+      fireEvent.pointerDown(source, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+      fireEvent.pointerMove(window, { clientX: 0, clientY: 40, pointerId: 1 });
+      fireEvent.pointerUp(window, { clientX: 0, clientY: 40, pointerId: 1 });
+    } finally {
+      doc.elementFromPoint = originalElementFromPoint;
+    }
+
+    expect(onReorderTabs).toHaveBeenCalledTimes(1);
+    expect(onReorderTabs.mock.calls[0][0].map((item: BrowserTabState) => item.id)).toEqual([
+      'normal-b',
+      'normal-a',
+    ]);
+  });
+
+  it('also drops at the end when the empty area resolves to the scroll container', () => {
+    const onReorderTabs = vi.fn();
+    const tabs = [tab('normal-a', false), tab('normal-b', false)];
+    const { container } = render(
+      <TCopyProvider t={t} locale="en-US">
+        <BrowserOpenTabFlatList
+          browserTabs={tabs}
+          activeTabId="normal-a"
+          onSelectTab={vi.fn()}
+          onCloseTab={vi.fn()}
+          onReorderTabs={onReorderTabs}
+        />
+      </TCopyProvider>,
+    );
+
+    const scroller = container.querySelector('.adl-multitree-scroll') as HTMLElement;
+    const source = screen.getByText('normal-a').closest('[data-path]') as HTMLElement;
+    const lastRow = screen.getByText('normal-b').closest('[data-path]') as HTMLElement;
+    setRect(source);
+    setRect(lastRow);
+
+    const doc = document as Document & {
+      elementFromPoint?: (x: number, y: number) => Element | null;
+    };
+    const originalElementFromPoint = doc.elementFromPoint;
+    doc.elementFromPoint = () => scroller;
+    try {
+      fireEvent.pointerDown(source, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+      fireEvent.pointerMove(window, { clientX: 0, clientY: 40, pointerId: 1 });
+      fireEvent.pointerUp(window, { clientX: 0, clientY: 40, pointerId: 1 });
+    } finally {
+      doc.elementFromPoint = originalElementFromPoint;
+    }
+
+    expect(onReorderTabs).toHaveBeenCalledTimes(1);
+    expect(onReorderTabs.mock.calls[0][0].map((item: BrowserTabState) => item.id)).toEqual([
+      'normal-b',
+      'normal-a',
+    ]);
+  });
+
+  it('still rejects dropping a pinned tab onto the empty area at the end', () => {
+    const onReorderTabs = vi.fn();
+    const tabs = [tab('pinned-a', true), tab('normal-a', false)];
+    const { container } = render(
+      <TCopyProvider t={t} locale="en-US">
+        <BrowserOpenTabFlatList
+          browserTabs={tabs}
+          activeTabId="pinned-a"
+          onSelectTab={vi.fn()}
+          onCloseTab={vi.fn()}
+          onReorderTabs={onReorderTabs}
+        />
+      </TCopyProvider>,
+    );
+
+    const list = container.querySelector('.adl-filetree') as HTMLElement;
+    const source = screen.getByText('pinned-a').closest('[data-path]') as HTMLElement;
+    const lastRow = screen.getByText('normal-a').closest('[data-path]') as HTMLElement;
+    setRect(source);
+    setRect(lastRow);
+
+    const doc = document as Document & {
+      elementFromPoint?: (x: number, y: number) => Element | null;
+    };
+    const originalElementFromPoint = doc.elementFromPoint;
+    doc.elementFromPoint = () => list;
+    try {
+      fireEvent.pointerDown(source, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+      fireEvent.pointerMove(window, { clientX: 0, clientY: 40, pointerId: 1 });
+      fireEvent.pointerUp(window, { clientX: 0, clientY: 40, pointerId: 1 });
+    } finally {
+      doc.elementFromPoint = originalElementFromPoint;
+    }
+
+    expect(onReorderTabs).not.toHaveBeenCalled();
+  });
+
   it('does not start a reorder before the 4px drag threshold', () => {
     const onReorderTabs = vi.fn();
     const tabs = [tab('normal-a', false), tab('normal-b', false)];

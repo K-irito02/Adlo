@@ -51,13 +51,25 @@ SIMD 内核以 `/arch:AVX2`（x86_64）/ `-march=armv8.4-a+i8mm`（aarch64）编
 识别。`lib.rs` 新增 `gemm_backend()`（编译内核）与 `gemm_available()`（运行期
 可用性），宿主用后者决定 `/translate/status` 的 `simdBackend`（`"scalar"` 即兼容模式）。
 
+### 补丁 4 — `Cargo.toml`：MSVC cdylib 链接噪声
+
+`crate-type = ["rlib", "cdylib"]` 的 DLL 在 MSVC 下链接时，`link.exe` 会把
+「正在创建库 `fxtranslate.dll.lib` 和对象 `fxtranslate.dll.exp`」写到 stdout，
+rustc 的 `linker_messages` lint 默认 warn，于是 `dev:tauri` 构建每次都冒出一条
+`warning: linker stdout: …`。这是纯噪声，不影响产物。改动：`[lints.rust]` 增加
+`linker_messages = "allow"`（与仓库 `src-tauri` / `adl-server` 的同名 allow 一致），
+只在 Cargo.toml 豁免、不动上游 `src/`。
+
+验证：`cargo tauri dev`（或 `dev:tauri`）构建日志不再出现该 warning。
+
 ## 同步上游的做法
 
 1. 从 crates.io 下载新版 tarball，解包后整体覆盖本目录
-2. **重新应用上面三处补丁**（用 `grep -n "arch:AVX2" build.rs`、
+2. **重新应用上面四处补丁**（用 `grep -n "arch:AVX2" build.rs`、
    `grep -n "_aligned_malloc" src/gemmology_shim.cpp`、
    `grep -n "cpu_supports_kernel" src/gemm.rs`、
-   `grep -n "gemm_available" src/lib.rs` 确认）
+   `grep -n "gemm_available" src/lib.rs`、
+   `grep -n "linker_messages" Cargo.toml` 确认）
 3. 跑 `cargo test -p adl-translate`（含 parity / 基准门禁）
 4. 升级前先看上游是否已修复这些问题——已修则删除对应补丁并在本文件记录版本
 

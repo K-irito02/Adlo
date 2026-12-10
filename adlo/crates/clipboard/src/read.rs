@@ -58,9 +58,18 @@ fn within_rich_cap(code: u32) -> bool {
     raw::size(code).is_some_and(|n| n.get() <= MAX_RICH_PAYLOAD_BYTES)
 }
 
+/// 读取当前剪贴板序号（`GetClipboardSequenceNumber`），供监听线程做一致性判据。
+/// 序号不可用时返回 `None`（此时一致性判据自动跳过，不影响捕获）。
+pub(crate) fn current_seq() -> Option<u32> {
+    clipboard_win::raw::seq_num().map(|n| n.get())
+}
+
 /// 读取系统剪贴板并归一化，同时调用 `store.insert_or_bump` 入库。
 ///
-/// 返回 `Ok(None)` 表示剪贴板为空 / 无图片 / 无文本（无可入库内容）。
+/// 返回 `Ok(None)` 表示剪贴板为空 / 无图片 / 无文本（无可入库内容），
+/// **也包含格式已宣告可用但 `GetClipboardData` 瞬时失败的情形**（Windows 在
+/// `WM_CLIPBOARDUPDATE` 到达瞬间可能出现该状态，实测错误码 1418）。因此监听方
+/// 不能把一次 `Ok(None)` 当作「真空」而静默丢弃，必须延迟重读（见 `monitor.rs`）。
 /// 返回 `Ok(Some((item, true)))` 表示新条目已入库；`Ok(Some((item, false)))`
 /// 表示触发去重合并（覆盖旧行、保旧 id，仅更新时间戳）。`bool` 供调用方决定
 /// 是否对外推送 `Some(id)` 事件（Task 6 桌面事件 / Task 7 HTTP 复用）。
