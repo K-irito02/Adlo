@@ -185,11 +185,11 @@ mod tests {
             .expect("run where");
         let first =
             String::from_utf8_lossy(&output.stdout).lines().next().unwrap_or("").trim().to_string();
-        assert_eq!(
-            first.to_lowercase(),
-            dir.join("node.exe").to_string_lossy().to_lowercase(),
-            "hosted dir must be resolved before the system node"
-        );
+        // `where` 打印的是长路径，而 `std::env::temp_dir()` 在部分机器上返回 8.3 短路径
+        // （如 CI runner 的 RUNNER~1）；按字符串比较会误判，改比规范化后的真实文件。
+        let actual = std::fs::canonicalize(&first).expect("canonicalize where output");
+        let expected = std::fs::canonicalize(dir.join("node.exe")).expect("canonicalize fake node");
+        assert_eq!(actual, expected, "hosted dir must be resolved before the system node");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
