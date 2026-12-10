@@ -564,10 +564,32 @@ function lockCommand(options) {
   }
 }
 
+/** SKILLS.md §4 收录的技能名；used to detect a partial local install. */
+function documentedSkillNames() {
+  const doc = fs.readFileSync(skillsDocPath, "utf8");
+  const section4 = doc.split("## 4. 技能摘要")[1] ?? "";
+  return new Set([...section4.matchAll(/^\| `([^`]+)`/gm)].map((match) => match[1]));
+}
+
 function docsCommand(options) {
   const lock = readLock();
   const lockNames = new Set(Object.keys(lock.skills ?? {}));
   const all = allSkillDirs();
+
+  // 全新检出 / CI 里只有入库技能；此时按不完整集合重算计数会把 SKILLS.md 写坏。
+  // 判断依据是「文档里登记过、但本机没装」的技能数，而不是 lock 的历史条目。
+  const missingSkills = [...documentedSkillNames()].filter((name) => !all.includes(name));
+  if (missingSkills.length > 0) {
+    const detail = `本机缺 ${missingSkills.length} 个已登记技能（第三方技能未安装）`;
+    if (options.check) {
+      console.log(`[skills:docs] ${detail}；跳过 SKILLS.md 校验（先跑 skills:restore 可完整校验）`);
+      return;
+    }
+    console.error(`[skills:docs] ${detail}；拒绝用不完整的技能集重写 SKILLS.md`);
+    process.exitCode = 1;
+    return;
+  }
+
   const groups = { superpowers: [], matt: [], community: [], project: [] };
   const meta = new Map();
   for (const skill of all) {

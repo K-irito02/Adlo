@@ -12,9 +12,10 @@ import { fileURLToPath } from "node:url";
  * must stay byte-identical. The summary counts in RULES.md / SKILLS.md must also
  * match the directories, otherwise agents navigate by stale numbers.
  *
- * 技能计数按 **git 入库的目录** 比对：第三方技能装在本地但被 `.gitignore` 排除，
- * 全新检出 / CI 里只有入库的那几个；直接数磁盘目录会让 `check:repo` 只在开发者
- * 本机通过（2026-12-11 CI 首轮真实失败）。
+ * 技能计数按 **文档行数** 与 **git 入库目录** 比对：第三方技能装在本地但被 `.gitignore`
+ * 排除，全新检出 / CI 里只有入库的那几个；直接数磁盘目录会让 `check:repo` 只在开发者
+ * 本机通过（2026-12-11 CI 首轮真实失败）。SKILLS.md 的合计描述的是完整安装后的集合，
+ * 因此合计与 §4 行数一致；入库技能必须都被 §4 收录。
  *
  * Runs from pre-commit (`node --test "scripts/*.test.mjs"`), so drift fails the
  * next commit instead of being noticed weeks later.
@@ -138,11 +139,14 @@ test("every tracked skill directory is present and has a SKILL.md", () => {
 
 test("SKILLS.md counts and summary index match the skill directories", () => {
   const doc = readDoc("SKILLS.md");
+  const section4 = doc.split("## 4. 技能摘要")[1] ?? "";
+  const indexed = new Set([...section4.matchAll(/^\| `([^`]+)`/gm)].map((match) => match[1]));
 
+  // 合计描述「完整安装后的集合」，因此与 §4 行数一致；全新检出缺第三方技能不影响该断言。
   assert.equal(
     matchNumber(doc, /\| \*\*合计\*\* \|[^|\n]*\| \*\*(\d+)\*\* \|/, "SKILLS.md total"),
-    trackedSkillDirs.length,
-    "SKILLS.md total does not match the git-tracked skill directories",
+    indexed.size,
+    "SKILLS.md total does not match the documented skill rows",
   );
 
   const projectSelfBuilt = matchNumber(
@@ -150,7 +154,6 @@ test("SKILLS.md counts and summary index match the skill directories", () => {
     /\| 项目自建技能 \|[^|\n]*\| (\d+) \|/,
     "SKILLS.md project self-built count",
   );
-  const section4 = doc.split("## 4. 技能摘要")[1] ?? "";
   const selfBuiltSection = section4.split("### 4.3")[1]?.split("### 4.4")[0] ?? "";
   const selfBuiltRows = [...selfBuiltSection.matchAll(/^\| `([^`]+)`/gm)].map((m) => m[1]);
   assert.equal(projectSelfBuilt, selfBuiltRows.length, "§4.3 row count != §1.1 count");
@@ -160,7 +163,6 @@ test("SKILLS.md counts and summary index match the skill directories", () => {
     "§4.3 header count != row count",
   );
 
-  const indexed = new Set([...section4.matchAll(/^\| `([^`]+)`/gm)].map((match) => match[1]));
   const categoryCounts = [...section4.matchAll(/### 4\.\d [^（\n]*（(\d+)）/g)].map((m) =>
     Number(m[1]),
   );
