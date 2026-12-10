@@ -1,0 +1,324 @@
+#!/usr/bin/env node
+/**
+ * 本地读取远程 CI 结果：把「打开网页找 Actions」换成一条可复制、可贴进日志的命令。
+ *
+ * 为什么需要：`.github/workflows/ci.yml` 让全量门禁真正在远程跑起来，但失败信息如果只能
+ * 在网页里翻，排查时仍然要靠人肉点击（2026-12-10 retro 的「黑盒」问题）。
+ *
+ * 两条数据通路：
+ *   - 已登录 `gh`：运行列表、失败步骤、日志尾部都能拉回终端。
+ *   - 未登录 / 未安装 `gh`：本仓库是公开仓库，运行列表走匿名 GitHub REST；日志下载需要
+ *     认证，此时打印运行页链接而不是直接失败。
+ *
+ * 用法（在 `adlo/` 下）：
+ *   pnpm run ci:status                 # 最近 10 次运行
+ *   pnpm run ci:status -- --branch main
+ *   pnpm run ci:status -- --watch      # 等当前 HEAD 的运行结束（需要 gh）
+ *   pnpm run ci:logs                   # 当前分支最近一次运行的失败日志尾部（需要 gh）
+ *   pnpm run ci:logs -- --run 1234567  # 指定运行
+ *   pnpm run ci:logs -- --all          # 连成功步骤的日志一起取
+ */
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+const API_ROOT = "https://api.github.com";
+const RUN_FIELDS = [
+  "databaseId",
+  "displayTitle",
+  "headBranch",
+  "headSha",
+  "status",
+  "conclusion",
+  "event",
+  "createdAt",
+  "url",
+].join(",");
+
+const LOGIN_HINT = [
+  "[ci] 下载日志需要已登录的 gh。",
+  "  1. 安装：winget install GitHub.cli（或 https://cli.github.com/）",
+  "  2. 登录：gh auth login -h github.com（勾选 repo；要推送 workflow 文件还需 workflow scope）",
+  "  3. 重试：pnpm run ci:logs",
+  "运行列表不需要登录（公开仓库走匿名 REST），失败运行在网页里也能看到。",
+].join("\n");
+
+/** `pnpm run x -- --a b` 会传入分隔符；忽略它。 */
+export function parseArgs(argv) {
+  const options = { mode: "list", limit: 10, runId: null, branch: null, all: false, watch: false };
+  const args = argv.filter((arg) => arg !== "--");
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === "logs") options.mode = "logs";
+    else if (arg === "--watch") options.watch = true;
+    else if (arg === "--all") options.all = true;
+    else if (arg === "--limit") options.limit = Number(args[(i += 1)]);
+    else if (arg === "--branch") options.branch = args[(i += 1)] ?? null;
+    else if (arg === "--run") options.runId = args[(i += 1)] ?? null;
+  }
+  if (!Number.isFinite(options.limit) || options.limit <= 0) options.limit = 10;
+  return options;
+}
+
+/** 取文本最后 `count` 行。`gh --log` 的尾部才是出错现场。 */
+export function tailLines(text, count = 120) {
+  const lines = String(text).split(/\r?\n/);
+  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  return lines.slice(-count).join("\n");
+}
+
+/** 同一 SHA 可能有多条运行（push + schedule）；优先非 schedule。 */
+export function pickRunForSha(runs, sha) {
+  const matches = runs.filter((run) => run.headSha === sha);
+  return matches.find((run) => run.event !== "schedule") ?? matches[0] ?? null;
+}
+
+/** 匿名 REST 的 snake_case 运行对象 → 本脚本与 `gh run list --json` 共用的形状。 */
+export function mapApiRun(run) {
+  return {
+    databaseId: run.id,
+    displayTitle: run.display_title,
+    headBranch: run.head_branch,
+    headSha: run.head_sha,
+    status: run.status,
+    conclusion: run.conclusion,
+    event: run.event,
+    createdAt: run.created_at,
+    url: run.html_url,
+  };
+}
+
+/** `https://github.com/o/r.git` / `git@github.com:o/r.git` → `o/r`（取不到时返回 null）。 */
+export function repoSlugFromRemote(url) {
+  const cleaned = String(url)
+    .trim()
+    .replace(/\.git$/i, "")
+    .replace(/\/+$/, "");
+  const matched = /github\.com[:/]([^/]+)\/([^/]+)$/i.exec(cleaned);
+  return matched ? `${matched[1]}/${matched[2]}` : null;
+}
+
+function abbreviate(text, width) {
+  const value = String(text ?? "");
+  return value.length <= width ? value : `${value.slice(0, width - 1)}…`;
+}
+
+/** 运行列表 → 定宽文本表；列宽按内容算，避免中英混排错位。 */
+export function formatRunTable(runs) {
+  if (runs.length === 0) return "(没有运行记录)";
+  const rows = runs.map((run) => ({
+    state: run.conclusion ?? run.status ?? "?",
+    branch: run.headBranch ?? "?",
+    sha: (run.headSha ?? "").slice(0, 7) || "?",
+    event: run.event ?? "?",
+    id: String(run.databaseId ?? "?"),
+    title: abbreviate(run.displayTitle ?? "", 48),
+    created: (run.createdAt ?? "").replace("T", " ").replace("Z", ""),
+  }));
+  const headers = {
+    state: "conclusion",
+    branch: "branch",
+    sha: "sha",
+    event: "event",
+    id: "run",
+    title: "title",
+    created: "created",
+  };
+  const width = (key) => Math.max(headers[key].length, ...rows.map((row) => row[key].length));
+  const widths = Object.fromEntries(Object.keys(headers).map((key) => [key, width(key)]));
+  const line = (cells) =>
+    Object.keys(headers)
+      .map((key) => String(cells[key] ?? "").padEnd(widths[key]))
+      .join("  ")
+      .trimEnd();
+  return [
+    line(headers),
+    ...rows.map((row) => line(row)),
+    "",
+    "失败详情：pnpm run ci:logs -- --run <run>",
+  ].join("\n");
+}
+
+function gh(args, options = {}) {
+  return spawnSync("gh", args, { encoding: "utf8", ...options });
+}
+
+function ghIsAuthenticated() {
+  const probe = gh(["auth", "status"]);
+  return !probe.error && probe.status === 0;
+}
+
+function capture(args) {
+  const result = spawnSync("git", args, { encoding: "utf8" });
+  return result.status === 0 ? (result.stdout ?? "").trim() : "";
+}
+
+function currentRepoSlug() {
+  const url = capture(["remote", "get-url", "origin"]);
+  return repoSlugFromRemote(url);
+}
+
+function listRunsGh({ limit, branch }) {
+  const args = ["run", "list", "--limit", String(limit), "--json", RUN_FIELDS];
+  if (branch) args.push("--branch", branch);
+  const result = gh(args);
+  if (result.status !== 0) {
+    throw new Error(`gh run list failed: ${(result.stderr ?? "").trim()}`);
+  }
+  return JSON.parse(result.stdout || "[]");
+}
+
+/** 公开仓库的匿名运行列表；私有仓库或断网时抛错，由调用方降级提示。 */
+async function listRunsAnonymous({ limit, branch }) {
+  const slug = currentRepoSlug();
+  if (!slug) throw new Error("无法从 origin 解析 GitHub 仓库（形如 owner/repo）");
+  const url = new URL(`${API_ROOT}/repos/${slug}/actions/runs`);
+  url.searchParams.set("per_page", String(limit));
+  if (branch) url.searchParams.set("branch", branch);
+  const response = await fetch(url, {
+    headers: { accept: "application/vnd.github+json", "user-agent": "adlo-ci-status" },
+  });
+  if (!response.ok) {
+    throw new Error(
+      `匿名读取 ${slug} 的 Actions 失败：HTTP ${response.status}（私有仓库需要 gh auth login）`,
+    );
+  }
+  const body = await response.json();
+  return (body.workflow_runs ?? []).map(mapApiRun);
+}
+
+function currentSha() {
+  return capture(["rev-parse", "HEAD"]);
+}
+
+function runIdForHead() {
+  const sha = currentSha();
+  if (!sha) throw new Error("读不到 HEAD：本命令需要在 git 仓库内运行");
+  const runs = listRunsGh({ limit: 20, branch: null });
+  const run = pickRunForSha(runs, sha);
+  if (!run) {
+    throw new Error(`HEAD ${sha.slice(0, 7)} 还没有 CI 运行；推送后再试，或用 --run <id> 指定`);
+  }
+  return run.databaseId;
+}
+
+/** 打印一条运行的失败 job/step 清单（比日志尾部更先定位到哪一步）。 */
+function printFailedJobs(runId) {
+  const result = gh(["run", "view", String(runId), "--json", "conclusion,jobs,url"]);
+  if (result.status !== 0) return;
+  let data;
+  try {
+    data = JSON.parse(result.stdout || "{}");
+  } catch {
+    return;
+  }
+  const failed = (data.jobs ?? []).filter((job) => job.conclusion === "failure");
+  if (failed.length === 0) return;
+  console.log(`\n[ci] 失败 job（${failed.length}）:`);
+  for (const job of failed) {
+    const steps = (job.steps ?? [])
+      .filter((step) => step.conclusion === "failure")
+      .map((step) => step.name);
+    console.log(`  - ${job.name}${steps.length ? ` → ${steps.join(", ")}` : ""}`);
+  }
+  if (data.url) console.log(`  ${data.url}`);
+}
+
+function showLogs({ runId, all }) {
+  const id = runId ?? runIdForHead();
+  printFailedJobs(id);
+  const args = ["run", "view", String(id)];
+  args.push(all ? "--log" : "--log-failed");
+  const result = gh(args);
+  if (result.status !== 0) {
+    throw new Error(
+      `gh run view ${id} 失败：${(result.stderr ?? "").trim()}\n` +
+        "如果运行已过期被清理，去 Actions 页面下载日志包，或重跑一次。",
+    );
+  }
+  const body = tailLines(result.stdout, 120);
+  if (!body) {
+    console.log(`[ci] 运行 ${id} 没有失败日志（可能被取消或仍在运行）：gh run view ${id} --web`);
+    return;
+  }
+  console.log(`\n[ci] 运行 ${id} 日志尾部:\n${body}`);
+}
+
+function watch() {
+  const id = runIdForHead();
+  console.log(`[ci] 等待运行 ${id} ...`);
+  const result = gh(["run", "watch", String(id), "--interval", "15", "--exit-status"], {
+    stdio: "inherit",
+  });
+  if (result.status !== 0) {
+    console.error(`\n[ci] 运行失败；拉日志：pnpm run ci:logs -- --run ${id}`);
+    process.exit(result.status ?? 1);
+  }
+  console.log("[ci] 运行通过");
+}
+
+function webRunUrl(runId) {
+  const slug = currentRepoSlug();
+  if (!slug) return null;
+  return runId
+    ? `https://github.com/${slug}/actions/runs/${runId}`
+    : `https://github.com/${slug}/actions`;
+}
+
+async function main(argv = process.argv.slice(2)) {
+  const options = parseArgs(argv);
+  const authed = ghIsAuthenticated();
+
+  if (options.mode === "logs" && !authed) {
+    console.error(LOGIN_HINT);
+    const url = webRunUrl(options.runId);
+    if (url) console.error(`\n网页入口：${url}`);
+    process.exit(2);
+  }
+
+  try {
+    if (options.mode === "logs") {
+      showLogs(options);
+      return;
+    }
+    if (options.watch) {
+      if (!authed) {
+        console.error(LOGIN_HINT);
+        const url = webRunUrl(null);
+        if (url) console.error(`\n网页入口：${url}`);
+        process.exit(2);
+      }
+      watch();
+      return;
+    }
+    const runs = authed
+      ? listRunsGh(options)
+      : await listRunsAnonymous(options).catch((error) => {
+          throw new Error(
+            `${error instanceof Error ? error.message : String(error)}\n` +
+              "列表也读不到时用网页入口：https://github.com/" +
+              (currentRepoSlug() ?? "<owner>/<repo>") +
+              "/actions",
+          );
+        });
+    console.log(formatRunTable(runs));
+    const failing = runs.filter((run) => run.conclusion === "failure");
+    if (failing.length > 0) {
+      const hint = authed
+        ? `pnpm run ci:logs -- --run ${failing[0].databaseId}`
+        : `gh auth login 后 pnpm run ci:logs -- --run ${failing[0].databaseId}`;
+      console.log(`\n[ci] ${failing.length} 条失败：${hint}`);
+    }
+  } catch (error) {
+    console.error(`[ci] ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+}
+
+const isMain =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
+if (isMain) {
+  main();
+}

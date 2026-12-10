@@ -18,8 +18,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # push/PR 可以互相取消；nightly 全量跑得久，不让一次 push 把它掐掉。
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -27,6 +28,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
   # 让本地脚本在 CI 里不启用需要交互/桌面的分支
   CI: "true"
 
@@ -40,7 +42,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 11
+          version: 11.5.2
 
       - uses: actions/setup-node@v4
         with:
@@ -64,13 +66,22 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       startsWith(github.ref, 'refs/tags/')
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
+    env:
+      # Windows runner 的 C: 余量有限：关掉 debug 信息能显著缩小 target/，
+      # 全量门禁只需要通过/失败，不需要可调试的二进制。
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
 
+      - name: disk space before build
+        shell: pwsh
+        run: Get-PSDrive C | Select-Object @{ n = 'freeGB'; e = { [math]::Round($_.Free / 1GB, 1) } }, @{ n = 'usedGB'; e = { [math]::Round($_.Used / 1GB, 1) } }
+
       - uses: pnpm/action-setup@v4
         with:
-          version: 11
+          version: 11.5.2
 
       - uses: actions/setup-node@v4
         with:
@@ -78,9 +89,11 @@ jobs:
           cache: pnpm
           cache-dependency-path: adlo/pnpm-lock.yaml
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
+      # 工具链版本以 adlo/rust-toolchain.toml 为准（1.97.1 + clippy/rustfmt）；
+      # 在这里额外写一份版本会与本地漂移。`rustup show` 会按该文件装好 channel 与组件。
+      - name: install pinned Rust toolchain
+        working-directory: adlo
+        run: rustup show
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -123,6 +136,32 @@ jobs:
             const title = `CI 失败：${branch}`;
             const label = 'ci-failure';
 
+            // 把「哪个 job 的哪个 step 红了」直接写进 issue：省掉先在网页里逐层点开。
+            let failedDetail = '- （读取失败步骤列表失败，请直接用下面的运行链接）';
+            try {
+              const jobs = await github.rest.actions.listJobsForWorkflowRun({
+                ...context.repo,
+                run_id: context.runId,
+                per_page: 100,
+              });
+              const failed = jobs.data.jobs.filter((job) => job.conclusion === 'failure');
+              if (failed.length > 0) {
+                failedDetail = failed
+                  .map((job) => {
+                    const steps = (job.steps || [])
+                      .filter((step) => step.conclusion === 'failure')
+                      .map((step) => step.name)
+                      .join(', ');
+                    return `- ${job.name}${steps ? ` → ${steps}` : ''}（${job.html_url}）`;
+                  })
+                  .join('\n');
+              } else {
+                failedDetail = '- （没有 conclusion=failure 的 job：整个运行可能被取消）';
+              }
+            } catch (error) {
+              core.info(`jobs lookup failed: ${error.message}`);
+            }
+
             // 标签不存在时先创建（需要 issues:write），失败也不影响主流程。
             try {
               await github.rest.issues.getLabel({ ...context.repo, name: label });
@@ -143,10 +182,13 @@ jobs:
               `提交：\`${context.sha}\``,
               `失败 job：${failedNames}`,
               '',
+              '**失败位置**',
+              failedDetail,
+              '',
               `运行日志（含完整输出，可下载）：${runUrl}`,
               '',
               '处理：',
-              '1. 打开上面的运行页，按 job → step 找到第一条失败。',
+              '1. 本地看摘要与日志尾部：`pnpm --dir adlo run ci:status` / `pnpm --dir adlo run ci:logs -- --run ' + context.runId + '`。',
               '2. 本地复现：`pnpm --dir adlo run check:all`（可加 `-- --from <step>` 断点续跑）。',
               '3. 修好后 push；若这条 issue 已代表同一个问题，直接关闭即可（下次失败会重新开）。',
               '',

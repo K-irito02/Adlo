@@ -52,6 +52,7 @@ alwaysApply: false
 | 桌面-only 交互改动（可选） | `pnpm run e2e:build` → `pnpm run e2e` | opt-in 桌面冒烟（真实窗口/IPC）；**不属于** `check:all`，规则见技能 `desktop-e2e-wdio` |
 | 发布打包 Tauri 前 | `pnpm run check:all:log` → `pnpm run wait:logged -- --name check-all` + 双端验证 | **必须先通知用户并获批准**，不得自行执行；长命令输出落盘，只读尾部摘要 |
 | 改完再验一次仓库不变量 | `pnpm run check:repo:log` → `pnpm run wait:logged -- --name check-repo` | 秒级仓库不变量聚合（非 `check:all`）；同样归档上一轮证据，避免重跑前台缓冲 |
+| 远程 CI 失败 | `pnpm run ci:status` / `pnpm run ci:logs -- --run <id>` | 失败会自动开 `ci-failure` issue（含失败 job/step 与运行链接）；通知、`gh auth` 前置与修复流程见 [docs/agents/ci.md](../../docs/agents/ci.md) |
 
 > `check:changed` 检测到 Rust 变更时会调用 `scripts/check-rust-changed.mjs`：`cargo fmt --all -- --check` 总是执行，clippy 与受影响 crate 的单测仅在 Rust 变更时执行（普通 crate 跑 `--lib`；bin-only 的 `src-tauri`/`adlo` 跑 `--bins`，否则 `-p adlo --lib` 会以「no library targets」失败）；`--skip-test` 只用于排查脚本本身。前端解析后的 base 会透传给 Rust 检查；已提交的检查用 `--base merge-base`。
 

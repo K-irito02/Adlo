@@ -296,7 +296,7 @@
 - `light`、`dark`、`system` 在主要页面和高风险对话框上表现一致
 - Windows 主路径正常；其他平台不因路径、字体或主题监听假设而结构性失败
 
-门禁在**本地**执行（本项目无远程 CI），默认按变更范围：前端 `pnpm --dir adlo/frontend check:changed`（变更文件 lint/format + 类型与跨语言契约不变量 + `vitest related` 受影响用例；无 `src/` 变更则跳过测试）。全量门禁 `check:full`（再加 `test`）与 `cargo test --workspace`、Tauri 发布打包必须在执行前通知用户并获批准。Rust 侧受影响测试用 `cargo test -p <crate>`。
+门禁以**本地**执行为主（远程 CI 兜底：push 跑 `check:repo`，nightly / tag / 手动跑 `check:all`，见 [docs/agents/ci.md](../agents/ci.md)），默认按变更范围：前端 `pnpm --dir adlo/frontend check:changed`（变更文件 lint/format + 类型与跨语言契约不变量 + `vitest related` 受影响用例；无 `src/` 变更则跳过测试）。全量门禁 `check:full`（再加 `test`）与 `cargo test --workspace`、Tauri 发布打包必须在执行前通知用户并获批准。Rust 侧受影响测试用 `cargo test -p <crate>`。
 
 ## 文档与治理同步
 
@@ -343,5 +343,5 @@
 - 配置 schema 校验与迁移测试（Migration/存储自测）
 - SQLite 迁移验收脚本
 - `cargo clippy --workspace --all-targets -- -D warnings` 与 `cargo fmt --all -- --check` 阻断（并入 `cargo:clippy` / pre-commit 受影响范围）
-- 前端 `lint`、`typecheck`（+ `typecheck:dev`）、`format:check`、`check:i18n`、`test` 阻断（本地门禁，无远程 CI）
+- 前端 `lint`、`typecheck`（+ `typecheck:dev`）、`format:check`、`check:i18n`、`test` 阻断（本地门禁为主，远程 CI 兜底）
 - 发布前双语与三态主题 smoke checklist

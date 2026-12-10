@@ -69,6 +69,10 @@
 - [0027 更新安装不设拦截弹窗：下载完成用铃铛绿点与卡片文案告知](./0027-update-install-without-confirmation-dialog.md) — 卡片文案须写明立即关闭并重启
 - [0028 发布只走本地脚本，不引入 CI](./0028-local-release-scripts-only.md) — 密钥与令牌不出本机；脏工作区默认拒绝发布
 
+## 质量门禁与远程 CI
+
+- [0049 远程 CI 只兜底质量门禁](./0049-remote-ci-for-quality-gates.md) — push 跑 `check:repo`；nightly/tag/手动跑 `check:all`；失败自动开 issue；发布仍走本地脚本（0028）
+
 ## 插件系统（APS）
 
 - [0044 自研 Adlo 插件系统，不做 Chrome/Edge 扩展兼容](./0044-self-hosted-plugin-system-not-webextension.md) — WebView2 原生扩展无 UI 入口、profile 级、无商店
