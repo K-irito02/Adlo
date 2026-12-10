@@ -138,8 +138,9 @@ function buildWorktreeTable(currentToplevel) {
     "branch",
     rows.map((row) => row.branch),
   );
+  const baseHeader = "base (behind/ahead)";
   const baseWidth = width(
-    "base",
+    baseHeader,
     rows.map((row) => row.base),
   );
   const dirtyWidth = width(
@@ -157,7 +158,7 @@ function buildWorktreeTable(currentToplevel) {
 
   return [
     "[WORKTREES]",
-    `  ${"branch".padEnd(branchWidth)}  ${"base".padEnd(baseWidth)}  ${"dirty".padEnd(
+    `  ${"branch".padEnd(branchWidth)}  ${baseHeader.padEnd(baseWidth)}  ${"dirty".padEnd(
       dirtyWidth,
     )}  ${"deps".padEnd(depsWidth)}  ${"sessions".padEnd(sessionsWidth)}  path`,
     ...rows.map(

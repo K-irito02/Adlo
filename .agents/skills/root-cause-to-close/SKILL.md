@@ -331,7 +331,7 @@ pnpm run check:rust:changed                # Rust 受影响 crate
 | 设计 / 运维        | `docs/design-system/`、`docs/operations/`（UI 交互落 `ui-manual/`）                                                                                                               | 可复用 UI 模式、运维手册                                                            |
 | 沉淀               | `docs/knowledge-base/`                                                                                                                                                            | 经验教训                                                                            |
 | 工程基线           | `.husky/pre-push`、`adlo/src-tauri/capabilities/*.json`、`adlo/src-tauri/tauri.conf.json`、`adlo/.cargo/config.toml`、`adlo/clippy.toml`、`adlo/rustfmt.toml`、根 `.editorconfig` | 门禁命令 / Command 登记与通配 / CSP 与 `withGlobalTauri` / 构建基线；未触及表态无需 |
-| 本技能归档         | `docs/root-cause-to-close/YYYY-MM/README.md`                                                                                                                                      | 追加 `progress-...md` 链接（最新在最后）；用过 brainstorming 则确认设计文档已索引   |
+| 本技能归档         | `docs/root-cause-to-close/YYYY-MM/README.md`                                                                                                                                      | 跑 `pnpm --dir adlo run docs:index` 生成；冲突取任一侧重跑即恢复 |
 
 **领域模型判定顺序：** 口径见 [docs/agents/domain.md](../../../docs/agents/domain.md) 的「收尾时的词表核对」。判定「领域模型无需」前，先列出本次变更引入的新名词 / 概念（功能名、UI 概念、协议名），逐个判定是否需要 GLOSSARY 术语或 ADR；「无新术语」必须附候选清单与理由。新收的 `_Avoid_` 同义词**用反引号包裹**才会被 `check:glossary` 强制拦截（扫描 i18n、`docs/operations`、`docs/architecture`）。
 

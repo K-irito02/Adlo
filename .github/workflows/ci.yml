@@ -1,0 +1,181 @@
+name: CI
+
+# 为什么存在：本仓的门禁（check:repo / check:all）此前只在本地手动跑，
+# 一个 vendored crate 的 `cargo clippy --all-targets` 坏了很久都没人发现——
+# 受影响门禁对它按设计跳过，全量门禁又没人跑。这里把全量门禁搬上 CI，
+# 失败时开/更新 issue，保证「看得见、能查、能修」，不是黑盒。
+#
+# 频率取舍：每次 push / PR 只跑便宜的 check:repo；check:all 需要编译 Rust 全量 +
+# 6000+ 前端用例，放在 nightly、tag 与手动触发上。
+
+on:
+  push:
+    branches: [main, "slot-*"]
+  pull_request:
+  schedule:
+    # 02:00 CST（UTC 18:00）夜间跑一次全量
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  CARGO_TERM_COLOR: always
+  # 让本地脚本在 CI 里不启用需要交互/桌面的分支
+  CI: "true"
+
+jobs:
+  repo:
+    name: repo gate (check:repo)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: adlo/pnpm-lock.yaml
+
+      - name: install dependencies
+        working-directory: adlo
+        run: pnpm install --frozen-lockfile
+
+      - name: check:repo
+        working-directory: adlo
+        run: pnpm run check:repo
+
+  full:
+    name: full gate (check:all)
+    # 每次 push 都跑全量太贵；PR 也不跑。nightly / tag / 手动才跑。
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.ref, 'refs/tags/')
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: adlo/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: adlo -> target
+
+      - name: install dependencies
+        working-directory: adlo
+        run: pnpm install --frozen-lockfile
+
+      # `tauri::generate_context!` 在编译期嵌入 frontendDist；干净检出里没有
+      # frontend/dist，不先构建会让 `cargo clippy -p adlo` 直接失败。
+      - name: build frontend bundle
+        working-directory: adlo
+        run: pnpm --dir frontend run build
+
+      - name: check:all
+        working-directory: adlo
+        run: pnpm run check:all
+
+  report:
+    name: report failure as issue
+    # PR 的失败在 checks 里本来就看得见；这里只覆盖 push / 定时 / tag 这些
+    # 没有「PR 页面」的场景，避免失败被埋在 Actions 列表里。
+    needs: [repo, full]
+    if: failure() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: open or update a tracking issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const branch = context.ref.replace('refs/heads/', '').replace('refs/tags/', 'tag:');
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const needs = JSON.parse(process.env.NEEDS_JSON || '{}');
+            const failedNames = Object.entries(needs)
+              .filter(([, value]) => value && value.result === 'failure')
+              .map(([name]) => name)
+              .join(', ') || '未知 job';
+            const title = `CI 失败：${branch}`;
+            const label = 'ci-failure';
+
+            // 标签不存在时先创建（需要 issues:write），失败也不影响主流程。
+            try {
+              await github.rest.issues.getLabel({ ...context.repo, name: label });
+            } catch (error) {
+              if (error.status === 404) {
+                await github.rest.issues.createLabel({
+                  ...context.repo,
+                  name: label,
+                  color: 'd73a4a',
+                  description: 'CI 全量/仓库门禁失败（自动创建）',
+                });
+              }
+            }
+
+            const body = [
+              `分支/标签：\`${branch}\``,
+              `事件：\`${context.eventName}\``,
+              `提交：\`${context.sha}\``,
+              `失败 job：${failedNames}`,
+              '',
+              `运行日志（含完整输出，可下载）：${runUrl}`,
+              '',
+              '处理：',
+              '1. 打开上面的运行页，按 job → step 找到第一条失败。',
+              '2. 本地复现：`pnpm --dir adlo run check:all`（可加 `-- --from <step>` 断点续跑）。',
+              '3. 修好后 push；若这条 issue 已代表同一个问题，直接关闭即可（下次失败会重新开）。',
+              '',
+              '_由 `.github/workflows/ci.yml` 自动创建/更新。_',
+            ].join('\n');
+
+            const open = await github.rest.issues.listForRepo({
+              ...context.repo,
+              state: 'open',
+              labels: label,
+              per_page: 50,
+            });
+            const existing = open.data.find((issue) => issue.title.startsWith(`CI 失败：${branch}`));
+
+            if (existing) {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: existing.number,
+                body,
+              });
+              core.info(`updated issue #${existing.number}`);
+            } else {
+              const created = await github.rest.issues.create({
+                ...context.repo,
+                title,
+                body,
+                labels: [label],
+              });
+              core.info(`created issue #${created.data.number}`);
+            }
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}

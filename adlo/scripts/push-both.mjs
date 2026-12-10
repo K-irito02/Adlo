@@ -4,6 +4,7 @@
  * 用法（在 `adlo/` 或仓库根都可以）：
  *   pnpm run push:both -- main slot-1 slot-2
  *   pnpm run push:both              # 只推当前分支
+ *   pnpm run push:both -- main slot-1 --allow-diverged   # 明确同意推送分叉分支
  *
  * 为什么（2026-11-21 retro）：两个 remote 各自触发一次 pre-push，`check:repo` +
  * `check:changed` 会在同一条提交上重复跑（首推约 5 分钟）。这里先按正常流程推
@@ -51,16 +52,48 @@ function currentBranch(repoRoot) {
 
 /** `pnpm run <script> -- <args>` 会把分隔符原样传入；忽略它。 */
 export function parseTargets(argv) {
-  return argv.filter((arg) => arg !== "--");
+  return argv.filter((arg) => arg !== "--" && arg !== "--allow-diverged");
+}
+
+/**
+ * 目标分支必须解析到同一提交。
+ *
+ * 为什么（2026-12-10 实测）：先用 `--ff-only` 对齐三树 → 合并/修门禁时又在 main 上多了
+ * 一个提交 → 必须重新对齐才能推。分叉推送不会报错，只会让三个远程分支悄悄错位。
+ * 返回 null 表示已对齐，否则返回一句可读的差异描述。
+ */
+export function assertAligned(shas) {
+  const unique = new Set(shas.values());
+  if (unique.size <= 1) {
+    return null;
+  }
+  const detail = [...shas].map(([branch, sha]) => `${branch}=${sha.slice(0, 9)}`).join(", ");
+  return `branch tips differ: ${detail}`;
 }
 
 function main() {
-  const branches = parseTargets(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const allowDiverged = argv.includes("--allow-diverged");
+  const branches = parseTargets(argv);
   const implRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const repoRoot = capture(["rev-parse", "--show-toplevel"], implRoot);
   const targets = branches.length > 0 ? branches : [currentBranch(repoRoot)];
 
-  targets.forEach((branch) => capture(["rev-parse", "--verify", branch], repoRoot));
+  const shas = new Map(
+    targets.map((branch) => [branch, capture(["rev-parse", "--verify", branch], repoRoot)]),
+  );
+  const misaligned = assertAligned(shas);
+  if (misaligned && !allowDiverged) {
+    console.error(`[push:both] ${misaligned}`);
+    console.error(
+      "[push:both] 所有目标分支必须指向同一提交：先在各自工作树 `git merge --ff-only main`，" +
+        "或加 --allow-diverged 明确同意推送分叉。",
+    );
+    process.exit(1);
+  }
+  if (misaligned) {
+    console.warn(`[push:both] WARNING: pushing diverged branches (${misaligned})`);
+  }
 
   REMOTES.forEach((remote, index) => {
     const args = ["push"];
@@ -76,9 +109,7 @@ function main() {
     }
   });
 
-  const expected = new Map(
-    targets.map((branch) => [branch, capture(["rev-parse", branch], repoRoot)]),
-  );
+  const expected = shas;
   let failed = false;
   for (const remote of REMOTES) {
     const out = capture(["ls-remote", "--heads", remote, ...targets], repoRoot);

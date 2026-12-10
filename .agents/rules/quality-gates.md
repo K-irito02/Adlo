@@ -37,6 +37,7 @@ alwaysApply: false
 | Rust 测试 | `pnpm run cargo:test`（= `stage:sidecar` + `cargo test --workspace`） |
 | **重构验证** | `pnpm --dir frontend run typecheck` + `pnpm --dir frontend run test` + `pnpm run cargo:check` + `pnpm run cargo:test` |
 | **双端一致性验证** | **分别在 Tauri 桌面和浏览器模式下验证功能一致** |
+| **合并前（非快进 / 无门禁证据）** | 先跑 `node scripts/check-all.mjs --from cargo:clippy`（约 2 分钟，只覆盖最容易长期坏掉的 Rust 全量腿）；红了先修，**别先建 merge commit**。合并后再跑完整 `check:all` |
 
 > 双端一致性验证项详情见 [desktop-ui-verification.md](./desktop-ui-verification.md) 和 [tauri-shell.md](./tauri-shell.md)。
 

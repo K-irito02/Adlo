@@ -12,7 +12,7 @@
     { "action": "shell", "resource": "*rg -B*", "effect": "deny" },
     { "action": "shell", "resource": "*findstr *", "effect": "deny" },
     { "action": "shell", "resource": "*Get-ChildItem -Recurse*", "effect": "deny" },
-    { "action": "shell", "resource": "*Get-Content*|*", "effect": "deny" },
+    { "action": "shell", "resource": "*Get-Content*", "effect": "deny" },
     { "action": "shell", "resource": "*-replace*", "effect": "deny" },
     { "action": "shell", "resource": "*Add-Content*", "effect": "deny" },
     { "action": "shell", "resource": "*Set-Content*", "effect": "deny" },
