@@ -12,6 +12,10 @@ import { fileURLToPath } from "node:url";
  * must stay byte-identical. The summary counts in RULES.md / SKILLS.md must also
  * match the directories, otherwise agents navigate by stale numbers.
  *
+ * 技能计数按 **git 入库的目录** 比对：第三方技能装在本地但被 `.gitignore` 排除，
+ * 全新检出 / CI 里只有入库的那几个；直接数磁盘目录会让 `check:repo` 只在开发者
+ * 本机通过（2026-12-11 CI 首轮真实失败）。
+ *
  * Runs from pre-commit (`node --test "scripts/*.test.mjs"`), so drift fails the
  * next commit instead of being noticed weeks later.
  */
@@ -83,6 +87,26 @@ const skillDirs = readdirSync(join(repoRoot, ".agents/skills"), { withFileTypes:
   .map((entry) => entry.name)
   .sort();
 
+/**
+ * 入库的技能目录：以 `git ls-files` 为准，而不是磁盘。
+ * 第三方技能装在本地但被 `.gitignore` 排除（见 `.agents/.skill-lock.json`），
+ * 全新检出与 CI 里不存在；SKILLS.md 的第 1 节合计也只统计入库部分。
+ */
+function readTrackedSkillDirs() {
+  const output = execFileSync("git", ["ls-files", "-z", "--", ".agents/skills"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  const names = new Set();
+  for (const file of output.split("\0")) {
+    const matched = /^\.agents\/skills\/([^/]+)\/SKILL\.md$/.exec(file);
+    if (matched) names.add(matched[1]);
+  }
+  return [...names].sort();
+}
+
+const trackedSkillDirs = readTrackedSkillDirs();
+
 const ruleFiles = readdirSync(join(repoRoot, ".agents/rules"), { withFileTypes: true })
   .filter((entry) => entry.isFile() && entry.name.endsWith(".md") && entry.name !== "README.md")
   .map((entry) => entry.name)
@@ -100,8 +124,11 @@ test("skill mirrors are byte-identical to .agents/skills", () => {
   }
 });
 
-test("every skill directory has a SKILL.md", () => {
-  for (const skill of skillDirs) {
+test("every tracked skill directory is present and has a SKILL.md", () => {
+  const present = new Set(skillDirs);
+  const missing = trackedSkillDirs.filter((skill) => !present.has(skill));
+  assert.deepEqual(missing, [], "tracked skills missing from .agents/skills");
+  for (const skill of trackedSkillDirs) {
     assert.doesNotThrow(
       () => readFileSync(join(repoRoot, ".agents/skills", skill, "SKILL.md")),
       `${skill} is missing SKILL.md`,
@@ -114,8 +141,8 @@ test("SKILLS.md counts and summary index match the skill directories", () => {
 
   assert.equal(
     matchNumber(doc, /\| \*\*合计\*\* \|[^|\n]*\| \*\*(\d+)\*\* \|/, "SKILLS.md total"),
-    skillDirs.length,
-    "SKILLS.md total does not match .agents/skills",
+    trackedSkillDirs.length,
+    "SKILLS.md total does not match the git-tracked skill directories",
   );
 
   const projectSelfBuilt = matchNumber(
@@ -133,20 +160,24 @@ test("SKILLS.md counts and summary index match the skill directories", () => {
     "§4.3 header count != row count",
   );
 
+  const indexed = new Set([...section4.matchAll(/^\| `([^`]+)`/gm)].map((match) => match[1]));
   const categoryCounts = [...section4.matchAll(/### 4\.\d [^（\n]*（(\d+)）/g)].map((m) =>
     Number(m[1]),
   );
+  // §4 收录「项目可能安装的全部技能」：类别数之和应等于 §4 的表行数，与磁盘无关。
   assert.equal(
     categoryCounts.reduce((sum, count) => sum + count, 0),
-    skillDirs.length,
-    "§4 category counts do not sum to the skill directory count",
+    indexed.size,
+    "§4 category counts do not sum to the documented skill rows",
   );
 
-  const indexed = new Set([...section4.matchAll(/^\| `([^`]+)`/gm)].map((match) => match[1]));
-  const missing = skillDirs.filter((skill) => !indexed.has(skill));
-  const extra = [...indexed].filter((skill) => !skillDirs.includes(skill));
-  assert.deepEqual(missing, [], "skills missing from SKILLS.md §4");
-  assert.deepEqual(extra, [], "SKILLS.md §4 lists nonexistent skills");
+  // 入库技能必须有摘要；只有在 lock 里登记过的第三方技能允许「有文档、当前未安装」。
+  const lock = JSON.parse(readDoc(".agents/.skill-lock.json"));
+  const lockNames = new Set(Object.keys(lock.skills ?? {}));
+  const missing = trackedSkillDirs.filter((skill) => !indexed.has(skill));
+  const extra = [...indexed].filter((skill) => !skillDirs.includes(skill) && !lockNames.has(skill));
+  assert.deepEqual(missing, [], "tracked skills missing from SKILLS.md §4");
+  assert.deepEqual(extra, [], "SKILLS.md §4 lists skills absent from disk and the lock");
 });
 
 test("third-party skills stay out of git in all three skill trees", () => {

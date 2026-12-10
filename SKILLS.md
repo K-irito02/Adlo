@@ -19,7 +19,7 @@
 | Matt Pocock 工程技能 | 来自 [mattpocock/skills](https://github.com/mattpocock/skills)（[aihero.dev](https://www.aihero.dev/skills)）的 engineering / productivity / misc 三个分类，覆盖需求成型、规格与工单、实现、TDD、审查、诊断、域建模、代码库架构，以及会话交接、教学、写作与仓库脚手架 | 28 |
 | 其他社区技能 | 从社区技能仓库安装的技能（来源见 `.agents/.skill-lock.json`），涵盖技能创建、浏览器自动化、UI/UX 设计、MCP 构建与 Google Stitch 设计规范等 | 8 |
 | 项目自建技能 | 为本仓库定制的技能，与本项目的治理规则、文档体系、运行方式强绑定 | 9 |
-| **合计** | 数量以 `.agents/skills/` 实际目录为准 | **60** |
+| **合计** | 随仓库分发的技能目录（第三方技能由 `.agents/.skill-lock.json` 在本地安装，完整安装后合计 60；CI / 全新检出只有入库的 9 个） | **9** |
 
 ### 1.2 使用与维护约定
 
