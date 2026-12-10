@@ -26,7 +26,8 @@ fn temp_store(tag: &str) -> ClipboardStore {
 fn consecutive_clip_exe_copies_all_land_in_history() {
     let n_override = std::env::var("ADL_CLIP_E2E_N").ok().and_then(|v| v.parse().ok());
     let n = n_override.unwrap_or(40usize);
-    const STEP_MS: u64 = 700;
+    // 大于一次通知的最大重试窗口（约 750ms），避免重读跨进下一次复制。
+    const STEP_MS: u64 = 800;
     let tag = std::process::id().to_string();
 
     let store = Arc::new(temp_store(&tag));

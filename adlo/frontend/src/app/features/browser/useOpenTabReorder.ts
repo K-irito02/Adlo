@@ -100,7 +100,7 @@ function targetIndexAt(
     // 仅当落点仍在本列表容器内、且指针在最后一行下方时才判为末尾，
     // 避免拖到面板其它空白区域也误判成「放到末尾」。
     const zone = listRoot?.closest<HTMLElement>('.adl-multitree-scroll') ?? listRoot;
-    if (!zone || (zone !== element && !zone.contains(element))) {
+    if (!zone || !zone.contains(element)) {
       return null;
     }
     const rows = listRoot?.querySelectorAll<HTMLElement>('[data-tab-index]');

@@ -8,7 +8,8 @@
 //!
 //! 通知到达瞬间读通道可能处于瞬态（`GetClipboardData` 报「线程没有打开的剪贴板」，
 //! `read_current` 归为 `Ok(None)`）。因此一次通知会按退避重读几次，仍为空才判定真空；
-//! 并用剪贴板序号做一致性判据，避免把读取期间被下一次复制覆盖的旧内容当成新条目。
+//! 并用剪贴板序号做一致性判据：首读成功但序号在通知与读取之间变化时只跳过本次广播
+//! （条目已入库，内容当时确实在剪贴板上），避免把已被下一次复制取代的旧 id 当作当前条目广播。
 
 use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
@@ -99,9 +100,9 @@ impl Default for ClipboardMonitor {
     }
 }
 
-/// 一次通知的重读计划：50ms 起、指数退避、最多 5 次。
-/// 首次读取不等待；后续每次读取前按此表睡眠，总计最多约 1.55s。
-const READ_RETRY_DELAYS: [u64; 5] = [50, 100, 200, 400, 800];
+/// 一次通知的重读计划：首次读取 + 最多 4 次重试（共 5 次读取）。
+/// 首次不等待，其余四次读取前依次睡眠 50 / 100 / 200 / 400ms，总退避约 750ms。
+const READ_RETRY_DELAYS: [u64; 4] = [50, 100, 200, 400];
 
 /// 一次通知的读取：读到空（`Ok(None)`，含被 `read_current` 归为空的瞬态读失败）
 /// 时按退避重读，仍为空才判定真空。`Err` 是真正的读取/入库错误，不重试，只告警一次。
@@ -121,16 +122,16 @@ where
     S: FnMut(Duration),
     Q: Fn() -> Option<u32>,
 {
-    for index in 0..READ_RETRY_DELAYS.len() {
-        if index > 0 {
-            sleep(Duration::from_millis(READ_RETRY_DELAYS[index - 1]));
+    for attempt in 0..=READ_RETRY_DELAYS.len() {
+        if attempt > 0 {
+            sleep(Duration::from_millis(READ_RETRY_DELAYS[attempt - 1]));
         }
         match read() {
             Ok(Some(found)) => {
                 // 只对「首读即成功」的路径做一致性判据：此时序号变化意味着内容在
                 // 通知与读取之间又被覆盖了，这条已入库的条目已过期，不广播旧 id。
                 // 重试路径读到的就是当前内容（序号本可能因等待而正常前进），不再判旧。
-                if index == 0 {
+                if attempt == 0 {
                     if let (Some(before), Some(after)) = (seq_at_notify, seq_now()) {
                         if before != after {
                             tracing::debug!(
@@ -145,7 +146,10 @@ where
                 return Some(found);
             },
             Ok(None) => {
-                tracing::debug!(attempt = index + 1, "clipboard monitor: empty read, retrying");
+                // 最后一次空读后循环随即结束，用 will_retry 如实标注是否还会重试，
+                // 避免同一次通知先报「retrying」再报「exhausted」。
+                let will_retry = attempt < READ_RETRY_DELAYS.len();
+                tracing::debug!(attempt = attempt + 1, will_retry, "clipboard monitor: empty read");
             },
             Err(error) => {
                 // 读取/入库失败不中断监听，但必须留下可诊断的痕迹。
@@ -155,7 +159,7 @@ where
         }
     }
     tracing::debug!(
-        attempts = READ_RETRY_DELAYS.len(),
+        attempts = READ_RETRY_DELAYS.len() + 1,
         seq = ?seq_at_notify,
         "clipboard monitor: read exhausted, treating clipboard as empty"
     );
@@ -308,7 +312,7 @@ mod tests {
         assert_eq!(*sleeps.borrow(), vec![Duration::from_millis(50), Duration::from_millis(100)]);
     }
 
-    /// 五次全空：判定真空并返回 None，读 5 次、睡眠 4 次。
+    /// 五次读取全空：判定真空并返回 None；读 5 次，退避依次 50/100/200/400ms。
     #[test]
     fn exhausts_retries_and_treats_as_empty() {
         let calls = std::cell::Cell::new(0);
@@ -323,8 +327,17 @@ mod tests {
             || None,
         );
         assert!(outcome.is_none());
-        assert_eq!(calls.get(), READ_RETRY_DELAYS.len());
-        assert_eq!(sleeps.borrow().len(), READ_RETRY_DELAYS.len() - 1);
+        // 首次读取 + 4 次重试（共 5 次读取），退避序列由下面一行精确断言。
+        assert_eq!(calls.get(), READ_RETRY_DELAYS.len() + 1);
+        assert_eq!(
+            *sleeps.borrow(),
+            vec![
+                Duration::from_millis(50),
+                Duration::from_millis(100),
+                Duration::from_millis(200),
+                Duration::from_millis(400),
+            ]
+        );
     }
 
     /// 真正的读取/入库错误不重试：读 1 次、不睡眠、返回 None。

@@ -261,6 +261,84 @@ describe('BrowserOpenTabFlatList reorder', () => {
     ]);
   });
 
+  it('does not drop at the end when the pointer is outside the list zone', () => {
+    const onReorderTabs = vi.fn();
+    const tabs = [tab('normal-a', false), tab('normal-b', false)];
+    render(
+      <TCopyProvider t={t} locale="en-US">
+        <BrowserOpenTabFlatList
+          browserTabs={tabs}
+          activeTabId="normal-a"
+          onSelectTab={vi.fn()}
+          onCloseTab={vi.fn()}
+          onReorderTabs={onReorderTabs}
+        />
+      </TCopyProvider>,
+    );
+
+    const source = screen.getByText('normal-a').closest('[data-path]') as HTMLElement;
+    const lastRow = screen.getByText('normal-b').closest('[data-path]') as HTMLElement;
+    setRect(source);
+    setRect(lastRow);
+
+    // 列表之外的空白（如工具栏 / WebView）：指针即便在最后一行下方，也不能判为末尾。
+    const outsider = document.createElement('div');
+    document.body.appendChild(outsider);
+    const doc = document as Document & {
+      elementFromPoint?: (x: number, y: number) => Element | null;
+    };
+    const originalElementFromPoint = doc.elementFromPoint;
+    doc.elementFromPoint = () => outsider;
+    try {
+      fireEvent.pointerDown(source, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+      fireEvent.pointerMove(window, { clientX: 0, clientY: 40, pointerId: 1 });
+      fireEvent.pointerUp(window, { clientX: 0, clientY: 40, pointerId: 1 });
+    } finally {
+      doc.elementFromPoint = originalElementFromPoint;
+      outsider.remove();
+    }
+
+    expect(onReorderTabs).not.toHaveBeenCalled();
+  });
+
+  it('does not drop at the end when the pointer is above the last row', () => {
+    const onReorderTabs = vi.fn();
+    const tabs = [tab('normal-a', false), tab('normal-b', false)];
+    const { container } = render(
+      <TCopyProvider t={t} locale="en-US">
+        <BrowserOpenTabFlatList
+          browserTabs={tabs}
+          activeTabId="normal-a"
+          onSelectTab={vi.fn()}
+          onCloseTab={vi.fn()}
+          onReorderTabs={onReorderTabs}
+        />
+      </TCopyProvider>,
+    );
+
+    const scroller = container.querySelector('.adl-multitree-scroll') as HTMLElement;
+    const source = screen.getByText('normal-a').closest('[data-path]') as HTMLElement;
+    const lastRow = screen.getByText('normal-b').closest('[data-path]') as HTMLElement;
+    setRect(source);
+    setRect(lastRow);
+
+    // 命中滚动容器但指针仍在最后一行内部（last.bottom=30）：不能判为末尾。
+    const doc = document as Document & {
+      elementFromPoint?: (x: number, y: number) => Element | null;
+    };
+    const originalElementFromPoint = doc.elementFromPoint;
+    doc.elementFromPoint = () => scroller;
+    try {
+      fireEvent.pointerDown(source, { button: 0, clientX: 0, clientY: 0, pointerId: 1 });
+      fireEvent.pointerMove(window, { clientX: 0, clientY: 10, pointerId: 1 });
+      fireEvent.pointerUp(window, { clientX: 0, clientY: 10, pointerId: 1 });
+    } finally {
+      doc.elementFromPoint = originalElementFromPoint;
+    }
+
+    expect(onReorderTabs).not.toHaveBeenCalled();
+  });
+
   it('still rejects dropping a pinned tab onto the empty area at the end', () => {
     const onReorderTabs = vi.fn();
     const tabs = [tab('pinned-a', true), tab('normal-a', false)];
