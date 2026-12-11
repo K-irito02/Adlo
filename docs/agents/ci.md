@@ -20,7 +20,7 @@ Gitee 只是代码镜像，CI 以 GitHub Actions 为唯一真源。
 ## 通知：失败不会被埋掉
 
 1. **失败自动开 issue**：`report` job 在非 PR 的失败运行上创建/更新带 `ci-failure` 标签的 issue，标题为 `CI 失败：<分支>`。issue 正文包含分支、提交、失败的 job 与 step、运行链接，以及本地复现命令。同一提交（SHA）只保留一条：重跑或从别的分支手动跑时评论到已有 issue。
-2. **恢复后自动关**：`main` 的绿跑会关闭所有未收口的 `ci-failure` issue（对齐后的树已经绿了）；非 `main` 的绿跑只关同一提交的 issue。避免「已修复」与 issue 列表长期不一致。
+2. **恢复后自动关**：只有 `full` 真正跑过且成功时才收口——`main` 的全量绿跑关闭所有 issue；只跑 `repo` gate 的 main push 只关 `CI 失败：main`；tag / 分支的绿跑只关同一提交的 issue。避免把未验证的失败误标成已恢复。
 3. **GitHub 原生通知**：推送触发者默认会收到失败运行的邮件与网页铃铛（Settings → Notifications → Actions 保持默认即可）。
 4. **PR**：失败直接显示在 PR 的 checks 里，不额外开 issue。
 
@@ -32,13 +32,15 @@ Gitee 只是代码镜像，CI 以 GitHub Actions 为唯一真源。
 # adlo/ 下
 pnpm run ci:status                 # 最近 10 次运行（conclusion / 分支 / SHA / 链接提示）
 pnpm run ci:status -- --branch main
-pnpm run ci:watch                  # 等当前 HEAD 的运行结束，失败时退出码非 0
+pnpm run ci:watch                  # 等当前 HEAD 的运行结束（轮询；读不到状态时重试）
 pnpm run ci:logs                   # 最近一次失败运行的失败步骤 + 日志尾部（120 行）
 pnpm run ci:logs -- --run 1234567  # 指定运行
 pnpm run ci:logs -- --all          # 连成功步骤的日志一起取
 ```
 
-前置：`gh auth login -h github.com`，scope 勾 `repo`；要推送 `.github/workflows/*` 还需要 `workflow` scope。未登录时 `ci:status` 仍能列出运行（公开仓库匿名 REST），`ci:logs` 会打印失败的 job → step 与运行页，只有日志正文需要登录。拿到 step 名之后本地复现：
+需要从失败步骤续跑时，在 Actions 页面 **Run workflow** 填 `from`（如 `cargo:test`），等价于 `node scripts/check-all.mjs --from`。
+
+前置：`gh auth login -h github.com`，scope 勾 `repo`；要推送 `.github/workflows/*` 还需要 `workflow` scope。`gh` 走 `HTTPS_PROXY` / `HTTP_PROXY`，**不读** git 的 `http.proxy`——登录超时先查代理；`release:preflight` 已检查登录与 `GITEE_TOKEN`。未登录时 `ci:status` 仍能列出运行（公开仓库匿名 REST），`ci:logs` 会打印失败的 job → step 与运行页，只有日志正文需要登录。拿到 step 名之后本地复现：
 
 ```powershell
 pnpm run check:repo
