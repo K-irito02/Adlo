@@ -211,7 +211,7 @@ WebView2 的 `PreferredColorScheme` 在同一用户数据目录（UDF）会话�
 导入导出的实现落点：编解码纯函数 `app/features/bookmarks/bookmarkHtml.ts`，导出选择树 `collectExportTree.ts`，两个对话框与宿主 `BookmarkTransferDialogs.tsx`（挂在 `App.tsx`，菜单项只负责开关），落盘走通用能力 `shared/ipc/fileSave.ts`（Tauri `app_save_file` / dev 预览路由 `/file/save` / 浏览器 `Blob` 下载）。
 
 ### 终端 (Terminal)
-伪终端管理模块。Tauri 模式后端通过 `crates/pty/` 管理进程，浏览器模式通过 `previewTerminalService.ts`（Node.js）管理；前端通过 xterm.js 渲染，浏览器模式采用轮询机制（1000ms，`preview-pty-bridge.ts`）。
+伪终端管理模块。Tauri 模式后端通过 `crates/pty/` 管理进程，浏览器模式通过 `previewTerminalService.ts`（Node.js）管理；前端通过 xterm.js 渲染，浏览器模式采用轮询机制（1000ms，`preview-pty-bridge.ts`）。桌面 PTY 的 Windows 宿主优先用随包 OpenConsole（`conpty.dll` + `OpenConsole.exe`，原始 VT 透传），加载失败回退 in-box conhost（ADR-0050）。
 
 ### 变更引擎 (Change Engine)
 代码变更预览、应用、回滚、checkpoint 管理。位于 `crates/change-engine/`。

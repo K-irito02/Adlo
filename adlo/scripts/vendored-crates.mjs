@@ -33,8 +33,11 @@ const VENDORED_CRATES = ["adlo/crates/fxtranslate", "adlo/crates/rust-pty"];
 const VENDORED_PACKAGES = ["fxtranslate"];
 
 // `crates/rust-pty` 也是 vendored（见其 VENDORED.md），但它是 `[patch.crates-io]`
-// 的**非 workspace 成员**路径依赖：`cargo clippy --workspace --all-targets` 不会进入
-// 它，`--exclude rust-pty` 反而会因「不是 workspace 成员」报错，因此不登记在这里。
+// 的**非 workspace 成员**路径依赖（`cargo metadata` 的 `workspace_members` 不含它）：
+// 非成员本来就不会被 `--workspace --all-targets` 选中。登记成 vendored 包后，
+// workspace 级 clippy 只会多一条 `excluded package(s) … not found in workspace` 告警，
+// 而按 crate 运行时 `clippyArgs` 会把 `-p rust-pty` 一并跳过（丢掉当下可用的 lint），
+// 故不登记。
 
 /**
  * True for a path inside a vendored third-party crate.

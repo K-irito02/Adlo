@@ -56,9 +56,8 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
       const entry = terminalXtermPool.acquire(sessionId, container);
       entryRef.current = entry;
 
-      // 尺寸上报：池内网格变更（resize / 字号 / 重挂补 fit / 出生尺寸）统一经
-      // `onGridApplied` 回调，保证 PTY 与 xterm 网格同源；回调晚于网格生效，
-      // 否则应用会在旧网格上重绘。
+      // 尺寸上报：池内网格变更（resize / 字号 / 重挂补 fit）统一经 `onGridApplied`
+      // 回调，保证 PTY 与 xterm 网格同源；回调在网格生效之后触发，否则应用会在旧网格上重绘。
       const handleGridApplied = (cols: number, rows: number): void => {
         onResizeRef.current?.(cols, rows);
       };
@@ -99,10 +98,10 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
       // 无需 dispose；entry 为池化共享实例，逻辑等价，重复挂载无副作用。
       entry.terminal.attachCustomKeyEventHandler(customKeyHandler);
 
-      // 自身容器尺寸变化时测量并提交：普通 shell 约 16Hz 限频重排并同步上报 PTY
-      // （内容持续跟随窗口，但避免逐帧换行点反复变化造成左右抖动）；TUI 拖动期间
-      // 冻结，尺寸停止变化 100ms 后一次提交并全量重绘（避开 SIGWINCH 清屏重绘与
-      // WebGL resize 黑帧）。
+      // 自身容器尺寸变化时测量并提交：普通 shell 约 16Hz 限频重排，网格生效后由池
+      // 回调上报 PTY（内容持续跟随窗口，但避免逐帧换行点反复变化造成左右抖动）；
+      // TUI 拖动期间冻结，尺寸停止变化 100ms 后一次提交；网格真的变化时附带一次
+      // 全量重绘（避开 SIGWINCH 清屏重绘与 WebGL resize 黑帧）。
       //
       // 渲染器按缓冲区切换：普通 shell 用 DOM 渲染器（resize 可实时重排、无黑帧）；
       // 备用屏幕（TUI）用 WebGL 渲染器 + 冻结提交（拖动期间不 resize，避开 WebGL resize

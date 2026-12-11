@@ -79,6 +79,7 @@ describe('XtermTerminal resize guard', () => {
     pool: Map<string, unknown>;
     pendingGrid: Map<string, unknown>;
     gridScheduled: Set<string>;
+    writeBuffers: Map<string, string[]>;
   };
 
   beforeEach(() => {
@@ -97,6 +98,7 @@ describe('XtermTerminal resize guard', () => {
     poolInternals.pool.set('pty-test', entry);
     poolInternals.pendingGrid.clear();
     poolInternals.gridScheduled.clear();
+    poolInternals.writeBuffers.clear();
     vi.stubGlobal('ResizeObserver', CapturingResizeObserver);
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
       rafQueue.push(callback);
@@ -133,22 +135,24 @@ describe('XtermTerminal resize guard', () => {
     return outer;
   }
 
-  it('flushes buffered output before applying a grid resize (order guard)', () => {
-    // 回归：删掉 XtermTerminal.apply 里的 flushPendingWrites 调用时，本用例必须变红。
-    const flush = vi.spyOn(terminalXtermPool, 'flushPendingWrites').mockReturnValue(0);
+  it('flushes buffered output before scheduling the grid commit (order guard)', () => {
+    // 回归：删掉 terminalXtermPool.applyGrid 入口的 flushWriteBufferSync 调用时，
+    // 合批缓冲里的旧几何帧会排在空写入之后，下面的 write 顺序断言变红。
+    // 不用 spy 包装 flushWriteBufferSync：那会让本用例无法验证真实的写入顺序。
     proposeDimensions.mockReturnValue({ cols: 30, rows: 10 });
+    poolInternals.writeBuffers.set('pty-test', ['old-frame']);
     renderTerminal();
     const observer = CapturingResizeObserver.instances.at(-1);
     act(() => {
       observer?.trigger();
       flushFrame();
     });
+    const writes = terminal.write.mock.calls.map((call) => call[0]);
+    const oldFrame = writes.indexOf('old-frame');
+    expect(oldFrame, `writes: ${JSON.stringify(writes)}`).toBeGreaterThanOrEqual(0);
+    // 先落地旧几何输出，再把「提交网格」排到解析队列末尾。
+    expect(oldFrame).toBeLessThan(writes.indexOf(''));
     expect(entry.terminal.resize).toHaveBeenCalledWith(30, 10);
-    expect(flush).toHaveBeenCalledWith('pty-test');
-    // 顺序：先落地旧几何输出，再改网格。
-    expect(flush.mock.invocationCallOrder[0]).toBeLessThan(
-      entry.terminal.resize.mock.invocationCallOrder[0],
-    );
   });
 
   it('defers the grid resize until xterm has parsed the pending output (async parser)', () => {

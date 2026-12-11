@@ -34,11 +34,12 @@ CONSOLE、`0x20` AMBIGUOUS_IS_WIDE）；实测 0 / 8 / 16 / 24 / 32 输出完全
 
 - vendored `adlo/crates/rust-pty`（`[patch.crates-io]` 路由）新增
   `set_conpty_library(path)`：`LoadLibraryW` 完整路径加载，取
-  `Create/Close/ResizePseudoConsole` 三个入口，**三个调用点同源**——外挂 `HPCON`
-  不能交给 in-box 释放/调整。
+  `Create/Close/ResizePseudoConsole` 三个入口；创建时把实现记在 `ConPty` 上、
+  close/resize 只用它（**同源**）——外挂 `HPCON` 不能交给 in-box 释放/调整。
 - `adl-pty` 的 `ensure_conpty_library()` 在首次建会话前按
-  `<exe_dir>/resources/conpty/<arch>/` → `<exe_dir>/conpty/` → 源码树兜底 找 DLL；
-  DLL 与同目录 `OpenConsole.exe` 必须同时存在（`conpty.dll` 从自身目录启动它）。
+  `<exe_dir>/resources/conpty/<arch>/` → 源码树兜底 找 DLL（`ConPty` 创建时捕获实现，
+  close/resize 只用该实现）；DLL 与同目录 `OpenConsole.exe` 必须同时存在
+  （`conpty.dll` 从自身目录启动它）。
 - 加载失败只记 `warn` 并留在 in-box：终端仍可用，残影问题会复现。
 
 ## 坑

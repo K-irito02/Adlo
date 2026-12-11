@@ -21,15 +21,17 @@ Windows 上 `CreatePseudoConsole` 的 in-box conhost 会把子进程的 VT 输�
 
 ### 补丁 1 — `src/windows/conpty.rs`：可安装的外挂实现
 
-新增 `ConptyApi`（三个函数指针）、进程级 `OnceLock<Option<ConptyApi>>` 与
+新增 `ConptyApi`（三个函数指针）、进程级 `OnceLock<ConptyApi>` 与
 `pub fn set_conpty_library(path: &Path)`：
 
 - `LoadLibraryW` 用**完整路径**加载（不走 DLL 搜索路径，避免 cwd/PATH 劫持）；
 - 从 DLL 取 `CreatePseudoConsole` / `ClosePseudoConsole` / `ResizePseudoConsole`；
-- 在 `new` / `close` / `resize` 三处统一 `match conpty_api()`：创建、释放、调整必须与
-  创建句柄的实现同源（外挂 `HPCON` 不能交给 kernel32 释放）；
+- `ConPty::new` 在创建时解析一次实现并存入 `api: Option<&'static ConptyApi>` 字段，
+  `close` / `resize` 只用该字段：创建、释放、调整必须与创建句柄的实现同源（外挂
+  `HPCON` 不能交给 kernel32 释放，反之亦然）。这样「安装晚于某个 HPCON 创建」也不会
+  让该句柄跨实现释放/调整；
 - 加载失败时**不安装**并返回 `ConptyLibraryError`，宿主据此回退 in-box；
-- 进程内只生效一次（后续调用返回 `Ok(())` 但不替换已解析实现）。
+- 进程内只生效一次：已安装时 `set_conpty_library` 直接返回 `Ok(())`，不再加载第二个模块。
 
 `dwFlags` 保持 0，并在 `new()` 处注释原因（见上：passthrough 已是默认，位语义改过）。
 
@@ -40,8 +42,12 @@ Windows 上 `CreatePseudoConsole` 的 in-box conhost 会把子进程的 VT 输�
 
 ### 补丁 3 — `Cargo.toml`：删除 `[dev-dependencies]`
 
-上游 `dev-dependencies.proptest` 只服务上游测试；本仓库把该目录作为 workspace 成员
-（自动成员），保留它会把 `proptest` 拉进 `Cargo.lock` 并要求联网/额外 vendor。上游
+上游 `dev-dependencies.proptest` 只服务上游测试。本目录是 `[patch.crates-io]` 的
+**非 workspace 成员**路径依赖（`cargo metadata` 的 `workspace_members` 不含它，
+`cargo fmt -p rust-pty` 会报 `not a member of the workspace`），因此它不参与
+`--all-targets` / workspace 测试，dev-deps 本来也不会进入 `Cargo.lock`。删除它是为了
+与 crates.io 发布包的可用依赖面一致，并避免将来把该目录列入成员时把 `proptest`
+带进依赖解析（当前 `Cargo.lock` 无 `proptest`）。上游
 `autotests = false` 已关闭自动测试发现，删除 dev-deps 不影响 lib 编译。
 
 ## 接线（下游）

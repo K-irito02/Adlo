@@ -29,20 +29,21 @@ const OPENCONSOLE_EXE: &str = "OpenConsole.exe";
 ///
 /// 1. 打包布局（Tauri `bundle.resources`）：`<exe_dir>/resources/conpty/<arch>/conpty.dll`；
 ///    dev 构建里 tauri-build 会把资源复制到 `target/<profile>/resources/`，同一路径命中。
-/// 2. 便携布局：`<exe_dir>/conpty/conpty.dll`（手动放置时可预期）。
-/// 3. dev 源码树兜底（仅从仓库运行时存在，见 `adl-env` 的 `env-baseline.json` 同款做法）。
+/// 2. dev 源码树兜底（仅从仓库运行时存在，见 `adl-env` 的 `env-baseline.json` 同款做法）。
 ///
 /// 纯函数，便于单测。
 pub(crate) fn conpty_candidates(exe_dir: &Path) -> Vec<PathBuf> {
     let bundled = exe_dir.join("resources").join("conpty").join(CONPTY_ARCH_DIR);
-    vec![
-        bundled.join(CONPTY_DLL),
-        exe_dir.join("conpty").join(CONPTY_DLL),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../src-tauri/resources/conpty")
-            .join(CONPTY_ARCH_DIR)
-            .join(CONPTY_DLL),
-    ]
+    vec![bundled.join(CONPTY_DLL), dev_tree_candidate()]
+}
+
+/// 源码树里的资源路径：dev 直接跑 `target/debug` 且资源未复制时的兜底
+/// （与 `adl-env` 的 `env-baseline.json` 同款做法）。
+fn dev_tree_candidate() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../src-tauri/resources/conpty")
+        .join(CONPTY_ARCH_DIR)
+        .join(CONPTY_DLL)
 }
 
 /// 一个候选可用的判据：DLL 与同目录的 `OpenConsole.exe` 都存在。
@@ -57,25 +58,16 @@ fn usable(dll: &Path) -> bool {
 /// 由 `RustPtySystemImpl::spawn` 在建会话前触发：显式加载让加载失败在这里暴露并可回退，
 /// 而不是让每一次终端启动都失败。
 #[cfg(windows)]
-pub fn ensure_conpty_library() {
+pub(crate) fn ensure_conpty_library() {
     use std::sync::Once;
 
     static INIT: Once = Once::new();
     INIT.call_once(|| {
-        let exe_dir = std::env::current_exe()
+        let candidates = std::env::current_exe()
             .ok()
-            .and_then(|exe| exe.parent().map(Path::to_path_buf));
-        let mut candidates = Vec::new();
-        if let Some(dir) = exe_dir.as_deref() {
-            candidates = conpty_candidates(dir);
-        }
-        // 源码树兜底始终参与，dev 直接跑 target/debug 且资源未复制时也能命中。
-        candidates.push(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../src-tauri/resources/conpty")
-                .join(CONPTY_ARCH_DIR)
-                .join(CONPTY_DLL),
-        );
+            .and_then(|exe| exe.parent().map(Path::to_path_buf))
+            .map(|dir| conpty_candidates(&dir))
+            .unwrap_or_else(|| vec![dev_tree_candidate()]);
 
         let Some(dll) = candidates.iter().find(|candidate| usable(candidate)) else {
             tracing::debug!(
@@ -98,10 +90,6 @@ pub fn ensure_conpty_library() {
     });
 }
 
-/// 非 Windows 平台没有 ConPTY：保持空实现，调用点不需要 `cfg`。
-#[cfg(not(windows))]
-pub fn ensure_conpty_library() {}
-
 #[cfg(test)]
 mod tests {
     use super::{CONPTY_ARCH_DIR, conpty_candidates, usable};
@@ -114,9 +102,8 @@ mod tests {
             list[0],
             PathBuf::from("D:/app/resources/conpty").join(CONPTY_ARCH_DIR).join("conpty.dll")
         );
-        assert_eq!(list[1], PathBuf::from("D:/app/conpty/conpty.dll"));
         // 兜底候选指向仓库源码树（dev 直接跑 target 时使用）。
-        assert!(list[2].ends_with(
+        assert!(list[1].ends_with(
             PathBuf::from("src-tauri/resources/conpty").join(CONPTY_ARCH_DIR).join("conpty.dll")
         ));
     }

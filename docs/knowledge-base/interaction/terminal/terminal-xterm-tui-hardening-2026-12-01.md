@@ -1,6 +1,6 @@
 # 终端 xterm.js TUI 显示异常候选加固与观测（2026-12-01）
 
-> 状态：**候选加固 / 可观测性增强，未证实根因**。用户报告在 Adlo 0.1.1 dev Tauri 桌面终端运行 OpenCode TUI 时出现锯齿、resize 错位、隐藏/切回错位、偶发冻结；当时无法稳定复现，用户授权按候选方向做低风险防御性加固并补充日志。
+> 状态：**已定位并分两轮修复**（2026-12-02 尺寸策略定稿；2026-12-11 确认 resize 竞态修复不完整，改为「解析排空后提交网格」；同轮另见 in-box conhost 重绘的 ConPTY 修复）。历史「候选加固」记录保留在下方。
 
 ## 用户报告症状（未复现证实）
 
@@ -24,7 +24,7 @@
 
 - `renderer.webgl-enabled` / `renderer.webgl-fallback` / `renderer.webgl-context-lost`
 - `acquire.create` / `acquire.initial-fit` / `reattach.fit` / `reattach.skip-fit` / `reattach.fit-error`
-- `resize.fit` / `resize.skip-fit` / `activate.fit-sync` / `activate.fit-error`
+- `resize.fit` / `resize.skip-fit` / `activate.fit-request` / `activate.fit-error`
 - `pty.resize`
 - `output.chunk` / `output.flush` / `output.flush-cap` / `output.flush-sync-error` / `pending.drop-overflow`
 
@@ -63,10 +63,27 @@ resize 问题的根因已定位并修复（不再是「候选加固」）：原�
 - `TerminalResizeController.apply` 是**同步** `terminal.resize()`，可能插到「旧几何那一帧已到达、但还没 flush」之间；
 - 旧几何帧于是被写进刚改尺寸的新网格，产生 TUI 自己模型之外的残留单元格。TUI 平时按差分重绘、只在 SIGWINCH 时整屏重绘，所以这些残留要等到下一次整屏重绘（例如再改一次尺寸）才被覆盖，期间表现为重影 / 错行 / 多层叠加；`refresh` 与滚动都无效，重启 TUI 同样能恢复。
 
-修法：`terminalXtermPool.flushPendingWrites(sessionId)`（包装既有 `flushWriteBufferSync`），`XtermTerminal.apply` 在 `terminal.resize()` 之前调用——与 `rekey` 前先 flush 的既有约束同一条。
+修法：`terminalXtermPool.flushPendingWrites(sessionId)`（包装既有 `flushWriteBufferSync`），`XtermTerminal.apply` 在 `terminal.resize()` 之前调用——与 `rekey` 前先 flush 的既有约束同一条。（2026-12-11 修订：该修复不完整，包装已删除；网格变更统一走 `applyGrid`，flush 现为私有 `flushWriteBufferSync`，见下节。）
 
 取证与证伪记录（dev 实例 + CDP，真实 opencode TUI）：
 
 - 子进程控制台尺寸与 xterm 网格一致（`115x47` / `87x47`），排除「PTY 与网格失配」；
 - 只改行数（47→51→47）或列数（87↔115）后，缓冲区与截图完全一致（`bufferDiffRows=0` / `samePixels=true`），排除「单纯 resize 必然错乱」；
 - 修复后用户在本地产出的 release 构建上按原始触发序列实测不再复现。
+
+## 修订（2026-12-11）：上一版修复不完整——resize 必须等 xterm 解析排空
+
+2026-12-02 的「resize 前先 flush」修复被证伪：`f9319525f` 已包含在 v0.1.3（`git merge-base --is-ancestor f9319525f v0.1.3` 返回 0），用户仍能复现。原因是 flush 只把字节从我们的 rAF 队列搬进 xterm 的解析队列，**解析仍发生在 resize 之后**。
+
+合成帧实测（真实 xterm 6.0.0，alternate 屏幕；80 列 × 24 行、每行右端写 `Z`，随后改到 40 列）：
+
+| 路径 | `Z` 残留数 | `Z` 所在列 | 正常 `a` 行数 |
+| --- | --- | --- | --- |
+| 旧：`write(frame)` 后立刻 `resize(40)` | 24 | 39 | 0 |
+| 新：`pool.applyGrid(40, 24)` | 0 | — | 24 |
+
+旧路径整帧被按新几何解析，`CUP(r;80)` 被钳到第 39 列，24 个 `Z` 全部落成残留字符。
+
+修法：网格变更收敛到唯一入口 `terminalXtermPool.applyGrid(sessionId, cols, rows)`——先 flush 待写输出，再用一次空写入把「提交网格」排到解析队列末尾；解析排空后 `resize` + `refresh`，最后 `onGridApplied` 通知挂载侧上报 PTY（先上报会让应用在旧网格上重绘）。同会话中间尺寸合并，只提交最后一帧；`setFontSize` / 重新挂载 / 首次 fit 走 `requestFit`；`activatePane` 不再「先 fit 后上报」。
+
+同一轮还确认了**另一类残影**（无 resize 也出现、Windows Terminal 干净）来自 in-box conhost 对 VT 输出的重绘，与 resize 竞态相互独立，见 [conpty-openconsole-passthrough-2026-12-11.md](./conpty-openconsole-passthrough-2026-12-11.md)。

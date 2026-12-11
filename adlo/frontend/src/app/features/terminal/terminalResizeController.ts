@@ -2,11 +2,13 @@
  * 终端尺寸控制器：shell 限频实时重排；TUI 拖动期间冻结、停止后一次提交。
  *
  * 两种缓冲区策略不同：
- * - 普通 shell：按 `SHELL_COMMIT_INTERVAL_MS` 合并（默认 60ms）逐次 `terminal.resize()` 并
- *   同步上报 PTY。不冻结（内容持续跟随窗口重排），但把重排频率限制在 ~16Hz：
- *   逐帧重排会让长行换行点每帧变化，加上拖动时手部/指针的微小来回移动，画面表现为
- *   持续左右抖动；限频后重排次数显著减少，主线程也有余量稳定出帧。
- * - TUI（备用屏幕）：拖动期间不改网格、不通知 PTY（冻结），停止变化后一次提交。
+ * - 普通 shell：按 `SHELL_RESIZE_COMMIT_INTERVAL_MS`（60ms）合并，逐次调 `target.apply`
+ *   提交网格；网格生效后由池回调上报 PTY（不在本控制器里上报）。不冻结（内容持续
+ *   跟随窗口重排），但把重排频率限制在 ~16Hz：逐帧重排会让长行换行点每帧变化，加上
+ *   拖动时手部/指针的微小来回移动，画面表现为持续左右抖动；限频后重排次数显著减少，
+ *   主线程也有余量稳定出帧。
+ * - TUI（备用屏幕）：拖动期间不改网格、不通知 PTY（冻结），停止变化后按
+ *   `TERMINAL_RESIZE_SETTLE_MS` 一次提交。
  *   TUI 使用 WebGL 渲染器时逐帧 resize 会持续黑屏（resize 清空画布、重绘排到下一帧），
  *   且 TUI 收到 SIGWINCH 会清整屏重绘；冻结可同时避开这两个问题。
  *
@@ -43,10 +45,6 @@ export interface TerminalResizeTiming {
 }
 
 export interface TerminalResizeControllerOptions {
-  /** shell 两次提交之间的最小间隔（毫秒）。默认 60ms。 */
-  shellCommitIntervalMs?: number;
-  /** TUI 停止变化后多久提交最终尺寸并做一次全量重绘（毫秒）。默认 100ms。 */
-  settleRefreshMs?: number;
   /** 测试注入时钟与调度；缺省使用 performance.now / rAF / setTimeout。 */
   timing?: Partial<TerminalResizeTiming>;
   /** 网格尺寸实际变化并提交时回调（用于日志）。 */
@@ -77,9 +75,9 @@ export class TerminalResizeController {
   private settleTimer: ReturnType<typeof setTimeout> | null = null;
   private pending = false;
   private lastApplyAt: number | null = null;
-  /** 已套用到 xterm 网格的尺寸。 */
+  /** 最近一次提交请求的网格尺寸（提交是排队的，可能尚未在 xterm 生效；仅用于去重）。 */
   private lastGrid: TerminalGridViewport | null = null;
-  /** TUI 冻结期间的目标尺寸：停止变化后同时改网格与 PTY。 */
+  /** TUI 冻结期间的目标尺寸：停止变化后提交网格（PTY 上报由池的回调负责）。 */
   private deferred: TerminalGridViewport | null = null;
   private disposed = false;
 
@@ -88,11 +86,8 @@ export class TerminalResizeController {
     private readonly options: TerminalResizeControllerOptions = {},
   ) {
     this.timing = { ...defaultTiming, ...options.timing };
-    this.shellIntervalMs = Math.max(
-      0,
-      options.shellCommitIntervalMs ?? SHELL_RESIZE_COMMIT_INTERVAL_MS,
-    );
-    this.settleMs = Math.max(0, options.settleRefreshMs ?? TERMINAL_RESIZE_SETTLE_MS);
+    this.shellIntervalMs = SHELL_RESIZE_COMMIT_INTERVAL_MS;
+    this.settleMs = TERMINAL_RESIZE_SETTLE_MS;
   }
 
   /** 请求一次尺寸更新（rAF 合并）。 */

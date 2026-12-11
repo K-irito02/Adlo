@@ -36,7 +36,7 @@
 - **TUI（备用屏幕）**：WebGL 渲染器；拖动期间冻结（不改网格、不通知 PTY），尺寸停止变化 100ms 后一次提交并全量重绘。提交时先 `visibility: hidden`、下一帧再恢复，消除 WebGL 画布 resize 的「瞬间假变大」。离开 TUI 后残留的冻结目标直接丢弃，由 shell 分支按新渲染器重新测量。
 - **渲染器切换**：`terminalXtermPool` 在进入备用屏幕时加载 WebglAddon、回到 shell 时 dispose；`XtermTerminal` 订阅 `terminal.buffer.onBufferChange`，挂载时也按 `buffer.active.type` 同步一次（池条目在标签切换期间存活），切换后补一次 fit 收敛两种渲染器的字符宽度差异。
 - 最小化/面板隐藏/窗口失焦时跳过测量（`shouldFitTerminal`），恢复可见后由 ResizeObserver / `visibilitychange` / `focus` 重新收敛。
-- **写入与 resize 的顺序**：池内 PTY 输出按 rAF 合批，resize 前必须先 `terminalXtermPool.flushPendingWrites(sessionId)` 把旧几何帧落到旧网格；否则旧帧会写进新网格，产生 TUI 模型之外的残留单元格（重影/错行，只有重启 TUI 恢复）。与 `rekey` 前先 flush 同一条约束。
+- **写入与 resize 的顺序**：xterm 的 `write()` 是**异步解析**（`WriteBuffer` 分片），`resize()` 是同步的——先把字节从我们的 rAF 队列 flush 进 xterm 队列并不够，解析仍可能发生在 resize 之后，旧几何帧会被按新网格解析（实测 80 列帧 + 立刻改到 40 列 → 24 个残留字符）。因此池内把网格变更收敛到唯一入口 `terminalXtermPool.applyGrid(sessionId, cols, rows)`：先调私有 `flushWriteBufferSync` 落地待写输出，再用一次空写入把「提交网格」排到解析队列末尾；解析排空后才 `resize`（WebGL 期间沿用隐藏一帧）+ `refresh`，最后回调 `onGridApplied` 由挂载侧上报 PTY（先上报会让应用在旧网格上重绘）。同会话的中间尺寸合并，只提交最后一帧；`setFontSize`、重新挂载、首次 fit 一律走 `requestFit`，不再直接 `fit()`。
 
 ## 输出链路（Windows ConPTY）
 

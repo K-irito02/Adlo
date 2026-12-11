@@ -100,6 +100,7 @@ impl PtySystem for RustPtySystemImpl {
         );
 
         // 首次建会话前安装外挂 conpty.dll（失败时静默回退 in-box，见模块文档）。
+        #[cfg(windows)]
         crate::conpty_library::ensure_conpty_library();
 
         let config = PtyConfig {
@@ -140,9 +141,9 @@ pub struct RustPtySessionImpl {
     id: String,
     shell: String,
     cwd: String,
-    /// 最近一次请求的网格尺寸。`size()` / `pty.list()` 是诊断读数：尺寸调整只排队
-    /// 到 reader task 执行，这里先记录请求值，避免列表长期显示出生尺寸（排查 PTY 与
-    /// 网格是否同源时会被旧读数误导）。
+    /// 最近一次请求的网格尺寸。`size()` 是后端诊断读数：尺寸调整只排队到 reader
+    /// task 执行，这里先记录请求值，避免后端读数长期停在出生尺寸（排查 PTY 与网格
+    /// 是否同源时会被旧读数误导）。前端 `pty.list()` 报的是 WS 客户端缓存，不经这里。
     cols: AtomicU16,
     rows: AtomicU16,
     master: Arc<Mutex<Option<WindowsPtyMaster>>>,
@@ -228,7 +229,7 @@ mod tests {
     use std::sync::atomic::AtomicU16;
     use tokio::sync::Mutex;
 
-    /// 回归：`pty.list()` 的尺寸读数必须跟随 resize。
+    /// 回归：后端 `size()` 读数必须跟随 resize。
     /// 删掉 `resize` 里的原子写入（恢复成只在出生时记录）时，本用例必须变红。
     #[tokio::test]
     async fn resize_updates_reported_size() {

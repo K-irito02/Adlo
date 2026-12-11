@@ -96,7 +96,7 @@ CSS 选择器/层叠/布局/主题变更：按 [desktop-ui-verification.md](../.
 
 **优先级**：调试日志收起器是最高优先级的调试手段，遇到 UI/交互问题时优先使用。详见 [仓库根 AGENTS.md](../AGENTS.md#问题排查与调试)。
 
-**vendored 第三方源码**（整体拷贝 + 打补丁的 crate，如 `crates/fxtranslate`）：在 [scripts/vendored-crates.mjs](./scripts/vendored-crates.mjs) 登记目录与包名，并写 `VENDORED.md`；否则 `cargo clippy --all-targets` 会因上游自带 tests 编译失败。
+**vendored 第三方源码**（整体拷贝 + 打补丁的 crate，如 `crates/fxtranslate`）：在 [scripts/vendored-crates.mjs](./scripts/vendored-crates.mjs) 登记目录并写 `VENDORED.md`（成员另登包名）；否则 `cargo clippy --all-targets` 会因上游自带 tests 编译失败。
 
 日志 CLI 与三个进程落点的完整说明见 [docs/development/log-system-manual.md](../docs/development/log-system-manual.md)；本表只列入口。
 

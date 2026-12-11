@@ -475,7 +475,7 @@ export class TerminalPtyRuntime {
           return;
         }
         if (pane.sessionId && this.liveSessionIds.has(pane.sessionId)) {
-          // PTY 存活：pool entry 已有完整 buffer，只需收敛网格/focus，并在可见时同步 PTY 尺寸。
+          // PTY 存活：pool entry 已有完整 buffer，只需收敛网格/focus；网格生效后由池回调上报 PTY 尺寸。
           // 窗口最小化/面板隐藏时跳过测量（容器会塌缩到极小，重排会丢失历史），
           // 但焦点仍要交给终端：fit 门控不该影响键盘焦点归属。
           const pooled = terminalXtermPool.get(pane.sessionId);
@@ -483,10 +483,9 @@ export class TerminalPtyRuntime {
             if (shouldFitTerminal(pooled.hostEl)) {
               // 走池的排队入口：先落地待写输出、解析排空后再改网格，网格生效后由池回调
               // 挂载侧上报 PTY（激活时重挂补 fit 也常在这里改列数）。
-              terminalXtermPool.requestFit(pane.sessionId);
-              const dims = pooled.fitAddon.proposeDimensions();
+              const dims = terminalXtermPool.requestFit(pane.sessionId);
               if (!import.meta.env.TEST) {
-                console.debug('[adl-terminal]', 'activate.fit-sync', {
+                console.debug('[adl-terminal]', 'activate.fit-request', {
                   sessionId: pane.sessionId,
                   paneId,
                   cols: dims?.cols,

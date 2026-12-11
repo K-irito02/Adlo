@@ -4,9 +4,9 @@ import { THIRD_PARTY_NOTICES } from './thirdPartyNotices';
 /**
  * 人工维护的「随包素材 / 移植代码」声明数据。
  *
- * 生成物只覆盖锁文件依赖；这里的手抄声明必须锁住：正文被替换、URL 退化，
- * 或 React Symbols / Untitled UI / Devicons 的版权行被改写，
- * 都不会被其他用例发现（bklit-ui 与 Lucide 的版权行另有面板用例覆盖）。
+ * 生成物覆盖 Cargo.lock 与 pnpm-lock 的依赖（Cargo 侧只收带 `source` 的外部包）；
+ * 这里的手抄声明必须锁住：正文被替换、URL 退化，或 React Symbols / Untitled UI /
+ * Devicons 的版权行被改写，都不会被其他用例发现（bklit-ui 与 Lucide 的版权行另有面板用例覆盖）。
  */
 describe('third-party notices', () => {
   it('keeps names unique and every entry complete', () => {
@@ -59,8 +59,8 @@ describe('third-party notices', () => {
   });
 
   it('declares the on-device translation engine and models under MPL-2.0', () => {
-    // 这两条锁文件覆盖不到，属于必须手工登记的资产/源码：
-    // - fxtranslate 是 vendored 源码（不在 Cargo.lock，且我们打了补丁）；
+    // 这两条不由生成器覆盖，属于必须手工登记的资产/源码：
+    // - fxtranslate 是 vendored 源码（workspace 成员，锁文件条目没有 `source`，且我们打了补丁）；
     // - 模型文件是资产，由本项目 Release 分发。
     // MPL-2.0 §3.4 要求再分发时保留许可声明，删掉这两条即违约。
     const byName = new Map(THIRD_PARTY_NOTICES.map((notice) => [notice.name, notice]));
@@ -79,8 +79,8 @@ describe('third-party notices', () => {
   });
 
   it('declares the vendored PTY crate and the bundled ConPTY host under MIT', () => {
-    // 两者都不在锁文件里：rust-pty 经 [patch.crates-io] 指向本地副本，
-    // conpty.dll / OpenConsole.exe 是二进制资产。删掉条目即丢失再分发声明。
+    // 两者都不由生成器覆盖：rust-pty 经 [patch.crates-io] 变成本地包（锁文件条目
+    // 没有 source），conpty.dll / OpenConsole.exe 是二进制资产。删掉条目即丢失再分发声明。
     const byName = new Map(THIRD_PARTY_NOTICES.map((notice) => [notice.name, notice]));
 
     const pty = byName.get('rust-pty');

@@ -27,14 +27,15 @@ type FnCreate = unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut HPCON
 type FnClose = unsafe extern "system" fn(HPCON);
 type FnResize = unsafe extern "system" fn(HPCON, COORD) -> i32;
 
+#[derive(Debug)]
 struct ConptyApi {
     create: FnCreate,
     close: FnClose,
     resize: FnResize,
 }
 
-/// Host-supplied out-of-box implementation (`None` = kernel32's in-box conhost).
-static CONPTY_API: OnceLock<Option<ConptyApi>> = OnceLock::new();
+/// Host-supplied out-of-box implementation. Absent = kernel32's in-box conhost.
+static CONPTY_API: OnceLock<ConptyApi> = OnceLock::new();
 
 /// Why an out-of-box `conpty.dll` could not be used.
 #[derive(Debug)]
@@ -59,21 +60,28 @@ impl std::error::Error for ConptyLibraryError {}
 /// Route subsequent [`ConPty`] creation through the out-of-box `conpty.dll` at
 /// `path` (Microsoft OpenConsole) instead of kernel32's in-box conhost.
 ///
-/// Takes effect once per process: later calls return `Ok(())` without replacing
-/// the resolved implementation because `new` / `close` / `resize` must stay
-/// same-sourced. On failure the current implementation is left untouched (the
-/// caller falls back to in-box conhost) — loading is eager, so a broken library
-/// is reported here rather than on the first terminal spawn.
+/// Takes effect once per process: later calls return `Ok(())` without loading
+/// another module. Consoles keep the implementation captured at creation time
+/// (`ConPty::api`), so an installation that happens after a console exists
+/// cannot make it be closed or resized through a different implementation.
+/// On failure the current implementation is left untouched (the caller falls
+/// back to in-box conhost) — loading is eager, so a broken library is reported
+/// here rather than on the first terminal spawn.
 ///
 /// # Errors
 ///
 /// Returns [`ConptyLibraryError`] when the library cannot be loaded or is
 /// missing `CreatePseudoConsole` / `ClosePseudoConsole` / `ResizePseudoConsole`.
 pub fn set_conpty_library(path: &Path) -> std::result::Result<(), ConptyLibraryError> {
+    // Already resolved: do not load another module just to discard it. Lateral
+    // consoles keep the implementation captured at creation (see `ConPty::api`).
+    if CONPTY_API.get().is_some() {
+        return Ok(());
+    }
     // SAFETY: `load_conpty_api` documents its own invariants; it only reads the
     // path, loads the module, and resolves the three documented entry points.
     let api = unsafe { load_conpty_api(path) }?;
-    let _ = CONPTY_API.set(Some(api));
+    let _ = CONPTY_API.set(api);
     Ok(())
 }
 
@@ -110,7 +118,7 @@ unsafe fn load_conpty_api(path: &Path) -> std::result::Result<ConptyApi, ConptyL
 }
 
 fn conpty_api() -> Option<&'static ConptyApi> {
-    CONPTY_API.get().and_then(Option::as_ref)
+    CONPTY_API.get()
 }
 
 /// A wrapper around a Windows Pseudo Console (`ConPTY`).
@@ -118,6 +126,13 @@ fn conpty_api() -> Option<&'static ConptyApi> {
 pub struct ConPty {
     /// The pseudo console handle.
     handle: HPCON,
+    /// Implementation that created `handle`, captured at creation time.
+    ///
+    /// `close` / `resize` must call exactly this implementation: an HPCON created
+    /// by an out-of-box `conpty.dll` cannot be released or resized through
+    /// kernel32's in-box conhost (or vice versa). Reading the process-global API
+    /// at call time would only be safe while no console exists at installation.
+    api: Option<&'static ConptyApi>,
     /// The input pipe (for writing to the PTY).
     input_write: OwnedHandle,
     /// The output pipe (for reading from the PTY).
@@ -164,6 +179,7 @@ impl ConPty {
         };
 
         let mut hpc: HPCON = 0;
+        let api = conpty_api();
 
         // dwFlags stays 0: the out-of-box OpenConsole (Microsoft.Windows.Console.ConPTY
         // 1.25.x) is passthrough by default, so no flag is needed to stop conhost from
@@ -172,7 +188,7 @@ impl ConPty {
         // and in-box conhost ignores these bits altogether.
         // SAFETY: All handles are valid and the pointer is valid
         let result = unsafe {
-            match conpty_api() {
+            match api {
                 Some(api) => (api.create)(
                     coord,
                     input_read.as_raw_handle() as HANDLE,
@@ -205,6 +221,7 @@ impl ConPty {
         // per Microsoft documentation to enable proper channel detection
         Ok(Self {
             handle: hpc,
+            api,
             input_write,
             output_read,
             pty_pipes: Some((input_read, output_write)),
@@ -227,7 +244,7 @@ impl ConPty {
             // SAFETY: handle was obtained from CreatePseudoConsole and has not
             // been closed before (guarded by the `closed` swap above).
             unsafe {
-                match conpty_api() {
+                match self.api {
                     Some(api) => (api.close)(self.handle),
                     None => ClosePseudoConsole(self.handle),
                 }
@@ -285,7 +302,7 @@ impl ConPty {
 
         // SAFETY: handle is valid
         let result = unsafe {
-            match conpty_api() {
+            match self.api {
                 Some(api) => (api.resize)(self.handle, coord),
                 None => ResizePseudoConsole(self.handle, coord),
             }

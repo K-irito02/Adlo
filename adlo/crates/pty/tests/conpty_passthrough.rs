@@ -6,8 +6,9 @@
 //! 才发现终端退回 in-box conhost 重绘（TUI 残影问题重新出现）。
 //!
 //! - vendored `conpty.rs` 仍暴露加载入口并从 DLL 取三个入口点；
-//! - `adl-pty` 真的调用了它（不是只把函数留在库里）；
-//! - workspace 仍把 `rust-pty` 指向本地副本（删掉 `[patch.crates-io]` 会静默回上游）；
+//! - `adl-pty` 在第一次 `NativePtySystem::spawn` **之前**调用它（不是只把函数留在库里）；
+//! - workspace 仍把 `rust-pty` 指向本地副本（删掉 `[patch.crates-io]` 会让编译失败，
+//!   因为上游没有 `set_conpty_library`——静默面是安装调用被挪走而 patch 还在）；
 //! - 打包清单仍随包分发 `conpty.dll` 与同目录的 `OpenConsole.exe`。
 
 use std::path::Path;
@@ -25,11 +26,21 @@ fn vendored_rust_pty_keeps_out_of_box_conpty_loader() {
             "vendored conpty.rs no longer resolves {export} from the loaded library"
         );
     }
-    // 三个调用点必须走同一份函数指针（外挂 HPCON 不能交给 in-box 释放/调整）。
+    // 同源保证是结构性的：只在创建时解析全局实现并记在 ConPty 上，close/resize
+    // 只用该字段（外挂 HPCON 不能交给 in-box 释放/调整，反之亦然）。
     assert_eq!(
-        conpty.matches("match conpty_api()").count(),
-        3,
-        "new/close/resize must all dispatch through the same resolved conpty API"
+        conpty.matches("let api = conpty_api();").count(),
+        1,
+        "only ConPty::new may resolve the process-global conpty API"
+    );
+    assert_eq!(
+        conpty.matches("match self.api").count(),
+        2,
+        "close and resize must dispatch through the implementation captured at creation"
+    );
+    assert!(
+        conpty.contains("api: Option<&'static ConptyApi>"),
+        "ConPty must capture the creating implementation"
     );
 }
 
@@ -38,9 +49,16 @@ fn adl_pty_installs_the_loader_before_spawning() {
     let wiring = include_str!("../src/conpty_library.rs");
     assert!(wiring.contains("rust_pty::set_conpty_library"), "adl-pty no longer installs the DLL");
     let spawn_site = include_str!("../src/rust_pty_impl.rs");
+    let install = spawn_site
+        .find("ensure_conpty_library()")
+        .expect("PTY spawn must install the out-of-box conpty.dll");
+    let spawn = spawn_site
+        .find("NativePtySystem::spawn")
+        .expect("PTY spawn site must still call NativePtySystem::spawn");
+    // 顺序即安全前提：首个 HPCON 创建前安装，否则它会被 in-box 创建、却被外挂实现关闭。
     assert!(
-        spawn_site.contains("ensure_conpty_library()"),
-        "PTY spawn must install the out-of-box conpty.dll before creating a session"
+        install < spawn,
+        "install the conpty.dll before NativePtySystem::spawn creates the first console"
     );
 }
 
