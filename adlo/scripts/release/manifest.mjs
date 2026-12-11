@@ -75,11 +75,17 @@ export function sha256Line(fileName, hex) {
   return `${hex}  ${fileName}`;
 }
 
-/** 发布说明兜底：测试版必须明确写「测试」，避免被当成正式发布。 */
+/** 发布说明兜底：测试版必须明确写「测试」，且保持中英双语结构。 */
 export function defaultTestNotes(version) {
   return [
     `Adlo v${version} 测试版本（非正式发布）`,
     "",
-    "本版本仅用于验证应用内自动更新链路，不包含正式发布的功能宣传",
+    "本版本仅用于验证应用内自动更新链路，不包含正式发布的功能宣传。",
+    "",
+    "## English",
+    "",
+    `Adlo v${version} test build (not a stable release)`,
+    "",
+    "This build only verifies the in-app update flow and carries no release announcement.",
   ].join("\n");
 }

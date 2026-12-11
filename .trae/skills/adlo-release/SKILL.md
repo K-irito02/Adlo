@@ -32,7 +32,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 
 ## 正式发布
 
-1. **环境**：先运行 `pnpm --dir adlo run release:preflight`（只读检查三处版本、Git/双远程、签名配置、磁盘与旧产物）；确认 `git status --short` 干净、分支正确、`git pull --ff-only`；`dev:stop`；`probe:net`；`gh auth status`；确认目标 `X.Y.Z`（tag `vX.Y.Z`）。
+1. **环境**：先运行 `pnpm --dir adlo run release:preflight`（只读检查三处版本、Git/双远程、签名配置、磁盘与旧产物）；确认 `git status --short` 干净、分支正确、`git pull --ff-only`；`dev:stop`；确认目标 `X.Y.Z`（tag `vX.Y.Z`）。
 2. **tag 预检**：`git ls-remote --tags origin vX.Y.Z` + Gitee「标签」页。已存在且不是本次 HEAD 就先删
    （GitHub `gh release delete vX.Y.Z --cleanup-tag`；Gitee 网页删），否则 `gh release create` 会复用旧 tag。
 3. **门禁**：日常 `pnpm --dir adlo/frontend run check:changed` + `pnpm --dir adlo run cargo:clippy`；
@@ -41,20 +41,21 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    ```powershell
    pnpm --dir adlo run release:bump -- 0.1.1
    ```
-   核对 `tauri.conf.json` / `adlo/package.json` / `adlo/frontend/package.json`；`Cargo.toml` 仍是旧值，这是对的。
+   核对三处版本；`Cargo.toml` 仍是旧值，这是对的。
    依赖有变化时先 `notices:generate` 并提交生成物（`release:build` 会离线复核）。
 5. **整理发布说明（自动收集更新内容 → 草稿 → 用户确认）**：文案只从这里出，依次做五件事：
    1. **定区间**：`git describe --tags --abbrev=0` 取上一个 release tag（如 `v0.1.0`），`git log -1 --format=%cI <tag>` 取它的时间；比较区间是 `<tag>..HEAD`，issue / PR 从该日期（保险起见往前一天，避免时区漏项）算起。仓库没有任何 tag 时按「首个版本」处理，日期取首个提交（`git log --reverse --format=%cI | Select-Object -First 1`），并在草稿里注明。
-   2. **采集素材**：三条来源都要查，命令与字段见 [references/release-notes.md](./references/release-notes.md)——
-      - 关闭的 issue：`gh search issues ... closed:>=YYYY-MM-DD`；
+   2. **采集素材**：四条来源都查，命令见 [references/release-notes.md](./references/release-notes.md)——
+      - 关闭的 issue：`gh issue list --search "closed:>=YYYY-MM-DD -label:ci-failure"`（`gh search issues` 在本机报错）；
       - 合并的 PR：`gh pr list --state merged --search "merged:>=YYYY-MM-DD"`；
-      - 区间提交：`git log <tag>..HEAD --pretty=format:"%h %s"`。
-      `gh` 未登录先按第 1 步的 `gh auth status` 处理；查不到结果不要凭空编，只用能查到的来源归纳，并在草稿末尾说明缺口。
+      - 区间提交：`git log <tag>..HEAD --pretty=format:"%h %s" > $env:TEMP\range.log` 再 read；
+      - 事项摘要：`docs/root-cause-to-close/YYYY-MM/README.md` + 本期 progress 的「根因/修复」。
+      查不到就只用能查到的来源归纳，并在草稿末尾说明缺口。
    3. **逐条溯源**：每条「修复」都要能证明缺陷在上一个正式版存在；本轮自引入又自修的回归不进「修复」，
       真实产出改写进「优化」。判据见参考文档 §3。
-   4. **写草稿**：按参考模板排版成**中英双语**——中文在前，`## English` 单独一行作语言分界（客户端按界面语言只展示对应语言，中文取分界前、英文取分界后）；每种语言都以一句友好的纯文字摘要开头，后面用轻量 emoji 分组列出用户可感知的变化；每条一句话、动词或结果开头、同主题合并，去掉 merge / 纯 chore / 版本号 bump 等噪声；每条还要能通过上一步的归属判据；每种语言 ≤ **4000 字符**；测试版在两种语言开头都写明「测试版本（非正式发布）」。完整模板与语言分段规则见参考文档。
-   5. **交用户确认**：把草稿**原样**展示给用户，问「确认用这版，还是要改？」；**用户确认前不要写入 `.release/notes.md`，也不要继续第 6 步**。用户提出修改就改完再展示一次，确认后才落盘（`.release/notes.md` 已 gitignore）。
-   **正式发布必须传 `--notes-file`**，不传时脚本用测试版默认文案。
+   4. **写草稿**：按参考模板写**中英双语**——中文在前，`## English` 单独一行作分界（客户端只展示对应语言）；每种语言一句摘要 + 轻量 emoji 分组，只写用户可感知的变化；每条一句话、同主题合并，去掉 merge / chore / 版本号 bump；每种 ≤ **4000 字符**；测试版两种语言都写明「测试版本」。
+   5. **交用户确认**：把草稿**原样**展示给用户，问「确认用这版，还是要改？」；**确认前不要写入 `.release/notes.md`，也不要继续第 6 步**。用户提出修改就改完再展示一次，确认后才落盘（`.release/notes.md` 已 gitignore）。
+   **正式发布必须传 `--notes-file`**；`release:publish` 用 `check:release-notes` 校验分界、双语言非空与 4000 字上限。
 6. **提交 + 推送 + 打 tag**：
    ```powershell
    git add adlo/src-tauri/tauri.conf.json adlo/package.json adlo/frontend/package.json
@@ -71,7 +72,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    git push origin v0.1.1
    git push gitee v0.1.1
    ```
-   tag 推送只触发 tag-only，不跑代码门禁；仍逐条推，避免连跑两次 push 的偶发失败。
+   tag 推送只跑 tag-only 门禁；仍逐条推，避免连跑两次 push 的偶发失败。
 7. **构建 + 签名**（长命令，输出落盘）：
    ```powershell
    pnpm --dir adlo run release:build:log
@@ -90,7 +91,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    ```powershell
    pnpm --dir adlo run release:verify -- --tag v0.1.1
    ```
-   两行 `OK`。**边界**：不验签、不验 tag 指向、不验 Gitee 附件集合；首版必须在干净机器上完成一次真实安装与旧→新升级。
+   两行 `OK`。**边界**：不验签、不验 tag 指向、不验 Gitee 附件集合。
 10. **冒烟**：新装 → 关于页版本正确 → 检查更新「已是最新」；再在**旧版本**里等铃铛/手动检查 → 下载（绿点）→
     安装 → 重启后新版本。代理关闭、开启各一次。
 11. **记录**：版本、两个 Release 链接、SHA-256、verify 时间、网络条件。
@@ -125,6 +126,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 
 | 现象 | 处置 |
 | --- | --- |
+| 磁盘不足（`disk free … below required`） | `pnpm --dir adlo run worktree:disk` 看各槽体积 → `-- --only <槽> --clean`；要保留 release 产物时只清 debug：`cargo clean --profile dev --manifest-path <wt>/adlo/Cargo.toml` |
 | 推 Gitee 分支 non-fast-forward | 落后 Gitee 的清单提交：`git fetch gitee && git merge gitee/main` 后再推 |
 | 构建或门禁报 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` | 宿主拦批量删除；`release:build` 已先把 `frontend/dist` 改名移出，别处用 rename 代替 delete（[agent-products.md](../../../docs/agents/agent-products.md)） |
 | `gh` 登录超时 / 未登录 | `gh` 不读 git 的 `http.proxy`：设 `HTTPS_PROXY` / `HTTP_PROXY` 后 `gh auth login`；`release:preflight` 已检查登录与 `GITEE_TOKEN` |

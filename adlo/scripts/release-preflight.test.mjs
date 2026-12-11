@@ -136,6 +136,16 @@ test("blocks dirty trees, missing signatures, low disk, archive collisions and m
   }
 });
 
+test("low-disk blocker names the reclaim commands", () => {
+  const input = cleanInput();
+  input.disk.freeBytes = 1_000_000_000;
+  const result = collectPreflight(input);
+  const blocker = result.blockers.find((entry) => entry.includes("disk free"));
+  assert.ok(blocker, "disk blocker is present");
+  assert.ok(blocker.includes("worktree:disk"), "points at the disk report/clean tool");
+  assert.ok(blocker.includes("clean-target.ps1"), "points at the dev-only cleaner");
+});
+
 test("blocks unauthenticated gh and missing Gitee token", () => {
   const input = cleanInput();
   input.gh = { authenticated: false, giteeToken: false };
@@ -205,25 +215,47 @@ test("resolves signing password conflicts without trimming", () => {
   });
 });
 
-test("flags tag drift: local/remote mismatches and missing tag warn", () => {
-  const local = cleanInput();
-  local.tag = {
-    name: "v1.0.0",
+test("flags tag drift only when the tagged tree or remotes disagree", () => {
+  // 发布完成后 HEAD 领先 tag 是常态：tag 指向的树版本与当前版本一致时不告警。
+  const afterRelease = cleanInput();
+  afterRelease.tag = {
+    name: "v0.1.0",
     head: "abc1234",
+    treeVersion: "0.1.0",
     local: "def5678",
-    origin: "abc1234",
-    gitee: "abc1234",
+    origin: "def5678",
+    gitee: "def5678",
   };
-  const localResult = collectPreflight(local);
-  assert.equal(localResult.ok, true);
-  assert.ok(
-    localResult.warnings.some((warning) => warning.includes("local tag v1.0.0 points to def5678")),
+  const afterReleaseResult = collectPreflight(afterRelease);
+  assert.equal(afterReleaseResult.ok, true);
+  assert.deepEqual(
+    afterReleaseResult.warnings.filter((warning) => warning.includes("tag")),
+    [],
   );
 
+  // 真漂移：tag 指向的树里版本号不是当前版本。
+  const wrongTree = cleanInput();
+  wrongTree.tag = {
+    name: "v0.1.0",
+    head: "abc1234",
+    treeVersion: "0.0.9",
+    local: "def5678",
+    origin: "def5678",
+    gitee: "def5678",
+  };
+  const wrongTreeResult = collectPreflight(wrongTree);
+  assert.ok(
+    wrongTreeResult.warnings.some((warning) =>
+      warning.includes("tag v0.1.0 points at a tree with version 0.0.9, expected 0.1.0"),
+    ),
+  );
+
+  // 远端 tag 与本机 tag 不一致才是同步问题。
   const remote = cleanInput();
   remote.tag = {
-    name: "v1.0.0",
+    name: "v0.1.0",
     head: "abc1234",
+    treeVersion: "0.1.0",
     local: "abc1234",
     origin: "def5678",
     gitee: "abc1234",
@@ -232,15 +264,24 @@ test("flags tag drift: local/remote mismatches and missing tag warn", () => {
   assert.equal(remoteResult.ok, true);
   assert.ok(
     remoteResult.warnings.some((warning) =>
-      warning.includes("remote tag v1.0.0 on origin points to def5678"),
+      warning.includes(
+        "remote tag v0.1.0 on origin points to def5678, local tag points to abc1234",
+      ),
     ),
   );
 
   const missing = cleanInput();
-  missing.tag = { name: "v1.0.0", head: "abc1234", local: null, origin: null, gitee: null };
+  missing.tag = {
+    name: "v0.1.0",
+    head: "abc1234",
+    treeVersion: null,
+    local: null,
+    origin: null,
+    gitee: null,
+  };
   const missingResult = collectPreflight(missing);
   assert.equal(missingResult.ok, true);
   assert.ok(
-    missingResult.warnings.some((warning) => warning.includes("tag v1.0.0 does not exist yet")),
+    missingResult.warnings.some((warning) => warning.includes("tag v0.1.0 does not exist yet")),
   );
 });

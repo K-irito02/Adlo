@@ -80,6 +80,20 @@ function inspectArchive(version, sha) {
   return { exists: existsSync(archiveDir), oldArtifacts, archiveDir };
 }
 
+/**
+ * tag 指向的树里的应用版本号。发布后 HEAD 领先 tag 是常态，只有这里对不上才是真漂移。
+ */
+function tagTreeVersion(name) {
+  const raw = git(["show", `${name}:adlo/src-tauri/tauri.conf.json`]);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return typeof parsed.version === "string" ? parsed.version : null;
+  } catch {
+    return null;
+  }
+}
+
 function inspectTag(version) {
   const name = `v${version}`;
   const head = git(["rev-parse", "HEAD"]);
@@ -87,6 +101,7 @@ function inspectTag(version) {
   return {
     name,
     head,
+    treeVersion: tagTreeVersion(name),
     local: git(["rev-list", "-n", "1", name]),
     origin: remoteTagSha("origin", name),
     gitee: remoteTagSha("gitee", name),

@@ -125,28 +125,34 @@ export function collectPreflight({ versions, signing, git, disk, archive, tag, g
     if (gh.giteeToken !== true) blockers.push("GITEE_TOKEN is not set");
   }
   if (disk.freeBytes < disk.minBytes) {
-    blockers.push(`disk free ${disk.freeBytes} bytes is below required ${disk.minBytes}`);
+    blockers.push(
+      `disk free ${disk.freeBytes} bytes is below required ${disk.minBytes} ` +
+        "(reclaim: `pnpm --dir adlo run worktree:disk` then `-- --only <slot> --clean`; " +
+        "dev-only, in adlo/: `pwsh -NoProfile -File .cargo/clean-target.ps1`)",
+    );
   }
   if (archive.exists) blockers.push("archive target already exists");
   if (archive.oldArtifacts > 0) {
     warnings.push(`${archive.oldArtifacts} old artifact(s) will be backed up before local build`);
   }
   if (tag) {
-    if (tag.local && tag.local !== tag.head) {
-      // 发布后 HEAD 领先 tag 属正常状态；发布命令会硬校验，这里只提示。
+    const currentVersion = versions.versions?.tauri ?? null;
+    if (!tag.local && !tag.origin && !tag.gitee) {
+      warnings.push(`tag ${tag.name} does not exist yet`);
+    }
+    // 发布完成后 HEAD 通常领先该 tag，这不算漂移；只有 tag 指向的树里版本号对不上才是真漂移。
+    if (tag.local && tag.treeVersion && currentVersion && tag.treeVersion !== currentVersion) {
       warnings.push(
-        `local tag ${tag.name} points to ${tag.local}, expected HEAD ${tag.head} ` +
-          `(fix: git tag -f ${tag.name} ${tag.head})`,
+        `tag ${tag.name} points at a tree with version ${tag.treeVersion}, expected ${currentVersion}`,
       );
     }
     for (const remote of ["origin", "gitee"]) {
       const sha = tag[remote];
-      if (sha && sha !== tag.head) {
-        warnings.push(`remote tag ${tag.name} on ${remote} points to ${sha}`);
+      if (tag.local && sha && sha !== tag.local) {
+        warnings.push(
+          `remote tag ${tag.name} on ${remote} points to ${sha}, local tag points to ${tag.local}`,
+        );
       }
-    }
-    if (!tag.local && !tag.origin && !tag.gitee) {
-      warnings.push(`tag ${tag.name} does not exist yet`);
     }
   }
   return {

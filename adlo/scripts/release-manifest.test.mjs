@@ -74,10 +74,12 @@ test("sha256Line rejects malformed digests", () => {
   assert.throws(() => sha256Line("a.exe", "abc"), /invalid sha256/);
 });
 
-test("defaultTestNotes marks the build as a test release", () => {
+test("defaultTestNotes marks the build as a test release in both languages", () => {
   const notes = defaultTestNotes("0.1.1");
   assert.match(notes, /测试版本/);
   assert.match(notes, /非正式发布/);
+  assert.match(notes, /^## English$/m);
+  assert.match(notes, /test build/i);
 });
 
 test("GitHub manifest asset name is exactly latest.json", () => {

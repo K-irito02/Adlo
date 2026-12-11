@@ -43,6 +43,7 @@
     "release:local:verify": "node ./scripts/verify-local-signature.mjs",
     "release:publish": "node ./scripts/release.mjs publish",
     "release:verify": "node ./scripts/release.mjs verify",
+    "check:release-notes": "node ./scripts/check-release-notes.mjs",
     "notices:generate": "node ./scripts/generate-third-party-notices.mjs",
     "notices:check": "node ./scripts/generate-third-party-notices.mjs --check --offline",
     "notices:inspect": "node ./scripts/generate-third-party-notices.mjs --stats --offline",

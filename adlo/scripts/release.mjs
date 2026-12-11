@@ -37,6 +37,7 @@ import {
   setupFileName,
   sha256Line,
 } from "./release/manifest.mjs";
+import { validateNotes } from "./release/notes.mjs";
 import { resolveTagRefs, tagRefArgs } from "./release/tag-refs.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -405,6 +406,14 @@ async function publish({ tag, notesFile, prerelease }) {
   const notes = notesFile
     ? readFileSync(resolve(REPO_ROOT, notesFile), "utf8")
     : defaultTestNotes(version);
+  // 客户端只按界面语言展示一半，结构错了不会在发布时报错，只会静默降级。
+  const notesCheck = validateNotes(notes, { prerelease });
+  if (!notesCheck.ok) {
+    fail(
+      `release notes failed validation (${notesFile ?? "default test notes"}): ` +
+        notesCheck.errors.join("; "),
+    );
+  }
   const stagingDir = join(STAGING_ROOT, `v${version}`);
   mkdirSync(stagingDir, { recursive: true });
   const notesPath = join(stagingDir, "notes.md");

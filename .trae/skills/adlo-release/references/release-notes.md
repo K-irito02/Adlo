@@ -9,9 +9,12 @@
 git describe --tags --abbrev=0            # → v0.1.0
 git log -1 --format=%cI v0.1.0            # → 2026-11-30T12:34:56+08:00，取前 10 位得日期
 
-# 比较：tag..HEAD 之间的提交
-git log v0.1.0..HEAD --pretty=format:"%h %s"
+# 比较：tag..HEAD 之间的提交；写文件再 read，管道 + Select-Object 会把 CJK 正文弄成乱码
+git log v0.1.0..HEAD --pretty=format:"%h %s" > $env:TEMP\release-range.log
 ```
+
+`release-range.log` 只有 `%h %s`（主题行）；需要正文或改动范围时对单个 sha 跑
+`git show --stat <sha>`，别整段 dump（会被截断）。
 
 - 提交区间 `<tag>..HEAD`；issue / PR 的查询起点用 **tag 日期往前一天**（`2026-11-29`），避免时区或发版当天边界漏项。
 - 仓库**没有任何 tag**（首版）：日期取首个提交 `git log --reverse --format=%cI | Select-Object -First 1`，草稿里注明「首个版本」，不要写「相比上版」。
@@ -24,7 +27,10 @@ git log v0.1.0..HEAD --pretty=format:"%h %s"
 $SINCE = "2026-11-29"
 
 # ① 关闭的 issue（GitHub 是唯一 issue tracker）
-gh search issues "repo:K-irito02/Adlo is:issue is:closed closed:>=$SINCE" `
+#    gh search issues 在本机会直接报 Invalid search query，用 gh issue list 的 --search。
+#    -label:ci-failure 排除 CI 自动失败单（ci.yml 给它们打了这个标签，否则 100% 是噪音）
+gh issue list --repo K-irito02/Adlo --state closed `
+  --search "closed:>=$SINCE -label:ci-failure" `
   --limit 100 --json number,title,closedAt,url
 
 # ② 合并的 PR
@@ -32,10 +38,15 @@ gh pr list --repo K-irito02/Adlo --state merged --base main `
   --search "merged:>=$SINCE" --limit 100 --json number,title,mergedAt,url
 
 # ③ 区间提交（补没有 issue/PR 的小改动）
-git log v0.1.0..HEAD --pretty=format:"%h %s"
+git log v0.1.0..HEAD --pretty=format:"%h %s" > $env:TEMP\release-range.log
+
+# ④ 事项摘要（最好用的一手素材：已是用户语言，含根因与修复范围）
+#    docs/root-cause-to-close/YYYY-MM/README.md 的摘要列 + 本期 progress 文件的「根因 / 修复」段
 ```
 
-- 三条都跑；`gh` 无权限/无结果时不要编造，只用能查到的来源归纳，并在草稿末尾用一行注明缺口（如「GitHub 查询未返回，本次仅按提交归纳」）。
+- 四条都跑；`gh` 无权限/无结果时不要编造，只用能查到的来源归纳，并在草稿末尾用一行注明缺口（如「GitHub 查询未返回，本次仅按提交归纳」）。
+- `gh issue list --search` 与 `gh pr list --search` 的日期谓词要写在引号内；`gh search issues`（参考命令的旧写法）在本机会报 `Invalid search query`，别再照抄。
+- 区间提交的日志写进文件再 `read`：管道给 `Select-Object` 会把中文正文变成乱码（U+FFFD），且长 dump 会被截断。
 - Gitee 是镜像，不单独采集；客户端只读 GitHub 文案。
 
 ## 3. 筛选与合并
@@ -62,9 +73,12 @@ commit 说「修复」，不等于上一个正式版里就有这个缺陷。**�
 | 一条修复同时覆盖两种情况 | 只留上一版成立的那半边，措辞收窄（如「含内嵌 PDF 的 Markdown 预览」） |
 
 ```powershell
-git show v0.1.1:adlo/frontend/package.json | Select-String xterm   # 上一版有哪些依赖
+# 上一版有哪些依赖 / 代码：把旧版本的文件导到临时文件，再用 read / grep 查
+git show v0.1.1:adlo/frontend/package.json > $env:TEMP\prev-package.json
 git log --oneline -S"@xterm/addon-webgl" --reverse -- adlo/frontend # 字符串哪一轮引入
 ```
+
+shell 里的 `| Select-String` / `git grep` 会被权限拒绝；一律「落盘再读」。
 
 每条 bullet 一句话、动词或结果开头、尽量 ≤ 35 字；可附 `（#123）` 编号便于追溯，不必放长链接。
 
@@ -134,5 +148,6 @@ This release makes workspaces and the terminal smoother, fixes several everyday 
 - 用户改：按反馈调整后再展示一次，直到确认。
 - 用户确认：才写入 `.release/notes.md`，继续第 6 步。
 - **确认前不落盘、不进入构建/发布**。这是发版文案的唯一入口；确认门不可跳过。
+- 落盘后跑 `pnpm --dir adlo run check:release-notes -- .release/notes.md` 自检（`release:publish` 上传前也会用同一份规则拦一次）。
 
 `.release/notes.md` 已 gitignore，不需提交；但 `--notes-file` 必须传给它，否则脚本会使用测试版默认文案。
