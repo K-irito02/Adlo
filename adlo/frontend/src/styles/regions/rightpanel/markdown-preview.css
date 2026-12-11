@@ -116,6 +116,11 @@
   align-items: center;
   justify-content: center;
   transform-origin: center center;
+}
+
+/* 只在拖拽期间提升为合成层：常驻 `will-change: transform` 会让该图层按当前布局尺寸
+   栅格化，缩放（`transform: scale`）时只能拉伸位图而发糊；拖拽只改平移，不换分辨率。 */
+.adl-media-zoom.is-dragging .adl-media-zoom__stage {
   will-change: transform;
 }
 

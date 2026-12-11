@@ -273,7 +273,12 @@ export function ClipboardHistoryList() {
         </CustomScrollArea>
       )}
       {liveViewerItem ? (
-        <ClipboardItemViewer item={liveViewerItem} onClose={handleCloseViewer} />
+        <ClipboardItemViewer
+          item={liveViewerItem}
+          items={filtered}
+          onSelectItem={handleZoom}
+          onClose={handleCloseViewer}
+        />
       ) : null}
     </section>
   );

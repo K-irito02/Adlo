@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  IconArrowLeft,
+  IconArrowRight,
+  IconChevronLeft,
+  IconChevronRight,
   IconClose,
   IconEdit,
   IconEye,
@@ -23,7 +27,7 @@ import { clipboardTextStats } from './clipboardTextStats';
 import { formatClipboardBytes } from './clipboardBytes';
 import { getClipboardKindLabel } from './clipboardKind';
 import { createUndoStack } from './clipboardUndoStack';
-import { IMAGE_ZOOM_MAX, IMAGE_ZOOM_MIN, IMAGE_ZOOM_STEP } from './imageZoomPan';
+import { IMAGE_ZOOM_STEP } from './imageZoomPan';
 import { injectPreviewStyles, previewDocumentCss } from './previewDocument';
 import { useImageZoomPan } from './useImageZoomPan';
 import {
@@ -36,6 +40,13 @@ import { ZoomReadout } from './ZoomReadout';
 
 interface ClipboardItemViewerProps {
   item: ClipboardItem;
+  /**
+   * 当前筛选（类型 + 搜索）后的条目序列：弹窗内的前进/后退只在这份序列里走，
+   * 因此天然受「筛选类型」影响。缺省（直接挂载 / 测试）时不可导航。
+   */
+  items?: ClipboardItem[];
+  /** 前进/后退落点：由列表容器把弹窗切到目标条目。 */
+  onSelectItem?: (item: ClipboardItem) => void;
   onClose: () => void;
 }
 
@@ -173,8 +184,9 @@ function RichHtmlPreview({
 
 /**
  * 剪贴板条目放大查看覆盖层（createPortal + 遮罩 + 卡片）。
- * - 头部：标题靠左，**居中**按钮组（复制 / 换行 / 编辑 / 预览 / 保存为文件）；
- *   关闭**靠右**，编辑态时关闭左侧出现“保存更改 / 丢弃更改”文字按钮（大间距分区）。
+ * - 头部：最左为「后退 / 前进」（只在筛选后的条目序列里走），其后是标题；**居中**按钮组
+ *   （复制 / 换行 / 编辑 / 预览 / 保存为文件）；关闭**靠右**，编辑态时关闭左侧出现
+ *   “保存更改 / 丢弃更改”文字按钮（大间距分区）。
  *   头部与底部文本工具行的图标按钮提示用系统原生 `title`；图片工具栏的
  *   步进/适应窗口按钮只设 `aria-label`（缩放读数由 `ZoomReadout` 自带 `title`）。
  * - 底部工具行：统计读数（靠左）+ 字号（文本）或缩放（图片）控件（靠右）
@@ -185,13 +197,22 @@ function RichHtmlPreview({
  * - 自动换行状态同时作用于源码视图、Markdown 预览与富文本预览（关闭时横向滚动查看）
  * - 编辑按钮为开关：再次点击即提交并退出编辑态（失败/空白留编辑态）
  * - 关闭自动换行时由项目自定义横向滚动条（HScrollbar）承载溢出内容（富文本走注入的内横滚）
- * - 图片条目：工具栏展示尺寸/格式/体积读数与 25%~400% 缩放（100% = 适应窗口）；
- *   视区内普通滚轮按指针锚定缩放、放大后可拖拽平移、双击复位（见 `useImageZoomPan`）
+ * - 图片条目：工具栏展示尺寸/格式/体积读数与 25%~400% 缩放（**100% = 实际像素**）；
+ *   打开时按**截图原本尺寸**（100% 实际像素）呈现，超出视区可拖拽平移；
+ *   「适应窗口」按视区等比缩小看全貌；视区内普通滚轮按指针锚定缩放、双击复位；
+ *   图片面左右两侧有圆形前后按钮，悬停图片主内容区才显现，只在筛选结果里的图片子序列中跳转
+ * - 前进/后退会先静默保存当前编辑；保存失败/空白草稿时导航照常进行，草稿暂存并在
+ *   回到该条目时恢复编辑态（关闭时再尽力落盘）—— 不提醒、不卡住、不丢稿
  * - "保存为文件"走系统原生「另存为」对话框（预填 `clipboard-<id>.<ext>`，可改名改位置）
  * - 关闭只有两个出口：`Escape` 与右上角关闭按钮。遮罩点击**不再**关闭 —— 用户拖选文本
  *   或想点回弹窗时极易误触，误关掉正在看的内容；关闭即保存（含卸载时的未落盘改动）
  */
-export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps) {
+export function ClipboardItemViewer({
+  item,
+  items = [],
+  onSelectItem,
+  onClose,
+}: ClipboardItemViewerProps) {
   const { t, formatT } = useTCopy();
   const updateClipboardItem = useAppStore((s) => s.updateClipboardItem);
   const writeClipboardItem = useAppStore((s) => s.writeClipboardItem);
@@ -212,7 +233,8 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
     imageUrl ? 'original' : 'thumb',
   );
   const [fontScale, setFontScale] = useState(1);
-  const [imageScale, setImageScale] = useState(1);
+  // 图片默认按**截图原本尺寸（100% 实际像素）**呈现；`null` = 跟随「适应窗口」。
+  const [imageScale, setImageScale] = useState<number | null>(1);
   // 图片面的缩放/平移手势：缩放值仍由 `imageScale` 单一持有（工具栏读数即真值），
   // 手势只负责「怎么从 A 变到 B」，锚定与边界钳制在 hook 内完成。
   const imageZoom = useImageZoomPan({
@@ -248,6 +270,12 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
   // 「放弃更改并关闭」已确认：卸载时的兜底保存必须跳过（否则确认框形同虚设）。
   const discardRef = useRef(false);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  // 导航中暂存的未落盘草稿（itemId → 文本）：保存失败 / 空白草稿时导航照常前进，
+  // 回到该条目自动恢复编辑态，关闭弹窗时再尽力落盘 —— 既不让导航卡住，也不丢稿。
+  const pendingDraftsRef = useRef(new Map<string, string>());
+  // 导航单飞（保存与切换期间重复点击只算一次）。
+  const navigatingRef = useRef(false);
+  const [navigating, setNavigating] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   // 统计读数跟随眼前内容：编辑期是编辑缓冲（实时），非编辑期是已落盘内容。
   const stats = useMemo(
@@ -316,14 +344,25 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
     }
     const initial = item.content ?? '';
     updateDraft(initial);
-    setEditing(false);
     baselineRef.current = initial;
     stackRef.current = createUndoStack(initial);
+    // 新条目回到默认视图：按截图原本尺寸（100% 实际像素）呈现。
+    setImageScale(1);
+    // 导航时未能落盘的草稿：回到该条目自动恢复编辑态，继续等用户保存。
+    const pending = pendingDraftsRef.current.get(item.id);
+    if (pending !== undefined) {
+      saveGenRef.current += 1;
+      updateEditText(pending);
+      setPreviewing(false);
+      setEditing(true);
+    } else {
+      setEditing(false);
+    }
     // 图片 fallback 档位同步重置：上一条目失败到 thumb/none 后切条目，不沿用旧档位。
     setImageStage(
       window.digitalLife.clipboard.getImageUrl(item.imagePath ?? '') ? 'original' : 'thumb',
     );
-  }, [item.id, item.content, item.imagePath, updateDraft]);
+  }, [item.id, item.content, item.imagePath, updateDraft, updateEditText]);
 
   useEffect(() => {
     if (!isHtml || !item.htmlPath) {
@@ -418,6 +457,8 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
       return;
     }
     if (editTextRef.current === baselineRef.current) {
+      // 已与基线一致（例如用户手动改回原样）：暂存稿不再需要。
+      pendingDraftsRef.current.delete(item.id);
       setEditing(false);
       return;
     }
@@ -447,6 +488,7 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
           // 落盘成功即同步浏览视图：弹窗 prop 是 store 实时条目，但直接挂载用例与
           // 父级快照下仍需本地同步，否则默认浏览态显示旧内容，直到重开。
           updateDraft(baselineRef.current);
+          pendingDraftsRef.current.delete(item.id);
           setEditing(false);
           return true;
         }
@@ -463,6 +505,8 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
   useEffect(() => {
     commitIfEditingRef.current = commitIfEditing;
   }, [commitIfEditing]);
+  const updateClipboardItemRef = useRef(updateClipboardItem);
+  updateClipboardItemRef.current = updateClipboardItem;
 
   // 关闭即保存：所有关闭路径先落盘再关闭；落盘失败则保持打开并弹出确认框（绝不静默丢稿）。
   // 重入守卫：关闭按钮双击 / 确认框交互期间再点关闭，不得重复触发保存或 onClose。
@@ -508,9 +552,19 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
   // commit 按契约永不 reject，catch 只防未来 bridge 实现抛错（无 unhandledrejection）。
   useEffect(
     () => () => {
-      if (!discardRef.current) {
-        void commitIfEditingRef.current().catch(() => undefined);
+      if (discardRef.current) {
+        pendingDraftsRef.current.clear();
+        return;
       }
+      void commitIfEditingRef.current().catch(() => undefined);
+      // 导航时暂存的未落盘草稿：关闭弹窗时再尽力写回（失败也只能静默 —— 弹窗已卸载）。
+      for (const [id, text] of pendingDraftsRef.current) {
+        if (!text.trim()) {
+          continue;
+        }
+        void updateClipboardItemRef.current(id, text).catch(() => undefined);
+      }
+      pendingDraftsRef.current.clear();
     },
     [],
   );
@@ -544,6 +598,7 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
    */
   const discardEdits = () => {
     saveGenRef.current += 1;
+    pendingDraftsRef.current.delete(item.id);
     updateEditText(baselineRef.current);
     stackRef.current = createUndoStack(baselineRef.current);
     editorRef.current?.focus();
@@ -577,6 +632,47 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
       setClipboardViewerPreview(true);
     })();
   };
+
+  // 导航目标只走列表容器已过滤好的序列（类型筛选 + 搜索）；图片按钮再取其中的图片子序列。
+  const currentIndex = items.findIndex((candidate) => candidate.id === item.id);
+  const prevItem = currentIndex > 0 ? (items[currentIndex - 1] ?? null) : null;
+  const nextItem =
+    currentIndex >= 0 && currentIndex < items.length - 1 ? (items[currentIndex + 1] ?? null) : null;
+  const imageItems = items.filter((candidate) => candidate.kind === 'image');
+  const imageIndex = imageItems.findIndex((candidate) => candidate.id === item.id);
+  const prevImage = imageIndex > 0 ? (imageItems[imageIndex - 1] ?? null) : null;
+  const nextImage =
+    imageIndex >= 0 && imageIndex < imageItems.length - 1
+      ? (imageItems[imageIndex + 1] ?? null)
+      : null;
+
+  /**
+   * 前进/后退：静默落盘当前编辑后切换条目。
+   * 保存失败 / 空白草稿时导航**照常进行**，草稿暂存到 `pendingDraftsRef`（回到该条目
+   * 自动恢复编辑态、关闭弹窗时再尽力落盘）—— 不提醒、不卡住、不丢稿。
+   */
+  const navigateTo = useCallback(
+    async (target: ClipboardItem | null) => {
+      if (!target || !onSelectItem || target.id === item.id || navigatingRef.current) {
+        return;
+      }
+      const wasEditing = editingRef.current;
+      navigatingRef.current = true;
+      setNavigating(true);
+      try {
+        const result = wasEditing ? await commitIfEditing().catch(() => false) : undefined;
+        if (wasEditing && result !== true && editTextRef.current !== baselineRef.current) {
+          pendingDraftsRef.current.set(item.id, editTextRef.current);
+        }
+        setEditing(false);
+        onSelectItem(target);
+      } finally {
+        navigatingRef.current = false;
+        setNavigating(false);
+      }
+    },
+    [commitIfEditing, item.id, onSelectItem],
+  );
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -613,8 +709,10 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
         if (event.key === 'Escape') {
           // 编辑中 Esc = 取消更改：撤回到本次编辑开始前的文本，弹窗保持打开。
           // 在途保存拦不住（已发出的写入无法撤回），但代际+1 让它放弃推进基线。
+          // 取消也意味着放弃「导航时暂存的草稿」，否则下次回到该条目会被复活。
           event.preventDefault();
           saveGenRef.current += 1;
+          pendingDraftsRef.current.delete(item.id);
           updateEditText(baselineRef.current);
           stackRef.current = createUndoStack(baselineRef.current);
           setEditing(false);
@@ -655,7 +753,7 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [editing, discardConfirmOpen, onClose, updateEditText]);
+  }, [editing, discardConfirmOpen, item.id, onClose, updateEditText]);
   const displayUrl = imageStage === 'original' ? imageUrl : imageStage === 'thumb' ? thumbUrl : '';
   // 图片读数：尺寸 / 格式 / 体积，未知项整体省略（不打印占位符）。
   const imageMetaParts: string[] = [];
@@ -703,7 +801,38 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
         aria-label={t.clipboardZoomView}
       >
         <div className="adl-clipboard-viewer__header">
-          <span className="adl-clipboard-viewer__title">{getClipboardKindLabel(item.kind, t)}</span>
+          <div className="adl-clipboard-viewer__lead">
+            {/* 前进/后退：只在当前筛选（类型 + 搜索）结果里走，端点禁用。 */}
+            <div
+              className="adl-clipboard-viewer__nav"
+              role="group"
+              aria-label={t.clipboardItemNavigation}
+            >
+              <button
+                type="button"
+                className="adl-icon-btn adl-icon-btn--xs"
+                onClick={() => void navigateTo(prevItem)}
+                disabled={!prevItem || navigating}
+                aria-label={t.browserBack}
+                title={t.browserBack}
+              >
+                <IconArrowLeft size={14} decorative />
+              </button>
+              <button
+                type="button"
+                className="adl-icon-btn adl-icon-btn--xs"
+                onClick={() => void navigateTo(nextItem)}
+                disabled={!nextItem || navigating}
+                aria-label={t.browserForward}
+                title={t.browserForward}
+              >
+                <IconArrowRight size={14} decorative />
+              </button>
+            </div>
+            <span className="adl-clipboard-viewer__title">
+              {getClipboardKindLabel(item.kind, t)}
+            </span>
+          </div>
           {/* 居中按钮组：三列 grid 的中间列（1fr auto 1fr），标题长短不影响其居中。 */}
           <div className="adl-clipboard-viewer__header-actions">
             <CopyButton
@@ -812,8 +941,8 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
           }`}
         >
           {isImage ? (
-            // 图片面不走滚动容器：固定视区 + 内层 stage 变换（与中心媒体预览同源）。
-            // 滚轮按指针锚定缩放、放大后拖拽平移、双击复位；100% 恒为适应窗口。
+            // 图片面不走滚动容器：固定视区 + 内层 stage 只做平移；缩放直接落到图片布局尺寸上
+            // （100% = 实际像素），避免 transform 拉伸 fit 位图发糊。
             <div
               ref={imageZoom.viewportRef}
               className={`adl-clipboard-viewer__image-stage${
@@ -831,6 +960,8 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
                     className="adl-clipboard-viewer__image"
                     src={displayUrl}
                     alt={t.clipboardImage}
+                    style={imageZoom.imageStyle}
+                    onLoad={imageZoom.onImageLoad}
                     // 原生拖影会与外层拖拽平移抢指针，必须禁用。
                     draggable={false}
                     onError={() =>
@@ -841,6 +972,43 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
                   <IconFileImage size={48} decorative />
                 )}
               </div>
+              {/* 图片面专属的前后按钮：只在筛选结果内的图片子序列里走，悬停图片主内容区才显现。 */}
+              {prevImage || nextImage ? (
+                <div
+                  className="adl-clipboard-viewer__image-nav"
+                  role="group"
+                  aria-label={t.clipboardImageNavigation}
+                >
+                  <button
+                    type="button"
+                    className="adl-clipboard-viewer__image-nav-btn"
+                    onClick={() => void navigateTo(prevImage)}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onDoubleClick={(event) => event.stopPropagation()}
+                    disabled={!prevImage || navigating}
+                    aria-label={t.clipboardPrevImage}
+                    title={t.clipboardPrevImage}
+                  >
+                    <span className="adl-clipboard-viewer__image-nav-glyph">
+                      <IconChevronLeft size={16} decorative />
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="adl-clipboard-viewer__image-nav-btn"
+                    onClick={() => void navigateTo(nextImage)}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onDoubleClick={(event) => event.stopPropagation()}
+                    disabled={!nextImage || navigating}
+                    aria-label={t.clipboardNextImage}
+                    title={t.clipboardNextImage}
+                  >
+                    <span className="adl-clipboard-viewer__image-nav-glyph">
+                      <IconChevronRight size={16} decorative />
+                    </span>
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : (
             <>
@@ -931,29 +1099,31 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
               <button
                 type="button"
                 className="adl-icon-btn adl-icon-btn--xs"
-                onClick={() => imageZoom.zoomTo(imageScale - IMAGE_ZOOM_STEP)}
+                onClick={() => imageZoom.zoomTo(imageZoom.scale - IMAGE_ZOOM_STEP)}
+                disabled={imageZoom.scale <= imageZoom.bounds.min}
                 aria-label={t.clipboardImageZoomOut}
               >
                 −
               </button>
               <ZoomReadout
                 className="adl-icon-btn adl-icon-btn--xs adl-clipboard-viewer__zoom"
-                value={imageScale}
-                min={IMAGE_ZOOM_MIN}
-                max={IMAGE_ZOOM_MAX}
-                onReset={() => imageZoom.zoomTo(1)}
+                value={imageZoom.scale}
+                min={imageZoom.bounds.min}
+                max={imageZoom.bounds.max}
+                onReset={imageZoom.actualSize}
                 onCommit={(value) => imageZoom.zoomTo(value)}
                 resetLabel={t.clipboardImageZoomReset}
                 inputLabel={t.clipboardZoomInput}
                 rangeHint={formatT(t, 'clipboardZoomRange', {
-                  min: String(Math.round(IMAGE_ZOOM_MIN * 100)),
-                  max: String(Math.round(IMAGE_ZOOM_MAX * 100)),
+                  min: String(Math.round(imageZoom.bounds.min * 100)),
+                  max: String(Math.round(imageZoom.bounds.max * 100)),
                 })}
               />
               <button
                 type="button"
                 className="adl-icon-btn adl-icon-btn--xs"
-                onClick={() => imageZoom.zoomTo(imageScale + IMAGE_ZOOM_STEP)}
+                onClick={() => imageZoom.zoomTo(imageZoom.scale + IMAGE_ZOOM_STEP)}
+                disabled={imageZoom.scale >= imageZoom.bounds.max}
                 aria-label={t.clipboardImageZoomIn}
               >
                 +
@@ -961,7 +1131,7 @@ export function ClipboardItemViewer({ item, onClose }: ClipboardItemViewerProps)
               <button
                 type="button"
                 className="adl-icon-btn adl-icon-btn--xs adl-clipboard-viewer__fit"
-                onClick={() => imageZoom.resetZoom()}
+                onClick={imageZoom.fitToWindow}
                 aria-label={t.clipboardImageFitWindow}
               >
                 {t.clipboardImageFitWindow}

@@ -36,7 +36,7 @@ const mockT = {
   clipboardZoomInput: '缩放百分比，直接输入数值',
   clipboardZoomRange: '可用范围 {min}%–{max}%',
   clipboardStatsSummary: '{chars} 字符 · {noSpace} 不含空格 · {lines} 行',
-  clipboardImageZoomReset: '重置图片缩放',
+  clipboardImageZoomReset: '实际大小（100%）',
   clipboardPreviewRich: '预览富文本',
   clipboardPreviewMarkdown: '预览文本',
   clipboardPreviewTooltip: '预览',
@@ -54,6 +54,12 @@ const mockT = {
   clipboardImageZoomIn: '放大图片',
   clipboardImageZoomOut: '缩小图片',
   clipboardImageFitWindow: '适应窗口',
+  clipboardPrevImage: '上一张图片',
+  clipboardNextImage: '下一张图片',
+  clipboardImageNavigation: '图片切换',
+  clipboardItemNavigation: '条目切换',
+  browserBack: '后退',
+  browserForward: '前进',
   clipboardSaveFailedTitle: '更改尚未保存',
   clipboardSaveFailedMessage: '保存失败，更改尚未保存。放弃更改并关闭弹窗？',
   clipboardDiscardChanges: '放弃更改',
@@ -107,6 +113,26 @@ function renderViewer(item: ClipboardItem) {
     </TCopyProvider>,
   );
   return onClose;
+}
+
+/** 带筛选序列渲染（弹窗内前进/后退只在 `items` 里走）。 */
+function renderViewerWithItems(
+  item: ClipboardItem,
+  items: ClipboardItem[],
+  onSelectItem = vi.fn(),
+) {
+  const onClose = vi.fn();
+  const view = render(
+    <TCopyProvider t={mockT} locale="zh-CN">
+      <ClipboardItemViewer
+        item={item}
+        items={items}
+        onSelectItem={onSelectItem}
+        onClose={onClose}
+      />
+    </TCopyProvider>,
+  );
+  return { view, onClose, onSelectItem };
 }
 
 afterEach(() => {
@@ -857,39 +883,71 @@ describe('ClipboardItemViewer', () => {
     expect(screen.getByText('格式 PNG')).toBeTruthy();
   });
 
-  it('zooms the image from 25% to 400% through the toolbar and resets to fit on 适应窗口', async () => {
+  it('opens a small image at actual pixels instead of stretching it to the viewport', () => {
+    renderViewer(makeItem({ kind: 'image', content: undefined, imagePath: 'C:/a.png' }));
+    installImageViewport({
+      viewportWidth: 800,
+      viewportHeight: 500,
+      naturalWidth: 200,
+      naturalHeight: 100,
+    });
+    // fit = min(1, 800/200, 500/100) = 1：小图保持原生像素，不放大（100% = 实际像素）。
+    expect(zoomReadout().textContent).toBe('100%');
+    expect(imageTransform()).toEqual({ x: 0, y: 0 });
+    expect(imageBox()).toEqual({ width: 200, height: 100 });
+  });
+
+  it('zooms the image in actual-pixel percentages and returns to fit on 适应窗口', async () => {
     renderViewer(
       makeItem({
         kind: 'image',
         content: undefined,
         imagePath: 'C:/a.png',
-        imageWidth: 1000,
-        imageHeight: 500,
+        imageWidth: 2000,
+        imageHeight: 1000,
       }),
     );
-    // 100% = 适应窗口：初始无平移、缩放为 1，读数与之一致。
-    expect(imageTransform()).toEqual({ x: 0, y: 0, zoom: 1 });
-    expect(screen.getByRole('button', { name: '重置图片缩放' }).textContent).toBe('100%');
+    const stage = installImageViewport({
+      viewportWidth: 800,
+      viewportHeight: 500,
+      naturalWidth: 2000,
+      naturalHeight: 1000,
+    });
+    // 默认按截图原本尺寸（100% 实际像素）呈现：2000×1000 超出 800×500 视区，可拖拽。
+    expect(zoomReadout().textContent).toBe('100%');
+    expect(imageTransform()).toEqual({ x: 0, y: 0 });
+    expect(imageBox()).toEqual({ width: 2000, height: 1000 });
+    expect(stage.className).toContain('is-zoomed');
+
+    // 适应窗口 = 40%（800×400），读数给出真实比例而不是恒定的 100%。
+    await userEvent.click(screen.getByRole('button', { name: '适应窗口' }));
+    expect(zoomReadout().textContent).toBe('40%');
+    expect(imageTransform()).toEqual({ x: 0, y: 0 });
+    expect(imageBox()).toEqual({ width: 800, height: 400 });
+    expect(stage.className).not.toContain('is-zoomed');
 
     await userEvent.click(screen.getByRole('button', { name: '放大图片' }));
-    expect(imageTransform().zoom).toBeCloseTo(1.1, 2);
-    expect(screen.getByRole('button', { name: '重置图片缩放' }).textContent).toBe('110%');
+    expect(zoomReadout().textContent).toBe('50%');
+    expect(imageBox()).toEqual({ width: 1000, height: 500 });
+    expect(stage.className).toContain('is-zoomed');
 
-    // 连续放大封顶 400%：工具栏 `+` 不经 ZoomReadout 的钳制，上限只能由 clampImageScale 守住
+    // 连续放大封顶 400% 实际像素：工具栏 `+` 不经 ZoomReadout 的钳制，上限只能由 clampImageScale 守住
     for (let i = 0; i < 35; i += 1) {
-      await userEvent.click(screen.getByRole('button', { name: '放大图片' }));
+      fireEvent.click(screen.getByRole('button', { name: '放大图片' }));
     }
-    expect(imageTransform().zoom).toBe(4);
-    expect(screen.getByRole('button', { name: '重置图片缩放' }).textContent).toBe('400%');
+    expect(zoomReadout().textContent).toBe('400%');
+    expect(imageBox()).toEqual({ width: 8000, height: 4000 });
 
     await userEvent.click(screen.getByRole('button', { name: '适应窗口' }));
-    expect(imageTransform()).toEqual({ x: 0, y: 0, zoom: 1 });
+    expect(zoomReadout().textContent).toBe('40%');
+    expect(imageTransform()).toEqual({ x: 0, y: 0 });
+    expect(imageBox()).toEqual({ width: 800, height: 400 });
 
     // 缩小到 25% 下限后不再继续变小（仍可整图缩小查看）
     for (let i = 0; i < 10; i += 1) {
-      await userEvent.click(screen.getByRole('button', { name: '缩小图片' }));
+      fireEvent.click(screen.getByRole('button', { name: '缩小图片' }));
     }
-    expect(imageTransform().zoom).toBeCloseTo(0.25, 2);
+    expect(zoomReadout().textContent).toBe('25%');
   });
 
   it('renders images in a zoom viewport instead of the scroll container', () => {
@@ -906,73 +964,67 @@ describe('ClipboardItemViewer', () => {
     const stage = installImageViewport({
       viewportWidth: 800,
       viewportHeight: 500,
-      contentWidth: 2000,
-      contentHeight: 1000,
+      naturalWidth: 2000,
+      naturalHeight: 1000,
       left: 120,
       top: 80,
     });
 
     // 普通滚轮直接缩放（弹窗内图片没有其它可滚动内容），并阻止页面缩放。
-    // 视区原点 (120,80)：锚点 = (600-120, 150-80) = (480,70)，中心 (400,250)。
+    // 视区原点 (120,80)：锚点 = (600-120, 150-80) = (480,70)，中心 (400,250)；
+    // 100% → 110%：x = 0 + (480-400)·(1-1.1) = -8，y = (70-250)·(1-1.1) = 18。
     expect(fireEvent.wheel(stage, { deltaY: -100, clientX: 600, clientY: 150 })).toBe(false);
-    expect(screen.getByRole('button', { name: '重置图片缩放' }).textContent).toBe('110%');
+    expect(zoomReadout().textContent).toBe('110%');
     const anchored = imageTransform();
     expect(anchored.x).toBeCloseTo(-8, 0);
     expect(anchored.y).toBeCloseTo(18, 0);
 
-    // 反向滚轮缩放回 100%，继续滚到 25% 下限即止。
+    // 反向滚轮缩放回下限 25% 即止。
     for (let i = 0; i < 40; i += 1) {
       fireEvent.wheel(stage, { deltaY: 100 });
     }
-    expect(screen.getByRole('button', { name: '重置图片缩放' }).textContent).toBe('25%');
+    expect(zoomReadout().textContent).toBe('25%');
   });
 
-  it('pans the zoomed image by dragging and keeps it inside the viewport', () => {
+  it('pans the oversize image by dragging and keeps it inside the viewport', () => {
     renderViewer(makeItem({ kind: 'image', content: undefined, imagePath: 'C:/a.png' }));
     const stage = installImageViewport({
       viewportWidth: 800,
       viewportHeight: 500,
-      contentWidth: 2000,
-      contentHeight: 1000,
+      naturalWidth: 2000,
+      naturalHeight: 1000,
     });
 
-    // 100% 时不进入拖拽：门槛是 `scale <= 1` 守卫，与画面余量无关
-    //（本 fixture 在 100% 下仍有 ±600/±250 的可移动余量）。
-    fireEvent.pointerDown(stage, { button: 0, clientX: 400, clientY: 250 });
-    fireEvent.pointerMove(stage, { clientX: 300, clientY: 210 });
-    fireEvent.pointerUp(stage);
-    expect(imageTransform()).toEqual({ x: 0, y: 0, zoom: 1 });
-
-    fireEvent.click(screen.getByRole('button', { name: '放大图片' }));
-    fireEvent.click(screen.getByRole('button', { name: '放大图片' }));
+    // 默认 100%：画面 2000×1000 超出视区，可直接拖拽平移。
     expect(stage.className).toContain('is-zoomed');
-
     fireEvent.pointerDown(stage, { button: 0, clientX: 400, clientY: 250 });
     fireEvent.pointerMove(stage, { clientX: 300, clientY: 210 });
     fireEvent.pointerUp(stage);
-
-    const panned = imageTransform();
-    expect(panned.x).toBeCloseTo(-100, 0);
-    expect(panned.y).toBeCloseTo(-40, 0);
+    expect(imageTransform()).toEqual({ x: -100, y: -40 });
 
     // 反向拖到极值：平移被限制在（画面 − 视区）/2 之内，图片不会被拖出视区。
     fireEvent.pointerDown(stage, { button: 0, clientX: 0, clientY: 0 });
     fireEvent.pointerMove(stage, { clientX: 4000, clientY: 4000 });
     fireEvent.pointerUp(stage);
-    const clamped = imageTransform();
-    expect(clamped.x).toBeCloseTo((2000 * clamped.zoom - 800) / 2, 0);
-    expect(clamped.y).toBeCloseTo((1000 * clamped.zoom - 500) / 2, 0);
+    expect(imageTransform()).toEqual({ x: 600, y: 250 });
+
+    // 适应窗口后画面 800×400 未溢出视区：后续拖拽不产生位移。
+    fireEvent.click(screen.getByRole('button', { name: '适应窗口' }));
+    expect(stage.className).not.toContain('is-zoomed');
+    fireEvent.pointerDown(stage, { button: 0, clientX: 400, clientY: 250 });
+    fireEvent.pointerMove(stage, { clientX: 300, clientY: 210 });
+    fireEvent.pointerUp(stage);
+    expect(imageTransform()).toEqual({ x: 0, y: 0 });
   });
 
-  it('resets zoom and pan on double click', () => {
+  it('resets zoom and pan to the fit scale on double click', () => {
     renderViewer(makeItem({ kind: 'image', content: undefined, imagePath: 'C:/a.png' }));
     const stage = installImageViewport({
       viewportWidth: 800,
       viewportHeight: 500,
-      contentWidth: 2000,
-      contentHeight: 1000,
+      naturalWidth: 2000,
+      naturalHeight: 1000,
     });
-    fireEvent.click(screen.getByRole('button', { name: '放大图片' }));
     fireEvent.pointerDown(stage, { button: 0, clientX: 400, clientY: 250 });
     fireEvent.pointerMove(stage, { clientX: 320, clientY: 200 });
     fireEvent.pointerUp(stage);
@@ -982,8 +1034,122 @@ describe('ClipboardItemViewer', () => {
 
     fireEvent.doubleClick(stage);
 
-    expect(imageTransform()).toEqual({ x: 0, y: 0, zoom: 1 });
-    expect(screen.getByRole('button', { name: '重置图片缩放' }).textContent).toBe('100%');
+    expect(imageTransform()).toEqual({ x: 0, y: 0 });
+    expect(zoomReadout().textContent).toBe('40%');
+    expect(imageBox()).toEqual({ width: 800, height: 400 });
+  });
+
+  it('moves through the filtered list with the header back/forward buttons', async () => {
+    const first = makeItem({ id: 'a', content: 'A' });
+    const current = makeItem({ id: 'b', content: 'B' });
+    const last = makeItem({ id: 'c', content: 'C' });
+    const { onSelectItem } = renderViewerWithItems(current, [first, current, last]);
+
+    await userEvent.click(screen.getByRole('button', { name: '后退' }));
+    expect(onSelectItem).toHaveBeenLastCalledWith(first);
+
+    await userEvent.click(screen.getByRole('button', { name: '前进' }));
+    expect(onSelectItem).toHaveBeenLastCalledWith(last);
+  });
+
+  it('disables header back/forward at the ends of the filtered list', () => {
+    const first = makeItem({ id: 'a', content: 'A' });
+    const last = makeItem({ id: 'b', content: 'B' });
+
+    const atStart = renderViewerWithItems(first, [first, last]);
+    expect(screen.getByRole('button', { name: '后退' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '前进' })).toBeEnabled();
+    atStart.view.unmount();
+
+    renderViewerWithItems(last, [first, last]);
+    expect(screen.getByRole('button', { name: '后退' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '前进' })).toBeDisabled();
+  });
+
+  it('saves the in-edit text silently before navigating', async () => {
+    const current = makeItem({ id: 'b', content: 'B' });
+    const next = makeItem({ id: 'c', content: 'C' });
+    const { onSelectItem } = renderViewerWithItems(current, [current, next]);
+
+    await userEvent.click(screen.getByRole('button', { name: '编辑' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'edited before nav' } });
+    await userEvent.click(screen.getByRole('button', { name: '前进' }));
+
+    expect(storeSetters.updateClipboardItem).toHaveBeenCalledWith('b', 'edited before nav');
+    expect(onSelectItem).toHaveBeenLastCalledWith(next);
+  });
+
+  it('still navigates when the save fails and restores the stashed draft on return', async () => {
+    const updateClipboardItem = vi.fn().mockResolvedValue(false);
+    mockStore({ ...storeSetters, updateClipboardItem });
+    const first = makeItem({ id: 'a', content: 'A' });
+    const second = makeItem({ id: 'b', content: 'B' });
+    const { view, onSelectItem } = renderViewerWithItems(first, [first, second]);
+
+    await userEvent.click(screen.getByRole('button', { name: '编辑' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '未落盘草稿' } });
+    await userEvent.click(screen.getByRole('button', { name: '前进' }));
+
+    // 保存失败也照常前进（不提醒、不卡住）。
+    expect(updateClipboardItem).toHaveBeenCalledWith('a', '未落盘草稿');
+    expect(onSelectItem).toHaveBeenLastCalledWith(second);
+
+    // 父级切换条目（b）后再回到 a：草稿被恢复且仍处于编辑态。
+    const rerenderWith = (item: ClipboardItem) =>
+      view.rerender(
+        <TCopyProvider t={mockT} locale="zh-CN">
+          <ClipboardItemViewer
+            item={item}
+            items={[first, second]}
+            onSelectItem={onSelectItem}
+            onClose={vi.fn()}
+          />
+        </TCopyProvider>,
+      );
+    rerenderWith(second);
+    rerenderWith(first);
+    await waitFor(() =>
+      expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('未落盘草稿'),
+    );
+    expect(screen.getByRole('button', { name: '编辑' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('navigates images with the overlay arrows and skips non-image items', async () => {
+    const firstImage = makeItem({
+      id: 'a',
+      kind: 'image',
+      content: undefined,
+      imagePath: 'C:/a.png',
+    });
+    const text = makeItem({ id: 't', content: 'text' });
+    const lastImage = makeItem({
+      id: 'c',
+      kind: 'image',
+      content: undefined,
+      imagePath: 'C:/c.png',
+    });
+    const { onSelectItem } = renderViewerWithItems(firstImage, [firstImage, text, lastImage]);
+
+    const back = screen.getByRole('button', { name: '上一张图片' });
+    const forward = screen.getByRole('button', { name: '下一张图片' });
+    expect(back).toBeDisabled();
+    expect(forward).toBeEnabled();
+
+    await userEvent.click(forward);
+    // 跳过中间的文本条目，直接到下一张图片。
+    expect(onSelectItem).toHaveBeenLastCalledWith(lastImage);
+  });
+
+  it('hides the image overlay arrows when there is no other image in the filter', () => {
+    const onlyImage = makeItem({
+      id: 'a',
+      kind: 'image',
+      content: undefined,
+      imagePath: 'C:/a.png',
+    });
+    renderViewerWithItems(onlyImage, [onlyImage, makeItem({ id: 't', content: 'text' })]);
+    expect(screen.queryByRole('button', { name: '上一张图片' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '下一张图片' })).toBeNull();
   });
 
   it('offers a copy control for every kind wired to writeClipboardItem', async () => {
@@ -1487,15 +1653,15 @@ describe('ClipboardItemViewer', () => {
 });
 
 /**
- * 在 jsdom 中补齐图片视区的布局：视区尺寸 / 原点 + 画面盒子的
- * `getBoundingClientRect`（随当前缩放变化，与真实 `transform: scale()` 一致）。
+ * 在 jsdom 中补齐图片视区的布局：视区尺寸 / 原点 + 图片的原生像素尺寸，
+ * 然后触发 `load` 让 hook 完成一次测量（真实浏览器由 `<img onLoad>` 触发）。
  */
 function installImageViewport(options: {
   viewportWidth: number;
   viewportHeight: number;
-  /** 画面的未缩放尺寸（100% 适应窗口后的盒子）。 */
-  contentWidth: number;
-  contentHeight: number;
+  /** 图片的原生像素尺寸（决定适应窗口比例）。 */
+  naturalWidth: number;
+  naturalHeight: number;
   left?: number;
   top?: number;
 }): HTMLDivElement {
@@ -1524,26 +1690,38 @@ function installImageViewport(options: {
   });
 
   const image = stage.querySelector('img') as HTMLImageElement;
-  image.getBoundingClientRect = () => {
-    const { zoom } = imageTransform();
-    return {
-      left: 0,
-      top: 0,
-      width: options.contentWidth * zoom,
-      height: options.contentHeight * zoom,
-    } as DOMRect;
-  };
+  Object.defineProperty(image, 'naturalWidth', {
+    value: options.naturalWidth,
+    configurable: true,
+  });
+  Object.defineProperty(image, 'naturalHeight', {
+    value: options.naturalHeight,
+    configurable: true,
+  });
+  fireEvent.load(image);
   return stage;
 }
 
-/** 读内层 stage 的变换：`translate(x, y) scale(z)`。 */
-function imageTransform(): { x: number; y: number; zoom: number } {
+/** 读内层 stage 的平移：`translate(x, y)`（缩放已落到图片布局尺寸上，不再是 transform）。 */
+function imageTransform(): { x: number; y: number } {
   const inner = document.querySelector('.adl-clipboard-viewer__image-stage-inner') as HTMLElement;
-  const match = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(
-    inner.style.transform,
-  );
+  const match = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(inner.style.transform);
   if (!match) {
     throw new Error(`unexpected stage transform: ${inner.style.transform}`);
   }
-  return { x: Number(match[1]), y: Number(match[2]), zoom: Number(match[3]) };
+  return { x: Number(match[1]), y: Number(match[2]) };
+}
+
+/** 读图片当前的布局尺寸（= 原生像素 × 当前缩放）。 */
+function imageBox(): { width: number; height: number } {
+  const image = screen.getByRole('img') as HTMLImageElement;
+  return {
+    width: Number.parseFloat(image.style.width),
+    height: Number.parseFloat(image.style.height),
+  };
+}
+
+/** 读数按钮的文案（aria-label = 「实际大小（100%）」）。 */
+function zoomReadout(): HTMLElement {
+  return screen.getByRole('button', { name: '实际大小（100%）' });
 }
