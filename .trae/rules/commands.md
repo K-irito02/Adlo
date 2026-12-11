@@ -49,6 +49,8 @@ alwaysApply: false
 > 本工作树已有运行实例（含用户手动启动的 `dev:tauri`）时：优先复用其 URL；需要重启先征得用户同意。
 > **禁止并行起第二个 adl-server**——同一数据目录会 `database is locked`。
 > `pnpm run dev:stop` 会按工作树路径终止 `adlo.exe` / `adl-server.exe`，用户正在测试的窗口会被一并关闭；执行前先确认实例归属。
+> **长驻 dev server 的启动方式**：`dev:tauri` / `dev:preview` 会持续运行；用 shell 工具启动时给足够长的 timeout（或 `Start-Process` 后由 `dev:stop` 收尾），别让默认 2 分钟超时把启动器与已构建的 app 一起杀掉（2026-12-11 实测 Exit 143 后窗口消失）。
+> **sidecar 瞬时锁**：`build-stage-sidecar.ps1` 会对 `target\debug\adl-server.exe` 的占用做短退避重试；连试仍失败才按「实例占用」处理（`dev:stop` 前先确认归属）。
 
 ## 开发阶段日志 CLI 覆盖（session-only）
 

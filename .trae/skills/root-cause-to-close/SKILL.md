@@ -58,8 +58,6 @@ agent_created: true
 3. **发现默认都要修，修前先验证真实性。** 误报 / 有据保留要记理由。
 4. **决策先正文、后 grilling 轮次。** 见 §2.2；阶段门控见 P3→P4。
 
-> **四处「3」各自独立：** P2A 同一根因修复失败 3 次 → 停并质疑架构；P3 用户报告未解决满 3 轮 → 升级报告；P4 同一审查问题修复 3 轮未解 → 停并请示；测试协议自动修复后类型检查 3 次不通过 → 停并报告。
-
 ### 1.3 预检（进入 P0 前）
 
 1. **分类** — 按 §1.1 判定类型；不确定先问。
@@ -242,6 +240,8 @@ P3 自动化通过后必须停下，按 §2.2 用 grilling 轮次报告验证结
 | 已提交未推送     | `$BASE = git merge-base origin/HEAD HEAD`；`git diff "$BASE..HEAD"`（无远端则跳过） |
 
 **用 merge-base，不用 `origin/HEAD`**：分支落后时后者会把别人已合入 main 的改动算进本次审查。两类都无变更 → 跳过 4c–4e（进度文件记理由），只保留分级测试。
+
+**已提交未推送**：分支领先 origin 且含已收尾会话时，用本次会话起点作 `--base`（记入进度文件）。`.review-diffs/` 跨会话保留：起步先移走旧报告或用 `--out` 会话目录（门控/归档同传 `--dir`）；两者会按最新 manifest 的 scope 过滤遗留报告。
 
 1. `.review-diffs/` 已在 `.gitignore`，P6 删除。**先完成 4c 门禁再生成快照**（格式 / 类型失败发生在快照后会整轮返工）。
 2. **一键快照：** `node adlo/scripts/review-snapshot.mjs --phase r1|r2 --rev <N> [--scopes <json|file>]`（`--phase` 默认 `r1`）。脚本：解析 base → `git add -N` → 每文件写 `<safe>-<phase>-rev<N>.diff`，并写 `changed-files-` / `commits-` / `manifest-<phase>-rev<N>.md`；空 diff 直接失败。scope 归属规则、默认 scopes 文件与未归属建议见 review-brief §1；按目录圈 scope，不要逐文件枚举。

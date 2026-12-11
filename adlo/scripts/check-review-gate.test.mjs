@@ -9,10 +9,13 @@ import {
   evaluateExitGate,
   evaluateR1ZeroGate,
   evaluateSnapshotFreshness,
+  filterEntriesByManifestScopes,
   hasP3P4Approval,
   latestR1Reports,
   latestSnapshotEntries,
+  readArchiveScopes,
   readSnapshotEntries,
+  scopesFromManifest,
 } from "./check-review-gate.mjs";
 
 const reportText = (conclusion) =>
@@ -277,5 +280,79 @@ describe("snapshot freshness", () => {
       "a-r2-rev1.diff",
       "b-r1-rev2.diff",
     ]);
+  });
+
+  it("parses manifest scopes and ignores the unowned bucket", () => {
+    const scopes = scopesFromManifest(
+      [
+        "# Review manifest — r1 rev2",
+        "",
+        "## Scope ownership",
+        "",
+        "### clipboard-viewer (8)",
+        "- a.ts",
+        "### clipboard-styles (3)",
+        "- b.css",
+        "### 未归属 (1)",
+        "- c.ts",
+        "",
+        "## 下一节",
+      ].join("\n"),
+    );
+    assert.deepEqual([...scopes].sort(), ["clipboard-styles", "clipboard-viewer"]);
+  });
+
+  it("filters reports to the latest manifest scopes and keeps legacy behaviour without one", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "adl-gate-scopes-"));
+    try {
+      const manifest = (rev) =>
+        [
+          `# Review manifest — r1 rev${rev}`,
+          "",
+          "## Scope ownership",
+          "",
+          "### clipboard-viewer (2)",
+          "- a.tsm",
+        ].join("\n");
+      writeFileSync(path.join(dir, "manifest-r1-rev1.md"), manifest(1));
+      writeFileSync(path.join(dir, "manifest-r1-rev3.md"), manifest(3));
+
+      const entries = [
+        { name: "clipboard-viewer-r1-rev3-report.md", text: "" },
+        { name: "plugin-panel-r1-rev6-report.md", text: "" },
+        { name: "clipboard-viewer-r2-rev1-report.md", text: "" },
+        { name: "plugin-panel-r2-rev2-report.md", text: "" },
+      ];
+      assert.deepEqual(
+        filterEntriesByManifestScopes(entries, dir).map(({ name }) => name),
+        [
+          "clipboard-viewer-r1-rev3-report.md",
+          "clipboard-viewer-r2-rev1-report.md",
+          "plugin-panel-r2-rev2-report.md",
+        ],
+      );
+
+      const legacyDir = mkdtempSync(path.join(tmpdir(), "adl-gate-legacy-"));
+      try {
+        assert.equal(filterEntriesByManifestScopes(entries, legacyDir).length, entries.length);
+      } finally {
+        rmSync(legacyDir, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads archived scopes and ignores a missing or malformed marker", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "adl-gate-archive-"));
+    try {
+      assert.equal(readArchiveScopes(dir).size, 0);
+      writeFileSync(path.join(dir, "scopes.json"), '{"scopes":["a","b"]}');
+      assert.deepEqual([...readArchiveScopes(dir)].sort(), ["a", "b"]);
+      writeFileSync(path.join(dir, "scopes.json"), "{ not json");
+      assert.equal(readArchiveScopes(dir).size, 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -8,6 +8,7 @@ import {
   buildThemeRestoreExpression,
   formatEvaluationError,
   parseArgs,
+  parseCdpCommand,
   resolveBrowserPath,
   selectPageTarget,
 } from "./ui-probe.mjs";
@@ -236,6 +237,65 @@ test("buildProbeResult keeps the json key when requested even for undefined", ()
       }),
     false,
   );
+});
+
+test("parseArgs accepts touch, raw CDP commands and screenshots", () => {
+  const options = parseArgs([
+    "--attach",
+    "9334",
+    "--touch",
+    "--cdp-json",
+    '{"method":"Page.bringToFront"}',
+    "--cdp-json",
+    '{"method":"Runtime.evaluate"}',
+    "--cdp-file",
+    "cmds.json",
+    "--screenshot",
+    "shot.png",
+    "--eval-json",
+    "matchMedia('(hover: none)').matches",
+  ]);
+  assert.equal(options.touch, true);
+  assert.deepEqual(options.cdpCommands, [
+    '{"method":"Page.bringToFront"}',
+    '{"method":"Runtime.evaluate"}',
+  ]);
+  assert.equal(options.cdpFile, "cmds.json");
+  assert.equal(options.screenshot, "shot.png");
+  // 仅截图也构成有效请求（无需 selector / eval-json）
+  assert.doesNotThrow(() => parseArgs(["--attach", "9334", "--screenshot", "shot.png"]));
+
+  assert.deepEqual(parseCdpCommand('{"method":"Page.bringToFront"}'), {
+    method: "Page.bringToFront",
+    params: {},
+  });
+  assert.throws(() => parseCdpCommand("not json"), /invalid CDP JSON/);
+  assert.throws(() => parseCdpCommand('{"params":{}}'), /CDP command must be/);
+  assert.throws(() => parseCdpCommand('{"method":"X","params":null}'), /params must be an object/);
+});
+
+test("buildProbeResult includes screenshot and CDP results only when used", () => {
+  const base = buildProbeResult({
+    url: "http://x",
+    theme: "",
+    reducedMotion: false,
+    viewport: { width: 1, height: 1 },
+    results: {},
+  });
+  assert.equal("screenshot" in base, false);
+  assert.equal("cdp" in base, false);
+
+  const full = buildProbeResult({
+    url: "http://x",
+    theme: "",
+    reducedMotion: false,
+    viewport: { width: 1, height: 1 },
+    results: {},
+    screenshot: "/tmp/shot.png",
+    cdp: [{ method: "Page.bringToFront", result: {} }],
+  });
+  assert.equal(full.screenshot, "/tmp/shot.png");
+  assert.equal(full.cdp.length, 1);
 });
 
 test("parseArgs validates theme and viewport values", () => {

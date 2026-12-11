@@ -45,15 +45,25 @@ $Manifest = Join-Path $WorkspaceRoot "Cargo.toml"
 # otherwise fail halfway through with an opaque "拒绝访问" on the output file.
 $DebugServer = Join-Path $WorkspaceRoot "target\debug\adl-server.exe"
 if (Test-Path -LiteralPath $DebugServer) {
-    try {
-        $probe = [System.IO.File]::Open(
-            $DebugServer,
-            [System.IO.FileMode]::Open,
-            [System.IO.FileAccess]::ReadWrite,
-            [System.IO.FileShare]::None
-        )
-        $probe.Close()
-    } catch {
+    # 短退避重试：杀毒/索引器/刚退出的 dev app 会短暂占用 exe，几秒内即释放。
+    # 直接失败会逼一次完整重启（2026-12-11 实测：失败后同一条探测立即返回 unlocked）。
+    $locked = $true
+    for ($attempt = 1; $attempt -le 5; $attempt += 1) {
+        try {
+            $probe = [System.IO.File]::Open(
+                $DebugServer,
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::ReadWrite,
+                [System.IO.FileShare]::None
+            )
+            $probe.Close()
+            $locked = $false
+            break
+        } catch {
+            Start-Sleep -Milliseconds 400
+        }
+    }
+    if ($locked) {
         Write-Error "target\debug\adl-server.exe is locked by a running dev instance. Run 'pnpm run dev:stop' from adlo/ and retry."
         exit 1
     }

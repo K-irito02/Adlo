@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { exactRuleBody, listRuleGroups, ruleBody } from './testing/cssRules';
+import { allExactRuleBodies, exactRuleBody, listRuleGroups, ruleBody } from './testing/cssRules';
 
 /**
  * 图片放大清晰度的守卫：
@@ -46,16 +46,14 @@ describe('clipboard viewer image sharpness rules', () => {
 
   it('keeps the overlay buttons flat and moves the hover fill to the inner glyph', () => {
     // 同名选择器不止一条（媒体查询覆盖 + 基线规则），逐条断言，避免取到覆盖规则让负向断言空转。
-    const buttonRules = listRuleGroups(viewerCss).filter(
-      (rule) => rule.selector === '.adl-clipboard-viewer__image-nav-btn',
-    );
-    expect(buttonRules.length).toBeGreaterThan(1);
-    for (const rule of buttonRules) {
-      expect(rule.body).not.toContain('box-shadow');
+    const buttonBodies = allExactRuleBodies(viewerCss, '.adl-clipboard-viewer__image-nav-btn');
+    expect(buttonBodies.length).toBeGreaterThan(1);
+    for (const body of buttonBodies) {
+      expect(body).not.toContain('box-shadow');
     }
-    const base = buttonRules.find((rule) => rule.body.includes('width: 32px'));
+    const base = buttonBodies.find((body) => body.includes('width: 32px'));
     expect(base).toBeDefined();
-    expect(base?.body).toContain('height: 32px');
+    expect(base).toContain('height: 32px');
 
     const glyph = exactRuleBody(viewerCss, '.adl-clipboard-viewer__image-nav-glyph');
     expect(glyph).toContain('width: 24px');

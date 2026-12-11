@@ -43,6 +43,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 - 仓库根：以主代理在提示词里给出的工作树为准。
 - 快照目录：`.review-diffs/`；本轮清单：`manifest-<phase>-rev<N>.md`（由 `review-snapshot.mjs` 生成）。快照会临时 `git add -N` 未跟踪文件，并在退出时恢复索引；若手工生成快照，提交前自行 `git reset -- <untracked>`，否则 `lint-staged` 会拒绝 intent-to-add。
   - **目录消失降级**：若 `.review-diffs/` 在生成后消失（观察到的环境清理/同步现象），不要重复生成覆盖证据；改用 `node adlo/scripts/review-snapshot.mjs --phase <r1|r2> --rev <N> --out "$env:TEMP\opencode\review-diffs-<phase>-rev<N>"` 生成稳定快照，报告也写入同一目录，并在 `check-review-gate` / `archive-review-reports` 传 `--dir <该目录>`。在进度文件记录实际快照目录与现象。
+  - **跨会话残留**：`.review-diffs/` 是 gitignored 且 P6 才删；起步有旧报告就先移走或用 `--out` 会话目录。门控/归档按最新 manifest 的 scope 过滤，但别依赖这层兜底。
   - **gitignored 读取**：`read`/`grep` 可能受 `.gitignore` 影响漏读快照/报告；定位用 `Get-ChildItem -LiteralPath <dir> -Force`，读取用 `pnpm --dir adlo run log:tail -- --file <abs> --tail <n>`（UTF-8 安全）。
 - 快照文件命名：仓库相对路径中的 `/` 和 `.` 换成 `_`，后缀 `-<phase>-rev<N>.diff`（R1 / R2 各自一套 rev，互不覆盖）。
 - **只看本轮 rev**，不要复用旧快照、不要看增量 diff。派发时读 `manifest-<phase>-rev<N>.md`；`check-review-gate` 只校验每个文件在本阶段的最新 rev，历史 rev 不参与新鲜度判断。
@@ -131,7 +132,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 
 1. **测试有效性**：对每个修复项问「删掉该修复，测试会变红吗？」不能变红的用例不算回归保护。回归用例必须从公共入口进入；禁止把 `as unknown as` 调私有方法/读内部字段作为唯一断言，也禁止“缓冲在旧 key、断言新 key”这类空断言。**以运行时值（文件名/扩展名/ID）为键查对象字面量时必须走自有属性（`Object.hasOwn`），并有用例覆盖 `constructor` / `__proto__`**——第三方库内部同样会沿原型链索引，必要时在调用前拦截（2026-11-14 实证：`a.constructor` 取到 `Object` 构造函数直接炸渲染）。
 2. **持久化元数据原子性**：新增/修改落盘元数据（标记、指针、选中记录）是否与它描述的内容同一次原子落位？失败路径会不会留下半成品且被后续静默错用？
-   2.1 **ADR/决策与代码漂移**：本轮若改动了某条 ADR 明文记载的产品/实现决策（如「判重只在目标容器内」「用户可选允许重复」等），必须在本轮内同步修订该 ADR（如 0017 直改原文并保留 strikethrough 说明）或显式 superseded，不得跨轮/跨收尾搁置——「代码与 ADR/GLOSSARY 两套权威打架」比频繁改 ADR 代价更大（2026-11-10 实证：ADR 0017 #6 直到用户手动触发 domain-modeling 才被发现）。
+   2.1 **ADR/决策与代码漂移**：本轮若改动了某条 ADR 明文记载的产品/实现决策（如「判重只在目标容器内」「用户可选允许重复」等），必须在本轮内同步修订该 ADR（如 0017 直改原文并保留 strikethrough 说明）或显式 superseded，不得跨轮/跨收尾搁置——「代码与 ADR/GLOSSARY 两套权威打架」比频繁改 ADR 代价更大（2026-11-10 实证：ADR 0017 #6 直到用户手动触发 domain-modeling 才被发现）。ADR/GLOSSARY 属 P4 边界外：发现漂移写进「记录不修」并注明 P5，不进需修复项；代码注释/i18n 与实现不符仍属代码范围。
 3. **多来源/多腿部分失败**：一条来源失败而其它成功时，是否被当成完整结果？`latest/available` 是否会误报「已是最新」？预发布/未知标记是否如实。
 4. **代码注释/i18n 与实现一致性**：只核对代码注释与 i18n 文案；进度文件与设计文档的事实漂移不在 R1/R2 范围（P5 修正），不要据此判「需修复」。不要把手工验证写成自动化测试。
 5. **领域术语**：ADR/CONTEXT 新引入的领域术语是否登记 `GLOSSARY.md`（P5/R2 必查）；新增/修改的注释与文档是否使用了 `_Avoid_` 词（`check:glossary` 覆盖 i18n 与 `docs/operations`、`docs/architecture`，代码注释需人工核对）。

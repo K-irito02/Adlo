@@ -9,12 +9,21 @@
  * 用法：
  *   node adlo/scripts/archive-review-reports.mjs [--dir .review-diffs] [--progress <file>] [--cleanup]
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
   evaluateArchiveGate,
+  filterEntriesByManifestScopes,
   findLatestProgressFile,
   latestR1Reports,
   latestR2Reports,
@@ -76,7 +85,9 @@ function main() {
     process.exit(1);
   }
 
-  const entries = readReportEntries(options.dir);
+  // 只归档当前 manifest 声明的 scope：`.review-diffs` 里可能残留上次会话的报告
+  // （P6 前失败时目录不会被删），按目录全量归档会把别的会话报告混进本次记录。
+  const entries = filterEntriesByManifestScopes(readReportEntries(options.dir), options.dir);
   const reports = [...latestR1Reports(entries), ...latestR2Reports(entries)];
   if (reports.length === 0) {
     console.error(`[archive-reviews] no final R1/R2 reports found in ${options.dir}`);
@@ -112,6 +123,14 @@ function main() {
     copyFileSync(src, dst);
     archived.push({ name: report.name, dst });
   }
+
+  // 归档目录的 scope 清单：快照删掉后 P6 门控靠它忽略历史残留报告。
+  const archivedScopes = [...new Set(reports.map((report) => report.scope))].sort();
+  writeFileSync(
+    path.join(archiveDir, "scopes.json"),
+    `${JSON.stringify({ scopes: archivedScopes }, null, 2)}\n`,
+    "utf8",
+  );
 
   const gate = evaluateArchiveGate(entries, readReportEntries(archiveDir));
   if (!gate.ok) {

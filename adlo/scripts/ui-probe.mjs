@@ -30,8 +30,15 @@
  *   # 长脚本从文件读；任意 JS 结果走 --eval-json（无需再塞 CSS 自定义属性）
  *   node scripts/ui-probe.mjs --url <url> --eval-file inject.js \
  *     --eval-json "({ height: document.body.scrollHeight })"
+ *   # 触屏 / 媒体特性（hover、pointer）+ 截图 + 未封装的原始 CDP（避免手写临时客户端）
+ *   node scripts/ui-probe.mjs --attach 9334 --touch \
+ *     --eval-json "matchMedia('(hover: none)').matches" --screenshot .review-diffs/touch.png
+ *   node scripts/ui-probe.mjs --attach 9334 --cdp-json '{"method":"Page.bringToFront"}' \
+ *     --selector .adl-clipboard-viewer__image-nav-btn --props pointer-events
+ *   # --cdp-file 接收一个对象或对象数组（按顺序执行）
  *
- * 输出：JSON（每个 selector 的计算样式；缺失的 selector 标记 missing；--eval-json 结果在 json 字段，无法序列化时输出 null）。
+ * 输出：JSON（每个 selector 的计算样式；缺失的 selector 标记 missing；--eval-json 结果在 json 字段，无法序列化时输出 null；
+ * 截图路径在 screenshot；原始 CDP 的返回值在 cdp）。
  */
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -59,6 +66,10 @@ export function parseArgs(argv) {
     viewport: "",
     theme: "",
     reducedMotion: false,
+    touch: false,
+    cdpCommands: [],
+    cdpFile: "",
+    screenshot: "",
     settle: 300,
     timeout: 60000,
     port: 9333,
@@ -116,6 +127,18 @@ export function parseArgs(argv) {
       case "--reduced-motion":
         options.reducedMotion = true;
         break;
+      case "--touch":
+        options.touch = true;
+        break;
+      case "--cdp-json":
+        options.cdpCommands.push(next());
+        break;
+      case "--cdp-file":
+        options.cdpFile = next();
+        break;
+      case "--screenshot":
+        options.screenshot = next();
+        break;
       case "--settle":
         options.settle = Number.parseInt(next(), 10);
         break;
@@ -147,8 +170,8 @@ export function parseArgs(argv) {
   if (!options.url && options.attachPort === null) {
     throw new Error("--url is required unless --attach is used");
   }
-  if (options.selectors.length === 0 && !options.jsonExpression) {
-    throw new Error("at least one --selector (or --eval-json) is required");
+  if (options.selectors.length === 0 && !options.jsonExpression && !options.screenshot) {
+    throw new Error("at least one --selector (or --eval-json / --screenshot) is required");
   }
   if (options.attachPort !== null) {
     if (
@@ -237,6 +260,8 @@ export function buildProbeResult({
   results,
   jsonRequested = false,
   json,
+  screenshot = null,
+  cdp = null,
 }) {
   return {
     url,
@@ -245,7 +270,39 @@ export function buildProbeResult({
     viewport,
     results,
     ...(jsonRequested ? { json: json ?? null } : {}),
+    ...(screenshot ? { screenshot } : {}),
+    ...(cdp && cdp.length > 0 ? { cdp } : {}),
   };
+}
+
+/**
+ * 解析 `--cdp-json` / `--cdp-file` 里的 `{method, params?}`。
+ *
+ * 用于 `ui-probe` 没封装的 CDP 能力（触屏媒体特性、截图之外的域命令等），
+ * 避免为一次取证手写临时 CDP 客户端。错误在这里早爆，不带着坏参数去连页面。
+ */
+export function parseCdpCommand(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`invalid CDP JSON: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    typeof parsed.method !== "string" ||
+    !parsed.method
+  ) {
+    throw new Error('CDP command must be {"method":"...","params":{...}}');
+  }
+  if (
+    parsed.params !== undefined &&
+    (parsed.params === null || typeof parsed.params !== "object")
+  ) {
+    throw new Error("CDP params must be an object");
+  }
+  return { method: parsed.method, params: parsed.params ?? {} };
 }
 
 /** attach 模式恢复真实窗口主题的表达式；抽成纯构造器便于单测。 */
@@ -464,6 +521,21 @@ async function main() {
     options.afterLoadFile !== ""
       ? fs.readFileSync(path.resolve(options.afterLoadFile), "utf8")
       : options.afterLoad;
+  const cdpCommands = [];
+  try {
+    for (const text of options.cdpCommands) {
+      cdpCommands.push(parseCdpCommand(text));
+    }
+    if (options.cdpFile) {
+      const parsed = JSON.parse(fs.readFileSync(path.resolve(options.cdpFile), "utf8"));
+      for (const item of Array.isArray(parsed) ? parsed : [parsed]) {
+        cdpCommands.push(parseCdpCommand(JSON.stringify(item)));
+      }
+    }
+  } catch (error) {
+    console.error(`[ui-probe] ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(2);
+  }
 
   let profileDir = null;
   let child = null;
@@ -572,6 +644,21 @@ async function main() {
       await delay(150);
     }
 
+    // 触屏没有 hover：`setEmulatedMedia.features` 对 hover/pointer 不生效（实测），
+    // 必须用触摸模拟才会翻转 `(hover: none) / (pointer: coarse)`。
+    if (options.touch) {
+      await client.send("Emulation.setTouchEmulationEnabled", {
+        enabled: true,
+        maxTouchPoints: 5,
+      });
+      await delay(150);
+    }
+    const cdpResults = [];
+    for (const command of cdpCommands) {
+      const value = await client.send(command.method, command.params);
+      cdpResults.push({ method: command.method, result: value ?? null });
+    }
+
     // 最后等探测 selector 出现再读样式；hover 目标也必须存在。
     for (const selector of new Set([...options.selectors, options.hover].filter(Boolean))) {
       await waitForSelector(client, selector, options.timeout);
@@ -596,6 +683,12 @@ async function main() {
     const json = options.jsonExpression
       ? await evaluate(client, options.jsonExpression)
       : undefined;
+    let screenshot = null;
+    if (options.screenshot) {
+      const shot = await client.send("Page.captureScreenshot", { format: "png" });
+      screenshot = path.resolve(options.screenshot);
+      fs.writeFileSync(screenshot, Buffer.from(shot.data, "base64"));
+    }
     console.log(
       JSON.stringify(
         buildProbeResult({
@@ -606,6 +699,8 @@ async function main() {
           results: result,
           jsonRequested: Boolean(options.jsonExpression),
           json,
+          screenshot,
+          cdp: cdpResults,
         }),
         null,
         2,
@@ -620,6 +715,9 @@ async function main() {
         }
         if (options.reducedMotion) {
           await client.send("Emulation.setEmulatedMedia", { media: "", features: [] });
+        }
+        if (options.touch) {
+          await client.send("Emulation.setTouchEmulationEnabled", { enabled: false });
         }
         if (originalTheme) {
           await evaluate(client, buildThemeRestoreExpression(originalTheme));

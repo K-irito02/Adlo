@@ -620,6 +620,25 @@ export function validateTestsAck(ackText, cases) {
   return { ok: missing.length === 0, missing };
 }
 
+/**
+ * 解析一行 ack：`- [x] <key> — <evidence>`。
+ *
+ * key 用「到第一个 ` — ` 为止」的惰性匹配，**不能**用 `\S+`：用例名普遍含空格
+ * （如 `opens a small image at actual pixels`），`\S+` 只会取到第一个词，
+ * 已勾选行因此无法跨 rev 沿用、模板重写时会被静默清回 `[ ]`（2026-12-11 实测）。
+ */
+export function parseTestsAckLine(line) {
+  const matched = /^-\s*\[(x| )\]\s+(.+?)\s+—\s+(.+)$/.exec(line);
+  if (!matched) {
+    return null;
+  }
+  return {
+    checked: /x/i.test(matched[1]),
+    key: matched[2].trim(),
+    evidence: matched[3].trim(),
+  };
+}
+
 /** 写/补 tests ack 模板；已勾选条目跨 rev / 跨 phase 沿用（同 claims-ack 口径）。 */
 export function writeTestsAckTemplate(ackPath, phase, rev, cases) {
   let existing = "";
@@ -631,13 +650,13 @@ export function writeTestsAckTemplate(ackPath, phase, rev, cases) {
   const existingChecked = new Set();
   const existingEvidence = new Map();
   for (const line of existing.split(/\r?\n/)) {
-    const matched = /^-\s*\[(x| )\]\s+(\S+)(?:\s+—\s+(.+))?$/.exec(line);
-    if (!matched || !/x/i.test(matched[1])) {
+    const parsed = parseTestsAckLine(line);
+    if (!parsed?.checked) {
       continue;
     }
-    existingChecked.add(matched[2]);
-    if (matched[3]) {
-      existingEvidence.set(matched[2], matched[3].trim());
+    existingChecked.add(parsed.key);
+    if (parsed.evidence) {
+      existingEvidence.set(parsed.key, parsed.evidence);
     }
   }
   const priorChecked = new Set();
@@ -653,13 +672,13 @@ export function writeTestsAckTemplate(ackPath, phase, rev, cases) {
         continue;
       }
       for (const line of fs.readFileSync(candidate, "utf8").split(/\r?\n/)) {
-        const matched = /^-\s*\[(x| )\]\s+(\S+)(?:\s+—\s+(.+))?$/.exec(line);
-        if (!matched || !/x/i.test(matched[1])) {
+        const parsed = parseTestsAckLine(line);
+        if (!parsed?.checked) {
           continue;
         }
-        priorChecked.add(matched[2]);
-        if (matched[3]) {
-          priorEvidence.set(matched[2], matched[3].trim());
+        priorChecked.add(parsed.key);
+        if (parsed.evidence) {
+          priorEvidence.set(parsed.key, parsed.evidence);
         }
       }
     }

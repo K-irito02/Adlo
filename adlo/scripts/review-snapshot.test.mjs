@@ -15,6 +15,7 @@ import {
   matchesScopePattern,
   parseArgs,
   parseScopesInput,
+  parseTestsAckLine,
   safeSnapshotName,
   suggestScopeGlobs,
   validateClaimAck,
@@ -104,6 +105,37 @@ test("tests ack blocks until every new case names the red-on-removal line", () =
     const text = readFileSync(ackPath, "utf8");
     assert.match(text, /\[x\] a\.test\.ts::first — 删掉 X 后变红/);
     assert.match(text, /\[ \] a\.test\.ts::second/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("tests ack carries checked evidence for titles containing spaces", () => {
+  const cases = [
+    { file: "ClipboardItemViewer.test.tsx", name: "opens a small image at actual pixels" },
+  ];
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-tests-"));
+  try {
+    const ackPath = join(dir, "tests-ack-r1-rev1.md");
+    writeTestsAckTemplate(ackPath, "r1", 1, cases);
+    const checked =
+      "- [x] ClipboardItemViewer.test.tsx::opens a small image at actual pixels — 删掉 imageStyle 后此用例变红";
+    writeFileSync(ackPath, `${checked}\n`);
+
+    assert.deepEqual(parseTestsAckLine(checked), {
+      checked: true,
+      key: "ClipboardItemViewer.test.tsx::opens a small image at actual pixels",
+      evidence: "删掉 imageStyle 后此用例变红",
+    });
+
+    // 下一轮重写模板时必须沿用已勾选行与证据（旧实现用 \S+ 会把 key 截到第一个空格）。
+    writeTestsAckTemplate(ackPath, "r1", 2, cases);
+    const text = readFileSync(ackPath, "utf8");
+    assert.match(
+      text,
+      /\[x\] ClipboardItemViewer\.test\.tsx::opens a small image at actual pixels — 删掉 imageStyle 后此用例变红/,
+    );
+    assert.equal(validateTestsAck(text, cases).ok, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

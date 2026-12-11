@@ -29,7 +29,7 @@ function paddingOf(body: string | null): string | undefined {
     .trim();
 }
 
-/** 取 at-rule 内某条规则的规则体（`exactRuleBody` 不进入 @media）。 */
+/** 取 at-rule 内某条规则的规则体（`exactRuleBody` 只取第一条，可能命中 @media 内的同名规则；见 cssRules.ts）。 */
 function ruleBodyInMedia(css: string, media: string, selector: string): string | undefined {
   const mediaStart = css.indexOf(media);
   if (mediaStart < 0) {

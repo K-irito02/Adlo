@@ -216,6 +216,84 @@ function readReportEntries(dir) {
     .map((name) => ({ name, text: readFileSync(path.join(dir, name), "utf8") }));
 }
 
+const MANIFEST_RE = /^manifest-(r1|r2)-rev(\d+)\.md$/;
+
+/** 从 manifest 的 `## Scope ownership` 小节取 scope 名（跳过「未归属」）。 */
+export function scopesFromManifest(text) {
+  const start = text.search(/^## Scope ownership\s*$/m);
+  if (start < 0) {
+    return new Set();
+  }
+  const scopes = new Set();
+  for (const line of text.slice(start).split(/\r?\n/).slice(1)) {
+    if (/^## /.test(line)) {
+      break;
+    }
+    const matched = /^### (.+?) \(\d+\)\s*$/.exec(line);
+    if (matched && matched[1].trim() !== "未归属") {
+      scopes.add(matched[1].trim());
+    }
+  }
+  return scopes;
+}
+
+/**
+ * 最新 manifest 声明的 scope 集合（按 phase 取 rev 最大的一份）。
+ *
+ * `.review-diffs` 会被 P6 删除，但会话中途失败时会把旧会话的报告留到下一次；
+ * 门控与归档因此只认当前 manifest 的 scope，避免把 `plugin-panel@rev6` 这类
+ * 别的会话报告算进本轮（2026-12-11 实测）。没有 manifest 时返回空集，保持旧行为。
+ */
+export function readManifestScopes(dir, phase) {
+  if (!existsSync(dir)) {
+    return new Set();
+  }
+  const manifests = readdirSync(dir)
+    .map((name) => MANIFEST_RE.exec(name))
+    .filter((matched) => matched?.[1] === phase)
+    .map((matched) => ({ name: matched[0], rev: Number(matched[2]) }))
+    .sort((a, b) => b.rev - a.rev);
+  if (manifests.length === 0) {
+    return new Set();
+  }
+  try {
+    return scopesFromManifest(readFileSync(path.join(dir, manifests[0].name), "utf8"));
+  } catch {
+    return new Set();
+  }
+}
+
+/** 只保留当前 manifest 声明的 scope 报告；没有 manifest / 无归属时原样返回。 */
+export function filterEntriesByManifestScopes(entries, dir) {
+  const scopesByPhase = {
+    r1: readManifestScopes(dir, "r1"),
+    r2: readManifestScopes(dir, "r2"),
+  };
+  return filterEntriesByScopes(entries, scopesByPhase);
+}
+
+export function filterEntriesByScopes(entries, scopesByPhase) {
+  return entries.filter((entry) => {
+    const r1 = REPORT_RE.exec(entry.name);
+    const r2 = R2_REPORT_RE.exec(entry.name);
+    const allowed = r1 ? scopesByPhase.r1 : r2 ? scopesByPhase.r2 : null;
+    if (!allowed || allowed.size === 0) {
+      return true;
+    }
+    return allowed.has((r1 ?? r2)[1]);
+  });
+}
+
+/** 归档目录的 `scopes.json`（archive-review-reports 写入）：只认本次归档的 scope。 */
+export function readArchiveScopes(archiveDir) {
+  try {
+    const parsed = JSON.parse(readFileSync(path.join(archiveDir, "scopes.json"), "utf8"));
+    return new Set(Array.isArray(parsed.scopes) ? parsed.scopes.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
 function git(args) {
   const env = { ...process.env };
   for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"]) {
@@ -385,9 +463,13 @@ function main() {
       process.exit(1);
     }
     const archiveDir = path.join(path.dirname(progress), "reviews", path.basename(progress, ".md"));
+    const archiveScopes = readArchiveScopes(archiveDir);
     const result = evaluateArchiveGate(
-      readReportEntries(options.dir),
-      readReportEntries(archiveDir),
+      filterEntriesByManifestScopes(readReportEntries(options.dir), options.dir),
+      filterEntriesByScopes(readReportEntries(archiveDir), {
+        r1: archiveScopes,
+        r2: archiveScopes,
+      }),
     );
     if (!result.ok) {
       console.error("[review-gate] P6 archive blocked: latest R1/R2 reports must be archived.");
@@ -416,7 +498,7 @@ function main() {
     console.error(`[review-gate] review dir not found: ${options.dir}`);
     process.exit(1);
   }
-  const entries = readReportEntries(options.dir);
+  const entries = filterEntriesByManifestScopes(readReportEntries(options.dir), options.dir);
   // 快照过期 = 审查对象不是当前代码。只校验**本阶段最新 rev**：历史 rev 天然
   // 对应旧代码；R2 阶段也不再看 R1 的快照（审查对象已换成 R2 那批）。
   const snapshotPhase = options.phase === "r1" ? "r1" : "r2";

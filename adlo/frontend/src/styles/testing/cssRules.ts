@@ -89,23 +89,33 @@ export function listRuleGroups(css: string): { selector: string; body: string }[
 /**
  * 选择器与传入值**完全一致**的规则体（排除 `:hover:not(:disabled)` 等复合变体）。
  * 与 `ruleBody` 同源（同一套注释/边界判定），供需要区分前缀选择器的负向断言使用。
+ *
+ * **注意：只返回按文档顺序的第一条。** CSS 允许在 `@media` 里覆盖同名选择器；
+ * 若同名规则有多条（例如基线 + 媒体查询），负向断言（“这条规则里没有 X”）
+ * 必须用 [`allExactRuleBodies`] 遍历全部，否则可能读到覆盖规则而空转
+ * （2026-12-11 实测：按钮“无投影”断言读到了 `@media (hover: none)` 的覆盖规则）。
  */
 export function exactRuleBody(css: string, selector: string): string | null {
-  const block = findRuleGroups(css, selector).find((candidate) => {
-    // 组起点可能带上前一条规则后的注释（如 `/* 摘要卡片 */\n.selector`）；
-    // 剥离注释后再比较，使带前置注释的选择器也能命中。
-    const text = candidate
-      .slice(0, candidate.indexOf('{'))
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .trim();
-    return text === selector;
-  });
-  if (!block) {
-    return null;
-  }
-  const open = block.indexOf('{');
-  const close = block.lastIndexOf('}');
-  return open === -1 || close === -1
-    ? null
-    : block.slice(open + 1, close).replace(/\/\*[\s\S]*?\*\//g, '');
+  return allExactRuleBodies(css, selector)[0] ?? null;
+}
+
+/** 选择器文本相同的**全部**规则体（按文档顺序）。 */
+export function allExactRuleBodies(css: string, selector: string): string[] {
+  return findRuleGroups(css, selector)
+    .filter((candidate) => {
+      // 组起点可能带上前一条规则后的注释（如 `/* 摘要卡片 */\n.selector`）；
+      // 剥离注释后再比较，使带前置注释的选择器也能命中。
+      const text = candidate
+        .slice(0, candidate.indexOf('{'))
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .trim();
+      return text === selector;
+    })
+    .map((block) => {
+      const open = block.indexOf('{');
+      const close = block.lastIndexOf('}');
+      return open === -1 || close === -1
+        ? ''
+        : block.slice(open + 1, close).replace(/\/\*[\s\S]*?\*\//g, '');
+    });
 }
