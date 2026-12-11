@@ -21,7 +21,7 @@
 
 **先判检索类型，再选工具：**
 
-- **符号 / 调用链 → `codegraph_explore`**：跨 ≥3 个调用点或 Rust / TS 边界找调用链时，一次拿源码与调用路径（技能 `codegraph-knowledge-graph`，`maxFiles: 3`）；不要先 grep 再逐个 read。典型：追 handler/env/shim/reconcile 链路时，先 `codegraph_explore` 取入口 + 调用路径，再用 `read` 精读具体实现。
+- **符号 / 调用链 / 影响面 → `codegraph_explore`**：跨 ≥3 个调用点或 Rust / TS 边界找调用链时，一次拿源码与调用路径（技能 `codegraph-knowledge-graph`，`maxFiles: 3`）；不要先 grep 再逐个 read。典型：追 handler/env/shim/reconcile 链路时，先 `codegraph_explore` 取入口 + 调用路径，再用 `read` 精读具体实现。
 - **字面量 → `grep`**：i18n key、UI 文案、CSS 类名 / 选择器、菜单 / 命令键值、配置键；图谱按词法召回，会把文案搜成无关符号。
 - **单文件细节 → `read`**。
 - **外部参考代码直接复用**须标注 MIT 来源；渐进式源码索引见 [docs/analysis/adlo/](./docs/analysis/adlo/)。

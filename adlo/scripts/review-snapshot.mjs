@@ -628,20 +628,9 @@ export function writeTestsAckTemplate(ackPath, phase, rev, cases) {
   } catch {
     existing = "";
   }
-  const existingChecked = new Set();
-  const existingEvidence = new Map();
-  for (const line of existing.split(/\r?\n/)) {
-    const matched = /^-\s*\[(x| )\]\s+(\S+)(?:\s+—\s+(.+))?$/.exec(line);
-    if (!matched || !/x/i.test(matched[1])) {
-      continue;
-    }
-    existingChecked.add(matched[2]);
-    if (matched[3]) {
-      existingEvidence.set(matched[2], matched[3].trim());
-    }
-  }
-  const priorChecked = new Set();
-  const priorEvidence = new Map();
+  // 用例 key 本身带空格（`file::测试标题`），不能用「无空白 token」解析；改为按
+  // 已知 key 在旧行里查找（`includes` + `[x]`），否则重生成会丢失已填的 ack。
+  const priorLines = [];
   const outDir = path.dirname(ackPath);
   try {
     for (const name of fs.readdirSync(outDir)) {
@@ -652,20 +641,28 @@ export function writeTestsAckTemplate(ackPath, phase, rev, cases) {
       if (path.resolve(candidate) === path.resolve(ackPath)) {
         continue;
       }
-      for (const line of fs.readFileSync(candidate, "utf8").split(/\r?\n/)) {
-        const matched = /^-\s*\[(x| )\]\s+(\S+)(?:\s+—\s+(.+))?$/.exec(line);
-        if (!matched || !/x/i.test(matched[1])) {
-          continue;
-        }
-        priorChecked.add(matched[2]);
-        if (matched[3]) {
-          priorEvidence.set(matched[2], matched[3].trim());
-        }
-      }
+      priorLines.push(...fs.readFileSync(candidate, "utf8").split(/\r?\n/));
     }
   } catch {
     // outDir 不可读：退化为不跨 rev 携带
   }
+  const lines = [...existing.split(/\r?\n/), ...priorLines];
+  const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const lineFor = (key) => {
+    const pattern = new RegExp(`^- \\[x\\] ${escapeRegExp(key)} — `, "i");
+    return lines.find((candidate) => pattern.test(candidate)) ?? null;
+  };
+  const evidenceFor = (key) => {
+    const line = lineFor(key);
+    if (!line) {
+      return null;
+    }
+    const after = line
+      .slice(line.indexOf(key) + key.length)
+      .replace(/^\s*[—–-]\s*/, "")
+      .trim();
+    return after || null;
+  };
   const body = [
     `# New tests ack — rev${rev}`,
     "",
@@ -675,9 +672,8 @@ export function writeTestsAckTemplate(ackPath, phase, rev, cases) {
   ];
   for (const item of cases) {
     const key = testCaseKey(item);
-    const checked = existingChecked.has(key) || priorChecked.has(key);
-    const evidence = existingEvidence.get(key) ?? priorEvidence.get(key) ?? "待填：删掉哪行会变红";
-    body.push(`- ${checked ? "[x]" : "[ ]"} ${key} — ${evidence}`);
+    const evidence = evidenceFor(key) ?? "待填：删掉哪行会变红";
+    body.push(`- ${evidenceFor(key) ? "[x]" : "[ ]"} ${key} — ${evidence}`);
   }
   body.push("");
   fs.writeFileSync(ackPath, body.join("\n"), "utf8");
@@ -938,6 +934,16 @@ function main() {
   );
   console.log(`[review-snapshot] out=${path.relative(repoRoot, outDir) || "."}`);
   console.log(`[review-snapshot] manifest=${path.relative(repoRoot, manifestPath)}`);
+  // 后续门控/归档请带 --dir：默认 `.review-diffs` 可能残留其它会话的报告，
+  // 用 --out 生成的快照目录被删后也会退化为读默认目录（2026-12-12 retro）。
+  console.log(
+    [
+      "[review-snapshot] next（始终带 --dir，避免读到其它会话的报告）：",
+      `  node adlo/scripts/check-review-gate.mjs --phase r2 --dir "${outDir}"`,
+      `  node adlo/scripts/check-review-gate.mjs --phase exit --dir "${outDir}"`,
+      `  node adlo/scripts/archive-review-reports.mjs --dir "${outDir}" --progress <progress.md> --cleanup`,
+    ].join("\n"),
+  );
   if (claims > 0) {
     console.log(`[review-snapshot] claims=${claims} (见 claims-${phase}-rev${rev}.md，派发前自读)`);
     reportClaimsDelta(outDir, phase, rev);

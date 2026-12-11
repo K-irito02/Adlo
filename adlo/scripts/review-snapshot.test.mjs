@@ -109,6 +109,34 @@ test("tests ack blocks until every new case names the red-on-removal line", () =
   }
 });
 
+test("tests ack preserves checked entries whose names contain spaces", () => {
+  const cases = [
+    { file: "a.test.ts", name: "defers the grid resize until parsed" },
+    { file: "a.test.ts", name: "coalesces requests into one apply (shell)" },
+  ];
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-tests-spaces-"));
+  try {
+    const ackPath = join(dir, "tests-ack-r1-rev1.md");
+    writeFileSync(
+      ackPath,
+      "- [x] a.test.ts::defers the grid resize until parsed — 删掉 A 后变红\n",
+    );
+    writeTestsAckTemplate(ackPath, "r1", 2, cases);
+    const text = readFileSync(ackPath, "utf8");
+    // 带空格的用例名必须原地保留，否则重生成会丢失已填 ack。
+    assert.match(text, /\[x\] a\.test\.ts::defers the grid resize until parsed — 删掉 A 后变红/);
+    assert.match(text, /\[ \] a\.test\.ts::coalesces requests into one apply \(shell\)/);
+    // 再生成一次仍保留（跨 rev 沿用，不靠一次性巧合）。
+    writeTestsAckTemplate(ackPath, "r1", 3, cases);
+    assert.match(
+      readFileSync(ackPath, "utf8"),
+      /\[x\] a\.test\.ts::defers the grid resize until parsed/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("parses the new escape hatches", () => {
   const options = parseArgs(["--rev", "3", "--allow-untracked", "--allow-claims", "--allow-tests"]);
   assert.equal(options.rev, 3);
