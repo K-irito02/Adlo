@@ -41,7 +41,7 @@ agent_created: true
 2. 未探测环境不动手；探测结果必须能贴给用户。
 3. 破坏性命令（`reset --hard`、`clean -fdx`、`rm -rf`、`worktree remove --force`）禁止在非自己专属目录内使用。
 
-**为什么保留工作树**：`target/` 与 `node_modules/` 可随工作树保留——本仓 `target` 大头是依赖产物，冷构建代价远高于增量。但收益有条件：`Cargo.lock`、`Cargo.toml` profile、`.cargo/config.toml`、工具链任一变化都会让依赖层失效，退化为接近冷构建。新分支 = 新工作树（全新 `target/` 冷构建 + 新 `node_modules/`）；已存在的工作树固定服务于其绑定分支，并行互不干扰。
+**为什么保留工作树**：`target/` 与 `node_modules/` 随工作树保留可省增量构建；但 `Cargo.lock`、profile、`.cargo/config.toml`、工具链任一变化都会让依赖层失效。新分支 = 新工作树（冷构建 + 新 `node_modules/`）。
 
 ---
 
@@ -223,7 +223,7 @@ git -C "$WT" diff --stat "$OLD..<new-branch>" -- `  # 6 依赖是否变化
 
 ### 4.1 独占契约文件（同一时刻只允许一个会话改）
 
-改动前先在注册表 `contractFiles` 登记，并尽快提交。
+改动前先在注册表 `contractFiles` 登记，并尽快提交。改前先看 main 同区是否已改：`git -C "$ROOT" log --oneline main -- <path>`；有则先读其 diff，能复用就复用。
 
 | 类别           | 文件（未注明者相对 `adlo/`）                                                                                                                                               |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -288,11 +288,11 @@ pnpm --dir "$ROOT/adlo" run check:all
 - 永不自动 push（推送由用户执行或明确批准）。
 - 合并前主工作树需干净（未提交改动会让 ff 合并被拒）。
 - `--ff-only` 失败 = 已分叉 → 交回主工作树裁决，禁止在分支上 `merge main` 后继续开发。
-- `--ff-only` 到已在分支工作树通过完整门禁的同一提交，不产生语义冲突：主工作树跑 `check:repo` + `worktree:env` 即可。非快进或没有门禁证据时，`check:all` 仍是唯一能发现语义冲突的环节，必须跑。
+- `--ff-only` 到已在分支工作树通过完整门禁的同一提交：主工作树跑 `check:repo` + `worktree:env` 即可；非快进或无门禁证据时必须跑 `check:all`。
 - **非快进合并顺序**（`--ff-only` 失败、main 已含其它提交）：
   1. `git -C "$ROOT" merge --no-ff <branch>`；
   2. 冲突先解决 `.agents` 源文件，再跑 `pnpm --dir "$ROOT/adlo" run agents:mirror` 同步 `.opencode` / `.trae`；依赖清单有变化时跑 `notices:generate`；
-  3. `git commit` 完成 merge；
+  3. 冲突解决后先跑 `pnpm --dir "$ROOT/adlo" run docs:index` 与 `check:repo` 再 commit（KB 计数 / 镜像 / notice 属语义冲突）；提交前 `git diff --name-only --diff-filter=U`、`git diff --check` 应无输出；
   4. 在 merge commit 上跑 `check:all`（未提交时跑会漏掉 pre-push 以 `origin/main` 为基线的差异检查）；
   5. 其它工作树 `git -C <slot> merge --ff-only main`；
   6. 双远程推送用 `pnpm --dir "$ROOT/adlo" run push:both -- main slot-1 slot-2`（第一个远程正常跑门禁，第二个远程同一批 SHA 用受控 `--no-verify`，脚本最后 `ls-remote` 校验两端 SHA）。
