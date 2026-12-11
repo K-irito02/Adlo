@@ -74,6 +74,31 @@ export function pickRunForSha(runs, sha) {
   return matches.find((run) => run.event !== "schedule") ?? matches[0] ?? null;
 }
 
+/**
+ * `gh run view --json status,conclusion` 的输出 → 轮询状态。
+ * 解析失败返回 null，由调用方按「本次读取失败」重试，而不是当成运行失败。
+ */
+export function parseRunState(stdout) {
+  const raw = String(stdout ?? "").trim();
+  if (!raw) return null;
+  try {
+    const data = JSON.parse(raw);
+    return {
+      status: String(data.status ?? ""),
+      conclusion: String(data.conclusion ?? ""),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 单次轮询后的动作：retry（读取失败）/ wait（未完成）/ pass（成功）/ fail（完成但失败）。 */
+export function watchAction(state) {
+  if (!state) return "retry";
+  if (state.status !== "completed") return "wait";
+  return state.conclusion === "success" ? "pass" : "fail";
+}
+
 /** 匿名 REST 的 snake_case 运行对象 → 本脚本与 `gh run list --json` 共用的形状。 */
 export function mapApiRun(run) {
   return {
@@ -145,7 +170,7 @@ function gh(args, options = {}) {
 }
 
 function ghIsAuthenticated() {
-  const probe = gh(["auth", "status"]);
+  const probe = gh(["auth", "status"], { timeout: 15_000 });
   return !probe.error && probe.status === 0;
 }
 
@@ -276,17 +301,50 @@ function showLogs({ runId, all }) {
   console.log(`\n[ci] 运行 ${id} 日志尾部:\n${body}`);
 }
 
-function watch() {
+const WATCH_INTERVAL_MS = 15_000;
+const WATCH_MAX_READ_FAILURES = 10;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function readRunState(runId) {
+  const result = gh(["run", "view", String(runId), "--json", "status,conclusion"]);
+  if (result.status !== 0) return null;
+  return parseRunState(result.stdout);
+}
+
+/**
+ * 轮询运行状态，而不是 `gh run watch` 的流式连接。
+ * 代理抖动时流式连接会 `unexpected EOF`；轮询每次都是独立请求，某个包失败只重试。
+ */
+async function watch() {
   const id = runIdForHead();
   console.log(`[ci] 等待运行 ${id} ...`);
-  const result = gh(["run", "watch", String(id), "--interval", "15", "--exit-status"], {
-    stdio: "inherit",
-  });
-  if (result.status !== 0) {
-    console.error(`\n[ci] 运行失败；拉日志：pnpm run ci:logs -- --run ${id}`);
-    process.exit(result.status ?? 1);
+  let readFailures = 0;
+  for (;;) {
+    const state = readRunState(id);
+    const action = watchAction(state);
+    if (action === "retry") {
+      readFailures += 1;
+      if (readFailures >= WATCH_MAX_READ_FAILURES) {
+        console.error(
+          `[ci] 连续 ${readFailures} 次读不到运行状态（网络/代理）；运行页：` +
+            (webRunUrl(id) ?? `https://github.com/actions/runs/${id}`),
+        );
+        process.exit(2);
+      }
+    } else {
+      readFailures = 0;
+      if (action === "pass") {
+        console.log("[ci] 运行通过");
+        return;
+      }
+      if (action === "fail") {
+        console.error(`\n[ci] 运行失败；拉日志：pnpm run ci:logs -- --run ${id}`);
+        process.exit(1);
+      }
+    }
+    await sleep(WATCH_INTERVAL_MS);
   }
-  console.log("[ci] 运行通过");
 }
 
 function webRunUrl(runId) {
@@ -314,7 +372,7 @@ async function main(argv = process.argv.slice(2)) {
         if (url) console.error(`\n网页入口：${url}`);
         process.exit(2);
       }
-      watch();
+      await watch();
       return;
     }
     const runs = authed

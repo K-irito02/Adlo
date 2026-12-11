@@ -4,9 +4,11 @@ import {
   formatRunTable,
   mapApiRun,
   parseArgs,
+  parseRunState,
   pickRunForSha,
   repoSlugFromRemote,
   tailLines,
+  watchAction,
 } from "./ci-status.mjs";
 
 test("parseArgs ignores the pnpm separator and reads flags", () => {
@@ -90,4 +92,20 @@ test("repoSlugFromRemote handles https and ssh remotes", () => {
 
 test("formatRunTable handles an empty list", () => {
   assert.equal(formatRunTable([]), "(没有运行记录)");
+});
+
+test("parseRunState tolerates empty or malformed output", () => {
+  assert.deepEqual(parseRunState('{"status":"in_progress","conclusion":null}'), {
+    status: "in_progress",
+    conclusion: "",
+  });
+  assert.equal(parseRunState(""), null);
+  assert.equal(parseRunState("not json"), null);
+});
+
+test("watchAction separates network retries from real outcomes", () => {
+  assert.equal(watchAction(null), "retry");
+  assert.equal(watchAction({ status: "queued", conclusion: "" }), "wait");
+  assert.equal(watchAction({ status: "completed", conclusion: "success" }), "pass");
+  assert.equal(watchAction({ status: "completed", conclusion: "failure" }), "fail");
 });

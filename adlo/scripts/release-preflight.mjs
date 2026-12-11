@@ -46,6 +46,16 @@ function inspectGit() {
   return { branch, head, dirty, remotes };
 }
 
+/** 只读探测发布所需的凭据：gh 登录（publish 用）与 Gitee 令牌（清单/附件用）。 */
+function inspectGh() {
+  const result = spawnSync("gh", ["auth", "status"], { encoding: "utf8", timeout: 15_000 });
+  const token = process.env.GITEE_TOKEN ?? userEnvironment("GITEE_TOKEN");
+  return {
+    authenticated: !result.error && result.status === 0,
+    giteeToken: Boolean(token.trim()),
+  };
+}
+
 function inspectDisk() {
   const stats = statfsSync(REPO_ROOT);
   const freeBytes = Number(stats.bavail) * Number(stats.bsize);
@@ -191,6 +201,7 @@ function main() {
       disk,
       archive,
       tag: inspectTag(versions.versions.tauri),
+      gh: inspectGh(),
     });
   } finally {
     rmSync(workDir, { recursive: true, force: true });

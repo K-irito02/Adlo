@@ -95,7 +95,7 @@ export function resolvePasswordConflict(envPassword, userPassword) {
   return { password: null, source: "missing", conflict: false };
 }
 
-export function collectPreflight({ versions, signing, git, disk, archive, tag }) {
+export function collectPreflight({ versions, signing, git, disk, archive, tag, gh }) {
   const blockers = [];
   const warnings = [];
   if (!versions.ok) blockers.push(`version check failed: ${versions.errors.join("; ")}`);
@@ -116,6 +116,14 @@ export function collectPreflight({ versions, signing, git, disk, archive, tag })
   if (git.dirty) blockers.push("working tree is dirty");
   if (!git.remotes?.origin) blockers.push("missing origin remote");
   if (!git.remotes?.gitee) blockers.push("missing gitee remote");
+  if (gh) {
+    if (gh.authenticated !== true) {
+      blockers.push(
+        "gh is not authenticated (run `gh auth login`; behind a proxy set HTTPS_PROXY)",
+      );
+    }
+    if (gh.giteeToken !== true) blockers.push("GITEE_TOKEN is not set");
+  }
   if (disk.freeBytes < disk.minBytes) {
     blockers.push(`disk free ${disk.freeBytes} bytes is below required ${disk.minBytes}`);
   }
@@ -151,6 +159,7 @@ export function collectPreflight({ versions, signing, git, disk, archive, tag })
     disk,
     archive,
     tag: tag ?? null,
+    gh: gh ?? null,
   };
 }
 

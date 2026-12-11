@@ -136,6 +136,15 @@ test("blocks dirty trees, missing signatures, low disk, archive collisions and m
   }
 });
 
+test("blocks unauthenticated gh and missing Gitee token", () => {
+  const input = cleanInput();
+  input.gh = { authenticated: false, giteeToken: false };
+  const result = collectPreflight(input);
+  assert.equal(result.ok, false);
+  assert.ok(result.blockers.some((blocker) => blocker.includes("gh is not authenticated")));
+  assert.ok(result.blockers.some((blocker) => blocker.includes("GITEE_TOKEN")));
+});
+
 test("decodes the updater pubkey and extracts the minisign key id", () => {
   const comment = "untrusted comment: minisign public key: 2C3A2F1D0B7C0E9F";
   const pubkey = Buffer.from(
