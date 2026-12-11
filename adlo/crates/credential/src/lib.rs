@@ -371,6 +371,13 @@ fn derive_machine_key() -> [u8; 32] {
 }
 
 fn resolve_machine_id() -> String {
+    // 同一进程只解析一次：首次调用会「生成 + 写文件」，并发调用若各自生成，
+    // 会得到不同 key（2026-12-11 CI：credential 兼容测试因此解密失败）。
+    static MACHINE_ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    MACHINE_ID.get_or_init(resolve_machine_id_uncached).clone()
+}
+
+fn resolve_machine_id_uncached() -> String {
     if let Ok(id) = try_platform_machine_id() {
         return id;
     }
@@ -480,8 +487,31 @@ fn try_platform_machine_id() -> Result<String, ()> {
             }
         }
         let id = uuid::Uuid::new_v4().to_string();
-        match std::fs::write(&path, &id) {
-            Ok(()) => return Ok(id),
+        // create_new：另一个进程先创建时不覆盖它的 id（覆盖会让它的凭据全部失效）。
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                use std::io::Write as _;
+                match file.write_all(id.as_bytes()) {
+                    Ok(()) => return Ok(id),
+                    Err(e) => tracing::warn!(
+                        path = %path.display(),
+                        error = %e,
+                        "Failed to write machine id to LOCALAPPDATA, falling back to config_dir-based id"
+                    ),
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                // 写入很小；另一进程刚创建时短暂重试，避免读到尚未落盘的空文件。
+                for _ in 0..5 {
+                    if let Ok(content) = std::fs::read_to_string(&path) {
+                        let trimmed = content.trim().to_string();
+                        if !trimmed.is_empty() {
+                            return Ok(trimmed);
+                        }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            },
             Err(e) => tracing::warn!(
                 path = %path.display(),
                 error = %e,
@@ -627,6 +657,15 @@ impl KeyringBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn machine_id_is_stable_across_threads() {
+        // 首次运行（机器 id 文件还不存在）时，并发调用不得各自生成不同 key，
+        // 否则同一个进程里加密/解密会用到不同机器 id。
+        let handles: Vec<_> = (0..8).map(|_| std::thread::spawn(resolve_machine_id)).collect();
+        let ids: Vec<String> = handles.into_iter().map(|h| h.join().expect("thread")).collect();
+        assert!(ids.iter().all(|id| id == &ids[0]), "machine id drifted across threads: {ids:?}");
+    }
 
     #[test]
     fn xor_cipher_roundtrip() {
