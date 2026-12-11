@@ -12,6 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { isThirdPartySkillPath } from "./third-party-skills.mjs";
+import { isVendoredCratePath } from "./vendored-crates.mjs";
 
 const SOURCE_EXTENSIONS = new Set([".rs", ".ts", ".tsx", ".mjs", ".css"]);
 const CHECK_EXTENSIONS = new Set([...SOURCE_EXTENSIONS, ".json", ".md"]);
@@ -58,6 +59,53 @@ export function parseAddedLines(diffText) {
 /** 固定名临时目录（新增行）。纯函数，供单测。 */
 export function findFixedTempDirLines(lines) {
   return lines.filter((line) => FIXED_TEMP_DIR_PATTERN.test(line.text));
+}
+
+/**
+ * 从 `git diff -U0` 的**删除行**里收集被删掉的声明名（函数 / 常量 / 类型 / 方法）。
+ *
+ * 用途：删除或改名后，注释/测试里经常还留着旧名字（`flushPendingWrites`、
+ * `SHELL_COMMIT_INTERVAL_MS` 这类），普通门禁看不见，只能等审查逐轮发现。
+ * 纯函数，供单测。
+ */
+export function parseRemovedSymbols(diffText) {
+  const names = new Set();
+  for (const raw of diffText.split(/\r?\n/)) {
+    if (!raw.startsWith("-") || raw.startsWith("---")) {
+      continue;
+    }
+    const line = raw.slice(1);
+    for (const pattern of [
+      /\b(?:fn|function|const|let|var|class|interface|type|enum|struct|trait|def)\s+([A-Za-z_$][\w$]*)/g,
+      /^\s*(?:pub\s+)?(?:async\s+)?([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^{]+)?\{\s*$/g,
+    ]) {
+      for (const match of line.matchAll(pattern)) {
+        names.add(match[1]);
+      }
+    }
+  }
+  return names;
+}
+
+const COMMENT_LINE_PATTERN = /^\s*(?:\/\/|\/\*|\*|#)/;
+
+/**
+ * 新增行里仍用反引号引用「已从仓库消失的符号」的注释（含 `hygiene-allow` 豁免）。
+ * 纯函数，供单测。
+ */
+export function findStaleSymbolRefs(addedLines, goneSymbols) {
+  const hits = [];
+  for (const line of addedLines) {
+    if (!COMMENT_LINE_PATTERN.test(line.text) || line.text.includes(ALLOW_MARKER)) {
+      continue;
+    }
+    for (const name of goneSymbols) {
+      if (line.text.includes(`\`${name}\``)) {
+        hits.push({ line: line.line, name, text: line.text.trim() });
+      }
+    }
+  }
+  return hits;
 }
 
 /** 返回注释行里含字面量 `\n` 的行（1-based 行号）。纯函数，供单测。hygiene-allow */
@@ -191,6 +239,33 @@ function readStdout(result) {
   return result.status === 0 ? (result.stdout ?? "") : "";
 }
 
+/**
+ * 符号是否仍在**代码**里使用（含未跟踪文件）。
+ *
+ * 不能只看 `git grep` 是否命中：被删符号常被我们刚写的注释提到，命中会让检查自证
+ * 通过。这里逐个匹配行过滤掉注释与文档，只有源码行算「仍存在」。git 出错时按
+ * 「仍存在」处理，避免误报阻断提交。
+ */
+function symbolStillExists(git, name, cache) {
+  if (cache.has(name)) {
+    return cache.get(name);
+  }
+  const result = git(["grep", "-n", "-F", "-w", "--untracked", "--", name]);
+  const exists = (result.stdout ?? "").split(/\r?\n/).some((entry) => {
+    const matched = /^([^:]+):\d+:(.*)$/.exec(entry);
+    if (!matched) {
+      return false;
+    }
+    const [, file, content] = matched;
+    if (!/\.(?:rs|ts|tsx|js|jsx|mjs|cjs|css|py|go|java|c|cc|cpp|h|hpp)$/i.test(file)) {
+      return false;
+    }
+    return !COMMENT_LINE_PATTERN.test(content);
+  });
+  cache.set(name, exists);
+  return exists;
+}
+
 function changedFiles(git) {
   let base = "HEAD";
   const upstream = readStdout(git(["rev-parse", "--abbrev-ref", "@{u}"])).trim();
@@ -243,6 +318,8 @@ function main() {
 
   const offenders = [];
   const warnings = [];
+  /** 同一符号在多个文件里只查一次 `git grep`。 */
+  const symbolCache = new Map();
   for (const relative of files) {
     const absolute = path.join(repoRoot, relative);
     let text;
@@ -255,11 +332,25 @@ function main() {
     // 第三方技能正文是上游内容；只保留编码类检查，产品代码的静默编辑
     // 与兼容措辞门禁不适用于它们（边界见 third-party-skills.mjs）。
     const thirdPartySkill = isThirdPartySkillPath(relative);
+    // vendored crate 的上游源码要能和发布包逐字比对，同理不套用「我们怎么写代码」
+    // 的门禁（边界见 vendored-crates.mjs）；编码类检查仍然适用——那是我们搬运时
+    // 可能引入的损坏，与上游原文无关。
+    const vendoredSource = isVendoredCratePath(relative);
 
     // 新增行（新文件行号）按需计算：`legacy-compat` / `temp-dir` 只针对本次改动，
     // 避免「碰一下老文件」就被历史遗留措辞连坐（本仓实测：改 pending 逻辑时被
     // 文件里既有的「旧格式 .doc」注释拦下，被迫加无关的 compat-allow）。
     let addedMemo;
+    let diffMemo;
+    const diffText = () => {
+      if (diffMemo !== undefined) {
+        return diffMemo;
+      }
+      diffMemo = untrackedSet.has(relative)
+        ? ""
+        : readStdout(git(["diff", "-U0", "--no-color", base, "--", relative]));
+      return diffMemo;
+    };
     const addedLines = () => {
       if (addedMemo !== undefined) {
         return addedMemo;
@@ -270,18 +361,27 @@ function main() {
           .map((lineText, index) => ({ line: index + 1, text: lineText }));
         return addedMemo;
       }
-      const diff = readStdout(git(["diff", "-U0", "--no-color", base, "--", relative]));
-      addedMemo = parseAddedLines(diff);
+      addedMemo = parseAddedLines(diffText());
       return addedMemo;
     };
 
-    if (!thirdPartySkill && SOURCE_EXTENSIONS.has(extension)) {
+    if (!thirdPartySkill && !vendoredSource && SOURCE_EXTENSIONS.has(extension)) {
       // 字面量 `\n` 与诊断日志是「零基线」不变量：整文件仍全查（历史残留也应修）。
       for (const hit of findLiteralEscapedNewlines(text)) {
         offenders.push(`[literal \\n] ${relative}:${hit.line}  ${hit.text.slice(0, 160)}`);
       }
       for (const hit of findDebugTags(text)) {
         offenders.push(`[debug-tag] ${relative}:${hit.line}  ${hit.text.slice(0, 160)}`);
+      }
+      // 删除/改名后，注释仍以反引号引用已从仓库消失的符号（审查才知道，见 retro 2026-12-12）。
+      const removed = [...parseRemovedSymbols(diffText())];
+      const gone = removed
+        .filter((name) => !symbolStillExists(git, name, symbolCache))
+        .slice(0, 20);
+      for (const hit of findStaleSymbolRefs(addedLines(), gone)) {
+        offenders.push(
+          `[stale-symbol] ${relative}:${hit.line}  \`${hit.name}\` no longer exists; update the reference or add "hygiene-allow"`,
+        );
       }
     }
     for (const hit of findReplacementChars(text)) {
@@ -296,7 +396,7 @@ function main() {
     for (const hit of findDebugPortLeaks(relative, text)) {
       offenders.push(`[debug-port] ${relative}:${hit.line}  ${hit.text.slice(0, 160)}`);
     }
-    if (!thirdPartySkill && isCompatibilityScope(relative)) {
+    if (!thirdPartySkill && !vendoredSource && isCompatibilityScope(relative)) {
       const hits = findLegacyCompatibility(
         addedLines()
           .map((line) => line.text)

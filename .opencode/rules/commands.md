@@ -88,6 +88,28 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 - 被 `--grep` 过滤后仍然很长时加 `--max-line-chars`（超长行默认只留头尾），别把整段 PTY 输出灌进上下文。
 - `.adl-logs/` 虽在 `.gitignore` 里，**给绝对路径时 `Grep` / `read` 都能读**（实测）：纯关键词 + 要行号上下文时直接用 `Grep`，比串管道快；需要按时间窗切片或单行原样（含 `session_id=`/`bytes=` 这类字段）时再用 `log:tail`。
 
+## 调试与取证入口
+
+以下命令在 `adlo/` 下执行（原先列在 `adlo/AGENTS.md`，移到这里保持单一真源）。
+
+| 功能       | 说明                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------ |
+| 日志收起器 | `frontend/src/app/utils/debugLogCollector.ts`，拦截所有 console 输出，自动收起存储               |
+| 导出 API   | 控制台 / Agent 读取 `window.__dlDebugLogs` / `window.__exportDebugLogs`（界面不提供复制按钮）    |
+| 自动写入   | `.adl-logs/`（debug 构建）；Tauri 桌面壳 `debug-logs*.txt`、浏览器模式 `debug-logs-browser*.txt` |
+| 后端命令   | `src-tauri/src/commands/app.rs` → `write_debug_logs_to_project`                                  |
+| 日志检索   | `pnpm run log:tail -- --file <path> --grep <regex> [--tail 80] [--max-line-chars 800]`（UTF-8 安全；超长行默认保留头尾并截断，替代被禁的 `Select-String`；`--grep` 是 JS 正则字面量，不支持 `(?i)`） |
+| 持久化状态 | `node scripts/read-webview-state.mjs --identifier <id> --key <localStorage 键>`（只读解码 WebView2 localStorage；落点见 [storage-locations.md](../../docs/architecture/core/storage-locations.md)） |
+| 渲染取证   | `ADL_WEBVIEW_DEBUG_PORT=9333 pnpm dev:tauri` → CDP（`/json/list`、`Page.captureScreenshot`、`Runtime.evaluate`；外部 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 会被覆盖）。正式版默认关；让用户复现时加 `ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` 并设同端口后重启。终端专题见 [terminal.md](../../docs/architecture/features/terminal.md#调试入口) |
+| 驱动已运行窗口 | `node scripts/cdp-eval.mjs --port <cdp> --file <js>`（支持 async IIFE/await，可在同一文件里做完「改尺寸 → 等 → 读状态」；另有 `--expr` / `--hover` / `--drag-*`）。复现或驱动已运行实例时用它，不要自建 CDP 客户端 |
+| 计算样式/主题 | `node scripts/ui-probe.mjs --url <预览地址> --selector <css> --props <属性>`（亮暗两套；见 `.agents/rules/desktop-ui-verification.md`） |
+| CDP 归属   | **连 CDP 前先跑 `pnpm run dev:status`**：它列出每个 CDP 端口的 `owner`（`(main)` / `slot-N`）与页面 URL。端口按工作树派生（主工作树 9333，slot-N → 9333+N），显式设 `ADL_WEBVIEW_DEBUG_PORT` 时仍可能撞；探到别的工作树会表现为「插件清单为空」「标签页不存在」这类假象 |
+| 网络预检   | `pnpm run probe:net`（长操作前确认 Gitee/GitHub 的 API 与 git 端点可达） |
+| 剪贴板 E2E | `pnpm run test:clipboard-e2e`（会写系统剪贴板，手工触发；断言 `clip.exe` ×N 全部入库） |
+| 浏览器后端 | `frontend/dev/previewWorkspaceService/`（`logging.ts` → `writeDebugLogs`）                       |
+
+**优先级**：调试日志收起器是最高优先级的调试手段，遇到 UI/交互问题时优先使用。详见 [仓库根 AGENTS.md](../../AGENTS.md#问题排查与调试)。
+
 ## 测试命令
 
 | 命令 | 用途 |

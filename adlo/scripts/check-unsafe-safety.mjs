@@ -15,6 +15,8 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { isVendoredCratePath } from "./vendored-crates.mjs";
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const adloRoot = path.resolve(here, "..");
 const repoRoot = path.resolve(adloRoot, "..");
@@ -113,7 +115,14 @@ function changedRustFiles(base) {
   for (const file of git(["ls-files", "--others", "--exclude-standard"]).split(/\r?\n/)) {
     if (file.trim()) names.add(file.trim());
   }
-  return [...names].filter((file) => file.startsWith("adlo/") && file.endsWith(".rs"));
+  return [...names].filter(
+    (file) =>
+      file.startsWith("adlo/") &&
+      file.endsWith(".rs") &&
+      // vendored crate 的上游 unsafe 块不能改写（否则无法逐字比对升级，见
+      // vendored-crates.mjs）；补丁新增的 unsafe 仍按常规评审。
+      !isVendoredCratePath(file),
+  );
 }
 
 function main() {

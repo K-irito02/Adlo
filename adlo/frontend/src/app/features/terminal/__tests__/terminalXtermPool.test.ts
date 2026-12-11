@@ -120,37 +120,200 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     internals.pool.delete('pool-test-rekey-buf-new');
   });
 
+  it('rekey 清掉旧会话的 pendingGrid / gridScheduled（不把调度状态留在失效键上）', () => {
+    const terminal = {
+      cols: 80,
+      rows: 24,
+      write: vi.fn((_data: string, callback?: () => void) => {
+        callback?.();
+      }),
+      resize: vi.fn((cols: number, rows: number) => {
+        terminal.cols = cols;
+        terminal.rows = rows;
+      }),
+      refresh: vi.fn(),
+      buffer: { active: { type: 'normal' } },
+      element: document.createElement('div'),
+    };
+    const entry = {
+      terminal,
+      fitAddon: { proposeDimensions: () => ({ cols: 100, rows: 30 }) },
+      hostEl: document.createElement('div'),
+      sessionId: 'pool-test-grid-old',
+      onGridApplied: vi.fn(),
+    };
+    const internals = terminalXtermPool as unknown as {
+      pool: Map<string, typeof entry>;
+      pendingGrid: Map<string, { cols: number; rows: number }>;
+      gridScheduled: Set<string>;
+    };
+    internals.pool.set('pool-test-grid-old', entry);
+    internals.pendingGrid.set('pool-test-grid-old', { cols: 100, rows: 30 });
+    internals.gridScheduled.add('pool-test-grid-old');
+
+    expect(terminalXtermPool.rekey('pool-test-grid-old', 'pool-test-grid-new')).toBe(true);
+
+    expect(internals.pendingGrid.has('pool-test-grid-old')).toBe(false);
+    expect(internals.gridScheduled.has('pool-test-grid-old')).toBe(false);
+
+    // 这里刻意断言内部表：清理守护的就是「旧键上的待提交状态」，它在行为上只表现为
+    // 回调触发前多留两条键（回调会自清），没有可从公共入口观察到的差异。
+    // 删掉 rekey 里的清理时，上面两条断言变红。
+    terminalXtermPool.applyGrid('pool-test-grid-new', 90, 20);
+    expect(terminal.resize).toHaveBeenCalledWith(90, 20);
+
+    internals.pool.delete('pool-test-grid-new');
+    internals.pendingGrid.delete('pool-test-grid-new');
+    internals.gridScheduled.delete('pool-test-grid-new');
+  });
+
+  it('连续 applyGrid 只排一次提交，并用最后一帧尺寸', () => {
+    const callbacks: (() => void)[] = [];
+    const terminal = {
+      cols: 80,
+      rows: 24,
+      write: vi.fn((_data: string, callback?: () => void) => {
+        if (callback) {
+          callbacks.push(callback);
+        }
+      }),
+      resize: vi.fn((cols: number, rows: number) => {
+        terminal.cols = cols;
+        terminal.rows = rows;
+      }),
+      refresh: vi.fn(),
+      buffer: { active: { type: 'normal' } },
+      element: document.createElement('div'),
+    };
+    const entry = {
+      terminal,
+      fitAddon: { proposeDimensions: () => ({ cols: 80, rows: 24 }) },
+      hostEl: document.createElement('div'),
+      sessionId: 'pool-test-grid-coalesce',
+      onGridApplied: vi.fn(),
+    };
+    const internals = terminalXtermPool as unknown as {
+      pool: Map<string, typeof entry>;
+      pendingGrid: Map<string, { cols: number; rows: number }>;
+      gridScheduled: Set<string>;
+    };
+    internals.pool.set('pool-test-grid-coalesce', entry);
+
+    terminalXtermPool.applyGrid('pool-test-grid-coalesce', 100, 24);
+    terminalXtermPool.applyGrid('pool-test-grid-coalesce', 110, 24);
+    terminalXtermPool.applyGrid('pool-test-grid-coalesce', 120, 24);
+
+    // 删掉 pendingGrid/gridScheduled 的合并时：下面会多次 resize，且最后一帧可能不是 120。
+    expect(callbacks).toHaveLength(1);
+    callbacks.splice(0).forEach((callback) => callback());
+    expect(terminal.resize).toHaveBeenCalledTimes(1);
+    expect(terminal.resize).toHaveBeenCalledWith(120, 24);
+    expect(entry.onGridApplied).toHaveBeenCalledWith(120, 24);
+
+    internals.pool.delete('pool-test-grid-coalesce');
+    internals.pendingGrid.delete('pool-test-grid-coalesce');
+    internals.gridScheduled.delete('pool-test-grid-coalesce');
+  });
+
   it('rekey 找不到旧实例时返回 false（调用方走新建路径）', () => {
     expect(terminalXtermPool.rekey('pool-test-missing', 'pool-test-missing-2')).toBe(false);
   });
 
-  it('flushPendingWrites 立刻落地该会话的合批输出（resize 前调用，防旧几何字节落进新网格）', () => {
+  it('applyGrid 先落地该会话的合批输出，再把空写入排到解析队列（防旧几何字节落进新网格）', () => {
     const sessionId = 'pool-test-flush-before-resize';
+    const writes: string[] = [];
+    const terminal = {
+      cols: 80,
+      rows: 24,
+      write: vi.fn((data: string, callback?: () => void) => {
+        writes.push(data);
+        callback?.();
+      }),
+      resize: vi.fn((cols: number, rows: number) => {
+        terminal.cols = cols;
+        terminal.rows = rows;
+      }),
+      refresh: vi.fn(),
+      buffer: { active: { type: 'normal' } },
+      element: document.createElement('div'),
+    };
     const entry = {
-      terminal: { write: vi.fn() },
-      fitAddon: {},
+      terminal,
+      fitAddon: { proposeDimensions: () => ({ cols: 100, rows: 30 }) },
       hostEl: document.createElement('div'),
       sessionId,
+      onGridApplied: vi.fn(),
     };
     const internals = terminalXtermPool as unknown as {
       pool: Map<string, typeof entry>;
       writeBuffers: Map<string, string[]>;
       writeFlushScheduled: Set<string>;
+      pendingGrid: Map<string, { cols: number; rows: number }>;
+      gridScheduled: Set<string>;
     };
     internals.pool.set(sessionId, entry);
     internals.writeBuffers.set(sessionId, ['old-frame-a', 'old-frame-b']);
     internals.writeFlushScheduled.add(sessionId);
 
-    expect(terminalXtermPool.flushPendingWrites(sessionId)).toBe('old-frame-aold-frame-b'.length);
-    expect(entry.terminal.write).toHaveBeenCalledWith('old-frame-aold-frame-b');
+    // 删掉 applyGrid 入口的 flushWriteBufferSync 时：'old-frame…' 不会先写，顺序断言变红。
+    terminalXtermPool.applyGrid(sessionId, 100, 30);
+
+    expect(writes).toEqual(['old-frame-aold-frame-b', '']);
+    expect(entry.terminal.resize).toHaveBeenCalledWith(100, 30);
     // 已落地：缓冲与待刷标记都清空，后续 rAF 不会再重复写一遍。
     expect(internals.writeBuffers.has(sessionId)).toBe(false);
     expect(internals.writeFlushScheduled.has(sessionId)).toBe(false);
-    // 无待写内容时是空操作，不产生额外写入。
-    expect(terminalXtermPool.flushPendingWrites(sessionId)).toBe(0);
-    expect(entry.terminal.write).toHaveBeenCalledTimes(1);
 
     internals.pool.delete(sessionId);
+    internals.pendingGrid.delete(sessionId);
+    internals.gridScheduled.delete(sessionId);
+  });
+
+  it('setFontSize 按新度量的网格收敛并上报 PTY（字号改网格必须通知）', () => {
+    const sessionId = 'pool-test-font-size';
+    const terminal = {
+      options: { fontSize: 13 },
+      cols: 80,
+      rows: 24,
+      write: (_data: string, callback?: () => void) => {
+        callback?.();
+      },
+      resize(this: { cols: number; rows: number }, cols: number, rows: number) {
+        this.cols = cols;
+        this.rows = rows;
+      },
+      refresh: vi.fn(),
+      buffer: { active: { type: 'normal' } },
+      element: document.createElement('div'),
+    };
+    const hostEl = document.createElement('div');
+    Object.defineProperty(hostEl, 'clientWidth', { configurable: true, value: 400 });
+    Object.defineProperty(hostEl, 'clientHeight', { configurable: true, value: 200 });
+    const entry = {
+      terminal,
+      fitAddon: { proposeDimensions: () => ({ cols: 100, rows: 30 }) },
+      hostEl,
+      sessionId,
+      onGridApplied: vi.fn(),
+    };
+    const internals = terminalXtermPool as unknown as {
+      pool: Map<string, typeof entry>;
+      pendingGrid: Map<string, { cols: number; rows: number }>;
+      gridScheduled: Set<string>;
+    };
+    internals.pool.set(sessionId, entry);
+
+    terminalXtermPool.setFontSize(18);
+
+    expect(terminal.options.fontSize).toBe(18);
+    // 删掉 setFontSize 里的 requestFit 时：网格不变、PTY 也收不到新尺寸（本用例变红）。
+    expect(terminal.cols).toBe(100);
+    expect(terminal.rows).toBe(30);
+    expect(entry.onGridApplied).toHaveBeenCalledWith(100, 30);
+
+    internals.pool.delete(sessionId);
+    internals.pendingGrid.delete(sessionId);
+    internals.gridScheduled.delete(sessionId);
   });
 
   it('acquire 把池条目建立前的缓冲补写到新实例（公共路径）', () => {

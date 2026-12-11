@@ -74,6 +74,10 @@
 
 - [0049 远程 CI 只兜底质量门禁](./0049-remote-ci-for-quality-gates.md) — push 跑 `check:repo`；nightly/tag/手动跑 `check:all`；失败自动开 issue；发布仍走本地脚本（0028）
 
+## 终端
+
+- [0050 终端 PTY 使用随包 OpenConsole（conpty.dll）透传原始 VT](./0050-terminal-pty-uses-bundled-openconsole.md) — 关掉 in-box conhost 重绘；`dwFlags=0` 即 passthrough；失败回退 in-box；x64 随包，其它架构回退
+
 ## 插件系统（APS）
 
 - [0044 自研 Adlo 插件系统，不做 Chrome/Edge 扩展兼容](./0044-self-hosted-plugin-system-not-webextension.md) — WebView2 原生扩展无 UI 入口、profile 级、无商店

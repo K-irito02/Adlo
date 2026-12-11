@@ -957,6 +957,16 @@ function main() {
   );
   console.log(`[review-snapshot] out=${path.relative(repoRoot, outDir) || "."}`);
   console.log(`[review-snapshot] manifest=${path.relative(repoRoot, manifestPath)}`);
+  // 后续门控/归档请带 --dir：默认 `.review-diffs` 可能残留其它会话的报告，
+  // 用 --out 生成的快照目录被删后也会退化为读默认目录（2026-12-12 retro）。
+  console.log(
+    [
+      "[review-snapshot] next（始终带 --dir，避免读到其它会话的报告）：",
+      `  node adlo/scripts/check-review-gate.mjs --phase r2 --dir "${outDir}"`,
+      `  node adlo/scripts/check-review-gate.mjs --phase exit --dir "${outDir}"`,
+      `  node adlo/scripts/archive-review-reports.mjs --dir "${outDir}" --progress <progress.md> --cleanup`,
+    ].join("\n"),
+  );
   if (claims > 0) {
     console.log(`[review-snapshot] claims=${claims} (见 claims-${phase}-rev${rev}.md，派发前自读)`);
     reportClaimsDelta(outDir, phase, rev);

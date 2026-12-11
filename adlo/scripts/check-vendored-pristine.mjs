@@ -55,6 +55,8 @@ const COMMON_ALLOWED = [
 const PATCH_ALLOWED = {
   // 补丁 3：运行时 CPU 门禁，见 crates/fxtranslate/VENDORED.md。
   "adlo/crates/fxtranslate": ["src/gemm.rs", "src/lib.rs"],
+  // 补丁 1–2：外挂 conpty.dll 加载入口，见 crates/rust-pty/VENDORED.md。
+  "adlo/crates/rust-pty": ["src/windows/conpty.rs", "src/windows.rs", "src/lib.rs"],
 };
 
 /**

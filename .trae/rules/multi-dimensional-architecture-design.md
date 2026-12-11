@@ -16,7 +16,7 @@ alwaysApply: false
 
 | 模式 | 引擎 | 终端 | 桥接层 |
 |------|------|------|--------|
-| Tauri 桌面 | Tauri WebView2 | node-pty (rust-pty) | `tauri-bridge.ts` |
+| Tauri 桌面 | Tauri WebView2 | rust-pty（vendored；ConPTY 宿主优先随包 OpenConsole，ADR-0050） | `tauri-bridge.ts` |
 | 浏览器预览 | Vite dev server | polling HTTP（PTY_POLL_INTERVAL_MS=1000） | `preview-bridge/` |
 | 开发/测试 | - | mock | `mock-bridge.ts` |
 

@@ -443,15 +443,31 @@ fn response_meta(resp: &reqwest::Response) -> String {
 }
 
 fn nonce() -> u128 {
-    std::time::SystemTime::now()
+    // Windows 的 SystemTime 粒度可能让同一刻的两次调用拿到相同纳秒；并行测试 /
+    // 并发下载会因此共用同一个 staging 目录（实测 `os error 183`）。用
+    // 纳秒 + 进程 id + 进程内自增序号，避免同刻重名。
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    (nanos << 32) | (u128::from(std::process::id()) << 16) | u128::from(seq & 0xffff)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{git, webview2};
+    use super::{git, nonce, webview2};
+
+    /// 回归：同刻两次取 nonce 必须不同（Windows 时钟粒度下曾撞同一 staging 目录）。
+    #[test]
+    fn nonce_is_unique_within_a_process() {
+        let first = nonce();
+        let second = nonce();
+        assert_ne!(first, second);
+    }
 
     #[test]
     fn parses_reg_query_pv_line() {

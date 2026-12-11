@@ -116,6 +116,10 @@ STEP="check-bridge-parity"
 STEP="check:comment-claims"
 BASE="$(git merge-base origin/HEAD HEAD 2>/dev/null || git rev-parse HEAD)"
 ( cd "$ROOT/adlo" && node scripts/check-comment-claims.mjs --base "$BASE" )
+# 注释里引用已删除/改名符号（`flushPendingWrites` 这类）：审查后才发现的死引用，
+# 与 check:changed 同一门禁；hygiene-allow 可豁免（retro 2026-12-12）。
+STEP="check-source-hygiene"
+( cd "$ROOT/adlo" && node scripts/check-source-hygiene.mjs )
 # 根 README 双语对齐：只改一版就提交时立刻拦下（2026-11-30 retro）。
 STEP="check:readme-parity"
 README_STAGED="$(echo "$STAGED" | grep -E '^README(\.en)?\.md$' || true)"

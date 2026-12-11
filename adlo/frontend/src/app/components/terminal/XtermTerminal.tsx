@@ -56,6 +56,13 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
       const entry = terminalXtermPool.acquire(sessionId, container);
       entryRef.current = entry;
 
+      // 尺寸上报：池内网格变更（resize / 字号 / 重挂补 fit）统一经 `onGridApplied`
+      // 回调，保证 PTY 与 xterm 网格同源；回调在网格生效之后触发，否则应用会在旧网格上重绘。
+      const handleGridApplied = (cols: number, rows: number): void => {
+        onResizeRef.current?.(cols, rows);
+      };
+      entry.onGridApplied = handleGridApplied;
+
       const disposable = entry.terminal.onData((data) => {
         onDataRef.current?.(data);
       });
@@ -91,10 +98,10 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
       // 无需 dispose；entry 为池化共享实例，逻辑等价，重复挂载无副作用。
       entry.terminal.attachCustomKeyEventHandler(customKeyHandler);
 
-      // 自身容器尺寸变化时测量并提交：普通 shell 约 16Hz 限频重排并同步上报 PTY
-      // （内容持续跟随窗口，但避免逐帧换行点反复变化造成左右抖动）；TUI 拖动期间
-      // 冻结，尺寸停止变化 100ms 后一次提交并全量重绘（避开 SIGWINCH 清屏重绘与
-      // WebGL resize 黑帧）。
+      // 自身容器尺寸变化时测量并提交：普通 shell 约 16Hz 限频重排，网格生效后由池
+      // 回调上报 PTY（内容持续跟随窗口，但避免逐帧换行点反复变化造成左右抖动）；
+      // TUI 拖动期间冻结，尺寸停止变化 100ms 后一次提交；网格真的变化时附带一次
+      // 全量重绘（避开 SIGWINCH 清屏重绘与 WebGL resize 黑帧）。
       //
       // 渲染器按缓冲区切换：普通 shell 用 DOM 渲染器（resize 可实时重排、无黑帧）；
       // 备用屏幕（TUI）用 WebGL 渲染器 + 冻结提交（拖动期间不 resize，避开 WebGL resize
@@ -122,43 +129,11 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
             }
           },
           apply: (dims) => {
-            if (entry.terminal.cols === dims.cols && entry.terminal.rows === dims.rows) {
-              return;
-            }
-            // 旧几何下已到达、但还留在 rAF 合批里的输出必须先落地：否则它会被写进刚改
-            // 尺寸的新网格，落在应用「最后一次整屏重绘之后」，成为它自己模型之外的残留
-            // 单元格。opencode TUI 实测平时按差分重绘、只在 SIGWINCH 时整屏重绘，因此这些
-            // 残留会一直留到下一次整屏重绘（例如再改一次尺寸）才被覆盖，期间表现为
-            // 重影 / 错行；重启 TUI 同样能恢复。与 rekey 前先 flush 同一约束。
-            terminalXtermPool.flushPendingWrites(entry.sessionId);
-            // WebGL 渲染器 resize 时画布尺寸与纹理会短暂不同步，合成器会把旧帧拉伸到新尺寸，
-            // 表现为「TUI 瞬间假变大再消失」。提交时先隐藏终端，等下一帧渲染完成再显示。
-            const element = entry.terminal.element;
-            if (entry.webglAddon && element) {
-              element.style.visibility = 'hidden';
-              try {
-                entry.terminal.resize(dims.cols, dims.rows);
-              } catch {
-                // 实例已释放：忽略，下次可见时会重新收敛
-              }
-              requestAnimationFrame(() => {
-                element.style.visibility = '';
-              });
-              return;
-            }
-            try {
-              entry.terminal.resize(dims.cols, dims.rows);
-            } catch {
-              // 实例已释放：忽略，下次可见时会重新收敛
-            }
-          },
-          report: (cols, rows) => onResizeRef.current?.(cols, rows),
-          refresh: () => {
-            try {
-              entry.terminal.refresh(0, Math.max(0, entry.terminal.rows - 1));
-            } catch {
-              // refresh 失败不阻塞尺寸传播
-            }
+            // 网格变更统一走池的排队入口：先落地 rAF 合批输出，再排到 xterm 解析队列
+            // 末尾才 resize（xterm 的 write 是异步解析，直接 resize 会让旧几何帧落进
+            // 新网格，留下应用模型之外的残留单元格）。网格真变化后池回调
+            // `onGridApplied`，由本组件上报 PTY。
+            terminalXtermPool.applyGrid(entry.sessionId, dims.cols, dims.rows);
           },
         },
         {
@@ -230,6 +205,9 @@ export const XtermTerminal = forwardRef<XtermTerminalHandle, XtermTerminalProps>
           clearTimeout(refitTimer);
         }
         disposable.dispose();
+        if (entry.onGridApplied === handleGridApplied) {
+          entry.onGridApplied = undefined;
+        }
         // 不释放 pool entry — 保留 xterm 实例和 buffer，切换标签时不丢失内容。
         // 常规路径由标签/窗格关闭释放；会话替换失败、创建期间窗格被关闭或抛异常时也会释放。
         entryRef.current = undefined;

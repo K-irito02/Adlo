@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU16, Ordering};
 
 use async_trait::async_trait;
 use rust_pty::{
@@ -98,6 +99,10 @@ impl PtySystem for RustPtySystemImpl {
             "rust-pty: spawning PTY session"
         );
 
+        // 首次建会话前安装外挂 conpty.dll（失败时静默回退 in-box，见模块文档）。
+        #[cfg(windows)]
+        crate::conpty_library::ensure_conpty_library();
+
         let config = PtyConfig {
             window_size: (cols, rows),
             working_directory: Some(cwd.into()),
@@ -115,8 +120,8 @@ impl PtySystem for RustPtySystemImpl {
                     id: adl_types::create_id("pty"),
                     shell: program.to_string(),
                     cwd: cwd.to_string(),
-                    cols,
-                    rows,
+                    cols: AtomicU16::new(cols),
+                    rows: AtomicU16::new(rows),
                     master: Arc::new(Mutex::new(Some(master))),
                     child: Arc::new(Mutex::new(Some(child))),
                     command_tx,
@@ -136,8 +141,11 @@ pub struct RustPtySessionImpl {
     id: String,
     shell: String,
     cwd: String,
-    cols: u16,
-    rows: u16,
+    /// 最近一次请求的网格尺寸。`size()` 是后端诊断读数：尺寸调整只排队到 reader
+    /// task 执行，这里先记录请求值，避免后端读数长期停在出生尺寸（排查 PTY 与网格
+    /// 是否同源时会被旧读数误导）。前端 `pty.list()` 报的是 WS 客户端缓存，不经这里。
+    cols: AtomicU16,
+    rows: AtomicU16,
     master: Arc<Mutex<Option<WindowsPtyMaster>>>,
     child: Arc<Mutex<Option<WindowsPtyChild>>>,
     command_tx: tokio::sync::mpsc::UnboundedSender<PtyCommand>,
@@ -175,7 +183,7 @@ impl PtySession for RustPtySessionImpl {
     }
 
     fn size(&self) -> (u16, u16) {
-        (self.cols, self.rows)
+        (self.cols.load(Ordering::Relaxed), self.rows.load(Ordering::Relaxed))
     }
 
     async fn read(&self, buf: &mut [u8]) -> Result<usize, std::io::Error> {
@@ -193,9 +201,13 @@ impl PtySession for RustPtySessionImpl {
     }
 
     async fn resize(&self, cols: u16, rows: u16) -> Result<(), std::io::Error> {
-        self.command_tx
-            .send(PtyCommand::Resize(cols, rows))
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "PTY session closed"))
+        self.command_tx.send(PtyCommand::Resize(cols, rows)).map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::BrokenPipe, "PTY session closed")
+        })?;
+        // 记录请求尺寸（reader task 串行执行，诊断读数不该停留在出生尺寸）。
+        self.cols.store(cols, Ordering::Relaxed);
+        self.rows.store(rows, Ordering::Relaxed);
+        Ok(())
     }
 
     async fn kill(&self) -> Result<(), std::io::Error> {
@@ -209,9 +221,35 @@ impl PtySession for RustPtySessionImpl {
 
 #[cfg(test)]
 mod tests {
-    use super::terminal_env;
+    use super::{RustPtySessionImpl, terminal_env};
+    use crate::traits::PtySession;
     use std::ffi::OsString;
     use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicU16;
+    use tokio::sync::Mutex;
+
+    /// 回归：后端 `size()` 读数必须跟随 resize。
+    /// 删掉 `resize` 里的原子写入（恢复成只在出生时记录）时，本用例必须变红。
+    #[tokio::test]
+    async fn resize_updates_reported_size() {
+        let (command_tx, command_rx) = tokio::sync::mpsc::unbounded_channel();
+        let session = RustPtySessionImpl {
+            id: "pty-size-test".into(),
+            shell: "powershell".into(),
+            cwd: String::new(),
+            cols: AtomicU16::new(80),
+            rows: AtomicU16::new(24),
+            master: Arc::new(Mutex::new(None)),
+            child: Arc::new(Mutex::new(None)),
+            command_tx,
+            command_rx: Some(command_rx),
+        };
+
+        assert_eq!(session.size(), (80, 24));
+        session.resize(100, 30).await.expect("resize queues");
+        assert_eq!(session.size(), (100, 30));
+    }
 
     #[test]
     fn terminal_env_injects_registered_managed_env() {

@@ -135,8 +135,8 @@ export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
   },
   // ── 端侧翻译：引擎与模型 ──────────────────────────────────────────
   //
-  // 这两条锁文件覆盖不到，必须手工登记：
-  // - `fxtranslate` 是 vendored 源码（不在 Cargo.lock 里，且我们打了补丁）；
+  // 这两条都不由生成器覆盖（Cargo 生成部分只收锁文件里带 `source` 的外部包）：
+  // - `fxtranslate` 是 vendored 源码（workspace 成员，锁文件条目没有 `source`，且我们打了补丁）；
   // - 模型文件是**资产**不是依赖（由本项目 Release 分发，不在任何锁文件里）。
   {
     name: 'fxtranslate',
@@ -151,5 +151,27 @@ export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
     detailKey: 'aboutNoticeFirefoxModels',
     url: 'https://github.com/mozilla/translations',
     text: MPL_2_0_TEXT,
+  },
+  // ── 终端：ConPTY 旁路 ──────────────────────────────────────────────
+  //
+  // 这两条同样不由生成器覆盖（Cargo 生成部分只收锁文件里带 `source` 的外部包）：
+  // - `rust-pty` 经 `[patch.crates-io]` 变成本地包：仍在 Cargo.lock，但条目没有
+  //   `source` / `checksum`（上游 MIT OR Apache-2.0，本项目按 MIT 再分发）；
+  // - `conpty.dll` / `OpenConsole.exe` 是随包分发的二进制资产，不进任何锁文件。
+  {
+    name: 'rust-pty',
+    license: 'MIT',
+    copyright: 'Copyright (c) 2024 rust-expect contributors',
+    detailKey: 'aboutNoticeRustPty',
+    url: 'https://github.com/praxiomlabs/rust-expect',
+    text: mitLicenseText('Copyright (c) 2024 rust-expect contributors'),
+  },
+  {
+    name: 'ConPTY (OpenConsole)',
+    license: 'MIT',
+    copyright: 'Copyright (c) Microsoft Corporation. All rights reserved.',
+    detailKey: 'aboutNoticeConpty',
+    url: 'https://github.com/microsoft/terminal',
+    text: mitLicenseText('Copyright (c) Microsoft Corporation. All rights reserved.'),
   },
 ];

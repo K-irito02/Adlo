@@ -8,9 +8,11 @@ import {
   findLiteralEscapedNewlines,
   findMojibake,
   findReplacementChars,
+  findStaleSymbolRefs,
   hasBom,
   isCompatibilityScope,
   parseAddedLines,
+  parseRemovedSymbols,
 } from "./check-source-hygiene.mjs";
 
 test("flags literal backslash-n inside comment lines", () => {
@@ -140,4 +142,36 @@ test("flags committed CDP debug ports in Tauri sources/config but not docs or sc
   assert.deepEqual(findDebugPortLeaks("adlo/scripts/ui-probe.mjs", leak), []);
   assert.deepEqual(findDebugPortLeaks(".agents/rules/desktop-ui-verification.md", leak), []);
   assert.deepEqual(findDebugPortLeaks("adlo/src-tauri/src/x.rs", `// hygiene-allow: ${leak}`), []);
+});
+
+test("collects declarations removed by a diff (functions, constants, methods)", () => {
+  const diff = [
+    "@@ -10,3 +10,2 @@",
+    "-export function oldHelper() {",
+    "-  return 1;",
+    "-}",
+    "-const OLD_LIMIT = 30;",
+    "-  flushPendingWrites(sessionId: string): number {",
+    "+export function newHelper() {",
+    " context line",
+  ].join("\n");
+  assert.deepEqual([...parseRemovedSymbols(diff)].sort(), [
+    "OLD_LIMIT",
+    "flushPendingWrites",
+    "oldHelper",
+  ]);
+});
+
+test("flags added comments that still reference a removed symbol", () => {
+  const lines = [
+    { line: 3, text: "// 删掉 `oldHelper` 的调用后，顺序不变。" },
+    { line: 4, text: "const x = `oldHelper`;" },
+    { line: 5, text: "// hygiene-allow: historical `oldHelper` example" },
+    { line: 6, text: " * 这里提到 oldHelper 但没有反引号" },
+    { line: 7, text: "// 只提 `newHelper`。" },
+  ];
+  assert.deepEqual(
+    findStaleSymbolRefs(lines, ["oldHelper"]).map((hit) => [hit.line, hit.name]),
+    [[3, "oldHelper"]],
+  );
 });

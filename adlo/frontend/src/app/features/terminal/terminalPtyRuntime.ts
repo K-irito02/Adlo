@@ -475,35 +475,22 @@ export class TerminalPtyRuntime {
           return;
         }
         if (pane.sessionId && this.liveSessionIds.has(pane.sessionId)) {
-          // PTY 存活：pool entry 已有完整 buffer，只需 fit/focus，并在可见时同步 PTY 尺寸。
-          // 窗口最小化/面板隐藏时跳过 fit（容器会塌缩到极小，fit 会重排/丢失历史），
+          // PTY 存活：pool entry 已有完整 buffer，只需收敛网格/focus；网格生效后由池回调上报 PTY 尺寸。
+          // 窗口最小化/面板隐藏时跳过测量（容器会塌缩到极小，重排会丢失历史），
           // 但焦点仍要交给终端：fit 门控不该影响键盘焦点归属。
           const pooled = terminalXtermPool.get(pane.sessionId);
           if (pooled) {
             if (shouldFitTerminal(pooled.hostEl)) {
-              try {
-                pooled.fitAddon.fit();
-                const dims = pooled.fitAddon.proposeDimensions();
-                if (dims && dims.cols > 0 && dims.rows > 0) {
-                  this.applySessionSize(pane.sessionId, dims.cols, dims.rows);
-                }
-                pooled.terminal.refresh(0, Math.max(0, pooled.terminal.rows - 1));
-                if (!import.meta.env.TEST) {
-                  console.debug('[adl-terminal]', 'activate.fit-sync', {
-                    sessionId: pane.sessionId,
-                    paneId,
-                    cols: dims?.cols,
-                    rows: dims?.rows,
-                  });
-                }
-              } catch (error) {
-                if (!import.meta.env.TEST) {
-                  console.debug('[adl-terminal]', 'activate.fit-error', {
-                    sessionId: pane.sessionId,
-                    paneId,
-                    error: error instanceof Error ? error.message : String(error),
-                  });
-                }
+              // 走池的排队入口：先落地待写输出、解析排空后再改网格，网格生效后由池回调
+              // 挂载侧上报 PTY（激活时重挂补 fit 也常在这里改列数）。
+              const dims = terminalXtermPool.requestFit(pane.sessionId);
+              if (!import.meta.env.TEST) {
+                console.debug('[adl-terminal]', 'activate.fit-request', {
+                  sessionId: pane.sessionId,
+                  paneId,
+                  cols: dims?.cols,
+                  rows: dims?.rows,
+                });
               }
             }
             pooled.terminal.focus();
