@@ -43,6 +43,8 @@ const dict: Record<string, string> = {
   clipboardClearAll: '清空全部剪贴板历史',
   searchLoadMore: '加载更多',
   browserBack: '后退',
+  browserForward: '前进',
+  clipboardItemNavigation: '条目切换',
   close: '关闭',
   cancel: '取消',
   confirm: '确定',
@@ -203,5 +205,27 @@ describe('ClipboardHistoryList', () => {
       </TCopyProvider>,
     );
     await waitFor(() => expect(viewerText()).toBe('beta'));
+  });
+
+  it('navigates the open viewer inside the filtered sequence only', async () => {
+    renderList({
+      clipboardHistory: [
+        makeItem('1', 'alpha one'),
+        makeItem('2', 'beta'),
+        makeItem('3', 'alpha two'),
+      ],
+      clipboardSearch: 'alpha',
+      clipboardSearchOpen: true,
+    });
+    // 搜索把 beta 过滤掉：列表里只有 2 条
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole('button', { name: '放大查看' })[0]);
+    const viewerText = () =>
+      (document.querySelector('.adl-clipboard-viewer__text') as HTMLElement).textContent;
+    expect(viewerText()).toBe('alpha one');
+
+    // 前进必须落在过滤序列的下一条（alpha two），不能进入被筛掉的 beta。
+    fireEvent.click(screen.getByRole('button', { name: '前进' }));
+    await waitFor(() => expect(viewerText()).toBe('alpha two'));
   });
 });

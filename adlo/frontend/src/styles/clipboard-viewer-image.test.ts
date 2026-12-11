@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { exactRuleBody, ruleBody } from './testing/cssRules';
+import { exactRuleBody, listRuleGroups, ruleBody } from './testing/cssRules';
 
 /**
  * 图片放大清晰度的守卫：
@@ -45,8 +45,18 @@ describe('clipboard viewer image sharpness rules', () => {
   });
 
   it('keeps the overlay buttons flat and moves the hover fill to the inner glyph', () => {
-    const button = exactRuleBody(viewerCss, '.adl-clipboard-viewer__image-nav-btn');
-    expect(button).not.toContain('box-shadow');
+    // 同名选择器不止一条（媒体查询覆盖 + 基线规则），逐条断言，避免取到覆盖规则让负向断言空转。
+    const buttonRules = listRuleGroups(viewerCss).filter(
+      (rule) => rule.selector === '.adl-clipboard-viewer__image-nav-btn',
+    );
+    expect(buttonRules.length).toBeGreaterThan(1);
+    for (const rule of buttonRules) {
+      expect(rule.body).not.toContain('box-shadow');
+    }
+    const base = buttonRules.find((rule) => rule.body.includes('width: 32px'));
+    expect(base).toBeDefined();
+    expect(base?.body).toContain('height: 32px');
+
     const glyph = exactRuleBody(viewerCss, '.adl-clipboard-viewer__image-nav-glyph');
     expect(glyph).toContain('width: 24px');
     const hover = ruleBody(
@@ -56,7 +66,32 @@ describe('clipboard viewer image sharpness rules', () => {
     expect(hover).toContain('background: var(--bg-hover)');
   });
 
-  it('reveals the overlay arrows only while hovering the image content area', () => {
+  it('keeps disabled overlay buttons from intercepting the pointer', () => {
+    // 启用规则必须排除 :disabled，否则 (0,3,0) 会盖掉 (:disabled) 的 (0,2,0)，
+    // 端点按钮虽然灰显却仍挡住图片面的滚轮/拖拽。
+    const enableRules = listRuleGroups(viewerCss).filter((rule) =>
+      rule.selector.includes(
+        '.adl-clipboard-viewer__image-stage:hover .adl-clipboard-viewer__image-nav-btn',
+      ),
+    );
+    expect(enableRules.length).toBeGreaterThan(0);
+    for (const rule of enableRules) {
+      expect(rule.selector).toContain(':not(:disabled)');
+    }
+    const disabled = exactRuleBody(viewerCss, '.adl-clipboard-viewer__image-nav-btn:disabled');
+    expect(disabled).toContain('pointer-events: none');
+  });
+
+  it('keeps the touch fallback after the button baseline so it can win the cascade', () => {
+    // 同特异度靠源顺序取胜：触屏常驻规则若排在基线 `pointer-events: none` 之前，
+    // 按钮在触屏上可见却点不动。这里直接锁住相对顺序。
+    const media = viewerCss.indexOf('@media (hover: none), (pointer: coarse)');
+    const baseline = viewerCss.indexOf('.adl-clipboard-viewer__image-nav-btn:disabled');
+    expect(media).toBeGreaterThan(baseline);
+    expect(viewerCss.slice(media)).toContain('pointer-events: auto');
+  });
+
+  it('reveals the overlay arrows while hovering the image content area', () => {
     const nav = exactRuleBody(viewerCss, '.adl-clipboard-viewer__image-nav');
     expect(nav).toContain('opacity: 0');
     expect(nav).toContain('pointer-events: none');
@@ -65,6 +100,20 @@ describe('clipboard viewer image sharpness rules', () => {
       '.adl-clipboard-viewer__image-stage:hover .adl-clipboard-viewer__image-nav',
     );
     expect(reveal).toContain('opacity: 1');
+    // 容器隐藏期间不接指针，按钮的恢复规则必须一起存在，否则「看得见但点不动」。
+    const enableRules = listRuleGroups(viewerCss).filter(
+      (rule) =>
+        rule.selector.includes(
+          '.adl-clipboard-viewer__image-stage:hover .adl-clipboard-viewer__image-nav-btn',
+        ) ||
+        rule.selector.includes(
+          '.adl-clipboard-viewer__image-nav:focus-within .adl-clipboard-viewer__image-nav-btn',
+        ),
+    );
+    expect(enableRules.length).toBeGreaterThan(0);
+    for (const rule of enableRules) {
+      expect(rule.body).toContain('pointer-events: auto');
+    }
   });
 });
 

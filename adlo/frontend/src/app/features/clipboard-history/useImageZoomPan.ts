@@ -37,8 +37,6 @@ export interface ImageZoomPan {
   stageStyle: CSSProperties;
   /** 当前有效缩放（1 = 100% 实际像素）。 */
   scale: number;
-  /** 「适应窗口」比例（不超过 1）；图片或视区未就绪时为 `null`。 */
-  fitScale: number | null;
   /** 当前可用的缩放上下限（超大图的 fit 可能低于 25%）。 */
   bounds: { min: number; max: number };
   /** 画面已超出视区（可拖拽平移）。 */
@@ -252,14 +250,6 @@ export function useImageZoomPan({
     [measure, onWheel],
   );
 
-  useEffect(
-    () => () => {
-      observerRef.current?.disconnect();
-      observerRef.current = null;
-    },
-    [],
-  );
-
   // 条目切换：上一张图的平移/缩放/测量结果对新图没有意义。
   useEffect(() => {
     dragRef.current = null;
@@ -348,7 +338,6 @@ export function useImageZoomPan({
     imageStyle,
     stageStyle,
     scale: effectiveScale,
-    fitScale,
     bounds,
     canPan,
     dragging,

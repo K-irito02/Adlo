@@ -425,7 +425,6 @@
 }
 
 .adl-clipboard-viewer__title {
-  justify-self: start;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -646,9 +645,9 @@
   background: transparent;
 }
 
-/* 图片视区：固定尺寸 + 内层 stage 变换（与中心区媒体预览同源）。
-   100% = 适应窗口 —— 图片按 max-width/height 贴合视区，缩放只是 transform、
-   不参与布局，因此图片面不再有滚动条：平移由拖拽承担。 */
+/* 图片视区：固定视区 + 内层 stage 只做平移。图片盒子按「原生像素 × 缩放」排版
+   （100% = 实际像素），因此不需要 `transform: scale` 拉伸位图，也没有滚动条：
+   超出视区的部分由拖拽平移查看。 */
 .adl-clipboard-viewer__image-stage {
   position: relative;
   flex: 1;
@@ -672,14 +671,13 @@
   cursor: grabbing;
 }
 
-/* 显式撑满视区：否则图片的 `max-width:100%` 会以「内容宽度」为基准，大图溢出视区。 */
+/* 内层只负责居中与平移；图片盒子的布局宽高由组件按「原生像素 × 缩放」写入。 */
 .adl-clipboard-viewer__image-stage-inner {
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  transform-origin: center center;
 }
 
 /* 只在拖拽期间提升为合成层：常驻 `will-change: transform` 会让图层按当前布局尺寸
@@ -689,7 +687,7 @@
   will-change: transform;
 }
 
-/* 图片面左右两侧的圆形前后按钮（只在悬停图片主内容区 / 键盘聚焦时显现）。
+/* 图片面左右两侧的圆形前后按钮（悬停图片主内容区 / 键盘聚焦时显现；触屏设备常驻）。
    视觉基准沿用右侧媒体预览的缩放胶囊：半透明浮层 + backdrop-filter + 细边框；
    悬停反馈落在**内部小圆**上（覆盖图标），外圈不再整块变灰，也不带投影光晕。 */
 .adl-clipboard-viewer__image-nav {
@@ -710,16 +708,6 @@
   opacity: 1;
 }
 
-@media (hover: none), (pointer: coarse) {
-  .adl-clipboard-viewer__image-nav {
-    opacity: 1;
-  }
-
-  .adl-clipboard-viewer__image-nav-btn {
-    pointer-events: auto;
-  }
-}
-
 .adl-clipboard-viewer__image-nav-btn {
   display: inline-flex;
   align-items: center;
@@ -737,8 +725,8 @@
   pointer-events: none;
 }
 
-.adl-clipboard-viewer__image-stage:hover .adl-clipboard-viewer__image-nav-btn,
-.adl-clipboard-viewer__image-nav:focus-within .adl-clipboard-viewer__image-nav-btn {
+.adl-clipboard-viewer__image-stage:hover .adl-clipboard-viewer__image-nav-btn:not(:disabled),
+.adl-clipboard-viewer__image-nav:focus-within .adl-clipboard-viewer__image-nav-btn:not(:disabled) {
   pointer-events: auto;
 }
 
@@ -770,8 +758,22 @@
   pointer-events: none;
 }
 
+/* 触屏没有 hover：按钮常驻可见、可点（容器本身仍不接指针，滚轮/拖拽落到图片面）。
+   必须排在按钮基线（`pointer-events: none`）之后 —— 同特异度靠源顺序取胜，
+   放在前面会被基线覆盖，表现为「看得见却点不动」。 */
+@media (hover: none), (pointer: coarse) {
+  .adl-clipboard-viewer__image-nav {
+    opacity: 1;
+  }
+
+  .adl-clipboard-viewer__image-nav-btn {
+    pointer-events: auto;
+  }
+}
+
 .adl-clipboard-viewer__image {
-  /* 内在尺寸 + 不超过视区：元素盒子贴合画面，拖拽边界按它计算 */
+  /* 测量到原生尺寸前的兜底：按内在尺寸且不超过视区。测量完成后由组件的 `imageStyle`
+     写入「原生像素 × 缩放」的布局宽高（`max-width/max-height: none`），不再是本规则的盒子。 */
   max-width: 100%;
   max-height: 100%;
   width: auto;

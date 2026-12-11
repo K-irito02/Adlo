@@ -1039,6 +1039,35 @@ describe('ClipboardItemViewer', () => {
     expect(imageBox()).toEqual({ width: 800, height: 400 });
   });
 
+  it('resets the image zoom to actual pixels when switching to another item', async () => {
+    const first = makeItem({ id: 'a', kind: 'image', content: undefined, imagePath: 'C:/a.png' });
+    const second = makeItem({ id: 'b', kind: 'image', content: undefined, imagePath: 'C:/b.png' });
+    const { view, onSelectItem } = renderViewerWithItems(first, [first, second]);
+    installImageViewport({
+      viewportWidth: 800,
+      viewportHeight: 500,
+      naturalWidth: 2000,
+      naturalHeight: 1000,
+    });
+    expect(zoomReadout().textContent).toBe('100%');
+
+    // 手动缩到 90% 后切到下一条：必须回到该图的实际像素视图。
+    fireEvent.click(screen.getByRole('button', { name: '缩小图片' }));
+    expect(zoomReadout().textContent).toBe('90%');
+
+    view.rerender(
+      <TCopyProvider t={mockT} locale="zh-CN">
+        <ClipboardItemViewer
+          item={second}
+          items={[first, second]}
+          onSelectItem={onSelectItem}
+          onClose={vi.fn()}
+        />
+      </TCopyProvider>,
+    );
+    await waitFor(() => expect(zoomReadout().textContent).toBe('100%'));
+  });
+
   it('moves through the filtered list with the header back/forward buttons', async () => {
     const first = makeItem({ id: 'a', content: 'A' });
     const current = makeItem({ id: 'b', content: 'B' });
@@ -1262,6 +1291,45 @@ describe('ClipboardItemViewer', () => {
     // 父组件随后卸载查看器：已确认放弃更改 → 卸载兜底保存必须跳过
     cleanup();
     expect(updateClipboardItem).toHaveBeenCalledTimes(1);
+  });
+
+  it('flushes drafts stashed for other items when the current one is discarded', async () => {
+    const updateClipboardItem = vi.fn().mockResolvedValue(false);
+    mockStore({ ...storeSetters, updateClipboardItem });
+    const first = makeItem({ id: 'a', content: 'A' });
+    const second = makeItem({ id: 'b', content: 'B' });
+    const { view, onSelectItem } = renderViewerWithItems(first, [first, second]);
+
+    // A：编辑后导航，保存失败 → 草稿暂存
+    await userEvent.click(screen.getByRole('button', { name: '编辑' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'draft A' } });
+    await userEvent.click(screen.getByRole('button', { name: '前进' }));
+    expect(onSelectItem).toHaveBeenCalledWith(second);
+
+    // 父级切到 B：编辑后关闭，保存失败 → 确认框里「放弃更改」
+    const onClose = vi.fn();
+    view.rerender(
+      <TCopyProvider t={mockT} locale="zh-CN">
+        <ClipboardItemViewer
+          item={second}
+          items={[first, second]}
+          onSelectItem={onSelectItem}
+          onClose={onClose}
+        />
+      </TCopyProvider>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: '编辑' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'draft B' } });
+    await userEvent.click(screen.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.getByRole('dialog', { name: '更改尚未保存' })).toBeTruthy());
+    await userEvent.click(screen.getByRole('button', { name: '放弃更改' }));
+
+    // 父组件卸载：B 的草稿被放弃，但 A 的暂存草稿必须尽力写回（不能被连带清掉）。
+    cleanup();
+    const callsFor = (id: string) =>
+      updateClipboardItem.mock.calls.filter(([callId]) => callId === id);
+    await waitFor(() => expect(callsFor('a')).toHaveLength(2)); // 导航时一次 + 卸载兜底一次
+    expect(callsFor('b')).toHaveLength(1); // 仅关闭时的失败尝试，放弃后不再重试
   });
 
   it('still saves later edits after a no-op Ctrl+S (no stale in-flight lock)', async () => {

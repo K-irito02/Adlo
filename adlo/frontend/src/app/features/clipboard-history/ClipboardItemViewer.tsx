@@ -50,7 +50,7 @@ interface ClipboardItemViewerProps {
   onClose: () => void;
 }
 
-/** 文本字号缩放范围与步长；图片缩放的上下限与步长见 imageZoomPan（100% = 适应窗口）。 */
+/** 文本字号缩放范围与步长；图片缩放的口径与步长见 imageZoomPan（100% = 实际像素）。 */
 const FONT_ZOOM_MIN = 0.5;
 const FONT_ZOOM_MAX = 4;
 const ZOOM_STEP = 0.1;
@@ -197,7 +197,8 @@ function RichHtmlPreview({
  * - 自动换行状态同时作用于源码视图、Markdown 预览与富文本预览（关闭时横向滚动查看）
  * - 编辑按钮为开关：再次点击即提交并退出编辑态（失败/空白留编辑态）
  * - 关闭自动换行时由项目自定义横向滚动条（HScrollbar）承载溢出内容（富文本走注入的内横滚）
- * - 图片条目：工具栏展示尺寸/格式/体积读数与 25%~400% 缩放（**100% = 实际像素**）；
+ * - 图片条目：工具栏展示尺寸/格式/体积读数与缩放（**100% = 实际像素**；默认 25%~400%，
+ *   超大图的缩放下限会放宽到「适应窗口」比例）；
  *   打开时按**截图原本尺寸**（100% 实际像素）呈现，超出视区可拖拽平移；
  *   「适应窗口」按视区等比缩小看全貌；视区内普通滚轮按指针锚定缩放、双击复位；
  *   图片面左右两侧有圆形前后按钮，悬停图片主内容区才显现，只在筛选结果里的图片子序列中跳转
@@ -507,6 +508,9 @@ export function ClipboardItemViewer({
   }, [commitIfEditing]);
   const updateClipboardItemRef = useRef(updateClipboardItem);
   updateClipboardItemRef.current = updateClipboardItem;
+  // 卸载兜底在清理阶段读「当前条目」：用 ref 取最新 id，避免把 item.id 放进空依赖 effect。
+  const itemIdRef = useRef(item.id);
+  itemIdRef.current = item.id;
 
   // 关闭即保存：所有关闭路径先落盘再关闭；落盘失败则保持打开并弹出确认框（绝不静默丢稿）。
   // 重入守卫：关闭按钮双击 / 确认框交互期间再点关闭，不得重复触发保存或 onClose。
@@ -533,7 +537,7 @@ export function ClipboardItemViewer({
     }
   };
 
-  // 「放弃更改」：跳过卸载兜底保存后关闭。
+  // 「放弃更改」：跳过**当前条目**的卸载兜底保存后关闭；其它条目暂存的草稿仍需在卸载时写回。
   const discardAndClose = () => {
     discardRef.current = true;
     setDiscardConfirmOpen(false);
@@ -546,19 +550,22 @@ export function ClipboardItemViewer({
     editorRef.current?.focus();
   };
 
-  // 卸载时仍在编辑则把未落盘的改动保存下来（用户已确认放弃更改时跳过）。
+  // 卸载时仍在编辑则把未落盘的改动保存下来（用户已确认放弃**当前条目**时跳过它）。
+  // 其它条目在导航时暂存的草稿仍要尽力写回：「放弃更改」只作用于当前条目。
   // 卸载后任务的成功/失败分支不再 setState（无主更新）也不 toast（无处可显），
   // 静默是兜底的有意代价；有 UI 时的失败走确认框路径。
   // commit 按契约永不 reject，catch 只防未来 bridge 实现抛错（无 unhandledrejection）。
   useEffect(
     () => () => {
-      if (discardRef.current) {
-        pendingDraftsRef.current.clear();
-        return;
+      const discardedCurrent = discardRef.current;
+      if (!discardedCurrent) {
+        void commitIfEditingRef.current().catch(() => undefined);
       }
-      void commitIfEditingRef.current().catch(() => undefined);
       // 导航时暂存的未落盘草稿：关闭弹窗时再尽力写回（失败也只能静默 —— 弹窗已卸载）。
       for (const [id, text] of pendingDraftsRef.current) {
+        if (discardedCurrent && id === itemIdRef.current) {
+          continue;
+        }
         if (!text.trim()) {
           continue;
         }
