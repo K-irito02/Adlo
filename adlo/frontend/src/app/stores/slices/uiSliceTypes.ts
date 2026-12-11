@@ -265,6 +265,10 @@ export interface UISlice {
   changesLineNumbers: boolean;
   /** 变更 diff 自动换行开关（`adl:changes.wordWrap`，Task 23） */
   changesWordWrap: boolean;
+  /** 文件面板编辑器行号开关（`adl:files.lineNumbers`） */
+  filesLineNumbers: boolean;
+  /** 文件面板编辑器自动换行开关（`adl:files.wordWrap`） */
+  filesWordWrap: boolean;
 
   setActiveRightTool: (tool: ToolId) => void;
   /**
@@ -375,4 +379,6 @@ export interface UISlice {
   setChangesOutlineExpanded: (workspaceId: string, ids: string[]) => void;
   setChangesLineNumbers: (enabled: boolean) => void;
   setChangesWordWrap: (enabled: boolean) => void;
+  setFilesLineNumbers: (enabled: boolean) => void;
+  setFilesWordWrap: (enabled: boolean) => void;
 }

@@ -1,12 +1,12 @@
 # 品牌改名后保留 `adl` 工程前缀，不与品牌拼写对齐
 
-项目由 `AI 数字生命 / AI Digital Life` 更名为 `Adlo`（中文名「安洛」）后，`adl` 这个前缀在代码里已积累约 1.76 万处：Rust crate 前缀（`adl-env`、`adl-server`）、环境变量（`ADL_LOG_LEVEL`）、二进制与 CLI（`adl-server`）、日志前缀（`[ADL-…]`）、实例目录（`adl-instance`）。它原本是旧全称的缩写，改名后不再能由 `Adlo` 推出。
+项目由 `AI 数字生命 / AI Digital Life` 更名为 `Adlo`（中文名「阿洛」）后，`adl` 这个前缀在代码里已积累约 1.76 万处：Rust crate 前缀（`adl-env`、`adl-server`）、环境变量（`ADL_LOG_LEVEL`）、二进制与 CLI（`adl-server`）、日志前缀（`[ADL-…]`）、实例目录（`adl-instance`）。它原本是旧全称的缩写，改名后不再能由 `Adlo` 推出。
 
 决定：**保留 `adl` 作为工程前缀，不随品牌拼写改成 `adlo` 或 `adio`。** 品牌与工程标识分层：
 
 | 层 | 取值 | 用在哪 |
 |---|---|---|
-| 品牌 | `Adlo`（中文「安洛」） | 安装包、窗口标题、文档 |
+| 品牌 | `Adlo`（中文「阿洛」） | 安装包、窗口标题、文档 |
 | 包/路径 slug | `adlo` | 目录名、包名、`identifier`、TS 路径别名 `@adlo/*` |
 | 工程前缀 | `adl` | crate 前缀、环境变量、CLI/二进制、日志前缀 |
 

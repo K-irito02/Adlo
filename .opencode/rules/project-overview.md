@@ -9,7 +9,7 @@ alwaysApply: true
 
 | 维度 | 说明 |
 |------|------|
-| 项目名称 | Adlo（中文名：安洛） |
+| 项目名称 | Adlo（中文名：阿洛） |
 | 项目类型 | 桌面应用宿主（Rust + Tauri + React） |
 | 桌面框架 | Rust + Tauri 2.x |
 | 前端框架 | React 19 + Vite + TypeScript |

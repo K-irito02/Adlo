@@ -88,7 +88,7 @@ export const environmentZh = {
   environmentTaskPhaseInstalling: '安装中',
   environmentTaskPhaseRemoving: '移除中',
   environmentTaskPhaseFinalizing: '收尾中',
-  environmentDiagnosticTitle: '安洛 环境诊断报告',
+  environmentDiagnosticTitle: '阿洛 环境诊断报告',
   environmentDiagnosticTaskTitle: '给你的任务',
   environmentDiagnosticTask:
     '你是一名熟悉 Windows 桌面环境的排障助手。请根据下面的信息帮助我解决应用中的环境问题：\n1. 先判断问题属于哪一类（未安装、版本过低、来源配置不适合、下载/网络失败、权限或路径错误）。\n2. 给出按顺序可执行的修复步骤，并说明每一步如何验证成功。\n3. 如需命令，请给出 Windows PowerShell 命令并说明预期输出。\n4. 不要建议删除我的个人文件或工作区数据；不要建议关闭安全软件。\n5. 如果信息不足，先列出你需要我补充的最少信息。',
@@ -179,7 +179,7 @@ export const environmentZh = {
   firstRunGo: '前往',
   firstRunPath: '设置 › {group}',
   firstRunFooterNote: '宿主托管，可随时在设置中切换',
-  firstRunReportTitle: '安洛 · 首次运行准备诊断单',
+  firstRunReportTitle: '阿洛 · 首次运行准备诊断单',
   firstRunReportTask:
     '你是熟悉 Windows 桌面环境的排障助手。下面是一次「首次运行准备」的完整记录。请定位根因并给出可执行的修复方案：先判断失败类别，再按顺序给出修复步骤与验证方式，命令用 PowerShell。不要建议删除用户数据或关闭安全软件；信息不足时只列出最少必要项。',
   firstRunReportItems: '准备项',

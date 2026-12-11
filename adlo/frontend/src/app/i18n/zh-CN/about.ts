@@ -4,7 +4,7 @@ export const aboutZh = {
 
   // Colophon
   aboutVersion: '版本 {version}',
-  aboutAppNameZh: '安洛',
+  aboutAppNameZh: '阿洛',
   aboutTagline: '让想法不再是想法，让想法变成现实',
   aboutLicenseLine: '基于 MIT 许可证发布',
   aboutRepository: 'GitHub',
@@ -35,9 +35,9 @@ export const aboutZh = {
   aboutCreditsEyebrow: 'A LETTER / 2026',
   aboutCreditsSalutation: '致开源社区',
   aboutCreditsLetterBody:
-    'Adlo · 安洛 建立在开源社区的工作之上。没有这些基础设施，就没有这个应用。',
+    'Adlo · 阿洛 建立在开源社区的工作之上。没有这些基础设施，就没有这个应用。',
   aboutCreditsLetterThanks: '感谢每一位作者、维护者与用户。',
-  aboutCreditsSignature: '— Adlo · 安洛',
+  aboutCreditsSignature: '— Adlo · 阿洛',
   aboutCreditsThirdPartyNames: '第三方名称',
   aboutCreditsTrademarkNote: '文中提及的第三方名称与标识归各自所有者。',
 

@@ -10,7 +10,7 @@ import {
 } from '@features/patch-review';
 import { PatchReviewSummary, PatchFileCard } from '@features/patch-review';
 import { DiffToolbar } from '../DiffToolbar';
-import { useEditorOptions } from '../hooks';
+import { useChangesEditorOptions } from '../hooks';
 import { detectEditorLanguage } from '@utils/workspacePaths';
 import { DiffViewer } from '@features/diff-viewer';
 import { useTCopy } from '@i18n/useTCopy';
@@ -66,7 +66,7 @@ const PatchReviewSection = React.memo(function PatchReviewSection(props: PatchRe
     onDiffMount,
   } = props;
 
-  const changesEditorOptions = useEditorOptions();
+  const changesEditorOptions = useChangesEditorOptions();
 
   const activeCardRef = useRef<Record<string, HTMLElement | null>>({});
   const changesDiffViewerRef = useRef<HTMLDivElement | null>(null);

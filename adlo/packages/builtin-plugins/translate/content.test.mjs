@@ -218,6 +218,23 @@ test("buildWorkItems expands long nodes into ordered chunks and skips blank node
   }
 });
 
+test("buildWorkItems-skips-Chinese-nodes", () => {
+  // 内置插件只有 en→zh-Hans 单向模型：已经是中文的段落送进去会被当词表外字符
+  // 展开成 <0xNN> byte piece，译文里出现 `<0xE6><0x8A><0x8A>` 这类字面量。
+  // 含汉字（含中英混排）的整段原样保留，只翻译纯英文段落。
+  const zhNode = fakeText("把工作区、编辑器收进同一个窗口", fakeElement("P"));
+  const mixedNode = fakeText("Adlo · 安洛", fakeElement("H1"));
+  const enNode = fakeText("README", fakeElement("P"));
+  const longZhNode = fakeText("中文".repeat(300), fakeElement("P"));
+
+  const { items, states } = buildWorkItems([zhNode, mixedNode, enNode, longZhNode]);
+  assert.deepEqual(
+    items.map((item) => item.text),
+    ["README"],
+  );
+  assert.equal(states.size, 0, "含中文的长节点也不应进入切片状态");
+});
+
 test("buildWorkItems keeps chunks under the host single-segment limit", () => {
   // 宿主对单段 >8000 字符直接丢弃；切片上限必须远低于该值。
   assert.ok(
@@ -387,6 +404,7 @@ test("content.js carries verbatim copies of the pure helpers from content.mjs", 
     "hasSkippedAncestor",
     "splitIntoBatches",
     "splitTextIntoChunks",
+    "containsHan",
     "buildWorkItems",
     "applyChunkItem",
   ]) {

@@ -1,4 +1,4 @@
-# Adlo（安洛）
+# Adlo（阿洛）
 
 桌面上承载本地工作环境（工作区、终端、编辑器、浏览器）的应用。本文件是本项目唯一的规范用词来源；实现方式与文件落点见 [CONTEXT.md](./CONTEXT.md)。
 
@@ -6,8 +6,8 @@
 
 ### 产品与边界
 
-**Adlo（安洛）**:
-产品名；英文名 Adlo，中文名安洛，并列书写为「Adlo · 安洛」。旧名 AI Digital Life、AIDigitalLife、可燃、Kora 一律不再使用。该并列写法不随界面语言变化，固定出现处不进入 i18n 字典。<!-- brand-allow: legacy names are the point -->
+**Adlo（阿洛）**:
+产品名；英文名 Adlo，中文名阿洛，并列书写为「Adlo · 阿洛」。旧名 AI Digital Life、AIDigitalLife、可燃、Kora 一律不再使用。该并列写法不随界面语言变化，固定出现处不进入 i18n 字典。<!-- brand-allow: legacy names are the point -->
 _Avoid_: AI Digital Life, AIDigitalLife, 可燃, Kora <!-- brand-allow: legacy names are the point -->
 
 **Harness**:

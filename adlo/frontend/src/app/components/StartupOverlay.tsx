@@ -2,9 +2,9 @@ import { useLayoutEffect, useRef } from 'react';
 import './StartupOverlay.css';
 import { parseSplashFreezeAt } from './splashDebugParams';
 
-// 品牌锁定文案（GLOSSARY：产品名并列书写为「Adlo · 安洛」）。
+// 品牌锁定文案（GLOSSARY：产品名并列书写为「Adlo · 阿洛」）。
 // 开屏在 i18n 字典加载完成前就必须渲染，且该串不随语言切换，故不进 i18n 字典。
-const BRAND_LOCKUP = 'Adlo · 安洛'; // cjk-source-allow: 品牌常量，非可本地化 UI 文案
+const BRAND_LOCKUP = 'Adlo · 阿洛'; // cjk-source-allow: 品牌常量，非可本地化 UI 文案
 
 /**
  * 开屏：品牌图标 + 掠光 + 网格背景。

@@ -109,7 +109,7 @@ const aboutT = new Proxy({} as Record<string, string>, {
       case 'aboutVersion':
         return '版本 {version}';
       case 'aboutAppNameZh':
-        return '安洛';
+        return '阿洛';
       case 'aboutTagline':
         return '让想法不再是想法，让想法变成现实';
       case 'aboutLicenseLine':
@@ -151,11 +151,11 @@ const aboutT = new Proxy({} as Record<string, string>, {
       case 'aboutCreditsSalutation':
         return '致开源社区';
       case 'aboutCreditsLetterBody':
-        return 'Adlo · 安洛 建立在开源社区的工作之上。没有这些基础设施，就没有这个应用。';
+        return 'Adlo · 阿洛 建立在开源社区的工作之上。没有这些基础设施，就没有这个应用。';
       case 'aboutCreditsLetterThanks':
         return '感谢每一位作者、维护者与用户。';
       case 'aboutCreditsSignature':
-        return '— Adlo · 安洛';
+        return '— Adlo · 阿洛';
       case 'aboutCreditsThirdPartyNames':
         return '第三方名称';
       case 'aboutCreditsTrademarkNote':
@@ -298,7 +298,7 @@ describe('AboutSettings', () => {
   it('renders version, runtime facts and the license line without inventing values', () => {
     renderAbout();
 
-    expect(screen.getByRole('heading', { level: 2, name: /Adlo · 安洛/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: /Adlo · 阿洛/ })).toBeTruthy();
     expect(screen.getByText('版本 0.1.0')).toBeTruthy();
     expect(screen.getByText('基于 MIT 许可证发布。')).toBeTruthy();
     expect(screen.getByText(/Tauri 2\.11\.5/)).toBeTruthy();
@@ -420,9 +420,9 @@ describe('AboutSettings', () => {
     const dialog = screen.getByRole('dialog');
     const letter = dialog.querySelector('.adl-about-credits__letter');
     expect(letter?.textContent).toContain('致开源社区');
-    expect(letter?.textContent).toContain('Adlo · 安洛 建立在开源社区的工作之上');
+    expect(letter?.textContent).toContain('Adlo · 阿洛 建立在开源社区的工作之上');
     expect(letter?.textContent).toContain('感谢每一位作者、维护者与用户');
-    expect(letter?.textContent).toContain('— Adlo · 安洛');
+    expect(letter?.textContent).toContain('— Adlo · 阿洛');
     expect(dialog.textContent).toContain('第三方名称与标识归各自所有者');
 
     const toggle = screen.getByRole('button', { name: /第三方名称/ });

@@ -1,4 +1,4 @@
-# Adlo · 安洛
+# Adlo · 阿洛
 
 [中文](./README.md) | English
 
@@ -11,7 +11,7 @@ Gitee: [Releases](https://gitee.com/K_irito/Adlo/releases) · [Issues](https://g
 
 ## What it is
 
-Adlo · 安洛 is a desktop app built with Rust + Tauri 2.x. After opening a workspace, you can browse the file tree, edit code, run terminal commands, use the built-in browser, and review Git changes in one interface.
+Adlo · 阿洛 is a desktop app built with Rust + Tauri 2.x. After opening a workspace, you can browse the file tree, edit code, run terminal commands, use the built-in browser, and review Git changes in one interface.
 
 ## Highlights
 

@@ -338,6 +338,13 @@
     ]);
   }
 
+  /** 段落是否已含汉字：含中英混排的整段原样保留，不送进单向模型。 */
+  function containsHan(text) {
+    // 内置模型只有 en→zh-Hans 单向：英文源词表不含汉字，已是中文的段落会被切成
+    // <0xNN> byte piece，模型把它们复制到译文后就成了可见的字面量。
+    return /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(text);
+  }
+
   /**
    * 把待翻译文本节点展开成工作项：短节点整条翻译；长节点按 `MAX_CHUNK_CHARS`
    * 切片，切片按顺序送回同一个节点（流式回填）。
@@ -352,6 +359,7 @@
       const text = node.textContent ?? "";
       // 纯空白节点没有翻译价值；端侧 API 对空串的容错不可依赖，直接跳过。
       if (!text.trim()) continue;
+      if (containsHan(text)) continue;
       if (text.length <= MAX_CHUNK_CHARS) {
         items.push({ node, text, kind: "whole" });
         continue;

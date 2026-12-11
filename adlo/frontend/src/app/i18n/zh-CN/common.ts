@@ -1,6 +1,6 @@
 export const commonZh = {
   phaseLabel: '阶段 2',
-  brandHoverName: '安洛',
+  brandHoverName: '阿洛',
   loading: '加载中…',
   panelToggleLeft: '切换左侧边栏',
   panelToggleRight: '切换右侧面板',

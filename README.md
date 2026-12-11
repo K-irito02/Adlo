@@ -1,4 +1,4 @@
-# Adlo · 安洛
+# Adlo · 阿洛
 
 中文 | [English](./README.en.md)
 
@@ -11,7 +11,7 @@ Gitee：[发布页](https://gitee.com/K_irito/Adlo/releases) · [问题反馈](h
 
 ## 它是什么
 
-Adlo · 安洛 是基于 Rust + Tauri 2.x 构建的桌面应用。打开一个工作区后，可以在同一界面里查看文件树、编辑代码、运行终端命令、浏览网页，并审阅 Git 变更。
+Adlo · 阿洛 是基于 Rust + Tauri 2.x 构建的桌面应用。打开一个工作区后，可以在同一界面里查看文件树、编辑代码、运行终端命令、浏览网页，并审阅 Git 变更。
 
 ## 主要能力
 

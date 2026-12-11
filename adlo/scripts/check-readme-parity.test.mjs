@@ -10,7 +10,7 @@ import {
   repoRoot,
 } from "./check-readme-parity.mjs";
 
-const zh = `# Adlo · 安洛
+const zh = `# Adlo · 阿洛
 
 中文 | [English](./README.en.md)
 
@@ -18,14 +18,14 @@ const zh = `# Adlo · 安洛
 
 ## 它是什么
 
-Adlo · 安洛 是基于 Rust 构建的桌面应用。
+Adlo · 阿洛 是基于 Rust 构建的桌面应用。
 
 ## 许可
 
 MIT
 `;
 
-const en = `# Adlo · 安洛
+const en = `# Adlo · 阿洛
 
 [中文](./README.md) | English
 
@@ -33,7 +33,7 @@ Bring everything into a single desktop app.
 
 ## What it is
 
-Adlo · 安洛 is a desktop app built with Rust.
+Adlo · 阿洛 is a desktop app built with Rust.
 
 ## License
 
@@ -46,10 +46,10 @@ test("extractIntro skips title, language switch, links and images", () => {
 });
 
 test("paragraphAfterHeading finds the bilingual What it is paragraph", () => {
-  assert.equal(paragraphAfterHeading(zh, /它是什么/), "Adlo · 安洛 是基于 Rust 构建的桌面应用。");
+  assert.equal(paragraphAfterHeading(zh, /它是什么/), "Adlo · 阿洛 是基于 Rust 构建的桌面应用。");
   assert.equal(
     paragraphAfterHeading(en, /What it is/),
-    "Adlo · 安洛 is a desktop app built with Rust.",
+    "Adlo · 阿洛 is a desktop app built with Rust.",
   );
 });
 
@@ -74,7 +74,7 @@ test("drifted descriptor wording is reported", () => {
 });
 
 test("brand spelling drift is reported", () => {
-  const driftedEn = en.replaceAll("Adlo · 安洛", "Adlo (安洛)");
+  const driftedEn = en.replaceAll("Adlo · 阿洛", "Adlo (阿洛)");
   assert.ok(checkReadmeParity(zh, driftedEn).some((line) => line.includes("品牌写法")));
 });
 

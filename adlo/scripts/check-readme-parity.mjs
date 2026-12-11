@@ -20,8 +20,8 @@ const DESCRIPTOR_PAIRS = [
   { zh: /桌面工作台/, en: /\bdesktop workbench\b/i, label: "桌面工作台 / desktop workbench" },
   { zh: /\bWindows\b/, en: /\bWindows\b/, label: "Windows" },
   { zh: /本地桌面/, en: /\blocal desktop\b/i, label: "本地桌面 / local desktop" },
-  { zh: /Adlo · 安洛/, en: /Adlo · 安洛/, label: "Adlo · 安洛（品牌写法）" },
-  { zh: /Adlo（安洛）/, en: /Adlo \(安洛\)/, label: "Adlo（安洛）/ Adlo (安洛)" },
+  { zh: /Adlo · 阿洛/, en: /Adlo · 阿洛/, label: "Adlo · 阿洛（品牌写法）" },
+  { zh: /Adlo（阿洛）/, en: /Adlo \(阿洛\)/, label: "Adlo（阿洛）/ Adlo (阿洛)" },
 ];
 
 const HEADING = /^(#{1,6})\s+/;

@@ -79,7 +79,7 @@ describe('agent diagnostic report', () => {
       }),
       meta,
     );
-    expect(text).toContain('# 安洛 环境诊断报告');
+    expect(text).toContain('# 阿洛 环境诊断报告');
     expect(text).toContain('## 给你的任务');
     expect(text).toContain('应用版本: 0.1.0');
     expect(text).toContain('Node.js — 版本过低');

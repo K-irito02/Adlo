@@ -856,6 +856,23 @@ export const registry = {
     read: readFlag,
   }),
 
+  // 文件面板编辑器开关：与变更面板彼此独立，同一份「更多操作」菜单里的
+  // 行号 / 自动换行在重启后应保持用户上次的选择。
+  'adl:files.lineNumbers': defineEntry<boolean>({
+    key: 'adl:files.lineNumbers',
+    field: 'filesLineNumbers',
+    fallback: true,
+    scope: 'global',
+    read: readFlag,
+  }),
+  'adl:files.wordWrap': defineEntry<boolean>({
+    key: 'adl:files.wordWrap',
+    field: 'filesWordWrap',
+    fallback: false,
+    scope: 'global',
+    read: readFlag,
+  }),
+
   // ─────────────────────────────────────────────────────────────
   // 浏览器面板迁移批次（Task 9）：以下键取代原先散落在 browser*Slice /
   // uiSliceWidths 中的 adl-ui:browser-* 与 adl:browser:* 遗留键。

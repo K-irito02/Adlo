@@ -1,4 +1,4 @@
-export { useEditorOptions } from './useEditorOptions';
+export { useEditorOptions, useChangesEditorOptions } from './useEditorOptions';
 export type { UseEditorOptionsResult } from './useEditorOptions';
 export { useEditorStateCache } from './useEditorStateCache';
 export { useFileCreation, normalizeCreationPath } from './useFileCreation';

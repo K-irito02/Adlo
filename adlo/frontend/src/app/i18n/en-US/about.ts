@@ -4,7 +4,7 @@ export const aboutEn = {
 
   // Colophon
   aboutVersion: 'Version {version}',
-  aboutAppNameZh: '安洛',
+  aboutAppNameZh: '阿洛',
   aboutTagline: 'Let ideas stop being just ideas — let them become real.',
   aboutLicenseLine: 'Released under the MIT License.',
   aboutRepository: 'GitHub',
@@ -35,9 +35,9 @@ export const aboutEn = {
   aboutCreditsEyebrow: 'A LETTER / 2026',
   aboutCreditsSalutation: 'To the open-source community',
   aboutCreditsLetterBody:
-    'Adlo · 安洛 is built on the work of the open-source community. Without this foundation, this app would not exist.',
+    'Adlo · 阿洛 is built on the work of the open-source community. Without this foundation, this app would not exist.',
   aboutCreditsLetterThanks: 'Thank you to every author, maintainer and user.',
-  aboutCreditsSignature: '— Adlo · 安洛',
+  aboutCreditsSignature: '— Adlo · 阿洛',
   aboutCreditsThirdPartyNames: 'Third-party names',
   aboutCreditsTrademarkNote:
     'Third-party names and marks mentioned here belong to their respective owners.',

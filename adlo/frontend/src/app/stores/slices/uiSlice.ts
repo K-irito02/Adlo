@@ -101,6 +101,8 @@ export const createUISlice = (
     changesOutlineExpanded: {},
     changesLineNumbers: true,
     changesWordWrap: true,
+    filesLineNumbers: true,
+    filesWordWrap: false,
 
     setIsFetching: (key, value) => {
       set((state) => ({
@@ -329,6 +331,12 @@ export const createUISlice = (
     },
     setChangesWordWrap: (enabled) => {
       set(persistField('adl:changes.wordWrap', enabled));
+    },
+    setFilesLineNumbers: (enabled) => {
+      set(persistField('adl:files.lineNumbers', enabled));
+    },
+    setFilesWordWrap: (enabled) => {
+      set(persistField('adl:files.wordWrap', enabled));
     },
     toggleNavigator: (tool) =>
       set((state) => {
