@@ -4,8 +4,8 @@ import { THIRD_PARTY_NOTICES } from './thirdPartyNotices';
 /**
  * 人工维护的「随包素材 / 移植代码」声明数据。
  *
- * 生成物只覆盖锁文件依赖；这里的 5 条资产声明是手抄正文，必须锁住：
- * 正文被替换、URL 退化，或 React Symbols / Untitled UI / Devicons 的版权行被改写，
+ * 生成物只覆盖锁文件依赖；这里的手抄声明必须锁住：正文被替换、URL 退化，
+ * 或 React Symbols / Untitled UI / Devicons 的版权行被改写，
  * 都不会被其他用例发现（bklit-ui 与 Lucide 的版权行另有面板用例覆盖）。
  */
 describe('third-party notices', () => {
@@ -76,5 +76,22 @@ describe('third-party notices', () => {
     expect(models?.license).toBe('MPL-2.0');
     expect(models?.url).toContain('mozilla/translations');
     expect(models?.text).toContain('Mozilla Public License Version 2.0');
+  });
+
+  it('declares the vendored PTY crate and the bundled ConPTY host under MIT', () => {
+    // 两者都不在锁文件里：rust-pty 经 [patch.crates-io] 指向本地副本，
+    // conpty.dll / OpenConsole.exe 是二进制资产。删掉条目即丢失再分发声明。
+    const byName = new Map(THIRD_PARTY_NOTICES.map((notice) => [notice.name, notice]));
+
+    const pty = byName.get('rust-pty');
+    expect(pty?.license).toBe('MIT');
+    expect(pty?.url).toContain('rust-expect');
+    expect(pty?.copyright).toBe('Copyright (c) 2024 rust-expect contributors');
+
+    const conpty = byName.get('ConPTY (OpenConsole)');
+    expect(conpty?.license).toBe('MIT');
+    expect(conpty?.url).toContain('microsoft/terminal');
+    expect(conpty?.copyright).toBe('Copyright (c) Microsoft Corporation. All rights reserved.');
+    expect(conpty?.text).toContain('Permission is hereby granted');
   });
 });

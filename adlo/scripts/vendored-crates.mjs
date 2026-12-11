@@ -18,7 +18,7 @@
  */
 
 /** 仓库内 vendored crate 的目录（相对仓库根，正斜杠）。 */
-const VENDORED_CRATES = ["adlo/crates/fxtranslate"];
+const VENDORED_CRATES = ["adlo/crates/fxtranslate", "adlo/crates/rust-pty"];
 
 /**
  * vendored crate 对应的 Cargo 包名（供 `cargo clippy --exclude` 使用）。
@@ -31,6 +31,10 @@ const VENDORED_CRATES = ["adlo/crates/fxtranslate"];
  * 覆盖它们正确性的是本仓库自己写的测试（如 `crates/translate/tests/real_model.rs`）。
  */
 const VENDORED_PACKAGES = ["fxtranslate"];
+
+// `crates/rust-pty` 也是 vendored（见其 VENDORED.md），但它是 `[patch.crates-io]`
+// 的**非 workspace 成员**路径依赖：`cargo clippy --workspace --all-targets` 不会进入
+// 它，`--exclude rust-pty` 反而会因「不是 workspace 成员」报错，因此不登记在这里。
 
 /**
  * True for a path inside a vendored third-party crate.

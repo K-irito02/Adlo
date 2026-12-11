@@ -99,6 +99,9 @@ impl PtySystem for RustPtySystemImpl {
             "rust-pty: spawning PTY session"
         );
 
+        // 首次建会话前安装外挂 conpty.dll（失败时静默回退 in-box，见模块文档）。
+        crate::conpty_library::ensure_conpty_library();
+
         let config = PtyConfig {
             window_size: (cols, rows),
             working_directory: Some(cwd.into()),

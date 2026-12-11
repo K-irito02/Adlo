@@ -12,3 +12,4 @@
 | [terminal-shell-menu-hover-lessons-2026-09-13.md](./terminal-shell-menu-hover-lessons-2026-09-13.md) | 终端复合按钮悬停菜单（子菜单卸载、去抖污染） |
 | [terminal-xterm-tui-hardening-2026-12-01.md](./terminal-xterm-tui-hardening-2026-12-01.md) | xterm.js TUI 显示异常：根因是 resize 前未落地 rAF 合批输出（旧几何帧写进新网格 → 重影/错行，只有重启 TUI 恢复）；含证伪记录与观测键 |
 | [terminal-xterm-v6-scrollbar-copypaste-lessons-2026-09-13.md](./terminal-xterm-v6-scrollbar-copypaste-lessons-2026-09-13.md) | 终端 xterm v6 自绘滚动条与原生复制粘贴经验 |
+| [conpty-openconsole-passthrough-2026-12-11.md](./conpty-openconsole-passthrough-2026-12-11.md) | 第二类 TUI 残影：in-box conhost 重绘 vs OpenConsole 原始透传；随包 conpty.dll 接线、`dwFlags=0` 已是 passthrough、资源/dev 落点与端口坑 |

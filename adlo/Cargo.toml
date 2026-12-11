@@ -108,3 +108,5 @@ panic = "abort"
 
 [patch.crates-io]
 tauri-runtime-wry = { path = "crates/tauri-runtime-wry-patched" }
+# 外挂 conpty.dll（OpenConsole passthrough）加载入口，见 crates/rust-pty/VENDORED.md。
+rust-pty = { path = "crates/rust-pty" }

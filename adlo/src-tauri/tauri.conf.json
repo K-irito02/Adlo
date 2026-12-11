@@ -57,7 +57,11 @@
     "active": true,
     "targets": ["nsis"],
     "createUpdaterArtifacts": true,
-    "resources": ["resources/env-baseline.json"],
+    "resources": [
+      "resources/env-baseline.json",
+      "resources/conpty/x64/conpty.dll",
+      "resources/conpty/x64/OpenConsole.exe"
+    ],
     "externalBin": ["binaries/adl-server"],
     "windows": {
       "webviewInstallMode": {

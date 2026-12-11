@@ -17,6 +17,7 @@
 | 工具栏/菜单 | `features/terminal/TerminalPanel.tsx`（右侧）、`features/center/CenterTerminalView.tsx`（中心）、`TerminalShellSelector.tsx`、`useTerminalMenus.ts` | 布局模式、增加终端、Shell/工作区绑定、更多操作 |
 | 状态 | `stores/slices/terminalSlice.ts`、`terminalSliceTypes.ts` | 标签/窗口/会话身份与持久化字段 |
 | 后端 PTY | `crates/pty/src/*`、`crates/server/src/pty_ws.rs` | 壳层解析、ConPTY 会话、WS 输出通道 |
+| ConPTY 宿主 | `crates/rust-pty`（vendored 补丁）、`src-tauri/resources/conpty/<arch>/` | 外挂 OpenConsole 透传；加载失败回退 in-box（见下节） |
 | 测试 | `features/terminal/__tests__/`、`components/terminal/__tests__/` | 运行时、池、布局、工具栏、动作按钮 |
 
 ## 生命周期
@@ -36,6 +37,30 @@
 - **渲染器切换**：`terminalXtermPool` 在进入备用屏幕时加载 WebglAddon、回到 shell 时 dispose；`XtermTerminal` 订阅 `terminal.buffer.onBufferChange`，挂载时也按 `buffer.active.type` 同步一次（池条目在标签切换期间存活），切换后补一次 fit 收敛两种渲染器的字符宽度差异。
 - 最小化/面板隐藏/窗口失焦时跳过测量（`shouldFitTerminal`），恢复可见后由 ResizeObserver / `visibilitychange` / `focus` 重新收敛。
 - **写入与 resize 的顺序**：池内 PTY 输出按 rAF 合批，resize 前必须先 `terminalXtermPool.flushPendingWrites(sessionId)` 把旧几何帧落到旧网格；否则旧帧会写进新网格，产生 TUI 模型之外的残留单元格（重影/错行，只有重启 TUI 恢复）。与 `rekey` 前先 flush 同一条约束。
+
+## 输出链路（Windows ConPTY）
+
+PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选择：
+
+- **外挂 OpenConsole（首选）**：`adl-pty` 的 `ensure_conpty_library()` 在首次建会话前
+  从 `<exe_dir>/resources/conpty/<arch>/conpty.dll` 加载 Microsoft 的 `conpty.dll`
+  （`<arch>` = `x64`/`arm64`/`x86`，当前随包只有 `x64`），同目录必须有
+  `OpenConsole.exe`（`conpty.dll` 从自身目录启动它）。这一宿主把子进程的 VT 输出
+  **逐字节透传**，不做 conhost 差分重绘——TUI 的残影类问题在这一层消失。
+- **in-box conhost（回退）**：DLL 缺失/加载失败时 `warn` 并继续用 kernel32 的实现；
+  终端仍可用，但会重新出现「重绘 vs TUI 自绘」的残影。
+
+约束：
+
+- 创建/关闭/调整三个函数必须**同源**（外挂 `HPCON` 不能交给 in-box 释放或 resize）；
+  vendored `rust-pty` 在进程内只解析一次并在三处共用。
+- `dwFlags` 固定 0：该版 OpenConsole 默认即 passthrough；历史 `0x8`
+  （`PSEUDOCONSOLE_PASSTHROUGH_MODE`）已改名 `GLYPH_WIDTH_GRAPHEMES`，不要按老资料传。
+- 资源随 `bundle.resources` 分发（dev 构建由 tauri-build 复制到
+  `target/<profile>/resources/`）；资产来源与校验值见
+  `src-tauri/resources/conpty/VENDORED.md`，补丁见 `crates/rust-pty/VENDORED.md`，
+  源码锁见 `crates/pty/tests/conpty_passthrough.rs`。
+- 取证与坑：[conpty-openconsole-passthrough-2026-12-11.md](../../knowledge-base/interaction/terminal/conpty-openconsole-passthrough-2026-12-11.md)。
 
 ## 布局持久化
 

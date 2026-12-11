@@ -61,6 +61,7 @@ GitHub CI 面板 UI、菜单、对话框、i18n。
 | [terminal-xterm-v6-scrollbar-copypaste-lessons-2026-09-13.md](./terminal/terminal-xterm-v6-scrollbar-copypaste-lessons-2026-09-13.md) | xterm v6 自绘滚动条覆盖法 + 原生事件复制粘贴 + flex 拖拽裁剪 |
 | [terminal-history-live-parity-2026-09-15.md](./terminal/terminal-history-live-parity-2026-09-15.md) | 只读历史与实时终端一致性四处同口径（空格还原、Tango 调色板、出生几何、关闭落盘） |
 | [terminal-canvas-overlay-cover-2026-12-01.md](./terminal/terminal-canvas-overlay-cover-2026-12-01.md) | 整屏空白根因：WebGL 叠加渲染层被「统一画布底色」盖住（缓冲区取证 + CSS 守卫自证） |
+| [conpty-openconsole-passthrough-2026-12-11.md](./terminal/conpty-openconsole-passthrough-2026-12-11.md) | 第二类 TUI 残影：in-box conhost 重绘 vs 随包 OpenConsole 原始透传（含 `dwFlags=0` 已是 passthrough、资源落点与端口坑） |
 
 ### [search/](./search/)
 
