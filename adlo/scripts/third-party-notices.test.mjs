@@ -44,6 +44,7 @@ import {
   parseCargoLock,
   parseLicenseExpression,
   parsePnpmLock,
+  partialCargoFailure,
   partialNpmFailure,
   readCargoManifestFields,
   refusePartialMetadata,
@@ -248,6 +249,18 @@ describe("buildNoticeOutput", () => {
       missingText: 1,
     });
     assert.deepEqual(Object.keys(output.licenseTexts), ["spdx:MIT"]);
+  });
+});
+
+describe("partialCargoFailure", () => {
+  it("passes when every lock package has a local source", () => {
+    assert.equal(partialCargoFailure({ missingCount: 0 }), null);
+  });
+
+  it("names the missing count and the fetch command", () => {
+    const reason = partialCargoFailure({ missingCount: 5 });
+    assert.match(reason, /5 cargo package\(s\) have no local source/);
+    assert.match(reason, /cargo fetch --locked/);
   });
 });
 

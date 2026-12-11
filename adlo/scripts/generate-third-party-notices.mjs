@@ -44,6 +44,7 @@ import {
   parseCargoLock,
   parseLicenseExpression,
   parsePnpmLock,
+  partialCargoFailure,
   partialNpmFailure,
   readCargoManifestFields,
   refusePartialMetadata,
@@ -902,13 +903,12 @@ async function main() {
   log(`lockfiles: cargo=${cargoLock.length} external, npm=${npmLock.length} snapshots`);
 
   const metadata = readCargoMetadata();
-  if (CHECK && metadata.size === 0) {
-    process.stderr.write(
-      "[notices] hint: cargo metadata is unavailable offline (it needs every target in Cargo.lock); " +
-        "run `cargo fetch --locked` in adlo/ first\n",
-    );
-  }
   const registryRoots = cargoRegistryRoots();
+  const missingCargo = cargoLock.filter((pkg) => !findCargoDir(pkg, metadata, registryRoots));
+  const cargoPartial = partialCargoFailure({ missingCount: missingCargo.length });
+  if (refusePartialMetadata(cargoPartial, ALLOW_PARTIAL)) {
+    warn(`${cargoPartial}; continuing because --allow-partial`);
+  }
   const storeMap = new Map([...scanPnpmStores(), ...scanHoistedNodeModules()]);
   log(`local metadata: cargo=${metadata.size}, npm store=${storeMap.size}`);
 

@@ -337,6 +337,20 @@ export function partialNpmFailure({ offline, missingCount, fetchedCount }) {
   return null;
 }
 
+/**
+ * cargo 侧的完整性判定：`Cargo.lock` 的每个包都必须能在本地 registry 找到源码。
+ *
+ * `cargo metadata --offline` 只解析当前 target 的依赖时会漏掉其它平台的包，
+ * 生成器随后读到空 license —— 2026-12-11 的声明缺 5 个包就是这么来的。
+ * 缺失时必须显式报错（或 `--allow-partial` 放行），不能静默写出不完整清单。
+ */
+export function partialCargoFailure({ missingCount }) {
+  if (missingCount === 0) {
+    return null;
+  }
+  return `${missingCount} cargo package(s) have no local source; run \`cargo fetch --locked\` in adlo/`;
+}
+
 /** SPDX 语料刷新合并：新抓取覆盖同 id，未抓到的旧条目保留，避免文件悄悄缩小。 */
 export function mergeLicenseCorpus(existing, fetched) {
   return { ...existing, ...fetched };
