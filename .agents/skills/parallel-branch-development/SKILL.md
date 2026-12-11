@@ -412,7 +412,7 @@ stale `active`（>24h 未更新）用 `pnpm --dir adlo run worktree:sessions -- 
 | R2  | 本地 `main` 已推送到远程        | `git rev-list --left-right --count origin/main...main` 为 `0 0`                              |
 | R3  | 当前工作树分支已推送到远程      | `git rev-list --left-right --count origin/<branch>...<branch>` 为 `0 0`                      |
 
-推送由用户执行或明确批准，agent 永不自动 push。双远程一次推送用 `pnpm --dir adlo run push:both -- <分支…>`（门禁只跑一遍并校验两端 SHA）。R1–R3 全部满足即判为收尾，执行：
+推送由用户执行或明确批准。双远程用 `push:both`（见 §5.2）。R1–R3 满足即收尾：
 
 ```powershell
 $WT = "$WT_ROOT/<name>"                  # 换成自己的工作树

@@ -59,10 +59,10 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    ```powershell
    git add adlo/src-tauri/tauri.conf.json adlo/package.json adlo/frontend/package.json
    git commit -m "chore(release): v0.1.1"
-   git push origin main
+   pnpm --dir adlo run push:both -- main
    ```
-   **Gitee 必须在 publish 之前有同一 commit**（`git push https://gitee.com/K_irito/Adlo.git main` 或网页同步）；
-   顺序反了会用 GitHub 内容覆盖刚写入的 `release/latest.json`。本机 `main` 通常落后 Gitee 那个清单提交，
+   `push:both` 一次推两端、门禁只跑一遍并校验两端 SHA；门禁输出过长时落盘再读 tail。
+   **Gitee 必须在 publish 之前有同一 commit**；本机 `main` 通常落后 Gitee 那个清单提交，
    推分支前先 `git fetch gitee && git merge gitee/main`。
 
    再**建 tag 并推两端**（publish 硬校验三处 tag 都存在且指向 HEAD）：
@@ -71,7 +71,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    git push origin v0.1.1
    git push gitee v0.1.1
    ```
-   两行推送分开执行：同一命令连跑两次 `git push` 时第二次的 pre-push 偶发失败。
+   tag 推送只触发 tag-only，不跑代码门禁；仍逐条推，避免连跑两次 push 的偶发失败。
 7. **构建 + 签名**（长命令，输出落盘）：
    ```powershell
    pnpm --dir adlo run release:build:log
@@ -127,7 +127,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 | --- | --- |
 | 推 Gitee 分支 non-fast-forward | 落后 Gitee 的清单提交：`git fetch gitee && git merge gitee/main` 后再推 |
 | 构建或门禁报 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` | 宿主拦批量删除；`release:build` 已先把 `frontend/dist` 改名移出，别处用 rename 代替 delete（[agent-products.md](../../../docs/agents/agent-products.md)） |
-| tag 推送时报 `pre-push FAILED at step: check:repo` | 连跑两次 push 偶发；分开逐条推 |
+| `gh` 登录超时 / 未登录 | `gh` 不读 git 的 `http.proxy`：设 `HTTPS_PROXY` / `HTTP_PROXY` 后 `gh auth login`；`release:preflight` 已检查登录与 `GITEE_TOKEN` |
 | gh 查不到关闭 issue / 合并 PR | 先 `gh auth status`；确认 `closed:>=` / `merged:>=` 用的是 tag 日期往前一天；仍为空就只用 `git log` 归纳，并在草稿注明来源缺口 |
 | 仓库还没有 tag（首版） | 日期取首个提交，草稿注明「首个版本」；不要编造「相比上版」的措辞 |
 | tag 已存在但 Release 不存在 | `gh` 会复用旧 tag；先删 tag 再发 |

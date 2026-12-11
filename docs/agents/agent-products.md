@@ -37,6 +37,12 @@
 - 门禁被拦时**按段续跑**：`node scripts/check-all.mjs --from <step>`，不要整条重跑。
 - 目录里出现 0 字节 `_tmp_<pid>_<uuid>` 是宿主的命令标记文件（`adlo/.gitignore` 已忽略），不是项目产物，成批清理同样会撞配额。
 
+## 单行生成物
+
+`thirdPartyNotices.generated.ts` 这类生成物是单行 JSON：`git diff` / `git show` 会输出 MB 级内容。
+查差异用 `pnpm --dir adlo run notices:inspect -- --stats`（或 `-- --package <name>`），或写小型比较脚本；
+只确认锁文件漂移时直接跑 `notices:check`。
+
 ## 编码陷阱（与产品无关）
 
 - `Get-Content` / `cat` 在 GBK 控制台会把 UTF-8 中文打成乱码，不要用它们读文本；一律用 `read` 工具。
