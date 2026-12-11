@@ -153,6 +153,53 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     internals.pool.delete(sessionId);
   });
 
+  it('setFontSize 按新度量的网格收敛并上报 PTY（字号改网格必须通知）', () => {
+    const sessionId = 'pool-test-font-size';
+    const terminal = {
+      options: { fontSize: 13 },
+      cols: 80,
+      rows: 24,
+      write: (_data: string, callback?: () => void) => {
+        callback?.();
+      },
+      resize(this: { cols: number; rows: number }, cols: number, rows: number) {
+        this.cols = cols;
+        this.rows = rows;
+      },
+      refresh: vi.fn(),
+      buffer: { active: { type: 'normal' } },
+      element: document.createElement('div'),
+    };
+    const hostEl = document.createElement('div');
+    Object.defineProperty(hostEl, 'clientWidth', { configurable: true, value: 400 });
+    Object.defineProperty(hostEl, 'clientHeight', { configurable: true, value: 200 });
+    const entry = {
+      terminal,
+      fitAddon: { proposeDimensions: () => ({ cols: 100, rows: 30 }) },
+      hostEl,
+      sessionId,
+      onGridApplied: vi.fn(),
+    };
+    const internals = terminalXtermPool as unknown as {
+      pool: Map<string, typeof entry>;
+      pendingGrid: Map<string, { cols: number; rows: number }>;
+      gridScheduled: Set<string>;
+    };
+    internals.pool.set(sessionId, entry);
+
+    terminalXtermPool.setFontSize(18);
+
+    expect(terminal.options.fontSize).toBe(18);
+    // 删掉 setFontSize 里的 requestFit 时：网格不变、PTY 也收不到新尺寸（本用例变红）。
+    expect(terminal.cols).toBe(100);
+    expect(terminal.rows).toBe(30);
+    expect(entry.onGridApplied).toHaveBeenCalledWith(100, 30);
+
+    internals.pool.delete(sessionId);
+    internals.pendingGrid.delete(sessionId);
+    internals.gridScheduled.delete(sessionId);
+  });
+
   it('acquire 把池条目建立前的缓冲补写到新实例（公共路径）', () => {
     const sessionId = 'pool-test-acquire';
     xtermMock.writes.length = 0;

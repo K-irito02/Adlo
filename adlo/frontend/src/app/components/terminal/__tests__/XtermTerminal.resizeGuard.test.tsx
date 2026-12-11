@@ -36,6 +36,32 @@ describe('XtermTerminal resize guard', () => {
   let bufferType: 'normal' | 'alternate' = 'normal';
   const bufferListeners: ((next: { type: 'normal' | 'alternate' }) => void)[] = [];
   let webglAddon: { dispose: () => void } | undefined;
+  const terminal = {
+    onData: vi.fn(() => ({ dispose: vi.fn() })),
+    attachCustomKeyEventHandler: vi.fn(),
+    focus: vi.fn(),
+    rows: 6,
+    cols: 23,
+    // xterm 真实实现：write 异步解析、回调在解析完成后触发（这里同步模拟）。
+    write: vi.fn((_data: string, callback?: () => void) => {
+      callback?.();
+    }),
+    resize: vi.fn((cols: number, rows: number) => {
+      terminal.cols = cols;
+      terminal.rows = rows;
+    }),
+    refresh: vi.fn(),
+    element: terminalElement,
+    buffer: {
+      get active() {
+        return { type: bufferType };
+      },
+      onBufferChange: (callback: (next: { type: 'normal' | 'alternate' }) => void) => {
+        bufferListeners.push(callback);
+        return { dispose: vi.fn() };
+      },
+    },
+  };
   const entry = {
     sessionId: 'pty-test',
     hostEl,
@@ -45,26 +71,14 @@ describe('XtermTerminal resize guard', () => {
     set webglAddon(next: { dispose: () => void } | undefined) {
       webglAddon = next;
     },
-    terminal: {
-      onData: vi.fn(() => ({ dispose: vi.fn() })),
-      attachCustomKeyEventHandler: vi.fn(),
-      focus: vi.fn(),
-      rows: 6,
-      cols: 23,
-      resize: vi.fn(),
-      refresh: vi.fn(),
-      element: terminalElement,
-      buffer: {
-        get active() {
-          return { type: bufferType };
-        },
-        onBufferChange: (callback: (next: { type: 'normal' | 'alternate' }) => void) => {
-          bufferListeners.push(callback);
-          return { dispose: vi.fn() };
-        },
-      },
-    },
+    terminal,
     fitAddon: { proposeDimensions },
+    onGridApplied: undefined as ((cols: number, rows: number) => void) | undefined,
+  };
+  const poolInternals = terminalXtermPool as unknown as {
+    pool: Map<string, unknown>;
+    pendingGrid: Map<string, unknown>;
+    gridScheduled: Set<string>;
   };
 
   beforeEach(() => {
@@ -74,8 +88,15 @@ describe('XtermTerminal resize guard', () => {
     bufferListeners.length = 0;
     webglAddon = undefined;
     terminalElement.style.visibility = '';
-    entry.terminal.resize.mockClear();
-    entry.terminal.refresh.mockClear();
+    terminal.cols = 23;
+    terminal.rows = 6;
+    terminal.write.mockClear();
+    terminal.resize.mockClear();
+    terminal.refresh.mockClear();
+    entry.onGridApplied = undefined;
+    poolInternals.pool.set('pty-test', entry);
+    poolInternals.pendingGrid.clear();
+    poolInternals.gridScheduled.clear();
     vi.stubGlobal('ResizeObserver', CapturingResizeObserver);
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
       rafQueue.push(callback);
@@ -93,6 +114,9 @@ describe('XtermTerminal resize guard', () => {
 
   afterEach(() => {
     cleanup();
+    poolInternals.pool.delete('pty-test');
+    poolInternals.pendingGrid.clear();
+    poolInternals.gridScheduled.clear();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -124,6 +148,38 @@ describe('XtermTerminal resize guard', () => {
     // 顺序：先落地旧几何输出，再改网格。
     expect(flush.mock.invocationCallOrder[0]).toBeLessThan(
       entry.terminal.resize.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('defers the grid resize until xterm has parsed the pending output (async parser)', () => {
+    // 真实 xterm 的 write() 是异步解析（WriteBuffer 分片）；resize 若插在解析中途，
+    // 旧几何的字节会落进新网格，留下应用模型之外的残留单元格。删掉池里的排队
+    // （直接同步 resize）时，本用例必须变红。
+    const callbacks: (() => void)[] = [];
+    terminal.write.mockImplementation((_data: string, callback?: () => void) => {
+      if (callback) {
+        callbacks.push(callback);
+      }
+    });
+    proposeDimensions.mockReturnValue({ cols: 30, rows: 10 });
+    const onResize = vi.fn();
+    renderTerminal(onResize);
+    const observer = CapturingResizeObserver.instances.at(-1);
+    act(() => {
+      observer?.trigger();
+      flushFrame();
+    });
+    expect(entry.terminal.resize).not.toHaveBeenCalled();
+    expect(onResize).not.toHaveBeenCalled();
+
+    act(() => {
+      callbacks.splice(0).forEach((callback) => callback());
+    });
+    expect(entry.terminal.resize).toHaveBeenCalledWith(30, 10);
+    // 上报必须晚于网格生效（先上报会让应用在旧网格上重绘）。
+    expect(onResize).toHaveBeenCalledWith(30, 10);
+    expect(entry.terminal.resize.mock.invocationCallOrder[0]).toBeLessThan(
+      onResize.mock.invocationCallOrder[0],
     );
   });
 

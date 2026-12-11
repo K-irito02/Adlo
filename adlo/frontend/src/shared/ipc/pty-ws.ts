@@ -400,6 +400,12 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
   function resize(sessionId: string, cols: number, rows: number): Promise<IpcResult<boolean>> {
     ensureConnected();
     sendFrame({ kind: 'resize', sessionId, cols, rows });
+    // 同步本地元信息：`list()` 报的是本客户端缓存（协议无 list 应答），
+    // 不更新的话读数会停在出生尺寸（排查 PTY 与网格是否同源时会被误导）。
+    const cached = knownSessions.get(sessionId);
+    if (cached) {
+      knownSessions.set(sessionId, { ...cached, cols, rows });
+    }
     return Promise.resolve({ ok: true, data: true });
   }
 

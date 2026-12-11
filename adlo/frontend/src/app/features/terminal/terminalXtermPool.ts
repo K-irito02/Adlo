@@ -21,6 +21,15 @@ export function readTerminalFontSize(): number {
   return clampTerminalFontSize(useAppStore.getState().terminalFontSize);
 }
 
+/** 读取缓冲区类型（实例可能已被释放：异常时按 unknown 处理，仅用于日志）。 */
+function bufferTypeOf(terminal: Terminal): string {
+  try {
+    return terminal.buffer.active.type;
+  } catch {
+    return 'unknown';
+  }
+}
+
 /** 实时终端回滚缓冲行数。 */
 const TERMINAL_SCROLLBACK_LINES = 5000;
 
@@ -31,12 +40,24 @@ export interface PooledXterm {
   sessionId: string;
   /** TUI（备用屏幕）期间启用的 WebGL 渲染器；shell 不加载。 */
   webglAddon?: WebglAddon;
+  /**
+   * 网格尺寸真的变化后的回调（由挂载侧注册，用于把尺寸上报 PTY）。
+   *
+   * 放在池里而不是只让 `TerminalResizeController` 上报：字号调整、重挂补 fit、
+   * 出生尺寸套用也从这里改网格，因此上报由池统一回调（谁改了网格谁负责通知），
+   * 避免 PTY 与 xterm 网格分叉。
+   */
+  onGridApplied?: (cols: number, rows: number) => void;
 }
 
 export class TerminalXtermPool {
   private pool = new Map<string, PooledXterm>();
   private writeBuffers = new Map<string, string[]>();
   private writeFlushScheduled = new Set<string>();
+  /** 待提交的网格尺寸（同一会话只保留最后一帧目标）。 */
+  private pendingGrid = new Map<string, { cols: number; rows: number }>();
+  /** 已排队「解析队列排空后提交网格」的会话。 */
+  private gridScheduled = new Set<string>();
   /**
    * 会话出生尺寸（PTY 创建时刻的实测列/行）：acquire 建实例时同步套用，
    * 保证池几何与 PTY 几何从出生就一致。shell 按 PTY 尺寸排版输出，
@@ -74,12 +95,8 @@ export class TerminalXtermPool {
     const existing = this.get(sessionId);
     if (existing) {
       // 实例已存在：kill→重新激活的 rekey 复用路径会先改名再调用本方法，
-      // 必须就地 resize；acquire 命中分支不消费「待消费出生尺寸表」。
-      try {
-        existing.terminal.resize(cols, rows);
-      } catch {
-        // 尺寸非法：留给既有 fit 链路纠正
-      }
+      // 必须就地套用；走 applyGrid 才能保证「先落地待写输出、再改网格」的顺序。
+      this.applyGrid(sessionId, cols, rows);
       return;
     }
     this.birthDims.set(sessionId, { cols, rows });
@@ -220,6 +237,121 @@ export class TerminalXtermPool {
     return this.flushWriteBufferSync(sessionId);
   }
 
+  /**
+   * 网格尺寸变更的提交入口：本文件里改列/行走这里（resize 排在 xterm 解析队列之后）。
+   *
+   * xterm 的 `write()` 是异步解析（WriteBuffer 按 12ms 预算分片，回调在解析完成后触发），
+   * 而 `resize()` 是同步的：直接 `resize()` 会插进「上一帧已收但还没解析完」之间，
+   * 把旧几何的字节写进新网格，落在应用自己模型之外的单元格上（重影 / 错行 / 右侧残片，
+   * 只有整屏清空才能恢复）。
+   *
+   * 因此这里把两个动作串成一条队列：先落地池内 rAF 合批输出，再用一次空写入把
+   * 「提交网格」排到 xterm 解析队列末尾；回调触发时前面的字节已经解析完。
+   * 网格真的变化后调用 `onGridApplied`（挂载侧据此上报 PTY——上报必须在改网格之后，
+   * 否则应用会在旧网格上重绘）。
+   */
+  applyGrid(sessionId: string, cols: number, rows: number): void {
+    if (cols <= 0 || rows <= 0) {
+      return;
+    }
+    if (!this.get(sessionId)) {
+      return;
+    }
+    // 同一会话只保留最后一帧目标尺寸：拖动期间的中间尺寸不需要逐个提交。
+    this.pendingGrid.set(sessionId, { cols, rows });
+    if (this.gridScheduled.has(sessionId)) {
+      return;
+    }
+    this.gridScheduled.add(sessionId);
+    // 先落地自己的合批，避免它们排到空写入之后才解析。
+    this.flushPendingWrites(sessionId);
+    const entry = this.get(sessionId);
+    if (!entry) {
+      this.pendingGrid.delete(sessionId);
+      this.gridScheduled.delete(sessionId);
+      return;
+    }
+    try {
+      entry.terminal.write('', () => this.commitGrid(sessionId));
+    } catch (error) {
+      termDebug('grid.schedule-error', {
+        sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      this.commitGrid(sessionId);
+    }
+  }
+
+  private commitGrid(sessionId: string): void {
+    this.gridScheduled.delete(sessionId);
+    const dims = this.pendingGrid.get(sessionId);
+    this.pendingGrid.delete(sessionId);
+    const entry = this.get(sessionId);
+    if (!entry || !dims) {
+      return;
+    }
+    // 解析回调到达前可能又到了旧几何帧：再落地一次，把「改网格」夹在两段落地之间。
+    this.flushPendingWrites(sessionId);
+    const { cols, rows } = dims;
+    if (entry.terminal.cols !== cols || entry.terminal.rows !== rows) {
+      // WebGL 渲染器 resize 时画布尺寸与纹理会短暂不同步，合成器把旧帧拉伸到新尺寸，
+      // 表现为「TUI 瞬间假变大再消失」；先隐藏画布，下一帧渲染完成再显示。
+      const element = entry.terminal.element;
+      const hideForWebgl = Boolean(entry.webglAddon && element);
+      if (hideForWebgl && element) {
+        element.style.visibility = 'hidden';
+      }
+      try {
+        entry.terminal.resize(cols, rows);
+      } catch (error) {
+        termDebug('grid.resize-error', {
+          sessionId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      if (hideForWebgl && element) {
+        requestAnimationFrame(() => {
+          element.style.visibility = '';
+        });
+      }
+      termDebug('grid.applied', {
+        sessionId,
+        cols,
+        rows,
+        tui: bufferTypeOf(entry.terminal) === 'alternate',
+        webgl: Boolean(entry.webglAddon),
+      });
+      try {
+        entry.terminal.refresh(0, Math.max(0, entry.terminal.rows - 1));
+      } catch {
+        // refresh 失败不阻塞尺寸传播（实例可能已在回调前被释放）
+      }
+    }
+    entry.onGridApplied?.(entry.terminal.cols, entry.terminal.rows);
+  }
+
+  /**
+   * 按容器当前尺寸测量并收敛网格（字号变化 / 重挂 / 激活时用）。
+   * 测量用当前渲染器与字号的真实字符度量，提交走 `applyGrid` 的排队路径。
+   */
+  requestFit(sessionId: string): void {
+    const entry = this.get(sessionId);
+    if (!entry) {
+      return;
+    }
+    try {
+      const dims = entry.fitAddon.proposeDimensions();
+      if (dims && dims.cols > 0 && dims.rows > 0) {
+        this.applyGrid(sessionId, dims.cols, dims.rows);
+      }
+    } catch (error) {
+      termDebug('grid.fit-error', {
+        sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   /** 向会话写入输出；池条目尚未建立时先缓冲，acquire 时补写。 */
   write(sessionId: string, data: string): void {
     const existing = this.get(sessionId);
@@ -263,11 +395,17 @@ export class TerminalXtermPool {
       this.dropPending(fromSessionId);
       this.writeBuffers.delete(fromSessionId);
       this.writeFlushScheduled.delete(fromSessionId);
+      this.pendingGrid.delete(fromSessionId);
+      this.gridScheduled.delete(fromSessionId);
       return false;
     }
     this.flushWriteBufferSync(fromSessionId);
+    this.pendingGrid.delete(fromSessionId);
+    this.gridScheduled.delete(fromSessionId);
     this.pool.delete(fromSessionId);
     entry.sessionId = toSessionId;
+    // 旧会话的视图（及其尺寸上报回调）已卸载：清掉，等新视图重新注册。
+    entry.onGridApplied = undefined;
     this.pool.set(toSessionId, entry);
     try {
       entry.terminal.write('\x1bc');
@@ -375,21 +513,14 @@ export class TerminalXtermPool {
       if (existing.hostEl.parentElement !== container) {
         container.appendChild(existing.hostEl);
         if (shouldFitTerminal(existing.hostEl)) {
-          try {
-            existing.fitAddon.fit();
-            existing.terminal.refresh(0, Math.max(0, existing.terminal.rows - 1));
-            const dims = existing.fitAddon.proposeDimensions();
-            termDebug('reattach.fit', {
-              sessionId,
-              cols: dims?.cols,
-              rows: dims?.rows,
-            });
-          } catch (error) {
-            termDebug('reattach.fit-error', {
-              sessionId,
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
+          // 重挂时容器几何可能变了：按当前字/渲染器度量收敛网格，并上报 PTY。
+          this.requestFit(sessionId);
+          const dims = existing.fitAddon.proposeDimensions();
+          termDebug('reattach.fit', {
+            sessionId,
+            cols: dims?.cols,
+            rows: dims?.rows,
+          });
         } else {
           termDebug('reattach.skip-fit', {
             sessionId,
@@ -465,18 +596,15 @@ export class TerminalXtermPool {
       if (!shouldFitTerminal(hostEl)) {
         return;
       }
-      try {
-        fitAddon.fit();
-        terminal.refresh(0, Math.max(0, terminal.rows - 1));
-        const dims = fitAddon.proposeDimensions();
-        termDebug('acquire.initial-fit', {
-          sessionId,
-          cols: dims?.cols,
-          rows: dims?.rows,
-        });
-      } catch {
-        // Container may have been disposed
-      }
+      // 出生尺寸与容器实测可能差 1 列/行（离屏测量终端的宿主不含内缩）：
+      // 这里按实际容器收敛并上报 PTY，避免 PTY 与网格长期差一列（右侧整条不刷新）。
+      this.requestFit(sessionId);
+      const dims = fitAddon.proposeDimensions();
+      termDebug('acquire.initial-fit', {
+        sessionId,
+        cols: dims?.cols,
+        rows: dims?.rows,
+      });
     });
 
     return entry;
@@ -486,11 +614,14 @@ export class TerminalXtermPool {
     this.dropPending(sessionId);
     this.writeBuffers.delete(sessionId);
     this.writeFlushScheduled.delete(sessionId);
+    this.pendingGrid.delete(sessionId);
+    this.gridScheduled.delete(sessionId);
     const entry = this.get(sessionId);
     if (!entry) {
       this.birthDims.delete(sessionId);
       return;
     }
+    entry.onGridApplied = undefined;
 
     try {
       entry.webglAddon?.dispose();
@@ -512,7 +643,8 @@ export class TerminalXtermPool {
   }
 
   /**
-   * 全量套用新字号（菜单增大/减小字号）：逐实例设值；可见且已布局时立即 fit，
+   * 全量套用新字号（菜单增大/减小字号）：逐实例设值；可见且已布局时按新字/渲染器
+   * 度量重新收敛网格并上报 PTY（字号改了但不上报会让 PTY 与网格长期差若干列），
    * 否则交由挂载侧 ResizeObserver / 回焦补 fit 收敛。
    * 入口即钳制取整，与读侧 `readTerminalFontSize` 同口径（非法回退默认）。
    */
@@ -520,16 +652,12 @@ export class TerminalXtermPool {
     const effective = clampTerminalFontSize(size);
     for (const entry of this.pool.values()) {
       // 赋值在 try 之外：options 写入失败是真缺陷，应直接抛出而不是吞掉；
-      // 只有 fit() 本身失败（实例已释放 / 尺寸不可测）才静默。
+      // 只有测量失败（实例已释放 / 尺寸不可测）才静默。
       if (entry.terminal.options) {
         entry.terminal.options.fontSize = effective;
       }
       if (shouldFitTerminal(entry.hostEl)) {
-        try {
-          entry.fitAddon.fit();
-        } catch {
-          // 实例已释放：挂载侧会在可见时重新 fit
-        }
+        this.requestFit(entry.sessionId);
       }
     }
     if (this.measureEntry) {

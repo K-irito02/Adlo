@@ -220,4 +220,22 @@ describe('pty-ws concurrent creates (FIFO)', () => {
     const list = await cl.pty.list();
     expect(list).toEqual({ ok: true, data: [] });
   });
+
+  it('resize 同步 list() 的尺寸读数（缓存不能停在出生尺寸）', async () => {
+    makeClient();
+    const sock = socket as unknown as FakeSocket;
+    const cl = client as unknown as PtyWsClient;
+
+    const created = cl.pty.create({ cols: 80, rows: 24 });
+    sock.serverPush({ kind: 'created', sessionId: 's1' });
+    await created;
+
+    const before = await cl.pty.list();
+    expect(before).toMatchObject({ ok: true, data: [{ cols: 80, rows: 24 }] });
+
+    // 删掉 resize 里的 knownSessions 更新时：本断言变红（读到的是出生尺寸）。
+    await cl.pty.resize('s1', 120, 40);
+    const after = await cl.pty.list();
+    expect(after).toMatchObject({ ok: true, data: [{ cols: 120, rows: 40 }] });
+  });
 });
