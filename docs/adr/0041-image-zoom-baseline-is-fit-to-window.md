@@ -1,6 +1,6 @@
 # 0041 图片与视频缩放的 100% 定为适应窗口，而非原图像素
 
-- Status: Accepted
+- Status: 部分被 [ADR 0050](./0050-clipboard-viewer-actual-pixel-baseline.md) 取代——剪贴板放大查看改按实际像素；中心媒体预览仍适用本 ADR
 - Date: 2026-11-29
 - Domain: 剪贴板 / 文件预览
 

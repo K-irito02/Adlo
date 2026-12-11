@@ -16,6 +16,7 @@
 | [welcome-statusbar-path-layout-fix-2026-08-07.md](./welcome-statusbar-path-layout-fix-2026-08-07.md) | 最近工作区名称/路径布局修复（justify-self/overflow、minmax 比例、原生 title） |
 | [clipboard-history-panel-rework-2026-09-17.md](./clipboard-history-panel-rework-2026-09-17.md) | 剪贴板历史面板重构（复制/粘贴/清空交互与状态） |
 | [clipboard-capture-transient-read-2026-12-10.md](./clipboard-capture-transient-read-2026-12-10.md) | 剪贴板捕获偶发丢条目：`WM_CLIPBOARDUPDATE` 瞬间 `GetClipboardData` 报 1418「线程没有打开的剪贴板」被 `.is_ok()` 折叠成空值后静默丢弃；延迟重读 + 序号只跳广播 + 注入式接缝与 `clip.exe` E2E |
+| [image-zoom-actual-pixel-and-raster-blur-2026-12-11.md](./image-zoom-actual-pixel-and-raster-blur-2026-12-11.md) | 放大查看发糊：`will-change: transform` 合成层按布局尺寸栅格化后拉伸（headful 实测锐度 4.07 vs 6.10；headless 测不出）+ fit 基准看不到实际像素；改为布局尺寸缩放与 100% = 实际像素，含触屏/`:disabled` 级联取证 |
 | [sysmon-scroll-restore-persistence-lessons-2026-09-17.md](./sysmon-scroll-restore-persistence-lessons-2026-09-17.md) | 左栏系统监控滚动恢复与持久化（回调 ref、落盘门控、去抖读实时节点） |
 | [settings-debounce-race-fake-timers-false-pass-2026-09-23.md](./settings-debounce-race-fake-timers-false-pass-2026-09-23.md) | 设置页去抖竞态（ref 镜像早退约束）+ fake-timers 假绿陷阱（外部 setState 须包同步 act） |
 | [settings-group-reset-debounce-race-2026-09-26.md](./settings-group-reset-debounce-race-2026-09-26.md) | 组级恢复与防抖草稿竞态双重防护（提交前 base 校验 + 外部变化 effect）+ 写穿 mock 复现法 |

@@ -32,7 +32,8 @@
 ## 剪贴板与保留策略
 
 - [0034 剪贴板历史保留 500 条，启动与入库时淘汰最旧条目](./0034-clipboard-history-retention-cap.md) — 上限与读取窗口同源；文件随条目删除；裁剪失败不回滚新条目
-- [0041 图片与视频缩放的 100% 定为适应窗口](./0041-image-zoom-baseline-is-fit-to-window.md) — 非原图像素；放大查看与中心媒体预览同口径，锚定/钳制共用 `zoomPanMath`
+- [0041 图片与视频缩放的 100% 定为适应窗口](./0041-image-zoom-baseline-is-fit-to-window.md) — **部分已被 0050 取代**（放大查看改按实际像素；中心媒体预览仍适用）；锚定/钳制共用 `zoomPanMath`
+- [0050 剪贴板放大查看的 100% 定为图片实际像素](./0050-clipboard-viewer-actual-pixel-baseline.md) — 按原生像素 × 缩放排版；适应窗口 = fit；超大图下限放宽到 fit
 
 ## 浏览器与预览
 
