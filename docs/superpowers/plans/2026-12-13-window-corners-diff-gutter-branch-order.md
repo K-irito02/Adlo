@@ -886,3 +886,18 @@ Expected: 通过（规则哈希一致、索引登记有效）
 git add .agents/rules/workspace-scoped-state.md .opencode/rules/workspace-scoped-state.md .trae/rules/workspace-scoped-state.md RULES.md docs/development/project-engineering-constraints.md
 git commit -m "docs(core): require cleanup for workspace-scoped state"
 ```
+
+---
+
+## 执行记录（2026-12-13）
+
+- Task 1–7、9 按计划完成；Task 8 演示与最终验证由用户在 slot-2 桌面实例验收通过。
+- 与计划的偏差：
+  - 未变更行折叠最终用 `Decoration.replace({ block: true, widget })` 的虚线分隔条（`cmCollapsedLines.ts`），不是计划草稿里的 `foldEffect`；原因是自动折叠不能复用行号区手动折叠的 `…` 占位，且需要与普通变更文件同文案。
+  - `HeavyLineChanges` 额外产出 `unchangedRuns`，由 `computeCollapsedUnchangedRangePairs` 生成 `{ base, current }` 成对区间；两侧展开必须成对，不能按数组下标配对（纯插入会让两侧段数不同）。
+- Task 8 追加提交：
+  - `673b64d8f` 重型 plain 双栏接 `createScrollSync`，折叠改虚线 widget
+  - `3fda2fd39` 折叠文案复用 `cmFoldNoChanges`
+  - `4f2eb6221` 折叠条悬停同时提亮文案与两侧虚线
+  - `bc8e89692` 按未变更段成对折叠，修纯插入时两侧错位
+- 证据：`test-artifacts/heavy-diff-demo/`（顶部红绿行号、折叠态、悬停高亮）。

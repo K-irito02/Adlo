@@ -73,6 +73,14 @@
 - `cm-overrides.css` 新增两条：`.adl-cm-line-number--removed { color: var(--danger) }`、`.adl-cm-line-number--added { color: var(--success) }`；仅行号数字变色。
 - 不改变 plain 双栏结构、`language="plaintext"`、只读、行号/换行开关。
 
+#### 事项 2 追加（用户验收后确定）：未变更行自动折叠与双栏同步
+
+- **自动折叠**：由行匹配结果产出成对未变更段（`unchangedRuns`），`computeCollapsedUnchangedRangePairs` 在每段两端各留 3 行上下文，隐藏长度 ≥ 8 行的区间才折叠；某侧不足阈值则该侧保持可见。
+- **折叠条形态与普通变更文件一致**：可点击虚线 +「N 行无变化」（复用 `cmFoldNoChanges`），悬停时文案与两侧虚线同时提亮；不再使用 `…` 作为自动折叠占位（行号区手动折叠仍保留 CodeMirror 自身占位，与普通文件相同）。
+- **双栏同步**：折叠区间以「同一段未变更行在两侧成对」存储，点击任一侧的折叠条同时展开另一侧对应段；纯插入 / 纯删除不会让两侧序号错位。
+- **滚动同步**：重型 plain 双栏挂载既有的 `scrollSync` 控制器（此前只有普通并排差异接线），按两侧 `scrollHeight` 比例同步，首尾对齐。
+- **原生提示**：折叠条 `title` 直接使用折叠文案，行号区折叠箭头沿用 `cmFoldGutter` 的原生 `title`，不使用项目自定义 tooltip。
+
 ### 事项 3（已选：按工作区持久化，颜色与顺序都进 SQLite）：分支标签状态
 
 - **不再使用浏览器 `localStorage`**（颜色和顺序一并迁走）。
@@ -105,13 +113,14 @@
 
 ## 5. 验证
 
-- 单测：`heavyLineDiff`（相同 / 插入 / 删除 / 修改 / 空侧 / 病态反转返回 null / 预算与行数上限）；`branchLabelState`（工作区隔离、合并、颜色 slot 校验、空/脏数据）；`corner_preference_for`。
+- 单测：`heavyLineDiff`（相同 / 插入 / 删除 / 修改 / 空侧 / 病态反转返回 null / 预算与行数上限 / 折叠区间成对产出）；`branchLabelState`（工作区隔离、合并、颜色 slot 校验、空/脏数据）；`corner_preference_for`；`cmCollapsedLines`（虚线 widget 点击回调、Compartment 挂载后生效）；`cmLineNumberHighlights`（真实 gutter DOM）。
 - Rust：server 模块读/写 `app_state` 往返；缺失返 null、损坏 JSON 降级、GET/POST 自动剪枝无效工作区、`remove_from_sidebar` 即时删除对应条目。
 - 双端桥接：`httpBridge` / `preview-bridge` / `mock` 契约测试同步；`check:changed`。
 - 重型变更演示（用户要求）：在可恢复前提下用真实大文件制造插入/删除/修改；**直接启动 slot-2 桌面的单个 `dev:tauri` 实例**（按 exe 绝对路径清理，已核对不会影响 `D:\Adlo` 安装版与 slot-1 dev；端口 5175、identifier `com.adlo.app.slot-2` 隔离），打开变更面板展示红绿行号；提供截图与操作步骤，演示后 `git checkout --` 还原。
 - 前端定向：`pnpm --dir frontend run test:one -- <相关文件>`；`check:changed` 含静态与受影响测试。
 - 桌面：`pnpm run e2e` 或用户当手确认窗口四角（OS 级）；浏览器模式确认行号着色与标签顺序持久化；重型文件打开首帧/滚动由用户主观验收。
 - 亮暗两套用 `ui-probe.mjs` 读取行号颜色计算样式，确认 `var(--danger)` / `var(--success)` 生效。
+- 折叠与同步：CDP 实测滚动比例跟随、点击任一栏折叠条两栏同时展开；悬停折叠条前后读取 `::before` 边框色与文案色。
 
 ## 6. 留给实现者的决定
 
