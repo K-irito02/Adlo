@@ -6,6 +6,7 @@ import { TCopyProvider } from '../../i18n/TCopyContext';
 import { useAppStore } from '../../stores/slicedStore';
 import type { AppInfo } from '../../../kernel/types';
 import { AboutSettings } from './AboutSettings';
+import { THIRD_PARTY_NAMES } from './creditsNames';
 
 const openUrlByMethod = vi.hoisted(() => vi.fn());
 const loadThirdPartyNoticeData = vi.hoisted(() => vi.fn());
@@ -429,7 +430,9 @@ describe('AboutSettings', () => {
     const names = dialog.querySelector('.adl-about-credits__names-list');
     expect(names?.hasAttribute('hidden')).toBe(true);
     const count = Number(dialog.querySelector('.adl-about-credits__names-count')?.textContent);
-    expect(count).toBeGreaterThan(1000);
+    // 数量必须与生成物同源：不同 lockfile / 生成器会给出不同的合法总数，
+    // 写死阈值会让合法数据被判红（2026-12-13 实测：pnpm 12 下为 639，期望 >1000）。
+    expect(count).toBe(THIRD_PARTY_NAMES.length);
 
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
