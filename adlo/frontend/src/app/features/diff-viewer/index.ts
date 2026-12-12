@@ -12,3 +12,4 @@ export {
   computePreviewDiffRanges,
   computePreviewDiffVisualRanges,
 } from './changePreviewDiffRanges';
+export { computeHeavyLineChanges, type HeavyLineChanges } from './heavyLineDiff';
