@@ -239,14 +239,16 @@
   display: flex;
   align-items: center;
   gap: 0;
-  margin: var(--space-1) var(--space-3);
-  padding: 2px 0;
+  /* 满宽由内容区决定：横向留白放进 padding，避免 width:100% 叠加 margin 溢出。 */
+  width: 100%;
+  box-sizing: border-box;
+  margin: var(--space-1) 0;
+  padding: 2px var(--space-3);
   color: var(--text-muted);
   font-size: 0.8em;
   cursor: pointer;
   user-select: none;
-  /* 真实按钮默认外观清零，只保留虚线分隔条形态。
-     宽度交给块级 flex 自动填充，避免 width:100% 叠加左右 margin 后溢出。 */
+  /* 真实按钮默认外观清零，只保留虚线分隔条形态。 */
   border: 0;
   background: transparent;
   font-family: inherit;
