@@ -120,8 +120,9 @@ describe('heavy diff degradation wiring (方案A)', () => {
       new URL('../editor/CodeEditor.tsx', import.meta.url),
       'utf8',
     );
-    expect(diffSectionSource).toContain('computeHeavyLineChanges');
+    expect(diffSectionSource).toContain('computeHeavyLineChanges(');
     expect(diffSectionSource).toContain('lineNumberHighlights={');
+    expect(diffSectionSource).toContain('collapsedLineRanges={');
     expect(diffSectionSource).toContain('adl-cm-line-number--removed');
     expect(diffSectionSource).toContain('adl-cm-line-number--added');
     expect(diffSectionSource).toContain('setTimeout');
