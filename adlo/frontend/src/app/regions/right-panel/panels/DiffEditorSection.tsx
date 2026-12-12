@@ -15,8 +15,8 @@ import { profileDiffCost } from '../diffCost';
 import { HeavyPreviewGate } from '../HeavyPreviewGate';
 import { formatBytes } from '@root/design-system/html';
 import { computePreviewDiffVisualRanges } from '@features/diff-viewer';
-import { computeHeavyLineChanges } from '@features/diff-viewer';
-import type { HeavyLineChanges } from '@features/diff-viewer';
+import { computeCollapsedUnchangedRanges, computeHeavyLineChanges } from '@features/diff-viewer';
+import type { CollapsedLineRange, HeavyLineChanges } from '@features/diff-viewer';
 import type { PreviewDiffCollapsedRange } from '@features/diff-viewer';
 import { LazyMarkdownPreviewWrapper } from '@features/preview';
 import { resolvePreviewOwner } from '@features/preview/previewExternal';
@@ -130,6 +130,10 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
 
   // 重型差异行号着色：只在确认后的 plain 双栏启用，首帧后计算，失败就不着色。
   const [heavyLineChanges, setHeavyLineChanges] = useState<HeavyLineChanges | null>(null);
+  const [heavyCollapsedRanges, setHeavyCollapsedRanges] = useState<{
+    base: CollapsedLineRange[];
+    current: CollapsedLineRange[];
+  } | null>(null);
   const heavyLineMarkersArmed =
     !!changePreview &&
     isHeavyPreview &&
@@ -137,14 +141,32 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
   useEffect(() => {
     if (!changePreview || !heavyLineMarkersArmed) {
       setHeavyLineChanges(null);
+      setHeavyCollapsedRanges(null);
       return;
     }
     let cancelled = false;
     const timer = setTimeout(() => {
-      const next = computeHeavyLineChanges(changePreview.baseContent, changePreview.currentContent);
-      if (!cancelled) {
-        setHeavyLineChanges(next);
+      const baseContent = changePreview.baseContent;
+      const currentContent = changePreview.currentContent;
+      const next = computeHeavyLineChanges(baseContent, currentContent);
+      if (cancelled) {
+        return;
       }
+      setHeavyLineChanges(next);
+      setHeavyCollapsedRanges(
+        next
+          ? {
+              base: computeCollapsedUnchangedRanges(
+                next.removed,
+                baseContent ? baseContent.split(/\r\n|\r|\n/).length : 0,
+              ),
+              current: computeCollapsedUnchangedRanges(
+                next.added,
+                currentContent ? currentContent.split(/\r\n|\r|\n/).length : 0,
+              ),
+            }
+          : null,
+      );
     }, 0);
     return () => {
       cancelled = true;
@@ -470,6 +492,9 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
                     fileKey={`${changePreview.path}#${pane}`}
                     lineNumberHighlights={
                       pane === 'base' ? baseLineNumberHighlights : currentLineNumberHighlights
+                    }
+                    collapsedLineRanges={
+                      pane === 'base' ? heavyCollapsedRanges?.base : heavyCollapsedRanges?.current
                     }
                   />
                 </Suspense>

@@ -11,7 +11,13 @@ import { gutterHoverSync } from './gutterHoverSync';
 import type { Extension } from '@codemirror/state';
 import { EditorState, Compartment } from '@codemirror/state';
 import { history } from '@codemirror/commands';
-import { indentOnInput, bracketMatching, codeFolding } from '@codemirror/language';
+import {
+  indentOnInput,
+  bracketMatching,
+  codeFolding,
+  foldEffect,
+  unfoldEffect,
+} from '@codemirror/language';
 import { search } from '@codemirror/search';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import type { EditorRef } from '@stores/types';
@@ -34,6 +40,7 @@ import { scrollLeftSyncExtension } from './cmScrollSync';
 import { useFoldMarkerAutoHide } from './useFoldMarkerAutoHide';
 import { useTCopy } from '@app/i18n/useTCopy';
 import { cn } from '@/lib/utils';
+import type { CollapsedLineRange } from '@features/diff-viewer';
 
 export interface CodeEditorProps {
   value: string;
@@ -49,6 +56,8 @@ export interface CodeEditorProps {
   viewport?: PersistedViewport | null;
   /** 只给指定行号加 CSS 类（重型差异的增删行着色）。 */
   lineNumberHighlights?: readonly LineNumberHighlight[];
+  /** 自动折叠的未变更行区间（重型差异 plain 双栏）。 */
+  collapsedLineRanges?: readonly CollapsedLineRange[];
   onChange?: (value: string) => void;
   onMount?: (editor: EditorRef) => void;
   extensions?: Extension[];
@@ -70,6 +79,7 @@ export function CodeEditor({
   workspaceId,
   viewport,
   lineNumberHighlights,
+  collapsedLineRanges,
   onChange,
   onMount,
   extensions: extraExtensions = [],
@@ -79,6 +89,10 @@ export function CodeEditor({
   const mountedRef = useRef(false);
   const viewportAppliedRef = useRef<string | null>(null);
   const [editorView, setEditorView] = useState<EditorView | null>(null);
+  const appliedCollapsedRangesRef = useRef<{
+    key: string;
+    ranges: CollapsedLineRange[];
+  }>({ key: '', ranges: [] });
   const [langExtensions, setLangExtensions] = useState<Extension[]>([]);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
@@ -195,6 +209,41 @@ export function CodeEditor({
       ),
     });
   }, [lineNumberHighlights, editorView]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) {
+      return;
+    }
+    const next = (collapsedLineRanges ?? []).filter(
+      (range) =>
+        range.fromLine >= 1 &&
+        range.toLine >= range.fromLine &&
+        range.toLine <= view.state.doc.lines,
+    );
+    const key = next.map((range) => `${range.fromLine}:${range.toLine}`).join(',');
+    if (key === appliedCollapsedRangesRef.current.key) {
+      return;
+    }
+    const effects = appliedCollapsedRangesRef.current.ranges.map((range) =>
+      unfoldEffect.of({
+        from: view.state.doc.line(range.fromLine).from,
+        to: view.state.doc.line(range.toLine).to,
+      }),
+    );
+    for (const range of next) {
+      effects.push(
+        foldEffect.of({
+          from: view.state.doc.line(range.fromLine).from,
+          to: view.state.doc.line(range.toLine).to,
+        }),
+      );
+    }
+    appliedCollapsedRangesRef.current = { key, ranges: next };
+    if (effects.length > 0) {
+      view.dispatch({ effects });
+    }
+  }, [collapsedLineRanges, editorView]);
 
   // 会话恢复（Task 27）：挂载并拿到文档行数后，用 clampScrollTop 得到目标偏移
   // 并精确恢复滚动，再按行号重建折叠区间。每个"工作区 + 文件"只应用一次（applied

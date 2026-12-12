@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeHeavyLineChanges } from './heavyLineDiff';
+import { computeCollapsedUnchangedRanges, computeHeavyLineChanges } from './heavyLineDiff';
 
 describe('computeHeavyLineChanges', () => {
   it('identical content returns empty sets', () => {
@@ -53,5 +53,22 @@ describe('computeHeavyLineChanges', () => {
   it('returns null above the line cap', () => {
     const huge = '\n'.repeat(50_000);
     expect(computeHeavyLineChanges(huge, huge + '\nx')).toBeNull();
+  });
+});
+
+describe('computeCollapsedUnchangedRanges', () => {
+  it('collapses long unchanged blocks while keeping context around changes', () => {
+    expect(computeCollapsedUnchangedRanges(new Set([20]), 50, 3, 8)).toEqual([
+      { fromLine: 1, toLine: 16 },
+      { fromLine: 24, toLine: 50 },
+    ]);
+  });
+
+  it('keeps short gaps visible', () => {
+    expect(computeCollapsedUnchangedRanges(new Set([5, 10]), 20, 2, 9)).toEqual([]);
+  });
+
+  it('returns no ranges when nothing changed', () => {
+    expect(computeCollapsedUnchangedRanges(new Set(), 100)).toEqual([]);
   });
 });

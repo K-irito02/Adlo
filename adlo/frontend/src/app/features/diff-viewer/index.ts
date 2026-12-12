@@ -13,3 +13,4 @@ export {
   computePreviewDiffVisualRanges,
 } from './changePreviewDiffRanges';
 export { computeHeavyLineChanges, type HeavyLineChanges } from './heavyLineDiff';
+export { computeCollapsedUnchangedRanges, type CollapsedLineRange } from './heavyLineDiff';

@@ -14,6 +14,12 @@ export interface HeavyLineChanges {
   added: ReadonlySet<number>;
 }
 
+export interface CollapsedLineRange {
+  /** 1-based, inclusive. */
+  fromLine: number;
+  toLine: number;
+}
+
 const SEARCH_WINDOW = 256;
 const CONTEXT_LINES = 3;
 const TIME_BUDGET_MS = 40;
@@ -158,4 +164,46 @@ export function computeHeavyLineChanges(
   }
 
   return { removed, added };
+}
+
+/**
+ * Inverts changed lines into collapsible unchanged blocks, keeping context
+ * around every change. Short gaps stay visible so the diff remains readable.
+ */
+export function computeCollapsedUnchangedRanges(
+  changed: ReadonlySet<number>,
+  totalLines: number,
+  contextLines = 3,
+  minHiddenLines = 8,
+): CollapsedLineRange[] {
+  if (totalLines <= 0 || changed.size === 0) {
+    return [];
+  }
+  const keep = new Uint8Array(totalLines + 2);
+  for (const lineNumber of changed) {
+    if (!Number.isInteger(lineNumber) || lineNumber < 1 || lineNumber > totalLines) {
+      continue;
+    }
+    const from = Math.max(1, lineNumber - contextLines);
+    const to = Math.min(totalLines, lineNumber + contextLines);
+    for (let line = from; line <= to; line += 1) {
+      keep[line] = 1;
+    }
+  }
+
+  const ranges: CollapsedLineRange[] = [];
+  let start = 0;
+  for (let line = 1; line <= totalLines + 1; line += 1) {
+    const hidden = line <= totalLines && keep[line] === 0;
+    if (hidden && start === 0) {
+      start = line;
+    } else if (!hidden && start !== 0) {
+      const end = line - 1;
+      if (end - start + 1 >= minHiddenLines) {
+        ranges.push({ fromLine: start, toLine: end });
+      }
+      start = 0;
+    }
+  }
+  return ranges;
 }
