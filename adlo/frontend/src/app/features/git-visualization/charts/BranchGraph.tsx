@@ -1033,6 +1033,17 @@ export function BranchGraph({
   const [labelState, setLabelState] = useState<GitVisBranchLabelState>(EMPTY_BRANCH_LABEL_STATE);
   const [hydrated, setHydrated] = useState(false);
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingPersistRef = useRef<GitVisBranchLabelState | null>(null);
+
+  const writeLabelState = useCallback((next: GitVisBranchLabelState) => {
+    const bridge = window.digitalLife?.workspace;
+    if (!bridge?.gitVisBranchLabelStateSet) {
+      return;
+    }
+    void bridge.gitVisBranchLabelStateSet(next).catch(() => {
+      // 落盘失败不阻塞界面；下一次拖拽/配色变化会带上完整状态重试。
+    });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1044,17 +1055,16 @@ export function BranchGraph({
     void bridge
       .gitVisBranchLabelStateGet()
       .then((result) => {
-        if (cancelled) {
+        if (cancelled || !result.ok) {
+          // 读取失败时保持「未水合」：此时落盘会把空基线当整表写回，
+          // 覆盖其它工作区已保存的颜色与顺序。
           return;
         }
-        setLabelState(sanitizeBranchLabelState(result.ok ? result.data : null));
+        setLabelState(sanitizeBranchLabelState(result.data));
         setHydrated(true);
       })
       .catch(() => {
-        if (!cancelled) {
-          setLabelState(EMPTY_BRANCH_LABEL_STATE);
-          setHydrated(true);
-        }
+        // 同上：读取失败不落盘，本次会话保持默认配色。
       });
     return () => {
       cancelled = true;
@@ -1063,11 +1073,18 @@ export function BranchGraph({
 
   useEffect(() => {
     return () => {
+      // 卸载前把最后一个防抖窗口内的状态落地，避免拖拽顺序静默丢失。
       if (persistTimerRef.current) {
         clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+      const pending = pendingPersistRef.current;
+      pendingPersistRef.current = null;
+      if (pending) {
+        writeLabelState(pending);
       }
     };
-  }, []);
+  }, [writeLabelState]);
 
   const persistLabelState = useCallback(
     (next: GitVisBranchLabelState) => {
@@ -1078,11 +1095,14 @@ export function BranchGraph({
       if (persistTimerRef.current) {
         clearTimeout(persistTimerRef.current);
       }
+      pendingPersistRef.current = next;
       persistTimerRef.current = setTimeout(() => {
-        void bridge.gitVisBranchLabelStateSet(next);
+        persistTimerRef.current = null;
+        pendingPersistRef.current = null;
+        writeLabelState(next);
       }, 200);
     },
-    [hydrated, workspaceKey],
+    [hydrated, workspaceKey, writeLabelState],
   );
 
   const workspaceState = workspaceLabelState(labelState, workspaceKey);

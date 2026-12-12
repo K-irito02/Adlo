@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   EMPTY_BRANCH_LABEL_STATE,
-  branchLabelStateEqual,
   mergeBranchLabelOrder,
   sanitizeBranchLabelState,
   workspaceLabelState,
@@ -31,15 +30,6 @@ describe('branchLabelState', () => {
     expect(sanitizeBranchLabelState(null)).toEqual(EMPTY_BRANCH_LABEL_STATE);
     expect(sanitizeBranchLabelState([])).toEqual(EMPTY_BRANCH_LABEL_STATE);
     expect(sanitizeBranchLabelState({ workspaces: [] })).toEqual(EMPTY_BRANCH_LABEL_STATE);
-  });
-
-  it('equality compares workspace maps', () => {
-    expect(branchLabelStateEqual(EMPTY_BRANCH_LABEL_STATE, EMPTY_BRANCH_LABEL_STATE)).toBe(true);
-    expect(
-      branchLabelStateEqual(EMPTY_BRANCH_LABEL_STATE, {
-        workspaces: { 'ws-1': { colorSlots: { main: 1 }, labelOrder: [] } },
-      }),
-    ).toBe(false);
   });
 
   it('workspaceLabelState returns an isolated empty bucket for unknown workspace', () => {

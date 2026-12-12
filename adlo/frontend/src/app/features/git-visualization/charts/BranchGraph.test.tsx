@@ -30,7 +30,6 @@ const mockData: RawBranchGraph = {
 
 afterEach(() => {
   cleanup();
-  window.localStorage.removeItem('adl-git-vis:branch-colors');
   (window as unknown as { digitalLife?: unknown }).digitalLife = undefined;
   // Reset avatarCache mock to default (null) between tests so per-test
   // overrides in integration tests do not leak into other tests.
@@ -621,31 +620,39 @@ describe('BranchGraph', () => {
     );
   });
 
-  it('does not persist an empty state before hydration finishes', async () => {
-    let resolveGet: (value: unknown) => void = () => {};
-    const get = vi.fn(
-      () =>
-        new Promise((resolve) => {
-          resolveGet = resolve;
-        }),
-    );
+  it('does not persist when hydration fails', async () => {
+    const get = vi.fn().mockResolvedValue({ ok: false, data: null });
     const set = vi.fn().mockResolvedValue({ ok: true, data: null });
     setWorkspaceBridge({ gitVisBranchLabelStateGet: get, gitVisBranchLabelStateSet: set });
     render(<BranchGraph data={mockData} workspaceId="ws-1" />);
-    expect(set).not.toHaveBeenCalled();
-    resolveGet({
-      ok: true,
-      data: {
-        workspaces: { 'ws-1': { colorSlots: { main: 5 }, labelOrder: ['main'] } },
-      },
-    });
     await vi.waitFor(() => expect(get).toHaveBeenCalled());
-    // Hydration itself must not write the pre-load empty state; later color/order
-    // assignment is allowed to persist a populated state.
-    for (const [saved] of set.mock.calls) {
-      expect(
-        Object.keys((saved as { workspaces: Record<string, unknown> }).workspaces),
-      ).not.toEqual([]);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 400);
+    });
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('flushes the pending debounce write on unmount', async () => {
+    const get = vi.fn().mockResolvedValue({ ok: true, data: null });
+    const set = vi.fn().mockResolvedValue({ ok: true, data: null });
+    setWorkspaceBridge({ gitVisBranchLabelStateGet: get, gitVisBranchLabelStateSet: set });
+    const { container, unmount } = render(<BranchGraph data={mockData} workspaceId="ws-1" />);
+    await vi.waitFor(() => expect(get).toHaveBeenCalled());
+    const items = [...container.querySelectorAll('[data-drag-id]')];
+    const source = items[0] as HTMLElement;
+    const target = items[1] as HTMLElement;
+    const originalElementFromPoint = document.elementFromPoint;
+    document.elementFromPoint = () => target;
+    try {
+      fireEvent.mouseDown(source);
+      fireEvent.mouseMove(document, { clientX: 1, clientY: 1 });
+      fireEvent.mouseUp(document);
+    } finally {
+      document.elementFromPoint = originalElementFromPoint;
     }
+    set.mockClear();
+    // 防抖窗口内立刻卸载：最后一次拖拽顺序必须落地，而不是被 clearTimeout 丢弃。
+    unmount();
+    await vi.waitFor(() => expect(set).toHaveBeenCalled(), { timeout: 1500 });
   });
 });

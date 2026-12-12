@@ -87,31 +87,3 @@ export function mergeBranchLabelOrder(
   }
   return merged;
 }
-
-function recordsEqual<T>(
-  a: Readonly<Record<string, T>>,
-  b: Readonly<Record<string, T>>,
-  equals: (left: T, right: T) => boolean,
-): boolean {
-  const aKeys = Object.keys(a);
-  if (aKeys.length !== Object.keys(b).length) {
-    return false;
-  }
-  return aKeys.every((key) => key in b && equals(a[key], b[key]));
-}
-
-function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((item, index) => item === b[index]);
-}
-
-export function branchLabelStateEqual(
-  a: GitVisBranchLabelState,
-  b: GitVisBranchLabelState,
-): boolean {
-  return recordsEqual(a.workspaces, b.workspaces, (left, right) => {
-    return (
-      recordsEqual(left.colorSlots, right.colorSlots, (x, y) => x === y) &&
-      arraysEqual(left.labelOrder, right.labelOrder)
-    );
-  });
-}
