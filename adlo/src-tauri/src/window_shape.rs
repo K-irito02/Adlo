@@ -13,7 +13,7 @@ pub use imp::apply;
 mod imp {
     use std::ffi::c_void;
     use std::mem::size_of;
-    use std::sync::atomic::{AtomicI32, Ordering};
+    use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
     use windows::Win32::Graphics::Dwm::{
         DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
         DWMWCP_ROUNDSMALL, DwmSetWindowAttribute,
@@ -22,8 +22,8 @@ mod imp {
     /// 上次成功应用的偏好；`i32::MIN` 表示尚未应用。还原态拖动缩放会逐帧触发
     /// `Resized`，偏好不变时不必重复调用 DWM。
     static APPLIED_PREFERENCE: AtomicI32 = AtomicI32::new(i32::MIN);
-    /// 上次告警过的偏好；同一种偏好只告警一次，避免 Win10 上每次缩放刷日志。
-    static WARNED_PREFERENCE: AtomicI32 = AtomicI32::new(i32::MIN);
+    /// 已告警过的偏好位图（每个偏好整个会话只告警一次，含最大化↔还原来回切换）。
+    static WARNED_PREFERENCES: AtomicU32 = AtomicU32::new(0);
 
     /// 还原态用系统小半径（4px DIP），最大化态交给方角。
     pub(super) fn corner_preference_for(maximized: bool) -> DWM_WINDOW_CORNER_PREFERENCE {
@@ -58,8 +58,9 @@ mod imp {
                 APPLIED_PREFERENCE.store(preference.0, Ordering::Relaxed);
             },
             Err(error) => {
-                // Windows 10 不支持该属性：同一偏好只告警一次，缩放期间不刷日志。
-                if WARNED_PREFERENCE.swap(preference.0, Ordering::Relaxed) != preference.0 {
+                // Windows 10 不支持该属性：每种偏好整个会话只告警一次。
+                let bit = 1u32 << preference.0;
+                if WARNED_PREFERENCES.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
                     tracing::warn!(
                         error = %error,
                         maximized,
