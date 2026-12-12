@@ -299,6 +299,10 @@ run('css duplicate globals', 'node ../scripts/check-css-globals.mjs');
 run('css cascade overlap', 'node ../scripts/check-css-cascade.mjs');
 run('css variables', 'node ../scripts/check-css-vars.mjs');
 run('dead code (changed files only)', 'node scripts/check-dead-code.mjs');
+// 测试里的选择器应能在源码中找到：未定义的 `is-*` / `adl-*` 类会让断言失去保护
+// （2026-12-12 R1 实测）。否定断言（`toBeNull` / `toHaveLength(0)`）与动态类前缀
+// 由脚本内部识别，不需要逐行豁免。
+run('test selectors', 'node ../scripts/check-test-selectors.mjs');
 run(
   'unsafe safety (changed rust)',
   `node ../scripts/check-unsafe-safety.mjs --base ${quote(base)}`,

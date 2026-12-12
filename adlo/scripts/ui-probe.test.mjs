@@ -9,6 +9,7 @@ import {
   formatEvaluationError,
   parseArgs,
   parseCdpCommand,
+  parseForcePseudo,
   resolveBrowserPath,
   selectPageTarget,
 } from "./ui-probe.mjs";
@@ -37,6 +38,41 @@ test("parseArgs collects repeatable selectors and prop lists", () => {
 test("parseArgs accepts a hover selector", () => {
   const options = parseArgs(["--url", "http://x", "--selector", ".target", "--hover", ".trigger"]);
   assert.equal(options.hover, ".trigger");
+});
+
+test("parseArgs collects repeatable forced pseudo-class states", () => {
+  const options = parseArgs([
+    "--url",
+    "http://x",
+    "--selector",
+    ".handle",
+    "--force-pseudo",
+    ".handle=hover,active",
+    "--force-pseudo",
+    '.row[data-key="a"]=focus-within',
+  ]);
+  assert.deepEqual(options.forcePseudos, [
+    { selector: ".handle", states: ["hover", "active"] },
+    { selector: '.row[data-key="a"]', states: ["focus-within"] },
+  ]);
+  assert.deepEqual(parseArgs(["--url", "http://x", "--selector", ".a"]).forcePseudos, []);
+});
+
+test("parseForcePseudo splits on the last equals and rejects unknown states", () => {
+  // 属性选择器里含 `=`：必须从最后一个 `=` 切分。
+  assert.deepEqual(parseForcePseudo('.handle[data-mode="drag"]=hover'), {
+    selector: '.handle[data-mode="drag"]',
+    states: ["hover"],
+  });
+  // 重复状态去重，保持声明顺序。
+  assert.deepEqual(parseForcePseudo(".a=active,hover,active"), {
+    selector: ".a",
+    states: ["active", "hover"],
+  });
+  assert.throws(() => parseForcePseudo(".a"), /must be <selector>=<state,state>/);
+  assert.throws(() => parseForcePseudo("=hover"), /must be <selector>=<state,state>/);
+  assert.throws(() => parseForcePseudo(".a="), /must be <selector>=<state,state>/);
+  assert.throws(() => parseForcePseudo(".a=hover,bogus"), /unknown state\(s\): bogus/);
 });
 
 test("parseArgs collects click steps and a prelude for panel-gated UI", () => {
@@ -211,6 +247,18 @@ test("buildThemeRestoreExpression restores null and non-null themes", () => {
 test("main calls the theme restore builder in its attach cleanup", () => {
   const source = readFileSync(new URL("./ui-probe.mjs", import.meta.url), "utf8");
   assert.match(source, /await evaluate\(client, buildThemeRestoreExpression\(originalTheme\)\)/);
+});
+
+test("main forces and clears pseudo-classes around the probe", () => {
+  const source = readFileSync(new URL("./ui-probe.mjs", import.meta.url), "utf8");
+  assert.match(
+    source,
+    /await client\.send\("CSS\.forcePseudoState", \{ nodeId, forcedPseudoClasses: states \}\)/,
+  );
+  assert.match(
+    source,
+    /await client\.send\("CSS\.forcePseudoState", \{ nodeId, forcedPseudoClasses: \[\] \}\)/,
+  );
 });
 
 test("buildProbeResult keeps the json key when requested even for undefined", () => {

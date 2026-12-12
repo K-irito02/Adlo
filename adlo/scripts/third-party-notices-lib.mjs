@@ -50,22 +50,21 @@ export function parseCargoLock(text) {
 /**
  * pnpm-lock v9：`snapshots` 的二级 key 是完整解析结果（含 peer 后缀）。
  * 只取 `name@version` 身份，peer 后缀与平台变体不参与去重。
+ *
+ * pnpm 12 的锁文件可能由两段 YAML 文档拼成：第一段是 `packageManagerDependencies`
+ * （pnpm 自身平台包），第二段才是项目依赖；项目快照恒在最后一个 `snapshots:` 块。
  */
-export function parsePnpmLock(text) {
-  const lines = text.split(/\r?\n/);
-  // pnpm 12 的锁文件可能由两段 YAML 文档拼成：第一段是 packageManagerDependencies
-  // （pnpm 自身及其平台包），第二段才是项目依赖。取**最后一个** snapshots 块，
-  // 否则会把 pnpm 平台包当成全部 npm 依赖（生成物被截断、react 等丢失）。
-  const starts = [];
+function lastSnapshotsStart(lines) {
+  let start = -1;
   lines.forEach((line, index) => {
     if (/^snapshots:\s*$/.test(line)) {
-      starts.push(index);
+      start = index;
     }
   });
-  if (starts.length === 0) {
-    return [];
-  }
-  const start = starts[starts.length - 1];
+  return start;
+}
+
+function readSnapshotEntries(lines, start) {
   const packages = [];
   for (let i = start + 1; i < lines.length; i += 1) {
     const line = lines[i];
@@ -78,6 +77,51 @@ export function parsePnpmLock(text) {
     }
   }
   return packages;
+}
+
+/**
+ * 数最后一个 `snapshots:` 块里的 key 行（2 空格缩进、含 `:`）。
+ * 与解析器分开计数：解析器漏读 key 时这里仍能发现 `expected !== parsed`。
+ */
+function countSnapshotEntries(lines, start) {
+  let count = 0;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^[A-Za-z]/.test(line)) {
+      break;
+    }
+    if (/^ {2}\S/.test(line) && line.includes(":")) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function parsePnpmLock(text) {
+  const lines = text.split(/\r?\n/);
+  const start = lastSnapshotsStart(lines);
+  return start < 0 ? [] : readSnapshotEntries(lines, start);
+}
+
+/**
+ * 校验解析器确实覆盖了项目快照：预期 key 数、实际解析数、缺失 id。
+ *
+ * `notices:check` 只比较「生成物 vs 同一解析器」，解析器读错 YAML 文档时会一起错；
+ * 这个覆盖检查把「项目快照被整段漏读」变成可失败信号。
+ */
+export function checkPnpmLockCoverage(text, packages) {
+  const lines = text.split(/\r?\n/);
+  const start = lastSnapshotsStart(lines);
+  if (start < 0) {
+    return { expected: 0, parsed: packages.length, missing: ["<no snapshots block>"] };
+  }
+  const ids = readSnapshotEntries(lines, start).map((pkg) => `${pkg.name}@${pkg.version}`);
+  const parsed = new Set(packages.map((pkg) => `${pkg.name}@${pkg.version}`));
+  return {
+    expected: countSnapshotEntries(lines, start),
+    parsed: packages.length,
+    missing: ids.filter((id) => !parsed.has(id)),
+  };
 }
 
 /**

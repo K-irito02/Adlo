@@ -39,6 +39,7 @@
 - 不要在终端的 resize 路径里自动注入回车 / Ctrl+C 来“重锚”：用户可能已有输入，
   注入会执行或丢弃它；只适合作为用户明确接受的兜底策略。
 - 不要为了绕开本缺陷而关闭光标行 reflow：会退回「提示符折行残缺」的已知问题。
+- 排查 xterm 内部 reflow 行为先读随包源码 `node_modules/@xterm/xterm/src/common/buffer/Buffer.ts` 与 `BufferReflow.ts`（TS 源码，不是压缩 bundle），再对照上游 `#6130` / `#5295`。
 
 ## 临时规避
 

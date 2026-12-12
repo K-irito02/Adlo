@@ -16,3 +16,7 @@
 *.tar binary
 *.gz binary
 *.wasm binary
+
+# 第三方声明生成物是单行 JSON（约 2 MB）。展开 diff 会让 `git show` / 审阅 / GitHub
+# 一次喷出整行；标记为 generated 并禁用文本 diff，核对内容用 `pnpm --dir adlo run notices:inspect`。
+adlo/frontend/src/app/features/about/thirdPartyNotice*.generated.ts -diff linguist-generated=true

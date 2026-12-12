@@ -30,9 +30,11 @@ description: 启动 Adlo 的三种运行模式（浏览器预览、Tauri 桌面�
 
 ## 启动与停止
 
-- **启动**：Vite 启动后脚本会等待实例令牌校验通过（最多 30 秒），就绪后输出 `[adl-run] frontend ready at <url>`。
-- **停止**：按 `Ctrl+C` 终止。脚本会通过 `taskkill /T`（Windows）或 `SIGTERM`（Unix）清理所有子进程（Vite、Tauri 及其进程树）。
-- **Tauri 模式前置条件**：Rust 工具链已安装（`cargo` 可用），执行前需设置 `$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"`。
+- **启动**：实例令牌校验通过（最多 30 秒）后输出 `[adl-run] frontend ready at <url>`。
+- **停止**：用 `pnpm run dev:stop` 精准终止本槽位；`Ctrl+C` 同样清理进程树。
+- **收尾**：`dev:status` → `dev:stop` → 再 `dev:status` 确认端口释放；`cargo` 报 `PermissionDenied` 时同样先走这两步（桌面实例会锁 `target/debug` 二进制）。
+- **长驻命令**：不要依赖 shell 默认 timeout（会误杀已构建的 app），后台启动按文末日志 + PID 流程。
+- **Tauri 前置**：Rust 工具链可用（`cargo`），必要时补 `$env:Path`。
 
 ## 规则
 
@@ -46,7 +48,7 @@ description: 启动 Adlo 的三种运行模式（浏览器预览、Tauri 桌面�
 
 - **`dev:browser` 白屏**：该模式只起 Vite，不注入 `VITE_ADL_SERVER_URL`，前端会落到兜底 `http://127.0.0.1:61234`（见 `frontend/src/httpBridge.ts`），业务调用失败后可能只剩调试按钮。需要真实数据 / 设置 / 面板时用 `dev:preview`（会先起 adl-server 再绑 URL）。
 - **`dev:preview` 控制台的 CORS / `ERR_PROXY_CONNECTION_FAILED`**：adl-server 已对所有响应发送 `Access-Control-Allow-Origin: *`（`crates/server/src/router.rs`）。这类报错通常是本机系统代理拦截，先看 `[adl-bridge] … falls back` 警告判断业务域是否降级，不要据此改代码。
-- **取计算样式优先 `ui-probe.mjs`**：`node scripts/ui-probe.mjs --url <预览地址> --selector <css> --props <属性>`（无头 Edge/Chrome CDP，不占用 Review 面板）。悬停/聚焦态加 `--hover <触发元素选择器>` 或 `--focus <选择器>`；亮暗两套用 `--theme light|dark`，窄视口用 `--viewport 720x900`。探针会先 `scrollIntoView` 再移动真实指针/聚焦并读 `getComputedStyle`。内置 browser 工具用于点击/填表/网络/控制台；`screenshot` 需要桌面窗口可见，窗口不可见时会失败，不要把它当作样式取证手段。
+- **取计算样式优先 `ui-probe.mjs`**：`node scripts/ui-probe.mjs --url <预览地址> --selector <css> --props <属性>`（无头 Edge/Chrome CDP，不占用 Review 面板）。悬停/聚焦态加 `--hover <触发元素选择器>` 或 `--focus <选择器>`；伪元素加 `--pseudo`；没有真实指针入口的状态（`:active` / `:focus-visible`）加 `--force-pseudo '<选择器>=hover,active'`（退出前自动恢复）；亮暗两套用 `--theme light|dark`，窄视口用 `--viewport 720x900`。探针会先 `scrollIntoView` 再移动真实指针/聚焦并读 `getComputedStyle`。内置 browser 工具用于点击/填表/网络/控制台；`screenshot` 需要桌面窗口可见，窗口不可见时会失败，不要把它当作样式取证手段。
 - **首次运行准备挡住预览**：`dev:preview` 使用新数据目录时会弹出「首次运行准备」，可能卡在 Git/Node 下载。开发/视觉验证会话可在启动前设置 `$env:VITE_ADL_SKIP_FIRST_RUN='1'`（仅 `import.meta.env.DEV` 生效；显式「继续向导」仍会打开），或使用已准备好的数据目录。不要用手工 DOM 隐藏遮罩代替。
 - **长 HMR 后静态资源/图表不渲染**：长会话反复 HMR 后，可能出现动态导入 `ERR_PROXY_CONNECTION_FAILED`、右侧面板错误边界、或 `ParentSize` 高度为 0 导致热力图空白。先 `pnpm run dev:stop` 再重启 `dev:preview`、重开/刷新 tab，再判断是否为代码回归。
 - **`dev:preview` 首次构建**：没有预构建 `target/debug/adl-server.exe` 时会走 `cargo run` 冷编译（数分钟）；先看 `[adl-dev]` 日志确认 `adl-server bound` 与 `frontend ready at`，不要误判为启动失败。
@@ -98,7 +100,7 @@ cargo build -p adl-server
 ### 预防
 
 - 磁盘清理用 `cargo prune`（`cargo clean` 别名）后，若需继续桌面开发，先重建 `adl-server` 再启动。
-- 启动后确认日志中出现 `[adl-shell] spawning adl-server: ... --port 0` 与 `[adl-shell] adl-server bound at http://127.0.0.1:<port>`，说明引擎已就绪；仅出现 not-found 警告即为二进制缺失。
+- 启动后确认日志出现 `[adl-shell] adl-server bound at http://127.0.0.1:<port>`；仅出现 not-found 警告即二进制缺失。
 
 ## Agent 后台启动（无交互终端时）
 
@@ -107,12 +109,12 @@ Agent 不能按 `Ctrl+C` 守护进程，用后台方式：
 1. `Start-Process <pnpm.cmd> -ArgumentList "run","dev:preview" -WorkingDirectory "<worktree>/adlo" -RedirectStandardOutput <log> -RedirectStandardError <err> -WindowStyle Hidden`
 2. 工具可能立即返回 `ChildProcess.kill` —— 这是 harness 断开包装进程，**不是启动失败**；不要重复启动。
 3. 下一次调用轮询 `<log>` 中的 `[adl-run] frontend ready at` / `adl-server bound`，再打开页面或跑 playwright。
-4. 结束用端口定位 PID 后 `Stop-Process`（或 `taskkill /T`），不要按进程名误杀其它槽位。
+4. 结束用 `pnpm run dev:stop`（按工作树路径精准停止）；若需按 PID 收尾，先用 `dev:status` 定位本槽位，不要按进程名误杀其它槽位。
 
 详见 [playwright-cli 经验](../root-cause-to-close/references/playwright-cli-experience.md) §3「后台启动」。
 
 ## 相关
 
 - 包装脚本实现：`adlo/scripts/run-project-surface.mjs`
-- 真实渲染探针：`adlo/scripts/ui-probe.mjs`（先启动预览，再按 selector 读取 `getComputedStyle`；Edge/Chrome CDP，无新依赖）。**样式取证优先用它**；若环境提供内置 browser 工具（`tabs.open` / `evaluate` / `hover` / `screenshot`），用于交互、网络与控制台排障，不作为样式取证首选。
+- 真实渲染探针：`adlo/scripts/ui-probe.mjs`；用法与状态参数见上文「取计算样式优先」。
 - 常用命令速查：[commands.md](../../rules/commands.md)

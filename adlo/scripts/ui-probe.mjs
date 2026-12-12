@@ -10,6 +10,11 @@
  *   node scripts/ui-probe.mjs --url http://127.0.0.1:5174 \
  *     --selector ".adl-titlebar__drag-lane" --props width,position,cursor
  *   node scripts/ui-probe.mjs --url <url> --selector A --selector B --pseudo ::after
+ *   # 强制 :hover / :active 后再读伪元素（状态在退出前恢复；适合审阅 CSS 拖拽/悬停态）
+ *   node scripts/ui-probe.mjs --attach 9334 \
+ *     --force-pseudo '.adl-rightpanel__resize-handle=hover,active' \
+ *     --selector '.adl-rightpanel__resize-handle' --pseudo '::before' \
+ *     --props opacity,background-color,transition-duration
  *   node scripts/ui-probe.mjs --url <url> --selector .adl-terminal-region-actions \
  *     --props opacity --hover .adl-terminal-region-actions
  *   # 需要注入 DOM / 读取应用挂载后的状态时：--eval 在导航前执行，改用 --eval-after-load。
@@ -48,6 +53,45 @@ import { fileURLToPath } from "node:url";
 
 const DEFAULT_PROPS = ["color", "background-color"];
 
+/** `--force-pseudo` 允许的伪类状态（CSS.forcePseudoState 的支持子集）。 */
+export const FORCE_PSEUDO_STATES = new Set([
+  "hover",
+  "active",
+  "focus",
+  "focus-visible",
+  "focus-within",
+]);
+
+/**
+ * 解析 `--force-pseudo '<selector>=<state,state>'`。
+ *
+ * 在真实元素上强制伪类，用于 `::before` / `::after` 这类没有真实指针状态的
+ * CSS 证据（例如拖拽期 `:active` 的引导线）。选择器里允许出现 `=`（属性选择器），
+ * 因此从最后一个 `=` 切分。
+ */
+export function parseForcePseudo(value) {
+  const index = value.lastIndexOf("=");
+  if (index <= 0) {
+    throw new Error("--force-pseudo must be <selector>=<state,state>");
+  }
+  const selector = value.slice(0, index).trim();
+  const states = value
+    .slice(index + 1)
+    .split(",")
+    .map((state) => state.trim())
+    .filter(Boolean);
+  if (!selector || states.length === 0) {
+    throw new Error("--force-pseudo must be <selector>=<state,state>");
+  }
+  const unknown = states.filter((state) => !FORCE_PSEUDO_STATES.has(state));
+  if (unknown.length > 0) {
+    throw new Error(
+      `--force-pseudo unknown state(s): ${unknown.join(", ")}; allowed: ${[...FORCE_PSEUDO_STATES].join(", ")}`,
+    );
+  }
+  return { selector, states: [...new Set(states)] };
+}
+
 export function parseArgs(argv) {
   const options = {
     url: "",
@@ -55,6 +99,7 @@ export function parseArgs(argv) {
     props: [...DEFAULT_PROPS],
     pseudo: "",
     hover: "",
+    forcePseudos: [],
     clicks: [],
     prelude: "",
     preludeFile: "",
@@ -102,6 +147,9 @@ export function parseArgs(argv) {
         break;
       case "--hover":
         options.hover = next();
+        break;
+      case "--force-pseudo":
+        options.forcePseudos.push(parseForcePseudo(next()));
         break;
       case "--click":
         options.clicks.push(next());
@@ -503,6 +551,27 @@ async function hoverElement(client, selector) {
   await delay(150);
 }
 
+/**
+ * 用 `CSS.forcePseudoState` 在真实元素上强制伪类（`:hover` / `:active` …）。
+ *
+ * 适合 `::before` / `::after` 这类没有真实指针状态的 CSS 证据：`--hover` 只能
+ * 让指针停在元素中心，拖拽期的 `:active` 与 `:focus-visible` 无法用指针触发。
+ * 返回 nodeId，退出前用于恢复（不强制的元素不会被修改）。
+ */
+async function forcePseudoElement(client, { selector, states }) {
+  await client.send("DOM.enable");
+  await client.send("CSS.enable");
+  const { root } = await client.send("DOM.getDocument", { depth: 1 });
+  const { nodeId } = await client.send("DOM.querySelector", {
+    nodeId: root.nodeId,
+    selector,
+  });
+  if (!nodeId) throw new Error(`force-pseudo selector not found: ${selector}`);
+  await client.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: states });
+  await delay(150);
+  return nodeId;
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const attach = options.attachPort !== null;
@@ -559,6 +628,7 @@ async function main() {
 
   let client;
   let originalTheme = null;
+  const forcedNodes = [];
   try {
     const page = await waitForPageTarget(
       attach ? options.attachPort : options.port,
@@ -660,8 +730,15 @@ async function main() {
     }
 
     // 最后等探测 selector 出现再读样式；hover 目标也必须存在。
-    for (const selector of new Set([...options.selectors, options.hover].filter(Boolean))) {
-      await waitForSelector(client, selector, options.timeout);
+    for (const selector of new Set([
+      ...options.selectors,
+      options.hover,
+      ...options.forcePseudos.map((spec) => spec.selector),
+    ])) {
+      if (selector) await waitForSelector(client, selector, options.timeout);
+    }
+    for (const spec of options.forcePseudos) {
+      forcedNodes.push(await forcePseudoElement(client, spec));
     }
     if (options.hover) {
       await hoverElement(client, options.hover);
@@ -707,6 +784,16 @@ async function main() {
       ),
     );
   } finally {
+    if (client) {
+      // 强制伪类只影响本次探测：attach 改的是真实窗口，必须先恢复再断开。
+      try {
+        for (const nodeId of forcedNodes) {
+          await client.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
+        }
+      } catch {
+        // 恢复是 best-effort：不要覆盖已打印的结果或原始异常。
+      }
+    }
     if (attach && client) {
       // attach 改的是真实窗口：主题/仿真必须在断开前恢复（spawn 模式窗口会整体销毁）。
       try {

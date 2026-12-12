@@ -90,6 +90,9 @@ STEP="check:css-vars"
 ( cd "$ROOT/adlo" && node scripts/check-css-vars.mjs )
 STEP="check:dead-code"
 ( cd "$ROOT/adlo/frontend" && node --run check:dead-code )
+# 测试选择器存在性：未定义的 `is-*` / `adl-*` 类会让断言失去保护（2026-12-12 R1）。
+STEP="check:test-selectors"
+( cd "$ROOT/adlo" && node scripts/check-test-selectors.mjs )
 STEP="check-unsafe-safety"
 ( cd "$ROOT/adlo" && node scripts/check-unsafe-safety.mjs )
 STEP="check:vite-config"

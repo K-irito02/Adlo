@@ -35,6 +35,7 @@ it("keeps generated notices out of repo-root Prettier", () => {
 
 import {
   buildNoticeOutput,
+  checkPnpmLockCoverage,
   coversLicenseText,
   isSameLicenseBody,
   mergeLicenseCorpus,
@@ -148,6 +149,46 @@ snapshots:
   react@19.2.7: {}
 `;
     assert.deepEqual(parsePnpmLock(lock), [{ name: "react", version: "19.2.7" }]);
+  });
+
+  it("verifies coverage against the project snapshots, not the first YAML document", () => {
+    const lock = `---
+lockfileVersion: '9.0'
+
+snapshots:
+
+  pnpm@12.29.0: {}
+
+---
+lockfileVersion: '9.0'
+
+snapshots:
+
+  react@19.2.7: {}
+  '@visx/vendor@4.0.0':
+    resolution: {integrity: sha512-v}
+`;
+    const parsed = parsePnpmLock(lock);
+    assert.deepEqual(parsed, [
+      { name: "react", version: "19.2.7" },
+      { name: "@visx/vendor", version: "4.0.0" },
+    ]);
+    assert.deepEqual(checkPnpmLockCoverage(lock, parsed), {
+      expected: 2,
+      parsed: 2,
+      missing: [],
+    });
+    // 模拟旧解析器取第一段：项目快照整段缺失，必须在 notices gate 失败。
+    assert.deepEqual(checkPnpmLockCoverage(lock, [{ name: "pnpm", version: "12.29.0" }]), {
+      expected: 2,
+      parsed: 1,
+      missing: ["react@19.2.7", "@visx/vendor@4.0.0"],
+    });
+    assert.deepEqual(checkPnpmLockCoverage("packages:\n", []), {
+      expected: 0,
+      parsed: 0,
+      missing: ["<no snapshots block>"],
+    });
   });
 });
 

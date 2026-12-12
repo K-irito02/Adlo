@@ -40,12 +40,10 @@
 
 ## 工具选择（Agent）
 
-- **检索 → `grep`；读文本 → `read`**：`grep` 不给上下文行，要看上下文用 `read` 取行段。
-- **shell 只跑命令**：`Select-String` / `Get-Content` / `Get-ChildItem -Recurse` / `git grep` / `rg -n` 等检索命令已由 `.opencode/opencode.json` 机械拒绝（其它 harness 同样禁用）；产品差异与编码陷阱见 [docs/agents/agent-products.md](./docs/agents/agent-products.md)。
-- **文件名检索用 `glob` / `git ls-files`**；**短输出**用工具自带参数（如 `--reporter=dot`）或 `Select-Object -Last`；**长门禁 / 开发服务器**先落盘再读 tail（管道会缓冲到进程退出，看似挂起）。
-- **站点元数据**用 `dump-site-meta`：在 `adlo/` 下运行 `cargo run -p adl-browser --example dump-site-meta -- <数据根> [url] [--missing-favicon]`（免装 sqlite3 CLI）。
-- **外部产品对标 / 长文档调研**：优先用 `research` 技能派子代理；主上下文只收摘要、来源链接与适配结论。
-- **批量修改源码 / 文档**用 `edit` / `write`；shell 内联 `-replace` / `Add-Content` / here-string / `sed` / `node -e` 会破坏 CJK（见 [shell-encoding.md](.agents/rules/shell-encoding.md)，已由 `.opencode/opencode.json` 权限拒绝）。提交信息 / 参数含这些字样时用 `git commit -F <文件>`。
+- **文件枚举 / 读取 / 检索**：列文件用 `glob` / `git ls-files`，读文本用 `read`（看上下文取行段），内容检索用 `grep`；shell 只跑命令（`Select-String` / `Get-Content` / `git grep` 等已机械拒绝，产品差异见 [agent-products.md](./docs/agents/agent-products.md)）。
+- **短输出**用工具参数（如 `--reporter=dot`）；**长门禁 / 开发服务器**先落盘再读 tail（管道会缓冲到进程退出，看似挂起）；长驻 dev server 的启动与收尾见 [commands.md](.agents/rules/commands.md#开发命令adlo)。
+- **批量改源码 / 文档**用 `edit` / `write`；shell 内联改写会破坏 CJK，提交信息含这些字样时用 `git commit -F <文件>`（见 [shell-encoding.md](.agents/rules/shell-encoding.md)）。
+- **站点元数据**、**外部调研**、**长文档取证**：入口与命令见 [commands.md#调试与取证入口](.agents/rules/commands.md#调试与取证入口)。
 
 ## 禁止项
 

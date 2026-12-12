@@ -44,6 +44,7 @@ import {
   parseCargoLock,
   parseLicenseExpression,
   parsePnpmLock,
+  checkPnpmLockCoverage,
   partialCargoFailure,
   partialNpmFailure,
   readCargoManifestFields,
@@ -900,6 +901,16 @@ async function main() {
   const pnpmLockText = readFileSync(PNPM_LOCK, "utf8");
   const cargoLock = parseCargoLock(cargoLockText);
   const npmLock = parsePnpmLock(pnpmLockText);
+  const npmCoverage = checkPnpmLockCoverage(pnpmLockText, npmLock);
+  if (
+    npmCoverage.expected === 0 ||
+    npmCoverage.parsed !== npmCoverage.expected ||
+    npmCoverage.missing.length > 0
+  ) {
+    throw new Error(
+      `pnpm-lock.yaml project snapshots coverage failed: expected ${npmCoverage.expected}, parsed ${npmCoverage.parsed}, missing ${npmCoverage.missing.slice(0, 5).join(", ") || "none"}`,
+    );
+  }
   log(`lockfiles: cargo=${cargoLock.length} external, npm=${npmLock.length} snapshots`);
 
   const metadata = readCargoMetadata();
