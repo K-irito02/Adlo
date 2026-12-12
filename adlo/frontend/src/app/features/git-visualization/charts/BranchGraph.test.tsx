@@ -31,11 +31,24 @@ const mockData: RawBranchGraph = {
 afterEach(() => {
   cleanup();
   window.localStorage.removeItem('adl-git-vis:branch-colors');
+  (window as unknown as { digitalLife?: unknown }).digitalLife = undefined;
   // Reset avatarCache mock to default (null) between tests so per-test
   // overrides in integration tests do not leak into other tests.
   vi.mocked(getAvatar).mockResolvedValue(null);
   vi.mocked(getCachedAvatarUrl).mockReturnValue(null);
 });
+
+function setWorkspaceBridge(overrides: Record<string, unknown>) {
+  const bridge = window as unknown as { digitalLife?: Record<string, unknown> };
+  const previous = bridge.digitalLife;
+  bridge.digitalLife = {
+    ...(previous ?? {}),
+    workspace: {
+      ...((previous?.workspace as Record<string, unknown> | undefined) ?? {}),
+      ...overrides,
+    },
+  };
+}
 
 vi.mock('../utils/avatarCache', () => ({
   getAvatar: vi.fn().mockResolvedValue(null),
@@ -472,18 +485,24 @@ describe('BranchGraph', () => {
     expect(laneStrokes).toContain(releaseColor);
   });
 
-  it('preloads the persisted branch color map on first render', () => {
-    window.localStorage.setItem(
-      'adl-git-vis:branch-colors',
-      JSON.stringify({ main: 5, 'feature-1': 7 }),
-    );
+  it('hydrates the persisted branch color map from SQLite state', async () => {
+    setWorkspaceBridge({
+      gitVisBranchLabelStateGet: vi.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          workspaces: { 'ws-1': { colorSlots: { main: 5, 'feature-1': 7 }, labelOrder: [] } },
+        },
+      }),
+    });
 
-    const { container } = render(<BranchGraph data={mockData} />);
-    const mainLabel = [...container.querySelectorAll('.adl-branch-graph__label')].find(
-      (label) => label.textContent === 'main',
-    ) as HTMLElement | undefined;
-    expect(mainLabel).toBeTruthy();
-    expect(mainLabel!.style.background).toContain('--branch-color-06');
+    const { container } = render(<BranchGraph data={mockData} workspaceId="ws-1" />);
+    await vi.waitFor(() => {
+      const mainLabel = [...container.querySelectorAll('.adl-branch-graph__label')].find(
+        (label) => label.textContent === 'main',
+      ) as HTMLElement | undefined;
+      expect(mainLabel).toBeTruthy();
+      expect(mainLabel!.style.background).toContain('--branch-color-06');
+    });
   });
 
   it('replaces pixel avatar with cached avatar after async load', async () => {
@@ -540,5 +559,93 @@ describe('BranchGraph', () => {
     await vi.waitFor(() => {
       expect(getAvatar).toHaveBeenCalled();
     });
+  });
+
+  it('hydrates branch colors and label order from SQLite state', async () => {
+    setWorkspaceBridge({
+      gitVisBranchLabelStateGet: vi.fn().mockResolvedValue({
+        ok: true,
+        data: {
+          workspaces: {
+            'ws-1': {
+              colorSlots: { main: 5, 'feature-1': 7 },
+              labelOrder: ['feature-1', 'main'],
+            },
+          },
+        },
+      }),
+    });
+    const { container } = render(<BranchGraph data={mockData} workspaceId="ws-1" />);
+    await vi.waitFor(() => {
+      const main = [...container.querySelectorAll('.adl-branch-graph__label')].find(
+        (el) => el.textContent === 'main',
+      );
+      expect(main?.getAttribute('style')).toContain('--branch-color-06');
+    });
+    const ids = [...container.querySelectorAll('[data-drag-id]')].map((el) =>
+      el.getAttribute('data-drag-id'),
+    );
+    expect(ids.slice(0, 2)).toEqual(['br:feature-1', 'br:main']);
+  });
+
+  it('persists a drag reorder through gitVisBranchLabelStateSet', async () => {
+    const set = vi.fn().mockResolvedValue({ ok: true, data: null });
+    setWorkspaceBridge({
+      gitVisBranchLabelStateGet: vi.fn().mockResolvedValue({ ok: true, data: null }),
+      gitVisBranchLabelStateSet: set,
+    });
+    const { container } = render(<BranchGraph data={mockData} workspaceId="ws-1" />);
+    await vi.waitFor(() => {
+      expect(container.querySelectorAll('[data-drag-id]').length).toBeGreaterThan(1);
+      expect(set).toHaveBeenCalled();
+    });
+    set.mockClear();
+    const items = [...container.querySelectorAll('[data-drag-id]')];
+    const source = items[0] as HTMLElement;
+    const target = items[1] as HTMLElement;
+    const originalElementFromPoint = document.elementFromPoint;
+    document.elementFromPoint = () => target;
+    try {
+      fireEvent.mouseDown(source);
+      fireEvent.mouseMove(document, { clientX: 1, clientY: 1 });
+      fireEvent.mouseUp(document);
+    } finally {
+      document.elementFromPoint = originalElementFromPoint;
+    }
+    await vi.waitFor(() => expect(set).toHaveBeenCalled(), { timeout: 1500 });
+    const saved = set.mock.calls.at(-1)?.[0] as {
+      workspaces: Record<string, { labelOrder: string[] }>;
+    };
+    expect(saved.workspaces['ws-1'].labelOrder[0]).toBe(
+      target.getAttribute('data-drag-id')?.slice(3),
+    );
+  });
+
+  it('does not persist an empty state before hydration finishes', async () => {
+    let resolveGet: (value: unknown) => void = () => {};
+    const get = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveGet = resolve;
+        }),
+    );
+    const set = vi.fn().mockResolvedValue({ ok: true, data: null });
+    setWorkspaceBridge({ gitVisBranchLabelStateGet: get, gitVisBranchLabelStateSet: set });
+    render(<BranchGraph data={mockData} workspaceId="ws-1" />);
+    expect(set).not.toHaveBeenCalled();
+    resolveGet({
+      ok: true,
+      data: {
+        workspaces: { 'ws-1': { colorSlots: { main: 5 }, labelOrder: ['main'] } },
+      },
+    });
+    await vi.waitFor(() => expect(get).toHaveBeenCalled());
+    // Hydration itself must not write the pre-load empty state; later color/order
+    // assignment is allowed to persist a populated state.
+    for (const [saved] of set.mock.calls) {
+      expect(
+        Object.keys((saved as { workspaces: Record<string, unknown> }).workspaces),
+      ).not.toEqual([]);
+    }
   });
 });
