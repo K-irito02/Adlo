@@ -25,6 +25,8 @@ describe('cmCollapsedLines', () => {
 
     const collapsed = view.dom.querySelector('.adl-cm-collapsed-lines') as HTMLElement;
     expect(collapsed).not.toBeNull();
+    expect(collapsed.tagName).toBe('BUTTON');
+    expect(collapsed.getAttribute('type')).toBe('button');
     expect(collapsed.textContent).toBe('3 unchanged');
     expect(view.dom.querySelectorAll('.cm-line')).toHaveLength(3);
     collapsed.click();

@@ -245,6 +245,16 @@
   font-size: 0.8em;
   cursor: pointer;
   user-select: none;
+  /* 真实按钮默认外观清零，只保留虚线分隔条形态。 */
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+}
+
+.adl-cm-collapsed-lines:focus-visible {
+  border-radius: var(--radius-sm);
 }
 
 .adl-cm-collapsed-lines::before,

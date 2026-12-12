@@ -16,9 +16,10 @@ class CollapsedLinesWidget extends WidgetType {
   }
 
   toDOM(): HTMLElement {
-    const element = document.createElement('div');
+    // 真实 button：键盘可聚焦并用 Enter/Space 展开，符合设计系统硬规则。
+    const element = document.createElement('button');
+    element.type = 'button';
     element.className = 'adl-cm-collapsed-lines';
-    element.setAttribute('role', 'button');
     element.title = this.label;
     const text = document.createElement('span');
     text.className = 'adl-cm-collapsed-lines__text';
