@@ -225,6 +225,15 @@
   justify-content: flex-end;
 }
 
+/* 重型变更 plain 双栏：只给发生增删改的行号上色，正文保持无色。 */
+.adl-cm-editor .cm-lineNumbers .cm-gutterElement.adl-cm-line-number--removed {
+  color: var(--danger);
+}
+
+.adl-cm-editor .cm-lineNumbers .cm-gutterElement.adl-cm-line-number--added {
+  color: var(--success);
+}
+
 .adl-cm-editor .cm-foldGutter .cm-gutterElement,
 .adl-cm-diff-viewer .cm-foldGutter .cm-gutterElement {
   min-width: 18px;

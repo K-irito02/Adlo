@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangesPanelProps } from '../types';
 import type { DiffEditorRef, EditorRef } from '@stores/types';
 
@@ -15,6 +15,8 @@ import { profileDiffCost } from '../diffCost';
 import { HeavyPreviewGate } from '../HeavyPreviewGate';
 import { formatBytes } from '@root/design-system/html';
 import { computePreviewDiffVisualRanges } from '@features/diff-viewer';
+import { computeHeavyLineChanges } from '@features/diff-viewer';
+import type { HeavyLineChanges } from '@features/diff-viewer';
 import type { PreviewDiffCollapsedRange } from '@features/diff-viewer';
 import { LazyMarkdownPreviewWrapper } from '@features/preview';
 import { resolvePreviewOwner } from '@features/preview/previewExternal';
@@ -124,6 +126,50 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
     [changePreview],
   );
   const costTier = costProfile ? classifyDiffTier(costProfile) : 'light';
+  const isHeavyPreview = costTier === 'heavy';
+
+  // 重型差异行号着色：只在确认后的 plain 双栏启用，首帧后计算，失败就不着色。
+  const [heavyLineChanges, setHeavyLineChanges] = useState<HeavyLineChanges | null>(null);
+  const heavyLineMarkersArmed =
+    !!changePreview &&
+    isHeavyPreview &&
+    isHeavyPreviewConfirmed(selectedChangePreviewWorkspaceId, changePreview.path);
+  useEffect(() => {
+    if (!changePreview || !heavyLineMarkersArmed) {
+      setHeavyLineChanges(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      const next = computeHeavyLineChanges(changePreview.baseContent, changePreview.currentContent);
+      if (!cancelled) {
+        setHeavyLineChanges(next);
+      }
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [changePreview, heavyLineMarkersArmed]);
+  const baseLineNumberHighlights = useMemo(
+    () =>
+      heavyLineChanges
+        ? [
+            {
+              lines: heavyLineChanges.removed,
+              className: 'adl-cm-line-number--removed',
+            },
+          ]
+        : undefined,
+    [heavyLineChanges],
+  );
+  const currentLineNumberHighlights = useMemo(
+    () =>
+      heavyLineChanges
+        ? [{ lines: heavyLineChanges.added, className: 'adl-cm-line-number--added' }]
+        : undefined,
+    [heavyLineChanges],
+  );
 
   const changePreviewLanguage = useMemo(() => {
     return detectEditorLanguage(changePreview?.path);
@@ -340,7 +386,6 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
     changePreview.baseContent,
     changePreview.currentContent,
   );
-  const isHeavyPreview = costTier === 'heavy';
   if (
     (changePreviewCategory === 'markdown' ||
       changePreviewCategory === 'code' ||
@@ -423,6 +468,9 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
                     wordWrap={wordWrapEnabled}
                     onMount={handleEditorMount}
                     fileKey={`${changePreview.path}#${pane}`}
+                    lineNumberHighlights={
+                      pane === 'base' ? baseLineNumberHighlights : currentLineNumberHighlights
+                    }
                   />
                 </Suspense>
               </div>
