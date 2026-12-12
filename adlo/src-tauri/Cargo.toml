@@ -73,6 +73,8 @@ windows = { version = "0.61", features = [
   "Win32_System_WinRT",
   "Foundation",
   "Foundation_Collections",
+  # 窗口圆角：DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE)
+  "Win32_Graphics_Dwm",
 ] }
 
 [features]

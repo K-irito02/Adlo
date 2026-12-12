@@ -20,6 +20,7 @@ mod setup;
 mod state;
 mod tauri_webview_handle;
 mod webview_event_bridge;
+mod window_shape;
 
 const BROWSER_TITLE_SCRIPT: &str = include_str!("../scripts/browser-title-eval.js");
 
@@ -141,6 +142,7 @@ fn main() {
                 // 也因此显示「未知应用」。WebView 就绪后再写一次窗口身份，覆盖该生成值。
                 app_identity::apply_window_identity(&window);
                 let _ = window.show();
+                window_shape::apply(&window);
                 tracing::info!("[ADL-PERF] main window shown after page load");
 
                 #[cfg(target_os = "windows")]
@@ -319,6 +321,19 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app_handle, event| {
+            // 最大化/还原会改变圆角偏好：尺寸变化后按当前状态重新应用。
+            if let tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Resized(_),
+                ..
+            } = &event
+            {
+                if label == "main" {
+                    if let Some(window) = app_handle.get_window(label) {
+                        window_shape::apply(&window);
+                    }
+                }
+            }
             // 窗口级文件拖放：Rust 侧先记下落点并由前端轮询消费，
             // 避免覆盖层收不到 `tauri://drag-drop` 时拖拽完全失效。
             if let tauri::RunEvent::WindowEvent {
