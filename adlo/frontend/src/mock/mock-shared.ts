@@ -37,6 +37,8 @@ export {
   buildMockChangePreview,
   ensureRecentWorkspace,
   buildMockWorkspaceMeta,
+  getMockGitVisBranchLabelState,
+  setMockGitVisBranchLabelState,
 } from "./mock-shared-workspace";
 
 // Patch sets, agent runs, send

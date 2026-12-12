@@ -1,6 +1,7 @@
 import type {
   AppInfo,
   GitSnapshot,
+  GitVisBranchLabelState,
   RecentWorkspaceEntry,
   WorkspaceChangePreview,
   WorkspaceMeta,
@@ -9,6 +10,16 @@ import { buildResumeHtml, buildResumeHtmlModified } from "../test-fixtures/resum
 import { GLOBAL_WORKSPACE_ID } from "@adlo/kernel";
 
 export const now = Date.now();
+
+let mockGitVisBranchLabelState: GitVisBranchLabelState = { workspaces: {} };
+
+export function getMockGitVisBranchLabelState(): GitVisBranchLabelState {
+  return mockGitVisBranchLabelState;
+}
+
+export function setMockGitVisBranchLabelState(state: GitVisBranchLabelState): void {
+  mockGitVisBranchLabelState = state;
+}
 
 export let workspaceRoot =
   (import.meta.env.VITE_ADL_DEFAULT_WORKSPACE_PATH as string | undefined)?.trim() || "E:/OnlineEditing";

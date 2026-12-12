@@ -3,13 +3,14 @@ import { spawn } from 'node:child_process';
 import fsSync from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { IpcResult, GitBranchSummary } from '../../src/kernel/index';
+import type { IpcResult, GitBranchSummary, GitVisBranchLabelState } from '../../src/kernel/index';
 import * as git from './git';
 import * as files from './files';
 import * as search from './search';
 import * as ciModule from './ci';
 import * as logging from './logging';
 import * as gitVis from './gitVisualization';
+import { readGitVisBranchLabelState, writeGitVisBranchLabelState } from './gitVisBranchLabelState';
 import * as siteMetaCache from './siteMetaCache';
 import { workspaceWatchers } from './workspaceWatcher';
 import { createPreviewPageMetaService } from './pageMetaService';
@@ -1276,6 +1277,30 @@ const routes: Route[] = [
       if (!rootPath?.trim()) return fail('rootPath is required', 'INVALID_INPUT');
       const data = await gitVis.handleBranchGraph(rootPath);
       return ok(data);
+    },
+  },
+  {
+    method: 'GET',
+    pathname: makePath('/workspace/git-vis-branch-label-state'),
+    handler: async () =>
+      ok((await readGitVisBranchLabelState(process.cwd())) ?? { workspaces: {} }),
+  },
+  {
+    method: 'POST',
+    pathname: makePath('/workspace/git-vis-branch-label-state'),
+    handler: async (_req, body) => {
+      const state = body as { workspaces?: unknown } | undefined;
+      if (
+        !state ||
+        typeof state !== 'object' ||
+        typeof state.workspaces !== 'object' ||
+        state.workspaces === null ||
+        Array.isArray(state.workspaces)
+      ) {
+        return fail('workspaces object is required', 'INVALID_INPUT');
+      }
+      await writeGitVisBranchLabelState(process.cwd(), state as GitVisBranchLabelState);
+      return ok(null);
     },
   },
   {

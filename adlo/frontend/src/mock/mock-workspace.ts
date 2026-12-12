@@ -3,6 +3,7 @@ import type { WorkspaceBridge } from "../shared/ipc";
 import type {
   GitBranchSummary,
   GitSnapshot,
+  GitVisBranchLabelState,
   WorktreeInfo,
   WorkspaceChangePreview,
   WorkspaceFileChangedEvent,
@@ -28,6 +29,8 @@ import {
   emptyDirectories,
   emptyGitSnapshot,
   ensureRecentWorkspace,
+  getMockGitVisBranchLabelState,
+  setMockGitVisBranchLabelState,
   fileVersions,
   recentWorkspaces,
   setMockCurrentWorkspace,
@@ -696,6 +699,14 @@ export const mockWorkspace: WorkspaceBridge = {
       branches: allBranches,
     },
   }),
+  gitVisBranchLabelStateGet: async () => ({
+    ok: true as const,
+    data: getMockGitVisBranchLabelState(),
+  }),
+  gitVisBranchLabelStateSet: async (state: GitVisBranchLabelState) => {
+    setMockGitVisBranchLabelState(state);
+    return { ok: true as const, data: undefined };
+  },
   gitVisFileHotspots: async () => ({
     ok: true as const,
     data: fileHotspotsMockData,
