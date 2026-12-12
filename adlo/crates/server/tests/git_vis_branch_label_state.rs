@@ -74,6 +74,28 @@ async fn removing_workspace_from_sidebar_deletes_its_branch_label_state() {
 }
 
 #[tokio::test]
+async fn branch_label_state_prunes_ghost_workspace_on_read() {
+    // 读取路径的剪枝：直接预置 ghost（不经 POST 的写入剪枝），GET 必须清掉并写回。
+    let st = state("git-vis-label-state-read-prune").await;
+    let ws = open_workspace_via_api(st.clone(), "git-vis-label-state-read-ws").await;
+
+    let mut workspaces = state_payload(&ws)["workspaces"].as_object().unwrap().clone();
+    workspaces.insert(
+        "ghost-ws".to_string(),
+        json!({ "colorSlots": { "main": 7 }, "labelOrder": ["main"] }),
+    );
+    st.db.put_state(STATE_KEY, &json!({ "workspaces": workspaces }).to_string()).unwrap();
+
+    let (status, body) =
+        send_request(st.clone(), Method::GET, BRANCH_LABEL_STATE_ROUTE, None).await;
+    assert_eq!(status, StatusCode::OK, "unexpected: {body}");
+    let returned = body["data"]["workspaces"].as_object().unwrap();
+    assert!(returned.contains_key(&ws));
+    assert!(!returned.contains_key("ghost-ws"));
+    assert!(!stored_workspaces(&st).contains_key("ghost-ws"));
+}
+
+#[tokio::test]
 async fn branch_label_state_skips_pruning_when_workspace_table_is_empty() {
     // 构造期（尚无任何工作区）的空表不代表用户删光了工作区，不能把状态清空。
     let st = state("git-vis-label-state-empty").await;
