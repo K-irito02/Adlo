@@ -83,7 +83,7 @@ export function CodeEditor({
   onMount,
   extensions: extraExtensions = [],
 }: CodeEditorProps) {
-  const { t, formatT } = useTCopy();
+  const { t } = useTCopy();
   const viewRef = useRef<EditorView | null>(null);
   const mountedRef = useRef(false);
   const viewportAppliedRef = useRef<string | null>(null);
@@ -216,12 +216,12 @@ export function CodeEditor({
         buildCollapsedLinesExtension(
           view.state.doc,
           collapsedLineRanges ?? [],
-          (count) => formatT(t, 'heavyDiffUnchangedLines', { count }),
+          (count) => (t.cmFoldNoChanges as string).replace('$', String(count)),
           onExpandCollapsedRange ?? (() => {}),
         ),
       ),
     });
-  }, [collapsedLineRanges, editorView, formatT, onExpandCollapsedRange, t]);
+  }, [collapsedLineRanges, editorView, onExpandCollapsedRange, t]);
 
   // 会话恢复（Task 27）：挂载并拿到文档行数后，用 clampScrollTop 得到目标偏移
   // 并精确恢复滚动，再按行号重建折叠区间。每个"工作区 + 文件"只应用一次（applied
