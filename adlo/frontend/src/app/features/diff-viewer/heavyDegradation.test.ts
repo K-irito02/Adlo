@@ -109,16 +109,23 @@ describe('heavy diff degradation wiring (方案A)', () => {
       'utf8',
     );
     expect(codeEditorSource).toContain('buildCollapsedLinesExtension');
+    expect(codeEditorSource).toContain('collapsedLinesCompartment.reconfigure');
     expect(codeEditorSource).toContain('collapsedLineRanges');
     expect(diffSectionSource).toContain('createScrollSync');
+    expect(diffSectionSource).toContain('controller.attach()');
   });
 
   it('DiffEditorSection：重型确认后异步计算行号标记并下发给 plain 双栏', () => {
+    const codeEditorSource = readFileSync(
+      new URL('../editor/CodeEditor.tsx', import.meta.url),
+      'utf8',
+    );
     expect(diffSectionSource).toContain('computeHeavyLineChanges');
     expect(diffSectionSource).toContain('lineNumberHighlights={');
     expect(diffSectionSource).toContain('adl-cm-line-number--removed');
     expect(diffSectionSource).toContain('adl-cm-line-number--added');
     expect(diffSectionSource).toContain('setTimeout');
+    expect(codeEditorSource).toContain('lineMarkerCompartment.reconfigure');
   });
 
   it('SearchSettingsDialog：陈旧选中 id 走可见性派生回退（复审 M2）', () => {
