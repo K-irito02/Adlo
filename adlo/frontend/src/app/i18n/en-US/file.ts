@@ -158,6 +158,7 @@ export const fileEn = {
   heavyPreviewHintDiff:
     '{name} ({size}) has a lot of content. To stay responsive, the diff renders in simplified mode (no syntax highlighting, per-character marks, or merge controls); all added/removed lines remain reviewable.',
   heavyPreviewOpen: 'Open anyway',
+  heavyDiffUnchangedLines: '{count} unchanged lines (click to expand)',
   sessionLastFileMissing: 'The file opened last time no longer exists',
   searchHitStale: 'Outdated',
   searchStaleSummary: '{count} results are outdated',

@@ -1,5 +1,6 @@
 export { DiffViewer, type DiffViewerProps } from './DiffViewer';
 export { buildCollapsedUnchangedRanges } from './diffViewerUtils';
+export { createScrollSync, type ScrollBox } from './scrollSync';
 
 export type {
   PreviewDiffRange,

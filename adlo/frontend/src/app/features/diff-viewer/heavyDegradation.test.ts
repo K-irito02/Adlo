@@ -103,14 +103,14 @@ describe('heavy diff degradation wiring (方案A)', () => {
     expect(codeEditorSource).toMatch(/useFoldMarkerAutoHide\([\s\S]*?!languageSupportsFolding/);
   });
 
-  it('CodeEditor：重型折叠区间通过 foldEffect / unfoldEffect 应用', () => {
+  it('CodeEditor：重型折叠区间通过虚线分隔 widget 应用，并同步滚动', () => {
     const codeEditorSource = readFileSync(
       new URL('../editor/CodeEditor.tsx', import.meta.url),
       'utf8',
     );
-    expect(codeEditorSource).toContain('foldEffect.of');
-    expect(codeEditorSource).toContain('unfoldEffect.of');
+    expect(codeEditorSource).toContain('buildCollapsedLinesExtension');
     expect(codeEditorSource).toContain('collapsedLineRanges');
+    expect(diffSectionSource).toContain('createScrollSync');
   });
 
   it('DiffEditorSection：重型确认后异步计算行号标记并下发给 plain 双栏', () => {

@@ -16,6 +16,7 @@ import { HeavyPreviewGate } from '../HeavyPreviewGate';
 import { formatBytes } from '@root/design-system/html';
 import { computePreviewDiffVisualRanges } from '@features/diff-viewer';
 import { computeCollapsedUnchangedRanges, computeHeavyLineChanges } from '@features/diff-viewer';
+import { createScrollSync } from '@features/diff-viewer';
 import type { CollapsedLineRange, HeavyLineChanges } from '@features/diff-viewer';
 import type { PreviewDiffCollapsedRange } from '@features/diff-viewer';
 import { LazyMarkdownPreviewWrapper } from '@features/preview';
@@ -134,6 +135,35 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
     base: CollapsedLineRange[];
     current: CollapsedLineRange[];
   } | null>(null);
+  const heavyBaseEditorRef = useRef<EditorRef | null>(null);
+  const heavyCurrentEditorRef = useRef<EditorRef | null>(null);
+  const expandHeavyCollapsedRange = useCallback(
+    (pane: 'base' | 'current', range: CollapsedLineRange) => {
+      setHeavyCollapsedRanges((prev) => {
+        if (!prev) {
+          return prev;
+        }
+        const index = prev[pane].findIndex(
+          (item) => item.fromLine === range.fromLine && item.toLine === range.toLine,
+        );
+        if (index < 0) {
+          return prev;
+        }
+        const removeAt = (items: CollapsedLineRange[]) =>
+          items.filter((_, itemIndex) => itemIndex !== index);
+        return { base: removeAt(prev.base), current: removeAt(prev.current) };
+      });
+    },
+    [],
+  );
+  const expandHeavyBaseRange = useCallback(
+    (range: CollapsedLineRange) => expandHeavyCollapsedRange('base', range),
+    [expandHeavyCollapsedRange],
+  );
+  const expandHeavyCurrentRange = useCallback(
+    (range: CollapsedLineRange) => expandHeavyCollapsedRange('current', range),
+    [expandHeavyCollapsedRange],
+  );
   const heavyLineMarkersArmed =
     !!changePreview &&
     isHeavyPreview &&
@@ -173,6 +203,22 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
       clearTimeout(timer);
     };
   }, [changePreview, heavyLineMarkersArmed]);
+
+  useEffect(() => {
+    if (!heavyLineMarkersArmed) {
+      return;
+    }
+    const baseScroller = heavyBaseEditorRef.current?.getDomNode?.()?.querySelector('.cm-scroller');
+    const currentScroller = heavyCurrentEditorRef.current
+      ?.getDomNode?.()
+      ?.querySelector('.cm-scroller');
+    if (!(baseScroller instanceof HTMLElement) || !(currentScroller instanceof HTMLElement)) {
+      return;
+    }
+    const controller = createScrollSync(baseScroller, currentScroller);
+    controller.attach();
+    return () => controller.detach();
+  }, [editorMountVersion, heavyLineMarkersArmed]);
   const baseLineNumberHighlights = useMemo(
     () =>
       heavyLineChanges
@@ -488,13 +534,23 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
                     readOnly={true}
                     lineNumbers={lineNumbersEnabled}
                     wordWrap={wordWrapEnabled}
-                    onMount={handleEditorMount}
+                    onMount={(editor) => {
+                      if (pane === 'base') {
+                        heavyBaseEditorRef.current = editor;
+                      } else {
+                        heavyCurrentEditorRef.current = editor;
+                      }
+                      handleEditorMount(editor);
+                    }}
                     fileKey={`${changePreview.path}#${pane}`}
                     lineNumberHighlights={
                       pane === 'base' ? baseLineNumberHighlights : currentLineNumberHighlights
                     }
                     collapsedLineRanges={
                       pane === 'base' ? heavyCollapsedRanges?.base : heavyCollapsedRanges?.current
+                    }
+                    onExpandCollapsedRange={
+                      pane === 'base' ? expandHeavyBaseRange : expandHeavyCurrentRange
                     }
                   />
                 </Suspense>

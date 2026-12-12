@@ -156,6 +156,7 @@ export const fileZh = {
   heavyPreviewHintDiff:
     '{name}（{size}）内容较多。为保持流畅，差异以简化模式渲染（无语法高亮、逐字标红与合并按钮），增删行完整可审。',
   heavyPreviewOpen: '仍然打开',
+  heavyDiffUnchangedLines: '{count} 行未变更（点击展开）',
   sessionLastFileMissing: '上次打开的文件已不存在',
   searchHitStale: '已失效',
   searchStaleSummary: '{count} 处结果已失效',
