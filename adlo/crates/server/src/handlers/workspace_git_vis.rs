@@ -16,8 +16,8 @@ use crate::git_vis_cache::{
 use crate::ipc;
 use adl_errors::AppError;
 use adl_types::{
-    GitVisBranchGraph, GitVisCodeEvolution, GitVisCommitStats, GitVisContributorModules,
-    GitVisFileHotspots,
+    GitVisBranchGraph, GitVisBranchLabelState, GitVisCodeEvolution, GitVisCommitStats,
+    GitVisContributorModules, GitVisFileHotspots,
 };
 use axum::extract::State;
 use axum::response::IntoResponse;
@@ -176,5 +176,27 @@ pub async fn file_hotspots(
     )
     .await
     .and_then(|data: GitVisFileHotspots| serde_json::to_value(&data).map_err(AppError::from));
+    ipc::to_response(result)
+}
+
+/// GET `/workspace/git-vis/branch-label-state` — workspace-scoped label colors/order.
+pub async fn get_branch_label_state(State(state): State<ServerState>) -> impl IntoResponse {
+    let result = crate::git_vis_branch_label_state::load(&state.db)
+        .and_then(|data| serde_json::to_value(data).map_err(AppError::from));
+    ipc::to_response(result)
+}
+
+/// POST `/workspace/git-vis/branch-label-state` — prunes inactive workspaces,
+/// then writes the whole state.
+pub async fn set_branch_label_state(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let mut input = match ipc::json_body::<GitVisBranchLabelState>(body).await {
+        Ok(value) => value,
+        Err((_, msg)) => return ipc::to_response(Err(AppError::InvalidInput(msg))),
+    };
+    let result = crate::git_vis_branch_label_state::save(&state.db, &mut input)
+        .and_then(|()| serde_json::to_value(()).map_err(AppError::from));
     ipc::to_response(result)
 }

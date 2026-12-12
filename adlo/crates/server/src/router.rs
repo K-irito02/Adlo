@@ -207,6 +207,11 @@ pub fn app_router(_state: ServerState) -> Router<ServerState> {
             post(handlers::workspace_git_vis::contributor_modules),
         )
         .route("/workspace/git-vis/branch-graph", post(handlers::workspace_git_vis::branch_graph))
+        .route(
+            "/workspace/git-vis/branch-label-state",
+            get(handlers::workspace_git_vis::get_branch_label_state)
+                .post(handlers::workspace_git_vis::set_branch_label_state),
+        )
         .route("/workspace/git-vis/file-hotspots", post(handlers::workspace_git_vis::file_hotspots))
         // Storage domain (Plan C Task 2 — browser-mode mirror of the shell
         // storage commands; B5: no `/storage/restart-backend`, adl-server never

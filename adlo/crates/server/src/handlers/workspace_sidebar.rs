@@ -238,6 +238,13 @@ pub async fn remove_from_sidebar(
             .load_entity::<WorkspaceMeta>(EntityTable::Workspaces, &workspace_id)?
             .map(|m| m.root_path);
         let report = db.purge_workspace(&workspace_id, root_path.as_deref())?;
+        if let Err(error) = crate::git_vis_branch_label_state::remove_workspace(db, &workspace_id) {
+            tracing::warn!(
+                workspace_id = %workspace_id,
+                error = %error,
+                "failed to remove workspace-scoped git vis branch label state"
+            );
+        }
         tracing::info!(
             workspace_id = %report.workspace_id,
             total_rows_deleted = report.total_rows_deleted,
