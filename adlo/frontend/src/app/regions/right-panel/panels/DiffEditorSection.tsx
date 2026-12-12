@@ -15,9 +15,16 @@ import { profileDiffCost } from '../diffCost';
 import { HeavyPreviewGate } from '../HeavyPreviewGate';
 import { formatBytes } from '@root/design-system/html';
 import { computePreviewDiffVisualRanges } from '@features/diff-viewer';
-import { computeCollapsedUnchangedRanges, computeHeavyLineChanges } from '@features/diff-viewer';
+import {
+  computeCollapsedUnchangedRangePairs,
+  computeHeavyLineChanges,
+} from '@features/diff-viewer';
 import { createScrollSync } from '@features/diff-viewer';
-import type { CollapsedLineRange, HeavyLineChanges } from '@features/diff-viewer';
+import type {
+  CollapsedLineRange,
+  CollapsedLineRangePair,
+  HeavyLineChanges,
+} from '@features/diff-viewer';
 import type { PreviewDiffCollapsedRange } from '@features/diff-viewer';
 import { LazyMarkdownPreviewWrapper } from '@features/preview';
 import { resolvePreviewOwner } from '@features/preview/previewExternal';
@@ -131,10 +138,9 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
 
   // 重型差异行号着色：只在确认后的 plain 双栏启用，首帧后计算，失败就不着色。
   const [heavyLineChanges, setHeavyLineChanges] = useState<HeavyLineChanges | null>(null);
-  const [heavyCollapsedRanges, setHeavyCollapsedRanges] = useState<{
-    base: CollapsedLineRange[];
-    current: CollapsedLineRange[];
-  } | null>(null);
+  const [heavyCollapsedRanges, setHeavyCollapsedRanges] = useState<CollapsedLineRangePair[] | null>(
+    null,
+  );
   const heavyBaseEditorRef = useRef<EditorRef | null>(null);
   const heavyCurrentEditorRef = useRef<EditorRef | null>(null);
   const expandHeavyCollapsedRange = useCallback(
@@ -143,15 +149,15 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
         if (!prev) {
           return prev;
         }
-        const index = prev[pane].findIndex(
-          (item) => item.fromLine === range.fromLine && item.toLine === range.toLine,
-        );
+        const index = prev.findIndex((pair) => {
+          const side = pair[pane];
+          return side !== null && side.fromLine === range.fromLine && side.toLine === range.toLine;
+        });
         if (index < 0) {
           return prev;
         }
-        const removeAt = (items: CollapsedLineRange[]) =>
-          items.filter((_, itemIndex) => itemIndex !== index);
-        return { base: removeAt(prev.base), current: removeAt(prev.current) };
+        // 同一段未变更行在两侧成对折叠：展开一侧即展开另一侧。
+        return prev.filter((_, pairIndex) => pairIndex !== index);
       });
     },
     [],
@@ -183,20 +189,7 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
         return;
       }
       setHeavyLineChanges(next);
-      setHeavyCollapsedRanges(
-        next
-          ? {
-              base: computeCollapsedUnchangedRanges(
-                next.removed,
-                baseContent ? baseContent.split(/\r\n|\r|\n/).length : 0,
-              ),
-              current: computeCollapsedUnchangedRanges(
-                next.added,
-                currentContent ? currentContent.split(/\r\n|\r|\n/).length : 0,
-              ),
-            }
-          : null,
-      );
+      setHeavyCollapsedRanges(next ? computeCollapsedUnchangedRangePairs(next) : null);
     }, 0);
     return () => {
       cancelled = true;
@@ -547,7 +540,9 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
                       pane === 'base' ? baseLineNumberHighlights : currentLineNumberHighlights
                     }
                     collapsedLineRanges={
-                      pane === 'base' ? heavyCollapsedRanges?.base : heavyCollapsedRanges?.current
+                      pane === 'base'
+                        ? heavyCollapsedRanges?.flatMap((pair) => pair.base ?? [])
+                        : heavyCollapsedRanges?.flatMap((pair) => pair.current ?? [])
                     }
                     onExpandCollapsedRange={
                       pane === 'base' ? expandHeavyBaseRange : expandHeavyCurrentRange

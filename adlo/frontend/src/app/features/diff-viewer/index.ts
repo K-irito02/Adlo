@@ -13,5 +13,11 @@ export {
   computePreviewDiffRanges,
   computePreviewDiffVisualRanges,
 } from './changePreviewDiffRanges';
-export { computeHeavyLineChanges, type HeavyLineChanges } from './heavyLineDiff';
-export { computeCollapsedUnchangedRanges, type CollapsedLineRange } from './heavyLineDiff';
+export {
+  computeHeavyLineChanges,
+  computeCollapsedUnchangedRangePairs,
+  type HeavyLineChanges,
+  type UnchangedLineRun,
+  type CollapsedLineRange,
+  type CollapsedLineRangePair,
+} from './heavyLineDiff';

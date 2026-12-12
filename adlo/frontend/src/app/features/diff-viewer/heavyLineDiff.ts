@@ -9,15 +9,33 @@
  *   (the UI then shows plain, uncolored line numbers).
  */
 
+/** 对齐后的一段未变更行：两侧行号一一对应。 */
+export interface UnchangedLineRun {
+  baseFrom: number;
+  baseTo: number;
+  currentFrom: number;
+  currentTo: number;
+}
+
 export interface HeavyLineChanges {
   removed: ReadonlySet<number>;
   added: ReadonlySet<number>;
+  /** 对齐得到的未变更行段，供两栏折叠同步。 */
+  unchangedRuns: readonly UnchangedLineRun[];
+  baseLineCount: number;
+  currentLineCount: number;
 }
 
 export interface CollapsedLineRange {
   /** 1-based, inclusive. */
   fromLine: number;
   toLine: number;
+}
+
+/** 同一段未变更行在两侧的折叠区间；某侧不足阈值时为 null（该侧保持可见）。 */
+export interface CollapsedLineRangePair {
+  base: CollapsedLineRange | null;
+  current: CollapsedLineRange | null;
 }
 
 const SEARCH_WINDOW = 256;
@@ -63,7 +81,13 @@ export function computeHeavyLineChanges(
   const currentLines = splitLines(currentContent);
 
   if (baseLines.length === 0 && currentLines.length === 0) {
-    return { removed: new Set(), added: new Set() };
+    return {
+      removed: new Set(),
+      added: new Set(),
+      unchangedRuns: [],
+      baseLineCount: 0,
+      currentLineCount: 0,
+    };
   }
   if (Math.max(baseLines.length, currentLines.length) > MAX_LINES) {
     return null;
@@ -72,12 +96,18 @@ export function computeHeavyLineChanges(
     return {
       removed: new Set(),
       added: new Set(currentLines.map((_, index) => index + 1)),
+      unchangedRuns: [],
+      baseLineCount: 0,
+      currentLineCount: currentLines.length,
     };
   }
   if (currentLines.length === 0) {
     return {
       removed: new Set(baseLines.map((_, index) => index + 1)),
       added: new Set(),
+      unchangedRuns: [],
+      baseLineCount: baseLines.length,
+      currentLineCount: 0,
     };
   }
 
@@ -96,21 +126,44 @@ export function computeHeavyLineChanges(
 
   let baseIndex = 0;
   let currentIndex = 0;
+  const unchangedRuns: UnchangedLineRun[] = [];
+  let runBaseFrom = -1;
+  let runCurrentFrom = -1;
+  // 只有两侧行号都同进同退时才算未变更；一旦出现增删改就收口当前段。
+  const closeRun = () => {
+    if (runBaseFrom < 0) {
+      return;
+    }
+    unchangedRuns.push({
+      baseFrom: runBaseFrom + 1,
+      baseTo: baseIndex,
+      currentFrom: runCurrentFrom + 1,
+      currentTo: currentIndex,
+    });
+    runBaseFrom = -1;
+    runCurrentFrom = -1;
+  };
   while (baseIndex < baseLines.length || currentIndex < currentLines.length) {
     if (outOfBudget()) {
       return null;
     }
     if (baseIndex >= baseLines.length) {
+      closeRun();
       added.add(currentIndex + 1);
       currentIndex += 1;
       continue;
     }
     if (currentIndex >= currentLines.length) {
+      closeRun();
       removed.add(baseIndex + 1);
       baseIndex += 1;
       continue;
     }
     if (baseLines[baseIndex] === currentLines[currentIndex]) {
+      if (runBaseFrom < 0) {
+        runBaseFrom = baseIndex;
+        runCurrentFrom = currentIndex;
+      }
       baseIndex += 1;
       currentIndex += 1;
       continue;
@@ -141,6 +194,7 @@ export function computeHeavyLineChanges(
       }
     }
 
+    closeRun();
     if (baseSkip > 0 && (currentSkip < 0 || baseSkip <= currentSkip)) {
       for (let skip = 0; skip < baseSkip; skip += 1) {
         removed.add(baseIndex + skip + 1);
@@ -163,47 +217,71 @@ export function computeHeavyLineChanges(
     }
   }
 
-  return { removed, added };
+  closeRun();
+  return {
+    removed,
+    added,
+    unchangedRuns,
+    baseLineCount: baseLines.length,
+    currentLineCount: currentLines.length,
+  };
 }
 
 /**
- * Inverts changed lines into collapsible unchanged blocks, keeping context
- * around every change. Short gaps stay visible so the diff remains readable.
+ * 把对齐得到的未变更行段折算成两侧可折叠区间，`contextLines` 行留给变更处，
+ * 短于 `minHiddenLines` 的段落保持可见。
  */
-export function computeCollapsedUnchangedRanges(
-  changed: ReadonlySet<number>,
-  totalLines: number,
+export function computeCollapsedUnchangedRangePairs(
+  changes: HeavyLineChanges,
   contextLines = 3,
   minHiddenLines = 8,
-): CollapsedLineRange[] {
-  if (totalLines <= 0 || changed.size === 0) {
-    return [];
-  }
-  const keep = new Uint8Array(totalLines + 2);
-  for (const lineNumber of changed) {
-    if (!Number.isInteger(lineNumber) || lineNumber < 1 || lineNumber > totalLines) {
+): CollapsedLineRangePair[] {
+  const pairs: CollapsedLineRangePair[] = [];
+  for (const run of changes.unchangedRuns) {
+    const base = trimRun(
+      run.baseFrom,
+      run.baseTo,
+      contextLines,
+      run.baseFrom > 1,
+      run.baseTo < changes.baseLineCount,
+    );
+    const current = trimRun(
+      run.currentFrom,
+      run.currentTo,
+      contextLines,
+      run.currentFrom > 1,
+      run.currentTo < changes.currentLineCount,
+    );
+    const baseHidden = hiddenLength(base);
+    const currentHidden = hiddenLength(current);
+    // 任一侧够长就折叠这一段：另一侧保持可见，不做无意义的隐藏。
+    if (Math.max(baseHidden, currentHidden) < minHiddenLines) {
       continue;
     }
-    const from = Math.max(1, lineNumber - contextLines);
-    const to = Math.min(totalLines, lineNumber + contextLines);
-    for (let line = from; line <= to; line += 1) {
-      keep[line] = 1;
-    }
+    pairs.push({
+      base: baseHidden >= minHiddenLines ? base : null,
+      current: currentHidden >= minHiddenLines ? current : null,
+    });
   }
+  return pairs;
+}
 
-  const ranges: CollapsedLineRange[] = [];
-  let start = 0;
-  for (let line = 1; line <= totalLines + 1; line += 1) {
-    const hidden = line <= totalLines && keep[line] === 0;
-    if (hidden && start === 0) {
-      start = line;
-    } else if (!hidden && start !== 0) {
-      const end = line - 1;
-      if (end - start + 1 >= minHiddenLines) {
-        ranges.push({ fromLine: start, toLine: end });
-      }
-      start = 0;
-    }
+function hiddenLength(range: CollapsedLineRange | null): number {
+  return range ? range.toLine - range.fromLine + 1 : 0;
+}
+
+/** 收窄到变更处之外；贴文件首/尾的一侧没有相邻变更，无需留上下文。 */
+function trimRun(
+  from: number,
+  to: number,
+  contextLines: number,
+  trimStart: boolean,
+  trimEnd: boolean,
+): CollapsedLineRange | null {
+  const start = trimStart ? from + contextLines : from;
+  const end = trimEnd ? to - contextLines : to;
+  if (end < start) {
+    return null;
   }
-  return ranges;
+  return { fromLine: start, toLine: end };
 }
