@@ -108,10 +108,10 @@ describe('heavy diff degradation wiring (方案A)', () => {
       new URL('../editor/CodeEditor.tsx', import.meta.url),
       'utf8',
     );
-    expect(codeEditorSource).toContain('buildCollapsedLinesExtension');
-    expect(codeEditorSource).toContain('collapsedLinesCompartment.reconfigure');
-    expect(codeEditorSource).toContain('collapsedLineRanges');
-    expect(diffSectionSource).toContain('createScrollSync');
+    expect(codeEditorSource).toContain('buildCollapsedLinesExtension(');
+    expect(codeEditorSource).toContain('collapsedLinesCompartment.reconfigure(');
+    expect(codeEditorSource).toContain('collapsedLineRanges ?? []');
+    expect(diffSectionSource).toContain('createScrollSync(');
     expect(diffSectionSource).toContain('controller.attach()');
   });
 

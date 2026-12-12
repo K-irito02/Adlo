@@ -245,8 +245,8 @@
   font-size: 0.8em;
   cursor: pointer;
   user-select: none;
-  /* 真实按钮默认外观清零，只保留虚线分隔条形态。 */
-  width: 100%;
+  /* 真实按钮默认外观清零，只保留虚线分隔条形态。
+     宽度交给块级 flex 自动填充，避免 width:100% 叠加左右 margin 后溢出。 */
   border: 0;
   background: transparent;
   font-family: inherit;
