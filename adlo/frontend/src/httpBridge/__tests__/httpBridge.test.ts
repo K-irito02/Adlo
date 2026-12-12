@@ -239,3 +239,31 @@ describe('createHttpBridge — clipboard asset URLs', () => {
     expect(bridge.clipboard.getThumbUrl('a/b/')).toBe('');
   });
 });
+
+describe('createHttpBridge — git vis branch label state', () => {
+  it('maps gitVisBranchLabelStateGet to GET /workspace/git-vis/branch-label-state', async () => {
+    const fetchMock = mockFetch(jsonResponse(200, { ok: true, data: { workspaces: {} } }));
+    const { createHttpBridge } = await import('../../httpBridge');
+    const bridge = createHttpBridge({ baseUrl: 'http://127.0.0.1:9999' });
+    await bridge.workspace.gitVisBranchLabelStateGet();
+    const init = fetchMock.mock.calls[0]?.[1];
+    expect(init?.method ?? 'GET').toBe('GET');
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://127.0.0.1:9999/workspace/git-vis/branch-label-state',
+    );
+  });
+
+  it('maps gitVisBranchLabelStateSet to POST with the whole state body', async () => {
+    const fetchMock = mockFetch(jsonResponse(200, { ok: true, data: null }));
+    const { createHttpBridge } = await import('../../httpBridge');
+    const bridge = createHttpBridge({ baseUrl: 'http://127.0.0.1:9999' });
+    const state = {
+      workspaces: { 'ws-1': { colorSlots: { main: 5 }, labelOrder: ['main'] } },
+    };
+    await bridge.workspace.gitVisBranchLabelStateSet(state);
+    const init = fetchMock.mock.calls[0]?.[1];
+    expect(init?.method).toBe('POST');
+    const body = typeof init?.body === 'string' ? init.body : '{}';
+    expect(JSON.parse(body)).toEqual(state);
+  });
+});

@@ -25,11 +25,17 @@ import { createEditorRef } from './editorAdapters';
 import { getThemeExtension, getPhrasesExtension } from './cmTheme';
 import { getLanguageExtension, languageSupportsFolding } from './cmLanguages';
 import { createFoldGutterExtension } from './cmFoldGutter';
+import { buildCollapsedLinesExtension } from './cmCollapsedLines';
+import {
+  buildLineNumberHighlightsExtension,
+  type LineNumberHighlight,
+} from './cmLineNumberHighlights';
 import { FoldTooltipOverlay } from './FoldTooltipOverlay';
 import { scrollLeftSyncExtension } from './cmScrollSync';
 import { useFoldMarkerAutoHide } from './useFoldMarkerAutoHide';
 import { useTCopy } from '@app/i18n/useTCopy';
 import { cn } from '@/lib/utils';
+import type { CollapsedLineRange } from '@features/diff-viewer';
 
 export interface CodeEditorProps {
   value: string;
@@ -43,6 +49,12 @@ export interface CodeEditorProps {
   workspaceId?: string;
   /** 跨重启恢复的视口（`adl:session.editorViewport`，Task 27） */
   viewport?: PersistedViewport | null;
+  /** 只给指定行号加 CSS 类（重型差异的增删行着色）。 */
+  lineNumberHighlights?: readonly LineNumberHighlight[];
+  /** 自动折叠的未变更行区间（重型差异 plain 双栏）。 */
+  collapsedLineRanges?: readonly CollapsedLineRange[];
+  /** 点击自动折叠条时展开对应区间。 */
+  onExpandCollapsedRange?: (range: CollapsedLineRange) => void;
   onChange?: (value: string) => void;
   onMount?: (editor: EditorRef) => void;
   extensions?: Extension[];
@@ -51,6 +63,8 @@ export interface CodeEditorProps {
 const lineNumbersCompartment = new Compartment();
 const wordWrapCompartment = new Compartment();
 const foldGutterCompartment = new Compartment();
+const lineMarkerCompartment = new Compartment();
+const collapsedLinesCompartment = new Compartment();
 
 export function CodeEditor({
   value,
@@ -62,6 +76,9 @@ export function CodeEditor({
   fileKey,
   workspaceId,
   viewport,
+  lineNumberHighlights,
+  collapsedLineRanges,
+  onExpandCollapsedRange,
   onChange,
   onMount,
   extensions: extraExtensions = [],
@@ -124,6 +141,8 @@ export function CodeEditor({
       keymap.of(closeBracketsKeymap),
       codeFolding(),
       foldGutterCompartment.of(gutterEnabled ? createFoldGutterExtension() : []),
+      lineMarkerCompartment.of([]),
+      collapsedLinesCompartment.of([]),
       wordWrapCompartment.of(wordWrap ? EditorView.lineWrapping : []),
       scrollLeftSyncExtension,
       gutterHoverSync(),
@@ -174,6 +193,35 @@ export function CodeEditor({
       ],
     });
   }, [lineNumbersEnabled, wordWrap]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) {
+      return;
+    }
+    view.dispatch({
+      effects: lineMarkerCompartment.reconfigure(
+        buildLineNumberHighlightsExtension(view.state.doc, lineNumberHighlights ?? []),
+      ),
+    });
+  }, [lineNumberHighlights, editorView]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) {
+      return;
+    }
+    view.dispatch({
+      effects: collapsedLinesCompartment.reconfigure(
+        buildCollapsedLinesExtension(
+          view.state.doc,
+          collapsedLineRanges ?? [],
+          (count) => (t.cmFoldNoChanges as string).replace('$', String(count)),
+          onExpandCollapsedRange ?? (() => {}),
+        ),
+      ),
+    });
+  }, [collapsedLineRanges, editorView, onExpandCollapsedRange, t]);
 
   // 会话恢复（Task 27）：挂载并拿到文档行数后，用 clampScrollTop 得到目标偏移
   // 并精确恢复滚动，再按行号重建折叠区间。每个"工作区 + 文件"只应用一次（applied

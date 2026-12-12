@@ -32,12 +32,12 @@
 
 ### 1.3 规模
 
-当前 **49 条规则**（不含本目录的 `README.md` 索引）：
+当前 **50 条规则**（不含本目录的 `README.md` 索引）：
 
 | 应用方式 | 条数 | 含义 |
 |----------|------|------|
 | `alwaysApply: true` | 7 | 全局常驻，任何任务都生效 |
-| `alwaysApply: false` | 42 | 40 条按 `globs` 命中才注入，2 条按需不注入（`ui-patterns.md`、`review-judgements.md`，见 §6 登记） |
+| `alwaysApply: false` | 43 | 41 条按 `globs` 命中才注入，2 条按需不注入（`ui-patterns.md`、`review-judgements.md`，见 §6 登记） |
 
 > 条数以 `.agents/rules/` 实际文件为准；`scripts/check-agent-dirs.test.mjs` 会在 pre-commit 校验本表与目录一致。
 
@@ -140,7 +140,7 @@ alwaysApply: false
 | `error-handling.md` | 错误处理与加载状态 |
 | `shell-encoding.md` | 终端中文编码、只读场景与批量替换约束 |
 
-> 其余 42 条为 `alwaysApply: false`：40 条按 `globs` 生效，`ui-patterns.md`（按需速查）与 `review-judgements.md`（按需审查）不注入；清单见 §6「应用方式」列。（`commands.md` 与 `multi-dimensional-architecture-design.md` 自 2026-11-09 起改为 `adlo/**` 命中才注入。）
+> 其余 43 条为 `alwaysApply: false`：41 条按 `globs` 生效，`ui-patterns.md`（按需速查）与 `review-judgements.md`（按需审查）不注入；清单见 §6「应用方式」列。（`commands.md` 与 `multi-dimensional-architecture-design.md` 自 2026-11-09 起改为 `adlo/**` 命中才注入。）
 > `ui-patterns.md`（944 行速查表）自 2026-10-31 起改为**按需查阅**，入口见 `docs/design-system/README.md`。
 
 ---
@@ -205,7 +205,7 @@ alwaysApply: false
 | `bridge-four-implementation-pattern.md` | `ipc/**`、各 bridge、`mock/**`、`httpBridge.ts` | Bridge 四端（Tauri / Preview / HTTP / Mock）行为对齐 |
 | `cross-language-constant-contract.md` | 前后端常量文件 | 跨语言常量契约：两侧钉值测试 + 交叉引用注释 |
 
-### 6.6 前端架构与状态（7）
+### 6.6 前端架构与状态（8）
 
 | 规则文件 | 应用方式 | 约束内容 |
 |----------|----------|----------|
@@ -214,6 +214,7 @@ alwaysApply: false
 | `react-ref-mirror-latest-pattern.md` | `frontend/**` | Ref 镜像最新值，避免过期闭包与监听器重绑 |
 | `createlazyloader-factory-pattern.md` | `frontend/**` | `createLazyLoader` 按工作区 ID 分片懒加载 |
 | `localstorage-central-registry-persistence-architecture.md` | `stores/**` | localStorage 中心登记表：唯一写盘入口 + 构造期水合 |
+| `workspace-scoped-state.md` | `frontend/src/**`、`crates/server/src/**`、`crates/types/src/**` | 按 workspaceId 持久化状态：工作区分桶、删除即清、读写剪枝 |
 | `store-action-jsdoc-annotation-convention.md` | `stores/actions/**` | Store Action 标准 JSDoc（reads / writes / see IPC） |
 | `region-layout-shell-architecture.md` | `app/regions/**` | Region 布局壳：shell 布局与领域功能分离 |
 
@@ -280,6 +281,7 @@ alwaysApply: false
 | 服务端 handler 配方变化 | `rust-server-handler-recipe-pattern.md` |
 | Store / 状态管理变化 | `zustand-patterns.md`、`store-action-jsdoc-annotation-convention.md` |
 | localStorage 持久化架构变化 | `localstorage-central-registry-persistence-architecture.md` |
+| 按 workspaceId 持久化状态变化 | `workspace-scoped-state.md` |
 | 惰性加载工厂模式变化 | `createlazyloader-factory-pattern.md` |
 | 组件拆分阈值 / 架构变化 | `component-architecture.md` |
 | Ref 镜像模式变化 | `react-ref-mirror-latest-pattern.md` |

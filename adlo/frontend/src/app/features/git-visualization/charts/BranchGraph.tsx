@@ -18,7 +18,13 @@ import {
   getRefLabelColor,
   isLocalBranchName,
 } from '../utils/branchLabelColors';
-import { readJson, writeJson } from '@stores/storageHelpers';
+import {
+  EMPTY_BRANCH_LABEL_STATE,
+  mergeBranchLabelOrder,
+  sanitizeBranchLabelState,
+  workspaceLabelState,
+} from '../utils/branchLabelState';
+import type { GitVisBranchLabelState } from '@shared/ipc';
 import { IconFileText } from '@icons/status';
 import type { ColumnInfo } from '../hooks/useLaneAssignment';
 import type { RawBranchGraph } from '../adapters/chartDataAdapters';
@@ -36,22 +42,6 @@ const NODE_RADIUS = 6;
 const MERGE_NODE_SIZE = 12;
 const INITIAL_LOAD = 50;
 const LOAD_MORE = 30;
-const BRANCH_COLOR_STORAGE_KEY = 'adl-git-vis:branch-colors';
-
-/**
- * Persisted name → slot map. Persisting outside React keeps colors stable
- * across refreshes / restarts: existing assignments are reused, so only a
- * newly seen branch needs a free slot.
- */
-function loadBranchColorSlots(): Record<string, number> {
-  const stored = readJson<unknown>(BRANCH_COLOR_STORAGE_KEY, {});
-  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
-    return Object.create(null);
-  }
-  // Slot-level sanitization is centralized in assignBranchColorSlots; this
-  // function only guards the JSON shape.
-  return stored as Record<string, number>;
-}
 
 function branchColorSlotsEqual(
   a: Readonly<Record<string, number>>,
@@ -770,6 +760,9 @@ const TagRow = React.memo(function TagRow({
   }, []);
 
   const labelByOrder = useMemo(() => {
+    if (tagRowOrder.length === 0) {
+      return branchLabels;
+    }
     const byName = new Map(branchLabels.map((l) => [l.name, l]));
     return tagRowOrder
       .map((itemId) => (itemId.startsWith('br:') ? (byName.get(itemId.slice(3)) ?? null) : null))
@@ -1005,6 +998,8 @@ interface BranchGraphProps {
   hasWorkspace?: boolean;
   /** Whether the git snapshot has been loaded (false during initial async load) */
   isGitSnapshotLoaded?: boolean;
+  /** Workspace id used to bucket persisted branch colors/order */
+  workspaceId?: string;
 }
 
 export function BranchGraph({
@@ -1014,6 +1009,7 @@ export function BranchGraph({
   isGitRepo = true,
   hasWorkspace = true,
   isGitSnapshotLoaded = true,
+  workspaceId,
 }: BranchGraphProps) {
   const { t } = useTCopy();
   const locale = navigator.language || 'en-US';
@@ -1033,10 +1029,85 @@ export function BranchGraph({
 
   const adapted = useMemo(() => (data ? adaptBranchGraphData(data) : null), [data]);
 
-  // Persisted name → slot assignment. Valid recorded slots are reused
-  // verbatim; only names without a recorded slot consume a free slot.
-  const [branchColorSlots, setBranchColorSlots] =
-    useState<Record<string, number>>(loadBranchColorSlots);
+  const workspaceKey = workspaceId ?? '';
+  const [labelState, setLabelState] = useState<GitVisBranchLabelState>(EMPTY_BRANCH_LABEL_STATE);
+  const [hydrated, setHydrated] = useState(false);
+  const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingPersistRef = useRef<GitVisBranchLabelState | null>(null);
+
+  const writeLabelState = useCallback((next: GitVisBranchLabelState) => {
+    const bridge = window.digitalLife?.workspace;
+    if (!bridge?.gitVisBranchLabelStateSet) {
+      return;
+    }
+    void bridge.gitVisBranchLabelStateSet(next).catch(() => {
+      // 落盘失败不阻塞界面；下一次拖拽/配色变化会带上完整状态重试。
+    });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const bridge = window.digitalLife?.workspace;
+    if (!bridge?.gitVisBranchLabelStateGet) {
+      // 没有读取通道就不水合，避免把空基线当整表写回；
+      // 当前四端桥接成对提供 Get/Set，此分支仅作防御。
+      return;
+    }
+    void bridge
+      .gitVisBranchLabelStateGet()
+      .then((result) => {
+        if (cancelled || !result.ok) {
+          // 读取失败时保持「未水合」：此时落盘会把空基线当整表写回，
+          // 覆盖其它工作区已保存的颜色与顺序。
+          return;
+        }
+        setLabelState(sanitizeBranchLabelState(result.data));
+        setHydrated(true);
+      })
+      .catch(() => {
+        // 同上：读取失败不落盘，本次会话保持默认配色。
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      // 卸载前把最后一个防抖窗口内的状态落地，避免拖拽顺序静默丢失。
+      if (persistTimerRef.current) {
+        clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+      const pending = pendingPersistRef.current;
+      pendingPersistRef.current = null;
+      if (pending) {
+        writeLabelState(pending);
+      }
+    };
+  }, [writeLabelState]);
+
+  const persistLabelState = useCallback(
+    (next: GitVisBranchLabelState) => {
+      const bridge = window.digitalLife?.workspace;
+      if (!hydrated || !workspaceKey || !bridge?.gitVisBranchLabelStateSet) {
+        return;
+      }
+      if (persistTimerRef.current) {
+        clearTimeout(persistTimerRef.current);
+      }
+      pendingPersistRef.current = next;
+      persistTimerRef.current = setTimeout(() => {
+        persistTimerRef.current = null;
+        pendingPersistRef.current = null;
+        writeLabelState(next);
+      }, 200);
+    },
+    [hydrated, workspaceKey, writeLabelState],
+  );
+
+  const workspaceState = workspaceLabelState(labelState, workspaceKey);
+  const branchColorSlots = workspaceState.colorSlots;
   const allBranchNames = adapted?.allBranches ?? emptyArr;
   const branchColorMap = useMemo(
     () => buildRefLabelColorMap(allBranchNames, branchColorSlots),
@@ -1045,16 +1116,31 @@ export function BranchGraph({
   useEffect(() => {
     // Keep stored colors when the graph has no local branches (initial load /
     // empty workspace) instead of treating history as a complete snapshot.
-    if (!allBranchNames.some(isLocalBranchName)) {
+    if (!hydrated || !workspaceKey || !allBranchNames.some(isLocalBranchName)) {
       return;
     }
-    const next = assignBranchColorSlots(allBranchNames, branchColorSlots);
-    if (branchColorSlotsEqual(next, branchColorSlots)) {
+    const nextSlots = assignBranchColorSlots(allBranchNames, branchColorSlots);
+    if (branchColorSlotsEqual(nextSlots, branchColorSlots)) {
       return;
     }
-    setBranchColorSlots(next);
-    writeJson(BRANCH_COLOR_STORAGE_KEY, next);
-  }, [allBranchNames, branchColorSlots]);
+    const next: GitVisBranchLabelState = {
+      ...labelState,
+      workspaces: {
+        ...labelState.workspaces,
+        [workspaceKey]: { colorSlots: nextSlots, labelOrder: workspaceState.labelOrder },
+      },
+    };
+    setLabelState(next);
+    persistLabelState(next);
+  }, [
+    allBranchNames,
+    branchColorSlots,
+    hydrated,
+    labelState,
+    persistLabelState,
+    workspaceKey,
+    workspaceState.labelOrder,
+  ]);
 
   // Preload avatar images so tooltip card shows them instantly
   useEffect(() => {
@@ -1111,14 +1197,33 @@ export function BranchGraph({
   }, [adapted]);
 
   // ── Flat tag row order (branch labels) ──
-  // Stored as state so drag positions are preserved.
-  const buildTagOrder = useCallback((labels: BranchLabel[]): string[] => {
-    return labels.map((l) => `br:${l.name}`);
-  }, []);
-  const [tagRowOrder, setTagRowOrder] = useState<string[]>([]);
+  // Persisted per workspace in SQLite; drag positions survive restarts.
+  const tagRowOrder = useMemo(
+    () => workspaceState.labelOrder.map((name) => `br:${name}`),
+    [workspaceState.labelOrder],
+  );
+
+  const commitTagOrder = useCallback(
+    (nextIds: string[]) => {
+      if (!workspaceKey) {
+        return;
+      }
+      const labelOrder = nextIds.map((id) => (id.startsWith('br:') ? id.slice(3) : id));
+      const next: GitVisBranchLabelState = {
+        ...labelState,
+        workspaces: {
+          ...labelState.workspaces,
+          [workspaceKey]: { colorSlots: workspaceState.colorSlots, labelOrder },
+        },
+      };
+      setLabelState(next);
+      persistLabelState(next);
+    },
+    [labelState, persistLabelState, workspaceKey, workspaceState.colorSlots],
+  );
 
   // ── Drag-and-drop for tag row labels (simple, matches workspace tab pattern) ──
-  const { draggedId, overId, handleMouseDown } = useMouseDragReorder(tagRowOrder, setTagRowOrder);
+  const { draggedId, overId, handleMouseDown } = useMouseDragReorder(tagRowOrder, commitTagOrder);
 
   // Branch head detection: first occurrence of each branch in topological order = HEAD
   const rows = useMemo(() => {
@@ -1176,31 +1281,40 @@ export function BranchGraph({
     return [...local].sort(compareBranchNames).map((name) => ({ name, progress: progress[name] }));
   }, [adapted]);
 
-  // Merge new labels when data loads, preserving drag-adjusted positions
-  const prevMergeKeyRef = useRef<string | null>(null);
+  // Merge new labels when data loads, preserving persisted positions.
   useEffect(() => {
-    const fresh = buildTagOrder(branchLabels);
-    const freshKey = fresh.join(',');
-    if (freshKey === prevMergeKeyRef.current) {
+    if (!hydrated || !workspaceKey) {
       return;
     }
-    prevMergeKeyRef.current = freshKey;
-    setTagRowOrder((prev) => {
-      if (prev.length === 0) {
-        return fresh;
-      }
-      if (fresh.length === 0) {
-        return prev;
-      }
-      const merged = prev.filter((id) => fresh.includes(id));
-      for (const id of fresh) {
-        if (!merged.includes(id)) {
-          merged.push(id);
-        }
-      }
-      return merged;
-    });
-  }, [branchLabels, buildTagOrder]);
+    const fresh = branchLabels.map((label) => label.name);
+    if (fresh.length === 0) {
+      return;
+    }
+    const merged = mergeBranchLabelOrder(workspaceState.labelOrder, fresh);
+    if (
+      merged.length === workspaceState.labelOrder.length &&
+      merged.every((name, index) => name === workspaceState.labelOrder[index])
+    ) {
+      return;
+    }
+    const next: GitVisBranchLabelState = {
+      ...labelState,
+      workspaces: {
+        ...labelState.workspaces,
+        [workspaceKey]: { colorSlots: workspaceState.colorSlots, labelOrder: merged },
+      },
+    };
+    setLabelState(next);
+    persistLabelState(next);
+  }, [
+    branchLabels,
+    hydrated,
+    labelState,
+    persistLabelState,
+    workspaceKey,
+    workspaceState.colorSlots,
+    workspaceState.labelOrder,
+  ]);
 
   // Rows whose commits are not yet pushed to the branch's remote → translucent.
   // A local branch without a remote (mergeBase absent) marks ALL its commits;

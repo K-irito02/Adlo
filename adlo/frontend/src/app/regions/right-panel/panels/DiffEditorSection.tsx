@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangesPanelProps } from '../types';
 import type { DiffEditorRef, EditorRef } from '@stores/types';
 
@@ -15,6 +15,16 @@ import { profileDiffCost } from '../diffCost';
 import { HeavyPreviewGate } from '../HeavyPreviewGate';
 import { formatBytes } from '@root/design-system/html';
 import { computePreviewDiffVisualRanges } from '@features/diff-viewer';
+import {
+  computeCollapsedUnchangedRangePairs,
+  computeHeavyLineChanges,
+} from '@features/diff-viewer';
+import { createScrollSync } from '@features/diff-viewer';
+import type {
+  CollapsedLineRange,
+  CollapsedLineRangePair,
+  HeavyLineChanges,
+} from '@features/diff-viewer';
 import type { PreviewDiffCollapsedRange } from '@features/diff-viewer';
 import { LazyMarkdownPreviewWrapper } from '@features/preview';
 import { resolvePreviewOwner } from '@features/preview/previewExternal';
@@ -124,6 +134,103 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
     [changePreview],
   );
   const costTier = costProfile ? classifyDiffTier(costProfile) : 'light';
+  const isHeavyPreview = costTier === 'heavy';
+
+  // 重型差异行号着色：只在确认后的 plain 双栏启用，首帧后计算，失败就不着色。
+  const [heavyLineChanges, setHeavyLineChanges] = useState<HeavyLineChanges | null>(null);
+  const [heavyCollapsedRanges, setHeavyCollapsedRanges] = useState<CollapsedLineRangePair[] | null>(
+    null,
+  );
+  const heavyBaseEditorRef = useRef<EditorRef | null>(null);
+  const heavyCurrentEditorRef = useRef<EditorRef | null>(null);
+  const expandHeavyCollapsedRange = useCallback(
+    (pane: 'base' | 'current', range: CollapsedLineRange) => {
+      setHeavyCollapsedRanges((prev) => {
+        if (!prev) {
+          return prev;
+        }
+        const index = prev.findIndex((pair) => {
+          const side = pair[pane];
+          return side !== null && side.fromLine === range.fromLine && side.toLine === range.toLine;
+        });
+        if (index < 0) {
+          return prev;
+        }
+        // 同一段未变更行在两侧成对折叠：展开一侧即展开另一侧。
+        return prev.filter((_, pairIndex) => pairIndex !== index);
+      });
+    },
+    [],
+  );
+  const expandHeavyBaseRange = useCallback(
+    (range: CollapsedLineRange) => expandHeavyCollapsedRange('base', range),
+    [expandHeavyCollapsedRange],
+  );
+  const expandHeavyCurrentRange = useCallback(
+    (range: CollapsedLineRange) => expandHeavyCollapsedRange('current', range),
+    [expandHeavyCollapsedRange],
+  );
+  const heavyLineMarkersArmed =
+    !!changePreview &&
+    isHeavyPreview &&
+    isHeavyPreviewConfirmed(selectedChangePreviewWorkspaceId, changePreview.path);
+  useEffect(() => {
+    if (!changePreview || !heavyLineMarkersArmed) {
+      setHeavyLineChanges(null);
+      setHeavyCollapsedRanges(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      const baseContent = changePreview.baseContent;
+      const currentContent = changePreview.currentContent;
+      const next = computeHeavyLineChanges(baseContent, currentContent);
+      if (cancelled) {
+        return;
+      }
+      setHeavyLineChanges(next);
+      setHeavyCollapsedRanges(next ? computeCollapsedUnchangedRangePairs(next) : null);
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [changePreview, heavyLineMarkersArmed]);
+
+  useEffect(() => {
+    if (!heavyLineMarkersArmed) {
+      return;
+    }
+    const baseScroller = heavyBaseEditorRef.current?.getDomNode?.()?.querySelector('.cm-scroller');
+    const currentScroller = heavyCurrentEditorRef.current
+      ?.getDomNode?.()
+      ?.querySelector('.cm-scroller');
+    if (!(baseScroller instanceof HTMLElement) || !(currentScroller instanceof HTMLElement)) {
+      return;
+    }
+    const controller = createScrollSync(baseScroller, currentScroller);
+    controller.attach();
+    return () => controller.detach();
+  }, [editorMountVersion, heavyLineMarkersArmed]);
+  const baseLineNumberHighlights = useMemo(
+    () =>
+      heavyLineChanges
+        ? [
+            {
+              lines: heavyLineChanges.removed,
+              className: 'adl-cm-line-number--removed',
+            },
+          ]
+        : undefined,
+    [heavyLineChanges],
+  );
+  const currentLineNumberHighlights = useMemo(
+    () =>
+      heavyLineChanges
+        ? [{ lines: heavyLineChanges.added, className: 'adl-cm-line-number--added' }]
+        : undefined,
+    [heavyLineChanges],
+  );
 
   const changePreviewLanguage = useMemo(() => {
     return detectEditorLanguage(changePreview?.path);
@@ -340,7 +447,6 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
     changePreview.baseContent,
     changePreview.currentContent,
   );
-  const isHeavyPreview = costTier === 'heavy';
   if (
     (changePreviewCategory === 'markdown' ||
       changePreviewCategory === 'code' ||
@@ -421,8 +527,26 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
                     readOnly={true}
                     lineNumbers={lineNumbersEnabled}
                     wordWrap={wordWrapEnabled}
-                    onMount={handleEditorMount}
+                    onMount={(editor) => {
+                      if (pane === 'base') {
+                        heavyBaseEditorRef.current = editor;
+                      } else {
+                        heavyCurrentEditorRef.current = editor;
+                      }
+                      handleEditorMount(editor);
+                    }}
                     fileKey={`${changePreview.path}#${pane}`}
+                    lineNumberHighlights={
+                      pane === 'base' ? baseLineNumberHighlights : currentLineNumberHighlights
+                    }
+                    collapsedLineRanges={
+                      pane === 'base'
+                        ? heavyCollapsedRanges?.flatMap((pair) => pair.base ?? [])
+                        : heavyCollapsedRanges?.flatMap((pair) => pair.current ?? [])
+                    }
+                    onExpandCollapsedRange={
+                      pane === 'base' ? expandHeavyBaseRange : expandHeavyCurrentRange
+                    }
                   />
                 </Suspense>
               </div>

@@ -29,6 +29,7 @@
 | [diff-viewer-fold-gutter-fix-2026-06-07.md](./diff-viewer/diff-viewer-fold-gutter-fix-2026-06-07.md) | 差异查看器折叠 gutter 修复 |
 | [diff-viewer-empty-line-hover-scroll-fix-2026-06-13.md](./diff-viewer/diff-viewer-empty-line-hover-scroll-fix-2026-06-13.md) | 空行悬停背景 + 快速滚动闪烁修复（CSS :has 陷阱、MergeView compartment） |
 | [diff-viewer-gutter-hover-fix.md](./diff-viewer/diff-viewer-gutter-hover-fix.md) | Gutter 悬停/点击高亮汇编：overlay 同步方案（06-06）+ A/B 侧 DOM 类归属根因修复（06-08） |
+| [heavy-diff-line-tint-and-paired-fold-2026-12-13.md](./diff-viewer/heavy-diff-line-tint-and-paired-fold-2026-12-13.md) | 重型差异只染变更行号 + 成对折叠 + 双栏滚动同步（控制器漏接线、按未变更段配对而非下标） |
 
 ### [git-vis-charts/](./git-vis-charts/)
 

@@ -39,6 +39,9 @@ export function createPreviewWorkspaceBridge(
   ctx: PreviewWorkspaceContext,
   setMockActiveWorkspace: (ws: WorkspaceMeta | undefined) => void,
 ) {
+  // `gitVisBranchLabelStateGet/Set` live in `preview-git.ts` (git domain) and are
+  // spread into the final WorkspaceBridge after this factory.
+
   const applyOpenedWorkspace = (payload: PreviewWorkspaceOpenPayload) => {
     ctx.currentWorkspace = payload.meta;
     ctx.retrievalStatus = payload.retrieval;

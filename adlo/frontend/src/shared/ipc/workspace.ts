@@ -3,6 +3,8 @@ import type {
   GitBranchSummary,
   GitSnapshot,
   GitVisBranchGraph,
+  GitVisBranchLabelState,
+  GitVisBranchLabelWorkspaceState,
   GitVisCodeEvolution,
   GitVisCommitStats,
   GitVisContributorModules,
@@ -36,6 +38,8 @@ export type {
   GitBranchSummary,
   GitSnapshot,
   GitVisBranchGraph,
+  GitVisBranchLabelState,
+  GitVisBranchLabelWorkspaceState,
   GitVisCodeEvolution,
   GitVisCommitStats,
   GitVisContributorModules,
@@ -650,6 +654,10 @@ export interface WorkspaceBridge {
   ) => Promise<IpcResult<GitVisContributorModules>>;
   /** Get branch graph DAG data */
   gitVisBranchGraph: (rootPath: string) => Promise<IpcResult<GitVisBranchGraph>>;
+  /** Get workspace-scoped branch label colors + drag order */
+  gitVisBranchLabelStateGet: () => Promise<IpcResult<GitVisBranchLabelState>>;
+  /** Persist workspace-scoped branch label colors + drag order */
+  gitVisBranchLabelStateSet: (state: GitVisBranchLabelState) => Promise<IpcResult<void>>;
   /** Get file hotspots (tree + flat files) based on git log --numstat */
   gitVisFileHotspots: (
     rootPath: string,

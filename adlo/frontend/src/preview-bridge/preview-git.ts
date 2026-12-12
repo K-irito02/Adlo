@@ -5,6 +5,7 @@ import type {
   GitVisCodeEvolution,
   GitVisContributorModules,
   GitVisBranchGraph,
+  GitVisBranchLabelState,
   GitVisFileHotspots,
   IpcResult,
   WorktreeInfo,
@@ -280,6 +281,13 @@ export function createPreviewGitBridge(
         `/workspace/git-vis-branch-graph?${params.toString()}`,
       );
     },
+    gitVisBranchLabelStateGet: () =>
+      requestPreviewApi<GitVisBranchLabelState>('/workspace/git-vis-branch-label-state'),
+    gitVisBranchLabelStateSet: (state: GitVisBranchLabelState) =>
+      requestPreviewApi<void>('/workspace/git-vis-branch-label-state', {
+        method: 'POST',
+        body: JSON.stringify(state),
+      }),
     gitVisFileHotspots: async (rootPath: string, since?: string, until?: string) => {
       const params = new URLSearchParams({ rootPath });
       if (since) {

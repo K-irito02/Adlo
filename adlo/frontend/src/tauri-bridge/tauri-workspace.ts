@@ -7,7 +7,7 @@ import { invokeIpc, subscribeChannel } from './tauri-shared';
  * the capabilities with NO ad-server HTTP route on Tauri invoke/channel:
  * the native folder dialog, the OS file-manager reveal, the OS default app
  * opener, and the file-change channel subscription. Every other `workspace.*`
- * RPC runs over httpBridge.
+ * RPC runs over httpBridge, including `gitVisBranchLabelStateGet/Set`.
  */
 export function createTauriWorkspaceBridge(): Pick<
   WorkspaceBridge,

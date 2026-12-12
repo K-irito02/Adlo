@@ -10,3 +10,4 @@
 | [diff-viewer-fold-gutter-fix-2026-06-07.md](./diff-viewer-fold-gutter-fix-2026-06-07.md) | 折叠 Gutter 功能完整性修复（17 项：图标渲染、点击交互、Tooltip、行号悬停高亮） |
 | [diff-viewer-gutter-hover-fix.md](./diff-viewer-gutter-hover-fix.md) | Gutter 悬停/点击高亮同步两轮修复汇编（overlay 方案 + A/B 侧背景色 DOM 类归属根因） |
 | [diff-viewer-theme-fix-2026-06-06.md](./diff-viewer-theme-fix-2026-06-06.md) | 删除行背景色不可见与无变更行自动折叠修复（CSS 选择器覆盖、主题变量） |
+| [heavy-diff-line-tint-and-paired-fold-2026-12-13.md](./heavy-diff-line-tint-and-paired-fold-2026-12-13.md) | 重型差异只染变更行号 + 未变更行成对折叠 + plain 双栏滚动同步（漏接线、下标配对陷阱） |

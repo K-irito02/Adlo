@@ -167,3 +167,21 @@ pub struct GitVisFileHotspots {
     pub tree: GitVisFileHotspotNode,
     pub files: Vec<GitVisFileHotspotFile>,
 }
+
+/// 单个 Git 工作区的分支标签状态：颜色 slot 与拖拽顺序。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GitVisBranchLabelWorkspaceState {
+    #[serde(default)]
+    pub color_slots: HashMap<String, u32>,
+    #[serde(default)]
+    pub label_order: Vec<String>,
+}
+
+/// 按 workspaceId 分桶的分支标签状态。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GitVisBranchLabelState {
+    #[serde(default)]
+    pub workspaces: HashMap<String, GitVisBranchLabelWorkspaceState>,
+}

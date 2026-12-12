@@ -239,6 +239,13 @@ export interface GitVisBranchGraph {
   edges: GitVisBranchEdge[];
   branches: string[];
 }
+export interface GitVisBranchLabelWorkspaceState {
+  colorSlots: Record<string, number>;
+  labelOrder: string[];
+}
+export interface GitVisBranchLabelState {
+  workspaces: Record<string, GitVisBranchLabelWorkspaceState>;
+}
 export interface GitVisFileHotspotNode {
   name: string;
   nodeType: string;

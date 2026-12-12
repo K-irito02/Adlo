@@ -203,6 +203,18 @@
 - 敏感配置不得明文写入普通用户偏好文件或日志
 - `themeMode`、语言、窗口布局、最近工作区等用户偏好必须具备恢复策略与异常兜底
 
+### 按工作区持久化的状态清理
+
+任何以 `workspaceId` 为键的 UI 状态（分支标签颜色/顺序、每工作区筛选或布局等）必须遵循 [workspace-scoped-state.md](../../.agents/rules/workspace-scoped-state.md)：
+
+- 状态按 workspace 分桶，子表（颜色按分支名等）也归属工作区，不保留无主条目
+- 工作区删除 / 从侧栏移除时立即删除对应条目
+- 读取与写入都按当前 `workspaces` 表剪枝；空表跳过，避免构造期误删
+- 统一 load/save/remove 模块，路由与侧栏删除路径共用
+- 测试覆盖幽灵工作区剪枝、删除后条目消失、空表不误删
+
+参考实现：`crates/server/src/git_vis_branch_label_state.rs` 与 `workspace_sidebar::remove_from_sidebar`。
+
 ## 数据与 SQLite 约束
 
 必须遵守：

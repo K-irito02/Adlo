@@ -225,6 +225,57 @@
   justify-content: flex-end;
 }
 
+/* 重型变更 plain 双栏：只给发生增删改的行号上色，正文保持无色。 */
+.adl-cm-editor .cm-lineNumbers .cm-gutterElement.adl-cm-line-number--removed {
+  color: var(--danger);
+}
+
+.adl-cm-editor .cm-lineNumbers .cm-gutterElement.adl-cm-line-number--added {
+  color: var(--success);
+}
+
+/* 自动折叠的未变更行：与普通变更文件的折叠样式一致（虚线 + 文案 + 可点击展开）。 */
+.adl-cm-collapsed-lines {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  /* 满宽由内容区决定：横向留白放进 padding，避免 width:100% 叠加 margin 溢出。 */
+  width: 100%;
+  box-sizing: border-box;
+  margin: var(--space-1) 0;
+  padding: 2px var(--space-3);
+  color: var(--text-muted);
+  font-size: 0.8em;
+  cursor: pointer;
+  user-select: none;
+  /* 真实按钮默认外观清零，只保留虚线分隔条形态。 */
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+}
+
+.adl-cm-collapsed-lines:focus-visible {
+  border-radius: var(--radius-sm);
+}
+
+.adl-cm-collapsed-lines::before,
+.adl-cm-collapsed-lines::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+/* 悬停高亮同时覆盖文案与两侧虚线（与普通变更文件的折叠条一致）。 */
+.adl-cm-collapsed-lines:hover .adl-cm-collapsed-lines__text {
+  color: var(--text-primary);
+}
+
+.adl-cm-collapsed-lines:hover::before,
+.adl-cm-collapsed-lines:hover::after {
+  border-top-color: var(--text-muted);
+}
+
 .adl-cm-editor .cm-foldGutter .cm-gutterElement,
 .adl-cm-diff-viewer .cm-foldGutter .cm-gutterElement {
   min-width: 18px;

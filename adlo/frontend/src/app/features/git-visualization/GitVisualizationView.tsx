@@ -590,6 +590,7 @@ export const GitVisualizationView = React.memo(function GitVisualizationView() {
                 isGitRepo={isGitRepo}
                 hasWorkspace={hasWorkspace}
                 isGitSnapshotLoaded={isGitSnapshotLoaded}
+                workspaceId={activeWorkspaceTab}
               />
             </TimeRangeAwareCard>
             <TimeRangeAwareCard

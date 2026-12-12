@@ -51,6 +51,7 @@ import type {
   GitBranchSummary,
   GitSnapshot,
   GitVisBranchGraph,
+  GitVisBranchLabelState,
   GitVisCodeEvolution,
   GitVisCommitStats,
   GitVisContributorModules,
@@ -1205,6 +1206,10 @@ export function createHttpBridge({
         ),
       gitVisBranchGraph: (rootPath: string) =>
         call<GitVisBranchGraph>(baseUrl, '/workspace/git-vis/branch-graph', POST({ rootPath })),
+      gitVisBranchLabelStateGet: () =>
+        call<GitVisBranchLabelState>(baseUrl, '/workspace/git-vis/branch-label-state', GET()),
+      gitVisBranchLabelStateSet: (state: GitVisBranchLabelState) =>
+        call<void>(baseUrl, '/workspace/git-vis/branch-label-state', POST(state)),
       gitVisFileHotspots: (rootPath: string, since?: string, until?: string) =>
         call<GitVisFileHotspots>(
           baseUrl,
