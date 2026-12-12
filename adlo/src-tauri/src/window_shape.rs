@@ -13,10 +13,17 @@ pub use imp::apply;
 mod imp {
     use std::ffi::c_void;
     use std::mem::size_of;
+    use std::sync::atomic::{AtomicI32, Ordering};
     use windows::Win32::Graphics::Dwm::{
         DWM_WINDOW_CORNER_PREFERENCE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
         DWMWCP_ROUNDSMALL, DwmSetWindowAttribute,
     };
+
+    /// 上次成功应用的偏好；`i32::MIN` 表示尚未应用。还原态拖动缩放会逐帧触发
+    /// `Resized`，偏好不变时不必重复调用 DWM。
+    static APPLIED_PREFERENCE: AtomicI32 = AtomicI32::new(i32::MIN);
+    /// 上次告警过的偏好；同一种偏好只告警一次，避免 Win10 上每次缩放刷日志。
+    static WARNED_PREFERENCE: AtomicI32 = AtomicI32::new(i32::MIN);
 
     /// 还原态用系统小半径（4px DIP），最大化态交给方角。
     pub(super) fn corner_preference_for(maximized: bool) -> DWM_WINDOW_CORNER_PREFERENCE {
@@ -33,6 +40,9 @@ mod imp {
         };
         let maximized = window.is_maximized().unwrap_or(false);
         let preference = corner_preference_for(maximized);
+        if APPLIED_PREFERENCE.load(Ordering::Relaxed) == preference.0 {
+            return;
+        }
         // SAFETY: `hwnd` 来自当前存活窗口；`preference` 在调用期间存活，
         // 长度参数取 `DWM_WINDOW_CORNER_PREFERENCE` 的 `size_of`。
         let result = unsafe {
@@ -43,12 +53,20 @@ mod imp {
                 size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
             )
         };
-        if let Err(error) = result {
-            tracing::warn!(
-                error = %error,
-                maximized,
-                "window_shape: DwmSetWindowAttribute(corner preference) failed"
-            );
+        match result {
+            Ok(()) => {
+                APPLIED_PREFERENCE.store(preference.0, Ordering::Relaxed);
+            },
+            Err(error) => {
+                // Windows 10 不支持该属性：同一偏好只告警一次，缩放期间不刷日志。
+                if WARNED_PREFERENCE.swap(preference.0, Ordering::Relaxed) != preference.0 {
+                    tracing::warn!(
+                        error = %error,
+                        maximized,
+                        "window_shape: DwmSetWindowAttribute(corner preference) failed"
+                    );
+                }
+            },
         }
     }
 }
