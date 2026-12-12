@@ -57,7 +57,7 @@ Linux and macOS are not supported yet.
 
 ## Quick start (development)
 
-Requirements: Node.js 24.15+, pnpm 11.x+, Rust 1.85+
+Requirements: Node.js 24.15+, pnpm 12.x+, Rust 1.85+
 
 | Mode | Command (run in `adlo/`) | Description |
 | --- | --- | --- |

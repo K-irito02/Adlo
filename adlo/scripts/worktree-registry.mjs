@@ -12,8 +12,28 @@ import { spawnSync } from "node:child_process";
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * pnpm 12 在 pnpm-lock.yaml 顶部加一段 packageManagerDependencies 文档，但
+ * node_modules/.pnpm/lock.yaml 只镜像原来的锁文件文档。此时仓库锁文件以该段
+ * 开头，安装快照是它的尾部——按行边界比较尾部，避免把已安装的 pnpm 12 误判
+ * 为 stale。pnpm 11 及更早仍走逐字节比较。
+ */
+function sameInstalledLock(lockBytes, installedBytes) {
+  if (lockBytes.equals(installedBytes)) return true;
+  if (installedBytes.length === 0) return false;
+  if (lockBytes[0] !== 0x2d || lockBytes[1] !== 0x2d || lockBytes[2] !== 0x2d) {
+    return false;
+  }
+  const offset = lockBytes.length - installedBytes.length;
+  return (
+    offset > 0 &&
+    lockBytes[offset - 1] === 0x0a &&
+    lockBytes.subarray(offset).equals(installedBytes)
+  );
+}
+
+/**
  * 依赖是否落后于锁文件：pnpm 在 `node_modules/.pnpm/lock.yaml` 留一份安装时的
- * 锁快照，与仓库根 `pnpm-lock.yaml` 逐字节比较。返回 `ok|stale|missing`。
+ * 锁快照，与仓库根 `pnpm-lock.yaml` 逐字节比较（pnpm 12 见上）。返回 `ok|stale|missing`。
  */
 export function depsState(worktreePath) {
   const targets = [worktreePath, path.join(worktreePath, "adlo")];
@@ -29,7 +49,7 @@ export function depsState(worktreePath) {
       missing = true;
       continue;
     }
-    if (!fs.readFileSync(lock).equals(fs.readFileSync(installed))) {
+    if (!sameInstalledLock(fs.readFileSync(lock), fs.readFileSync(installed))) {
       stale = true;
     }
   }

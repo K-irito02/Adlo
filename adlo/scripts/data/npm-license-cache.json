@@ -707,6 +707,118 @@
       },
       "homepage": "https://napi.rs/"
     },
+    "@pnpm/exe.android-arm64@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.android-x64@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.darwin-arm64@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.darwin-x64@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.freebsd-x64@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.linux-arm64-musl@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.linux-arm64@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.linux-loong64@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.linux-ppc64@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.linux-riscv64@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.linux-s390x@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.linux-x64-musl@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.linux-x64@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.netbsd-x64@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.win32-arm64@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
+    "@pnpm/exe.win32-x64@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git"
+      }
+    },
     "@rolldown/binding-android-arm64@1.0.3": {
       "license": "MIT",
       "repository": {
@@ -1208,6 +1320,15 @@
         "type": "git"
       },
       "homepage": "https://github.com/parcel-bundler/lightningcss#readme"
+    },
+    "pnpm@12.29.0": {
+      "license": "MIT",
+      "repository": {
+        "url": "https://github.com/pnpm/pnpm",
+        "type": "git",
+        "directory": "pnpm/npm/pnpm"
+      },
+      "homepage": "https://pnpm.io"
     }
   }
 }

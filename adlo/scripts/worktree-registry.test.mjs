@@ -171,3 +171,20 @@ test("depsState distinguishes ok / stale / missing lock snapshots", () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("depsState accepts pnpm 12 lockfiles with a package-manager preamble", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "adl-deps-pnpm12-"));
+  try {
+    const installed = "lockfileVersion: '9.0'\n\nimporters:\n";
+    const preamble = "---\npackageManagerDependencies:\n  pnpm:\n    specifier: 12.29.0\n---\n";
+    fs.mkdirSync(path.join(root, "node_modules", ".pnpm"), { recursive: true });
+    fs.writeFileSync(path.join(root, "node_modules", ".pnpm", "lock.yaml"), installed);
+    fs.writeFileSync(path.join(root, "pnpm-lock.yaml"), preamble + installed);
+    assert.equal(depsState(root), "ok");
+
+    fs.writeFileSync(path.join(root, "node_modules", ".pnpm", "lock.yaml"), "other\n");
+    assert.equal(depsState(root), "stale");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
