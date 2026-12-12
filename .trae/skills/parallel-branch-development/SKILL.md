@@ -12,19 +12,6 @@ agent_created: true
 > 用法：开工先读 §1–§2，动手前读 §3，提交前读 §4–§5，报错先查 §7。
 > 真相优先级：`git` 实测 > `.sessions` 注册表 > 本技能示例 > 目录名。
 
-## 0. 章节路由
-
-| 要做的事                               | 去                                               |
-| -------------------------------------- | ------------------------------------------------ |
-| 用户调用本技能，要开始并行开发         | §3 交互流程（列工作树 → 用户选择 → 自检 → 通知） |
-| 判断我在哪、能不能开工                 | §2 开工自检                                      |
-| 新建工作树分支                         | §3.1                                             |
-| 复用已存在的某个工作树分支             | §3.2                                             |
-| 特批：变更工作树绑定的分支（默认禁止） | §3.3                                             |
-| 改代码、跑构建、起应用                 | §4 硬约束                                        |
-| 提交、合并、收尾                       | §5 / §9                                          |
-| 报错                                   | §7 异常对照                                      |
-
 ---
 
 ## 1. 概念与不变量
@@ -99,22 +86,6 @@ pnpm --dir adlo run worktree:env        # 10 依赖是否落后（deps: ok|stale
   registry : <session>.json|missing                # 本会话注册表是否已写入 .sessions/
 ```
 
-示例：
-
-```text
-[ENV]
-  toplevel : E:/AI-DIGITAL-LIFE/SourceWorkspace-worktrees/slot-1
-  branch   : slot-1 @ 95eefdaa
-  base     : main 落后 0 / 领先 0
-  dirty    : 0
-  slot     : slot-1 / mode : existing-worktree
-  others   : 无
-  instance : E:/AI-DIGITAL-LIFE/SourceWorkspace/adlo/target/debug/adlo.exe（归属主工作树，slot-1 无实例）
-  deps     : ok
-  hooks    : ok / graph : ok
-  registry : settings-version-cleanup.json
-```
-
 > `registry` 为 `missing` 时**不算开工完成**：先按 §6 在 `$WT_ROOT/.sessions/` 写入本会话文件（只写自己的），再通知用户可以开始开发。
 
 > `pnpm --dir adlo run worktree:env` 在 `graph : missing` / `hooks : missing` 时会额外打印 `[worktree:env] WARN`。先运行 `pnpm --dir adlo run setup:worktree`（仓库根）补齐 hooks 与 CodeGraph 索引，再进入源码探索；不要带着缺失索引开始 P0。
@@ -129,11 +100,6 @@ pnpm --dir adlo run worktree:env        # 10 依赖是否落后（deps: ok|stale
 
 1. 在当前目录执行 §2 ENV PROBE，输出 `[ENV]` 快照。
 2. **在输出正文中列出全仓工作树对照表**（路径、分支、与本地 `main` 的对齐、dirty、会话占用）：运行 `pnpm --dir adlo run worktree:env -- --all`，直接贴输出的 `[WORKTREES]` 块，不要手工循环 `git rev-list`。
-
-   | 工作树                               | 分支       | 落后 main | 领先 main | 会话占用                          |
-   | ------------------------------------ | ---------- | --------- | --------- | --------------------------------- |
-   | `E:/AI-DIGITAL-LIFE/SourceWorkspace` | `main`     | 0         | 0         | —                                 |
-   | `…/SourceWorkspace-worktrees/<name>` | `<branch>` | N         | M         | active 会话或无（查 `.sessions`） |
 
 3. 询问用户二选一（用提问工具或正文提问；**未获答复不得继续**，选错目录会在错误分支上提交，造成跨树污染）：
    - A：新建工作树分支 → 走 §3.1；
@@ -170,52 +136,9 @@ cd "$WT_ROOT/<branch>/adlo" && pnpm install && pnpm run setup:worktree && pnpm r
 
 ### 3.3 特批：变更工作树绑定的分支（默认禁止）
 
-没有用户明确批准不得执行。获批后仍须过四道门槛，缺一不可：
+没有用户明确批准不得执行。获批后仍须过四道门槛：G1 无人占用、G2 无运行实例、G3 工作区干净、G4 旧分支已收口。任一不通过 → 改走 §3.1 新建，禁止自行 stash / clean / 强切。
 
-| 门槛              | 验证                                     | 通过                       |
-| ----------------- | ---------------------------------------- | -------------------------- |
-| G1 工作树无人占用 | 查 `.sessions` 同目录且 `status: active` | 无                         |
-| G2 无运行实例     | 见下方命令                               | 输出中无本工作树 exe       |
-| G3 工作区干净     | `git -C "$WT" status --porcelain`        | 空                         |
-| G4 旧分支已收口   | `git -C "$WT" branch --merged main`      | 旧分支在列，或用户明确放弃 |
-
-```powershell
-Get-Process adlo -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path
-```
-
-任一不通过 → 改走 §3.1 新建，禁止自行 stash / clean / 强切。
-
-获批后的操作：
-
-```powershell
-$WT = "$WT_ROOT/<name>"
-$OLD = $(git -C "$WT" branch --show-current)          # 1 记录旧分支
-git -C "$WT" status --porcelain                       # 2 确认干净（G3）
-git -C "$WT" fetch origin --prune                     # 3 取远端（仅为同步，不用于起分支）
-git -C "$WT" switch -c <new-branch> main              # 4 从本地 main 原地建新分支（用户指定了其他基准则用指定基准）
-git -C "$WT" branch --show-current                    # 5 校验分支名
-git -C "$WT" diff --stat "$OLD..<new-branch>" -- `  # 6 依赖是否变化
-  adlo/Cargo.lock adlo/pnpm-lock.yaml `
-  adlo/Cargo.toml adlo/.cargo/config.toml
-# 7 更新注册表：branch=<new>，history 追加 $OLD，status=active
-```
-
-失败回滚：`git -C "$WT" switch "$OLD"`（新分支 ref 保留，未提交改动不会自动带走）。
-
-若 App 正打开该工作树：优先用 App 内“新建分支/切换分支”（底层即 `create_git_branch`，脏则先 stash），或在 CLI 切换后于 App 内刷新工作区；否则 App 的文件树与快照已过期。
-
-### 3.4 切换后必检
-
-适用于 §3.3 特批换分支之后（“第 6 步”指 §3.3 的步骤 6）；§3.1 新建树没有第 6 步，依赖以 `pnpm install` 结果为准。
-
-| 风险                      | 检查                                           | 处置                                                                    |
-| ------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------- |
-| 依赖变了没重装            | 第 6 步含 `pnpm-lock.yaml`                     | `pnpm install`                                                          |
-| 依赖变化引发大面积重编    | 第 6 步含 `Cargo.lock` / `Cargo.toml`          | 正常现象，重跑 `pnpm run cargo:check`                                   |
-| **跑了 stale 可执行文件** | 是否直接运行 `target/debug/*.exe`              | 禁止；先 `pnpm run cargo:build` 或 `pnpm run dev:tauri`                 |
-| 旧分支未跟踪残留          | `git -C "$WT" clean -nd`（干跑，不含 ignored） | 列给用户，由用户决定                                                    |
-| 旧分支 stash 债           | `git -C "$WT" stash list`                      | 记入注册表 `notes`                                                      |
-| CodeGraph 索引仍是旧分支  | `adlo/.codegraph` 存在且刚切过分支             | 删掉该目录后重跑 `pnpm --dir adlo run setup:worktree`（索引不自动跟随） |
+完整门槛、切换命令、回滚与切换后必检见 [`references/branch-switch.md`](references/branch-switch.md)。
 
 ---
 
@@ -310,18 +233,13 @@ pnpm --dir "$ROOT/adlo" run check:all
 保留的目的是保住 `target/`、`node_modules/` 与 `adlo/.adl-instance/`（dev 实例 DB / WebView2 profile / locator，已移出 `target`，`cargo clean` 不再误删）。只有三种情况清理：用户明确要求；该工作树无 active 会话且 `target` 超 30 GB；目录已 `prunable`。
 
 ```powershell
-pnpm --dir adlo run worktree:disk                              # 全仓体积报告（先看再删）
-pnpm --dir adlo run worktree:disk -- --only main,slot-1        # 只看点名的工作树
 pnpm --dir adlo run worktree:disk -- --only main,slot-1 --clean --dry-run  # 干跑
 pnpm --dir adlo run worktree:disk -- --only main,slot-1 --clean            # 只清点名的树
-pnpm --dir adlo run worktree:disk -- --current --clean         # 只清当前工作树产物
-pwsh -NoProfile -File "adlo/.cargo/clean-target.ps1"           # 或：单树 + 30GB 阈值
-pwsh -NoProfile -File "adlo/.cargo/clean-target.ps1" -WhatIf   # 干跑
-git -C "$ROOT" worktree remove "$WT_ROOT/<name>"               # 用户批准后
-git -C "$ROOT" worktree prune
-# Windows 长路径（node_modules 深嵌套）致 remove 报 `Filename too long` 时（用户已批准删除）：
-Remove-Item -LiteralPath "\\?\$WT_ROOT\<name>" -Recurse -Force # 整删后重跑 worktree prune
+pwsh -NoProfile -File "adlo/.cargo/clean-target.ps1" -WhatIf               # 单树 30GB 阈值清理（干跑）
+git -C "$ROOT" worktree remove "$WT_ROOT/<name>"                           # 用户批准后；再 worktree prune
 ```
+
+Windows 长路径导致 `worktree remove` 失败时见 [`references/troubleshooting.md`](references/troubleshooting.md)。
 
 `clean-target.ps1` 先做进程预检（本工作树 `adlo.exe` / `adl-server.exe` 被占用 → 退出码 2），默认保留 `.adl-instance`；要连 dev 状态一起删加 `-IncludeInstanceState`（`worktree:disk` 对应 `--include-instance-state`）。`worktree:disk --clean` 属破坏性操作：按不变量 3，只在用户明确要求或本会话专属工作树内使用。
 
@@ -364,25 +282,10 @@ stale `active`（>24h 未更新）用 `pnpm --dir adlo run worktree:sessions -- 
 
 ## 7. 异常对照
 
-| 现象                                                                   | 根因                                                                                                          | 动作                                                                                               | 禁止                                       |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `branch 'X' is already checked out at '<path>'`                        | 分支被别的工作树占用                                                                                          | 聚焦既有工作树（§3.2），或换分支名新建                                                             | `--force` 抢占                             |
-| 被要求在现有工作树上直接开新分支                                       | 分支固定绑定，无批准不得变更                                                                                  | 走 §3.1 新建，或走 §3.3 特批                                                                       | 自行 `switch -c` / `switch <other>`        |
-| `index.lock exists`                                                    | 并发 git 操作 / 上次中断残留                                                                                  | 先等待 3–5 秒重试；仍存在则报告用户                                                                | 删 `.git/index.lock`                       |
-| `switch` 报本地改动会被覆盖                                            | 工作区脏                                                                                                      | 提交或 stash 后再切                                                                                | `--discard-changes`                        |
-| 构建很快通过但行为是旧的                                               | stale 产物                                                                                                    | 先 `pnpm run cargo:build` 再运行，核对 `git log -1`                                                | 跑旧 exe 下结论                            |
-| 切换后编译量巨大                                                       | lock / profile / 工具链变化                                                                                   | 正常，重跑 `pnpm run cargo:check`                                                                  | 删 `Cargo.lock`                            |
-| `cargo build` 报 `resource path binaries\adl-server-... doesn't exist` | 干净工作树未 stage sidecar（裸 cargo 不触发 Tauri 钩子）                                                      | 先 `pnpm run stage:sidecar`，或改用 `pnpm run cargo:build`                                         | 手搓空文件冒充 sidecar                     |
-| `database is locked` / 配置被覆盖                                      | 第二个 Tauri 实例                                                                                             | 关掉多余实例                                                                                       | 删 AppData 里的 DB                         |
-| 端口被占用                                                             | 他人 dev server                                                                                               | 未显式指定时启动器自动顺延；显式 `ADL_PORT` 被占则报错并按提示换端口                               | 杀陌生进程                                 |
-| 改了代码但窗口毫无变化                                                 | 端口串台：窗口的 devUrl 指向**另一个工作树**的 dev server（历史隐患：vite 静默顺延 + 裸 HTTP 探活被对方满足） | 核对 `[adl-run] url=` 与端口归属；现行 `strictPort` + 实例令牌已使其硬失败而非静默                 | 重装依赖 / 怀疑 HMR                        |
-| 在 App 内嵌终端启动另一工作树报 `Port 5173 ... already in use`         | 旧版启动器把 `ADL_PORT`/`PORT` 注入桌面应用进程，内嵌终端继承后被误当成本次显式指定端口                       | 现行启动器不再给应用进程注入端口（并在启动前清理继承的 `ADL_*`）；用打了补丁的启动器重启父实例即可 | 手工 `Remove-Item Env:ADL_PORT` 当常规解法 |
-| 在同一工作树的内嵌终端里再跑 `dev:tauri`，宿主窗口消失                 | 启动器按 exe 绝对路径清理锁文件的旧实例，同一工作树的新会话会 `taskkill` 掉正在托管该终端的父实例             | 确认在**目标工作树**目录下执行（跨工作树不会互杀）；需要重启同工作树实例时从外部终端操作           | 把"启动即闪退"当应用 bug                   |
-| 启动即被杀                                                             | 同工作树重复启动或共享 target                                                                                 | 确认唯一实例，检查 `CARGO_TARGET_DIR`                                                              | 反复重启                                   |
-| 构建产物消失                                                           | 有人跑了全量 `cargo clean`                                                                                    | 重建，告知用户                                                                                     | 改清理脚本                                 |
-| `could not create work tree dir`                                       | 目标目录已存在                                                                                                | `git worktree prune` 后确认归属                                                                    | `rm -rf` 未知目录                          |
-| `worktree remove` 报 `Filename too long`                               | Windows 长路径（`node_modules` 深嵌套超 MAX_PATH）                                                            | `\\?\` 前缀整删（已批准）后重跑 `worktree prune`                                                   | 反复 `remove --force`                      |
-| 合并后异常但无文本冲突                                                 | 语义冲突                                                                                                      | 回退合并，按 §4.1 重划领地                                                                         | 在合并提交上打补丁                         |
+完整「现象 → 根因 → 动作 → 禁止」表见 [`references/troubleshooting.md`](references/troubleshooting.md)：分支占用、`index.lock`、stale 产物、端口串台、sidecar 缺失、长路径删除等 17 类。高频两条：
+
+- `branch 'X' is already checked out`：聚焦既有工作树（§3.2）或换名新建（§3.1），禁止 `--force`。
+- 改了代码但窗口无变化：先核对 `[adl-run] url=` 与端口归属，别先怀疑 HMR。
 
 ---
 
