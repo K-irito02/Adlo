@@ -1049,7 +1049,8 @@ export function BranchGraph({
     let cancelled = false;
     const bridge = window.digitalLife?.workspace;
     if (!bridge?.gitVisBranchLabelStateGet) {
-      setHydrated(true);
+      // 没有读取通道就不水合，避免把空基线当整表写回；
+      // 当前四端桥接成对提供 Get/Set，此分支仅作防御。
       return;
     }
     void bridge

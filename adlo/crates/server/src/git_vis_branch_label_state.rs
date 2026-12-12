@@ -45,13 +45,12 @@ pub(crate) fn save(db: &Database, state: &mut GitVisBranchLabelState) -> Result<
 }
 
 /// Removes one workspace's bucket immediately when the workspace is removed.
-pub(crate) fn remove_workspace(db: &Database, workspace_id: &str) -> Result<bool, AppError> {
+pub(crate) fn remove_workspace(db: &Database, workspace_id: &str) -> Result<(), AppError> {
     let mut state = read_state(db)?;
-    if state.workspaces.remove(workspace_id).is_none() {
-        return Ok(false);
+    if state.workspaces.remove(workspace_id).is_some() {
+        write_state(db, &state)?;
     }
-    write_state(db, &state)?;
-    Ok(true)
+    Ok(())
 }
 
 /// Keeps only workspace ids present in the `workspaces` table.
