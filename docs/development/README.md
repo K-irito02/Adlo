@@ -13,6 +13,7 @@
 | [adding-an-ipc-domain.md](./adding-an-ipc-domain.md) | 新增 IPC 域端到端清单（Rust handler/路由 → 四端桥接 → store → UI → i18n → 契约测试） |
 | [context-budget.md](./context-budget.md) | agent 启动上下文构成 / 实测体积 / 预算门禁（`check:context-budget`） |
 | [skill-updates.md](./skill-updates.md) | 技能上游审计、刷新、三目录同步、lock/docs 生成与本地 overlay（`skills-sync`） |
+| [toolchain-upgrades.md](./toolchain-upgrades.md) | 升级 pnpm / Corepack pin 的端到端清单（两处 pin、锁文件、第三方声明、规则镜像、worktree deps 兼容） |
 
 ## 相关文档
 

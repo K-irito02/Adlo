@@ -8,7 +8,7 @@
 
 | 触发 | job | 内容 | 大致耗时 |
 | --- | --- | --- | --- |
-| push 到 `main`、任意 PR | `repo` | `pnpm run check:repo` | ~2 分钟 |
+| push 到 `main`、任意 PR | `repo` | `cargo fetch --locked` + `pnpm run notices:check` + `pnpm run check:repo` | ~2–3 分钟 |
 | nightly（02:00 CST）、`v*` tag、手动触发 | `full` | `pnpm run check:all`（含 Rust 全量与前端 6000+ 用例） | ~25–40 分钟 |
 
 `slot-1` / `slot-2` 不单独触发 push 运行：它们是 `main` 的对齐镜像，一次推送三树会得到三份同提交的报告。未合入 `main` 的分支需要远程验证时，开 PR 或在 Actions 页面手动触发并选择该分支。
@@ -52,5 +52,6 @@ node scripts/check-all.mjs --from <失败的那一步>   # 断点续跑，不必
 ## 与本地门禁的关系
 
 - CI 不替代本地 `check:all`：`check:all` 仍是合并/发布前的主门禁，CI 只是「有人忘了跑」时的兜底与证据留存。
+- `repo` job 也跑 `notices:check`：锁文件变更最容易漏生成第三方声明，pre-commit 虽会拦，但 push 阶段就需要远端证据。该检查离线运行，前置 `cargo fetch --locked` 保证全平台 crate 源码齐全，缓存由 `Swatinem/rust-cache@v2` 复用。
 - `check:local-docs` 在 CI 的单工作树检出里自动跳过（本地多工作树才需要对齐）。
 - 桌面 E2E 不在 CI 里：它需要真实 Tauri 窗口，按技能 `desktop-e2e-wdio` 在本地跑。

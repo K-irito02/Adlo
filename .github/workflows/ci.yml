@@ -66,6 +66,19 @@ jobs:
         working-directory: adlo
         run: pnpm install --frozen-lockfile
 
+      # notices:check 要求本地有全平台 crate 源码；缓存命中时 fetch 几乎瞬时。
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: adlo -> target
+
+      - name: fetch cargo sources for notices:check
+        working-directory: adlo
+        run: cargo fetch --locked
+
+      - name: notices:check
+        working-directory: adlo
+        run: pnpm run notices:check
+
       - name: check:repo
         working-directory: adlo
         run: pnpm run check:repo

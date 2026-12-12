@@ -29,6 +29,8 @@ alwaysApply: false
 | `pnpm run notices:check` | 离线校验生成物与锁文件是否一致（`release:build` 前自动执行） |
 | `pnpm run notices:inspect` | 第三方声明体检：同包重复正文、未覆盖的声明 id、`textSource` 分布；加 `-- --package <name>` 看单包明细（只读，不写盘） |
 
+> **升级 pnpm / 包管理器版本**：按 [toolchain-upgrades.md](../../docs/development/toolchain-upgrades.md) 清单同步两处 `packageManager`、锁文件、第三方声明、规则镜像与 worktree deps 兼容测试；查版本变更走官方 blog（该文档列了可用 URL）。
+
 > `cargo check/build/clippy` 报 `PermissionDenied` 时，先 `pnpm run dev:stop`：桌面实例会锁住 `target/debug/adlo.exe` 与 `adl-server.exe`。
 
 > **文件枚举与输出**：列文件用 `glob` / `git ls-files`；不要在仓库根做无界 `Get-ChildItem -Recurse`，必须递归时加 `-Depth` 或限定目录。受跟踪文本用 `read`，不要用 `Get-Content`（GBK 控制台会把 UTF-8 中文打乱）；长命令输出按上方「长门禁」落盘后读 tail。
