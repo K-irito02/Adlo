@@ -51,18 +51,20 @@ import { copyToClipboard } from '@utils/clipboard';
  * 插件面板里「点空白取消分类选中」的保留区。
  *
  * 行与段头由树自己的 handler 负责（点它们是选中，不是取消）；这里补充：
- * 工具栏（导入 / 新建分类直接作用于选中分类）、弹层（对话框 / 菜单）。
+ * 列表 / 树行、工具栏（导入 / 新建分类直接作用于选中分类）与导航列拖拽手柄。
+ * 对话框 / 菜单由 portal 渲染到 body，不在 `<aside>` 子树中，点击根本到不了本 handler，
+ * 因此不要在这里登记 `[role="dialog"]` / `[role="menu"]` / `.adl-sidebar-menu`。
  */
 const PANEL_KEEP_SELECTION_SELECTORS = [
   '.adl-tool-navigator__context',
+  '.adl-filetree__row',
+  '.adl-plugin-flat__row',
+  '.adl-tool-navigator__resize-handle',
   '.adl-multitree-entry__header',
   '.adl-tree-node',
   '.adl-multitree-scrollbar',
   'button',
   '[role="button"]',
-  '[role="dialog"]',
-  '[role="menu"]',
-  '.adl-sidebar-menu',
 ].join(', ');
 
 /**
@@ -404,11 +406,14 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   }, []);
 
   /**
-   * 面板级「点空白取消分类选中」。
+   * 面板级「点侧栏空白取消分类选中」。
    *
-   * 树自己的空白处理只覆盖树内；主内容区与导航列的其它空白同样应能取消选中，
-   * 否则选中态只能靠点树来撤销（用户反馈「只有点左侧栏空区域才生效」）。
-   * 保留区（工具栏 / 对话框 / 菜单）的点击不取消：那里的按钮直接作用于选中分类。
+   * 只挂在左侧导航列（`aside`）：与文件 / 变更面板同款——主内容区（插件档案）与
+   * 面板外点击都保留选中，否则查看插件详情时竖线/灰底会莫名其妙消失
+   * （2026-12-12 用户反馈）。树内空白由 `PluginTree` 自己的 handler 负责；
+   * 保留区（工具栏、列表/树行、导航列拖拽手柄）的点击不取消：这些控件直接作用于
+   * 选中分类或属于侧栏结构。对话框 / 菜单由 portal 渲染到 body，不在 `aside` 子树内，
+   * 不会进入本 handler，因此不需要登记为保留区。
    */
   const handlePanelClick = React.useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
@@ -642,10 +647,13 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
       <div
         className="adl-tool-surface adl-tool-surface--plugins"
         style={{ '--adl-files-nav-width': `${pluginsNavigatorWidth}px` } as React.CSSProperties}
-        onClick={handlePanelClick}
       >
         {!navigatorCollapsed ? (
-          <aside className="adl-tool-navigator" aria-label={t.toolPlugins}>
+          <aside
+            className="adl-tool-navigator"
+            aria-label={t.toolPlugins}
+            onClick={handlePanelClick}
+          >
             {/* 第一行：展开/折叠 + 标题 + 计数 + 刷新 */}
             <div className="adl-tool-navigator__context">
               <div className="adl-tool-navigator__context-group adl-tool-navigator__context-group--actions">

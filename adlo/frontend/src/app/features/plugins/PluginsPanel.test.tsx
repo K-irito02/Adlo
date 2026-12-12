@@ -628,6 +628,47 @@ describe('PluginsPanel', () => {
       expect(created?.parent).toBeNull();
     });
 
+    it('keeps the category selection when the main content area is clicked', async () => {
+      // 回归（用户反馈）：插件面板应像文件 / 变更面板一样，只在左侧边栏空白处点击
+      // 才取消分类选中；主内容区（插件档案）点击保留选中，否则每次点主区都丢竖线。
+      stubBridge([pluginFixture()]);
+      useAppStore.setState({ pluginCategories: [], selectedPluginCategoryId: 'default' });
+      renderPanel('tree');
+      await screen.findByText('演示插件');
+
+      const primary = document.querySelector('.adl-plugin-primary') as HTMLElement;
+      fireEvent.click(primary);
+      expect(useAppStore.getState().selectedPluginCategoryId).toBe('default');
+
+      // 侧栏空白仍然清除（保留文件 / 变更面板同款语义）。
+      const navigator = document.querySelector('.adl-tool-navigator') as HTMLElement;
+      fireEvent.click(navigator);
+      expect(useAppStore.getState().selectedPluginCategoryId).toBeNull();
+    });
+
+    it('keeps the category selection when clicking plugin rows, search, or the navigator resize handle', async () => {
+      // 保留区必须覆盖列表行、搜索区与导航列拖拽手柄；否则这些「非空白」点击会丢选中竖线。
+      stubBridge([pluginFixture()]);
+      useAppStore.setState({ pluginCategories: [], selectedPluginCategoryId: 'tools' });
+      renderPanel('list');
+      await screen.findByText('演示插件');
+
+      const row = document.querySelector('.adl-plugin-flat__row') as HTMLElement;
+      expect(row).not.toBeNull();
+      fireEvent.click(row);
+      expect(useAppStore.getState().selectedPluginCategoryId).toBe('tools');
+
+      const handle = document.querySelector('.adl-tool-navigator__resize-handle') as HTMLElement;
+      expect(handle).not.toBeNull();
+      fireEvent.click(handle);
+      expect(useAppStore.getState().selectedPluginCategoryId).toBe('tools');
+
+      fireEvent.click(screen.getByRole('button', { name: '搜索插件' }));
+      const searchbox = screen.getByRole('searchbox', { name: '搜索插件' });
+      fireEvent.click(searchbox);
+      expect(useAppStore.getState().selectedPluginCategoryId).toBe('tools');
+    });
+
     it('always creates a top-level category from list mode without touching the tree selection', async () => {
       // 列表模式看不到分类树：新建落顶层，且不清掉目录模式的选中指示。
       stubBridge([pluginFixture()]);

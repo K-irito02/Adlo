@@ -57,7 +57,6 @@ const t = {
   terminalFontDecrease: '减小字号',
   terminalKillProcessHintTitle: '结束鼠标最近一次所点击的终端窗口',
   terminalKillProcessHintBody: '· 只影响这一格',
-  terminalPaneClearLabel: '清空内容',
   terminalPaneMaximize: '最大化',
   terminalPaneRestore: '还原',
   terminalShellNotFound: '未找到终端程序',
@@ -431,7 +430,7 @@ describe('CenterTerminalView 自定义布局卡片接线', () => {
     expect(container.querySelector('.adl-layout-card')).not.toBeNull();
   });
 
-  it('中心宿主每个窗格都渲染「清空内容」按钮（aria-label 来自 i18n）', () => {
+  it('中心宿主每个窗格只渲染最大化 / 关闭动作，不再有「清空内容」按钮', () => {
     const tab = makeMultiPaneTab('tc', 2);
     useAppStore.setState({
       terminalTabs: [tab],
@@ -439,9 +438,14 @@ describe('CenterTerminalView 自定义布局卡片接线', () => {
       terminalActiveTabId: 'tc',
     });
 
-    renderView('c1', 'tc');
+    const { container } = renderView('c1', 'tc');
 
-    expect(screen.getAllByRole('button', { name: '清空内容' })).toHaveLength(2);
+    const actions = container.querySelectorAll('.adl-terminal-region-actions');
+    expect(actions).toHaveLength(2);
+    actions.forEach((group) => {
+      expect(group.querySelectorAll('button')).toHaveLength(2);
+    });
+    expect(screen.queryByRole('button', { name: '清空内容' })).toBeNull();
   });
 });
 

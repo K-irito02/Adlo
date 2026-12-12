@@ -7,52 +7,47 @@ import { TerminalPaneActions } from '../TerminalPaneActions';
 
 const titles = {
   close: '关闭窗口',
-  clear: '清空内容',
   maximize: '最大化',
   restore: '还原',
 };
 
 function renderActions(overrides: Partial<ComponentProps<typeof TerminalPaneActions>> = {}) {
   const onClose = vi.fn();
-  const onClear = vi.fn();
   const onToggleMaximize = vi.fn();
   const { container } = render(
     <TerminalPaneActions
       onClose={onClose}
-      onClear={onClear}
       isMaximized={false}
       onToggleMaximize={onToggleMaximize}
       titles={titles}
       {...overrides}
     />,
   );
-  return { container, onClose, onClear, onToggleMaximize };
+  return { container, onClose, onToggleMaximize };
 }
 
 describe('TerminalPaneActions', () => {
-  it('渲染清空 / 最大化 / 关闭三颗按钮，aria-label 与 title 均取 titles', () => {
+  it('只渲染最大化 / 关闭两颗按钮，aria-label 与 title 均取 titles', () => {
     renderActions();
     const buttons = screen.getAllByRole('button');
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(2);
 
-    const [clearBtn, maximizeBtn, closeBtn] = buttons;
-    expect(clearBtn.getAttribute('aria-label')).toBe('清空内容');
-    expect(clearBtn.getAttribute('title')).toBe('清空内容');
+    const [maximizeBtn, closeBtn] = buttons;
     expect(maximizeBtn.getAttribute('aria-label')).toBe('最大化');
     expect(maximizeBtn.getAttribute('title')).toBe('最大化');
     expect(closeBtn.getAttribute('aria-label')).toBe('关闭窗口');
     expect(closeBtn.getAttribute('title')).toBe('关闭窗口');
+    // 回归（用户 2026-12-12）：「清空内容」按钮已移除，不再出现在窗格动作区。
+    expect(screen.queryByRole('button', { name: '清空内容' })).toBeNull();
   });
 
-  it('点击三颗按钮分别触发 onClear / onToggleMaximize / onClose', async () => {
-    const { onClear, onToggleMaximize, onClose } = renderActions();
-    const [clearBtn, maximizeBtn, closeBtn] = screen.getAllByRole('button');
+  it('点击两颗按钮分别触发 onToggleMaximize / onClose', async () => {
+    const { onToggleMaximize, onClose } = renderActions();
+    const [maximizeBtn, closeBtn] = screen.getAllByRole('button');
 
-    await userEvent.click(clearBtn);
     await userEvent.click(maximizeBtn);
     await userEvent.click(closeBtn);
 
-    expect(onClear).toHaveBeenCalledTimes(1);
     expect(onToggleMaximize).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -69,9 +64,8 @@ describe('TerminalPaneActions', () => {
     expect(container.querySelector('.adl-terminal-region-actions__btn--danger')).not.toBeNull();
   });
 
-  it('默认不常驻显示（仅悬停/聚焦显露，由 CSS 控制）', () => {
+  it('默认由 CSS 隐藏（容器存在；显露规则由 CSS 守卫锁）', () => {
     const { container } = renderActions();
     expect(container.querySelector('.adl-terminal-region-actions')).not.toBeNull();
-    expect(container.querySelector('.is-always-visible')).toBeNull();
   });
 });

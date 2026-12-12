@@ -35,6 +35,10 @@
   max-height: 360px;
   overflow-y: auto;
   overflow-x: auto;
+  /* 滚动条出现/消失不得改变内容宽：ParentSize / ResizeObserver 读到的是内容宽，
+     而图表单元格尺寸又由它计算——不预留槽位会在夹取边界上形成自激循环
+     （提交日历热力图抖动，2026-12-12 用户反馈）。 */
+  scrollbar-gutter: stable;
   flex-shrink: 0;
   scrollbar-width: thin;
   isolation: isolate;

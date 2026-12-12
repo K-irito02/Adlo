@@ -63,7 +63,6 @@ const t = {
   terminalBindWorkspace: '绑定工作区',
   terminalKillProcess: '杀死进程',
   terminalPaneResizeDivider: '调整窗格大小',
-  terminalPaneClearLabel: '清空内容',
   terminalPaneMaximize: '最大化',
   terminalPaneRestore: '还原',
   terminalPaneClose: '关闭窗口',

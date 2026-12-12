@@ -75,9 +75,9 @@
   background: transparent;
   opacity: 0;
   pointer-events: auto;
-  transition:
-    opacity var(--duration-150) var(--ease-default),
-    background-color var(--duration-150) var(--ease-default);
+  /* 无淡出：鼠标离开后立即消失，避免快速拖拽后留下“残留边线”（2026-12-12 反馈）。
+     按下/拖拽期间沿用原来的灰色边线（:active），不做换色高亮。 */
+  transition: none;
 }
 
 .adl-rightpanel__resize-handle:hover::before,

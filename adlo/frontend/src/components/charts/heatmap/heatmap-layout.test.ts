@@ -44,6 +44,28 @@ describe('computeHeatmapDimensions min/max clamp', () => {
     expect(dims.width).toBe(600);
   });
 
+  it('never renders a sub-pixel wider SVG than a fractional container', () => {
+    // 回归（用户反馈 2026-12-12）：小数容器宽 + 未取整的单元格会让 SVG 比容器
+    // 宽出 0.x px，浏览器按整像素判定溢出 → 横向滚动条反复出现，配合滚动条
+    // 改变测量宽度形成自激循环（提交日历抖动）。宽度必须落在整像素且 ≤ 容器。
+    const dims = computeHeatmapDimensions({
+      width: 589.6,
+      parentHeight: 200,
+      margin,
+      columnCount: 53,
+      rowCount: 7,
+      binSize: 0,
+      layout: 'fluid',
+      separator: null,
+      minBinSize: 10,
+      maxBinSize: 14,
+    });
+    expect(Number.isInteger(dims.width)).toBe(true);
+    expect(dims.width).toBeLessThanOrEqual(589.6);
+    // 单元格向下取整到 1/1000 px：删掉 clampCell 的量化后 binWidth 会保留长小数。
+    expect(dims.binWidth).toBe(Math.floor(((589.6 - 56) / 53) * 1000) / 1000);
+  });
+
   it('caps cell size at maxBinSize on a wide container and keeps the SVG at container width', () => {
     const dims = computeHeatmapDimensions({
       width: 1200,

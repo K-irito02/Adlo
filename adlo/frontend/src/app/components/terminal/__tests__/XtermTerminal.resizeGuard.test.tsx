@@ -3,6 +3,7 @@ import { render, cleanup, act } from '@testing-library/react';
 import { XtermTerminal } from '../XtermTerminal';
 import { terminalXtermPool } from '@features/terminal/terminalXtermPool';
 import { setWindowFocused } from '@features/terminal/terminalFitGuard';
+import { TERMINAL_RESIZE_SETTLE_MS } from '@features/terminal/terminalResizeController';
 
 class CapturingResizeObserver {
   static instances: CapturingResizeObserver[] = [];
@@ -139,6 +140,7 @@ describe('XtermTerminal resize guard', () => {
     // 回归：删掉 terminalXtermPool.applyGrid 入口的 flushWriteBufferSync 调用时，
     // 合批缓冲里的旧几何帧会排在空写入之后，下面的 write 顺序断言变红。
     // 不用 spy 包装 flushWriteBufferSync：那会让本用例无法验证真实的写入顺序。
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     proposeDimensions.mockReturnValue({ cols: 30, rows: 10 });
     poolInternals.writeBuffers.set('pty-test', ['old-frame']);
     renderTerminal();
@@ -146,6 +148,8 @@ describe('XtermTerminal resize guard', () => {
     act(() => {
       observer?.trigger();
       flushFrame();
+      // 拖拽冻结：尺寸稳定 120ms 后才提交网格。
+      vi.advanceTimersByTime(TERMINAL_RESIZE_SETTLE_MS);
     });
     const writes = terminal.write.mock.calls.map((call) => call[0]);
     const oldFrame = writes.indexOf('old-frame');
@@ -159,6 +163,7 @@ describe('XtermTerminal resize guard', () => {
     // 真实 xterm 的 write() 是异步解析（WriteBuffer 分片）；resize 若插在解析中途，
     // 旧几何的字节会落进新网格，留下应用模型之外的残留单元格。删掉池里的排队
     // （直接同步 resize）时，本用例必须变红。
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const callbacks: (() => void)[] = [];
     terminal.write.mockImplementation((_data: string, callback?: () => void) => {
       if (callback) {
@@ -177,10 +182,16 @@ describe('XtermTerminal resize guard', () => {
     expect(onResize).not.toHaveBeenCalled();
 
     act(() => {
+      // 冻结窗口结束才提交网格（并把空写入排进解析队列）。
+      vi.advanceTimersByTime(TERMINAL_RESIZE_SETTLE_MS);
+    });
+    expect(entry.terminal.resize).not.toHaveBeenCalled();
+    act(() => {
       callbacks.splice(0).forEach((callback) => callback());
     });
     expect(entry.terminal.resize).toHaveBeenCalledWith(30, 10);
-    // 上报必须晚于网格生效（先上报会让应用在旧网格上重绘）。
+    // 网格生效后立即上报 PTY（不做延迟去抖）：上报必须晚于网格生效，
+    // 先上报会让应用在旧网格上重绘。
     expect(onResize).toHaveBeenCalledWith(30, 10);
     expect(entry.terminal.resize.mock.invocationCallOrder[0]).toBeLessThan(
       onResize.mock.invocationCallOrder[0],
@@ -224,7 +235,8 @@ describe('XtermTerminal resize guard', () => {
     act(() => {
       window.dispatchEvent(new Event('focus'));
       flushFrame();
-      vi.advanceTimersByTime(200);
+      // 冻结 120ms 后提交网格；网格生效后立即上报 PTY。
+      vi.advanceTimersByTime(TERMINAL_RESIZE_SETTLE_MS);
     });
     expect(onResize).toHaveBeenCalledTimes(1);
     expect(onResize).toHaveBeenCalledWith(23, 6);
@@ -257,23 +269,28 @@ describe('XtermTerminal resize guard', () => {
     act(() => {
       observer?.trigger();
       flushFrame();
-      vi.advanceTimersByTime(200);
+      // 冻结 120ms 后提交网格；网格生效后立即上报 PTY。
+      vi.advanceTimersByTime(TERMINAL_RESIZE_SETTLE_MS);
     });
     expect(onResize).toHaveBeenCalledTimes(1);
     expect(onResize).toHaveBeenCalledWith(23, 6);
   });
 
-  it('coalesces shell commits to the interval and reports the trailing size', () => {
+  it('coalesces shell commits to the settle interval and reports the trailing size', () => {
     // 只伪造定时器，保留自建的 rAF 队列（flushFrame 需要）。
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const onResize = vi.fn();
     renderTerminal(onResize);
     const observer = CapturingResizeObserver.instances.at(-1);
 
-    // shell（普通缓冲区）：拖动帧立即同步网格与 PTY。
+    // shell（普通缓冲区）：拖拽期间冻结网格，稳定 120ms 提交，网格生效后立即上报 PTY。
     act(() => {
       observer?.trigger();
       flushFrame();
+    });
+    expect(onResize).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(TERMINAL_RESIZE_SETTLE_MS);
     });
     expect(onResize).toHaveBeenCalledTimes(1);
     expect(onResize).toHaveBeenLastCalledWith(23, 6);
@@ -287,12 +304,14 @@ describe('XtermTerminal resize guard', () => {
       observer?.trigger();
       flushFrame();
     });
-    // 提交间隔内的连续变化不立即上报（减少逐帧重排造成的左右抖动）。
+    // 连续变化期间网格与上报都冻结（避免提示符折行点左右抖动）。
     expect(onResize).toHaveBeenCalledTimes(1);
+    expect(entry.terminal.resize).toHaveBeenCalledTimes(0);
 
     act(() => {
-      vi.advanceTimersByTime(200);
+      vi.advanceTimersByTime(TERMINAL_RESIZE_SETTLE_MS);
     });
+    expect(entry.terminal.resize).toHaveBeenCalledWith(50, 12);
     expect(onResize).toHaveBeenCalledTimes(2);
     expect(onResize).toHaveBeenLastCalledWith(50, 12);
   });

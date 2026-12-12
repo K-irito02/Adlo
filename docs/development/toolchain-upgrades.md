@@ -33,6 +33,8 @@
 
 pnpm 12 会在锁文件顶部加一段独立的 `packageManagerDependencies` YAML 文档（含各平台 `@pnpm/exe` 可选包），原有依赖段保留。这段是 `--frozen-lockfile` 在 CI 继续工作的必要条件，不要手动删。
 
+任何按行解析 `pnpm-lock.yaml` 的脚本必须取**最后一个** `snapshots:` 块：前置的 `packageManagerDependencies` 文档也有 `snapshots:`（pnpm 自身平台包），取第一个会把项目 npm 依赖截断（2026-12-13 实测 notices 生成物丢失 `react` / `css-value` / `@visx/vendor`）。`third-party-notices-lib.mjs` 的 `parsePnpmLock` 已按此实现并有双文档回归用例。
+
 **完成条件**：两处冻结安装均通过，且 `git diff --stat` 里锁文件只多出这段前置文档。
 
 ## 4. 第三方声明

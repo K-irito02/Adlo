@@ -217,9 +217,8 @@
   opacity: 0;
   pointer-events: auto;
   cursor: col-resize;
-  transition:
-    opacity var(--duration-150) var(--ease-default),
-    background-color var(--duration-150) var(--ease-default);
+  /* 与右面板边界手柄同一契约：无淡出，离开即消失；按下/拖拽沿用灰色边线。 */
+  transition: none;
 }
 
 .adl-tool-navigator__resize-handle:hover::before,

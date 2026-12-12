@@ -139,3 +139,52 @@ describe('terminal top-level folder current indicator', () => {
     expect(useAppStore.getState().terminalNavigatorActiveWorkspaceId).toBe('ws-gone');
   });
 });
+
+/**
+ * 「点击外部取消顶层目录选中」——与浏览器面板同款（document 级）。
+ *
+ * 回归背景：用户要求终端面板像浏览器面板一样，点击主内容 / 其它空白处也能取消
+ * 顶层目录的灰底 + 竖线；同时点文件夹头、标签行这类交互元素不得把刚选中的目录清掉。
+ */
+describe('terminal top-level folder click-outside dismissal', () => {
+  it('clears the folder selection when clicking outside the navigator (e.g. main content)', () => {
+    useAppStore.setState({ terminalNavigatorActiveWorkspaceId: 'ws-b' });
+    const { container } = renderTerminal(
+      [makeTab('t-a', 'ws-a')],
+      [makeWorkspace('ws-a', '项目甲'), makeWorkspace('ws-b', '项目乙')],
+    );
+    expect(entryOf(container, '项目乙')).toHaveClass('is-current');
+
+    fireEvent.click(document.body);
+
+    expect(useAppStore.getState().terminalNavigatorActiveWorkspaceId).toBeNull();
+    expect(container.querySelectorAll('.adl-multitree-entry.is-current')).toHaveLength(0);
+  });
+
+  it('keeps the selection when clicking a folder header, entry blank area, or the navigator resize handle', () => {
+    useAppStore.setState({ terminalNavigatorActiveWorkspaceId: 'ws-a' });
+    const { container } = renderTerminal(
+      [makeTab('t-a', 'ws-a')],
+      [makeWorkspace('ws-a', '项目甲')],
+    );
+
+    fireEvent.click(entryOf(container, '项目甲').querySelector('.adl-multitree-entry__namezone')!);
+    expect(useAppStore.getState().terminalNavigatorActiveWorkspaceId).toBe('ws-a');
+
+    fireEvent.click(container.querySelector('.adl-tool-list__item--terminal-tab')!);
+    expect(useAppStore.getState().terminalNavigatorActiveWorkspaceId).toBe('ws-a');
+
+    // 整条目录条目内空白（含 ul padding/gap）与导航列拖拽手柄都不算「外部点击」。
+    const entry = entryOf(container, '项目甲');
+    fireEvent.click(entry);
+    expect(useAppStore.getState().terminalNavigatorActiveWorkspaceId).toBe('ws-a');
+
+    const handle = document.createElement('div');
+    handle.className = 'adl-tool-navigator__resize-handle';
+    // 挂在目录条目之外：否则 closest('.adl-multitree-entry') 会先命中，
+    // 删掉手柄选择器本用例仍然绿（空断言）。
+    container.appendChild(handle);
+    fireEvent.click(handle);
+    expect(useAppStore.getState().terminalNavigatorActiveWorkspaceId).toBe('ws-a');
+  });
+});

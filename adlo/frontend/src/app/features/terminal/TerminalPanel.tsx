@@ -440,7 +440,6 @@ export function TerminalPanel() {
                       terminalActions.handleXtermResize(pane.id, cols, rows)
                     }
                     titles={{
-                      clear: t.terminalPaneClearLabel,
                       maximize: t.terminalPaneMaximize,
                       restore: t.terminalPaneRestore,
                       close: t.terminalPaneClose,

@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | 运行时单例 | `frontend/src/app/features/terminal/terminalPtyRuntime.ts` | PTY 创建/输出订阅/kill/激活；kill→重建的 rekey 与输出缓冲 |
 | xterm 池 | `frontend/src/app/features/terminal/terminalXtermPool.ts` | 按 sessionId 持有 xterm；离屏测量、rekey、待补写输出、fit/主题/字号、按缓冲区切换渲染器 |
-| 尺寸控制 | `frontend/src/app/features/terminal/terminalResizeController.ts` | rAF 合并尺寸请求；shell 限频提交、TUI 冻结后一次提交 |
+| 尺寸控制 | `frontend/src/app/features/terminal/terminalResizeController.ts` | rAF 合并尺寸请求；shell 与 TUI 拖拽期冻结、停止变化后一次提交 |
 | 视图 Hook | `frontend/src/app/features/terminal/useTerminalPtyLifecycle.ts` | 启动单例、活动标签激活 effect、转发输入/缩放/kill |
 | 窗格组件 | `components/terminal/TerminalPaneView.tsx` | 单窗口：xterm + 右上角动作 + 错误提示 |
 | 网格/布局 | `components/terminal/TerminalPaneGrid.tsx`、`features/terminal/useTerminalPaneLayout.ts`、`terminalPaneLayout.ts` | 均分/自由布局、边界拖拽、按标签持久化 |
@@ -30,13 +30,14 @@
 
 ## 尺寸策略
 
-窗口/面板尺寸变化由 `TerminalResizeController` 统一调度，按缓冲区类型分两条路径：
+窗口/面板尺寸变化由 `TerminalResizeController` 统一调度，shell 与 TUI 使用同一冻结策略：
 
-- **普通 shell**：DOM 渲染器；rAF 合并请求后按 60ms 间隔提交 `terminal.resize()` 并同步上报 PTY，尾帧补一次。内容持续跟随窗口，同时避免逐帧换行点反复变化造成的左右抖动。
-- **TUI（备用屏幕）**：WebGL 渲染器；拖动期间冻结（不改网格、不通知 PTY），尺寸停止变化 100ms 后一次提交并全量重绘。提交时先 `visibility: hidden`、下一帧再恢复，消除 WebGL 画布 resize 的「瞬间假变大」。离开 TUI 后残留的冻结目标直接丢弃，由 shell 分支按新渲染器重新测量。
-- **渲染器切换**：`terminalXtermPool` 在进入备用屏幕时加载 WebglAddon、回到 shell 时 dispose；`XtermTerminal` 订阅 `terminal.buffer.onBufferChange`，挂载时也按 `buffer.active.type` 同步一次（池条目在标签切换期间存活），切换后补一次 fit 收敛两种渲染器的字符宽度差异。
-- 最小化/面板隐藏/窗口失焦时跳过测量（`shouldFitTerminal`），恢复可见后由 ResizeObserver / `visibilitychange` / `focus` 重新收敛。
-- **写入与 resize 的顺序**：xterm 的 `write()` 是**异步解析**（`WriteBuffer` 分片），`resize()` 是同步的——先把字节从我们的 rAF 队列 flush 进 xterm 队列并不够，解析仍可能发生在 resize 之后，旧几何帧会被按新网格解析（实测 80 列帧 + 立刻改到 40 列 → 24 个残留字符）。因此池内把网格变更收敛到唯一入口 `terminalXtermPool.applyGrid(sessionId, cols, rows)`：先调私有 `flushWriteBufferSync` 落地待写输出，再用一次空写入把「提交网格」排到解析队列末尾；解析排空后才 `resize`（WebGL 期间沿用隐藏一帧）+ `refresh`，最后回调 `onGridApplied` 由挂载侧上报 PTY（先上报会让应用在旧网格上重绘）。同会话的中间尺寸合并，只提交最后一帧；`setFontSize`、重新挂载、首次 fit 一律走 `requestFit`，不再直接 `fit()`。
+- **拖拽期冻结**：连续变化期间不改 xterm 网格、不通知 PTY；尺寸安静 `TERMINAL_RESIZE_SETTLE_MS`（120ms）后提交一次。长行折行点不再逐帧变化，提示符不会左右抖动；代价是拖拽中内容不跟随宽度，松手/停顿后一次落位。
+- **网格提交与上报**：网格变更收敛到唯一入口 `terminalXtermPool.applyGrid(sessionId, cols, rows)`。xterm 的 `write()` 是**异步解析**（`WriteBuffer` 分片），`resize()` 是同步的——直接 resize 会让旧几何帧落进新网格（实测 80 列帧 + 立刻改到 40 列 → 24 个残留字符）。因此 `applyGrid` 先 `flushWriteBufferSync` 落地待写输出，再用一次空写入把「提交网格」排到解析队列末尾；解析排空后才 `resize`（WebGL 期间隐藏一帧）+ `refresh`，随后**立即**回调 `onGridApplied` 上报 PTY。不做上报去抖：拖拽期网格已冻结，延迟会留下「emulator 已变宽、shell 仍旧宽度」的窗口。同会话的中间尺寸合并，只提交最后一帧；`setFontSize`、重新挂载、首次 fit 走 `requestFit`，不直接 `fit()`。
+- **渲染器**：shell 用 DOM 渲染器（无 WebGL resize 黑帧）；TUI（备用屏幕）用 WebGL 渲染器 + 冻结提交（避开 resize 清空画布）。`terminalXtermPool` 在进入备用屏幕时加载 WebglAddon、回到 shell 时 dispose；`XtermTerminal` 订阅 `buffer.onBufferChange`，挂载时也按 `buffer.active.type` 同步一次，切换后补一次 fit 收敛两种渲染器的字符度量差异。
+- **光标行 reflow**：实时实例打开 `reflowCursorLine`；`features/terminal/xtermCursorReflow.ts` 在 `Buffer.resize` 外层记录光标在逻辑行内的单元格偏移，resize 后按新列宽放回同一偏移（覆盖 xterm `#6130` / `#5295`）。安装前校验 `resize/x/y/ybase/_cols/lines.get`，缺失时静默跳过；RIS/rekey 重建 Buffer 后必须重装。
+- **最小化/隐藏/失焦**：`shouldFitTerminal` 跳过测量（容器塌缩到 23×6 时 resize 会清掉历史）；恢复可见后由 ResizeObserver / `visibilitychange` / `focus` 重新收敛。
+- **PSReadLine 限制**：放宽已折行的提示符后，PSReadLine 缓存的 `_initialX` 仍可能把输入写到旧列；终端侧无法恢复（上游 `#3637`，Windows Terminal/VS Code 同样复现）。边界与临时规避见 [psreadline-resize-anchor-2026-12-13.md](../../knowledge-base/interaction/terminal/psreadline-resize-anchor-2026-12-13.md)。
 
 ## 输出链路（Windows ConPTY）
 

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { RecentWorkspaceEntry } from '@shared/ipc';
 import type { TerminalTabState } from '@stores/slices/terminalSlice';
 import { useAppStore } from '@stores/slicedStore';
@@ -29,6 +29,26 @@ export interface MultiWorkspaceTerminalProps {
 }
 
 const INDEPENDENT_WORKSPACE_ID = '__independent__';
+
+/**
+ * 「点击这些元素不取消顶层目录选中」——与浏览器面板的 `.adl-browser-entry` 同义：
+ * 整条目录条目（含条目内 `ul` 的 padding / gap 空白）、目录头（名称 / 展开 / 行内动作）、
+ * 目录内的终端标签行、空白区的「新建终端」、侧栏工具栏、导航列拖拽手柄与各类菜单 / 弹窗。
+ * 不在选择器内的点击走清除分支（主内容终端画布、面板外空白都算在内）。
+ */
+const KEEP_SELECTION_SELECTORS = [
+  '.adl-multitree-entry',
+  '.adl-multitree-entry__header',
+  '.adl-multitree-entry__empty-btn',
+  '.adl-tool-list__item--terminal-tab',
+  '.adl-tool-navigator__context',
+  '.adl-tool-navigator__resize-handle',
+  '.adl-sidebar-menu',
+  '[role="menu"]',
+  '[role="dialog"]',
+  '.adl-prompt-modal',
+  '.adl-confirm-overlay',
+].join(', ');
 
 export function MultiWorkspaceTerminal({
   workspaces,
@@ -85,6 +105,25 @@ export function MultiWorkspaceTerminal({
       workspaces.some((workspace) => workspace.id === storedActiveWorkspaceId);
     return selectable ? storedActiveWorkspaceId : '';
   }, [storedActiveWorkspaceId, workspaces]);
+
+  // 点击外部取消选中（与浏览器面板同款 document 级）：侧栏空白、主内容终端画布、
+  // 面板外其它区域都命中清除分支；交互元素（目录头 / 标签行 / 侧栏工具栏 / 菜单
+  // 弹窗）命中豁免选择器，避免点一下就丢刚选中的目录。
+  // 清除后 store 落 null（不落 undefined），与文件面板「显式清除」语义一致。
+  useEffect(() => {
+    if (!selectedWorkspaceId) {
+      return;
+    }
+    const handleDocumentClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target || target.closest(KEEP_SELECTION_SELECTORS)) {
+        return;
+      }
+      setTerminalNavigatorActiveWorkspace(null);
+    };
+    document.addEventListener('click', handleDocumentClick);
+    return () => document.removeEventListener('click', handleDocumentClick);
+  }, [selectedWorkspaceId, setTerminalNavigatorActiveWorkspace]);
 
   const independentTabs = tabsByWorkspace[INDEPENDENT_WORKSPACE_ID] ?? [];
 

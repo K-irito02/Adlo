@@ -5,6 +5,7 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { useAppStore } from '@stores/slicedStore';
 import { clampTerminalFontSize } from '@stores/slices/terminalSliceTypes';
 import { shouldFitTerminal } from './terminalFitGuard';
+import { installCursorLineReflowPatch } from './xtermCursorReflow';
 
 const TERM_LOG_PREFIX = '[adl-terminal]';
 const isTermTestEnv = import.meta.env.TEST;
@@ -292,6 +293,8 @@ export class TerminalXtermPool {
       if (hideForWebgl && element) {
         element.style.visibility = 'hidden';
       }
+      // xterm 的光标行 reflow 由 `installCursorLineReflowPatch` 在实例创建时补齐：
+      // 打开 reflowCursorLine（内容无损），补丁按同一逻辑偏移把光标放回 reflow 后的逻辑行。
       try {
         entry.terminal.resize(cols, rows);
       } catch (error) {
@@ -318,6 +321,10 @@ export class TerminalXtermPool {
         // refresh 失败不阻塞尺寸传播（实例可能已在回调前被释放）
       }
     }
+    // 每次网格提交都上报（尺寸未变也报）：首次 fit 需要把出生尺寸同步给 PTY；
+    // 运行时 applySessionSize 会按 PTY 实际尺寸去重，不会产生多余 IPC。
+    // 不做延迟去抖：拖拽期网格已由控制器冻结，延迟会留下「emulator 已变宽、
+    // shell 仍是旧宽度」的窗口，紧接着的按键会按旧宽度回显（用户 2026-12-12 反馈）。
     entry.onGridApplied?.(entry.terminal.cols, entry.terminal.rows);
   }
 
@@ -402,7 +409,9 @@ export class TerminalXtermPool {
     entry.onGridApplied = undefined;
     this.pool.set(toSessionId, entry);
     try {
-      entry.terminal.write('\x1bc');
+      // RIS（`\x1bc`）会重建 Buffer 实例：解析完成后再装一次光标行补丁，
+      // 否则复用窗格之后 resize 时光标不再跟随（reset 不保留我们包装的 resize）。
+      entry.terminal.write('\x1bc', () => installCursorLineReflowPatch(entry.terminal));
     } catch {
       // 写入失败时放弃该实例，交给正常 acquire 重建；先 dispose 再摘 DOM。
       try {
@@ -430,8 +439,8 @@ export class TerminalXtermPool {
   /**
    * TUI（备用屏幕）启用 WebGL 渲染器；shell 保持默认 DOM 渲染器。
    *
-   * shell 约 16Hz 限频重排即可实时跟随，DOM 渲染器才能避免 WebGL「resize 清空画布」的黑帧；
-   * TUI 拖动期间冻结、只在停止后提交，且收到 SIGWINCH 会自行清屏重绘。
+   * shell 与 TUI 都在拖拽期间冻结、停止变化后一次提交；DOM 渲染器用于 shell
+   * （resize 不会像 WebGL 那样清空画布产生黑帧），TUI 用 WebGL 并在冻结后全量重绘。
    * 切换渲染器会改变字符宽度度量，调用方需在切换后重新 fit 一次。
    */
   enableWebgl(sessionId: string): void {
@@ -447,7 +456,7 @@ export class TerminalXtermPool {
     termDebug('renderer.webgl-enabled', { sessionId });
   }
 
-  /** 离开备用屏幕时恢复 DOM 渲染器（shell 限频重排需要）。 */
+  /** 离开备用屏幕时恢复 DOM 渲染器（shell 使用 DOM 渲染器；拖拽期由控制器冻结）。 */
   disableWebgl(sessionId: string): void {
     const entry = this.get(sessionId);
     if (!entry?.webglAddon) {
@@ -545,7 +554,14 @@ export class TerminalXtermPool {
       disableStdin: false,
       cursorStyle: 'bar',
       cursorWidth: 1,
+      // 光标行必须由模拟器自己重排：Windows 上 shell 走 OpenConsole 透传，
+      // PowerShell/PSReadLine 收到 SIGWINCH 不会重绘当前提示符（见 xtermCursorReflow.ts）。
+      reflowCursorLine: true,
     });
+
+    // 在首次 resize 之前安装补丁：xterm 只重排光标行内容、不移动光标列，
+    // 补丁按逻辑偏移把光标放回正确行列。
+    installCursorLineReflowPatch(terminal);
 
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);

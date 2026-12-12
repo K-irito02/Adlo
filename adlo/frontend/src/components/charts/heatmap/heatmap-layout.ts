@@ -684,7 +684,14 @@ export function computeHeatmapDimensions({
     if (maxClamp > 0) {
       clamped = Math.min(clamped, maxClamp);
     }
-    return clamped;
+    // 向下取整到 1/1000 px：单元格是 `(innerWidth - spacing) / cols` 的无理数，
+    // 直接乘回列数可能比容器宽出 0.x px，浏览器按整像素判定「溢出」→ 出现横向
+    // 滚动条；滚动条又改变父级测得的内容宽，在 minBinSize 夹取边界上形成
+    // 「夹取 ↔ 不夹取」的自激循环（Git 可视化提交日历抖动，2026-12-12）。
+    // 下取整保证「未触发 min 夹取且固定 binSize 本身不超宽」时
+    // `cols * cell + spacing <= innerWidth`；min 夹取或固定 binSize 超宽
+    // （如 53*30 > 244）时内容可能超出容器（由外层横向滚动兜底）。
+    return Math.floor(clamped * 1000) / 1000;
   };
 
   let binWidth: number;
@@ -716,9 +723,15 @@ export function computeHeatmapDimensions({
   // with 53 week columns in a narrow panel). The SVG must then expand past the
   // container width so horizontal scroll reveals the cells — otherwise the SVG
   // viewport clips them and the scrolled region renders blank.
+  // 自适应（binSize === 0）或 fill 布局的宽度落到整像素：内容宽是小数时，浏览器会按
+  // 「内容 > 客户区整数」判定溢出，多出的 0.x px 足以让横向滚动条反复出现/消失
+  // （见 `clampCell` 注释）。固定 binSize 的 fluid 图按 naturalWidth 展开（显式尺寸，
+  // 不做取整），避免改变调用方给定的尺寸语义。
   const naturalWidth = margin.left + plotInnerWidth + margin.right;
   const chartWidth =
-    binSize > 0 && layout === 'fluid' ? naturalWidth : Math.max(width, naturalWidth);
+    binSize > 0 && layout === 'fluid'
+      ? naturalWidth
+      : Math.max(Math.floor(width), Math.floor(naturalWidth));
 
   return {
     binWidth,

@@ -170,6 +170,34 @@ describe('prune wiring', () => {
     });
   });
 
+  it('keeps per-file preview (edit) mode when closing a terminal tab triggers a prune', () => {
+    // 回归（用户反馈）：文件面板把 md 切到编辑态后，关闭中心终端标签会触发
+    // applyTabPrune → 全量 pruneRegistry；previewMode 按「工作区 → 文件路径」存储，
+    // 若沿用目录路径剪枝，文件键会被判为「目录已不存在」删除，表现为自动回到预览态。
+    useAppStore.setState({
+      recentWorkspaces: [workspaceEntry('ws-a')],
+      filePreviewModeByPath: { 'ws-a': { 'docs/README.md': false } },
+      terminalTabs: [{ id: 'terminal-live' } as never],
+    });
+    // 真实顺序：工作区树先加载（写入 loadedDirPaths），随后才关标签。
+    applyTreeLoadedPrune('ws-a', new Set(['docs']));
+    applyTabPrune();
+    expect(useAppStore.getState().filePreviewModeByPath).toEqual({
+      'ws-a': { 'docs/README.md': false },
+    });
+  });
+
+  it('keeps per-file preview (edit) mode when the loaded tree prunes directories', () => {
+    useAppStore.setState({
+      recentWorkspaces: [workspaceEntry('ws-a')],
+      filePreviewModeByPath: { 'ws-a': { 'docs/README.md': false } },
+    });
+    applyTreeLoadedPrune('ws-a', new Set(['docs']));
+    expect(useAppStore.getState().filePreviewModeByPath).toEqual({
+      'ws-a': { 'docs/README.md': false },
+    });
+  });
+
   it('prunes external per-tab stores for tabs that no longer exist', () => {
     // 乙类（Task 10 延期）：cwdByTab 无 store 字段，不在 pruneRegistry 内，
     // 由 prune 入口经模块自身的 load/save 清理（persist 唯一写通道）。

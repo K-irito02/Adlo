@@ -104,6 +104,51 @@ packages:
       { name: "beta", version: "3.0.0" },
     ]);
   });
+
+  it("uses the project document when pnpm prepends a package-manager document", () => {
+    const lock = `---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    packageManagerDependencies:
+      pnpm:
+        specifier: 12.29.0
+        version: 12.29.0
+
+packages:
+
+  '@pnpm/exe.win32-x64@12.29.0':
+    resolution: {integrity: sha512-p}
+
+snapshots:
+
+  pnpm@12.29.0:
+    resolution: {integrity: sha512-p}
+
+---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    devDependencies:
+      react:
+        specifier: ^19.0.0
+        version: 19.2.7
+
+packages:
+
+  react@19.2.7:
+    resolution: {integrity: sha512-r}
+
+snapshots:
+
+  react@19.2.7: {}
+`;
+    assert.deepEqual(parsePnpmLock(lock), [{ name: "react", version: "19.2.7" }]);
+  });
 });
 
 describe("parseLicenseExpression", () => {

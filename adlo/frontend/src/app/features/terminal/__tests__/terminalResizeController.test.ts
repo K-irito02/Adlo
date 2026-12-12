@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   TerminalResizeController,
-  SHELL_RESIZE_COMMIT_INTERVAL_MS,
   TERMINAL_RESIZE_SETTLE_MS,
   type TerminalResizeTiming,
 } from '../terminalResizeController';
@@ -24,11 +23,10 @@ function createHarness(initial: { cols: number; rows: number } = { cols: 80, row
   };
   const frames: FrameRequestCallback[] = [];
   const timers: { id: number; at: number; callback: () => void }[] = [];
-  let nowMs = 0;
+  let clockMs = 0;
   let nextTimerId = 0;
 
   const timing: TerminalResizeTiming = {
-    now: () => nowMs,
     requestFrame: (callback) => {
       frames.push(callback);
       return frames.length;
@@ -36,7 +34,7 @@ function createHarness(initial: { cols: number; rows: number } = { cols: 80, row
     cancelFrame: () => {},
     setTimer: (callback, delay) => {
       nextTimerId += 1;
-      timers.push({ id: nextTimerId, at: nowMs + delay, callback });
+      timers.push({ id: nextTimerId, at: clockMs + delay, callback });
       return nextTimerId as unknown as ReturnType<typeof setTimeout>;
     },
     clearTimer: (handle) => {
@@ -72,8 +70,8 @@ function createHarness(initial: { cols: number; rows: number } = { cols: 80, row
       batch.forEach((callback) => callback(0));
     },
     advance: (ms: number) => {
-      nowMs += ms;
-      const due = timers.filter((timer) => timer.at <= nowMs).sort((a, b) => a.at - b.at);
+      clockMs += ms;
+      const due = timers.filter((timer) => timer.at <= clockMs).sort((a, b) => a.at - b.at);
       due.forEach((timer) => {
         const index = timers.indexOf(timer);
         if (index !== -1) {
@@ -86,17 +84,20 @@ function createHarness(initial: { cols: number; rows: number } = { cols: 80, row
 }
 
 describe('TerminalResizeController', () => {
-  it('coalesces multiple requests into one apply (shell)', () => {
+  it('coalesces multiple requests and commits once after settle (shell)', () => {
     const harness = createHarness();
     harness.controller.requestFit();
     harness.controller.requestFit();
     harness.controller.requestFit();
     expect(harness.state.applyCalls).toEqual([]);
     harness.flushFrame();
+    // 冻结：拖拽期间不提交网格（避免提示符逐帧重排抖动）。
+    expect(harness.state.applyCalls).toEqual([]);
+    harness.advance(TERMINAL_RESIZE_SETTLE_MS);
     expect(harness.state.applyCalls).toEqual([{ cols: 80, rows: 24 }]);
   });
 
-  it('keeps shell reflow live but coalesced to the commit interval', () => {
+  it('freezes shell during continuous changes and commits the last size after settle', () => {
     const harness = createHarness();
     for (let frame = 1; frame <= 12; frame += 1) {
       harness.state.dims = { cols: 80 + frame, rows: 24 };
@@ -104,13 +105,10 @@ describe('TerminalResizeController', () => {
       harness.flushFrame();
       harness.advance(16);
     }
-    // 12 帧 × 16ms 覆盖约 192ms：按 60ms 间隔提交约 3~4 次，而不是逐帧 12 次。
-    expect(harness.state.applyCalls.length).toBeGreaterThanOrEqual(2);
-    expect(harness.state.applyCalls.length).toBeLessThanOrEqual(5);
-
-    // 尾帧补提交最终尺寸。
-    harness.advance(SHELL_RESIZE_COMMIT_INTERVAL_MS * 2);
-    expect(harness.state.applyCalls.at(-1)).toEqual({ cols: 92, rows: 24 });
+    // 12 帧连续变化都在 settle 窗口内：一次都不提交。
+    expect(harness.state.applyCalls).toEqual([]);
+    harness.advance(TERMINAL_RESIZE_SETTLE_MS);
+    expect(harness.state.applyCalls).toEqual([{ cols: 92, rows: 24 }]);
   });
 
   it('freezes the TUI grid during the drag and commits once after settle', () => {
@@ -132,9 +130,8 @@ describe('TerminalResizeController', () => {
     expect(harness.state.applyCalls).toEqual([{ cols: 84, rows: 24 }]);
   });
 
-  it('resets the TUI settle window on every size request', () => {
+  it('resets the settle window on every size request', () => {
     const harness = createHarness();
-    harness.state.isTui = true;
     harness.controller.requestFit();
     harness.flushFrame();
     harness.advance(TERMINAL_RESIZE_SETTLE_MS - 10);
@@ -164,6 +161,7 @@ describe('TerminalResizeController', () => {
     const harness = createHarness();
     harness.controller.requestFit();
     harness.flushFrame();
+    harness.advance(TERMINAL_RESIZE_SETTLE_MS);
     expect(harness.state.applyCalls).toHaveLength(1);
 
     harness.controller.requestFit();
@@ -172,9 +170,8 @@ describe('TerminalResizeController', () => {
     expect(harness.state.applyCalls).toHaveLength(1);
   });
 
-  it('keeps the deferred TUI size when settle fires while the pane cannot fit', () => {
+  it('keeps the deferred size when settle fires while the pane cannot fit', () => {
     const harness = createHarness();
-    harness.state.isTui = true;
     harness.state.dims = { cols: 90, rows: 24 };
     harness.controller.requestFit();
     harness.flushFrame();
@@ -192,7 +189,7 @@ describe('TerminalResizeController', () => {
     expect(harness.state.applyCalls).toEqual([{ cols: 90, rows: 24 }]);
   });
 
-  it('drops the frozen TUI target when the buffer switches back to shell', () => {
+  it('does not reuse a frozen TUI size after the buffer switches back to shell', () => {
     const harness = createHarness();
     harness.state.isTui = true;
     harness.state.dims = { cols: 90, rows: 24 };
@@ -200,18 +197,17 @@ describe('TerminalResizeController', () => {
     harness.flushFrame();
     harness.advance(50);
 
-    // 回到 shell：旧渲染器测得的冻结目标不能再覆盖新网格。
+    // 回到 shell：新请求按 shell 重新测量，settle 提交新尺寸而不是旧的 TUI 尺寸。
     harness.state.isTui = false;
     harness.state.dims = { cols: 100, rows: 24 };
     harness.controller.requestFit();
     harness.flushFrame();
-    expect(harness.state.applyCalls).toEqual([{ cols: 100, rows: 24 }]);
-
-    harness.advance(TERMINAL_RESIZE_SETTLE_MS * 2);
+    expect(harness.state.applyCalls).toEqual([]);
+    harness.advance(TERMINAL_RESIZE_SETTLE_MS);
     expect(harness.state.applyCalls).toEqual([{ cols: 100, rows: 24 }]);
   });
 
-  it('drops a frozen TUI target when settle fires after the buffer left the TUI', () => {
+  it('drops a frozen target when settle fires after the buffer left the TUI', () => {
     const harness = createHarness();
     harness.state.isTui = true;
     harness.state.dims = { cols: 90, rows: 24 };
@@ -223,16 +219,16 @@ describe('TerminalResizeController', () => {
     harness.advance(TERMINAL_RESIZE_SETTLE_MS);
     expect(harness.state.applyCalls).toEqual([]);
 
-    // shell 分支随后按新渲染器重新测量提交。
+    // 随后的请求按新渲染器重新测量并提交。
     harness.state.dims = { cols: 100, rows: 24 };
     harness.controller.requestFit();
     harness.flushFrame();
+    harness.advance(TERMINAL_RESIZE_SETTLE_MS);
     expect(harness.state.applyCalls).toEqual([{ cols: 100, rows: 24 }]);
   });
 
-  it('drops pending frame and deferred TUI commit on dispose', () => {
+  it('drops pending frame and deferred commit on dispose', () => {
     const harness = createHarness();
-    harness.state.isTui = true;
     harness.controller.requestFit();
     harness.flushFrame();
     expect(harness.state.applyCalls).toEqual([]);

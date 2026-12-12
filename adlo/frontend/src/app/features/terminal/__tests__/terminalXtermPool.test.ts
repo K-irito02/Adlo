@@ -3,11 +3,25 @@ import type { Terminal } from '@xterm/xterm';
 import { useAppStore } from '@stores/slicedStore';
 import { terminalXtermPool } from '../terminalXtermPool';
 
-const xtermMock = vi.hoisted(() => ({ writes: [] as string[], disposed: 0 }));
+const xtermMock = vi.hoisted(() => ({
+  writes: [] as string[],
+  disposed: 0,
+  options: [] as Record<string, unknown>[],
+}));
+
+const reflowMock = vi.hoisted(() => ({ install: vi.fn() }));
+
+vi.mock('../xtermCursorReflow', () => ({
+  installCursorLineReflowPatch: reflowMock.install,
+}));
 
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
     options: Record<string, unknown> = {};
+    constructor(options: Record<string, unknown> = {}) {
+      this.options = { ...options };
+      xtermMock.options.push(options);
+    }
     loadAddon(): void {}
     open(): void {}
     write(data: string): void {
@@ -79,7 +93,11 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
 
     expect(terminalXtermPool.rekey('pool-test-rekey-old', 'pool-test-rekey-new')).toBe(true);
     expect(entry.terminal.reset).not.toHaveBeenCalled();
-    expect(entry.terminal.write).toHaveBeenCalledWith('\x1bc');
+    expect(entry.terminal.write).toHaveBeenCalledWith('\x1bc', expect.any(Function));
+    // RIS 会重建 Buffer：回调必须重新安装光标行补丁，否则复用窗格 resize 时光标丢失。
+    const risCallback = entry.terminal.write.mock.calls.find(([data]) => data === '\x1bc')?.[1];
+    risCallback?.();
+    expect(reflowMock.install).toHaveBeenCalledWith(entry.terminal);
     expect(entry.sessionId).toBe('pool-test-rekey-new');
     expect(internals.pool.get('pool-test-rekey-new')).toBe(entry);
     expect(internals.pool.has('pool-test-rekey-old')).toBe(false);
@@ -208,6 +226,7 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     callbacks.splice(0).forEach((callback) => callback());
     expect(terminal.resize).toHaveBeenCalledTimes(1);
     expect(terminal.resize).toHaveBeenCalledWith(120, 24);
+    // 网格生效后立即上报 PTY（不做延迟去抖）：否则 shell 会在旧宽度上处理后续按键。
     expect(entry.onGridApplied).toHaveBeenCalledWith(120, 24);
 
     internals.pool.delete('pool-test-grid-coalesce');
@@ -309,11 +328,26 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     // 删掉 setFontSize 里的 requestFit 时：网格不变、PTY 也收不到新尺寸（本用例变红）。
     expect(terminal.cols).toBe(100);
     expect(terminal.rows).toBe(30);
+    // 网格生效后立即上报（与拖动冻结解耦，不再有 250ms 延迟窗口）。
     expect(entry.onGridApplied).toHaveBeenCalledWith(100, 30);
 
     internals.pool.delete(sessionId);
     internals.pendingGrid.delete(sessionId);
     internals.gridScheduled.delete(sessionId);
+  });
+
+  it('acquire 为实时实例打开 reflowCursorLine 并安装光标行补丁', () => {
+    const sessionId = 'pool-test-reflow-wiring';
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    xtermMock.options.length = 0;
+
+    const entry = terminalXtermPool.acquire(sessionId, container);
+
+    expect(xtermMock.options.at(-1)).toMatchObject({ reflowCursorLine: true });
+    expect(reflowMock.install).toHaveBeenCalledWith(entry.terminal);
+    terminalXtermPool.release(sessionId);
+    container.remove();
   });
 
   it('acquire 把池条目建立前的缓冲补写到新实例（公共路径）', () => {
@@ -428,5 +462,101 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     expect(terminalXtermPool.measureDimensions(0, 100)).toBeNull();
     expect(terminalXtermPool.measureDimensions(100, 0)).toBeNull();
     expect(terminalXtermPool.measureDimensions(Number.NaN, 100)).toBeNull();
+  });
+});
+
+/**
+ * 网格尺寸上报：网格生效后**立即**通知 PTY。
+ *
+ * 拖拽期间网格由 `TerminalResizeController` 冻结（停止变化 120ms 后才提交），池里不再
+ * 需要额外的上报去抖。延迟上报会留下「emulator 已变宽、shell 仍是旧宽度」的窗口，
+ * 紧接着的按键会按旧宽度回显/重绘，表现为提示符错位（用户 2026-12-12 反馈）。
+ * 光标行重排由 xterm 补丁负责（见 xtermCursorReflow.ts 与其真实 xterm 用例）。
+ */
+describe('terminalXtermPool 网格上报即时', () => {
+  function installGridEntry(sessionId: string) {
+    const callbacks: (() => void)[] = [];
+    const terminal = {
+      cols: 20,
+      rows: 6,
+      options: {},
+      // 模拟 xterm 的异步解析：write 的回调在解析队列排空后才触发。
+      write: vi.fn((_data: string, callback?: () => void) => {
+        if (callback) {
+          callbacks.push(callback);
+        }
+      }),
+      resize: vi.fn((cols: number, rows: number) => {
+        terminal.cols = cols;
+        terminal.rows = rows;
+      }),
+      refresh: vi.fn(),
+      element: document.createElement('div'),
+      buffer: { active: { type: 'normal' } },
+    };
+    const entry = {
+      sessionId,
+      hostEl: document.createElement('div'),
+      terminal,
+      fitAddon: {},
+      onGridApplied: vi.fn(),
+    };
+    const internals = terminalXtermPool as unknown as {
+      pool: Map<string, unknown>;
+      pendingGrid: Map<string, unknown>;
+      gridScheduled: Set<string>;
+      writeBuffers: Map<string, string[]>;
+    };
+    internals.pool.set(sessionId, entry);
+    internals.pendingGrid.clear();
+    internals.gridScheduled.clear();
+    internals.writeBuffers.clear();
+    return { callbacks, terminal, entry, internals };
+  }
+
+  function cleanup(
+    sessionId: string,
+    internals: {
+      pool: Map<string, unknown>;
+      pendingGrid: Map<string, unknown>;
+      gridScheduled: Set<string>;
+    },
+  ) {
+    internals.pool.delete(sessionId);
+    internals.pendingGrid.delete(sessionId);
+    internals.gridScheduled.delete(sessionId);
+  }
+
+  it('同一解析队列内的连续提交合并为一次 resize，并在网格生效后立即上报', () => {
+    const sessionId = 'pool-test-report-immediate';
+    const { callbacks, terminal, entry, internals } = installGridEntry(sessionId);
+
+    terminalXtermPool.applyGrid(sessionId, 12, 6);
+    terminalXtermPool.applyGrid(sessionId, 14, 6);
+
+    // 解析回调之前不 resize、不 report：网格与 PTY 都还没有生效。
+    expect(callbacks).toHaveLength(1);
+    expect(terminal.resize).not.toHaveBeenCalled();
+    expect(entry.onGridApplied).not.toHaveBeenCalled();
+
+    callbacks.splice(0).forEach((callback) => callback());
+
+    expect(terminal.resize).toHaveBeenCalledTimes(1);
+    expect(terminal.resize).toHaveBeenCalledWith(14, 6);
+    expect(entry.onGridApplied).toHaveBeenCalledTimes(1);
+    expect(entry.onGridApplied).toHaveBeenCalledWith(14, 6);
+    cleanup(sessionId, internals);
+  });
+
+  it('尺寸未变化也会上报（首次 fit 同步出生尺寸，运行时按 PTY 实际尺寸去重）', () => {
+    const sessionId = 'pool-test-report-unchanged';
+    const { callbacks, entry, internals } = installGridEntry(sessionId);
+
+    terminalXtermPool.applyGrid(sessionId, 20, 6);
+    callbacks.splice(0).forEach((callback) => callback());
+
+    expect(entry.onGridApplied).toHaveBeenCalledTimes(1);
+    expect(entry.onGridApplied).toHaveBeenCalledWith(20, 6);
+    cleanup(sessionId, internals);
   });
 });

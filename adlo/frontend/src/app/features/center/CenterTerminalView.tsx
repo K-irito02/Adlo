@@ -32,7 +32,7 @@ const PROFILES: TerminalProfile[] = ['powershell', 'bash', 'cmd'];
  * 中心终端视图：承载一个 `location === 'center'` 的终端标签，或（`refId === null`）终端选择器。
  *
  * 顶部工具栏**只含**「菜单」，不含新建终端复合按钮与左侧目录导航；
- * 内容区渲染单个实时 `XtermTerminal`（含清空按钮）。
+ * 内容区渲染单个实时 `XtermTerminal`。
  * 视图与叶子 Hook 的接线见 `useTerminalView`。
  */
 export function CenterTerminalView({ centerTabId, terminalTabId }: CenterTerminalViewProps) {
@@ -313,7 +313,6 @@ function CenterTerminalSession({ terminalTabId }: { terminalTabId: string }) {
                   onData={(data) => view.handleXtermData(pane.id, data)}
                   onResize={(cols, rows) => view.handleXtermResize(pane.id, cols, rows)}
                   titles={{
-                    clear: t.terminalPaneClearLabel,
                     maximize: t.terminalPaneMaximize,
                     restore: t.terminalPaneRestore,
                     close: t.terminalPaneClose,

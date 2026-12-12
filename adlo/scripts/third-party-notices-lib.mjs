@@ -53,10 +53,19 @@ export function parseCargoLock(text) {
  */
 export function parsePnpmLock(text) {
   const lines = text.split(/\r?\n/);
-  const start = lines.findIndex((line) => /^snapshots:\s*$/.test(line));
-  if (start < 0) {
+  // pnpm 12 的锁文件可能由两段 YAML 文档拼成：第一段是 packageManagerDependencies
+  // （pnpm 自身及其平台包），第二段才是项目依赖。取**最后一个** snapshots 块，
+  // 否则会把 pnpm 平台包当成全部 npm 依赖（生成物被截断、react 等丢失）。
+  const starts = [];
+  lines.forEach((line, index) => {
+    if (/^snapshots:\s*$/.test(line)) {
+      starts.push(index);
+    }
+  });
+  if (starts.length === 0) {
     return [];
   }
+  const start = starts[starts.length - 1];
   const packages = [];
   for (let i = start + 1; i < lines.length; i += 1) {
     const line = lines[i];

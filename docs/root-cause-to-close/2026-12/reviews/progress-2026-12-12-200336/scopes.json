@@ -1,0 +1,10 @@
+{
+  "scopes": [
+    "cleanup-all",
+    "heatmap",
+    "notices-tooling",
+    "right-panel",
+    "terminal-actions",
+    "terminal-resize"
+  ]
+}

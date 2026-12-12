@@ -1,18 +1,14 @@
 /**
- * 终端尺寸控制器：shell 限频实时重排；TUI 拖动期间冻结、停止后一次提交。
+ * 终端尺寸控制器：拖拽期间冻结网格，尺寸稳定后一次提交。
  *
- * 两种缓冲区策略不同：
- * - 普通 shell：按 `SHELL_RESIZE_COMMIT_INTERVAL_MS`（60ms）合并，逐次调 `target.apply`
- *   提交网格；网格生效后由池回调上报 PTY（不在本控制器里上报）。不冻结（内容持续
- *   跟随窗口重排），但把重排频率限制在 ~16Hz：逐帧重排会让长行换行点每帧变化，加上
- *   拖动时手部/指针的微小来回移动，画面表现为持续左右抖动；限频后重排次数显著减少，
- *   主线程也有余量稳定出帧。
- * - TUI（备用屏幕）：拖动期间不改网格、不通知 PTY（冻结），停止变化后按
- *   `TERMINAL_RESIZE_SETTLE_MS` 一次提交。
- *   TUI 使用 WebGL 渲染器时逐帧 resize 会持续黑屏（resize 清空画布、重绘排到下一帧），
- *   且 TUI 收到 SIGWINCH 会清整屏重绘；冻结可同时避开这两个问题。
+ * shell 与 TUI 采用同一策略（`TERMINAL_RESIZE_SETTLE_MS` 静默后提交一次）：
+ * - shell：逐帧/逐 60ms 重排会让长行换行点在折行点之间反复变化，拖动时表现为
+ *   命令提示符持续左右抖动（用户 2026-12-12 反馈，限频 60ms 仍可感知）。冻结后
+ *   拖拽过程中内容不重排，松手（或停顿）后按最终尺寸重排一次。
+ * - TUI：WebGL 渲染器逐帧 resize 会持续黑屏（resize 清空画布、重绘排到下一帧），
+ *   且 TUI 收到 SIGWINCH 会清整屏重绘；冻结同时避开这两个问题。
  *
- * 控制器不依赖 React / DOM 全局，时钟与调度可注入，便于单测。
+ * 控制器不依赖 React / DOM 全局，调度可注入，便于单测。
  */
 
 export interface TerminalGridViewport {
@@ -37,7 +33,6 @@ export interface TerminalResizeTarget {
 }
 
 export interface TerminalResizeTiming {
-  now: () => number;
   requestFrame: (callback: FrameRequestCallback) => number;
   cancelFrame: (handle: number) => void;
   setTimer: (callback: () => void, delay: number) => ReturnType<typeof setTimeout>;
@@ -45,17 +40,16 @@ export interface TerminalResizeTiming {
 }
 
 export interface TerminalResizeControllerOptions {
-  /** 测试注入时钟与调度；缺省使用 performance.now / rAF / setTimeout。 */
+  /** 测试注入调度；缺省使用 rAF / setTimeout。 */
   timing?: Partial<TerminalResizeTiming>;
   /** 网格尺寸实际变化并提交时回调（用于日志）。 */
   onMeasure?: (dims: TerminalGridViewport) => void;
 }
 
-export const SHELL_RESIZE_COMMIT_INTERVAL_MS = 60;
-export const TERMINAL_RESIZE_SETTLE_MS = 100;
+/** 尺寸停止变化多久后提交一次网格。 */
+export const TERMINAL_RESIZE_SETTLE_MS = 120;
 
 const defaultTiming: TerminalResizeTiming = {
-  now: () => performance.now(),
   requestFrame: (callback) => window.requestAnimationFrame(callback),
   cancelFrame: (handle) => window.cancelAnimationFrame(handle),
   setTimer: (callback, delay) => setTimeout(callback, delay),
@@ -68,17 +62,16 @@ function sameViewport(a: TerminalGridViewport, b: TerminalGridViewport): boolean
 
 export class TerminalResizeController {
   private readonly timing: TerminalResizeTiming;
-  private readonly shellIntervalMs: number;
   private readonly settleMs: number;
   private frameHandle: number | null = null;
-  private throttleTimer: ReturnType<typeof setTimeout> | null = null;
   private settleTimer: ReturnType<typeof setTimeout> | null = null;
   private pending = false;
-  private lastApplyAt: number | null = null;
   /** 最近一次提交请求的网格尺寸（提交是排队的，可能尚未在 xterm 生效；仅用于去重）。 */
   private lastGrid: TerminalGridViewport | null = null;
-  /** TUI 冻结期间的目标尺寸：停止变化后提交网格（PTY 上报由池的回调负责）。 */
+  /** 冻结期间的目标尺寸：停止变化后提交网格（PTY 上报由池的回调负责）。 */
   private deferred: TerminalGridViewport | null = null;
+  /** 冻结目标的缓冲区类型：settle 时若已切换（渲染器度量不同）则丢弃重测。 */
+  private deferredIsTui: boolean | null = null;
   private disposed = false;
 
   constructor(
@@ -86,7 +79,6 @@ export class TerminalResizeController {
     private readonly options: TerminalResizeControllerOptions = {},
   ) {
     this.timing = { ...defaultTiming, ...options.timing };
-    this.shellIntervalMs = SHELL_RESIZE_COMMIT_INTERVAL_MS;
     this.settleMs = TERMINAL_RESIZE_SETTLE_MS;
   }
 
@@ -113,11 +105,11 @@ export class TerminalResizeController {
     this.disposed = true;
     this.pending = false;
     this.deferred = null;
+    this.deferredIsTui = null;
     if (this.frameHandle !== null) {
       this.timing.cancelFrame(this.frameHandle);
       this.frameHandle = null;
     }
-    this.clearThrottleTimer();
     this.clearSettleTimer();
   };
 
@@ -132,57 +124,22 @@ export class TerminalResizeController {
     if (dims === null || dims.cols <= 0 || dims.rows <= 0) {
       return;
     }
-    if (this.target.isTui()) {
-      this.pending = false;
-      // 目标未变化：只重置停止计时，避免拖动中的重复测量拖长冻结窗口。
-      if (this.deferred !== null && sameViewport(this.deferred, dims)) {
-        this.scheduleSettle();
-        return;
-      }
-      // 与已提交网格一致且没有待提交目标：无需重排。
-      if (this.deferred === null && this.lastGrid !== null && sameViewport(this.lastGrid, dims)) {
-        return;
-      }
-      this.deferred = dims;
+    this.pending = false;
+    // 目标未变化：只重置停止计时，避免拖动中的重复测量拖长冻结窗口。
+    if (this.deferred !== null && sameViewport(this.deferred, dims)) {
       this.scheduleSettle();
       return;
     }
-    // 回到 shell：TUI 遗留的冻结目标与 settle 定时器必须失效，否则到点会用
-    // 另一套渲染器测得的旧尺寸反向覆盖当前网格。
-    this.clearSettleTimer();
-    this.deferred = null;
-    if (this.lastGrid !== null && sameViewport(this.lastGrid, dims)) {
-      this.pending = false;
+    // 与已提交网格一致且没有待提交目标：无需重排。
+    if (this.deferred === null && this.lastGrid !== null && sameViewport(this.lastGrid, dims)) {
       return;
     }
-    const elapsed =
-      this.lastApplyAt === null
-        ? Number.POSITIVE_INFINITY
-        : Math.max(0, this.timing.now() - this.lastApplyAt);
-    if (elapsed >= this.shellIntervalMs) {
-      this.pending = false;
-      this.commit(dims);
-      return;
-    }
-    this.scheduleThrottle(this.shellIntervalMs - elapsed);
+    this.deferred = dims;
+    this.deferredIsTui = this.target.isTui();
+    this.scheduleSettle();
   };
 
-  private scheduleThrottle = (delay: number): void => {
-    if (this.throttleTimer !== null) {
-      return;
-    }
-    this.throttleTimer = this.timing.setTimer(
-      () => {
-        this.throttleTimer = null;
-        if (this.pending) {
-          this.pump();
-        }
-      },
-      Math.max(0, delay),
-    );
-  };
-
-  /** TUI 拖动停止判定：每次尺寸请求都重置，安静满 `settleMs` 后才提交一次。 */
+  /** 拖动停止判定：每次尺寸请求都重置，安静满 `settleMs` 后才提交一次。 */
   private scheduleSettle = (): void => {
     this.clearSettleTimer();
     this.settleTimer = this.timing.setTimer(() => {
@@ -196,24 +153,19 @@ export class TerminalResizeController {
         this.pending = true;
         return;
       }
-      // 缓冲区已切回 shell：目标来自另一套渲染器的字符度量，必须丢弃，
-      // 由 shell 分支按当前渲染器重新测量提交。
-      if (!this.target.isTui()) {
+      // 缓冲区类型变了（shell↔TUI）：冻结目标来自另一套渲染器的字符度量，
+      // 丢弃并重新测量，避免用旧渲染器的读数覆盖当前网格。
+      if (this.target.isTui() !== this.deferredIsTui) {
         this.deferred = null;
+        this.deferredIsTui = null;
+        this.pending = true;
         return;
       }
       const deferred = this.deferred;
       this.deferred = null;
+      this.deferredIsTui = null;
       this.commit(deferred);
     }, this.settleMs);
-  };
-
-  private clearThrottleTimer = (): void => {
-    if (this.throttleTimer === null) {
-      return;
-    }
-    this.timing.clearTimer(this.throttleTimer);
-    this.throttleTimer = null;
   };
 
   private clearSettleTimer = (): void => {
@@ -226,7 +178,6 @@ export class TerminalResizeController {
 
   private commit = (dims: TerminalGridViewport): void => {
     this.lastGrid = dims;
-    this.lastApplyAt = this.timing.now();
     this.options.onMeasure?.(dims);
     // 网格提交（含 PTY 上报与 TUI 重绘）由 target.apply 内部排队完成：
     // xterm 的输出解析是异步的，这里不能假定 resize 已同步生效。
