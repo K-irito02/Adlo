@@ -34,7 +34,7 @@
 
 - **成对区间不能用下标配对**：跨栏同步的折叠必须由同一份对齐结果产出，或在生成阶段就建立一一对应。
 - **漏接线比算法错更难发现**：新分支复用既有控制器时，先搜「谁在调用它」，确认所有渲染分支都接线。
-- **演示大文件时别同时跑 pnpm**：`verifyDepsBeforeRun` 会自动修复非法 lockfile，演示改动会瞬间消失；演示期间只用 node/CDP 驱动。
+- **演示大文件时别同时跑 pnpm**：`verifyDepsBeforeRun` 会自动修复非法 lockfile，演示改动会瞬间消失；演示期间只用 node/CDP 驱动。门禁之后要恢复演示，用 `pnpm run demo:heavy:refresh`（从 HEAD 重新应用，`start`/`stop` 同族命令）；不要手工 `write` 重写 lockfile。
 
 ## 相关
 
