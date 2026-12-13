@@ -30,6 +30,24 @@ export function inspectVersions(root) {
   return { ok: errors.length === 0, versions, errors };
 }
 
+/**
+ * 仓库里那份 `release/latest.json` 的版本号。
+ *
+ * 为什么（2026-12-13 retro，发 v0.1.5 时实测）：`release:publish` 只把新清单提交到
+ * Gitee，本地 main 因此落后一版（tag 提交里的清单仍是 0.1.4）。旧清单留在本地时，
+ * 推送会覆盖 `raw/main/release/latest.json`，把更新源降级到上一版，而
+ * `release:verify` 只读线上文件、看不出来。这里用「本地清单版本 == 应用版本」把它钉住。
+ */
+export function inspectManifestVersion(root) {
+  try {
+    const parsed = readJson(join(root, "release/latest.json"));
+    const version = typeof parsed.version === "string" ? parsed.version : null;
+    return { version, error: version ? null : "version field missing" };
+  } catch (error) {
+    return { version: null, error: error.message };
+  }
+}
+
 export function resolveSigningConfig(env, userProfile) {
   const profile = env.USERPROFILE ?? userProfile;
   const defaultKey = profile ? join(profile, ".tauri", "adlo.key") : null;
@@ -95,7 +113,7 @@ export function resolvePasswordConflict(envPassword, userPassword) {
   return { password: null, source: "missing", conflict: false };
 }
 
-export function collectPreflight({ versions, signing, git, disk, archive, tag, gh }) {
+export function collectPreflight({ versions, signing, git, disk, archive, tag, gh, manifest }) {
   const blockers = [];
   const warnings = [];
   if (!versions.ok) blockers.push(`version check failed: ${versions.errors.join("; ")}`);
@@ -133,7 +151,24 @@ export function collectPreflight({ versions, signing, git, disk, archive, tag, g
   }
   if (archive.exists) blockers.push("archive target already exists");
   if (archive.oldArtifacts > 0) {
-    warnings.push(`${archive.oldArtifacts} old artifact(s) will be backed up before local build`);
+    warnings.push(
+      `${archive.oldArtifacts} old artifact(s) present` +
+        (archive.oldArtifactPaths?.length ? `: ${archive.oldArtifactPaths.join(", ")}` : "") +
+        " — move them aside so the signature and bundle are this build's",
+    );
+  }
+  if (manifest) {
+    const expected = versions.versions?.tauri ?? null;
+    if (!manifest.version) {
+      blockers.push(`release/latest.json unreadable: ${manifest.error ?? "unknown error"}`);
+    } else if (expected && manifest.version !== expected) {
+      blockers.push(
+        `release/latest.json says ${manifest.version} but the app is ${expected} ` +
+          "(the Gitee manifest commit is not merged locally; run " +
+          "`git fetch gitee && git merge gitee/main` — pushing the stale manifest would " +
+          "downgrade the Gitee update source)",
+      );
+    }
   }
   if (tag) {
     const currentVersion = versions.versions?.tauri ?? null;

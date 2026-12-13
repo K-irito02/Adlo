@@ -21,6 +21,7 @@
 ## 快速判断
 
 - 客户端「收不到更新」：先看两个清单 URL 是否 200、版本号是否与 `tauri.conf.json` 一致（`pnpm --dir adlo run release:verify -- --tag vX.Y.Z`）。
+- 仓库里那份 `release/latest.json` 是 Gitee 更新源的内容：它由 publish 提交到 Gitee，本地 main 通常落后一版。带旧清单推送会把 `raw/main` 降级，而 verify 只读线上，所以 `release:preflight` 会拦「本地清单版本 ≠ 应用版本」，处置是 `git fetch gitee && git merge gitee/main`。
 - 单源故障不应导致失败：`adl_update::decide` 的语义是「有更新取最高 / 任一源说已是最新即已是最新 / 全不可用才失败」。
 - 更新说明是中英双语（中文在前、`## English` 分界）：`app_update_check` 接收 `language`（`zh` / `en`），`summarize_notes` 只取对应语言并保留完整段落；没有英文分界时退回全文（旧版单语说明）。卡片两行截断 + 折叠展开，不渲染 Markdown。
 - 安装报文件锁：`installer-hooks.nsh` 必须被注入（`release:build` 会在构建后断言 `installer.nsi` 含该 include）。

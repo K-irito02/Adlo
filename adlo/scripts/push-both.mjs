@@ -11,6 +11,10 @@
  * 第一个远程（钩子照常执行），成功后第二个远程用 `--no-verify`：两次推送的是
  * 同一批 SHA，门禁结论对第二个远程同样成立。最后用 `ls-remote` 校验两端 SHA。
  *
+ * 为什么（2026-12-13 retro）：发版后本地 main 通常落后 Gitee 的 `latest.json` 提交，
+ * 旧实现会先跑完全部门禁再被 Gitee 拒绝。现在推之前先用 `ls-remote` 判断落后 / 分叉，
+ * 命中就立刻退出并打印对齐命令；两端都已最新时直接返回，不跑门禁。
+ *
  * 需要单独远程的钩子行为时继续用 `git push <remote> <branch>`，不要用本脚本。
  */
 import { spawnSync } from "node:child_process";
@@ -42,6 +46,83 @@ function capture(args, cwd) {
   return (result.stdout ?? "").trim();
 }
 
+/** 远程分支当前指向；网络失败时返回 error 而不是抛异常，调用方按警告继续推。 */
+function remoteTip(repoRoot, remote, branch) {
+  const result = git(["ls-remote", "--heads", remote, `refs/heads/${branch}`], { cwd: repoRoot });
+  if (result.status !== 0) {
+    return { sha: null, error: (result.stderr ?? "").trim() || `exit ${result.status}` };
+  }
+  const line = (result.stdout ?? "")
+    .split(/\r?\n/)
+    .find((row) => row.endsWith(`refs/heads/${branch}`));
+  return { sha: line ? line.split(/\s+/)[0] : null, error: null };
+}
+
+function isAncestor(repoRoot, ancestor, descendant) {
+  return git(["merge-base", "--is-ancestor", ancestor, descendant], { cwd: repoRoot }).status === 0;
+}
+
+/** 推之前逐远程核对：落后/分叉立刻停，不跑门禁；两端都已最新则直接返回。 */
+function checkRemotes(repoRoot, targets, shas) {
+  const checks = [];
+  let incomplete = false;
+  for (const remote of REMOTES) {
+    for (const branch of targets) {
+      const localSha = shas.get(branch);
+      const tip = remoteTip(repoRoot, remote, branch);
+      if (tip.error) {
+        console.warn(`[push:both] could not inspect ${remote}/${branch}: ${tip.error}`);
+        incomplete = true;
+        continue;
+      }
+      checks.push({
+        remote,
+        branch,
+        localSha,
+        remoteSha: tip.sha,
+        state: classifyRemoteState({
+          localSha,
+          remoteSha: tip.sha,
+          remoteIsAncestor: Boolean(tip.sha) && isAncestor(repoRoot, localSha, tip.sha),
+          localIsAncestor: Boolean(tip.sha) && isAncestor(repoRoot, tip.sha, localSha),
+        }),
+      });
+    }
+  }
+
+  const short = (sha) => (sha ?? "(missing)").slice(0, 9);
+  const behind = checks.filter((check) => check.state === "behind");
+  if (behind.length > 0) {
+    for (const check of behind) {
+      console.error(
+        `[push:both] ${check.remote}/${check.branch} is ahead of local ` +
+          `(remote ${short(check.remoteSha)}, local ${short(check.localSha)})`,
+      );
+    }
+    console.error(
+      "[push:both] 先对齐再推：`git fetch <remote> && git merge <remote>/<branch>`" +
+        "（releases 只把 latest.json 提交到 Gitee，本地通常落后一个提交）。门禁未跑。",
+    );
+    process.exit(1);
+  }
+  const diverged = checks.filter((check) => check.state === "diverged");
+  if (diverged.length > 0) {
+    for (const check of diverged) {
+      console.error(
+        `[push:both] ${check.remote}/${check.branch} diverged ` +
+          `(remote ${short(check.remoteSha)}, local ${short(check.localSha)})`,
+      );
+    }
+    console.error("[push:both] 分叉需先 merge / rebase 再推；本脚本不做 force push。门禁未跑。");
+    process.exit(1);
+  }
+  if (!incomplete && checks.length > 0 && checks.every((check) => check.state === "same")) {
+    console.log("[push:both] 两端都已在目标提交上，无需推送（门禁未跑）");
+    return false;
+  }
+  return true;
+}
+
 function currentBranch(repoRoot) {
   const branch = capture(["rev-parse", "--abbrev-ref", "HEAD"], repoRoot);
   if (!branch || branch === "HEAD") {
@@ -71,6 +152,22 @@ export function assertAligned(shas) {
   return `branch tips differ: ${detail}`;
 }
 
+/**
+ * 本地分支相对某个远程分支的位置。
+ *
+ * 为什么（2026-12-13 retro）：`release:publish` 只把 `release/latest.json` 提交到 Gitee，
+ * 本地 main 因此落后该提交一版。旧实现先推 origin（跑完整 pre-push 门禁，约 170 s），
+ * 再在 Gitee 上被 `fetch first` 拒绝；对齐后重推又要跑一遍门禁。这里把
+ * 「落后/分叉」提前判出来，门禁一次都不必跑。
+ */
+export function classifyRemoteState({ localSha, remoteSha, remoteIsAncestor, localIsAncestor }) {
+  if (!remoteSha) return "missing"; // 远程还没有这个分支，推送即创建
+  if (remoteSha === localSha) return "same";
+  if (remoteIsAncestor) return "ahead"; // 远程是本地祖先：可 fast-forward
+  if (localIsAncestor) return "behind"; // 本地是远程祖先：先 merge 远程
+  return "diverged";
+}
+
 function main() {
   const argv = process.argv.slice(2);
   const allowDiverged = argv.includes("--allow-diverged");
@@ -94,6 +191,8 @@ function main() {
   if (misaligned) {
     console.warn(`[push:both] WARNING: pushing diverged branches (${misaligned})`);
   }
+
+  if (!checkRemotes(repoRoot, targets, shas)) return;
 
   REMOTES.forEach((remote, index) => {
     const args = ["push"];

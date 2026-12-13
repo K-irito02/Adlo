@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   collectPreflight,
   decodeUpdaterPubkey,
+  inspectManifestVersion,
   inspectVersions,
   resolvePasswordConflict,
   resolveSigningConfig,
@@ -34,6 +35,25 @@ test("inspects all three application versions and rejects drift", () => {
     const drifted = inspectVersions(root);
     assert.equal(drifted.ok, false);
     assert.ok(drifted.errors.some((error) => error.includes("version mismatch")));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("reads the repo manifest version and reports an unreadable file", () => {
+  const root = mkdtempSync(join(tmpdir(), "adl-preflight-manifest-"));
+  try {
+    write(join(root, "release/latest.json"), JSON.stringify({ version: "0.1.5" }));
+    assert.deepEqual(inspectManifestVersion(root), { version: "0.1.5", error: null });
+
+    write(join(root, "release/latest.json"), JSON.stringify({ notes: "no version" }));
+    const missingField = inspectManifestVersion(root);
+    assert.equal(missingField.version, null);
+    assert.match(missingField.error, /version field missing/);
+
+    const absent = inspectManifestVersion(join(root, "nowhere"));
+    assert.equal(absent.version, null);
+    assert.ok(absent.error);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -110,6 +130,7 @@ const cleanInput = () => ({
   },
   disk: { freeBytes: 50_000_000_000, minBytes: 25_000_000_000 },
   archive: { exists: false, oldArtifacts: 2 },
+  manifest: { version: "0.1.0", error: null },
 });
 
 test("collects a clean preflight with old artifacts as warnings", () => {
@@ -117,6 +138,30 @@ test("collects a clean preflight with old artifacts as warnings", () => {
   assert.equal(result.ok, true);
   assert.deepEqual(result.blockers, []);
   assert.ok(result.warnings.some((warning) => warning.includes("old artifact")));
+});
+
+/**
+ * 本地 main 在每次 publish 之后都落后 Gitee 的 latest.json 提交（2026-12-13 发 v0.1.5
+ * 时实测：tag 提交里清单还是 0.1.4）。带着旧清单推送会把 Gitee 更新源降级，
+ * 而 verify 只读线上，因此必须在 preflight 拦一次。
+ */
+test("blocks a stale release/latest.json and points at the Gitee merge", () => {
+  const stale = cleanInput();
+  stale.manifest = { version: "0.1.0", error: null };
+  stale.versions.versions = { tauri: "0.1.1", adlo: "0.1.1", frontend: "0.1.1" };
+  const result = collectPreflight(stale);
+  assert.equal(result.ok, false);
+  const blocker = result.blockers.find((entry) => entry.includes("release/latest.json"));
+  assert.ok(blocker, "manifest blocker is present");
+  assert.match(blocker, /0\.1\.0/);
+  assert.match(blocker, /0\.1\.1/);
+  assert.ok(blocker.includes("git merge gitee/main"), "names the alignment command");
+
+  const unreadable = cleanInput();
+  unreadable.manifest = { version: null, error: "ENOENT: missing" };
+  const unreadableResult = collectPreflight(unreadable);
+  assert.equal(unreadableResult.ok, false);
+  assert.ok(unreadableResult.blockers.some((entry) => entry.includes("unreadable")));
 });
 
 test("blocks dirty trees, missing signatures, low disk, archive collisions and missing remotes", () => {

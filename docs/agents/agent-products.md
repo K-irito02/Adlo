@@ -7,7 +7,7 @@
 | Agent 产品 | 仓库配置 / 入口 | 工具与权限机制 | `Select-String` 实际拦截 | 验证证据 | 使用结论 |
 | --- | --- | --- | --- | --- | --- |
 | Trae（当前会话：TraeCode） | `.trae/rules`、`.trae/skills`；PowerShell 7 shell | 规则文本约束；无命令级 deny 配置 | 否 | 2026-11-29 本会话实际执行 `Select-String -Path .review-diffs/... -Pattern '需修复项'` 并返回匹配行 | 不能依赖拦截；检索一律用 `grep` 工具，命令文本遵守 shell-encoding 规则 |
-| OpenCode | `.opencode/opencode.json` 的 `permissions` | 声明 `*Select-String*`、`*git grep*`、`*rg -n*` 等 deny | 配置层为拒绝，尚未在本产品实跑复核 | 配置文件第 5–14 行 | 在本产品内实跑验证前，不要把「已配置」当成「已验证」 |
+| OpenCode | `.opencode/opencode.json` 的 `permissions` | 声明 `*Select-String*`、`*git grep*`、`*rg -n*`、`*Get-ChildItem -Recurse*`、`*Get-Content*` 等 deny | 是 | 2026-12-13 发 v0.1.5 的会话：`Select-String`、`Get-ChildItem -Recurse`、`Get-Content` 三次调用均返回 `permission.rejected: shell`，命令未执行 | 拦截生效，但拒绝文案**不提示替代工具**：检索仍按下方用 `grep` / `read` / `glob` / `git ls-files`，别等报错再找路 |
 | 其他（Claude Code / Codex / Cursor 等） | 仓库未发现 `.claude` / `.codex` / `.cursor` 配置 | 未验证 | 未验证 | 2026-11-30 目录扫描无对应配置 | 当前未使用；引入时按下方流程验证后追加一行 |
 
 ## 新 Agent 产品验证流程

@@ -2,13 +2,14 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { planArchivePath } from "./release/local-package.mjs";
 import {
   collectPreflight,
   decodeUpdaterPubkey,
+  inspectManifestVersion,
   inspectVersions,
   resolveArchiveRoot,
   resolvePasswordConflict,
@@ -66,18 +67,21 @@ function inspectDisk() {
 function inspectArchive(version, sha) {
   const bundle = join(ADLO_ROOT, "target", "release", "bundle", "nsis");
   const local = join(REPO_ROOT, ".release", "local", `v${version}`);
-  const oldArtifacts = [
+  const oldArtifactPaths = [
     join(bundle, `Adlo_${version}_x64-setup.exe`),
     join(bundle, `Adlo_${version}_x64-setup.exe.sig`),
     local,
-  ].filter((path) => existsSync(path)).length;
-  if (!version || !sha) return { exists: false, oldArtifacts, archiveDir: null };
+  ]
+    .filter((path) => existsSync(path))
+    .map((path) => relative(REPO_ROOT, path));
+  const oldArtifacts = oldArtifactPaths.length;
+  if (!version || !sha) return { exists: false, oldArtifacts, oldArtifactPaths, archiveDir: null };
   const archiveDir = planArchivePath({
     archiveRoot: resolveArchiveRoot(process.env),
     version,
     sha,
   });
-  return { exists: existsSync(archiveDir), oldArtifacts, archiveDir };
+  return { exists: existsSync(archiveDir), oldArtifacts, oldArtifactPaths, archiveDir };
 }
 
 /**
@@ -217,6 +221,7 @@ function main() {
       archive,
       tag: inspectTag(versions.versions.tauri),
       gh: inspectGh(),
+      manifest: inspectManifestVersion(REPO_ROOT),
     });
   } finally {
     rmSync(workDir, { recursive: true, force: true });

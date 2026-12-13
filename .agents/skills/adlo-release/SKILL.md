@@ -17,6 +17,8 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    不要用 `--allow-dirty`：tag 会钉在不含新版本号的提交上。
 3. **发布打包前必须过全量门禁并获批准**。日常 affected 检查不能替代 `check:all` + 双端验证；
    `quality-gates.md` 要求先通知用户并获批准，不得自行执行。
+   **豁免支**：用户明确说「已自己跑过 `check:all` / 双端验证」时按其指示跳过，
+   不再重复确认、也不在收尾时追问；在发版记录里写一句「用户豁免」即可。
 
 ## 一次性准备
 
@@ -32,7 +34,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 
 ## 正式发布
 
-1. **环境**：先运行 `pnpm --dir adlo run release:preflight`（只读检查三处版本、Git/双远程、签名配置、磁盘与旧产物）；确认 `git status --short` 干净、分支正确、`git pull --ff-only`；`dev:stop`；确认目标 `X.Y.Z`（tag `vX.Y.Z`）。
+1. **环境**：先运行 `pnpm --dir adlo run release:preflight`（只读检查三处版本、`release/latest.json` 是否与版本一致、Git/双远程、签名配置、磁盘与旧产物——旧产物会逐个列出路径）；确认 `git status --short` 干净、分支正确、`git pull --ff-only`；`dev:stop`；确认目标 `X.Y.Z`（tag `vX.Y.Z`）。
 2. **tag 预检**：`git ls-remote --tags origin vX.Y.Z` + Gitee「标签」页。已存在且不是本次 HEAD 就先删
    （GitHub `gh release delete vX.Y.Z --cleanup-tag`；Gitee 网页删），否则 `gh release create` 会复用旧 tag。
 3. **门禁**：日常 `pnpm --dir adlo/frontend run check:changed` + `pnpm --dir adlo run cargo:clippy`；
@@ -53,6 +55,9 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
       查不到就只用能查到的来源归纳，并在草稿末尾说明缺口。
    3. **逐条溯源**：每条「修复」都要能证明缺陷在上一个正式版存在；本轮自引入又自修的回归不进「修复」，
       真实产出改写进「优化」。判据见参考文档 §3。
+      查法（2026-12-13 实测：路径写错时 `git log` 只给空输出，与「该 tag 没有这个文件」无法区分）：
+      先用 `git ls-tree -r --name-only <上一个tag> -- <目录>` 确认路径真实存在，
+      再 `git log -1 <tag> -- <文件>`；只有路径确认过、`git log` 为空，才可判「上一个正式版无此文件」。
    4. **写草稿**：按参考模板写**中英双语**——中文在前，`## English` 单独一行作分界（客户端只展示对应语言）；每种语言一句摘要 + 轻量 emoji 分组，只写用户可感知的变化；每条一句话、同主题合并，去掉 merge / chore / 版本号 bump；每种 ≤ **4000 字符**；测试版两种语言都写明「测试版本」。
    5. **交用户确认**：把草稿**原样**展示给用户，问「确认用这版，还是要改？」；**确认前不要写入 `.release/notes.md`，也不要继续第 6 步**。用户提出修改就改完再展示一次，确认后才落盘（`.release/notes.md` 已 gitignore）。
    **正式发布必须传 `--notes-file`**；`release:publish` 用 `check:release-notes` 校验分界、双语言非空与 4000 字上限。
@@ -129,7 +134,9 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 | 现象 | 处置 |
 | --- | --- |
 | 磁盘不足（`disk free … below required`） | `pnpm --dir adlo run worktree:disk` 看各槽体积 → `-- --only <槽> --clean`；要保留 release 产物时只清 debug：`cargo clean --profile dev --manifest-path <wt>/adlo/Cargo.toml` |
-| 推 Gitee 分支 non-fast-forward | 落后 Gitee 的清单提交：`git fetch gitee && git merge gitee/main` 后再推 |
+| 推 Gitee 分支 non-fast-forward | 落后 Gitee 的清单提交：`git fetch gitee && git merge gitee/main` 后再推。`push:both` 现在推之前就用 `ls-remote` 判落后/分叉，命中会**不跑门禁**直接退出并打印该命令 |
+| preflight 报 `release/latest.json says X but the app is Y` | 上一版 publish 的清单提交没并回本地：`git fetch gitee && git merge gitee/main`。带旧清单推送会把 Gitee `raw/main` 更新源降级，`release:verify` 看不出来 |
+| `push:both` 说「两端都已在目标提交上」 | 正常：没有可推内容，门禁也没跑。确认本地确有新提交后再看 |
 | 构建或门禁报 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` | 宿主拦批量删除；`release:build` 已先把 `frontend/dist` 改名移出，别处用 rename 代替 delete（[agent-products.md](../../../docs/agents/agent-products.md)） |
 | `gh` 登录超时 / 未登录 | `gh` 不读 git 的 `http.proxy`：设 `HTTPS_PROXY` / `HTTP_PROXY` 后 `gh auth login`；`release:preflight` 已检查登录与 `GITEE_TOKEN` |
 | gh 查不到关闭 issue / 合并 PR | 先 `gh auth status`；确认 `closed:>=` / `merged:>=` 用的是 tag 日期往前一天；仍为空就只用 `git log` 归纳，并在草稿注明来源缺口 |
