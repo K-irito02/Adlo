@@ -60,7 +60,7 @@ async fn handle_socket(state: ServerState, socket: WebSocket) {
 
     // 发送任务：先把队列里已就绪的帧 `feed` 完再一次 `flush`，每批只建一个超时定时器
     // （旧实现是每条消息一个 5s 定时器，洪峰时定时器创建/销毁本身就是可观开销）。
-    let sender_task = tokio::spawn(async move {
+    let mut sender_task = tokio::spawn(async move {
         tracing::trace!("pty_ws sender: task started");
         while let Some(first) = rx.recv().await {
             let mut batch = vec![first];
@@ -90,37 +90,47 @@ async fn handle_socket(state: ServerState, socket: WebSocket) {
     });
 
     loop {
-        match stream.next().await {
-            Some(Ok(Message::Text(text))) => {
-                tracing::trace!(text = %text, "pty_ws: received text frame");
-                let (reply, new_session) = dispatch_frame(&state, &emitter, &text).await;
-                if let Some(sid) = new_session {
-                    created.push(sid);
-                }
-                // 回复（created / error / pong）与输出共用同一条有界队列：
-                // 队列满时同样靠背压等待，不另开无界通道。
-                if let Some(reply) = reply {
-                    if tx.send(reply).await.is_err() {
-                        tracing::warn!("pty_ws: failed to queue reply");
+        tokio::select! {
+            incoming = stream.next() => {
+                match incoming {
+                    Some(Ok(Message::Text(text))) => {
+                        tracing::trace!(text = %text, "pty_ws: received text frame");
+                        let (reply, new_session) = dispatch_frame(&state, &emitter, &text).await;
+                        if let Some(sid) = new_session {
+                            created.push(sid);
+                        }
+                        // 回复（created / error / pong）与输出共用同一条有界队列：
+                        // 队列满时同样靠背压等待，不另开无界通道。
+                        if let Some(reply) = reply {
+                            if tx.send(reply).await.is_err() {
+                                tracing::warn!("pty_ws: failed to queue reply");
+                                break;
+                            }
+                        }
+                    },
+                    Some(Ok(Message::Close(_))) => {
+                        tracing::debug!("pty_ws: received close frame");
                         break;
-                    }
+                    },
+                    Some(Err(e)) => {
+                        tracing::error!(error = %e, "pty_ws: received error");
+                        break;
+                    },
+                    None => {
+                        tracing::debug!("pty_ws: stream ended");
+                        break;
+                    },
+                    Some(Ok(Message::Binary(_)))
+                    | Some(Ok(Message::Ping(_)))
+                    | Some(Ok(Message::Pong(_))) => {},
                 }
-            },
-            Some(Ok(Message::Close(_))) => {
-                tracing::debug!("pty_ws: received close frame");
+            }
+            ended = &mut sender_task => {
+                // 发送任务结束（客户端半死 / 写入失败）时，主循环不能再等客户端帧：
+                // 半死连接不会发 close，继续等就等不到收尾（kill 会话与 join）。
+                tracing::warn!(result = ?ended, "pty_ws: sender task ended, closing connection");
                 break;
-            },
-            Some(Err(e)) => {
-                tracing::error!(error = %e, "pty_ws: received error");
-                break;
-            },
-            None => {
-                tracing::debug!("pty_ws: stream ended");
-                break;
-            },
-            Some(Ok(Message::Binary(_)))
-            | Some(Ok(Message::Ping(_)))
-            | Some(Ok(Message::Pong(_))) => {},
+            }
         }
     }
 
@@ -131,7 +141,10 @@ async fn handle_socket(state: ServerState, socket: WebSocket) {
     }
     drop(emitter);
     drop(tx);
-    let _ = sender_task.await;
+    // 发送任务若已在上面结束，JoinHandle 已消费过，不能再次 await。
+    if !sender_task.is_finished() {
+        let _ = sender_task.await;
+    }
 }
 
 async fn dispatch_frame(

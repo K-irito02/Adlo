@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  MAX_PERF_SAMPLES,
   perfSamples,
   resetPerf,
   snapshotPerf,
@@ -40,6 +41,21 @@ describe('appPerfMetrics', () => {
       vi.advanceTimersByTime(3000);
       expect(perfSamples()).toHaveLength(4);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('重复 start 不越过采样上限，非法间隔回落默认值', () => {
+    vi.useFakeTimers();
+    try {
+      resetPerf();
+      expect(startPerfSampling(Number.NaN)).toBe(10_000);
+      for (let i = 0; i < MAX_PERF_SAMPLES + 5; i += 1) {
+        startPerfSampling(1000);
+      }
+      expect(perfSamples().length).toBeLessThanOrEqual(MAX_PERF_SAMPLES);
+    } finally {
+      stopPerfSampling();
       vi.useRealTimers();
     }
   });

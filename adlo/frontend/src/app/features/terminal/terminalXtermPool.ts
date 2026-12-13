@@ -14,10 +14,12 @@ import {
 import { installCursorLineReflowPatch } from './xtermCursorReflow';
 
 /**
- * 每会话单帧解析预算（可见会话）：一次最多交给 xterm 256 KiB。
+ * 每会话单帧解析预算（可见会话）：预算路径一次最多交给 xterm 256 KiB。
  *
  * 没有预算时，一帧内攒下的全部字节会塞进一次 `terminal.write`，xterm 的解析与
  * 渲染会把主线程整段占住；有预算后，超出的部分留到下一帧，输入/悬停仍能拿到时间片。
+ * 例外：`applyGrid` / `rekey` 前的同步落地（`flushWriteBufferSync`）为保顺序会一次写完
+ * 当前积压（受 4 MiB 内存上限约束），不走预算。
  */
 const PARSE_BUDGET_VISIBLE = 256 * 1024;
 /**
@@ -30,6 +32,20 @@ const PARSE_BUDGET_VISIBLE = 256 * 1024;
 const PARSE_BUDGET_HIDDEN = 8 * 1024;
 /** 不可见会话允许积压的上限；超过即回落到可见预算（正确性优先）。 */
 const HIDDEN_BACKLOG_FALLBACK = 2 * 1024 * 1024;
+
+/**
+ * 会话是否"在用户眼前"。
+ *
+ * 只看 `isConnected` 不够：右面板各工具页是常驻挂载 + `hidden` 属性切换（切到文件/变更
+ * 面板时终端仍在文档里）。
+ *
+ * 已知边界：右面板折叠（grid 轨道归零 + opacity/transform 过渡，且 `adl:ui.rightCollapsed`
+ * 是持久化状态）不会命中 `[hidden]`，折叠期间仍按可见预算解析。这里不补零尺寸测量：
+ * `clientWidth` / `getBoundingClientRect` 会强制布局，放在每帧路径上的代价高于它省下的解析。
+ */
+function isHostVisible(hostEl: HTMLDivElement): boolean {
+  return hostEl.isConnected && hostEl.closest('[hidden]') === null;
+}
 
 const TERM_LOG_PREFIX = '[adl-terminal]';
 const isTermTestEnv = import.meta.env.TEST;
@@ -125,11 +141,14 @@ export class TerminalXtermPool {
     // 把「池里各会话的积压与可见性」交给性能计数模块（避免两侧反向 import）。
     registerPoolPerfProbe(() => ({
       poolSize: this.pool.size,
-      sessions: [...this.writeBufferBytes.entries()].map(([sessionId, backlogBytes]) => ({
-        sessionId,
-        backlogBytes,
-        hidden: !(this.pool.get(sessionId)?.hostEl.isConnected ?? false),
-      })),
+      sessions: [...this.writeBufferBytes.entries()].map(([sessionId, backlogBytes]) => {
+        const entry = this.pool.get(sessionId);
+        return {
+          sessionId,
+          backlogBytes,
+          hidden: entry ? !isHostVisible(entry.hostEl) : true,
+        };
+      }),
     }));
   }
 
@@ -278,16 +297,13 @@ export class TerminalXtermPool {
         Math.max(0, (this.writeBufferBytes.get(sessionId) ?? 0) - taken),
       );
     }
-    if (parts.length === 0) {
-      return null;
-    }
     return { data: parts.join(''), remaining: this.writeBufferBytes.get(sessionId) ?? 0 };
   }
 
   /**
    * rAF 落地：按会话可见性取预算内的一批交给 xterm，积压留到下一帧。
    *
-   * 可见会话 256 KiB/帧，不可见会话 8 KiB/帧；积压超过 8 MiB 的不可见会话回落到
+   * 可见会话 256 KiB/帧，不可见会话 8 KiB/帧；积压达到 2 MiB 的不可见会话回落到
    * 可见预算（不允许因为降级把终端状态憋坏）。
    */
   private flushScheduledBatch(sessionId: string): void {
@@ -299,7 +315,7 @@ export class TerminalXtermPool {
       return;
     }
     const backlog = this.writeBufferBytes.get(sessionId) ?? 0;
-    const hidden = !entry.hostEl.isConnected;
+    const hidden = !isHostVisible(entry.hostEl);
     const budget =
       hidden && backlog < HIDDEN_BACKLOG_FALLBACK ? PARSE_BUDGET_HIDDEN : PARSE_BUDGET_VISIBLE;
     const batch = this.takeBudgeted(sessionId, budget);
@@ -488,11 +504,12 @@ export class TerminalXtermPool {
     recordOutputFrame(sessionId, data.length);
     const existing = this.get(sessionId);
     if (existing) {
-      if (isTermTestEnv) {
-        existing.terminal.write(data);
-        return;
-      }
       this.enqueueWrite(sessionId, data);
+      if (isTermTestEnv) {
+        // 测试环境没有真实帧节奏：入队后立即按同一预算逻辑落地，
+        // 既保留「写即可见」的既有语义，也让用例走生产接线（write → enqueueWrite → flush）。
+        this.flushScheduledBatch(sessionId);
+      }
       return;
     }
     const buffered = (this.pendingOutput.get(sessionId) ?? '') + data;
@@ -530,9 +547,11 @@ export class TerminalXtermPool {
       this.writeFlushScheduled.delete(fromSessionId);
       this.pendingGrid.delete(fromSessionId);
       this.gridScheduled.delete(fromSessionId);
+      dropSessionCounters(fromSessionId);
       return false;
     }
     this.flushWriteBufferSync(fromSessionId);
+    dropSessionCounters(fromSessionId);
     this.pendingGrid.delete(fromSessionId);
     this.gridScheduled.delete(fromSessionId);
     this.pool.delete(fromSessionId);
@@ -604,9 +623,6 @@ export class TerminalXtermPool {
   }
 
   private tryLoadWebglAddon(terminal: Terminal, sessionId: string): WebglAddon | undefined {
-    if (isTermTestEnv) {
-      return undefined;
-    }
     try {
       const addon = new WebglAddon();
       addon.onContextLoss(() => {

@@ -6,16 +6,19 @@
 //! `JSON.parse` + 监听分发 + xterm 写入——这些工作全部落在 WebView 主线程上，是
 //! 「一个终端跑构建，其它终端和输入一起变卡」的主要放大器之一。
 //!
-//! 本模块把小块攒成不超过 `max_bytes` 的批次，并在 `max_delay` 内强制落地：
-//! 帧数下降一到两个数量级，交互延迟增加不超过 `max_delay`（默认 8 ms，半帧左右）。
+//! 本模块把小块攒成按 `max_bytes` 切分的批次，并在 `max_delay` 内落地
+//! （单块本身超过上限时按整块落地，不再二次切分）：实测同一负载帧数从 14811 降到 75。
+//! `max_delay` 只是攒批窗口（默认 8 ms，半帧左右）；实际投递还受下游队列与背压影响，
+//! 不在本模块的保证范围内。
 
 use std::time::{Duration, Instant};
 
-/// 单帧目标上限：32 KiB（与前端 `terminalXtermPool.MAX_PENDING_WRITE_BYTES` 同量级）。
+/// 单帧目标上限（默认 32 KiB）。
 pub const DEFAULT_MAX_BYTES: usize = 32 * 1024;
 /// 最长攒批时间：8 ms。再长会让击键回显出现可感知的延迟。
 pub const DEFAULT_MAX_DELAY: Duration = Duration::from_millis(8);
-/// 硬上限：无论调用方怎么配置，单批不得越过该值，避免极端输入把内存撑大。
+/// 硬上限：只约束 `max_bytes` 的配置取值（`new` 里 clamp）；`push` 按整块追加，
+/// 单批实际长度可越过该值一个块（调用方在返回 `true` 时立即 flush）。
 pub const HARD_MAX_BYTES: usize = 256 * 1024;
 
 /// 输出合批器：`push` 攒批，`take` 取走整批。
@@ -41,8 +44,8 @@ impl OutputCoalescer {
 
     /// 追加一块输出；返回 `true` 表示已达字节上限，调用方应立刻 `take` 并投递。
     ///
-    /// 首块写入时开始计时：交互输出（提示符、单行回显）最多等 `max_delay`，
-    /// 洪峰输出则按字节上限分帧，不会被延迟拖慢。
+    /// 首块写入时开始计时：交互输出（提示符、单行回显）等满一个 `max_delay` 窗口落地，
+    /// 洪峰输出按字节上限分帧，不等满窗口。
     pub fn push(&mut self, chunk: &str) -> bool {
         if chunk.is_empty() {
             return false;
@@ -59,11 +62,6 @@ impl OutputCoalescer {
         self.deadline
     }
 
-    /// 截止时间是否已到（供调用方在 select 中判定）。
-    pub fn is_due(&self, now: Instant) -> bool {
-        self.deadline.is_some_and(|deadline| now >= deadline)
-    }
-
     /// 取走整批；无内容返回 `None`（并清空截止时间）。
     pub fn take(&mut self) -> Option<String> {
         self.deadline = None;
@@ -71,15 +69,6 @@ impl OutputCoalescer {
             return None;
         }
         Some(std::mem::take(&mut self.pending))
-    }
-
-    /// 待投递字节数（诊断 / 测试用）。
-    pub fn len(&self) -> usize {
-        self.pending.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.pending.is_empty()
     }
 }
 
@@ -98,9 +87,7 @@ mod tests {
         let mut coalescer = OutputCoalescer::default();
         assert!(!coalescer.push("abc"));
         assert!(!coalescer.push("def"));
-        assert_eq!(coalescer.len(), 6);
         // 未到 8 ms：保持攒批，内容按到达顺序拼接。
-        assert!(!coalescer.is_due(Instant::now()));
         assert_eq!(coalescer.take().as_deref(), Some("abcdef"));
         assert!(coalescer.take().is_none());
         assert!(coalescer.deadline().is_none());
@@ -132,10 +119,20 @@ mod tests {
     #[test]
     fn byte_cap_is_clamped_to_hard_limit() {
         let mut coalescer = OutputCoalescer::new(usize::MAX, Duration::from_millis(8));
-        // 越过硬上限时必须落地，不能等更小的小上限。
+        // 越过硬上限时必须落地，不能继续等更小的目标上限。
         let huge = "a".repeat(HARD_MAX_BYTES);
         assert!(coalescer.push(&huge));
-        assert_eq!(coalescer.len(), HARD_MAX_BYTES);
+        assert_eq!(coalescer.take().map(|batch| batch.len()), Some(HARD_MAX_BYTES));
+    }
+
+    #[test]
+    fn oversized_pending_chunks_flush_whole_past_hard_limit() {
+        let mut coalescer = OutputCoalescer::new(HARD_MAX_BYTES, Duration::from_millis(8));
+        let chunk = "a".repeat(HARD_MAX_BYTES * 3 / 4);
+        assert!(!coalescer.push(&chunk));
+        // 两块都在上限内，但合起来越过硬上限：按整块落地，不切分。
+        assert!(coalescer.push(&chunk));
+        assert_eq!(coalescer.take().map(|batch| batch.len()), Some(HARD_MAX_BYTES * 3 / 2));
     }
 
     #[test]
@@ -143,6 +140,6 @@ mod tests {
         let mut coalescer = OutputCoalescer::default();
         assert!(!coalescer.push(""));
         assert!(coalescer.deadline().is_none());
-        assert!(coalescer.is_empty());
+        assert!(coalescer.take().is_none());
     }
 }

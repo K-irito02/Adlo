@@ -74,14 +74,16 @@ export function recordOutputFrame(sessionId: string, bytes: number): void {
   totals.byteCount += bytes;
 }
 
-/** 记录一次交给 xterm 的落地。 */
+/** 记录一次交给 xterm 的落地（会话已释放时只更新全局累计，不复活会话条目）。 */
 export function recordOutputFlush(sessionId: string, bytes: number, elapsedMs: number): void {
-  const entry = entryOf(sessionId);
-  entry.flushCount += 1;
-  entry.flushByteCount += bytes;
-  entry.lastFlushAt = Date.now();
-  if (elapsedMs > entry.maxFlushMs) {
-    entry.maxFlushMs = elapsedMs;
+  const entry = sessions.get(sessionId);
+  if (entry) {
+    entry.flushCount += 1;
+    entry.flushByteCount += bytes;
+    entry.lastFlushAt = Date.now();
+    if (elapsedMs > entry.maxFlushMs) {
+      entry.maxFlushMs = elapsedMs;
+    }
   }
   totals.flushCount += 1;
   totals.flushByteCount += bytes;

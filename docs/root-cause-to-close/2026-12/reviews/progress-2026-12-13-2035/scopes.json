@@ -1,0 +1,7 @@
+{
+  "scopes": [
+    "frontend-metrics",
+    "frontend-terminal",
+    "rust-terminal-output"
+  ]
+}

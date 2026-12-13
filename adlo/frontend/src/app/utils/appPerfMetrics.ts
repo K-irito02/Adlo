@@ -13,8 +13,9 @@
  *        node adlo/scripts/cdp-eval.mjs --port 9522 --file <脚本.js>
  *      脚本里调用 `window.__adlPerf.start()` / `window.__adlPerf.snapshot()`。
  *
- * 不开启采样时：只维护计数器与一个 1 s 的事件循环滞后采样定时器，
- * 不写日志、不落盘、不创建长任务 observer 以外的资源。
+ * 默认路径（未调用 `snapshot()` / `start()` 时）：只有计数器自增，
+ * 不建定时器、不挂 observer、不写日志、不落盘。
+ * 首次调用 `snapshot()` 或 `start()` 才挂 longtask observer 与 1 s 事件循环滞后采样。
  */
 
 import { resetTerminalPerf, snapshotTerminalPerf } from '@features/terminal/terminalPerfCounters';
@@ -34,7 +35,7 @@ export interface PerfSample {
   terminals: ReturnType<typeof snapshotTerminalPerf>;
 }
 
-const MAX_SAMPLES = 720;
+export const MAX_PERF_SAMPLES = 720;
 
 const longTasks = { count: 0, totalMs: 0, maxMs: 0 };
 let longTaskObserver: PerformanceObserver | null = null;
@@ -62,7 +63,7 @@ function ensureObservers(): void {
     }
   }
   if (lagTimer === null) {
-    // 事件循环滞后：1 s 定时器的实际触发延迟。卡顿时该值会先于任何日志变大。
+    // 事件循环滞后：1 s 定时器的实际触发延迟，采样序列里可直接读到它的变化。
     let expected = Date.now() + 1000;
     lagTimer = setInterval(() => {
       const now = Date.now();
@@ -87,7 +88,7 @@ function readHeap(): { usedMb: number; totalMb: number } | null {
   };
 }
 
-/** 当前快照（同步、无副作用）。 */
+/** 当前快照（同步返回；首次调用会挂 longtask observer 与滞后采样定时器）。 */
 export function snapshotPerf(): PerfSample {
   ensureObservers();
   const heap = readHeap();
@@ -105,14 +106,19 @@ export function snapshotPerf(): PerfSample {
   };
 }
 
-/** 开始按间隔采样（环形缓冲保留 `MAX_SAMPLES` 条；10 s 间隔约覆盖 2 小时）。 */
+/** 开始按间隔采样（环形缓冲保留 `MAX_PERF_SAMPLES` 条；10 s 间隔约覆盖 2 小时）。 */
 export function startPerfSampling(intervalMs = 10_000): number {
   stopPerfSampling();
-  const interval = Math.min(Math.max(intervalMs, 1000), 60_000);
+  const interval = Number.isFinite(intervalMs)
+    ? Math.min(Math.max(intervalMs, 1000), 60_000)
+    : 10_000;
   samples.push(snapshotPerf());
+  while (samples.length > MAX_PERF_SAMPLES) {
+    samples.shift();
+  }
   sampleTimer = setInterval(() => {
     samples.push(snapshotPerf());
-    if (samples.length > MAX_SAMPLES) {
+    if (samples.length > MAX_PERF_SAMPLES) {
       samples.shift();
     }
   }, interval);
