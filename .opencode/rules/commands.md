@@ -6,7 +6,7 @@ alwaysApply: false
 
 # 常用命令
 
-> 本文件命令默认在 `adlo/` 执行（`frontend/` 相对 `adlo/`）。在仓库根执行时改用 `pnpm --dir adlo/frontend ...`；仓库根没有 `package.json`。
+> 本文件命令默认在 `adlo/` 执行（`frontend/` 相对 `adlo/`）。在仓库根执行时改用 `pnpm --dir adlo/frontend ...`；仓库根没有 `package.json`。**执行基准按当前目录定死**：在 `adlo/` 内不再写 `pnpm --dir adlo` / `node adlo/scripts/...`，在仓库根不写 `pnpm --dir frontend`（两处叠加会解析成 `adlo/adlo` 或 `<root>/frontend` 而失败）。
 
 ## 开发命令（`adlo/`）
 
@@ -36,7 +36,7 @@ alwaysApply: false
 
 > **文件枚举与输出**：列文件用 `glob` / `git ls-files`，列**一个目录**用 `read <dir>`（一层，`.release/` 这类 gitignored 目录也看得到——`glob` 只覆盖未忽略路径）；不要在仓库根做无界 `Get-ChildItem -Recurse`，必须递归时加 `-Depth` 或限定目录。受跟踪文本用 `read`，不要用 `Get-Content`（GBK 控制台会把 UTF-8 中文打乱）；长命令输出按上方「长门禁」落盘后读 tail。
 
-> **临时服务 / 测试夹具**：用 `Start-Process -PassThru` 记录 PID，结束显式 `Stop-Process -Id <pid>`；不要用没有停止路径的长 background 等待超时。端口固定、数据目录用临时目录，结束前确认端口已释放。
+> **临时服务 / 测试夹具**：用 `Start-Process -PassThru` 记录 PID，结束显式 `Stop-Process -Id <pid>`；不要用没有停止路径的长 background 等待超时。端口固定、数据目录用临时目录，结束前确认端口已释放。**只停自己启动的 PID**：禁止按进程名 / 参数（如 `CommandLine -like '*--port*'`）过滤 `Stop-Process`——同机的同名进程可能是用户正在使用的应用后端（2026-12-13 实测误杀了 `D:\Adlo\adl-server.exe`，用户端出现 `Network error: Failed to fetch`）。`serve:server` 启动后把 PID 写入 `<data-dir>/adl-server.pid`，停止用 `--stop --data-dir <dir>`。
 
 ## 双端验证命令
 
@@ -128,6 +128,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm --dir frontend run format:check` | 前端格式检查（修复用 `format`） |
 | `pnpm --dir frontend run check:i18n` | 前端 i18n 覆盖检查（CI 门禁） |
 | `pnpm --dir frontend run check:changed` | 受影响范围门禁（前端 + 自动带 Rust 受影响 crate 的 fmt/clippy/test） |
+| `pnpm --dir frontend run check:changed -- --tests-only` | 审查循环每个 rev 派发前只跑受影响 vitest（几十秒到数分钟）：把生产签名变化导致的用例失效挡在复审之前 |
 | `pnpm run check:review` | 审查修复轮：静态项 + Rust fmt/clippy（不跑 vitest / cargo test），默认 `--base merge-base`，提交后也能覆盖（等价于 `pnpm --dir frontend run check:review`） |
 | `pnpm run check:review:since -- --base <sha>` | 审查后续轮次：只覆盖上一轮快照以来的改动（纯 TS 轮次跳过 Rust clippy）；退出 P4 前仍跑完整 `check:changed` |
 | `pnpm run check:source-assertions` | 源码字符串断言必须命中调用/消费位置；只命中 `import` / `interface` 时删除实现用例仍绿（`check:changed` / pre-commit / `check:repo` 自动执行） |
@@ -147,7 +148,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `cargo test -p <crate>` | Rust 指定 crate 测试 |
 | `cargo test -p <crate> <test_name>` | Rust 按名称过滤测试（限定 crate，避免编译壳层） |
 | `target/debug/adl-server --print-env --data-dir <临时目录>` | 初始化环境依赖 PATH 后打印 `ADL_ENV_JSON={path,pathDirs}` 并退出（诊断 PATH 注入） |
-| `pnpm --dir adlo run serve:server -- --data-dir <数据根> --port 0` | 用**真实数据根**起 `adl-server`（打印 `url=`），复现 `/env/*`、`/dsh/*` 等接口的线上状态；`Ctrl+C` 退出 |
+| `pnpm --dir adlo run serve:server -- --data-dir <数据根> --port 0` | 用**真实数据根**起 `adl-server`（打印 `url=` 与 `pid=`，并写 `<数据根>/adl-server.pid`）；停止用 `--stop --data-dir <数据根>`，前台 `Ctrl+C` 同样可退出 |
 | 搬目录 / 改仓库名 | 先关应用与占用该目录的终端、停 codegraph，再按 [改名踩坑记录](../../docs/knowledge-base/toolchain/project-rename-and-hosted-path-detection-2026-11-05.md) 清扫 `target/debug/build/*/output` 里的旧绝对路径 |
 | `pnpm run e2e:build` | 构建桌面 E2E 调试产物（内部先 `stage:sidecar`；`--features e2e`，**不要**换 release 构建） |
 | `pnpm run e2e` | 桌面 E2E 全量冒烟（真实 Tauri 窗口，整轮 ~15s） |

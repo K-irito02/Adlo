@@ -7,10 +7,13 @@
  *
  * 全量门禁（check:full / cargo test --workspace / 发布打包）必须先获得用户批准。
  *
- * 用法：node scripts/check-changed.mjs [--base <ref>] [--skip-tests]
+ * 用法：node scripts/check-changed.mjs [--base <ref>] [--skip-tests] [--tests-only] [--fix]
  * 修复循环可传 `--base HEAD` 只查本轮改动；已提交的审查用 `--base merge-base`
  * （脚本会在 base=HEAD 且工作区无改动时直接失败，避免门禁假绿）。
  * 只跑 lint/format/typecheck，落盘前再跑一次不带该参数的全量受影响范围。
+ * `--tests-only` 复用同一变更集，只跑 `vitest related` / CSS 样式锁（几十秒到数分钟，
+ * 随变更面）：审查循环每个 rev 派发前用它把「生产签名变化导致相关用例失效」挡在复审
+ * 之前（2026-12-13 实测：失效用例拖到完整门禁才暴露，多耗两轮复审）。
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -21,7 +24,7 @@ import { GOVERNANCE_DOC_PATTERN } from '../../scripts/root-docs.mjs';
 const options = parseArgs(process.argv.slice(2));
 
 function parseArgs(argv) {
-  const parsed = { base: null, help: false, skipTests: false, fix: false };
+  const parsed = { base: null, help: false, skipTests: false, testsOnly: false, fix: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') {
@@ -31,6 +34,8 @@ function parseArgs(argv) {
       continue;
     } else if (arg === '--skip-tests') {
       parsed.skipTests = true;
+    } else if (arg === '--tests-only') {
+      parsed.testsOnly = true;
     } else if (arg === '--fix') {
       parsed.fix = true;
     } else if (arg === '--base') {
@@ -48,7 +53,9 @@ function parseArgs(argv) {
 }
 
 if (options.help) {
-  console.log('usage: node scripts/check-changed.mjs [--base <ref>] [--skip-tests] [--fix]');
+  console.log(
+    'usage: node scripts/check-changed.mjs [--base <ref>] [--skip-tests] [--tests-only] [--fix]',
+  );
   process.exit(0);
 }
 
@@ -238,6 +245,15 @@ console.log(
   `[check:changed] base=${base} changed(frontend)=${changed.length} src=${srcChanges.length}`,
 );
 
+// 审查循环的轻量入口：只跑受影响测试，跳过 lint/typecheck/Rust（约 40s）。
+// 放在静态项之前，任何 sig 变化引起的用例失效都不必等完整门禁才暴露。
+if (options.testsOnly) {
+  console.log('[check:changed] --tests-only: 只跑受影响 vitest（跳过静态项与 Rust）');
+  runAffectedTests();
+  console.log('\n[check:changed] OK (tests only)');
+  process.exit(0);
+}
+
 // `lint:changed:fix`：只修本轮改动文件，避免 `eslint . --fix` 顺手改写无关
 // 配置（2026-11-15 实测：仓库级 lint:fix 改写了 vite.config.ts，只能手工还原）。
 if (options.fix) {
@@ -355,15 +371,17 @@ run(
   `git -C "${repoRoot}" diff --exit-code -- ${prefix}src/styles/vendor`,
 );
 
-const flakyTests = loadFlakyTests();
-const flakyExcludeArgs = flakyTests.map((test) => ` --exclude ${quote(test)}`).join('');
-if (flakyTests.length > 0) {
-  console.log(`[check:changed] excluding known flaky tests: ${flakyTests.join(', ')}`);
-}
-
-if (options.skipTests) {
-  console.log('[check:changed] tests skipped (--skip-tests)');
-} else {
+/**
+ * 跑受影响测试：`src|dev` 的 `vitest related` + CSS 样式锁。
+ *
+ * 常规门禁与 `--tests-only` 共用本函数，两处落在同一 `--base` 变更集上。
+ */
+function runAffectedTests() {
+  const flakyTests = loadFlakyTests();
+  const flakyExcludeArgs = flakyTests.map((test) => ` --exclude ${quote(test)}`).join('');
+  if (flakyTests.length > 0) {
+    console.log(`[check:changed] excluding known flaky tests: ${flakyTests.join(', ')}`);
+  }
   let ranTests = false;
   if (srcChanges.length > 0) {
     // i18n 字典被几乎所有组件引用：`vitest related` 会把整张导入图拉进来。
@@ -399,6 +417,12 @@ if (options.skipTests) {
   if (!ranTests) {
     console.log('[check:changed] tests skipped (no testable src/dev/css changes)');
   }
+}
+
+if (options.skipTests) {
+  console.log('[check:changed] tests skipped (--skip-tests)');
+} else {
+  runAffectedTests();
 }
 
 console.log(

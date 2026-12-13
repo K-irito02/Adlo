@@ -259,6 +259,7 @@ test("serve-adl-server parses flags and validates the port", () => {
     port: 0,
     keep: false,
     help: false,
+    stop: false,
   });
   assert.deepEqual(parseServeArgs(["--no-build", "--keep", "--port", "5173", "--data-dir", "x"]), {
     noBuild: true,
@@ -266,6 +267,15 @@ test("serve-adl-server parses flags and validates the port", () => {
     port: 5173,
     keep: true,
     help: false,
+    stop: false,
+  });
+  assert.deepEqual(parseServeArgs(["--stop", "--data-dir", "x"]), {
+    noBuild: false,
+    dataDir: "x",
+    port: 0,
+    keep: false,
+    help: false,
+    stop: true,
   });
   assert.throws(() => parseServeArgs(["--port", "70000"]), /between 0 and 65535/);
   assert.throws(() => parseServeArgs(["--data-dir"]), /missing value/);
