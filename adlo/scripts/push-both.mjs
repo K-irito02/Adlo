@@ -16,8 +16,13 @@
  * 命中就立刻退出并打印对齐命令；两端都已最新时直接返回，不跑门禁。
  *
  * 需要单独远程的钩子行为时继续用 `git push <remote> <branch>`，不要用本脚本。
+ *
+ * 为什么（2026-12-14 retro）：pre-push 门禁的输出原先随 `stdio: inherit` 全量回显
+ * （约 890 行），把会话上下文灌满。现在捕获后只回显尾部并在 `%TEMP%\adl-logs\` 落盘全文。
  */
 import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -187,6 +192,42 @@ export function classifyRemoteState({ localSha, remoteSha, remoteIsAncestor, loc
   return "diverged";
 }
 
+/**
+ * 尾行摘要：门禁输出动辄数百行，整段回显会把会话上下文灌满。
+ *
+ * 为什么（2026-12-14 retro）：发 v0.1.6 时 `push:both` 那一次调用是全轮最大的单次
+ * 上下文注入（约 890 行 / 62 k input token）。这里保留行数与尾部，全文落盘备查。
+ */
+export function summarizePushOutput(text, { tailLines = 25 } = {}) {
+  const lines = String(text ?? "")
+    .replace(/\r\n/g, "\n")
+    .split("\n");
+  while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
+  return { totalLines: lines.length, tail: lines.slice(Math.max(0, lines.length - tailLines)) };
+}
+
+/** 落盘完整输出（git push 与 pre-push 门禁都写在里面），回显尾行。 */
+function reportPushOutput(label, result) {
+  const text = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
+  const { totalLines, tail } = summarizePushOutput(text);
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const logPath = path.join(tmpdir(), "adl-logs", `push-both-${stamp}.log`);
+  try {
+    mkdirSync(path.dirname(logPath), { recursive: true });
+    writeFileSync(logPath, `${label}\nexit=${result.status}\n\n${text}`, "utf8");
+  } catch {
+    // 落盘失败不阻塞推送：尾行仍会回显。
+  }
+  console.log(
+    `[push:both] ${label}: exit=${result.status}, ${totalLines} lines, full log ${logPath}`,
+  );
+  if (totalLines > 0) {
+    console.log(`[push:both] --- tail ${tail.length}/${totalLines} ---`);
+    console.log(tail.join("\n"));
+    console.log("[push:both] --- end tail ---");
+  }
+}
+
 function main() {
   const argv = process.argv.slice(2);
   const allowDiverged = argv.includes("--allow-diverged");
@@ -221,7 +262,9 @@ function main() {
     }
     args.push(remote, ...targets);
     console.log(`[push:both] git ${args.join(" ")}`);
-    const result = git(args, { cwd: repoRoot, stdio: "inherit" });
+    // stdin 继续继承（凭据提示仍可交互），stdout/stderr 捕获后只回显尾行。
+    const result = git(args, { cwd: repoRoot, stdio: ["inherit", "pipe", "pipe"] });
+    reportPushOutput(`${remote} ${targets.join(" ")}`, result);
     if (result.status !== 0) {
       process.exit(result.status ?? 1);
     }

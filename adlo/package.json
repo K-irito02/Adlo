@@ -119,6 +119,8 @@
     "run:logged": "node ./scripts/run-logged.mjs",
     "check:all:log": "node ./scripts/run-logged.mjs start --name check-all --force -- pnpm run check:all",
     "check:repo:log": "node ./scripts/run-logged.mjs start --name check-repo --force -- pnpm run check:repo",
+    "check:changed:log": "node ./scripts/run-logged.mjs start --name check-changed --force -- pnpm --dir frontend run check:changed",
+    "cargo:clippy:log": "node ./scripts/run-logged.mjs start --name cargo-clippy --force -- pnpm run cargo:clippy",
     "release:build:log": "node ./scripts/run-logged.mjs start --name release-build --force -- pnpm run release:build",
     "release:build:local:log": "node ./scripts/run-logged.mjs start --name release-build-local --force -- pnpm run release:build:local",
     "wait:logged": "node ./scripts/run-logged.mjs wait"

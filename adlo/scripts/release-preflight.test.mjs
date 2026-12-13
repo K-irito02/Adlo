@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  classifyArtifactFreshness,
   collectPreflight,
   decodeUpdaterPubkey,
   inspectManifestVersion,
@@ -129,15 +130,43 @@ const cleanInput = () => ({
     remotes: { origin: "github", gitee: "gitee" },
   },
   disk: { freeBytes: 50_000_000_000, minBytes: 25_000_000_000 },
-  archive: { exists: false, oldArtifacts: 2 },
+  archive: {
+    exists: false,
+    staleArtifactPaths: ["adlo/target/release/bundle/nsis/Adlo_0.1.0_x64-setup.exe"],
+  },
   manifest: { version: "0.1.0", error: null },
 });
 
-test("collects a clean preflight with old artifacts as warnings", () => {
+test("collects a clean preflight with stale artifacts as warnings", () => {
   const result = collectPreflight(cleanInput());
   assert.equal(result.ok, true);
   assert.deepEqual(result.blockers, []);
-  assert.ok(result.warnings.some((warning) => warning.includes("old artifact")));
+  assert.ok(result.warnings.some((warning) => warning.includes("stale artifact")));
+});
+
+/**
+ * 产物比参照提交新 = 本次构建产出的：不该再警告。
+ * 旧实现只看存在性，于是每次构建完的 preflight 都常亮这条警告（2026-12-14 实测）。
+ */
+test("classifyArtifactFreshness separates this build's artifacts from earlier ones", () => {
+  const reference = Date.UTC(2026, 11, 14, 1, 0, 0);
+  const classified = classifyArtifactFreshness(
+    [
+      { path: "old.sig", mtimeMs: reference - 60_000 },
+      { path: "new.sig", mtimeMs: reference + 60_000 },
+      { path: "unknown-mtime.exe", mtimeMs: Number.NaN },
+    ],
+    reference,
+  );
+  assert.deepEqual(classified.stale, ["old.sig", "unknown-mtime.exe"]);
+  assert.deepEqual(classified.fresh, ["new.sig"]);
+
+  const fresh = collectPreflight({
+    ...cleanInput(),
+    archive: { exists: false, staleArtifactPaths: [] },
+  });
+  assert.equal(fresh.ok, true);
+  assert.deepEqual(fresh.warnings, []);
 });
 
 /**

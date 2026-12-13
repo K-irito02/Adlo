@@ -5,6 +5,7 @@ import {
   classifyRemoteState,
   inspectRemotes,
   parseTargets,
+  summarizePushOutput,
   summarizeRemoteChecks,
 } from "./push-both.mjs";
 
@@ -94,6 +95,27 @@ test("classifyRemoteState distinguishes behind, ahead, same, missing and diverge
     }),
     "diverged",
   );
+});
+
+test("summarizePushOutput keeps the tail and counts the whole gate log", () => {
+  const text = ["line-1", "line-2", "line-3", "line-4", ""].join("\n");
+  assert.deepEqual(summarizePushOutput(text, { tailLines: 2 }), {
+    totalLines: 4,
+    tail: ["line-3", "line-4"],
+  });
+
+  // CRLF（Windows 上 git hook 的输出）不能留下 \r，也不能算成额外空行。
+  assert.deepEqual(summarizePushOutput("a\r\nb\r\n\r\n", { tailLines: 5 }), {
+    totalLines: 2,
+    tail: ["a", "b"],
+  });
+
+  // 输出行数少于尾部预算时原样返回，退出码与失败信息都留在尾部。
+  assert.deepEqual(summarizePushOutput("gate failed\n", { tailLines: 25 }), {
+    totalLines: 1,
+    tail: ["gate failed"],
+  });
+  assert.deepEqual(summarizePushOutput("", { tailLines: 25 }), { totalLines: 0, tail: [] });
 });
 
 /**

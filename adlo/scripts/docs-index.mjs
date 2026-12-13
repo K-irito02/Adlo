@@ -120,8 +120,20 @@ export function buildMonthIndex(monthDir, { existingText = null } = {}) {
     .filter((name) => PROGRESS_PATTERN.test(name))
     .sort((a, b) => a.localeCompare(b));
 
+  // 名字不匹配 `progress-YYYY-MM-DD-HHmmss.md` 的文件进不了上面的列表：索引里没有它，
+  // 生成文本与 README 因此相等，`--check` 报不出缺行（2026-12-14 实测：
+  // `progress-2026-12-13-2035.md` 从未进过月索引，`docs:index --check` 仍报 OK）。
+  // 所以这里把「像 progress 文件但不是」的名字当问题报出来，而不是静默跳过。
+  const misfiled = fs
+    .readdirSync(monthDir)
+    .filter((name) => name.startsWith("progress-") && name.endsWith(".md"))
+    .filter((name) => !PROGRESS_PATTERN.test(name))
+    .sort((a, b) => a.localeCompare(b));
+
   const rows = [];
-  const problems = [];
+  const problems = misfiled.map(
+    (name) => `${name}: 文件名不符合 progress-YYYY-MM-DD-HHmmss.md（索引会漏掉它）`,
+  );
   for (const name of progressFiles) {
     const matched = PROGRESS_PATTERN.exec(name);
     const date = matched[1];

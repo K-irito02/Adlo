@@ -113,6 +113,26 @@ export function resolvePasswordConflict(envPassword, userPassword) {
   return { password: null, source: "missing", conflict: false };
 }
 
+/**
+ * 区分「上一次构建遗留的旧产物」与「本次构建刚产出的产物」。
+ *
+ * 为什么（2026-12-14 retro）：旧实现只看同版本产物是否存在，构建完再跑 preflight 时
+ * 刚产出的 exe / .sig 也会被报成 old artifact；一条长期常亮的警告会让人习惯性忽略它，
+ * 而它正是挡住「.sig 是旧包」的提示。参照时间取 tag 提交时间（没有 tag 时取 HEAD）：
+ * 产物 mtime 晚于它，就是本次构建的。
+ */
+export function classifyArtifactFreshness(artifacts, referenceMs) {
+  const stale = [];
+  const fresh = [];
+  for (const artifact of artifacts ?? []) {
+    const mtimeMs = Number(artifact.mtimeMs);
+    const isFresh =
+      Number.isFinite(referenceMs) && Number.isFinite(mtimeMs) && mtimeMs >= referenceMs;
+    (isFresh ? fresh : stale).push(artifact.path);
+  }
+  return { stale, fresh };
+}
+
 export function collectPreflight({ versions, signing, git, disk, archive, tag, gh, manifest }) {
   const blockers = [];
   const warnings = [];
@@ -150,11 +170,12 @@ export function collectPreflight({ versions, signing, git, disk, archive, tag, g
     );
   }
   if (archive.exists) blockers.push("archive target already exists");
-  if (archive.oldArtifacts > 0) {
+  const staleArtifacts = archive.staleArtifactPaths ?? [];
+  if (staleArtifacts.length > 0) {
     warnings.push(
-      `${archive.oldArtifacts} old artifact(s) present` +
-        (archive.oldArtifactPaths?.length ? `: ${archive.oldArtifactPaths.join(", ")}` : "") +
-        " — move them aside so the signature and bundle are this build's",
+      `${staleArtifacts.length} stale artifact(s) from an earlier build: ` +
+        `${staleArtifacts.join(", ")} — move them aside so the signature and bundle are ` +
+        "this build's",
     );
   }
   if (manifest) {

@@ -205,7 +205,8 @@ pnpm --dir frontend run check:changed -- --skip-tests
 pnpm --dir frontend run check:changed
 ```
 
-- 门禁 / 构建是 5–10 分钟级长命令：统一用 `pnpm run check:all:log` / `pnpm run check:repo:log` / `pnpm run release:build:log` 启动，再用 `pnpm run wait:logged -- --name check-all`（或 `check-repo`、`release-build`）等待并读取尾部；固定名包装会自动把上一轮证据归档到 `<name>.previous-<timestamp>/`，可安全重复运行。不要前台缓冲输出等超时。底层实现见 `adlo/scripts/run-logged.mjs`，result JSON 保留原始退出码。
+- 门禁 / 构建是 5–10 分钟级长命令：统一用 `pnpm run check:all:log` / `pnpm run check:repo:log` / `pnpm run check:changed:log` / `pnpm run cargo:clippy:log` / `pnpm run release:build:log` 启动，再用 `pnpm run wait:logged -- --name check-all`（或 `check-repo`、`check-changed`、`cargo-clippy`、`release-build`）等待并读取尾部；固定名包装会自动把上一轮证据归档到 `<name>.previous-<timestamp>/`，可安全重复运行。不要前台缓冲输出等超时。底层实现见 `adlo/scripts/run-logged.mjs`，result JSON 保留原始退出码。
+- **没有 `:log` 变体的长命令走通用包装**：`pnpm run run:logged start --name <name> -- <命令>` 再 `pnpm run wait:logged -- --name <name>`，不必为每次落盘自己拼重定向。确需手写重定向时只用 `... > $env:TEMP\<name>.log 2>&1`（`Out-File` / `Get-Content` 等 cmdlet 被宿主拒绝），读回交给 `read` / `grep` 工具。
 - **改完再验一次用 `check:repo:log`**：只跑仓库不变量（秒级子集），不是 `check:all`。修复循环本身用 `check:changed --base merge-base`（覆盖分支分叉点..HEAD），别每轮重跑全量 `check:repo`。
 - 只看末尾用 `Select-Object -Last <N>`；**不要**用 `Select-String`/`rg` 过滤命令输出（内容检索一律用 `grep` 工具，见 shell-encoding 规则）。
 - **要按关键词筛命令输出**：先 `... > $env:TEMP\<name>.log 2>&1`，再用 `grep` 工具读该文件（`grep` 能读 gitignored 的临时文件，`glob` 不能）。优先让 git 自己筛：`git ls-tree -r --name-only <ref> -- <目录>`、`git diff --name-only -- <目录>`、`git log --diff-filter=A -- <路径>`，比「输出全量再过滤」省一次落盘。

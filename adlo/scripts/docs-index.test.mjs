@@ -141,6 +141,33 @@ test("collectIndexProblems reports drift until the index is regenerated", () => 
   }
 });
 
+/**
+ * 索引只收录 `progress-YYYY-MM-DD-HHmmss.md`；旧实现把不匹配的名字整个跳过，
+ * 于是「文件在、索引没有、`--check` 照样通过」三者同时成立（2026-12-14 实测）。
+ */
+test("buildMonthIndex flags progress files the index would silently skip", () => {
+  const dir = monthDir();
+  try {
+    writeProgress(dir, "2026-12-13-203500", "规范命名");
+    writeFileSync(join(dir, "progress-2026-12-13-2035.md"), "> 摘要：漏掉的条目\n", "utf8");
+    const { text, problems } = buildMonthIndex(dir);
+    const rows = text.split("\n").filter((line) => line.startsWith("| 2026-"));
+    assert.equal(rows.length, 1, "只有规范命名的文件进表");
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /progress-2026-12-13-2035\.md/);
+    assert.match(problems[0], /HHmmss/);
+
+    // 表与 README 一致时 --check 仍应因命名问题失败，而不是报 OK。
+    writeFileSync(join(dir, "README.md"), text, "utf8");
+    assert.ok(
+      collectIndexProblems(dir).some((problem) => problem.includes("progress-2026-12-13-2035.md")),
+      "check mode reports the misfiled name",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("buildMonthIndex preserves CRLF files", () => {
   const dir = monthDir();
   try {

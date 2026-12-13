@@ -1,12 +1,21 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  statfsSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { planArchivePath } from "./release/local-package.mjs";
 import {
+  classifyArtifactFreshness,
   collectPreflight,
   decodeUpdaterPubkey,
   inspectManifestVersion,
@@ -64,24 +73,48 @@ function inspectDisk() {
   return { freeBytes, minBytes };
 }
 
-function inspectArchive(version, sha) {
+/**
+ * 产物参照时间：tag 提交时间（tag 还没建时用 HEAD）。
+ * 晚于它的产物就是本次构建产出的，不该再被报成「旧产物」。
+ */
+function referenceCommitMs(version) {
+  const iso =
+    (version ? git(["log", "-1", "--format=%cI", `v${version}`]) : null) ??
+    git(["log", "-1", "--format=%cI", "HEAD"]);
+  const ms = iso ? Date.parse(iso) : Number.NaN;
+  return Number.isFinite(ms) ? ms : Date.now();
+}
+
+function inspectArchive(version, sha, referenceMs) {
   const bundle = join(ADLO_ROOT, "target", "release", "bundle", "nsis");
   const local = join(REPO_ROOT, ".release", "local", `v${version}`);
-  const oldArtifactPaths = [
+  const artifacts = [
     join(bundle, `Adlo_${version}_x64-setup.exe`),
     join(bundle, `Adlo_${version}_x64-setup.exe.sig`),
     local,
   ]
     .filter((path) => existsSync(path))
-    .map((path) => relative(REPO_ROOT, path));
-  const oldArtifacts = oldArtifactPaths.length;
-  if (!version || !sha) return { exists: false, oldArtifacts, oldArtifactPaths, archiveDir: null };
+    .map((path) => ({ path: relative(REPO_ROOT, path), mtimeMs: statSync(path).mtimeMs }));
+  const { stale } = classifyArtifactFreshness(artifacts, referenceMs);
+  if (!version || !sha) {
+    return {
+      exists: false,
+      staleArtifactPaths: stale,
+      artifacts: artifacts.map((a) => a.path),
+      archiveDir: null,
+    };
+  }
   const archiveDir = planArchivePath({
     archiveRoot: resolveArchiveRoot(process.env),
     version,
     sha,
   });
-  return { exists: existsSync(archiveDir), oldArtifacts, oldArtifactPaths, archiveDir };
+  return {
+    exists: existsSync(archiveDir),
+    staleArtifactPaths: stale,
+    artifacts: artifacts.map((artifact) => artifact.path),
+    archiveDir,
+  };
 }
 
 /**
@@ -112,24 +145,33 @@ function inspectTag(version) {
   };
 }
 
-/** 读取远程 tag 指向的 commit；网络失败时返回 null，调用方按警告输出。 */
-function remoteTagSha(remote, tag) {
-  const result = spawnSync("git", ["ls-remote", "--tags", remote, `refs/tags/${tag}`], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-    timeout: 30_000,
-  });
-  if (result.status !== 0) return null;
-  const lines = result.stdout
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const shaFor = (suffix) => {
-    const line = lines.find((candidate) => candidate.endsWith(`refs/tags/${tag}${suffix}`));
-    return line ? line.split(/\s+/)[0] : null;
-  };
-  // annotated tag 的 peeled 行（`^{}`）才是提交，优先用它。
-  return shaFor("^{}") ?? shaFor("");
+/**
+ * 读取远程 tag 指向的 commit。
+ *
+ * 网络抖动时 `ls-remote` 会瞬时失败（2026-12-14 实测：刚发布完的 preflight 报
+ * `tag.origin: null`，同一刻手工 `git ls-remote` 能查到）。这种假阴性会让人以为
+ * 「远端缺 tag」而走删除重建 tag 的破坏性分支，所以失败时重试一次。
+ */
+function remoteTagSha(remote, tag, attempts = 2) {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const result = spawnSync("git", ["ls-remote", "--tags", remote, `refs/tags/${tag}`], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    if (result.status !== 0) continue;
+    const lines = (result.stdout ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const shaFor = (suffix) => {
+      const line = lines.find((candidate) => candidate.endsWith(`refs/tags/${tag}${suffix}`));
+      return line ? line.split(/\s+/)[0] : null;
+    };
+    // annotated tag 的 peeled 行（`^{}`）才是提交，优先用它。
+    return shaFor("^{}") ?? shaFor("");
+  }
+  return null;
 }
 
 function inspectUpdaterPubkey() {
@@ -203,7 +245,11 @@ function main() {
   );
   const gitState = inspectGit();
   const disk = inspectDisk();
-  const archive = inspectArchive(versions.versions.tauri, gitState.head);
+  const archive = inspectArchive(
+    versions.versions.tauri,
+    gitState.head,
+    referenceCommitMs(versions.versions.tauri),
+  );
 
   const workDir = mkdtempSync(join(tmpdir(), "adl-preflight-key-"));
   let report;
