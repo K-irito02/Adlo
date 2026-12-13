@@ -9,9 +9,7 @@ alwaysApply: true
 
 ## 核心原则
 
-任何代码变更完成后，必须自动触发结束验收流程。**主观 UI/UX 验收由用户自行完成；但 CSS 选择器、层叠关系、主题 token 或布局变更必须做机械计算样式验证（见 [desktop-ui-verification.md](desktop-ui-verification.md) 与 `ui-probe.mjs`）。**
-
-验收**默认不打开 Tauri 桌面应用**；CSS 的计算样式验证见下方专节。桌面 E2E 是额外 opt-in 层，不属于默认验收。
+任何代码变更完成后，必须自动触发结束验收流程。主观 UI/UX 验收由用户自行完成；CSS 变更另见下方专节。
 
 ---
 
@@ -92,6 +90,10 @@ Agent 在触发验收时，先评估变更范围，确定测试层级：
 ### 异步拉取后读 store 的用例
 
 effect / action 若先 `await` 拉取数据再读 store（如打开下载卡片先 `fetchDownloads()` 再取 ids 刷新文件状态），必须有一条**冷启动**用例：store 初始为空，拉取完成后断言后续调用使用的是新拉取到的数据。只有「store 已有数据」的温路径用例不算覆盖——渲染快照里的 ids 在拉取前就为空的缺陷不会被温路径发现。
+
+### Store 测试的状态种子
+
+新 store 用例从真实 `useAppStore` 入口读写；不要照抄旧测试的 `as unknown as UISlice`（`check-no-new-any` 拦新增行）。局部状态用 `satisfies Partial<StoreState>`。
 
 ### Portal 组件测试 → 查 `document.body`
 
