@@ -24,4 +24,4 @@
 - 单源故障不应导致失败：`adl_update::decide` 的语义是「有更新取最高 / 任一源说已是最新即已是最新 / 全不可用才失败」。
 - 更新说明是中英双语（中文在前、`## English` 分界）：`app_update_check` 接收 `language`（`zh` / `en`），`summarize_notes` 只取对应语言并保留完整段落；没有英文分界时退回全文（旧版单语说明）。卡片两行截断 + 折叠展开，不渲染 Markdown。
 - 安装报文件锁：`installer-hooks.nsh` 必须被注入（`release:build` 会在构建后断言 `installer.nsi` 含该 include）。
-- 安装 / 升级冒烟由用户自行按需验证：`release:verify` 之后发版即结束，agent 不代为安装、不在收尾提示里提醒。
+- 安装 / 升级冒烟已由用户实测通过（v0.1.5，代理开 / 关两种网络都能下载并安装）：`release:verify` 之后发版即结束，agent 不代为安装、不在收尾提示里提醒。
