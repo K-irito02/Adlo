@@ -6,7 +6,17 @@ use axum::response::IntoResponse;
 use futures::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::mpsc;
+
+/// 出站帧容量（有界 = 背压）。
+///
+/// 合批后单会话约 ≤125 帧/秒（8 ms 一批），256 帧≈2 秒缓冲。队列满时
+/// `emit_output` 会等待 → 读 PTY 的循环暂停 → OS 管道写满后子进程自己变慢，
+/// 而不是把内存堆成无界队列（旧实现的 `unbounded_channel` 正是内存与延迟双失控的来源）。
+const OUTBOUND_CAPACITY: usize = 256;
+/// 单批发送超时：客户端半死（TCP 不 RST）时避免发送任务永久挂起。
+const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub async fn ws_handler(
     State(state): State<ServerState>,
@@ -16,7 +26,7 @@ pub async fn ws_handler(
 }
 
 struct WsEmitter {
-    tx: mpsc::UnboundedSender<Message>,
+    tx: mpsc::Sender<Message>,
 }
 
 #[async_trait::async_trait]
@@ -27,8 +37,10 @@ impl PtyEventEmitter for WsEmitter {
             "sessionId": session_id,
             "data": data
         });
-        // UnboundedSender::send is infallible (only fails if receiver is dropped)
-        let _ = self.tx.send(Message::Text(frame.to_string()));
+        // 有界队列：满则等待（背压传导到 PTY 读取），连接断开则丢弃。
+        if self.tx.send(Message::Text(frame.to_string())).await.is_err() {
+            tracing::debug!(session_id = %session_id, "pty_ws: outbound queue closed, output dropped");
+        }
     }
 
     async fn emit_terminated(&self, session_id: &str) {
@@ -36,43 +48,41 @@ impl PtyEventEmitter for WsEmitter {
             "kind": "terminated",
             "sessionId": session_id
         });
-        let _ = self.tx.send(Message::Text(frame.to_string()));
+        let _ = self.tx.send(Message::Text(frame.to_string())).await;
     }
 }
 
 async fn handle_socket(state: ServerState, socket: WebSocket) {
-    let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
-    let emitter: Arc<dyn PtyEventEmitter> = Arc::new(WsEmitter { tx });
+    let (tx, mut rx) = mpsc::channel::<Message>(OUTBOUND_CAPACITY);
+    let emitter: Arc<dyn PtyEventEmitter> = Arc::new(WsEmitter { tx: tx.clone() });
     let (mut sink, mut stream) = socket.split();
     let mut created: Vec<String> = Vec::new();
 
-    // Split into two tasks: one for receiving, one for sending
-    let (send_tx, mut send_rx) = mpsc::unbounded_channel::<Message>();
-
-    // Spawn a sender task that reads from send_rx and writes to sink
-    let sender_task = tokio::spawn(async move {
+    // 发送任务：先把队列里已就绪的帧 `feed` 完再一次 `flush`，每批只建一个超时定时器
+    // （旧实现是每条消息一个 5s 定时器，洪峰时定时器创建/销毁本身就是可观开销）。
+    let mut sender_task = tokio::spawn(async move {
         tracing::trace!("pty_ws sender: task started");
-        // 连续发送超时计数：客户端半死时避免逐消息 5s 死等（排空阶段最多 ~10s）
-        let mut consecutive_timeouts = 0u32;
-        while let Some(msg) = send_rx.recv().await {
-            tracing::trace!("pty_ws sender: sending message");
-            // Use timeout to avoid blocking forever on slow clients
-            match tokio::time::timeout(std::time::Duration::from_secs(5), sink.send(msg)).await {
-                Ok(Ok(())) => {
-                    consecutive_timeouts = 0;
-                    tracing::trace!("pty_ws sender: message sent");
-                },
+        while let Some(first) = rx.recv().await {
+            let mut batch = vec![first];
+            while let Ok(next) = rx.try_recv() {
+                batch.push(next);
+            }
+            let frames = batch.len();
+            let send_batch = async {
+                for msg in batch {
+                    sink.feed(msg).await?;
+                }
+                sink.flush().await
+            };
+            match tokio::time::timeout(SEND_TIMEOUT, send_batch).await {
+                Ok(Ok(())) => tracing::trace!(frames, "pty_ws sender: batch sent"),
                 Ok(Err(e)) => {
                     tracing::warn!(error = %e, "pty_ws sender: failed to send");
                     break;
                 },
                 Err(_) => {
-                    consecutive_timeouts += 1;
-                    tracing::warn!("pty_ws sender: send timed out, dropping message");
-                    // 连续超时视为客户端已死，结束排空以尽快进入清理（kill 会话）
-                    if consecutive_timeouts >= 2 {
-                        break;
-                    }
+                    tracing::warn!(frames, "pty_ws sender: send timed out, closing connection");
+                    break;
                 },
             }
         }
@@ -89,9 +99,10 @@ async fn handle_socket(state: ServerState, socket: WebSocket) {
                         if let Some(sid) = new_session {
                             created.push(sid);
                         }
-                        // Send reply through the channel instead of directly
+                        // 回复（created / error / pong）与输出共用同一条有界队列：
+                        // 队列满时同样靠背压等待，不另开无界通道。
                         if let Some(reply) = reply {
-                            if send_tx.send(reply).is_err() {
+                            if tx.send(reply).await.is_err() {
                                 tracing::warn!("pty_ws: failed to queue reply");
                                 break;
                             }
@@ -114,31 +125,25 @@ async fn handle_socket(state: ServerState, socket: WebSocket) {
                     | Some(Ok(Message::Pong(_))) => {},
                 }
             }
-            outgoing = rx.recv() => {
-                match outgoing {
-                    Some(msg) => {
-                        // Forward to sender task
-                        if send_tx.send(msg).is_err() {
-                            tracing::warn!("pty_ws: failed to forward outgoing message");
-                            break;
-                        }
-                    },
-                    None => break,
-                }
+            ended = &mut sender_task => {
+                // 发送任务结束（客户端半死 / 写入失败）时，主循环不能再等客户端帧：
+                // 半死连接不会发 close，继续等就等不到收尾（kill 会话与 join）。
+                tracing::warn!(result = ?ended, "pty_ws: sender task ended, closing connection");
+                break;
             }
         }
     }
 
-    // Clean up
-    drop(send_tx);
+    // 先终止本连接创建的会话：reader task 持有 emitter 克隆；不先杀会话，
+    // 出站通道收不到关闭信号，sender_task 也就等不到结束。
+    for sid in &created {
+        let _ = state.pty_sessions.kill(sid).await;
+    }
     drop(emitter);
-    let _ = sender_task.await;
-
-    // Kill sessions created by this connection
-    if !created.is_empty() {
-        for sid in &created {
-            let _ = state.pty_sessions.kill(sid).await;
-        }
+    drop(tx);
+    // 发送任务若已在上面结束，JoinHandle 已消费过，不能再次 await。
+    if !sender_task.is_finished() {
+        let _ = sender_task.await;
     }
 }
 

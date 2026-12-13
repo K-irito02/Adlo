@@ -77,7 +77,8 @@ describe('terminalPtyRuntime 应用级单例', () => {
     emitPtyOutput?.({ sessionId: 's1', data: 'hello', terminated: false });
 
     expect(writeSpy).toHaveBeenCalledTimes(1);
-    expect(writeSpy).toHaveBeenCalledWith('hello');
+    // rAF 预算落地带解析回调（记录落地耗时）；测试用假终端只关心写入内容。
+    expect(writeSpy).toHaveBeenCalledWith('hello', expect.any(Function));
   });
 
   it('池条目不存在时把输出交给 pool 缓冲（首屏提示符不丢）', () => {

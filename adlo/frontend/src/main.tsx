@@ -4,6 +4,7 @@ import { createTauriBridge, isTauriShell, resolveTauriServerBaseUrl } from './ta
 import { registerFlushOnPageHide } from './app/stores/storageHelpers';
 import { App } from './app/App';
 import './app/utils/debugLogCollector'; // 调试日志收集器
+import './app/utils/appPerfMetrics'; // 性能计数与 window.__adlPerf（生产保留，默认不采样）
 import './styles/index.css';
 import './styles/tailwind.css';
 

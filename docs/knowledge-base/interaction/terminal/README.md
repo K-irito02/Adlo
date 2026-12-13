@@ -14,3 +14,4 @@
 | [terminal-xterm-v6-scrollbar-copypaste-lessons-2026-09-13.md](./terminal-xterm-v6-scrollbar-copypaste-lessons-2026-09-13.md) | 终端 xterm v6 自绘滚动条与原生复制粘贴经验 |
 | [conpty-openconsole-passthrough-2026-12-11.md](./conpty-openconsole-passthrough-2026-12-11.md) | 第二类 TUI 残影：in-box conhost 重绘 vs OpenConsole 原始透传；随包 conpty.dll 接线、`dwFlags=0` 已是 passthrough、资源/dev 落点与端口坑 |
 | [psreadline-resize-anchor-2026-12-13.md](./psreadline-resize-anchor-2026-12-13.md) | 窄窗格放宽后输入覆盖提示符：PSReadLine `_initialX` 取模无法恢复真实提示符宽度（上游 #3637/#5191）；终端侧边界与临时规避 |
+| [terminal-output-backpressure-2026-12-13.md](./terminal-output-backpressure-2026-12-13.md) | 输出合批与有界背压：逐行成帧实测 7358 帧/秒；`isConnected` 不等于可见（右面板 hidden）；计数生命周期与「私有方法用例锁不住接线」 |

@@ -63,6 +63,21 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
   源码锁见 `crates/pty/tests/conpty_passthrough.rs`。
 - 取证与坑：[conpty-openconsole-passthrough-2026-12-11.md](../../knowledge-base/interaction/terminal/conpty-openconsole-passthrough-2026-12-11.md)。
 
+### 输出合批与背压
+
+透传模式下 1 行输出 ≈ 1 次很小的读取（实测 `cmd type` 平均 161 B/帧、7358 帧/秒），
+逐块直接成帧会把帧数和 JSON 开销放大一到两个数量级，并占满 WebView 主线程。链路约定：
+
+| 层 | 行为 | 位置 |
+| --- | --- | --- |
+| PTY 读取 | 按 32 KiB / 8 ms 攒批（硬上限 256 KiB），EOF 前先发尾批再发 `terminated` | `crates/pty/src/coalesce.rs`、`session_manager.rs` |
+| WS 出站 | **有界**队列（256 帧）；队满时 `emit_output` 等待 → 背压传导到 PTY 读取；发送任务整批 `feed` + 一次 `flush` | `crates/server/src/pty_ws.rs` |
+| 前端落地 | 每会话按可见性给预算：可见 256 KiB/帧、不可见 8 KiB/帧（积压 ≥2 MiB 回落可见预算）；预算外的字节留到下一帧 | `terminalXtermPool.flushScheduledBatch` |
+| 内存护栏 | 每会话待写 ≤4 MiB；超限同步落地一次（rAF 被节流时的安全阀） | `terminalXtermPool.MAX_PENDING_WRITE_BYTES` |
+
+实测（真实 PTY + WS，2.39 MB 输出）：合批前 14811 帧 / 7358 帧/秒 / 线上 2.39 MB，
+合批后 75 帧 / 46.9 帧/秒 / 线上 1.18 MB。
+
 ## 布局持久化
 
 - `terminalPaneLayoutStore` 按标签 id 保存 `mode`（equal/free）、列/行比例与自由模式矩形。
@@ -72,6 +87,12 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
 ## 调试入口
 
 - dev 模式在 DevTools Performance 面板看 `adl:terminal:*` 标记（attach/pty-return/first-output）。
+- 性能采样（生产构建同样可用，默认只计数不采样）：控制台/远端的 `window.__adlPerf`，
+  提供 `snapshot()` / `start(ms)` / `stop()` / `samples()` / `reset()`；采样内容为
+  JS 堆、DOM 节点数、长任务、事件循环滞后，以及每会话的输出帧/字节/落地耗时/积压/可见性。
+  发布版开启方式：`ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` + `ADL_WEBVIEW_DEBUG_PORT=<port>` 重启，
+  再用 `node adlo/scripts/cdp-eval.mjs --port <port> --file <脚本>` 读取（见
+  [session-evidence.md](../../agents/session-evidence.md)）。
 - 尺寸/渲染器相关日志统一前缀 `[adl-terminal]`（`console.debug`）：`resize.measure`（提交后的列/行与容器宽高）、`renderer.webgl-enabled` / `renderer.webgl-disabled` / `renderer.webgl-fallback` / `renderer.webgl-context-lost`。
 - 终端日志按进程落 `.adl-logs/`；前端调试日志写入同名目录（界面不再提供复制按钮，Agent / 控制台通过 `window.__exportDebugLogs` 读取）。
 - 「终端空白 / 画不出东西」先分清数据层与绘制层：`ADL_WEBVIEW_DEBUG_PORT=<port> pnpm dev:tauri`（dev 构建才认该变量）挂 CDP，用

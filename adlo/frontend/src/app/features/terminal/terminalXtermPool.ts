@@ -5,7 +5,47 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { useAppStore } from '@stores/slicedStore';
 import { clampTerminalFontSize } from '@stores/slices/terminalSliceTypes';
 import { shouldFitTerminal } from './terminalFitGuard';
+import {
+  dropSessionCounters,
+  recordOutputFlush,
+  recordOutputFrame,
+  registerPoolPerfProbe,
+} from './terminalPerfCounters';
 import { installCursorLineReflowPatch } from './xtermCursorReflow';
+
+/**
+ * 每会话单帧解析预算（可见会话）：预算路径一次最多交给 xterm 256 KiB。
+ *
+ * 没有预算时，一帧内攒下的全部字节会塞进一次 `terminal.write`，xterm 的解析与
+ * 渲染会把主线程整段占住；有预算后，超出的部分留到下一帧，输入/悬停仍能拿到时间片。
+ * 例外：`applyGrid` / `rekey` 前的同步落地（`flushWriteBufferSync`）为保顺序会一次写完
+ * 当前积压（受 4 MiB 内存上限约束），不走预算。
+ */
+const PARSE_BUDGET_VISIBLE = 256 * 1024;
+/**
+ * 不可见会话（标签已切走 / 宿主已卸载）的单帧预算。
+ *
+ * 主线程是所有终端共享的：后台标签的刷屏不应抢走可见标签的解析时间。
+ * 8 KiB/帧（约 480 KiB/s）足以让普通 TUI 跟得上；积压超过上限时回落到全速，
+ * 宁可多花 CPU 也不破坏终端状态（见 `HIDDEN_BACKLOG_FALLBACK`）。
+ */
+const PARSE_BUDGET_HIDDEN = 8 * 1024;
+/** 不可见会话允许积压的上限；超过即回落到可见预算（正确性优先）。 */
+const HIDDEN_BACKLOG_FALLBACK = 2 * 1024 * 1024;
+
+/**
+ * 会话是否"在用户眼前"。
+ *
+ * 只看 `isConnected` 不够：右面板各工具页是常驻挂载 + `hidden` 属性切换（切到文件/变更
+ * 面板时终端仍在文档里）。
+ *
+ * 已知边界：右面板折叠（grid 轨道归零 + opacity/transform 过渡，且 `adl:ui.rightCollapsed`
+ * 是持久化状态）不会命中 `[hidden]`，折叠期间仍按可见预算解析。这里不补零尺寸测量：
+ * `clientWidth` / `getBoundingClientRect` 会强制布局，放在每帧路径上的代价高于它省下的解析。
+ */
+function isHostVisible(hostEl: HTMLDivElement): boolean {
+  return hostEl.isConnected && hostEl.closest('[hidden]') === null;
+}
 
 const TERM_LOG_PREFIX = '[adl-terminal]';
 const isTermTestEnv = import.meta.env.TEST;
@@ -55,6 +95,14 @@ export interface PooledXterm {
 export class TerminalXtermPool {
   private pool = new Map<string, PooledXterm>();
   private writeBuffers = new Map<string, string[]>();
+  /**
+   * 每会话待写字节数（与 `writeBuffers` 同步维护）。
+   *
+   * 此前每次入队都对全部待写 chunk 做一次 `reduce` 求和：一帧内 k 个 chunk 的
+   * 总代价是 O(k²)，高吞吐会话（构建输出 / TUI 重绘）在输出洪峰里白烧主线程。
+   * 改为入队 O(1)、落地时 O(1) 复位。
+   */
+  private writeBufferBytes = new Map<string, number>();
   private writeFlushScheduled = new Set<string>();
   /** 待提交的网格尺寸（同一会话只保留最后一帧目标）。 */
   private pendingGrid = new Map<string, { cols: number; rows: number }>();
@@ -83,7 +131,26 @@ export class TerminalXtermPool {
    * acquire 时一次性写入，避免丢首屏输出。单条有上限；条目在 release/dropPending 时清理。 */
   private pendingOutput = new Map<string, string>();
   private static MAX_PENDING_OUTPUT = 256 * 1024;
-  private static MAX_PENDING_WRITE_BYTES = 256 * 1024;
+  /**
+   * 待写队列的内存上限（每会话）。超过即同步落地一次，避免窗口被最小化、
+   * rAF 被节流时队列无限增长；预算调度正常运行时远达不到该值。
+   */
+  private static MAX_PENDING_WRITE_BYTES = 4 * 1024 * 1024;
+
+  constructor() {
+    // 把「池里各会话的积压与可见性」交给性能计数模块（避免两侧反向 import）。
+    registerPoolPerfProbe(() => ({
+      poolSize: this.pool.size,
+      sessions: [...this.writeBufferBytes.entries()].map(([sessionId, backlogBytes]) => {
+        const entry = this.pool.get(sessionId);
+        return {
+          sessionId,
+          backlogBytes,
+          hidden: entry ? !isHostVisible(entry.hostEl) : true,
+        };
+      }),
+    }));
+  }
 
   /**
    * 记录会话出生尺寸（PTY 创建后、XtermTerminal 挂载前调用，挂载时 acquire 消费）。
@@ -160,14 +227,17 @@ export class TerminalXtermPool {
     this.writeFlushScheduled.delete(sessionId);
     const pending = this.writeBuffers.get(sessionId);
     if (!pending || pending.length === 0) {
+      this.writeBufferBytes.delete(sessionId);
       return 0;
     }
     this.writeBuffers.delete(sessionId);
+    this.writeBufferBytes.delete(sessionId);
     const entry = this.get(sessionId);
     if (!entry) {
       return 0;
     }
     const joined = pending.join('');
+    const start = performance.now();
     try {
       entry.terminal.write(joined);
     } catch (error) {
@@ -178,12 +248,111 @@ export class TerminalXtermPool {
       });
       return 0;
     }
+    recordOutputFlush(sessionId, joined.length, performance.now() - start);
     return joined.length;
   }
 
+  /**
+   * 按字节预算从待写队列取一批（预算外的部分留在队列里，不改写顺序）。
+   *
+   * 切分点落在代理对中间时多带一个码元：xterm 的解析器能跨 `write` 保持转义序列状态，
+   * 但孤立代理会渲染成乱码，必须避免。
+   */
+  private takeBudgeted(
+    sessionId: string,
+    budget: number,
+  ): { data: string; remaining: number } | null {
+    const chunks = this.writeBuffers.get(sessionId);
+    if (!chunks || chunks.length === 0) {
+      this.writeBufferBytes.delete(sessionId);
+      return null;
+    }
+    const parts: string[] = [];
+    let taken = 0;
+    while (chunks.length > 0 && taken < budget) {
+      const head = chunks[0] ?? '';
+      const room = budget - taken;
+      if (head.length <= room) {
+        parts.push(head);
+        taken += head.length;
+        chunks.shift();
+        continue;
+      }
+      let cut = Math.max(1, room);
+      const code = head.charCodeAt(cut - 1);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        cut += 1;
+      }
+      parts.push(head.slice(0, cut));
+      chunks[0] = head.slice(cut);
+      taken += cut;
+      break;
+    }
+    if (chunks.length === 0) {
+      this.writeBuffers.delete(sessionId);
+      this.writeBufferBytes.delete(sessionId);
+    } else {
+      this.writeBufferBytes.set(
+        sessionId,
+        Math.max(0, (this.writeBufferBytes.get(sessionId) ?? 0) - taken),
+      );
+    }
+    return { data: parts.join(''), remaining: this.writeBufferBytes.get(sessionId) ?? 0 };
+  }
+
+  /**
+   * rAF 落地：按会话可见性取预算内的一批交给 xterm，积压留到下一帧。
+   *
+   * 可见会话 256 KiB/帧，不可见会话 8 KiB/帧；积压达到 2 MiB 的不可见会话回落到
+   * 可见预算（不允许因为降级把终端状态憋坏）。
+   */
+  private flushScheduledBatch(sessionId: string): void {
+    this.writeFlushScheduled.delete(sessionId);
+    const entry = this.get(sessionId);
+    if (!entry) {
+      this.writeBuffers.delete(sessionId);
+      this.writeBufferBytes.delete(sessionId);
+      return;
+    }
+    const backlog = this.writeBufferBytes.get(sessionId) ?? 0;
+    const hidden = !isHostVisible(entry.hostEl);
+    const budget =
+      hidden && backlog < HIDDEN_BACKLOG_FALLBACK ? PARSE_BUDGET_HIDDEN : PARSE_BUDGET_VISIBLE;
+    const batch = this.takeBudgeted(sessionId, budget);
+    if (!batch) {
+      return;
+    }
+    const start = performance.now();
+    try {
+      entry.terminal.write(batch.data, () => {
+        const flushMs = Math.round(performance.now() - start);
+        recordOutputFlush(sessionId, batch.data.length, flushMs);
+        if (flushMs >= 16 || batch.data.length >= 32 * 1024) {
+          termDebug('output.flush', {
+            sessionId,
+            bytes: batch.data.length,
+            flushMs,
+            hidden,
+            remaining: batch.remaining,
+          });
+        }
+      });
+    } catch (error) {
+      termDebug('output.flush-error', {
+        sessionId,
+        bytes: batch.data.length,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
+    if (batch.remaining > 0 && !this.writeFlushScheduled.has(sessionId)) {
+      this.writeFlushScheduled.add(sessionId);
+      requestAnimationFrame(() => this.flushScheduledBatch(sessionId));
+    }
+  }
+
   private enqueueWrite(sessionId: string, data: string): void {
-    const chunks = this.writeBuffers.get(sessionId) ?? [];
-    const bufferedBytes = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    const bufferedBytes = this.writeBufferBytes.get(sessionId) ?? 0;
     if (
       bufferedBytes > 0 &&
       bufferedBytes + data.length > TerminalXtermPool.MAX_PENDING_WRITE_BYTES
@@ -200,35 +369,12 @@ export class TerminalXtermPool {
     const nextChunks = this.writeBuffers.get(sessionId) ?? [];
     nextChunks.push(data);
     this.writeBuffers.set(sessionId, nextChunks);
+    this.writeBufferBytes.set(sessionId, (this.writeBufferBytes.get(sessionId) ?? 0) + data.length);
     if (this.writeFlushScheduled.has(sessionId)) {
       return;
     }
     this.writeFlushScheduled.add(sessionId);
-    requestAnimationFrame(() => {
-      this.writeFlushScheduled.delete(sessionId);
-      const pending = this.writeBuffers.get(sessionId);
-      if (!pending || pending.length === 0) {
-        return;
-      }
-      this.writeBuffers.delete(sessionId);
-      const entry = this.get(sessionId);
-      if (!entry) {
-        return;
-      }
-      const joined = pending.join('');
-      const start = performance.now();
-      entry.terminal.write(joined, () => {
-        const flushMs = Math.round(performance.now() - start);
-        if (flushMs >= 16 || joined.length >= 32 * 1024) {
-          termDebug('output.flush', {
-            sessionId,
-            chunks: pending.length,
-            bytes: joined.length,
-            flushMs,
-          });
-        }
-      });
-    });
+    requestAnimationFrame(() => this.flushScheduledBatch(sessionId));
   }
 
   /**
@@ -355,13 +501,15 @@ export class TerminalXtermPool {
 
   /** 向会话写入输出；池条目尚未建立时先缓冲，acquire 时补写。 */
   write(sessionId: string, data: string): void {
+    recordOutputFrame(sessionId, data.length);
     const existing = this.get(sessionId);
     if (existing) {
-      if (isTermTestEnv) {
-        existing.terminal.write(data);
-        return;
-      }
       this.enqueueWrite(sessionId, data);
+      if (isTermTestEnv) {
+        // 测试环境没有真实帧节奏：入队后立即按同一预算逻辑落地，
+        // 既保留「写即可见」的既有语义，也让用例走生产接线（write → enqueueWrite → flush）。
+        this.flushScheduledBatch(sessionId);
+      }
       return;
     }
     const buffered = (this.pendingOutput.get(sessionId) ?? '') + data;
@@ -395,12 +543,15 @@ export class TerminalXtermPool {
     if (!entry) {
       this.dropPending(fromSessionId);
       this.writeBuffers.delete(fromSessionId);
+      this.writeBufferBytes.delete(fromSessionId);
       this.writeFlushScheduled.delete(fromSessionId);
       this.pendingGrid.delete(fromSessionId);
       this.gridScheduled.delete(fromSessionId);
+      dropSessionCounters(fromSessionId);
       return false;
     }
     this.flushWriteBufferSync(fromSessionId);
+    dropSessionCounters(fromSessionId);
     this.pendingGrid.delete(fromSessionId);
     this.gridScheduled.delete(fromSessionId);
     this.pool.delete(fromSessionId);
@@ -472,9 +623,6 @@ export class TerminalXtermPool {
   }
 
   private tryLoadWebglAddon(terminal: Terminal, sessionId: string): WebglAddon | undefined {
-    if (isTermTestEnv) {
-      return undefined;
-    }
     try {
       const addon = new WebglAddon();
       addon.onContextLoss(() => {
@@ -621,9 +769,11 @@ export class TerminalXtermPool {
   release(sessionId: string): void {
     this.dropPending(sessionId);
     this.writeBuffers.delete(sessionId);
+    this.writeBufferBytes.delete(sessionId);
     this.writeFlushScheduled.delete(sessionId);
     this.pendingGrid.delete(sessionId);
     this.gridScheduled.delete(sessionId);
+    dropSessionCounters(sessionId);
     const entry = this.get(sessionId);
     if (!entry) {
       this.birthDims.delete(sessionId);

@@ -78,6 +78,7 @@
 
 - [0050 终端 PTY 使用随包 OpenConsole（conpty.dll）透传原始 VT](./0050-terminal-pty-uses-bundled-openconsole.md) — 关掉 in-box conhost 重绘；`dwFlags=0` 即 passthrough；失败回退 in-box；x64 随包，其它架构回退
 - [0051 终端拖拽缩放冻结网格，光标行由模拟器重排](./0051-terminal-resize-freeze-and-cursor-reflow.md) — shell/TUI 同一 120ms settle；网格提交后立即上报 PTY；xterm 光标行 reflow 补丁（RIS/rekey 重装）；PSReadLine 锚点缺陷见知识库
+- [0052 终端输出合批与有界背压](./0052-terminal-output-coalescing-and-backpressure.md) — 32 KiB/8 ms 合批；WS 出站有界（背压到 PTY）；前端按可见性给解析预算；生产保留性能计数
 
 ## 插件系统（APS）
 
