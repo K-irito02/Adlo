@@ -35,6 +35,7 @@
     "check:static": "pnpm lint && pnpm typecheck && pnpm typecheck:dev && pnpm check:vite-config && pnpm format:check && pnpm check:i18n && pnpm check:glossary && pnpm check:dead-code && pnpm gen:check",
     "check:changed": "node scripts/check-changed.mjs",
     "check:review": "node scripts/check-changed.mjs --base merge-base --skip-tests",
+    "check:review:since": "node scripts/check-changed.mjs --skip-tests",
     "check:full": "pnpm check:static && pnpm test"
   },
   "dependencies": {

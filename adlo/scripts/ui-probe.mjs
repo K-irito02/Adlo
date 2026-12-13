@@ -32,9 +32,12 @@
  *   # 附着已运行的 WebView2/Chromium（不再新开 Edge）；url 可选，用作 target 过滤
  *   node scripts/ui-probe.mjs --attach 9334 --url http://127.0.0.1:5174/ \
  *     --selector '.adl-empty-hint' --props text-align
- *   # 长脚本从文件读；任意 JS 结果走 --eval-json（无需再塞 CSS 自定义属性）
+ *   # 长脚本从文件读；任意 JS 结果走 --eval-json / --eval-json-file（无需再塞 CSS 自定义属性）
  *   node scripts/ui-probe.mjs --url <url> --eval-file inject.js \
  *     --eval-json "({ height: document.body.scrollHeight })"
+ *   # 冷启动 / 大依赖图：等应用挂载点而不是固定 --settle（Vite 首次编译可能超过 6s）
+ *   node scripts/ui-probe.mjs --url <url> --wait-for "#app .adl-shell" \
+ *     --eval-json-file probe.js
  *   # 触屏 / 媒体特性（hover、pointer）+ 截图 + 未封装的原始 CDP（避免手写临时客户端）
  *   node scripts/ui-probe.mjs --attach 9334 --touch \
  *     --eval-json "matchMedia('(hover: none)').matches" --screenshot .review-diffs/touch.png
@@ -106,6 +109,7 @@ export function parseArgs(argv) {
     afterLoad: "",
     afterLoadFile: "",
     jsonExpression: "",
+    jsonFile: "",
     evalWhen: "",
     focus: "",
     viewport: "",
@@ -163,6 +167,9 @@ export function parseArgs(argv) {
       case "--eval-json":
         options.jsonExpression = next();
         break;
+      case "--eval-json-file":
+        options.jsonFile = next();
+        break;
       case "--eval-after-load":
         options.afterLoad = next();
         break;
@@ -170,6 +177,11 @@ export function parseArgs(argv) {
         options.afterLoadFile = next();
         break;
       case "--eval-when":
+        options.evalWhen = next();
+        break;
+      case "--wait-for":
+        // 与 --eval-when 同义：等待选择器出现再取证；SPA 冷启动应等应用挂载点，
+        // 不要用固定 --settle 猜测（Vite 首次编译可能超过 6s）。
         options.evalWhen = next();
         break;
       case "--reduced-motion":
@@ -218,8 +230,15 @@ export function parseArgs(argv) {
   if (!options.url && options.attachPort === null) {
     throw new Error("--url is required unless --attach is used");
   }
-  if (options.selectors.length === 0 && !options.jsonExpression && !options.screenshot) {
-    throw new Error("at least one --selector (or --eval-json / --screenshot) is required");
+  if (
+    options.selectors.length === 0 &&
+    !options.jsonExpression &&
+    !options.jsonFile &&
+    !options.screenshot
+  ) {
+    throw new Error(
+      "at least one --selector (or --eval-json / --eval-json-file / --screenshot) is required",
+    );
   }
   if (options.attachPort !== null) {
     if (
@@ -757,9 +776,10 @@ async function main() {
       buildProbeExpression(options.selectors, options.props, options.pseudo),
     );
     const viewport = await evaluate(client, "({ width: innerWidth, height: innerHeight })");
-    const json = options.jsonExpression
-      ? await evaluate(client, options.jsonExpression)
-      : undefined;
+    const jsonExpression = options.jsonFile
+      ? fs.readFileSync(path.resolve(options.jsonFile), "utf8")
+      : options.jsonExpression;
+    const json = jsonExpression ? await evaluate(client, jsonExpression) : undefined;
     let screenshot = null;
     if (options.screenshot) {
       const shot = await client.send("Page.captureScreenshot", { format: "png" });
@@ -774,7 +794,7 @@ async function main() {
           reducedMotion: options.reducedMotion,
           viewport,
           results: result,
-          jsonRequested: Boolean(options.jsonExpression),
+          jsonRequested: Boolean(options.jsonExpression || options.jsonFile),
           json,
           screenshot,
           cdp: cdpResults,

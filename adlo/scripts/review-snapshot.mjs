@@ -702,6 +702,26 @@ export function writeTestsAckTemplate(ackPath, phase, rev, cases) {
   fs.writeFileSync(ackPath, body.join("\n"), "utf8");
 }
 
+/** 解析 manifest 的 `## Scope ownership` 为 scope → 文件列表。 */
+export function readManifestScopeFiles(text) {
+  const scopes = new Map();
+  const start = text.search(/^## Scope ownership\s*$/m);
+  if (start < 0) return scopes;
+  let current = null;
+  for (const line of text.slice(start).split(/\r?\n/).slice(1)) {
+    if (/^## /.test(line)) break;
+    const heading = /^### (.+?) \(\d+\)\s*$/.exec(line);
+    if (heading) {
+      current = heading[1].trim() === "未归属" ? null : heading[1].trim();
+      if (current) scopes.set(current, []);
+      continue;
+    }
+    const item = /^- (.+)$/.exec(line);
+    if (item && current) scopes.get(current).push(item[1].trim());
+  }
+  return scopes;
+}
+
 function main() {
   let options;
   try {
@@ -859,6 +879,54 @@ function main() {
     git(["diff", `--output=${diffPath}`, base, "--", file]);
   }
 
+  // 与上一 rev 逐文件比对 diff：完全相同的 scope 无需重派复审，它的最新零问题
+  // 报告仍然描述当前代码。rev1 没有上一轮，全部视为 changed。
+  const scopeChangeLines = [];
+  if (ownership && rev > 1) {
+    const previousManifest = path.join(outDir, `manifest-${phase}-rev${rev - 1}.md`);
+    if (fs.existsSync(previousManifest)) {
+      const previousScopes = readManifestScopeFiles(fs.readFileSync(previousManifest, "utf8"));
+      const unchanged = [];
+      const changed = [];
+      for (const { scope, files: scopedFiles } of ownership.entries) {
+        const previousFiles = previousScopes.get(scope);
+        if (!previousFiles) {
+          changed.push(scope);
+          continue;
+        }
+        const sameFiles =
+          previousFiles.length === scopedFiles.length &&
+          previousFiles.every((file) => scopedFiles.includes(file));
+        const sameDiffs =
+          sameFiles &&
+          scopedFiles.every((file) => {
+            const current = fs.readFileSync(
+              path.join(outDir, `${safeSnapshotName(file)}-${phase}-rev${rev}.diff`),
+              "utf8",
+            );
+            const previousPath = path.join(
+              outDir,
+              `${safeSnapshotName(file)}-${phase}-rev${rev - 1}.diff`,
+            );
+            return fs.existsSync(previousPath) && fs.readFileSync(previousPath, "utf8") === current;
+          });
+        (sameDiffs ? unchanged : changed).push(scope);
+      }
+      if (unchanged.length > 0) {
+        scopeChangeLines.push(
+          `- 未变化（与 rev${rev - 1} 逐字节相同，无需重派）：${unchanged.join(", ")}`,
+        );
+        console.log(
+          `[review-snapshot] unchanged scopes vs rev${rev - 1} (no re-dispatch needed): ${unchanged.join(", ")}`,
+        );
+      }
+      if (changed.length > 0) {
+        scopeChangeLines.push(`- 有变化（需要复审）：${changed.join(", ")}`);
+        console.log(`[review-snapshot] changed scopes: ${changed.join(", ")}`);
+      }
+    }
+  }
+
   const claimResult = collectClaimHints(reviewFiles, outDir, phase, rev);
   const claims = claimResult.count;
   const newTests = collectNewTests(reviewFiles, outDir, phase, rev);
@@ -930,6 +998,7 @@ function main() {
           "",
         ]
       : []),
+    ...(scopeChangeLines.length > 0 ? ["## Scope changes", "", ...scopeChangeLines, ""] : []),
     ...(generatedFiles.length > 0
       ? [
           "## 生成物（未写 diff）",

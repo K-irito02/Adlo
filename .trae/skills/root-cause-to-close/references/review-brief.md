@@ -16,6 +16,8 @@ pnpm --dir adlo run check:comment-claims
 # 脚本默认 `--base merge-base`；若手工跑 check:changed 且改动已提交，也必须用 `--base merge-base`，
 # 否则 base=HEAD 且工作区无改动时门禁会直接失败（防止假绿）。
 pnpm --dir frontend run check:review
+# 多事项会话的后续 rev：只覆盖上一轮快照以来的改动；纯 TS 轮次不会再跑 Rust clippy。
+pnpm --dir frontend run check:review:since -- --base <last-rev-sha>
 # 仅当本轮所有 scope 零问题（P4 收尾候选）：完整门禁（含 vitest）
 pnpm --dir frontend run check:changed
 # 快照按阶段命名；R1 用默认 --phase r1，R2 起传 --phase r2
@@ -46,7 +48,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
   - **跨会话残留**：`.review-diffs/` 是 gitignored 且 P6 才删；起步有旧报告就先移走或用 `--out` 会话目录。门控/归档按最新 manifest 的 scope 过滤，但别依赖这层兜底。
   - **gitignored 读取**：`read`/`grep` 可能受 `.gitignore` 影响漏读快照/报告；定位用 `Get-ChildItem -LiteralPath <dir> -Force`，读取用 `pnpm --dir adlo run log:tail -- --file <abs> --tail <n>`（UTF-8 安全）。
 - 快照文件命名：仓库相对路径中的 `/` 和 `.` 换成 `_`，后缀 `-<phase>-rev<N>.diff`（R1 / R2 各自一套 rev，互不覆盖）。
-- **只看本轮 rev**，不要复用旧快照、不要看增量 diff。派发时读 `manifest-<phase>-rev<N>.md`；`check-review-gate` 只校验每个文件在本阶段的最新 rev，历史 rev 不参与新鲜度判断。
+- **只看本轮 rev**，不要复用旧快照、不要看增量 diff。派发时读 `manifest-<phase>-rev<N>.md`；`check-review-gate` 只校验每个文件在本阶段的最新 rev，历史 rev 不参与新鲜度判断。**复审按 scope 增量派发**：快照会打印/写入手 `## Scope changes`——与上一 rev 逐字节相同的 scope 无需重派，沿用其最新零问题报告；有变化的 scope 才复审。rev1 没有可比基线，全部复审。
 - 子代理禁止运行 `git diff/log/show`，禁止修改源码/配置；只允许写自己的报告文件。
 - **自行启动的 dev server / 浏览器 / headless Chrome 必须在返回前终止**，使用临时端口与临时数据目录；报告需列出用过的端口并确认已关闭，禁止留下后台进程。
 - 临时脚本、复算输出、重定向文件只能写到 `$env:TEMP` 或 `.review-diffs/tmp/`；禁止写进源码树（快照会拒绝纯数字等临时文件名）。

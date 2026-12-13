@@ -18,6 +18,7 @@ alwaysApply: false
 | `pnpm run dev:both` | 同时启动浏览器 + Tauri（推荐用于双端一致性验证） |
 | `pnpm run dev:status` | 列出本机各工作树实例（端口 / 令牌 / PID / 后端） |
 | `pnpm run dev:stop` | 停止本工作树的 dev 实例，释放 `target/debug` 构建产物锁 |
+| `pnpm run demo:heavy:start\|refresh\|stop` | 重型差异演示：`start` 从 HEAD 生成演示 lockfile，`refresh` 在 pnpm 自动修复后重新应用，`stop` 还原；只改 `adlo/pnpm-lock.yaml`，非演示改动时拒绝覆盖 |
 | `pnpm run prototype:serve` | 起原型静态服务（根目录 `adlo/frontend/`，固定 5200 端口，Ctrl+C 退出；不放宽端口） |
 | `pnpm run worktree:env` | 输出并行开发所需的 `[ENV]` 快照（分支 / base / dirty / instance / hooks / graph）；加 `-- --all` 追加 `[WORKTREES]` 全仓对照表 |
 | `pnpm run worktree:disk` | 跨工作树磁盘报告（target / debug / release / `.adl-instance` / node_modules / 上次清理时间 / 会话占用）；`-- --only <branch,…> --clean` 点名清产物（默认只删 `target/`，依赖与 dev 状态为 opt-in），`-- --dry-run` 预览，其余开关见 `-- --help` |
@@ -128,6 +129,8 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm --dir frontend run check:i18n` | 前端 i18n 覆盖检查（CI 门禁） |
 | `pnpm --dir frontend run check:changed` | 受影响范围门禁（前端 + 自动带 Rust 受影响 crate 的 fmt/clippy/test） |
 | `pnpm run check:review` | 审查修复轮：静态项 + Rust fmt/clippy（不跑 vitest / cargo test），默认 `--base merge-base`，提交后也能覆盖（等价于 `pnpm --dir frontend run check:review`） |
+| `pnpm run check:review:since -- --base <sha>` | 审查后续轮次：只覆盖上一轮快照以来的改动（纯 TS 轮次跳过 Rust clippy）；退出 P4 前仍跑完整 `check:changed` |
+| `pnpm run check:source-assertions` | 源码字符串断言必须命中调用/消费位置；只命中 `import` / `interface` 时删除实现用例仍绿（`check:changed` / pre-commit / `check:repo` 自动执行） |
 | `pnpm run check:static` | 前端静态门禁全套（lint / typecheck / i18n / glossary / dead-code / gen:check；等价于 `pnpm --dir frontend run check:static`） |
 | `pnpm run check:fast` | 秒级前置检查（`check:comment-claims` + `check:script-lint`）：写完注释先跑它，再跑 `check:review` |
 | `pnpm --dir frontend run check:changed --base HEAD` | 未提交的修复循环只查本轮改动；已提交/checkpoint 后改用 `--base merge-base`（base=HEAD 且工作区无改动会直接失败） |

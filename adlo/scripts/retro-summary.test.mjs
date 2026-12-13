@@ -1,12 +1,47 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseSessionExport, summarizeSession } from "./retro-summary.mjs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import {
+  commandKey,
+  parseSessionExport,
+  summarizeSession,
+  summarizeShellOutputs,
+} from "./retro-summary.mjs";
 
 const tool = (id, name, created, ran, completed, status = "completed") => ({
   type: "tool",
   id,
   name,
   state: { status, time: { ran, completed } },
+});
+
+test("commandKey groups repeated commands by head, not per-argument values", () => {
+  assert.equal(
+    commandKey("$ node ./scripts/check-changed.mjs --base abc123 --skip-tests\nrest"),
+    "node ./scripts/check-changed.mjs",
+  );
+  assert.equal(
+    commandKey("node ./scripts/check-changed.mjs --base def456"),
+    "node ./scripts/check-changed.mjs",
+  );
+  assert.equal(commandKey(""), "(no command)");
+});
+
+test("summarizeShellOutputs counts repeated commands and their byte volume", () => {
+  const dir = mkdtempSync(join(tmpdir(), "retro-shell-"));
+  try {
+    writeFileSync(join(dir, "a.out"), "node gate.mjs --base a\noutput a", "utf8");
+    writeFileSync(join(dir, "b.out"), "node gate.mjs --base b\noutput b", "utf8");
+    writeFileSync(join(dir, "c.out"), "node other.mjs\noutput c", "utf8");
+    const summary = summarizeShellOutputs(dir);
+    assert.equal(summary[0].key, "node gate.mjs");
+    assert.equal(summary[0].count, 2);
+    assert.equal(summary.at(-1).key, "node other.mjs");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 const fixture = {

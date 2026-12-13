@@ -169,6 +169,25 @@ test("parseArgs accepts attach, eval files and JSON eval", () => {
   assert.doesNotThrow(() => parseArgs(["--attach", "9334", "--eval-json", "document.title"]));
 });
 
+test("parseArgs accepts a JSON expression file without a selector", () => {
+  const options = parseArgs(["--attach", "9334", "--eval-json-file", "probe.js"]);
+  assert.equal(options.jsonFile, "probe.js");
+  assert.equal(options.jsonExpression, "");
+  assert.doesNotThrow(() => parseArgs(["--attach", "9334", "--eval-json-file", "probe.js"]));
+});
+
+test("parseArgs treats --wait-for as the app-mount wait selector", () => {
+  const options = parseArgs([
+    "--url",
+    "http://x",
+    "--wait-for",
+    "#app .adl-shell",
+    "--eval-json",
+    "document.title",
+  ]);
+  assert.equal(options.evalWhen, "#app .adl-shell");
+});
+
 test("parseArgs rejects invalid attach and missing selector without JSON eval", () => {
   assert.throws(
     () => parseArgs(["--attach", "0", "--selector", ".a"]),

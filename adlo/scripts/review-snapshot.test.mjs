@@ -16,6 +16,7 @@ import {
   parseArgs,
   parseScopesInput,
   parseTestsAckLine,
+  readManifestScopeFiles,
   safeSnapshotName,
   suggestScopeGlobs,
   validateClaimAck,
@@ -23,6 +24,26 @@ import {
   writeClaimAckTemplate,
   writeTestsAckTemplate,
 } from "./review-snapshot.mjs";
+
+test("readManifestScopeFiles extracts per-scope file lists", () => {
+  const manifest = [
+    "## Scope ownership",
+    "",
+    "### alpha (2)",
+    "- adlo/a.ts",
+    "- adlo/b.ts",
+    "",
+    "### 未归属 (1)",
+    "- adlo/x.ts",
+    "",
+    "## 文件分组",
+    "",
+    "### other",
+  ].join("\n");
+  const scopes = readManifestScopeFiles(manifest);
+  assert.deepEqual([...scopes.keys()], ["alpha"]);
+  assert.deepEqual(scopes.get("alpha"), ["adlo/a.ts", "adlo/b.ts"]);
+});
 
 test("rejects numeric and temp-looking untracked files", () => {
   assert.deepEqual(

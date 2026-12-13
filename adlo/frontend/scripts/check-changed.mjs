@@ -303,6 +303,9 @@ run('dead code (changed files only)', 'node scripts/check-dead-code.mjs');
 // （2026-12-12 R1 实测）。否定断言（`toBeNull` / `toHaveLength(0)`）与动态类前缀
 // 由脚本内部识别，不需要逐行豁免。
 run('test selectors', 'node ../scripts/check-test-selectors.mjs');
+// 源码字符串断言必须命中调用/消费位置；只命中 import/interface 时删除实现用例仍绿
+// （2026-12-13 R1 实测 3 处，白耗两轮复审）。
+run('source assertions', 'node ../scripts/check-source-assertions.mjs');
 run(
   'unsafe safety (changed rust)',
   `node ../scripts/check-unsafe-safety.mjs --base ${quote(base)}`,

@@ -1,8 +1,38 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+
+/**
+ * Shell 输出目录（OpenCode `<data>/shell/<project>/`）里每份 `.out` 的第一行是命令。
+ * 归组时截到首个 ` --` 之前，避免每个 `--base` 值各成一类。
+ */
+export function commandKey(outputText) {
+  const first = (String(outputText).split(/\r?\n/, 1)[0] ?? "").trim();
+  if (!first) return "(no command)";
+  const stripped = first.replace(/^\$\s+/, "");
+  const head = stripped.split(/\s+--| > | 2>&1/)[0]?.trim() ?? stripped;
+  return head.length > 120 ? `${head.slice(0, 117)}...` : head;
+}
+
+/** 统计 shell 输出的命令频次与体积，供 retro 判断重复的昂贵命令。 */
+export function summarizeShellOutputs(dir) {
+  if (!existsSync(dir)) {
+    throw new Error(`--shell-dir not found: ${dir}`);
+  }
+  const commands = new Map();
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".out")) continue;
+    const text = readFileSync(resolve(dir, name), "utf8");
+    const key = commandKey(text);
+    const prev = commands.get(key) ?? { key, count: 0, bytes: 0 };
+    prev.count += 1;
+    prev.bytes += Buffer.byteLength(text);
+    commands.set(key, prev);
+  }
+  return [...commands.values()].sort((a, b) => b.bytes - a.bytes);
+}
 
 export function parseSessionExport(input) {
   if (input && typeof input === "object") return input;
@@ -117,13 +147,21 @@ function main() {
   const argv = process.argv.slice(2);
   const file = argv[0];
   if (!file || file === "--help" || file === "-h") {
-    console.log("Usage: node scripts/retro-summary.mjs <export-file> [--since <epoch-ms>]");
+    console.log(
+      "Usage: node scripts/retro-summary.mjs <export-file> [--since <epoch-ms>] [--shell-dir <dir>]",
+    );
     return;
   }
   const sinceIndex = argv.indexOf("--since");
   const since = sinceIndex >= 0 ? Number(argv[sinceIndex + 1]) : undefined;
+  const shellIndex = argv.indexOf("--shell-dir");
+  const shellDir = shellIndex >= 0 ? argv[shellIndex + 1] : undefined;
   const data = parseSessionExport(readFileSync(resolve(file), "utf8"));
-  console.log(JSON.stringify(summarizeSession(data, { since }), null, 2));
+  const summary = summarizeSession(data, { since });
+  if (shellDir) {
+    summary.shellCommands = summarizeShellOutputs(resolve(shellDir)).slice(0, 20);
+  }
+  console.log(JSON.stringify(summary, null, 2));
 }
 
 const isMain =
