@@ -47,8 +47,8 @@ function capture(args, cwd) {
 }
 
 /** 远程分支当前指向；网络失败时返回 error 而不是抛异常，调用方按警告继续推。 */
-function remoteTip(repoRoot, remote, branch) {
-  const result = git(["ls-remote", "--heads", remote, `refs/heads/${branch}`], { cwd: repoRoot });
+function remoteTip(run, repoRoot, remote, branch) {
+  const result = run(["ls-remote", "--heads", remote, `refs/heads/${branch}`], { cwd: repoRoot });
   if (result.status !== 0) {
     return { sha: null, error: (result.stderr ?? "").trim() || `exit ${result.status}` };
   }
@@ -58,23 +58,29 @@ function remoteTip(repoRoot, remote, branch) {
   return { sha: line ? line.split(/\s+/)[0] : null, error: null };
 }
 
-function isAncestor(repoRoot, ancestor, descendant) {
-  return git(["merge-base", "--is-ancestor", ancestor, descendant], { cwd: repoRoot }).status === 0;
-}
-
-/** 推之前逐远程核对：落后/分叉立刻停，不跑门禁；两端都已最新则直接返回。 */
-function checkRemotes(repoRoot, targets, shas) {
+/**
+ * 逐远程、逐分支判位置。
+ *
+ * 参数语义容易搞反，因此这里只用一种说法：`remoteIsAncestor` = 远程提交是本地祖先
+ * （本地领先，可直接推），`localIsAncestor` = 本地提交是远程祖先（本地落后，要先 merge）。
+ * 2026-12-13 首次实现把两个实参顺序写反，落后分支被报成领先；`inspectRemotes` 的
+ * 注入式用例就是为这一层接线兜底的。
+ */
+export function inspectRemotes({ repoRoot, targets, shas, run = git }) {
   const checks = [];
   let incomplete = false;
   for (const remote of REMOTES) {
     for (const branch of targets) {
       const localSha = shas.get(branch);
-      const tip = remoteTip(repoRoot, remote, branch);
+      const tip = remoteTip(run, repoRoot, remote, branch);
       if (tip.error) {
         console.warn(`[push:both] could not inspect ${remote}/${branch}: ${tip.error}`);
         incomplete = true;
         continue;
       }
+      const ancestor = (ancestorSha, descendantSha) =>
+        run(["merge-base", "--is-ancestor", ancestorSha, descendantSha], { cwd: repoRoot })
+          .status === 0;
       checks.push({
         remote,
         branch,
@@ -83,15 +89,29 @@ function checkRemotes(repoRoot, targets, shas) {
         state: classifyRemoteState({
           localSha,
           remoteSha: tip.sha,
-          remoteIsAncestor: Boolean(tip.sha) && isAncestor(repoRoot, localSha, tip.sha),
-          localIsAncestor: Boolean(tip.sha) && isAncestor(repoRoot, tip.sha, localSha),
+          remoteIsAncestor: Boolean(tip.sha) && ancestor(tip.sha, localSha),
+          localIsAncestor: Boolean(tip.sha) && ancestor(localSha, tip.sha),
         }),
       });
     }
   }
+  return { checks, incomplete };
+}
 
+/** 把逐项结果归成三类结论；纯函数，便于对「落后 / 分叉 / 已最新」三个分支做用例。 */
+export function summarizeRemoteChecks(checks) {
+  return {
+    behind: checks.filter((check) => check.state === "behind"),
+    diverged: checks.filter((check) => check.state === "diverged"),
+    allSame: checks.length > 0 && checks.every((check) => check.state === "same"),
+  };
+}
+
+/** 打印结论并决定是否继续；返回 false 表示没有可推内容（门禁也没跑）。 */
+function checkRemotesMain(repoRoot, targets, shas) {
+  const { checks, incomplete } = inspectRemotes({ repoRoot, targets, shas });
+  const { behind, diverged, allSame } = summarizeRemoteChecks(checks);
   const short = (sha) => (sha ?? "(missing)").slice(0, 9);
-  const behind = checks.filter((check) => check.state === "behind");
   if (behind.length > 0) {
     for (const check of behind) {
       console.error(
@@ -105,7 +125,6 @@ function checkRemotes(repoRoot, targets, shas) {
     );
     process.exit(1);
   }
-  const diverged = checks.filter((check) => check.state === "diverged");
   if (diverged.length > 0) {
     for (const check of diverged) {
       console.error(
@@ -116,7 +135,7 @@ function checkRemotes(repoRoot, targets, shas) {
     console.error("[push:both] 分叉需先 merge / rebase 再推；本脚本不做 force push。门禁未跑。");
     process.exit(1);
   }
-  if (!incomplete && checks.length > 0 && checks.every((check) => check.state === "same")) {
+  if (!incomplete && allSame) {
     console.log("[push:both] 两端都已在目标提交上，无需推送（门禁未跑）");
     return false;
   }
@@ -192,7 +211,7 @@ function main() {
     console.warn(`[push:both] WARNING: pushing diverged branches (${misaligned})`);
   }
 
-  if (!checkRemotes(repoRoot, targets, shas)) return;
+  if (!checkRemotesMain(repoRoot, targets, shas)) return;
 
   REMOTES.forEach((remote, index) => {
     const args = ["push"];

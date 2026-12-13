@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assertAligned, classifyRemoteState, parseTargets } from "./push-both.mjs";
+import {
+  assertAligned,
+  classifyRemoteState,
+  inspectRemotes,
+  parseTargets,
+  summarizeRemoteChecks,
+} from "./push-both.mjs";
 
 test("parseTargets ignores the pnpm argument separator and the divergence flag", () => {
   assert.deepEqual(parseTargets(["--", "main", "slot-1", "slot-2"]), ["main", "slot-1", "slot-2"]);
@@ -88,4 +94,46 @@ test("classifyRemoteState distinguishes behind, ahead, same, missing and diverge
     }),
     "diverged",
   );
+});
+
+/**
+ * 接线级用例：`inspectRemotes` 把 `merge-base --is-ancestor` 的实参顺序传反时，
+ * 「本地领先」会被判成「落后」，push 会在有提交要推时直接拒绝（2026-12-13 首次实现
+ * 即如此，纯函数用例覆盖不到这一层）。这里用假的 git runner 固定两种接线。
+ */
+test("inspectRemotes reads ancestry in the right direction", () => {
+  const local = "a".repeat(40);
+  const remote = "b".repeat(40);
+  const fakeGit = (ancestorPairs) => (args) => {
+    if (args[0] === "ls-remote") return { status: 0, stdout: `${remote}\trefs/heads/main\n` };
+    if (args[0] === "merge-base") {
+      // merge-base --is-ancestor <ancestor> <descendant>：祖先关系成立才返回 0。
+      const [, , ancestor, descendant] = args;
+      return { status: ancestorPairs.has(`${ancestor}->${descendant}`) ? 0 : 1, stdout: "" };
+    }
+    return { status: 1, stdout: "" };
+  };
+  const inspect = (ancestorPairs) =>
+    inspectRemotes({
+      repoRoot: ".",
+      targets: ["main"],
+      shas: new Map([["main", local]]),
+      run: fakeGit(ancestorPairs),
+    });
+
+  // 本地领先一个提交：远程是本地祖先 → 可以推。
+  const ahead = inspect(new Set([`${remote}->${local}`]));
+  assert.deepEqual(
+    ahead.checks.map((check) => check.state),
+    ["ahead", "ahead"],
+  );
+  assert.equal(summarizeRemoteChecks(ahead.checks).behind.length, 0);
+
+  // 本地落后一个提交：本地是远程祖先 → 必须先生成 merge 提示。
+  const behind = inspect(new Set([`${local}->${remote}`]));
+  assert.deepEqual(
+    behind.checks.map((check) => check.state),
+    ["behind", "behind"],
+  );
+  assert.equal(summarizeRemoteChecks(behind.checks).behind.length, 2);
 });
