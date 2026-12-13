@@ -8,7 +8,10 @@
  *
  * 用法：
  *   node scripts/serve-adl-server.mjs [--no-build] [--data-dir <dir>] [--port <0|n>] [--keep]
+ *   node scripts/serve-adl-server.mjs --stop --data-dir <dir>
  * 默认：先 `cargo build -p adl-server`，再在临时目录启动，打印 URL 与 proxyEffective。
+ * 启动时把子进程 PID 写入 `<data-dir>/adl-server.pid`；`--stop` 只按该 pidfile 终止，
+ * 不按进程名/端口匹配（同名进程可能是用户正在使用的应用后端）。
  */
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -27,7 +30,7 @@ const serverExe = path.join(
 );
 
 export function parseArgs(argv) {
-  const options = { noBuild: false, dataDir: null, port: 0, keep: false, help: false };
+  const options = { noBuild: false, dataDir: null, port: 0, keep: false, help: false, stop: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") {
@@ -36,6 +39,8 @@ export function parseArgs(argv) {
       options.noBuild = true;
     } else if (arg === "--keep") {
       options.keep = true;
+    } else if (arg === "--stop") {
+      options.stop = true;
     } else if (arg === "--data-dir") {
       const value = argv[i + 1];
       if (value === undefined) {
@@ -75,6 +80,54 @@ async function printProxyHealth(url) {
   }
 }
 
+/** `<data-dir>/adl-server.pid`：本脚本启动的子进程身份，`--stop` 的依据。 */
+export function pidfilePath(dataDir) {
+  return path.join(dataDir, "adl-server.pid");
+}
+
+/**
+ * 按 pidfile 停止本脚本启动的 adl-server。
+ *
+ * 只认 pidfile 里的 PID；不扫描同名进程，也不按 `--port` 猜——同机的 `adl-server`
+ * 可能是用户正在使用的应用后端（2026-12-13 实测按进程名过滤误杀了用户实例）。
+ */
+export function stopServer(dataDir) {
+  const file = pidfilePath(dataDir);
+  if (!fs.existsSync(file)) {
+    console.error(`[adl-serve] no pidfile at ${file}; nothing to stop`);
+    return 1;
+  }
+  const pid = Number.parseInt(fs.readFileSync(file, "utf8").trim(), 10);
+  if (!Number.isInteger(pid) || pid <= 0) {
+    console.error(`[adl-serve] invalid pidfile: ${file}`);
+    return 1;
+  }
+  try {
+    process.kill(pid, 0);
+  } catch {
+    console.log(`[adl-serve] pid ${pid} already gone; removing ${file}`);
+    fs.rmSync(file, { force: true });
+    return 0;
+  }
+  if (process.platform === "win32") {
+    const result = spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "inherit" });
+    if (result.status !== 0) {
+      console.error(`[adl-serve] failed to stop pid ${pid}`);
+      return result.status ?? 1;
+    }
+  } else {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch (error) {
+      console.error(`[adl-serve] failed to stop pid ${pid}: ${error.message}`);
+      return 1;
+    }
+  }
+  fs.rmSync(file, { force: true });
+  console.log(`[adl-serve] stopped pid ${pid} (data=${dataDir})`);
+  return 0;
+}
+
 function main() {
   let options;
   try {
@@ -85,9 +138,17 @@ function main() {
   }
   if (options.help) {
     console.log(
-      "usage: node scripts/serve-adl-server.mjs [--no-build] [--data-dir <dir>] [--port <n>] [--keep]",
+      "usage: node scripts/serve-adl-server.mjs [--no-build] [--data-dir <dir>] [--port <n>] [--keep]\n" +
+        "       node scripts/serve-adl-server.mjs --stop --data-dir <dir>",
     );
     return;
+  }
+  if (options.stop) {
+    if (!options.dataDir) {
+      console.error("[adl-serve] --stop requires --data-dir <dir>");
+      process.exit(1);
+    }
+    process.exit(stopServer(path.resolve(options.dataDir)));
   }
 
   if (!options.noBuild) {
@@ -111,6 +172,8 @@ function main() {
     env: { ...process.env, ADL_STORAGE_LOCATOR_PATH: path.join(dataDir, "storage-locator.json") },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  fs.writeFileSync(pidfilePath(dataDir), String(child.pid));
+  console.log(`[adl-serve] pid=${child.pid} pidfile=${pidfilePath(dataDir)}`);
 
   let closed = false;
   const cleanup = () => {
@@ -118,6 +181,11 @@ function main() {
       return;
     }
     closed = true;
+    try {
+      fs.rmSync(pidfilePath(dataDir), { force: true });
+    } catch {
+      // pidfile 删除失败不阻塞收尾。
+    }
     try {
       child.kill();
     } catch {

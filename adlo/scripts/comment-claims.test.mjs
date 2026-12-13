@@ -39,6 +39,15 @@ test("catches the claim shapes that slipped through in the 2026-12-07 session", 
   assert.equal(claimKind("// 该标记恒为 false"), "absolute");
 });
 
+test("catches the wording that cost the 2026-12-13 review rounds", () => {
+  // 那一轮 7 个 R1 rev 里约一半只改注释措辞；以下每条都是实际被复审抓出的假断言。
+  assert.equal(claimKind("// 落地统一带解析回调"), "absolute");
+  assert.equal(claimKind("// 常规批次不得越过该值"), "absolute");
+  assert.equal(claimKind("// 各行不会越界"), "absolute");
+  assert.equal(claimKind("// 与该常量同量级"), "absolute");
+  assert.equal(claimKind("// sentinel 必须在 terminated 之前到达"), "absolute");
+});
+
 test("keeps provable-by-shape wording out of the net", () => {
   // `同构` 是架构对称描述，不是可证伪取值；`最多等待 N ms` 是超时预算，不是行数上限。
   assert.equal(claimKind("// 与 DSH 块同构"), null);

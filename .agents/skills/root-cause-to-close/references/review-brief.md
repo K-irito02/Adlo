@@ -16,6 +16,9 @@ pnpm --dir adlo run check:comment-claims
 # 脚本默认 `--base merge-base`；若手工跑 check:changed 且改动已提交，也必须用 `--base merge-base`，
 # 否则 base=HEAD 且工作区无改动时门禁会直接失败（防止假绿）。
 pnpm --dir frontend run check:review
+# 派发审查前再跑一次「只跑受影响测试」（几十秒到数分钟）：生产签名/参数变化导致的
+# 用例失效在复审之前暴露，不要拖到完整门禁（2026-12-13 实测：晚一轮才发现，多耗两轮复审）。
+pnpm --dir frontend run check:changed -- --tests-only --base merge-base
 # 多事项会话的后续 rev：只覆盖上一轮快照以来的改动；纯 TS 轮次不会再跑 Rust clippy。
 pnpm --dir frontend run check:review:since -- --base <last-rev-sha>
 # 仅当本轮所有 scope 零问题（P4 收尾候选）：完整门禁（含 vitest）
