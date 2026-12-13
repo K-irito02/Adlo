@@ -34,6 +34,7 @@ import { FoldTooltipOverlay } from './FoldTooltipOverlay';
 import { scrollLeftSyncExtension } from './cmScrollSync';
 import { useFoldMarkerAutoHide } from './useFoldMarkerAutoHide';
 import { useTCopy } from '@app/i18n/useTCopy';
+import { formatT } from '@app/i18n/formatT';
 import { cn } from '@/lib/utils';
 import type { CollapsedLineRange } from '@features/diff-viewer';
 
@@ -107,6 +108,15 @@ export function CodeEditor({
     };
   }, [language]);
 
+  // 文件面板折叠箭头与 `…` 占位符与变更面板一致改用浏览器原生 title；文案仍走 i18n。
+  const foldTitles = useMemo(
+    () => ({
+      fold: (line: number) => formatT(t, 'changesCollapseToLine', { line }),
+      unfold: (line: number) => formatT(t, 'changesExpandToLine', { line }),
+    }),
+    [t],
+  );
+
   // 无语法加载器的语言不产生 fold 标记，跳过 useFoldMarkerAutoHide 的
   // 100ms×12 forceParsing + gutter 重配轮询（复审 H1；变更面板重型 plain 走此路）。
   const foldMarkerState = useFoldMarkerAutoHide(
@@ -114,6 +124,7 @@ export function CodeEditor({
     fileKey ?? value,
     editorView,
     !languageSupportsFolding(language),
+    foldTitles,
   );
 
   const cmPhrases = useMemo(
@@ -140,7 +151,7 @@ export function CodeEditor({
       closeBrackets(),
       keymap.of(closeBracketsKeymap),
       codeFolding(),
-      foldGutterCompartment.of(gutterEnabled ? createFoldGutterExtension() : []),
+      foldGutterCompartment.of(gutterEnabled ? createFoldGutterExtension(foldTitles) : []),
       lineMarkerCompartment.of([]),
       collapsedLinesCompartment.of([]),
       wordWrapCompartment.of(wordWrap ? EditorView.lineWrapping : []),
@@ -151,7 +162,7 @@ export function CodeEditor({
       getPhrasesExtension(cmPhrases),
     ];
     return exts;
-  }, [langExtensions, readOnly, lineNumbersEnabled, wordWrap, cmPhrases]);
+  }, [langExtensions, readOnly, lineNumbersEnabled, wordWrap, cmPhrases, foldTitles]);
 
   const allExtensions = useMemo<Extension[]>(() => {
     const exts: Extension[] = [...baseExtensions, ...extraExtensions];
@@ -188,11 +199,13 @@ export function CodeEditor({
     view.dispatch({
       effects: [
         lineNumbersCompartment.reconfigure(lineNumbersEnabled ? lineNumbers() : []),
-        foldGutterCompartment.reconfigure(lineNumbersEnabled ? createFoldGutterExtension() : []),
+        foldGutterCompartment.reconfigure(
+          lineNumbersEnabled ? createFoldGutterExtension(foldTitles) : [],
+        ),
         wordWrapCompartment.reconfigure(wordWrap ? EditorView.lineWrapping : []),
       ],
     });
-  }, [lineNumbersEnabled, wordWrap]);
+  }, [lineNumbersEnabled, wordWrap, foldTitles]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -259,7 +272,7 @@ export function CodeEditor({
         className="adl-cm-editor"
         basicSetup={false}
       />
-      <FoldTooltipOverlay view={editorView} />
+      <FoldTooltipOverlay view={editorView} nativeTitles />
     </div>
   );
 }

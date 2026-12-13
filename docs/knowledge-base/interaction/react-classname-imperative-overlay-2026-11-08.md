@@ -8,7 +8,7 @@
 
 `useRightPanelLayout` 的 `syncOverlayClasses()` 用命令式 `classList.toggle` 给 `<aside class="adl-rightpanel">` 加 `adl-rightpanel--overlay-active` / `--overlay-expanded`。
 
-工具栏折叠让 `RightPanel` 因新状态 `rightPanelToolbarCollapsed` 重渲染；React 用 `rightPanelRootClassName()` 生成的新 `className` **整体覆盖**了命令式加的类。`syncOverlayClasses` 的 effect 依赖是 `rightPanelMode` / `collapsed`，两者都没变，不会重跑补回；CSS 失去 `--overlay-expanded` 后宽度退回普通值。
+工具栏折叠让 `RightPanel` 因工具栏折叠状态（当时为 `rightPanelToolbarCollapsed`，现为按面板独立的 `toolbarCollapsedByTool`）重渲染；React 用 `rightPanelRootClassName()` 生成的新 `className` **整体覆盖**了命令式加的类。`syncOverlayClasses` 的 effect 依赖是 `rightPanelMode` / `collapsed`，两者都没变，不会重跑补回；CSS 失去 `--overlay-expanded` 后宽度退回普通值。
 
 ## 规则
 

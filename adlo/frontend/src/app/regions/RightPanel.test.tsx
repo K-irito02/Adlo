@@ -25,10 +25,11 @@ describe('RightPanel no longer hosts the legacy models tool', () => {
 });
 
 describe('RightPanel first-row toolbar collapse', () => {
-  it('wires the global toolbar state into the panel root class helper', () => {
-    expect(rightPanelSource).toContain('rightPanelToolbarCollapsed');
+  it('wires the per-panel toolbar state into the panel root class helper', () => {
+    expect(rightPanelSource).toContain('toolbarCollapsedByTool');
+    expect(rightPanelSource).toContain('activeRightTool');
     expect(rightPanelSource).toContain(
-      'rightPanelRootClassName(collapsed, rightPanelToolbarCollapsed, rightPanelMode)',
+      'rightPanelRootClassName(collapsed, toolbarCollapsed, rightPanelMode)',
     );
   });
 });

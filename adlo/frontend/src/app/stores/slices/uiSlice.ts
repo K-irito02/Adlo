@@ -8,6 +8,7 @@ import { persist } from '../persisted/persist';
 import type { UISlice } from './uiSliceTypes';
 import {
   defaultNavigatorCollapsed,
+  defaultToolbarCollapsed,
   SETTINGS_SEARCH_HISTORY_MAX,
   SETTINGS_SEARCH_HISTORY_MAX_LENGTH,
 } from './uiSliceTypes';
@@ -96,7 +97,7 @@ export const createUISlice = (
     opencodeBlocksAtDefault: null,
     siblingWebviewNonce: 0,
     navigatorCollapsedByTool: defaultNavigatorCollapsed(),
-    rightPanelToolbarCollapsed: false,
+    toolbarCollapsedByTool: defaultToolbarCollapsed(),
     changesStatusFilter: new Set(),
     changesOutlineExpanded: {},
     changesLineNumbers: true,
@@ -346,9 +347,13 @@ export const createUISlice = (
         };
         return persistField('adl:ui.navigatorCollapsed', next);
       }),
-    toggleRightPanelToolbar: () =>
-      set((state) =>
-        persistField('adl:ui.rightPanelToolbarCollapsed', !state.rightPanelToolbarCollapsed),
-      ),
+    toggleRightPanelToolbar: (tool) =>
+      set((state) => {
+        const next = {
+          ...state.toolbarCollapsedByTool,
+          [tool]: !(state.toolbarCollapsedByTool[tool] ?? false),
+        };
+        return persistField('adl:ui.toolbarCollapsed', next);
+      }),
   };
 };

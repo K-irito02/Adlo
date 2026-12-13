@@ -82,4 +82,11 @@ describe('uiSlice persistence', () => {
     resetHydrationForTest();
     expect(hydrateAll().patch.navigatorCollapsedByTool).toEqual({ files: true, changes: false });
   });
+
+  it('restores toolbarCollapsedByTool', () => {
+    persistField('adl:ui.toolbarCollapsed', { files: true, changes: false } as never);
+    flushCrossSliceWrites();
+    resetHydrationForTest();
+    expect(hydrateAll().patch.toolbarCollapsedByTool).toEqual({ files: true, changes: false });
+  });
 });

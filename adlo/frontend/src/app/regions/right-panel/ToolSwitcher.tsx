@@ -83,7 +83,7 @@ export const ToolSwitcher = React.memo(function ToolSwitcher({
   const { t } = useTCopy();
   const [hoveredTool, setHoveredTool] = React.useState<ToolId | null>(null);
   const keybinds = useAppStore((s) => s.appInfo?.config?.keybinds) ?? EMPTY_KEYBINDS;
-  const toolbarCollapsed = useAppStore((s) => s.rightPanelToolbarCollapsed);
+  const toolbarCollapsed = useAppStore((s) => s.toolbarCollapsedByTool[activeTool]);
   const toggleRightPanelToolbar = useAppStore((s) => s.toggleRightPanelToolbar);
   const toolbarToggleLabel = toolbarCollapsed
     ? t.rightPanelToolbarExpand
@@ -181,7 +181,7 @@ export const ToolSwitcher = React.memo(function ToolSwitcher({
             type="button"
             className="adl-iconstrip__button"
             aria-label={toolbarToggleLabel}
-            onClick={toggleRightPanelToolbar}
+            onClick={() => toggleRightPanelToolbar(activeTool)}
           >
             <span className="adl-toolswitcher__icon">
               {toolbarCollapsed ? (

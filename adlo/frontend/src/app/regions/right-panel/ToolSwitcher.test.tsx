@@ -5,6 +5,7 @@ import { TCopyProvider } from '../../i18n/TCopyContext';
 import type { CopyDict } from '../../i18n';
 import type { ToolId } from '../../stores/types';
 import { useAppStore } from '../../stores/slicedStore';
+import { defaultToolbarCollapsed } from '../../stores/slices/uiSliceTypes';
 import { ToolSwitcher } from './ToolSwitcher';
 
 const mockT = new Proxy({} as Record<string, string>, {
@@ -30,14 +31,14 @@ const badges: Record<ToolId, number> = {
 
 afterEach(() => {
   cleanup();
-  useAppStore.setState({ rightPanelToolbarCollapsed: false });
+  useAppStore.setState({ toolbarCollapsedByTool: defaultToolbarCollapsed() });
 });
 
-function renderSwitcher() {
+function renderSwitcher(activeTool: ToolId = 'files') {
   return render(
     <TestProvider>
       <ToolSwitcher
-        activeTool="files"
+        activeTool={activeTool}
         badges={badges}
         idBase="test"
         onSelect={vi.fn()}
@@ -93,14 +94,26 @@ describe('ToolSwitcher', () => {
     expect(separator?.nextElementSibling).toBe(expandTrigger);
   });
 
-  it('toggles the global toolbar collapsed state', () => {
+  it('toggles the toolbar state for the active tool only', () => {
     renderSwitcher();
     fireEvent.click(screen.getByRole('button', { name: 'rightPanelToolbarCollapse' }));
-    expect(useAppStore.getState().rightPanelToolbarCollapsed).toBe(true);
+    const collapsed = useAppStore.getState().toolbarCollapsedByTool;
+    expect(collapsed.files).toBe(true);
+    expect(collapsed.changes).toBe(false);
   });
 
-  it('shows the expand label when the toolbar is collapsed', () => {
-    useAppStore.setState({ rightPanelToolbarCollapsed: true });
+  it('toggles a different tool without touching the files panel', () => {
+    renderSwitcher('changes');
+    fireEvent.click(screen.getByRole('button', { name: 'rightPanelToolbarCollapse' }));
+    const collapsed = useAppStore.getState().toolbarCollapsedByTool;
+    expect(collapsed.changes).toBe(true);
+    expect(collapsed.files).toBe(false);
+  });
+
+  it('shows the expand label when the active tool toolbar is collapsed', () => {
+    useAppStore.setState({
+      toolbarCollapsedByTool: { ...defaultToolbarCollapsed(), files: true },
+    });
     renderSwitcher();
     const toggle = screen.getByRole('button', { name: 'rightPanelToolbarExpand' });
     expect(toggle).not.toHaveAttribute('aria-pressed');

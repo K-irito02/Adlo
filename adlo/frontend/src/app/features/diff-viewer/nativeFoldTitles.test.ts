@@ -1,6 +1,7 @@
 // @vitest-environment node
-// 变更面板折叠控件的原生 title 守卫：折叠箭头（gutter marker）与折叠占位符（`…`）
-// 在变更面板必须走浏览器原生 title，而不是项目自定义 tooltip；代码编辑器保持原样。
+// 折叠控件的原生 title 守卫：折叠箭头（gutter marker）与折叠占位符（`…`）
+// 走浏览器原生 title，而不是项目自定义 tooltip；文件面板的对应接线见
+// nativeFoldTitles.codeEditor.test.ts。
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 

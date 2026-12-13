@@ -18,8 +18,8 @@ import { FoldContextMenu } from './FoldContextMenu';
 interface FoldTooltipOverlayProps {
   view: EditorView | null;
   /**
-   * 变更面板：折叠箭头与 `…` 占位符使用浏览器原生 `title`，不渲染自定义 tooltip。
-   * 代码编辑器保持原有自定义 tooltip。
+   * 原生 title 模式：折叠箭头与 `…` 占位符交给浏览器，不渲染自定义 tooltip。
+   * 文件面板 CodeEditor 与变更面板的 diff viewer 都走该模式。
    */
   nativeTitles?: boolean;
 }

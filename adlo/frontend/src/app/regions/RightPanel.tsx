@@ -170,7 +170,7 @@ const RightPanel = React.memo(function RightPanel(panelProps: RightPanelProps) {
   } = useRightPanelLayout(collapsed);
 
   const leftCollapsed = useAppStore((s) => s.leftCollapsed);
-  const rightPanelToolbarCollapsed = useAppStore((s) => s.rightPanelToolbarCollapsed);
+  const toolbarCollapsed = useAppStore((s) => s.toolbarCollapsedByTool[activeRightTool]);
   useDividerStrip({
     panelRef,
     collapsed,
@@ -228,7 +228,7 @@ const RightPanel = React.memo(function RightPanel(panelProps: RightPanelProps) {
   return (
     <aside
       ref={panelRef}
-      className={rightPanelRootClassName(collapsed, rightPanelToolbarCollapsed, rightPanelMode)}
+      className={rightPanelRootClassName(collapsed, toolbarCollapsed, rightPanelMode)}
       aria-label={t.toolPanel}
       aria-hidden={collapsed}
     >

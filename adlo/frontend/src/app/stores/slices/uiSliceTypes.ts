@@ -131,6 +131,18 @@ export function defaultNavigatorCollapsed(): Record<ToolId, boolean> {
   };
 }
 
+/** 各右侧面板第一行工具栏折叠态的默认（全部展开）。同时作为注册表 `adl:ui.toolbarCollapsed` 的 fallback。 */
+export function defaultToolbarCollapsed(): Record<ToolId, boolean> {
+  return {
+    files: false,
+    changes: false,
+    browser: false,
+    terminal: false,
+    plugins: false,
+    settings: false,
+  };
+}
+
 export interface UISlice {
   activeRightTool: ToolId;
   leftCollapsed: boolean;
@@ -252,11 +264,11 @@ export interface UISlice {
   siblingWebviewNonce: number;
   navigatorCollapsedByTool: Record<ToolId, boolean>;
   /**
-   * 右侧面板第一行工具栏是否整体折叠（文件/变更/浏览器/终端为 `.adl-tool-context`，
-   * 设置为面板头部）。全局统一一份，不按面板分别持久化，
-   * 读盘/落盘键为 `adl:ui.rightPanelToolbarCollapsed`。
+   * 右侧面板第一行工具栏折叠态（文件/变更/浏览器/终端为 `.adl-tool-context`，
+   * 设置为面板头部）。与导航器一致按面板独立持久化，读盘/落盘键为
+   * `adl:ui.toolbarCollapsed`。
    */
-  rightPanelToolbarCollapsed: boolean;
+  toolbarCollapsedByTool: Record<ToolId, boolean>;
   /** 变更状态过滤器（`adl:changes.statusFilter`，Task 23；空集 = 不过滤） */
   changesStatusFilter: Set<ChangeFileState>;
   /** 变更大纲展开项（按工作区隔离，`adl:changes.outlineExpanded`，Task 23） */
@@ -372,8 +384,8 @@ export interface UISlice {
   bumpSiblingWebviewNonce: () => void;
   setNavigatorCollapsed: (tool: ToolId, collapsed: boolean) => void;
   toggleNavigator: (tool: ToolId) => void;
-  /** 切换右侧面板第一行工具栏折叠态（全局统一，落盘 `adl:ui.rightPanelToolbarCollapsed`）。 */
-  toggleRightPanelToolbar: () => void;
+  /** 切换指定面板的第一行工具栏折叠态（落盘 `adl:ui.toolbarCollapsed`）。 */
+  toggleRightPanelToolbar: (tool: ToolId) => void;
   setChangesStatusFilter: (filter: Set<ChangeFileState>) => void;
   toggleChangesStatusFilter: (filter: ChangeFileState) => void;
   setChangesOutlineExpanded: (workspaceId: string, ids: string[]) => void;

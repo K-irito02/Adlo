@@ -50,10 +50,13 @@ describe('hydrateAll', () => {
     expect(patch.workspaceTreeExpandedInFileNav).toEqual({});
   });
 
-  it('reads the global right-panel toolbar collapsed flag', () => {
-    localStorage.setItem('adl:ui.rightPanelToolbarCollapsed', 'true');
+  it('reads the per-panel toolbar collapsed record', () => {
+    localStorage.setItem(
+      'adl:ui.toolbarCollapsed',
+      JSON.stringify({ files: true, changes: false }),
+    );
     const { patch } = hydrateAll();
-    expect(patch.rightPanelToolbarCollapsed).toBe(true);
+    expect(patch.toolbarCollapsedByTool).toEqual({ files: true, changes: false });
   });
 
   it('only performs the actual read once (idempotent)', () => {
