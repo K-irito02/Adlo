@@ -1,3 +1,4 @@
+pub mod coalesce;
 mod conpty_library;
 pub mod managed_bins;
 pub mod rust_pty_impl;

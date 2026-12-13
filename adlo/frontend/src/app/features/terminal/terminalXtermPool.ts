@@ -55,6 +55,14 @@ export interface PooledXterm {
 export class TerminalXtermPool {
   private pool = new Map<string, PooledXterm>();
   private writeBuffers = new Map<string, string[]>();
+  /**
+   * 每会话待写字节数（与 `writeBuffers` 同步维护）。
+   *
+   * 此前每次入队都对全部待写 chunk 做一次 `reduce` 求和：一帧内 k 个 chunk 的
+   * 总代价是 O(k²)，高吞吐会话（构建输出 / TUI 重绘）在输出洪峰里白烧主线程。
+   * 改为入队 O(1)、落地时 O(1) 复位。
+   */
+  private writeBufferBytes = new Map<string, number>();
   private writeFlushScheduled = new Set<string>();
   /** 待提交的网格尺寸（同一会话只保留最后一帧目标）。 */
   private pendingGrid = new Map<string, { cols: number; rows: number }>();
@@ -160,9 +168,11 @@ export class TerminalXtermPool {
     this.writeFlushScheduled.delete(sessionId);
     const pending = this.writeBuffers.get(sessionId);
     if (!pending || pending.length === 0) {
+      this.writeBufferBytes.delete(sessionId);
       return 0;
     }
     this.writeBuffers.delete(sessionId);
+    this.writeBufferBytes.delete(sessionId);
     const entry = this.get(sessionId);
     if (!entry) {
       return 0;
@@ -182,8 +192,7 @@ export class TerminalXtermPool {
   }
 
   private enqueueWrite(sessionId: string, data: string): void {
-    const chunks = this.writeBuffers.get(sessionId) ?? [];
-    const bufferedBytes = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    const bufferedBytes = this.writeBufferBytes.get(sessionId) ?? 0;
     if (
       bufferedBytes > 0 &&
       bufferedBytes + data.length > TerminalXtermPool.MAX_PENDING_WRITE_BYTES
@@ -200,6 +209,7 @@ export class TerminalXtermPool {
     const nextChunks = this.writeBuffers.get(sessionId) ?? [];
     nextChunks.push(data);
     this.writeBuffers.set(sessionId, nextChunks);
+    this.writeBufferBytes.set(sessionId, (this.writeBufferBytes.get(sessionId) ?? 0) + data.length);
     if (this.writeFlushScheduled.has(sessionId)) {
       return;
     }
@@ -208,9 +218,11 @@ export class TerminalXtermPool {
       this.writeFlushScheduled.delete(sessionId);
       const pending = this.writeBuffers.get(sessionId);
       if (!pending || pending.length === 0) {
+        this.writeBufferBytes.delete(sessionId);
         return;
       }
       this.writeBuffers.delete(sessionId);
+      this.writeBufferBytes.delete(sessionId);
       const entry = this.get(sessionId);
       if (!entry) {
         return;
@@ -395,6 +407,7 @@ export class TerminalXtermPool {
     if (!entry) {
       this.dropPending(fromSessionId);
       this.writeBuffers.delete(fromSessionId);
+      this.writeBufferBytes.delete(fromSessionId);
       this.writeFlushScheduled.delete(fromSessionId);
       this.pendingGrid.delete(fromSessionId);
       this.gridScheduled.delete(fromSessionId);
@@ -621,6 +634,7 @@ export class TerminalXtermPool {
   release(sessionId: string): void {
     this.dropPending(sessionId);
     this.writeBuffers.delete(sessionId);
+    this.writeBufferBytes.delete(sessionId);
     this.writeFlushScheduled.delete(sessionId);
     this.pendingGrid.delete(sessionId);
     this.gridScheduled.delete(sessionId);

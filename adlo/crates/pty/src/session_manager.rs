@@ -5,10 +5,19 @@ use rust_pty::{PtyMaster, WindowSize};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::RwLock;
 
+use crate::coalesce::OutputCoalescer;
 use crate::rust_pty_impl::{PtyCommand, RustPtySystemImpl};
 use crate::shell_resolver::ShellResolver;
 use crate::traits::{PtySession, PtyStatus, PtySystem};
 use adl_errors::AppError;
+
+/// 等待输出合批的落地截止时间；`None`（无待落地内容）时不会就绪，空闲会话不会被唤醒。
+async fn wait_for_flush(deadline: Option<std::time::Instant>) {
+    match deadline {
+        Some(at) => tokio::time::sleep_until(tokio::time::Instant::from_std(at)).await,
+        None => std::future::pending::<()>().await,
+    }
+}
 
 /// PTY 事件发射器 trait
 #[async_trait::async_trait]
@@ -93,10 +102,14 @@ impl AsyncSessionManager {
             let mut buf = [0u8; 4096];
             // 跨读边界保留不完整的 UTF-8 尾字节，避免 from_utf8_lossy 产生乱码
             let mut carry: Vec<u8> = Vec::new();
-            // [ADL-DEBUG] 编码探针：每会话只记录一次「首个含非 ASCII 字节的输出块」的原始十六进制，
+            // [ADL-DEBUG] 编码探针：每会话只记录一次「首个含非 ASCII 字节的输出块」的原始十六进制， hygiene-allow: encoding sample
             // 用于验证 PowerShell 是否已按 UTF-8 输出（中文 UTF-8 为 e4 b8 ad e6 96 87，GBK 为 d6 d0 ce c4）。
             let mut encoding_probe_logged = false;
+            // 输出合批：把逐行小块攒成 ≤32 KiB / ≤8 ms 的批，降低帧数与主线程压力。
+            let mut coalescer = OutputCoalescer::default();
             loop {
+                // 没有待落地内容时该分支不会就绪（不会空转）。
+                let flush_deadline = coalescer.deadline();
                 tokio::select! {
                     read_result = session_clone.read(&mut buf) => {
                         match read_result {
@@ -121,7 +134,7 @@ impl AsyncSessionManager {
                                         bytes = n,
                                         hex = %hex,
                                         lossy = %String::from_utf8_lossy(raw),
-                                        "[ADL-DEBUG] pty first non-ASCII output sample (verify UTF-8)"
+                                        "[ADL-DEBUG] pty first non-ASCII output sample (verify UTF-8)" // hygiene-allow: encoding sample
                                     );
                                 }
                                 carry.extend_from_slice(&buf[..n]);
@@ -157,14 +170,22 @@ impl AsyncSessionManager {
                                         },
                                     }
                                 }
-                                if !to_emit.is_empty() {
-                                    emitter.emit_output(&sid, &to_emit).await;
+                                if coalescer.push(&to_emit) {
+                                    if let Some(out) = coalescer.take() {
+                                        emitter.emit_output(&sid, &out).await;
+                                    }
                                 }
                             },
                             Err(e) => {
                                 tracing::warn!(error = %e, session_id = %sid, "Reader task: read error");
                                 break;
                             },
+                        }
+                    }
+                    _ = wait_for_flush(flush_deadline) => {
+                        // 攒批到期（或无新输出到达时的尾批）：整批投递。
+                        if let Some(out) = coalescer.take() {
+                            emitter.emit_output(&sid, &out).await;
                         }
                     }
                     cmd = command_rx.recv() => {
@@ -220,6 +241,11 @@ impl AsyncSessionManager {
                         }
                     }
                 }
+            }
+
+            // 收尾：把尚未落地的尾批发完（顺序必须在 terminated 之前）。
+            if let Some(out) = coalescer.take() {
+                emitter.emit_output(&sid, &out).await;
             }
 
             // 会话自然退出（EOF/错误）：从会话表移除自身并结束子进程，

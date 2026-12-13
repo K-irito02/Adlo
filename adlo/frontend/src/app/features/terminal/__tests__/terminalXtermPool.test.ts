@@ -458,6 +458,36 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     container.remove();
   });
 
+  it('待写字节数 O(1) 维护：命中上限前只入队，越界时先同步落地已缓冲字节', () => {
+    const sessionId = 'pool-test-byte-cap';
+    xtermMock.writes.length = 0;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    terminalXtermPool.acquire(sessionId, container);
+    const internals = terminalXtermPool as unknown as {
+      enqueueWrite(id: string, data: string): void;
+      writeBufferBytes: Map<string, number>;
+    };
+    // 64KB × 3 = 192KB（未到 256KB 上限）：只入队，不落地。
+    const chunk = 'a'.repeat(64 * 1024);
+    for (let i = 0; i < 3; i += 1) {
+      internals.enqueueWrite(sessionId, chunk);
+    }
+    expect(internals.writeBufferBytes.get(sessionId)).toBe(3 * chunk.length);
+    expect(xtermMock.writes).toHaveLength(0);
+
+    // 再入 80KB（累计 272KB > 256KB 上限）：先同步落地已缓冲的 192KB，新块留在队里。
+    const overflowChunk = 'b'.repeat(80 * 1024);
+    internals.enqueueWrite(sessionId, overflowChunk);
+    expect(xtermMock.writes).toHaveLength(1);
+    expect(xtermMock.writes[0]).toHaveLength(3 * chunk.length);
+    expect(internals.writeBufferBytes.get(sessionId)).toBe(overflowChunk.length);
+
+    terminalXtermPool.release(sessionId);
+    expect(internals.writeBufferBytes.has(sessionId)).toBe(false);
+    container.remove();
+  });
+
   it('非法/零尺寸直接返回 null，不触碰测量终端', () => {
     expect(terminalXtermPool.measureDimensions(0, 100)).toBeNull();
     expect(terminalXtermPool.measureDimensions(100, 0)).toBeNull();

@@ -1,0 +1,148 @@
+//! PTY 输出合批。
+//!
+//! ConPTY 透传模式下，子进程每次写控制台对应当前实现里一次（或多次）很小的读取：
+//! 构建日志、`dir`、TUI 逐帧重绘在本机实测产生每秒数千个 100–600 字节的块。若每块都
+//! 单独编码成一帧 WS 消息，后端要做数千次 `serde_json` 编码与队列投递，前端要做数千次
+//! `JSON.parse` + 监听分发 + xterm 写入——这些工作全部落在 WebView 主线程上，是
+//! 「一个终端跑构建，其它终端和输入一起变卡」的主要放大器之一。
+//!
+//! 本模块把小块攒成不超过 `max_bytes` 的批次，并在 `max_delay` 内强制落地：
+//! 帧数下降一到两个数量级，交互延迟增加不超过 `max_delay`（默认 8 ms，半帧左右）。
+
+use std::time::{Duration, Instant};
+
+/// 单帧目标上限：32 KiB（与前端 `terminalXtermPool.MAX_PENDING_WRITE_BYTES` 同量级）。
+pub const DEFAULT_MAX_BYTES: usize = 32 * 1024;
+/// 最长攒批时间：8 ms。再长会让击键回显出现可感知的延迟。
+pub const DEFAULT_MAX_DELAY: Duration = Duration::from_millis(8);
+/// 硬上限：无论调用方怎么配置，单批不得越过该值，避免极端输入把内存撑大。
+pub const HARD_MAX_BYTES: usize = 256 * 1024;
+
+/// 输出合批器：`push` 攒批，`take` 取走整批。
+///
+/// 只做字节与时间判定，不感知 PTY / WS；调用方决定何时 `take` 并投递。
+pub struct OutputCoalescer {
+    pending: String,
+    deadline: Option<Instant>,
+    max_bytes: usize,
+    max_delay: Duration,
+}
+
+impl OutputCoalescer {
+    pub fn new(max_bytes: usize, max_delay: Duration) -> Self {
+        Self {
+            pending: String::new(),
+            deadline: None,
+            // 0 会让每一块都立刻落地（等价于旧行为），这里按 1 处理以免除零语义含糊。
+            max_bytes: max_bytes.clamp(1, HARD_MAX_BYTES),
+            max_delay,
+        }
+    }
+
+    /// 追加一块输出；返回 `true` 表示已达字节上限，调用方应立刻 `take` 并投递。
+    ///
+    /// 首块写入时开始计时：交互输出（提示符、单行回显）最多等 `max_delay`，
+    /// 洪峰输出则按字节上限分帧，不会被延迟拖慢。
+    pub fn push(&mut self, chunk: &str) -> bool {
+        if chunk.is_empty() {
+            return false;
+        }
+        if self.pending.is_empty() {
+            self.deadline = Some(Instant::now() + self.max_delay);
+        }
+        self.pending.push_str(chunk);
+        self.pending.len() >= self.max_bytes
+    }
+
+    /// 当前批次的落地截止时间（`None` = 没有待落地内容）。
+    pub fn deadline(&self) -> Option<Instant> {
+        self.deadline
+    }
+
+    /// 截止时间是否已到（供调用方在 select 中判定）。
+    pub fn is_due(&self, now: Instant) -> bool {
+        self.deadline.is_some_and(|deadline| now >= deadline)
+    }
+
+    /// 取走整批；无内容返回 `None`（并清空截止时间）。
+    pub fn take(&mut self) -> Option<String> {
+        self.deadline = None;
+        if self.pending.is_empty() {
+            return None;
+        }
+        Some(std::mem::take(&mut self.pending))
+    }
+
+    /// 待投递字节数（诊断 / 测试用）。
+    pub fn len(&self) -> usize {
+        self.pending.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pending.is_empty()
+    }
+}
+
+impl Default for OutputCoalescer {
+    fn default() -> Self {
+        Self::new(DEFAULT_MAX_BYTES, DEFAULT_MAX_DELAY)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_chunks_do_not_flush_before_deadline() {
+        let mut coalescer = OutputCoalescer::default();
+        assert!(!coalescer.push("abc"));
+        assert!(!coalescer.push("def"));
+        assert_eq!(coalescer.len(), 6);
+        // 未到 8 ms：保持攒批，内容按到达顺序拼接。
+        assert!(!coalescer.is_due(Instant::now()));
+        assert_eq!(coalescer.take().as_deref(), Some("abcdef"));
+        assert!(coalescer.take().is_none());
+        assert!(coalescer.deadline().is_none());
+    }
+
+    #[test]
+    fn reaching_byte_cap_flushes_immediately() {
+        let mut coalescer = OutputCoalescer::new(8, Duration::from_millis(8));
+        assert!(!coalescer.push("1234"));
+        assert!(coalescer.push("5678"));
+        assert_eq!(coalescer.take().as_deref(), Some("12345678"));
+    }
+
+    #[test]
+    fn deadline_is_set_on_first_chunk_and_cleared_by_take() {
+        let max_delay = Duration::from_millis(50);
+        let mut coalescer = OutputCoalescer::new(DEFAULT_MAX_BYTES, max_delay);
+        assert!(coalescer.deadline().is_none());
+        coalescer.push("x");
+        let deadline = coalescer.deadline().expect("first chunk starts the timer");
+        assert!(deadline <= Instant::now() + max_delay);
+        // 后续块不重置计时：否则持续输出会无限推迟落地。
+        coalescer.push("y");
+        assert_eq!(coalescer.deadline(), Some(deadline));
+        coalescer.take();
+        assert!(coalescer.deadline().is_none());
+    }
+
+    #[test]
+    fn byte_cap_is_clamped_to_hard_limit() {
+        let mut coalescer = OutputCoalescer::new(usize::MAX, Duration::from_millis(8));
+        // 越过硬上限时必须落地，不能等更小的小上限。
+        let huge = "a".repeat(HARD_MAX_BYTES);
+        assert!(coalescer.push(&huge));
+        assert_eq!(coalescer.len(), HARD_MAX_BYTES);
+    }
+
+    #[test]
+    fn empty_chunks_are_noops() {
+        let mut coalescer = OutputCoalescer::default();
+        assert!(!coalescer.push(""));
+        assert!(coalescer.deadline().is_none());
+        assert!(coalescer.is_empty());
+    }
+}
