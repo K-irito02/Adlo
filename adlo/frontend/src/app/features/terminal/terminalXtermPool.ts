@@ -5,7 +5,31 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { useAppStore } from '@stores/slicedStore';
 import { clampTerminalFontSize } from '@stores/slices/terminalSliceTypes';
 import { shouldFitTerminal } from './terminalFitGuard';
+import {
+  dropSessionCounters,
+  recordOutputFlush,
+  recordOutputFrame,
+  registerPoolPerfProbe,
+} from './terminalPerfCounters';
 import { installCursorLineReflowPatch } from './xtermCursorReflow';
+
+/**
+ * 每会话单帧解析预算（可见会话）：一次最多交给 xterm 256 KiB。
+ *
+ * 没有预算时，一帧内攒下的全部字节会塞进一次 `terminal.write`，xterm 的解析与
+ * 渲染会把主线程整段占住；有预算后，超出的部分留到下一帧，输入/悬停仍能拿到时间片。
+ */
+const PARSE_BUDGET_VISIBLE = 256 * 1024;
+/**
+ * 不可见会话（标签已切走 / 宿主已卸载）的单帧预算。
+ *
+ * 主线程是所有终端共享的：后台标签的刷屏不应抢走可见标签的解析时间。
+ * 8 KiB/帧（约 480 KiB/s）足以让普通 TUI 跟得上；积压超过上限时回落到全速，
+ * 宁可多花 CPU 也不破坏终端状态（见 `HIDDEN_BACKLOG_FALLBACK`）。
+ */
+const PARSE_BUDGET_HIDDEN = 8 * 1024;
+/** 不可见会话允许积压的上限；超过即回落到可见预算（正确性优先）。 */
+const HIDDEN_BACKLOG_FALLBACK = 2 * 1024 * 1024;
 
 const TERM_LOG_PREFIX = '[adl-terminal]';
 const isTermTestEnv = import.meta.env.TEST;
@@ -91,7 +115,23 @@ export class TerminalXtermPool {
    * acquire 时一次性写入，避免丢首屏输出。单条有上限；条目在 release/dropPending 时清理。 */
   private pendingOutput = new Map<string, string>();
   private static MAX_PENDING_OUTPUT = 256 * 1024;
-  private static MAX_PENDING_WRITE_BYTES = 256 * 1024;
+  /**
+   * 待写队列的内存上限（每会话）。超过即同步落地一次，避免窗口被最小化、
+   * rAF 被节流时队列无限增长；预算调度正常运行时远达不到该值。
+   */
+  private static MAX_PENDING_WRITE_BYTES = 4 * 1024 * 1024;
+
+  constructor() {
+    // 把「池里各会话的积压与可见性」交给性能计数模块（避免两侧反向 import）。
+    registerPoolPerfProbe(() => ({
+      poolSize: this.pool.size,
+      sessions: [...this.writeBufferBytes.entries()].map(([sessionId, backlogBytes]) => ({
+        sessionId,
+        backlogBytes,
+        hidden: !(this.pool.get(sessionId)?.hostEl.isConnected ?? false),
+      })),
+    }));
+  }
 
   /**
    * 记录会话出生尺寸（PTY 创建后、XtermTerminal 挂载前调用，挂载时 acquire 消费）。
@@ -178,6 +218,7 @@ export class TerminalXtermPool {
       return 0;
     }
     const joined = pending.join('');
+    const start = performance.now();
     try {
       entry.terminal.write(joined);
     } catch (error) {
@@ -188,7 +229,110 @@ export class TerminalXtermPool {
       });
       return 0;
     }
+    recordOutputFlush(sessionId, joined.length, performance.now() - start);
     return joined.length;
+  }
+
+  /**
+   * 按字节预算从待写队列取一批（预算外的部分留在队列里，不改写顺序）。
+   *
+   * 切分点落在代理对中间时多带一个码元：xterm 的解析器能跨 `write` 保持转义序列状态，
+   * 但孤立代理会渲染成乱码，必须避免。
+   */
+  private takeBudgeted(
+    sessionId: string,
+    budget: number,
+  ): { data: string; remaining: number } | null {
+    const chunks = this.writeBuffers.get(sessionId);
+    if (!chunks || chunks.length === 0) {
+      this.writeBufferBytes.delete(sessionId);
+      return null;
+    }
+    const parts: string[] = [];
+    let taken = 0;
+    while (chunks.length > 0 && taken < budget) {
+      const head = chunks[0] ?? '';
+      const room = budget - taken;
+      if (head.length <= room) {
+        parts.push(head);
+        taken += head.length;
+        chunks.shift();
+        continue;
+      }
+      let cut = Math.max(1, room);
+      const code = head.charCodeAt(cut - 1);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        cut += 1;
+      }
+      parts.push(head.slice(0, cut));
+      chunks[0] = head.slice(cut);
+      taken += cut;
+      break;
+    }
+    if (chunks.length === 0) {
+      this.writeBuffers.delete(sessionId);
+      this.writeBufferBytes.delete(sessionId);
+    } else {
+      this.writeBufferBytes.set(
+        sessionId,
+        Math.max(0, (this.writeBufferBytes.get(sessionId) ?? 0) - taken),
+      );
+    }
+    if (parts.length === 0) {
+      return null;
+    }
+    return { data: parts.join(''), remaining: this.writeBufferBytes.get(sessionId) ?? 0 };
+  }
+
+  /**
+   * rAF 落地：按会话可见性取预算内的一批交给 xterm，积压留到下一帧。
+   *
+   * 可见会话 256 KiB/帧，不可见会话 8 KiB/帧；积压超过 8 MiB 的不可见会话回落到
+   * 可见预算（不允许因为降级把终端状态憋坏）。
+   */
+  private flushScheduledBatch(sessionId: string): void {
+    this.writeFlushScheduled.delete(sessionId);
+    const entry = this.get(sessionId);
+    if (!entry) {
+      this.writeBuffers.delete(sessionId);
+      this.writeBufferBytes.delete(sessionId);
+      return;
+    }
+    const backlog = this.writeBufferBytes.get(sessionId) ?? 0;
+    const hidden = !entry.hostEl.isConnected;
+    const budget =
+      hidden && backlog < HIDDEN_BACKLOG_FALLBACK ? PARSE_BUDGET_HIDDEN : PARSE_BUDGET_VISIBLE;
+    const batch = this.takeBudgeted(sessionId, budget);
+    if (!batch) {
+      return;
+    }
+    const start = performance.now();
+    try {
+      entry.terminal.write(batch.data, () => {
+        const flushMs = Math.round(performance.now() - start);
+        recordOutputFlush(sessionId, batch.data.length, flushMs);
+        if (flushMs >= 16 || batch.data.length >= 32 * 1024) {
+          termDebug('output.flush', {
+            sessionId,
+            bytes: batch.data.length,
+            flushMs,
+            hidden,
+            remaining: batch.remaining,
+          });
+        }
+      });
+    } catch (error) {
+      termDebug('output.flush-error', {
+        sessionId,
+        bytes: batch.data.length,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
+    if (batch.remaining > 0 && !this.writeFlushScheduled.has(sessionId)) {
+      this.writeFlushScheduled.add(sessionId);
+      requestAnimationFrame(() => this.flushScheduledBatch(sessionId));
+    }
   }
 
   private enqueueWrite(sessionId: string, data: string): void {
@@ -214,33 +358,7 @@ export class TerminalXtermPool {
       return;
     }
     this.writeFlushScheduled.add(sessionId);
-    requestAnimationFrame(() => {
-      this.writeFlushScheduled.delete(sessionId);
-      const pending = this.writeBuffers.get(sessionId);
-      if (!pending || pending.length === 0) {
-        this.writeBufferBytes.delete(sessionId);
-        return;
-      }
-      this.writeBuffers.delete(sessionId);
-      this.writeBufferBytes.delete(sessionId);
-      const entry = this.get(sessionId);
-      if (!entry) {
-        return;
-      }
-      const joined = pending.join('');
-      const start = performance.now();
-      entry.terminal.write(joined, () => {
-        const flushMs = Math.round(performance.now() - start);
-        if (flushMs >= 16 || joined.length >= 32 * 1024) {
-          termDebug('output.flush', {
-            sessionId,
-            chunks: pending.length,
-            bytes: joined.length,
-            flushMs,
-          });
-        }
-      });
-    });
+    requestAnimationFrame(() => this.flushScheduledBatch(sessionId));
   }
 
   /**
@@ -367,6 +485,7 @@ export class TerminalXtermPool {
 
   /** 向会话写入输出；池条目尚未建立时先缓冲，acquire 时补写。 */
   write(sessionId: string, data: string): void {
+    recordOutputFrame(sessionId, data.length);
     const existing = this.get(sessionId);
     if (existing) {
       if (isTermTestEnv) {
@@ -638,6 +757,7 @@ export class TerminalXtermPool {
     this.writeFlushScheduled.delete(sessionId);
     this.pendingGrid.delete(sessionId);
     this.gridScheduled.delete(sessionId);
+    dropSessionCounters(sessionId);
     const entry = this.get(sessionId);
     if (!entry) {
       this.birthDims.delete(sessionId);

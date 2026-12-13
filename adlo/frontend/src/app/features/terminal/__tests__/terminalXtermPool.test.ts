@@ -458,7 +458,7 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     container.remove();
   });
 
-  it('待写字节数 O(1) 维护：命中上限前只入队，越界时先同步落地已缓冲字节', () => {
+  it('待写字节数 O(1) 维护：只入队不落地，攒够预算一次交给 xterm', () => {
     const sessionId = 'pool-test-byte-cap';
     xtermMock.writes.length = 0;
     const container = document.createElement('div');
@@ -466,9 +466,9 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     terminalXtermPool.acquire(sessionId, container);
     const internals = terminalXtermPool as unknown as {
       enqueueWrite(id: string, data: string): void;
+      flushScheduledBatch(id: string): void;
       writeBufferBytes: Map<string, number>;
     };
-    // 64KB × 3 = 192KB（未到 256KB 上限）：只入队，不落地。
     const chunk = 'a'.repeat(64 * 1024);
     for (let i = 0; i < 3; i += 1) {
       internals.enqueueWrite(sessionId, chunk);
@@ -476,15 +476,95 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     expect(internals.writeBufferBytes.get(sessionId)).toBe(3 * chunk.length);
     expect(xtermMock.writes).toHaveLength(0);
 
-    // 再入 80KB（累计 272KB > 256KB 上限）：先同步落地已缓冲的 192KB，新块留在队里。
-    const overflowChunk = 'b'.repeat(80 * 1024);
-    internals.enqueueWrite(sessionId, overflowChunk);
+    internals.flushScheduledBatch(sessionId);
     expect(xtermMock.writes).toHaveLength(1);
     expect(xtermMock.writes[0]).toHaveLength(3 * chunk.length);
-    expect(internals.writeBufferBytes.get(sessionId)).toBe(overflowChunk.length);
+    expect(internals.writeBufferBytes.has(sessionId)).toBe(false);
 
     terminalXtermPool.release(sessionId);
+    container.remove();
+  });
+
+  it('可见会话按 256 KiB 预算分批落地，积压留到下一帧', () => {
+    const sessionId = 'pool-test-budget-visible';
+    xtermMock.writes.length = 0;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    terminalXtermPool.acquire(sessionId, container);
+    const internals = terminalXtermPool as unknown as {
+      enqueueWrite(id: string, data: string): void;
+      flushScheduledBatch(id: string): void;
+      writeBufferBytes: Map<string, number>;
+    };
+    const chunk = 'a'.repeat(64 * 1024);
+    for (let i = 0; i < 10; i += 1) {
+      internals.enqueueWrite(sessionId, chunk); // 640 KiB
+    }
+
+    internals.flushScheduledBatch(sessionId);
+    expect(xtermMock.writes[0]).toHaveLength(256 * 1024);
+    expect(internals.writeBufferBytes.get(sessionId)).toBe(384 * 1024);
+
+    internals.flushScheduledBatch(sessionId);
+    expect(xtermMock.writes[1]).toHaveLength(256 * 1024);
+    expect(internals.writeBufferBytes.get(sessionId)).toBe(128 * 1024);
+
+    internals.flushScheduledBatch(sessionId);
+    expect(xtermMock.writes[2]).toHaveLength(128 * 1024);
     expect(internals.writeBufferBytes.has(sessionId)).toBe(false);
+
+    terminalXtermPool.release(sessionId);
+    container.remove();
+  });
+
+  it('不可见会话按 8 KiB 预算降级，切回可见后按可见预算追平', () => {
+    const sessionId = 'pool-test-budget-hidden';
+    xtermMock.writes.length = 0;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    terminalXtermPool.acquire(sessionId, container);
+    const internals = terminalXtermPool as unknown as {
+      enqueueWrite(id: string, data: string): void;
+      flushScheduledBatch(id: string): void;
+      writeBufferBytes: Map<string, number>;
+    };
+    // 宿主随标签切走脱离文档：`isConnected` 为 false。
+    container.remove();
+    internals.enqueueWrite(sessionId, 'b'.repeat(100 * 1024));
+    internals.flushScheduledBatch(sessionId);
+    expect(xtermMock.writes[0]).toHaveLength(8 * 1024);
+    expect(internals.writeBufferBytes.get(sessionId)).toBe(92 * 1024);
+
+    // 切回可见：同样一次落地吃掉剩余全部。
+    document.body.appendChild(container);
+    internals.flushScheduledBatch(sessionId);
+    expect(xtermMock.writes[1]).toHaveLength(92 * 1024);
+
+    terminalXtermPool.release(sessionId);
+    container.remove();
+  });
+
+  it('预算切分不撕开代理对（emoji 不会被截成孤立高代理）', () => {
+    const sessionId = 'pool-test-budget-surrogate';
+    xtermMock.writes.length = 0;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    terminalXtermPool.acquire(sessionId, container);
+    const internals = terminalXtermPool as unknown as {
+      enqueueWrite(id: string, data: string): void;
+      flushScheduledBatch(id: string): void;
+    };
+    container.remove();
+    // 让 8 KiB 预算边界正好落在 😀 的两个码元之间。
+    const chunk = 'a'.repeat(8191) + '😀' + 'c'.repeat(64);
+    internals.enqueueWrite(sessionId, chunk);
+    internals.flushScheduledBatch(sessionId);
+    const written = xtermMock.writes[0] ?? '';
+    expect(written).toHaveLength(8193);
+    const last = written.charCodeAt(written.length - 1);
+    expect(last >= 0xdc00 && last <= 0xdfff).toBe(true);
+
+    terminalXtermPool.release(sessionId);
     container.remove();
   });
 
