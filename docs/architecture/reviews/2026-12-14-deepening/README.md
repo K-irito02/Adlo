@@ -12,11 +12,11 @@
 
 | # | 候选 | 强度 | 依赖类型 | 状态 |
 | --- | --- | --- | --- | --- |
-| 01 | 终端会话「活着」只留一个 owner | Strong | in-process | 已落地（53fb5cf1c；`sessionId` 不再落盘，299d1c26a） |
-| 02 | 写入/解析/改网格/上报收进一个 module | Strong | in-process | 已落地（可见性/预算 9bb7957e2；写入节奏 61a5a9b8b；网格提交与上报 `TerminalGridCommitter` f980c1aa2） |
+| 01 | 终端会话「活着」只留一个 owner | Strong | in-process | 已落地（53fb5cf1c；`sessionId` 不再落盘 299d1c26a；WS `knownSessions` 仅为连接去重，d4a0a74d7） |
+| 02 | 写入/解析/改网格/上报收进一个 module | Strong | in-process | 部分（写入节奏 61a5a9b8b、网格提交/上报 f980c1aa2 已归 module；可见性仍按 DOM 语义判定、`applyGrid` 仍为挂载公共入口、4 个延迟分属 resize/runtime/pacer） |
 | 03 | 面板与中心共用一个 pane controller | Worth exploring | in-process | 已落地（窗格动作 4b8f44b83；`useTerminalPaneController` f24a5a634） |
-| 04 | 四端接缝保留，手写扇出收回 descriptor | Worth exploring | ports & adapters | 已落地（域清单与端映射 325125a42；http route 前缀声明 + 反向校验 5aa4138ec；Tauri 命令仍由既有 generate_handler 门禁覆盖） |
-| 05 | 标签宿主所有权收进一个 module | Strong | in-process | 已落地（谓词 e9a5028f6/5f68b7fa3/05b9190f1；迁移模块 `tabHosting` + 钳制/非空不变量 2ff5c8043） |
+| 04 | 四端接缝保留，手写扇出收回 descriptor | Worth exploring | ports & adapters | 已落地（域清单 325125a42；http route 5aa4138ec；Tauri command module 归属 + 双向校验 d4a0a74d7；仍以校验代替生成） |
+| 05 | 标签宿主所有权收进一个 module | Strong | in-process | 已落地（谓词 e9a5028f6/5f68b7fa3/05b9190f1；`tabHosting` + 不变量 2ff5c8043；dsh 入口与剪枝 launcher d4a0a74d7） |
 | 06 | 差异代价分档下沉到 DiffViewer | Strong | in-process | 已落地（3b41fb973；调用点改问 `shouldSkipChangeOutline`，15168c7de） |
 | 07 | 工作区作用域状态：一个 schema、一条剪枝 | Strong | ports & adapters | 已落地（ad5a8d57b；Rust `workspace_scoped_state` + 前端 store b671d80e8；BranchGraph 经 hook 消费 809b8ccc9） |
 | 08 | 删掉单实现 trait 与恒等映射 | Speculative | in-process | 已落地（trait + SHELL_MAP ff7b692cf；diff-viewer barrel 删除 c1fbe82c9；mock-shared-* 是三个状态域模块，不再合并） |
@@ -31,9 +31,9 @@
 
 ## 下一步
 
-1. 8 个候选均已落地，状态与提交见上表。
+1. 7/8 候选已落地；02 仍为部分，缺口写在上表（可见性输入、`applyGrid` 入口、四个延迟的统一调度）。
 2. 复验按报告内每张卡片的「after 之后，请这样验」：先跑 `pnpm --dir adlo/frontend run check:changed`，再按卡片走桌面 / 浏览器两套手工链路。
-3. 结论按需落 ADR / `GLOSSARY.md`。
+3. 02 的结构性部分需要单独一轮：把 host 可见性从 DOM 探测改为输入参数、收敛 120/1000/rAF 调度，并同步改挂载侧与池测试。
 
 ## 审查与第二轮收口（2026-12-14）
 
@@ -42,3 +42,11 @@
 - **审查修正**：01 的 `sessionId` 改为写盘投影剥离（`299d1c26a`）；07 的 `WorkspaceScopedStore` 接上 BranchGraph（`809b8ccc9`）；06 的调用点不再自行组合画像与分档（`15168c7de`）；文档漂移、`isCenterTab` 同名两义、pacing 上限重名、无生产者的 `data-terminal-hidden` 分支（`61509ef13`）。
 - **第二轮补齐**：02 抽出 `TerminalGridCommitter`（`f980c1aa2`）；05 迁移模块改名 `tabHosting`，活动标签钳制与「中心永不为空」收进 `tabLocation`（`2ff5c8043`）；08 删除 diff-viewer barrel（`c1fbe82c9`）；04 descriptor 增加 http route 前缀声明与反向校验（`5aa4138ec`）。
 - **保留判断**：`mock-shared-{pty,workspace,patch}.ts` 各自拥有状态，不是 pass-through，故不合并；可见性仍由 `terminalOutputPacing` 按 DOM 语义（`hidden` / `aria-hidden`）判定，是这一条链路的单一 owner。
+
+## 第三轮复审与处置（2026-12-15）
+
+第二轮双轴复审后的修正（提交 `d4a0a74d7`）：
+
+- **Spec**：01 明确 WS `knownSessions` 只做连接去重（不再算第二份存活真相）；04 增加 `tauriModules` 归属与 `generate_handler` 双向校验（route / command / 不支持语义三类信息齐备）；05 的 dsh 绑定入口与 `pruneWiring` launcher 规则改用 `tabHosting` / `ensureNonEmptyTabs`；01 的 pane→session / dims 测试专用 API 删除。
+- **Standards**：分支标签 adapter 注释与「缺 set 只读」行为对齐；`webglAddon` 收窄为 `WebglAddon`；`check-source-assertions` 的 `default:` 豁免收窄为 `m.X` 形式；`check-doc-source-paths` 支持 `module.member` 符号校验、标记只豁免单行；diff-viewer 的 `getHeavyPreviewPanes` 接回生产渲染；`heavyPreviewConfirm` 改为淘汰最旧而非整表清空；review-judgements #19 为轮次审查快照加例外。
+- **仍保留**：02 的可见性与延迟统一（见「下一步」），这是结构性改造，需要单独一轮；其余候选按上表。
