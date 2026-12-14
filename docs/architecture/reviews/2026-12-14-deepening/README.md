@@ -1,0 +1,36 @@
+# 2026-12-14 · 加深深度审查
+
+> 摘要：以最近 200 次提交的热点为范围（终端、重型差异、工作区作用域状态、四端桥接、标签宿主），产出 8 个 deepening 候选，顶部建议先做 06（差异代价分档下沉到 DiffViewer）。
+
+## 怎么看
+
+- 报告：[architecture-review.html](./architecture-review.html)（暗主题，自包含；Tailwind 与 Mermaid 走 CDN，图形需联网渲染）。
+- 每条候选都含：before/after 图、files、problem / solution、wins，以及「用大白话说」与「after 之后怎么验」两段，方便落地后逐项复核。
+- 报告里的 `file:line` 以 `slot-1 @ 8c9db9257`（v0.1.6 之后）为准。
+
+## 候选与状态
+
+| # | 候选 | 强度 | 依赖类型 | 状态 |
+| --- | --- | --- | --- | --- |
+| 01 | 终端会话「活着」只留一个 owner | Strong | in-process | 未开始 |
+| 02 | 写入/解析/改网格/上报收进一个 module | Strong | in-process | 未开始 |
+| 03 | 面板与中心共用一个 pane controller | Worth exploring | in-process | 未开始 |
+| 04 | 四端接缝保留，手写扇出收回 descriptor | Worth exploring | ports & adapters | 未开始 |
+| 05 | 标签宿主所有权收进一个 module | Strong | in-process | 未开始 |
+| 06 | 差异代价分档下沉到 DiffViewer | Strong | in-process | 未开始 |
+| 07 | 工作区作用域状态：一个 schema、一条剪枝 | Strong | ports & adapters | 未开始 |
+| 08 | 删掉单实现 trait 与恒等映射 | Speculative | in-process | 未开始 |
+
+状态取值：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）。
+
+## 本轮范围与依据
+
+- 范围推断：`git log --oneline -200` 的文件热点（终端输出链路、heavy diff、分支标签持久化、四端桥接与标签托管）。
+- 未覆盖：插件面板内部细节、发布脚本、浏览器 favicon/书签链路、环境依赖与 harness 版本（本轮只作为旁证出现）。
+- 决策约束已核对：ADR-0001 / 0031 / 0043（标签宿主）、ADR-0050 / 0051 / 0052（终端）、`workspace-scoped-state.md`、`bridge-four-implementation-pattern.md`。冲突与同向关系写在各候选卡片下方。
+
+## 下一步
+
+1. 选定一个候选（建议从 06 开始，影响面只有 3 个调用点）。
+2. 进入 grilling：约束、依赖分类、seam 放在哪、哪些测试能活下来。
+3. 结论按需落 ADR / `GLOSSARY.md`，并把本表状态改成「进行中 → 已落地」。

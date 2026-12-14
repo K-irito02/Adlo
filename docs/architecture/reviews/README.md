@@ -1,0 +1,43 @@
+# 架构审查报告
+
+> 定位：`/improve-codebase-architecture` 技能产出的审查报告与后续结论。这里只记录「哪里该加深、为什么」，不替代 ADR；候选被选定、否决或落地后，决策按 [docs/adr/](../../adr/) 立 ADR，状态回写到本轮 `README.md`。
+
+## 组织方式（为什么按轮次、不按功能）
+
+报告按**审查轮次**归档（`YYYY-MM-DD-主题`），因为一轮审查的 before/after 图与 `file:line` 证据只在生成那一刻成立，混进功能目录会让「半年前的判断」和「当前判断」分不清。跨轮次回看时按**能力域**找候选——见下方索引表。
+
+渐进式入口：本文件 → 轮次目录的 `README.md`（候选清单与状态）→ 该轮的 `architecture-review.html`（完整报告）。
+
+## 轮次索引
+
+| 轮次 | 报告 | 候选 | 结论 |
+| --- | --- | --- | --- |
+| [2026-12-14-deepening](./2026-12-14-deepening/) | [architecture-review.html](./2026-12-14-deepening/architecture-review.html) | 8（5 Strong / 2 Worth exploring / 1 Speculative） | 未选定；顶部建议 06 |
+
+## 按能力域找候选
+
+| 能力域 | 候选 | 轮次 |
+| --- | --- | --- |
+| 终端 · 会话生命周期 | 01 会话「活着」只留一个 owner | 2026-12-14 |
+| 终端 · 输出与网格 | 02 写入/解析/改网格/上报收进一个 module | 2026-12-14 |
+| 终端 · 面板与中心 | 03 共用一个 pane controller | 2026-12-14 |
+| 桥接 · 四端接线 | 04 手写扇出收回 descriptor | 2026-12-14 |
+| 标签宿主 | 05 宿主所有权收进一个 module | 2026-12-14 |
+| 差异查看 | 06 代价分档下沉到 DiffViewer | 2026-12-14 |
+| 持久化 · 工作区状态 | 07 一个 schema、一条剪枝 | 2026-12-14 |
+| 代码卫生 | 08 删掉单实现 trait 与恒等映射 | 2026-12-14 |
+
+## 使用说明
+
+- **生成新报告前先读 [REPORT-REQUIREMENTS.md](./REPORT-REQUIREMENTS.md)**：暗主题、每候选的「用大白话说」与「after 之后，请这样验」是硬性要求；上游技能文件不改，补充要求记在该文件。
+- 报告是自包含的暗主题 HTML，Tailwind 与 Mermaid 走 CDN：直接双击打开即可，但 before/after 图需要联网渲染。
+- 报告里的 `file:line` 以当轮记录的提交为准；代码移动后按模块名检索，不要追行号。
+- 选定候选后进入 grilling：约束、依赖、seam 位置、哪些测试能活下来；结论按需落到 ADR 与 `GLOSSARY.md`。
+
+## 相关文档
+
+- 报告规范：[REPORT-REQUIREMENTS.md](./REPORT-REQUIREMENTS.md)（暗主题 / 通俗说明 / after 验证清单 / 存放与索引）
+- 设计词汇：[codebase-design](../../../.agents/skills/codebase-design/SKILL.md) / [codebase 设计词汇（技能）](../../../.agents/skills/improve-codebase-architecture/SKILL.md)
+- 术语表：[GLOSSARY.md](../../../GLOSSARY.md)
+- 决策记录：[docs/adr/](../../adr/README.md)
+- 架构总览：[docs/architecture/](../README.md)

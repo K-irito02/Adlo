@@ -4,7 +4,7 @@
 
 | 目录 | 内容 |
 |------|------|
-| [architecture/](./architecture/) | 系统架构、技术栈对齐、国际化、主题、工作区与检索 |
+| [architecture/](./architecture/) | 系统架构、技术栈对齐、国际化、主题、工作区与检索；[reviews/](./architecture/reviews/) 存放深度审查报告（按轮次归档） |
 | [adr/](./adr/) | 架构决策记录（ADR，按序号归档） |
 | [design-system/](./design-system/) | 设计 Token、主题、组件规范、可访问性、响应式、测试 |
 | [development/](./development/) | 工程约束（技术栈、双端、安全、Store、i18n）与日志系统操作手册 |
@@ -46,6 +46,7 @@
 - 工程约束 → [development/project-engineering-constraints.md](./development/project-engineering-constraints.md)
 - 日志系统手册 → [development/log-system-manual.md](./development/log-system-manual.md)
 - 经验教训索引 → [knowledge-base/README.md](./knowledge-base/README.md)
+- 架构审查报告 → [architecture/reviews/README.md](./architecture/reviews/README.md)
 - ADL 源码地图 → [analysis/adlo/README.md](./analysis/adlo/README.md)
 - 贡献指南 → [CONTRIBUTING.md](../CONTRIBUTING.md)
 - 安全策略 → [SECURITY.md](../SECURITY.md)

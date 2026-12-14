@@ -1,0 +1,958 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adlo 架构审查 · 2026-12-14</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({
+        startOnLoad: true,
+        theme: "dark",
+        securityLevel: "loose",
+        themeVariables: {
+          background: "#0a0f1a",
+          primaryColor: "#1e293b",
+          primaryTextColor: "#e2e8f0",
+          primaryBorderColor: "#475569",
+          secondaryColor: "#0f172a",
+          tertiaryColor: "#0b1120",
+          lineColor: "#64748b",
+          fontSize: "12px",
+          fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+        },
+      });
+    </script>
+    <style>
+      body { font-feature-settings: "kern"; }
+      .seam { stroke-dasharray: 4 4; }
+      .deep-band { background: linear-gradient(135deg, #0f172a, #1e293b); }
+      .badge { display: inline-flex; align-items: center; padding: .2rem .55rem; border-radius: 9999px; font-size: .7rem; letter-spacing: .04em; font-weight: 600; }
+      .b-strong { background: rgba(16,185,129,.15); color: #6ee7b7; }
+      .b-worth { background: rgba(245,158,11,.15); color: #fcd34d; }
+      .b-spec { background: rgba(148,163,184,.18); color: #cbd5e1; }
+      .t-tag { border: 1px solid #334155; color: #94a3b8; background: #0b1120; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .68rem; padding: .18rem .5rem; border-radius: 6px; }
+      .mermaid { display: flex; justify-content: center; }
+      .mermaid svg { max-width: 100%; height: 300px; }
+      .fade-cell { background: #0f172a; border: 1px solid #1e293b; color: #64748b; }
+      .cell { border: 1px solid #1f2937; background: #111827; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .diagram-shell { border: 1px solid #1e293b; background: #0a0f1a; border-radius: .6rem; padding: 1rem; }
+      .label-xs { font-size: .65rem; letter-spacing: .12em; text-transform: uppercase; color: #64748b; }
+      .strike { text-decoration: line-through; text-decoration-thickness: 1px; }
+      .card { border: 1px solid #1e293b; background: #0c1220; }
+    </style>
+  </head>
+  <body class="bg-[#070b14] text-slate-200 font-sans antialiased">
+    <main class="max-w-6xl mx-auto px-6 py-12 space-y-10">
+      <header class="space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p class="text-xs uppercase tracking-[0.2em] text-slate-500">Architecture review</p>
+            <h1 class="font-serif text-4xl mt-1 text-slate-100">Adlo · 加深深度的机会</h1>
+            <p class="text-sm text-slate-400 mt-2 mono">slot-1 @ 8c9db9257 · v0.1.6 之后 · 2026-12-14</p>
+          </div>
+          <div class="flex gap-2 text-xs">
+            <span class="badge b-strong">5 Strong</span>
+            <span class="badge b-worth">2 Worth exploring</span>
+            <span class="badge b-spec">1 Speculative</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs text-slate-400">
+          <div class="flex items-center gap-2"><span class="inline-block w-5 h-3 border border-slate-500 bg-[#0c1220]"></span>module</div>
+          <div class="flex items-center gap-2"><svg width="34" height="10"><line x1="1" y1="5" x2="33" y2="5" stroke="#64748b" stroke-width="1.5" class="seam"/></svg>seam</div>
+          <div class="flex items-center gap-2"><svg width="34" height="10"><line x1="1" y1="5" x2="30" y2="5" stroke="#f87171" stroke-width="2"/><path d="M30 1 L34 5 L30 9" fill="#f87171"/></svg>leakage</div>
+          <div class="flex items-center gap-2"><span class="inline-block w-5 h-4 rounded-sm deep-band border border-slate-600"></span>deep module</div>
+        </div>
+
+        <p class="text-sm text-slate-400 max-w-3xl leading-relaxed">
+          取材自最近 200 次提交的热点：终端（PTY 合批、背压、OpenConsole、resize 冻结）、重型差异与工作区作用域状态、四端桥接与标签宿主。
+          每条只报能指到 <span class="mono text-slate-300">file:line</span> 的摩擦；术语用 <span class="mono text-slate-300">/codebase-design</span> 的 module / interface / depth / seam / adapter / leverage / locality。
+          每条候选都附「用大白话说」与「after 之后怎么验」，方便落地后逐项复核。
+        </p>
+      </header>
+
+      <nav class="card rounded-lg p-4">
+        <p class="label-xs mb-2">candidates</p>
+        <ol class="grid md:grid-cols-2 gap-x-8 gap-y-1 text-sm">
+          <li><a class="hover:underline text-slate-300" href="#c1">01 · 终端会话「活着」只留一个 owner</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c2">02 · 写入 / 解析 / 改网格 / 上报收进一个 module</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c3">03 · 面板与中心共用一个 pane controller</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c4">04 · 四端接缝保留，手写扇出收回 descriptor</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c5">05 · 标签宿主所有权收进一个 module</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c6">06 · 差异代价分档下沉到 DiffViewer</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c7">07 · 工作区作用域状态：一个 schema，一条剪枝</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c8">08 · 删掉单实现 trait 与恒等映射</a></li>
+        </ol>
+      </nav>
+
+      <section id="candidates" class="space-y-8">
+
+        <!-- 01 -->
+        <article id="c1" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">01 · terminal</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">终端会话的「活着」只留一个 owner</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">in-process</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 五个 oracle 各自回答「会话还活着吗」</p>
+              <pre class="mermaid">
+flowchart LR
+  S["pane.sessionId<br/>落盘, hydration 再剥离"] --> Q["判定存活"]
+  A["createdSessionIds"] --> Q
+  B["liveSessionIds"] --> Q
+  C["retiredSessionIds"] --> Q
+  D["pool Map 的键"] --> Q
+  E["knownSessions (WS)"] --> Q
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  classDef store fill:#0f172a,stroke:#475569,stroke-dasharray:4 4,color:#cbd5e1
+  class A,B,C,D,E red
+  class S store
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一个 module 拥有身份，store 只表达意图</p>
+              <pre class="mermaid">
+flowchart LR
+  P["pane: 想要一个 shell"] --> R["session registry (deep)<br/>created · live · retired<br/>teardown 策略<br/>store 投影"]
+  R --> X["xterm pool"]
+  R --> W["WS 通道 / Rust session"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class R deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>app/features/terminal/terminalPtyRuntime.ts</li>
+                <li>app/features/terminal/terminalXtermPool.ts</li>
+                <li>shared/ipc/pty-ws.ts · crates/pty/src/session_manager.rs</li>
+                <li>stores/slices/terminalSliceTypes.ts</li>
+                <li>stores/persisted/terminalComposite.ts</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　同一事实有 5 个 owner，落盘的 <span class="mono text-slate-200">pane.sessionId</span> 只能算「也许还活着」，每个读者都得自己再问一次别的 oracle。</p>
+              <p><span class="label-xs">solution</span>　把 created / live / retired、三条 teardown 变体与 store 投影收进一个 module；store 只存「这里要一个 shell」，<span class="mono text-slate-200">sessionId</span> 由它投影出来。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 存活判定一处</li>
+                <li>· 不再持有第二 oracle</li>
+                <li>· 三条 teardown 归一</li>
+                <li>· 落盘脏字段消失</li>
+                <li>· locality: 修一次全好</li>
+                <li>· 测试改打 registry</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              终端会话就像一张「shell 进程的身份证」。现在这张身份证被抄了五份，分别放在运行时账本、xterm 池、WebSocket 客户端、Rust 后端和界面状态里；写到硬盘的那一份重启后已经过期，启动时还得专门擦掉。
+              于是只要有一处忘了核对，窗格就会显示一个已经不存在的会话，或者杀掉之后又「复活」成空白。after 之后只有一个登记处，别处看到的都是它的投影，不用再各自猜。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 终端窗格的新建、关闭、重建</li>
+                  <li>· 标签切换与激活</li>
+                  <li>· 应用重启后的会话恢复</li>
+                  <li>· <span class="mono">adl:terminal.tabs</span> 持久化内容</li>
+                  <li>· 浏览器模式的 preview PTY</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>新建标签并加到 3 个窗格，逐个点选都出现提示符。</li>
+                  <li>在一个窗格 <span class="mono">exit</span>，窗格应显示已终止；再点它应重建并出现提示符。</li>
+                  <li>切到别的标签再切回，不应空白或重复会话。</li>
+                  <li>重启应用，三个窗格都自动起 shell，而不是等你点。</li>
+                  <li>浏览器模式重复 1–3。</li>
+                  <li>用 <span class="mono">adlo/scripts/read-webview-state.mjs</span> 读 <span class="mono">adl:terminal.tabs</span>，确认没有残留的旧 sessionId。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+          <p class="text-xs text-slate-500 border-l-2 border-slate-700 pl-3">不触碰 ADR-0051 / 0052：只改身份归属，不改 resize 冻结与合批背压的数值。</p>
+        </article>
+
+        <!-- 02 -->
+        <article id="c2" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">02 · terminal</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">写入 / 解析 / 改网格 / 上报收进一个 module</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">in-process</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-2">before · 一条协议，四层薄壳，四只定时器</p>
+              <div class="space-y-1">
+                <div class="h-9 border-l-4 border-slate-600 bg-slate-800/40 flex items-center px-2 mono text-xs text-slate-300">flushWriteBufferSync（同步落地积压）</div>
+                <div class="h-9 border-l-4 border-slate-600 bg-slate-800/40 flex items-center px-2 mono text-xs text-slate-300">write('', cb)（把改网格排到解析队尾）</div>
+                <div class="h-9 border-l-4 border-slate-600 bg-slate-800/40 flex items-center px-2 mono text-xs text-slate-300">applyGrid → resize</div>
+                <div class="h-9 border-l-4 border-slate-600 bg-slate-800/40 flex items-center px-2 mono text-xs text-slate-300">onGridApplied → 上报 PTY</div>
+              </div>
+              <div class="mt-3 flex flex-wrap gap-1 text-[10px] mono text-slate-400">
+                <span class="cell rounded px-1.5 py-0.5">120 ms settle</span>
+                <span class="cell rounded px-1.5 py-0.5">80 ms refit</span>
+                <span class="cell rounded px-1.5 py-0.5">rAF fit</span>
+                <span class="cell rounded px-1.5 py-0.5">1000 ms 轮询</span>
+              </div>
+              <p class="mt-2 text-[11px] text-slate-400">可见性靠 <span class="mono">closest('[hidden]')</span> 探别家的 DOM</p>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-2">after · 一个 module 拥有顺序与节奏</p>
+              <div class="h-[9.25rem] rounded-md deep-band p-3 flex flex-col justify-center gap-1 border border-slate-700">
+                <span class="text-[10px] uppercase tracking-widest text-emerald-300">terminal output &amp; grid</span>
+                <span class="text-xs text-slate-400 mono">write → 落地 → 改网格 → 上报</span>
+                <span class="text-xs text-slate-400 mono">parse budget · visibility input</span>
+                <span class="text-xs text-slate-400 mono">settle / refit 同源</span>
+              </div>
+              <p class="mt-3 text-[11px] text-slate-400">宿主只说「现在可见 / 不可见」，module 不反查 DOM</p>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>app/features/terminal/terminalXtermPool.ts（854 L / 14 个公开方法）</li>
+                <li>components/terminal/XtermTerminal.tsx</li>
+                <li>app/features/terminal/terminalResizeController.ts</li>
+                <li>app/features/terminal/terminalPtyRuntime.ts</li>
+                <li>app/features/terminal/terminalFitGuard.ts</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　「只有 flush 之后才能 resize、resize 之后才能上报」只是注释与一条写入顺序测试；六个入口汇到 <span class="mono text-slate-200">applyGrid</span>，四处延迟各自为政。</p>
+              <p><span class="label-xs">solution</span>　把写入排空、网格提交、上报与预算收进一个 module；可见性从宿主作为输入参数传入，而不是让它去 probe 布局。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· interface: 14 → 少量动作</li>
+                <li>· 不变量由 module 守</li>
+                <li>· 可见性成为输入</li>
+                <li>· 四只定时器归一</li>
+                <li>· 测试越过私有 cast</li>
+                <li>· 折叠面板不再漏判</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              终端刷屏时，前端要先收字节、再解析、最后才改尺寸。顺序错了就会留下「鬼影」：旧宽度的字符混进新网格。现在这个顺序只写在注释里，靠四个来源不同的定时器凑出来；
+              连「这个终端现在看不看得见」都是去猜别的面板留下的 <span class="mono">hidden</span> 标记。after 之后，这段流水线像一间有门卫的屋子：改网格要排队，宿主只告诉它看不看得见，它不再偷看别人的 DOM。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 高吞吐输出下的输入手感</li>
+                  <li>· 面板/窗口拖拽缩放</li>
+                  <li>· 字号变化与 fit</li>
+                  <li>· TUI（备用屏幕）渲染器切换</li>
+                  <li>· 后台标签解析预算</li>
+                  <li>· 右面板折叠时的可见性判定</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>跑一个大输出（构建日志或 <span class="mono">cmd /c type 大文件</span>），期间持续打字，输入不应明显卡顿。</li>
+                  <li>拖拽面板宽度：拖拽中不跟随，松手约 120 ms 一次落位；<span class="mono">tty</span> 里 <span class="mono">tput cols</span> 与可视宽度一致。</li>
+                  <li>打开 OpenCode TUI，全屏重绘无右缘残影；切回 shell 无黑帧。</li>
+                  <li>切到文件面板（终端 hidden）制造后台输出，再切回：内容追平且完整。</li>
+                  <li>折叠右面板，<span class="mono">window.__adlPerf.snapshot()</span> 里该会话 hidden 应与实际一致。</li>
+                  <li>字号 +/- 后，网格与 PTY 尺寸一致，无残留字符。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 03 -->
+        <article id="c3" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">03 · terminal</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">面板与中心共用一个 pane controller</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-worth">Worth exploring</span>
+              <span class="t-tag">in-process</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 两份动作、四层转发，全局 effect 跑两遍</p>
+              <pre class="mermaid">
+flowchart TB
+  subgraph P["右侧面板"]
+    direction LR
+    P1["useTerminalPanel 340L"] --> P2["useTerminalPtyLifecycle"]
+    P2 --> P3["useTerminalTabActions"]
+    P3 --> P4["useTerminalShellManagement 18/20 字段是转出"]
+  end
+  subgraph C["中心"]
+    direction LR
+    C1["useTerminalView 166L"] --> C2["同一套 handleAddPane<br/>handleSwapPanes …"]
+  end
+  P1 -. 复制 .-> C1
+  classDef dup fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  class P3,P4,C2 dup
+  style P fill:#0b1220,stroke:#334155
+  style C fill:#0b1220,stroke:#334155
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一个 controller，两个薄视图</p>
+              <pre class="mermaid">
+flowchart LR
+  subgraph M["pane controller (deep)"]
+    direction TB
+    m1["标签 / 窗格动作"] --- m2["生命周期 effect 一次"] --- m3["布局与标注"]
+  end
+  V1["TerminalPanel"] --> M
+  V2["CenterTerminalView"] --> M
+  style M fill:#0b1220,stroke:#334155,color:#e2e8f0
+  classDef faded fill:#111827,stroke:#1f2937,color:#94a3b8
+  class m1,m2,m3 faded
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>features/terminal/useTerminalPanel.ts（340 L）</li>
+                <li>features/terminal/useTerminalView.ts（166 L）</li>
+                <li>features/terminal/useTerminalTabActions.ts · useTerminalShellManagement.ts</li>
+                <li>features/terminal/TerminalPanel.tsx · features/center/CenterTerminalView.tsx</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　增删窗格、拖拽重排、交换、标注在两处各写一遍；四个 hook 层里三层只是逐字转出，50 个字段的 interface 和实现一样宽。</p>
+              <p><span class="label-xs">solution</span>　窗格状态机与动作收进一个 controller；面板与中心只渲染，不再各自组装一份。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 修一处，两边同步</li>
+                <li>· interface 收缩</li>
+                <li>· 全局 effect 只挂一次</li>
+                <li>· 约 170 行重复消失</li>
+                <li>· leverage: 2 宿主 1 实现</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              同一块终端，放在右侧面板和放在中间，是两套几乎一样的代码各写了一遍：加窗格、关窗格、拖顺序、交换、写标注。修了面板忘了中心，就成了「面板能拖、中心拖不动」。
+              after 之后只有一份操作逻辑，两个位置只是换了外壳；主题和字号这类全局监听也不会各挂一遍。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 面板终端与中心终端</li>
+                  <li>· 窗格增删 / 拖拽 / 交换 / 标注</li>
+                  <li>· 布局持久化</li>
+                  <li>· 主题跟随与字号跟随</li>
+                  <li>· 自定义布局卡片</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>面板终端加 3 个窗格，拖边界，打开自定义布局卡片交换两个窗格并标注。</li>
+                  <li>把该终端移到中心，重复同样动作，行为应一致。</li>
+                  <li>重启应用，两处布局都按标签恢复。</li>
+                  <li>切换亮/暗主题，两处 xterm 都跟着变且不闪。</li>
+                  <li>调字号，两处同时生效。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 04 -->
+        <article id="c4" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">04 · bridge</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">四端接缝保留，手写扇出收回 descriptor</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-worth">Worth exploring</span>
+              <span class="t-tag">ports &amp; adapters</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 一个方法 = 9–13 个文件，三端只加 no-op</p>
+              <pre class="mermaid">
+flowchart LR
+  I["plugin.listBuiltin"] --> H["httpBridge +10L"]
+  I --> T["tauri-bridge +2L（...http）"]
+  I --> P["preview-bridge +2L（Proxy）"]
+  I --> M["mock +2L（空实现）"]
+  I --> R["handler / router / capability"]
+  I --> F["8 个测试 fixture 各 +1L"]
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  class T,P,M red
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一处声明，四端仍在，只是不再手抄</p>
+              <pre class="mermaid">
+flowchart LR
+  D["domain descriptor<br/>route + command + 不支持语义"] --> G["生成 / 校验"]
+  G --> H2["http"]
+  G --> T2["tauri"]
+  G --> P2["preview"]
+  G --> M2["mock"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class D deep
+  classDef ok fill:#052e2b,stroke:#34d399,color:#a7f3d0
+  class H2,T2,P2,M2 ok
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>shared/ipc/*.ts（36 个文件，约 250 个方法声明）</li>
+                <li>httpBridge.ts（1523 L）· tauri-bridge/index.ts · preview-bridge/index.ts（360 L）</li>
+                <li>mock-bridge.ts + mock/*（28 个文件）</li>
+                <li>scripts/check-bridge-parity.mjs（21 域 × 4 端手维护）</li>
+                <li>shared/ipc/browser.ts:72–101（createForTab 十个位置参数）</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　「四端各自实现」实际是一个实现加三个转换层，扇出只能靠脚本里的手写清单兜住；位置参数让三端按设计丢弃的字段还能传错序。</p>
+              <p><span class="label-xs">solution</span>　每个域一份 descriptor 描述路由、命令与不支持语义，四端由它生成或校验；新增方法的入口参数收成一个 request 对象。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 一处声明，四端存在</li>
+                <li>· 漏接线由生成兜住</li>
+                <li>· no-op 漂移消失</li>
+                <li>· 新域 13 文件 → 约 3</li>
+                <li>· 位置参数 → 具名对象</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              应用里每个后端能力在前端有四份「接线」：桌面、浏览器预览、HTTP、mock。真正写逻辑的只有一份，另外三份大多是转手或空实现。加一个方法要改十来个文件，还靠一个手写清单脚本防止漏。
+              after 之后，每个域只写一份「这个能力长什么样」的说明，四份接线由它生成或校验——四端仍然都在，只是不用手抄三遍，也不会出现 mock 说「支持」而浏览器其实不支持的漂移。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 所有 IPC 域（workspace / browser / terminal / plugin …）</li>
+                  <li>· 桌面、浏览器预览、mock 三种运行形态</li>
+                  <li>· capability 与 Tauri 命令声明</li>
+                  <li>· bridge parity 门禁</li>
+                  <li>· 浏览器标签创建的参数传递</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>跑 <span class="mono">pnpm --dir adlo run check:repo</span>（含 <span class="mono">check:bridge-parity</span>）应绿。</li>
+                  <li>桌面端走关键链路：打开工作区、开浏览器标签、开终端、插件面板列表、剪贴板历史。</li>
+                  <li>浏览器预览模式重复 2。</li>
+                  <li>停掉 ad-server 再开浏览器模式：mock 回退仍可用，插件能力不应谎报「支持」。</li>
+                  <li>新建浏览器标签首帧无 800×600 布局闪烁（<span class="mono">createForTab</span> 改具名参数后逐项核对）。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+          <div class="rounded-md bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs text-amber-200">
+            与 <span class="mono">.agents/rules/bridge-four-implementation-pattern.md</span>「四端独立实现」字面冲突：四端仍全部存在、行为仍一致，冲突只在「谁写这四份」。值得重开规则，或至少允许 descriptor 生成后由 parity 脚本反向校验。
+          </div>
+        </article>
+
+        <!-- 05 -->
+        <article id="c5" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">05 · tabs</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">标签宿主所有权收进一个 module</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">in-process</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 66 处自行重算「这个标签在哪个宿主」</p>
+              <div class="grid grid-cols-[repeat(11,minmax(0,1fr))] gap-1" aria-hidden="true">
+                <span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span>
+                <span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span>
+                <span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span>
+                <span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span>
+                <span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span>
+                <span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span><span class="cell h-4 rounded-sm"></span>
+              </div>
+              <p class="mt-2 text-[11px] text-slate-400">20+ 个 module 各自读可变字段 <span class="mono">location</span>；竞态已经逼出第三份谓词 <span class="mono">shouldHostHideTab</span>（注释：谁后跑谁赢）</p>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一个 module 守三条不变量</p>
+              <div class="rounded-md deep-band p-3 text-slate-200 border border-slate-700">
+                <p class="text-[10px] uppercase tracking-widest text-emerald-300">tab hosting</p>
+                <ul class="mt-2 space-y-1 text-xs mono text-slate-300">
+                  <li>launcher 永不消失</li>
+                  <li>refId 不悬空</li>
+                  <li>panel activeTab 钳制</li>
+                </ul>
+              </div>
+              <div class="mt-3 space-y-1 text-xs text-slate-400">
+                <p>→ 池 / WebView 生命周期</p>
+                <p>→ 侧栏与面板选择器</p>
+                <p>→ 持久化键（center / browser / terminal）</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>stores/slices/tabLocation.ts · centerTabsSlice.ts · centerActions.ts</li>
+                <li>stores/persisted/pruneWiring.ts</li>
+                <li>features/browser/browserPoolSingleton.ts（第三份谓词）</li>
+                <li>selectors.ts + 约 20 个消费者 module</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　宿主归属是每个标签上的可变字段，66 处各自重算，跨 4 个 store 与原生池的迁移没有一处负责校验不变量。</p>
+              <p><span class="label-xs">solution</span>　一个 tab hosting module 拥有 location、五条迁移入口与三条不变量；消费者问它，不再自己组合字段。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 66 处判定 → 1 interface</li>
+                <li>· 迁移只需一次调用</li>
+                <li>· 竞态谓词删除</li>
+                <li>· 不变量由 module 守</li>
+                <li>· 持久化键同源</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              一个标签到底在中间还是在右侧面板，本来只是一个字段。但几乎每个模块都自己读这个字段再判断一次（66 处）；移动标签要同时改两三个 store，还得记得收尾。
+              隐藏/显示抢跑过一次，只好再加第三份判断「谁后跑谁赢」。after 之后，「标签住哪」由一个模块说了算，移动就是一次调用，不变量由它兜住。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 中心标签 / 面板标签 / 底层标签</li>
+                  <li>· 关闭与清空面板</li>
+                  <li>· DSH 标签的进程生命周期</li>
+                  <li>· 重启后的位置恢复</li>
+                  <li>· divider strip（贴边命中带）</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>面板开两个浏览器标签，把一个移到中心再移回面板：位置与内容都不丢。</li>
+                  <li>关闭面板：中心标签不应被关；清空面板：中心不受影响。</li>
+                  <li>中心开 DSH 标签，关闭它应退出进程，不因宿主迁移而泄漏。</li>
+                  <li>重启：中心/面板各自回到原位置。</li>
+                  <li>中心与面板贴边时拖分隔线，divider strip 仍能抓住命中带。</li>
+                  <li>浏览器模式：面板与中心 iframe 位置正确，无空白。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+          <p class="text-xs text-slate-500 border-l-2 border-slate-700 pl-3">ADR-0001 / 0031 / 0043 的落地不变：只收拢归属判定，不改 UDF 拓扑与 new-window 路由。</p>
+        </article>
+
+        <!-- 06 -->
+        <article id="c6" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">06 · diff</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">差异代价分档下沉到 DiffViewer</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">in-process</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 策略是调用方的决定，3 个调用点只 1 个做对</p>
+              <pre class="mermaid">
+flowchart LR
+  A["DiffEditorSection"] -- 有门 --> G["HeavyPreviewGate<br/>确认后 plain 双栏"]
+  B["PatchReviewSection"] -- 无门 --> MV["MergeView 全量 diff"]
+  C["EditorSurfaceShell"] -- 无门 --> MV
+  MV --> P["上万行补丁仍全量构建"]
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  classDef ok fill:#052e2b,stroke:#34d399,color:#a7f3d0
+  class B,C,MV,P red
+  class A,G ok
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · DiffViewer 自己判档，自己选渲染</p>
+              <pre class="mermaid">
+flowchart LR
+  A2["3 个调用点<br/>只给内容"] --> D["DiffViewer (deep)<br/>classifyDiffTier<br/>plain / MergeView<br/>折叠 + 行号 + 同步"]
+  D --> L["light / degraded<br/>MergeView"]
+  D --> H["heavy<br/>plain 双栏 + 折叠"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class D deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>features/diff-viewer/DiffViewer.tsx（96 L，三元 + 手写比较器）</li>
+                <li>SideBySideDiffViewer.tsx · InlineDiffViewer.tsx</li>
+                <li>regions/right-panel/panels/DiffEditorSection.tsx</li>
+                <li>panels/PatchReviewSection.tsx · EditorSurfaceShell.tsx</li>
+                <li>diffViewerUtils.ts · heavyLineDiff.ts（两份折叠）</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　「不进 MergeView」与「进便宜路径」是同一个策略的两半，却分居调用方与组件；另两个调用点照样构造全量 MergeView，而 DiffViewer 自己只有三元表达式。</p>
+              <p><span class="label-xs">solution</span>　让 DiffViewer 成为 tier 策略的 module：自己判档、选 plain / MergeView、管折叠；调用方只给内容。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 三处自动生效</li>
+                <li>· 重型补丁不再进 MergeView</li>
+                <li>· 折叠只剩一份</li>
+                <li>· 手写比较器消失</li>
+                <li>· 死 wire 一并删除</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              超大文件或补丁不该一上来就做全量差异。应用现在会先问一句「这个很大，真要打开吗」，确认后改走轻量双栏。问题是这句问话只写在「变更面板」里；
+              补丁评审和编辑器表面也调用同一个差异组件，却跳过了问话，于是上万行的补丁会直接构造一个要一到一秒半才能出来的重型视图。after 之后，判断放在差异组件自己身上：谁来都先判档，再决定用哪种渲染。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 变更面板差异预览</li>
+                  <li>· 补丁评审（PatchReviewSection）</li>
+                  <li>· 编辑器表面差异（EditorSurfaceShell）</li>
+                  <li>· 未变更行折叠、行号、滚动同步</li>
+                  <li>· 重型确认门（heavy gate）</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>造一个 &gt;10k 行补丁，在变更面板打开：应先出重型确认门，确认后是 plain 双栏，不是 MergeView。</li>
+                  <li>同一补丁在「补丁评审」打开：也应有同样的门（此前没有）。</li>
+                  <li>编辑器表面打开同类大 diff：同上。</li>
+                  <li>换一个 &lt;3000 行的 diff：直接 MergeView，行内高亮与折叠正常。</li>
+                  <li>双栏滚动同步、行号着色、折叠展开都还在。</li>
+                  <li>切换文件后不残留上一份折叠状态。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 07 -->
+        <article id="c7" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">07 · state</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">工作区作用域状态：一个 schema，一条剪枝</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">ports &amp; adapters</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 一个结构，四个存储，三份校验，三个写构造</p>
+              <pre class="mermaid">
+flowchart LR
+  BG["BranchGraph ≥1430L"] --> b1["builder #1"]
+  BG --> b2["builder #2"]
+  BG --> b3["builder #3"]
+  b1 --> V["sanitize ×3"]
+  V --> SQ["SQLite KV blob"]
+  V --> DJ["dev 预览 JSON"]
+  V --> MK["mock 内存"]
+  V --> LS["localStorage（105 键）"]
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  class b1,b2,b3,SQ,DJ,MK,LS red
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一个 module，两个 adapter</p>
+              <pre class="mermaid">
+flowchart LR
+  subgraph W["workspace-scoped state (deep)"]
+    direction TB
+    w1["一份 schema"] --- w2["一条剪枝策略"] --- w3["删除即清"]
+  end
+  BG2["BranchGraph"] --> W
+  W --> A1["SQLite adapter"]
+  W --> A2["localStorage / dev adapter"]
+  style W fill:#0b1220,stroke:#334155,color:#e2e8f0
+  classDef faded fill:#111827,stroke:#1f2937,color:#94a3b8
+  class w1,w2,w3 faded
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>stores/persisted/registry.ts（105 条）· prune.ts</li>
+                <li>crates/server/src/git_vis_branch_label_state.rs</li>
+                <li>workspace_sidebar.rs · crates/storage/src/purge.rs</li>
+                <li>git-visualization/charts/BranchGraph.tsx</li>
+                <li>dev/previewWorkspaceService/index.ts · mock/mock-workspace.ts</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　同一个分支标签结构有 4 个后端、3 份校验器与 3 处相同的写构造；加一个字段要动约 20 个文件，而剪枝策略一边剪、一边刻意不剪。</p>
+              <p><span class="label-xs">solution</span>　一个 workspace-scoped state module 拥有 schema、load / save / remove 与剪枝；SQLite 与 localStorage 降为两个 adapter。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 加字段只改一处</li>
+                <li>· 剪枝只有一条规则</li>
+                <li>· 校验器只剩一份</li>
+                <li>· 删除工作区即清</li>
+                <li>· 图表组件卸下持久化</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              像「分支标签的颜色和顺序」这种跟着工作区走的小状态，现在有四个存法：桌面 SQLite、浏览器 dev 的 JSON 文件、mock 内存、以及 localStorage。同一个结构有三份校验，写入逻辑抄了三遍。
+              加一个新字段要改二十来个文件，还容易忘掉「删除工作区时清掉」。after 之后，这类状态只有一个模块管：一份 schema、一条剪枝规则，SQLite 和 localStorage 只是两个抽屉。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 分支标签颜色与顺序</li>
+                  <li>· 工作区删除 / 移除时的清理</li>
+                  <li>· 工具栏与导航器折叠状态</li>
+                  <li>· 终端布局与 active id 回退</li>
+                  <li>· dev 预览与浏览器 mock 的存储路径</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>给分支改色并拖顺序，重启后应保持。</li>
+                  <li>删除一个工作区，再重新添加同名/同路径工作区：颜色与顺序不应「复活」（查 SQLite <span class="mono">app_state</span> 与 localStorage）。</li>
+                  <li>浏览器 dev 模式重复 1–2（数据落在 dev 预览 JSON）。</li>
+                  <li>工作区列表为空时启动，不应把已有状态清空（空表不剪枝）。</li>
+                  <li>工具栏折叠、导航器折叠、终端布局重启后仍按工作区/标签恢复。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+          <div class="rounded-md bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs text-amber-200">
+            与 <span class="mono">.agents/rules/workspace-scoped-state.md</span> 同向（规则本就要求「统一 load/save/remove 模块」），但要把「active id 刻意不剪枝」这条例外显式化——目前它是每个字段各选一次。
+          </div>
+        </article>
+
+        <!-- 08 -->
+        <article id="c8" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">08 · deletion test</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">删掉单实现 trait 与恒等映射</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-spec">Speculative</span>
+              <span class="t-tag">in-process</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-2">before · interface 与 implementation 一样高</p>
+              <div class="space-y-2">
+                <div class="flex items-end gap-2">
+                  <div class="w-16 h-14 fade-cell rounded-sm flex items-center justify-center text-[10px]">9 方法</div>
+                  <div class="w-16 h-16 cell rounded-sm flex items-center justify-center text-[10px] text-slate-400">1 实现</div>
+                  <span class="mono text-[11px] text-slate-400">PtySystem trait</span>
+                </div>
+                <div class="flex items-end gap-2">
+                  <div class="w-16 h-8 fade-cell rounded-sm flex items-center justify-center text-[10px]">5 项</div>
+                  <div class="w-16 h-8 cell rounded-sm flex items-center justify-center text-[10px] text-slate-400">5 项</div>
+                  <span class="mono text-[11px] text-slate-400">SHELL_MAP 恒等</span>
+                </div>
+                <div class="flex items-end gap-2">
+                  <div class="w-16 h-6 fade-cell rounded-sm flex items-center justify-center text-[10px]">23 L</div>
+                  <div class="w-16 h-6 cell rounded-sm flex items-center justify-center text-[10px] text-slate-400">0 逻辑</div>
+                  <span class="mono text-[11px] text-slate-400">index.ts barrel</span>
+                </div>
+              </div>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-2">after · 删掉之后复杂度不会重新出现在调用点</p>
+              <div class="space-y-2">
+                <div class="flex items-center gap-2"><div class="w-32 h-2 rounded bg-emerald-400"></div><span class="mono text-[11px] text-slate-400 strike">PtySystem trait</span></div>
+                <div class="flex items-center gap-2"><div class="w-32 h-2 rounded bg-emerald-400"></div><span class="mono text-[11px] text-slate-400 strike">SHELL_MAP</span></div>
+                <div class="flex items-center gap-2"><div class="w-32 h-2 rounded bg-emerald-400"></div><span class="mono text-[11px] text-slate-400 strike">index.ts barrel</span></div>
+                <div class="flex items-center gap-2"><div class="w-32 h-2 rounded bg-emerald-400"></div><span class="mono text-[11px] text-slate-400 strike">mock 三文件包一个变量</span></div>
+              </div>
+              <p class="mt-4 text-[11px] text-slate-400">反例：<span class="mono">git_vis_branch_label_state.rs</span> 的 load/save 很薄，但它是 blob 语义唯一 owner，删除会把剪枝推给 handler —— 保留。</p>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>crates/pty/src/traits.rs（56 L，9 方法，1 实现）</li>
+                <li>terminalPtyRuntime.ts:408（SHELL_MAP 唯一调用点）</li>
+                <li>features/diff-viewer/index.ts（23 L 纯 re-export）</li>
+                <li>mock/mock-shared-workspace.ts · mock-shared.ts · mock-workspace.ts</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　单实现的 trait、恒等映射、纯 re-export barrel 与三文件包一个变量，让读者每看一眼都要多跳一层，而删除不会把复杂度推给任何调用方。</p>
+              <p><span class="label-xs">solution</span>　按 deletion test 逐项删除或用具体类型替代；保留 <span class="mono text-slate-200">git_vis_branch_label_state</span> 这类「薄但语义唯一」的 module。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 少 5 个文件面</li>
+                <li>· 少一层跳转</li>
+                <li>· 门禁更简单</li>
+                <li>· 读者少一次确认</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              有些代码看起来像抽象，其实只有一个实现；有些映射表左边和右边一模一样；有些文件只是把别处的东西再导出一次。它们不承担任何变化，只让读代码的人多跳一层。
+              after 之后按 deletion test 删掉这些；真正有语义的模块（比如分支标签状态的存取）保留。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· PTY 会话建立与 shell 选择</li>
+                  <li>· 差异组件的导出面</li>
+                  <li>· mock 模式的可用性</li>
+                  <li>· Rust 侧 clippy / 测试门禁</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>新建 PowerShell / Bash / CMD 三种 shell 各一个窗格，都能起。</li>
+                  <li><span class="mono">cargo test -p adl-pty</span> 与 <span class="mono">cargo clippy -p adl-pty --all-targets</span> 应绿。</li>
+                  <li>差异组件的三个调用点都正常渲染（可复用 06 的检查）。</li>
+                  <li>无 ad-server 的浏览器 mock 模式仍能开浏览器标签与插件面板。</li>
+                  <li>全局搜索确认没有残留 import 指向被删的 barrel。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section id="top-recommendation" class="scroll-mt-6">
+        <div class="rounded-xl border-2 border-emerald-500/40 bg-[#0a1410] p-7 space-y-3">
+          <p class="label-xs text-emerald-500">top recommendation</p>
+          <h2 class="font-serif text-3xl text-slate-100">先做 06 · 差异代价分档下沉到 DiffViewer</h2>
+          <p class="text-sm text-slate-300 leading-relaxed max-w-3xl">
+            三个调用点里已经有一个做对了：把门从调用方移到 <span class="mono text-slate-100">DiffViewer</span>，另两个自动受益，
+            而影响面只有三处——同时把 96 行的 pass-through 变成拥有策略的 deep module，一次拿到 locality 与 leverage。
+          </p>
+          <p class="text-sm text-slate-400 max-w-3xl">
+            01（终端会话身份）和 07（工作区状态）是更大的猎物，但要动 store 形状与持久化 schema，适合在 06 落地并验证后再开。
+          </p>
+          <a href="#c6" class="inline-block text-sm mono text-emerald-400 hover:underline">↗ 回到候选 06</a>
+        </div>
+      </section>
+
+      <footer class="text-xs text-slate-600 pb-6">
+        只读审查；生成时未修改仓库代码。候选只描述 friction 与方向，interface 设计留到选定后的 grilling 环节。
+        报告存放于 <span class="mono">docs/architecture/reviews/2026-12-14-deepening/</span>。
+      </footer>
+    </main>
+  </body>
+</html>

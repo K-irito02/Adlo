@@ -31,6 +31,13 @@
 | [theming.md](./cross-cutting/theming.md) | 主题系统架构 |
 | [internationalization.md](./cross-cutting/internationalization.md) | 国际化架构设计 |
 
+### reviews/ — 审查报告
+
+| 文档 | 内容 |
+|------|------|
+| [reviews/README.md](./reviews/README.md) | 加深深度审查的轮次索引；候选按能力域回链到具体轮次 |
+| [reviews/REPORT-REQUIREMENTS.md](./reviews/REPORT-REQUIREMENTS.md) | 审查报告规范：暗主题、通俗说明、after 验证清单、存放与索引、自检 |
+
 ## 相关文档
 
 - [设计系统](../design-system/) — UI 设计系统规范
