@@ -3,14 +3,18 @@ use std::ffi::OsString;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 
-use async_trait::async_trait;
 use rust_pty::{
     NativePtySystem, PtyConfig, PtySystem as RustPtySystem, WindowsPtyChild, WindowsPtyMaster,
 };
 use tokio::io::AsyncReadExt;
 use tokio::sync::Mutex;
 
-use crate::traits::{PtySession, PtyStatus, PtySystem};
+/// PTY 会话状态（诊断读数）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum PtyStatus {
+    Running,
+    Terminated,
+}
 
 /// 注入给所有终端会话的环境变量。
 ///
@@ -78,18 +82,15 @@ pub enum PtyCommand {
 /// rust-pty 的 PTY 系统实现
 pub struct RustPtySystemImpl;
 
-#[async_trait]
-impl PtySystem for RustPtySystemImpl {
-    type Session = RustPtySessionImpl;
-
-    async fn spawn(
+impl RustPtySystemImpl {
+    pub async fn spawn(
         &self,
         program: &str,
         args: &[String],
         cwd: &str,
         cols: u16,
         rows: u16,
-    ) -> Result<Self::Session, std::io::Error> {
+    ) -> Result<RustPtySessionImpl, std::io::Error> {
         tracing::debug!(
             program = %program,
             args = ?args,
@@ -164,29 +165,28 @@ impl RustPtySessionImpl {
     }
 }
 
-#[async_trait]
-impl PtySession for RustPtySessionImpl {
-    fn id(&self) -> &str {
+impl RustPtySessionImpl {
+    pub fn id(&self) -> &str {
         &self.id
     }
 
-    fn shell(&self) -> &str {
+    pub fn shell(&self) -> &str {
         &self.shell
     }
 
-    fn cwd(&self) -> &str {
+    pub fn cwd(&self) -> &str {
         &self.cwd
     }
 
-    fn status(&self) -> PtyStatus {
+    pub fn status(&self) -> PtyStatus {
         PtyStatus::Running
     }
 
-    fn size(&self) -> (u16, u16) {
+    pub fn size(&self) -> (u16, u16) {
         (self.cols.load(Ordering::Relaxed), self.rows.load(Ordering::Relaxed))
     }
 
-    async fn read(&self, buf: &mut [u8]) -> Result<usize, std::io::Error> {
+    pub async fn read(&self, buf: &mut [u8]) -> Result<usize, std::io::Error> {
         let mut master = self.master.lock().await;
         match master.as_mut() {
             Some(m) => m.read(buf).await,
@@ -194,13 +194,13 @@ impl PtySession for RustPtySessionImpl {
         }
     }
 
-    async fn write(&self, data: &[u8]) -> Result<(), std::io::Error> {
+    pub async fn write(&self, data: &[u8]) -> Result<(), std::io::Error> {
         self.command_tx
             .send(PtyCommand::Write(data.to_vec()))
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "PTY session closed"))
     }
 
-    async fn resize(&self, cols: u16, rows: u16) -> Result<(), std::io::Error> {
+    pub async fn resize(&self, cols: u16, rows: u16) -> Result<(), std::io::Error> {
         self.command_tx.send(PtyCommand::Resize(cols, rows)).map_err(|_| {
             std::io::Error::new(std::io::ErrorKind::BrokenPipe, "PTY session closed")
         })?;
@@ -210,7 +210,7 @@ impl PtySession for RustPtySessionImpl {
         Ok(())
     }
 
-    async fn kill(&self) -> Result<(), std::io::Error> {
+    pub async fn kill(&self) -> Result<(), std::io::Error> {
         let mut child = self.child.lock().await;
         match child.as_mut() {
             Some(c) => c.kill().map_err(std::io::Error::other),
@@ -222,7 +222,6 @@ impl PtySession for RustPtySessionImpl {
 #[cfg(test)]
 mod tests {
     use super::{RustPtySessionImpl, terminal_env};
-    use crate::traits::PtySession;
     use std::ffi::OsString;
     use std::path::PathBuf;
     use std::sync::Arc;

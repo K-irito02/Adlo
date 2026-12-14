@@ -6,9 +6,8 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::RwLock;
 
 use crate::coalesce::OutputCoalescer;
-use crate::rust_pty_impl::{PtyCommand, RustPtySystemImpl};
+use crate::rust_pty_impl::{PtyCommand, PtyStatus, RustPtySessionImpl, RustPtySystemImpl};
 use crate::shell_resolver::ShellResolver;
-use crate::traits::{PtySession, PtyStatus, PtySystem};
 use adl_errors::AppError;
 
 /// 等待输出合批的落地截止时间；`None`（无待落地内容）时不会就绪，空闲会话不会被唤醒。
@@ -31,7 +30,7 @@ pub trait PtyEventEmitter: Send + Sync + 'static {
 
 /// 会话句柄
 pub struct PtySessionHandle {
-    pub session: Arc<dyn PtySession>,
+    pub session: Arc<RustPtySessionImpl>,
     pub reader_task: tokio::task::JoinHandle<()>,
 }
 

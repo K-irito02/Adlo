@@ -7,12 +7,6 @@ import { terminalXtermPool } from './terminalXtermPool';
 import { shouldFitTerminal } from './terminalFitGuard';
 import { flushCrossSliceWrites } from '@stores/storageHelpers';
 
-const SHELL_MAP: Record<TerminalProfile, string> = {
-  powershell: 'powershell',
-  bash: 'bash',
-  cmd: 'cmd',
-};
-
 /** Dev-only Performance 标记：不写 console、不进生产包，供 DevTools Performance 面板排查启动耗时。 */
 function devMark(name: string, id: string): void {
   if (!import.meta.env.DEV || typeof performance === 'undefined') {
@@ -405,7 +399,7 @@ export class TerminalPtyRuntime {
 
       devMark('measure-done', paneId);
       const result = await window.digitalLife.pty.create({
-        shell: SHELL_MAP[profile],
+        shell: profile,
         cwd,
         cols,
         rows,
