@@ -11,6 +11,7 @@
 | 会话账本 | `frontend/src/app/features/terminal/terminalSessionRegistry.ts` | created / live / retired 身份与窗格绑定；teardown 策略的唯一账本 |
 | xterm 池 | `frontend/src/app/features/terminal/terminalXtermPool.ts` | 按 sessionId 持有 xterm；离屏测量、rekey、网格提交、fit/主题/字号、按缓冲区切换渲染器 |
 | 输出节奏 | `frontend/src/app/features/terminal/terminalWritePacer.ts`、`terminalOutputPacing.ts` | 写入合批与首屏补写、待写字节账本、rAF 预算、可见性与解析预算策略 |
+| 网格提交 | `frontend/src/app/features/terminal/terminalGridCommitter.ts` | 待提交尺寸合并、解析队列排队、resize/refresh 与 PTY 上报 |
 | 尺寸控制 | `frontend/src/app/features/terminal/terminalResizeController.ts` | rAF 合并尺寸请求；shell 与 TUI 拖拽期冻结、停止变化后一次提交 |
 | 视图 Hook | `frontend/src/app/features/terminal/useTerminalPtyLifecycle.ts`、`useTerminalPaneController.ts` | 启动单例、活动标签激活 effect、转发输入/缩放/kill；面板与中心共用的窗格动作组合 |
 | 窗格组件 | `components/terminal/TerminalPaneView.tsx` | 单窗口：xterm + 右上角动作 + 错误提示 |
