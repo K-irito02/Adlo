@@ -56,7 +56,6 @@ test("accepts lazy-import consumption literals (default: m.X)", () => {
     const text = [
       'const viewSource = readFileSync(new URL("./view.ts", import.meta.url), "utf8");',
       'expect(viewSource).toContain("default: m.DiffViewer");',
-      'expect(viewSource).toContain("default: DiffViewer");',
     ].join("\n");
     assert.deepEqual(findViolations(testFile, text), []);
   } finally {

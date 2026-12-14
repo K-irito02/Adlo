@@ -44,26 +44,26 @@ export interface WorkspaceScopedStore<T> {
 
 function parseBuckets<T>(raw: string | null, sanitizeBucket: (value: unknown) => T | undefined) {
   if (raw === null) {
-    return { corrupted: false, state: { workspaces: {} } as WorkspaceBucketMap<T> };
+    return { workspaces: {} } as WorkspaceBucketMap<T>;
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return { corrupted: true, state: { workspaces: {} } as WorkspaceBucketMap<T> };
+    return { workspaces: {} } as WorkspaceBucketMap<T>;
   }
   // 损坏的顶层形状按「没有状态」处理；形状合法但单桶畸形时按共享 schema 丢弃该桶。
   if (!isPlainObject(parsed) || !isPlainObject(parsed.workspaces)) {
-    return { corrupted: true, state: { workspaces: {} } as WorkspaceBucketMap<T> };
+    return { workspaces: {} } as WorkspaceBucketMap<T>;
   }
-  return { corrupted: false, state: sanitizeWorkspaceBuckets(parsed, sanitizeBucket) };
+  return sanitizeWorkspaceBuckets(parsed, sanitizeBucket);
 }
 
 export function createWorkspaceScopedStore<T>(
   options: WorkspaceScopedStoreOptions<T>,
 ): WorkspaceScopedStore<T> {
   const read = async (): Promise<WorkspaceBucketMap<T>> =>
-    parseBuckets(await options.adapter.read(), options.sanitizeBucket).state;
+    parseBuckets(await options.adapter.read(), options.sanitizeBucket);
 
   const activeIds = async (): Promise<ReadonlySet<string> | null> => {
     if (!options.activeWorkspaceIds) {

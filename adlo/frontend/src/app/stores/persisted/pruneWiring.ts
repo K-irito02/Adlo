@@ -99,9 +99,7 @@ function ensureCenterLauncher(): void {
   if (!ref) {
     return;
   }
-  if (ref.getState().centerTabs.length === 0) {
-    ref.getState().centerAddTab('launcher', null);
-  }
+  ref.getState().ensureCenterLauncher();
 }
 
 function runPrune(ctx: PruneCtx): void {

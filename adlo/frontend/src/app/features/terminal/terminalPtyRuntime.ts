@@ -125,7 +125,6 @@ export class TerminalPtyRuntime {
         for (const tab of state.terminalTabs) {
           const pane = tab.panes.find((p) => p.sessionId === event.sessionId);
           if (pane) {
-            this.sessions.unbindPane(pane.id);
             state.terminalUpdatePane(tab.id, pane.id, { status: 'terminated' });
             break;
           }
@@ -300,7 +299,6 @@ export class TerminalPtyRuntime {
   ): void => {
     if (options.paneId) {
       this.pendingInput.delete(options.paneId);
-      this.sessions.unbindPane(options.paneId);
     }
     // kill 失败仅日志：关闭流程（store / xterm 池）不受影响。
     void window.digitalLife.pty
@@ -325,7 +323,6 @@ export class TerminalPtyRuntime {
     sessionId: string | undefined,
     logLabel: string,
   ): void => {
-    this.pendingInput.delete(paneId);
     if (sessionId) {
       this.endSession(sessionId, {
         keepPool: false,
@@ -333,6 +330,9 @@ export class TerminalPtyRuntime {
         logLabel,
         paneId,
       });
+    } else {
+      // 无会话时 endSession 不执行；缓冲输入在此清掉。
+      this.pendingInput.delete(paneId);
     }
   };
 
@@ -471,7 +471,6 @@ export class TerminalPtyRuntime {
         terminalXtermPool.rekey(replacedSessionId, sessionId);
       }
       this.sessions.markCreated(sessionId);
-      this.sessions.bindPane(paneId, sessionId);
       this.sessions.updateDims(sessionId, cols, rows);
       // 出生尺寸同步给池：XtermTerminal 挂载时 acquire 消费。
       terminalXtermPool.setBirthDims(sessionId, cols, rows);

@@ -13,8 +13,8 @@ const PERSIST_DEBOUNCE_MS = 200;
 /**
  * 通过 workspace bridge 读写原始文本的 adapter。
  *
- * 桌面 / 浏览器 / mock 三端都成对提供 Get/Set；任一缺失就不水合、不落盘，
- * 避免把空基线当整表写回覆盖其它工作区。
+ * 桌面 / 浏览器 / mock 三端都提供 Get/Set；缺 `get` 时不水合，缺 `set` 时按只读处理
+ * （水合照常，落盘 no-op），避免把空基线当整表写回覆盖其它工作区。
  */
 function bridgeAdapter(): WorkspaceScopedAdapter | null {
   const bridge = window.digitalLife?.workspace;

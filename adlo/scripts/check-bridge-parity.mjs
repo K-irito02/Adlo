@@ -35,6 +35,8 @@ const DESCRIPTOR_ABS = path.join(ROOT, DESCRIPTOR_REL);
 const FRONTEND_SRC = path.join(ROOT, "adlo/frontend/src");
 const ROUTER_REL = "adlo/crates/server/src/router.rs";
 const ROUTER_ABS = path.join(ROOT, ROUTER_REL);
+const TAURI_MAIN_REL = "adlo/src-tauri/src/main.rs";
+const TAURI_MAIN_ABS = path.join(ROOT, TAURI_MAIN_REL);
 const EXPECTED_ENDS = ["http", "tauri", "mock", "preview"];
 
 /**
@@ -85,6 +87,7 @@ export function validateBridgeDomains(descriptor) {
   const domains = descriptor.domains ?? {};
   const declared = new Set(Object.keys(domains));
   const declaredPrefixes = [];
+  const declaredTauriModules = [];
   for (const [stem, entry] of Object.entries(domains)) {
     const sharedRel = `shared/ipc/${entry.shared ?? ""}`;
     if (!entry.shared || !relExists(sharedRel)) {
@@ -107,6 +110,12 @@ export function validateBridgeDomains(descriptor) {
       violations.push(`${stem}: httpPrefixes must be an array of strings starting with /`);
     } else {
       declaredPrefixes.push(...prefixes.map((prefix) => ({ stem, prefix })));
+    }
+    const tauriModules = entry.tauriModules ?? [];
+    if (!Array.isArray(tauriModules) || tauriModules.some((m) => typeof m !== "string")) {
+      violations.push(`${stem}: tauriModules must be an array of module names`);
+    } else {
+      declaredTauriModules.push(...tauriModules.map((module) => ({ stem, module })));
     }
     for (const end of ["tauri", "mock", "preview"]) {
       const files = entry[end];
@@ -147,6 +156,37 @@ export function validateBridgeDomains(descriptor) {
     for (const top of routePrefixes) {
       if (!declaredTops.has(top)) {
         violations.push(`${ROUTER_REL}: route prefix ${top} is not owned by any descriptor domain`);
+      }
+    }
+  }
+  let tauriText = "";
+  try {
+    tauriText = fs.readFileSync(TAURI_MAIN_ABS, "utf8");
+  } catch {
+    violations.push(`${TAURI_MAIN_REL}: cannot be read for command validation`);
+  }
+  if (tauriText) {
+    const block = tauriText.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "";
+    const commandModules = new Set(
+      [...block.matchAll(/commands::(\w+)::/g)].map((match) => match[1]),
+    );
+    const unowned = descriptor.tauriModulesWithoutBridge ?? {};
+    const declaredModules = new Map(declaredTauriModules.map(({ stem, module }) => [module, stem]));
+    for (const { stem, module } of declaredTauriModules) {
+      if (!commandModules.has(module)) {
+        violations.push(`${stem}: tauriModules ${module} has no command in ${TAURI_MAIN_REL}`);
+      }
+    }
+    for (const module of commandModules) {
+      if (declaredModules.has(module)) continue;
+      if (Object.hasOwn(unowned, module)) continue;
+      violations.push(
+        `${TAURI_MAIN_REL}: command module ${module} is not owned by any descriptor domain or tauriModulesWithoutBridge`,
+      );
+    }
+    for (const module of Object.keys(unowned)) {
+      if (!commandModules.has(module)) {
+        violations.push(`tauriModulesWithoutBridge: ${module} has no command in ${TAURI_MAIN_REL}`);
       }
     }
   }

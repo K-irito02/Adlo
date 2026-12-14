@@ -1,5 +1,5 @@
 import type { GitVisBranchLabelState, GitVisBranchLabelWorkspaceState } from '@shared/ipc';
-import { isPlainObject, sanitizeWorkspaceBuckets } from '../../../../shared/workspaceScopedState';
+import { isPlainObject } from '../../../../shared/workspaceScopedState';
 import { BRANCH_COLOR_SLOT_COUNT } from './branchLabelColors';
 
 export const EMPTY_BRANCH_LABEL_STATE: GitVisBranchLabelState = { workspaces: {} };
@@ -48,10 +48,6 @@ export function sanitizeBranchLabelBucket(
     return undefined;
   }
   return { colorSlots, labelOrder };
-}
-
-export function sanitizeBranchLabelState(raw: unknown): GitVisBranchLabelState {
-  return sanitizeWorkspaceBuckets(raw, sanitizeBranchLabelBucket);
 }
 
 export function workspaceLabelState(

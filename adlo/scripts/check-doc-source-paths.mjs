@@ -74,12 +74,98 @@ export function extractDocSourcePaths(text) {
   return found;
 }
 
-/** 返回不存在于仓库的路径引用。`exists` 可注入用于测试。 */
-export function findStaleDocPaths(text, file, exists = existsSync) {
-  if (text.includes(ALLOW_MARKER)) return [];
-  return extractDocSourcePaths(text)
+const SYMBOL_REF = /^([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)$/;
+/** 文档里的浏览器 / 宿主全局对象：同名源文件存在也不代表成员应出现在仓库源码。 */
+const GLOBAL_MODULES = new Set([
+  "window",
+  "document",
+  "navigator",
+  "console",
+  "performance",
+  "result",
+  "buffer",
+  "process",
+  "localStorage",
+  "sessionStorage",
+  "fetch",
+]);
+const SOURCE_ROOTS = ["adlo/frontend/src", "adlo/crates", "adlo/src-tauri/src"];
+
+function collectSourceFiles(dir, out) {
+  for (const entry of readdirSync(path.join(repoRoot, dir), { withFileTypes: true })) {
+    const rel = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) collectSourceFiles(rel, out);
+    else out.push(rel);
+  }
+  return out;
+}
+
+let sourceIndex = null;
+
+/** 源码路径符号（`module.member`）只在该 module 文件存在时校验 member 出现。 */
+function sourceFilesByName() {
+  if (sourceIndex) return sourceIndex;
+  sourceIndex = new Map();
+  for (const root of SOURCE_ROOTS) {
+    if (!existsSync(path.join(repoRoot, root))) continue;
+    for (const rel of collectSourceFiles(root, [])) {
+      const base = path.basename(rel).replace(/\.(?:ts|tsx|js|jsx|mjs|rs)$/, "");
+      if (!sourceIndex.has(base)) sourceIndex.set(base, []);
+      sourceIndex.get(base).push(rel);
+    }
+  }
+  return sourceIndex;
+}
+
+/** 抽取反引号里的 `module.member` 符号候选。 */
+export function extractDocSymbolRefs(text) {
+  const found = [];
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (line.includes(ALLOW_MARKER)) return;
+    for (const match of line.matchAll(/`([^`\n]+)`/g)) {
+      const raw = match[1].trim();
+      if (SOURCE_EXT.test(normalize(raw))) continue;
+      const matchSymbol = SYMBOL_REF.exec(raw);
+      if (!matchSymbol) continue;
+      const [, module, member] = matchSymbol;
+      if (GLOBAL_MODULES.has(module) || member.startsWith("_") || member.includes("_")) continue;
+      found.push({ line: index + 1, module, member, raw });
+    }
+  });
+  return found;
+}
+
+/** member 是否在任一同名 module 文件里出现（整词匹配）。 */
+export function resolvesSymbolInRepo(ref, filesByName = sourceFilesByName()) {
+  const files = filesByName.get(ref.module);
+  if (!files || files.length === 0) {
+    // 同名 module 不在仓库：可能是外部 API / 历史符号，路径检查不负责猜测。
+    return true;
+  }
+  const word = new RegExp(`\\b${ref.member}\\b`);
+  return files.some((rel) => word.test(readFileSync(path.join(repoRoot, rel), "utf8")));
+}
+
+/** 返回不存在于仓库的路径 / 符号引用。`exists` 可注入用于测试。 */
+export function findStaleDocPaths(
+  text,
+  file,
+  exists = existsSync,
+  filesByName = sourceFilesByName(),
+) {
+  const stale = extractDocSourcePaths(text)
     .filter((entry) => !resolvesInRepo(entry.path, exists))
-    .map((entry) => ({ file, line: entry.line, path: entry.path, raw: entry.raw }));
+    .map((entry) => ({ file, line: entry.line, path: entry.path, raw: entry.raw, kind: "path" }));
+  const symbols = extractDocSymbolRefs(text)
+    .filter((entry) => !resolvesSymbolInRepo(entry, filesByName))
+    .map((entry) => ({
+      file,
+      line: entry.line,
+      path: `${entry.module}.${entry.member}`,
+      raw: entry.raw,
+      kind: "symbol",
+    }));
+  return [...stale, ...symbols];
 }
 
 function collectMarkdown(dir) {
@@ -109,9 +195,10 @@ function main() {
     console.log(`[check-doc-source-paths] OK (${SCAN_DIRS.join(", ")})`);
     return;
   }
-  console.error(`[check-doc-source-paths] ${problems.length} stale source path(s):`);
+  console.error(`[check-doc-source-paths] ${problems.length} stale reference(s):`);
   for (const problem of problems) {
-    console.error(`  ${problem.file}:${problem.line} \`${problem.raw}\` does not exist`);
+    const label = problem.kind === "symbol" ? "symbol" : "path";
+    console.error(`  ${problem.file}:${problem.line} ${label} \`${problem.raw}\` does not exist`);
   }
   console.error(
     "[check-doc-source-paths] Update the path, remove the claim, or add `doc-path-allow: <reason>`.",

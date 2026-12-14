@@ -27,6 +27,24 @@ export function createTabHostingActions(
   return {
     clampPanelActiveTab,
 
+    ensureCenterLauncher: () => {
+      if (get().centerTabs.length === 0) {
+        get().centerAddTab('launcher', null);
+      }
+    },
+
+    centerBindTabToLauncher: (centerTabId: string, browserTabId: string) => {
+      const target = get().centerTabs.find((tab) => tab.id === centerTabId);
+      if (!target || target.kind !== 'launcher' || !get().browserTabsById[browserTabId]) {
+        return false;
+      }
+      get().browserSetLocation(browserTabId, 'center');
+      get().centerUpdateTab(centerTabId, { kind: 'browser', refId: browserTabId });
+      get().centerSelectTab(centerTabId);
+      clampPanelActiveTab();
+      return true;
+    },
+
     centerShowBrowserTab: (browserTabId: string) => {
       if (!get().browserTabsById[browserTabId]) {
         return;

@@ -2,11 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   extractDocSourcePaths,
+  extractDocSymbolRefs,
   findStaleDocPaths,
   resolvesInRepo,
+  resolvesSymbolInRepo,
 } from "./check-doc-source-paths.mjs";
 
 const existsIn = (suffixes) => (candidate) => suffixes.some((suffix) => candidate.endsWith(suffix));
+const noFiles = new Map();
 
 test("extracts backticked source paths and skips globs, commands and prose", () => {
   const text = [
@@ -29,20 +32,49 @@ test("resolves paths with or without adlo/ and frontend/ prefixes", () => {
   assert.equal(resolvesInRepo("src/app/gone.ts", exists), false);
 });
 
-test("reports stale paths with file and line; allow marker suppresses", () => {
+test("reports stale paths with file and line; only the marked line is exempt", () => {
   const exists = existsIn(["adlo/frontend/src/app/x.ts"]);
   const text = ["line one", "see `src/app/gone.ts`", "see `src/app/x.ts`"].join("\n");
-  const stale = findStaleDocPaths(text, "docs/architecture/x.md", exists);
+  const stale = findStaleDocPaths(text, "docs/architecture/x.md", exists, noFiles);
   assert.deepEqual(
     stale.map((entry) => [entry.line, entry.path]),
     [[2, "src/app/gone.ts"]],
   );
   assert.deepEqual(
-    findStaleDocPaths("see `src/app/gone.ts` doc-path-allow: historical", "docs/x.md", exists),
+    findStaleDocPaths(
+      "see `src/app/gone.ts` doc-path-allow: historical",
+      "docs/x.md",
+      exists,
+      noFiles,
+    ),
     [],
   );
+  // 文件级标记不再放过整份文档：未标记的行仍会被检查。
   assert.deepEqual(
-    findStaleDocPaths("doc-path-allow: historical\nsee `src/app/gone.ts`", "docs/x.md", exists),
-    [],
+    findStaleDocPaths(
+      "doc-path-allow: historical\nsee `src/app/gone.ts`",
+      "docs/x.md",
+      exists,
+      noFiles,
+    ).map((entry) => entry.line),
+    [2],
   );
+});
+
+test("validates module.member symbols only when that module exists", () => {
+  const filesByName = new Map([
+    ["terminalXtermPool", ["adlo/frontend/src/app/features/terminal/terminalXtermPool.ts"]],
+  ]);
+  const refs = extractDocSymbolRefs("见 `terminalXtermPool.applyGrid` 与 `externalApi.foo`");
+  assert.deepEqual(
+    refs.map((entry) => `${entry.module}.${entry.member}`),
+    ["terminalXtermPool.applyGrid", "externalApi.foo"],
+  );
+  // 同名 module 存在时 member 需在文件里出现；未知 module 跳过。
+  assert.equal(resolvesSymbolInRepo(refs[0], filesByName), true);
+  assert.equal(
+    resolvesSymbolInRepo({ module: "terminalXtermPool", member: "gone" }, filesByName),
+    false,
+  );
+  assert.equal(resolvesSymbolInRepo(refs[1], filesByName), true);
 });

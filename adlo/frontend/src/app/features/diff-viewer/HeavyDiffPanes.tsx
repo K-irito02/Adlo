@@ -10,6 +10,7 @@ import {
   type HeavyLineChanges,
 } from './heavyLineDiff';
 import { createScrollSync } from './scrollSync';
+import { getHeavyPreviewPanes } from './diffCostTier';
 
 export interface HeavyDiffPanesProps {
   original: string;
@@ -38,16 +39,7 @@ export const HeavyDiffPanes = React.memo(function HeavyDiffPanes({
   fileKey,
   onMount,
 }: HeavyDiffPanesProps) {
-  const panes = useMemo(() => {
-    const list: ('base' | 'current')[] = [];
-    if (original.length > 0) {
-      list.push('base');
-    }
-    if (modified.length > 0) {
-      list.push('current');
-    }
-    return list;
-  }, [original, modified]);
+  const panes = useMemo(() => getHeavyPreviewPanes(original, modified), [original, modified]);
 
   const [heavyLineChanges, setHeavyLineChanges] = useState<HeavyLineChanges | null>(null);
   const [heavyCollapsedRanges, setHeavyCollapsedRanges] = useState<CollapsedLineRangePair[] | null>(

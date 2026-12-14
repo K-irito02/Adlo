@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { sanitizeWorkspaceBuckets } from '../../../../shared/workspaceScopedState';
 import {
   EMPTY_BRANCH_LABEL_STATE,
   mergeBranchLabelOrder,
-  sanitizeBranchLabelState,
+  sanitizeBranchLabelBucket,
   workspaceLabelState,
 } from './branchLabelState';
+
+const sanitizeBranchLabelState = (raw: unknown) =>
+  sanitizeWorkspaceBuckets(raw, sanitizeBranchLabelBucket);
 
 describe('branchLabelState', () => {
   it('merge keeps persisted order and appends new branches', () => {

@@ -176,10 +176,6 @@ export class TerminalWritePacer {
     }
   }
 
-  pendingBytes(sessionId: string): number {
-    return this.bytes.get(sessionId) ?? 0;
-  }
-
   /** 池条目建立前的首屏缓冲；超限整段丢弃，避免按 UTF-16 码元截断转义序列。 */
   appendPending(sessionId: string, data: string): void {
     const buffered = (this.pendingOutput.get(sessionId) ?? '') + data;
@@ -202,10 +198,6 @@ export class TerminalWritePacer {
 
   dropPending(sessionId: string): void {
     this.pendingOutput.delete(sessionId);
-  }
-
-  hasPending(sessionId: string): boolean {
-    return this.pendingOutput.has(sessionId);
   }
 
   /** 丢弃一个会话的全部写入状态（关闭 / 退役 / 重建实例）。 */

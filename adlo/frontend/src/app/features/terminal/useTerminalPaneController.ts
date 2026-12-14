@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { TerminalPane, TerminalTabState } from '@stores/slices/terminalSlice';
+import type { TerminalTabState } from '@stores/slices/terminalSlice';
 import { activePaneOf } from '@stores/slices/terminalSliceTypes';
 import { useTerminalTabActions } from './useTerminalTabActions';
 import { useTerminalPaneActions } from './useTerminalPaneActions';
@@ -29,7 +29,7 @@ export function useTerminalPaneController(activeTab: TerminalTabState | undefine
   });
 
   return {
-    panes: panes as TerminalPane[],
+    panes,
     activePane,
     tabActions,
     paneActions,

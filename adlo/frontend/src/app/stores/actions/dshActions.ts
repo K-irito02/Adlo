@@ -299,20 +299,10 @@ export function createDshActions(set: StoreApi<StoreState>['setState'], get: () 
 
           // 把浏览器标签就地绑定到入口页标签（launcher → browser）：不新增中心标签，
           // 保持标签条数量与活动标签不变，WebView 只按最终布局挂载一次。
+          // 迁移 + 活动标签钳制在 tabHosting.centerBindTabToLauncher 一处。
           const bindToEntryTab = (tabId: string): boolean => {
             const targetId = options?.centerTabId;
-            if (!targetId) {
-              return false;
-            }
-            const target = get().centerTabs.find((tab) => tab.id === targetId);
-            if (!target || target.kind !== 'launcher') {
-              return false;
-            }
-            get().browserSetLocation(tabId, 'center');
-            get().centerUpdateTab(targetId, { kind: 'browser', refId: tabId });
-            get().centerSelectTab(targetId);
-            get().clampPanelActiveTab();
-            return true;
+            return targetId ? get().centerBindTabToLauncher(targetId, tabId) : false;
           };
 
           if (url) {

@@ -21,7 +21,11 @@ export function isHeavyPreviewConfirmed(workspaceId: string | undefined, path: s
 
 export function confirmHeavyPreview(workspaceId: string | undefined, path: string): void {
   if (confirmedHeavyPaths.size >= CONFIRMED_PATHS_LIMIT) {
-    confirmedHeavyPaths.clear();
+    // Set 保留插入顺序：淘汰最早确认的一条，避免一夜之间把整个工作区的确认记忆清空。
+    const oldest = confirmedHeavyPaths.values().next().value;
+    if (oldest !== undefined) {
+      confirmedHeavyPaths.delete(oldest);
+    }
   }
   confirmedHeavyPaths.add(heavyConfirmKey(workspaceId, path));
 }

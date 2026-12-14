@@ -7,11 +7,16 @@
     "门禁 scripts/check-bridge-parity.mjs 读取本文件并反向校验：新增 *Bridge 接口却没有条目、或条目指向不存在的文件都会失败。"
   ],
   "ends": ["http", "tauri", "mock", "preview"],
+  "tauriModulesWithoutBridge": {
+    "divider_strip": "中心标签条贴边命中带（前端窗口命令，无 Bridge 域）",
+    "download_commands": "下载管理（无 shared/ipc Bridge 域）"
+  },
   "domains": {
     "app": {
       "shared": "app.ts",
       "http": true,
       "httpPrefixes": ["/health", "/app"],
+      "tauriModules": ["app"],
       "tauri": ["tauri-bridge/tauri-app.ts"],
       "mock": ["mock/mock-app.ts"],
       "preview": ["preview-bridge/index.ts"]
@@ -19,6 +24,7 @@
     "browser": {
       "shared": "browser.ts",
       "http": true,
+      "tauriModules": ["browser", "port_scan", "background_asset"],
       "tauri": ["tauri-bridge/tauri-browser.ts"],
       "mock": ["mock/mock-browser.ts"],
       "preview": ["preview-bridge/index.ts"]
@@ -58,6 +64,7 @@
     "fileSave": {
       "shared": "fileSave.ts",
       "http": true,
+      "tauriModules": ["file_save"],
       "tauri": ["tauri-bridge/tauri-file-save.ts"],
       "mock": ["mock/mock-file-save.ts"],
       "preview": ["preview-bridge/preview-file-save.ts"]
@@ -73,6 +80,7 @@
     "mediaSession": {
       "shared": "mediaSession.ts",
       "http": true,
+      "tauriModules": ["media_session"],
       "tauri": ["tauri-bridge/tauri-media-session.ts"],
       "mock": ["mock/mock-media-session.ts"],
       "preview": []
@@ -97,6 +105,7 @@
       "shared": "plugin.ts",
       "http": true,
       "httpPrefixes": ["/plugin", "/plugin-asset"],
+      "tauriModules": ["plugin_content", "plugin_docs"],
       "tauri": ["tauri-bridge/index.ts"],
       "mock": ["mock/mock-plugin.ts"],
       "preview": ["preview-bridge/index.ts"]
@@ -120,6 +129,7 @@
     "reserved": {
       "shared": "reserved.ts",
       "http": true,
+      "tauriModules": ["reserved"],
       "tauri": ["tauri-bridge/tauri-reserved.ts"],
       "mock": ["mock/mock-reserved.ts"],
       "preview": []
@@ -144,6 +154,7 @@
       "shared": "storage.ts",
       "http": true,
       "httpPrefixes": ["/storage"],
+      "tauriModules": ["storage"],
       "tauri": ["tauri-bridge/index.ts"],
       "mock": ["mock/mock-storage.ts"],
       "preview": ["preview-bridge/preview-storage.ts"]
@@ -167,6 +178,7 @@
     "update": {
       "shared": "update.ts",
       "http": true,
+      "tauriModules": ["update"],
       "tauri": ["tauri-bridge/tauri-update.ts"],
       "mock": ["mock/mock-update.ts"],
       "preview": []
@@ -182,6 +194,7 @@
       "shared": "workspace.ts",
       "http": true,
       "httpPrefixes": ["/workspace", "/sidebar", "/ws"],
+      "tauriModules": ["workspace", "platform"],
       "tauri": ["tauri-bridge/tauri-workspace.ts"],
       "mock": ["mock/mock-workspace.ts", "mock/mock-shared-workspace.ts"],
       "preview": ["preview-bridge/preview-workspace.ts"]

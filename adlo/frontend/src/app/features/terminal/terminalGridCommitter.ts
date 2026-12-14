@@ -1,4 +1,5 @@
 import type { Terminal } from '@xterm/xterm';
+import type { WebglAddon } from '@xterm/addon-webgl';
 
 /**
  * 网格提交的单一 owner。
@@ -17,7 +18,7 @@ import type { Terminal } from '@xterm/xterm';
 
 export interface GridCommitEntry {
   terminal: Terminal;
-  webglAddon?: unknown;
+  webglAddon?: WebglAddon;
   onGridApplied?: (cols: number, rows: number) => void;
 }
 

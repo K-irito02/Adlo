@@ -482,6 +482,8 @@ interface DshActions {
 
 interface CenterActions {
   clampPanelActiveTab: () => void;
+  ensureCenterLauncher: () => void;
+  centerBindTabToLauncher: (centerTabId: string, browserTabId: string) => boolean;
   centerShowBrowserTab: (browserTabId: string) => void;
   centerShowTerminalTab: (terminalTabId: string) => void;
   centerReturnToPanel: (centerTabId: string) => void;

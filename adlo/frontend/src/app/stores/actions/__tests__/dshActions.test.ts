@@ -52,6 +52,7 @@ interface DshTestStore {
   browserUpdateTab: (tabId: string, patch: { url?: string }) => void;
   browserCloseTab: (tabId: string) => void;
   centerShowBrowserTab: (browserTabId: string) => void;
+  centerBindTabToLauncher: (centerTabId: string, browserTabId: string) => boolean;
   centerSelectTab: (centerTabId: string) => void;
   centerUpdateTab: (centerTabId: string, patch: { kind?: string; refId?: string | null }) => void;
   browserSetLocation: (tabId: string, location: 'panel' | 'center') => void;
@@ -152,6 +153,22 @@ function makeStore() {
           browserTabs: s.browserTabs.map((t) => (t.id === tabId ? { ...t, location } : t)),
         })),
       clampPanelActiveTab: () => {},
+      centerBindTabToLauncher: (centerTabId: string, browserTabId: string) => {
+        const target = get().centerTabs.find((tab) => tab.id === centerTabId);
+        if (!target || target.kind !== 'launcher') {
+          return false;
+        }
+        set((s) => ({
+          browserTabs: s.browserTabs.map((tab) =>
+            tab.id === browserTabId ? { ...tab, location: 'center' } : tab,
+          ),
+          centerTabs: s.centerTabs.map((tab) =>
+            tab.id === centerTabId ? { ...tab, kind: 'browser', refId: browserTabId } : tab,
+          ),
+          centerActiveTabId: centerTabId,
+        }));
+        return true;
+      },
       versionTaskCancelRequested: false,
       setVersionTaskCancelRequested: (requested) => set({ versionTaskCancelRequested: requested }),
       sourceStatus: null,
