@@ -16,6 +16,12 @@ export interface TerminalGridViewport {
   rows: number;
 }
 
+import {
+  cancelTerminalFrame,
+  scheduleTerminalFrame,
+  TERMINAL_RESIZE_SETTLE_MS as SETTLE_MS,
+} from './terminalTiming';
+
 export interface TerminalResizeTarget {
   /** 当前是否允许测量/提交（窗口聚焦、文档可见、容器与宿主非零且已挂载）。 */
   canFit: () => boolean;
@@ -47,11 +53,11 @@ export interface TerminalResizeControllerOptions {
 }
 
 /** 尺寸停止变化多久后提交一次网格。 */
-export const TERMINAL_RESIZE_SETTLE_MS = 120;
+export { TERMINAL_RESIZE_SETTLE_MS } from './terminalTiming';
 
 const defaultTiming: TerminalResizeTiming = {
-  requestFrame: (callback) => window.requestAnimationFrame(callback),
-  cancelFrame: (handle) => window.cancelAnimationFrame(handle),
+  requestFrame: (callback) => scheduleTerminalFrame(callback),
+  cancelFrame: (handle) => cancelTerminalFrame(handle),
   setTimer: (callback, delay) => setTimeout(callback, delay),
   clearTimer: (handle) => clearTimeout(handle),
 };
@@ -79,7 +85,7 @@ export class TerminalResizeController {
     private readonly options: TerminalResizeControllerOptions = {},
   ) {
     this.timing = { ...defaultTiming, ...options.timing };
-    this.settleMs = TERMINAL_RESIZE_SETTLE_MS;
+    this.settleMs = SETTLE_MS;
   }
 
   /** 请求一次尺寸更新（rAF 合并）。 */

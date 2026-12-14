@@ -13,7 +13,7 @@
 | # | 候选 | 强度 | 依赖类型 | 状态 |
 | --- | --- | --- | --- | --- |
 | 01 | 终端会话「活着」只留一个 owner | Strong | in-process | 已落地（53fb5cf1c；`sessionId` 不再落盘 299d1c26a；WS `knownSessions` 仅为连接去重，d4a0a74d7） |
-| 02 | 写入/解析/改网格/上报收进一个 module | Strong | in-process | 部分（写入节奏 61a5a9b8b、网格提交/上报 f980c1aa2 已归 module；可见性仍按 DOM 语义判定、`applyGrid` 仍为挂载公共入口、4 个延迟分属 resize/runtime/pacer） |
+| 02 | 写入/解析/改网格/上报收进一个 module | Strong | in-process | 已落地（写入节奏 61a5a9b8b、网格提交/上报 f980c1aa2；可见性改为渲染侧显式输入、四个延迟收进 `terminalTiming`，本轮） |
 | 03 | 面板与中心共用一个 pane controller | Worth exploring | in-process | 已落地（窗格动作 4b8f44b83；`useTerminalPaneController` f24a5a634） |
 | 04 | 四端接缝保留，手写扇出收回 descriptor | Worth exploring | ports & adapters | 已落地（域清单 325125a42；http route 5aa4138ec；Tauri command module 归属 + 双向校验 d4a0a74d7；仍以校验代替生成） |
 | 05 | 标签宿主所有权收进一个 module | Strong | in-process | 已落地（谓词 e9a5028f6/5f68b7fa3/05b9190f1；`tabHosting` + 不变量 2ff5c8043；dsh 入口与剪枝 launcher d4a0a74d7） |
@@ -31,9 +31,9 @@
 
 ## 下一步
 
-1. 7/8 候选已落地；02 仍为部分，缺口写在上表（可见性输入、`applyGrid` 入口、四个延迟的统一调度）。
+1. 8 个候选均已落地；02 的可见性输入与延迟统一已补齐（`applyGrid` 保留为挂载入口，排队实现归 committer）。
 2. 复验按报告内每张卡片的「after 之后，请这样验」：先跑 `pnpm --dir adlo/frontend run check:changed`，再按卡片走桌面 / 浏览器两套手工链路。
-3. 02 的结构性部分需要单独一轮：把 host 可见性从 DOM 探测改为输入参数、收敛 120/1000/rAF 调度，并同步改挂载侧与池测试。
+3. 结论按需落 ADR / `GLOSSARY.md`。
 
 ## 审查与第二轮收口（2026-12-14）
 
@@ -49,4 +49,5 @@
 
 - **Spec**：01 明确 WS `knownSessions` 只做连接去重（不再算第二份存活真相）；04 增加 `tauriModules` 归属与 `generate_handler` 双向校验（route / command / 不支持语义三类信息齐备）；05 的 dsh 绑定入口与 `pruneWiring` launcher 规则改用 `tabHosting` / `ensureNonEmptyTabs`；01 的 pane→session / dims 测试专用 API 删除。
 - **Standards**：分支标签 adapter 注释与「缺 set 只读」行为对齐；`webglAddon` 收窄为 `WebglAddon`；`check-source-assertions` 的 `default:` 豁免收窄为 `m.X` 形式；`check-doc-source-paths` 支持 `module.member` 符号校验、标记只豁免单行；diff-viewer 的 `getHeavyPreviewPanes` 接回生产渲染；`heavyPreviewConfirm` 改为淘汰最旧而非整表清空；review-judgements #19 为轮次审查快照加例外。
-- **仍保留**：02 的可见性与延迟统一（见「下一步」），这是结构性改造，需要单独一轮；其余候选按上表。
+- **仍保留**：无（02 的可见性与延迟统一已在本轮补齐；`applyGrid` 仍是挂载侧公共入口，排队逻辑归 `TerminalGridCommitter`）。
+- **02 收口（2026-12-15）**：右面板把 `activeRightTool` / `collapsed` 作为 `hostVisible` 传入窗格，`terminalHostVisibility` 登记显式状态；`terminalOutputPacing` 只叠加 `document.hidden`，删除 `closest` 探测；120/80/1000/rAF 收进 `terminalTiming`。

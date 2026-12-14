@@ -1,11 +1,9 @@
 /**
  * 终端输出节奏策略（可见性与解析预算）。
  *
- * 为什么独立：解析预算此前直接写在 xterm 池里，可见性靠 `closest('[hidden]')`
- * 猜宿主结构；右面板折叠（grid 轨道归零 + aria-hidden）不命中 `[hidden]`，
- * 折叠期间仍按可见预算解析——池的注释里记着这个洞。把「什么算可见」和
- * 「可见/不可见各给多少预算」放到一个模块，池只消费结论，测试可以直接
- * 打策略而不必构造整个 xterm 池。
+ * 为什么独立：解析预算此前直接写在 xterm 池里；「什么算可见」由渲染侧作为
+ * 显式输入传入（`terminalHostVisibility`），这里只叠加窗口级条件。池与节奏器
+ * 都消费结论，不再各自 `closest('[hidden]')` 猜宿主结构。
  */
 
 export const PARSE_BUDGET_VISIBLE = 256 * 1024;
@@ -15,27 +13,13 @@ export const MAX_WRITE_QUEUE_BYTES = 4 * 1024 * 1024;
 export const MAX_PREMOUNT_OUTPUT_BYTES = 256 * 1024;
 
 /**
- * 会话是否在用户眼前。
+ * 会话是否在用户眼前：渲染侧报的宿主可见性 + 窗口级最小化。
  *
- * 覆盖三种「看不见」：
- * - 已从文档卸载；
- * - 工具页切换（RightPanel 用 `hidden` 属性）；
- * - 右面板折叠（`aria-hidden="true"`，grid 轨道归零）。
- *
- * 仍属尽力而为的判定：不读尺寸（`clientWidth`/`getBoundingClientRect` 会强制布局，
- * 放在每帧路径上代价高于省下的解析）。
+ * 宿主可见性来自 `terminalHostVisibility`（右面板工具切换 / 折叠、窗格挂载），
+ * 不再读尺寸或祖先属性：每帧路径上不做强制布局。
  */
-export function isTerminalHostVisible(hostEl: HTMLElement): boolean {
-  if (!hostEl.isConnected) {
-    return false;
-  }
-  if (hostEl.closest('[hidden]') !== null) {
-    return false;
-  }
-  if (hostEl.closest('[aria-hidden="true"]') !== null) {
-    return false;
-  }
-  return true;
+export function isTerminalSessionVisible(hostVisible: boolean): boolean {
+  return hostVisible && !document.hidden;
 }
 
 /** 不可见会话允许积压到该上限；超过就回落到可见预算（正确性优先）。 */

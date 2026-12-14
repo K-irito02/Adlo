@@ -1,17 +1,27 @@
 import { useEffect, useRef } from 'react';
 import { terminalXtermPool } from '@features/terminal/terminalXtermPool';
+import { setTerminalHostVisibility } from '@features/terminal/terminalHostVisibility';
 import { shouldFitTerminal } from '@features/terminal/terminalFitGuard';
+import { TERMINAL_RENDERER_REFIT_MS } from '@features/terminal/terminalTiming';
 import { TerminalResizeController } from '@features/terminal/terminalResizeController';
 import '@xterm/xterm/css/xterm.css';
 
 interface XtermTerminalProps {
   sessionId: string | null;
   className?: string;
+  /** 宿主是否在屏幕上（右面板工具切换 / 折叠由父级传入）；写入预算据此选择。 */
+  hostVisible?: boolean;
   onData?: (data: string) => void;
   onResize?: (cols: number, rows: number) => void;
 }
 
-export function XtermTerminal({ sessionId, className, onData, onResize }: XtermTerminalProps) {
+export function XtermTerminal({
+  sessionId,
+  className,
+  hostVisible = true,
+  onData,
+  onResize,
+}: XtermTerminalProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const onDataRef = useRef(onData);
   const onResizeRef = useRef(onResize);
@@ -129,7 +139,7 @@ export function XtermTerminal({ sessionId, className, onData, onResize }: XtermT
       if (refitTimer !== null) {
         clearTimeout(refitTimer);
       }
-      refitTimer = setTimeout(() => resizeController.requestFit(), 80);
+      refitTimer = setTimeout(() => resizeController.requestFit(), TERMINAL_RENDERER_REFIT_MS);
     };
     const buffer = entry.terminal.buffer;
     const syncRendererForBuffer = (type: string) => {
@@ -183,6 +193,12 @@ export function XtermTerminal({ sessionId, className, onData, onResize }: XtermT
       // 常规路径由标签/窗格关闭释放；会话替换失败、创建期间窗格被关闭或抛异常时也会释放。
     };
   }, [sessionId]);
+
+  useEffect(() => {
+    if (sessionId) {
+      setTerminalHostVisibility(sessionId, hostVisible);
+    }
+  }, [sessionId, hostVisible]);
 
   return (
     <div

@@ -8,6 +8,11 @@ import { terminalXtermPool } from './terminalXtermPool';
 import { TerminalSessionRegistry } from './terminalSessionRegistry';
 import { shouldFitTerminal } from './terminalFitGuard';
 import { flushCrossSliceWrites } from '@stores/storageHelpers';
+import {
+  TERMINAL_READY_MAX_FRAMES,
+  TERMINAL_READY_POLL_MS,
+  TERMINAL_READY_TIMEOUT_MS,
+} from './terminalTiming';
 
 /** Dev-only Performance 标记：不写 console、不进生产包，供 DevTools Performance 面板排查启动耗时。 */
 function devMark(name: string, id: string): void {
@@ -394,11 +399,11 @@ export class TerminalPtyRuntime {
       // 等待容器出现且完成布局：React batching 可能导致 XtermTerminal 尚未 mount
       // （querySelector 返回 null），或已挂载但尚未布局（零尺寸，量出的列数极小）。
       // 帧数 + 墙钟双上限：面板隐藏/窗口最小化时 rAF 会被节流甚至暂停。
-      const deadline = performance.now() + 1000;
+      const deadline = performance.now() + TERMINAL_READY_TIMEOUT_MS;
       // 一个标签可含多个窗格，页面里可能有多个 `.adl-terminal-canvas`；按窗格身份
       // （data-pane-id 宿主）限定后再查，避免量错容器导致初始 cols/rows 偏差。
       let container: HTMLElement | null = null;
-      for (let frame = 0; frame < 60; frame++) {
+      for (let frame = 0; frame < TERMINAL_READY_MAX_FRAMES; frame++) {
         const candidate = findPaneCanvas(paneId);
         if (
           candidate instanceof HTMLElement &&
@@ -412,7 +417,7 @@ export class TerminalPtyRuntime {
           break;
         }
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, 100);
+          const timer = setTimeout(resolve, TERMINAL_READY_POLL_MS);
           requestAnimationFrame(() => {
             clearTimeout(timer);
             resolve();

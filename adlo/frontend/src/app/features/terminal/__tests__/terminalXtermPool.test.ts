@@ -3,6 +3,7 @@ import type { Terminal } from '@xterm/xterm';
 import { useAppStore } from '@stores/slicedStore';
 import { recordOutputFrame, snapshotTerminalPerf } from '../terminalPerfCounters';
 import { terminalXtermPool } from '../terminalXtermPool';
+import { setTerminalHostVisibility } from '../terminalHostVisibility';
 
 const xtermMock = vi.hoisted(() => ({
   writes: [] as string[],
@@ -540,15 +541,14 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
     const internals = pacerInternals();
-    // 宿主随标签切走脱离文档：`isConnected` 为 false。
-    container.remove();
+    setTerminalHostVisibility(sessionId, false);
     internals.enqueue(sessionId, 'b'.repeat(100 * 1024));
     internals.flushScheduled(sessionId);
     expect(xtermMock.writes[0]).toHaveLength(8 * 1024);
     expect(internals.bytes.get(sessionId)).toBe(92 * 1024);
 
     // 切回可见：同样一次落地吃掉剩余全部。
-    document.body.appendChild(container);
+    setTerminalHostVisibility(sessionId, true);
     internals.flushScheduled(sessionId);
     expect(xtermMock.writes[1]).toHaveLength(92 * 1024);
 
@@ -563,7 +563,7 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
     const internals = pacerInternals();
-    container.remove();
+    setTerminalHostVisibility(sessionId, false);
     // 让 8 KiB 预算边界正好落在 😀 的两个码元之间。
     const chunk = 'a'.repeat(8191) + '😀' + 'c'.repeat(64);
     internals.enqueue(sessionId, chunk);
@@ -593,15 +593,13 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     container.remove();
   });
 
-  it('公共入口 write 在 hidden 祖先（右面板常驻挂载）下按 8 KiB 降级', () => {
+  it('公共入口 write 在显式不可见宿主（右面板工具切换）下按 8 KiB 降级', () => {
     const sessionId = 'pool-test-public-hidden';
     xtermMock.writes.length = 0;
-    const wrapper = document.createElement('div');
-    wrapper.hidden = true;
-    document.body.appendChild(wrapper);
     const container = document.createElement('div');
-    wrapper.appendChild(container);
+    document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
+    setTerminalHostVisibility(sessionId, false);
 
     terminalXtermPool.write(sessionId, 'b'.repeat(100 * 1024));
 
@@ -610,16 +608,16 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     expect(counters?.hidden).toBe(true);
 
     terminalXtermPool.release(sessionId);
-    wrapper.remove();
+    container.remove();
   });
 
   it('不可见会话积压到 2 MiB 后回落可见预算，回落区间以下恢复 8 KiB', () => {
     const sessionId = 'pool-test-public-fallback';
     xtermMock.writes.length = 0;
     const container = document.createElement('div');
-    container.hidden = true;
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
+    setTerminalHostVisibility(sessionId, false);
 
     // 首帧积压已 ≥2 MiB：直接按可见预算落地 256 KiB，不被隐藏预算饿住。
     terminalXtermPool.write(sessionId, 'c'.repeat(2 * 1024 * 1024 + 4096));
@@ -636,9 +634,9 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     const sessionId = 'pool-test-public-cap';
     xtermMock.writes.length = 0;
     const container = document.createElement('div');
-    container.hidden = true;
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
+    setTerminalHostVisibility(sessionId, false);
 
     terminalXtermPool.write(sessionId, 'd'.repeat(3 * 1024 * 1024));
     terminalXtermPool.write(sessionId, 'e'.repeat(1536 * 1024));

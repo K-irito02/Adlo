@@ -305,6 +305,7 @@ function CenterTerminalSession({ terminalTabId }: { terminalTabId: string }) {
                   pane={pane}
                   isActive={pane.id === effectiveActivePaneId}
                   isMaximized={maximizedPaneId === pane.id}
+                  hostVisible
                   onActivate={() => view.handleSelectPane(pane.id)}
                   onClose={() => view.handleClosePane(pane.id)}
                   onToggleMaximize={() =>

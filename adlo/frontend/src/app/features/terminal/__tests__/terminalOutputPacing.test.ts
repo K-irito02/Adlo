@@ -1,50 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import {
   HIDDEN_BACKLOG_FALLBACK,
-  isTerminalHostVisible,
+  isTerminalSessionVisible,
   PARSE_BUDGET_HIDDEN,
   PARSE_BUDGET_VISIBLE,
   parseBudgetFor,
 } from '../terminalOutputPacing';
+import {
+  clearTerminalHostVisibility,
+  getTerminalHostVisibility,
+  setTerminalHostVisibility,
+} from '../terminalHostVisibility';
 
-function mountHost(): { host: HTMLDivElement; cleanup: () => void } {
-  const host = document.createElement('div');
-  document.body.appendChild(host);
-  return { host, cleanup: () => host.remove() };
-}
-
-describe('isTerminalHostVisible', () => {
-  it('普通挂载的宿主算可见', () => {
-    const { host, cleanup } = mountHost();
-    expect(isTerminalHostVisible(host)).toBe(true);
-    cleanup();
+describe('isTerminalSessionVisible', () => {
+  it('宿主显式可见且窗口未最小化时可见', () => {
+    expect(isTerminalSessionVisible(true)).toBe(true);
+    expect(isTerminalSessionVisible(false)).toBe(false);
   });
 
-  it('已从文档卸载的宿主算不可见', () => {
-    const host = document.createElement('div');
-    expect(isTerminalHostVisible(host)).toBe(false);
+  it('窗口最小化覆盖宿主可见性', () => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    try {
+      expect(isTerminalSessionVisible(true)).toBe(false);
+    } finally {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    }
   });
+});
 
-  it('工具页切换用的 hidden 祖先算不可见', () => {
-    const { host, cleanup } = mountHost();
-    const wrapper = document.createElement('div');
-    wrapper.hidden = true;
-    document.body.appendChild(wrapper);
-    wrapper.appendChild(host);
-    expect(isTerminalHostVisible(host)).toBe(false);
-    wrapper.remove();
-    cleanup();
-  });
-
-  it('右面板折叠的 aria-hidden 祖先算不可见（此前漏判的洞）', () => {
-    const { host, cleanup } = mountHost();
-    const aside = document.createElement('aside');
-    aside.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(aside);
-    aside.appendChild(host);
-    expect(isTerminalHostVisible(host)).toBe(false);
-    aside.remove();
-    cleanup();
+describe('terminalHostVisibility', () => {
+  it('渲染侧登记可见性，未登记默认可见', () => {
+    expect(getTerminalHostVisibility('unknown')).toBe(true);
+    setTerminalHostVisibility('s1', false);
+    expect(getTerminalHostVisibility('s1')).toBe(false);
+    clearTerminalHostVisibility('s1');
+    expect(getTerminalHostVisibility('s1')).toBe(true);
   });
 });
 

@@ -9,6 +9,8 @@ interface TerminalPaneViewProps {
   pane: TerminalPane;
   isActive: boolean;
   isMaximized: boolean;
+  /** 宿主（右侧面板 / 中心视图）当前是否在屏幕上；透传给写入预算。 */
+  hostVisible: boolean;
   onActivate: () => void;
   onClose: () => void;
   onToggleMaximize: () => void;
@@ -27,6 +29,7 @@ export function TerminalPaneView({
   pane,
   isActive,
   isMaximized,
+  hostVisible,
   onActivate,
   onClose,
   onToggleMaximize,
@@ -46,6 +49,7 @@ export function TerminalPaneView({
       <XtermTerminal
         sessionId={pane.sessionId ?? null}
         className="adl-terminal-canvas"
+        hostVisible={hostVisible}
         onData={onData}
         onResize={onResize}
       />

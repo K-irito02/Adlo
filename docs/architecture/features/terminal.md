@@ -10,7 +10,9 @@
 | 运行时单例 | `frontend/src/app/features/terminal/terminalPtyRuntime.ts` | PTY 创建/输出订阅/kill/激活；kill→重建的 rekey 与输出缓冲 |
 | 会话账本 | `frontend/src/app/features/terminal/terminalSessionRegistry.ts` | created / live / retired 身份与窗格绑定；teardown 策略的唯一账本 |
 | xterm 池 | `frontend/src/app/features/terminal/terminalXtermPool.ts` | 按 sessionId 持有 xterm；离屏测量、rekey、网格提交、fit/主题/字号、按缓冲区切换渲染器 |
-| 输出节奏 | `frontend/src/app/features/terminal/terminalWritePacer.ts`、`terminalOutputPacing.ts` | 写入合批与首屏补写、待写字节账本、rAF 预算、可见性与解析预算策略 |
+| 输出节奏 | `frontend/src/app/features/terminal/terminalWritePacer.ts`、`terminalOutputPacing.ts` | 写入合批与首屏补写、待写字节账本、rAF 预算、可见性策略与解析预算 |
+| 宿主可见性 | `frontend/src/app/features/terminal/terminalHostVisibility.ts` | 渲染侧登记「面板当前可见」；写入预算消费显式输入，不探测祖先 DOM |
+| 终端时钟 | `frontend/src/app/features/terminal/terminalTiming.ts` | resize 稳定、渲染器 refit、PTY 就绪轮询与帧调度常量 |
 | 网格提交 | `frontend/src/app/features/terminal/terminalGridCommitter.ts` | 待提交尺寸合并、解析队列排队、resize/refresh 与 PTY 上报 |
 | 尺寸控制 | `frontend/src/app/features/terminal/terminalResizeController.ts` | rAF 合并尺寸请求；shell 与 TUI 拖拽期冻结、停止变化后一次提交 |
 | 视图 Hook | `frontend/src/app/features/terminal/useTerminalPtyLifecycle.ts`、`useTerminalPaneController.ts` | 启动单例、活动标签激活 effect、转发输入/缩放/kill；面板与中心共用的窗格动作组合 |
@@ -39,7 +41,7 @@
 - **网格提交与上报**：网格变更收敛到唯一入口 `terminalXtermPool.applyGrid(sessionId, cols, rows)` → `TerminalGridCommitter.apply`。xterm 的 `write()` 是**异步解析**（`WriteBuffer` 分片），`resize()` 是同步的——直接 resize 会让旧几何帧落进新网格（实测 80 列帧 + 立刻改到 40 列 → 24 个残留字符）。因此提交前先让 `TerminalWritePacer.flushSync` 落地待写输出，再用一次空写入把「提交网格」排到解析队列末尾；解析排空后才 `resize`（WebGL 期间隐藏一帧）+ `refresh`，随后**立即**回调 `onGridApplied` 上报 PTY。不做上报去抖：拖拽期网格已冻结，延迟会留下「emulator 已变宽、shell 仍旧宽度」的窗口。同会话的中间尺寸合并，只提交最后一帧；`setFontSize`、重新挂载、首次 fit 走 `requestFit`，不直接 `fit()`。
 - **渲染器**：shell 用 DOM 渲染器（无 WebGL resize 黑帧）；TUI（备用屏幕）用 WebGL 渲染器 + 冻结提交（避开 resize 清空画布）。`terminalXtermPool` 在进入备用屏幕时加载 WebglAddon、回到 shell 时 dispose；`XtermTerminal` 订阅 `buffer.onBufferChange`，挂载时也按 `buffer.active.type` 同步一次，切换后补一次 fit 收敛两种渲染器的字符度量差异。
 - **光标行 reflow**：实时实例打开 `reflowCursorLine`；`features/terminal/xtermCursorReflow.ts` 在 `Buffer.resize` 外层记录光标在逻辑行内的单元格偏移，resize 后按新列宽放回同一偏移（覆盖 xterm `#6130` / `#5295`）。安装前校验 `resize/x/y/ybase/_cols/lines.get`，缺失时静默跳过；RIS/rekey 重建 Buffer 后必须重装。排查内部行为先读 `node_modules/@xterm/xterm/src/common/buffer/Buffer.ts` 与 `BufferReflow.ts`（随包带 TS 源码），再对照上游 issue，不要读压缩后的 bundle。
-- **最小化/隐藏/失焦**：`shouldFitTerminal` 跳过测量（容器塌缩到 23×6 时 resize 会清掉历史）；恢复可见后由 ResizeObserver / `visibilitychange` / `focus` 重新收敛。
+- **最小化/隐藏/失焦**：`hostVisible` 由渲染侧显式传入（右面板 `activeRightTool` / `collapsed`），`document.hidden` 在策略层叠加；`shouldFitTerminal` 跳过测量（容器塌缩到 23×6 时 resize 会清掉历史），恢复可见后由 ResizeObserver / `visibilitychange` / `focus` 重新收敛。
 - **PSReadLine 限制**：放宽已折行的提示符后，PSReadLine 缓存的 `_initialX` 仍可能把输入写到旧列；终端侧无法恢复（上游 `#3637`，Windows Terminal/VS Code 同样复现）。边界与临时规避见 [psreadline-resize-anchor-2026-12-13.md](../../knowledge-base/interaction/terminal/psreadline-resize-anchor-2026-12-13.md)。
 
 ## 输出链路（Windows ConPTY）

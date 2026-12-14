@@ -12,7 +12,7 @@
 
 | 轮次 | 报告 | 候选 | 结论 |
 | --- | --- | --- | --- |
-| [2026-12-14-deepening](./2026-12-14-deepening/) | [architecture-review.html](./2026-12-14-deepening/architecture-review.html) | 8（5 Strong / 2 Worth exploring / 1 Speculative） | 7 已落地 / 1 部分（02）；见轮次 README 状态表 |
+| [2026-12-14-deepening](./2026-12-14-deepening/) | [architecture-review.html](./2026-12-14-deepening/architecture-review.html) | 8（5 Strong / 2 Worth exploring / 1 Speculative） | 8/8 已落地；见轮次 README 状态表 |
 
 ## 按能力域找候选
 

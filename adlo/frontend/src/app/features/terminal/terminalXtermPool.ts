@@ -12,7 +12,9 @@ import {
   registerPoolPerfProbe,
 } from './terminalPerfCounters';
 import { installCursorLineReflowPatch } from './xtermCursorReflow';
-import { isTerminalHostVisible } from './terminalOutputPacing';
+import { isTerminalSessionVisible } from './terminalOutputPacing';
+import { getTerminalHostVisibility, clearTerminalHostVisibility } from './terminalHostVisibility';
+import { scheduleTerminalFrame } from './terminalTiming';
 import { TerminalWritePacer } from './terminalWritePacer';
 import { TerminalGridCommitter } from './terminalGridCommitter';
 
@@ -70,11 +72,8 @@ export class TerminalXtermPool {
         entry.terminal.write(data, onParsed);
         return true;
       },
-      isHostVisible: (sessionId) => {
-        const entry = this.get(sessionId);
-        return entry ? isTerminalHostVisible(entry.hostEl) : false;
-      },
-      scheduleFrame: (callback) => requestAnimationFrame(callback),
+      isHostVisible: (sessionId) => isTerminalSessionVisible(getTerminalHostVisibility(sessionId)),
+      scheduleFrame: scheduleTerminalFrame,
       onFlush: (event) => {
         if (event.error) {
           termDebug('output.flush-error', {
@@ -121,7 +120,7 @@ export class TerminalXtermPool {
     onApplied: (sessionId, cols, rows, webgl, tui) => {
       termDebug('grid.applied', { sessionId, cols, rows, tui, webgl });
     },
-    scheduleFrame: (callback) => requestAnimationFrame(callback),
+    scheduleFrame: scheduleTerminalFrame,
   });
   /**
    * 会话出生尺寸（PTY 创建时刻的实测列/行）：acquire 建实例时同步套用，
@@ -147,11 +146,10 @@ export class TerminalXtermPool {
     registerPoolPerfProbe(() => ({
       poolSize: this.pool.size,
       sessions: this.pacer.snapshot().map(({ sessionId, backlogBytes }) => {
-        const entry = this.pool.get(sessionId);
         return {
           sessionId,
           backlogBytes,
-          hidden: entry ? !isTerminalHostVisible(entry.hostEl) : true,
+          hidden: !isTerminalSessionVisible(getTerminalHostVisibility(sessionId)),
         };
       }),
     }));
@@ -509,6 +507,7 @@ export class TerminalXtermPool {
 
   release(sessionId: string): void {
     this.dropPending(sessionId);
+    clearTerminalHostVisibility(sessionId);
     this.pacer.drop(sessionId);
     this.grid.drop(sessionId);
     dropSessionCounters(sessionId);

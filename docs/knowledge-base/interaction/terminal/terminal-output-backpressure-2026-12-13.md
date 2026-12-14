@@ -47,6 +47,7 @@ ConPTY 透传下 1 行输出 ≈ 1 次很小的读取；旧实现每块都 `serd
   只按 `isConnected` 判可见会让隐藏终端继续按 256 KiB/帧解析。判据改为 `isConnected && closest('[hidden]') === null`。
 - **折叠态是已知边界**：右面板折叠（grid 轨道归零 + `adl:ui.rightCollapsed` 持久化）不命中 `[hidden]`，
   仍按可见预算解析；不补零尺寸测量是因为 `clientWidth` / `getBoundingClientRect` 会强制布局，每帧代价更高。
+- **后续（2026-12-15）**：`closest` 判定已撤销；右面板把 `activeRightTool` / `collapsed` 作为 `hostVisible` 传给窗格，写入预算只消费这个显式输入。
 - **计数要有生命周期**：按 sessionId 计数时，rekey（kill→重新激活复用窗格）必须迁移/丢弃旧键，
   否则每次重启留一条，长时使用后快照被污染。
 - **测试不能只调私有方法**：`write()` 在 TEST 环境原本绕过缓冲直写，私有 helper 用例删掉生产接线仍全绿；

@@ -68,6 +68,7 @@ export interface RightPanelProps {
 interface ActiveToolPanelProps {
   activeTool: ToolId;
   idBase: string;
+  collapsed: boolean;
   filesProps: FilesPanelProps;
   changesProps: ChangesPanelProps;
   browserProps: BrowserPanelProps;
@@ -81,6 +82,7 @@ function areActiveToolPanelPropsEqual(
   return (
     prevProps.activeTool === nextProps.activeTool &&
     prevProps.idBase === nextProps.idBase &&
+    prevProps.collapsed === nextProps.collapsed &&
     prevProps.filesProps === nextProps.filesProps &&
     prevProps.changesProps === nextProps.changesProps &&
     prevProps.browserProps === nextProps.browserProps &&
@@ -95,6 +97,7 @@ function PanelSkeleton() {
 const ActiveToolPanel = React.memo(function ActiveToolPanel({
   activeTool,
   idBase,
+  collapsed,
   filesProps,
   changesProps,
   browserProps,
@@ -127,7 +130,7 @@ const ActiveToolPanel = React.memo(function ActiveToolPanel({
       </div>
       <div hidden={activeTool !== 'terminal'} style={{ height: '100%', minHeight: 0 }}>
         <Suspense fallback={<PanelSkeleton />}>
-          <TerminalPanel />
+          <TerminalPanel visible={activeTool === 'terminal' && !collapsed} />
         </Suspense>
       </div>
       <div hidden={activeTool !== 'plugins'} style={{ height: '100%', minHeight: 0 }}>
@@ -251,6 +254,7 @@ const RightPanel = React.memo(function RightPanel(panelProps: RightPanelProps) {
         <ActiveToolPanel
           activeTool={activeRightTool}
           idBase={panelIdBase}
+          collapsed={collapsed}
           filesProps={filesProps}
           changesProps={changesProps}
           browserProps={browserProps}

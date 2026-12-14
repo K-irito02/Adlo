@@ -30,7 +30,7 @@ import { useTCopy } from '@i18n/useTCopy';
 import { useTerminalPaneLayout } from './useTerminalPaneLayout';
 import { useEqualOnlyLayoutCardCloser, useLayoutCard } from './useLayoutCard';
 
-export function TerminalPanel() {
+export function TerminalPanel({ visible = true }: { visible?: boolean }) {
   const { t } = useTCopy();
 
   const {
@@ -430,6 +430,7 @@ export function TerminalPanel() {
                     pane={pane}
                     isActive={pane.id === terminalState.activePane?.id}
                     isMaximized={maximizedPaneId === pane.id}
+                    hostVisible={visible}
                     onActivate={() => terminalActions.handleSelectPane(pane.id)}
                     onClose={() => terminalActions.handleClosePane(pane.id)}
                     onToggleMaximize={() =>
