@@ -62,6 +62,19 @@ function flushPending(sessionId: string, terminal: Terminal): void {
   ).flushPending(sessionId, terminal);
 }
 
+/** 节奏器的私有账本（与池边界：写队列属于节奏器，不再挂在池上）。 */
+interface PacerInternals {
+  buffers: Map<string, string[]>;
+  bytes: Map<string, number>;
+  scheduled: Set<string>;
+  enqueue(id: string, data: string): void;
+  flushScheduled(id: string): void;
+}
+
+function pacerInternals(): PacerInternals {
+  return terminalXtermPool.pacer as unknown as PacerInternals;
+}
+
 describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
   it('池条目不存在时缓冲输出，flush 时一次性补写并清空', () => {
     const sessionId = 'pool-test-buffer';
@@ -121,20 +134,19 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     };
     const internals = terminalXtermPool as unknown as {
       pool: Map<string, typeof entry>;
-      writeBuffers: Map<string, string[]>;
-      writeFlushScheduled: Set<string>;
     };
+    const pacer = pacerInternals();
     internals.pool.set('pool-test-rekey-buf-old', entry);
-    internals.writeBuffers.set('pool-test-rekey-buf-old', ['A', 'B']);
-    internals.writeFlushScheduled.add('pool-test-rekey-buf-old');
+    pacer.buffers.set('pool-test-rekey-buf-old', ['A', 'B']);
+    pacer.scheduled.add('pool-test-rekey-buf-old');
 
     expect(terminalXtermPool.rekey('pool-test-rekey-buf-old', 'pool-test-rekey-buf-new')).toBe(
       true,
     );
 
     expect(writes).toEqual(['AB', '\x1bc']);
-    expect(internals.writeBuffers.has('pool-test-rekey-buf-old')).toBe(false);
-    expect(internals.writeFlushScheduled.has('pool-test-rekey-buf-old')).toBe(false);
+    expect(pacer.buffers.has('pool-test-rekey-buf-old')).toBe(false);
+    expect(pacer.scheduled.has('pool-test-rekey-buf-old')).toBe(false);
     expect(entry.sessionId).toBe('pool-test-rekey-buf-new');
     internals.pool.delete('pool-test-rekey-buf-new');
   });
@@ -272,23 +284,22 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     };
     const internals = terminalXtermPool as unknown as {
       pool: Map<string, typeof entry>;
-      writeBuffers: Map<string, string[]>;
-      writeFlushScheduled: Set<string>;
       pendingGrid: Map<string, { cols: number; rows: number }>;
       gridScheduled: Set<string>;
     };
+    const pacer = pacerInternals();
     internals.pool.set(sessionId, entry);
-    internals.writeBuffers.set(sessionId, ['old-frame-a', 'old-frame-b']);
-    internals.writeFlushScheduled.add(sessionId);
+    pacer.buffers.set(sessionId, ['old-frame-a', 'old-frame-b']);
+    pacer.scheduled.add(sessionId);
 
-    // 删掉 applyGrid 入口的 flushWriteBufferSync 时：'old-frame…' 不会先写，顺序断言变红。
+    // 删掉 applyGrid 入口的 flushSync 时：'old-frame…' 落到空写入之后，顺序断言变红。
     terminalXtermPool.applyGrid(sessionId, 100, 30);
 
     expect(writes).toEqual(['old-frame-aold-frame-b', '']);
     expect(entry.terminal.resize).toHaveBeenCalledWith(100, 30);
     // 已落地：缓冲与待刷标记都清空，后续 rAF 不会再重复写一遍。
-    expect(internals.writeBuffers.has(sessionId)).toBe(false);
-    expect(internals.writeFlushScheduled.has(sessionId)).toBe(false);
+    expect(pacer.buffers.has(sessionId)).toBe(false);
+    expect(pacer.scheduled.has(sessionId)).toBe(false);
 
     internals.pool.delete(sessionId);
     internals.pendingGrid.delete(sessionId);
@@ -471,22 +482,18 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
-    const internals = terminalXtermPool as unknown as {
-      enqueueWrite(id: string, data: string): void;
-      flushScheduledBatch(id: string): void;
-      writeBufferBytes: Map<string, number>;
-    };
+    const internals = pacerInternals();
     const chunk = 'a'.repeat(64 * 1024);
     for (let i = 0; i < 3; i += 1) {
-      internals.enqueueWrite(sessionId, chunk);
+      internals.enqueue(sessionId, chunk);
     }
-    expect(internals.writeBufferBytes.get(sessionId)).toBe(3 * chunk.length);
+    expect(internals.bytes.get(sessionId)).toBe(3 * chunk.length);
     expect(xtermMock.writes).toHaveLength(0);
 
-    internals.flushScheduledBatch(sessionId);
+    internals.flushScheduled(sessionId);
     expect(xtermMock.writes).toHaveLength(1);
     expect(xtermMock.writes[0]).toHaveLength(3 * chunk.length);
-    expect(internals.writeBufferBytes.has(sessionId)).toBe(false);
+    expect(internals.bytes.has(sessionId)).toBe(false);
 
     terminalXtermPool.release(sessionId);
     container.remove();
@@ -498,27 +505,23 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
-    const internals = terminalXtermPool as unknown as {
-      enqueueWrite(id: string, data: string): void;
-      flushScheduledBatch(id: string): void;
-      writeBufferBytes: Map<string, number>;
-    };
+    const internals = pacerInternals();
     const chunk = 'a'.repeat(64 * 1024);
     for (let i = 0; i < 10; i += 1) {
-      internals.enqueueWrite(sessionId, chunk); // 640 KiB
+      internals.enqueue(sessionId, chunk); // 640 KiB
     }
 
-    internals.flushScheduledBatch(sessionId);
+    internals.flushScheduled(sessionId);
     expect(xtermMock.writes[0]).toHaveLength(256 * 1024);
-    expect(internals.writeBufferBytes.get(sessionId)).toBe(384 * 1024);
+    expect(internals.bytes.get(sessionId)).toBe(384 * 1024);
 
-    internals.flushScheduledBatch(sessionId);
+    internals.flushScheduled(sessionId);
     expect(xtermMock.writes[1]).toHaveLength(256 * 1024);
-    expect(internals.writeBufferBytes.get(sessionId)).toBe(128 * 1024);
+    expect(internals.bytes.get(sessionId)).toBe(128 * 1024);
 
-    internals.flushScheduledBatch(sessionId);
+    internals.flushScheduled(sessionId);
     expect(xtermMock.writes[2]).toHaveLength(128 * 1024);
-    expect(internals.writeBufferBytes.has(sessionId)).toBe(false);
+    expect(internals.bytes.has(sessionId)).toBe(false);
 
     terminalXtermPool.release(sessionId);
     container.remove();
@@ -530,21 +533,17 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
-    const internals = terminalXtermPool as unknown as {
-      enqueueWrite(id: string, data: string): void;
-      flushScheduledBatch(id: string): void;
-      writeBufferBytes: Map<string, number>;
-    };
+    const internals = pacerInternals();
     // 宿主随标签切走脱离文档：`isConnected` 为 false。
     container.remove();
-    internals.enqueueWrite(sessionId, 'b'.repeat(100 * 1024));
-    internals.flushScheduledBatch(sessionId);
+    internals.enqueue(sessionId, 'b'.repeat(100 * 1024));
+    internals.flushScheduled(sessionId);
     expect(xtermMock.writes[0]).toHaveLength(8 * 1024);
-    expect(internals.writeBufferBytes.get(sessionId)).toBe(92 * 1024);
+    expect(internals.bytes.get(sessionId)).toBe(92 * 1024);
 
     // 切回可见：同样一次落地吃掉剩余全部。
     document.body.appendChild(container);
-    internals.flushScheduledBatch(sessionId);
+    internals.flushScheduled(sessionId);
     expect(xtermMock.writes[1]).toHaveLength(92 * 1024);
 
     terminalXtermPool.release(sessionId);
@@ -557,15 +556,12 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
-    const internals = terminalXtermPool as unknown as {
-      enqueueWrite(id: string, data: string): void;
-      flushScheduledBatch(id: string): void;
-    };
+    const internals = pacerInternals();
     container.remove();
     // 让 8 KiB 预算边界正好落在 😀 的两个码元之间。
     const chunk = 'a'.repeat(8191) + '😀' + 'c'.repeat(64);
-    internals.enqueueWrite(sessionId, chunk);
-    internals.flushScheduledBatch(sessionId);
+    internals.enqueue(sessionId, chunk);
+    internals.flushScheduled(sessionId);
     const written = xtermMock.writes[0] ?? '';
     expect(written).toHaveLength(8193);
     const last = written.charCodeAt(written.length - 1);
@@ -727,12 +723,11 @@ describe('terminalXtermPool 网格上报即时', () => {
       pool: Map<string, unknown>;
       pendingGrid: Map<string, unknown>;
       gridScheduled: Set<string>;
-      writeBuffers: Map<string, string[]>;
     };
     internals.pool.set(sessionId, entry);
     internals.pendingGrid.clear();
     internals.gridScheduled.clear();
-    internals.writeBuffers.clear();
+    pacerInternals().buffers.clear();
     return { callbacks, terminal, entry, internals };
   }
 

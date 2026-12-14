@@ -80,7 +80,6 @@ describe('XtermTerminal resize guard', () => {
     pool: Map<string, unknown>;
     pendingGrid: Map<string, unknown>;
     gridScheduled: Set<string>;
-    writeBuffers: Map<string, string[]>;
   };
 
   beforeEach(() => {
@@ -99,7 +98,7 @@ describe('XtermTerminal resize guard', () => {
     poolInternals.pool.set('pty-test', entry);
     poolInternals.pendingGrid.clear();
     poolInternals.gridScheduled.clear();
-    poolInternals.writeBuffers.clear();
+    (terminalXtermPool.pacer as unknown as { buffers: Map<string, string[]> }).buffers.clear();
     vi.stubGlobal('ResizeObserver', CapturingResizeObserver);
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
       rafQueue.push(callback);
@@ -137,12 +136,15 @@ describe('XtermTerminal resize guard', () => {
   }
 
   it('flushes buffered output before scheduling the grid commit (order guard)', () => {
-    // 回归：删掉 terminalXtermPool.applyGrid 入口的 flushWriteBufferSync 调用时，
+    // 回归：删掉 terminalXtermPool.applyGrid 入口的 pacer.flushSync 调用时，
     // 合批缓冲里的旧几何帧会排在空写入之后，下面的 write 顺序断言变红。
-    // 不用 spy 包装 flushWriteBufferSync：那会让本用例无法验证真实的写入顺序。
+    // 不 spy 包装节奏器的 flushSync：那会让本用例无法验证真实的写入顺序。
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     proposeDimensions.mockReturnValue({ cols: 30, rows: 10 });
-    poolInternals.writeBuffers.set('pty-test', ['old-frame']);
+    (terminalXtermPool.pacer as unknown as { buffers: Map<string, string[]> }).buffers.set(
+      'pty-test',
+      ['old-frame'],
+    );
     renderTerminal();
     const observer = CapturingResizeObserver.instances.at(-1);
     act(() => {
