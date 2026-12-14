@@ -1,0 +1,173 @@
+{
+  "$comment": [
+    "IPC 域接线清单（单一真源）。",
+    "shared = 共享接口文件（相对 adlo/frontend/src/shared/ipc）；",
+    "http = 接口签名变化时 httpBridge.ts 也必须同步；",
+    "tauri / mock / preview 列出实际承载该域实现的文件，空数组表示该端有意不支持（typed fallback 或 no-op）。",
+    "门禁 scripts/check-bridge-parity.mjs 读取本文件并反向校验：新增 *Bridge 接口却没有条目、或条目指向不存在的文件都会失败。"
+  ],
+  "ends": ["http", "tauri", "mock", "preview"],
+  "domains": {
+    "app": {
+      "shared": "app.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/tauri-app.ts"],
+      "mock": ["mock/mock-app.ts"],
+      "preview": ["preview-bridge/index.ts"]
+    },
+    "browser": {
+      "shared": "browser.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/tauri-browser.ts"],
+      "mock": ["mock/mock-browser.ts"],
+      "preview": ["preview-bridge/index.ts"]
+    },
+    "clipboard": {
+      "shared": "clipboard.ts",
+      "http": true,
+      "tauri": [],
+      "mock": ["mock/mock-clipboard.ts"],
+      "preview": ["preview-bridge/index.ts"]
+    },
+    "dsh": {
+      "shared": "dsh.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/tauri-dsh.ts"],
+      "mock": ["mock/mock-dsh.ts"],
+      "preview": []
+    },
+    "durable": {
+      "shared": "durable.ts",
+      "http": true,
+      "tauri": [],
+      "mock": ["mock/mock-durable.ts"],
+      "preview": []
+    },
+    "env": {
+      "shared": "env.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/tauri-env.ts"],
+      "mock": ["mock/mock-env.ts"],
+      "preview": []
+    },
+    "fileSave": {
+      "shared": "fileSave.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/tauri-file-save.ts"],
+      "mock": ["mock/mock-file-save.ts"],
+      "preview": ["preview-bridge/preview-file-save.ts"]
+    },
+    "github": {
+      "shared": "github.ts",
+      "http": true,
+      "tauri": [],
+      "mock": ["mock/mock-ci.ts"],
+      "preview": ["preview-bridge/preview-git.ts"]
+    },
+    "mediaSession": {
+      "shared": "mediaSession.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/tauri-media-session.ts"],
+      "mock": ["mock/mock-media-session.ts"],
+      "preview": []
+    },
+    "opencode": {
+      "shared": "opencode.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/tauri-opencode.ts"],
+      "mock": ["mock/mock-opencode.ts"],
+      "preview": []
+    },
+    "patch": {
+      "shared": "patch.ts",
+      "http": true,
+      "tauri": [],
+      "mock": ["mock/mock-patch.ts"],
+      "preview": ["preview-bridge/preview-patch.ts"]
+    },
+    "plugin": {
+      "shared": "plugin.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/index.ts"],
+      "mock": ["mock/mock-plugin.ts"],
+      "preview": ["preview-bridge/index.ts"]
+    },
+    "pty": {
+      "shared": "pty.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/index.ts"],
+      "mock": ["mock/mock-terminal.ts", "mock/mock-shared-pty.ts"],
+      "preview": ["preview-bridge/preview-pty-bridge.ts"]
+    },
+    "reference": {
+      "shared": "reference.ts",
+      "http": true,
+      "tauri": [],
+      "mock": ["mock/mock-reference.ts"],
+      "preview": []
+    },
+    "reserved": {
+      "shared": "reserved.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/tauri-reserved.ts"],
+      "mock": ["mock/mock-reserved.ts"],
+      "preview": []
+    },
+    "retrieval": {
+      "shared": "retrieval.ts",
+      "http": true,
+      "tauri": [],
+      "mock": ["mock/mock-retrieval.ts"],
+      "preview": []
+    },
+    "snapshot": {
+      "shared": "snapshot.ts",
+      "http": true,
+      "tauri": [],
+      "mock": ["mock/mock-snapshot.ts"],
+      "preview": []
+    },
+    "storage": {
+      "shared": "storage.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/index.ts"],
+      "mock": ["mock/mock-storage.ts"],
+      "preview": ["preview-bridge/preview-storage.ts"]
+    },
+    "system_monitor": {
+      "shared": "system_monitor.ts",
+      "http": true,
+      "tauri": [],
+      "mock": ["mock/mock-system-monitor.ts"],
+      "preview": []
+    },
+    "translate": {
+      "shared": "translate.ts",
+      "http": true,
+      "tauri": [],
+      "mock": ["mock/mock-translate.ts"],
+      "preview": ["preview-bridge/index.ts"]
+    },
+    "update": {
+      "shared": "update.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/tauri-update.ts"],
+      "mock": ["mock/mock-update.ts"],
+      "preview": []
+    },
+    "window": {
+      "shared": "window.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/tauri-window.ts"],
+      "mock": ["mock/mock-window.ts"],
+      "preview": ["preview-bridge/preview-window.ts"]
+    },
+    "workspace": {
+      "shared": "workspace.ts",
+      "http": true,
+      "tauri": ["tauri-bridge/tauri-workspace.ts"],
+      "mock": ["mock/mock-workspace.ts", "mock/mock-shared-workspace.ts"],
+      "preview": ["preview-bridge/preview-workspace.ts"]
+    }
+  }
+}

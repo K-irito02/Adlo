@@ -6,17 +6,18 @@
  * http / preview) is not updated. TS allows implementations to ignore extra
  * params, so this compiles but breaks behavior or silently drops data.
  *
- * Strategy (diff-ratchet, low false-positive):
+ * Strategy (descriptor + diff-ratchet, low false-positive):
+ * - shared/ipc/bridge-domains.json is the single source for domain → end wiring.
+ *   Every *Bridge interface must have an entry, and every listed impl file must
+ *   exist; adding a domain without wiring it fails before the diff is even read.
  * - Look at added/removed lines in shared/ipc/*.ts (excluding digital-life.ts)
  *   that touch Bridge interface method signatures.
  * - For each changed bridge domain, require corresponding implementation files
- *   to also be touched in the same diff. Mapping is best-effort by filename;
- *   httpBridge.ts is required for changed domain interfaces because it is the
- *   HTTP base implementation.
+ *   (from the descriptor) to also be touched in the same diff; httpBridge.ts is
+ *   required for every changed domain because it is the HTTP base implementation.
  *
- * This is intentionally a ratchet (diff-only), not a full structural parity
- * checker, to avoid false positives from spreads/composition. It catches the
- * exact class seen in retro: interface signature changed, mock/http impl not.
+ * This stays a ratchet at the diff level (spreads/composition make a full
+ * structural checker noisy), but the mapping itself is no longer hand-copied.
  *
  * Usage: node scripts/check-bridge-parity.mjs [--base <ref>]
  */
@@ -29,81 +30,102 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const IPC_DIR = "adlo/frontend/src/shared/ipc";
 const HTTP_BRIDGE = "adlo/frontend/src/httpBridge.ts";
+const DESCRIPTOR_REL = "adlo/frontend/src/shared/ipc/bridge-domains.json";
+const DESCRIPTOR_ABS = path.join(ROOT, DESCRIPTOR_REL);
+const FRONTEND_SRC = path.join(ROOT, "adlo/frontend/src");
+const EXPECTED_ENDS = ["http", "tauri", "mock", "preview"];
 
-// shared/ipc stem -> implementation files to require when a signature changes.
-// Paths relative to adlo/frontend/src. Best-effort: only list files that contain
-// actual method implementations for the domain (avoid spread/delegate-only files
-// to reduce false positives). httpBridge.ts is added by the caller for each changed domain.
-const IMPL_MAP = {
-  app: {
-    mock: ["mock/mock-app.ts"],
-    tauri: ["tauri-bridge/tauri-app.ts"],
-    preview: ["preview-bridge/index.ts"],
-  },
-  browser: {
-    mock: ["mock/mock-browser.ts"],
-    tauri: ["tauri-bridge/tauri-browser.ts"],
-    // 预览端的 BrowserBridge 成员都在 index.ts（createForTab 是 no-op）；audio monitor
-    // 是它内部使用的 iframe 监听器，不是桥接实现，别把它算进来。
-    preview: ["preview-bridge/index.ts"],
-  },
-  clipboard: { mock: ["mock/mock-clipboard.ts"], tauri: [], preview: ["preview-bridge/index.ts"] },
-  dsh: { mock: ["mock/mock-dsh.ts"], tauri: ["tauri-bridge/tauri-dsh.ts"], preview: [] },
-  durable: { mock: ["mock/mock-durable.ts"], tauri: [], preview: [] },
-  env: { mock: ["mock/mock-env.ts"], tauri: ["tauri-bridge/tauri-env.ts"], preview: [] },
-  fileSave: {
-    mock: ["mock/mock-file-save.ts"],
-    tauri: ["tauri-bridge/tauri-file-save.ts"],
-    preview: ["preview-bridge/preview-file-save.ts"],
-  },
-  github: { mock: ["mock/mock-ci.ts"], tauri: [], preview: ["preview-bridge/preview-git.ts"] },
-  mediaSession: {
-    mock: ["mock/mock-media-session.ts"],
-    tauri: ["tauri-bridge/tauri-media-session.ts"],
-    preview: [],
-  },
-  opencode: {
-    mock: ["mock/mock-opencode.ts"],
-    tauri: ["tauri-bridge/tauri-opencode.ts"],
-    preview: [],
-  },
-  patch: { mock: ["mock/mock-patch.ts"], tauri: [], preview: ["preview-bridge/preview-patch.ts"] },
-  plugin: {
-    mock: ["mock/mock-plugin.ts"],
-    tauri: ["tauri-bridge/index.ts"],
-    preview: ["preview-bridge/index.ts"],
-  },
-  pty: {
-    mock: ["mock/mock-terminal.ts", "mock/mock-shared-pty.ts"],
-    tauri: ["tauri-bridge/index.ts"],
-    preview: ["preview-bridge/preview-pty-bridge.ts"],
-  },
-  reference: { mock: ["mock/mock-reference.ts"], tauri: [], preview: [] },
-  reserved: {
-    mock: ["mock/mock-reserved.ts"],
-    tauri: ["tauri-bridge/tauri-reserved.ts"],
-    preview: [],
-  },
-  retrieval: { mock: ["mock/mock-retrieval.ts"], tauri: [], preview: [] },
-  snapshot: { mock: ["mock/mock-snapshot.ts"], tauri: [], preview: [] },
-  storage: {
-    mock: ["mock/mock-storage.ts"],
-    tauri: ["tauri-bridge/index.ts"],
-    preview: ["preview-bridge/preview-storage.ts"],
-  },
-  system_monitor: { mock: ["mock/mock-system-monitor.ts"], tauri: [], preview: [] },
-  update: { mock: ["mock/mock-update.ts"], tauri: ["tauri-bridge/tauri-update.ts"], preview: [] },
-  window: {
-    mock: ["mock/mock-window.ts"],
-    tauri: ["tauri-bridge/tauri-window.ts"],
-    preview: ["preview-bridge/preview-window.ts"],
-  },
-  workspace: {
-    mock: ["mock/mock-workspace.ts", "mock/mock-shared-workspace.ts"],
-    tauri: ["tauri-bridge/tauri-workspace.ts"],
-    preview: ["preview-bridge/preview-workspace.ts"],
-  },
-};
+/**
+ * 域接线清单（单一真源）：shared/ipc/bridge-domains.json。
+ * 这里不再手写「哪个域对应哪些端文件」——新增 *Bridge 接口却忘了登记，
+ * 或登记了不存在的文件，由 validateBridgeDomains 报错。
+ */
+export function loadBridgeDomains() {
+  const raw = fs.readFileSync(DESCRIPTOR_ABS, "utf8");
+  return JSON.parse(raw);
+}
+
+function relExists(rel) {
+  return fs.existsSync(path.join(FRONTEND_SRC, rel));
+}
+
+/** `system_monitor` ↔ `SystemMonitorBridge`：按字母数字归一化后比较域名。 */
+function sameDomain(stem, interfaceName) {
+  const norm = (value) => value.replace(/[^a-z0-9]/gi, "").toLowerCase();
+  return norm(stem) === norm(interfaceName.replace(/Bridge$/, ""));
+}
+
+function bridgeInterfaceStems() {
+  const dir = path.join(FRONTEND_SRC, "shared/ipc");
+  const stems = new Map();
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.endsWith(".ts")) continue;
+    if (name === "digital-life.ts") continue; // 聚合面由各域组合，不是域本身
+    const text = fs.readFileSync(path.join(dir, name), "utf8");
+    const match = text.match(/export\s+interface\s+(\w+)Bridge\b/);
+    if (match) stems.set(path.basename(name, ".ts"), match[1]);
+  }
+  return stems;
+}
+
+/**
+ * 反向校验 descriptor：接口 ↔ 条目双向覆盖、端文件存在、ends 集合固定。
+ * 返回可读的违规清单（空数组表示对齐）。
+ */
+export function validateBridgeDomains(descriptor) {
+  const violations = [];
+  const ends = [...(descriptor.ends ?? [])].sort();
+  if (ends.join(",") !== [...EXPECTED_ENDS].sort().join(",")) {
+    violations.push(
+      `${DESCRIPTOR_REL}: ends must be exactly ${EXPECTED_ENDS.join(", ")} (got ${ends.join(", ") || "none"})`,
+    );
+  }
+  const domains = descriptor.domains ?? {};
+  const declared = new Set(Object.keys(domains));
+  for (const [stem, entry] of Object.entries(domains)) {
+    const sharedRel = `shared/ipc/${entry.shared ?? ""}`;
+    if (!entry.shared || !relExists(sharedRel)) {
+      violations.push(`${stem}: shared interface file is missing (${sharedRel})`);
+    } else {
+      const text = fs.readFileSync(path.join(FRONTEND_SRC, sharedRel), "utf8");
+      const match = text.match(/export\s+interface\s+(\w+)Bridge\b/);
+      if (!match || !sameDomain(stem, match[1])) {
+        violations.push(`${stem}: ${sharedRel} does not export a matching ${stem}Bridge interface`);
+      }
+    }
+    if (entry.http !== true) {
+      violations.push(`${stem}: http end must stay declared (httpBridge is the shared base impl)`);
+    }
+    for (const end of ["tauri", "mock", "preview"]) {
+      const files = entry[end];
+      if (!Array.isArray(files)) {
+        violations.push(`${stem}: missing ${end} end list (use [] when intentionally unsupported)`);
+        continue;
+      }
+      for (const rel of files) {
+        if (!relExists(rel)) violations.push(`${stem}: ${end} impl file is missing (${rel})`);
+      }
+    }
+  }
+  for (const stem of bridgeInterfaceStems().keys()) {
+    if (!declared.has(stem)) {
+      violations.push(
+        `${stem}: shared/ipc/${stem}.ts exports ${stem}Bridge but has no descriptor entry`,
+      );
+    }
+  }
+  return violations;
+}
+
+function implFilesForStem(stem, domains) {
+  const files = new Set([HTTP_BRIDGE]);
+  const map = domains?.[stem];
+  if (!map) return files;
+  for (const rel of [...(map.mock ?? []), ...(map.tauri ?? []), ...(map.preview ?? [])]) {
+    files.add(`adlo/frontend/src/${rel}`);
+  }
+  return files;
+}
 
 function parseArgs(argv) {
   let base = null;
@@ -206,18 +228,7 @@ export function scanBridgeSignatureChanges(diffText) {
   return changed;
 }
 
-function implFilesForStem(stem) {
-  const map = IMPL_MAP[stem];
-  const files = new Set([HTTP_BRIDGE]);
-  if (!map) return files;
-  for (const rel of [...(map.mock ?? []), ...(map.tauri ?? []), ...(map.preview ?? [])]) {
-    files.add(`adlo/frontend/src/${rel}`);
-  }
-  // tauri-bridge/index.ts and mock-bridge.ts often wire domain - include as soft requirement? No, too noisy.
-  return files;
-}
-
-export function checkBridgeParityDiff(diffText) {
+export function checkBridgeParityDiff(diffText, domains = loadBridgeDomains().domains) {
   const changes = scanBridgeSignatureChanges(diffText);
   if (changes.length === 0) return [];
 
@@ -226,7 +237,7 @@ export function checkBridgeParityDiff(diffText) {
   const seen = new Set();
 
   for (const change of changes) {
-    const impls = implFilesForStem(change.stem);
+    const impls = implFilesForStem(change.stem, domains);
     for (const impl of impls) {
       if (touched.has(impl)) continue;
       const key = `${change.stem}::${impl}`;
@@ -252,8 +263,26 @@ function main() {
     console.error("usage: node scripts/check-bridge-parity.mjs [--base <ref>]");
     process.exit(1);
   }
+  let domains;
+  try {
+    domains = loadBridgeDomains();
+  } catch (error) {
+    console.error(`[check-bridge-parity] cannot read ${DESCRIPTOR_REL}: ${String(error)}`);
+    process.exit(1);
+  }
+  const descriptorViolations = validateBridgeDomains(domains);
+  if (descriptorViolations.length > 0) {
+    console.error(
+      `[check-bridge-parity] ${descriptorViolations.length} bridge domain descriptor drift(s):`,
+    );
+    for (const line of descriptorViolations) console.error(`  ${line}`);
+    console.error(
+      `[check-bridge-parity] Fix ${DESCRIPTOR_REL}: every *Bridge interface needs an entry, and every listed impl file must exist.`,
+    );
+    process.exit(1);
+  }
   const diff = gitDiff(options.base);
-  const violations = checkBridgeParityDiff(diff);
+  const violations = checkBridgeParityDiff(diff, domains.domains);
   if (violations.length === 0) {
     console.log(
       options.base

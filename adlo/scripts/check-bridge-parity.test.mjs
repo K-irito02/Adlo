@@ -1,6 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { checkBridgeParityDiff, scanBridgeSignatureChanges } from "./check-bridge-parity.mjs";
+import {
+  checkBridgeParityDiff,
+  loadBridgeDomains,
+  scanBridgeSignatureChanges,
+  validateBridgeDomains,
+} from "./check-bridge-parity.mjs";
 
 const diff = (file, ...lines) =>
   [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, ...lines].join("\n");
@@ -78,5 +83,39 @@ describe("check-bridge-parity", () => {
     assert.ok(violations.length > 0);
     assert.ok(violations.every((v) => v.stem === "window"));
     assert.ok(violations.some((v) => v.missingImpl.endsWith("mock/mock-window.ts")));
+  });
+});
+
+describe("bridge domain descriptor", () => {
+  it("covers every shared Bridge interface and resolves every listed impl file", () => {
+    assert.deepEqual(validateBridgeDomains(loadBridgeDomains()), []);
+  });
+
+  it("flags a Bridge interface that has no descriptor entry", () => {
+    const descriptor = loadBridgeDomains();
+    delete descriptor.domains.translate;
+    const problems = validateBridgeDomains(descriptor);
+    assert.ok(problems.some((p) => p.includes("translate") && p.includes("no descriptor entry")));
+  });
+
+  it("flags an end file that no longer exists", () => {
+    const descriptor = loadBridgeDomains();
+    descriptor.domains.storage.preview = ["preview-bridge/preview-gone.ts"];
+    const problems = validateBridgeDomains(descriptor);
+    assert.ok(problems.some((p) => p.includes("storage") && p.includes("preview-gone.ts")));
+  });
+
+  it("flags a domain whose shared interface name drifted", () => {
+    const descriptor = loadBridgeDomains();
+    descriptor.domains.env.shared = "clipboard.ts";
+    const problems = validateBridgeDomains(descriptor);
+    assert.ok(problems.some((p) => p.includes("env") && p.includes("matching envBridge")));
+  });
+
+  it("requires each domain to declare all three non-http ends explicitly", () => {
+    const descriptor = loadBridgeDomains();
+    delete descriptor.domains.snapshot.tauri;
+    const problems = validateBridgeDomains(descriptor);
+    assert.ok(problems.some((p) => p.includes("snapshot") && p.includes("missing tauri end list")));
   });
 });
