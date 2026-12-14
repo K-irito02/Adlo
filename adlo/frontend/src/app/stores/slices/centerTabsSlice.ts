@@ -1,6 +1,7 @@
 import type { StoreState } from '../StoreState';
 import { createUiId } from '../shared';
 import { persist } from '../persisted/persist';
+import { ensureNonEmptyTabs, pickActiveId } from './tabLocation';
 import type { CenterTabKind, CenterTabState } from './centerTabsTypes';
 
 export type { CenterTabKind, CenterTabState } from './centerTabsTypes';
@@ -60,18 +61,14 @@ export const createCenterTabsSlice = (
     set((state) => {
       const filtered = state.centerTabs.filter((t) => t.id !== centerTabId);
       // 不变量（spec §5）：关闭最后一个中心标签后自动新建一个 launcher，并激活它。
-      // 在同一 set 更新内完成，保证 centerTabs 永不为空且 active 原子地指向新标签。
-      const launcher: CenterTabState = {
+      // 规则来自 `tabLocation.ensureNonEmptyTabs`，切片只提供工厂。
+      const next = ensureNonEmptyTabs(filtered, () => ({
         id: createUiId('center'),
-        kind: 'launcher',
+        kind: 'launcher' as const,
         refId: null,
         createdAt: Date.now(),
-      };
-      const next = filtered.length === 0 ? [launcher] : filtered;
-      const activeStillExists = next.some((t) => t.id === state.centerActiveTabId);
-      const nextActive = activeStillExists
-        ? state.centerActiveTabId
-        : (next[next.length - 1]?.id ?? '');
+      }));
+      const nextActive = pickActiveId(next, state.centerActiveTabId);
       persist('adl:center.tabs', next);
       persist('adl:center.activeTabId', nextActive);
       return { centerTabs: next, centerActiveTabId: nextActive };

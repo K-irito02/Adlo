@@ -1,17 +1,26 @@
 import type { StoreApi } from 'zustand';
 import type { StoreState } from '../StoreState';
-import { isPanelTab } from '../slices/tabLocation';
+import { isPanelTab, pickActiveId } from '../slices/tabLocation';
 
-export function createCenterActions(set: StoreApi<StoreState>['setState'], get: () => StoreState) {
+export function createTabHostingActions(
+  set: StoreApi<StoreState>['setState'],
+  get: () => StoreState,
+) {
   const clampPanelActiveTab = () => {
     const s = get();
-    const panelBrowserTabs = s.browserTabs.filter(isPanelTab);
-    if (!panelBrowserTabs.some((t) => t.id === s.browserActiveTabId)) {
-      set({ browserActiveTabId: panelBrowserTabs[panelBrowserTabs.length - 1]?.id ?? '' });
+    const nextBrowserActiveId = pickActiveId(
+      s.browserTabs.filter(isPanelTab),
+      s.browserActiveTabId,
+    );
+    if (nextBrowserActiveId !== s.browserActiveTabId) {
+      set({ browserActiveTabId: nextBrowserActiveId });
     }
-    const panelTerminalTabs = s.terminalTabs.filter(isPanelTab);
-    if (!panelTerminalTabs.some((t) => t.id === s.terminalActiveTabId)) {
-      set({ terminalActiveTabId: panelTerminalTabs[panelTerminalTabs.length - 1]?.id ?? '' });
+    const nextTerminalActiveId = pickActiveId(
+      s.terminalTabs.filter(isPanelTab),
+      s.terminalActiveTabId,
+    );
+    if (nextTerminalActiveId !== s.terminalActiveTabId) {
+      set({ terminalActiveTabId: nextTerminalActiveId });
     }
   };
 

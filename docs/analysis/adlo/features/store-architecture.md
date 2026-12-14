@@ -66,7 +66,7 @@ export const useAppStore = useSlicedAppStore;
 | Search | `searchActions.ts` |
 | Fetch/通用 | `fetchActions.ts`、`generalActions.ts` |
 | Browser | `browserCleanupActions.ts` |
-| Center | `centerActions.ts` |
+| Center | `tabHosting.ts` |
 | Dsh | `dshActions.ts` |
 | Reference | `referenceActions.ts` |
 | Utilities | `utilitiesActions.ts` |

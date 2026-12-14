@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useAppStore } from '@stores/slicedStore';
 
-describe('centerActions', () => {
+describe('tabHosting actions', () => {
   beforeEach(() => {
     useAppStore.setState({
       centerTabs: [],

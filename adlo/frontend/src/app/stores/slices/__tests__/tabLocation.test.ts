@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { isCenterTab, isPanelTab, shouldHostHideTab } from '../tabLocation';
+import {
+  ensureNonEmptyTabs,
+  isCenterTab,
+  isPanelTab,
+  pickActiveId,
+  shouldHostHideTab,
+} from '../tabLocation';
 
 describe('tabLocation', () => {
   it('缺省 location 视为面板', () => {
@@ -23,5 +29,17 @@ describe('tabLocation', () => {
   it('标签已删除时仍要隐藏残留表面', () => {
     expect(shouldHostHideTab('panel', undefined)).toBe(true);
     expect(shouldHostHideTab('center', undefined)).toBe(true);
+  });
+
+  it('活动标签钳制：仍在候选内保留，否则取最后一个', () => {
+    const tabs = [{ id: 'a' }, { id: 'b' }];
+    expect(pickActiveId(tabs, 'a')).toBe('a');
+    expect(pickActiveId(tabs, 'gone')).toBe('b');
+    expect(pickActiveId([], 'gone')).toBe('');
+  });
+
+  it('空标签集合补一个兜底标签（中心 launcher 不变量）', () => {
+    expect(ensureNonEmptyTabs<string>([], () => 'launcher')).toEqual(['launcher']);
+    expect(ensureNonEmptyTabs(['a'], () => 'launcher')).toEqual(['a']);
   });
 });
