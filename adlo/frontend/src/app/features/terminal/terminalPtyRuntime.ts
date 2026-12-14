@@ -4,6 +4,7 @@ import { activePaneOf } from '@stores/slices/terminalSliceTypes';
 import { normalizeReportedCwd, scanOsc99 } from './terminalCwdOsc';
 import { terminalCwdStore } from './terminalCwdStore';
 import { terminalXtermPool } from './terminalXtermPool';
+import { TerminalSessionRegistry } from './terminalSessionRegistry';
 import { shouldFitTerminal } from './terminalFitGuard';
 import { flushCrossSliceWrites } from '@stores/storageHelpers';
 
@@ -64,52 +65,37 @@ export interface PaneRef {
  * 就会输出双写。因此把所有跨实例共享状态与全局副作用收敛到本单例，实例只负责
  * 「渲染 xterm + 转发输入 + 触发激活」。
  *
- * 所有共享状态（live/created session、pendingInput、activating、ptyDims、tabCwds、
- * oscCarry）都由本类拥有；全局回调只读写这里的字段，第二个实例不再持有空 refs。
+ * 会话身份与生命周期账本（`TerminalSessionRegistry`）以及 pendingInput、activating、
+ * tabCwds、oscCarry 都由本类拥有；全局回调只读写这里的字段，第二个实例不再持有空 refs。
  *
  * 身份：PTY 会话按**窗格**（`paneId`）归属；`pendingInput` / `activating` 以 paneId 为键。
  */
 export class TerminalPtyRuntime {
-  /** 本次运行中新建的会话（用于区分「重启恢复的标签」与「新建标签」） */
-  private createdSessionIds = new Set<string>();
-  /** 当前仍然存活的 PTY 会话（应用重启后恢复的标签不在其中 → 需要重建） */
-  private liveSessionIds = new Set<string>();
+  /**
+   * 会话身份与生命周期账本（created / live / retired / pane→session / dims）。
+   * 存活真相只在这里；store 的 `pane.sessionId` 是它的投影。
+   */
+  private sessions = new TerminalSessionRegistry();
   /** paneId → 重建期间缓冲的用户输入（PTY 就绪后补发） */
   private pendingInput = new Map<string, string>();
   /** paneId → 进行中的激活 promise（并发激活汇流成一次） */
   private activating = new Map<string, Promise<void>>();
-  /** sessionId → 已上报 PTY 的尺寸（同尺寸 resize 去重） */
-  private ptyDims = new Map<string, { cols: number; rows: number }>();
   /** tabId → 上次所在目录（OSC 9;9 上报，按标签持久化） */
   private tabCwds = new Map<string, string>();
   private tabCwdsLoaded = false;
   /** sessionId → OSC 9;9 跨块尾部片段 */
   private oscCarry = new Map<string, string>();
-  /** 已退役/终止的会话：忽略其尾随输出，避免重新写入已释放或已复用的池条目。 */
-  private retiredSessionIds = new Set<string>();
   /** dev-only：首次输出已计时的会话（避免每次输出重复 measure）。 */
   private devMeasuredFirstOutput = new Set<string>();
-
-  private markRetired = (sessionId: string): void => {
-    this.retiredSessionIds.add(sessionId);
-    // 只保留最近 4096 条墓碑，超限按插入序淘汰最旧一条；不整表清空，
-    // 避免极端情况下把仍在产出尾随输出的旧会话放回缓冲路径。
-    if (this.retiredSessionIds.size > 4096) {
-      const oldest = this.retiredSessionIds.values().next().value;
-      if (oldest !== undefined) {
-        this.retiredSessionIds.delete(oldest);
-      }
-    }
-  };
 
   // 全局副作用只启动一次
   private started = false;
   private unsubPtyOutput: (() => void) | null = null;
   private beforeUnloadHandler: (() => void) | null = null;
 
-  isCreatedSession = (sessionId: string): boolean => this.createdSessionIds.has(sessionId);
+  isCreatedSession = (sessionId: string): boolean => this.sessions.isCreated(sessionId);
 
-  hasLiveSession = (sessionId: string): boolean => this.liveSessionIds.has(sessionId);
+  hasLiveSession = (sessionId: string): boolean => this.sessions.isLive(sessionId);
 
   // ---------------------------------------------------------------- 全局副作用启动
 
@@ -128,21 +114,20 @@ export class TerminalPtyRuntime {
     }
     const unsub = window.digitalLife.subscribePtyOutput((event) => {
       if (event.terminated) {
-        this.liveSessionIds.delete(event.sessionId);
-        this.ptyDims.delete(event.sessionId);
-        this.markRetired(event.sessionId);
+        this.sessions.markDead(event.sessionId);
         terminalXtermPool.dropPending(event.sessionId);
         const state = useAppStore.getState();
         for (const tab of state.terminalTabs) {
           const pane = tab.panes.find((p) => p.sessionId === event.sessionId);
           if (pane) {
+            this.sessions.unbindPane(pane.id);
             state.terminalUpdatePane(tab.id, pane.id, { status: 'terminated' });
             break;
           }
         }
         return;
       }
-      if (this.retiredSessionIds.has(event.sessionId)) {
+      if (this.sessions.isRetired(event.sessionId)) {
         return;
       }
 
@@ -214,15 +199,12 @@ export class TerminalPtyRuntime {
       this.beforeUnloadHandler = null;
     }
     this.started = false;
-    this.createdSessionIds.clear();
-    this.liveSessionIds.clear();
+    this.sessions.clear();
     this.pendingInput.clear();
     this.activating.clear();
-    this.ptyDims.clear();
     this.tabCwds.clear();
     this.tabCwdsLoaded = false;
     this.oscCarry.clear();
-    this.retiredSessionIds.clear();
     this.devMeasuredFirstOutput.clear();
   };
 
@@ -253,11 +235,9 @@ export class TerminalPtyRuntime {
     if (cols <= 0 || rows <= 0) {
       return;
     }
-    const effective = this.ptyDims.get(sessionId);
-    if (effective && effective.cols === cols && effective.rows === rows) {
+    if (!this.sessions.updateDims(sessionId, cols, rows)) {
       return;
     }
-    this.ptyDims.set(sessionId, { cols, rows });
     window.digitalLife.pty.resize(sessionId, cols, rows);
     if (!import.meta.env.TEST) {
       console.debug('[adl-terminal]', 'pty.resize', { sessionId, cols, rows });
@@ -265,46 +245,63 @@ export class TerminalPtyRuntime {
   };
 
   /**
-   * 拆解单个窗格的会话资源：kill PTY、释放 xterm 池、清空运行时账本与缓冲输入。
-   * 关闭窗格 / 关闭标签 / 批量关闭共用这一条出口。
+   * 结束一个会话的出口：kill PTY、清身份账本，并按 `keepPool` 决定池条目去留。
+   *
+   * - `keepPool=false`：关闭窗格 / 关闭标签 / 批量关闭（释放 xterm 池，缓冲区丢弃）；
+   * - `keepPool=true`：kill 进程 / 替换死会话（保留池条目，窗格里最后一段输出还在）。
+   *
+   * 这三个场景此前是三份几乎相同的代码，差别只在最后一行；现在差异只剩这个布尔。
    */
+  private endSession = (
+    sessionId: string,
+    options: { keepPool: boolean; forgetCreated: boolean; logLabel: string; paneId?: string },
+  ): void => {
+    if (options.paneId) {
+      this.pendingInput.delete(options.paneId);
+      this.sessions.unbindPane(options.paneId);
+    }
+    // kill 失败仅日志：关闭流程（store / xterm 池）不受影响。
+    void window.digitalLife.pty
+      .kill(sessionId)
+      .catch((e) => console.warn(`[pty] kill ${options.logLabel} failed:`, e));
+    if (options.keepPool) {
+      terminalXtermPool.dropPending(sessionId);
+    } else {
+      terminalXtermPool.release(sessionId);
+    }
+    this.oscCarry.delete(sessionId);
+    if (options.forgetCreated) {
+      this.sessions.retire(sessionId);
+    } else {
+      this.sessions.markDead(sessionId);
+    }
+  };
+
+  /** 关闭 / 移除窗格：释放池条目并清掉缓冲输入。 */
   private teardownPane = (
     paneId: string,
     sessionId: string | undefined,
     logLabel: string,
   ): void => {
     this.pendingInput.delete(paneId);
-    if (!sessionId) {
-      return;
+    if (sessionId) {
+      this.endSession(sessionId, {
+        keepPool: false,
+        forgetCreated: true,
+        logLabel,
+        paneId,
+      });
     }
-    // kill 失败仅日志：关闭流程（store / xterm 池）不受影响。
-    void window.digitalLife.pty
-      .kill(sessionId)
-      .catch((e) => console.warn(`[pty] kill ${logLabel} failed:`, e));
-    terminalXtermPool.release(sessionId);
-    this.liveSessionIds.delete(sessionId);
-    this.ptyDims.delete(sessionId);
-    this.createdSessionIds.delete(sessionId);
-    this.oscCarry.delete(sessionId);
-    this.markRetired(sessionId);
   };
 
-  /**
-   * 替换死会话前的“退役”出口：kill 旧 PTY、清运行时账本，但**保留 xterm 池条目**，
-   * 供新 PTY 成功后 `terminalXtermPool.rekey` 复用（同一窗格内的清屏重绑）。
-   * 与 `teardownPane` 的差别仅在最后不 release 池条目。
-   */
+  /** 替换死会话前退役旧会话：保留 xterm 池，供 rekey 复用。 */
   private retireSessionForReplacement = (paneId: string, sessionId: string): void => {
-    this.pendingInput.delete(paneId);
-    void window.digitalLife.pty
-      .kill(sessionId)
-      .catch((e) => console.warn('[pty] kill replaced-session failed:', e));
-    this.liveSessionIds.delete(sessionId);
-    this.ptyDims.delete(sessionId);
-    this.createdSessionIds.delete(sessionId);
-    this.oscCarry.delete(sessionId);
-    this.markRetired(sessionId);
-    terminalXtermPool.dropPending(sessionId);
+    this.endSession(sessionId, {
+      keepPool: true,
+      forgetCreated: true,
+      logLabel: 'replaced-session',
+      paneId,
+    });
   };
 
   private attachSession = async (
@@ -334,7 +331,7 @@ export class TerminalPtyRuntime {
     }
     let replacedSessionId: string | undefined;
     if (existingPane.sessionId) {
-      if (this.liveSessionIds.has(existingPane.sessionId)) {
+      if (this.sessions.isLive(existingPane.sessionId)) {
         return;
       }
       // 死会话（kill → 再次点击，或后端 terminated → 再次点击）：先退役旧 PTY
@@ -431,9 +428,9 @@ export class TerminalPtyRuntime {
         // 复用旧 xterm（改名 + 清屏）；无旧实例时返回 false，走正常 acquire 新建。
         terminalXtermPool.rekey(replacedSessionId, sessionId);
       }
-      this.createdSessionIds.add(sessionId);
-      this.liveSessionIds.add(sessionId);
-      this.ptyDims.set(sessionId, { cols, rows });
+      this.sessions.markCreated(sessionId);
+      this.sessions.bindPane(paneId, sessionId);
+      this.sessions.updateDims(sessionId, cols, rows);
       // 出生尺寸同步给池：XtermTerminal 挂载时 acquire 消费。
       terminalXtermPool.setBirthDims(sessionId, cols, rows);
       useAppStore.getState().terminalUpdatePane(tabId, paneId, { sessionId, status: 'running' });
@@ -468,7 +465,7 @@ export class TerminalPtyRuntime {
         if (!pane) {
           return;
         }
-        if (pane.sessionId && this.liveSessionIds.has(pane.sessionId)) {
+        if (pane.sessionId && this.sessions.isLive(pane.sessionId)) {
           // PTY 存活：pool entry 已有完整 buffer，只需收敛网格/focus；网格生效后由池回调上报 PTY 尺寸。
           // 窗口最小化/面板隐藏时跳过测量（容器会塌缩到极小，重排会丢失历史），
           // 但焦点仍要交给终端：fit 门控不该影响键盘焦点归属。
@@ -505,7 +502,7 @@ export class TerminalPtyRuntime {
         const liveSessionId = useAppStore
           .getState()
           .terminalTabsById[tabId]?.panes.find((p) => p.id === paneId)?.sessionId;
-        if (pending && liveSessionId && this.liveSessionIds.has(liveSessionId)) {
+        if (pending && liveSessionId && this.sessions.isLive(liveSessionId)) {
           window.digitalLife.pty.input(liveSessionId, pending);
         }
       } catch (err) {
@@ -529,7 +526,7 @@ export class TerminalPtyRuntime {
       return;
     }
     const sessionId = pane.sessionId;
-    if (!sessionId || !this.liveSessionIds.has(sessionId)) {
+    if (!sessionId || !this.sessions.isLive(sessionId)) {
       // PTY 尚未就绪：缓冲输入并触发激活。xterm 焦点上报的 \x1b[I/\x1b[O 不算用户输入。
       // eslint-disable-next-line no-control-regex
       const userInput = data.replace(/\x1b\[[IO]/g, '');
@@ -545,7 +542,7 @@ export class TerminalPtyRuntime {
 
   handleXtermResize = (pane: PaneRef | undefined, cols: number, rows: number): void => {
     const targetSession = pane?.sessionId;
-    if (!targetSession || !this.liveSessionIds.has(targetSession)) {
+    if (!targetSession || !this.sessions.isLive(targetSession)) {
       return;
     }
     this.applySessionSize(targetSession, cols, rows);
@@ -558,22 +555,20 @@ export class TerminalPtyRuntime {
    * 会释放 xterm 池；而「杀死进程」后窗格仍然存在，必须**保留 xterm 池条目**（即保留
    * 最后一段输出）。否则 `XtermTerminal`（其 effect 只依赖 `[sessionId]`，且 sessionId
    * 仍留在 store）不会重新 acquire，窗格会变成没有任何状态提示的空白矩形，且与后端退出
-   * （terminated 事件）路径的表现不一致。因此这里只 kill PTY、清运行时账本，不释放池、
-   * 不清 `createdSessionIds`。
+   * （terminated 事件）路径的表现不一致。因此这里只 kill PTY、把会话标记为已死，
+   * 不释放池、不清「本次运行创建过」的记录。
    */
   handleKillPane = (pane: PaneRef | undefined): void => {
     const sessionId = pane?.sessionId;
     if (!pane || !sessionId) {
       return;
     }
-    void window.digitalLife.pty
-      .kill(sessionId)
-      .catch((e) => console.warn('[pty] kill pane failed:', e));
-    this.liveSessionIds.delete(sessionId);
-    this.ptyDims.delete(sessionId);
-    this.oscCarry.delete(sessionId);
-    this.markRetired(sessionId);
-    terminalXtermPool.dropPending(sessionId);
+    this.endSession(sessionId, {
+      keepPool: true,
+      forgetCreated: false,
+      logLabel: 'pane',
+      paneId: pane.paneId,
+    });
     // 按窗格更新：一个标签有多个窗格，必须只标记被 kill 的那个。
     useAppStore.getState().terminalUpdatePane(pane.tabId, pane.paneId, { status: 'terminated' });
   };
@@ -639,7 +634,7 @@ export class TerminalPtyRuntime {
     useAppStore.getState().terminalSetActivePane(tabId, paneId);
     const pane = useAppStore.getState().terminalTabsById[tabId]?.panes.find((p) => p.id === paneId);
     // 无存活会话（空白 / 已退出）时点按即重建 shell；存活会话仅切换活动态。
-    if (pane && !(pane.sessionId && this.liveSessionIds.has(pane.sessionId))) {
+    if (pane && !(pane.sessionId && this.sessions.isLive(pane.sessionId))) {
       void this.activatePane(tabId, paneId);
     }
   };
