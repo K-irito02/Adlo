@@ -9,6 +9,7 @@ import { TerminalSessionRegistry } from './terminalSessionRegistry';
 import { shouldFitTerminal } from './terminalFitGuard';
 import { flushCrossSliceWrites } from '@stores/storageHelpers';
 import {
+  scheduleTerminalFrame,
   TERMINAL_READY_MAX_FRAMES,
   TERMINAL_READY_POLL_MS,
   TERMINAL_READY_TIMEOUT_MS,
@@ -418,7 +419,7 @@ export class TerminalPtyRuntime {
         }
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, TERMINAL_READY_POLL_MS);
-          requestAnimationFrame(() => {
+          scheduleTerminalFrame(() => {
             clearTimeout(timer);
             resolve();
           });

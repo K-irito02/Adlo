@@ -4,6 +4,7 @@ import { XtermTerminal } from '../XtermTerminal';
 import { terminalXtermPool } from '@features/terminal/terminalXtermPool';
 import { setWindowFocused } from '@features/terminal/terminalFitGuard';
 import { TERMINAL_RESIZE_SETTLE_MS } from '@features/terminal/terminalResizeController';
+import { getTerminalHostVisibility } from '@features/terminal/terminalHostVisibility';
 
 class CapturingResizeObserver {
   static instances: CapturingResizeObserver[] = [];
@@ -387,5 +388,12 @@ describe('XtermTerminal resize guard', () => {
       flushFrame();
     });
     expect(terminalElement.style.visibility).toBe('');
+  });
+
+  it('卸载窗格时把宿主登记为不可见（后台标签降级）', () => {
+    const view = render(<XtermTerminal sessionId="pty-test" />);
+    expect(getTerminalHostVisibility('pty-test')).toBe(true);
+    view.unmount();
+    expect(getTerminalHostVisibility('pty-test')).toBe(false);
   });
 });

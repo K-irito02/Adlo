@@ -77,4 +77,7 @@ test("validates module.member symbols only when that module exists", () => {
     false,
   );
   assert.equal(resolvesSymbolInRepo(refs[1], filesByName), true);
+  // 常量（SCREAMING_SNAKE）也参与校验，不再因为下划线被跳过。
+  const constants = extractDocSymbolRefs("`terminalTiming.TERMINAL_RESIZE_SETTLE_MS`");
+  assert.equal(constants.length, 1);
 });

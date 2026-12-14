@@ -8,7 +8,7 @@
 | 层 | 文件 | 职责 |
 | --- | --- | --- |
 | 运行时单例 | `frontend/src/app/features/terminal/terminalPtyRuntime.ts` | PTY 创建/输出订阅/kill/激活；kill→重建的 rekey 与输出缓冲 |
-| 会话账本 | `frontend/src/app/features/terminal/terminalSessionRegistry.ts` | created / live / retired 身份与窗格绑定；teardown 策略的唯一账本 |
+| 会话账本 | `frontend/src/app/features/terminal/terminalSessionRegistry.ts` | created / live / retired 身份与 dims；teardown 策略的唯一账本 |
 | xterm 池 | `frontend/src/app/features/terminal/terminalXtermPool.ts` | 按 sessionId 持有 xterm；离屏测量、rekey、网格提交、fit/主题/字号、按缓冲区切换渲染器 |
 | 输出节奏 | `frontend/src/app/features/terminal/terminalWritePacer.ts`、`terminalOutputPacing.ts` | 写入合批与首屏补写、待写字节账本、rAF 预算、可见性策略与解析预算 |
 | 宿主可见性 | `frontend/src/app/features/terminal/terminalHostVisibility.ts` | 渲染侧登记「面板当前可见」；写入预算消费显式输入，不探测祖先 DOM |

@@ -13,7 +13,11 @@ import {
 } from './terminalPerfCounters';
 import { installCursorLineReflowPatch } from './xtermCursorReflow';
 import { isTerminalSessionVisible } from './terminalOutputPacing';
-import { getTerminalHostVisibility, clearTerminalHostVisibility } from './terminalHostVisibility';
+import {
+  getTerminalHostVisibility,
+  setTerminalHostVisibility,
+  clearTerminalHostVisibility,
+} from './terminalHostVisibility';
 import { scheduleTerminalFrame } from './terminalTiming';
 import { TerminalWritePacer } from './terminalWritePacer';
 import { TerminalGridCommitter } from './terminalGridCommitter';
@@ -72,7 +76,7 @@ export class TerminalXtermPool {
         entry.terminal.write(data, onParsed);
         return true;
       },
-      isHostVisible: (sessionId) => isTerminalSessionVisible(getTerminalHostVisibility(sessionId)),
+      isHostVisible: (sessionId) => this.isSessionVisible(sessionId),
       scheduleFrame: scheduleTerminalFrame,
       onFlush: (event) => {
         if (event.error) {
@@ -149,7 +153,7 @@ export class TerminalXtermPool {
         return {
           sessionId,
           backlogBytes,
-          hidden: !isTerminalSessionVisible(getTerminalHostVisibility(sessionId)),
+          hidden: !this.isSessionVisible(sessionId),
         };
       }),
     }));
@@ -288,12 +292,15 @@ export class TerminalXtermPool {
       this.pacer.drop(fromSessionId);
       this.pacer.dropPending(fromSessionId);
       this.grid.drop(fromSessionId);
+      clearTerminalHostVisibility(fromSessionId);
       dropSessionCounters(fromSessionId);
       return false;
     }
     this.pacer.flushSync(fromSessionId);
     dropSessionCounters(fromSessionId);
     this.grid.drop(fromSessionId);
+    clearTerminalHostVisibility(fromSessionId);
+    setTerminalHostVisibility(toSessionId, false);
     this.pool.delete(fromSessionId);
     entry.sessionId = toSessionId;
     // 旧会话的视图（及其尺寸上报回调）已卸载：清掉，等新视图重新注册。
@@ -488,7 +495,7 @@ export class TerminalXtermPool {
 
     this.flushPending(sessionId, terminal);
 
-    requestAnimationFrame(() => {
+    scheduleTerminalFrame(() => {
       if (!shouldFitTerminal(hostEl)) {
         return;
       }
@@ -535,6 +542,15 @@ export class TerminalXtermPool {
 
   get(sessionId: string): PooledXterm | undefined {
     return this.pool.get(sessionId);
+  }
+
+  /** 可见性 = 渲染侧登记 + 宿主仍挂在文档上 + 窗口未最小化。 */
+  private isSessionVisible(sessionId: string): boolean {
+    const entry = this.get(sessionId);
+    if (!entry || !entry.hostEl.isConnected) {
+      return false;
+    }
+    return isTerminalSessionVisible(getTerminalHostVisibility(sessionId));
   }
 
   /**

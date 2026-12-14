@@ -50,7 +50,11 @@ test("accepts call-site literals and negative assertions", () => {
 
 test("accepts lazy-import consumption literals (default: m.X)", () => {
   const { dir, testFile } = fixture(
-    ["export const DiffViewer = () => null;", "export default DiffViewer;"].join("\n"),
+    [
+      "export const DiffViewer = () => null;",
+      "export const load = () =>",
+      '  import("./view").then((m) => ({ default: m.DiffViewer }));',
+    ].join("\n"),
   );
   try {
     const text = [

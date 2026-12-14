@@ -128,7 +128,14 @@ export function extractDocSymbolRefs(text) {
       const matchSymbol = SYMBOL_REF.exec(raw);
       if (!matchSymbol) continue;
       const [, module, member] = matchSymbol;
-      if (GLOBAL_MODULES.has(module) || member.startsWith("_") || member.includes("_")) continue;
+      const isConstant = /^[A-Z][A-Z0-9_]*$/.test(member);
+      if (
+        GLOBAL_MODULES.has(module) ||
+        member.startsWith("_") ||
+        (member.includes("_") && !isConstant)
+      ) {
+        continue;
+      }
       found.push({ line: index + 1, module, member, raw });
     }
   });

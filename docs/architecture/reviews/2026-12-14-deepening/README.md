@@ -41,7 +41,7 @@
 
 - **审查修正**：01 的 `sessionId` 改为写盘投影剥离（`299d1c26a`）；07 的 `WorkspaceScopedStore` 接上 BranchGraph（`809b8ccc9`）；06 的调用点不再自行组合画像与分档（`15168c7de`）；文档漂移、`isCenterTab` 同名两义、pacing 上限重名、无生产者的 `data-terminal-hidden` 分支（`61509ef13`）。
 - **第二轮补齐**：02 抽出 `TerminalGridCommitter`（`f980c1aa2`）；05 迁移模块改名 `tabHosting`，活动标签钳制与「中心永不为空」收进 `tabLocation`（`2ff5c8043`）；08 删除 diff-viewer barrel（`c1fbe82c9`）；04 descriptor 增加 http route 前缀声明与反向校验（`5aa4138ec`）。
-- **保留判断**：`mock-shared-{pty,workspace,patch}.ts` 各自拥有状态，不是 pass-through，故不合并；可见性仍由 `terminalOutputPacing` 按 DOM 语义（`hidden` / `aria-hidden`）判定，是这一条链路的单一 owner。
+- **保留判断**：`mock-shared-{pty,workspace,patch}.ts` 各自拥有状态，不是 pass-through，故不合并；可见性已改为渲染侧显式输入（`terminalHostVisibility`），不再探测祖先 DOM。
 
 ## 第三轮复审与处置（2026-12-15）
 

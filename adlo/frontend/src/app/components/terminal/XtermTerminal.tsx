@@ -2,7 +2,10 @@ import { useEffect, useRef } from 'react';
 import { terminalXtermPool } from '@features/terminal/terminalXtermPool';
 import { setTerminalHostVisibility } from '@features/terminal/terminalHostVisibility';
 import { shouldFitTerminal } from '@features/terminal/terminalFitGuard';
-import { TERMINAL_RENDERER_REFIT_MS } from '@features/terminal/terminalTiming';
+import {
+  TERMINAL_RENDERER_REFIT_MS,
+  scheduleTerminalFrame,
+} from '@features/terminal/terminalTiming';
 import { TerminalResizeController } from '@features/terminal/terminalResizeController';
 import '@xterm/xterm/css/xterm.css';
 
@@ -135,7 +138,7 @@ export function XtermTerminal({
     // 两种渲染器测出的字符宽度不同，切换后补一次 fit 让网格对齐当前渲染器。
     let refitTimer: ReturnType<typeof setTimeout> | null = null;
     const refitAfterRendererChange = () => {
-      requestAnimationFrame(() => resizeController.requestFit());
+      scheduleTerminalFrame(() => resizeController.requestFit());
       if (refitTimer !== null) {
         clearTimeout(refitTimer);
       }
@@ -177,6 +180,8 @@ export function XtermTerminal({
     observer.observe(container);
 
     return () => {
+      // 标签切走后组件卸载，池条目仍保留复用；显式降级为不可见，后台会话走 8 KiB 预算。
+      setTerminalHostVisibility(sessionId, false);
       observer.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityOrFocus);
       window.removeEventListener('focus', onVisibilityOrFocus);
