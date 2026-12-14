@@ -111,7 +111,7 @@ import type {
   TreeCacheStats,
 } from './shared/ipc/storage';
 import type { AppUpdateCheckResult, UpdateBridge } from './shared/ipc/update';
-import type { MediaSessionBridge } from './shared/ipc/mediaSession';
+import { createUnsupportedMediaSessionBridge } from './shared/ipc/unsupported';
 import { repoMapEntriesToTree } from './shared/repoMapFromEntries';
 import {
   subscribeEventSource,
@@ -913,14 +913,7 @@ export function createHttpBridge({
         }),
     } satisfies AppBridge,
     browser: {
-      createForTab: (
-        _tabId: string,
-        _url: string,
-        _colorScheme?: 'light' | 'dark',
-        _location?: 'panel' | 'center',
-        _agentOrigins?: string[],
-        _agentInterceptEnabled?: boolean,
-      ) => Promise.resolve(null),
+      createForTab: () => Promise.resolve(null),
       activateTab: () => Promise.resolve(),
       destroyTab: () => Promise.resolve(),
       navigateTab: () => Promise.resolve(),
@@ -1488,13 +1481,8 @@ export function createHttpBridge({
     } satisfies UpdateBridge,
 
     // ── 系统媒体卡片：桌面由 Rust SMTC 实现（`createTauriMediaSessionBridge`），
-    // 浏览器模式由标准 `navigator.mediaSession` 承担，所以这里是 `supported: false` 空实现。
-    mediaSession: {
-      supported: false,
-      update: async () => undefined,
-      clear: async () => undefined,
-      onCommand: () => () => undefined,
-    } satisfies MediaSessionBridge,
+    // 浏览器模式由标准 `navigator.mediaSession` 承担，这里用共享的不支持端实现。
+    mediaSession: createUnsupportedMediaSessionBridge(),
 
     // ── Storage domain (crates/server/src/handlers/storage.rs). B5: no
     // `/storage/restart-backend` route exists — adl-server never restarts

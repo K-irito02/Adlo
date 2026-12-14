@@ -111,17 +111,11 @@ describe('useBrowserViewHost', () => {
     });
 
     expect(browser.createForTab).toHaveBeenCalledWith(
-      'tab-size',
-      'https://example.com',
-      expect.any(String),
-      'panel',
-      [],
-      false,
-      undefined,
-      undefined,
-      true,
-      undefined,
-      { width: 640, height: 480 },
+      expect.objectContaining({
+        tabId: 'tab-size',
+        url: 'https://example.com',
+        initialSize: { width: 640, height: 480 },
+      }),
     );
   });
 
@@ -144,17 +138,11 @@ describe('useBrowserViewHost', () => {
     });
 
     expect(browser.createForTab).toHaveBeenCalledWith(
-      'tab-ref',
-      'https://target.example/page',
-      expect.any(String),
-      'panel',
-      [],
-      false,
-      undefined,
-      undefined,
-      true,
-      'https://source.example/list',
-      undefined,
+      expect.objectContaining({
+        tabId: 'tab-ref',
+        url: 'https://target.example/page',
+        referrer: 'https://source.example/list',
+      }),
     );
     expect(useAppStore.getState().browserTabReferrers['tab-ref']).toBeUndefined();
   });
@@ -181,17 +169,11 @@ describe('useBrowserViewHost', () => {
     });
 
     expect(browser.createForTab).toHaveBeenCalledWith(
-      'tab-off',
-      'https://example.com',
-      expect.any(String),
-      'panel',
-      [],
-      false,
-      undefined,
-      undefined,
-      false,
-      undefined,
-      undefined,
+      expect.objectContaining({
+        tabId: 'tab-off',
+        url: 'https://example.com',
+        shareProfile: false,
+      }),
     );
   });
 
@@ -219,17 +201,15 @@ describe('useBrowserViewHost', () => {
     // 共享池成员创建 + 激活（与 browserPoolSingleton 同一实例）。
     expect(browserPool.isTabInPool('tab-1')).toBe(true);
     expect(browser.createForTab).toHaveBeenCalledWith(
-      'tab-1',
-      'https://example.com',
-      expect.any(String),
-      'panel',
-      [],
-      false,
-      undefined,
-      undefined,
-      true,
-      undefined,
-      undefined,
+      expect.objectContaining({
+        tabId: 'tab-1',
+        url: 'https://example.com',
+        colorScheme: expect.any(String),
+        location: 'panel',
+        agentOrigins: [],
+        agentInterceptEnabled: false,
+        shareProfile: true,
+      }),
     );
     expect(browser.activateTab).toHaveBeenCalledWith('tab-1');
 
@@ -279,7 +259,7 @@ describe('useBrowserViewHost', () => {
     });
 
     expect(browser.createForTab).toHaveBeenCalled();
-    expect(browser.createForTab.mock.calls[0][1]).toBe('file:///D:/Desktop/a.pdf');
+    expect(browser.createForTab.mock.calls[0][0].url).toBe('file:///D:/Desktop/a.pdf');
   });
 
   it('page-ready 缺失时，兜底定时器仍应用边界（F1 回归）', async () => {

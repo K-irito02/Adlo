@@ -1,14 +1,7 @@
 import type { BrowserBridge, PageMeta, AudioStatePayload } from "../shared/ipc/browser";
 
 export const mockBrowser: BrowserBridge = {
-  createForTab: (
-    _tabId: string,
-    _url: string,
-    _colorScheme?: 'light' | 'dark',
-    _location?: 'panel' | 'center',
-    _agentOrigins?: string[],
-    _agentInterceptEnabled?: boolean,
-  ) => Promise.resolve(null),
+  createForTab: () => Promise.resolve(null),
   activateTab: (_tabId: string) => Promise.resolve(),
   destroyTab: (_tabId: string) => Promise.resolve(),
   navigateTab: (_tabId: string, _url: string) => Promise.resolve(),

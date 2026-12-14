@@ -70,19 +70,19 @@ async function createForTab(
         // 建标签入口均写入创建时的 profile 快照；缺省仅防御（产品默认共享）。
         const tabShareProfile = useAppStore.getState().browserTabsById[tabId]?.shareProfile;
         const shareProfile = tabShareProfile ?? true;
-        rustEvicted = await bridge.createForTab(
+        rustEvicted = await bridge.createForTab({
           tabId,
           url,
           colorScheme,
           location,
-          allowlistOrigins(config?.agentSiteWhitelist ?? []),
-          config?.agentLinkIntercept ?? false,
-          config?.agentSiteRules,
-          config?.agentSiteOverrides,
+          agentOrigins: allowlistOrigins(config?.agentSiteWhitelist ?? []),
+          agentInterceptEnabled: config?.agentLinkIntercept ?? false,
+          agentSiteRules: config?.agentSiteRules,
+          agentSiteOverrides: config?.agentSiteOverrides,
           shareProfile,
           referrer,
           initialSize,
-        );
+        });
         // 新建原生子窗口盖在最上层，通知透明桥接条重建回到最上层。
         useAppStore.getState().bumpSiblingWebviewNonce();
       }

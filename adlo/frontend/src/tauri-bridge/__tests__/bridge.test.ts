@@ -214,7 +214,7 @@ describe('createTauriBridge system-capability domains stay on Tauri', () => {
   it('browser.createForTab returns null in httpBridge but is Tauri-native on desktop', async () => {
     mockInvoke.mockResolvedValue(okResult('tab-1'));
     const bridge = createTauriBridge('http://127.0.0.1:9999');
-    const res = await bridge.browser.createForTab('t1', 'https://example.com');
+    const res = await bridge.browser.createForTab({ tabId: 't1', url: 'https://example.com' });
 
     expect(mockInvoke).toHaveBeenCalledWith('browser_create_for_tab', {
       tabId: 't1',
@@ -230,7 +230,12 @@ describe('createTauriBridge system-capability domains stay on Tauri', () => {
   it('browser.createForTab forwards the host location for UDF grouping', async () => {
     mockInvoke.mockResolvedValue(okResult(null));
     const bridge = createTauriBridge('http://127.0.0.1:9999');
-    await bridge.browser.createForTab('t2', 'https://example.com', 'light', 'center');
+    await bridge.browser.createForTab({
+      tabId: 't2',
+      url: 'https://example.com',
+      colorScheme: 'light',
+      location: 'center',
+    });
 
     expect(mockInvoke).toHaveBeenCalledWith('browser_create_for_tab', {
       tabId: 't2',
@@ -245,19 +250,19 @@ describe('createTauriBridge system-capability domains stay on Tauri', () => {
   it('browser.createForTab forwards shareProfile/referrer/initialSize payload keys', async () => {
     mockInvoke.mockResolvedValue(okResult('tab-3'));
     const bridge = createTauriBridge('http://127.0.0.1:9999');
-    await bridge.browser.createForTab(
-      't3',
-      'https://example.com',
-      'dark',
-      'center',
-      ['https://a.test'],
-      true,
-      [],
-      [],
-      false,
-      'https://source.test/',
-      { width: 800, height: 600 },
-    );
+    await bridge.browser.createForTab({
+      tabId: 't3',
+      url: 'https://example.com',
+      colorScheme: 'dark',
+      location: 'center',
+      agentOrigins: ['https://a.test'],
+      agentInterceptEnabled: true,
+      agentSiteRules: [],
+      agentSiteOverrides: [],
+      shareProfile: false,
+      referrer: 'https://source.test/',
+      initialSize: { width: 800, height: 600 },
+    });
 
     expect(mockInvoke).toHaveBeenCalledWith('browser_create_for_tab', {
       tabId: 't3',

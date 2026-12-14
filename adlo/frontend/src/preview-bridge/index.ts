@@ -197,14 +197,7 @@ export async function setupPreviewBridge(): Promise<void> {
     env: preferHttpWhenReachable<EnvBridge>(adlServerBaseUrl, http.env, mockDigitalLifeBridge.env),
     patch: preferHttpWhenReachable<PatchBridge>(adlServerBaseUrl, http.patch, patchBridge),
     browser: {
-      createForTab: (
-        _tabId: string,
-        _url: string,
-        _colorScheme?: 'light' | 'dark',
-        _location?: 'panel' | 'center',
-        _agentOrigins?: string[],
-        _agentInterceptEnabled?: boolean,
-      ) => Promise.resolve(null),
+      createForTab: () => Promise.resolve(null),
       activateTab: (_tabId: string) => Promise.resolve(),
       destroyTab: (_tabId: string) => {
         audioMonitor.stopMonitoring(_tabId);

@@ -62,6 +62,43 @@ export interface BrowserNewTabRequest {
 export type BrowserMediaCommand = 'play' | 'pause' | 'stop';
 
 /**
+ * 新建浏览器标签的原生 WebView 参数。
+ *
+ * 用请求对象而不是 10 个位置参数：三端非 Tauri 实现会丢弃其中大部分字段，
+ * 位置参数既让调用点容易传错序，也让「哪些字段只对桌面有意义」只能写在注释里。
+ */
+export interface CreateBrowserTabRequest {
+  tabId: string;
+  url: string;
+  colorScheme?: 'light' | 'dark';
+  /**
+   * 宿主分组：Tauri 据此选择 WebView2 用户数据目录。默认共享（中心与面板同 UDF）；
+   * 关闭「共享浏览配置文件」后中心走独立 UDF（ADR 0001 修订版）。缺省按面板处理。
+   */
+  location?: 'panel' | 'center';
+  /** 智能体站点白名单 origin 列表（注入 WebView2 链接拦截；缺省不拦截）。 */
+  agentOrigins?: string[];
+  /** 是否启用智能体站点链接拦截。 */
+  agentInterceptEnabled?: boolean;
+  /** 全局 agent-site 拦截规则（调用方传入已解析规则；缺省不注入规则 → 不拦截）。 */
+  agentSiteRules?: AgentSiteRule[];
+  /** 按 origin 的 agent-site 规则覆盖。 */
+  agentSiteOverrides?: AgentSiteOverride[];
+  /** 面板与中心是否共用一个浏览配置文件（仅 Tauri 桌面生效；缺省按共享处理）。 */
+  shareProfile?: boolean;
+  /**
+   * 新标签首次导航的 `Referer` 值（默认策略下同源完整 URL / 跨源 origin；
+   * 缺省不设置）。仅桌面 WebView2 生效，浏览器模式/非 Windows 无对应能力。
+   */
+  referrer?: string | null;
+  /**
+   * 初始视口尺寸（CSS px）。WebView 先在屏外以该尺寸创建/加载，再揭示到最终
+   * 位置，避免页面按默认 800×600 布局后二次 resize 导致的重排闪烁。
+   */
+  initialSize?: { width: number; height: number };
+}
+
+/**
  * 浏览器/预览面板桥接能力
  * 用于: 导航到 URL、前进/后退/刷新、订阅 URL 变更事件
  * Tauri 命令: browser_navigate / browser_go_back / browser_go_forward / browser_reload
@@ -69,38 +106,7 @@ export type BrowserMediaCommand = 'play' | 'pause' | 'stop';
  */
 export interface BrowserBridge {
   /** Create a WebView for a specific tab. Returns evicted tab_id if pool was full. */
-  createForTab: (
-    tabId: string,
-    url: string,
-    colorScheme?: 'light' | 'dark',
-    /**
-     * 宿主分组：Tauri 据此选择 WebView2 用户数据目录。默认共享（中心与面板同 UDF）；
-     * 关闭「共享浏览配置文件」后中心走独立 UDF（ADR 0001 修订版）。缺省按面板处理。
-     */
-    location?: 'panel' | 'center',
-    /** 智能体站点白名单 origin 列表（注入 WebView2 链接拦截；缺省不拦截）。 */
-    agentOrigins?: string[],
-    /** 是否启用智能体站点链接拦截。 */
-    agentInterceptEnabled?: boolean,
-    /** 全局 agent-site 拦截规则（调用方必须传已解析规则；缺省不注入规则 → 不拦截）。 */
-    agentSiteRules?: AgentSiteRule[],
-    /** 按 origin 的 agent-site 规则覆盖。 */
-    agentSiteOverrides?: AgentSiteOverride[],
-    /** 面板与中心是否共用一个浏览配置文件（仅 Tauri 桌面生效；缺省按共享处理）。 */
-    shareProfile?: boolean,
-    /**
-     * 新标签首次导航的 `Referer` 值（默认策略下同源完整 URL / 跨源 origin；
-     * 缺省不设置）。仅桌面 WebView2 生效，浏览器模式/非 Windows 无对应能力。
-     */
-    referrer?: string | null,
-    /**
-     * 初始视口尺寸（CSS px）。WebView 先在屏外以该尺寸创建/加载，再揭示到最终
-     * 位置，避免页面按默认 800×600 布局后二次 resize 导致的重排闪烁。
-     */
-    initialSize?: { width: number; height: number },
-  ) => Promise<string | null>;
-  // 注：非 Tauri 宿主（mock/preview/http）当前忽略 location（无原生 WebView2/UDF
-  // 概念），签名保留以便将来按宿主分区前端缓存时直接复用。
+  createForTab: (request: CreateBrowserTabRequest) => Promise<string | null>;
   /** Activate tab: show its WebView, hide others, update LRU. */
   activateTab: (tabId: string) => Promise<void>;
   /** Destroy a tab's WebView (on tab close). */

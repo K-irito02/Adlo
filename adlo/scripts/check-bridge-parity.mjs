@@ -43,7 +43,9 @@ const IMPL_MAP = {
   browser: {
     mock: ["mock/mock-browser.ts"],
     tauri: ["tauri-bridge/tauri-browser.ts"],
-    preview: ["preview-bridge/index.ts", "preview-bridge/preview-browser-audio.ts"],
+    // 预览端的 BrowserBridge 成员都在 index.ts（createForTab 是 no-op）；audio monitor
+    // 是它内部使用的 iframe 监听器，不是桥接实现，别把它算进来。
+    preview: ["preview-bridge/index.ts"],
   },
   clipboard: { mock: ["mock/mock-clipboard.ts"], tauri: [], preview: ["preview-bridge/index.ts"] },
   dsh: { mock: ["mock/mock-dsh.ts"], tauri: ["tauri-bridge/tauri-dsh.ts"], preview: [] },

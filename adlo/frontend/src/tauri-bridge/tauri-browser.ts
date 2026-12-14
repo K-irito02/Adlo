@@ -11,19 +11,19 @@ import { invokeIpc, requireIpcOk, subscribeChannel } from './tauri-shared';
 
 export function createTauriBrowserBridge(): BrowserBridge {
   return {
-    createForTab: (
-      tabId: string,
-      url: string,
-      colorScheme?: 'light' | 'dark',
-      location?: 'panel' | 'center',
-      agentOrigins?: string[],
-      agentInterceptEnabled?: boolean,
-      agentSiteRules?: AgentSiteRule[],
-      agentSiteOverrides?: AgentSiteOverride[],
-      shareProfile?: boolean,
-      referrer?: string | null,
-      initialSize?: { width: number; height: number },
-    ) =>
+    createForTab: ({
+      tabId,
+      url,
+      colorScheme,
+      location,
+      agentOrigins,
+      agentInterceptEnabled,
+      agentSiteRules,
+      agentSiteOverrides,
+      shareProfile,
+      referrer,
+      initialSize,
+    }) =>
       invokeIpc<string | null>('browser_create_for_tab', {
         tabId,
         url,
