@@ -14,7 +14,7 @@
 | --- | --- | --- | --- | --- |
 | 01 | 终端会话「活着」只留一个 owner | Strong | in-process | 已落地（53fb5cf1c） |
 | 02 | 写入/解析/改网格/上报收进一个 module | Strong | in-process | 已落地（部分：可见性与解析预算独立，9bb7957e2；写入合批/网格提交/定时器保留在原位） |
-| 03 | 面板与中心共用一个 pane controller | Worth exploring | in-process | 未开始 |
+| 03 | 面板与中心共用一个 pane controller | Worth exploring | in-process | 已落地（部分：窗格动作与全局 effect，4b8f44b83；hook 层仍按面板/中心拆分） |
 | 04 | 四端接缝保留，手写扇出收回 descriptor | Worth exploring | ports & adapters | 未开始 |
 | 05 | 标签宿主所有权收进一个 module | Strong | in-process | 未开始 |
 | 06 | 差异代价分档下沉到 DiffViewer | Strong | in-process | 已落地（3b41fb973） |
@@ -31,6 +31,6 @@
 
 ## 下一步
 
-1. 已落地 01（TerminalSessionRegistry）、02（部分：可见性与预算策略）、06（DiffViewer 拥有分档与重型渲染）与 08（部分）；按 [plan.md](./plan.md) 继续 03 → 05 → 07 → 04。
+1. 已落地 01（TerminalSessionRegistry）、02（部分：可见性与预算策略）、03（部分：窗格动作与全局 effect）、06（DiffViewer 拥有分档与重型渲染）与 08（部分）；按 [plan.md](./plan.md) 继续 05 → 07 → 04。
 2. 每项完成跑该层验收并单独提交，完成后把上表状态改成「已落地（提交）」。
 3. 结论按需落 ADR / `GLOSSARY.md`。
