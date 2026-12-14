@@ -4,7 +4,7 @@ import type { DiffEditorRef, EditorRef } from '@stores/types';
 
 import { detectEditorLanguage } from '@utils/workspacePaths';
 import { categorizeFile, usesBinaryMediaChannel } from '../fileTypeRouter';
-import { classifyDiffTier, profileDiffCost } from '@features/diff-viewer/diffCostTier';
+import { shouldSkipChangeOutline } from '@features/diff-viewer/diffCostTier';
 import { computePreviewDiffVisualRanges } from '@features/diff-viewer';
 import type { PreviewDiffCollapsedRange } from '@features/diff-viewer';
 import { LazyMarkdownPreviewWrapper } from '@features/preview';
@@ -103,16 +103,16 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
   const validation = latestPatchApplication?.validation;
   const changePreviewContent = changePreview?.currentContent ?? '';
 
-  // 事项1：代价画像与分档先于任何差分/大纲计算（旧实现重型门排在计算之后，
-  // 门只挡住渲染、没挡住主线程成本）。
-  const costProfile = useMemo(
+  // 事项1：代价门先于任何差分/大纲计算（旧实现重型门排在计算之后，
+  // 门只挡住渲染、没挡住主线程成本）。判档本身只由 diff-viewer 的
+  // `shouldSkipChangeOutline` 提供，调用方不再组合 profile + tier。
+  const skipHeavyWork = useMemo(
     () =>
       changePreview
-        ? profileDiffCost(changePreview.baseContent, changePreview.currentContent)
-        : null,
+        ? shouldSkipChangeOutline(changePreview.baseContent, changePreview.currentContent)
+        : false,
     [changePreview],
   );
-  const costTier = costProfile ? classifyDiffTier(costProfile) : 'light';
 
   const changePreviewLanguage = useMemo(() => {
     return detectEditorLanguage(changePreview?.path);
@@ -122,18 +122,18 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
   const changePreviewLocale = resolveAppLanguage(appInfo?.config.language);
 
   const changePreviewDiffRanges = useMemo(() => {
-    if (!changePreview || costTier === 'heavy') {
+    if (!changePreview || skipHeavyWork) {
       return [];
     }
     return computePreviewDiffVisualRanges(changePreview.baseContent, changePreview.currentContent);
-  }, [changePreview, costTier]);
+  }, [changePreview, skipHeavyWork]);
 
   const outline = useMemo(() => {
-    if (!changePreview || costTier === 'heavy') {
+    if (!changePreview || skipHeavyWork) {
       return [];
     }
     return outlineForChangePreview(changePreview, false);
-  }, [changePreview, costTier]);
+  }, [changePreview, skipHeavyWork]);
 
   const getStickySourceEditor = useCallback(() => {
     const ref = localEditorRef.current;

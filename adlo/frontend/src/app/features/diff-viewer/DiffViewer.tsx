@@ -67,11 +67,11 @@ export const DiffViewer = memo(function DiffViewer({
   );
   const heavy = tier === 'heavy';
   const [confirmTick, setConfirmTick] = useState<string | null>(null);
-  const identity = fileKey !== undefined ? heavyConfirmKey(workspaceId, fileKey) : null;
   // 确认记忆在模块级 Set 里：自己的确认用 state 触发重渲染，别处的确认按同一把键回读。
   const confirmed =
     fileKey !== undefined &&
-    (confirmTick === identity || isHeavyPreviewConfirmed(workspaceId, fileKey));
+    (confirmTick === (fileKey !== undefined ? heavyConfirmKey(workspaceId, fileKey) : null) ||
+      isHeavyPreviewConfirmed(workspaceId, fileKey));
   const handleConfirm = useCallback(() => {
     if (fileKey) {
       confirmHeavyPreview(workspaceId, fileKey);

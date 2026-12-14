@@ -78,7 +78,9 @@ describe('heavy diff degradation wiring', () => {
   });
 
   it('DiffEditorSection：heavy 档只保留大纲 / 行范围跳过，不再拼重型渲染', () => {
-    expect(diffSectionSource.match(/costTier === 'heavy'/g)).toHaveLength(2);
+    expect(diffSectionSource).toContain('shouldSkipChangeOutline');
+    expect(diffSectionSource).not.toContain('costTier');
+    expect(diffSectionSource).not.toContain('classifyDiffTier');
     expect(diffSectionSource).not.toContain('getHeavyPreviewPanes');
     expect(diffSectionSource).not.toContain('createScrollSync');
     expect(diffSectionSource).toContain('fileKey={changePreview.path}');
