@@ -1,0 +1,128 @@
+#!/usr/bin/env node
+/**
+ * 文档源码路径守卫：当前架构 / 源码地图文档里反引号引用的源码路径应当存在。
+ *
+ * 动机：`diff-viewer.md` 与 `terminal.md` 曾在模块搬家后继续指向已删除的
+ * `regions/right-panel/diffCost.ts` / `flushScheduledBatch`，只有人工审查能发现
+ * （2026-12-15 retro）。链接检查（check-docs-links）只看 README 的 Markdown 链接，
+ * 不覆盖反引号里的源码路径。
+ *
+ * 范围：只扫「描述当前实现」的 `docs/architecture/**`。历史轮次
+ * （`docs/root-cause-to-close/**`、`docs/superpowers/**`）与源码地图
+ * `docs/analysis/adlo/**`（按设计会保留旧模块名）不在全量扫描内；
+ *
+ * 用法：node scripts/check-doc-source-paths.mjs
+ * 豁免：行尾或文件内写 `doc-path-allow: <理由>`。
+ */
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, "../..");
+const SCAN_DIRS = ["docs/architecture"];
+const SOURCE_EXT = /\.(?:ts|tsx|js|jsx|mjs|cjs|rs|css|md|json)$/;
+const ALLOW_MARKER = "doc-path-allow";
+
+/** 跳过明显不是仓库内源码路径的代码块。 */
+function isCandidate(raw) {
+  if (!raw.includes("/") || !SOURCE_EXT.test(normalize(raw))) return false;
+  if (/[*?<>{}]|\.\.\.|\s/.test(raw)) return false;
+  if (/^(?:https?:|mailto:|~|\$|[A-Za-z]:[\\/]|\/)/i.test(raw)) return false;
+  if (raw.startsWith("references/") || raw.startsWith("node_modules/")) return false;
+  return true;
+}
+
+/** 去掉 `:12` / `:12-34`、`#fragment` 等定位后缀，保留仓库路径。 */
+function normalize(raw) {
+  const withoutFragment = raw.replace(/#.*$/, "");
+  const colon = withoutFragment.search(/:\d/);
+  return (colon === -1 ? withoutFragment : withoutFragment.slice(0, colon)).replace(/^\.\//, "");
+}
+
+/** 当前仓库内是否存在这个路径；兼容文档里省略 `adlo/` 或 `frontend/` 前缀。 */
+export function resolvesInRepo(rel, exists = existsSync) {
+  if (path.isAbsolute(rel)) return false;
+  const candidates = [
+    rel,
+    `adlo/${rel}`,
+    `adlo/frontend/${rel}`,
+    `adlo/frontend/src/${rel}`,
+    `adlo/frontend/src/app/${rel}`,
+    `adlo/frontend/src/app/features/${rel}`,
+    `adlo/frontend/src/styles/${rel}`,
+    rel.startsWith("frontend/") ? `adlo/${rel}` : null,
+    rel.startsWith("adlo/") ? rel.slice("adlo/".length) : null,
+  ].filter(Boolean);
+  return candidates.some((candidate) =>
+    exists(path.join(repoRoot, candidate).split(path.sep).join("/")),
+  );
+}
+
+/** 抽取一段 Markdown 里的源码路径候选（行号从 1 开始）。 */
+export function extractDocSourcePaths(text) {
+  const found = [];
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (line.includes(ALLOW_MARKER)) return;
+    for (const match of line.matchAll(/`([^`\n]+)`/g)) {
+      const raw = match[1].trim();
+      if (!isCandidate(raw)) continue;
+      found.push({ line: index + 1, path: normalize(raw), raw });
+    }
+  });
+  return found;
+}
+
+/** 返回不存在于仓库的路径引用。`exists` 可注入用于测试。 */
+export function findStaleDocPaths(text, file, exists = existsSync) {
+  if (text.includes(ALLOW_MARKER)) return [];
+  return extractDocSourcePaths(text)
+    .filter((entry) => !resolvesInRepo(entry.path, exists))
+    .map((entry) => ({ file, line: entry.line, path: entry.path, raw: entry.raw }));
+}
+
+function collectMarkdown(dir) {
+  const out = [];
+  if (!existsSync(dir)) return out;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      // reviews/ 是某一轮的快照（before/after、已删文件），不是当前实现描述。
+      if (entry.name === "reviews") continue;
+      out.push(...collectMarkdown(full));
+    } else if (entry.name.endsWith(".md")) out.push(full);
+  }
+  return out;
+}
+
+function main() {
+  const problems = [];
+  for (const dir of SCAN_DIRS) {
+    for (const file of collectMarkdown(path.join(repoRoot, dir))) {
+      problems.push(
+        ...findStaleDocPaths(readFileSync(file, "utf8"), path.relative(repoRoot, file)),
+      );
+    }
+  }
+  if (problems.length === 0) {
+    console.log(`[check-doc-source-paths] OK (${SCAN_DIRS.join(", ")})`);
+    return;
+  }
+  console.error(`[check-doc-source-paths] ${problems.length} stale source path(s):`);
+  for (const problem of problems) {
+    console.error(`  ${problem.file}:${problem.line} \`${problem.raw}\` does not exist`);
+  }
+  console.error(
+    "[check-doc-source-paths] Update the path, remove the claim, or add `doc-path-allow: <reason>`.",
+  );
+  process.exit(1);
+}
+
+const isMain =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
+
+if (isMain) {
+  main();
+}

@@ -57,6 +57,16 @@ else
 fi
 echo "[pre-commit] 提示：编辑源码/文档请用 edit/write 工具；禁止 shell 批量改写（见 .agents/rules/shell-encoding.md）"
 
+# 2.5) 先拦新增注释断言 / 死引用与源码字符串断言：这些都是秒级检查，
+# 放到 i18n / css / 术语表等不变量之前，措辞错误时无需重跑整条 hook（retro 2026-12-15）。
+STEP="check:comment-claims"
+BASE="$(git merge-base origin/HEAD HEAD 2>/dev/null || git rev-parse HEAD)"
+( cd "$ROOT/adlo" && node scripts/check-comment-claims.mjs --base "$BASE" )
+STEP="check-source-hygiene"
+( cd "$ROOT/adlo" && node scripts/check-source-hygiene.mjs )
+STEP="check:source-assertions"
+( cd "$ROOT/adlo" && node scripts/check-source-assertions.mjs )
+
 # 3) staged 脚本语法（dev tooling 在 eslint/tsc 范围外，pre-push 只在推送时查）
 STEP="node --check"
 MJSFILES="$(echo "$STAGED" | grep -E '^adlo/.*\.mjs$' || true)"
@@ -93,9 +103,6 @@ STEP="check:dead-code"
 # 测试选择器存在性：未定义的 `is-*` / `adl-*` 类会让断言失去保护（2026-12-12 R1）。
 STEP="check:test-selectors"
 ( cd "$ROOT/adlo" && node scripts/check-test-selectors.mjs )
-# 源码字符串断言必须命中调用/消费位置（只命中 import/interface 时删除实现用例仍绿）。
-STEP="check:source-assertions"
-( cd "$ROOT/adlo" && node scripts/check-source-assertions.mjs )
 STEP="check-unsafe-safety"
 ( cd "$ROOT/adlo" && node scripts/check-unsafe-safety.mjs )
 STEP="check:vite-config"
@@ -117,16 +124,9 @@ STEP="no bare CJK source"
 ( cd "$ROOT/adlo/frontend" && node scripts/check-no-cjk-source.mjs )
 STEP="check-bridge-parity"
 ( cd "$ROOT/adlo" && node scripts/check-bridge-parity.mjs )
-# 新增注释里的绝对/计数断言：与 review-snapshot 同一套启发式，提前到提交时拦。
-# 用 merge-base 而不是 origin/HEAD，避免分支落后把已合入 main 的注释算进来。
-STEP="check:comment-claims"
-BASE="$(git merge-base origin/HEAD HEAD 2>/dev/null || git rev-parse HEAD)"
-( cd "$ROOT/adlo" && node scripts/check-comment-claims.mjs --base "$BASE" )
-# 注释里引用已删除/改名符号（`flushPendingWrites` 这类）：审查后才发现的死引用，
-# 与 check:changed 同一门禁；hygiene-allow 可豁免（retro 2026-12-12）。
-STEP="check-source-hygiene"
-( cd "$ROOT/adlo" && node scripts/check-source-hygiene.mjs )
 # 根 README 双语对齐：只改一版就提交时立刻拦下（2026-11-30 retro）。
+STEP="check-doc-source-paths"
+( cd "$ROOT/adlo" && node scripts/check-doc-source-paths.mjs )
 STEP="check:readme-parity"
 README_STAGED="$(echo "$STAGED" | grep -E '^README(\.en)?\.md$' || true)"
 if [ -n "$README_STAGED" ]; then

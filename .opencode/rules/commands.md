@@ -134,11 +134,12 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm run check:source-assertions` | 源码字符串断言必须命中调用/消费位置；只命中 `import` / `interface` 时删除实现用例仍绿（`check:changed` / pre-commit / `check:repo` 自动执行） |
 | `pnpm run check:static` | 前端静态门禁全套（lint / typecheck / i18n / glossary / dead-code / gen:check；等价于 `pnpm --dir frontend run check:static`） |
 | `pnpm run check:fast` | 秒级前置检查（`check:comment-claims` + `check:script-lint`）：写完注释先跑它，再跑 `check:review` |
-| `pnpm --dir frontend run check:changed --base HEAD` | 未提交的修复循环只查本轮改动；已提交/checkpoint 后改用 `--base merge-base`（base=HEAD 且工作区无改动会直接失败） |
+| `pnpm --dir frontend run check:slice` | 未提交的修复循环只查本轮改动（= `check:changed --base HEAD --skip-tests`）；已提交/checkpoint 后用 `check:review` 或 `check:changed --base merge-base`（base=HEAD 且工作区无改动会直接失败） |
 | `pnpm run check:comment-claims` | 新增代码注释里的绝对/计数断言（`唯一`/`总是`/`只此一处`/`完全一致`/`同尺寸`/`最多 N 行`…）；行尾 `claim-allow: <证据>` 放行，`check:changed` 自动执行 |
 | `pnpm run check:ui-manual` | `docs/operations/ui-manual/**` 里的 CSS 选择器必须仍存在于样式表（29 个手册文件，`check:repo` 自动执行）。脚本真名 `scripts/check-ui-manual-selectors.mjs` |
 | `pnpm run check:glossary` | `GLOSSARY.md` 结构 + 术语定义里不得出现实现细节/路径 token/强调记号（`check:repo` 自动执行） |
 | `pnpm run review:snapshot -- --rev <N> [--scopes <json>]` | P4 审查快照：每文件 diff + manifest + claims；`--scopes` 生成 scope 归属 |
+| 多候选分支的设计审查 | 提示词先给 `git diff --stat <base>...HEAD` + 候选→提交/文件表，或直接用上面的 `--scopes` 派生范围 | 大 diff 上子代理会自行重建范围并漏掉部分提交（2026-12-15 retro）；不要把 20+ 提交的 diff 丢给子代理让它自己找边界 |
 | `pnpm run review:report -- create <path> --scope <s> --phase <r1\|r2> --rev <N>` | 建审查报告骨架（子代理只在骨架上填空）；`-- check <path>` 校验物证 |
 | `pnpm run check:review-gate -- --phase <r1\|r2\|exit\|p6>` | P4 顺序门控：`r2` = R1 各 scope 零问题且**快照未过期**；`exit` = R1+R2 都零；`p6` = 报告已归档 |
 | `pnpm run review:archive -- --progress <progress.md> [--cleanup]` | 归档最后一轮报告并校验格式；`--cleanup` 顺带删 `.review-diffs/` |

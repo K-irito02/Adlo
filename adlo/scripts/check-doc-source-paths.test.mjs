@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  extractDocSourcePaths,
+  findStaleDocPaths,
+  resolvesInRepo,
+} from "./check-doc-source-paths.mjs";
+
+const existsIn = (suffixes) => (candidate) => suffixes.some((suffix) => candidate.endsWith(suffix));
+
+test("extracts backticked source paths and skips globs, commands and prose", () => {
+  const text = [
+    "见 `terminalXtermPool.applyGrid` 与 `src/app/features/terminal/terminalXtermPool.ts`。",
+    "通配 `crates/pty/src/*`、命令 `pnpm run check:changed`、外部 `references/foo.ts`。",
+    "锚点 `src/app/stores/slices/tabLocation.ts:12-34` 仍应被抽取。",
+  ].join("\n");
+  const paths = extractDocSourcePaths(text).map((entry) => entry.path);
+  assert.deepEqual(paths, [
+    "src/app/features/terminal/terminalXtermPool.ts",
+    "src/app/stores/slices/tabLocation.ts",
+  ]);
+});
+
+test("resolves paths with or without adlo/ and frontend/ prefixes", () => {
+  const exists = existsIn(["adlo/frontend/src/app/x.ts", "adlo/crates/server/src/x.rs"]);
+  assert.equal(resolvesInRepo("src/app/x.ts", exists), true);
+  assert.equal(resolvesInRepo("frontend/src/app/x.ts", exists), true);
+  assert.equal(resolvesInRepo("crates/server/src/x.rs", exists), true);
+  assert.equal(resolvesInRepo("src/app/gone.ts", exists), false);
+});
+
+test("reports stale paths with file and line; allow marker suppresses", () => {
+  const exists = existsIn(["adlo/frontend/src/app/x.ts"]);
+  const text = ["line one", "see `src/app/gone.ts`", "see `src/app/x.ts`"].join("\n");
+  const stale = findStaleDocPaths(text, "docs/architecture/x.md", exists);
+  assert.deepEqual(
+    stale.map((entry) => [entry.line, entry.path]),
+    [[2, "src/app/gone.ts"]],
+  );
+  assert.deepEqual(
+    findStaleDocPaths("see `src/app/gone.ts` doc-path-allow: historical", "docs/x.md", exists),
+    [],
+  );
+  assert.deepEqual(
+    findStaleDocPaths("doc-path-allow: historical\nsee `src/app/gone.ts`", "docs/x.md", exists),
+    [],
+  );
+});

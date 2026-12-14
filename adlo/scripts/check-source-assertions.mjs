@@ -96,6 +96,8 @@ export function findViolations(testFile, testText, readTarget = fs.readFileSync)
     if (!target || !fs.existsSync(target)) continue;
     // 带调用/赋值标记的断言天然只能命中实现行，不需要逐行扫描。
     if (/[(={]/.test(literal)) continue;
+    // 懒加载消费位：`.then((m) => ({ default: m.X }))` / `default: X` 同样是消费，不是 import。
+    if (/default:\s*m?[\w.]+/.test(literal)) continue;
     const targetText = stripComments(readTarget(target, "utf8"));
     const hitLines = targetText
       .split(/\r?\n/)

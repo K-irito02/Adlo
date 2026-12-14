@@ -47,3 +47,19 @@ test("accepts call-site literals and negative assertions", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("accepts lazy-import consumption literals (default: m.X)", () => {
+  const { dir, testFile } = fixture(
+    ["export const DiffViewer = () => null;", "export default DiffViewer;"].join("\n"),
+  );
+  try {
+    const text = [
+      'const viewSource = readFileSync(new URL("./view.ts", import.meta.url), "utf8");',
+      'expect(viewSource).toContain("default: m.DiffViewer");',
+      'expect(viewSource).toContain("default: DiffViewer");',
+    ].join("\n");
+    assert.deepEqual(findViolations(testFile, text), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
