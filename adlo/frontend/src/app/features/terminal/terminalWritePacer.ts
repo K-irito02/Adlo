@@ -6,8 +6,8 @@
  * 节奏交给 xterm」；实例是否存在、是否可见、落地回调与日志由池通过 hooks 提供。
  */
 import {
-  MAX_PENDING_OUTPUT_BYTES,
-  MAX_PENDING_WRITE_BYTES,
+  MAX_PREMOUNT_OUTPUT_BYTES,
+  MAX_WRITE_QUEUE_BYTES,
   parseBudgetFor,
 } from './terminalOutputPacing';
 
@@ -72,7 +72,7 @@ export class TerminalWritePacer {
   /** 入队一批输出；超过每会话内存上限时先同步落地当前积压。 */
   enqueue(sessionId: string, data: string): void {
     const bufferedBytes = this.bytes.get(sessionId) ?? 0;
-    if (bufferedBytes > 0 && bufferedBytes + data.length > MAX_PENDING_WRITE_BYTES) {
+    if (bufferedBytes > 0 && bufferedBytes + data.length > MAX_WRITE_QUEUE_BYTES) {
       const flushed = this.flushSync(sessionId);
       if (flushed > 0) {
         this.hooks.onOverflow(sessionId, flushed, data.length);
@@ -183,7 +183,7 @@ export class TerminalWritePacer {
   /** 池条目建立前的首屏缓冲；超限整段丢弃，避免按 UTF-16 码元截断转义序列。 */
   appendPending(sessionId: string, data: string): void {
     const buffered = (this.pendingOutput.get(sessionId) ?? '') + data;
-    if (buffered.length > MAX_PENDING_OUTPUT_BYTES) {
+    if (buffered.length > MAX_PREMOUNT_OUTPUT_BYTES) {
       this.pendingOutput.delete(sessionId);
       this.hooks.onPendingOverflow(sessionId, buffered.length);
       return;

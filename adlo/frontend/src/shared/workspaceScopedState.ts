@@ -5,8 +5,8 @@
  * 工作区，不保留「无主名字」。分支标签的颜色/顺序是第一个用户；以后新增
  * per-workspace 偏好时，只需要提供单桶校验器，信封与丢弃规则不再各写一份。
  *
- * 剪枝的真相源在 Rust（`git_vis_branch_label_state::prune_inactive`）：读取与写入
- * 读取与写入路径按 `workspaces` 表剪枝，空表跳过。前端这里只收敛「读进来的形状」，
+ * 剪枝的真相源在 Rust（`crates/server/src/workspace_scoped_state.rs`）：读取与写入
+ * 路径按 `workspaces` 表剪枝，空表跳过。前端这里只收敛「读进来的形状」，
  * 不替代服务端的生命周期清理。
  */
 export interface WorkspaceBucketMap<T> {

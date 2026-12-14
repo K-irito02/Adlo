@@ -11,8 +11,8 @@
 export const PARSE_BUDGET_VISIBLE = 256 * 1024;
 export const PARSE_BUDGET_HIDDEN = 8 * 1024;
 export const HIDDEN_BACKLOG_FALLBACK = 2 * 1024 * 1024;
-export const MAX_PENDING_WRITE_BYTES = 4 * 1024 * 1024;
-export const MAX_PENDING_OUTPUT_BYTES = 256 * 1024;
+export const MAX_WRITE_QUEUE_BYTES = 4 * 1024 * 1024;
+export const MAX_PREMOUNT_OUTPUT_BYTES = 256 * 1024;
 
 /**
  * 会话是否在用户眼前。
@@ -23,8 +23,7 @@ export const MAX_PENDING_OUTPUT_BYTES = 256 * 1024;
  * - 右面板折叠（`aria-hidden="true"`，grid 轨道归零）。
  *
  * 仍属尽力而为的判定：不读尺寸（`clientWidth`/`getBoundingClientRect` 会强制布局，
- * 放在每帧路径上代价高于省下的解析）。显式 `data-terminal-hidden="true"` 留给
- * 以后需要精确隐藏而不改 DOM 语义的场景。
+ * 放在每帧路径上代价高于省下的解析）。
  */
 export function isTerminalHostVisible(hostEl: HTMLElement): boolean {
   if (!hostEl.isConnected) {
@@ -36,7 +35,7 @@ export function isTerminalHostVisible(hostEl: HTMLElement): boolean {
   if (hostEl.closest('[aria-hidden="true"]') !== null) {
     return false;
   }
-  return hostEl.closest('[data-terminal-hidden="true"]') === null;
+  return true;
 }
 
 /** 不可见会话允许积压到该上限；超过就回落到可见预算（正确性优先）。 */

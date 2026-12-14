@@ -8,9 +8,11 @@
 | 层 | 文件 | 职责 |
 | --- | --- | --- |
 | 运行时单例 | `frontend/src/app/features/terminal/terminalPtyRuntime.ts` | PTY 创建/输出订阅/kill/激活；kill→重建的 rekey 与输出缓冲 |
-| xterm 池 | `frontend/src/app/features/terminal/terminalXtermPool.ts` | 按 sessionId 持有 xterm；离屏测量、rekey、待补写输出、fit/主题/字号、按缓冲区切换渲染器 |
+| 会话账本 | `frontend/src/app/features/terminal/terminalSessionRegistry.ts` | created / live / retired 身份与窗格绑定；teardown 策略的唯一账本 |
+| xterm 池 | `frontend/src/app/features/terminal/terminalXtermPool.ts` | 按 sessionId 持有 xterm；离屏测量、rekey、网格提交、fit/主题/字号、按缓冲区切换渲染器 |
+| 输出节奏 | `frontend/src/app/features/terminal/terminalWritePacer.ts`、`terminalOutputPacing.ts` | 写入合批与首屏补写、待写字节账本、rAF 预算、可见性与解析预算策略 |
 | 尺寸控制 | `frontend/src/app/features/terminal/terminalResizeController.ts` | rAF 合并尺寸请求；shell 与 TUI 拖拽期冻结、停止变化后一次提交 |
-| 视图 Hook | `frontend/src/app/features/terminal/useTerminalPtyLifecycle.ts` | 启动单例、活动标签激活 effect、转发输入/缩放/kill |
+| 视图 Hook | `frontend/src/app/features/terminal/useTerminalPtyLifecycle.ts`、`useTerminalPaneController.ts` | 启动单例、活动标签激活 effect、转发输入/缩放/kill；面板与中心共用的窗格动作组合 |
 | 窗格组件 | `components/terminal/TerminalPaneView.tsx` | 单窗口：xterm + 右上角动作 + 错误提示 |
 | 网格/布局 | `components/terminal/TerminalPaneGrid.tsx`、`features/terminal/useTerminalPaneLayout.ts`、`terminalPaneLayout.ts` | 均分/自由布局、边界拖拽、按标签持久化 |
 | 布局卡片 | `components/terminal/TerminalLayoutCard.tsx` | 自定义布局：排序、交换、标注 |
@@ -24,7 +26,7 @@
 
 1. 新建标签/窗口 → `activatePane` 收口所有激活。
 2. `attachSession` 等待容器可测 → `measureDimensions` 得到出生尺寸 → `pty.create`。
-3. 成功后写 store `sessionId` → `XtermTerminal` 挂载时 `acquire` 池条目；池条目建立前的输出由 `pendingOutput` 缓冲。
+3. 成功后写 store `sessionId`（运行时会话账本）→ `XtermTerminal` 挂载时 `acquire` 池条目；池条目建立前的输出由 `TerminalWritePacer` 的首屏缓冲暂存。
 4. kill 只清 PTY 与运行时账本、保留 xterm 池；重新激活时 `rekey` 复用实例并写 RIS（`\x1bc`）清屏。
 5. 关闭窗口/标签时 `release` 池条目并丢弃缓冲；替换失败、创建期间窗口被关或抛异常同样释放。
 
@@ -33,7 +35,7 @@
 窗口/面板尺寸变化由 `TerminalResizeController` 统一调度，shell 与 TUI 使用同一冻结策略：
 
 - **拖拽期冻结**：连续变化期间不改 xterm 网格、不通知 PTY；尺寸安静 `TERMINAL_RESIZE_SETTLE_MS`（120ms）后提交一次。长行折行点不再逐帧变化，提示符不会左右抖动；代价是拖拽中内容不跟随宽度，松手/停顿后一次落位。
-- **网格提交与上报**：网格变更收敛到唯一入口 `terminalXtermPool.applyGrid(sessionId, cols, rows)`。xterm 的 `write()` 是**异步解析**（`WriteBuffer` 分片），`resize()` 是同步的——直接 resize 会让旧几何帧落进新网格（实测 80 列帧 + 立刻改到 40 列 → 24 个残留字符）。因此 `applyGrid` 先 `flushWriteBufferSync` 落地待写输出，再用一次空写入把「提交网格」排到解析队列末尾；解析排空后才 `resize`（WebGL 期间隐藏一帧）+ `refresh`，随后**立即**回调 `onGridApplied` 上报 PTY。不做上报去抖：拖拽期网格已冻结，延迟会留下「emulator 已变宽、shell 仍旧宽度」的窗口。同会话的中间尺寸合并，只提交最后一帧；`setFontSize`、重新挂载、首次 fit 走 `requestFit`，不直接 `fit()`。
+- **网格提交与上报**：网格变更收敛到唯一入口 `terminalXtermPool.applyGrid(sessionId, cols, rows)`。xterm 的 `write()` 是**异步解析**（`WriteBuffer` 分片），`resize()` 是同步的——直接 resize 会让旧几何帧落进新网格（实测 80 列帧 + 立刻改到 40 列 → 24 个残留字符）。因此 `applyGrid` 先让 `TerminalWritePacer.flushSync` 落地待写输出，再用一次空写入把「提交网格」排到解析队列末尾；解析排空后才 `resize`（WebGL 期间隐藏一帧）+ `refresh`，随后**立即**回调 `onGridApplied` 上报 PTY。不做上报去抖：拖拽期网格已冻结，延迟会留下「emulator 已变宽、shell 仍旧宽度」的窗口。同会话的中间尺寸合并，只提交最后一帧；`setFontSize`、重新挂载、首次 fit 走 `requestFit`，不直接 `fit()`。
 - **渲染器**：shell 用 DOM 渲染器（无 WebGL resize 黑帧）；TUI（备用屏幕）用 WebGL 渲染器 + 冻结提交（避开 resize 清空画布）。`terminalXtermPool` 在进入备用屏幕时加载 WebglAddon、回到 shell 时 dispose；`XtermTerminal` 订阅 `buffer.onBufferChange`，挂载时也按 `buffer.active.type` 同步一次，切换后补一次 fit 收敛两种渲染器的字符度量差异。
 - **光标行 reflow**：实时实例打开 `reflowCursorLine`；`features/terminal/xtermCursorReflow.ts` 在 `Buffer.resize` 外层记录光标在逻辑行内的单元格偏移，resize 后按新列宽放回同一偏移（覆盖 xterm `#6130` / `#5295`）。安装前校验 `resize/x/y/ybase/_cols/lines.get`，缺失时静默跳过；RIS/rekey 重建 Buffer 后必须重装。排查内部行为先读 `node_modules/@xterm/xterm/src/common/buffer/Buffer.ts` 与 `BufferReflow.ts`（随包带 TS 源码），再对照上游 issue，不要读压缩后的 bundle。
 - **最小化/隐藏/失焦**：`shouldFitTerminal` 跳过测量（容器塌缩到 23×6 时 resize 会清掉历史）；恢复可见后由 ResizeObserver / `visibilitychange` / `focus` 重新收敛。
@@ -72,8 +74,8 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
 | --- | --- | --- |
 | PTY 读取 | 按 32 KiB / 8 ms 攒批（硬上限 256 KiB），EOF 前先发尾批再发 `terminated` | `crates/pty/src/coalesce.rs`、`session_manager.rs` |
 | WS 出站 | **有界**队列（256 帧）；队满时 `emit_output` 等待 → 背压传导到 PTY 读取；发送任务整批 `feed` + 一次 `flush` | `crates/server/src/pty_ws.rs` |
-| 前端落地 | 每会话按可见性给预算：可见 256 KiB/帧、不可见 8 KiB/帧（积压 ≥2 MiB 回落可见预算）；预算外的字节留到下一帧 | `terminalXtermPool.flushScheduledBatch` |
-| 内存护栏 | 每会话待写 ≤4 MiB；超限同步落地一次（rAF 被节流时的安全阀） | `terminalXtermPool.MAX_PENDING_WRITE_BYTES` |
+| 前端落地 | 每会话按可见性给预算：可见 256 KiB/帧、不可见 8 KiB/帧（积压 ≥2 MiB 回落可见预算）；预算外的字节留到下一帧 | `terminalWritePacer.flushScheduled` |
+| 内存护栏 | 每会话待写 ≤4 MiB；超限同步落地一次（rAF 被节流时的安全阀） | `terminalWritePacer` + `terminalOutputPacing.MAX_WRITE_QUEUE_BYTES` |
 
 实测（真实 PTY + WS，2.39 MB 输出）：合批前 14811 帧 / 7358 帧/秒 / 线上 2.39 MB，
 合批后 75 帧 / 46.9 帧/秒 / 线上 1.18 MB。

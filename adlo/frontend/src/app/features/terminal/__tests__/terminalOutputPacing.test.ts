@@ -46,17 +46,6 @@ describe('isTerminalHostVisible', () => {
     aside.remove();
     cleanup();
   });
-
-  it('显式 data-terminal-hidden 祖先算不可见', () => {
-    const { host, cleanup } = mountHost();
-    const wrapper = document.createElement('div');
-    wrapper.setAttribute('data-terminal-hidden', 'true');
-    document.body.appendChild(wrapper);
-    wrapper.appendChild(host);
-    expect(isTerminalHostVisible(host)).toBe(false);
-    wrapper.remove();
-    cleanup();
-  });
 });
 
 describe('parseBudgetFor', () => {
