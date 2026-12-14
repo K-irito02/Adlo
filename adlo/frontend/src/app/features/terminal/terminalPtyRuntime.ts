@@ -92,6 +92,8 @@ export class TerminalPtyRuntime {
   private started = false;
   private unsubPtyOutput: (() => void) | null = null;
   private beforeUnloadHandler: (() => void) | null = null;
+  private themeObserver: MutationObserver | null = null;
+  private unsubFontSize: (() => void) | null = null;
 
   isCreatedSession = (sessionId: string): boolean => this.sessions.isCreated(sessionId);
 
@@ -106,6 +108,8 @@ export class TerminalPtyRuntime {
     this.started = true;
     this.startOutputSubscription();
     this.startBeforeUnload();
+    this.startThemeWatcher();
+    this.startFontSizeWatcher();
   };
 
   private startOutputSubscription = (): void => {
@@ -190,6 +194,39 @@ export class TerminalPtyRuntime {
     window.addEventListener('beforeunload', this.beforeUnloadHandler);
   };
 
+  /**
+   * 主题跟随：面板与中心各挂一次 `useTerminalPtyLifecycle` 时，此前会各建一个
+   * MutationObserver；挪到单例后只观察一次。
+   */
+  private startThemeWatcher = (): void => {
+    if (this.themeObserver || typeof MutationObserver === 'undefined') {
+      return;
+    }
+    this.themeObserver = new MutationObserver(() => {
+      terminalXtermPool.syncTheme();
+    });
+    this.themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+  };
+
+  /** 字号跟随：store 变化时全量套用到存活 xterm（新建实例在 acquire 时取最新值）。 */
+  private startFontSizeWatcher = (): void => {
+    if (this.unsubFontSize) {
+      return;
+    }
+    let last = useAppStore.getState().terminalFontSize;
+    terminalXtermPool.setFontSize(last);
+    this.unsubFontSize = useAppStore.subscribe((state) => {
+      if (state.terminalFontSize === last) {
+        return;
+      }
+      last = state.terminalFontSize;
+      terminalXtermPool.setFontSize(last);
+    });
+  };
+
   /** 停止全局副作用并清空共享状态（仅供测试隔离使用） */
   reset = (): void => {
     this.unsubPtyOutput?.();
@@ -198,6 +235,10 @@ export class TerminalPtyRuntime {
       window.removeEventListener('beforeunload', this.beforeUnloadHandler);
       this.beforeUnloadHandler = null;
     }
+    this.themeObserver?.disconnect();
+    this.themeObserver = null;
+    this.unsubFontSize?.();
+    this.unsubFontSize = null;
     this.started = false;
     this.sessions.clear();
     this.pendingInput.clear();

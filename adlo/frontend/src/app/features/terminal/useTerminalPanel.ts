@@ -1,11 +1,11 @@
-import { useCallback, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { useShallow } from 'zustand/react/shallow';
 import { terminalSelectors, panelTabSelectors } from '@stores/selectors';
-import { activePaneOf, clampPaneLabel, type TerminalPane } from '@stores/slices/terminalSliceTypes';
+import { activePaneOf, type TerminalPane } from '@stores/slices/terminalSliceTypes';
 import { useTerminalDragDrop } from './useTerminalDragDrop';
-import { terminalPtyRuntime } from './terminalPtyRuntime';
 import { useTerminalTabActions } from './useTerminalTabActions';
+import { useTerminalPaneActions } from './useTerminalPaneActions';
 import { useTerminalShellManagement } from './useTerminalShellManagement';
 import { useTerminalViewport } from './useTerminalViewport';
 import type { TerminalProfile } from '@stores/types';
@@ -130,15 +130,11 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
   const terminalTabs = panelTabSelectors.usePanelTerminalTabs();
   const terminalActiveTabId = terminalSelectors.useTerminalActiveTabId();
 
-  const { terminalReorderTabs, terminalReorderPanes, terminalSwapPanes, terminalUpdatePane } =
-    useAppStore(
-      useShallow((state) => ({
-        terminalReorderTabs: state.terminalReorderTabs,
-        terminalReorderPanes: state.terminalReorderPanes,
-        terminalSwapPanes: state.terminalSwapPanes,
-        terminalUpdatePane: state.terminalUpdatePane,
-      })),
-    );
+  const { terminalReorderTabs } = useAppStore(
+    useShallow((state) => ({
+      terminalReorderTabs: state.terminalReorderTabs,
+    })),
+  );
 
   const activeTab = useMemo(
     () => terminalTabs.find((tab) => tab.id === terminalActiveTabId) ?? terminalTabs[0],
@@ -171,75 +167,18 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
     handleEditKeyDown,
   } = useTerminalTabActions({ activeTab });
 
-  const handleAddPane = useCallback(() => {
-    if (activeTab) {
-      void handleCreatePane(activeTab.id);
-    }
-  }, [activeTab, handleCreatePane]);
-
-  const handleClosePane = useCallback(
-    (paneId: string) => {
-      if (activeTab) {
-        closePane(activeTab.id, paneId);
-      }
-    },
-    [activeTab, closePane],
-  );
-
-  const handleSelectPane = useCallback(
-    (paneId: string) => {
-      if (activeTab) {
-        // 经运行时统一处理：切换活动窗格，并在该窗格无存活会话时重建 shell。
-        terminalPtyRuntime.handleSelectPane(activeTab.id, paneId);
-      }
-    },
-    [activeTab],
-  );
-
-  // 自定义布局卡片动作：以当前标签的 `panes` 顺序为基准，复用 B 阶段 store 动作。
-  const handleReorderPanes = useCallback(
-    (fromIndex: number, toIndex: number) => {
-      if (!activeTab) {
-        return;
-      }
-      const ids = activeTab.panes.map((pane) => pane.id);
-      if (
-        fromIndex < 0 ||
-        fromIndex >= ids.length ||
-        toIndex < 0 ||
-        toIndex >= ids.length ||
-        fromIndex === toIndex
-      ) {
-        return;
-      }
-      const [moved] = ids.splice(fromIndex, 1);
-      ids.splice(toIndex, 0, moved);
-      terminalReorderPanes(activeTab.id, ids);
-    },
-    [activeTab, terminalReorderPanes],
-  );
-
-  const handleSwapPanes = useCallback(
-    (a: string, b: string) => {
-      if (activeTab) {
-        terminalSwapPanes(activeTab.id, a, b);
-      }
-    },
-    [activeTab, terminalSwapPanes],
-  );
-
-  const handlePaneLabelChange = useCallback(
-    (paneId: string, label: string) => {
-      if (activeTab) {
-        const clamped = clampPaneLabel(label);
-        // 空标注写 undefined（而非 ''），JSON 序列化时省略该键，持久化更干净。
-        terminalUpdatePane(activeTab.id, paneId, {
-          label: clamped === '' ? undefined : clamped,
-        });
-      }
-    },
-    [activeTab, terminalUpdatePane],
-  );
+  const {
+    handleAddPane,
+    handleClosePane,
+    handleSelectPane,
+    handleReorderPanes,
+    handleSwapPanes,
+    handlePaneLabelChange,
+  } = useTerminalPaneActions({
+    activeTab,
+    handleCreatePane,
+    closePane,
+  });
 
   const {
     currentProfile,

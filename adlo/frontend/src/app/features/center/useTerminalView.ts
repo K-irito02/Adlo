@@ -1,11 +1,9 @@
-import { useCallback, useMemo } from 'react';
+import { useMemo } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
-import { useAppStore } from '@stores/slicedStore';
-import { useShallow } from 'zustand/react/shallow';
 import type { TerminalPane, TerminalTabState } from '@stores/slices/terminalSlice';
-import { activePaneOf, clampPaneLabel } from '@stores/slices/terminalSliceTypes';
-import { terminalPtyRuntime } from '@features/terminal/terminalPtyRuntime';
+import { activePaneOf } from '@stores/slices/terminalSliceTypes';
 import { useTerminalTabActions } from '@features/terminal/useTerminalTabActions';
+import { useTerminalPaneActions } from '@features/terminal/useTerminalPaneActions';
 import { useTerminalShellManagement } from '@features/terminal/useTerminalShellManagement';
 import { useTerminalPaneLayout, type FreeDragEdge } from '@features/terminal/useTerminalPaneLayout';
 import type { PaneLayoutMode, TerminalPaneLayout } from '@features/terminal/terminalPaneLayout';
@@ -58,14 +56,6 @@ export function useTerminalView(
   const activePane = useMemo(() => (tab ? activePaneOf(tab) : undefined), [tab]);
   const paneIds = useMemo(() => panes.map((pane) => pane.id), [panes]);
 
-  const { terminalReorderPanes, terminalSwapPanes, terminalUpdatePane } = useAppStore(
-    useShallow((state) => ({
-      terminalReorderPanes: state.terminalReorderPanes,
-      terminalSwapPanes: state.terminalSwapPanes,
-      terminalUpdatePane: state.terminalUpdatePane,
-    })),
-  );
-
   const {
     layout,
     setMode,
@@ -89,81 +79,24 @@ export function useTerminalView(
     handleDoubleClick,
   } = useTerminalTabActions({ activeTab: tab });
 
-  const handleAddPane = useCallback(() => {
-    if (tab) {
-      void handleCreatePane(tab.id);
-    }
-  }, [tab, handleCreatePane]);
-
-  const handleClosePane = useCallback(
-    (paneId: string) => {
-      if (tab) {
-        closePane(tab.id, paneId);
-      }
-    },
-    [tab, closePane],
-  );
-
-  const handleSelectPane = useCallback(
-    (paneId: string) => {
-      if (tab) {
-        // 经运行时统一处理：切换活动窗格，并在该窗格无存活会话时重建 shell。
-        terminalPtyRuntime.handleSelectPane(tab.id, paneId);
-      }
-    },
-    [tab],
-  );
+  const {
+    handleAddPane,
+    handleClosePane,
+    handleSelectPane,
+    handleReorderPanes,
+    handleSwapPanes,
+    handlePaneLabelChange,
+  } = useTerminalPaneActions({
+    activeTab: tab,
+    handleCreatePane,
+    closePane,
+  });
 
   const { terminalMenuOpen, setTerminalMenuOpen, terminalMenuRef, terminalMenuItems } =
     useTerminalShellManagement({
       handleCloseTab,
       handleDoubleClick,
     });
-
-  // 自定义布局卡片动作：以当前标签的 `panes` 顺序为基准，复用 B 阶段 store 动作。
-  const handleReorderPanes = useCallback(
-    (fromIndex: number, toIndex: number) => {
-      if (!tab) {
-        return;
-      }
-      const ids = tab.panes.map((pane) => pane.id);
-      if (
-        fromIndex < 0 ||
-        fromIndex >= ids.length ||
-        toIndex < 0 ||
-        toIndex >= ids.length ||
-        fromIndex === toIndex
-      ) {
-        return;
-      }
-      const [moved] = ids.splice(fromIndex, 1);
-      ids.splice(toIndex, 0, moved);
-      terminalReorderPanes(tab.id, ids);
-    },
-    [tab, terminalReorderPanes],
-  );
-
-  const handleSwapPanes = useCallback(
-    (a: string, b: string) => {
-      if (tab) {
-        terminalSwapPanes(tab.id, a, b);
-      }
-    },
-    [tab, terminalSwapPanes],
-  );
-
-  const handlePaneLabelChange = useCallback(
-    (paneId: string, label: string) => {
-      if (tab) {
-        const clamped = clampPaneLabel(label);
-        // 空标注写 undefined（而非 ''），JSON 序列化时省略该键，持久化更干净。
-        terminalUpdatePane(tab.id, paneId, {
-          label: clamped === '' ? undefined : clamped,
-        });
-      }
-    },
-    [tab, terminalUpdatePane],
-  );
 
   return {
     terminalMenuOpen,

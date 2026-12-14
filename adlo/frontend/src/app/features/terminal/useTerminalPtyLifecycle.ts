@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { useAppStore } from '@stores/slicedStore';
 import type { TerminalTabState } from '@stores/slices/terminalSliceTypes';
-import { terminalXtermPool } from './terminalXtermPool';
 import { terminalPtyRuntime, type PaneRef } from './terminalPtyRuntime';
 
 interface PtyLifecycleParams {
@@ -55,23 +53,6 @@ export function useTerminalPtyLifecycle({ activeTab }: PtyLifecycleParams) {
       void terminalPtyRuntime.activatePane(activeTab.id, pane.id);
     }
   }, [activeTab]);
-
-  useEffect(() => {
-    const observer = new MutationObserver(() => {
-      terminalXtermPool.syncTheme();
-    });
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme'],
-    });
-    return () => observer.disconnect();
-  }, []);
-
-  // 字号跟随：菜单增大/减小字号时全量套用到存活 xterm（新建实例在 acquire 时即取最新值）。
-  const terminalFontSize = useAppStore((state) => state.terminalFontSize);
-  useEffect(() => {
-    terminalXtermPool.setFontSize(terminalFontSize);
-  }, [terminalFontSize]);
 
   // 调用方（窗格组件）只传自己的 paneId；这里从活动标签的窗格集合里组成 PaneRef。
   const paneRefOf = useCallback(
