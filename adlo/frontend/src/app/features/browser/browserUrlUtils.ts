@@ -1,3 +1,5 @@
+import { isPanelTab } from '@stores/slices/tabLocation';
+
 export function normalizeUrlForCompare(url: string): string {
   try {
     const u = new URL(url);
@@ -172,7 +174,7 @@ export function isPoolTabEvent(
  * 但那些事件不得覆盖面板地址栏。无法解析到标签时保持旧行为（放行）。
  */
 export function shouldSyncPanelAddressForTab(tab?: { location?: 'panel' | 'center' }): boolean {
-  return !tab || tab.location !== 'center';
+  return !tab || isPanelTab(tab);
 }
 
 export interface BrowserSearchItem {

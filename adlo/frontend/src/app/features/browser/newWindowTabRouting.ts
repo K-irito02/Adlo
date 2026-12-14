@@ -1,4 +1,5 @@
 import type { BrowserTabState } from '@stores/slices/browserSlice';
+import { isCenterTab } from '@stores/slices/tabLocation';
 
 export type NewWindowTabHost = 'center' | 'panel';
 
@@ -14,5 +15,5 @@ export function resolveNewWindowTabHost(
   tabs: BrowserTabState[],
 ): NewWindowTabHost {
   const source = tabsById[sourceTabId] ?? tabs.find((tab) => tab.id === sourceTabId);
-  return source?.location === 'center' ? 'center' : 'panel';
+  return source && isCenterTab(source) ? 'center' : 'panel';
 }

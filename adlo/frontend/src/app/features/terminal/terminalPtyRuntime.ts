@@ -1,6 +1,7 @@
 import { useAppStore } from '@stores/slicedStore';
 import type { TerminalProfile } from '@stores/types';
 import { activePaneOf } from '@stores/slices/terminalSliceTypes';
+import { isPanelTab } from '@stores/slices/tabLocation';
 import { normalizeReportedCwd, scanOsc99 } from './terminalCwdOsc';
 import { terminalCwdStore } from './terminalCwdStore';
 import { terminalXtermPool } from './terminalXtermPool';
@@ -47,7 +48,7 @@ export function selectTerminalTabsToClose<
 >(tabs: T[], workspaceId?: string): T[] {
   const scoped =
     workspaceId !== undefined ? tabs.filter((tab) => tab.workspaceId === workspaceId) : tabs;
-  return scoped.filter((tab) => tab.location !== 'center');
+  return scoped.filter(isPanelTab);
 }
 
 /** 视图侧转发输入 / 缩放 / kill 时携带的窗格身份。 */

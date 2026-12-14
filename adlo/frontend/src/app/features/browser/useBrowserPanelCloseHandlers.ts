@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useAppStore } from '@stores/slicedStore';
+import { isPanelTab } from '@stores/slices/tabLocation';
 
 interface UseBrowserPanelCloseHandlersParams {
   handleCloseTab: (tabId: string) => void;
@@ -31,9 +32,7 @@ export function useBrowserPanelCloseHandlers({
     (workspaceId?: string) => {
       const beforeState = useAppStore.getState();
       // 中心标签不受面板批量关闭影响：只销毁面板标签的原生 WebView。
-      const tabIdsToDestroy = beforeState.browserTabs
-        .filter((t) => t.location !== 'center')
-        .map((t) => t.id);
+      const tabIdsToDestroy = beforeState.browserTabs.filter(isPanelTab).map((t) => t.id);
       originalCloseAllTabs(workspaceId);
       if (!workspaceId && useAppStore.getState().isTauri) {
         for (const tid of tabIdsToDestroy) {

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { useShallow } from 'zustand/react/shallow';
 import type { BrowserTabState } from '@stores/slices/browserSlice';
+import { isPanelTab } from '@stores/slices/tabLocation';
 import { panelTabSelectors } from '@stores/selectors';
 import { removeSiteMetaIfUnreferenced } from './siteMetaCleanup';
 import { isUrlBookmarked } from '@utils/browserDisplayUtils';
@@ -123,7 +124,7 @@ export function useBrowserTabs() {
         workspaceId
           ? state.browserTabs.filter((t) => t.workspaceId === workspaceId)
           : state.browserTabs
-      ).filter((t) => t.location !== 'center');
+      ).filter(isPanelTab);
       const closingUrls = closingTabs.map((t) => t.url).filter((u): u is string => !!u);
       browserCloseAllTabs(workspaceId);
       for (const url of closingUrls) {

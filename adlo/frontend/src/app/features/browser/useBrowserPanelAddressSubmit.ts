@@ -1,5 +1,6 @@
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { useAppStore } from '@stores/slicedStore';
+import { isPanelTab } from '@stores/slices/tabLocation';
 import { findInBrowserLookupIndex } from './useBrowserSearch';
 import { routeLocalUrl } from './browser-landing/localAuthPorts';
 import { checkEmbed, isEmbedBlocked } from './checkEmbed';
@@ -60,7 +61,7 @@ export function useBrowserPanelAddressSubmit({
       const state = useAppStore.getState();
       // 面板归属回填（P1）：空回车只回填面板标签 URL；全局活动指向中心时不回填，
       // 避免把中心 URL 灌进面板地址栏。
-      const panelTabs = state.browserTabs.filter((t) => t.location !== 'center');
+      const panelTabs = state.browserTabs.filter(isPanelTab);
       const activeTab = panelTabs.find((t) => t.id === state.browserActiveTabId) ?? panelTabs[0];
       const currentUrl = activeTab?.url ?? '';
       addressSubmittedForTabRef.current = currentUrl || 'about:blank';
@@ -90,7 +91,7 @@ export function useBrowserPanelAddressSubmit({
       setSearchQueryDisplay('');
       handleNavigationStart(fileUrl);
       const panelState = useAppStore.getState();
-      const panelTabsForBind = panelState.browserTabs.filter((t) => t.location !== 'center');
+      const panelTabsForBind = panelState.browserTabs.filter(isPanelTab);
       const panelBindTab =
         panelTabsForBind.find((t) => t.id === panelState.browserActiveTabId) ?? panelTabsForBind[0];
       expectedNavigationUrlRef.current = {
@@ -199,7 +200,7 @@ export function useBrowserPanelAddressSubmit({
     // 面板归属预绑定（F1）：浏览器模式不走下面的重绑，预绑定不能用可能指向
     // 中心标签的全局活动 id；无面板标签时置 null（任意事件可消费）。
     const panelState = useAppStore.getState();
-    const panelTabsForBind = panelState.browserTabs.filter((t) => t.location !== 'center');
+    const panelTabsForBind = panelState.browserTabs.filter(isPanelTab);
     const panelBindTab =
       panelTabsForBind.find((t) => t.id === panelState.browserActiveTabId) ?? panelTabsForBind[0];
     expectedNavigationUrlRef.current = {

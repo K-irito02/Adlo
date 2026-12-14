@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import type { BrowserTabState } from '@stores/slices/browserSlice';
+import { isCenterTab } from '@stores/slices/tabLocation';
 import { createDragGhost } from '@features/dnd/dragGhost';
 import type { DragGhostHandle } from '@features/dnd/dragGhost';
 
@@ -40,7 +41,7 @@ export function mergePanelTabOrder(
   orderedPanelTabs: BrowserTabState[],
 ): BrowserTabState[] {
   const panelQueue = [...orderedPanelTabs];
-  return fullTabs.map((tab) => (tab.location === 'center' ? tab : (panelQueue.shift() ?? tab)));
+  return fullTabs.map((tab) => (isCenterTab(tab) ? tab : (panelQueue.shift() ?? tab)));
 }
 
 export function validateTarget(tabs: BrowserTabState[], tabId: string, index: number): boolean {

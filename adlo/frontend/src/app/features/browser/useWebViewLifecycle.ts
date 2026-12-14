@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isTauriShell } from '@shared/env';
 import type { BrowserTabState } from '@stores/slices/browserSlice';
 import { useAppStore } from '@stores/slicedStore';
-import { shouldHostHideTab } from '@stores/slices/tabLocation';
+import { isCenterTab, shouldHostHideTab } from '@stores/slices/tabLocation';
 import { getResolvedTheme } from './useBrowserThemeSync';
 import { HIDDEN_WEBVIEW_OFFSCREEN_COORD } from './useWebViewVisibility';
 import { consumeFreshAndDecideWebViewCreation } from './webViewLifecyclePolicy';
@@ -212,7 +212,7 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
     if (sourceId) {
       const store = useAppStore.getState();
       const sourceTab = store.browserTabsById[sourceId];
-      if (sourceTab?.location === 'center') {
+      if (sourceTab && isCenterTab(sourceTab)) {
         const centerTab = store.centerTabs.find(
           (candidate) => candidate.kind === 'browser' && candidate.refId === sourceId,
         );

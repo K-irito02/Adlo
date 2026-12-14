@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { useShallow } from 'zustand/react/shallow';
+import { isPanelTab } from '@stores/slices/tabLocation';
 import { bookmarkUrlKey } from '@utils/browserDisplayUtils';
 import { removeSiteMetaIfUnreferenced } from './siteMetaCleanup';
 import { useOpenInCenterAction } from './useOpenInCenterAction';
@@ -71,9 +72,7 @@ export function useBrowserFolderCrud() {
 
       if (nodePath.startsWith('workspace:')) {
         const wsId = nodePath.slice('workspace:'.length);
-        const tabs = state.browserTabs.filter(
-          (t) => t.workspaceId === wsId && t.location !== 'center',
-        );
+        const tabs = state.browserTabs.filter((t) => t.workspaceId === wsId && isPanelTab(t));
         tabIds = tabs.map((t) => t.id);
         urls = tabs.map((t) => t.url).filter((u): u is string => !!u);
         const rootFolderIds = state.browserBookmarkFolders
@@ -212,9 +211,7 @@ export function useBrowserFolderCrud() {
 
       if (nodePath.startsWith('workspace:')) {
         const wsId = nodePath.slice('workspace:'.length);
-        const allTabs = state.browserTabs.filter(
-          (t) => t.workspaceId === wsId && t.location !== 'center',
-        );
+        const allTabs = state.browserTabs.filter((t) => t.workspaceId === wsId && isPanelTab(t));
         const folderTabIds: string[] = [];
         const rootFolderIds = state.browserBookmarkFolders
           .filter(
