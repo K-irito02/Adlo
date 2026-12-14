@@ -2,6 +2,7 @@ import type { StoreState } from '../StoreState';
 import { createUiId } from '../shared';
 import { persist } from '../persisted/persist';
 import { applyTabPrune } from '../persisted/pruneWiring';
+import { isPanelTab } from './tabLocation';
 import type { BrowserTabState, BrowserTabStateUpdate } from './browserSliceShared';
 import { bookmarkUrlKey, isRealTitle } from '@utils/browserDisplayUtils';
 import type { BrowserNewTabRequest } from '@shared/ipc/browser';
@@ -226,7 +227,7 @@ export const createBrowserTabsSlice = (
       // 关闭回退只取面板标签：中心标签不得成为全局活动标签（与 browserCloseAllTabs
       // “不得指向中心标签”同规则），否则面板提交链路会误导航中心标签（事项 6）。
       // 取末（≈最近使用）；面板展示 fallback 取首（≈稳定默认），职责不同，不要"统一"。
-      const panelTabs = nextTabs.filter((tab) => tab.location !== 'center');
+      const panelTabs = nextTabs.filter(isPanelTab);
       const nextActive =
         state.browserActiveTabId === tabId
           ? (panelTabs[panelTabs.length - 1]?.id ?? '')
@@ -337,7 +338,7 @@ export const createBrowserTabsSlice = (
   browserCloseAllTabs: (workspaceId) => {
     set((state) => {
       const kept = state.browserTabs.filter((tab) => {
-        if (tab.location === 'center') {
+        if (!isPanelTab(tab)) {
           return true; // 中心标签不受面板清空影响
         }
         if (workspaceId) {
@@ -347,7 +348,7 @@ export const createBrowserTabsSlice = (
       });
       // 面板清空只重夹面板活动标签：回退取最后一个**面板**标签；无面板标签（仅剩中心
       // 标签或全空）时清空为 ''，不得指向中心标签。
-      const panelKept = kept.filter((tab) => tab.location !== 'center');
+      const panelKept = kept.filter(isPanelTab);
       const nextActive = panelKept.some((t) => t.id === state.browserActiveTabId)
         ? state.browserActiveTabId
         : (panelKept[panelKept.length - 1]?.id ?? '');

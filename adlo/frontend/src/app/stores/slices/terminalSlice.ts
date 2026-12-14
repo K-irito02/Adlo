@@ -8,6 +8,7 @@ import type { TerminalPane, TerminalTabState } from './terminalSliceTypes';
 import { persistField } from '../persisted/apply';
 import { applyTabPrune } from '../persisted/pruneWiring';
 import { persist } from '../persisted/persist';
+import { isPanelTab } from './tabLocation';
 import {
   buildTabsById,
   clampTerminalFontSize,
@@ -402,7 +403,7 @@ export const createTerminalSlice = (
     terminalCloseAllTabs: (workspaceId?: string) => {
       set((state) => {
         const filtered = state.terminalTabs.filter((tab) => {
-          if (tab.location === 'center') {
+          if (!isPanelTab(tab)) {
             return true; // 中心标签不受面板清空影响
           }
           if (workspaceId !== undefined) {
@@ -413,7 +414,7 @@ export const createTerminalSlice = (
         const nextTabs = sortTabs(filtered);
         // 与 browserCloseAllTabs 同语义：回退取最后一个**面板**标签；仅剩中心标签
         // 时清空为 ''，不得指向中心标签。
-        const panelKept = nextTabs.filter((tab) => tab.location !== 'center');
+        const panelKept = nextTabs.filter(isPanelTab);
         const nextActive =
           panelKept.find((tab) => tab.id === state.terminalActiveTabId) !== undefined
             ? state.terminalActiveTabId

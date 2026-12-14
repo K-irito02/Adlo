@@ -19,6 +19,7 @@ import { isRealTitle } from '@utils/browserDisplayUtils';
 import { persistField } from '../persisted/apply';
 import { persist } from '../persisted/persist';
 import { BROWSER_ZOOM_MIN, BROWSER_ZOOM_MAX } from './browserSliceShared';
+import { isPanelTab } from './tabLocation';
 import type { BrowserNavigatorMode } from '../../features/browser/useBrowserTabs';
 import type { BrowserSearchScope } from '../../features/browser/useBrowserSearch';
 
@@ -148,7 +149,7 @@ export const createBrowserSlice = (
       set((state) => {
         // 与面板 `activeTab` 口径一致（`useBrowserTabs`）：全局活动 id 命中面板标签
         // 则用它，否则回退第一个面板标签；无面板标签则新建（绝不碰中心标签）。
-        const panelTabs = state.browserTabs.filter((tab) => tab.location !== 'center');
+        const panelTabs = state.browserTabs.filter(isPanelTab);
         const activeTab =
           panelTabs.find((tab) => tab.id === state.browserActiveTabId) ?? panelTabs[0];
         let nextTabs = state.browserTabs;

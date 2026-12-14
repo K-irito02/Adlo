@@ -10,6 +10,7 @@
  */
 import type { BrowserTabState } from './browserSliceShared';
 import type { BookmarkFolder, BookmarkEntry } from './browserFoldersTypes';
+import { isPanelTab } from './tabLocation';
 import type { BrowserHistoryState } from './browserHistorySlice';
 import {
   findFolderById,
@@ -135,7 +136,7 @@ export function computeDeleteAllBookmarksOutcome(
 
   const wsId = nodePath.slice('workspace:'.length);
   const tabIdsToClose = state.browserTabs
-    .filter((t) => t.workspaceId === wsId && t.location !== 'center')
+    .filter((t) => t.workspaceId === wsId && isPanelTab(t))
     .map((t) => t.id);
 
   const wsRootFolderIds = state.browserBookmarkFolders
@@ -228,7 +229,7 @@ export function computeDeleteOwnBookmarksOutcome(
     collectWorkspaceFolderEntryIds(state.browserBookmarkFolders, wsId),
   );
   const directTabIds = state.browserTabs
-    .filter((t) => t.workspaceId === wsId && t.location !== 'center')
+    .filter((t) => t.workspaceId === wsId && isPanelTab(t))
     .map((t) => t.id);
 
   let nextWorkspaceBookmarks = state.browserWorkspaceBookmarks;

@@ -8,6 +8,7 @@ import type {
   DshTestResult,
 } from '../../../shared/ipc/dsh';
 import { captureError, clearError } from '../shared';
+import { isPanelTab } from '../slices/tabLocation';
 const SCOPE = 'dsh';
 
 /**
@@ -122,7 +123,7 @@ function syncDshTab(get: () => StoreState, url: string): void {
     if (!newId) {
       continue;
     }
-    if (tab.location === 'center') {
+    if (!isPanelTab(tab)) {
       get().centerShowBrowserTab(newId);
     }
     get().browserCloseTab(tab.id);

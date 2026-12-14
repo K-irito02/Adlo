@@ -1,14 +1,15 @@
 import type { StoreApi } from 'zustand';
 import type { StoreState } from '../StoreState';
+import { isPanelTab } from '../slices/tabLocation';
 
 export function createCenterActions(set: StoreApi<StoreState>['setState'], get: () => StoreState) {
   const clampPanelActiveTab = () => {
     const s = get();
-    const panelBrowserTabs = s.browserTabs.filter((t) => t.location !== 'center');
+    const panelBrowserTabs = s.browserTabs.filter(isPanelTab);
     if (!panelBrowserTabs.some((t) => t.id === s.browserActiveTabId)) {
       set({ browserActiveTabId: panelBrowserTabs[panelBrowserTabs.length - 1]?.id ?? '' });
     }
-    const panelTerminalTabs = s.terminalTabs.filter((t) => t.location !== 'center');
+    const panelTerminalTabs = s.terminalTabs.filter(isPanelTab);
     if (!panelTerminalTabs.some((t) => t.id === s.terminalActiveTabId)) {
       set({ terminalActiveTabId: panelTerminalTabs[panelTerminalTabs.length - 1]?.id ?? '' });
     }
