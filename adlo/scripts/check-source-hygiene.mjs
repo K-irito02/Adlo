@@ -266,14 +266,18 @@ function symbolStillExists(git, name, cache) {
   return exists;
 }
 
-function changedFiles(git) {
-  let base = "HEAD";
-  const upstream = readStdout(git(["rev-parse", "--abbrev-ref", "@{u}"])).trim();
-  if (upstream) {
-    base = upstream;
-  } else {
-    const originMain = readStdout(git(["rev-parse", "--verify", "--quiet", "origin/main"])).trim();
-    base = originMain ? "origin/main" : "HEAD";
+function changedFiles(git, overrideBase) {
+  let base = overrideBase;
+  if (!base) {
+    const upstream = readStdout(git(["rev-parse", "--abbrev-ref", "@{u}"])).trim();
+    if (upstream) {
+      base = upstream;
+    } else {
+      const originMain = readStdout(
+        git(["rev-parse", "--verify", "--quiet", "origin/main"]),
+      ).trim();
+      base = originMain ? "origin/main" : "HEAD";
+    }
   }
   const tracked = readStdout(git(["diff", "--name-only", "--diff-filter=ACMR", base]));
   const untracked = readStdout(git(["ls-files", "--others", "--exclude-standard", "--full-name"]));
@@ -310,7 +314,9 @@ function main() {
   }
 
   const git = createGit(repoRoot);
-  const { base, files, untracked } = changedFiles(git);
+  const baseIndex = process.argv.indexOf("--base");
+  const overrideBase = baseIndex === -1 ? undefined : process.argv[baseIndex + 1];
+  const { base, files, untracked } = changedFiles(git, overrideBase);
   const untrackedSet = new Set(untracked);
   if (process.env.ADL_HYGIENE_DEBUG === "1") {
     console.error(`[hygiene:debug] repoRoot=${repoRoot} base=${base} files=${files.length}`);

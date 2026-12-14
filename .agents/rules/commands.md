@@ -160,7 +160,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 
 > **前端测试入口**：一律走 `test` / `test:one` / `scripts/run-vitest.mjs`。直接调用 `vitest` 会受 Node 全局 `localStorage`（webstorage）影子覆盖 jsdom 的影响，产生与改动无关的假失败。
 
-> **文档-only 收尾**：最后一次含测试的代码门禁通过后，如果只改了 `docs/**`、`GLOSSARY.md`、ADR 或治理文档，最终门禁用 `check:changed --skip-tests`（仍跑文档链接、镜像、i18n 等静态项），并在进度文件记录上一轮含测试门禁的提交或时间；不要为纯文档改动重跑 vitest。
+> **文档-only 收尾**：最后一次含测试的代码门禁通过后，如果只改了 `docs/**`、`GLOSSARY.md`、ADR 或治理文档，最终门禁用 `check:changed --skip-tests`（仍跑文档链接、镜像、i18n 等静态项），并在进度文件记录上一轮含测试门禁的提交或时间；不要为纯文档改动重跑 vitest。**未提交的单个文档改动**用 `pnpm --dir frontend run check:slice`（`--base HEAD --skip-tests`，只覆盖本轮）；不要用 merge-base 把整条分支的 Rust/静态项重算一遍，那是提交后收尾的口径。
 
 ### 桌面壳诊断（Windows 系统集成）
 

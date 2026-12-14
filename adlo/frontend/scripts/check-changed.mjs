@@ -95,11 +95,14 @@ function loadFlakyTests() {
 
 function run(label, command) {
   console.log(`\n[check:changed] ${label}`);
+  const started = Date.now();
   const result = spawnSync(command, { cwd, stdio: 'inherit', shell: true, env: cleanGitEnv });
+  const elapsed = ((Date.now() - started) / 1000).toFixed(1);
   if (result.status !== 0) {
-    console.log(`\n[check:changed] FAILED: ${label}`);
+    console.log(`\n[check:changed] FAILED: ${label} (${elapsed}s)`);
     process.exit(result.status ?? 1);
   }
+  console.log(`[check:changed] ok: ${label} (${elapsed}s)`);
 }
 
 /**
@@ -301,7 +304,7 @@ for (const file of changed.filter((f) => f.endsWith('.mjs'))) {
 run('vite config load', 'node scripts/check-vite-config.mjs');
 
 // 源码卫生：注释里出现字面反斜杠加 n 通常意味着一次失败的批量替换（静默失效，无其它门禁可查）。
-run('source hygiene', 'node ../scripts/check-source-hygiene.mjs');
+run('source hygiene', `node ../scripts/check-source-hygiene.mjs --base ${quote(base)}`);
 // CSS 架构机械禁令（keyframes 属性 / `*` / `!important`）：只扫新增行，行级 allow 标记豁免。
 run('css architecture', 'node scripts/check-css-architecture.mjs');
 // 同一顶层类在两个样式表各定义一次会被后者静默覆盖（`.adl-btn` 曾踩过）。
@@ -327,8 +330,13 @@ run(
   `node ../scripts/check-unsafe-safety.mjs --base ${quote(base)}`,
 );
 
-run('typecheck', 'npx tsc --noEmit');
-run('typecheck (dev tooling)', 'npx tsc --noEmit -p dev/tsconfig.json');
+const tsChanges = changed.filter((file) => /\.(ts|tsx)$/.test(file));
+if (tsChanges.length > 0) {
+  run('typecheck', 'npx tsc --noEmit');
+  run('typecheck (dev tooling)', 'npx tsc --noEmit -p dev/tsconfig.json');
+} else {
+  console.log('[check:changed] typecheck skipped (no TypeScript changes)');
+}
 // 与 pre-commit 同一棘轮，提前到日常门禁：store 测试新增 `as any` 不再等到
 // 最后一次提交才暴露（2026-11-15 R2 实测 22 处）。
 run('store cast ratchet', `node ../scripts/check-no-new-any.mjs --base ${quote(base)}`);
@@ -340,9 +348,13 @@ run(
 // 秒级检查（i18n / 术语表 / 文档）在静态项之后、Rust 与 vitest 之前：这些检查
 // 放在 Rust 与 vitest 之后时，一处措辞错误会让整条门禁重跑一遍（2026-11-21 retro）。
 // 注释断言已提前到本函数开头，单独失败时不重复跑静态项。
-run('i18n coverage', 'npx tsx scripts/check-i18n-coverage.ts');
-run('i18n orphan regressions', 'npx tsx scripts/check-i18n-orphans.ts --changed');
-run('no bare CJK source', 'node scripts/check-no-cjk-source.mjs');
+if (srcChanges.length > 0) {
+  run('i18n coverage', 'npx tsx scripts/check-i18n-coverage.ts');
+  run('i18n orphan regressions', 'npx tsx scripts/check-i18n-orphans.ts --changed');
+  run('no bare CJK source', 'node scripts/check-no-cjk-source.mjs');
+} else {
+  console.log('[check:changed] i18n/source scans skipped (no frontend source changes)');
+}
 run('glossary', 'npx tsx scripts/check-glossary.ts');
 
 if (docsChanged.length > 0) {

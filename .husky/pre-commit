@@ -63,7 +63,7 @@ STEP="check:comment-claims"
 BASE="$(git merge-base origin/HEAD HEAD 2>/dev/null || git rev-parse HEAD)"
 ( cd "$ROOT/adlo" && node scripts/check-comment-claims.mjs --base "$BASE" )
 STEP="check-source-hygiene"
-( cd "$ROOT/adlo" && node scripts/check-source-hygiene.mjs )
+( cd "$ROOT/adlo" && node scripts/check-source-hygiene.mjs --base HEAD )
 STEP="check:source-assertions"
 ( cd "$ROOT/adlo" && node scripts/check-source-assertions.mjs )
 
@@ -91,9 +91,13 @@ STEP="worktree session"
 # 状态库（`unable to open database file`），与脚本本身无关；Node 22+ 内置脚本运行器
 # 只读 package.json 的 scripts，不会触碰 pnpm 状态。
 STEP="check:i18n"
-( cd "$ROOT/adlo/frontend" && node --run check:i18n )
-STEP="check:i18n:orphans"
-( cd "$ROOT/adlo/frontend" && node --run check:i18n:orphans:changed )
+if [ -n "$LINTABLE" ]; then
+  ( cd "$ROOT/adlo/frontend" && node --run check:i18n )
+  STEP="check:i18n:orphans"
+  ( cd "$ROOT/adlo/frontend" && node --run check:i18n:orphans:changed )
+else
+  echo "[pre-commit] i18n: no staged frontend sources, skipped"
+fi
 STEP="check:glossary"
 ( cd "$ROOT/adlo/frontend" && node --run check:glossary )
 STEP="check:css-vars"
