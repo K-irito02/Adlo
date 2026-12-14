@@ -19,7 +19,7 @@
 | 05 | 标签宿主所有权收进一个 module | Strong | in-process | 未开始 |
 | 06 | 差异代价分档下沉到 DiffViewer | Strong | in-process | 已落地（3b41fb973） |
 | 07 | 工作区作用域状态：一个 schema、一条剪枝 | Strong | ports & adapters | 未开始 |
-| 08 | 删掉单实现 trait 与恒等映射 | Speculative | in-process | 已落地（ff7b692cf） |
+| 08 | 删掉单实现 trait 与恒等映射 | Speculative | in-process | 已落地（部分：PTY trait + SHELL_MAP，ff7b692cf；barrel 与 mock 三件按删除测试保留） |
 
 状态取值：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）。
 
