@@ -13,7 +13,7 @@
 | # | 候选 | 强度 | 依赖类型 | 状态 |
 | --- | --- | --- | --- | --- |
 | 01 | 终端会话「活着」只留一个 owner | Strong | in-process | 已落地（53fb5cf1c；`sessionId` 不再落盘 299d1c26a；WS `knownSessions` 仅为连接去重，d4a0a74d7） |
-| 02 | 写入/解析/改网格/上报收进一个 module | Strong | in-process | 已落地（写入节奏 61a5a9b8b、网格提交/上报 f980c1aa2；可见性改为渲染侧显式输入、四个延迟收进 `terminalTiming`，本轮） |
+| 02 | 写入/解析/改网格/上报收进一个 module | Strong | in-process | 已落地（写入节奏 61a5a9b8b、网格提交/上报 f980c1aa2；可见性显式输入 + `terminalTiming` 1d4a2b4ef） |
 | 03 | 面板与中心共用一个 pane controller | Worth exploring | in-process | 已落地（窗格动作 4b8f44b83；`useTerminalPaneController` f24a5a634） |
 | 04 | 四端接缝保留，手写扇出收回 descriptor | Worth exploring | ports & adapters | 已落地（域清单 325125a42；http route 5aa4138ec；Tauri command module 归属 + 双向校验 d4a0a74d7；仍以校验代替生成） |
 | 05 | 标签宿主所有权收进一个 module | Strong | in-process | 已落地（谓词 e9a5028f6/5f68b7fa3/05b9190f1；`tabHosting` + 不变量 2ff5c8043；dsh 入口与剪枝 launcher d4a0a74d7） |
