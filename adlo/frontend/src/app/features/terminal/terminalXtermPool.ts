@@ -12,40 +12,12 @@ import {
   registerPoolPerfProbe,
 } from './terminalPerfCounters';
 import { installCursorLineReflowPatch } from './xtermCursorReflow';
-
-/**
- * 每会话单帧解析预算（可见会话）：预算路径一次最多交给 xterm 256 KiB。
- *
- * 没有预算时，一帧内攒下的全部字节会塞进一次 `terminal.write`，xterm 的解析与
- * 渲染会把主线程整段占住；有预算后，超出的部分留到下一帧，输入/悬停仍能拿到时间片。
- * 例外：`applyGrid` / `rekey` 前的同步落地（`flushWriteBufferSync`）为保顺序会一次写完
- * 当前积压（受 4 MiB 内存上限约束），不走预算。
- */
-const PARSE_BUDGET_VISIBLE = 256 * 1024;
-/**
- * 不可见会话（标签已切走 / 宿主已卸载）的单帧预算。
- *
- * 主线程是所有终端共享的：后台标签的刷屏不应抢走可见标签的解析时间。
- * 8 KiB/帧（约 480 KiB/s）足以让普通 TUI 跟得上；积压超过上限时回落到全速，
- * 宁可多花 CPU 也不破坏终端状态（见 `HIDDEN_BACKLOG_FALLBACK`）。
- */
-const PARSE_BUDGET_HIDDEN = 8 * 1024;
-/** 不可见会话允许积压的上限；超过即回落到可见预算（正确性优先）。 */
-const HIDDEN_BACKLOG_FALLBACK = 2 * 1024 * 1024;
-
-/**
- * 会话是否"在用户眼前"。
- *
- * 只看 `isConnected` 不够：右面板各工具页是常驻挂载 + `hidden` 属性切换（切到文件/变更
- * 面板时终端仍在文档里）。
- *
- * 已知边界：右面板折叠（grid 轨道归零 + opacity/transform 过渡，且 `adl:ui.rightCollapsed`
- * 是持久化状态）不会命中 `[hidden]`，折叠期间仍按可见预算解析。这里不补零尺寸测量：
- * `clientWidth` / `getBoundingClientRect` 会强制布局，放在每帧路径上的代价高于它省下的解析。
- */
-function isHostVisible(hostEl: HTMLDivElement): boolean {
-  return hostEl.isConnected && hostEl.closest('[hidden]') === null;
-}
+import {
+  isTerminalHostVisible,
+  MAX_PENDING_OUTPUT_BYTES,
+  MAX_PENDING_WRITE_BYTES,
+  parseBudgetFor,
+} from './terminalOutputPacing';
 
 const TERM_LOG_PREFIX = '[adl-terminal]';
 const isTermTestEnv = import.meta.env.TEST;
@@ -130,12 +102,6 @@ export class TerminalXtermPool {
   /** 池条目尚未建立时的输出缓冲：shell 首次提示符可能早于 xterm 挂载，先暂存，
    * acquire 时一次性写入，避免丢首屏输出。单条有上限；条目在 release/dropPending 时清理。 */
   private pendingOutput = new Map<string, string>();
-  private static MAX_PENDING_OUTPUT = 256 * 1024;
-  /**
-   * 待写队列的内存上限（每会话）。超过即同步落地一次，避免窗口被最小化、
-   * rAF 被节流时队列无限增长；预算调度正常运行时远达不到该值。
-   */
-  private static MAX_PENDING_WRITE_BYTES = 4 * 1024 * 1024;
 
   constructor() {
     // 把「池里各会话的积压与可见性」交给性能计数模块（避免两侧反向 import）。
@@ -146,7 +112,7 @@ export class TerminalXtermPool {
         return {
           sessionId,
           backlogBytes,
-          hidden: entry ? !isHostVisible(entry.hostEl) : true,
+          hidden: entry ? !isTerminalHostVisible(entry.hostEl) : true,
         };
       }),
     }));
@@ -315,9 +281,8 @@ export class TerminalXtermPool {
       return;
     }
     const backlog = this.writeBufferBytes.get(sessionId) ?? 0;
-    const hidden = !isHostVisible(entry.hostEl);
-    const budget =
-      hidden && backlog < HIDDEN_BACKLOG_FALLBACK ? PARSE_BUDGET_HIDDEN : PARSE_BUDGET_VISIBLE;
+    const hidden = !isTerminalHostVisible(entry.hostEl);
+    const budget = parseBudgetFor(hidden, backlog);
     const batch = this.takeBudgeted(sessionId, budget);
     if (!batch) {
       return;
@@ -353,10 +318,7 @@ export class TerminalXtermPool {
 
   private enqueueWrite(sessionId: string, data: string): void {
     const bufferedBytes = this.writeBufferBytes.get(sessionId) ?? 0;
-    if (
-      bufferedBytes > 0 &&
-      bufferedBytes + data.length > TerminalXtermPool.MAX_PENDING_WRITE_BYTES
-    ) {
+    if (bufferedBytes > 0 && bufferedBytes + data.length > MAX_PENDING_WRITE_BYTES) {
       const flushed = this.flushWriteBufferSync(sessionId);
       if (flushed > 0) {
         termDebug('output.flush-cap', {
@@ -513,7 +475,7 @@ export class TerminalXtermPool {
       return;
     }
     const buffered = (this.pendingOutput.get(sessionId) ?? '') + data;
-    if (buffered.length > TerminalXtermPool.MAX_PENDING_OUTPUT) {
+    if (buffered.length > MAX_PENDING_OUTPUT_BYTES) {
       // 首屏补写是尽力而为：超限时整段丢弃，避免按 UTF-16 码元截断切坏转义序列/代理对，
       // 把后半段控制序列补进新终端造成错误状态。条目数由 release/dropPending 清理。
       this.pendingOutput.delete(sessionId);
