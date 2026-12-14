@@ -33,6 +33,8 @@ const HTTP_BRIDGE = "adlo/frontend/src/httpBridge.ts";
 const DESCRIPTOR_REL = "adlo/frontend/src/shared/ipc/bridge-domains.json";
 const DESCRIPTOR_ABS = path.join(ROOT, DESCRIPTOR_REL);
 const FRONTEND_SRC = path.join(ROOT, "adlo/frontend/src");
+const ROUTER_REL = "adlo/crates/server/src/router.rs";
+const ROUTER_ABS = path.join(ROOT, ROUTER_REL);
 const EXPECTED_ENDS = ["http", "tauri", "mock", "preview"];
 
 /**
@@ -82,6 +84,7 @@ export function validateBridgeDomains(descriptor) {
   }
   const domains = descriptor.domains ?? {};
   const declared = new Set(Object.keys(domains));
+  const declaredPrefixes = [];
   for (const [stem, entry] of Object.entries(domains)) {
     const sharedRel = `shared/ipc/${entry.shared ?? ""}`;
     if (!entry.shared || !relExists(sharedRel)) {
@@ -95,6 +98,15 @@ export function validateBridgeDomains(descriptor) {
     }
     if (entry.http !== true) {
       violations.push(`${stem}: http end must stay declared (httpBridge is the shared base impl)`);
+    }
+    const prefixes = entry.httpPrefixes ?? [];
+    if (
+      !Array.isArray(prefixes) ||
+      prefixes.some((p) => typeof p !== "string" || !p.startsWith("/"))
+    ) {
+      violations.push(`${stem}: httpPrefixes must be an array of strings starting with /`);
+    } else {
+      declaredPrefixes.push(...prefixes.map((prefix) => ({ stem, prefix })));
     }
     for (const end of ["tauri", "mock", "preview"]) {
       const files = entry[end];
@@ -112,6 +124,30 @@ export function validateBridgeDomains(descriptor) {
       violations.push(
         `${stem}: shared/ipc/${stem}.ts exports ${stem}Bridge but has no descriptor entry`,
       );
+    }
+  }
+
+  // route 反向校验：router.rs 的每个顶层前缀都需要有域名声明，声明的前缀也需要真实存在。
+  let routerText = "";
+  try {
+    routerText = fs.readFileSync(ROUTER_ABS, "utf8");
+  } catch {
+    violations.push(`${ROUTER_REL}: cannot be read for route validation`);
+  }
+  if (routerText) {
+    const routes = [...routerText.matchAll(/\.route\("([^"]+)"/g)].map((match) => match[1]);
+    const routePrefixes = new Set(routes.map((route) => `/` + route.split("/")[1]));
+    for (const { stem, prefix } of declaredPrefixes) {
+      const top = `/${prefix.split("/")[1]}`;
+      if (!routePrefixes.has(top)) {
+        violations.push(`${stem}: httpPrefix ${prefix} has no matching route in ${ROUTER_REL}`);
+      }
+    }
+    const declaredTops = new Set(declaredPrefixes.map(({ prefix }) => `/${prefix.split("/")[1]}`));
+    for (const top of routePrefixes) {
+      if (!declaredTops.has(top)) {
+        violations.push(`${ROUTER_REL}: route prefix ${top} is not owned by any descriptor domain`);
+      }
     }
   }
   return violations;

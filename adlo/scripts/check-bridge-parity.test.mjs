@@ -118,4 +118,18 @@ describe("bridge domain descriptor", () => {
     const problems = validateBridgeDomains(descriptor);
     assert.ok(problems.some((p) => p.includes("snapshot") && p.includes("missing tauri end list")));
   });
+
+  it("flags a router prefix that no domain owns", () => {
+    const descriptor = loadBridgeDomains();
+    descriptor.domains.workspace.httpPrefixes = [];
+    const problems = validateBridgeDomains(descriptor);
+    assert.ok(problems.some((p) => p.includes("/workspace") && p.includes("not owned")));
+  });
+
+  it("flags a declared http prefix with no route in router.rs", () => {
+    const descriptor = loadBridgeDomains();
+    descriptor.domains.app.httpPrefixes.push("/nope");
+    const problems = validateBridgeDomains(descriptor);
+    assert.ok(problems.some((p) => p.includes("/nope") && p.includes("no matching route")));
+  });
 });

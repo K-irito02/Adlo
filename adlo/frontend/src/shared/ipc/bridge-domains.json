@@ -11,6 +11,7 @@
     "app": {
       "shared": "app.ts",
       "http": true,
+      "httpPrefixes": ["/health", "/app"],
       "tauri": ["tauri-bridge/tauri-app.ts"],
       "mock": ["mock/mock-app.ts"],
       "preview": ["preview-bridge/index.ts"]
@@ -25,6 +26,7 @@
     "clipboard": {
       "shared": "clipboard.ts",
       "http": true,
+      "httpPrefixes": ["/clipboard"],
       "tauri": [],
       "mock": ["mock/mock-clipboard.ts"],
       "preview": ["preview-bridge/index.ts"]
@@ -32,6 +34,7 @@
     "dsh": {
       "shared": "dsh.ts",
       "http": true,
+      "httpPrefixes": ["/dsh"],
       "tauri": ["tauri-bridge/tauri-dsh.ts"],
       "mock": ["mock/mock-dsh.ts"],
       "preview": []
@@ -39,6 +42,7 @@
     "durable": {
       "shared": "durable.ts",
       "http": true,
+      "httpPrefixes": ["/durable"],
       "tauri": [],
       "mock": ["mock/mock-durable.ts"],
       "preview": []
@@ -46,6 +50,7 @@
     "env": {
       "shared": "env.ts",
       "http": true,
+      "httpPrefixes": ["/env"],
       "tauri": ["tauri-bridge/tauri-env.ts"],
       "mock": ["mock/mock-env.ts"],
       "preview": []
@@ -60,6 +65,7 @@
     "github": {
       "shared": "github.ts",
       "http": true,
+      "httpPrefixes": ["/ci"],
       "tauri": [],
       "mock": ["mock/mock-ci.ts"],
       "preview": ["preview-bridge/preview-git.ts"]
@@ -74,6 +80,7 @@
     "opencode": {
       "shared": "opencode.ts",
       "http": true,
+      "httpPrefixes": ["/opencode"],
       "tauri": ["tauri-bridge/tauri-opencode.ts"],
       "mock": ["mock/mock-opencode.ts"],
       "preview": []
@@ -81,6 +88,7 @@
     "patch": {
       "shared": "patch.ts",
       "http": true,
+      "httpPrefixes": ["/patch"],
       "tauri": [],
       "mock": ["mock/mock-patch.ts"],
       "preview": ["preview-bridge/preview-patch.ts"]
@@ -88,6 +96,7 @@
     "plugin": {
       "shared": "plugin.ts",
       "http": true,
+      "httpPrefixes": ["/plugin", "/plugin-asset"],
       "tauri": ["tauri-bridge/index.ts"],
       "mock": ["mock/mock-plugin.ts"],
       "preview": ["preview-bridge/index.ts"]
@@ -95,6 +104,7 @@
     "pty": {
       "shared": "pty.ts",
       "http": true,
+      "httpPrefixes": ["/pty"],
       "tauri": ["tauri-bridge/index.ts"],
       "mock": ["mock/mock-terminal.ts", "mock/mock-shared-pty.ts"],
       "preview": ["preview-bridge/preview-pty-bridge.ts"]
@@ -102,6 +112,7 @@
     "reference": {
       "shared": "reference.ts",
       "http": true,
+      "httpPrefixes": ["/reference"],
       "tauri": [],
       "mock": ["mock/mock-reference.ts"],
       "preview": []
@@ -116,6 +127,7 @@
     "retrieval": {
       "shared": "retrieval.ts",
       "http": true,
+      "httpPrefixes": ["/retrieval"],
       "tauri": [],
       "mock": ["mock/mock-retrieval.ts"],
       "preview": []
@@ -123,6 +135,7 @@
     "snapshot": {
       "shared": "snapshot.ts",
       "http": true,
+      "httpPrefixes": ["/snapshot"],
       "tauri": [],
       "mock": ["mock/mock-snapshot.ts"],
       "preview": []
@@ -130,6 +143,7 @@
     "storage": {
       "shared": "storage.ts",
       "http": true,
+      "httpPrefixes": ["/storage"],
       "tauri": ["tauri-bridge/index.ts"],
       "mock": ["mock/mock-storage.ts"],
       "preview": ["preview-bridge/preview-storage.ts"]
@@ -137,6 +151,7 @@
     "system_monitor": {
       "shared": "system_monitor.ts",
       "http": true,
+      "httpPrefixes": ["/sysmon"],
       "tauri": [],
       "mock": ["mock/mock-system-monitor.ts"],
       "preview": []
@@ -144,6 +159,7 @@
     "translate": {
       "shared": "translate.ts",
       "http": true,
+      "httpPrefixes": ["/translate"],
       "tauri": [],
       "mock": ["mock/mock-translate.ts"],
       "preview": ["preview-bridge/index.ts"]
@@ -165,6 +181,7 @@
     "workspace": {
       "shared": "workspace.ts",
       "http": true,
+      "httpPrefixes": ["/workspace", "/sidebar", "/ws"],
       "tauri": ["tauri-bridge/tauri-workspace.ts"],
       "mock": ["mock/mock-workspace.ts", "mock/mock-shared-workspace.ts"],
       "preview": ["preview-bridge/preview-workspace.ts"]
