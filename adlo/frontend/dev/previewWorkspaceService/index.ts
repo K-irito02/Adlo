@@ -1282,8 +1282,7 @@ const routes: Route[] = [
   {
     method: 'GET',
     pathname: makePath('/workspace/git-vis-branch-label-state'),
-    handler: async () =>
-      ok((await readGitVisBranchLabelState(process.cwd())) ?? { workspaces: {} }),
+    handler: async () => ok(await readGitVisBranchLabelState(process.cwd())),
   },
   {
     method: 'POST',

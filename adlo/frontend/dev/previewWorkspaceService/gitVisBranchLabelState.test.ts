@@ -14,16 +14,16 @@ describe('preview git vis branch label state', () => {
     await expect(readGitVisBranchLabelState(dir)).resolves.toEqual(state);
   });
 
-  it('returns null for missing or corrupt files', async () => {
+  it('missing or corrupt files resolve to the empty workspace state', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'adl-git-vis-state-bad-'));
-    await expect(readGitVisBranchLabelState(dir)).resolves.toBeNull();
+    await expect(readGitVisBranchLabelState(dir)).resolves.toEqual({ workspaces: {} });
     await fs.mkdir(path.join(dir, '.adl-cache'), { recursive: true });
     await fs.writeFile(
       path.join(dir, '.adl-cache', 'git-vis-branch-label-state.json'),
       '{bad',
       'utf8',
     );
-    await expect(readGitVisBranchLabelState(dir)).resolves.toBeNull();
+    await expect(readGitVisBranchLabelState(dir)).resolves.toEqual({ workspaces: {} });
   });
 
   it('形状合法但单桶畸形时按共享 schema 丢弃该桶', async () => {

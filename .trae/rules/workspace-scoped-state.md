@@ -6,7 +6,7 @@ alwaysApply: false
 
 # 按工作区持久化的状态（Workspace-Scoped State）
 
-适用于任何以 `workspaceId` 为键、写入 SQLite `app_state`、数据根文件或前端持久层的 UI 状态。首个实现与参考：`crates/server/src/git_vis_branch_label_state.rs`、`workspace_sidebar::remove_from_sidebar`。
+适用于任何以 `workspaceId` 为键、写入 SQLite `app_state`、数据根文件或前端持久层的 UI 状态。首个实现与参考：`crates/server/src/workspace_scoped_state.rs`（信封 / JSON / 剪枝的唯一实现）及其首个消费者 `crates/server/src/git_vis_branch_label_state.rs`；前端同形状 store 见 `adlo/frontend/src/shared/workspaceScopedStore.ts`。
 
 ## 强制要求
 

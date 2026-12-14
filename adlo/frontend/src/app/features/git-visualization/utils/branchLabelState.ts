@@ -36,18 +36,22 @@ function sanitizeLabelOrder(value: unknown): string[] | undefined {
 }
 
 /** Drops malformed workspace buckets instead of letting them reach render code. */
+export function sanitizeBranchLabelBucket(
+  value: unknown,
+): GitVisBranchLabelWorkspaceState | undefined {
+  if (!isPlainObject(value)) {
+    return undefined;
+  }
+  const colorSlots = sanitizeColorSlots(value.colorSlots);
+  const labelOrder = sanitizeLabelOrder(value.labelOrder);
+  if (!colorSlots || !labelOrder) {
+    return undefined;
+  }
+  return { colorSlots, labelOrder };
+}
+
 export function sanitizeBranchLabelState(raw: unknown): GitVisBranchLabelState {
-  return sanitizeWorkspaceBuckets(raw, (value) => {
-    if (!isPlainObject(value)) {
-      return undefined;
-    }
-    const colorSlots = sanitizeColorSlots(value.colorSlots);
-    const labelOrder = sanitizeLabelOrder(value.labelOrder);
-    if (!colorSlots || !labelOrder) {
-      return undefined;
-    }
-    return { colorSlots, labelOrder };
-  });
+  return sanitizeWorkspaceBuckets(raw, sanitizeBranchLabelBucket);
 }
 
 export function workspaceLabelState(
