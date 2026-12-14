@@ -37,6 +37,7 @@
 |------|------|
 | [reviews/README.md](./reviews/README.md) | 加深深度审查的轮次索引；候选按能力域回链到具体轮次 |
 | [reviews/REPORT-REQUIREMENTS.md](./reviews/REPORT-REQUIREMENTS.md) | 审查报告规范：暗主题、通俗说明、after 验证清单、存放与索引、自检 |
+| [reviews/REVIEW-LOOP-REQUIREMENTS.md](./reviews/REVIEW-LOOP-REQUIREMENTS.md) | 双轴审查循环规范：固定点与候选映射、两轴并行提示词、修复锁、复审退出条件 |
 
 ## 相关文档
 

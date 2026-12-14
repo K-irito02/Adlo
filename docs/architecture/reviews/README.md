@@ -30,6 +30,7 @@
 ## 使用说明
 
 - **生成新报告前先读 [REPORT-REQUIREMENTS.md](./REPORT-REQUIREMENTS.md)**：暗主题、每候选的「用大白话说」与「after 之后，请这样验」是硬性要求；上游技能文件不改，补充要求记在该文件。
+- **审查与修复按 [REVIEW-LOOP-REQUIREMENTS.md](./REVIEW-LOOP-REQUIREMENTS.md)**：双轴并行、候选→提交映射、只修可执行缺陷、修复必须带会变红的锁，循环到两轴都无问题才收口。
 - 报告是自包含的暗主题 HTML，Tailwind 与 Mermaid 走 CDN：直接双击打开即可，但 before/after 图需要联网渲染。
 - 报告里的 `file:line` 以当轮记录的提交为准；代码移动后按模块名检索，不要追行号。
 - 选定候选后进入 grilling：约束、依赖、seam 位置、哪些测试能活下来；结论按需落到 ADR 与 `GLOSSARY.md`。
@@ -37,6 +38,7 @@
 ## 相关文档
 
 - 报告规范：[REPORT-REQUIREMENTS.md](./REPORT-REQUIREMENTS.md)（暗主题 / 通俗说明 / after 验证清单 / 存放与索引）
+- 审查循环：[REVIEW-LOOP-REQUIREMENTS.md](./REVIEW-LOOP-REQUIREMENTS.md)（两轴并行 / 修复锁 / 复审退出条件）
 - 设计词汇：[codebase-design](../../../.agents/skills/codebase-design/SKILL.md) / [codebase 设计词汇（技能）](../../../.agents/skills/improve-codebase-architecture/SKILL.md)
 - 术语表：[GLOSSARY.md](../../../GLOSSARY.md)
 - 决策记录：[docs/adr/](../../adr/README.md)
