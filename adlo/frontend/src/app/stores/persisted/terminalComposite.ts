@@ -32,22 +32,9 @@ export const terminalCompositeHydrators: CompositeHydrator[] = [
       const parsed =
         rawTabs === undefined ? [] : readObjectArray<TerminalTabState>(isTerminalTabState)(rawTabs);
 
-      // 重启恢复：PTY 会话随进程退出全部失效，落盘的 sessionId 必须剥离；
-      // 全部窗格回到 idle、无会话，由视图侧生命周期为每个窗格新建 shell
-      //（spec §10）。注意这是无条件覆盖：上次已 terminated 的窗格也会复活重建，
-      // 语义即"重启后全部窗格都有可用 shell"，是刻意选择（对应用户"重启后每格
-      // 都应有命令提示符"的期望），不是误伤——窄化为仅 running 才改写反而会
-      // 留下空白格。
-      const tabs = parsed?.map((tab) => ({
-        ...tab,
-        panes: tab.panes.map((pane) => {
-          const { sessionId: _dead, ...rest } = pane;
-          return {
-            ...rest,
-            status: 'idle' as const,
-          };
-        }),
-      }));
+      // 落盘投影（`persisted/terminalTabs.ts`）已剥离 sessionId 并把状态降为 idle，
+      // 水合侧只做形状校验；重启后的可用 shell 由视图侧生命周期新建（spec §10）。
+      const tabs = parsed;
 
       const patch: Partial<StoreState> = {};
       // 标签损坏（非数组 / 含畸形元素）⇒ 不产出 terminalTabs/ById，store 初始即为 []/{}

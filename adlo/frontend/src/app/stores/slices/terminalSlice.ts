@@ -8,6 +8,7 @@ import type { TerminalPane, TerminalTabState } from './terminalSliceTypes';
 import { persistField } from '../persisted/apply';
 import { applyTabPrune } from '../persisted/pruneWiring';
 import { persist } from '../persisted/persist';
+import { persistTerminalTabs } from '../persisted/terminalTabs';
 import { isPanelTab } from './tabLocation';
 import {
   buildTabsById,
@@ -46,7 +47,7 @@ function sortTabs(tabs: TerminalTabState[]): TerminalTabState[] {
 
 /** 标签数组的唯一写盘出口：落盘 + 重建 `terminalTabsById`。 */
 function commitTabs(nextTabs: TerminalTabState[]): Partial<StoreState> {
-  persist('adl:terminal.tabs', nextTabs);
+  persistTerminalTabs(nextTabs);
   return { terminalTabs: nextTabs, terminalTabsById: buildTabsById(nextTabs) };
 }
 
@@ -189,7 +190,7 @@ export const createTerminalSlice = (
           sortOrder: maxSortOrder + 1,
         };
         const nextTabs = sortTabs([...state.terminalTabs, tab]);
-        persist('adl:terminal.tabs', nextTabs);
+        persistTerminalTabs(nextTabs);
         persist('adl:terminal.activeTabId', tab.id);
         return {
           terminalTabs: nextTabs,
@@ -211,7 +212,7 @@ export const createTerminalSlice = (
           state.terminalActiveTabId === tabId
             ? (nextTabs[nextTabs.length - 1]?.id ?? '')
             : state.terminalActiveTabId;
-        persist('adl:terminal.tabs', nextTabs);
+        persistTerminalTabs(nextTabs);
         persist('adl:terminal.activeTabId', nextActive);
         return {
           terminalTabs: nextTabs,
@@ -231,7 +232,7 @@ export const createTerminalSlice = (
             tab.id === state.terminalActiveTabId ? { ...tab, ...patch } : tab,
           ),
         );
-        persist('adl:terminal.tabs', nextTabs);
+        persistTerminalTabs(nextTabs);
         return { terminalTabs: nextTabs, terminalTabsById: buildTabsById(nextTabs) };
       }),
 
@@ -240,7 +241,7 @@ export const createTerminalSlice = (
         const nextTabs = sortTabs(
           state.terminalTabs.map((tab) => (tab.id === tabId ? { ...tab, ...patch } : tab)),
         );
-        persist('adl:terminal.tabs', nextTabs);
+        persistTerminalTabs(nextTabs);
         return { terminalTabs: nextTabs, terminalTabsById: buildTabsById(nextTabs) };
       }),
 
@@ -357,7 +358,7 @@ export const createTerminalSlice = (
         const nextTabs = sortTabs(
           state.terminalTabs.map((tab) => (tab.id === tabId ? { ...tab, location } : tab)),
         );
-        persist('adl:terminal.tabs', nextTabs);
+        persistTerminalTabs(nextTabs);
         return { terminalTabs: nextTabs, terminalTabsById: buildTabsById(nextTabs) };
       }),
 
@@ -375,7 +376,7 @@ export const createTerminalSlice = (
             return tab;
           }),
         );
-        persist('adl:terminal.tabs', nextTabs);
+        persistTerminalTabs(nextTabs);
         return { terminalTabs: nextTabs, terminalTabsById: buildTabsById(nextTabs) };
       }),
 
@@ -393,7 +394,7 @@ export const createTerminalSlice = (
           sortOrder: index,
         }));
 
-        persist('adl:terminal.tabs', reorderedWithSort);
+        persistTerminalTabs(reorderedWithSort);
         return {
           terminalTabs: reorderedWithSort,
           terminalTabsById: buildTabsById(reorderedWithSort),
@@ -419,7 +420,7 @@ export const createTerminalSlice = (
           panelKept.find((tab) => tab.id === state.terminalActiveTabId) !== undefined
             ? state.terminalActiveTabId
             : (panelKept[panelKept.length - 1]?.id ?? '');
-        persist('adl:terminal.tabs', nextTabs);
+        persistTerminalTabs(nextTabs);
         persist('adl:terminal.activeTabId', nextActive);
         return {
           terminalTabs: nextTabs,
