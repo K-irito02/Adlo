@@ -15,7 +15,7 @@
 | 01 | 终端会话「活着」只留一个 owner | Strong | in-process | 已落地（53fb5cf1c） |
 | 02 | 写入/解析/改网格/上报收进一个 module | Strong | in-process | 已落地（部分：可见性与解析预算独立，9bb7957e2；写入合批/网格提交/定时器保留在原位） |
 | 03 | 面板与中心共用一个 pane controller | Worth exploring | in-process | 已落地（部分：窗格动作与全局 effect，4b8f44b83；hook 层仍按面板/中心拆分） |
-| 04 | 四端接缝保留，手写扇出收回 descriptor | Worth exploring | ports & adapters | 未开始 |
+| 04 | 四端接缝保留，手写扇出收回 descriptor | Worth exploring | ports & adapters | 已落地（部分：createForTab 收成 request 对象、不支持语义单一实现、parity 映射修正，9cb54c04c；descriptor 生成全量四端未做） |
 | 05 | 标签宿主所有权收进一个 module | Strong | in-process | 已落地（部分：宿主判定单一 module，e9a5028f6；66 处内联判定与中心不变量仍待收） |
 | 06 | 差异代价分档下沉到 DiffViewer | Strong | in-process | 已落地（3b41fb973） |
 | 07 | 工作区作用域状态：一个 schema、一条剪枝 | Strong | ports & adapters | 已落地（部分：前端信封与单桶校验统一，ad5a8d57b；Rust schema/剪枝与 adapter 化未动） |
@@ -31,6 +31,6 @@
 
 ## 下一步
 
-1. 已落地 01、06；部分落地 02、03、05、07、08；剩 04（四端 descriptor）按 [plan.md](./plan.md) 继续。
+1. 8 个候选都已动过：01、06 完整落地；02、03、04、05、07、08 为部分落地（各自缺口写在上表）。剩余深化按 [plan.md](./plan.md) 的「各候选落地要点」继续：04 的 descriptor 生成、07 的 adapter 化、02 的写入合批/网格提交、03 的 hook 收敛、05 的 66 处内联判定、08 的 barrel/mock 清理。
 2. 每项完成跑该层验收并单独提交，完成后把上表状态改成「已落地（提交）」。
 3. 结论按需落 ADR / `GLOSSARY.md`。
