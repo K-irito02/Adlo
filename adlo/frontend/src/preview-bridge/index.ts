@@ -1,4 +1,4 @@
-import type { AudioStatePayload, BrowserBridge, PageMeta } from '../shared/ipc/browser';
+import type { AudioStatePayload, BrowserBridge } from '../shared/ipc/browser';
 import type { AppBridge } from '../shared/ipc/app';
 import type { WorkspaceBridge } from '../shared/ipc/workspace';
 import type { PatchBridge } from '../shared/ipc/patch';
@@ -196,56 +196,20 @@ export async function setupPreviewBridge(): Promise<void> {
     // 否则回退 mock 固定可用快照。注：与 dsh（mock-only）有意不同 —— env 有真实 GET 路由故走 http 优先，勿“对齐”回 mock-only。
     env: preferHttpWhenReachable<EnvBridge>(adlServerBaseUrl, http.env, mockDigitalLifeBridge.env),
     patch: preferHttpWhenReachable<PatchBridge>(adlServerBaseUrl, http.patch, patchBridge),
+    // 浏览器桥在预览端只有三处真实行为（iframe 音频监听），其余方法沿用 mock 的
+    // no-op：避免 30 来个空实现在 mock/preview 两处各抄一份后悄然漂移。
     browser: {
-      createForTab: () => Promise.resolve(null),
-      activateTab: (_tabId: string) => Promise.resolve(),
-      destroyTab: (_tabId: string) => {
-        audioMonitor.stopMonitoring(_tabId);
+      ...mockDigitalLifeBridge.browser,
+      destroyTab: (tabId: string) => {
+        audioMonitor.stopMonitoring(tabId);
         return Promise.resolve();
       },
-      navigateTab: (_tabId: string, _url: string) => Promise.resolve(),
-      setTabBounds: (
-        _tabId: string,
-        _bounds: { x: number; y: number; width: number; height: number },
-      ) => Promise.resolve(),
-      dividerStripShow: (
-        _bounds: { x: number; y: number; width: number; height: number },
-        _theme: { line: string; glow: string },
-        _ariaLabel: string,
-        _lang: string,
-      ) => Promise.resolve(),
-      dividerStripSetBounds: (_bounds: { x: number; y: number; width: number; height: number }) =>
-        Promise.resolve(),
-      dividerStripHide: () => Promise.resolve(),
-      memoryPressure: () => Promise.resolve(false),
-      goBackTab: (_tabId: string) => Promise.resolve(false),
-      goForwardTab: (_tabId: string) => Promise.resolve(false),
-      canGoBackTab: (_tabId: string) => Promise.resolve(false),
-      canGoForwardTab: (_tabId: string) => Promise.resolve(false),
-      reloadTab: (_tabId: string) => Promise.resolve(),
-      onUrlChanged: (_listener: (tabId: string, url: string) => void) => () => {},
-      onMetaChanged: (_listener: (tabId: string, meta: PageMeta) => void) => () => {},
-      onPageReady: (_listener: (tabId: string) => void) => () => {},
-      onOpenNewTab: (_listener: (request: { tabId: string; url: string }) => void) => () => {},
-      onAgentLink:
-        (_listener: (payload: { kind: 'url' | 'file'; url: string }) => void) => () => {},
-      setAgentIntercept: (_origins: string[], _enabled: boolean) => Promise.resolve(),
       muteTab: (tabId: string, muted: boolean) => {
         audioMonitor.setMuted(tabId, muted);
         return Promise.resolve();
       },
-      onMediaStateChanged: () => () => {},
-      mediaControlTab: () => Promise.resolve(),
       onAudioStateChanged: (listener: (payload: AudioStatePayload) => void) =>
         audioMonitor.onStateChange(listener),
-      setBrowserColorScheme: (_resolvedTheme: 'light' | 'dark') => Promise.resolve(),
-      setZoom: (_tabId: string, _zoomFactor: number) => Promise.resolve(),
-      hardReloadTab: (_tabId: string) => Promise.resolve(),
-      openDevtools: (_tabId: string) => Promise.resolve(),
-      clearSiteCookies: (_tabId: string) => Promise.resolve(),
-      clearCookies: (_tabId: string) => Promise.resolve(),
-      clearCache: (_tabId: string) => Promise.resolve(),
-      clearSiteCache: (_tabId: string) => Promise.resolve(),
     } satisfies BrowserBridge,
     github: preferHttpWhenReachable<GitHubBridge>(
       adlServerBaseUrl,
