@@ -1,11 +1,8 @@
 import type { GitVisBranchLabelState, GitVisBranchLabelWorkspaceState } from '@shared/ipc';
+import { isPlainObject, sanitizeWorkspaceBuckets } from '../../../../shared/workspaceScopedState';
 import { BRANCH_COLOR_SLOT_COUNT } from './branchLabelColors';
 
 export const EMPTY_BRANCH_LABEL_STATE: GitVisBranchLabelState = { workspaces: {} };
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function sanitizeColorSlots(value: unknown): Record<string, number> | undefined {
   if (!isPlainObject(value)) {
@@ -40,22 +37,17 @@ function sanitizeLabelOrder(value: unknown): string[] | undefined {
 
 /** Drops malformed workspace buckets instead of letting them reach render code. */
 export function sanitizeBranchLabelState(raw: unknown): GitVisBranchLabelState {
-  if (!isPlainObject(raw) || !isPlainObject(raw.workspaces)) {
-    return EMPTY_BRANCH_LABEL_STATE;
-  }
-  const workspaces: Record<string, GitVisBranchLabelWorkspaceState> = {};
-  for (const [workspaceId, value] of Object.entries(raw.workspaces)) {
+  return sanitizeWorkspaceBuckets(raw, (value) => {
     if (!isPlainObject(value)) {
-      continue;
+      return undefined;
     }
     const colorSlots = sanitizeColorSlots(value.colorSlots);
     const labelOrder = sanitizeLabelOrder(value.labelOrder);
     if (!colorSlots || !labelOrder) {
-      continue;
+      return undefined;
     }
-    workspaces[workspaceId] = { colorSlots, labelOrder };
-  }
-  return { workspaces };
+    return { colorSlots, labelOrder };
+  });
 }
 
 export function workspaceLabelState(

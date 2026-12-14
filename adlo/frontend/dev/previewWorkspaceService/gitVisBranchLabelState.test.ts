@@ -25,4 +25,22 @@ describe('preview git vis branch label state', () => {
     );
     await expect(readGitVisBranchLabelState(dir)).resolves.toBeNull();
   });
+
+  it('形状合法但单桶畸形时按共享 schema 丢弃该桶', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'adl-git-vis-state-bucket-'));
+    await fs.mkdir(path.join(dir, '.adl-cache'), { recursive: true });
+    await fs.writeFile(
+      path.join(dir, '.adl-cache', 'git-vis-branch-label-state.json'),
+      JSON.stringify({
+        workspaces: {
+          'ws-1': { colorSlots: { main: 5 }, labelOrder: ['main'] },
+          'ws-2': { colorSlots: {}, labelOrder: 'main' },
+        },
+      }),
+      'utf8',
+    );
+    await expect(readGitVisBranchLabelState(dir)).resolves.toEqual({
+      workspaces: { 'ws-1': { colorSlots: { main: 5 }, labelOrder: ['main'] } },
+    });
+  });
 });

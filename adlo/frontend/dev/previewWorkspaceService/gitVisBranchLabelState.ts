@@ -1,16 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GitVisBranchLabelState } from '../../src/kernel/index';
+import { sanitizeBranchLabelState } from '../../src/app/features/git-visualization/utils/branchLabelState';
+import { isPlainObject } from '../../src/shared/workspaceScopedState';
 
 const STATE_FILE = path.join('.adl-cache', 'git-vis-branch-label-state.json');
-
-function isState(value: unknown): value is GitVisBranchLabelState {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const workspaces = (value as { workspaces?: unknown }).workspaces;
-  return typeof workspaces === 'object' && workspaces !== null && !Array.isArray(workspaces);
-}
 
 export async function readGitVisBranchLabelState(
   baseDir: string,
@@ -18,7 +12,11 @@ export async function readGitVisBranchLabelState(
   try {
     const raw = await fs.readFile(path.join(baseDir, STATE_FILE), 'utf8');
     const parsed: unknown = JSON.parse(raw);
-    return isState(parsed) ? parsed : null;
+    // 损坏的顶层形状按「没有状态」处理；形状合法但单桶畸形时按共享 schema 丢弃该桶。
+    if (!isPlainObject(parsed) || !isPlainObject(parsed.workspaces)) {
+      return null;
+    }
+    return sanitizeBranchLabelState(parsed);
   } catch {
     return null;
   }
