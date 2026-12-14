@@ -8,7 +8,7 @@
 
 ## 决定
 
-1. **shell 与 TUI 使用同一冻结策略**：拖拽期间不改 xterm 网格、不通知 PTY；尺寸安静 `TERMINAL_RESIZE_SETTLE_MS`（120ms）后提交一次。中间尺寸由 `terminalXtermPool.applyGrid` 合并，只提交最后一帧。
+1. **shell 与 TUI 使用同一冻结策略**：拖拽期间不改 xterm 网格、不通知 PTY；尺寸安静 `TERMINAL_RESIZE_SETTLE_MS`（120ms）后提交一次。中间尺寸由 `TerminalGridCommitter` 合并，只提交最后一帧。
 2. **网格提交后立即上报 PTY**：`commitGrid` 在 `resize` + `refresh` 之后同步回调 `onGridApplied`，不再做 250ms 上报去抖。拖拽期网格已冻结，上报去抖只会制造「emulator 已变宽、shell 仍旧宽度」的窗口。
 3. **xterm 光标行由模拟器重排**：实时实例打开 `reflowCursorLine`；`features/terminal/xtermCursorReflow.ts` 包装 `Buffer.resize`，在 resize 前记录光标在逻辑行内的单元格偏移，resize 后按新列宽放回同一偏移。安装前校验 `resize/x/y/ybase/_cols/lines.get`，缺失时静默跳过；RIS/rekey 重建 Buffer 后重新安装。
 4. **不采用应用层 capture/reprint**（与 PowerShell/PSReadLine 的重绘竞争），也不 `pnpm patch` 改 xterm 的压缩 bundle（难审阅、升级即失效）。

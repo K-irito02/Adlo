@@ -78,9 +78,12 @@ describe('XtermTerminal resize guard', () => {
   };
   const poolInternals = terminalXtermPool as unknown as {
     pool: Map<string, unknown>;
-    pendingGrid: Map<string, unknown>;
-    gridScheduled: Set<string>;
   };
+  const gridInternals = () =>
+    terminalXtermPool.grid as unknown as {
+      pendingGrid: Map<string, unknown>;
+      gridScheduled: Set<string>;
+    };
 
   beforeEach(() => {
     CapturingResizeObserver.instances = [];
@@ -96,8 +99,8 @@ describe('XtermTerminal resize guard', () => {
     terminal.refresh.mockClear();
     entry.onGridApplied = undefined;
     poolInternals.pool.set('pty-test', entry);
-    poolInternals.pendingGrid.clear();
-    poolInternals.gridScheduled.clear();
+    gridInternals().pendingGrid.clear();
+    gridInternals().gridScheduled.clear();
     (terminalXtermPool.pacer as unknown as { buffers: Map<string, string[]> }).buffers.clear();
     vi.stubGlobal('ResizeObserver', CapturingResizeObserver);
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
@@ -117,8 +120,8 @@ describe('XtermTerminal resize guard', () => {
   afterEach(() => {
     cleanup();
     poolInternals.pool.delete('pty-test');
-    poolInternals.pendingGrid.clear();
-    poolInternals.gridScheduled.clear();
+    gridInternals().pendingGrid.clear();
+    gridInternals().gridScheduled.clear();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();

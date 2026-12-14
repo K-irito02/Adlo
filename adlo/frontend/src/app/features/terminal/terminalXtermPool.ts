@@ -14,6 +14,7 @@ import {
 import { installCursorLineReflowPatch } from './xtermCursorReflow';
 import { isTerminalHostVisible } from './terminalOutputPacing';
 import { TerminalWritePacer } from './terminalWritePacer';
+import { TerminalGridCommitter } from './terminalGridCommitter';
 
 const TERM_LOG_PREFIX = '[adl-terminal]';
 const isTermTestEnv = import.meta.env.TEST;
@@ -31,14 +32,6 @@ export function readTerminalFontSize(): number {
 }
 
 /** 读取缓冲区类型（实例可能已被释放：异常时按 unknown 处理，仅用于日志）。 */
-function bufferTypeOf(terminal: Terminal): string {
-  try {
-    return terminal.buffer.active.type;
-  } catch {
-    return 'unknown';
-  }
-}
-
 /** 实时终端回滚缓冲行数。 */
 const TERMINAL_SCROLLBACK_LINES = 5000;
 
@@ -115,10 +108,21 @@ export class TerminalXtermPool {
     },
     isTermTestEnv,
   );
-  /** 待提交的网格尺寸（同一会话只保留最后一帧目标）。 */
-  private pendingGrid = new Map<string, { cols: number; rows: number }>();
-  /** 已排队「解析队列排空后提交网格」的会话。 */
-  private gridScheduled = new Set<string>();
+  /** 待提交的网格尺寸与排队状态由 `TerminalGridCommitter` 拥有。 */
+  readonly grid = new TerminalGridCommitter({
+    getEntry: (sessionId) => this.get(sessionId),
+    flushWrites: (sessionId) => this.pacer.flushSync(sessionId),
+    onError: (sessionId, phase, error) => {
+      termDebug(phase === 'schedule' ? 'grid.schedule-error' : 'grid.resize-error', {
+        sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    },
+    onApplied: (sessionId, cols, rows, webgl, tui) => {
+      termDebug('grid.applied', { sessionId, cols, rows, tui, webgl });
+    },
+    scheduleFrame: (callback) => requestAnimationFrame(callback),
+  });
   /**
    * 会话出生尺寸（PTY 创建时刻的实测列/行）：acquire 建实例时同步套用，
    * 保证池几何与 PTY 几何从出生就一致。shell 按 PTY 尺寸排版输出，
@@ -225,100 +229,13 @@ export class TerminalXtermPool {
   }
 
   /**
-   * 网格尺寸变更的提交入口：除 `acquire` 的出生尺寸外，改列/行走这里（resize 排在
-   * xterm 解析队列之后）。
+   * 网格尺寸变更的提交入口（实现见 `TerminalGridCommitter`）。
    *
-   * xterm 的 `write()` 是异步解析（WriteBuffer 按 12ms 预算分片，回调在解析完成后触发），
-   * 而 `resize()` 是同步的：直接 `resize()` 会插进「上一帧已收但还没解析完」之间，
-   * 把旧几何的字节写进新网格，落在应用自己模型之外的单元格上（重影 / 错行 / 右侧残片，
-   * 只有整屏清空才能恢复）。
-   *
-   * 因此这里把两个动作串成一条队列：先落地池内 rAF 合批输出，再用一次空写入把
-   * 「提交网格」排到 xterm 解析队列末尾；回调触发时前面的字节已经解析完。
-   * 每次提交后调用 `onGridApplied` 并携带提交后的网格尺寸（挂载侧据此上报 PTY——
-   * 上报必须在改网格之后，否则应用会在旧网格上重绘）。
+   * 保持这个薄委托是因为挂载侧（出生尺寸）与测试用它作为公共入口；排队、解析队列
+   * 顺序与上报全部在 committer 里，池不再持有 pendingGrid / gridScheduled。
    */
   applyGrid(sessionId: string, cols: number, rows: number): void {
-    if (cols <= 0 || rows <= 0) {
-      return;
-    }
-    const entry = this.get(sessionId);
-    if (!entry) {
-      return;
-    }
-    // 同一会话只保留最后一帧目标尺寸：拖动期间的中间尺寸不需要逐个提交。
-    this.pendingGrid.set(sessionId, { cols, rows });
-    if (this.gridScheduled.has(sessionId)) {
-      return;
-    }
-    this.gridScheduled.add(sessionId);
-    // 先落地自己的合批，避免它们排到空写入之后才解析。
-    this.pacer.flushSync(sessionId);
-    try {
-      entry.terminal.write('', () => this.commitGrid(sessionId));
-    } catch (error) {
-      termDebug('grid.schedule-error', {
-        sessionId,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      this.commitGrid(sessionId);
-    }
-  }
-
-  private commitGrid(sessionId: string): void {
-    this.gridScheduled.delete(sessionId);
-    const dims = this.pendingGrid.get(sessionId);
-    this.pendingGrid.delete(sessionId);
-    const entry = this.get(sessionId);
-    if (!entry || !dims) {
-      return;
-    }
-    // 解析回调到达前仍可能到达旧几何字节：它们已经在 xterm 解析队列里，本函数
-    // 无法改变「它们在 resize 之后解析」这一事实；这类残留通常由应用收到 resize
-    // 后的整屏重绘覆盖（TUI 自己会重画）。此处不再 flush，避免留下「把改网格夹在
-    // 两段落地之间」的错误暗示。
-    const { cols, rows } = dims;
-    if (entry.terminal.cols !== cols || entry.terminal.rows !== rows) {
-      // WebGL 渲染器 resize 时画布尺寸与纹理会短暂不同步，合成器把旧帧拉伸到新尺寸，
-      // 表现为「TUI 瞬间假变大再消失」；先隐藏画布，下一帧渲染完成再显示。
-      const element = entry.terminal.element;
-      const hideForWebgl = Boolean(entry.webglAddon && element);
-      if (hideForWebgl && element) {
-        element.style.visibility = 'hidden';
-      }
-      // xterm 的光标行 reflow 由 `installCursorLineReflowPatch` 在实例创建时补齐：
-      // 打开 reflowCursorLine（内容无损），补丁按同一逻辑偏移把光标放回 reflow 后的逻辑行。
-      try {
-        entry.terminal.resize(cols, rows);
-      } catch (error) {
-        termDebug('grid.resize-error', {
-          sessionId,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-      if (hideForWebgl && element) {
-        requestAnimationFrame(() => {
-          element.style.visibility = '';
-        });
-      }
-      termDebug('grid.applied', {
-        sessionId,
-        cols,
-        rows,
-        tui: bufferTypeOf(entry.terminal) === 'alternate',
-        webgl: Boolean(entry.webglAddon),
-      });
-      try {
-        entry.terminal.refresh(0, Math.max(0, entry.terminal.rows - 1));
-      } catch {
-        // refresh 失败不阻塞尺寸传播（实例可能已在回调前被释放）
-      }
-    }
-    // 每次网格提交都上报（尺寸未变也报）：首次 fit 需要把出生尺寸同步给 PTY；
-    // 运行时 applySessionSize 会按 PTY 实际尺寸去重，不会产生多余 IPC。
-    // 不做延迟去抖：拖拽期网格已由控制器冻结，延迟会留下「emulator 已变宽、
-    // shell 仍是旧宽度」的窗口，紧接着的按键会按旧宽度回显（用户 2026-12-12 反馈）。
-    entry.onGridApplied?.(entry.terminal.cols, entry.terminal.rows);
+    this.grid.apply(sessionId, cols, rows);
   }
 
   /**
@@ -372,15 +289,13 @@ export class TerminalXtermPool {
     if (!entry) {
       this.pacer.drop(fromSessionId);
       this.pacer.dropPending(fromSessionId);
-      this.pendingGrid.delete(fromSessionId);
-      this.gridScheduled.delete(fromSessionId);
+      this.grid.drop(fromSessionId);
       dropSessionCounters(fromSessionId);
       return false;
     }
     this.pacer.flushSync(fromSessionId);
     dropSessionCounters(fromSessionId);
-    this.pendingGrid.delete(fromSessionId);
-    this.gridScheduled.delete(fromSessionId);
+    this.grid.drop(fromSessionId);
     this.pool.delete(fromSessionId);
     entry.sessionId = toSessionId;
     // 旧会话的视图（及其尺寸上报回调）已卸载：清掉，等新视图重新注册。
@@ -595,8 +510,7 @@ export class TerminalXtermPool {
   release(sessionId: string): void {
     this.dropPending(sessionId);
     this.pacer.drop(sessionId);
-    this.pendingGrid.delete(sessionId);
-    this.gridScheduled.delete(sessionId);
+    this.grid.drop(sessionId);
     dropSessionCounters(sessionId);
     const entry = this.get(sessionId);
     if (!entry) {

@@ -75,6 +75,16 @@ function pacerInternals(): PacerInternals {
   return terminalXtermPool.pacer as unknown as PacerInternals;
 }
 
+/** 网格提交器的私有账本（队列状态已从池搬到 committer）。 */
+interface GridInternals {
+  pendingGrid: Map<string, { cols: number; rows: number }>;
+  gridScheduled: Set<string>;
+}
+
+function gridInternals(): GridInternals {
+  return terminalXtermPool.grid as unknown as GridInternals;
+}
+
 describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
   it('池条目不存在时缓冲输出，flush 时一次性补写并清空', () => {
     const sessionId = 'pool-test-buffer';
@@ -175,17 +185,16 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     };
     const internals = terminalXtermPool as unknown as {
       pool: Map<string, typeof entry>;
-      pendingGrid: Map<string, { cols: number; rows: number }>;
-      gridScheduled: Set<string>;
     };
+    const grid = gridInternals();
     internals.pool.set('pool-test-grid-old', entry);
-    internals.pendingGrid.set('pool-test-grid-old', { cols: 100, rows: 30 });
-    internals.gridScheduled.add('pool-test-grid-old');
+    grid.pendingGrid.set('pool-test-grid-old', { cols: 100, rows: 30 });
+    grid.gridScheduled.add('pool-test-grid-old');
 
     expect(terminalXtermPool.rekey('pool-test-grid-old', 'pool-test-grid-new')).toBe(true);
 
-    expect(internals.pendingGrid.has('pool-test-grid-old')).toBe(false);
-    expect(internals.gridScheduled.has('pool-test-grid-old')).toBe(false);
+    expect(grid.pendingGrid.has('pool-test-grid-old')).toBe(false);
+    expect(grid.gridScheduled.has('pool-test-grid-old')).toBe(false);
 
     // 这里刻意断言内部表：清理守护的就是「旧键上的待提交状态」，它在行为上只表现为
     // 回调触发前多留两条键（回调会自清），没有可从公共入口观察到的差异。
@@ -194,8 +203,8 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     expect(terminal.resize).toHaveBeenCalledWith(90, 20);
 
     internals.pool.delete('pool-test-grid-new');
-    internals.pendingGrid.delete('pool-test-grid-new');
-    internals.gridScheduled.delete('pool-test-grid-new');
+    grid.pendingGrid.delete('pool-test-grid-new');
+    grid.gridScheduled.delete('pool-test-grid-new');
   });
 
   it('连续 applyGrid 只排一次提交，并用最后一帧尺寸', () => {
@@ -225,16 +234,15 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     };
     const internals = terminalXtermPool as unknown as {
       pool: Map<string, typeof entry>;
-      pendingGrid: Map<string, { cols: number; rows: number }>;
-      gridScheduled: Set<string>;
     };
+    const grid = gridInternals();
     internals.pool.set('pool-test-grid-coalesce', entry);
 
     terminalXtermPool.applyGrid('pool-test-grid-coalesce', 100, 24);
     terminalXtermPool.applyGrid('pool-test-grid-coalesce', 110, 24);
     terminalXtermPool.applyGrid('pool-test-grid-coalesce', 120, 24);
 
-    // 删掉 pendingGrid/gridScheduled 的合并时：下面会多次 resize，且最后一帧可能不是 120。
+    // 删掉 committer 的合并时：下面会多次 resize，且最后一帧可能不是 120。
     expect(callbacks).toHaveLength(1);
     callbacks.splice(0).forEach((callback) => callback());
     expect(terminal.resize).toHaveBeenCalledTimes(1);
@@ -243,8 +251,8 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     expect(entry.onGridApplied).toHaveBeenCalledWith(120, 24);
 
     internals.pool.delete('pool-test-grid-coalesce');
-    internals.pendingGrid.delete('pool-test-grid-coalesce');
-    internals.gridScheduled.delete('pool-test-grid-coalesce');
+    grid.pendingGrid.delete('pool-test-grid-coalesce');
+    grid.gridScheduled.delete('pool-test-grid-coalesce');
   });
 
   it('rekey 找不到旧实例时返回 false，并丢弃该 sessionId 的计数', () => {
@@ -284,10 +292,9 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     };
     const internals = terminalXtermPool as unknown as {
       pool: Map<string, typeof entry>;
-      pendingGrid: Map<string, { cols: number; rows: number }>;
-      gridScheduled: Set<string>;
     };
     const pacer = pacerInternals();
+    const grid = gridInternals();
     internals.pool.set(sessionId, entry);
     pacer.buffers.set(sessionId, ['old-frame-a', 'old-frame-b']);
     pacer.scheduled.add(sessionId);
@@ -302,8 +309,8 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     expect(pacer.scheduled.has(sessionId)).toBe(false);
 
     internals.pool.delete(sessionId);
-    internals.pendingGrid.delete(sessionId);
-    internals.gridScheduled.delete(sessionId);
+    grid.pendingGrid.delete(sessionId);
+    grid.gridScheduled.delete(sessionId);
   });
 
   it('setFontSize 按新度量的网格收敛并上报 PTY（字号改网格必须通知）', () => {
@@ -335,9 +342,8 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     };
     const internals = terminalXtermPool as unknown as {
       pool: Map<string, typeof entry>;
-      pendingGrid: Map<string, { cols: number; rows: number }>;
-      gridScheduled: Set<string>;
     };
+    const grid = gridInternals();
     internals.pool.set(sessionId, entry);
 
     terminalXtermPool.setFontSize(18);
@@ -350,8 +356,8 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     expect(entry.onGridApplied).toHaveBeenCalledWith(100, 30);
 
     internals.pool.delete(sessionId);
-    internals.pendingGrid.delete(sessionId);
-    internals.gridScheduled.delete(sessionId);
+    grid.pendingGrid.delete(sessionId);
+    grid.gridScheduled.delete(sessionId);
   });
 
   it('acquire 为实时实例打开 reflowCursorLine 并安装光标行补丁', () => {
@@ -721,12 +727,11 @@ describe('terminalXtermPool 网格上报即时', () => {
     };
     const internals = terminalXtermPool as unknown as {
       pool: Map<string, unknown>;
-      pendingGrid: Map<string, unknown>;
-      gridScheduled: Set<string>;
     };
+    const grid = gridInternals();
     internals.pool.set(sessionId, entry);
-    internals.pendingGrid.clear();
-    internals.gridScheduled.clear();
+    grid.pendingGrid.clear();
+    grid.gridScheduled.clear();
     pacerInternals().buffers.clear();
     return { callbacks, terminal, entry, internals };
   }
@@ -735,13 +740,12 @@ describe('terminalXtermPool 网格上报即时', () => {
     sessionId: string,
     internals: {
       pool: Map<string, unknown>;
-      pendingGrid: Map<string, unknown>;
-      gridScheduled: Set<string>;
     },
   ) {
     internals.pool.delete(sessionId);
-    internals.pendingGrid.delete(sessionId);
-    internals.gridScheduled.delete(sessionId);
+    const grid = gridInternals();
+    grid.pendingGrid.delete(sessionId);
+    grid.gridScheduled.delete(sessionId);
   }
 
   it('同一解析队列内的连续提交合并为一次 resize，并在网格生效后立即上报', () => {
