@@ -3,7 +3,7 @@ import type { Terminal } from '@xterm/xterm';
 import { useAppStore } from '@stores/slicedStore';
 import { recordOutputFrame, snapshotTerminalPerf } from '../terminalPerfCounters';
 import { terminalXtermPool } from '../terminalXtermPool';
-import { setTerminalHostVisibility } from '../terminalHostVisibility';
+import { getTerminalHostVisibility, setTerminalHostVisibility } from '../terminalHostVisibility';
 
 const xtermMock = vi.hoisted(() => ({
   writes: [] as string[],
@@ -412,7 +412,9 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     document.body.appendChild(container);
 
     terminalXtermPool.write(from, 'stale');
+    setTerminalHostVisibility(from, true);
     expect(terminalXtermPool.rekey(from, to)).toBe(false);
+    expect(getTerminalHostVisibility(from)).toBe(false);
     terminalXtermPool.acquire(from, container);
 
     expect(xtermMock.writes).not.toContain('stale');
@@ -428,8 +430,11 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     document.body.appendChild(container);
 
     terminalXtermPool.acquire(oldId, container);
+    setTerminalHostVisibility(oldId, true);
     terminalXtermPool.write(newId, 'late-first-prompt');
     terminalXtermPool.rekey(oldId, newId);
+    expect(getTerminalHostVisibility(oldId)).toBe(false);
+    expect(getTerminalHostVisibility(newId)).toBe(false);
     terminalXtermPool.acquire(newId, container);
 
     expect(xtermMock.writes).toContain('late-first-prompt');
@@ -653,14 +658,32 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     terminalXtermPool.acquire(from, container);
+    setTerminalHostVisibility(from, true);
     terminalXtermPool.write(from, 'abc');
     expect(snapshotTerminalPerf().sessions.some((s) => s.sessionId === from)).toBe(true);
 
     expect(terminalXtermPool.rekey(from, to)).toBe(true);
     expect(snapshotTerminalPerf().sessions.some((s) => s.sessionId === from)).toBe(false);
+    expect(getTerminalHostVisibility(from)).toBe(false);
+    expect(getTerminalHostVisibility(to)).toBe(false);
 
     terminalXtermPool.release(to);
     container.remove();
+  });
+
+  it('宿主脱离文档时按不可见预算落盘（未卸载但已切走）', () => {
+    const sessionId = 'pool-test-detached-host';
+    xtermMock.writes.length = 0;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    terminalXtermPool.acquire(sessionId, container);
+    setTerminalHostVisibility(sessionId, true);
+    container.remove();
+
+    terminalXtermPool.write(sessionId, 'x'.repeat(100 * 1024));
+    expect(xtermMock.writes[0]).toHaveLength(8 * 1024);
+
+    terminalXtermPool.release(sessionId);
   });
 
   it('会话计数随写入增长，release 后从快照消失', () => {

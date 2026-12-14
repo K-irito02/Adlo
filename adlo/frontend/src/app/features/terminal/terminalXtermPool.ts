@@ -292,14 +292,14 @@ export class TerminalXtermPool {
       this.pacer.drop(fromSessionId);
       this.pacer.dropPending(fromSessionId);
       this.grid.drop(fromSessionId);
-      clearTerminalHostVisibility(fromSessionId);
+      setTerminalHostVisibility(fromSessionId, false);
       dropSessionCounters(fromSessionId);
       return false;
     }
     this.pacer.flushSync(fromSessionId);
     dropSessionCounters(fromSessionId);
     this.grid.drop(fromSessionId);
-    clearTerminalHostVisibility(fromSessionId);
+    setTerminalHostVisibility(fromSessionId, false);
     setTerminalHostVisibility(toSessionId, false);
     this.pool.delete(fromSessionId);
     entry.sessionId = toSessionId;

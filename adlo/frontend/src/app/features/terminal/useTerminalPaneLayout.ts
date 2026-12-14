@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { scheduleTerminalFrame, cancelTerminalFrame } from './terminalTiming';
 import {
   autoRectForIndex,
   cumulativePercent,
@@ -321,7 +322,7 @@ export function useTerminalPaneLayout({
         if (frame) {
           return;
         }
-        frame = window.requestAnimationFrame(() => {
+        frame = scheduleTerminalFrame(() => {
           frame = 0;
           container.style.setProperty(COL_FRACTIONS_VAR, fractionTracks(latest));
           container.style.setProperty(
@@ -338,7 +339,7 @@ export function useTerminalPaneLayout({
         }
         settled = true;
         if (frame) {
-          window.cancelAnimationFrame(frame);
+          cancelTerminalFrame(frame);
           frame = 0;
         }
         target.removeEventListener('pointermove', handleMove);
@@ -396,7 +397,7 @@ export function useTerminalPaneLayout({
         if (frame) {
           return;
         }
-        frame = window.requestAnimationFrame(() => {
+        frame = scheduleTerminalFrame(() => {
           frame = 0;
           container.style.setProperty(ROW_FRACTIONS_VAR, fractionTracks(latest));
           container.style.setProperty(
@@ -413,7 +414,7 @@ export function useTerminalPaneLayout({
         }
         settled = true;
         if (frame) {
-          window.cancelAnimationFrame(frame);
+          cancelTerminalFrame(frame);
           frame = 0;
         }
         target.removeEventListener('pointermove', handleMove);
@@ -488,7 +489,7 @@ export function useTerminalPaneLayout({
         if (frame) {
           return;
         }
-        frame = window.requestAnimationFrame(() => {
+        frame = scheduleTerminalFrame(() => {
           frame = 0;
           if (paneEl) {
             applyRectStyle(paneEl, latest);
@@ -502,7 +503,7 @@ export function useTerminalPaneLayout({
         }
         settled = true;
         if (frame) {
-          window.cancelAnimationFrame(frame);
+          cancelTerminalFrame(frame);
           frame = 0;
         }
         target.removeEventListener('pointermove', handleMove);
