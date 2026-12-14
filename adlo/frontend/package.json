@@ -36,6 +36,7 @@
     "check:changed": "node scripts/check-changed.mjs",
     "check:slice": "node scripts/check-changed.mjs --base HEAD --skip-tests",
     "check:review": "node scripts/check-changed.mjs --base merge-base --skip-tests",
+    "check:round": "node scripts/check-changed.mjs --base merge-base --skip-tests",
     "check:review:since": "node scripts/check-changed.mjs --skip-tests",
     "check:full": "pnpm check:static && pnpm test"
   },

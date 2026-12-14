@@ -23,6 +23,7 @@ alwaysApply: false
 | `pnpm run worktree:env` | 输出并行开发所需的 `[ENV]` 快照（分支 / base / dirty / instance / hooks / graph）；加 `-- --all` 追加 `[WORKTREES]` 全仓对照表 |
 | `pnpm run worktree:disk` | 跨工作树磁盘报告（target / debug / release / `.adl-instance` / node_modules / 上次清理时间 / 会话占用）；`-- --only <branch,…> --clean` 点名清产物（默认只删 `target/`，依赖与 dev 状态为 opt-in），`-- --dry-run` 预览，其余开关见 `-- --help` |
 | `pnpm run worktree:sessions` | 会话注册表巡检；`-- --reap --older-than 3d` 把 stale `active` 改为 `paused`，并顺带 `--purge` 删除 30 天前的已关闭条目（`--purge-after` 调阈值，`--dry-run` 预览；人类运行） |
+| `pnpm run worktree:session -- claim <name>` | 在 slot 提交代码前登记会话；pre-commit 的 `check` 会拒绝「有代码改动但无登记」的提交（main 与 docs-only 豁免） |
 | `pnpm run push:both -- <branch…>` | 一次推 `origin` + `gitee`；第二个远程跳过重复 pre-push（同一批 SHA 已过门禁），结束用 `ls-remote` 校验两端 SHA |
 | `pnpm run build` | 构建所有包 |
 | `pnpm run start` | 启动已构建应用 |
@@ -130,6 +131,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm --dir frontend run check:changed` | 受影响范围门禁（前端 + 自动带 Rust 受影响 crate 的 fmt/clippy/test） |
 | `pnpm --dir frontend run check:changed -- --tests-only` | 审查循环每个 rev 派发前只跑受影响 vitest（几十秒到数分钟）：把生产签名变化导致的用例失效挡在复审之前 |
 | `pnpm run check:review` | 审查修复轮：静态项 + Rust fmt/clippy（不跑 vitest / cargo test），默认 `--base merge-base`，提交后也能覆盖（等价于 `pnpm --dir frontend run check:review`） |
+| `pnpm run check:round` | 审查循环的每轮入口（`check:review` 的语义别名）：修完只跑静态项 + 定向 `test:one`；完整 `check:changed` 留到两轴零问题后的最终确认 |
 | `pnpm run check:review:since -- --base <sha>` | 审查后续轮次：只覆盖上一轮快照以来的改动（纯 TS 轮次跳过 Rust clippy）；退出 P4 前仍跑完整 `check:changed` |
 | `pnpm run check:source-assertions` | 源码字符串断言必须命中调用/消费位置；只命中 `import` / `interface` 时删除实现用例仍绿（`check:changed` / pre-commit / `check:repo` 自动执行） |
 | `pnpm run check:static` | 前端静态门禁全套（lint / typecheck / i18n / glossary / dead-code / gen:check；等价于 `pnpm --dir frontend run check:static`） |

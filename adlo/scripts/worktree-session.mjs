@@ -184,11 +184,49 @@ function close(options) {
   console.log(`[worktree:session] closed ${options.name} as ${options.status} -> ${written}`);
 }
 
+/** 该路径是否属于需要工作树会话的可执行/配置改动（docs、rules 不算）。 */
+export function isCodePath(file) {
+  const normalized = file.replace(/\\/g, "/");
+  if (!normalized.startsWith("adlo/") && !normalized.startsWith(".husky/")) {
+    return false;
+  }
+  if (normalized.startsWith("adlo/docs/")) {
+    return false;
+  }
+  if (normalized.startsWith(".husky/")) {
+    return true;
+  }
+  if (/\.(ts|tsx|js|jsx|mjs|cjs|rs|css)$/.test(normalized)) {
+    return true;
+  }
+  return /(?:^|\/)(?:package\.json|Cargo\.toml|Cargo\.lock|pnpm-lock\.yaml|tauri\.conf\.json)$/.test(
+    normalized,
+  );
+}
+
+function stagedCodeChanges() {
+  return git(["diff", "--cached", "--name-only", "--diff-filter=ACMR"])
+    .split(/\r?\n/)
+    .map((file) => file.trim())
+    .filter((file) => file && isCodePath(file));
+}
+
 function check() {
   const { toplevel, branch } = currentWorktree();
   const active = readActiveSessions(toplevel);
   if (active.length === 0) {
-    console.log("[worktree:session] no active session for this worktree");
+    // main 是集成分支，不要求开发会话；slot 分支上的代码提交需要有登记。
+    if (branch !== "main" && stagedCodeChanges().length > 0) {
+      console.error(
+        "[worktree:session] no active session for this worktree, but staged code changes exist.",
+      );
+      console.error(
+        "[worktree:session] run `pnpm --dir adlo run worktree:session -- claim <name>` before committing code (docs-only commits are exempt).",
+      );
+      process.exitCode = 1;
+    } else {
+      console.log("[worktree:session] no active session for this worktree");
+    }
     return;
   }
   let failed = false;

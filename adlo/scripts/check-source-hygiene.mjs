@@ -316,6 +316,10 @@ function main() {
   const git = createGit(repoRoot);
   const baseIndex = process.argv.indexOf("--base");
   const overrideBase = baseIndex === -1 ? undefined : process.argv[baseIndex + 1];
+  if (baseIndex !== -1 && (!overrideBase || overrideBase.startsWith("--"))) {
+    console.error("[hygiene] --base needs a ref (e.g. --base HEAD)");
+    process.exit(2);
+  }
   const { base, files, untracked } = changedFiles(git, overrideBase);
   const untrackedSet = new Set(untracked);
   if (process.env.ADL_HYGIENE_DEBUG === "1") {
@@ -381,9 +385,15 @@ function main() {
       }
       // 删除/改名后，注释仍以反引号引用已从仓库消失的符号（审查才知道，见 retro 2026-12-12）。
       const removed = [...parseRemovedSymbols(diffText())];
-      const gone = removed
-        .filter((name) => !symbolStillExists(git, name, symbolCache))
+      // 只验证「新增注释里真的以反引号提到」的符号，避免为整条分支每个被删符号各起一次 `git grep`。
+      const referenced = removed
+        .filter((name) =>
+          addedLines().some(
+            (line) => COMMENT_LINE_PATTERN.test(line.text) && line.text.includes(`\`${name}\``),
+          ),
+        )
         .slice(0, 20);
+      const gone = referenced.filter((name) => !symbolStillExists(git, name, symbolCache));
       for (const hit of findStaleSymbolRefs(addedLines(), gone)) {
         offenders.push(
           `[stale-symbol] ${relative}:${hit.line}  \`${hit.name}\` no longer exists; update the reference or add "hygiene-allow"`,

@@ -93,12 +93,28 @@ function loadFlakyTests() {
   }
 }
 
+const runStartedAt = Date.now();
+const stepTimes = [];
+
+function printTimingSummary() {
+  const total = ((Date.now() - runStartedAt) / 1000).toFixed(1);
+  const top = [...stepTimes]
+    .sort((a, b) => b.seconds - a.seconds)
+    .slice(0, 3)
+    .map((step) => `${step.label} ${step.seconds.toFixed(1)}s`)
+    .join(', ');
+  console.log(`[check:changed] timing: total=${total}s${top ? `; slowest: ${top}` : ''}`);
+}
+
 function run(label, command) {
   console.log(`\n[check:changed] ${label}`);
   const started = Date.now();
   const result = spawnSync(command, { cwd, stdio: 'inherit', shell: true, env: cleanGitEnv });
-  const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+  const seconds = (Date.now() - started) / 1000;
+  const elapsed = seconds.toFixed(1);
+  stepTimes.push({ label, seconds });
   if (result.status !== 0) {
+    printTimingSummary();
     console.log(`\n[check:changed] FAILED: ${label} (${elapsed}s)`);
     process.exit(result.status ?? 1);
   }
@@ -437,6 +453,8 @@ if (options.skipTests) {
 } else {
   runAffectedTests();
 }
+
+printTimingSummary();
 
 console.log(
   options.skipTests

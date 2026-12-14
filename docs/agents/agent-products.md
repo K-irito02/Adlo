@@ -48,6 +48,14 @@
 - `Get-Content` / `cat` 在 GBK 控制台会把 UTF-8 中文打成乱码，不要用它们读文本；一律用 `read` 工具。
 - `Select-String` / `Get-ChildItem -Recurse` 不要依赖命令级拦截（各产品实况见上表），检索用 `grep` 工具，文件名用 `glob` / `git ls-files`，列目录用单层 `Get-ChildItem <dir>`。
 
+## 命令扫描器（harness 层）
+
+除产品级 `permissions` 外，OpenCode 的 portable shell scanner 还会在**命令文本层**拒绝动态执行与部分写入 cmdlet：
+
+- `node -e "<js>"` / `node --eval`、`Invoke-Expression` 等报 `Portable shell scanner cannot analyze command … eval or dynamic execution`；脚本落盘用 `write`，临时试验用 `node <file>`。
+- `Out-File` / `Set-Content` / `Add-Content` 等写文件 cmdlet 被拒；需要落盘时用 `>` 重定向到 `$env:TEMP`，再用 `read` 工具读取。
+- 一次要在多文件/多命令里批量改文本时不要用 PowerShell 管道；用 `edit` / `write`。
+
 ## 与规则的关系
 
 - [shell-encoding.md](../../.agents/rules/shell-encoding.md)：正文检索/文件读取的约束；本表决定「拦截是否可依赖」。
