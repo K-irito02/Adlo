@@ -12,7 +12,7 @@ import { PatchReviewSummary, PatchFileCard } from '@features/patch-review';
 import { DiffToolbar } from '../DiffToolbar';
 import { useChangesEditorOptions } from '../hooks';
 import { detectEditorLanguage } from '@utils/workspacePaths';
-import { DiffViewer } from '@features/diff-viewer';
+import { DiffViewer } from '@features/diff-viewer/DiffViewer';
 import { useTCopy } from '@i18n/useTCopy';
 import { resolveAppLanguage } from '@i18n/resolveLanguage';
 import { useResolvedTheme } from '@hooks/useResolvedTheme';

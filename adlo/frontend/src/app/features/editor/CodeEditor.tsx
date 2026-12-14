@@ -36,7 +36,7 @@ import { useFoldMarkerAutoHide } from './useFoldMarkerAutoHide';
 import { useTCopy } from '@app/i18n/useTCopy';
 import { formatT } from '@app/i18n/formatT';
 import { cn } from '@/lib/utils';
-import type { CollapsedLineRange } from '@features/diff-viewer';
+import type { CollapsedLineRange } from '@features/diff-viewer/heavyLineDiff';
 
 export interface CodeEditorProps {
   value: string;

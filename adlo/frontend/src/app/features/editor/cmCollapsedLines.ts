@@ -1,6 +1,6 @@
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import type { Extension, Text } from '@codemirror/state';
-import type { CollapsedLineRange } from '@features/diff-viewer';
+import type { CollapsedLineRange } from '@features/diff-viewer/heavyLineDiff';
 
 class CollapsedLinesWidget extends WidgetType {
   constructor(

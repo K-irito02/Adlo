@@ -36,7 +36,7 @@ const CodeEditor = lazy(() =>
   import('../../features/editor').then((m) => ({ default: m.CodeEditor })),
 );
 const DiffViewer = lazy(() =>
-  import('../../features/diff-viewer').then((m) => ({ default: m.DiffViewer })),
+  import('../../features/diff-viewer/DiffViewer').then((m) => ({ default: m.DiffViewer })),
 );
 
 interface EditorSurfaceShellProps extends Pick<

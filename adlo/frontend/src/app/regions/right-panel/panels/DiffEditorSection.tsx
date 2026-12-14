@@ -5,8 +5,8 @@ import type { DiffEditorRef, EditorRef } from '@stores/types';
 import { detectEditorLanguage } from '@utils/workspacePaths';
 import { categorizeFile, usesBinaryMediaChannel } from '../fileTypeRouter';
 import { shouldSkipChangeOutline } from '@features/diff-viewer/diffCostTier';
-import { computePreviewDiffVisualRanges } from '@features/diff-viewer';
-import type { PreviewDiffCollapsedRange } from '@features/diff-viewer';
+import { computePreviewDiffVisualRanges } from '@features/diff-viewer/changePreviewDiffRanges';
+import type { PreviewDiffCollapsedRange } from '@features/diff-viewer/changePreviewDiffRanges';
 import { LazyMarkdownPreviewWrapper } from '@features/preview';
 import { resolvePreviewOwner } from '@features/preview/previewExternal';
 import { FilePreviewRenderers } from '../FilePreviewRenderers';
@@ -25,7 +25,7 @@ const CodeEditor = lazy(() =>
   import('../../../features/editor').then((m) => ({ default: m.CodeEditor })),
 );
 const DiffViewer = lazy(() =>
-  import('../../../features/diff-viewer').then((m) => ({ default: m.DiffViewer })),
+  import('../../../features/diff-viewer/DiffViewer').then((m) => ({ default: m.DiffViewer })),
 );
 
 interface DiffEditorSectionProps extends Pick<

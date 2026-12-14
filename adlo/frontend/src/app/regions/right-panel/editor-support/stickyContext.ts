@@ -1,6 +1,6 @@
 import type { FileOutlineItem } from '@adlo/kernel';
 import type { EditorRef } from '@stores/types';
-import type { PreviewDiffVisualRange } from '@features/diff-viewer';
+import type { PreviewDiffVisualRange } from '@features/diff-viewer/changePreviewDiffRanges';
 
 const MAX_STICKY_CONTEXT_ROWS = 3;
 const DEFAULT_TOP_LABEL = 'File top';

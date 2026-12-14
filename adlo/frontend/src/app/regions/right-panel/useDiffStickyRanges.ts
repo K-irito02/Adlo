@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { FileOutlineItem, FilePatch, PatchSet } from '@adlo/kernel';
 import { summarizePatchFile, type PatchFileSummary } from '@features/patch-review';
-import type { PreviewDiffVisualRange } from '@features/diff-viewer';
+import type { PreviewDiffVisualRange } from '@features/diff-viewer/changePreviewDiffRanges';
 import type { EditorRef } from '@stores/types';
 import type { FileCategory } from './fileTypeRouter';
 import { categorizeFile } from './fileTypeRouter';

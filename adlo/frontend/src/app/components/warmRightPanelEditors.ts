@@ -28,5 +28,5 @@ export function warmRightPanelEditors(): void {
   void importEditorSurfaceShell().catch(() => {});
   void importGitVisualizationView().catch(() => {});
   void import('@features/editor').catch(() => {});
-  void import('@features/diff-viewer').catch(() => {});
+  void import('@features/diff-viewer/DiffViewer').catch(() => {});
 }
