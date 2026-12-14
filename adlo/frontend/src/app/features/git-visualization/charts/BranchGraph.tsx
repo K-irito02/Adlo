@@ -18,12 +18,8 @@ import {
   getRefLabelColor,
   isLocalBranchName,
 } from '../utils/branchLabelColors';
-import {
-  EMPTY_BRANCH_LABEL_STATE,
-  mergeBranchLabelOrder,
-  sanitizeBranchLabelState,
-  workspaceLabelState,
-} from '../utils/branchLabelState';
+import { mergeBranchLabelOrder, workspaceLabelState } from '../utils/branchLabelState';
+import { useBranchLabelPersistence } from '../hooks/useBranchLabelPersistence';
 import type { GitVisBranchLabelState } from '@shared/ipc';
 import { IconFileText } from '@icons/status';
 import type { ColumnInfo } from '../hooks/useLaneAssignment';
@@ -1030,81 +1026,8 @@ export function BranchGraph({
   const adapted = useMemo(() => (data ? adaptBranchGraphData(data) : null), [data]);
 
   const workspaceKey = workspaceId ?? '';
-  const [labelState, setLabelState] = useState<GitVisBranchLabelState>(EMPTY_BRANCH_LABEL_STATE);
-  const [hydrated, setHydrated] = useState(false);
-  const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingPersistRef = useRef<GitVisBranchLabelState | null>(null);
-
-  const writeLabelState = useCallback((next: GitVisBranchLabelState) => {
-    const bridge = window.digitalLife?.workspace;
-    if (!bridge?.gitVisBranchLabelStateSet) {
-      return;
-    }
-    void bridge.gitVisBranchLabelStateSet(next).catch(() => {
-      // 落盘失败不阻塞界面；下一次拖拽/配色变化会带上完整状态重试。
-    });
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    const bridge = window.digitalLife?.workspace;
-    if (!bridge?.gitVisBranchLabelStateGet) {
-      // 没有读取通道就不水合，避免把空基线当整表写回；
-      // 当前四端桥接成对提供 Get/Set，此分支仅作防御。
-      return;
-    }
-    void bridge
-      .gitVisBranchLabelStateGet()
-      .then((result) => {
-        if (cancelled || !result.ok) {
-          // 读取失败时保持「未水合」：此时落盘会把空基线当整表写回，
-          // 覆盖其它工作区已保存的颜色与顺序。
-          return;
-        }
-        setLabelState(sanitizeBranchLabelState(result.data));
-        setHydrated(true);
-      })
-      .catch(() => {
-        // 同上：读取失败不落盘，本次会话保持默认配色。
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      // 卸载前把最后一个防抖窗口内的状态落地，避免拖拽顺序静默丢失。
-      if (persistTimerRef.current) {
-        clearTimeout(persistTimerRef.current);
-        persistTimerRef.current = null;
-      }
-      const pending = pendingPersistRef.current;
-      pendingPersistRef.current = null;
-      if (pending) {
-        writeLabelState(pending);
-      }
-    };
-  }, [writeLabelState]);
-
-  const persistLabelState = useCallback(
-    (next: GitVisBranchLabelState) => {
-      const bridge = window.digitalLife?.workspace;
-      if (!hydrated || !workspaceKey || !bridge?.gitVisBranchLabelStateSet) {
-        return;
-      }
-      if (persistTimerRef.current) {
-        clearTimeout(persistTimerRef.current);
-      }
-      pendingPersistRef.current = next;
-      persistTimerRef.current = setTimeout(() => {
-        persistTimerRef.current = null;
-        pendingPersistRef.current = null;
-        writeLabelState(next);
-      }, 200);
-    },
-    [hydrated, workspaceKey, writeLabelState],
-  );
+  const { labelState, setLabelState, persistLabelState, hydrated } =
+    useBranchLabelPersistence(workspaceKey);
 
   const workspaceState = workspaceLabelState(labelState, workspaceKey);
   const branchColorSlots = workspaceState.colorSlots;
@@ -1138,6 +1061,7 @@ export function BranchGraph({
     hydrated,
     labelState,
     persistLabelState,
+    setLabelState,
     workspaceKey,
     workspaceState.labelOrder,
   ]);
@@ -1219,7 +1143,7 @@ export function BranchGraph({
       setLabelState(next);
       persistLabelState(next);
     },
-    [labelState, persistLabelState, workspaceKey, workspaceState.colorSlots],
+    [labelState, persistLabelState, setLabelState, workspaceKey, workspaceState.colorSlots],
   );
 
   // ── Drag-and-drop for tag row labels (simple, matches workspace tab pattern) ──
@@ -1311,6 +1235,7 @@ export function BranchGraph({
     hydrated,
     labelState,
     persistLabelState,
+    setLabelState,
     workspaceKey,
     workspaceState.colorSlots,
     workspaceState.labelOrder,

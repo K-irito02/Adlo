@@ -638,6 +638,8 @@ describe('BranchGraph', () => {
     setWorkspaceBridge({ gitVisBranchLabelStateGet: get, gitVisBranchLabelStateSet: set });
     const { container, unmount } = render(<BranchGraph data={mockData} workspaceId="ws-1" />);
     await vi.waitFor(() => expect(get).toHaveBeenCalled());
+    // 水合完成后颜色槽会先写一次；确认已水合再开始拖拽，避免把「加载前的拖拽」当成本用例目标。
+    await vi.waitFor(() => expect(set).toHaveBeenCalled());
     const items = [...container.querySelectorAll('[data-drag-id]')];
     const source = items[0] as HTMLElement;
     const target = items[1] as HTMLElement;
