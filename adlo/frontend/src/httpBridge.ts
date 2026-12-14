@@ -110,8 +110,10 @@ import type {
   TreeCacheOptions,
   TreeCacheStats,
 } from './shared/ipc/storage';
-import type { AppUpdateCheckResult, UpdateBridge } from './shared/ipc/update';
-import { createUnsupportedMediaSessionBridge } from './shared/ipc/unsupported';
+import {
+  createUnsupportedMediaSessionBridge,
+  createUnsupportedUpdateBridge,
+} from './shared/ipc/unsupported';
 import { repoMapEntriesToTree } from './shared/repoMapFromEntries';
 import {
   subscribeEventSource,
@@ -1470,15 +1472,8 @@ export function createHttpBridge({
     // ── App self-update: no ad-server route exists and the browser has no
     // installable body to replace, so the whole domain is NOT_SUPPORTED here.
     // The desktop shell overrides it with `createTauriUpdateBridge()`; the
-    // preview/mock bridges use the shared unsupported implementation.
-    update: {
-      supported: false,
-      check: (_language) => taskNotSupported<AppUpdateCheckResult>('update.check'),
-      download: () => taskNotSupported<void>('update.download'),
-      install: () => taskNotSupported<void>('update.install'),
-      onProgress: () => () => undefined,
-      onInstalling: () => () => undefined,
-    } satisfies UpdateBridge,
+    // preview/mock bridges use the same shared unsupported implementation.
+    update: createUnsupportedUpdateBridge(),
 
     // ── 系统媒体卡片：桌面由 Rust SMTC 实现（`createTauriMediaSessionBridge`），
     // 浏览器模式由标准 `navigator.mediaSession` 承担，这里用共享的不支持端实现。

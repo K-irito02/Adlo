@@ -1,4 +1,6 @@
+import type { IpcResult } from '@adlo/kernel';
 import type { MediaSessionBridge } from './mediaSession';
+import type { UpdateBridge } from './update';
 
 /**
  * 桌面壳独有域在不支持端（HTTP / Preview / Mock）共用的回落实现。
@@ -13,5 +15,29 @@ export function createUnsupportedMediaSessionBridge(): MediaSessionBridge {
     update: async () => undefined,
     clear: async () => undefined,
     onCommand: () => () => undefined,
+  };
+}
+
+/**
+ * 应用自身更新的不支持端实现：浏览器模式没有可替换的安装体（ADR-0026）。
+ * 三端共用同一份 `supported: false` + NOT_SUPPORTED，避免 HTTP/mock 两处字面量漂移。
+ */
+export function createUnsupportedUpdateBridge(): UpdateBridge {
+  const notSupported = <T>(): Promise<IpcResult<T>> =>
+    Promise.resolve({
+      ok: false,
+      error: {
+        code: 'NOT_SUPPORTED',
+        message: 'app update is only available in the desktop app',
+      },
+    });
+
+  return {
+    supported: false,
+    check: () => notSupported(),
+    download: () => notSupported(),
+    install: () => notSupported(),
+    onProgress: () => () => undefined,
+    onInstalling: () => () => undefined,
   };
 }
