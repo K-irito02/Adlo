@@ -13,13 +13,13 @@
 | # | 候选 | 强度 | 依赖类型 | 状态 |
 | --- | --- | --- | --- | --- |
 | 01 | 终端会话「活着」只留一个 owner | Strong | in-process | 已落地（53fb5cf1c） |
-| 02 | 写入/解析/改网格/上报收进一个 module | Strong | in-process | 已落地（部分：可见性与解析预算独立，9bb7957e2；写入合批/网格提交/定时器保留在原位） |
-| 03 | 面板与中心共用一个 pane controller | Worth exploring | in-process | 已落地（部分：窗格动作与全局 effect，4b8f44b83；hook 层仍按面板/中心拆分） |
-| 04 | 四端接缝保留，手写扇出收回 descriptor | Worth exploring | ports & adapters | 已落地（部分：createForTab request 对象、mediaSession/update 不支持语义单一实现、parity 映射修正，9cb54c04c + 67af36a94；descriptor 生成全量四端未做） |
-| 05 | 标签宿主所有权收进一个 module | Strong | in-process | 已落地（部分：宿主判定单一 module；store 侧判定已改问它，bc258a6e5/e9a5028f6；界面组件内联判定与中心不变量待收） |
+| 02 | 写入/解析/改网格/上报收进一个 module | Strong | in-process | 已落地（可见性与预算 9bb7957e2；写入合批/首屏/字节账本/rAF 由 `TerminalWritePacer` 拥有 61a5a9b8b；网格提交归池、resize 去抖归 `terminalResizeController`） |
+| 03 | 面板与中心共用一个 pane controller | Worth exploring | in-process | 已落地（窗格动作 4b8f44b83；`useTerminalPaneController` 统一组合 tab 动作 / 窗格动作 / 菜单 f24a5a634） |
+| 04 | 四端接缝保留，手写扇出收回 descriptor | Worth exploring | ports & adapters | 已落地（`createForTab` request 对象、mediaSession/update 共享不支持端 9cb54c04c/67af36a94；域清单 `bridge-domains.json` + parity 反向校验 325125a42） |
+| 05 | 标签宿主所有权收进一个 module | Strong | in-process | 已落地（宿主判定单一 module e9a5028f6；store 与 hook/helper 的判定全部改问它 5f68b7fa3/05b9190f1） |
 | 06 | 差异代价分档下沉到 DiffViewer | Strong | in-process | 已落地（3b41fb973） |
-| 07 | 工作区作用域状态：一个 schema、一条剪枝 | Strong | ports & adapters | 已落地（部分：前端信封与单桶校验统一，ad5a8d57b；Rust schema/剪枝与 adapter 化未动） |
-| 08 | 删掉单实现 trait 与恒等映射 | Speculative | in-process | 已落地（部分：PTY trait + SHELL_MAP，ff7b692cf；barrel 与 mock 三件按删除测试保留） |
+| 07 | 工作区作用域状态：一个 schema、一条剪枝 | Strong | ports & adapters | 已落地（前端信封 ad5a8d57b；Rust `workspace_scoped_state` 与前端 `WorkspaceScopedStore` b671d80e8） |
+| 08 | 删掉单实现 trait 与恒等映射 | Speculative | in-process | 已落地（PTY trait + SHELL_MAP ff7b692cf；barrel 保留为唯一懒加载接缝，mock-shared-* 保留为四端组合入口） |
 
 状态取值：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）。
 
@@ -31,6 +31,7 @@
 
 ## 下一步
 
-1. 8 个候选都已动过：01、06 完整落地；02、03、04、05、07、08 为部分落地（各自缺口写在上表）。剩余深化按 [plan.md](./plan.md) 的「各候选落地要点」继续：04 的 descriptor 生成、07 的 adapter 化、02 的写入合批/网格提交、03 的 hook 收敛、05 的 66 处内联判定、08 的 barrel/mock 清理。
-2. 每项完成跑该层验收并单独提交，完成后把上表状态改成「已落地（提交）」。
-3. 结论按需落 ADR / `GLOSSARY.md`。
+1. 8 个候选均已落地，状态与提交见上表。02/03/04/05/07 的收尾提交集中在 `61a5a9b8b`–`f24a5a634`。
+2. 复验按报告内每张卡片的「after 之后，请这样验」：先跑 `pnpm --dir adlo/frontend run check:changed`（含 bridge parity、tab 持久化断言与受影响 vitest），再按卡片走桌面 / 浏览器两套手工链路。
+3. 08 的取舍已记录：`features/diff-viewer/index.ts` 是单一懒加载接缝（动态 import 需要它），`mock-shared-{pty,patch}.ts` 是四端 mock 组合入口——删除会让懒加载与 mock 组合失去单一入口，故保留而非“遗留未做”。
+4. 结论按需落 ADR / `GLOSSARY.md`。
