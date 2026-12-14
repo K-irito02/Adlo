@@ -16,7 +16,7 @@
 | 02 | 写入/解析/改网格/上报收进一个 module | Strong | in-process | 已落地（部分：可见性与解析预算独立，9bb7957e2；写入合批/网格提交/定时器保留在原位） |
 | 03 | 面板与中心共用一个 pane controller | Worth exploring | in-process | 已落地（部分：窗格动作与全局 effect，4b8f44b83；hook 层仍按面板/中心拆分） |
 | 04 | 四端接缝保留，手写扇出收回 descriptor | Worth exploring | ports & adapters | 已落地（部分：createForTab request 对象、mediaSession/update 不支持语义单一实现、parity 映射修正，9cb54c04c + 67af36a94；descriptor 生成全量四端未做） |
-| 05 | 标签宿主所有权收进一个 module | Strong | in-process | 已落地（部分：宿主判定单一 module，e9a5028f6；66 处内联判定与中心不变量仍待收） |
+| 05 | 标签宿主所有权收进一个 module | Strong | in-process | 已落地（部分：宿主判定单一 module；store 侧判定已改问它，bc258a6e5/e9a5028f6；界面组件内联判定与中心不变量待收） |
 | 06 | 差异代价分档下沉到 DiffViewer | Strong | in-process | 已落地（3b41fb973） |
 | 07 | 工作区作用域状态：一个 schema、一条剪枝 | Strong | ports & adapters | 已落地（部分：前端信封与单桶校验统一，ad5a8d57b；Rust schema/剪枝与 adapter 化未动） |
 | 08 | 删掉单实现 trait 与恒等映射 | Speculative | in-process | 已落地（部分：PTY trait + SHELL_MAP，ff7b692cf；barrel 与 mock 三件按删除测试保留） |
