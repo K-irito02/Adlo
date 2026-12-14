@@ -17,9 +17,9 @@
 | 03 | 面板与中心共用一个 pane controller | Worth exploring | in-process | 未开始 |
 | 04 | 四端接缝保留，手写扇出收回 descriptor | Worth exploring | ports & adapters | 未开始 |
 | 05 | 标签宿主所有权收进一个 module | Strong | in-process | 未开始 |
-| 06 | 差异代价分档下沉到 DiffViewer | Strong | in-process | 未开始 |
+| 06 | 差异代价分档下沉到 DiffViewer | Strong | in-process | 已落地（3b41fb973） |
 | 07 | 工作区作用域状态：一个 schema、一条剪枝 | Strong | ports & adapters | 未开始 |
-| 08 | 删掉单实现 trait 与恒等映射 | Speculative | in-process | 未开始 |
+| 08 | 删掉单实现 trait 与恒等映射 | Speculative | in-process | 已落地（ff7b692cf） |
 
 状态取值：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）。
 
@@ -31,6 +31,6 @@
 
 ## 下一步
 
-1. 选定一个候选（建议从 06 开始，影响面只有 3 个调用点）。
-2. 进入 grilling：约束、依赖分类、seam 放在哪、哪些测试能活下来。
-3. 结论按需落 ADR / `GLOSSARY.md`，并把本表状态改成「进行中 → 已落地」。
+1. 已落地 06（DiffViewer 拥有分档与重型渲染）与 08（删单实现 PTY trait 与恒等 SHELL_MAP）；按 [plan.md](./plan.md) 继续 01 → 02 → 03 → 05 → 07 → 04。
+2. 每项完成跑该层验收并单独提交，完成后把上表状态改成「已落地（提交）」。
+3. 结论按需落 ADR / `GLOSSARY.md`。
