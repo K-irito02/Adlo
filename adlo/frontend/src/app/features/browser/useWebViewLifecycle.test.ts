@@ -11,7 +11,6 @@ vi.mock('./webViewLifecyclePolicy', () => ({
 vi.mock('@shared/env', () => ({ isTauriShell: () => true }));
 vi.mock('./useBrowserThemeSync', () => ({ getResolvedTheme: () => 'light' }));
 vi.mock('./browserPoolSingleton', () => ({
-  shouldHostHideTab: () => true,
   browserPool: { destroyTab: vi.fn().mockResolvedValue(undefined) },
 }));
 

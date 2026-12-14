@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isTauriShell } from '@shared/env';
 import type { BrowserTabState } from '@stores/slices/browserSlice';
 import { useAppStore } from '@stores/slicedStore';
-import { shouldHostHideTab } from './browserPoolSingleton';
+import { shouldHostHideTab } from '@stores/slices/tabLocation';
 import { getResolvedTheme } from './useBrowserThemeSync';
 import { HIDDEN_WEBVIEW_OFFSCREEN_COORD } from './useWebViewVisibility';
 import { consumeFreshAndDecideWebViewCreation } from './webViewLifecyclePolicy';

@@ -3,14 +3,14 @@ import { isTauriShell } from '@shared/env';
 import { getOverlayManager, HIDDEN_WEBVIEW_OFFSCREEN_COORD } from '@shared/overlayManager';
 import type { BrowserTabState } from '@stores/slices/browserSlice';
 import { useAppStore } from '@stores/slicedStore';
-import { shouldHostHideTab, type BrowserHostId } from './browserPoolSingleton';
+import { shouldHostHideTab, type TabHostId } from '@stores/slices/tabLocation';
 
 export { WEBVIEW_OVERLAY_SELECTOR } from '@shared/overlayManager';
 export { HIDDEN_WEBVIEW_OFFSCREEN_COORD };
 
 interface UseWebViewVisibilityOptions {
   /** 宿主标识：E1 双宿主竞态守卫用，隐藏前确认 tab 仍归属本宿主。 */
-  hostId: BrowserHostId;
+  hostId: TabHostId;
   isVisible: boolean;
   overlayActive: boolean;
   isTabInPool: (tabId: string) => boolean;

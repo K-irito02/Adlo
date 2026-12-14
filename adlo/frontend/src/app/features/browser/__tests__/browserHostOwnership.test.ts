@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useAppStore } from '@stores/slicedStore';
-import { shouldHostHideTab } from '../browserPoolSingleton';
+import { shouldHostHideTab } from '@stores/slices/tabLocation';
 import { HIDDEN_WEBVIEW_OFFSCREEN_COORD } from '../useWebViewVisibility';
 
 describe('shouldHostHideTab（E1 双宿主竞态守卫）', () => {
