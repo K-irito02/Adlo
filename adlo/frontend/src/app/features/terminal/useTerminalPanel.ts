@@ -2,11 +2,9 @@ import { useMemo } from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { useShallow } from 'zustand/react/shallow';
 import { terminalSelectors, panelTabSelectors } from '@stores/selectors';
-import { activePaneOf, type TerminalPane } from '@stores/slices/terminalSliceTypes';
+import type { TerminalPane } from '@stores/slices/terminalSliceTypes';
 import { useTerminalDragDrop } from './useTerminalDragDrop';
-import { useTerminalTabActions } from './useTerminalTabActions';
-import { useTerminalPaneActions } from './useTerminalPaneActions';
-import { useTerminalShellManagement } from './useTerminalShellManagement';
+import { useTerminalPaneController } from './useTerminalPaneController';
 import { useTerminalViewport } from './useTerminalViewport';
 import type { TerminalProfile } from '@stores/types';
 
@@ -143,8 +141,8 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
 
   const hasActiveTab = activeTab != null;
 
-  const panes = useMemo(() => activeTab?.panes ?? [], [activeTab]);
-  const activePane = useMemo(() => (activeTab ? activePaneOf(activeTab) : undefined), [activeTab]);
+  const { panes, activePane, tabActions, paneActions, shell } =
+    useTerminalPaneController(activeTab);
 
   const { isDragging, dragOverTabId, handleDragStart, handleDragEnd, handleDragOver, handleDrop } =
     useTerminalDragDrop(terminalTabs, terminalReorderTabs);
@@ -152,8 +150,6 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
   const {
     handleXtermData,
     handleXtermResize,
-    handleCreatePane,
-    handleClosePane: closePane,
     handleCreateTab,
     handleSelectTab,
     handleCloseTab,
@@ -165,7 +161,7 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
     handleDoubleClick,
     handleEditSubmit,
     handleEditKeyDown,
-  } = useTerminalTabActions({ activeTab });
+  } = tabActions;
 
   const {
     handleAddPane,
@@ -174,11 +170,7 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
     handleReorderPanes,
     handleSwapPanes,
     handlePaneLabelChange,
-  } = useTerminalPaneActions({
-    activeTab,
-    handleCreatePane,
-    closePane,
-  });
+  } = paneActions;
 
   const {
     currentProfile,
@@ -200,10 +192,7 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
     handleOpenInCenterFromMenu,
     closeContextMenu,
     updateProfile,
-  } = useTerminalShellManagement({
-    handleCloseTab,
-    handleDoubleClick,
-  });
+  } = shell;
 
   const {
     navigatorCollapsed,
