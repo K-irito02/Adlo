@@ -18,7 +18,7 @@
 | 04 | 四端接缝保留，手写扇出收回 descriptor | Worth exploring | ports & adapters | 未开始 |
 | 05 | 标签宿主所有权收进一个 module | Strong | in-process | 已落地（部分：宿主判定单一 module，e9a5028f6；66 处内联判定与中心不变量仍待收） |
 | 06 | 差异代价分档下沉到 DiffViewer | Strong | in-process | 已落地（3b41fb973） |
-| 07 | 工作区作用域状态：一个 schema、一条剪枝 | Strong | ports & adapters | 未开始 |
+| 07 | 工作区作用域状态：一个 schema、一条剪枝 | Strong | ports & adapters | 已落地（部分：前端信封与单桶校验统一，ad5a8d57b；Rust schema/剪枝与 adapter 化未动） |
 | 08 | 删掉单实现 trait 与恒等映射 | Speculative | in-process | 已落地（部分：PTY trait + SHELL_MAP，ff7b692cf；barrel 与 mock 三件按删除测试保留） |
 
 状态取值：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）。
@@ -31,6 +31,6 @@
 
 ## 下一步
 
-1. 已落地 01、06；部分落地 02、03、05、08；剩 07（工作区状态 module）与 04（四端 descriptor）按 [plan.md](./plan.md) 继续。
+1. 已落地 01、06；部分落地 02、03、05、07、08；剩 04（四端 descriptor）按 [plan.md](./plan.md) 继续。
 2. 每项完成跑该层验收并单独提交，完成后把上表状态改成「已落地（提交）」。
 3. 结论按需落 ADR / `GLOSSARY.md`。
