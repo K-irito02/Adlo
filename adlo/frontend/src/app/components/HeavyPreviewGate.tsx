@@ -21,8 +21,9 @@ export interface HeavyPreviewGateProps {
 }
 
 /**
- * 大文件确认门（收尾 M1 抽取，EditorSurfaceShell/FilePreviewRenderers 共用）：
- * 居中图标 + 标题 + 体积说明 + “仍然打开”按钮，统一样式与无障碍语义。
+ * 大文件确认门（收尾 M1 抽取）：居中图标 + 标题 + 体积说明 + “仍然打开”按钮，
+ * 共用同一套样式与无障碍语义。文件预览（regions/right-panel）与差异查看
+ * （features/diff-viewer）共用，故放在 app/components，避免双向依赖。
  */
 export function HeavyPreviewGate({
   name,

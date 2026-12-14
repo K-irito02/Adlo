@@ -9,7 +9,7 @@ import { filterDiagnosticsForPath, detectEditorLanguage } from '@utils/workspace
 import { asWorkspaceID } from '@shared/branded';
 import { isExternalWorkspaceId } from '@stores/actions/externalWorkspace';
 import { buildOutlineFromContent } from '@shared/outline';
-import { TEXT_HEAVY_PREVIEW_CHARS } from '../heavyPreviewLimits';
+import { TEXT_HEAVY_PREVIEW_CHARS } from '@features/diff-viewer/diffCostTier';
 import { createEditorOutlineFollow, type OutlineFollow } from './editorOutlineFollow';
 import type { FilesPanelProps } from '../types';
 import type { RightPanelProps } from '@regions/RightPanel';

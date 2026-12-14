@@ -13,14 +13,11 @@ import {
 import { openMarkdownFileLink, openUrlByMethod } from '@features/preview/openByMethod';
 import { useMarkdownEmbedSrc } from '@features/preview/useMarkdownEmbedSrc';
 import { RevealHighlightLayers } from '@components/RevealHighlight';
-import { HeavyPreviewGate } from './HeavyPreviewGate';
+import { HeavyPreviewGate } from '@components/HeavyPreviewGate';
 import { formatBytes } from '@root/design-system/html';
 import { type FileCategory, isOfficeTempFile, usesBinaryMediaChannel } from './fileTypeRouter';
-import {
-  HEAVY_PREVIEW_BYTES,
-  confirmHeavyPreview,
-  isHeavyPreviewConfirmed,
-} from './heavyPreviewLimits';
+import { HEAVY_PREVIEW_BYTES } from './heavyPreviewLimits';
+import { confirmHeavyPreview, isHeavyPreviewConfirmed } from '@shared/heavyPreviewConfirm';
 import type { WorkspaceMediaSource } from '@adlo/kernel';
 import { useTCopy } from '@i18n/useTCopy';
 import { StickyContext } from './editor-support/stickyContextView';

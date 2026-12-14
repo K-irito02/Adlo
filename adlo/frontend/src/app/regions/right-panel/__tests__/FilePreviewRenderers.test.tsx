@@ -55,7 +55,7 @@ vi.mock('@features/preview/openByMethod', () => ({
 
 vi.mock('@components/RevealHighlight', () => ({ RevealHighlightLayers: () => null }));
 
-vi.mock('../HeavyPreviewGate', () => ({ HeavyPreviewGate: () => null }));
+vi.mock('@components/HeavyPreviewGate', () => ({ HeavyPreviewGate: () => null }));
 
 function media(path: string, url = `http://127.0.0.1/media/${path}`): WorkspaceMediaSource {
   return {

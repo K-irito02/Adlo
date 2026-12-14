@@ -15,8 +15,7 @@ import {
   getLanguageExtensionSync,
   languageSupportsFolding,
 } from '../editor/cmLanguages';
-import { profileDiffCost } from '../../regions/right-panel/diffCost';
-import { classifyDiffTier } from '../../regions/right-panel/heavyPreviewLimits';
+import { profileDiffCost, classifyDiffTier } from './diffCostTier';
 import {
   buildSharedExtensions,
   lineNumbersCompartment,

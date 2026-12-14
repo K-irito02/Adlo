@@ -14,7 +14,7 @@ import type { StoreApi } from 'zustand';
 import type { StoreState } from '../StoreState';
 import { createEditorTab } from '@utils/editorTabs';
 import { buildOutlineFromContent } from '@shared/outline';
-import { TEXT_HEAVY_PREVIEW_CHARS } from '../../regions/right-panel/heavyPreviewLimits';
+import { TEXT_HEAVY_PREVIEW_CHARS } from '@features/diff-viewer/diffCostTier';
 import {
   categorizeFile,
   isLegacyOfficeFile,

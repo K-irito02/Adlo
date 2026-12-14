@@ -23,8 +23,7 @@ import {
   COLLAPSE_UNCHANGED_CONFIG,
 } from './sharedExtensions';
 import { buildCollapsedUnchangedRanges, getMergeChunks } from './diffViewerUtils';
-import { profileDiffCost } from '../../regions/right-panel/diffCost';
-import { classifyDiffTier } from '../../regions/right-panel/heavyPreviewLimits';
+import { profileDiffCost, classifyDiffTier } from './diffCostTier';
 import { useTCopy } from '@app/i18n/useTCopy';
 import { cn } from '@/lib/utils';
 

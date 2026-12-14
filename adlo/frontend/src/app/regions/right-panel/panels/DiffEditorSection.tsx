@@ -1,30 +1,11 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import type { ChangesPanelProps } from '../types';
 import type { DiffEditorRef, EditorRef } from '@stores/types';
 
 import { detectEditorLanguage } from '@utils/workspacePaths';
 import { categorizeFile, usesBinaryMediaChannel } from '../fileTypeRouter';
-import {
-  classifyDiffTier,
-  confirmHeavyPreview,
-  getHeavyPreviewPanes,
-  heavyChangePreviewLength,
-  isHeavyPreviewConfirmed,
-} from '../heavyPreviewLimits';
-import { profileDiffCost } from '../diffCost';
-import { HeavyPreviewGate } from '../HeavyPreviewGate';
-import { formatBytes } from '@root/design-system/html';
+import { classifyDiffTier, profileDiffCost } from '@features/diff-viewer/diffCostTier';
 import { computePreviewDiffVisualRanges } from '@features/diff-viewer';
-import {
-  computeCollapsedUnchangedRangePairs,
-  computeHeavyLineChanges,
-} from '@features/diff-viewer';
-import { createScrollSync } from '@features/diff-viewer';
-import type {
-  CollapsedLineRange,
-  CollapsedLineRangePair,
-  HeavyLineChanges,
-} from '@features/diff-viewer';
 import type { PreviewDiffCollapsedRange } from '@features/diff-viewer';
 import { LazyMarkdownPreviewWrapper } from '@features/preview';
 import { resolvePreviewOwner } from '@features/preview/previewExternal';
@@ -118,8 +99,6 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
   const [_collapsedUnchangedDiffRanges, setCollapsedUnchangedDiffRanges] = useState<
     PreviewDiffCollapsedRange[]
   >([]);
-  // 大变更确认（收尾 R34-H2）：确认态跨面板共享；触发条件见 costTier（字符数或行数）。
-  const [, setChangeConfirmTick] = useState(0);
 
   const validation = latestPatchApplication?.validation;
   const changePreviewContent = changePreview?.currentContent ?? '';
@@ -134,103 +113,6 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
     [changePreview],
   );
   const costTier = costProfile ? classifyDiffTier(costProfile) : 'light';
-  const isHeavyPreview = costTier === 'heavy';
-
-  // 重型差异行号着色：只在确认后的 plain 双栏启用，首帧后计算，失败就不着色。
-  const [heavyLineChanges, setHeavyLineChanges] = useState<HeavyLineChanges | null>(null);
-  const [heavyCollapsedRanges, setHeavyCollapsedRanges] = useState<CollapsedLineRangePair[] | null>(
-    null,
-  );
-  const heavyBaseEditorRef = useRef<EditorRef | null>(null);
-  const heavyCurrentEditorRef = useRef<EditorRef | null>(null);
-  const expandHeavyCollapsedRange = useCallback(
-    (pane: 'base' | 'current', range: CollapsedLineRange) => {
-      setHeavyCollapsedRanges((prev) => {
-        if (!prev) {
-          return prev;
-        }
-        const index = prev.findIndex((pair) => {
-          const side = pair[pane];
-          return side !== null && side.fromLine === range.fromLine && side.toLine === range.toLine;
-        });
-        if (index < 0) {
-          return prev;
-        }
-        // 同一段未变更行在两侧成对折叠：展开一侧即展开另一侧。
-        return prev.filter((_, pairIndex) => pairIndex !== index);
-      });
-    },
-    [],
-  );
-  const expandHeavyBaseRange = useCallback(
-    (range: CollapsedLineRange) => expandHeavyCollapsedRange('base', range),
-    [expandHeavyCollapsedRange],
-  );
-  const expandHeavyCurrentRange = useCallback(
-    (range: CollapsedLineRange) => expandHeavyCollapsedRange('current', range),
-    [expandHeavyCollapsedRange],
-  );
-  const heavyLineMarkersArmed =
-    !!changePreview &&
-    isHeavyPreview &&
-    isHeavyPreviewConfirmed(selectedChangePreviewWorkspaceId, changePreview.path);
-  useEffect(() => {
-    if (!changePreview || !heavyLineMarkersArmed) {
-      setHeavyLineChanges(null);
-      setHeavyCollapsedRanges(null);
-      return;
-    }
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      const baseContent = changePreview.baseContent;
-      const currentContent = changePreview.currentContent;
-      const next = computeHeavyLineChanges(baseContent, currentContent);
-      if (cancelled) {
-        return;
-      }
-      setHeavyLineChanges(next);
-      setHeavyCollapsedRanges(next ? computeCollapsedUnchangedRangePairs(next) : null);
-    }, 0);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [changePreview, heavyLineMarkersArmed]);
-
-  useEffect(() => {
-    if (!heavyLineMarkersArmed) {
-      return;
-    }
-    const baseScroller = heavyBaseEditorRef.current?.getDomNode?.()?.querySelector('.cm-scroller');
-    const currentScroller = heavyCurrentEditorRef.current
-      ?.getDomNode?.()
-      ?.querySelector('.cm-scroller');
-    if (!(baseScroller instanceof HTMLElement) || !(currentScroller instanceof HTMLElement)) {
-      return;
-    }
-    const controller = createScrollSync(baseScroller, currentScroller);
-    controller.attach();
-    return () => controller.detach();
-  }, [editorMountVersion, heavyLineMarkersArmed]);
-  const baseLineNumberHighlights = useMemo(
-    () =>
-      heavyLineChanges
-        ? [
-            {
-              lines: heavyLineChanges.removed,
-              className: 'adl-cm-line-number--removed',
-            },
-          ]
-        : undefined,
-    [heavyLineChanges],
-  );
-  const currentLineNumberHighlights = useMemo(
-    () =>
-      heavyLineChanges
-        ? [{ lines: heavyLineChanges.added, className: 'adl-cm-line-number--added' }]
-        : undefined,
-    [heavyLineChanges],
-  );
 
   const changePreviewLanguage = useMemo(() => {
     return detectEditorLanguage(changePreview?.path);
@@ -439,123 +321,10 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
     return null;
   }
 
-  // 大变更确认门（收尾 R34-H2）：markdown 预览 whole-document 解析与 DiffViewer
-  // 全量 diff 计算同样怕巨型内容；重型判定见 costTier（字符数或行数）。
-  // 事项3：体积取 base/current 较大者——删除型 current 为空，只看 current 会放行
-  // 巨型 base 直渲染（白屏/卡顿源头）；确认后渲染，不强制限制（用户仍可"仍然打开"）。
-  const heavyContentLength = heavyChangePreviewLength(
-    changePreview.baseContent,
-    changePreview.currentContent,
-  );
-  if (
-    (changePreviewCategory === 'markdown' ||
-      changePreviewCategory === 'code' ||
-      changePreviewCategory === 'text') &&
-    isHeavyPreview &&
-    !isHeavyPreviewConfirmed(selectedChangePreviewWorkspaceId, changePreview.path)
-  ) {
-    return (
-      <>
-        {validationBanner}
-        <div
-          ref={setPreviewShellRef}
-          className="adl-tool-editor adl-tool-editor--changes"
-          data-testid="changes-preview-shell"
-        >
-          <div className="adl-tool-editor__surface adl-tool-editor__surface--preview">
-            <HeavyPreviewGate
-              name={changePreview.path}
-              sizeText={formatBytes(heavyContentLength)}
-              hintKey="heavyPreviewHintDiff"
-              titleKey="heavyPreviewTitleDiff"
-              onConfirm={() => {
-                confirmHeavyPreview(selectedChangePreviewWorkspaceId, changePreview.path);
-                setChangeConfirmTick((tick) => tick + 1);
-              }}
-            />
-          </div>
-        </div>
-      </>
-    );
-  }
+  // 重型确认门与 plain 双栏由 DiffViewer 自己拥有（features/diff-viewer）；
+  // 调用方只给内容与身份，不再各自判档或拼重型渲染。
 
-  // 方案A-2（白屏根治）：重型确认后不走 MergeView。日志实证 new EditorView 即占
-  // 1.3~1.5s（11.5k 行非虚拟化 widget DOM）；plain CodeEditor 只挂可视行。
-  // 删除型展 base、新增型展 current、双侧重型双 pane 独立滚动；增删语义由门文案承担。
-  const heavyConfirmed =
-    (changePreviewCategory === 'markdown' ||
-      changePreviewCategory === 'code' ||
-      changePreviewCategory === 'text') &&
-    isHeavyPreview &&
-    isHeavyPreviewConfirmed(selectedChangePreviewWorkspaceId, changePreview.path);
-  const heavyPanes = heavyConfirmed
-    ? getHeavyPreviewPanes(changePreview.baseContent, changePreview.currentContent)
-    : [];
-  if (heavyConfirmed && heavyPanes.length > 0) {
-    return (
-      <>
-        {validationBanner}
-        <div
-          ref={setPreviewShellRef}
-          className="adl-tool-editor adl-tool-editor--changes"
-          data-testid="changes-preview-shell"
-        >
-          <div
-            className="adl-tool-editor__surface"
-            style={
-              heavyPanes.length > 1
-                ? { display: 'flex', flexDirection: 'row', height: '100%' }
-                : undefined
-            }
-          >
-            {heavyPanes.map((pane) => (
-              <div
-                key={pane}
-                style={
-                  heavyPanes.length > 1
-                    ? { flex: '1 1 0', minWidth: 0, height: '100%' }
-                    : { height: '100%' }
-                }
-              >
-                <Suspense fallback={<ChunkLoadingFallback />}>
-                  <CodeEditor
-                    value={
-                      pane === 'base' ? changePreview.baseContent : changePreview.currentContent
-                    }
-                    language="plaintext"
-                    theme={changePreviewTheme}
-                    readOnly={true}
-                    lineNumbers={lineNumbersEnabled}
-                    wordWrap={wordWrapEnabled}
-                    onMount={(editor) => {
-                      if (pane === 'base') {
-                        heavyBaseEditorRef.current = editor;
-                      } else {
-                        heavyCurrentEditorRef.current = editor;
-                      }
-                      handleEditorMount(editor);
-                    }}
-                    fileKey={`${changePreview.path}#${pane}`}
-                    lineNumberHighlights={
-                      pane === 'base' ? baseLineNumberHighlights : currentLineNumberHighlights
-                    }
-                    collapsedLineRanges={
-                      pane === 'base'
-                        ? heavyCollapsedRanges?.flatMap((pair) => pair.base ?? [])
-                        : heavyCollapsedRanges?.flatMap((pair) => pair.current ?? [])
-                    }
-                    onExpandCollapsedRange={
-                      pane === 'base' ? expandHeavyBaseRange : expandHeavyCurrentRange
-                    }
-                  />
-                </Suspense>
-              </div>
-            ))}
-          </div>
-        </div>
-      </>
-    );
-  }
+  // 重型 plain 双栏由 DiffViewer 渲染（确认门之后），调用方不再拼 pane。
 
   return (
     <>
@@ -621,6 +390,7 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
                 lineNumbers={lineNumbersEnabled}
                 wordWrap={wordWrapEnabled}
                 fileKey={changePreview.path}
+                workspaceId={selectedChangePreviewWorkspaceId}
                 onMount={handleEditorMount}
                 extensions={diffExtensions}
                 onCollapsedUnchangedRangesChange={setCollapsedUnchangedDiffRanges}

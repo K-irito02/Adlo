@@ -64,7 +64,7 @@ import {
   isExternalWorkspaceId,
   splitAbsolutePath,
 } from './externalWorkspace';
-import { TEXT_HEAVY_PREVIEW_CHARS } from '../../regions/right-panel/heavyPreviewLimits';
+import { TEXT_HEAVY_PREVIEW_CHARS } from '@features/diff-viewer/diffCostTier';
 import { fileZh } from '../../i18n/zh-CN/file';
 import { fileEn } from '../../i18n/en-US/file';
 import { resolveAppLanguage } from '../../i18n/resolveLanguage';

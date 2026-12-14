@@ -445,8 +445,7 @@ describe('openFileGeneric heavy text', () => {
       fileContent: 'old content',
       openTabs: [{ path: 'old.md' }],
     });
-    const { TEXT_HEAVY_PREVIEW_CHARS } =
-      await import('../../../regions/right-panel/heavyPreviewLimits');
+    const { TEXT_HEAVY_PREVIEW_CHARS } = await import('../../../features/diff-viewer/diffCostTier');
     const huge = `# Title\n${'x'.repeat(TEXT_HEAVY_PREVIEW_CHARS + 16)}`;
 
     await openFileGeneric(set as never, get as never, 'huge.md', getNextFileRequestSeq(), {
@@ -739,8 +738,7 @@ describe('openChangePreviewGeneric failure (事项3：门被旧预览侵占）',
     });
     mockReportError(get);
     const key = `heavy-nocache-${Date.now()}`;
-    const { TEXT_HEAVY_PREVIEW_CHARS } =
-      await import('../../../regions/right-panel/heavyPreviewLimits');
+    const { TEXT_HEAVY_PREVIEW_CHARS } = await import('../../../features/diff-viewer/diffCostTier');
     const huge = 'x'.repeat(TEXT_HEAVY_PREVIEW_CHARS + 16);
 
     await openChangePreviewGeneric(

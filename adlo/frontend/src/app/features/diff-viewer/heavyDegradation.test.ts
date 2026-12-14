@@ -3,15 +3,19 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 /**
- * 重型差异降级渲染接线守卫（方案A）。
- * 5.6MB 级删除型变更曾直挂全量 MergeView（字符标记/合并按钮/语法高亮全开），
- * 阻塞主线程致最小化还原黑屏、缩放卡顿。以下接线缺一即回退，测试锁死。
+ * 差异降级与重型路径的接线守卫。
+ *
+ * 分档与「重型怎么画」已收进 DiffViewer / HeavyDiffPanes（06）：
+ * 调用方只给内容与身份，不再各自判档、拼 plain 双栏或出确认门。
+ * 这里锁的是接线与降级选项，行为选择由 DiffViewer.tier.test.tsx 覆盖。
  */
 const inlineSource = readFileSync(new URL('./InlineDiffViewer.tsx', import.meta.url), 'utf8');
 const sideBySideSource = readFileSync(
   new URL('./SideBySideDiffViewer.tsx', import.meta.url),
   'utf8',
 );
+const diffViewerSource = readFileSync(new URL('./DiffViewer.tsx', import.meta.url), 'utf8');
+const heavyPanesSource = readFileSync(new URL('./HeavyDiffPanes.tsx', import.meta.url), 'utf8');
 const foldHookSource = readFileSync(
   new URL('../editor/useFoldMarkerAutoHide.ts', import.meta.url),
   'utf8',
@@ -20,8 +24,16 @@ const diffSectionSource = readFileSync(
   new URL('../../regions/right-panel/panels/DiffEditorSection.tsx', import.meta.url),
   'utf8',
 );
+const patchReviewSource = readFileSync(
+  new URL('../../regions/right-panel/panels/PatchReviewSection.tsx', import.meta.url),
+  'utf8',
+);
+const editorSurfaceSource = readFileSync(
+  new URL('../../regions/right-panel/EditorSurfaceShell.tsx', import.meta.url),
+  'utf8',
+);
 
-describe('heavy diff degradation wiring (方案A)', () => {
+describe('heavy diff degradation wiring', () => {
   it('inline：重型关字符标记 / gutter / 删除块着色，只读下关合并按钮', () => {
     expect(inlineSource).toContain('highlightChanges: !isHeavy && !isDegraded');
     // 行号关闭时 merge gutter 也必须关闭（整条装订线隐藏）。
@@ -51,27 +63,26 @@ describe('heavy diff degradation wiring (方案A)', () => {
     expect(sideBySideSource).toContain('requestMeasure');
   });
 
-  it('DiffEditorSection：透传 fileKey（杀 11MB original+modified 拼接）+ 差异门文案', () => {
+  it('DiffViewer 是分档唯一入口：确认门与 plain 双栏都由它拥有', () => {
+    expect(diffViewerSource).toContain('classifyDiffTier(profileDiffCost');
+    expect(diffViewerSource).toContain('HeavyPreviewGate');
+    expect(diffViewerSource).toContain('HeavyDiffPanes');
+    expect(diffViewerSource).toContain('hintKey="heavyPreviewHintDiff"');
+  });
+
+  it('三个调用点不再各自为差异出确认门（文件预览自己的文本门不受此约束）', () => {
+    expect(patchReviewSource).not.toContain('HeavyPreviewGate');
+    expect(diffSectionSource).not.toContain('HeavyPreviewGate');
+    expect(patchReviewSource).not.toContain('classifyDiffTier');
+    expect(editorSurfaceSource).not.toMatch(/classifyDiffTier\(/);
+  });
+
+  it('DiffEditorSection：heavy 档只保留大纲 / 行范围跳过，不再拼重型渲染', () => {
+    expect(diffSectionSource.match(/costTier === 'heavy'/g)).toHaveLength(2);
+    expect(diffSectionSource).not.toContain('getHeavyPreviewPanes');
+    expect(diffSectionSource).not.toContain('createScrollSync');
     expect(diffSectionSource).toContain('fileKey={changePreview.path}');
-    expect(diffSectionSource).toContain('heavyPreviewHintDiff');
-  });
-
-  it('DiffEditorSection：重型确认后走 plain 分 pane（不挂 MergeView）', () => {
-    expect(diffSectionSource).toContain('getHeavyPreviewPanes');
-    expect(diffSectionSource).toContain('language="plaintext"');
-  });
-
-  it('大纲双跳过（重型不解析 5.6MB 生成大纲，与开文件重型跳过同例）', () => {
-    expect(diffSectionSource).toContain('costTier');
-    const filtersSource = readFileSync(
-      new URL(
-        '../../regions/right-panel/panels/ChangesPanel/useChangesFilters.ts',
-        import.meta.url,
-      ),
-      'utf8',
-    );
-    // 面板与侧栏同源判定；三元档语义由 diffCost.test.ts 的 shouldSkipChangeOutline 用例锁定。
-    expect(filtersSource).toMatch(/shouldSkipChangeOutline\(/);
+    expect(diffSectionSource).toContain('workspaceId={selectedChangePreviewWorkspaceId}');
   });
 
   it('两处 viewer：关闭 fold 标记轮询（100ms×12 forceParsing+重配风暴）', () => {
@@ -81,13 +92,6 @@ describe('heavy diff degradation wiring (方案A)', () => {
     // 事项1 根因：无语法加载器的语言（plaintext 等）不产生折叠标记，必须禁用轮询。
     expect(inlineSource).toMatch(/isHeavy \|\| isDegraded \|\| !languageSupportsFolding/);
     expect(sideBySideSource).toMatch(/isHeavy \|\| isDegraded \|\| !languageSupportsFolding/);
-  });
-
-  it('DiffEditorSection：heavy 档同时跳过 diff ranges 与大纲，且确认门/plain 双栏共用同一判定', () => {
-    expect(diffSectionSource.match(/costTier === 'heavy'/g)).toHaveLength(3);
-    expect(diffSectionSource).toContain("const isHeavyPreview = costTier === 'heavy'");
-    expect(diffSectionSource).toContain('!isHeavyPreviewConfirmed');
-    expect(diffSectionSource).toMatch(/isHeavyPreview &&\s+isHeavyPreviewConfirmed/);
   });
 
   it('两处 viewer：ResizeObserver 回节流（拖拽缩放不风暴重测量）', () => {
@@ -103,7 +107,7 @@ describe('heavy diff degradation wiring (方案A)', () => {
     expect(codeEditorSource).toMatch(/useFoldMarkerAutoHide\([\s\S]*?!languageSupportsFolding/);
   });
 
-  it('CodeEditor：重型折叠区间通过虚线分隔 widget 应用，并同步滚动', () => {
+  it('CodeEditor：重型折叠区间通过虚线分隔 widget 应用', () => {
     const codeEditorSource = readFileSync(
       new URL('../editor/CodeEditor.tsx', import.meta.url),
       'utf8',
@@ -111,22 +115,17 @@ describe('heavy diff degradation wiring (方案A)', () => {
     expect(codeEditorSource).toContain('buildCollapsedLinesExtension(');
     expect(codeEditorSource).toContain('collapsedLinesCompartment.reconfigure(');
     expect(codeEditorSource).toContain('collapsedLineRanges ?? []');
-    expect(diffSectionSource).toContain('createScrollSync(');
-    expect(diffSectionSource).toContain('controller.attach()');
   });
 
-  it('DiffEditorSection：重型确认后异步计算行号标记并下发给 plain 双栏', () => {
-    const codeEditorSource = readFileSync(
-      new URL('../editor/CodeEditor.tsx', import.meta.url),
-      'utf8',
-    );
-    expect(diffSectionSource).toContain('computeHeavyLineChanges(');
-    expect(diffSectionSource).toContain('lineNumberHighlights={');
-    expect(diffSectionSource).toContain('collapsedLineRanges={');
-    expect(diffSectionSource).toContain('adl-cm-line-number--removed');
-    expect(diffSectionSource).toContain('adl-cm-line-number--added');
-    expect(diffSectionSource).toContain('setTimeout');
-    expect(codeEditorSource).toContain('lineMarkerCompartment.reconfigure');
+  it('HeavyDiffPanes：滚动同步、行号标记与折叠都在同一个 module 内', () => {
+    expect(heavyPanesSource).toContain('createScrollSync(');
+    expect(heavyPanesSource).toContain('controller.attach()');
+    expect(heavyPanesSource).toContain('computeHeavyLineChanges(');
+    expect(heavyPanesSource).toContain('lineNumberHighlights=');
+    expect(heavyPanesSource).toContain('collapsedLineRanges=');
+    expect(heavyPanesSource).toContain('adl-cm-line-number--removed');
+    expect(heavyPanesSource).toContain('adl-cm-line-number--added');
+    expect(heavyPanesSource).toContain('setTimeout');
   });
 
   it('SearchSettingsDialog：陈旧选中 id 走可见性派生回退（复审 M2）', () => {

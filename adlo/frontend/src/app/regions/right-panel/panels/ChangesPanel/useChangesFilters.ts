@@ -10,7 +10,7 @@ import type {
 import { buildChangeEntries, buildChangeTree } from '@regions/right-panel/changesTree';
 import { collectDirectoryPaths } from '@features/file-tree';
 import { getDefaultExpandedOutlineIds, outlineForChangePreview } from '@features/outline';
-import { shouldSkipChangeOutline } from '@regions/right-panel/heavyPreviewLimits';
+import { shouldSkipChangeOutline } from '@features/diff-viewer/diffCostTier';
 import { summarizePatchSet } from '@features/patch-review';
 import { joinPathSegments } from '@app/utils/workspacePaths';
 import type { TreeExpansion } from '@stores/slices/uiSliceTypes';

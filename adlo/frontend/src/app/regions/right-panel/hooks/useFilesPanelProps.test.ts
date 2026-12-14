@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { outlineForEditorText } from './useFilesPanelProps';
-import { TEXT_HEAVY_PREVIEW_CHARS } from '../heavyPreviewLimits';
+import { TEXT_HEAVY_PREVIEW_CHARS } from '@features/diff-viewer/diffCostTier';
 
 describe('outlineForEditorText（打字后大纲跟手）', () => {
   it('按最新正文重建锚点，而不是沿用打开时的旧大纲', () => {

@@ -1,13 +1,10 @@
 import React, { lazy, Suspense, useCallback, useState } from 'react';
 import { EditorView } from '@codemirror/view';
 import { FilePreviewRenderers } from './FilePreviewRenderers';
-import { HeavyPreviewGate } from './HeavyPreviewGate';
-import {
-  TEXT_HEAVY_PREVIEW_CHARS,
-  confirmHeavyPreview,
-  isHeavyPreviewConfirmed,
-  isHeavyTextCategory,
-} from './heavyPreviewLimits';
+import { HeavyPreviewGate } from '@components/HeavyPreviewGate';
+import { isHeavyTextCategory } from './heavyPreviewLimits';
+import { TEXT_HEAVY_PREVIEW_CHARS } from '@features/diff-viewer/diffCostTier';
+import { confirmHeavyPreview, isHeavyPreviewConfirmed } from '@shared/heavyPreviewConfirm';
 import { formatBytes } from '@root/design-system/html';
 import type { EditorRef, DiffEditorRef } from '@stores/types';
 import { useAppStore } from '@stores/slicedStore';
