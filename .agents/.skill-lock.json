@@ -6,10 +6,10 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git",
       "skillPath": ".claude/skills/ui-ux-pro-max",
-      "skillFolderHash": "9782a3501acfc6ddc2e2cc866df96d69620b202d",
+      "skillFolderHash": "930b7c9a0d9c138a448fb3739488ae0affe5d0de",
       "pluginName": "ui-ux-pro-max",
       "installedAt": "2026-02-16T05:42:25.228Z",
-      "updatedAt": "2026-12-15T09:17:17.508Z"
+      "updatedAt": "2026-12-15T10:32:22.784Z"
     },
     "qt-architecture": {
       "source": "l3digital-net/claude-code-plugins",
