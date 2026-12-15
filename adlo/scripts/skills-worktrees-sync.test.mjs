@@ -1,11 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  backupOrphanDirs,
   chooseSkillWinner,
   newestMtimeMs,
+  parseDirtySkillNames,
   planWorktreeSkills,
   snapshotSkill,
   sameDesired,
@@ -99,8 +102,79 @@ test("planWorktreeSkills syncs all three trees, deletions, mirrors, and removed 
       "deleted upstream files must be pruned in stale worktrees",
     );
     assert.ok(
-      plan.removals.some((item) => item.name === "retired" && item.worktree.branch === "slot-2"),
-      "orphan skill dirs must be removed as retired leftovers",
+      plan.orphans.some((item) => item.name === "retired" && item.worktree.branch === "slot-2"),
+      "orphan skill dirs must be reported for explicit retired cleanup",
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("parseDirtySkillNames extracts changed skill names from porcelain status", () => {
+  const names = parseDirtySkillNames(
+    [
+      " M .agents/skills/parallel-branch-development/SKILL.md",
+      "?? .opencode/skills/new-skill/SKILL.md",
+      "?? docs/unrelated.md",
+    ].join("\n"),
+  );
+  assert.deepEqual([...names].sort(), ["new-skill", "parallel-branch-development"]);
+});
+
+test("backupOrphanDirs copies orphan directories before pruning", () => {
+  const { root, worktrees } = makeWorktrees();
+  try {
+    writeSkill(worktrees[1], "retired", "SKILL.md", "old\n");
+    const dir = path.join(worktrees[1].path, ".agents/skills/retired");
+    const backupRoot = path.join(root, "backups");
+    const backups = backupOrphanDirs(
+      [{ name: "retired", worktree: worktrees[1], tree: ".agents/skills", dir }],
+      { backupRoot, stamp: "test" },
+    );
+    assert.equal(backups.length, 1);
+    assert.equal(fs.existsSync(path.join(backups[0].backup, "SKILL.md")), true);
+    assert.equal(fs.readFileSync(path.join(backups[0].backup, "SKILL.md"), "utf8"), "old\n");
+    assert.equal(fs.existsSync(path.join(dir, "SKILL.md")), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("dirty tracked project skills are conflicts, not copied across aligned worktrees", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "adl-skill-worktrees-git-"));
+  try {
+    const runGit = (cwd, args) => {
+      const result = spawnSync("git", args, { cwd, encoding: "utf8" });
+      assert.equal(result.status, 0, `git ${args.join(" ")} failed: ${result.stderr}`);
+    };
+    const main = path.join(root, "main");
+    fs.mkdirSync(main);
+    runGit(root, ["init", "-q", main]);
+    runGit(main, ["config", "user.email", "test@example.com"]);
+    runGit(main, ["config", "user.name", "Test"]);
+    writeSkill({ path: main }, "proj", "SKILL.md", "v1\n");
+    runGit(main, ["add", ".agents/skills/proj/SKILL.md"]);
+    runGit(main, ["commit", "-q", "-m", "init"]);
+    const slot1 = path.join(root, "slot-1");
+    const slot2 = path.join(root, "slot-2");
+    runGit(main, ["worktree", "add", "-q", "-b", "slot-1", slot1]);
+    runGit(main, ["worktree", "add", "-q", "-b", "slot-2", slot2]);
+    fs.writeFileSync(path.join(slot1, ".agents/skills/proj/SKILL.md"), "dirty\n");
+
+    const worktrees = [
+      { path: main, branch: "main" },
+      { path: slot1, branch: "slot-1" },
+      { path: slot2, branch: "slot-2" },
+    ];
+    const plan = planWorktreeSkills(worktrees, { lockNames: new Set() });
+    assert.ok(
+      plan.conflicts.some(
+        (conflict) => conflict.name === "proj" && conflict.reason === "dirty-worktree",
+      ),
+    );
+    assert.equal(
+      plan.plans.some((item) => item.name === "proj"),
+      false,
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

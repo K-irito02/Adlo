@@ -26,6 +26,7 @@ import {
   sessionsDirFor,
   summarizeSessions,
 } from "./worktree-registry.mjs";
+import { planWorktreeSkills } from "./skills-worktrees-sync.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -113,7 +114,18 @@ if (hooksState === "missing") {
 }
 
 function buildWorktreeTable(currentToplevel) {
-  const rows = listWorktrees(currentToplevel).map((worktree) => {
+  const worktrees = listWorktrees(currentToplevel);
+  const skillPlan = worktrees.length > 1 ? planWorktreeSkills(worktrees) : null;
+  const skillDriftPaths = new Set([
+    ...(skillPlan?.plans ?? []).map((item) => item.worktree.path),
+    ...(skillPlan?.orphans ?? []).map((item) => item.worktree.path),
+  ]);
+  const skillConflictPaths = new Set(
+    (skillPlan?.conflicts ?? []).flatMap((conflict) =>
+      conflict.worktrees.map((item) => item.worktree),
+    ),
+  );
+  const rows = worktrees.map((worktree) => {
     const behindAhead = worktree.branch
       ? git(["rev-list", "--left-right", "--count", `main...${worktree.branch}`], worktree.path)
           .split(/\s+/)
@@ -122,11 +134,19 @@ function buildWorktreeTable(currentToplevel) {
     const dirtyCount = git(["status", "--porcelain"], worktree.path)
       .split(/\r?\n/)
       .filter(Boolean).length;
+    const skills = !skillPlan
+      ? "—"
+      : skillConflictPaths.has(worktree.path)
+        ? "conflict"
+        : skillDriftPaths.has(worktree.path)
+          ? "drift"
+          : "ok";
     return {
       branch: worktree.branch ?? (worktree.detached ? "(detached)" : "—"),
       base: behindAhead.length === 2 ? `${behindAhead[0]}/${behindAhead[1]}` : "—",
       dirty: String(dirtyCount),
       deps: depsState(worktree.path),
+      skills,
       sessions: summarizeSessions(readActiveSessions(worktree.path)),
       path: worktree.path,
     };
@@ -151,21 +171,40 @@ function buildWorktreeTable(currentToplevel) {
     "deps",
     rows.map((row) => row.deps),
   );
+  const skillsWidth = width(
+    "skills",
+    rows.map((row) => row.skills),
+  );
   const sessionsWidth = width(
     "sessions",
     rows.map((row) => row.sessions),
   );
 
-  return [
+  const table = [
     "[WORKTREES]",
     `  ${"branch".padEnd(branchWidth)}  ${baseHeader.padEnd(baseWidth)}  ${"dirty".padEnd(
       dirtyWidth,
-    )}  ${"deps".padEnd(depsWidth)}  ${"sessions".padEnd(sessionsWidth)}  path`,
+    )}  ${"deps".padEnd(depsWidth)}  ${"skills".padEnd(skillsWidth)}  ${"sessions".padEnd(
+      sessionsWidth,
+    )}  path`,
     ...rows.map(
       (row) =>
         `  ${row.branch.padEnd(branchWidth)}  ${row.base.padEnd(baseWidth)}  ${row.dirty.padEnd(
           dirtyWidth,
-        )}  ${row.deps.padEnd(depsWidth)}  ${row.sessions.padEnd(sessionsWidth)}  ${row.path}`,
+        )}  ${row.deps.padEnd(depsWidth)}  ${row.skills.padEnd(skillsWidth)}  ${row.sessions.padEnd(
+          sessionsWidth,
+        )}  ${row.path}`,
     ),
-  ].join("\n");
+  ];
+  if (skillPlan) {
+    const issues = skillPlan.plans.length + skillPlan.orphans.length + skillPlan.conflicts.length;
+    if (issues > 0) {
+      table.push(
+        `[worktree:env] WARN skills drift: ${skillPlan.plans.length} pending, ` +
+          `${skillPlan.orphans.length} orphan, ${skillPlan.conflicts.length} conflict; ` +
+          "run: pnpm --dir adlo run skills:worktrees:sync",
+      );
+    }
+  }
+  return table.join("\n");
 }

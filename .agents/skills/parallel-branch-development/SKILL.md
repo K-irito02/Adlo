@@ -294,7 +294,7 @@ stale `active`（>24h 未更新）用 `pnpm --dir adlo run worktree:sessions -- 
 ## 8. 禁止事项
 
 1. 两个会话进入同一工作树（含“只读看一眼”）。
-2. 跨工作树直接编辑文件；协作只走“提交 + 合并”。
+2. 跨工作树直接编辑文件；协作只走“提交 + 合并”。唯一授权例外是分支对齐后（HEAD 一致且工作区干净）的 `local-docs:sync` / `skills:worktrees:sync` 批量副本对齐；不得借此手工改其它工作树的源码或 tracked 技能。
 3. 在非自己专属目录用破坏性命令。
 4. 在分支工作树内写入多分支共享且被 git 跟踪的记忆/笔记类目录。
 5. 共享 `CARGO_TARGET_DIR`，或同时开两个 Tauri debug 实例。

@@ -14,7 +14,7 @@
 | `skills:apply -- --all` | 从上游刷新**已安装**技能，应用本地 overlay，然后依次 mirror / lock / docs / verify；输出逐文件变更清单并写 Markdown 差异报告；缺失目录不会被补装，那要用 `skills:restore` |
 | `skills:retire <name>` | 退役上游已删除的第三方技能：备份 `.agents/skills/<name>` 到 `.adl-instance/skill-retire-backups/`，批量移除三个技能目录、lock 条目、`SKILLS.md` 行与计数、`.gitignore` 对应三行，再跑 verify |
 | `skills:mirror -- --all` | 把 `.agents/skills` 同步到两个镜像；`--check` 只比对 |
-| `skills:worktrees:sync` | 跨全部 git worktree 对齐技能整树（`.agents` / `.opencode` / `.trae`，含新增/修改/删除、镜像、退役残留清理与 junction 跳过）；第三方技能仍 gitignored，项目自建技能在 HEAD 对齐后参与同步 |
+| `skills:worktrees:sync` | 跨全部 git worktree 对齐技能整树（`.agents` / `.opencode` / `.trae`，含新增/修改/删除、镜像与 junction 跳过）；第三方技能仍 gitignored，项目自建技能仅在 HEAD 对齐且技能目录无未提交修改时参与；退役残留默认保留，`--prune-orphans` 备份到 `.adl-instance/skills-worktrees-orphans/` 后移除；支持 `--report <path>` |
 | `skills:worktrees:check` / `check:skills-worktrees` | `skills:worktrees:sync` 的 `--check` 只读版本；分叉/冲突退出码 1，单工作树自动跳过 |
 | `skills:lock` | 用上游 `git rev-parse HEAD:<skillPath>` 刷新 lock 哈希；`--check` 只报告漂移 |
 | `skills:docs` | 刷新 `SKILLS.md` 的计数、§4 标题、调用名与缺失行；`--check` 只报告 |
@@ -51,10 +51,12 @@
   - 扫描所有 git worktree 的三个技能目录（`.agents/skills`、`.opencode/skills`、`.trae/skills`）；
   - 每个技能以各工作树 `.agents/skills/<name>` 中**最近修改**的整树为源（mtime ±1s 内内容不同 → 冲突，不覆盖）；
   - 同步整棵树（新增、修改、删除文件都处理）到所有工作树的三目录，保持内部镜像与跨树一致；
-  - 项目自建技能是 git 跟踪文件：只在所有工作树 HEAD 对齐时参与同步，分支未对齐时由 git 自己管理（跳过并提示 `heads-differ`）；
-  - 不在 lock、也不被任何工作树 git 跟踪的残留技能目录视为退役副本并移除；
+  - 项目自建技能是 git 跟踪文件：只在所有工作树 HEAD 对齐且相关技能目录无未提交修改时参与同步；分支未对齐时跳过并提示 `heads-differ`，工作区脏时报 `dirty-worktree` 冲突（先提交并合并对齐）；
+  - 不在 lock、也不被任何工作树 git 跟踪的残留技能目录只报告、不自动删除；显式加 `--prune-orphans` 时先备份到 `.adl-instance/skills-worktrees-orphans/<时间戳>/` 再移除；
+  - 输出每个同步项的具体变更文件（`+`/`~`/`-`）；可加 `--report <path>` 写 Markdown 报告；冲突（同刻内容不同、`dirty-worktree`）不覆盖并返回退出码 1；
   - junction（如媒体仓 `video-shotcraft`）保持链接不写穿。
 - `pnpm --dir adlo run skills:worktrees:check`（`check:skills-worktrees`）只报告分叉/冲突，退出码 1；单工作树（CI / 全新检出）自动跳过，并已加入 `check:all`。
+- `worktree:env --all` 的 `[WORKTREES]` 表新增 `skills` 列（`ok` / `drift` / `conflict`），有分叉时打印修复命令。
 - 技能更新流程不变：先 `skills:apply` / `skills:restore`，再提交并合并分支，最后 `skills:worktrees:sync` 让其它工作树的本地副本对齐；第三方技能继续保持 gitignored。
 
 ## 更新报告与交付要求（每次更新必须执行）

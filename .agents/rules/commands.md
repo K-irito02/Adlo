@@ -20,7 +20,7 @@ alwaysApply: false
 | `pnpm run dev:stop` | 停止本工作树的 dev 实例，释放 `target/debug` 构建产物锁 |
 | `pnpm run demo:heavy:start\|refresh\|stop` | 重型差异演示：`start` 从 HEAD 生成演示 lockfile，`refresh` 在 pnpm 自动修复后重新应用，`stop` 还原；只改 `adlo/pnpm-lock.yaml`，非演示改动时拒绝覆盖 |
 | `pnpm run prototype:serve` | 起原型静态服务（根目录 `adlo/frontend/`，固定 5200 端口，Ctrl+C 退出；不放宽端口） |
-| `pnpm run worktree:env` | 输出并行开发所需的 `[ENV]` 快照（分支 / base / dirty / instance / hooks / graph）；加 `-- --all` 追加 `[WORKTREES]` 全仓对照表 |
+| `pnpm run worktree:env` | 输出并行开发所需的 `[ENV]` 快照（分支 / base / dirty / instance / hooks / graph）；加 `-- --all` 追加 `[WORKTREES]` 全仓对照表（含 `skills` 对齐状态列，漂移时提示 `skills:worktrees:sync`） |
 | `pnpm run worktree:disk` | 跨工作树磁盘报告（target / debug / release / `.adl-instance` / node_modules / 上次清理时间 / 会话占用）；`-- --only <branch,…> --clean` 点名清产物（默认只删 `target/`，依赖与 dev 状态为 opt-in），`-- --dry-run` 预览，其余开关见 `-- --help` |
 | `pnpm run worktree:sessions` | 会话注册表巡检；`-- --reap --older-than 3d` 把 stale `active` 改为 `paused`，并顺带 `--purge` 删除 30 天前的已关闭条目（`--purge-after` 调阈值，`--dry-run` 预览；人类运行） |
 | `pnpm run worktree:session -- claim <name>` | 在 slot 提交代码前登记会话；pre-commit 的 `check` 会拒绝「有代码改动但无登记」的提交（main 与 docs-only 豁免） |
@@ -170,7 +170,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 |------|------|
 | `cargo run -p adlo --example smtc-probe` | 打印当前 Windows 媒体会话的 AUMID/标题与顶层窗口 AUMID（系统媒体卡片排查：会话是否存在、窗口身份是否写入）；需先起桌面实例并有媒体播放/暂停 |
 
-> **长门禁的输出**：`check:changed` / `check:repo` 是分阶段打印的，但**管道 `| Select-Object -Last N` 会缓冲到进程退出**，看起来像挂起。改为 `... > $env:TEMP\<name>.log 2>&1`（或后台运行）后读 tail；需要实时观察时不要接管道。
+> **长门禁的输出**：`check:changed` / `check:repo` 是分阶段打印的，但**管道 `| Select-Object -Last N` 会缓冲到进程退出**，看起来像挂起。优先用 `:log` 包装（`check:repo:log` / `check:all:log` / `run:logged`）再 `wait:logged` 读取；确需手写重定向时只用 `... > $env:TEMP\<name>.log 2>&1`（或后台运行）后读 tail，PowerShell `>` 落盘后交给 `log:tail` 可能因编码出现中文乱码，遇乱码改用 `:log` 包装或 `read`/`grep` 工具；需要实时观察时不要接管道。
 
 > **大提交 / 大合并**：文件数很多时加 `--quiet`（如 `git commit --quiet`、`git merge --ff-only --quiet`）；摘要用 `git show --shortstat --oneline -1`，避免数千行 `create mode` 淹没工具回显。
 
@@ -209,7 +209,7 @@ pnpm --dir frontend run check:changed
 ```
 
 - 门禁 / 构建是 5–10 分钟级长命令：统一用 `pnpm run check:all:log` / `pnpm run check:repo:log` / `pnpm run check:changed:log` / `pnpm run cargo:clippy:log` / `pnpm run release:build:log` 启动，再用 `pnpm run wait:logged -- --name check-all`（或 `check-repo`、`check-changed`、`cargo-clippy`、`release-build`）等待并读取尾部；固定名包装会自动把上一轮证据归档到 `<name>.previous-<timestamp>/`，可安全重复运行。不要前台缓冲输出等超时。底层实现见 `adlo/scripts/run-logged.mjs`，result JSON 保留原始退出码。
-- **没有 `:log` 变体的长命令走通用包装**：`pnpm run run:logged start --name <name> -- <命令>` 再 `pnpm run wait:logged -- --name <name>`，不必为每次落盘自己拼重定向。确需手写重定向时只用 `... > $env:TEMP\<name>.log 2>&1`（`Out-File` / `Get-Content` 等 cmdlet 被宿主拒绝），读回交给 `read` / `grep` 工具。
+- **没有 `:log` 变体的长命令走通用包装**：`pnpm run run:logged start --name <name> -- <命令>` 再 `pnpm run wait:logged -- --name <name>`，不必为每次落盘自己拼重定向。确需手写重定向时只用 `... > $env:TEMP\<name>.log 2>&1`（`Out-File` / `Get-Content` 等 cmdlet 被宿主拒绝），读回优先用 `read` / `grep` 工具；`log:tail` 若见中文乱码说明重定向编码不一致，改用 `:log` 包装。
 - **改完再验一次用 `check:repo:log`**：只跑仓库不变量（秒级子集），不是 `check:all`。修复循环本身用 `check:changed --base merge-base`（覆盖分支分叉点..HEAD），别每轮重跑全量 `check:repo`。
 - 只看末尾用 `Select-Object -Last <N>`；**不要**用 `Select-String`/`rg` 过滤命令输出（内容检索一律用 `grep` 工具，见 shell-encoding 规则）。
 - **要按关键词筛命令输出**：先 `... > $env:TEMP\<name>.log 2>&1`，再用 `grep` 工具读该文件（`grep` 能读 gitignored 的临时文件，`glob` 不能）。优先让 git 自己筛：`git ls-tree -r --name-only <ref> -- <目录>`、`git diff --name-only -- <目录>`、`git log --diff-filter=A -- <路径>`，比「输出全量再过滤」省一次落盘。

@@ -15,3 +15,10 @@ test("worktree:env points a missing registry at the claim command and directory"
   assert.match(source, /worktree:session -- claim/);
   assert.match(source, /sessionsDirFor\(toplevel\)/);
 });
+
+test("worktree:env --all surfaces cross-worktree skill drift and fix command", () => {
+  const source = readFileSync(new URL("./worktree-env.mjs", import.meta.url), "utf8");
+  assert.match(source, /planWorktreeSkills\(worktrees\)/);
+  assert.match(source, /skills:worktrees:sync/);
+  assert.match(source, /"skills"\.padEnd/);
+});
