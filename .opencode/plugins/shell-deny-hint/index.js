@@ -1,0 +1,111 @@
+import fs from "node:fs";
+import path from "node:path";
+
+const FALLBACK_PERMISSIONS = [
+  { action: "shell", resource: "*Select-String*", effect: "deny" },
+  { action: "shell", resource: "*git grep*", effect: "deny" },
+  { action: "shell", resource: "*rg -n*", effect: "deny" },
+  { action: "shell", resource: "*rg --line-number*", effect: "deny" },
+  { action: "shell", resource: "*rg --json*", effect: "deny" },
+  { action: "shell", resource: "*rg -C*", effect: "deny" },
+  { action: "shell", resource: "*rg -A*", effect: "deny" },
+  { action: "shell", resource: "*rg -B*", effect: "deny" },
+  { action: "shell", resource: "*findstr *", effect: "deny" },
+  { action: "shell", resource: "*Get-ChildItem -Recurse*", effect: "deny" },
+  { action: "shell", resource: "*Get-Content*", effect: "deny" },
+  { action: "shell", resource: "*-replace*", effect: "deny" },
+  { action: "shell", resource: "*Add-Content*", effect: "deny" },
+  { action: "shell", resource: "*Set-Content*", effect: "deny" },
+  { action: "shell", resource: "*Out-File*", effect: "deny" },
+  { action: "shell", resource: "*WriteAllText*", effect: "deny" },
+  { action: "shell", resource: "*WriteAllLines*", effect: "deny" },
+  { action: "shell", resource: "*writeFileSync*", effect: "deny" },
+  { action: "shell", resource: "*appendFileSync*", effect: "deny" },
+  { action: "shell", resource: "*createWriteStream*", effect: "deny" },
+  { action: "shell", resource: "*sed -i*", effect: "deny" },
+];
+
+const HINTS = [
+  ["select-string", "grep tool"],
+  ["git grep", "grep tool"],
+  ["rg -", "grep tool"],
+  ["findstr", "grep tool"],
+  ["get-childitem -recurse", "glob tool or `git ls-files`"],
+  ["get-content", "read tool"],
+  ["-replace", "edit/write tools"],
+  ["out-file", "write tool (or `>` to `$env:TEMP` then read)"],
+  ["set-content", "write tool (or `>` to `$env:TEMP` then read)"],
+  ["add-content", "write tool (or `>` to `$env:TEMP` then read)"],
+  ["writealltext", "write/edit tools"],
+  ["writealllines", "write/edit tools"],
+  ["writefilesync", "write/edit tools"],
+  ["appendfilesync", "write/edit tools"],
+  ["createwritestream", "write/edit tools"],
+  ["sed -i", "edit/write tools"],
+];
+
+export function globToRegExp(pattern) {
+  const escaped = String(pattern).replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^${escaped.replaceAll("*", ".*")}$`, "i");
+}
+
+export function hintFor(resource) {
+  const lower = String(resource).toLowerCase();
+  const matched = HINTS.find(([needle]) => lower.includes(needle));
+  return matched ? matched[1] : "a non-shell tool or an allowed command path";
+}
+
+export function findDenyHint(command, permissions) {
+  for (const rule of permissions) {
+    if (rule.action !== "shell" || rule.effect !== "deny") {
+      continue;
+    }
+    if (globToRegExp(rule.resource).test(command)) {
+      return { resource: rule.resource, hint: hintFor(rule.resource) };
+    }
+  }
+  return null;
+}
+
+export function loadDenyPermissions(directories) {
+  for (const dir of directories) {
+    if (!dir) continue;
+    for (const rel of [".opencode/opencode.json", "opencode.json"]) {
+      const file = path.join(dir, rel);
+      try {
+        const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+        if (Array.isArray(parsed.permissions)) {
+          return parsed.permissions;
+        }
+      } catch {
+        // try the next candidate
+      }
+    }
+  }
+  return FALLBACK_PERMISSIONS;
+}
+
+const permissions = loadDenyPermissions([process.cwd()]);
+
+export default {
+  id: "shell-deny-hint",
+  async setup(ctx) {
+    if (typeof ctx?.tool?.hook !== "function") {
+      return;
+    }
+    await ctx.tool.hook("execute.before", (event) => {
+      if (event?.tool !== "shell" && event?.tool !== "bash") {
+        return;
+      }
+      const input = event.input ?? event.args ?? {};
+      const command = String(input.command ?? input.cmd ?? "");
+      const hit = findDenyHint(command, permissions);
+      if (!hit) {
+        return;
+      }
+      throw new Error(
+        `[shell-deny-hint] 阻止了已被项目规则禁止的 shell 命令（匹配 ${hit.resource}）：请改用 ${hit.hint}；见 docs/agents/agent-products.md 与 AGENTS.md「工具选择」。`,
+      );
+    });
+  },
+};

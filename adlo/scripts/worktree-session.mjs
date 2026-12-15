@@ -211,6 +211,17 @@ function stagedCodeChanges() {
     .filter((file) => file && isCodePath(file));
 }
 
+/** 区分当前会话自己的 claim 与同工作树的他人 active claim（无 session id 时保留旧行为）。 */
+export function classifyActiveClaims(active, selfOwner) {
+  if (!selfOwner) {
+    return { self: [], foreign: [] };
+  }
+  return {
+    self: active.filter(({ record }) => record.owner === selfOwner),
+    foreign: active.filter(({ record }) => record.owner !== selfOwner),
+  };
+}
+
 function check() {
   const { toplevel, branch } = currentWorktree();
   const active = readActiveSessions(toplevel);
@@ -240,6 +251,29 @@ function check() {
       failed = true;
     } else {
       console.log(`[worktree:session] active: ${record.session} (${record.branch ?? "—"})`);
+    }
+  }
+  const selfOwner = process.env.OPENCODE_SESSION_ID ?? "";
+  const { self: selfClaims, foreign } = classifyActiveClaims(active, selfOwner);
+  if (foreign.length > 0) {
+    const names = foreign.map(({ record }) => record.session).join(", ");
+    if (selfClaims.length === 0) {
+      console.error(
+        `[worktree:session] foreign active claim(s) on this worktree: ${names}; this session is not registered.`,
+      );
+      console.error(
+        '[worktree:session] after user approval run: pnpm --dir adlo run worktree:session -- claim <session-name> --force --note "reuse approved by user"',
+      );
+      console.error(
+        "[worktree:session] then retry (worktree:env -- --allow-shared suppresses the env block), or close the old entry after user approval: pnpm --dir adlo run worktree:session -- close <old-session> --status done",
+      );
+      failed = true;
+    } else {
+      console.log(
+        `[worktree:session] WARN shared claim: ${names} also active on this worktree (self: ${selfClaims
+          .map(({ record }) => record.session)
+          .join(", ")})`,
+      );
     }
   }
   if (failed) {

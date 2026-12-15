@@ -128,8 +128,9 @@ cd "$WT_ROOT/<branch>/adlo" && pnpm install && pnpm run setup:worktree && pnpm r
 
 ### 3.2 复用已存在的某个工作树分支
 
-1. 确认三项：该分支在全仓只出现一次（即该工作树）；无他人 `status: active` 会话占用；`git status --porcelain` 为空（或改动全部归属明确且用户知情；有疑问先停下报告，不得自行清理）。
+1. 确认三项：该分支在全仓只出现一次（即该工作树）；无他人 `status: active` 会话占用（或用户已明确批准复用 / 接管，按下方登记）；`git status --porcelain` 为空（或改动全部归属明确且用户知情；有疑问先停下报告，不得自行清理）。
    - 若 `worktree:env` 的 `others` 标出 `(active, Nd stale)`（最后写入超过 24h），先跑 `pnpm --dir adlo run worktree:sessions -- --stale-only` 核对条目并让用户一次性确认；确认后执行 `--reap --older-than 3d` 把 stale 项改为 `paused`（之后不再重复询问），再只写自己的 `.sessions/<session>.json`（不改他人文件），并在 `notes` 记录接管来源。
+   - 若报他人 `active`（含未 stale）：先向用户确认是否复用 / 接管；获批后显式登记自己再共享：`pnpm --dir adlo run worktree:session -- claim <your-session> --force --note "reuse approved by user"`，随后用 `pnpm --dir adlo run worktree:env -- --allow-shared`；旧条目确认废弃时经用户同意 `worktree:session -- close <old-session> --status done`（或 stale 才 `worktree:sessions -- --reap`）。未登记自己时 pre-commit 会拒绝。
 2. 将会话工作环境切换到该工作树目录，在该目录重跑 §2 ENV PROBE。
 3. 逐项通过后，明确通知用户“可以在该工作树分支下开始开发了”。
 4. 禁止动作：切过去之后换分支（`switch -c` / `switch <other>`）、把别处改动带入。确需换分支 → 走 §3.3 特批。

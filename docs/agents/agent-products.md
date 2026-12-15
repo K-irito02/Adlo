@@ -7,7 +7,7 @@
 | Agent 产品 | 仓库配置 / 入口 | 工具与权限机制 | `Select-String` 实际拦截 | 验证证据 | 使用结论 |
 | --- | --- | --- | --- | --- | --- |
 | Trae（当前会话：TraeCode） | `.trae/rules`、`.trae/skills`；PowerShell 7 shell | 规则文本约束；无命令级 deny 配置 | 否 | 2026-11-29 本会话实际执行 `Select-String -Path .review-diffs/... -Pattern '需修复项'` 并返回匹配行 | 不能依赖拦截；检索一律用 `grep` 工具，命令文本遵守 shell-encoding 规则 |
-| OpenCode | `.opencode/opencode.json` 的 `permissions` | 声明 `*Select-String*`、`*git grep*`、`*rg -n*`、`*Get-ChildItem -Recurse*`、`*Get-Content*` 等 deny | 是 | 2026-12-13 发 v0.1.5 的会话：`Select-String`、`Get-ChildItem -Recurse`、`Get-Content` 三次调用均返回 `permission.rejected: shell`，命令未执行 | 拦截生效，但拒绝文案**不提示替代工具**：检索仍按下方用 `grep` / `read` / `glob` / `git ls-files`，别等报错再找路 |
+| OpenCode | `.opencode/opencode.json` 的 `permissions` | 声明 `*Select-String*`、`*git grep*`、`*rg -n*`、`*Get-ChildItem -Recurse*`、`*Get-Content*` 等 deny；本地插件 `.opencode/plugins/shell-deny-hint/` 在 `tool.execute.before` 前置提示 | 是 | 2026-12-13 发 v0.1.5 会话三次 `permission.rejected`；2026-12-15 本会话再次 5 次（`Get-Content` / `Select-String`） | 拦截生效；`shell-deny-hint` 插件会把拒绝替换为带匹配规则与替代工具的错误（2026-12-15 实测返回 `[shell-deny-hint] ... 请改用 read tool`）；检索仍按下方用 `grep` / `read` / `glob` / `git ls-files` |
 | 其他（Claude Code / Codex / Cursor 等） | 仓库未发现 `.claude` / `.codex` / `.cursor` 配置 | 未验证 | 未验证 | 2026-11-30 目录扫描无对应配置 | 当前未使用；引入时按下方流程验证后追加一行 |
 
 ## 新 Agent 产品验证流程
@@ -48,11 +48,15 @@
 - `Get-Content` / `cat` 在 GBK 控制台会把 UTF-8 中文打成乱码，不要用它们读文本；一律用 `read` 工具。
 - `Select-String` / `Get-ChildItem -Recurse` 不要依赖命令级拦截（各产品实况见上表），检索用 `grep` 工具，文件名用 `glob` / `git ls-files`，列目录用单层 `Get-ChildItem <dir>`。
 
+## OpenCode 禁止命令提示插件
+
+`.opencode/plugins/shell-deny-hint/` 是本地 V2 插件（default `{ id, setup }`，用 `ctx.tool.hook("execute.before")`）：读取 `.opencode/opencode.json` 的 shell deny 通配规则，在命令执行前抛错并附上匹配规则与替代工具（`grep` / `read` / `glob` / `write` 等）。单元测试见 `adlo/scripts/shell-deny-hint.test.mjs`。修改 deny 列表后插件自动读取，无需同步；新增非 shell 规则或新 hint 映射时补测试。
+
 ## 命令扫描器（harness 层）
 
-除产品级 `permissions` 外，OpenCode 的 portable shell scanner 还会在**命令文本层**拒绝动态执行与部分写入 cmdlet：
+除产品级 `permissions` 外，harness 的 portable shell scanner 还会在**命令文本层**拒绝动态执行与部分写入 cmdlet（行为随产品版本变化，2026-12-15 实测当前 OpenCode v2.5.1 中 `node -e "..."` 两次正常执行，不再一律假定被拒）：
 
-- `node -e "<js>"` / `node --eval`、`Invoke-Expression` 等报 `Portable shell scanner cannot analyze command … eval or dynamic execution`；脚本落盘用 `write`，临时试验用 `node <file>`。
+- 复杂或多行 JS 仍需落盘：脚本用 `write` 写到 `$env:TEMP`，再用 `node <file>`；简单只读 one-liner 才考虑 `node -e`。
 - `Out-File` / `Set-Content` / `Add-Content` 等写文件 cmdlet 被拒；需要落盘时用 `>` 重定向到 `$env:TEMP`，再用 `read` 工具读取。
 - 一次要在多文件/多命令里批量改文本时不要用 PowerShell 管道；用 `edit` / `write`。
 

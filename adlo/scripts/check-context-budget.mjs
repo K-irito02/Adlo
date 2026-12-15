@@ -23,7 +23,7 @@ export const BUDGETS = {
   alwaysApplyFile: 16 * 1024, // a single alwaysApply rule
   alwaysApplyTotal: 46 * 1024, // all alwaysApply rules (Trae injects every session)
   selfBuiltSkillFile: 60 * 1024, // one self-built SKILL.md
-  selfBuiltSkillTotal: 185 * 1024, // all self-built SKILL.md combined (raised 165→185 KB for architecture-deepening; see docs/development/context-budget.md)
+  selfBuiltSkillTotal: 185 * 1024, // all self-built SKILL.md combined (see docs/development/context-budget.md)
   selfBuiltSkillDescription: 600, // frontmatter description length
 };
 
@@ -77,9 +77,23 @@ function listRuleFiles() {
     .sort();
 }
 
+/** Format the per-skill budget breakdown printed when the gate fails. */
+export function formatSkillBudgetBreakdown(skills, totalBudget = BUDGETS.selfBuiltSkillTotal) {
+  const total = skills.reduce((sum, skill) => sum + skill.bytes, 0);
+  const sorted = [...skills].sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name));
+  return [
+    `[context-budget] self-built SKILL.md sizes (${skills.length}): total ${total} B / ${totalBudget} B (headroom ${totalBudget - total} B)`,
+    ...sorted.map(
+      (skill) => `  - ${skill.name}: ${skill.bytes} B (${(skill.bytes / 1024).toFixed(1)} KB)`,
+    ),
+    "[context-budget] hint: move detailed reference out of SKILL.md into references/*.md (not counted in this budget); update docs/development/context-budget.md before changing a budget.",
+  ];
+}
+
 function collectViolations() {
   const violations = [];
   const report = [];
+  const skills = [];
   const check = (label, actual, limit, unit = "bytes") => {
     report.push(`${label}: ${actual}${unit === "bytes" ? " B" : " chars"} (budget ${limit})`);
     if (actual > limit) {
@@ -125,6 +139,7 @@ function collectViolations() {
     const text = readFile(file);
     const bytes = Buffer.byteLength(text, "utf8");
     selfBuiltTotal += bytes;
+    skills.push({ name, bytes });
     if (bytes > BUDGETS.selfBuiltSkillFile) {
       violations.push(
         `${file} exceeds self-built skill budget: ${bytes} > ${BUDGETS.selfBuiltSkillFile}`,
@@ -139,11 +154,11 @@ function collectViolations() {
   }
   check("self-built skills total", selfBuiltTotal, BUDGETS.selfBuiltSkillTotal);
 
-  return { report, violations };
+  return { report, violations, skills };
 }
 
 function main() {
-  const { report, violations } = collectViolations();
+  const { report, violations, skills } = collectViolations();
   for (const line of report) {
     console.log(`[context-budget] ${line}`);
   }
@@ -151,6 +166,11 @@ function main() {
     console.error(`[context-budget] FAIL: ${violations.length} violation(s):`);
     for (const violation of violations) {
       console.error(`  - ${violation}`);
+    }
+    if (skills.length > 0) {
+      for (const line of formatSkillBudgetBreakdown(skills)) {
+        console.error(line);
+      }
     }
     process.exit(1);
   }

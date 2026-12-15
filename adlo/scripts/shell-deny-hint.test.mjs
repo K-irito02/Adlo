@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  findDenyHint,
+  globToRegExp,
+  hintFor,
+  loadDenyPermissions,
+} from "../../.opencode/plugins/shell-deny-hint/index.js";
+import plugin from "../../.opencode/plugins/shell-deny-hint/index.js";
+
+test("globToRegExp matches project deny wildcards case-insensitively", () => {
+  assert.equal(globToRegExp("*Select-String*").test("Get-Content x | select-string foo"), true);
+  assert.equal(globToRegExp("*Select-String*").test("git status"), false);
+  assert.equal(globToRegExp("*Out-File*").test("foo | Out-File -Path x"), true);
+});
+
+test("findDenyHint returns the matched rule and an actionable replacement", () => {
+  const permissions = loadDenyPermissions([]);
+  const hit = findDenyHint("Select-String -Path README.md -Pattern x", permissions);
+  assert.deepEqual(hit, { resource: "*Select-String*", hint: "grep tool" });
+  assert.equal(findDenyHint("Get-Content file.txt", permissions)?.hint, "read tool");
+  assert.equal(findDenyHint("node scripts/check.mjs", permissions), null);
+  assert.match(hintFor("*Get-ChildItem -Recurse*"), /glob|git ls-files/);
+});
+
+test("plugin hooks execute.before and throws the hint for denied shell commands", async () => {
+  let before;
+  await plugin.setup({
+    tool: {
+      hook: async (name, callback) => {
+        assert.equal(name, "execute.before");
+        before = callback;
+      },
+    },
+  });
+  assert.equal(typeof before, "function");
+  assert.throws(
+    () => before({ tool: "shell", input: { command: "Get-Content x.txt" } }),
+    /请改用 read tool/,
+  );
+  assert.doesNotThrow(() => before({ tool: "shell", input: { command: "node app.mjs" } }));
+  assert.doesNotThrow(() => before({ tool: "read", input: { filePath: "x.txt" } }));
+});

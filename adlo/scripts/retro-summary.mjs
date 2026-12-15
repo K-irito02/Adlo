@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -17,14 +17,22 @@ export function commandKey(outputText) {
 }
 
 /** 统计 shell 输出的命令频次与体积，供 retro 判断重复的昂贵命令。 */
-export function summarizeShellOutputs(dir) {
+export function summarizeShellOutputs(dir, { since = 0 } = {}) {
   if (!existsSync(dir)) {
     throw new Error(`--shell-dir not found: ${dir}`);
   }
   const commands = new Map();
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".out")) continue;
-    const text = readFileSync(resolve(dir, name), "utf8");
+    const file = resolve(dir, name);
+    if (since > 0) {
+      try {
+        if (statSync(file).mtimeMs < since) continue;
+      } catch {
+        continue;
+      }
+    }
+    const text = readFileSync(file, "utf8");
     const key = commandKey(text);
     const prev = commands.get(key) ?? { key, count: 0, bytes: 0 };
     prev.count += 1;
@@ -159,7 +167,16 @@ function main() {
   const data = parseSessionExport(readFileSync(resolve(file), "utf8"));
   const summary = summarizeSession(data, { since });
   if (shellDir) {
-    summary.shellCommands = summarizeShellOutputs(resolve(shellDir)).slice(0, 20);
+    const sessionStart = Number(data.info?.time?.created);
+    const shellSince = Number.isFinite(since)
+      ? since
+      : Number.isFinite(sessionStart)
+        ? sessionStart
+        : 0;
+    summary.shellCommands = summarizeShellOutputs(resolve(shellDir), {
+      since: shellSince,
+    }).slice(0, 20);
+    summary.shellOutputsSince = shellSince || null;
   }
   console.log(JSON.stringify(summary, null, 2));
 }

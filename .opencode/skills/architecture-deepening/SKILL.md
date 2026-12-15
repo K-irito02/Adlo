@@ -60,43 +60,33 @@ agent_created: true
 
 ## 2. Phase 2：HTML 可视化报告 + 用户选择
 
-1. 按 `references/scan-and-html.md` §6 在 `docs/architecture/reviews/<YYYY-MM-DD>-<slug>/` 生成 `architecture-review.html`（暗主题、单文件自包含，**不写系统临时目录**）；同目录落 `README.md`（本轮摘要、候选与状态表（未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由））、范围与未覆盖项、下一步）与 `plan.md`（执行顺序、每项完成定义、落地要点）；打开报告并告知路径。
-2. 报告硬性要求（详见 `scan-and-html.md` §6）：只暗色、无亮色 fallback / 切换；Mermaid 用 `theme:"dark"` 暗色 `themeVariables`，`classDef` 与自绘图示同为深色底（页面 `#070b14` / 卡片 `#0c1220` / 边框 `#1e293b` / 图示 `#0a0f1a`）。候选保留 Before/After 图（并排约 320px）、files `path:line`、Problem/Solution 各一句、Wins ≤6、强度 badge、依赖 tag、ADR/规则 callout，并固定包含：
-   - `用大白话说`（Problem/Solution 后、验证块前）：3–5 句，**不用** module / seam / interface / depth 术语；讲清摩擦表现、代码为何如此、after 后不同；可用界面名词 + 日常类比。
-   - `after 之后，请这样验`：两列——`影响的层面 / 功能`（界面 / 持久化 / 运行模式，短句无实现细节）与 `桌面 / 浏览器各走一遍`（编号可执行步骤：入口 / 操作 / 观察点，能给命令就给；覆盖正常路径、一条边界（重启 / 空列表 / 大文件 / 关闭面板）、双端差异）。
-3. 交付前自检：`pnpm --dir adlo run check:docs-links` 绿；无头浏览器渲染确认 Mermaid 为真 SVG、无 `Syntax error`（dump-dom 中 `<pre class="mermaid" data-processed="true">` 数 = 图数）；亮/暗两极显示器或截图确认对比度；更新 `docs/architecture/reviews/README.md` 轮次索引 +「按能力域找候选」表；新目录首次出现时在 `docs/architecture/README.md` 的 `reviews/` 一节登记。
-4. 正文先给完整对照总表（编号 / 候选 / 类型 / 强度 / 性能资源影响 / 权衡风险 / 工作量）+ 报告路径 + Top recommendation；再按 §2.2 grilling 轮次让用户选择候选（全选 / 子集 / 优先级 / 暂不处理），结果写进度文件与轮次 README 状态表。**此时不先提具体接口方案**。
-5. **Exit criteria：** HTML + README（+ `plan.md`）已生成、自检通过并打开；索引已更新；用户已选定候选（或明确停止）并落盘。
+1. 按 `references/scan-and-html.md` §6（硬性规范）在 `docs/architecture/reviews/<YYYY-MM-DD>-<slug>/` 生成暗主题自包含 `architecture-review.html` + `README.md`（摘要、候选/状态表：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）、范围与未覆盖、下一步）+ `plan.md`（执行顺序、完成定义、落地要点）；**不写系统临时目录**。打开报告并告知路径。
+2. 执行 §6 全部要求，核心：仅暗色、无亮色 fallback/切换；Mermaid `theme:"dark"` 暗色变量与暗色 `classDef`/自绘图示；每候选保留 Before/After 图（并排约 320px）、files `path:line`、Problem/Solution 各一句、Wins ≤6、强度 badge、依赖 tag、ADR/规则 callout，并必含 `用大白话说`（Problem/Solution 后，3–5 句、不用 module/seam/interface/depth 术语，讲清摩擦表现/代码原因/after 后变化）与 `after 之后，请这样验`（两列：影响的层面/功能；桌面/浏览器各走一遍——入口/操作/观察点、能给命令就给、覆盖正常路径 + 一条边界 + 双端差异）。
+3. 自检与索引：`pnpm --dir adlo run check:docs-links` 绿；无头浏览器渲染确认 Mermaid 真 SVG 无 `Syntax error`（dump-dom 中 `<pre class="mermaid" data-processed="true">` 数=图数）；亮/暗两极确认对比度；更新 `docs/architecture/reviews/README.md` 轮次索引/「按能力域找候选」表；新目录首次出现时在 `docs/architecture/README.md` 的 `reviews/` 一节登记。
+4. 正文先给完整对照总表（编号/候选/类型/强度/性能资源影响/权衡风险/工作量）+ 报告路径 + Top recommendation；再按 §2.2 grilling 轮次让用户选择候选（全选/子集/优先级/暂不处理），结果写进度文件与轮次 README 状态表；此时不提接口方案。
+5. **Exit criteria：** HTML + README（+ `plan.md`）已生成并自检、打开；索引已更新；用户已选定候选（或明确停止）并落盘。
 
 ## 3. Phase 3：Matt Pocock 流程解决选中项
 
-按 `../root-cause-to-close/references/matt-flow.md`（`ask-matt` 主流程）执行，把选中的加深机会作为需求真源：
+按 `../root-cause-to-close/references/matt-flow.md`（`ask-matt` 主流程）执行，以选中加深机会为需求真源：
 
-1. **澄清与设计（`grill-with-docs` = `grilling` + `domain-modeling`）：** 逐项确认 interface 形状、seam 位置、依赖类别/adapter、测试接缝、性能/资源目标与权衡、ADR/术语影响；术语和决策即时更新 `GLOSSARY.md`/`docs/adr/` 并写入进度文件。需要比较接口方案时按 `../codebase-design/DESIGN-IT-TWICE.md`（并行 3+ 子代理给截然不同接口 → 按 depth/locality/seam 对比 → 推荐），再由 grilling 定案。
-2. **按规模选路线：**
-   - 单会话：`implement`（同上下文）。
-   - 多候选 / 多会话 / 宽重构：`to-spec`（确认接缝、发 GitHub issue 加 `ready-for-agent`）→ `to-tickets`（垂直 tracer bullet + blocking edges；宽重构用 expand–contract；先 prefactor）→ 逐票 `implement`（fresh context）或 `implement-spec`（任务图 frontier 并发 + 集成分支）。
-   - 巨大 / 迷雾 / 超单会话或重大调整：`wayfinder` → 地图清晰后 `to-spec` → `to-tickets` → implement；实际很小直接 `implement`。
-3. **实施纪律：**
-   - `tdd`：在约定公共接缝先写行为测试，一次一红绿切片，期望值来自独立真源，mock 符合真实依赖契约；不把重构混进修复循环。
-   - 测试放在加深后的 module interface；旧浅模块测试 / 包装按 `codebase-design`「replace, don't layer」删除；不留无用兼容 / 重复守卫（守未发布阶段约束）。
-   - 守双端一致、i18n、分层、契约单写者、全量测试需批准；只修验证通过的问题，不顺手扩范围。
-   - **性能 / 资源类必须记录改前 / 改后测量**（计时 harness / profiler / query plan / rAF 或 DOM 采样 / payload 大小 / 堆与资源计数 / 启动耗时，按事项适用）；无实测不宣称提升；收益不成立或代价过高就记录并回 grilling 重定方案。
-4. **完成后验证 + 批准：** 每落地一个候选，把「候选 → 落地提交 → 关键文件」映射写入进度文件与轮次 README 状态表（已落地（提交）/ 已否决写 ADR 或理由）。逐项验证（受影响测试含删除性推演；UI 在真实浏览器 / WebView 读 `getComputedStyle` 亮暗两套；桌面专属分支走 e2e 或编号用户步骤；后端接口用 `serve:server` 现构建；日志无未解 ERROR；性能 / 资源复测证据），正文报告结果；按 `root-cause-to-close` P3→P4 门控等用户确认 / 批准，并在进度文件写 `- P3→P4 用户批准：是（YYYY-MM-DD）`（用户明确授权直接收尾写 `不需要`）。
-5. **Exit criteria：** 所有选中机会已实现并验证；Matt 规格 / 工单 / 决策 / 接缝链接入进度文件；候选→提交→文件映射齐备；性能 / 资源改前改后证据齐全；P3→P4 批准标记已写。
+1. **澄清设计（`grill-with-docs` = `grilling` + `domain-modeling`）：** 确认 interface/seam、依赖类别/adapter、测试接缝、性能/资源目标与权衡、ADR/术语影响；即时更新 `GLOSSARY.md`/`docs/adr/` 并记进度文件。比较接口方案用 `../codebase-design/DESIGN-IT-TWICE.md`（并行 3+ 子代理 → 按 depth/locality/seam 对比 → 推荐）再 grilling 定案。
+2. **路线：** 单会话 `implement`；多候选/多会话/宽重构 `to-spec` → `to-tickets`（tracer bullet + blocking edges；宽重构 expand–contract）→ 逐票 `implement`（fresh context）或 `implement-spec`；巨大/迷雾 `wayfinder` → `to-spec` → `to-tickets` → implement。
+3. **实施：** `tdd` 公共接缝红绿切片、独立真值、防 mock 漂移；测试放加深后 interface，旧浅模块测试/包装按 `codebase-design`「replace, don't layer」删除；守双端一致、i18n、分层、契约单写者、全量测试需批准。性能/资源类记录改前改后测量（harness/profiler/query plan/rAF/payload/资源计数），无实测不宣称提升；收益不成立或代价过高回 grilling 重定。
+4. **落地 + 验证 + 批准：** 每落地候选把「候选 → 落地提交 → 关键文件」映射写入进度文件与轮次 README 状态表（已落地（提交）/ 已否决写 ADR 或理由）。逐项验证（受影响测试 + 删除性推演；UI 读真实 `getComputedStyle` 亮暗两套；桌面专属走 e2e 或用户编号步骤；后端用 `serve:server` 现构建；日志无未解 ERROR；性能/资源复测），正文报告；按 `root-cause-to-close` P3→P4 门控等用户批准并写 `- P3→P4 用户批准：是（YYYY-MM-DD）`（明确授权直接收尾写 `不需要`）。
+5. **Exit criteria：** 选中项已实现并验证；规格/工单/决策/接缝链接与候选→提交→文件映射齐备；性能/资源改前改后证据齐全；批准标记已写。
 
 ## 4. Phase 4：双轴审查循环（直到两轴收口）
 
 **先读：** `references/dual-axis-review.md`（唯一契约）与 `../root-cause-to-close/references/review-brief.md` §2–§5（Standards 基线）。
-
 **适用：** 用户要求「双轴审查 / 审查到无问题 / 继续审查并修复」；一轮加深（**2+ 候选或 10+ 提交**）落地后收口；小缺陷不必启动，一旦启动按退出条件收尾。
 
-- **固定点与范围：** 默认分支分叉点（常用 `origin/slot-1`；用户给 SHA/tag 以用户为准）；`git rev-parse` 非空、空 diff 直接失败，不送子代理。记录 `git diff --shortstat <base>...HEAD` 与 `git log --oneline <base>..HEAD`；首轮看完整分支 diff；复审只看上一轮修复以来 delta（`git diff <last-review-sha>...HEAD` + 受影响候选，提示词写明「本轮只看这些文件」）；收口前再做一次全量确认。候选→落地提交→关键文件映射直接给子代理，不让其自行重建。
-- **两轴并行独立：** 每次派发**两个全新上下文子代理并行**（Standards / Spec），互不污染；主代理只汇总、不合并/不重排结论。**Standards 轴**覆盖仓库规约、判断项、气味基线、副作用与安全、预存问题、优化机会、死代码、冗余守卫、多余的防御（细则见 review-brief §2–§5；保留正当错误处理/边界校验/生产 warn-error）；只报工具拦不住的问题；区分硬性违规与判断项，**判断项标 `optional`**。**Spec 轴**以 `architecture-review.html` 卡片 + `plan.md` + Matt spec/issue/进度文件 + ADR 为真源（README 状态表只是待验证声明）；只报规格缺失/部分落地、实现错误、用户可感知行为缺口、性能/资源目标与权衡未兑现或未如实标假设；不要求规格未写的重构。
-- **提示词契约与收口：** 必给固定点、diff 命令、提交数/文件数/增删行数、候选→提交→文件映射、两轴规范来源与 Spec 路径；只报值得再提交的可执行缺陷，可选/审美/纯风格标 `optional`；无缺陷固定短语 Standards=`no actionable defects`、Spec=`all <N> candidates meet their cards`；每条发现给 `file:line` + 具体失败方式 + 一行修法（不许「可以更好」）；告知已通过门禁，避免重复跑全量，只允许定向复跑确认怀疑。修复后**重新并行派发两轴**（不能自判通过），复审显式复核上轮发现关闭与回归（生命周期/清理/调度/错误路径）。**退出：两轴同时满足（`no actionable defects` 与全部候选达标）**；只有 optional 也可收口但须在轮次 README 记「optional，未修」+ 理由。
-- **修复规则：** 全部可执行缺陷都修；保留判断项须在轮次 README 写理由；修复必须带**会变红的锁**（删修复行/用例必红；fixture 缺目标或断言不在目标文件的空转测试不算）；不许放宽门禁/全局豁免/删断言过审；修复与文档分开提交（`type(scope): summary`）。每轮跑 `pnpm --dir adlo/frontend run check:round`（= check:review，静态 + Rust fmt/clippy，无 vitest）+ 定向 `pnpm --dir adlo/frontend run test:one -- <file…>`；完整 `check:changed`（含受影响 vitest）只在两轴零问题、准备最终确认时跑一次；未提交小改动用 `check:slice`。
-- **收口与落地：** 更新轮次 README 候选状态、审查轮次与处置（HTML 是当轮快照，不回改历史结论）；确认工作树干净并记录是否已推送。文档漂移留 P5；重大架构缺口/需大改 → 按 Phase 3 / `matt-flow.md` 回 Matt 流程。
-- **Exit criteria：** 两轴退出条件同时满足并写入轮次 README；上轮发现全部关闭复核；最终全量确认通过；最终验证（含性能 / 资源复测）在最终改动后重跑并记录。
+- **固定点与范围：** 默认分支分叉点（常用 `origin/slot-1`，用户指定优先）；`git rev-parse` 非空、空 diff 直接失败。记录 `git diff --shortstat <base>...HEAD` 与 `git log --oneline <base>..HEAD`；首轮全量 diff；复审只看上一轮修复以来 delta（`git diff <last-review-sha>...HEAD` + 受影响候选，提示词写明「本轮只看这些文件」）；收口前全量确认。候选→提交→关键文件映射直接给子代理，不让其重建。
+- **两轴并行独立：** 每次派发**两个全新上下文子代理并行**（Standards / Spec），主代理只汇总、不合并/不重排。**Standards** 覆盖仓库规约、判断项、气味基线、副作用与安全、预存问题、优化机会、死代码、冗余守卫、多余的防御（细则见 review-brief §2–§5；保留正当错误处理/边界校验/生产 warn-error）；只报工具拦不住的问题；判断项标 `optional`。**Spec** 以 HTML 卡片 + `plan.md` + Matt spec/issue/进度文件 + ADR 为真源（README 状态表只是待验证声明）；只报规格缺失/部分落地、实现错误、用户可感知行为缺口、性能/资源目标与权衡未兑现或未如实标假设；不要求规格未写的重构。
+- **提示词与退出：** 给固定点/diff/提交数/文件数/增删行数、候选映射、规范来源与 Spec 路径；只报值得再提交的可执行缺陷，可选/审美/纯风格标 `optional`；无缺陷固定短语 Standards=`no actionable defects`、Spec=`all <N> candidates meet their cards`；每条发现含 `file:line` + 失败方式 + 一行修法；告知已过门禁避免重复跑全量。修复后**重新并行派发两轴**（不能自判通过），复审核上轮发现关闭 + 回归（生命周期/清理/调度/错误路径）。**退出：两轴同时达标**；只有 optional 也收口但须在轮次 README 记「optional，未修」+ 理由。
+- **修复规则：** 全部可执行缺陷都修；保留判断项在 README 写理由；修复带**会变红的锁**（删修复行/用例必红；空转测试不算）；不许放宽门禁/全局豁免/删断言过审；修复与文档分开提交（`type(scope): summary`）。每轮 `pnpm --dir adlo/frontend run check:round`（= check:review，静态+Rust fmt/clippy）+ 定向 `test:one`；完整 `check:changed` 只在两轴零问题、准备最终确认时跑一次；未提交小改动用 `check:slice`。
+- **收口落地：** 更新轮次 README 候选状态、审查轮次与处置（HTML 快照不回改）；工作树干净与是否推送写入进度/README；文档漂移留 P5；重大架构缺口/需大改回 Phase 3 / `matt-flow.md`。
+- **Exit criteria：** 双轴退出条件同时满足并写入轮次 README；上轮发现关闭复核；最终全量确认通过；最终验证（含性能/资源复测）重跑并记录。
 
 ## 5. Phase 5：文档同步（按 root-cause-to-close P5）
 
@@ -117,16 +107,16 @@ agent_created: true
 
 | 症状 | 回到 |
 | --- | --- |
-| 未定范围 / 未读代码与 ADR 就列加深机会；把理论重构当候选；候选缺证据 / 性能 / 资源 / 权衡 | Phase 1 |
+| 未定范围 / 未读代码与 ADR 就列加深机会；理论重构当候选；缺证据 / 性能 / 资源 / 权衡 | Phase 1 |
 | 候选或报告缺文件路径、前后图、强度、依赖 tag、“用大白话说”、“after 之后，请这样验”，或编造性能数字 | Phase 1–2 |
-| 报告写到 Temp/仓库外；亮色 fallback/切换、Mermaid 白底或 `Syntax error`；不落 `docs/architecture/reviews/<date>-<slug>/`、不建轮次 README/不更新索引；只弹卡片不给正文总表；用户未选就动手 | Phase 2 |
-| 加深机会直接改代码不走 Matt 流程；不走 grilling 定接口/接缝/权衡；未比较接口方案就定 | Phase 3 |
-| 性能/资源改动无改前改后测量；用「应该更快」代替证据；忽略资源/复杂度代价 | Phase 3 |
-| 只叠新接口测试不删旧浅模块测试/包装；跳过 tdd 红绿；mock 漂移/同义反复 | Phase 3 |
-| 双轴未用两个全新上下文并行子代理/合并重排结论；子代理自行重建候选映射；提示词缺固定点/diff/规范来源/收口短语；判断项未标 `optional` | Phase 4 |
-| 自判通过跳过复审；复审不核上轮发现关闭/回归；只看 delta 未全量确认；空转测试/削弱门禁；每轮跑完整 `check:changed`；修复与文档混提交；决策冲突不请示或文档问题混进需修复项 | Phase 4 |
-| 跳过 P5 十类表态/领域模型/三目录同步/文档索引；轮次 README 或索引未同步 | Phase 5 |
-| 先清理后门禁；删除轮次 HTML/README/plan；伪造 `.review-diffs` 报告归档；未确认工作树与推送状态；总结凭记忆 | Phase 6 |
+| 报告写 Temp / 仓库外；亮色 fallback 或主题切换 / Mermaid 白底 / `Syntax error`；不落 `docs/architecture/reviews/<date>-<slug>/`、不建轮次 README 或未更新索引；只弹卡片不给正文总表；用户未选就动手 | Phase 2 |
+| 加深机会直接改代码不走 Matt 流程；不走 grilling 定接口 / 接缝 / 权衡；未比较接口方案就定 | Phase 3 |
+| 性能 / 资源无改前 / 改后测量；用「应该更快」代替证据；忽略资源 / 复杂度代价 | Phase 3 |
+| 只叠新接口测试不删旧浅模块测试 / 包装；跳过 tdd 红绿；mock 漂移 / 同义反复 | Phase 3 |
+| 双轴未用两个全新上下文并行子代理 / 合并重排结论；子代理自行重建候选映射；提示词缺固定点 / diff / 规范 / 收口短语；判断项未标 `optional` | Phase 4 |
+| 自判通过 / 不复核上轮关闭与回归 / 只看 delta 未全量确认 / 空转测试 / 削弱门禁 / 每轮跑完整 `check:changed` / 修复与文档混提交 / 决策冲突不请示 / 文档问题混进需修复项 | Phase 4 |
+| 跳过 P5 十类表态 / 领域模型 / 三目录同步 / 文档索引 / 轮次 README 同步 | Phase 5 |
+| 先清理后门禁；删除轮次 HTML / README / plan；伪造 `.review-diffs` 报告归档；未确认工作树与推送状态；总结凭记忆 | Phase 6 |
 | 展示命令 / 输出 / 产物未脱敏；破坏性 git / 清理操作未确认 | 全程 |
 
 ## 相关技能与规则

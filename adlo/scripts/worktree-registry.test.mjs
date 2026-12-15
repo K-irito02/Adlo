@@ -96,16 +96,17 @@ test("staleTakeoverHint only suggests a reap at the 12h boundary", () => {
 });
 
 test("activeClaimMessages gates the hint on blocked, non-shared claims", () => {
+  const session = [{ ageMs: 1 * 60 * 60 * 1000, name: "old", record: { session: "old" } }];
+  const blocked =
+    "[worktree:env] another active session claims this worktree: old; stop unless the user explicitly approved reuse.";
+  const action =
+    '[worktree:env] after user approval, register this session and share: pnpm --dir adlo run worktree:session -- claim <session-name> --force --note "reuse approved by user"; then rerun with: pnpm --dir adlo run worktree:env -- --allow-shared (or close the old entry after approval: pnpm --dir adlo run worktree:session -- close <old-session> --status done).';
   assert.deepEqual(activeClaimMessages([]), []);
-  assert.deepEqual(
-    activeClaimMessages([{ ageMs: 12 * 60 * 60 * 1000 }], { allowShared: true }),
-    [],
-  );
-  assert.deepEqual(activeClaimMessages([{ ageMs: 1 * 60 * 60 * 1000 }]), [
-    "[worktree:env] another active session claims this worktree; stop or pass --allow-shared after user approval.",
-  ]);
-  assert.deepEqual(activeClaimMessages([{ ageMs: 12 * 60 * 60 * 1000 }]), [
-    "[worktree:env] another active session claims this worktree; stop or pass --allow-shared after user approval.",
+  assert.deepEqual(activeClaimMessages(session, { allowShared: true }), []);
+  assert.deepEqual(activeClaimMessages(session), [blocked, action]);
+  assert.deepEqual(activeClaimMessages([{ ...session[0], ageMs: 12 * 60 * 60 * 1000 }]), [
+    blocked,
+    action,
     "[worktree:env] hint: if that session is stale, ask the user, then run: pnpm --dir adlo run worktree:sessions -- --reap --older-than 12h",
   ]);
 });

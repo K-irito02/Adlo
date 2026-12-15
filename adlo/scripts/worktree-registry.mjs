@@ -196,8 +196,10 @@ export function activeClaimMessages(sessions, { allowShared = false } = {}) {
   if (allowShared || sessions.length === 0) {
     return [];
   }
+  const names = sessions.map(({ record, name }) => record?.session ?? name ?? "unknown").join(", ");
   const messages = [
-    "[worktree:env] another active session claims this worktree; stop or pass --allow-shared after user approval.",
+    `[worktree:env] another active session claims this worktree: ${names}; stop unless the user explicitly approved reuse.`,
+    '[worktree:env] after user approval, register this session and share: pnpm --dir adlo run worktree:session -- claim <session-name> --force --note "reuse approved by user"; then rerun with: pnpm --dir adlo run worktree:env -- --allow-shared (or close the old entry after approval: pnpm --dir adlo run worktree:session -- close <old-session> --status done).',
   ];
   const takeover = staleTakeoverHint(sessions);
   if (takeover) {

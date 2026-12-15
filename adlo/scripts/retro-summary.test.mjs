@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -39,6 +39,25 @@ test("summarizeShellOutputs counts repeated commands and their byte volume", () 
     assert.equal(summary[0].key, "node gate.mjs");
     assert.equal(summary[0].count, 2);
     assert.equal(summary.at(-1).key, "node other.mjs");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("summarizeShellOutputs filters project-level shell outputs by session time", () => {
+  const dir = mkdtempSync(join(tmpdir(), "retro-shell-since-"));
+  try {
+    const oldFile = join(dir, "old.out");
+    const newFile = join(dir, "new.out");
+    writeFileSync(oldFile, "node old-session.mjs\nold", "utf8");
+    writeFileSync(newFile, "node new-session.mjs\nnew", "utf8");
+    const oldTime = new Date(Date.now() - 60_000);
+    utimesSync(oldFile, oldTime, oldTime);
+    const summary = summarizeShellOutputs(dir, { since: Date.now() - 1_000 });
+    assert.deepEqual(
+      summary.map((entry) => entry.key),
+      ["node new-session.mjs"],
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

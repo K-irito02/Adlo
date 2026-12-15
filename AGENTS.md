@@ -11,7 +11,7 @@
 
 > `references/`（主工作树本地，未入库）：外部参考源码，供开发参考与复用；工作树中不存在。
 
-> **媒体仓**：`E:\AI-DIGITAL-LIFE\MediaWorkspace`（独立 Git 仓）——宣传图 / 视频 / 宣传物料的技能、产物与文档全在该仓，规则见其 `AGENTS.md`。本仓通过 `.agents/skills/` 的 junction 引用其技能（如 `video-shotcraft`）；`pnpm --dir adlo run setup:worktree` 会建好这些 junction。
+> **媒体仓**：`E:\AI-DIGITAL-LIFE\MediaWorkspace`（独立 Git 仓）——宣传物料技能 / 产物 / 文档全在该仓（规则见其 `AGENTS.md`）；本仓用 `.agents/skills/` junction 引用（如 `video-shotcraft`），`pnpm --dir adlo run setup:worktree` 会建好。
 
 ## 项目形态
 
@@ -21,7 +21,7 @@
 
 **先判检索类型，再选工具：**
 
-- **符号 / 调用链 / 影响面 → `codegraph_explore`**：跨 ≥3 个调用点或 Rust / TS 边界时一次拿源码与调用路径（技能 `codegraph-knowledge-graph`，`maxFiles: 3`）；不要先 grep 再逐个 read。索引在 `adlo/.codegraph/`；Code Mode 调用 `tools.codegraph.codegraph_explore({ query, maxFiles: 3, projectPath: <worktree>/adlo })`（CLI 兜底：`cd adlo && codegraph explore "<符号>"`）。典型：先取入口与调用路径，再用 `read` 精读实现。
+- **符号 / 调用链 / 影响面 → `codegraph_explore`**：跨 ≥3 个调用点或 Rust / TS 边界时一次拿源码与调用路径（技能 `codegraph-knowledge-graph`，`maxFiles: 3`）；不要先 grep 再逐个 read。索引在 `adlo/.codegraph/`；Code Mode 调用 `tools.codegraph.codegraph_explore({ query, maxFiles: 3, projectPath: <worktree>/adlo })`（CLI 兜底：`cd adlo && codegraph explore "<符号>"`）。
 - **字面量 → `grep`**：i18n key、UI 文案、CSS 类名 / 选择器、菜单 / 命令键值、配置键；图谱按词法召回，会把文案搜成无关符号。
 - **单文件细节 → `read`**。
 - **外部参考代码直接复用**须标注 MIT 来源；渐进式源码索引见 [docs/analysis/adlo/](./docs/analysis/adlo/)。
@@ -36,14 +36,15 @@
 
 ## 问题排查与调试
 
-**先定位根本原因，再修复**；无法定位时用调试手段代替猜测。全流程用 [root-cause-to-close](.agents/skills/root-cause-to-close/SKILL.md) 技能。调试工具见 [adlo/AGENTS.md#调试工具](./adlo/AGENTS.md#调试工具)，排查规范见 [dev-rules.md](.agents/rules/dev-rules.md#问题排查规范)。排查具体功能前先读 [docs/knowledge-base/README.md](./docs/knowledge-base/README.md) 下对应域（如 Git 可视化 → `code-quality/git-vis-charts/`）；桌面壳 UI 的持久化状态（localStorage）用 `adlo/scripts/read-webview-state.mjs` 只读读取。
+**先定位根本原因，再修复**；无法定位时用调试手段代替猜测。全流程用 [root-cause-to-close](.agents/skills/root-cause-to-close/SKILL.md) 技能。调试工具见 [adlo/AGENTS.md#调试工具](./adlo/AGENTS.md#调试工具)，排查规范见 [dev-rules.md](.agents/rules/dev-rules.md#问题排查规范)。排查具体功能前先读 [docs/knowledge-base/README.md](./docs/knowledge-base/README.md) 对应域；桌面壳 UI 的 localStorage 用 `adlo/scripts/read-webview-state.mjs` 只读读取。
 
 ## 工具选择（Agent）
 
 - **文件枚举 / 读取 / 检索**：列文件用 `glob` / `git ls-files`，读文本用 `read`（看上下文取行段），内容检索用 `grep`；shell 只跑命令（`Select-String` / `Get-Content` / `git grep` 等已机械拒绝，产品差异见 [agent-products.md](./docs/agents/agent-products.md)）。
 - **短输出**用工具参数（如 `--reporter=dot`）；**长门禁 / 开发服务器**先落盘再读 tail（管道会缓冲到进程退出，看似挂起）；长驻 dev server 的启动与收尾见 [commands.md](.agents/rules/commands.md#开发命令adlo)。
 - **多候选 / 长重构按项收口**：每项用 `pnpm --dir adlo/frontend run check:slice`（未提交改动，`--base HEAD --skip-tests`）+ 定向 `test:one`；完整 `check:changed`（merge-base）只在轮次收口跑一次。长门禁走 `check:changed:log` + `wait:logged`，不要前台等。
-- **批量改源码 / 文档**用 `edit` / `write`；shell 内联改写会破坏 CJK，提交信息含这些字样时用 `git commit -F <文件>`（见 [shell-encoding.md](.agents/rules/shell-encoding.md)）。
+- **批量改源码 / 文档**用 `edit` / `write`；同一文件并行 `edit` 前确保 `oldString` 唯一（多处用 `replaceAll`）；shell 内联改写会破坏 CJK，提交信息含这些字样时用 `git commit -F <文件>`（见 [shell-encoding.md](.agents/rules/shell-encoding.md)）。
+- **上下文阶段边界**：同会话跨阶段 / 新请求或接近 ~150k tokens（smart zone）时，先把决策落盘，再 compact / handoff / 新会话（见 `ask-matt` PHASE-BOUNDARIES）。
 - **站点元数据**、**外部调研**、**长文档取证**：入口与命令见 [commands.md#调试与取证入口](.agents/rules/commands.md#调试与取证入口)。
 
 ## 禁止项
