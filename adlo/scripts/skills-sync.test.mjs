@@ -13,14 +13,21 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyOverlayText, parseOverlay, syncSkillTree } from "./skills-sync.mjs";
+import {
+  applyOverlayText,
+  buildDesiredTree,
+  commitTreePlans,
+  parseOverlay,
+  planTreeWrite,
+  syncSkillTree,
+} from "./skills-sync.mjs";
 
 const overlayDir = fileURLToPath(new URL("../skills-overlays/domain-modeling/", import.meta.url));
 
 const pristineGlossaryFormat = `# GLOSSARY.md Format
 
 **Invoice**:
-A request for payment for an Order, sent to its Customer after delivery.
+A request for payment for an **Order**, sent to its **Customer** after delivery.
 _Avoid_: Bill, payment request
 
 **Customer**:
@@ -57,8 +64,14 @@ test("domain-modeling overlays apply independently to pristine upstream content"
     );
   }
 
-  assert.match(text, /A person or organization that places an Order\./);
-  assert.doesNotMatch(text, /places an \*\*Order\*\*/);
+  const example = text.split("## Rules")[0];
+  assert.match(example, /A person or organization that places an Order\./);
+  assert.match(
+    example,
+    /A request for payment for an Order, sent to its Customer after delivery\./,
+  );
+  assert.doesNotMatch(example, /\*\*Order\*\*/);
+  assert.doesNotMatch(example, /sent to its \*\*Customer\*\*/);
   assert.match(text, /Reference other glossary terms in plain text or with Markdown links\./);
   assert.match(text, /No emphasis in definitions\./);
 });
@@ -145,6 +158,65 @@ test("an existing junction is preserved instead of being materialised", async ()
     assert.equal(stats.copied, 0);
     // Still a link, not a copied directory.
     assert.equal(lstatSync(dest).isSymbolicLink(), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("apply planning compares overlays against final content and skips unchanged targets", () => {
+  const root = mkdtempSync(join(tmpdir(), "adl-skill-overlay-"));
+  const src = join(root, "src");
+  const dest = join(root, "dest");
+  try {
+    mkdirSync(src, { recursive: true });
+    mkdirSync(dest, { recursive: true });
+    writeFileSync(join(src, "SKILL.md"), "keep old wording\n");
+    writeFileSync(join(dest, "SKILL.md"), "keep new wording\n");
+    const overlay = {
+      name: "wording.overlay",
+      target: "SKILL.md",
+      find: "old wording",
+      replace: "new wording",
+    };
+
+    const { desired, overlayStatuses } = buildDesiredTree(src, [overlay], { label: "demo" });
+    const plan = planTreeWrite(desired, dest);
+    assert.equal(plan.stats.copied, 0);
+    assert.equal(plan.stats.unchanged, 1);
+    assert.equal(overlayStatuses.length, 1);
+    assert.equal(overlayStatuses[0].name, "wording.overlay");
+    assert.equal(overlayStatuses[0].status, "applied");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("all tree plans validate before any write and commit as one batch", () => {
+  const root = mkdtempSync(join(tmpdir(), "adl-skill-batch-"));
+  const src = join(root, "src");
+  const agents = join(root, "agents");
+  const mirror = join(root, "mirror");
+  try {
+    mkdirSync(src, { recursive: true });
+    writeFileSync(join(src, "SKILL.md"), "old wording\n");
+    const overlay = {
+      name: "wording.overlay",
+      target: "SKILL.md",
+      find: "missing anchor",
+      replace: "new wording",
+    };
+    assert.throws(
+      () => buildDesiredTree(src, [overlay], { label: "demo" }),
+      /anchor matched 0 times/,
+    );
+    assert.equal(readdirSync(root).includes("agents"), false);
+
+    const { desired } = buildDesiredTree(src, [], { label: "demo" });
+    const agentPlan = planTreeWrite(desired, agents);
+    const mirrorPlan = planTreeWrite(desired, mirror);
+    commitTreePlans([agentPlan, mirrorPlan]);
+    assert.equal(readFileSync(join(agents, "SKILL.md"), "utf8"), "old wording\n");
+    assert.equal(readFileSync(join(mirror, "SKILL.md"), "utf8"), "old wording\n");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

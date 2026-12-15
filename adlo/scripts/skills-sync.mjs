@@ -37,10 +37,7 @@ const cacheRoot = process.env.ADL_SKILLS_CACHE
 const overlaysRoot = path.join(repoRoot, "adlo/skills-overlays");
 const skillsDocPath = path.join(repoRoot, "SKILLS.md");
 const mirrors = [".opencode/skills", ".trae/skills"];
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+const ensuredCaches = new Map();
 
 function runGit(args) {
   const result = spawnSync("git", args, {
@@ -72,6 +69,9 @@ function cacheDirFor(entry) {
 
 function ensureCache(entry) {
   const dir = cacheDirFor(entry);
+  if (ensuredCaches.has(dir)) {
+    return dir;
+  }
   if (fs.existsSync(path.join(dir, ".git"))) {
     runGit(["-C", dir, "fetch", "--depth", "1", "origin"]);
     runGit(["-C", dir, "reset", "--hard", "FETCH_HEAD"]);
@@ -79,6 +79,7 @@ function ensureCache(entry) {
     fs.mkdirSync(cacheRoot, { recursive: true });
     runGit(["clone", "--depth", "1", entry.sourceUrl, dir]);
   }
+  ensuredCaches.set(dir, true);
   return dir;
 }
 
@@ -113,8 +114,7 @@ function listFiles(root, base = "") {
   return out.sort();
 }
 
-function fileDigest(fullPath) {
-  const buffer = fs.readFileSync(fullPath);
+function bufferDigest(buffer) {
   // Windows worktrees may check text out as CRLF while the canonical blob is LF.
   // Normalize line endings for text so mirror checks do not report false drift.
   if (!buffer.includes(0)) {
@@ -124,6 +124,10 @@ function fileDigest(fullPath) {
     }
   }
   return crypto.createHash("sha256").update(buffer).digest("hex");
+}
+
+function fileDigest(fullPath) {
+  return bufferDigest(fs.readFileSync(fullPath));
 }
 
 function snapshot(root) {
@@ -155,69 +159,129 @@ function formatStats(stats) {
 }
 
 /**
- * Copy one skill tree, touching only what actually differs.
+ * Plan one skill tree write without touching the destination.
  *
- * Why not `rmSync(dest)` + full rewrite: `.agents/skills` and `.opencode/skills`
- * are watched by the host agent (OpenCode subscribes them as directory watchers
- * and rescans on change). Deleting every skill directory and writing the whole
- * tree back, even when nothing changed, floods that watcher and the host restarts
- * its server mid-turn. Diffing first means a no-op mirror emits no fs events, and
- * a real sync emits only the changed paths.
- *
- * A linked skill (e.g. the media repo's `video-shotcraft`) stays a link: the
- * setup script owns that junction, and writing a real directory in its place both
- * duplicates a large tree and re-emits it into the storm.
+ * All plans are computed first and committed in one tight burst: OpenCode
+ * watches `.agents/skills` and `.opencode/skills` with a 100 ms debounce and
+ * clears + rebuilds every skill watcher on each rescan. Interleaving network
+ * fetches with per-skill writes used to trigger dozens of rescans during an
+ * upstream refresh and could take the live TUI server down with it. Comparing
+ * against the final (overlay-applied) tree also avoids rewriting overlay files
+ * when their content is already current.
  */
+export function buildDesiredTree(sourceRoot, overlays = [], options = {}) {
+  const files = listFiles(sourceRoot);
+  const fileSet = new Set(files);
+  const overlaysByTarget = new Map();
+  for (const overlay of overlays) {
+    if (!fileSet.has(overlay.target)) {
+      throw new Error(
+        `${options.label ? `${options.label}/` : ""}overlay target missing upstream: ${overlay.target}`,
+      );
+    }
+    const list = overlaysByTarget.get(overlay.target) ?? [];
+    list.push(overlay);
+    overlaysByTarget.set(overlay.target, list);
+  }
+
+  const desired = new Map();
+  const overlayStatuses = [];
+  for (const rel of files) {
+    const sourcePath = path.join(sourceRoot, rel);
+    const targetOverlays = overlaysByTarget.get(rel);
+    if (!targetOverlays) {
+      desired.set(rel, { sourcePath, digest: fileDigest(sourcePath) });
+      continue;
+    }
+    let text = fs.readFileSync(sourcePath, "utf8").replace(/\r\n/g, "\n");
+    for (const overlay of targetOverlays) {
+      const before = text;
+      text = applyOverlayText(
+        text,
+        overlay,
+        `${options.label ? `${options.label}/` : ""}${rel}: overlay ${overlay.name}`,
+      );
+      const changed = text !== before;
+      overlayStatuses.push({
+        name: overlay.name,
+        target: rel,
+        changed,
+        status: options.dryRun && changed ? "would-apply" : "applied",
+      });
+    }
+    const content = Buffer.from(text, "utf8");
+    desired.set(rel, { sourcePath, digest: bufferDigest(content), content });
+  }
+  return { desired, overlayStatuses };
+}
+
+/** Compare a desired tree with an existing destination and return pending writes/removals. */
+export function planTreeWrite(desired, destRoot) {
+  if (isLinkedDir(destRoot)) {
+    return {
+      destRoot,
+      linked: true,
+      writes: [],
+      removes: [],
+      stats: { copied: 0, unchanged: 0, removed: 0, linked: true },
+    };
+  }
+  const existing = fs.existsSync(destRoot) ? snapshot(destRoot) : new Map();
+  const writes = [];
+  const removes = [];
+  let unchanged = 0;
+  for (const [rel, info] of desired) {
+    if (existing.get(rel) === info.digest) {
+      unchanged += 1;
+    } else {
+      writes.push({ rel, sourcePath: info.sourcePath, content: info.content });
+    }
+  }
+  for (const rel of existing.keys()) {
+    if (!desired.has(rel)) {
+      removes.push(rel);
+    }
+  }
+  return {
+    destRoot,
+    linked: false,
+    writes,
+    removes,
+    stats: { copied: writes.length, unchanged, removed: removes.length, linked: false },
+  };
+}
+
+/** Commit every planned write/removal back-to-back so watchers see one debounced change. */
+export function commitTreePlans(plans) {
+  for (const plan of plans) {
+    if (plan.linked) {
+      continue;
+    }
+    for (const write of plan.writes) {
+      const target = path.join(plan.destRoot, write.rel);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      if (write.content) {
+        fs.writeFileSync(target, write.content);
+      } else {
+        fs.copyFileSync(write.sourcePath, target);
+      }
+    }
+    for (const rel of plan.removes) {
+      fs.rmSync(path.join(plan.destRoot, rel), { force: true });
+    }
+  }
+}
+
 export async function syncSkillTree(src, dest, options) {
-  const files = listFiles(src);
-  const stats = { copied: 0, unchanged: 0, removed: 0, linked: false };
-
-  // A linked mirror (e.g. the media repo junction) is already the source of truth.
-  // Writing through it or replacing it with a real directory is what caused the
-  // host watcher storm, so leave it exactly as the setup script created it.
-  if (isLinkedDir(dest)) {
-    stats.linked = true;
-    if (options.dryRun) {
-      console.log(`  keep link ${dest} -> ${fs.realpathSync.native(dest)}`);
-    }
-    return stats;
-  }
-
+  const { desired } = buildDesiredTree(src, [], {
+    dryRun: options.dryRun,
+    label: path.basename(src),
+  });
+  const plan = planTreeWrite(desired, dest);
   if (!options.dryRun) {
-    fs.mkdirSync(dest, { recursive: true });
+    commitTreePlans([plan]);
   }
-
-  const wanted = new Set(files);
-  for (let index = 0; index < files.length; index += options.batchSize) {
-    const batch = files.slice(index, index + options.batchSize);
-    for (const rel of batch) {
-      const source = path.join(src, rel);
-      const target = path.join(dest, rel);
-      // Same bytes → no write, no watcher event.
-      if (fs.existsSync(target) && fileDigest(source) === fileDigest(target)) {
-        stats.unchanged += 1;
-        continue;
-      }
-      if (!options.dryRun) {
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.copyFileSync(source, target);
-      }
-      stats.copied += 1;
-    }
-    if (index + options.batchSize < files.length) {
-      await sleep(options.pauseMs);
-    }
-  }
-
-  if (!options.dryRun) {
-    // Prune only files the source no longer has; each deletion is one event.
-    const stale = listFiles(dest).filter((rel) => !wanted.has(rel));
-    for (const rel of stale) {
-      fs.rmSync(path.join(dest, rel), { force: true });
-      stats.removed += 1;
-    }
-  }
-  return stats;
+  return plan.stats;
 }
 
 export function parseOverlay(text) {
@@ -262,20 +326,6 @@ export function applyOverlayText(text, overlay, label = "overlay") {
     throw new Error(`${label}: anchor matched ${matches} times`);
   }
   return text.replace(overlay.find, overlay.replace);
-}
-
-function applyOverlay(skill, overlay, options) {
-  const file = path.join(agentsRoot, skill, overlay.target);
-  const text = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
-  const next = applyOverlayText(
-    text,
-    overlay,
-    `${skill}/${overlay.target}: overlay ${overlay.name}`,
-  );
-  if (!options.dryRun && next !== text) {
-    fs.writeFileSync(file, next, "utf8");
-  }
-  return options.dryRun && next !== text ? "would-apply" : "applied";
 }
 
 function allSkillDirs() {
@@ -360,9 +410,15 @@ async function auditCommand(options) {
   }
 }
 
+function overlayLogStatus(overlay, plan) {
+  const writesTarget = plan.writes.some((write) => write.rel === overlay.target);
+  return overlay.changed && writesTarget ? "would-apply" : "applied";
+}
+
 async function applyCommand(options) {
   const lock = readLock();
   const names = selectSkills(options, thirdPartyNames(lock));
+  const prepared = [];
   for (const name of names) {
     const entry = lock.skills[name];
     if (!entry) {
@@ -373,17 +429,65 @@ async function applyCommand(options) {
     if (!fs.existsSync(source)) {
       throw new Error(`upstream path missing for ${name}: ${entry.skillPath}`);
     }
-    const stats = await syncSkillTree(source, path.join(agentsRoot, name), options);
-    console.log(`${options.dryRun ? "DRY" : "APPLIED"} ${name} (${formatStats(stats)})`);
-    for (const overlay of loadOverlays(name)) {
-      console.log(`  overlay ${overlay.name}: ${applyOverlay(name, overlay, options)}`);
+    const overlays = loadOverlays(name);
+    const { desired, overlayStatuses } = buildDesiredTree(source, overlays, {
+      dryRun: options.dryRun,
+      label: name,
+    });
+    const sourcePlan = planTreeWrite(desired, path.join(agentsRoot, name));
+    const mirrorPlans = [];
+    if (!options.skipMirror && !options.dryRun) {
+      for (const mirror of mirrors) {
+        mirrorPlans.push({
+          mirror,
+          plan: planTreeWrite(desired, path.join(repoRoot, mirror, name)),
+        });
+      }
     }
+    prepared.push({ name, sourcePlan, mirrorPlans, overlayStatuses });
   }
+
   if (options.dryRun) {
+    for (const item of prepared) {
+      console.log(`DRY ${item.name} (${formatStats(item.sourcePlan.stats)})`);
+      for (const overlay of item.overlayStatuses) {
+        console.log(`  overlay ${overlay.name}: ${overlayLogStatus(overlay, item.sourcePlan)}`);
+      }
+    }
     return;
   }
+
+  const plans = [];
+  for (const item of prepared) {
+    plans.push(item.sourcePlan);
+    for (const mirrorPlan of item.mirrorPlans) {
+      plans.push(mirrorPlan.plan);
+    }
+  }
+  commitTreePlans(plans);
+
+  for (const item of prepared) {
+    console.log(`APPLIED ${item.name} (${formatStats(item.sourcePlan.stats)})`);
+    for (const overlay of item.overlayStatuses) {
+      console.log(`  overlay ${overlay.name}: ${overlay.status}`);
+    }
+  }
   if (!options.skipMirror) {
-    await mirrorCommand({ ...options, all: false, skills: names });
+    let touched = 0;
+    for (const mirror of mirrors) {
+      for (const item of prepared) {
+        const mirrorPlan = item.mirrorPlans.find((entry) => entry.mirror === mirror);
+        if (!mirrorPlan) continue;
+        const stats = mirrorPlan.plan.stats;
+        if (stats.copied + stats.removed > 0) {
+          touched += 1;
+        }
+        if (stats.copied + stats.removed > 0 || stats.linked) {
+          console.log(`MIRROR ${mirror}/${item.name} (${formatStats(stats)})`);
+        }
+      }
+    }
+    console.log(`[skills:mirror] up to date (${touched} skill(s) changed)`);
   }
   if (!options.skipLock) {
     lockCommand({ ...options, all: false, skills: names });
@@ -425,6 +529,7 @@ async function restoreCommand(options) {
 
   console.log(`[skills:restore] ${missing.length} skill(s) missing, restoring from upstream...`);
   const restored = [];
+  const prepared = [];
   for (const name of missing) {
     const entry = lock.skills[name];
     try {
@@ -434,8 +539,21 @@ async function restoreCommand(options) {
         console.log(`SKIP ${name}: upstream path missing (${entry.skillPath})`);
         continue;
       }
-      const stats = await syncSkillTree(source, path.join(agentsRoot, name), options);
-      console.log(`RESTORED ${name} (${formatStats(stats)})`);
+      const { desired, overlayStatuses } = buildDesiredTree(source, loadOverlays(name), {
+        dryRun: options.dryRun,
+        label: name,
+      });
+      const sourcePlan = planTreeWrite(desired, path.join(agentsRoot, name));
+      const mirrorPlans = [];
+      if (!options.skipMirror && !options.dryRun) {
+        for (const mirror of mirrors) {
+          mirrorPlans.push({
+            mirror,
+            plan: planTreeWrite(desired, path.join(repoRoot, mirror, name)),
+          });
+        }
+      }
+      prepared.push({ name, sourcePlan, mirrorPlans, overlayStatuses });
       if (!options.dryRun) {
         restored.push(name);
       }
@@ -445,10 +563,33 @@ async function restoreCommand(options) {
     }
   }
 
-  if (options.dryRun || restored.length === 0) {
+  if (options.dryRun) {
+    for (const item of prepared) {
+      console.log(`DRY ${item.name} (${formatStats(item.sourcePlan.stats)})`);
+      for (const overlay of item.overlayStatuses) {
+        console.log(`  overlay ${overlay.name}: ${overlayLogStatus(overlay, item.sourcePlan)}`);
+      }
+    }
     return;
   }
-  await mirrorCommand({ ...options, all: false, skills: restored });
+  if (restored.length === 0) {
+    return;
+  }
+
+  const plans = [];
+  for (const item of prepared) {
+    plans.push(item.sourcePlan);
+    for (const mirrorPlan of item.mirrorPlans) {
+      plans.push(mirrorPlan.plan);
+    }
+  }
+  commitTreePlans(plans);
+  for (const item of prepared) {
+    console.log(`RESTORED ${item.name} (${formatStats(item.sourcePlan.stats)})`);
+    for (const overlay of item.overlayStatuses) {
+      console.log(`  overlay ${overlay.name}: ${overlay.status}`);
+    }
+  }
   if (!options.skipDocs) {
     docsCommand({ ...options, check: false });
   }
@@ -463,14 +604,13 @@ async function mirrorCommand(options) {
   if (options.prune && !options.all) {
     throw new Error("--prune needs --all (a filtered mirror must not delete other skills)");
   }
-  let failed = false;
-  let touched = 0;
-  for (const mirror of mirrors) {
-    const mirrorRoot = path.join(repoRoot, mirror);
-    for (const name of names) {
-      const source = path.join(agentsRoot, name);
-      const dest = path.join(mirrorRoot, name);
-      if (options.check) {
+  if (options.check) {
+    let failed = false;
+    for (const mirror of mirrors) {
+      const mirrorRoot = path.join(repoRoot, mirror);
+      for (const name of names) {
+        const source = path.join(agentsRoot, name);
+        const dest = path.join(mirrorRoot, name);
         if (!fs.existsSync(dest)) {
           console.log(`MISSING ${mirror}/${name}`);
           failed = true;
@@ -494,39 +634,65 @@ async function mirrorCommand(options) {
           );
           failed = true;
         }
-      } else {
-        const stats = await syncSkillTree(source, dest, options);
-        if (stats.copied + stats.removed > 0) {
-          touched += 1;
-        }
-        // Stay quiet for unchanged skills: one line per touched mirror only.
-        if (stats.copied + stats.removed > 0 || stats.linked) {
-          console.log(
-            `${options.dryRun ? "DRY" : "MIRROR"} ${mirror}/${name} (${formatStats(stats)})`,
-          );
-        }
       }
     }
-    if (options.prune && !options.check) {
+    if (failed) {
+      process.exitCode = 1;
+    } else {
+      console.log("[skills:mirror] ok");
+    }
+    return;
+  }
+
+  const planned = [];
+  const pruneDirs = [];
+  for (const mirror of mirrors) {
+    const mirrorRoot = path.join(repoRoot, mirror);
+    for (const name of names) {
+      const source = path.join(agentsRoot, name);
+      const dest = path.join(mirrorRoot, name);
+      const { desired } = buildDesiredTree(source, [], { label: `${mirror}/${name}` });
+      planned.push({ mirror, name, plan: planTreeWrite(desired, dest) });
+    }
+    if (options.prune) {
       const existing = fs
         .readdirSync(mirrorRoot, { withFileTypes: true })
         .filter((entry) => entry.isDirectory())
         .map((entry) => entry.name);
       for (const name of existing) {
         if (!available.includes(name)) {
-          fs.rmSync(path.join(mirrorRoot, name), { recursive: true, force: true });
-          console.log(`PRUNE ${mirror}/${name}`);
+          pruneDirs.push({ mirror, name, path: path.join(mirrorRoot, name) });
         }
       }
     }
   }
-  if (options.check) {
-    if (failed) {
-      process.exitCode = 1;
-    } else {
-      console.log("[skills:mirror] ok");
+
+  if (!options.dryRun) {
+    commitTreePlans(planned.map((entry) => entry.plan));
+    for (const entry of pruneDirs) {
+      fs.rmSync(entry.path, { recursive: true, force: true });
+      console.log(`PRUNE ${entry.mirror}/${entry.name}`);
     }
-  } else if (!options.dryRun) {
+  }
+
+  let touched = 0;
+  for (const entry of planned) {
+    const stats = entry.plan.stats;
+    if (stats.copied + stats.removed > 0) {
+      touched += 1;
+    }
+    if (stats.copied + stats.removed > 0 || stats.linked) {
+      console.log(
+        `${options.dryRun ? "DRY" : "MIRROR"} ${entry.mirror}/${entry.name} (${formatStats(stats)})`,
+      );
+    }
+    if (options.dryRun && entry.plan.linked) {
+      console.log(
+        `  keep link ${path.join(repoRoot, entry.mirror, entry.name)} -> ${fs.realpathSync.native(entry.plan.destRoot)}`,
+      );
+    }
+  }
+  if (!options.dryRun) {
     // One summary line instead of 60+ per-skill lines; the per-skill lines above
     // only appear for skills that actually changed.
     console.log(`[skills:mirror] up to date (${touched} skill(s) changed)`);
@@ -721,8 +887,6 @@ function parseArgs(rawArgv) {
     command: argv[0] ?? "help",
     skills: [],
     all: false,
-    batchSize: 100,
-    pauseMs: 10,
     dryRun: false,
     check: false,
     prune: false,
@@ -748,10 +912,6 @@ function parseArgs(rawArgv) {
           .map((item) => item.trim())
           .filter(Boolean),
       );
-    } else if (arg === "--batch-size") {
-      options.batchSize = Math.max(1, Number(argv[++index] ?? 100));
-    } else if (arg === "--pause-ms") {
-      options.pauseMs = Math.max(0, Number(argv[++index] ?? 10));
     } else if (arg === "--dry-run") {
       options.dryRun = true;
     } else if (arg === "--check") {
@@ -792,8 +952,6 @@ function printUsage() {
       "Options:",
       "  --all                 select every skill",
       "  --skill <name>        repeatable / comma-separated",
-      "  --batch-size <n>      copy batch size (default 100)",
-      "  --pause-ms <n>        pause between batches (default 10)",
       "  --check               report drift instead of writing (mirror/lock/docs)",
       "  --prune               remove mirror/SKILLS.md rows absent from .agents",
       "  --dry-run             print actions without writing",

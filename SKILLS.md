@@ -16,10 +16,10 @@
 | 分类 | 说明 | 数量 |
 |------|------|------|
 | Superpowers 体系技能 | 来自开源项目 [obra/superpowers](https://github.com/obra/superpowers) 的技能体系，覆盖需求澄清、计划、执行、审查、验证与技能会话诊断等研发全流程 | 15 |
-| Matt Pocock 工程技能 | 来自 [mattpocock/skills](https://github.com/mattpocock/skills)（[aihero.dev](https://www.aihero.dev/skills)）的 engineering / productivity / misc 三个分类，覆盖需求成型、规格与工单、实现、TDD、审查、诊断、域建模、代码库架构，以及会话交接、教学、写作与仓库脚手架 | 28 |
+| Matt Pocock 工程技能 | 来自 [mattpocock/skills](https://github.com/mattpocock/skills)（[aihero.dev](https://www.aihero.dev/skills)）的 engineering / productivity / misc 三个分类，覆盖需求成型、规格与工单、实现、TDD、审查、诊断、域建模、代码库架构，以及会话交接、教学、写作与仓库脚手架（上游已退役 `setup-pre-commit`） | 27 |
 | 其他社区技能 | 从社区技能仓库安装的技能（来源见 `.agents/.skill-lock.json`），涵盖技能创建、浏览器自动化、UI/UX 设计、MCP 构建与 Google Stitch 设计规范等 | 8 |
 | 项目自建技能 | 为本仓库定制的技能，与本项目的治理规则、文档体系、运行方式强绑定 | 9 |
-| **合计** | 完整安装后的技能总数（第三方技能由 `.agents/.skill-lock.json` 安装；全新检出只有入库的 9 个） | **60** |
+| **合计** | 完整安装后的技能总数（第三方技能由 `.agents/.skill-lock.json` 安装；全新检出只有入库的 9 个） | **59** |
 
 ### 1.2 使用与维护约定
 
@@ -118,7 +118,7 @@
 | `root-cause-to-close` | `root-cause-to-close` | 当 Bug、测试失败、回归、偶发或性能问题需要先定位根因再修复时使用；也用于已完成会话的收尾——R1/R2 审查、文档同步、清理与总结。新功能先走 brainstorming，再由本技能负责审查与收尾；用户决策按 grilling 轮次提问。不适用于琐碎改动。 |
 | `run-project-surfaces` | `run-project-surfaces` | 启动 Adlo 的三种运行模式（浏览器预览、Tauri 桌面、双端并行），按工作树分配稳定 dev 端口（主工作树 5173、slot-N → 5173+N）并校验实例令牌并统一管理子进程生命周期；用户要求运行、启动或预览应用时使用。 |
 
-### 4.4 Matt Pocock 技能（28）
+### 4.4 Matt Pocock 技能（27）
 
 > 安装命令：`npx skills@latest add mattpocock/skills --agent universal --skill <name>`。本表含上游 `engineering/`、`productivity/` 与 `misc/` 三个分类。标「仅用户调用」者声明 `disable-model-invocation: true`，只能由用户显式触发，模型不会自行调用；`grilling` 是 `grill-with-docs` 的依赖技能。
 
@@ -141,7 +141,6 @@
 | `research` | `research` | 针对高可信一手来源调研问题，并将结论以带引用的 Markdown 文件写入仓库；适合把资料搜集交给后台代理。 |
 | `retro` | `retro` | 会话结束后提出对编码代理环境的改进建议（导航、自动化检查、编码规范、引导文件、工具），按严重程度排序（仅用户调用）。 |
 | `setup-matt-pocock-skills` | `setup-matt-pocock-skills` | 仓库一次性配置：设定 issue tracker、triage 标签词表与领域文档布局；首次使用其他工程技能前运行（仅用户调用）。 |
-| `setup-pre-commit` | `setup-pre-commit` | 为 JS 仓库配置 Husky pre-commit：lint-staged（Prettier）、typecheck 与 test；本仓库按混合方案把现有快门禁整合进 `.husky/pre-commit`。 |
 | `tdd` | `tdd` | 测试驱动开发的红-绿-重构循环，按垂直切片逐片构建功能或修复 Bug。 |
 | `teach` | `teach` | 在当前目录建立教学工作区（`MISSION.md`、`lessons/`、`reference/`、`learning-records/` 等），按使命与最近发展区逐课教授一个主题（仅用户调用）。 |
 | `to-questionnaire` | `to-questionnaire` | 把一个人无法独立回答的决策转成 Markdown 问卷，交给掌握信息的人异步填写或开会填写；只追问发送对象与所需产出（仅用户调用）。 |
