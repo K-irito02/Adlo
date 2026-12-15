@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyActiveClaims, isCodePath } from "./worktree-session.mjs";
+import { classifyActiveClaims, isCodePath, remainingActiveHint } from "./worktree-session.mjs";
 
 test("code commits require a worktree session; docs/rules do not", () => {
   for (const file of [
@@ -41,4 +41,12 @@ test("classifyActiveClaims separates own and foreign active entries", () => {
     ["old"],
   );
   assert.deepEqual(classifyActiveClaims(active, ""), { self: [], foreign: [] });
+});
+
+test("remainingActiveHint tells how to retire leftover active claims", () => {
+  assert.deepEqual(remainingActiveHint([]), []);
+  const hint = remainingActiveHint([{ name: "old", record: { session: "old" } }]);
+  assert.match(hint[0], /other active claim\(s\) remain: old/);
+  assert.match(hint[1], /worktree:session -- close <old-session> --status done/);
+  assert.match(hint[2], /worktree:sessions -- --stale-only/);
 });

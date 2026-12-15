@@ -3,6 +3,7 @@
  *
  * 用法（在 `adlo/` 或仓库根都可以）：
  *   pnpm run push:both -- main slot-1 slot-2
+ *   pnpm run push:both -- main slot-1 slot-2 --watch-ci   # 推完等 GitHub CI 结束
  *   pnpm run push:both              # 只推当前分支
  *   pnpm run push:both -- main slot-1 --allow-diverged   # 明确同意推送分叉分支
  *
@@ -27,6 +28,23 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REMOTES = ["origin", "gitee"];
+export const BACKLOG_WARNING_THRESHOLD = 20;
+
+/** 待推提交积压提示：把「一次推 54 个提交导致 pre-push 跑十几分钟」提前显式告知。 */
+export function formatBacklogWarning(
+  count,
+  branch = "main",
+  remote = "origin",
+  threshold = BACKLOG_WARNING_THRESHOLD,
+) {
+  if (!Number.isFinite(count) || count <= threshold) {
+    return null;
+  }
+  return (
+    `[push:both] note: ${count} unpushed commits on ${branch} since ${remote}/${branch}; ` +
+    "pre-push gate may take several minutes (push after each merge to keep the validated range small)."
+  );
+}
 
 /** 剥离 git hook 注入的仓库环境变量，避免子进程操作真实仓库的另一种布局。 */
 const CLEAN_ENV = { ...process.env };
@@ -144,6 +162,21 @@ function checkRemotesMain(repoRoot, targets, shas) {
     console.log("[push:both] 两端都已在目标提交上，无需推送（门禁未跑）");
     return false;
   }
+  const originAhead = checks.find(
+    (check) => check.remote === "origin" && check.remoteSha && check.state !== "same",
+  );
+  if (originAhead) {
+    const counted = git(
+      ["rev-list", "--count", `${originAhead.remoteSha}..${originAhead.localSha}`],
+      { cwd: repoRoot },
+    );
+    const warning = formatBacklogWarning(
+      Number((counted.stdout ?? "").trim()),
+      originAhead.branch,
+      originAhead.remote,
+    );
+    if (warning) console.log(warning);
+  }
   return true;
 }
 
@@ -157,7 +190,7 @@ function currentBranch(repoRoot) {
 
 /** `pnpm run <script> -- <args>` 会把分隔符原样传入；忽略它。 */
 export function parseTargets(argv) {
-  return argv.filter((arg) => arg !== "--" && arg !== "--allow-diverged");
+  return argv.filter((arg) => arg !== "--" && arg !== "--allow-diverged" && arg !== "--watch-ci");
 }
 
 /**
@@ -231,6 +264,7 @@ function reportPushOutput(label, result) {
 function main() {
   const argv = process.argv.slice(2);
   const allowDiverged = argv.includes("--allow-diverged");
+  const watchCi = argv.includes("--watch-ci");
   const branches = parseTargets(argv);
   const implRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const repoRoot = capture(["rev-parse", "--show-toplevel"], implRoot);
@@ -287,6 +321,18 @@ function main() {
   }
   if (failed) {
     process.exit(1);
+  }
+  if (watchCi) {
+    const watchScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "ci-status.mjs");
+    console.log("[push:both] waiting for GitHub CI (ci-status --watch)...");
+    const watch = spawnSync(process.execPath, [watchScript, "--watch"], {
+      cwd: repoRoot,
+      stdio: "inherit",
+      env: CLEAN_ENV,
+    });
+    if (watch.status !== 0) {
+      process.exit(watch.status ?? 1);
+    }
   }
 }
 

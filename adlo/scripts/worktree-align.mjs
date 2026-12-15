@@ -1,0 +1,215 @@
+#!/usr/bin/env node
+/**
+ * Fast-forward align local git worktree branches in one serial command:
+ * identify the most advanced branch (or take --from), merge it into main first,
+ * then merge main into the remaining branch worktrees, verify all tips match,
+ * and run the skills worktree sync/check.
+ *
+ * Usage:
+ *   pnpm --dir adlo run worktree:align -- main slot-1 slot-2
+ *   pnpm --dir adlo run worktree:align -- main slot-1 slot-2 --from slot-1
+ *   pnpm --dir adlo run worktree:align -- main slot-1 slot-2 --no-skills-sync
+ */
+import path from "node:path";
+import process from "node:process";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { parseWorktreePorcelain } from "./worktree-registry.mjs";
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(scriptDir, "../..");
+
+export function parseArgs(argv) {
+  const options = { branches: [], from: null, skipSkillsSync: false, help: false };
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--") continue;
+    if (arg === "--from") {
+      options.from = argv[(index += 1)] ?? null;
+    } else if (arg === "--no-skills-sync") {
+      options.skipSkillsSync = true;
+    } else if (arg === "--help" || arg === "-h") {
+      options.help = true;
+    } else {
+      options.branches.push(arg);
+    }
+  }
+  return options;
+}
+
+/**
+ * Pick the fast-forward source among aligned/stacked branches.
+ * `isAncestor(a, b)` checks whether commit a is an ancestor of b.
+ */
+export function pickSourceBranch(tips, isAncestor, explicitSource = null) {
+  const entries = [...tips.entries()];
+  if (entries.length === 0) {
+    return { error: "no branches selected" };
+  }
+  if (explicitSource) {
+    if (!tips.has(explicitSource)) {
+      return {
+        error: `--from ${explicitSource} must be one of: ${entries.map(([name]) => name).join(", ")}`,
+      };
+    }
+    const sourceSha = tips.get(explicitSource);
+    const blockers = entries.filter(
+      ([branch, sha]) => branch !== explicitSource && !isAncestor(sha, sourceSha),
+    );
+    if (blockers.length > 0) {
+      return {
+        error: `--from ${explicitSource} is not a descendant of: ${blockers
+          .map(([branch, sha]) => `${branch}=${sha.slice(0, 9)}`)
+          .join(", ")}`,
+      };
+    }
+    return {
+      branch: explicitSource,
+      sha: sourceSha,
+      alreadyAligned: entries.every(([, sha]) => sha === sourceSha),
+    };
+  }
+  const candidates = entries.filter(([, sha]) =>
+    entries.every(([, other]) => isAncestor(other, sha)),
+  );
+  if (candidates.length === 0) {
+    return {
+      error: `branch tips diverged: ${entries
+        .map(([branch, sha]) => `${branch}=${sha.slice(0, 9)}`)
+        .join(", ")}; merge manually or pass --from <branch>`,
+    };
+  }
+  const [branch, sha] = candidates[0];
+  return {
+    branch,
+    sha,
+    alreadyAligned: new Set(entries.map(([, tip]) => tip)).size === 1,
+  };
+}
+
+function git(args, cwd = repoRoot) {
+  return spawnSync("git", args, { cwd, encoding: "utf8" });
+}
+
+function runOrFail(args, cwd, label) {
+  const result = spawnSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" });
+  if (result.status !== 0) {
+    throw new Error(`${label}: git ${args.join(" ")} failed: ${(result.stderr || "").trim()}`);
+  }
+  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+  if (output) console.log(output);
+}
+
+function revParse(branch) {
+  const result = git(["rev-parse", "--verify", branch]);
+  if (result.status !== 0) {
+    throw new Error(`cannot resolve branch ${branch}: ${(result.stderr || "").trim()}`);
+  }
+  return (result.stdout ?? "").trim();
+}
+
+function isClean(worktreePath) {
+  const result = git(["status", "--porcelain"], worktreePath);
+  return result.status === 0 && (result.stdout ?? "").trim() === "";
+}
+
+function main() {
+  const options = parseArgs(process.argv.slice(2));
+  if (options.help) {
+    console.log(
+      "Usage: node scripts/worktree-align.mjs [--from <branch>] [--no-skills-sync] <main> <slot...>",
+    );
+    return;
+  }
+  const listed = git(["worktree", "list", "--porcelain"]);
+  if (listed.status !== 0) {
+    throw new Error(`git worktree list failed: ${(listed.stderr || "").trim()}`);
+  }
+  const worktrees = parseWorktreePorcelain(listed.stdout ?? "");
+  const byBranch = new Map(
+    worktrees.filter((entry) => entry.branch).map((entry) => [entry.branch, entry.path]),
+  );
+  const branches = options.branches.length > 0 ? options.branches : [...byBranch.keys()];
+  if (branches.length === 0) {
+    throw new Error("no branches to align");
+  }
+  for (const branch of branches) {
+    if (!byBranch.has(branch)) {
+      throw new Error(
+        `branch ${branch} has no local worktree (known: ${[...byBranch.keys()].join(", ")})`,
+      );
+    }
+    const worktreePath = byBranch.get(branch);
+    if (!isClean(worktreePath)) {
+      throw new Error(
+        `worktree for ${branch} is not clean: ${worktreePath}; commit or stash first`,
+      );
+    }
+  }
+
+  const tips = new Map(branches.map((branch) => [branch, revParse(branch)]));
+  const isAncestor = (ancestor, descendant) =>
+    git(["merge-base", "--is-ancestor", ancestor, descendant]).status === 0;
+  const chosen = pickSourceBranch(tips, isAncestor, options.from);
+  if (chosen.error) {
+    throw new Error(chosen.error);
+  }
+
+  const mainBranch = branches[0];
+  const mainPath = byBranch.get(mainBranch);
+  if (revParse(mainBranch) !== chosen.sha) {
+    console.log(
+      `[worktree:align] merge --ff-only ${chosen.branch} (${chosen.sha.slice(0, 9)}) into ${mainBranch}`,
+    );
+    runOrFail(["merge", "--ff-only", chosen.branch], mainPath, `merge ${mainBranch}`);
+  }
+  for (const branch of branches.slice(1)) {
+    if (revParse(branch) === chosen.sha) continue;
+    const worktreePath = byBranch.get(branch);
+    console.log(`[worktree:align] merge --ff-only ${mainBranch} into ${branch}`);
+    runOrFail(["merge", "--ff-only", mainBranch], worktreePath, `merge ${branch}`);
+  }
+
+  const finalTips = new Map(branches.map((branch) => [branch, revParse(branch)]));
+  const drifted = [...finalTips].filter(([, sha]) => sha !== chosen.sha);
+  if (drifted.length > 0) {
+    throw new Error(
+      `alignment verification failed: ${drifted
+        .map(([branch, sha]) => `${branch}=${sha.slice(0, 9)}`)
+        .join(", ")} != ${chosen.sha.slice(0, 9)}`,
+    );
+  }
+  for (const branch of branches) {
+    if (!isClean(byBranch.get(branch))) {
+      throw new Error(`worktree for ${branch} is dirty after merge`);
+    }
+  }
+  console.log(`[worktree:align] OK (${branches.join(", ")} @ ${chosen.sha.slice(0, 9)})`);
+
+  if (!options.skipSkillsSync) {
+    for (const args of [["skills-worktrees-sync.mjs"], ["skills-worktrees-sync.mjs", "--check"]]) {
+      const result = spawnSync(
+        process.execPath,
+        args.map((part) => (part.endsWith(".mjs") ? path.join(scriptDir, part) : part)),
+        {
+          cwd: repoRoot,
+          stdio: "inherit",
+        },
+      );
+      if (result.status !== 0) {
+        throw new Error(`skills worktree alignment failed (${args.join(" ")})`);
+      }
+    }
+  }
+  console.log(`[worktree:align] next: pnpm --dir adlo run push:both -- ${branches.join(" ")}`);
+}
+
+const invoked = process.argv[1] ? path.resolve(process.argv[1]) : "";
+if (invoked === fileURLToPath(import.meta.url)) {
+  try {
+    main();
+  } catch (error) {
+    console.error(`[worktree:align] ${error.message}`);
+    process.exit(1);
+  }
+}

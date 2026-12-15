@@ -12,6 +12,7 @@
     "dev:stop": "node ./scripts/stop-project-surface.mjs",
     "prototype:serve": "node ./scripts/serve-prototype.mjs",
     "worktree:env": "node ./scripts/worktree-env.mjs",
+    "worktree:align": "node ./scripts/worktree-align.mjs",
     "worktree:disk": "node ./scripts/worktree-disk.mjs",
     "worktree:sessions": "node ./scripts/worktree-sessions.mjs",
     "worktree:session": "node ./scripts/worktree-session.mjs",

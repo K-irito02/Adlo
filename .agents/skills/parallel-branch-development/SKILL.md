@@ -130,7 +130,7 @@ cd "$WT_ROOT/<branch>/adlo" && pnpm install && pnpm run setup:worktree && pnpm r
 
 1. 确认三项：该分支在全仓只出现一次（即该工作树）；无他人 `status: active` 会话占用（或用户已明确批准复用 / 接管，按下方登记）；`git status --porcelain` 为空（或改动全部归属明确且用户知情；有疑问先停下报告，不得自行清理）。
    - 若 `worktree:env` 的 `others` 标出 `(active, Nd stale)`（最后写入超过 24h），先跑 `pnpm --dir adlo run worktree:sessions -- --stale-only` 核对条目并让用户一次性确认；确认后执行 `--reap --older-than 3d` 把 stale 项改为 `paused`（之后不再重复询问），再只写自己的 `.sessions/<session>.json`（不改他人文件），并在 `notes` 记录接管来源。
-   - 若报他人 `active`（含未 stale）：先向用户确认是否复用 / 接管；获批后显式登记自己再共享：`pnpm --dir adlo run worktree:session -- claim <your-session> --force --note "reuse approved by user"`，随后用 `pnpm --dir adlo run worktree:env -- --allow-shared`；旧条目确认废弃时经用户同意 `worktree:session -- close <old-session> --status done`（或 stale 才 `worktree:sessions -- --reap`）。未登记自己时 pre-commit 会拒绝。
+   - 若报他人 `active`（含未 stale）：先向用户确认是否复用 / 接管；获批后显式登记自己再共享：`pnpm --dir adlo run worktree:session -- claim <your-session> --force --note "reuse approved by user"`，随后用 `pnpm --dir adlo run worktree:env -- --allow-shared`；旧条目确认废弃时经用户同意 `worktree:session -- close <old-session> --status done`（或 stale 才 `worktree:sessions -- --reap`）。未登记自己时 pre-commit 会拒绝；`close` 收口后会打印仍 active 的遗留 claim 及处理命令。
 2. 将会话工作环境切换到该工作树目录，在该目录重跑 §2 ENV PROBE。
 3. 逐项通过后，明确通知用户“可以在该工作树分支下开始开发了”。
 4. 禁止动作：切过去之后换分支（`switch -c` / `switch <other>`）、把别处改动带入。确需换分支 → 走 §3.3 特批。
@@ -208,6 +208,7 @@ pnpm --dir "$ROOT/adlo" run check:repo
 pnpm --dir "$ROOT/adlo" run check:all
 ```
 
+- **对齐（推荐单命令）：** `pnpm --dir adlo run worktree:align -- main slot-1 slot-2` 会串行把领先分支 ff 到 main、再把 main ff 到其余槽位，校验各树干净且同 SHA，并跑 `skills:worktrees:sync` / `check:skills-worktrees`。不要并行调用多个 `git merge`（main 未更新时另一槽位会空跑）。
 - 大仓合并加 `--quiet`；摘要用 `git show --shortstat --oneline -1`。
 - 永不自动 push（推送由用户执行或明确批准）。
 - 合并前主工作树需干净（未提交改动会让 ff 合并被拒）。
@@ -221,7 +222,7 @@ pnpm --dir "$ROOT/adlo" run check:all
   4. 在 merge commit 上跑 `check:all`（未提交时跑会漏掉 pre-push 以 `origin/main` 为基线的差异检查）；
   5. 其它工作树 `git -C <slot> merge --ff-only main`；
   6. 跑 `pnpm --dir "$ROOT/adlo" run skills:worktrees:sync` 对齐各工作树技能本地副本，再 `check:skills-worktrees` 校验；
-  7. 双远程推送用 `pnpm --dir "$ROOT/adlo" run push:both -- main slot-1 slot-2`（第一个远程正常跑门禁，第二个远程同一批 SHA 用受控 `--no-verify`，脚本最后 `ls-remote` 校验两端 SHA）。
+  7. 双远程推送用 `pnpm --dir "$ROOT/adlo" run push:both -- main slot-1 slot-2`（第一个远程正常跑门禁，第二个远程同一批 SHA 用受控 `--no-verify`，脚本最后 `ls-remote` 校验两端 SHA）；可加 `--watch-ci` 等待 GitHub CI 结束；积压 >20 个未推提交时会打印提示（建议每次合并后即推送）。
 
 ### 5.3 保留与清理
 

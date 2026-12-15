@@ -36,6 +36,19 @@ function currentWorktree() {
   };
 }
 
+/** 收口提示：关闭自己的会话后仍有哪些他人 active claim，以及用户批准后的处理命令。 */
+export function remainingActiveHint(remaining) {
+  if (remaining.length === 0) {
+    return [];
+  }
+  const names = remaining.map(({ record, name }) => record.session ?? name).join(", ");
+  return [
+    `[worktree:session] NOTE: other active claim(s) remain: ${names}`,
+    "[worktree:session] after user approval, retire one with: pnpm --dir adlo run worktree:session -- close <old-session> --status done",
+    "[worktree:session] or inspect stale ones with: pnpm --dir adlo run worktree:sessions -- --stale-only",
+  ];
+}
+
 function writeEntry(dir, record) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${record.session}.json`);
@@ -182,6 +195,12 @@ function close(options) {
   }
   const written = writeEntry(dir, record);
   console.log(`[worktree:session] closed ${options.name} as ${options.status} -> ${written}`);
+  const remaining = readActiveSessions(toplevel).filter(
+    ({ record: active }) => active.session !== options.name,
+  );
+  for (const line of remainingActiveHint(remaining)) {
+    console.log(line);
+  }
 }
 
 /** 该路径是否属于需要工作树会话的可执行/配置改动（docs、rules 不算）。 */

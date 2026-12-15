@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseArgs, pickSourceBranch } from "./worktree-align.mjs";
+
+test("parseArgs reads branches, --from and --no-skills-sync", () => {
+  assert.deepEqual(parseArgs(["--", "main", "slot-1", "slot-2"]), {
+    branches: ["main", "slot-1", "slot-2"],
+    from: null,
+    skipSkillsSync: false,
+    help: false,
+  });
+  assert.deepEqual(parseArgs(["main", "slot-1", "--from", "slot-1", "--no-skills-sync"]), {
+    branches: ["main", "slot-1"],
+    from: "slot-1",
+    skipSkillsSync: true,
+    help: false,
+  });
+});
+
+test("pickSourceBranch finds the unique advanced branch and already-aligned state", () => {
+  const oldSha = "a".repeat(40);
+  const newSha = "b".repeat(40);
+  const tips = new Map([
+    ["main", oldSha],
+    ["slot-1", newSha],
+    ["slot-2", oldSha],
+  ]);
+  const ancestors = new Set([
+    `${oldSha}->${newSha}`,
+    `${oldSha}->${oldSha}`,
+    `${newSha}->${newSha}`,
+  ]);
+  const isAncestor = (a, b) => ancestors.has(`${a}->${b}`);
+  assert.deepEqual(pickSourceBranch(tips, isAncestor), {
+    branch: "slot-1",
+    sha: newSha,
+    alreadyAligned: false,
+  });
+  const aligned = new Map([
+    ["main", newSha],
+    ["slot-1", newSha],
+  ]);
+  assert.equal(pickSourceBranch(aligned, isAncestor).alreadyAligned, true);
+});
+
+test("pickSourceBranch rejects divergence and bad explicit --from", () => {
+  const a = "a".repeat(40);
+  const b = "b".repeat(40);
+  const tips = new Map([
+    ["main", a],
+    ["slot-1", b],
+  ]);
+  const isAncestor = (x, y) => x === y;
+  assert.match(pickSourceBranch(tips, isAncestor).error, /branch tips diverged/);
+  assert.match(pickSourceBranch(tips, isAncestor, "slot-1").error, /not a descendant/);
+  assert.match(pickSourceBranch(tips, isAncestor, "nope").error, /must be one of/);
+});

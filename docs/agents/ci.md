@@ -33,6 +33,7 @@ Gitee 只是代码镜像，CI 以 GitHub Actions 为唯一真源。
 pnpm run ci:status                 # 最近 10 次运行（conclusion / 分支 / SHA / 链接提示）
 pnpm run ci:status -- --branch main
 pnpm run ci:watch                  # 等当前 HEAD 的运行结束（轮询；读不到状态时重试）
+pnpm run push:both -- main slot-1 slot-2 --watch-ci   # 推送后直接等 GitHub CI 结束
 pnpm run ci:logs                   # 最近一次失败运行的失败步骤 + 日志尾部（120 行）
 pnpm run ci:logs -- --run 1234567  # 指定运行
 pnpm run ci:logs -- --all          # 连成功步骤的日志一起取

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   assertAligned,
   classifyRemoteState,
+  formatBacklogWarning,
   inspectRemotes,
   parseTargets,
   summarizePushOutput,
@@ -14,6 +15,15 @@ test("parseTargets ignores the pnpm argument separator and the divergence flag",
   assert.deepEqual(parseTargets([]), []);
   assert.deepEqual(parseTargets(["main"]), ["main"]);
   assert.deepEqual(parseTargets(["--", "main", "--allow-diverged"]), ["main"]);
+  assert.deepEqual(parseTargets(["--", "main", "--watch-ci"]), ["main"]);
+});
+
+test("formatBacklogWarning announces large unpushed ranges only", () => {
+  assert.equal(formatBacklogWarning(20, "main"), null);
+  assert.equal(formatBacklogWarning(Number.NaN, "main"), null);
+  const warning = formatBacklogWarning(54, "main");
+  assert.match(warning, /54 unpushed commits on main since origin\/main/);
+  assert.match(warning, /push after each merge/);
 });
 
 test("assertAligned accepts one branch and identical tips", () => {
