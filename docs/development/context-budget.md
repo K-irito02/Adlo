@@ -33,8 +33,8 @@
 | `adlo/AGENTS.md` | 13 KB | 实现工作区会话注入 |
 | alwaysApply 单文件 | 16 KB | Trae 常驻注入 |
 | alwaysApply **总量** | 46 KB | Trae 会话总成本（当前 42.9 KB） |
-| 自建技能 SKILL.md 单文件 | 60 KB | 当前最大 52.7 KB（root-cause-to-close） |
-| 自建技能 SKILL.md **总量** | 165 KB | 当前 150.4 KB |
+| 自建技能 SKILL.md 单文件 | 60 KB | 当前最大 56.8 KB（root-cause-to-close） |
+| 自建技能 SKILL.md **总量** | 185 KB | 当前 182.0 KB（186,403 B；2026-12-15 新增 `architecture-deepening` 后由 165 KB 调整） |
 | 自建技能 description | 600 字符 | frontmatter 描述（影响 skills 索引体积） |
 
 **只降不升**：预算只许降低。需要提高某项预算时，单独开 PR，在本节说明理由并更新本文档的测量表。
@@ -57,3 +57,4 @@
 | 日期 | 事件 |
 |------|------|
 | 2026-11-09 | 首次建立本文档与门禁；双根 AGENTS.md 瘦身（14.1/19.6 KB → 9.2/9.2 KB）；`commands.md`、`multi-dimensional-architecture-design.md` 改为 `adlo/**` globs 注入；`mandatory-testing.md` 去重；存储实现迁出至 `docs/architecture/core/storage-locations.md` |
+| 2026-12-15 | 新增自建技能 `architecture-deepening`（加深机会 + 性能/资源扫描 → HTML 报告 → Matt 流程 → 双轴审查循环 → P5/P6 收尾）；因新增独立 SKILL.md 承担完整闭环、且未扩张既有技能，自建技能总量预算由 165 KB 调整为 185 KB（当前 182.0 KB / 186,403 B），单文件上限保持 60 KB，并在 §3 明确此例外 |

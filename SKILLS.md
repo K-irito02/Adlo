@@ -18,8 +18,8 @@
 | Superpowers 体系技能 | 来自开源项目 [obra/superpowers](https://github.com/obra/superpowers) 的技能体系，覆盖需求澄清、计划、执行、审查、验证与技能会话诊断等研发全流程 | 15 |
 | Matt Pocock 工程技能 | 来自 [mattpocock/skills](https://github.com/mattpocock/skills)（[aihero.dev](https://www.aihero.dev/skills)）的 engineering / productivity / misc 三个分类，覆盖需求成型、规格与工单、实现、TDD、审查、诊断、域建模、代码库架构，以及会话交接、教学、写作与仓库脚手架（上游已退役 `setup-pre-commit`） | 27 |
 | 其他社区技能 | 从社区技能仓库安装的技能（来源见 `.agents/.skill-lock.json`），涵盖技能创建、浏览器自动化、UI/UX 设计、MCP 构建与 Google Stitch 设计规范等 | 8 |
-| 项目自建技能 | 为本仓库定制的技能，与本项目的治理规则、文档体系、运行方式强绑定 | 9 |
-| **合计** | 完整安装后的技能总数（第三方技能由 `.agents/.skill-lock.json` 安装；全新检出只有入库的 9 个） | **59** |
+| 项目自建技能 | 为本仓库定制的技能，与本项目的治理规则、文档体系、运行方式强绑定 | 10 |
+| **合计** | 完整安装后的技能总数（第三方技能由 `.agents/.skill-lock.json` 安装；全新检出只有入库的 10 个） | **60** |
 
 ### 1.2 使用与维护约定
 
@@ -107,11 +107,12 @@
 | `taste-skill` | `design-taste-frontend` | 面向公司官网、落地页、作品集与改版的反“AI 味”前端技能（2.5.1）：按业务类型生成完整页面，要求 Node 22+ 与 Chrome/Edge，内置 `gate.mjs` 浏览器检查与 finish gate；含 1630 个资源/脚本文件。 |
 | `ui-ux-pro-max` | `ui-ux-pro-max` | 面向 Web、移动端与桌面的 UI/UX 设计智能：在设计、构建、评审或修复界面时使用，覆盖页面、组件、设计系统、可访问性、交互、响应式布局、字体、配色、图表及特定技术栈的 UI 实现。内置可检索本地数据：80 种风格（51 种启用）、194 套产品配色与推理画像、74 组字体搭配、141 条 UX 准则、105 个图标、20 个 GSAP 预设、25 种图表类型、23 个技术栈。 |
 
-### 4.3 项目自建技能（9）
+### 4.3 项目自建技能（10）
 
 | 技能目录 | 调用名 | 说明 |
 |----------|--------|------|
 | `codegraph-knowledge-graph` | `codegraph-knowledge-graph` | 查询本地 CodeGraph 代码知识图谱，追踪符号、调用链与变更影响范围；需要理解代码结构、追踪调用关系或评估变更影响时优先使用，替代逐文件 `grep` / 读取。 |
+| `architecture-deepening` | `architecture-deepening` | 当用户要寻找并修复代码库的「加深机会」（架构摩擦、浅模块、接缝/适配器、性能与电脑资源消耗）时使用：按 codebase-design 审视并产出 HTML 可视化报告（含性能/资源权衡）→ 走 Matt Pocock 流程（grill-with-docs → to-spec/to-tickets → implement/tdd/code-review）解决选中项 → 循环执行双轴审查（Spec + Standards：仓库规约、判断项、气味基线、副作用与安全、预存问题、优化机会、死代码、冗余守卫、多余防御）至零问题 → 按 root-cause-to-close P5/P6 做文档同步、清理与总结。触发词：加深机会、架构审视、架构优化、性能优化、资源占用、双轴审查。 |
 | `adlo-release` | `adlo-release` | 发布 Adlo 桌面应用新版本：`release:bump` 同步三处版本号（`tauri.conf` + 两个 `package.json`，Cargo workspace 版本不动）、`release:build` 产出 NSIS + minisign 签名、`release:publish` 双源（GitHub + Gitee）发布并更新 `latest.json`、`release:verify` 自检两个更新源；写发布说明前自动收集上次发布以来关闭的 issue、合并的 PR 与提交，整理成简洁友好的更新内容并交用户确认；也覆盖只构建不发布与离线验签。用户说发版、打 tag、升版本号、同步 Gitee、补发 Release、整理发布说明、更新内容时使用。 |
 | `desktop-e2e-wdio` | `desktop-e2e-wdio` | 当需要验证 Tauri 桌面端真实交互（原生点击、窗口/面板、窗口几何、真实 IPC）、运行桌面冒烟、排查 WDIO 的 5s 超时/窗口焦点警告/adl-server 残留，或维护 `adlo/e2e/` 时使用；用 embedded WebDriver 驱动真实窗口，无需 `tauri-driver`/`msedgedriver`，不进 `check:all`。 |
 | `documentation-organizer` | `documentation-organizer` | 将项目文档整理为清晰、规范的层级结构；用户要求整理文档、清理文档结构、修复散乱文档文件或建立文档约定时调用。 |

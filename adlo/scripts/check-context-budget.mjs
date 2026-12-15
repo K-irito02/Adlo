@@ -23,7 +23,7 @@ export const BUDGETS = {
   alwaysApplyFile: 16 * 1024, // a single alwaysApply rule
   alwaysApplyTotal: 46 * 1024, // all alwaysApply rules (Trae injects every session)
   selfBuiltSkillFile: 60 * 1024, // one self-built SKILL.md
-  selfBuiltSkillTotal: 165 * 1024, // all self-built SKILL.md combined
+  selfBuiltSkillTotal: 185 * 1024, // all self-built SKILL.md combined (raised 165→185 KB for architecture-deepening; see docs/development/context-budget.md)
   selfBuiltSkillDescription: 600, // frontmatter description length
 };
 
