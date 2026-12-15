@@ -28,7 +28,8 @@
 | 入口技能 | `using-superpowers` — 对话开始时建立技能使用规范，要求任何回复（含澄清提问）之前先判断并调用相关技能 |
 | 调用方式 | `Skill` 工具，按技能的 `name` 字段调用（部分目录名与 `name` 不同，见 §4 摘要表的「调用名」列） |
 | 安装记录 | `.agents/.skill-lock.json` 是第三方技能的 manifest：GitHub 来源、安装路径与上游 tree hash；项目自建技能是目录中不在 lock 里的那些 |
-| 更新工具 | `pnpm --dir adlo run skills:<audit\|apply\|mirror\|lock\|docs\|verify>`；完整流程与 overlay 格式见 [docs/development/skill-updates.md](./docs/development/skill-updates.md) |
+| 更新工具 | `pnpm --dir adlo run skills:<audit\|apply\|mirror\|lock\|docs\|verify>`；`apply` / `restore` 自动输出逐文件变更清单并写差异报告到 `adlo/.adl-instance/skill-updates/`；完整流程、报告格式与必须向用户汇报的内容见 [docs/development/skill-updates.md](./docs/development/skill-updates.md) |
+| 更新汇报 | 每次更新技能后必须列出所有更新技能与每个技能的**全部**变更文件（新增/修改/删除），并依据报告 diff 说明每个技能改了什么内容；退役移除的技能单独列出 |
 | 创建 / 修改技能 | 遵循 `writing-skills`（技能编写与部署前验证规范）或 `skill-creator`（从零创建、改进与评测）；完成后用 `skills:docs` / `skills:verify` 同步三目录与 §4 摘要 |
 | 审计 | 技能目录一致性由 `governance-audit` 技能纳入治理审计范围 |
 

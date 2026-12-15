@@ -20,6 +20,7 @@ import {
   parseOverlay,
   planTreeWrite,
   syncSkillTree,
+  writeSkillUpdateReport,
 } from "./skills-sync.mjs";
 
 const overlayDir = fileURLToPath(new URL("../skills-overlays/domain-modeling/", import.meta.url));
@@ -214,9 +215,51 @@ test("all tree plans validate before any write and commit as one batch", () => {
     const { desired } = buildDesiredTree(src, [], { label: "demo" });
     const agentPlan = planTreeWrite(desired, agents);
     const mirrorPlan = planTreeWrite(desired, mirror);
+    assert.deepEqual(agentPlan.changes, [{ rel: "SKILL.md", kind: "added" }]);
     commitTreePlans([agentPlan, mirrorPlan]);
     assert.equal(readFileSync(join(agents, "SKILL.md"), "utf8"), "old wording\n");
     assert.equal(readFileSync(join(mirror, "SKILL.md"), "utf8"), "old wording\n");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("update report lists every changed file and includes exact diffs", () => {
+  const root = mkdtempSync(join(tmpdir(), "adl-skill-report-"));
+  const src = join(root, "src");
+  const dest = join(root, "agents", "demo");
+  try {
+    mkdirSync(src, { recursive: true });
+    mkdirSync(dest, { recursive: true });
+    writeFileSync(join(src, "SKILL.md"), "new wording\n");
+    writeFileSync(join(src, "added.md"), "fresh file\n");
+    writeFileSync(join(dest, "SKILL.md"), "old wording\n");
+    writeFileSync(join(dest, "removed.md"), "obsolete\n");
+
+    const { desired } = buildDesiredTree(src, [], { label: "demo" });
+    const plan = planTreeWrite(desired, dest);
+    const reportPath = join(root, "report.md");
+    const written = writeSkillUpdateReport(
+      [
+        {
+          name: "demo",
+          plan,
+          overlays: [],
+          mirrorDirs: [".opencode/skills", ".trae/skills"],
+        },
+      ],
+      { reportPath },
+    );
+    assert.equal(written, reportPath);
+    const report = readFileSync(reportPath, "utf8");
+    assert.match(report, /### demo/);
+    assert.match(report, /`~` `SKILL\.md`/);
+    assert.match(report, /`\+` `added\.md`/);
+    assert.match(report, /`-` `removed\.md`/);
+    assert.match(report, /-old wording/);
+    assert.match(report, /\+new wording/);
+    assert.match(report, /\.opencode\/skills\/demo/);
+    assert.match(report, /\.trae\/skills\/demo/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

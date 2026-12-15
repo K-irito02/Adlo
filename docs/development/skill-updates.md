@@ -11,14 +11,14 @@
 | 命令 | 作用 |
 |------|------|
 | `skills:audit` | 浅克隆上游到临时缓存，逐技能比较文件差异与 overlay 状态 |
-| `skills:apply -- --all` | 从上游刷新**已安装**技能，应用本地 overlay，然后依次 mirror / lock / docs / verify；缺失目录不会被补装，那要用 `skills:restore` |
+| `skills:apply -- --all` | 从上游刷新**已安装**技能，应用本地 overlay，然后依次 mirror / lock / docs / verify；输出逐文件变更清单并写 Markdown 差异报告；缺失目录不会被补装，那要用 `skills:restore` |
 | `skills:mirror -- --all` | 把 `.agents/skills` 同步到两个镜像；`--check` 只比对 |
 | `skills:lock` | 用上游 `git rev-parse HEAD:<skillPath>` 刷新 lock 哈希；`--check` 只报告漂移 |
 | `skills:docs` | 刷新 `SKILLS.md` 的计数、§4 标题、调用名与缺失行；`--check` 只报告 |
 | `skills:verify` | 跑 `check-agent-dirs` 与 `git diff --check` |
-| `skills:update` | `apply --all` 的快捷入口（含 mirror / lock / docs / verify） |
+| `skills:update` | `apply --all` 的快捷入口（含 mirror / lock / docs / verify / 更新报告） |
 
-通用选项：`--skill <name>`（可重复/逗号分隔）、`--all`、`--dry-run`、`--check`、`--prune`、`--skip-mirror/lock/docs/verify`。
+通用选项：`--skill <name>`（可重复/逗号分隔）、`--all`、`--dry-run`、`--check`、`--prune`、`--report <path>`、`--skip-mirror/lock/docs/verify`。
 
 ## 入库边界（哪些技能进远程）
 
@@ -34,11 +34,23 @@
 ## 典型流程
 
 1. `pnpm --dir adlo run skills:audit`，确认哪些技能有上游变化、哪些本地 overlay 已应用。
-2. 需要更新时跑 `skills:apply -- --all`（或 `--skill <name>`）；先用 `--dry-run` 可只看计划。
+2. 需要更新时跑 `skills:apply -- --all`（或 `--skill <name>`）；先用 `--dry-run` 可只看计划与将变更的文件清单。
 3. `skills:verify` 必须通过；`check-agent-dirs` 仍是三目录一致性的最终门禁。
-4. `SKILLS.md` 的计数/调用名/缺失行由 `skills:docs` 维护；中文摘要仍按 `writing-for-agents` 的措辞人工打磨。
+4. 打开 stdout 的 `[skills:report] <路径>` 报告，按「更新报告与交付要求」向用户完整汇报更新文件与内容变化。
+5. `SKILLS.md` 的计数/调用名/缺失行由 `skills:docs` 维护；中文摘要仍按 `writing-for-agents` 的措辞人工打磨。
 
-## 大目录与分批
+## 更新报告与交付要求（每次更新必须执行）
+
+- 非 `--dry-run` 的 `skills:apply` / `skills:update` / `skills:restore` 会在提交写入前自动生成 Markdown 报告（默认 `adlo/.adl-instance/skill-updates/<ISO 时间戳>.md`，gitignored；可用 `--report <path>` 覆盖），并在 stdout 打印 `[skills:report] <路径>`。
+- 报告内容：变更总览表；每个更新技能的同步目录、overlay 状态、**全部**新增/修改/删除文件（带 +/- 行数）及逐文件 unified diff（单文件超过 160 行会截断并标注）。
+- stdout 在 `APPLIED` / `RESTORED` 行下逐行列出每个技能变更的相对路径（`+` 新增、`~` 修改、`-` 删除）；这些相对路径同时存在于 `.agents/skills/<技能>/`、`.opencode/skills/<技能>/`、`.trae/skills/<技能>/` 三个目录。
+- 向用户交付更新结果时必须：
+  1. 列出**所有**有更新的技能，以及每个技能下**全部**更新文件（新增/修改/删除分开标注），不能只写数量或摘要；
+  2. 基于报告中的 diff 说明每个更新技能**改了什么内容**（新增/删除/行为或规则变化、overlay 影响等），不能只贴文件名；
+  3. 单独列出上游退役/移除的技能及处理结果；
+  4. 附上报告路径；若本次没有任何文件变化，也要明确写“无技能文件变化”。
+
+## 大目录与 watcher 安全写入
 
 - 镜像/复制是**增量**的：逐文件比对后只写有差异的路径，源与镜像一致时不产生任何写入。overlay 也按「上游 + overlay 后的最终内容」与磁盘比较，已应用的文件不会每次重写。
 - **先规划、后一次性提交**：OpenCode 以 100 ms 防抖监听 `.agents/skills` 与 `.opencode/skills`，每次 rescan 会清空并重建所有技能 watcher。`apply` / `restore` / `mirror` 因此先在内存中完成缓存拉取、overlay 应用与差异规划（全部校验通过才进入写入），再把 `.agents` 与两个镜像的全部变更连续写入，合并成一次 watcher 通知；不再在技能之间穿插网络 fetch，避免一轮更新触发几十次 rescan 导致正在运行的 OpenCode TUI 断连。

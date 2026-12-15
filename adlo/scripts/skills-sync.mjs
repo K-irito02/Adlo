@@ -223,23 +223,28 @@ export function planTreeWrite(desired, destRoot) {
       linked: true,
       writes: [],
       removes: [],
+      changes: [],
       stats: { copied: 0, unchanged: 0, removed: 0, linked: true },
     };
   }
   const existing = fs.existsSync(destRoot) ? snapshot(destRoot) : new Map();
   const writes = [];
   const removes = [];
+  const changes = [];
   let unchanged = 0;
   for (const [rel, info] of desired) {
     if (existing.get(rel) === info.digest) {
       unchanged += 1;
     } else {
-      writes.push({ rel, sourcePath: info.sourcePath, content: info.content });
+      const kind = existing.has(rel) ? "modified" : "added";
+      writes.push({ rel, kind, sourcePath: info.sourcePath, content: info.content });
+      changes.push({ rel, kind });
     }
   }
   for (const rel of existing.keys()) {
     if (!desired.has(rel)) {
       removes.push(rel);
+      changes.push({ rel, kind: "removed" });
     }
   }
   return {
@@ -247,6 +252,7 @@ export function planTreeWrite(desired, destRoot) {
     linked: false,
     writes,
     removes,
+    changes,
     stats: { copied: writes.length, unchanged, removed: removes.length, linked: false },
   };
 }
@@ -269,6 +275,177 @@ export function commitTreePlans(plans) {
     for (const rel of plan.removes) {
       fs.rmSync(path.join(plan.destRoot, rel), { force: true });
     }
+  }
+}
+
+const CHANGE_MARK = { added: "+", modified: "~", removed: "-" };
+const REPORT_DIFF_MAX_LINES = 160;
+
+function printPlanChanges(plan) {
+  for (const change of plan.changes) {
+    console.log(`  ${CHANGE_MARK[change.kind]} ${change.rel}`);
+  }
+}
+
+function materializeDesiredFile(write, tempDir, index) {
+  if (!write.content) {
+    return write.sourcePath;
+  }
+  const target = path.join(tempDir, `new-${index}`);
+  fs.writeFileSync(target, write.content);
+  return target;
+}
+
+/** Produce one unified diff for a planned change before the destination is overwritten. */
+function diffForChange(plan, change, tempDir, index) {
+  const write = plan.writes.find((entry) => entry.rel === change.rel);
+  let oldFile;
+  let newFile;
+  if (change.kind === "added") {
+    oldFile = path.join(tempDir, `empty-old-${index}`);
+    fs.writeFileSync(oldFile, "");
+    newFile = materializeDesiredFile(write, tempDir, index);
+  } else if (change.kind === "removed") {
+    oldFile = path.join(plan.destRoot, change.rel);
+    newFile = path.join(tempDir, `empty-new-${index}`);
+    fs.writeFileSync(newFile, "");
+  } else {
+    oldFile = path.join(plan.destRoot, change.rel);
+    newFile = materializeDesiredFile(write, tempDir, index);
+  }
+
+  const result = spawnSync(
+    "git",
+    ["diff", "--no-index", "--no-color", "--unified=3", oldFile, newFile],
+    { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+  );
+  if (result.status === 0) {
+    return { diff: "（内容无差异）", additions: 0, deletions: 0 };
+  }
+  if (result.status !== 1) {
+    return {
+      diff: `（无法生成 diff：${(result.stderr ?? "").trim() || "unknown error"}）`,
+      additions: 0,
+      deletions: 0,
+    };
+  }
+  const lines = result.stdout.split(/\r?\n/);
+  let additions = 0;
+  let deletions = 0;
+  for (const line of lines) {
+    if (line.startsWith("+++") || line.startsWith("---")) continue;
+    if (line.startsWith("+")) additions += 1;
+    else if (line.startsWith("-")) deletions += 1;
+  }
+  const bodyStart = lines.findIndex(
+    (line) => line.startsWith("@@") || line.startsWith("Binary files"),
+  );
+  const body = (bodyStart >= 0 ? lines.slice(bodyStart) : lines).join("\n");
+  const bodyLines = body.split("\n");
+  const shown =
+    bodyLines.length > REPORT_DIFF_MAX_LINES
+      ? [
+          ...bodyLines.slice(0, REPORT_DIFF_MAX_LINES),
+          `... [diff 截断：还有 ${bodyLines.length - REPORT_DIFF_MAX_LINES} 行]`,
+        ]
+      : bodyLines;
+  return {
+    diff: `--- a/${change.rel}\n+++ b/${change.rel}\n${shown.join("\n")}`,
+    additions,
+    deletions,
+  };
+}
+
+/**
+ * Write a Markdown report listing every changed skill file and the exact diff.
+ *
+ * Must be called before commitTreePlans so unified diffs can still read the old
+ * files from disk. The report lives under the gitignored `.adl-instance/` tree.
+ */
+export function writeSkillUpdateReport(items, options = {}) {
+  const changed = items.filter((item) => item.plan.changes.length > 0);
+  if (changed.length === 0) {
+    return null;
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const reportPath = options.reportPath
+    ? path.resolve(options.reportPath)
+    : path.join(repoRoot, "adlo/.adl-instance/skill-updates", `${stamp}.md`);
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "adl-skill-report-"));
+  try {
+    let totalAdded = 0;
+    let totalModified = 0;
+    let totalRemoved = 0;
+    const overviewRows = [];
+    const details = [];
+    let fileIndex = 0;
+
+    for (const item of changed) {
+      const syncDirs = [
+        `.agents/skills/${item.name}`,
+        ...(item.mirrorDirs ?? []).map((mirror) => `${mirror}/${item.name}`),
+      ];
+      const counts = { added: 0, modified: 0, removed: 0 };
+      const fileLines = [];
+      const diffSections = [];
+      for (const change of item.plan.changes) {
+        counts[change.kind] += 1;
+        fileIndex += 1;
+        const diff = diffForChange(item.plan, change, tempDir, fileIndex);
+        const stat = `+${diff.additions} -${diff.deletions}`;
+        fileLines.push(`- \`${CHANGE_MARK[change.kind]}\` \`${change.rel}\`（${stat}）`);
+        diffSections.push(`#### \`${change.rel}\`\n\n\`\`\`\`diff\n${diff.diff}\n\`\`\`\``);
+      }
+      totalAdded += counts.added;
+      totalModified += counts.modified;
+      totalRemoved += counts.removed;
+      const syncText = syncDirs.map((dir) => `\`${dir}\``).join("、");
+      overviewRows.push(
+        `| \`${item.name}\` | ${counts.added} | ${counts.modified} | ${counts.removed} | ${syncText} |`,
+      );
+      const overlayLines = (item.overlays ?? []).map(
+        (overlay) => `- Overlay：\`${overlay.name}\`（${overlay.status}）`,
+      );
+      details.push(
+        [
+          `### ${item.name}`,
+          "",
+          `- 同步目录：${syncText}`,
+          `- 文件变更：新增 ${counts.added} / 修改 ${counts.modified} / 删除 ${counts.removed}`,
+          ...overlayLines,
+          "- 更新文件：",
+          ...fileLines,
+          "",
+          ...diffSections,
+        ].join("\n"),
+      );
+    }
+
+    const report = [
+      "# 技能更新报告",
+      "",
+      `- 生成时间：${new Date().toISOString()}`,
+      `- 更新技能数：${changed.length}`,
+      `- 逻辑文件变更：新增 ${totalAdded} / 修改 ${totalModified} / 删除 ${totalRemoved}`,
+      "",
+      "> 每个技能下列出的相对路径对应 `.agents/skills/<技能>/`、`.opencode/skills/<技能>/`、`.trae/skills/<技能>/` 三个目录（未跳过镜像时）。",
+      "",
+      "## 变更总览",
+      "",
+      "| 技能 | 新增 | 修改 | 删除 | 同步目录 |",
+      "| --- | ---: | ---: | ---: | --- |",
+      ...overviewRows,
+      "",
+      "## 技能详情",
+      "",
+      details.join("\n\n"),
+      "",
+    ].join("\n");
+    fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+    fs.writeFileSync(reportPath, report, "utf8");
+    return reportPath;
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 }
 
@@ -450,6 +627,7 @@ async function applyCommand(options) {
   if (options.dryRun) {
     for (const item of prepared) {
       console.log(`DRY ${item.name} (${formatStats(item.sourcePlan.stats)})`);
+      printPlanChanges(item.sourcePlan);
       for (const overlay of item.overlayStatuses) {
         console.log(`  overlay ${overlay.name}: ${overlayLogStatus(overlay, item.sourcePlan)}`);
       }
@@ -464,10 +642,20 @@ async function applyCommand(options) {
       plans.push(mirrorPlan.plan);
     }
   }
+  const reportPath = writeSkillUpdateReport(
+    prepared.map((item) => ({
+      name: item.name,
+      plan: item.sourcePlan,
+      overlays: item.overlayStatuses,
+      mirrorDirs: item.mirrorPlans.map((entry) => entry.mirror),
+    })),
+    { reportPath: options.report },
+  );
   commitTreePlans(plans);
 
   for (const item of prepared) {
     console.log(`APPLIED ${item.name} (${formatStats(item.sourcePlan.stats)})`);
+    printPlanChanges(item.sourcePlan);
     for (const overlay of item.overlayStatuses) {
       console.log(`  overlay ${overlay.name}: ${overlay.status}`);
     }
@@ -488,6 +676,9 @@ async function applyCommand(options) {
       }
     }
     console.log(`[skills:mirror] up to date (${touched} skill(s) changed)`);
+  }
+  if (reportPath) {
+    console.log(`[skills:report] ${reportPath}`);
   }
   if (!options.skipLock) {
     lockCommand({ ...options, all: false, skills: names });
@@ -566,6 +757,7 @@ async function restoreCommand(options) {
   if (options.dryRun) {
     for (const item of prepared) {
       console.log(`DRY ${item.name} (${formatStats(item.sourcePlan.stats)})`);
+      printPlanChanges(item.sourcePlan);
       for (const overlay of item.overlayStatuses) {
         console.log(`  overlay ${overlay.name}: ${overlayLogStatus(overlay, item.sourcePlan)}`);
       }
@@ -583,12 +775,25 @@ async function restoreCommand(options) {
       plans.push(mirrorPlan.plan);
     }
   }
+  const reportPath = writeSkillUpdateReport(
+    prepared.map((item) => ({
+      name: item.name,
+      plan: item.sourcePlan,
+      overlays: item.overlayStatuses,
+      mirrorDirs: item.mirrorPlans.map((entry) => entry.mirror),
+    })),
+    { reportPath: options.report },
+  );
   commitTreePlans(plans);
   for (const item of prepared) {
     console.log(`RESTORED ${item.name} (${formatStats(item.sourcePlan.stats)})`);
+    printPlanChanges(item.sourcePlan);
     for (const overlay of item.overlayStatuses) {
       console.log(`  overlay ${overlay.name}: ${overlay.status}`);
     }
+  }
+  if (reportPath) {
+    console.log(`[skills:report] ${reportPath}`);
   }
   if (!options.skipDocs) {
     docsCommand({ ...options, check: false });
@@ -894,6 +1099,7 @@ function parseArgs(rawArgv) {
     skipLock: false,
     skipDocs: false,
     skipVerify: false,
+    report: null,
     help: false,
   };
   if (options.command === "--help" || options.command === "-h") {
@@ -926,6 +1132,10 @@ function parseArgs(rawArgv) {
       options.skipDocs = true;
     } else if (arg === "--skip-verify") {
       options.skipVerify = true;
+    } else if (arg === "--report") {
+      const value = argv[++index];
+      if (!value) throw new Error("--report needs a path");
+      options.report = value;
     } else if (arg === "--help" || arg === "-h") {
       options.help = true;
     } else {
@@ -955,6 +1165,7 @@ function printUsage() {
       "  --check               report drift instead of writing (mirror/lock/docs)",
       "  --prune               remove mirror/SKILLS.md rows absent from .agents",
       "  --dry-run             print actions without writing",
+      "  --report <path>       write the per-file diff report (default: adlo/.adl-instance/skill-updates/<timestamp>.md)",
       "  --skip-mirror/lock/docs/verify  apply only part of the pipeline",
     ].join("\n"),
   );
