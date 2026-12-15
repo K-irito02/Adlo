@@ -38,6 +38,31 @@ const overlaysRoot = path.join(repoRoot, "adlo/skills-overlays");
 const skillsDocPath = path.join(repoRoot, "SKILLS.md");
 const mirrors = [".opencode/skills", ".trae/skills"];
 const ensuredCaches = new Map();
+const NETWORK_GIT_ATTEMPTS = Math.max(1, Number(process.env.ADL_SKILLS_GIT_ATTEMPTS) || 4);
+const NETWORK_GIT_RETRY_BASE_MS = 1000;
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** Retry a synchronous operation, letting tests inject a fake sleeper. */
+export function retrySync(operation, options = {}) {
+  const attempts = options.attempts ?? 3;
+  const baseDelayMs = options.baseDelayMs ?? 1000;
+  const sleep = options.sleep ?? sleepSync;
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return operation(attempt);
+    } catch (error) {
+      lastError = error;
+      if (attempt === attempts) break;
+      options.onRetry?.(error, attempt, attempts);
+      sleep(baseDelayMs * attempt);
+    }
+  }
+  throw lastError;
+}
 
 function runGit(args) {
   const result = spawnSync("git", args, {
@@ -67,17 +92,58 @@ function cacheDirFor(entry) {
   return path.join(cacheRoot, name);
 }
 
+function cacheRepoIsHealthy(dir) {
+  if (!fs.existsSync(path.join(dir, ".git"))) {
+    return false;
+  }
+  const result = spawnSync("git", ["-C", dir, "rev-parse", "--is-inside-work-tree"], {
+    encoding: "utf8",
+  });
+  return result.status === 0 && (result.stdout ?? "").trim() === "true";
+}
+
+function cloneCacheRepo(entry, dir) {
+  retrySync(
+    () => {
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+      fs.mkdirSync(cacheRoot, { recursive: true });
+      runGit(["clone", "--depth", "1", entry.sourceUrl, dir]);
+    },
+    {
+      attempts: NETWORK_GIT_ATTEMPTS,
+      baseDelayMs: NETWORK_GIT_RETRY_BASE_MS,
+      onRetry: (error, attempt, attempts) => {
+        console.error(
+          `[skills-sync] clone retry ${attempt}/${attempts} for ${entry.sourceUrl}: ${error.message}`,
+        );
+      },
+    },
+  );
+}
+
 function ensureCache(entry) {
   const dir = cacheDirFor(entry);
   if (ensuredCaches.has(dir)) {
     return dir;
   }
-  if (fs.existsSync(path.join(dir, ".git"))) {
-    runGit(["-C", dir, "fetch", "--depth", "1", "origin"]);
+  if (cacheRepoIsHealthy(dir)) {
+    retrySync(() => runGit(["-C", dir, "fetch", "--depth", "1", "origin"]), {
+      attempts: NETWORK_GIT_ATTEMPTS,
+      baseDelayMs: NETWORK_GIT_RETRY_BASE_MS,
+      onRetry: (error, attempt, attempts) => {
+        console.error(
+          `[skills-sync] fetch retry ${attempt}/${attempts} for ${entry.sourceUrl}: ${error.message}`,
+        );
+      },
+    });
     runGit(["-C", dir, "reset", "--hard", "FETCH_HEAD"]);
   } else {
-    fs.mkdirSync(cacheRoot, { recursive: true });
-    runGit(["clone", "--depth", "1", entry.sourceUrl, dir]);
+    if (fs.existsSync(dir)) {
+      console.error(`[skills-sync] cache invalid, rebuilding: ${dir}`);
+    }
+    cloneCacheRepo(entry, dir);
   }
   ensuredCaches.set(dir, true);
   return dir;
@@ -406,12 +472,20 @@ export function writeSkillUpdateReport(items, options = {}) {
       const overlayLines = (item.overlays ?? []).map(
         (overlay) => `- Overlay：\`${overlay.name}\`（${overlay.status}）`,
       );
+      const descriptionLines = item.descriptionChange
+        ? [
+            "- 上游 description 变化（请复核 `SKILLS.md` §4 摘要）：",
+            `  - 旧：${item.descriptionChange.old}`,
+            `  - 新：${item.descriptionChange.new}`,
+          ]
+        : [];
       details.push(
         [
           `### ${item.name}`,
           "",
           `- 同步目录：${syncText}`,
           `- 文件变更：新增 ${counts.added} / 修改 ${counts.modified} / 删除 ${counts.removed}`,
+          ...descriptionLines,
           ...overlayLines,
           "- 更新文件：",
           ...fileLines,
@@ -536,6 +610,16 @@ function selectSkills(options, available) {
   return options.skills;
 }
 
+function parseFrontmatterDescription(text) {
+  const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
+  return (
+    /^description:\s*(.+)$/m
+      .exec(block)?.[1]
+      ?.trim()
+      .replace(/^["']|["']$/g, "") ?? ""
+  );
+}
+
 function readFrontmatter(skill) {
   const text = fs.readFileSync(path.join(agentsRoot, skill, "SKILL.md"), "utf8");
   const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? "";
@@ -544,12 +628,53 @@ function readFrontmatter(skill) {
       .exec(block)?.[1]
       ?.trim()
       .replace(/^["']|["']$/g, "") ?? skill;
-  const description =
-    /^description:\s*(.+)$/m
-      .exec(block)?.[1]
-      ?.trim()
-      .replace(/^["']|["']$/g, "") ?? "";
+  const description = parseFrontmatterDescription(text);
   return { name, description };
+}
+
+function descriptionFromDesired(desired) {
+  const info = desired.get("SKILL.md");
+  if (!info) return "";
+  if (info.content) {
+    return parseFrontmatterDescription(info.content.toString("utf8"));
+  }
+  if (!fs.existsSync(info.sourcePath)) return "";
+  return parseFrontmatterDescription(fs.readFileSync(info.sourcePath, "utf8"));
+}
+
+function descriptionChangeFor(desired, skill) {
+  const localPath = path.join(agentsRoot, skill, "SKILL.md");
+  if (!fs.existsSync(localPath)) return null;
+  const oldDescription = parseFrontmatterDescription(fs.readFileSync(localPath, "utf8"));
+  const newDescription = descriptionFromDesired(desired);
+  if (!oldDescription || !newDescription || oldDescription === newDescription) {
+    return null;
+  }
+  return { old: oldDescription, new: newDescription };
+}
+
+function warnOpencodeSkillWatcher(options) {
+  if (options.dryRun || options.check) return;
+  const configPath = path.join(repoRoot, ".opencode/opencode.json");
+  if (!fs.existsSync(configPath)) return;
+  try {
+    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    if (!Array.isArray(config.skills) || config.skills.length === 0) return;
+    console.log(
+      "[skills-sync] OpenCode 监听技能目录：本工具以单批提交写入；不要在运行中的 OpenCode TUI 会话里手工逐文件改 .agents/skills 或 .opencode/skills（会触发 watcher rescan/断连）。",
+    );
+  } catch {
+    // Config parse errors are handled by OpenCode itself; the warning is advisory.
+  }
+}
+
+export function removeGitignoreSkillEntries(text, name) {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`^\\.(?:agents|opencode|trae)/skills/${escaped}/?$`);
+  const lines = text.split(/\r?\n/);
+  const kept = lines.filter((line) => !pattern.test(line.trim()));
+  const removed = lines.length - kept.length;
+  return { text: removed > 0 ? kept.join("\n") : text, removed };
 }
 
 async function auditCommand(options) {
@@ -593,6 +718,7 @@ function overlayLogStatus(overlay, plan) {
 }
 
 async function applyCommand(options) {
+  warnOpencodeSkillWatcher(options);
   const lock = readLock();
   const names = selectSkills(options, thirdPartyNames(lock));
   const prepared = [];
@@ -621,7 +747,13 @@ async function applyCommand(options) {
         });
       }
     }
-    prepared.push({ name, sourcePlan, mirrorPlans, overlayStatuses });
+    prepared.push({
+      name,
+      sourcePlan,
+      mirrorPlans,
+      overlayStatuses,
+      descriptionChange: descriptionChangeFor(desired, name),
+    });
   }
 
   if (options.dryRun) {
@@ -630,6 +762,9 @@ async function applyCommand(options) {
       printPlanChanges(item.sourcePlan);
       for (const overlay of item.overlayStatuses) {
         console.log(`  overlay ${overlay.name}: ${overlayLogStatus(overlay, item.sourcePlan)}`);
+      }
+      if (item.descriptionChange) {
+        console.log("  WARN 上游 description 变化，请复核 SKILLS.md §4 摘要");
       }
     }
     return;
@@ -648,6 +783,7 @@ async function applyCommand(options) {
       plan: item.sourcePlan,
       overlays: item.overlayStatuses,
       mirrorDirs: item.mirrorPlans.map((entry) => entry.mirror),
+      descriptionChange: item.descriptionChange,
     })),
     { reportPath: options.report },
   );
@@ -658,6 +794,9 @@ async function applyCommand(options) {
     printPlanChanges(item.sourcePlan);
     for (const overlay of item.overlayStatuses) {
       console.log(`  overlay ${overlay.name}: ${overlay.status}`);
+    }
+    if (item.descriptionChange) {
+      console.log("  WARN 上游 description 变化，请复核 SKILLS.md §4 摘要（旧/新见报告）");
     }
   }
   if (!options.skipMirror) {
@@ -700,6 +839,7 @@ async function applyCommand(options) {
  * and copy the declared path back into `.agents/skills/`.
  */
 async function restoreCommand(options) {
+  warnOpencodeSkillWatcher(options);
   const lock = readLock();
   // The lock keeps a historical record of every skill ever installed; only the
   // ones listed in SKILLS.md §4 belong to this checkout's expected inventory.
@@ -744,7 +884,13 @@ async function restoreCommand(options) {
           });
         }
       }
-      prepared.push({ name, sourcePlan, mirrorPlans, overlayStatuses });
+      prepared.push({
+        name,
+        sourcePlan,
+        mirrorPlans,
+        overlayStatuses,
+        descriptionChange: descriptionChangeFor(desired, name),
+      });
       if (!options.dryRun) {
         restored.push(name);
       }
@@ -760,6 +906,9 @@ async function restoreCommand(options) {
       printPlanChanges(item.sourcePlan);
       for (const overlay of item.overlayStatuses) {
         console.log(`  overlay ${overlay.name}: ${overlayLogStatus(overlay, item.sourcePlan)}`);
+      }
+      if (item.descriptionChange) {
+        console.log("  WARN 上游 description 变化，请复核 SKILLS.md §4 摘要");
       }
     }
     return;
@@ -781,6 +930,7 @@ async function restoreCommand(options) {
       plan: item.sourcePlan,
       overlays: item.overlayStatuses,
       mirrorDirs: item.mirrorPlans.map((entry) => entry.mirror),
+      descriptionChange: item.descriptionChange,
     })),
     { reportPath: options.report },
   );
@@ -790,6 +940,9 @@ async function restoreCommand(options) {
     printPlanChanges(item.sourcePlan);
     for (const overlay of item.overlayStatuses) {
       console.log(`  overlay ${overlay.name}: ${overlay.status}`);
+    }
+    if (item.descriptionChange) {
+      console.log("  WARN 上游 description 变化，请复核 SKILLS.md §4 摘要（旧/新见报告）");
     }
   }
   if (reportPath) {
@@ -803,7 +956,70 @@ async function restoreCommand(options) {
   }
 }
 
+function retireCommand(options) {
+  warnOpencodeSkillWatcher(options);
+  const name = options.skills[0] ?? options.positionals[0];
+  if (!name) {
+    throw new Error("retire needs a skill name");
+  }
+  const lock = readLock();
+  const entry = lock.skills?.[name];
+  const dirs = {
+    agents: path.join(agentsRoot, name),
+    opencode: path.join(repoRoot, ".opencode/skills", name),
+    trae: path.join(repoRoot, ".trae/skills", name),
+  };
+  const existingDirs = Object.values(dirs).filter((dir) => fs.existsSync(dir));
+  if (!entry && existingDirs.length === 0) {
+    throw new Error(`skill not installed: ${name}`);
+  }
+  if (!entry) {
+    throw new Error(`refusing to retire project-built skill: ${name}`);
+  }
+  for (const dir of existingDirs) {
+    if (isLinkedDir(dir)) {
+      throw new Error(`refusing to retire linked skill directory: ${dir}`);
+    }
+  }
+
+  if (fs.existsSync(dirs.agents)) {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const backupDir = path.join(
+      repoRoot,
+      "adlo/.adl-instance/skill-retire-backups",
+      `${name}-${stamp}`,
+    );
+    fs.mkdirSync(path.dirname(backupDir), { recursive: true });
+    fs.cpSync(dirs.agents, backupDir, { recursive: true });
+    console.log(`[skills:retire] backup ${dirs.agents} -> ${backupDir}`);
+  }
+  for (const dir of existingDirs) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    console.log(`[skills:retire] removed ${dir}`);
+  }
+
+  delete lock.skills[name];
+  writeLock(lock);
+  console.log(`[skills:retire] removed lock entry ${name}`);
+
+  const gitignorePath = path.join(repoRoot, ".gitignore");
+  if (fs.existsSync(gitignorePath)) {
+    const original = fs.readFileSync(gitignorePath, "utf8");
+    const { text, removed } = removeGitignoreSkillEntries(original, name);
+    if (removed > 0) {
+      fs.writeFileSync(gitignorePath, text, "utf8");
+      console.log(`[skills:retire] removed ${removed} .gitignore entry(ies)`);
+    }
+  }
+
+  docsCommand({ ...options, check: false, prune: true });
+  if (!options.skipVerify) {
+    verifyCommand();
+  }
+}
+
 async function mirrorCommand(options) {
+  warnOpencodeSkillWatcher(options);
   const available = allSkillDirs();
   const names = options.all ? available : selectSkills(options, available);
   if (options.prune && !options.all) {
@@ -948,10 +1164,11 @@ function docsCommand(options) {
   const all = allSkillDirs();
 
   // 全新检出 / CI 里只有入库技能；此时按不完整集合重算计数会把 SKILLS.md 写坏。
-  // 判断依据是「文档里登记过、但本机没装」的技能数，而不是 lock 的历史条目。
+  // 判断依据是「文档里登记过、但本机没装」且仍在 lock 里的技能，而不是 lock 的历史条目。
   const missingSkills = [...documentedSkillNames()].filter((name) => !all.includes(name));
-  if (missingSkills.length > 0) {
-    const detail = `本机缺 ${missingSkills.length} 个已登记技能（第三方技能未安装）`;
+  const missingLocked = missingSkills.filter((name) => lockNames.has(name));
+  if (missingLocked.length > 0) {
+    const detail = `本机缺 ${missingLocked.length} 个已登记技能（第三方技能未安装）`;
     if (options.check) {
       console.log(`[skills:docs] ${detail}；跳过 SKILLS.md 校验（先跑 skills:restore 可完整校验）`);
       return;
@@ -959,6 +1176,20 @@ function docsCommand(options) {
     console.error(`[skills:docs] ${detail}；拒绝用不完整的技能集重写 SKILLS.md`);
     process.exitCode = 1;
     return;
+  }
+  const staleDocumented = missingSkills.filter((name) => !lockNames.has(name));
+  if (staleDocumented.length > 0) {
+    const detail = `SKILLS.md 有 ${staleDocumented.length} 行既不在磁盘也不在 lock：${staleDocumented.join(", ")}`;
+    if (options.check) {
+      console.error(`[skills:docs] ${detail}；运行 skills:docs --prune 清理`);
+      process.exitCode = 1;
+      return;
+    }
+    if (!options.prune) {
+      console.error(`[skills:docs] ${detail}；重跑并加 --prune 清理`);
+      process.exitCode = 1;
+      return;
+    }
   }
 
   const groups = { superpowers: [], matt: [], community: [], project: [] };
@@ -1090,6 +1321,7 @@ function parseArgs(rawArgv) {
   const argv = rawArgv.filter((arg) => arg !== "--");
   const options = {
     command: argv[0] ?? "help",
+    positionals: [],
     skills: [],
     all: false,
     dryRun: false,
@@ -1138,8 +1370,10 @@ function parseArgs(rawArgv) {
       options.report = value;
     } else if (arg === "--help" || arg === "-h") {
       options.help = true;
-    } else {
+    } else if (arg.startsWith("-")) {
       throw new Error(`unknown option: ${arg}`);
+    } else {
+      options.positionals.push(arg);
     }
   }
   return options;
@@ -1154,6 +1388,7 @@ function printUsage() {
       "  audit    compare .agents/skills with upstream clones",
       "  apply    refresh already-installed skills from upstream (missing ones: use `restore`), then overlays/mirror/lock/docs/verify",
       "  restore  reinstall locked third-party skills missing from this checkout, then mirror/docs/verify",
+      "  retire <name>  remove one upstream-retired third-party skill from all trees/lock/docs/gitignore",
       "  mirror   sync .agents/skills to .opencode/skills and .trae/skills",
       "  lock     refresh .agents/.skill-lock.json hashes from upstream",
       "  docs     refresh SKILLS.md counts, call names and missing rows",
@@ -1183,6 +1418,8 @@ async function main() {
     await applyCommand(options);
   } else if (options.command === "restore") {
     await restoreCommand(options);
+  } else if (options.command === "retire") {
+    retireCommand(options);
   } else if (options.command === "mirror") {
     await mirrorCommand(options);
   } else if (options.command === "lock") {

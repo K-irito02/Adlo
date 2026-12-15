@@ -206,7 +206,7 @@ else
 fi
 STEP="dev tooling tests"
 if [ -n "$HAS_SCRIPTS" ]; then
-  ( cd "$ROOT/adlo" && node --test "scripts/*.test.mjs" )
+  ( cd "$ROOT/adlo" && node --test --test-reporter=dot "scripts/*.test.mjs" )
 else
   echo "[pre-commit] dev tooling tests: no staged scripts/hooks, skipped"
 fi

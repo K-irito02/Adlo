@@ -29,6 +29,7 @@
 | 调用方式 | `Skill` 工具，按技能的 `name` 字段调用（部分目录名与 `name` 不同，见 §4 摘要表的「调用名」列） |
 | 安装记录 | `.agents/.skill-lock.json` 是第三方技能的 manifest：GitHub 来源、安装路径与上游 tree hash；项目自建技能是目录中不在 lock 里的那些 |
 | 更新工具 | `pnpm --dir adlo run skills:<audit\|apply\|mirror\|lock\|docs\|verify>`；`apply` / `restore` 自动输出逐文件变更清单并写差异报告到 `adlo/.adl-instance/skill-updates/`；完整流程、报告格式与必须向用户汇报的内容见 [docs/development/skill-updates.md](./docs/development/skill-updates.md) |
+| 更新安全 | 更新/批量修改技能只走 `skills-sync` 批量提交；不要在运行中的 OpenCode TUI 会话里手工逐文件写 `.agents/skills` 或 `.opencode/skills`（watcher 会 rescan，可能断连） |
 | 更新汇报 | 每次更新技能后必须列出所有更新技能与每个技能的**全部**变更文件（新增/修改/删除），并依据报告 diff 说明每个技能改了什么内容；退役移除的技能单独列出 |
 | 创建 / 修改技能 | 遵循 `writing-skills`（技能编写与部署前验证规范）或 `skill-creator`（从零创建、改进与评测）；完成后用 `skills:docs` / `skills:verify` 同步三目录与 §4 摘要 |
 | 审计 | 技能目录一致性由 `governance-audit` 技能纳入治理审计范围 |
@@ -103,7 +104,7 @@
 | `skill-creator` | `skill-creator` | 创建新技能、修改与改进已有技能并度量技能表现：从零创建、编辑或优化技能、运行评测、做带方差分析的基准测试，或优化技能描述以提升触发准确率。 |
 | `stitch-skill` | `stitch-design-taste` | 面向 Google Stitch 的设计规范技能：生成 `DESIGN.md`，用氛围、颜色、字体、组件行为、布局与动效规则约束 Stitch 的界面生成；仅按名调用。 |
 | `taste-skill` | `design-taste-frontend` | 面向公司官网、落地页、作品集与改版的反“AI 味”前端技能（2.5.1）：按业务类型生成完整页面，要求 Node 22+ 与 Chrome/Edge，内置 `gate.mjs` 浏览器检查与 finish gate；含 1630 个资源/脚本文件。 |
-| `ui-ux-pro-max` | `ui-ux-pro-max` | 面向 Web、移动端与桌面的 UI/UX 设计智能：在设计、构建、评审或修复界面时使用，覆盖页面、组件、设计系统、可访问性、交互、响应式布局、字体、配色、图表及特定技术栈的 UI 实现。内置可检索本地数据：80 种风格（51 种启用）、194 套产品配色与推理画像、74 组字体搭配、141 条 UX 准则、105 个图标、17 个 GSAP 预设、25 种图表类型、22 个技术栈。 |
+| `ui-ux-pro-max` | `ui-ux-pro-max` | 面向 Web、移动端与桌面的 UI/UX 设计智能：在设计、构建、评审或修复界面时使用，覆盖页面、组件、设计系统、可访问性、交互、响应式布局、字体、配色、图表及特定技术栈的 UI 实现。内置可检索本地数据：80 种风格（51 种启用）、194 套产品配色与推理画像、74 组字体搭配、141 条 UX 准则、105 个图标、20 个 GSAP 预设、25 种图表类型、23 个技术栈。 |
 
 ### 4.3 项目自建技能（9）
 

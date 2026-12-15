@@ -12,6 +12,7 @@
 |------|------|
 | `skills:audit` | 浅克隆上游到临时缓存，逐技能比较文件差异与 overlay 状态 |
 | `skills:apply -- --all` | 从上游刷新**已安装**技能，应用本地 overlay，然后依次 mirror / lock / docs / verify；输出逐文件变更清单并写 Markdown 差异报告；缺失目录不会被补装，那要用 `skills:restore` |
+| `skills:retire <name>` | 退役上游已删除的第三方技能：备份 `.agents/skills/<name>` 到 `.adl-instance/skill-retire-backups/`，批量移除三个技能目录、lock 条目、`SKILLS.md` 行与计数、`.gitignore` 对应三行，再跑 verify |
 | `skills:mirror -- --all` | 把 `.agents/skills` 同步到两个镜像；`--check` 只比对 |
 | `skills:lock` | 用上游 `git rev-parse HEAD:<skillPath>` 刷新 lock 哈希；`--check` 只报告漂移 |
 | `skills:docs` | 刷新 `SKILLS.md` 的计数、§4 标题、调用名与缺失行；`--check` 只报告 |
@@ -22,14 +23,14 @@
 
 ## 入库边界（哪些技能进远程）
 
-远程只保留**项目自建技能**（`SKILLS.md` §4.3，9 个）。第三方技能（Superpowers 15 + Matt Pocock 27 + 其他社区 8）不进远程，真源仍在本机 `.agents/skills/`，随时可从各自上游取回：
+远程只保留**项目自建技能**（`SKILLS.md` §4.3，数量以 `SKILLS.md` §1.1 为准，不要再在本文另写一份计数）。第三方技能（Superpowers / Matt Pocock / 其他社区，数量以 `SKILLS.md` §1.1 为准）不进远程，真源仍在本机 `.agents/skills/`，随时可从各自上游取回：
 
 - **判定依据**：`.agents/.skill-lock.json` 有记录即第三方；`SKILLS.md` §4.1/§4.2/§4.4 与之一一对应。
 - **忽略范围**：三个技能目录下的同名子目录，`.gitignore` 末尾有逐条清单（每个技能 3 行）。新增第三方技能后要补这 3 行，否则会混进远程。
 - **恢复**：`pnpm --dir adlo run skills:restore`；`setup:worktree` 已内置（`ADL_SKIP_SKILLS_RESTORE=1` 可跳过）。
   `restore` 以 `SKILLS.md` §4 的行作为“应装清单”，只补缺失目录——lock 里还有历史残留条目，不会因此把早已卸载的技能装回来。
-- **计数口径不变**：`SKILLS.md` 合计仍指“装齐后”的数量（59）；未恢复的 checkout 过不了 `check-agent-dirs`，先 restore 再提交。
-- **上游退役技能**：上游删除某技能（例如 `setup-pre-commit`）后，需要同步从 `.agents/skills`、两个镜像、`.skill-lock.json`、`.gitignore` 与 `SKILLS.md` 移除；`apply --all` 会因上游路径缺失中止（且不会留下半更新状态）。
+- **计数口径不变**：`SKILLS.md` 合计指“装齐后”的数量（数值以 `SKILLS.md` §1.1 为准）；未恢复的 checkout 过不了 `check-agent-dirs`，先 restore 再提交。
+- **上游退役技能**：上游删除某技能（例如 `setup-pre-commit`）后，按提示同步退役：`skills:retire <name>` 会批量移除三个技能目录、lock、`SKILLS.md` 行与 `.gitignore` 对应三行，并先备份到 `.adl-instance/skill-retire-backups/`；`skills:docs --prune` 也能清理已不在磁盘且不在 lock 的残留文档行。`apply --all` 会因上游路径缺失中止（且不会留下半更新状态）。
 
 ## 典型流程
 
@@ -43,7 +44,9 @@
 
 - 非 `--dry-run` 的 `skills:apply` / `skills:update` / `skills:restore` 会在提交写入前自动生成 Markdown 报告（默认 `adlo/.adl-instance/skill-updates/<ISO 时间戳>.md`，gitignored；可用 `--report <path>` 覆盖），并在 stdout 打印 `[skills:report] <路径>`。
 - 报告内容：变更总览表；每个更新技能的同步目录、overlay 状态、**全部**新增/修改/删除文件（带 +/- 行数）及逐文件 unified diff（单文件超过 160 行会截断并标注）。
+- `apply` / `restore` 非 `--dry-run` 启动时会检测 `.opencode/opencode.json` 的技能配置；存在技能目录监听时先打印单批写入提示，提醒不要在同一 live OpenCode TUI 会话里手工逐文件改 `.agents/skills` / `.opencode/skills`（会触发 watcher rescan / 断连）。
 - stdout 在 `APPLIED` / `RESTORED` 行下逐行列出每个技能变更的相对路径（`+` 新增、`~` 修改、`-` 删除）；这些相对路径同时存在于 `.agents/skills/<技能>/`、`.opencode/skills/<技能>/`、`.trae/skills/<技能>/` 三个目录。
+- `SKILL.md` 的 frontmatter `description` 发生变化时，`apply` 会在 stdout 输出 `WARN 上游 description 变化，请复核 SKILLS.md §4 摘要`，报告里同时列出旧/新 description；同步后必须复核并更新 `SKILLS.md` 对应中文摘要，不能让它静默过期。
 - 向用户交付更新结果时必须：
   1. 列出**所有**有更新的技能，以及每个技能下**全部**更新文件（新增/修改/删除分开标注），不能只写数量或摘要；
   2. 基于报告中的 diff 说明每个更新技能**改了什么内容**（新增/删除/行为或规则变化、overlay 影响等），不能只贴文件名；
@@ -56,6 +59,7 @@
 - **先规划、后一次性提交**：OpenCode 以 100 ms 防抖监听 `.agents/skills` 与 `.opencode/skills`，每次 rescan 会清空并重建所有技能 watcher。`apply` / `restore` / `mirror` 因此先在内存中完成缓存拉取、overlay 应用与差异规划（全部校验通过才进入写入），再把 `.agents` 与两个镜像的全部变更连续写入，合并成一次 watcher 通知；不再在技能之间穿插网络 fetch，避免一轮更新触发几十次 rescan 导致正在运行的 OpenCode TUI 断连。
 - junction（如媒体仓 `video-shotcraft`）由 `setup:worktree` 建立，`skills-sync` 见到链接就跳过，既不写穿它，也不会用实体目录替换它。
 - 上游 clone 默认在操作系统临时目录（`adlo-skills-cache`），**不要**放进 `adlo/`；需要固定位置时用 `ADL_SKILLS_CACHE` 指向仓库外路径。同一进程内每个上游仓库只 fetch/clone 一次。
+- `ensureCache` 在 fetch/clone 前校验缓存仓库是否完整（`git rev-parse --is-inside-work-tree`）；残缺缓存自动删除并重建。上游 `fetch` / `clone` 默认最多重试 4 次并指数退避（`ADL_SKILLS_GIT_ATTEMPTS` 可调），重试信息写到 stderr。
 - `taste-skill` 含 1600+ 个资源文件；更新后优先跑 `skills:mirror -- --all --check`，再正式同步。
 - `video-shotcraft` 是**根目录型技能**：上游仓库根即技能根，`skillPath` 记为 `.`。`skills-sync` 的 `listFiles` 在读写两侧都跳过 `.git`，因此 `apply` / `audit` 都能直接处理它（审计结果为 `IDENTICAL`），不需要手工复制。
 

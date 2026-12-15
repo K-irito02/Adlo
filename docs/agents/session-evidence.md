@@ -12,6 +12,7 @@
 | 门禁日志 | `$env:TEMP\adl-logs/<name>.log` + `<name>.json` | `check:all:log` / `release:build:log` 的完整输出与退出码；用 `wait:logged -- --name <name>` 读尾部，固定名重跑会归档上一轮到 `<name>.previous-<timestamp>/` | 临时 |
 | 应用日志 | `<repo>/.adl-logs/`、`adlo/.adl-logs/`、`adlo/.run-logs/` | 运行时 ERROR / WARN（见日志协议） | 7 天内 |
 | 发布态日志（安装版） | `<data-dir>/logs/`（如 `D:\Adlo-data\logs`：`debug-logs.txt` / `terminal-logs.txt` / `adl-server-logs.txt`） | 用户实际运行的应用；`<data-dir>` 从运行中的 sidecar 读：`Get-CimInstance Win32_Process -Filter "Name='adl-server.exe'"` 的 `CommandLine` 里 `--data-dir <root>`。`%APPDATA%\com.adlo.app` 只放 WebView2 profile 与配置，不是日志根（2026-12-13 实测） | 7 天内 |
+| OpenCode server 日志 | `C:\Users\31432\.local\share\opencode\log\opencode.log`（本机实测；托管版从运行中 `opencode.exe` 的数据根确认） | OpenCode TUI 断连、server 重启、技能重扫；关键字：`event stream disconnected`、`event stream connected`、`skills rescanned`、`watcher stopped` / `watcher started`、`cli starting`。日志为 UTC 时间，单行可能含很长的 `sources=[...]`；用 `log:tail --grep <regex> --tail <n> --max-line-chars <n>`，不要整文件 read | 当前会话持续写入（本机 2026-12-15 实测约 52 MB） |
 | 审查快照 | `.review-diffs/` | 当轮 diff / manifest / claims（文件名带 `r1` / `r2` 阶段） | P6 删除（报告已归档）；若目录在生成后消失，改用 `review-snapshot --out $env:TEMP\opencode\review-diffs-<phase>-rev<N>` 并在 gate/archive 传 `--dir`，记录现象，不重复覆盖证据 |
 
 ## 工作方式
@@ -25,6 +26,7 @@
    - 桌面壳的 stdout/stderr 由启动器 tee 到 `<仓库根>/.adl-logs/app-*.log`：PTY/渲染等只在 stdout 出现的行用它配合 `log-tail` 检索。
 5. 引用日志/抓包前按脱敏红线处理（密钥、token → `<REDACTED>`），只摘承载信号的行。
 6. 终端输出链路/长时性能退化：按 [v0.1.6-terminal-perf-test.md](../performance/v0.1.6-terminal-perf-test.md) 采 `window.__adlPerf`（发布版同样可用），不要凭手感描述延迟。
+7. OpenCode TUI 断连 / 重载 / 技能更新后异常：先查上表 OpenCode server 日志，按 UTC 时间定位 `event stream disconnected` / `skills rescanned` / `watcher stopped` 序列；`opencode.log` 很大且行内 `sources=[...]` 很长，必须用 `log-tail` 限 tail 与行长。
 
 ## 跨时段诊断的日志保留
 

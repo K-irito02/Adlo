@@ -19,6 +19,8 @@ import {
   commitTreePlans,
   parseOverlay,
   planTreeWrite,
+  removeGitignoreSkillEntries,
+  retrySync,
   syncSkillTree,
   writeSkillUpdateReport,
 } from "./skills-sync.mjs";
@@ -246,6 +248,7 @@ test("update report lists every changed file and includes exact diffs", () => {
           plan,
           overlays: [],
           mirrorDirs: [".opencode/skills", ".trae/skills"],
+          descriptionChange: { old: "old description", new: "new description" },
         },
       ],
       { reportPath },
@@ -260,7 +263,54 @@ test("update report lists every changed file and includes exact diffs", () => {
     assert.match(report, /\+new wording/);
     assert.match(report, /\.opencode\/skills\/demo/);
     assert.match(report, /\.trae\/skills\/demo/);
+    assert.match(report, /上游 description 变化/);
+    assert.match(report, /旧：old description/);
+    assert.match(report, /新：new description/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("retrySync retries transient failures with backoff and eventually rethrows", () => {
+  const delays = [];
+  let attempts = 0;
+  const value = retrySync(
+    (attempt) => {
+      attempts = attempt;
+      if (attempt < 3) throw new Error("tls");
+      return "ok";
+    },
+    { attempts: 4, baseDelayMs: 100, sleep: (ms) => delays.push(ms) },
+  );
+  assert.equal(value, "ok");
+  assert.equal(attempts, 3);
+  assert.deepEqual(delays, [100, 200]);
+
+  let failedAttempts = 0;
+  assert.throws(
+    () =>
+      retrySync(
+        () => {
+          failedAttempts += 1;
+          throw new Error("still down");
+        },
+        { attempts: 3, baseDelayMs: 1, sleep: () => {} },
+      ),
+    /still down/,
+  );
+  assert.equal(failedAttempts, 3);
+});
+
+test("removeGitignoreSkillEntries removes only that skill's three tree entries", () => {
+  const text = [
+    ".agents/skills/demo/",
+    ".opencode/skills/demo/",
+    ".trae/skills/demo/",
+    ".agents/skills/demo-extra/",
+    ".opencode/skills/other/",
+    "",
+  ].join("\n");
+  const { text: next, removed } = removeGitignoreSkillEntries(text, "demo");
+  assert.equal(removed, 3);
+  assert.equal(next, ".agents/skills/demo-extra/\n.opencode/skills/other/\n");
 });
