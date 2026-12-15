@@ -79,7 +79,7 @@ function safeDecode(value) {
   }
 }
 
-function checkFile(file, problems) {
+function checkFile(file, problems, thirdPartySkills) {
   const lines = readFileSync(file, "utf8").split(/\r?\n/);
   let inFence = false;
   lines.forEach((line, index) => {
@@ -101,8 +101,16 @@ function checkFile(file, problems) {
         continue;
       }
       const resolved = path.resolve(path.dirname(file), clean);
-      if (!existsSync(resolved)) {
-        problems.push(`${path.relative(repoRoot, file)}:${index + 1}  ->  ${target}`);
+      const rel = path.relative(repoRoot, resolved).replaceAll("\\", "/");
+      const thirdPartySkill = /^\.agents\/skills\/([^/]+)\//.exec(rel)?.[1];
+      const ignoredThirdParty = thirdPartySkill && thirdPartySkills.has(thirdPartySkill);
+      if (!existsSync(resolved) || ignoredThirdParty) {
+        problems.push(
+          `${path.relative(repoRoot, file)}:${index + 1}  ->  ${target}` +
+            (ignoredThirdParty
+              ? "  (third-party skill is gitignored; absent in clean CI checkout)"
+              : ""),
+        );
       }
     }
   });
@@ -111,8 +119,9 @@ function checkFile(file, problems) {
 const problems = [];
 const readmes = collectReadmes(docsRoot);
 const ruleAndSkillDocs = collectRuleAndSkillDocs();
+const thirdPartySkills = readThirdPartySkillNames();
 for (const file of [...readmes, ...ruleAndSkillDocs]) {
-  checkFile(file, problems);
+  checkFile(file, problems, thirdPartySkills);
 }
 
 if (problems.length > 0) {

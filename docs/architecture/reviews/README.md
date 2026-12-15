@@ -37,7 +37,7 @@
 ## 相关文档
 
 - 技能与规范：[architecture-deepening](../../../.agents/skills/architecture-deepening/SKILL.md)（报告规范：[scan-and-html.md](../../../.agents/skills/architecture-deepening/references/scan-and-html.md)；审查循环：[dual-axis-review.md](../../../.agents/skills/architecture-deepening/references/dual-axis-review.md)）
-- 设计词汇：[codebase-design](../../../.agents/skills/codebase-design/SKILL.md) / [codebase 设计词汇（技能）](../../../.agents/skills/improve-codebase-architecture/SKILL.md)
+- 设计词汇：第三方技能 `codebase-design` / `improve-codebase-architecture`（已安装环境按 `.agents/skills/` 读取；安装清单见 [SKILLS.md](../../../SKILLS.md)）
 - 术语表：[GLOSSARY.md](../../../GLOSSARY.md)
 - 决策记录：[docs/adr/](../../adr/README.md)
 - 架构总览：[docs/architecture/](../README.md)
