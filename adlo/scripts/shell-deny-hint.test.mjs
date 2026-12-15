@@ -5,8 +5,8 @@ import {
   globToRegExp,
   hintFor,
   loadDenyPermissions,
-} from "../../.opencode/plugins/shell-deny-hint/index.js";
-import plugin from "../../.opencode/plugins/shell-deny-hint/index.js";
+} from "../../.opencode/plugins/shell-deny-hint/index.ts";
+import plugin from "../../.opencode/plugins/shell-deny-hint/index.ts";
 
 test("globToRegExp matches project deny wildcards case-insensitively", () => {
   assert.equal(globToRegExp("*Select-String*").test("Get-Content x | select-string foo"), true);
