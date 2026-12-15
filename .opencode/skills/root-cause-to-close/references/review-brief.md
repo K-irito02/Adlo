@@ -27,11 +27,11 @@ pnpm --dir frontend run check:changed
 node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>]
 ```
 
-**审查代理类型（硬性）**：R1/R2 必须派发可写报告的 general-purpose 子代理，并先用
+**审查代理类型（硬性）**：R1/R2 必须派发可写报告的 general-purpose / general 子代理，并先用
 `pnpm --dir adlo run review:report -- create <报告路径> --scope <scope> --phase <r1|r2> --rev <N>`
-生成骨架；子代理只填空。Explore / 只读检索代理只返回代码片段，不得作为审查代理。
+生成骨架；子代理只填空。当前环境只有只读代理时，允许其返回完整报告由主代理按同一契约落盘；Explore / 检索代理只返回代码片段，不得作为审查代理。
 结论行写 `- 需修复项：N` 或 `- 需修复项：N（说明）`；正文复述历史结论（如
-“上一轮结论「需修复项：0」”）不算结论行。
+“上一轮结论「需修复项：0」”）不算结论行。派发只给 crafted context（本简报路径 + 本轮 manifest + scope + 要验证的上轮项 + 报告路径），不给完整会话历史或主代理推理；不要自审 diff 代替派发。
 
 **完整门禁只跑一次**：只有“本轮所有 scope 都零问题、准备进 R2 / 退出 P4”的那个 rev 才跑 `check:changed`；其余 rev 一律 `check:review`。2026-11-22 实测：完整门禁单次 230–237s；2026-11-24 的 13 个 rev 中在多数 rev 重复跑完整门禁，白耗约 30–40 分钟。
 
@@ -68,12 +68,12 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 - `docs/design-system/`（UI 变更）
 - Tauri capability / internals 事实：`docs/knowledge-base/tauri-backend/tauri-capability-window-webview-remote.md`（改链接、ACL、`__TAURI_INTERNALS__` 相关注释前先核对）
 - `GLOSSARY.md`、`CONTEXT.md`
-- 需求真源：进度文件 `docs/root-cause-to-close/YYYY-MM/progress-*.md` + 相关 ADR。
+- 需求真源：进度文件 `docs/root-cause-to-close/YYYY-MM/progress-*.md`、Matt 流程的 spec / issue / 工单（`docs/agents/issue-tracker.md`）、相关 ADR。
 - 工具：审查「关于 → 第三方声明」数据时，用 `pnpm --dir adlo run notices:inspect`（`-- --package <name>` 看单包明细）复算重复正文 / 未覆盖 id / 来源分布，不要自写复算脚本。
 
-**审查范围**：代码与其注释、i18n 文案、测试、配置。**不审文档**：`docs/**`（含 `docs/operations`、`docs/knowledge-base`、`docs/design-system`、`docs/root-cause-to-close`、`docs/superpowers`）、`GLOSSARY.md`、根与 `adlo` 的治理/说明文档（`AGENTS.md`、`README.md`、`CONTRIBUTING.md`、`RULES.md`、`SKILLS.md`、`SECURITY.md` 等）、`.agents|.opencode|.trae/**` 规则与技能——这些由主代理在 P5 统一同步并逐项表态，快照默认也不生成它们的 diff。发现文档问题不要写进「需修复项」，可在「记录不修」注明留给 P5；代码注释/i18n 与实现不符仍必须报（属代码范围）。
+**审查范围**：代码与其注释、i18n 文案、测试、配置。**不审文档**：`docs/**`（含 `docs/operations`、`docs/knowledge-base`、`docs/design-system`、`docs/root-cause-to-close`、`docs/superpowers`）、`.scratch/**`、issue 规格 / 工单正文、`GLOSSARY.md`、根与 `adlo` 的治理/说明文档（`AGENTS.md`、`README.md`、`CONTRIBUTING.md`、`RULES.md`、`SKILLS.md`、`SECURITY.md` 等）、`.agents|.opencode|.trae/**` 规则与技能——这些由主代理在 P5 统一同步并逐项表态，快照默认也不生成它们的 diff。发现文档问题不要写进「需修复项」，可在「记录不修」注明留给 P5；代码注释/i18n 与实现不符仍必须报（属代码范围）。
 
-仓库明文规约优先于下面的气味基线。基线只做启发式判断。
+仓库明文规约优先于下面的气味基线；气味基线只做启发式判断，工具已强制的不重复列出。
 
 ## 3. 气味基线（Fowler ch.3，启发式，非硬性违规）
 
@@ -132,15 +132,17 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 
 ## 5. 每轮必查的强制项（R1/R2 通用）
 
+**R1 双轴（源自 `code-review`）：** 同时按 **Spec**（对照需求真源：缺失 / 部分实现、未要求的行为 / 范围蔓延、实现错位）与 **Standards**（明文规约 + 气味基线 + 本仓专项 + 判断项）审查，分开汇报、不互相抵消；每个 finding 在 `新增发现` 标注 `轴：Standards / Spec`，硬违规与判断项分开。
+
 - **注释与实现漂移**：diff 里每个被改动函数/组件，其相邻注释都要与最终行为对照；注释承诺得比实现多，按需修复项处理（不是风格问题）。
-- **用户推翻旧决策**：用户中途改变的交互/策略（例如取消某个提示、改变检查时机），必须在同一变更里更新对应 ADR 或术语表；只在代码里改而文档保留旧约束，按 medium 报。
+- **用户推翻旧决策**：用户中途改变的交互/策略若未同步对应代码、代码注释或 i18n，按 medium 报；ADR / GLOSSARY 漂移不在 P4 范围，写进「记录不修」并注明 P5（见下方 2.1）。
 
 1. **测试有效性**：对每个修复项问「删掉该修复，测试会变红吗？」不能变红的用例不算回归保护。回归用例必须从公共入口进入；禁止把 `as unknown as` 调私有方法/读内部字段作为唯一断言，也禁止“缓冲在旧 key、断言新 key”这类空断言。**以运行时值（文件名/扩展名/ID）为键查对象字面量时必须走自有属性（`Object.hasOwn`），并有用例覆盖 `constructor` / `__proto__`**——第三方库内部同样会沿原型链索引，必要时在调用前拦截（2026-11-14 实证：`a.constructor` 取到 `Object` 构造函数直接炸渲染）。
 2. **持久化元数据原子性**：新增/修改落盘元数据（标记、指针、选中记录）是否与它描述的内容同一次原子落位？失败路径会不会留下半成品且被后续静默错用？
-   2.1 **ADR/决策与代码漂移**：本轮若改动了某条 ADR 明文记载的产品/实现决策（如「判重只在目标容器内」「用户可选允许重复」等），必须在本轮内同步修订该 ADR（如 0017 直改原文并保留 strikethrough 说明）或显式 superseded，不得跨轮/跨收尾搁置——「代码与 ADR/GLOSSARY 两套权威打架」比频繁改 ADR 代价更大（2026-11-10 实证：ADR 0017 #6 直到用户手动触发 domain-modeling 才被发现）。ADR/GLOSSARY 属 P4 边界外：发现漂移写进「记录不修」并注明 P5，不进需修复项；代码注释/i18n 与实现不符仍属代码范围。
+   2.1 **ADR/决策与代码漂移（P5 台账，不进需修复项）**：本轮若改动了某条 ADR 明文记载的产品/实现决策（如「判重只在目标容器内」「用户可选允许重复」等），R1/R2 发现代码与 ADR/GLOSSARY 不一致时写进「记录不修」并注明 P5（可附 2026-11-10 实证：ADR 0017 #6 直到用户手动触发 domain-modeling 才被发现）；不要跨收尾搁置，P5 必须用 `domain-modeling` 更新定义 / ADR。代码注释 / i18n 与实现不符仍属代码范围。
 3. **多来源/多腿部分失败**：一条来源失败而其它成功时，是否被当成完整结果？`latest/available` 是否会误报「已是最新」？预发布/未知标记是否如实。
 4. **代码注释/i18n 与实现一致性**：只核对代码注释与 i18n 文案；进度文件与设计文档的事实漂移不在 R1/R2 范围（P5 修正），不要据此判「需修复」。不要把手工验证写成自动化测试。
-5. **领域术语**：ADR/CONTEXT 新引入的领域术语是否登记 `GLOSSARY.md`（P5/R2 必查）；新增/修改的注释与文档是否使用了 `_Avoid_` 词（`check:glossary` 覆盖 i18n 与 `docs/operations`、`docs/architecture`，代码注释需人工核对）。
+5. **领域术语**：R1/R2 只查代码注释 / i18n 是否使用 `_Avoid_` 词（`check:glossary` 覆盖 i18n 与 `docs/operations`、`docs/architecture`，代码注释需人工核对）；ADR/CONTEXT 新引入的领域术语是否登记 `GLOSSARY.md` 属 P5 核对项，写「记录不修」留 P5。
 6. **Rust 导出**：新增 `pub` 是否真有跨 crate 消费方？lib 内部辅助默认 `pub(crate)`；仅测试调用的包装应删除或降级。
    6.1 **Cargo feature/依赖的隐式类型依赖**：建议删除 Cargo feature 或依赖前，先确认被调用 API 的**参数/返回类型**是否来自该 feature（如 `RegCreateKeyExW` 的 `SECURITY_ATTRIBUTES` 来自 `Win32_Security`）。**宏与构建脚本生成的引用同样不可用文本零引用判死**（`#[implement]` 展开引用 `windows_core::`、`generate_context!` 等；2026-11-26 实测按“零引用”删 `windows-core` 直接编译失败）。无法确认就写进「记录不修」，或要求删除后以 `cargo clippy`/`cargo check` 编译通过为准。
 7. **UI/主题真实渲染**：本轮若有 CSS/主题改动，主代理必须附真实浏览器/WebView 的 `getComputedStyle` 证据（至少当前主题；涉及亮暗 token 时两套都读）。仅有 CSS 文本断言、截图或肉眼判断，视为未验证级联，记为需修复。证据用 `node adlo/scripts/ui-probe.mjs --url <预览地址> --selector <css> --props <计算属性>` 采集（Edge/Chrome CDP，无新依赖；先启动 `dev:preview`），不要为取样式占用 Review 面板。拖拽/按下/键盘焦点这类没有真实指针入口的状态用 `--force-pseudo '<选择器>=hover,active'`（可重复），读 `::before` / `::after` 时再配 `--pseudo`；探针退出前自动恢复强制状态。不要为一次取证手写临时 CDP 客户端。
@@ -159,6 +161,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 ## 上轮问题关闭情况（逐条：已关闭 / 未关闭 + 理由）
 ## 新增发现
 ### F1 [severity: critical|high|medium|low] [category: 正确性|设计|副作用|安全|预存|优化|死代码|日志|文档]
+- 轴：Standards / Spec
 - 位置：file:line
 - 描述：
 - 证据：
@@ -184,4 +187,4 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 
 ## 7. 不修理由
 
-误报、过期快照、用户特殊设计、合理边界校验可以「不修」，但必须：写清验证过程与理由；由主代理转写进进度文件；下一轮派发时把理由粘给子代理，允许其异议。
+误报、过期快照、用户特殊设计、合理边界校验可以「不修」，但必须：写清验证过程与理由；由主代理转写进进度文件；下一轮派发时把理由粘给子代理，允许其异议。主代理接收反馈按 SKILL §4d（源自 `receiving-code-review`）：先验证再决定；不明确项先澄清，不盲目照做，不表演式认同；有据 pushback 写清技术理由与证据。

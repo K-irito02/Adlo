@@ -22,6 +22,8 @@
 - P6 先删 `.review-diffs` 后才发现没归档，报告永久丢失（2026-11-23）→ 用 `node adlo/scripts/archive-review-reports.mjs --progress <progress.md> --cleanup` 一次完成归档+校验+清理；若不用 `--cleanup`，先 archive、再 `check-review-gate --phase p6`，通过后才删快照。禁止把拷贝与 `Remove-Item .review-diffs` 链在同一 shell 命令。
 - 假绿用例连续 3 轮都在 R1 才暴露（label 内 input 断言、属性输入 join 回填、regex 载荷同时满足 fileLike）→ 交付前做删除性推演。
 - 审查子代理按「零引用」删 Cargo feature 直接编译失败（2026-11-20，`RegCreateKeyExW` 的 `SECURITY_ATTRIBUTES` 来自 `Win32_Security`）→ 删 feature 前确认 API 参数 / 返回类型来源。
+- 需求 / 重大改动曾用 Superpowers `brainstorming`，现已统一切到 Matt Pocock 的 `ask-matt` 主流程；流程路由与旧技能差异只维护在 `references/matt-flow.md`，不在主文件重复展开。
+- 只查 Standards 会漏掉「需求缺失 / 范围蔓延 / 实现错位」→ R1 按 `code-review` 双轴（Spec + Standards）分开汇报；审查反馈必须先验证再修，不明确项先澄清、有据 pushback 记理由（`receiving-code-review`）。
 
 ## 3. 门禁与快照
 
