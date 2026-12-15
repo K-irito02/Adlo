@@ -17,6 +17,8 @@ test("the step table keeps the repo gate first and the slow frontend gate last",
 test("the step table still covers every gate check:all promised", () => {
   for (const step of [
     "check:repo",
+    "check:local-docs",
+    "check:skills-worktrees",
     "cargo:fmt:check",
     "cargo:clippy",
     "cargo:check",

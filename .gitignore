@@ -88,7 +88,8 @@ __pycache__/
 
 # Third-party skills (restored from upstream via .agents/.skill-lock.json)
 # 真源仍在本机 .agents/skills/，但不入库：远程只保留项目自建技能。
-# 新克隆 / 新工作树用 `pnpm --dir adlo run skills:restore` 按 lock 从上游恢复。
+# 新克隆 / 新工作树用 `pnpm --dir adlo run skills:restore` 按 lock 从上游恢复；
+# 多工作树间用 `pnpm --dir adlo run skills:worktrees:sync` 对齐（含镜像/删除；第三方技能保持忽略）。
 .agents/skills/ask-matt/
 .opencode/skills/ask-matt/
 .trae/skills/ask-matt/

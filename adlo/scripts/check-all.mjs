@@ -21,6 +21,7 @@ const ADLO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 export const STEPS = [
   "check:repo",
   "check:local-docs",
+  "check:skills-worktrees",
   "cargo:fmt:check",
   "cargo:clippy",
   "cargo:check",

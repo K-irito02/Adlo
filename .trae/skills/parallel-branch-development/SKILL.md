@@ -212,13 +212,15 @@ pnpm --dir "$ROOT/adlo" run check:all
 - 合并前主工作树需干净（未提交改动会让 ff 合并被拒）。
 - `--ff-only` 失败 = 已分叉 → 交回主工作树裁决，禁止在分支上 `merge main` 后继续开发。
 - `--ff-only` 到已在分支工作树通过完整门禁的同一提交：主工作树跑 `check:repo` + `worktree:env` 即可；非快进或无门禁证据时必须跑 `check:all`。
+- **分支对齐后同步技能本地副本**：合并到 `main` 且其它工作树也 `merge --ff-only main` 后，跑 `pnpm --dir "$ROOT/adlo" run skills:worktrees:sync`，再用 `pnpm --dir "$ROOT/adlo" run check:skills-worktrees` 校验；第三方技能保持 gitignored，项目自建技能随 git 对齐后由此脚本补齐镜像/残留。
 - **非快进合并顺序**（`--ff-only` 失败、main 已含其它提交）：
   1. `git -C "$ROOT" merge --no-ff <branch>`；
   2. 冲突先解决 `.agents` 源文件，再跑 `pnpm --dir "$ROOT/adlo" run agents:mirror` 同步 `.opencode` / `.trae`；依赖清单有变化时跑 `notices:generate`；
   3. 冲突解决后先跑 `pnpm --dir "$ROOT/adlo" run docs:index` 与 `check:repo` 再 commit（KB 计数 / 镜像 / notice 属语义冲突）；提交前 `git diff --name-only --diff-filter=U`、`git diff --check` 应无输出；
   4. 在 merge commit 上跑 `check:all`（未提交时跑会漏掉 pre-push 以 `origin/main` 为基线的差异检查）；
   5. 其它工作树 `git -C <slot> merge --ff-only main`；
-  6. 双远程推送用 `pnpm --dir "$ROOT/adlo" run push:both -- main slot-1 slot-2`（第一个远程正常跑门禁，第二个远程同一批 SHA 用受控 `--no-verify`，脚本最后 `ls-remote` 校验两端 SHA）。
+  6. 跑 `pnpm --dir "$ROOT/adlo" run skills:worktrees:sync` 对齐各工作树技能本地副本，再 `check:skills-worktrees` 校验；
+  7. 双远程推送用 `pnpm --dir "$ROOT/adlo" run push:both -- main slot-1 slot-2`（第一个远程正常跑门禁，第二个远程同一批 SHA 用受控 `--no-verify`，脚本最后 `ls-remote` 校验两端 SHA）。
 
 ### 5.3 保留与清理
 

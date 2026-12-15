@@ -14,6 +14,8 @@
 | `skills:apply -- --all` | 从上游刷新**已安装**技能，应用本地 overlay，然后依次 mirror / lock / docs / verify；输出逐文件变更清单并写 Markdown 差异报告；缺失目录不会被补装，那要用 `skills:restore` |
 | `skills:retire <name>` | 退役上游已删除的第三方技能：备份 `.agents/skills/<name>` 到 `.adl-instance/skill-retire-backups/`，批量移除三个技能目录、lock 条目、`SKILLS.md` 行与计数、`.gitignore` 对应三行，再跑 verify |
 | `skills:mirror -- --all` | 把 `.agents/skills` 同步到两个镜像；`--check` 只比对 |
+| `skills:worktrees:sync` | 跨全部 git worktree 对齐技能整树（`.agents` / `.opencode` / `.trae`，含新增/修改/删除、镜像、退役残留清理与 junction 跳过）；第三方技能仍 gitignored，项目自建技能在 HEAD 对齐后参与同步 |
+| `skills:worktrees:check` / `check:skills-worktrees` | `skills:worktrees:sync` 的 `--check` 只读版本；分叉/冲突退出码 1，单工作树自动跳过 |
 | `skills:lock` | 用上游 `git rev-parse HEAD:<skillPath>` 刷新 lock 哈希；`--check` 只报告漂移 |
 | `skills:docs` | 刷新 `SKILLS.md` 的计数、§4 标题、调用名与缺失行；`--check` 只报告 |
 | `skills:verify` | 跑 `check-agent-dirs` 与 `git diff --check` |
@@ -39,6 +41,21 @@
 3. `skills:verify` 必须通过；`check-agent-dirs` 仍是三目录一致性的最终门禁。
 4. 打开 stdout 的 `[skills:report] <路径>` 报告，按「更新报告与交付要求」向用户完整汇报更新文件与内容变化。
 5. `SKILLS.md` 的计数/调用名/缺失行由 `skills:docs` 维护；中文摘要仍按 `writing-for-agents` 的措辞人工打磨。
+6. 合并/对齐工作树分支后跑 `pnpm --dir adlo run skills:worktrees:sync`，并用 `check:skills-worktrees` 校验全部工作树技能一致（见下节）。
+
+## 工作树间技能对齐（skills-worktrees）
+
+第三方技能不入库（`.gitignore` 逐技能忽略），项目自建技能与规则一样随 git 跟踪；但**.opencode / .trae 镜像、第三方技能目录与退役残留**在每个工作树各有一份，合并分支不会自动搬运。处理方式与 `docs/roadmap/` 的 `local-docs-sync` 同构：
+
+- `pnpm --dir adlo run skills:worktrees:sync`（覆盖**全部技能：第三方 + 项目自建**）：
+  - 扫描所有 git worktree 的三个技能目录（`.agents/skills`、`.opencode/skills`、`.trae/skills`）；
+  - 每个技能以各工作树 `.agents/skills/<name>` 中**最近修改**的整树为源（mtime ±1s 内内容不同 → 冲突，不覆盖）；
+  - 同步整棵树（新增、修改、删除文件都处理）到所有工作树的三目录，保持内部镜像与跨树一致；
+  - 项目自建技能是 git 跟踪文件：只在所有工作树 HEAD 对齐时参与同步，分支未对齐时由 git 自己管理（跳过并提示 `heads-differ`）；
+  - 不在 lock、也不被任何工作树 git 跟踪的残留技能目录视为退役副本并移除；
+  - junction（如媒体仓 `video-shotcraft`）保持链接不写穿。
+- `pnpm --dir adlo run skills:worktrees:check`（`check:skills-worktrees`）只报告分叉/冲突，退出码 1；单工作树（CI / 全新检出）自动跳过，并已加入 `check:all`。
+- 技能更新流程不变：先 `skills:apply` / `skills:restore`，再提交并合并分支，最后 `skills:worktrees:sync` 让其它工作树的本地副本对齐；第三方技能继续保持 gitignored。
 
 ## 更新报告与交付要求（每次更新必须执行）
 

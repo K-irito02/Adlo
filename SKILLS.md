@@ -30,6 +30,7 @@
 | 安装记录 | `.agents/.skill-lock.json` 是第三方技能的 manifest：GitHub 来源、安装路径与上游 tree hash；项目自建技能是目录中不在 lock 里的那些 |
 | 更新工具 | `pnpm --dir adlo run skills:<audit\|apply\|mirror\|lock\|docs\|verify>`；`apply` / `restore` 自动输出逐文件变更清单并写差异报告到 `adlo/.adl-instance/skill-updates/`；完整流程、报告格式与必须向用户汇报的内容见 [docs/development/skill-updates.md](./docs/development/skill-updates.md) |
 | 更新安全 | 更新/批量修改技能只走 `skills-sync` 批量提交；不要在运行中的 OpenCode TUI 会话里手工逐文件写 `.agents/skills` 或 `.opencode/skills`（watcher 会 rescan，可能断连） |
+| 跨工作树对齐 | 合并/对齐工作树分支后跑 `pnpm --dir adlo run skills:worktrees:sync`，`check:skills-worktrees` 校验所有工作树技能一致；第三方技能仍 gitignored，项目自建技能同步在 HEAD 对齐后参与，见 [docs/development/skill-updates.md](./docs/development/skill-updates.md) |
 | 更新汇报 | 每次更新技能后必须列出所有更新技能与每个技能的**全部**变更文件（新增/修改/删除），并依据报告 diff 说明每个技能改了什么内容；退役移除的技能单独列出 |
 | 创建 / 修改技能 | 遵循 `writing-skills`（技能编写与部署前验证规范）或 `skill-creator`（从零创建、改进与评测）；完成后用 `skills:docs` / `skills:verify` 同步三目录与 §4 摘要 |
 | 审计 | 技能目录一致性由 `governance-audit` 技能纳入治理审计范围 |

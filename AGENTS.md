@@ -32,7 +32,7 @@
 
 **开工铁律：** 改任何文件前，先输出该技能 §2 的 `[ENV]` 快照并经用户选定工作树（`pnpm --dir adlo run worktree:env`）。新工作树先跑 `pnpm --dir adlo run setup:worktree`（hooks + CodeGraph 索引）。
 
-**本地规划文档不入库，但必须跨工作树对齐。** `docs/roadmap/` 在 `.gitignore` 里，各存一份会分叉。改完跑 `pnpm --dir adlo run local-docs:sync`（同步源 = 最近修改的那份；同刻被改且内容不同则报冲突）。`check:local-docs` 校验对齐，单工作树自动跳过。
+**本地规划与技能副本必须跨工作树对齐。** `docs/roadmap/` 与技能目录（第三方 gitignored、自建镜像）各存一份会分叉；改完/分支对齐后跑 `pnpm --dir adlo run local-docs:sync` / `skills:worktrees:sync`（最近修改者胜，同刻冲突不覆盖），`check:local-docs` / `check:skills-worktrees` 校验，单工作树跳过。
 
 ## 问题排查与调试
 
