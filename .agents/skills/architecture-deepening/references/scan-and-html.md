@@ -1,6 +1,6 @@
 # 扫描与 HTML 报告指南（Phase 1–2）
 
-> 配合 `SKILL.md` 使用；方法基线来自 `improve-codebase-architecture` 与 `codebase-design`（`SKILL.md`、`DEEPENING.md`、`DESIGN-IT-TWICE.md`），并加入本仓的性能 / 资源维度与权衡要求。
+> 配合 `SKILL.md` 使用；方法基线来自 `improve-codebase-architecture` 与 `codebase-design`（`SKILL.md`、`DEEPENING.md`、`DESIGN-IT-TWICE.md`），并包含本仓对 HTML 审查报告的硬性要求（暗主题「用大白话说」「after 之后，请这样验」、存放与索引、交付前自检）以及性能 / 资源要求。
 
 ## 1. 扫描前
 
@@ -11,9 +11,10 @@
 
 ## 2. 词汇纪律（codebase-design）
 
-设计与报告中**只用**：**module**、**interface**、**implementation**、**depth**、**deep / shallow**、**seam**、**adapter**、**leverage**、**locality**。
+技术叙述（报告的非「大白话」部分、进度文件、决策记录）**只用**：**module**、**interface**、**implementation**、**depth**、**deep / shallow**、**seam**、**adapter**、**leverage**、**locality**。
 
 - 不用 *component / service / unit* 代替 module；不用 *API / signature* 代替 interface（interface 包含调用者必须知道的一切：类型、不变量、顺序、错误模式、配置、性能特征）；不用 *boundary / layer / wrapper* 代替 seam/module。
+- 例外：每个候选的「用大白话说」块**禁止**使用 module / seam / interface / depth 等术语，改用日常语言与类比（见 §5、§6）。
 - **Depth** = 接口带来的 leverage：小接口背后大量行为；浅模块 = 接口几乎和实现一样复杂。
 - **Deletion test**：删掉模块后复杂度消失 = pass-through；复杂度在多个调用点重现 = 在挣饭吃。
 - **Seam 纪律**：一个 adapter 只是假设接缝，两个 adapter 才是真实接缝（如生产 + 测试）；内部接缝可达，但别为测试暴露到外部接口。
@@ -53,28 +54,48 @@
 | 压缩 / 流式 / 批量 IPC | 内存与 IPC 开销下降 | 延迟/复杂度、解码成本 | 大 payload、高频数据流 |
 | 降级 / 限流 / 后台暂停 | 空闲资源消耗下降 | 恢复时延迟、用户体验差异 | 不可见/空闲态、低频后台任务 |
 
-## 5. 候选字段（进度文件与报告共用）
+## 5. 候选字段（进度文件、报告与轮次 README 共用）
 
-每个候选 **D1…Dn** 必须写全（缺项不进报告）：
+每个候选 **C1…Cn / 01…N** 必须写全（缺项不进报告）：
 
 - **标题**：短、直接命名加深（如 “Collapse the X pipeline” / “Move Y off the UI thread”）。
 - **类型**：depth / seam / locality / performance / resource / tradeoff。
 - **推荐强度**：`Strong` / `Worth exploring` / `Speculative`。
-- **依赖类别**（架构类必填）：`in-process` / `local-substitutable` / `ports & adapters` / `mock`。
-- **文件 / 模块**：具体路径与 module 名（monospace）。
+- **依赖类别**（每个候选必填 tag）：`in-process` / `local-substitutable` / `ports & adapters` / `mock`。
+- **文件 / 模块**：具体路径与 module 名（`path:line` 可追溯）。
 - **Problem**：一句话，问题是什么、为何造成摩擦。
-- **Solution**：一句话，改什么（不在这里展开实现细节）。
-- **Wins**：bullets，每条 ≤6 词，优先 `codebase-design` 词汇（如 `leverage: one interface, N call sites`、`locality: fixes concentrate`、`delete 4 shallow wrappers`）或具体指标。
+- **Solution**：一句话，改什么（不展开实现细节）。
+- **Wins**：≤6 条短句，优先 `codebase-design` 词汇（如 `leverage: one interface, N call sites`、`locality: fixes concentrate`、`delete 4 shallow wrappers`）或具体指标。
 - **Before / After 图意**：选一种图示与两栏对比（见 §6）。
+- **用大白话说**：3–5 句，固定标签；**不用** module / seam / interface / depth 等术语；讲清：① 这条摩擦在用户或维护者侧表现成什么；② 为什么现在的代码会这样；③ after 之后有什么不同。允许用代码路径或界面名词（面板、终端、补丁评审），并用「像……一样」的日常类比。
+- **after 之后，请这样验**：两列内容（HTML 固定两列布局）：
+  - **影响的层面 / 功能**：after 会触达的界面位置、持久化数据、运行模式；用短句，不写实现细节。
+  - **桌面 / 浏览器各走一遍**：编号步骤，必须可执行——写清入口（哪个面板/菜单）、操作、观察点（应看到什么 / 不应看到什么）；能用命令或脚本的地方给出命令（如 `window.__adlPerf.snapshot()`、`tput cols`、`read-webview-state.mjs`）。至少覆盖：正常路径、一条边界（重启 / 空列表 / 大文件 / 关闭面板）、以及双端差异点（如浏览器模式无原生 WebView）。
 - **Performance & resources**：影响维度、基线/测量方法（命令或 harness）、预期收益/代价（已测 or 假设）、权衡（哪些会变差、约束、放弃的方案）。
 - **测试接缝与验证计划**：公共接缝、抓什么/漏什么、期望值真源、删除性推演思路。
-- **ADR 冲突**（如有）：引用 ADR 编号 + 一句为何值得重开。
+- **ADR / 规则冲突**（如有）：引用 ADR / 规则 + 一句为何值得重开或已遵守。
 
-## 6. HTML 报告规范
+## 6. HTML 报告规范（本仓硬性要求）
 
-**产物位置：** 单个自包含 HTML 写到 OS 临时目录（`$env:TEMP` / `%TEMP%`，否则 `$TMPDIR` / `/tmp`），文件名 `<tmpdir>/architecture-deepening-<timestamp>.html`；**不写进仓库**。生成后打开（Windows `start <path>`、macOS `open <path>`、Linux `xdg-open <path>`）并告知绝对路径。
+### 存放与索引
 
-**骨架：** Tailwind CDN + Mermaid ESM CDN；其余静态，无应用代码、无自定义交互脚本。
+- 报告路径：`docs/architecture/reviews/<YYYY-MM-DD>-<主题 slug>/architecture-review.html`；单个自包含 HTML，**不要写进系统临时目录或仓库外**。
+- 同目录 `README.md`：本轮摘要、候选与状态表（状态：`未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）`）、范围与未覆盖项、下一步。
+- 同目录 `plan.md`：执行顺序与理由、每项完成定义、各候选落地要点（作为后续 Spec 轴规格真源之一）。
+- 更新 `docs/architecture/reviews/README.md` 的轮次索引与「按能力域找候选」表；新目录首次出现时，在 `docs/architecture/README.md` 的 `reviews/` 一节登记。
+- 生成后打开给用户：Windows `start <path>`（或直接打开仓库路径）、macOS `open`、Linux `xdg-open`，并告知绝对路径 / 仓库相对路径。
+
+### 暗主题（只提供暗色外观）
+
+- **不要**亮色 fallback 或主题切换。
+- 基准配色：
+  - 页面底：`#070b14`；正文：`slate-200`；次要文字：`slate-400/500`
+  - 卡片：`#0c1220`，边框 `#1e293b`；图示容器：`#0a0f1a`
+  - 强调：emerald（deep module / 验证块）；警示：amber；泄漏：red-400
+- Mermaid 必须暗色主题：`mermaid.initialize({ theme: "dark", themeVariables: { background: "#0a0f1a", primaryColor: "#1e293b", primaryTextColor: "#e2e8f0", lineColor: "#64748b" } })`；`classDef` 的 `fill` 也要暗色值，不要留白底节点。
+- 自绘图示同样遵守：条形 / 网格单元用深灰底，不要白底。
+
+### 骨架
 
 ```html
 <!doctype html>
@@ -85,42 +106,82 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script type="module">
       import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
-      mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+      mermaid.initialize({
+        startOnLoad: true,
+        theme: "dark",
+        securityLevel: "loose",
+        themeVariables: {
+          background: "#0a0f1a",
+          primaryColor: "#1e293b",
+          primaryTextColor: "#e2e8f0",
+          lineColor: "#64748b",
+        },
+      });
     </script>
     <style>
       .seam { stroke-dasharray: 4 4; }
-      .leak { stroke: #dc2626; }
+      .leak { stroke: #f87171; }
       .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
     </style>
   </head>
-  <body class="bg-stone-50 text-slate-900 font-sans">
-    <main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+  <body class="bg-[#070b14] text-slate-200 font-sans antialiased">
+    <main class="max-w-6xl mx-auto px-6 py-12 space-y-10">
       <header>…repo / 日期 / 图例…</header>
-      <section id="candidates" class="space-y-10">…</section>
+      <section id="candidates" class="space-y-10">
+        <article id="c1" class="rounded-xl border border-slate-800 bg-[#0c1220] p-6 space-y-5">
+          <!-- header / 图示 / files / problem / solution / wins -->
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">……</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1"><li>· ……</li></ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300"><li>……</li></ol>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
       <section id="top-recommendation">…</section>
     </main>
   </body>
 </html>
 ```
 
-**页头：** 仓库名、日期、紧凑图例：实线框 = module，虚线 = seam，红箭头 = leakage，粗深框 = deep module；性能/资源徽章说明（CPU / MEM / IO / GPU / 能耗）。不写开场长段，直接进候选。
+### 页头 / 候选卡 / Top recommendation
 
-**候选卡（每个候选一个 `<article>`）：**
+- **页头**：仓库名、日期、紧凑图例（实线框 = module，虚线 = seam，红箭头 = leakage，粗深框 = deep module；性能/资源徽章说明 CPU / MEM / IO / GPU / 能耗）。不写开场长段。
+- **候选卡**（每个候选一个 `<article>`）：
+  - Title；Badge 行（推荐强度 `Strong` 绿 / `Worth exploring` 琥珀 / `Speculative` 灰、机会类型、依赖类型 tag、性能/资源标签如有）；Files（等宽 `path:line`）。
+  - Before / After 图并排约 320px 高：Mermaid 流程图 / 序列图、手写 div + 内联 SVG、横截面（多层浅层 → 一个厚带）、质量图（接口高度 vs 实现高度）、调用树折叠；性能类画时序 / 热路径 / 内存条 / payload 对比。
+  - Problem / Solution 各一句；Wins ≤6 短句。
+  - **「用大白话说」**：固定标签，位于 problem / solution 之后、验证块之前（骨架见上）。
+  - **「after 之后，请这样验」**：固定标题，两列——影响的层面 / 功能；桌面 / 浏览器各走一遍（步骤至少覆盖正常路径、一条边界、双端差异点）。
+  - Performance & resources 紧凑表/bullets；ADR / 规则 callout（如适用）。
+- **Top recommendation**：更大卡片：候选名、一句为什么、锚点链接到候选卡。
+- **风格**：编辑式暗色，不用企业仪表盘；颜色克制；图示标签 `text-xs uppercase tracking-wider`；不写没证据的数字；技术叙述严格用 §2 词汇，「用大白话说」反过来禁用术语、用日常类比。
+- 除 Tailwind CDN 与 Mermaid ESM 外保持静态：无应用代码、无自定义交互脚本。
 
-- **Title**：短、命名加深。
-- **Badge 行**：推荐强度（`Strong` 绿 / `Worth exploring` 琥珀 / `Speculative` 灰）、机会类型、依赖类别（架构类）、性能/资源标签（如有）。
-- **Files**：等宽小字列文件 / module。
-- **Before / After 图**：视觉中心，两栏并排；Mermaid 流程图 / 序列图（依赖、调用流、往返次数）、手写 div + 内联 SVG（层级折叠、深模块、泄漏）、横截面（多层浅层 → 一个厚带）、质量图（接口高度 vs 实现高度）、调用树折叠；性能类可画时序/热路径/内存条/payload 对比。图高约 320px，不靠长段落解释图。
-- **Problem / Solution**：各一句话。
-- **Wins**：bullets，≤6 词/条，词汇纪律见 §2。
-- **Performance & resources**：使用紧凑小表或 bullets：影响维度、基线+测量方法、预期收益/代价、权衡与代价；无影响也要如实写「无直接性能/资源影响」。
-- **ADR callout**（如有）：琥珀底一行。
-- 可选：测试接缝 / 验证计划一行。
+### 交付前自检（全部通过才可展示）
 
-**Top recommendation：** 一张更大卡片：候选名、一句为什么、锚点链接到候选卡。
-
-**风格：** 编辑式而非企业仪表盘；留白充足；标题可衬线（`font-serif` + stone/slate）；颜色克制（一个主强调色 + 红色泄漏 + 琥珀警告）；示意图标签用 `text-xs uppercase tracking-wider`；不复述废话，不写没证据的数字；如果图需要段落才能懂，重画图。域概念用 `GLOSSARY.md` 词汇，架构名词严格用 §2 词汇。
+1. `pnpm --dir adlo run check:docs-links` 绿（报告/README/索引链接有效）。
+2. 用无头浏览器实际渲染一次，确认 Mermaid 图为真 SVG、无 `Syntax error`：
+   ```powershell
+   # 例：Edge headless 截图 + dump-dom 统计
+   & "$env:ProgramFiles(x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --disable-gpu --no-first-run --user-data-dir="$env:TEMP\edge-arch" --virtual-time-budget=25000 --screenshot="$env:TEMP\arch.png" "file:///<报告绝对路径>"
+   ```
+   `dump-dom` 输出里 `<pre class="mermaid" data-processed="true">` 的个数应等于图数，且不含 `Syntax error`。
+3. 至少在亮 / 暗两极的显示器或截图上确认一次对比度（卡片、badge、琥珀 / 绿色提示块可读）。
 
 ## 7. 交付时正文
 
-HTML 之外，正文必须先给完整对照总表（编号、候选、类型、强度、性能/资源影响（已测/假设）、权衡/代价、工作量/风险），再写推荐项与理由、报告绝对路径；之后按 `root-cause-to-close` §2.2 grilling 轮次让用户选择要解决的候选（全选 / 子集 / 优先级 / 暂不处理），把答案写进进度文件。不要只弹卡片、不要在用户选择前开始改代码。
+HTML 之外，正文必须先给完整对照总表（编号、候选、类型、强度、性能/资源影响（已测/假设）、权衡/代价、工作量/风险），再写推荐项与理由、报告路径（`docs/architecture/reviews/<date>-<slug>/architecture-review.html`）、自检结果；之后按 `root-cause-to-close` §2.2 grilling 轮次让用户选择要解决的候选（全选 / 子集 / 优先级 / 暂不处理），把答案写进进度文件与轮次 `README.md` 状态表。不要只弹卡片、不要在用户选择前开始改代码。

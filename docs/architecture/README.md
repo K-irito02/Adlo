@@ -36,8 +36,7 @@
 | 文档 | 内容 |
 |------|------|
 | [reviews/README.md](./reviews/README.md) | 加深深度审查的轮次索引；候选按能力域回链到具体轮次 |
-| [reviews/REPORT-REQUIREMENTS.md](./reviews/REPORT-REQUIREMENTS.md) | 审查报告规范：暗主题、通俗说明、after 验证清单、存放与索引、自检 |
-| [reviews/REVIEW-LOOP-REQUIREMENTS.md](./reviews/REVIEW-LOOP-REQUIREMENTS.md) | 双轴审查循环规范：固定点与候选映射、两轴并行提示词、修复锁、复审退出条件 |
+| [architecture-deepening](../../.agents/skills/architecture-deepening/SKILL.md) | 加深机会发现、HTML 审查报告规范、双轴审查循环与收尾（报告 / 循环要求已并入该技能） |
 
 ## 相关文档
 
