@@ -215,10 +215,14 @@ function main() {
     for (const key of Object.keys(gateEnv)) {
       if (key.startsWith("GIT_")) delete gateEnv[key];
     }
-    const result = spawnSync("pnpm", ["run", "check:repo"], {
+    // Windows 用 cmd /c 显式启动，避免 `shell: true + args` 的 Node DEP0190 警告。
+    const [command, args] =
+      process.platform === "win32"
+        ? [process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", "pnpm run check:repo"]]
+        : ["pnpm", ["run", "check:repo"]];
+    const result = spawnSync(command, args, {
       cwd: implPath,
       stdio: "inherit",
-      shell: process.platform === "win32",
       env: gateEnv,
     });
     if (result.status !== 0) {
