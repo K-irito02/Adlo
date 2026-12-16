@@ -13,7 +13,8 @@
  * 用法（在 `adlo/` 下）：
  *   pnpm run ci:status                 # 最近 10 次运行
  *   pnpm run ci:status -- --branch main
- *   pnpm run ci:status -- --watch      # 等当前 HEAD 的运行结束（需要 gh）
+ *   pnpm run ci:status -- --watch      # 等当前 HEAD 的运行结束
+ *   pnpm run ci:status -- --watch --sha <sha> --branch main
  *   pnpm run ci:logs                   # 当前分支最近一次运行的失败日志尾部（需要 gh）
  *   pnpm run ci:logs -- --run 1234567  # 指定运行
  *   pnpm run ci:logs -- --all          # 连成功步骤的日志一起取
@@ -46,7 +47,15 @@ const LOGIN_HINT = [
 
 /** `pnpm run x -- --a b` 会传入分隔符；忽略它。 */
 export function parseArgs(argv) {
-  const options = { mode: "list", limit: 10, runId: null, branch: null, all: false, watch: false };
+  const options = {
+    mode: "list",
+    limit: 10,
+    runId: null,
+    branch: null,
+    sha: null,
+    all: false,
+    watch: false,
+  };
   const args = argv.filter((arg) => arg !== "--");
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -55,6 +64,7 @@ export function parseArgs(argv) {
     else if (arg === "--all") options.all = true;
     else if (arg === "--limit") options.limit = Number(args[(i += 1)]);
     else if (arg === "--branch") options.branch = args[(i += 1)] ?? null;
+    else if (arg === "--sha") options.sha = args[(i += 1)] ?? null;
     else if (arg === "--run") options.runId = args[(i += 1)] ?? null;
   }
   if (!Number.isFinite(options.limit) || options.limit <= 0) options.limit = 10;
@@ -303,6 +313,7 @@ function showLogs({ runId, all }) {
 
 const WATCH_INTERVAL_MS = 15_000;
 const WATCH_MAX_READ_FAILURES = 10;
+const WATCH_MAX_FIND_ATTEMPTS = 24;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -312,16 +323,75 @@ function readRunState(runId) {
   return parseRunState(result.stdout);
 }
 
+async function readAnonymousRunState(runId) {
+  const slug = currentRepoSlug();
+  if (!slug) return null;
+  try {
+    const body = await fetchJson(`${API_ROOT}/repos/${slug}/actions/runs/${runId}`);
+    return {
+      status: String(body.status ?? ""),
+      conclusion: String(body.conclusion ?? ""),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function readWatchState(runId, authed) {
+  return authed ? readRunState(runId) : readAnonymousRunState(runId);
+}
+
+async function listWatchRuns(authed, branch) {
+  if (authed) return listRunsGh({ limit: 20, branch });
+  return listRunsAnonymous({ limit: 20, branch });
+}
+
+/**
+ * 推送后 GitHub 的运行记录有短暂创建延迟：轮询等待匹配 SHA 的运行出现，
+ * 而不是一次性 list 不到就报错。`--branch main` 可避免看到其它分支的同 SHA 事件。
+ */
+export async function findWatchRun({
+  sha,
+  branch = null,
+  authed = false,
+  listRuns = null,
+  sleepFn = sleep,
+  intervalMs = WATCH_INTERVAL_MS,
+  maxAttempts = WATCH_MAX_FIND_ATTEMPTS,
+}) {
+  console.log(
+    `[ci] 等待 ${sha.slice(0, 7)} 的 CI 运行出现${branch ? `（branch=${branch}）` : ""} ...`,
+  );
+  let lastError = "";
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      const runs = listRuns
+        ? await listRuns({ limit: 20, branch })
+        : await listWatchRuns(authed, branch);
+      const run = pickRunForSha(runs, sha);
+      if (run) return run;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+    if (attempt < maxAttempts - 1) await sleepFn(intervalMs);
+  }
+  throw new Error(
+    `等待 ${sha.slice(0, 7)} 的 CI 运行超时${lastError ? `（${lastError}）` : ""}；推送后再试，或用 --run <id> 指定`,
+  );
+}
+
 /**
  * 轮询运行状态，而不是 `gh run watch` 的流式连接。
  * 代理抖动时流式连接会 `unexpected EOF`；轮询每次都是独立请求，某个包失败只重试。
+ * gh 未登录时降级用公开 REST 读状态（运行列表与状态都可匿名读）。
  */
-async function watch() {
-  const id = runIdForHead();
-  console.log(`[ci] 等待运行 ${id} ...`);
+async function watch({ sha, branch, authed }) {
+  const run = await findWatchRun({ sha, branch, authed });
+  const id = run.databaseId;
+  console.log(`[ci] 等待运行 ${id} (${sha.slice(0, 7)}) ...`);
   let readFailures = 0;
   for (;;) {
-    const state = readRunState(id);
+    const state = await readWatchState(id, authed);
     const action = watchAction(state);
     if (action === "retry") {
       readFailures += 1;
@@ -366,13 +436,7 @@ async function main(argv = process.argv.slice(2)) {
       return;
     }
     if (options.watch) {
-      if (!authed) {
-        console.error(LOGIN_HINT);
-        const url = webRunUrl(null);
-        if (url) console.error(`\n网页入口：${url}`);
-        process.exit(2);
-      }
-      await watch();
+      await watch({ sha: options.sha ?? currentSha(), branch: options.branch, authed });
       return;
     }
     const runs = authed

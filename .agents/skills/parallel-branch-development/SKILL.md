@@ -194,7 +194,7 @@ pnpm run check:all        # 提交前与合并后都跑（含前端 check:full�
 ### 5.1 提交
 
 - 只在自己的工作树、自己的分支提交；`git add` 前先 `git status`。
-- 格式：`type(scope): summary`，scope ∈ `core/frontend/rust/stores/browser/terminal/ipc/docs/deps`。
+- 格式：`type(scope): summary`，scope ∈ `core/frontend/rust/stores/browser/terminal/ipc/docs/deps/tooling`。
 - **禁止在分支工作树内写入多分支共享且被 git 跟踪的记忆/笔记类目录**（多分支并行必然冲突）。分支结论写入会话注册表 `notes` 或提交信息，长期记忆只在主工作树维护。
 
 ### 5.2 合并（主工作树执行，一次一个分支）
@@ -208,7 +208,7 @@ pnpm --dir "$ROOT/adlo" run check:repo
 pnpm --dir "$ROOT/adlo" run check:all
 ```
 
-- **对齐（推荐单命令）：** `pnpm --dir adlo run worktree:align -- main slot-1 slot-2` 会串行把领先分支 ff 到 main、再把 main ff 到其余槽位，校验各树干净且同 SHA，并跑 `skills:worktrees:sync` / `check:skills-worktrees`。不要并行调用多个 `git merge`（main 未更新时另一槽位会空跑）。
+- **对齐（推荐单命令）：** `pnpm --dir adlo run worktree:align -- main slot-1 slot-2` 会串行把领先分支 ff 到 main、再把 main ff 到其余槽位，校验各树干净且同 SHA，并跑 `skills:worktrees:sync` / `check:skills-worktrees`；加 `--verify` 会在 main 工作树补跑 `check:repo`。不要并行调用多个 `git merge`（main 未更新时另一槽位会空跑）。
 - 大仓合并加 `--quiet`；摘要用 `git show --shortstat --oneline -1`。
 - 永不自动 push（推送由用户执行或明确批准）。
 - 合并前主工作树需干净（未提交改动会让 ff 合并被拒）。
@@ -222,7 +222,7 @@ pnpm --dir "$ROOT/adlo" run check:all
   4. 在 merge commit 上跑 `check:all`（未提交时跑会漏掉 pre-push 以 `origin/main` 为基线的差异检查）；
   5. 其它工作树 `git -C <slot> merge --ff-only main`；
   6. 跑 `pnpm --dir "$ROOT/adlo" run skills:worktrees:sync` 对齐各工作树技能本地副本，再 `check:skills-worktrees` 校验；
-  7. 双远程推送用 `pnpm --dir "$ROOT/adlo" run push:both -- main slot-1 slot-2`（第一个远程正常跑门禁，第二个远程同一批 SHA 用受控 `--no-verify`，脚本最后 `ls-remote` 校验两端 SHA）；可加 `--watch-ci` 等待 GitHub CI 结束；积压 >20 个未推提交时会打印提示（建议每次合并后即推送）。
+  7. 双远程推送用 `pnpm --dir "$ROOT/adlo" run push:both -- main slot-1 slot-2`（默认等待 main 的 GitHub CI 结束并在失败时非零退出；`--no-watch-ci` 跳过；第一个远程正常跑门禁，第二个远程同一批 SHA 用受控 `--no-verify`，脚本最后 `ls-remote` 校验两端 SHA）；推送前会用 `ls-remote` 判落后/分叉，积压 >20 个未推提交时提示（建议每次合并后即推送）。
 
 ### 5.3 保留与清理
 

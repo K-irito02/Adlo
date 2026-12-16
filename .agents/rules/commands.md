@@ -24,7 +24,7 @@ alwaysApply: false
 | `pnpm run worktree:disk` | 跨工作树磁盘报告（target / debug / release / `.adl-instance` / node_modules / 上次清理时间 / 会话占用）；`-- --only <branch,…> --clean` 点名清产物（默认只删 `target/`，依赖与 dev 状态为 opt-in），`-- --dry-run` 预览，其余开关见 `-- --help` |
 | `pnpm run worktree:sessions` | 会话注册表巡检；`-- --reap --older-than 3d` 把 stale `active` 改为 `paused`，并顺带 `--purge` 删除 30 天前的已关闭条目（`--purge-after` 调阈值，`--dry-run` 预览；人类运行） |
 | `pnpm run worktree:session -- claim <name>` | 在 slot 提交代码前登记会话；pre-commit 的 `check` 会拒绝「有代码改动但无登记」的提交（main 与 docs-only 豁免） |
-| `pnpm run push:both -- <branch…>` | 一次推 `origin` + `gitee`；第二个远程跳过重复 pre-push（同一批 SHA 已过门禁），结束用 `ls-remote` 校验两端 SHA |
+| `pnpm run push:both -- <branch…>` | 一次推 `origin` + `gitee`；第二个远程跳过重复 pre-push（同一批 SHA 已过门禁），结束用 `ls-remote` 校验两端 SHA；默认等 main 的 GitHub CI 结束（`--no-watch-ci` 跳过） |
 | `pnpm run build` | 构建所有包 |
 | `pnpm run start` | 启动已构建应用 |
 | `pnpm run notices:generate` | 重新生成「关于 → 第三方声明」的全量依赖许可清单（离线加 `-- --offline`；缺元数据默认拒绝写盘，`-- --allow-partial` 显式放行） |

@@ -2,10 +2,12 @@
  * 一次推送两个远程（origin + gitee），只让 pre-push 门禁跑一遍。
  *
  * 用法（在 `adlo/` 或仓库根都可以）：
- *   pnpm run push:both -- main slot-1 slot-2
- *   pnpm run push:both -- main slot-1 slot-2 --watch-ci   # 推完等 GitHub CI 结束
- *   pnpm run push:both              # 只推当前分支
- *   pnpm run push:both -- main slot-1 --allow-diverged   # 明确同意推送分叉分支
+ *   pnpm run push:both -- main slot-1 slot-2           # 默认等 main 的 GitHub CI 结束
+ *   pnpm run push:both -- main slot-1 slot-2 --no-watch-ci
+ *   pnpm run push:both -- main slot-1 slot-2 --allow-diverged   # 明确同意推送分叉分支
+ *
+ * CI 等待：默认对包含 main 的推送等 GitHub CI 到终态（成功 0 / 失败 1 / 读取超时 2）；
+ * `--watch-ci` 仍接受为兼容别名，`--no-watch-ci` 显式跳过（CI 结果仍可用 `pnpm run ci:status` 查）。
  *
  * 为什么（2026-11-21 retro）：两个 remote 各自触发一次 pre-push，`check:repo` +
  * `check:changed` 会在同一条提交上重复跑（首推约 5 分钟）。这里先按正常流程推
@@ -190,7 +192,17 @@ function currentBranch(repoRoot) {
 
 /** `pnpm run <script> -- <args>` 会把分隔符原样传入；忽略它。 */
 export function parseTargets(argv) {
-  return argv.filter((arg) => arg !== "--" && arg !== "--allow-diverged" && arg !== "--watch-ci");
+  return argv.filter(
+    (arg) =>
+      arg !== "--" && arg !== "--allow-diverged" && arg !== "--watch-ci" && arg !== "--no-watch-ci",
+  );
+}
+
+/** 推送 main 时默认等待 GitHub CI 到终态；`--no-watch-ci` 显式跳过。 */
+export function shouldWatchCi(argv, targets) {
+  if (argv.includes("--no-watch-ci")) return false;
+  if (argv.includes("--watch-ci")) return true;
+  return targets.includes("main");
 }
 
 /**
@@ -264,7 +276,6 @@ function reportPushOutput(label, result) {
 function main() {
   const argv = process.argv.slice(2);
   const allowDiverged = argv.includes("--allow-diverged");
-  const watchCi = argv.includes("--watch-ci");
   const branches = parseTargets(argv);
   const implRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const repoRoot = capture(["rev-parse", "--show-toplevel"], implRoot);
@@ -322,10 +333,20 @@ function main() {
   if (failed) {
     process.exit(1);
   }
-  if (watchCi) {
-    const watchScript = path.join(path.dirname(fileURLToPath(import.meta.url)), "ci-status.mjs");
-    console.log("[push:both] waiting for GitHub CI (ci-status --watch)...");
-    const watch = spawnSync(process.execPath, [watchScript, "--watch"], {
+  if (shouldWatchCi(argv, targets)) {
+    const targetSha = shas.get(targets[0]);
+    const branch = targets.includes("main") ? "main" : null;
+    const args = [
+      path.join(path.dirname(fileURLToPath(import.meta.url)), "ci-status.mjs"),
+      "--watch",
+      "--sha",
+      targetSha,
+    ];
+    if (branch) args.push("--branch", branch);
+    console.log(
+      `[push:both] waiting for GitHub CI on ${targetSha.slice(0, 9)}${branch ? ` (${branch})` : ""}...`,
+    );
+    const watch = spawnSync(process.execPath, args, {
       cwd: repoRoot,
       stdio: "inherit",
       env: CLEAN_ENV,

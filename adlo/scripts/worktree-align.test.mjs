@@ -2,17 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { parseArgs, pickSourceBranch } from "./worktree-align.mjs";
 
-test("parseArgs reads branches, --from and --no-skills-sync", () => {
+test("parseArgs reads branches, --from, --verify and --no-skills-sync", () => {
   assert.deepEqual(parseArgs(["--", "main", "slot-1", "slot-2"]), {
     branches: ["main", "slot-1", "slot-2"],
     from: null,
     skipSkillsSync: false,
+    verify: false,
     help: false,
   });
   assert.deepEqual(parseArgs(["main", "slot-1", "--from", "slot-1", "--no-skills-sync"]), {
     branches: ["main", "slot-1"],
     from: "slot-1",
     skipSkillsSync: true,
+    verify: false,
+    help: false,
+  });
+  assert.deepEqual(parseArgs(["main", "--verify"]), {
+    branches: ["main"],
+    from: null,
+    skipSkillsSync: false,
+    verify: true,
     help: false,
   });
 });

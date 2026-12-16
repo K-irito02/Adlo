@@ -389,7 +389,7 @@ UI 引入可复用模式或修正规范时，提取标准并更新 `docs/design-
 
 ### 6.2 提交
 
-- `git status` 确认只含本轮改动；按 `type(scope): summary` 提交（scope：`core/frontend/rust/stores/browser/terminal/ipc/docs/deps`）。
+- `git status` 确认只含本轮改动；按 `type(scope): summary` 提交（scope：`core/frontend/rust/stores/browser/terminal/ipc/docs/deps/tooling`）。
 - 进度文件只记录本次提交的 subject；最终 hash 在提交完成后的会话总结中报告，不写进正在创建的同一次提交，避免 amend 后 hash 自引用。
 - 提交信息可简述根因 / 修复要点（及关联 issue），便于后续排查；含中文或特殊字符时用 `git commit -F <文件>`。
 - 不 `push`（由用户执行或明确批准）；不绕过 pre-commit（不用 `--no-verify`）。

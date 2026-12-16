@@ -6,16 +6,25 @@ import {
   formatBacklogWarning,
   inspectRemotes,
   parseTargets,
+  shouldWatchCi,
   summarizePushOutput,
   summarizeRemoteChecks,
 } from "./push-both.mjs";
 
-test("parseTargets ignores the pnpm argument separator and the divergence flag", () => {
+test("parseTargets ignores the pnpm argument separator and control flags", () => {
   assert.deepEqual(parseTargets(["--", "main", "slot-1", "slot-2"]), ["main", "slot-1", "slot-2"]);
   assert.deepEqual(parseTargets([]), []);
   assert.deepEqual(parseTargets(["main"]), ["main"]);
   assert.deepEqual(parseTargets(["--", "main", "--allow-diverged"]), ["main"]);
   assert.deepEqual(parseTargets(["--", "main", "--watch-ci"]), ["main"]);
+  assert.deepEqual(parseTargets(["--", "main", "--no-watch-ci"]), ["main"]);
+});
+
+test("shouldWatchCi defaults on for main pushes and supports explicit opt-out", () => {
+  assert.equal(shouldWatchCi(["main", "slot-1", "slot-2"], ["main", "slot-1", "slot-2"]), true);
+  assert.equal(shouldWatchCi(["slot-1"], ["slot-1"]), false);
+  assert.equal(shouldWatchCi(["main", "--no-watch-ci"], ["main"]), false);
+  assert.equal(shouldWatchCi(["slot-1", "--watch-ci"], ["slot-1"]), true);
 });
 
 test("formatBacklogWarning announces large unpushed ranges only", () => {

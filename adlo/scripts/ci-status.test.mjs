@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  findWatchRun,
   formatRunTable,
   mapApiRun,
   parseArgs,
@@ -17,11 +18,43 @@ test("parseArgs ignores the pnpm separator and reads flags", () => {
     limit: 10,
     runId: "42",
     branch: null,
+    sha: null,
     all: true,
     watch: false,
   });
   assert.equal(parseArgs(["--branch", "main", "--limit", "3"]).limit, 3);
   assert.equal(parseArgs(["--limit", "nope"]).limit, 10);
+  assert.equal(parseArgs(["--watch", "--sha", "abc123", "--branch", "main"]).sha, "abc123");
+});
+
+test("findWatchRun waits for a newly pushed run to appear", async () => {
+  const sleeps = [];
+  let calls = 0;
+  const run = await findWatchRun({
+    sha: "abc123",
+    branch: "main",
+    maxAttempts: 3,
+    intervalMs: 1,
+    sleepFn: async (ms) => {
+      sleeps.push(ms);
+    },
+    listRuns: async () => {
+      calls += 1;
+      return calls === 1 ? [] : [{ databaseId: 7, headSha: "abc123", event: "push" }];
+    },
+  });
+  assert.equal(run.databaseId, 7);
+  assert.equal(calls, 2);
+  assert.deepEqual(sleeps, [1]);
+  await assert.rejects(
+    findWatchRun({
+      sha: "fff",
+      maxAttempts: 2,
+      sleepFn: async () => {},
+      listRuns: async () => [],
+    }),
+    /等待 fff 的 CI 运行超时/,
+  );
 });
 
 test("tailLines keeps the last lines and drops trailing blanks", () => {

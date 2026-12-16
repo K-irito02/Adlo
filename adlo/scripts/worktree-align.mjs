@@ -8,6 +8,7 @@
  * Usage:
  *   pnpm --dir adlo run worktree:align -- main slot-1 slot-2
  *   pnpm --dir adlo run worktree:align -- main slot-1 slot-2 --from slot-1
+ *   pnpm --dir adlo run worktree:align -- main slot-1 slot-2 --verify
  *   pnpm --dir adlo run worktree:align -- main slot-1 slot-2 --no-skills-sync
  */
 import path from "node:path";
@@ -20,7 +21,7 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "../..");
 
 export function parseArgs(argv) {
-  const options = { branches: [], from: null, skipSkillsSync: false, help: false };
+  const options = { branches: [], from: null, skipSkillsSync: false, verify: false, help: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--") continue;
@@ -28,6 +29,8 @@ export function parseArgs(argv) {
       options.from = argv[(index += 1)] ?? null;
     } else if (arg === "--no-skills-sync") {
       options.skipSkillsSync = true;
+    } else if (arg === "--verify") {
+      options.verify = true;
     } else if (arg === "--help" || arg === "-h") {
       options.help = true;
     } else {
@@ -117,7 +120,7 @@ function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
     console.log(
-      "Usage: node scripts/worktree-align.mjs [--from <branch>] [--no-skills-sync] <main> <slot...>",
+      "Usage: node scripts/worktree-align.mjs [--from <branch>] [--verify] [--no-skills-sync] <main> <slot...>",
     );
     return;
   }
@@ -161,13 +164,13 @@ function main() {
     console.log(
       `[worktree:align] merge --ff-only ${chosen.branch} (${chosen.sha.slice(0, 9)}) into ${mainBranch}`,
     );
-    runOrFail(["merge", "--ff-only", chosen.branch], mainPath, `merge ${mainBranch}`);
+    runOrFail(["merge", "--ff-only", "--quiet", chosen.branch], mainPath, `merge ${mainBranch}`);
   }
   for (const branch of branches.slice(1)) {
     if (revParse(branch) === chosen.sha) continue;
     const worktreePath = byBranch.get(branch);
     console.log(`[worktree:align] merge --ff-only ${mainBranch} into ${branch}`);
-    runOrFail(["merge", "--ff-only", mainBranch], worktreePath, `merge ${branch}`);
+    runOrFail(["merge", "--ff-only", "--quiet", mainBranch], worktreePath, `merge ${branch}`);
   }
 
   const finalTips = new Map(branches.map((branch) => [branch, revParse(branch)]));
@@ -185,6 +188,10 @@ function main() {
     }
   }
   console.log(`[worktree:align] OK (${branches.join(", ")} @ ${chosen.sha.slice(0, 9)})`);
+  const tip = git(["show", "--shortstat", "--oneline", "-1"], mainPath);
+  if (tip.status === 0 && (tip.stdout ?? "").trim()) {
+    console.log((tip.stdout ?? "").trim());
+  }
 
   if (!options.skipSkillsSync) {
     for (const args of [["skills-worktrees-sync.mjs"], ["skills-worktrees-sync.mjs", "--check"]]) {
@@ -201,6 +208,28 @@ function main() {
       }
     }
   }
+  if (options.verify) {
+    const implPath = path.join(mainPath, "adlo");
+    console.log(`[worktree:align] verify main (check:repo) in ${implPath}`);
+    const gateEnv = { ...process.env };
+    for (const key of Object.keys(gateEnv)) {
+      if (key.startsWith("GIT_")) delete gateEnv[key];
+    }
+    const result = spawnSync("pnpm", ["run", "check:repo"], {
+      cwd: implPath,
+      stdio: "inherit",
+      shell: process.platform === "win32",
+      env: gateEnv,
+    });
+    if (result.status !== 0) {
+      throw new Error("main check:repo failed after alignment");
+    }
+    console.log("[worktree:align] verify OK (main check:repo passed)");
+  }
+  console.log(
+    "[worktree:align] gate: push:both default waits for main pre-push gate + GitHub CI; " +
+      "when merging without pushing, use --verify",
+  );
   console.log(`[worktree:align] next: pnpm --dir adlo run push:both -- ${branches.join(" ")}`);
 }
 
