@@ -1,11 +1,12 @@
 /**
  * 本次变更引入的死代码检查（只查新增/修改的声明，不追溯历史债）。
  *
- * 覆盖四类本仓真实踩过的坑：
+ * 覆盖五类本仓真实踩过的坑：
  * 1) 改了 CSS 却没有任何 TS/TSX 发出该 class（选择器永远不生效）；
  * 2) 改了 barrel（`index.ts`）新增的导出没有任何消费方；
  * 3) 改了 i18n 字典新增的 key 没有任何 TS/TSX 引用（词典与测试枚举同步膨胀）；
- * 4) 新增 CSS 选择器的复合层级超过 3 层（`css-architecture.md` 上限，超限必然被覆盖或误伤）。
+ * 4) 新增 CSS 选择器的复合层级超过 3 层（`css-architecture.md` 上限；超限会被覆盖或误伤）；
+ * 5) 普通模块新增的 `export` 声明没有定义文件之外的消费方。
  *
  * 只看变更文件，避免要求维护一份 400+ 条历史死 CSS 基线。
  * 用法：`pnpm --dir frontend run check:dead-code`（check:changed 自动调用）。
@@ -16,6 +17,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseRenameMap } from './lib/rename-map.mjs';
 import { deepSelectorsAdded } from './lib/css-selectors.mjs';
+import {
+  collectExportedDeclarationNames,
+  hasExternalReference,
+  stripReExportBlocks,
+} from './lib/export-names.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const srcRoot = path.resolve(here, '../src');
@@ -93,14 +99,18 @@ function walk(dir, extensions) {
   return out;
 }
 
-const allSourceFiles = walk(srcRoot, ['.ts', '.tsx']).filter((file) => !/\.test\./.test(file));
+const allTypeScriptFiles = walk(srcRoot, ['.ts', '.tsx']);
+const sourceTextByFile = new Map(
+  allTypeScriptFiles.map((file) => [file, fs.readFileSync(file, 'utf8')]),
+);
+const allSourceFiles = allTypeScriptFiles.filter((file) => !/\.test\./.test(file));
 const allCssFiles = walk(path.join(srcRoot, 'styles'), ['.css']);
 
 /** 全部源码里出现的 class 字面量与模板前缀。 */
 const usage = new Set();
 const prefixes = new Set();
 for (const file of allSourceFiles) {
-  const text = fs.readFileSync(file, 'utf8');
+  const text = sourceTextByFile.get(file) ?? '';
   for (const match of text.matchAll(/adl-[a-z0-9_-]+/g)) {
     usage.add(match[0]);
     if (match[0].endsWith('-')) prefixes.add(match[0]);
@@ -237,6 +247,41 @@ for (const file of changedCss) {
   }
 }
 
+// ---- 5) 本次新增的普通模块导出声明是否有定义文件之外的消费方 ----
+const changedTs = changed.filter(
+  (file) =>
+    /\.(ts|tsx)$/.test(file) &&
+    !/\.test\./.test(file) &&
+    !file.endsWith('index.ts') &&
+    fs.existsSync(file),
+);
+const externalSourceTexts = new Map(
+  allTypeScriptFiles.map((file) => [file, stripReExportBlocks(sourceTextByFile.get(file) ?? '')]),
+);
+let newExportsChecked = 0;
+for (const file of changedTs) {
+  const relativeToRepo = path.relative(repoRoot, file).split(path.sep).join('/');
+  const basePath = renameMap.get(relativeToRepo) ?? relativeToRepo;
+  const currentText = sourceTextByFile.get(file) ?? fs.readFileSync(file, 'utf8');
+  const baseText = existedInBase(file) ? capture('git', ['show', `${base}:${basePath}`]) : '';
+  const baseNames = collectExportedDeclarationNames(baseText);
+  const newNames = [...collectExportedDeclarationNames(currentText)].filter(
+    (name) => !baseNames.has(name),
+  );
+  if (newNames.length === 0) continue;
+  const otherTexts = [...externalSourceTexts.entries()]
+    .filter(([source]) => source !== file)
+    .map(([, text]) => text);
+  for (const name of newNames) {
+    newExportsChecked += 1;
+    if (!hasExternalReference(name, otherTexts)) {
+      problems.push(
+        `${path.relative(srcRoot, file)}: new export "${name}" has no external consumer (not referenced outside its defining file)`,
+      );
+    }
+  }
+}
+
 if (problems.length > 0) {
   console.log(`[check:dead-code] base=${base} ${problems.length} problem(s):`);
   for (const problem of problems) console.log(`  - ${problem}`);
@@ -244,5 +289,5 @@ if (problems.length > 0) {
 }
 
 console.log(
-  `[check-dead-code] OK (base=${base}, changed css=${changedCss.length}, barrels=${changedBarrels.length}, dicts=${changedDicts.length})`,
+  `[check-dead-code] OK (base=${base}, changed css=${changedCss.length}, barrels=${changedBarrels.length}, dicts=${changedDicts.length}, exports=${newExportsChecked})`,
 );

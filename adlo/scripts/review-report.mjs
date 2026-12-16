@@ -24,7 +24,7 @@ export function createReport(path, { scope, phase, rev, force = false }) {
   }
   // 结论行留占位符而不是 0：未填写的骨架必须让 `review-report -- check` 与
   // `check-review-gate` 判为未完成，否则「建好骨架就通过」会变成假绿。
-  const text = `## 范围\n\n- scope：${scope}\n- phase：${phase}\n- rev：${rev}\n\n## 上轮问题关闭情况（逐条：已关闭 / 未关闭 + 理由）\n\n- 无上一轮 finding。\n\n## 新增发现\n\n- 无。\n\n## 结论\n\n- 需修复项：未填写（填 0 或实际发现数）\n- critical/high/medium/low：各 0。\n`;
+  const text = `## 范围\n\n- scope：${scope}\n- phase：${phase}\n- rev：${rev}\n\n## 上轮问题关闭情况（逐条：已关闭 / 未关闭 + 理由）\n\n- 无上一轮 finding。\n\n## 新增发现\n\n- 无。\n\n## 结论\n\n- 需修复项：未填写（填 0 或实际发现数）\n- critical/high/medium/low：各 0。\n\n<!-- 返回前运行：pnpm --dir adlo run review:report -- check <本文件>（退出码 0 才算完成） -->\n`;
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, text, "utf8");
   return text;

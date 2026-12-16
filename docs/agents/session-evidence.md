@@ -28,6 +28,16 @@
 6. 终端输出链路/长时性能退化：按 [v0.1.6-terminal-perf-test.md](../performance/v0.1.6-terminal-perf-test.md) 采 `window.__adlPerf`（发布版同样可用），不要凭手感描述延迟。
 7. OpenCode TUI 断连 / 重载 / 技能更新后异常：先查上表 OpenCode server 日志，按 UTC 时间定位 `event stream disconnected` / `skills rescanned` / `watcher stopped` 序列；`opencode.log` 很大且行内 `sources=[...]` 很长，必须用 `log-tail` 限 tail 与行长。
 
+## 桌面专属问题（Tauri / WebView2）的 P0 取证
+
+只在桌面端出现的症状（WebView2 焦点、可见性、尺寸、布局、原生窗口 / iframe 交互），P0 的紧反馈环先用真实桌面 dev 实例 + CDP 采集现场，再进入 P2：
+
+1. 启动并确认实例：`pnpm --dir adlo run dev:tauri -- --log-mode multi`（或当前 `dev:tauri`）后用 `pnpm --dir adlo run dev:status` 确认前端端口与 CDP 端口归属。
+2. 用 `cdp-eval.mjs` / `ui-probe.mjs --attach <端口>` 在触发前后读取并记录实际状态：`document.hidden`、`document.hasFocus()`、`window.innerWidth/innerHeight`、目标容器 `clientWidth/clientHeight` 与 rect、相关原生桥 API（如 `window.digitalLife.window.*`）返回值及真实事件。
+3. 拖拽 / 最小化 / 最大化等 OS 级动作也在真实实例复现；jsdom / 单测模拟作为后续回归保护，不单独作为桌面根因证据。
+
+实测反例（2026-12-16）：WebView2 最小化时 `document.hidden=false`、视口 `144×19`，CSS 最小尺寸把终端容器托到 `200×120`；WebView2 持有焦点时原生 `isFocused()` 可返回 `false`（见 [progress 事项 4](../root-cause-to-close/2026-12/progress-2026-12-16-100804.md)）。
+
 ## 跨时段诊断的日志保留
 
 默认日志模式会覆盖上一次会话；早间失败、晚间复查这类跨时段问题很容易丢失证据（2026-11-29 实测：早间安装失败，可用服务端日志最早只到 20:15）。需要保留重启前证据时，用 multi 模式启动：

@@ -33,10 +33,6 @@ function flattenKeys(obj: object, prefix = ''): Set<string> {
   return keys;
 }
 
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 function walkCodeFiles(dir: string, out: string[]): void {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
@@ -56,17 +52,16 @@ function walkCodeFiles(dir: string, out: string[]): void {
 
 const srcRoot = join(import.meta.dirname, '..', 'src', 'app');
 const allKeys = new Set<string>([...flattenKeys(zhCN), ...flattenKeys(enUS)]);
-// 最长优先：短键是长键前缀时交替分支按长度降序（引号/`\b` 已兜底，双保险）。
-const sorted = [...allKeys].sort((a, b) => b.length - a.length);
-const pattern = new RegExp(
-  sorted
-    .map((k) => `\\bt\\.${escapeRegExp(k)}\\b|'${escapeRegExp(k)}'|"${escapeRegExp(k)}"`)
-    .join('|'),
-  'g',
-);
-
 const files: string[] = [];
 walkCodeFiles(srcRoot, files);
+
+// 不用把全部 key 拼成一条巨型 alternation（2300+ 分支对每个字符回溯，实测单次 ~60s）：
+// 一次扫描 `t.<标识符链>` 与引号字符串，再用 Set 做 O(1) 成员判断。
+// 标识符链按最长前缀回退，保持旧实现“最长 key 优先”语义。
+const tRefPattern = /\bt\.([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)/g;
+// 单/双引号分开扫描：嵌套在外层引号里的 'key' 也要按旧 alternation 口径命中。
+const singleQuotedPattern = /'([^'\r\n]+)'/g;
+const doubleQuotedPattern = /"([^"\r\n]+)"/g;
 
 const filesByKey = new Map<string, Set<string>>();
 for (const file of files) {
@@ -76,21 +71,32 @@ for (const file of files) {
   } catch {
     continue;
   }
-  pattern.lastIndex = 0;
-  for (let m = pattern.exec(content); m !== null; m = pattern.exec(content)) {
-    let hit = m[0];
-    if (hit.startsWith('t.')) {
-      hit = hit.slice(2);
-    } else {
-      hit = hit.slice(1, -1);
-    }
+  const relativePath = relative(join(import.meta.dirname, '..'), file);
+  const record = (hit: string) => {
     if (!allKeys.has(hit)) {
-      continue;
+      return;
     }
     if (!filesByKey.has(hit)) {
       filesByKey.set(hit, new Set());
     }
-    filesByKey.get(hit)!.add(relative(join(import.meta.dirname, '..'), file));
+    filesByKey.get(hit)!.add(relativePath);
+  };
+  tRefPattern.lastIndex = 0;
+  for (let m = tRefPattern.exec(content); m !== null; m = tRefPattern.exec(content)) {
+    const parts = m[1].split('.');
+    for (let i = parts.length; i >= 1; i -= 1) {
+      const candidate = parts.slice(0, i).join('.');
+      if (allKeys.has(candidate)) {
+        record(candidate);
+        break;
+      }
+    }
+  }
+  for (const quoted of [singleQuotedPattern, doubleQuotedPattern]) {
+    quoted.lastIndex = 0;
+    for (let m = quoted.exec(content); m !== null; m = quoted.exec(content)) {
+      record(m[1] ?? '');
+    }
   }
 }
 

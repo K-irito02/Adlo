@@ -15,8 +15,10 @@
  * 随变更面）：审查循环每个 rev 派发前用它把「生产签名变化导致相关用例失效」挡在复审
  * 之前（2026-12-13 实测：失效用例拖到完整门禁才暴露，多耗两轮复审）。
  */
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { closeSync, openSync, readFileSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { i18nTestScopes } from './i18n-test-scope.mjs';
 import { isRustPath } from '../../scripts/check-rust-changed.mjs';
 import { GOVERNANCE_DOC_PATTERN } from '../../scripts/root-docs.mjs';
@@ -93,8 +95,46 @@ function loadFlakyTests() {
   }
 }
 
+let testJobCounter = 0;
 const runStartedAt = Date.now();
 const stepTimes = [];
+let backgroundTestJobs = [];
+
+const stripAnsi = (text) => text.replace(/\x1b\[[0-9;]*m/g, '');
+
+const testEnv = {
+  ...cleanGitEnv,
+  ...(process.allowedNodeEnvironmentFlags.has('--no-experimental-webstorage')
+    ? {
+        NODE_OPTIONS: [cleanGitEnv.NODE_OPTIONS, '--no-experimental-webstorage']
+          .filter(Boolean)
+          .join(' '),
+      }
+    : {}),
+};
+
+function killProcessTree(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    return;
+  }
+  try {
+    process.kill(-pid, 'SIGTERM');
+  } catch {
+    // 进程可能已经结束
+  }
+}
+
+function stopBackgroundTestJobs() {
+  for (const job of backgroundTestJobs) {
+    job.stop();
+  }
+  backgroundTestJobs = [];
+}
 
 function printTimingSummary() {
   const total = ((Date.now() - runStartedAt) / 1000).toFixed(1);
@@ -114,6 +154,7 @@ function run(label, command) {
   const elapsed = seconds.toFixed(1);
   stepTimes.push({ label, seconds });
   if (result.status !== 0) {
+    stopBackgroundTestJobs();
     printTimingSummary();
     console.log(`\n[check:changed] FAILED: ${label} (${elapsed}s)`);
     process.exit(result.status ?? 1);
@@ -133,18 +174,8 @@ function runTests(label, command) {
     encoding: 'utf8',
     shell: true,
     maxBuffer: 64 * 1024 * 1024,
-    env: {
-      ...cleanGitEnv,
-      ...(process.allowedNodeEnvironmentFlags.has('--no-experimental-webstorage')
-        ? {
-            NODE_OPTIONS: [cleanGitEnv.NODE_OPTIONS, '--no-experimental-webstorage']
-              .filter(Boolean)
-              .join(' '),
-          }
-        : {}),
-    },
+    env: testEnv,
   });
-  const stripAnsi = (text) => text.replace(/\x1b\[[0-9;]*m/g, '');
   const output = stripAnsi(`${result.stdout ?? ''}\n${result.stderr ?? ''}`);
   if (result.status !== 0) {
     console.log(output.trim().split(/\r?\n/).slice(-120).join('\n'));
@@ -162,6 +193,95 @@ function runTests(label, command) {
   } else {
     console.log('  ok (no tests matched)');
   }
+}
+
+function startTestJob(label, command) {
+  const logPath = join(tmpdir(), `adl-check-changed-${process.pid}-${testJobCounter++}.log`);
+  const fd = openSync(logPath, 'w');
+  const startedAt = Date.now();
+  const child = spawn(command, {
+    cwd,
+    shell: true,
+    env: testEnv,
+    stdio: ['ignore', fd, fd],
+    windowsHide: true,
+    detached: process.platform !== 'win32',
+  });
+  closeSync(fd);
+  let settled = false;
+  const done = new Promise((resolve) => {
+    child.once('error', (error) => {
+      if (settled) return;
+      settled = true;
+      resolve({ status: 1, error, elapsedMs: Date.now() - startedAt });
+    });
+    child.once('close', (code, signal) => {
+      if (settled) return;
+      settled = true;
+      resolve({ status: code ?? 1, signal, elapsedMs: Date.now() - startedAt });
+    });
+  });
+  return {
+    label,
+    logPath,
+    done,
+    stop: () => {
+      if (!settled) {
+        killProcessTree(child.pid);
+      }
+    },
+  };
+}
+
+async function finishTestJob(job) {
+  const outcome = await job.done;
+  const seconds = outcome.elapsedMs / 1000;
+  stepTimes.push({ label: job.label, seconds });
+  let output = '';
+  try {
+    output = stripAnsi(readFileSync(job.logPath, 'utf8'));
+  } catch {
+    // 日志被清理时保留空输出
+  }
+  try {
+    unlinkSync(job.logPath);
+  } catch {
+    // 临时日志清理失败不阻断门禁
+  }
+  if (outcome.status !== 0) {
+    if (output.trim()) {
+      console.log(output.trim().split(/\r?\n/).slice(-120).join('\n'));
+    }
+    if (outcome.error) {
+      console.log(outcome.error.message);
+    }
+    console.log(`\n[check:changed] FAILED: ${job.label} (${seconds.toFixed(1)}s)`);
+    return false;
+  }
+  const summary = output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^(Test Files|Tests|Duration)\b/.test(line));
+  console.log(`\n[check:changed] ${job.label}`);
+  if (summary.length > 0) {
+    for (const line of summary) {
+      console.log(`  ${line}`);
+    }
+  } else {
+    console.log('  ok (no tests matched)');
+  }
+  console.log(`[check:changed] ok: ${job.label} (${seconds.toFixed(1)}s)`);
+  return true;
+}
+
+/** 在静态检查开始前启动受影响测试，让 vitest 与 eslint/typecheck 等并行，减少总墙钟时间。 */
+function startBackgroundTestJobs() {
+  const plans = resolveAffectedTestPlans();
+  backgroundTestJobs = plans.map(({ label, command }) => {
+    console.log(`\n[check:changed] ${label} (background; overlaps static checks)`);
+    return startTestJob(label, command);
+  });
+  return backgroundTestJobs;
 }
 
 function runFileList(label, prefix, files, fallback) {
@@ -268,7 +388,7 @@ console.log(
 // 放在静态项之前，任何 sig 变化引起的用例失效都不必等完整门禁才暴露。
 if (options.testsOnly) {
   console.log('[check:changed] --tests-only: 只跑受影响 vitest（跳过静态项与 Rust）');
-  runAffectedTests();
+  runAffectedTestsSync();
   console.log('\n[check:changed] OK (tests only)');
   process.exit(0);
 }
@@ -296,74 +416,35 @@ if (options.fix) {
 
 // 改动文件按「零 warning」收口：warning 不阻断时容易长期残留（本仓实测 Array<T>
 // 警告跨两轮门禁存活）。全量回退保留现状（vite.config 等既有 warning 不在本轮范围）。
-// 注释断言先于静态项：它只读 diff 的新增注释，失败通常只是措辞问题；排在
-// eslint/prettier/tsc 之后时，一处绝对措辞会让整条门禁白跑一两分钟
-// （2026-12-09 实测两次）。
+// 廉价、确定性的检查排在慢项之前：失败在秒级暴露（2026-12-16 retro：no-new-any 排在
+// typecheck 后失败耗 ~47s、docs-links 排在静态末尾失败耗 ~122s）；注释断言仍最前。
 run(
   'comment claims (new code comments)',
   `node ../scripts/check-comment-claims.mjs --base ${quote(base)}`,
 );
-runFileList('eslint', 'npx eslint --max-warnings 0 --no-warn-ignored', lintable, 'npx eslint .');
-runFileList(
-  'prettier --check',
-  'npx prettier --check',
-  prettierable,
-  'npx prettier --check "src/**/*.{ts,tsx,js,jsx,json,css,md}"',
-);
-
-for (const file of changed.filter((f) => f.endsWith('.mjs'))) {
-  run(`node --check ${file}`, `node --check ${quote(file)}`);
-}
-
-// 配置加载冒烟：`vite.config.ts` 不在 tsc include 内，只有真正加载一次才能发现
-// 相对路径/模块解析类错误（2026-10-25 曾漏掉一处 `../../scripts` 写错）。
-run('vite config load', 'node scripts/check-vite-config.mjs');
-
-// 源码卫生：注释里出现字面反斜杠加 n 通常意味着一次失败的批量替换（静默失效，无其它门禁可查）。
 run('source hygiene', `node ../scripts/check-source-hygiene.mjs --base ${quote(base)}`);
-// CSS 架构机械禁令（keyframes 属性 / `*` / `!important`）：只扫新增行，行级 allow 标记豁免。
-run('css architecture', 'node scripts/check-css-architecture.mjs');
-// 同一顶层类在两个样式表各定义一次会被后者静默覆盖（`.adl-btn` 曾踩过）。
-// 此检查原只在 `check:repo`（合并前全仓门禁）里跑，日常改动期间看不见——
-// 2026-12-05 实测：下沉共享规则后残留一份同名定义，`check:changed` 连过多轮。
-run('css duplicate globals', 'node ../scripts/check-css-globals.mjs');
-// 无作用域规则被**其它**样式表的同名规则按 import 顺序覆盖（与上一条互补：
-// 上一条查「同一类重复定义」，本条查「同一类的属性被别处再声明一次」）。
-// 2026-12-05 R2 rev7 实测：下沉 `.adl-tool-navigator__context--search` 后，
-// terminal-panel.css 的孤儿 `padding-top: 0` 把搜索区上内边距 8px 压成 0。
-run('css cascade overlap', 'node ../scripts/check-css-cascade.mjs');
-run('css variables', 'node ../scripts/check-css-vars.mjs');
-run('dead code (changed files only)', 'node scripts/check-dead-code.mjs');
-// 测试里的选择器应能在源码中找到：未定义的 `is-*` / `adl-*` 类会让断言失去保护
-// （2026-12-12 R1 实测）。否定断言（`toBeNull` / `toHaveLength(0)`）与动态类前缀
-// 由脚本内部识别，不需要逐行豁免。
-run('test selectors', 'node ../scripts/check-test-selectors.mjs');
-// 源码字符串断言必须命中调用/消费位置；只命中 import/interface 时删除实现用例仍绿
-// （2026-12-13 R1 实测 3 处，白耗两轮复审）。
-run('source assertions', 'node ../scripts/check-source-assertions.mjs');
-run(
-  'unsafe safety (changed rust)',
-  `node ../scripts/check-unsafe-safety.mjs --base ${quote(base)}`,
-);
-
-const tsChanges = changed.filter((file) => /\.(ts|tsx)$/.test(file));
-if (tsChanges.length > 0) {
-  run('typecheck', 'npx tsc --noEmit');
-  run('typecheck (dev tooling)', 'npx tsc --noEmit -p dev/tsconfig.json');
-} else {
-  console.log('[check:changed] typecheck skipped (no TypeScript changes)');
-}
-// 与 pre-commit 同一棘轮，提前到日常门禁：store 测试新增 `as any` 不再等到
-// 最后一次提交才暴露（2026-11-15 R2 实测 22 处）。
+run('vite config load', 'node scripts/check-vite-config.mjs');
 run('store cast ratchet', `node ../scripts/check-no-new-any.mjs --base ${quote(base)}`);
 run(
   'bridge parity (changed files only)',
   `node ../scripts/check-bridge-parity.mjs --base ${quote(base)}`,
 );
+run('css architecture', 'node scripts/check-css-architecture.mjs');
+run('css duplicate globals', 'node ../scripts/check-css-globals.mjs');
+run('css cascade overlap', 'node ../scripts/check-css-cascade.mjs');
+run('css variables', 'node ../scripts/check-css-vars.mjs');
+run('dead code (changed files only)', 'node scripts/check-dead-code.mjs');
+run('test selectors', 'node ../scripts/check-test-selectors.mjs');
+run('source assertions', 'node ../scripts/check-source-assertions.mjs');
+run(
+  'unsafe safety (changed rust)',
+  `node ../scripts/check-unsafe-safety.mjs --base ${quote(base)}`,
+);
+for (const file of changed.filter((f) => f.endsWith('.mjs'))) {
+  run(`node --check ${file}`, `node --check ${quote(file)}`);
+}
 
-// 秒级检查（i18n / 术语表 / 文档）在静态项之后、Rust 与 vitest 之前：这些检查
-// 放在 Rust 与 vitest 之后时，一处措辞错误会让整条门禁重跑一遍（2026-11-21 retro）。
-// 注释断言已提前到本函数开头，单独失败时不重复跑静态项。
+// 秒级 i18n / 术语表 / 文档检查在启动后台测试之前跑完，失败立即退出。
 if (srcChanges.length > 0) {
   run('i18n coverage', 'npx tsx scripts/check-i18n-coverage.ts');
   run('i18n orphan regressions', 'npx tsx scripts/check-i18n-orphans.ts --changed');
@@ -384,6 +465,12 @@ if (docsChanged.length > 0) {
   console.log('[check:changed] docs checks skipped (no docs/rules changes)');
 }
 
+run('generated artifacts', 'node scripts/generate-md-theme-vars.mjs');
+run(
+  'generated artifact drift',
+  `git -C "${repoRoot}" diff --exit-code -- ${prefix}src/styles/vendor`,
+);
+
 if (process.env.ADL_SKIP_RUST === '1') {
   console.log('[check:changed] rust skipped (ADL_SKIP_RUST=1)');
 } else if (rustChanged) {
@@ -394,64 +481,39 @@ if (process.env.ADL_SKIP_RUST === '1') {
   console.log('[check:changed] rust skipped (no Rust changes)');
 }
 
-run('generated artifacts', 'node scripts/generate-md-theme-vars.mjs');
-run(
-  'generated artifact drift',
-  `git -C "${repoRoot}" diff --exit-code -- ${prefix}src/styles/vendor`,
-);
+// 轻量静态项跑完后再启动受影响测试：vitest 与 eslint / prettier / tsc 并行，缩短完整门禁
+// 墙钟；静态项失败时 run() 会终止后台测试进程树，保持快速失败语义。
+const startedTestJobs = options.skipTests ? [] : startBackgroundTestJobs();
 
-/**
- * 跑受影响测试：`src|dev` 的 `vitest related` + CSS 样式锁。
- *
- * 常规门禁与 `--tests-only` 共用本函数，两处落在同一 `--base` 变更集上。
- */
-function runAffectedTests() {
-  const flakyTests = loadFlakyTests();
-  const flakyExcludeArgs = flakyTests.map((test) => ` --exclude ${quote(test)}`).join('');
-  if (flakyTests.length > 0) {
-    console.log(`[check:changed] excluding known flaky tests: ${flakyTests.join(', ')}`);
-  }
-  let ranTests = false;
-  if (srcChanges.length > 0) {
-    // i18n 字典被几乎所有组件引用：`vitest related` 会把整张导入图拉进来。
-    // 仅当变更文件全部是**已知**字典域时才收窄，未知字典仍走 related（宁可多跑）。
-    const i18nScopes = i18nTestScopes(srcChanges);
-    if (i18nScopes) {
-      runTests(
-        `vitest scoped (i18n-only change -> ${i18nScopes.length} dirs)`,
-        `npx vitest run ${i18nScopes.map(quote).join(' ')} --passWithNoTests --reporter=dot --silent=passed-only${flakyExcludeArgs}`,
-      );
-    } else {
-      runTests(
-        `vitest related (${srcChanges.length} changed source files)`,
-        `npx vitest related ${srcChanges.map(quote).join(' ')} --passWithNoTests --reporter=dot --silent=passed-only${flakyExcludeArgs}`,
-      );
-    }
-    ranTests = true;
-  }
-  if (cssChanges.length > 0) {
-    // `src/styles` 下的测试全部是 CSS 文本守卫；`*.css.test.ts` 分散在组件旁。
-    const cssTestFiles = git(['ls-files', 'src/**/*.css.test.ts'])
-      .split(/\r?\n/)
-      .map((file) => file.trim())
-      .filter(Boolean)
-      .map((file) => (prefix && file.startsWith(prefix) ? file.slice(prefix.length) : file));
-    const targets = [...new Set([...cssTestFiles, 'src/styles'])];
-    runTests(
-      `vitest css style locks (${cssChanges.length} css files)`,
-      `npx vitest run ${targets.map(quote).join(' ')} --passWithNoTests --reporter=dot --silent=passed-only${flakyExcludeArgs}`,
-    );
-    ranTests = true;
-  }
-  if (!ranTests) {
-    console.log('[check:changed] tests skipped (no testable src/dev/css changes)');
-  }
+runFileList('eslint', 'npx eslint --max-warnings 0 --no-warn-ignored', lintable, 'npx eslint .');
+runFileList(
+  'prettier --check',
+  'npx prettier --check',
+  prettierable,
+  'npx prettier --check "src/**/*.{ts,tsx,js,jsx,json,css,md}"',
+);
+const tsChanges = changed.filter((file) => /\.(ts|tsx)$/.test(file));
+if (tsChanges.length > 0) {
+  run('typecheck', 'npx tsc --noEmit');
+  run('typecheck (dev tooling)', 'npx tsc --noEmit -p dev/tsconfig.json');
+} else {
+  console.log('[check:changed] typecheck skipped (no TypeScript changes)');
 }
 
 if (options.skipTests) {
   console.log('[check:changed] tests skipped (--skip-tests)');
+} else if (startedTestJobs.length === 0) {
+  console.log('[check:changed] tests skipped (no testable src/dev/css changes)');
 } else {
-  runAffectedTests();
+  for (const job of startedTestJobs) {
+    const ok = await finishTestJob(job);
+    if (!ok) {
+      stopBackgroundTestJobs();
+      printTimingSummary();
+      process.exit(1);
+    }
+  }
+  backgroundTestJobs = [];
 }
 
 printTimingSummary();
@@ -461,3 +523,57 @@ console.log(
     ? '\n[check:changed] OK (静态项通过；vitest 未运行 — --skip-tests)'
     : '\n[check:changed] OK',
 );
+
+/**
+ * 解析受影响测试计划：`src|dev` 的 `vitest related` + CSS 样式锁。
+ * 常规门禁（后台并行）与 `--tests-only`（同步）共用同一计划，落在同一 `--base` 变更集。
+ */
+function resolveAffectedTestPlans() {
+  const flakyTests = loadFlakyTests();
+  const flakyExcludeArgs = flakyTests.map((test) => ` --exclude ${quote(test)}`).join('');
+  if (flakyTests.length > 0) {
+    console.log(`[check:changed] excluding known flaky tests: ${flakyTests.join(', ')}`);
+  }
+  const plans = [];
+  if (srcChanges.length > 0) {
+    // i18n 字典被几乎所有组件引用：`vitest related` 会把整张导入图拉进来。
+    // 仅当变更文件全部是**已知**字典域时才收窄，未知字典仍走 related（宁可多跑）。
+    const i18nScopes = i18nTestScopes(srcChanges);
+    if (i18nScopes) {
+      plans.push({
+        label: `vitest scoped (i18n-only change -> ${i18nScopes.length} dirs)`,
+        command: `npx vitest run ${i18nScopes.map(quote).join(' ')} --passWithNoTests --reporter=dot --silent=passed-only${flakyExcludeArgs}`,
+      });
+    } else {
+      plans.push({
+        label: `vitest related (${srcChanges.length} changed source files)`,
+        command: `npx vitest related ${srcChanges.map(quote).join(' ')} --passWithNoTests --reporter=dot --silent=passed-only${flakyExcludeArgs}`,
+      });
+    }
+  }
+  if (cssChanges.length > 0) {
+    // `src/styles` 下的测试全部是 CSS 文本守卫；`*.css.test.ts` 分散在组件旁。
+    const cssTestFiles = git(['ls-files', 'src/**/*.css.test.ts'])
+      .split(/\r?\n/)
+      .map((file) => file.trim())
+      .filter(Boolean)
+      .map((file) => (prefix && file.startsWith(prefix) ? file.slice(prefix.length) : file));
+    const targets = [...new Set([...cssTestFiles, 'src/styles'])];
+    plans.push({
+      label: `vitest css style locks (${cssChanges.length} css files)`,
+      command: `npx vitest run ${targets.map(quote).join(' ')} --passWithNoTests --reporter=dot --silent=passed-only${flakyExcludeArgs}`,
+    });
+  }
+  return plans;
+}
+
+function runAffectedTestsSync() {
+  const plans = resolveAffectedTestPlans();
+  if (plans.length === 0) {
+    console.log('[check:changed] tests skipped (no testable src/dev/css changes)');
+    return;
+  }
+  for (const plan of plans) {
+    runTests(plan.label, plan.command);
+  }
+}

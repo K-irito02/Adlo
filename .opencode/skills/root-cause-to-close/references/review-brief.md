@@ -11,18 +11,21 @@
 ```powershell
 # 修复循环先跑秒级注释断言检查，避免完整门禁因“唯一/总是/都会”等措辞返工
 pnpm --dir adlo run check:comment-claims
-# 在 <worktree>/adlo 下执行
+# 长门禁先落盘再读尾部，不前台阻塞（commands.md 同口径；在仓库根执行）
 # 每个 rev（修复轮）：check:review = 静态项 + Rust fmt/clippy（无 vitest / cargo test）
 # 脚本默认 `--base merge-base`；若手工跑 check:changed 且改动已提交，也必须用 `--base merge-base`，
 # 否则 base=HEAD 且工作区无改动时门禁会直接失败（防止假绿）。
-pnpm --dir frontend run check:review
+pnpm --dir adlo run check:review:log
+pnpm --dir adlo run wait:logged -- --name check-review --tail 120
 # 派发审查前再跑一次「只跑受影响测试」（几十秒到数分钟）：生产签名/参数变化导致的
 # 用例失效在复审之前暴露，不要拖到完整门禁（2026-12-13 实测：晚一轮才发现，多耗两轮复审）。
-pnpm --dir frontend run check:changed -- --tests-only --base merge-base
+pnpm --dir adlo run run:logged start --name review-tests --force -- pnpm --dir frontend run check:changed -- --tests-only --base merge-base
+pnpm --dir adlo run wait:logged -- --name review-tests --tail 120
 # 多事项会话的后续 rev：只覆盖上一轮快照以来的改动；纯 TS 轮次不会再跑 Rust clippy。
 pnpm --dir frontend run check:review:since -- --base <last-rev-sha>
 # 仅当本轮所有 scope 零问题（P4 收尾候选）：完整门禁（含 vitest）
-pnpm --dir frontend run check:changed
+pnpm --dir adlo run check:changed:log
+pnpm --dir adlo run wait:logged -- --name check-changed --tail 120
 # 快照按阶段命名；R1 用默认 --phase r1，R2 起传 --phase r2
 node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>]
 ```
@@ -32,6 +35,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 生成骨架；子代理只填空。当前环境只有只读代理时，允许其返回完整报告由主代理按同一契约落盘；Explore / 检索代理只返回代码片段，不得作为审查代理。
 结论行写 `- 需修复项：N` 或 `- 需修复项：N（说明）`；正文复述历史结论（如
 “上一轮结论「需修复项：0」”）不算结论行。派发只给 crafted context（本简报路径 + 本轮 manifest + scope + 要验证的上轮项 + 报告路径），不给完整会话历史或主代理推理；不要自审 diff 代替派发。
+**报告自检**：子代理填完报告后先用 `pnpm --dir adlo run review:report -- check <报告路径>` 验证（退出码 0 才返回）；主代理收到后仍须再核验一次。
 
 **完整门禁只跑一次**：只有“本轮所有 scope 都零问题、准备进 R2 / 退出 P4”的那个 rev 才跑 `check:changed`；其余 rev 一律 `check:review`。2026-11-22 实测：完整门禁单次 230–237s；2026-11-24 的 13 个 rev 中在多数 rev 重复跑完整门禁，白耗约 30–40 分钟。
 

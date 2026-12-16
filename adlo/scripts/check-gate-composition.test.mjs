@@ -24,6 +24,34 @@ test("comment claims and fast checks run before the slow legs in check:changed",
   }
 });
 
+test("cheap deterministic checks precede background tests and slow typecheck/eslint", () => {
+  // 2026-12-16 retro：no-new-any 在 typecheck 后失败耗 47s、docs-links 在静态末尾失败耗 122s。
+  const text = readFileSync(
+    new URL("../frontend/scripts/check-changed.mjs", import.meta.url),
+    "utf8",
+  );
+  const backgroundStart = text.indexOf("startBackgroundTestJobs();");
+  assert.ok(backgroundStart > 0, "background test start must be identifiable");
+  const slowLegs = [
+    text.indexOf("runFileList('eslint'"),
+    text.indexOf("run('typecheck'"),
+    text.indexOf("run('typecheck (dev tooling)'"),
+  ];
+  for (const leg of slowLegs)
+    assert.ok(leg > backgroundStart, "slow static legs must overlap tests");
+  for (const fast of [
+    "comment claims (new code comments)",
+    "store cast ratchet",
+    "dead code (changed files only)",
+    "i18n orphan regressions",
+    "docs links",
+  ]) {
+    const fastAt = text.indexOf(fast);
+    assert.ok(fastAt > 0, `${fast} must be wired into check:changed`);
+    assert.ok(fastAt < backgroundStart, `${fast} must run before background tests start`);
+  }
+});
+
 test("push:both pushes both remotes and verifies the resulting SHAs", () => {
   assert.equal(pkg.scripts["push:both"], "node ./scripts/push-both.mjs");
   const text = readFileSync(new URL("./push-both.mjs", import.meta.url), "utf8");

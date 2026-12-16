@@ -97,7 +97,13 @@ function safeDecode(value) {
   }
 }
 
-function checkFile(file, problems, trackedTargets) {
+export function describeMissingTarget(rel, untrackedTargets) {
+  return untrackedTargets.has(rel)
+    ? `untracked; not tracked by git — stage it with: git add -- "${rel}" before check:changed`
+    : "not tracked by git; absent in clean checkout";
+}
+
+function checkFile(file, problems, trackedTargets, untrackedTargets) {
   const lines = readFileSync(file, "utf8").split(/\r?\n/);
   let inFence = false;
   lines.forEach((line, index) => {
@@ -122,7 +128,7 @@ function checkFile(file, problems, trackedTargets) {
       const rel = path.relative(repoRoot, resolved).replaceAll("\\", "/") || ".";
       if (!trackedTargets.has(rel)) {
         problems.push(
-          `${path.relative(repoRoot, file)}:${index + 1}  ->  ${target}  (not tracked by git; absent in clean checkout)`,
+          `${path.relative(repoRoot, file)}:${index + 1}  ->  ${target}  (${describeMissingTarget(rel, untrackedTargets)})`,
         );
       }
     }
@@ -142,12 +148,18 @@ function main() {
       .map((file) => file.replaceAll("\\", "/").replace(/^\.\//, "")),
   );
   const trackedTargets = buildTrackedTargetIndex(trackedFiles);
+  const untracked = execFileSync("git", ["ls-files", "-z", "--others", "--exclude-standard"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const untrackedTargets = buildTrackedTargetIndex(untracked.split("\0").filter(Boolean));
   const isTracked = (file) => trackedFiles.has(path.relative(repoRoot, file).replaceAll("\\", "/"));
   const problems = [];
   const readmes = collectReadmes(docsRoot).filter(isTracked);
   const ruleAndSkillDocs = collectRuleAndSkillDocs().filter(isTracked);
   for (const file of [...readmes, ...ruleAndSkillDocs]) {
-    checkFile(file, problems, trackedTargets);
+    checkFile(file, problems, trackedTargets, untrackedTargets);
   }
 
   if (problems.length > 0) {
