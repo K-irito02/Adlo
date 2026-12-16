@@ -116,14 +116,14 @@ export function openUrlByMethod(url: string): void {
     openExternal(url);
     return;
   }
-  state.browserOpenTab(url);
   if (method === 'middle') {
-    const id = useAppStore.getState().browserActiveTabId;
+    const id = state.browserOpenTab(url, undefined, undefined, undefined, 'center');
     if (id) {
       useAppStore.getState().centerShowBrowserTab(id);
     }
   } else {
     // 面板打开方式：新标签在右侧「浏览器」面板，必须切过去才可见。
+    state.browserOpenTab(url);
     state.navigateRightTool('browser');
   }
 }

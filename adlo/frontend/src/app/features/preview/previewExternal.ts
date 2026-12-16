@@ -63,13 +63,13 @@ export function resolveBrowserFileUrl(
 /** 在中心浏览器标签或右侧浏览器面板打开本地文件 URL（新建标签）。 */
 export function openLocalFileInBrowser(url: string, target: 'center' | 'panel'): void {
   const state = useAppStore.getState();
-  state.browserOpenTab(url);
   if (target === 'center') {
-    const id = useAppStore.getState().browserActiveTabId;
+    const id = state.browserOpenTab(url, undefined, undefined, undefined, 'center');
     if (id) {
       useAppStore.getState().centerShowBrowserTab(id);
     }
     return;
   }
+  state.browserOpenTab(url);
   state.navigateRightTool('browser');
 }

@@ -39,11 +39,12 @@ export function BrowserPluginBar({
     return null;
   }
 
-  const labelFor = (plugin: PluginSummary, active: boolean) => {
+  const labelFor = (plugin: PluginSummary) => {
     if (!plugin.consented) {
       return `${plugin.name} · ${t.pluginToolbarNeedConsent}`;
     }
-    return `${plugin.name} · ${active ? t.pluginToolbarActivated : t.pluginToolbarDeactivated}`;
+    // 激活状态只由灰底（is-active / aria-pressed）表达，tooltip 不再追加状态提示。
+    return plugin.name;
   };
 
   return (
@@ -55,11 +56,11 @@ export function BrowserPluginBar({
         // 已激活的仍可点，用户才能把它关掉。
         const disabled = !activeTabId || (!plugin.consented && !active);
         return (
-          <TooltipSimple key={plugin.id} content={labelFor(plugin, active)} placement="top">
+          <TooltipSimple key={plugin.id} content={labelFor(plugin)} placement="top">
             <button
               type="button"
               className={`adl-tool-context__iconbtn adl-browser-plugin-btn${active ? ' is-active' : ''}`}
-              aria-label={labelFor(plugin, active)}
+              aria-label={labelFor(plugin)}
               aria-pressed={active ? 'true' : 'false'}
               aria-disabled={disabled ? 'true' : undefined}
               disabled={disabled}

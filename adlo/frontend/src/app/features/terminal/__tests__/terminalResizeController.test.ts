@@ -177,7 +177,7 @@ describe('TerminalResizeController', () => {
     harness.flushFrame();
     harness.advance(50);
 
-    // 面板隐藏 / 失焦让 settle 到点时不可提交：目标必须保留。
+    // 面板隐藏 / 视口坍缩让 settle 到点时 canFit=false：本用例断言目标保留。
     harness.state.canFit = false;
     harness.advance(TERMINAL_RESIZE_SETTLE_MS);
     expect(harness.state.applyCalls).toEqual([]);

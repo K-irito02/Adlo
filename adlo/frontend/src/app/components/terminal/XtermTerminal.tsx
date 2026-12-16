@@ -91,9 +91,10 @@ export function XtermTerminal({
     // 不 resize，避开 WebGL resize 清空画布导致的持续黑屏）。切换点只在进入/离开 TUI
     // 时发生，切换后补一次 fit 收敛。
     //
-    // 最小化/面板隐藏时容器会塌缩到极小（实测 23×6）：此时 resize 会重排缓冲区，
-    // 恢复后历史记录丢失。用 shouldFitTerminal 跳过隐藏/零尺寸状态，
-    // 恢复可见后由 ResizeObserver 与 visibilitychange 重新收敛。
+    // 最小化/面板隐藏时跳过 fit：最小化时容器被 CSS 最小尺寸托到约 200×120，
+    // 直接 fit 会得到 23×6 的极小网格（实测），重排可能丢失历史。用 shouldFitTerminal
+    // 跳过隐藏/视口坍缩/零尺寸状态；恢复可见后由 ResizeObserver、visibilitychange
+    // 与窗口 resize 重新收敛。
     const resizeController = new TerminalResizeController(
       {
         canFit: () => entry.hostEl.isConnected && shouldFitTerminal(container),
@@ -170,21 +171,21 @@ export function XtermTerminal({
       : null;
 
     const observer = new ResizeObserver(() => resizeController.requestFit());
-    const onVisibilityOrFocus = () => {
+    const onVisibilityOrResize = () => {
       if (!document.hidden) {
         resizeController.requestFit();
       }
     };
-    document.addEventListener('visibilitychange', onVisibilityOrFocus);
-    window.addEventListener('focus', onVisibilityOrFocus);
+    document.addEventListener('visibilitychange', onVisibilityOrResize);
+    window.addEventListener('resize', onVisibilityOrResize);
     observer.observe(container);
 
     return () => {
       // 标签切走后组件卸载，池条目仍保留复用；显式降级为不可见，后台会话走 8 KiB 预算。
       setTerminalHostVisibility(sessionId, false);
       observer.disconnect();
-      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
-      window.removeEventListener('focus', onVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', onVisibilityOrResize);
+      window.removeEventListener('resize', onVisibilityOrResize);
       resizeController.dispose();
       bufferSubscription?.dispose();
       if (refitTimer !== null) {

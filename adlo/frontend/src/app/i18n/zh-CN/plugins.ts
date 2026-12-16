@@ -9,8 +9,6 @@ export const pluginsZh = {
   pluginStatusEnabled: '启用',
   pluginStatusStopped: '停止',
   pluginStatusDisabled: '禁用',
-  pluginToolbarActivated: '已激活（当前页面）',
-  pluginToolbarDeactivated: '未激活',
   pluginToolbarNeedConsent: '需先在插件面板确认授权',
   pluginEnable: '启用',
   pluginStop: '停止',

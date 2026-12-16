@@ -514,7 +514,8 @@ export class TerminalPtyRuntime {
         }
         if (pane.sessionId && this.sessions.isLive(pane.sessionId)) {
           // PTY 存活：pool entry 已有完整 buffer，只需收敛网格/focus；网格生效后由池回调上报 PTY 尺寸。
-          // 窗口最小化/面板隐藏时跳过测量（容器会塌缩到极小，重排会丢失历史），
+          // 窗口最小化/面板隐藏时跳过测量（最小化时视口坍缩到 144×19，容器被
+          // 最小尺寸托到 200×120，直接 fit 会得到 23×6 极小网格，重排可能丢失历史），
           // 但焦点仍要交给终端：fit 门控不该影响键盘焦点归属。
           const pooled = terminalXtermPool.get(pane.sessionId);
           if (pooled) {

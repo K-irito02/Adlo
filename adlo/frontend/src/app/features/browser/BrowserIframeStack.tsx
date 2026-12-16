@@ -23,7 +23,7 @@ export const BrowserIframeStack = memo(function BrowserIframeStack() {
     validatedUrlsRef,
     activatedTabIdsRef,
   } = useBrowserPanelState();
-  const { handleIframeLoad, handleIframeError } = useBrowserPanelActions();
+  const { handleIframeLoad, handleIframeError, handleLandingOpenUrl } = useBrowserPanelActions();
   const inactiveIframeRef = useRef<HTMLIFrameElement | null>(null);
   const isTauri = useAppStore((s) => s.isTauri);
 
@@ -66,7 +66,7 @@ export const BrowserIframeStack = memo(function BrowserIframeStack() {
     <>
       {!activeTab?.url || !hasActiveTab || activeTab?.url === 'about:blank' ? (
         <div className="adl-tool-primary__scroll adl-tool-primary__scroll--browser">
-          <BrowserLandingPage t={t} active={isBrowserVisible} />
+          <BrowserLandingPage t={t} active={isBrowserVisible} onOpenUrl={handleLandingOpenUrl} />
         </div>
       ) : (
         <div className="adl-browser-iframe-stack">

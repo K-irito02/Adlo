@@ -22,6 +22,8 @@ export interface UseBrowserPanelHandlersResult {
   pendingNavigationsRef: React.MutableRefObject<Set<string>>;
   handleNavigationStart: (url: string) => void;
   handleOpenTabFromTree: (url: string, tabId?: string) => void;
+  /** 着陆页快捷站点/本地端口（已解析真实入口 URL）打开：遵循面板「在当前标签页打开」开关。 */
+  handleLandingOpenUrl: (url: string) => void;
   handleToggleNavigateMode: (checked: boolean) => void;
   handleAlwaysNewTab: (title: string) => void;
   handlePointerDown: (e: React.PointerEvent) => void;
@@ -48,11 +50,11 @@ export function useBrowserPanelHandlers(
     pendingNavigationsRef.current.add(url);
   }, []);
 
-  // 书签/历史树点击的实际导航（面板归属）：与地址栏提交同口径，`targetUrl`
-  // 已是真实入口（含 `?token=` 时）或原 URL。
-  const openResolvedTabFromTree = useCallback(
+  // 书签/历史树点击与面板着陆页的实际导航（面板归属）：与地址栏提交同口径，
+  // `targetUrl` 已是真实入口（含 `?token=` 时）或原 URL。
+  const handleLandingOpenUrl = useCallback(
     (targetUrl: string) => {
-      // 显式导航入口（书签/历史树点击）：记录期望导航 URL + 目标 tab id，
+      // 显式导航入口（书签/历史树点击、面板着陆页快捷站点/本地端口）：记录期望导航 URL + 目标 tab id，
       // 供 onUrlChanged 检测跨域重定向（Chrome/Edge 重定向链消化语义）。
       // - 就地打开：目标即当前活动 tab，绑定真实 id；
       // - 新建标签：browserOpenTab 同步创建新 tab 并设为活动，创建后读取新 id。
@@ -96,7 +98,7 @@ export function useBrowserPanelHandlers(
       // 再走面板归属导航（就地/新建跟随开关，不劫持到中心）。
       // 同步快路径：未命中分发表的 URL 保持原同步行为（回归测试依赖同步断言）。
       if (routeLocalUrl(url)?.opener !== 'dsh') {
-        openResolvedTabFromTree(url);
+        handleLandingOpenUrl(url);
         return;
       }
       void (async () => {
@@ -104,11 +106,11 @@ export function useBrowserPanelHandlers(
         if (authed && 'canceled' in authed) {
           return;
         }
-        openResolvedTabFromTree(authed?.url ?? url);
+        handleLandingOpenUrl(authed?.url ?? url);
         useAppStore.getState().dismissDshRecoveryToast();
       })();
     },
-    [browserSelectTab, openResolvedTabFromTree, t],
+    [browserSelectTab, handleLandingOpenUrl, t],
   );
 
   const handleToggleNavigateMode = useCallback(
@@ -133,6 +135,7 @@ export function useBrowserPanelHandlers(
     pendingNavigationsRef,
     handleNavigationStart,
     handleOpenTabFromTree,
+    handleLandingOpenUrl,
     handleToggleNavigateMode,
     handleAlwaysNewTab,
     handlePointerDown,

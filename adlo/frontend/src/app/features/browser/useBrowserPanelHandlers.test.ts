@@ -42,6 +42,28 @@ describe('useBrowserPanelHandlers.handleAlwaysNewTab', () => {
   });
 });
 
+describe('useBrowserPanelHandlers.handleLandingOpenUrl', () => {
+  it('opens a landing shortcut in the current panel tab when navigate-in-place is on', () => {
+    const { result, browserNavigatePanelTab, browserOpenTab, expectedNavigationUrlRef } =
+      setup(true);
+    act(() => result.current.handleLandingOpenUrl('https://example.com/path'));
+    expect(browserNavigatePanelTab).toHaveBeenCalledWith('https://example.com/path');
+    expect(browserOpenTab).not.toHaveBeenCalled();
+    expect(expectedNavigationUrlRef.current?.url).toBe('https://example.com/path');
+    expect(expectedNavigationUrlRef.current?.tabId).toBe('tab-active');
+  });
+
+  it('opens a landing shortcut in a new panel tab when navigate-in-place is off', () => {
+    const { result, browserNavigatePanelTab, browserOpenTab } = setup(false);
+    act(() => result.current.handleLandingOpenUrl('https://example.com/path'));
+    expect(browserOpenTab).toHaveBeenCalledWith(
+      'https://example.com/path',
+      'https://example.com/path',
+    );
+    expect(browserNavigatePanelTab).not.toHaveBeenCalled();
+  });
+});
+
 describe('useBrowserPanelHandlers.handleOpenTabFromTree (regression)', () => {
   it('keeps respecting the toggle', () => {
     const { result, browserNavigatePanelTab, browserSelectTab, browserOpenTab } = setup(true);

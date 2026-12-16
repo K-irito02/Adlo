@@ -90,12 +90,59 @@ describe('CenterEntryPage', () => {
     const center = s.centerTabs.find((c) => c.id === 'c1');
     expect(center?.kind).toBe('browser');
     expect(center?.refId).toBeTruthy();
-    // 不新增中心标签；浏览器标签被移动到中心。
+    // 不新增中心标签；浏览器标签直接以 center 归属创建。
     expect(s.centerTabs).toHaveLength(1);
     expect(s.browserTabsById[center?.refId ?? '']?.location).toBe('center');
-    // 面板活动标签被重夹：不再指向已转中心的标签（否则面板会双挂载同一标签）。
-    // 本用例无面板标签，重夹后应为空串（而非仅"不等于中心标签"）。
+    // 面板活动标签保持原值：无面板标签时应为空串（不再因新建/移动被重夹）。
     expect(s.browserActiveTabId).toBe('');
+  });
+
+  it('面板已有多个标签且活动标签不是最后一个时，点击「打开浏览器」不改变面板活动标签', () => {
+    useAppStore.setState({
+      browserTabs: [
+        {
+          id: 'p1',
+          workspaceId: '',
+          title: 'One',
+          url: 'https://one.test',
+          titleResolved: true,
+          isPinned: false,
+          sortOrder: 1,
+          isPlayingAudio: false,
+          isAudioMuted: false,
+          isDownloading: false,
+          location: 'panel',
+        },
+        {
+          id: 'p2',
+          workspaceId: '',
+          title: 'Two',
+          url: 'https://two.test',
+          titleResolved: true,
+          isPinned: false,
+          sortOrder: 2,
+          isPlayingAudio: false,
+          isAudioMuted: false,
+          isDownloading: false,
+          location: 'panel',
+        },
+      ] as never,
+      browserTabsById: {
+        p1: { id: 'p1', url: 'https://one.test', title: 'One', location: 'panel' },
+        p2: { id: 'p2', url: 'https://two.test', title: 'Two', location: 'panel' },
+      } as never,
+      browserActiveTabId: 'p1',
+    });
+
+    renderLauncher();
+    fireEvent.click(screen.getByRole('button', { name: '打开浏览器' }));
+
+    const s = useAppStore.getState();
+    const center = s.centerTabs.find((c) => c.id === 'c1');
+    expect(center?.kind).toBe('browser');
+    expect(s.browserTabsById[center?.refId ?? '']?.location).toBe('center');
+    // 本用例断言面板活动标签保持原页（未被重夹到最后一个面板标签 p2）。
+    expect(s.browserActiveTabId).toBe('p1');
   });
 
   it('点击「打开终端」就地转换为终端选择器', () => {
@@ -264,11 +311,9 @@ describe('CenterEntryPage', () => {
     expect(useAppStore.getState().browserTabs).toHaveLength(0);
   });
 
-  it('浏览器标签未激活时保留入口页标签（!newId 守卫）', () => {
-    // browserOpenTab 未激活任何标签（异常/边界）：不得就地转换、不得抛错。
-    vi.spyOn(useAppStore.getState(), 'browserOpenTab').mockImplementation(() => {
-      useAppStore.setState({ browserActiveTabId: '' });
-    });
+  it('browserOpenTab 返回空串时保留入口页标签（!newId 守卫）', () => {
+    // browserOpenTab 返回空串（异常/边界）：不就地转换、不抛错。
+    vi.spyOn(useAppStore.getState(), 'browserOpenTab').mockImplementation(() => '');
 
     renderLauncher();
     fireEvent.click(screen.getByRole('button', { name: '打开浏览器' }));

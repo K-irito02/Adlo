@@ -2,7 +2,7 @@ import type { StoreState } from '../StoreState';
 import { createUiId } from '../shared';
 import { persist } from '../persisted/persist';
 import { applyTabPrune } from '../persisted/pruneWiring';
-import { isPanelTab } from './tabLocation';
+import { isPanelTab, type TabLocation } from './tabLocation';
 import type { BrowserTabState, BrowserTabStateUpdate } from './browserSliceShared';
 import { bookmarkUrlKey, isRealTitle } from '@utils/browserDisplayUtils';
 import type { BrowserNewTabRequest } from '@shared/ipc/browser';
@@ -45,7 +45,13 @@ export interface BrowserTabsSlice {
    */
   browserTabReferrers: Readonly<Record<string, string>>;
 
-  browserOpenTab: (url?: string, title?: string, workspaceId?: string, folderId?: string) => void;
+  browserOpenTab: (
+    url?: string,
+    title?: string,
+    workspaceId?: string,
+    folderId?: string,
+    location?: TabLocation,
+  ) => string;
   /**
    * 页面内新窗口请求（`target="_blank"` / `window.open`）：按发起标签所在宿主
    * 开新标签（中心 → 中心标签条，面板 → 面板），并登记 fresh 标记。
@@ -80,17 +86,26 @@ export const createBrowserTabsSlice = (
   browserFreshTabIds: new Set<string>(),
   browserTabReferrers: {},
 
-  browserOpenTab: (url?: string, title?: string, workspaceId?: string, folderId?: string) => {
-    // 注意：新建标签会同步把全局活动切到新标签（含中心语境调用者，如着陆页/入口页）。
+  browserOpenTab: (
+    url?: string,
+    title?: string,
+    workspaceId?: string,
+    folderId?: string,
+    location: TabLocation = 'panel',
+  ) => {
+    // 注意：新建面板标签会同步把全局活动切到新标签；中心语境调用者应显式传
+    // `location: 'center'`，既不改动面板活动标签，也不需要后续 clamp 回退。
     // 中心视图持有自己的 browserTabId，不依赖全局活动；面板提交等链路若需面板归属
     // 判定，必须显式过滤 location（见 browserNavigatePanelTab），不得 assume 全局活动即面板。
+    const newTabId = createUiId('browser');
     set((state) => {
       const maxSortOrder =
         state.browserTabs.length > 0 ? Math.max(...state.browserTabs.map((t) => t.sortOrder)) : 0;
       const tabTitle = title?.trim() || '';
       const tab: BrowserTabState = {
-        id: createUiId('browser'),
+        id: newTabId,
         workspaceId: workspaceId ?? '',
+        ...(location === 'center' ? { location: 'center' as const } : {}),
         title: tabTitle,
         url: url?.trim() || '',
         // 已知真实非占位标题（书签/快捷站点/文件夹恢复）视为已结算，避免闪扫光（M1-E）；
@@ -139,11 +154,13 @@ export const createBrowserTabsSlice = (
         persist('adl:browser.bookmarkFolders', nextFolders);
       }
       persist('adl:browser.tabs', nextTabs);
-      persist('adl:browser.activeTabId', tab.id);
+      if (location !== 'center') {
+        persist('adl:browser.activeTabId', tab.id);
+      }
       return {
         browserTabs: nextTabs,
         browserTabsById: buildTabsById(nextTabs),
-        browserActiveTabId: tab.id,
+        browserActiveTabId: location === 'center' ? state.browserActiveTabId : tab.id,
         browserBookmarkFolders: nextFolders,
         browserBookmarks: state.browserBookmarks,
       };
@@ -157,6 +174,7 @@ export const createBrowserTabsSlice = (
     if (trimmedUrl) {
       get().browserAddToHistory(trimmedUrl, title?.trim() || trimmedUrl);
     }
+    return newTabId;
   },
 
   browserSelectTab: (tabId) => {
@@ -170,10 +188,8 @@ export const createBrowserTabsSlice = (
     }
     const state = get();
     const host = resolveNewWindowTabHost(tabId, state.browserTabsById, state.browserTabs);
-    // browserOpenTab 会同步把新标签设为全局活动并落盘；中心来源随后移入中心标签条，
-    // centerShowBrowserTab 会把面板活动 id 夹回面板标签。
-    state.browserOpenTab(url);
-    const newTabId = get().browserActiveTabId;
+    // 按宿主直接落到目标位置：中心来源不劫持面板活动标签。
+    const newTabId = state.browserOpenTab(url, undefined, undefined, undefined, host);
     if (host === 'center') {
       get().centerShowBrowserTab(newTabId);
     }

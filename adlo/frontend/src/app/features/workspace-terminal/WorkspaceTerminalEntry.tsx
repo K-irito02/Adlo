@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { RecentWorkspaceEntry } from '@shared/ipc';
 import type { CopyDict } from '@i18n';
@@ -22,6 +22,7 @@ import { TerminalTabBar } from '../terminal/TerminalTabBar';
 import { TerminalContextMenu } from '../terminal/TerminalContextMenu';
 import { useTerminalContextMenu } from '../terminal/useTerminalContextMenu';
 import { formatT } from '@i18n/formatT';
+import { useClampedMenuPosition } from '@features/tree/treeEntryMenus';
 import { useTerminalMenu } from './useTerminalMenu';
 
 export interface WorkspaceTerminalEntryProps {
@@ -117,6 +118,20 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
     onCloseAllTabs,
     onCreateTab,
   });
+
+  // 视口钳制：底部/右侧溢出时上移/左移，避免被应用窗口下边缘裁剪（与文件/变更面板同口径）。
+  const menuClampTarget = useMemo(
+    () => (menuOpen && menuPosition ? { top: menuPosition.top, left: menuPosition.left } : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅坐标参与钳制，避免对象身份每渲染变化
+    [menuOpen, menuPosition?.top, menuPosition?.left],
+  );
+  const menuClamp = useClampedMenuPosition(menuClampTarget);
+  const subMenuClampTarget = useMemo(
+    () => (subHover && subMenuPosition ? subMenuPosition : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅坐标参与钳制，避免对象身份每渲染变化
+    [subHover, subMenuPosition?.top, subMenuPosition?.left],
+  );
+  const subMenuClamp = useClampedMenuPosition(subMenuClampTarget);
 
   const {
     contextMenu,
@@ -217,10 +232,15 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
         ? createPortal(
             <div ref={menuContainerRef}>
               <div
+                ref={menuClamp.menuRef}
                 className="adl-multitree-entry__menu"
                 role="menu"
                 data-menu-id={menuId}
-                style={{ top: menuPosition.top, left: menuPosition.left }}
+                style={
+                  menuClamp.adjusted
+                    ? { top: menuClamp.adjusted.top, left: menuClamp.adjusted.left }
+                    : { top: menuPosition.top, left: menuPosition.left }
+                }
               >
                 {!isIndependent && (
                   <MenuHintItem
@@ -277,10 +297,15 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
               </div>
               {subHover && subMenuPosition ? (
                 <div
+                  ref={subMenuClamp.menuRef}
                   className="adl-multitree-entry__menu adl-multitree-entry__menu--sub"
                   role="menu"
                   data-menu-id={subMenuId}
-                  style={{ top: subMenuPosition.top, left: subMenuPosition.left }}
+                  style={
+                    subMenuClamp.adjusted
+                      ? { top: subMenuClamp.adjusted.top, left: subMenuClamp.adjusted.left }
+                      : { top: subMenuPosition.top, left: subMenuPosition.left }
+                  }
                   onMouseEnter={showSubMenu}
                   onMouseLeave={hideSubMenuDelayed}
                 >

@@ -90,6 +90,7 @@ function makeActions(overrides: Partial<BrowserPanelActions> = {}): BrowserPanel
     handleOpenAllInCenter: vi.fn(),
     setBrowserMenuOpen: vi.fn(),
     handleOpenTabFromTree: vi.fn(),
+    handleLandingOpenUrl: vi.fn(),
     handleIframeLoad: vi.fn(),
     handleIframeError: vi.fn(),
     handleGoBack: vi.fn(),

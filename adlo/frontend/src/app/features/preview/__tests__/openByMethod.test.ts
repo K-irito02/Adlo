@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const browserOpenTab = vi.fn();
+const browserOpenTab = vi.fn(() => 't1');
 const centerShowBrowserTab = vi.fn();
 const openExternal = vi.fn();
 const openFile = vi.fn();
@@ -66,7 +66,13 @@ describe('openUrlByMethod', () => {
   it('opens in center', () => {
     config = { linkOpenMethod: 'middle', fileOpenMethod: 'panel' };
     openUrlByMethod('https://a.com');
-    expect(browserOpenTab).toHaveBeenCalledWith('https://a.com');
+    expect(browserOpenTab).toHaveBeenCalledWith(
+      'https://a.com',
+      undefined,
+      undefined,
+      undefined,
+      'center',
+    );
     expect(centerShowBrowserTab).toHaveBeenCalledWith('t1');
     expect(navigateRightTool).not.toHaveBeenCalled();
   });

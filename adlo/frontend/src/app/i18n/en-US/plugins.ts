@@ -10,8 +10,6 @@ export const pluginsEn = {
   pluginStatusEnabled: 'Enabled',
   pluginStatusStopped: 'Stopped',
   pluginStatusDisabled: 'Disabled',
-  pluginToolbarActivated: 'Active on this page',
-  pluginToolbarDeactivated: 'Not active',
   pluginToolbarNeedConsent: 'Confirm permissions in the plugin panel first',
   pluginEnable: 'Enable',
   pluginStop: 'Stop',

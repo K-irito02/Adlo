@@ -27,8 +27,15 @@ function openSourceTab(url: string, host: 'center' | 'panel'): string {
 describe('browserOpenNewWindowTab', () => {
   beforeEach(reset);
 
-  it('opens a center tab when the request comes from a center page', () => {
-    const sourceId = openSourceTab('https://source.example/', 'center');
+  it('opens a center tab when the request comes from a center page without changing panel active tab', () => {
+    const panelActiveId = useAppStore.getState().browserOpenTab('https://panel-a.example/', 'A');
+    useAppStore.getState().browserOpenTab('https://panel-b.example/', 'B');
+    useAppStore.getState().browserSelectTab(panelActiveId);
+    const sourceId = useAppStore
+      .getState()
+      .browserOpenTab('https://source.example/', 'source', undefined, undefined, 'center');
+    useAppStore.getState().centerShowBrowserTab(sourceId);
+    expect(useAppStore.getState().browserActiveTabId).toBe(panelActiveId);
     const centerBefore = useAppStore.getState().centerTabs.length;
 
     useAppStore
@@ -44,7 +51,7 @@ describe('browserOpenNewWindowTab', () => {
     expect(state.centerActiveTabId).toBe(
       state.centerTabs.find((tab) => tab.refId === target?.id)?.id,
     );
-    expect(state.browserActiveTabId).not.toBe(target?.id);
+    expect(state.browserActiveTabId).toBe(panelActiveId);
     expect(state.browserFreshTabIds.has(target!.id)).toBe(true);
   });
 

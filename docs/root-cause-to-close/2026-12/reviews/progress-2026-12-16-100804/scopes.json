@@ -1,0 +1,8 @@
+{
+  "scopes": [
+    "browser",
+    "terminal-fit",
+    "workspace-cache",
+    "workspace-menus"
+  ]
+}

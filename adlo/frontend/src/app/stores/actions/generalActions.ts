@@ -373,6 +373,12 @@ export function createGeneralActions(set: StoreApi<StoreState>['setState'], get:
           const calibOpts = await resolveCalibrationOptions();
           const staleAllowed = calibOpts.enabled;
           const ttlMs = calibOpts.ttlMinutes * 60000;
+          // 发请求前记录已有树：缓存保留后，需要区分「开始时已有的树」与
+          // 「请求在途期间由其它加载写入的新鲜树」（seq 守卫只拦后者）。
+          const workspaceTreesAtStart = new Map<string, WorkspaceTreeNode[] | undefined>();
+          for (const w of items) {
+            workspaceTreesAtStart.set(w.id, get().workspaceTrees[w.id]);
+          }
 
           interface TreePacket {
             tree: WorkspaceTreeNode[];
@@ -418,17 +424,25 @@ export function createGeneralActions(set: StoreApi<StoreState>['setState'], get:
               });
             },
           }));
-          // 快照无 stale 语义：changes-loading 仍提前置位（与现状一致，
-          // 防 loadBatch 进行中触发重复加载；树 loading 见下，不再提前置位）。
+          // 快照无 stale 语义：仅无快照时提前置 changes-loading（防 loadBatch 进行中
+          // 触发重复加载）；已有快照保留旧数据静默刷新，不点亮 loading；树 loading
+          // 见下，不再提前置位。
           {
             const loadingBatch: Partial<StoreState> = {};
             for (const w of items) {
-              accumulateBatch(loadingBatch, get, 'workspaceChangesTreeLoading', w.id, true);
+              // 已有快照的工作区保留旧数据静默刷新，不点亮 loading（避免变更/图表等
+              // 面板在添加工作区或重新 bootstrap 时闪出加载态）；仅无缓存时占位。
+              if (get().gitSnapshots[w.id] === undefined) {
+                accumulateBatch(loadingBatch, get, 'workspaceChangesTreeLoading', w.id, true);
+              }
             }
-            set(loadingBatch);
+            if (Object.keys(loadingBatch).length > 0) {
+              set(loadingBatch);
+            }
           }
           // 第一包：stale 先行 — 树请求带 allowStale 即到即渲染；
-          // fromCache:true 的行记入 staleCapturedAt，其 workspaceTreeLoading 永不置位
+          // 正常落库或保留原缓存的 fromCache:true 行记入 staleCapturedAt（在途被改写
+          // 而跳过的行不登记，见下）；其 workspaceTreeLoading 不置 true
           //（守卫靠已落库的 hasData 生效，无需 loading 占位）。
           const treeResults = await runWithConcurrency(tasks, concurrency, (task) =>
             task.treeLoader(),
@@ -444,23 +458,35 @@ export function createGeneralActions(set: StoreApi<StoreState>['setState'], get:
             if (r.value.fromCache) {
               // stale 先行 seq 守卫（F2）：首包落库前用户若已触发同 id 新鲜加载
               //（lazy/refresh 已写入 `workspaceTrees[id]`），stale 不得覆盖——用户点击的新鲜树必胜。
-              if (get().workspaceTrees[item.id] !== undefined) {
+              const treeAtStart = workspaceTreesAtStart.get(item.id);
+              const currentTree = get().workspaceTrees[item.id];
+              if (treeAtStart === undefined) {
+                if (currentTree !== undefined) {
+                  continue;
+                }
+                accumulateBatch(firstPacket, get, 'workspaceTrees', item.id, r.value.tree);
+              } else if (currentTree !== treeAtStart) {
+                // 开始时已有树但在途期间被改写：不覆盖当前树，也不把本次 stale 行计入校准。
                 continue;
               }
-              accumulateBatch(firstPacket, get, 'workspaceTrees', item.id, r.value.tree);
+              // 原有缓存保持不变时也登记 capturedAt，保证 TTL 过期后仍触发静默校准。
               staleCapturedAt.set(item.id, r.value.capturedAt);
             }
           }
           if (Object.keys(firstPacket).length > 0) {
             set(firstPacket);
           }
-          // 第二包：miss 回退阻塞加载 — 非 stale 行置 loading（与现状一致的置位），
+          // 第二包：miss 回退阻塞加载 — 非 stale 行中从未加载过树的工作区置 loading，
           // 快照全量并发，结算后统一清零。
           const nonStaleItems = items.filter((w) => !staleCapturedAt.has(w.id));
           {
             const blockingBatch: Partial<StoreState> = {};
             for (const w of nonStaleItems) {
-              accumulateBatch(blockingBatch, get, 'workspaceTreeLoading', w.id, true);
+              // 已有树数据时保持可见与空目录稳定（空数组也按已加载态渲染），
+              // 仅从未加载过的工作区显示阻塞 loading 占位。
+              if (get().workspaceTrees[w.id] === undefined) {
+                accumulateBatch(blockingBatch, get, 'workspaceTreeLoading', w.id, true);
+              }
             }
             if (Object.keys(blockingBatch).length > 0) {
               set(blockingBatch);
@@ -594,9 +620,12 @@ export function createGeneralActions(set: StoreApi<StoreState>['setState'], get:
       };
 
       if (appInfoResult.data.currentWorkspace) {
+        // 保留已加载的 workspaceTrees：添加/创建工作区走 openWorkspace → bootstrap，
+        // 清空会让文件面板已展开的目录树短暂消失再重新加载（用户实测闪烁）。
+        // 已移除工作区的树缓存由 cleanupRemovedWorkspaceTree 清理；其余可见工作区由
+        // 后续 loadBatch 原地刷新数据（不可用工作区的保留缓存待恢复可见后刷新）。
         set({
           ...nextState,
-          workspaceTrees: {},
           dirtyEditorPaths: [],
         });
 

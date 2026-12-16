@@ -23,7 +23,7 @@ import {
 } from './terminalTiming';
 
 export interface TerminalResizeTarget {
-  /** 当前是否允许测量/提交（窗口聚焦、文档可见、容器与宿主非零且已挂载）。 */
+  /** 当前是否允许测量/提交（文档可见、视口未坍缩、容器与宿主非零且已挂载）。 */
   canFit: () => boolean;
   /** 当前是否 TUI（xterm 备用屏幕缓冲区）。 */
   isTui: () => boolean;
@@ -153,7 +153,7 @@ export class TerminalResizeController {
       if (this.disposed || this.deferred === null) {
         return;
       }
-      // 提交时机不可用（失焦 / 面板隐藏 / 容器零尺寸）：保留目标尺寸，
+      // 提交时机不可用（文档隐藏 / 视口坍缩 / 容器零尺寸）：保留目标尺寸，
       // 恢复可见后的 requestFit 会重新进入 settle，最终尺寸不会被丢弃。
       if (!this.target.canFit()) {
         this.pending = true;

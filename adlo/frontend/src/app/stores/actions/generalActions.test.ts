@@ -924,9 +924,94 @@ describe('loadBatch stale-first + silent calibration (T7)', () => {
     expect(useAppStore.getState().workspaceTreeLoading['ws-1']).toBe(false);
   });
 
+  it('重新 bootstrap 时不清空已加载的 workspaceTrees（避免添加/创建工作区时树短暂消失）', async () => {
+    setupStaleBootstrap(['ws-1'], async () => ({
+      ok: true,
+      data: { tree: FRESH_TREE, fromCache: false, capturedAt: Date.now() },
+    }));
+    useAppStore.setState({
+      appReady: false,
+      workspaceTrees: { 'ws-1': STALE_TREE },
+      workspaceTreeLoading: {},
+      workspaceTreeErrors: {},
+      workspaceChangesTreeLoading: {},
+    });
+    const seenWs1Trees: (WorkspaceTreeNode[] | undefined)[] = [];
+    const unsub = useAppStore.subscribe((s) => {
+      seenWs1Trees.push(s.workspaceTrees['ws-1']);
+    });
+    try {
+      await useAppStore.getState().bootstrap();
+      await vi.waitFor(() => {
+        expect(mockListTree).toHaveBeenCalledWith('/fake/ws-1', { allowStale: true });
+      });
+    } finally {
+      unsub();
+    }
+
+    expect(seenWs1Trees).not.toContain(undefined);
+    expect(seenWs1Trees).toContainEqual(STALE_TREE);
+  });
+
+  it('已有树/变更快照时 bootstrap 不点亮 workspaceTreeLoading 与 workspaceChangesTreeLoading', async () => {
+    setupStaleBootstrap(['ws-1'], async () => ({
+      ok: true,
+      data: { tree: FRESH_TREE, fromCache: false, capturedAt: Date.now() },
+    }));
+    useAppStore.setState({
+      appReady: false,
+      workspaceTrees: { 'ws-1': STALE_TREE },
+      gitSnapshots: { 'ws-1': { id: 'ws-1' } as never },
+      workspaceTreeLoading: {},
+      workspaceTreeErrors: {},
+      workspaceChangesTreeLoading: {},
+    });
+    const seenTreeLoading: (boolean | undefined)[] = [];
+    const seenChangesLoading: (boolean | undefined)[] = [];
+    const unsub = useAppStore.subscribe((s) => {
+      seenTreeLoading.push(s.workspaceTreeLoading['ws-1']);
+      seenChangesLoading.push(s.workspaceChangesTreeLoading['ws-1']);
+    });
+    try {
+      await useAppStore.getState().bootstrap();
+      await vi.waitFor(() => {
+        expect(mockListTree).toHaveBeenCalledWith('/fake/ws-1', { allowStale: true });
+      });
+    } finally {
+      unsub();
+    }
+
+    expect(seenTreeLoading).not.toContain(true);
+    expect(seenChangesLoading).not.toContain(true);
+    expect(useAppStore.getState().workspaceTreeLoading['ws-1']).toBe(false);
+    expect(useAppStore.getState().workspaceChangesTreeLoading['ws-1']).toBe(false);
+  });
+
+  it('已有缓存树时重复 bootstrap 的 stale 首包仍触发过期 TTL 静默校准', async () => {
+    setupStaleBootstrap(['ws-1'], async () => ({
+      ok: true,
+      data: { tree: STALE_TREE, fromCache: true, capturedAt: Date.now() - TTL_MS - 60_000 },
+    }));
+    useAppStore.setState({
+      appReady: false,
+      workspaceTrees: { 'ws-1': STALE_TREE },
+      workspaceTreeLoading: {},
+      workspaceTreeErrors: {},
+      workspaceChangesTreeLoading: {},
+    });
+
+    await useAppStore.getState().bootstrap();
+    await vi.waitFor(() => {
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    expect(mockRefresh).toHaveBeenCalledWith('ws-1', '/fake/ws-1', { silent: true });
+    expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(FRESH_TREE);
+  });
+
   it('skips the stale write when a fresh tree lands first (F2 seq guard)', async () => {
     // 真实竞态：stale 首包在途时用户触发新鲜加载并先落库 → stale 不得覆盖。
-    // 注：不能在 bootstrap 前预置（bootstrap 会重置 `workspaceTrees:{}`），须在请求在途时 seeded。
+    // 注：在 stale 请求在途时预置新鲜树（模拟用户触发的同工作区加载先落库）。
     let releaseStale!: () => void;
     const staleGate = new Promise<void>((resolve) => {
       releaseStale = resolve;

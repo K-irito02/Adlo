@@ -86,7 +86,7 @@ describe('openLocalFileInBrowser', () => {
   });
 
   it('opens a center browser tab', () => {
-    const browserOpenTab = vi.fn();
+    const browserOpenTab = vi.fn(() => 'tab-new');
     const centerShowBrowserTab = vi.fn();
     const navigateRightTool = vi.fn();
     useAppStore.setState({
@@ -98,13 +98,19 @@ describe('openLocalFileInBrowser', () => {
 
     openLocalFileInBrowser('file:///C:/ws/a.mp4', 'center');
 
-    expect(browserOpenTab).toHaveBeenCalledWith('file:///C:/ws/a.mp4');
-    expect(centerShowBrowserTab).toHaveBeenCalledWith('tab-1');
+    expect(browserOpenTab).toHaveBeenCalledWith(
+      'file:///C:/ws/a.mp4',
+      undefined,
+      undefined,
+      undefined,
+      'center',
+    );
+    expect(centerShowBrowserTab).toHaveBeenCalledWith('tab-new');
     expect(navigateRightTool).not.toHaveBeenCalled();
   });
 
   it('opens the right browser panel', () => {
-    const browserOpenTab = vi.fn();
+    const browserOpenTab = vi.fn(() => 'tab-new');
     const centerShowBrowserTab = vi.fn();
     const navigateRightTool = vi.fn();
     useAppStore.setState({

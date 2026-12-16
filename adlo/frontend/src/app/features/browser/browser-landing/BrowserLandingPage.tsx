@@ -22,8 +22,10 @@ import './BrowserLandingPage.css';
 interface BrowserLandingPageProps {
   t: CopyDict;
   /**
-   * 覆盖默认的「打开为新标签」回调：中心浏览器宿主用它把新标签移入中心
-   * （`browserOpenTab` 后 `centerShowBrowserTab`）。缺省保持面板行为不变。
+   * 覆盖默认的「打开为新标签」回调：
+   * - 中心宿主传就地导航实现（只更新当前中心浏览器标签 URL）；
+   * - 面板宿主传遵循「在当前标签页打开」开关的处理器（就地导航或新建面板标签）；
+   * 缺省回退到 `browserOpenTab`（新建面板标签）。
    */
   onOpenUrl?: (url: string) => void;
   /**
@@ -108,7 +110,8 @@ export function BrowserLandingPage({ t, onOpenUrl, active = true }: BrowserLandi
     (url: string) => {
       // 需认证本地端口分流（事项 2，见 dshAuthUrl.ts）：
       // 取后端返回的真实入口 URL（含 `?token=`，首次访问种 cookie，后续靠 cookie）
-      // 再走调用方的归属落点（中心就地导航当前标签 / 面板新建面板标签），
+      // 再走调用方的归属落点（中心就地导航当前标签 / 面板遵循「在当前标签页打开」
+      // 开关就地或新建面板标签），
       // 而非直接打开裸地址，避免 "authentication required" 401。
       // 取真实地址失败时回退裸开（用户仍可看到服务本身或 dsh 的 401 指引页）。
       // 注意：此处刻意不用 openDsh——它会把标签劫持到中心并聚焦，

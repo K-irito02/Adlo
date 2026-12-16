@@ -43,6 +43,8 @@ export interface BrowserPanelActions {
   onRemoveBookmarkTab?: (tabId: string, url: string) => void;
   setBrowserMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
   handleOpenTabFromTree: (url: string, tabId?: string) => void;
+  /** 面板着陆页（新建标签页）快捷站点 / 本地端口点击：遵循「在当前标签页打开」开关。 */
+  handleLandingOpenUrl: (url: string) => void;
   handleIframeLoad: () => void;
   handleIframeError: () => void;
   handleGoBack: () => void;

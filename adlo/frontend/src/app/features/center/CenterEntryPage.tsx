@@ -15,7 +15,8 @@ interface CenterEntryPageProps {
  * - 打开 deepseek harness：新建承载标签时把当前入口页**就地**转为普通浏览器标签
  *   （不新增中心标签，避免打开瞬间重排闪烁）；复用已在中心的 dsh 标签时只聚焦它，
  *   入口页保持 launcher 并在打开后移除。
- * - 打开浏览器：新建空 URL 浏览器标签 → 移到中心 → 就地转为 browser。
+ * - 打开浏览器：以 center 归属直接新建浏览器标签并登记到当前中心入口页（就地把入口页
+ *   转为 browser，面板活动标签保持原值）。
  * - 打开终端：就地转为 `kind='terminal', refId=null`（渲染终端选择器）。
  *
  * dsh 版本管理已移入右侧设置面板「DSH」设置组，此处只保留三入口。
@@ -24,7 +25,6 @@ export function CenterEntryPage({ centerTabId }: CenterEntryPageProps) {
   const { t } = useTCopy();
   const openDsh = useAppStore((s) => s.openDsh);
   const browserOpenTab = useAppStore((s) => s.browserOpenTab);
-  const browserSetLocation = useAppStore((s) => s.browserSetLocation);
   const centerUpdateTab = useAppStore((s) => s.centerUpdateTab);
   const centerRemoveTab = useAppStore((s) => s.centerRemoveTab);
   const showToast = useAppStore((s) => s.showToast);
@@ -78,18 +78,14 @@ export function CenterEntryPage({ centerTabId }: CenterEntryPageProps) {
   }, [openDsh, openingDsh, showToast, centerRemoveTab, centerTabId, t]);
 
   const handleOpenBrowser = useCallback(() => {
-    browserOpenTab();
-    const newId = useAppStore.getState().browserActiveTabId;
+    // 直接以 center 归属创建：不触碰面板活动标签（旧路径先手动新建面板标签再 clamp，
+    // 多标签时会回退到最后一个面板标签，导致右侧面板跳到后台标签）。
+    const newId = browserOpenTab(undefined, undefined, undefined, undefined, 'center');
     if (!newId) {
       return;
     }
-    browserSetLocation(newId, 'center');
     centerUpdateTab(centerTabId, { kind: 'browser', refId: newId });
-    // 位置排他：新标签曾被设为面板活动标签；面板按 id 挂载（无 location 过滤），
-    // 必须重夹，否则同一 session 双挂载
-    // （与 tabHosting.clampPanelActiveTab 的规范路径一致）。
-    useAppStore.getState().clampPanelActiveTab();
-  }, [browserOpenTab, browserSetLocation, centerUpdateTab, centerTabId]);
+  }, [browserOpenTab, centerUpdateTab, centerTabId]);
 
   const handleOpenTerminal = useCallback(() => {
     centerUpdateTab(centerTabId, { kind: 'terminal', refId: null });

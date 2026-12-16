@@ -48,15 +48,19 @@ interface DshTestStore {
   browserActiveTabId: string;
   centerTabs: { id: string; kind: string; refId: string | null }[];
   centerActiveTabId: string;
-  browserOpenTab: (url?: string, title?: string) => void;
+  browserOpenTab: (
+    url?: string,
+    title?: string,
+    workspaceId?: string,
+    folderId?: string,
+    location?: 'panel' | 'center',
+  ) => string;
   browserUpdateTab: (tabId: string, patch: { url?: string }) => void;
   browserCloseTab: (tabId: string) => void;
   centerShowBrowserTab: (browserTabId: string) => void;
   centerBindTabToLauncher: (centerTabId: string, browserTabId: string) => boolean;
   centerSelectTab: (centerTabId: string) => void;
   centerUpdateTab: (centerTabId: string, patch: { kind?: string; refId?: string | null }) => void;
-  browserSetLocation: (tabId: string, location: 'panel' | 'center') => void;
-  clampPanelActiveTab: () => void;
   sourceStatus: { config: { version_source: string }; running?: unknown } | null;
   setDshSourceStatus: (status: unknown) => void;
   dshLastUrl: string | null;
@@ -115,14 +119,22 @@ function makeStore() {
       browserActiveTabId: '',
       centerTabs: [],
       centerActiveTabId: '',
-      browserOpenTab: (url, title) =>
-        set((s) => {
-          const id = `bt${s.browserTabs.length + 1}`;
-          return {
-            browserTabs: [...s.browserTabs, { id, url: url ?? '', title: title ?? '' }],
-            browserActiveTabId: id,
-          };
-        }),
+      browserOpenTab: (url, title, _workspaceId, _folderId, location) => {
+        const id = `bt${get().browserTabs.length + 1}`;
+        set((s) => ({
+          browserTabs: [
+            ...s.browserTabs,
+            {
+              id,
+              url: url ?? '',
+              title: title ?? '',
+              ...(location === 'center' ? { location: 'center' as const } : {}),
+            },
+          ],
+          browserActiveTabId: location === 'center' ? s.browserActiveTabId : id,
+        }));
+        return id;
+      },
       browserCloseTab: (tabId) =>
         set((s) => ({
           browserTabs: s.browserTabs.filter((t) => t.id !== tabId),
@@ -148,11 +160,6 @@ function makeStore() {
         set((s) => ({
           centerTabs: s.centerTabs.map((c) => (c.id === tabId ? { ...c, ...patch } : c)),
         })),
-      browserSetLocation: (tabId: string, location: 'panel' | 'center') =>
-        set((s) => ({
-          browserTabs: s.browserTabs.map((t) => (t.id === tabId ? { ...t, location } : t)),
-        })),
-      clampPanelActiveTab: () => {},
       centerBindTabToLauncher: (centerTabId: string, browserTabId: string) => {
         const target = get().centerTabs.find((tab) => tab.id === centerTabId);
         if (!target || target.kind !== 'launcher') {
@@ -492,15 +499,16 @@ describe('dshActions.openDsh', () => {
     });
     const store = makeStore();
     // 已打开同 host、不同端口的本地标签（如开发服务器 5173）。
-    store.getState().browserOpenTab('http://127.0.0.1:5173/', 'dev');
+    const panelId = store.getState().browserOpenTab('http://127.0.0.1:5173/', 'dev');
 
     const result = await store.getState().openDsh();
 
     expect(result).toEqual({ status: 'opened', url: 'http://127.0.0.1:3080' });
-    // 原 5173 标签不被改动；新建了 dsh 标签。
+    // 原 5173 标签不被改动；新建了 dsh 标签，且面板活动标签保持不变。
     expect(store.getState().browserTabs).toHaveLength(2);
     expect(store.getState().browserTabs.some((t) => t.url === 'http://127.0.0.1:5173/')).toBe(true);
     expect(store.getState().browserTabs.some((t) => t.url === 'http://127.0.0.1:3080')).toBe(true);
+    expect(store.getState().browserActiveTabId).toBe(panelId);
   });
 
   it('面板内的同服务标签被复用并移入中心（不新建）', async () => {
@@ -745,6 +753,26 @@ describe('dshActions.restartDsh', () => {
     expect(store.getState().centerTabs).toHaveLength(1);
     expect(store.getState().centerTabs[0].kind).toBe('browser');
     expect(store.getState().centerTabs[0].refId).toBe(tabs[0].id);
+  });
+
+  it('重建中心 dsh 标签时不改变已有面板活动标签', async () => {
+    const store = makeStore();
+    store.getState().browserOpenTab('http://127.0.0.1:3080/?token=old', 'dsh');
+    const oldId = store.getState().browserActiveTabId;
+    store.getState().centerShowBrowserTab(oldId);
+    const panelId = store.getState().browserOpenTab('https://panel.example/', 'panel');
+    expect(store.getState().browserActiveTabId).toBe(panelId);
+    vi.mocked(window.digitalLife.dsh.restart).mockResolvedValue({
+      ok: true,
+      data: { restarted: true, url: 'http://127.0.0.1:3080/?token=new' },
+    });
+
+    await store.getState().restartDsh();
+
+    const state = store.getState();
+    expect(state.browserActiveTabId).toBe(panelId);
+    const rebuilt = state.browserTabs.find((tab) => tab.url === 'http://127.0.0.1:3080/?token=new');
+    expect(rebuilt?.location).toBe('center');
   });
 
   it('重启失败标记 failed 且不动标签', async () => {

@@ -8,14 +8,18 @@ const ctx = vi.hoisted(() => ({
   actions: {} as Record<string, unknown>,
 }));
 
-const landingProbe = vi.hoisted(() => ({ active: null as boolean | null }));
+const landingProbe = vi.hoisted(() => ({
+  active: null as boolean | null,
+  onOpenUrl: null as ((url: string) => void) | null,
+}));
 
 vi.mock('./BrowserPanelStateContext', () => ({ useBrowserPanelState: () => ctx.state }));
 vi.mock('./BrowserPanelActionsContext', () => ({ useBrowserPanelActions: () => ctx.actions }));
 vi.mock('./SafeIframe', () => ({ SafeIframe: () => <iframe title="test-iframe" /> }));
 vi.mock('./browser-landing', () => ({
-  BrowserLandingPage: (props: { active?: boolean }) => {
+  BrowserLandingPage: (props: { active?: boolean; onOpenUrl?: (url: string) => void }) => {
     landingProbe.active = props.active ?? null;
+    landingProbe.onOpenUrl = props.onOpenUrl ?? null;
     return <div data-testid="landing" />;
   },
 }));
@@ -60,7 +64,11 @@ function setState(overrides: Record<string, unknown> = {}, validated = false) {
 describe('BrowserIframeStack embed fallback', () => {
   beforeEach(() => {
     useAppStore.setState({ isTauri: false });
-    ctx.actions = { handleIframeLoad: vi.fn(), handleIframeError: vi.fn() };
+    ctx.actions = {
+      handleIframeLoad: vi.fn(),
+      handleIframeError: vi.fn(),
+      handleLandingOpenUrl: vi.fn(),
+    };
   });
 
   afterEach(cleanup);
@@ -96,5 +104,18 @@ describe('BrowserIframeStack embed fallback', () => {
 
     expect(screen.getByTestId('landing')).toBeTruthy();
     expect(landingProbe.active).toBe(false);
+  });
+
+  it('把面板归属的着陆页打开入口传给着陆页', () => {
+    const emptyTab = { ...tab(), url: '' };
+    setState({
+      activeTab: emptyTab,
+      browserTabs: [emptyTab],
+      hasActiveTab: true,
+    });
+
+    render(<BrowserIframeStack />);
+
+    expect(landingProbe.onOpenUrl).toBe(ctx.actions.handleLandingOpenUrl as (url: string) => void);
   });
 });

@@ -118,12 +118,18 @@ function syncDshTab(get: () => StoreState, url: string): void {
   // 开辟失败（browserOpenTab 未返回新 id，理论上不可达）则保留旧标签，
   // 宁可留一个待手动刷新的旧标签，也不静默丢标签。
   for (const tab of stale) {
-    get().browserOpenTab(url);
-    const newId = get().browserActiveTabId;
+    const isPanel = isPanelTab(tab);
+    const newId = get().browserOpenTab(
+      url,
+      undefined,
+      undefined,
+      undefined,
+      isPanel ? 'panel' : 'center',
+    );
     if (!newId) {
       continue;
     }
-    if (!isPanelTab(tab)) {
+    if (!isPanel) {
       get().centerShowBrowserTab(newId);
     }
     get().browserCloseTab(tab.id);
@@ -333,8 +339,7 @@ export function createDshActions(set: StoreApi<StoreState>['setState'], get: () 
               return data;
             }
           }
-          get().browserOpenTab(url);
-          const tabId = get().browserActiveTabId;
+          const tabId = get().browserOpenTab(url, undefined, undefined, undefined, 'center');
           if (tabId && !bindToEntryTab(tabId)) {
             get().centerShowBrowserTab(tabId);
           }

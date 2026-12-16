@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act } from '@testing-library/react';
 import { XtermTerminal } from '../XtermTerminal';
 import { terminalXtermPool } from '@features/terminal/terminalXtermPool';
-import { setWindowFocused } from '@features/terminal/terminalFitGuard';
 import { TERMINAL_RESIZE_SETTLE_MS } from '@features/terminal/terminalResizeController';
 import { getTerminalHostVisibility } from '@features/terminal/terminalHostVisibility';
 
@@ -112,8 +111,9 @@ describe('XtermTerminal resize guard', () => {
     vi.spyOn(terminalXtermPool, 'acquire').mockReturnValue(entry as never);
     proposeDimensions.mockClear();
     proposeDimensions.mockReturnValue({ cols: 23, rows: 6 });
-    setWindowFocused(true);
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 768 });
     document.body.innerHTML = '';
     hostEl.remove();
   });
@@ -126,7 +126,6 @@ describe('XtermTerminal resize guard', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
-    setWindowFocused(true);
     document.body.innerHTML = '';
   });
 
@@ -221,16 +220,35 @@ describe('XtermTerminal resize guard', () => {
     expect(onResize).not.toHaveBeenCalled();
   });
 
-  it('skips measurement while the window is blurred, then re-measures and reports on focus', () => {
-    // 只伪造定时器，保留自建的 rAF 队列（flushFrame 需要）。
+  it('does not skip measurement when DOM blur fires without a paired focus (titlebar drag/maximize)', () => {
+    // 本用例模拟 DOM blur 无成对 focus；fit 门控不包含 focus，尺寸变化照常提交。
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-    // 真实故障形态：最小化时 document.hidden 仍为 false，只有窗口失焦。
     const onResize = vi.fn();
     renderTerminal(onResize);
     const observer = CapturingResizeObserver.instances.at(-1);
 
     act(() => {
       window.dispatchEvent(new Event('blur'));
+      proposeDimensions.mockReturnValue({ cols: 100, rows: 30 });
+      observer?.trigger();
+      flushFrame();
+      vi.advanceTimersByTime(TERMINAL_RESIZE_SETTLE_MS);
+    });
+    expect(onResize).toHaveBeenCalledTimes(1);
+    expect(onResize).toHaveBeenCalledWith(100, 30);
+  });
+
+  it('skips measurement while viewport is collapsed (minimized), then re-measures after restore', () => {
+    // 真实最小化形态：WebView2 document.hidden 仍为 false，但视口坍缩到 144×19
+    // （CSS 最小尺寸把容器托到 200×120，直接 fit 会得到 23×6 的极小网格）。
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 144 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 19 });
+    const onResize = vi.fn();
+    renderTerminal(onResize);
+    const observer = CapturingResizeObserver.instances.at(-1);
+
+    act(() => {
       observer?.trigger();
       flushFrame();
       vi.advanceTimersByTime(200);
@@ -239,13 +257,15 @@ describe('XtermTerminal resize guard', () => {
     expect(onResize).not.toHaveBeenCalled();
 
     act(() => {
-      window.dispatchEvent(new Event('focus'));
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+      proposeDimensions.mockReturnValue({ cols: 80, rows: 30 });
+      window.dispatchEvent(new Event('resize'));
       flushFrame();
-      // 冻结 120ms 后提交网格；网格生效后立即上报 PTY。
       vi.advanceTimersByTime(TERMINAL_RESIZE_SETTLE_MS);
     });
     expect(onResize).toHaveBeenCalledTimes(1);
-    expect(onResize).toHaveBeenCalledWith(23, 6);
+    expect(onResize).toHaveBeenCalledWith(80, 30);
   });
 
   it('skips measurement when the container has zero size (panel hidden / not laid out)', () => {
@@ -269,17 +289,28 @@ describe('XtermTerminal resize guard', () => {
   it('measures and reports once visible again', () => {
     // 只伪造定时器，保留自建的 rAF 队列（flushFrame 需要）。
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     const onResize = vi.fn();
     renderTerminal(onResize);
     const observer = CapturingResizeObserver.instances.at(-1);
     act(() => {
       observer?.trigger();
       flushFrame();
+      vi.advanceTimersByTime(200);
+    });
+    expect(proposeDimensions).not.toHaveBeenCalled();
+    expect(onResize).not.toHaveBeenCalled();
+
+    act(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      proposeDimensions.mockReturnValue({ cols: 80, rows: 30 });
+      document.dispatchEvent(new Event('visibilitychange'));
+      flushFrame();
       // 冻结 120ms 后提交网格；网格生效后立即上报 PTY。
       vi.advanceTimersByTime(TERMINAL_RESIZE_SETTLE_MS);
     });
     expect(onResize).toHaveBeenCalledTimes(1);
-    expect(onResize).toHaveBeenCalledWith(23, 6);
+    expect(onResize).toHaveBeenCalledWith(80, 30);
   });
 
   it('coalesces shell commits to the settle interval and reports the trailing size', () => {

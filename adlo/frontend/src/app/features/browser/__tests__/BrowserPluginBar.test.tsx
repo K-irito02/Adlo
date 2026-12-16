@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import { useAppStore } from '@stores/slicedStore';
@@ -101,6 +101,40 @@ describe('BrowserPluginBar', () => {
       'aria-pressed',
       'true',
     );
+  });
+
+  it('labels the button and tooltip with only the plugin name (no active state hint)', async () => {
+    vi.useFakeTimers();
+    try {
+      useAppStore.setState({
+        plugins: [plugin({ id: 'p.a', name: '翻译' })],
+        pluginToolbarVisible: { 'p.a': { center: true, panel: true } },
+        pluginTabActivation: { 'tab-1': ['p.a'] },
+      });
+
+      const { rerender } = renderBar('center');
+      let button = screen.getByRole('button', { name: '翻译' });
+      expect(button).toHaveAttribute('aria-label', '翻译');
+      fireEvent.mouseEnter(button);
+      for (const ms of [300, 16, 16, 16]) {
+        await act(async () => {
+          vi.advanceTimersByTime(ms);
+        });
+      }
+      expect(screen.getByRole('tooltip')).toHaveTextContent(/^翻译$/);
+
+      rerender(
+        <TCopyProvider t={zhCN} locale="zh-CN">
+          <BrowserPluginBar surface="panel" activeTabId="tab-other" />
+        </TCopyProvider>,
+      );
+      button = screen.getByRole('button', { name: '翻译' });
+      expect(button).toHaveAttribute('aria-label', '翻译');
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.queryByText(/已激活|未激活/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is not pressed when only another tab is activated', () => {

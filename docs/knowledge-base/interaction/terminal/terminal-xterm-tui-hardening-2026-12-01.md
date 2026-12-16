@@ -51,7 +51,7 @@ resize 问题的根因已定位并修复（不再是「候选加固」）：原�
 
 - 渲染器按 `terminal.buffer.onBufferChange` 切换：进入备用屏幕加载 WebglAddon，回到 shell dispose；`XtermTerminal` 挂载时也按当前缓冲区同步一次（池条目在标签切换期间存活）。两种渲染器字符宽度不同，切换后补一次 fit。
 - TUI 提交前临时 `visibility: hidden`、下一帧恢复，消除 WebGL 画布 resize 的「瞬间假变大」。
-- 最小化/失焦/面板隐藏时不测量；恢复可见由 ResizeObserver / `visibilitychange` / `focus` 重新收敛。
+- 最小化/视口坍缩/面板隐藏时不测量；恢复可见由 ResizeObserver / `visibilitychange` / 窗口 `resize` 重新收敛（2026-12-16 更新：移除窗口焦点门控，见文末）。
 
 `[adl-terminal]` 日志键（尺寸相关）：`resize.measure`、`renderer.webgl-enabled` / `renderer.webgl-disabled` / `renderer.webgl-fallback` / `renderer.webgl-context-lost`。
 
@@ -87,3 +87,9 @@ resize 问题的根因已定位并修复（不再是「候选加固」）：原�
 修法：网格变更收敛到唯一入口 `terminalXtermPool.applyGrid(sessionId, cols, rows)`——先 flush 待写输出，再用一次空写入把「提交网格」排到解析队列末尾；解析排空后 `resize` + `refresh`，最后 `onGridApplied` 通知挂载侧上报 PTY（先上报会让应用在旧网格上重绘）。同会话中间尺寸合并，只提交最后一帧；`setFontSize` / 重新挂载 / 首次 fit 走 `requestFit`；`activatePane` 不再「先 fit 后上报」。
 
 同一轮还确认了**另一类残影**（无 resize 也出现、Windows Terminal 干净）来自 in-box conhost 对 VT 输出的重绘，与 resize 竞态相互独立，见 [conpty-openconsole-passthrough-2026-12-11.md](./conpty-openconsole-passthrough-2026-12-11.md)。
+
+## 修订（2026-12-16）：fit 门控不依赖窗口焦点
+
+在 Tauri/WebView2 中，顶层窗口焦点与 WebView2 子窗口焦点并不一致：实测原生 `window.isFocused()` 在 WebView 持有焦点时返回 `false`；拖拽标题栏或系统最大化时，WebView DOM 的 `focus` / `blur` 也可能抖动或缺失成对事件。把窗口焦点作为终端 fit 门控，会让 ResizeObserver 触发的尺寸收敛被永久跳过（尤其右侧面板展开 → 运行 OpenCode TUI → 收起面板，或小窗打开 TUI → 最大化，画布停在旧宽度）。
+
+现行 `terminalFitGuard.shouldFitTerminal` 只检查：`!document.hidden`、视口未坍缩（宽/高均大于 320×240；正常应用最小窗口 640×480；实测 WebView2 最小化视口为 144×19，而 CSS 最小尺寸把终端容器托到约 200×120，直接 fit 会得到 23×6 极小网格）、容器宽高均大于 0。恢复路径由 ResizeObserver、`visibilitychange` 与窗口 `resize` 触发，不再监听 `focus` / `blur`。

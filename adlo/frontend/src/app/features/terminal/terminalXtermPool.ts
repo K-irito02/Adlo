@@ -556,7 +556,7 @@ export class TerminalXtermPool {
   /**
    * 全量套用新字号（菜单增大/减小字号）：逐实例设值；可见且已布局时按新字/渲染器
    * 度量重新收敛网格并上报 PTY（字号改了但不上报会让 PTY 与网格长期差若干列），
-   * 否则交由挂载侧 ResizeObserver / 回焦补 fit 收敛。
+   * 否则交由挂载侧 ResizeObserver / 窗口 resize 补 fit 收敛。
    * 入口即钳制取整，与读侧 `readTerminalFontSize` 同口径（非法回退默认）。
    */
   setFontSize(size: number): void {
