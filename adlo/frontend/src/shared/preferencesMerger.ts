@@ -90,9 +90,6 @@ export function applyPreferencePatch(
   if (patch.linkOpenMethod !== undefined) {
     nextConfig.linkOpenMethod = patch.linkOpenMethod;
   }
-  if (patch.fileOpenMethod !== undefined) {
-    nextConfig.fileOpenMethod = patch.fileOpenMethod;
-  }
   if (patch.agentLinkIntercept !== undefined) {
     nextConfig.agentLinkIntercept = patch.agentLinkIntercept;
   }

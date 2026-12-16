@@ -1,4 +1,6 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Windows 非测试构建使用 GUI 子系统：默认浏览器接管后 Explorer 启动的 adlo.exe（含
+// 单实例转发的第二次启动）走 GUI 子系统，测试构建保留控制台子系统以便输出测试结果。
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 // The MSVC linker prints an informational "creating library .lib/.exp" message
 // for the Tauri import library. Harmless output, not an actual error, so allow
 // the linker_messages lint to avoid a spurious warning on every build.
@@ -13,10 +15,12 @@ use tracing::info;
 mod adl_server;
 mod app_identity;
 mod commands;
+mod default_browser;
 mod drop_target;
 mod error;
 mod file_drop;
 mod setup;
+mod single_instance;
 mod state;
 mod tauri_webview_handle;
 mod webview_event_bridge;
@@ -54,8 +58,9 @@ fn main() {
     // 它派生的 adl-server 子进程共同读取（子进程继承环境变量）。
     // 支持 --log-level / --terminal-log-mode / --debug-log-mode 与兼容简写 --log-mode。
     // 跳过 argv[0]（exe 路径）：与 server 入口同口径（Closing L11；虽无害但统一）。
-    adl_logging::LogOverrides::from_cli_args(&std::env::args().skip(1).collect::<Vec<String>>())
-        .export_to_env();
+    let cli_args: Vec<String> = std::env::args().skip(1).collect();
+    adl_logging::LogOverrides::from_cli_args(&cli_args).export_to_env();
+    single_instance::boot(&cli_args);
 
     // 移除了 --disable-gpu-compositing 以启用 GPU 合成加速，
     // 解决软件渲染导致的启动绘制缓慢和主线程阻塞问题。
@@ -129,6 +134,7 @@ fn main() {
             // Managed 剪贴板/系统监控 state，也不启动重复监听。
             setup::start_background_tasks(&app.handle().clone(), &app_state);
             app.manage(app_state);
+            single_instance::attach_app_handle(app.handle().clone());
             app.manage(commands::update::UpdateState::default());
             Ok(())
         })
@@ -239,6 +245,10 @@ fn main() {
             commands::plugin_content::plugin_active_for_tab,
             commands::plugin_docs::plugin_local_spec_doc,
             commands::media_session::media_session_clear,
+            commands::default_browser::default_browser_get_status,
+            commands::default_browser::default_browser_open_settings,
+            commands::default_browser::external_open_take_pending,
+            commands::default_browser::window_open_external_url,
             commands::browser::browser_create_for_tab,
             commands::browser::browser_activate_tab,
             commands::browser::browser_destroy_tab,

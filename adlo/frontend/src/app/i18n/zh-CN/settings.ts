@@ -296,16 +296,11 @@ export const settingsZh = {
 
   // 打开方式
   settingsOpenMethod: '打开方式',
-  settingsLinkOpenMethod: '网址链接',
+  settingsLinkOpenMethod: '内部网址链接打开位置',
   settingsLinkOpenMethodDesc:
-    '点击网址链接时的打开位置（Markdown 预览与智能体站点拦截链接统一生效）',
+    '在 Adlo 内部点击网址链接（如 Markdown 预览与智能体站点拦截链接）时的打开位置；不影响由系统、外部交给 Adlo 打开的链接',
   settingsLinkOpenMiddle: '中心',
   settingsLinkOpenPanel: '右侧浏览器面板',
-  settingsLinkOpenExternal: '外部浏览器',
-  settingsFileOpenMethod: '文件',
-  settingsFileOpenMethodDesc: '点击文件链接（如 Markdown 预览中的文件索引）时的打开方式',
-  settingsFileOpenPanel: '右侧文件面板',
-  settingsFileOpenExternal: '系统默认应用',
   settingsAgentIntercept: '智能体站点链接拦截',
   settingsAgentInterceptDesc:
     '启用后，白名单内智能体网站正文中的网址链接、本地文件链接将按本项目设置打开；关闭则保持网站自身行为',
@@ -422,7 +417,7 @@ export const settingsZh = {
 ## 规则语义
 - pathPreset=fileLike：属性值必须是 file://、盘符路径（C:\\ 或 C:/）或 UNC（\\\\server\\share）；站点相对路径 /assets/x 不是本地文件。
 - pathPreset=regex：valueRegex 按 JS RegExp 语法匹配属性原值；regexFlags 例如 i。
-- action=file：按「文件打开方式」处理；action=url：按当前页面解析相对地址，仅接受 http(s)。
+- action=file：在右侧文件面板打开；action=url：按当前页面解析相对地址，仅接受 http(s)。
 - 站点规则优先于全局规则；同 id 时站点规则替换全局规则；disabledRuleIds 只禁用全局规则。
 - 规则按数组顺序匹配，同一元素命中第一条即停止；enabled=false 跳过。
 
@@ -459,7 +454,7 @@ export const settingsZh = {
 ## 规则语义
 - pathPreset=fileLike：属性值必须是 file://、盘符路径（C:\\ 或 C:/）或 UNC（\\\\server\\share）；站点相对路径 /assets/x 不是本地文件。
 - pathPreset=regex：valueRegex 按 JS RegExp 语法匹配属性原值；regexFlags 例如 i。
-- action=file：按「文件打开方式」处理；action=url：按当前页面解析相对地址，仅接受 http(s)。
+- action=file：在右侧文件面板打开；action=url：按当前页面解析相对地址，仅接受 http(s)。
 - 站点规则优先于全局规则；同 id 时站点规则替换全局规则；disabledRuleIds 只禁用全局规则。
 - 规则按数组顺序匹配，同一元素命中第一条即停止；enabled=false 跳过。
 

@@ -2,10 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const browserOpenTab = vi.fn(() => 't1');
 const centerShowBrowserTab = vi.fn();
-const openExternal = vi.fn();
 const openFile = vi.fn();
 const openFileForWorkspace = vi.fn();
-let config: { linkOpenMethod: string; fileOpenMethod: string };
+let config: { linkOpenMethod: string };
 let recentWorkspaces: { id: string; path: string; rootPath: string }[] = [];
 let trees: Record<string, { name: string; path: string; kind: string; children: unknown[] }[]> = {};
 const expandFileTreePathChain = vi.fn();
@@ -40,9 +39,6 @@ vi.mock('@stores/slicedStore', () => ({
   },
 }));
 
-vi.mock('@shared/env', () => ({ isTauriShell: () => true }));
-vi.stubGlobal('window', { digitalLife: { window: { openExternal } } });
-
 import {
   openFileByMethod,
   openMarkdownFileLink,
@@ -64,7 +60,7 @@ beforeEach(() => {
 
 describe('openUrlByMethod', () => {
   it('opens in center', () => {
-    config = { linkOpenMethod: 'middle', fileOpenMethod: 'panel' };
+    config = { linkOpenMethod: 'middle' };
     openUrlByMethod('https://a.com');
     expect(browserOpenTab).toHaveBeenCalledWith(
       'https://a.com',
@@ -77,40 +73,24 @@ describe('openUrlByMethod', () => {
     expect(navigateRightTool).not.toHaveBeenCalled();
   });
   it('opens in the right panel as a new tab and switches to it', () => {
-    config = { linkOpenMethod: 'panel', fileOpenMethod: 'panel' };
+    config = { linkOpenMethod: 'panel' };
     openUrlByMethod('https://a.com');
     expect(browserOpenTab).toHaveBeenCalledWith('https://a.com');
     expect(centerShowBrowserTab).not.toHaveBeenCalled();
     expect(navigateRightTool).toHaveBeenCalledWith('browser');
   });
-  it('opens externally', () => {
-    config = { linkOpenMethod: 'external', fileOpenMethod: 'panel' };
-    openUrlByMethod('https://a.com');
-    expect(openExternal).toHaveBeenCalledWith('https://a.com');
-    expect(navigateRightTool).not.toHaveBeenCalled();
-  });
 });
 
 describe('openFileByMethod', () => {
   it('opens in the visible file panel within the workspace', () => {
-    config = { linkOpenMethod: 'panel', fileOpenMethod: 'panel' };
+    config = { linkOpenMethod: 'panel' };
     openFileByMethod('C:/ws/src/a.md');
     expect(openFileForWorkspace).toHaveBeenCalledWith('ws1', 'C:/ws', 'src/a.md');
     expect(navigateRightTool).toHaveBeenCalledWith('files');
     expect(openFileOutsideWorkspaces).not.toHaveBeenCalled();
   });
-  it('opens externally as a file:// URL, not a raw Windows path', () => {
-    config = { linkOpenMethod: 'panel', fileOpenMethod: 'external' };
-    openFileByMethod('C:/ws/src/a.md');
-    expect(openExternal).toHaveBeenCalledWith('file:///C:/ws/src/a.md');
-  });
-  it('builds a well-formed file:// URL for UNC network paths', () => {
-    config = { linkOpenMethod: 'panel', fileOpenMethod: 'external' };
-    openFileByMethod('\\\\server\\share\\x.md');
-    expect(openExternal).toHaveBeenCalledWith('file://server/share/x.md');
-  });
   it('opens in the file-owning workspace instead of the current one', () => {
-    config = { linkOpenMethod: 'panel', fileOpenMethod: 'panel' };
+    config = { linkOpenMethod: 'panel' };
     recentWorkspaces = [{ id: 'ws2', path: 'C:/ws2', rootPath: 'C:/ws2' }];
     openFileByMethod('C:/ws2/src/a.md', 'ws2');
     expect(openFileForWorkspace).toHaveBeenCalledWith('ws2', 'C:/ws2', 'src/a.md');
@@ -119,7 +99,7 @@ describe('openFileByMethod', () => {
   });
 
   it('infers the owning recent workspace from an absolute agent-link path', () => {
-    config = { linkOpenMethod: 'panel', fileOpenMethod: 'panel' };
+    config = { linkOpenMethod: 'panel' };
     recentWorkspaces = [
       { id: 'ws2', path: 'E:/Test-Workspace-1', rootPath: 'E:/Test-Workspace-1' },
       { id: 'ws3', path: 'E:/Test-Workspace-1/nested', rootPath: 'E:/Test-Workspace-1/nested' },
@@ -134,7 +114,7 @@ describe('openFileByMethod', () => {
   });
 
   it('opens a file outside every workspace through the hidden workspace', async () => {
-    config = { linkOpenMethod: 'panel', fileOpenMethod: 'panel' };
+    config = { linkOpenMethod: 'panel' };
     openFileByMethod('E:\\Downloads\\photo.png');
     expect(openFileForWorkspace).not.toHaveBeenCalled();
     expect(openFileOutsideWorkspaces).toHaveBeenCalledWith('E:\\Downloads\\photo.png');
@@ -143,7 +123,7 @@ describe('openFileByMethod', () => {
 
   it('does not switch the panel and warns when the path cannot be parsed', async () => {
     openFileOutsideWorkspaces.mockResolvedValueOnce(false);
-    config = { linkOpenMethod: 'panel', fileOpenMethod: 'panel' };
+    config = { linkOpenMethod: 'panel' };
     openFileByMethod('docs\\relative.md');
     await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.any(String), 'warning'));
     expect(navigateRightTool).not.toHaveBeenCalled();
@@ -302,7 +282,7 @@ describe('revealWorkspaceDirectory', () => {
 
   it('expands and selects a known directory without opening a file', () => {
     trees = dirTree;
-    config = { linkOpenMethod: 'panel', fileOpenMethod: 'panel' };
+    config = { linkOpenMethod: 'panel' };
     expect(revealWorkspaceDirectory('ws1', 'docs/analysis/adlo')).toBe(true);
     expect(setFileTreePathExpanded).toHaveBeenCalledWith('ws1', 'docs', true);
     expect(setFileTreePathExpanded).toHaveBeenCalledWith('ws1', 'docs/analysis', true);
@@ -324,7 +304,7 @@ describe('revealWorkspaceDirectory', () => {
 
 describe('openMarkdownFileLink', () => {
   it('reveals a known directory link instead of reading it as a file', () => {
-    config = { linkOpenMethod: 'panel', fileOpenMethod: 'panel' };
+    config = { linkOpenMethod: 'panel' };
     trees = {
       ws1: [
         {
@@ -342,7 +322,7 @@ describe('openMarkdownFileLink', () => {
   });
 
   it('opens a file link through the owning workspace', () => {
-    config = { linkOpenMethod: 'panel', fileOpenMethod: 'panel' };
+    config = { linkOpenMethod: 'panel' };
     openMarkdownFileLink('ws1', 'docs/a.md', 'other.md');
     expect(openFileForWorkspace).toHaveBeenCalledWith('ws1', 'C:/ws', 'docs/other.md');
     expect(setFileTreeClickedNode).toHaveBeenCalledWith('ws1', 'docs/other.md', 'file');
@@ -350,7 +330,7 @@ describe('openMarkdownFileLink', () => {
   });
 
   it('reveals an unloaded directory-shaped link without reading it as a file', () => {
-    config = { linkOpenMethod: 'panel', fileOpenMethod: 'panel' };
+    config = { linkOpenMethod: 'panel' };
     trees = {};
     openMarkdownFileLink('ws1', 'a.md', 'newdir/');
     // 树未加载 → revealWorkspaceDirectory 为 false，但尾部分隔符表明是目录：
@@ -360,7 +340,7 @@ describe('openMarkdownFileLink', () => {
   });
 
   it('still reveals as directory when the link carries a query string', () => {
-    config = { linkOpenMethod: 'panel', fileOpenMethod: 'panel' };
+    config = { linkOpenMethod: 'panel' };
     trees = {};
     openMarkdownFileLink('ws1', 'a.md', 'newdir/?raw=true');
     expect(setFileTreeClickedNode).toHaveBeenCalledWith('ws1', 'newdir', 'directory');

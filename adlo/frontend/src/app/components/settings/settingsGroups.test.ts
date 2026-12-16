@@ -50,10 +50,9 @@ describe('isPatchSatisfied', () => {
 });
 
 describe('getGroupResetPatch(openMethod)', () => {
-  it('restores the four open-method defaults', () => {
+  it('restores linkOpenMethod default plus agent-link reset flags', () => {
     expect(getGroupResetPatch('openMethod')).toEqual({
-      linkOpenMethod: 'panel',
-      fileOpenMethod: 'panel',
+      linkOpenMethod: 'middle',
       agentLinkIntercept: false,
       agentSiteWhitelist: [],
       resetAgentSiteRules: true,

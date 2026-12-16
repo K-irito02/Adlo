@@ -332,16 +332,11 @@ export const settingsEn = {
 
   // Open method
   settingsOpenMethod: 'Open Method',
-  settingsLinkOpenMethod: 'URL link',
+  settingsLinkOpenMethod: 'Internal link opening',
   settingsLinkOpenMethodDesc:
-    'Where URL links open (applies to Markdown preview and intercepted agent-site links)',
+    'Where URL links clicked inside Adlo open (e.g. Markdown preview and intercepted agent-site links); does not affect links opened by Windows into Adlo',
   settingsLinkOpenMiddle: 'Center',
   settingsLinkOpenPanel: 'Right browser panel',
-  settingsLinkOpenExternal: 'External browser',
-  settingsFileOpenMethod: 'File',
-  settingsFileOpenMethodDesc: 'How file links open (e.g. file index links in Markdown preview)',
-  settingsFileOpenPanel: 'Right file panel',
-  settingsFileOpenExternal: 'System default app',
   settingsAgentIntercept: 'Intercept agent-site links',
   settingsAgentInterceptDesc:
     'When enabled, URL and local-file links in whitelisted agent sites open via this app\u2019s settings; when off, the site\u2019s own behavior is kept',
@@ -464,7 +459,7 @@ UI: Adlo -> Settings -> Open with -> Intercept agent-site links (master toggle) 
 ## Rule semantics
 - pathPreset=fileLike: the attribute value must be file://, a drive path (C:\\ or C:/), or a UNC path (\\\\server\\share). A site-relative /assets/x is not a local file.
 - pathPreset=regex: valueRegex is matched against the raw attribute value with JS RegExp; regexFlags such as i are supported.
-- action=file: follow the "File open method"; action=url: resolve relative values against the page and accept http(s) only.
+- action=file: open in the right file panel; action=url: resolve relative values against the page and accept http(s) only.
 - Site rules take precedence over global rules; a site rule with the same id replaces the global rule; disabledRuleIds only disables global rules.
 - Rules are evaluated in array order and the first match wins; enabled=false skips a rule.
 
@@ -501,7 +496,7 @@ Only handle the site override whose origin is {site} ({alias}); confirm it is li
 ## Rule semantics
 - pathPreset=fileLike: the attribute value must be file://, a drive path (C:\\ or C:/), or a UNC path (\\\\server\\share). A site-relative /assets/x is not a local file.
 - pathPreset=regex: valueRegex is matched against the raw attribute value with JS RegExp; regexFlags such as i are supported.
-- action=file: follow the "File open method"; action=url: resolve relative values against the page and accept http(s) only.
+- action=file: open in the right file panel; action=url: resolve relative values against the page and accept http(s) only.
 - Site rules take precedence over global rules; a site rule with the same id replaces the global rule; disabledRuleIds only disables global rules.
 - Rules are evaluated in array order and the first match wins; enabled=false skips a rule.
 

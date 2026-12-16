@@ -427,36 +427,38 @@ export function BrowserLandingPage({ t, onOpenUrl, active = true }: BrowserLandi
         active={active}
         muted={browserBgConfig.muted ?? true}
       />
-      <div className="adl-browser-landing__content">
-        <ShortcutGrid
-          t={t}
-          onOpenUrl={handleOpenUrl}
-          onAddClick={handleAddClick}
-          onContextMenu={handleShortcutContextMenu}
-        />
-        <LocalPortSection
-          t={t}
-          onOpenUrl={handleOpenUrl}
-          onAddManualPort={() => setManualPortOpen(true)}
-          onContextMenu={handlePortContextMenu}
-        />
-      </div>
-      <div className="adl-browser-landing__footer">
-        <button
-          type="button"
-          className="adl-browser-landing__footer-btn"
-          onClick={() => setPortConfigOpen(true)}
-        >
-          {t.browserPortSettings}
-        </button>
-        <span className="adl-browser-landing__footer-divider" />
-        <button
-          type="button"
-          className="adl-browser-landing__footer-btn"
-          onClick={() => setBgSettingsOpen(true)}
-        >
-          {t.browserCustomBg}
-        </button>
+      <div className="adl-browser-landing__container">
+        <div className="adl-browser-landing__content">
+          <ShortcutGrid
+            t={t}
+            onOpenUrl={handleOpenUrl}
+            onAddClick={handleAddClick}
+            onContextMenu={handleShortcutContextMenu}
+          />
+          <LocalPortSection
+            t={t}
+            onOpenUrl={handleOpenUrl}
+            onAddManualPort={() => setManualPortOpen(true)}
+            onContextMenu={handlePortContextMenu}
+          />
+        </div>
+        <div className="adl-browser-landing__footer">
+          <button
+            type="button"
+            className="adl-browser-landing__footer-btn"
+            onClick={() => setPortConfigOpen(true)}
+          >
+            {t.browserPortSettings}
+          </button>
+          <span className="adl-browser-landing__footer-divider" />
+          <button
+            type="button"
+            className="adl-browser-landing__footer-btn"
+            onClick={() => setBgSettingsOpen(true)}
+          >
+            {t.browserCustomBg}
+          </button>
+        </div>
       </div>
 
       {browserBgConfig.mode === 'video' && (

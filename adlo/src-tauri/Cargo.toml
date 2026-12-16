@@ -75,6 +75,11 @@ windows = { version = "0.61", features = [
   "Foundation_Collections",
   # 窗口圆角：DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE)
   "Win32_Graphics_Dwm",
+  # 默认浏览器单实例：命名 mutex + 命名管道（CreateMutexW / CreateNamedPipeW / ReadFile / WriteFile）
+  "Win32_System_Pipes",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Threading",
 ] }
 
 [features]

@@ -169,6 +169,21 @@ const GROUP_BLOCK_ENTRIES: BlockEntry[] = [
   },
   {
     group: 'browser',
+    anchorId: 'defaultBrowser',
+    labelKey: 'browserDefaultBrowserTitle',
+    rows: [
+      {
+        labelKey: 'browserDefaultBrowserToggle',
+        hintKeys: ['browserDefaultBrowserToggleDesc', 'browserDefaultBrowserWindowsOnly'],
+      },
+      {
+        labelKey: 'browserDefaultOpenTarget',
+        hintKeys: ['browserDefaultOpenTargetDesc'],
+      },
+    ],
+  },
+  {
+    group: 'browser',
     anchorId: 'profile',
     labelKey: 'browserShareProfileTitle',
     rows: [

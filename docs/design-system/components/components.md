@@ -474,6 +474,15 @@ Right-click menus (`.adl-sidebar-menu`, `.adl-multitree-entry__menu`) share four
 | Nested badge | Scope suffixes like `[嵌套]` must not be baked into i18n copy; render `.adl-menu-item__badge` capsule after the label (`t.nestedBadge`) |
 | Viewport clamp | Portal menus clamp to viewport with 8px margin (shared `useClampedMenuPosition`; `ContextMenu` has the same logic built in) — bottom rows flip upward instead of clipping |
 | Hint marker | `!` marker (`.adl-menu-item__hint`) opens a `HintCard` on hover; danger variant follows the hover-only rule |
+| Menu-card scrollbars | Every scrollable menu card hides the native scrollbar and uses the project's thin overlay scrollbars: vertical `RevealScrollbar` + horizontal `RevealScrollbar axis="horizontal"` (paired via `MenuScrollArea` for menu card roots). Both axes share the same 3px rest / 5px hover/active line (`--text-muted` 34% → 54%, `border-radius: 999px`) and never affect layout. Cards: `.adl-menu__dropdown`, `.adl-hamburger__dropdown` / `__submenu`, `.adl-sidebar-menu`, `.adl-multitree-entry__menu`, `.adl-download-menu__list`, `.adl-changes-branch-list`, `.adl-git-vis__preset-menu`, settings dropdown menus. Native bars stay suppressed with `scrollbar-width: none` + `::-webkit-scrollbar { display: none }`. Nested submenus must escape the first-level scroll area via `:has(submenu) { overflow: visible }` (terminal shell + hamburger). Source: `MenuScrollArea.tsx`, `RevealScrollbar.tsx`, `reveal-scrollbar.css`, `menu-scroll-area.css`. |
+
+### Browser toolbar narrow-state drawer
+
+Both the center browser toolbar and the right-panel browser toolbar wrap the zone between the two separators in `.adl-tool-context__browser-mid` > `.adl-tool-context__browser-mid-inner`. The mid host is an inline-size container (`adlo-browser-toolbar-mid`) and collapses drawer-style in stages: `≤190px` address search, `≤165px` nav-mode switch, `≤125px` refresh, `≤85px` forward, `≤48px` back. Fixed outer controls get `flex-shrink: 0`; hidden items transition `max-width` / `margin-right` / `flex-grow` / `opacity` and switch `visibility: hidden` after the 200ms delay so they leave the tab order. Source: `BrowserToolbar.tsx`, `CenterBrowserView.tsx`, `rightpanel/browser-toolbar.css`.
+
+### Browser landing narrow layout
+
+`.adl-browser-landing__container` is the `browser-landing / inline-size` container (kept off the root so fixed dialogs stay viewport-contained). `≤320px` reduces content padding and switches shortcuts/ports to responsive grids with a wrapping footer; `≤240px` tightens to 3-4 shortcut columns, single-column ports and stacked footer buttons without label wrapping. Source: `browser-landing/BrowserLandingPage.css`, `ShortcutGrid.css`, `LocalPortSection.css`, `BrowserLandingPage.tsx`.
 
 ## State coverage matrix
 

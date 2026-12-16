@@ -58,6 +58,7 @@
 - [0038 浏览器更多操作菜单按标签定位 DevTools、清理站点化、重载只影响当前标签](./0038-browser-menu-devtools-and-cleanup-scope.md) — DevTools 按 tab 定位；发布版逐 WebView 控制 inspector；清理带完成回执；清缓存后只重载该标签
 - [0039 下载卡片以记录为骨架，重下载复用记录，迁移只搬记录内文件](./0039-download-card-file-state-and-migration.md) — 瞬时文件状态 + 单列表；同文档下载避免新建标签；pending 复用原 id；tracked-only 迁移
 - [0040 Markdown 预览内嵌资源统一走工作区媒体端点](./0040-markdown-preview-embedded-media.md) — 复用 `/workspace/media`；远程 PDF 不内嵌
+- [0053 默认浏览器接管仅限 http/https/.html，必须经系统确认并保留外部打开兜底](./0053-default-browser-takeover.md) — HKCU 候选注册 + UserChoiceLatest 回显；中心/面板内部与外部打开分离；移除外部/文件打开设置
 
 ## 品牌、工具链与 Git 可视化
 

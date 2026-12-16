@@ -15,13 +15,14 @@ function deps(overrides: Partial<BrowserResetDeps> = {}): BrowserResetDeps {
       updateDownloadSettings: vi.fn(async () => ({ ok: true as const, data: undefined })),
     },
     resetShareProfile: vi.fn(),
+    resetDefaultOpenLocation: vi.fn(),
     migrateAtOpen: false,
     ...overrides,
   };
 }
 
 describe('executeBrowserResetPlan', () => {
-  it('按共享 profile → 挂起 → 下载模式 → 下载路径顺序执行', async () => {
+  it('按共享 profile → 默认浏览器打开位置 → 挂起 → 下载模式 → 下载路径顺序执行', async () => {
     const d = deps();
     expect((await executeBrowserResetPlan(d)).ok).toBe(true);
     expect(d.updatePreferences).toHaveBeenCalledWith({
@@ -32,6 +33,7 @@ describe('executeBrowserResetPlan', () => {
     expect(d.updateDownloadSettings).toHaveBeenCalledWith(DEFAULT_DOWNLOAD_MODE);
     expect(d.downloadPath.changeDownloadPath).toHaveBeenCalledWith('', false);
     expect(d.resetShareProfile).toHaveBeenCalled();
+    expect(d.resetDefaultOpenLocation).toHaveBeenCalled();
   });
 
   it('挂起失败时 failedStep=suspend，后续步不执行', async () => {

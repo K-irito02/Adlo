@@ -222,3 +222,150 @@
   height: 14px;
   object-fit: contain;
 }
+
+/* ─── Browser toolbar: narrow state collapses the whole middle zone ─── */
+.adl-tool-panel--browser .adl-tool-context__browser-mid {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  container: adlo-browser-toolbar-mid / inline-size;
+}
+
+.adl-tool-panel--browser .adl-tool-context__browser-mid-inner {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+}
+
+.adl-tool-panel--browser .adl-tool-context__browser-mid-inner > :not(.adl-tool-search--address) {
+  flex-shrink: 0;
+  max-width: 32px;
+  margin-right: var(--space-1-5);
+  overflow: hidden;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    max-width var(--duration-200) var(--ease-default),
+    margin-right var(--duration-200) var(--ease-default),
+    opacity var(--duration-150) var(--ease-default),
+    visibility 0s linear 0s;
+}
+
+.adl-tool-panel--browser .adl-tool-context__browser-mid-inner > .adl-tool-search--address {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 100%;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    flex-grow var(--duration-200) var(--ease-default),
+    max-width var(--duration-200) var(--ease-default),
+    opacity var(--duration-150) var(--ease-default),
+    visibility 0s linear 0s;
+}
+
+.adl-tool-context__browser-mid-inner .adl-tool-search__icon,
+.adl-tool-context__browser-mid-inner .adl-tool-search--address > .adl-copy-btn,
+.adl-tool-context__browser-mid-inner .adl-tool-search--address > .tooltip-trigger {
+  flex-shrink: 0;
+}
+
+.adl-tool-context__browser-mid-inner .adl-tool-search--address > input,
+.adl-tool-context__browser-mid-inner .adl-tool-search--address > .adl-tool-search__preview {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.adl-tool-panel--browser .adl-tool-context .tooltip-trigger,
+.adl-tool-panel--browser .adl-tool-context__group--files-actions,
+.adl-tool-panel--browser .adl-tool-context__iconbtn,
+.adl-tool-panel--browser .adl-tool-context__separator {
+  flex-shrink: 0;
+}
+
+@container adlo-browser-toolbar-mid (max-width: 190px) {
+  .adl-tool-panel--browser .adl-tool-context__browser-mid-inner > .adl-tool-search--address {
+    flex-grow: 0;
+    max-width: 0;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      flex-grow var(--duration-200) var(--ease-default),
+      max-width var(--duration-200) var(--ease-default),
+      opacity var(--duration-150) var(--ease-default),
+      visibility 0s linear var(--duration-200);
+  }
+}
+
+@container adlo-browser-toolbar-mid (max-width: 165px) {
+  .adl-tool-panel--browser
+    .adl-tool-context__browser-mid-inner
+    > .tooltip-trigger:has(.adl-browser-nav-mode-switch) {
+    max-width: 0;
+    margin-right: 0;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      max-width var(--duration-200) var(--ease-default),
+      margin-right var(--duration-200) var(--ease-default),
+      opacity var(--duration-150) var(--ease-default),
+      visibility 0s linear var(--duration-200);
+  }
+}
+
+@container adlo-browser-toolbar-mid (max-width: 125px) {
+  .adl-tool-panel--browser
+    .adl-tool-context__browser-mid-inner
+    > .tooltip-trigger:has(.adl-tool-context__browser-mid-btn--refresh) {
+    max-width: 0;
+    margin-right: 0;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      max-width var(--duration-200) var(--ease-default),
+      margin-right var(--duration-200) var(--ease-default),
+      opacity var(--duration-150) var(--ease-default),
+      visibility 0s linear var(--duration-200);
+  }
+}
+
+@container adlo-browser-toolbar-mid (max-width: 85px) {
+  .adl-tool-panel--browser
+    .adl-tool-context__browser-mid-inner
+    > .tooltip-trigger:has(.adl-tool-context__browser-mid-btn--forward) {
+    max-width: 0;
+    margin-right: 0;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      max-width var(--duration-200) var(--ease-default),
+      margin-right var(--duration-200) var(--ease-default),
+      opacity var(--duration-150) var(--ease-default),
+      visibility 0s linear var(--duration-200);
+  }
+}
+
+@container adlo-browser-toolbar-mid (max-width: 48px) {
+  .adl-tool-panel--browser
+    .adl-tool-context__browser-mid-inner
+    > .tooltip-trigger:has(.adl-tool-context__browser-mid-btn--back) {
+    max-width: 0;
+    margin-right: 0;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      max-width var(--duration-200) var(--ease-default),
+      margin-right var(--duration-200) var(--ease-default),
+      opacity var(--duration-150) var(--ease-default),
+      visibility 0s linear var(--duration-200);
+  }
+}

@@ -1,0 +1,29 @@
+/* 菜单卡片滚动容器：隐藏原生滚动条，叠加项目细线垂直 + 水平 overlay 滚动条。 */
+.adl-menu-scroll-host {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.adl-menu-scroll-area {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.adl-menu-scroll-area::-webkit-scrollbar {
+  display: none;
+}
+
+/* 设置名单类菜单卡片内层 ul 不自滚动，由 MenuScrollArea 承接滚动条。 */
+.adl-menu-scroll-area > .adl-settings-dropdown__list {
+  max-height: none;
+  overflow: visible;
+}

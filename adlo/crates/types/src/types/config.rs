@@ -61,20 +61,19 @@ pub enum Theme {
     Dark,
 }
 
-/// 网址链接的默认打开落点：`middle` = 中心新标签，`panel` = 右侧浏览器面板新标签，
-/// `external` = 系统默认浏览器（外部打开）。
+/// 内部网址链接的默认打开落点：`middle` = 中心新标签，`panel` = 右侧浏览器面板新标签。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, Default)]
 // 注：`rename_all` 现仅约束序列化（反序列化走下方手写 `Deserialize`，与 LogLevel 同口径）。
 #[serde(rename_all = "lowercase")]
 pub enum LinkOpenMethod {
-    Middle,
     #[default]
+    Middle,
     Panel,
-    External,
 }
 
-// 手写反序列化（复用大小写不敏感的 `FromStr`）：手写/历史 `config.json` 中的
-// `"Panel"` / `"EXTERNAL"` 不应导致整份配置加载失败。序列化仍为全小写。
+// 手写反序列化（复用大小写不敏感的 `FromStr`）：手写 config.json 中的 `"Panel"` /
+// `"middle"` 等大小写变体不应导致整份配置加载失败；仅接受当前有效值 middle|panel，
+// 序列化仍为全小写。
 impl<'de> serde::Deserialize<'de> for LinkOpenMethod {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let s = String::deserialize(d)?;
@@ -88,39 +87,7 @@ impl std::str::FromStr for LinkOpenMethod {
         match s.trim().to_ascii_lowercase().as_str() {
             "middle" => Ok(Self::Middle),
             "panel" => Ok(Self::Panel),
-            "external" => Ok(Self::External),
-            other => {
-                Err(format!("Invalid LinkOpenMethod: {other}. Expected middle|panel|external"))
-            },
-        }
-    }
-}
-
-/// 本地文件的默认打开方式：`panel` = 右侧文件面板，`external` = 系统默认应用。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, Default)]
-// 注：`rename_all` 现仅约束序列化（反序列化走下方手写 `Deserialize`，与 LogLevel 同口径）。
-#[serde(rename_all = "lowercase")]
-pub enum FileOpenMethod {
-    #[default]
-    Panel,
-    External,
-}
-
-// 手写反序列化（大小写不敏感，理由同 LinkOpenMethod）。
-impl<'de> serde::Deserialize<'de> for FileOpenMethod {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(d)?;
-        s.parse().map_err(serde::de::Error::custom)
-    }
-}
-
-impl std::str::FromStr for FileOpenMethod {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "panel" => Ok(Self::Panel),
-            "external" => Ok(Self::External),
-            other => Err(format!("Invalid FileOpenMethod: {other}. Expected panel|external")),
+            other => Err(format!("Invalid LinkOpenMethod: {other}. Expected middle|panel")),
         }
     }
 }
@@ -232,8 +199,6 @@ pub struct AppPreferencePatch {
     #[ts(optional)]
     pub link_open_method: Option<LinkOpenMethod>,
     #[ts(optional)]
-    pub file_open_method: Option<FileOpenMethod>,
-    #[ts(optional)]
     pub agent_link_intercept: Option<bool>,
     #[ts(optional)]
     pub agent_site_whitelist: Option<Vec<AgentSiteAllowEntry>>,
@@ -269,7 +234,7 @@ pub enum AgentSiteRulePathPreset {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum AgentSiteInterceptAction {
-    /// Open the matched value in the right-side file panel, based on FileOpenMethod.
+    /// Open the matched value in the right-side file panel.
     #[default]
     File,
     /// Open the matched value as a normal URL in the built-in browser.
@@ -370,8 +335,6 @@ pub struct ConfigSnapshot {
     pub browser_inactive_tab_suspend_ms: u64,
     #[serde(default)]
     pub link_open_method: LinkOpenMethod,
-    #[serde(default)]
-    pub file_open_method: FileOpenMethod,
     #[serde(default)]
     pub agent_link_intercept: bool,
     #[serde(default)]
@@ -519,20 +482,14 @@ mod tests {
         // 与 LogLevel/LogMode 同口径：手写 config.json 的大小写不应导致
         // 整份配置加载失败（事项 5 审查 R-F2）。
         assert_eq!("Panel".parse::<LinkOpenMethod>().unwrap(), LinkOpenMethod::Panel);
-        assert_eq!("EXTERNAL".parse::<LinkOpenMethod>().unwrap(), LinkOpenMethod::External);
         assert_eq!(" Middle ".parse::<LinkOpenMethod>().unwrap(), LinkOpenMethod::Middle);
+        assert_eq!(LinkOpenMethod::default(), LinkOpenMethod::Middle);
         assert_eq!(
             serde_json::from_str::<LinkOpenMethod>("\"Panel\"").unwrap(),
             LinkOpenMethod::Panel
         );
         assert_eq!(serde_json::to_string(&LinkOpenMethod::Panel).unwrap(), "\"panel\"");
         assert!("center".parse::<LinkOpenMethod>().is_err());
-        assert_eq!("EXTERNAL".parse::<FileOpenMethod>().unwrap(), FileOpenMethod::External);
-        assert_eq!(
-            serde_json::from_str::<FileOpenMethod>("\"Panel\"").unwrap(),
-            FileOpenMethod::Panel
-        );
-        assert_eq!(serde_json::to_string(&FileOpenMethod::Panel).unwrap(), "\"panel\"");
-        assert!("middle".parse::<FileOpenMethod>().is_err());
+        assert!("external".parse::<LinkOpenMethod>().is_err());
     }
 }

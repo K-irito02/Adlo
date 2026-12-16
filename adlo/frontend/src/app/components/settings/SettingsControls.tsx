@@ -283,7 +283,7 @@ export function SettingsControls({ items, onChange }: SettingsControlsProps) {
                       item={item}
                       onChange={(v) => onChange(item.id, v)}
                       className={
-                        item.id === 'linkOpenMethod' || item.id === 'fileOpenMethod'
+                        item.id === 'linkOpenMethod'
                           ? 'adl-settings-dropdown--open-method'
                           : undefined
                       }

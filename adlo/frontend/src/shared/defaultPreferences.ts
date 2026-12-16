@@ -36,8 +36,8 @@ export const DEFAULT_WORKSPACE_NATURAL_ORDER: string[] = [];
 // 跨语言漂移由 Rust 字面量断言 + 本文件钉值测试捕获。
 export const DEFAULT_BROWSER_SUSPEND_MS = 900_000;
 
-export const DEFAULT_LINK_OPEN_METHOD = 'panel' as const;
-export const DEFAULT_FILE_OPEN_METHOD = 'panel' as const;
+export const DEFAULT_LINK_OPEN_METHOD = 'middle' as const;
+export const DEFAULT_BROWSER_DEFAULT_OPEN_LOCATION = 'center' as const;
 export const DEFAULT_AGENT_LINK_INTERCEPT = false;
 export const DEFAULT_AGENT_SITE_WHITELIST: AgentSiteAllowEntry[] = [];
 export const DEFAULT_BROWSER_SUSPEND_WHITELIST_ENABLED = false;
@@ -64,7 +64,6 @@ export function getDefaultPreferences(): AppPreferencePatch {
     workspaceNaturalOrder: [...DEFAULT_WORKSPACE_NATURAL_ORDER],
     browserInactiveTabSuspendMs: DEFAULT_BROWSER_SUSPEND_MS,
     linkOpenMethod: DEFAULT_LINK_OPEN_METHOD,
-    fileOpenMethod: DEFAULT_FILE_OPEN_METHOD,
     agentLinkIntercept: DEFAULT_AGENT_LINK_INTERCEPT,
     agentSiteWhitelist: [...DEFAULT_AGENT_SITE_WHITELIST],
     resetAgentSiteRules: true,
@@ -102,8 +101,6 @@ export function getDefaultForSetting(
       return DEFAULT_BROWSER_SUSPEND_MS;
     case 'linkOpenMethod':
       return DEFAULT_LINK_OPEN_METHOD;
-    case 'fileOpenMethod':
-      return DEFAULT_FILE_OPEN_METHOD;
     case 'agentLinkIntercept':
       return DEFAULT_AGENT_LINK_INTERCEPT;
     case 'openMethod:agentSiteWhitelist':

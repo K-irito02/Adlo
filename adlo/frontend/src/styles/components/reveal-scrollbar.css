@@ -73,6 +73,35 @@
   background: color-mix(in srgb, var(--text-muted) 54%, transparent);
 }
 
+/* 横向细线 overlay 滚动条：与竖轴共用同一视觉语言（3→5px 细线、同色系、拖拽层）。 */
+.adl-reveal-scrollbar--horizontal {
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: auto;
+  height: 8px;
+}
+
+.adl-reveal-scrollbar--horizontal .adl-reveal-scrollbar__thumb {
+  top: 2px;
+  bottom: auto;
+  left: 0;
+  width: auto;
+  height: 3px;
+}
+
+.adl-reveal-scrollbar--horizontal:hover .adl-reveal-scrollbar__thumb,
+.adl-reveal-scrollbar--horizontal:active .adl-reveal-scrollbar__thumb,
+.adl-reveal-scrollbar--horizontal .adl-reveal-scrollbar__thumb:hover,
+.adl-reveal-scrollbar--horizontal .adl-reveal-scrollbar__thumb:active {
+  top: 1px;
+  left: 0;
+  width: auto;
+  height: 5px;
+  background: color-mix(in srgb, var(--text-muted) 54%, transparent);
+}
+
 /* ---- 常驻水平滚动条（点态指示器，HScrollbar）----
    设计完整提取自文件面板/变更面板的编辑器横条 `.adl-cm-hscroll`
    （cm-overrides.css，含 CodeMirror 定位差异处除外）：

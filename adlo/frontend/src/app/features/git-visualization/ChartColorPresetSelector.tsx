@@ -4,6 +4,7 @@ import { useAppStore } from '@stores/slicedStore';
 import { useTCopy } from '@i18n/useTCopy';
 import { useResolvedTheme } from '@hooks/useResolvedTheme';
 import { IconCheck } from '@app/icons';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import type { ChartColorPreset } from '@stores/slices/uiSliceTypes';
 
 const PRESET_COLORS: Record<
@@ -170,7 +171,12 @@ export const ChartColorPresetSelector = React.memo(function ChartColorPresetSele
         <PresetColorIcon presetId={chartColorPreset} theme={resolvedTheme} />
       </button>
       {open && (
-        <div className="adl-git-vis__preset-menu" role="menu" onMouseLeave={handleMenuLeave}>
+        <MenuScrollArea
+          className="adl-git-vis__preset-menu"
+          role="menu"
+          onMouseLeave={handleMenuLeave}
+          measureDeps={[open, chartColorPreset]}
+        >
           {[
             {
               id: 'bklit-default' as ChartColorPreset,
@@ -196,7 +202,7 @@ export const ChartColorPresetSelector = React.memo(function ChartColorPresetSele
               {confirmedPreset === preset.id && <IconCheck size={16} decorative />}
             </button>
           ))}
-        </div>
+        </MenuScrollArea>
       )}
     </div>
   );

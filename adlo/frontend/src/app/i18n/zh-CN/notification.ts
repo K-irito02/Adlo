@@ -24,7 +24,6 @@ export const notificationZh = {
   updateNotesOpened: '已在{target}打开更新说明',
   updateNotesOpenedPanel: '右侧浏览器面板',
   updateNotesOpenedMiddle: '中心',
-  updateNotesOpenedExternal: '外部浏览器',
   updateUnsupported: '浏览器模式随宿主构建更新，无内置更新',
   aboutUpdateCheck: '检查更新',
   aboutUpdateUpToDate: '已是最新',

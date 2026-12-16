@@ -271,6 +271,23 @@ export const browserEn = {
   browserShareProfileDesc:
     'When on, the right panel browser tabs and the center browser tabs share one browsing profile. This applies to new tabs only. When off, the right panel browser tabs and the center browser tabs use separate profiles.',
   browserShareProfileDesktopOnly: 'Desktop mode only.',
+  browserDefaultBrowserTitle: 'Default browser',
+  browserDefaultBrowserToggle: 'Set as default browser',
+  browserDefaultBrowserToggleDesc:
+    'Takes over http, https and .html only. Click the button to open Windows Default apps settings and confirm there; this app cannot bypass the system prompt.',
+  browserDefaultBrowserOpenSettings: 'Open system settings',
+  browserDefaultBrowserWindowsOnly: 'Available in Windows desktop mode only.',
+  browserDefaultBrowserStatusDefault: 'Current default for http, https and .html: Adlo',
+  browserDefaultBrowserStatusPartial: 'Some types point to Adlo; others still point to another app',
+  browserDefaultBrowserStatusNone: 'Not set as the default browser',
+  browserDefaultBrowserSettingsOpened:
+    'Windows Default apps settings opened; confirm the default apps there',
+  browserDefaultOpenTarget: 'Open external links in',
+  browserDefaultOpenTargetDesc:
+    'Where links opened by the Windows default browser and local .html files appear: center or right browser panel.',
+  browserDefaultOpenCenter: 'Center',
+  browserDefaultOpenPanel: 'Right browser panel',
+
   browserSuspendWhitelist: 'Suspend whitelist',
   browserSuspendWhitelistDesc: 'Tabs of listed sites are never suspended, matched by site origin',
   browserSuspendWhitelistEmpty: 'No exempt sites yet, click Add to add',

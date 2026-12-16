@@ -6,6 +6,15 @@
  */
 import type { IpcResult } from '@adlo/kernel';
 
+/** 镜像 Rust `default_browser::DefaultBrowserStatus` 的 serde camelCase 输出。 */
+export interface DefaultBrowserStatus {
+  supported: boolean;
+  isDefault: boolean;
+  httpDefault: boolean;
+  httpsDefault: boolean;
+  htmlDefault: boolean;
+}
+
 export interface WindowBridge {
   /**
    * 最小化窗口
@@ -69,7 +78,7 @@ export interface WindowBridge {
   /**
    * 在系统默认浏览器中打开外部 URL
    * @param url 要打开的 URL
-   * @command 无独立命令 (Tauri 模式通过 @tauri-apps/plugin-shell 的 open() 实现)
+   * @command window_open_external_url
    * @see tauri-bridge.ts → window.openExternal
    * @see mock-bridge.ts → window.openExternal
    * @see preview-bridge/index.ts → window.openExternal
@@ -84,4 +93,12 @@ export interface WindowBridge {
    * @see preview-bridge/index.ts → window.openPath
    */
   openPath: (path: string) => Promise<IpcResult<boolean>>;
+  /** 读取 Windows 默认浏览器接管状态（仅桌面 Windows；浏览器模式 supported=false）。 */
+  getDefaultBrowserStatus: () => Promise<DefaultBrowserStatus>;
+  /** 注册 Adlo 候选能力并打开系统默认应用设置，返回最新状态。 */
+  openDefaultBrowserSettings: () => Promise<DefaultBrowserStatus>;
+  /** 取出冷启动/单实例转发的待打开目标（http/https 或 file://...html）。 */
+  takePendingExternalOpen: () => Promise<string[]>;
+  /** 通知主实例收到新的外部打开目标（调用方随后 takePendingExternalOpen）。 */
+  onExternalOpenReady: (listener: () => void) => () => void;
 }

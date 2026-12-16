@@ -23,4 +23,20 @@ export const mockWindow: WindowBridge = {
     window.open(url, '_blank', 'noopener,noreferrer');
   },
   openPath: async () => ({ ok: true, data: true }),
+  getDefaultBrowserStatus: async () => ({
+    supported: false,
+    isDefault: false,
+    httpDefault: false,
+    httpsDefault: false,
+    htmlDefault: false,
+  }),
+  openDefaultBrowserSettings: async () => ({
+    supported: false,
+    isDefault: false,
+    httpDefault: false,
+    httpsDefault: false,
+    htmlDefault: false,
+  }),
+  takePendingExternalOpen: async () => [],
+  onExternalOpenReady: (_listener: () => void) => () => {},
 };

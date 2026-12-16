@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useHintCard, HintCard } from './HintCard';
+import { MenuScrollArea } from './MenuScrollArea';
 
 export interface ContextMenuItem {
   id: string;
@@ -96,11 +97,12 @@ export function ContextMenu({ items, position, onClose }: ContextMenuProps) {
 
   return createPortal(
     <>
-      <div
+      <MenuScrollArea
         ref={ref}
         className="adl-sidebar-menu"
         role="menu"
         style={{ left: adjustedPosition.x, top: adjustedPosition.y }}
+        measureDeps={[items.length]}
       >
         {items.map((item) => {
           if (item.separator) {
@@ -138,7 +140,7 @@ export function ContextMenu({ items, position, onClose }: ContextMenuProps) {
             </button>
           );
         })}
-      </div>
+      </MenuScrollArea>
       <HintCard {...hintCardProps} placement="right">
         {hintState?.content}
       </HintCard>

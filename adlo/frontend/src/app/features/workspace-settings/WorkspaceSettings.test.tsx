@@ -63,7 +63,6 @@ function setupStore(configOverrides: ConfigPatch = {}) {
         workspaceNaturalOrder: [],
         browserInactiveTabSuspendMs: 3_600_000,
         linkOpenMethod: 'panel',
-        fileOpenMethod: 'panel',
         agentLinkIntercept: false,
         agentSiteWhitelist: [],
         agentSiteRules: [],

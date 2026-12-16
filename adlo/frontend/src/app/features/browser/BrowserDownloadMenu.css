@@ -132,8 +132,11 @@
 }
 
 .adl-download-menu__list {
+  position: relative;
   flex: 1;
-  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   padding: var(--space-1);
 }
 

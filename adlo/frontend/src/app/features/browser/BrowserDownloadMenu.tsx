@@ -6,6 +6,7 @@ import { useAppStore } from '@stores/slicedStore';
 import { computePopoverPosition } from './searchEnginePopoverPosition';
 import { BrowserDownloadItem } from './BrowserDownloadItem';
 import { BrowserDownloadContextMenu } from './BrowserDownloadContextMenu';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { useDownloadItemActions } from './useDownloadItemActions';
 import type { DownloadRecord } from '@shared/ipc/download';
 import { DEFAULT_DOWNLOAD_MODE } from '@shared/defaultPreferences';
@@ -253,7 +254,10 @@ export const BrowserDownloadMenu = React.memo(function BrowserDownloadMenu({
           <span className="adl-download-menu__empty-text">{t.browserDownloadNoRecords}</span>
         </div>
       ) : (
-        <div className="adl-download-menu__list">
+        <MenuScrollArea
+          className="adl-download-menu__list"
+          measureDeps={[sortedDownloads.length, searchQuery]}
+        >
           {sortedDownloads.map((record) => (
             <BrowserDownloadItem
               key={record.id}
@@ -266,7 +270,7 @@ export const BrowserDownloadMenu = React.memo(function BrowserDownloadMenu({
           {sortedDownloads.length === 0 && searchQuery && (
             <div className="adl-download-menu__no-results">{t.browserNoSearchResults}</div>
           )}
-        </div>
+        </MenuScrollArea>
       )}
       <div className="adl-download-menu__footer">
         <button

@@ -85,6 +85,17 @@
 
 
 
+## 2026-12 增量（默认浏览器接管与工具栏/菜单规范）
+
+| 能力 | 契约 |
+|------|------|
+| 默认浏览器接管 | Windows 仅注册候选能力并接管 `http`/`https`/`.html`（HKCU，不能静默修改）；设置页只读回显（`UserChoiceLatest` 优先，旧 `UserChoice` 回退），经「打开系统设置」引导用户确认；`html_default` 同时作为 `.html` file URL 的外部打开兜底判定。 |
+| 外部打开兜底与单实例 | 默认关联指向 Adlo 时，应用内「在外部浏览器打开」开其它已安装浏览器；二次启动经命名 mutex + 命名管道转发目标到主实例并由 `external_open_take_pending` 消费；Windows 非测试构建使用 GUI 子系统避免控制台闪窗。 |
+| 打开方式收敛 | `LinkOpenMethod` 仅 `middle`（默认中心）/ `panel`；`FileOpenMethod` 与 `external` 移除，本地文件链接固定右侧文件面板；「外部链接打开位置」独立控制系统交给 Adlo 的链接（仅三项全部默认时显示）。 |
+| 菜单卡片滚动条规范 | 所有可滚动菜单卡片使用 `MenuScrollArea` / `RevealScrollbar` 细线 overlay 垂直+水平滚动条（静止 3px → 悬停/激活 5px，不占布局），隐藏系统原生条；嵌套子菜单展开时一级滚动区 `overflow: visible` 放行。 |
+| 浏览器工具栏窄态抽屉 | 中心与右侧面板工具栏共用 `.adl-tool-context__browser-mid` 容器查询，按 `190/165/125/85/48px` 逐档抽屉式收起搜索框/切换/刷新/前进/后退，隐藏态 `visibility: hidden` 离开 Tab 顺序。 |
+| 新建标签页窄态 | `browser-landing / inline-size` 容器移到内层 wrapper 以隔离 fixed 弹窗；`≤320px` 收紧内边距/响应式快捷与端口网格/footer 换行，`≤240px` 单列端口/纵向 footer/隐藏分隔线并禁用按钮换行。 |
+
 ## 已知限制
 
 | 限制 | 影响范围 |

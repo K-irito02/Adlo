@@ -118,6 +118,63 @@
   line-height: 1.3;
 }
 
+@container browser-landing (max-width: 320px) {
+  .adl-shortcut-grid {
+    margin-bottom: 16px;
+  }
+
+  .adl-shortcut-grid__header {
+    margin-bottom: 8px;
+  }
+
+  .adl-shortcut-grid__items {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+    gap: 10px 6px;
+  }
+
+  .adl-shortcut-card-wrap {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .adl-shortcut-card {
+    width: 44px;
+    height: 44px;
+    margin: 0 auto;
+  }
+
+  .adl-shortcut-card__icon {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+@container browser-landing (max-width: 240px) {
+  .adl-shortcut-grid {
+    margin-bottom: 12px;
+  }
+
+  .adl-shortcut-grid__title {
+    font-size: 13px;
+  }
+
+  .adl-shortcut-grid__items {
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+    gap: 8px 4px;
+  }
+
+  .adl-shortcut-card {
+    width: 40px;
+    height: 40px;
+  }
+
+  .adl-shortcut-card__icon {
+    width: 28px;
+    height: 28px;
+  }
+}
+
 .adl-shortcut-card__add-placeholder {
   width: 48px;
   height: 48px;

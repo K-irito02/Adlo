@@ -259,6 +259,21 @@ export const browserZh = {
   browserShareProfileDesc:
     '开启后，右侧浏览器面板标签与中心浏览器标签共用一个浏览配置文件，仅对新建标签生效。关闭后，右侧浏览器面板标签与中心浏览器标签分别使用独立配置。',
   browserShareProfileDesktopOnly: '仅桌面模式可用。',
+  browserDefaultBrowserTitle: '默认浏览器',
+  browserDefaultBrowserToggle: '设置为默认浏览器',
+  browserDefaultBrowserToggleDesc:
+    '仅接管 http、https、.html。点击右侧按钮打开 Windows 默认应用设置确认后生效；本应用不能绕过系统确认。',
+  browserDefaultBrowserOpenSettings: '打开系统设置',
+  browserDefaultBrowserWindowsOnly: '仅 Windows 桌面模式可用。',
+  browserDefaultBrowserStatusDefault: '当前已设为：http、https、.html 默认使用 Adlo',
+  browserDefaultBrowserStatusPartial: '部分类型已指向 Adlo，其余仍指向其他应用',
+  browserDefaultBrowserStatusNone: '尚未设为默认浏览器',
+  browserDefaultBrowserSettingsOpened: '已打开 Windows 默认应用设置，请在系统设置中确认默认应用',
+  browserDefaultOpenTarget: '外部链接打开位置',
+  browserDefaultOpenTargetDesc:
+    '当 Adlo 作为 Windows 默认浏览器接收网页链接或本地 .html 文件时，打开到中心或右侧浏览器面板。',
+  browserDefaultOpenCenter: '中心',
+  browserDefaultOpenPanel: '右侧浏览器面板',
   browserSuspendWhitelist: '挂起白名单',
   browserSuspendWhitelistDesc: '名单中的站点标签永不被挂起，按整站匹配（不含路径与参数）',
   browserSuspendWhitelistEmpty: '暂无豁免站点，点击“添加”新增',

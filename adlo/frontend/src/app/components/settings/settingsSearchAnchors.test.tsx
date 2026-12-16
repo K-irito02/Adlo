@@ -110,7 +110,6 @@ function seedStore() {
         workspaceNaturalOrder: [],
         browserInactiveTabSuspendMs: 3_600_000,
         linkOpenMethod: 'panel',
-        fileOpenMethod: 'panel',
         agentLinkIntercept: false,
         agentSiteWhitelist: [],
         agentSiteRules: [],
@@ -268,6 +267,8 @@ const CONDITIONAL_ROW_MARKERS: string[] = [
   'dshSettingsProxyHttp',
   'dshSettingsProxyHttps',
   'dshSettingsProxyNoProxy',
+  // 仅「已设为默认」（http/https/.html 三项全部指向 Adlo）时条件渲染。
+  'browserDefaultOpenTarget',
   // 环境组操作行：仅 EnvironmentSettings 渲染后出现。
   // 登记即约束——组件渲染行时须带同名 `data-settings-row` 标记，否则本守卫失败。
   // 卸载/重装仅在宿主来源且已安装的行渲染（本套件未写 envStatus，故列为条件行）。

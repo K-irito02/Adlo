@@ -454,93 +454,97 @@ export function CenterBrowserView({ browserTabId }: CenterBrowserViewProps) {
     <div className="adl-tool-panel adl-tool-panel--browser adl-center-browser">
       <div className="adl-tool-context adl-tool-context--files" aria-label={t.toolBrowser}>
         <div className="adl-tool-context__group adl-tool-context__group--grow adl-tool-context__group--files">
-          <TooltipSimple content={t.browserBack} placement="top">
-            <button
-              type="button"
-              className="adl-tool-context__iconbtn"
-              onClick={handleGoBack}
-              disabled={!canGoBack}
-              aria-label={t.browserBack}
-              aria-disabled={!canGoBack}
-            >
-              <IconArrowLeft size={14} decorative />
-            </button>
-          </TooltipSimple>
-          <TooltipSimple content={t.browserForward} placement="top">
-            <button
-              type="button"
-              className="adl-tool-context__iconbtn"
-              onClick={handleGoForward}
-              disabled={!canGoForward}
-              aria-label={t.browserForward}
-              aria-disabled={!canGoForward}
-            >
-              <IconArrowRight size={14} decorative />
-            </button>
-          </TooltipSimple>
-          <TooltipSimple content={t.browserRefresh} placement="top">
-            <button
-              type="button"
-              className="adl-tool-context__iconbtn"
-              onClick={handleReload}
-              aria-label={t.browserRefresh}
-            >
-              <IconRefreshCw size={14} decorative />
-            </button>
-          </TooltipSimple>
-          <label
-            ref={addressSearchRef}
-            className={`adl-tool-search adl-tool-search--address${addressExpanded ? ' is-expanded' : ''}`}
-            onClick={urlState.handleSearchClick}
-          >
-            <span className="adl-tool-search__icon adl-tool-search__icon--address">
-              {engineFavicon ? (
-                <img
-                  src={engineFavicon}
-                  className="adl-toolbar__search-engine-icon"
-                  alt=""
-                  onError={() => setFaviconError(true)}
-                />
-              ) : (
-                <IconGlobeSearch size={14} decorative />
-              )}
-            </span>
-            <span className="adl-tool-search__preview" aria-hidden={addressExpanded}>
-              {searchQueryDisplay || address.trim()}
-            </span>
-            <input
-              ref={addressInputRef}
-              type="text"
-              value={address}
-              onChange={urlState.handleAddressChange}
-              onKeyDown={urlState.handleAddressKeyDown}
-              onBlur={urlState.handleAddressBlur}
-              placeholder={t.browserAddress}
-              aria-label={t.browserAddress}
-            />
-            <CopyButton
-              text={activeTab?.url ?? address ?? ''}
-              tooltip={t.browserCopyLink as string}
-              tooltipCopied={t.copySuccessClipboard as string}
-            />
-            <TooltipSimple content={isBookmarked ? t.unbookmark : t.bookmark} placement="top">
-              <button
-                type="button"
-                className="adl-copy-btn"
-                aria-label={isBookmarked ? t.unbookmark : t.bookmark}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleBookmarkClick();
-                }}
+          <div className="adl-tool-context__browser-mid">
+            <div className="adl-tool-context__browser-mid-inner">
+              <TooltipSimple content={t.browserBack} placement="top">
+                <button
+                  type="button"
+                  className="adl-tool-context__iconbtn adl-tool-context__browser-mid-btn adl-tool-context__browser-mid-btn--back"
+                  onClick={handleGoBack}
+                  disabled={!canGoBack}
+                  aria-label={t.browserBack}
+                  aria-disabled={!canGoBack}
+                >
+                  <IconArrowLeft size={14} decorative />
+                </button>
+              </TooltipSimple>
+              <TooltipSimple content={t.browserForward} placement="top">
+                <button
+                  type="button"
+                  className="adl-tool-context__iconbtn adl-tool-context__browser-mid-btn adl-tool-context__browser-mid-btn--forward"
+                  onClick={handleGoForward}
+                  disabled={!canGoForward}
+                  aria-label={t.browserForward}
+                  aria-disabled={!canGoForward}
+                >
+                  <IconArrowRight size={14} decorative />
+                </button>
+              </TooltipSimple>
+              <TooltipSimple content={t.browserRefresh} placement="top">
+                <button
+                  type="button"
+                  className="adl-tool-context__iconbtn adl-tool-context__browser-mid-btn adl-tool-context__browser-mid-btn--refresh"
+                  onClick={handleReload}
+                  aria-label={t.browserRefresh}
+                >
+                  <IconRefreshCw size={14} decorative />
+                </button>
+              </TooltipSimple>
+              <label
+                ref={addressSearchRef}
+                className={`adl-tool-search adl-tool-search--address${addressExpanded ? ' is-expanded' : ''}`}
+                onClick={urlState.handleSearchClick}
               >
-                {isBookmarked ? (
-                  <IconBookmarkStarFilled size={14} decorative />
-                ) : (
-                  <IconBookmarkStar size={14} decorative />
-                )}
-              </button>
-            </TooltipSimple>
-          </label>
+                <span className="adl-tool-search__icon adl-tool-search__icon--address">
+                  {engineFavicon ? (
+                    <img
+                      src={engineFavicon}
+                      className="adl-toolbar__search-engine-icon"
+                      alt=""
+                      onError={() => setFaviconError(true)}
+                    />
+                  ) : (
+                    <IconGlobeSearch size={14} decorative />
+                  )}
+                </span>
+                <span className="adl-tool-search__preview" aria-hidden={addressExpanded}>
+                  {searchQueryDisplay || address.trim()}
+                </span>
+                <input
+                  ref={addressInputRef}
+                  type="text"
+                  value={address}
+                  onChange={urlState.handleAddressChange}
+                  onKeyDown={urlState.handleAddressKeyDown}
+                  onBlur={urlState.handleAddressBlur}
+                  placeholder={t.browserAddress}
+                  aria-label={t.browserAddress}
+                />
+                <CopyButton
+                  text={activeTab?.url ?? address ?? ''}
+                  tooltip={t.browserCopyLink as string}
+                  tooltipCopied={t.copySuccessClipboard as string}
+                />
+                <TooltipSimple content={isBookmarked ? t.unbookmark : t.bookmark} placement="top">
+                  <button
+                    type="button"
+                    className="adl-copy-btn"
+                    aria-label={isBookmarked ? t.unbookmark : t.bookmark}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleBookmarkClick();
+                    }}
+                  >
+                    {isBookmarked ? (
+                      <IconBookmarkStarFilled size={14} decorative />
+                    ) : (
+                      <IconBookmarkStar size={14} decorative />
+                    )}
+                  </button>
+                </TooltipSimple>
+              </label>
+            </div>
+          </div>
         </div>
         <BrowserPluginBar surface="center" activeTabId={activeTab?.id} />
         <div className="adl-tool-context__group adl-tool-context__group--files-actions">

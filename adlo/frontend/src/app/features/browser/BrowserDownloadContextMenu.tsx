@@ -9,6 +9,7 @@ import {
   IconRefreshCw,
 } from '@icons';
 import { useTCopy } from '@i18n/useTCopy';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import type { DownloadRecord, DownloadFileState } from '@shared/ipc/download';
 
 interface BrowserDownloadContextMenuProps {
@@ -114,7 +115,7 @@ export const BrowserDownloadContextMenu = React.memo(function BrowserDownloadCon
   const showDeleteFile = record.file_path && !isMissingCompleted;
 
   return createPortal(
-    <div
+    <MenuScrollArea
       ref={menuRef}
       className="adl-sidebar-menu"
       style={{
@@ -222,7 +223,7 @@ export const BrowserDownloadContextMenu = React.memo(function BrowserDownloadCon
           <span>{t.browserDownloadDeleteFile}</span>
         </button>
       )}
-    </div>,
+    </MenuScrollArea>,
     document.body,
   );
 });

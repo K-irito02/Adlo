@@ -14,6 +14,7 @@ import { useTCopy } from '@i18n/useTCopy';
 import { formatT } from '@i18n/formatT';
 import { useAppStore } from '@stores/slicedStore';
 import { SearchInput } from '@components/SearchInput';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { Spinner } from '@components/Spinner';
 import { CopyButton } from '@components/CopyButton';
 import { LoadingRow, EmptyRow } from '@components/LoadingRow';
@@ -360,7 +361,10 @@ export function BranchSubCard({
             </strong>
           </button>
         </div>
-        <div className="adl-changes-branch-list">
+        <MenuScrollArea
+          className="adl-changes-branch-list"
+          measureDeps={[branchSearch, isLoadingBranches, filteredBranches.length]}
+        >
           {isLoadingBranches ? (
             <LoadingRow variant="center" />
           ) : !isRepo ? (
@@ -460,7 +464,7 @@ export function BranchSubCard({
               </button>
             ))
           )}
-        </div>
+        </MenuScrollArea>
         {modeFlow?.step === 'choose' ? (
           <div className="adl-changes-branch-mode">
             <p>

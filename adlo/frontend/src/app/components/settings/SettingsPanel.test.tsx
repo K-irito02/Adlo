@@ -1821,7 +1821,6 @@ describe('SettingsPanel open-method group', () => {
         workspaceNaturalOrder: [],
         browserInactiveTabSuspendMs: 900_000,
         linkOpenMethod: 'panel',
-        fileOpenMethod: 'panel',
         agentLinkIntercept: false,
         agentSiteWhitelist: [],
         ...overrides,
@@ -1849,11 +1848,7 @@ describe('SettingsPanel open-method group', () => {
       </TestProvider>,
     );
 
-    for (const anchor of [
-      'openMethod:linkOpenMethod',
-      'openMethod:fileOpenMethod',
-      'openMethod:agentLinkIntercept',
-    ]) {
+    for (const anchor of ['openMethod:linkOpenMethod', 'openMethod:agentLinkIntercept']) {
       expect(document.querySelector(`[data-settings-anchor="${anchor}"]`), anchor).not.toBeNull();
     }
     expect(

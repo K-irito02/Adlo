@@ -4,6 +4,7 @@ import type { AgentSiteAllowEntry, SettingItem } from '@shared/ipc';
 import type { CopyDict } from '../../i18n';
 import { normalizeAgentSiteEntries, normalizeOrigin } from '@shared/originWhitelist';
 import { IconChevronDown, IconTrash } from '../../icons';
+import { MenuScrollArea } from '../MenuScrollArea';
 
 interface AgentAllowlistControlProps {
   item: SettingItem;
@@ -230,11 +231,12 @@ export function AgentAllowlistControl({ item, t, onChange, texts }: AgentAllowli
       {menuOpen &&
         menuGeometry &&
         createPortal(
-          <div
+          <MenuScrollArea
             ref={menuRef}
             className="adl-settings-dropdown__menu"
             role="menu"
             aria-label={t.settingsAgentAllowManage}
+            measureDeps={[menuOpen, entries.length]}
             style={{
               top: menuGeometry.top,
               left: menuGeometry.left,
@@ -268,7 +270,7 @@ export function AgentAllowlistControl({ item, t, onChange, texts }: AgentAllowli
                 </li>
               ))}
             </ul>
-          </div>,
+          </MenuScrollArea>,
           document.body,
         )}
       {dialogOpen &&

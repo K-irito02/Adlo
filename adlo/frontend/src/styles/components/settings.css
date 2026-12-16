@@ -358,6 +358,24 @@
   accent-color: var(--text-primary);
 }
 
+/* 默认 / 未默认 / 部分生效状态提示：淡蓝底蓝字、直角样式（同翻译插件兼容提示）。 */
+.adl-settings-row__label .adl-settings-browser__status {
+  display: inline-block;
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
+  color: var(--text-muted);
+}
+
+.adl-settings-row__label .adl-settings-browser__status--info {
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 0;
+  background: var(--adl-compat-bg);
+  color: var(--adl-compat-fg);
+  overflow-wrap: anywhere;
+}
+
 .adl-settings-status {
   display: inline-block;
   padding: var(--space-1) var(--space-2);
@@ -696,6 +714,11 @@
   color: var(--text-primary);
 }
 
+/* 默认浏览器「打开系统设置」：常态即主文本高亮，不等 hover/focus。 */
+.adl-settings-row .adl-btn--path-pick.adl-settings-browser__open-btn {
+  color: var(--text-primary);
+}
+
 /* 键盘焦点可见：保持直角语言，只借描边 + outline 表焦点（hover 描边不常驻，故需独立规则）。 */
 .adl-settings-row .adl-btn--path-pick:focus-visible {
   border-color: var(--border-strong);
@@ -941,7 +964,7 @@
   gap: 1px;
   /* 240 菜单高 − 上下 padding（space-1×2）= 232，与 MENU_MAX_HEIGHT 对应 */
   max-height: 232px;
-  overflow-y: auto;
+  overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
 }

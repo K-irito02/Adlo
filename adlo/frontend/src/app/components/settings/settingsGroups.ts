@@ -79,8 +79,7 @@ export const GROUP_RESET_PATCHES: Partial<Record<SettingsGroupId, () => AppPrefe
     keybinds: { ...DEFAULT_KEYBINDS },
   }),
   openMethod: () => ({
-    linkOpenMethod: 'panel',
-    fileOpenMethod: 'panel',
+    linkOpenMethod: 'middle',
     agentLinkIntercept: false,
     agentSiteWhitelist: [],
     resetAgentSiteRules: true,

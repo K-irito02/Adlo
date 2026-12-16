@@ -255,7 +255,6 @@ function seedStore(runtime: AppInfo['runtime'] = tauriRuntime()) {
         workspaceNaturalOrder: [],
         browserInactiveTabSuspendMs: 900_000,
         linkOpenMethod: 'panel',
-        fileOpenMethod: 'panel',
         agentLinkIntercept: false,
         agentSiteWhitelist: [],
         agentSiteRules: [],

@@ -46,10 +46,15 @@ function buildTabsById(tabs: BrowserTabState[]): Record<string, BrowserTabState>
   return result;
 }
 
+export type BrowserDefaultOpenLocation = 'center' | 'panel';
+
 export interface BrowserSlice {
   browserNavigateInPlace: boolean;
   /** 面板与中心是否共用一个浏览配置文件（默认开；仅桌面模式生效）。 */
   browserShareProfile: boolean;
+  /** Windows 默认浏览器接管时外部链接/本地 .html 的打开位置（默认中心）。 */
+  browserDefaultOpenLocation: BrowserDefaultOpenLocation;
+  setBrowserDefaultOpenLocation: (value: BrowserDefaultOpenLocation) => void;
   browserNavigateActiveTab: (url: string, title?: string) => void;
   /**
    * 面板归属导航（事项 6）：只认 `location !== 'center'` 的面板标签；无面板标签
@@ -82,6 +87,7 @@ export const createBrowserSlice = (
   return {
     browserNavigateInPlace: false,
     browserShareProfile: true,
+    browserDefaultOpenLocation: 'center',
     browserNavigatorMode: 'tree',
     browserSearchScope: 'all',
     browserSelectedTreePath: null,
@@ -211,6 +217,9 @@ export const createBrowserSlice = (
     },
     setBrowserShareProfile: (value: boolean) => {
       set(persistField('adl:browser.shareProfile', value));
+    },
+    setBrowserDefaultOpenLocation: (value) => {
+      set(persistField('adl:browser.defaultOpenLocation', value));
     },
     setBrowserNavigatorMode: (mode) => {
       set(persistField('adl:browser.navigatorMode', mode));

@@ -193,7 +193,7 @@ describe('BrowserDownloadPathSection', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('renders the migrate row above the path row without a divider between them', () => {
+  it('renders the migrate row above the path row with a divider between them', () => {
     renderSection();
     const migrateRow = screen.getByTestId('download-migrate-row');
     const pathRow = screen.getByTestId('download-path-row');
@@ -201,7 +201,7 @@ describe('BrowserDownloadPathSection', () => {
       migrateRow.compareDocumentPosition(pathRow) & Node.DOCUMENT_POSITION_FOLLOWING,
       'migrate row should come first',
     ).toBeTruthy();
-    expect(migrateRow.classList.contains('adl-settings-row--no-divider')).toBe(true);
+    expect(migrateRow.classList.contains('adl-settings-row--no-divider')).toBe(false);
     expect(migrateRow.classList.contains('adl-settings-row--path-center')).toBe(true);
     expect(pathRow.classList.contains('adl-settings-row--path-center')).toBe(true);
   });

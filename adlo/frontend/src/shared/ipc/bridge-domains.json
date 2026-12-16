@@ -186,6 +186,7 @@
     "window": {
       "shared": "window.ts",
       "http": true,
+      "tauriModules": ["default_browser"],
       "tauri": ["tauri-bridge/tauri-window.ts"],
       "mock": ["mock/mock-window.ts"],
       "preview": ["preview-bridge/preview-window.ts"]

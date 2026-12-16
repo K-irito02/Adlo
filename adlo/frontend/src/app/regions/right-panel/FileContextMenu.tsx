@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { IconCheck, IconMoreVertical } from '@icons';
 import { TooltipSimple } from '@components/Tooltip';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { useTCopy } from '@i18n/useTCopy';
 
 interface FileMenuItem {
@@ -56,7 +57,7 @@ function FileContextMenu({ menuItems }: FileContextMenuProps) {
         </button>
       </TooltipSimple>
       {open ? (
-        <div className="adl-menu__dropdown adl-file-context__dropdown" role="menu">
+        <MenuScrollArea className="adl-menu__dropdown adl-file-context__dropdown" role="menu">
           {menuItems.map((item) =>
             'separator' in item ? (
               <div key={item.id} className="adl-menu__sep" role="separator" />
@@ -87,7 +88,7 @@ function FileContextMenu({ menuItems }: FileContextMenuProps) {
               </button>
             ),
           )}
-        </div>
+        </MenuScrollArea>
       ) : null}
     </div>
   );

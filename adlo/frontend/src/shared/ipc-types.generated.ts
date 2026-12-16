@@ -10,8 +10,7 @@ export type ThemeMode = "light" | "dark" | "system";
 export type Theme = "light" | "dark";
 export type ModelCapability = "text" | "vision" | "tooluse" | "streaming" | "reasoning";
 export type ModelTier = "free" | "lowcost" | "standard" | "premium";
-export type LinkOpenMethod = "middle" | "panel" | "external";
-export type FileOpenMethod = "panel" | "external";
+export type LinkOpenMethod = "middle" | "panel";
 export type AgentSiteRulePathPreset = "fileLike" | "regex";
 export type AgentSiteInterceptAction = "file" | "url";
 
@@ -97,7 +96,6 @@ export interface AppPreferencePatch {
   workspaceNaturalOrder?: string[];
   browserInactiveTabSuspendMs?: number;
   linkOpenMethod?: LinkOpenMethod;
-  fileOpenMethod?: FileOpenMethod;
   agentLinkIntercept?: boolean;
   agentSiteWhitelist?: AgentSiteAllowEntry[];
   agentSiteRules?: AgentSiteRule[];
@@ -126,7 +124,6 @@ export interface ConfigSnapshot {
   workspaceNaturalOrder: string[];
   browserInactiveTabSuspendMs: number;
   linkOpenMethod: LinkOpenMethod;
-  fileOpenMethod: FileOpenMethod;
   agentLinkIntercept: boolean;
   agentSiteWhitelist: AgentSiteAllowEntry[];
   agentSiteRules: AgentSiteRule[];

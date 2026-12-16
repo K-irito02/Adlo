@@ -90,7 +90,19 @@ export function SettingsSelect({
   // 否则每次渲染都重跑（scrollIntoView 回写 scrollTop 又触发 measure 重渲染 = 无限循环，
   // 日志实测 open/scroll 以 ~5ms 交替、scrollTop 被钉死在 75，这就是滚轮/拖拽失效与闪烁的根因）。
   const scrollbar = useRevealScrollbar([open, options.length, menuGeometry !== null]);
+  const horizontalScrollbar = useRevealScrollbar(
+    [open, options.length, menuGeometry !== null],
+    'horizontal',
+  );
   const listRef = scrollbar.scrollRef;
+  const horizontalListRef = horizontalScrollbar.scrollRef;
+  const setListRef = useCallback(
+    (el: HTMLUListElement | null) => {
+      listRef.current = el as unknown as HTMLDivElement | null;
+      horizontalListRef.current = el as unknown as HTMLDivElement | null;
+    },
+    [listRef, horizontalListRef],
+  );
   // 仅键盘上下键导航才把高亮项滚入可见区；鼠标悬停不抢滚动。
   const keyboardNavRef = useRef(false);
 
@@ -349,7 +361,7 @@ export function SettingsSelect({
               role="listbox"
               aria-label={label}
               className="adl-settings-dropdown__list adl-reveal-scroll"
-              ref={scrollbar.scrollRef as unknown as React.Ref<HTMLUListElement>}
+              ref={setListRef}
               style={
                 menuGeometry.maxHeight != null
                   ? { maxHeight: menuGeometry.maxHeight - MENU_LIST_VERTICAL_PADDING }
@@ -386,6 +398,14 @@ export function SettingsSelect({
             </ul>
             <RevealScrollbar
               controller={scrollbar.scrollable ? { ...scrollbar, visible: true } : scrollbar}
+            />
+            <RevealScrollbar
+              axis="horizontal"
+              controller={
+                horizontalScrollbar.scrollable
+                  ? { ...horizontalScrollbar, visible: true }
+                  : horizontalScrollbar
+              }
             />
           </div>,
           document.body,

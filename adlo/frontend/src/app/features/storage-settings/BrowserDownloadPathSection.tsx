@@ -41,7 +41,7 @@ function isSameResolvedPath(a: string, b: string): boolean {
  * 「浏览器下载路径」区块（原「浏览器」设置组的 default_path 行，Plan C Task 5 移入「存储」组）。
  * 下载**模式**（auto/ask）仍留在「浏览器」组，这里只管路径与「更改时迁移」开关。
  *
- * 布局：迁移复选框在上、路径行在下，两行属同一语义分组（去分隔线、右侧控件垂直居中）。
+ * 布局：迁移复选框在上、路径行在下，两行之间保留分隔线、右侧控件垂直居中。
  * 路径行：手输草稿（失焦/回车提交）+ 选择目录按钮；提交一律走 `changeDownloadPath`
  *（`migrate` 取当前复选框状态）。开启复选框时弹确认，确认后才写入（默认关闭）。
  *
@@ -202,7 +202,7 @@ export function BrowserDownloadPathSection() {
   return (
     <>
       <div
-        className="adl-settings-row adl-settings-row--path-center adl-settings-row--no-divider"
+        className="adl-settings-row adl-settings-row--path-center"
         data-testid="download-migrate-row"
         data-settings-row={t.storageDownloadMigrateLabel}
       >

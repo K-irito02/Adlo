@@ -156,6 +156,7 @@ export function ResetAllDialog({
             updateDownloadSettings: store.updateDownloadSettings,
           },
           resetShareProfile: () => store.setBrowserShareProfile(true),
+          resetDefaultOpenLocation: () => store.setBrowserDefaultOpenLocation('center'),
           migrateAtOpen: liveMigrateAtOpen,
         },
         dsh: { saveSourceConfig: (config) => store.saveSourceConfig(config) },

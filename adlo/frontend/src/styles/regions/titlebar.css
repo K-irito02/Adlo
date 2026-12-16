@@ -318,6 +318,11 @@
   flex-direction: column;
 }
 
+/* 汉堡菜单二级子菜单展开时放出一级滚动区裁剪。 */
+.adl-hamburger__dropdown .adl-menu-scroll-area:has(.adl-hamburger__submenu) {
+  overflow: visible;
+}
+
 .adl-hamburger__item-wrap {
   position: relative;
 }

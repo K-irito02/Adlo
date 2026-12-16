@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useAppStore } from '@stores/slicedStore';
 import { IconChevronDown, IconClipboardClock, IconReturn, IconSearch, IconTrash } from '@icons';
 import { TooltipSimple } from '@components/Tooltip';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { useTCopy } from '@i18n/useTCopy';
 import type { ClipboardItem } from '@shared/ipc/clipboard';
 import { getClipboardKindCounts } from './clipboardFilter';
@@ -293,12 +294,13 @@ export function ClipboardHistoryHeader({ visibleItems }: ClipboardHistoryHeaderP
           </TooltipSimple>
 
           {filterOpen ? (
-            <div
+            <MenuScrollArea
               id={FILTER_MENU_ID}
               ref={filterMenuRef}
               className="adl-sidebar-menu adl-clipboard__filtermenu"
               role="menu"
               aria-label={t.clipboardFilter}
+              measureDeps={[clipboardHistory.length, activeFilterLabel]}
             >
               <button
                 type="button"
@@ -331,7 +333,7 @@ export function ClipboardHistoryHeader({ visibleItems }: ClipboardHistoryHeaderP
                   <span className="adl-clipboard__filtermenu-count">{count}</span>
                 </button>
               ))}
-            </div>
+            </MenuScrollArea>
           ) : null}
         </div>
       </div>

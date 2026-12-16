@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { IconCheck, IconMoreVertical } from '@icons';
 import { TooltipSimple } from '@components/Tooltip';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { HintCard, useHintCard } from '@components/HintCard';
 import type { TerminalMenuItem } from './useTerminalPanel';
 import { useTCopy } from '@i18n/useTCopy';
@@ -129,7 +130,7 @@ export const TerminalMenuDropdown = React.memo(function TerminalMenuDropdown({
         </button>
       </TooltipSimple>
       {menuOpen ? (
-        <div className="adl-menu__dropdown adl-file-context__dropdown" role="menu">
+        <MenuScrollArea className="adl-menu__dropdown adl-file-context__dropdown" role="menu">
           {menuItems.map((item) =>
             'separator' in item ? (
               <div key={item.id} className="adl-menu__sep" role="separator" />
@@ -137,7 +138,7 @@ export const TerminalMenuDropdown = React.memo(function TerminalMenuDropdown({
               <TerminalMenuItemRow key={item.id} item={item} onClose={onClose} />
             ),
           )}
-        </div>
+        </MenuScrollArea>
       ) : null}
     </div>
   );

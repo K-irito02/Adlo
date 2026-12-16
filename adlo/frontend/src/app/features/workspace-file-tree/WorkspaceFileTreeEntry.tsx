@@ -18,6 +18,7 @@ import { LoadingRow, EmptyRow } from '@components/LoadingRow';
 import { useAppStore } from '@stores/slicedStore';
 import { BranchMenuItem, BranchSubCard } from '@regions/right-panel/panels/BranchSubCard';
 import { MenuHintItem } from '@components/MenuHintItem';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { WorkspaceRemoveConfirmDialog } from '@components/WorkspaceRemoveConfirmDialog';
 import { joinPathSegments } from '@app/utils/workspacePaths';
 import { bindWorkspaceClipboard, pasteClipboardIntoWorkspace } from './workspaceClipboard';
@@ -367,11 +368,12 @@ export const WorkspaceFileTreeEntry = React.memo(function WorkspaceFileTreeEntry
 
       {menuOpen && menuPosition
         ? createPortal(
-            <div
+            <MenuScrollArea
               ref={menuRef}
               className="adl-multitree-entry__menu"
               role="menu"
               data-menu-id={menuId}
+              measureDeps={[menuOpen, menuId]}
               style={{
                 top: (adjustedMenuPosition ?? menuPosition).top,
                 left: (adjustedMenuPosition ?? menuPosition).left,
@@ -429,7 +431,7 @@ export const WorkspaceFileTreeEntry = React.memo(function WorkspaceFileTreeEntry
                 <IconCopy size={14} />
                 {t.fileCopyRelativePath}
               </button>
-            </div>,
+            </MenuScrollArea>,
             document.body,
           )
         : null}

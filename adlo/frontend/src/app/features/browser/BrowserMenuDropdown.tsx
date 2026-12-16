@@ -9,6 +9,7 @@ import {
   IconUpload,
 } from '@icons';
 import { TooltipSimple } from '@components/Tooltip';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { BrowserMenuHintItem } from './BrowserMenuHintItem';
 import type { BrowserMenuItem } from './useBrowserMenus';
 import { useTCopy } from '@i18n/useTCopy';
@@ -57,7 +58,7 @@ export const BrowserMenuDropdown = React.memo(function BrowserMenuDropdown({
         </button>
       </TooltipSimple>
       {menuOpen ? (
-        <div className="adl-menu__dropdown adl-file-context__dropdown" role="menu">
+        <MenuScrollArea className="adl-menu__dropdown adl-file-context__dropdown" role="menu">
           {menuItems.map((item) =>
             'separator' in item ? (
               <div key={item.id} className="adl-menu__sep" role="separator" />
@@ -75,7 +76,7 @@ export const BrowserMenuDropdown = React.memo(function BrowserMenuDropdown({
               />
             ),
           )}
-        </div>
+        </MenuScrollArea>
       ) : null}
     </div>
   );

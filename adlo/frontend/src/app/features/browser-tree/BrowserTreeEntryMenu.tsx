@@ -5,6 +5,7 @@ import { isUrlBookmarked } from '@utils/browserDisplayUtils';
 import { useOpenInCenterAction } from '@features/browser/useOpenInCenterAction';
 import { getTabContextMenuItems } from './browserEntrySubEntriesUtils';
 import { useHintCard, HintCard } from '../../components/HintCard';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { useClampedMenuPosition } from '@features/tree/treeEntryMenus';
 import type { BrowserTreeNode } from './types';
 import type { SectionCallbacks } from './BrowserCategorySection';
@@ -252,11 +253,12 @@ export function useBrowserTreeEntryMenu({
     menuOpen && entryMenuPosition
       ? createPortal(
           <>
-            <div
+            <MenuScrollArea
               ref={entryMenuClamp.menuRef}
               className="adl-multitree-entry__menu"
               role="menu"
               data-menu-id={menuId}
+              measureDeps={[menuOpen, menuId]}
               style={
                 entryMenuClamp.adjusted
                   ? { top: entryMenuClamp.adjusted.top, left: entryMenuClamp.adjusted.left }
@@ -264,7 +266,7 @@ export function useBrowserTreeEntryMenu({
               }
             >
               {renderMenuButtons(entryMenuViewItems, handleMenuItemClick)}
-            </div>
+            </MenuScrollArea>
             <HintCard {...hintCardProps} placement="right">
               {hintState?.content}
             </HintCard>
@@ -276,11 +278,12 @@ export function useBrowserTreeEntryMenu({
   const tabContextMenuSlot = contextMenuForTab
     ? createPortal(
         <>
-          <div
+          <MenuScrollArea
             ref={tabMenuClamp.menuRef}
             className="adl-multitree-entry__menu"
             role="menu"
             data-menu-id="browser-tab-context-menu"
+            measureDeps={[Boolean(contextMenuForTab)]}
             style={
               tabMenuClamp.adjusted
                 ? { top: tabMenuClamp.adjusted.top, left: tabMenuClamp.adjusted.left }
@@ -288,7 +291,7 @@ export function useBrowserTreeEntryMenu({
             }
           >
             {renderMenuButtons(tabMenuViewItems, handleTabMenuAction)}
-          </div>
+          </MenuScrollArea>
           <HintCard {...hintCardProps} placement="right">
             {hintState?.content}
           </HintCard>

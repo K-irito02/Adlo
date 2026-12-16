@@ -2,6 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { IconPin, IconPinOff, IconEdit, IconDelete, IconGlobe, IconCopy, IconCut } from '@icons';
 import type { ContextMenuState } from './useBrowserContextMenu';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { useTCopy } from '@i18n/useTCopy';
 
 interface BrowserContextMenuProps {
@@ -34,7 +35,7 @@ export const BrowserContextMenu = React.memo(function BrowserContextMenu({
   }
 
   return createPortal(
-    <div
+    <MenuScrollArea
       className="adl-sidebar-menu"
       style={{
         position: 'fixed',
@@ -99,7 +100,7 @@ export const BrowserContextMenu = React.memo(function BrowserContextMenu({
         </span>
         <span>{t.browserContextDelete}</span>
       </button>
-    </div>,
+    </MenuScrollArea>,
     document.body,
   );
 });

@@ -32,8 +32,7 @@ const mockAppInfo: AppInfo = {
     workspaceDeferredIds: [],
     workspaceNaturalOrder: [],
     browserInactiveTabSuspendMs: 3_600_000,
-    linkOpenMethod: 'panel',
-    fileOpenMethod: 'panel',
+    linkOpenMethod: 'middle',
     agentLinkIntercept: false,
     agentSiteWhitelist: [],
     agentSiteRules: [],
@@ -140,7 +139,7 @@ describe('buildSettingsItems', () => {
     expect(items.find((i) => i.id === 'openMethod:agentSiteWhitelist')).toBeUndefined();
   });
 
-  it('includes the four openMethod group items with correct types and values', () => {
+  it('includes the openMethod group items with correct types and values', () => {
     const openAppInfo: AppInfo = {
       ...mockAppInfo,
       config: { ...mockAppInfo.config, agentLinkIntercept: true },
@@ -150,14 +149,9 @@ describe('buildSettingsItems', () => {
     const link = items.find((i) => i.id === 'linkOpenMethod');
     expect(link?.groupId).toBe('openMethod');
     expect(link?.type).toBe('select');
-    expect(link?.value).toBe('panel');
-    expect(link?.options?.map((o) => o.value)).toEqual(['middle', 'panel', 'external']);
-
-    const file = items.find((i) => i.id === 'fileOpenMethod');
-    expect(file?.groupId).toBe('openMethod');
-    expect(file?.type).toBe('select');
-    expect(file?.value).toBe('panel');
-    expect(file?.options?.map((o) => o.value)).toEqual(['panel', 'external']);
+    expect(link?.value).toBe('middle');
+    expect(link?.options?.map((o) => o.value)).toEqual(['middle', 'panel']);
+    expect(items.find((i) => i.id === 'fileOpenMethod')).toBeUndefined();
 
     const intercept = items.find((i) => i.id === 'agentLinkIntercept');
     expect(intercept?.groupId).toBe('openMethod');
@@ -263,11 +257,10 @@ describe('buildSettingsItems agent-link availability', () => {
     expect(items.find((i) => i.id === 'openMethod:agentSiteWhitelist')).toBeUndefined();
   });
 
-  it('leaves URL/file open-method items enabled in browser mode', () => {
+  it('leaves the URL link open-method item enabled in browser mode', () => {
     envState.tauri = false;
     const items = buildSettingsItems(mockT, mockAppInfo);
     expect(items.find((i) => i.id === 'linkOpenMethod')?.disabled).toBeUndefined();
-    expect(items.find((i) => i.id === 'fileOpenMethod')?.disabled).toBeUndefined();
   });
 
   it('enables agent intercept + whitelist and omits the hint in Tauri', () => {
@@ -355,17 +348,16 @@ describe('preferencePatchFromSettingChange', () => {
     expect(preferencePatchFromSettingChange('linkOpenMethod', 'middle')).toEqual({
       linkOpenMethod: 'middle',
     });
-    expect(preferencePatchFromSettingChange('linkOpenMethod', 'external')).toEqual({
-      linkOpenMethod: 'external',
+    expect(preferencePatchFromSettingChange('linkOpenMethod', 'panel')).toEqual({
+      linkOpenMethod: 'panel',
     });
+    expect(preferencePatchFromSettingChange('linkOpenMethod', 'external')).toBeUndefined();
     expect(preferencePatchFromSettingChange('linkOpenMethod', 'nope')).toBeUndefined();
   });
 
-  it('converts fileOpenMethod change to patch and rejects invalid values', () => {
-    expect(preferencePatchFromSettingChange('fileOpenMethod', 'external')).toEqual({
-      fileOpenMethod: 'external',
-    });
-    expect(preferencePatchFromSettingChange('fileOpenMethod', 'middle')).toBeUndefined();
+  it('rejects removed fileOpenMethod changes', () => {
+    expect(preferencePatchFromSettingChange('fileOpenMethod', 'panel')).toBeUndefined();
+    expect(preferencePatchFromSettingChange('fileOpenMethod', 'external')).toBeUndefined();
   });
 
   it('converts agentLinkIntercept change to patch', () => {

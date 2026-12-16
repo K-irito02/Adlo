@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { IconCheck, IconEye, IconMoreVertical, IconPanelLeft, IconPanelLeftClose } from '@icons';
 import { TooltipSimple } from '@components/Tooltip';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { useTCopy } from '@i18n/useTCopy';
 import { MarkdownThemeSelector } from '../MarkdownThemeSelector';
 
@@ -141,7 +142,7 @@ export function ChangesTopToolbar({
             </button>
           </TooltipSimple>
           {changesMenuOpen ? (
-            <div className="adl-menu__dropdown adl-file-context__dropdown" role="menu">
+            <MenuScrollArea className="adl-menu__dropdown adl-file-context__dropdown" role="menu">
               {changesMenuItems.map((item) =>
                 'separator' in item ? (
                   <div key={item.id} className="adl-menu__sep" role="separator" />
@@ -171,7 +172,7 @@ export function ChangesTopToolbar({
                   </button>
                 ),
               )}
-            </div>
+            </MenuScrollArea>
           ) : null}
         </div>
       </div>

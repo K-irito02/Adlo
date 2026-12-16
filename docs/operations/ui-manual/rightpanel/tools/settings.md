@@ -31,8 +31,8 @@
 | `workspace` | 工作区 | 并行加载数、优先级/延后列表 |
 | `storage` | 存储 | 核心数据路径、树缓存、终端预算、浏览器下载路径、不可移动项 |
 | `shortcuts` | 快捷键 | 键盘快捷键配置 |
-| `browser` | 浏览器 | 挂起时长、下载模式、下载路径 |
-| `openMethod` | 打开方式 | 网址/文件默认打开落点 + 智能体站点链接拦截与白名单 |
+| `browser` | 浏览器 | 默认浏览器、挂起时长、下载模式、下载路径 |
+| `openMethod` | 打开方式 | 内部网址链接打开位置 + 智能体站点链接拦截与白名单 |
 | `dsh` | DSH | 版本管理（下载源 / 代理设置已迁入「网络」组） |
 
 > 组顺序与标签的单一真源为 `frontend/src/app/components/settings/settingsGroups.ts` 的 `SETTINGS_GROUPS`。
@@ -276,12 +276,11 @@ await page.click('button:has-text("前往修改")');
 
 ## 打开方式设置组
 
-> 网址链接 / 文件的默认打开落点，以及智能体站点正文链接拦截（`features/preview/openByMethod.ts` 统一执行；Markdown 预览链接与智能体站点拦截链接同消费该设置）。
+> 内部网址链接打开位置，以及智能体站点正文链接拦截（`features/preview/openByMethod.ts` 统一执行；Markdown 预览链接与智能体站点拦截链接同消费该设置）。本地文件链接固定打开右侧文件面板，不在此组配置。
 
 | 设置项 | 说明 |
 |--------|------|
-| 网址链接 | 三选一：中心 / 右侧浏览器面板 / 外部浏览器；两处下拉触发器等宽（`.adl-settings-dropdown--open-method`） |
-| 文件 | 二选一：右侧文件面板 / 系统默认应用 |
+| 网址链接 | 内部网址链接打开位置：二选一「中心（默认）/ 右侧浏览器面板」；只影响 Adlo 内部点击的网址链接，不影响系统交给 Adlo 的外部打开链接 |
 | 智能体站点链接拦截 | 默认关闭（opt-in）；关闭时白名单行隐藏且两行间无分隔线（同一视觉组） |
 | 智能体网址白名单 | 仅拦截开启时显示；卡片式新增（别称选填、站点必填归一为整站 origin）；浏览器模式整行置灰（跨域 iframe 不可注入） |
 | 智能体站点规则 | 仅拦截开启时显示；管理全局规则（增删改 / 恢复全局默认），白名单站点条目下可管理站点覆盖（增删改 / 停用全局规则 / 恢复站点默认） |
@@ -290,13 +289,31 @@ await page.click('button:has-text("前往修改")');
 
 | 选择器 | 说明 |
 |--------|------|
-| `[data-settings-anchor="openMethod:linkOpenMethod"]` | 网址链接下拉行 |
-| `[data-settings-anchor="openMethod:fileOpenMethod"]` | 文件下拉行 |
+| `[data-settings-anchor="openMethod:linkOpenMethod"]` | 内部网址链接打开位置下拉行 |
 | `[data-settings-anchor="openMethod:agentLinkIntercept"]` | 拦截开关行 |
 | `[data-settings-anchor="openMethod:openMethod:agentSiteWhitelist"]` | 白名单行（拦截开启时） |
 | `[data-settings-anchor="openMethod:openMethod:agentSiteRules"]` | 站点规则行（拦截开启时） |
 | `.adl-settings-allowlist` | 白名单列表控件（条目支持按 origin 移除） |
 | `.adl-prompt-modal`（Portal 挂 body） | 添加卡片对话框（别称/站点输入 + 取消/添加） |
+
+---
+
+## 默认浏览器设置块（浏览器组）
+
+> Windows 桌面模式专用：仅接管 `http` / `https` / `.html`（`.htm`、`.pdf` 等不接管）；不能静默修改系统默认，必须经 Windows 默认应用设置确认。浏览器组级恢复默认同时把「外部链接打开位置」复位为「中心」。
+
+| 设置项 | 说明 |
+|--------|------|
+| 设置为默认浏览器 | 右侧按钮「打开系统设置」（`.adl-settings-browser__open-btn`，文本动作按钮常态高亮）；打开 `ms-settings:defaultapps` 并回显状态提示 `.adl-settings-browser__status`（默认/未默认/部分生效均为淡蓝底、蓝字、直角） |
+| 外部链接打开位置 | 仅当 `http`、`https`、`.html` 三项全部指向 Adlo 时显示；二选一「中心（默认）/ 右侧浏览器面板」，与上一行之间无分隔线 |
+
+### 定位选择器
+
+| 选择器 | 说明 |
+|--------|------|
+| `[data-testid="default-browser-status"]` | 状态提示小字 |
+| `[data-testid="default-browser-open-settings"]` | 打开系统设置按钮 |
+| `[data-settings-row="<browserDefaultOpenTarget i18n>"]` | 外部链接打开位置行（≥三项全部默认才渲染） |
 
 ---
 

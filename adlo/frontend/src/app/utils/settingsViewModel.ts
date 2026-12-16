@@ -111,20 +111,6 @@ export function buildSettingsItems(t: CopyDict, appInfo?: AppInfo): SettingItem[
     options: [
       { value: 'middle', label: t.settingsLinkOpenMiddle },
       { value: 'panel', label: t.settingsLinkOpenPanel },
-      { value: 'external', label: t.settingsLinkOpenExternal },
-    ],
-  });
-
-  items.push({
-    id: 'fileOpenMethod',
-    groupId: 'openMethod',
-    label: t.settingsFileOpenMethod,
-    description: t.settingsFileOpenMethodDesc,
-    type: 'select',
-    value: config.fileOpenMethod,
-    options: [
-      { value: 'panel', label: t.settingsFileOpenPanel },
-      { value: 'external', label: t.settingsFileOpenExternal },
     ],
   });
 
@@ -238,12 +224,7 @@ export function preferencePatchFromSettingChange(
     return { fonts: { terminalFont: value as string } };
   }
   if (id === 'linkOpenMethod') {
-    return value === 'middle' || value === 'panel' || value === 'external'
-      ? { linkOpenMethod: value }
-      : undefined;
-  }
-  if (id === 'fileOpenMethod') {
-    return value === 'panel' || value === 'external' ? { fileOpenMethod: value } : undefined;
+    return value === 'middle' || value === 'panel' ? { linkOpenMethod: value } : undefined;
   }
   if (id === 'agentLinkIntercept') {
     return { agentLinkIntercept: value === true };

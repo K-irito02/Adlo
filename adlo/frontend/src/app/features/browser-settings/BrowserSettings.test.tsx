@@ -77,7 +77,6 @@ function setConfig(
         workspaceNaturalOrder: [],
         browserInactiveTabSuspendMs: suspendMs,
         linkOpenMethod: 'panel',
-        fileOpenMethod: 'panel',
         agentLinkIntercept: false,
         agentSiteWhitelist: [],
         agentSiteRules: [],
@@ -143,17 +142,18 @@ describe('Browser settings group blocks', () => {
     const wrapper = document.querySelector('.adl-settings-section.adl-settings-browser');
     expect(wrapper).not.toBeNull();
     const headers = wrapper!.querySelectorAll('.adl-settings-browser__header');
-    expect(headers).toHaveLength(3);
+    expect(headers).toHaveLength(4);
     for (const header of headers) {
       // 块头在卡片之外（标题移到块上方左侧）。
       expect(header.closest('.adl-settings-card')).toBeNull();
       expect(header.querySelector('.adl-settings-header')).not.toBeNull();
     }
-    expect(headers[0].querySelector('[data-testid="share-profile-reset"]')).not.toBeNull();
-    expect(headers[1].querySelector('[data-testid="suspend-reset"]')).not.toBeNull();
-    expect(headers[2].querySelector('[data-testid="download-mode-reset"]')).not.toBeNull();
-    // 浏览配置文件 / 挂起 / 下载模式 / 下载路径四张卡片与块头同级。
-    expect(wrapper!.querySelectorAll(':scope > .adl-settings-card')).toHaveLength(4);
+    expect(headers[0].querySelector('[data-testid="default-browser-reset"]')).not.toBeNull();
+    expect(headers[1].querySelector('[data-testid="share-profile-reset"]')).not.toBeNull();
+    expect(headers[2].querySelector('[data-testid="suspend-reset"]')).not.toBeNull();
+    expect(headers[3].querySelector('[data-testid="download-mode-reset"]')).not.toBeNull();
+    // 默认浏览器 / 浏览配置文件 / 挂起 / 下载模式 / 下载路径五张卡片与块头同级。
+    expect(wrapper!.querySelectorAll(':scope > .adl-settings-card')).toHaveLength(5);
   });
 
   it('share profile reset is disabled at the shared default and writes true after switching off', () => {
@@ -316,8 +316,8 @@ describe('Browser settings group blocks', () => {
       browserSettingsSuspendOff: 'Off',
     } as unknown as CopyDict;
     renderBrowser(t);
-    const value = document.querySelector('.adl-settings-dropdown__value');
-    expect(value?.textContent).toBe('15 min');
+    const trigger = screen.getByRole('button', { name: '15 min' });
+    expect(trigger.querySelector('.adl-settings-dropdown__value')?.textContent).toBe('15 min');
   });
 
   it('suspend whitelist toggle writes the switch patch', async () => {

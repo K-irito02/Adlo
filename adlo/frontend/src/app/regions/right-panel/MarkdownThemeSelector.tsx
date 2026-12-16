@@ -5,6 +5,7 @@ import { useTCopy } from '@i18n/useTCopy';
 import { useResolvedTheme } from '@hooks/useResolvedTheme';
 import { IconCheck, IconMarkdownTheme } from '@icons';
 import { TooltipSimple } from '@components/Tooltip';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { useMarkdownThemeOptions, useResolvedMarkdownTheme } from '@features/preview/markdownTheme';
 import type {
   DarkMarkdownTheme,
@@ -202,7 +203,12 @@ export const MarkdownThemeSelector = React.memo(function MarkdownThemeSelector()
         </button>
       </TooltipSimple>
       {open && (
-        <div className="adl-git-vis__preset-menu" role="menu" onMouseLeave={handleMenuLeave}>
+        <MenuScrollArea
+          className="adl-git-vis__preset-menu"
+          role="menu"
+          onMouseLeave={handleMenuLeave}
+          measureDeps={[open, options.length]}
+        >
           {options.map((id) => (
             <button
               key={id}
@@ -221,7 +227,7 @@ export const MarkdownThemeSelector = React.memo(function MarkdownThemeSelector()
               {confirmed === id && <IconCheck size={16} decorative />}
             </button>
           ))}
-        </div>
+        </MenuScrollArea>
       )}
     </div>
   );

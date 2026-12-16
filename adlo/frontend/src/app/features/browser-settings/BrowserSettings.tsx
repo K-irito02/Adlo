@@ -6,6 +6,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { BrowserPerformanceSettings } from './BrowserPerformanceSettings';
 import { BrowserDownloadSettings } from './BrowserDownloadSettings';
 import { BrowserProfileSettings } from './BrowserProfileSettings';
+import { BrowserDefaultSettings } from './BrowserDefaultSettings';
 import { DownloadPathBlock } from '../storage-settings/DownloadPathBlock';
 import { downloadResetFailureCopy } from '../storage-settings/downloadPathReset';
 import { computeBrowserBlocksAtDefault } from './browserAtDefault';
@@ -13,13 +14,14 @@ import { anchorFor } from '@components/settings/settingsSearchIndex';
 
 /**
  * 「浏览器」设置组容器：挂起时长 + 挂起白名单 + 共享浏览配置文件 + 下载模式 +
- * 下载路径五块。
+ * 下载路径，以及默认浏览器设置块（块清单以组件渲染为准）。
  *
  * 组级恢复默认走自有流程（与「存储」组同构）：侧边栏置 browserGroupResetPending
- * 信号 → 此处消费并弹出自有确认对话框 → 按共享 profile → 挂起（时长 + 白名单）
- * → 下载模式 → 下载路径顺序依次执行；共享 profile 为同步写，先落地且后续步失败
- * 不回滚；任一步失败保持对话框供重试。同时维护浏览器五块「全默认」聚合信号
- * （browserBlocksAtDefault），供侧边栏浏览器行 disabled 判定。
+ * 信号 → 此处消费并弹出自有确认对话框 → 按共享 profile → 默认浏览器打开位置 →
+ * 挂起（时长 + 白名单）→ 下载模式 → 下载路径顺序依次执行（见 executeBrowserResetPlan）；
+ * 共享 profile 与默认浏览器打开位置为同步写，先落地且后续步失败不回滚；任一步失败
+ * 保持对话框供重试。同时维护浏览器组「全默认」聚合信号（browserBlocksAtDefault），
+ * 供侧边栏浏览器行 disabled 判定。
  */
 export function BrowserSettings() {
   const { t } = useTCopy();
@@ -42,6 +44,7 @@ export function BrowserSettings() {
   );
   const suspendWhitelist = useAppStore((s) => s.appInfo?.config?.browserSuspendWhitelist);
   const shareProfile = useAppStore((s) => s.browserShareProfile);
+  const defaultOpenLocation = useAppStore((s) => s.browserDefaultOpenLocation);
   const setBrowserBlocksAtDefault = useAppStore((s) => s.setBrowserBlocksAtDefault);
   useEffect(() => {
     setBrowserBlocksAtDefault(
@@ -52,6 +55,7 @@ export function BrowserSettings() {
         shareProfile,
         downloadSettings,
         downloadSettingsLoaded,
+        defaultOpenLocation,
       ) ?? false,
     );
   }, [
@@ -61,6 +65,7 @@ export function BrowserSettings() {
     shareProfile,
     downloadSettings,
     downloadSettingsLoaded,
+    defaultOpenLocation,
     setBrowserBlocksAtDefault,
   ]);
   // 卸载不再清 null（事项 12c）：保留最后已知聚合供侧边栏禁用判定，
@@ -76,6 +81,7 @@ export function BrowserSettings() {
   const [modeConfirmOpen, setModeConfirmOpen] = useState(false);
   const [pathConfirmOpen, setPathConfirmOpen] = useState(false);
   const [profileConfirmOpen, setProfileConfirmOpen] = useState(false);
+  const [defaultConfirmOpen, setDefaultConfirmOpen] = useState(false);
 
   /**
    * 组级对话框打开（承接 pending 信号）：
@@ -91,7 +97,8 @@ export function BrowserSettings() {
       suspendConfirmOpen ||
       modeConfirmOpen ||
       pathConfirmOpen ||
-      profileConfirmOpen
+      profileConfirmOpen ||
+      defaultConfirmOpen
     ) {
       return;
     }
@@ -105,6 +112,7 @@ export function BrowserSettings() {
     modeConfirmOpen,
     pathConfirmOpen,
     profileConfirmOpen,
+    defaultConfirmOpen,
     downloadSettings.auto_migrate_on_path_change,
   ]);
 
@@ -125,11 +133,11 @@ export function BrowserSettings() {
   );
 
   /**
-   * 组级恢复确认：委托共享编排 `executeBrowserResetPlan`，按共享 profile → 挂起
-   * （时长 + 白名单）→ 下载模式 → 下载路径顺序依次执行（跨 bridge 多步，不能走
-   * updatePreferences 一刀切）。共享 profile 为同步写，先落地且后续失败不回滚。
-   * 任一步失败即停止并保持对话框供重试，全部成功才关框 + 成功 toast；失败文案
-   * 与改前逐字一致（下载路径家族细分，其余通用失败，见 `downloadResetFailureCopy`）。
+   * 组级恢复确认：委托共享编排 `executeBrowserResetPlan`，按共享 profile → 默认浏览器
+   * 打开位置 → 挂起（时长 + 白名单）→ 下载模式 → 下载路径顺序依次执行（跨 bridge 多步，
+   * 不能走 updatePreferences 一刀切）。共享 profile 与默认浏览器打开位置为同步写，先落地
+   * 且后续失败不回滚。任一步失败即停止并保持对话框供重试，全部成功才关框 + 成功 toast；
+   * 失败文案与改前逐字一致（下载路径家族细分，其余通用失败，见 `downloadResetFailureCopy`）。
    */
   const handleGroupConfirm = useCallback(() => {
     if (groupResetBusy) {
@@ -143,6 +151,8 @@ export function BrowserSettings() {
           updateDownloadSettings,
           downloadPath: { changeDownloadPath, updateDownloadSettings },
           resetShareProfile: () => useAppStore.getState().setBrowserShareProfile(true),
+          resetDefaultOpenLocation: () =>
+            useAppStore.getState().setBrowserDefaultOpenLocation('center'),
           migrateAtOpen: groupMigrateAtOpenRef.current,
         });
         if (!result.ok) {
@@ -182,6 +192,10 @@ export function BrowserSettings() {
   return (
     // section 容器：块头与卡片同级排布（与存储组同构），gap 由 settings.css 共享规则给出。
     <div className="adl-settings-section adl-settings-browser">
+      <BrowserDefaultSettings
+        anchor={anchorFor('browser', 'defaultBrowser')}
+        onOpenChange={setDefaultConfirmOpen}
+      />
       <BrowserProfileSettings
         anchor={anchorFor('browser', 'profile')}
         onOpenChange={setProfileConfirmOpen}

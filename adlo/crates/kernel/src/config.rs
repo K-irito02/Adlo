@@ -4,7 +4,7 @@ use adl_types::CommandConfig;
 use adl_types::types::ThemeMode;
 use adl_types::types::config::{
     AgentSiteAllowEntry, AgentSiteInterceptAction, AgentSiteOverride, AgentSiteRule,
-    AgentSiteRulePathPreset, AppPreferencePatch, FileOpenMethod, LinkOpenMethod, LogLevel,
+    AgentSiteRulePathPreset, AppPreferencePatch, LinkOpenMethod, LogLevel,
 };
 use adl_types::types::reference::ReferenceConfig;
 use serde::{Deserialize, Serialize};
@@ -71,12 +71,9 @@ pub struct AppConfig {
     /// Browser 标签页空闲挂起阈值（毫秒）。默认 15 分钟（900_000），供 tab suspend 调度器读取。
     #[serde(default = "default_browser_inactive_tab_suspend_ms")]
     pub browser_inactive_tab_suspend_ms: u64,
-    /// 网址链接默认打开落点（提前/相对于面板/外部浏览器）。
+    /// 内部网址链接默认打开落点（中心 / 右侧浏览器面板）。
     #[serde(default)]
     pub link_open_method: LinkOpenMethod,
-    /// 本地文件默认打开方式（文件面板/系统默认应用）。
-    #[serde(default)]
-    pub file_open_method: FileOpenMethod,
     /// 智能体站点正文链接拦截开关。
     #[serde(default)]
     pub agent_link_intercept: bool,
@@ -180,9 +177,6 @@ impl AppConfig {
         }
         if let Some(v) = patch.link_open_method {
             self.link_open_method = v;
-        }
-        if let Some(v) = patch.file_open_method {
-            self.file_open_method = v;
         }
         if let Some(v) = patch.agent_link_intercept {
             self.agent_link_intercept = v;
@@ -442,7 +436,6 @@ impl Default for AppConfig {
             workspace_natural_order: Vec::new(),
             browser_inactive_tab_suspend_ms: default_browser_inactive_tab_suspend_ms(),
             link_open_method: LinkOpenMethod::default(),
-            file_open_method: FileOpenMethod::default(),
             agent_link_intercept: false,
             agent_site_whitelist: Vec::new(),
             agent_site_rules: None,
@@ -583,8 +576,7 @@ mod tests {
     #[test]
     fn open_method_and_agent_defaults() {
         let c = AppConfig::default();
-        assert_eq!(c.link_open_method, adl_types::types::config::LinkOpenMethod::Panel);
-        assert_eq!(c.file_open_method, adl_types::types::config::FileOpenMethod::Panel);
+        assert_eq!(c.link_open_method, adl_types::types::config::LinkOpenMethod::Middle);
         assert!(!c.agent_link_intercept);
         assert!(c.agent_site_whitelist.is_empty());
         assert!(!c.browser_suspend_whitelist_enabled);
@@ -593,11 +585,10 @@ mod tests {
 
     #[test]
     fn apply_patch_sets_open_method_and_agent_fields() {
-        use adl_types::types::config::{AgentSiteAllowEntry, FileOpenMethod, LinkOpenMethod};
+        use adl_types::types::config::{AgentSiteAllowEntry, LinkOpenMethod};
         let mut c = AppConfig::default();
         c.apply_patch(&AppPreferencePatch {
-            link_open_method: Some(LinkOpenMethod::External),
-            file_open_method: Some(FileOpenMethod::External),
+            link_open_method: Some(LinkOpenMethod::Panel),
             agent_link_intercept: Some(true),
             agent_site_whitelist: Some(vec![AgentSiteAllowEntry {
                 alias: Some("本地智能体".to_string()),
@@ -605,8 +596,7 @@ mod tests {
             }]),
             ..Default::default()
         });
-        assert_eq!(c.link_open_method, LinkOpenMethod::External);
-        assert_eq!(c.file_open_method, FileOpenMethod::External);
+        assert_eq!(c.link_open_method, LinkOpenMethod::Panel);
         assert!(c.agent_link_intercept);
         assert_eq!(
             c.agent_site_whitelist,
@@ -776,7 +766,7 @@ mod tests {
         let old_json = r#"{"language":"zh-CN","theme_mode":"system","log_level":"info","terminal_log_mode":"overwrite","debug_log_mode":"overwrite","max_recent_workspaces":10}"#;
         std::fs::write(config_path_for(&dir), old_json).unwrap();
         let loaded = load_from(&dir).unwrap();
-        assert_eq!(loaded.link_open_method, adl_types::types::config::LinkOpenMethod::Panel);
+        assert_eq!(loaded.link_open_method, adl_types::types::config::LinkOpenMethod::Middle);
         assert!(loaded.agent_site_whitelist.is_empty());
         assert!(!loaded.browser_suspend_whitelist_enabled);
         assert!(loaded.browser_suspend_whitelist.is_empty());

@@ -17,6 +17,7 @@ function deps(overrides: Partial<ResetAllDeps> = {}): ResetAllDeps {
         updateDownloadSettings: vi.fn(async () => ({ ok: true as const, data: undefined })),
       },
       resetShareProfile: vi.fn(),
+      resetDefaultOpenLocation: vi.fn(),
       migrateAtOpen: false,
     },
     dsh: { saveSourceConfig: vi.fn(async () => true) },
@@ -63,6 +64,7 @@ describe('resetAllSettings', () => {
     );
     expect(d.updatePreferences).toHaveBeenCalledWith(getDefaultPreferences());
     expect(d.browser.resetShareProfile).toHaveBeenCalled();
+    expect(d.browser.resetDefaultOpenLocation).toHaveBeenCalled();
     expect(seen).toEqual(['preferences', 'browser', 'dsh', 'network', 'storage']);
     expect(outcome.done).toEqual(['preferences', 'browser', 'dsh', 'network', 'storage']);
     expect(outcome.skipped).toEqual([]);

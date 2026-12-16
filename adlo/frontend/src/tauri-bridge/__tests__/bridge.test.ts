@@ -13,14 +13,6 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: mockListen,
 }));
 
-const { mockShellOpen } = vi.hoisted(() => ({
-  mockShellOpen: vi.fn(),
-}));
-
-vi.mock('@tauri-apps/plugin-shell', () => ({
-  open: mockShellOpen,
-}));
-
 import { createTauriBridge, resolveTauriServerBaseUrl } from '../index';
 
 function okResult<T>(data: T) {
@@ -30,7 +22,6 @@ function okResult<T>(data: T) {
 beforeEach(() => {
   mockInvoke.mockReset();
   mockListen.mockReset();
-  mockShellOpen.mockReset();
   mockListen.mockResolvedValue(() => {});
   vi.unstubAllGlobals();
   vi.stubGlobal(
@@ -195,12 +186,29 @@ describe('createTauriBridge system-capability domains stay on Tauri', () => {
     expect(res).toEqual({ ok: true, data: { enabled: true } });
   });
 
-  it('window.openExternal shells out via the Tauri shell plugin, not window.open', async () => {
-    mockShellOpen.mockResolvedValue(undefined);
+  it('window.openExternal invokes the fallback-aware Rust command, not window.open', async () => {
+    mockInvoke.mockResolvedValue(okResult(true));
     const bridge = createTauriBridge('http://127.0.0.1:9999');
     await bridge.window.openExternal('https://example.com');
-    expect(mockShellOpen).toHaveBeenCalledWith('https://example.com');
-    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(mockInvoke).toHaveBeenCalledWith('window_open_external_url', {
+      url: 'https://example.com',
+    });
+  });
+
+  it('default browser status/open commands are forwarded to Tauri invoke', async () => {
+    const status = {
+      supported: true,
+      isDefault: false,
+      httpDefault: false,
+      httpsDefault: false,
+      htmlDefault: false,
+    };
+    mockInvoke.mockResolvedValue(okResult(status));
+    const bridge = createTauriBridge('http://127.0.0.1:9999');
+    expect(await bridge.window.getDefaultBrowserStatus()).toEqual(status);
+    expect(await bridge.window.openDefaultBrowserSettings()).toEqual(status);
+    expect(mockInvoke).toHaveBeenCalledWith('default_browser_get_status', undefined);
+    expect(mockInvoke).toHaveBeenCalledWith('default_browser_open_settings', undefined);
   });
 
   it('window.openPath invokes the platform_open_path shell command', async () => {

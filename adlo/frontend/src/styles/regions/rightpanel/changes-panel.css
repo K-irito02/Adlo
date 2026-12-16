@@ -227,31 +227,13 @@
 }
 
 .adl-changes-branch-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   flex: 1;
-  overflow-y: auto;
+  min-height: 0;
   max-height: 400px;
   padding: var(--space-1);
-  /* 项目自定义细线滚动条：禁用系统原生宽条 */
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb, var(--border)) transparent;
-  scrollbar-gutter: stable;
-}
-
-.adl-changes-branch-list::-webkit-scrollbar {
-  width: 6px;
-}
-
-.adl-changes-branch-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.adl-changes-branch-list::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb, var(--border));
-  border-radius: 3px;
-}
-
-.adl-changes-branch-list::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover, var(--text-tertiary));
 }
 
 .adl-changes-branch-item {

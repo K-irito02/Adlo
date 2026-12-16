@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { IconCheck, IconChevronDown, IconChevronRight, IconPlus } from '@icons';
 import { TooltipSimple } from '@components/Tooltip';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import type { TerminalProfile } from '@stores/types';
 import type { TerminalShellMenuItem, WorkspaceMenuItem } from './useTerminalPanel';
 import { useAppStore } from '@stores/slicedStore';
@@ -219,9 +220,10 @@ export const TerminalShellSelector = React.memo(function TerminalShellSelector({
         </TooltipSimple>
       </div>
       {menuOpen ? (
-        <div
+        <MenuScrollArea
           className="adl-menu__dropdown adl-file-context__dropdown adl-terminal-shell-dropdown"
           role="menu"
+          measureDeps={[menuOpen, menuItems.length]}
         >
           {menuItems.map((item) =>
             'separator' in item ? (
@@ -236,11 +238,12 @@ export const TerminalShellSelector = React.memo(function TerminalShellSelector({
                 <span>{item.label}</span>
                 <IconChevronRight size={12} decorative />
                 {activeSubMenuId === item.id && (
-                  <div
+                  <MenuScrollArea
                     className="adl-menu__dropdown adl-menu__dropdown--sub adl-menu__dropdown--right"
                     role="menu"
                     ref={subMenuRef}
                     onMouseLeave={handleMouseLeaveSubMenuContent}
+                    measureDeps={[activeSubMenuId, item.id]}
                   >
                     {item.subMenu.map((subItem: WorkspaceMenuItem) => (
                       <button
@@ -259,7 +262,7 @@ export const TerminalShellSelector = React.memo(function TerminalShellSelector({
                         )}
                       </button>
                     ))}
-                  </div>
+                  </MenuScrollArea>
                 )}
               </div>
             ) : (
@@ -286,7 +289,7 @@ export const TerminalShellSelector = React.memo(function TerminalShellSelector({
               </button>
             ),
           )}
-        </div>
+        </MenuScrollArea>
       ) : null}
     </div>
   );

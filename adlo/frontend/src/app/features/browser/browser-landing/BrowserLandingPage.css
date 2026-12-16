@@ -1,11 +1,19 @@
 .adl-browser-landing {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+}
+
+.adl-browser-landing__container {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
+  container: browser-landing / inline-size;
 }
 
 .adl-browser-landing__content {
@@ -37,6 +45,7 @@
   border: none;
   padding: 4px 8px;
   border-radius: var(--radius-sm);
+  white-space: nowrap;
 }
 
 .adl-browser-landing__footer-btn:hover {
@@ -116,4 +125,39 @@
   font-size: 13px;
   color: var(--text-muted);
   font-style: italic;
+}
+
+@container browser-landing (max-width: 320px) {
+  .adl-browser-landing__content {
+    padding: 24px 20px 56px;
+  }
+
+  .adl-browser-landing__footer {
+    bottom: 14px;
+    left: 6px;
+    right: 6px;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+}
+
+@container browser-landing (max-width: 240px) {
+  .adl-browser-landing__content {
+    padding: 14px 10px 70px;
+  }
+
+  .adl-browser-landing__footer {
+    flex-direction: column;
+    bottom: 8px;
+    gap: 2px;
+  }
+
+  .adl-browser-landing__footer-btn {
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+
+  .adl-browser-landing__footer-divider {
+    display: none;
+  }
 }

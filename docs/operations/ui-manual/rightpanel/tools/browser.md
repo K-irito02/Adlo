@@ -12,11 +12,15 @@
 
 ## 工具栏
 
+浏览器工具栏（中心与右侧面板同构）按可用宽度分档抽屉式收起两个分隔线之间的区域：`≤190px` 收起地址搜索框、`≤165px` 收起导航模式切换、`≤125px` 收起刷新、`≤85px` 收起前进、`≤48px` 收起后退；收起过程用 `max-width/margin/opacity/visibility` 过渡（隐藏后从 Tab 顺序移除）。
+
 ### 定位选择器
 
 | 优先级 | 类型 | 选择器 |
 |--------|------|--------|
 | 1 | CSS | `.adl-tool-context--files` |
+| 2 | CSS | `.adl-tool-context__browser-mid` / `.adl-tool-context__browser-mid-inner` |
+| 3 | CSS | `data-testid="default-browser-*"`（设置页内默认浏览器块，非工具栏） |
 
 ### 操作
 
@@ -628,8 +632,11 @@ await page.click('button[aria-label="新建目录"]');
 | 选择器 | 说明 |
 |--------|------|
 | `.adl-browser-landing` | 引导页容器 |
-| `.adl-browser-landing__content` | 内容区域 |
-| `.adl-browser-landing__footer` | 底部工具栏 |
+| `.adl-browser-landing__container` | 引导页内层容器（`container: browser-landing / inline-size`，隔离 fixed 弹窗包含块） |
+| `.adl-browser-landing__content` | 内容区域（`≤320px` / `≤240px` 收紧内边距） |
+| `.adl-browser-landing__footer` | 底部工具栏（`≤320px` 可换行、`≤240px` 纵向排列并隐藏分隔线） |
+
+> 窄态响应式（容器查询）：`≤320px` 快捷导航改 `grid auto-fill minmax(48px,1fr)`、端口列表改 `minmax(132px,1fr)`；`≤240px` 快捷导航缩至 `minmax(44px,1fr)` 且端口单列。中心 `>320px` 保持原布局。
 
 #### 快捷导航
 

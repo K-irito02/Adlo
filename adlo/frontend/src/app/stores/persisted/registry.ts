@@ -56,6 +56,7 @@ import type {
 import type { SearchEngine } from '../slices/browserSearchEnginesSlice';
 import type { BrowserNavigatorMode } from '../../features/browser/useBrowserTabs';
 import type { BrowserSearchScope } from '../../features/browser/useBrowserSearch';
+import type { BrowserDefaultOpenLocation } from '../slices/browserSlice';
 import {
   LEFT_PANEL_WIDTH_MIN,
   LEFT_PANEL_WIDTH_MAX,
@@ -992,6 +993,13 @@ export const registry = {
     fallback: true,
     scope: 'global',
     read: readFlag,
+  }),
+  'adl:browser.defaultOpenLocation': defineEntry<BrowserDefaultOpenLocation>({
+    key: 'adl:browser.defaultOpenLocation',
+    field: 'browserDefaultOpenLocation',
+    fallback: 'center',
+    scope: 'global',
+    read: readStringEnum<BrowserDefaultOpenLocation>(['center', 'panel'] as const),
   }),
   'adl:browser.searchEngines': defineEntry<SearchEngine[]>({
     key: 'adl:browser.searchEngines',

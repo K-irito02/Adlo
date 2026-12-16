@@ -17,6 +17,7 @@ import {
 } from '@icons';
 import { TooltipSimple } from '@components/Tooltip';
 import { MenuHintItem } from '@components/MenuHintItem';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { WorkspaceRemoveConfirmDialog } from '@components/WorkspaceRemoveConfirmDialog';
 import { TerminalTabBar } from '../terminal/TerminalTabBar';
 import { TerminalContextMenu } from '../terminal/TerminalContextMenu';
@@ -231,11 +232,12 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
       {menuOpen && menuPosition
         ? createPortal(
             <div ref={menuContainerRef}>
-              <div
+              <MenuScrollArea
                 ref={menuClamp.menuRef}
                 className="adl-multitree-entry__menu"
                 role="menu"
                 data-menu-id={menuId}
+                measureDeps={[menuOpen, menuId]}
                 style={
                   menuClamp.adjusted
                     ? { top: menuClamp.adjusted.top, left: menuClamp.adjusted.left }
@@ -294,13 +296,14 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
                     <IconChevronRight size={12} decorative />
                   </span>
                 </div>
-              </div>
+              </MenuScrollArea>
               {subHover && subMenuPosition ? (
-                <div
+                <MenuScrollArea
                   ref={subMenuClamp.menuRef}
                   className="adl-multitree-entry__menu adl-multitree-entry__menu--sub"
                   role="menu"
                   data-menu-id={subMenuId}
+                  measureDeps={[subHover, subMenuId]}
                   style={
                     subMenuClamp.adjusted
                       ? { top: subMenuClamp.adjusted.top, left: subMenuClamp.adjusted.left }
@@ -328,7 +331,7 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
                       ) : null}
                     </button>
                   ))}
-                </div>
+                </MenuScrollArea>
               ) : null}
             </div>,
             document.body,

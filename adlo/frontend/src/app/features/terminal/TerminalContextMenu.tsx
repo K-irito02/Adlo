@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { IconPin, IconPinOff, IconEdit, IconDelete, IconArrowUpLeft } from '@icons';
 import type { ContextMenuState } from './useTerminalPanel';
 import { useTCopy } from '@i18n/useTCopy';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 
 interface TerminalContextMenuProps {
   contextMenu: ContextMenuState;
@@ -54,7 +55,7 @@ export const TerminalContextMenu = React.memo(function TerminalContextMenu({
   }
 
   return createPortal(
-    <div
+    <MenuScrollArea
       ref={menuRef}
       className="adl-sidebar-menu"
       style={{
@@ -95,7 +96,7 @@ export const TerminalContextMenu = React.memo(function TerminalContextMenu({
         </span>
         <span>{t.delete}</span>
       </button>
-    </div>,
+    </MenuScrollArea>,
     document.body,
   );
 });

@@ -41,11 +41,15 @@
   width: 160px !important;
   min-width: 160px !important;
   max-height: 220px !important;
-  overflow-y: auto !important;
-  overflow-x: hidden !important;
   margin-left: 0 !important;
   z-index: 1000 !important;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+}
+
+/* 二级菜单展开时，一级菜单内层滚动区改为可见溢出，
+   否则绝对定位的二级菜单卡片会被 overflow:auto 裁掉而不显示。 */
+.adl-terminal-shell-dropdown .adl-menu-scroll-area:has(.adl-menu__item--has-sub.is-open) {
+  overflow: visible;
 }
 
 .adl-split-pill {

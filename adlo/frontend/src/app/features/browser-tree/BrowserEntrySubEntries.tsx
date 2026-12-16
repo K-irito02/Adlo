@@ -5,6 +5,7 @@ import { TooltipSimple } from '@components/Tooltip';
 import { useTCopy } from '@i18n/useTCopy';
 import { useClampedMenuPosition, useMenuCloseOnOutsideClick } from '@features/tree/treeEntryMenus';
 import { useHintCard, HintCard } from '../../components/HintCard';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { BrowserFavicon } from '@components/BrowserFavicon';
 import { BrowserAudioIndicator } from '@components/BrowserAudioIndicator';
 import { useAppStore } from '@stores/slicedStore';
@@ -331,11 +332,12 @@ export const BrowserEntrySubEntries = React.memo(function BrowserEntrySubEntries
 
   const childMenuSlot = childMenuState
     ? createPortal(
-        <div
+        <MenuScrollArea
           ref={childMenuClamp.menuRef}
           className="adl-multitree-entry__menu"
           role="menu"
           data-menu-id="browser-child-menu"
+          measureDeps={[Boolean(childMenuState)]}
           style={
             childMenuClamp.adjusted
               ? { top: childMenuClamp.adjusted.top, left: childMenuClamp.adjusted.left }
@@ -382,7 +384,7 @@ export const BrowserEntrySubEntries = React.memo(function BrowserEntrySubEntries
               ) : null}
             </button>
           ))}
-        </div>,
+        </MenuScrollArea>,
         document.body,
       )
     : null;

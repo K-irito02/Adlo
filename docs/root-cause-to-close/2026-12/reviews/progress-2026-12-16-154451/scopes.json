@@ -1,0 +1,7 @@
+{
+  "scopes": [
+    "browser-settings-ui",
+    "default-browser-rust",
+    "menus-toolbar-landing-ui"
+  ]
+}

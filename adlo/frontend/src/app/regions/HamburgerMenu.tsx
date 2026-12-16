@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import type { CopyDict } from '../i18n/types';
 import type { MenuItem } from './titleBarMenus';
 import { IconChevronRight, IconMenu } from '../icons';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { useAppStore } from '../stores/slicedStore';
 
 const HOVER_DELAY_MS = 120;
@@ -249,7 +250,12 @@ export function HamburgerMenu({
         <IconMenu size={16} decorative />
       </button>
       {hamburgerOpen ? (
-        <div ref={dropdownRef} className="adl-hamburger__dropdown" role="menu">
+        <MenuScrollArea
+          ref={dropdownRef}
+          className="adl-hamburger__dropdown"
+          role="menu"
+          measureDeps={[hamburgerOpen, categories.length]}
+        >
           {categories.map((cat, index) => {
             const hasSubmenu = cat.items && cat.items.length > 0;
             return (
@@ -283,12 +289,13 @@ export function HamburgerMenu({
                   {hasSubmenu ? <IconChevronRight size={12} decorative /> : null}
                 </button>
                 {hasSubmenu && hoveredMenuCategory === cat.id ? (
-                  <div
+                  <MenuScrollArea
                     ref={submenuRef}
                     className={`adl-hamburger__submenu${flipUp ? ' adl-hamburger__submenu--flip' : ''}`}
                     role="menu"
                     onMouseEnter={handleSubmenuEnter}
                     onMouseLeave={handleSubmenuLeave}
+                    measureDeps={[hoveredMenuCategory, cat.items?.length]}
                   >
                     {cat.items!.map((item, idx) => {
                       if (item.separator) {
@@ -317,12 +324,12 @@ export function HamburgerMenu({
                         </button>
                       );
                     })}
-                  </div>
+                  </MenuScrollArea>
                 ) : null}
               </div>
             );
           })}
-        </div>
+        </MenuScrollArea>
       ) : null}
     </div>
   );

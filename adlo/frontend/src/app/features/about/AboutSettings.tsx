@@ -135,11 +135,7 @@ export function AboutSettings() {
       : ABOUT_URLS.repository;
     openUrlByMethod(`${releaseBase}/releases`);
     const target =
-      linkOpenMethod === 'external'
-        ? t.updateNotesOpenedExternal
-        : linkOpenMethod === 'middle'
-          ? t.updateNotesOpenedMiddle
-          : t.updateNotesOpenedPanel;
+      linkOpenMethod === 'middle' ? t.updateNotesOpenedMiddle : t.updateNotesOpenedPanel;
     showToast(formatT(t, 'updateNotesOpened', { target }), 'success');
   }, [linkOpenMethod, showToast, t, updateSource]);
 

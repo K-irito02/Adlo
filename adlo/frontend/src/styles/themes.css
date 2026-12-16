@@ -88,6 +88,9 @@ html:not(.no-transition) [data-theme] {
 
   /* === Accent / Primary Action === */
   --accent: #2563eb;
+  /* 与内置翻译插件兼容提示同源的淡蓝提示（直角、蓝底蓝字）。 */
+  --adl-compat-bg: color-mix(in srgb, #2563eb 8%, transparent);
+  --adl-compat-fg: #3c68ca;
   --accent-hover: #1d4ed8;
   --accent-active: #1e40af;
   --accent-soft: rgba(37, 99, 235, 0.1);
@@ -437,6 +440,9 @@ html:not(.no-transition) [data-theme] {
 
   /* === Accent / Primary Action === */
   --accent: #60a5fa;
+  /* 与内置翻译插件兼容提示同源的淡蓝提示（直角、蓝底蓝字）。 */
+  --adl-compat-bg: color-mix(in srgb, #60a5fa 8%, transparent);
+  --adl-compat-fg: #6691c6;
   --accent-hover: #93bbfd;
   --accent-active: #3b82f6;
   --accent-soft: rgba(96, 165, 250, 0.15);

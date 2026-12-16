@@ -1,20 +1,10 @@
 import { useAppStore } from '@stores/slicedStore';
 import { isExternalWorkspaceId } from '@stores/actions/externalWorkspace';
-import { isTauriShell } from '@shared/env';
 import { joinPathSegments } from '@utils/workspacePaths';
-import { toLocalFileUrl } from '@shared/localFilePath';
 import type { WorkspaceTreeNode } from '../../../kernel/types-workspace-files';
 import { resolveAppLanguage } from '../../i18n/resolveLanguage';
 import { browserZh } from '../../i18n/zh-CN/browser';
 import { browserEn } from '../../i18n/en-US/browser';
-
-function openExternal(url: string): void {
-  if (isTauriShell()) {
-    void window.digitalLife?.window?.openExternal(url);
-  } else {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
-}
 
 function toForwardSlashes(value: string): string {
   return value.replace(/\\/g, '/');
@@ -94,28 +84,16 @@ function normalizeAbsolutePath(absPath: string): string | null {
   return `${match[1]}/${resolved.join('/')}`;
 }
 
-/**
- * 本地绝对路径转 `file://` URL（外部打开兜底用）。
- * 调用方只会在已识别为本地路径时调用；极端非法输入回退正斜杠原串。
- */
-function toFileUrl(absPath: string): string {
-  return toLocalFileUrl(absPath) ?? toForwardSlashes(absPath);
-}
-
 /** 取路径的父目录（去掉最后一个分隔符之后的部分）；无分隔符时返回 ''。 */
 function parentDirectory(currentRelPath: string): string {
   const lastSeparator = Math.max(currentRelPath.lastIndexOf('/'), currentRelPath.lastIndexOf('\\'));
   return lastSeparator >= 0 ? currentRelPath.slice(0, lastSeparator) : '';
 }
 
-/** 按「网址链接」设置打开一个 URL。中心/右面板均为新建标签，绕过就地/新建双态开关。 */
+/** 按「内部网址链接打开位置」设置打开一个 URL。中心/右面板均为新建标签，绕过就地/新建双态开关。 */
 export function openUrlByMethod(url: string): void {
   const state = useAppStore.getState();
-  const method = state.appInfo?.config?.linkOpenMethod ?? 'panel';
-  if (method === 'external') {
-    openExternal(url);
-    return;
-  }
+  const method = state.appInfo?.config?.linkOpenMethod ?? 'middle';
   if (method === 'middle') {
     const id = state.browserOpenTab(url, undefined, undefined, undefined, 'center');
     if (id) {
@@ -136,7 +114,7 @@ export interface LinkWorkspaceTarget {
 /**
  * 链接归属工作区：优先用文件/预览自身的工作区（跨工作区预览时与当前工作区
  * 可能不同，见事项 6：必须按文件所属工作区解析相对路径），找不到时回退
- * 当前工作区；都没有则返回 null（调用方回退外部打开）。
+ * 当前工作区；都没有则返回 null（调用方按无法解析处理）。
  */
 export function resolveLinkWorkspace(workspaceId?: string): LinkWorkspaceTarget | null {
   const state = useAppStore.getState();
@@ -175,14 +153,9 @@ export function resolveOwningWorkspace(absPath: string): LinkWorkspaceTarget | n
   return candidates[0] ?? null;
 }
 
-/** 按「文件」设置打开一个本地绝对路径。 */
+/** 本地文件始终在右侧「文件」面板打开（不再提供系统默认应用选项）。 */
 export function openFileByMethod(absPath: string, workspaceId?: string): void {
   const state = useAppStore.getState();
-  const method = state.appInfo?.config?.fileOpenMethod ?? 'panel';
-  if (method === 'external') {
-    openExternal(toFileUrl(absPath));
-    return;
-  }
   // Agent links often carry an absolute path without a workspace id. Prefer the
   // recent workspace that actually contains the file over the current workspace.
   const explicit = resolveLinkWorkspace(workspaceId);
@@ -275,7 +248,7 @@ export function revealWorkspaceDirectory(workspaceId: string, relPath: string): 
 
 /**
  * Markdown 正文文件链接统一入口：解析为工作区内绝对路径后，
- * 若目标是文件树中的已知目录则在文件树定位展开，否则按「文件」设置打开。
+ * 若目标是文件树中的已知目录则在文件树定位展开，否则在右侧文件面板打开。
  */
 export function openMarkdownFileLink(
   workspaceId: string | undefined,
@@ -312,7 +285,7 @@ export function openMarkdownFileLink(
 
 /**
  * 将 Markdown 正文中的文件链接解析为工作区内的绝对路径。
- * 相对链接基于当前 md 文件所在目录解析，`..` 上溢出或指向工作区外时返回 null（由调用方回退外部打开）。
+ * 相对链接基于当前 md 文件所在目录解析，`..` 上溢出或指向工作区外时返回 null（调用方不打开该链接）。
  */
 export function resolveMarkdownFileLink(
   workspaceRoot: string,

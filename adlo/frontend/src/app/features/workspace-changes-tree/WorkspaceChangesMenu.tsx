@@ -4,6 +4,7 @@ import type { CopyDict } from '@i18n';
 import { IconCopy, IconEyeOff, IconFolderOpen } from '@icons';
 import { BranchMenuItem } from '@regions/right-panel/panels/BranchSubCard';
 import { MenuHintItem } from '@components/MenuHintItem';
+import { MenuScrollArea } from '@components/MenuScrollArea';
 import { useClampedMenuPosition } from '@features/tree/treeEntryMenus';
 
 export interface WorkspaceChangesMenuProps {
@@ -98,11 +99,12 @@ export const WorkspaceChangesMenu = React.memo(function WorkspaceChangesMenu({
   }
 
   return createPortal(
-    <div
+    <MenuScrollArea
       ref={menuRef}
       className="adl-multitree-entry__menu"
       role="menu"
       data-menu-id={menuId}
+      measureDeps={[menuOpen, menuId]}
       style={
         adjusted
           ? { top: adjusted.top, left: adjusted.left }
@@ -201,7 +203,7 @@ export const WorkspaceChangesMenu = React.memo(function WorkspaceChangesMenu({
         <IconCopy size={14} />
         {t.fileCopyRelativePath}
       </button>
-    </div>,
+    </MenuScrollArea>,
     document.body,
   );
 });

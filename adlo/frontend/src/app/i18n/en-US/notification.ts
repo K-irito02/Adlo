@@ -25,7 +25,6 @@ export const notificationEn = {
   updateNotesOpened: 'Release notes opened in {target}',
   updateNotesOpenedPanel: 'the browser panel on the right',
   updateNotesOpenedMiddle: 'the center area',
-  updateNotesOpenedExternal: 'your external browser',
   updateUnsupported: 'Browser mode updates with its host build; no in-app updater',
   aboutUpdateCheck: 'Check for updates',
   aboutUpdateUpToDate: 'Up to date',

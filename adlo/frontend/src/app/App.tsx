@@ -25,6 +25,7 @@ import { ConflictModal } from './components/ConflictModal';
 import { StartupOverlayWrapper } from './components/StartupOverlayWrapper';
 import { useBrowserAgentLinkSubscription } from './features/browser/useBrowserAgentLinkSubscription';
 import { useBrowserNewTabSubscription } from './features/browser/useBrowserNewTabSubscription';
+import { useExternalOpenSubscription } from './features/browser/useExternalOpenSubscription';
 import { useBrowserDownloads } from './features/browser/useBrowserDownloads';
 import { useGlobalBrowserMeta } from './features/browser/useGlobalBrowserMeta';
 import { useBrowserSystemMedia } from './features/browser/useBrowserSystemMedia';
@@ -85,6 +86,7 @@ export function App() {
     useAppStore.getState().browserOpenNewWindowTab(request);
   }, []);
   useBrowserNewTabSubscription(handleBrowserNewTab);
+  useExternalOpenSubscription();
 
   useGlobalBrowserMeta();
   // 下载事件订阅属于 App 级能力：中心标签条的下载按钮、A+ 自动关闭下载标签都

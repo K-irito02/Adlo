@@ -24,7 +24,6 @@ const baseConfig: ConfigSnapshot = {
   workspaceNaturalOrder: [],
   browserInactiveTabSuspendMs: 3_600_000,
   linkOpenMethod: 'panel',
-  fileOpenMethod: 'panel',
   agentLinkIntercept: false,
   agentSiteWhitelist: [],
   agentSiteRules: [],
@@ -197,13 +196,11 @@ describe('applyPreferencePatch', () => {
   it('merges open-method and agent-intercept fields', () => {
     const base = { ...baseConfig };
     const merged = applyPreferencePatch(base, {
-      linkOpenMethod: 'external',
-      fileOpenMethod: 'external',
+      linkOpenMethod: 'middle',
       agentLinkIntercept: true,
       agentSiteWhitelist: [{ alias: '工作台', origin: 'http://127.0.0.1:3080' }],
     });
-    expect(merged.linkOpenMethod).toBe('external');
-    expect(merged.fileOpenMethod).toBe('external');
+    expect(merged.linkOpenMethod).toBe('middle');
     expect(merged.agentLinkIntercept).toBe(true);
     expect(merged.agentSiteWhitelist).toEqual([
       { alias: '工作台', origin: 'http://127.0.0.1:3080' },
