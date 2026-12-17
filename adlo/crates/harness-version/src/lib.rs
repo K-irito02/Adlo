@@ -926,7 +926,7 @@ async fn cached_system_dsh_version(path: &Path) -> Option<String> {
 
 /// `--version` 探测候选（纯函数，便于单测）：Windows 上 npm 系安装首行常为无后缀
 /// shim（如 `…\node_global\dsh`），直接 spawn 报 193（`%1 不是有效的 Win32 应用程序`）；
-/// 与 `webapp-host::spawn_capturing` 同口径追加 `.cmd` 回退。去重保序，原 path 优先。
+/// 与 `adl_hosted::proc_host` 的 spawn `.cmd` 兜底同口径追加 `.cmd` 回退；去重保序，原 path 优先。
 pub fn system_probe_candidates(path: &Path) -> Vec<PathBuf> {
     let mut out = vec![path.to_path_buf()];
     #[cfg(target_os = "windows")]

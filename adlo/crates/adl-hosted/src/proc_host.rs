@@ -38,7 +38,8 @@ fn strip_ansi(s: &str) -> String {
 /// 日志脱敏：去掉 URL 的 query 与 fragment 再记录。
 /// 启动打印的真实入口 URL 常含一次性认证参数（如 `?token=xxx`），属凭据，
 /// 禁止进普通日志。脱敏后仅保留 origin + path，定位问题足够（端口/落点仍可见）。
-fn redact_url_for_log(url: &str) -> String {
+/// 公共层：adl-webapp-host 转发给 server/dsh 日志使用。
+pub fn redact_url_for_log(url: &str) -> String {
     let stripped = strip_ansi(url);
     let mut out = String::with_capacity(stripped.len());
     for c in stripped.chars() {
@@ -83,7 +84,8 @@ fn is_sensitive_arg_name(name: &str) -> bool {
 /// 文本脱敏：把敏感参数（`token=`/`key=`/`secret=`/`password=`/`authorization=`）
 /// 的值替换为 `<redacted>`（值到空白/引号/括号/`&` 为止，大小写不敏感）。
 /// stdout/stderr 整行 debug 记录前调用；解析仍用原始行。
-fn redact_secret_params(text: &str) -> String {
+/// 公共层：adl-webapp-host 等 sibling crate 记录子进程输出前复用。
+pub fn redact_secret_params(text: &str) -> String {
     let cleaned = strip_ansi(text);
     let lower = cleaned.to_ascii_lowercase();
     let mut out = String::with_capacity(cleaned.len());
@@ -109,7 +111,7 @@ fn redact_secret_params(text: &str) -> String {
 
 /// argv 脱敏：`--token value` 遮蔽下一个值，`--key=value`/`token=value`
 /// 遮蔽等号后的值；其余参数保持原样（仅内嵌敏感参数做文本脱敏）。
-/// 同时供 `webapp-host` 等 sibling crate 记录 spawn 参数前复用。
+/// 公共层：adl-webapp-host 等 sibling crate 记录 spawn 参数前复用。
 pub fn redact_args_for_log(args: &[String]) -> Vec<String> {
     let mut out = Vec::with_capacity(args.len());
     let mut redact_next = false;
@@ -141,7 +143,8 @@ pub fn redact_args_for_log(args: &[String]) -> Vec<String> {
 /// 约定：`marker` 行内优先取首个 loopback 真实入口
 ///（含一次性 `?token=` 等认证参数，LAN 地址在括号内会被自然忽略，
 /// 因为 loopback 项排在前面；若无 loopback 项则回退首个 URL）。
-fn extract_launch_url(line: &str, marker: &str) -> Option<String> {
+/// 公共层：adl-webapp-host 转发给各自定义 marker 的本地 Web 应用宿主复用。
+pub fn extract_launch_url(line: &str, marker: &str) -> Option<String> {
     let idx = line.find(marker)?;
     let mut rest = &line[idx + marker.len()..];
     let mut first: Option<String> = None;
@@ -182,7 +185,8 @@ fn extract_launch_url(line: &str, marker: &str) -> Option<String> {
 /// 解析顺序必须先处理方括号再处理端口：
 /// `[::1]:3080` 须先取括号内主体 `::1`；若先按 `:port` 切分，
 /// `localhost:3080` 会被误判为纯 IPv6 字面量（R1 复审发现的真 bug）。
-fn is_loopback_url(url: &str) -> bool {
+/// 公共层：launch URL 提取与其它进程宿主共用。
+pub fn is_loopback_url(url: &str) -> bool {
     let after_scheme = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
     let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or(after_scheme);
     let host_port = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
@@ -205,6 +209,13 @@ fn is_loopback_url(url: &str) -> bool {
 /// 共享的 URL 槽：stdout 读取任务写入，spawn 轮询读取。
 type UrlSlot = Arc<StdMutex<Option<String>>>;
 
+/// Windows spawn 失败时的 `.cmd` 兜底候选：无 `.cmd` 后缀时追加一次。
+/// `.cmd` 路径本身不再追加，避免生成 `.cmd.cmd`。
+#[cfg(any(windows, test))]
+fn cmd_fallback_program(program: &str) -> Option<String> {
+    if program.ends_with(".cmd") { None } else { Some(format!("{program}.cmd")) }
+}
+
 /// spawn 子进程并持续 drain stdout/stderr（避免管道填满阻塞子进程），
 /// 同时从 stdout 中解析打印出的真实入口 URL（`marker` 由调用方按应用指定）。
 /// marker 为 `&'static str`：调用方传模块级常量即可。
@@ -222,8 +233,7 @@ fn spawn_capturing(
         Err(e) => {
             #[cfg(target_os = "windows")]
             {
-                if !program.ends_with(".cmd") {
-                    let cmd_program = format!("{program}.cmd");
+                if let Some(cmd_program) = cmd_fallback_program(program) {
                     tracing::warn!(
                         ?program,
                         ?cmd_program,
@@ -316,7 +326,8 @@ async fn wait_for_authenticated_url(slot: &UrlSlot, fallback: &str, wait: Durati
 }
 
 /// 快速检查端口是否可达（TCP 连接检查，带超时）。
-async fn check_port_fast(port: u16) -> bool {
+/// 公共层：adl-webapp-host 转发给 server/dsh 运行态探测复用。
+pub async fn check_port_fast(port: u16) -> bool {
     use tokio::net::TcpStream;
     matches!(
         tokio::time::timeout(
@@ -470,6 +481,139 @@ mod tests {
             redact_secret_params("x?Token=abc&KEY=def&plain=1"),
             "x?Token=<redacted>&KEY=<redacted>&plain=1"
         );
+    }
+
+    #[test]
+    fn redacts_all_sensitive_params_in_urls_and_log_lines() {
+        let line = "dsh web: http://127.0.0.1:3080/?token=abc&key=xyz&secret=s&password=p&authorization=a (LAN: x)";
+        assert_eq!(
+            redact_secret_params(line),
+            "dsh web: http://127.0.0.1:3080/?token=<redacted>&key=<redacted>&secret=<redacted>&password=<redacted>&authorization=<redacted> (LAN: x)"
+        );
+        assert_eq!(
+            redact_secret_params("KEY=a Secret=b password=c authorization=d token=e plain=1"),
+            "KEY=<redacted> Secret=<redacted> password=<redacted> authorization=<redacted> token=<redacted> plain=1"
+        );
+    }
+
+    #[test]
+    fn redacts_url_queries_for_logs() {
+        assert_eq!(
+            redact_url_for_log(
+                "http://127.0.0.1:3080/?token=abc&key=def&secret=g&password=h&authorization=i"
+            ),
+            "http://127.0.0.1:3080/"
+        );
+        assert_eq!(
+            redact_url_for_log("http://127.0.0.1:3080/path?key=def#frag"),
+            "http://127.0.0.1:3080/path"
+        );
+        assert_eq!(redact_url_for_log("http://127.0.0.1:3080/."), "http://127.0.0.1:3080/");
+    }
+
+    #[test]
+    fn redacts_all_sensitive_argv_forms() {
+        let args: Vec<String> = [
+            "--secret",
+            "s",
+            "--password=hunter2",
+            "--authorization",
+            "Bearer x",
+            "--client-secret=cs",
+            "--user-password",
+            "pw",
+            "secret=inline",
+            "password=inline",
+            "authorization=inline",
+            "https://h/?token=t&secret=s&password=p",
+            "--port",
+            "3080",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(
+            redact_args_for_log(&args),
+            vec![
+                "--secret".to_string(),
+                "<redacted>".to_string(),
+                "--password=<redacted>".to_string(),
+                "--authorization".to_string(),
+                "<redacted>".to_string(),
+                "--client-secret=<redacted>".to_string(),
+                "--user-password".to_string(),
+                "<redacted>".to_string(),
+                "secret=<redacted>".to_string(),
+                "password=<redacted>".to_string(),
+                "authorization=<redacted>".to_string(),
+                "https://h/?token=<redacted>&secret=<redacted>&password=<redacted>".to_string(),
+                "--port".to_string(),
+                "3080".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn extract_launch_url_selects_loopback_and_trims_punctuation() {
+        let line =
+            "dsh web: http://192.168.1.2:3080/?token=x (loopback http://127.0.0.1:3080/?token=x)";
+        assert_eq!(
+            extract_launch_url(line, "dsh web:").as_deref(),
+            Some("http://127.0.0.1:3080/?token=x")
+        );
+        let line = "dsh web: <http://127.0.0.1:3080/?token=abc123>,";
+        assert_eq!(
+            extract_launch_url(line, "dsh web:").as_deref(),
+            Some("http://127.0.0.1:3080/?token=abc123")
+        );
+        let line = "agent web: https://127.0.0.1:4099/?auth=xyz";
+        assert_eq!(
+            extract_launch_url(line, "agent web:").as_deref(),
+            Some("https://127.0.0.1:4099/?auth=xyz")
+        );
+        assert!(extract_launch_url(line, "dsh web:").is_none());
+        assert!(extract_launch_url("dsh web: startup failed", "dsh web:").is_none());
+    }
+
+    #[test]
+    fn is_loopback_url_handles_bracket_and_port_forms() {
+        for url in [
+            "http://127.0.0.1:3080/",
+            "http://localhost:3080/?token=x",
+            "http://LOCALHOST:3080/",
+            "http://[::1]:3080/",
+            "http://user:pw@127.0.0.1:3080/",
+        ] {
+            assert!(is_loopback_url(url), "{url}");
+        }
+        for url in ["http://192.168.1.10:3080/", "http://[2001:db8::1]:3080/", "not a url"] {
+            assert!(!is_loopback_url(url), "{url}");
+        }
+    }
+
+    #[tokio::test]
+    async fn wait_for_authenticated_url_returns_captured_immediately() {
+        let slot: UrlSlot = Arc::new(StdMutex::new(Some("http://127.0.0.1:3080/?token=x".into())));
+        let got =
+            wait_for_authenticated_url(&slot, "http://127.0.0.1:3080/", Duration::from_secs(5))
+                .await;
+        assert_eq!(got, "http://127.0.0.1:3080/?token=x");
+    }
+
+    #[tokio::test]
+    async fn wait_for_authenticated_url_falls_back_to_bare_on_timeout() {
+        let slot: UrlSlot = Arc::new(StdMutex::new(None));
+        let got =
+            wait_for_authenticated_url(&slot, "http://127.0.0.1:3080/", Duration::from_millis(50))
+                .await;
+        assert_eq!(got, "http://127.0.0.1:3080/");
+    }
+
+    #[test]
+    fn cmd_fallback_program_appends_cmd_once() {
+        assert_eq!(cmd_fallback_program("dsh"), Some("dsh.cmd".to_string()));
+        assert_eq!(cmd_fallback_program(r"C:\bin\node"), Some(r"C:\bin\node.cmd".to_string()));
+        assert_eq!(cmd_fallback_program("dsh.cmd"), None);
     }
 
     #[cfg(windows)]
