@@ -50,7 +50,7 @@
   - rev2：Standards `no actionable defects`、Spec `all 12 candidates meet their cards`（均 0 缺陷）；`check-review-gate --phase exit` OK（R1 `deepening-round@rev3`、R2 `deepening-round@rev2` 均零）。
 - **optional 未修（记录理由）**：`adl-env` `source_for`/`slot_mut` 同构 match（重构收益低、非死代码）；`depLabels` 类型弱化；SDK README 未单列 `BUILTIN_TRANSLATE_PLUGIN_ID` 符号（描述行已含其值）；`pre-commit-plan` 单测标题措辞；`README_PATH` 正则可收窄；`EnvironmentSettings` 注释可指向 `ENV_DEPENDENCY_KEYS`；`default_browser` 部分写注册表预存行为（带失败用例说明）；webapp-host 端口顺序 helper 级锁定（生产入口直接调 helper）。详见两份 R2 rev1 findings「记录不修」。
 - **文档同步**：见 `docs/root-cause-to-close/2026-12/progress-2026-12-17-190412.md` P5 十类表态与台账；新增 ADR-0054 并登记；SPEC §6、env-dependency-management、builtin-browser、package-index、quality-gates、commands 及规则镜像已同步。
-- **最终状态**：工作树干净、改动全部在本地 `slot-1`（未 push；待用户决定推送）。
+- **最终状态**：已 ff 合并进 `main` 并对齐 `slot-1` / `slot-2`（三树同 @ `a8b3c3d9d`）；已推送 origin（GitHub）与 gitee，GitHub CI 通过；工作树干净，会话注册表已 `close --status merged`。
 
 ## 怎么复核
 
