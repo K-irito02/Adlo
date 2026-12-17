@@ -11,9 +11,8 @@
  * - 行级 `source-assertion-allow` 或文件级同标记
  * - 负向断言（`not.toContain`）不检查（常用于断言旧引用已删除）
  *
- * 用法：node scripts/check-source-assertions.mjs [--base <ref>]
+ * 用法：node scripts/check-source-assertions.mjs
  */
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -22,14 +21,6 @@ import { fileURLToPath } from "node:url";
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..", "..");
 const ALLOW_MARKER = "source-assertion-allow";
-
-function git(args) {
-  return execFileSync("git", ["-c", "core.quotepath=false", ...args], {
-    cwd: repoRoot,
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-  });
-}
 
 /** 候选测试文件：前端 src/dev 下的 .test.ts(x)。 */
 export function listTestFiles(root) {

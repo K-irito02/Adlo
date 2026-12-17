@@ -40,24 +40,6 @@ export function isLinkedDir(fullPath) {
   }
 }
 
-/** 目录内文件的最新 mtime（跳过 `.git` 与 junction/符号链接）。 */
-export function newestMtimeMs(root) {
-  let newest = 0;
-  const walk = (dir) => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (isLinkedDir(full) || entry.name === ".git") continue;
-      if (entry.isDirectory()) {
-        walk(full);
-      } else if (entry.isFile()) {
-        newest = Math.max(newest, fs.statSync(full).mtimeMs);
-      }
-    }
-  };
-  if (fs.existsSync(root)) walk(root);
-  return newest;
-}
-
 /** 读取一个技能的 `.agents` 快照（缺目录/链接目录返回 null）。 */
 export function snapshotSkill(worktree, name, options = {}) {
   const dir = path.join(worktree.path, ".agents/skills", name);

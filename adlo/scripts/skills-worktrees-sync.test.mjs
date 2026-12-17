@@ -7,7 +7,6 @@ import path from "node:path";
 import {
   backupOrphanDirs,
   chooseSkillWinner,
-  newestMtimeMs,
   parseDirtySkillNames,
   planWorktreeSkills,
   snapshotSkill,
@@ -39,18 +38,6 @@ function writeMirror(worktree, tree, skill, rel, content, mtimeMs) {
   if (mtimeMs !== undefined) fs.utimesSync(file, new Date(mtimeMs), new Date(mtimeMs));
   return file;
 }
-
-test("newestMtimeMs reads the newest file inside a skill tree", () => {
-  const { root, worktrees } = makeWorktrees();
-  try {
-    writeSkill(worktrees[0], "demo", "SKILL.md", "a\n", 1_000);
-    writeSkill(worktrees[0], "demo", "references/a.md", "b\n", 2_000);
-    writeSkill(worktrees[0], "demo", "references/b.md", "c\n", 3_000);
-    assert.equal(newestMtimeMs(path.join(worktrees[0].path, ".agents/skills/demo")), 3_000);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
 
 test("chooseSkillWinner selects the newest tree copy and reports same-time conflicts", () => {
   const { root, worktrees } = makeWorktrees();
