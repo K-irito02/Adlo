@@ -78,6 +78,19 @@ function effectiveCategories(categories: PluginCategory[]): PluginCategory[] {
   ];
 }
 
+/** 分类 id 是否属于生效分类集合（含始终存在的默认分类）。 */
+export function isKnownPluginCategory(state: PluginCategoryMoveState, categoryId: string): boolean {
+  return effectiveCategories(state.pluginCategories).some((category) => category.id === categoryId);
+}
+
+/** 分类的父分类 id；顶层分类与默认分类为 `null`。 */
+export function pluginCategoryParentOf(
+  state: PluginCategoryMoveState,
+  categoryId: string,
+): string | null {
+  return state.pluginCategories.find((category) => category.id === categoryId)?.parent ?? null;
+}
+
 /** `id` 是否为 `ancestorId` 的子孙分类（用于阻止把父目录拖进自己的后代）。 */
 export function isDescendant(
   categories: PluginCategory[],
@@ -100,6 +113,19 @@ export function isDescendant(
 }
 
 /**
+ * 把「移动前序列里算出的落点下标」换算成移除被拖项之后的列表下标：
+ * 被拖项原本位于目标位置之前时需要前移一位，与 `reinsert` 的去重后插入口径一致。
+ */
+export function indexAfterRemoving(
+  sequence: readonly string[],
+  movingKey: string,
+  index: number,
+): number {
+  const movingIndex = sequence.indexOf(movingKey);
+  return movingIndex >= 0 && movingIndex < index ? index - 1 : index;
+}
+
+/**
  * 把「某种前顺序 + 新位置」表述为「去掉 id 后在某下标插入」。下标按去重后的列表计算。
  * 找不到 id 时按末尾插入处理。
  */
@@ -110,11 +136,10 @@ function reinsert(list: string[], id: string, index: number): string[] {
   return without;
 }
 
-function pluginParentOf(state: PluginCategoryMoveState, pluginId: string): string {
+/** 插件当前生效的分类归属；未归属或归属悬空（分类已不存在）时回落到默认分类。 */
+export function pluginParentOf(state: PluginCategoryMoveState, pluginId: string): string {
   const assigned = state.pluginCategoryByPlugin[pluginId] ?? DEFAULT_PLUGIN_CATEGORY;
-  return effectiveCategories(state.pluginCategories).some((c) => c.id === assigned)
-    ? assigned
-    : DEFAULT_PLUGIN_CATEGORY;
+  return isKnownPluginCategory(state, assigned) ? assigned : DEFAULT_PLUGIN_CATEGORY;
 }
 
 /** 某分类下「没有用户自定义顺序时」的同级序列：子目录在前、插件在后。 */
@@ -168,7 +193,7 @@ export function validatePluginCategoryMove(
       return 'plugin-not-found';
     }
     const targetCategory = move.target.categoryId;
-    if (!effectiveCategories(state.pluginCategories).some((c) => c.id === targetCategory)) {
+    if (!isKnownPluginCategory(state, targetCategory)) {
       return 'target-missing';
     }
     return null;
@@ -191,7 +216,7 @@ export function validatePluginCategoryMove(
     return 'category-into-self';
   }
   if (nextParent !== null) {
-    if (!effectiveCategories(categories).some((category) => category.id === nextParent)) {
+    if (!isKnownPluginCategory(state, nextParent)) {
       return 'target-missing';
     }
     if (isDescendant(categories, nextParent, move.id)) {
