@@ -19,11 +19,18 @@ import type { InjectionReport } from './plugin';
 
 export const PLUGIN_BUS_VERSION = 1;
 
+/** 内置翻译插件 id，与 `adl_server::builtin_plugins::TRANSLATE_PLUGIN_ID` 一致。 */
+const BUILTIN_TRANSLATE_PLUGIN_ID = 'adlo.builtin.translate';
+
 /** 存储键上限，与内核 `storage::KEY_MAX_BYTES` 一致（超限由内核再拒一次）。 */
 const KEY_MAX_BYTES = 256;
 
 /** 键不合规时的统一响应文案（`plugin.storage.*` 三个方法共用）。 */
 const INVALID_KEY_MESSAGE = 'storage key must be a non-empty string of at most 256 bytes';
+
+/** 翻译语言对参数不合规时的响应文案（install / uninstall 共用）。 */
+const INVALID_PACK_PARAMS_MESSAGE =
+  'translation pack requires explicit non-empty source and target strings';
 
 export interface PluginBusContext {
   pluginId: string;
@@ -40,7 +47,7 @@ export interface PluginBusHost {
   /** 把插件的声明式脚本注入当前活动标签页；浏览器模式回 `NOT_SUPPORTED`。 */
   injectContent(pluginId: string): Promise<IpcResult<InjectionReport>>;
   /**
-   * 翻译能力代理。只有声明了 `panel.ui` 的翻译类插件会用到。
+   * 翻译能力代理。仅限内置翻译插件（见 `BUILTIN_TRANSLATE_PLUGIN_ID`）调用。
    *
    * 为什么走总线而不是让面板直接调 `window.digitalLife`：插件面板运行在
    * `sandbox="allow-scripts"` 的 opaque origin 里，拿不到宿主全局对象。
@@ -67,23 +74,44 @@ export interface PluginBusResponse {
   error?: { code: string; message: string };
 }
 
-/** 方法到必需能力的映射；`null` 表示无需授权（只读宿主信息）。 */
+/** 一条总线方法的授权策略：必需能力 + 可选的插件身份限制。 */
+interface PluginBusMethodPolicy {
+  /** 必需能力 ID；`null` 表示无需授权。 */
+  readonly capability: string | null;
+  /** 仅该插件身份可调用；缺省表示任何已获能力的插件均可。 */
+  readonly pluginId?: string;
+}
+
+/**
+ * 总线方法 → 必需能力 / 身份限制的映射表（宿主侧）。
+ *
+ * 插件侧 SDK 的 `requiredCapability` 与这里的 `capability` 保持一致
+ * （由 `packages/plugin-sdk/test/capability-parity.test.mjs` 锁定）。
+ * `translate.*` 管理共享翻译模型，除 `panel.ui` 外还限定内置翻译插件身份，
+ * 避免任意面板插件触发模型下载/删除。
+ */
+export const PLUGIN_BUS_METHOD_POLICIES: Readonly<Record<string, PluginBusMethodPolicy>> = {
+  'host.info': { capability: null },
+  'plugin.storage.get': { capability: 'plugin.storage' },
+  'plugin.storage.set': { capability: 'plugin.storage' },
+  'plugin.storage.delete': { capability: 'plugin.storage' },
+  'browser.inject': { capability: 'browser.contentScript' },
+  'translate.status': { capability: 'panel.ui', pluginId: BUILTIN_TRANSLATE_PLUGIN_ID },
+  'translate.install': { capability: 'panel.ui', pluginId: BUILTIN_TRANSLATE_PLUGIN_ID },
+  'translate.uninstall': { capability: 'panel.ui', pluginId: BUILTIN_TRANSLATE_PLUGIN_ID },
+};
+
+function policyFor(method: string): PluginBusMethodPolicy | null {
+  // 方法名来自消息载荷，这里用自有属性判定，避免 `constructor` / `__proto__`
+  // 命中原型链上的对象。
+  return Object.hasOwn(PLUGIN_BUS_METHOD_POLICIES, method)
+    ? PLUGIN_BUS_METHOD_POLICIES[method]
+    : null;
+}
+
+/** 方法到必需能力的映射；`null` 表示无需授权或未知方法。 */
 export function requiredCapability(method: string): string | null {
-  switch (method) {
-    case 'plugin.storage.get':
-    case 'plugin.storage.set':
-    case 'plugin.storage.delete':
-      return 'plugin.storage';
-    case 'browser.inject':
-      return 'browser.contentScript';
-    // 翻译能力要求面板 UI 授权：没有面板就没有触发下载/卸载的入口。
-    case 'translate.status':
-    case 'translate.install':
-    case 'translate.uninstall':
-      return 'panel.ui';
-    default:
-      return null;
-  }
+  return policyFor(method)?.capability ?? null;
 }
 
 function isRequest(payload: unknown): payload is PluginBusRequest {
@@ -181,12 +209,20 @@ export async function handlePluginBusRequest(
   }
   const { id, method, params } = payload;
 
-  const required = requiredCapability(method);
+  const policy = policyFor(method);
+  const required = policy?.capability ?? null;
   if (required !== null && !context.grants.includes(required)) {
     return failure(
       id,
       'PLUGIN_CAPABILITY_DENIED',
       `plugin ${context.pluginId} has not been granted capability ${required}`,
+    );
+  }
+  if (policy?.pluginId !== undefined && context.pluginId !== policy.pluginId) {
+    return failure(
+      id,
+      'PLUGIN_CAPABILITY_DENIED',
+      `method ${method} is reserved for plugin ${policy.pluginId}`,
     );
   }
 
@@ -270,6 +306,9 @@ export async function handlePluginBusRequest(
         return failure(id, 'PLUGIN_CAPABILITY_DENIED', 'host does not expose translation');
       }
       const target = readPackParams(params);
+      if (target === null) {
+        return failure(id, 'PLUGIN_BAD_PARAMS', INVALID_PACK_PARAMS_MESSAGE);
+      }
       return forward(
         id,
         () => proxy.install(target.source, target.target),
@@ -282,6 +321,9 @@ export async function handlePluginBusRequest(
         return failure(id, 'PLUGIN_CAPABILITY_DENIED', 'host does not expose translation');
       }
       const target = readPackParams(params);
+      if (target === null) {
+        return failure(id, 'PLUGIN_BAD_PARAMS', INVALID_PACK_PARAMS_MESSAGE);
+      }
       return forward(
         id,
         () => proxy.uninstall(target.source, target.target),
@@ -294,15 +336,41 @@ export async function handlePluginBusRequest(
 }
 
 /**
- * 校验 `{ source, target }` 参数。
+ * 校验显式 `{ source, target }` 语言对参数。
  *
- * 缺省回落到「英语 → 简体中文」：内置翻译插件当前只有这一个语言对，
- * 面板不传参时即指它。非法类型按同一默认处理，而不是抛错打断面板交互。
+ * 缺失、非对象、非字符串、空白/控制字符或非精确值都按 `null` 处理，
+ * 由调用方回 `PLUGIN_BAD_PARAMS`；不再回落到任何默认语言对。
  */
-function readPackParams(raw: unknown): { source: string; target: string } {
-  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  const source = typeof record.source === 'string' && record.source.trim() ? record.source : 'en';
-  const target =
-    typeof record.target === 'string' && record.target.trim() ? record.target : 'zh-Hans';
+function readPackParams(raw: unknown): { source: string; target: string } | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return null;
+  }
+  const record = raw as Record<string, unknown>;
+  if (!Object.hasOwn(record, 'source') || !Object.hasOwn(record, 'target')) {
+    return null;
+  }
+  const source = readPackCode(record.source);
+  const target = readPackCode(record.target);
+  if (source === null || target === null) {
+    return null;
+  }
   return { source, target };
+}
+
+/** 语言对代码：非空、≤ 64 字符、无空白与控制字符。 */
+function readPackCode(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 64) {
+    return null;
+  }
+  if (/\s/.test(value)) {
+    return null;
+  }
+  const hasControl = [...value].some((char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f);
+  });
+  if (hasControl) {
+    return null;
+  }
+  return value;
 }

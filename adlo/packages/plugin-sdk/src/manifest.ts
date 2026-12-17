@@ -48,18 +48,32 @@ export interface BusResponse {
   error?: { code: string; message: string };
 }
 
-/** 总线方法到必需能力的映射；`null` 表示无需授权。 */
+/**
+ * 总线方法 → 必需能力的映射表（插件侧 SDK 视图）。
+ *
+ * 宿主侧对应表是 `adlo/frontend/src/shared/ipc/plugin-bus.ts` 的
+ * `PLUGIN_BUS_METHOD_POLICIES`；两边的能力映射由 parity 测试锁定。
+ * `null` 表示无需授权。
+ */
+export const PLUGIN_BUS_CAPABILITIES: Readonly<
+  Record<string, CapabilityId | null>
+> = {
+  "host.info": null,
+  "plugin.storage.get": CAPABILITY_IDS.storage,
+  "plugin.storage.set": CAPABILITY_IDS.storage,
+  "plugin.storage.delete": CAPABILITY_IDS.storage,
+  "browser.inject": CAPABILITY_IDS.contentScript,
+  "translate.status": CAPABILITY_IDS.panelUi,
+  "translate.install": CAPABILITY_IDS.panelUi,
+  "translate.uninstall": CAPABILITY_IDS.panelUi,
+};
+
+/** 总线方法到必需能力的映射；`null` 表示无需授权或未知方法。 */
 export function requiredCapability(method: string): string | null {
-  switch (method) {
-    case "plugin.storage.get":
-    case "plugin.storage.set":
-    case "plugin.storage.delete":
-      return CAPABILITY_IDS.storage;
-    case "browser.inject":
-      return CAPABILITY_IDS.contentScript;
-    default:
-      return null;
+  if (!Object.hasOwn(PLUGIN_BUS_CAPABILITIES, method)) {
+    return null;
   }
+  return PLUGIN_BUS_CAPABILITIES[method] ?? null;
 }
 
 /** `host.info` 的应答形状。 */

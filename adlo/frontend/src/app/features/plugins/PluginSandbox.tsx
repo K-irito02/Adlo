@@ -27,6 +27,10 @@ const PANEL_RESIZE_KIND = 'adl-panel-resize';
  */
 export function PluginSandbox({ plugin, url }: PluginSandboxProps) {
   const frameRef = React.useRef<HTMLIFrameElement>(null);
+  // 监听器按帧身份（plugin.id + url）常驻，不随插件列表刷新重建；请求处理时
+  // 从 ref 读最新 grants / version，避免授权或状态切换期间丢掉在途应答。
+  const pluginRef = React.useRef<PluginSummary>(plugin);
+  pluginRef.current = plugin;
   const [height, setHeight] = React.useState(DEFAULT_HEIGHT);
 
   // 语种或主题变化会重建 URL：高度重新量一次，避免上一份内容的高度残留。
@@ -54,7 +58,12 @@ export function PluginSandbox({ plugin, url }: PluginSandboxProps) {
         }
         return;
       }
-      const context = { pluginId: plugin.id, version: plugin.version, grants: plugin.grants };
+      const currentPlugin = pluginRef.current;
+      const context = {
+        pluginId: currentPlugin.id,
+        version: currentPlugin.version,
+        grants: currentPlugin.grants,
+      };
       // 注入目标取「当前活动浏览器标签」：插件不知道标签 id，也不该由它指定。
       const host: PluginBusHost = {
         readStorage: (id, key) => window.digitalLife.plugin.readStorage(id, key),
@@ -86,7 +95,7 @@ export function PluginSandbox({ plugin, url }: PluginSandboxProps) {
       cancelled = true;
       window.removeEventListener('message', handleMessage);
     };
-  }, [plugin.id, plugin.version, plugin.grants, url]);
+  }, [plugin.id, url]);
 
   return (
     <iframe

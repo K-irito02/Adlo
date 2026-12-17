@@ -140,6 +140,116 @@ describe('PluginSandbox', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it('delivers an in-flight response when plugin grants refresh with a new array', async () => {
+    let settle: (value: unknown) => void = () => {};
+    stubHost(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const { rerender } = render(<PluginSandbox plugin={plugin} url="http://plugin.localhost/p" />);
+    const frame = screen.getByTitle('演示插件') as HTMLIFrameElement;
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+
+    emit(frame, { kind: 'request', id: 'g1', method: 'plugin.storage.get', params: { key: 'k' } });
+    rerender(
+      <PluginSandbox
+        plugin={{ ...plugin, grants: ['plugin.storage'] }}
+        url="http://plugin.localhost/p"
+      />,
+    );
+    settle({ ok: true, data: 'dark' });
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][0]).toEqual({
+      kind: 'response',
+      id: 'g1',
+      ok: true,
+      data: { value: 'dark' },
+    });
+  });
+
+  it('keeps the message listener attached across a plugin grants refresh', () => {
+    stubHost(async () => ({ ok: true, data: null }));
+    const addSpy = vi.spyOn(window, 'addEventListener');
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
+    const messageAdds = () => addSpy.mock.calls.filter(([type]) => type === 'message').length;
+    const messageRemoves = () => removeSpy.mock.calls.filter(([type]) => type === 'message').length;
+
+    const { rerender } = render(<PluginSandbox plugin={plugin} url="http://plugin.localhost/p" />);
+    expect(messageAdds()).toBe(1);
+    expect(messageRemoves()).toBe(0);
+
+    rerender(
+      <PluginSandbox
+        plugin={{ ...plugin, grants: ['plugin.storage'] }}
+        url="http://plugin.localhost/p"
+      />,
+    );
+
+    expect(messageAdds()).toBe(1);
+    expect(messageRemoves()).toBe(0);
+  });
+
+  it('handles later requests with the latest plugin version and grants', async () => {
+    const host = stubHost(async () => ({ ok: true, data: null }));
+    const { rerender } = render(<PluginSandbox plugin={plugin} url="http://plugin.localhost/p" />);
+    const frame = screen.getByTitle('演示插件') as HTMLIFrameElement;
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+
+    rerender(
+      <PluginSandbox
+        plugin={{ ...plugin, version: '2.0.0', grants: [] }}
+        url="http://plugin.localhost/p"
+      />,
+    );
+
+    emit(frame, { kind: 'request', id: 'h1', method: 'host.info' });
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][0]).toEqual({
+      kind: 'response',
+      id: 'h1',
+      ok: true,
+      data: { busVersion: 1, pluginId: 'dev.example.demo', version: '2.0.0', grants: [] },
+    });
+
+    emit(frame, {
+      kind: 'request',
+      id: 's1',
+      method: 'plugin.storage.get',
+      params: { key: 'k' },
+    });
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    const denied = post.mock.calls[1][0] as { ok: boolean; error?: { code: string } };
+    expect(denied.ok).toBe(false);
+    expect(denied.error?.code).toBe('PLUGIN_CAPABILITY_DENIED');
+    expect(host.readStorage).not.toHaveBeenCalled();
+  });
+
+  it('drops a late response after switching to another frame document', async () => {
+    let settle: (value: unknown) => void = () => {};
+    stubHost(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const { rerender } = render(
+      <PluginSandbox plugin={plugin} url="http://plugin.localhost/p?lang=zh" />,
+    );
+    const frame = screen.getByTitle('演示插件') as HTMLIFrameElement;
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage');
+
+    emit(frame, { kind: 'request', id: 'f1', method: 'plugin.storage.get', params: { key: 'k' } });
+    rerender(<PluginSandbox plugin={plugin} url="http://plugin.localhost/p?lang=en" />);
+    settle({ ok: true, data: 'late' });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('drops a late response after unmount', async () => {
     let settle: (value: unknown) => void = () => {};
     stubHost(

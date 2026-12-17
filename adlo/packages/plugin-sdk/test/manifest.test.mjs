@@ -187,11 +187,16 @@ describe("isSafeRelativePath", () => {
 });
 
 describe("requiredCapability", () => {
-  it("maps the storage and injection methods to their capabilities", () => {
+  it("maps the storage, injection and translation methods to their capabilities", () => {
     assert.equal(requiredCapability("plugin.storage.get"), "plugin.storage");
     assert.equal(requiredCapability("plugin.storage.set"), "plugin.storage");
     assert.equal(requiredCapability("plugin.storage.delete"), "plugin.storage");
     assert.equal(requiredCapability("browser.inject"), "browser.contentScript");
+    assert.equal(requiredCapability("translate.status"), "panel.ui");
+    assert.equal(requiredCapability("translate.install"), "panel.ui");
+    assert.equal(requiredCapability("translate.uninstall"), "panel.ui");
     assert.equal(requiredCapability("host.info"), null);
+    assert.equal(requiredCapability("constructor"), null);
+    assert.equal(requiredCapability("__proto__"), null);
   });
 });

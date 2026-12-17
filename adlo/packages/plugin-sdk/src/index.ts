@@ -7,6 +7,7 @@
 
 export {
   CAPABILITY_IDS,
+  PLUGIN_BUS_CAPABILITIES,
   PLUGIN_BUS_VERSION,
   SUPPORTED_SPEC,
   isSafeRelativePath,
