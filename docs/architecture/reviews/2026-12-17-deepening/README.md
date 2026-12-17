@@ -23,7 +23,7 @@
 | 08 | `worktree:env --all` / skills 同步：去掉全量哈希与重复遍历 | Strong | local-substitutable | 已落地（a9786690f、4a1fc6ba2） |
 | 09 | 环境依赖描述符：一张表驱动 Rust / TS / 诊断 / mock | Worth exploring | in-process | 已落地（110b63a84） |
 | 10 | harness 进程托管与脱敏：webapp-host 收回 adl-hosted | Strong | local-substitutable | 已落地（0084f21db） |
-| 11 | harness mock 规则对齐 ADR-0042（双端一致性） | Strong | mock | 未开始 |
+| 11 | harness mock 规则对齐 ADR-0042（双端一致性） | Strong | mock | 已落地（d2126d80a） |
 | 12 | 默认浏览器状态与轮询：移出 UI 线程 + 隐藏暂停 + 单一 unsupported 语义 | Worth exploring | local-substitutable | 已落地（f25c2be67） |
 
 状态取值：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）。
