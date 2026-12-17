@@ -88,3 +88,4 @@
 - [0046 插件内核与引擎适配层分离](./0046-plugin-kernel-engine-adapter-separation.md) — 内核独立 crate，环境差异用能力可用性声明
 - [0047 插件双端一致性例外：导入仅桌面、注入不支持](./0047-plugin-dual-end-consistency-exceptions.md) — 声明式能力可用性，不伪造等价行为
 - [0048 插件不设「域」：分类是唯一的组织维度](./0048-plugins-have-no-domain.md) — 删除每层渗透的域概念，组织权完全交给用户自建分类
+- [0054 插件翻译模型管理仅限内置翻译插件身份，安装/卸载要求显式语言对](./0054-plugin-builtin-translate-models-restricted.md) — 保持现有能力 ID；宿主按 `adlo.builtin.translate` 身份强制；`translate.install/uninstall` 不再回落默认语言对

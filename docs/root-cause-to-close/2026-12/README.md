@@ -31,3 +31,4 @@
 | 2026-12-17 | [progress-2026-12-17-122749.md](./progress-2026-12-17-122749.md) | 落地 2026-12-17 retro 改进：扩展 stale-term 守卫拦截已删除的打开方式草稿/文案、新增 CSS 守卫测试 lint 与 CSS 变更计算样式证据门禁、新增 Rust 平台 cfg 死代码静态检查并修复 3 处既有 helper、静默前端 format 输出并将 worktree-align verify 日志落盘、补充 GitHub issue 用 gh CLI 调研的指针。 |
 | 2026-12-17 | [progress-2026-12-17-150049.md](./progress-2026-12-17-150049.md) | 浏览器工具栏与右侧面板新建标签页窄态设计调整（中间区保留地址搜索框最终形态、右侧工具栏改抽屉裁剪、右侧着陆页采用同最小显示宽度并由应用右边缘裁剪） |
 | 2026-12-17 | [progress-2026-12-17-163510.md](./progress-2026-12-17-163510.md) | 落地 2026-12-17 收尾后 retro 改进：ui-probe 自动分配空闲 CDP 端口并拒绝占用显式端口、校正 dev:browser/dev:preview 与 OpenCode 后台启动指引、R2 CSS 清理一次核完整声明块与纯 CSS 审查复用 dev 实例约定。 |
+| 2026-12-17 | [progress-2026-12-17-190412.md](./progress-2026-12-17-190412.md) | architecture-deepening 新一轮：以近期提交热点为范围（浏览器默认接管与工具栏、插件面板、工具脚本、环境/harness/update），产出 12 个加深候选并落盘 HTML 报告，待用户选择。 |

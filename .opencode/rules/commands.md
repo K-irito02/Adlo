@@ -131,7 +131,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm --dir frontend run lint` | 前端 Lint 检查（**修复用 `lint:changed:fix`，只改本轮改动文件**；仓库级 `lint:fix` 仅用于显式全量清理，会改写无关配置） |
 | `pnpm --dir frontend run format:check` | 前端格式检查（修复用 `format`；`format` 带 `--log-level warn`，只报异常不逐文件刷屏） |
 | `pnpm --dir frontend run check:i18n` | 前端 i18n 覆盖检查（CI 门禁） |
-| `pnpm --dir frontend run check:changed` | 受影响范围门禁（前端 + 自动带 Rust 受影响 crate 的 fmt/clippy/test） |
+| `pnpm --dir frontend run check:changed` | 受影响范围门禁：按 `changed-gate-plan.mjs` 的类别门控只跑与 ts/css/docs/rust/mjs 改动相关的检查（与 pre-commit 同一分类器）；前端 + 自动带 Rust 受影响 crate 的 fmt/clippy/test，`--base` 透传全部 diff 门禁 |
 | `pnpm --dir frontend run check:changed -- --tests-only` | 审查循环每个 rev 派发前只跑受影响 vitest（几十秒到数分钟）：把生产签名变化导致的用例失效挡在复审之前 |
 | `pnpm run check:review` | 审查修复轮：静态项 + Rust fmt/clippy（不跑 vitest / cargo test），默认 `--base merge-base`，提交后也能覆盖（等价于 `pnpm --dir frontend run check:review`） |
 | `pnpm run check:round` | 审查循环的每轮入口（`check:review` 的语义别名）：修完只跑静态项 + 定向 `test:one`；完整 `check:changed` 留到两轴零问题后的最终确认 |

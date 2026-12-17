@@ -155,9 +155,13 @@
 | `plugin.storage.set` | `{ key, value }` | `{}` | `plugin.storage` |
 | `plugin.storage.delete` | `{ key }` | `{ deleted: boolean }` | `plugin.storage` |
 | `browser.inject` | — | `{ dispatched, skipped, url }` | `browser.contentScript` |
+| `translate.status` | — | 翻译模块状态（宿主 `translate.status()` 返回值） | `panel.ui`（仅内置翻译插件） |
+| `translate.install` | `{ source, target }` | 安装结果（宿主 `translate.install(source, target)`） | `panel.ui`（仅内置翻译插件） |
+| `translate.uninstall` | `{ source, target }` | 卸载结果（宿主 `translate.uninstall(source, target)`） | `panel.ui`（仅内置翻译插件） |
 
 - `plugin.storage.*`：`plugin_id` 由宿主从沙箱上下文填入，插件无法指定别人的命名空间；键必须非空、无控制字符、≤ 256 字节；值必须是字符串。
 - `browser.inject`：注入内容来自清单声明，插件不能在运行时传代码；`dispatched` 只表示宿主已把脚本派发给页面，不代表已执行完成。
+- `translate.*`：仅内置翻译插件（`adlo.builtin.translate`）可调用；除 `panel.ui` 授权外，宿主还按插件身份校验，其它插件得到 `PLUGIN_CAPABILITY_DENIED`。`translate.install` / `translate.uninstall` 必须显式传入精确、非空、≤64 字符且不含空白/控制字符的 `source` 与 `target` 语言对，缺失或畸形返回 `PLUGIN_BAD_PARAMS`，不回落默认语言对；`translate.status` 无参数。
 - `host.info` 的 `busVersion` 是总线契约版本（参考宿主当前为 `1`）；宿主与插件据此判断协议兼容。
 
 ## 7. 插件私有存储

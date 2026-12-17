@@ -89,7 +89,7 @@
 
 | 能力 | 契约 |
 |------|------|
-| 默认浏览器接管 | Windows 仅注册候选能力并接管 `http`/`https`/`.html`（HKCU，不能静默修改）；设置页只读回显（`UserChoiceLatest` 优先，旧 `UserChoice` 回退），经「打开系统设置」引导用户确认；`html_default` 同时作为 `.html` file URL 的外部打开兜底判定。 |
+| 默认浏览器接管 | Windows 仅注册候选能力并接管 `http`/`https`/`.html`（HKCU，不能静默修改；注册表/状态读写经 `spawn_blocking` 离 UI 线程）；设置页只读回显（`UserChoiceLatest` 优先，旧 `UserChoice` 回退），状态轮询仅在设置面板可见时运行（隐藏暂停，focus/visible 回显），经「打开系统设置」引导用户确认；`html_default` 同时作为 `.html` file URL 的外部打开兜底判定。 |
 | 外部打开兜底与单实例 | 默认关联指向 Adlo 时，应用内「在外部浏览器打开」开其它已安装浏览器；二次启动经命名 mutex + 命名管道转发目标到主实例并由 `external_open_take_pending` 消费；Windows 非测试构建使用 GUI 子系统避免控制台闪窗。 |
 | 打开方式收敛 | `LinkOpenMethod` 仅 `middle`（默认中心）/ `panel`；`FileOpenMethod` 与 `external` 移除，本地文件链接固定右侧文件面板；「外部链接打开位置」独立控制系统交给 Adlo 的链接（仅三项全部默认时显示）。 |
 | 菜单卡片滚动条规范 | 所有可滚动菜单卡片使用 `MenuScrollArea` / `RevealScrollbar` 细线 overlay 垂直+水平滚动条（静止 3px → 悬停/激活 5px，不占布局），隐藏系统原生条；嵌套子菜单展开时一级滚动区 `overflow: visible` 放行。 |

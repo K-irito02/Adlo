@@ -39,8 +39,19 @@
 - 未覆盖 / 未单列：见进度文件「其它已核查（未单列卡片，理由）」——含插件内容脚本 N+1、`refresh_managed_bins` 同步阻塞、`release-preflight` tag 解析、`editorStateCache` 死内存、剪贴板清空 N+1、编辑器折叠轮询、`WorkspaceSettings` 防抖 latch、governance 清单重复等；多为单点缺陷 / 可并入选定候选 / 留待 root-cause 或下一轮。
 - 决策约束已核对：ADR-0004 / 0005 / 0010 / 0011 / 0025 / 0026 / 0027 / 0031 / 0034 / 0036 / 0042 / 0044 / 0045 / 0046 / 0048 / 0053，`GLOSSARY.md`、`governance-gate-script-ratchet.md`、`quality-gates.md`、`plugin-spec/SPEC.md`。
 
-## 下一步
+## 审查与收口（2026-12-18）
 
-1. 用户按正文对照总表选择要处理的候选（全选 / 子集 / 优先级 / 暂不处理）；结果写回本 README 状态表与进度文件。
-2. 选定项进入 Phase 3：`grill-with-docs` 澄清 interface / seam / 权衡 → `tdd` 实施 → 逐项验证 → P3→P4 批准。
-3. 落地后做 Phase 4 双轴审查（Standards + Spec）、Phase 5 文档同步、Phase 6 清理与总结；审查与状态回写在本文件后续小节。
+- 固定点 `origin/slot-1` = `6c6246373`；快照体系 `.review-diffs/*`（r1 rev1–3 / r2 rev1–2），单 scope `deepening-round`。
+- **R1 双轴（Standards + Spec，两轮修复后 rev3 收口）**：
+  - rev1：Standards 3 low + Spec 1 medium + 3 low（+1 optional）；修复提交 `a5db96859`、`bd72bc50e`、`63e430381`、`cb7e1f235`、`eaf50a58c`；rev2 Standards 发现 1 条新 low（测试标题），`3ebf89555` 修复；rev3 Standards `no actionable defects`、Spec `all 12 candidates meet their cards`（均 0 缺陷）。
+  - 关键修复：门控计划/ pre-commit 共享分类器（`a5db96859`）；PluginSearchMode 派生 memo（`bd72bc50e`）；diagnostic baseline 空串 + 死导出清理（`63e430381`）；Rust 导出/重复测试清理与用例顺序锁（`cb7e1f235`）；SDK 内置 translate 身份说明（`eaf50a58c`）；docs-only 22,865→6,409 ms、TS-only 57,321→37,945 ms 测量入进度；08 git 结果复用按允许方式记录延后。
+- **R2 清理（并行双轴，一轮修复后 rev2 收口）**：
+  - rev1：Standards 3 low + Spec 2 low（重叠 1）；修复提交 `086e192d1`、`e86e95126`、`d23ff2def`（死 helper/仅测试导出删除、失效/乱码注释修复、门控计划字段收窄与冗余守卫合并、`parseBaseArg` 收进 `git-scope.mjs` 替换 8 个脚本副本、`dsh.ts` 注释对齐 ADR-0042）。
+  - rev2：Standards `no actionable defects`、Spec `all 12 candidates meet their cards`（均 0 缺陷）；`check-review-gate --phase exit` OK（R1 `deepening-round@rev3`、R2 `deepening-round@rev2` 均零）。
+- **optional 未修（记录理由）**：`adl-env` `source_for`/`slot_mut` 同构 match（重构收益低、非死代码）；`depLabels` 类型弱化；SDK README 未单列 `BUILTIN_TRANSLATE_PLUGIN_ID` 符号（描述行已含其值）；`pre-commit-plan` 单测标题措辞；`README_PATH` 正则可收窄；`EnvironmentSettings` 注释可指向 `ENV_DEPENDENCY_KEYS`；`default_browser` 部分写注册表预存行为（带失败用例说明）；webapp-host 端口顺序 helper 级锁定（生产入口直接调 helper）。详见两份 R2 rev1 findings「记录不修」。
+- **文档同步**：见 `docs/root-cause-to-close/2026-12/progress-2026-12-17-190412.md` P5 十类表态与台账；新增 ADR-0054 并登记；SPEC §6、env-dependency-management、builtin-browser、package-index、quality-gates、commands 及规则镜像已同步。
+- **最终状态**：工作树干净、改动全部在本地 `slot-1`（未 push；待用户决定推送）。
+
+## 怎么复核
+
+- R1 rev1/rev2/rev3 与 R2 rev1/rev2 报告归档在 `.review-diffs/`（P6 清理时按流程归档/清理）；关键结论在本 README、round `plan.md` 与进度文件。

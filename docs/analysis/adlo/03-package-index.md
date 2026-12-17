@@ -91,7 +91,7 @@
 #### `adl-env` — 环境依赖
 - **路径**：`crates/adl-env/src/`（`lib.rs`/`providers.rs`/`config.rs`/`baseline.rs` + `providers/{node,git,bash,webview2,adlserver,netprobe}.rs`）
 - **职责**：六依赖 provider 检测与宿主安装/卸载；来源偏好（`env-sources.json`）与基线（`env-baseline.json` 资源）；纯函数 `resolve()` 解析实际来源（auto 宿主优先，强制来源不静默降级）；`DependencyState` 统一状态形状
-- **入口**：`adl_env::ENV_DEPS`、`resolve()`、`providers::*`、`config::load/save`、`baseline::load`
+- **入口**：`adl_env::deps::{keys, all, by_key, require}`（共享描述符表 `frontend/src/shared/env-deps.json`）、`resolve()`、`providers::*`、`config::load/save`、`baseline::load`
 - **依赖**：`adl-errors`, `adl-hosted`, `adl-download-source`, `semver`, `serde`, `tokio`, `reqwest`, `zip`
 
 #### `adl-hosted` — 宿主版本托管

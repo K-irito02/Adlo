@@ -11,7 +11,7 @@
 
 ## 范围与来源模型
 
-- **六项依赖**（`adl_env::ENV_DEPS`）：`node`、`git`、`bash`、`webview2`、`adlserver`、`netprobe`。
+- **六项依赖**（单一描述符表 `adlo/frontend/src/shared/env-deps.json`：Rust 侧经 `adl_env::deps::{keys, all, by_key, require}` 读取，前端经 `shared/envDeps.ts` 派生；2026-12 起取代手写 `ENV_DEPS` 常量）：`node`、`git`、`bash`、`webview2`、`adlserver`、`netprobe`。
   前端展示 7 行（上述 6 项 + `model` 凭据引导行；`net`/`model` 由 `netprobe` 状态派生，`model` 仅引导不检测值）。
 - **来源偏好**（`<data>/env-sources.json`，按依赖一项 `{ mode, customPath? }`）：
   - `auto`：宿主副本优先 > 系统安装 > `none`；
