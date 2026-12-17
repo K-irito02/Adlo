@@ -1,0 +1,413 @@
+{
+  "catalogCases": [
+    {
+      "name": "opencode dist-tags beta stale picks bucket head and missing publishedAt is null",
+      "policy": "opencode",
+      "packument": {
+        "dist-tags": { "beta": "0.0.0-beta-202608110326" },
+        "versions": {
+          "0.0.0-beta-202608110357": {},
+          "0.0.0-beta-202608110326": {}
+        },
+        "time": {
+          "0.0.0-beta-202608110357": "2026-08-11T03:57:00.000Z"
+        }
+      },
+      "expected": {
+        "stable": [],
+        "prerelease": [
+          { "version": "0.0.0-beta-202608110357", "publishedAt": "2026-08-11T03:57:00.000Z" },
+          { "version": "0.0.0-beta-202608110326", "publishedAt": null }
+        ],
+        "latestStable": null,
+        "latestPrerelease": "0.0.0-beta-202608110357"
+      }
+    },
+    {
+      "name": "dsh prerelease bucket newer alpha ignores stale dist-tags",
+      "policy": "dsh",
+      "packument": {
+        "dist-tags": {
+          "latest": "0.2.2-rc.5",
+          "next": "0.2.2-rc.5",
+          "alpha": "0.2.3-alpha.3"
+        },
+        "versions": {
+          "0.2.2-rc.5": {},
+          "0.2.3-alpha.2": {},
+          "0.2.3-alpha.3": {}
+        },
+        "time": {
+          "0.2.3-alpha.3": "2026-11-01T00:00:00.000Z"
+        }
+      },
+      "expected": {
+        "stable": [],
+        "prerelease": [
+          { "version": "0.2.3-alpha.3", "publishedAt": "2026-11-01T00:00:00.000Z" },
+          { "version": "0.2.3-alpha.2", "publishedAt": null },
+          { "version": "0.2.2-rc.5", "publishedAt": null }
+        ],
+        "latestStable": null,
+        "latestPrerelease": "0.2.3-alpha.3"
+      }
+    },
+    {
+      "name": "dsh missing publishedAt stays null",
+      "policy": "dsh",
+      "packument": {
+        "dist-tags": { "latest": "0.2.0" },
+        "versions": {
+          "0.2.0": {},
+          "0.1.0": {},
+          "0.2.1-rc.1": {}
+        },
+        "time": {
+          "0.2.0": "2026-09-29T09:56:27.000Z"
+        }
+      },
+      "expected": {
+        "stable": [
+          { "version": "0.2.0", "publishedAt": "2026-09-29T09:56:27.000Z" },
+          { "version": "0.1.0", "publishedAt": null }
+        ],
+        "prerelease": [{ "version": "0.2.1-rc.1", "publishedAt": null }],
+        "latestStable": "0.2.0",
+        "latestPrerelease": "0.2.1-rc.1"
+      }
+    },
+    {
+      "name": "opencode beta prefix excludes legacy beta3 and invalid semver",
+      "policy": "opencode",
+      "packument": {
+        "dist-tags": { "latest": "1.0.0" },
+        "versions": {
+          "1.0.0": {},
+          "0.1.0-beta3": {},
+          "0.0.0-beta-202608110357": {},
+          "01.2.3": {},
+          "1.0.0-beta.01": {},
+          "not-a-version": {}
+        },
+        "time": {}
+      },
+      "expected": {
+        "stable": [{ "version": "1.0.0", "publishedAt": null }],
+        "prerelease": [{ "version": "0.0.0-beta-202608110357", "publishedAt": null }],
+        "latestStable": "1.0.0",
+        "latestPrerelease": "0.0.0-beta-202608110357"
+      }
+    }
+  ],
+  "mergeCases": [
+    {
+      "name": "multi-line merge orders semver desc and dedupes keeping first entry",
+      "policy": "opencode",
+      "packuments": [
+        {
+          "dist-tags": {
+            "latest": "1.19.5",
+            "beta": "0.0.0-beta-202608110326"
+          },
+          "versions": {
+            "1.19.5": {},
+            "1.19.4": {},
+            "0.0.0-beta-202608110357": {},
+            "0.0.0-beta-202608110326": {}
+          },
+          "time": {
+            "1.19.5": "2026-10-28T06:17:11.100Z"
+          }
+        },
+        {
+          "dist-tags": { "latest": "2.2.5" },
+          "versions": {
+            "2.2.5": {},
+            "2.0.0": {},
+            "1.19.5": {},
+            "0.0.0-beta-19507": {}
+          },
+          "time": {}
+        }
+      ],
+      "expected": {
+        "stable": [
+          { "version": "2.2.5", "publishedAt": null },
+          { "version": "2.0.0", "publishedAt": null },
+          { "version": "1.19.5", "publishedAt": "2026-10-28T06:17:11.100Z" },
+          { "version": "1.19.4", "publishedAt": null }
+        ],
+        "prerelease": [
+          { "version": "0.0.0-beta-202608110357", "publishedAt": null },
+          { "version": "0.0.0-beta-202608110326", "publishedAt": null },
+          { "version": "0.0.0-beta-19507", "publishedAt": null }
+        ],
+        "latestStable": "2.2.5",
+        "latestPrerelease": "0.0.0-beta-202608110357"
+      }
+    },
+    {
+      "name": "merge keeps each leg latestStable instead of recomputing bucket head",
+      "policy": "opencode",
+      "packuments": [
+        {
+          "dist-tags": { "latest": "1.19.4" },
+          "versions": {
+            "1.19.5": {},
+            "1.19.4": {}
+          },
+          "time": {
+            "1.19.5": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        {
+          "dist-tags": { "latest": "2.0.0" },
+          "versions": {
+            "2.0.1": {},
+            "2.0.0": {}
+          },
+          "time": {}
+        }
+      ],
+      "expected": {
+        "stable": [
+          { "version": "2.0.1", "publishedAt": null },
+          { "version": "2.0.0", "publishedAt": null },
+          { "version": "1.19.5", "publishedAt": "2026-01-01T00:00:00.000Z" },
+          { "version": "1.19.4", "publishedAt": null }
+        ],
+        "prerelease": [],
+        "latestStable": "2.0.0",
+        "latestPrerelease": null
+      }
+    }
+  ],
+  "statusCases": [
+    {
+      "name": "catalog unavailable falls back to stable dist-tag latest and marks prerelease unknown",
+      "input": {
+        "currentSelected": "0.2.0",
+        "installed": ["0.2.0"],
+        "catalog": null,
+        "distLatest": "0.2.0"
+      },
+      "expected": {
+        "currentSelected": "0.2.0",
+        "installed": ["0.2.0"],
+        "latestAvailable": "0.2.0",
+        "hasUpdate": false,
+        "prereleaseAvailable": null,
+        "hasPrereleaseUpdate": false,
+        "prereleaseUnknown": true
+      }
+    },
+    {
+      "name": "catalog unavailable fallback compares numeric tokens ignoring prerelease suffix",
+      "input": {
+        "currentSelected": "0.2.0-rc.2",
+        "installed": ["0.2.0-rc.2"],
+        "catalog": null,
+        "distLatest": "0.2.0"
+      },
+      "expected": {
+        "currentSelected": "0.2.0-rc.2",
+        "installed": ["0.2.0-rc.2"],
+        "latestAvailable": "0.2.0",
+        "hasUpdate": false,
+        "prereleaseAvailable": null,
+        "hasPrereleaseUpdate": false,
+        "prereleaseUnknown": true
+      }
+    },
+    {
+      "name": "catalog unavailable fallback reports update from token compare",
+      "input": {
+        "currentSelected": "0.1.0-rc.8",
+        "installed": ["0.1.0-rc.8"],
+        "catalog": null,
+        "distLatest": "0.2.0"
+      },
+      "expected": {
+        "currentSelected": "0.1.0-rc.8",
+        "installed": ["0.1.0-rc.8"],
+        "latestAvailable": "0.2.0",
+        "hasUpdate": true,
+        "prereleaseAvailable": null,
+        "hasPrereleaseUpdate": false,
+        "prereleaseUnknown": true
+      }
+    },
+    {
+      "name": "catalog unavailable without dist-tag latest surfaces null",
+      "input": {
+        "currentSelected": "0.2.0",
+        "installed": ["0.2.0"],
+        "catalog": null,
+        "distLatest": null
+      },
+      "expected": null
+    },
+    {
+      "name": "complete catalog derives latest channels by semver",
+      "input": {
+        "currentSelected": "0.2.1-rc.1",
+        "installed": ["0.2.1-rc.1"],
+        "catalogComplete": true,
+        "catalog": {
+          "stable": [
+            { "version": "0.2.0", "publishedAt": "2026-09-29T09:56:27.000Z" }
+          ],
+          "prerelease": [
+            { "version": "0.2.2-rc.1", "publishedAt": "2026-10-01T00:00:00.000Z" },
+            { "version": "0.2.2-alpha.9", "publishedAt": null }
+          ],
+          "latestStable": "0.2.0",
+          "latestPrerelease": "0.2.2-rc.1"
+        }
+      },
+      "expected": {
+        "currentSelected": "0.2.1-rc.1",
+        "installed": ["0.2.1-rc.1"],
+        "latestAvailable": "0.2.0",
+        "hasUpdate": false,
+        "prereleaseAvailable": "0.2.2-rc.1",
+        "hasPrereleaseUpdate": true,
+        "prereleaseUnknown": false
+      }
+    },
+    {
+      "name": "partial catalog failure keeps dist-tag latest and marks prerelease unknown",
+      "input": {
+        "currentSelected": "1.19.5",
+        "installed": ["1.19.5"],
+        "catalogComplete": false,
+        "distLatest": "2.2.5",
+        "catalog": {
+          "stable": [{ "version": "1.19.5", "publishedAt": null }],
+          "prerelease": [],
+          "latestStable": "1.19.5",
+          "latestPrerelease": null
+        }
+      },
+      "expected": {
+        "currentSelected": "1.19.5",
+        "installed": ["1.19.5"],
+        "latestAvailable": "2.2.5",
+        "hasUpdate": true,
+        "prereleaseAvailable": null,
+        "hasPrereleaseUpdate": false,
+        "prereleaseUnknown": true
+      }
+    },
+    {
+      "name": "complete empty catalog falls back to stable dist-tag latest",
+      "input": {
+        "currentSelected": "0.1.0",
+        "installed": ["0.1.0"],
+        "catalogComplete": true,
+        "distLatest": "0.2.0",
+        "catalog": {
+          "stable": [],
+          "prerelease": [],
+          "latestStable": null,
+          "latestPrerelease": null
+        }
+      },
+      "expected": {
+        "currentSelected": "0.1.0",
+        "installed": ["0.1.0"],
+        "latestAvailable": "0.2.0",
+        "hasUpdate": true,
+        "prereleaseAvailable": null,
+        "hasPrereleaseUpdate": false,
+        "prereleaseUnknown": false
+      }
+    }
+  ],
+  "sourceModes": [
+    {
+      "mode": "auto",
+      "hasRunning": true,
+      "hasHost": true,
+      "hasSystem": true,
+      "expected": "running"
+    },
+    {
+      "mode": "auto",
+      "hasRunning": false,
+      "hasHost": true,
+      "hasSystem": true,
+      "expected": "host"
+    },
+    {
+      "mode": "auto",
+      "hasRunning": false,
+      "hasHost": false,
+      "hasSystem": true,
+      "expected": "system"
+    },
+    {
+      "mode": "auto",
+      "hasRunning": false,
+      "hasHost": false,
+      "hasSystem": false,
+      "expected": "none"
+    },
+    {
+      "mode": "host",
+      "hasRunning": false,
+      "hasHost": true,
+      "hasSystem": true,
+      "expected": "host"
+    },
+    {
+      "mode": "host",
+      "hasRunning": false,
+      "hasHost": false,
+      "hasSystem": true,
+      "expected": "none"
+    },
+    {
+      "mode": "system",
+      "hasRunning": false,
+      "hasHost": true,
+      "hasSystem": true,
+      "expected": "system"
+    },
+    {
+      "mode": "system",
+      "hasRunning": false,
+      "hasHost": true,
+      "hasSystem": false,
+      "expected": "none"
+    },
+    {
+      "mode": "system",
+      "hasRunning": true,
+      "hasHost": false,
+      "hasSystem": false,
+      "expected": "running"
+    },
+    {
+      "mode": "host",
+      "hasRunning": true,
+      "hasHost": false,
+      "hasSystem": true,
+      "expected": "running"
+    }
+  ],
+  "semverCases": [
+    { "a": "1.19.5", "b": "1.19.5", "expected": 0 },
+    { "a": "1.19.4", "b": "1.19.5", "expected": -1 },
+    { "a": "1.19.5", "b": "1.19.5-rc.1", "expected": 1 },
+    { "a": "0.0.0-beta-202608110326", "b": "0.0.0-beta-202608110357", "expected": -1 },
+    { "a": "0.0.0-beta-202608110357", "b": "0.0.0-beta-19507", "expected": 1 },
+    { "a": "0.2.3-alpha.3", "b": "0.2.2-rc.5", "expected": 1 },
+    { "a": "0.2.1-alpha.5", "b": "0.2.1-rc.1", "expected": -1 },
+    { "a": "1.0.0-1", "b": "1.0.0-alpha", "expected": -1 },
+    { "a": "1.0.0-alpha.1", "b": "1.0.0-alpha.beta", "expected": -1 },
+    { "a": "1.0.0-alpha", "b": "1.0.0-alpha.1", "expected": -1 },
+    { "a": "1.0.0+build.1", "b": "1.0.0+build.2", "expected": -1 },
+    { "a": "1.0.0", "b": "1.0.0+build.1", "expected": -1 }
+  ]
+}

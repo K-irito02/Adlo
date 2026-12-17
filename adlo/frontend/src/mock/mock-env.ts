@@ -1,12 +1,24 @@
-import { ENV_DEPENDENCY_KEYS, isEnvBackendDepKey } from '../shared/envDeps';
+import { envDepDescriptorForKey, ENV_DEPENDENCY_KEYS, isEnvBackendDepKey } from '../shared/envDeps';
 import type { EnvBackendDepKey } from '../shared/envDeps';
 import type { EnvBridge, EnvDependencyState, EnvStatus } from '../shared/ipc/env';
 
-function depAvailable(version: string, path: string): EnvDependencyState {
+const DATA_DIR = 'C:/ProgramData/AI-Digital-Life';
+const GIT_VERSION = '2.52.0';
+
+/** 与 Rust providers 同布局：`<dataDir>/<hosted.name>/installed/<version>/<hosted.marker>`。 */
+function hostedPath(dep: 'node' | 'git' | 'bash', version: string): string {
+  const hosted = envDepDescriptorForKey(dep)?.hosted;
+  if (!hosted) {
+    throw new Error(`env descriptor ${dep} has no hosted layout`);
+  }
+  return `${DATA_DIR}/${hosted.name}/installed/${version}/${hosted.marker}`;
+}
+
+function hostedDep(version: string, path: string): EnvDependencyState {
   return {
     mode: 'auto',
     effective: 'host',
-    origin: 'path',
+    origin: 'bundled',
     installedVersion: version,
     baselineVersion: version,
     meetsBaseline: true,
@@ -15,16 +27,16 @@ function depAvailable(version: string, path: string): EnvDependencyState {
 }
 
 const DEP_FIXTURES: Record<EnvBackendDepKey, EnvDependencyState> = {
-  node: depAvailable('24.22.1', 'C:/ProgramData/AI-Digital-Life/hosted/node/24.22.1/node.exe'),
-  git: depAvailable('2.52.0.windows.1', 'C:/ProgramData/AI-Digital-Life/hosted/git/2.52.0/cmd/git.exe'),
+  node: hostedDep('24.22.1', hostedPath('node', '24.22.1')),
+  git: hostedDep(GIT_VERSION, hostedPath('git', GIT_VERSION)),
   bash: {
     mode: 'auto',
-    effective: 'system',
-    origin: 'path',
+    effective: 'host',
+    origin: 'bundled',
     installedVersion: null,
     baselineVersion: '',
     meetsBaseline: true,
-    path: 'C:/ProgramData/AI-Digital-Life/hosted/git/2.52.0/bin/bash.exe',
+    path: hostedPath('bash', GIT_VERSION),
   },
   webview2: {
     mode: 'auto',
@@ -55,7 +67,7 @@ const status: EnvStatus = {
     ciTokenConfigured: false,
   },
   task: null,
-  dataDir: 'C:/ProgramData/AI-Digital-Life',
+  dataDir: DATA_DIR,
   dshReady: true,
 };
 

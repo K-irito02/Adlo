@@ -1931,4 +1931,152 @@ mod tests {
         };
         assert_eq!(serde_json::to_value(&status).expect("serialize"), expected);
     }
+
+    /// 跨语言契约：前端 mock 纯规则夹具（`mock/harnessRules.ts`）与 Rust
+    /// `parse_catalog` / `merge_catalog` / `resolve_effective_source` / semver 排序一致。
+    #[test]
+    fn frontend_harness_rules_fixture_parity() {
+        let raw = include_str!("../../../frontend/src/mock/__fixtures__/harness-rules-parity.json");
+        let fixture: serde_json::Value = serde_json::from_str(raw).expect("parse parity fixture");
+        let policy_of = |value: &serde_json::Value| -> &spec::CatalogPolicy {
+            match value.as_str() {
+                Some("opencode") => &spec::OPENCODE.catalog,
+                Some("dsh") => &spec::DSH.catalog,
+                other => panic!("unknown catalog policy {other:?}"),
+            }
+        };
+
+        for case in fixture["catalogCases"].as_array().expect("catalogCases") {
+            let name = case["name"].as_str().expect("name");
+            let catalog = parse_catalog(&case["packument"], policy_of(&case["policy"]));
+            assert_eq!(
+                serde_json::to_value(&catalog).expect("serialize catalog"),
+                case["expected"],
+                "catalog case {name}"
+            );
+        }
+
+        for case in fixture["mergeCases"].as_array().expect("mergeCases") {
+            let name = case["name"].as_str().expect("name");
+            let policy = policy_of(&case["policy"]);
+            let mut merged = VersionCatalog {
+                stable: Vec::new(),
+                prerelease: Vec::new(),
+                latest_stable: None,
+                latest_prerelease: None,
+            };
+            for packument in case["packuments"].as_array().expect("packuments") {
+                merge_catalog(&mut merged, parse_catalog(packument, policy));
+            }
+            assert_eq!(
+                serde_json::to_value(&merged).expect("serialize merged"),
+                case["expected"],
+                "merge case {name}"
+            );
+        }
+
+        for case in fixture["statusCases"].as_array().expect("statusCases") {
+            let name = case["name"].as_str().expect("name");
+            let input = &case["input"];
+            let expected = &case["expected"];
+            let current = input["currentSelected"].as_str().map(str::to_string);
+            let installed: Vec<String> = input["installed"]
+                .as_array()
+                .expect("installed")
+                .iter()
+                .filter_map(|value| value.as_str().map(str::to_string))
+                .collect();
+            let dist_latest = input["distLatest"].as_str().map(str::to_string);
+            let catalog_value = input.get("catalog").filter(|value| !value.is_null());
+            let resolved: Option<VersionStatus> = match catalog_value {
+                Some(catalog_value) => {
+                    let catalog: VersionCatalog =
+                        serde_json::from_value(catalog_value.clone()).expect("catalog fixture");
+                    let complete = input["catalogComplete"].as_bool().unwrap_or(true);
+                    let mut latest = resolve_stable_latest(&catalog, dist_latest.as_deref());
+                    if !complete {
+                        let dist_stable = dist_latest.clone().filter(|version| {
+                            semver::Version::parse(version)
+                                .map(|v| v.pre.is_empty())
+                                .unwrap_or(false)
+                        });
+                        latest = max_semver(latest, dist_stable);
+                    }
+                    let has_update = semver_is_newer(current.as_deref(), latest.as_deref());
+                    let prerelease = catalog.latest_prerelease.clone();
+                    let has_prerelease_update =
+                        complete && semver_is_newer(current.as_deref(), prerelease.as_deref());
+                    Some(VersionStatus {
+                        current_selected: current,
+                        installed,
+                        latest_available: latest,
+                        has_update,
+                        prerelease_available: prerelease,
+                        has_prerelease_update,
+                        prerelease_unknown: !complete,
+                    })
+                },
+                None => match dist_latest {
+                    Some(latest) => {
+                        let has_update = match &current {
+                            Some(current) => {
+                                latest_is_newer(&ver_tokens(current), &ver_tokens(&latest))
+                            },
+                            None => true,
+                        };
+                        Some(VersionStatus {
+                            current_selected: current,
+                            installed,
+                            latest_available: Some(latest),
+                            has_update,
+                            prerelease_available: None,
+                            has_prerelease_update: false,
+                            prerelease_unknown: true,
+                        })
+                    },
+                    None => None,
+                },
+            };
+            let actual = resolved
+                .as_ref()
+                .map(|status| serde_json::to_value(status).expect("serialize status"));
+            match (expected, actual) {
+                (serde_json::Value::Null, None) => {},
+                (expected, Some(actual)) => assert_eq!(&actual, expected, "status case {name}"),
+                (expected, None) => panic!("status case {name}: expected {expected}, got None"),
+            }
+        }
+
+        for case in fixture["sourceModes"].as_array().expect("sourceModes") {
+            let mode = match case["mode"].as_str().expect("mode") {
+                "auto" => adl_download_source::VersionSourceMode::Auto,
+                "host" => adl_download_source::VersionSourceMode::Host,
+                "system" => adl_download_source::VersionSourceMode::System,
+                other => panic!("unknown mode {other}"),
+            };
+            let effective = resolve_effective_source(
+                mode,
+                case["hasRunning"].as_bool().expect("hasRunning"),
+                case["hasHost"].as_bool().expect("hasHost"),
+                case["hasSystem"].as_bool().expect("hasSystem"),
+            );
+            assert_eq!(
+                serde_json::to_value(effective).expect("serialize effective"),
+                case["expected"],
+                "source mode {mode:?}"
+            );
+        }
+
+        for case in fixture["semverCases"].as_array().expect("semverCases") {
+            let a = semver::Version::parse(case["a"].as_str().expect("a")).expect("version a");
+            let b = semver::Version::parse(case["b"].as_str().expect("b")).expect("version b");
+            let expected = case["expected"].as_i64().expect("expected");
+            let actual = match a.cmp(&b) {
+                std::cmp::Ordering::Less => -1,
+                std::cmp::Ordering::Equal => 0,
+                std::cmp::Ordering::Greater => 1,
+            };
+            assert_eq!(actual, expected, "semver {:?} vs {:?}", case["a"], case["b"]);
+        }
+    }
 }
