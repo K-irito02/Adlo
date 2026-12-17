@@ -44,12 +44,14 @@
  *   node scripts/ui-probe.mjs --attach 9334 --cdp-json '{"method":"Page.bringToFront"}' \
  *     --selector .adl-clipboard-viewer__image-nav-btn --props pointer-events
  *   # --cdp-file 接收一个对象或对象数组（按顺序执行）
+ *   # spawn 模式默认自动选择空闲 CDP 端口；显式 --port 被占用会报错；--attach 连已有窗口
  *
  * 输出：JSON（每个 selector 的计算样式；缺失的 selector 标记 missing；--eval-json 结果在 json 字段，无法序列化时输出 null；
  * 截图路径在 screenshot；原始 CDP 的返回值在 cdp）。
  */
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -121,7 +123,7 @@ export function parseArgs(argv) {
     screenshot: "",
     settle: 300,
     timeout: 60000,
-    port: 9333,
+    port: null,
     attachPort: null,
     headless: true,
   };
@@ -249,6 +251,11 @@ export function parseArgs(argv) {
       throw new Error("--attach must be a TCP port between 1 and 65535");
     }
   }
+  if (options.port !== null) {
+    if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) {
+      throw new Error("--port must be a TCP port between 1 and 65535");
+    }
+  }
   if (options.theme && !["light", "dark"].includes(options.theme)) {
     throw new Error("--theme must be light or dark");
   }
@@ -316,6 +323,55 @@ export function resolveBrowserPath(env = process.env) {
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** 检查 127.0.0.1 上指定端口当前是否可用（未被任何监听者占用）。 */
+export function isPortAvailable(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => {
+      server.close(() => resolve(true));
+    });
+  });
+}
+
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        server.close();
+        reject(new Error("could not allocate a free CDP port"));
+        return;
+      }
+      const { port } = address;
+      server.close((error) => (error ? reject(error) : resolve(port)));
+    });
+  });
+}
+
+/**
+ * 解析本次探测使用的 CDP 端口：
+ * - `--attach` 直接使用已有端口（不检查占用，因为占用的正是目标浏览器）；
+ * - spawn 模式显式 `--port` 在启动前检查空闲，避免连到另一个进程的窗口；
+ * - 未显式指定时自动挑一个空闲端口，避免并行探针固定 9333 互相串台。
+ */
+export async function resolveProbePort({ attachPort, port }) {
+  if (attachPort !== null) {
+    return attachPort;
+  }
+  if (port !== null) {
+    if (!(await isPortAvailable(port))) {
+      throw new Error(
+        `--port ${port} is already in use; use --attach ${port} for an existing browser or omit --port to auto-pick a free port`,
+      );
+    }
+    return port;
+  }
+  return findFreePort();
 }
 
 /** 组装输出；请求了 --eval-json 时固定保留 `json` 键（undefined 记为 null）。 */
@@ -609,6 +665,12 @@ async function main() {
     options.afterLoadFile !== ""
       ? fs.readFileSync(path.resolve(options.afterLoadFile), "utf8")
       : options.afterLoad;
+  let port = options.attachPort;
+  if (!attach) {
+    port = await resolveProbePort(options);
+    options.port = port;
+    console.error(`[ui-probe] using CDP port ${port}`);
+  }
   const cdpCommands = [];
   try {
     for (const text of options.cdpCommands) {
@@ -632,7 +694,7 @@ async function main() {
     child = spawn(
       browser,
       [
-        `--remote-debugging-port=${options.port}`,
+        `--remote-debugging-port=${port}`,
         `--user-data-dir=${profileDir}`,
         ...(options.headless ? ["--headless=new"] : []),
         "--disable-gpu",
@@ -650,7 +712,7 @@ async function main() {
   const forcedNodes = [];
   try {
     const page = await waitForPageTarget(
-      attach ? options.attachPort : options.port,
+      attach ? options.attachPort : port,
       Math.min(options.timeout, 15000),
       options.url,
       attach && Boolean(options.url),

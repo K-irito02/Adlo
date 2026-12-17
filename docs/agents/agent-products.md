@@ -37,6 +37,10 @@
 - 门禁被拦时**按段续跑**：`node scripts/check-all.mjs --from <step>`，不要整条重跑。
 - 目录里出现 0 字节 `_tmp_<pid>_<uuid>` 是宿主的命令标记文件（`adlo/.gitignore` 已忽略），不是项目产物，成批清理同样会撞配额。
 
+## OpenCode shell 后台进程
+
+OpenCode 的 shell 工具在前台命令退出后会回收该调用派生的子进程：用 `Start-Process pnpm.cmd run dev:...` 启动的长驻 dev server 会在命令返回后消失（2026-12-17 实测日志已打印 `frontend ready`，紧接着 `dev:status` 无监听）。长驻服务（`dev:preview` / `dev:tauri`）请用 shell 工具的后台模式启动，收尾用 `dev:stop`；其它 harness 若使用 `Start-Process`，启动后先用 `dev:status` 确认进程仍存活。
+
 ## 单行生成物
 
 `thirdPartyNotices.generated.ts` 这类生成物是单行 JSON：`git diff` / `git show` 会输出 MB 级内容。

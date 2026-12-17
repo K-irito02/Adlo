@@ -173,7 +173,7 @@ cd "$WT_ROOT/<branch>/adlo" && pnpm install && pnpm run setup:worktree && pnpm r
 | 内置 Rust server | 绑定 `127.0.0.1:0`                                                                                                                                                                                                                                                                                                                                                                                | 无固定端口冲突                                                                                                                                               |
 | 实例定位         | `pnpm run dev:status` 扫描 5173..5182，打印端口 / 实例令牌前缀 / PID                                                                                                                                                                                                                                                                                                                              | 与启动行 `[adl-run] … token=xxxxxxxx` 对号；「窗口连的是谁」先跑它再怀疑代码                                                                                 |
 
-并行验证首选 `pnpm run dev:browser`；需要桌面实例时各工作树可直接跑 `pnpm run dev:tauri`，启动行 `[adl-run] instance=…` 是该工作树的数据根身份，`[adl-run] url=…` 是该工作树的前端地址。多工作树同时跑桌面实例互不干扰（标识/数据根/WebView2 profile/端口全隔离）。
+并行验证按需用 `dev:browser` / `dev:preview`；需要桌面实例时各工作树可直接跑 `pnpm run dev:tauri`。启动行 `[adl-run] instance=…` 是该工作树的数据根身份，`[adl-run] url=…` 是该工作树的前端地址。多工作树同时跑桌面实例互不干扰（标识/数据根/WebView2 profile/端口全隔离）。
 
 **在 App 内嵌终端里启动另一个工作树**也是可以的：桌面应用进程刻意不带 `ADL_PORT`/`PORT`/`ADL_DEV_TOKEN`（前两者是 vite 的配置，令牌只有 vite 需要），启动器启动前还会清理继承来的 `ADL_*` 并按本工作树重新注入端口与 locator。因此父实例的端口不会串进内嵌终端，无需手工 `Remove-Item Env:ADL_PORT`。
 

@@ -104,7 +104,7 @@ cargo build -p adl-server
 
 ## Agent 后台启动（无交互终端时）
 
-Agent 不能按 `Ctrl+C` 守护进程，用后台方式：
+Agent 不能按 `Ctrl+C` 守护进程：OpenCode 用 shell 后台模式，其它 harness 按下列方式：
 
 1. `Start-Process <pnpm.cmd> -ArgumentList "run","dev:preview" -WorkingDirectory "<worktree>/adlo" -RedirectStandardOutput <log> -RedirectStandardError <err> -WindowStyle Hidden`
 2. 工具可能立即返回 `ChildProcess.kill` —— 这是 harness 断开包装进程，**不是启动失败**；不要重复启动。

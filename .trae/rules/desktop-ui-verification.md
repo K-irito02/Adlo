@@ -44,6 +44,10 @@ node adlo/scripts/ui-probe.mjs --url http://127.0.0.1:5174 --eval-when "#app > *
 
 把 `is-suspended` 换成目标状态类即可；报告里记录端口与命令，结束后终止预览服务。亮暗两套与 reduced-motion 各跑一次。
 
+**并行探针端口**：`ui-probe` spawn 模式默认自动分配空闲 CDP 端口并在 stderr 打印 `[ui-probe] using CDP port=<n>`；显式 `--port` 被占用会直接报错（改用 `--attach <端口>` 或省略 `--port`）。并行运行多个探针时不要共用固定端口；若需显式端口或 `--attach`，每个进程必须使用不同端口（2026-12-17 实测并行 `--theme light|dark` 共用 9333 会串台返回错误主题/几何数据）。
+
+**纯 CSS 审查轮次复用实例**：diff 无 Rust 变更时 `check:review` / `check:changed` 会跳过 cargo/clippy；可在后续审查/清理轮次保留运行中的 dev 实例用 Vite HMR 重新取证（`ui-probe --attach <桌面 CDP 端口>` 或再跑浏览器探针），仅当需要 cargo/clippy 或报 `PermissionDenied` 时再 `dev:stop`。
+
 **注入节点要被 `--hover` / `--focus` 命中**：给注入容器加 `position:fixed; right/bottom; z-index:99999`。默认静态定位会被应用外壳盖住，`Input.dispatchMouseEvent` 落在外壳上，`:hover` 永不生效（2026-11-26 实测：音量胶囊停在 32×32，抬高 z-index 后才读到 44×170）。
 
 **布局探针不要放到视口外**：`content-visibility: auto`（例如 `.adl-multitree-scroll`）会让 `left:-10000px` 的离屏注入跳过布局，`getBoundingClientRect` / `scrollHeight` 读到的是内容高度（2026-12-09 实测：400px 结构量成 24px）。要量矩形/滚动高度时，把注入容器留在视口内再隐藏：

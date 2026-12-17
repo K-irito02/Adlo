@@ -13,7 +13,8 @@ alwaysApply: false
 | 命令 | 用途 |
 |------|------|
 | `pnpm run dev` | 启动 Tauri 开发模式 |
-| `pnpm run dev:browser` | 浏览器预览模式（用于快速开发和 Agent 测试） |
+| `pnpm run dev:browser` | 浏览器预览模式（只起 Vite、无 adl-server；仅适合不依赖后端 app 域的纯前端静态迭代，可能停在空壳） |
+| `pnpm run dev:preview` | 浏览器预览 + 预构建 `adl-server`（应用壳可完整挂载；Agent `ui-probe` / 真实 `app` 域验证首选） |
 | `pnpm run dev:tauri` | Tauri 桌面应用 |
 | `pnpm run dev:both` | 同时启动浏览器 + Tauri（推荐用于双端一致性验证） |
 | `pnpm run dev:status` | 列出本机各工作树实例（端口 / 令牌 / PID / 后端） |
@@ -38,7 +39,7 @@ alwaysApply: false
 
 > **文件枚举与输出**：列文件用 `glob` / `git ls-files`，列**一个目录**用 `read <dir>`（一层，`.release/` 这类 gitignored 目录也看得到——`glob` 只覆盖未忽略路径）；不要在仓库根做无界 `Get-ChildItem -Recurse`，必须递归时加 `-Depth` 或限定目录。受跟踪文本用 `read`，不要用 `Get-Content`（GBK 控制台会把 UTF-8 中文打乱）；长命令输出按上方「长门禁」落盘后读 tail。
 
-> **临时服务 / 测试夹具**：用 `Start-Process -PassThru` 记录 PID，结束显式 `Stop-Process -Id <pid>`；不要用没有停止路径的长 background 等待超时。端口固定、数据目录用临时目录，结束前确认端口已释放。**只停自己启动的 PID**：禁止按进程名 / 参数（如 `CommandLine -like '*--port*'`）过滤 `Stop-Process`——同机的同名进程可能是用户正在使用的应用后端（2026-12-13 实测误杀了 `D:\Adlo\adl-server.exe`，用户端出现 `Network error: Failed to fetch`）。`serve:server` 启动后把 PID 写入 `<data-dir>/adl-server.pid`，停止用 `--stop --data-dir <dir>`。
+> **临时服务 / 测试夹具**：在 OpenCode shell 下，detached `Start-Process` 派生的子进程会在调用结束后被回收（长驻 dev 服务请用 shell 后台模式，见下方长驻条目）；其它 harness 用 `Start-Process -PassThru` 记录 PID 并确认存活，结束显式 `Stop-Process -Id <pid>`；不要用没有停止路径的长 background 等待超时。端口固定、数据目录用临时目录，结束前确认端口已释放。**只停自己启动的 PID**：禁止按进程名 / 参数（如 `CommandLine -like '*--port*'`）过滤 `Stop-Process`——同机的同名进程可能是用户正在使用的应用后端（2026-12-13 实测误杀了 `D:\Adlo\adl-server.exe`，用户端出现 `Network error: Failed to fetch`）。`serve:server` 启动后把 PID 写入 `<data-dir>/adl-server.pid`，停止用 `--stop --data-dir <dir>`。
 
 ## 双端验证命令
 
@@ -47,14 +48,14 @@ alwaysApply: false
 | `pnpm run dev:both` | 同时启动两种模式，方便并排对比功能一致性 |
 
 **推荐工作流：**
-1. 开发阶段：先用 `pnpm run dev:browser` 在浏览器中快速迭代（方便 Agent 测试）
+1. 开发阶段：先用 `pnpm run dev:browser` 做不依赖后端 `app` 域的纯前端静态迭代；需要应用壳完整挂载、真实 `app` 域或 `ui-probe` 自动化取证时用 `pnpm run dev:preview`（先起预构建 `adl-server`；`dev:browser` 无 `adl-server` 时可能只剩空壳 `<div class="adl-shell adl-ide"></div>`）
 2. 验证阶段：用 `pnpm run dev:both` 同时验证两种模式的一致性
 
 > **启动前先查实例（Agent 自动化验证 P3 必做）**：跑 `dev:preview` / `dev:browser` / `playwright-cli` 前先执行 `pnpm run dev:status`。
 > 本工作树已有运行实例（含用户手动启动的 `dev:tauri`）时：优先复用其 URL；需要重启先征得用户同意。
 > **禁止并行起第二个 adl-server**——同一数据目录会 `database is locked`。
 > `pnpm run dev:stop` 会按工作树路径终止 `adlo.exe` / `adl-server.exe`，用户正在测试的窗口会被一并关闭；执行前先确认实例归属。
-> **长驻 dev server 的启动方式**：`dev:tauri` / `dev:preview` 会持续运行；用 shell 工具启动时给足够长的 timeout（或 `Start-Process` 后由 `dev:stop` 收尾），别让默认 2 分钟超时把启动器与已构建的 app 一起杀掉（2026-12-11 实测 Exit 143 后窗口消失）。非交互 Agent 调用时把 stdout 重定向到 `$env:TEMP` 日志或后台运行，只读关键启动行（`[adl-run] url=` / 端口 / token），不要实时打印长驻 dev 输出。
+> **长驻 dev server 的启动方式**：`dev:tauri` / `dev:preview` 会持续运行；用 OpenCode shell 启动时用 shell 工具的后台模式（`background`）或给足够长 timeout，不要用 detached `Start-Process`（OpenCode shell 在前台命令退出后会回收派生子进程，2026-12-17 实测 `Start-Process pnpm.cmd run dev:browser` 打印 ready 后进程随即消失）；其它 harness 若用 `Start-Process` 后由 `dev:stop` 收尾，先用 `dev:status` 确认进程存活。别让默认 2 分钟超时把启动器与已构建的 app 一起杀掉（2026-12-11 实测 Exit 143 后窗口消失）。非交互 Agent 调用时把 stdout 重定向到 `$env:TEMP` 日志或后台运行，只读关键启动行（`[adl-run] url=` / 端口 / token），不要实时打印长驻 dev 输出。
 > **sidecar 瞬时锁**：`build-stage-sidecar.ps1` 会对 `target\debug\adl-server.exe` 的占用做短退避重试；连试仍失败才按「实例占用」处理（`dev:stop` 前先确认归属）。
 
 ## 开发阶段日志 CLI 覆盖（session-only）
@@ -81,7 +82,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 - `--log-level` 控制 stdout；**文件层下限恒为 `debug`**（可调高到 trace，不会低于 debug）
 - 启动自证行：`[ADL-LOG] logger ready level=… prefix=…` / `[ADL-CLI] … (session override, not persisted)`
 - 日志文件按进程分离：shell → `terminal-logs*.txt`，adl-server → `adl-server-logs*.txt`
-- 浏览器模式（`dev:browser`，无 adl-server）下 `--log-level` / `--terminal-log-mode` 无后端可作用；需完整后端日志请用 `dev:preview` / `dev:tauri` / `dev:both`
+- 浏览器模式（`dev:browser`，无 adl-server）下 `--log-level` / `--terminal-log-mode` 无后端可作用；应用壳可能无法完整挂载，需真实 `app` 域 / 完整后端日志请用 `dev:preview` / `dev:tauri` / `dev:both`
 - adl-server 不可达时 `app` 域**失败即失败**（不再回退 mock，以错误卡呈现）；若页面日志出现兜底地址 `127.0.0.1:61234`，说明该页面来自**未注入 `VITE_ADL_SERVER_URL` 的 Vite 实例**（请打开启动脚本打印的那个地址）
 
 ### 日志检索（`log:tail`）

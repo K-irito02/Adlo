@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import net from "node:net";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import {
@@ -7,10 +8,12 @@ import {
   buildProbeResult,
   buildThemeRestoreExpression,
   formatEvaluationError,
+  isPortAvailable,
   parseArgs,
   parseCdpCommand,
   parseForcePseudo,
   resolveBrowserPath,
+  resolveProbePort,
   selectPageTarget,
 } from "./ui-probe.mjs";
 
@@ -410,5 +413,39 @@ test("resolveBrowserPath honors ADL_PROBE_BROWSER when it exists", () => {
   } finally {
     if (previous === undefined) delete process.env.ADL_PROBE_BROWSER;
     else process.env.ADL_PROBE_BROWSER = previous;
+  }
+});
+
+test("parseArgs leaves spawned probe ports unset by default and validates explicit --port", () => {
+  const defaults = parseArgs(["--url", "http://x", "--selector", ".a"]);
+  assert.equal(defaults.port, null);
+  assert.equal(parseArgs(["--url", "http://x", "--selector", ".a", "--port", "9400"]).port, 9400);
+  assert.throws(
+    () => parseArgs(["--url", "http://x", "--selector", ".a", "--port", "0"]),
+    /--port must be a TCP port/,
+  );
+  assert.throws(
+    () => parseArgs(["--url", "http://x", "--selector", ".a", "--port", "70000"]),
+    /--port must be a TCP port/,
+  );
+});
+
+test("resolveProbePort auto-picks a free port and rejects an occupied explicit spawn port", async () => {
+  const busy = net.createServer();
+  await new Promise((resolve) => busy.listen(0, "127.0.0.1", resolve));
+  const busyPort = busy.address().port;
+  try {
+    assert.equal(await isPortAvailable(busyPort), false);
+    await assert.rejects(
+      () => resolveProbePort({ attachPort: null, port: busyPort }),
+      new RegExp(`--port ${busyPort} is already in use.*--attach`),
+    );
+    assert.equal(await resolveProbePort({ attachPort: busyPort, port: null }), busyPort);
+
+    const autoPort = await resolveProbePort({ attachPort: null, port: null });
+    assert.equal(Number.isInteger(autoPort) && autoPort > 0 && autoPort <= 65535, true);
+    assert.equal(await isPortAvailable(autoPort), true);
+  } finally {
+    await new Promise((resolve) => busy.close(resolve));
   }
 });
