@@ -1,6 +1,10 @@
 import type { FileTreeRenderableNode } from '@features/file-tree';
 import type { BuiltinPluginEntry, PluginSummary } from '@shared/ipc/plugin';
-import { DEFAULT_PLUGIN_CATEGORY, type PluginCategory } from '@stores/slices/pluginCategorySlice';
+import {
+  DEFAULT_PLUGIN_CATEGORY,
+  type PluginCategory,
+  type PluginStatusFilter,
+} from '@stores/slices/pluginCategorySlice';
 import {
   CATEGORY_NODE_KEY_PREFIX,
   PLUGIN_NODE_KEY_PREFIX,
@@ -386,6 +390,38 @@ export interface PluginStatusLabels {
 interface PluginStatusPresentation {
   tone: PluginStatusTone;
   label: string;
+}
+
+/** 搜索模式的状态筛选计数：只统计 enabled / stopped / disabled 三档。 */
+export function pluginStatusCounts(
+  plugins: readonly PluginSummary[],
+): Record<PluginStatusFilter, number> {
+  const counts: Record<PluginStatusFilter, number> = {
+    enabled: 0,
+    stopped: 0,
+    disabled: 0,
+  };
+  for (const plugin of plugins) {
+    counts[plugin.status] += 1;
+  }
+  return counts;
+}
+
+/** 搜索模式结果：空查询返回空数组；非空按名称/标识（大小写不敏感）与状态筛选匹配。 */
+export function filterPluginSearchResults(
+  plugins: readonly PluginSummary[],
+  query: string,
+  statusFilter: ReadonlySet<PluginStatusFilter>,
+): PluginSummary[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) {
+    return [];
+  }
+  return plugins.filter(
+    (plugin) =>
+      (plugin.name.toLowerCase().includes(needle) || plugin.id.toLowerCase().includes(needle)) &&
+      (statusFilter.size === 0 || statusFilter.has(plugin.status)),
+  );
 }
 
 /** 目录 / 列表 / 搜索共用的状态点配色与文案映射；墓碑经 `pluginStatusPresentation('removed', …)` 显示为已卸载。 */

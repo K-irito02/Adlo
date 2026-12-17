@@ -5,7 +5,9 @@ import {
   buildPluginListGroups,
   buildPluginSections,
   buildPluginTree,
+  filterPluginSearchResults,
   pluginCategoryPath,
+  pluginStatusCounts,
   pluginStatusPresentation,
   removedBuiltinDisplay,
   restorableRemovedBuiltins,
@@ -399,5 +401,41 @@ describe('plugin presentation', () => {
       removed: true,
       logo: { id: 'adlo.builtin.translate', icon: null },
     });
+  });
+});
+
+describe('plugin search view model', () => {
+  const sample = [
+    plugin({ id: 'dev.example.a', name: '启用插件', status: 'enabled' }),
+    plugin({ id: 'dev.example.b', name: '停止插件', status: 'stopped' }),
+    plugin({ id: 'dev.example.c', name: '禁用插件', status: 'disabled' }),
+  ];
+
+  it('counts plugins per status and initializes missing statuses to zero', () => {
+    expect(pluginStatusCounts(sample)).toEqual({ enabled: 1, stopped: 1, disabled: 1 });
+    expect(pluginStatusCounts([plugin({ status: 'enabled' })])).toEqual({
+      enabled: 1,
+      stopped: 0,
+      disabled: 0,
+    });
+    expect(pluginStatusCounts([])).toEqual({ enabled: 0, stopped: 0, disabled: 0 });
+  });
+
+  it('returns no results for a blank query and filters by name/id plus status', () => {
+    expect(filterPluginSearchResults(sample, '   ', new Set())).toEqual([]);
+    expect(filterPluginSearchResults(sample, '插件', new Set()).map((item) => item.id)).toEqual([
+      'dev.example.a',
+      'dev.example.b',
+      'dev.example.c',
+    ]);
+    expect(
+      filterPluginSearchResults(sample, '插件', new Set(['stopped'])).map((item) => item.id),
+    ).toEqual(['dev.example.b']);
+    expect(
+      filterPluginSearchResults(sample, 'DEV.EXAMPLE.C', new Set()).map((item) => item.id),
+    ).toEqual(['dev.example.c']);
+    expect(filterPluginSearchResults(sample, '不存在', new Set()).map((item) => item.id)).toEqual(
+      [],
+    );
   });
 });

@@ -1,8 +1,13 @@
+import { useMemo } from 'react';
 import { IconSearch } from '@icons';
 import { useTCopy } from '@i18n/useTCopy';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import type { PluginCategory, PluginStatusFilter } from '@stores/slices/pluginCategorySlice';
-import { pluginStatusPresentation } from './pluginTreeModel';
+import {
+  filterPluginSearchResults,
+  pluginStatusCounts,
+  pluginStatusPresentation,
+} from './pluginTreeModel';
 import { PluginList } from './PluginList';
 
 const FILTERS: PluginStatusFilter[] = ['enabled', 'stopped', 'disabled'];
@@ -34,15 +39,6 @@ interface PluginSearchModeProps {
   };
 }
 
-/** 名称或标识是否命中查询（大小写不敏感）。 */
-function matchesQuery(plugin: PluginSummary, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (!needle) {
-    return false;
-  }
-  return plugin.name.toLowerCase().includes(needle) || plugin.id.toLowerCase().includes(needle);
-}
-
 /**
  * 插件搜索模式（票 13）：筛选区位于搜索框上方，启用/停止/禁用三档可多选、再次点击取消、
  * 各自显示当前数量。下方结果列表复用列表模式的行样式。
@@ -53,14 +49,7 @@ function matchesQuery(plugin: PluginSummary, query: string): boolean {
  */
 export function PluginSearchMode(props: PluginSearchModeProps) {
   const { t } = useTCopy();
-  const counts: Record<PluginStatusFilter, number> = {
-    enabled: 0,
-    stopped: 0,
-    disabled: 0,
-  };
-  for (const plugin of props.plugins) {
-    counts[plugin.status] += 1;
-  }
+  const counts = useMemo(() => pluginStatusCounts(props.plugins), [props.plugins]);
 
   const statusPresentationLabels = {
     statusEnabled: t.pluginStatusEnabled,
@@ -75,13 +64,10 @@ export function PluginSearchMode(props: PluginSearchModeProps) {
   };
 
   const hasQuery = props.query.trim().length > 0;
-  const results = hasQuery
-    ? props.plugins.filter(
-        (plugin) =>
-          matchesQuery(plugin, props.query) &&
-          (props.statusFilter.size === 0 || props.statusFilter.has(plugin.status)),
-      )
-    : [];
+  const results = useMemo(
+    () => filterPluginSearchResults(props.plugins, props.query, props.statusFilter),
+    [props.plugins, props.query, props.statusFilter],
+  );
 
   return (
     <div className="adl-plugin-search">
