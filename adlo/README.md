@@ -11,7 +11,7 @@ pnpm run dev:browser    # 浏览器预览模式（快速开发/测试）
 
 # 桌面应用
 pnpm run dev:tauri      # Tauri 桌面应用
-pnpm run dev:both       # 同时启动浏览器 + Tauri
+pnpm run dev:both       # 同时启动 Tauri + 浏览器 Vite 页（浏览器页仅 mock 回退）
 ```
 
 ## 目录结构

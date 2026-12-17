@@ -63,7 +63,7 @@ Requirements: Node.js 24.15+, pnpm 12.x+, Rust 1.85+
 | --- | --- | --- |
 | Tauri desktop | `pnpm run dev:tauri` | Production-grade desktop app |
 | Browser preview | `pnpm run dev:browser` | Fast iteration in the browser |
-| Both | `pnpm run dev:both` | Cross-surface consistency checks |
+| Both | `pnpm run dev:both` | Tauri desktop + browser Vite page (real cross-surface checks use `dev:tauri` + `dev:preview`) |
 
 ## Tech stack
 

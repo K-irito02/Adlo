@@ -212,5 +212,5 @@ e2e/tauri.e2e.conf.json             # e2e 专用 Tauri 配置（隔离 identifie
 cd adlo
 pnpm run dev:browser    # 浏览器预览（Vite + adl-server 真实后端）
 pnpm run dev:tauri      # Tauri 桌面
-pnpm run dev:both       # 双端同时（一致性验证）
+pnpm run dev:both       # Tauri + 浏览器 Vite 页（浏览器页无后端注入；真实双端验证分开用 dev:tauri / dev:preview）
 ```

@@ -55,7 +55,7 @@ const active = readActiveSessions(toplevel);
 const allowShared = process.argv.includes("--allow-shared");
 const selfSession = process.env.OPENCODE_SESSION_ID ?? "";
 const foreign = active.filter(({ record }) => !selfSession || record.owner !== selfSession);
-const registry = active[0]?.name ?? "missing";
+const registry = isPoolWorktree ? (active[0]?.name ?? "missing") : "—";
 const others = foreign.map(formatForeignSession);
 const deps = depsState(toplevel);
 
@@ -81,9 +81,10 @@ const lines = [
 
 console.log(lines.join("\n"));
 
-// `registry: missing` 只表示本会话尚未登记，不表示注册表目录不存在；把目录与
+// `registry: missing` 只表示 slot 会话尚未登记，不表示注册表目录不存在；把目录与
 // 登记命令直接打出来，避免 agent 去猜/读错 `.sessions` 路径（不进入 11 行快照）。
-if (registry === "missing") {
+// 主工作树不参与槽位注册表，不提示 claim。
+if (isPoolWorktree && registry === "missing") {
   console.error(
     "[worktree:env] registry: no active entry for this session; claim with " +
       "`pnpm --dir adlo run worktree:session -- claim <name>` " +

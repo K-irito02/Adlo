@@ -74,7 +74,7 @@ rustup target add x86_64-pc-windows-msvc
    - `preview-bridge/`（浏览器模式，http 优先经 adl-server 真实后端，可回退）
    - `mock-bridge.ts`（纯内存回退）
 
-2. 新增 UI/UX 变更后，必须使用 `pnpm run dev:both` 同时验证两种模式的一致性
+2. 新增 UI/UX 变更后，必须双端验证：Tauri 桌面用 `pnpm run dev:tauri`，浏览器用 `pnpm run dev:preview`（含真实 adl-server；`dev:both` 的浏览器页无后端注入，不能替代真实浏览器验证）
 
 3. 条件渲染仅允许以下平台差异：
    - 窗口控制按钮（仅 Tauri 显示）

@@ -131,6 +131,44 @@ function tagTreeVersion(name) {
   }
 }
 
+function parseManifestText(raw) {
+  if (!raw) return { version: null, error: "release/latest.json missing" };
+  try {
+    const parsed = JSON.parse(raw);
+    const version = typeof parsed.version === "string" ? parsed.version : null;
+    return { version, error: version ? null : "version field missing" };
+  } catch (error) {
+    return { version: null, error: error.message };
+  }
+}
+
+/**
+ * Gitee `main` 上的 `release/latest.json` 版本：清单是否落后的真源。
+ * 先 fetch 到 FETCH_HEAD（不移动本地分支），失败时退回本地已有 `gitee/main` 引用。
+ */
+function inspectPublishedManifest() {
+  const fetched = spawnSync("git", ["fetch", "--no-tags", "--quiet", "gitee", "main"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+  const refs = [];
+  if (fetched.status === 0) refs.push("FETCH_HEAD");
+  refs.push("gitee/main");
+  let lastError = "run `git fetch gitee` first";
+  for (const ref of refs) {
+    const raw = git(["show", `${ref}:release/latest.json`]);
+    if (!raw) {
+      lastError = `cannot read ${ref}:release/latest.json`;
+      continue;
+    }
+    const parsed = parseManifestText(raw);
+    if (parsed.version) return parsed;
+    lastError = parsed.error;
+  }
+  return { version: null, error: lastError };
+}
+
 function inspectTag(version) {
   const name = `v${version}`;
   const head = git(["rev-parse", "HEAD"]);
@@ -268,6 +306,7 @@ function main() {
       tag: inspectTag(versions.versions.tauri),
       gh: inspectGh(),
       manifest: inspectManifestVersion(REPO_ROOT),
+      publishedManifest: inspectPublishedManifest(),
     });
   } finally {
     rmSync(workDir, { recursive: true, force: true });

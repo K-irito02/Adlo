@@ -55,7 +55,7 @@ The Rust backend provides shared DTOs, SQLite-backed metadata tables, workspace 
 |------|-----------------------------------|------|
 | Tauri 桌面 | `pnpm run dev:tauri` | Rust + Tauri WebView2 |
 | 浏览器预览 | `pnpm run dev:browser` | adl-server 真实后端（http 优先，可回退） |
-| 双端同时 | `pnpm run dev:both` | 两者（一致性验证） |
+| 双端同时 | `pnpm run dev:both` | Tauri + 浏览器 Vite 页（浏览器页无后端注入，仅 mock 回退；真实双端验证用 `dev:tauri` + `dev:preview`） |
 
 ## Validation Status
 

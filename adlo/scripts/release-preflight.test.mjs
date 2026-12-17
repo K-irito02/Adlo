@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   classifyArtifactFreshness,
   collectPreflight,
+  compareVersions,
   decodeUpdaterPubkey,
   inspectManifestVersion,
   inspectVersions,
@@ -19,6 +20,14 @@ function write(path, content) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
 }
+
+test("compares X.Y.Z versions numerically", () => {
+  assert.equal(compareVersions("0.1.7", "0.1.7"), 0);
+  assert.equal(compareVersions("0.1.7", "0.1.10"), -1);
+  assert.equal(compareVersions("0.2.0", "0.1.9"), 1);
+  assert.equal(compareVersions("0.1", "0.1.0"), 0);
+  assert.equal(compareVersions("0.1.7", "0.1"), 1);
+});
 
 test("inspects all three application versions and rejects drift", () => {
   const root = mkdtempSync(join(tmpdir(), "adl-preflight-versions-"));
@@ -135,6 +144,7 @@ const cleanInput = () => ({
     staleArtifactPaths: ["adlo/target/release/bundle/nsis/Adlo_0.1.0_x64-setup.exe"],
   },
   manifest: { version: "0.1.0", error: null },
+  publishedManifest: { version: "0.1.0", error: null },
 });
 
 test("collects a clean preflight with stale artifacts as warnings", () => {
@@ -170,13 +180,13 @@ test("classifyArtifactFreshness separates this build's artifacts from earlier on
 });
 
 /**
- * 本地 main 在每次 publish 之后都落后 Gitee 的 latest.json 提交（2026-12-13 发 v0.1.5
- * 时实测：tag 提交里清单还是 0.1.4）。带着旧清单推送会把 Gitee 更新源降级，
- * 而 verify 只读线上，因此必须在 preflight 拦一次。
+ * 本地清单版本落后 Gitee `main` 的清单 = 上一次 publish 的清单提交没并回本地：
+ * 带着旧清单推送会把 Gitee 更新源降级，而 verify 只读线上，所以 preflight 在此拦一次。
  */
 test("blocks a stale release/latest.json and points at the Gitee merge", () => {
   const stale = cleanInput();
   stale.manifest = { version: "0.1.0", error: null };
+  stale.publishedManifest = { version: "0.1.1", error: null };
   stale.versions.versions = { tauri: "0.1.1", adlo: "0.1.1", frontend: "0.1.1" };
   const result = collectPreflight(stale);
   assert.equal(result.ok, false);
@@ -184,6 +194,7 @@ test("blocks a stale release/latest.json and points at the Gitee merge", () => {
   assert.ok(blocker, "manifest blocker is present");
   assert.match(blocker, /0\.1\.0/);
   assert.match(blocker, /0\.1\.1/);
+  assert.ok(blocker.includes("Gitee main says 0.1.1"));
   assert.ok(blocker.includes("git merge gitee/main"), "names the alignment command");
 
   const unreadable = cleanInput();
@@ -191,6 +202,50 @@ test("blocks a stale release/latest.json and points at the Gitee merge", () => {
   const unreadableResult = collectPreflight(unreadable);
   assert.equal(unreadableResult.ok, false);
   assert.ok(unreadableResult.blockers.some((entry) => entry.includes("unreadable")));
+});
+
+/**
+ * bump 之后、publish 之前：应用版本已经升到 0.1.2，但清单仍应是已发布的 0.1.1。
+ * 旧实现拿「清单版本 == 应用版本」当门槛，会把正常发版误报成未合并 Gitee 清单。
+ */
+test("allows a manifest at the last published version after a version bump", () => {
+  const bumped = cleanInput();
+  bumped.versions.versions = { tauri: "0.1.2", adlo: "0.1.2", frontend: "0.1.2" };
+  bumped.manifest = { version: "0.1.1", error: null };
+  bumped.publishedManifest = { version: "0.1.1", error: null };
+  const result = collectPreflight(bumped);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.blockers, []);
+  assert.deepEqual(
+    result.warnings.filter((entry) => entry.includes("release/latest.json")),
+    [],
+  );
+});
+
+test("warns but does not block when local manifest is ahead of Gitee main", () => {
+  const ahead = cleanInput();
+  ahead.manifest = { version: "0.1.1", error: null };
+  ahead.publishedManifest = { version: "0.1.0", error: null };
+  const result = collectPreflight(ahead);
+  assert.equal(result.ok, true);
+  assert.ok(
+    result.warnings.some((warning) =>
+      warning.includes("release/latest.json says 0.1.1, ahead of Gitee main 0.1.0"),
+    ),
+  );
+});
+
+test("warns when Gitee manifest cannot be read instead of blocking on a version guess", () => {
+  const unavailable = cleanInput();
+  unavailable.manifest = { version: "0.1.1", error: null };
+  unavailable.publishedManifest = { version: null, error: "fetch failed" };
+  const result = collectPreflight(unavailable);
+  assert.equal(result.ok, true);
+  assert.ok(
+    result.warnings.some((warning) =>
+      warning.includes("could not verify release/latest.json against Gitee main: fetch failed"),
+    ),
+  );
 });
 
 test("blocks dirty trees, missing signatures, low disk, archive collisions and missing remotes", () => {

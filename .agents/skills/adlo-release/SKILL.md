@@ -34,7 +34,8 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 
 ## 正式发布
 
-1. **环境**：先运行 `pnpm --dir adlo run release:preflight`（只读检查三处版本、`release/latest.json` 是否与版本一致、Git/双远程、签名配置、磁盘与旧产物——旧产物会逐个列出路径）；确认 `git status --short` 干净、分支正确、`git pull --ff-only`；`dev:stop`；确认目标 `X.Y.Z`（tag `vX.Y.Z`）。
+1. **环境**：先运行 `pnpm --dir adlo run release:preflight`（只读检查三处版本、`release/latest.json` 是否落后于 Gitee `main`、Git/双远程、签名配置、磁盘与旧产物——旧产物会逐个列出路径）；确认 `git status --short` 干净、分支正确、`git pull --ff-only`；`dev:stop`；确认目标 `X.Y.Z`（tag `vX.Y.Z`）。
+   清单比较以 Gitee `main` 为准：本地清单停在上一个已发布版本是正常状态，bump 后重跑 preflight 仍应通过；只有本地清单低于 Gitee `main` 才报未合并。
 2. **tag 预检**：`git ls-remote --tags origin vX.Y.Z` + Gitee「标签」页。已存在且不是本次 HEAD 就先删
    （GitHub `gh release delete vX.Y.Z --cleanup-tag`；Gitee 网页删），否则 `gh release create` 会复用旧 tag。
 3. **门禁**：日常 `pnpm --dir adlo/frontend run check:changed` + `pnpm --dir adlo run cargo:clippy`；
@@ -97,10 +98,11 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    pnpm --dir adlo run release:verify -- --tag v0.1.1
    ```
    两行 `OK`。**边界**：不验签、不验 tag 指向、不验 Gitee 附件集合。
-10. **安装冒烟已实测通过，不再重做**：2026-12-13 用户在 v0.1.5 上验证过——关闭与开启代理两种网络
+10. **清单回合并**：verify 通过后执行 `git fetch gitee && git merge --ff-only gitee/main`，再 `pnpm --dir adlo run push:both -- main`（publish 只更新 Gitee 清单，本地与 `origin` 落后一版；下一轮 preflight 依赖这个对齐）。
+11. **安装冒烟已实测通过，不再重做**：2026-12-13 用户在 v0.1.5 上验证过——关闭与开启代理两种网络
     都能下载并安装新版本。此后发版到 verify 两行 `OK` 即结束，**agent 不代为安装、不在收尾提示里
     提醒、也不追问结果**；只在用户主动要求时再按其指示做。
-11. **记录**：版本、两个 Release 链接、SHA-256、verify 时间。
+12. **记录**：版本、两个 Release 链接、SHA-256、verify 时间。
 
 ## 只构建不发布（本地签名包）
 
@@ -135,7 +137,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 | --- | --- |
 | 磁盘不足（`disk free … below required`） | `pnpm --dir adlo run worktree:disk` 看各槽体积 → `-- --only <槽> --clean`；要保留 release 产物时只清 debug：`cargo clean --profile dev --manifest-path <wt>/adlo/Cargo.toml` |
 | 推 Gitee 分支 non-fast-forward | 落后 Gitee 的清单提交：`git fetch gitee && git merge gitee/main` 后再推。`push:both` 现在推之前就用 `ls-remote` 判落后/分叉，命中会**不跑门禁**直接退出并打印该命令 |
-| preflight 报 `release/latest.json says X but the app is Y` | 上一版 publish 的清单提交没并回本地：`git fetch gitee && git merge gitee/main`。带旧清单推送会把 Gitee `raw/main` 更新源降级，`release:verify` 看不出来 |
+| preflight 报 `release/latest.json says X but Gitee main says Y` | 上一版 publish 的清单提交没并回本地：`git fetch gitee && git merge gitee/main`。带旧清单推送会把 Gitee `raw/main` 更新源降级，`release:verify` 看不出来。注意：清单 X 与当前应用 Y 不同本身不是错——bump 后本地清单停在上一个已发布版本属正常，只有本地清单低于 Gitee `main` 才需要合并 |
 | `push:both` 说「两端都已在目标提交上」 | 正常：没有可推内容，门禁也没跑。确认本地确有新提交后再看 |
 | 构建或门禁报 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` | 宿主拦批量删除；`release:build` 已先把 `frontend/dist` 改名移出，别处用 rename 代替 delete（[agent-products.md](../../../docs/agents/agent-products.md)） |
 | `gh` 登录超时 / 未登录 | `gh` 不读 git 的 `http.proxy`：设 `HTTPS_PROXY` / `HTTP_PROXY` 后 `gh auth login`；`release:preflight` 已检查登录与 `GITEE_TOKEN` |
@@ -155,6 +157,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 ## 自检清单
 
 - [ ] 分支正确、HEAD 已推送；tag 已建并推到两个远程，三处都指向本次 HEAD
+- [ ] Gitee 清单提交已并回本地 `main` 并推送到 `origin`（本地与 `gitee/main` 对齐）
 - [ ] 三处版本一致；`Cargo.toml` 未动
 - [ ] `check:all` + 双端验证通过并获批准（中断后用 `node scripts/check-all.mjs --from <step>` 续跑）
 - [ ] 依赖有变化时 `notices:check` 通过

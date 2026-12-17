@@ -240,7 +240,7 @@ WebView2 的 `PreferredColorScheme` 在同一用户数据目录（UDF）会话�
 |------|------|------|------|
 | Tauri 桌面 | `pnpm run dev:tauri` | Tauri WebView2 | xterm.js + Rust PTY（`pty_commands.rs`） |
 | 浏览器预览 | `pnpm run dev:browser` | Vite | xterm.js + 轮询（`preview-pty-bridge.ts`，1000ms） |
-| 双端启动 | `pnpm run dev:both` | 两者 | 两者 |
+| 双端启动 | `pnpm run dev:both` | Tauri + Vite（浏览器页仅 mock 回退；真实双端验证用 `dev:tauri` + `dev:preview`） | 桌面两者；浏览器页无后端 |
 
 ### 开发实例 (Dev Instance)
 以 `pnpm dev*` 从某个工作树启动的应用实例：`scripts/instance-id.mjs` 为槽位目录派生 identifier 后缀并把 storage locator 落到 `<worktree>/adlo/.adl-instance/`（在 `target/` 外，`cargo clean` 不会删除）（主工作树沿用默认身份，与正式安装共用数据）；`scripts/dev-port.mjs` 分配 `5173+N` 稳定前端端口并生成实例令牌，`vite` 以 `strictPort` 绑定，启动器用 `GET /__adl_dev_instance__` 校验「应答的是不是自己 spawn 的 vite」。

@@ -493,6 +493,10 @@ async function publish({ tag, notesFile, prerelease }) {
     `chore(release): ${tag} manifest`,
   );
   log(`published ${tag} (GitHub + Gitee), staging at ${STAGING_ROOT}`);
+  log(
+    "next: merge the Gitee manifest commit back into local main and origin " +
+      "(`git fetch gitee`, `git merge --ff-only gitee/main`, `pnpm --dir adlo run push:both -- main`)",
+  );
 }
 
 async function putGiteeFile(token, path, localPath, message) {

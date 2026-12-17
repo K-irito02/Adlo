@@ -63,7 +63,7 @@ Adlo · 阿洛 是基于 Rust + Tauri 2.x 构建的桌面应用。打开一个�
 | --- | --- | --- |
 | Tauri 桌面 | `pnpm run dev:tauri` | 生产级桌面应用 |
 | 浏览器预览 | `pnpm run dev:browser` | 快速开发迭代 |
-| 双端同时 | `pnpm run dev:both` | 双端一致性验证 |
+| 双端同时 | `pnpm run dev:both` | Tauri 桌面 + 浏览器 Vite 页（真实双端验证用 `dev:tauri` + `dev:preview`） |
 
 ## 技术栈
 

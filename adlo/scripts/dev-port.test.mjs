@@ -34,8 +34,9 @@ test("CDP port derives per worktree, offset from 9333", () => {
   assert.equal(preferredCdpPort("slot-2"), 9335);
 });
 
-test("unknown worktree names get no CDP derivation (caller omits the port)", () => {
-  // 不认识的目录名（session-2 / pr-42）不派生：它们可能与槽位撞车。
+test("unknown worktree names get no fixed CDP derivation (launcher picks a free port)", () => {
+  // 不认识的目录名（session-2 / pr-42）不派生固定端口：它们可能与槽位撞车；
+  // 启动器会从基准端口起挑一个空闲端口。
   assert.equal(preferredCdpPort("session-2"), undefined);
   assert.equal(preferredCdpPort("pr-42"), undefined);
 });

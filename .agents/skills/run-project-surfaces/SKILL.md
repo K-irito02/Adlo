@@ -13,7 +13,7 @@ description: 启动 Adlo 的三种运行模式（浏览器预览、Tauri 桌面�
 | ----------- | ----------------------------------------- | ------------------------------------------------------------------------ |
 | **browser** | `pnpm run dev:browser`                    | 仅启动 Vite，不启动 adl-server；业务域走 mock/降级，可能白屏，仅适合纯前端静态检查。真实 UI 验证用 `dev:preview`        |
 | **tauri**   | `pnpm run dev:tauri`（或 `pnpm run dev`） | 启动 Vite + Tauri 原生桌面窗口（`dev` 为默认命令，等同于 `dev:tauri`）   |
-| **both**    | `pnpm run dev:both`                       | 同时启动 Vite + Tauri 桌面窗口，浏览器预览保持可用（适合双端一致性验证） |
+| **both**    | `pnpm run dev:both`                       | 同时启动 Tauri + 浏览器 Vite 页；浏览器侧未注入 `VITE_ADL_SERVER_URL`（preview/mock 回退，可能不挂载完整应用），真实双端验证请分别跑 `dev:tauri` 与 `dev:preview` |
 
 模式参数别名：`app`、`external` 均等价于 `tauri`。
 
@@ -27,6 +27,7 @@ description: 启动 Adlo 的三种运行模式（浏览器预览、Tauri 桌面�
 - Vite 就绪以实例令牌为准：启动器请求 `GET /__adl_dev_instance__`，只有回显本次令牌（`ADL_DEV_TOKEN`）才继续；同端口上是别人的 dev server 会立即报错。
 - 桌面应用进程**不继承** `ADL_PORT` / `PORT` / `ADL_DEV_TOKEN`，因此可以在 App 内嵌终端里直接启动另一个工作树（父实例的端口不会串进来）。
 - 直接运行 `pnpm run frontend:dev`（裸 `vite`）不经过启动器：端口恒为 `5173` 或显式 `ADL_PORT`，且 `strictPort` 下被占用即失败；并行场景请用 `pnpm run dev:browser`（纯前端）或 `dev:preview`（需要业务数据）。
+- **主工作树隔离与 CDP**：主工作树 dev 与安装版共用 `%APPDATA%\com.adlo.app` 及同一 WebView2 profile；安装版运行中时主工作树 dev 可能无法打开 CDP。需要真实桌面渲染证据时成对设置 `ADL_INSTANCE_ID=<临时名>` 与 `ADL_WEBVIEW_DEBUG_PORT=<空闲端口>`（数据根、WebView2 profile、实例锁随 `ADL_INSTANCE_ID` 隔离）。自定义 `ADL_INSTANCE_ID` 未显式设 CDP 端口时启动器会从 9333 起自动挑一个空闲端口并打印 `[adl-run] cdp=`；`dev:status` 按目录名归属，连之前以启动行的 cdp 端口为准。
 
 ## 启动与停止
 
@@ -46,7 +47,7 @@ description: 启动 Adlo 的三种运行模式（浏览器预览、Tauri 桌面�
 
 ## Agent 视觉验证已知问题
 
-- **`dev:browser` 白屏**：该模式只起 Vite，不注入 `VITE_ADL_SERVER_URL`，前端会落到兜底 `http://127.0.0.1:61234`（见 `frontend/src/httpBridge.ts`），业务调用失败后可能只剩调试按钮。需要真实数据 / 设置 / 面板时用 `dev:preview`（会先起 adl-server 再绑 URL）。
+- **`dev:browser` / `dev:both` 浏览器页白屏**：两者只起 Vite，不注入 `VITE_ADL_SERVER_URL`，前端会落到兜底 `http://127.0.0.1:61234`（见 `frontend/src/httpBridge.ts`），业务调用失败后可能只剩空壳 / 调试按钮。需要真实数据 / 设置 / 面板时用 `dev:preview`（会先起 adl-server 再绑 URL）；`dev:both` 的浏览器页同样不可用于真实双端验证。
 - **`dev:preview` 控制台的 CORS / `ERR_PROXY_CONNECTION_FAILED`**：adl-server 已对所有响应发送 `Access-Control-Allow-Origin: *`（`crates/server/src/router.rs`）。这类报错通常是本机系统代理拦截，先看 `[adl-bridge] … falls back` 警告判断业务域是否降级，不要据此改代码。
 - **取计算样式优先 `ui-probe.mjs`**：`node scripts/ui-probe.mjs --url <预览地址> --selector <css> --props <属性>`（无头 Edge/Chrome CDP，不占用 Review 面板）。**SPA 冷启动先 `--wait-for '#app .adl-shell'`**（Vite 首次编译常 >6s，固定 `--settle` 会读到空壳并误判「应用没启动」）；悬停/聚焦态加 `--hover <触发元素选择器>` 或 `--focus <选择器>`；伪元素加 `--pseudo`；没有真实指针入口的状态（`:active` / `:focus-visible`）加 `--force-pseudo '<选择器>=hover,active'`（退出前自动恢复）；亮暗两套用 `--theme light|dark`，窄视口用 `--viewport 720x900`。探针会先 `scrollIntoView` 再移动真实指针/聚焦并读 `getComputedStyle`。内置 browser 工具用于点击/填表/网络/控制台；`screenshot` 需要桌面窗口可见，窗口不可见时会失败，不要把它当作样式取证手段。
 - **首次运行准备挡住预览**：`dev:preview` 使用新数据目录时会弹出「首次运行准备」，可能卡在 Git/Node 下载。开发/视觉验证会话可在启动前设置 `$env:VITE_ADL_SKIP_FIRST_RUN='1'`（仅 `import.meta.env.DEV` 生效；显式「继续向导」仍会打开），或使用已准备好的数据目录。不要用手工 DOM 隐藏遮罩代替。
@@ -70,37 +71,7 @@ description: 启动 Adlo 的三种运行模式（浏览器预览、Tauri 桌面�
 
 ## 故障排查：adl-server 二进制缺失（桌面窗口空白）
 
-### 症状
-
-Tauri 桌面窗口启动后界面完全空白（仅剩一个空壳容器），且标题栏无法用鼠标拖拽移动窗口。终端日志出现：
-
-```
-[adl-shell] adl-server binary not found; desktop runs system-only (business over HTTP unavailable). Build it with `cargo build -p adl-server`.
-```
-
-### 根因
-
-`target/<profile>/adl-server.exe`（浏览器/桌面共用业务引擎二进制）不存在。常见诱因：
-
-- 近期执行过 `cargo clean` / `cargo prune` / `clean-target.ps1 -Full`，清掉了全部构建产物（含 `adl-server.exe`）。
-- 首次全量构建尚未完成该二进制。
-
-桌面壳启动时 `AdServerHandle::spawn` 找不到二进制 → 进入 system-only 模式（`base_url: None`）。前端 `main.tsx` 回退到默认地址 `http://127.0.0.1:61234` 创建 httpBridge，而该端口无服务监听 → 所有业务 HTTP 调用 `Failed to fetch` → `bootstrap()` 中途抛异常，`appInfo` 永不写入 store → i18n `t` 永不加载 → 渲染停在 `!t` 空白壳分支，TitleBar 未渲染故无拖拽区。
-
-`debug-logs.txt`（项目根 `.adl-logs/`）中典型残留：单条 `[UnhandledRejection] Failed to fetch`。
-
-### 修复
-
-```powershell
-cargo build -p adl-server
-```
-
-然后重启应用。这是 `cargo clean` 的预期副作用，**不是应用代码回归**，无需改动任何源码。
-
-### 预防
-
-- 磁盘清理用 `cargo prune`（`cargo clean` 别名）后，若需继续桌面开发，先重建 `adl-server` 再启动。
-- 启动后确认日志出现 `[adl-shell] adl-server bound at http://127.0.0.1:<port>`；仅出现 not-found 警告即二进制缺失。
+见 [references/troubleshooting.md](./references/troubleshooting.md)。
 
 ## Agent 后台启动（无交互终端时）
 

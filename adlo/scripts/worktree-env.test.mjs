@@ -22,9 +22,9 @@ test("activeClaimMessages gives actionable reuse and close commands", async () =
   assert.match(text, /worktree:session -- close <old-session> --status done/);
 });
 
-test("worktree:env points a missing registry at the claim command and directory", () => {
+test("worktree:env points a missing slot registry at the claim command and directory", () => {
   const source = readFileSync(new URL("./worktree-env.mjs", import.meta.url), "utf8");
-  assert.match(source, /registry === "missing"/);
+  assert.match(source, /isPoolWorktree && registry === "missing"/);
   assert.match(source, /worktree:session -- claim/);
   assert.match(source, /sessionsDirFor\(toplevel\)/);
 });

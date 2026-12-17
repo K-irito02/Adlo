@@ -5,7 +5,13 @@ import process from "node:process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { debugLogModeForVite, parseLogFlags } from "../frontend/dev/logFlags.mjs";
-import { preferredCdpPort, resolveDevPort, stripServerArgs } from "./dev-port.mjs";
+import {
+  CDP_PORT_BASE,
+  findOpenPort,
+  preferredCdpPort,
+  resolveDevPort,
+  stripServerArgs,
+} from "./dev-port.mjs";
 import { isInstanceLocatorPath, resolveInstance } from "./instance-id.mjs";
 import {
   clearInstanceMarker,
@@ -222,10 +228,14 @@ async function main() {
   // 显式设了 ADL_WEBVIEW_DEBUG_PORT 就尊重它（排查时可能想固定端口）；否则派生。
   // 不派生时，各工作树若沿用同一个 9333，后启动的实例静默拿不到端口，先启动的照常响应，
   // 于是探到的窗口属于别人（2026-12-06 实测把 slot-2 的状态当成自己的 bug 排查了很久）。
+  // 自定义 ADL_INSTANCE_ID（无法从目录名派生）过去会直接不设端口、CDP 静默缺席
+  // （2026-12-17 实测）；现在从基准端口起挑一个空闲端口补上。
   if (!appEnv.ADL_WEBVIEW_DEBUG_PORT) {
     const preferred = preferredCdpPort(instance.suffix);
     if (preferred !== undefined) {
       appEnv.ADL_WEBVIEW_DEBUG_PORT = String(preferred);
+    } else {
+      appEnv.ADL_WEBVIEW_DEBUG_PORT = String(await findOpenPort("127.0.0.1", CDP_PORT_BASE));
     }
   }
   const cdpPort = appEnv.ADL_WEBVIEW_DEBUG_PORT;
@@ -239,7 +249,10 @@ async function main() {
   const tauri = spawnChecked(cargoCommand, ["tauri", "dev", "--config", tauriConfig], appEnv);
   children.push(tauri);
   if (mode === "both") {
-    console.log(`[adl-run] browser preview remains available at ${devUrl}`);
+    console.log(
+      `[adl-run] browser tab at ${devUrl} has no VITE_ADL_SERVER_URL (preview/mock fallback; ` +
+        "may not mount the full app) — for real browser UI verification run dev:preview separately",
+    );
   }
 
   await holdUntilStopped();

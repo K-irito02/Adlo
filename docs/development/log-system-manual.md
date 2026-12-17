@@ -18,7 +18,7 @@ cd adlo
 pnpm dev:tauri      # Tauri 桌面应用
 pnpm dev:preview    # 浏览器模式（含真实后端 adl-server）
 pnpm dev:browser    # 浏览器模式（纯前端，无后端）
-pnpm dev:both       # 桌面 + 浏览器同时起（双端一致性验证）
+pnpm dev:both       # Tauri + 浏览器 Vite 页同时起（浏览器页无后端注入，仅 mock 回退；真实双端验证分开用 dev:tauri / dev:preview）
 ```
 
 ### 1.2 启动时临时调高日志（排查问题最常用）

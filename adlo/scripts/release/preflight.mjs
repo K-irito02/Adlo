@@ -5,6 +5,24 @@ function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
 
+/** 比较 `X.Y.Z` 版本号；返回 -1 / 0 / 1。 */
+export function compareVersions(left, right) {
+  const parse = (value) =>
+    String(value ?? "")
+      .trim()
+      .split(".")
+      .map((part) => Number.parseInt(part, 10));
+  const a = parse(left);
+  const b = parse(right);
+  const length = Math.max(a.length, b.length);
+  for (let index = 0; index < length; index += 1) {
+    const av = Number.isFinite(a[index]) ? a[index] : 0;
+    const bv = Number.isFinite(b[index]) ? b[index] : 0;
+    if (av !== bv) return av < bv ? -1 : 1;
+  }
+  return 0;
+}
+
 export function inspectVersions(root) {
   const files = {
     tauri: join(root, "adlo/src-tauri/tauri.conf.json"),
@@ -34,9 +52,14 @@ export function inspectVersions(root) {
  * 仓库里那份 `release/latest.json` 的版本号。
  *
  * 为什么（2026-12-13 retro，发 v0.1.5 时实测）：`release:publish` 只把新清单提交到
- * Gitee，本地 main 因此落后一版（tag 提交里的清单仍是 0.1.4）。旧清单留在本地时，
+ * Gitee，本地 main 因此落后一版（tag 提交里的清单仍是旧版本）。旧清单留在本地时，
  * 推送会覆盖 `raw/main/release/latest.json`，把更新源降级到上一版，而
- * `release:verify` 只读线上文件、看不出来。这里用「本地清单版本 == 应用版本」把它钉住。
+ * `release:verify` 只读线上文件、看不出来。
+ *
+ * 2026-12-17 实测修订：旧实现用「本地清单版本 == 应用版本」钉住；版本号 bump 后
+ * 本地清单仍停在上一个已发布版本，等 publish 才更新，该等式在正常发版中途误报。
+ * 现改为与 Gitee `main` 上的清单比较：本地 < 远端才阻断（未合并旧清单），
+ * 本地 == 远端正常，本地 > 远端只是提示 publish 会刷新。
  */
 export function inspectManifestVersion(root) {
   try {
@@ -133,7 +156,17 @@ export function classifyArtifactFreshness(artifacts, referenceMs) {
   return { stale, fresh };
 }
 
-export function collectPreflight({ versions, signing, git, disk, archive, tag, gh, manifest }) {
+export function collectPreflight({
+  versions,
+  signing,
+  git,
+  disk,
+  archive,
+  tag,
+  gh,
+  manifest,
+  publishedManifest,
+}) {
   const blockers = [];
   const warnings = [];
   if (!versions.ok) blockers.push(`version check failed: ${versions.errors.join("; ")}`);
@@ -179,15 +212,26 @@ export function collectPreflight({ versions, signing, git, disk, archive, tag, g
     );
   }
   if (manifest) {
-    const expected = versions.versions?.tauri ?? null;
     if (!manifest.version) {
       blockers.push(`release/latest.json unreadable: ${manifest.error ?? "unknown error"}`);
-    } else if (expected && manifest.version !== expected) {
-      blockers.push(
-        `release/latest.json says ${manifest.version} but the app is ${expected} ` +
-          "(the Gitee manifest commit is not merged locally; run " +
-          "`git fetch gitee && git merge gitee/main` — pushing the stale manifest would " +
-          "downgrade the Gitee update source)",
+    } else if (publishedManifest?.version) {
+      const drift = compareVersions(manifest.version, publishedManifest.version);
+      if (drift < 0) {
+        blockers.push(
+          `release/latest.json says ${manifest.version} but Gitee main says ${publishedManifest.version} ` +
+            "(the Gitee manifest commit is not merged locally; run " +
+            "`git fetch gitee && git merge gitee/main` — pushing the stale manifest would " +
+            "downgrade the Gitee update source)",
+        );
+      } else if (drift > 0) {
+        warnings.push(
+          `release/latest.json says ${manifest.version}, ahead of Gitee main ` +
+            `${publishedManifest.version}; publish will update the Gitee manifest`,
+        );
+      }
+    } else if (publishedManifest?.error) {
+      warnings.push(
+        `could not verify release/latest.json against Gitee main: ${publishedManifest.error}`,
       );
     }
   }

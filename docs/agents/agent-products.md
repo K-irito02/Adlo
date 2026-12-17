@@ -7,7 +7,7 @@
 | Agent 产品 | 仓库配置 / 入口 | 工具与权限机制 | `Select-String` 实际拦截 | 验证证据 | 使用结论 |
 | --- | --- | --- | --- | --- | --- |
 | Trae（当前会话：TraeCode） | `.trae/rules`、`.trae/skills`；PowerShell 7 shell | 规则文本约束；无命令级 deny 配置 | 否 | 2026-11-29 本会话实际执行 `Select-String -Path .review-diffs/... -Pattern '需修复项'` 并返回匹配行 | 不能依赖拦截；检索一律用 `grep` 工具，命令文本遵守 shell-encoding 规则 |
-| OpenCode | `.opencode/opencode.json` 的 `permissions` | 声明 `*Select-String*`、`*git grep*`、`*rg -n*`、`*Get-ChildItem -Recurse*`、`*Get-Content*` 等 deny；本地插件 `.opencode/plugins/shell-deny-hint/` 在 `tool.execute.before` 前置提示 | 是 | 2026-12-13 发 v0.1.5 会话三次 `permission.rejected`；2026-12-15 本会话再次 5 次（`Get-Content` / `Select-String`） | 拦截生效；`shell-deny-hint` 插件会把拒绝替换为带匹配规则与替代工具的错误（2026-12-15 实测返回 `[shell-deny-hint] ... 请改用 read tool`）；检索仍按下方用 `grep` / `read` / `glob` / `git ls-files` |
+| OpenCode | `.opencode/opencode.json` 的 `permissions` | 声明 `*Select-String*`、`*git grep*`、`*rg -n*`、`*Get-ChildItem -Recurse*`、`*Get-Content*` 等 deny；本地插件 `.opencode/plugins/shell-deny-hint/` 在 `tool.execute.before` 前置提示 | 是 | 2026-12-13 发 v0.1.5 会话三次 `permission.rejected`；2026-12-15 本会话再次 5 次（`Get-Content` / `Select-String`） | 拦截生效；`shell-deny-hint` 插件会把拒绝替换为带匹配规则与替代工具的错误（2026-12-15 实测返回 `[shell-deny-hint] ... 请改用 read tool`）；2026-12-17 本会话再次 7 次（`Out-File` / `Get-Content` / `Select-String` / `Get-ChildItem -Recurse` / `git grep`）；检索仍按下方用 `grep` / `read` / `glob` / `git ls-files` |
 | 其他（Claude Code / Codex / Cursor 等） | 仓库未发现 `.claude` / `.codex` / `.cursor` 配置 | 未验证 | 未验证 | 2026-11-30 目录扫描无对应配置 | 当前未使用；引入时按下方流程验证后追加一行 |
 
 ## 新 Agent 产品验证流程

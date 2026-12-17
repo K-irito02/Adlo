@@ -46,7 +46,7 @@ pnpm install
 # 2. 浏览器模式（推荐，迭代最快）
 pnpm run dev:browser
 
-# 3. 或并行启动双端（Tauri + 浏览器）
+# 3. 或同时启动 Tauri + 浏览器 Vite 页（浏览器页仅 mock 回退；真实双端验证用 dev:tauri 与 dev:preview）
 pnpm run dev:both
 ```
 

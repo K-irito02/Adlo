@@ -46,7 +46,7 @@
    - 窗口图标同步（仅 Tauri）
    - 目录选择器（Tauri 原生，浏览器 Preview API）
 3. 所有其他功能必须在两种模式下**功能行为一致**
-4. 使用 `pnpm run dev:both`（在 `adlo/` 目录执行）同时验证两种模式
+4. 双端验证分别在 `dev:tauri` 与 `dev:preview` 中进行（在 `adlo/` 目录执行；`dev:both` 的浏览器页无 `VITE_ADL_SERVER_URL`，只作静态/回退预览）
 
 **实现策略差异原则：**
 

@@ -60,6 +60,10 @@ git log v0.1.0..HEAD --pretty=format:"%h %s" > $env:TEMP\release-range.log
 | 丢弃 | `Merge ...`、纯 `chore`/`release`/版本号 bump、格式与注释微调、仅内部重构且不改变行为 |
 | 改写 | 把 commit 的技术措辞翻译成用户语言（「修了 xxx 竞态」→「修复偶发的 xxx 异常」） |
 
+### 措辞边界（用户可见 vs 内部兜底）
+
+只写设置页或界面上真实存在、用户能触发的选项与行为。实现内部的兜底（例如默认浏览器接管后 `open_external_smart` 改开其它已安装浏览器）不要写成用户可配置的「外部浏览器打开」选项；这类产出归入「优化」或省略。涉及时先对照设置页实际文案（`docs/operations/ui-manual/rightpanel/tools/settings.md`、`BrowserDefaultSettings.tsx`），不要把内部实现名称当成界面选项。
+
 ### 修复条目的归属判据（写「修复」前必过）
 
 commit 说「修复」，不等于上一个正式版里就有这个缺陷。**本轮自引入又自修**的回归，上一版用户从未见过，

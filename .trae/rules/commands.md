@@ -16,7 +16,7 @@ alwaysApply: false
 | `pnpm run dev:browser` | 浏览器预览模式（只起 Vite、无 adl-server；仅适合不依赖后端 app 域的纯前端静态迭代，可能停在空壳） |
 | `pnpm run dev:preview` | 浏览器预览 + 预构建 `adl-server`（应用壳可完整挂载；Agent `ui-probe` / 真实 `app` 域验证首选） |
 | `pnpm run dev:tauri` | Tauri 桌面应用 |
-| `pnpm run dev:both` | 同时启动浏览器 + Tauri（推荐用于双端一致性验证） |
+| `pnpm run dev:both` | 同时启动 Tauri + 浏览器 Vite 页（浏览器侧无 `VITE_ADL_SERVER_URL`，仅 preview/mock 回退；真实双端验证用 `dev:tauri` 与 `dev:preview` 分开跑） |
 | `pnpm run dev:status` | 列出本机各工作树实例（端口 / 令牌 / PID / 后端） |
 | `pnpm run dev:stop` | 停止本工作树的 dev 实例，释放 `target/debug` 构建产物锁 |
 | `pnpm run demo:heavy:start\|refresh\|stop` | 重型差异演示：`start` 从 HEAD 生成演示 lockfile，`refresh` 在 pnpm 自动修复后重新应用，`stop` 还原；只改 `adlo/pnpm-lock.yaml`，非演示改动时拒绝覆盖 |
@@ -45,11 +45,12 @@ alwaysApply: false
 
 | 命令 | 用途 |
 |------|------|
-| `pnpm run dev:both` | 同时启动两种模式，方便并排对比功能一致性 |
+| `pnpm run dev:tauri` + `pnpm run dev:preview`（分开执行） | 真实双端一致性验证：桌面用 `dev:tauri`，浏览器用 `dev:preview`（完整 `app` 域）；先停一个再起另一个以免抢占 5173 端口 |
+| `pnpm run dev:both` | 同时起 Tauri 与浏览器 Vite 页方便并排看样式；浏览器页只有 preview/mock 回退，不能代替真实双端验证 |
 
 **推荐工作流：**
 1. 开发阶段：先用 `pnpm run dev:browser` 做不依赖后端 `app` 域的纯前端静态迭代；需要应用壳完整挂载、真实 `app` 域或 `ui-probe` 自动化取证时用 `pnpm run dev:preview`（先起预构建 `adl-server`；`dev:browser` 无 `adl-server` 时可能只剩空壳 `<div class="adl-shell adl-ide"></div>`）
-2. 验证阶段：用 `pnpm run dev:both` 同时验证两种模式的一致性
+2. 验证阶段：Tauri 桌面用 `dev:tauri` 验，浏览器用 `dev:preview` 验（`dev:stop` 后切换，或浏览器换空闲 `--port`）；`dev:both` 只适合看两窗口样式，浏览器侧不是完整应用
 
 > **启动前先查实例（Agent 自动化验证 P3 必做）**：跑 `dev:preview` / `dev:browser` / `playwright-cli` 前先执行 `pnpm run dev:status`。
 > 本工作树已有运行实例（含用户手动启动的 `dev:tauri`）时：优先复用其 URL；需要重启先征得用户同意。
@@ -82,7 +83,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 - `--log-level` 控制 stdout；**文件层下限恒为 `debug`**（可调高到 trace，不会低于 debug）
 - 启动自证行：`[ADL-LOG] logger ready level=… prefix=…` / `[ADL-CLI] … (session override, not persisted)`
 - 日志文件按进程分离：shell → `terminal-logs*.txt`，adl-server → `adl-server-logs*.txt`
-- 浏览器模式（`dev:browser`，无 adl-server）下 `--log-level` / `--terminal-log-mode` 无后端可作用；应用壳可能无法完整挂载，需真实 `app` 域 / 完整后端日志请用 `dev:preview` / `dev:tauri` / `dev:both`
+- 浏览器模式（`dev:browser`，无 adl-server）下 `--log-level` / `--terminal-log-mode` 无后端可作用；应用壳可能无法完整挂载，需真实 `app` 域 / 完整后端日志请用 `dev:preview` / `dev:tauri`；`dev:both` 的浏览器页同样没有注入 backend URL，只适合看桌面日志
 - adl-server 不可达时 `app` 域**失败即失败**（不再回退 mock，以错误卡呈现）；若页面日志出现兜底地址 `127.0.0.1:61234`，说明该页面来自**未注入 `VITE_ADL_SERVER_URL` 的 Vite 实例**（请打开启动脚本打印的那个地址）
 
 ### 日志检索（`log:tail`）
@@ -109,7 +110,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | 渲染取证   | `ADL_WEBVIEW_DEBUG_PORT=9333 pnpm dev:tauri` → CDP（`/json/list`、`Page.captureScreenshot`、`Runtime.evaluate`；外部 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 会被覆盖）。正式版默认关；让用户复现时加 `ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` 并设同端口后重启。终端专题见 [terminal.md](../../docs/architecture/features/terminal.md#调试入口) |
 | 驱动已运行窗口 | `node scripts/cdp-eval.mjs --port <cdp> --file <js>`（支持 async IIFE/await，可在同一文件里做完「改尺寸 → 等 → 读状态」；另有 `--expr` / `--hover` / `--drag-*`）。复现或驱动已运行实例时用它，不要自建 CDP 客户端 |
 | 计算样式/主题 | `node scripts/ui-probe.mjs --url <预览地址> --selector <css> --props <属性>`（亮暗两套；见 `.agents/rules/desktop-ui-verification.md`） |
-| CDP 归属   | **连 CDP 前先跑 `pnpm run dev:status`**：它列出每个 CDP 端口的 `owner`（`(main)` / `slot-N`）与页面 URL。端口按工作树派生（主工作树 9333，slot-N → 9333+N），显式设 `ADL_WEBVIEW_DEBUG_PORT` 时仍可能撞；探到别的工作树会表现为「插件清单为空」「标签页不存在」这类假象 |
+| CDP 归属   | **连 CDP 前先跑 `pnpm run dev:status`**：它列出每个 CDP 端口的 `owner`（`(main)` / `slot-N`）与页面 URL。端口按工作树派生（主工作树 9333，slot-N → 9333+N），显式设 `ADL_WEBVIEW_DEBUG_PORT` 时仍可能撞；探到别的工作树会表现为「插件清单为空」「标签页不存在」这类假象。主工作树与运行中的安装版共用 `%APPDATA%\com.adlo.app` WebView2 profile 时 CDP 可能不监听：桌面验证请成对设 `ADL_INSTANCE_ID=<临时名>` + `ADL_WEBVIEW_DEBUG_PORT=<空闲端口>` 隔离（自定义实例未显式设 CDP 端口时启动器会自动从 9333 起挑空闲端口） |
 | 网络预检   | `pnpm run probe:net`（长操作前确认 Gitee/GitHub 的 API 与 git 端点可达） |
 | 剪贴板 E2E | `pnpm run test:clipboard-e2e`（会写系统剪贴板，手工触发；断言 `clip.exe` ×N 全部入库） |
 | 浏览器后端 | `frontend/dev/previewWorkspaceService/`（`logging.ts` → `writeDebugLogs`）                       |

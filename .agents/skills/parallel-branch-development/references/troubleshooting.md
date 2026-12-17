@@ -21,3 +21,7 @@
 | `could not create work tree dir`                                       | 目标目录已存在                                                                                                | `git worktree prune` 后确认归属                                                                    | `rm -rf` 未知目录                          |
 | `worktree remove` 报 `Filename too long`                               | Windows 长路径（`node_modules` 深嵌套超 MAX_PATH）                                                            | `\\?\` 前缀整删（已批准）后重跑 `worktree prune`                                                   | 反复 `remove --force`                      |
 | 合并后异常但无文本冲突                                                 | 语义冲突                                                                                                      | 回退合并，按 §4.1 重划领地                                                                         | 在合并提交上打补丁                         |
+
+## 主工作树桌面验证的 CDP 隔离
+
+主工作树与运行中的安装版共用 `%APPDATA%\com.adlo.app` 与同一 WebView2 profile 时，dev 窗口的 CDP 端口可能不监听。桌面验证请成对设置 `ADL_INSTANCE_ID=<临时名>` 与 `ADL_WEBVIEW_DEBUG_PORT=<空闲端口>` 隔离数据根、WebView2 profile 与实例锁；自定义 `ADL_INSTANCE_ID` 未显式设 CDP 端口时启动器会从 9333 起自动挑空闲端口并打印 `[adl-run] cdp=`。`dev:status` 按目录名归属，连接前以启动行打印的 cdp 端口为准。
