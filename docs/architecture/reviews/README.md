@@ -13,6 +13,7 @@
 | 轮次 | 报告 | 候选 | 结论 |
 | --- | --- | --- | --- |
 | [2026-12-14-deepening](./2026-12-14-deepening/) | [architecture-review.html](./2026-12-14-deepening/architecture-review.html) | 8（5 Strong / 2 Worth exploring / 1 Speculative） | 8/8 已落地；见轮次 README 状态表 |
+| [2026-12-17-deepening](./2026-12-17-deepening/) | [architecture-review.html](./2026-12-17-deepening/architecture-review.html) | 12（9 Strong / 3 Worth exploring） | 待用户选择；见轮次 README 状态表 |
 
 ## 按能力域找候选
 
@@ -26,6 +27,18 @@
 | 差异查看 | 06 代价分档下沉到 DiffViewer | 2026-12-14 |
 | 持久化 · 工作区状态 | 07 一个 schema、一条剪枝 | 2026-12-14 |
 | 代码卫生 | 08 删掉单实现 trait 与恒等映射 | 2026-12-14 |
+| 插件 · 目录与列表 | 01 插件目录 / 列表 / 搜索共用一份分类与状态模型 | 2026-12-17 |
+| 插件 · 拖放 | 02 插件拖放：落点判定收进纯 resolver | 2026-12-17 |
+| 插件 · 沙箱与总线 | 03 插件沙箱 / 总线：按帧身份稳定监听 + 显式能力表 | 2026-12-17 |
+| 浏览器 · 打开入口 | 04 浏览器打开入口：一个 store-owned `openBrowserUrl` | 2026-12-17 |
+| 菜单 · 界面行为 | 05 菜单面行为：钳制 / 关闭 / 滚动宿主收进一个 module | 2026-12-17 |
+| 工具链 · 门禁脚本 | 06 脚本 git-scope：一份环境 / 基线 / changed-set / added-lines | 2026-12-17 |
+| 工具链 · 门禁性能 | 07 `check:changed` 按改动类别门控 | 2026-12-17 |
+| 工具链 · 工作树同步 | 08 worktree 技能哈希快路径 | 2026-12-17 |
+| 环境依赖 · 契约 | 09 环境依赖描述符：一张表驱动 Rust / TS / 诊断 / mock | 2026-12-17 |
+| harness · 进程托管 | 10 harness 进程托管与脱敏：webapp-host 收回 adl-hosted | 2026-12-17 |
+| harness · 浏览器 mock | 11 harness mock 规则对齐 ADR-0042 | 2026-12-17 |
+| 默认浏览器 · 设置与桥接 | 12 默认浏览器状态与轮询：移出 UI 线程 + 隐藏暂停 + 单一 unsupported 语义 | 2026-12-17 |
 
 ## 使用说明
 

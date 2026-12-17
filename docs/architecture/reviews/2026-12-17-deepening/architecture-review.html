@@ -1,0 +1,1416 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adlo 架构审查 · 2026-12-17</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({
+        startOnLoad: true,
+        theme: "dark",
+        securityLevel: "loose",
+        deterministicIds: true,
+        deterministicIDSeed: "adlo-arch-2026-12-17",
+        themeVariables: {
+          background: "#0a0f1a",
+          primaryColor: "#1e293b",
+          primaryTextColor: "#e2e8f0",
+          primaryBorderColor: "#475569",
+          secondaryColor: "#0f172a",
+          tertiaryColor: "#0b1120",
+          lineColor: "#64748b",
+          fontSize: "12px",
+          fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+        },
+      });
+    </script>
+    <style>
+      body { font-feature-settings: "kern"; }
+      .seam { stroke-dasharray: 4 4; }
+      .deep-band { background: linear-gradient(135deg, #0f172a, #1e293b); }
+      .badge { display: inline-flex; align-items: center; padding: .2rem .55rem; border-radius: 9999px; font-size: .7rem; letter-spacing: .04em; font-weight: 600; }
+      .b-strong { background: rgba(16,185,129,.15); color: #6ee7b7; }
+      .b-worth { background: rgba(245,158,11,.15); color: #fcd34d; }
+      .b-spec { background: rgba(148,163,184,.18); color: #cbd5e1; }
+      .t-tag { border: 1px solid #334155; color: #94a3b8; background: #0b1120; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .68rem; padding: .18rem .5rem; border-radius: 6px; }
+      .mermaid { display: flex; justify-content: center; }
+      .mermaid svg { max-width: 100%; height: 300px; }
+      .fade-cell { background: #0f172a; border: 1px solid #1e293b; color: #64748b; }
+      .cell { border: 1px solid #1f2937; background: #111827; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .diagram-shell { border: 1px solid #1e293b; background: #0a0f1a; border-radius: .6rem; padding: 1rem; }
+      .label-xs { font-size: .65rem; letter-spacing: .12em; text-transform: uppercase; color: #94a3b8; }
+      .card { border: 1px solid #1e293b; background: #0c1220; }
+      .perf-box { border: 1px solid #1e293b; background: #0b1120; border-radius: .5rem; padding: .75rem .9rem; }
+    </style>
+  </head>
+  <body class="bg-[#070b14] text-slate-200 font-sans antialiased">
+    <main class="max-w-6xl mx-auto px-6 py-12 space-y-10">
+      <header class="space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p class="text-xs uppercase tracking-[0.2em] text-slate-500">Architecture review</p>
+            <h1 class="font-serif text-4xl mt-1 text-slate-100">Adlo · 加深深度的机会（2026-12-17）</h1>
+            <p class="text-sm text-slate-400 mt-2 mono">slot-1 @ 6c6246373 · v0.1.7 · 2026-12-17</p>
+          </div>
+          <div class="flex gap-2 text-xs">
+            <span class="badge b-strong">9 Strong</span>
+            <span class="badge b-worth">3 Worth exploring</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs text-slate-400">
+          <div class="flex items-center gap-2"><span class="inline-block w-5 h-3 border border-slate-500 bg-[#0c1220]"></span>module</div>
+          <div class="flex items-center gap-2"><svg width="34" height="10"><line x1="1" y1="5" x2="33" y2="5" stroke="#64748b" stroke-width="1.5" class="seam"/></svg>seam</div>
+          <div class="flex items-center gap-2"><svg width="34" height="10"><line x1="1" y1="5" x2="30" y2="5" stroke="#f87171" stroke-width="2"/><path d="M30 1 L34 5 L30 9" fill="#f87171"/></svg>leakage / 重复</div>
+          <div class="flex items-center gap-2"><span class="inline-block w-5 h-4 rounded-sm deep-band border border-slate-600"></span>deep module</div>
+          <div class="flex items-center gap-2"><span class="t-tag">CPU</span><span class="t-tag">MEM</span><span class="t-tag">IO</span><span class="t-tag">GPU</span><span class="t-tag">能耗</span></div>
+        </div>
+
+        <p class="text-sm text-slate-400 max-w-4xl leading-relaxed">
+          取材自 2026-12-14 深化轮之后 40+ 次提交与近 120/200 次提交文件热点（浏览器默认接管与窄态工具栏、插件面板、工具链脚本、环境 / harness / update）。
+          每条只报能指到 <span class="mono text-slate-300">file:line</span> 的摩擦；术语用 <span class="mono text-slate-300">/codebase-design</span> 的 module / interface / depth / seam / adapter / leverage / locality。
+          每条候选都附「用大白话说」与「after 之后，请这样验」，方便落地后逐项复核。
+        </p>
+      </header>
+
+      <nav class="card rounded-lg p-4">
+        <p class="label-xs mb-2">candidates</p>
+        <ol class="grid md:grid-cols-2 gap-x-8 gap-y-1 text-sm">
+          <li><a class="hover:underline text-slate-300" href="#c1">01 · 插件目录 / 列表 / 搜索共用一份模型</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c2">02 · 插件拖放：落点判定收进纯 resolver</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c3">03 · 插件沙箱 / 总线：稳定监听 + 显式能力表</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c4">04 · 浏览器打开入口：一个 `openBrowserUrl`</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c5">05 · 菜单面行为收进一个 module</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c6">06 · 脚本 git-scope：一份基线 / 环境 / changed-set</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c7">07 · `check:changed` 按改动类别门控</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c8">08 · worktree 技能哈希快路径</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c9">09 · 环境依赖描述符：一张表驱动四处</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c10">10 · harness 进程托管与脱敏收一份</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c11">11 · harness mock 规则对齐 ADR-0042</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c12">12 · 默认浏览器状态与轮询收口</a></li>
+        </ol>
+      </nav>
+
+      <section id="candidates" class="space-y-8">
+
+        <!-- 01 -->
+        <article id="c1" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">01 · plugins</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">插件目录 / 列表 / 搜索共用一份分类与状态模型</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">in-process</span>
+              <span class="t-tag">CPU</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 三种看法各算一遍归属 / 顺序 / 墓碑</p>
+              <pre class="mermaid">
+flowchart LR
+  S["plugins + categories + order"] --> T["PluginTree<br/>buildPluginSections"]
+  S --> L["PluginList<br/>重复归属/DFS/排序/墓碑"]
+  S --> Q["PluginSearchMode<br/>自己过滤/计数"]
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  classDef src fill:#0f172a,stroke:#475569,color:#cbd5e1
+  class L,Q red
+  class S src
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一份视图模型喂三个渲染器</p>
+              <pre class="mermaid">
+flowchart LR
+  S["plugins + categories + order"] --> M["plugin view model (deep)<br/>归属 · 顺序 · 墓碑 · 状态文案"]
+  M --> T["PluginTree"]
+  M --> L["PluginList"]
+  M --> Q["PluginSearchMode"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class M deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>adlo/frontend/src/app/features/plugins/pluginTreeModel.ts:65-219</li>
+                <li>…/plugins/PluginList.tsx:200-265</li>
+                <li>…/plugins/PluginTree.tsx:55-119,263-271</li>
+                <li>…/plugins/PluginsPanel.tsx:219-222,779-856,916-920</li>
+                <li>…/plugins/PluginSearchMode.tsx:55-77</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　分类归属回退、深度优先序、同级顺序 / 墓碑位置与状态文案有两套完整实现（树 + 列表）和三处呈现副本；父面板每渲染传出的新数组与内联回调还会让 <span class="mono text-slate-200">useMemo</span> 在无关渲染时失效。</p>
+              <p><span class="label-xs">solution</span>　一个 in-process 视图模型从源状态同时产出层级 sections 与扁平分组行（显式 includeEmptyGroups）+ 一处状态 / 墓碑呈现源，Tree / List / Search 变成薄渲染器。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· locality：排序规则改一处</li>
+                <li>· leverage：三模式共用</li>
+                <li>· 删除 PluginList 复写段</li>
+                <li>· 墓碑强转消失</li>
+                <li>· 测试打模型接口</li>
+                <li>· 派生只在源状态变化时重算</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              插件面板有目录、列表、搜索三种看法，现在每种都自己算一遍「插件归哪个分类、先排谁后排谁、已卸载的内置插件放哪」。
+              改一条规则要翻三个文件，三处还可能算出不同顺序；选个插件或打一个字，整份目录还会反复重建。
+              after 之后只留一个记账员算目录和行顺序，三种看法照同一份账显示。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 插件面板的目录 / 列表 / 搜索三种模式</li>
+                  <li>· 分类新建、重命名、删除、拖拽排序</li>
+                  <li>· 内置插件卸载后的墓碑与恢复</li>
+                  <li>· 插件行状态点 / 文案（启用 / 停用 / 禁用 / 已卸载）</li>
+                  <li>· 选中插件、输入搜索时的面板重渲染</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>打开右侧插件面板，在目录 / 列表间切换，同一分类下的插件与子目录顺序应一致。</li>
+                  <li>新建一个空分类与嵌套子目录，确认空分类常驻可见；把插件 / 子目录拖到另一位置，再切模式不应跳位。</li>
+                  <li>卸载内置翻译插件：墓碑固定在默认分类末尾、状态显示「已卸载」；点击恢复后回到原位置。</li>
+                  <li>在搜索框输入再清空：结果过滤正常，期间目录 / 列表顺序不变。</li>
+                  <li>升级边界：未传 <span class="mono">categoryOrder</span>（新登记表）时分类组序仍按默认规则；列表模式仍不显示空分类分组。</li>
+                  <li>浏览器 preview 重复 1–4（无桌面专属能力）。</li>
+                  <li>定向回归：<span class="mono">pnpm --dir adlo/frontend run test:one -- src/app/features/plugins/pluginTreeModel.test.ts src/app/features/plugins/__tests__/PluginList.test.tsx</span>。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-400 space-y-1">
+            <p><span class="label-xs">performance &amp; resources</span>　CPU / 渲染（前端主线程）。基线（代码事实）：<span class="mono text-slate-300">PluginsPanel</span> 每渲染新建 <span class="mono text-slate-300">restorableBuiltins</span> 与内联回调，<span class="mono text-slate-300">PluginTree</span> / <span class="mono text-slate-300">PluginList</span> 的 <span class="mono text-slate-300">useMemo</span> 依赖它们；<span class="mono text-slate-300">PluginSearchMode</span> 每次渲染重算状态计数与过滤。测量计划：50 插件夹具下 React Profiler / 渲染计数对比（<strong class="text-slate-300">假设，未测</strong>）。预期：派生只在 plugins / categories / order 变化时重算；代价：极小内存与略复杂的模型选项；风险：树保留空分类、列表跳过空组的语义差异需显式 <span class="mono text-slate-300">includeEmptyGroups</span>。</p>
+            <p><span class="label-xs">测试接缝</span>　导出视图模型纯函数；抓归属 / 顺序 / 墓碑 / 状态文案，漏 DOM 虚拟化；期望值真源为手写 key / 顺序夹具（树 / 列表两套期望共享）。删除旧内联逻辑后删模型会立即让两套期望失败。</p>
+          </div>
+          <p class="text-xs text-slate-500 border-l-2 border-slate-700 pl-3">与 ADR-0048（分类只是组织维度）对齐；无冲突。</p>
+        </article>
+
+        <!-- 02 -->
+        <article id="c2" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">02 · plugins</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">插件拖放：把落点判定收进纯 resolver</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">local-substitutable</span>
+              <span class="t-tag">CPU</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 规则与量几何 / 查页面缠在一起，还写了两遍</p>
+              <pre class="mermaid">
+flowchart LR
+  P["pointermove / drop"] --> H["usePluginTreeDnd<br/>DOM 量测 + 环校验 + 下标修正"]
+  ST["store state"] --> H
+  H --> S["pluginCategoryOrder<br/>再写一遍环校验 + 下标修正"]
+  H --> D["4 个 jsdom 夹具造假几何"]
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  class H,D red
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 纯 resolver 只算合法落点，hook 只量尺寸</p>
+              <pre class="mermaid">
+flowchart LR
+  P["pointer / drop"] --> A["DOM adapter<br/>量测 · 指针捕获 · ghost"]
+  A --> G["geometry 事实"]
+  G --> R["resolvePluginDrop (deep)<br/>合法落点 · 环 · 插入下标"]
+  ST["store state"] --> R
+  R --> M["move intent → store"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class R deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>…/plugins/usePluginTreeDnd.ts:63-88,133-155,176-182,232-252,298-307,381</li>
+                <li>…/stores/slices/pluginCategoryOrder.ts:74-118,162-201,226-237</li>
+                <li>…/plugins/__tests__/usePluginTreeDnd.test.tsx</li>
+                <li>…/plugins/__tests__/topLevelReorder.test.tsx</li>
+                <li>…/plugins/__tests__/nestedAnchor.test.tsx</li>
+                <li>…/plugins/__tests__/usePluginTreeDndIframe.test.tsx</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　环校验 / 父分类解析 / 插入下标修正同时写在 hook 与 store 模型里，且与 <span class="mono text-slate-200">getBoundingClientRect</span>、<span class="mono text-slate-200">elementFromPoint</span>、<span class="mono text-slate-200">querySelectorAll</span>、<span class="mono text-slate-200">getState</span> 交织，四条 DOM 夹具测试重复造假几何。</p>
+              <p><span class="label-xs">solution</span>　纯 <span class="mono text-slate-200">resolvePluginDrop(state, payload, anchor, zone, geometry)</span> 复用 <span class="mono text-slate-200">pluginCategoryOrder</span> 规则；hook 只做 DOM 适配（量测、指针捕获、ghost、gap 最近行）。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 测试打纯接口</li>
+                <li>· 删重复环 / 下标规则</li>
+                <li>· DOM 夹具缩小</li>
+                <li>· 修一处全对</li>
+                <li>· 25% 行带阈值留在 adapter</li>
+                <li>· 保留 iframe 小集成测试</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              拖插件时「能不能放、放到哪个位置」的判断，现在和量鼠标坐标、查页面的代码缠在一起，规则还在两个地方各写了一遍。
+              想测一条规则就得假造一整页的尺寸；改一处也可能只改到一半。
+              after 之后先把量到的事实交给一个只动脑子的计算器，它算出合法落点，页面这边只负责量尺寸和跟手；规则只写一份。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 插件目录模式的拖拽排序与放入</li>
+                  <li>· 子目录与插件混合顺序</li>
+                  <li>· 禁止态（拖进自身 / 子孙分类、墓碑行）</li>
+                  <li>· 顶层/嵌套落点插入线与插入下标</li>
+                  <li>· iframe 面板上拖动时的 drop 忽略</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面插件面板目录模式：把一个插件拖进另一个分类，松手后归属与顺序正确，指示线与落点一致。</li>
+                  <li>把分类拖到它自己的子分类上：显示禁止态，松手不改结构。</li>
+                  <li>拖到两行之间的间隙（含空白区 / 顶层末尾）确认插入位置不跳；拖动过程中滚动列表再松手。</li>
+                  <li>快速拖动后窗口失焦 / 指针离开再返回，不应残留抬起副本或卡住禁止态。</li>
+                  <li>浏览器 preview 重复 1–3（iframe 内拖拽行为一致）。</li>
+                  <li>定向回归：<span class="mono">pnpm --dir adlo/frontend run test:one -- src/app/features/plugins/__tests__/usePluginTreeDnd.test.tsx src/app/features/plugins/__tests__/topLevelReorder.test.tsx src/app/features/plugins/__tests__/nestedAnchor.test.tsx</span>。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-400 space-y-1">
+            <p><span class="label-xs">performance &amp; resources</span>　CPU（仅 active drag 期间，低-中）。代码事实：<span class="mono text-slate-300">nearestRowAt</span> 每次 pointermove 扫描所有 <span class="mono text-slate-300">[data-plugin-dnd]</span> 行并逐行 <span class="mono text-slate-300">getBoundingClientRect</span>，<span class="mono text-slate-300">moveState</span> / <span class="mono text-slate-300">plugins.map</span> 每次移动重建。测量计划：50+ 行夹具里统计 pointermove 处理器耗时与布局读取次数（<strong class="text-slate-300">假设，未测</strong>）。预期： resolver 可让几何只在帧边界量一次；代价：需在 adapter 缓存行矩形 / 滚动；风险：与 <span class="mono text-slate-300">@features/dnd/rowZone</span> 的 20% 阈值不同（有意 25%）须保持参数化。</p>
+            <p><span class="label-xs">测试接缝</span>　resolver 纯函数抓合法落点 / 环拒绝 / 插入下标；漏指针捕获、iframe 过滤与真实布局（保留少量集成）。期望值真源源自现有四条夹具迁移；删 resolver 会让校验重新散进 hook 且夹具断言失败。</p>
+          </div>
+          <p class="text-xs text-slate-500 border-l-2 border-slate-700 pl-3">保留 ADR-0025（内部拖拽走 Pointer Events，不用 HTML5 DnD）；无冲突。</p>
+        </article>
+
+        <!-- 03 -->
+        <article id="c3" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">03 · plugin bus / sandbox</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">插件沙箱 / 总线：按帧身份稳定监听 + 显式能力表</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">ports &amp; adapters</span>
+              <span class="t-tag">MEM / IO</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 授权刷新重建监听丢应答；能力表两处不一致</p>
+              <pre class="mermaid">
+flowchart LR
+  REF["refreshPlugins 新 grants 数组"] --> E["PluginSandbox effect 重建<br/>cancelled=true · 移除监听"]
+  E --> X["在途总线应答被丢弃"]
+  C1["宿主 plugin-bus.ts<br/>translate → panel.ui"] -. 能力表分叉 .-> SDK["plugin-sdk manifest.ts<br/>translate → null"]
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  class E,X red
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 帧生命周期拥有监听，能力表只有一张</p>
+              <pre class="mermaid">
+flowchart LR
+  F["frame 生命周期 (id + url)"] --> L["稳定 message 监听 (deep)<br/>请求时读当前 grants"]
+  L --> H["PluginBusHost<br/>能力表单一真源"]
+  H --> K["内核 capability<br/>显式 translate 能力 / 内置身份"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class L,H deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>…/plugins/PluginSandbox.tsx:37-89</li>
+                <li>adlo/frontend/src/shared/ipc/plugin-bus.ts:71-87,296-307</li>
+                <li>…/stores/actions/pluginActions.ts:156-165</li>
+                <li>adlo/crates/plugin/src/capability.rs:7-18</li>
+                <li>adlo/packages/plugin-sdk/src/manifest.ts:51-63</li>
+                <li>adlo/crates/server/src/handlers/translate.rs</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　<span class="mono text-slate-200">PluginSandbox</span> 的 message 监听 effect 依赖 <span class="mono text-slate-200">plugin.grants</span> 数组身份，任何插件列表刷新（授权 / 状态切换）都会 teardown 并置 <span class="mono text-slate-200">cancelled=true</span>，在途应答被丢弃；同时 <span class="mono text-slate-200">translate.*</span> 只凭 <span class="mono text-slate-200">panel.ui</span> 授权，任何面板插件可下载 / 删除共享翻译模型，SDK 与宿主的能力映射也不一致。</p>
+              <p><span class="label-xs">solution</span>　监听器随帧身份（id / url / mount）稳定，请求时经 ref / store 读当前 grants，仅卸载或换帧丢弃应答；宿主与 SDK 共用一张显式能力表，translate 模型管理给显式能力或限内置翻译插件身份，破坏性 uninstall 要求显式 source / target。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 在途应答不再丢</li>
+                <li>· 监听器不抖动</li>
+                <li>· 最小权限（ADR-0045）</li>
+                <li>· SDK / 宿主能力表一致</li>
+                <li>· 可注入 host 测试生命周期</li>
+                <li>· 模型下载 / 删除受约束</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              插件沙箱像一个门房：现在只要插件权限列表刷新一下（哪怕只是开关一下授权），它就把门口监听撤掉重装，正在等的请求回信也会被丢掉，插件界面可能一直转圈等不到结果。
+              另外「翻译模型下载 / 卸载」这种会动用户磁盘大事的能力，只被要求一个「能显示面板」的授权，插件作者看到的规则和宿主检查的也不一样。
+              after 之后门房跟着插件窗口本身一起上下班，收发信更稳；每个能力该谁批，插件作者和宿主看同一张表。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 插件面板沙箱 iframe 的打开 / 切换 / 卸载</li>
+                  <li>· 插件授权与状态的切换、列表刷新</li>
+                  <li>· 插件总线 storage / inject / translate 方法</li>
+                  <li>· 内置翻译插件的模型下载 / 卸载</li>
+                  <li>· 浏览器 preview 与桌面 <span class="mono">plugin://</span> 资源口径</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面：打开内置翻译插件的沙箱面板，等它完成一次总线请求；在另一处切换任一插件的授权 / 状态触发刷新，面板不应白屏、请求应照常收到应答。</li>
+                  <li>严格性：撤销某插件 <span class="mono">browser.contentScript</span> 后再触发 inject，应被拒绝；重新授予后恢复；面板关闭 / 卸载后在途应答不再投递。</li>
+                  <li>权限边界：新装 / 测试用的面板插件（只有 <span class="mono">panel.ui</span>）调用 <span class="mono">translate.install / uninstall</span> 应被拒绝（或仅内置翻译插件身份可调）；显式传 source/target 的卸载才生效。</li>
+                  <li>浏览器 preview 重复 1（面板打开 / 授权刷新）与 2（权限断言）；mock 下无 native 能力，不伪造对应等价行为。</li>
+                  <li>定向回归：<span class="mono">pnpm --dir adlo/frontend run test:one -- src/app/features/plugins/__tests__/PluginSandbox.test.tsx src/shared/ipc/__tests__/plugin-bus.test.ts</span>；Rust：<span class="mono">cargo test -p adl-plugin</span>。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-400 space-y-1">
+            <p><span class="label-xs">performance &amp; resources</span>　主要影响正确性 / 权限，资源为次要：监听器每次刷新 remove / add（极小）；风险面是未授权插件可触发共享翻译模型下载 / 删除（几十 MB 级，<strong class="text-slate-300">代码可证，未测</strong>）。能力收紧后无权插件无法触发。代价：新增能力 ID 或内置身份判定需同步内核 capability 集、清单、SPEC 与测试。</p>
+            <p><span class="label-xs">测试接缝</span>　<code>PluginSandbox</code> 显式注入 host / context；用延迟 Promise 断言 grants 更新后在途应答仍送达、卸载后不送达；能力表 parity 测试抓宿主 / SDK 映射一致与 translate 拒绝路径。真源为 SPEC §6 与 ADR-0045；删修复行用例如期变红（恢复 <span class="mono text-slate-300">plugin.grants</span> 依赖 / 放宽 translate 为 panel.ui）。</p>
+          </div>
+          <p class="text-xs text-amber-300/80 border-l-2 border-amber-500/60 pl-3">ADR-0044（能力 ID 只增不改）/ 0045（一律不可信、声明 + 批准、最小权限）/ 0046（内核与适配层分离）+ <span class="mono">docs/plugin-spec/SPEC.md</span> §6：本候选是补齐对齐；新增能力 ID 方案需在 grilling 定案。</p>
+        </article>
+
+        <!-- 04 -->
+        <article id="c4" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">04 · browser entry points</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">浏览器打开入口：一个 store-owned <span class="mono">openBrowserUrl</span></h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-worth">Worth exploring</span>
+              <span class="t-tag">in-process</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 四个入口各抄一遍路由规则 + 5 个位置参数</p>
+              <pre class="mermaid">
+flowchart LR
+  R1["外部打开"] --> O["browserOpenTab(url, undefined, undefined, undefined, center)"]
+  R2["预览 openUrlByMethod"] --> O
+  R3["中心打开"] --> O
+  R4["本地文件预览"] --> O
+  O --> A["再手写 centerShowBrowserTab / navigateRightTool + 回读 activeTabId"]
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  class A,O red
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 入口只表达意图，路由归 store helper</p>
+              <pre class="mermaid">
+flowchart LR
+  E["外部打开 · 预览 · 中心打开 · 本地文件 · 下载重下"] --> U["openBrowserUrl(request) (deep)<br/>建标签 · center/panel 路由 · 返回 id"]
+  U --> T["browserTabs store"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class U deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>…/stores/slices/browserTabsSlice.ts:48-54,89-95,192</li>
+                <li>…/features/browser/useExternalOpenSubscription.ts:5-16</li>
+                <li>…/features/preview/openByMethod.ts:94-107</li>
+                <li>…/features/preview/previewExternal.ts:64-75</li>
+                <li>…/features/browser/useOpenInCenterAction.ts:17-24</li>
+                <li>…/stores/slices/browserDownloadsSlice.ts:245-255</li>
+                <li>…/features/browser/useBrowserPanelHandlers.ts:74-78</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　中心 vs 面板的打开规则（新建标签 + <span class="mono text-slate-200">centerShowBrowserTab</span> 或 <span class="mono text-slate-200">navigateRightTool('browser')</span>）在四个调用点抄了四份；<span class="mono text-slate-200">browserOpenTab</span> 五个位置参数有四个恒传 <span class="mono text-slate-200">undefined</span>，两处调用者创建后仍回读 <span class="mono text-slate-200">browserActiveTabId</span>。</p>
+              <p><span class="label-xs">solution</span>　一个 store 侧 <span class="mono text-slate-200">openBrowserUrl({ url, title, workspaceId, location })</span> 统一建标签 + 路由 + 返回 id；外部打开 / 预览 / 中心打开 / 下载重下改为请求对象。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· leverage：所有 URL 入口</li>
+                <li>· 中心 / 面板归属一处</li>
+                <li>· 删掉 4 份复制块</li>
+                <li>· 去掉 undefined 长参</li>
+                <li>· 下载用返回 id</li>
+                <li>· 测试更少 store mock</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              现在每个「把网址打开」的地方都自己记着同样三步：建标签、如果去中心就选中它、如果去右边面板就切工具；一共抄了四份，参数还排成一长串占位。
+              after 之后这些入口只说「打开这个网址，去中心还是面板」，剩下的一处统一做。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 默认浏览器接管 / 外部链接落入中心或右侧面板</li>
+                  <li>· 预览里点击网址（内部网址链接打开位置）</li>
+                  <li>· 书签 / 历史 / 快捷站点「在中心打开」</li>
+                  <li>· 下载失败项重新下载的新标签与来源 tab</li>
+                  <li>· 浏览器面板新建标签</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面：默认浏览器接管已生效时，落点选「中心」→ 从系统打开一个 http 链接，应在中心出现新标签并选中；改选「右侧面板」再打开，应在右侧浏览器面板出现新标签并切到该面板。</li>
+                  <li>在 Markdown 预览点一个网址链接（设置「内部网址链接打开位置」为中间/面板）→ 按设置落到中心或右侧面板。</li>
+                  <li>下载卡片对一个失败项点重新下载：新标签应在窗口并记下来源 tab（切回焦点正确）。</li>
+                  <li>边界：新建空白标签 / 无 URL 仍走原默认位置；中心已存在其他标签不被关掉或抢选。</li>
+                  <li>浏览器 preview 重复 2、4（mock 下没有系统外部打开入口，通过界面触发可测的路径）。</li>
+                  <li>定向回归：<span class="mono">pnpm --dir adlo/frontend run test:one -- src/app/features/preview/__tests__/openByMethod.test.ts src/app/features/browser/__tests__/useExternalOpenSubscription.test.ts src/app/features/browser/__tests__/openInCenter.test.tsx</span>。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-400 space-y-1">
+            <p><span class="label-xs">performance &amp; resources</span>　无实质影响：状态读取次数等价（下载路径由回读改为使用返回值，少一次读取）；无新增内存 / 监听器。</p>
+            <p><span class="label-xs">测试接缝</span>　<code>openBrowserUrl</code> 接口（预置 store 状态）抓中心 / 面板路由、返回 id 与下载来源注册；漏标签条渲染（现有组件测试覆盖）。期望值真源为 ADR-0053 第 3 条与既有中心/面板语义；删 helper 会让四处重新扇出且 helper 测试失败。</p>
+          </div>
+          <p class="text-xs text-slate-500 border-l-2 border-slate-700 pl-3">与 ADR-0053（落点仅中心 / 面板两项）对齐；ADR-0031（新窗口跟随发起标签）不变；无冲突。</p>
+        </article>
+
+        <!-- 05 -->
+        <article id="c5" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">05 · menus</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">菜单面行为：钳制 / 关闭 / 滚动宿主收进一个 module</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">in-process</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 三份实现已漂移，一份在 paint 后挪位置</p>
+              <pre class="mermaid">
+flowchart LR
+  CM["ContextMenu<br/>state 钳制 + 自写关闭"] --> V["同一行为 3 份实现"]
+  TE["treeEntryMenus hooks<br/>querySelector 关闭"] --> V
+  BD["BrowserDownloadContextMenu<br/>useEffect 改 style → paint 后位移"] --> V
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  classDef pale fill:#0b1120,stroke:#475569,color:#cbd5e1
+  class BD red
+  class CM,TE,V pale
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一个菜单面拥有几何与关闭，组件只摆 items</p>
+              <pre class="mermaid">
+flowchart LR
+  CM["ContextMenu"] --> S["menu surface module (deep)<br/>ref · layout 钳制 · outside/Escape · MenuScrollArea"]
+  TE["tree entry menus"] --> S
+  BD["BrowserDownloadContextMenu"] --> S
+  S --> P["一致 8px 视口内位置 + 无位移"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class S deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>…/app/components/ContextMenu.tsx:25-80</li>
+                <li>…/features/tree/treeEntryMenus.ts:27-132</li>
+                <li>…/features/browser/BrowserDownloadContextMenu.tsx:48-90</li>
+                <li>…/features/workspace-changes-tree/WorkspaceChangesMenu.tsx:56-106</li>
+                <li>…/features/browser/BrowserContextMenu.tsx 等菜单组件</li>
+                <li>…/app/components/MenuScrollArea.tsx:57,61</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　菜单视口钳制 / 点外关闭 / 滚动宿主有 3–4 份实现且已漂移；<span class="mono text-slate-200">BrowserDownloadContextMenu</span> 用 <span class="mono text-slate-200">useEffect</span> 事后改 <span class="mono text-slate-200">el.style.left/top</span>，重新引入文档所说的「先画一帧再跳」可见位移；<span class="mono text-slate-200">useMenuCloseOnOutsideClick</span> 用 DOM 查询字符串做 containment。</p>
+              <p><span class="label-xs">solution</span>　一个菜单面 hook / 组件拥有 ref、layout 阶段 8px 钳制、outside-click / Escape（可选滚动关闭），与 <span class="mono text-slate-200">MenuScrollArea</span> 组合；各菜单只做 items / flags 薄适配器。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 位移 bug 由构造消失</li>
+                <li>· 关闭规则一处</li>
+                <li>· 打开→钳制→关闭可测</li>
+                <li>· 监听器副本减少</li>
+                <li>· 保留提示卡 / autoFocus</li>
+                <li>· 保留 data-menu-id</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              弹出菜单在屏幕边上的「别被裁掉」和「点外面就关」的规矩，现在有三四份手抄版本；其中一份还是先画出来再挪位置，能看到菜单跳一下。
+              after 之后把量位置、绕边缘、点外关闭这些统一成一个「菜单托盘」，各菜单只决定里面摆什么。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 右键菜单：文件树 / 书签 / 变更面板 / 下载卡片</li>
+                  <li>· 下拉菜单：工具条、浏览器更多菜单、终端选择器等</li>
+                  <li>· 菜单项提示卡（!）与键盘关闭</li>
+                  <li>· 菜单卡片细线滚动条与溢出滚动</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面：在窗口右下区域右键打开文件 / 书签 / 下载菜单，菜单应完整留在视口内，且连续打开两次都没有先画一帧再跳的位移（可录屏或用 <span class="mono">ui-probe</span> 取首次可见坐标）。</li>
+                  <li>点菜单外区域、按 Esc 应关闭；点菜单内项应执行并关闭，不能因事件冒泡立刻又开上。</li>
+                  <li>在带「!」提示卡的菜单项悬停，提示卡仍出现且不触发所在项动作；菜单内容超出高度时细线滚动条可用。</li>
+                  <li>边界：窄窗口（近 640px 宽）下打开右缘菜单，位置仍在 8px 边距内；滚动面板时菜单行为与现有一致。</li>
+                  <li>浏览器 preview 重复 1–3（无桌面专属能力）。</li>
+                  <li>定向回归：<span class="mono">pnpm --dir adlo/frontend run test:one -- src/app/components/__tests__/ContextMenu.test.tsx src/app/features/tree/__tests__/treeEntryMenus.test.ts</span>（若无同名文件则跑对应现有测试）。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-400 space-y-1">
+            <p><span class="label-xs">performance &amp; resources</span>　短命监听器均已在 effect cleanup 中释放，无泄漏；CPU / 内存影响可忽略，不计划做微基准。代价 / 风险：横扫约 10 个菜单组件；需保留 <span class="mono text-slate-300">ContextMenu</span> 的提示卡 / autoFocus、<span class="mono text-slate-300">WorkspaceChangesMenu</span> 的 <span class="mono text-slate-300">data-menu-btn-id</span> 豁免与测试依赖的 <span class="mono text-slate-300">data-menu-id</span>。</p>
+            <p><span class="label-xs">测试接缝</span>　菜单面接口（jsdom mock 视口与元素矩形）：抓 layout 阶段钳制结果（paint 前）与 outside / Escape 关闭；漏真实视觉（ui-probe 取坐标）。期望值真源是 2026-11-14 修复注释的 8px 口径；删修复行后钳制 / 关闭用例变红。</p>
+          </div>
+          <p class="text-xs text-slate-500 border-l-2 border-slate-700 pl-3">无 ADR 冲突；符合菜单卡片细线滚动条规范与 2026-11-14 无位移约定。</p>
+        </article>
+
+        <!-- 06 -->
+        <article id="c6" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">06 · tooling</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">脚本 git-scope：一份环境 / 基线 / changed-set / added-lines</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">true external</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 每个脚本自学一套 git 规则，基线已有五种</p>
+              <pre class="mermaid">
+flowchart LR
+  S1["check-changed"] --> G1["自己的 git / base / changed"]
+  S2["comment-claims"] --> G2["自己的 gitEnv / resolveBase"]
+  S3["dead-code · css-vars · no-cjk"] --> G3["各自 resolveBase（--base 未传）"]
+  S4["source-hygiene · rust-changed"] --> G4["又一套 added-lines 解析"]
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  class S1,S2,S3,S4,G1,G2,G3,G4 red
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一个深模块，纯解析 + 注入 runner</p>
+              <pre class="mermaid">
+flowchart LR
+  A["10+ 门禁脚本"] --> M["scripts/lib/git-scope.mjs (deep)<br/>createGit · resolveBase · changedFiles · parseAddedLines"]
+  M --> G["git (注入 runner)"]
+  M --> P["纯解析 + 同一 changed set"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class M deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>adlo/frontend/scripts/check-changed.mjs:69-80,300-335,421-458</li>
+                <li>adlo/scripts/check-comment-claims.mjs:41-60,90-103</li>
+                <li>adlo/scripts/check-source-hygiene.mjs:37-57,230-307</li>
+                <li>adlo/scripts/check-rust-changed.mjs:111-137</li>
+                <li>adlo/frontend/scripts/check-dead-code.mjs:63-75,129,161,242,266</li>
+                <li>adlo/scripts/check-css-vars.mjs:30-39,157-182</li>
+                <li>adlo/frontend/scripts/check-no-cjk-source.mjs:34-54,82-93</li>
+                <li>adlo/scripts/check-unsafe-safety.mjs:24-43,87-107,109-126</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　约 10+ 门禁脚本各自重写 git 环境清理 / repoRoot / 默认基线 / changed set / added-lines 解析；基线策略有五种，且 <span class="mono text-slate-200">check-changed</span> 给部分脚本传 <span class="mono text-slate-200">--base</span>、没给 css-architecture / css-vars / dead-code / no-cjk / i18n-orphans，导致 <span class="mono text-slate-200">check:slice</span> / <span class="mono text-slate-200">--base HEAD</span> 时一半检查仍扫整条分支；个别脚本漏 <span class="mono text-slate-200">core.quotepath=false</span> 会静默跳过非 ASCII 路径。</p>
+              <p><span class="label-xs">solution</span>　一个深 <span class="mono text-slate-200">scripts/lib/git-scope.mjs</span>：<span class="mono text-slate-200">createGit</span>（清 <span class="mono text-slate-200">GIT_*</span>、统一 <span class="mono text-slate-200">core.quotepath=false</span> 与 <span class="mono text-slate-200">maxBuffer</span>）、<span class="mono text-slate-200">resolveRepoRoot</span>、<span class="mono text-slate-200">resolveBase</span>（单一默认策略 merge-base）、<span class="mono text-slate-200">changedFiles</span>、<span class="mono text-slate-200">parseAddedLines</span>；每个 diff 门禁接受 / 要求 <span class="mono text-slate-200">--base</span>，<span class="mono text-slate-200">check-changed</span> 把它传给全部。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· git 调用规则一处</li>
+                <li>· 同一 changed set</li>
+                <li>· 纯解析可单测</li>
+                <li>· 每脚本删 40–60 行</li>
+                <li>· 修 quotepath 潜在漏扫</li>
+                <li>· 为批量 diff 铺路</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              仓库里十几个检查脚本各自学了一套「怎么让 git 告诉我这轮改了哪些文件」：有的会清环境变量，有的忘了；有的看远端分支，有的看分叉点，有的直接看最近一次提交。
+              结果同一条命令里，一部分检查看的是这一轮，另一部分其实把整条分支都扫了。
+              after 之后这些脚本共用一本「查改动范围」的手册，基线也只有一个口径。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· <span class="mono">check:changed</span> / <span class="mono">check:slice</span> 各 diff 门禁</li>
+                  <li>· pre-commit / pre-push 钩子链路</li>
+                  <li>· 中文 / 非 ASCII 路径文件是否被纳入检查</li>
+                  <li>· Rust / TS / CSS / 文档各 lane 的变更集合</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍（纯工具链，无 UI 差异）</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>在分支上做一个小型 TS 改动，跑 <span class="mono">pnpm --dir adlo/frontend run check:changed -- --base HEAD</span>（或 <span class="mono">check:slice</span>），日志中每个 changed-files-only 门禁标注的文件集合应与 <span class="mono">git diff --name-only HEAD</span> 一致。</li>
+                  <li>临时新建一个带中文名的文件追加到本次改动（不要提交），重跑，确认 changed 列表含该路径且相关门禁扫描到它。</li>
+                  <li>把改动提交后改跑 <span class="mono">--base merge-base</span>，确认仍覆盖本轮提交的全部文件；无 upstream 且工作区干净时仍应以 base=HEAD 拒绝假绿。</li>
+                  <li>边界：故意传入不存在的 ref → 脚本应非零失败并给出可读错误，不得回退去扫整条分支。</li>
+                  <li>运行 <span class="mono">node --test adlo/scripts/*.test.mjs adlo/frontend/scripts/*.test.mjs</span>，并确认 <span class="mono">check-gate-composition.test.mjs</span> 已从文案抓取改为行为断言。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-400 space-y-1">
+            <p><span class="label-xs">performance &amp; resources</span>　中性偏好：统一后同一轮可少解析多次 base，并为把逐文件 git diff 批处理铺路；无新成本。<strong class="text-slate-300">未实测</strong>，改前 / 改后可用 <span class="mono text-slate-300">Measure-Command</span> 对比多文件改动的 <span class="mono text-slate-300">check:changed --base HEAD</span> 墙钟与 git 调用次数。代价 / 风险：默认基线统一会改变现有命令的扫描范围（可能更宽 / 更窄），需同步规则文档与 <span class="mono text-slate-300">check-gate-composition.test.mjs</span>；policy 参数保持窄，不把 git 内部细节暴露给调用方。</p>
+            <p><span class="label-xs">测试接缝</span>　<code>parseAddedLines</code> / changed-set 用注入 runner 的纯测试 + 临时 git 仓库集成测试；抓基线策略、quotepath、环境清理；漏真实 git 边角由临时仓库用例覆盖。期望值真源为字面量 diff 夹具；删共享模块会让各脚本重新复制逻辑且测试失败。</p>
+          </div>
+          <p class="text-xs text-slate-500 border-l-2 border-slate-700 pl-3">与 <span class="mono">governance-gate-script-ratchet.md</span> 兼容；需同步 <span class="mono">quality-gates.md</span> / <span class="mono">commands.md</span> 的规则描述（P5）。</p>
+        </article>
+
+        <!-- 07 -->
+        <article id="c7" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">07 · tooling · performance</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100"><span class="mono">check:changed</span> 按改动类别门控（实测约 4.2 s 无谓全仓扫描）</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">in-process + local-substitutable</span>
+              <span class="t-tag">CPU / IO</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · docs-only 也跑 6 项全仓扫描（实测合计 ~4.16 s）</p>
+              <pre class="mermaid">
+flowchart LR
+  C["check:changed (docs-only)"] --> U["无条件全仓扫描<br/>css-vars 1158ms<br/>dead-code 1297ms<br/>test-selectors 754ms<br/>source-assertions 399ms<br/>css-guard 169ms<br/>rust-platform-cfg 381ms"]
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  class U red
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 先算改动类别，只叫相关检查上场</p>
+              <pre class="mermaid">
+flowchart LR
+  C["check:changed"] --> P["changed 类别计划 (ts/css/docs/rust/mjs)"]
+  P -->|docs| D["docs checks"]
+  P -->|ts| T["i18n · eslint · vitest"]
+  P -->|rust| R["rust changed crates · platform cfg"]
+  I["check:repo / pre-commit"] --> G["同一张门控表"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class P,G deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>adlo/frontend/scripts/check-changed.mjs:367-381,421-475,481-489</li>
+                <li>adlo/scripts/check-css-vars.mjs:184-205</li>
+                <li>adlo/frontend/scripts/check-dead-code.mjs:102-106</li>
+                <li>adlo/scripts/check-test-selectors.mjs:57-68</li>
+                <li>adlo/scripts/check-source-assertions.mjs:127-133</li>
+                <li>adlo/scripts/check-css-guard-tests.mjs:78-102</li>
+                <li>adlo/scripts/check-rust-platform-cfg.mjs:297-308</li>
+                <li>.husky/pre-commit:75-85,120-150,175-178</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　<span class="mono text-slate-200">check:changed</span> 无条件调用 8+ 全仓不变量扫描（甚至无 Rust 改动也跑 Rust 扫描），而 pre-commit 对同一批脚本按暂存类别门控；两套门控表已漂移，普通 docs/TS 改动每次白付约 4.2 s 的整仓扫描。</p>
+              <p><span class="label-xs">solution</span>　从 changed 派生唯一类别计划（ts / css / docs / rust / mjs）并据此门控每个类别作用域脚本；全仓零基线检查留给 <span class="mono text-slate-200">check:repo</span>；pre-commit 的 <span class="mono text-slate-200">HAS_*</span> 谓词与同一张表对齐 / 委派（共享表或行为测试）。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 实测省 ~4.2 s/次</li>
+                <li>· 无 Rust 改动不跑 Rust 扫描</li>
+                <li>· 门控表单一真源</li>
+                <li>· 失败归因更清楚</li>
+                <li>· 行为测试替文案抓取</li>
+                <li>· 历史违规归 check:repo</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              <span class="mono">check:changed</span> 的意思是「只查这轮改到的东西」，但其中一半检查每次都会把整个仓库翻一遍；只改文档也要做 Rust 扫描和大文件枚举。
+              实测光这六项全仓扫描就要 4.2 秒，而且它和提交时钩子的触发规则已经不一致。
+              after 之后先看这轮改了什么类别，只叫相关检查上场；永远该守的规矩留给全量入口。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· <span class="mono">check:changed</span> 的步骤清单与墙钟</li>
+                  <li>· 提交时 pre-commit 的触发集合</li>
+                  <li>· <span class="mono">check:repo</span> 全量入口的不变量覆盖</li>
+                  <li>· 只改文档 / 只改 TS / 改 Rust 三类路径</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍（纯工具链，无 UI 差异）</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>只改一个文档文件（不提交），跑 <span class="mono">pnpm --dir adlo/frontend run check:changed -- --base HEAD</span>：日志不应再出现 css-vars / dead-code / rust-platform-cfg 等无关全仓项，记录墙钟与改前对照。</li>
+                  <li>只改一个 <span class="mono">.ts</span>：应出现 i18n / source 相关项，不应出现 Rust 项；改一个 <span class="mono">.rs</span>：<span class="mono">rust-platform-cfg</span> 应按 changed 文件或 rustChanged 运行。</li>
+                  <li>运行 <span class="mono">pnpm --dir adlo run check:repo</span> 确认全仓不变量覆盖未丢。</li>
+                  <li>提交一个只有文档的小改动，对照 pre-commit 触发的步骤与 <span class="mono">check:changed</span> 对同一文件的触发集合一致。</li>
+                  <li>边界：工作区干净且 base=HEAD 时仍应报错拒绝空转（不因门控放宽）。</li>
+                  <li>运行 <span class="mono">node --test adlo/frontend/scripts/*.test.mjs adlo/scripts/check-gate-composition.test.mjs</span>。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-400 space-y-1">
+            <p><span class="label-xs">performance &amp; resources · 实测基线</span>　2026-12-17 在 slot-1 用 <span class="mono text-slate-300">Measure-Command</span> 只读运行：<span class="mono text-slate-300">check-css-vars</span> 1158 ms、<span class="mono text-slate-300">check-dead-code</span> 1297 ms、<span class="mono text-slate-300">check-source-assertions</span> 399 ms、<span class="mono text-slate-300">check-css-guard-tests</span> 169 ms、<span class="mono text-slate-300">check-rust-platform-cfg</span> 381 ms；<span class="mono text-slate-300">check-test-selectors</span> 754 ms 为同轮子代理同环境测量。六项合计 ≈ 4.16 s/次，仅在非匹配改动上浪费；大仓库按总文件数放大（<strong class="text-slate-300">假设</strong>）。改后测量：docs-only 与 TS-only 改动的步骤清单 + 墙钟对比（P3 记录命令、环境、数字）。代价 / 风险：未触及文件的历史违规只由 <span class="mono text-slate-300">check:repo</span> / pre-commit 拦截（与 ratchet diff-only 一致）；<span class="mono text-slate-300">check:changed</span> 需独立可跑。</p>
+            <p><span class="label-xs">测试接缝</span>　从 <code>check-changed.mjs</code> 导出 <code>planForChanged({ changed, options })</code> 做行为测试；抓类别门控 / base 传播，漏 hook shell 行为（提交小改动验证）；期望值真源为 <span class="mono text-slate-300">quality-gates.md</span> 受影响范围定义；删门控后 docs-only 计划出现 css-vars 即失败。</p>
+          </div>
+          <p class="text-xs text-amber-300/80 border-l-2 border-amber-500/60 pl-3">对齐 <span class="mono">quality-gates.md</span> 与 <span class="mono">governance-gate-script-ratchet.md</span>（diff-only / baseline）；当前代码与两处规则不一致，本候选使其一致。</p>
+        </article>
+
+        <!-- 08 -->
+        <article id="c8" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">08 · tooling · performance</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100"><span class="mono">worktree:env --all</span> / skills 同步：去掉每个工作树的全量哈希与重复遍历</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">local-substitutable</span>
+              <span class="t-tag">CPU / IO</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 每个工作树的每个技能副本读 / 哈希两遍</p>
+              <pre class="mermaid">
+flowchart LR
+  W["worktree:env --all<br/>10,342 ms"] --> P["planWorktreeSkills"]
+  P --> H1["每工作树 git ls-files / rev-parse / status"]
+  P --> H2["每技能副本 buildDesiredTree：全文件 sha256"]
+  P --> H3["newestMtimeMs 再遍历一次"]
+  P --> H4["planTreeWrite 再读目标文件"]
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  class H2,H3,H4 red
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 单次遍历 + digest 快路径 + git 复用</p>
+              <pre class="mermaid">
+flowchart LR
+  W["worktree:env --all / skills sync --check"] --> P["planWorktreeSkills (deep)<br/>单次遍历 · digest 缓存 · git 结果复用"]
+  P --> G["每工作树 git 结果一次"]
+  P --> C["大小 + mtime 校验后复用 digest"]
+  P --> O["输出语义不变：drift / orphan / conflict"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class P deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>adlo/scripts/skills-worktrees-sync.mjs:43-73,234-334</li>
+                <li>adlo/scripts/skills-sync.mjs:195-260</li>
+                <li>adlo/scripts/worktree-env.mjs:103-106,117-154</li>
+                <li>adlo/scripts/local-docs-sync.mjs（对比基线 --check 182ms）</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　<span class="mono text-slate-200">planWorktreeSkills</span> 对每个工作树的每个技能副本都走目录 + 全文件 sha256（<span class="mono text-slate-200">buildDesiredTree</span>），再走一遍 <span class="mono text-slate-200">newestMtimeMs</span>，并对每个工作树跑 <span class="mono text-slate-200">git ls-files</span> / <span class="mono text-slate-200">rev-parse</span> / <span class="mono text-slate-200">status</span>；<span class="mono text-slate-200">worktree-env --all</span> 每次会话开始都调它只为算 skills 列。</p>
+              <p><span class="label-xs">solution</span>　先分段计时确认瓶颈，再实现：一次遍历同时得文件表与最新 mtime；<span class="mono text-slate-200">(path, size, mtime)</span> digest 缓存并在 mtime 窗口外信任校验；<span class="mono text-slate-200">planTreeWrite</span> 复用 desired digest 避免再次读盘；复用每工作树 git 结果（合并 head / dirty / tracked，当前树不重跑）；保留同窗冲突语义。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 实测基线 10,342 ms</li>
+                <li>· skills --check 8,651 ms</li>
+                <li>· 开工铁律每次会话都跑</li>
+                <li>· 输出语义保持不变</li>
+                <li>· 测试可注入 mtime / runner</li>
+                <li>· 目标是秒级</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              每次开工都要先问「几个工作树的技能副本现在对齐了没有」，这个问题现在要把每个副本里的所有文件重新读一遍、算一遍指纹，再把 git 问好几遍。
+              几个工作树加起来要等 10 秒，而绝大多数时候几份副本本来一模一样。
+              after 之后先看文件大小和修改时间，能确认不变的就跳过重算；同样的结果，更快出来。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 每个会话开工的 <span class="mono">worktree:env --all</span> 快照</li>
+                  <li>· <span class="mono">skills:worktrees:sync --check</span> 与同步路径</li>
+                  <li>· skills 列：ok / drift / conflict 判定</li>
+                  <li>· 退役残留 orphan 与同 mtime 窗冲突</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍（纯工具链，无 UI 差异）</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>在仓库根运行 <span class="mono">node adlo/scripts/worktree-env.mjs --all</span>，比对输出表（branch / base / dirty / deps / skills / sessions / path）与改前逐字一致，记录墙钟（基线 10,342 ms）。</li>
+                  <li>运行 <span class="mono">node adlo/scripts/skills-worktrees-sync.mjs --check</span>，退出码与报告应与改前一致，记录墙钟（基线 8,651 ms）。</li>
+                  <li>语义回归：临时修改某一工作树的技能文件（勿提交），确认报告标 drift；在同 1 秒内改两份副本产生内容差异，应报 conflict 而非静默选一个；恢复文件后重新对齐。</li>
+                  <li>边界：单工作树（CI / 全新检出）应自动跳过；linked/junction 技能树保持不动。</li>
+                  <li>测试：<span class="mono">node --test adlo/scripts/skills-worktrees-sync.test.mjs adlo/scripts/worktree-env.test.mjs</span>；新增行为用例覆盖缓存命中不吞同 size+mtime 变化。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-400 space-y-1">
+            <p><span class="label-xs">performance &amp; resources · 实测基线</span>　2026-12-17 在 slot-1 用 <span class="mono text-slate-300">Measure-Command</span>：<span class="mono text-slate-300">node adlo/scripts/worktree-env.mjs --all</span> = <strong class="text-slate-300">10,342 ms</strong>；<span class="mono text-slate-300">node adlo/scripts/skills-worktrees-sync.mjs --check</span> = <strong class="text-slate-300">8,651 ms</strong>；对照 <span class="mono text-slate-300">local-docs-sync --check</span> ≈ 182 ms（子代理同环境）。瓶颈拆分（hashing vs git）属<strong class="text-slate-300">假设</strong>，先在 P3 加计时确认再优化；预期大部分时间来自每副本全文件哈希 + 重复读，目标是压到秒级。代价：少量内存缓存；风险：缓存键漏掉同 size+mtime 的内容变化（最近 mtime 窗口回退哈希）、<span class="mono text-slate-300">--check</span> 跨工作树需确定性。</p>
+            <p><span class="label-xs">测试接缝</span>　<code>planWorktreeSkills</code> 纯函数 + 注入文件时间 / git runner；抓漂移 / orphan / conflict / 同窗冲突不被缓存漏报；漏 OS 文件系统边角由临时目录集成覆盖；真源为现有 <span class="mono text-slate-300">skills-worktrees-sync</span> 语义与 <span class="mono text-slate-300">worktree-env</span> 表列；删缓存优化后性能计数（读文件次数）用例变红。</p>
+          </div>
+          <p class="text-xs text-slate-500 border-l-2 border-slate-700 pl-3">无 ADR 冲突；符合 <span class="mono">parallel-branch-development</span> 对 <span class="mono">worktree:env</span> 轻量的期望。</p>
+        </article>
+
+        <!-- 09 -->
+        <article id="c9" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">09 · environment</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">环境依赖描述符：一张表驱动 Rust / TS / 诊断 / mock</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-worth">Worth exploring</span>
+              <span class="t-tag">in-process</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 加一个依赖改 10+ 处异构常量 / switch</p>
+              <pre class="mermaid">
+flowchart LR
+  D["新增/修改一个依赖"] --> R1["adl-env 常量/配置"]
+  D --> R2["server parse_dep/validate/provider/state"]
+  D --> R3["EnvDepRow 3 个集合 + 三元文案"]
+  D --> R4["diagnostic runbook/versionFor"]
+  D --> R5["isWellFormedEnvStatus + mock-env"]
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  class R1,R2,R3,R4,R5 red
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一张描述符表喂 Rust / TS / 诊断 / mock</p>
+              <pre class="mermaid">
+flowchart LR
+  T["env dependency descriptor (deep)<br/>key · 宿主 · 基线 · 来源 · wire · 文案键"] --> R["Rust 校验/provider 选择/TS 行元数据/诊断/mock"]
+  R --> C["编译期穷尽 + 表驱动一致性测试"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class T deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>adlo/crates/adl-env/src/lib.rs:30</li>
+                <li>adlo/crates/adl-env/src/config.rs:30-37,74-104,154-167,198-204</li>
+                <li>adlo/crates/server/src/handlers/env.rs:27-37,55-63,70-77,380-393,430-632,939-946,1253-1261</li>
+                <li>…/features/environment/EnvDepRow.tsx:20-26,80,91-113,212-239,517-530</li>
+                <li>…/features/environment/EnvironmentSettings.tsx:36-42,48,51-55</li>
+                <li>…/features/environment/envStatusCache.ts:37-62；diagnostic.ts:37-48,279-288</li>
+                <li>…/frontend/src/mock/mock-env.ts:76</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　新增 / 改变一个环境依赖要在 10+ 处异构 switch / 常量表（Rust 枚举、校验、provider、前端可安装 / 可操作 / 无版本集合、诊断 runbook、wire shape 校验、mock fixtures）同步修改，漏改只被集成测试发现。</p>
+              <p><span class="label-xs">solution</span>　一个依赖描述符表（key、宿主名 / marker、基线字段、支持来源 / 自定义路径、wire 形状校验、显示文案 key、可安装性）驱动或生成 Rust 常量校验、provider 选择、TS 行元数据、诊断顺序、mock fixture 与 <span class="mono text-slate-200">isWellFormedEnvStatus</span>；provider 特有行为保留为能力声明。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 新增依赖改一处</li>
+                <li>· 编译期穷尽</li>
+                <li>· TS / Rust / mock / 诊断不漂</li>
+                <li>· 测试泛化到表</li>
+                <li>· 保留 provider 行为</li>
+                <li>· 对齐 ADR-0004</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              环境依赖（Node、Git、Bash、WebView2、adl-server…）的名单在仓库里被抄了十来份：后端校验一份、前端显示一份、诊断一份、示例数据又一份。
+              想加一个新依赖，得把这些地方都找出来改一遍；漏一处只会到集成时才炸。
+              after 之后大家从一张清单读：加一行，四处跟着长出来。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 设置 → 环境：依赖行、来源选择、安装 / 卸载 / 重装</li>
+                  <li>· 首启向导里的依赖行与就绪计数</li>
+                  <li>· 环境状态缓存 / 诊断载荷 / runbook 跳转</li>
+                  <li>· 浏览器 mock 模式的环境数据</li>
+                  <li>· 后端 <span class="mono">/env/*</span> 校验与 provider 选择</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面：打开设置 → 环境，六项依赖行标题 / 说明 / 状态徽章 / 来源下拉与改动前一致；node / git 可安装、bash 可切来源，webview2 / adlserver 只读状态正常。</li>
+                  <li>点某依赖行刷新 / 复制诊断载荷，确认诊断里的依赖顺序与版本字段与界面一致；环境组恢复默认后各项回到默认来源。</li>
+                  <li>边界：后端返回缺失 / 未知字段或某依赖缺失时，状态卡片应判无效（不把半成品当可用）；首启向导复用同一行组件时精简版布局正常。</li>
+                  <li>浏览器 preview：打开环境设置与首启向导，mock 环境数据完整、无「未知依赖」；重复 2 的缓存/刷新。</li>
+                  <li>定向回归：<span class="mono">pnpm --dir adlo/frontend run test:one -- src/app/features/environment/EnvironmentSettings.test.tsx src/app/features/environment/__tests__/envStatusCache.test.ts</span>；Rust：<span class="mono">cargo test -p adl-env</span> 与受影响 server env 测试。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-400 space-y-1">
+            <p><span class="label-xs">performance &amp; resources</span>　无运行时成本（表在编译期 / 模块加载期），仅开发期初始化；无新增监听器或后台任务。</p>
+            <p><span class="label-xs">测试接缝</span>　表驱动一致性测试（Rust / TS / mock fixture 对同一 key 集合、校验与文案键）；抓新增 key 缺项与 wire 校验漂移，漏真实探测行为（既有 provider 测试保留）。期望值真源为 <span class="mono text-slate-300">ENV_DEPS</span> 与界面行语义；删表后新增依赖需改十处且一致性测试失败。</p>
+          </div>
+          <p class="text-xs text-slate-500 border-l-2 border-slate-700 pl-3">对齐 ADR-0004（通用层 + 薄描述符）、ADR-0008 / 0012；provider 特有检测保持 provider 实现，描述符只带能力声明，不把差异藏进另一处 <span class="mono">match</span>。</p>
+        </article>
+
+        <!-- 10 -->
+        <article id="c10" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">10 · harness · rust</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">harness 进程托管与脱敏：webapp-host 收回 adl-hosted 一份实现</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">local-substitutable</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 两份管线已分叉：系统 dsh 只掩 token=</p>
+              <pre class="mermaid">
+flowchart LR
+  H1["hosted 启动 → adl-hosted proc_host<br/>强脱敏 token/key/secret/password"] --> P1["同一份 spawn/marker/URL/回环/脱敏 逻辑"]
+  H2["system dsh → webapp-host 本地拷贝<br/>只掩 token="] --> P2["重复实现已分叉：key/secret 漏进日志"]
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  classDef pale fill:#0b1120,stroke:#475569,color:#cbd5e1
+  class P2 red
+  class H1,H2,P1 pale
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 两条启动路径都走同一份深实现</p>
+              <pre class="mermaid">
+flowchart LR
+  A["spawn_node_direct / spawn_and_wait_ready"] --> M["adl_hosted::proc_host (deep)<br/>marker · URL 捕获 · 回环 · 强脱敏 · .cmd 回退"]
+  M --> L["同一日志脱敏规则"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class M deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>adlo/crates/adl-hosted/src/proc_host.rs:16-292</li>
+                <li>adlo/crates/webapp-host/src/lib.rs:30-258,268-371,399-409</li>
+                <li>adlo/crates/server/src/handlers/dsh.rs:711</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　同一进程托管与启动 URL 捕获管线两份实现已分叉：宿主启动路径用强脱敏，系统 dsh 路径只掩 <span class="mono text-slate-200">token=</span>，URL / 参数里的 <span class="mono text-slate-200">key=</span> / <span class="mono text-slate-200">secret=</span> / <span class="mono text-slate-200">password=</span> 会进 debug 日志；marker / 引号 / Windows <span class="mono text-slate-200">.cmd</span> 回退 / 就绪探针的修复要改两遍。</p>
+              <p><span class="label-xs">solution</span>　删除 webapp-host 本地管线，把 <span class="mono text-slate-200">adl_hosted::proc_host::spawn_with_marker</span>（或等价参数化）作为唯一实现供 <span class="mono text-slate-200">spawn_node_direct</span> 与 <span class="mono text-slate-200">spawn_and_wait_ready</span> 共用；强脱敏一处；保留 DSH 端口探测顺序 <span class="mono text-slate-200">[DEFAULT_PORT, pick_free_port]</span>。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 一份实现覆盖全链路</li>
+                <li>· 两条路径都强脱敏</li>
+                <li>· 修复只改一处</li>
+                <li>· 测试减半</li>
+                <li>· 端口探测顺序保留</li>
+                <li>· 无新依赖</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              启动本地智能体网页服务时，要拉起一个子进程、从它打印的行里认出入口地址、把地址里的令牌藏起来再写日志，还要等端口就绪。
+              这套活现在有两份几乎一样的代码：一份做得仔细，会把令牌、密钥、密码都藏掉；另一份是旧副本，只藏了令牌。
+              哪天有人改了启动方式或者地址格式，得记得两个地方都改；系统里已有的 dsh 那条路日志里还可能漏出密钥。
+              after 之后只留一份手脚麻利的实现，两条路都用它。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· DSH 托管 / 系统版本的启动与就绪探测</li>
+                  <li>· 启动日志中的 URL / 参数脱敏</li>
+                  <li>· 默认端口 3080 优先 → 空闲端口回退</li>
+                  <li>· Windows <span class="mono">.cmd</span> 启动回退</li>
+                  <li>· DSH 站点打开与鉴权 URL 提取</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面：启动 DSH（托管版与系统版各一次，如都具备），浏览器打开 DSH 站点应正常出现；确认日志中启动 URL 的 <span class="mono">?token=</span> / <span class="mono">key=</span> / <span class="mono">secret=</span> / <span class="mono">password=</span> 值均为 <span class="mono">&lt;redacted&gt;</span> 或整段 query 已被去掉。</li>
+                  <li>边界：3080 已被其他进程占用时，应回退到空闲端口并打印真实入口；子进程立即退出 / 输出乱码时，错误可读且无悬挂。</li>
+                  <li>回归：<span class="mono">cargo test -p adl-hosted -p webapp-host</span> 与受影响 server 测试通过；新增脱敏用例覆盖 <span class="mono">key=</span> / <span class="mono">secret=</span> / <span class="mono">password=</span> 与独立参数形式。</li>
+                  <li>浏览器 preview 模式不走子进程托管（mock 数据），只需确认 DSH 面板显示无回归。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-400 space-y-1">
+            <p><span class="label-xs">performance &amp; resources</span>　无直接效能变化；安全上是 debug 日志泄漏面收窄（代码检查，<strong class="text-slate-300">未实测</strong>）。代价：需把 webapp-host 调用参数化以保留端口探测顺序与 marker；风险：Windows 引号 / 编码差异，由两份实现合并后的测试覆盖。</p>
+            <p><span class="label-xs">测试接缝</span>　公共 <code>spawn_with_marker</code> / 进程托管接口；抓脱敏（含新敏感键）、marker / loopback / URL 提取、端口选择顺序、<span class="mono text-slate-300">.cmd</span> 回退；漏真实子进程 / 命名管道由本地假子进程或现有集成覆盖。期望值真源为既有 <span class="mono text-slate-300">proc_host</span> 脱敏规则与注释意图；删重复实现后恢复旧 <span class="mono text-slate-300">redact_token_param</span> 会让脱敏测试变红。</p>
+          </div>
+          <p class="text-xs text-slate-500 border-l-2 border-slate-700 pl-3">无 ADR 冲突；符合 <span class="mono">webapp-host/src/lib.rs</span> 注释已声明的「收敛至 hosted」意图。</p>
+        </article>
+
+        <!-- 11 -->
+        <article id="c11" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">11 · harness · mock</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">harness mock 规则对齐 ADR-0042（双端一致性）</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">mock</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · mock 自带一套规则，已偏离 ADR-0042</p>
+              <pre class="mermaid">
+flowchart LR
+  M["mock-opencode.ts<br/>自带 semver/packument/catalog/source<br/>latestPrerelease = dist-tags.beta"] --> B["浏览器模式徽章/更新结论 ≠ 桌面"]
+  R["Rust harness-version<br/>latest_prerelease = 预发布桶首 (ADR-0042)"] --> B
+  E["mock-env.ts 旧托管路径布局"] --> B
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  class M,E,B red
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · fixtures + 共享纯规则层，对照测试锁住</p>
+              <pre class="mermaid">
+flowchart LR
+  M["mock: fixtures + 纯规则适配层 (deep)<br/>与 Rust 同口径"] --> B["浏览器 / 桌面同一结果"]
+  R["Rust harness-version"] --> T["共享 fixture 对照测试"]
+  M --> T
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class M,T deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>adlo/frontend/src/mock/mock-opencode.ts:42-305,336-359</li>
+                <li>adlo/frontend/src/mock/mock-dsh.ts:63-92</li>
+                <li>adlo/frontend/src/mock/mock-env.ts:16-44</li>
+                <li>对照：adlo/crates/harness-version/src/lib.rs:250-294,297-307</li>
+                <li>对照：adlo/crates/adl-env/src/providers/node.rs:18-22</li>
+                <li>ADR：docs/adr/0042-harness-version-session-and-update-notice.md</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　TS mock 重实现 Rust harness 的 semver / catalog / source 规则且已漂移：<span class="mono text-slate-200">mock-opencode.ts</span> 用 <span class="mono text-slate-200">dist-tags.beta</span> 选 <span class="mono text-slate-200">latestPrerelease</span>，而 Rust 明确用预发布桶首、ADR-0042 决策 2 禁止依赖 dist-tags；mock 也没有 <span class="mono text-slate-200">prereleaseUnknown</span> 语义，<span class="mono text-slate-200">mock-env</span> 托管路径 fixture 布局过期；ad-server 不可达时浏览器模式会显示与桌面不同的更新徽章 / 目录。</p>
+              <p><span class="label-xs">solution</span>　把 mock 缩成 fixtures + 共享纯规则适配层（或 Rust 语义生成的共享协议 / 规则模块）；删除重复 packument / semver / source-resolution（静态预解析 catalog 或调用同一纯 TS port）；mock 状态变更与规则求值分离；加 mock 与 Rust 行为对照测试。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· 双端行为一致</li>
+                <li>· 删 ~500 行 TS 规则</li>
+                <li>· 浏览器测试有真意义</li>
+                <li>· 对齐 ADR-0042</li>
+                <li>· mock 不联网可预测</li>
+                <li>· 一份 fixture 锁两端</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              桌面版背后有真正的后端算「哪个版本最新、哪条发布线该用哪个来源、要不要显示更新徽章」；浏览器预览没有后端时，就用一份前端「假后端」来演。
+              问题是这份演员自己又写了一套算版本、挑来源的程序，已经和真后端走偏：比如它按发布标签挑「最新测试版」，而真后端早就改成按版本号挑了，规则文档也写禁止这样做。
+              结果同一个页面在桌面和浏览器里可能说得不一样。after 之后演员只记台词（数据），怎么算跟真后端同一套规则。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· OpenCode / DSH 版本目录、stable / prerelease 分桶</li>
+                  <li>· 「最新预发布版」与检查更新徽章 / 提示</li>
+                  <li>· 目录不可用时的 prereleaseUnknown 语义</li>
+                  <li>· 来源解析（自动 / 宿主 / 系统）的模拟</li>
+                  <li>· 浏览器 mock 模式的环境托管路径</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面：打开 OpenCode 设置卡，查看 stable / prerelease 版本列表与最新预发布徽章；记录显示值。</li>
+                  <li>浏览器 preview（无 ad-server）：断开或让预览服务不可用触发 mock 回退，打开同一设置卡，stable / prerelease 列表、最新预发布与检查更新结论应与桌面（同一份目录数据时）一致，不再按 dist-tags beta 选值。</li>
+                  <li>边界：构造 dist-tags 滞后（如 beta 指向旧 rc、预发布桶里有更新 alpha）与缺 publishedAt 的 fixture，mock 结果应与 Rust 解析测试结果一致；目录请求失败时显示「预发布未知」而不是假装无更新。</li>
+                  <li>DSH 设置卡在 mock 下检查来源解析与路径显示，托管路径布局应为 <span class="mono">env-hosted/&lt;dep&gt;/installed/&lt;v&gt;/…</span>。</li>
+                  <li>定向回归：<span class="mono">pnpm --dir adlo/frontend run test:one -- src/mock/__tests__/mock-opencode.test.ts src/mock/__tests__/mock-dsh.test.ts</span>（按实际文件名为准）与 <span class="mono">cargo test -p adl-harness-version</span>。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-400 space-y-1">
+            <p><span class="label-xs">performance &amp; resources</span>　无运行时成本；静态 fixture 替代 mock 的 live packument fetch/cache 后，测试与预览可预测性提升（减少不确定网络路径）。代价：跨语言保留一份很小的 TS 规则并用 parity 测试锁住；风险：不要把 Rust 的桶策略丢进通用「含连字符」启发式，共享规则要带 prerelease 策略参数。</p>
+            <p><span class="label-xs">测试接缝</span>　mock 纯函数 / 目录解析接口 + Rust↔TS 固定 fixture 对照（dist-tags 滞后 / 缺时间戳 / pre 桶）；抓 <span class="mono text-slate-300">latestPrerelease</span> / <span class="mono text-slate-300">prereleaseUnknown</span> / 来源规则；漏真实网络由 mock 取代；期望值真源为 ADR-0042 与 Rust 解析测试；删修复行（改回 tagBeta）会让对照 fixture 用例变红。</p>
+          </div>
+          <p class="text-xs text-amber-300/80 border-l-2 border-amber-500/60 pl-3">当前 mock 偏离 ADR-0042 决策 2 与双端一致性要求；本候选是修正对齐而非挑战 ADR，无冲突需要重开。</p>
+        </article>
+
+        <!-- 12 -->
+        <article id="c12" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">12 · browser · default-browser seam</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">默认浏览器状态与轮询：移出 UI 线程 + 隐藏暂停 + 单一 unsupported 语义</h2>
+            </div>
+            <div class="flex gap-2">
+              <span class="badge b-worth">Worth exploring</span>
+              <span class="t-tag">local-substitutable</span>
+              <span class="t-tag">CPU / IO</span>
+            </div>
+          </header>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 隐藏仍轮询、同步 registry 命令在 UI 线程、unsupported 7 份字面量</p>
+              <pre class="mermaid">
+flowchart LR
+  P["BrowserDefaultSettings<br/>setInterval 1500ms 无条件"] --> S["同步 Tauri command<br/>registry 读 / 写 / ShellExecuteW on UI 线程"]
+  H["隐藏/最小化仍轮询 ~40 IPC/min"] --> P
+  U["unsupported 状态 7 份字面量<br/>含 preview 死覆盖"] --> P
+  classDef red fill:#1a1014,stroke:#f87171,stroke-width:2px,color:#fecaca
+  class S,U red
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 可见才轮询、重活离 UI 线程、状态语义一处</p>
+              <pre class="mermaid">
+flowchart LR
+  P["BrowserDefaultSettings<br/>仅 visible 时轮询 + focus 刷新"] --> A["async command + spawn_blocking<br/>registry / shell 离 UI 线程"]
+  U["UNAVAILABLE_DEFAULT_BROWSER_STATUS 唯一来源"] --> B["httpBridge / mock / preview / tauri / 组件"]
+  A --> T["registry/shell port 可测"]
+  classDef deep fill:#0f172a,stroke:#34d399,color:#e2e8f0
+  class A,U deep
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-6 text-sm">
+            <div>
+              <p class="label-xs mb-1">files</p>
+              <ul class="mono text-xs leading-6 text-slate-400">
+                <li>…/features/browser-settings/BrowserDefaultSettings.tsx:12-18,41-79</li>
+                <li>adlo/src-tauri/src/commands/default_browser.rs:6-24</li>
+                <li>adlo/src-tauri/src/default_browser.rs:193-358</li>
+                <li>adlo/frontend/src/shared/ipc/window.ts:10-16,96-103</li>
+                <li>adlo/frontend/src/httpBridge.ts:899-916</li>
+                <li>adlo/frontend/src/mock/mock-window.ts:26-41</li>
+                <li>adlo/frontend/src/preview-bridge/preview-window.ts:26-39</li>
+                <li>adlo/frontend/src/tauri-bridge/tauri-window.ts:37-43</li>
+              </ul>
+            </div>
+            <div class="space-y-3 text-slate-300">
+              <p><span class="label-xs">problem</span>　设置面板挂载时（即使隐藏 / 最小化）每 1.5 s 调一次同步 Tauri 命令读 registry（3 关联 × 最多 2 次 <span class="mono text-slate-200">RegGetValueW</span>）；<span class="mono text-slate-200">openDefaultBrowserSettings</span>（约 18 次 registry 写 + <span class="mono text-slate-200">SHChangeNotify</span> + <span class="mono text-slate-200">ShellExecuteW</span>）与 <span class="mono text-slate-200">open_external_smart</span>（registry 读 + 文件探测 + 进程 spawn）也在 invoke / UI 线程；「unsupported 状态」在 httpBridge / mock / preview / tauri fallback / 组件里共 7 份字面量，其中 preview 的两段覆盖与 mock 完全相同（可删）。</p>
+              <p><span class="label-xs">solution</span>　四个命令改 <span class="mono text-slate-200">async</span> + <span class="mono text-slate-200">spawn_blocking</span>（核对 <span class="mono text-slate-200">ShellExecuteW</span> 等可 off-thread）；轮询仅在 <span class="mono text-slate-200">visibilityState === 'visible'</span> 时运行（focus / visible 触发刷新）；在 <span class="mono text-slate-200">shared/ipc/unsupported.ts</span>（或 window.ts）导出唯一 <span class="mono text-slate-200">UNAVAILABLE_DEFAULT_BROWSER_STATUS</span> 供各 adapter 与组件共用，删除 preview 冗余覆盖；常量（APP_NAME / ProgID / 路径）收一处；可考虑 registry / shell port + 内存 adapter 测试。</p>
+              <ul class="text-xs text-slate-400 grid grid-cols-2 gap-x-3 gap-y-1">
+                <li>· UI 线程不做 registry / 子进程</li>
+                <li>· 隐藏时零轮询</li>
+                <li>· 7 份字面量收 1 处</li>
+                <li>· 删 preview 死覆盖</li>
+                <li>· registry 语义可测</li>
+                <li>· 恢复时 focus 刷新兜底</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="label-xs mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              设置里「默认浏览器接管」这一栏，只要打开设置面板就会每 1.5 秒问一次系统「现在还是不是默认浏览器」，即使面板被切走或窗口最小化了也照问；问这件事的动作还会直接在界面线程里翻注册表。
+              同时「当前环境不支持」这条占位回答在五个地方抄了七遍，浏览器预览里还有两段和 mock 一模一样的多余覆盖。
+              after 之后看不见时不问、要问也不在界面线程里干重活；「不支持」的说法只留一份。
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="label-xs text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-xs text-slate-300 space-y-1">
+                  <li>· 设置 → 浏览器 → 默认浏览器接管 卡片</li>
+                  <li>· 接管 / 打开 Windows 默认应用设置与状态回显</li>
+                  <li>· 外部链接交给 Adlo 时的识别（<span class="mono">open_external_smart</span>）</li>
+                  <li>· 浏览器模式 / preview / mock 的 unsupported 状态</li>
+                  <li>· 系统默认浏览器变化后的徽章刷新</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面：打开设置 → 浏览器组（默认浏览器接管区块可见），点击「打开系统默认应用设置」应拉起 Windows 设置并回显状态；用外部工具把这个 http 关联改回再切回 Adlo 设置页，focus 时状态应刷新。</li>
+                  <li>切到别的设置组或最小化窗口保持 10 秒，期间注册表读取 / IPC 调用应停止（可用进程监控或临时调试计数验证）；回到前台立即刷新一次。</li>
+                  <li>外部打开：设置接管生效后从系统打开 http 链接，落点符合设置；非接管 / 非 Windows 环境按钮禁用、状态文案为「仅 Windows」。</li>
+                  <li>浏览器 preview：同一设置卡显示「仅 Windows / 不支持」且不发起 native 调用；mock / preview 的状态对象与 httpBridge 一致。</li>
+                  <li>定向回归：<span class="mono">pnpm --dir adlo/frontend run test:one -- src/tauri-bridge/__tests__/bridge.test.ts src/app/features/browser-settings/BrowserDefaultSettings.test.tsx</span>；Rust：受影响 tauri 命令测试与 clippy。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-400 space-y-1">
+            <p><span class="label-xs">performance &amp; resources · 假设待测</span>　代码事实：设置挂载时 1500 ms 定时器无条件运行，每次触发一次 IPC → 每 1.5 s 最多 6 次 <span class="mono text-slate-300">RegGetValueW</span>（约 40 IPC/min、最多约 120 次读/min，按代码推算）；<span class="mono text-slate-300">open_external_smart</span> 含 registry 读 + 最多 12 次 <span class="mono text-slate-300">is_file()</span> + 进程 spawn，写到 <span class="mono text-slate-300">ShellExecuteW</span>，均在同步命令里。UI 线程阻塞时长<strong class="text-slate-300">未实测</strong>（registry 读通常亚毫秒）；测量计划：dev 构建下记录 <span class="mono text-slate-300">default_browser_get_status</span> 调用次数 / 耗时与设置组挂载时的 IPC 计数，隐藏后应为 0。代价 / 风险：async 命令需确认 <span class="mono text-slate-300">ShellExecuteW</span> 亲和性；visible-gate 恢复时可能短暂旧状态（focus 刷新兜底）；registry port 是可选加分项。</p>
+            <p><span class="label-xs">测试接缝</span>　共用 unsupported 工厂（更新 <span class="mono text-slate-300">bridge.test.ts</span> 期望）；轮询 hook 用 fake timers 断言隐藏时不 timer、visible / focus 时触发；Rust 注入 registry / shell port 测 status / register / fallback 语义。期望值真源为 ADR-0053（状态只读回显）；删除 preview 覆盖不改行为（deletion test），恢复 1500ms 无条件定时器会让隐藏轮询用例变红。</p>
+          </div>
+          <p class="text-xs text-slate-500 border-l-2 border-slate-700 pl-3">与 ADR-0053（默认浏览器接管受系统确认、仅 Windows）对齐；无冲突。</p>
+        </article>
+      </section>
+
+      <section id="top-recommendation" class="scroll-mt-6">
+        <div class="rounded-xl border-2 border-emerald-500/40 bg-[#0a1410] p-7 space-y-3">
+          <p class="label-xs text-emerald-500">top recommendation</p>
+          <h2 class="font-serif text-3xl text-slate-100">先做 08 · worktree 技能哈希快路径</h2>
+          <p class="text-sm text-slate-300 leading-relaxed max-w-3xl">
+            影响面最窄（2 个工具脚本 + 测试），实测收益最大：<span class="mono text-slate-100">worktree:env --all</span> 10.3 s、<span class="mono text-slate-100">skills-worktrees-sync --check</span> 8.65 s，而它是每次开工都要跑的快照命令。
+            先建立改前 / 改后测量的绿色基线，再推进 07（实测每次 <span class="mono">check:changed</span> 约 4.2 s 的无关全仓扫描）与 06（把 git / 基线 / changed-set 规则收成一处）。
+          </p>
+          <p class="text-sm text-slate-400 max-w-3xl">
+            更大的猎物是 01（插件视图模型）、03（插件总线权限与生命周期）、09（环境依赖描述符），但设计面更广，适合在工具链基线与测量方法跑通后再开。
+          </p>
+          <a href="#c8" class="inline-block text-sm mono text-emerald-400 hover:underline">↗ 回到候选 08</a>
+        </div>
+      </section>
+
+      <footer class="text-xs text-slate-600 pb-6">
+        只读审查；生成时未修改仓库代码。候选只描述 friction 与方向，interface 设计留到选定后的 grilling 环节。
+        报告存放于 <span class="mono">docs/architecture/reviews/2026-12-17-deepening/</span>。
+      </footer>
+    </main>
+  </body>
+</html>
