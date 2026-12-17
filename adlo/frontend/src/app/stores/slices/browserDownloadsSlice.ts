@@ -244,11 +244,10 @@ export const createBrowserDownloadsSlice = (
         if (result.ok) {
           const record = get().downloads.find((d) => d.id === id);
           if (record) {
-            // browserOpenTab 同步把新标签设为活动标签；记下来源供生命周期在下载
-            // 开始后切回焦点（与 browserOpenNewWindowTab 的注册口径一致）。
+            // 记下发起标签供生命周期在下载开始后切回焦点（与 browserOpenNewWindowTab
+            // 的注册口径一致）；新标签 id 直接取 openBrowserUrl 返回值，不回读全局活动。
             const previousTabId = get().browserActiveTabId;
-            get().browserOpenTab(record.url);
-            const newTabId = get().browserActiveTabId;
+            const newTabId = get().openBrowserUrl({ url: record.url });
             if (previousTabId && newTabId) {
               rememberDownloadSource(newTabId, previousTabId);
             }

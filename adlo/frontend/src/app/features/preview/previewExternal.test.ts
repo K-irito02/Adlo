@@ -8,6 +8,8 @@ import {
 } from './previewExternal';
 import { useAppStore } from '@stores/slicedStore';
 
+const realOpenBrowserUrl = useAppStore.getState().openBrowserUrl;
+
 describe('isBrowserTabViewableFile', () => {
   it('accepts HTML documents (internal renderer has none)', () => {
     for (const path of ['a.html', 'dir/b.htm', 'c.XHTML']) {
@@ -83,47 +85,36 @@ describe('resolveWorkspaceRootStrict / resolveBrowserFileUrl', () => {
 describe('openLocalFileInBrowser', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    useAppStore.setState({ openBrowserUrl: realOpenBrowserUrl } as never);
   });
 
   it('opens a center browser tab', () => {
-    const browserOpenTab = vi.fn(() => 'tab-new');
-    const centerShowBrowserTab = vi.fn();
-    const navigateRightTool = vi.fn();
+    const openBrowserUrl = vi.fn(() => 'tab-new');
     useAppStore.setState({
-      browserOpenTab,
-      centerShowBrowserTab,
-      navigateRightTool,
+      openBrowserUrl,
       browserActiveTabId: 'tab-1',
     } as never);
 
     openLocalFileInBrowser('file:///C:/ws/a.mp4', 'center');
 
-    expect(browserOpenTab).toHaveBeenCalledWith(
-      'file:///C:/ws/a.mp4',
-      undefined,
-      undefined,
-      undefined,
-      'center',
-    );
-    expect(centerShowBrowserTab).toHaveBeenCalledWith('tab-new');
-    expect(navigateRightTool).not.toHaveBeenCalled();
+    expect(openBrowserUrl).toHaveBeenCalledWith({
+      url: 'file:///C:/ws/a.mp4',
+      location: 'center',
+    });
   });
 
   it('opens the right browser panel', () => {
-    const browserOpenTab = vi.fn(() => 'tab-new');
-    const centerShowBrowserTab = vi.fn();
-    const navigateRightTool = vi.fn();
+    const openBrowserUrl = vi.fn(() => 'tab-new');
     useAppStore.setState({
-      browserOpenTab,
-      centerShowBrowserTab,
-      navigateRightTool,
+      openBrowserUrl,
       browserActiveTabId: 'tab-1',
     } as never);
 
     openLocalFileInBrowser('file:///C:/ws/a.mp4', 'panel');
 
-    expect(browserOpenTab).toHaveBeenCalledWith('file:///C:/ws/a.mp4');
-    expect(navigateRightTool).toHaveBeenCalledWith('browser');
-    expect(centerShowBrowserTab).not.toHaveBeenCalled();
+    expect(openBrowserUrl).toHaveBeenCalledWith({
+      url: 'file:///C:/ws/a.mp4',
+      location: 'panel',
+    });
   });
 });

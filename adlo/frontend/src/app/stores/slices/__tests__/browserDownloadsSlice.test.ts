@@ -265,7 +265,7 @@ function buildSlice(overrides: Record<string, unknown> = {}) {
   state = {
     ...slice,
     isTauri: true,
-    browserOpenTab: vi.fn(),
+    openBrowserUrl: vi.fn(() => 'new-tab'),
     browserTabs: [],
     browserTabsById: {},
     downloads: [],
@@ -545,7 +545,7 @@ describe('browserDownloadsSlice — redownloadDownload', () => {
 
     expect(result.ok).toBe(true);
     expect(mockInvoke).toHaveBeenCalledWith('download_prepare_redownload', { id: 'd1' });
-    expect(get().browserOpenTab).toHaveBeenCalledWith('https://example.com/file.zip');
+    expect(get().openBrowserUrl).toHaveBeenCalledWith({ url: 'https://example.com/file.zip' });
     expect(get().redownloadingIds.has('d1')).toBe(true);
 
     slice.subscribeDownloadEvents();
@@ -558,19 +558,17 @@ describe('browserDownloadsSlice — redownloadDownload', () => {
     resetDownloadOnlyTabsForTest();
     mockInvoke.mockResolvedValue({ ok: true, data: undefined });
     const record = download({ id: 'd1', url: 'https://example.com/file.zip' });
-    const { slice, get } = buildSlice({
+    const openBrowserUrl = vi.fn(() => 'new-tab');
+    const { slice } = buildSlice({
       downloads: [record],
       browserActiveTabId: 'source-tab',
-      browserOpenTab: vi.fn(() => {
-        // The real store sets the new tab active synchronously inside browserOpenTab.
-        get().browserActiveTabId = 'new-tab';
-      }),
+      openBrowserUrl,
     });
 
     const result = await slice.redownloadDownload('d1');
 
     expect(result.ok).toBe(true);
-    expect(get().browserOpenTab).toHaveBeenCalledWith('https://example.com/file.zip');
+    expect(openBrowserUrl).toHaveBeenCalledWith({ url: 'https://example.com/file.zip' });
     expect(consumeDownloadSource('new-tab')).toBe('source-tab');
   });
 
@@ -578,16 +576,16 @@ describe('browserDownloadsSlice — redownloadDownload', () => {
     resetDownloadOnlyTabsForTest();
     mockInvoke.mockResolvedValue({ ok: true, data: undefined });
     const record = download({ id: 'd1', url: 'https://example.com/file.zip' });
-    const { slice, get } = buildSlice({
+    const openBrowserUrl = vi.fn(() => 'new-tab');
+    const { slice } = buildSlice({
       downloads: [record],
       browserActiveTabId: '',
-      browserOpenTab: vi.fn(() => {
-        (get() as { browserActiveTabId: string }).browserActiveTabId = '';
-      }),
+      openBrowserUrl,
     });
 
     await slice.redownloadDownload('d1');
 
+    expect(openBrowserUrl).toHaveBeenCalledWith({ url: 'https://example.com/file.zip' });
     expect(consumeDownloadSource('new-tab')).toBeUndefined();
   });
 
@@ -601,7 +599,7 @@ describe('browserDownloadsSlice — redownloadDownload', () => {
     const result = await slice.redownloadDownload('d1');
 
     expect(result.ok).toBe(false);
-    expect(get().browserOpenTab).not.toHaveBeenCalled();
+    expect(get().openBrowserUrl).not.toHaveBeenCalled();
     expect(get().redownloadingIds.has('d1')).toBe(false);
   });
 });

@@ -41,6 +41,7 @@ import { createGitVisSlice } from './slices/gitVisSlice';
 import { createCenterTabsSlice } from './slices/centerTabsSlice';
 import { createAppUpdateSlice } from './slices/appUpdateSlice';
 import { createTabHostingActions } from './actions/tabHosting';
+import { createBrowserOpenActions } from './actions/browserOpen';
 import type { StoreState as FullStoreState } from './StoreState';
 
 import {
@@ -132,6 +133,7 @@ export const useSlicedAppStore = create<StoreState>((set, get) => ({
   ...createDshActions(set, get), // dsh 宿主壳操作（打开/关闭/版本管理）
   ...createEnvActions(set, get), // 环境依赖操作（拉取/切换/安装/路径/重检/任务轮询）
   ...createTabHostingActions(set, get), // 中心标签宿主编排（移入中心/移回面板 + 面板活动标签钳制）
+  ...createBrowserOpenActions(set, get), // 浏览器 URL 打开路由（中心/面板）
 }));
 
 import { hydrateAll } from './persisted/hydrate';

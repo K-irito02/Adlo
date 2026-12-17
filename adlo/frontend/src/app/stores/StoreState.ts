@@ -52,6 +52,7 @@ import type { BrowserDownloadsSlice } from './slices/browserDownloadsSlice';
 import type { CenterTabsSlice } from './slices/centerTabsSlice';
 import type { AppPreferencePatch } from '@shared/ipc-types.generated';
 import type { WorkspaceID } from '../../shared/branded';
+import type { OpenBrowserUrlRequest } from './actions/browserOpen';
 import type {
   DshOpenResult,
   DshRestartResult,
@@ -480,6 +481,11 @@ interface DshActions {
   applyPendingVersionSource: () => Promise<boolean>;
 }
 
+interface BrowserOpenActions {
+  /** 新建浏览器标签并按 location 路由：center → 中心标签条；panel（缺省）→ 右侧浏览器面板。 */
+  openBrowserUrl: (request: OpenBrowserUrlRequest) => string;
+}
+
 interface CenterActions {
   clampPanelActiveTab: () => void;
   ensureCenterLauncher: () => void;
@@ -510,6 +516,7 @@ type AllActions = [
   PluginActions,
   UtilitiesActions,
   DshActions,
+  BrowserOpenActions,
   CenterActions,
   EnvActions,
 ];

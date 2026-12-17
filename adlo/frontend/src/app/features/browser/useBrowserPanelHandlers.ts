@@ -6,7 +6,7 @@ import { routeLocalUrl } from './browser-landing/localAuthPorts';
 import { resolveDshAuthUrl } from '@features/dsh/dshAuthUrl';
 
 export interface UseBrowserPanelHandlersParams {
-  browserOpenTab: (url?: string, title?: string, workspaceId?: string, folderId?: string) => void;
+  browserOpenTab: (url?: string, title?: string, workspaceId?: string, folderId?: string) => string;
   /** 面板归属显式导航（只认面板标签，无则新建；调用方不得传全局 action）。 */
   browserNavigatePanelTab: (url: string, title?: string) => void;
   browserSelectTab: (tabId: string) => void;
@@ -57,7 +57,7 @@ export function useBrowserPanelHandlers(
       // 显式导航入口（书签/历史树点击、面板着陆页快捷站点/本地端口）：记录期望导航 URL + 目标 tab id，
       // 供 onUrlChanged 检测跨域重定向（Chrome/Edge 重定向链消化语义）。
       // - 就地打开：目标即当前活动 tab，绑定真实 id；
-      // - 新建标签：browserOpenTab 同步创建新 tab 并设为活动，创建后读取新 id。
+      // - 新建标签：browserOpenTab 同步创建并返回新 tab id，直接绑定返回值。
       // 绑定真实 tabId 后，后台池化 WebView 的跨站事件不会误吞期望（H1-C）。
       expectedNavigationUrlRef.current = { url: targetUrl, at: Date.now(), tabId: null };
       if (browserNavigateInPlace) {
@@ -71,8 +71,7 @@ export function useBrowserPanelHandlers(
         }
       } else {
         // "New tab" mode → open a new tab
-        browserOpenTab(targetUrl, targetUrl);
-        const newTabId = getActiveTabId();
+        const newTabId = browserOpenTab(targetUrl, targetUrl);
         if (newTabId) {
           expectedNavigationUrlRef.current = { url: targetUrl, at: Date.now(), tabId: newTabId };
         }

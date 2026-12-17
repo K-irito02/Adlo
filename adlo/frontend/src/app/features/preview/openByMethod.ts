@@ -94,16 +94,10 @@ function parentDirectory(currentRelPath: string): string {
 export function openUrlByMethod(url: string): void {
   const state = useAppStore.getState();
   const method = state.appInfo?.config?.linkOpenMethod ?? 'middle';
-  if (method === 'middle') {
-    const id = state.browserOpenTab(url, undefined, undefined, undefined, 'center');
-    if (id) {
-      useAppStore.getState().centerShowBrowserTab(id);
-    }
-  } else {
-    // 面板打开方式：新标签在右侧「浏览器」面板，必须切过去才可见。
-    state.browserOpenTab(url);
-    state.navigateRightTool('browser');
-  }
+  state.openBrowserUrl({
+    url,
+    location: method === 'middle' ? 'center' : 'panel',
+  });
 }
 
 export interface LinkWorkspaceTarget {

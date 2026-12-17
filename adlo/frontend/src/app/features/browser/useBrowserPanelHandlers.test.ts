@@ -4,8 +4,8 @@ import { useBrowserPanelHandlers } from './useBrowserPanelHandlers';
 import type { ExpectedNavigationRef } from './browserUrlUtils';
 import { dshOpened } from '../../../test-fixtures/dsh';
 
-function setup(browserNavigateInPlace: boolean, activeTabId = 'tab-active') {
-  const browserOpenTab = vi.fn();
+function setup(browserNavigateInPlace: boolean, activeTabId = 'tab-active', newTabId = 'tab-new') {
+  const browserOpenTab = vi.fn(() => newTabId);
   const browserNavigatePanelTab = vi.fn();
   const browserSelectTab = vi.fn();
   const setBrowserNavigateInPlace = vi.fn();
@@ -54,13 +54,15 @@ describe('useBrowserPanelHandlers.handleLandingOpenUrl', () => {
   });
 
   it('opens a landing shortcut in a new panel tab when navigate-in-place is off', () => {
-    const { result, browserNavigatePanelTab, browserOpenTab } = setup(false);
+    const { result, browserNavigatePanelTab, browserOpenTab, expectedNavigationUrlRef } =
+      setup(false);
     act(() => result.current.handleLandingOpenUrl('https://example.com/path'));
     expect(browserOpenTab).toHaveBeenCalledWith(
       'https://example.com/path',
       'https://example.com/path',
     );
     expect(browserNavigatePanelTab).not.toHaveBeenCalled();
+    expect(expectedNavigationUrlRef.current?.tabId).toBe('tab-new');
   });
 });
 
@@ -95,7 +97,7 @@ describe('useBrowserPanelHandlers.handleOpenTabFromTree (regression)', () => {
     const { result, expectedNavigationUrlRef } = setup(false);
     act(() => result.current.handleOpenTabFromTree('https://x.com'));
     const expected = expectedNavigationUrlRef.current;
-    expect(expected?.tabId).toBe('tab-active');
+    expect(expected?.tabId).toBe('tab-new');
   });
 
   it('does NOT record expected navigation when switching to an existing tab', () => {
@@ -120,7 +122,7 @@ describe('useBrowserPanelHandlers.handleOpenTabFromTree (regression)', () => {
       const browserNavigatePanelTab = vi.fn();
       const { result } = renderHook(() =>
         useBrowserPanelHandlers({
-          browserOpenTab: vi.fn(),
+          browserOpenTab: vi.fn(() => 'tab-new'),
           browserNavigatePanelTab,
           browserSelectTab: vi.fn(),
           browserNavigateInPlace: true,

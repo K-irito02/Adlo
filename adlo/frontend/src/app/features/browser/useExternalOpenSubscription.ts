@@ -4,15 +4,10 @@ import { isTauriShell } from '@shared/env';
 
 export function openIncomingTarget(target: string): void {
   const state = useAppStore.getState();
-  if (state.browserDefaultOpenLocation === 'panel') {
-    state.browserOpenTab(target);
-    state.navigateRightTool('browser');
-    return;
-  }
-  const tabId = state.browserOpenTab(target, undefined, undefined, undefined, 'center');
-  if (tabId) {
-    state.centerShowBrowserTab(tabId);
-  }
+  state.openBrowserUrl({
+    url: target,
+    location: state.browserDefaultOpenLocation === 'panel' ? 'panel' : 'center',
+  });
 }
 
 export function useExternalOpenSubscription(): void {

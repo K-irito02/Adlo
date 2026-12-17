@@ -4,44 +4,47 @@ import { openIncomingTarget } from '../useExternalOpenSubscription';
 
 describe('openIncomingTarget', () => {
   it('opens in the center when the location is center', () => {
-    const browserOpenTab = vi.fn(() => 'tab-center');
-    const centerShowBrowserTab = vi.fn();
-    const navigateRightTool = vi.fn();
+    const openBrowserUrl = vi.fn();
     useAppStore.setState({
       browserDefaultOpenLocation: 'center',
-      browserOpenTab,
-      centerShowBrowserTab,
-      navigateRightTool,
+      openBrowserUrl,
     } as never);
 
     openIncomingTarget('https://example.com/center');
 
-    expect(browserOpenTab).toHaveBeenCalledWith(
-      'https://example.com/center',
-      undefined,
-      undefined,
-      undefined,
-      'center',
-    );
-    expect(centerShowBrowserTab).toHaveBeenCalledWith('tab-center');
-    expect(navigateRightTool).not.toHaveBeenCalled();
+    expect(openBrowserUrl).toHaveBeenCalledWith({
+      url: 'https://example.com/center',
+      location: 'center',
+    });
   });
 
   it('opens in the right browser panel when the location is panel', () => {
-    const browserOpenTab = vi.fn(() => 'tab-panel');
-    const centerShowBrowserTab = vi.fn();
-    const navigateRightTool = vi.fn();
+    const openBrowserUrl = vi.fn();
     useAppStore.setState({
       browserDefaultOpenLocation: 'panel',
-      browserOpenTab,
-      centerShowBrowserTab,
-      navigateRightTool,
+      openBrowserUrl,
     } as never);
 
     openIncomingTarget('file:///C:/tmp/page.html');
 
-    expect(browserOpenTab).toHaveBeenCalledWith('file:///C:/tmp/page.html');
-    expect(navigateRightTool).toHaveBeenCalledWith('browser');
-    expect(centerShowBrowserTab).not.toHaveBeenCalled();
+    expect(openBrowserUrl).toHaveBeenCalledWith({
+      url: 'file:///C:/tmp/page.html',
+      location: 'panel',
+    });
+  });
+
+  it('falls back to center when no default location is configured', () => {
+    const openBrowserUrl = vi.fn();
+    useAppStore.setState({
+      browserDefaultOpenLocation: undefined,
+      openBrowserUrl,
+    } as never);
+
+    openIncomingTarget('https://example.com/default');
+
+    expect(openBrowserUrl).toHaveBeenCalledWith({
+      url: 'https://example.com/default',
+      location: 'center',
+    });
   });
 });

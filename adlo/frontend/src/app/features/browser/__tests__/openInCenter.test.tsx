@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useOpenInCenterAction } from '../useOpenInCenterAction';
 import { useAppStore } from '@stores/slicedStore';
+
+const realOpenBrowserUrl = useAppStore.getState().openBrowserUrl;
 
 describe('openUrlInCenter', () => {
   beforeEach(() =>
@@ -37,5 +39,22 @@ describe('openUrlInCenter', () => {
     const created = s.browserTabsById[centerBrowserTab?.refId ?? ''];
     expect(created?.location).toBe('center');
     expect(created?.url).toBe('https://x.test');
+  });
+
+  it('routes the request through the shared openBrowserUrl helper', () => {
+    const openBrowserUrl = vi.fn(() => 'browser-x');
+    useAppStore.setState({ openBrowserUrl } as never);
+    try {
+      const { result } = renderHook(() => useOpenInCenterAction());
+      act(() => result.current.openUrlInCenter('https://x.test', 'X', 'ws-1'));
+      expect(openBrowserUrl).toHaveBeenCalledWith({
+        url: 'https://x.test',
+        title: 'X',
+        workspaceId: 'ws-1',
+        location: 'center',
+      });
+    } finally {
+      useAppStore.setState({ openBrowserUrl: realOpenBrowserUrl } as never);
+    }
   });
 });

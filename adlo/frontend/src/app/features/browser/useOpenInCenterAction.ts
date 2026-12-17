@@ -15,12 +15,7 @@ export interface OpenInCenterAction {
 
 export function useOpenInCenterAction(): OpenInCenterAction {
   const openUrlInCenter = useCallback((url: string, title?: string, workspaceId?: string) => {
-    const newTabId = useAppStore
-      .getState()
-      .browserOpenTab(url, title, workspaceId, undefined, 'center');
-    if (newTabId) {
-      useAppStore.getState().centerShowBrowserTab(newTabId);
-    }
+    useAppStore.getState().openBrowserUrl({ url, title, workspaceId, location: 'center' });
   }, []);
 
   const moveTabToCenter = useCallback((tabId: string) => {

@@ -1,10 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const browserOpenTab = vi.fn(() => 't1');
-const centerShowBrowserTab = vi.fn();
+const openBrowserUrl = vi.fn(() => 't1');
 const openFile = vi.fn();
 const openFileForWorkspace = vi.fn();
-let config: { linkOpenMethod: string };
+let config: { linkOpenMethod?: string };
 let recentWorkspaces: { id: string; path: string; rootPath: string }[] = [];
 let trees: Record<string, { name: string; path: string; kind: string; children: unknown[] }[]> = {};
 const expandFileTreePathChain = vi.fn();
@@ -27,8 +26,7 @@ vi.mock('@stores/slicedStore', () => ({
       setFileTreeClickedNode,
       requestFileTreeReveal,
       setFileTreePathExpanded,
-      browserOpenTab,
-      centerShowBrowserTab,
+      openBrowserUrl,
       openFile,
       openFileForWorkspace,
       openFileOutsideWorkspaces,
@@ -62,22 +60,28 @@ describe('openUrlByMethod', () => {
   it('opens in center', () => {
     config = { linkOpenMethod: 'middle' };
     openUrlByMethod('https://a.com');
-    expect(browserOpenTab).toHaveBeenCalledWith(
-      'https://a.com',
-      undefined,
-      undefined,
-      undefined,
-      'center',
-    );
-    expect(centerShowBrowserTab).toHaveBeenCalledWith('t1');
+    expect(openBrowserUrl).toHaveBeenCalledWith({
+      url: 'https://a.com',
+      location: 'center',
+    });
     expect(navigateRightTool).not.toHaveBeenCalled();
   });
-  it('opens in the right panel as a new tab and switches to it', () => {
+  it('opens in the right panel as a new tab', () => {
     config = { linkOpenMethod: 'panel' };
     openUrlByMethod('https://a.com');
-    expect(browserOpenTab).toHaveBeenCalledWith('https://a.com');
-    expect(centerShowBrowserTab).not.toHaveBeenCalled();
-    expect(navigateRightTool).toHaveBeenCalledWith('browser');
+    expect(openBrowserUrl).toHaveBeenCalledWith({
+      url: 'https://a.com',
+      location: 'panel',
+    });
+    expect(navigateRightTool).not.toHaveBeenCalled();
+  });
+  it('defaults to center when linkOpenMethod is unset', () => {
+    config = {};
+    openUrlByMethod('https://b.com');
+    expect(openBrowserUrl).toHaveBeenCalledWith({
+      url: 'https://b.com',
+      location: 'center',
+    });
   });
 });
 
