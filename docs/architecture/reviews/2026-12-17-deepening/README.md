@@ -15,7 +15,7 @@
 | --- | --- | --- | --- | --- |
 | 01 | 插件目录 / 列表 / 搜索共用一份分类与状态模型 | Strong | in-process | 已落地（5a6b3de88） |
 | 02 | 插件拖放：把落点判定收进纯 resolver | Strong | local-substitutable | 已落地（6cd12243f） |
-| 03 | 插件沙箱 / 总线：按帧身份稳定监听 + 显式能力表 | Strong | ports & adapters | 未开始 |
+| 03 | 插件沙箱 / 总线：按帧身份稳定监听 + 显式能力表 | Strong | ports & adapters | 已落地（433e84c43） |
 | 04 | 浏览器打开入口：一个 store-owned `openBrowserUrl` | Worth exploring | in-process | 已落地（a4a7c9b78） |
 | 05 | 菜单面行为：钳制 / 关闭 / 滚动宿主收进一个 module | Strong | in-process | 已落地（85a437809） |
 | 06 | 脚本 git-scope：一份环境 / 基线 / changed-set / added-lines | Strong | true external | 已落地（d16da77a6） |
