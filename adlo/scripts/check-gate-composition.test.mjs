@@ -99,14 +99,63 @@ test("pre-push skips code gates for tag-only pushes", () => {
   assert.match(hook, /pnpm run check:repo/);
 });
 
-test("changed gates come from the shared category plan", () => {
+test("changed gates come from the shared category plan", async () => {
+  const { planForChanged } = await import("../frontend/scripts/changed-gate-plan.mjs");
+  const plan = planForChanged({ changed: ["adlo/frontend/src/app/App.tsx"] });
+  assert.deepEqual(
+    Object.keys(plan.gates).sort(),
+    [
+      "cssArchitecture",
+      "cssGlobals",
+      "cssCascade",
+      "cssVars",
+      "deadCode",
+      "testSelectors",
+      "sourceAssertions",
+      "cssGuardTests",
+      "rustPlatformCfg",
+      "unsafeSafety",
+      "uiEvidence",
+      "noCjkSource",
+    ].sort(),
+  );
+  assert.equal(plan.gates.deadCode, true);
+  assert.equal(plan.gates.testSelectors, true);
+  assert.equal(plan.gates.sourceAssertions, true);
+  assert.equal(plan.gates.cssGuardTests, true);
+  assert.equal(plan.gates.noCjkSource, true);
+  assert.equal(plan.gates.cssArchitecture, false);
+  assert.equal(plan.gates.cssGlobals, false);
+  assert.equal(plan.gates.cssCascade, false);
+  assert.equal(plan.gates.cssVars, false);
+  assert.equal(plan.gates.uiEvidence, false);
+  assert.equal(plan.gates.rustPlatformCfg, false);
+  assert.equal(plan.gates.unsafeSafety, false);
+  assert.equal(plan.steps.typecheck, true);
+  assert.deepEqual(plan.testPlan.srcChanges, ["src/app/App.tsx"]);
+
+  const cssPlan = planForChanged({ changed: ["adlo/frontend/src/styles/regions/x.css"] });
+  for (const key of ["cssArchitecture", "cssGlobals", "cssCascade", "cssVars", "uiEvidence"]) {
+    assert.equal(cssPlan.gates[key], true, `CSS change should gate ${key}`);
+  }
+  assert.equal(cssPlan.gates.cssGuardTests, true);
+  assert.equal(cssPlan.gates.deadCode, false);
+
+  const docsPlan = planForChanged({ changed: ["docs/architecture/reviews/x.md"] });
+  assert.equal(docsPlan.docs, true);
+  assert.equal(docsPlan.mjs, false);
+  assert.equal(docsPlan.testPlan.run, false);
+
   const changed = readFileSync(
     new URL("../frontend/scripts/check-changed.mjs", import.meta.url),
     "utf8",
   );
-  assert.match(changed, /import \{ planChangedGates \} from '\.\/changed-gate-plan\.mjs'/);
-  assert.match(changed, /const gates = planChangedGates\(\{ changed, rustChanged \}\)/);
-  for (const guard of [
+  assert.match(changed, /import \{ planForChanged \} from '\.\/changed-gate-plan\.mjs'/);
+  assert.match(
+    changed,
+    /const plan = planForChanged\(\{ changed: repoChanged, options: \{ frontendPrefix: prefix \} \}\)/,
+  );
+  for (const consumption of [
     "if (gates.cssArchitecture)",
     "if (gates.cssGlobals)",
     "if (gates.cssCascade)",
@@ -119,8 +168,74 @@ test("changed gates come from the shared category plan", () => {
     "if (gates.uiEvidence)",
     "if (gates.unsafeSafety)",
     "if (gates.noCjkSource)",
+    "if (plan.steps.i18nScans)",
+    "if (plan.docs)",
+    "for (const file of mjsFiles)",
+    "if (plan.steps.typecheck)",
+    "plan.testPlan.run",
   ]) {
-    assert.ok(changed.includes(guard), `${guard} must gate its category-scoped scan`);
+    assert.ok(changed.includes(consumption), `${consumption} must consume the plan`);
+  }
+  assert.doesNotMatch(changed, /docsChanged = repoChanged\.filter/);
+  assert.doesNotMatch(changed, /changed\.filter\(\(f\) => f\.endsWith\('\.mjs'\)\)/);
+});
+
+function parsePlanEnv(text) {
+  const env = {};
+  const assignment = /([A-Z_]+)='([\s\S]*?)'(?=\n[A-Z_]+='|\n?$)/g;
+  let match;
+  while ((match = assignment.exec(text))) {
+    env[match[1]] = match[2].replaceAll("'\\''", "'");
+  }
+  return env;
+}
+
+test("pre-commit hook delegates staged category flags to the shared plan", async () => {
+  const hook = readFileSync(new URL("../../.husky/pre-commit", import.meta.url), "utf8");
+  assert.match(hook, /pre-commit-plan\.mjs/);
+  assert.match(hook, /eval "\$PLAN_ENV"/);
+  assert.doesNotMatch(hook, /^HAS_(?:TS|CSS|RUST|DOCS)=/m);
+
+  const { planForChanged } = await import("../frontend/scripts/changed-gate-plan.mjs");
+  const helper = fileURLToPath(new URL("../frontend/scripts/pre-commit-plan.mjs", import.meta.url));
+  const samples = [
+    ["docs/architecture/core/x.md"],
+    ["adlo/frontend/src/app/App.tsx"],
+    ["adlo/packages/plugin-sdk/src/manifest.ts", "adlo/scripts/tool.ts"],
+    ["adlo/frontend/src/styles/a.css", "adlo/packages/plugin-sdk/panel/style.css"],
+    ["adlo/crates/adl-env/src/lib.rs"],
+    ["adlo/Cargo.toml", "adlo/Cargo.lock"],
+    ["adlo/frontend/scripts/tool.mjs", "adlo/scripts/other.mjs"],
+  ];
+  for (const changed of samples) {
+    const result = spawnSync(process.execPath, [helper], {
+      input: `${changed.join("\n")}\n`,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const env = parsePlanEnv(result.stdout);
+    const plan = planForChanged({ changed });
+    assert.equal(env.HAS_TS.length > 0, plan.categories.ts, `HAS_TS parity: ${changed.join(", ")}`);
+    assert.equal(
+      env.HAS_CSS.length > 0,
+      plan.categories.css,
+      `HAS_CSS parity: ${changed.join(", ")}`,
+    );
+    assert.equal(
+      env.HAS_RUST.length > 0,
+      plan.categories.rust,
+      `HAS_RUST parity: ${changed.join(", ")}`,
+    );
+    assert.equal(
+      env.HAS_DOCS.length > 0,
+      plan.categories.docs,
+      `HAS_DOCS parity: ${changed.join(", ")}`,
+    );
+    assert.equal(
+      env.MJSFILES.length > 0,
+      plan.categories.mjs,
+      `MJSFILES parity: ${changed.join(", ")}`,
+    );
   }
 });
 

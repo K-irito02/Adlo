@@ -1,26 +1,129 @@
 /**
- * 变更类别 → 受影响门禁的判定表（单一来源）。
+ * 变更类别 → 受影响门禁的步骤判定表（check:changed 与 pre-commit 共用）。
  *
- * `check:changed` 用它决定每个类别作用域脚本是否上场；规则与
- * `.husky/pre-commit` 的 HAS_TS / HAS_CSS / HAS_RUST 谓词同口径。
- * 全仓零基线不变量仍由 `check:repo` 与 pre-commit 覆盖，不在这里判。
+ * `classifyChangedPaths` 按仓库根相对路径判定 ts / css / docs / rust / mjs 类别；
+ * `.husky/pre-commit` 经 `pre-commit-plan.mjs` 调用这里，`check:changed` 消费
+ * `planForChanged` 产出的 gates / docs / mjs / steps / 测试计划，不再各自维护谓词。
+ * `rust` 类别对齐 pre-commit 的 `.rs` 源文件谓词；`rustAffected` 使用
+ * `check-rust-changed.mjs` 的 `isRustPath`（含 Cargo.toml / Cargo.lock 等工作区文件），
+ * 仅决定 Rust 门禁是否上场。全仓零基线不变量仍由 `check:repo` 与 pre-commit 覆盖，
+ * 不在这里判。
  */
-export function planChangedGates({ changed = [], rustChanged = false } = {}) {
-  const hasTs = changed.some((file) => /\.(ts|tsx)$/.test(file));
-  const hasCss = changed.some((file) => /\.css$/.test(file));
-  const hasUiCss = changed.some((file) => /^src\/.*\.css$/.test(file));
+import { isRustPath } from '../../scripts/check-rust-changed.mjs';
+import { GOVERNANCE_DOC_PATTERN } from '../../scripts/root-docs.mjs';
+
+const TS_PATH = /^adlo\/.*\.(?:ts|tsx)$/;
+const CSS_PATH = /^adlo\/.*\.css$/;
+const RUST_SOURCE_PATH = /^adlo\/(?:crates|src-tauri)\/.*\.rs$/;
+const DOCS_PATH = new RegExp(GOVERNANCE_DOC_PATTERN);
+const README_PATH = /^README(?:\.en)?\.md$/;
+const MJS_PATH = /^adlo\/.*\.mjs$/;
+
+export function isTsPath(file) {
+  return TS_PATH.test(file);
+}
+
+export function isCssPath(file) {
+  return CSS_PATH.test(file);
+}
+
+export function isDocsPath(file) {
+  return DOCS_PATH.test(file) || README_PATH.test(file);
+}
+
+export function isRustSourcePath(file) {
+  return RUST_SOURCE_PATH.test(file);
+}
+
+export function isMjsPath(file) {
+  return MJS_PATH.test(file);
+}
+
+/** 仓库根相对路径 → 类别标志；谓词与 `.husky/pre-commit` 共享。 */
+export function classifyChangedPaths(changed = []) {
+  const files = changed.map((file) => String(file).replace(/\\/g, '/'));
   return {
-    cssArchitecture: hasCss,
-    cssGlobals: hasCss,
-    cssCascade: hasCss,
-    cssVars: hasCss,
-    deadCode: hasTs,
-    testSelectors: hasTs,
-    sourceAssertions: hasTs,
-    cssGuardTests: hasTs || hasCss,
-    rustPlatformCfg: rustChanged,
-    unsafeSafety: rustChanged,
-    uiEvidence: hasUiCss,
-    noCjkSource: hasTs,
+    ts: files.some(isTsPath),
+    css: files.some(isCssPath),
+    docs: files.some(isDocsPath),
+    rust: files.some(isRustSourcePath),
+    rustAffected: files.some((file) => isRustPath(file)),
+    mjs: files.some(isMjsPath),
+  };
+}
+
+/**
+ * 完整变更计划：类别标志、12 个类别作用域门禁、docs/mjs 标志与测试计划。
+ *
+ * `changed` 是仓库根相对路径列表；`options.frontendPrefix` 指定前端工作目录相对
+ * 仓库根的前缀（缺省 `adlo/frontend/`），用于产出 CLI 直接消费的前端相对文件表。
+ */
+export function planForChanged({ changed = [], options = {} } = {}) {
+  const files = changed.map((file) => String(file).replace(/\\/g, '/'));
+  const categories = classifyChangedPaths(files);
+  const frontendPrefix = options.frontendPrefix ?? 'adlo/frontend/';
+  const frontendChanged = files
+    .filter((file) => file.startsWith(frontendPrefix))
+    .map((file) => file.slice(frontendPrefix.length));
+
+  const lintable = frontendChanged.filter((file) => /\.(?:ts|tsx|js|jsx)$/.test(file));
+  const prettierable = frontendChanged.filter((file) =>
+    /\.(?:ts|tsx|js|jsx|mjs|css|json|md)$/.test(file),
+  );
+  const srcChanges = frontendChanged.filter(
+    (file) => /^(?:src|dev)\//.test(file) && /\.(?:ts|tsx|js|jsx)$/.test(file),
+  );
+  const cssChanges = frontendChanged.filter((file) => /^src\/.*\.css$/.test(file));
+  const typecheckFiles = frontendChanged.filter((file) => /\.(?:ts|tsx)$/.test(file));
+  const mjsFiles = frontendChanged.filter((file) => file.endsWith('.mjs'));
+
+  const gates = {
+    cssArchitecture: categories.css,
+    cssGlobals: categories.css,
+    cssCascade: categories.css,
+    cssVars: categories.css,
+    deadCode: categories.ts,
+    testSelectors: categories.ts,
+    sourceAssertions: categories.ts,
+    cssGuardTests: categories.ts || categories.css,
+    rustPlatformCfg: categories.rust,
+    unsafeSafety: categories.rust,
+    uiEvidence: cssChanges.length > 0,
+    noCjkSource: categories.ts,
+  };
+
+  const steps = {
+    ...gates,
+    rustAffected: categories.rustAffected,
+    docsChecks: categories.docs,
+    mjsCheck: mjsFiles.length > 0,
+    typecheck: typecheckFiles.length > 0,
+    eslint: lintable.length > 0,
+    prettier: prettierable.length > 0,
+    i18nScans: srcChanges.length > 0,
+    tests: srcChanges.length > 0 || cssChanges.length > 0,
+  };
+
+  return {
+    categories,
+    gates,
+    docs: categories.docs,
+    mjs: categories.mjs,
+    steps,
+    testPlan: {
+      run: steps.tests,
+      srcChanges,
+      cssChanges,
+    },
+    files: {
+      frontend: frontendChanged,
+      docs: files.filter(isDocsPath),
+      mjs: mjsFiles,
+      lintable,
+      prettierable,
+      typecheck: typecheckFiles,
+      srcChanges,
+      cssChanges,
+    },
   };
 }

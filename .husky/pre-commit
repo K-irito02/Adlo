@@ -10,12 +10,10 @@ ROOT="$(git rev-parse --show-toplevel)"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 STAGED="$(git diff --cached --name-only --diff-filter=ACMR)"
 # 按 staged 文件类别裁剪秒级不变量：文档-only 提交不再跑源码扫描 / 测试。
-HAS_TS="$(echo "$STAGED" | grep -E '^adlo/.*\.(ts|tsx)$' || true)"
-HAS_CSS="$(echo "$STAGED" | grep -E '^adlo/.*\.css$' || true)"
-HAS_RUST="$(echo "$STAGED" | grep -E '^adlo/(crates|src-tauri)/.*\.rs$' || true)"
-HAS_DOCS="$(echo "$STAGED" | grep -E '^docs/|^(README|README\.en|CONTRIBUTING|SECURITY|GLOSSARY|RULES|SKILLS|AGENTS|CONTEXT)\.md$|^\.agents/' || true)"
-HAS_SCRIPTS="$(echo "$STAGED" | grep -E '^adlo/scripts/|^\.husky/' || true)"
-HAS_BUILTIN="$(echo "$STAGED" | grep -E '^adlo/packages/builtin-plugins/' || true)"
+# 类别标志由 changed-gate-plan.mjs 求值（pre-commit-plan.mjs 输出 shell 变量），
+# check:changed 共用同一份谓词。
+PLAN_ENV="$(printf '%s\n' "$STAGED" | node "$ROOT/adlo/frontend/scripts/pre-commit-plan.mjs")"
+eval "$PLAN_ENV"
 
 # 失败步骤名：`set -e` 只给退出码，排障时必须能看出停在哪一步。
 STEP="init"
@@ -32,7 +30,6 @@ trap on_exit EXIT
 #    xargs 初始化会断言失败（bc_ctl.arg_max >= LINE_MAX），把正常提交卡死。
 #    hook-portability 测试会拦住任何引入 xargs 的改动。
 STEP="eslint"
-LINTABLE="$(echo "$STAGED" | grep -E '^adlo/frontend/.*\.(ts|tsx|js|jsx|mjs|cjs)$' || true)"
 if [ -n "$LINTABLE" ]; then
   echo "$LINTABLE" | sed 's|^adlo/frontend/||' | (
     cd "$ROOT/adlo/frontend" || exit 1
@@ -56,7 +53,6 @@ fi
 # SQLite 状态库（`unable to open database file`），使任何提交都失败。
 # 暂存文件不在 lint-staged glob 内时整步跳过，避免空跑。
 STEP="lint-staged"
-FORMATTABLE="$(echo "$STAGED" | grep -E '^adlo/frontend/|^adlo/scripts/.*\.mjs$' || true)"
 if [ -n "$FORMATTABLE" ]; then
   ( cd "$ROOT" && node node_modules/lint-staged/bin/lint-staged.js )
 else
@@ -86,7 +82,6 @@ fi
 
 # 3) staged 脚本语法（dev tooling 在 eslint/tsc 范围外，pre-push 只在推送时查）
 STEP="node --check"
-MJSFILES="$(echo "$STAGED" | grep -E '^adlo/.*\.mjs$' || true)"
 if [ -n "$MJSFILES" ]; then
   # 不用 xargs：MSYS 下 sysconf(_SC_ARG_MAX) 偏小时，xargs 初始化会断言失败
   # （bc_ctl.arg_max >= LINE_MAX），钩子在“改了 .mjs”时反而 100% 中断。
@@ -189,7 +184,6 @@ else
   echo "[pre-commit] doc source paths / links: no staged docs, skipped"
 fi
 STEP="check:readme-parity"
-README_STAGED="$(echo "$STAGED" | grep -E '^README(\.en)?\.md$' || true)"
 if [ -n "$README_STAGED" ]; then
   ( cd "$ROOT/adlo" && node scripts/check-readme-parity.mjs )
 else
@@ -198,7 +192,6 @@ fi
 # staged Rust 源码格式：本仓 rustfmt 门禁原本只在 check:review / pre-push，
 # 修复子代理提交后才发现未格式化会产生额外清理提交（2026-11-27 retro）。
 STEP="cargo fmt"
-RUSTFILES="$(echo "$STAGED" | grep -E '^adlo/(crates|src-tauri)/.*\.rs$' || true)"
 if [ -n "$RUSTFILES" ]; then
   ( cd "$ROOT/adlo" && cargo fmt --all -- --check )
 else
@@ -210,7 +203,6 @@ fi
 STEP="check:vendored-pristine"
 ( cd "$ROOT/adlo" && node scripts/check-vendored-pristine.mjs --base "$BASE" )
 STEP="notices:check"
-DEPS="$(echo "$STAGED" | grep -E '^adlo/(Cargo\.lock|Cargo\.toml|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|^adlo/frontend/package\.json$' || true)"
 if [ -n "$DEPS" ]; then
   ( cd "$ROOT/adlo" && node --run notices:check )
 else

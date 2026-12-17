@@ -20,7 +20,6 @@ import { closeSync, openSync, readFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { i18nTestScopes } from './i18n-test-scope.mjs';
-import { isRustPath } from '../../scripts/check-rust-changed.mjs';
 import {
   changedFiles,
   cleanGitEnv,
@@ -28,8 +27,7 @@ import {
   resolveBase,
   resolveRepoRoot,
 } from '../../scripts/lib/git-scope.mjs';
-import { GOVERNANCE_DOC_PATTERN } from '../../scripts/root-docs.mjs';
-import { planChangedGates } from './changed-gate-plan.mjs';
+import { planForChanged } from './changed-gate-plan.mjs';
 
 const options = parseArgs(process.argv.slice(2));
 
@@ -316,11 +314,19 @@ if (fallback === 'HEAD') {
   );
 }
 const { files: repoChanged } = changedFiles(git, base);
-const changed = repoChanged
-  .filter((file) => file.startsWith(prefix))
-  .map((file) => file.slice(prefix.length));
-const rustChanged = repoChanged.some((file) => isRustPath(file));
-const gates = planChangedGates({ changed, rustChanged });
+const plan = planForChanged({ changed: repoChanged, options: { frontendPrefix: prefix } });
+const gates = plan.gates;
+const changed = plan.files.frontend;
+const lintable = plan.files.lintable;
+const prettierable = plan.files.prettierable;
+// 可跑相关测试的变更：`src/**`（应用源码）+ `dev/**`（dev 工具链/预览服务，
+// 也有它自己的测试，如 dev/previewWorkspaceService/*.test.ts——此前只跑 src/，
+// 导致 15 个 dev 测试文件完全在门禁之外，2026-11-12 retro 修正）。
+// i18n 字典收窄仍只认已知字典路径（i18nTestScopes 对未知路径返回 null → 走 related）。
+const srcChanges = plan.files.srcChanges;
+// CSS 文本锁（测试用 `readFileSync` 读样式表）没有 ES import 边，`vitest related` 选不中它们；只改 CSS 时门禁会一个测试都不跑。这里显式补跑样式锁。
+const cssChanges = plan.files.cssChanges;
+const mjsFiles = plan.files.mjs;
 
 // 提交后默认 base 仍是 HEAD：工作区干净时 changed=0，门禁会静默空转（P4 假绿）。
 // 明确失败并给出可执行的修正命令；`--base merge-base` 是提交后审查的推荐入口。
@@ -334,22 +340,6 @@ if (base === 'HEAD' && repoChanged.length === 0) {
   );
   process.exit(1);
 }
-
-const lintable = changed.filter((f) => /\.(ts|tsx|js|jsx)$/.test(f));
-const prettierable = changed.filter((f) => /\.(ts|tsx|js|jsx|mjs|css|json|md)$/.test(f));
-// 可跑相关测试的变更：`src/**`（应用源码）+ `dev/**`（dev 工具链/预览服务，
-// 也有它自己的测试，如 dev/previewWorkspaceService/*.test.ts——此前只跑 src/，
-// 导致 15 个 dev 测试文件完全在门禁之外，2026-11-12 retro 修正）。
-// i18n 字典收窄仍只认已知字典路径（i18nTestScopes 对未知路径返回 null → 走 related）。
-const srcChanges = changed.filter((f) => /^(src|dev)\//.test(f) && /\.(ts|tsx|js|jsx)$/.test(f));
-// CSS 文本锁（测试用 `readFileSync` 读样式表）没有 ES import 边，`vitest related` 永远
-// 选不中它们；只改 CSS 时门禁会一个测试都不跑。这里显式补跑样式锁。
-const cssChanges = changed.filter((f) => /^src\/.*\.css$/.test(f));
-// 文档/治理变更：`check:repo` 里的 docs-links / kb-counts / ui-manual / context-budget
-// 平时只在 pre-push 跑；P5 文档同步常发生在收尾，这里按变更自动带上，避免漂移到推送才暴露。
-// 根文档清单真源见 `adlo/scripts/root-docs.mjs`（增删根文档只改那里）。
-const DOC_PATH_PATTERN = new RegExp(GOVERNANCE_DOC_PATTERN);
-const docsChanged = repoChanged.filter((file) => DOC_PATH_PATTERN.test(file));
 
 console.log(
   `[check:changed] base=${base} changed(frontend)=${changed.length} src=${srcChanges.length}`,
@@ -458,12 +448,12 @@ if (gates.unsafeSafety) {
 } else {
   console.log('[check:changed] unsafe safety skipped (no Rust changes)');
 }
-for (const file of changed.filter((f) => f.endsWith('.mjs'))) {
+for (const file of mjsFiles) {
   run(`node --check ${file}`, `node --check ${quote(file)}`);
 }
 
 // 秒级 i18n / 术语表 / 文档检查在启动后台测试之前跑完，失败立即退出。
-if (srcChanges.length > 0) {
+if (plan.steps.i18nScans) {
   run('i18n coverage', 'npx tsx scripts/check-i18n-coverage.ts');
   run(
     'i18n orphan regressions',
@@ -479,7 +469,7 @@ if (gates.noCjkSource) {
 }
 run('glossary', 'npx tsx scripts/check-glossary.ts');
 
-if (docsChanged.length > 0) {
+if (plan.docs) {
   run('docs links', 'node ../scripts/check-docs-links.mjs');
   run('doc source paths', 'node ../scripts/check-doc-source-paths.mjs');
   run('readme parity', 'node ../scripts/check-readme-parity.mjs');
@@ -498,7 +488,7 @@ run(
 
 if (process.env.ADL_SKIP_RUST === '1') {
   console.log('[check:changed] rust skipped (ADL_SKIP_RUST=1)');
-} else if (rustChanged) {
+} else if (plan.steps.rustAffected) {
   const baseArg = ` --base ${quote(base)}`;
   const skipTestArg = options.skipTests ? ' --skip-test' : '';
   run('rust (affected crates)', `node ../scripts/check-rust-changed.mjs${baseArg}${skipTestArg}`);
@@ -517,8 +507,7 @@ runFileList(
   prettierable,
   'npx prettier --check "src/**/*.{ts,tsx,js,jsx,json,css,md}"',
 );
-const tsChanges = changed.filter((file) => /\.(ts|tsx)$/.test(file));
-if (tsChanges.length > 0) {
+if (plan.steps.typecheck) {
   run('typecheck', 'npx tsc --noEmit');
   run('typecheck (dev tooling)', 'npx tsc --noEmit -p dev/tsconfig.json');
 } else {
@@ -554,6 +543,9 @@ console.log(
  * 常规门禁（后台并行）与 `--tests-only`（同步）共用同一计划，落在同一 `--base` 变更集。
  */
 function resolveAffectedTestPlans() {
+  if (!plan.testPlan.run) {
+    return [];
+  }
   const flakyTests = loadFlakyTests();
   const flakyExcludeArgs = flakyTests.map((test) => ` --exclude ${quote(test)}`).join('');
   if (flakyTests.length > 0) {

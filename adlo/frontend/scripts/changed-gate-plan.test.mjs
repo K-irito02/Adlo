@@ -1,51 +1,163 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { planChangedGates } from './changed-gate-plan.mjs';
+import { classifyChangedPaths, planForChanged } from './changed-gate-plan.mjs';
 
-test('docs-only changes run no category-scoped scans', () => {
-  const plan = planChangedGates({ changed: [], rustChanged: false });
-  for (const [key, value] of Object.entries(plan)) {
-    assert.equal(value, false, `${key} should be skipped for docs-only changes`);
+const GATE_KEYS = [
+  'cssArchitecture',
+  'cssGlobals',
+  'cssCascade',
+  'cssVars',
+  'deadCode',
+  'testSelectors',
+  'sourceAssertions',
+  'cssGuardTests',
+  'rustPlatformCfg',
+  'unsafeSafety',
+  'uiEvidence',
+  'noCjkSource',
+];
+
+test('docs-only changes skip category-scoped scans but request docs checks', () => {
+  const plan = planForChanged({ changed: ['docs/architecture/x.md'] });
+  for (const key of GATE_KEYS) {
+    assert.equal(plan.gates[key], false, `${key} should be skipped for docs-only changes`);
   }
+  assert.equal(plan.categories.docs, true);
+  assert.equal(plan.docs, true);
+  assert.equal(plan.categories.ts, false);
+  assert.equal(plan.mjs, false);
+  assert.equal(plan.testPlan.run, false);
 });
 
 test('TypeScript changes gate TS checks and not CSS or Rust scans', () => {
-  const plan = planChangedGates({ changed: ['src/app/App.tsx'], rustChanged: false });
-  assert.equal(plan.deadCode, true);
-  assert.equal(plan.testSelectors, true);
-  assert.equal(plan.sourceAssertions, true);
-  assert.equal(plan.cssGuardTests, true);
-  assert.equal(plan.noCjkSource, true);
-  assert.equal(plan.cssArchitecture, false);
-  assert.equal(plan.cssGlobals, false);
-  assert.equal(plan.cssCascade, false);
-  assert.equal(plan.cssVars, false);
-  assert.equal(plan.uiEvidence, false);
-  assert.equal(plan.rustPlatformCfg, false);
-  assert.equal(plan.unsafeSafety, false);
+  const plan = planForChanged({ changed: ['adlo/frontend/src/app/App.tsx'] });
+  const g = plan.gates;
+  assert.equal(g.deadCode, true);
+  assert.equal(g.testSelectors, true);
+  assert.equal(g.sourceAssertions, true);
+  assert.equal(g.cssGuardTests, true);
+  assert.equal(g.noCjkSource, true);
+  assert.equal(g.cssArchitecture, false);
+  assert.equal(g.cssGlobals, false);
+  assert.equal(g.cssCascade, false);
+  assert.equal(g.cssVars, false);
+  assert.equal(g.uiEvidence, false);
+  assert.equal(g.rustPlatformCfg, false);
+  assert.equal(g.unsafeSafety, false);
+  assert.equal(plan.categories.ts, true);
+  assert.equal(plan.steps.typecheck, true);
+  assert.deepEqual(plan.testPlan.srcChanges, ['src/app/App.tsx']);
+  assert.equal(plan.testPlan.run, true);
+});
+
+test('non-frontend TypeScript still triggers TS category gates like pre-commit HAS_TS', () => {
+  for (const file of [
+    'adlo/packages/plugin-sdk/src/manifest.ts',
+    'adlo/scripts/example.ts',
+    'adlo/frontend/dev/tooling.ts',
+  ]) {
+    const plan = planForChanged({ changed: [file] });
+    assert.equal(plan.categories.ts, true, file);
+    assert.equal(plan.gates.deadCode, true, file);
+    assert.equal(plan.gates.noCjkSource, true, file);
+    assert.equal(plan.gates.cssArchitecture, false, file);
+  }
+  const packagePlan = planForChanged({ changed: ['adlo/packages/plugin-sdk/src/manifest.ts'] });
+  assert.equal(packagePlan.steps.typecheck, false);
+  assert.deepEqual(packagePlan.files.frontend, []);
+  assert.equal(packagePlan.testPlan.run, false);
 });
 
 test('CSS changes gate CSS scans and CSS guard tests only', () => {
-  const plan = planChangedGates({ changed: ['src/styles/regions/x.css'], rustChanged: false });
-  assert.equal(plan.cssArchitecture, true);
-  assert.equal(plan.cssGlobals, true);
-  assert.equal(plan.cssCascade, true);
-  assert.equal(plan.cssVars, true);
-  assert.equal(plan.uiEvidence, true);
-  assert.equal(plan.cssGuardTests, true);
-  assert.equal(plan.deadCode, false);
-  assert.equal(plan.testSelectors, false);
-  assert.equal(plan.sourceAssertions, false);
-  assert.equal(plan.noCjkSource, false);
-  assert.equal(plan.rustPlatformCfg, false);
+  const plan = planForChanged({ changed: ['adlo/frontend/src/styles/regions/x.css'] });
+  const g = plan.gates;
+  assert.equal(g.cssArchitecture, true);
+  assert.equal(g.cssGlobals, true);
+  assert.equal(g.cssCascade, true);
+  assert.equal(g.cssVars, true);
+  assert.equal(g.uiEvidence, true);
+  assert.equal(g.cssGuardTests, true);
+  assert.equal(g.deadCode, false);
+  assert.equal(g.testSelectors, false);
+  assert.equal(g.sourceAssertions, false);
+  assert.equal(g.noCjkSource, false);
+  assert.equal(g.rustPlatformCfg, false);
+  assert.equal(plan.testPlan.run, true);
+  assert.deepEqual(plan.testPlan.cssChanges, ['src/styles/regions/x.css']);
+});
+
+test('non-frontend CSS triggers CSS category gates without UI evidence', () => {
+  const plan = planForChanged({ changed: ['adlo/packages/plugin-sdk/panel/style.css'] });
+  assert.equal(plan.categories.css, true);
+  assert.equal(plan.gates.cssArchitecture, true);
+  assert.equal(plan.gates.cssVars, true);
+  assert.equal(plan.gates.uiEvidence, false);
+  assert.deepEqual(plan.testPlan.cssChanges, []);
+  assert.equal(plan.testPlan.run, false);
+});
+
+test('Rust source changes gate Rust-only scans', () => {
+  for (const file of ['adlo/crates/adl-env/src/deps.rs', 'adlo/src-tauri/src/main.rs']) {
+    const plan = planForChanged({ changed: [file] });
+    assert.equal(plan.categories.rust, true, file);
+    assert.equal(plan.categories.rustAffected, true, file);
+    assert.equal(plan.gates.rustPlatformCfg, true, file);
+    assert.equal(plan.gates.unsafeSafety, true, file);
+    assert.equal(plan.steps.rustAffected, true, file);
+    assert.equal(plan.gates.cssVars, false, file);
+  }
+});
+
+test('Cargo manifests keep the Rust gate but not pre-commit HAS_RUST category scans', () => {
+  for (const file of [
+    'adlo/Cargo.toml',
+    'adlo/Cargo.lock',
+    'adlo/rustfmt.toml',
+    'adlo/clippy.toml',
+    'adlo/.cargo/config.toml',
+  ]) {
+    const plan = planForChanged({ changed: [file] });
+    assert.equal(plan.categories.rust, false, `${file} should not match HAS_RUST`);
+    assert.equal(plan.categories.rustAffected, true, `${file} should still run check-rust-changed`);
+    assert.equal(plan.gates.rustPlatformCfg, false, file);
+    assert.equal(plan.gates.unsafeSafety, false, file);
+    assert.equal(plan.steps.rustAffected, true, file);
+  }
+});
+
+test('mjs and docs category flags and file lists are derived from the plan', () => {
+  const mjsFrontend = planForChanged({ changed: ['adlo/frontend/scripts/foo.mjs'] });
+  assert.equal(mjsFrontend.categories.mjs, true);
+  assert.equal(mjsFrontend.mjs, true);
+  assert.equal(mjsFrontend.steps.mjsCheck, true);
+  assert.deepEqual(mjsFrontend.files.mjs, ['scripts/foo.mjs']);
+
+  const mjsRepo = planForChanged({ changed: ['adlo/scripts/foo.mjs'] });
+  assert.equal(mjsRepo.categories.mjs, true);
+  assert.equal(mjsRepo.steps.mjsCheck, false);
+  assert.deepEqual(mjsRepo.files.mjs, []);
+
+  for (const file of [
+    '.agents/rules/dev-rules.md',
+    'README.en.md',
+    'RELEASE-CHECKLIST.md',
+    'adlo/AGENTS.md',
+  ]) {
+    assert.equal(planForChanged({ changed: [file] }).docs, true, file);
+  }
+  assert.equal(
+    planForChanged({ changed: ['adlo/frontend/src/AGENTS.md'] }).docs,
+    false,
+    'frontend AGENTS.md is source, not a governance doc',
+  );
 });
 
 test('Rust changes gate Rust-only scans; dev CSS does not trigger UI evidence', () => {
-  const rustPlan = planChangedGates({ changed: [], rustChanged: true });
-  assert.equal(rustPlan.rustPlatformCfg, true);
-  assert.equal(rustPlan.unsafeSafety, true);
-  assert.equal(rustPlan.cssVars, false);
-  const devCss = planChangedGates({ changed: ['dev/preview.css'], rustChanged: false });
-  assert.equal(devCss.cssVars, true);
-  assert.equal(devCss.uiEvidence, false);
+  const rustPlan = planForChanged({ changed: [], options: {} });
+  assert.equal(rustPlan.gates.rustPlatformCfg, false);
+  assert.equal(rustPlan.gates.cssVars, false);
+  const devCss = planForChanged({ changed: ['adlo/frontend/dev/preview.css'] });
+  assert.equal(devCss.gates.cssVars, true);
+  assert.equal(devCss.gates.uiEvidence, false);
+  assert.equal(classifyChangedPaths(['adlo/frontend/src/app/App.tsx']).ts, true);
 });
