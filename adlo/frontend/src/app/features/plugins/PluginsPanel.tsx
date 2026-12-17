@@ -41,7 +41,11 @@ import { PluginList } from './PluginList';
 import { PluginSearchMode } from './PluginSearchMode';
 import { PluginCategoryDialog } from './PluginCategoryDialog';
 import { PluginLogo } from './pluginLogo';
-import { categoryPath } from './pluginCategoryPath';
+import {
+  pluginCategoryPath,
+  pluginStatusPresentation,
+  restorableRemovedBuiltins,
+} from './pluginTreeModel';
 import { NavigatorResizeHandle } from '@components/NavigatorResizeHandle';
 import { useNavigatorResize } from '@hooks/useNavigatorResize';
 import { useResolvedTheme } from '@hooks/useResolvedTheme';
@@ -180,6 +184,29 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   const [moreMenuPos, setMoreMenuPos] = React.useState<{ x: number; y: number } | null>(null);
   const moreButtonRef = React.useRef<HTMLButtonElement | null>(null);
 
+  /** 传给三模式子树的稳定回调：避免面板无关渲染让 `PluginTree` / `PluginList` 的 memo 失效。 */
+  const handleSelectPlugin = React.useCallback((id: string) => {
+    setSelectedId(id);
+  }, []);
+  const handleSelectCategory = React.useCallback(
+    (categoryId: string | null) => {
+      selectPluginCategory(categoryId);
+    },
+    [selectPluginCategory],
+  );
+  const handleOpenPluginMenu = React.useCallback(
+    (pluginId: string, position: { x: number; y: number }) => {
+      setPluginMenu({ id: pluginId, position });
+    },
+    [],
+  );
+  const handleOpenCategoryMenu = React.useCallback(
+    (categoryId: string, position: { x: number; y: number }) => {
+      setCategoryMenu({ id: categoryId, position });
+    },
+    [],
+  );
+
   /** 新建 / 重命名共用一个命名对话框。 */
   const submitCategoryName = React.useCallback(
     (name: string) => {
@@ -216,9 +243,9 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   // 若「内置目录成功、登记表失败」就会出现「登记表仍是卸载前的旧行 + 墓碑已就绪」，
   // 而墓碑与插件行共用 `plugin:<id>` 这个 key —— 左侧会同时渲染同名两行并触发
   // React key 冲突。这里以登记表为准：能查到插件行时不显示墓碑。
-  const restorableBuiltins = pluginBuiltins.filter(
-    (entry) =>
-      entry.dismissed && !entry.installed && !plugins.some((plugin) => plugin.id === entry.id),
+  const restorableBuiltins = React.useMemo(
+    () => restorableRemovedBuiltins(pluginBuiltins, plugins),
+    [pluginBuiltins, plugins],
   );
   const pendingRestoreEntry =
     restorableBuiltins.find((entry) => entry.id === pendingRestore) ?? null;
@@ -239,6 +266,14 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
   }, [pendingRestoreEntry, restorePlugin]);
 
   const selected = plugins.find((plugin) => plugin.id === selectedId) ?? null;
+  const selectedStatus = selected
+    ? pluginStatusPresentation(selected.status, {
+        statusEnabled: t.pluginStatusEnabled,
+        statusStopped: t.pluginStatusStopped,
+        statusDisabled: t.pluginStatusDisabled,
+        statusRemoved: t.pluginBuiltinUninstalled,
+      })
+    : null;
   /** 选中的是被卸载的内置插件（墓碑）：主区只显示「恢复」。 */
   const selectedRemoved = selected
     ? null
@@ -774,8 +809,8 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   query={pluginSearchQuery}
                   onToggleFilter={togglePluginStatusFilter}
                   onQueryChange={setPluginSearchQuery}
-                  onSelectPlugin={(id) => setSelectedId(id)}
-                  onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
+                  onSelectPlugin={handleSelectPlugin}
+                  onOpenPluginMenu={handleOpenPluginMenu}
                   labels={{
                     defaultCategory: t.pluginDefaultCategory,
                     statusEnabled: t.pluginStatusEnabled,
@@ -801,15 +836,11 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                     expanded={pluginCategoryExpanded}
                     selectedPluginId={selectedId}
                     selectedCategoryId={selectedPluginCategoryId}
-                    onSelectPlugin={(id) => {
-                      setSelectedId(id);
-                    }}
-                    onSelectCategory={(categoryId) => selectPluginCategory(categoryId)}
+                    onSelectPlugin={handleSelectPlugin}
+                    onSelectCategory={handleSelectCategory}
                     onToggleCategory={togglePluginCategoryExpanded}
-                    onOpenCategoryMenu={(categoryId, position) =>
-                      setCategoryMenu({ id: categoryId, position })
-                    }
-                    onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
+                    onOpenCategoryMenu={handleOpenCategoryMenu}
+                    onOpenPluginMenu={handleOpenPluginMenu}
                     removedBuiltins={restorableBuiltins}
                     emptyHint={isTauri ? t.pluginEmpty : t.pluginEmptyBrowser}
                     labels={{
@@ -837,8 +868,8 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                     categoryOrder={pluginCategoryOrder}
                     removedBuiltins={restorableBuiltins}
                     selectedPluginId={selectedId}
-                    onSelectPlugin={(id) => setSelectedId(id)}
-                    onOpenPluginMenu={(id, position) => setPluginMenu({ id, position })}
+                    onSelectPlugin={handleSelectPlugin}
+                    onOpenPluginMenu={handleOpenPluginMenu}
                     /* 列表模式把「分组」当分隔行：组序来自分类树、组内行序来自同级序列，
                        与目录模式同源，切换模式时条目不跳位。 */
                     groupByCategory
@@ -888,7 +919,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                 {t.pluginBuiltinRestore}
               </button>
             </div>
-          ) : selected ? (
+          ) : selected && selectedStatus ? (
             <div className="adl-plugin-archive" role="region" aria-label={t.pluginDetailTitle}>
               <header className="adl-plugin-archive__hero">
                 <div className="adl-plugin-archive__identity">
@@ -903,21 +934,9 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                 {/* 状态行：运行状态 + 三态切换。主区内只在状态行表达「运行状态」；
                     导航列的插件行末另有状态点（行内速览，非文字表述）。 */}
                 <div className="adl-plugin-archive__statusline">
-                  <span
-                    className={`adl-plugin-archive__status ${
-                      selected.status === 'enabled'
-                        ? 'is-ok'
-                        : selected.status === 'stopped'
-                          ? 'is-warn'
-                          : 'is-off'
-                    }`}
-                  >
+                  <span className={`adl-plugin-archive__status ${selectedStatus.tone}`}>
                     <span className="adl-plugin-archive__status-dot" aria-hidden="true" />
-                    {selected.status === 'enabled'
-                      ? t.pluginStatusEnabled
-                      : selected.status === 'stopped'
-                        ? t.pluginStatusStopped
-                        : t.pluginStatusDisabled}
+                    {selectedStatus.label}
                   </span>
                   <div
                     className="adl-plugin-archive__segmented"
@@ -992,7 +1011,7 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
                   <span>v{selected.version}</span>
                   <span className="adl-plugin-archive__dot" aria-hidden="true" />
                   <span>
-                    {categoryPath(
+                    {pluginCategoryPath(
                       pluginCategories,
                       pluginCategoryByPlugin,
                       selected.id,
@@ -1215,7 +1234,7 @@ function PluginArchiveSections({
     plugin.capabilities,
     (id) => simulatedWarningReason(id) ?? window.digitalLife.plugin.capabilityUnsupportedReason(id),
   );
-  const path = categoryPath(categories, categoryByPlugin, plugin.id, t.pluginDefaultCategory);
+  const path = pluginCategoryPath(categories, categoryByPlugin, plugin.id, t.pluginDefaultCategory);
   return (
     <>
       {/* 工具栏归属：只决定「显示在哪个宿主的工具栏」，激活仍按标签页在工具栏里切换。

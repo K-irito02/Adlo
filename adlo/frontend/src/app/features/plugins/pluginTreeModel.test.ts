@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { PluginSummary } from '@shared/ipc/plugin';
+import type { BuiltinPluginEntry, PluginSummary } from '@shared/ipc/plugin';
 import { categoryNodeKey, pluginNodeKey } from '@stores/slices/pluginCategoryOrder';
-import { buildPluginTree } from './pluginTreeModel';
+import {
+  buildPluginListGroups,
+  buildPluginSections,
+  buildPluginTree,
+  pluginCategoryPath,
+  pluginStatusPresentation,
+  removedBuiltinDisplay,
+  restorableRemovedBuiltins,
+  type PluginStatusLabels,
+} from './pluginTreeModel';
 
 function plugin(overrides: Partial<PluginSummary> = {}): PluginSummary {
   return {
@@ -172,5 +181,223 @@ describe('buildPluginTree', () => {
     // 其它分类不会重复出现墓碑。
     const tools = tree.find((node) => node.categoryId === 'tools');
     expect(tools?.children.some((node) => node.removed)).toBe(false);
+  });
+});
+
+function navigationInput(overrides: Partial<Parameters<typeof buildPluginTree>[0]> = {}) {
+  return {
+    categories: [],
+    plugins: [],
+    categoryByPlugin: {},
+    categoryOrder: {},
+    defaultCategoryName: '默认分类',
+    ...overrides,
+  };
+}
+
+const statusLabels: PluginStatusLabels = {
+  statusEnabled: '启用',
+  statusStopped: '停止',
+  statusDisabled: '禁用',
+  statusRemoved: '已卸载（内置插件）',
+};
+
+describe('plugin navigation view model', () => {
+  it('builds tree sections and flat list groups from the same DFS category order', () => {
+    const categories = [
+      { id: 'b', name: 'B 分类', parent: null },
+      { id: 'a', name: 'A 分类', parent: null },
+      { id: 'a1', name: 'A 子目录', parent: 'a' },
+    ];
+    const plugins = [
+      plugin({ id: 'pb', name: 'B 插件' }),
+      plugin({ id: 'pa1', name: 'A1 插件' }),
+      plugin({ id: 'pa', name: 'A 插件' }),
+    ];
+    const input = navigationInput({
+      categories,
+      plugins,
+      categoryByPlugin: { pb: 'b', pa1: 'a1', pa: 'a' },
+    });
+
+    // 树保留空的默认分类；列表跳过空组（默认分类没有成员也不是墓碑）。
+    expect(buildPluginSections(input).map((section) => section.name)).toEqual([
+      '默认分类',
+      'B 分类',
+      'A 分类',
+    ]);
+    expect(buildPluginListGroups(input).map((group) => group.path)).toEqual([
+      'B 分类',
+      'A 分类',
+      'A 分类 / A 子目录',
+    ]);
+    expect(
+      buildPluginListGroups(input).map((group) => group.plugins.map((item) => item.id)),
+    ).toEqual([['pb'], ['pa'], ['pa1']]);
+  });
+
+  it('orders mixed sibling categories and plugins from categoryOrder in tree and list', () => {
+    const categories = [
+      { id: 'child', name: '子目录', parent: 'default' },
+      { id: 'tools', name: '工具', parent: null },
+    ];
+    const plugins = [
+      plugin({ id: 'p1', name: '插件一' }),
+      plugin({ id: 'p2', name: '插件二' }),
+      plugin({ id: 'pchild', name: '子插件' }),
+    ];
+    const input = navigationInput({
+      categories,
+      plugins,
+      categoryByPlugin: { pchild: 'child' },
+      categoryOrder: {
+        default: [pluginNodeKey('p2'), categoryNodeKey('child'), pluginNodeKey('p1')],
+      },
+    });
+
+    const defaultSection = buildPluginSections(input).find((section) => section.id === 'default')!;
+    expect(defaultSection.nodes.map((node) => node.path)).toEqual([
+      'plugin:p2',
+      'category:child',
+      'plugin:p1',
+    ]);
+    const groups = buildPluginListGroups(input);
+    expect(groups.map((group) => group.categoryId)).toEqual(['default', 'child']);
+    expect(groups[0].plugins.map((item) => item.id)).toEqual(['p2', 'p1']);
+    expect(groups[1].plugins.map((item) => item.id)).toEqual(['pchild']);
+  });
+
+  it('follows stored sibling category order for DFS groups and nested tree rows', () => {
+    const categories = [
+      { id: 'a', name: 'A', parent: null },
+      { id: 'a1', name: 'A1', parent: 'a' },
+      { id: 'a2', name: 'A2', parent: 'a' },
+    ];
+    const plugins = [plugin({ id: 'p1' }), plugin({ id: 'p2' })];
+    const input = navigationInput({
+      categories,
+      plugins,
+      categoryByPlugin: { p1: 'a1', p2: 'a2' },
+      categoryOrder: { a: [categoryNodeKey('a2'), categoryNodeKey('a1')] },
+    });
+
+    const aSection = buildPluginSections(input).find((section) => section.id === 'a')!;
+    expect(aSection.nodes.map((node) => node.categoryId)).toEqual(['a2', 'a1']);
+    // 列表跳过没有直接插件/墓碑的空分类组（A 只有子分类，因此不单独成组）。
+    expect(buildPluginListGroups(input).map((group) => group.categoryId)).toEqual(['a2', 'a1']);
+    expect(buildPluginListGroups(input).map((group) => group.path)).toEqual(['A / A2', 'A / A1']);
+  });
+
+  it('falls unknown category assignments back to default in tree, groups and paths', () => {
+    const categories = [{ id: 'a', name: 'A', parent: null }];
+    const plugins = [plugin({ id: 'lost' }), plugin({ id: 'known' })];
+    const categoryByPlugin = { lost: 'ghost-missing', known: 'a' };
+    const input = navigationInput({ categories, plugins, categoryByPlugin });
+
+    const tree = buildPluginTree(input);
+    expect(tree[0].categoryId).toBe('default');
+    expect(tree[0].children.map((node) => node.pluginId)).toEqual(['lost']);
+    expect(
+      tree.find((node) => node.categoryId === 'a')?.children.map((node) => node.pluginId),
+    ).toEqual(['known']);
+    const groups = buildPluginListGroups(input);
+    expect(groups.map((group) => group.categoryId)).toEqual(['default', 'a']);
+    expect(groups[0].plugins.map((item) => item.id)).toEqual(['lost']);
+    expect(pluginCategoryPath(categories, categoryByPlugin, 'lost', '默认分类')).toBe('默认分类');
+    expect(pluginCategoryPath(categories, categoryByPlugin, 'known', '默认分类')).toBe('A');
+    expect(pluginCategoryPath(categories, categoryByPlugin, 'unassigned', '默认分类')).toBe(
+      '默认分类',
+    );
+  });
+
+  it('keeps tombstones only in the default category and counts them in tree and list', () => {
+    const removedBuiltins = [{ id: 'adlo.builtin.translate', name: '翻译', version: '0.1.0' }];
+    const input = navigationInput({
+      categories: [{ id: 'tools', name: '工具', parent: null }],
+      plugins: [plugin({ id: 'p1' })],
+      categoryByPlugin: { p1: 'tools' },
+      removedBuiltins,
+    });
+
+    const tree = buildPluginTree(input);
+    expect(tree[0].pluginCount).toBe(1);
+    expect(tree[0].children.find((node) => node.removed)?.pluginId).toBe('adlo.builtin.translate');
+    expect(tree.find((node) => node.categoryId === 'tools')?.pluginCount).toBe(1);
+    expect(
+      tree.find((node) => node.categoryId === 'tools')?.children.some((node) => node.removed),
+    ).toBe(false);
+
+    const groups = buildPluginListGroups(input);
+    expect(groups.map((group) => group.categoryId)).toEqual(['default', 'tools']);
+    // 默认分类没有普通插件；本用例覆盖墓碑让默认分组保留。
+    expect(groups[0].plugins).toEqual([]);
+    expect(groups[0].removedBuiltins).toEqual(removedBuiltins);
+    expect(groups[1].removedBuiltins).toEqual([]);
+  });
+
+  it('derives restorable tombstones from the builtin catalog without stale duplicates', () => {
+    const builtins: BuiltinPluginEntry[] = [
+      { id: 't1', name: '翻译', version: '0.1.0', installed: false, dismissed: true },
+      { id: 'installed', name: '仍安装', version: '0.1.0', installed: true, dismissed: true },
+      { id: 'current', name: '未卸载', version: '0.1.0', installed: false, dismissed: false },
+      { id: 'stale', name: '陈旧墓碑', version: '0.1.0', installed: false, dismissed: true },
+    ];
+
+    expect(
+      restorableRemovedBuiltins(builtins, [plugin({ id: 'installed' }), plugin({ id: 'stale' })]),
+    ).toEqual([{ id: 't1', name: '翻译', version: '0.1.0' }]);
+  });
+
+  it('keeps empty categories in tree sections but skips empty list groups unless requested', () => {
+    const input = navigationInput({
+      categories: [
+        { id: 'empty', name: '空分类', parent: null },
+        { id: 'empty-nested', name: '空子目录', parent: 'empty' },
+      ],
+    });
+
+    const sections = buildPluginSections(input);
+    expect(sections.map((section) => section.name)).toEqual(['默认分类', '空分类']);
+    expect(sections[1].nodes.map((node) => node.categoryId)).toEqual(['empty-nested']);
+    expect(sections.map((section) => section.pluginCount)).toEqual([0, 0]);
+
+    expect(buildPluginListGroups(input)).toEqual([]);
+    const groups = buildPluginListGroups({ ...input, includeEmptyGroups: true });
+    expect(groups.map((group) => group.categoryId)).toEqual(['default', 'empty', 'empty-nested']);
+    expect(groups.map((group) => group.path)).toEqual(['默认分类', '空分类', '空分类 / 空子目录']);
+    expect(groups.every((group) => group.plugins.length === 0)).toBe(true);
+  });
+});
+
+describe('plugin presentation', () => {
+  it('maps statuses to the shared tone classes and labels', () => {
+    expect(pluginStatusPresentation('enabled', statusLabels)).toEqual({
+      tone: 'is-ok',
+      label: '启用',
+    });
+    expect(pluginStatusPresentation('stopped', statusLabels)).toEqual({
+      tone: 'is-warn',
+      label: '停止',
+    });
+    expect(pluginStatusPresentation('disabled', statusLabels)).toEqual({
+      tone: 'is-off',
+      label: '禁用',
+    });
+    expect(pluginStatusPresentation('removed', statusLabels)).toEqual({
+      tone: 'is-removed',
+      label: '已卸载（内置插件）',
+    });
+  });
+
+  it('builds a removed builtin display with a minimal logo source instead of a PluginSummary', () => {
+    expect(
+      removedBuiltinDisplay({ id: 'adlo.builtin.translate', name: '翻译', version: '0.1.0' }),
+    ).toEqual({
+      id: 'adlo.builtin.translate',
+      name: '翻译',
+      version: '0.1.0',
+      removed: true,
+      logo: { id: 'adlo.builtin.translate', icon: null },
+    });
   });
 });

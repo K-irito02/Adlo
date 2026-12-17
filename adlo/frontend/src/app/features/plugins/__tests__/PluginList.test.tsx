@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import type { PluginCategory } from '@stores/slices/pluginCategorySlice';
@@ -6,12 +6,12 @@ import { TCopyProvider } from '@i18n/TCopyContext';
 import { zhCN } from '@i18n/zh-CN';
 import { PluginList } from '../PluginList';
 
-function plugin(id: string, name: string): PluginSummary {
+function plugin(id: string, name: string, status: PluginSummary['status'] = 'disabled') {
   return {
     id,
     name,
     version: '1.0.0',
-    status: 'disabled',
+    status,
     consented: false,
     builtin: false,
     grants: [],
@@ -21,7 +21,7 @@ function plugin(id: string, name: string): PluginSummary {
     icon: null,
     installDir: `/plugins/${id}`,
     installedAt: '2026-12-03T00:00:00Z',
-  };
+  } satisfies PluginSummary;
 }
 
 const labels = {
@@ -41,6 +41,8 @@ function renderList(props: {
   categories?: PluginCategory[];
   categoryByPlugin?: Record<string, string>;
   categoryOrder?: Record<string, string[]>;
+  removedBuiltins?: { id: string; name: string; version: string }[];
+  onOpenPluginMenu?: ReturnType<typeof vi.fn>;
 }) {
   return render(
     <TCopyProvider t={zhCN} locale="zh-CN">
@@ -49,9 +51,10 @@ function renderList(props: {
         categories={props.categories ?? []}
         categoryByPlugin={props.categoryByPlugin ?? {}}
         categoryOrder={props.categoryOrder}
+        removedBuiltins={props.removedBuiltins}
         selectedPluginId={null}
         onSelectPlugin={vi.fn()}
-        onOpenPluginMenu={vi.fn()}
+        onOpenPluginMenu={props.onOpenPluginMenu ?? vi.fn()}
         groupByCategory
         labels={labels}
       />
@@ -66,50 +69,7 @@ function separatorOrder(): string[] {
   );
 }
 
-describe('PluginList grouping', () => {
-  it('orders groups by the category tree, not by the plugin registry order', () => {
-    // 回归：组序此前按「插件登记表首次出现」推导，登记表里 B 的插件排在 A 之前时，
-    // 列表分组变成 [B, A]，与目录模式（默认分类 → A → B）不一致，切模式会跳位。
-    const categories: PluginCategory[] = [
-      { id: 'a', name: 'A 分类', parent: null },
-      { id: 'b', name: 'B 分类', parent: null },
-    ];
-    renderList({
-      // 登记表故意把 B 的插件排在前面。
-      plugins: [plugin('pb', 'B 插件'), plugin('pa', 'A 插件')],
-      categories,
-      categoryByPlugin: { pb: 'b', pa: 'a' },
-    });
-
-    expect(separatorOrder()).toEqual(['A 分类', 'B 分类']);
-  });
-
-  it('puts nested categories after their parent, following the sibling sequence', () => {
-    const categories: PluginCategory[] = [
-      { id: 'a', name: 'A 分类', parent: null },
-      { id: 'a1', name: 'A 子目录', parent: 'a' },
-    ];
-    renderList({
-      plugins: [plugin('pa1', '子插件'), plugin('pa', '父插件')],
-      categories,
-      categoryByPlugin: { pa: 'a', pa1: 'a1' },
-    });
-
-    // 父组先于子组（目录模式的深度优先次序）。
-    expect(separatorOrder()).toEqual(['A 分类', 'A 分类 / A 子目录']);
-  });
-
-  it('falls an unknown category assignment back to the default group', () => {
-    // 与目录模式同源：归属悬空的插件归并进默认分类，而不是渲染成一个不存在的组。
-    renderList({
-      plugins: [plugin('lost', '失联插件')],
-      categories: [{ id: 'a', name: 'A 分类', parent: null }],
-      categoryByPlugin: { lost: 'ghost-missing' },
-    });
-
-    expect(separatorOrder()).toEqual(['默认分类']);
-  });
-
+describe('PluginList', () => {
   it('keeps sibling categories with identical names apart via their ids', () => {
     // 回归：分隔行 key 曾用展示路径，同层两个同名分类会撞 key（React 报
     // "Encountered two children with the same key"，后续增删/换序时 reconcile 错配）。
@@ -138,5 +98,32 @@ describe('PluginList grouping', () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it('renders shared status tones and tombstone rows without a lifecycle menu', () => {
+    const onOpenPluginMenu = vi.fn();
+    renderList({
+      plugins: [
+        plugin('a', '启用插件', 'enabled'),
+        plugin('b', '停止插件', 'stopped'),
+        plugin('c', '禁用插件', 'disabled'),
+      ],
+      removedBuiltins: [{ id: 'adlo.builtin.translate', name: '翻译', version: '0.1.0' }],
+      onOpenPluginMenu,
+    });
+
+    expect(document.querySelector('.adl-plugin-list__status.is-ok')).not.toBeNull();
+    expect(document.querySelector('.adl-plugin-list__status.is-warn')).not.toBeNull();
+    expect(document.querySelector('.adl-plugin-list__status.is-off')).not.toBeNull();
+    const tombstoneRow = screen.getByText('翻译').closest('.adl-plugin-flat__row') as HTMLElement;
+    expect(tombstoneRow.querySelector('.adl-plugin-list__status.is-removed')).not.toBeNull();
+    expect(within(tombstoneRow).queryByRole('button', { name: '更多操作' })).toBeNull();
+
+    fireEvent.contextMenu(tombstoneRow, { clientX: 10, clientY: 20 });
+    expect(onOpenPluginMenu).not.toHaveBeenCalled();
+
+    const pluginRow = screen.getByText('启用插件').closest('.adl-plugin-flat__row') as HTMLElement;
+    fireEvent.contextMenu(pluginRow, { clientX: 10, clientY: 20 });
+    expect(onOpenPluginMenu).toHaveBeenCalledWith('a', { x: 10, y: 20 });
   });
 });

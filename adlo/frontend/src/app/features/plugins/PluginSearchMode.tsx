@@ -2,6 +2,7 @@ import { IconSearch } from '@icons';
 import { useTCopy } from '@i18n/useTCopy';
 import type { PluginSummary } from '@shared/ipc/plugin';
 import type { PluginCategory, PluginStatusFilter } from '@stores/slices/pluginCategorySlice';
+import { pluginStatusPresentation } from './pluginTreeModel';
 import { PluginList } from './PluginList';
 
 const FILTERS: PluginStatusFilter[] = ['enabled', 'stopped', 'disabled'];
@@ -61,10 +62,16 @@ export function PluginSearchMode(props: PluginSearchModeProps) {
     counts[plugin.status] += 1;
   }
 
+  const statusPresentationLabels = {
+    statusEnabled: t.pluginStatusEnabled,
+    statusStopped: t.pluginStatusStopped,
+    statusDisabled: t.pluginStatusDisabled,
+    statusRemoved: t.pluginBuiltinUninstalled,
+  };
   const filterLabels: Record<PluginStatusFilter, string> = {
-    enabled: t.pluginStatusEnabled,
-    stopped: t.pluginStatusStopped,
-    disabled: t.pluginStatusDisabled,
+    enabled: pluginStatusPresentation('enabled', statusPresentationLabels).label,
+    stopped: pluginStatusPresentation('stopped', statusPresentationLabels).label,
+    disabled: pluginStatusPresentation('disabled', statusPresentationLabels).label,
   };
 
   const hasQuery = props.query.trim().length > 0;

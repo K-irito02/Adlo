@@ -4,14 +4,21 @@ import { TooltipSimple } from '@components/Tooltip';
 import { CustomScrollArea } from '@features/file-tree/CustomScrollArea';
 import { FlatEntryList, type FlatEntry } from '@features/tree/FlatEntryList';
 import type { PluginSummary } from '@shared/ipc/plugin';
-import { DEFAULT_PLUGIN_CATEGORY, type PluginCategory } from '@stores/slices/pluginCategorySlice';
-import { siblingKeysFor } from '@stores/slices/pluginCategoryOrder';
-import { categoryPath } from './pluginCategoryPath';
+import type { PluginCategory } from '@stores/slices/pluginCategorySlice';
+import {
+  buildPluginListGroups,
+  pluginCategoryPath,
+  pluginStatusPresentation,
+  removedBuiltinDisplay,
+  type PluginStatusLabels,
+  type RemovedBuiltinEntry,
+} from './pluginTreeModel';
 import { PluginLogo } from './pluginLogo';
 
-/** 列表行只需要 id 做选中 / 菜单定位，墓碑行因此不必伪造整个 `PluginSummary`。 */
+/** 列表行只需要 id 做选中 / 菜单定位，并记录是否为墓碑行（不提供生命周期菜单）。 */
 interface PluginRowSource {
   id: string;
+  removed: boolean;
 }
 
 export interface PluginListProps {
@@ -31,7 +38,7 @@ export interface PluginListProps {
    * 它们不在 `plugins` 里（登记表已删行），所以单独成行；行内不可拖拽、没有
    * 「更多操作」，只作为「回到该插件查看恢复入口」的入口。
    */
-  removedBuiltins?: { id: string; name: string; version: string }[];
+  removedBuiltins?: RemovedBuiltinEntry[];
   selectedPluginId: string | null;
   onSelectPlugin: (id: string) => void;
   /** 行末「更多操作」入口（生命周期菜单，与目录模式同源）。 */
@@ -60,12 +67,6 @@ export interface PluginListProps {
   };
 }
 
-const STATUS_CLASS: Record<PluginSummary['status'], string> = {
-  enabled: 'is-ok',
-  stopped: 'is-warn',
-  disabled: 'is-off',
-};
-
 /**
  * 插件列表模式：与「浏览器面板 → 书签列表」同构。
  *
@@ -88,181 +89,124 @@ export function PluginList({
   emptyHint,
   labels,
 }: PluginListProps) {
-  const statusLabelOf = useCallback(
-    (status: PluginSummary['status']) =>
-      status === 'enabled'
-        ? labels.statusEnabled
-        : status === 'stopped'
-          ? labels.statusStopped
-          : labels.statusDisabled,
-    [labels.statusDisabled, labels.statusEnabled, labels.statusStopped],
+  const statusLabels = useMemo<PluginStatusLabels>(
+    () => ({
+      statusEnabled: labels.statusEnabled,
+      statusStopped: labels.statusStopped,
+      statusDisabled: labels.statusDisabled,
+      statusRemoved: labels.statusRemoved,
+    }),
+    [labels.statusDisabled, labels.statusEnabled, labels.statusRemoved, labels.statusStopped],
   );
 
   const entries = useMemo<FlatEntry<PluginRowSource>[]>(() => {
-    const rowsOf = (list: PluginSummary[]): FlatEntry<PluginRowSource>[] =>
-      list.map((plugin) => {
-        const path = categoryPath(categories, categoryByPlugin, plugin.id, labels.defaultCategory);
-        return {
-          kind: 'row' as const,
-          key: plugin.id,
-          icon: (
-            <span className="adl-plugin-list__logo">
-              <PluginLogo plugin={plugin} />
+    const rowOf = (plugin: PluginSummary): FlatEntry<PluginRowSource> => {
+      const path = pluginCategoryPath(
+        categories,
+        categoryByPlugin,
+        plugin.id,
+        labels.defaultCategory,
+      );
+      const status = pluginStatusPresentation(plugin.status, statusLabels);
+      return {
+        kind: 'row' as const,
+        key: plugin.id,
+        icon: (
+          <span className="adl-plugin-list__logo">
+            <PluginLogo plugin={plugin} />
+          </span>
+        ),
+        label: plugin.name,
+        ariaLabel: `${plugin.name} · ${path} · ${status.label} · ${
+          plugin.consented ? labels.consentGranted : labels.consentPending
+        }`,
+        title: `${plugin.name} · ${path} · ${status.label}`,
+        trailing: (
+          // 状态点与「更多操作」共用同一块 18px 行末槽：静止时点常驻，悬停时点淡出、
+          // 按钮出现；按钮右缘按分类行动作线对齐（比与计数同线的状态点外移
+          // 一个 token 差值），出现时不占额外布局宽度。
+          <span className="adl-plugin-list__slot">
+            <span
+              className={`adl-plugin-list__status ${status.tone}`}
+              role="img"
+              title={status.label}
+              aria-label={status.label}
+            />
+            <span className="adl-plugin-list__hover">
+              <TooltipSimple content={labels.moreActions} placement="top">
+                <button
+                  type="button"
+                  className="adl-icon-btn adl-icon-btn--xs"
+                  aria-label={labels.moreActions}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+                    onOpenPluginMenu(plugin.id, { x: rect.right + 4, y: rect.top });
+                  }}
+                >
+                  <IconMoreVertical size={12} decorative />
+                </button>
+              </TooltipSimple>
             </span>
-          ),
-          label: plugin.name,
-          ariaLabel: `${plugin.name} · ${path} · ${statusLabelOf(plugin.status)} · ${
-            plugin.consented ? labels.consentGranted : labels.consentPending
-          }`,
-          title: `${plugin.name} · ${path} · ${statusLabelOf(plugin.status)}`,
-          trailing: (
-            // 状态点与「更多操作」共用同一块 18px 行末槽：静止时点常驻，悬停时点淡出、
-            // 按钮出现；按钮右缘按分类行动作线对齐（比与计数同线的状态点外移
-            // 一个 token 差值），出现时不占额外布局宽度。
-            <span className="adl-plugin-list__slot">
-              <span
-                className={`adl-plugin-list__status ${STATUS_CLASS[plugin.status]}`}
-                role="img"
-                title={statusLabelOf(plugin.status)}
-                aria-label={statusLabelOf(plugin.status)}
-              />
-              <span className="adl-plugin-list__hover">
-                <TooltipSimple content={labels.moreActions} placement="top">
-                  <button
-                    type="button"
-                    className="adl-icon-btn adl-icon-btn--xs"
-                    aria-label={labels.moreActions}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-                      onOpenPluginMenu(plugin.id, { x: rect.right + 4, y: rect.top });
-                    }}
-                  >
-                    <IconMoreVertical size={12} decorative />
-                  </button>
-                </TooltipSimple>
-              </span>
-            </span>
-          ),
-          source: plugin,
-        };
-      });
+          </span>
+        ),
+        source: { id: plugin.id, removed: false },
+      };
+    };
 
     /** 墓碑行：中性灰点、无「更多操作」（生命周期菜单对已卸载插件没有意义）。 */
-    const removedRowOf = (entry: {
-      id: string;
-      name: string;
-      version: string;
-    }): FlatEntry<PluginRowSource> => ({
-      kind: 'row' as const,
-      key: entry.id,
-      icon: (
-        <span className="adl-plugin-list__logo adl-plugin-list__logo--removed">
-          <PluginLogo
-            plugin={
-              {
-                id: entry.id,
-                name: entry.name,
-                version: entry.version,
-                icon: null,
-              } as PluginSummary
-            }
-          />
-        </span>
-      ),
-      label: entry.name,
-      ariaLabel: `${entry.name} · ${labels.defaultCategory} · ${labels.statusRemoved}`,
-      title: `${entry.name} · ${labels.defaultCategory} · ${labels.statusRemoved}`,
-      trailing: (
-        <span className="adl-plugin-list__slot">
-          <span
-            className="adl-plugin-list__status is-removed"
-            role="img"
-            title={labels.statusRemoved}
-            aria-label={labels.statusRemoved}
-          />
-        </span>
-      ),
-      source: { id: entry.id },
-    });
-
-    const removed = removedBuiltins ?? [];
+    const removedRowOf = (entry: RemovedBuiltinEntry): FlatEntry<PluginRowSource> => {
+      const display = removedBuiltinDisplay(entry);
+      const status = pluginStatusPresentation('removed', statusLabels);
+      return {
+        kind: 'row' as const,
+        key: display.id,
+        icon: (
+          <span className="adl-plugin-list__logo adl-plugin-list__logo--removed">
+            <PluginLogo plugin={display.logo} />
+          </span>
+        ),
+        label: display.name,
+        ariaLabel: `${display.name} · ${labels.defaultCategory} · ${status.label}`,
+        title: `${display.name} · ${labels.defaultCategory} · ${status.label}`,
+        trailing: (
+          <span className="adl-plugin-list__slot">
+            <span
+              className={`adl-plugin-list__status ${status.tone}`}
+              role="img"
+              title={status.label}
+              aria-label={status.label}
+            />
+          </span>
+        ),
+        source: { id: display.id, removed: true },
+      };
+    };
 
     if (!groupByCategory) {
-      return rowsOf(plugins);
+      return plugins.map(rowOf);
     }
 
-    // 分组：按分类分组，组间插分隔行（与书签列表「子目录」分隔同款）。
-    //
-    // 组序与组内行序都从同一份「分类树 + 同级序列」派生（与目录模式同源）：
-    // 只在登记表顺序上分组的话，用户拖过顺序后切模式条目会跳位，嵌套子目录
-    // 的组序也会与目录模式不一致。
-    const moveState = {
-      pluginCategories: categories,
-      pluginCategoryByPlugin: categoryByPlugin,
-      pluginCategoryOrder: categoryOrder ?? {},
-      pluginIds: plugins.map((plugin) => plugin.id),
-    };
-    // 与 `buildPluginTree` 相同：默认分类固定在最前，父级缺失的孤立分类提升为顶层。
-    const allCategoryIds = new Set<string>([
-      DEFAULT_PLUGIN_CATEGORY,
-      ...categories.map((category) => category.id),
-    ]);
-    const resolveCategoryOf = (pluginId: string): string => {
-      const assigned = categoryByPlugin[pluginId] ?? DEFAULT_PLUGIN_CATEGORY;
-      return allCategoryIds.has(assigned) ? assigned : DEFAULT_PLUGIN_CATEGORY;
-    };
-    // 分类的深度优先次序：顶层按分类表顺序，子级按同级序列（子目录在前）。
-    const orderedCategoryIds: string[] = [];
-    const visitedCategory = new Set<string>();
-    const visitCategory = (categoryId: string) => {
-      if (visitedCategory.has(categoryId)) {
-        return;
-      }
-      visitedCategory.add(categoryId);
-      orderedCategoryIds.push(categoryId);
-      for (const key of siblingKeysFor(moveState, categoryId)) {
-        if (key.startsWith('category:')) {
-          visitCategory(key.slice('category:'.length));
-        }
-      }
-    };
-    visitCategory(DEFAULT_PLUGIN_CATEGORY);
-    for (const category of categories) {
-      if (category.parent === null || !allCategoryIds.has(category.parent)) {
-        visitCategory(category.id);
-      }
-    }
-
-    const result: FlatEntry<PluginRowSource>[] = [];
-    for (const categoryId of orderedCategoryIds) {
-      const members = plugins.filter((plugin) => resolveCategoryOf(plugin.id) === categoryId);
-      // 墓碑只挂在默认分类：即便该分类下已无插件，也要为它们保留分组头。
-      const tombstones = categoryId === DEFAULT_PLUGIN_CATEGORY ? removed.map(removedRowOf) : [];
-      if (members.length === 0 && tombstones.length === 0) {
-        continue;
-      }
-      // 组内行序：按该分类的同级序列里插件键的次序；不在序列里的追加在后。
-      const rank = new Map(
-        siblingKeysFor(moveState, categoryId)
-          .filter((key) => key.startsWith('plugin:'))
-          .map((key, index) => [key.slice('plugin:'.length), index] as const),
-      );
-      const ordered = [...members].sort(
-        (left, right) =>
-          (rank.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
-          (rank.get(right.id) ?? Number.MAX_SAFE_INTEGER),
-      );
-      const path =
-        ordered.length > 0
-          ? categoryPath(categories, categoryByPlugin, ordered[0].id, labels.defaultCategory)
-          : labels.defaultCategory;
+    // 分组：组序 / 组内行序 / 墓碑归属都来自共享视图模型（与目录模式同源）。
+    // 列表跳过空组由 includeEmptyGroups: false 显式表达。
+    return buildPluginListGroups({
+      categories,
+      plugins,
+      categoryByPlugin,
+      categoryOrder,
+      removedBuiltins,
+      defaultCategoryName: labels.defaultCategory,
+      includeEmptyGroups: false,
+    }).flatMap((group) => [
       // key 用分类 id 而不是展示路径：同名兄弟分类 / 不同层的同名路径会撞 key。
-      result.push({ kind: 'separator', key: `sep:${categoryId}`, label: path });
-      result.push(...rowsOf(ordered));
-      result.push(...tombstones);
-    }
-    return result;
+      {
+        kind: 'separator' as const,
+        key: `sep:${group.categoryId}`,
+        label: group.path,
+      },
+      ...group.plugins.map(rowOf),
+      ...group.removedBuiltins.map(removedRowOf),
+    ]);
   }, [
     plugins,
     categories,
@@ -274,9 +218,8 @@ export function PluginList({
     labels.moreActions,
     labels.consentGranted,
     labels.consentPending,
-    labels.statusRemoved,
     onOpenPluginMenu,
-    statusLabelOf,
+    statusLabels,
   ]);
 
   const handleActivate = useCallback(
@@ -292,17 +235,13 @@ export function PluginList({
     (entry: FlatEntry<PluginRowSource>, position: { x: number; y: number }) => {
       // `FlatEntryList` 只对数据行绑定 contextmenu，但类型上 `source` 对分隔行是可选的，
       // 这里仍显式收窄（不为运行时分支，只为类型安全）。
-      if (entry.kind !== 'row') {
+      if (entry.kind !== 'row' || entry.source.removed) {
         return;
       }
       // 墓碑行不提供生命周期菜单：恢复入口在插件主区。
-      const removed = (removedBuiltins ?? []).some((item) => item.id === entry.source.id);
-      if (removed) {
-        return;
-      }
       onOpenPluginMenu(entry.source.id, position);
     },
-    [onOpenPluginMenu, removedBuiltins],
+    [onOpenPluginMenu],
   );
 
   return (

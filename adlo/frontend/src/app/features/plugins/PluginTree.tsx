@@ -9,7 +9,10 @@ import { SectionHeader } from '@features/tree/SectionHeader';
 import { PluginLogo } from './pluginLogo';
 import {
   buildPluginSections,
+  pluginStatusPresentation,
+  removedBuiltinDisplay,
   type PluginSection,
+  type PluginStatusLabels,
   type PluginTreeNode,
   PLUGIN_NODE_PREFIX,
   CATEGORY_NODE_PREFIX,
@@ -51,12 +54,6 @@ export interface PluginTreeProps {
   /** 展开后的空分类里显示的一句提示（追加在分类内部，而不是树顶部）。 */
   emptyHint?: string;
 }
-
-const STATUS_CLASS: Record<PluginSummary['status'], string> = {
-  enabled: 'is-ok',
-  stopped: 'is-warn',
-  disabled: 'is-off',
-};
 
 /** 命中这些祖先的任何点击都不算「点空白」：行 / 段头 / 滚动条 / 菜单按钮。 */
 const HIT_SELECTORS =
@@ -106,17 +103,16 @@ export function PluginTree({
     () => new Map(plugins.map((plugin) => [plugin.id, plugin])),
     [plugins],
   );
-  const dnd = usePluginTreeDnd();
-
-  const statusLabelOf = useCallback(
-    (status: PluginSummary['status']) =>
-      status === 'enabled'
-        ? labels.statusEnabled
-        : status === 'stopped'
-          ? labels.statusStopped
-          : labels.statusDisabled,
-    [labels.statusDisabled, labels.statusEnabled, labels.statusStopped],
+  const statusLabels = useMemo<PluginStatusLabels>(
+    () => ({
+      statusEnabled: labels.statusEnabled,
+      statusStopped: labels.statusStopped,
+      statusDisabled: labels.statusDisabled,
+      statusRemoved: labels.statusRemoved,
+    }),
+    [labels.statusDisabled, labels.statusEnabled, labels.statusRemoved, labels.statusStopped],
   );
+  const dnd = usePluginTreeDnd();
 
   const handleOpenFile = useCallback(
     (path: string) => {
@@ -188,13 +184,14 @@ export function PluginTree({
       // 已卸载的内置插件：中性灰点 + 「已卸载」文案，且不提供「更多操作」
       //（生命周期菜单对墓碑没有意义，恢复入口在主内容区）。
       if (node.removed) {
+        const status = pluginStatusPresentation('removed', statusLabels);
         return (
           <span className="adl-plugin-tree__slot">
             <span
-              className="adl-plugin-tree__status is-removed"
+              className={`adl-plugin-tree__status ${status.tone}`}
               role="img"
-              title={labels.statusRemoved}
-              aria-label={labels.statusRemoved}
+              title={status.label}
+              aria-label={status.label}
             />
           </span>
         );
@@ -202,7 +199,7 @@ export function PluginTree({
       if (!node.status) {
         return undefined;
       }
-      const statusLabel = statusLabelOf(node.status);
+      const status = pluginStatusPresentation(node.status, statusLabels);
       const pluginId = node.pluginId;
       const openMenu = (event: React.MouseEvent<HTMLElement>) => {
         event.stopPropagation();
@@ -217,10 +214,10 @@ export function PluginTree({
       return (
         <span className="adl-plugin-tree__slot">
           <span
-            className={`adl-plugin-tree__status ${STATUS_CLASS[node.status]}`}
+            className={`adl-plugin-tree__status ${status.tone}`}
             role="img"
-            title={statusLabel}
-            aria-label={statusLabel}
+            title={status.label}
+            aria-label={status.label}
           />
           <span className="adl-plugin-tree__actions">
             <TooltipSimple content={labels.pluginMenu} placement="top">
@@ -237,14 +234,7 @@ export function PluginTree({
         </span>
       );
     },
-    [
-      labels.categoryMenu,
-      labels.pluginMenu,
-      labels.statusRemoved,
-      onOpenCategoryMenu,
-      onOpenPluginMenu,
-      statusLabelOf,
-    ],
+    [labels.categoryMenu, labels.pluginMenu, onOpenCategoryMenu, onOpenPluginMenu, statusLabels],
   );
 
   const renderIconBefore = useCallback(
@@ -252,7 +242,7 @@ export function PluginTree({
       if (node.nodeType !== 'plugin' || !node.pluginId) {
         return undefined;
       }
-      // 墓碑不在登记表里，用内置目录那一行构造最小插件对象给 Logo 兜底图标用。
+      // 墓碑不在登记表里，用共享摘要构造最小 Logo 来源（id + icon），不伪造完整插件摘要。
       if (node.removed) {
         const entry = removedBuiltins.find((item) => item.id === node.pluginId);
         if (!entry) {
@@ -260,16 +250,7 @@ export function PluginTree({
         }
         return (
           <span className="adl-plugin-tree__logo">
-            <PluginLogo
-              plugin={
-                {
-                  id: entry.id,
-                  name: entry.name,
-                  version: entry.version,
-                  icon: null,
-                } as PluginSummary
-              }
-            />
+            <PluginLogo plugin={removedBuiltinDisplay(entry).logo} />
           </span>
         );
       }
@@ -297,17 +278,21 @@ export function PluginTree({
   const getNodeTitle = useCallback(
     (node: PluginTreeNode) => {
       if (node.removed) {
-        return `${node.name} v${node.version ?? ''} · ${labels.statusRemoved}`;
+        return `${node.name} v${node.version ?? ''} · ${
+          pluginStatusPresentation('removed', statusLabels).label
+        }`;
       }
       if (node.nodeType === 'plugin' && node.pluginId) {
         const plugin = pluginById.get(node.pluginId);
         if (plugin) {
-          return `${plugin.name} v${plugin.version} · ${statusLabelOf(plugin.status)}`;
+          return `${plugin.name} v${plugin.version} · ${
+            pluginStatusPresentation(plugin.status, statusLabels).label
+          }`;
         }
       }
       return node.name;
     },
-    [labels.statusRemoved, pluginById, statusLabelOf],
+    [pluginById, statusLabels],
   );
 
   const handleNodeContextMenu = useCallback(

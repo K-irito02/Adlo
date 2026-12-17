@@ -96,7 +96,8 @@ export function PluginLogo({
   pluginUrl,
   className,
 }: {
-  plugin: PluginSummary;
+  /** 只需要 id 与图标字段：墓碑也复用同一组件，不必伪造完整 `PluginSummary`。 */
+  plugin: Pick<PluginSummary, 'id' | 'icon'>;
   /** 把副本内相对路径解析成可加载 URL；缺省用宿主桥接的 `panelUrl`。 */
   pluginUrl?: ((entry: string) => string) | null;
   className?: string;
