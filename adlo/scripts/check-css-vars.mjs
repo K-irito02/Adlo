@@ -16,27 +16,16 @@
  * 动态变量（`setProperty('--x')`、`style={{ '--x': ... }}`）。带 fallback 的
  * `var(--x, ...)` 不报未定义，但会计入「被消费」。
  */
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { changedFiles, createGit, resolveBase, resolveRepoRoot } from "./lib/git-scope.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SRC_DIR = path.join(ROOT, "frontend/src");
 const SCAN_EXTENSIONS = new Set([".css", ".ts", ".tsx", ".js", ".jsx", ".mjs"]);
 const EXCLUDED_DIRS = new Set([".git", "node_modules", "dist", "coverage", "vendor"]);
-
-/** git hook 注入的 GIT_* 会改变 cwd/index 语义；统一剥离后由脚本自己指定 cwd。 */
-const gitEnv = { ...process.env };
-for (const key of Object.keys(gitEnv)) {
-  if (key.startsWith("GIT_")) delete gitEnv[key];
-}
-
-function git(args) {
-  const result = spawnSync("git", args, { cwd: ROOT, encoding: "utf8", env: gitEnv });
-  return result.status === 0 ? (result.stdout ?? "").trim() : "";
-}
 
 /** 去掉 CSS 注释，避免把注释里的示例当成定义/使用。 */
 export function stripCssComments(text) {
@@ -154,34 +143,37 @@ function collectSourceFiles() {
   return files.sort();
 }
 
-/** 变更基线：优先 origin/main 的 merge-base，避免把已合入 main 的改动算成本次新增。 */
-function resolveBase() {
-  for (const ref of ["origin/main", "origin/HEAD"]) {
-    if (!git(["rev-parse", "--verify", ref])) continue;
-    const mergeBase = git(["merge-base", ref, "HEAD"]);
-    if (mergeBase) return mergeBase;
-  }
-  return "HEAD";
+/** 本次变更的 CSS 绝对路径（含未跟踪文件）。 */
+function changedCssFiles(git, repoRoot, base) {
+  const { files } = changedFiles(git, base);
+  return files
+    .filter((file) => file.startsWith("adlo/frontend/src/") && file.endsWith(".css"))
+    .map((file) => path.join(repoRoot, file))
+    .filter((file) => fs.existsSync(file));
 }
 
-/** 本次变更的 CSS 绝对路径（含未跟踪文件）。 */
-function changedCssFiles(base) {
-  const names = new Set();
-  const diff = git(["diff", "--name-status", "-M", base]);
-  for (const line of diff.split(/\r?\n/)) {
-    const parts = line.split("\t");
-    const file = parts.at(-1)?.trim();
-    if (file) names.add(file);
+function parseBaseArg(argv) {
+  let base = null;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--base") {
+      const value = argv[index + 1];
+      if (!value || value.startsWith("--")) {
+        throw new Error("--base needs a ref (e.g. --base HEAD)");
+      }
+      base = value;
+      index += 1;
+    } else if (arg.startsWith("--base=")) {
+      base = arg.slice("--base=".length);
+    } else {
+      throw new Error(`unknown argument: ${arg}`);
+    }
   }
-  for (const file of git(["ls-files", "--others", "--exclude-standard"]).split(/\r?\n/)) {
-    if (file.trim()) names.add(file.trim());
-  }
-  return [...names]
-    .map((file) => path.resolve(ROOT, file))
-    .filter((file) => file.startsWith(SRC_DIR) && file.endsWith(".css") && fs.existsSync(file));
+  return base;
 }
 
 function main() {
+  const explicitBase = parseBaseArg(process.argv.slice(2));
   const files = collectSourceFiles();
   const defined = new Set();
   const used = new Set();
@@ -215,11 +207,13 @@ function main() {
     }
   }
 
-  if (git(["rev-parse", "--show-toplevel"])) {
-    const base = resolveBase();
-    for (const file of changedCssFiles(base)) {
-      const relative = path.relative(ROOT, file).split(path.sep).join("/");
-      const baseText = git(["show", `${base}:${relative}`]);
+  const repoRoot = resolveRepoRoot(ROOT);
+  if (repoRoot) {
+    const git = createGit(repoRoot);
+    const { base } = resolveBase(git, explicitBase);
+    for (const file of changedCssFiles(git, repoRoot, base)) {
+      const relative = path.relative(repoRoot, file).split(path.sep).join("/");
+      const baseText = git(["show", `${base}:${relative}`], { optional: true }) ?? "";
       const currentText = fs.readFileSync(file, "utf8");
       const allowed = collectAllowedDefinitions(currentText);
       for (const name of findUnusedDefinitions(currentText, baseText, used, allowed)) {

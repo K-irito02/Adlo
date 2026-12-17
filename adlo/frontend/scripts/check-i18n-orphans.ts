@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, basename } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { createGit, resolveBase, resolveRepoRoot } from '../../scripts/lib/git-scope.mjs';
 import { zhCN } from '../src/app/i18n/zh-CN/index';
 import { enUS } from '../src/app/i18n/en-US/index';
 
@@ -114,36 +114,33 @@ for (const key of [...allKeys].sort()) {
 
 const changedOnly = process.argv.includes('--changed');
 const strict = process.argv.includes('--strict');
-const repoRoot = (() => {
-  const result = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
-  return result.status === 0 ? (result.stdout ?? '').trim() : '';
-})();
 
-function git(args: string[]): string {
-  const env = { ...process.env };
-  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX']) {
-    delete env[key];
-  }
-  const result = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8', env });
-  return result.status === 0 ? (result.stdout ?? '').trim() : '';
-}
-
-function resolveBase(): string {
-  for (const ref of ['origin/main', 'origin/HEAD']) {
-    if (!git(['rev-parse', '--verify', ref])) {
-      continue;
+function explicitBaseArg(argv: string[]): string | null {
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === '--base') {
+      const value = argv[index + 1];
+      if (!value || value.startsWith('--')) {
+        throw new Error('--base needs a ref (e.g. --base HEAD)');
+      }
+      return value;
     }
-    const mergeBase = git(['merge-base', ref, 'HEAD']);
-    if (mergeBase) {
-      return mergeBase;
+    if (arg.startsWith('--base=')) {
+      return arg.slice('--base='.length);
     }
   }
-  return git(['rev-parse', 'HEAD']) || 'HEAD';
+  return null;
 }
 
 if (changedOnly) {
   // 只找「本次 diff 删掉生产引用、当前却没有任何非测试消费方」的键，避免全量历史债。
-  const base = resolveBase();
+  const repoRoot = resolveRepoRoot(process.cwd());
+  if (!repoRoot) {
+    console.error('[i18n:orphans] not inside a git repo');
+    process.exit(1);
+  }
+  const git = createGit(repoRoot);
+  const { base } = resolveBase(git, explicitBaseArg(process.argv.slice(2)));
   const diff = git(['diff', '-U0', base, '--', 'adlo/frontend/src']);
   const removedRefs = new Set<string>();
   let currentFile = '';

@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
@@ -174,6 +177,110 @@ test("bridge parity ratchet is wired into repo, changed and pre-commit gates", (
   assert.match(changedGate, /check-bridge-parity\.mjs/);
   const hook = readFileSync(new URL("../../.husky/pre-commit", import.meta.url), "utf8");
   assert.match(hook, /check-bridge-parity/);
+});
+
+test("diff gates use the shared git scope and check:changed passes its base to all of them", () => {
+  const changed = readFileSync(
+    new URL("../frontend/scripts/check-changed.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(changed, /from '\.\.\/\.\.\/scripts\/lib\/git-scope\.mjs'/);
+  assert.match(changed, /resolveBase\(git, options\.base\)/);
+  assert.match(changed, /changedFiles\(git, base\)/);
+  assert.doesNotMatch(changed, /function resolveBase\(/);
+
+  const lines = changed.split(/\r?\n/);
+  for (const script of [
+    "check-comment-claims.mjs",
+    "check-source-hygiene.mjs",
+    "check-no-new-any.mjs",
+    "check-bridge-parity.mjs",
+    "check-css-architecture.mjs",
+    "check-css-vars.mjs",
+    "check-dead-code.mjs",
+    "check-ui-evidence.mjs",
+    "check-unsafe-safety.mjs",
+    "check-no-cjk-source.mjs",
+    "check-i18n-orphans.ts",
+  ]) {
+    const invocation = lines.find((line) => /(?:node|tsx)\b/.test(line) && line.includes(script));
+    assert.ok(invocation, `${script} must be invoked by check:changed`);
+    assert.ok(
+      invocation.includes("--base ${quote(base)}"),
+      `${script} invocation must receive --base`,
+    );
+  }
+  assert.match(changed, /const baseArg = ` --base \$\{quote\(base\)\}`/);
+
+  const modules = [
+    "../scripts/check-comment-claims.mjs",
+    "../scripts/check-source-hygiene.mjs",
+    "../scripts/check-no-new-any.mjs",
+    "../scripts/check-bridge-parity.mjs",
+    "../scripts/check-css-vars.mjs",
+    "../scripts/check-ui-evidence.mjs",
+    "../scripts/check-unsafe-safety.mjs",
+    "../scripts/check-rust-changed.mjs",
+    "../scripts/check-vendored-pristine.mjs",
+    "../frontend/scripts/check-css-architecture.mjs",
+    "../frontend/scripts/check-dead-code.mjs",
+    "../frontend/scripts/check-no-cjk-source.mjs",
+    "../frontend/scripts/check-i18n-orphans.ts",
+  ];
+  for (const moduleUrl of modules) {
+    const source = readFileSync(new URL(moduleUrl, import.meta.url), "utf8");
+    assert.match(source, /git-scope\.mjs/, `${moduleUrl} must import the shared git scope`);
+    assert.match(source, /--base/, `${moduleUrl} must accept --base`);
+    assert.doesNotMatch(
+      source,
+      /function resolveBase\b/,
+      `${moduleUrl} must not duplicate resolveBase`,
+    );
+  }
+  for (const [url, expected] of [
+    ["./check-source-hygiene.mjs", /function parseAddedLines\b/],
+    ["./check-unsafe-safety.mjs", /function addedLineNumbers\b/],
+    ["../frontend/scripts/check-no-cjk-source.mjs", /function parseAddedLines\b/],
+    ["../frontend/scripts/check-css-architecture.mjs", /function parseAddedLines\b/],
+  ]) {
+    const source = readFileSync(new URL(url, import.meta.url), "utf8");
+    assert.doesNotMatch(source, expected, `${url} must use parseAddedLines from git-scope`);
+  }
+});
+
+test("diff gates reject an unknown --base ref instead of ignoring it", () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const scripts = [
+    "adlo/scripts/check-comment-claims.mjs",
+    "adlo/scripts/check-source-hygiene.mjs",
+    "adlo/scripts/check-no-new-any.mjs",
+    "adlo/scripts/check-bridge-parity.mjs",
+    "adlo/scripts/check-css-vars.mjs",
+    "adlo/scripts/check-ui-evidence.mjs",
+    "adlo/scripts/check-unsafe-safety.mjs",
+    "adlo/scripts/check-rust-changed.mjs",
+    "adlo/scripts/check-vendored-pristine.mjs",
+    "adlo/frontend/scripts/check-css-architecture.mjs",
+    "adlo/frontend/scripts/check-dead-code.mjs",
+    "adlo/frontend/scripts/check-no-cjk-source.mjs",
+  ];
+  for (const script of scripts) {
+    const result = spawnSync(process.execPath, [script, "--base", "__missing_ref__"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    assert.notEqual(result.status, 0, `${script} must fail on an unknown --base ref`);
+  }
+});
+
+test("documented git scope default base policy is merge-base origin/HEAD then origin/main", () => {
+  const source = readFileSync(new URL("./lib/git-scope.mjs", import.meta.url), "utf8");
+  assert.match(source, /origin\/HEAD/);
+  assert.match(source, /origin\/main/);
+  assert.match(source, /merge-base/);
+  assert.match(source, /core\.quotepath=false/);
+  assert.match(source, /GIT_/);
+  assert.match(source, /maxBuffer/);
 });
 
 test("check:all and pre-push share the repo-level gate (check:repo)", async () => {

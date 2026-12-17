@@ -12,11 +12,16 @@
  *
  * 注释会先被抹成等长空格再判断，避免说明文字里的 `!important` / `*` 误报。
  */
-import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseAddedLines } from './check-no-cjk-source.mjs';
+import {
+  changedFiles,
+  createGit,
+  parseAddedLines,
+  resolveBase,
+  resolveRepoRoot,
+} from '../../scripts/lib/git-scope.mjs';
 
 const SCOPE_PREFIX = 'adlo/frontend/src';
 const ANIMATION_PROPS = new Set(['transform', 'opacity']);
@@ -137,59 +142,39 @@ export function findViolations(blanked, added) {
   return problems;
 }
 
-function readStdout(cmd, args, cwd) {
-  const result = spawnSync(cmd, args, { cwd, encoding: 'utf8' });
-  if (result.status !== 0) {
-    throw new Error(`${cmd} ${args.join(' ')} failed: ${result.stderr ?? ''}`);
-  }
-  return (result.stdout ?? '').toString();
-}
-
-function createGit(repoRoot) {
-  return (args) => readStdout('git', ['-C', repoRoot, ...args], repoRoot);
-}
-
-function findRepoRoot(start) {
-  let dir = path.resolve(start);
-  for (;;) {
-    if (existsSync(path.join(dir, '.git'))) {
-      return dir;
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) {
-      return null;
-    }
-    dir = parent;
-  }
-}
-
-function resolveBase(git) {
-  try {
-    return git(['rev-parse', '--abbrev-ref', '@{u}']).trim();
-  } catch {
-    try {
-      git(['rev-parse', '--verify', 'origin/main']);
-      return 'origin/main';
-    } catch {
-      return 'HEAD';
+function parseBaseArg(argv) {
+  let base = null;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === '--base') {
+      const value = argv[index + 1];
+      if (!value || value.startsWith('--')) {
+        throw new Error('--base needs a ref (e.g. --base HEAD)');
+      }
+      base = value;
+      index += 1;
+    } else if (arg.startsWith('--base=')) {
+      base = arg.slice('--base='.length);
+    } else {
+      throw new Error(`unknown argument: ${arg}`);
     }
   }
+  return base;
 }
 
 function main() {
-  const repoRoot = findRepoRoot(process.cwd());
+  const repoRoot = resolveRepoRoot(process.cwd());
   if (!repoRoot) {
     console.error('[css-architecture] not inside a git repo');
     process.exit(1);
   }
   const git = createGit(repoRoot);
-  const base = resolveBase(git);
-  const tracked = git(['diff', '--name-only', '--diff-filter=ACMR', base]);
-  const untracked = git(['ls-files', '--others', '--exclude-standard', '--full-name']);
-  const changed = [...new Set([...tracked.split(/\r?\n/), ...untracked.split(/\r?\n/)])]
-    .map((file) => file.trim())
-    .filter(Boolean)
-    .filter((file) => file.startsWith(`${SCOPE_PREFIX}/`) && file.endsWith('.css'));
+  const { base } = resolveBase(git, parseBaseArg(process.argv.slice(2)));
+  const { files: allFiles, untracked: untrackedList } = changedFiles(git, base);
+  const untracked = new Set(untrackedList);
+  const changed = allFiles.filter(
+    (file) => file.startsWith(`${SCOPE_PREFIX}/`) && file.endsWith('.css'),
+  );
 
   const offenders = [];
   for (const relative of changed) {
@@ -203,10 +188,12 @@ function main() {
     const blanked = blankComments(text);
     const blankLines = blanked.split(/\r?\n/);
     const rawLines = text.split(/\r?\n/);
-    const untrackedFile = untracked.split(/\r?\n/).includes(relative);
+    const untrackedFile = untracked.has(relative);
     const addedLines = untrackedFile
       ? blankLines.map((_text, index) => ({ line: index + 1 }))
-      : parseAddedLines(git(['diff', '-U0', '--no-color', base, '--', relative]));
+      : parseAddedLines(
+          git(['diff', '-U0', '--no-color', base, '--', relative], { optional: true }) ?? '',
+        );
     // 语法判断用「抹掉注释后的行」；豁免标记必须看原始行（标记写在注释里）。
     const added = addedLines.map(({ line }) => ({
       line,

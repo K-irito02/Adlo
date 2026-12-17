@@ -12,8 +12,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { changedFiles, createGit, resolveBase, resolveRepoRoot } from "./lib/git-scope.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(scriptDir, "../..");
@@ -62,41 +62,6 @@ export function evaluateUiEvidence({ cssFiles, progressFiles }) {
   };
 }
 
-function cleanGitEnv() {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) {
-    if (key.startsWith("GIT_")) delete env[key];
-  }
-  return env;
-}
-
-function git(args) {
-  return execFileSync("git", ["-C", ROOT, ...args], {
-    encoding: "utf8",
-    env: cleanGitEnv(),
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-}
-
-function resolveBase(explicit) {
-  if (explicit === "merge-base" || explicit === "auto") {
-    try {
-      return git(["merge-base", "origin/HEAD", "HEAD"]).trim();
-    } catch {
-      try {
-        return git(["merge-base", "origin/main", "HEAD"]).trim();
-      } catch {
-        return "HEAD";
-      }
-    }
-  }
-  if (explicit) {
-    git(["rev-parse", "--verify", explicit]);
-    return explicit;
-  }
-  return "HEAD";
-}
-
 function parseArgs(argv) {
   const options = { base: "merge-base" };
   for (let index = 0; index < argv.length; index += 1) {
@@ -115,21 +80,19 @@ function parseArgs(argv) {
 
 function main() {
   const options = parseArgs(process.argv.slice(2));
-  const base = resolveBase(options.base);
-  const changed = git(["diff", "--name-only", "--diff-filter=ACMR", base])
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const untracked = git(["ls-files", "--others", "--exclude-standard", "--full-name"])
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const repoChanged = [...new Set([...changed, ...untracked])];
+  const repoRoot = resolveRepoRoot(ROOT);
+  if (!repoRoot) {
+    console.error("[ui-evidence] not inside a git repo");
+    process.exit(1);
+  }
+  const git = createGit(repoRoot);
+  const { base } = resolveBase(git, options.base);
+  const { files: repoChanged } = changedFiles(git, base);
   const cssFiles = repoChanged.filter(isUiCssFile);
   const progressFiles = repoChanged
     .filter(isProgressFile)
     .map((file) => {
-      const absolute = path.join(ROOT, file);
+      const absolute = path.join(repoRoot, file);
       return fs.existsSync(absolute) ? { file, text: fs.readFileSync(absolute, "utf8") } : null;
     })
     .filter(Boolean);

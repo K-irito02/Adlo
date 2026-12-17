@@ -7,10 +7,16 @@
  * 2026-11-01 扩展：批量编辑还会留下 U+FFFD / BOM / 常见 mojibake；未发布阶段也可能
  * 误加「兼容历史」代码。三类都走同一套「只查变更文件」的 tripwire。 // compat-allow: doc
  */
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+  changedFiles,
+  createGit,
+  parseAddedLines,
+  resolveBase,
+  resolveRepoRoot,
+} from "./lib/git-scope.mjs";
 import { isThirdPartySkillPath } from "./third-party-skills.mjs";
 import { isVendoredCratePath } from "./vendored-crates.mjs";
 
@@ -32,29 +38,6 @@ const DEBUG_TAG_PATTERN = /\[(?:DBG-|ADL-DEBUG\])/;
  * 仅对新增行做 warning，不阻断（存量用例逐步清理）。
  */
 const FIXED_TEMP_DIR_PATTERN = /temp_dir\(\)\s*\.join\(\s*"/;
-
-/** 从 `git diff -U0` 输出解析「新增行」及其在**新文件**里的行号。纯函数，供单测。 */
-export function parseAddedLines(diffText) {
-  const lines = [];
-  let newLine = 0;
-  for (const raw of diffText.split(/\r?\n/)) {
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      newLine = Number(hunk[1]);
-      continue;
-    }
-    if (raw.startsWith("+++") || raw.startsWith("---") || raw.startsWith("\\")) {
-      continue;
-    }
-    if (raw.startsWith("+")) {
-      lines.push({ line: newLine, text: raw.slice(1) });
-      newLine += 1;
-    } else if (raw.startsWith(" ")) {
-      newLine += 1;
-    }
-  }
-  return lines;
-}
 
 /** 固定名临时目录（新增行）。纯函数，供单测。 */
 export function findFixedTempDirLines(lines) {
@@ -223,35 +206,18 @@ export function isCompatibilityScope(relative) {
 }
 
 /**
- * 干净的 git 调用：显式 `-C repoRoot`，并剔除 hook 注入的 GIT_* 覆盖。
- * pre-push 钩子会把 `GIT_DIR` 设为相对路径；子目录（frontend）调用 git 时它解析失败，
- * 导致 base 退化成 HEAD、diff 为空（曾有审查因此漏扫）。
- */
-function createGit(repoRoot) {
-  const env = { ...process.env };
-  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"]) {
-    delete env[key];
-  }
-  return (args) => spawnSync("git", ["-C", repoRoot, ...args], { encoding: "utf8", env });
-}
-
-function readStdout(result) {
-  return result.status === 0 ? (result.stdout ?? "") : "";
-}
-
-/**
  * 符号是否仍在**代码**里使用（含未跟踪文件）。
  *
  * 不能只看 `git grep` 是否命中：被删符号常被我们刚写的注释提到，命中会让检查自证
- * 通过。这里逐个匹配行过滤掉注释与文档，只有源码行算「仍存在」。git 出错时按
- * 「仍存在」处理，避免误报阻断提交。
+ * 通过。这里逐个匹配行过滤掉注释与文档，只有源码行算「仍存在」。
  */
 function symbolStillExists(git, name, cache) {
   if (cache.has(name)) {
     return cache.get(name);
   }
-  const result = git(["grep", "-n", "-F", "-w", "--untracked", "--", name]);
-  const exists = (result.stdout ?? "").split(/\r?\n/).some((entry) => {
+  const stdout =
+    git(["grep", "-n", "-F", "-w", "--untracked", "--", name], { optional: true }) ?? "";
+  const exists = stdout.split(/\r?\n/).some((entry) => {
     const matched = /^([^:]+):\d+:(.*)$/.exec(entry);
     if (!matched) {
       return false;
@@ -266,61 +232,36 @@ function symbolStillExists(git, name, cache) {
   return exists;
 }
 
-function changedFiles(git, overrideBase) {
-  let base = overrideBase;
-  if (!base) {
-    const upstream = readStdout(git(["rev-parse", "--abbrev-ref", "@{u}"])).trim();
-    if (upstream) {
-      base = upstream;
-    } else {
-      const originMain = readStdout(
-        git(["rev-parse", "--verify", "--quiet", "origin/main"]),
-      ).trim();
-      base = originMain ? "origin/main" : "HEAD";
-    }
-  }
-  const tracked = readStdout(git(["diff", "--name-only", "--diff-filter=ACMR", base]));
-  const untracked = readStdout(git(["ls-files", "--others", "--exclude-standard", "--full-name"]));
-  const untrackedFiles = untracked
-    .split(/\r?\n/)
-    .map((file) => file.trim())
-    .filter(Boolean);
-  const files = [...new Set([...tracked.split(/\r?\n/), ...untrackedFiles])]
-    .map((file) => file.trim())
-    .filter((file) => CHECK_EXTENSIONS.has(path.extname(file)));
-  return { base, files, untracked: untrackedFiles };
-}
-
-/** 从 cwd 向上找 `.git`（工作树里是文件、普通仓库是目录），不依赖可能被 hook 改写的 GIT_DIR。 */
-function findRepoRoot(start) {
-  let dir = path.resolve(start);
-  for (;;) {
-    if (existsSync(path.join(dir, ".git"))) {
-      return dir;
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) {
-      return null;
-    }
-    dir = parent;
-  }
-}
-
 function main() {
-  const repoRoot = findRepoRoot(process.cwd());
+  const repoRoot = resolveRepoRoot(process.cwd());
   if (!repoRoot) {
     console.error("[hygiene] not inside a git repo");
     process.exit(1);
   }
 
   const git = createGit(repoRoot);
-  const baseIndex = process.argv.indexOf("--base");
-  const overrideBase = baseIndex === -1 ? undefined : process.argv[baseIndex + 1];
-  if (baseIndex !== -1 && (!overrideBase || overrideBase.startsWith("--"))) {
-    console.error("[hygiene] --base needs a ref (e.g. --base HEAD)");
-    process.exit(2);
+  const args = process.argv.slice(2);
+  let overrideBase = null;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--base") {
+      const value = args[index + 1];
+      if (!value || value.startsWith("--")) {
+        console.error("[hygiene] --base needs a ref (e.g. --base HEAD)");
+        process.exit(2);
+      }
+      overrideBase = value;
+      index += 1;
+    } else if (arg.startsWith("--base=")) {
+      overrideBase = arg.slice("--base=".length);
+    } else {
+      console.error(`[hygiene] unknown argument: ${arg}`);
+      process.exit(2);
+    }
   }
-  const { base, files, untracked } = changedFiles(git, overrideBase);
+  const { base } = resolveBase(git, overrideBase);
+  const { files: changed, untracked } = changedFiles(git, base);
+  const files = changed.filter((file) => CHECK_EXTENSIONS.has(path.extname(file)));
   const untrackedSet = new Set(untracked);
   if (process.env.ADL_HYGIENE_DEBUG === "1") {
     console.error(`[hygiene:debug] repoRoot=${repoRoot} base=${base} files=${files.length}`);
@@ -358,7 +299,7 @@ function main() {
       }
       diffMemo = untrackedSet.has(relative)
         ? ""
-        : readStdout(git(["diff", "-U0", "--no-color", base, "--", relative]));
+        : (git(["diff", "-U0", "--no-color", base, "--", relative], { optional: true }) ?? "");
       return diffMemo;
     };
     const addedLines = () => {

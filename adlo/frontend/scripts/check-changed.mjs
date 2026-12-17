@@ -21,6 +21,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { i18nTestScopes } from './i18n-test-scope.mjs';
 import { isRustPath } from '../../scripts/check-rust-changed.mjs';
+import {
+  changedFiles,
+  cleanGitEnv,
+  createGit,
+  resolveBase,
+  resolveRepoRoot,
+} from '../../scripts/lib/git-scope.mjs';
 import { GOVERNANCE_DOC_PATTERN } from '../../scripts/root-docs.mjs';
 import { planChangedGates } from './changed-gate-plan.mjs';
 
@@ -67,18 +74,7 @@ const MAX_COMMAND_LENGTH = 6000;
 
 // pre-push 钩子会注入 GIT_DIR 等变量；在子目录（frontend）里它们可能是相对路径而解析失败，
 // 导致 base 退化为 HEAD、changed=0（门禁静默失效）。统一清掉并用 `git -C repoRoot` 调用。
-const cleanGitEnv = { ...process.env };
-for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX']) {
-  delete cleanGitEnv[key];
-}
-
-function capture(cmd, args, options = {}) {
-  const result = spawnSync(cmd, args, { cwd, encoding: 'utf8', ...options });
-  if (result.status !== 0) {
-    throw new Error(`${cmd} ${args.join(' ')} failed: ${result.stderr || ''}`);
-  }
-  return (result.stdout ?? '').trim();
-}
+const cleanEnv = cleanGitEnv();
 
 function quote(file) {
   return `"${file.replace(/"/g, '\\"')}"`;
@@ -104,10 +100,10 @@ let backgroundTestJobs = [];
 const stripAnsi = (text) => text.replace(/\x1b\[[0-9;]*m/g, '');
 
 const testEnv = {
-  ...cleanGitEnv,
+  ...cleanEnv,
   ...(process.allowedNodeEnvironmentFlags.has('--no-experimental-webstorage')
     ? {
-        NODE_OPTIONS: [cleanGitEnv.NODE_OPTIONS, '--no-experimental-webstorage']
+        NODE_OPTIONS: [cleanEnv.NODE_OPTIONS, '--no-experimental-webstorage']
           .filter(Boolean)
           .join(' '),
       }
@@ -150,7 +146,7 @@ function printTimingSummary() {
 function run(label, command) {
   console.log(`\n[check:changed] ${label}`);
   const started = Date.now();
-  const result = spawnSync(command, { cwd, stdio: 'inherit', shell: true, env: cleanGitEnv });
+  const result = spawnSync(command, { cwd, stdio: 'inherit', shell: true, env: cleanEnv });
   const seconds = (Date.now() - started) / 1000;
   const elapsed = seconds.toFixed(1);
   stepTimes.push({ label, seconds });
@@ -298,55 +294,28 @@ function runFileList(label, prefix, files, fallback) {
   run(`${label} (${files.length} files)`, command);
 }
 
-const repoRoot = capture('git', ['rev-parse', '--show-toplevel'], { env: cleanGitEnv }).replace(
-  /\\/g,
-  '/',
-);
-const git = (args) => capture('git', ['-C', repoRoot, ...args], { env: cleanGitEnv });
-
-function resolveBase(explicit) {
-  if (explicit === 'merge-base' || explicit === 'auto') {
-    try {
-      return { base: git(['merge-base', 'origin/HEAD', 'HEAD']).trim(), fallback: null };
-    } catch {
-      try {
-        return { base: git(['merge-base', 'origin/main', 'HEAD']).trim(), fallback: null };
-      } catch {
-        return { base: 'HEAD', fallback: 'HEAD' };
-      }
-    }
-  }
-  if (explicit) {
-    git(['rev-parse', '--verify', explicit]);
-    return { base: explicit, fallback: null };
-  }
-  try {
-    return {
-      base: git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).trim(),
-      fallback: null,
-    };
-  } catch {
-    try {
-      git(['rev-parse', '--verify', 'origin/main']);
-      return { base: 'origin/main', fallback: null };
-    } catch {
-      return { base: 'HEAD', fallback: 'HEAD' };
-    }
-  }
+const repoRoot = resolveRepoRoot(cwd);
+if (!repoRoot) {
+  console.error(
+    '[check:changed] ERROR: not inside a git repository — cannot determine changed scope.',
+  );
+  process.exit(1);
 }
+const repoRootPosix = repoRoot.replace(/\\/g, '/');
+const git = createGit(repoRoot);
 
 const frontendDir = cwd.replace(/\\/g, '/');
-const prefix = frontendDir.startsWith(repoRoot) ? `${frontendDir.slice(repoRoot.length + 1)}/` : '';
+const prefix = frontendDir.startsWith(repoRootPosix)
+  ? `${frontendDir.slice(repoRootPosix.length + 1)}/`
+  : '';
 
-const { base, fallback } = resolveBase(options.base);
+const { base, fallback } = resolveBase(git, options.base);
 if (fallback === 'HEAD') {
   console.warn(
-    '[check:changed] WARNING: no upstream and no origin/main; base=HEAD makes the affected scope empty — gates may be vacuous.',
+    '[check:changed] WARNING: no origin/HEAD and no origin/main; base=HEAD makes the affected scope empty — gates may be vacuous.',
   );
 }
-const changedSinceBase = git(['diff', '--name-only', '--diff-filter=ACMR', base]).split(/\r?\n/);
-const untracked = git(['ls-files', '--others', '--exclude-standard', '--full-name']).split(/\r?\n/);
-const repoChanged = [...new Set([...changedSinceBase, ...untracked])].filter(Boolean);
+const { files: repoChanged } = changedFiles(git, base);
 const changed = repoChanged
   .filter((file) => file.startsWith(prefix))
   .map((file) => file.slice(prefix.length));
@@ -432,7 +401,7 @@ run(
   `node ../scripts/check-bridge-parity.mjs --base ${quote(base)}`,
 );
 if (gates.cssArchitecture) {
-  run('css architecture', 'node scripts/check-css-architecture.mjs');
+  run('css architecture', `node scripts/check-css-architecture.mjs --base ${quote(base)}`);
 } else {
   console.log('[check:changed] css architecture skipped (no CSS changes)');
 }
@@ -447,12 +416,12 @@ if (gates.cssCascade) {
   console.log('[check:changed] css cascade overlap skipped (no CSS changes)');
 }
 if (gates.cssVars) {
-  run('css variables', 'node ../scripts/check-css-vars.mjs');
+  run('css variables', `node ../scripts/check-css-vars.mjs --base ${quote(base)}`);
 } else {
   console.log('[check:changed] css variables skipped (no CSS changes)');
 }
 if (gates.deadCode) {
-  run('dead code (changed files only)', 'node scripts/check-dead-code.mjs');
+  run('dead code (changed files only)', `node scripts/check-dead-code.mjs --base ${quote(base)}`);
 } else {
   console.log('[check:changed] dead code skipped (no TS changes)');
 }
@@ -496,12 +465,15 @@ for (const file of changed.filter((f) => f.endsWith('.mjs'))) {
 // 秒级 i18n / 术语表 / 文档检查在启动后台测试之前跑完，失败立即退出。
 if (srcChanges.length > 0) {
   run('i18n coverage', 'npx tsx scripts/check-i18n-coverage.ts');
-  run('i18n orphan regressions', 'npx tsx scripts/check-i18n-orphans.ts --changed');
+  run(
+    'i18n orphan regressions',
+    `npx tsx scripts/check-i18n-orphans.ts --changed --base ${quote(base)}`,
+  );
 } else {
   console.log('[check:changed] i18n/source scans skipped (no frontend source changes)');
 }
 if (gates.noCjkSource) {
-  run('no bare CJK source', 'node scripts/check-no-cjk-source.mjs');
+  run('no bare CJK source', `node scripts/check-no-cjk-source.mjs --base ${quote(base)}`);
 } else {
   console.log('[check:changed] no bare CJK source skipped (no TS changes)');
 }
@@ -521,7 +493,7 @@ if (docsChanged.length > 0) {
 run('generated artifacts', 'node scripts/generate-md-theme-vars.mjs');
 run(
   'generated artifact drift',
-  `git -C "${repoRoot}" diff --exit-code -- ${prefix}src/styles/vendor`,
+  `git -C "${repoRootPosix}" diff --exit-code -- ${prefix}src/styles/vendor`,
 );
 
 if (process.env.ADL_SKIP_RUST === '1') {

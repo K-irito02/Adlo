@@ -19,111 +19,22 @@
  * 确实出现中文的位置（例如 Chrome 导出文件名解析常量、域常量），以及**不可本地化、
  * 不进入 i18n 字典**的品牌常量（例如开屏的「Adlo · 阿洛」——两种语言下都原样显示）。
  */
-import { spawnSync } from 'node:child_process';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import {
+  changedFiles,
+  createGit,
+  parseAddedLines,
+  resolveBase,
+  resolveRepoRoot,
+} from '../../scripts/lib/git-scope.mjs';
 
 const SCOPE_PREFIX = 'adlo/frontend/src';
 const ALLOW_MARKER = 'cjk-source-allow';
 
 const CJK_REGEX =
   /[\u3000-\u303f\uff00-\uffef\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\ud840-\ud87f]/;
-
-/** 从 `git diff -U0` 输出解析「新增行」及其在**新文件**里的行号。纯函数，供单测。 */
-export function parseAddedLines(diffText) {
-  const lines = [];
-  let newLine = 0;
-  for (const raw of diffText.split(/\r?\n/)) {
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      newLine = Number(hunk[1]);
-      continue;
-    }
-    if (raw.startsWith('+++') || raw.startsWith('---') || raw.startsWith('\\')) {
-      continue;
-    }
-    if (raw.startsWith('+')) {
-      lines.push({ line: newLine, text: raw.slice(1) });
-      newLine += 1;
-    } else if (raw.startsWith(' ')) {
-      newLine += 1;
-    }
-  }
-  return lines;
-}
-
-function readStdout(cmd, args) {
-  const result = spawnSync(cmd, args, { encoding: 'utf8' });
-  if (result.status !== 0) {
-    throw new Error(`${cmd} ${args.join(' ')} failed: ${result.stderr ?? ''}`);
-  }
-  return (result.stdout ?? '').toString();
-}
-
-function createGit(repoRoot) {
-  return (args) => readStdout('git', ['-C', repoRoot, ...args]);
-}
-
-function findRepoRoot(start) {
-  let dir = path.resolve(start);
-  for (;;) {
-    if (existsSync(path.join(dir, '.git'))) {
-      return dir;
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) {
-      return null;
-    }
-    dir = parent;
-  }
-}
-
-function tryResolveBase(git) {
-  try {
-    return git(['rev-parse', '--abbrev-ref', '@{u}']).trim();
-  } catch {
-    try {
-      git(['rev-parse', '--verify', 'origin/main']);
-      return 'origin/main';
-    } catch {
-      return 'HEAD';
-    }
-  }
-}
-
-function changedFiles(git) {
-  const base = tryResolveBase(git);
-  const tracked = git(['diff', '--name-only', '--diff-filter=ACMR', base]);
-  const untracked = git(['ls-files', '--others', '--exclude-standard', '--full-name']);
-  const all = [...tracked.split(/\r?\n/), ...untracked.split(/\r?\n/)]
-    .map((file) => file.trim())
-    .filter(Boolean);
-  const files = [
-    ...new Set(
-      all.filter(
-        (file) =>
-          file.startsWith(`${SCOPE_PREFIX}/`) &&
-          /\.(tsx|ts)$/.test(file) &&
-          !/i18n\//.test(file) &&
-          !/__tests__\//.test(file) &&
-          // 生成物按上游原文逐字内嵌（如第三方许可正文），不是可本地化文案。
-          !/\.generated\.ts$/.test(file) &&
-          !/\.(test|spec)\.(tsx|ts)$/.test(file),
-      ),
-    ),
-  ];
-  return {
-    base,
-    files,
-    untracked: new Set(
-      untracked
-        .split(/\r?\n/)
-        .map((f) => f.trim())
-        .filter(Boolean),
-    ),
-  };
-}
 
 /**
  * 把文件里 `//\n` 与 `/* … *\\/`（含 JSX `{/* … *\\/}`）注释抹成等长空格，
@@ -259,14 +170,46 @@ export function bareCjkLines(text) {
   return hits;
 }
 
+function parseBaseArg(argv) {
+  let base = null;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === '--base') {
+      const value = argv[index + 1];
+      if (!value || value.startsWith('--')) {
+        throw new Error('--base needs a ref (e.g. --base HEAD)');
+      }
+      base = value;
+      index += 1;
+    } else if (arg.startsWith('--base=')) {
+      base = arg.slice('--base='.length);
+    } else {
+      throw new Error(`unknown argument: ${arg}`);
+    }
+  }
+  return base;
+}
+
 function main() {
-  const repoRoot = findRepoRoot(process.cwd());
+  const repoRoot = resolveRepoRoot(process.cwd());
   if (!repoRoot) {
     console.error('[no-cjk] not inside a git repo');
     process.exit(1);
   }
   const git = createGit(repoRoot);
-  const { base, files, untracked } = changedFiles(git);
+  const { base } = resolveBase(git, parseBaseArg(process.argv.slice(2)));
+  const { files: allFiles, untracked: untrackedList } = changedFiles(git, base);
+  const untracked = new Set(untrackedList);
+  const files = allFiles.filter(
+    (file) =>
+      file.startsWith(`${SCOPE_PREFIX}/`) &&
+      /\.(tsx|ts)$/.test(file) &&
+      !/i18n\//.test(file) &&
+      !/__tests__\//.test(file) &&
+      // 生成物按上游原文逐字内嵌（如第三方许可正文），不是可本地化文案。
+      !/\.generated\.ts$/.test(file) &&
+      !/\.(test|spec)\.(tsx|ts)$/.test(file),
+  );
 
   const offenders = [];
   for (const relative of files) {
@@ -285,7 +228,8 @@ function main() {
         .split(/\r?\n/)
         .map((lineText, index) => ({ line: index + 1, text: lineText }));
     } else {
-      const diff = git(['diff', '-U0', '--no-color', base, '--', relative]);
+      const diff =
+        git(['diff', '-U0', '--no-color', base, '--', relative], { optional: true }) ?? '';
       addedLines = parseAddedLines(diff);
     }
     for (const { line, text: rawText } of addedLines) {

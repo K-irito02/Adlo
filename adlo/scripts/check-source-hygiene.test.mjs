@@ -11,7 +11,6 @@ import {
   findStaleSymbolRefs,
   hasBom,
   isCompatibilityScope,
-  parseAddedLines,
   parseRemovedSymbols,
 } from "./check-source-hygiene.mjs";
 
@@ -108,15 +107,6 @@ test("compatibility scope excludes historical plans but covers product sources",
   assert.equal(isCompatibilityScope("docs/design-system/components/components.md"), true);
   assert.equal(isCompatibilityScope("docs/plans/2026-01-old.md"), false);
   assert.equal(isCompatibilityScope(".workbuddy/memory/old.md"), false);
-});
-
-test("parseAddedLines maps additions to new-file line numbers", () => {
-  const diff = ["@@ -1,2 +10,3 @@", "-old", "+one", "+two", " context", "+three"].join("\n");
-  assert.deepEqual(parseAddedLines(diff), [
-    { line: 10, text: "one" },
-    { line: 11, text: "two" },
-    { line: 13, text: "three" },
-  ]);
 });
 
 test("flags fixed-name test temp dirs on added lines only", () => {

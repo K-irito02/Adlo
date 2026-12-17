@@ -20,19 +20,12 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { findLockedDevExecutables, devStopHint } from "./dev-instance.mjs";
+import { changedFiles, createGit, resolveBase, resolveRepoRoot } from "./lib/git-scope.mjs";
 import { vendoredPackages } from "./vendored-crates.mjs";
 
 const implRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cargo = process.platform === "win32" ? "cargo.exe" : "cargo";
 let verbose = false;
-
-// pre-push 钩子会注入 GIT_DIR / GIT_WORK_TREE 等相对路径变量；从
-// `adlo/` 子目录调用 git 时它们会解析失败（ls-files 直接报错）。
-// 与 check-changed / check-source-hygiene 保持同一清理口径。
-const cleanGitEnv = { ...process.env };
-for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"]) {
-  delete cleanGitEnv[key];
-}
 
 /** 该路径变更是否需要跑 Rust lint。 */
 export function isRustPath(file) {
@@ -106,34 +99,6 @@ export function parseArgs(argv) {
     }
   }
   return options;
-}
-
-function git(args, { optional = false } = {}) {
-  const result = spawnSync("git", args, { cwd: implRoot, encoding: "utf8", env: cleanGitEnv });
-  if (result.status !== 0) {
-    if (optional) {
-      return null;
-    }
-    throw new Error(`git ${args.join(" ")} failed: ${(result.stderr || "").trim()}`);
-  }
-  return (result.stdout || "").trim();
-}
-
-function resolveBase(explicit) {
-  if (explicit) {
-    git(["rev-parse", "--verify", explicit]);
-    return explicit;
-  }
-  const upstream = git(["rev-parse", "--verify", "@{u}"], { optional: true });
-  if (upstream) {
-    return upstream;
-  }
-  const originMain = git(["rev-parse", "--verify", "origin/main"], { optional: true });
-  if (originMain) {
-    return originMain;
-  }
-  const parent = git(["rev-parse", "--verify", "HEAD~1"], { optional: true });
-  return parent ?? "HEAD";
 }
 
 function tailOutput(text, maxLines = 120) {
@@ -272,12 +237,16 @@ function main() {
     return;
   }
 
-  const base = resolveBase(options.base);
+  const repoRoot = resolveRepoRoot(implRoot);
+  if (!repoRoot) {
+    console.error("[check-rust] not inside a git repo");
+    process.exit(1);
+  }
+  const git = createGit(repoRoot);
+  const { base } = resolveBase(git, options.base);
   // 用 `git diff <base>`（工作树 vs base）而不是 `<base>..HEAD`：
   // 否则未提交的 Rust 改动会被漏掉，日常 `check:changed` 里形同虚设。
-  const tracked = git(["diff", "--name-only", base]).split(/\r?\n/);
-  const untracked = git(["ls-files", "--others", "--exclude-standard"]).split(/\r?\n/);
-  const files = [...new Set([...tracked, ...untracked])].filter(Boolean);
+  const { files } = changedFiles(git, base, { diffFilter: null });
   const rustFiles = files.filter(isRustPath);
   console.log(`[check-rust] base=${base} changed=${files.length} rust=${rustFiles.length > 0}`);
 

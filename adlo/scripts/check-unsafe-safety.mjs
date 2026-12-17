@@ -9,38 +9,22 @@
  *
  * 用法：`node adlo/scripts/check-unsafe-safety.mjs [--base <ref>]`
  */
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import {
+  changedFiles,
+  createGit,
+  parseAddedLines,
+  resolveBase,
+  resolveRepoRoot,
+} from "./lib/git-scope.mjs";
 import { isVendoredCratePath } from "./vendored-crates.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const adloRoot = path.resolve(here, "..");
-const repoRoot = path.resolve(adloRoot, "..");
-
-const gitEnv = { ...process.env };
-for (const key of Object.keys(gitEnv)) {
-  if (key.startsWith("GIT_")) delete gitEnv[key];
-}
-
-function git(args) {
-  const result = spawnSync("git", args, { cwd: repoRoot, encoding: "utf8", env: gitEnv });
-  return result.status === 0 ? (result.stdout ?? "").trim() : "";
-}
-
-function parseBase(argv) {
-  const index = argv.indexOf("--base");
-  if (index !== -1 && argv[index + 1]) return argv[index + 1];
-  for (const ref of ["origin/main", "origin/HEAD"]) {
-    if (!git(["rev-parse", "--verify", ref])) continue;
-    const mergeBase = git(["merge-base", ref, "HEAD"]);
-    if (mergeBase) return mergeBase;
-  }
-  return "HEAD";
-}
 
 /** 去掉 Rust 注释但保持行数不变，避免注释里的 `unsafe {` 被误判。 */
 export function stripRustComments(text) {
@@ -83,39 +67,37 @@ export function hasSafetyComment(text, lineNumber) {
   return false;
 }
 
-/** 解析 `git diff -U0` 的新文件行号集合。 */
-export function addedLineNumbers(diff) {
-  const added = new Set();
-  let newLine = 0;
-  for (const line of diff.split(/\r?\n/)) {
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-    if (hunk) {
-      newLine = Number(hunk[1]);
-      continue;
-    }
-    if (line.startsWith("+++") || line.startsWith("---")) continue;
-    if (line.startsWith("+")) {
-      added.add(newLine);
-      newLine += 1;
-    } else if (line.startsWith("-")) {
-      // 删除行不占新文件行号
-    } else if (!line.startsWith("\\")) {
-      newLine += 1;
+function parseBaseArg(argv) {
+  let base = null;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--base") {
+      const value = argv[index + 1];
+      if (!value || value.startsWith("--")) {
+        throw new Error("--base needs a ref (e.g. --base HEAD)");
+      }
+      base = value;
+      index += 1;
+    } else if (arg.startsWith("--base=")) {
+      base = arg.slice("--base=".length);
+    } else {
+      throw new Error(`unknown argument: ${arg}`);
     }
   }
-  return added;
+  return base;
 }
 
-function changedRustFiles(base) {
-  const names = new Set();
-  for (const line of git(["diff", "--name-status", "-M", base]).split(/\r?\n/)) {
-    const file = line.split("\t").at(-1)?.trim();
-    if (file) names.add(file);
+function main() {
+  const repoRoot = resolveRepoRoot(adloRoot);
+  if (!repoRoot) {
+    console.error("[check-unsafe-safety] not inside a git repo");
+    process.exit(1);
   }
-  for (const file of git(["ls-files", "--others", "--exclude-standard"]).split(/\r?\n/)) {
-    if (file.trim()) names.add(file.trim());
-  }
-  return [...names].filter(
+  const git = createGit(repoRoot);
+  const { base } = resolveBase(git, parseBaseArg(process.argv.slice(2)));
+  const { files, untracked: untrackedList } = changedFiles(git, base);
+  const untracked = new Set(untrackedList);
+  const changedRustFiles = files.filter(
     (file) =>
       file.startsWith("adlo/") &&
       file.endsWith(".rs") &&
@@ -123,19 +105,18 @@ function changedRustFiles(base) {
       // vendored-crates.mjs）；补丁新增的 unsafe 仍按常规评审。
       !isVendoredCratePath(file),
   );
-}
-
-function main() {
-  const base = parseBase(process.argv.slice(2));
   const problems = [];
-  for (const relative of changedRustFiles(base)) {
+  for (const relative of changedRustFiles) {
     const absolute = path.join(repoRoot, relative);
     if (!fs.existsSync(absolute)) continue;
     const text = fs.readFileSync(absolute, "utf8");
-    const untracked = !git(["ls-files", "--error-unmatch", relative]);
-    const added = untracked
+    const added = untracked.has(relative)
       ? new Set(text.split(/\r?\n/).map((_, index) => index + 1))
-      : addedLineNumbers(git(["diff", "-U0", base, "--", relative]));
+      : new Set(
+          parseAddedLines(git(["diff", "-U0", base, "--", relative], { optional: true }) ?? "").map(
+            ({ line }) => line,
+          ),
+        );
     if (added.size === 0) continue;
     for (const line of findUnsafeStarts(text)) {
       if (added.has(line) && !hasSafetyComment(text, line)) {

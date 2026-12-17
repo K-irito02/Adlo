@@ -12,14 +12,15 @@
  * Usage: `node scripts/check-no-new-any.mjs` (pre-commit; reads the staged diff)
  *        `node scripts/check-no-new-any.mjs --base <ref>` (check:changed; worktree vs base)
  */
-import { execFileSync } from "node:child_process";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { createGit, resolveRepoRoot } from "./lib/git-scope.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DIFF_PATHS = ["adlo/frontend/src/app/stores"];
 const BANNED = /\bas any\b|\bas unknown as\b/;
+const git = createGit(resolveRepoRoot(ROOT) ?? ROOT);
 
 function parseArgs(argv) {
   let base = null;
@@ -66,13 +67,10 @@ export function scanDiffText(diffText) {
 
 function diffText(base) {
   const args = base
-    ? ["-C", ROOT, "diff", base, "-U0", "--", ...DIFF_PATHS]
-    : ["-C", ROOT, "diff", "--cached", "-U0", "--", ...DIFF_PATHS];
+    ? ["diff", base, "-U0", "--", ...DIFF_PATHS]
+    : ["diff", "--cached", "-U0", "--", ...DIFF_PATHS];
   try {
-    return execFileSync("git", args, {
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    return git(args, { trim: false });
   } catch (error) {
     console.error(`[check-no-new-any] failed to read diff: ${String(error)}`);
     process.exit(1);

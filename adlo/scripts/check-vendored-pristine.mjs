@@ -29,12 +29,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createGit, resolveBase, resolveRepoRoot } from "./lib/git-scope.mjs";
 import { vendoredCrates } from "./vendored-crates.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(scriptDir, "../..");
+const repoRoot = resolveRepoRoot(path.resolve(scriptDir, "../.."));
+if (!repoRoot) {
+  console.error("[vendored-pristine] not inside a git repo");
+  process.exit(1);
+}
+const git = createGit(repoRoot);
 
 /** 与 crate 无关的适配文件（相对 crate 根）：包元数据、来源记录、crates.io 打包残留。 */
 const COMMON_ALLOWED = [
@@ -87,14 +92,6 @@ export function isUpstreamSource(relPath, crate) {
  */
 export function isUpstreamModification(statusLetter) {
   return statusLetter === "M";
-}
-
-function git(args) {
-  return execFileSync("git", args, {
-    cwd: repoRoot,
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-  });
 }
 
 function parseBase(argv) {
@@ -150,7 +147,8 @@ function changedVendoredFiles(base) {
 }
 
 function main() {
-  const base = parseBase(process.argv.slice(2));
+  const { base: rawBase } = resolveBase(git, parseBase(process.argv.slice(2)));
+  const base = rawBase;
   const crates = vendoredCrates();
   if (crates.length === 0) {
     console.log("[vendored-pristine] 没有登记的 vendored crate，跳过");

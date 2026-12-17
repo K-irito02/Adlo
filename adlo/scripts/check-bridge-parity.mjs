@@ -21,13 +21,14 @@
  *
  * Usage: node scripts/check-bridge-parity.mjs [--base <ref>]
  */
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { createGit, resolveRepoRoot } from "./lib/git-scope.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const git = createGit(resolveRepoRoot(ROOT) ?? ROOT);
 const IPC_DIR = "adlo/frontend/src/shared/ipc";
 const HTTP_BRIDGE = "adlo/frontend/src/httpBridge.ts";
 const DESCRIPTOR_REL = "adlo/frontend/src/shared/ipc/bridge-domains.json";
@@ -219,11 +220,9 @@ function parseArgs(argv) {
 }
 
 function gitDiff(base) {
-  const args = base
-    ? ["-C", ROOT, "diff", base, "-U0", "--"]
-    : ["-C", ROOT, "diff", "--cached", "-U0", "--"];
+  const args = base ? ["diff", base, "-U0", "--"] : ["diff", "--cached", "-U0", "--"];
   try {
-    return execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    return git(args, { trim: false });
   } catch (error) {
     console.error(`[check-bridge-parity] failed to read diff: ${String(error)}`);
     process.exit(1);
