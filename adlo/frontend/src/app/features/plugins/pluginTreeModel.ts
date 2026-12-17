@@ -258,7 +258,8 @@ export function buildPluginTree(input: PluginNavigationInput): PluginTreeNode[] 
       pluginCount: plugins.length + removedNodes.length,
       children,
     };
-    // 空分类也占位（见「空分类」用例）：此前「无插件且无子分类就整枝丢弃」
+    // 空分类也占位（见 pluginTreeModel.test.ts 的 "keeps a category that has neither plugins nor
+    // children" 用例）：此前「无插件且无子分类就整枝丢弃」
     // 会让刚建好的空目录在选中别的分类后消失（用户反馈）。分类是用户自建的组织结构，
     // 是否为空由用户决定，宿主不代为隐藏。
     return node;

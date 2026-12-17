@@ -456,7 +456,7 @@ export function EnvDepRow({
   // 切走保留路径仅隐藏（方案 A）；左侧不再出现灰色文案，仅保留无障碍名称。
   const showPathInline =
     operable && supportsCustomPath && !compact && operableSection?.mode === 'custom';
-  // 路径输入框未聚焦且空值时，하겠다고文本过长展示不完，用缓慢循环滚动的
+  // 路径输入框未聚焦且空值时，文本过长展示不完，用缓慢循环滚动的
   // 自定义占位层代替原生 placeholder（原生 placeholder 无法做滚动动画）。
   const showPathMarquee = showPathInline && pathValue === '' && !pathFocused;
   // 底部帮助链接（复制诊断/官网/前往配置）仅异常时显示，正常隐藏防误解：

@@ -292,7 +292,7 @@ export interface DshVersionStatus {
   installed: string[];
   latestAvailable: string | null;
   hasUpdate: boolean;
-  /** 最新预发布版本（registry `next` 标签；查询失败或官方暂无则为 null） */
+  /** 最新预发布版本（预发布桶首，semver 降序，不读取 dist-tags；查询失败或官方暂无则为 null） */
   prereleaseAvailable: string | null;
   /** 当前是否有更新的预发布可尝试（尝鲜通道提示用） */
   hasPrereleaseUpdate: boolean;

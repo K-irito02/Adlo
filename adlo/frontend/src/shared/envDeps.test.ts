@@ -5,7 +5,6 @@ import {
   ENV_DETECTABLE_ROW_KEYS,
   ENV_INSTALLABLE_KEYS,
   ENV_OPERABLE_KEYS,
-  ENV_VERSIONLESS_KEYS,
   deriveEnvDepIndices,
   envDepDescriptorForRow,
   envDepKeysInBlock,
@@ -157,7 +156,11 @@ describe('env dependency descriptors', () => {
     expect(ENV_DEPENDENCY_KEYS).toEqual(['node', 'git', 'bash', 'webview2', 'adlserver']);
     expect(ENV_INSTALLABLE_KEYS).toEqual(['node', 'git']);
     expect(ENV_OPERABLE_KEYS).toEqual(['node', 'git', 'bash']);
-    expect([...ENV_VERSIONLESS_KEYS]).toEqual(['bash', 'adlserver', 'netprobe']);
+    expect(
+      ENV_DEP_DESCRIPTORS.filter((descriptor) => descriptor.versionless).map(
+        (descriptor) => descriptor.key,
+      ),
+    ).toEqual(['bash', 'adlserver', 'netprobe']);
     expect(ENV_DETECTABLE_ROW_KEYS).toEqual([
       'node',
       'git',
@@ -195,7 +198,9 @@ describe('env dependency descriptors', () => {
     expect(indices.dependencyKeys).toContain('deno');
     expect(indices.installableKeys).toContain('deno');
     expect(indices.operableKeys).toContain('deno');
-    expect(indices.versionlessKeys).not.toContain('deno');
+    expect(
+      parsed.filter((descriptor) => descriptor.versionless).map((descriptor) => descriptor.key),
+    ).not.toContain('deno');
     expect(indices.blockKeys.runtime).toContain('deno');
     expect(isWellFormedEnvDepSection(extra, { meetsBaseline: true })).toBe(true);
     expect(isWellFormedEnvDepSection(extra, { meetsBaseline: 'yes' })).toBe(false);

@@ -48,7 +48,6 @@ interface EnvDepIndices {
   detectableRowKeys: string[];
   installableKeys: string[];
   operableKeys: string[];
-  versionlessKeys: string[];
   blockKeys: Record<DepBlock, string[]>;
 }
 
@@ -235,9 +234,6 @@ export function deriveEnvDepIndices(descriptors: readonly EnvDepDescriptor[]): E
           descriptor.sourceModes.includes('host') || descriptor.sourceModes.includes('custom'),
       )
       .map((descriptor) => descriptor.key),
-    versionlessKeys: descriptors
-      .filter((descriptor) => descriptor.versionless)
-      .map((descriptor) => descriptor.key),
     blockKeys: {
       runtime: descriptors
         .filter((descriptor) => descriptor.block === 'runtime')
@@ -262,7 +258,6 @@ export const ENV_INSTALLABLE_KEYS: readonly EnvBackendDepKey[] =
   ENV_DEP_INDICES.installableKeys as readonly EnvBackendDepKey[];
 export const ENV_OPERABLE_KEYS: readonly EnvBackendDepKey[] =
   ENV_DEP_INDICES.operableKeys as readonly EnvBackendDepKey[];
-export const ENV_VERSIONLESS_KEYS: ReadonlySet<string> = new Set(ENV_DEP_INDICES.versionlessKeys);
 
 const descriptorsByKey = new Map(
   ENV_DEP_DESCRIPTORS.map((descriptor) => [descriptor.key, descriptor]),
