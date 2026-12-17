@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { FileTree } from '@features/file-tree';
 import { TooltipSimple } from '@components/Tooltip';
 import { useTCopy } from '@i18n/useTCopy';
-import { useClampedMenuPosition, useMenuCloseOnOutsideClick } from '@features/tree/treeEntryMenus';
+import { useMenuSurface } from '@components/menuSurface';
 import { useHintCard, HintCard } from '../../components/HintCard';
 import { MenuScrollArea } from '@components/MenuScrollArea';
 import { BrowserFavicon } from '@components/BrowserFavicon';
@@ -56,19 +56,16 @@ export const BrowserEntrySubEntries = React.memo(function BrowserEntrySubEntries
     hintCardProps,
   } = useHintCard();
 
-  useMenuCloseOnOutsideClick(!!childMenuState, 'browser-child-menu', () => {
+  const closeChildMenu = useCallback(() => {
     setChildMenuState(null);
     hideHint();
+  }, [hideHint]);
+  const childMenuSurface = useMenuSurface({
+    open: Boolean(childMenuState),
+    position: childMenuState ? { top: childMenuState.y, left: childMenuState.x } : null,
+    onClose: closeChildMenu,
+    onCleanup: hideHint,
   });
-
-  // 子菜单视口钳制（事项 16）：悬停"更多操作"按钮打开的 portal 菜单此前用原始
-  // 按钮坐标，底部行会被应用下边缘裁剪。与 EntryMenu 两槽同口径。
-  const childMenuPosition = useMemo(
-    () => (childMenuState ? { top: childMenuState.y, left: childMenuState.x } : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅坐标参与钳制
-    [childMenuState?.x, childMenuState?.y],
-  );
-  const childMenuClamp = useClampedMenuPosition(childMenuPosition);
 
   const handleShowChildHint = useCallback(
     (e: React.MouseEvent, hintText: string) => {
@@ -333,16 +330,12 @@ export const BrowserEntrySubEntries = React.memo(function BrowserEntrySubEntries
   const childMenuSlot = childMenuState
     ? createPortal(
         <MenuScrollArea
-          ref={childMenuClamp.menuRef}
+          ref={childMenuSurface.menuRef}
           className="adl-multitree-entry__menu"
           role="menu"
           data-menu-id="browser-child-menu"
           measureDeps={[Boolean(childMenuState)]}
-          style={
-            childMenuClamp.adjusted
-              ? { top: childMenuClamp.adjusted.top, left: childMenuClamp.adjusted.left }
-              : { top: childMenuState.y, left: childMenuState.x }
-          }
+          style={childMenuSurface.style}
         >
           {(childMenuState.node && isLeafBrowserNodeType(childMenuState.nodeType)
             ? (() => {

@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { createPortal } from 'react-dom';
 import { IconPin, IconPinOff, IconEdit, IconDelete, IconArrowUpLeft } from '@icons';
 import type { ContextMenuState } from './useTerminalPanel';
 import { useTCopy } from '@i18n/useTCopy';
 import { MenuScrollArea } from '@components/MenuScrollArea';
+import { useMenuSurface } from '@components/menuSurface';
 
 interface TerminalContextMenuProps {
   contextMenu: ContextMenuState;
@@ -23,32 +24,12 @@ export const TerminalContextMenu = React.memo(function TerminalContextMenu({
   onClose,
 }: TerminalContextMenuProps) {
   const { t } = useTCopy();
-  const menuRef = useRef<HTMLDivElement | null>(null);
   const open = contextMenu.open;
-
-  // 外部点击 / Esc 关闭：菜单内元素自处理（mousedown 已 stopPropagation），
-  // 这里只响应真正发生在菜单外的交互；否则菜单在「重命名/删除」之外的点击下会一直悬留。
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    const handlePointerDown = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [open, onClose]);
+  const surface = useMenuSurface({
+    open,
+    position: open ? { top: contextMenu.y, left: contextMenu.x } : null,
+    onClose,
+  });
 
   if (!open) {
     return null;
@@ -56,12 +37,12 @@ export const TerminalContextMenu = React.memo(function TerminalContextMenu({
 
   return createPortal(
     <MenuScrollArea
-      ref={menuRef}
+      ref={surface.menuRef}
       className="adl-sidebar-menu"
       style={{
         position: 'fixed',
-        left: contextMenu.x,
-        top: contextMenu.y,
+        left: surface.style.left,
+        top: surface.style.top,
         zIndex: 'var(--z-toast-top)',
       }}
       role="menu"

@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RecentWorkspaceEntry } from '@shared/ipc';
 import type { TerminalProfile } from '@stores/types';
 import { useAppStore } from '@stores/slicedStore';
 import { useShallow } from 'zustand/react/shallow';
-import { useClickOutside } from '@hooks';
 
 export interface UseTerminalMenuParams {
   workspace: RecentWorkspaceEntry;
@@ -82,26 +81,6 @@ export function useTerminalMenu({
     setMenuPosition(null);
     setSubHover(false);
   }, []);
-
-  const clickOutsideRefs = useMemo(() => [headerRef, menuContainerRef] as const, []);
-
-  useClickOutside(clickOutsideRefs, menuOpen, {
-    onOutsideClick: closeMenu,
-    onEscape: closeMenu,
-  });
-
-  useEffect(() => {
-    if (!menuOpen) {
-      return;
-    }
-    const handleScroll = () => {
-      setMenuOpen(false);
-    };
-    window.addEventListener('scroll', handleScroll, true);
-    return () => {
-      window.removeEventListener('scroll', handleScroll, true);
-    };
-  }, [menuOpen]);
 
   const handleNameClick = useCallback(() => {
     // 点击名称 = 选中该顶层文件夹（灰底 + 竖线）+ 切换展开。

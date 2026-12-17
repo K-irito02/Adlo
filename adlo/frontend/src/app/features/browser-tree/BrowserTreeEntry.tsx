@@ -68,7 +68,7 @@ export const BrowserTreeEntry = React.memo(function BrowserTreeEntry({
   const isFlatMode = browserViewMode === 'list' || browserViewMode === 'all';
   const showSeparators = browserViewMode === 'list';
   const menuId = `browser-entry-menu-${node.path}`;
-  const entryBtnRef = useRef<{ [key: string]: HTMLButtonElement | null }>({});
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const handleHeaderContextMenu = useCallback(
     (e: React.MouseEvent) => {
@@ -158,7 +158,7 @@ export const BrowserTreeEntry = React.memo(function BrowserTreeEntry({
     menuPosition,
     contextMenuForTab,
     setContextMenuForTab,
-    entryBtnRef,
+    moreBtnRef,
     menuId,
     entryMenuItems,
     t,
@@ -171,9 +171,7 @@ export const BrowserTreeEntry = React.memo(function BrowserTreeEntry({
           <button
             type="button"
             className="adl-icon-btn adl-icon-btn--xs"
-            ref={(el) => {
-              entryBtnRef.current[btn.id] = el;
-            }}
+            ref={btn.id === 'more' ? moreBtnRef : undefined}
             onClick={(e) => handleEntryBtnClick(btn.id, e)}
             aria-label={btn.label}
           >

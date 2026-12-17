@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { IconPin, IconPinOff, IconEdit, IconDelete, IconGlobe, IconCopy, IconCut } from '@icons';
 import type { ContextMenuState } from './useBrowserContextMenu';
 import { MenuScrollArea } from '@components/MenuScrollArea';
+import { useMenuSurface } from '@components/menuSurface';
 import { useTCopy } from '@i18n/useTCopy';
 
 interface BrowserContextMenuProps {
@@ -29,18 +30,24 @@ export const BrowserContextMenu = React.memo(function BrowserContextMenu({
   onCut,
 }: BrowserContextMenuProps) {
   const { t } = useTCopy();
+  const open = contextMenu.open;
+  const surface = useMenuSurface({
+    open,
+    position: open ? { top: contextMenu.y, left: contextMenu.x } : null,
+  });
 
-  if (!contextMenu.open) {
+  if (!open) {
     return null;
   }
 
   return createPortal(
     <MenuScrollArea
+      ref={surface.menuRef}
       className="adl-sidebar-menu"
       style={{
         position: 'fixed',
-        left: contextMenu.x,
-        top: contextMenu.y,
+        left: surface.style.left,
+        top: surface.style.top,
         zIndex: 'var(--z-toast-top)',
       }}
       role="menu"

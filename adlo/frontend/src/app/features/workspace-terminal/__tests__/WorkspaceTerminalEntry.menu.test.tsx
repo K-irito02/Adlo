@@ -163,4 +163,54 @@ describe('WorkspaceTerminalEntry menu viewport clamp', () => {
     expect(subMenu?.style.top).toBe('272px');
     expect(subMenu?.style.left).toBe('952px');
   });
+
+  it('dismisses on outside mousedown, Escape and scroll while keeping header and menu clicks', () => {
+    render(
+      <TCopyProvider t={zhCN} locale="zh-CN">
+        <WorkspaceTerminalEntry
+          workspace={workspace}
+          isExpanded={false}
+          tabs={[]}
+          activeTabId={undefined}
+          editingTabId={null}
+          editValue=""
+          editInputRef={{ current: null }}
+          tabCount={0}
+          onToggleExpand={vi.fn()}
+          onCreateTab={vi.fn()}
+          onSelectTab={vi.fn()}
+          onCloseTab={vi.fn()}
+          onTogglePin={vi.fn()}
+          onHideFromRightPanels={vi.fn()}
+          onCloseAllTabs={vi.fn()}
+          onDoubleClick={vi.fn()}
+          onEditChange={vi.fn()}
+          onEditSubmit={vi.fn()}
+          onEditKeyDown={vi.fn()}
+          t={zhCN}
+        />
+      </TCopyProvider>,
+    );
+
+    const namezone = screen.getByRole('button', { name: 'ws-1' });
+    const header = namezone.closest('.adl-multitree-entry__header') as HTMLElement;
+    const openMenu = () => fireEvent.contextMenu(namezone, { clientX: 40, clientY: 40 });
+
+    openMenu();
+    const menu = screen.getByRole('menu');
+    fireEvent.mouseDown(header);
+    fireEvent.mouseDown(menu);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    openMenu();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    openMenu();
+    fireEvent.scroll(document.body);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
 });

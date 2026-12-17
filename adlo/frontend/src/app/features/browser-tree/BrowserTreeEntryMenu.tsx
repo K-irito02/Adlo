@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppStore } from '@stores/slicedStore';
 import { isUrlBookmarked } from '@utils/browserDisplayUtils';
@@ -6,7 +6,7 @@ import { useOpenInCenterAction } from '@features/browser/useOpenInCenterAction';
 import { getTabContextMenuItems } from './browserEntrySubEntriesUtils';
 import { useHintCard, HintCard } from '../../components/HintCard';
 import { MenuScrollArea } from '@components/MenuScrollArea';
-import { useClampedMenuPosition } from '@features/tree/treeEntryMenus';
+import { useMenuSurface } from '@components/menuSurface';
 import type { BrowserTreeNode } from './types';
 import type { SectionCallbacks } from './BrowserCategorySection';
 import type { CopyDict } from '@i18n';
@@ -29,7 +29,7 @@ interface UseBrowserTreeEntryMenuInput {
   menuPosition: { top: number; left: number } | null;
   contextMenuForTab: { x: number; y: number; node: BrowserTreeNode } | null;
   setContextMenuForTab: (ctx: { x: number; y: number; node: BrowserTreeNode } | null) => void;
-  entryBtnRef: React.MutableRefObject<{ [key: string]: HTMLButtonElement | null }>;
+  moreBtnRef: React.RefObject<HTMLButtonElement | null>;
   menuId: string;
   entryMenuItems: TreeMenuViewItem[];
   t: CopyDict;
@@ -48,7 +48,7 @@ export function useBrowserTreeEntryMenu({
   menuPosition,
   contextMenuForTab,
   setContextMenuForTab,
-  entryBtnRef,
+  moreBtnRef,
   menuId,
   entryMenuItems,
   t,
@@ -63,19 +63,31 @@ export function useBrowserTreeEntryMenu({
 
   const { openUrlInCenter, moveTabToCenter } = useOpenInCenterAction();
 
-  // 两处 portal 菜单视口钳制（事项 15）：底部行右键不再被应用下边缘裁剪。
-  const entryMenuPosition = useMemo(
-    () => (menuOpen && menuPosition ? { top: menuPosition.top, left: menuPosition.left } : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅坐标参与钳制，对象整体入 deps 会每渲染换身份
-    [menuOpen, menuPosition?.top, menuPosition?.left],
-  );
-  const entryMenuClamp = useClampedMenuPosition(entryMenuPosition);
-  const tabMenuPosition = useMemo(
-    () => (contextMenuForTab ? { top: contextMenuForTab.y, left: contextMenuForTab.x } : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅坐标参与钳制，对象整体入 deps 会每渲染换身份
-    [contextMenuForTab?.x, contextMenuForTab?.y],
-  );
-  const tabMenuClamp = useClampedMenuPosition(tabMenuPosition);
+  const entryMenuPosition = menuOpen ? menuPosition : null;
+  const tabMenuPosition = contextMenuForTab
+    ? { top: contextMenuForTab.y, left: contextMenuForTab.x }
+    : null;
+  const closeEntryMenu = useCallback(() => {
+    setMenuOpen(false);
+    hideHint();
+  }, [setMenuOpen, hideHint]);
+  const closeTabMenu = useCallback(() => {
+    setContextMenuForTab(null);
+    hideHint();
+  }, [setContextMenuForTab, hideHint]);
+  const entrySurface = useMenuSurface({
+    open: menuOpen,
+    position: entryMenuPosition,
+    onClose: closeEntryMenu,
+    exemptRefs: [moreBtnRef],
+    onCleanup: hideHint,
+  });
+  const tabSurface = useMenuSurface({
+    open: Boolean(contextMenuForTab),
+    position: tabMenuPosition,
+    onClose: closeTabMenu,
+    onCleanup: hideHint,
+  });
 
   const showNodeInCenter = useCallback(
     (target: BrowserTreeNode) => {
@@ -113,38 +125,6 @@ export function useBrowserTreeEntryMenu({
     [setMenuOpen, hideHint],
   );
 
-  useEffect(() => {
-    if (!menuOpen) {
-      return;
-    }
-    const handler = (e: MouseEvent) => {
-      const target = e.target as Node;
-      const menuEl = document.querySelector(`[data-menu-id="${menuId}"]`);
-      const btn = entryBtnRef.current['more'];
-      if (btn?.contains(target)) {
-        return;
-      }
-      if (menuEl?.contains(target)) {
-        return;
-      }
-      setMenuOpen(false);
-      hideHint();
-    };
-    const escHandler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMenuOpen(false);
-        hideHint();
-      }
-    };
-    window.addEventListener('mousedown', handler);
-    window.addEventListener('keydown', escHandler);
-    return () => {
-      window.removeEventListener('mousedown', handler);
-      window.removeEventListener('keydown', escHandler);
-      hideHint();
-    };
-  }, [menuOpen, menuId, setMenuOpen, hideHint, entryBtnRef]);
-
   const handleTabMenuAction = useCallback(
     (fn: () => void) => () => {
       fn();
@@ -181,34 +161,6 @@ export function useBrowserTreeEntryMenu({
       )),
     [handleShowHint, scheduleHide],
   );
-
-  useEffect(() => {
-    if (!contextMenuForTab) {
-      return;
-    }
-    const handler = (e: MouseEvent) => {
-      const target = e.target as Node | null;
-      const menuEl = document.querySelector('[data-menu-id="browser-tab-context-menu"]');
-      if (menuEl?.contains(target)) {
-        return;
-      }
-      setContextMenuForTab(null);
-      hideHint();
-    };
-    const escHandler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setContextMenuForTab(null);
-        hideHint();
-      }
-    };
-    window.addEventListener('mousedown', handler);
-    window.addEventListener('keydown', escHandler);
-    return () => {
-      window.removeEventListener('mousedown', handler);
-      window.removeEventListener('keydown', escHandler);
-      hideHint();
-    };
-  }, [contextMenuForTab, setContextMenuForTab, hideHint]);
 
   const entryMenuViewItems: TreeMenuViewItem[] = [
     ...entryMenuItems,
@@ -254,16 +206,12 @@ export function useBrowserTreeEntryMenu({
       ? createPortal(
           <>
             <MenuScrollArea
-              ref={entryMenuClamp.menuRef}
+              ref={entrySurface.menuRef}
               className="adl-multitree-entry__menu"
               role="menu"
               data-menu-id={menuId}
               measureDeps={[menuOpen, menuId]}
-              style={
-                entryMenuClamp.adjusted
-                  ? { top: entryMenuClamp.adjusted.top, left: entryMenuClamp.adjusted.left }
-                  : { top: entryMenuPosition.top, left: entryMenuPosition.left }
-              }
+              style={entrySurface.style}
             >
               {renderMenuButtons(entryMenuViewItems, handleMenuItemClick)}
             </MenuScrollArea>
@@ -279,16 +227,12 @@ export function useBrowserTreeEntryMenu({
     ? createPortal(
         <>
           <MenuScrollArea
-            ref={tabMenuClamp.menuRef}
+            ref={tabSurface.menuRef}
             className="adl-multitree-entry__menu"
             role="menu"
             data-menu-id="browser-tab-context-menu"
             measureDeps={[Boolean(contextMenuForTab)]}
-            style={
-              tabMenuClamp.adjusted
-                ? { top: tabMenuClamp.adjusted.top, left: tabMenuClamp.adjusted.left }
-                : { top: contextMenuForTab.y, left: contextMenuForTab.x }
-            }
+            style={tabSurface.style}
           >
             {renderMenuButtons(tabMenuViewItems, handleTabMenuAction)}
           </MenuScrollArea>

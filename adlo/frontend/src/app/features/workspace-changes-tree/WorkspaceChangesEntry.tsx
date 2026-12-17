@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import type { RecentWorkspaceEntry, WorkspaceTreeNode } from '@shared/ipc';
 import type { CopyDict } from '@i18n';
 import { useAppStore } from '@stores/slicedStore';
@@ -148,6 +148,7 @@ export const WorkspaceChangesEntry = React.memo(function WorkspaceChangesEntry({
   });
 
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
   // 点击“切换分支”行：先关父菜单（与其余选项一致），再开居中大卡。
   const handleRequestBranchOpen = useCallback(() => {
     closeMenu();
@@ -235,6 +236,7 @@ export const WorkspaceChangesEntry = React.memo(function WorkspaceChangesEntry({
 
             <TooltipSimple content={t.fileMoreActions} placement="top">
               <button
+                ref={moreBtnRef}
                 type="button"
                 className="adl-icon-btn adl-icon-btn--xs"
                 data-menu-btn-id={menuId}
@@ -252,6 +254,7 @@ export const WorkspaceChangesEntry = React.memo(function WorkspaceChangesEntry({
         menuOpen={menuOpen}
         menuPosition={menuPosition}
         menuId={menuId}
+        triggerRef={moreBtnRef}
         currentBranch={currentBranch}
         onRequestBranchOpen={handleRequestBranchOpen}
         t={t}

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import React from 'react';
 import { createPortal } from 'react-dom';
 import {
   IconDownload,
@@ -10,6 +10,7 @@ import {
 } from '@icons';
 import { useTCopy } from '@i18n/useTCopy';
 import { MenuScrollArea } from '@components/MenuScrollArea';
+import { useMenuSurface } from '@components/menuSurface';
 import type { DownloadRecord, DownloadFileState } from '@shared/ipc/download';
 
 interface BrowserDownloadContextMenuProps {
@@ -45,59 +46,13 @@ export const BrowserDownloadContextMenu = React.memo(function BrowserDownloadCon
   onPortalRef,
 }: BrowserDownloadContextMenuProps) {
   const { t } = useTCopy();
-  const menuRef = useRef<HTMLDivElement>(null);
-  const EDGE_PADDING = 8;
-
-  // Boundary detection: shift menu left if it would overflow the right edge
-  useEffect(() => {
-    if (!position || !menuRef.current) {
-      return;
-    }
-    const el = menuRef.current;
-    const rect = el.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    if (rect.right > viewportWidth) {
-      const shift = rect.right - viewportWidth + EDGE_PADDING;
-      el.style.left = `${position.x - shift}px`;
-    }
-    // Also ensure it doesn't overflow the bottom
-    if (rect.bottom > window.innerHeight) {
-      const shift = rect.bottom - window.innerHeight + EDGE_PADDING;
-      el.style.top = `${position.y - shift}px`;
-    }
-  }, [position]);
-
-  // Click-outside dismiss: close when clicking outside the context menu
-  useEffect(() => {
-    if (!position) {
-      return;
-    }
-    const handleMouseDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-    // Use mousedown (not click) to match native context menu timing.
-    // Delay listener attachment to avoid closing on the same mousedown that
-    // opened the context menu (the event is still bubbling to window).
-    const timer = setTimeout(() => {
-      window.addEventListener('mousedown', handleMouseDown);
-    }, 0);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('mousedown', handleMouseDown);
-    };
-  }, [position, onClose]);
-
-  // Expose portal DOM element to parent for outside-click exclusion
-  useLayoutEffect(() => {
-    if (onPortalRef && menuRef.current) {
-      onPortalRef(menuRef.current);
-    }
-    return () => {
-      onPortalRef?.(null);
-    };
-  }, [onPortalRef]);
+  const open = Boolean(record && position);
+  const surface = useMenuSurface({
+    open,
+    position: open && position ? { top: position.y, left: position.x } : null,
+    onClose,
+    onElementChange: onPortalRef,
+  });
 
   if (!record || !position) {
     return null;
@@ -116,12 +71,12 @@ export const BrowserDownloadContextMenu = React.memo(function BrowserDownloadCon
 
   return createPortal(
     <MenuScrollArea
-      ref={menuRef}
+      ref={surface.menuRef}
       className="adl-sidebar-menu"
       style={{
         position: 'fixed',
-        left: position.x,
-        top: position.y,
+        left: surface.style.left,
+        top: surface.style.top,
         zIndex: 'var(--z-toast-top)',
       }}
       role="menu"

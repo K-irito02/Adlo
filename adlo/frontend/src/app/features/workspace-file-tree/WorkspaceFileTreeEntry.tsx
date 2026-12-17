@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { RecentWorkspaceEntry, WorkspaceTreeNode } from '@shared/ipc';
 import type { CopyDict } from '@i18n';
@@ -19,6 +19,7 @@ import { useAppStore } from '@stores/slicedStore';
 import { BranchMenuItem, BranchSubCard } from '@regions/right-panel/panels/BranchSubCard';
 import { MenuHintItem } from '@components/MenuHintItem';
 import { MenuScrollArea } from '@components/MenuScrollArea';
+import { useMenuSurface } from '@components/menuSurface';
 import { WorkspaceRemoveConfirmDialog } from '@components/WorkspaceRemoveConfirmDialog';
 import { joinPathSegments } from '@app/utils/workspacePaths';
 import { bindWorkspaceClipboard, pasteClipboardIntoWorkspace } from './workspaceClipboard';
@@ -86,11 +87,7 @@ export const WorkspaceFileTreeEntry = React.memo(function WorkspaceFileTreeEntry
 }: WorkspaceFileTreeEntryProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
-  const [adjustedMenuPosition, setAdjustedMenuPosition] = useState<{
-    top: number;
-    left: number;
-  } | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
   const menuId = `ws-menu-${workspace.id}`;
   const [branchSubOpen, setBranchSubOpen] = useState(false);
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
@@ -99,62 +96,18 @@ export const WorkspaceFileTreeEntry = React.memo(function WorkspaceFileTreeEntry
   // 工作区菜单的「粘贴」只在剪贴板有内容时可用。
   const hasClipboard = useAppStore((state) => state.clipboardOperation !== null);
 
-  useEffect(() => {
-    if (!menuOpen) {
-      return;
-    }
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      const menuEl = document.querySelector(`[data-menu-id="${menuId}"]`);
-      const btn = document.querySelector(`[data-menu-btn-id="${menuId}"]`);
-      if (btn?.contains(target)) {
-        return;
-      }
-      if (menuEl?.contains(target)) {
-        return;
-      }
-      setMenuOpen(false);
-    };
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMenuOpen(false);
-      }
-    };
-    const handleScroll = () => {
-      setMenuOpen(false);
-    };
-    window.addEventListener('mousedown', handleClickOutside);
-    window.addEventListener('keydown', handleEscape);
-    window.addEventListener('scroll', handleScroll, true);
-    return () => {
-      window.removeEventListener('mousedown', handleClickOutside);
-      window.removeEventListener('keydown', handleEscape);
-      window.removeEventListener('scroll', handleScroll, true);
-    };
-  }, [menuOpen, menuId]);
+  const closeMenu = useCallback(() => {
+    setMenuOpen(false);
+    setMenuPosition(null);
+  }, []);
 
-  // 菜单挂载后再测量并调整位置（useLayoutEffect 在 paint 前同步执行，
-  // 渲染条件不再依赖 adjustedMenuPosition，打破"portal 依赖派生状态 + effect 依赖 ref"的循环依赖）
-  useLayoutEffect(() => {
-    if (!menuOpen || !menuPosition || !menuRef.current) {
-      setAdjustedMenuPosition(menuPosition);
-      return;
-    }
-    const rect = menuRef.current.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const MARGIN = 8;
-    let { top, left } = menuPosition;
-
-    if (left + rect.width > vw - MARGIN) {
-      left = Math.max(MARGIN, vw - rect.width - MARGIN);
-    }
-    if (top + rect.height > vh - MARGIN) {
-      top = Math.max(MARGIN, vh - rect.height - MARGIN);
-    }
-
-    setAdjustedMenuPosition({ top, left });
-  }, [menuOpen, menuPosition]);
+  const surface = useMenuSurface({
+    open: menuOpen,
+    position: menuOpen ? menuPosition : null,
+    onClose: closeMenu,
+    closeOnScroll: true,
+    exemptRefs: [moreBtnRef],
+  });
 
   const handleNameClick = useCallback(() => {
     onToggleExpand();
@@ -176,11 +129,6 @@ export const WorkspaceFileTreeEntry = React.memo(function WorkspaceFileTreeEntry
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setMenuPosition({ top: rect.top, left: rect.right + 4 });
     setMenuOpen((prev) => !prev);
-  }, []);
-
-  const closeMenu = useCallback(() => {
-    setMenuOpen(false);
-    setMenuPosition(null);
   }, []);
 
   const copyToClipboard = useCallback(async (text: string) => {
@@ -353,6 +301,7 @@ export const WorkspaceFileTreeEntry = React.memo(function WorkspaceFileTreeEntry
 
             <TooltipSimple content={t.fileMoreActions} placement="top">
               <button
+                ref={moreBtnRef}
                 type="button"
                 className="adl-icon-btn adl-icon-btn--xs"
                 data-menu-btn-id={menuId}
@@ -369,15 +318,12 @@ export const WorkspaceFileTreeEntry = React.memo(function WorkspaceFileTreeEntry
       {menuOpen && menuPosition
         ? createPortal(
             <MenuScrollArea
-              ref={menuRef}
+              ref={surface.menuRef}
               className="adl-multitree-entry__menu"
               role="menu"
               data-menu-id={menuId}
               measureDeps={[menuOpen, menuId]}
-              style={{
-                top: (adjustedMenuPosition ?? menuPosition).top,
-                left: (adjustedMenuPosition ?? menuPosition).left,
-              }}
+              style={surface.style}
             >
               <BranchMenuItem
                 currentBranch={currentBranch}

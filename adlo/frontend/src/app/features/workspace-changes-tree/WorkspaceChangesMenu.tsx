@@ -1,16 +1,18 @@
-import React, { useEffect, useMemo } from 'react';
+import React from 'react';
 import { createPortal } from 'react-dom';
 import type { CopyDict } from '@i18n';
 import { IconCopy, IconEyeOff, IconFolderOpen } from '@icons';
 import { BranchMenuItem } from '@regions/right-panel/panels/BranchSubCard';
 import { MenuHintItem } from '@components/MenuHintItem';
 import { MenuScrollArea } from '@components/MenuScrollArea';
-import { useClampedMenuPosition } from '@features/tree/treeEntryMenus';
+import { useMenuSurface } from '@components/menuSurface';
 
 export interface WorkspaceChangesMenuProps {
   menuOpen: boolean;
   menuPosition: { top: number; left: number } | null;
   menuId: string;
+  /** Trigger button exempt from outside-click dismissal while toggling the menu. */
+  triggerRef?: React.RefObject<Element | null>;
   currentBranch: string;
   onRequestBranchOpen: () => void;
   t: CopyDict;
@@ -34,6 +36,7 @@ export const WorkspaceChangesMenu = React.memo(function WorkspaceChangesMenu({
   menuOpen,
   menuPosition,
   menuId,
+  triggerRef,
   currentBranch,
   onRequestBranchOpen,
   t,
@@ -52,47 +55,13 @@ export const WorkspaceChangesMenu = React.memo(function WorkspaceChangesMenu({
   hasStaged,
   busy,
 }: WorkspaceChangesMenuProps) {
-  // 视口钳制：底部/右侧溢出时上移/左移，避免被应用窗口下边缘裁剪（与文件面板等共用口径）。
-  const clampTarget = useMemo(
-    () => (menuOpen && menuPosition ? { top: menuPosition.top, left: menuPosition.left } : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅坐标参与钳制，避免对象身份每渲染变化
-    [menuOpen, menuPosition?.top, menuPosition?.left],
-  );
-  const { menuRef, adjusted } = useClampedMenuPosition(clampTarget);
-
-  useEffect(() => {
-    if (!menuOpen) {
-      return;
-    }
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      const menuEl = document.querySelector(`[data-menu-id="${menuId}"]`);
-      const btn = document.querySelector(`[data-menu-btn-id="${menuId}"]`);
-      if (btn?.contains(target)) {
-        return;
-      }
-      if (menuEl?.contains(target)) {
-        return;
-      }
-      onClose();
-    };
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    const handleScroll = () => {
-      onClose();
-    };
-    window.addEventListener('mousedown', handleClickOutside);
-    window.addEventListener('keydown', handleEscape);
-    window.addEventListener('scroll', handleScroll, true);
-    return () => {
-      window.removeEventListener('mousedown', handleClickOutside);
-      window.removeEventListener('keydown', handleEscape);
-      window.removeEventListener('scroll', handleScroll, true);
-    };
-  }, [menuOpen, menuId, onClose]);
+  const surface = useMenuSurface({
+    open: menuOpen,
+    position: menuOpen ? menuPosition : null,
+    onClose,
+    closeOnScroll: true,
+    exemptRefs: triggerRef ? [triggerRef] : [],
+  });
 
   if (!menuOpen || !menuPosition) {
     return null;
@@ -100,16 +69,12 @@ export const WorkspaceChangesMenu = React.memo(function WorkspaceChangesMenu({
 
   return createPortal(
     <MenuScrollArea
-      ref={menuRef}
+      ref={surface.menuRef}
       className="adl-multitree-entry__menu"
       role="menu"
       data-menu-id={menuId}
       measureDeps={[menuOpen, menuId]}
-      style={
-        adjusted
-          ? { top: adjusted.top, left: adjusted.left }
-          : { top: menuPosition.top, left: menuPosition.left }
-      }
+      style={surface.style}
     >
       <BranchMenuItem currentBranch={currentBranch} onRequestOpen={onRequestBranchOpen} />
       <div className="adl-multitree-entry__menu-sep" role="separator" />
