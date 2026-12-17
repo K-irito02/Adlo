@@ -19,8 +19,8 @@
 | 04 | 浏览器打开入口：一个 store-owned `openBrowserUrl` | Worth exploring | in-process | 未开始 |
 | 05 | 菜单面行为：钳制 / 关闭 / 滚动宿主收进一个 module | Strong | in-process | 未开始 |
 | 06 | 脚本 git-scope：一份环境 / 基线 / changed-set / added-lines | Strong | true external | 未开始 |
-| 07 | `check:changed` 按改动类别门控（实测 ~4.2s 无谓扫描） | Strong | in-process + local-substitutable | 未开始 |
-| 08 | `worktree:env --all` / skills 同步：去掉全量哈希与重复遍历 | Strong | local-substitutable | 未开始 |
+| 07 | `check:changed` 按改动类别门控（实测 ~4.2s 无谓扫描） | Strong | in-process + local-substitutable | 已落地（d860f3ec4） |
+| 08 | `worktree:env --all` / skills 同步：去掉全量哈希与重复遍历 | Strong | local-substitutable | 已落地（a9786690f、4a1fc6ba2） |
 | 09 | 环境依赖描述符：一张表驱动 Rust / TS / 诊断 / mock | Worth exploring | in-process | 未开始 |
 | 10 | harness 进程托管与脱敏：webapp-host 收回 adl-hosted | Strong | local-substitutable | 未开始 |
 | 11 | harness mock 规则对齐 ADR-0042（双端一致性） | Strong | mock | 未开始 |
