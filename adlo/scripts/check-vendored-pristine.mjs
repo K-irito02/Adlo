@@ -30,7 +30,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { createGit, resolveBase, resolveRepoRoot } from "./lib/git-scope.mjs";
+import { createGit, parseBaseArg, resolveBase, resolveRepoRoot } from "./lib/git-scope.mjs";
 import { vendoredCrates } from "./vendored-crates.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -94,15 +94,6 @@ export function isUpstreamModification(statusLetter) {
   return statusLetter === "M";
 }
 
-function parseBase(argv) {
-  const index = argv.indexOf("--base");
-  if (index >= 0 && argv[index + 1]) {
-    return argv[index + 1];
-  }
-  const inline = argv.find((arg) => arg.startsWith("--base="));
-  return inline ? inline.slice("--base=".length) : "HEAD";
-}
-
 /**
  * 该路径是否已存在于 `base` 的树里。
  *
@@ -147,8 +138,7 @@ function changedVendoredFiles(base) {
 }
 
 function main() {
-  const { base: rawBase } = resolveBase(git, parseBase(process.argv.slice(2)));
-  const base = rawBase;
+  const { base } = resolveBase(git, parseBaseArg(process.argv.slice(2)) ?? "HEAD");
   const crates = vendoredCrates();
   if (crates.length === 0) {
     console.log("[vendored-pristine] 没有登记的 vendored crate，跳过");

@@ -26,7 +26,7 @@ test('docs-only changes skip category-scoped scans but request docs checks', () 
   assert.equal(plan.docs, true);
   assert.equal(plan.categories.ts, false);
   assert.equal(plan.mjs, false);
-  assert.equal(plan.testPlan.run, false);
+  assert.deepEqual(plan.testPlan, { srcChanges: [], cssChanges: [] });
 });
 
 test('TypeScript changes gate TS checks and not CSS or Rust scans', () => {
@@ -47,7 +47,7 @@ test('TypeScript changes gate TS checks and not CSS or Rust scans', () => {
   assert.equal(plan.categories.ts, true);
   assert.equal(plan.steps.typecheck, true);
   assert.deepEqual(plan.testPlan.srcChanges, ['src/app/App.tsx']);
-  assert.equal(plan.testPlan.run, true);
+  assert.deepEqual(plan.testPlan.cssChanges, []);
 });
 
 test('non-frontend TypeScript still triggers TS category gates like pre-commit HAS_TS', () => {
@@ -65,7 +65,7 @@ test('non-frontend TypeScript still triggers TS category gates like pre-commit H
   const packagePlan = planForChanged({ changed: ['adlo/packages/plugin-sdk/src/manifest.ts'] });
   assert.equal(packagePlan.steps.typecheck, false);
   assert.deepEqual(packagePlan.files.frontend, []);
-  assert.equal(packagePlan.testPlan.run, false);
+  assert.deepEqual(packagePlan.testPlan, { srcChanges: [], cssChanges: [] });
 });
 
 test('CSS changes gate CSS scans and CSS guard tests only', () => {
@@ -82,7 +82,7 @@ test('CSS changes gate CSS scans and CSS guard tests only', () => {
   assert.equal(g.sourceAssertions, false);
   assert.equal(g.noCjkSource, false);
   assert.equal(g.rustPlatformCfg, false);
-  assert.equal(plan.testPlan.run, true);
+  assert.deepEqual(plan.testPlan.srcChanges, []);
   assert.deepEqual(plan.testPlan.cssChanges, ['src/styles/regions/x.css']);
 });
 
@@ -92,8 +92,8 @@ test('non-frontend CSS triggers CSS category gates without UI evidence', () => {
   assert.equal(plan.gates.cssArchitecture, true);
   assert.equal(plan.gates.cssVars, true);
   assert.equal(plan.gates.uiEvidence, false);
+  assert.deepEqual(plan.testPlan.srcChanges, []);
   assert.deepEqual(plan.testPlan.cssChanges, []);
-  assert.equal(plan.testPlan.run, false);
 });
 
 test('Rust source changes gate Rust-only scans', () => {
@@ -129,13 +129,17 @@ test('mjs and docs category flags and file lists are derived from the plan', () 
   const mjsFrontend = planForChanged({ changed: ['adlo/frontend/scripts/foo.mjs'] });
   assert.equal(mjsFrontend.categories.mjs, true);
   assert.equal(mjsFrontend.mjs, true);
-  assert.equal(mjsFrontend.steps.mjsCheck, true);
   assert.deepEqual(mjsFrontend.files.mjs, ['scripts/foo.mjs']);
 
   const mjsRepo = planForChanged({ changed: ['adlo/scripts/foo.mjs'] });
   assert.equal(mjsRepo.categories.mjs, true);
-  assert.equal(mjsRepo.steps.mjsCheck, false);
+  assert.equal(mjsRepo.mjs, true);
   assert.deepEqual(mjsRepo.files.mjs, []);
+  assert.deepEqual(Object.keys(mjsFrontend.steps).sort(), [
+    'i18nScans',
+    'rustAffected',
+    'typecheck',
+  ]);
 
   for (const file of [
     '.agents/rules/dev-rules.md',

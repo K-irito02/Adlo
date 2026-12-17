@@ -1,6 +1,11 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, basename } from 'node:path';
-import { createGit, resolveBase, resolveRepoRoot } from '../../scripts/lib/git-scope.mjs';
+import {
+  createGit,
+  parseBaseArg,
+  resolveBase,
+  resolveRepoRoot,
+} from '../../scripts/lib/git-scope.mjs';
 import { zhCN } from '../src/app/i18n/zh-CN/index';
 import { enUS } from '../src/app/i18n/en-US/index';
 
@@ -120,23 +125,8 @@ for (const key of [...allKeys].sort()) {
 
 const changedOnly = process.argv.includes('--changed');
 const strict = process.argv.includes('--strict');
-
-function explicitBaseArg(argv: string[]): string | null {
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === '--base') {
-      const value = argv[index + 1];
-      if (!value || value.startsWith('--')) {
-        throw new Error('--base needs a ref (e.g. --base HEAD)');
-      }
-      return value;
-    }
-    if (arg.startsWith('--base=')) {
-      return arg.slice('--base='.length);
-    }
-  }
-  return null;
-}
+// Shared parseBaseArg only consumes --base; drop the audit mode switches first.
+const baseArgs = process.argv.slice(2).filter((arg) => arg !== '--changed' && arg !== '--strict');
 
 if (changedOnly) {
   // 只找「本次 diff 删掉生产引用、当前却没有任何非测试消费方」的键，避免全量历史债。
@@ -146,7 +136,7 @@ if (changedOnly) {
     process.exit(1);
   }
   const git = createGit(repoRoot);
-  const { base } = resolveBase(git, explicitBaseArg(process.argv.slice(2)));
+  const { base } = resolveBase(git, parseBaseArg(baseArgs));
   const diff = git(['diff', '-U0', base, '--', 'adlo/frontend/src']);
   const removedRefs = new Set<string>();
   let currentFile = '';

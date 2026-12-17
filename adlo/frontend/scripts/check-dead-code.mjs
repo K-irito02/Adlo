@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import {
   changedFiles,
   createGit,
+  parseBaseArg,
   resolveBase,
   resolveRepoRoot,
 } from '../../scripts/lib/git-scope.mjs';
@@ -40,26 +41,6 @@ if (!repoRoot) {
 }
 
 const git = createGit(repoRoot);
-
-function parseBaseArg(argv) {
-  let base = null;
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === '--base') {
-      const value = argv[index + 1];
-      if (!value || value.startsWith('--')) {
-        throw new Error('--base needs a ref (e.g. --base HEAD)');
-      }
-      base = value;
-      index += 1;
-    } else if (arg.startsWith('--base=')) {
-      base = arg.slice('--base='.length);
-    } else {
-      throw new Error(`unknown argument: ${arg}`);
-    }
-  }
-  return base;
-}
 
 const { base } = resolveBase(git, parseBaseArg(process.argv.slice(2)));
 

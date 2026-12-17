@@ -14,6 +14,7 @@ import {
   changedFiles,
   createGit,
   parseAddedLines,
+  parseBaseArg,
   resolveBase,
   resolveRepoRoot,
 } from "./lib/git-scope.mjs";
@@ -240,24 +241,12 @@ function main() {
   }
 
   const git = createGit(repoRoot);
-  const args = process.argv.slice(2);
   let overrideBase = null;
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (arg === "--base") {
-      const value = args[index + 1];
-      if (!value || value.startsWith("--")) {
-        console.error("[hygiene] --base needs a ref (e.g. --base HEAD)");
-        process.exit(2);
-      }
-      overrideBase = value;
-      index += 1;
-    } else if (arg.startsWith("--base=")) {
-      overrideBase = arg.slice("--base=".length);
-    } else {
-      console.error(`[hygiene] unknown argument: ${arg}`);
-      process.exit(2);
-    }
+  try {
+    overrideBase = parseBaseArg(process.argv.slice(2));
+  } catch (error) {
+    console.error(`[hygiene] ${error.message}`);
+    process.exit(2);
   }
   const { base } = resolveBase(git, overrideBase);
   const { files: changed, untracked } = changedFiles(git, base);

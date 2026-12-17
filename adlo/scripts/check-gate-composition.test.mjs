@@ -144,7 +144,7 @@ test("changed gates come from the shared category plan", async () => {
   const docsPlan = planForChanged({ changed: ["docs/architecture/reviews/x.md"] });
   assert.equal(docsPlan.docs, true);
   assert.equal(docsPlan.mjs, false);
-  assert.equal(docsPlan.testPlan.run, false);
+  assert.deepEqual(docsPlan.testPlan, { srcChanges: [], cssChanges: [] });
 
   const changed = readFileSync(
     new URL("../frontend/scripts/check-changed.mjs", import.meta.url),
@@ -172,7 +172,7 @@ test("changed gates come from the shared category plan", async () => {
     "if (plan.docs)",
     "for (const file of mjsFiles)",
     "if (plan.steps.typecheck)",
-    "plan.testPlan.run",
+    "const { srcChanges, cssChanges } = plan.testPlan",
   ]) {
     assert.ok(changed.includes(consumption), `${consumption} must consume the plan`);
   }
@@ -345,7 +345,7 @@ test("diff gates use the shared git scope and check:changed passes its base to a
   for (const moduleUrl of modules) {
     const source = readFileSync(new URL(moduleUrl, import.meta.url), "utf8");
     assert.match(source, /git-scope\.mjs/, `${moduleUrl} must import the shared git scope`);
-    assert.match(source, /--base/, `${moduleUrl} must accept --base`);
+    assert.match(source, /parseBaseArg|--base/, `${moduleUrl} must accept --base`);
     assert.doesNotMatch(
       source,
       /function resolveBase\b/,
@@ -361,6 +361,30 @@ test("diff gates use the shared git scope and check:changed passes its base to a
     const source = readFileSync(new URL(url, import.meta.url), "utf8");
     assert.doesNotMatch(source, expected, `${url} must use parseAddedLines from git-scope`);
   }
+});
+
+test("diff gates share parseBaseArg instead of local --base parsers", () => {
+  const modules = [
+    "./check-css-vars.mjs",
+    "./check-unsafe-safety.mjs",
+    "./check-source-hygiene.mjs",
+    "./check-vendored-pristine.mjs",
+    "../frontend/scripts/check-no-cjk-source.mjs",
+    "../frontend/scripts/check-css-architecture.mjs",
+    "../frontend/scripts/check-dead-code.mjs",
+    "../frontend/scripts/check-i18n-orphans.ts",
+  ];
+  for (const moduleUrl of modules) {
+    const source = readFileSync(new URL(moduleUrl, import.meta.url), "utf8");
+    assert.match(source, /parseBaseArg/, `${moduleUrl} must use the shared parseBaseArg`);
+    assert.doesNotMatch(
+      source,
+      /function (?:parseBase|parseBaseArg|explicitBaseArg)\b/,
+      `${moduleUrl} must not define its own --base parser`,
+    );
+  }
+  const shared = readFileSync(new URL("./lib/git-scope.mjs", import.meta.url), "utf8");
+  assert.match(shared, /export function parseBaseArg\b/);
 });
 
 test("diff gates reject an unknown --base ref instead of ignoring it", () => {

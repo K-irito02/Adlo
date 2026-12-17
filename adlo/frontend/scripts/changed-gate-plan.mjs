@@ -93,15 +93,9 @@ export function planForChanged({ changed = [], options = {} } = {}) {
   };
 
   const steps = {
-    ...gates,
     rustAffected: categories.rustAffected,
-    docsChecks: categories.docs,
-    mjsCheck: mjsFiles.length > 0,
     typecheck: typecheckFiles.length > 0,
-    eslint: lintable.length > 0,
-    prettier: prettierable.length > 0,
     i18nScans: srcChanges.length > 0,
-    tests: srcChanges.length > 0 || cssChanges.length > 0,
   };
 
   return {
@@ -111,7 +105,6 @@ export function planForChanged({ changed = [], options = {} } = {}) {
     mjs: categories.mjs,
     steps,
     testPlan: {
-      run: steps.tests,
       srcChanges,
       cssChanges,
     },
@@ -122,8 +115,6 @@ export function planForChanged({ changed = [], options = {} } = {}) {
       lintable,
       prettierable,
       typecheck: typecheckFiles,
-      srcChanges,
-      cssChanges,
     },
   };
 }

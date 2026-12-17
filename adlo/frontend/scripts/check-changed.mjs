@@ -323,9 +323,9 @@ const prettierable = plan.files.prettierable;
 // 也有它自己的测试，如 dev/previewWorkspaceService/*.test.ts——此前只跑 src/，
 // 导致 15 个 dev 测试文件完全在门禁之外，2026-11-12 retro 修正）。
 // i18n 字典收窄仍只认已知字典路径（i18nTestScopes 对未知路径返回 null → 走 related）。
-const srcChanges = plan.files.srcChanges;
-// CSS 文本锁（测试用 `readFileSync` 读样式表）没有 ES import 边，`vitest related` 选不中它们；只改 CSS 时门禁会一个测试都不跑。这里显式补跑样式锁。
-const cssChanges = plan.files.cssChanges;
+// CSS 文本锁（测试用 `readFileSync` 读样式表）没有 ES import 边，`vitest related` 选不中它们；
+// 只改 CSS 时门禁会一个测试都不跑，这里显式补跑样式锁。
+const { srcChanges, cssChanges } = plan.testPlan;
 const mjsFiles = plan.files.mjs;
 
 // 提交后默认 base 仍是 HEAD：工作区干净时 changed=0，门禁会静默空转（P4 假绿）。
@@ -543,7 +543,7 @@ console.log(
  * 常规门禁（后台并行）与 `--tests-only`（同步）共用同一计划，落在同一 `--base` 变更集。
  */
 function resolveAffectedTestPlans() {
-  if (!plan.testPlan.run) {
+  if (srcChanges.length === 0 && cssChanges.length === 0) {
     return [];
   }
   const flakyTests = loadFlakyTests();

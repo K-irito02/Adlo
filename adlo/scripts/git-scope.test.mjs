@@ -10,6 +10,7 @@ import {
   cleanGitEnv,
   createGit,
   parseAddedLines,
+  parseBaseArg,
   resolveBase,
   resolveRepoRoot,
 } from "./lib/git-scope.mjs";
@@ -104,6 +105,17 @@ test("createGit pins repo root, quotepath, maxBuffer and a clean environment", (
   for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"]) {
     assert.equal(calls[0].options.env[key], undefined);
   }
+});
+
+test("parseBaseArg accepts --base <ref> and --base=<ref>, rejects bad CLI input", () => {
+  assert.equal(parseBaseArg([]), null);
+  assert.equal(parseBaseArg(["--base", "HEAD"]), "HEAD");
+  assert.equal(parseBaseArg(["--base=origin/main"]), "origin/main");
+  assert.equal(parseBaseArg(["--base", "HEAD~1", "--base=main"]), "main");
+  assert.throws(() => parseBaseArg(["--base"]), /--base needs a ref/);
+  assert.throws(() => parseBaseArg(["--base="]), /--base needs a ref/);
+  assert.throws(() => parseBaseArg(["--base", "--skip-tests"]), /--base needs a ref/);
+  assert.throws(() => parseBaseArg(["--unknown"]), /unknown argument: --unknown/);
 });
 
 test("createGit throws on failure unless the caller opts into optional failure", () => {

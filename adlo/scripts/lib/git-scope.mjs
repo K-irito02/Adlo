@@ -15,6 +15,8 @@
  * - `changedFiles` returns tracked diff outputs plus untracked files, all
  *   relative to the repository root and safe for non-ASCII paths.
  * - `parseAddedLines` is the one parser for `git diff -U0` additions.
+ * - `parseBaseArg` parses `--base <ref>` / `--base=<ref>` for single-option
+ *   diff gates, returning `null` when absent and throwing on bad arguments.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -88,6 +90,38 @@ export function createGit(
     const stdout = typeof result.stdout === "string" ? result.stdout : String(result.stdout ?? "");
     return trim ? stdout.trim() : stdout;
   };
+}
+
+/**
+ * Parse a diff gate's `--base <ref>` / `--base=<ref>` CLI argument.
+ *
+ * Absent `--base` returns `null`. A missing ref value (including empty
+ * `--base=`), a following `--flag` where a ref belongs, or any unknown
+ * argument throws an `Error` so gates fail loudly instead of falling back
+ * to the default range.
+ */
+export function parseBaseArg(argv) {
+  let base = null;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--base") {
+      const value = argv[index + 1];
+      if (!value || value.startsWith("--")) {
+        throw new Error("--base needs a ref (e.g. --base HEAD)");
+      }
+      base = value;
+      index += 1;
+    } else if (arg.startsWith("--base=")) {
+      const value = arg.slice("--base=".length);
+      if (!value) {
+        throw new Error("--base needs a ref (e.g. --base HEAD)");
+      }
+      base = value;
+    } else {
+      throw new Error(`unknown argument: ${arg}`);
+    }
+  }
+  return base;
 }
 
 /**
