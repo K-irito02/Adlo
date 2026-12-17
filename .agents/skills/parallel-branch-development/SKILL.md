@@ -257,7 +257,7 @@ Windows 长路径导致 `worktree remove` 失败时见 [`references/troubleshoot
 
 位置 `$WT_ROOT/.sessions/<session>.json`（目录不存在先 `New-Item -ItemType Directory -Force`）；**只写自己的文件，永不改别人的**。工作树占用以“存在 `status: active` 且目录相同”为判据。
 
-登记/收口：`pnpm --dir adlo run worktree:session -- claim <name>` / `close <name> --status merged|done`；提交前 `check` 会拒绝分支不一致的活动会话。
+登记/收口：`pnpm --dir adlo run worktree:session -- claim <name>` / `close <name> --status merged|done`；提交前 `check` 会拒绝分支不一致的活动会话。派发会提交的子代理时把登记 `owner` 交给它（仅 commit 设 `OPENCODE_SESSION_ID=<owner>`，或主代理提交），见 [subagent-commit.md](./references/subagent-commit.md)。
 
 ```json
 {
@@ -276,11 +276,11 @@ Windows 长路径导致 `worktree remove` 失败时见 [`references/troubleshoot
 }
 ```
 
-`mode` = `new-worktree` / `existing-worktree`；`slot` = 工作树目录名；`history` 记录该工作树承载过的分支（固定绑定下一般只有一条，特批换分支后追加）；`status` 状态机 `active → paused → merged / done`（后两者均保留目录）。
+`mode` = `new-worktree`/`existing-worktree`；`slot` = 目录名；`history` 记录承载过的分支（特批换分支后追加）；`status` 状态机 `active → paused → merged / done`。
 
 stale `active`（>24h 未更新）用 `pnpm --dir adlo run worktree:sessions -- --stale-only` 核对，`-- --reap --older-than 3d` 收口：脚本把超阈值条目改为 `paused` 并追加 `notes`，随后 purge 过期已关闭条目。
 
-写注册表文件必须显式 UTF-8 无 BOM（`[System.IO.File]::WriteAllText($p, $json, [System.Text.UTF8Encoding]::new($false))`）；禁止经 PowerShell 管道/重定向传文本（CJK 会被写成 `?`），见规则 `shell-encoding.md`。
+写注册表文件必须 UTF-8 无 BOM（用 `WriteAllText` / `write` 工具）；禁止管道/重定向（CJK 变 `?`），见规则 `shell-encoding.md`。
 
 ---
 

@@ -44,10 +44,11 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
   ```json
   {
     "browser-injection": ["adlo/crates/browser/src/**", "adlo/crates/browser/src/webview2_*.rs"],
-    "downloads-lifecycle": ["adlo/src-tauri/src/commands/download_commands.rs"]
+    "downloads-lifecycle": ["adlo/src-tauri/src/commands/download_commands.rs"],
+    "tooling-hooks": ["adlo/scripts/**", "adlo/frontend/scripts/**", ".husky/**"]
   }
   ```
-  路径支持 `dir/**` 与 `*` 通配（`matchesScopePattern`），**按目录圈 scope**，不要逐文件枚举：修复轮新增的文件会漏归属，快照直接失败，白跑一次快照。
+  路径支持 `dir/**` 与 `*` 通配（`matchesScopePattern`），**按目录圈 scope**，不要逐文件枚举：修复轮新增的文件会漏归属，快照直接失败，白跑一次快照。改动根级钩子/配置（如 `.husky/pre-commit`）时必须把 `.husky/**` 纳入某个 scope；有未归属文件时快照会直接打印可粘贴的 `--scopes` JSON 片段。
 
 - 仓库根：以主代理在提示词里给出的工作树为准。
 - 快照目录：`.review-diffs/`；本轮清单：`manifest-<phase>-rev<N>.md`（由 `review-snapshot.mjs` 生成）。快照会临时 `git add -N` 未跟踪文件，并在退出时恢复索引；若手工生成快照，提交前自行 `git reset -- <untracked>`，否则 `lint-staged` 会拒绝 intent-to-add。

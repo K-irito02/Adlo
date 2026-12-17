@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyActiveClaims, isCodePath, remainingActiveHint } from "./worktree-session.mjs";
+import {
+  classifyActiveClaims,
+  delegatedCommitHint,
+  isCodePath,
+  remainingActiveHint,
+} from "./worktree-session.mjs";
 
 test("code commits require a worktree session; docs/rules do not", () => {
   for (const file of [
@@ -41,6 +46,14 @@ test("classifyActiveClaims separates own and foreign active entries", () => {
     ["old"],
   );
   assert.deepEqual(classifyActiveClaims(active, ""), { self: [], foreign: [] });
+});
+
+test("delegatedCommitHint prints commit-only owner env for subagent retries", () => {
+  assert.equal(delegatedCommitHint([]), null);
+  assert.match(
+    delegatedCommitHint([{ name: "mine", record: { owner: "ses_parent" } }]),
+    /OPENCODE_SESSION_ID=ses_parent \(commit-only env\)/,
+  );
 });
 
 test("remainingActiveHint tells how to retire leftover active claims", () => {

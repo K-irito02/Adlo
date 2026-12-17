@@ -27,6 +27,15 @@ test("commandKey groups repeated commands by head, not per-argument values", () 
     "node ./scripts/check-changed.mjs",
   );
   assert.equal(commandKey(""), "(no command)");
+  assert.equal(commandKey("\nnode scripts/check.mjs --base a\nout"), "node scripts/check.mjs");
+  assert.equal(
+    commandKey("Backing up original state…\nrest"),
+    "(output headline) Backing up original state…",
+  );
+  assert.equal(
+    commandKey("Compiling adl-env v0.1.0"),
+    "(output headline) Compiling adl-env v0.1.0",
+  );
 });
 
 test("summarizeShellOutputs counts repeated commands and their byte volume", () => {

@@ -19,6 +19,10 @@
 
 两轴必须用**两个全新上下文的子代理并行**执行，互不污染；主代理只汇总，**不合并、不重排**两轴结论。
 
+### 单 scope 整轮审查（一次覆盖全部候选）
+
+单会话一轮、全部候选共用一个固定点时，允许只设一个汇总 scope（如 `{"deepening-round": ["adlo/**", ".husky/**"]}`）。两轴子代理仍各写独立 findings 文件（不入库，如 `.review-diffs/standards-r1-revN-findings.md` 与 `spec-r1-revN-findings.md`）；主代理只把两轴结果合并进同一份 `<scope>-r1-revN-report.md`，每条 finding 保留 `轴：Standards` / `轴：Spec` 标注，`上轮问题关闭情况` 按两轴分列。`check-review-gate` 仍只认这一份 scope 报告；根级钩子/配置变更记得把 `.husky/**` 等加入 scope。
+
 ### Standards 轴
 
 - 输入：仓库已经文档化的规范（根 `AGENTS.md`、`adlo/AGENTS.md`、`.agents/rules/**`（含 `dev-rules`、`review-judgements`、`mandatory-testing`、`quality-gates`、`phase-boundary`、`hint-color-usage`、`rust-patterns`、`shell-encoding`）、`CONTRIBUTING.md`、`docs/development/project-engineering-constraints.md`、`docs/design-system/`、`GLOSSARY.md` 等）+ 固定的气味基线（Mysterious Name / Duplicated Code / Feature Envy / Data Clumps / Primitive Obsession / Repeated Switches / Shotgun Surgery / Divergent Change / Speculative Generality / Message Chains / Middle Man / Refused Bequest）。细则基线见 `../root-cause-to-close/references/review-brief.md` §2–§5。

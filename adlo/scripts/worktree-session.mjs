@@ -49,6 +49,15 @@ export function remainingActiveHint(remaining) {
   ];
 }
 
+/** 子代理提交提示：派生的子代理 session id 与登记 owner 不同时，给出 commit-only 环境变量做法。 */
+export function delegatedCommitHint(foreign) {
+  const owner = foreign
+    .map(({ record }) => record?.owner)
+    .find((value) => typeof value === "string" && value.length > 0);
+  if (!owner) return null;
+  return `[worktree:session] delegated subagent? retry the commit with OPENCODE_SESSION_ID=${owner} (commit-only env), or let the parent session commit.`;
+}
+
 function writeEntry(dir, record) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${record.session}.json`);
@@ -286,6 +295,8 @@ function check() {
       console.error(
         "[worktree:session] then retry (worktree:env -- --allow-shared suppresses the env block), or close the old entry after user approval: pnpm --dir adlo run worktree:session -- close <old-session> --status done",
       );
+      const hint = delegatedCommitHint(foreign);
+      if (hint) console.error(hint);
       failed = true;
     } else {
       console.log(

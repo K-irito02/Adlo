@@ -110,6 +110,8 @@
         startOnLoad: true,
         theme: "dark",
         securityLevel: "loose",
+        deterministicIds: true,
+        deterministicIDSeed: "adlo-arch-review",
         themeVariables: {
           background: "#0a0f1a",
           primaryColor: "#1e293b",
@@ -179,7 +181,7 @@
    # 例：Edge headless 截图 + dump-dom 统计
    & "$env:ProgramFiles(x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --disable-gpu --no-first-run --user-data-dir="$env:TEMP\edge-arch" --virtual-time-budget=25000 --screenshot="$env:TEMP\arch.png" "file:///<报告绝对路径>"
    ```
-   `dump-dom` 输出里 `<pre class="mermaid" data-processed="true">` 的个数应等于图数，且不含 `Syntax error`。
+   `dump-dom` 输出里 `<pre class="mermaid" data-processed="true">` 的个数应等于图数，且**逐块**确认每块都有非空 `<svg>`（含 `viewBox` 与节点 `<g>`，不是 `<g></g>`）且没有重复的 `<svg id="mermaid-...">`；全文件不含 `Syntax error`。只数 `data-processed` 不够：多图在同一毫秒并发渲染会共用一个 id，导致后续 `<pre>` 为空或节点被合并进前一张 SVG（仍未报 `Syntax error`）。
 3. 至少在亮 / 暗两极的显示器或截图上确认一次对比度（卡片、badge、琥珀 / 绿色提示块可读）。
 
 ## 7. 交付时正文

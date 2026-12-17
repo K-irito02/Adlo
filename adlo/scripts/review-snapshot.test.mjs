@@ -19,6 +19,7 @@ import {
   readManifestScopeFiles,
   safeSnapshotName,
   suggestScopeGlobs,
+  suggestScopeSnippet,
   validateClaimAck,
   validateTestsAck,
   writeClaimAckTemplate,
@@ -392,6 +393,10 @@ test("suggests directory globs for unowned review files", () => {
     ]),
     ["adlo/frontend/src/app/i18n/__tests__/**", "adlo/frontend/src/styles/**"],
   );
+  assert.deepEqual(JSON.parse(suggestScopeSnippet([".husky/pre-commit"])), {
+    "additional-scope": [".husky/**"],
+  });
+  assert.equal(suggestScopeSnippet([]), null);
 });
 
 test("parses inline review scopes JSON", () => {

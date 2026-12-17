@@ -161,6 +161,13 @@ export function suggestScopeGlobs(files) {
     .map(([dir]) => `${dir}/**`);
 }
 
+/** 未归属文件的可粘贴 --scopes JSON 片段（默认追加为独立 scope，避免与既有 scope 交叉归属）。 */
+export function suggestScopeSnippet(files, scopeName = "additional-scope") {
+  const globs = suggestScopeGlobs(files);
+  if (globs.length === 0) return null;
+  return JSON.stringify({ [scopeName]: globs }, null, 2);
+}
+
 /** 文档/治理文件：P4 不审（P5 统一同步），避免文档措辞把审查轮次拖长。 */
 // 清单真源见 `root-docs.mjs`：根文档增删只改那里，三个门禁脚本自动跟随。
 const ROOT_DOC_SET = new Set(ROOT_DOC_FILES);
@@ -843,10 +850,10 @@ function main() {
         for (const file of ownership.unowned) {
           console.error(`  - ${file}`);
         }
-        console.error("[review-snapshot] suggested globs (paste into --scopes):");
-        for (const glob of suggestScopeGlobs(ownership.unowned)) {
-          console.error(`  - "${glob}"`);
-        }
+        console.error(
+          "[review-snapshot] suggested --scopes snippet (add the globs to an existing scope, or paste as a new scope):",
+        );
+        console.error(suggestScopeSnippet(ownership.unowned) ?? "{}");
         console.error(
           "[review-snapshot] add them to --scopes (or pass --allow-unowned for a deliberate exception).",
         );

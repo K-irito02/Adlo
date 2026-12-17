@@ -19,8 +19,17 @@ test("findDenyHint returns the matched rule and an actionable replacement", () =
   const hit = findDenyHint("Select-String -Path README.md -Pattern x", permissions);
   assert.deepEqual(hit, { resource: "*Select-String*", hint: "grep tool" });
   assert.equal(findDenyHint("Get-Content file.txt", permissions)?.hint, "read tool");
+  assert.deepEqual(findDenyHint("Get-ChildItem adlo/docs -Recurse -Filter SPEC.md", permissions), {
+    resource: "*Get-ChildItem*-Recurse*",
+    hint: "glob tool or `git ls-files`",
+  });
+  assert.deepEqual(findDenyHint("gci adlo -Recurse", permissions), {
+    resource: "*gci*-Recurse*",
+    hint: "glob tool or `git ls-files`",
+  });
+  assert.equal(findDenyHint("Get-ChildItem adlo -Depth 1", permissions), null);
   assert.equal(findDenyHint("node scripts/check.mjs", permissions), null);
-  assert.match(hintFor("*Get-ChildItem -Recurse*"), /glob|git ls-files/);
+  assert.match(hintFor("*Get-ChildItem*-Recurse*"), /glob|git ls-files/);
 });
 
 test("plugin hooks execute.before and throws the hint for denied shell commands", async () => {
@@ -37,6 +46,10 @@ test("plugin hooks execute.before and throws the hint for denied shell commands"
   assert.throws(
     () => before({ tool: "shell", input: { command: "Get-Content x.txt" } }),
     /请改用 read tool/,
+  );
+  assert.throws(
+    () => before({ tool: "shell", input: { command: "Get-ChildItem adlo/docs -Recurse" } }),
+    /请改用 glob tool/,
   );
   assert.doesNotThrow(() => before({ tool: "shell", input: { command: "node app.mjs" } }));
   assert.doesNotThrow(() => before({ tool: "read", input: { filePath: "x.txt" } }));

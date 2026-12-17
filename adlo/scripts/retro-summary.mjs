@@ -5,15 +5,92 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 /**
- * Shell 输出目录（OpenCode `<data>/shell/<project>/`）里每份 `.out` 的第一行是命令。
- * 归组时截到首个 ` --` 之前，避免每个 `--base` 值各成一类。
+ * Shell 输出目录（OpenCode `<data>/shell/<project>/`）的 `.out` 通常首行是命令，
+ * 但空首行/只有 stdout 的输出也存在：找**首个非空行**，能识别为命令才按命令归组
+ * （截到首个 ` --` 之前，避免 `--base` 值各成一类）；否则显式标 `(output headline)`，
+ * 不让输出文案冒充 shell 命令。
  */
+const ANSI_RE = /\u001b\[[0-9;]*m/g;
+const COMMAND_WORDS = new Set([
+  "node",
+  "npm",
+  "npx",
+  "pnpm",
+  "yarn",
+  "cargo",
+  "rustup",
+  "git",
+  "gh",
+  "rg",
+  "python",
+  "py",
+  "pwsh",
+  "powershell",
+  "sh",
+  "bash",
+  "cmd",
+  "mkdir",
+  "rm",
+  "del",
+  "cp",
+  "mv",
+  "ls",
+  "dir",
+  "cat",
+  "type",
+  "echo",
+  "taskkill",
+  "tasklist",
+  "diff",
+  "xcopy",
+  "robocopy",
+  "where",
+]);
+
+export function looksLikeCommandLine(line) {
+  const stripped = String(line).replace(ANSI_RE, "").trim();
+  if (!stripped) return false;
+  if (stripped.startsWith("$")) return stripped.slice(1).trim().length > 0;
+  if (/^[A-Za-z]:[\\/]/.test(stripped) || /^\.[\\/]/.test(stripped)) return true;
+  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(stripped)) return true;
+  const token = stripped.split(/\s+/)[0]?.toLowerCase() ?? "";
+  const base = token.replace(/\.(exe|cmd|bat|ps1|mjs|cjs|js|ts)$/i, "");
+  if (COMMAND_WORDS.has(base)) return true;
+  if (
+    [
+      "get",
+      "set",
+      "new",
+      "remove",
+      "select",
+      "test",
+      "invoke",
+      "resolve",
+      "start",
+      "stop",
+      "write",
+      "copy",
+      "move",
+    ].some((verb) => base.startsWith(`${verb}-`))
+  ) {
+    return true;
+  }
+  return /\.(mjs|cjs|js|ts|tsx|ps1|py|sh|exe|cmd|bat)$/i.test(token);
+}
+
 export function commandKey(outputText) {
-  const first = (String(outputText).split(/\r?\n/, 1)[0] ?? "").trim();
+  const first =
+    String(outputText)
+      .replace(ANSI_RE, "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find(Boolean) ?? "";
   if (!first) return "(no command)";
-  const stripped = first.replace(/^\$\s+/, "");
-  const head = stripped.split(/\s+--| > | 2>&1/)[0]?.trim() ?? stripped;
-  return head.length > 120 ? `${head.slice(0, 117)}...` : head;
+  const isCommand = looksLikeCommandLine(first);
+  const raw = isCommand ? first.replace(/^\$\s*/, "") : first;
+  const head = raw.split(/\s+--| > | 2>&1/)[0]?.trim() ?? raw;
+  const truncated = head.length > 120 ? `${head.slice(0, 117)}...` : head;
+  return isCommand ? truncated : `(output headline) ${truncated}`;
 }
 
 /** 统计 shell 输出的命令频次与体积，供 retro 判断重复的昂贵命令。 */
