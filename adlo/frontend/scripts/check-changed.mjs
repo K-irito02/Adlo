@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import { i18nTestScopes } from './i18n-test-scope.mjs';
 import { isRustPath } from '../../scripts/check-rust-changed.mjs';
 import { GOVERNANCE_DOC_PATTERN } from '../../scripts/root-docs.mjs';
+import { planChangedGates } from './changed-gate-plan.mjs';
 
 const options = parseArgs(process.argv.slice(2));
 
@@ -350,6 +351,7 @@ const changed = repoChanged
   .filter((file) => file.startsWith(prefix))
   .map((file) => file.slice(prefix.length));
 const rustChanged = repoChanged.some((file) => isRustPath(file));
+const gates = planChangedGates({ changed, rustChanged });
 
 // 提交后默认 base 仍是 HEAD：工作区干净时 changed=0，门禁会静默空转（P4 假绿）。
 // 明确失败并给出可执行的修正命令；`--base merge-base` 是提交后审查的推荐入口。
@@ -429,24 +431,64 @@ run(
   'bridge parity (changed files only)',
   `node ../scripts/check-bridge-parity.mjs --base ${quote(base)}`,
 );
-run('css architecture', 'node scripts/check-css-architecture.mjs');
-run('css duplicate globals', 'node ../scripts/check-css-globals.mjs');
-run('css cascade overlap', 'node ../scripts/check-css-cascade.mjs');
-run('css variables', 'node ../scripts/check-css-vars.mjs');
-run('dead code (changed files only)', 'node scripts/check-dead-code.mjs');
-run('test selectors', 'node ../scripts/check-test-selectors.mjs');
-run('source assertions', 'node ../scripts/check-source-assertions.mjs');
-run('css guard tests', 'node ../scripts/check-css-guard-tests.mjs');
-run('rust platform cfg', 'node ../scripts/check-rust-platform-cfg.mjs');
-if (cssChanges.length > 0) {
+if (gates.cssArchitecture) {
+  run('css architecture', 'node scripts/check-css-architecture.mjs');
+} else {
+  console.log('[check:changed] css architecture skipped (no CSS changes)');
+}
+if (gates.cssGlobals) {
+  run('css duplicate globals', 'node ../scripts/check-css-globals.mjs');
+} else {
+  console.log('[check:changed] css duplicate globals skipped (no CSS changes)');
+}
+if (gates.cssCascade) {
+  run('css cascade overlap', 'node ../scripts/check-css-cascade.mjs');
+} else {
+  console.log('[check:changed] css cascade overlap skipped (no CSS changes)');
+}
+if (gates.cssVars) {
+  run('css variables', 'node ../scripts/check-css-vars.mjs');
+} else {
+  console.log('[check:changed] css variables skipped (no CSS changes)');
+}
+if (gates.deadCode) {
+  run('dead code (changed files only)', 'node scripts/check-dead-code.mjs');
+} else {
+  console.log('[check:changed] dead code skipped (no TS changes)');
+}
+if (gates.testSelectors) {
+  run('test selectors', 'node ../scripts/check-test-selectors.mjs');
+} else {
+  console.log('[check:changed] test selectors skipped (no TS changes)');
+}
+if (gates.sourceAssertions) {
+  run('source assertions', 'node ../scripts/check-source-assertions.mjs');
+} else {
+  console.log('[check:changed] source assertions skipped (no TS changes)');
+}
+if (gates.cssGuardTests) {
+  run('css guard tests', 'node ../scripts/check-css-guard-tests.mjs');
+} else {
+  console.log('[check:changed] css guard tests skipped (no TS/CSS changes)');
+}
+if (gates.rustPlatformCfg) {
+  run('rust platform cfg', 'node ../scripts/check-rust-platform-cfg.mjs');
+} else {
+  console.log('[check:changed] rust platform cfg skipped (no Rust changes)');
+}
+if (gates.uiEvidence) {
   run('ui evidence', `node ../scripts/check-ui-evidence.mjs --base ${quote(base)}`);
 } else {
   console.log('[check:changed] ui evidence skipped (no CSS changes)');
 }
-run(
-  'unsafe safety (changed rust)',
-  `node ../scripts/check-unsafe-safety.mjs --base ${quote(base)}`,
-);
+if (gates.unsafeSafety) {
+  run(
+    'unsafe safety (changed rust)',
+    `node ../scripts/check-unsafe-safety.mjs --base ${quote(base)}`,
+  );
+} else {
+  console.log('[check:changed] unsafe safety skipped (no Rust changes)');
+}
 for (const file of changed.filter((f) => f.endsWith('.mjs'))) {
   run(`node --check ${file}`, `node --check ${quote(file)}`);
 }
@@ -455,9 +497,13 @@ for (const file of changed.filter((f) => f.endsWith('.mjs'))) {
 if (srcChanges.length > 0) {
   run('i18n coverage', 'npx tsx scripts/check-i18n-coverage.ts');
   run('i18n orphan regressions', 'npx tsx scripts/check-i18n-orphans.ts --changed');
-  run('no bare CJK source', 'node scripts/check-no-cjk-source.mjs');
 } else {
   console.log('[check:changed] i18n/source scans skipped (no frontend source changes)');
+}
+if (gates.noCjkSource) {
+  run('no bare CJK source', 'node scripts/check-no-cjk-source.mjs');
+} else {
+  console.log('[check:changed] no bare CJK source skipped (no TS changes)');
 }
 run('glossary', 'npx tsx scripts/check-glossary.ts');
 

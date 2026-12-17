@@ -96,6 +96,31 @@ test("pre-push skips code gates for tag-only pushes", () => {
   assert.match(hook, /pnpm run check:repo/);
 });
 
+test("changed gates come from the shared category plan", () => {
+  const changed = readFileSync(
+    new URL("../frontend/scripts/check-changed.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(changed, /import \{ planChangedGates \} from '\.\/changed-gate-plan\.mjs'/);
+  assert.match(changed, /const gates = planChangedGates\(\{ changed, rustChanged \}\)/);
+  for (const guard of [
+    "if (gates.cssArchitecture)",
+    "if (gates.cssGlobals)",
+    "if (gates.cssCascade)",
+    "if (gates.cssVars)",
+    "if (gates.deadCode)",
+    "if (gates.testSelectors)",
+    "if (gates.sourceAssertions)",
+    "if (gates.cssGuardTests)",
+    "if (gates.rustPlatformCfg)",
+    "if (gates.uiEvidence)",
+    "if (gates.unsafeSafety)",
+    "if (gates.noCjkSource)",
+  ]) {
+    assert.ok(changed.includes(guard), `${guard} must gate its category-scoped scan`);
+  }
+});
+
 test("daily check:changed wires affected Rust tests and accepts --base", () => {
   const text = readFileSync(
     new URL("../frontend/scripts/check-changed.mjs", import.meta.url),
