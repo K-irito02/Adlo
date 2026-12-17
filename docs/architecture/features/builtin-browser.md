@@ -93,8 +93,8 @@
 | 外部打开兜底与单实例 | 默认关联指向 Adlo 时，应用内「在外部浏览器打开」开其它已安装浏览器；二次启动经命名 mutex + 命名管道转发目标到主实例并由 `external_open_take_pending` 消费；Windows 非测试构建使用 GUI 子系统避免控制台闪窗。 |
 | 打开方式收敛 | `LinkOpenMethod` 仅 `middle`（默认中心）/ `panel`；`FileOpenMethod` 与 `external` 移除，本地文件链接固定右侧文件面板；「外部链接打开位置」独立控制系统交给 Adlo 的链接（仅三项全部默认时显示）。 |
 | 菜单卡片滚动条规范 | 所有可滚动菜单卡片使用 `MenuScrollArea` / `RevealScrollbar` 细线 overlay 垂直+水平滚动条（静止 3px → 悬停/激活 5px，不占布局），隐藏系统原生条；嵌套子菜单展开时一级滚动区 `overflow: visible` 放行。 |
-| 浏览器工具栏窄态抽屉 | 中心与右侧面板工具栏共用 `.adl-tool-context__browser-mid` 容器查询，按 `190/165/125/85/48px` 逐档抽屉式收起搜索框/切换/刷新/前进/后退，隐藏态 `visibility: hidden` 离开 Tab 顺序。 |
-| 新建标签页窄态 | `browser-landing / inline-size` 容器移到内层 wrapper 以隔离 fixed 弹窗；`≤320px` 收紧内边距/响应式快捷与端口网格/footer 换行，`≤240px` 单列端口/纵向 footer/隐藏分隔线并禁用按钮换行。 |
+| 浏览器工具栏窄态 | 中心工具栏（最小显示宽度 360px）在 `@container adlo-browser-toolbar-mid (max-width: 200px)` 下保留地址框紧凑图标态：仅隐藏文本预览并收紧内边距/间距，复制/收藏按钮在该宽度下完整显示；右侧面板工具栏中段内层 `min-width: 260px`，面板变窄时由中段 `overflow: hidden` 右缘连续抽屉式裁剪，不逐项隐藏控件。 |
+| 新建标签页窄态 | 中心与右侧面板着陆页共用 360px 最小布局宽度（右侧 `.adl-rightpanel .adl-browser-landing { min-width: var(--center-width-min, 360px); }`）；右侧主区窄于 360px 时保持同款布局并由应用右边缘（`.adl-tool-primary--browser` `overflow: hidden`）裁剪，不再有按宽度重排的 `@container browser-landing` 查询。 |
 
 ## 已知限制
 

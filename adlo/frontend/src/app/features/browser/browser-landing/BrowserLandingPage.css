@@ -4,6 +4,12 @@
   overflow: hidden;
 }
 
+/* 右侧面板着陆页与中心共用 360px 最小布局宽度：面板主区更窄时不再重排，
+   保持同款布局并由应用右边缘（.adl-tool-primary--browser / 面板溢出隐藏）裁剪。 */
+.adl-rightpanel .adl-browser-landing {
+  min-width: var(--center-width-min, 360px);
+}
+
 .adl-browser-landing__container {
   position: relative;
   z-index: 1;
@@ -13,7 +19,6 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  container: browser-landing / inline-size;
 }
 
 .adl-browser-landing__content {
@@ -125,39 +130,4 @@
   font-size: 13px;
   color: var(--text-muted);
   font-style: italic;
-}
-
-@container browser-landing (max-width: 320px) {
-  .adl-browser-landing__content {
-    padding: 24px 20px 56px;
-  }
-
-  .adl-browser-landing__footer {
-    bottom: 14px;
-    left: 6px;
-    right: 6px;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-  }
-}
-
-@container browser-landing (max-width: 240px) {
-  .adl-browser-landing__content {
-    padding: 14px 10px 70px;
-  }
-
-  .adl-browser-landing__footer {
-    flex-direction: column;
-    bottom: 8px;
-    gap: 2px;
-  }
-
-  .adl-browser-landing__footer-btn {
-    padding: 4px 6px;
-    font-size: 11px;
-  }
-
-  .adl-browser-landing__footer-divider {
-    display: none;
-  }
 }

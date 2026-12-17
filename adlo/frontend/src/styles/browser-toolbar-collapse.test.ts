@@ -21,48 +21,102 @@ const centerToolbar = readFileSync(
   'utf-8',
 );
 
-const THRESHOLDS = [190, 165, 125, 85, 48] as const;
+const CONTAINER_PREFIX = '@container adlo-browser-toolbar-mid';
+const COMPACT_HEADER = '@container adlo-browser-toolbar-mid (max-width: 200px)';
+const COMPACT_ADDRESS_SELECTOR =
+  '.adl-center-browser .adl-tool-context__browser-mid-inner > .adl-tool-search--address';
+const COMPACT_PREVIEW_SELECTOR =
+  '.adl-center-browser .adl-tool-context__browser-mid-inner .adl-tool-search__preview';
+const DRAWER_INNER_SELECTOR =
+  '.adl-tool-panel--browser:not(.adl-center-browser) .adl-tool-context__browser-mid-inner';
+const MID_SELECTOR = '.adl-tool-panel--browser .adl-tool-context__browser-mid';
+const MID_INNER_SELECTOR = '.adl-tool-panel--browser .adl-tool-context__browser-mid-inner';
+const MID_CHILD_SELECTOR =
+  '.adl-tool-panel--browser .adl-tool-context__browser-mid-inner > :not(.adl-tool-search--address)';
+const ADDRESS_SELECTOR =
+  '.adl-tool-panel--browser .adl-tool-context__browser-mid-inner > .adl-tool-search--address';
+const FIXED_CONTROLS_SELECTOR =
+  '.adl-tool-panel--browser .adl-tool-context .tooltip-trigger, .adl-tool-panel--browser .adl-tool-context__group--files-actions, .adl-tool-panel--browser .adl-tool-context__iconbtn, .adl-tool-panel--browser .adl-tool-context__separator';
+const SEARCH_CONTROLS_SELECTOR =
+  '.adl-tool-context__browser-mid-inner .adl-tool-search__icon, .adl-tool-context__browser-mid-inner .adl-tool-search--address > .adl-copy-btn, .adl-tool-context__browser-mid-inner .adl-tool-search--address > .tooltip-trigger';
+
 const normalize = (value: string) => value.replace(/\s+/g, ' ').trim();
 
-function containerRules(css: string, containerSelector: string) {
-  const block = findRuleGroups(css, containerSelector)[0];
-  expect(block, `missing ${containerSelector}`).toBeDefined();
-  return listRuleGroups(block ?? '');
+function exactNormalizedRule(css: string, selector: string): string | null {
+  const normalized = normalize(selector);
+  return listRuleGroups(css).find((rule) => normalize(rule.selector) === normalized)?.body ?? null;
 }
 
-function drawerRules(threshold: (typeof THRESHOLDS)[number]) {
-  return containerRules(
-    toolbarCss,
-    `@container adlo-browser-toolbar-mid (max-width: ${threshold}px)`,
+function declarationValue(body: string | null, property: string): string | null {
+  if (!body) {
+    return null;
+  }
+  for (const declaration of normalize(body).split(';')) {
+    const separator = declaration.indexOf(':');
+    if (separator === -1) {
+      continue;
+    }
+    if (declaration.slice(0, separator).trim().toLowerCase() === property) {
+      return declaration.slice(separator + 1).trim();
+    }
+  }
+  return null;
+}
+
+function isHideDeclaration(declaration: string): boolean {
+  const separator = declaration.indexOf(':');
+  if (separator === -1) {
+    return false;
+  }
+  const property = declaration.slice(0, separator).trim().toLowerCase();
+  const value = declaration
+    .slice(separator + 1)
+    .trim()
+    .toLowerCase();
+  if (
+    (['max-width', 'width', 'opacity'].includes(property) && value === '0') ||
+    (property === 'visibility' && value === 'hidden') ||
+    (property === 'pointer-events' && value === 'none')
+  ) {
+    return true;
+  }
+  return property === 'display' && value === 'none';
+}
+
+interface ToolbarContainerQuery {
+  header: string;
+  rules: { selector: string; body: string }[];
+}
+
+function toolbarContainerQueries(css: string): ToolbarContainerQuery[] {
+  return findRuleGroups(css, CONTAINER_PREFIX).map((block) => ({
+    header: normalize(block.slice(0, block.indexOf('{')).replace(/\/\*[\s\S]*?\*\//g, '')),
+    rules: listRuleGroups(block),
+  }));
+}
+
+function containerHideViolations(css: string): string[] {
+  return toolbarContainerQueries(css).flatMap(({ header, rules }) =>
+    rules.flatMap((rule) => {
+      const selector = normalize(rule.selector);
+      const declarations = normalize(rule.body)
+        .split(';')
+        .map((declaration) => declaration.trim())
+        .filter(Boolean);
+      const hiding = declarations.filter(isHideDeclaration);
+      if (hiding.length === 0) {
+        return [];
+      }
+      const onlyPreviewDisplayNone =
+        selector === COMPACT_PREVIEW_SELECTOR &&
+        hiding.length === 1 &&
+        hiding[0].replace(/\s+/g, '') === 'display:none';
+      return onlyPreviewDisplayNone ? [] : [`${header} :: ${selector} :: ${hiding.join(', ')}`];
+    }),
   );
 }
 
-function ruleBodyMatching(rules: { selector: string; body: string }[], selectorPart: string) {
-  const rule = rules.find((candidate) => candidate.selector.includes(selectorPart));
-  expect(rule, `missing rule containing ${selectorPart}`).toBeDefined();
-  return normalize(rule?.body ?? '');
-}
-
-function expectHiddenDrawerBody(body: string) {
-  expect(body).toContain('max-width: 0');
-  expect(body).toContain('opacity: 0');
-  expect(body).toContain('visibility: hidden');
-  expect(body).toContain('pointer-events: none');
-  expect(body).toContain('visibility 0s linear var(--duration-200)');
-}
-
-function instantHideViolations(css: string): string[] {
-  return THRESHOLDS.flatMap((threshold) =>
-    findRuleGroups(css, `@container adlo-browser-toolbar-mid (max-width: ${threshold}px)`).flatMap(
-      (block) =>
-        listRuleGroups(block)
-          .filter((rule) => /display\s*:\s*none/.test(rule.body))
-          .map((rule) => `${threshold}:${rule.selector}`),
-    ),
-  );
-}
-
-describe('browser toolbar narrow-state collapse', () => {
+describe('browser toolbar narrow behavior', () => {
   it('wraps the middle zone in both the center and right-panel toolbars', () => {
     for (const source of [panelToolbar, centerToolbar]) {
       expect(source).toContain('<div className="adl-tool-context__browser-mid">');
@@ -73,108 +127,87 @@ describe('browser toolbar narrow-state collapse', () => {
     }
   });
 
-  it('progressively collapses the middle zone element by element as space shrinks', () => {
-    const toolbarMid = ruleBody(
-      toolbarCss,
-      '.adl-tool-panel--browser .adl-tool-context__browser-mid',
-    );
-    expect(normalize(toolbarMid ?? '')).toContain(
-      'container: adlo-browser-toolbar-mid / inline-size',
+  it('keeps the center address box visible as an icon-only compact state at minimum width', () => {
+    const toolbarMid = exactNormalizedRule(toolbarCss, MID_SELECTOR);
+    expect(declarationValue(toolbarMid, 'container')).toBe(
+      'adlo-browser-toolbar-mid / inline-size',
     );
 
-    for (const threshold of THRESHOLDS) {
-      expect(
-        findRuleGroups(
-          toolbarCss,
-          `@container adlo-browser-toolbar-mid (max-width: ${threshold}px)`,
-        ).length,
-        `threshold ${threshold}px`,
-      ).toBeGreaterThan(0);
-    }
+    const queries = toolbarContainerQueries(toolbarCss);
+    expect(queries.map((query) => query.header)).toEqual([COMPACT_HEADER]);
 
-    expectHiddenDrawerBody(ruleBodyMatching(drawerRules(190), '> .adl-tool-search--address'));
-    expect(ruleBodyMatching(drawerRules(190), '> .adl-tool-search--address')).toContain(
-      'flex-grow: 0',
+    const compact = queries[0].rules;
+    expect(compact.map((rule) => normalize(rule.selector))).toEqual([
+      COMPACT_ADDRESS_SELECTOR,
+      COMPACT_PREVIEW_SELECTOR,
+    ]);
+
+    const addressRule = compact.find(
+      (rule) => normalize(rule.selector) === COMPACT_ADDRESS_SELECTOR,
     );
+    expect(declarationValue(addressRule?.body ?? null, 'padding')).toBe('0 var(--space-1)');
+    expect(declarationValue(addressRule?.body ?? null, 'gap')).toBe('var(--space-0-5)');
 
-    for (const [threshold, selectorPart] of [
-      [165, ':has(.adl-browser-nav-mode-switch)'],
-      [125, ':has(.adl-tool-context__browser-mid-btn--refresh)'],
-      [85, ':has(.adl-tool-context__browser-mid-btn--forward)'],
-      [48, ':has(.adl-tool-context__browser-mid-btn--back)'],
-    ] as const) {
-      const body = ruleBodyMatching(drawerRules(threshold), selectorPart);
-      expectHiddenDrawerBody(body);
-      expect(body).toContain('margin-right: 0');
-    }
+    const previewRule = compact.find(
+      (rule) => normalize(rule.selector) === COMPACT_PREVIEW_SELECTOR,
+    );
+    expect(declarationValue(previewRule?.body ?? null, 'display')).toBe('none');
   });
 
-  it('uses drawer-style width/opacity collapse rather than instant display:none', () => {
-    expect(instantHideViolations(toolbarCss)).toEqual([]);
-    // 正向对照：同一提取管道对历史 bug 写法返回违规。
-    expect(
-      instantHideViolations(
-        '@container adlo-browser-toolbar-mid (max-width: 190px) { .x { display: none; } }',
-      ),
-    ).toEqual(['190:.x']);
+  it('clips the right-panel middle zone as a drawer instead of hiding controls', () => {
+    const drawerInner = exactNormalizedRule(toolbarCss, DRAWER_INNER_SELECTOR);
+    expect(declarationValue(drawerInner, 'min-width')).toBe('260px');
 
-    const allRules = listRuleGroups(toolbarCss);
-    const triggerRule = allRules.find(
-      (rule) =>
-        rule.selector.includes('> :not(.adl-tool-search--address)') &&
-        rule.selector.includes('.adl-tool-context__browser-mid-inner'),
-    );
-    expect(triggerRule).toBeDefined();
-    const triggerBody = normalize(triggerRule?.body ?? '');
-    for (const declaration of [
-      'max-width: 32px',
-      'margin-right: var(--space-1-5)',
-      'opacity: 1',
-      'visibility: visible',
-      'max-width var(--duration-200)',
-      'margin-right var(--duration-200)',
-      'visibility 0s linear 0s',
-    ]) {
-      expect(triggerBody).toContain(declaration);
-    }
+    const toolbarMid = exactNormalizedRule(toolbarCss, MID_SELECTOR);
+    expect(declarationValue(toolbarMid, 'overflow')).toBe('hidden');
 
-    const searchRule = allRules.find(
-      (rule) =>
-        rule.selector.includes('> .adl-tool-search--address') &&
-        rule.selector.includes('.adl-tool-context__browser-mid-inner'),
-    );
-    expect(searchRule).toBeDefined();
-    const searchBody = normalize(searchRule?.body ?? '');
-    for (const declaration of [
-      'flex: 1 1 0',
-      'max-width: 100%',
-      'opacity: 1',
-      'visibility: visible',
-      'flex-grow var(--duration-200)',
-      'visibility 0s linear 0s',
-    ]) {
-      expect(searchBody).toContain(declaration);
-    }
+    const violations = containerHideViolations(toolbarCss);
+    expect(violations).toEqual([]);
+
+    // 正向对照：历史抽屉隐藏写法由同一条检测管道报出。
+    const historicalBugCss = `
+      @container adlo-browser-toolbar-mid (max-width: 190px) {
+        .legacy-target {
+          max-width: 0;
+          opacity: 0;
+          visibility: hidden;
+          pointer-events: none;
+        }
+      }
+    `;
+    expect(containerHideViolations(historicalBugCss)).toEqual([
+      '@container adlo-browser-toolbar-mid (max-width: 190px) :: .legacy-target :: max-width: 0, opacity: 0, visibility: hidden, pointer-events: none',
+    ]);
+
+    // 预览文本的紧凑态隐藏是允许项，本用例确认该写法不被误报。
+    const allowedCompactCss = `
+      @container adlo-browser-toolbar-mid (max-width: 200px) {
+        ${COMPACT_PREVIEW_SELECTOR} { display: none; }
+      }
+    `;
+    expect(containerHideViolations(allowedCompactCss)).toEqual([]);
   });
 
-  it('keeps fixed toolbar controls from shrinking/overlapping', () => {
-    const fixedRule = listRuleGroups(toolbarCss).find(
-      (rule) =>
-        rule.selector.includes('.adl-tool-context .tooltip-trigger') &&
-        rule.selector.includes('.adl-tool-context__group--files-actions') &&
-        rule.selector.includes('.adl-tool-context__iconbtn') &&
-        rule.selector.includes('.adl-tool-context__separator'),
-    );
-    expect(fixedRule).toBeDefined();
-    expect(normalize(fixedRule?.body ?? '')).toContain('flex-shrink: 0');
+  it('keeps layout constraints for the middle zone and fixed controls', () => {
+    const innerBody = exactNormalizedRule(toolbarCss, MID_INNER_SELECTOR);
+    expect(declarationValue(innerBody, 'display')).toBe('flex');
+    expect(declarationValue(innerBody, 'width')).toBe('100%');
+    expect(declarationValue(innerBody, 'min-width')).toBe('0');
 
-    const searchControlsRule = listRuleGroups(toolbarCss).find(
-      (rule) =>
-        rule.selector.includes('.adl-tool-search--address > .adl-copy-btn') &&
-        rule.selector.includes('.adl-tool-search--address > .tooltip-trigger'),
-    );
-    expect(searchControlsRule).toBeDefined();
-    expect(normalize(searchControlsRule?.body ?? '')).toContain('flex-shrink: 0');
+    const childBody = exactNormalizedRule(toolbarCss, MID_CHILD_SELECTOR);
+    expect(declarationValue(childBody, 'flex-shrink')).toBe('0');
+    expect(declarationValue(childBody, 'margin-right')).toBe('var(--space-1-5)');
+
+    const addressBody = exactNormalizedRule(toolbarCss, ADDRESS_SELECTOR);
+    expect(declarationValue(addressBody, 'flex')).toBe('1 1 0');
+    expect(declarationValue(addressBody, 'min-width')).toBe('0');
+    expect(declarationValue(addressBody, 'max-width')).toBe('100%');
+
+    const fixedBody = exactNormalizedRule(toolbarCss, FIXED_CONTROLS_SELECTOR);
+    expect(declarationValue(fixedBody, 'flex-shrink')).toBe('0');
+
+    const searchControlsBody = exactNormalizedRule(toolbarCss, SEARCH_CONTROLS_SELECTOR);
+    expect(declarationValue(searchControlsBody, 'flex-shrink')).toBe('0');
   });
 
   it('lets terminal and hamburger submenus escape their first-level scroll areas while open', () => {

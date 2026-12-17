@@ -12,7 +12,7 @@
 
 ## 工具栏
 
-浏览器工具栏（中心与右侧面板同构）按可用宽度分档抽屉式收起两个分隔线之间的区域：`≤190px` 收起地址搜索框、`≤165px` 收起导航模式切换、`≤125px` 收起刷新、`≤85px` 收起前进、`≤48px` 收起后退；收起过程用 `max-width/margin/opacity/visibility` 过渡（隐藏后从 Tab 顺序移除）。
+浏览器工具栏（中心与右侧面板）把两个分隔线之间的区域包在 `.adl-tool-context__browser-mid` > `.adl-tool-context__browser-mid-inner` 中。中心工具栏最小显示宽度（360px）下，中段 `≤200px` 时地址搜索框保持紧凑图标态（仅隐藏文本预览，收紧内边距/间距，复制/收藏按钮完整显示）。右侧面板工具栏中段内层 `min-width: 260px`，面板变窄时控件保持布局并由中段右缘（`overflow: hidden`）连续抽屉式裁剪，不逐项隐藏。
 
 ### 定位选择器
 
@@ -631,12 +631,12 @@ await page.click('button[aria-label="新建目录"]');
 
 | 选择器 | 说明 |
 |--------|------|
-| `.adl-browser-landing` | 引导页容器 |
-| `.adl-browser-landing__container` | 引导页内层容器（`container: browser-landing / inline-size`，隔离 fixed 弹窗包含块） |
-| `.adl-browser-landing__content` | 内容区域（`≤320px` / `≤240px` 收紧内边距） |
-| `.adl-browser-landing__footer` | 底部工具栏（`≤320px` 可换行、`≤240px` 纵向排列并隐藏分隔线） |
+| `.adl-browser-landing` | 引导页容器（`position: absolute; inset: 0; overflow: hidden`；右侧面板内 `min-width: var(--center-width-min, 360px)`） |
+| `.adl-browser-landing__container` | 引导页内层容器（纵向 flex 居中布局） |
+| `.adl-browser-landing__content` | 内容区域（`padding: 40px`，与中心 360px 最小布局一致） |
+| `.adl-browser-landing__footer` | 底部工具栏（单行居中对齐） |
 
-> 窄态响应式（容器查询）：`≤320px` 快捷导航改 `grid auto-fill minmax(48px,1fr)`、端口列表改 `minmax(132px,1fr)`；`≤240px` 快捷导航缩至 `minmax(44px,1fr)` 且端口单列。中心 `>320px` 保持原布局。
+> 最小显示宽度裁剪：中心与右侧面板着陆页共用 360px 最小布局宽度；右侧主区窄于 360px 时保持 360px 布局，超出部分由应用右边缘裁剪（宿主 `.adl-tool-primary--browser` `overflow: hidden`），不再使用按宽度重排的容器查询。
 
 #### 快捷导航
 

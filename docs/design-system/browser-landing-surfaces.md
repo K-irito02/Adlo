@@ -40,12 +40,11 @@
   键盘 Tab 仍保持展开。
 - 图标悬停圆底 22px；百分比悬停底色 2px 圆角。
 
-## 窄态响应式（容器查询）
+## 最小显示宽度与裁剪（2026-12）
 
-- 内层 `.adl-browser-landing__container` 为 `browser-landing / inline-size` 容器；root 不设容器类型，保证行内 fixed 弹窗（端口详情/重命名）仍相对视口定位。
-- `≤320px`：内容内边距收紧为 `24px 20px 56px`，footer 允许换行；快捷站点切为 `grid repeat(auto-fill, minmax(48px, 1fr))`，本地端口切为 `minmax(132px, 1fr)` 网格。
-- `≤240px`：内边距 `14px 10px 70px`；快捷站点缩为 `minmax(44px, 1fr)`（40px 卡片 / 28px 图标）；端口列表单列 `1fr`；footer 纵向排列并隐藏分隔线，按钮保持 `white-space: nowrap`。
-- 中心在 `>320px` 保持原始居中布局不变。
+- 中心与右侧面板着陆页共用 `--center-width-min`（360px）作为最小布局宽度；`.adl-rightpanel .adl-browser-landing` 通过 `min-width: var(--center-width-min, 360px)` 保持与中心 360px 同款布局（content 内边距 40px、快捷站点 flex-wrap、本地端口基础布局、单行 footer）。
+- 右侧主区窄于 360px 时保持 360px 布局不再重排，超出部分由应用右边缘裁剪（宿主 `.adl-tool-primary--browser` 与 `.adl-browser-landing` 均 `overflow: hidden`）。
+- 不再使用 `@container browser-landing` 容器查询做窄态重排；`.adl-browser-landing__container` 仅保留内层纵向居中布局。
 
 ## 相关原型
 
