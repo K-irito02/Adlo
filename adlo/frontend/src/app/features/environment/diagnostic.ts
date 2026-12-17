@@ -1,5 +1,10 @@
 import { formatT } from '@i18n/formatT';
 import type { CopyDict } from '@i18n';
+import {
+  ENV_DETECTABLE_ROW_KEYS,
+  envDepDescriptorForRow,
+  type EnvDescriptorRowKey,
+} from '../../../shared/envDeps';
 import type { EnvDepKey } from './EnvDepRow';
 import { envDepStatusLabel, isEnvDepReady, sourceLabelFor } from './EnvDepRow';
 import { envDepLabel } from './depLabels';
@@ -33,21 +38,21 @@ interface DiagnosticMeta {
   userAgent: string;
 }
 
-/** 依赖 → runbook 映射（git/bash 共用同一份）。 */
-const DEP_RUNBOOK: Record<EnvDepKey, RunbookKey> = {
-  node: 'env-node',
-  git: 'env-git-bash',
-  bash: 'env-git-bash',
-  webview2: 'env-webview2',
-  adlserver: 'env-adlserver',
-  net: 'env-net-download',
-  model: 'env-model-credential',
-};
-
 /** 诊断报告列出的可检测依赖（含网络），顺序即设置组/向导顺序；模型行固定最后。 */
-const DETECTABLE_DEPS = ['node', 'git', 'bash', 'webview2', 'adlserver', 'net'] as const;
+const DETECTABLE_DEPS = ENV_DETECTABLE_ROW_KEYS;
 
-function isDetectableReady(status: EnvStatus, dep: (typeof DETECTABLE_DEPS)[number]): boolean {
+/** 模型引导行不属于环境依赖 manifest，但共享一份固定 runbook。 */
+const MODEL_RUNBOOK: RunbookKey = 'env-model-credential';
+
+function depRunbook(dep: EnvDepKey): RunbookKey {
+  const descriptor = envDepDescriptorForRow(dep);
+  if (descriptor !== undefined) {
+    return descriptor.runbook as RunbookKey;
+  }
+  return MODEL_RUNBOOK;
+}
+
+function isDetectableReady(status: EnvStatus, dep: EnvDescriptorRowKey): boolean {
   if (dep === 'net') {
     return status.netprobe.registryOk;
   }
@@ -61,7 +66,7 @@ function allRunbooks(status: EnvStatus): string | null {
     if (isDetectableReady(status, dep)) {
       continue;
     }
-    const key = DEP_RUNBOOK[dep];
+    const key = depRunbook(dep);
     if (!keys.includes(key)) {
       keys.push(key);
     }
@@ -70,7 +75,7 @@ function allRunbooks(status: EnvStatus): string | null {
 }
 
 function depPayload(dep: DiagnosticDep, status: EnvStatus, t: CopyDict): EnvDepPayload {
-  const runbook = dep === 'all' ? allRunbooks(status) : RUNBOOKS[DEP_RUNBOOK[dep]];
+  const runbook = dep === 'all' ? allRunbooks(status) : RUNBOOKS[depRunbook(dep)];
   if (dep === 'all') {
     return {
       dep,
@@ -105,12 +110,13 @@ function depPayload(dep: DiagnosticDep, status: EnvStatus, t: CopyDict): EnvDepP
     };
   }
   const section = status[dep];
+  const descriptor = envDepDescriptorForRow(dep);
   return {
     dep,
     label: envDepLabel(t, dep),
     status: section,
-    // bash/adlserver 无版本基线（wire 为空串）：载荷按“无基线”输出 null。
-    baseline: section.baselineVersion === '' ? null : section.baselineVersion,
+    // 版本无关依赖（wire 空串、descriptor.versionless）载荷按“无基线”输出 null。
+    baseline: descriptor?.versionless === true ? null : section.baselineVersion,
     runbook,
     dataDir: status.dataDir,
   };
@@ -280,7 +286,7 @@ function versionFor(t: CopyDict, dep: EnvDepKey, section: EnvDependencyState): s
   if (section.installedVersion !== null) {
     return section.installedVersion;
   }
-  if (dep === 'bash' || dep === 'adlserver') {
+  if (envDepDescriptorForRow(dep)?.versionless === true) {
     // 后端只报存在性：缺失时与设置组一致显示破折号，存在时显示「已检测」。
     return section.effective === 'none' ? '—' : t.environmentStatusDetected;
   }

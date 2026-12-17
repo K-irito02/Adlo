@@ -17,12 +17,12 @@ import { SettingsRefreshButton } from '@components/settings/SettingsRefreshButto
 import { ConfirmDialog } from '@components/ConfirmDialog';
 import { anchorFor } from '@components/settings/settingsSearchIndex';
 import {
-  EnvDepRow,
-  OPERABLE_DEPS,
-  isEnvDepReady,
-  type EnvDepKey,
-  type EnvDepRowActions,
-} from './EnvDepRow';
+  ENV_DEPENDENCY_KEYS,
+  ENV_OPERABLE_KEYS,
+  envDepKeysInBlock,
+  type EnvBackendDepKey,
+} from '../../../shared/envDeps';
+import { EnvDepRow, isEnvDepReady, type EnvDepKey, type EnvDepRowActions } from './EnvDepRow';
 import { getCachedEnvStatus, isWellFormedEnvStatus, setCachedEnvStatus } from './envStatusCache';
 import { envDepLabel } from './depLabels';
 import { buildAgentDiagnostic } from './diagnostic';
@@ -30,28 +30,26 @@ import type { EnvSourceMode, EnvStatus } from '../../../shared/ipc/env';
 
 /**
  * 依赖行分块（与网络/DSH 组的「块头 + 卡片」同构，用户 2026-10-25 要求对齐）：
- * 基础依赖（可切来源/装宿主版）→ 系统组件（只读检测）。
+ * 由描述符 manifest 的 `block` 字段派生（runtime → system），只渲染依赖行；
  * 「网络与模型」块已删除：下载连通归网络组，凭据/模型归 dsh 侧（宿主只管版本管理）。
  */
 const DEP_BLOCKS: {
   titleKey: 'environmentBlockRuntime' | 'environmentBlockSystem';
-  deps: EnvDepKey[];
+  deps: EnvBackendDepKey[];
 }[] = [
-  { titleKey: 'environmentBlockRuntime', deps: ['node', 'git', 'bash'] },
-  { titleKey: 'environmentBlockSystem', deps: ['webview2', 'adlserver'] },
+  { titleKey: 'environmentBlockRuntime', deps: envDepKeysInBlock('runtime') },
+  { titleKey: 'environmentBlockSystem', deps: envDepKeysInBlock('system') },
 ];
 
 /**
- * 聚合条就绪计数分母：5 个 version 信号（node/git/bash/webview2/adlserver
- * meetsBaseline）= 5。下载连通与模型引导不计入（分属网络组 / dsh 侧）。
+ * 聚合条就绪计数分母：descriptor manifest 中 wireShape=dependency 的依赖
+ * （node/git/bash/webview2/adlserver 五节）；下载连通与模型引导不计入。
  */
-export const ENV_READY_TOTAL = 5;
+export const ENV_READY_TOTAL = ENV_DEPENDENCY_KEYS.length;
 
 /** 就绪项计数（聚合条与向导完成步/跳过横幅共用同一口径）。 */
 export function countEnvReadyDeps(status: EnvStatus): number {
-  return (['node', 'git', 'bash', 'webview2', 'adlserver'] as const).filter((dep) =>
-    isEnvDepReady(status[dep]),
-  ).length;
+  return ENV_DEPENDENCY_KEYS.filter((dep) => isEnvDepReady(status[dep])).length;
 }
 
 function writeTextFallback(text: string): boolean {
@@ -300,7 +298,7 @@ export function EnvironmentSettings() {
 
   /** 单行来源恢复默认：来源回自动（已是自动则跳过）+ 清空指定路径（无则跳过）。 */
   const resetOneDepSource = useCallback(
-    async (dep: 'node' | 'git' | 'bash'): Promise<boolean> => {
+    async (dep: EnvBackendDepKey): Promise<boolean> => {
       if (status === null) {
         return false;
       }
@@ -320,7 +318,7 @@ export function EnvironmentSettings() {
     [status, actions],
   );
 
-  /** 组级恢复默认：可操作三行（OPERABLE_DEPS 真源）来源全回自动 + 清空指定路径 + 全量重测，不卸载。 */
+  /** 组级恢复默认：可操作行（descriptor sourceModes 派生）来源全回自动 + 清空指定路径 + 全量重测，不卸载。 */
   const handleGroupConfirm = useCallback(() => {
     if (groupResetBusy) {
       return;
@@ -330,7 +328,7 @@ export function EnvironmentSettings() {
     void (async () => {
       try {
         let ok = true;
-        for (const dep of OPERABLE_DEPS) {
+        for (const dep of ENV_OPERABLE_KEYS) {
           if (!(await resetOneDepSource(dep))) {
             ok = false;
             break;

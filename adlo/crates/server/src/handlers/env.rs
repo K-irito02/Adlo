@@ -22,18 +22,10 @@ use adl_env::providers::{adlserver, bash, git, node, webview2};
 use adl_env::{DependencyState, EffectiveSource, Origin, resolve};
 use adl_hosted::ProgressPhase;
 
-/// Parse a dependency key; anything outside [`adl_env::ENV_DEPS`] is
-/// `InvalidInput` (4xx, never a silent no-op).
+/// Parse a dependency key; anything outside the descriptor manifest
+/// ([`adl_env::deps::keys`]) is `InvalidInput` (4xx, not a silent no-op).
 pub fn parse_dep(dep: &str) -> Result<&'static str, AppError> {
-    match dep {
-        "node" => Ok("node"),
-        "git" => Ok("git"),
-        "bash" => Ok("bash"),
-        "webview2" => Ok("webview2"),
-        "adlserver" => Ok("adlserver"),
-        "netprobe" => Ok("netprobe"),
-        _ => Err(AppError::InvalidInput(format!("unknown env dependency: {dep}"))),
-    }
+    Ok(adl_env::deps::require(dep)?.key.as_str())
 }
 
 /// Parse a source mode (`auto`/`system`/`host`/`custom`); anything else is `InvalidInput`.
@@ -47,33 +39,35 @@ pub fn parse_mode(mode: &str) -> Result<adl_env::SourceMode, AppError> {
     }
 }
 
-/// `host` mode requires a hosted provider. `webview2`/`adlserver`/`netprobe`
-/// have no hosted install root, so selecting `host` is a machine-coded 4xx
-/// (`no-hosted-source`) rather than a silently ineffective preference.
-/// `bash` is hosted through the PortableGit package.
-/// `custom` mode requires custom-path support (`node`/`git`/`bash` only).
+/// `host` mode requires a hosted source and `custom` mode requires custom-path
+/// support, both declared per dependency in [`adl_env::deps`]. Unsupported
+/// combinations are machine-coded 4xx (`no-hosted-source` / `no-custom-path`)
+/// rather than silent no-ops.
 pub fn validate_hosted_source(dep: &str, mode: adl_env::SourceMode) -> Result<(), AppError> {
-    if mode == adl_env::SourceMode::Host && matches!(dep, "webview2" | "adlserver" | "netprobe") {
+    let descriptor = adl_env::deps::require(dep)?;
+    if mode == adl_env::SourceMode::Host && !descriptor.supports_host() {
         return Err(AppError::InvalidInput("no-hosted-source".into()));
     }
-    if mode == adl_env::SourceMode::Custom && matches!(dep, "webview2" | "adlserver" | "netprobe") {
+    if mode == adl_env::SourceMode::Custom && !descriptor.supports_custom_path() {
         return Err(AppError::InvalidInput("no-custom-path".into()));
     }
     Ok(())
 }
 
-/// Whitelist deps that own a hosted install root for uninstall: `node|git`.
-/// `bash` is provided by the PortableGit package and follows Git
-/// (`bash-follows-git`); `webview2`/`adlserver`/`netprobe` are not managed
-/// through hosted version dirs. Machine codes (not prose) so the frontend can
-/// branch on them.
+/// Validate deps that own a hosted install root for uninstall: installable
+/// descriptors are managed directly; hosted non-installable deps (`bash` is
+/// provided by PortableGit) follow their host package; the rest are
+/// `not-managed`. Machine codes (not prose) so the frontend can branch on them.
 pub fn validate_uninstall(dep: &str) -> Result<&'static str, AppError> {
     let dep = parse_dep(dep)?;
-    match dep {
-        "node" | "git" => Ok(dep),
-        "bash" => Err(AppError::InvalidInput("bash-follows-git".into())),
-        _ => Err(AppError::InvalidInput("not-managed".into())),
+    let descriptor = adl_env::deps::require(dep)?;
+    if descriptor.installable {
+        return Ok(dep);
     }
+    if descriptor.hosted.is_some() {
+        return Err(AppError::InvalidInput("bash-follows-git".into()));
+    }
+    Err(AppError::InvalidInput("not-managed".into()))
 }
 
 /// Whether an installed semver meets the baseline floor (`None`/unparsable
@@ -934,15 +928,17 @@ fn uninstall_kind(dep: &str) -> String {
     format!("env-{dep}-uninstall")
 }
 
-/// Selected hosted version for an uninstall-eligible dep (provider-owned
-/// layout: `env-hosted/{node,git}/selected.txt`).
+/// Selected hosted version for an uninstall-eligible dep, using the descriptor
+/// manifest's hosted layout (`env-hosted/{node,git}/selected.txt`).
 fn selected_hosted_version(root: &Path, dep: &str) -> Result<Option<String>, AppError> {
-    let (name, marker) = match dep {
-        "node" => (node::HOSTED_NAME, node::MARKER_REL),
-        "git" => (git::HOSTED_NAME, git::MARKER_REL),
-        _ => return Ok(None),
+    let descriptor = adl_env::deps::require(dep)?;
+    if !descriptor.installable {
+        return Ok(None);
+    }
+    let Some(hosted) = descriptor.hosted.as_ref() else {
+        return Ok(None);
     };
-    adl_hosted::HostedVersions::open(root, name, marker).read_selected()
+    adl_hosted::HostedVersions::open(root, &hosted.name, &hosted.marker).read_selected()
 }
 
 /// Background hosted uninstall (serialized with installs on
@@ -1221,8 +1217,8 @@ fn parse_recheck_deps(body: &axum::body::Bytes) -> Result<Vec<&'static str>, App
     let mut deps: Vec<&'static str> = Vec::new();
     for dep in input.deps.unwrap_or_default() {
         let dep = parse_dep(&dep)?;
-        if dep == "netprobe" {
-            return Err(AppError::InvalidInput("netprobe is not recheckable".into()));
+        if !adl_env::deps::require(dep)?.recheckable {
+            return Err(AppError::InvalidInput(format!("{dep} is not recheckable")));
         }
         if !deps.contains(&dep) {
             deps.push(dep);
@@ -1303,7 +1299,7 @@ mod tests {
         try_begin_env_task, uninstall_inner, uninstall_kind, validate_hosted_source,
         validate_uninstall,
     };
-    use adl_env::providers::{bash, git, node};
+    use adl_env::providers::{bash, git};
     use adl_env::{DependencyState, EffectiveSource, Origin, SourceMode};
     use adl_errors::AppError;
 
@@ -1376,24 +1372,36 @@ mod tests {
         assert!(matches!(err, AppError::InvalidInput(_)), "unexpected error: {err}");
     }
 
-    /// `host` 仅对拥有托管安装根的依赖有效；webview2/adlserver/netprobe
-    /// 返回机器码 4xx。bash 由 PortableGit 托管，允许 `host`。
+    /// Source-mode and custom-path validation follow descriptor capabilities
+    /// (`host` requires a hosted source, `custom` requires custom-path support).
     #[test]
-    fn select_source_rejects_host_for_deps_without_hosted_provider() {
-        for dep in ["webview2", "adlserver", "netprobe"] {
-            let err = validate_hosted_source(dep, SourceMode::Host).expect_err("no hosted source");
-            assert!(
-                matches!(err, AppError::InvalidInput(ref m) if m == "no-hosted-source"),
-                "{dep}: unexpected error: {err}"
-            );
+    fn source_mode_validation_follows_descriptor_capabilities() {
+        for descriptor in adl_env::deps::all() {
+            let dep = descriptor.key.as_str();
+            assert!(validate_hosted_source(dep, SourceMode::Auto).is_ok(), "{dep} auto");
+            assert!(validate_hosted_source(dep, SourceMode::System).is_ok(), "{dep} system");
+            let host = validate_hosted_source(dep, SourceMode::Host);
+            if descriptor.supports_host() {
+                assert!(host.is_ok(), "{dep}: host must be allowed");
+            } else {
+                let err = host.expect_err("host must be rejected");
+                assert!(
+                    matches!(err, AppError::InvalidInput(ref m) if m == "no-hosted-source"),
+                    "{dep}: unexpected error: {err}"
+                );
+            }
+            let custom = validate_hosted_source(dep, SourceMode::Custom);
+            if descriptor.supports_custom_path() {
+                assert!(custom.is_ok(), "{dep}: custom must be allowed");
+            } else {
+                let err = custom.expect_err("custom must be rejected");
+                assert!(
+                    matches!(err, AppError::InvalidInput(ref m) if m == "no-custom-path"),
+                    "{dep}: unexpected error: {err}"
+                );
+            }
         }
-        for dep in ["bash", "webview2", "adlserver", "netprobe"] {
-            assert!(validate_hosted_source(dep, SourceMode::Auto).is_ok());
-            assert!(validate_hosted_source(dep, SourceMode::System).is_ok());
-        }
-        for dep in ["node", "git", "bash"] {
-            assert!(validate_hosted_source(dep, SourceMode::Host).is_ok());
-        }
+        assert!(validate_hosted_source("bogus", SourceMode::Auto).is_err());
     }
 
     /// handler 层同样拒绝，且不落盘（test state 用临时目录）。
@@ -1517,17 +1525,7 @@ mod tests {
         let state = crate::test_util::test_server_state();
         assert!(state.env_task.begin_with("env-node-install", "node 22.14.0", false));
         let value = recheck_inner(&state, axum::body::Bytes::new()).await.unwrap();
-        for key in [
-            "node",
-            "git",
-            "bash",
-            "webview2",
-            "adlserver",
-            "netprobe",
-            "task",
-            "dataDir",
-            "dshReady",
-        ] {
+        for key in adl_env::deps::keys().iter().copied().chain(["task", "dataDir", "dshReady"]) {
             assert!(value.get(key).is_some(), "missing {key} in {value}");
         }
         assert!(value.get("started").is_none());
@@ -1601,10 +1599,18 @@ mod tests {
         state.env_task.finish();
     }
 
-    /// deps 校验：未知依赖与 netprobe 都是 4xx；重复项去重。
+    /// deps 校验：仅声明 `recheckable` 的依赖可重检；未知依赖 4xx；重复项去重。
     #[test]
     fn parse_recheck_deps_validates_and_dedupes() {
-        assert!(parse_recheck_deps(&axum::body::Bytes::from(r#"{"deps":["netprobe"]}"#)).is_err());
+        for descriptor in adl_env::deps::all() {
+            let dep = descriptor.key.as_str();
+            let body = axum::body::Bytes::from(serde_json::json!({ "deps": [dep] }).to_string());
+            if descriptor.recheckable {
+                assert_eq!(parse_recheck_deps(&body).unwrap(), vec![dep], "{dep}");
+            } else {
+                assert!(parse_recheck_deps(&body).is_err(), "{dep} must not be recheckable");
+            }
+        }
         assert!(parse_recheck_deps(&axum::body::Bytes::from(r#"{"deps":["bogus"]}"#)).is_err());
         assert_eq!(
             parse_recheck_deps(&axum::body::Bytes::from(r#"{"deps":["node","node"]}"#)).unwrap(),
@@ -1661,11 +1667,29 @@ mod tests {
         assert_eq!(cached["adlserver"]["marker"], "keep-adlserver");
     }
 
-    /// `/env/uninstall` 白名单：仅 node/git 拥有托管版本目录。
+    /// `/env/uninstall` 白名单跟随描述符能力：可安装依赖归托管版本目录管理，
+    /// 其余托管依赖（bash）提示随宿主包，未托管依赖是 `not-managed`。
     #[test]
-    fn validate_uninstall_whitelists_hosted_deps() {
-        assert_eq!(validate_uninstall("node").unwrap(), "node");
-        assert_eq!(validate_uninstall("git").unwrap(), "git");
+    fn validate_uninstall_follows_descriptor_capabilities() {
+        for descriptor in adl_env::deps::all() {
+            let dep = descriptor.key.as_str();
+            if descriptor.installable {
+                assert_eq!(validate_uninstall(dep).unwrap(), dep);
+                continue;
+            }
+            let err = validate_uninstall(dep).expect_err("unmanaged or follows host");
+            if descriptor.hosted.is_some() {
+                assert!(
+                    matches!(err, AppError::InvalidInput(ref m) if m == "bash-follows-git"),
+                    "{dep}: unexpected error: {err}"
+                );
+            } else {
+                assert!(
+                    matches!(err, AppError::InvalidInput(ref m) if m == "not-managed"),
+                    "{dep}: unexpected error: {err}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1673,28 +1697,6 @@ mod tests {
         let err = validate_uninstall("bogus").expect_err("unknown dep");
         assert!(
             matches!(err, AppError::InvalidInput(ref m) if m.contains("unknown env dependency")),
-            "unexpected error: {err}"
-        );
-    }
-
-    /// webview2/adlserver/netprobe 不归托管版本目录管理 → 机器码 `not-managed`。
-    #[test]
-    fn validate_uninstall_rejects_unmanaged_dep() {
-        for dep in ["webview2", "adlserver", "netprobe"] {
-            let err = validate_uninstall(dep).expect_err("unmanaged dep");
-            assert!(
-                matches!(err, AppError::InvalidInput(ref m) if m == "not-managed"),
-                "{dep}: unexpected error: {err}"
-            );
-        }
-    }
-
-    /// bash 无宿主托管版本 → 机器码 `bash-follows-git`。
-    #[test]
-    fn validate_uninstall_points_bash_at_git() {
-        let err = validate_uninstall("bash").expect_err("bash follows git");
-        assert!(
-            matches!(err, AppError::InvalidInput(ref m) if m == "bash-follows-git"),
             "unexpected error: {err}"
         );
     }
@@ -1711,7 +1713,8 @@ mod tests {
                 .expect("clock")
                 .as_nanos()
         ));
-        let hv = adl_hosted::HostedVersions::open(&root, node::HOSTED_NAME, node::MARKER_REL);
+        let hosted = adl_env::deps::require("node").unwrap().hosted.as_ref().unwrap();
+        let hv = adl_hosted::HostedVersions::open(&root, &hosted.name, &hosted.marker);
         hv.mark_installed("22.14.0").expect("mark installed");
         hv.write_selected("22.14.0").expect("write selected");
         assert_eq!(
@@ -1794,6 +1797,19 @@ mod tests {
         assert!(v.get("dsh_ready").is_none());
         assert!(v.get("data_dir").is_none());
         assert!(v["node"].get("meets_baseline").is_none());
+        for descriptor in adl_env::deps::all() {
+            let section = v
+                .get(&descriptor.key)
+                .unwrap_or_else(|| panic!("missing descriptor section {}", descriptor.key));
+            assert!(section.is_object(), "{} section must be an object", descriptor.key);
+            if descriptor.wire_shape == adl_env::deps::WireShape::Dependency {
+                assert!(
+                    section.get("meetsBaseline").is_some_and(serde_json::Value::is_boolean),
+                    "{} section needs boolean meetsBaseline",
+                    descriptor.key
+                );
+            }
+        }
     }
 
     /// 显式空白版本 → 4xx，且不启动后台任务（不静默回落到 selected）。

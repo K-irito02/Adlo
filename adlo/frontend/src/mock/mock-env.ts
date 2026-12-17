@@ -1,3 +1,5 @@
+import { ENV_DEPENDENCY_KEYS, isEnvBackendDepKey } from '../shared/envDeps';
+import type { EnvBackendDepKey } from '../shared/envDeps';
 import type { EnvBridge, EnvDependencyState, EnvStatus } from '../shared/ipc/env';
 
 function depAvailable(version: string, path: string): EnvDependencyState {
@@ -12,7 +14,7 @@ function depAvailable(version: string, path: string): EnvDependencyState {
   };
 }
 
-const status: EnvStatus = {
+const DEP_FIXTURES: Record<EnvBackendDepKey, EnvDependencyState> = {
   node: depAvailable('24.22.1', 'C:/ProgramData/AI-Digital-Life/hosted/node/24.22.1/node.exe'),
   git: depAvailable('2.52.0.windows.1', 'C:/ProgramData/AI-Digital-Life/hosted/git/2.52.0/cmd/git.exe'),
   bash: {
@@ -42,6 +44,10 @@ const status: EnvStatus = {
     meetsBaseline: true,
     path: 'C:/ProgramData/AI-Digital-Life/hosted/adlserver/adl-server.exe',
   },
+};
+
+const status: EnvStatus = {
+  ...DEP_FIXTURES,
   netprobe: {
     registryOk: true,
     registryLatencyMs: 12,
@@ -54,16 +60,15 @@ const status: EnvStatus = {
 };
 
 function cloneOf(source: EnvStatus): EnvStatus {
-  return {
+  const next: EnvStatus = {
     ...source,
-    node: { ...source.node },
-    git: { ...source.git },
-    bash: { ...source.bash },
-    webview2: { ...source.webview2 },
-    adlserver: { ...source.adlserver },
     netprobe: { ...source.netprobe },
     task: source.task ? { ...source.task } : null,
   };
+  for (const key of ENV_DEPENDENCY_KEYS) {
+    next[key] = { ...source[key] };
+  }
+  return next;
 }
 
 /** mock 的当前状态：recheck 只替换请求的依赖，其余保持原值（块互不联动）。 */
@@ -72,8 +77,6 @@ let current = cloneOf(status);
 function cloneStatus(): EnvStatus {
   return cloneOf(current);
 }
-
-const DEP_KEYS = ['node', 'git', 'bash', 'webview2', 'adlserver'] as const;
 
 /**
  * Mock env bridge：固定八键可用数据（6 段依赖 + task null + dshReady true）
@@ -92,9 +95,8 @@ export function createMockEnv(): EnvBridge {
       } else {
         const next = cloneOf(current);
         for (const dep of deps) {
-          if ((DEP_KEYS as readonly string[]).includes(dep)) {
-            const key = dep as (typeof DEP_KEYS)[number];
-            next[key] = { ...status[key] };
+          if (isEnvBackendDepKey(dep)) {
+            next[dep] = { ...status[dep] };
           }
         }
         current = next;

@@ -1,3 +1,4 @@
+import { ENV_DEP_DESCRIPTORS, isWellFormedEnvDepSection } from '../../../shared/envDeps';
 import type { EnvStatus } from '../../../shared/ipc/env';
 
 /**
@@ -38,23 +39,11 @@ export function isWellFormedEnvStatus(data: unknown): data is EnvStatus {
   if (typeof data !== 'object' || data === null) {
     return false;
   }
-  const candidate = data as Partial<EnvStatus>;
-  const deps = [
-    candidate.node,
-    candidate.git,
-    candidate.bash,
-    candidate.webview2,
-    candidate.adlserver,
-  ];
+  const candidate = data as Record<string, unknown>;
   return (
-    deps.every(
-      (dep) =>
-        typeof dep === 'object' &&
-        dep !== null &&
-        typeof (dep as { meetsBaseline?: unknown }).meetsBaseline === 'boolean',
+    ENV_DEP_DESCRIPTORS.every((descriptor) =>
+      isWellFormedEnvDepSection(descriptor, candidate[descriptor.key]),
     ) &&
-    typeof candidate.netprobe === 'object' &&
-    candidate.netprobe !== null &&
     (candidate.task === null || typeof candidate.task === 'object') &&
     typeof candidate.dataDir === 'string' &&
     typeof candidate.dshReady === 'boolean'

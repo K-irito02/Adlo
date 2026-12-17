@@ -7,6 +7,11 @@ import { AutoResolvedNote } from '@components/settings/AutoResolvedNote';
 import { FlashIcon, flashPhaseFor, useActionFlash } from '@components/settings/actionFlash';
 import { SettingsHintButton } from '@components/settings/SettingsHintButton';
 import { SettingsRowRefresh } from '@components/settings/SettingsRefreshButton';
+import {
+  ENV_INSTALLABLE_KEYS,
+  envDepDescriptorForRow,
+  type EnvDescriptorRowKey,
+} from '../../../shared/envDeps';
 import type {
   EnvDependencyState,
   EnvSourceMode,
@@ -14,23 +19,7 @@ import type {
   EnvTask,
 } from '../../../shared/ipc/env';
 
-export type EnvDepKey = 'node' | 'git' | 'bash' | 'webview2' | 'adlserver' | 'net' | 'model';
-
-/** 可安装宿主版本的依赖（后端 `/env/install` 仅支持 node/git）。 */
-const INSTALLABLE_DEPS: ReadonlySet<string> = new Set(['node', 'git']);
-/** 可切换来源 + 填指定路径的依赖（与后端 `custom_path_supported` 同口径；向导/设置组共用同一真源）。 */
-export const OPERABLE_DEPS = ['node', 'git', 'bash'] as const;
-export type OperableDep = (typeof OPERABLE_DEPS)[number];
-const OPERABLE_DEP_SET: ReadonlySet<string> = new Set<string>(OPERABLE_DEPS);
-/** 仅有“存在性”信号、后端从不报告版本的依赖（版本段显示检测态而非“缺失”）。 */
-const VERSIONLESS_DEPS: ReadonlySet<string> = new Set(['bash', 'adlserver']);
-
-const OFFICIAL_URLS: Record<string, string> = {
-  node: 'https://nodejs.org/',
-  git: 'https://git-scm.com/',
-  bash: 'https://git-scm.com/',
-  webview2: 'https://developer.microsoft.com/microsoft-edge/webview2/',
-};
+export type EnvDepKey = EnvDescriptorRowKey | 'model';
 
 export interface EnvDepRowActions {
   selectSource: (dep: string, mode: EnvSourceMode) => Promise<unknown>;
@@ -61,6 +50,10 @@ export interface EnvDepRowProps {
 
 type PillTone = 'success' | 'warning' | 'info';
 
+function copyKey(t: ReturnType<typeof useTCopy>['t'], key: string): string {
+  return (t as Record<string, string>)[key] ?? key;
+}
+
 function depSection(status: EnvStatus, dep: EnvDepKey): EnvDependencyState | null {
   if (dep === 'net' || dep === 'model') {
     return null;
@@ -76,8 +69,6 @@ function taskFor(status: EnvStatus, dep: EnvDepKey): EnvTask | null {
   }
   return task.kind === `env-${dep}-install` || task.kind === `env-${dep}-uninstall` ? task : null;
 }
-
-const INSTALLABLE_ORDER = ['node', 'git'] as const;
 
 /**
  * 依赖就绪判定：来源非空 + 达基线。版本号可为 null（bash/adlserver 仅有存在性信号），
@@ -97,19 +88,13 @@ function depPill(
   if (!missing && section.meetsBaseline) {
     return { text: t.environmentStatusReady, tone: 'success' };
   }
-  if (INSTALLABLE_DEPS.has(dep)) {
-    return missing
-      ? { text: t.environmentStatusNeedInstall, tone: 'warning' }
-      : { text: t.environmentStatusTooOld, tone: 'warning' };
-  }
-  if (dep === 'bash' || dep === 'webview2') {
-    return missing
-      ? { text: t.environmentStatusNeedManual, tone: 'info' }
-      : { text: t.environmentStatusTooOld, tone: 'warning' };
-  }
-  return missing
-    ? { text: t.environmentStatusMissing, tone: 'info' }
-    : { text: t.environmentStatusTooOld, tone: 'warning' };
+  const descriptor = envDepDescriptorForRow(dep);
+  return {
+    text: missing
+      ? copyKey(t, descriptor?.missingStatusKey ?? 'environmentStatusMissing')
+      : t.environmentStatusTooOld,
+    tone: missing && descriptor?.installable !== true ? 'info' : 'warning',
+  };
 }
 
 function EnvDepPill({ dep, section }: { dep: string; section: EnvDependencyState }) {
@@ -202,51 +187,35 @@ export function EnvDepRow({
   const reinstallPhase = phaseOf('reinstall');
 
   const section = depSection(status, dep);
+  const descriptor = envDepDescriptorForRow(dep);
+  // 来源可切换（host/custom）的依赖：来源下拉、指定路径与浏览器模式本地配置
+  // 都跟随 descriptor 的 sourceModes；安装/卸载等变更动作另由 installable 门控。
+  const operable =
+    descriptor !== undefined &&
+    (descriptor.sourceModes.includes('host') || descriptor.sourceModes.includes('custom'));
+  const installable = descriptor?.installable === true;
+  const supportsCustomPath = descriptor?.sourceModes.includes('custom') === true;
   // 浏览器模式：安装/卸载/重装等变更动作置灰 + 追加仅桌面说明；来源切换与
   // 指定路径是本地配置（浏览器模式也可用），只受行级操作态门控（R1-07/R1-14）。
   // 事项 1：移除全局 busy 门控，各行只锁自身；无关联行保持可用。
-  const browserGated = !isTauri && OPERABLE_DEP_SET.has(dep);
+  const browserGated = !isTauri && operable;
   const controlsDisabled = browserGated || ownActive;
   const localControlsDisabled = ownActive;
 
   const depTitle =
-    dep === 'net'
-      ? t.environmentDepNet
-      : dep === 'model'
-        ? t.environmentDepModel
-        : dep === 'node'
-          ? t.environmentDepNode
-          : dep === 'git'
-            ? t.environmentDepGit
-            : dep === 'bash'
-              ? t.environmentDepBash
-              : dep === 'webview2'
-                ? t.environmentDepWebview2
-                : t.environmentDepAdlserver;
+    descriptor !== undefined ? copyKey(t, descriptor.labelKey) : t.environmentDepModel;
   const depDesc =
-    dep === 'net'
-      ? t.environmentDepNetDesc
-      : dep === 'model'
-        ? t.environmentDepModelDesc
-        : dep === 'node'
-          ? t.environmentDepNodeDesc
-          : dep === 'git'
-            ? t.environmentDepGitDesc
-            : dep === 'bash'
-              ? t.environmentDepBashDesc
-              : dep === 'webview2'
-                ? t.environmentDepWebview2Desc
-                : t.environmentDepAdlserverDesc;
+    descriptor !== undefined ? copyKey(t, descriptor.descKey) : t.environmentDepModelDesc;
   // 浏览器模式：来源切换与指定路径是本地配置（可用），仅安装/卸载/重装
-  // 等变更动作置灰，因此桌面模式提示只挂在可安装行（node/git）且只描述
-  // 这类动作，不能暗示整行不可用。
-  const installGated = browserGated && (dep === 'node' || dep === 'git');
+  // 等变更动作置灰，因此桌面模式提示只挂在可安装行且只描述这类动作，
+  // 不能暗示整行不可用。
+  const installGated = browserGated && installable;
   // 宿主安装只在 auto/host 下才会成为 effective。system/custom 是用户的显式选择
   // （ADR-0007 不静默降级），此时显示安装按钮会造成「装成功但界面毫无变化」。
   const installBlockedBySource =
     !browserGated &&
     section !== null &&
-    INSTALLABLE_DEPS.has(dep) &&
+    installable &&
     !isEnvDepReady(section) &&
     (section.mode === 'system' || section.mode === 'custom');
   const descText = [
@@ -261,21 +230,12 @@ export function EnvDepRow({
     .filter((part): part is string => part !== null)
     .join(' ');
 
-  // 来源下拉：node/git/bash 四项（含指定路径，bash 的宿主来源来自 PortableGit）；
-  // 其余只读行不展示下拉（showControlColumn 为 false），此处仅为类型完备保留三项。
-  const sourceOptions =
-    dep === 'node' || dep === 'git' || dep === 'bash'
-      ? [
-          { value: 'auto', label: t.environmentSourceAuto },
-          { value: 'system', label: t.environmentSourceSystem },
-          { value: 'host', label: t.environmentSourceHost },
-          { value: 'custom', label: t.environmentSourceCustom },
-        ]
-      : [
-          { value: 'auto', label: t.environmentSourceAuto },
-          { value: 'system', label: t.environmentSourceSystem },
-          { value: 'host', label: t.environmentSourceHost },
-        ];
+  // 来源下拉：descriptor 的 sourceModes 按 manifest 顺序映射到选项文案；
+  // 只读行不展示下拉（showControlColumn 为 false），列表仍保持纯数据派生。
+  const sourceOptions = (descriptor?.sourceModes ?? []).map((mode) => ({
+    value: mode,
+    label: sourceLabelFor(t, mode),
+  }));
 
   // 指定路径输入：值 = 草稿 ?? 服务端 customPath；失焦且变化才调桥，
   // 失败回滚草稿（服务端已校验，前端只透传错误，action 侧 toast）。
@@ -313,12 +273,12 @@ export function EnvDepRow({
   // 搜索行标记唯一性：多个依赖行共享同一操作文案时，只让「首个可用行」携带
   // `data-settings-row`，保证每个登记的行标记在 DOM 中恰好出现一次（R1-11）。
   const firstInstallDep =
-    INSTALLABLE_ORDER.find(
+    ENV_INSTALLABLE_KEYS.find(
       (candidate) => !isEnvDepReady(status[candidate]) && taskFor(status, candidate) === null,
     ) ?? null;
 
   const firstUninstallDep =
-    INSTALLABLE_ORDER.find((candidate) => {
+    ENV_INSTALLABLE_KEYS.find((candidate) => {
       const candidateSection = status[candidate];
       return (
         candidateSection.effective === 'host' &&
@@ -331,11 +291,11 @@ export function EnvDepRow({
     !(firstUninstallDep === 'git' && status.git.installedVersion !== status.git.baselineVersion)
       ? firstUninstallDep
       : null;
-  // 安装按钮仅 node/git、来源允许宿主生效（auto/host）、未就绪、无进行中任务且
+  // 安装按钮仅 installable 依赖、来源允许宿主生效（auto/host）、未就绪、无进行中任务且
   // 在线时出现：把缺失/过低的依赖一键装成宿主内置版本（装完自动生效）。
   const showInstall =
     section !== null &&
-    INSTALLABLE_DEPS.has(dep) &&
+    installable &&
     (section.mode === 'auto' || section.mode === 'host') &&
     !isEnvDepReady(section) &&
     taskForDep === null &&
@@ -345,16 +305,16 @@ export function EnvDepRow({
   const showOfflineCopy =
     compact &&
     section !== null &&
-    INSTALLABLE_DEPS.has(dep) &&
+    installable &&
     !isEnvDepReady(section) &&
     taskForDep === null &&
     offline;
 
-  // 卸载/重装仅对宿主托管的安装类依赖（node/git）可见；系统来源或未安装不出现。
+  // 卸载/重装仅对宿主托管的安装类依赖可见；系统来源或未安装不出现。
   // 运行中任务（含 remount 后仍带 task 快照）同样不提供按钮，避免重复触发。
   const showUninstallReinstall =
     section !== null &&
-    INSTALLABLE_DEPS.has(dep) &&
+    installable &&
     section.effective === 'host' &&
     section.installedVersion !== null &&
     taskForDep === null;
@@ -418,12 +378,13 @@ export function EnvDepRow({
 
   const renderStatusLine = () => {
     if (section !== null) {
-      // bash/adlserver 后端不报告版本（仅存在性）：显示「已检测」而非「缺失」，无检测时用破折号。
-      const parts = VERSIONLESS_DEPS.has(dep)
-        ? [section.effective === 'none' ? '—' : t.environmentStatusDetected]
-        : [
-            `${t.environmentFieldVersion} ${section.installedVersion ?? t.environmentStatusMissing}`,
-          ];
+      // 版本无关依赖（descriptor.versionless）后端不报告版本（仅存在性）：显示「已检测」而非「缺失」，无检测时用破折号。
+      const parts =
+        descriptor?.versionless === true
+          ? [section.effective === 'none' ? '—' : t.environmentStatusDetected]
+          : [
+              `${t.environmentFieldVersion} ${section.installedVersion ?? t.environmentStatusMissing}`,
+            ];
       if (section.path !== null) {
         parts.push(`${t.environmentFieldPath} ${section.path}`);
       }
@@ -485,16 +446,16 @@ export function EnvDepRow({
     );
   };
 
-  // 可操作依赖的 section（node/git/bash）；同时用于控制列可见性与来源下拉，
-  // 避免同一守卫在 JSX 里重复出现（TS 窄化也随之只做一次）。
-  const operableSection = OPERABLE_DEP_SET.has(dep) ? section : null;
+  // 可操作依赖的 section（descriptor sourceModes 含 host/custom）；同时用于控制列
+  // 可见性与来源下拉，避免同一守卫在 JSX 里重复出现（TS 窄化也随之只做一次）。
+  const operableSection = operable ? section : null;
   // 右侧控件列：来源下拉 + 安装/卸载/重装。
   // `showInstall` 蕴含「可操作依赖且 section 非空」。
   const showControlColumn = operableSection !== null;
   // 指定路径输入框：仅当下拉选中「指定路径」时出现，与下拉同一行（在其左边），
   // 切走保留路径仅隐藏（方案 A）；左侧不再出现灰色文案，仅保留无障碍名称。
   const showPathInline =
-    OPERABLE_DEP_SET.has(dep) && !compact && operableSection?.mode === 'custom';
+    operable && supportsCustomPath && !compact && operableSection?.mode === 'custom';
   // 路径输入框未聚焦且空值时，하겠다고文本过长展示不完，用缓慢循环滚动的
   // 自定义占位层代替原生 placeholder（原生 placeholder 无法做滚动动画）。
   const showPathMarquee = showPathInline && pathValue === '' && !pathFocused;
@@ -515,19 +476,13 @@ export function EnvDepRow({
   })();
   // 副标题问号提示文案：大众化详细版，短描述仅保留在副标题下方。
   const depHint =
-    dep === 'net'
-      ? t.environmentDepNetHint
-      : dep === 'model'
-        ? t.environmentDepModelHint
-        : dep === 'node'
-          ? t.environmentDepNodeHint
-          : dep === 'git'
-            ? t.environmentDepGitHint
-            : dep === 'bash'
-              ? t.environmentDepBashHint
-              : dep === 'webview2'
-                ? t.environmentDepWebview2Hint
-                : t.environmentDepAdlserverHint;
+    descriptor !== undefined ? copyKey(t, descriptor.hintKey) : t.environmentDepModelHint;
+  const officialLink =
+    descriptor !== undefined &&
+    descriptor.officialUrl !== null &&
+    descriptor.officialLinkKey !== null
+      ? { url: descriptor.officialUrl, labelKey: descriptor.officialLinkKey }
+      : null;
 
   return (
     <section data-testid={`env-dep-${dep}`}>
@@ -554,7 +509,7 @@ export function EnvDepRow({
           section.mode === 'auto' &&
           section.effective !== 'none' &&
           !compact &&
-          OPERABLE_DEP_SET.has(dep) ? (
+          operable ? (
             <AutoResolvedNote>
               {formatT(t, 'settingsAutoResolved', {
                 value:
@@ -587,17 +542,15 @@ export function EnvDepRow({
                   </span>
                 ) : null}
               </button>
-              {OFFICIAL_URLS[dep] !== undefined ? (
+              {officialLink !== null ? (
                 <>
                   {' · '}
                   <button
                     type="button"
                     className="adl-dsh-settings__inline-link"
-                    onClick={() => actions.openExternal(OFFICIAL_URLS[dep])}
+                    onClick={() => actions.openExternal(officialLink.url)}
                   >
-                    {dep === 'webview2'
-                      ? t.environmentWebview2DownloadPage
-                      : t.environmentOfficialSite}
+                    {copyKey(t, officialLink.labelKey)}
                   </button>
                 </>
               ) : null}

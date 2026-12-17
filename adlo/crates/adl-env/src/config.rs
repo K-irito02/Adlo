@@ -66,36 +66,27 @@ pub fn load(data_dir: &Path) -> Result<EnvSourcesConfig, AppError> {
     }
 }
 
-/// Deps with no hosted install root: a persisted `host` mode can only resolve
-/// to `none`, so it is reset to `auto` on load (with a warning naming the dep).
-/// `bash` is no longer hostless: PortableGit ships `bin/bash.exe` and backs the
-/// hosted bash source. Likewise, `custom` on deps without custom-path support
-/// (`webview2`/`adlserver`/`netprobe`) is reset to `auto`.
+/// Deps without a hosted source cannot resolve `host`, and deps without
+/// custom-path support cannot use `custom`; persisted unsupported modes are
+/// reset to `auto` on load (with a warning naming the dep). Capabilities come
+/// from the shared descriptor manifest ([`crate::deps`]).
 fn normalize_hostless(config: &mut EnvSourcesConfig, path: &Path) {
-    let slots = [
-        ("webview2", &mut config.webview2),
-        ("adlserver", &mut config.adlserver),
-        ("netprobe", &mut config.netprobe),
-    ];
-    for (dep, slot) in slots {
-        if slot.mode == SourceMode::Host {
+    for descriptor in crate::deps::all() {
+        let Ok(slot) = slot_mut(config, &descriptor.key) else {
+            continue;
+        };
+        if slot.mode == SourceMode::Host && !descriptor.supports_host() {
             slot.mode = SourceMode::Auto;
             tracing::warn!(
-                dep,
+                dep = %descriptor.key,
                 path = %path.display(),
                 "env sources: host mode has no hosted source; reset to auto"
             );
         }
-    }
-    for (dep, slot) in [
-        ("webview2", &mut config.webview2),
-        ("adlserver", &mut config.adlserver),
-        ("netprobe", &mut config.netprobe),
-    ] {
-        if slot.mode == SourceMode::Custom {
+        if slot.mode == SourceMode::Custom && !descriptor.supports_custom_path() {
             slot.mode = SourceMode::Auto;
             tracing::warn!(
-                dep,
+                dep = %descriptor.key,
                 path = %path.display(),
                 "env sources: custom mode has no custom-path support; reset to auto"
             );
@@ -150,6 +141,19 @@ pub fn save(data_dir: &Path, config: &EnvSourcesConfig) -> Result<(), AppError> 
     Ok(())
 }
 
+/// Shared read access to one dependency slot; unknown `dep` is `InvalidInput`.
+pub fn source_for<'a>(config: &'a EnvSourcesConfig, dep: &str) -> Result<&'a DepSource, AppError> {
+    match dep {
+        "node" => Ok(&config.node),
+        "git" => Ok(&config.git),
+        "bash" => Ok(&config.bash),
+        "webview2" => Ok(&config.webview2),
+        "adlserver" => Ok(&config.adlserver),
+        "netprobe" => Ok(&config.netprobe),
+        _ => Err(AppError::InvalidInput(format!("unknown env dependency: {dep}"))),
+    }
+}
+
 /// Mutable access to one dependency slot; unknown `dep` is `InvalidInput`.
 fn slot_mut<'a>(
     config: &'a mut EnvSourcesConfig,
@@ -166,7 +170,7 @@ fn slot_mut<'a>(
     }
 }
 
-/// Validate `dep` (must be one of [`ENV_DEPS`]) and apply the already-parsed
+/// Validate `dep` (must be in [`crate::deps::keys`]) and apply the already-parsed
 /// `mode` to the config. Pure function: handler wiring + `save` stay out, so
 /// this is unit-testable without a `ServerState`. Mode parsing lives in the
 /// server handler layer (`handlers::env::parse_mode`).
@@ -192,21 +196,22 @@ pub fn set_custom_path(
 }
 
 /// Validate `dep` for `set-custom-path` and return whether it supports a
-/// custom path at all (`node`/`git`/`bash` only — `webview2` is
-/// registry-only, `adlserver` ships next to the binary, `netprobe` has no
-/// path concept). Unknown deps and unsupported deps are both `InvalidInput`.
+/// custom path at all (descriptor `sourceModes` capability). Unknown deps are
+/// `InvalidInput`; unsupported deps return `Ok(false)`. Callers reject
+/// unsupported deps before saving.
 pub fn custom_path_supported(dep: &str) -> Result<bool, AppError> {
-    match dep {
-        "node" | "git" | "bash" => Ok(true),
-        "webview2" | "adlserver" | "netprobe" => Ok(false),
-        _ => Err(AppError::InvalidInput(format!("unknown env dependency: {dep}"))),
-    }
+    Ok(crate::deps::require(dep)?.supports_custom_path())
 }
 
 #[cfg(test)]
 mod tests {
     use super::{apply_select, custom_path_supported, load, save};
     use crate::SourceMode;
+
+    fn dep_mode(config: &super::EnvSourcesConfig, dep: &str) -> String {
+        let value = serde_json::to_value(config).expect("serialize config");
+        value[dep]["mode"].as_str().expect("mode").to_string()
+    }
 
     #[test]
     fn select_rejects_unknown_dep() {
@@ -217,23 +222,36 @@ mod tests {
     }
 
     #[test]
-    fn select_applies_mode_per_dep() {
+    fn config_slots_cover_every_descriptor() {
+        let default = serde_json::to_value(super::EnvSourcesConfig::default()).unwrap();
+        let mut keys: Vec<&str> = default.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        let mut expected = crate::deps::keys().to_vec();
+        expected.sort_unstable();
+        assert_eq!(keys, expected);
+
         let mut cfg = super::EnvSourcesConfig::default();
-        apply_select("node", SourceMode::Host, &mut cfg).unwrap();
-        apply_select("git", SourceMode::System, &mut cfg).unwrap();
-        assert_eq!(cfg.node.mode, SourceMode::Host);
-        assert_eq!(cfg.git.mode, SourceMode::System);
-        assert_eq!(cfg.bash.mode, SourceMode::Auto);
+        for descriptor in crate::deps::all() {
+            apply_select(&descriptor.key, SourceMode::System, &mut cfg).unwrap();
+            let source = super::source_for(&cfg, &descriptor.key).unwrap();
+            assert_eq!(source.mode, SourceMode::System, "{}", descriptor.key);
+        }
+        for descriptor in crate::deps::all() {
+            assert_eq!(dep_mode(&cfg, &descriptor.key), "system");
+        }
+        assert!(super::source_for(&cfg, "bogus").is_err());
     }
 
     #[test]
-    fn custom_path_support_matrix() {
-        assert!(custom_path_supported("node").unwrap());
-        assert!(custom_path_supported("git").unwrap());
-        assert!(custom_path_supported("bash").unwrap());
-        assert!(!custom_path_supported("webview2").unwrap());
-        assert!(!custom_path_supported("adlserver").unwrap());
-        assert!(!custom_path_supported("netprobe").unwrap());
+    fn custom_path_support_matrix_follows_descriptors() {
+        for descriptor in crate::deps::all() {
+            assert_eq!(
+                custom_path_supported(&descriptor.key).unwrap(),
+                descriptor.supports_custom_path(),
+                "{}",
+                descriptor.key
+            );
+        }
         assert!(custom_path_supported("bogus").is_err());
     }
 
@@ -262,32 +280,46 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
-    /// 持久化的 `host` 对无托管来源的依赖无效：加载时归一为 `auto`。
-    /// node/git/bash 都有托管来源（bash 来自 PortableGit），保持原值。
+    /// 持久化的不支持的来源模式加载时归一为 `auto`：`host` 仅对声明
+    /// hosted 的依赖有效，`custom` 仅对支持自定义路径的依赖有效。
     #[test]
-    fn load_normalizes_host_mode_for_deps_without_hosted_source() {
-        let tmp = temp_dir("normalize_host");
+    fn load_normalizes_unsupported_source_modes_per_descriptor() {
+        let tmp = temp_dir("normalize_modes");
         std::fs::create_dir_all(&tmp).unwrap();
         let path = tmp.join(super::ENV_SOURCES_FILE);
-        std::fs::write(
-            &path,
-            r#"{
-                "node": { "mode": "host" },
-                "git": { "mode": "host" },
-                "bash": { "mode": "host" },
-                "webview2": { "mode": "host" },
-                "adlserver": { "mode": "host" },
-                "netprobe": { "mode": "host" }
-            }"#,
-        )
-        .unwrap();
-        let cfg = load(&tmp).expect("load");
-        assert_eq!(cfg.node.mode, SourceMode::Host);
-        assert_eq!(cfg.git.mode, SourceMode::Host);
-        assert_eq!(cfg.bash.mode, SourceMode::Host);
-        assert_eq!(cfg.webview2.mode, SourceMode::Auto);
-        assert_eq!(cfg.adlserver.mode, SourceMode::Auto);
-        assert_eq!(cfg.netprobe.mode, SourceMode::Auto);
+        for (mode, supported) in [
+            (
+                "host",
+                (|descriptor: &crate::deps::DepDescriptor| descriptor.supports_host())
+                    as fn(&crate::deps::DepDescriptor) -> bool,
+            ),
+            (
+                "custom",
+                (|descriptor: &crate::deps::DepDescriptor| descriptor.supports_custom_path())
+                    as fn(&crate::deps::DepDescriptor) -> bool,
+            ),
+        ] {
+            let raw = serde_json::Value::Object(
+                crate::deps::all()
+                    .iter()
+                    .map(|descriptor| (descriptor.key.clone(), serde_json::json!({ "mode": mode })))
+                    .collect(),
+            );
+            std::fs::write(&path, serde_json::to_string(&raw).unwrap()).unwrap();
+            let cfg = load(&tmp).expect("load");
+            for descriptor in crate::deps::all() {
+                let expected = match supported(descriptor) {
+                    true => mode,
+                    false => "auto",
+                };
+                assert_eq!(
+                    dep_mode(&cfg, &descriptor.key),
+                    expected,
+                    "{} with persisted mode {mode}",
+                    descriptor.key
+                );
+            }
+        }
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

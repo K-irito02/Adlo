@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, basename } from 'node:path';
 import { createGit, resolveBase, resolveRepoRoot } from '../../scripts/lib/git-scope.mjs';
 import { zhCN } from '../src/app/i18n/zh-CN/index';
@@ -54,6 +54,12 @@ const srcRoot = join(import.meta.dirname, '..', 'src', 'app');
 const allKeys = new Set<string>([...flattenKeys(zhCN), ...flattenKeys(enUS)]);
 const files: string[] = [];
 walkCodeFiles(srcRoot, files);
+// 环境依赖描述符 manifest 是展示文案 key 的生产数据源（Rust/TS 共用），
+// 和源码里的字面量引用一样计入引用统计。
+const envManifest = join(import.meta.dirname, '..', 'src', 'shared', 'env-deps.json');
+if (existsSync(envManifest)) {
+  files.push(envManifest);
+}
 
 // 不用把全部 key 拼成一条巨型 alternation（2300+ 分支对每个字符回溯，实测单次 ~60s）：
 // 一次扫描 `t.<标识符链>` 与引号字符串，再用 Set 做 O(1) 成员判断。

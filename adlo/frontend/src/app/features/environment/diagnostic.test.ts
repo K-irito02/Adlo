@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { buildAgentDiagnostic } from './diagnostic';
+import { ENV_DEP_DESCRIPTORS } from '../../../shared/envDeps';
 import { environmentZh } from '@i18n/zh-CN/environment';
 import type { CopyDict } from '@i18n';
+import type { EnvDepKey } from './EnvDepRow';
 import type { EnvDependencyState, EnvStatus } from '../../../shared/ipc/env';
 
 const t = environmentZh as unknown as CopyDict;
@@ -154,5 +156,38 @@ describe('agent diagnostic report', () => {
     expect(text).toContain('版本: —');
     expect(text).not.toContain('版本: 已检测');
     expect(text).toContain('未检测到可用安装');
+  });
+
+  it('descriptor manifest drives labels, runbooks, order and versionless rendering', () => {
+    const zh = environmentZh as unknown as Record<string, string>;
+    for (const descriptor of ENV_DEP_DESCRIPTORS) {
+      const rowKey = descriptor.uiKey as EnvDepKey;
+      const text = buildAgentDiagnostic(rowKey, status(), meta);
+      expect(text).toContain(zh[descriptor.labelKey]);
+      expect(text).toContain(`（${descriptor.runbook}）`);
+      if (descriptor.wireShape === 'dependency') {
+        const base = status();
+        const section = dep({
+          effective: 'none',
+          installedVersion: null,
+          baselineVersion: '',
+          path: null,
+          meetsBaseline: false,
+        });
+        const target = { ...base, [descriptor.key]: section } as EnvStatus;
+        const missingText = buildAgentDiagnostic(rowKey, target, meta);
+        if (descriptor.versionless) {
+          expect(missingText, `${descriptor.key} versionless`).toContain('版本: —');
+          expect(missingText, `${descriptor.key} versionless`).not.toContain('版本: 已检测');
+        } else {
+          expect(missingText, `${descriptor.key} version`).toContain('版本: 缺失');
+        }
+      }
+    }
+    const allText = buildAgentDiagnostic('all', status(), meta);
+    const headings = ENV_DEP_DESCRIPTORS.map((descriptor) => `#### ${zh[descriptor.labelKey]}`);
+    for (let index = 1; index < headings.length; index += 1) {
+      expect(allText.indexOf(headings[index - 1])).toBeLessThan(allText.indexOf(headings[index]));
+    }
   });
 });

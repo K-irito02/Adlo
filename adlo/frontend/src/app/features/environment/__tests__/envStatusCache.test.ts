@@ -6,6 +6,7 @@ import {
   prefetchEnvSettings,
   isWellFormedEnvStatus,
 } from '../envStatusCache';
+import { ENV_DEP_DESCRIPTORS } from '../../../../shared/envDeps';
 import type { EnvStatus } from '../../../../shared/ipc/env';
 
 function fakeStatus(): EnvStatus {
@@ -81,6 +82,25 @@ describe('envStatusCache', () => {
     const bad = fakeStatus() as unknown as Record<string, unknown>;
     delete bad.netprobe;
     expect(isWellFormedEnvStatus(bad)).toBe(false);
+  });
+
+  it('descriptor manifest drives section requirements and wire-shape checks', () => {
+    const base = fakeStatus();
+    for (const descriptor of ENV_DEP_DESCRIPTORS) {
+      const missing = { ...base } as unknown as Record<string, unknown>;
+      delete missing[descriptor.key];
+      expect(isWellFormedEnvStatus(missing), `${descriptor.key} missing`).toBe(false);
+      const nulled = { ...base, [descriptor.key]: null };
+      expect(isWellFormedEnvStatus(nulled), `${descriptor.key} null`).toBe(false);
+      if (descriptor.wireShape === 'dependency') {
+        const malformed = { ...base } as unknown as Record<string, unknown>;
+        malformed[descriptor.key] = {
+          ...(malformed[descriptor.key] as Record<string, unknown>),
+          meetsBaseline: 'yes',
+        };
+        expect(isWellFormedEnvStatus(malformed), `${descriptor.key} meetsBaseline`).toBe(false);
+      }
+    }
   });
 
   it('prefetch 冷填充：为空时拉取并写入', async () => {

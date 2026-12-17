@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 /// Hosted-install providers plus detect-only probes.
 pub mod providers;
 
+/// Canonical dependency descriptors (shared manifest `frontend/src/shared/env-deps.json`).
+pub mod deps;
+
 /// Source preferences (`env-sources.json`, Task 11).
 pub mod config;
 
@@ -25,9 +28,6 @@ pub mod latest;
 /// Source-aware PATH contribution: hosted copies + custom-path parents
 /// (server prepends these to its own PATH).
 pub mod path_env;
-
-/// Well-known environment dependency keys, in canonical order.
-pub const ENV_DEPS: [&str; 6] = ["node", "git", "bash", "webview2", "adlserver", "netprobe"];
 
 /// User source preference per dependency.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

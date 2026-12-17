@@ -19,6 +19,7 @@ vi.mock('@tauri-apps/plugin-shell', () => ({
 import { createHttpBridge } from '../../../httpBridge';
 import { createTauriBridge } from '../../../tauri-bridge/index';
 import { createMockEnv } from '../../../mock/mock-env';
+import { ENV_DEP_DESCRIPTORS, ENV_DEPENDENCY_KEYS } from '../../envDeps';
 import type { EnvBridge } from '../env';
 
 const EXPECTED = [
@@ -40,5 +41,30 @@ describe('env bridge method parity', () => {
     expect(sortedKeys(http.env)).toEqual(sortedKeys(mock));
     expect(sortedKeys(tauri.env)).toEqual(sortedKeys(mock));
     expect(sortedKeys(mock)).toEqual([...EXPECTED].sort());
+  });
+
+  it('mock env covers every descriptor section and derived recheck keys', async () => {
+    const mock = createMockEnv();
+    const result = await mock.getStatus();
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    const data = result.data as unknown as Record<string, unknown>;
+    for (const descriptor of ENV_DEP_DESCRIPTORS) {
+      const section = data[descriptor.key];
+      expect(typeof section, `${descriptor.key} section`).toBe('object');
+      expect(section, `${descriptor.key} section null`).not.toBeNull();
+      if (descriptor.wireShape === 'dependency') {
+        expect(typeof (section as { meetsBaseline?: unknown }).meetsBaseline).toBe('boolean');
+      }
+    }
+    for (const dep of ENV_DEPENDENCY_KEYS) {
+      const rechecked = await mock.recheck([dep]);
+      expect(rechecked.ok, `${dep} recheck`).toBe(true);
+      if (rechecked.ok) {
+        expect(rechecked.data[dep].meetsBaseline).toBe(true);
+      }
+    }
   });
 });

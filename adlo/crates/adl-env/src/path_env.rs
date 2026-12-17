@@ -28,35 +28,24 @@ use adl_errors::AppError;
 
 use crate::SourceMode;
 use crate::config;
-use crate::providers::{bash, git, node};
 
 /// Directories the current source preferences should prepend to PATH.
 ///
-/// Order is node → git → bash. Duplicates (e.g. node and git custom binaries in
-/// the same directory) are collapsed case-insensitively.
+/// Order is the descriptor manifest order (node → git → bash). Duplicates
+/// (e.g. node and git custom binaries in the same directory) are collapsed
+/// case-insensitively.
 pub fn path_dirs(root: &Path) -> Result<Vec<PathBuf>, AppError> {
     let sources = config::load(root)?;
     let mut dirs: Vec<PathBuf> = Vec::new();
 
-    for (mode, custom_path, name, marker) in [
-        (
-            sources.node.mode,
-            sources.node.custom_path.as_deref(),
-            node::HOSTED_NAME,
-            node::MARKER_REL,
-        ),
-        (sources.git.mode, sources.git.custom_path.as_deref(), git::HOSTED_NAME, git::MARKER_REL),
-        // bash 的宿主副本来自同一个 PortableGit 版本目录：`bin/bash.exe`。
-        (
-            sources.bash.mode,
-            sources.bash.custom_path.as_deref(),
-            git::HOSTED_NAME,
-            bash::HOSTED_MARKER_REL,
-        ),
-    ] {
-        let host_dir = selected_bin_dir(root, name, marker);
-        let custom_dir = custom_path.and_then(exe_bin_dir);
-        let chosen = match mode {
+    for descriptor in crate::deps::all().iter().filter(|descriptor| descriptor.is_operable()) {
+        let source = config::source_for(&sources, &descriptor.key)?;
+        let host_dir = descriptor
+            .hosted
+            .as_ref()
+            .and_then(|hosted| selected_bin_dir(root, &hosted.name, &hosted.marker));
+        let custom_dir = source.custom_path.as_deref().and_then(exe_bin_dir);
+        let chosen = match source.mode {
             // 强制宿主：只认宿主副本，缺失即不注入（不静默降级）。
             SourceMode::Host => host_dir,
             // system/custom：检测走 custom_path（若填了），PATH 必须跟着走。
@@ -105,6 +94,7 @@ fn normalize(path: &Path) -> String {
 mod tests {
     use super::*;
     use crate::config::{self, DepSource, EnvSourcesConfig};
+    use crate::providers::{git, node};
     use adl_hosted::HostedVersions;
 
     fn temp_root(tag: &str) -> PathBuf {
