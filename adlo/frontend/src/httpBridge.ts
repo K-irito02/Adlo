@@ -113,6 +113,7 @@ import type {
 import {
   createUnsupportedMediaSessionBridge,
   createUnsupportedUpdateBridge,
+  UNAVAILABLE_DEFAULT_BROWSER_STATUS,
 } from './shared/ipc/unsupported';
 import { repoMapEntriesToTree } from './shared/repoMapFromEntries';
 import {
@@ -896,22 +897,8 @@ export function createHttpBridge({
       },
       // 系统能力（打开本地目录）没有 HTTP 路由；浏览器模式由 preview-bridge 覆盖实现。
       openPath: (_path: string) => taskNotSupported<boolean>('window.openPath'),
-      getDefaultBrowserStatus: () =>
-        Promise.resolve({
-          supported: false,
-          isDefault: false,
-          httpDefault: false,
-          httpsDefault: false,
-          htmlDefault: false,
-        }),
-      openDefaultBrowserSettings: () =>
-        Promise.resolve({
-          supported: false,
-          isDefault: false,
-          httpDefault: false,
-          httpsDefault: false,
-          htmlDefault: false,
-        }),
+      getDefaultBrowserStatus: () => Promise.resolve(UNAVAILABLE_DEFAULT_BROWSER_STATUS),
+      openDefaultBrowserSettings: () => Promise.resolve(UNAVAILABLE_DEFAULT_BROWSER_STATUS),
       takePendingExternalOpen: () => Promise.resolve([]),
       onExternalOpenReady: () => () => {},
     },

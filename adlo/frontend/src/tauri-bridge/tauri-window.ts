@@ -1,6 +1,7 @@
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { Window } from '@tauri-apps/api/window';
 import type { DefaultBrowserStatus, WindowBridge } from '../shared/ipc/window';
+import { UNAVAILABLE_DEFAULT_BROWSER_STATUS } from '../shared/ipc/unsupported';
 import { invokeIpc } from './tauri-shared';
 
 interface TauriWindowModule {
@@ -34,13 +35,7 @@ export function createTauriWindowBridge(): WindowBridge {
       if (result.ok) {
         return result.data;
       }
-      return {
-        supported: false,
-        isDefault: false,
-        httpDefault: false,
-        httpsDefault: false,
-        htmlDefault: false,
-      };
+      return UNAVAILABLE_DEFAULT_BROWSER_STATUS;
     },
     openDefaultBrowserSettings: async () => {
       const result = await invokeIpc<DefaultBrowserStatus>('default_browser_open_settings');

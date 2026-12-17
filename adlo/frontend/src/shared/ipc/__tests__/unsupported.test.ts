@@ -1,5 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { createUnsupportedMediaSessionBridge, createUnsupportedUpdateBridge } from '../unsupported';
+import {
+  createUnsupportedMediaSessionBridge,
+  createUnsupportedUpdateBridge,
+  UNAVAILABLE_DEFAULT_BROWSER_STATUS,
+} from '../unsupported';
+import { mockWindow } from '../../../mock/mock-window';
+
+describe('UNAVAILABLE_DEFAULT_BROWSER_STATUS', () => {
+  it('is the single frozen unsupported default-browser status source', () => {
+    expect(UNAVAILABLE_DEFAULT_BROWSER_STATUS).toEqual({
+      supported: false,
+      isDefault: false,
+      httpDefault: false,
+      httpsDefault: false,
+      htmlDefault: false,
+    });
+    expect(Object.isFrozen(UNAVAILABLE_DEFAULT_BROWSER_STATUS)).toBe(true);
+  });
+
+  it('is shared by the mock window bridge', async () => {
+    expect(await mockWindow.getDefaultBrowserStatus()).toBe(UNAVAILABLE_DEFAULT_BROWSER_STATUS);
+    expect(await mockWindow.openDefaultBrowserSettings()).toBe(UNAVAILABLE_DEFAULT_BROWSER_STATUS);
+  });
+});
 
 describe('createUnsupportedMediaSessionBridge', () => {
   it('标记 supported=false，供消费端回落到 navigator.mediaSession', () => {

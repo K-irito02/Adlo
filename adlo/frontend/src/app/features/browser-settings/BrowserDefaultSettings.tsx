@@ -4,18 +4,13 @@ import { useTCopy } from '@i18n/useTCopy';
 import { formatT } from '@i18n/formatT';
 import { DEFAULT_BROWSER_DEFAULT_OPEN_LOCATION } from '@shared/defaultPreferences';
 import type { DefaultBrowserStatus } from '@shared/ipc/window';
+import { UNAVAILABLE_DEFAULT_BROWSER_STATUS } from '@shared/ipc/unsupported';
 import { SettingsHeader } from '../../components/settings/SettingsHeader';
 import { SettingsSelect } from '../../components/settings/SettingsSelect';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { IconResetDefaults } from '../../icons';
 
-const UNAVAILABLE_STATUS: DefaultBrowserStatus = {
-  supported: false,
-  isDefault: false,
-  httpDefault: false,
-  httpsDefault: false,
-  htmlDefault: false,
-};
+const POLL_INTERVAL_MS = 1500;
 
 export function BrowserDefaultSettings({
   anchor,
@@ -41,38 +36,63 @@ export function BrowserDefaultSettings({
   const refreshStatus = useCallback(async () => {
     const bridge = window.digitalLife?.window;
     if (!bridge) {
-      setStatus(UNAVAILABLE_STATUS);
+      setStatus(UNAVAILABLE_DEFAULT_BROWSER_STATUS);
       return;
     }
     try {
       const next = await bridge.getDefaultBrowserStatus();
       setStatus(next);
     } catch {
-      setStatus(UNAVAILABLE_STATUS);
+      setStatus(UNAVAILABLE_DEFAULT_BROWSER_STATUS);
     }
   }, []);
 
   useEffect(() => {
     if (!isTauri) {
-      setStatus(UNAVAILABLE_STATUS);
+      setStatus(UNAVAILABLE_DEFAULT_BROWSER_STATUS);
       return;
     }
-    void refreshStatus();
+    let timerId: number | null = null;
+    const stopPolling = () => {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+    };
+    const startPolling = () => {
+      if (timerId !== null) {
+        return;
+      }
+      timerId = window.setInterval(() => {
+        void refreshStatus();
+      }, POLL_INTERVAL_MS);
+    };
+    const refreshWhileVisible = () => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      void refreshStatus();
+      startPolling();
+    };
     const onFocus = () => {
       void refreshStatus();
+      if (document.visibilityState === 'visible') {
+        startPolling();
+      }
     };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
         void refreshStatus();
+        startPolling();
+        return;
       }
+      stopPolling();
     };
-    const timer = window.setInterval(() => {
-      void refreshStatus();
-    }, 1500);
+    refreshWhileVisible();
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      window.clearInterval(timer);
+      stopPolling();
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };

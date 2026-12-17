@@ -1,4 +1,5 @@
 import type { WindowBridge } from "../shared/ipc/window";
+import { UNAVAILABLE_DEFAULT_BROWSER_STATUS } from "../shared/ipc/unsupported";
 
 export const mockWindow: WindowBridge = {
   minimize: async () => {},
@@ -23,20 +24,8 @@ export const mockWindow: WindowBridge = {
     window.open(url, '_blank', 'noopener,noreferrer');
   },
   openPath: async () => ({ ok: true, data: true }),
-  getDefaultBrowserStatus: async () => ({
-    supported: false,
-    isDefault: false,
-    httpDefault: false,
-    httpsDefault: false,
-    htmlDefault: false,
-  }),
-  openDefaultBrowserSettings: async () => ({
-    supported: false,
-    isDefault: false,
-    httpDefault: false,
-    httpsDefault: false,
-    htmlDefault: false,
-  }),
+  getDefaultBrowserStatus: async () => UNAVAILABLE_DEFAULT_BROWSER_STATUS,
+  openDefaultBrowserSettings: async () => UNAVAILABLE_DEFAULT_BROWSER_STATUS,
   takePendingExternalOpen: async () => [],
   onExternalOpenReady: (_listener: () => void) => () => {},
 };

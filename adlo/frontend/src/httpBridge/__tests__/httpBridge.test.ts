@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { UNAVAILABLE_DEFAULT_BROWSER_STATUS } from '../../shared/ipc/unsupported';
 
 interface JsonResponse {
   ok: boolean;
@@ -265,5 +266,16 @@ describe('createHttpBridge — git vis branch label state', () => {
     expect(init?.method).toBe('POST');
     const body = typeof init?.body === 'string' ? init.body : '{}';
     expect(JSON.parse(body)).toEqual(state);
+  });
+});
+
+describe('createHttpBridge — unsupported default browser status', () => {
+  it('returns the shared unavailable status from both window methods', async () => {
+    const { createHttpBridge } = await import('../../httpBridge');
+    const bridge = createHttpBridge({ baseUrl: 'http://127.0.0.1:9999' });
+    expect(await bridge.window.getDefaultBrowserStatus()).toBe(UNAVAILABLE_DEFAULT_BROWSER_STATUS);
+    expect(await bridge.window.openDefaultBrowserSettings()).toBe(
+      UNAVAILABLE_DEFAULT_BROWSER_STATUS,
+    );
   });
 });

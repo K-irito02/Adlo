@@ -2,11 +2,19 @@ use adl_errors::AppError;
 use serde::Serialize;
 use std::path::Path;
 
+/// 默认浏览器接管使用的固定标识与注册表路径（集中定义在此处）。
 const APP_NAME: &str = "Adlo";
 const PROGID_HTTP: &str = "Adlo.Url.Http";
 const PROGID_HTTPS: &str = "Adlo.Url.Https";
 const PROGID_HTML: &str = "Adlo.HTML";
-const CAPABILITIES_REL: &str = "Software\\Clients\\StartMenuInternet\\Adlo\\Capabilities";
+const CLIENT_SUBKEY: &str = "Software\\Clients\\StartMenuInternet\\Adlo";
+const CAPABILITIES_SUBKEY: &str = "Software\\Clients\\StartMenuInternet\\Adlo\\Capabilities";
+const REGISTERED_APPLICATIONS_SUBKEY: &str = "Software\\RegisteredApplications";
+const URL_ASSOCIATIONS_SUBKEY: &str =
+    "Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations";
+const HTML_FILE_EXTS_SUBKEY: &str =
+    "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.html";
+const DEFAULT_APPS_SETTINGS_PREFIX: &str = "ms-settings:defaultapps?registeredAppUser=";
 const OPEN_FLAG: &str = "--adl-open";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -186,93 +194,130 @@ mod platform {
         Some(String::from_utf16_lossy(&buffer[..end]))
     }
 
+    trait PlatformOps {
+        fn reg_set(&mut self, subkey: &str, name: Option<&str>, data: &str) -> Result<(), String>;
+        fn reg_get(&self, subkey: &str, name: &str) -> Option<String>;
+        fn notify_assoc_changed(&mut self);
+        fn shell_open(&mut self, operation: &str, target: &str) -> Result<(), String>;
+        fn existing_browsers(&self) -> Vec<PathBuf>;
+        fn launch_browser(&mut self, executable: &Path, url: &str) -> bool;
+    }
+
+    struct Win32Platform;
+
+    impl PlatformOps for Win32Platform {
+        fn reg_set(&mut self, subkey: &str, name: Option<&str>, data: &str) -> Result<(), String> {
+            set_reg_value(subkey, name, data)
+        }
+
+        fn reg_get(&self, subkey: &str, name: &str) -> Option<String> {
+            read_reg_value(subkey, name)
+        }
+
+        fn notify_assoc_changed(&mut self) {
+            // SAFETY: SHCNF_IDLIST 配合 None 无需传入路径指针，仅广播关联变化。
+            unsafe {
+                SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+            }
+        }
+
+        fn shell_open(&mut self, operation: &str, target: &str) -> Result<(), String> {
+            execute_shell_open(operation, target)
+        }
+
+        fn existing_browsers(&self) -> Vec<PathBuf> {
+            candidate_browsers()
+        }
+
+        fn launch_browser(&mut self, executable: &Path, url: &str) -> bool {
+            std::process::Command::new(executable)
+                .arg(url)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .is_ok()
+        }
+    }
+
     fn command_line(exe: &Path) -> String {
         format!("\"{}\" {} \"%1\"", exe.to_string_lossy(), OPEN_FLAG)
     }
 
-    fn write_progid(
+    fn write_progid<P: PlatformOps>(
+        ops: &mut P,
         progid: &str,
         description: &str,
         exe: &Path,
         with_url_protocol: bool,
     ) -> Result<(), String> {
         let base = format!("Software\\Classes\\{progid}");
-        set_reg_value(&base, None, description)?;
+        ops.reg_set(&base, None, description)?;
         if with_url_protocol {
-            set_reg_value(&base, Some("URL Protocol"), "")?;
+            ops.reg_set(&base, Some("URL Protocol"), "")?;
         }
         let icon = format!("\"{}\",0", exe.to_string_lossy());
-        set_reg_value(&format!("{base}\\DefaultIcon"), None, &icon)?;
-        set_reg_value(&format!("{base}\\shell\\open\\command"), None, &command_line(exe))?;
-        set_reg_value(&format!("{base}\\Application"), Some("ApplicationName"), APP_NAME)?;
-        set_reg_value(&format!("{base}\\Application"), Some("ApplicationIcon"), &icon)?;
+        ops.reg_set(&format!("{base}\\DefaultIcon"), None, &icon)?;
+        ops.reg_set(&format!("{base}\\shell\\open\\command"), None, &command_line(exe))?;
+        ops.reg_set(&format!("{base}\\Application"), Some("ApplicationName"), APP_NAME)?;
+        ops.reg_set(&format!("{base}\\Application"), Some("ApplicationIcon"), &icon)?;
         Ok(())
     }
 
-    pub fn register(exe: &Path) -> Result<(), String> {
+    fn register_with<P: PlatformOps>(ops: &mut P, exe: &Path) -> Result<(), String> {
         let icon = format!("\"{}\",0", exe.to_string_lossy());
-        set_reg_value(CAPABILITIES_REL, Some("ApplicationName"), APP_NAME)?;
-        set_reg_value(CAPABILITIES_REL, Some("ApplicationDescription"), "Adlo built-in browser")?;
-        set_reg_value(CAPABILITIES_REL, Some("ApplicationIcon"), &icon)?;
-        set_reg_value(
-            &format!("{CAPABILITIES_REL}\\FileAssociations"),
+        ops.reg_set(CAPABILITIES_SUBKEY, Some("ApplicationName"), APP_NAME)?;
+        ops.reg_set(CAPABILITIES_SUBKEY, Some("ApplicationDescription"), "Adlo built-in browser")?;
+        ops.reg_set(CAPABILITIES_SUBKEY, Some("ApplicationIcon"), &icon)?;
+        ops.reg_set(
+            &format!("{CAPABILITIES_SUBKEY}\\FileAssociations"),
             Some(".html"),
             PROGID_HTML,
         )?;
-        set_reg_value(&format!("{CAPABILITIES_REL}\\UrlAssociations"), Some("http"), PROGID_HTTP)?;
-        set_reg_value(
-            &format!("{CAPABILITIES_REL}\\UrlAssociations"),
+        ops.reg_set(&format!("{CAPABILITIES_SUBKEY}\\UrlAssociations"), Some("http"), PROGID_HTTP)?;
+        ops.reg_set(
+            &format!("{CAPABILITIES_SUBKEY}\\UrlAssociations"),
             Some("https"),
             PROGID_HTTPS,
         )?;
-        set_reg_value(
-            &format!("{CAPABILITIES_REL}\\Startmenu"),
+        ops.reg_set(
+            &format!("{CAPABILITIES_SUBKEY}\\Startmenu"),
             Some("StartMenuInternet"),
             APP_NAME,
         )?;
 
-        let client_base = "Software\\Clients\\StartMenuInternet\\Adlo";
-        set_reg_value(client_base, None, APP_NAME)?;
-        set_reg_value(
-            &format!("{client_base}\\shell\\open\\command"),
+        ops.reg_set(CLIENT_SUBKEY, None, APP_NAME)?;
+        ops.reg_set(
+            &format!("{CLIENT_SUBKEY}\\shell\\open\\command"),
             None,
             &format!("\"{}\"", exe.to_string_lossy()),
         )?;
-        set_reg_value("Software\\RegisteredApplications", Some(APP_NAME), CAPABILITIES_REL)?;
+        ops.reg_set(REGISTERED_APPLICATIONS_SUBKEY, Some(APP_NAME), CAPABILITIES_SUBKEY)?;
 
-        write_progid(PROGID_HTTP, "Adlo HTTP URL", exe, true)?;
-        write_progid(PROGID_HTTPS, "Adlo HTTPS URL", exe, true)?;
-        write_progid(PROGID_HTML, "Adlo HTML Document", exe, false)?;
+        write_progid(ops, PROGID_HTTP, "Adlo HTTP URL", exe, true)?;
+        write_progid(ops, PROGID_HTTPS, "Adlo HTTPS URL", exe, true)?;
+        write_progid(ops, PROGID_HTML, "Adlo HTML Document", exe, false)?;
 
-        // SAFETY: SHCNF_IDLIST 配合 None 无需传入路径指针，仅广播关联变化。
-        unsafe {
-            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
-        }
+        ops.notify_assoc_changed();
         Ok(())
     }
 
-    fn user_choice_progid(base_subkey: &str) -> Option<String> {
+    fn user_choice_progid<P: PlatformOps>(ops: &P, base_subkey: &str) -> Option<String> {
         // Windows 11 22H2+ 把有效关联写入 UserChoiceLatest\ProgId；旧 UserChoice 会残留
         // 之前的选择（实测：UserChoice=MSEdgeHTM、UserChoiceLatest=Adlo.Url.Http）。
         // 先读新结构，缺失再回退旧结构。
-        read_reg_value(&format!("{base_subkey}\\UserChoiceLatest\\ProgId"), "ProgId")
+        ops.reg_get(&format!("{base_subkey}\\UserChoiceLatest\\ProgId"), "ProgId")
             .filter(|value| !value.is_empty())
-            .or_else(|| read_reg_value(&format!("{base_subkey}\\UserChoice"), "ProgId"))
+            .or_else(|| ops.reg_get(&format!("{base_subkey}\\UserChoice"), "ProgId"))
     }
 
-    pub(super) fn status() -> DefaultBrowserStatus {
-        let http_default = user_choice_progid(
-            "Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\http",
-        )
-        .is_some_and(|id| id.eq_ignore_ascii_case(PROGID_HTTP));
-        let https_default = user_choice_progid(
-            "Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https",
-        )
-        .is_some_and(|id| id.eq_ignore_ascii_case(PROGID_HTTPS));
-        let html_default = user_choice_progid(
-            "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.html",
-        )
-        .is_some_and(|id| id.eq_ignore_ascii_case(PROGID_HTML));
+    fn status_with<P: PlatformOps>(ops: &P) -> DefaultBrowserStatus {
+        let http_default = user_choice_progid(ops, &format!("{URL_ASSOCIATIONS_SUBKEY}\\http"))
+            .is_some_and(|id| id.eq_ignore_ascii_case(PROGID_HTTP));
+        let https_default = user_choice_progid(ops, &format!("{URL_ASSOCIATIONS_SUBKEY}\\https"))
+            .is_some_and(|id| id.eq_ignore_ascii_case(PROGID_HTTPS));
+        let html_default = user_choice_progid(ops, HTML_FILE_EXTS_SUBKEY)
+            .is_some_and(|id| id.eq_ignore_ascii_case(PROGID_HTML));
         DefaultBrowserStatus {
             supported: true,
             is_default: http_default && https_default && html_default,
@@ -282,7 +327,7 @@ mod platform {
         }
     }
 
-    fn shell_open(operation: &str, target: &str) -> Result<(), String> {
+    fn execute_shell_open(operation: &str, target: &str) -> Result<(), String> {
         let op = wide(operation);
         let target_w = wide(target);
         // SAFETY: op/target_w 是 NUL 结尾 UTF-16 并存活到调用结束；其余指针与参数按 API 允许为 null。
@@ -302,8 +347,9 @@ mod platform {
         Ok(())
     }
 
-    pub fn open_default_apps_settings() -> Result<(), String> {
-        shell_open("open", "ms-settings:defaultapps?registeredAppUser=Adlo")
+    fn open_default_apps_settings_with<P: PlatformOps>(ops: &mut P) -> Result<(), String> {
+        let target = format!("{DEFAULT_APPS_SETTINGS_PREFIX}{APP_NAME}");
+        ops.shell_open("open", &target)
     }
 
     fn candidate_browsers() -> Vec<PathBuf> {
@@ -329,32 +375,330 @@ mod platform {
         found
     }
 
-    fn open_with_other_browser(url: &str) -> Result<(), String> {
-        for browser in candidate_browsers() {
-            let spawned = std::process::Command::new(&browser)
-                .arg(url)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn();
-            if spawned.is_ok() {
+    fn open_with_other_browser<P: PlatformOps>(ops: &mut P, url: &str) -> Result<(), String> {
+        for browser in ops.existing_browsers() {
+            if ops.launch_browser(&browser, url) {
                 return Ok(());
             }
         }
         tracing::warn!(
             "no alternative browser found; opening Windows default apps settings instead"
         );
-        let _ = open_default_apps_settings();
+        let _ = open_default_apps_settings_with(ops);
         Ok(())
     }
 
-    pub(super) fn open_external_smart(url: &str) -> Result<(), String> {
+    fn open_external_smart_with<P: PlatformOps>(ops: &mut P, url: &str) -> Result<(), String> {
         let parsed = url::Url::parse(url).map_err(|e| format!("invalid URL: {e}"))?;
-        let state = status();
+        let state = status_with(&*ops);
         if adlo_handles_target(&parsed, &state) {
-            return open_with_other_browser(url);
+            return open_with_other_browser(ops, url);
         }
-        shell_open("open", url)
+        ops.shell_open("open", url)
+    }
+
+    fn register_and_open_settings_with<P: PlatformOps>(
+        ops: &mut P,
+        exe: &Path,
+    ) -> Result<DefaultBrowserStatus, String> {
+        register_with(ops, exe)?;
+        open_default_apps_settings_with(ops)?;
+        Ok(status_with(&*ops))
+    }
+
+    pub fn register_and_open_settings(exe: &Path) -> Result<DefaultBrowserStatus, String> {
+        let mut ops = Win32Platform;
+        register_and_open_settings_with(&mut ops, exe)
+    }
+
+    pub(super) fn status() -> DefaultBrowserStatus {
+        let ops = Win32Platform;
+        status_with(&ops)
+    }
+
+    pub(super) fn open_external_smart(url: &str) -> Result<(), String> {
+        let mut ops = Win32Platform;
+        open_external_smart_with(&mut ops, url)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::collections::HashMap;
+
+        #[derive(Default)]
+        struct FakePlatform {
+            values: HashMap<(String, String), String>,
+            events: Vec<String>,
+            browsers: Vec<PathBuf>,
+            launch_results: Vec<bool>,
+            launched: Vec<(PathBuf, String)>,
+            shell_opens: Vec<(String, String)>,
+            notify_count: usize,
+            fail_set_after: Option<usize>,
+        }
+
+        impl FakePlatform {
+            fn key(subkey: &str, name: &str) -> (String, String) {
+                (subkey.to_string(), name.to_string())
+            }
+
+            fn seed(&mut self, subkey: &str, name: &str, value: &str) {
+                self.values.insert(Self::key(subkey, name), value.to_string());
+            }
+
+            fn value(&self, subkey: &str, name: Option<&str>) -> Option<&str> {
+                self.values.get(&Self::key(subkey, name.unwrap_or(""))).map(String::as_str)
+            }
+
+            fn seed_user_choice(&mut self, kind: &str, latest: Option<&str>, old: Option<&str>) {
+                let root = match kind {
+                    "http" | "https" => format!("{URL_ASSOCIATIONS_SUBKEY}\\{kind}"),
+                    ".html" => HTML_FILE_EXTS_SUBKEY.to_string(),
+                    other => panic!("unexpected association kind: {other}"),
+                };
+                if let Some(value) = latest {
+                    self.seed(&format!("{root}\\UserChoiceLatest\\ProgId"), "ProgId", value);
+                }
+                if let Some(value) = old {
+                    self.seed(&format!("{root}\\UserChoice"), "ProgId", value);
+                }
+            }
+        }
+
+        impl PlatformOps for FakePlatform {
+            fn reg_set(
+                &mut self,
+                subkey: &str,
+                name: Option<&str>,
+                data: &str,
+            ) -> Result<(), String> {
+                if self.fail_set_after.is_some_and(|limit| self.events.len() >= limit) {
+                    return Err("injected registry write failure".to_string());
+                }
+                self.values.insert(Self::key(subkey, name.unwrap_or("")), data.to_string());
+                self.events.push(format!("set:{subkey}:{}", name.unwrap_or("")));
+                Ok(())
+            }
+
+            fn reg_get(&self, subkey: &str, name: &str) -> Option<String> {
+                self.values.get(&Self::key(subkey, name)).cloned()
+            }
+
+            fn notify_assoc_changed(&mut self) {
+                self.notify_count += 1;
+                self.events.push("notify".to_string());
+            }
+
+            fn shell_open(&mut self, operation: &str, target: &str) -> Result<(), String> {
+                self.shell_opens.push((operation.to_string(), target.to_string()));
+                self.events.push(format!("shell:{operation}:{target}"));
+                Ok(())
+            }
+
+            fn existing_browsers(&self) -> Vec<PathBuf> {
+                self.browsers.clone()
+            }
+
+            fn launch_browser(&mut self, executable: &Path, url: &str) -> bool {
+                self.launched.push((executable.to_path_buf(), url.to_string()));
+                self.launch_results.get(self.launched.len() - 1).copied().unwrap_or(false)
+            }
+        }
+
+        #[test]
+        fn status_prefers_user_choice_latest_and_falls_back_to_user_choice() {
+            let mut platform = FakePlatform::default();
+            platform.seed_user_choice("http", Some(""), Some(PROGID_HTTP));
+            platform.seed_user_choice("https", Some("adlo.url.https"), None);
+            platform.seed_user_choice(".html", Some(PROGID_HTML), None);
+
+            assert_eq!(
+                status_with(&platform),
+                DefaultBrowserStatus {
+                    supported: true,
+                    is_default: true,
+                    http_default: true,
+                    https_default: true,
+                    html_default: true,
+                }
+            );
+        }
+
+        #[test]
+        fn status_does_not_fall_back_when_latest_is_present_and_reports_partial() {
+            let mut platform = FakePlatform::default();
+            platform.seed_user_choice("http", Some("MSEdgeHTM"), Some(PROGID_HTTP));
+            platform.seed_user_choice("https", Some(""), Some(PROGID_HTTPS));
+
+            assert_eq!(
+                status_with(&platform),
+                DefaultBrowserStatus {
+                    supported: true,
+                    is_default: false,
+                    http_default: false,
+                    https_default: true,
+                    html_default: false,
+                }
+            );
+        }
+
+        #[test]
+        fn register_writes_registry_then_notifies_then_opens_settings_then_reads_status() {
+            let mut platform = FakePlatform::default();
+            let exe = PathBuf::from(r"C:\Program Files\Adlo\Adlo.exe");
+            let quoted_exe = format!("\"{}\",0", exe.to_string_lossy());
+            let bare_exe = format!("\"{}\"", exe.to_string_lossy());
+
+            let result = register_and_open_settings_with(&mut platform, &exe)
+                .expect("register_and_open_settings_with should succeed");
+
+            assert!(result.supported);
+            assert!(!result.is_default);
+            assert_eq!(platform.notify_count, 1);
+
+            assert_eq!(
+                platform.value(CAPABILITIES_SUBKEY, Some("ApplicationName")),
+                Some(APP_NAME)
+            );
+            assert_eq!(
+                platform.value(&format!("{CAPABILITIES_SUBKEY}\\FileAssociations"), Some(".html")),
+                Some(PROGID_HTML)
+            );
+            assert_eq!(
+                platform.value(&format!("{CAPABILITIES_SUBKEY}\\UrlAssociations"), Some("http")),
+                Some(PROGID_HTTP)
+            );
+            assert_eq!(
+                platform.value(&format!("{CAPABILITIES_SUBKEY}\\UrlAssociations"), Some("https")),
+                Some(PROGID_HTTPS)
+            );
+            assert_eq!(
+                platform
+                    .value(&format!("{CAPABILITIES_SUBKEY}\\Startmenu"), Some("StartMenuInternet")),
+                Some(APP_NAME)
+            );
+            assert_eq!(platform.value(CLIENT_SUBKEY, None), Some(APP_NAME));
+            assert_eq!(
+                platform.value(&format!("{CLIENT_SUBKEY}\\shell\\open\\command"), None),
+                Some(bare_exe.as_str())
+            );
+            assert_eq!(
+                platform.value(REGISTERED_APPLICATIONS_SUBKEY, Some(APP_NAME)),
+                Some(CAPABILITIES_SUBKEY)
+            );
+            assert_eq!(
+                platform.value(&format!("Software\\Classes\\{PROGID_HTTP}"), None),
+                Some("Adlo HTTP URL")
+            );
+            assert_eq!(
+                platform.value(&format!("Software\\Classes\\{PROGID_HTTP}"), Some("URL Protocol")),
+                Some("")
+            );
+            assert_eq!(
+                platform.value(&format!("Software\\Classes\\{PROGID_HTTP}\\DefaultIcon"), None),
+                Some(quoted_exe.as_str())
+            );
+            assert_eq!(
+                platform.value(
+                    &format!("Software\\Classes\\{PROGID_HTTP}\\shell\\open\\command"),
+                    None
+                ),
+                Some(format!("\"{}\" {OPEN_FLAG} \"%1\"", exe.to_string_lossy()).as_str())
+            );
+            assert_eq!(
+                platform.value(
+                    &format!("Software\\Classes\\{PROGID_HTTP}\\Application"),
+                    Some("ApplicationName")
+                ),
+                Some(APP_NAME)
+            );
+            assert_eq!(
+                platform.value(&format!("Software\\Classes\\{PROGID_HTTPS}"), None),
+                Some("Adlo HTTPS URL")
+            );
+            assert!(
+                platform
+                    .value(&format!("Software\\Classes\\{PROGID_HTML}"), Some("URL Protocol"))
+                    .is_none()
+            );
+
+            let notify_index =
+                platform.events.iter().position(|event| event == "notify").expect("notify event");
+            assert!(platform.events[..notify_index].iter().all(|event| event.starts_with("set:")));
+            let settings_uri = format!("{DEFAULT_APPS_SETTINGS_PREFIX}{APP_NAME}");
+            assert_eq!(notify_index + 1, platform.events.len() - 1);
+            assert_eq!(platform.events[notify_index + 1], format!("shell:open:{settings_uri}"));
+            assert_eq!(platform.shell_opens, vec![("open".to_string(), settings_uri)]);
+        }
+
+        #[test]
+        fn register_failure_stops_before_notify_and_settings() {
+            let mut platform = FakePlatform { fail_set_after: Some(3), ..FakePlatform::default() };
+
+            let error = match register_and_open_settings_with(&mut platform, Path::new("Adlo.exe"))
+            {
+                Ok(_) => panic!("expected registry write failure"),
+                Err(error) => error,
+            };
+
+            assert!(error.contains("injected registry write failure"));
+            assert_eq!(platform.notify_count, 0);
+            assert!(platform.shell_opens.is_empty());
+            assert_eq!(platform.events.len(), 3);
+        }
+
+        #[test]
+        fn open_external_smart_uses_other_browser_when_adlo_is_default() {
+            let mut platform = FakePlatform::default();
+            platform.seed_user_choice("http", Some(PROGID_HTTP), None);
+            platform.browsers =
+                vec![PathBuf::from(r"C:\Edge\msedge.exe"), PathBuf::from(r"C:\Chrome\chrome.exe")];
+            platform.launch_results = vec![false, true];
+
+            open_external_smart_with(&mut platform, "http://example.com/")
+                .expect("open_external_smart_with should succeed");
+
+            assert_eq!(
+                platform.launched,
+                vec![
+                    (PathBuf::from(r"C:\Edge\msedge.exe"), "http://example.com/".to_string()),
+                    (PathBuf::from(r"C:\Chrome\chrome.exe"), "http://example.com/".to_string()),
+                ]
+            );
+            assert!(platform.shell_opens.is_empty());
+        }
+
+        #[test]
+        fn open_external_smart_uses_shell_when_adlo_is_not_default() {
+            let mut platform = FakePlatform::default();
+
+            open_external_smart_with(&mut platform, "https://example.com/")
+                .expect("open_external_smart_with should succeed");
+
+            assert_eq!(
+                platform.shell_opens,
+                vec![("open".to_string(), "https://example.com/".to_string())]
+            );
+            assert!(platform.launched.is_empty());
+        }
+
+        #[test]
+        fn open_external_smart_falls_back_to_settings_without_alternative_browser() {
+            let mut platform = FakePlatform::default();
+            platform.seed_user_choice("https", Some(PROGID_HTTPS), None);
+            platform.browsers = vec![PathBuf::from(r"C:\Edge\msedge.exe")];
+            platform.launch_results = vec![false];
+
+            open_external_smart_with(&mut platform, "https://example.com/")
+                .expect("open_external_smart_with should succeed");
+
+            assert_eq!(platform.launched.len(), 1);
+            assert_eq!(
+                platform.shell_opens,
+                vec![("open".to_string(), format!("{DEFAULT_APPS_SETTINGS_PREFIX}{APP_NAME}"))]
+            );
+        }
     }
 }
 
@@ -370,9 +714,7 @@ pub(crate) fn status() -> DefaultBrowserStatus {
 pub(crate) fn register_and_open_settings() -> Result<DefaultBrowserStatus, AppError> {
     let exe = std::env::current_exe()
         .map_err(|e| AppError::Internal(format!("current exe unavailable: {e}")))?;
-    platform::register(&exe).map_err(AppError::Internal)?;
-    platform::open_default_apps_settings().map_err(AppError::Internal)?;
-    Ok(platform::status())
+    platform::register_and_open_settings(&exe).map_err(AppError::Internal)
 }
 
 /// 非 Windows 平台不支持默认浏览器接管；返回不可用状态。
@@ -434,6 +776,15 @@ pub(crate) fn open_external_smart(url: &str) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registry_paths_and_settings_uri_stay_linked_to_app_name() {
+        assert_eq!(CAPABILITIES_SUBKEY, format!("{CLIENT_SUBKEY}\\Capabilities"));
+        assert_eq!(
+            format!("{DEFAULT_APPS_SETTINGS_PREFIX}{APP_NAME}"),
+            "ms-settings:defaultapps?registeredAppUser=Adlo"
+        );
+    }
 
     #[test]
     fn normalize_accepts_http_https_html_and_rejects_other_targets() {

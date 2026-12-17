@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, cleanup, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { CopyDict } from '../../i18n';
 import { TCopyProvider } from '../../i18n/TCopyContext';
 import { useAppStore } from '../../stores/slicedStore';
@@ -29,12 +29,25 @@ function makeStatus(overrides: Record<string, boolean> = {}) {
   };
 }
 
+function setVisibility(state: 'visible' | 'hidden') {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+  document.dispatchEvent(new Event('visibilitychange'));
+}
+
+async function settleAsyncWork() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+
 const getDefaultBrowserStatus = vi.fn();
 const openDefaultBrowserSettings = vi.fn();
 const showToast = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   getDefaultBrowserStatus.mockResolvedValue(makeStatus());
   openDefaultBrowserSettings.mockResolvedValue(
     makeStatus({
@@ -59,7 +72,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
+  Reflect.deleteProperty(document, 'visibilityState');
   delete (window as unknown as { digitalLife?: unknown }).digitalLife;
 });
 
@@ -133,5 +148,72 @@ describe('BrowserDefaultSettings', () => {
     const confirmButtons = screen.getAllByRole('button', { name: 'confirm' });
     fireEvent.click(confirmButtons[confirmButtons.length - 1]);
     expect(useAppStore.getState().browserDefaultOpenLocation).toBe('center');
+  });
+
+  it('does not poll while hidden and pauses/resumes polling on visibility changes', async () => {
+    vi.useFakeTimers();
+    try {
+      setVisibility('hidden');
+      renderBlock();
+      await settleAsyncWork();
+      expect(getDefaultBrowserStatus).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4500);
+      });
+      expect(getDefaultBrowserStatus).not.toHaveBeenCalled();
+
+      setVisibility('visible');
+      await settleAsyncWork();
+      expect(getDefaultBrowserStatus).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(getDefaultBrowserStatus).toHaveBeenCalledTimes(2);
+
+      setVisibility('hidden');
+      await settleAsyncWork();
+      const callsWhenHidden = getDefaultBrowserStatus.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4500);
+      });
+      expect(getDefaultBrowserStatus).toHaveBeenCalledTimes(callsWhenHidden);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refreshes on focus without starting a timer while hidden and keeps one interval while visible', async () => {
+    vi.useFakeTimers();
+    try {
+      setVisibility('hidden');
+      renderBlock();
+      await settleAsyncWork();
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(getDefaultBrowserStatus).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4500);
+      });
+      expect(getDefaultBrowserStatus).toHaveBeenCalledTimes(1);
+
+      setVisibility('visible');
+      await settleAsyncWork();
+      expect(getDefaultBrowserStatus).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(getDefaultBrowserStatus).toHaveBeenCalledTimes(3);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1500);
+      });
+      expect(getDefaultBrowserStatus).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

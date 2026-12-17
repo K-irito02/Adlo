@@ -14,6 +14,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 }));
 
 import { createTauriBridge, resolveTauriServerBaseUrl } from '../index';
+import { UNAVAILABLE_DEFAULT_BROWSER_STATUS } from '../../shared/ipc/unsupported';
 
 function okResult<T>(data: T) {
   return { ok: true as const, data };
@@ -209,6 +210,15 @@ describe('createTauriBridge system-capability domains stay on Tauri', () => {
     expect(await bridge.window.openDefaultBrowserSettings()).toEqual(status);
     expect(mockInvoke).toHaveBeenCalledWith('default_browser_get_status', undefined);
     expect(mockInvoke).toHaveBeenCalledWith('default_browser_open_settings', undefined);
+  });
+
+  it('default browser status falls back to the shared unavailable status when invoke fails', async () => {
+    mockInvoke.mockResolvedValue({
+      ok: false,
+      error: { code: 'INTERNAL', message: 'registry unavailable' },
+    });
+    const bridge = createTauriBridge('http://127.0.0.1:9999');
+    expect(await bridge.window.getDefaultBrowserStatus()).toBe(UNAVAILABLE_DEFAULT_BROWSER_STATUS);
   });
 
   it('window.openPath invokes the platform_open_path shell command', async () => {

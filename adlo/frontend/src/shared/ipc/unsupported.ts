@@ -1,6 +1,19 @@
 import type { IpcResult } from '@adlo/kernel';
 import type { MediaSessionBridge } from './mediaSession';
 import type { UpdateBridge } from './update';
+import type { DefaultBrowserStatus } from './window';
+
+/**
+ * 不支持默认浏览器接管的端（HTTP / Preview / Mock / Tauri 回落）与设置组件共用的状态。
+ * 冻结后按引用共享，避免多处字面量各自漂移。
+ */
+export const UNAVAILABLE_DEFAULT_BROWSER_STATUS: DefaultBrowserStatus = Object.freeze({
+  supported: false,
+  isDefault: false,
+  httpDefault: false,
+  httpsDefault: false,
+  htmlDefault: false,
+});
 
 /**
  * 桌面壳独有域在不支持端（HTTP / Preview / Mock）共用的回落实现。
