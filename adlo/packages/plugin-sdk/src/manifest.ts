@@ -49,11 +49,18 @@ export interface BusResponse {
 }
 
 /**
+ * 内置翻译插件 id（与宿主 `adl-server::builtin_plugins::TRANSLATE_PLUGIN_ID`
+ * 及 `frontend/src/shared/ipc/plugin-bus.ts` 一致）。
+ */
+export const BUILTIN_TRANSLATE_PLUGIN_ID = "adlo.builtin.translate";
+
+/**
  * 总线方法 → 必需能力的映射表（插件侧 SDK 视图）。
  *
  * 宿主侧对应表是 `adlo/frontend/src/shared/ipc/plugin-bus.ts` 的
  * `PLUGIN_BUS_METHOD_POLICIES`；两边的能力映射由 parity 测试锁定。
- * `null` 表示无需授权。
+ * `null` 表示无需授权。`translate.*` 另有插件身份限制，见
+ * `PLUGIN_BUS_PLUGIN_ID_RESTRICTIONS`。
  */
 export const PLUGIN_BUS_CAPABILITIES: Readonly<
   Record<string, CapabilityId | null>
@@ -66,6 +73,22 @@ export const PLUGIN_BUS_CAPABILITIES: Readonly<
   "translate.status": CAPABILITY_IDS.panelUi,
   "translate.install": CAPABILITY_IDS.panelUi,
   "translate.uninstall": CAPABILITY_IDS.panelUi,
+};
+
+/**
+ * 总线方法 → 仅限该插件身份调用的映射（插件侧 SDK 视图）。
+ *
+ * 宿主侧 `PLUGIN_BUS_METHOD_POLICIES` 的 `pluginId` 字段与这里由 parity 测试
+ * 逐项锁定。`translate.*` 管理共享翻译模型，除声明 `panel.ui` 外还只允许内置
+ * 翻译插件调用；其它插件即使持有 `panel.ui` 也会被宿主以
+ * `PLUGIN_CAPABILITY_DENIED` 拒绝。
+ */
+export const PLUGIN_BUS_PLUGIN_ID_RESTRICTIONS: Readonly<
+  Record<string, string>
+> = {
+  "translate.status": BUILTIN_TRANSLATE_PLUGIN_ID,
+  "translate.install": BUILTIN_TRANSLATE_PLUGIN_ID,
+  "translate.uninstall": BUILTIN_TRANSLATE_PLUGIN_ID,
 };
 
 /** 总线方法到必需能力的映射；`null` 表示无需授权或未知方法。 */

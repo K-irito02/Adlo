@@ -25,14 +25,14 @@ await bus.call("plugin.storage.set", { key: "note", value: "hi" });
 
 ## API
 
-| 导出                                                       | 作用                                                                           |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `SUPPORTED_SPEC` / `PLUGIN_BUS_VERSION` / `CAPABILITY_IDS` | 稳定常量：规范标识、总线协议版本、能力 ID                                      |
-| `validateManifest(raw)`                                    | 按规范 §3–§4 校验清单；未知字段/能力、配对关系、配额范围都在这里拦下           |
-| `isSafeRelativePath(value)`                                | 规范 §3.2 的相对路径判定（`entry` / `icon` / `js` / `css`）                    |
-| `PLUGIN_BUS_CAPABILITIES` / `requiredCapability(method)`    | 总线方法 → 必需能力的显式映射表；宿主与 SDK 用同一张表，由 parity 测试锁定 |
-| `createPluginBusClient(options)`                           | 总线客户端：来源校验（`origin === 'null'` 且 `source === parent`）、超时、释放 |
-| `PluginBusError`                                           | 带稳定 `code` 的总线错误（宿主拒绝 / 参数错误 / 超时 / 已释放）                |
+| 导出                                                                                           | 作用                                                                                                                                                                                                |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SUPPORTED_SPEC` / `PLUGIN_BUS_VERSION` / `CAPABILITY_IDS`                                     | 稳定常量：规范标识、总线协议版本、能力 ID                                                                                                                                                           |
+| `validateManifest(raw)`                                                                        | 按规范 §3–§4 校验清单；未知字段/能力、配对关系、配额范围都在这里拦下                                                                                                                                |
+| `isSafeRelativePath(value)`                                                                    | 规范 §3.2 的相对路径判定（`entry` / `icon` / `js` / `css`）                                                                                                                                         |
+| `PLUGIN_BUS_CAPABILITIES` / `PLUGIN_BUS_PLUGIN_ID_RESTRICTIONS` / `requiredCapability(method)` | 总线方法 → 必需能力与插件身份限制的显式映射；两边由 parity 测试逐项锁定。`translate.*` 除 `panel.ui` 外仅内置翻译插件 `adlo.builtin.translate` 可调用，其它插件即使声明了 `panel.ui` 也会被宿主拒绝 |
+| `createPluginBusClient(options)`                                                               | 总线客户端：来源校验（`origin === 'null'` 且 `source === parent`）、超时、释放                                                                                                                      |
+| `PluginBusError`                                                                               | 带稳定 `code` 的总线错误（宿主拒绝 / 参数错误 / 超时 / 已释放）                                                                                                                                     |
 
 ## 边界
 
