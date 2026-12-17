@@ -7,10 +7,9 @@ pub use port::pick_free_port;
 /// 进程句柄收敛至 hosted（与 env 侧共用同一实现；字段同名，调用方零改）。
 pub use adl_hosted::HostedProcess;
 
-/// 共享 proc-host 接口转发：端口探测 / URL 脱敏 / launch URL 提取落在
-/// `adl_hosted::proc_host`（本 crate 不再保留副本），adl-webapp-host 的
-/// server/harness 消费方仍从本 crate 取得同一函数。
-pub use adl_hosted::proc_host::{check_port_fast, extract_launch_url, redact_url_for_log};
+/// 共享 proc-host 接口转发：端口探测 / URL 脱敏落在 `adl_hosted::proc_host`
+/// （本 crate 不再保留副本），server/dsh 消费方从本 crate 取得同一函数。
+pub use adl_hosted::proc_host::{check_port_fast, redact_url_for_log};
 
 pub mod port;
 
@@ -19,8 +18,8 @@ pub const DSH_DEFAULT_PORT: u16 = 3080;
 
 /// 本地 Web 应用在 stdout 打印真实入口 URL 的行标记（通用层）。
 /// dsh 0.2.x 起打印 `dsh web: http://127.0.0.1:3080/?token=xxx (LAN: …)`；
-/// 未来其它智能体站点若同样打印认证 URL，只需新增各自的 marker 常量并复用
-/// `extract_launch_url`，无需复制捕获管线。
+/// 未来其它智能体站点若同样打印认证 URL，只需新增各自的 marker 常量并通过
+/// `adl_hosted::spawn_with_marker` 复用同一条捕获管线，无需复制实现。
 pub const DSH_URL_MARKER: &str = "dsh web:";
 
 /// 需要认证的本地 Web 应用在裸 `/` 上返回的 401 指纹（通用层）。
@@ -81,26 +80,16 @@ pub async fn spawn_node_direct(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use adl_hosted::proc_host::{is_loopback_url, redact_secret_params};
 
     #[test]
     fn hosted_process_fields_exist() {
         let _ = std::mem::size_of::<HostedProcess>();
     }
 
-    #[tokio::test]
-    async fn check_port_fast_true_when_listening_and_false_when_refused() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-        let live = listener.local_addr().expect("local_addr").port();
-        assert!(check_port_fast(live).await, "listening port should read live");
-        let refused_listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-        let refused = refused_listener.local_addr().expect("local_addr").port();
-        drop(refused_listener);
-        assert!(!check_port_fast(refused).await, "refused port must not read live");
-    }
-
+    /// helper 级断言：生产入口 `spawn_and_wait_ready` 直接调用 `wait_ready_ports`
+    /// 与 `pick_free_port`，此处锁定它产出的候选端口顺序及取端口错误传播。
     #[test]
-    fn spawn_and_wait_ready_probes_default_port_before_free_port() {
+    fn wait_ready_ports_orders_default_port_before_free_port() {
         let ports = wait_ready_ports(|| Ok(41234)).expect("ports should resolve");
         assert_eq!(ports, vec![DSH_DEFAULT_PORT, 41234]);
         assert!(
@@ -109,8 +98,10 @@ mod tests {
         );
     }
 
+    /// helper 级断言：生产入口 `spawn_node_direct` 直接调用 `node_direct_ports`
+    /// 与 `pick_free_port`，此处锁定它产出的候选端口顺序及取端口错误传播。
     #[test]
-    fn spawn_node_direct_keeps_free_port_before_default_port() {
+    fn node_direct_ports_orders_free_port_before_default_port() {
         let ports = node_direct_ports(|| Ok(41235)).expect("ports should resolve");
         assert_eq!(ports, vec![41235, DSH_DEFAULT_PORT]);
         assert!(
@@ -120,123 +111,11 @@ mod tests {
     }
 
     #[test]
-    fn extract_launch_url_parses_dsh_authenticated_url() {
-        let line = "dsh web: http://127.0.0.1:3080/?token=abc123 (LAN: http://192.168.1.2:3080/?token=abc123)";
-        assert_eq!(
-            extract_launch_url(line, DSH_URL_MARKER).as_deref(),
-            Some("http://127.0.0.1:3080/?token=abc123")
-        );
-    }
-
-    #[test]
-    fn extract_launch_url_supports_other_markers() {
-        let line = "agent web: https://127.0.0.1:4099/?auth=xyz";
-        assert_eq!(
-            extract_launch_url(line, "agent web:").as_deref(),
-            Some("https://127.0.0.1:4099/?auth=xyz")
-        );
-        // marker 不匹配时不误解析
-        assert!(extract_launch_url(line, DSH_URL_MARKER).is_none());
-    }
-
-    #[test]
-    fn extract_launch_url_returns_none_without_marker_or_url() {
-        assert!(extract_launch_url("http://127.0.0.1:3080/?token=abc", DSH_URL_MARKER).is_none());
-        assert!(extract_launch_url("dsh web: startup failed", DSH_URL_MARKER).is_none());
-        assert!(extract_launch_url("", DSH_URL_MARKER).is_none());
-    }
-
-    #[test]
-    fn extract_launch_url_prefers_loopback_over_lan() {
-        // LAN 在前、loopback 在后也应选中 loopback（dsh 实际先打印 loopback，此处覆盖顺序变化）。
-        let line =
-            "dsh web: http://192.168.1.2:3080/?token=x (loopback http://127.0.0.1:3080/?token=x)";
-        assert_eq!(
-            extract_launch_url(line, DSH_URL_MARKER).as_deref(),
-            Some("http://127.0.0.1:3080/?token=x")
-        );
-        // 无 loopback 时回退首个 URL。
-        let line = "dsh web: http://10.0.0.5:3080/";
-        assert_eq!(
-            extract_launch_url(line, DSH_URL_MARKER).as_deref(),
-            Some("http://10.0.0.5:3080/")
-        );
-    }
-
-    #[test]
-    fn extract_launch_url_trims_punctuation_and_brackets() {
-        let line = "dsh web: <http://127.0.0.1:3080/?token=abc123>,";
-        assert_eq!(
-            extract_launch_url(line, DSH_URL_MARKER).as_deref(),
-            Some("http://127.0.0.1:3080/?token=abc123")
-        );
-        let line = "dsh web: “http://127.0.0.1:3080/?token=abc”。";
-        assert_eq!(
-            extract_launch_url(line, DSH_URL_MARKER).as_deref(),
-            Some("http://127.0.0.1:3080/?token=abc")
-        );
-    }
-
-    #[test]
-    fn redact_url_for_log_strips_query_and_fragment() {
-        assert_eq!(
-            redact_url_for_log("http://127.0.0.1:3080/?token=abc123&key=xyz"),
-            "http://127.0.0.1:3080/"
-        );
-        assert_eq!(
-            redact_url_for_log("http://127.0.0.1:3080/?token=abc#frag"),
-            "http://127.0.0.1:3080/"
-        );
-        // 裸地址原样返回（仅去尾随标点）。
-        assert_eq!(redact_url_for_log("http://127.0.0.1:3080/."), "http://127.0.0.1:3080/");
-    }
-
-    #[test]
-    fn redacts_all_sensitive_params_in_log_lines() {
-        assert_eq!(
-            redact_secret_params("dsh web: http://127.0.0.1:3080/?token=abc123 (LAN: x)"),
-            "dsh web: http://127.0.0.1:3080/?token=<redacted> (LAN: x)"
-        );
-        let line = "dsh web: http://127.0.0.1:3080/?token=abc&key=xyz&secret=s&password=p&authorization=a (LAN: x)";
-        assert_eq!(
-            redact_secret_params(line),
-            "dsh web: http://127.0.0.1:3080/?token=<redacted>&key=<redacted>&secret=<redacted>&password=<redacted>&authorization=<redacted> (LAN: x)"
-        );
-        // 无敏感参数行原文返回。
-        assert_eq!(redact_secret_params("listening on 3080"), "listening on 3080");
-    }
-
-    #[test]
     fn is_auth_required_body_matches_known_fingerprints() {
         assert!(is_auth_required_body(
             "dsh web authentication required; reopen the URL printed by dsh web."
         ));
         assert!(!is_auth_required_body("hello world"));
         assert!(!is_auth_required_body(""));
-    }
-
-    #[test]
-    fn is_loopback_url_handles_bracket_and_port_forms() {
-        // R1 复审回归：localhost:port 与 [::1]:port 曾被误判为非 loopback。
-        for url in [
-            "http://127.0.0.1:3080/",
-            "http://127.0.0.1/",
-            "http://localhost:3080/?token=x",
-            "http://LOCALHOST:3080/",
-            "http://[::1]:3080/",
-            "http://[::1]/",
-            "http://user:pw@127.0.0.1:3080/",
-            "http://127.0.0.2:1/",
-        ] {
-            assert!(is_loopback_url(url), "{url}");
-        }
-        for url in [
-            "http://192.168.1.10:3080/",
-            "http://example.com:3080/",
-            "http://[2001:db8::1]:3080/",
-            "not a url",
-        ] {
-            assert!(!is_loopback_url(url), "{url}");
-        }
     }
 }

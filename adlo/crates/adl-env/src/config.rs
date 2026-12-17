@@ -142,7 +142,10 @@ pub fn save(data_dir: &Path, config: &EnvSourcesConfig) -> Result<(), AppError> 
 }
 
 /// Shared read access to one dependency slot; unknown `dep` is `InvalidInput`.
-pub fn source_for<'a>(config: &'a EnvSourcesConfig, dep: &str) -> Result<&'a DepSource, AppError> {
+pub(crate) fn source_for<'a>(
+    config: &'a EnvSourcesConfig,
+    dep: &str,
+) -> Result<&'a DepSource, AppError> {
     match dep {
         "node" => Ok(&config.node),
         "git" => Ok(&config.git),

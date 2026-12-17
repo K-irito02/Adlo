@@ -84,8 +84,7 @@ fn is_sensitive_arg_name(name: &str) -> bool {
 /// 文本脱敏：把敏感参数（`token=`/`key=`/`secret=`/`password=`/`authorization=`）
 /// 的值替换为 `<redacted>`（值到空白/引号/括号/`&` 为止，大小写不敏感）。
 /// stdout/stderr 整行 debug 记录前调用；解析仍用原始行。
-/// 公共层：adl-webapp-host 等 sibling crate 记录子进程输出前复用。
-pub fn redact_secret_params(text: &str) -> String {
+fn redact_secret_params(text: &str) -> String {
     let cleaned = strip_ansi(text);
     let lower = cleaned.to_ascii_lowercase();
     let mut out = String::with_capacity(cleaned.len());
@@ -111,8 +110,7 @@ pub fn redact_secret_params(text: &str) -> String {
 
 /// argv 脱敏：`--token value` 遮蔽下一个值，`--key=value`/`token=value`
 /// 遮蔽等号后的值；其余参数保持原样（仅内嵌敏感参数做文本脱敏）。
-/// 公共层：adl-webapp-host 等 sibling crate 记录 spawn 参数前复用。
-pub fn redact_args_for_log(args: &[String]) -> Vec<String> {
+fn redact_args_for_log(args: &[String]) -> Vec<String> {
     let mut out = Vec::with_capacity(args.len());
     let mut redact_next = false;
     for arg in args {
@@ -143,8 +141,7 @@ pub fn redact_args_for_log(args: &[String]) -> Vec<String> {
 /// 约定：`marker` 行内优先取首个 loopback 真实入口
 ///（含一次性 `?token=` 等认证参数，LAN 地址在括号内会被自然忽略，
 /// 因为 loopback 项排在前面；若无 loopback 项则回退首个 URL）。
-/// 公共层：adl-webapp-host 转发给各自定义 marker 的本地 Web 应用宿主复用。
-pub fn extract_launch_url(line: &str, marker: &str) -> Option<String> {
+fn extract_launch_url(line: &str, marker: &str) -> Option<String> {
     let idx = line.find(marker)?;
     let mut rest = &line[idx + marker.len()..];
     let mut first: Option<String> = None;
@@ -185,8 +182,7 @@ pub fn extract_launch_url(line: &str, marker: &str) -> Option<String> {
 /// 解析顺序必须先处理方括号再处理端口：
 /// `[::1]:3080` 须先取括号内主体 `::1`；若先按 `:port` 切分，
 /// `localhost:3080` 会被误判为纯 IPv6 字面量（R1 复审发现的真 bug）。
-/// 公共层：launch URL 提取与其它进程宿主共用。
-pub fn is_loopback_url(url: &str) -> bool {
+fn is_loopback_url(url: &str) -> bool {
     let after_scheme = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
     let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or(after_scheme);
     let host_port = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
@@ -494,6 +490,7 @@ mod tests {
             redact_secret_params("KEY=a Secret=b password=c authorization=d token=e plain=1"),
             "KEY=<redacted> Secret=<redacted> password=<redacted> authorization=<redacted> token=<redacted> plain=1"
         );
+        assert_eq!(redact_secret_params("listening on 3080"), "listening on 3080");
     }
 
     #[test]
@@ -573,20 +570,36 @@ mod tests {
         );
         assert!(extract_launch_url(line, "dsh web:").is_none());
         assert!(extract_launch_url("dsh web: startup failed", "dsh web:").is_none());
+        // 无 loopback 时回退首个 URL；marker 缺失或空行返回 None。
+        assert_eq!(
+            extract_launch_url("dsh web: http://10.0.0.5:3080/", "dsh web:").as_deref(),
+            Some("http://10.0.0.5:3080/")
+        );
+        assert!(extract_launch_url("http://127.0.0.1:3080/?token=abc", "dsh web:").is_none());
+        assert!(extract_launch_url("", "dsh web:").is_none());
     }
 
     #[test]
     fn is_loopback_url_handles_bracket_and_port_forms() {
+        // R1 复审回归：localhost:port 与 [::1]:port 曾被误判为非 loopback。
         for url in [
             "http://127.0.0.1:3080/",
+            "http://127.0.0.1/",
             "http://localhost:3080/?token=x",
             "http://LOCALHOST:3080/",
             "http://[::1]:3080/",
+            "http://[::1]/",
             "http://user:pw@127.0.0.1:3080/",
+            "http://127.0.0.2:1/",
         ] {
             assert!(is_loopback_url(url), "{url}");
         }
-        for url in ["http://192.168.1.10:3080/", "http://[2001:db8::1]:3080/", "not a url"] {
+        for url in [
+            "http://192.168.1.10:3080/",
+            "http://example.com:3080/",
+            "http://[2001:db8::1]:3080/",
+            "not a url",
+        ] {
             assert!(!is_loopback_url(url), "{url}");
         }
     }

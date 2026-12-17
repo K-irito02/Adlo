@@ -80,7 +80,7 @@ pub struct DepDescriptor {
 }
 
 impl DepDescriptor {
-    pub fn supports_mode(&self, mode: SourceMode) -> bool {
+    fn supports_mode(&self, mode: SourceMode) -> bool {
         self.source_modes.contains(&mode)
     }
 
@@ -95,7 +95,7 @@ impl DepDescriptor {
     }
 
     /// Whether the UI exposes a source switcher for this dependency.
-    pub fn is_operable(&self) -> bool {
+    pub(crate) fn is_operable(&self) -> bool {
         self.supports_host() || self.supports_custom_path()
     }
 }
@@ -165,7 +165,7 @@ fn validate_descriptors(descriptors: &[DepDescriptor]) -> Result<(), String> {
 }
 
 /// Parse and validate a descriptor manifest (tests also feed synthetic fixtures).
-pub fn parse_descriptors(json: &str) -> Result<Vec<DepDescriptor>, String> {
+fn parse_descriptors(json: &str) -> Result<Vec<DepDescriptor>, String> {
     let descriptors: Vec<DepDescriptor> =
         serde_json::from_str(json).map_err(|error| error.to_string())?;
     validate_descriptors(&descriptors)?;
@@ -189,7 +189,7 @@ pub fn keys() -> &'static [&'static str] {
     KEYS.as_slice()
 }
 
-pub fn by_key(key: &str) -> Option<&'static DepDescriptor> {
+fn by_key(key: &str) -> Option<&'static DepDescriptor> {
     DESCRIPTORS.iter().find(|descriptor| descriptor.key == key)
 }
 

@@ -424,12 +424,13 @@ mod platform {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use std::cell::RefCell;
         use std::collections::HashMap;
 
         #[derive(Default)]
         struct FakePlatform {
             values: HashMap<(String, String), String>,
-            events: Vec<String>,
+            events: RefCell<Vec<String>>,
             browsers: Vec<PathBuf>,
             launch_results: Vec<bool>,
             launched: Vec<(PathBuf, String)>,
@@ -473,26 +474,27 @@ mod platform {
                 name: Option<&str>,
                 data: &str,
             ) -> Result<(), String> {
-                if self.fail_set_after.is_some_and(|limit| self.events.len() >= limit) {
+                if self.fail_set_after.is_some_and(|limit| self.events.borrow().len() >= limit) {
                     return Err("injected registry write failure".to_string());
                 }
                 self.values.insert(Self::key(subkey, name.unwrap_or("")), data.to_string());
-                self.events.push(format!("set:{subkey}:{}", name.unwrap_or("")));
+                self.events.borrow_mut().push(format!("set:{subkey}:{}", name.unwrap_or("")));
                 Ok(())
             }
 
             fn reg_get(&self, subkey: &str, name: &str) -> Option<String> {
+                self.events.borrow_mut().push(format!("get:{subkey}:{name}"));
                 self.values.get(&Self::key(subkey, name)).cloned()
             }
 
             fn notify_assoc_changed(&mut self) {
                 self.notify_count += 1;
-                self.events.push("notify".to_string());
+                self.events.borrow_mut().push("notify".to_string());
             }
 
             fn shell_open(&mut self, operation: &str, target: &str) -> Result<(), String> {
                 self.shell_opens.push((operation.to_string(), target.to_string()));
-                self.events.push(format!("shell:{operation}:{target}"));
+                self.events.borrow_mut().push(format!("shell:{operation}:{target}"));
                 Ok(())
             }
 
@@ -623,13 +625,24 @@ mod platform {
                     .is_none()
             );
 
+            let events = platform.events.borrow();
             let notify_index =
-                platform.events.iter().position(|event| event == "notify").expect("notify event");
-            assert!(platform.events[..notify_index].iter().all(|event| event.starts_with("set:")));
+                events.iter().position(|event| event == "notify").expect("notify event");
+            assert!(events[..notify_index].iter().all(|event| event.starts_with("set:")));
             let settings_uri = format!("{DEFAULT_APPS_SETTINGS_PREFIX}{APP_NAME}");
-            assert_eq!(notify_index + 1, platform.events.len() - 1);
-            assert_eq!(platform.events[notify_index + 1], format!("shell:open:{settings_uri}"));
+            assert_eq!(events[notify_index + 1], format!("shell:open:{settings_uri}"));
             assert_eq!(platform.shell_opens, vec![("open".to_string(), settings_uri)]);
+            // 设置页打开之后才读取默认浏览器状态，且只包含读注册表事件。
+            let status_read_index = events
+                .iter()
+                .position(|event| event.starts_with("get:"))
+                .expect("status read event");
+            assert_eq!(status_read_index, notify_index + 2);
+            assert!(events[status_read_index..].iter().all(|event| event.starts_with("get:")));
+            assert_eq!(
+                events[status_read_index],
+                format!("get:{URL_ASSOCIATIONS_SUBKEY}\\http\\UserChoiceLatest\\ProgId:ProgId")
+            );
         }
 
         #[test]
@@ -645,7 +658,7 @@ mod platform {
             assert!(error.contains("injected registry write failure"));
             assert_eq!(platform.notify_count, 0);
             assert!(platform.shell_opens.is_empty());
-            assert_eq!(platform.events.len(), 3);
+            assert_eq!(platform.events.borrow().len(), 3);
         }
 
         #[test]
