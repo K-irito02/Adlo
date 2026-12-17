@@ -326,14 +326,16 @@ export function planTreeWrite(desired, destRoot, options = {}) {
     }
     const destPath = path.join(destRoot, rel);
     const destStat = fs.statSync(destPath);
-    // 同步副本由 copyFileSync 保留 mtime；size + mtime 一致时视作未改动，跳过读盘。
-    // 仅对来自源文件的普通条目生效；overlay 条目（带 content）始终走 digest 比较。
+    // 同步副本由 copyFileSync 保留 mtime；size + mtime 一致且源文件已稳定（超过 2s 未改）
+    // 时视作未改动，跳过读盘。新鲜写入（< 2s）或 overlay 条目仍走 digest 比较，
+    // 避免同一毫秒窗口内独立写入的同大小文件被误判。仅对来自源文件的普通条目生效。
     const statTrusted =
       info.content === undefined &&
       info.sourceSize !== undefined &&
       info.sourceMtimeMs !== undefined &&
       destStat.size === info.sourceSize &&
-      destStat.mtimeMs === info.sourceMtimeMs;
+      destStat.mtimeMs === info.sourceMtimeMs &&
+      Date.now() - info.sourceMtimeMs >= STAT_FAST_PATH_MIN_AGE_MS;
     const same = statTrusted || digestWithCache(destPath, destStat, digestCache) === info.digest;
     if (same) {
       unchanged += 1;
@@ -381,6 +383,8 @@ export function commitTreePlans(plans) {
 
 const CHANGE_MARK = { added: "+", modified: "~", removed: "-" };
 const REPORT_DIFF_MAX_LINES = 160;
+/** 源文件 mtime 至少稳定这么久才信任 size + mtime 快路径（防同毫秒写入误判）。 */
+const STAT_FAST_PATH_MIN_AGE_MS = 2_000;
 
 function printPlanChanges(plan) {
   for (const change of plan.changes) {
