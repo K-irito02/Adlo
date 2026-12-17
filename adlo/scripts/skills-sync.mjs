@@ -196,6 +196,15 @@ function fileDigest(fullPath) {
   return bufferDigest(fs.readFileSync(fullPath));
 }
 
+function digestWithCache(fullPath, stat, digestCache) {
+  if (!digestCache) return fileDigest(fullPath);
+  const cached = digestCache.lookup(fullPath, stat);
+  if (cached) return cached;
+  const digest = fileDigest(fullPath);
+  digestCache.remember(fullPath, stat, digest);
+  return digest;
+}
+
 function snapshot(root) {
   const map = new Map();
   for (const rel of listFiles(root)) {
@@ -252,11 +261,20 @@ export function buildDesiredTree(sourceRoot, overlays = [], options = {}) {
 
   const desired = new Map();
   const overlayStatuses = [];
+  const digestCache = options.digestCache ?? null;
+  let newestMtimeMs = 0;
   for (const rel of files) {
     const sourcePath = path.join(sourceRoot, rel);
+    const sourceStat = fs.statSync(sourcePath);
+    newestMtimeMs = Math.max(newestMtimeMs, sourceStat.mtimeMs);
     const targetOverlays = overlaysByTarget.get(rel);
     if (!targetOverlays) {
-      desired.set(rel, { sourcePath, digest: fileDigest(sourcePath) });
+      desired.set(rel, {
+        sourcePath,
+        digest: digestWithCache(sourcePath, sourceStat, digestCache),
+        sourceSize: sourceStat.size,
+        sourceMtimeMs: sourceStat.mtimeMs,
+      });
       continue;
     }
     let text = fs.readFileSync(sourcePath, "utf8").replace(/\r\n/g, "\n");
@@ -278,11 +296,11 @@ export function buildDesiredTree(sourceRoot, overlays = [], options = {}) {
     const content = Buffer.from(text, "utf8");
     desired.set(rel, { sourcePath, digest: bufferDigest(content), content });
   }
-  return { desired, overlayStatuses };
+  return { desired, overlayStatuses, newestMtimeMs };
 }
 
 /** Compare a desired tree with an existing destination and return pending writes/removals. */
-export function planTreeWrite(desired, destRoot) {
+export function planTreeWrite(desired, destRoot, options = {}) {
   if (isLinkedDir(destRoot)) {
     return {
       destRoot,
@@ -293,21 +311,38 @@ export function planTreeWrite(desired, destRoot) {
       stats: { copied: 0, unchanged: 0, removed: 0, linked: true },
     };
   }
-  const existing = fs.existsSync(destRoot) ? snapshot(destRoot) : new Map();
+  const digestCache = options.digestCache ?? null;
+  const destFiles = fs.existsSync(destRoot) ? listFiles(destRoot) : [];
+  const destSet = new Set(destFiles);
   const writes = [];
   const removes = [];
   const changes = [];
   let unchanged = 0;
   for (const [rel, info] of desired) {
-    if (existing.get(rel) === info.digest) {
-      unchanged += 1;
-    } else {
-      const kind = existing.has(rel) ? "modified" : "added";
-      writes.push({ rel, kind, sourcePath: info.sourcePath, content: info.content });
-      changes.push({ rel, kind });
+    if (!destSet.has(rel)) {
+      writes.push({ rel, kind: "added", sourcePath: info.sourcePath, content: info.content });
+      changes.push({ rel, kind: "added" });
+      continue;
     }
+    const destPath = path.join(destRoot, rel);
+    const destStat = fs.statSync(destPath);
+    // 同步副本由 copyFileSync 保留 mtime；size + mtime 一致时视作未改动，跳过读盘。
+    // 仅对来自源文件的普通条目生效；overlay 条目（带 content）始终走 digest 比较。
+    const statTrusted =
+      info.content === undefined &&
+      info.sourceSize !== undefined &&
+      info.sourceMtimeMs !== undefined &&
+      destStat.size === info.sourceSize &&
+      destStat.mtimeMs === info.sourceMtimeMs;
+    const same = statTrusted || digestWithCache(destPath, destStat, digestCache) === info.digest;
+    if (same) {
+      unchanged += 1;
+      continue;
+    }
+    writes.push({ rel, kind: "modified", sourcePath: info.sourcePath, content: info.content });
+    changes.push({ rel, kind: "modified" });
   }
-  for (const rel of existing.keys()) {
+  for (const rel of destFiles) {
     if (!desired.has(rel)) {
       removes.push(rel);
       changes.push({ rel, kind: "removed" });

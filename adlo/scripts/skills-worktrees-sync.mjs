@@ -22,6 +22,7 @@ import process from "node:process";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseWorktrees } from "./local-docs-sync.mjs";
+import { createDigestCache } from "./skills-digest-cache.mjs";
 import { buildDesiredTree, commitTreePlans, planTreeWrite } from "./skills-sync.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -58,17 +59,18 @@ export function newestMtimeMs(root) {
 }
 
 /** 读取一个技能的 `.agents` 快照（缺目录/链接目录返回 null）。 */
-export function snapshotSkill(worktree, name) {
+export function snapshotSkill(worktree, name, options = {}) {
   const dir = path.join(worktree.path, ".agents/skills", name);
   if (!fs.existsSync(dir) || isLinkedDir(dir)) return null;
-  const { desired } = buildDesiredTree(dir, [], {
+  const { desired, newestMtimeMs: mtimeMs } = buildDesiredTree(dir, [], {
     label: `${worktree.branch ?? worktree.path}/${name}`,
+    digestCache: options.digestCache ?? null,
   });
   return {
     worktree,
     name,
     desired,
-    mtimeMs: newestMtimeMs(dir),
+    mtimeMs,
   };
 }
 
@@ -232,6 +234,16 @@ function formatChangeCounts(plan) {
 }
 
 export function planWorktreeSkills(worktrees, options = {}) {
+  const digestCache =
+    options.digestCache === false ? null : (options.digestCache ?? createDigestCache());
+  try {
+    return planWorktreeSkillsWithCache(worktrees, options, digestCache);
+  } finally {
+    digestCache?.flush?.();
+  }
+}
+
+function planWorktreeSkillsWithCache(worktrees, options, digestCache) {
   const lockNames = options.lockNames ?? readLockNames();
   const tracked = new Set();
   for (const worktree of worktrees) {
@@ -240,9 +252,9 @@ export function planWorktreeSkills(worktrees, options = {}) {
   const heads = worktrees.map(worktreeHead);
   const headsAligned =
     heads.length > 0 && heads[0] !== "" && heads.every((head) => head === heads[0]);
-  const dirtyByWorktree = new Map(
-    worktrees.map((worktree) => [worktree.path, dirtyTrackedSkillNames(worktree)]),
-  );
+  const dirtyByWorktree = headsAligned
+    ? new Map(worktrees.map((worktree) => [worktree.path, dirtyTrackedSkillNames(worktree)]))
+    : new Map();
 
   const names = new Set();
   const linkedNames = new Set();
@@ -302,7 +314,9 @@ export function planWorktreeSkills(worktrees, options = {}) {
     }
 
     totalSkills += 1;
-    const snapshots = worktrees.map((worktree) => snapshotSkill(worktree, name)).filter(Boolean);
+    const snapshots = worktrees
+      .map((worktree) => snapshotSkill(worktree, name, { digestCache }))
+      .filter(Boolean);
     if (snapshots.length === 0) {
       skipped.push({ name, reason: "no-agents-copy" });
       continue;
@@ -318,7 +332,7 @@ export function planWorktreeSkills(worktrees, options = {}) {
       for (const tree of SKILL_TREES) {
         const dest = path.join(worktree.path, tree, name);
         if (fs.existsSync(dest) && isLinkedDir(dest)) continue;
-        const plan = planTreeWrite(winner.desired, dest);
+        const plan = planTreeWrite(winner.desired, dest, { digestCache });
         if (plan.changes.length > 0) {
           plans.push({ name, worktree, tree, plan });
           skillPlans += 1;

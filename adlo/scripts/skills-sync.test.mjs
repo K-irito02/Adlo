@@ -8,6 +8,8 @@ import {
   readdirSync,
   lstatSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -313,4 +315,70 @@ test("removeGitignoreSkillEntries removes only that skill's three tree entries",
   const { text: next, removed } = removeGitignoreSkillEntries(text, "demo");
   assert.equal(removed, 3);
   assert.equal(next, ".agents/skills/demo-extra/\n.opencode/skills/other/\n");
+});
+
+test("buildDesiredTree reports newestMtimeMs from the same file stats walk and reuses a supplied digest cache", () => {
+  const root = mkdtempSync(join(tmpdir(), "adl-skill-desired-stats-"));
+  const src = join(root, "src");
+  try {
+    mkdirSync(src, { recursive: true });
+    const older = join(src, "SKILL.md");
+    const newer = join(src, "references", "deep.md");
+    mkdirSync(join(src, "references"), { recursive: true });
+    writeFileSync(older, "a\n");
+    writeFileSync(newer, "b\n");
+    utimesSync(older, new Date(1_000), new Date(1_000));
+    utimesSync(newer, new Date(2_000), new Date(2_000));
+    const lookups = [];
+    const cache = {
+      lookup(fullPath, stat) {
+        lookups.push({ fullPath, size: stat.size, mtimeMs: stat.mtimeMs });
+        return "cached-digest";
+      },
+      remember() {},
+    };
+    const built = buildDesiredTree(src, [], { digestCache: cache });
+    assert.equal(built.newestMtimeMs, 2_000);
+    assert.equal(built.desired.get("SKILL.md").digest, "cached-digest");
+    assert.equal(built.desired.get("references/deep.md").digest, "cached-digest");
+    assert.equal(lookups.length, 2);
+    assert.equal(
+      lookups.some((entry) => entry.fullPath === older && entry.size === 2),
+      true,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("planTreeWrite trusts a matching source stat as unchanged fast path and hashes when mtime drifts", () => {
+  const root = mkdtempSync(join(tmpdir(), "adl-skill-stat-fastpath-"));
+  const src = join(root, "src");
+  const dest = join(root, "dest");
+  try {
+    mkdirSync(src, { recursive: true });
+    const srcFile = join(src, "SKILL.md");
+    const destFile = join(dest, "SKILL.md");
+    writeFileSync(srcFile, "same\n");
+    utimesSync(srcFile, new Date(100_000), new Date(200_000));
+    mkdirSync(dest, { recursive: true });
+    writeFileSync(destFile, "diff\n");
+    const sourceStat = statSync(srcFile);
+    utimesSync(destFile, new Date(100_000), new Date(200_000));
+
+    const { desired } = buildDesiredTree(src, [], { label: "demo" });
+    // Same size + mtime: trusted as unchanged without reading (deliberate fast path).
+    const fast = planTreeWrite(desired, dest);
+    assert.equal(fast.writes.length, 0);
+    assert.equal(fast.stats.unchanged, 1);
+
+    // Bumped mtime: falls back to digest comparison and sees the content diff.
+    const later = new Date(sourceStat.mtimeMs + 5_000);
+    utimesSync(destFile, later, later);
+    const checked = planTreeWrite(desired, dest);
+    assert.equal(checked.writes.length, 1);
+    assert.equal(checked.changes[0].kind, "modified");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

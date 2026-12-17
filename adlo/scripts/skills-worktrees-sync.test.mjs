@@ -85,7 +85,10 @@ test("planWorktreeSkills syncs all three trees, deletions, mirrors, and removed 
     writeMirror(worktrees[2], ".trae/skills", "demo", "SKILL.md", "old\n", 1_000);
     writeSkill(worktrees[2], "retired", "SKILL.md", "obsolete\n", 1_000);
 
-    const plan = planWorktreeSkills(worktrees, { lockNames: new Set(["demo"]) });
+    const plan = planWorktreeSkills(worktrees, {
+      lockNames: new Set(["demo"]),
+      digestCache: false,
+    });
     assert.equal(plan.conflicts.length, 0);
     const targets = plan.plans.map((item) => `${item.worktree.branch}:${item.tree}`);
     assert.ok(targets.includes("main:.agents/skills"));
@@ -166,7 +169,7 @@ test("dirty tracked project skills are conflicts, not copied across aligned work
       { path: slot1, branch: "slot-1" },
       { path: slot2, branch: "slot-2" },
     ];
-    const plan = planWorktreeSkills(worktrees, { lockNames: new Set() });
+    const plan = planWorktreeSkills(worktrees, { lockNames: new Set(), digestCache: false });
     assert.ok(
       plan.conflicts.some(
         (conflict) => conflict.name === "proj" && conflict.reason === "dirty-worktree",
