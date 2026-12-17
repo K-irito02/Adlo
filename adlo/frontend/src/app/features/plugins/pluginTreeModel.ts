@@ -60,8 +60,6 @@ interface PluginNavigationInput {
   removedBuiltins?: RemovedBuiltinEntry[];
 }
 
-export type BuildPluginTreeInput = PluginNavigationInput;
-
 /** 分类节点路径前缀，保证与插件节点（`plugin:`）不冲突。 */
 export const CATEGORY_NODE_PREFIX = CATEGORY_NODE_KEY_PREFIX;
 /** 插件节点路径前缀。 */
@@ -296,7 +294,7 @@ export interface PluginSection {
  * 段内才是 `FileTree` 的层级行，因此「顶层插件目录 ≡ 顶层工作区文件夹」。
  * 段来自 `buildPluginTree` 的直接映射，归属 / 自环 / 孤儿 / 空分类规则只在那一处定义。
  */
-export function buildPluginSections(input: BuildPluginTreeInput): PluginSection[] {
+export function buildPluginSections(input: PluginNavigationInput): PluginSection[] {
   return buildPluginTree(input).map((node) => ({
     id: node.categoryId ?? node.path,
     name: node.name,

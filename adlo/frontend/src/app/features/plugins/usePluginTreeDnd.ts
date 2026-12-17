@@ -16,8 +16,6 @@ import {
   type PluginTreeDndIndicator,
 } from './pluginDropResolver';
 
-export type { PluginTreeDndIndicator };
-
 const DRAG_THRESHOLD = 4;
 /** 行内上下插入带占比：插件树有意使用 25%，与 `@features/dnd/rowZone` 的 20% 不同。 */
 const ROW_INSERT_BAND = 0.25;

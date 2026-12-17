@@ -302,8 +302,9 @@ function resolveInsertDrop(
  * `anchor === null` 表示树内空白落点（分类恢复为顶层，插件忽略）；
  * 锚点存在时按 `zone` 分三区；循环 / 自身 / 目标缺失由
  * `validatePluginCategoryMove` 判定，插入下标经 `indexAfterRemoving` 修正。
- * 非法或缺几何时返回 `indicator: 'invalid'` 的计算结果（不返回 `move`），
- * 让调用方保留禁止态而不是静默回落到空白落点。
+ * 非法锚点或缺少 `zone` 时返回 `indicator: 'invalid'` 的计算结果（不含 `move`），
+ * 调用方据此保留禁止态；锚点缺少已量测 `rect` 时先返回 `null`，由调用方按
+ * 无锚点回退缝隙 / 空白落点处理。
  */
 export function resolvePluginDrop(
   state: PluginCategoryMoveState,

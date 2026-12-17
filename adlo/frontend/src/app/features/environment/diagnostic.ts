@@ -115,8 +115,12 @@ function depPayload(dep: DiagnosticDep, status: EnvStatus, t: CopyDict): EnvDepP
     dep,
     label: envDepLabel(t, dep),
     status: section,
-    // 版本无关依赖（wire 空串、descriptor.versionless）载荷按“无基线”输出 null。
-    baseline: descriptor?.versionless === true ? null : section.baselineVersion,
+    // 版本无关依赖（descriptor.versionless）或 wire 空串基线（bash/adlserver 等）
+    // 载荷按“无基线”输出 null。
+    baseline:
+      descriptor?.versionless === true || section.baselineVersion === ''
+        ? null
+        : section.baselineVersion,
     runbook,
     dataDir: status.dataDir,
   };

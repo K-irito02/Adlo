@@ -139,6 +139,22 @@ describe('agent diagnostic report', () => {
     expect(text).toContain('（env-net-download）');
   });
 
+  it('non-versionless dependency with an empty wire baseline reports a null baseline', () => {
+    const text = buildAgentDiagnostic(
+      'node',
+      status({
+        node: dep({
+          baselineVersion: '',
+          meetsBaseline: false,
+        }),
+      }),
+      meta,
+    );
+    const payload = jsonBlock(text);
+    expect(payload.dep).toBe('node');
+    expect(payload.baseline).toBeNull();
+  });
+
   it('versionless dependency that is missing shows a dash, not “detected”', () => {
     const text = buildAgentDiagnostic(
       'bash',
