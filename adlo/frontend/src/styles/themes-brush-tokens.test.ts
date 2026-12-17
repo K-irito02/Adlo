@@ -1,42 +1,17 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
+import { allExactRuleBodies, findRuleGroups } from './testing/cssRules';
 
 const themesCss = readFileSync(new URL('./themes.css', import.meta.url), 'utf-8');
-
-/** Brace-matched rule blocks for a selector (handles inner braces / repeated selectors). */
-function findBlocks(css: string, selector: string): string[] {
-  const blocks: string[] = [];
-  let from = 0;
-  while (from < css.length) {
-    const open = css.indexOf(`${selector} {`, from);
-    if (open === -1) {
-      break;
-    }
-    const bodyStart = css.indexOf('{', open);
-    let depth = 1;
-    let i = bodyStart + 1;
-    while (i < css.length && depth > 0) {
-      if (css[i] === '{') {
-        depth += 1;
-      } else if (css[i] === '}') {
-        depth -= 1;
-      }
-      i += 1;
-    }
-    blocks.push(css.slice(open, i));
-    from = i;
-  }
-  return blocks;
-}
 
 function valueOf(block: string, token: string): string | undefined {
   return block.match(new RegExp(`${token}:\\s*([^;]+);`))?.[1]?.trim();
 }
 
 describe('themes.css brush pattern tokens', () => {
-  const lightBlocks = findBlocks(themesCss, "[data-theme='light']");
-  const darkBlocks = findBlocks(themesCss, "[data-theme='dark']");
+  const lightBlocks = findRuleGroups(themesCss, "[data-theme='light']");
+  const darkBlocks = findRuleGroups(themesCss, "[data-theme='dark']");
 
   it('defines the brush pattern tokens in the first (main) light and dark theme blocks', () => {
     const lightBlock = lightBlocks[0];
@@ -73,11 +48,11 @@ describe('themes.css brush pattern tokens', () => {
     expect(themeIndependent).not.toMatch(/--chart-[a-z0-9-]+:/);
   });
 
-  it('keeps every :root block in themes.css free of theme-dependent chart tokens', () => {
-    const rootBlocks = findBlocks(themesCss, ':root');
-    expect(rootBlocks.length).toBeGreaterThan(0);
-    for (const block of rootBlocks) {
-      expect(block).not.toMatch(/--chart-[a-z0-9-]+:/);
+  it('keeps every standalone :root block in themes.css free of theme-dependent chart tokens', () => {
+    const rootBodies = allExactRuleBodies(themesCss, ':root');
+    expect(rootBodies.length).toBeGreaterThan(0);
+    for (const body of rootBodies) {
+      expect(body).not.toMatch(/--chart-[a-z0-9-]+:/);
     }
   });
 });

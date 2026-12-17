@@ -21,6 +21,7 @@ alwaysApply: false
 | `pnpm run demo:heavy:start\|refresh\|stop` | 重型差异演示：`start` 从 HEAD 生成演示 lockfile，`refresh` 在 pnpm 自动修复后重新应用，`stop` 还原；只改 `adlo/pnpm-lock.yaml`，非演示改动时拒绝覆盖 |
 | `pnpm run prototype:serve` | 起原型静态服务（根目录 `adlo/frontend/`，固定 5200 端口，Ctrl+C 退出；不放宽端口） |
 | `pnpm run worktree:env` | 输出并行开发所需的 `[ENV]` 快照（分支 / base / dirty / instance / hooks / graph）；加 `-- --all` 追加 `[WORKTREES]` 全仓对照表（含 `skills` 对齐状态列，漂移时提示 `skills:worktrees:sync`） |
+| `pnpm run worktree:align -- main slot-1 slot-2 [--verify]` | 串行 `merge --ff-only` 对齐分支并同步技能副本；`--verify` 在主工作树跑 `check:repo`，完整输出落盘到 `%TEMP%/adl-logs/worktree-align-verify.log`，失败时只回显末 40 行与日志路径 |
 | `pnpm run worktree:disk` | 跨工作树磁盘报告（target / debug / release / `.adl-instance` / node_modules / 上次清理时间 / 会话占用）；`-- --only <branch,…> --clean` 点名清产物（默认只删 `target/`，依赖与 dev 状态为 opt-in），`-- --dry-run` 预览，其余开关见 `-- --help` |
 | `pnpm run worktree:sessions` | 会话注册表巡检；`-- --reap --older-than 3d` 把 stale `active` 改为 `paused`，并顺带 `--purge` 删除 30 天前的已关闭条目（`--purge-after` 调阈值，`--dry-run` 预览；人类运行） |
 | `pnpm run worktree:session -- claim <name>` | 在 slot 提交代码前登记会话；pre-commit 的 `check` 会拒绝「有代码改动但无登记」的提交（main 与 docs-only 豁免） |
@@ -53,7 +54,7 @@ alwaysApply: false
 > 本工作树已有运行实例（含用户手动启动的 `dev:tauri`）时：优先复用其 URL；需要重启先征得用户同意。
 > **禁止并行起第二个 adl-server**——同一数据目录会 `database is locked`。
 > `pnpm run dev:stop` 会按工作树路径终止 `adlo.exe` / `adl-server.exe`，用户正在测试的窗口会被一并关闭；执行前先确认实例归属。
-> **长驻 dev server 的启动方式**：`dev:tauri` / `dev:preview` 会持续运行；用 shell 工具启动时给足够长的 timeout（或 `Start-Process` 后由 `dev:stop` 收尾），别让默认 2 分钟超时把启动器与已构建的 app 一起杀掉（2026-12-11 实测 Exit 143 后窗口消失）。
+> **长驻 dev server 的启动方式**：`dev:tauri` / `dev:preview` 会持续运行；用 shell 工具启动时给足够长的 timeout（或 `Start-Process` 后由 `dev:stop` 收尾），别让默认 2 分钟超时把启动器与已构建的 app 一起杀掉（2026-12-11 实测 Exit 143 后窗口消失）。非交互 Agent 调用时把 stdout 重定向到 `$env:TEMP` 日志或后台运行，只读关键启动行（`[adl-run] url=` / 端口 / token），不要实时打印长驻 dev 输出。
 > **sidecar 瞬时锁**：`build-stage-sidecar.ps1` 会对 `target\debug\adl-server.exe` 的占用做短退避重试；连试仍失败才按「实例占用」处理（`dev:stop` 前先确认归属）。
 
 ## 开发阶段日志 CLI 覆盖（session-only）
@@ -126,7 +127,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm --dir frontend run typecheck` | 前端类型检查 |
 | `pnpm --dir frontend run typecheck:dev` | 前端 dev 工具链类型检查（CI 门禁） |
 | `pnpm --dir frontend run lint` | 前端 Lint 检查（**修复用 `lint:changed:fix`，只改本轮改动文件**；仓库级 `lint:fix` 仅用于显式全量清理，会改写无关配置） |
-| `pnpm --dir frontend run format:check` | 前端格式检查（修复用 `format`） |
+| `pnpm --dir frontend run format:check` | 前端格式检查（修复用 `format`；`format` 带 `--log-level warn`，只报异常不逐文件刷屏） |
 | `pnpm --dir frontend run check:i18n` | 前端 i18n 覆盖检查（CI 门禁） |
 | `pnpm --dir frontend run check:changed` | 受影响范围门禁（前端 + 自动带 Rust 受影响 crate 的 fmt/clippy/test） |
 | `pnpm --dir frontend run check:changed -- --tests-only` | 审查循环每个 rev 派发前只跑受影响 vitest（几十秒到数分钟）：把生产签名变化导致的用例失效挡在复审之前 |
@@ -139,6 +140,9 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm --dir frontend run check:slice` | 未提交的修复循环只查本轮改动（= `check:changed --base HEAD --skip-tests`）；已提交/checkpoint 后用 `check:review` 或 `check:changed --base merge-base`（base=HEAD 且工作区无改动会直接失败） |
 | `pnpm run check:comment-claims` | 新增代码注释里的绝对/计数断言（`唯一`/`总是`/`只此一处`/`完全一致`/`同尺寸`/`最多 N 行`…）；行尾 `claim-allow: <证据>` 放行，`check:changed` 自动执行 |
 | `pnpm run check:ui-manual` | `docs/operations/ui-manual/**` 里的 CSS 选择器必须仍存在于样式表（29 个手册文件，`check:repo` 自动执行）。脚本真名 `scripts/check-ui-manual-selectors.mjs` |
+| `pnpm run check:ui-evidence -- --base merge-base` | CSS 改动证据门禁：diff 含 `frontend/src/**/*.css`（排除 generated vendor）时，变更的进度文件必须含 `ui-probe` / `getComputedStyle` 证据，或有 `ui-evidence-allow: <理由>`；`check:changed` 在 CSS 改动时自动执行 |
+| `pnpm run check:css-guard-tests` | CSS 守卫测试静态约束：读 `.css` 的 `styles/**/*.test.ts` 与 `*.css.test.ts` 必须声明 `@vitest-environment`、引用 `styles/testing/cssRules.ts` 且不得本地重定义其导出的提取器；`check:repo` / pre-commit / `check:changed` 自动执行 |
+| `pnpm run check:rust-platform-cfg` | 私有顶层 Rust helper 只被 `#[cfg(windows)]` / `#[cfg(test)]`（或等价 cfg）区域调用时必须自带匹配的 `#[cfg(...)]`；`check:repo` / pre-commit / `check:changed` 自动执行 |
 | `pnpm run check:glossary` | `GLOSSARY.md` 结构 + 术语定义里不得出现实现细节/路径 token/强调记号（`check:repo` 自动执行） |
 | `pnpm run review:snapshot -- --rev <N> [--scopes <json>]` | P4 审查快照：每文件 diff + manifest + claims；`--scopes` 生成 scope 归属 |
 | 多候选分支的设计审查 | 提示词先给 `git diff --stat <base>...HEAD` + 候选→提交/文件表，或直接用上面的 `--scopes` 派生范围 | 大 diff 上子代理会自行重建范围并漏掉部分提交（2026-12-15 retro）；不要把 20+ 提交的 diff 丢给子代理让它自己找边界 |

@@ -60,6 +60,7 @@ node adlo/scripts/ui-probe.mjs --url http://127.0.0.1:5174 --eval-when "#app > *
 - 复用 `src/styles/testing/cssRules.ts` 的 `findRuleGroups` / `ruleBody`（单一真源，禁止复制解析实现）；既有 13 个样式锁可作范例。
 - 锁只钉声明字符串，真实级联仍按上一节的 `getComputedStyle` 取证；两层各管一半。
 - 交付前做删除性推演：删掉该声明，锁必须变红。`check:changed` 只改 CSS 时会跑 `src/styles` 下的样式锁，因此这是日常门禁能覆盖到的退化路径。
+- 机械门禁：`check:changed` 在检测到 `frontend/src/**/*.css` 变更时运行 `scripts/check-ui-evidence.mjs`，要求同轮变更的进度文件含 `ui-probe` / `getComputedStyle` 证据（或 `ui-evidence-allow: <理由>`）；`scripts/check-css-guard-tests.mjs` 在 `check:repo` / pre-commit / `check:changed` 校验样式守卫测试声明环境并引用 `cssRules.ts`。
 
 ## 验证手段排障
 

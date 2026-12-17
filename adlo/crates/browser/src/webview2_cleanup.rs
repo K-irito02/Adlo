@@ -3,6 +3,7 @@
 /// cookie 的 `Domain` 常以 `.` 开头（父域），而 `url::Url::host_str()` 取到的
 /// IPv6 值带方括号，匹配前都先归一化。命中父域时，同父域的兄弟子域会共享该
 /// cookie —— 这是 cookie 作用域本身决定的，不是本函数额外放宽。
+#[cfg(any(windows, test))]
 fn domain_matches(host: &str, cookie_domain: &str) -> bool {
     let host = host.trim().trim_start_matches('[').trim_end_matches(']');
     let domain =

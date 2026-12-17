@@ -49,6 +49,7 @@ fn dev_tree_candidate() -> PathBuf {
 /// 一个候选可用的判据：DLL 与同目录的 `OpenConsole.exe` 都存在。
 ///
 /// 缺 `OpenConsole.exe` 时外挂 DLL 无法启动宿主进程，提前跳过比让首次建会话失败更好。
+#[cfg(any(windows, test))]
 fn usable(dll: &Path) -> bool {
     dll.is_file() && dll.parent().is_some_and(|dir| dir.join(OPENCONSOLE_EXE).is_file())
 }

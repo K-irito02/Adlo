@@ -11,11 +11,18 @@
  *   pnpm --dir adlo run worktree:align -- main slot-1 slot-2 --verify
  *   pnpm --dir adlo run worktree:align -- main slot-1 slot-2 --no-skills-sync
  */
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseWorktreePorcelain } from "./worktree-registry.mjs";
+
+export function formatVerifyFailure(output, logPath, maxLines = 40) {
+  const tail = output.trim().split(/\r?\n/).filter(Boolean).slice(-maxLines).join("\n");
+  return `[worktree:align] main check:repo failed (log: ${logPath})${tail ? `\n${tail}` : ""}`;
+}
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "../..");
@@ -222,13 +229,22 @@ function main() {
         : ["pnpm", ["run", "check:repo"]];
     const result = spawnSync(command, args, {
       cwd: implPath,
-      stdio: "inherit",
+      stdio: "pipe",
+      encoding: "utf8",
       env: gateEnv,
     });
+    const logDir = path.join(os.tmpdir(), "adl-logs");
+    const verifyLog = path.join(logDir, "worktree-align-verify.log");
+    fs.mkdirSync(logDir, { recursive: true });
+    const output = `${result.stdout ?? ""}${result.stderr ?? ""}${
+      result.error ? `\n${result.error.message}` : ""
+    }`;
+    fs.writeFileSync(verifyLog, output, "utf8");
     if (result.status !== 0) {
+      console.error(formatVerifyFailure(output, verifyLog));
       throw new Error("main check:repo failed after alignment");
     }
-    console.log("[worktree:align] verify OK (main check:repo passed)");
+    console.log(`[worktree:align] verify OK (main check:repo passed; log: ${verifyLog})`);
   }
   console.log(
     "[worktree:align] gate: push:both default waits for main pre-push gate + GitHub CI; " +

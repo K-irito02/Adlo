@@ -345,6 +345,7 @@ fn hidden_startup_info() -> windows::Win32::System::Threading::STARTUPINFOW {
 }
 
 /// Windows command-line quoting for `CreateProcessW` (spaces/quotes).
+#[cfg(any(windows, test))]
 fn quote_windows_arg(arg: &str) -> String {
     if !arg.chars().any(|c| c == ' ' || c == '\t' || c == '"') {
         return arg.to_string();

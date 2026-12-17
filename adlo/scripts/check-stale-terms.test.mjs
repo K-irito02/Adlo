@@ -36,4 +36,28 @@ describe("check-stale-terms", () => {
     const violations = scanText(`line1\nline2\nconst y = BookmarkTabItem;`, "sample.ts");
     assert.equal(violations[0].line, 3);
   });
+
+  it("catches removed open-method identifiers and old-flow copy", () => {
+    assert.equal(scanText(`const x = "fileOpenMethod";`, "sample.ts")[0].term, "fileOpenMethod");
+    assert.equal(
+      scanText(`// follow the File open method` + ``, "sample.ts")[0].term,
+      "File open method",
+    );
+    assert.equal(
+      scanText(`- action=file：按「文件打开方式」处理`, "zh-CN/settings.ts")[0].term,
+      "文件打开方式",
+    );
+    assert.equal(
+      scanText(`expect(patch.file_open_method).toBeUndefined();`, "sample.ts")[0].term,
+      "file_open_method",
+    );
+  });
+
+  it("honours the per-line opt-out for negative assertions", () => {
+    const violations = scanText(
+      `expect(patch.fileOpenMethod).toBeUndefined(); // stale-term-allow: negative assertion`,
+      "sample.ts",
+    );
+    assert.deepEqual(violations, []);
+  });
 });

@@ -27,6 +27,7 @@ alwaysApply: false
 ## 编译与类型安全
 - `pnpm run cargo:check` 和 `pnpm run cargo:test` 必须在任何 crate 结构变更后执行
 - 编译期断言优于运行时检查（参考 `type _StoreTypeCheck` 模式）
+- 只在 `#[cfg(windows)]` / `#[cfg(test)]`（或等价平台/测试 cfg）区域调用的私有 helper 必须带匹配的 `#[cfg(...)]`（如 `#[cfg(any(windows, test))]` 或移到对应 gated module 内）；`check:rust-platform-cfg` 在 `check:repo` / pre-commit / `check:changed` 自动拦截非 Windows 构建 `dead_code` 回归
 - 第三方 crate 版本升级需在 workspace 级别统一管理
 
 ## 禁止项

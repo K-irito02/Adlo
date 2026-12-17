@@ -77,6 +77,12 @@ if [ -n "$HAS_TS" ]; then
 else
   echo "[pre-commit] check:source-assertions: no staged TypeScript, skipped"
 fi
+STEP="check-css-guard-tests"
+if [ -n "$HAS_TS$HAS_CSS" ]; then
+  ( cd "$ROOT/adlo" && node scripts/check-css-guard-tests.mjs )
+else
+  echo "[pre-commit] check-css-guard-tests: no staged TS/CSS, skipped"
+fi
 
 # 3) staged 脚本语法（dev tooling 在 eslint/tsc 范围外，pre-push 只在推送时查）
 STEP="node --check"
@@ -135,6 +141,12 @@ if [ -n "$HAS_RUST" ]; then
   ( cd "$ROOT/adlo" && node scripts/check-unsafe-safety.mjs )
 else
   echo "[pre-commit] check-unsafe-safety: no staged Rust, skipped"
+fi
+STEP="check-rust-platform-cfg"
+if [ -n "$HAS_RUST" ]; then
+  ( cd "$ROOT/adlo" && node scripts/check-rust-platform-cfg.mjs )
+else
+  echo "[pre-commit] check-rust-platform-cfg: no staged Rust, skipped"
 fi
 STEP="check:vite-config"
 if [ -n "$HAS_TS" ]; then

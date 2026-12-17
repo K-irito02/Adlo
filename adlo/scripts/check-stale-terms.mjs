@@ -37,6 +37,13 @@ export const STALE_TERMS = [
   { term: "adl:browser.tabIdUrlMap", hint: "removed" },
   { term: "clipboard_save_to_file", hint: "use app_save_file (fileSave domain)" },
   { term: "createBrowserFoldersSlice", hint: "use createBrowserBookmarkFoldersSlice" },
+  { term: "FileOpenMethod", hint: "removed; file links always open in the right file panel" },
+  { term: "fileOpenMethod", hint: "removed; file links always open in the right file panel" },
+  { term: "file_open_method", hint: "removed; file links always open in the right file panel" },
+  { term: "openMethod:fileOpenMethod", hint: "removed row; use openMethod:linkOpenMethod" },
+  { term: "File open method", hint: "removed setting; say open in the right file panel" },
+  { term: "文件打开方式", hint: "removed setting; say 在右侧文件面板打开" },
+  { term: "LinkOpenMethod::External", hint: "removed; LinkOpenMethod accepts middle|panel only" },
 ];
 
 export function scanText(text, file = "<memory>") {

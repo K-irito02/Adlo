@@ -151,7 +151,7 @@ describe('buildSettingsItems', () => {
     expect(link?.type).toBe('select');
     expect(link?.value).toBe('middle');
     expect(link?.options?.map((o) => o.value)).toEqual(['middle', 'panel']);
-    expect(items.find((i) => i.id === 'fileOpenMethod')).toBeUndefined();
+    expect(items.find((i) => i.id === 'fileOpenMethod')).toBeUndefined(); // stale-term-allow: negative assertion
 
     const intercept = items.find((i) => i.id === 'agentLinkIntercept');
     expect(intercept?.groupId).toBe('openMethod');
@@ -355,9 +355,10 @@ describe('preferencePatchFromSettingChange', () => {
     expect(preferencePatchFromSettingChange('linkOpenMethod', 'nope')).toBeUndefined();
   });
 
-  it('rejects removed fileOpenMethod changes', () => {
-    expect(preferencePatchFromSettingChange('fileOpenMethod', 'panel')).toBeUndefined();
-    expect(preferencePatchFromSettingChange('fileOpenMethod', 'external')).toBeUndefined();
+  it('rejects removed file-open-method changes', () => {
+    // stale-term-allow: negative assertion
+    expect(preferencePatchFromSettingChange('fileOpenMethod', 'panel')).toBeUndefined(); // stale-term-allow
+    expect(preferencePatchFromSettingChange('fileOpenMethod', 'external')).toBeUndefined(); // stale-term-allow
   });
 
   it('converts agentLinkIntercept change to patch', () => {

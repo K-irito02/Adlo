@@ -43,6 +43,11 @@
 查差异用 `pnpm --dir adlo run notices:inspect -- --stats`（或 `-- --package <name>`），或写小型比较脚本；
 只确认锁文件漂移时直接跑 `notices:check`。
 
+## GitHub issue / PR 调研
+
+- 本仓 issue 用 `gh` CLI 管理（`K-irito02/Adlo`）；调研本仓或外部项目的 GitHub issue/PR，优先用 `gh issue view` / `gh pr view` / `gh api`（外部仓库加 `-R <owner/repo>`），不要用 `webfetch` 抓 issue 页面（无认证/动态页面常返回 transport error；2026-12-17 实测 4 次 GitHub issue 抓取失败）。
+- 官方站点的文档页若 `webfetch` 失败，先换可访问的一手入口（如源码仓库、API、CLI）；仍不可得时在结论中明确标注未取到。
+
 ## 编码陷阱（与产品无关）
 
 - `Get-Content` / `cat` 在 GBK 控制台会把 UTF-8 中文打成乱码，不要用它们读文本；一律用 `read` 工具。

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
+import { findRuleGroups } from './testing/cssRules';
 
 const fileTreeLinesCss = readFileSync(
   new URL('./regions/rightpanel/file-tree-lines.css', import.meta.url),
@@ -11,57 +12,6 @@ const fileTreeCss = readFileSync(
   new URL('./regions/rightpanel/file-tree.css', import.meta.url),
   'utf-8',
 );
-
-/**
- * Brace-matched rule blocks for a selector.
- * Handles selectors that share one rule group (comma-separated).
- *
- * Robustness guards:
- * - skips matches inside CSS comment blocks
- * - requires the char before the selector to be a boundary (start, whitespace,
- *   `,`, `{`, `>`, `+`, `~`) so a suffix like `-adl-filetree__toggle` or a
- *   `content:` value containing the class name is not captured.
- */
-function findRuleGroups(css: string, selector: string): string[] {
-  const blocks: string[] = [];
-  let from = 0;
-  while (from < css.length) {
-    const open = css.indexOf(selector, from);
-    if (open === -1) {
-      break;
-    }
-    from = open + selector.length;
-    // Skip occurrences inside comments.
-    const lastCommentEnd = css.lastIndexOf('*/', open);
-    const lastCommentStart = css.lastIndexOf('/*', open);
-    if (lastCommentStart > lastCommentEnd) {
-      continue;
-    }
-    // Require a selector boundary before the match (class/comment-suffix guard).
-    const prev = open === 0 ? '' : css[open - 1];
-    if (prev && !/[\s,{>+~]/.test(prev)) {
-      continue;
-    }
-    // Scan back to the start of this selector list (previous `}` or `;` or EOF).
-    const groupStart = Math.max(css.lastIndexOf('}', open), css.lastIndexOf(';', open)) + 1;
-    const bodyStart = css.indexOf('{', open);
-    if (bodyStart === -1) {
-      break;
-    }
-    let depth = 1;
-    let i = bodyStart + 1;
-    while (i < css.length && depth > 0) {
-      if (css[i] === '{') {
-        depth += 1;
-      } else if (css[i] === '}') {
-        depth -= 1;
-      }
-      i += 1;
-    }
-    blocks.push(css.slice(groupStart, i));
-  }
-  return blocks;
-}
 
 describe('file-tree toggle alignment (chevron tip vs trunk line)', () => {
   it('clears the horizontal margin on .adl-filetree__toggle in file-tree-lines.css', () => {

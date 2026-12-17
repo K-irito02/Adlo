@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseArgs, pickSourceBranch } from "./worktree-align.mjs";
+import { formatVerifyFailure, parseArgs, pickSourceBranch } from "./worktree-align.mjs";
 
 test("parseArgs reads branches, --from, --verify and --no-skills-sync", () => {
   assert.deepEqual(parseArgs(["--", "main", "slot-1", "slot-2"]), {
@@ -50,6 +50,14 @@ test("pickSourceBranch finds the unique advanced branch and already-aligned stat
     ["slot-1", newSha],
   ]);
   assert.equal(pickSourceBranch(aligned, isAncestor).alreadyAligned, true);
+});
+
+test("formatVerifyFailure keeps only the tail and names the log file", () => {
+  const output = ["line1", "line2", "line3", "line4"].join("\n");
+  const text = formatVerifyFailure(output, "/tmp/verify.log", 2);
+  assert.match(text, /main check:repo failed \(log: \/tmp\/verify\.log\)/);
+  assert.match(text, /line3\nline4$/);
+  assert.doesNotMatch(text, /line1/);
 });
 
 test("pickSourceBranch rejects divergence and bad explicit --from", () => {

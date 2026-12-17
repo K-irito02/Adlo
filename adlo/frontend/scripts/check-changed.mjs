@@ -436,6 +436,13 @@ run('css variables', 'node ../scripts/check-css-vars.mjs');
 run('dead code (changed files only)', 'node scripts/check-dead-code.mjs');
 run('test selectors', 'node ../scripts/check-test-selectors.mjs');
 run('source assertions', 'node ../scripts/check-source-assertions.mjs');
+run('css guard tests', 'node ../scripts/check-css-guard-tests.mjs');
+run('rust platform cfg', 'node ../scripts/check-rust-platform-cfg.mjs');
+if (cssChanges.length > 0) {
+  run('ui evidence', `node ../scripts/check-ui-evidence.mjs --base ${quote(base)}`);
+} else {
+  console.log('[check:changed] ui evidence skipped (no CSS changes)');
+}
 run(
   'unsafe safety (changed rust)',
   `node ../scripts/check-unsafe-safety.mjs --base ${quote(base)}`,
