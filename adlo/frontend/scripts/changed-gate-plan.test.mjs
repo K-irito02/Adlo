@@ -152,7 +152,7 @@ test('mjs and docs category flags and file lists are derived from the plan', () 
   );
 });
 
-test('Rust changes gate Rust-only scans; dev CSS does not trigger UI evidence', () => {
+test('empty changes skip Rust-only scans; dev CSS does not trigger UI evidence', () => {
   const rustPlan = planForChanged({ changed: [], options: {} });
   assert.equal(rustPlan.gates.rustPlatformCfg, false);
   assert.equal(rustPlan.gates.cssVars, false);
