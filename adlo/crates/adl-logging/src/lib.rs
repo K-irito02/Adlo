@@ -3,6 +3,7 @@ pub mod error;
 pub mod manager;
 pub mod mode;
 pub mod overrides;
+mod perf;
 pub mod session;
 
 pub use config::LogConfig;

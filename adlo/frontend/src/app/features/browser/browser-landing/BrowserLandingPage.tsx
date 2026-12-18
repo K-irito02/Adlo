@@ -30,7 +30,7 @@ interface BrowserLandingPageProps {
   onOpenUrl?: (url: string) => void;
   /**
    * 宿主是否可见。右侧面板收起 / 切到非浏览器工具 / 中心被浮层遮挡时为 `false`：
-   * 视频面停止绘制并静音；主视频仍在后台播放，切回来进度连续。
+   * 视频面停止绘制、暂停主视频并静音；切回可见时恢复播放。
    */
   active?: boolean;
 }

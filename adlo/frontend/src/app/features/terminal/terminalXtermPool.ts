@@ -92,7 +92,12 @@ export class TerminalXtermPool {
         if (event.sync) {
           return;
         }
-        if (event.elapsedMs >= 16 || event.bytes >= 32 * 1024) {
+        // 高频 flush 诊断只在 dev 逐帧记录；发布版只在明显慢落地（>=50ms）时记一行，
+        // 否则大输出 + 隐藏终端会持续刷 console.debug 并触发 debugLogCollector 收集/落盘。
+        const slowFlush = import.meta.env.DEV
+          ? event.elapsedMs >= 16 || event.bytes >= 32 * 1024
+          : event.elapsedMs >= 50;
+        if (slowFlush) {
           termDebug('output.flush', {
             sessionId: event.sessionId,
             bytes: event.bytes,

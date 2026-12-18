@@ -243,9 +243,26 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
     }
   }, [downloads]);
 
-  // 标签被用户手动关闭时清掉标记，避免集合随会话增长。
+  // 标签被用户手动关闭时清掉标记，避免集合/Map 随会话增长。
   useEffect(() => {
-    pruneDownloadOnlyTabs(new Set(allBrowserTabs.map((tab) => tab.id)));
+    const liveTabIds = new Set(allBrowserTabs.map((tab) => tab.id));
+    pruneDownloadOnlyTabs(liveTabIds);
+    for (const tabId of [...tabUrlMapRef.current.keys()]) {
+      if (!liveTabIds.has(tabId)) {
+        tabUrlMapRef.current.delete(tabId);
+      }
+    }
+    for (const tabId of [...pageReadyRef.current]) {
+      if (!liveTabIds.has(tabId)) {
+        pageReadyRef.current.delete(tabId);
+      }
+    }
+    for (const [tabId, timer] of [...revealTimersRef.current]) {
+      if (!liveTabIds.has(tabId)) {
+        clearTimeout(timer);
+        revealTimersRef.current.delete(tabId);
+      }
+    }
   }, [allBrowserTabs]);
 
   // When active tab changes: create WebView if not in pool, then activate

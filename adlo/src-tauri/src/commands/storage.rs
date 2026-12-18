@@ -378,33 +378,50 @@ fn tree_cache_dir_from_state(state: &AppState) -> Result<std::path::PathBuf, App
 
 /// 工作区树缓存统计（设置页展示用），与服务端 `POST /storage/tree-cache/stats` 同语义。
 #[tauri::command]
-pub fn storage_tree_cache_stats(
+pub async fn storage_tree_cache_stats(
     state: State<'_, AppState>,
 ) -> Result<IpcResult<TreeCacheStats>, AppError> {
     // 与核心数据路径同一真源：不再走 `tree_cache_dir()`（壳层无 `--data-dir` 且
     // locator 缺 root 时回 None → 空表零值，与磁盘 3.8MB 文件不一致）。
     let dir = tree_cache_dir_from_state(&state)?;
-    Ok(ipc(Ok(TreeCacheStore::open(&dir)?.stats()?)))
+    let stats = tokio::task::spawn_blocking(move || -> Result<TreeCacheStats, AppError> {
+        TreeCacheStore::open(&dir)?.stats()
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))??;
+    Ok(ipc(Ok(stats)))
 }
 
 /// 工作区树缓存开关/TTL 写入（参数信封 `{ opts }`，与 `tauri-bridge` 的
 /// `invokeIpc(…, { opts })` 对应）；`ttl_minutes` 越界报 `InvalidInput`。
 #[tauri::command]
-pub fn storage_tree_cache_options(
+pub async fn storage_tree_cache_options(
     state: State<'_, AppState>,
     opts: TreeCacheOptions,
 ) -> Result<IpcResult<()>, AppError> {
     validate_tree_cache_ttl(opts.ttl_minutes)?;
     let dir = tree_cache_dir_from_state(&state)?;
-    TreeCacheStore::open(&dir)?.set_options(opts.enabled, opts.ttl_minutes)?;
+    tokio::task::spawn_blocking(move || -> Result<(), AppError> {
+        TreeCacheStore::open(&dir)?.set_options(opts.enabled, opts.ttl_minutes)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))??;
     ok_ipc(())
 }
 
 /// 清除全部树缓存行（元数据开关/TTL 保留），与服务端 `POST /storage/tree-cache/clear` 同语义。
 #[tauri::command]
-pub fn storage_tree_cache_clear(state: State<'_, AppState>) -> Result<IpcResult<()>, AppError> {
+pub async fn storage_tree_cache_clear(
+    state: State<'_, AppState>,
+) -> Result<IpcResult<()>, AppError> {
     let dir = tree_cache_dir_from_state(&state)?;
-    TreeCacheStore::open(&dir)?.clear()?;
+    tokio::task::spawn_blocking(move || -> Result<(), AppError> {
+        TreeCacheStore::open(&dir)?.clear()?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))??;
     ok_ipc(())
 }
 

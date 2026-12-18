@@ -37,7 +37,6 @@ function sourceIdFor(tabId: string): string {
  * 卡片只显示标题（不显示副标题），所以这里只上报 title/status/进度。
  */
 export function useBrowserSystemMedia(): void {
-  const tabs = useAppStore((s) => s.browserTabs);
   const snapshotsRef = useRef(new Map<string, BrowserMediaStatePayload>());
   /** tabId → 上次下发的 claim 签名；同签名不重发（避免刷新 `systemMediaSession` 的心跳）。 */
   const publishedRef = useRef(new Map<string, string>());
@@ -91,25 +90,37 @@ export function useBrowserSystemMedia(): void {
     });
   }, [publish]);
 
+  // 使用 store 订阅而不是 useAppStore 选择器：本 hook 挂在 App 根，tab 标题/音频/激活
+  // 变化会替换 browserTabs 数组，用选择器会带动整个 App 重渲染。订阅回调只做媒体源
+  // 同步，不触发 React 渲染。
   useEffect(() => {
-    const liveTabIds = new Set(tabs.map((tab) => tab.id));
+    const syncTabs = (tabs: ReturnType<typeof useAppStore.getState>['browserTabs']) => {
+      const liveTabIds = new Set(tabs.map((tab) => tab.id));
 
-    // 标签关闭：撤销来源（快照也一并丢弃）。
-    for (const tabId of [...publishedRef.current.keys()]) {
-      if (!liveTabIds.has(tabId)) {
-        unpublish(tabId);
-        snapshotsRef.current.delete(tabId);
+      // 标签关闭：撤销来源（快照也一并丢弃）。
+      for (const tabId of [...publishedRef.current.keys()]) {
+        if (!liveTabIds.has(tabId)) {
+          unpublish(tabId);
+          snapshotsRef.current.delete(tabId);
+        }
       }
-    }
-    for (const tabId of [...snapshotsRef.current.keys()]) {
-      if (!liveTabIds.has(tabId)) {
-        snapshotsRef.current.delete(tabId);
-        continue;
+      for (const tabId of [...snapshotsRef.current.keys()]) {
+        if (!liveTabIds.has(tabId)) {
+          snapshotsRef.current.delete(tabId);
+          continue;
+        }
+        // 标签标题/状态变化时刷新回退标题；同签名跳过重发（不刷新心跳）。
+        publish(tabId);
       }
-      // 标签标题/状态变化时刷新回退标题；同签名不会改心跳。
-      publish(tabId);
-    }
-  }, [tabs, publish, unpublish]);
+    };
+    const unsubscribe = useAppStore.subscribe((state, previous) => {
+      if (state.browserTabs !== previous.browserTabs) {
+        syncTabs(state.browserTabs);
+      }
+    });
+    syncTabs(useAppStore.getState().browserTabs);
+    return unsubscribe;
+  }, [publish, unpublish]);
 
   useEffect(() => {
     if (!window.digitalLife?.mediaSession?.supported) {

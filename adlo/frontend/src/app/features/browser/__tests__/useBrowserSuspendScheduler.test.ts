@@ -141,7 +141,6 @@ describe('useBrowserSuspendScheduler whitelist (事项 4)', () => {
     seedHook(hookTabs(), 'w');
     const hook = renderHook(() =>
       useBrowserSuspendScheduler({
-        isVisible: true,
         removeFromPool,
         isTabInPool: () => true,
       }),
@@ -172,7 +171,6 @@ describe('useBrowserSuspendScheduler whitelist (事项 4)', () => {
     });
     const hook = renderHook(() =>
       useBrowserSuspendScheduler({
-        isVisible: true,
         removeFromPool,
         isTabInPool: () => true,
       }),
@@ -197,7 +195,6 @@ describe('useBrowserSuspendScheduler whitelist (事项 4)', () => {
     seedHook(hookTabs(), 'w');
     const hook = renderHook(() =>
       useBrowserSuspendScheduler({
-        isVisible: true,
         removeFromPool,
         isTabInPool: () => true,
       }),

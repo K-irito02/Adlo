@@ -9,6 +9,7 @@ commands.allow = [
   "app_get_server_info",
   "write_debug_logs",
   "write_debug_logs_to_project",
+  "write_perf_telemetry",
   "workspace_pick_directory",
   "workspace_reveal_in_file_manager",
   "workspace_open_in_file_manager",

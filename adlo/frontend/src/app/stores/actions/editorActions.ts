@@ -130,6 +130,10 @@ async function refreshOpenPreviewIfSelected(
 const externalFollowTimers = new Map<string, number>();
 const EXTERNAL_FOLLOW_DEBOUNCE_MS = 400;
 
+/** hover 预取同一时刻只允许一个 IPC 在途；预取只缓存轻量预览，避免拖拽划过树时并发大 diff。 */
+const prefetchChangePreviewInFlight = new Set<string>();
+const PREFETCH_MAX_PREVIEW_CHARS = 256 * 1024;
+
 function scheduleExternalFollow(get: () => StoreState, key: string, run: () => void): void {
   window.clearTimeout(externalFollowTimers.get(key));
   externalFollowTimers.set(
@@ -773,13 +777,22 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
       if (getCachedChangePreview(cacheKey)) {
         return;
       }
+      if (prefetchChangePreviewInFlight.size > 0) {
+        return;
+      }
       // 纪元快照（P4-R1-N3）：等待期间若发生过预览清空，落定即放弃写缓存，
       // 避免把刚失效的旧 diff 又种回去（选择态不受影响）。
       const cancelEpoch = previewCancelEpoch;
-      const result = await window.digitalLife.workspace.getChangePreviewForWorkspace(
-        workspacePath,
-        relativePath,
-      );
+      prefetchChangePreviewInFlight.add(cacheKey);
+      let result;
+      try {
+        result = await window.digitalLife.workspace.getChangePreviewForWorkspace(
+          workspacePath,
+          relativePath,
+        );
+      } finally {
+        prefetchChangePreviewInFlight.delete(cacheKey);
+      }
       if (!result.ok) {
         return;
       }
@@ -795,7 +808,9 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
       }
       const isHeavy =
         result.data.baseContent.length > TEXT_HEAVY_PREVIEW_CHARS ||
-        result.data.currentContent.length > TEXT_HEAVY_PREVIEW_CHARS;
+        result.data.currentContent.length > TEXT_HEAVY_PREVIEW_CHARS ||
+        result.data.baseContent.length + result.data.currentContent.length >
+          PREFETCH_MAX_PREVIEW_CHARS;
       if (!isHeavy) {
         setCachedChangePreview(cacheKey, result.data);
       }

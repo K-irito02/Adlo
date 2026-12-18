@@ -11,6 +11,15 @@ import {
 
 export const titleSourceRef = new Map<string, MetaSource>();
 
+/** 标签关闭后清掉其标题来源记录，避免 Map 随历史标签数增长。 */
+function pruneTitleSources(liveTabIds: ReadonlySet<string>): void {
+  for (const id of [...titleSourceRef.keys()]) {
+    if (!liveTabIds.has(id)) {
+      titleSourceRef.delete(id);
+    }
+  }
+}
+
 export function applyBroadcastTitle(
   tab: { title: string; id: string },
   url: string,
@@ -98,6 +107,7 @@ function applyTitleToTabs(
 export function applyMetaBroadcast(p: PageMetaUpdatedPayload): void {
   applyBroadcastUpdate(p); // 镜像更新（Task 7）
   const state = useAppStore.getState();
+  pruneTitleSources(new Set(state.browserTabs.map((tab) => tab.id)));
   const cleanUrl = normalizeMetaUrl(p.url);
   const matchingTabs = state.browserTabs.filter(
     (t) => normalizeUrlForDedup(normalizeMetaUrl(t.url)) === normalizeUrlForDedup(cleanUrl),
@@ -129,6 +139,7 @@ export function handlePageMeta(meta: PageMeta, source: MetaSource = 'http'): voi
     source: effectiveSource,
   });
   const state = useAppStore.getState();
+  pruneTitleSources(new Set(state.browserTabs.map((tab) => tab.id)));
   const cleanUrl = normalizeMetaUrl(meta.url);
   const activeTab = state.browserTabs.find((t) => t.id === state.browserActiveTabId);
   const exact = state.browserTabs.find(
@@ -180,5 +191,14 @@ export function handlePageMeta(meta: PageMeta, source: MetaSource = 'http'): voi
  */
 export function useBrowserPageMeta(): { handlePageMeta: typeof handlePageMeta } {
   useEffect(() => pageMetaClient.subscribeUpdated(applyMetaBroadcast), []);
+  useEffect(
+    () =>
+      useAppStore.subscribe((state, previous) => {
+        if (state.browserTabs !== previous.browserTabs) {
+          pruneTitleSources(new Set(state.browserTabs.map((tab) => tab.id)));
+        }
+      }),
+    [],
+  );
   return { handlePageMeta };
 }

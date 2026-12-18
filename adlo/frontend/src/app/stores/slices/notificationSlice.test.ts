@@ -100,6 +100,50 @@ describe('notificationSlice', () => {
     expect(get().notifications[0].read).toBe(true);
   });
 
+  it('超过 100 条挤出活动弹窗时清理 activePopupId，后续非静默通知可重新弹出', () => {
+    const { get } = createStore();
+    const firstId = get().addNotification({
+      type: 'conflict',
+      title: 'T',
+      summary: 'S',
+      fullInfo: 'F',
+    });
+    expect(get().activePopupId).toBe(firstId);
+    for (let i = 0; i < 105; i += 1) {
+      get().addNotification({
+        type: 'update',
+        title: `v${i}`,
+        summary: '',
+        fullInfo: '',
+        silent: true,
+      });
+    }
+    expect(get().notifications).toHaveLength(100);
+    expect(get().notifications.some((n: NotificationData) => n.id === firstId)).toBe(false);
+    expect(get().activePopupId).toBeNull();
+    const nextId = get().addNotification({
+      type: 'conflict',
+      title: 'Next',
+      summary: 'S',
+      fullInfo: 'F',
+    });
+    expect(get().activePopupId).toBe(nextId);
+    expect(get().notifications[0].id).toBe(nextId);
+  });
+
+  it('活动弹窗仍在保留窗口内时保持原 activePopupId', () => {
+    const { get } = createStore();
+    const firstId = get().addNotification({
+      type: 'conflict',
+      title: 'T',
+      summary: 'S',
+      fullInfo: 'F',
+    });
+    get().addNotification({ type: 'update', title: 'v', summary: '', fullInfo: '', silent: true });
+    expect(get().notifications).toHaveLength(2);
+    expect(get().activePopupId).toBe(firstId);
+  });
+
   it('silent 通知只进列表、不弹浮层', () => {
     const { get } = createStore();
     get().addNotification({

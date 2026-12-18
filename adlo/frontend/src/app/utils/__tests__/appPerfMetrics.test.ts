@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { recordOutputFrame } from '@features/terminal/terminalPerfCounters';
 import {
   MAX_PERF_SAMPLES,
   perfSamples,
@@ -40,6 +41,26 @@ describe('appPerfMetrics', () => {
       stopPerfSampling();
       vi.advanceTimersByTime(3000);
       expect(perfSamples()).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('snapshot 暴露窗口长任务增量与终端速率摘要', () => {
+    vi.useFakeTimers();
+    try {
+      resetPerf();
+      const first = snapshotPerf();
+      expect(first.longTaskDeltaCount).toBe(0);
+      expect(typeof first.maxEventLoopLagMs).toBe('number');
+      expect(first.terminalRate).toBeNull();
+      recordOutputFrame('pty-1', 120);
+      vi.advanceTimersByTime(1000);
+      const second = snapshotPerf();
+      expect(second.terminalRate).not.toBeNull();
+      expect(second.terminalRate?.frameDelta).toBe(1);
+      expect(second.terminalRate?.byteDelta).toBe(120);
+      expect(second.terminalRate?.framesPerSec).toBe(1);
     } finally {
       vi.useRealTimers();
     }

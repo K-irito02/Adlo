@@ -3,12 +3,18 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::IntoResponse;
 use futures::{SinkExt, StreamExt};
+use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 
 /// 慢订阅者队列上限：满则丢弃当前帧并 coalesce 为 overflow 信号，
 /// 由前端退化为整轮重搜（内存有界，事项 45 Phase 4 S1）。
 const SLOW_CONSUMER_QUEUE_CAP: usize = 64;
+/// 客户端每 20s 发一次应用层 ping；90s 无任何入站帧视为半开连接并收尾。
+const WS_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+/// 单帧写出超时：前端完全卡死/停止读取时不无限挂住 sender 任务。
+const WS_SEND_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// 构造 `files-changed` WS 帧：全分支唯一出口，形状由单测锁定
 /// （`kind` 契约，前端 `workspace-events-ws.ts:handleFrame` 对接）。
@@ -153,15 +159,26 @@ async fn handle_socket(state: ServerState, socket: WebSocket) {
 
     let sender = tokio::spawn(async move {
         while let Some(message) = rx.recv().await {
-            if sink.send(message).await.is_err() {
-                break;
+            match tokio::time::timeout(WS_SEND_TIMEOUT, sink.send(message)).await {
+                Ok(Ok(())) => {},
+                _ => break,
             }
         }
     });
 
     // 读取分支：Ping 即回 Pong（axum 不自动回）；其余数据帧忽略；
-    // 任何读取结束即整体收尾。
-    while let Some(Ok(message)) = stream.next().await {
+    // 任何读取结束或 90s 无入站（半开连接）即整体收尾，避免任务/订阅长期残留。
+    let mut last_inbound = Instant::now();
+    loop {
+        let deadline = last_inbound + WS_IDLE_TIMEOUT;
+        let next = tokio::select! {
+            next = stream.next() => next,
+            _ = tokio::time::sleep_until(deadline) => break,
+        };
+        let Some(Ok(message)) = next else {
+            break;
+        };
+        last_inbound = Instant::now();
         match message {
             Message::Close(_) => break,
             Message::Ping(payload) => {

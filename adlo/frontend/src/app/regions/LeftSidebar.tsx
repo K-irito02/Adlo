@@ -18,8 +18,8 @@ const LeftSidebar = React.memo(function LeftSidebar({ collapsed }: LeftSidebarPr
       aria-hidden={collapsed}
     >
       <div className="adl-leftbar__content">
-        <ClipboardHistoryList />
-        <SystemMonitorPanel />
+        <ClipboardHistoryList active={!collapsed} />
+        <SystemMonitorPanel active={!collapsed} />
       </div>
 
       <ResizeHandle />

@@ -64,6 +64,13 @@ fn should_emit_history_changed_at(tab_id: &str, url: &str, now: Instant) -> bool
     }
 }
 
+/// 标签/静默 WebView 销毁时移除其历史去重记录，避免 LAST_HISTORY_URL 随会话增长。
+pub fn cleanup_history_dedup(tab_id: &str) {
+    if let Ok(mut map) = LAST_HISTORY_URL.lock() {
+        map.remove(tab_id);
+    }
+}
+
 pub fn navigation_handler<F: Fn(&str)>(url: &url::Url, emit_url: &F) -> bool {
     if url.scheme() != "http" && url.scheme() != "https" && url.scheme() != "file" {
         tracing::debug!(
@@ -150,6 +157,23 @@ mod tests {
             "tab-back-1",
             "https://a.com",
             t0 + Duration::from_millis(600),
+        ));
+    }
+
+    #[test]
+    fn cleanup_history_dedup_removes_tab_entry() {
+        let t0 = Instant::now();
+        assert!(should_emit_history_changed_at("tab-cleanup", "https://a.com", t0));
+        assert!(!should_emit_history_changed_at(
+            "tab-cleanup",
+            "https://a.com",
+            t0 + Duration::from_millis(50)
+        ));
+        cleanup_history_dedup("tab-cleanup");
+        assert!(should_emit_history_changed_at(
+            "tab-cleanup",
+            "https://a.com",
+            t0 + Duration::from_millis(100)
         ));
     }
 

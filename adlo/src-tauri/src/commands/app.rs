@@ -364,6 +364,21 @@ pub async fn write_debug_logs_to_project(
     Ok(ipc(Ok(())))
 }
 
+/// 写入一行自动性能遥测（JSONL）；轮转/保留由 LogManager 的 PerfLog 负责。
+/// 文件 I/O 放 blocking 线程，避免阻塞 Tauri 主线程。
+#[tauri::command]
+pub async fn write_perf_telemetry(
+    state: tauri::State<'_, AppState>,
+    line: String,
+) -> Result<IpcResult<()>, CommandError> {
+    let log_manager = state.log_manager.clone();
+    tokio::task::spawn_blocking(move || log_manager.append_perf_log(&line))
+        .await
+        .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))?
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    Ok(ipc(Ok(())))
+}
+
 /// 写入调试日志到文件（委托 LogManager）
 #[tauri::command]
 pub async fn write_debug_logs(

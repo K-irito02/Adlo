@@ -230,6 +230,7 @@ fn main() {
             commands::app::app_update_preferences,
             commands::app::write_debug_logs,
             commands::app::write_debug_logs_to_project,
+            commands::app::write_perf_telemetry,
             commands::app::app_get_server_info,
             commands::update::app_update_check,
             commands::update::app_update_download,

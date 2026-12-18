@@ -26,11 +26,12 @@ const AUTO_LOAD_MORE_THRESHOLD_PX = 48;
  * - 条目按类型筛选 + 搜索词（大小写/全字/正则）联合过滤
  * - 列表用 CustomScrollArea 承载（与文件树一致的自定义滚动条）
  * - 空态使用 EmptyRow（居中、无句号）
- * - 挂载时触发 fetchClipboardHistory()
+ * - 挂载时（active=true）触发 fetchClipboardHistory()
  * - 订阅剪贴板推送（`clipboard.onChanged`），变化到达即立即重取（100ms 节流合并突发），
  *   数十毫秒内出现新条目；10s 轮询仅作兜底，页面隐藏时暂停、恢复可见时立即刷新并恢复轮询
+ * - `active=false`（左栏折叠）时暂停拉取、轮询与推送订阅
  */
-export function ClipboardHistoryList() {
+export function ClipboardHistoryList({ active = true }: { active?: boolean } = {}) {
   const { t, formatT } = useTCopy();
   const clipboardHistory = useAppStore((s) => s.clipboardHistory);
   const clipboardSearch = useAppStore((s) => s.clipboardSearch);
@@ -68,6 +69,9 @@ export function ClipboardHistoryList() {
   }, []);
 
   useEffect(() => {
+    if (!active) {
+      return;
+    }
     let timerId: number;
     const poll = () => {
       void fetchClipboardHistory(true);
@@ -89,12 +93,15 @@ export function ClipboardHistoryList() {
       window.clearInterval(timerId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [fetchClipboardHistory]);
+  }, [active, fetchClipboardHistory]);
 
   // 剪贴板推送：收到变化信号即重取，采用前缘+后缘 100ms 节流——首个变化立即刷新（前缘），
   // 节流窗内到达的变化合并为窗口结束时的一次补刷（后缘），保证每次变化 ~100ms 内可见；
   // 轮询仅作兜底。
   useEffect(() => {
+    if (!active) {
+      return;
+    }
     const unsubscribe = window.digitalLife.clipboard.onChanged(() => {
       if (changeThrottleRef.current === undefined) {
         void fetchClipboardHistory(true);
@@ -119,7 +126,7 @@ export function ClipboardHistoryList() {
       }
       changeTrailingPendingRef.current = false;
     };
-  }, [fetchClipboardHistory]);
+  }, [active, fetchClipboardHistory]);
 
   useEffect(() => {
     if (clipboardSearchOpen) {

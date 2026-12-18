@@ -177,7 +177,7 @@ export class TerminalPtyRuntime {
           `adl:terminal:first-output:${event.sessionId}`,
         );
       }
-      if (!import.meta.env.TEST && event.data.length >= 16384) {
+      if (import.meta.env.DEV && event.data.length >= 16384) {
         console.debug('[adl-terminal]', 'output.chunk', {
           sessionId: event.sessionId,
           bytes: event.data.length,

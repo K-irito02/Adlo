@@ -47,6 +47,25 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn serial_browser_cmd_preserves_arrival_order() {
+        use std::sync::{Arc, Mutex};
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let first_order = order.clone();
+        let second_order = order.clone();
+        let first = browser::serial_browser_cmd(move || {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            first_order.lock().unwrap().push(1u8);
+        });
+        let second = browser::serial_browser_cmd(move || {
+            second_order.lock().unwrap().push(2u8);
+        });
+        let (first, second) = tokio::join!(first, second);
+        first.unwrap();
+        second.unwrap();
+        assert_eq!(*order.lock().unwrap(), vec![1u8, 2u8]);
+    }
+
     #[test]
     fn ipc_err_wraps_error() {
         let result: IpcResult<i32> = ipc(Err(AppError::NotFound("test".into())));

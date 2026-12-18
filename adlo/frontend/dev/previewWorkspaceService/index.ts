@@ -652,6 +652,21 @@ const routes: Route[] = [
     },
   },
   {
+    method: 'POST',
+    pathname: makePath('/workspace/write-perf-log'),
+    handler: async (_req, body) => {
+      const b = body as { rootPath?: string; line?: string } | undefined;
+      if (!b?.rootPath?.trim() || typeof b.line !== 'string') {
+        return fail('rootPath and line are required', 'INVALID_INPUT');
+      }
+      const written = await logging.appendPerfLog(b.rootPath.trim(), b.line);
+      if (!written) {
+        return fail('perf log write failed', 'IO_ERROR');
+      }
+      return ok(written);
+    },
+  },
+  {
     method: 'GET',
     pathname: makePath('/workspace/app-directory'),
     handler: async () => {

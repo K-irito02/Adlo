@@ -489,6 +489,23 @@ describe('prefetchChangePreviewForWorkspace（事项4 hover 预取）', () => {
     expect(prefetchBridge()).toHaveBeenCalledTimes(2);
   });
 
+  it('同一时刻只允许一个 hover 预取在途', async () => {
+    const { store } = makeStore();
+    seedWorkspace(store);
+    let resolveFirst: ((value: unknown) => void) | undefined;
+    prefetchBridge().mockReturnValue(
+      new Promise((resolve) => {
+        resolveFirst = resolve;
+      }),
+    );
+    const first = prefetchAction(store).prefetchChangePreviewForWorkspace('/repo', 'a.md');
+    const second = prefetchAction(store).prefetchChangePreviewForWorkspace('/repo', 'b.md');
+    expect(prefetchBridge()).toHaveBeenCalledTimes(1);
+    resolveFirst?.({ ok: true, data: previewData('a.md') });
+    await first;
+    await second;
+  });
+
   it('重型预览不入缓存（P4-R1-F11）', async () => {
     const { store } = makeStore();
     seedWorkspace(store);

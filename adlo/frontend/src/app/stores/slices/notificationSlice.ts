@@ -30,6 +30,8 @@ export interface NotificationSlice {
   dismissPopup: () => void;
 }
 
+const MAX_NOTIFICATIONS = 100;
+
 let notifCounter = 0;
 function notifId() {
   notifCounter += 1;
@@ -56,10 +58,20 @@ export const createNotificationSlice = (
       timestamp: Date.now(),
       read: false,
     };
-    set((state) => ({
-      notifications: [notification, ...state.notifications],
-      activePopupId: silent ? state.activePopupId : (state.activePopupId ?? id),
-    }));
+    set((state) => {
+      const next = [notification, ...state.notifications];
+      // 长会话里冲突/更新通知只增不减会让通知中心与堆内存线性增长；保留最近 100 条。
+      const notifications =
+        next.length > MAX_NOTIFICATIONS ? next.slice(0, MAX_NOTIFICATIONS) : next;
+      const previousPopupId =
+        state.activePopupId !== null && notifications.some((n) => n.id === state.activePopupId)
+          ? state.activePopupId
+          : null;
+      return {
+        notifications,
+        activePopupId: silent ? previousPopupId : (previousPopupId ?? id),
+      };
+    });
     return id;
   },
 

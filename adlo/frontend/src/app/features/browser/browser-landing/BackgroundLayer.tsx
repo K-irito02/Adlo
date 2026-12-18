@@ -9,7 +9,7 @@ interface BackgroundLayerProps {
   config: BackgroundConfig;
   /**
    * 宿主是否可见。右侧面板收起、切到非浏览器工具、中心被浮层遮挡时传 `false`：
-   * 视频面停止绘制并静音（主视频仍在后台播放，保证切回来进度连续）。
+   * 视频面停止绘制、暂停主视频并静音；恢复可见时继续播放。
    */
   active?: boolean;
   /** 视频是否静音；默认静音起步（自动播放策略要求），由音量控件解除。 */

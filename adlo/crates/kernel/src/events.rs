@@ -73,7 +73,23 @@ impl EventBus {
     }
 
     pub fn emit(&self, event: AppEvent) {
-        debug!(?event, "event emitted");
+        // 只记录事件类别与批量大小：FilesChanged 的 changed+removed 合计上限见
+        // watch.rs::MAX_BATCH_PATHS；整对象 Debug 格式化与写入器锁/分配仍会放大
+        // 每个 watcher 批次的开销。
+        let kind = event.kind();
+        match &event {
+            AppEvent::FilesChanged { root_path, changed, removed, overflow } => {
+                debug!(
+                    kind,
+                    root = %root_path,
+                    changed = changed.len(),
+                    removed = removed.len(),
+                    overflow = *overflow,
+                    "event emitted"
+                );
+            },
+            _ => debug!(kind, "event emitted"),
+        }
         self.emitted.fetch_add(1, Ordering::Relaxed);
         let key = event.kind().to_string();
         let counter = {

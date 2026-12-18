@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act } from '@testing-library/react';
 import { XtermTerminal } from '../XtermTerminal';
 import { terminalXtermPool } from '@features/terminal/terminalXtermPool';
+import { TERMINAL_RENDERER_REFIT_MS } from '@features/terminal/terminalTiming';
 import { TERMINAL_RESIZE_SETTLE_MS } from '@features/terminal/terminalResizeController';
 import { getTerminalHostVisibility } from '@features/terminal/terminalHostVisibility';
 
@@ -419,6 +420,110 @@ describe('XtermTerminal resize guard', () => {
       flushFrame();
     });
     expect(terminalElement.style.visibility).toBe('');
+  });
+
+  it('宿主不可见时释放 WebGL，隐藏期间缓冲区切换不重建，恢复可见后重新启用', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const enable = vi.spyOn(terminalXtermPool, 'enableWebgl').mockImplementation(() => {
+      webglAddon = { dispose: vi.fn() };
+    });
+    const disable = vi.spyOn(terminalXtermPool, 'disableWebgl').mockImplementation(() => {
+      webglAddon = undefined;
+    });
+    const view = render(<XtermTerminal sessionId="pty-test" hostVisible />);
+    const outer = view.container.firstElementChild as HTMLElement;
+    outer.appendChild(hostEl);
+    Object.defineProperty(outer, 'clientWidth', { configurable: true, value: 800 });
+    Object.defineProperty(outer, 'clientHeight', { configurable: true, value: 600 });
+    act(() => {
+      bufferType = 'alternate';
+      bufferListeners.forEach((callback) => callback({ type: 'alternate' }));
+    });
+    expect(enable).toHaveBeenCalledWith('pty-test');
+    // 清掉初始渲染器切换已排队的 refit，避免干扰后面的恢复路径断言。
+    act(() => {
+      flushFrame();
+      vi.advanceTimersByTime(TERMINAL_RENDERER_REFIT_MS);
+      flushFrame();
+    });
+    proposeDimensions.mockClear();
+    enable.mockClear();
+    disable.mockClear();
+
+    view.rerender(<XtermTerminal sessionId="pty-test" hostVisible={false} />);
+    expect(disable).toHaveBeenCalledWith('pty-test');
+
+    disable.mockClear();
+    enable.mockClear();
+    act(() => {
+      bufferListeners.forEach((callback) => callback({ type: 'alternate' }));
+      flushFrame();
+      vi.advanceTimersByTime(TERMINAL_RENDERER_REFIT_MS);
+      flushFrame();
+    });
+    expect(enable).not.toHaveBeenCalled();
+
+    view.rerender(<XtermTerminal sessionId="pty-test" hostVisible />);
+    expect(enable).toHaveBeenCalledWith('pty-test');
+    proposeDimensions.mockClear();
+    act(() => {
+      flushFrame();
+      vi.advanceTimersByTime(TERMINAL_RENDERER_REFIT_MS);
+      flushFrame();
+    });
+    expect(proposeDimensions).toHaveBeenCalled();
+  });
+
+  it('文档隐藏转可见时恢复 WebGL 并延迟 refit', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const enable = vi.spyOn(terminalXtermPool, 'enableWebgl').mockImplementation(() => {
+      webglAddon = { dispose: vi.fn() };
+    });
+    const disable = vi.spyOn(terminalXtermPool, 'disableWebgl').mockImplementation(() => {
+      webglAddon = undefined;
+    });
+    const view = render(<XtermTerminal sessionId="pty-test" hostVisible />);
+    const outer = view.container.firstElementChild as HTMLElement;
+    outer.appendChild(hostEl);
+    Object.defineProperty(outer, 'clientWidth', { configurable: true, value: 800 });
+    Object.defineProperty(outer, 'clientHeight', { configurable: true, value: 600 });
+    act(() => {
+      bufferType = 'alternate';
+      bufferListeners.forEach((callback) => callback({ type: 'alternate' }));
+      flushFrame();
+      vi.advanceTimersByTime(TERMINAL_RENDERER_REFIT_MS);
+      flushFrame();
+    });
+    enable.mockClear();
+    disable.mockClear();
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(disable).toHaveBeenCalledWith('pty-test');
+    act(() => {
+      flushFrame();
+      vi.advanceTimersByTime(TERMINAL_RENDERER_REFIT_MS);
+      flushFrame();
+    });
+
+    enable.mockClear();
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(enable).toHaveBeenCalledWith('pty-test');
+    // 第一次 flushFrame 只覆盖可见性恢复的立即 requestFit；之后清空，验证延迟 refit 再测一次。
+    act(() => {
+      flushFrame();
+    });
+    proposeDimensions.mockClear();
+    act(() => {
+      vi.advanceTimersByTime(TERMINAL_RENDERER_REFIT_MS);
+      flushFrame();
+    });
+    expect(proposeDimensions).toHaveBeenCalled();
   });
 
   it('卸载窗格时把宿主登记为不可见（后台标签降级）', () => {

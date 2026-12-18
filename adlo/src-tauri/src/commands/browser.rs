@@ -365,6 +365,15 @@ fn favicon_less_refetch_allowed(key: &str) -> bool {
             return false;
         }
     }
+    // 过期/超限清理：避免长会话按访问 URL 无界增长。
+    map.retain(|_, last| {
+        now.duration_since(*last).as_millis() < FAVICON_LESS_REFETCH_COOLDOWN_MS as u128 * 2
+    });
+    if map.len() >= 2000 {
+        if let Some(oldest) = map.iter().min_by_key(|(_, last)| **last).map(|(k, _)| k.clone()) {
+            map.remove(&oldest);
+        }
+    }
     map.insert(key.to_string(), now);
     true
 }
@@ -722,6 +731,10 @@ async fn poll_silent_meta(
 
 /// 在主线程销毁静默 WebView（按 label 定位），找不到则记 warn 提示泄漏风险。
 fn destroy_silent_webview(app: &tauri::AppHandle, tab_id: &str) {
+    // 静默 WebView 同样注册了音频处理器与历史去重表；销毁时一并清掉，
+    // 否则每个 silent_<id> 会永久留在全局 HANDLER_STORE / LAST_HISTORY_URL。
+    adl_browser::cleanup_audio_handler(tab_id);
+    adl_browser::cleanup_history_dedup(tab_id);
     let label = silent_webview_label(tab_id);
     let app_inner = app.clone();
     if let Err(e) = app.run_on_main_thread(move || match app_inner.get_window("main") {
@@ -1129,7 +1142,13 @@ async fn robots_allows_url(url: &str) -> bool {
         _ => Vec::new(),
     };
     let allowed = robots_allows(&lines.join("\n"), USER_AGENT, parsed.path());
-    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(origin, lines);
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if !guard.contains_key(&origin) && guard.len() >= 500 {
+        if let Some(oldest) = guard.keys().next().cloned() {
+            guard.remove(&oldest);
+        }
+    }
+    guard.insert(origin, lines);
     allowed
 }
 
@@ -1356,119 +1375,165 @@ pub async fn browser_page_meta_get_silent(
     }
 }
 
-#[tauri::command]
-pub fn browser_activate_tab(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<()>, CommandError> {
-    Ok(ipc(state.browser_manager.activate_tab(&tab_id)))
+/// 浏览器标签命令串行队列：Tauri invoke 的 async 任务会并发派发到 blocking 线程，
+/// 同一 tab/窗口的命令（高频 set_tab_bounds、隐藏/恢复、主题切换）经此 FIFO 异步锁
+/// 按 invoke 到达顺序串行执行，避免旧 bounds 晚到覆盖新 bounds。
+static BROWSER_CMD_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub(crate) async fn serial_browser_cmd<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, CommandError> {
+    let _guard = BROWSER_CMD_LOCK.lock().await;
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| CommandError::from(AppError::Internal(format!("spawn_blocking failed: {e}"))))
 }
 
 #[tauri::command]
-pub fn browser_destroy_tab(
+pub async fn browser_activate_tab(
+    state: State<'_, AppState>,
+    tab_id: String,
+) -> Result<IpcResult<()>, CommandError> {
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.activate_tab(&tab_id))).await
+}
+
+#[tauri::command]
+pub async fn browser_destroy_tab(
     state: State<'_, AppState>,
     tab_id: String,
 ) -> Result<IpcResult<()>, CommandError> {
     // 标签页关闭即清掉它的激活记录：激活是一次性会话状态，不能跨标签页泄漏。
     crate::commands::plugin_activation::clear_tab(&tab_id);
-    Ok(ipc(state.browser_manager.destroy_tab(&tab_id)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.destroy_tab(&tab_id))).await
 }
 
 #[tauri::command]
-pub fn browser_navigate_tab(
+pub async fn browser_navigate_tab(
     state: State<'_, AppState>,
     tab_id: String,
     url: String,
 ) -> Result<IpcResult<()>, CommandError> {
-    Ok(ipc(state.browser_manager.navigate_tab(&tab_id, &url)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.navigate_tab(&tab_id, &url))).await
 }
 
 #[tauri::command]
-pub fn browser_set_tab_bounds(
+pub async fn browser_set_tab_bounds(
     state: State<'_, AppState>,
     tab_id: String,
     bounds: Bounds,
 ) -> Result<IpcResult<()>, CommandError> {
-    Ok(ipc(state.browser_manager.set_tab_bounds(&tab_id, bounds)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.set_tab_bounds(&tab_id, bounds))).await
 }
 
 #[tauri::command]
-pub fn browser_go_back_tab(
+pub async fn browser_go_back_tab(
     state: State<'_, AppState>,
     tab_id: String,
 ) -> Result<IpcResult<bool>, CommandError> {
-    Ok(ipc(state.browser_manager.go_back_tab(&tab_id)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.go_back_tab(&tab_id))).await
 }
 
 #[tauri::command]
-pub fn browser_go_forward_tab(
+pub async fn browser_go_forward_tab(
     state: State<'_, AppState>,
     tab_id: String,
 ) -> Result<IpcResult<bool>, CommandError> {
-    Ok(ipc(state.browser_manager.go_forward_tab(&tab_id)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.go_forward_tab(&tab_id))).await
 }
 
 #[tauri::command]
-pub fn browser_can_go_back_tab(
+pub async fn browser_can_go_back_tab(
     state: State<'_, AppState>,
     tab_id: String,
 ) -> Result<IpcResult<bool>, CommandError> {
-    Ok(ipc(state.browser_manager.can_go_back_tab(&tab_id)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.can_go_back_tab(&tab_id))).await
 }
 
 #[tauri::command]
-pub fn browser_can_go_forward_tab(
+pub async fn browser_can_go_forward_tab(
     state: State<'_, AppState>,
     tab_id: String,
 ) -> Result<IpcResult<bool>, CommandError> {
-    Ok(ipc(state.browser_manager.can_go_forward_tab(&tab_id)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.can_go_forward_tab(&tab_id))).await
 }
 
 #[tauri::command]
-pub fn browser_reload_tab(
+pub async fn browser_reload_tab(
     state: State<'_, AppState>,
     tab_id: String,
 ) -> Result<IpcResult<()>, CommandError> {
-    Ok(ipc(state.browser_manager.reload_tab(&tab_id)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.reload_tab(&tab_id))).await
 }
 
 #[tauri::command]
-pub fn browser_site_meta_get_all(
+pub async fn browser_site_meta_get_all(
     state: State<'_, AppState>,
 ) -> Result<IpcResult<HashMap<String, adl_browser::SiteMetaCacheEntry>>, CommandError> {
-    Ok(ipc(state.browser_manager.site_meta_cache().get_all()))
+    let store = state.browser_manager.site_meta_cache().clone();
+    tokio::task::spawn_blocking(move || ipc(store.get_all()))
+        .await
+        .map_err(|e| CommandError::from(AppError::Internal(format!("spawn_blocking failed: {e}"))))
 }
 
 #[tauri::command]
-pub fn browser_site_meta_clear(state: State<'_, AppState>) -> Result<IpcResult<()>, CommandError> {
-    let store = state.browser_manager.site_meta_cache();
-    let count = store.count().unwrap_or(0);
-    // 经 PageMetaService::clear 清空：仅清 store 会留下会话内 peek 命中陈旧内存条目的窗口。
-    state.browser_manager.page_meta_service().clear().map_err(CommandError::from)?;
-    tracing::info!(cleared = count, "browser_site_meta_clear: site meta cache cleared");
-    Ok(ipc(Ok(())))
+pub async fn browser_site_meta_clear(
+    state: State<'_, AppState>,
+) -> Result<IpcResult<()>, CommandError> {
+    let store = state.browser_manager.site_meta_cache().clone();
+    let service = state.browser_manager.page_meta_service().clone();
+    serial_browser_cmd(move || {
+        let count = store.count().unwrap_or(0);
+        // 经 PageMetaService::clear 清空：仅清 store 会留下会话内 peek 命中陈旧内存条目的窗口。
+        let result = service.clear();
+        if result.is_ok() {
+            tracing::info!(cleared = count, "browser_site_meta_clear: site meta cache cleared");
+        }
+        ipc(result)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn browser_site_meta_upsert(
+pub async fn browser_site_meta_upsert(
     state: State<'_, AppState>,
     entries: HashMap<String, adl_browser::SiteMetaCacheEntry>,
 ) -> Result<IpcResult<()>, CommandError> {
-    let count = entries.len();
-    state.browser_manager.page_meta_service().upsert(&entries).map_err(CommandError::from)?;
-    tracing::info!(count, "browser_site_meta_upsert: site meta cache upserted");
-    Ok(ipc(Ok(())))
+    let service = state.browser_manager.page_meta_service().clone();
+    serial_browser_cmd(move || {
+        let count = entries.len();
+        let result = service.upsert(&entries);
+        if result.is_ok() {
+            tracing::info!(count, "browser_site_meta_upsert: site meta cache upserted");
+        }
+        ipc(result)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn browser_site_meta_remove(
+pub async fn browser_site_meta_remove(
     state: State<'_, AppState>,
     urls: Vec<String>,
 ) -> Result<IpcResult<()>, CommandError> {
-    let count = urls.len();
-    state.browser_manager.page_meta_service().remove(&urls).map_err(CommandError::from)?;
-    tracing::info!(count, "browser_site_meta_remove: site meta cache removed");
-    Ok(ipc(Ok(())))
+    let service = state.browser_manager.page_meta_service().clone();
+    serial_browser_cmd(move || {
+        let count = urls.len();
+        let result = service.remove(&urls);
+        if result.is_ok() {
+            tracing::info!(count, "browser_site_meta_remove: site meta cache removed");
+        }
+        ipc(result)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1724,12 +1789,13 @@ fn emit_page_meta_updated_raw(
 }
 
 #[tauri::command]
-pub fn browser_mute_tab(
+pub async fn browser_mute_tab(
     state: State<'_, AppState>,
     tab_id: String,
     muted: bool,
 ) -> Result<IpcResult<()>, CommandError> {
-    Ok(ipc(state.browser_manager.mute_tab(&tab_id, muted)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.mute_tab(&tab_id, muted))).await
 }
 
 /// 事项 17 路线 A：系统媒体卡片的播放/暂停/停止 → 标签页内的媒体元素。
@@ -1737,7 +1803,7 @@ pub fn browser_mute_tab(
 /// `action` 只接受 `play|pause|stop`（越界值在这里就拒绝，不下发到页面）；
 /// 元素挑选规则与 `init_script.js` 的上报口径一致。
 #[tauri::command]
-pub fn browser_media_control_tab(
+pub async fn browser_media_control_tab(
     state: State<'_, AppState>,
     tab_id: String,
     action: String,
@@ -1745,20 +1811,22 @@ pub fn browser_media_control_tab(
     if !matches!(action.as_str(), "play" | "pause" | "stop") {
         return Ok(ipc(Err(AppError::InvalidInput(format!("unsupported media action: {action}")))));
     }
-    Ok(ipc(state.browser_manager.control_media(&tab_id, &action)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.control_media(&tab_id, &action))).await
 }
 
 #[tauri::command]
-pub fn browser_set_color_scheme(
+pub async fn browser_set_color_scheme(
     state: State<'_, AppState>,
     color_scheme: String,
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::info!(color_scheme, "browser_set_color_scheme command invoked");
-    Ok(ipc(state.browser_manager.set_color_scheme_for_all(&color_scheme)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.set_color_scheme_for_all(&color_scheme))).await
 }
 
 #[tauri::command]
-pub fn browser_set_agent_intercept(
+pub async fn browser_set_agent_intercept(
     state: State<'_, AppState>,
     origins: Vec<String>,
     enabled: bool,
@@ -1772,22 +1840,29 @@ pub fn browser_set_agent_intercept(
         override_count = overrides.as_ref().map(Vec::len).unwrap_or(0),
         "browser_set_agent_intercept command invoked"
     );
-    state.browser_manager.set_agent_intercept_for_all(
-        &origins,
-        enabled,
-        &rules.unwrap_or_default(),
-        &overrides.unwrap_or_default(),
-    )
+    let manager = state.browser_manager.clone();
+    let _guard = BROWSER_CMD_LOCK.lock().await;
+    tokio::task::spawn_blocking(move || {
+        manager.set_agent_intercept_for_all(
+            &origins,
+            enabled,
+            &rules.unwrap_or_default(),
+            &overrides.unwrap_or_default(),
+        )
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))?
 }
 
 #[tauri::command]
-pub fn browser_set_zoom(
+pub async fn browser_set_zoom(
     state: State<'_, AppState>,
     tab_id: String,
     zoom_factor: f64,
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::info!(tab_id = %tab_id, zoom_factor = zoom_factor, "browser_set_zoom command invoked");
-    Ok(ipc(state.browser_manager.set_zoom(&tab_id, zoom_factor)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.set_zoom(&tab_id, zoom_factor))).await
 }
 
 /// 等待平台侧清理真正完成后再返回。
@@ -1875,22 +1950,24 @@ pub async fn browser_clear_site_cookies(
 
 /// 「强制刷新」：忽略 HTTP 缓存重新加载该标签页。
 #[tauri::command]
-pub fn browser_hard_reload_tab(
+pub async fn browser_hard_reload_tab(
     state: State<'_, AppState>,
     tab_id: String,
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::info!(tab_id = %tab_id, "browser_hard_reload_tab command invoked");
-    Ok(ipc(state.browser_manager.hard_reload_tab(&tab_id)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.hard_reload_tab(&tab_id))).await
 }
 
 /// 为标签页打开**它自己的** DevTools 窗口（不是应用壳的）。
 #[tauri::command]
-pub fn browser_open_devtools(
+pub async fn browser_open_devtools(
     state: State<'_, AppState>,
     tab_id: String,
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::info!(tab_id = %tab_id, "browser_open_devtools command invoked");
-    Ok(ipc(state.browser_manager.open_devtools_for_tab(&tab_id)))
+    let manager = state.browser_manager.clone();
+    serial_browser_cmd(move || ipc(manager.open_devtools_for_tab(&tab_id))).await
 }
 
 /// Canonical User-Agent for outbound HTTP requests that fetch favicon bytes.
@@ -2103,6 +2180,14 @@ fn favicon_download_cooldown_check(url: &str) -> bool {
     if let Some(&last) = map.get(url) {
         if now.duration_since(last).as_millis() < FAVICON_DOWNLOAD_COOLDOWN_MS as u128 {
             return false;
+        }
+    }
+    map.retain(|_, last| {
+        now.duration_since(*last).as_millis() < FAVICON_DOWNLOAD_COOLDOWN_MS as u128 * 2
+    });
+    if map.len() >= 2000 {
+        if let Some(oldest) = map.iter().min_by_key(|(_, last)| **last).map(|(k, _)| k.clone()) {
+            map.remove(&oldest);
         }
     }
     map.insert(url.to_string(), now);

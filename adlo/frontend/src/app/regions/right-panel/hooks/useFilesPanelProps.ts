@@ -49,6 +49,19 @@ export function useFilesPanelProps(
   const appInfo = useAppStore(useShallow((s) => s.appInfo));
   const selectedFilePath = useAppStore((s) => s.selectedFilePath);
   const selectedFileWorkspaceId = useAppStore((s) => s.selectedFileWorkspaceId);
+  const activeRightTool = useAppStore((s) => s.activeRightTool);
+  const rightCollapsed = useAppStore((s) => s.rightCollapsed);
+  const refreshSearchResults = useAppStore((s) => s.refreshSearchResults);
+  const searchPanelVisible = activeRightTool === 'files' && !rightCollapsed;
+  const searchPanelVisibleRef = useRef(searchPanelVisible);
+  useEffect(() => {
+    const wasVisible = searchPanelVisibleRef.current;
+    searchPanelVisibleRef.current = searchPanelVisible;
+    if (!wasVisible && searchPanelVisible && useAppStore.getState().searchQuery.trim()) {
+      // 隐藏期间 watcher 批次不跑搜索重算；回到文件面板时补一次当前窗口刷新。
+      void refreshSearchResults();
+    }
+  }, [searchPanelVisible, refreshSearchResults]);
   const fileContent = useAppStore((s) => s.fileContent);
   const fileMedia = useAppStore((s) => s.fileMedia);
   const fileMediaLoading = useAppStore((s) => s.fileMediaLoading);

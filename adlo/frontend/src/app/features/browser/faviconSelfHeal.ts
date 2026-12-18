@@ -17,7 +17,19 @@ import { getFaviconUrl } from '@utils/favicon';
  */
 
 const FAVICON_SELF_HEAL_THROTTLE_MS = 10 * 60 * 1000;
+/** 会话级节流表上限：长期访问大量站点时按插入顺序淘汰最旧键，避免 Map 无界增长。 */
+const MAX_HEAL_TRACKED_KEYS = 2000;
 const faviconSelfHealAttempts = new Map<string, number>();
+
+function recordAttempt(map: Map<string, number>, key: string, now: number): void {
+  if (!map.has(key) && map.size >= MAX_HEAL_TRACKED_KEYS) {
+    const oldest = map.keys().next().value as string | undefined;
+    if (oldest !== undefined) {
+      map.delete(oldest);
+    }
+  }
+  map.set(key, now);
+}
 
 /** 延迟后台抓取页面元数据（favicon），用于书签创建后补全缺失的 favicon。 */
 export function scheduleFaviconFetch(url: string): void {
@@ -36,7 +48,7 @@ export function shouldAttemptFaviconSelfHeal(url: string): boolean {
   if (now - last < FAVICON_SELF_HEAL_THROTTLE_MS) {
     return false;
   }
-  faviconSelfHealAttempts.set(url, now);
+  recordAttempt(faviconSelfHealAttempts, url, now);
   return true;
 }
 
@@ -62,7 +74,7 @@ function shouldAttemptForcedEnsure(url: string): boolean {
   if (now - last < FORCE_ENSURE_THROTTLE_MS) {
     return false;
   }
-  forcedEnsureAttempts.set(url, now);
+  recordAttempt(forcedEnsureAttempts, url, now);
   return true;
 }
 
@@ -131,7 +143,7 @@ function shouldAttemptHttpFaviconSelfHeal(url: string): boolean {
   if (now - last < FAVICON_SELF_HEAL_THROTTLE_MS) {
     return false;
   }
-  httpSelfHealAttempts.set(url, now);
+  recordAttempt(httpSelfHealAttempts, url, now);
   return true;
 }
 
@@ -163,7 +175,7 @@ function drainHttpQueue(): void {
     const next = httpQueue.splice(picked, 1)[0]!;
     enqueuedHttp.delete(next);
     httpBudgetUsed += 1;
-    httpDomainLastAt.set(hostOf(next), now);
+    recordAttempt(httpDomainLastAt, hostOf(next), now);
     activeHttp += 1;
     void pageMetaClient
       .fetchHttp(next)

@@ -73,20 +73,18 @@ export function collectProtectedActiveTabIds(state: ProtectedActiveSources): Set
 }
 
 interface SchedulerOptions {
-  isVisible: boolean;
   removeFromPool: (tabId: string) => Promise<void>;
   isTabInPool: (tabId: string) => boolean;
 }
 
 export function useBrowserSuspendScheduler(opts: SchedulerOptions) {
   const lastActivatedMsRef = useRef<Record<string, number>>({});
-  const { isVisible, removeFromPool, isTabInPool } = opts;
+  const { removeFromPool, isTabInPool } = opts;
 
   useEffect(() => {
-    if (!isVisible) {
-      return;
-    }
-    // F-L1：卸载标记，供异步内存压力 pass 检测以在卸载后及时退出。
+    // 调度器常驻运行：即使浏览器面板当前不可见（用户切到文件/变更/设置等工具），
+    // 后台标签闲置后仍由调度器销毁其离屏 WebView2 渲染进程；受保护集合每 tick 从
+    // store 现算，覆盖面板与中心两个宿主的当前活动标签。
     let disposed = false;
     const tick = () => {
       // F-H1：每次 tick 读取最新配置（AppInfo 加载/更新后即时生效），无需重挂 effect。
@@ -94,6 +92,13 @@ export function useBrowserSuspendScheduler(opts: SchedulerOptions) {
         useAppStore.getState().appInfo?.config?.browserInactiveTabSuspendMs ?? DEFAULT_IDLE_MS;
       const now = Date.now();
       const state = useAppStore.getState();
+      // 已关闭标签的激活时间戳一并清除，避免长会话按历史标签数累积。
+      const liveIds = new Set(state.browserTabs.map((t) => t.id));
+      for (const id of Object.keys(lastActivatedMsRef.current)) {
+        if (!liveIds.has(id)) {
+          delete lastActivatedMsRef.current[id];
+        }
+      }
       // 挂起白名单（事项 4）：开关开 + 名单命中 tab 当前 URL origin 即豁免，
       // 闲置挂起与内存压力挂起双通道同口径（白名单 = 永不挂起，用户决策 A）。
       // 内存压力循环是异步的：白名单按每次读取的最新状态取值，不用 tick 快照。
@@ -187,5 +192,5 @@ export function useBrowserSuspendScheduler(opts: SchedulerOptions) {
       disposed = true;
       window.clearInterval(timer);
     };
-  }, [isVisible, removeFromPool, isTabInPool]);
+  }, [removeFromPool, isTabInPool]);
 }

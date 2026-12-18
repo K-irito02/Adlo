@@ -10,8 +10,12 @@
  * 内联 data-URI 本身可同步显示，也视为就绪（导入书签的 ICON 快照即走这条）。
  */
 const MAX_TRACKED_SOURCES = 4000;
+/** data-URI 可达数百 KB，单纯计数上限挡不住数百 MB 堆增长；按累计字符数再设硬上限。 */
+const MAX_TRACKED_CHARS = 8 * 1024 * 1024;
 const loadedSources = new Set<string>();
 const failedSources = new Set<string>();
+let loadedChars = 0;
+let failedChars = 0;
 /**
  * 页面 URL → 最近一次**成功显示**的图标来源。
  *
@@ -21,6 +25,20 @@ const failedSources = new Set<string>();
  * 无图标变真实图标）。
  */
 const pageDisplaySources = new Map<string, string>();
+let pageDisplayChars = 0;
+
+function trimSourceSet(set: Set<string>, currentChars: number, maxChars: number): number {
+  let chars = currentChars;
+  while (set.size > MAX_TRACKED_SOURCES || chars > maxChars) {
+    const oldest = set.values().next().value as string | undefined;
+    if (oldest === undefined) {
+      break;
+    }
+    set.delete(oldest);
+    chars -= oldest.length;
+  }
+  return Math.max(0, chars);
+}
 
 function isInlineFaviconSource(src: string): boolean {
   return /^data:image\//i.test(src.trim());
@@ -41,14 +59,14 @@ export function markFaviconSourceLoaded(src: string): void {
   if (!src) {
     return;
   }
-  failedSources.delete(src);
-  if (loadedSources.size >= MAX_TRACKED_SOURCES && !loadedSources.has(src)) {
-    const oldest = loadedSources.values().next().value as string | undefined;
-    if (oldest !== undefined) {
-      loadedSources.delete(oldest);
-    }
+  if (failedSources.delete(src)) {
+    failedChars -= src.length;
   }
-  loadedSources.add(src);
+  if (!loadedSources.has(src)) {
+    loadedSources.add(src);
+    loadedChars += src.length;
+  }
+  loadedChars = trimSourceSet(loadedSources, loadedChars, MAX_TRACKED_CHARS);
 }
 
 /**
@@ -59,27 +77,37 @@ export function markFaviconSourceFailed(src: string): void {
   if (!src) {
     return;
   }
-  loadedSources.delete(src);
-  if (failedSources.size >= MAX_TRACKED_SOURCES) {
-    const oldest = failedSources.values().next().value as string | undefined;
-    if (oldest !== undefined) {
-      failedSources.delete(oldest);
-    }
+  if (loadedSources.delete(src)) {
+    loadedChars -= src.length;
   }
-  failedSources.add(src);
+  if (!failedSources.has(src)) {
+    failedSources.add(src);
+    failedChars += src.length;
+  }
+  failedChars = trimSourceSet(failedSources, failedChars, MAX_TRACKED_CHARS);
 }
 
 export function rememberPageFavicon(pageUrl: string, src: string): void {
   if (!pageUrl || !src) {
     return;
   }
-  if (pageDisplaySources.size >= MAX_TRACKED_SOURCES && !pageDisplaySources.has(pageUrl)) {
-    const oldest = pageDisplaySources.keys().next().value as string | undefined;
-    if (oldest !== undefined) {
-      pageDisplaySources.delete(oldest);
-    }
+  const previous = pageDisplaySources.get(pageUrl);
+  if (previous !== undefined) {
+    pageDisplayChars -= previous.length;
   }
   pageDisplaySources.set(pageUrl, src);
+  pageDisplayChars += src.length;
+  while (pageDisplaySources.size > MAX_TRACKED_SOURCES || pageDisplayChars > MAX_TRACKED_CHARS) {
+    const oldest = pageDisplaySources.keys().next().value as string | undefined;
+    if (oldest === undefined) {
+      break;
+    }
+    const removed = pageDisplaySources.get(oldest);
+    pageDisplaySources.delete(oldest);
+    if (removed !== undefined) {
+      pageDisplayChars -= removed.length;
+    }
+  }
 }
 
 export function getRememberedPageFavicon(pageUrl: string): string {
@@ -89,6 +117,7 @@ export function getRememberedPageFavicon(pageUrl: string): string {
 export function forgetPageFavicon(pageUrl: string, src: string): void {
   if (pageUrl && pageDisplaySources.get(pageUrl) === src) {
     pageDisplaySources.delete(pageUrl);
+    pageDisplayChars = Math.max(0, pageDisplayChars - src.length);
   }
 }
 
@@ -96,4 +125,7 @@ export function __resetFaviconDisplayCacheForTest(): void {
   loadedSources.clear();
   failedSources.clear();
   pageDisplaySources.clear();
+  loadedChars = 0;
+  failedChars = 0;
+  pageDisplayChars = 0;
 }

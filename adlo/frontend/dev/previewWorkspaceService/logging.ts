@@ -1,6 +1,74 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+const PERF_WINDOW_MS = 2 * 60 * 60 * 1000;
+const PERF_MAX_FILES = 12;
+const PERF_MAX_FILE_BYTES = 16 * 1024 * 1024;
+
+function perfWindowStamp(now: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return (
+    `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}` +
+    `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+  );
+}
+
+/**
+ * 浏览器预览模式的自动性能遥测（JSONL）：按 2 小时本地时间窗切分，
+ * 单文件超 16 MiB 追加 `-pN` 分片，保留最近 PERF_MAX_FILES 个文件（与桌面 Rust PerfLog 同口径）。
+ */
+export async function appendPerfLog(
+  rootPath: string,
+  line: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  try {
+    const logDir = path.resolve(rootPath, '.adl-logs');
+    await fs.mkdir(logDir, { recursive: true });
+    const windowStart = Math.floor(now.getTime() / PERF_WINDOW_MS) * PERF_WINDOW_MS;
+    const stamp = perfWindowStamp(new Date(windowStart));
+    const payload = line.endsWith('\n') ? line : `${line}\n`;
+    const payloadBytes = Buffer.byteLength(payload, 'utf8');
+    let part = 0;
+    let target = '';
+    for (;;) {
+      const name = part === 0 ? `perf-logs-${stamp}.jsonl` : `perf-logs-${stamp}-p${part}.jsonl`;
+      target = path.join(logDir, name);
+      let existing = 0;
+      try {
+        existing = (await fs.stat(target)).size;
+      } catch {
+        existing = 0;
+      }
+      if (existing === 0 || existing + payloadBytes <= PERF_MAX_FILE_BYTES) {
+        break;
+      }
+      part += 1;
+    }
+    await fs.appendFile(target, payload, 'utf8');
+
+    const entries = await fs.readdir(logDir);
+    const files = entries
+      .filter((name) => name.startsWith('perf-logs-') && name.endsWith('.jsonl'))
+      .map((name) => {
+        const rest = name.slice('perf-logs-'.length, -'.jsonl'.length);
+        const match = /^(.*)-p(\d+)$/.exec(rest);
+        return {
+          name,
+          base: match ? match[1] : rest,
+          part: match ? Number(match[2]) : 0,
+        };
+      })
+      .sort((a, b) => a.base.localeCompare(b.base) || a.part - b.part);
+    for (const stale of files.slice(0, Math.max(0, files.length - PERF_MAX_FILES))) {
+      await fs.rm(path.join(logDir, stale.name), { force: true });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 浏览器模式调试日志文件名（`multi` 另写一份按时间戳的会话文件）。 */
 export function browserDebugLogFileNames(
   mode: 'overwrite' | 'append' | 'multi',

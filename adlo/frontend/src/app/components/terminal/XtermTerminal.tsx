@@ -28,8 +28,11 @@ export function XtermTerminal({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const onDataRef = useRef(onData);
   const onResizeRef = useRef(onResize);
+  const hostVisibleRef = useRef(hostVisible);
+  const refitAfterRendererChangeRef = useRef<(() => void) | null>(null);
   onDataRef.current = onData;
   onResizeRef.current = onResize;
+  hostVisibleRef.current = hostVisible;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -145,12 +148,24 @@ export function XtermTerminal({
       }
       refitTimer = setTimeout(() => resizeController.requestFit(), TERMINAL_RENDERER_REFIT_MS);
     };
+    refitAfterRendererChangeRef.current = refitAfterRendererChange;
     const buffer = entry.terminal.buffer;
     const syncRendererForBuffer = (type: string) => {
-      if (type === 'alternate') {
-        terminalXtermPool.enableWebgl(entry.sessionId);
+      // 宿主不可见 / 窗口隐藏时释放 WebGL 上下文（GPU 内存）；恢复可见后
+      // 按当前缓冲区类型重新对齐渲染器，避免隐藏 TUI 长期占用 GPU context。
+      const hadWebgl = Boolean(entry.webglAddon);
+      if (type === 'alternate' && hostVisibleRef.current && !document.hidden) {
+        terminalXtermPool.enableWebgl(sessionId);
       } else {
-        terminalXtermPool.disableWebgl(entry.sessionId);
+        terminalXtermPool.disableWebgl(sessionId);
+      }
+      return Boolean(entry.webglAddon) !== hadWebgl;
+    };
+    const currentBufferType = (): string => {
+      try {
+        return entry.terminal.buffer?.active?.type ?? 'normal';
+      } catch {
+        return 'normal';
       }
     };
     // 挂载时按当前缓冲区对齐渲染器：池条目在标签切换/中心视图关闭期间继续存活，
@@ -172,6 +187,9 @@ export function XtermTerminal({
 
     const observer = new ResizeObserver(() => resizeController.requestFit());
     const onVisibilityOrResize = () => {
+      if (syncRendererForBuffer(currentBufferType())) {
+        refitAfterRendererChange();
+      }
       if (!document.hidden) {
         resizeController.requestFit();
       }
@@ -181,8 +199,10 @@ export function XtermTerminal({
     observer.observe(container);
 
     return () => {
-      // 标签切走后组件卸载，池条目仍保留复用；显式降级为不可见，后台会话走 8 KiB 预算。
+      // 标签切走后组件卸载，池条目仍保留复用；显式降级为不可见并释放 WebGL，
+      // 后台会话走 8 KiB 预算且不占 GPU context。
       setTerminalHostVisibility(sessionId, false);
+      terminalXtermPool.disableWebgl(sessionId);
       observer.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityOrResize);
       window.removeEventListener('resize', onVisibilityOrResize);
@@ -190,6 +210,9 @@ export function XtermTerminal({
       bufferSubscription?.dispose();
       if (refitTimer !== null) {
         clearTimeout(refitTimer);
+      }
+      if (refitAfterRendererChangeRef.current === refitAfterRendererChange) {
+        refitAfterRendererChangeRef.current = null;
       }
       disposable.dispose();
       if (entry.onGridApplied === handleGridApplied) {
@@ -201,8 +224,29 @@ export function XtermTerminal({
   }, [sessionId]);
 
   useEffect(() => {
-    if (sessionId) {
-      setTerminalHostVisibility(sessionId, hostVisible);
+    if (!sessionId) {
+      return;
+    }
+    setTerminalHostVisibility(sessionId, hostVisible);
+    const entry = terminalXtermPool.get(sessionId);
+    if (!entry) {
+      return;
+    }
+    let type = 'normal';
+    try {
+      type = entry.terminal.buffer?.active?.type ?? 'normal';
+    } catch {
+      type = 'normal';
+    }
+    const hadWebgl = Boolean(entry.webglAddon);
+    if (hostVisible && !document.hidden && type === 'alternate') {
+      terminalXtermPool.enableWebgl(sessionId);
+    } else {
+      terminalXtermPool.disableWebgl(sessionId);
+    }
+    if (Boolean(entry.webglAddon) !== hadWebgl) {
+      // 渲染器切换改变字符宽度度量：需要延迟 fit 收敛网格（隐藏 TUI 恢复路径）。
+      refitAfterRendererChangeRef.current?.();
     }
   }, [sessionId, hostVisible]);
 

@@ -40,7 +40,16 @@ export function normalizeUrlForCache(url: string): string {
 const FAVICON_MAX_DATA_URI_LEN = Math.ceil((512 * 1024 * 4) / 3) + 128;
 const TITLE_MAX_LEN = 200;
 
+// 内存镜像有界：持久层历史可保留 1000 条 180 天，但每条 favicon data-URI 最高约 699 KB；
+// 无上限会导致长会话/长期使用后堆增长与 GC 停顿。按条目数与 data-URI 总字符数双上限做
+// 插入顺序 FIFO 逐出（镜像只是加速层；被逐出的旧条目回退到首字母兜底，重启会重新水合）。
+export const SITE_META_MAX_ENTRIES = 1200;
+export const SITE_META_MAX_FAVICON_CHARS = 16 * 1024 * 1024;
+
 const memoryCache = new Map<string, SiteMetaCacheEntry>();
+/** origin → 该 origin 在 memoryCache 中的 key 集合（插入顺序），避免 canonical 查找全表线性扫描。 */
+const originToKeys = new Map<string, Set<string>>();
+let faviconChars = 0;
 const urlListeners = new Map<string, Set<() => void>>();
 const globalListeners = new Set<(url: string) => void>();
 const readyListeners = new Set<() => void>();
@@ -141,13 +150,79 @@ export function subscribeSiteMetaGlobal(callback: (normalizedKey: string) => voi
   return () => globalListeners.delete(callback);
 }
 
+function addOriginIndex(key: string): void {
+  const origin = originOf(key);
+  if (!origin) {
+    return;
+  }
+  let keys = originToKeys.get(origin);
+  if (!keys) {
+    keys = new Set();
+    originToKeys.set(origin, keys);
+  }
+  keys.add(key);
+}
+
+function removeOriginIndex(key: string): void {
+  const origin = originOf(key);
+  if (!origin) {
+    return;
+  }
+  const keys = originToKeys.get(origin);
+  if (!keys) {
+    return;
+  }
+  keys.delete(key);
+  if (keys.size === 0) {
+    originToKeys.delete(origin);
+  }
+}
+
+function deleteMemoryEntry(key: string): void {
+  const existing = memoryCache.get(key);
+  if (!existing) {
+    return;
+  }
+  memoryCache.delete(key);
+  faviconChars = Math.max(0, faviconChars - existing.faviconDataUri.length);
+  removeOriginIndex(key);
+}
+
+/** 写入镜像条目并按双上限淘汰最旧条目；返回被淘汰的 key 列表（调用方负责 notify）。 */
+function storeMemoryEntry(key: string, entry: SiteMetaCacheEntry): string[] {
+  const existing = memoryCache.get(key);
+  if (existing) {
+    faviconChars = Math.max(0, faviconChars - existing.faviconDataUri.length);
+  } else {
+    addOriginIndex(key);
+  }
+  memoryCache.set(key, entry);
+  faviconChars += entry.faviconDataUri.length;
+
+  const evicted: string[] = [];
+  while (memoryCache.size > SITE_META_MAX_ENTRIES || faviconChars > SITE_META_MAX_FAVICON_CHARS) {
+    const oldest = memoryCache.keys().next().value as string | undefined;
+    if (oldest === undefined) {
+      break;
+    }
+    deleteMemoryEntry(oldest);
+    evicted.push(oldest);
+  }
+  return evicted;
+}
+
 /**
  * 只读镜像写入口：clamp + 内存 set + notify。
  * 写路径唯一在服务端 PageMetaService——本模块只维护镜像，不触碰后端持久化。
  */
 function upsertMirror(key: string, entry: SiteMetaCacheEntry): void {
   const clean = clamp(entry);
-  memoryCache.set(key, clean);
+  const evicted = storeMemoryEntry(key, clean);
+  for (const evictedKey of evicted) {
+    if (evictedKey !== key) {
+      notify(evictedKey);
+    }
+  }
   notify(key);
 }
 
@@ -160,7 +235,7 @@ export async function initSiteMetaCache(): Promise<void> {
       const persisted = await resolveBackend().getAll();
       for (const [url, entry] of Object.entries(persisted ?? {})) {
         if (!memoryCache.has(url)) {
-          memoryCache.set(url, clamp(entry));
+          storeMemoryEntry(url, clamp(entry));
         }
       }
     } catch (err) {
@@ -308,10 +383,15 @@ export function findCanonicalOriginEntry(
   if (!origin) {
     return undefined;
   }
+  const keys = originToKeys.get(origin);
+  if (!keys || keys.size === 0) {
+    return undefined;
+  }
   const candidates: { cacheKey: string; entry: SiteMetaCacheEntry }[] = [];
-  for (const [key, entry] of memoryCache) {
-    if (originOf(key) === origin) {
-      candidates.push({ cacheKey: key, entry });
+  for (const cacheKey of keys) {
+    const entry = memoryCache.get(cacheKey);
+    if (entry) {
+      candidates.push({ cacheKey, entry });
     }
   }
   if (candidates.length === 0) {
@@ -442,12 +522,7 @@ export function isSiteMetaResolvedForTree(url: string): boolean {
   if (!origin) {
     return false;
   }
-  for (const k of memoryCache.keys()) {
-    if (originOf(k) === origin) {
-      return true;
-    }
-  }
-  return false;
+  return (originToKeys.get(origin)?.size ?? 0) > 0;
 }
 
 /**
@@ -464,7 +539,7 @@ export function setCachedSiteMeta(url: string, entry: SiteMetaCacheEntry): void 
  */
 export function removeCachedSiteMeta(url: string): void {
   const key = normalizeUrlForCache(url);
-  memoryCache.delete(key);
+  deleteMemoryEntry(key);
   notify(key);
 }
 
@@ -475,7 +550,7 @@ export function removeCachedSiteMeta(url: string): void {
  */
 export async function removeSiteMetaFromCache(url: string): Promise<void> {
   const key = normalizeUrlForCache(url);
-  memoryCache.delete(key);
+  deleteMemoryEntry(key);
   notify(key);
   try {
     await resolveBackend().remove([key]);
@@ -578,6 +653,6 @@ export function subscribeSiteMeta(url: string, callback: () => void): () => void
   };
 }
 
-export function getSiteMetaCacheStats(): { size: number; ready: boolean } {
-  return { size: memoryCache.size, ready };
+export function getSiteMetaCacheStats(): { size: number; ready: boolean; faviconChars: number } {
+  return { size: memoryCache.size, ready, faviconChars };
 }

@@ -159,9 +159,8 @@ export function createSearchActions(set: StoreApi<StoreState>['setState'], get: 
       searchEntries: capped,
       searchHasMore: next.length > capped.length ? true : get().searchHasMore,
     });
-    // 决策 6：文件变更后顺手刷新变更树与文件树（与命中重算同处一个节流窗口，只触发一次）
-    void get().fetchGitStatus();
-    void get().refreshAllWorkspaceTrees();
+    // 文件树与 git 快照刷新由 handleExternalBatch 的节流通道负责；
+    // 此处不再重复触发 fetchGitStatus / refreshAllWorkspaceTrees（同一批次会双跑）。
   };
 
   /** 清空重算 pending（timer＋三集合），供分支切换/会话重置复用。 */
@@ -184,6 +183,17 @@ export function createSearchActions(set: StoreApi<StoreState>['setState'], get: 
   const scheduleRecompute = (batch: WorkspaceFilesChangedBatch) => {
     // 文件范围为纯前端过滤：watcher 批次不得触发后端内容请求（事项 38 不变量）。
     if (!get().searchQuery.trim() || get().filesSearchScope === 'file') {
+      resetRecomputePending();
+      return;
+    }
+    // 搜索 UI 不在眼前（右侧停在其它工具或面板收起）时不跑后台内容重算；
+    // 返回文件面板时由 FilesPanel 侧边沿刷新一次当前检索结果，避免改一次文件就
+    // 在隐藏状态扫全仓（尤其 overflow 全量重搜）。测试/无 UI 上下文（字段缺省）放行。
+    const visibilityState = get();
+    const searchPanelVisible =
+      !visibilityState.activeRightTool ||
+      (visibilityState.activeRightTool === 'files' && !visibilityState.rightCollapsed);
+    if (!searchPanelVisible) {
       resetRecomputePending();
       return;
     }

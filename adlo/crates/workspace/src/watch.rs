@@ -222,12 +222,29 @@ impl WorkspaceWatcher {
         let (raw_tx, raw_rx) = mpsc::sync_channel::<notify::Result<Event>>(RAW_EVENT_CHANNEL_CAP);
         let input_overflow = Arc::new(AtomicBool::new(false));
         let input_overflow_producer = input_overflow.clone();
-        let mut watcher = notify::recommended_watcher(move |event| {
+        let root_for_callback = root.to_path_buf();
+        let filter_for_callback = filter.clone();
+        let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
+            // 在入队前先丢弃与本监听无关的事件（根监听过滤忽略目录；git 元数据
+            // 只保留白名单路径），避免大仓库/对象写入/依赖目录变更灌满 4096 队列
+            // 造成 overflow → 前端全量重扫。
+            if let Ok(ref ev) = event {
+                let relevant = ev.paths.iter().any(|path| {
+                    to_relative(&root_for_callback, path)
+                        .and_then(|relative| filter_for_callback(&relative))
+                        .is_some()
+                });
+                if !relevant {
+                    return;
+                }
+            }
             if raw_tx.try_send(event).is_err() {
                 input_overflow_producer.store(true, Ordering::Relaxed);
             }
         })
         .map_err(|e| AppError::Internal(format!("failed to create file watcher: {e}")))?;
+        // 递归监听整棵树/整个 `.git`：回调在入队前已按 filter 丢弃 non-whitelist
+        // 事件（objects/ 等），运行期新建的 refs/logs/rebase-* 目录也能立即被覆盖。
         watcher
             .watch(root, RecursiveMode::Recursive)
             .map_err(|e| AppError::Internal(format!("failed to watch {}: {e}", root.display())))?;

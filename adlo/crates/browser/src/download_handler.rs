@@ -61,6 +61,10 @@ pub fn setup_download_handler(
                     // Still allow the download but don't create a new record.
                     // Point WebView2 at the same `.crdownload` temp file.
                     *destination = PathBuf::from(format!("{}.crdownload", existing.file_path));
+                    // 进度监控据此按 id 单行查询已有记录，避免空 id 走全表 fallback。
+                    if let Ok(mut last) = last_record_id.lock() {
+                        *last = Some(existing.id.clone());
+                    }
                     return true;
                 },
                 super::download_types::DownloadStatus::Paused => {

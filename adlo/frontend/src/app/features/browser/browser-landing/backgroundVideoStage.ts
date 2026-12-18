@@ -4,11 +4,11 @@
  * 设计目标（用户确认方案 C）：
  * - 整个应用只有一个隐藏的 `<video>` 负责解码、进度与音频，避免多标签页进度/声音不一致；
  * - 每个可见的新建标签页只是一个 `<canvas>`，每帧从主视频 `drawImage`，两处画面同源；
- * - 新建标签页隐藏（面板切走 / 中心切标签 / 面板收起）时**继续播放**，但主视频静音；
- * - 任一可见区域出现时恢复该界面的音量（配置里的 volume/muted）。
+ * - 宿主不可见（面板切走 / 中心切标签 / 面板收起 / 窗口隐藏）时停止 rAF 并暂停主视频，
+ *   避免常驻隐藏的着陆页在后台持续解码与 60fps 回调；
+ * - 任一可见区域出现时恢复播放并同步该界面的音量（配置里的 volume/muted）。
  *
  * 主视频是模块级常驻元素（挂在 body 的屏外容器里），不随 React 组件卸载；
- * 只要还有任一着陆页 surface 挂载（哪怕隐藏），中心标签切走再回来进度也连续；
  * 全部 surface 卸载时才释放解码资源。
  */
 import type { BackgroundAdjust, BackgroundFit } from '@stores/slices/browserSlice';
@@ -74,18 +74,20 @@ function ensureMaster(): HTMLVideoElement {
   master = video;
 
   const resume = () => {
-    void video.play().catch(() => {
-      /* 自动播放策略：保持静音继续尝试（canplay 时还会再触发） */
-    });
+    syncPlayback();
     syncAudio();
   };
   video.addEventListener('canplay', resume);
   video.addEventListener('loadeddata', resume);
   video.addEventListener('playing', syncAudio);
-  document.addEventListener('visibilitychange', syncAudio);
+  document.addEventListener('visibilitychange', () => {
+    syncPlayback();
+    syncAudio();
+  });
   return video;
 }
 
+/** 是否存在用户眼前的活动视频面（窗口可见 + 至少一个 surface 处于激活态）。 */
 function anySurfaceVisible(): boolean {
   if (document.visibilityState === 'hidden') {
     return false;
@@ -98,7 +100,7 @@ function anySurfaceVisible(): boolean {
   return false;
 }
 
-/** 只有存在可见区域且未被用户静音时出声；后台继续播放但静音。 */
+/** 仅在存在可见活动视频面时出声；隐藏/暂停期间主视频保持静音。 */
 function syncAudio(): void {
   const video = master;
   if (!video) {
@@ -121,6 +123,32 @@ function syncAudio(): void {
     return;
   }
   video.muted = true;
+}
+
+/**
+ * 仅在窗口可见且有激活视频面时解码；隐藏面板 / 全部不可见时暂停主视频并停掉 rAF，
+ * 避免常驻隐藏的着陆页在后台持续 60fps 回调与视频解码。
+ */
+function syncPlayback(): void {
+  const video = master;
+  if (!video) {
+    return;
+  }
+  const shouldPlay = anySurfaceVisible() && currentKey !== null && Boolean(config.url);
+  if (shouldPlay) {
+    if (video.paused) {
+      const played = video.play();
+      if (played && typeof played.catch === 'function') {
+        played.catch(() => {
+          /* 自动播放策略：canplay 后会再试 */
+        });
+      }
+    }
+    ensureLoop();
+    return;
+  }
+  video.pause();
+  stopLoopIfIdle();
 }
 
 /** 覆盖 / 适应 的源裁切与目标矩形（纯函数，可单测）。 */
@@ -222,8 +250,12 @@ function drawSurface(surface: Surface): void {
 }
 
 function tick(now: number): void {
+  animationHandle = null;
+  if (!anySurfaceVisible()) {
+    return;
+  }
   animationHandle = requestAnimationFrame(tick);
-  if (document.visibilityState === 'hidden' || now - lastDrawAt < 33) {
+  if (now - lastDrawAt < 33) {
     return;
   }
   lastDrawAt = now;
@@ -235,7 +267,7 @@ function tick(now: number): void {
 }
 
 function ensureLoop(): void {
-  if (animationHandle !== null) {
+  if (animationHandle !== null || !anySurfaceVisible()) {
     return;
   }
   lastDrawAt = 0;
@@ -243,7 +275,7 @@ function ensureLoop(): void {
 }
 
 function stopLoopIfIdle(): void {
-  if (surfaces.size > 0 || animationHandle === null) {
+  if (anySurfaceVisible() || animationHandle === null) {
     return;
   }
   cancelAnimationFrame(animationHandle);
@@ -262,13 +294,13 @@ export function registerVideoSurface(
   };
   surfaces.add(surface);
   ensureMaster();
-  ensureLoop();
   return () => {
     surfaces.delete(surface);
     stopLoopIfIdle();
     // 可见面减少后必须重新判定音频：否则中心标签切走、只剩隐藏的面板时，
     // 主视频仍会保持之前的非静音状态（用户实测：后台新建标签页还有声音）。
     syncAudio();
+    syncPlayback();
     if (surfaces.size === 0) {
       // 没有新建标签页在展示：释放解码资源；下次挂载会从配置重新开始。
       const video = master;
@@ -308,6 +340,7 @@ export function setVideoSurfaceActive(canvas: HTMLCanvasElement | null, active: 
     }
   }
   syncAudio();
+  syncPlayback();
 }
 
 export function applyVideoStageConfig(next: VideoStageConfig): void {
@@ -325,12 +358,6 @@ export function applyVideoStageConfig(next: VideoStageConfig): void {
     video.src = next.url;
     video.muted = true;
     video.load();
-    const played = video.play();
-    if (played && typeof played.catch === 'function') {
-      played.catch(() => {
-        /* canplay 后再试 */
-      });
-    }
   } else if (!next.key && currentKey) {
     currentKey = null;
     video.pause();
@@ -338,4 +365,5 @@ export function applyVideoStageConfig(next: VideoStageConfig): void {
     video.load();
   }
   syncAudio();
+  syncPlayback();
 }

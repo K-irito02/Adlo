@@ -82,11 +82,15 @@ fn is_windows_illegal(name: &str) -> bool {
 }
 
 #[tauri::command]
-pub fn download_list(
+pub async fn download_list(
     state: State<'_, AppState>,
 ) -> Result<IpcResult<Vec<DownloadRecord>>, CommandError> {
     tracing::debug!("[ADL-DL] download_list called");
-    let records = state.download_manager.list_downloads().map_err(map_download_err)?;
+    let manager = state.download_manager.clone();
+    let records = tokio::task::spawn_blocking(move || manager.list_downloads())
+        .await
+        .map_err(|e| map_download_err(format!("download_list join failed: {e}")))?
+        .map_err(map_download_err)?;
     tracing::debug!("[ADL-DL] download_list returned {} records", records.len());
     Ok(ipc(Ok(records)))
 }
@@ -143,29 +147,43 @@ pub async fn download_change_default_path(
 }
 
 #[tauri::command]
-pub fn download_clear_history(state: State<'_, AppState>) -> Result<IpcResult<()>, CommandError> {
+pub async fn download_clear_history(
+    state: State<'_, AppState>,
+) -> Result<IpcResult<()>, CommandError> {
     tracing::debug!("[ADL-DL] download_clear_history called");
-    state.download_manager.clear_history().map_err(map_download_err)?;
+    let manager = state.download_manager.clone();
+    tokio::task::spawn_blocking(move || manager.clear_history())
+        .await
+        .map_err(|e| map_download_err(format!("download_clear_history join failed: {e}")))?
+        .map_err(map_download_err)?;
     Ok(ipc(Ok(())))
 }
 
 #[tauri::command]
-pub fn download_delete_file_and_record(
+pub async fn download_delete_file_and_record(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::debug!(id = %id, "[ADL-DL] download_delete_file_and_record called");
-    state.download_manager.delete_file_and_record(&id).map_err(map_download_err)?;
+    let manager = state.download_manager.clone();
+    tokio::task::spawn_blocking(move || manager.delete_file_and_record(&id))
+        .await
+        .map_err(|e| map_download_err(format!("download_delete_file_and_record join failed: {e}")))?
+        .map_err(map_download_err)?;
     Ok(ipc(Ok(())))
 }
 
 #[tauri::command]
-pub fn download_remove_record(
+pub async fn download_remove_record(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::debug!(id = %id, "[ADL-DL] download_remove_record called");
-    state.download_manager.remove_record(&id).map_err(map_download_err)?;
+    let manager = state.download_manager.clone();
+    tokio::task::spawn_blocking(move || manager.remove_record(&id))
+        .await
+        .map_err(|e| map_download_err(format!("download_remove_record join failed: {e}")))?
+        .map_err(map_download_err)?;
     Ok(ipc(Ok(())))
 }
 
@@ -178,11 +196,15 @@ pub fn download_resolve_conflict_path(
 }
 
 #[tauri::command]
-pub fn download_check_disk_space(
+pub async fn download_check_disk_space(
     state: State<'_, AppState>,
     path: String,
 ) -> Result<IpcResult<()>, CommandError> {
-    state.download_manager.check_disk_space(&path).map_err(map_download_err)?;
+    let manager = state.download_manager.clone();
+    tokio::task::spawn_blocking(move || manager.check_disk_space(&path))
+        .await
+        .map_err(|e| map_download_err(format!("download_check_disk_space join failed: {e}")))?
+        .map_err(map_download_err)?;
     Ok(ipc(Ok(())))
 }
 
@@ -253,23 +275,25 @@ pub fn download_show_in_folder(
 }
 
 #[tauri::command]
-pub fn download_pause(
+pub async fn download_pause(
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
     id: String,
 ) -> Result<IpcResult<DownloadPauseResult>, CommandError> {
     tracing::info!(id = %id, "[ADL-DL] download_pause called");
 
-    let status = match state.download_manager.pause_download(&id) {
+    let manager = state.download_manager.clone();
+    let id_for_work = id.clone();
+    let pause_result =
+        tokio::task::spawn_blocking(move || manager.pause_download(&id_for_work)).await.map_err(
+            |e| CommandError::from(map_download_err(format!("download_pause join failed: {e}"))),
+        )?;
+    let status = match pause_result {
         Ok(status) => status,
         Err(e) => {
             tracing::error!(id = %id, error = %e, "[ADL-DL] download_pause: FAILED");
             // Fetch the record to include proper url and source_tab_id in the error event
-            let record = state
-                .download_manager
-                .list_downloads()
-                .ok()
-                .and_then(|rs| rs.into_iter().find(|r| r.id == id));
+            let record = state.download_manager.get_record(&id).ok();
             let url = record.as_ref().map(|r| r.url.clone()).unwrap_or_default();
             let source_tab_id = record.as_ref().and_then(|r| r.source_tab_id.clone());
             let _ = app_handle.emit(
@@ -292,11 +316,7 @@ pub fn download_pause(
     match status {
         DownloadStatus::Paused => {
             tracing::info!(id = %id, "[ADL-DL] download_pause: download paused");
-            let record = state
-                .download_manager
-                .list_downloads()
-                .ok()
-                .and_then(|rs| rs.into_iter().find(|r| r.id == id));
+            let record = state.download_manager.get_record(&id).ok();
             let source_tab_id = record.as_ref().and_then(|r| r.source_tab_id.clone());
             // Carry the backend's interrupt_reason (UserPaused / NonResumablePaused
             // / CosmeticPaused) so the frontend reflects the true pause kind
@@ -313,11 +333,7 @@ pub fn download_pause(
         },
         DownloadStatus::Completed => {
             // The transfer had already finished when the user clicked pause.
-            let record = state
-                .download_manager
-                .list_downloads()
-                .ok()
-                .and_then(|rs| rs.into_iter().find(|r| r.id == id));
+            let record = state.download_manager.get_record(&id).ok();
             let url = record.as_ref().map(|r| r.url.clone()).unwrap_or_default();
             let file_path = record.as_ref().map(|r| r.file_path.clone()).unwrap_or_default();
             let source_tab_id = record.as_ref().and_then(|r| r.source_tab_id.clone());
@@ -347,7 +363,7 @@ pub fn download_pause(
 }
 
 #[tauri::command]
-pub fn download_resume(
+pub async fn download_resume(
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
     id: String,
@@ -355,13 +371,19 @@ pub fn download_resume(
     tracing::info!(id = %id, "[ADL-DL] download_resume called");
     // Resolve the record once so both the resumed and error events carry the
     // same source_tab_id (consistent with the pause/finished event contract).
-    let record = state
-        .download_manager
-        .list_downloads()
-        .ok()
-        .and_then(|rs| rs.into_iter().find(|r| r.id == id));
+    let record = state.download_manager.get_record(&id).ok();
     let source_tab_id = record.as_ref().and_then(|r| r.source_tab_id.clone());
-    match state.download_manager.resume_download(&id, &app_handle) {
+    let manager = state.download_manager.clone();
+    let id_for_work = id.clone();
+    let handle_for_work = app_handle.clone();
+    let resume_result = tokio::task::spawn_blocking(move || {
+        manager.resume_download(&id_for_work, &handle_for_work)
+    })
+    .await
+    .map_err(|e| {
+        CommandError::from(map_download_err(format!("download_resume join failed: {e}")))
+    })?;
+    match resume_result {
         Ok(()) => {
             tracing::info!(id = %id, "[ADL-DL] download_resume: resumed successfully");
             let _ = app_handle.emit(
@@ -394,18 +416,19 @@ pub fn download_resume(
 }
 
 #[tauri::command]
-pub fn download_cancel(
+pub async fn download_cancel(
     state: State<'_, AppState>,
     app_handle: tauri::AppHandle,
     id: String,
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::debug!(id = %id, "[ADL-DL] download_cancel called");
-    state.download_manager.cancel_download(&id).map_err(map_download_err)?;
-    let record = state
-        .download_manager
-        .list_downloads()
-        .ok()
-        .and_then(|rs| rs.into_iter().find(|r| r.id == id));
+    let manager = state.download_manager.clone();
+    let id_for_work = id.clone();
+    tokio::task::spawn_blocking(move || manager.cancel_download(&id_for_work))
+        .await
+        .map_err(|e| map_download_err(format!("download_cancel join failed: {e}")))?
+        .map_err(map_download_err)?;
+    let record = state.download_manager.get_record(&id).ok();
     let source_tab_id = record.as_ref().and_then(|r| r.source_tab_id.clone());
     let _ = app_handle.emit(
         "browser-download-canceled",
@@ -422,20 +445,14 @@ pub fn download_cancel(
 /// `begin_download_record` 命中 pending 后走 `reset_for_redownload` 重置原记录。
 /// 导航失败时清理已登记的 pending，避免后续同名下载被错误归属。
 #[tauri::command]
-pub fn download_redownload(
+pub async fn download_redownload(
     state: State<'_, AppState>,
     id: String,
     tab_id: String,
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::info!(id = %id, tab_id = %tab_id, "[ADL-DL] download_redownload called");
 
-    let record = state
-        .download_manager
-        .list_downloads()
-        .map_err(map_download_err)?
-        .into_iter()
-        .find(|r| r.id == id)
-        .ok_or_else(|| AppError::NotFound(format!("Record not found: {id}")))?;
+    let record = state.download_manager.get_record(&id).map_err(map_download_err)?;
 
     // 正在下载的记录不能"重新下载"（应走 resume），直接拒绝。
     if record.status == DownloadStatus::InProgress {
@@ -458,7 +475,18 @@ pub fn download_redownload(
         .register_pending_redownload(&record.id, Some(&tab_id), &record.url)
         .map_err(map_download_err)?;
 
-    if let Err(e) = state.browser_manager.navigate_tab(&tab_id, &record.url) {
+    let browser = state.browser_manager.clone();
+    let tab_for_work = tab_id.clone();
+    let url_for_work = record.url.clone();
+    let navigate_outcome = crate::commands::browser::serial_browser_cmd(move || {
+        browser.navigate_tab(&tab_for_work, &url_for_work)
+    })
+    .await;
+    let navigate_outcome = match navigate_outcome {
+        Ok(result) => result,
+        Err(e) => Err(AppError::Internal(e.to_string())),
+    };
+    if let Err(e) = navigate_outcome {
         // 导航失败：清理 pending（精确匹配即消费当前这一条）。
         let _ = state.download_manager.take_pending_redownload(Some(&tab_id), &record.url);
         return Err(map_download_err(format!("Failed to navigate tab for re-download: {e}")).into());
@@ -470,19 +498,13 @@ pub fn download_redownload(
 /// 无活动 tab 时的重新下载回退：只登记 pending（`tab_id=None`），由前端打开
 /// 新标签页导航到原 URL；`begin_download_record` 按当前 pending 兜底匹配。
 #[tauri::command]
-pub fn download_prepare_redownload(
+pub async fn download_prepare_redownload(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::info!(id = %id, "[ADL-DL] download_prepare_redownload called");
 
-    let record = state
-        .download_manager
-        .list_downloads()
-        .map_err(map_download_err)?
-        .into_iter()
-        .find(|r| r.id == id)
-        .ok_or_else(|| AppError::NotFound(format!("Record not found: {id}")))?;
+    let record = state.download_manager.get_record(&id).map_err(map_download_err)?;
 
     if !record.url.starts_with("http://") && !record.url.starts_with("https://") {
         return Err(map_download_err(format!(

@@ -34,6 +34,7 @@
 | [settings-dropdown-infinite-render-loop-2026-09-23.md](./settings-dropdown-infinite-render-loop-2026-09-23.md) | 自定义下拉无限渲染循环：hook 返回新身份 + `scrollIntoView` 回写（滚动条时有时无/滑块跳动/释放不动三位一体，日志实证 + 三板斧修复） |
 | [splash-freeze-hook-null-param-2026-11-14.md](./splash-freeze-hook-null-param-2026-11-14.md) | 开屏定格钩子把「参数缺失」当成 0ms（`Number(null) === 0`）致动画冻结在首帧、窗口只剩底色；可选数字参数须区分缺失/空串/0，隐藏窗口冻结动画时钟的取证方法 |
 | [image-zoom-baseline-and-pointer-anchor-2026-11-29.md](./image-zoom-baseline-and-pointer-anchor-2026-11-29.md) | 图片放大查看：缩放基准混用（fit vs 原图像素倍乘）致 4.7 倍跳变、锚定/钳制公式与「渲染盒÷缩放」反推、原生非 passive wheel + ref 回调挂载、遮罩点击关闭的误触代价 |
+| [long-session-ui-latency-2026-12-18.md](./long-session-ui-latency-2026-12-18.md) | 长时使用后 UI 卡顿/hover 延迟：多路径累积根因（OverlayManager 全文档布局、隐藏 rAF/视频、WebGL、无界缓存、同步命令、日志热路径）+ 自动滚动性能遥测与 R1/R2 修复 |
 
 ## 子主题
 

@@ -11,7 +11,7 @@ ConPTY 透传模式下，子进程每写一次控制台就对应一次很小的 
 1. **PTY 层合批**：`adl-pty` 把输出攒成 ≤32 KiB / ≤8 ms 的批（硬上限 256 KiB）再交给 emitter；会话结束先发尾批、再发 `terminated`。
 2. **WS 出站有界**：`/pty` 连接的出站通道固定容量 256 帧；队满时 `emit_output` 等待，背压沿「WS 队列 → PTY 读取 → OS 管道」传导到子进程，而不是把内存堆成无界。发送任务整批 `feed` + 一次 `flush`，每批只建一个超时定时器；连接收尾先 kill 本连接创建的会话，再等发送任务结束。
 3. **前端按会话给预算**：每个会话每帧最多解析 256 KiB（可见）/ 8 KiB（不可见）；不可见会话积压达到 2 MiB 时回落到可见预算（宁可多花 CPU 也不破坏终端状态）。每会话待写内存上限 4 MiB，只在 rAF 被节流时作安全阀。预算切分不得撕开 UTF-16 代理对。
-4. **保留可核对的计数**：生产构建保留每会话帧数/字节/落地耗时/积压/可见性，并提供 `window.__adlPerf`（默认不采样、不建定时器）。长时退化必须在真实使用里用数据判定，不靠感觉。
+4. **保留可核对的计数**：生产构建保留每会话帧数/字节/落地耗时/积压/可见性，并提供 `window.__adlPerf` 手动入口。默认采样策略已由 [0055 性能遥测默认自动采样并写有界滚动日志](./0055-auto-perf-telemetry-rolling-log.md) 取代：应用启动即自动采样并写有界滚动 JSONL。长时退化必须在真实使用里用数据判定，不靠感觉。
 5. **本轮不改渲染器**：shell 继续用 DOM 渲染器；「按输出速率切 WebGL」留作后续按实测数据决定的选项。
 
 ## 备选
@@ -28,11 +28,11 @@ ConPTY 透传模式下，子进程每写一次控制台就对应一次很小的 
 - 前端消费不过来时，产生输出的子进程会自然变慢（终端应有的背压），输入回显在该窗口内也会等待；这是「不丢数据」的代价。
 - 不可见标签的解析落后于真实输出，切回后按可见预算快速追平；积压超过 2 MiB 时回落到全速，避免降级把状态憋坏。
 - 实测同一负载：帧数 14811 → 75、帧速率 7358/s → 46.9/s、线上字节 2.39 MB → 1.18 MB、端到端 2013 ms → 1600 ms。
-- 长时退化（数小时后变慢）的根因仍需真实使用中的数据；探针与采集流程见性能实测手册。
+- 长时退化（数小时后变慢）由 ADR 0055 起默认自动采样的滚动性能遥测持续取证；探针与采集流程见 [自动性能遥测交接文档](../performance/auto-perf-telemetry-handoff.md) 与 [性能实测手册](../performance/v0.1.6-terminal-perf-test.md)。
 
 ## 相关
 
 - 代码：`adlo/crates/pty/src/coalesce.rs`、`adlo/crates/pty/src/session_manager.rs`、`adlo/crates/server/src/pty_ws.rs`、`adlo/frontend/src/app/features/terminal/terminalXtermPool.ts`、`terminalPerfCounters.ts`、`adlo/frontend/src/app/utils/appPerfMetrics.ts`
 - 架构：[terminal.md](../architecture/features/terminal.md#输出合批与背压)
-- 实测手册：[v0.1.6-terminal-perf-test.md](../performance/v0.1.6-terminal-perf-test.md)
+- 实测手册：[v0.1.6-terminal-perf-test.md](../performance/v0.1.6-terminal-perf-test.md)；自动遥测：[auto-perf-telemetry-handoff.md](../performance/auto-perf-telemetry-handoff.md)
 - 前序决策：[0051 终端拖拽缩放冻结网格](./0051-terminal-resize-freeze-and-cursor-reflow.md)、[0050 终端 PTY 使用随包 OpenConsole](./0050-terminal-pty-uses-bundled-openconsole.md)

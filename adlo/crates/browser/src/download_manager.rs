@@ -2342,9 +2342,15 @@ impl DownloadManager {
         self.get_record(id).ok().map(|r| r.status == DownloadStatus::Canceled).unwrap_or(false)
     }
 
-    pub(crate) fn get_record(&self, id: &str) -> Result<DownloadRecord, String> {
+    pub fn get_record(&self, id: &str) -> Result<DownloadRecord, String> {
+        self.get_record_optional(id)?.ok_or_else(|| format!("Record not found: {id}"))
+    }
+
+    /// 查询单条记录：无行返回 Ok(None)，数据库/连接错误返回 Err（供监控循环区分
+    /// 「记录已删除」与瞬态查询失败）。
+    pub fn get_record_optional(&self, id: &str) -> Result<Option<DownloadRecord>, String> {
         let conn = self.db.conn().map_err(|e| e.to_string())?;
-        let mut record = conn.query_row(
+        let row = conn.query_row(
             "SELECT id, url, file_name, file_path, total_bytes, bytes_received, mime_type, status, interrupt_reason, created_at, completed_at, source_tab_id, auto_resume_count, etag, last_modified FROM download_history WHERE id = ?1",
             rusqlite::params![id],
             |row| {
@@ -2367,13 +2373,15 @@ impl DownloadManager {
                     resumable: None,
                 })
             },
-        )
-        .map_err(|e| format!("Record not found: {}", e))?;
-
-        // Populate resumable from the in-memory cache
-        record.resumable = self.resumability(&record.url);
-
-        Ok(record)
+        );
+        match row {
+            Ok(mut record) => {
+                record.resumable = self.resumability(&record.url);
+                Ok(Some(record))
+            },
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(format!("Failed to query download record: {e}")),
+        }
     }
 
     fn load_settings(db: &Database) -> Result<DownloadSettings, String> {

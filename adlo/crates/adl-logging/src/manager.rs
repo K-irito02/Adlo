@@ -1,12 +1,14 @@
 use crate::config::{LogConfig, log_file_path, session_log_path};
 use crate::error::{LogError, LogResult};
 use crate::mode::{LogMode, LogTarget};
+use crate::perf::PerfLog;
 use crate::session::{PruneReport, SessionTracker};
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use adl_types::types::config::LogLevel;
 use tokio::task::spawn_blocking;
@@ -97,7 +99,12 @@ struct TerminalFileState {
     mode: LogMode,
     session_ts: Option<String>,
     bytes_written: u64,
+    last_flush_at: Instant,
 }
+
+/// 终端日志写入按写入节流：距上次 flush ≥200ms 的下一次写入会 flush；
+/// BufWriter 满自动落盘，正常 Drop 时补 flush（静默窗口尾部可能留到下一次写入/退出）。
+const TERMINAL_LOG_FLUSH_INTERVAL: Duration = Duration::from_millis(200);
 
 // ── LogManager ──
 
@@ -154,10 +161,11 @@ pub struct LogManager {
     terminal_prefix: String,
     terminal_sessions: Arc<Mutex<SessionTracker>>,
     debug_sessions: Arc<Mutex<SessionTracker>>,
+    /// 自动性能遥测写入器（2h 滚动、最近 N 个文件）。
+    perf_log: Arc<PerfLog>,
     /// stdout / 文件两层共享的运行时级别单元（`set_log_level` 直接改写）。
     level_cell: Arc<RwLock<LogLevel>>,
-    #[allow(dead_code)]
-    // Lifetime anchor: keeps the Arc alive so TerminalMakeWriter's clone remains valid
+    /// Lifetime anchor: keeps the Arc alive so TerminalMakeWriter's clone remains valid
     terminal_file: Arc<Mutex<Option<TerminalFileState>>>,
 }
 
@@ -173,6 +181,7 @@ impl LogManager {
         let config = Arc::new(RwLock::new(config.clone()));
         let terminal_sessions = Arc::new(Mutex::new(SessionTracker::new(log_dir, terminal_prefix)));
         let debug_sessions = Arc::new(Mutex::new(SessionTracker::new(log_dir, DEBUG_LOG_PREFIX)));
+        let perf_log = Arc::new(PerfLog::new(log_dir));
         let terminal_file: Arc<Mutex<Option<TerminalFileState>>> = Arc::new(Mutex::new(None));
 
         let make_writer = TerminalMakeWriter {
@@ -223,6 +232,7 @@ impl LogManager {
             terminal_prefix: terminal_prefix.to_string(),
             terminal_sessions,
             debug_sessions,
+            perf_log,
             level_cell,
             terminal_file,
         })
@@ -343,6 +353,11 @@ impl LogManager {
         }
 
         Ok(())
+    }
+
+    /// 追加一行自动性能遥测 JSONL（按 2h 时间窗滚动、有界保留；调用方应放在 blocking 线程）。
+    pub fn append_perf_log(&self, line: &str) -> LogResult<()> {
+        self.perf_log.append(line)
     }
 
     pub fn set_mode(&self, target: LogTarget, mode: LogMode) -> LogResult<()> {
@@ -477,10 +492,11 @@ struct TerminalWriter {
     prefix: String,
 }
 
-impl Drop for TerminalWriter {
+impl Drop for LogManager {
     fn drop(&mut self) {
-        if let Ok(mut guard) = self.inner.lock() {
-            if let Some(ref mut state) = *guard {
+        // 退出时把批量缓冲中的尾部日志落盘（不依赖每个事件 Drop flush）。
+        if let Ok(mut guard) = self.terminal_file.lock() {
+            if let Some(state) = guard.as_mut() {
                 let _ = state.writer.flush();
             }
         }
@@ -540,6 +556,8 @@ impl Write for TerminalWriter {
                 mode,
                 session_ts: Some(session_ts),
                 bytes_written: 0,
+                // 让本进程第一条事件立即 flush；后续写入按 TERMINAL_LOG_FLUSH_INTERVAL 节流。
+                last_flush_at: Instant::now() - TERMINAL_LOG_FLUSH_INTERVAL,
             });
         }
 
@@ -549,6 +567,10 @@ impl Write for TerminalWriter {
             Some(state) => {
                 let written = state.writer.write(buf)?;
                 state.bytes_written = state.bytes_written.saturating_add(written as u64);
+                if state.last_flush_at.elapsed() >= TERMINAL_LOG_FLUSH_INTERVAL {
+                    state.writer.flush()?;
+                    state.last_flush_at = Instant::now();
+                }
                 Ok(written)
             },
             None => Err(std::io::Error::other("file state must be Some after needs_reopen check")),
@@ -626,6 +648,7 @@ mod tests {
             terminal_prefix: terminal_prefix.to_string(),
             terminal_sessions: Arc::new(Mutex::new(SessionTracker::new(dir, terminal_prefix))),
             debug_sessions: Arc::new(Mutex::new(SessionTracker::new(dir, DEBUG_LOG_PREFIX))),
+            perf_log: Arc::new(PerfLog::new(dir)),
             level_cell,
             terminal_file: Arc::new(Mutex::new(None)),
         }
@@ -648,6 +671,28 @@ mod tests {
             inner: Arc::new(Mutex::new(None)),
             prefix: prefix.to_string(),
         }
+    }
+
+    #[test]
+    fn append_perf_log_writes_into_manager_log_dir() {
+        let dir = test_log_dir("perf-append");
+        let manager = test_manager(
+            &dir,
+            test_config(LogMode::Overwrite, LogMode::Overwrite),
+            SHELL_TERMINAL_PREFIX,
+        );
+        manager.append_perf_log("{\"ok\":true}").unwrap();
+        let entries: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.starts_with("perf-logs-") && name.ends_with(".jsonl")
+            })
+            .collect();
+        assert_eq!(entries.len(), 1);
+        let content = fs::read_to_string(entries[0].path()).unwrap();
+        assert_eq!(content, "{\"ok\":true}\n");
     }
 
     #[test]
@@ -829,6 +874,7 @@ mod tests {
                 SHELL_TERMINAL_PREFIX,
             ))),
             debug_sessions: Arc::new(Mutex::new(SessionTracker::new(&dir, DEBUG_LOG_PREFIX))),
+            perf_log: Arc::new(PerfLog::new(&dir)),
             level_cell: level_cell.clone(),
             terminal_file: Arc::new(Mutex::new(None)),
         };

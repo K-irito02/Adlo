@@ -92,9 +92,8 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
 ## 调试入口
 
 - dev 模式在 DevTools Performance 面板看 `adl:terminal:*` 标记（attach/pty-return/first-output）。
-- 性能采样（生产构建同样可用，默认只计数不采样）：控制台/远端的 `window.__adlPerf`，
-  提供 `snapshot()` / `start(ms)` / `stop()` / `samples()` / `reset()`；采样内容为
-  JS 堆、DOM 节点数、长任务、事件循环滞后，以及每会话的输出帧/字节/落地耗时/积压/可见性。
+- 性能采样（生产构建同样可用，默认**自动**每 10s 采样并写滚动 JSONL：`perf-logs-*.jsonl`，2h 时间窗 / 最近 12 文件 / 16MiB 分片；release 在 `<数据根>/logs/`，debug 在仓库根 `.adl-logs/`，浏览器预览在 `<app dir>/.adl-logs/`）：字段与排查流程见 [auto-perf-telemetry-handoff.md](../../performance/auto-perf-telemetry-handoff.md)；手动入口仍为 `window.__adlPerf` 的 `snapshot()` / `start(ms)` / `stop()` / `samples()` / `reset()`。
+  采样内容为 JS 堆、DOM 节点数、长任务累计与窗口增量、事件循环滞后（最近/窗口最大）、终端帧/字节/落地速率摘要，以及每会话的输出帧/字节/落地耗时/积压/可见性。
   发布版开启方式：`ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` + `ADL_WEBVIEW_DEBUG_PORT=<port>` 重启，
   再用 `node adlo/scripts/cdp-eval.mjs --port <port> --file <脚本>` 读取（见
   [session-evidence.md](../../agents/session-evidence.md)）。

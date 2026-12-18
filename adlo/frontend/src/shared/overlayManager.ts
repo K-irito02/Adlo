@@ -69,10 +69,19 @@ function isVisibleOverlay(el: Element): boolean {
   return true;
 }
 
+interface OverlayRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 interface Subscriber {
   container: HTMLElement;
   callback: SubscriberCallback;
 }
+
+const IGNORED_SUBTREE_SELECTOR = '.tooltip';
 
 class OverlayManagerClass {
   private observer: MutationObserver | null = null;
@@ -99,30 +108,110 @@ class OverlayManagerClass {
     };
   }
 
-  checkOverlap(container: HTMLElement): boolean {
+  /** 读取当前可见浮层的矩形（单次全文档查询，供同一批次的所有订阅者共享）。 */
+  private visibleOverlayRects(): OverlayRect[] {
     const overlays = document.querySelectorAll(this.selector);
     if (overlays.length === 0) {
-      return false;
+      return [];
     }
-
-    const containerRect = container.getBoundingClientRect();
-
+    const rects: OverlayRect[] = [];
     for (const el of overlays) {
       if (!isVisibleOverlay(el)) {
         continue;
       }
-      const overlayRect = el.getBoundingClientRect();
+      const rect = el.getBoundingClientRect();
+      rects.push({
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+      });
+    }
+    return rects;
+  }
+
+  private overlapsRects(container: HTMLElement, rects: OverlayRect[]): boolean {
+    if (rects.length === 0) {
+      return false;
+    }
+    const containerRect = container.getBoundingClientRect();
+    for (const rect of rects) {
       if (
-        overlayRect.left < containerRect.right &&
-        overlayRect.right > containerRect.left &&
-        overlayRect.top < containerRect.bottom &&
-        overlayRect.bottom > containerRect.top
+        rect.left < containerRect.right &&
+        rect.right > containerRect.left &&
+        rect.top < containerRect.bottom &&
+        rect.bottom > containerRect.top
       ) {
         return true;
       }
     }
     return false;
   }
+
+  checkOverlap(container: HTMLElement): boolean {
+    return this.overlapsRects(container, this.visibleOverlayRects());
+  }
+
+  /** 元素自身或子树是否可能是浮层候选；用于过滤与浮层无关的 DOM 变更。 */
+  private isOverlayCandidate(el: Element): boolean {
+    if (el.matches(this.selector)) {
+      return true;
+    }
+    return el.querySelector(this.selector) !== null;
+  }
+
+  private isIgnoredSubtree(node: Node): boolean {
+    const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+    return el !== null && el.closest(IGNORED_SUBTREE_SELECTOR) !== null;
+  }
+
+  private mutationIsRelevant(record: MutationRecord): boolean {
+    if (this.isIgnoredSubtree(record.target)) {
+      return false;
+    }
+    if (record.type === 'childList') {
+      const targetEl =
+        record.target.nodeType === Node.ELEMENT_NODE
+          ? (record.target as Element)
+          : record.target.parentElement;
+      if (targetEl?.closest(this.selector) !== null) {
+        return true;
+      }
+      for (const node of [...record.addedNodes, ...record.removedNodes]) {
+        if (node.nodeType !== Node.ELEMENT_NODE) {
+          continue;
+        }
+        const el = node as Element;
+        if (el.closest(IGNORED_SUBTREE_SELECTOR) !== null) {
+          continue;
+        }
+        if (this.isOverlayCandidate(el)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    // attributes：浮层自身 / 浮层内部 / 包含浮层的容器 / body/doc 根变更才可能影响遮挡。
+    const target = record.target;
+    if (target === document.body || target === document.documentElement) {
+      return true;
+    }
+    if (target.nodeType !== Node.ELEMENT_NODE) {
+      return false;
+    }
+    const el = target as Element;
+    if (el.closest(this.selector) !== null) {
+      return true;
+    }
+    return this.isOverlayCandidate(el);
+  }
+
+  private handleMutations = (records: MutationRecord[]) => {
+    if (!records.some((record) => this.mutationIsRelevant(record))) {
+      return;
+    }
+    this.scheduleCheck();
+  };
 
   private scheduleCheck = () => {
     if (this.rafId !== null) {
@@ -135,9 +224,9 @@ class OverlayManagerClass {
   };
 
   private notifySubscribers() {
+    const overlays = this.visibleOverlayRects();
     for (const sub of this.subscribers) {
-      const overlaps = this.checkOverlap(sub.container);
-      sub.callback(overlaps);
+      sub.callback(this.overlapsRects(sub.container, overlays));
     }
   }
 
@@ -145,11 +234,13 @@ class OverlayManagerClass {
     if (this.observer) {
       return;
     }
-    this.observer = new MutationObserver(this.scheduleCheck);
+    this.observer = new MutationObserver(this.handleMutations);
     // childList 捕获浮层的挂载/卸载；attributes 捕获不经 DOM 增删的显隐切换
     //（class/style 翻转，如退出动画中的 opacity 0 但仍在 DOM 中的元素）。
     // hidden/open/data-state/aria-hidden：一并监听 `<dialog>`、Radix 类组件等
     // 靠属性（而非 class/style）切换显隐的浮层；已有 rAF 合批，成本可接受。
+    // 回调里先过滤与浮层无关的变更（尤其 hover tooltip 的 style/data-state），
+    // 避免每次 hover 都做全文档 query + 逐订阅者强制布局。
     this.observer.observe(document.body, {
       childList: true,
       subtree: true,

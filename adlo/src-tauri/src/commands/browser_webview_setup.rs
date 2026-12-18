@@ -439,12 +439,8 @@ pub fn start_download_progress_monitor(
         // Probe whether the server supports HTTP Range requests (needed for the
         // native Pause() to actually hold). Cache it on the manager so the
         // pause command can decide without a blocking network call.
-        let record_url = download_manager
-            .list_downloads()
-            .ok()
-            .and_then(|r| r.into_iter().find(|d| d.id == record_id))
-            .map(|d| d.url)
-            .unwrap_or_default();
+        let record_url =
+            download_manager.get_record(&record_id).ok().map(|d| d.url).unwrap_or_default();
         if let (Some(client), Ok(url)) = (&head_client, url::Url::parse(&record_url)) {
             if let Some(resumable) = check_server_resumable(client, &url) {
                 download_manager.set_resumability(url.as_str(), resumable);
@@ -476,30 +472,52 @@ pub fn start_download_progress_monitor(
         loop {
             std::thread::sleep(std::time::Duration::from_millis(500));
 
-            // Find the record - try by ID first, then by file path
+            // 按 id 读取单条记录（避免每 500ms 扫描整个下载历史）。
+            // 查询错误（id 分支与 fallback）告警后继续轮询；只有确认无记录才结束线程。
             let record = if !record_id.is_empty() {
-                download_manager
-                    .list_downloads()
-                    .ok()
-                    .and_then(|r| r.into_iter().find(|d| d.id == record_id))
+                match download_manager.get_record_optional(&record_id) {
+                    Ok(record) => record,
+                    Err(error) => {
+                        tracing::warn!(
+                            record_id = %record_id,
+                            error = %error,
+                            "[ADL-DL] progress monitor: record query failed, retrying"
+                        );
+                        continue;
+                    },
+                }
             } else {
                 // Fallback: find by file path. `file_path` is the `.crdownload`
                 // temp path WebView2 writes to; the record stores the final path,
                 // so strip the Chrome/Edge-style suffix before matching.
                 let final_lookup = file_path.strip_suffix(".crdownload").unwrap_or(&file_path);
-                download_manager.list_downloads().ok().and_then(|r| {
-                    r.into_iter().find(|d| {
+                match download_manager.list_downloads() {
+                    Ok(records) => records.into_iter().find(|d| {
                         d.file_path == final_lookup
                             && d.status == adl_browser::download_types::DownloadStatus::InProgress
-                    })
-                })
+                    }),
+                    Err(error) => {
+                        // fallback 同样区分瞬态 DB 错误：告警后继续轮询。
+                        tracing::warn!(
+                            file_path = %file_path,
+                            error = %error,
+                            "[ADL-DL] progress monitor: fallback list query failed, retrying"
+                        );
+                        continue;
+                    },
+                }
             };
 
             let record = match record {
                 Some(r) => r,
                 None => {
-                    tracing::trace!(file_path = %file_path, "[ADL-DL] progress monitor: record not found, retrying");
-                    continue;
+                    // 已确认记录不存在（或查询成功但无匹配）：结束线程，避免 500ms 空转。
+                    tracing::debug!(
+                        record_id = %record_id,
+                        file_path = %file_path,
+                        "[ADL-DL] progress monitor: record not found, stopping"
+                    );
+                    break;
                 },
             };
 
@@ -572,6 +590,7 @@ pub fn start_download_progress_monitor(
                     );
                     paused_idle_logged = true;
                 }
+                std::thread::sleep(std::time::Duration::from_secs(2));
                 continue;
             }
 

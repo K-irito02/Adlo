@@ -139,7 +139,7 @@ pnpm dev:tauri
 
 - 之所以是两个目录：各自用编译期 `CARGO_MANIFEST_DIR` 上推两级推导 dev 项目根
 - `*.txt` 表示固定名文件；`multi` 模式另有 `*-<时间戳>.txt` 会话文件
-- **release 构建不写 `.adl-logs`**，统一落 `<数据根>/logs/`
+- **release 构建不写 `.adl-logs`**，统一落 `<数据根>/logs/`；前端自动性能遥测写 `perf-logs-YYYYMMDD-HHMMSS.jsonl`（2h 时间窗、保留最近 12 文件、16MiB 分片，桌面/dev/预览同口径；见 [auto-perf-telemetry-handoff](../performance/auto-perf-telemetry-handoff.md)）；发布版实测目录如 `D:/Adlo-data/logs/`
 - 检索提示：`.adl-logs/` 已被 `.gitignore` 排除，`Glob`/`Grep` **找不到**它，必须用 `LS` / `Read` 绝对路径
 - **实例属于哪个工作树**：日志写在**运行实例所在工作树**的上述目录。多工作树并行时先用 `pnpm run dev:status` 看 port/token/pid 与「logs(本工作树)」；`managed=false` 的行按 pid 查进程路径定位其工作树，再去该工作树的 `.adl-logs` / `adlo/.adl-logs` 读。
 

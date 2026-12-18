@@ -148,7 +148,7 @@ pub fn init_app_state(
 
     let site_meta_cache = adl_browser::SiteMetaCacheStore::open(&storage.paths().root)
         .map_err(|e| anyhow::anyhow!("failed to open site-meta-cache store: {e}"))?;
-    let browser_manager = adl_browser::BrowserManager::new(site_meta_cache);
+    let browser_manager = Arc::new(adl_browser::BrowserManager::new(site_meta_cache));
 
     let download_db_path = storage.paths().downloads_db.clone();
     let download_db = adl_storage::Database::open(&download_db_path)

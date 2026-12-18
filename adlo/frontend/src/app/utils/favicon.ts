@@ -22,6 +22,18 @@ import {
 const preloadCache = new Map<string, string>();
 /** 在途预加载去重：同一 favicon URL 被多个组件/StrictMode 双调用时只建一个 Image。 */
 const preloadInFlight = new Set<string>();
+const MAX_PRELOAD_CACHE = 512;
+
+function rememberPreloadedFavicon(faviconUrl: string, dataUri: string): void {
+  preloadCache.set(faviconUrl, dataUri);
+  while (preloadCache.size > MAX_PRELOAD_CACHE) {
+    const oldest = preloadCache.keys().next().value as string | undefined;
+    if (oldest === undefined) {
+      break;
+    }
+    preloadCache.delete(oldest);
+  }
+}
 
 /**
  * 预加载外部 favicon 并转换为 data-URI（Chrome/Edge 式持久缓存）：
@@ -70,7 +82,7 @@ function preloadExternalFavicon(faviconUrl: string, cacheKey: string): void {
               return;
             }
             const dataUri = reader.result;
-            preloadCache.set(faviconUrl, dataUri);
+            rememberPreloadedFavicon(faviconUrl, dataUri);
             if (cacheKey) {
               void persistFaviconDataUri(cacheKey, dataUri);
             }

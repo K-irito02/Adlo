@@ -339,10 +339,14 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
       cancelled = true;
     };
   }, [workspaceTrees, effectiveSearchWorkspaceId, visibleWorkspaces, recentWorkspaces]);
-  const searchEntriesCount = useAppStore((s) => s.searchEntries.length);
+  const searchEntriesCount = searchEntries.length;
   const loadMoreSearchResults = useAppStore((s) => s.loadMoreSearchResults);
   const showAllSearchResults = useAppStore((s) => s.showAllSearchResults);
-  const staleCount = useAppStore((s) => s.searchEntries.filter((entry) => entry.stale).length);
+  // 派生计数随 searchEntries 引用变化重算，避免每次无关 store 更新都扫描最多 20k 条结果。
+  const staleCount = useMemo(
+    () => searchEntries.reduce((count, entry) => count + (entry.stale ? 1 : 0), 0),
+    [searchEntries],
+  );
   // 分页行全文（内容与 title 共用：窄宽省略截断时悬停仍可见全文）。
   const searchLimitText =
     searchEntriesCount > 0 && filesSearchScope !== 'file'
