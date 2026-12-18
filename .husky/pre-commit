@@ -42,7 +42,9 @@ if [ -n "$LINTABLE" ]; then
         set --
       fi
     done
-    [ "$#" -gt 0 ] && npx eslint --max-warnings 0 --no-warn-ignored "$@"
+    if [ "$#" -gt 0 ]; then
+      npx eslint --max-warnings 0 --no-warn-ignored "$@"
+    fi
   )
 else
   echo "[pre-commit] eslint: no staged frontend sources, skipped"

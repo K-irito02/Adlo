@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -45,4 +47,59 @@ test("husky hooks do not call xargs", () => {
     [],
     "husky hooks must batch arguments with shell loops; xargs aborts on MSYS (bc_ctl.arg_max)",
   );
+});
+
+test("pre-commit eslint batching succeeds when staged count is an exact multiple of 40", (t) => {
+  const hook = readFileSync(join(hooksDir, "pre-commit"), "utf8");
+  const start = hook.indexOf('STEP="eslint"');
+  const end = hook.indexOf('STEP="lint-staged"');
+  assert.ok(start >= 0 && end > start, "pre-commit must contain the eslint batch block");
+  const block = hook.slice(start, end);
+  const root = mkdtempSync(join(tmpdir(), "adl-precommit-eslint-"));
+  const frontendDir = join(root, "adlo", "frontend");
+  mkdirSync(frontendDir, { recursive: true });
+  const callLog = join(root, "calls.log");
+  const toPosix = (p) => p.replace(/\\/g, "/");
+  try {
+    for (const count of [40, 41, 80]) {
+      const lintable = Array.from(
+        { length: count },
+        (_, index) => `adlo/frontend/src/f${index}.ts`,
+      ).join("\n");
+      const script = [
+        "npx() {",
+        "  files=0",
+        '  for arg in "$@"; do',
+        '    case "$arg" in *.ts) files=$((files + 1));; esac',
+        "  done",
+        '  echo "$files" >> "$CALL_LOG"',
+        "}",
+        "set -e",
+        block,
+      ].join("\n");
+      const result = spawnSync("sh", ["-c", script], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          ROOT: toPosix(root),
+          LINTABLE: lintable,
+          CALL_LOG: toPosix(callLog),
+        },
+      });
+      if (result.error?.code === "ENOENT") {
+        t.skip("sh not available on this platform");
+        return;
+      }
+      assert.equal(
+        result.status,
+        0,
+        `eslint batching should succeed for ${count} staged files: ${result.stderr}`,
+      );
+      const expected = count === 40 ? "40\n" : count === 41 ? "40\n1\n" : "40\n40\n";
+      assert.equal(readFileSync(callLog, "utf8"), expected, `chunk sizes for ${count} files`);
+      rmSync(callLog, { force: true });
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
