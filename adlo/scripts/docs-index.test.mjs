@@ -185,3 +185,20 @@ test("buildMonthIndex preserves CRLF files", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("buildMonthIndex uses the supplied default title when creating a new month README", () => {
+  const dir = monthDir();
+  try {
+    writeProgress(dir, "2026-12-05-100000", "加深项");
+    const options = { defaultTitle: "# 2026-12 架构加深记录" };
+    assert.notDeepEqual(collectIndexProblems(dir, options), []);
+    const { text } = buildMonthIndex(dir, options);
+    assert.ok(text.startsWith("# 2026-12 架构加深记录\n\n| 日期 | 进度文件 | 摘要 |"));
+    writeFileSync(join(dir, "README.md"), text, "utf8");
+    assert.deepEqual(collectIndexProblems(dir, options), []);
+    // Existing preamble is preserved, so legacy README titles keep working.
+    assert.equal(buildMonthIndex(dir, { defaultTitle: "# ignored" }).text, text);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

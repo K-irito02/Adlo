@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * 把 `.review-diffs` 中每个 scope 的最终 R1/R2 报告归档到
- * `docs/root-cause-to-close/<YYYY-MM>/reviews/<progress-stem>/`。
+ * `<progress 所在目录>/reviews/<progress-stem>/`（进度文件位于
+ * `docs/root-cause-to-close/<YYYY-MM>/` 或 `docs/architecture/deepening/<YYYY-MM>/`）。
  *
  * 只复制报告，不复制 diff；同名覆盖，只保留最新 rev。P6 删除快照前运行，
  * 再由 `check-review-gate.mjs --phase p6` 校验归档完整。

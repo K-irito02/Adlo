@@ -155,7 +155,7 @@ cd "$WT_ROOT/<branch>/adlo" && pnpm install && pnpm run setup:worktree && pnpm r
 | Store          | `frontend/src/app/stores/slices/**`、`frontend/src/app/stores/actions/**`、`frontend/src/app/stores/StoreState.ts`                                                         |
 | i18n           | `frontend/src/app/i18n/zh-CN/**`、`frontend/src/app/i18n/en-US/**`                                                                                                         |
 | 依赖与构建     | `Cargo.toml`、`Cargo.lock`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`src-tauri/tauri.conf.json`、`src-tauri/capabilities/**`                              |
-| 工具脚本       | `scripts/**`、`frontend/scripts/**`、`.husky/**`、`docs/root-cause-to-close/_template.md`                                                                                   |
+| 工具脚本       | `scripts/**`、`frontend/scripts/**`、`.husky/**`、`docs/root-cause-to-close/_template.md`、`docs/architecture/deepening/_template.md`                                      |
 | 治理           | 仓库根 `AGENTS.md`、`RULES.md`、`SKILLS.md`、`.agents/rules/**`、本技能（`.agents/skills/parallel-branch-development/SKILL.md`，真源）                                     |
 
 可安全并行：`frontend/src/app/features/<feature>/**`、`frontend/src/app/regions/right-panel/panels/**`（同一文件不可并行）、`frontend/src/styles/regions/**`、`adlo/crates/<单个 crate>/**`、`docs/**`（按文件切）。

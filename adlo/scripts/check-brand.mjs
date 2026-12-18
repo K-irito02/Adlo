@@ -3,7 +3,8 @@
  * current sources or docs.
  *
  * Excluded (historical records / external material):
- *   branding/, references/, .workbuddy/, docs/plans/, docs/root-cause-to-close/
+ *   branding/, references/, .workbuddy/, docs/plans/, docs/root-cause-to-close/,
+ *   docs/architecture/deepening/
  * Historical files inside otherwise-scanned trees can opt out explicitly with
  * `brand-allow-file` in the first five lines; individual lines may use `brand-allow`.
  *
@@ -26,7 +27,11 @@ const EXCLUDED_DIRS = new Set([
   "references",
   ".workbuddy",
 ]);
-const EXCLUDED_PREFIXES = ["docs/plans/", "docs/root-cause-to-close/"];
+const EXCLUDED_PREFIXES = [
+  "docs/plans/",
+  "docs/root-cause-to-close/",
+  "docs/architecture/deepening/",
+];
 const SELF_FILES = new Set(["adlo/scripts/check-brand.mjs", "adlo/scripts/check-brand.test.mjs"]);
 const TEXT_FILE = /\.(ts|tsx|js|mjs|cjs|rs|md|json|toml|css|html|ya?ml|ps1|sh)$/i;
 

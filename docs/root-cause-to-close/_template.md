@@ -1,6 +1,6 @@
 # 进度 — YYYY-MM-DD HH:mm:ss
 
-> 用法：复制本文件到 `docs/root-cause-to-close/YYYY-MM/progress-YYYY-MM-DD-HHmmss.md`。
+> 用法：复制本文件到 `docs/root-cause-to-close/YYYY-MM/progress-YYYY-MM-DD-HHmmss.md`（`architecture-deepening` 用 `docs/architecture/deepening/_template.md` 与独立目录，不共用本模板）。
 > 数字只从命令输出复制；手算 / 记忆都不算来源。每轮结论原地替换旧文案，只保留一份当前状态。
 > 状态值：`待处理 → 进行中 → 待用户确认 → 已完成`；`已完成` 只在用户确认已解决后标记。
 > 每轮 grilling 的已定决策写进对应事项的「决策」行（含理由）。
@@ -12,7 +12,7 @@
 
 ## [ ] 事项 1：<简述>
 
-- 状态：待处理 | 类型：解决 / 优化 / 修正 / 需求 / 重大改动 | 流程：<本技能 P0–P6 | Matt 流程 → 本技能 P3–P6 | architecture-deepening 流程>
+- 状态：待处理 | 类型：解决 / 优化 / 修正 / 需求 / 重大改动 | 流程：<本技能 P0–P6 | Matt 流程 → 本技能 P3–P6>
 - 决策（grilling 已定）：
 - 规格 / 工单（Matt 流程）：
 - 根因：
@@ -32,7 +32,7 @@
 
 ## [ ] 事项 2：<简述>
 
-- 状态：待处理 | 类型：解决 / 优化 / 修正 / 需求 / 重大改动 | 流程：<本技能 P0–P6 | Matt 流程 → 本技能 P3–P6 | architecture-deepening 流程>
+- 状态：待处理 | 类型：解决 / 优化 / 修正 / 需求 / 重大改动 | 流程：<本技能 P0–P6 | Matt 流程 → 本技能 P3–P6>
 - 决策（grilling 已定）：
 - 规格 / 工单（Matt 流程）：
 - 根因：

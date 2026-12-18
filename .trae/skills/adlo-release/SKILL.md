@@ -52,7 +52,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
       - 关闭的 issue：`gh issue list --search "closed:>=YYYY-MM-DD -label:ci-failure"`（`gh search issues` 在本机报错）；
       - 合并的 PR：`gh pr list --state merged --search "merged:>=YYYY-MM-DD"`；
       - 区间提交：`git log <tag>..HEAD --pretty=format:"%h %s" > $env:TEMP\range.log` 再 read；
-      - 事项摘要：`docs/root-cause-to-close/YYYY-MM/README.md` + 本期 progress 的「根因/修复」。
+      - 事项摘要：`docs/root-cause-to-close/YYYY-MM/README.md` 与 `docs/architecture/deepening/YYYY-MM/README.md` + 本期 progress 的「根因/修复」。
       查不到就只用能查到的来源归纳，并在草稿末尾说明缺口。
    3. **逐条溯源**：每条「修复」都要能证明缺陷在上一个正式版存在；本轮自引入又自修的回归不进「修复」，
       真实产出改写进「优化」。判据见参考文档 §3。

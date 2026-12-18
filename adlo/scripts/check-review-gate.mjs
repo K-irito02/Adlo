@@ -12,9 +12,9 @@
  * - `r2`：检查每个 R1 scope 的最新报告是否「需修复项：0」。
  * - `exit`：P4 退出前检查——R1 与 R2 各自最新一轮都必须「需修复项：0」，
  *   且 R2 至少有一份报告（防止「R2 未派发」或「R2 有未闭合项」直接进 P5）。
- * - `p6`：清理前检查——最新 R1/R2 报告必须已归档到
- *   `docs/root-cause-to-close/<YYYY-MM>/reviews/<progress-stem>/`；
- *   `.review-diffs` 仍在时还要求归档文件名与最新快照逐一同名。
+ * - `p6`：清理前检查——当前实现要求最新 R1/R2 报告已归档到进度文件同目录的
+ *   `reviews/<progress-stem>/`（进度文件可位于 `docs/root-cause-to-close/<YYYY-MM>/`
+ *   或 `docs/architecture/deepening/<YYYY-MM>/`）；`.review-diffs` 仍在时还要求归档文件名与最新快照逐一同名。
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -49,22 +49,27 @@ export function hasP3P4Approval(progressText) {
   return APPROVAL_RE.test(progressText);
 }
 
-/** 最近修改的进度文件（docs/root-cause-to-close/<YYYY-MM>/progress-*.md）。 */
+/** 进度文件根目录：root-cause-to-close 与 architecture-deepening 各自独立，但共用同一套门控。 */
+const PROGRESS_ROOTS = ["docs/root-cause-to-close", "docs/architecture/deepening"];
+
+/** 最近修改的进度文件（`docs/{root-cause-to-close,architecture/deepening}/<YYYY-MM>/progress-*.md`）。 */
 export function findLatestProgressFile(root) {
-  const base = path.join(root, "docs", "root-cause-to-close");
-  if (!existsSync(base)) {
-    return null;
-  }
   const candidates = [];
-  for (const month of readdirSync(base, { withFileTypes: true })) {
-    if (!month.isDirectory()) {
+  for (const relativeRoot of PROGRESS_ROOTS) {
+    const base = path.join(root, relativeRoot);
+    if (!existsSync(base)) {
       continue;
     }
-    const dir = path.join(base, month.name);
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isFile() && /^progress-.*\.md$/.test(entry.name)) {
-        const file = path.join(dir, entry.name);
-        candidates.push({ file, mtime: fsStatMtime(file) });
+    for (const month of readdirSync(base, { withFileTypes: true })) {
+      if (!month.isDirectory()) {
+        continue;
+      }
+      const dir = path.join(base, month.name);
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isFile() && /^progress-.*\.md$/.test(entry.name)) {
+          const file = path.join(dir, entry.name);
+          candidates.push({ file, mtime: fsStatMtime(file) });
+        }
       }
     }
   }

@@ -1,7 +1,8 @@
 /**
- * 根因排查/收尾进度索引生成器。
+ * 进度索引生成器（root-cause-to-close 与 architecture-deepening 各自独立根）。
  *
- * 为什么需要：`docs/root-cause-to-close/<月>/README.md` 的索引表此前由每个会话手动追加，
+ * 为什么需要：`docs/root-cause-to-close/<月>/README.md` 与
+ * `docs/architecture/deepening/<月>/README.md` 的索引表此前由每个会话手动追加，
  * 两条分支各加一行时会在同一位置产生冲突（2026-12-10 实测：本轮合并的冲突正是它，
  * 而解决冲突时既不能脚本写盘、`edit` 又需要逐字匹配整行 CJK）。
  *
@@ -26,7 +27,11 @@ import { fileURLToPath } from "node:url";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..", "..");
-const indexRoot = path.join(repoRoot, "docs", "root-cause-to-close");
+/** 每个技能各用独立进度根与月份索引默认标题，互不混写。 */
+export const INDEX_ROOTS = [
+  { dir: "docs/root-cause-to-close", title: "根因排查 / 收尾记录" },
+  { dir: "docs/architecture/deepening", title: "架构加深记录" },
+];
 
 const PROGRESS_PATTERN = /^progress-(\d{4}-\d{2}-\d{2})-(\d{6})\.md$/;
 const TABLE_HEADER = ["| 日期 | 进度文件 | 摘要 |", "| --- | --- | --- |"];
@@ -97,7 +102,10 @@ export function parseExistingIndex(text) {
 }
 
 /** 构建一个月份的索引文本；返回 { text, rows, problems }。 */
-export function buildMonthIndex(monthDir, { existingText = null } = {}) {
+export function buildMonthIndex(
+  monthDir,
+  { existingText = null, defaultTitle = `# ${path.basename(monthDir)} 根因排查 / 收尾记录` } = {},
+) {
   const readmePath = path.join(monthDir, "README.md");
   const existed =
     existingText ?? (fs.existsSync(readmePath) ? fs.readFileSync(readmePath, "utf8") : "");
@@ -112,8 +120,7 @@ export function buildMonthIndex(monthDir, { existingText = null } = {}) {
   while (preamble.length > 0 && preamble[0].trim() === "") {
     preamble.shift();
   }
-  const preambleText =
-    preamble.length > 0 ? preamble : [`# ${path.basename(monthDir)} 根因排查 / 收尾记录`];
+  const preambleText = preamble.length > 0 ? preamble : [defaultTitle];
 
   const progressFiles = fs
     .readdirSync(monthDir)
@@ -159,8 +166,8 @@ export function buildMonthIndex(monthDir, { existingText = null } = {}) {
 }
 
 /** `--check`：内容不一致或存在缺摘要/孤儿行时返回问题列表。 */
-export function collectIndexProblems(monthDir) {
-  const { text, problems, readmePath } = buildMonthIndex(monthDir);
+export function collectIndexProblems(monthDir, options = {}) {
+  const { text, problems, readmePath } = buildMonthIndex(monthDir, options);
   const current = fs.existsSync(readmePath) ? fs.readFileSync(readmePath, "utf8") : "";
   if (current !== text) {
     problems.push(
@@ -171,14 +178,36 @@ export function collectIndexProblems(monthDir) {
 }
 
 function monthDirs(only) {
-  if (only) {
-    return [path.join(indexRoot, only)];
+  const dirs = [];
+  for (const root of INDEX_ROOTS) {
+    const indexRoot = path.join(repoRoot, root.dir);
+    if (!fs.existsSync(indexRoot)) {
+      continue;
+    }
+    if (only) {
+      const monthDir = path.join(indexRoot, only);
+      if (fs.existsSync(monthDir)) {
+        dirs.push({ dir: monthDir, defaultTitle: `# ${only} ${root.title}` });
+      }
+      continue;
+    }
+    for (const entry of fs.readdirSync(indexRoot, { withFileTypes: true })) {
+      if (entry.isDirectory() && /^\d{4}-\d{2}$/.test(entry.name)) {
+        dirs.push({
+          dir: path.join(indexRoot, entry.name),
+          defaultTitle: `# ${entry.name} ${root.title}`,
+        });
+      }
+    }
   }
-  return fs
-    .readdirSync(indexRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && /^\d{4}-\d{2}$/.test(entry.name))
-    .map((entry) => path.join(indexRoot, entry.name))
-    .sort((a, b) => a.localeCompare(b));
+  if (only && dirs.length === 0) {
+    dirs.push({
+      dir: path.join(repoRoot, INDEX_ROOTS[0].dir, only),
+      defaultTitle: `# ${only} ${INDEX_ROOTS[0].title}`,
+    });
+  }
+  dirs.sort((a, b) => a.dir.localeCompare(b.dir));
+  return dirs;
 }
 
 function main() {
@@ -192,14 +221,14 @@ function main() {
   }
 
   let failed = false;
-  for (const dir of monthDirs(only)) {
+  for (const { dir, defaultTitle } of monthDirs(only)) {
     if (!fs.existsSync(dir)) {
       console.error(`[docs-index] missing month directory: ${path.relative(repoRoot, dir)}`);
       failed = true;
       continue;
     }
     if (check) {
-      const problems = collectIndexProblems(dir);
+      const problems = collectIndexProblems(dir, { defaultTitle });
       if (problems.length > 0) {
         failed = true;
         console.error(`[docs-index] ${path.relative(repoRoot, dir)}:`);
@@ -209,7 +238,7 @@ function main() {
       }
       continue;
     }
-    const { text, readmePath, problems } = buildMonthIndex(dir);
+    const { text, readmePath, problems } = buildMonthIndex(dir, { defaultTitle });
     const current = fs.existsSync(readmePath) ? fs.readFileSync(readmePath, "utf8") : null;
     if (current !== text) {
       fs.writeFileSync(readmePath, text, "utf8");

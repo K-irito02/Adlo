@@ -24,6 +24,11 @@ describe("check-ui-evidence", () => {
       isProgressFile("docs/root-cause-to-close/2026-12/progress-2026-12-17-040000.md"),
       true,
     );
+    assert.equal(
+      isProgressFile("docs/architecture/deepening/2026-12/progress-2026-12-17-190412.md"),
+      true,
+    );
+    assert.equal(isProgressFile("docs/architecture/deepening/2026-12/README.md"), false);
     assert.equal(isProgressFile("docs/adr/0053-default-browser-takeover.md"), false);
   });
 

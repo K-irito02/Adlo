@@ -56,7 +56,7 @@
 
 ## 5. 候选字段（进度文件、报告与轮次 README 共用）
 
-每个候选 **C1…Cn / 01…N** 必须写全（缺项不进报告）：
+每个候选 **C1…Cn / 01…N** 必须写全（缺项不进报告）；旧进度里的 `D1…Dn` 只是历史别名，新记录统一 `C1…Cn`：
 
 - **标题**：短、直接命名加深（如 “Collapse the X pipeline” / “Move Y off the UI thread”）。
 - **类型**：depth / seam / locality / performance / resource / tradeoff。
@@ -80,6 +80,7 @@
 ### 存放与索引
 
 - 报告路径：`docs/architecture/reviews/<YYYY-MM-DD>-<主题 slug>/architecture-review.html`；单个自包含 HTML，**不要写进系统临时目录或仓库外**。
+- 进度与审查报告归档独立存放：进度在 `docs/architecture/deepening/YYYY-MM/progress-YYYY-MM-DD-HHmmss.md`（模板 `docs/architecture/deepening/_template.md`），Phase 4 报告在 `docs/architecture/deepening/YYYY-MM/reviews/<progress-stem>/`；不与 `docs/root-cause-to-close/` 共用。
 - 同目录 `README.md`：本轮摘要、候选与状态表（状态：`未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）`）、范围与未覆盖项、下一步。
 - 同目录 `plan.md`：执行顺序与理由、每项完成定义、各候选落地要点（作为后续 Spec 轴规格真源之一）。
 - 更新 `docs/architecture/reviews/README.md` 的轮次索引与「按能力域找候选」表；新目录首次出现时，在 `docs/architecture/README.md` 的 `reviews/` 一节登记。
@@ -186,4 +187,4 @@
 
 ## 7. 交付时正文
 
-HTML 之外，正文必须先给完整对照总表（编号、候选、类型、强度、性能/资源影响（已测/假设）、权衡/代价、工作量/风险），再写推荐项与理由、报告路径（`docs/architecture/reviews/<date>-<slug>/architecture-review.html`）、自检结果；之后按 `root-cause-to-close` §2.2 grilling 轮次让用户选择要解决的候选（全选 / 子集 / 优先级 / 暂不处理），把答案写进进度文件与轮次 `README.md` 状态表。不要只弹卡片、不要在用户选择前开始改代码。
+HTML 之外，正文必须先给完整对照总表（编号、候选、类型、强度、性能/资源影响（已测/假设）、权衡/代价、工作量/风险），再写推荐项与理由、报告路径（`docs/architecture/reviews/<date>-<slug>/architecture-review.html`）、自检结果；之后按 `SKILL.md` §0（共享 `root-cause-to-close` §2.2）grilling 轮次让用户选择要解决的候选（全选 / 子集 / 优先级 / 暂不处理），把答案写进进度文件（`docs/architecture/deepening/YYYY-MM/progress-*.md`）与轮次 `README.md` 状态表。不要只弹卡片、不要在用户选择前开始改代码。

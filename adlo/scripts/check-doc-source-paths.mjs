@@ -8,7 +8,8 @@
  * 不覆盖反引号里的源码路径。
  *
  * 范围：只扫「描述当前实现」的 `docs/architecture/**`。历史轮次
- * （`docs/root-cause-to-close/**`、`docs/superpowers/**`）与源码地图
+ * （`docs/root-cause-to-close/**`、`docs/superpowers/**`）、`docs/architecture/reviews/**`
+ * 与 `docs/architecture/deepening/**`（进度/审查归档）以及源码地图
  * `docs/analysis/adlo/**`（按设计会保留旧模块名）不在全量扫描内；
  *
  * 用法：node scripts/check-doc-source-paths.mjs
@@ -181,8 +182,9 @@ function collectMarkdown(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      // reviews/ 是某一轮的快照（before/after、已删文件），不是当前实现描述。
-      if (entry.name === "reviews") continue;
+      // reviews/ 是某一轮的快照（before/after、已删文件），不是当前实现描述；
+      // deepening/ 是 architecture-deepening 的历史进度/审查归档，也非当前实现描述。
+      if (entry.name === "reviews" || entry.name === "deepening") continue;
       out.push(...collectMarkdown(full));
     } else if (entry.name.endsWith(".md")) out.push(full);
   }

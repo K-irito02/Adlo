@@ -41,7 +41,7 @@ gh pr list --repo K-irito02/Adlo --state merged --base main `
 git log v0.1.0..HEAD --pretty=format:"%h %s" > $env:TEMP\release-range.log
 
 # ④ 事项摘要（最好用的一手素材：已是用户语言，含根因与修复范围）
-#    docs/root-cause-to-close/YYYY-MM/README.md 的摘要列 + 本期 progress 文件的「根因 / 修复」段
+#    docs/root-cause-to-close/YYYY-MM/README.md 与 docs/architecture/deepening/YYYY-MM/README.md 的摘要列 + 本期 progress 文件的「根因 / 修复」段
 ```
 
 - 四条都跑；`gh` 无权限/无结果时不要编造，只用能查到的来源归纳，并在草稿末尾用一行注明缺口（如「GitHub 查询未返回，本次仅按提交归纳」）。

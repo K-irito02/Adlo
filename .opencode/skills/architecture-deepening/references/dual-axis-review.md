@@ -1,12 +1,18 @@
 # 双轴审查循环（Phase 4）
 
-> 在通用 `code-review` 双轴审查之上的**本地硬性要求**：审查 → 修复全部可执行项 → 复审，循环直到两轴都不再报可执行缺陷。与 Phase 2 报告规范并行：报告规范管 `.html` 长什么样（见 `scan-and-html.md`），本文件管审查怎样开始、怎样算结束。
+> 在通用 `code-review` 双轴审查之上的**本地硬性要求**：审查 → 修复全部可执行项 → 复审，循环直到两轴都不再报可执行缺陷。与 Phase 2 报告规范并行：报告规范管 `.html` 长什么样（见 `scan-and-html.md`），本文件管审查怎样开始、怎样算结束。进度文件在 `docs/architecture/deepening/YYYY-MM/progress-YYYY-MM-DD-HHmmss.md`（模板 `docs/architecture/deepening/_template.md`），轮次报告在 `docs/architecture/reviews/<date>-<slug>/`；两者与本文件一起构成 Phase 4 的完整契约。
 
 ## 1. 适用范围与审查范围
 
 - 用户明确要求「双轴审查」「审查到没有问题」「继续审查并修复」时。
 - 一轮架构加深（**2 个以上候选，或 10 个以上提交**）落地后的收口审查。
 - 只修单个小缺陷时不必启动完整双轴；一旦启动，按本文件退出条件收尾。
+
+### 轮次定义与顺序
+
+- **R1（正确性 / 规格双轴）：** 对照候选卡、`plan.md`、决策记录与仓库规约，审正确性、规格落地与代码质量问题。
+- **R2（清理 / 冗余防御双轴）：** R1 零问题后进入，审清理项：死代码、冗余守卫、根因修复后多余的防御、失效注释等；仍同时输出 Standards 与 Spec 两轴结论。
+- 两轮都不可跳过；每轮在各自范围内循环到两轴零问题。报告命名：R1 为 `<scope>-r1-rev<N>-report.md`，R2 为 `<scope>-r2-rev<N>-report.md`。
 
 ### 固定审查范围
 
@@ -21,18 +27,18 @@
 
 ### 单 scope 整轮审查（一次覆盖全部候选）
 
-单会话一轮、全部候选共用一个固定点时，允许只设一个汇总 scope（如 `{"deepening-round": ["adlo/**", ".husky/**"]}`）。两轴子代理仍各写独立 findings 文件（不入库，如 `.review-diffs/standards-r1-revN-findings.md` 与 `spec-r1-revN-findings.md`）；主代理只把两轴结果合并进同一份 `<scope>-r1-revN-report.md`，每条 finding 保留 `轴：Standards` / `轴：Spec` 标注，`上轮问题关闭情况` 按两轴分列。`check-review-gate` 仍只认这一份 scope 报告；根级钩子/配置变更记得把 `.husky/**` 等加入 scope。
+单会话一轮、全部候选共用一个固定点时，允许只设一个汇总 scope（如 `{"deepening-round": ["adlo/**", ".husky/**"]}`）。两轴子代理仍各写独立 findings 文件（不入库，如 `.review-diffs/standards-<phase>-revN-findings.md` 与 `.review-diffs/spec-<phase>-revN-findings.md`，`phase` 为 `r1` / `r2`）；主代理只把两轴结果合并进同一份 `<scope>-<phase>-revN-report.md`，每条 finding 保留 `轴：Standards` / `轴：Spec` 标注，`上轮问题关闭情况` 按两轴分列。`check-review-gate` 仍只认这份 scope 报告；根级钩子/配置变更记得把 `.husky/**` 等加入 scope。合并后运行 `pnpm --dir adlo run review:report -- check <报告路径>` 校验章节与结论行。
 
 ### Standards 轴
 
-- 输入：仓库已经文档化的规范（根 `AGENTS.md`、`adlo/AGENTS.md`、`.agents/rules/**`（含 `dev-rules`、`review-judgements`、`mandatory-testing`、`quality-gates`、`phase-boundary`、`hint-color-usage`、`rust-patterns`、`shell-encoding`）、`CONTRIBUTING.md`、`docs/development/project-engineering-constraints.md`、`docs/design-system/`、`GLOSSARY.md` 等）+ 固定的气味基线（Mysterious Name / Duplicated Code / Feature Envy / Data Clumps / Primitive Obsession / Repeated Switches / Shotgun Surgery / Divergent Change / Speculative Generality / Message Chains / Middle Man / Refused Bequest）。细则基线见 `../root-cause-to-close/references/review-brief.md` §2–§5。
+- 输入：仓库已经文档化的规范（根 `AGENTS.md`、`adlo/AGENTS.md`、`.agents/rules/**`（含 `dev-rules`、`review-judgements`、`mandatory-testing`、`quality-gates`、`phase-boundary`、`hint-color-usage`、`rust-patterns`、`shell-encoding`）、`CONTRIBUTING.md`、`docs/development/project-engineering-constraints.md`、`docs/design-system/`、`GLOSSARY.md` 等）+ 固定的气味基线（Mysterious Name / Duplicated Code / Feature Envy / Data Clumps / Primitive Obsession / Repeated Switches / Shotgun Surgery / Divergent Change / Speculative Generality / Message Chains / Middle Man / Refused Bequest）。细则基线共享 `../root-cause-to-close/references/review-brief.md` §2–§5。
 - 必须覆盖：**仓库规约、判断项、气味基线、副作用与安全、预存问题、优化机会、死代码、冗余守卫、多余的防御**。正当错误处理、系统边界校验、生产 `warn`/`error` 日志不算“多余防御”；工具已强制的不重复报。
 - 只报**工具拦不住**的问题；已被 lint / typecheck / 测试覆盖的机械问题不算发现。
 - 区分「硬性规范违反」与「判断项」；**判断项必须标 `optional`**。
 
 ### Spec 轴
 
-- 输入：本轮规格真源（`docs/architecture/reviews/<date>-<slug>/architecture-review.html` 的候选卡 + 同目录 `plan.md` + Matt 流程的 spec / issue / 工单 + 进度文件 + 相关 ADR）。
+- 输入：本轮规格真源（`docs/architecture/reviews/<date>-<slug>/architecture-review.html` 的候选卡 + 同目录 `plan.md` + Matt 流程的 spec / issue / 工单 + `docs/architecture/deepening/YYYY-MM/progress-*.md` + 相关 ADR）。
 - 本轮 `README.md` 的状态表只是**待验证声明**，不能当证据。
 - 只报：规格缺失 / 部分落地、实现错误、用户可感知的行为缺口、性能 / 资源目标与权衡未兑现或未如实标为假设；不要求规格未写的重构，不报范围蔓延以外的纯风格问题。
 
@@ -61,12 +67,25 @@
 1. 修复后**重新派发两轴子代理**，而不是自己宣布通过。
 2. 复审轮要显式复核上一轮每条发现是否真的关闭，以及修复是否引入回归（尤其是生命周期、清理、调度、错误路径）。
 3. 复审只派发 `last-review-sha...HEAD` 的 delta + 受影响候选；两轴都准备收口时再做一次全量确认（固定点仍取分支分叉点）。
-4. **退出条件：Standards 返回 `no actionable defects` 且 Spec 返回全部候选达标（`all <N> candidates meet their cards`）**。两条件同时满足才收口。
+4. **单轮退出条件：Standards 返回 `no actionable defects` 且 Spec 返回全部候选达标（`all <N> candidates meet their cards`）**。R1 达成后才启动 R2；R2 达成后才退出 Phase 4。
 5. 只有 `optional` 项时也收口，但在轮次 `README.md` 记录「optional，未修」及理由。
 6. 轮次收口时更新轮次 `README.md` 的候选状态、审查轮次与处置；最后确认工作树干净、改动是否已推送。
 
-## 6. 与报告规范、收尾的关系
+## 6. 轮次门控、归档与收尾
 
-- 审查循环的结论写进轮次 `README.md`；`architecture-review.html` 是当轮快照，不因复审回改历史结论。
-- 发现文档漂移 / 需同步术语 ADR 时写入 P5 待办台账（进度文件），不进代码需修复项；审查相关的代码修复与文档同步分开提交。
-- 最后把轮次 README 的状态与审查处置、最终验证（含性能 / 资源复测）证据记入进度文件，再进入 Phase 5（`root-cause-to-close` P5）与 Phase 6（P6 清理 + 总结；轮次目录是入库归档产物，不删除）。
+### 门控命令
+
+- R1 开始前：进度文件必须有 `- P3→P4 用户批准：是（YYYY-MM-DD）`（明确授权直接收尾写 `不需要（…）`）；跑 `node adlo/scripts/check-review-gate.mjs --phase r1 --progress <progress.md>`，失败不得派发 R1。
+- R1 零问题后启动 R2：派发前跑 `node adlo/scripts/check-review-gate.mjs --phase r2 --progress <progress.md>`。
+- 退出 Phase 4 前：跑 `node adlo/scripts/check-review-gate.mjs --phase exit --progress <progress.md>`（R1、R2 最新报告均须「需修复项：0」且 R2 至少一份报告）。
+- 生成快照时同样受门控：R1 rev1 需通过 `check-review-gate --phase r1`（`review-snapshot.mjs` 会按同一进度文件校验批准标记）。
+
+### 归档与 P6
+
+- 轮次目录 `docs/architecture/reviews/<date>-<slug>/`（`architecture-review.html`、`README.md`、`plan.md`）是入库归档产物，不删除；HTML 快照不回改历史结论。
+- Phase 4 **执行了双轴审查**时，P6 必须归档最新 R1 / R2 报告：
+  1. `node adlo/scripts/archive-review-reports.mjs --progress <docs/architecture/deepening/YYYY-MM/progress-*.md> --cleanup`：把 `.review-diffs` 最新报告复制到 `docs/architecture/deepening/<YYYY-MM>/reviews/<progress-stem>/`（含 `scopes.json`），校验格式与归档完整性后清理 `.review-diffs`。
+  2. `node adlo/scripts/check-review-gate.mjs --phase p6 --progress <progress.md>`：必须返回 OK；归档目录由进度文件所在目录推导，不写死 `root-cause-to-close`。
+- **不得**以「`.review-diffs` 里没有报告」为由跳过已执行审查的归档；只有本轮确实未执行双轴审查（例如仅单点小改且未启动 Phase 4）时，才在进度文件写「未执行双轴审查 + 原因」，且不伪造报告。
+- 发现文档漂移 / 需同步术语 ADR 时写入 Phase 5 待办台账（进度文件），不进代码需修复项；审查相关的代码修复与文档同步分开提交。
+- 最后把轮次 README 的状态与审查处置、最终验证（含性能 / 资源复测）证据记入进度文件，再进入 Phase 5 与 Phase 6（`SKILL.md` §5–§6；本技能自包含，不依赖 `root-cause-to-close` 的 P5/P6）。

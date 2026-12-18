@@ -7,7 +7,7 @@
 - 报告：[architecture-review.html](./architecture-review.html)（暗主题，自包含；Tailwind 与 Mermaid 走 CDN，图形需联网渲染）。
 - 每条候选都含：before/after 图、files、problem / solution、wins，以及「用大白话说」与「after 之后，请这样验」两段，方便落地后逐项复核。
 - 报告里的 `file:line` 以 `slot-1 @ 6c6246373`（v0.1.7）为准。
-- 进度文件：`docs/root-cause-to-close/2026-12/progress-2026-12-17-190412.md`（候选字段、实测数字与后续决策落盘于此）。
+- 进度文件：`docs/architecture/deepening/2026-12/progress-2026-12-17-190412.md`（候选字段、实测数字与后续决策落盘于此；2026-12-18 由 `docs/root-cause-to-close/2026-12/` 迁入独立目录）。
 
 ## 候选与状态
 
@@ -49,9 +49,9 @@
   - rev1：Standards 3 low + Spec 2 low（重叠 1）；修复提交 `086e192d1`、`e86e95126`、`d23ff2def`（死 helper/仅测试导出删除、失效/乱码注释修复、门控计划字段收窄与冗余守卫合并、`parseBaseArg` 收进 `git-scope.mjs` 替换 8 个脚本副本、`dsh.ts` 注释对齐 ADR-0042）。
   - rev2：Standards `no actionable defects`、Spec `all 12 candidates meet their cards`（均 0 缺陷）；`check-review-gate --phase exit` OK（R1 `deepening-round@rev3`、R2 `deepening-round@rev2` 均零）。
 - **optional 未修（记录理由）**：`adl-env` `source_for`/`slot_mut` 同构 match（重构收益低、非死代码）；`depLabels` 类型弱化；SDK README 未单列 `BUILTIN_TRANSLATE_PLUGIN_ID` 符号（描述行已含其值）；`pre-commit-plan` 单测标题措辞；`README_PATH` 正则可收窄；`EnvironmentSettings` 注释可指向 `ENV_DEPENDENCY_KEYS`；`default_browser` 部分写注册表预存行为（带失败用例说明）；webapp-host 端口顺序 helper 级锁定（生产入口直接调 helper）。详见两份 R2 rev1 findings「记录不修」。
-- **文档同步**：见 `docs/root-cause-to-close/2026-12/progress-2026-12-17-190412.md` P5 十类表态与台账；新增 ADR-0054 并登记；SPEC §6、env-dependency-management、builtin-browser、package-index、quality-gates、commands 及规则镜像已同步。
+- **文档同步**：见 `docs/architecture/deepening/2026-12/progress-2026-12-17-190412.md` P5 十类表态与台账；新增 ADR-0054 并登记；SPEC §6、env-dependency-management、builtin-browser、package-index、quality-gates、commands 及规则镜像已同步。
 - **最终状态**：已 ff 合并进 `main` 并对齐 `slot-1` / `slot-2`（三树同 @ `a8b3c3d9d`）；已推送 origin（GitHub）与 gitee，GitHub CI 通过；工作树干净，会话注册表已 `close --status merged`。
 
 ## 怎么复核
 
-- R1 rev1/rev2/rev3 与 R2 rev1/rev2 报告归档在 `.review-diffs/`（P6 清理时按流程归档/清理）；关键结论在本 README、round `plan.md` 与进度文件。
+- R1 rev1/rev2/rev3 与 R2 rev1/rev2 报告归档在 `docs/architecture/deepening/2026-12/reviews/progress-2026-12-17-190412/`（含 `scopes.json`）；关键结论在本 README、round `plan.md` 与进度文件。

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * CSS changes on the current diff must be backed by real computed-style evidence
- * recorded in the changed progress file (root-cause-to-close P3/P4), or carry an
- * explicit `ui-evidence-allow: <reason>` marker.
+ * recorded in the changed progress file (root-cause-to-close / architecture-deepening),
+ * or carry an explicit `ui-evidence-allow: <reason>` marker.
  *
  * Accepted evidence tokens: `ui-probe` or `getComputedStyle`.
  *
@@ -20,7 +20,10 @@ const ROOT = path.resolve(scriptDir, "../..");
 
 const UI_CSS_RE = /^adlo\/frontend\/src\/.+\.css$/;
 const GENERATED_CSS_RE = /^adlo\/frontend\/src\/styles\/vendor\//;
-const PROGRESS_RE = /^docs\/root-cause-to-close\/[^/]+\/progress-[^/]+\.md$/;
+export const PROGRESS_DIRS = [
+  /^docs\/root-cause-to-close\/[^/]+\/progress-[^/]+\.md$/,
+  /^docs\/architecture\/deepening\/[^/]+\/progress-[^/]+\.md$/,
+];
 
 export function isUiCssFile(relPath) {
   const normalized = relPath.replace(/\\/g, "/");
@@ -28,7 +31,8 @@ export function isUiCssFile(relPath) {
 }
 
 export function isProgressFile(relPath) {
-  return PROGRESS_RE.test(relPath.replace(/\\/g, "/"));
+  const normalized = relPath.replace(/\\/g, "/");
+  return PROGRESS_DIRS.some((pattern) => pattern.test(normalized));
 }
 
 export function hasUiEvidence(text) {

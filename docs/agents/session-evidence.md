@@ -1,13 +1,13 @@
 # 会话证据来源（Retro / 收尾排查）
 
-> 供 `retro` 与 `root-cause-to-close` 使用。本机 harness 不保证保留可检索的消息转录，结论必须能由磁盘证据复核；**找不到转录不是阻塞项**。
+> 供 `retro`、`root-cause-to-close` 与 `architecture-deepening` 使用。本机 harness 不保证保留可检索的消息转录，结论必须能由磁盘证据复核；**找不到转录不是阻塞项**。
 
 ## 可用来源（按可信度）
 
 | 来源 | 路径 | 内容 | 生命周期 |
 | --- | --- | --- | --- |
-| 进度文件 | `docs/root-cause-to-close/YYYY-MM/progress-*.md` | 决策、根因、命令与验证计数、P5/P6 结论 | 永久（入库） |
-| 审查报告 | `docs/root-cause-to-close/YYYY-MM/reviews/<progress-stem>/` | R1/R2 最终轮结论与「需修复项」 | 永久（入库） |
+| 进度文件 | `docs/root-cause-to-close/YYYY-MM/progress-*.md`（根因排查 / 收尾）或 `docs/architecture/deepening/YYYY-MM/progress-*.md`（架构加深） | 决策、根因、命令与验证计数、P5/P6 结论 | 永久（入库） |
+| 审查报告 | 进度文件同目录 `reviews/<progress-stem>/`（`docs/root-cause-to-close/...` 或 `docs/architecture/deepening/...`） | R1/R2 最终轮结论与「需修复项」 | 永久（入库） |
 | Shell 工具输出 | `<OpenCode 数据根>/shell/<project-hash>/*.out` | 每次命令的原样输出（门禁计数、失败堆栈、探针 JSON）。Adlo 托管 CLI 下形如 `<Adlo 数据根>\harnesses\opencode\managed\<大版本>\data\opencode\shell\...` | 本机；被杀掉/中止的命令可能不落盘 |
 | 门禁日志 | `$env:TEMP\adl-logs/<name>.log` + `<name>.json` | `check:all:log` / `release:build:log` 的完整输出与退出码；用 `wait:logged -- --name <name>` 读尾部，固定名重跑会归档上一轮到 `<name>.previous-<timestamp>/` | 临时 |
 | 应用日志 | `<repo>/.adl-logs/`、`adlo/.adl-logs/`、`adlo/.run-logs/` | 运行时 ERROR / WARN（见日志协议） | 7 天内 |

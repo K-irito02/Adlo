@@ -977,6 +977,8 @@ function main() {
     "",
     "`.agents/skills/root-cause-to-close/references/review-brief.md`（规约、气味基线、强制检查项、报告契约）。",
     "",
+    "architecture-deepening 的 Phase 4 另读 `.agents/skills/architecture-deepening/references/dual-axis-review.md`（双轴循环与归档契约）。",
+    "",
     "## 文件分组",
     "",
     groupLines,

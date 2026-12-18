@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -10,6 +10,7 @@ import {
   evaluateR1ZeroGate,
   evaluateSnapshotFreshness,
   filterEntriesByManifestScopes,
+  findLatestProgressFile,
   hasP3P4Approval,
   latestR1Reports,
   latestSnapshotEntries,
@@ -351,6 +352,30 @@ describe("snapshot freshness", () => {
       assert.deepEqual([...readArchiveScopes(dir)].sort(), ["a", "b"]);
       writeFileSync(path.join(dir, "scopes.json"), "{ not json");
       assert.equal(readArchiveScopes(dir).size, 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("finds the latest progress file across both independent progress roots", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "adl-progress-roots-"));
+    try {
+      const rcDir = path.join(dir, "docs", "root-cause-to-close", "2026-12");
+      const deepeningDir = path.join(dir, "docs", "architecture", "deepening", "2026-12");
+      mkdirSync(rcDir, { recursive: true });
+      mkdirSync(deepeningDir, { recursive: true });
+      const older = path.join(rcDir, "progress-2026-12-01-100000.md");
+      const newer = path.join(deepeningDir, "progress-2026-12-18-100000.md");
+      writeFileSync(older, "# old\n");
+      writeFileSync(newer, "# new\n");
+      utimesSync(older, new Date("2026-12-01T10:00:00Z"), new Date("2026-12-01T10:00:00Z"));
+      utimesSync(newer, new Date("2026-12-18T10:00:00Z"), new Date("2026-12-18T10:00:00Z"));
+      assert.equal(findLatestProgressFile(dir), newer);
+
+      const newest = path.join(rcDir, "progress-2026-12-19-100000.md");
+      writeFileSync(newest, "# newest\n");
+      utimesSync(newest, new Date("2026-12-19T10:00:00Z"), new Date("2026-12-19T10:00:00Z"));
+      assert.equal(findLatestProgressFile(dir), newest);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

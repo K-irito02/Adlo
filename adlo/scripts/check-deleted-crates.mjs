@@ -12,7 +12,8 @@
  *
  * Deliberately out of scope (historical records that legitimately quote old
  * names): docs/plans, docs/specs, docs/superpowers, docs/adr,
- * docs/knowledge-base, docs/root-cause-to-close, .workbuddy, .adl-logs.
+ * docs/knowledge-base, docs/root-cause-to-close, docs/architecture/deepening,
+ * .workbuddy, .adl-logs.
  *
  * Opt-out: put `stale-term-allow` on the same line (e.g. a migration note).
  *
@@ -79,7 +80,12 @@ function walk(dirAbsolute, out) {
   }
   for (const entry of fs.readdirSync(dirAbsolute, { withFileTypes: true })) {
     if (entry.isDirectory()) {
-      walk(path.join(dirAbsolute, entry.name), out);
+      const child = path.join(dirAbsolute, entry.name);
+      const relative = path.relative(ROOT, child).split(path.sep).join("/");
+      if (relative === "docs/architecture/deepening") {
+        continue;
+      }
+      walk(child, out);
       continue;
     }
     if (!entry.isFile() || !TEXT_FILE.test(entry.name)) {
