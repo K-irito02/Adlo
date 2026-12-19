@@ -246,5 +246,17 @@ describe('useBrowserPageMeta tab URL identity key', () => {
     const tabs = useAppStore.getState().browserTabs;
     expect(tabs.find((t) => t.id === 'tVideo')?.title).toBe('');
     expect(tabs.find((t) => t.id === 'tBase')?.title).toBe('');
+
+    // 正向：同 modal_id、不同 tracking 参数仍归一到同一视频标签并写入标题。
+    act(() => {
+      result.current.handlePageMeta({
+        url: 'https://a.com/p?modal_id=456&type=general&vd_source=tracking',
+        title: 'Video456',
+        favicon: '',
+      });
+    });
+    const updated = useAppStore.getState().browserTabs;
+    expect(updated.find((t) => t.id === 'tVideo')?.title).toBe('Video456');
+    expect(updated.find((t) => t.id === 'tBase')?.title).toBe('');
   });
 });
