@@ -44,9 +44,9 @@ agent_created: true
 
 ## 1. Phase 1：扫描加深机会（架构 + 性能 + 资源）
 
-**先读：** `references/scan-and-html.md`、`../improve-codebase-architecture/SKILL.md`、`../codebase-design/SKILL.md`；`GLOSSARY.md`、`docs/adr/README.md`、`docs/agents/domain.md`、相关 `.agents/rules/` 与 `docs/knowledge-base/`。用 `codegraph-knowledge-graph` 查符号/调用链/影响面；字面量用 `grep`。
+**先读：** `references/scan-and-html.md`、`../improve-codebase-architecture/SKILL.md`、`../codebase-design/SKILL.md`；`GLOSSARY.md`、`docs/adr/README.md`、`docs/agents/domain.md`、`docs/agents/agent-products.md`（单行生成物与 shell 陷阱）、相关 `.agents/rules/` 与 `docs/knowledge-base/`。用 `codegraph-knowledge-graph` 查符号/调用链/影响面；字面量用 `grep`。
 
-1. **定范围（YAGNI）：** 用户点名方向优先；否则 `git log --oneline` 找热点文件/区域，热点分散再扩网。只审高杠杆/近期变动区域，不列理论重构。可派 fresh context 子代理走查（结构、耦合、测试难点），主代理核对证据。
+1. **定范围（YAGNI）：** 用户点名方向优先；否则 `git log --oneline` 找热点文件/区域（统计用 `git log --format= --name-only <range>`，不用无过滤 `git show` / `git log -p`），热点分散再扩网。只审高杠杆/近期变动区域，不列理论重构。可派 fresh context 子代理走查（结构、耦合、测试难点），主代理核对证据。
 2. **架构候选（严格用 `codebase-design` 词汇：module / interface / implementation / depth / seam / adapter / leverage / locality）：**
    - 理解一个概念要在多个小模块间跳转；接口复杂度≈实现的浅模块；为可测试性抽出的纯函数但真实缺陷在调用处；跨接缝泄漏 / 强耦合；难通过接口测试。
    - 对可疑项做 **deletion test**：删掉后复杂度被集中 = 候选，被转移 = pass-through。
@@ -63,7 +63,7 @@ agent_created: true
 
 1. 按 `references/scan-and-html.md` §6（硬性规范）在 `docs/architecture/reviews/<YYYY-MM-DD>-<slug>/` 生成暗主题自包含 `architecture-review.html` + `README.md`（摘要、候选/状态表：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）、范围与未覆盖、下一步）+ `plan.md`（执行顺序、完成定义、落地要点）；**不写系统临时目录**。打开报告并告知路径。
 2. 执行 §6 全部要求，核心：仅暗色、无亮色 fallback/切换；Mermaid `theme:"dark"` 暗色变量与暗色 `classDef`/自绘图示；每候选保留 Before/After 图（并排约 320px）、files `path:line`、Problem/Solution 各一句、Wins ≤6、强度 badge、依赖 tag、ADR/规则 callout，并必含 `用大白话说`（Problem/Solution 后，3–5 句、不用 module/seam/interface/depth 术语，讲清摩擦表现/代码原因/after 后变化）与 `after 之后，请这样验`（两列：影响的层面/功能；桌面/浏览器各走一遍——入口/操作/观察点、能给命令就给、覆盖正常路径 + 一条边界 + 双端差异）。
-3. 自检与索引：`pnpm --dir adlo run check:docs-links` 绿；无头浏览器渲染确认 Mermaid 真 SVG 无 `Syntax error`（dump-dom 中 `<pre class="mermaid" data-processed="true">` 数=图数）；亮/暗两极确认对比度；更新 `docs/architecture/reviews/README.md` 轮次索引/「按能力域找候选」表；新目录首次出现时在 `docs/architecture/README.md` 的 `reviews/` 一节登记。
+3. 自检与索引：`pnpm --dir adlo run check:docs-links` 绿；`node adlo/scripts/check-review-html.mjs <report.html>` 确认 Mermaid 真 SVG、无 `Syntax error` 且逐块通过（见 `references/scan-and-html.md` §6）；暗色主题下确认对比度；更新 `docs/architecture/reviews/README.md` 轮次索引/「按能力域找候选」表；新目录首次出现时在 `docs/architecture/README.md` 的 `reviews/` 一节登记。
 4. 正文先给完整对照总表（编号/候选/类型/强度/性能资源影响/权衡风险/工作量）+ 报告路径 + Top recommendation；再按 §2.2 grilling 轮次让用户选择候选（全选/子集/优先级/暂不处理），结果写进度文件与轮次 README 状态表；此时不提接口方案。
 5. **Exit criteria：** HTML + README（+ `plan.md`）已生成并自检、打开；索引已更新；用户已选定候选（或明确停止）并落盘。
 

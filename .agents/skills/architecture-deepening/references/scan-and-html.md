@@ -6,7 +6,8 @@
 
 - 先读 `GLOSSARY.md`、`docs/adr/README.md`（按域定位 ADR）、`docs/agents/domain.md`，以及相关 `.agents/rules/`（`dev-rules`、`phase-boundary`、`hint-color-usage`、`rust-patterns` 等）与 `docs/knowledge-base/` 对应域。
 - 用 `codegraph-knowledge-graph` 查符号、调用链与变更影响面；字面量（i18n key、文案、CSS 类名、配置键、命令键值）用 `grep`；单文件细节直接 `read`。
-- 范围（YAGNI）：用户点名方向优先；否则 `git log --oneline` 往回走一段，找反复改动的热点文件 / 区域，热点把注意力先拉过去；热点分散再扩网。只审高杠杆、近期变动的区域，不求全量理论重构。
+- 读最近提交与热点时用安全概览命令：`git log --oneline -n 20`、`git show --stat --summary <sha>`、`git log --format= --name-only <range>`（再聚合热点）。不要无过滤运行 `git show` / `git log -p`——单行生成物（如 `thirdPartyNotices.generated.ts`）会输出 MB 级内容；临时统计脚本落到 `$env:TEMP` 再运行，细节见 [agent-products.md](../../../../docs/agents/agent-products.md#单行生成物)。
+- 范围（YAGNI）：用户点名方向优先；否则 `git log --oneline` 往回走一段，找反复改动的热点文件 / 区域（用上条命令统计），热点把注意力先拉过去；热点分散再扩网。只审高杠杆、近期变动的区域，不求全量理论重构。
 - 可派一个 fresh context 子代理走查代码库，自行走查也可以；子代理返回证据（文件:行、调用路径、测量方法），主代理核对后再成卡。
 
 ## 2. 词汇纪律（codebase-design）
@@ -179,11 +180,11 @@
 1. `pnpm --dir adlo run check:docs-links` 绿（报告/README/索引链接有效）。
 2. 用无头浏览器实际渲染一次，确认 Mermaid 图为真 SVG、无 `Syntax error`：
    ```powershell
-   # 例：Edge headless 截图 + dump-dom 统计
-   & "$env:ProgramFiles(x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --disable-gpu --no-first-run --user-data-dir="$env:TEMP\edge-arch" --virtual-time-budget=25000 --screenshot="$env:TEMP\arch.png" "file:///<报告绝对路径>"
+   # 仓库根执行；--screenshot 可选，用于同时落一张暗色截图
+   node adlo/scripts/check-review-html.mjs docs/architecture/reviews/<YYYY-MM-DD>-<slug>/architecture-review.html --screenshot "$env:TEMP\arch.png"
    ```
-   `dump-dom` 输出里 `<pre class="mermaid" data-processed="true">` 的个数应等于图数，且**逐块**确认每块都有非空 `<svg>`（含 `viewBox` 与节点 `<g>`，不是 `<g></g>`）且没有重复的 `<svg id="mermaid-...">`；全文件不含 `Syntax error`。只数 `data-processed` 不够：多图在同一毫秒并发渲染会共用一个 id，导致后续 `<pre>` 为空或节点被合并进前一张 SVG（仍未报 `Syntax error`）。
-3. 至少在亮 / 暗两极的显示器或截图上确认一次对比度（卡片、badge、琥珀 / 绿色提示块可读）。
+   脚本用无头 Edge/Chrome（`--dump-dom`）打印 `mermaidTotal` / `processed` / `withSvg` / `withNodes` / `svgIds` / `duplicateIds` / `emptyNodes` / `syntaxError`，并逐块断言每块都已处理且含带 `viewBox` 的非空 `<svg>` 与节点 `<g>`；有重复 `svg id`、某块缺少非空节点 `<g>` 或出现 `Syntax error` 时退出码非 0。可用 `--browser <path>` 或 `ADL_PROBE_BROWSER` 指定浏览器。只数 `data-processed` 不够：多图在同一毫秒并发渲染会共用一个 id，导致后续 `<pre>` 为空或节点被合并进前一张 SVG（仍未报 `Syntax error`）。
+3. 在暗色主题下对报告截图（或计算值）确认一次对比度：正文、卡片、tag / badge、琥珀或绿色提示块均清晰可读（WCAG 对比度）。
 
 ## 7. 交付时正文
 

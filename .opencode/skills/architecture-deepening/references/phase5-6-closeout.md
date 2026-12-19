@@ -23,6 +23,7 @@
 - 同步轮次 `README.md` 状态表 / 审查处置、`docs/architecture/reviews/README.md` 轮次与能力域表、`docs/architecture/README.md` 的 `reviews/` 登记。
 - 性能 / 资源测量结论（命令 / 环境 / 数字）写进度文件与对应文档。
 - 行为、术语或契约变化按 `domain-modeling` 同步 `GLOSSARY.md` 与 `docs/adr/`。
+- 本轮删除或改名模块 / 键时，把旧标识符与已淘汰措辞登记到 `adlo/scripts/check-stale-terms.mjs` 的 `STALE_TERMS`（允许行尾 `stale-term-allow`），避免旧名回潮到注释与测试标题。
 
 **Exit criteria：** 十类逐项表态；更新文件列出；规则 / 技能 / 规则镜像三目录哈希一致；`docs:index` 已重跑；轮次 README 与关键决策 / 性能证据已同步。
 
