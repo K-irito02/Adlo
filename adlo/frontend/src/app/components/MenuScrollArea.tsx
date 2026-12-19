@@ -1,4 +1,4 @@
-import React, { forwardRef, useCallback, type DependencyList, type HTMLAttributes } from 'react';
+import React, { forwardRef, type DependencyList, type HTMLAttributes } from 'react';
 import { useRevealScrollbar } from '../hooks/useRevealScrollbar';
 import { RevealScrollbar } from './RevealScrollbar';
 
@@ -12,7 +12,8 @@ interface MenuScrollAreaProps extends HTMLAttributes<HTMLDivElement> {
 
 /**
  * Menu-card scroll host: hides the native scrollbar and overlays the project's
- * thin vertical + horizontal scrollbars (same 3px -> 5px line visual).
+ * thin vertical scrollbar (3px -> 5px line). Menu cards are vertical lists;
+ * the horizontal axis stays clipped and has no scrollbar mounted.
  */
 export const MenuScrollArea = forwardRef<HTMLDivElement, MenuScrollAreaProps>(
   function MenuScrollArea(
@@ -20,16 +21,6 @@ export const MenuScrollArea = forwardRef<HTMLDivElement, MenuScrollAreaProps>(
     ref,
   ) {
     const vertical = useRevealScrollbar(measureDeps, 'vertical');
-    const horizontal = useRevealScrollbar(measureDeps, 'horizontal');
-    const { scrollRef: verticalRef } = vertical;
-    const { scrollRef: horizontalRef } = horizontal;
-    const setScrollRef = useCallback(
-      (el: HTMLDivElement | null) => {
-        verticalRef.current = el;
-        horizontalRef.current = el;
-      },
-      [verticalRef, horizontalRef],
-    );
 
     return (
       <div
@@ -37,28 +28,22 @@ export const MenuScrollArea = forwardRef<HTMLDivElement, MenuScrollAreaProps>(
         className={`adl-menu-scroll-host${className ? ` ${className}` : ''}`}
         onMouseEnter={(event) => {
           vertical.hoverProps.onMouseEnter();
-          horizontal.hoverProps.onMouseEnter();
           onMouseEnter?.(event);
         }}
         onMouseLeave={(event) => {
           vertical.hoverProps.onMouseLeave();
-          horizontal.hoverProps.onMouseLeave();
           onMouseLeave?.(event);
         }}
         {...rest}
       >
         <div
-          ref={setScrollRef}
+          ref={vertical.scrollRef}
           className={`adl-menu-scroll-area${scrollClassName ? ` ${scrollClassName}` : ''}`}
         >
           {children}
         </div>
         <RevealScrollbar
           controller={vertical.scrollable ? { ...vertical, visible: true } : vertical}
-        />
-        <RevealScrollbar
-          axis="horizontal"
-          controller={horizontal.scrollable ? { ...horizontal, visible: true } : horizontal}
         />
       </div>
     );

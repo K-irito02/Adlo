@@ -433,12 +433,6 @@ describe('settings panel narrow layout (方案 C+B+A)', () => {
     );
   });
 
-  it('dead horizontal reveal axis styles stay removed (superseded by HScrollbar)', () => {
-    // 横向 reveal 轴样式已随 settings 改用点态 HScrollbar 删除（无生产消费者）；
-    // 横向滚动条的唯一实现是 .adl-hscroll（见下一条断言）。
-    expect(revealCss).not.toContain("[data-axis='horizontal']");
-  });
-
   it('HScrollbar: persistent dot-indicator design matches the editor .adl-cm-hscroll', () => {
     // 常驻容器：底部 overlay（无 hover 显现门控 —— 组件按 scrollable 条件渲染）。
     const bar = groupRuleBody(revealCss, '.adl-hscroll');

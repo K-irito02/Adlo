@@ -55,8 +55,9 @@ const MENU_MIN_HEIGHT = 80;
 /**
  * 设置面板可复用自定义下拉（替代原生 select）。
  * 视觉对齐项目 adl-menu 菜单语言 + 设置灰底直角（--bg-muted / --radius-sm），
- * 滚动条复用项目 RevealScrollbar（overlay 悬停显现式，与文件树/剪贴板同源），
- * 菜单经 Portal 挂载到 body（fixed 定位），不受祖先 overflow 裁剪。
+ * 滚动条复用项目垂直 RevealScrollbar（overlay 悬停显现式，与文件树/剪贴板同源），
+ * 选项行按宽度省略、列表仅纵向滚动。菜单经 Portal 挂载到 body（fixed 定位），
+ * 不受祖先 overflow 裁剪。
  * 支持悬停预览回调、键盘导航（上下/回车/Esc）、点击外部关闭。
  * 纯前端组件，Tauri / 浏览器双端行为一致。
  */
@@ -90,18 +91,12 @@ export function SettingsSelect({
   // 否则每次渲染都重跑（scrollIntoView 回写 scrollTop 又触发 measure 重渲染 = 无限循环，
   // 日志实测 open/scroll 以 ~5ms 交替、scrollTop 被钉死在 75，这就是滚轮/拖拽失效与闪烁的根因）。
   const scrollbar = useRevealScrollbar([open, options.length, menuGeometry !== null]);
-  const horizontalScrollbar = useRevealScrollbar(
-    [open, options.length, menuGeometry !== null],
-    'horizontal',
-  );
   const listRef = scrollbar.scrollRef;
-  const horizontalListRef = horizontalScrollbar.scrollRef;
   const setListRef = useCallback(
     (el: HTMLUListElement | null) => {
       listRef.current = el as unknown as HTMLDivElement | null;
-      horizontalListRef.current = el as unknown as HTMLDivElement | null;
     },
-    [listRef, horizontalListRef],
+    [listRef],
   );
   // 仅键盘上下键导航才把高亮项滚入可见区；鼠标悬停不抢滚动。
   const keyboardNavRef = useRef(false);
@@ -398,14 +393,6 @@ export function SettingsSelect({
             </ul>
             <RevealScrollbar
               controller={scrollbar.scrollable ? { ...scrollbar, visible: true } : scrollbar}
-            />
-            <RevealScrollbar
-              axis="horizontal"
-              controller={
-                horizontalScrollbar.scrollable
-                  ? { ...horizontalScrollbar, visible: true }
-                  : horizontalScrollbar
-              }
             />
           </div>,
           document.body,

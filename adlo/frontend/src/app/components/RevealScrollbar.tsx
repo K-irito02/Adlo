@@ -1,27 +1,20 @@
-import type { RevealScrollbarAxis, RevealScrollbarController } from '../hooks/useRevealScrollbar';
+import type { RevealScrollbarController } from '../hooks/useRevealScrollbar';
 
 /** Marker attribute + selector shared with click-exemption consumers (decoupled from the CSS class name). */
 export const REVEAL_SCROLLBAR_ATTR = 'data-reveal-scrollbar';
 export const REVEAL_SCROLLBAR_SELECTOR = `[${REVEAL_SCROLLBAR_ATTR}]`;
 
 /**
- * Thin overlay scrollbar (vertical by default; horizontal uses the same 3px -> 5px line).
- * Vertical and horizontal share the same controller shape from `useRevealScrollbar`.
+ * Thin vertical overlay scrollbar (3px -> 5px line), driven by `useRevealScrollbar`.
  */
-export function RevealScrollbar({
-  controller,
-  axis = 'vertical',
-}: {
-  controller: RevealScrollbarController;
-  axis?: RevealScrollbarAxis;
-}) {
+export function RevealScrollbar({ controller }: { controller: RevealScrollbarController }) {
   if (!controller.scrollable) {
     return null;
   }
   const { visible, thumbStyle, thumbListeners } = controller;
   return (
     <div
-      className={`adl-reveal-scrollbar${axis === 'horizontal' ? ' adl-reveal-scrollbar--horizontal' : ''}`}
+      className="adl-reveal-scrollbar"
       data-reveal-scrollbar
       data-visible={visible}
       aria-hidden="true"

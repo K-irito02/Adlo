@@ -103,5 +103,5 @@ SQLite stores schema version, workspaces, sessions, tasks, approvals, audit reco
 - 系统媒体卡片（Windows SMTC）：宿主自建 `SystemMediaTransportControls` 会话（身份 `com.adlo.app`，进程/窗口 AUMID + HKCU `DisplayName`/`IconUri`）；本地媒体预览与内置浏览器标签页**同级、无优先级**，多播放源每 3 秒轮播；Chromium `MediaSessionService` 已关闭，标签页的站点 `navigator.mediaSession` 元数据与进度经注入脚本镜像进同一张卡片，卡片按钮按当前源路由
 - 系统能力：剪贴板历史、系统监视器、凭据存储（keyring + 加密文件降级）（通信/CI/GitHub 面板已随 remove-communicate-panel 删除，能力面 bridge/IPC 保留）
 - Zustand 切片模式（切片/action 数量以 `slicedStore.ts` 实测为准）+ 模块化分层（features/ + regions/）
-- CSS 设计 Token 亮暗主题 + 自定义 Tooltip + 自定义滚动条（菜单卡片统一细线垂直/水平 overlay 滚动条规范）
+- CSS 设计 Token 亮暗主题 + 自定义 Tooltip + 自定义滚动条（菜单卡片按需使用细线 overlay 滚动条：默认仅纵向，横向以省略/换行收口）
 - i18n 国际化（25 领域/语言，TCopyContext + useTCopy 上下文驱动，TypeScript satisfies 类型安全）

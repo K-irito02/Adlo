@@ -119,3 +119,20 @@ export function allExactRuleBodies(css: string, selector: string): string[] {
         : block.slice(open + 1, close).replace(/\/\*[\s\S]*?\*\//g, '');
     });
 }
+
+/** 类名 token 的边界匹配：覆盖裸类、复合类、后代、伪类/伪元素、:is() 与选择器组。 */
+function selectorReferencesClass(selector: string, className: string): boolean {
+  const escaped = className.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const classToken = new RegExp(`\\.${escaped}(?![A-Za-z0-9_-])`);
+  // 等价写法：[class~="name"] / [class="name"]。
+  const classAttribute = new RegExp(`\\[\\s*class\\s*~?=\\s*(["'])${escaped}\\1\\s*\\]`);
+  return classToken.test(selector) || classAttribute.test(selector);
+}
+
+/** 返回引用指定类名 token 的全部规则（复用 listRuleGroups 单一真源）。 */
+export function listRulesUsingClass(
+  css: string,
+  className: string,
+): { selector: string; body: string }[] {
+  return listRuleGroups(css).filter((rule) => selectorReferencesClass(rule.selector, className));
+}

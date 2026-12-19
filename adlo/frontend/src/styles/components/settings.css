@@ -23,7 +23,7 @@
   height: 100%;
   /* 内容区宽度地板（方案 A）= 堆叠布局的舒适最小宽。导航钳制与内容区
      min-width 共用本变量：面板可用宽 < 地板（导航展开 + 面板 ≲440px）时
-     内容区真正横向溢出 → 水平 RevealScrollbar 出现（此前 160px 与导航下限
+     内容区真正横向溢出 → 水平 HScrollbar 出现（此前 160px 与导航下限
      同源耦合，兜底滚动在数学上不可达）。 */
   --adl-settings-content-min: 280px;
   /* 导航宽度下限（方案 B 钳制共用）：与 uiSliceTypes.ts SETTINGS_NAVIGATOR_WIDTH_MIN
@@ -101,7 +101,7 @@
   border-right: none;
 }
 
-/* 内容区外层：垂直/水平 RevealScrollbar 的定位宿主（自身不滚动，
+/* 内容区外层：垂直 RevealScrollbar 与水平 HScrollbar 的定位宿主（自身不滚动，
    否则 abspos 滑块会随滚动容器一起位移）。
    约束：禁止 padding/border —— 水平点条的定位上下文即本层宽度，而滑块几何
    以横向滚动容器（content-host）的 clientWidth 为基准；两者失配则点位/滑块
@@ -886,7 +886,7 @@
 
 /* ---- Settings custom dropdown（可复用：替代原生 select） ----
    菜单经 Portal 挂 body（fixed 定位），不受祖先 overflow 裁剪；
-   滚动条复用项目 RevealScrollbar（overlay 悬停显现式，原生条隐藏）。 */
+   列表仅纵向滚动，滚动条复用项目垂直 RevealScrollbar（overlay 悬停显现式，原生条隐藏）。 */
 
 .adl-settings-dropdown {
   position: relative;
@@ -964,7 +964,8 @@
   gap: 1px;
   /* 240 菜单高 − 上下 padding（space-1×2）= 232，与 MENU_MAX_HEIGHT 对应 */
   max-height: 232px;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: none;
 }

@@ -136,7 +136,7 @@ describe('useRevealScrollbar', () => {
     expect(thumb.dataset.scrollable).toBe('true');
     expect(thumb.dataset.visible).toBe('true');
     // 比例宽 25px < 横轴下限 40（对齐编辑器 THUMB_MIN_WIDTH）→ 钳到 40。
-    // 横轴几何走 thumbLength/thumbOffset；RevealScrollbar 横轴消费 thumbStyle。
+    // 横轴几何走 thumbLength/thumbOffset（HScrollbar 消费）；竖轴 RevealScrollbar 消费 thumbStyle。
     expect(thumb.dataset.thumbLength).toBe('40');
     expect(thumb.dataset.thumbOffset).toBe('0');
   });

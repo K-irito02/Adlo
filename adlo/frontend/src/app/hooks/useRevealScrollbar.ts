@@ -10,7 +10,7 @@ import {
 } from 'react';
 
 /** 滚动条轴向：vertical 为项目通用竖条（文件树/剪贴板同源）；
- * horizontal 对齐编辑器/差异查看器 `.adl-cm-hscroll` 的横向条（底部 overlay）。 */
+ * horizontal 对齐编辑器/差异查看器 `.adl-cm-hscroll` 的横向几何（HScrollbar 消费）。 */
 export type RevealScrollbarAxis = 'vertical' | 'horizontal';
 
 export interface RevealScrollbarController {
@@ -24,7 +24,7 @@ export interface RevealScrollbarController {
   /** 滑块几何原始值（px）：横向消费者（HScrollbar）据此自行渲染点态滑块。 */
   thumbLength: number;
   thumbOffset: number;
-  /** 滑块样式：竖轴 height + translateY；横轴 width + translateX。 */
+  /** 竖轴滑块样式（RevealScrollbar 消费）；横轴消费者用 thumbLength / thumbOffset。 */
   thumbStyle: CSSProperties;
   thumbListeners: {
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
@@ -221,11 +221,11 @@ export function useRevealScrollbar(
   const thumb = computeThumb(geometry, axis);
   const visible = hovered && scrollable;
 
-  // 两轴滑块样式均由 RevealScrollbar 消费：竖轴用 height + translateY，横轴用 width + translateX。
+  // 滑块样式由竖轴 RevealScrollbar 消费（height + translateY）；横轴消费者（HScrollbar）使用 thumbLength / thumbOffset。
   const thumbStyle: CSSProperties =
     axis === 'vertical'
       ? { height: `${thumb.length}px`, transform: `translateY(${thumb.offset}px)` }
-      : { width: `${thumb.length}px`, transform: `translateX(${thumb.offset}px)` };
+      : {};
 
   return {
     scrollRef,

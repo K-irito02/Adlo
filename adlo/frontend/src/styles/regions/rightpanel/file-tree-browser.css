@@ -373,16 +373,6 @@
   z-index: 1000 !important;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
 }
-.adl-multitree-entry__menu-item--with-sub::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 100%;
-  width: 6px;
-  height: 100%;
-  background: transparent;
-}
-
 .adl-multitree-entry__menu-item--with-sub:hover {
   background: var(--bg-hover);
 }

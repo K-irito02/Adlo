@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { SettingsSelect } from './SettingsSelect';
 
 const OPTIONS = [
@@ -7,6 +7,23 @@ const OPTIONS = [
   { value: 'b', label: 'Beta' },
   { value: 'c', label: 'Gamma' },
 ];
+
+function setListOverflow(
+  list: HTMLElement,
+  box: {
+    scrollHeight: number;
+    clientHeight: number;
+    scrollWidth: number;
+    clientWidth: number;
+  },
+) {
+  Object.defineProperties(list, {
+    scrollHeight: { configurable: true, get: () => box.scrollHeight },
+    clientHeight: { configurable: true, get: () => box.clientHeight },
+    scrollWidth: { configurable: true, get: () => box.scrollWidth },
+    clientWidth: { configurable: true, get: () => box.clientWidth },
+  });
+}
 
 describe('SettingsSelect', () => {
   afterEach(() => {
@@ -339,5 +356,41 @@ describe('SettingsSelect', () => {
         writable: true,
       });
     }
+  });
+
+  it('renders no scrollbar when options only overflow horizontally', async () => {
+    render(<SettingsSelect value="a" options={OPTIONS} onChange={() => {}} label="Pick" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pick' }));
+    const list = document.querySelector('.adl-settings-dropdown__list') as HTMLElement;
+    setListOverflow(list, {
+      scrollHeight: 100,
+      clientHeight: 100,
+      scrollWidth: 400,
+      clientWidth: 100,
+    });
+    fireEvent.scroll(list);
+
+    await waitFor(() =>
+      expect(document.querySelectorAll('[data-reveal-scrollbar]')).toHaveLength(0),
+    );
+  });
+
+  it('renders only the vertical scrollbar when options overflow both axes', async () => {
+    render(<SettingsSelect value="a" options={OPTIONS} onChange={() => {}} label="Pick" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pick' }));
+    const list = document.querySelector('.adl-settings-dropdown__list') as HTMLElement;
+    setListOverflow(list, {
+      scrollHeight: 400,
+      clientHeight: 100,
+      scrollWidth: 400,
+      clientWidth: 100,
+    });
+    fireEvent.scroll(list);
+
+    await waitFor(() =>
+      expect(document.querySelectorAll('[data-reveal-scrollbar]')).toHaveLength(1),
+    );
+    const bar = document.querySelector('[data-reveal-scrollbar]') as HTMLElement;
+    expect(bar.className).toBe('adl-reveal-scrollbar');
   });
 });

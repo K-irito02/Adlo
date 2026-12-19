@@ -71,13 +71,13 @@ alwaysApply: false
 - 文档：[components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)
   → Context menu 章节
 
-### 菜单卡片滚动条规范（所有菜单卡片统一）
+### 菜单卡片滚动条规范（按需、默认仅纵向）
 
-- 所有可滚动菜单卡片（`.adl-menu__dropdown`、`.adl-hamburger__dropdown` / `__submenu`、`.adl-sidebar-menu`、`.adl-multitree-entry__menu`、`.adl-download-menu__list`、`.adl-changes-branch-list`、`.adl-git-vis__preset-menu`、设置下拉菜单）禁用系统原生滚动条，统一使用项目自定义细线滚动条：
-  - 垂直：`RevealScrollbar`（`useRevealScrollbar(..., 'vertical')`），3px 细线、hover/active 5px，颜色 `--text-muted` 34%→54%，圆角 999px，overlay 不占布局。
-  - 水平：`RevealScrollbar axis="horizontal"`（`useRevealScrollbar(..., 'horizontal')`），视觉/交互与垂直完全一致，配套使用。
-  - 菜单卡片根容器统一使用公共组件 `MenuScrollArea`（外层卡片类名 + `measureDeps`，内置隐藏原生条 `.adl-menu-scroll-area` 与垂直/水平双条）；设置下拉列表用 `useRevealScrollbar` + 两个 `RevealScrollbar`。
-- 禁止在菜单卡片内直接使用系统原生滚动条或自定义 `::-webkit-scrollbar` 宽条；原生条以 `scrollbar-width: none` + `::-webkit-scrollbar { display: none }` 隐藏。
+- 所有菜单卡片（`.adl-menu__dropdown`、`.adl-hamburger__dropdown` / `__submenu`、`.adl-sidebar-menu`、`.adl-multitree-entry__menu`、`.adl-download-menu__list`、`.adl-changes-branch-list`、`.adl-git-vis__preset-menu`、设置下拉菜单）禁用系统原生滚动条；使用滚动条前先判断该轴是否必要：
+  - 默认只提供垂直滚动：`RevealScrollbar`（`useRevealScrollbar(..., 'vertical')`），3px 细线、hover/active 5px，颜色 `--text-muted` 34%→54%，圆角 999px，overlay 不占布局。菜单卡片根容器使用公共组件 `MenuScrollArea`（外层卡片类名 + `measureDeps`，内层 `.adl-menu-scroll-area` 为 `overflow-y: auto; overflow-x: hidden`）；设置下拉列表用单个垂直 `RevealScrollbar`，列表同样 `overflow-y: auto; overflow-x: hidden`。
+  - 横向不默认提供滚动条：菜单卡片是纵向动作列表，长文案通过换行、省略号（如设置下拉选项 `text-overflow: ellipsis`）或卡片宽度上限收口；不要为菜单卡片成对加入水平 `RevealScrollbar`、横向控制器或越出卡片边界的透明桥接伪元素。
+  - 若未来确有无法收口的横向内容，先向用户说明为何不能靠换行/省略/布局解决、确认必要性后，再仅对该项显式设计水平滚动条。
+- 禁止在菜单卡片内直接使用系统原生滚动条或自定义 `::-webkit-scrollbar` 宽条；原生条以 `scrollbar-width: none` + `::-webkit-scrollbar { display: none }` 隐藏。嵌套子菜单展开时一级滚动区按现有 `:has(submenu) { overflow: visible }` 放行。
 - 实现真源：`adlo/frontend/src/app/components/MenuScrollArea.tsx`、`RevealScrollbar.tsx`、`styles/components/reveal-scrollbar.css`、`styles/components/menu-scroll-area.css`；规范文档见 [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md) → Context menu / Menu-card scrollbars。
 - 参考：[components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)
   → Menu-card scrollbars
