@@ -6,8 +6,6 @@ use adl_types::IpcResult;
 use adl_workspace::tree_cache_store::{
     TreeCacheOptions, TreeCacheStats, TreeCacheStore, validate_tree_cache_ttl,
 };
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use tauri::{AppHandle, State};
 
 /// 成功值包 `IpcResult` 信封（与 `download_*` 等命令的 `Ok(ipc(Ok(..)))` 同构的简写）。
@@ -15,212 +13,16 @@ fn ok_ipc<T>(value: T) -> Result<IpcResult<T>, AppError> {
     Ok(ipc(Ok(value)))
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StorageCategoryStatus {
-    pub key: String,
-    pub path: String,
-    pub movable: bool,
-    pub exists: bool,
-    pub bytes: u64,
-    pub files: u64,
-    pub foreign_files: Vec<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StorageReportDto {
-    pub at: i64,
-    pub ok: bool,
-    /// Plan B 落地：指针是否已切换持久化（true 时即使 ok=false 也不得重跑迁移）。
-    pub switched: bool,
-    pub moved_files: usize,
-    pub moved_bytes: u64,
-    pub removed_dirs: Vec<String>,
-    pub kept_dirs: Vec<KeptDirDto>,
-    pub retained: bool,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KeptDirDto {
-    pub path: String,
-    pub foreign_files: Vec<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PendingDto {
-    pub failed: bool,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StorageStatus {
-    pub mode: String,
-    pub root: String,
-    pub default_root: String,
-    pub categories: Vec<StorageCategoryStatus>,
-    pub locator_path: String,
-    pub pending: Option<PendingDto>,
-    pub last_report: Option<StorageReportDto>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StoragePathPatch {
-    pub mode: String,
-    #[serde(default)]
-    pub root: Option<String>,
-    #[serde(default)]
-    pub categories: HashMap<String, String>,
-    #[serde(default)]
-    pub retain_source: bool,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ForeignScanDto {
-    pub category: String,
-    pub root: String,
-    pub foreign_files: Vec<String>,
-}
-
-/// 单条预检问题（结构化，事项 9：携带分类供前端本地化展示 + 去重）。
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PreflightIssueDto {
-    /// 分类 key（与前端 `CATEGORY_COPY` 键一致）；`None` = 根级问题（如磁盘空间、root 检查）。
-    pub category: Option<String>,
-    pub message: String,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PreflightDto {
-    pub ok: bool,
-    pub errors: Vec<PreflightIssueDto>,
-    pub warnings: Vec<PreflightIssueDto>,
-    pub total_files: u64,
-    pub total_bytes: u64,
-    pub free_bytes: u64,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StorageApplyResult {
-    pub restart_required: bool,
-    pub preflight: PreflightDto,
-}
-
-/// patch → StorageSelection。未知 mode 报错；未知分类键忽略（前向安全）。
-pub fn patch_to_selection(patch: &StoragePathPatch) -> Result<st::StorageSelection, AppError> {
-    let mode = match patch.mode.as_str() {
-        "unified" => st::StorageMode::Unified,
-        "per_category" => st::StorageMode::PerCategory,
-        other => {
-            return Err(AppError::InvalidInput(format!("unknown storage mode: {other}")));
-        },
-    };
-    let mut categories = std::collections::BTreeMap::new();
-    for c in st::StorageCategory::ALL {
-        if let Some(path) = patch.categories.get(c.key()) {
-            if !path.trim().is_empty() {
-                categories.insert(c, std::path::PathBuf::from(path));
-            }
-        }
-    }
-    Ok(st::StorageSelection {
-        mode,
-        root: patch.root.as_ref().filter(|r| !r.trim().is_empty()).map(std::path::PathBuf::from),
-        categories,
-    })
-}
-
-/// 状态快照纯构造（`storage_get_status` 的重活部分）。
-///
-/// 必须在 blocking 线程执行 —— Tauri 同步命令在调用线程（WebView2 UI 线程）
+/// 状态快照在 blocking 线程执行 —— Tauri 同步命令在调用线程（WebView2 UI 线程）
 /// 内联执行，全部分类目录遍历（dsh-versions 下 6 万级文件）会把窗口卡成
 /// "未响应"（事项 9 根因：cdb 取证主线程停在 `dir_usage_limited` 的 `metadata`）。
-/// 命令层只做 `spawn_blocking` 转发，本函数保持纯同步以便单测。
-fn build_status_snapshot(svc: &st::StorageService) -> StorageStatus {
-    let locator = st::load_locator();
-    StorageStatus {
-        mode: match locator.selection.mode {
-            st::StorageMode::Unified => "unified".into(),
-            st::StorageMode::PerCategory => "per_category".into(),
-        },
-        root: svc.paths().root.to_string_lossy().to_string(),
-        default_root: svc.default_root().to_string_lossy().to_string(),
-        categories: category_statuses(svc),
-        locator_path: st::locator_path().to_string_lossy().to_string(),
-        pending: locator
-            .pending_migration
-            .as_ref()
-            .map(|p| PendingDto { failed: p.failed, error: p.error.clone() }),
-        last_report: locator.last_report.as_ref().map(report_dto),
-    }
-}
-fn category_statuses(svc: &st::StorageService) -> Vec<StorageCategoryStatus> {
-    let paths = svc.paths();
-    let foreign = st::scan_foreign(paths);
-    let foreign_for = |c: st::StorageCategory| -> Vec<String> {
-        foreign
-            .iter()
-            .find(|f| f.category == c)
-            .map(|f| f.foreign_files.clone())
-            .unwrap_or_default()
-    };
-    st::StorageCategory::ALL
-        .into_iter()
-        .map(|c| {
-            // path 报覆盖值语义（`override_dir`，round-trip 恒等，事项 9 根因修复）；
-            // 占用统计与存在性用实际解析路径 `dir(c)`（DB 类是文件、harnesses 是子目录）。
-            let actual = paths.dir(c);
-            let (bytes, files) = st::category_usage(c, &actual);
-            StorageCategoryStatus {
-                key: c.key().to_string(),
-                path: paths.override_dir(c).to_string_lossy().to_string(),
-                movable: !matches!(c, st::StorageCategory::DownloadsDefault),
-                exists: actual.exists(),
-                bytes,
-                files,
-                foreign_files: foreign_for(c),
-            }
-        })
-        .collect()
-}
-
-fn report_dto(r: &st::MigrationReport) -> StorageReportDto {
-    StorageReportDto {
-        at: r.at,
-        ok: r.ok,
-        switched: r.switched,
-        moved_files: r.moved_files,
-        moved_bytes: r.moved_bytes,
-        removed_dirs: r.removed_dirs.iter().map(|d| d.to_string_lossy().to_string()).collect(),
-        kept_dirs: r
-            .kept_dirs
-            .iter()
-            .map(|k| KeptDirDto {
-                path: k.path.to_string_lossy().to_string(),
-                foreign_files: k.foreign_files.clone(),
-            })
-            .collect(),
-        retained: r.retained,
-        error: r.error.clone(),
-    }
-}
-
+/// 命令层只做 `spawn_blocking` 转发；快照纯构造在 `adl_kernel::storage::status_snapshot`。
 #[tauri::command]
 pub async fn storage_get_status(
     state: State<'_, AppState>,
-) -> Result<IpcResult<StorageStatus>, AppError> {
-    // 重活进 blocking 线程（见 build_status_snapshot 文档）。
+) -> Result<IpcResult<st::StorageStatus>, AppError> {
     let svc = state.storage.clone();
-    let status = tokio::task::spawn_blocking(move || build_status_snapshot(&svc))
+    let status = tokio::task::spawn_blocking(move || st::status_snapshot(&svc))
         .await
         .map_err(|e| AppError::Internal(format!("storage status join failed: {e}")))?;
     ok_ipc(status)
@@ -229,30 +31,21 @@ pub async fn storage_get_status(
 #[tauri::command]
 pub async fn storage_scan_foreign_cmd(
     state: State<'_, AppState>,
-) -> Result<IpcResult<Vec<ForeignScanDto>>, AppError> {
+) -> Result<IpcResult<Vec<st::ForeignScanDto>>, AppError> {
     // 同 `storage_get_status`：全树扫描进 blocking 线程，不占 UI 线程。
     let paths = state.storage.paths().clone();
-    let out = tokio::task::spawn_blocking(move || {
-        st::scan_foreign(&paths)
-            .into_iter()
-            .map(|f| ForeignScanDto {
-                category: f.category.key().to_string(),
-                root: f.root.to_string_lossy().to_string(),
-                foreign_files: f.foreign_files,
-            })
-            .collect::<Vec<_>>()
-    })
-    .await
-    .map_err(|e| AppError::Internal(format!("storage foreign-scan join failed: {e}")))?;
+    let out = tokio::task::spawn_blocking(move || st::foreign_scan_dtos(&paths))
+        .await
+        .map_err(|e| AppError::Internal(format!("storage foreign-scan join failed: {e}")))?;
     ok_ipc(out)
 }
 
 #[tauri::command]
 pub async fn storage_preflight_cmd(
     state: State<'_, AppState>,
-    patch: StoragePathPatch,
-) -> Result<IpcResult<PreflightDto>, AppError> {
-    let selection = patch_to_selection(&patch)?;
+    patch: st::StoragePathPatch,
+) -> Result<IpcResult<st::PreflightDto>, AppError> {
+    let selection = st::patch_to_selection(&patch)?;
     ok_ipc(run_preflight_off_thread(&state, selection).await?)
 }
 
@@ -262,73 +55,30 @@ pub async fn storage_preflight_cmd(
 async fn run_preflight_off_thread(
     state: &AppState,
     selection: st::StorageSelection,
-) -> Result<PreflightDto, AppError> {
+) -> Result<st::PreflightDto, AppError> {
     let defaults = state.storage_defaults.clone();
     let from = state.storage.paths().clone();
     let dl = state.download_manager.clone();
-    tokio::task::spawn_blocking(move || preflight_snapshot(defaults, from, dl, &selection))
-        .await
-        .map_err(|e| AppError::Internal(format!("storage preflight join failed: {e}")))?
-}
-
-/// 预检快照纯构造：`from`/`to` 全树 walks，必须在 blocking 线程执行。
-fn preflight_snapshot(
-    defaults: st::StorageDefaults,
-    from: st::StoragePaths,
-    dl: std::sync::Arc<adl_browser::download_manager::DownloadManager>,
-    selection: &st::StorageSelection,
-) -> Result<PreflightDto, AppError> {
-    let to = st::StoragePaths::resolve(selection, &defaults);
-    let report = st::preflight(&from, &to);
-    let mut errors = Vec::new();
-    let mut warnings = Vec::new();
-    for issue in &report.issues {
-        let dto = PreflightIssueDto {
-            category: issue.category.map(|c| c.key().to_string()),
-            message: issue.message.clone(),
-        };
-        match issue.severity {
-            st::Severity::Error => errors.push(dto),
-            st::Severity::Warning => warnings.push(dto),
-        }
-    }
-    let free_bytes = dl.available_space_bytes(&to.root).unwrap_or(0);
-    if free_bytes > 0
-        && report.total_bytes > 0
-        && free_bytes < report.total_bytes + report.total_bytes / 10
-    {
-        errors.push(PreflightIssueDto {
-            category: None,
-            message: format!(
-                "insufficient disk space on target: need ~{} bytes, free {} bytes",
-                report.total_bytes + report.total_bytes / 10,
-                free_bytes
-            ),
-        });
-    }
-    Ok(PreflightDto {
-        ok: errors.is_empty(),
-        errors,
-        warnings,
-        total_files: report.total_files as u64,
-        total_bytes: report.total_bytes,
-        free_bytes,
+    tokio::task::spawn_blocking(move || {
+        let to = st::StoragePaths::resolve(&selection, &defaults);
+        // 可用空间经 `DownloadManager::available_space_bytes`（B3）获取；探测失败按 0 处理。
+        st::preflight_dto(&from, &to, |root| dl.available_space_bytes(root).ok())
     })
+    .await
+    .map_err(|e| AppError::Internal(format!("storage preflight join failed: {e}")))
 }
-
-// 可用空间经 `DownloadManager::available_space_bytes`（B3）获取，见 `storage_preflight_cmd`。
 
 #[tauri::command]
 pub async fn storage_set_paths(
     state: State<'_, AppState>,
-    patch: StoragePathPatch,
+    patch: st::StoragePathPatch,
     apply_now: bool,
-) -> Result<IpcResult<StorageApplyResult>, AppError> {
-    let to = patch_to_selection(&patch)?;
+) -> Result<IpcResult<st::StorageApplyResult>, AppError> {
+    let to = st::patch_to_selection(&patch)?;
     // 预检（含磁盘空间）；有硬错误则拒绝写入（直接调核心，不经 IpcResult 解包）。
     let preflight = run_preflight_off_thread(&state, to.clone()).await?;
     if !preflight.ok {
-        return ok_ipc(StorageApplyResult { restart_required: false, preflight });
+        return ok_ipc(st::StorageApplyResult { restart_required: false, preflight });
     }
     let mut locator = st::load_locator();
     locator.pending_migration = Some(st::PendingMigration {
@@ -343,7 +93,7 @@ pub async fn storage_set_paths(
 
     // 不在命令内重启：迁移在下次启动、DB 打开前执行。`restart_required` 告知前端
     // 是否应随即调用 `app_restart`。这样避免了「发散调用后返回」的不可达代码。
-    ok_ipc(StorageApplyResult { restart_required: apply_now, preflight })
+    ok_ipc(st::StorageApplyResult { restart_required: apply_now, preflight })
 }
 
 #[tauri::command]
@@ -436,106 +186,73 @@ pub fn app_restart(app: AppHandle) -> Result<IpcResult<()>, AppError> {
 mod tests {
     use super::*;
 
+    /// Wire-format lock: shell DTOs come from the shared kernel contract and
+    /// keep camelCase keys for cross-mode parity with adl-server.
     #[test]
-    fn patch_to_selection_unified_keeps_only_root() {
-        let patch = StoragePathPatch {
+    fn shared_dtos_serialize_with_camel_case_keys() {
+        let status = st::StorageStatus {
             mode: "unified".into(),
-            root: Some("D:/adl".into()),
-            categories: std::collections::HashMap::new(),
-            retain_source: false,
+            root: "/r".into(),
+            default_root: "/d".into(),
+            categories: vec![],
+            locator_path: "/l".into(),
+            pending: Some(st::PendingDto { failed: false, error: None }),
+            last_report: Some(st::StorageReportDto {
+                at: 1,
+                ok: true,
+                switched: true,
+                moved_files: 0,
+                moved_bytes: 0,
+                removed_dirs: vec![],
+                kept_dirs: vec![st::KeptDirDto { path: "/k".into(), foreign_files: vec![] }],
+                retained: false,
+                error: None,
+            }),
         };
-        let sel = patch_to_selection(&patch).unwrap();
-        assert_eq!(sel.mode, adl_kernel::storage::StorageMode::Unified);
-        assert_eq!(sel.root.as_deref(), Some(std::path::Path::new("D:/adl")));
-        assert!(sel.categories.is_empty());
+        let v = serde_json::to_value(status).unwrap();
+        assert!(v.get("defaultRoot").is_some());
+        assert!(v.get("locatorPath").is_some());
+        assert!(v["lastReport"].get("keptDirs").is_some());
+        assert!(v["lastReport"].get("movedFiles").is_some());
+
+        let preflight = st::PreflightDto {
+            ok: true,
+            errors: vec![],
+            warnings: vec![],
+            total_files: 3,
+            total_bytes: 9,
+            free_bytes: 0,
+        };
+        let v = serde_json::to_value(preflight).unwrap();
+        assert!(v.get("totalFiles").is_some());
+        assert!(v.get("totalBytes").is_some());
+        assert!(v.get("freeBytes").is_some());
+
+        let apply = st::StorageApplyResult {
+            restart_required: true,
+            preflight: st::PreflightDto {
+                ok: true,
+                errors: vec![],
+                warnings: vec![],
+                total_files: 0,
+                total_bytes: 0,
+                free_bytes: 0,
+            },
+        };
+        let v = serde_json::to_value(apply).unwrap();
+        assert!(v.get("restartRequired").is_some());
+        assert!(v.get("preflight").is_some());
     }
 
     #[test]
-    fn patch_to_selection_per_category_maps_known_keys() {
-        let mut categories = std::collections::HashMap::new();
-        categories.insert("clipboard".to_string(), "E:/clip".to_string());
-        let patch = StoragePathPatch {
-            mode: "per_category".into(),
-            root: None,
-            categories,
-            retain_source: true,
-        };
-        let sel = patch_to_selection(&patch).unwrap();
-        assert_eq!(sel.mode, adl_kernel::storage::StorageMode::PerCategory);
-        assert_eq!(
-            sel.categories.get(&adl_kernel::storage::StorageCategory::Clipboard),
-            Some(&std::path::PathBuf::from("E:/clip"))
-        );
-    }
+    fn path_patch_deserializes_camel_case_with_defaults() {
+        let patch: st::StoragePathPatch = serde_json::from_str(r#"{"mode":"unified"}"#).unwrap();
+        assert!(patch.root.is_none());
+        assert!(patch.categories.is_empty());
+        assert!(!patch.retain_source);
 
-    #[test]
-    fn patch_to_selection_rejects_unknown_mode() {
-        let patch = StoragePathPatch {
-            mode: "bogus".into(),
-            root: None,
-            categories: std::collections::HashMap::new(),
-            retain_source: false,
-        };
-        assert!(patch_to_selection(&patch).is_err());
-    }
-
-    #[test]
-    fn patch_to_selection_ignores_unknown_category_keys_and_blank_paths() {
-        let mut categories = std::collections::HashMap::new();
-        categories.insert("not_a_category".to_string(), "E:/x".to_string());
-        categories.insert("clipboard".to_string(), "   ".to_string());
-        let patch = StoragePathPatch {
-            mode: "per_category".into(),
-            root: Some("  ".into()),
-            categories,
-            retain_source: false,
-        };
-        let sel = patch_to_selection(&patch).unwrap();
-        assert!(sel.root.is_none(), "blank root must be treated as unset");
-        assert!(sel.categories.is_empty(), "unknown keys and blank paths are ignored");
-    }
-
-    #[test]
-    fn downloads_default_reports_zero_usage_without_walking() {
-        let dir =
-            std::env::temp_dir().join(format!("adl-shell-storage-usage-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("user-file.bin"), [0u8; 13]).unwrap();
-        // 即使目录内有用户文件也不遍历：设置值路径恒为 0。
-        assert_eq!(
-            st::category_usage(adl_kernel::storage::StorageCategory::DownloadsDefault, &dir),
-            (0, 0)
-        );
-        // 其它分类仍正常统计，证明只是该分类被短路。
-        assert_eq!(st::category_usage(adl_kernel::storage::StorageCategory::Config, &dir), (13, 1));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn build_status_snapshot_counts_harnesses_fixture() {
-        // 事项 9 根因回归：快照构造是纯函数（blocking 线程执行），给定 fixture
-        // 必须精确统计。harnesses 下 2 文件共 12 字节。
-        let base =
-            std::env::temp_dir().join(format!("adl-shell-storage-snap-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let root = base.join("root");
-        let harnesses = root.join("harnesses");
-        std::fs::create_dir_all(harnesses.join("sub")).unwrap();
-        std::fs::write(harnesses.join("a.bin"), [0u8; 5]).unwrap();
-        std::fs::write(harnesses.join("sub").join("b.bin"), [0u8; 7]).unwrap();
-        let defaults = st::StorageDefaults {
-            root: root.clone(),
-            credentials_dir: base.join("cred"),
-            downloads_dir: base.join("dl"),
-        };
-        let mut loc = st::StorageLocator::default();
-        loc.selection.root = Some(root);
-        let svc = st::StorageService::from_locator(&loc, &defaults);
-        let snap = build_status_snapshot(&svc);
-        let harnesses_status =
-            snap.categories.iter().find(|c| c.key == "harnesses").expect("harnesses status");
-        assert_eq!((harnesses_status.bytes, harnesses_status.files), (12, 2));
-        let _ = std::fs::remove_dir_all(&base);
+        let patch: st::StoragePathPatch =
+            serde_json::from_str(r#"{"mode":"per_category","retainSource":true}"#).unwrap();
+        assert!(patch.retain_source);
     }
 }
