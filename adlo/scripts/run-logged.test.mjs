@@ -96,6 +96,28 @@ test("worker preserves non-zero exit codes", () => {
   }
 });
 
+test("worker preserves separator-like tokens after --", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-logged-tokens-"));
+  try {
+    const fixture = join(dir, "echo-args.mjs");
+    writeFileSync(fixture, 'process.stdout.write(process.argv.slice(2).join(" ") + "\\n");\n');
+    const metaPath = join(dir, "tokens.meta.json");
+    writeFileSync(
+      metaPath,
+      JSON.stringify({
+        name: "tokens",
+        command: `"${process.execPath}" "${fixture}" --tests-only --base merge-base`,
+        cwd: dir,
+      }),
+    );
+    const result = runWorker(metaPath);
+    assert.equal(result.exitCode, 0);
+    assert.match(readFileSync(join(dir, "tokens.log"), "utf8"), /--tests-only --base merge-base/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("forced rerun archives prior evidence and starts a fresh fixed-name job", async () => {
   const dir = mkdtempSync(join(tmpdir(), "adl-logged-rerun-"));
   try {

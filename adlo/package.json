@@ -131,6 +131,7 @@
     "check:repo:log": "node ./scripts/run-logged.mjs start --name check-repo --force -- pnpm run check:repo",
     "check:changed:log": "node ./scripts/run-logged.mjs start --name check-changed --force -- pnpm --dir frontend run check:changed",
     "check:review:log": "node ./scripts/run-logged.mjs start --name check-review --force -- pnpm --dir frontend run check:review",
+    "review-tests:log": "node ./scripts/run-logged.mjs start --name review-tests --force -- node ./frontend/scripts/check-changed.mjs --tests-only --base merge-base",
     "cargo:clippy:log": "node ./scripts/run-logged.mjs start --name cargo-clippy --force -- pnpm run cargo:clippy",
     "release:build:log": "node ./scripts/run-logged.mjs start --name release-build --force -- pnpm run release:build",
     "release:build:local:log": "node ./scripts/run-logged.mjs start --name release-build-local --force -- pnpm run release:build:local",

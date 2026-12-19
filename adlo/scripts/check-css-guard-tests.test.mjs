@@ -38,6 +38,33 @@ describe("check-css-guard-tests", () => {
     assert.ok(issues.some((issue) => /duplicates canonical helper/.test(issue.message)));
   });
 
+  it("flags local copies of the class-selector guard helper", () => {
+    const text =
+      VALID + `\nfunction listRulesUsingClass(css: string, cls: string) { return []; }\n`;
+    const issues = scanCssGuardTest("adlo/frontend/src/styles/foo.test.ts", text);
+    assert.ok(issues.some((issue) => /duplicates canonical helper/.test(issue.message)));
+  });
+
+  it("rejects vacuous raw attribute-selector negative assertions", () => {
+    const text = VALID.replace(
+      `expect(ruleBody(css, ".x")).toContain("color");`,
+      `expect(css).not.toContain("[data-axis='horizontal']");`,
+    );
+    const issues = scanCssGuardTest("adlo/frontend/src/styles/foo.test.ts", text);
+    assert.ok(issues.some((issue) => /negative selector assertion/.test(issue.message)));
+  });
+
+  it("accepts negative selector guards delegated to listRulesUsingClass", () => {
+    const text = VALID.replace(
+      `import { ruleBody } from "./testing/cssRules";`,
+      `import { listRulesUsingClass, ruleBody } from "./testing/cssRules";`,
+    ).replace(
+      `expect(ruleBody(css, ".x")).toContain("color");`,
+      `expect(listRulesUsingClass(css, "x")).toHaveLength(0);`,
+    );
+    assert.deepEqual(scanCssGuardTest("adlo/frontend/src/styles/foo.test.ts", text), []);
+  });
+
   it("ignores non-CSS-reading tests and non-style tests", () => {
     assert.deepEqual(
       scanCssGuardTest(

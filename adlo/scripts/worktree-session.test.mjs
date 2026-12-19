@@ -4,6 +4,7 @@ import {
   classifyActiveClaims,
   delegatedCommitHint,
   isCodePath,
+  parseArgs,
   remainingActiveHint,
 } from "./worktree-session.mjs";
 
@@ -62,4 +63,13 @@ test("remainingActiveHint tells how to retire leftover active claims", () => {
   assert.match(hint[0], /other active claim\(s\) remain: old/);
   assert.match(hint[1], /worktree:session -- close <old-session> --status done/);
   assert.match(hint[2], /worktree:sessions -- --stale-only/);
+});
+
+test("help commands and --help request usage output", () => {
+  for (const argv of [["--help"], ["-h"], ["help"]]) {
+    const parsed = parseArgs(argv);
+    assert.equal(parsed.help, true, argv.join(" "));
+    assert.equal(parsed.command, "help", argv.join(" "));
+  }
+  assert.equal(parseArgs(["claim", "x", "--help"]).help, true);
 });

@@ -26,6 +26,7 @@ test("worktree:env points a missing slot registry at the claim command and direc
   const source = readFileSync(new URL("./worktree-env.mjs", import.meta.url), "utf8");
   assert.match(source, /isPoolWorktree && registry === "missing"/);
   assert.match(source, /worktree:session -- claim/);
+  assert.match(source, /worktree:session -- --help/);
   assert.match(source, /sessionsDirFor\(toplevel\)/);
 });
 

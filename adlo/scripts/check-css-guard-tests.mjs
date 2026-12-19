@@ -23,12 +23,15 @@ const CANONICAL_HELPERS = [
   "exactRuleBody",
   "listRuleGroups",
   "allExactRuleBodies",
+  "listRulesUsingClass",
 ];
 const ENV_RE = /^\s*\/\/\s*@vitest-environment\s+(node|jsdom)\s*$/;
 const CSS_RULES_IMPORT_RE = /from\s+["'][^"']*testing\/cssRules(?:\.ts)?["']/;
 const LOCAL_HELPER_RE = new RegExp(
   `^\\s*(?:export\\s+)?(?:async\\s+)?function\\s+(${CANONICAL_HELPERS.join("|")})\\b`,
 );
+/** 负向原始选择器断言：属性选择器字面量（如 `[data-axis='horizontal']`）极易写成永不命中的空转守卫。 */
+const RAW_NEGATIVE_ATTRIBUTE_SELECTOR_RE = /\.not\.toContain\s*\(\s*(['"`])\s*\[/;
 
 export function isCssGuardTest(relPath) {
   const normalized = relPath.replace(/\\/g, "/");
@@ -67,6 +70,14 @@ export function scanCssGuardTest(relPath, text) {
         file,
         line: index + 1,
         message: `duplicates canonical helper \`${match[1]}\`; import it from \`styles/testing/cssRules\``,
+      });
+    }
+    if (RAW_NEGATIVE_ATTRIBUTE_SELECTOR_RE.test(line)) {
+      issues.push({
+        file,
+        line: index + 1,
+        message:
+          "negative selector assertion on a raw attribute-selector literal; use `listRulesUsingClass` / `listRuleGroups` with a positive-control self-check instead of string containment",
       });
     }
   });

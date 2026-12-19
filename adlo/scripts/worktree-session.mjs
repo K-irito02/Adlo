@@ -69,9 +69,11 @@ function readEntry(file) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
+  const first = argv[0] ?? "list";
+  const help = first === "help" || first === "--help" || first === "-h";
   const options = {
-    command: argv[0] ?? "list",
+    command: help ? "help" : first,
     name: null,
     scopes: [],
     contracts: [],
@@ -80,7 +82,7 @@ function parseArgs(argv) {
     status: "done",
     mergedInto: "main",
     mergeCommit: null,
-    help: false,
+    help,
   };
   const positional = [];
   for (let index = 1; index < argv.length; index += 1) {

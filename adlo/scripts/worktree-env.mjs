@@ -88,7 +88,7 @@ if (isPoolWorktree && registry === "missing") {
   console.error(
     "[worktree:env] registry: no active entry for this session; claim with " +
       "`pnpm --dir adlo run worktree:session -- claim <name>` " +
-      `(dir: ${sessionsDirFor(toplevel)})`,
+      `(dir: ${sessionsDirFor(toplevel)}; usage: \`pnpm --dir adlo run worktree:session -- --help\`)`,
   );
 }
 

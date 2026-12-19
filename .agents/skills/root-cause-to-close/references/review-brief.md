@@ -19,7 +19,7 @@ pnpm --dir adlo run check:review:log
 pnpm --dir adlo run wait:logged -- --name check-review --tail 120
 # 派发审查前再跑一次「只跑受影响测试」（几十秒到数分钟）：生产签名/参数变化导致的
 # 用例失效在复审之前暴露，不要拖到完整门禁（2026-12-13 实测：晚一轮才发现，多耗两轮复审）。
-pnpm --dir adlo run run:logged start --name review-tests --force -- pnpm --dir frontend run check:changed -- --tests-only --base merge-base
+pnpm --dir adlo run review-tests:log
 pnpm --dir adlo run wait:logged -- --name review-tests --tail 120
 # 多事项会话的后续 rev：只覆盖上一轮快照以来的改动；纯 TS 轮次不会再跑 Rust clippy。
 pnpm --dir frontend run check:review:since -- --base <last-rev-sha>
