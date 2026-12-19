@@ -9,16 +9,6 @@ export const mockBrowser: BrowserBridge = {
     _tabId: string,
     _bounds: { x: number; y: number; width: number; height: number }
   ) => Promise.resolve(),
-  dividerStripShow: (
-    _bounds: { x: number; y: number; width: number; height: number },
-    _theme: { line: string; glow: string },
-    _ariaLabel: string,
-    _lang: string
-  ) => Promise.resolve(),
-  dividerStripSetBounds: (
-    _bounds: { x: number; y: number; width: number; height: number }
-  ) => Promise.resolve(),
-  dividerStripHide: () => Promise.resolve(),
   memoryPressure: () => Promise.resolve(false),
   goBackTab: (_tabId: string) => Promise.resolve(false),
   goForwardTab: (_tabId: string) => Promise.resolve(false),

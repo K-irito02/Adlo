@@ -4,7 +4,6 @@ pub mod browser;
 pub mod browser_memory;
 pub(crate) mod browser_webview_setup;
 pub mod default_browser;
-pub mod divider_strip;
 pub mod download_commands;
 pub mod file_save;
 pub mod media_session;

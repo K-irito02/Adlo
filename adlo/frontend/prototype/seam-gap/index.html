@@ -1,0 +1,1214 @@
+<!doctype html>
+<!-- PROTOTYPE ONLY — 五套接缝留白视觉变体，经 ?variant=A|B|C|D|E 切换；不参与产品打包。 -->
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>原型 · 接缝留白间隙（A–E）</title>
+    <link rel="stylesheet" href="../../src/styles/index.css" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        background: #0e0e0e;
+        font-family: var(--font-sans);
+      }
+
+      /* ── Prototype-only theme tokens ─────────────────────────────── */
+      html[data-theme='dark'] .sg-shell {
+        --sg-panel: #141414;
+        --sg-panel-lift: #1c1c1c;
+        --sg-shell: #0d0d0d;
+        --sg-gap: #0b0b0b;
+        --sg-gap-soft: #101010;
+        --sg-line: rgba(255, 255, 255, 0.58);
+        --sg-hairline: rgba(255, 255, 255, 0.16);
+        --sg-pill: rgba(255, 255, 255, 0.2);
+        --sg-card: #191919;
+        --sg-card-line: rgba(255, 255, 255, 0.07);
+        --sg-ink: #dedede;
+        --sg-muted: #858585;
+        --sg-faint: rgba(255, 255, 255, 0.06);
+        --sg-mock-bg: #121212;
+        --sg-mock-soft: rgba(255, 255, 255, 0.04);
+        --sg-mock-line: rgba(255, 255, 255, 0.07);
+        --sg-tile: rgba(255, 255, 255, 0.05);
+        --sg-accent: #d7a85a;
+      }
+      html[data-theme='light'] .sg-shell {
+        --sg-panel: #f8f8f8;
+        --sg-panel-lift: #ffffff;
+        --sg-shell: #ededed;
+        --sg-gap: #ececec;
+        --sg-gap-soft: #f0f0f0;
+        --sg-line: rgba(34, 34, 34, 0.5);
+        --sg-hairline: rgba(34, 34, 34, 0.14);
+        --sg-pill: rgba(34, 34, 34, 0.16);
+        --sg-card: #ffffff;
+        --sg-card-line: rgba(34, 34, 34, 0.08);
+        --sg-ink: #222222;
+        --sg-muted: #777777;
+        --sg-faint: rgba(34, 34, 34, 0.05);
+        --sg-mock-bg: #f4f4f4;
+        --sg-mock-soft: rgba(34, 34, 34, 0.04);
+        --sg-mock-line: rgba(34, 34, 34, 0.07);
+        --sg-tile: rgba(34, 34, 34, 0.045);
+        --sg-accent: #b7791f;
+      }
+
+      /* ── Shell mock ──────────────────────────────────────────────── */
+      .sg-shell {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        height: 100dvh;
+        min-height: 0;
+        overflow: hidden;
+        background: var(--sg-panel);
+        color: var(--sg-ink);
+        --sg-gap-w: 8px;
+        --sg-right-w: clamp(360px, 41vw, 560px);
+      }
+      .sg-shell[data-variant='B'] {
+        --sg-gap-w: 12px;
+      }
+      .sg-shell[data-variant='C'] {
+        --sg-gap-w: 10px;
+      }
+      .sg-shell[data-variant='D'] {
+        --sg-gap-w: 14px;
+      }
+      .sg-shell[data-variant='E'] {
+        --sg-gap-w: 10px;
+      }
+
+      .sg-titlebar {
+        flex: 0 0 36px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 0 12px;
+        background: var(--sg-panel);
+        border-bottom: 1px solid var(--sg-card-line);
+        color: var(--sg-muted);
+        font-size: 11px;
+        user-select: none;
+      }
+      .sg-titlebar__brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        color: var(--sg-ink);
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+      .sg-titlebar__mark {
+        width: 14px;
+        height: 14px;
+        border-radius: 4px;
+        background: linear-gradient(135deg, #d7a85a, #8f5f2e);
+      }
+      .sg-titlebar__center {
+        flex: 1;
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--sg-muted);
+      }
+      .sg-titlebar__controls {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        opacity: 0.7;
+      }
+      .sg-titlebar__controls span {
+        width: 18px;
+        text-align: center;
+        line-height: 18px;
+        border-radius: 3px;
+        font-size: 11px;
+      }
+      .sg-titlebar__controls span:last-child:hover {
+        background: rgba(232, 17, 35, 0.8);
+        color: #fff;
+      }
+
+      .sg-body {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) var(--sg-gap-w) var(--sg-right-w);
+        background: transparent;
+      }
+      .sg-pane {
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background: var(--sg-panel);
+        position: relative;
+      }
+      .sg-pane--center {
+        grid-column: 1;
+      }
+      .sg-seam {
+        grid-column: 2;
+        position: relative;
+        min-width: 0;
+        cursor: col-resize;
+        touch-action: none;
+        user-select: none;
+        background: var(--sg-gap);
+      }
+      .sg-pane--right {
+        grid-column: 3;
+      }
+      .sg-shell.is-dragging,
+      .sg-shell.is-dragging * {
+        cursor: col-resize !important;
+        user-select: none !important;
+      }
+      .sg-shell.is-dragging .sg-seam,
+      .sg-shell.is-dragging .sg-seam::after,
+      .sg-shell.is-dragging .sg-seam::before {
+        --sg-with-drag: 1;
+      }
+
+      /* ── Shared hover/drag indicator (A / C / E, and B hairline) ─── */
+      .sg-seam::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        top: 0;
+        bottom: 0;
+        width: 3px;
+        transform: translateX(-50%);
+        border-radius: 2px;
+        background: var(--sg-line);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 120ms ease;
+      }
+      .sg-seam:hover::after,
+      .sg-shell.is-dragging .sg-seam::after {
+        opacity: 1;
+      }
+
+      /* ── Variant A · 极简暗缝 ───────────────────────────────────── */
+      .sg-shell[data-variant='A'] .sg-seam {
+        background: var(--sg-gap);
+      }
+
+      /* ── Variant B · 发丝线留白 ─────────────────────────────────── */
+      .sg-shell[data-variant='B'] .sg-seam {
+        background: var(--sg-gap-soft);
+      }
+      .sg-shell[data-variant='B'] .sg-seam::after {
+        display: none;
+      }
+      .sg-shell[data-variant='B'] .sg-seam::before {
+        content: '';
+        position: absolute;
+        left: 50%;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        transform: translateX(-50%);
+        background: var(--sg-hairline);
+        pointer-events: none;
+        transition:
+          width 120ms ease,
+          background-color 120ms ease;
+      }
+      .sg-shell[data-variant='B'] .sg-seam:hover::before,
+      .sg-shell[data-variant='B'].is-dragging .sg-seam::before {
+        width: 3px;
+        background: var(--sg-line);
+      }
+
+      /* ── Variant C · 圆角卡片留白（TRAE-like） ─────────────────── */
+      .sg-shell[data-variant='C'] {
+        background: var(--sg-shell);
+      }
+      .sg-shell[data-variant='C'] .sg-body {
+        padding: 8px;
+        background: var(--sg-shell);
+      }
+      .sg-shell[data-variant='C'] .sg-pane {
+        background: var(--sg-panel-lift);
+        border: 1px solid var(--sg-card-line);
+        border-radius: 10px;
+        box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12);
+      }
+      .sg-shell[data-variant='C'] .sg-seam {
+        background: transparent;
+      }
+      .sg-shell[data-variant='C'] .sg-seam::after {
+        width: 3px;
+      }
+
+      /* ── Variant D · 握柄式宽留白 ──────────────────────────────── */
+      .sg-shell[data-variant='D'] .sg-seam {
+        background: var(--sg-gap);
+      }
+      .sg-shell[data-variant='D'] .sg-seam::after {
+        display: none;
+      }
+      .sg-seam__grip {
+        display: none;
+      }
+      .sg-shell[data-variant='D'] .sg-seam__grip {
+        display: block;
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 4px;
+        height: 36px;
+        transform: translate(-50%, -50%);
+        border-radius: 999px;
+        background: var(--sg-pill);
+        box-shadow: inset 0 0 0 1px var(--sg-card-line);
+        opacity: 0.55;
+        pointer-events: none;
+        transition:
+          opacity 140ms ease,
+          width 140ms ease,
+          height 140ms ease,
+          background-color 140ms ease;
+      }
+      .sg-shell[data-variant='D'] .sg-seam:hover .sg-seam__grip,
+      .sg-shell[data-variant='D'].is-dragging .sg-seam__grip {
+        opacity: 1;
+        width: 3px;
+        height: 64px;
+        background: var(--sg-line);
+      }
+
+      /* ── Variant E · 提亮面板留白 ──────────────────────────────── */
+      .sg-shell[data-variant='E'] {
+        background: var(--sg-shell);
+      }
+      .sg-shell[data-variant='E'] .sg-titlebar {
+        background: var(--sg-shell);
+      }
+      .sg-shell[data-variant='E'] .sg-pane {
+        background: var(--sg-panel-lift);
+      }
+      .sg-shell[data-variant='E'] .sg-seam {
+        background: var(--sg-shell);
+      }
+
+      /* ── Browser mock chrome ───────────────────────────────────── */
+      .sg-toolbar {
+        flex: 0 0 40px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px;
+        border-bottom: 1px solid var(--sg-card-line);
+        background: var(--sg-panel);
+        color: var(--sg-muted);
+        font-size: 11px;
+        user-select: none;
+      }
+      .sg-shell[data-variant='C'] .sg-toolbar,
+      .sg-shell[data-variant='E'] .sg-toolbar {
+        background: var(--sg-panel-lift);
+      }
+      .sg-navdots {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-right: 2px;
+      }
+      .sg-navdots i {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--sg-faint);
+      }
+      .sg-navdots i:first-child {
+        background: rgba(255, 255, 255, 0.16);
+      }
+      html[data-theme='light'] .sg-navdots i:first-child {
+        background: rgba(34, 34, 34, 0.14);
+      }
+      .sg-toolbar__btn {
+        width: 24px;
+        height: 24px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 5px;
+        color: var(--sg-muted);
+        font-size: 13px;
+        line-height: 1;
+      }
+      .sg-address {
+        flex: 1;
+        min-width: 0;
+        height: 26px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 10px;
+        border-radius: 7px;
+        background: var(--sg-mock-soft);
+        border: 1px solid var(--sg-card-line);
+        color: var(--sg-ink);
+        font-size: 11px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .sg-address__mark {
+        width: 12px;
+        height: 12px;
+        border-radius: 3px;
+        background: var(--sg-faint);
+        flex: 0 0 auto;
+      }
+      .sg-address__host {
+        color: var(--sg-ink);
+      }
+      .sg-address__path {
+        color: var(--sg-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .sg-toolbar__right {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+      }
+
+      /* ── Mock page content ─────────────────────────────────────── */
+      .sg-content {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+        background: var(--sg-mock-bg);
+        position: relative;
+      }
+      .sg-shell[data-variant='C'] .sg-content,
+      .sg-shell[data-variant='E'] .sg-content {
+        background: var(--sg-mock-bg);
+      }
+      .sg-page {
+        height: 100%;
+        overflow: auto;
+        scrollbar-width: none;
+      }
+      .sg-page::-webkit-scrollbar {
+        display: none;
+      }
+
+      /* Center: Remotion-like license & pricing page */
+      .sg-page--pricing {
+        padding: 38px 42px 48px;
+        text-align: center;
+        background:
+          radial-gradient(ellipse 70% 38% at 50% -5%, rgba(215, 168, 90, 0.12), transparent 70%),
+          var(--sg-mock-bg);
+      }
+      .sg-page__eyebrow {
+        font-size: 10px;
+        letter-spacing: 0.24em;
+        text-transform: uppercase;
+        color: var(--sg-accent);
+        font-weight: 600;
+      }
+      .sg-page__eyebrow + h1 {
+        margin-top: 12px;
+      }
+      .sg-page--pricing h1 {
+        margin: 0;
+        font-size: clamp(24px, 3.2vw, 38px);
+        line-height: 1.15;
+        letter-spacing: -0.025em;
+        font-weight: 600;
+        color: var(--sg-ink);
+      }
+      .sg-page__lead {
+        max-width: 400px;
+        margin: 12px auto 0;
+        color: var(--sg-muted);
+        font-size: 12px;
+        line-height: 1.65;
+      }
+      .sg-price-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+        margin: 26px auto 0;
+        max-width: 620px;
+        text-align: left;
+      }
+      .sg-price-card {
+        padding: 14px;
+        border-radius: 9px;
+        border: 1px solid var(--sg-mock-line);
+        background: var(--sg-mock-soft);
+        min-width: 0;
+      }
+      .sg-price-card--featured {
+        border-color: rgba(215, 168, 90, 0.45);
+        background: rgba(215, 168, 90, 0.07);
+      }
+      .sg-price-card__label {
+        color: var(--sg-muted);
+        font-size: 10px;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      .sg-price-card__price {
+        margin-top: 8px;
+        color: var(--sg-ink);
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      .sg-price-card__price small {
+        color: var(--sg-muted);
+        font-size: 10px;
+        font-weight: 400;
+      }
+      .sg-price-card__line {
+        height: 5px;
+        margin-top: 10px;
+        border-radius: 999px;
+        background: var(--sg-mock-line);
+      }
+      .sg-price-card__line--short {
+        width: 68%;
+      }
+      .sg-price-table {
+        max-width: 620px;
+        margin: 22px auto 0;
+        border-radius: 9px;
+        border: 1px solid var(--sg-mock-line);
+        overflow: hidden;
+        text-align: left;
+      }
+      .sg-price-row {
+        display: grid;
+        grid-template-columns: 1.3fr 1fr 1fr 1fr;
+        gap: 10px;
+        padding: 10px 14px;
+        border-top: 1px solid var(--sg-mock-line);
+        color: var(--sg-muted);
+        font-size: 10px;
+      }
+      .sg-price-row:first-child {
+        border-top: none;
+        background: var(--sg-mock-soft);
+        color: var(--sg-ink);
+        font-weight: 600;
+      }
+      .sg-price-row span:not(:first-child) {
+        text-align: center;
+      }
+      .sg-price-row i {
+        display: inline-block;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--sg-accent);
+      }
+      .sg-price-row i.is-off {
+        background: var(--sg-mock-line);
+      }
+
+      /* Right: iconfont-like icon grid page */
+      .sg-page--icons {
+        padding: 22px 22px 36px;
+        background: var(--sg-mock-bg);
+      }
+      .sg-icons-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .sg-icons-head__title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--sg-ink);
+      }
+      .sg-icons-head__logo {
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
+        background: linear-gradient(135deg, #f36b4b, #ff9a3d);
+      }
+      .sg-icons-head__pill {
+        padding: 4px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--sg-mock-line);
+        color: var(--sg-muted);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+      .sg-icon-search {
+        margin-top: 14px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        padding: 0 11px;
+        border-radius: 8px;
+        border: 1px solid var(--sg-mock-line);
+        background: var(--sg-mock-soft);
+        color: var(--sg-muted);
+        font-size: 11px;
+      }
+      .sg-icon-search__ring {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        border: 1.5px solid var(--sg-muted);
+      }
+      .sg-icon-cats {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 14px;
+      }
+      .sg-icon-cat {
+        padding: 4px 9px;
+        border-radius: 6px;
+        border: 1px solid var(--sg-mock-line);
+        background: transparent;
+        color: var(--sg-muted);
+        font-size: 10px;
+      }
+      .sg-icon-cat.is-active {
+        border-color: var(--sg-accent);
+        color: var(--sg-accent);
+        background: rgba(215, 168, 90, 0.08);
+      }
+      .sg-icon-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));
+        gap: 8px;
+        margin-top: 16px;
+      }
+      .sg-icon-tile {
+        aspect-ratio: 1.2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        border-radius: 8px;
+        border: 1px solid var(--sg-mock-line);
+        background: var(--sg-tile);
+        color: var(--sg-muted);
+        font-size: 9px;
+      }
+      .sg-icon-tile__glyph {
+        width: 22px;
+        height: 22px;
+        display: grid;
+        place-items: center;
+        border-radius: 6px;
+        border: 1.5px solid currentColor;
+        color: var(--sg-ink);
+        font-size: 11px;
+        line-height: 1;
+        opacity: 0.8;
+      }
+      .sg-icon-tile:nth-child(4n + 1) .sg-icon-tile__glyph {
+        color: #f28c6b;
+      }
+      .sg-icon-tile:nth-child(4n + 2) .sg-icon-tile__glyph {
+        color: #67b3e8;
+      }
+      .sg-icon-tile:nth-child(4n + 3) .sg-icon-tile__glyph {
+        color: #b895f2;
+      }
+      .sg-icon-tile:nth-child(4n) .sg-icon-tile__glyph {
+        color: #7ed6a5;
+      }
+
+      /* ── Prototype HUD ─────────────────────────────────────────── */
+      .sg-hud {
+        position: fixed;
+        left: 16px;
+        bottom: 18px;
+        z-index: 50;
+        width: min(310px, calc(100vw - 32px));
+        padding: 12px 13px 11px;
+        border-radius: 12px;
+        border: 1px solid var(--border-subtle, var(--sg-card-line));
+        background: rgba(20, 20, 20, 0.9);
+        color: #e8e8e8;
+        box-shadow: 0 14px 34px rgba(0, 0, 0, 0.32);
+        backdrop-filter: blur(12px);
+        font-size: 11px;
+        line-height: 1.55;
+        pointer-events: none;
+      }
+      html[data-theme='light'] .sg-hud {
+        background: rgba(255, 255, 255, 0.92);
+        color: #222;
+        border-color: rgba(34, 34, 34, 0.12);
+        box-shadow: 0 14px 34px rgba(0, 0, 0, 0.12);
+      }
+      .sg-hud__eyebrow {
+        font-size: 9px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #c8a360;
+        font-weight: 600;
+      }
+      .sg-hud__title {
+        margin-top: 4px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .sg-hud__key {
+        display: inline-grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 4px;
+        background: #c8a360;
+        color: #1b150c;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .sg-hud__desc {
+        margin: 7px 0 0;
+        color: inherit;
+        opacity: 0.82;
+      }
+      .sg-hud__specs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 9px;
+      }
+      .sg-hud__spec {
+        padding: 2px 7px;
+        border-radius: 999px;
+        border: 1px solid currentColor;
+        border-color: color-mix(in srgb, currentColor 22%, transparent);
+        font-size: 10px;
+        opacity: 0.85;
+        white-space: nowrap;
+      }
+      .sg-hud__note {
+        margin-top: 8px;
+        padding-top: 7px;
+        border-top: 1px dashed color-mix(in srgb, currentColor 18%, transparent);
+        color: #c8a360;
+        font-size: 10px;
+      }
+      html[data-theme='light'] .sg-hud__note {
+        color: #8e651c;
+      }
+      .sg-hud__hint {
+        margin-top: 8px;
+        color: var(--sg-muted);
+        font-size: 10px;
+      }
+
+      /* ── Floating switcher ─────────────────────────────────────── */
+      .sg-switcher {
+        position: fixed;
+        left: 50%;
+        bottom: 18px;
+        z-index: 60;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 8px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(24, 24, 24, 0.94);
+        color: #f0f0f0;
+        box-shadow: 0 16px 38px rgba(0, 0, 0, 0.38);
+        backdrop-filter: blur(12px);
+        transform: translateX(-50%);
+        font-family: var(--font-sans);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      html[data-theme='light'] .sg-switcher {
+        border-color: rgba(34, 34, 34, 0.14);
+        background: rgba(255, 255, 255, 0.96);
+        color: #222;
+        box-shadow: 0 16px 38px rgba(0, 0, 0, 0.16);
+      }
+      .sg-switcher__arrow,
+      .sg-switcher__theme {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(255, 255, 255, 0.04);
+        color: inherit;
+        cursor: pointer;
+        font-size: 14px;
+        line-height: 1;
+      }
+      html[data-theme='light'] .sg-switcher__arrow,
+      html[data-theme='light'] .sg-switcher__theme {
+        border-color: rgba(34, 34, 34, 0.16);
+        background: rgba(34, 34, 34, 0.03);
+      }
+      .sg-switcher__arrow:hover,
+      .sg-switcher__theme:hover {
+        background: rgba(255, 255, 255, 0.12);
+      }
+      html[data-theme='light'] .sg-switcher__arrow:hover,
+      html[data-theme='light'] .sg-switcher__theme:hover {
+        background: rgba(34, 34, 34, 0.08);
+      }
+      .sg-switcher__label {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 0 3px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .sg-switcher__key {
+        display: inline-grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
+        background: #c8a360;
+        color: #1b150c;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .sg-switcher__name {
+        min-width: 90px;
+      }
+      .sg-switcher__dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+      }
+      .sg-switcher__dot {
+        width: 24px;
+        height: 22px;
+        padding: 0;
+        border-radius: 5px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: inherit;
+        opacity: 0.55;
+        cursor: pointer;
+        font-size: 10px;
+      }
+      .sg-switcher__dot.is-active {
+        border-color: #c8a360;
+        background: rgba(200, 163, 96, 0.16);
+        color: #e4bf7a;
+        opacity: 1;
+        font-weight: 700;
+      }
+      html[data-theme='light'] .sg-switcher__dot.is-active {
+        color: #8e651c;
+      }
+
+      @media (max-width: 1080px) {
+        .sg-hud {
+          display: none;
+        }
+      }
+      @media (max-width: 760px) {
+        .sg-price-grid {
+          grid-template-columns: 1fr;
+        }
+        .sg-price-table {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="sg-shell" data-variant="A" id="sg-shell">
+      <header class="sg-titlebar">
+        <div class="sg-titlebar__brand">
+          <span class="sg-titlebar__mark" aria-hidden="true"></span>
+          <span>Adlo</span>
+        </div>
+        <div class="sg-titlebar__center">Prototype · 接缝留白间隙 · 拖动接缝可调整宽度</div>
+        <div class="sg-titlebar__controls" aria-hidden="true">
+          <span>—</span><span>□</span><span>×</span>
+        </div>
+      </header>
+
+      <div class="sg-body" id="sg-body">
+        <section class="sg-pane sg-pane--center" aria-label="中间区浏览器模拟">
+          <div class="sg-toolbar">
+            <span class="sg-navdots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="sg-toolbar__btn" aria-hidden="true">‹</span>
+            <span class="sg-toolbar__btn" aria-hidden="true">›</span>
+            <span class="sg-toolbar__btn" aria-hidden="true">↻</span>
+            <div class="sg-address">
+              <span class="sg-address__mark" aria-hidden="true"></span>
+              <span class="sg-address__host">remotion.dev</span>
+              <span class="sg-address__path">/docs/license/pricing</span>
+            </div>
+            <span class="sg-toolbar__right">
+              <span class="sg-toolbar__btn" aria-hidden="true">☆</span>
+              <span class="sg-toolbar__btn" aria-hidden="true">⋯</span>
+            </span>
+          </div>
+          <div class="sg-content">
+            <div class="sg-page sg-page--pricing">
+              <div class="sg-page__eyebrow">Remotion</div>
+              <h1>License &amp; Pricing</h1>
+              <p class="sg-page__lead">
+                Create videos programmatically with React. Simple pricing for individuals,
+                teams and companies.
+              </p>
+              <div class="sg-price-grid" aria-hidden="true">
+                <div class="sg-price-card">
+                  <div class="sg-price-card__label">Free</div>
+                  <div class="sg-price-card__price">$0</div>
+                  <div class="sg-price-card__line"></div>
+                  <div class="sg-price-card__line sg-price-card__line--short"></div>
+                </div>
+                <div class="sg-price-card sg-price-card--featured">
+                  <div class="sg-price-card__label">Creator</div>
+                  <div class="sg-price-card__price">$15 <small>/ month</small></div>
+                  <div class="sg-price-card__line"></div>
+                  <div class="sg-price-card__line sg-price-card__line--short"></div>
+                </div>
+                <div class="sg-price-card">
+                  <div class="sg-price-card__label">Company</div>
+                  <div class="sg-price-card__price">$50 <small>/ month</small></div>
+                  <div class="sg-price-card__line"></div>
+                  <div class="sg-price-card__line sg-price-card__line--short"></div>
+                </div>
+              </div>
+              <div class="sg-price-table" aria-hidden="true">
+                <div class="sg-price-row">
+                  <span>Features</span><span>Free</span><span>Creator</span><span>Company</span>
+                </div>
+                <div class="sg-price-row">
+                  <span>Remotion CLI</span><span><i></i></span><span><i></i></span><span><i></i></span>
+                </div>
+                <div class="sg-price-row">
+                  <span>React Player</span><span><i></i></span><span><i></i></span><span><i></i></span>
+                </div>
+                <div class="sg-price-row">
+                  <span>Team seats</span><span><i class="is-off"></i></span><span><i></i></span><span><i></i></span>
+                </div>
+                <div class="sg-price-row">
+                  <span>Priority support</span><span><i class="is-off"></i></span><span><i class="is-off"></i></span><span><i></i></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div
+          class="sg-seam"
+          id="sg-seam"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整右侧面板宽度"
+          title="拖动调整右侧面板宽度（原型演示）"
+        >
+          <span class="sg-seam__grip" aria-hidden="true"></span>
+        </div>
+
+        <aside class="sg-pane sg-pane--right" aria-label="右侧面板浏览器模拟">
+          <div class="sg-toolbar">
+            <span class="sg-toolbar__btn" aria-hidden="true">‹</span>
+            <span class="sg-toolbar__btn" aria-hidden="true">›</span>
+            <span class="sg-toolbar__btn" aria-hidden="true">↻</span>
+            <div class="sg-address">
+              <span class="sg-address__mark" aria-hidden="true"></span>
+              <span class="sg-address__host">iconfont.cn</span>
+              <span class="sg-address__path">/collections</span>
+            </div>
+            <span class="sg-toolbar__right">
+              <span class="sg-toolbar__btn" aria-hidden="true">⋯</span>
+            </span>
+          </div>
+          <div class="sg-content">
+            <div class="sg-page sg-page--icons">
+              <div class="sg-icons-head">
+                <div class="sg-icons-head__title">
+                  <span class="sg-icons-head__logo" aria-hidden="true"></span>
+                  Iconfont · 图标库
+                </div>
+                <span class="sg-icons-head__pill">2,000,000+ 图标</span>
+              </div>
+              <div class="sg-icon-search">
+                <span class="sg-icon-search__ring" aria-hidden="true"></span>
+                搜索图标、插画、字体…
+              </div>
+              <div class="sg-icon-cats">
+                <span class="sg-icon-cat is-active">精选</span>
+                <span class="sg-icon-cat">线性</span>
+                <span class="sg-icon-cat">面性</span>
+                <span class="sg-icon-cat">多色</span>
+                <span class="sg-icon-cat">插画</span>
+              </div>
+              <div class="sg-icon-grid" aria-hidden="true">
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">◈</span>home</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">✦</span>star</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">⚙</span>gear</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">♡</span>heart</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">↗</span>share</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">▤</span>list</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">◌</span>search</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">▣</span>grid</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">＋</span>add</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">✎</span>edit</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">⌘</span>cmd</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">◎</span>target</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">◐</span>theme</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">▥</span>split</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">↺</span>undo</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">⌕</span>find</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">◫</span>panel</div>
+                <div class="sg-icon-tile"><span class="sg-icon-tile__glyph">↯</span>flash</div>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <div class="sg-hud" id="sg-hud" aria-live="polite">
+      <div class="sg-hud__eyebrow">Prototype · 接缝留白间隙</div>
+      <div class="sg-hud__title">
+        <span class="sg-hud__key" id="sg-hud-key">A</span>
+        <span id="sg-hud-name"></span>
+      </div>
+      <p class="sg-hud__desc" id="sg-hud-desc"></p>
+      <div class="sg-hud__specs" id="sg-hud-specs"></div>
+      <div class="sg-hud__note" id="sg-hud-note" hidden></div>
+      <div class="sg-hud__hint">← → 切换 · T 切换明暗 · 拖动接缝可调整右面板宽度</div>
+    </div>
+
+    <div class="sg-switcher" role="group" aria-label="切换设计原型变体">
+      <button class="sg-switcher__arrow" id="sg-prev" type="button" aria-label="上一套">←</button>
+      <div class="sg-switcher__label">
+        <span class="sg-switcher__key" id="sg-key">A</span>
+        <span class="sg-switcher__name" id="sg-name"></span>
+      </div>
+      <button class="sg-switcher__arrow" id="sg-next" type="button" aria-label="下一套">→</button>
+      <span class="sg-switcher__dots" id="sg-dots" aria-hidden="false"></span>
+      <button class="sg-switcher__theme" id="sg-theme" type="button" aria-label="切换明暗主题" title="切换明暗（T）">◐</button>
+    </div>
+
+    <script>
+      (() => {
+        const VARIANTS = {
+          A: {
+            name: '极简暗缝',
+            desc: '整高 8px 共享留白带，无静态线、无边框；面板与中区保持平铺，悬停/拖拽才出现 3px 细线。',
+            specs: ['留白 8px', '静态线：无', '底色：比面板略深', '悬停/拖拽：3px 细线'],
+          },
+          B: {
+            name: '发丝线留白',
+            desc: '整高 12px 留白带，中央常驻 1px 发丝线作为可见分隔；悬停/拖拽时发丝线加粗为 3px。',
+            specs: ['留白 12px', '静态线：1px 发丝线', '底色：柔和暗槽', '悬停/拖拽：3px 细线'],
+          },
+          C: {
+            name: '圆角卡片留白',
+            desc: '中区与右面板作为圆角卡片落在更深的 shell 底色上，10px 共享留白 + 四周外边距，类似截图中的卡片分隔。',
+            specs: ['留白 10px', '面板：圆角卡片 + 细描边', '底色：shell 深底', '悬停/拖拽：3px 细线'],
+            note: '选中需评估原生 WebView2 圆角裁切（窗口式子窗口默认不随 CSS 圆角裁切）。',
+          },
+          D: {
+            name: '握柄式宽留白',
+            desc: '整高 14px 宽留白，接缝中央常驻一枚细腻握柄提示；悬停/拖拽时握柄加长高亮，拖拽意图更明确。',
+            specs: ['留白 14px', '静态：居中握柄', '底色：深缝', '悬停/拖拽：握柄高亮'],
+          },
+          E: {
+            name: '提亮面板留白',
+            desc: '面板表面提亮一阶、留白带保持 shell 底色，10px 整高间隙靠明度层次分隔，无静态线。',
+            specs: ['留白 10px', '面板：提亮表面', '静态线：无', '悬停/拖拽：3px 细线'],
+            note: '选中需把面板内工具条、内容表面统一改为提亮表面 token。',
+          },
+        };
+        const ORDER = ['A', 'B', 'C', 'D', 'E'];
+        const shell = document.getElementById('sg-shell');
+        const body = document.getElementById('sg-body');
+        const seam = document.getElementById('sg-seam');
+        const dots = document.getElementById('sg-dots');
+        const labelKey = document.getElementById('sg-key');
+        const labelName = document.getElementById('sg-name');
+        const hudKey = document.getElementById('sg-hud-key');
+        const hudName = document.getElementById('sg-hud-name');
+        const hudDesc = document.getElementById('sg-hud-desc');
+        const hudSpecs = document.getElementById('sg-hud-specs');
+        const hudNote = document.getElementById('sg-hud-note');
+
+        let current = 'A';
+
+        function initialVariant() {
+          const params = new URLSearchParams(window.location.search);
+          const requested = (params.get('variant') || 'A').toUpperCase();
+          return VARIANTS[requested] ? requested : 'A';
+        }
+
+        function renderVariant() {
+          const meta = VARIANTS[current];
+          shell.dataset.variant = current;
+          labelKey.textContent = current;
+          labelName.textContent = meta.name;
+          hudKey.textContent = current;
+          hudName.textContent = meta.name;
+          hudDesc.textContent = meta.desc;
+          hudSpecs.innerHTML = '';
+          for (const spec of meta.specs) {
+            const chip = document.createElement('span');
+            chip.className = 'sg-hud__spec';
+            chip.textContent = spec;
+            hudSpecs.appendChild(chip);
+          }
+          if (meta.note) {
+            hudNote.hidden = false;
+            hudNote.textContent = meta.note;
+          } else {
+            hudNote.hidden = true;
+            hudNote.textContent = '';
+          }
+          for (const dot of dots.children) {
+            const active = dot.dataset.variant === current;
+            dot.classList.toggle('is-active', active);
+            dot.setAttribute('aria-pressed', String(active));
+          }
+          const url = new URL(window.location.href);
+          url.searchParams.set('variant', current);
+          history.replaceState(null, '', url.pathname + url.search);
+        }
+
+        function selectVariant(key) {
+          if (!VARIANTS[key]) return;
+          current = key;
+          renderVariant();
+        }
+
+        function step(delta) {
+          const index = ORDER.indexOf(current);
+          selectVariant(ORDER[(index + delta + ORDER.length) % ORDER.length]);
+        }
+
+        for (const key of ORDER) {
+          const dot = document.createElement('button');
+          dot.type = 'button';
+          dot.className = 'sg-switcher__dot';
+          dot.dataset.variant = key;
+          dot.textContent = key;
+          dot.setAttribute('aria-label', '查看变体 ' + key);
+          dot.addEventListener('click', () => selectVariant(key));
+          dots.appendChild(dot);
+        }
+        document.getElementById('sg-prev').addEventListener('click', () => step(-1));
+        document.getElementById('sg-next').addEventListener('click', () => step(1));
+        document.getElementById('sg-theme').addEventListener('click', () => {
+          const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+          document.documentElement.dataset.theme = next;
+          document.documentElement.style.colorScheme = next;
+        });
+
+        window.addEventListener('keydown', (event) => {
+          const target = event.target;
+          if (
+            target &&
+            (target.tagName === 'INPUT' ||
+              target.tagName === 'TEXTAREA' ||
+              target.isContentEditable)
+          ) {
+            return;
+          }
+          if (event.key === 'ArrowLeft') {
+            event.preventDefault();
+            step(-1);
+          } else if (event.key === 'ArrowRight') {
+            event.preventDefault();
+            step(1);
+          } else if (event.key === 't' || event.key === 'T') {
+            event.preventDefault();
+            document.getElementById('sg-theme').click();
+          }
+        });
+
+        // Prototype drag: adjust right panel width live, gap width stays variant-defined.
+        seam.addEventListener('pointerdown', (event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          const right = document.querySelector('.sg-pane--right');
+          const startX = event.clientX;
+          const startWidth = right.getBoundingClientRect().width;
+          const maxWidth = Math.max(360, window.innerWidth - 420);
+          let frame = null;
+          let latestWidth = startWidth;
+          shell.classList.add('is-dragging');
+          try {
+            seam.setPointerCapture(event.pointerId);
+          } catch {
+            /* prototype only */
+          }
+          const onMove = (moveEvent) => {
+            latestWidth = Math.min(maxWidth, Math.max(340, startWidth + startX - moveEvent.clientX));
+            if (frame !== null) return;
+            frame = requestAnimationFrame(() => {
+              frame = null;
+              body.style.setProperty('--sg-right-w', Math.round(latestWidth) + 'px');
+            });
+          };
+          const onEnd = (endEvent) => {
+            shell.classList.remove('is-dragging');
+            try {
+              seam.releasePointerCapture(endEvent.pointerId);
+            } catch {
+              /* prototype only */
+            }
+            seam.removeEventListener('pointermove', onMove);
+            seam.removeEventListener('pointerup', onEnd);
+            seam.removeEventListener('pointercancel', onEnd);
+            seam.removeEventListener('lostpointercapture', onEnd);
+          };
+          seam.addEventListener('pointermove', onMove);
+          seam.addEventListener('pointerup', onEnd);
+          seam.addEventListener('pointercancel', onEnd);
+          seam.addEventListener('lostpointercapture', onEnd);
+        });
+
+        current = initialVariant();
+        renderVariant();
+      })();
+    </script>
+  </body>
+</html>

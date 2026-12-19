@@ -925,15 +925,6 @@ export function createHttpBridge({
       destroyTab: () => Promise.resolve(),
       navigateTab: () => Promise.resolve(),
       setTabBounds: () => Promise.resolve(),
-      dividerStripShow: (
-        _bounds: { x: number; y: number; width: number; height: number },
-        _theme: { line: string; glow: string },
-        _ariaLabel: string,
-        _lang: string,
-      ) => Promise.resolve(),
-      dividerStripSetBounds: (_bounds: { x: number; y: number; width: number; height: number }) =>
-        Promise.resolve(),
-      dividerStripHide: () => Promise.resolve(),
       memoryPressure: () => Promise.resolve(false),
       goBackTab: () => Promise.resolve(false),
       goForwardTab: () => Promise.resolve(false),

@@ -50,7 +50,7 @@ src-tauri/src/lib.rs             # 应用入口（AppState 构建 + 插件注册
 src-tauri/src/setup.rs           # 启动流程（含存储迁移 run_startup_migration）
 src-tauri/src/state.rs           # AppState
 src-tauri/src/adl_server.rs      # adl-server 子进程管理
-src-tauri/src/commands/          # 13 个文件（12 领域 + mod.rs）：app/browser/browser_memory/browser_webview_setup/clipboard/divider_strip/download_commands/platform/port_scan/reserved/storage/workspace
+src-tauri/src/commands/          # 12 个文件（11 领域 + mod.rs）：app/browser/browser_memory/browser_webview_setup/clipboard/download_commands/platform/port_scan/reserved/storage/workspace
 src-tauri/src/capabilities/      # 权限能力白名单（default.json + browser-remote.json，禁 "all"/"**"）
 src-tauri/tauri.conf.json        # Tauri 配置（显式 CSP，withGlobalTauri 关闭）
 src-tauri/icons/                 # 应用图标
@@ -67,7 +67,7 @@ frontend/vite.config.ts         # Vite 配置（@ 别名）
 frontend/package.json           # 前端依赖
 ```
 
-### 功能域 (features/，25 个)
+### 功能域 (features/，24 个)
 
 ```
 frontend/src/app/features/browser/              # 内置浏览器面板
@@ -76,7 +76,6 @@ frontend/src/app/features/browser-tree/         # 浏览器树形目录
 frontend/src/app/features/center/               # 中心多标签宿主（CenterEntryPage：dsh/浏览器/终端）
 frontend/src/app/features/clipboard-history/     # 剪贴板历史
 frontend/src/app/features/diff-viewer/          # 差异查看器
-frontend/src/app/features/divider-strip/        # 分隔线透明桥接条
 frontend/src/app/features/dsh/                  # dsh 版本管理与宿主渲染
 frontend/src/app/features/editor/               # CodeMirror 编辑器（含 FoldTooltipOverlay）
 frontend/src/app/features/file-tree/            # 文件树

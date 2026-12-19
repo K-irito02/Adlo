@@ -419,22 +419,15 @@ export function useRightPanelLayout(collapsed: boolean) {
     writePersistedRightPanelMode(rightPanelMode);
   }, [rightPanelMode]);
 
-  // 供分隔线桥接条拖拽起始时清除"扩大"不变式（拖拽即自由宽度）。
-  const clearMaximized = useCallback(() => {
-    maximizedRef.current = false;
-  }, []);
-
   return {
     panelRef,
     handleResizeStart,
     rightPanelMode,
     rightPanelWidth,
     applyPanelGeometry,
-    finalizeDragWidth,
     lastRestorableWidthRef,
     readLayoutMetrics,
     clampPanelWidthToShell,
     setRightPanelWidth,
-    clearMaximized,
   };
 }

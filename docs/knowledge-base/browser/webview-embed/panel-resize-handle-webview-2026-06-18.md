@@ -126,7 +126,7 @@ WebView 是 OS 级渲染表面，但 HTML 元素可以通过改变自身位置�
 | 方案 | 描述 | 最终状态 |
 |------|------|---------|
 | 常驻 DOM 沟槽 | dsh 容器右缩 8px + 浏览器主容器左缩 6px，露出真实分隔条；bounds 镜像自动跟随，零 Rust/IPC 改动（commit `741c5057` 留档） | ❌ 功能成立，用户否决视觉（两侧间隙） |
-| **✅ 透明桥接条** | 接缝上架 6px 全高透明子 WebView（`adl-divider-strip`），同层夺回命中权，只回传 X 增量，主窗口复用既有几何逻辑；双 WebView 全幅零间隙（commit `fd3802fe`） | ✅ 当前方案 |
+| **✅ 透明桥接条**（历史方案，2026-12-19 已退役） | 接缝上架 6px 全高透明子 WebView（`adl-divider-strip`），同层夺回命中权，只回传 X 增量，主窗口复用既有几何逻辑；双 WebView 全幅零间隙（commit `fd3802fe`） | 已被 3px 发丝线接缝取代 |
 
 ### 桥接条关键设计
 - **z-order**：`add_child` 新子窗口天然最上层；兄弟窗口（重）建会盖住条 → store 瞬态 `siblingWebviewNonce`（dsh open / tab 建窗双 bump 点）驱动销毁重建回到最上层。
@@ -138,3 +138,10 @@ WebView 是 OS 级渲染表面，但 HTML 元素可以通过改变自身位置�
 1. **命中权问题必须在 OS 窗口层解决**：布局层让位（沟槽）功能可修复但可能付出视觉代价，先确认美学约束再选层。
 2. **跨文档序号必须配代际重置**：子页面重建会重置本地计数器，主窗口保序守卫须在重建点同步重置，否则"安全修复"制造新假死。
 3. **快照基线决定复审有效性**：`git diff <range>` 看不见未提交改动，复审快照必须用工作区级 diff，否则复审结论无证据。
+
+## 最终方案（2026-12-19）：3px 发丝线接缝（桥接条退役）
+
+- 用户最终选型：右侧面板左侧 `border-left: 3px solid var(--border-subtle)` 作整高共享发丝线（正常态颜色与左栏/面板其它边缘线一致），中区内容/原生 WebView 在发丝左侧结束、面板内容/原生 WebView 从发丝右侧开始，两侧无额外留白/内边距。
+- 拖拽命中带就是同一根 3px 发丝本身：`.adl-rightpanel__resize-handle` 覆在边框上（`left: -3px; width: 3px`），`::before` 同位置同宽（`left: 0; width: 3px`），静止 `opacity: 0`；悬停 / 按下 / 右侧面板边缘拖拽（`body.adl-is-resizing` 且 `.adl-shell__body.is-resizing`）只把 `opacity` 置 1 并显示 `var(--text-secondary)` 高亮，不改变宽高/位置；折叠时 `border-left-color: transparent`。
+- `adl-divider-strip` 透明子 WebView、`divider_strip_*` 4 个命令与权限、`dividerStrip*` IPC/四端实现、`siblingWebviewNonce` 已全部删除。
+- 清空/避坑：导航列与左栏拖拽也会加 `body.adl-is-resizing`，高亮规则同时限定 `.adl-shell__body.is-resizing`，避免导航列拖拽误亮外缘接缝；`seam-hairline.test.ts` CSS 守卫锁 3px 边框/同位置命中/只换色/折叠隐藏及该限定。

@@ -124,7 +124,7 @@ export default defineConfig({
               3001,
               ...Array.from({ length: 10 }, (_, i) => DEV_PORT_BASE + i),
             ];
-            const discovered: Array<{ host: string; port: number }> = [];
+            const discovered: { host: string; port: number }[] = [];
             try {
               const net = await import('node:net');
               await Promise.all(
@@ -211,30 +211,43 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, 'index.html'),
-        // 透明桥接条（divider strip）独立入口：极简控制面，自带 @tauri-apps/api 调用。
-        'divider-strip': path.resolve(__dirname, 'divider-strip.html'),
       },
       output: {
         manualChunks(id: string) {
-          if (id.includes('react-dom') || id.includes('react/')) return 'vendor-react';
+          if (id.includes('react-dom') || id.includes('react/')) {
+            return 'vendor-react';
+          }
           if (id.includes('@codemirror')) {
-            if (id.includes('/merge') || id.includes('/autocomplete'))
+            if (id.includes('/merge') || id.includes('/autocomplete')) {
               return 'vendor-codemirror-addons';
+            }
             return 'vendor-codemirror';
           }
-          if (id.includes('@xterm')) return 'vendor-xterm';
-          if (id.includes('zustand')) return 'vendor-zustand';
+          if (id.includes('@xterm')) {
+            return 'vendor-xterm';
+          }
+          if (id.includes('zustand')) {
+            return 'vendor-zustand';
+          }
           if (
             id.includes('markdown-it') ||
             id.includes('react-markdown') ||
             id.includes('remark-gfm')
-          )
+          ) {
             return 'vendor-markdown';
-          if (id.includes('pdfjs-dist')) return 'vendor-pdf';
-          if (id.includes('highlight.js') || id.includes('highlight.js/'))
+          }
+          if (id.includes('pdfjs-dist')) {
+            return 'vendor-pdf';
+          }
+          if (id.includes('highlight.js') || id.includes('highlight.js/')) {
             return 'vendor-highlight';
-          if (id.includes('mammoth')) return 'vendor-mammoth';
-          if (id.includes('motion') || id.includes('framer-motion')) return 'vendor-motion';
+          }
+          if (id.includes('mammoth')) {
+            return 'vendor-mammoth';
+          }
+          if (id.includes('motion') || id.includes('framer-motion')) {
+            return 'vendor-motion';
+          }
           return undefined;
         },
       },

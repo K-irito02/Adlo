@@ -12,8 +12,6 @@ interface DshTestStore {
   clearErrorToasts: (scope?: string) => void;
   setDshVersionStatus: (status: unknown) => void;
   isTauri: boolean;
-  siblingWebviewNonce: number;
-  bumpSiblingWebviewNonce: () => void;
   fetchDshVersionStatus: () => Promise<boolean>;
   openDsh: (options?: {
     centerTabId?: string;
@@ -112,9 +110,6 @@ function makeStore() {
       },
       setDshVersionStatus: (status) => set({ versionStatus: status }),
       isTauri: false,
-      siblingWebviewNonce: 0,
-      bumpSiblingWebviewNonce: () =>
-        set((s) => ({ siblingWebviewNonce: s.siblingWebviewNonce + 1 })),
       browserTabs: [],
       browserActiveTabId: '',
       centerTabs: [],
@@ -434,17 +429,6 @@ describe('dshActions.openDsh', () => {
 
     expect(store.getState().dshRecoveryToastId).toBeNull();
     expect(store.getState().toasts.some((toast) => toast.shimmer)).toBe(false);
-  });
-
-  it('成功后不递增 siblingWebviewNonce（不再创建 dsh 专属视图）', async () => {
-    (window as any).digitalLife.dsh.open.mockResolvedValue({
-      ok: true,
-      data: { status: 'opened', url: 'http://127.0.0.1:3080' },
-    });
-    const store = makeStore();
-    store.setState({ isTauri: true });
-    await store.getState().openDsh();
-    expect(store.getState().siblingWebviewNonce).toBe(0);
   });
 
   it('已有同 URL 的普通标签时聚焦它，不新建标签', async () => {

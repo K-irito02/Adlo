@@ -155,8 +155,8 @@ dsh 与 OpenCode CLI 共用的版本内核，位于 `crates/harness-version/`：
 ### 浏览器宿主会话隔离（UDF Isolation）
 WebView2 的 `PreferredColorScheme` 在同一用户数据目录（UDF）会话内实际全局（上游 WebView2Feedback #4920），新建控制器会闪到另一宿主。故面板沿用默认 UDF，中心/静默各走独立 `data_directory`（`webview/center`、`webview/silent`）。代价：独立 UDF = 独立空 profile，中心与面板的 Cookie/localStorage/登录态互不共享（中心升级后需重新登录一次）；后端主题另有"是否已显式同步"状态位，启动窗口内用创建时刻前端值，防重启首帧落到硬编码默认主题。决策记录见 [ADR-0001](./docs/adr/0001-browser-udf-isolation.md)。
 
-### Divider Strip（分隔线桥接条）
-中心浏览器 WebView2 与右侧面板浏览器 WebView2（面板导航器收起时）零间隙贴边时，两者均为 OS 级子窗口，吃掉右面板 resize handle 命中带。修复是在接缝上架一条 6px 全高透明子 WebView（`adl-divider-strip`），夺回命中权并把拖拽增量回传主窗口；兄弟窗口（重）建经 store `siblingWebviewNonce` 重建回到最上层。显隐只看面板侧不变量（导航器收起 **且** 面板活动 tab 已入池承载可见 WebView，见 `shouldShowStrip`）；排序指纹仅含 z-order 信号（tabId/tab 数/nonce，不含 URL）；面板进入 overlay 态（中心 WebView 已隐藏）时**仍需**条带兜底。
+### 面板接缝发丝线（Seam Hairline）
+中心区与右侧面板浏览器原生 WebView2（面板导航器收起时）会贴到面板左缘并覆盖原拖拽手柄命中带。最终方案：右侧面板左侧用 `border-left: 3px solid var(--border-subtle)` 画一条整高 3px 发丝线（中区内容/WebView 在发丝左侧结束，右面板内容/WebView 从发丝右侧开始，两侧无额外留白/内边距）；同一位置覆盖 3px `resize-handle`（`left: -3px; width: 3px`），正常态发丝颜色与其它边缘线一致（`--border-subtle`），悬停/按下/拖拽时同一根线仅换色为 `--text-secondary`（宽高/位置不变），右面板折叠时发丝透明隐藏。此前为贴边场景引入的 6px 透明子 WebView 桥接条（`adl-divider-strip` + `divider_strip_*` 命令 + `siblingWebviewNonce`）已退役删除。
 
 ### 着陆页背景与视频舞台
 着陆页的自定义背景以素材托管方式保存：桌面端复制到应用数据目录 `adl-backgrounds/` 并用 asset 协议读取，浏览器端存 IndexedDB + object URL；不使用 data URL，也不设业务层大小上限。视频背景由模块级隐藏主 `<video>` 单一解码，各可见着陆页只有 `<canvas>` 镜像（面板、中心、弹窗预览共用进度与音频）；隐藏时继续播放但静音。决策记录见 [ADR-0036](./docs/adr/0036-background-video-shared-stage.md)。

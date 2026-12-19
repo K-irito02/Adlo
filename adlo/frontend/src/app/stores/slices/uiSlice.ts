@@ -95,7 +95,6 @@ export const createUISlice = (
     environmentGroupResetPending: false,
     opencodeGroupResetPending: false,
     opencodeBlocksAtDefault: null,
-    siblingWebviewNonce: 0,
     navigatorCollapsedByTool: defaultNavigatorCollapsed(),
     toolbarCollapsedByTool: defaultToolbarCollapsed(),
     changesStatusFilter: new Set(),
@@ -293,8 +292,6 @@ export const createUISlice = (
       }
       set({ opencodeBlocksAtDefault: value });
     },
-    bumpSiblingWebviewNonce: () =>
-      set((state) => ({ siblingWebviewNonce: state.siblingWebviewNonce + 1 })),
     setNavigatorCollapsed: (tool, collapsed) =>
       set((state) => {
         const next = { ...state.navigatorCollapsedByTool, [tool]: collapsed };

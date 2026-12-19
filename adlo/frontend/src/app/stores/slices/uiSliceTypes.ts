@@ -257,11 +257,6 @@ export interface UISlice {
    * 判定写入，未知（source 为 null）保持启用 fail-open，卸载保留，供侧边栏行 disabled 用。
    */
   opencodeBlocksAtDefault: boolean | null;
-  /**
-   * 兄弟子窗口（dsh/浏览器 tab 原生 WebView）创建计数器（transient，不持久化）：
-   * 每次新建原生子窗口即 +1（新窗口盖在最上层），透明桥接条据此重建回到最上层。
-   */
-  siblingWebviewNonce: number;
   navigatorCollapsedByTool: Record<ToolId, boolean>;
   /**
    * 右侧面板第一行工具栏折叠态（文件/变更/浏览器/终端为 `.adl-tool-context`，
@@ -380,8 +375,6 @@ export interface UISlice {
   consumeOpencodeGroupReset: () => void;
   /** 设置 OpenCode CLI 组是否全默认的聚合信号（OpencodeSettings 挂载维护，卸载保留）。 */
   setOpencodeBlocksAtDefault: (value: boolean | null) => void;
-  /** 兄弟子窗口新建即 +1（透明桥接条 z-order 重建信号）。 */
-  bumpSiblingWebviewNonce: () => void;
   setNavigatorCollapsed: (tool: ToolId, collapsed: boolean) => void;
   toggleNavigator: (tool: ToolId) => void;
   /** 切换指定面板的第一行工具栏折叠态（落盘 `adl:ui.toolbarCollapsed`）。 */

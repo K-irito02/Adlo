@@ -6,7 +6,11 @@
   min-height: 0;
   min-width: 0;
   background: var(--bg);
-  border-left: 1px solid var(--border-subtle);
+  /* 接缝发丝线：3px border 整高分隔中区与右侧面板；正常态颜色与其它边缘线
+     一致（--border-subtle），3px 同时是悬停/拖拽高亮线宽与命中带宽度。
+     border 属于面板 DOM：面板内容（含原生 WebView2 bounds）从发丝右侧开始，
+     中区内容在发丝左侧结束，两侧没有额外留白/内边距。 */
+  border-left: 3px solid var(--border-subtle);
   overflow: visible;
   transition:
     border-color var(--duration-200) var(--ease-default),
@@ -51,12 +55,12 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -8px;
-  width: 14px;
-  /* 容器不吃指针事件：整条 14px 宽的高列若可命中，会压住任何与它重叠的浮层
-     （与 .adl-tool-navigator__resize-handle 同一契约）。z-index 保持在弹层遮罩
-     （--z-modal-backdrop）之下，避免拖拽线穿透对话框等悬浮层。
-     命中区有意保持 3px（与文件导航/左侧栏拖拽线一致），不做更宽的隐形热区。 */
+  /* 覆在 3px border-left 发丝上（定位基准是 padding box，border 外侧为 -3px）。 */
+  left: -3px;
+  width: 3px;
+  /* 容器不吃指针事件（与 .adl-tool-navigator__resize-handle 同一契约），
+     高亮/命中都由 ::before 的同一根 3px 发丝承担，不在两侧扩展热区或留白。
+     z-index 保持在弹层遮罩（--z-modal-backdrop）之下，避免拖拽线穿透对话框等悬浮层。 */
   z-index: var(--z-raised);
   pointer-events: none;
   touch-action: none;
@@ -69,21 +73,21 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 8px;
+  left: 0;
   width: 3px;
   cursor: col-resize;
-  background: transparent;
+  background: var(--text-secondary);
   opacity: 0;
   pointer-events: auto;
   /* 无淡出：鼠标离开后立即消失，避免快速拖拽后留下“残留边线”（2026-12-12 反馈）。
-     按下/拖拽期间沿用原来的灰色边线（:active），不做换色高亮。 */
+     悬停/按下/拖拽复用同一根 3px 发丝，只换颜色（opacity 0 → 1），不改宽高。 */
   transition: none;
 }
 
 .adl-rightpanel__resize-handle:hover::before,
-.adl-rightpanel__resize-handle:active::before {
+.adl-rightpanel__resize-handle:active::before,
+.adl-is-resizing .adl-shell__body.is-resizing .adl-rightpanel__resize-handle::before {
   opacity: 1;
-  background: var(--text-secondary);
 }
 
 .adl-is-resizing,

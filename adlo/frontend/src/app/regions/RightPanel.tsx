@@ -38,7 +38,6 @@ import { useBrowserPanelProps } from './right-panel/hooks/useBrowserPanelProps';
 
 import { useSettingsPanelProps } from './right-panel/hooks/useSettingsPanelProps';
 import { useAppStore } from '../stores/slicedStore';
-import { useDividerStrip } from '../features/divider-strip/useDividerStrip';
 
 export interface RightPanelProps {
   collapsed: boolean;
@@ -168,27 +167,9 @@ const RightPanel = React.memo(function RightPanel(panelProps: RightPanelProps) {
     readLayoutMetrics,
     clampPanelWidthToShell,
     setRightPanelWidth,
-    clearMaximized,
-    finalizeDragWidth,
   } = useRightPanelLayout(collapsed);
 
-  const leftCollapsed = useAppStore((s) => s.leftCollapsed);
   const toolbarCollapsed = useAppStore((s) => s.toolbarCollapsedByTool[activeRightTool]);
-  useDividerStrip({
-    panelRef,
-    collapsed,
-    activeRightTool,
-    rightPanelWidth,
-    rightPanelMode,
-    leftCollapsed,
-    layout: {
-      applyPanelGeometry,
-      clampPanelWidthToShell,
-      setRightPanelWidth,
-      clearMaximized,
-      finalizeDragWidth,
-    },
-  });
 
   const filesProps = useFilesPanelProps(panelProps, diffSideBySide, onSetDiffLayout);
   const changesProps = useChangesPanelProps(panelProps, diffSideBySide, onSetDiffLayout);

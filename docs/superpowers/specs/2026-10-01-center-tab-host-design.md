@@ -1,5 +1,7 @@
 # 中心标签宿主改造设计（中心多标签 + 浏览器双宿主 + dsh 统一）
 
+> 2026-12-19 更新：透明桥接条（`adl-divider-strip`）与 `siblingWebviewNonce` 已随 3px 发丝线接缝方案退役删除；下文涉及桥接条/`siblingWebviewNonce` 的段落为 2026-10-01 历史设计记录。
+
 - 日期：2026-10-01
 - 状态：待用户复审
 - 影响工作区：`ai-digital-life/`

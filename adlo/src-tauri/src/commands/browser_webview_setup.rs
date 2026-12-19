@@ -21,8 +21,8 @@ use tauri::{Emitter, Manager};
 ///
 /// WebView2 allows only ONE environment per user data directory; creating a
 /// second one with different options fails with `HRESULT 0x8007139F`. The main
-/// window (configured in `tauri.conf.json`), panel webviews and the divider
-/// strip all share the default UDF, so they must pass the exact same string.
+/// window (configured in `tauri.conf.json`) and child browser webviews all share
+/// the default UDF, so they must pass the exact same string.
 /// It must also include wry's own defaults (`--disable-features=...`), because
 /// wry uses this string verbatim instead of appending to them.
 ///
@@ -317,7 +317,7 @@ pub(super) fn build_webview_builder(
         // 可见浏览器标签页需要 web inspector。带 `devtools` feature 的构建里，
         // 补丁运行时对未显式设置的 WebView 默认开启 inspector，这里显式写 true
         // 只是为了把该默认值写在发生地；真正需要显式关闭的是应用壳窗口
-        // （`tauri.conf.json`）与静默/分隔条 builder。
+        // （`tauri.conf.json`）与静默 WebView builder。
         .devtools(true)
         .additional_browser_args(WEBVIEW_ADDITIONAL_ARGS)
         .on_navigation(move |url| {
@@ -1237,9 +1237,9 @@ mod tests {
 
     #[test]
     fn main_window_shares_webview_additional_args() {
-        // 同一 UDF 的 WebView2 环境选项必须逐字一致：主窗口（配置）与面板/分隔条
-        // 子 WebView（常量）不一致时，CreateCoreWebView2EnvironmentWithOptions
-        // 会返回 0x8007139F，表现为面板标签空白。
+        // 本用例覆盖：主窗口（配置）与浏览器标签页/静默子 WebView 的常量逐字一致；
+        // 不一致时 CreateCoreWebView2EnvironmentWithOptions 会返回 0x8007139F，
+        // 表现为面板标签空白。
         let config = include_str!("../../tauri.conf.json");
         let expected = format!("\"additionalBrowserArgs\": \"{WEBVIEW_ADDITIONAL_ARGS}\"");
         assert!(config.contains(&expected), "tauri.conf.json main window must declare {expected}");

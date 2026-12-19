@@ -17,7 +17,7 @@ frontend/src/app/
 │   ├── Toast.tsx           # Toast 通知
 │   ├── Tooltip.tsx         # 自定义 Tooltip
 │   └── ErrorBoundary.tsx   # 错误边界
-├── features/               # 30 个功能域（详见下表）
+├── features/               # 29 个功能域（详见下表）
 ├── hooks/                  # 通用 Hook（useKeyboardShortcuts/useKeyCapture/useEditorReveal…）
 ├── i18n/                   # 国际化（25 领域 × 中英，详见下表）
 ├── icons/                  # SVG 图标（actions/core/file/helper/status/terminal-nav/terminal-pane/terminal-profiles）
@@ -36,7 +36,7 @@ frontend/src/app/
 └── LazyComponents.tsx      # 懒加载组件注册
 ```
 
-## 30 个功能域 (features/)
+## 29 个功能域 (features/)
 
 | 功能域 | 目录 |
 |--------|------|
@@ -48,7 +48,6 @@ frontend/src/app/
 | 中心宿主 | `features/center/`（CenterEntryPage：dsh/浏览器/终端三入口） |
 | 剪贴板历史 | `features/clipboard-history/` |
 | 差异查看器 | `features/diff-viewer/` |
-| 分隔线桥接条 | `features/divider-strip/` |
 | dsh 宿主 | `features/dsh/` |
 | 环境依赖 | `features/environment/` |
 | 编辑器 | `features/editor/`（CodeMirror + FoldTooltipOverlay） |

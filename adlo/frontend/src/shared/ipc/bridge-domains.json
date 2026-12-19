@@ -8,7 +8,6 @@
   ],
   "ends": ["http", "tauri", "mock", "preview"],
   "tauriModulesWithoutBridge": {
-    "divider_strip": "中心标签条贴边命中带（前端窗口命令，无 Bridge 域）",
     "download_commands": "下载管理（无 shared/ipc Bridge 域）"
   },
   "domains": {

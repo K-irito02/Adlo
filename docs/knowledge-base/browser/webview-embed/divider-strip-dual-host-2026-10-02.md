@@ -1,5 +1,7 @@
 # 分隔线桥接条双宿主化：显隐判据、排序指纹与 Rust 全局互斥清除（2026-10-02）
 
+> **已被取代（2026-12-19）**：透明桥接条（`adl-divider-strip`）、`divider_strip_*` 命令与 `siblingWebviewNonce` 已随 3px 发丝线接缝方案退役删除；下文仅保留历史设计记录，当前实现见 [panel-resize-handle-webview-2026-06-18.md](./panel-resize-handle-webview-2026-06-18.md) 的「最终方案（2026-12-19）」。
+
 ## 背景
 
 dsh 改为普通浏览器标签后，「中心-新建标签页」可承载任意网址，中心与右侧面板成为**两个对等宿主**，共享同一个浏览器 WebView 池。本轮（root-cause-resolution 事项 6/8/9 + closing-workflow 复审）完成三项机制改造，其中桥接条经历两次显隐判据返工，教训值得沉淀。

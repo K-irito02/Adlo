@@ -83,8 +83,6 @@ async function createForTab(
           referrer,
           initialSize,
         });
-        // 新建原生子窗口盖在最上层，通知透明桥接条重建回到最上层。
-        useAppStore.getState().bumpSiblingWebviewNonce();
       }
     }
 

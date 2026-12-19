@@ -122,7 +122,7 @@
 - **路径**：`crates/tauri-runtime-wry-patched/`
 - **职责**：Tauri 运行时补丁（wry 相关）
 
-## Tauri 入口（src-tauri，13 个命令文件）
+## Tauri 入口（src-tauri，12 个命令文件）
 
 | 文件 | 职责 |
 |------|------|
@@ -131,7 +131,6 @@
 | `browser_memory.rs` | 浏览器内存相关 |
 | `browser_webview_setup.rs` | WebView 初始化 |
 | `clipboard.rs` | 剪贴板 |
-| `divider_strip.rs` | 分隔线透明桥接条 |
 | `download_commands.rs` | 下载 |
 | `platform.rs` | 平台信息 |
 | `port_scan.rs` | 本地端口扫描 |
@@ -142,7 +141,7 @@
 
 ## 前端包
 
-### Features（30 功能域）
+### Features（29 功能域）
 
 | 功能域 | 目录 |
 |--------|------|
@@ -154,7 +153,6 @@
 | 中心宿主 | `features/center/`（CenterEntryPage：dsh/浏览器/终端三入口） |
 | 剪贴板历史 | `features/clipboard-history/` |
 | 差异查看 | `features/diff-viewer/` |
-| 分隔线桥接条 | `features/divider-strip/` |
 | dsh 宿主 | `features/dsh/` |
 | 编辑器 | `features/editor/`（CodeMirror + FoldTooltipOverlay） |
 | 环境依赖 | `features/environment/`（7 依赖行 + 聚合条 + 首启向导 + `runbooks/` 6 份手册） |

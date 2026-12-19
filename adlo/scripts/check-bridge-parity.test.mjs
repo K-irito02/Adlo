@@ -136,9 +136,9 @@ describe("bridge domain descriptor", () => {
   it("flags a declared tauri module with no command and an unowned command module", () => {
     const descriptor = loadBridgeDomains();
     descriptor.domains.app.tauriModules.push("nope");
-    delete descriptor.tauriModulesWithoutBridge.divider_strip;
+    delete descriptor.tauriModulesWithoutBridge.download_commands;
     const problems = validateBridgeDomains(descriptor);
     assert.ok(problems.some((p) => p.includes("nope") && p.includes("no command")));
-    assert.ok(problems.some((p) => p.includes("divider_strip") && p.includes("not owned")));
+    assert.ok(problems.some((p) => p.includes("download_commands") && p.includes("not owned")));
   });
 });
