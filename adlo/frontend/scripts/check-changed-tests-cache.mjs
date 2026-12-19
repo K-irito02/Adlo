@@ -38,45 +38,19 @@ function readFileDigest(repoRoot, file) {
   }
 }
 
-function parseNameStatus(raw) {
-  const entries = new Map();
-  const tokens = String(raw ?? '').split('\0');
-  for (let index = 0; index < tokens.length; ) {
-    const status = tokens[index];
-    index += 1;
-    if (!status) {
-      continue;
-    }
-    if (status.startsWith('R') || status.startsWith('C')) {
-      index += 1; // old path
-      const newPath = tokens[index];
-      index += 1;
-      if (newPath) {
-        entries.set(newPath.replace(/\\/g, '/'), null);
-      }
-      continue;
-    }
-    const file = tokens[index];
-    index += 1;
-    if (!file) {
-      continue;
-    }
-    entries.set(file.replace(/\\/g, '/'), status.startsWith('D') ? '<deleted>' : null);
-  }
-  return entries;
-}
-
 /**
- * Digest the non-doc part of the current working tree vs `base`.
- * `git(args, options)` is the `createGit(repoRoot)` runner (injectable for tests).
+ * Digest the non-doc part of the shared changed-set.
+ *
+ * `statusEntries` comes from `changedFiles()` (no git calls here):
+ * `Map<repo-relative path, null | '<deleted>'>`.
  */
-export function computeCodeDigest({ git, repoRoot, base }) {
-  const entries = parseNameStatus(git(['diff', '--name-status', '-z', base], { trim: false }));
-  const untracked = git(['ls-files', '--others', '--exclude-standard', '-z'], { trim: false });
-  for (const raw of String(untracked ?? '').split('\0')) {
-    if (raw) {
-      entries.set(raw.replace(/\\/g, '/'), null);
-    }
+export function computeCodeDigest({ repoRoot, statusEntries }) {
+  if (!(statusEntries instanceof Map)) {
+    throw new TypeError('computeCodeDigest requires a statusEntries Map');
+  }
+  const entries = new Map();
+  for (const [rawFile, marker] of statusEntries) {
+    entries.set(String(rawFile).replace(/\\/g, '/'), marker ?? null);
   }
   const relevant = [...entries.entries()]
     .filter(([file]) => !isTestIrrelevantPath(file))

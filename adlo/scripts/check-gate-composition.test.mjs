@@ -150,7 +150,7 @@ test("changed gates come from the shared category plan", async () => {
     new URL("../frontend/scripts/check-changed.mjs", import.meta.url),
     "utf8",
   );
-  assert.match(changed, /import \{ planForChanged \} from '\.\/changed-gate-plan\.mjs'/);
+  assert.match(changed, /import \{[^}]*planForChanged[^}]*\} from '\.\/changed-gate-plan\.mjs'/);
   assert.match(
     changed,
     /const plan = planForChanged\(\{ changed: repoChanged, options: \{ frontendPrefix: prefix \} \}\)/,

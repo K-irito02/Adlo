@@ -146,27 +146,88 @@ export function resolveBase(git, explicit = null) {
   return { base: "HEAD", fallback: "HEAD" };
 }
 
-function splitLines(text) {
-  return String(text ?? "")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+function normalizeGitPath(file) {
+  return String(file ?? "").replace(/\\/g, "/");
+}
+
+/** Parse `git diff --name-status -z` into `path → { code, marker }` records. */
+function parseNameStatusEntries(raw) {
+  const entries = new Map();
+  const tokens = String(raw ?? "").split("\0");
+  for (let index = 0; index < tokens.length; ) {
+    const status = tokens[index];
+    index += 1;
+    if (!status) {
+      continue;
+    }
+    let file;
+    if (status.startsWith("R") || status.startsWith("C")) {
+      index += 1; // old path
+      file = tokens[index];
+      index += 1;
+    } else {
+      file = tokens[index];
+      index += 1;
+    }
+    if (!file) {
+      continue;
+    }
+    entries.set(normalizeGitPath(file), {
+      code: status.charAt(0),
+      marker: status.startsWith("D") ? "<deleted>" : null,
+    });
+  }
+  return entries;
 }
 
 /**
- * Collect tracked changes vs `base` (default diff-filter `ACMR`) plus untracked
- * non-ignored files. Returned paths are repository-root relative.
+ * Collect tracked changes vs `base` plus untracked non-ignored files in one
+ * shared changed-set. Returned paths are repository-root relative.
+ *
+ * `diffFilter` defaults to `ACMR` and filters `tracked`/`files` statuses (pass
+ * `null` to include deletions as before). 当前实现固定传 `--diff-filter=ACMRD`，
+ * 让 `statusEntries` 覆盖删除项供缓存摘要使用：
+ * `Map<repo-relative path, null | '<deleted>'>`, renames/copies use the new
+ * path, untracked files map to `null`.
  */
 export function changedFiles(git, base, { diffFilter = "ACMR" } = {}) {
-  const trackedArgs = ["diff", "--name-only"];
-  if (diffFilter) {
-    trackedArgs.push(`--diff-filter=${diffFilter}`);
+  const allowedStatuses = diffFilter ? new Set(diffFilter) : null;
+  const rawStatus = git(["diff", "--name-status", "-z", "--diff-filter=ACMRD", base], {
+    trim: false,
+  });
+  const statusEntries = new Map();
+  const tracked = [];
+  const seenTracked = new Set();
+  for (const [file, entry] of parseNameStatusEntries(rawStatus)) {
+    statusEntries.set(file, entry.marker);
+    if (allowedStatuses && !allowedStatuses.has(entry.code)) {
+      continue;
+    }
+    if (!seenTracked.has(file)) {
+      seenTracked.add(file);
+      tracked.push(file);
+    }
   }
-  trackedArgs.push(base);
-  const tracked = splitLines(git(trackedArgs));
-  const untracked = splitLines(git(["ls-files", "--others", "--exclude-standard", "--full-name"]));
+  const rawUntracked = git(["ls-files", "--others", "--exclude-standard", "--full-name", "-z"], {
+    trim: false,
+  });
+  const untracked = [];
+  const seenUntracked = new Set();
+  for (const token of String(rawUntracked ?? "").split("\0")) {
+    if (!token) {
+      continue;
+    }
+    const file = normalizeGitPath(token);
+    if (!seenUntracked.has(file)) {
+      seenUntracked.add(file);
+      untracked.push(file);
+    }
+    if (!statusEntries.has(file)) {
+      statusEntries.set(file, null);
+    }
+  }
   const files = [...new Set([...tracked, ...untracked])];
-  return { tracked, untracked, files };
+  return { tracked, untracked, files, statusEntries };
 }
 
 /** Parse `git diff -U0` output into `{ line, text }` additions in the new file. */

@@ -18,21 +18,6 @@ function write(root, file, text) {
   writeFileSync(full, text, 'utf8');
 }
 
-function fakeGit(outputs) {
-  const calls = [];
-  const git = (args, options = {}) => {
-    calls.push({ args, options });
-    if (args[0] === 'diff') {
-      return args.includes('-z') ? outputs.status : '';
-    }
-    if (args[0] === 'ls-files') {
-      return args.includes('-z') ? outputs.untracked : '';
-    }
-    throw new Error(`unexpected git args: ${args.join(' ')}`);
-  };
-  return { git, calls };
-}
-
 test('isTestIrrelevantPath classifies docs, markdown and prototypes only', () => {
   for (const file of [
     'docs/root-cause-to-close/2026-12/progress-x.md',
@@ -65,13 +50,16 @@ test('computeCodeDigest hashes changed code and untracked files, ignoring docs-o
     write(root, 'adlo/scripts/new.mjs', 'untracked-code');
     write(root, 'docs/x.md', 'doc-1');
     write(root, 'adlo/frontend/prototype/demo/index.html', 'proto-1');
-    const { git } = fakeGit({
-      status:
-        'M\0adlo/frontend/src/a.ts\0A\0docs/x.md\0R100\0adlo/old.ts\0adlo/frontend/src/renamed.ts\0',
-      untracked: 'adlo/scripts/new.mjs\0docs/extra.md\0adlo/frontend/prototype/demo/index.html\0',
-    });
     write(root, 'adlo/frontend/src/renamed.ts', 'renamed');
-    const first = computeCodeDigest({ git, repoRoot: root, base: 'origin/main' });
+    const statusEntries = new Map([
+      ['adlo/frontend/src/a.ts', null],
+      ['docs/x.md', null],
+      ['adlo/frontend/src/renamed.ts', null],
+      ['adlo/scripts/new.mjs', null],
+      ['docs/extra.md', null],
+      ['adlo/frontend/prototype/demo/index.html', null],
+    ]);
+    const first = computeCodeDigest({ repoRoot: root, statusEntries });
     assert.deepEqual(first.files, [
       'adlo/frontend/src/a.ts',
       'adlo/frontend/src/renamed.ts',
@@ -81,30 +69,43 @@ test('computeCodeDigest hashes changed code and untracked files, ignoring docs-o
     // Docs / prototype-only changes must not invalidate the digest.
     write(root, 'docs/x.md', 'doc-2');
     write(root, 'adlo/frontend/prototype/demo/index.html', 'proto-2');
-    const docsOnly = computeCodeDigest({ git, repoRoot: root, base: 'origin/main' });
+    const docsOnly = computeCodeDigest({ repoRoot: root, statusEntries });
     assert.equal(docsOnly.digest, first.digest);
 
     // A source change invalidates it.
     write(root, 'adlo/frontend/src/a.ts', 'v2');
-    const changed = computeCodeDigest({ git, repoRoot: root, base: 'origin/main' });
+    const changed = computeCodeDigest({ repoRoot: root, statusEntries });
     assert.notEqual(changed.digest, first.digest);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('computeCodeDigest captures deletions and requests untrimmed -z output', () => {
+test('computeCodeDigest captures deletions and missing files from precomputed status entries', () => {
   const root = mkdtempSync(join(tmpdir(), 'adl-gate-cache-del-'));
   try {
-    const outputs = { status: 'D\0adlo/frontend/src/old.ts\0', untracked: '' };
-    const { git, calls } = fakeGit(outputs);
-    const deleted = computeCodeDigest({ git, repoRoot: root, base: 'HEAD' });
+    const deleted = computeCodeDigest({
+      repoRoot: root,
+      statusEntries: new Map([['adlo/frontend/src/old.ts', '<deleted>']]),
+    });
     assert.deepEqual(deleted.files, ['adlo/frontend/src/old.ts']);
-    assert.ok(calls.every((call) => call.options.trim === false));
-    outputs.status = 'M\0adlo/frontend/src/old.ts\0';
+    const missing = computeCodeDigest({
+      repoRoot: root,
+      statusEntries: new Map([['adlo/frontend/src/old.ts', null]]),
+    });
+    assert.deepEqual(missing.files, ['adlo/frontend/src/old.ts']);
+    assert.notEqual(missing.digest, deleted.digest);
     write(root, 'adlo/frontend/src/old.ts', 'present');
-    const modified = computeCodeDigest({ git, repoRoot: root, base: 'HEAD' });
+    const modified = computeCodeDigest({
+      repoRoot: root,
+      statusEntries: new Map([['adlo/frontend/src/old.ts', null]]),
+    });
     assert.notEqual(modified.digest, deleted.digest);
+    assert.notEqual(modified.digest, missing.digest);
+    assert.throws(
+      () => computeCodeDigest({ repoRoot: root, statusEntries: {} }),
+      /statusEntries Map/,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -32,7 +32,7 @@ import {
   resolveBase,
   resolveRepoRoot,
 } from '../../scripts/lib/git-scope.mjs';
-import { planForChanged } from './changed-gate-plan.mjs';
+import { planForChanged, resolveCssStyleLockTargets } from './changed-gate-plan.mjs';
 import {
   computeCodeDigest,
   isCacheHit,
@@ -324,7 +324,7 @@ if (fallback === 'HEAD') {
     '[check:changed] WARNING: no origin/HEAD and no origin/main; base=HEAD makes the affected scope empty — gates may be vacuous.',
   );
 }
-const { files: repoChanged } = changedFiles(git, base);
+const { files: repoChanged, statusEntries } = changedFiles(git, base);
 const plan = planForChanged({ changed: repoChanged, options: { frontendPrefix: prefix } });
 const gates = plan.gates;
 const changed = plan.files.frontend;
@@ -360,7 +360,7 @@ const cachePath = join(repoRoot, 'adlo', '.adl-instance', 'check-changed-tests.j
 let testsCacheHit = null;
 let codeDigest = null;
 if (!options.testsOnly && !options.skipTests) {
-  const codeState = computeCodeDigest({ git, repoRoot, base });
+  const codeState = computeCodeDigest({ repoRoot, statusEntries });
   codeDigest = codeState.digest;
   const cached = readGateCache(cachePath);
   if (isCacheHit(cached, codeDigest)) {
@@ -624,11 +624,10 @@ function resolveAffectedTestPlans() {
   }
   if (cssChanges.length > 0) {
     // `src/styles` 下的测试全部是 CSS 文本守卫；`*.css.test.ts` 分散在组件旁。
-    const cssTestFiles = git(['ls-files', 'src/**/*.css.test.ts'])
-      .split(/\r?\n/)
-      .map((file) => file.trim())
-      .filter(Boolean)
-      .map((file) => (prefix && file.startsWith(prefix) ? file.slice(prefix.length) : file));
+    const cssTestFiles = resolveCssStyleLockTargets(
+      git(['ls-files', `${prefix}src/**/*.css.test.ts`]),
+      prefix,
+    );
     const targets = [...new Set([...cssTestFiles, 'src/styles'])];
     plans.push({
       label: `vitest css style locks (${cssChanges.length} css files)`,

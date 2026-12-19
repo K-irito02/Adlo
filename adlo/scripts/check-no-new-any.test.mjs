@@ -64,7 +64,8 @@ describe("check-no-new-any", () => {
           return "";
         }
         if (args[0] === "ls-files") {
-          return `${rel}\n${outside}\n`;
+          // changedFiles 以 -z 读取未跟踪文件（NUL 分隔，兼容非 ASCII 路径）。
+          return `${rel}\0${outside}\0`;
         }
         return "";
       };

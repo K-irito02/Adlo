@@ -39,6 +39,29 @@ export function isMjsPath(file) {
   return MJS_PATH.test(file);
 }
 
+/**
+ * Resolve frontend-relative CSS style-lock targets from `git ls-files` output.
+ *
+ * Keeps repository-root-relative paths under `<prefix>src/` ending with
+ * `.css.test.ts`, strips the frontend prefix and dedupes in input order.
+ * Callers add `src/styles` for the shared style guards.
+ */
+export function resolveCssStyleLockTargets(lsFilesOutput, prefix = '') {
+  const normalizedPrefix = prefix
+    ? `${String(prefix).replace(/\\/g, '/').replace(/\/+$/, '')}/`
+    : '';
+  const scopePrefix = `${normalizedPrefix}src/`;
+  const targets = new Set();
+  for (const raw of String(lsFilesOutput ?? '').split(/\0|\r?\n/)) {
+    const file = raw.trim().replace(/\\/g, '/');
+    if (!file || !file.startsWith(scopePrefix) || !/\.css\.test\.ts$/.test(file)) {
+      continue;
+    }
+    targets.add(file.slice(normalizedPrefix.length));
+  }
+  return [...targets];
+}
+
 /** 仓库根相对路径 → 类别标志；谓词与 `.husky/pre-commit` 共享。 */
 export function classifyChangedPaths(changed = []) {
   const files = changed.map((file) => String(file).replace(/\\/g, '/'));

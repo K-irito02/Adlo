@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyChangedPaths, planForChanged } from './changed-gate-plan.mjs';
+import {
+  classifyChangedPaths,
+  planForChanged,
+  resolveCssStyleLockTargets,
+} from './changed-gate-plan.mjs';
 
 const GATE_KEYS = [
   'cssArchitecture',
@@ -154,6 +158,29 @@ test('mjs and docs category flags and file lists are derived from the plan', () 
     false,
     'frontend AGENTS.md is source, not a governance doc',
   );
+});
+
+test('resolveCssStyleLockTargets strips the frontend prefix and keeps only src css test locks', () => {
+  const output = [
+    'adlo/frontend/src/app/components/__tests__/StartupOverlay.css.test.ts',
+    'adlo/frontend/src/styles/theme.css.test.ts',
+    'adlo/frontend/src/app/App.tsx',
+    'adlo/frontend/src/说明.css.test.ts',
+    'adlo/frontend/dev/preview.css.test.ts',
+    'adlo/scripts/check-changed.mjs',
+    'adlo/frontend/src/app/components/__tests__/StartupOverlay.css.test.ts',
+    'adlo/frontend/src/styles/下划线.css.test.ts',
+  ].join('\n');
+  assert.deepEqual(resolveCssStyleLockTargets(output, 'adlo/frontend/'), [
+    'src/app/components/__tests__/StartupOverlay.css.test.ts',
+    'src/styles/theme.css.test.ts',
+    'src/说明.css.test.ts',
+    'src/styles/下划线.css.test.ts',
+  ]);
+  assert.deepEqual(resolveCssStyleLockTargets('src/a/b.css.test.ts\r\nadlo/x.css.test.ts\n', ''), [
+    'src/a/b.css.test.ts',
+  ]);
+  assert.deepEqual(resolveCssStyleLockTargets(null, 'adlo/frontend/'), []);
 });
 
 test('empty changes skip Rust-only scans; dev CSS does not trigger UI evidence', () => {

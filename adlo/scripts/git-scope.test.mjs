@@ -14,6 +14,7 @@ import {
   resolveBase,
   resolveRepoRoot,
 } from "./lib/git-scope.mjs";
+import { resolveCssStyleLockTargets } from "../frontend/scripts/changed-gate-plan.mjs";
 
 function initTempRepo() {
   const dir = mkdtempSync(path.join(tmpdir(), "adlo-git-scope-"));
@@ -167,9 +168,93 @@ test("changedFiles returns raw non-ASCII paths, tracked modifications and untrac
       "adlo/新文件.ts",
     ]);
     assert.ok(changed.files.every((file) => !file.includes("\\") && !file.includes('"')));
+    assert.equal(changed.statusEntries.get("adlo/文件.txt"), null);
+    assert.equal(changed.statusEntries.get("adlo/删除.txt"), "<deleted>");
+    assert.equal(changed.statusEntries.get("adlo/新文件.ts"), null);
+    assert.equal(changed.statusEntries.get("adlo/new file.ts"), null);
+    assert.deepEqual(
+      [...changed.statusEntries.keys()].sort(),
+      ["adlo/new file.ts", "adlo/删除.txt", "adlo/文件.txt", "adlo/新文件.ts"].sort(),
+    );
 
     const allStatuses = changedFiles(git, base, { diffFilter: null });
     assert.ok(allStatuses.tracked.includes("adlo/删除.txt"));
+    assert.equal(allStatuses.statusEntries.get("adlo/删除.txt"), "<deleted>");
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("changedFiles makes two git calls and parses -z rename/copy/delete status records", () => {
+  const calls = [];
+  const git = createGit("C:/repo", {
+    env: {},
+    runner: (args) => {
+      calls.push(args);
+      if (args.includes("diff")) {
+        return {
+          status: 0,
+          stdout: "R100\0old.ts\0new.ts\0C075\0src.ts\0copy.ts\0D\0gone.ts\0",
+          stderr: "",
+        };
+      }
+      return { status: 0, stdout: "untracked.ts\0", stderr: "" };
+    },
+  });
+  const result = changedFiles(git, "base");
+  assert.equal(calls.length, 2);
+  const diffArgs = calls[0];
+  assert.ok(diffArgs.includes("--name-status"));
+  assert.ok(diffArgs.includes("-z"));
+  assert.ok(diffArgs.includes("--diff-filter=ACMRD"));
+  assert.ok(calls[1].includes("ls-files"));
+  assert.ok(calls[1].includes("-z"));
+  assert.deepEqual(result.tracked, ["new.ts", "copy.ts"]);
+  assert.deepEqual(result.untracked, ["untracked.ts"]);
+  assert.deepEqual(result.files, ["new.ts", "copy.ts", "untracked.ts"]);
+  assert.deepEqual(
+    [...result.statusEntries.entries()],
+    [
+      ["new.ts", null],
+      ["copy.ts", null],
+      ["gone.ts", "<deleted>"],
+      ["untracked.ts", null],
+    ],
+  );
+
+  const withDeletions = changedFiles(git, "base", { diffFilter: null });
+  assert.deepEqual(withDeletions.tracked, ["new.ts", "copy.ts", "gone.ts"]);
+});
+
+test("frontend-prefixed git ls-files pathspec discovers nested CSS style-lock tests", () => {
+  const repo = initTempRepo();
+  try {
+    const startupTest = path.join(
+      repo.dir,
+      "adlo",
+      "frontend",
+      "src",
+      "app",
+      "components",
+      "__tests__",
+      "StartupOverlay.css.test.ts",
+    );
+    const otherTest = path.join(repo.dir, "adlo", "frontend", "src", "styles", "主题.css.test.ts");
+    const appSource = path.join(repo.dir, "adlo", "frontend", "src", "app", "App.tsx");
+    mkdirSync(path.dirname(startupTest), { recursive: true });
+    mkdirSync(path.dirname(otherTest), { recursive: true });
+    writeFileSync(startupTest, "// css lock\n");
+    writeFileSync(otherTest, "// css lock\n");
+    writeFileSync(appSource, "export {};\n");
+    repo.run("add", "-A");
+    repo.run("commit", "-q", "-m", "style locks");
+
+    const git = createGit(repo.dir);
+    const output = git(["ls-files", "adlo/frontend/src/**/*.css.test.ts"]);
+    assert.deepEqual(resolveCssStyleLockTargets(output, "adlo/frontend/"), [
+      "src/app/components/__tests__/StartupOverlay.css.test.ts",
+      "src/styles/主题.css.test.ts",
+    ]);
   } finally {
     repo.cleanup();
   }
