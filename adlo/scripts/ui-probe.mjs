@@ -56,8 +56,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { selectPageTarget } from "./cdp-target.mjs";
+import { connectCdp, evaluate, hoverElement } from "./lib/cdp-client.mjs";
 
 export { selectPageTarget } from "./cdp-target.mjs";
+export { formatEvaluationError } from "./lib/cdp-client.mjs";
 
 const DEFAULT_PROPS = ["color", "background-color"];
 
@@ -477,16 +479,6 @@ export function buildThemeApplyExpression(theme) {
   })()`;
 }
 
-/** 从 `Runtime.evaluate` 的 exceptionDetails 中提取可读错误（`text` 常见只有 "Uncaught"）。 */
-export function formatEvaluationError(exceptionDetails) {
-  const exception = exceptionDetails?.exception;
-  const description = exception?.description ?? exception?.value;
-  if (typeof description === "string" && description.trim()) {
-    return description.trim();
-  }
-  return String(exceptionDetails?.text ?? "evaluation failed").trim() || "evaluation failed";
-}
-
 /** Windows 上 Edge 会派生渲染进程；只 kill 父进程会留下占用 profile 的孤儿。 */
 function killBrowser(child) {
   if (!child.pid) return;
@@ -542,49 +534,6 @@ async function waitForPageTarget(port, timeout, preferredUrl = "", requireMatch 
   );
 }
 
-function connectCdp(wsUrl) {
-  return new Promise((resolve, reject) => {
-    const socket = new WebSocket(wsUrl);
-    const pending = new Map();
-    let messageId = 0;
-    socket.addEventListener("open", () => {
-      resolve({
-        send(method, params = {}) {
-          return new Promise((res, rej) => {
-            const id = (messageId += 1);
-            pending.set(id, { res, rej });
-            socket.send(JSON.stringify({ id, method, params }));
-          });
-        },
-        close() {
-          socket.close();
-        },
-      });
-    });
-    socket.addEventListener("message", (event) => {
-      const message = JSON.parse(String(event.data));
-      const entry = pending.get(message.id);
-      if (!entry) return;
-      pending.delete(message.id);
-      if (message.error) entry.rej(new Error(message.error.message));
-      else entry.res(message.result);
-    });
-    socket.addEventListener("error", () => reject(new Error("CDP websocket error")));
-  });
-}
-
-async function evaluate(client, expression) {
-  const result = await client.send("Runtime.evaluate", {
-    expression,
-    returnByValue: true,
-    awaitPromise: true,
-  });
-  if (result.exceptionDetails) {
-    throw new Error(formatEvaluationError(result.exceptionDetails));
-  }
-  return result.result.value;
-}
-
 async function waitForExpression(client, expression, timeout, label) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
@@ -601,31 +550,6 @@ async function waitForSelector(client, selector, timeout) {
     timeout,
     `selector ${selector}`,
   );
-}
-
-/** 把真实指针移到目标元素中心，使 `:hover` / `:focus-within` 等状态生效后再读计算样式。 */
-async function hoverElement(client, selector) {
-  await client.send("DOM.enable");
-  await evaluate(
-    client,
-    `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.scrollIntoView({ block: "center", inline: "center" }); return true; })()`,
-  );
-  await delay(100);
-  const { root } = await client.send("DOM.getDocument", { depth: 1 });
-  const { nodeId } = await client.send("DOM.querySelector", { nodeId: root.nodeId, selector });
-  if (!nodeId) throw new Error(`hover selector not found: ${selector}`);
-  const { model } = await client.send("DOM.getBoxModel", { nodeId });
-  const quad = model.border;
-  const x = (quad[0] + quad[2] + quad[4] + quad[6]) / 4;
-  const y = (quad[1] + quad[3] + quad[5] + quad[7]) / 4;
-  await client.send("Input.dispatchMouseEvent", {
-    type: "mouseMoved",
-    x,
-    y,
-    button: "none",
-    clickCount: 0,
-  });
-  await delay(150);
 }
 
 /**
@@ -720,7 +644,7 @@ async function main() {
       attach && Boolean(options.url),
     );
     const probedUrl = page.url;
-    client = await connectCdp(page.webSocketDebuggerUrl);
+    client = await connectCdp(page.webSocketDebuggerUrl, { requestTimeout: options.timeout });
     await client.send("Runtime.enable");
     if (attach && options.theme) {
       originalTheme = await evaluate(
@@ -812,7 +736,11 @@ async function main() {
       forcedNodes.push(await forcePseudoElement(client, spec));
     }
     if (options.hover) {
-      await hoverElement(client, options.hover);
+      await hoverElement(client, options.hover, {
+        scrollIntoView: true,
+        beforeMoveDelay: 100,
+        afterMoveDelay: 150,
+      });
     }
     if (options.focus) {
       await waitForSelector(client, options.focus, options.timeout);

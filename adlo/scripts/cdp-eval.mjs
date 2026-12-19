@@ -18,6 +18,7 @@
  */
 import fs from "node:fs";
 import { rankCdpPageTargets, selectCdpPageTarget } from "./cdp-target.mjs";
+import { connectCdp, evaluate, hoverElement } from "./lib/cdp-client.mjs";
 
 function parseArgs(argv) {
   const options = {
@@ -126,7 +127,7 @@ function parsePoint(raw) {
  * 找不到再按 `selectCdpPageTarget` 回退（见 `cdp-target.mjs`）。
  */
 function pageHasAppShell(wsUrl) {
-  return connect(wsUrl, 1500)
+  return connectCdp(wsUrl, { requestTimeout: 1500 })
     .then(async (client) => {
       try {
         await client.send("Runtime.enable");
@@ -161,77 +162,6 @@ async function findPage(port) {
   return selectCdpPageTarget(targets);
 }
 
-function connect(wsUrl, requestTimeout = 30000) {
-  return new Promise((resolve, reject) => {
-    const socket = new WebSocket(wsUrl);
-    const pending = new Map();
-    let seq = 0;
-    const failAll = (error) => {
-      for (const entry of pending.values()) {
-        entry.rej(error);
-      }
-      pending.clear();
-    };
-    socket.addEventListener("open", () => {
-      resolve({
-        send(method, params = {}) {
-          seq += 1;
-          const id = seq;
-          return new Promise((res, rej) => {
-            // 每个请求都要有超时：渲染进程卡死时对端不会回包，没有超时的话
-            // `await` 永挂 → `finally` 不执行 → 进程不退出、鼠标按下状态也不释放。
-            const timer = setTimeout(() => {
-              pending.delete(id);
-              rej(new Error(`CDP request timed out after ${requestTimeout}ms: ${method}`));
-            }, requestTimeout);
-            const settle = (fn) => (value) => {
-              clearTimeout(timer);
-              fn(value);
-            };
-            pending.set(id, { res: settle(res), rej: settle(rej) });
-            socket.send(JSON.stringify({ id, method, params }));
-          });
-        },
-        close: () => socket.close(),
-      });
-    });
-    socket.addEventListener("message", (event) => {
-      const message = JSON.parse(String(event.data));
-      const entry = pending.get(message.id);
-      if (!entry) return;
-      pending.delete(message.id);
-      if (message.error) entry.rej(new Error(message.error.message));
-      else entry.res(message.result);
-    });
-    socket.addEventListener("error", () => {
-      const error = new Error("CDP websocket error");
-      failAll(error);
-      reject(error);
-    });
-    // 对端关闭时把未完成的请求全部拒绝：否则 `await client.send(...)` 没有结果可等，
-    // `finally` 不执行、进程不退出。
-    socket.addEventListener("close", () => {
-      failAll(new Error("CDP websocket closed before the request completed"));
-    });
-  });
-}
-
-async function evaluate(client, expression) {
-  const result = await client.send("Runtime.evaluate", {
-    expression,
-    returnByValue: true,
-    awaitPromise: true,
-  });
-  if (result.exceptionDetails) {
-    throw new Error(
-      result.exceptionDetails.exception?.description ??
-        result.exceptionDetails.text ??
-        "evaluation failed",
-    );
-  }
-  return result.result.value;
-}
-
 /**
  * 真实指针拖拽：按下 → 分步移动 → 在终点停下，**不抬起**。
  *
@@ -264,32 +194,6 @@ async function dragTo(client, from, to) {
   await delay(200);
 }
 
-/**
- * 把光标真实移到某个元素中心。
- *
- * 必须走 `Input.dispatchMouseEvent`：`:hover` / `:has(:focus-visible)` 这类
- * 伪类只认真实指针事件，`element.dispatchEvent(new MouseEvent(...))` 不会
- * 触发它们（实测两者都不生效）。
- */
-async function hoverElement(client, selector) {
-  await client.send("DOM.enable");
-  const { root } = await client.send("DOM.getDocument", { depth: 1 });
-  const { nodeId } = await client.send("DOM.querySelector", { nodeId: root.nodeId, selector });
-  if (!nodeId) throw new Error(`hover selector not found: ${selector}`);
-  const { model } = await client.send("DOM.getBoxModel", { nodeId });
-  const quad = model.border;
-  const x = (quad[0] + quad[2] + quad[4] + quad[6]) / 4;
-  const y = (quad[1] + quad[3] + quad[5] + quad[7]) / 4;
-  await client.send("Input.dispatchMouseEvent", {
-    type: "mouseMoved",
-    x,
-    y,
-    button: "none",
-    clickCount: 0,
-  });
-  await delay(250);
-}
-
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   // 成对参数必须同时给：只给一个时静默跳过会让「以为拖了，其实没拖」。
@@ -319,7 +223,7 @@ async function main() {
   }
   console.error(`[cdp-eval] ${page.title || "(untitled)"} — ${page.url}`);
 
-  const client = await connect(page.webSocketDebuggerUrl, options.timeout);
+  const client = await connectCdp(page.webSocketDebuggerUrl, { requestTimeout: options.timeout });
   try {
     await client.send("Runtime.enable");
     if (options.waitFor) {
