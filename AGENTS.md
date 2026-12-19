@@ -40,7 +40,7 @@
 
 ## 工具选择（Agent）
 
-- **文件枚举 / 读取 / 检索**：列文件用 `glob` / `git ls-files`，读文本用 `read`（看上下文取行段），内容检索用 `grep`；shell 只跑命令（`Select-String` / `Get-Content` / `Get-ChildItem -Recurse` / `Out-File` / `Set-Content` / `git grep` 等已机械拒绝，产品差异见 [agent-products.md](./docs/agents/agent-products.md)）。
+- **文件枚举 / 读取 / 检索**：列文件用 `glob` / `git ls-files`，读文本用 `read`，写文件用 `write` / `edit`，检索用 `grep`；shell 只跑命令（`Select-String` / `rg -n` / `findstr` / `Get-Content` / `Get-ChildItem -Recurse` / `writeFileSync` / `git grep` 等被拒，清单见 `.opencode/opencode.json`，产品差异见 [agent-products.md](./docs/agents/agent-products.md)）。
 - **短输出**用工具参数（如 `--reporter=dot`）；**长门禁 / 开发服务器**先落盘再读 tail（管道会缓冲到进程退出，看似挂起）；长驻 dev server 的启动与收尾见 [commands.md](.agents/rules/commands.md#开发命令adlo)。
 - **多候选 / 长重构按项收口**：每项用 `pnpm --dir adlo/frontend run check:slice`（未提交改动，`--base HEAD --skip-tests`）+ 定向 `test:one`；完整 `check:changed`（merge-base）只在轮次收口跑一次。长门禁走 `check:changed:log` + `wait:logged`，不要前台等。
 - **批量改源码 / 文档**用 `edit` / `write`；同一文件并行 `edit` 前确保 `oldString` 唯一（多处用 `replaceAll`）；shell 内联改写会破坏 CJK，提交信息含这些字样时用 `git commit -F <文件>`（见 [shell-encoding.md](.agents/rules/shell-encoding.md)）。
