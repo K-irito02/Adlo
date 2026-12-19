@@ -7,6 +7,9 @@ import { getTerminalHostVisibility, setTerminalHostVisibility } from '../termina
 
 const xtermMock = vi.hoisted(() => ({
   writes: [] as string[],
+  callbacks: [] as (() => void)[],
+  deferWriteCallbacks: false,
+  failNextWrites: 0,
   disposed: 0,
   options: [] as Record<string, unknown>[],
 }));
@@ -26,8 +29,20 @@ vi.mock('@xterm/xterm', () => ({
     }
     loadAddon(): void {}
     open(): void {}
-    write(data: string): void {
+    write(data: string, callback?: () => void): void {
+      if (xtermMock.failNextWrites > 0) {
+        xtermMock.failNextWrites -= 1;
+        throw new Error('simulated write failure');
+      }
       xtermMock.writes.push(data);
+      if (!callback) {
+        return;
+      }
+      if (xtermMock.deferWriteCallbacks) {
+        xtermMock.callbacks.push(callback);
+      } else {
+        callback();
+      }
     }
     resize(): void {}
     dispose(): void {
@@ -637,7 +652,7 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     container.remove();
   });
 
-  it('待写积压触及 4 MiB 内存阀时同步整段落地，不按预算拆分', () => {
+  it('待写积压触及 4 MiB 内存阀时按溢出差额有界同步溢出（不整段倾倒）', () => {
     const sessionId = 'pool-test-public-cap';
     xtermMock.writes.length = 0;
     const container = document.createElement('div');
@@ -646,12 +661,71 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     setTerminalHostVisibility(sessionId, false);
 
     terminalXtermPool.write(sessionId, 'd'.repeat(3 * 1024 * 1024));
-    terminalXtermPool.write(sessionId, 'e'.repeat(1536 * 1024));
-    // 触阀：单次落地超过任何预算上限（可见 256 KiB / 隐藏 8 KiB），说明走了同步阀。
-    expect(xtermMock.writes.some((chunk) => chunk.length > 2 * 1024 * 1024)).toBe(true);
+    terminalXtermPool.write(sessionId, 'e'.repeat(2 * 1024 * 1024));
+    const maxWrite = Math.max(...xtermMock.writes.map((chunk) => chunk.length));
+    // 同步溢出只补队首溢出差额（768 KiB：超出 256 KiB 预算，但远小于 4 MiB 整段积压）。
+    expect(maxWrite).toBeGreaterThan(256 * 1024);
+    expect(maxWrite).toBeLessThan(2 * 1024 * 1024);
 
     terminalXtermPool.release(sessionId);
     container.remove();
+  });
+
+  it('在途字节计入预算：解析回调未返回时不再交出超过 4 MiB', () => {
+    const sessionId = 'pool-test-inflight';
+    xtermMock.writes.length = 0;
+    xtermMock.callbacks.length = 0;
+    xtermMock.deferWriteCallbacks = true;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    try {
+      terminalXtermPool.acquire(sessionId, container);
+      const pacer = pacerInternals();
+      terminalXtermPool.write(sessionId, 'a'.repeat(5 * 1024 * 1024));
+      for (let i = 0; i < 20; i += 1) {
+        pacer.flushScheduled(sessionId);
+      }
+      expect(xtermMock.writes).toHaveLength(16);
+      expect(xtermMock.writes.every((chunk) => chunk.length === 256 * 1024)).toBe(true);
+      const snapshot = snapshotTerminalPerf().sessions.find((s) => s.sessionId === sessionId);
+      expect(snapshot?.inFlightBytes).toBe(4 * 1024 * 1024);
+
+      // 一个解析回调返回后释放 256 KiB 头寸，下一帧才再交出同样大小的一批。
+      xtermMock.callbacks.shift()?.();
+      expect(
+        snapshotTerminalPerf().sessions.find((s) => s.sessionId === sessionId)?.inFlightBytes,
+      ).toBe(4 * 1024 * 1024 - 256 * 1024);
+      pacer.flushScheduled(sessionId);
+      expect(xtermMock.writes).toHaveLength(17);
+    } finally {
+      xtermMock.deferWriteCallbacks = false;
+      xtermMock.callbacks.length = 0;
+      terminalXtermPool.release(sessionId);
+      container.remove();
+    }
+  });
+
+  it('写入抛错时批次回队首并可在下一帧重试落地', () => {
+    const sessionId = 'pool-test-write-retry';
+    xtermMock.writes.length = 0;
+    xtermMock.failNextWrites = 1;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    try {
+      terminalXtermPool.acquire(sessionId, container);
+      const pacer = pacerInternals();
+      terminalXtermPool.write(sessionId, 'retry-me');
+      expect(xtermMock.writes).toEqual([]);
+      expect(pacer.bytes.get(sessionId)).toBe('retry-me'.length);
+
+      pacer.flushScheduled(sessionId);
+      expect(xtermMock.writes).toContain('retry-me');
+      expect(pacer.bytes.get(sessionId) ?? 0).toBe(0);
+    } finally {
+      xtermMock.failNextWrites = 0;
+      terminalXtermPool.release(sessionId);
+      container.remove();
+    }
   });
 
   it('rekey 复用窗格时丢弃旧 sessionId 的计数，不随重启累积', () => {

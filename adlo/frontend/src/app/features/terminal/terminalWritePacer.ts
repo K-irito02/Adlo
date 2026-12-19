@@ -45,6 +45,8 @@ export class TerminalWritePacer {
   private buffers = new Map<string, string[]>();
   /** 每会话待写字节数（与 `buffers` 同步维护）。 */
   private bytes = new Map<string, number>();
+  /** 每会话已交给 xterm、但解析回调尚未返回的字节数。 */
+  private inFlightBytes = new Map<string, number>();
   private scheduled = new Set<string>();
   /** 池条目尚未建立时的输出缓冲：shell 首次提示符可能早于 xterm 挂载。 */
   private pendingOutput = new Map<string, string>();
@@ -69,11 +71,19 @@ export class TerminalWritePacer {
     }
   }
 
-  /** 入队一批输出；超过每会话内存上限时先同步落地当前积压。 */
+  /** 入队一批输出；超过每会话内存上限时先有界同步溢出当前积压。 */
   enqueue(sessionId: string, data: string): void {
     const bufferedBytes = this.bytes.get(sessionId) ?? 0;
     if (bufferedBytes > 0 && bufferedBytes + data.length > MAX_WRITE_QUEUE_BYTES) {
-      const flushed = this.flushSync(sessionId);
+      const overflowDelta = bufferedBytes + data.length - MAX_WRITE_QUEUE_BYTES;
+      const headroom = Math.max(0, MAX_WRITE_QUEUE_BYTES - this.inFlight(sessionId));
+      // 在途接近上限时按剩余头寸缩小同步溢出，避免把整段积压一次交给 xterm；
+      // 头寸用尽后退回只补溢出差额，保持待写队列不越过上限。
+      const spillBudget = Math.min(
+        bufferedBytes,
+        headroom > 0 ? Math.min(overflowDelta, headroom) : overflowDelta,
+      );
+      const flushed = spillBudget > 0 ? this.spillBounded(sessionId, spillBudget) : 0;
       if (flushed > 0) {
         this.hooks.onOverflow(sessionId, flushed, data.length);
       }
@@ -82,15 +92,11 @@ export class TerminalWritePacer {
     chunks.push(data);
     this.buffers.set(sessionId, chunks);
     this.bytes.set(sessionId, (this.bytes.get(sessionId) ?? 0) + data.length);
-    if (this.scheduled.has(sessionId)) {
-      return;
-    }
-    this.scheduled.add(sessionId);
-    this.hooks.scheduleFrame(() => this.flushScheduled(sessionId));
+    this.ensureScheduled(sessionId);
   }
 
   /**
-   * 同步落地当前积压（改网格 / 复用实例 / 内存上限前调用），返回落地字节数。
+   * 同步落地当前积压（改网格 / 复用实例前调用），返回落地字节数。
    * 实例已不存在时丢弃积压并返回 0。
    */
   flushSync(sessionId: string): number {
@@ -106,7 +112,7 @@ export class TerminalWritePacer {
     const start = performance.now();
     let written = false;
     try {
-      written = this.hooks.writeToTerminal(sessionId, joined);
+      written = this.handOff(sessionId, joined);
     } catch (error) {
       this.hooks.onFlush({
         sessionId,
@@ -133,7 +139,7 @@ export class TerminalWritePacer {
     return joined.length;
   }
 
-  /** rAF 落地：按会话可见性取预算内的一批，积压留到下一帧。 */
+  /** rAF 落地：按会话可见性 + 在途头寸取预算内的一批，积压留到下一帧。 */
   flushScheduled(sessionId: string): void {
     this.scheduled.delete(sessionId);
     if (!this.hooks.hasTerminal(sessionId)) {
@@ -142,13 +148,19 @@ export class TerminalWritePacer {
     }
     const backlog = this.bytes.get(sessionId) ?? 0;
     const hidden = !this.hooks.isHostVisible(sessionId);
-    const batch = this.takeBudgeted(sessionId, parseBudgetFor(hidden, backlog));
+    const headroom = Math.max(0, MAX_WRITE_QUEUE_BYTES - this.inFlight(sessionId));
+    const budget = Math.min(parseBudgetFor(hidden, backlog), headroom);
+    if (budget <= 0) {
+      this.ensureScheduled(sessionId);
+      return;
+    }
+    const batch = this.takeBudgeted(sessionId, budget);
     if (!batch) {
       return;
     }
     const start = performance.now();
     try {
-      this.hooks.writeToTerminal(sessionId, batch.data, () => {
+      const written = this.handOff(sessionId, batch.data, () => {
         this.hooks.onFlush({
           sessionId,
           bytes: batch.data.length,
@@ -158,22 +170,63 @@ export class TerminalWritePacer {
           remaining: batch.remaining,
         });
       });
+      if (!written) {
+        return;
+      }
     } catch (error) {
+      // 写入抛错：批次回到队首并恢复调度，保序等待下一次落地。
+      this.prepend(sessionId, batch.data);
+      this.hooks.onFlush({
+        sessionId,
+        bytes: batch.data.length,
+        elapsedMs: Math.round(performance.now() - start),
+        sync: false,
+        hidden,
+        remaining: this.bytes.get(sessionId) ?? 0,
+        error,
+      });
+      this.ensureScheduled(sessionId);
+      return;
+    }
+    this.ensureScheduled(sessionId);
+  }
+
+  /** 有界同步溢出：只取预算内的队首字节同步交给 xterm（不整段倾倒）。 */
+  private spillBounded(sessionId: string, maxBytes: number): number {
+    const batch = this.takeBudgeted(sessionId, maxBytes);
+    if (!batch) {
+      return 0;
+    }
+    const start = performance.now();
+    let written = false;
+    try {
+      written = this.handOff(sessionId, batch.data);
+    } catch (error) {
+      this.prepend(sessionId, batch.data);
       this.hooks.onFlush({
         sessionId,
         bytes: batch.data.length,
         elapsedMs: performance.now() - start,
-        sync: false,
-        hidden,
-        remaining: batch.remaining,
+        sync: true,
+        hidden: null,
+        remaining: this.bytes.get(sessionId) ?? 0,
         error,
       });
-      return;
+      this.ensureScheduled(sessionId);
+      return 0;
     }
-    if (batch.remaining > 0 && !this.scheduled.has(sessionId)) {
-      this.scheduled.add(sessionId);
-      this.hooks.scheduleFrame(() => this.flushScheduled(sessionId));
+    if (!written) {
+      return 0;
     }
+    this.hooks.onFlush({
+      sessionId,
+      bytes: batch.data.length,
+      elapsedMs: performance.now() - start,
+      sync: true,
+      hidden: null,
+      remaining: batch.remaining,
+    });
+    return batch.data.length;
   }
 
   /** 池条目建立前的首屏缓冲；超限整段丢弃，避免按 UTF-16 码元截断转义序列。 */
@@ -204,15 +257,102 @@ export class TerminalWritePacer {
   drop(sessionId: string): void {
     this.buffers.delete(sessionId);
     this.bytes.delete(sessionId);
+    this.inFlightBytes.delete(sessionId);
     this.scheduled.delete(sessionId);
   }
 
-  /** 性能探针用快照（按会话积压）。 */
-  snapshot(): { sessionId: string; backlogBytes: number }[] {
-    return [...this.bytes.entries()].map(([sessionId, backlogBytes]) => ({
+  /** 池条目改名复用时，把旧会话的在途字节账本交给新会话。 */
+  rekeySession(fromSessionId: string, toSessionId: string): void {
+    if (fromSessionId === toSessionId) {
+      return;
+    }
+    const flight = this.inFlightBytes.get(fromSessionId) ?? 0;
+    if (flight <= 0) {
+      this.inFlightBytes.delete(fromSessionId);
+      return;
+    }
+    this.inFlightBytes.set(toSessionId, (this.inFlightBytes.get(toSessionId) ?? 0) + flight);
+    this.inFlightBytes.delete(fromSessionId);
+  }
+
+  /** 性能探针用快照（按会话积压 + 在途）。 */
+  snapshot(): { sessionId: string; backlogBytes: number; inFlightBytes: number }[] {
+    const ids = new Set([...this.bytes.keys(), ...this.inFlightBytes.keys()]);
+    return [...ids].map((sessionId) => ({
       sessionId,
-      backlogBytes,
+      backlogBytes: this.bytes.get(sessionId) ?? 0,
+      inFlightBytes: this.inFlight(sessionId),
     }));
+  }
+
+  private inFlight(sessionId: string): number {
+    return this.inFlightBytes.get(sessionId) ?? 0;
+  }
+
+  /** 有积压且当前未排帧时补排一帧（写入完成 / 抛错回队 / 在途头寸释放后）。 */
+  private ensureScheduled(sessionId: string): void {
+    if (this.scheduled.has(sessionId)) {
+      return;
+    }
+    if ((this.bytes.get(sessionId) ?? 0) <= 0) {
+      return;
+    }
+    this.scheduled.add(sessionId);
+    this.hooks.scheduleFrame(() => this.flushScheduled(sessionId));
+  }
+
+  /** 交给 xterm 并在解析回调返回时释放对应在途字节；抛错 / 失败主路径当场释放。 */
+  private handOff(sessionId: string, data: string, onParsed?: () => void): boolean {
+    const size = data.length;
+    if (size > 0) {
+      this.inFlightBytes.set(sessionId, this.inFlight(sessionId) + size);
+    }
+    let settled = false;
+    const release = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (size <= 0) {
+        return;
+      }
+      const rest = this.inFlight(sessionId) - size;
+      if (rest <= 0) {
+        this.inFlightBytes.delete(sessionId);
+      } else {
+        this.inFlightBytes.set(sessionId, rest);
+      }
+    };
+    const handleParsed = () => {
+      if (settled) {
+        return;
+      }
+      release();
+      onParsed?.();
+      this.ensureScheduled(sessionId);
+    };
+    try {
+      const written = this.hooks.writeToTerminal(sessionId, data, handleParsed);
+      if (!written) {
+        release();
+        return false;
+      }
+      return true;
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  /** 把尚未落地的字节放回队首（保序重试）。 */
+  private prepend(sessionId: string, data: string): void {
+    if (!data) {
+      return;
+    }
+    const chunks = this.buffers.get(sessionId) ?? [];
+    chunks.unshift(data);
+    this.buffers.set(sessionId, chunks);
+    this.bytes.set(sessionId, (this.bytes.get(sessionId) ?? 0) + data.length);
   }
 
   /**

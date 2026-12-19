@@ -151,13 +151,14 @@ export class TerminalXtermPool {
   } | null = null;
 
   constructor() {
-    // 把「池里各会话的积压与可见性」交给性能计数模块（避免两侧反向 import）。
+    // 把「池里各会话的积压 / 在途与可见性」交给性能计数模块（避免两侧反向 import）。
     registerPoolPerfProbe(() => ({
       poolSize: this.pool.size,
-      sessions: this.pacer.snapshot().map(({ sessionId, backlogBytes }) => {
+      sessions: this.pacer.snapshot().map(({ sessionId, backlogBytes, inFlightBytes }) => {
         return {
           sessionId,
           backlogBytes,
+          inFlightBytes,
           hidden: !this.isSessionVisible(sessionId),
         };
       }),
@@ -302,6 +303,7 @@ export class TerminalXtermPool {
       return false;
     }
     this.pacer.flushSync(fromSessionId);
+    this.pacer.rekeySession(fromSessionId, toSessionId);
     dropSessionCounters(fromSessionId);
     this.grid.drop(fromSessionId);
     clearTerminalHostVisibility(fromSessionId);

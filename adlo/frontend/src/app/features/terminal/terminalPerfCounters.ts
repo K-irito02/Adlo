@@ -35,7 +35,12 @@ export interface TerminalPerfTotals {
 /** 池侧探针：积压与可见性由池提供（避免这里反向依赖池）。 */
 export interface PoolPerfProbe {
   poolSize: number;
-  sessions: { sessionId: string; backlogBytes: number; hidden: boolean }[];
+  sessions: {
+    sessionId: string;
+    backlogBytes: number;
+    inFlightBytes: number;
+    hidden: boolean;
+  }[];
 }
 
 const sessions = new Map<string, SessionPerfCounters>();
@@ -107,6 +112,7 @@ export function snapshotTerminalPerf(): {
   sessions: (SessionPerfCounters & {
     sessionId: string;
     backlogBytes: number;
+    inFlightBytes: number;
     hidden: boolean;
   })[];
   pool: { size: number };
@@ -119,6 +125,7 @@ export function snapshotTerminalPerf(): {
       sessionId,
       ...counters,
       backlogBytes: bySession.get(sessionId)?.backlogBytes ?? 0,
+      inFlightBytes: bySession.get(sessionId)?.inFlightBytes ?? 0,
       hidden: bySession.get(sessionId)?.hidden ?? false,
     })),
     pool: { size: pool.poolSize },
