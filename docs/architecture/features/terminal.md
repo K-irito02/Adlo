@@ -9,9 +9,9 @@
 | --- | --- | --- |
 | 运行时单例 | `frontend/src/app/features/terminal/terminalPtyRuntime.ts` | PTY 创建/输出订阅/kill/激活；kill→重建的 rekey 与输出缓冲 |
 | 会话账本 | `frontend/src/app/features/terminal/terminalSessionRegistry.ts` | created / live / retired 身份与 dims；teardown 策略的唯一账本 |
-| xterm 池 | `frontend/src/app/features/terminal/terminalXtermPool.ts` | 按 sessionId 持有 xterm；离屏测量、rekey、网格提交、fit/主题/字号、按缓冲区切换渲染器 |
-| 输出节奏 | `frontend/src/app/features/terminal/terminalWritePacer.ts`、`terminalOutputPacing.ts` | 写入合批与首屏补写、待写字节账本、rAF 预算、可见性策略与解析预算 |
-| 宿主可见性 | `frontend/src/app/features/terminal/terminalHostVisibility.ts` | 渲染侧登记「面板当前可见」；写入预算消费显式输入，不探测祖先 DOM |
+| xterm 池 | `frontend/src/app/features/terminal/terminalXtermPool.ts` | 按 sessionId 持有 xterm；离屏测量、rekey、网格提交、fit/主题/字号、按缓冲区切换渲染器、条目级宿主可见性 `hostVisible` 与 `setHostVisible`/`getHostVisible` |
+| 输出节奏 | `frontend/src/app/features/terminal/terminalWritePacer.ts`、`terminalOutputPacing.ts` | 写入合批与首屏补写、待写 + 在途字节账本、rAF 预算、可见性策略与解析预算 |
+| 宿主可见性 | `terminalXtermPool.ts` 的 `PooledXterm.hostVisible`（`terminalOutputPacing.ts` 叠加窗口级条件） | 渲染侧经池 `setHostVisible` 登记「面板当前可见」（未知 id 直接返回，不保留状态）；写入预算消费显式输入，不探测祖先 DOM |
 | 终端时钟 | `frontend/src/app/features/terminal/terminalTiming.ts` | resize 稳定、渲染器 refit、PTY 就绪轮询与帧调度常量 |
 | 网格提交 | `frontend/src/app/features/terminal/terminalGridCommitter.ts` | 待提交尺寸合并、解析队列排队、resize/refresh 与 PTY 上报 |
 | 尺寸控制 | `frontend/src/app/features/terminal/terminalResizeController.ts` | rAF 合并尺寸请求；shell 与 TUI 拖拽期冻结、停止变化后一次提交 |
@@ -77,8 +77,8 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
 | --- | --- | --- |
 | PTY 读取 | 按 32 KiB / 8 ms 攒批（硬上限 256 KiB），EOF 前先发尾批再发 `terminated` | `crates/pty/src/coalesce.rs`、`session_manager.rs` |
 | WS 出站 | **有界**队列（256 帧）；队满时 `emit_output` 等待 → 背压传导到 PTY 读取；发送任务整批 `feed` + 一次 `flush` | `crates/server/src/pty_ws.rs` |
-| 前端落地 | 每会话按可见性给预算：可见 256 KiB/帧、不可见 8 KiB/帧（积压 ≥2 MiB 回落可见预算）；预算外的字节留到下一帧 | `terminalWritePacer.flushScheduled` |
-| 内存护栏 | 每会话待写 ≤4 MiB；超限同步落地一次（rAF 被节流时的安全阀） | `terminalWritePacer` + `terminalOutputPacing.MAX_WRITE_QUEUE_BYTES` |
+| 前端落地 | 每会话按可见性给预算：可见 256 KiB/帧、不可见 8 KiB/帧（积压 ≥2 MiB 回落可见预算）；交出的批次同时受「待写 + 在途 ≤4 MiB」头寸限制，预算外的字节留到下一帧 | `terminalWritePacer.flushScheduled` |
+| 内存护栏 | 每会话待写 + 已交给 xterm 尚未解析完成的在途字节合计按 4 MiB 预算约束；触及内存阀时只按剩余头寸有界同步溢出（不整段倾倒），头寸耗尽时仅入队并首次记录停发遥测，等解析回调释放；写入抛错批次回队首并恢复调度 | `terminalWritePacer` + `terminalOutputPacing.MAX_WRITE_QUEUE_BYTES` |
 
 实测（真实 PTY + WS，2.39 MB 输出）：合批前 14811 帧 / 7358 帧/秒 / 线上 2.39 MB，
 合批后 75 帧 / 46.9 帧/秒 / 线上 1.18 MB。

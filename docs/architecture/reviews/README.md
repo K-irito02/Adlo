@@ -14,7 +14,7 @@
 | --- | --- | --- | --- |
 | [2026-12-14-deepening](./2026-12-14-deepening/) | [architecture-review.html](./2026-12-14-deepening/architecture-review.html) | 8（5 Strong / 2 Worth exploring / 1 Speculative） | 8/8 已落地；见轮次 README 状态表 |
 | [2026-12-17-deepening](./2026-12-17-deepening/) | [architecture-review.html](./2026-12-17-deepening/architecture-review.html) | 12（9 Strong / 3 Worth exploring） | 12/12 已落地；双轴审查 R1/R2 已收口；见轮次 README 状态表 |
-| [2026-12-19-deepening](./2026-12-19-deepening/) | [architecture-review.html](./2026-12-19-deepening/architecture-review.html) | 12（9 Strong / 3 Worth exploring） | 待用户选择；见轮次 README 状态表 |
+| [2026-12-19-deepening](./2026-12-19-deepening/) | [architecture-review.html](./2026-12-19-deepening/architecture-review.html) | 12（9 Strong / 3 Worth exploring） | 12/12 已落地；双轴审查 R1/R2 已收口；见轮次 README 状态表 |
 
 ## 按能力域找候选
 

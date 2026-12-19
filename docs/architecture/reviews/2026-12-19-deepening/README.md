@@ -28,7 +28,20 @@
 
 状态取值：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）。
 
-> 2026-12-19：用户选择「全选 · 按推荐顺序」；12 项已按 `plan.md` 顺序全部落地（提交见上表与进度文件「Phase 3 实施记录」；grilling 决策 Q1–Q7 已写入进度文件），待 P3→P4 用户批准与 Phase 4 双轴审查。
+> 2026-12-19：用户选择「全选 · 按推荐顺序」；12 项已按 `plan.md` 顺序全部落地（初始实现提交见上表与进度文件「Phase 3 实施记录」；grilling 决策 Q1–Q7 已写入进度文件）。Phase 4 双轴审查已收口：R1 三轮（`deepening-round@rev3`）、R2 两轮（`deepening-round@rev2`）两轴零问题；修复提交 `d736d45c2`、`2588ec394`、`ebec300df`、`35a6a2f43`、`87af3a82a`、`3ec48395c`、`b8deb8c70`。最终完整门禁与 P5/P6 结果见进度文件。
+
+## 审查与收口（2026-12-19/20）
+
+- 固定点 `origin/slot-1` = `b2fe22cbb`；快照体系 `.review-diffs/`（R1 rev1–3 / R2 rev1–2），单 scope `deepening-round`。
+- **R1 双轴（Standards + Spec）**：
+  - rev1：Standards 8 项（2 high / 3 medium / 3 low）+ Spec 6 项（2 high / 3 medium / 1 low，含重叠）→ 修复提交 `d736d45c2`、`2588ec394`、`ebec300df`、`35a6a2f43`（共享在途账本对象、headroom 硬上限与停发遥测、`flushSync` 回队重试、可见性移入 `PooledXterm.hostVisible` 并删除模块 Map、changedFiles detailed opt-in、site-meta async offload、download_redownload per-tab gate、storage/harness 导出收窄、测试断言与注释/投影修正）。
+  - rev2：Spec `all 12 candidates meet their cards`（0）；Standards 2 low（headroom=0 用例未真正进入溢出分支、两处旧「残留键」措辞）→ 修复提交 `87af3a82a`。
+  - rev3：Standards `no actionable defects`、Spec `all 12 candidates meet their cards`（均 0）；合并报告 `.review-diffs/deepening-round-r1-rev3-report.md`。
+- **R2 双轴（清理 / 冗余防御）**：
+  - rev1：Spec 0；Standards 3 low（测试标题 / 注释漂移、Rust 内部导出未收窄、`rekeySession` 不可达合并分支）→ 修复提交 `3ec48395c`、`b8deb8c70`。
+  - rev2：Standards `no actionable defects`、Spec `all 12 candidates meet their cards`（均 0）；合并报告 `.review-diffs/deepening-round-r2-rev2-report.md`；`check-review-gate --phase exit` → OK（R1 zero `deepening-round@rev3`；R2 zero `deepening-round@rev2`）。
+- **optional 未修（记录理由）**：`HostVisible ?? true` 多余兜底；`useBrowserPageMeta.test` `makeTab` 未用 `active` 参数；`overflow.mockRestore()` 位置；`ui-probe` `formatEvaluationError` 兼容重导出与重复用例；`git-scope` detailed `ACMRD` 不含 T/U、`src/` 根下 CSS 锁；`useWebViewVisibility` 未走 `Object.hasOwn`（id 生成器不会命中原型键）；`browser.rs` 本地 `spawn_blocking_*` 包装同类 helper。详见两轴 findings「记录不修」。
+- **最终确认与文档同步**：完整 `check:changed --base merge-base`、P5 十类表态、审查报告归档与 P6 提交见 `docs/architecture/deepening/2026-12/progress-2026-12-19-195722.md`。
 
 ## 本轮范围与依据
 
@@ -39,6 +52,5 @@
 
 ## 下一步
 
-1. 等待用户选择要解决的候选（全选 / 子集 / 优先级 / 暂不处理）；结果写回进度文件与本表状态。
-2. 选定后按 `architecture-deepening` Phase 3（Matt 流程：`grill-with-docs` → 接口方案比较 → implement / to-spec / to-tickets → tdd → code-review）逐项实施与验证。
-3. 落地后进入 Phase 4 双轴审查（R1 正确性 / 规格 → R2 清理 / 冗余防御，循环至两轴零问题），再走 P5 文档同步与 P6 归档收尾。
+1. 12 项已全部落地并完成双轴收口；复验按报告内每张卡片的「after 之后，请这样验」走桌面 / 浏览器链路。
+2. 本分支提交未推送；如需合并 / 推送请由用户确认（`merge --ff-only` + `push:both` 等以并行开发技能为准）。
