@@ -12,13 +12,15 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { DEV_PORT_BASE, preferredCdpPort } from "./dev-port.mjs";
+import { DEV_PORT_BASE, PROTOTYPE_PORT_BASE, preferredCdpPort } from "./dev-port.mjs";
 import { scanCdpPorts } from "./cdp-owner.mjs";
 import { resolveInstance } from "./instance-id.mjs";
 import { instanceMarkerPath, readInstanceMarkerState, describeDevServer } from "./dev-instance.mjs";
+import { prototypeMarkerPath, readPrototypeToken } from "./prototype-instance.mjs";
 
 const HOST = "127.0.0.1";
 const PORTS = Array.from({ length: 10 }, (_, index) => DEV_PORT_BASE + index);
+const PROTOTYPE_PORTS = Array.from({ length: 10 }, (_, index) => PROTOTYPE_PORT_BASE + index);
 const TOKEN_PATH = "/__adl_dev_instance__";
 
 function markerPathFor(repoRoot) {
@@ -75,7 +77,10 @@ function pidFor(port) {
   return columns?.at(-1) ?? "—";
 }
 
-const markerFile = markerPathFor(process.cwd());
+const adloRoot = fs.existsSync(path.join(process.cwd(), "adlo", "package.json"))
+  ? path.join(process.cwd(), "adlo")
+  : process.cwd();
+const markerFile = markerPathFor(adloRoot);
 const markerState = readInstanceMarkerState(markerFile);
 const marker = markerState.marker;
 const worktreeRoot = fs.existsSync(path.join(process.cwd(), "adlo", "package.json"))
@@ -84,6 +89,11 @@ const worktreeRoot = fs.existsSync(path.join(process.cwd(), "adlo", "package.jso
 /** 本工作树目录名（`slot-1` / 主工作树为 `(main)`），用于 CDP 归属比对。 */
 const ownSuffix = path.basename(worktreeRoot);
 const ownCdpPort = preferredCdpPort(ownSuffix === "SourceWorkspace" ? "" : ownSuffix);
+
+const ownInstance = resolveInstance({ repoRoot: adloRoot });
+const prototypeMarkerFile = prototypeMarkerPath(adloRoot, ownInstance.stateDir);
+const prototypeMarkerState = readInstanceMarkerState(prototypeMarkerFile);
+const prototypeMarker = prototypeMarkerState.marker;
 
 const rows = [];
 for (const port of PORTS) {
@@ -138,6 +148,57 @@ if (rows.length === 0) {
           ? `端口 ${row.port} 的浏览器标签页走 preview/mock 回退（桌面窗口仍用内嵌 ad-server），浏览器页的 app 域调用会失败。`
           : `端口 ${row.port} 运行在 preview/mock 回退（无 ad-server），app 域调用会失败。`;
       console.warn(`[dev:status] 警告：${message}`);
+    }
+  }
+}
+
+// ── 原型静态服务（prototype:serve）──────────────────────────────────────
+const prototypeRows = [];
+for (const port of PROTOTYPE_PORTS) {
+  if (!(await isOpen(port))) {
+    continue;
+  }
+  const token = await readPrototypeToken(port);
+  if (!token) {
+    continue;
+  }
+  const managed =
+    Boolean(prototypeMarker) &&
+    Number(prototypeMarker.port) === port &&
+    prototypeMarker.token === token;
+  prototypeRows.push({
+    port,
+    token: `${token.slice(0, 8)}…`,
+    pid: pidFor(port),
+    managed,
+  });
+}
+
+if (prototypeMarkerState.status === "corrupt") {
+  console.warn(
+    `[dev:status] 警告：prototype 标记文件存在但无法解析（可能写到一半或损坏）：${prototypeMarkerFile}`,
+  );
+}
+if (prototypeRows.length === 0) {
+  console.log(
+    `[dev:status] no prototype server listening on ${HOST}:${PROTOTYPE_PORTS[0]}..${PROTOTYPE_PORTS.at(-1)}`,
+  );
+  if (prototypeMarker && prototypeMarkerState.status === "ok") {
+    console.warn(
+      `[dev:status] 警告：存在上一位 prototype 启动器留下的标记（port=${prototypeMarker.port}），但该端口已无监听——可运行 \`pnpm run prototype:stop\` 清理：${prototypeMarkerFile}`,
+    );
+  }
+} else {
+  console.log("[dev:status] prototype static server:");
+  for (const row of prototypeRows) {
+    console.log(
+      `  port=${row.port} token=${row.token} pid=${row.pid} owner=${row.managed ? "this worktree" : "other worktree or orphan"}`,
+    );
+    if (!row.managed) {
+      console.warn(
+        `[dev:status] 警告：端口 ${row.port} 不是本工作树登记的 prototype 服务（可能是其他工作树或孤儿）。` +
+          "本工作树用 `pnpm run prototype:stop`；其它来源请按 pid 精确定位，勿按进程名误杀。",
+      );
     }
   }
 }

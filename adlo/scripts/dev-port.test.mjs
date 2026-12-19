@@ -8,6 +8,8 @@ import {
   portFromArgs,
   preferredCdpPort,
   preferredDevPort,
+  preferredPrototypePort,
+  PROTOTYPE_PORT_BASE,
   reachableHost,
   stripServerArgs,
 } from "./dev-port.mjs";
@@ -51,6 +53,17 @@ test("only slot-N gets a derived port; other numeric suffixes could collide", ()
 test("out-of-range slot suffixes fall back to auto selection", () => {
   assert.equal(preferredDevPort("slot-0"), undefined);
   assert.equal(preferredDevPort("slot-999"), undefined);
+});
+
+test("prototype static server port derives per worktree from 5200", () => {
+  assert.equal(PROTOTYPE_PORT_BASE, 5200);
+  assert.equal(preferredPrototypePort(null), 5200);
+  assert.equal(preferredPrototypePort(""), 5200);
+  assert.equal(preferredPrototypePort("slot-1"), 5201);
+  assert.equal(preferredPrototypePort("slot-12"), 5212);
+  assert.equal(preferredPrototypePort("session-2"), undefined);
+  assert.equal(preferredPrototypePort("slot-0"), undefined);
+  assert.equal(preferredPrototypePort("slot-999"), undefined);
 });
 
 test("parses explicit --port in both space and equals form", () => {

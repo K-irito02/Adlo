@@ -17,6 +17,7 @@
  * 这类假象。未给端口时先跑 `pnpm run dev:status` 看当前工作树的端口与 owner。
  */
 import fs from "node:fs";
+import { rankCdpPageTargets, selectCdpPageTarget } from "./cdp-target.mjs";
 
 function parseArgs(argv) {
   const options = {
@@ -119,32 +120,45 @@ function parsePoint(raw) {
 /**
  * 选中要执行表达式的主窗口。
  *
- * 插件面板 / PDF 预览同样是 `type: "page"` 的 webview，只排除 `chrome-extension:`
- * 会「谁先出现选谁」，表达式于是在子 webview 里跑，表现为「插件清单为空」
- * 「元素找不到」这类假象。这里优先挑 dev server 页面（`127.0.0.1` / `localhost`
- * 的 http 页面）；找不到再退回首个子 webview，并打印警告。
+ * 插件面板 / PDF 预览 / 辅助控制页 / 面板里打开的本机站点同样是 `type: "page"`
+ * 的 webview，按「第一个 dev-server URL」选会落到子页面；候选先按根路径优先排序，
+ * 多个候选时再用主文档的 `#app .adl-shell` 探针确认（localhost 站点也可能是根路径），
+ * 找不到再按 `selectCdpPageTarget` 回退（见 `cdp-target.mjs`）。
  */
-function findPage(port) {
-  return fetch(`http://127.0.0.1:${port}/json/list`)
-    .then((response) => response.json())
-    .then((targets) => {
-      const pages = targets.filter(
-        (target) => target.type === "page" && !target.url.startsWith("chrome-extension:"),
-      );
-      if (pages.length === 0) {
-        return { page: null, warning: null };
+function pageHasAppShell(wsUrl) {
+  return connect(wsUrl, 1500)
+    .then(async (client) => {
+      try {
+        await client.send("Runtime.enable");
+        return (
+          (await evaluate(client, "Boolean(document.querySelector('#app .adl-shell'))")) === true
+        );
+      } catch {
+        return false;
+      } finally {
+        try {
+          client.close();
+        } catch {
+          // 探针连接关闭失败不影响目标选择
+        }
       }
-      const isDevServerPage = (target) =>
-        /^https?:\/\/(127\.0\.0\.1|localhost):\d+\//.test(target.url);
-      const main = pages.find(isDevServerPage);
-      if (main) {
-        return { page: main, warning: null };
+    })
+    .catch(() => false);
+}
+
+async function findPage(port) {
+  const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((response) =>
+    response.json(),
+  );
+  const ranked = rankCdpPageTargets(targets);
+  if (ranked.length > 1) {
+    for (const candidate of ranked) {
+      if (await pageHasAppShell(candidate.webSocketDebuggerUrl)) {
+        return { page: candidate, warning: null };
       }
-      return {
-        page: pages[0],
-        warning: `no dev-server page found; falling back to "${pages[0].url}"`,
-      };
-    });
+    }
+  }
+  return selectCdpPageTarget(targets);
 }
 
 function connect(wsUrl, requestTimeout = 30000) {

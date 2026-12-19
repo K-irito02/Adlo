@@ -5,20 +5,42 @@
  * real app stylesheet (`../../src/styles/index.css`), so the server root MUST be
  * `adlo/frontend/` — do not serve the prototype directory itself.
  *
- * Fixed port 5200 with a clear failure (never silently drifts to another port,
- * which would make "my edit did nothing" debugging look like a code problem).
+ * The port is derived per worktree (main 5200, `slot-N` → 5200+N, override
+ * `ADL_PROTOTYPE_PORT`) with a clear busy failure (a silent port drift would
+ * make "my edit did nothing" debugging look like a code problem). The run registers a marker (`adlo/.adl-instance/prototype-server.json`)
+ * and token endpoint so `dev:status` / `dev:stop` / `prototype:stop` can find it.
  *
- * Usage: `pnpm run prototype:serve` (from `adlo/`), Ctrl+C to stop.
+ * Usage: `pnpm run prototype:serve` (from `adlo/`), Ctrl+C or `pnpm run prototype:stop`.
  */
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { parsePortEnv, preferredPrototypePort } from "./dev-port.mjs";
+import { resolveInstance } from "./instance-id.mjs";
+import {
+  clearInstanceMarker,
+  readInstanceMarkerState,
+  writeInstanceMarker,
+} from "./dev-instance.mjs";
+import {
+  PROTOTYPE_TOKEN_PATH,
+  prototypeMarkerPath,
+  shouldClearPrototypeMarker,
+} from "./prototype-instance.mjs";
 
-const PORT = 5200;
-const FRONTEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "frontend");
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const FRONTEND_ROOT = path.join(repoRoot, "frontend");
 const PROTOTYPE_ROOT = path.join(FRONTEND_ROOT, "prototype");
+const instance = resolveInstance({ repoRoot });
+const PORT =
+  parsePortEnv(process.env.ADL_PROTOTYPE_PORT) ?? preferredPrototypePort(instance.suffix) ?? 5200;
+const markerPath = prototypeMarkerPath(repoRoot, instance.stateDir);
+const token = randomUUID();
+let markerWritten = null;
+let closing = false;
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -45,9 +67,38 @@ function listPrototypes() {
     .filter((name) => fs.existsSync(path.join(PROTOTYPE_ROOT, name, "index.html")));
 }
 
+function cleanupMarker() {
+  if (!markerWritten) {
+    return;
+  }
+  const current = readInstanceMarkerState(markerPath);
+  if (current.status === "ok" && shouldClearPrototypeMarker(markerWritten, current.marker)) {
+    clearInstanceMarker(markerPath);
+  }
+}
+
+function shutdown(exitCode = 0) {
+  if (closing) {
+    return;
+  }
+  closing = true;
+  const finish = () => {
+    cleanupMarker();
+    process.exit(exitCode);
+  };
+  server.close(() => finish());
+  setTimeout(finish, 500).unref();
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
   const pathname = decodeURIComponent(url.pathname);
+
+  if (pathname === PROTOTYPE_TOKEN_PATH) {
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end(token);
+    return;
+  }
 
   if (pathname === "/" || pathname === "/prototype" || pathname === "/prototype/") {
     const names = listPrototypes();
@@ -79,7 +130,8 @@ const server = http.createServer((req, res) => {
 server.on("error", (error) => {
   if (error.code === "EADDRINUSE") {
     console.error(
-      `[prototype] port ${PORT} is busy — stop the other server first (no silent port drift).`,
+      `[prototype] port ${PORT} is busy — stop the other server first ` +
+        "(run `pnpm run prototype:stop` or check `pnpm run dev:status`; no silent port drift).",
     );
     process.exit(1);
   }
@@ -88,9 +140,31 @@ server.on("error", (error) => {
 });
 
 server.listen(PORT, "127.0.0.1", () => {
+  markerWritten = {
+    mode: "prototype",
+    port: PORT,
+    pid: process.pid,
+    token,
+    url: `http://127.0.0.1:${PORT}/`,
+    startedAt: new Date().toISOString(),
+  };
+  try {
+    writeInstanceMarker(markerPath, markerWritten);
+  } catch (error) {
+    console.warn(
+      `[prototype] failed to write marker ${markerPath}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    markerWritten = null;
+  }
   console.log(`[prototype] serving adlo/frontend on http://127.0.0.1:${PORT}/`);
+  console.log(
+    `[prototype] url=http://127.0.0.1:${PORT}/ token=${token.slice(0, 8)} pid=${process.pid}`,
+  );
   for (const name of listPrototypes()) {
     console.log(`[prototype]   http://127.0.0.1:${PORT}/prototype/${name}/index.html`);
   }
   console.log("[prototype] Ctrl+C to stop");
 });
+
+process.on("SIGINT", () => shutdown(0));
+process.on("SIGTERM", () => shutdown(0));

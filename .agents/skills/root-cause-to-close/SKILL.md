@@ -10,6 +10,8 @@ agent_created: true
 >
 > **任务路由：** Bug / 回归 / 性能 / 结构修正 → 本技能 P0–P6；新功能 / 新需求 / 重大庞大改动 → 先走 Matt Pocock 流程（`ask-matt`，浓缩版见 `references/matt-flow.md`），再回本技能 P3–P6。不再使用 Superpowers `brainstorming`。
 >
+> **视觉选型路由：** 用户可见的视觉/布局存在多种方向、需要用户先挑方案时，P2 前先调用 `prototype` 技能产出 3–5 套可切换活原型（用真实 app 外壳/代表性密度承载，含明暗主题与必要交互演示），用户选定后再实现；文字选项只用于非视觉架构决策。选型结果写入进度文件与对应 `prototype/README.md`。
+>
 > **真相优先级：** 当前代码 / 命令输出 > 进度文件 > 本技能 > 记忆。
 >
 > **文档基准：** 本技能所有 `docs/...` 以仓库根（`adlo/` 的父目录）为基准；`adlo/docs/` 不另建目录。命令基准：`git` 在仓库根；`pnpm` / `cargo` 在 `adlo/` 下执行（`pnpm --dir frontend ...` 即 `adlo/frontend`）。
@@ -155,7 +157,7 @@ agent_created: true
 - **定位范围：** `git diff --name-only` → Rust 按 crate（`cargo test -p <crate>`）、前端按 `__tests__/` 相关文件（`pnpm --dir frontend run test:one -- <file…>`）；保持 clippy / tsc 通过（`cargo check` 不单跑，clippy 已覆盖编译）。
 - **默认只跑受影响部分：** 修复后、每轮审查后、收尾均同。全量（`cargo test --workspace` / 前端全量 `test`）仅在变更面广或分级已通过需兜底时、经用户同意后跑；前后端两组放在同一条消息里并行跑。
 - **先单后全：** 迭代期与 P3 只跑受影响单文件（`test:one`）；完整 `check:changed`（含 vitest）只在 P4 退出前与 P6 提交前（文档同步后）各跑一次。
-- **已提交后只改文档：** 在 `adlo/` 下运行 `pnpm --dir frontend run check:changed --base merge-base --skip-tests`（只跑静态项）；需要含测试时去掉 `--skip-tests`。不带 `--base` 会把整条分支的用例再跑一遍。
+- **仅文档增量 / 已提交后只改文档：** `check:changed` 在 `<adlo>/.adl-instance/check-changed-tests.json` 记录最近一次含测试完整通过的非文档代码摘要；相对 base 的非文档变更摘要不变（例如 P5 只改 `docs/**`、进度文件、治理文档或原型）时自动跳过 vitest 与 Rust 测试，仍跑静态与文档检查。也可显式加 `--skip-tests`；需要强制含测试时改动任一非文档文件或删除该缓存文件。进度文件记录上一轮含测试门禁的时间/提交。不带 `--base` 时缓存仍按当前 base 解析后的 diff 计算摘要，代码未变即命中。
 - **新用例先红后绿**（`tdd`）：写用例后先确认它按预期原因失败（RED），再改实现变绿；不先写一排测试再实现。**回归用例交付前做删除性推演：** 把修复回退一次，确认用例变红再恢复；进度文件记「回退后：<用例名> 变红」。只有回退证据才算回归保护；没有就按未验证处理。
 - **工具失败：** 只修工具报告的问题；自动修复引入新变更则重跑类型检查；3 次不通过 → 停并报告等指示。
 - **flaky：** 疑似用例连跑 5 次，≤2 败视为 flaky（验收排除并记录），>2 败视为真失败。

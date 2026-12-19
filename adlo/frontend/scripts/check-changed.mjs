@@ -14,6 +14,11 @@
  * `--tests-only` 复用同一变更集，只跑 `vitest related` / CSS 样式锁（几十秒到数分钟，
  * 随变更面）：审查循环每个 rev 派发前用它把「生产签名变化导致相关用例失效」挡在复审
  * 之前（2026-12-13 实测：失效用例拖到完整门禁才暴露，多耗两轮复审）。
+ *
+ * 仅文档增量（例如 P5 同步 `docs/**` / 进度文件）：若相对 base 的非文档代码摘要与
+ * 上一次含测试完整通过时一致（缓存 `adlo/.adl-instance/check-changed-tests.json`），
+ * 自动跳过 vitest 与 Rust 测试，仍跑全部静态 / 文档检查；非文档代码或配置变更会
+ * 改变摘要并照常跑测试。
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, openSync, readFileSync, unlinkSync } from 'node:fs';
@@ -28,6 +33,12 @@ import {
   resolveRepoRoot,
 } from '../../scripts/lib/git-scope.mjs';
 import { planForChanged } from './changed-gate-plan.mjs';
+import {
+  computeCodeDigest,
+  isCacheHit,
+  readGateCache,
+  writeGateCache,
+} from './check-changed-tests-cache.mjs';
 
 const options = parseArgs(process.argv.slice(2));
 
@@ -345,6 +356,24 @@ console.log(
   `[check:changed] base=${base} changed(frontend)=${changed.length} src=${srcChanges.length}`,
 );
 
+const cachePath = join(repoRoot, 'adlo', '.adl-instance', 'check-changed-tests.json');
+let testsCacheHit = null;
+let codeDigest = null;
+if (!options.testsOnly && !options.skipTests) {
+  const codeState = computeCodeDigest({ git, repoRoot, base });
+  codeDigest = codeState.digest;
+  const cached = readGateCache(cachePath);
+  if (isCacheHit(cached, codeDigest)) {
+    testsCacheHit = cached;
+  }
+}
+if (testsCacheHit) {
+  console.log(
+    `[check:changed] code digest unchanged since full pass at ${testsCacheHit.recordedAt ?? 'unknown time'} ` +
+      '(docs-only delta); vitest and Rust tests will be skipped',
+  );
+}
+
 // 审查循环的轻量入口：只跑受影响测试，跳过 lint/typecheck/Rust（约 40s）。
 // 放在静态项之前，任何 sig 变化引起的用例失效都不必等完整门禁才暴露。
 if (options.testsOnly) {
@@ -490,7 +519,7 @@ if (process.env.ADL_SKIP_RUST === '1') {
   console.log('[check:changed] rust skipped (ADL_SKIP_RUST=1)');
 } else if (plan.steps.rustAffected) {
   const baseArg = ` --base ${quote(base)}`;
-  const skipTestArg = options.skipTests ? ' --skip-test' : '';
+  const skipTestArg = options.skipTests || testsCacheHit ? ' --skip-test' : '';
   run('rust (affected crates)', `node ../scripts/check-rust-changed.mjs${baseArg}${skipTestArg}`);
 } else {
   console.log('[check:changed] rust skipped (no Rust changes)');
@@ -498,7 +527,7 @@ if (process.env.ADL_SKIP_RUST === '1') {
 
 // 轻量静态项跑完后再启动受影响测试：vitest 与 eslint / prettier / tsc 并行，缩短完整门禁
 // 墙钟；静态项失败时 run() 会终止后台测试进程树，保持快速失败语义。
-const startedTestJobs = options.skipTests ? [] : startBackgroundTestJobs();
+const startedTestJobs = options.skipTests || testsCacheHit ? [] : startBackgroundTestJobs();
 
 runFileList('eslint', 'npx eslint --max-warnings 0 --no-warn-ignored', lintable, 'npx eslint .');
 runFileList(
@@ -516,6 +545,10 @@ if (plan.steps.typecheck) {
 
 if (options.skipTests) {
   console.log('[check:changed] tests skipped (--skip-tests)');
+} else if (testsCacheHit) {
+  console.log(
+    `[check:changed] tests skipped (code digest unchanged since full pass at ${testsCacheHit.recordedAt ?? 'unknown time'}; docs-only delta)`,
+  );
 } else if (startedTestJobs.length === 0) {
   console.log('[check:changed] tests skipped (no testable src/dev/css changes)');
 } else {
@@ -528,6 +561,27 @@ if (options.skipTests) {
     }
   }
   backgroundTestJobs = [];
+}
+
+if (
+  !options.skipTests &&
+  !options.testsOnly &&
+  !testsCacheHit &&
+  codeDigest &&
+  process.env.ADL_SKIP_RUST !== '1'
+) {
+  try {
+    writeGateCache(cachePath, {
+      digest: codeDigest,
+      base,
+      recordedAt: new Date().toISOString(),
+    });
+    console.log(`[check:changed] recorded full-pass code digest: ${codeDigest.slice(0, 12)}…`);
+  } catch (error) {
+    console.warn(
+      `[check:changed] failed to write test cache (${error instanceof Error ? error.message : String(error)}); tests will run next time`,
+    );
+  }
 }
 
 printTimingSummary();

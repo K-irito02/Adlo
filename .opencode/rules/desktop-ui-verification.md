@@ -14,6 +14,10 @@ alwaysApply: false
 
 任意表达式 / 真实悬停 / 拖拽已有 `node adlo/scripts/cdp-eval.mjs --port <cdp端口> --file <js>`（或 `--expr`、`--hover`、`--drag-from/--drag-to`）可用；读计算样式、主题、点击链路再优先 `ui-probe --attach`。
 
+> **合成指针 ≠ 原生命中证据**：CDP `Input.dispatchMouseEvent` 直接注入主 WebView，绕过 WebView2 子窗口的 OS 层命中；本机 dev 实例上 `setPointerCapture` 还可能在合成指针后立即触发 `lostpointercapture`。涉及原生子 WebView 遮挡 / 命中 / 拖拽（例如中区与右侧面板浏览器 WebView 之间的接缝点击带）时，`cdp-eval --drag-*` / `ui-probe` 只能证明布局、bounds、计算样式与 DOM 事件，不能证明真实鼠标会落到正确子窗口；命中证据用 `pnpm run e2e`（`desktop-e2e-wdio`）或给用户编号步骤实测（用户当「手」），并在进度文件注明。
+>
+> **主题取证竞态**：`ui-probe --theme` 设置 `data-theme` 后会等 CSS transition 结束再读，但 `--attach` 改的是真实窗口，应用自身主题同步可能与 `dataset.theme` 抢写（退出时恢复逻辑也会还原窗口）；亮暗 token 取证优先用 `dev:preview` 的 spawn 模式（独立浏览器窗口，先等应用挂载），`--attach` 仅用于必须读取真实窗口状态的场景，并确认结束前主题已恢复。
+
 ## 适用范围
 
 | 路径                    | 说明       |

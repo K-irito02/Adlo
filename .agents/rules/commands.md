@@ -20,7 +20,7 @@ alwaysApply: false
 | `pnpm run dev:status` | 列出本机各工作树实例（端口 / 令牌 / PID / 后端） |
 | `pnpm run dev:stop` | 停止本工作树的 dev 实例，释放 `target/debug` 构建产物锁 |
 | `pnpm run demo:heavy:start\|refresh\|stop` | 重型差异演示：`start` 从 HEAD 生成演示 lockfile，`refresh` 在 pnpm 自动修复后重新应用，`stop` 还原；只改 `adlo/pnpm-lock.yaml`，非演示改动时拒绝覆盖 |
-| `pnpm run prototype:serve` | 起原型静态服务（根目录 `adlo/frontend/`，固定 5200 端口，Ctrl+C 退出；不放宽端口） |
+| `pnpm run prototype:serve` / `prototype:stop` | 起/停原型静态服务（根目录 `adlo/frontend/`；端口按工作树派生：主工作树 5200，`slot-N` → 5200+N，被占硬失败不放宽，`ADL_PROTOTYPE_PORT` 可覆盖）；运行登记写 `adlo/.adl-instance/prototype-server.json`，`dev:status` 显示、`dev:stop` 一并停止 |
 | `pnpm run worktree:env` | 输出并行开发所需的 `[ENV]` 快照（分支 / base / dirty / instance / hooks / graph）；加 `-- --all` 追加 `[WORKTREES]` 全仓对照表（含 `skills` 对齐状态列，漂移时提示 `skills:worktrees:sync`） |
 | `pnpm run worktree:align -- main slot-1 slot-2 [--verify]` | 串行 `merge --ff-only` 对齐分支并同步技能副本；`--verify` 在主工作树跑 `check:repo`，完整输出落盘到 `%TEMP%/adl-logs/worktree-align-verify.log`，失败时只回显末 40 行与日志路径 |
 | `pnpm run worktree:disk` | 跨工作树磁盘报告（target / debug / release / `.adl-instance` / node_modules / 上次清理时间 / 会话占用）；`-- --only <branch,…> --clean` 点名清产物（默认只删 `target/`，依赖与 dev 状态为 opt-in），`-- --dry-run` 预览，其余开关见 `-- --help` |
@@ -57,6 +57,8 @@ alwaysApply: false
 > **禁止并行起第二个 adl-server**——同一数据目录会 `database is locked`。
 > `pnpm run dev:stop` 会按工作树路径终止 `adlo.exe` / `adl-server.exe`，用户正在测试的窗口会被一并关闭；执行前先确认实例归属。
 > **长驻 dev server 的启动方式**：`dev:tauri` / `dev:preview` 会持续运行；用 OpenCode shell 启动时用 shell 工具的后台模式（`background`）或给足够长 timeout，不要用 detached `Start-Process`（OpenCode shell 在前台命令退出后会回收派生子进程，2026-12-17 实测 `Start-Process pnpm.cmd run dev:browser` 打印 ready 后进程随即消失）；其它 harness 若用 `Start-Process` 后由 `dev:stop` 收尾，先用 `dev:status` 确认进程存活。别让默认 2 分钟超时把启动器与已构建的 app 一起杀掉（2026-12-11 实测 Exit 143 后窗口消失）。非交互 Agent 调用时把 stdout 重定向到 `$env:TEMP` 日志或后台运行，只读关键启动行（`[adl-run] url=` / 端口 / token），不要实时打印长驻 dev 输出。
+> **OpenCode 后台超时硬事实（2026-12-19 实测）**：`background: true` 若同时传显式 `timeout`，到点仍会终止子进程（Exit 143，窗口/启动器被一并回收）；长驻服务不要传显式 timeout（或走统一 log+PID 脚本并显式 stop），不要用 `timeout=600000` 等大值赌用户会在超时前完成。
+> **目录基准（防 `ENOENT adlo/adlo`）**：在 `adlo/` 内直接 `pnpm run dev:stop` / `pnpm run dev:status` / `pnpm run prototype:stop`，不要在 `adlo/` 里重复 `--dir adlo`；在仓库根才写 `pnpm --dir adlo run dev:stop`。误用会报 `adlo/adlo` ENOENT 并遗留占用 `target/debug` 的实例；先按 pid 清理并 `dev:status` 确认归属。
 > **sidecar 瞬时锁**：`build-stage-sidecar.ps1` 会对 `target\debug\adl-server.exe` 的占用做短退避重试；连试仍失败才按「实例占用」处理（`dev:stop` 前先确认归属）。
 
 ## 开发阶段日志 CLI 覆盖（session-only）
@@ -168,7 +170,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 
 > **前端测试入口**：一律走 `test` / `test:one` / `scripts/run-vitest.mjs`。直接调用 `vitest` 会受 Node 全局 `localStorage`（webstorage）影子覆盖 jsdom 的影响，产生与改动无关的假失败。
 
-> **文档-only 收尾**：最后一次含测试的代码门禁通过后，如果只改了 `docs/**`、`GLOSSARY.md`、ADR 或治理文档，最终门禁用 `check:changed --skip-tests`（仍跑文档链接、镜像、i18n 等静态项），并在进度文件记录上一轮含测试门禁的提交或时间；不要为纯文档改动重跑 vitest。**未提交的单个文档改动**用 `pnpm --dir frontend run check:slice`（`--base HEAD --skip-tests`，只覆盖本轮）；不要用 merge-base 把整条分支的 Rust/静态项重算一遍，那是提交后收尾的口径。
+> **文档-only 收尾**：最后一次含测试的代码门禁通过后，如果只改了 `docs/**`、`GLOSSARY.md`、ADR、治理文档、进度文件或原型，不需要为纯文档改动重跑 vitest：`check:changed` 记录最近一次含测试完整通过的非文档代码摘要（`<adlo>/.adl-instance/check-changed-tests.json`），相对 base 的代码摘要未变时自动跳过 vitest 与 Rust 测试，仍跑静态/文档检查；也可显式 `pnpm --dir frontend run check:changed --skip-tests`。在进度文件记录上一轮含测试门禁的时间或提交。**未提交的单个文档改动**用 `pnpm --dir frontend run check:slice`（`--base HEAD --skip-tests`，只覆盖本轮）；不要用 merge-base 把整条分支的 Rust/静态项重算一遍，那是提交后收尾的口径。
 
 ### 桌面壳诊断（Windows 系统集成）
 

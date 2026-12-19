@@ -6,6 +6,7 @@ import {
   buildClickExpressions,
   buildProbeExpression,
   buildProbeResult,
+  buildThemeApplyExpression,
   buildThemeRestoreExpression,
   formatEvaluationError,
   isPortAvailable,
@@ -238,6 +239,24 @@ test("selectPageTarget prefers the URL with an origin/path boundary", () => {
     matched: false,
   });
   assert.deepEqual(selectPageTarget(pages, ""), { page: pages[1], matched: false });
+});
+
+test("buildThemeApplyExpression sets the theme and waits for CSS transitions", () => {
+  const expression = buildThemeApplyExpression("dark");
+  assert.match(expression, /root\.dataset\.theme = "dark"/);
+  assert.match(expression, /root\.style\.colorScheme = "dark"/);
+  assert.match(expression, /CSSTransition/);
+  assert.match(expression, /getAnimations/);
+  assert.match(expression, /playState === "running"/);
+  assert.doesNotThrow(() => new Function(`return ${expression}`));
+});
+
+test("main applies the theme through the transition-aware builder twice", () => {
+  const source = readFileSync(new URL("./ui-probe.mjs", import.meta.url), "utf8");
+  const calls = source.match(
+    /await evaluate\(client, buildThemeApplyExpression\(options\.theme\)\)/g,
+  );
+  assert.equal(calls?.length, 2);
 });
 
 test("buildThemeRestoreExpression restores null and non-null themes", () => {

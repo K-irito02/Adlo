@@ -14,6 +14,9 @@ import net from "node:net";
 /** dev 端口基准：主工作树 5173，`slot-N` 顺延到 5173+N。 */
 export const DEV_PORT_BASE = 5173;
 
+/** 原型静态服务端口基准：主工作树 5200，`slot-N` 顺延到 5200+N（并行工作树不抢端口）。 */
+export const PROTOTYPE_PORT_BASE = 5200;
+
 /**
  * 本工作树的首选 CDP 端口：主工作树 9333，`<pool>/slot-N` → 9333+N。
  *
@@ -67,6 +70,27 @@ export function preferredDevPort(suffix) {
     return undefined;
   }
   return DEV_PORT_BASE + index;
+}
+
+/**
+ * 本工作树的首选原型静态服务端口：主工作树 5200，`<pool>/slot-N` → 5200+N。
+ *
+ * 与 dev/CDP 端口同一派生规则；并行工作树各自起原型服务时不再抢同一个 5200。
+ * 端口被占仍按「绝不静默漂移」原则硬失败，由 `prototype:stop` / `dev:status` 定位。
+ */
+export function preferredPrototypePort(suffix) {
+  if (!suffix) {
+    return PROTOTYPE_PORT_BASE;
+  }
+  const match = /^slot-(\d+)$/.exec(suffix);
+  if (!match) {
+    return undefined;
+  }
+  const index = Number.parseInt(match[1], 10);
+  if (!Number.isInteger(index) || index < 1 || index > 200) {
+    return undefined;
+  }
+  return PROTOTYPE_PORT_BASE + index;
 }
 
 /** 参数里是否出现了 `--host`（含 `=值` 形式）。用于区分"未指定"与"写了非法/缺值"。 */

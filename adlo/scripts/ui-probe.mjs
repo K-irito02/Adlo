@@ -55,6 +55,9 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { selectPageTarget } from "./cdp-target.mjs";
+
+export { selectPageTarget } from "./cdp-target.mjs";
 
 const DEFAULT_PROPS = ["color", "background-color"];
 
@@ -441,6 +444,39 @@ export function buildThemeRestoreExpression(originalTheme) {
   })()`;
 }
 
+/**
+ * 设置主题并等 CSS transition（`themes.css` 约 200ms）结束，避免读到中间色。
+ *
+ * `getAnimations({ subtree: true })` 能拿到正在进行的 CSS transition；等它们
+ * 全部结束后再取样。上限 1200ms 兜底，避免无关持续动画拖住取样。claim-allow: buildThemeApplyExpression deadline = Date.now() + 1200
+ */
+export function buildThemeApplyExpression(theme) {
+  return `(async () => {
+    const root = document.documentElement;
+    root.dataset.theme = ${JSON.stringify(theme)};
+    root.style.colorScheme = ${JSON.stringify(theme)};
+    const deadline = Date.now() + 1200;
+    await new Promise((resolve) => {
+      const settle = () => {
+        const running = (document.getAnimations ? document.getAnimations({ subtree: true }) : []).filter(
+          (animation) =>
+            (typeof CSSTransition !== "undefined" && animation instanceof CSSTransition) ||
+            animation?.constructor?.name === "CSSTransition",
+        ).filter((animation) => animation.playState === "running");
+        if (running.length === 0 || Date.now() >= deadline) {
+          resolve(true);
+          return;
+        }
+        setTimeout(settle, 30);
+      };
+      // 用定时器而不是 requestAnimationFrame：被遮挡/隐藏的 WebView 可能暂停 rAF，
+      // 定时器即使被节流也会到达 deadline 检查。
+      setTimeout(settle, 0);
+    });
+    return true;
+  })()`;
+}
+
 /** 从 `Runtime.evaluate` 的 exceptionDetails 中提取可读错误（`text` 常见只有 "Uncaught"）。 */
 export function formatEvaluationError(exceptionDetails) {
   const exception = exceptionDetails?.exception;
@@ -478,40 +514,6 @@ async function fetchJson(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
   return response.json();
-}
-
-/**
- * 从 `/json/list` 的 target 里挑主页面。
- *
- * `preferredUrl` 只按 origin+path 边界匹配（去尾斜杠 / hash），避免
- * `:5174` 前缀误中 `:51745`。返回 `matched` 让 attach 模式能拒绝静默回退。
- */
-export function selectPageTarget(pages, preferredUrl = "") {
-  const candidates = pages.filter(
-    (target) => target.type === "page" && target.webSocketDebuggerUrl,
-  );
-  const normalize = (url) => {
-    try {
-      const parsed = new URL(url);
-      parsed.hash = "";
-      return parsed.href.replace(/\/$/, "");
-    } catch {
-      return String(url).replace(/\/$/, "");
-    }
-  };
-  const match = (page) => {
-    const pageUrl = normalize(page.url);
-    const wanted = normalize(preferredUrl);
-    return (
-      pageUrl === wanted || pageUrl.startsWith(`${wanted}/`) || pageUrl.startsWith(`${wanted}?`)
-    );
-  };
-  const preferred = preferredUrl ? candidates.find(match) : null;
-  if (preferred) {
-    return { page: preferred, matched: true };
-  }
-  const fallback = candidates.find((page) => !page.url.startsWith("devtools://")) ?? candidates[0];
-  return { page: fallback ?? null, matched: false };
 }
 
 async function waitForPageTarget(port, timeout, preferredUrl = "", requireMatch = false) {
@@ -745,11 +747,7 @@ async function main() {
       await delay(200);
     }
     if (options.theme) {
-      await evaluate(
-        client,
-        `document.documentElement.dataset.theme = ${JSON.stringify(options.theme)}`,
-      );
-      await delay(300);
+      await evaluate(client, buildThemeApplyExpression(options.theme));
     }
 
     // 进入目标面板：先执行导航前前置脚本，再依次点击；每一步都等目标元素出现。
@@ -784,15 +782,7 @@ async function main() {
       });
     }
     if (options.theme) {
-      await evaluate(
-        client,
-        `(() => {
-          const root = document.documentElement;
-          root.dataset.theme = ${JSON.stringify(options.theme)};
-          root.style.colorScheme = ${JSON.stringify(options.theme)};
-        })()`,
-      );
-      await delay(150);
+      await evaluate(client, buildThemeApplyExpression(options.theme));
     }
 
     // 触屏没有 hover：`setEmulatedMedia.features` 对 hover/pointer 不生效（实测），

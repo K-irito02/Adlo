@@ -38,6 +38,10 @@
 
 实测反例（2026-12-16）：WebView2 最小化时 `document.hidden=false`、视口 `144×19`，CSS 最小尺寸把终端容器托到 `200×120`；WebView2 持有焦点时原生 `isFocused()` 可返回 `false`（见 [progress 事项 4](../root-cause-to-close/2026-12/progress-2026-12-16-100804.md)）。
 
+**合成指针边界：** `cdp-eval` 的 `--drag-*` 与 `ui-probe` 的 `--hover` 通过 `Input.dispatchMouseEvent` 注入主 WebView，绕过 WebView2 原生子窗口的 OS 级命中；dev 实例上合成指针触发 `setPointerCapture` 后还可能立即 `lostpointercapture`。涉及子 WebView 遮挡 / 命中 / 拖拽（例如中区与右侧面板两侧浏览器 WebView 之间的面板接缝）时，CDP 只能证明布局、bounds、元素命中与计算样式；真实鼠标命中证据用 `pnpm run e2e`（`desktop-e2e-wdio`）或用户当「手」按编号步骤实测，不要用 CDP 拖拽结果宣布命中通过。
+
+**主题取证竞态：** `ui-probe --theme` 已等待 CSS transition 结束，但 `--attach` 桌面窗口仍会与应用自身主题同步抢写 `data-theme`；亮暗 token 取证优先用 `dev:preview` spawn 模式，必要时在 `--attach` 下多次读取确认 computed 值稳定。
+
 ## 跨时段诊断的日志保留
 
 默认日志模式会覆盖上一次会话；早间失败、晚间复查这类跨时段问题很容易丢失证据（2026-11-29 实测：早间安装失败，可用服务端日志最早只到 20:15）。需要保留重启前证据时，用 multi 模式启动：

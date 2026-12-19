@@ -58,6 +58,8 @@ alwaysApply: false
 
 > `check:changed` 检测到 Rust 变更时会调用 `scripts/check-rust-changed.mjs`：`cargo fmt --all -- --check` 总是执行，clippy 与受影响 crate 的单测仅在 Rust 变更时执行（普通 crate 跑 `--lib`；bin-only 的 `src-tauri`/`adlo` 跑 `--bins`，否则 `-p adlo --lib` 会以「no library targets」失败）；`--skip-test` 只用于排查脚本本身。前端解析后的 base 会透传给 Rust 检查；已提交的检查用 `--base merge-base`。
 >
+> **仅文档增量的测试缓存**：`check:changed` 在 `<adlo>/.adl-instance/check-changed-tests.json` 记录上一次含测试完整通过的非文档代码摘要；相对 base 的代码摘要未变时（仅 `docs/**`、`.md`、治理文档、进度文件、原型等变化）自动跳过 vitest 与 Rust 测试，仍跑静态与文档检查，结束打印 `tests skipped (... docs-only delta)`。任何代码、配置或脚本变更都会改变摘要并照常跑测试；缓存损坏/过期按未命中处理；`--skip-tests` 仍可手动只跑静态项。
+>
 > **变更类别单一来源**：`check:changed` 的类别/步骤/测试计划与 `.husky/pre-commit` 的 `HAS_*` 谓词均由 `adlo/frontend/scripts/changed-gate-plan.mjs` 分类器派生（pre-commit 经 `pre-commit-plan.mjs` 输出 shell 赋值后 `eval`），不再在 hook 里手写正则。diff 门禁的 git 环境清理、基线解析、changed-set 与 added-lines 解析统一走 `adlo/scripts/lib/git-scope.mjs`；未显式传 `--base` 的 diff 脚本默认 `merge-base(origin/HEAD|origin/main, HEAD)` 并在缺失时回落 `HEAD`（保留 `check:changed` 的 base=HEAD 空改动 guard）；显式 `--base` 必须能解析，未知参数按各脚本用法报错。
 
 > `check:changed` 先跑秒级检查（`check:comment-claims` 注释断言 / i18n / 术语表 / 文档链接），失败即停；Rust 与 vitest 放在最后，避免一处措辞错误让整条门禁重跑。新增代码注释里的绝对/计数断言应改写为可验证表述，或在行尾加 `claim-allow: <证据>`。**写「反例说明」时**（`注意不要写成 X，那样 Y 不生效`）同样会被判为断言：这类句子确实要保留「为什么不能那样写」的信息，最省事的出路是行尾 `claim-allow: 反例说明，非行为断言`，而不是把句子改得读不出警示意图。该检查只覆盖产品代码；`.agents/skills/`、`.opencode/skills/`、`.trae/skills/` 的第三方/治理内容由 `check-agent-dirs` 与 `check-context-budget` 治理，不参与注释断言门禁。

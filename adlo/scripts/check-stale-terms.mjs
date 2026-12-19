@@ -3,8 +3,11 @@
  * into current sources. `tsc` cannot see string keys, mock method names or
  * type-erased casts, so a half-finished rename can compile and still be wrong.
  *
- * Scope: code only (`adlo/frontend/src`, `adlo/frontend/dev`, `adlo/src-tauri/src`).
- * Docs are deliberately excluded — ADRs and plans quote old names on purpose.
+ * Scope: code trees (`adlo/frontend/src`, `adlo/frontend/dev`, `adlo/scripts`,
+ * `adlo/frontend/scripts`, `adlo/src-tauri/src`) plus root manifests/configs that
+ * carry comments (`adlo/src-tauri/Cargo.toml`, `adlo/Cargo.toml`, Vite/ESLint/
+ * package configs). Docs are deliberately excluded — ADRs and plans quote old
+ * names on purpose.
  *
  * Opt-out: put `stale-term-allow` on the same line (e.g. a migration note).
  *
@@ -17,7 +20,21 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-const SCAN_DIRS = ["adlo/frontend/src", "adlo/frontend/dev", "adlo/src-tauri/src"];
+const SCAN_DIRS = [
+  "adlo/frontend/src",
+  "adlo/frontend/dev",
+  "adlo/frontend/scripts",
+  "adlo/scripts",
+  "adlo/src-tauri/src",
+];
+export const SCAN_FILES = [
+  "adlo/src-tauri/Cargo.toml",
+  "adlo/Cargo.toml",
+  "adlo/frontend/vite.config.ts",
+  "adlo/frontend/eslint.config.js",
+  "adlo/frontend/package.json",
+  "adlo/package.json",
+];
 const EXCLUDED_DIRS = new Set([".git", ".codegraph", "node_modules", "target", "dist"]);
 const SELF_FILES = new Set([
   "adlo/scripts/check-stale-terms.mjs",
@@ -44,6 +61,47 @@ export const STALE_TERMS = [
   { term: "File open method", hint: "removed setting; say open in the right file panel" },
   { term: "文件打开方式", hint: "removed setting; say 在右侧文件面板打开" },
   { term: "LinkOpenMethod::External", hint: "removed; LinkOpenMethod accepts middle|panel only" },
+  {
+    term: "divider-strip",
+    hint: "removed bridge strip; use the 3px seam hairline and right-panel resize handle",
+  },
+  {
+    term: "divider strip",
+    hint: "removed bridge strip; use the 3px seam hairline and right-panel resize handle",
+  },
+  {
+    term: "divider_strip",
+    hint: "removed bridge strip commands/permissions; use the 3px seam hairline",
+  },
+  {
+    term: "DividerStrip",
+    hint: "removed bridge strip components/hooks (useDividerStrip, DividerStripLayout)",
+  },
+  {
+    term: "dividerStrip",
+    hint: "removed bridge strip helpers/state; use the 3px seam hairline",
+  },
+  { term: "shouldShowStrip", hint: "removed with divider-strip; no child strip to show" },
+  {
+    term: "siblingWebviewNonce",
+    hint: "removed bridge strip ordering state; sibling webview creation no longer remounts a strip",
+  },
+  {
+    term: "bumpSiblingWebviewNonce",
+    hint: "removed bridge strip ordering action",
+  },
+  {
+    term: "sanitize_strip_bounds",
+    hint: "removed with divider_strip; Bounds has no strip-specific validator",
+  },
+  {
+    term: "__DIVIDER_STRIP__",
+    hint: "removed bridge strip init-script config global",
+  },
+  {
+    term: "分隔条 builder",
+    hint: "removed bridge strip webview builder",
+  },
 ];
 
 export function scanText(text, file = "<memory>") {
@@ -67,7 +125,7 @@ export function scanText(text, file = "<memory>") {
   return violations;
 }
 
-function walk(dirAbsolute, out) {
+function walk(root, dirAbsolute, out) {
   if (!fs.existsSync(dirAbsolute)) {
     return;
   }
@@ -76,14 +134,14 @@ function walk(dirAbsolute, out) {
       if (EXCLUDED_DIRS.has(entry.name)) {
         continue;
       }
-      walk(path.join(dirAbsolute, entry.name), out);
+      walk(root, path.join(dirAbsolute, entry.name), out);
       continue;
     }
     if (!entry.isFile() || !TEXT_FILE.test(entry.name)) {
       continue;
     }
     const absolute = path.join(dirAbsolute, entry.name);
-    const relative = path.relative(ROOT, absolute).replace(/\\/g, "/");
+    const relative = path.relative(root, absolute).replace(/\\/g, "/");
     if (SELF_FILES.has(relative)) {
       continue;
     }
@@ -91,11 +149,24 @@ function walk(dirAbsolute, out) {
   }
 }
 
-function main() {
-  const files = [];
+/** Collect every scanned file (exported for tests / diagnostics). */
+export function collectScanFiles(root = ROOT) {
+  const out = [];
   for (const dir of SCAN_DIRS) {
-    walk(path.join(ROOT, dir), files);
+    walk(root, path.join(root, dir), out);
   }
+  for (const file of SCAN_FILES) {
+    const absolute = path.join(root, file);
+    if (!fs.existsSync(absolute) || !TEXT_FILE.test(file) || SELF_FILES.has(file)) {
+      continue;
+    }
+    out.push({ absolute, relative: file });
+  }
+  return out;
+}
+
+function main() {
+  const files = collectScanFiles();
 
   const violations = [];
   for (const { absolute, relative } of files) {

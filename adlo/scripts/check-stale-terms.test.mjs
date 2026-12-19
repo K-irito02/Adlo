@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { scanText, STALE_TERMS } from "./check-stale-terms.mjs";
+import { collectScanFiles, SCAN_FILES, scanText, STALE_TERMS } from "./check-stale-terms.mjs";
 
 describe("check-stale-terms", () => {
   it("flags every removed identifier in the denylist", () => {
@@ -59,5 +59,29 @@ describe("check-stale-terms", () => {
       "sample.ts",
     );
     assert.deepEqual(violations, []);
+  });
+
+  it("catches the retired divider-strip identifiers and stale state", () => {
+    for (const sample of [
+      "adl-divider-strip",
+      "divider_strip_show",
+      "useDividerStrip",
+      "store.setState({ siblingWebviewNonce: bumpSiblingWebviewNonce() })",
+      "sanitize_strip_bounds(&bounds)",
+      "// removed divider strip builder",
+    ]) {
+      const violations = scanText(sample, "sample.rs");
+      assert.ok(violations.length > 0, `${sample} should be flagged`);
+    }
+  });
+
+  it("scans root manifests and configs in addition to source trees", () => {
+    assert.ok(SCAN_FILES.includes("adlo/src-tauri/Cargo.toml"));
+    const relative = collectScanFiles().map((file) => file.relative);
+    assert.ok(relative.includes("adlo/src-tauri/Cargo.toml"));
+    assert.ok(relative.includes("adlo/frontend/vite.config.ts"));
+    assert.ok(relative.includes("adlo/frontend/src/styles/index.css"));
+    assert.ok(relative.includes("adlo/scripts/cdp-target.mjs"));
+    assert.ok(!relative.some((file) => file.startsWith("docs/")));
   });
 });

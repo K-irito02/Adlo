@@ -198,7 +198,7 @@ export async function setupPreviewBridge(): Promise<void> {
     patch: preferHttpWhenReachable<PatchBridge>(adlServerBaseUrl, http.patch, patchBridge),
     // 浏览器桥在预览端只有三处真实行为（iframe 音频监听），其余方法沿用 mock 的
     // no-op：避免 30 来个空实现在 mock/preview 两处各抄一份后悄然漂移。接缝已改为
-    // 面板左边框 3px 发丝线 + 同位置命中带/高亮线，不再有 divider-strip 窗口命令方法。
+    // 面板左边框 3px 发丝线 + 同位置命中带/高亮线；桥接条已退役，不再暴露窗口命令方法。
     browser: {
       ...mockDigitalLifeBridge.browser,
       destroyTab: (tabId: string) => {

@@ -20,6 +20,8 @@ import {
   waitForDevUnlock,
   waitForPortClosed,
 } from "./dev-instance.mjs";
+import { resolveInstance } from "./instance-id.mjs";
+import { stopPrototypeInstance } from "./prototype-instance.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -67,5 +69,26 @@ if (shouldClearMarker(before, finalMarker)) {
   clearInstanceMarker(markerPath);
 } else {
   console.warn("[dev:stop] marker 已被新实例替换；保留新实例登记。");
+}
+
+const instance = resolveInstance({ repoRoot });
+const prototype = await stopPrototypeInstance(repoRoot, { stateDir: instance.stateDir });
+if (prototype.status === "stopped") {
+  console.log(`[dev:stop] prototype stopped (pid=${prototype.pid}, port=${prototype.port})`);
+} else if (prototype.status === "stale") {
+  console.log(`[dev:stop] prototype stale marker cleared (port=${prototype.port})`);
+} else if (prototype.status === "corrupt") {
+  console.error(`[dev:stop] prototype marker unreadable or invalid: ${prototype.markerPath}`);
+  process.exit(1);
+} else if (prototype.status === "mismatch") {
+  console.error(
+    `[dev:stop] prototype not stopped: port ${prototype.port} responded with a different token; marker kept.`,
+  );
+  process.exit(1);
+} else if (prototype.status === "still-listening") {
+  console.error(
+    `[dev:stop] prototype port ${prototype.port} still listening after stopping pid=${prototype.pid}; marker kept.`,
+  );
+  process.exit(1);
 }
 console.log("[dev:stop] stopped (or nothing was running)");
