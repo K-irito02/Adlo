@@ -5,23 +5,12 @@
 //! `Arc<StdMutex<SystemMonitor>>` in `ServerState`. The lock is taken and released
 //! entirely inside the `run_blocking` closure, so no `MutexGuard` crosses an await.
 
+use super::run_blocking;
 use crate::ServerState;
 use crate::ipc;
 use adl_errors::AppError;
 use axum::extract::State;
 use axum::response::IntoResponse;
-
-/// Run a blocking closure on `spawn_blocking` and collapse a join error into
-/// `AppError::Internal` (recipe shared with the workspace/snapshot handlers).
-async fn run_blocking<T, F>(f: F) -> Result<T, AppError>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Result<T, AppError> + Send + 'static,
-{
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))?
-}
 
 /// GET `/sysmon/snapshot` — a fresh `SystemSnapshot` (cpu/memory/disk/network/processes).
 pub async fn snapshot(State(state): State<ServerState>) -> impl IntoResponse {

@@ -10,6 +10,7 @@ use axum::extract::{Query, State};
 use axum::http::header;
 use axum::response::IntoResponse;
 
+use super::run_blocking;
 use crate::ServerState;
 use crate::ipc;
 use adl_errors::AppError;
@@ -44,16 +45,6 @@ struct PluginSummary {
 #[serde(rename_all = "camelCase")]
 struct ImportBody {
     source_path: String,
-}
-
-async fn run_blocking<T, F>(f: F) -> Result<T, AppError>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Result<T, AppError> + Send + 'static,
-{
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|error| AppError::Internal(format!("spawn_blocking failed: {error}")))?
 }
 
 fn registry(state: &ServerState) -> Result<&Arc<PluginRegistry>, AppError> {

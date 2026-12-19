@@ -1,4 +1,4 @@
-use crate::commands::ipc;
+use crate::commands::{ipc, run_blocking};
 use crate::state::AppState;
 use adl_errors::AppError;
 use adl_kernel::storage as st;
@@ -22,9 +22,7 @@ pub async fn storage_get_status(
     state: State<'_, AppState>,
 ) -> Result<IpcResult<st::StorageStatus>, AppError> {
     let svc = state.storage.clone();
-    let status = tokio::task::spawn_blocking(move || st::status_snapshot(&svc))
-        .await
-        .map_err(|e| AppError::Internal(format!("storage status join failed: {e}")))?;
+    let status = run_blocking("storage status", move || Ok(st::status_snapshot(&svc))).await?;
     ok_ipc(status)
 }
 
@@ -34,9 +32,8 @@ pub async fn storage_scan_foreign_cmd(
 ) -> Result<IpcResult<Vec<st::ForeignScanDto>>, AppError> {
     // 同 `storage_get_status`：全树扫描进 blocking 线程，不占 UI 线程。
     let paths = state.storage.paths().clone();
-    let out = tokio::task::spawn_blocking(move || st::foreign_scan_dtos(&paths))
-        .await
-        .map_err(|e| AppError::Internal(format!("storage foreign-scan join failed: {e}")))?;
+    let out =
+        run_blocking("storage foreign-scan", move || Ok(st::foreign_scan_dtos(&paths))).await?;
     ok_ipc(out)
 }
 
@@ -59,13 +56,12 @@ async fn run_preflight_off_thread(
     let defaults = state.storage_defaults.clone();
     let from = state.storage.paths().clone();
     let dl = state.download_manager.clone();
-    tokio::task::spawn_blocking(move || {
+    run_blocking("storage preflight", move || {
         let to = st::StoragePaths::resolve(&selection, &defaults);
         // 可用空间经 `DownloadManager::available_space_bytes`（B3）获取；探测失败按 0 处理。
-        st::preflight_dto(&from, &to, |root| dl.available_space_bytes(root).ok())
+        Ok(st::preflight_dto(&from, &to, |root| dl.available_space_bytes(root).ok()))
     })
     .await
-    .map_err(|e| AppError::Internal(format!("storage preflight join failed: {e}")))
 }
 
 #[tauri::command]
@@ -80,16 +76,20 @@ pub async fn storage_set_paths(
     if !preflight.ok {
         return ok_ipc(st::StorageApplyResult { restart_required: false, preflight });
     }
-    let mut locator = st::load_locator();
-    locator.pending_migration = Some(st::PendingMigration {
-        from: locator.selection.clone(),
-        to,
-        retain_source: patch.retain_source,
-        requested_at: adl_types::now_ms(),
-        failed: false,
-        error: None,
-    });
-    st::save_locator(&locator)?;
+    let retain_source = patch.retain_source;
+    run_blocking("storage_set_paths", move || {
+        let mut locator = st::load_locator();
+        locator.pending_migration = Some(st::PendingMigration {
+            from: locator.selection.clone(),
+            to,
+            retain_source,
+            requested_at: adl_types::now_ms(),
+            failed: false,
+            error: None,
+        });
+        st::save_locator(&locator)
+    })
+    .await?;
 
     // 不在命令内重启：迁移在下次启动、DB 打开前执行。`restart_required` 告知前端
     // 是否应随即调用 `app_restart`。这样避免了「发散调用后返回」的不可达代码。
@@ -97,10 +97,15 @@ pub async fn storage_set_paths(
 }
 
 #[tauri::command]
-pub fn storage_cancel_pending(_state: State<'_, AppState>) -> Result<IpcResult<()>, AppError> {
-    let mut locator = st::load_locator();
-    locator.pending_migration = None;
-    st::save_locator(&locator)?;
+pub async fn storage_cancel_pending(
+    _state: State<'_, AppState>,
+) -> Result<IpcResult<()>, AppError> {
+    run_blocking("storage_cancel_pending", || {
+        let mut locator = st::load_locator();
+        locator.pending_migration = None;
+        st::save_locator(&locator)
+    })
+    .await?;
     ok_ipc(())
 }
 
@@ -134,11 +139,9 @@ pub async fn storage_tree_cache_stats(
     // 与核心数据路径同一真源：不再走 `tree_cache_dir()`（壳层无 `--data-dir` 且
     // locator 缺 root 时回 None → 空表零值，与磁盘 3.8MB 文件不一致）。
     let dir = tree_cache_dir_from_state(&state)?;
-    let stats = tokio::task::spawn_blocking(move || -> Result<TreeCacheStats, AppError> {
-        TreeCacheStore::open(&dir)?.stats()
-    })
-    .await
-    .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))??;
+    let stats =
+        run_blocking("storage_tree_cache_stats", move || TreeCacheStore::open(&dir)?.stats())
+            .await?;
     Ok(ipc(Ok(stats)))
 }
 
@@ -151,12 +154,11 @@ pub async fn storage_tree_cache_options(
 ) -> Result<IpcResult<()>, AppError> {
     validate_tree_cache_ttl(opts.ttl_minutes)?;
     let dir = tree_cache_dir_from_state(&state)?;
-    tokio::task::spawn_blocking(move || -> Result<(), AppError> {
+    run_blocking("storage_tree_cache_options", move || {
         TreeCacheStore::open(&dir)?.set_options(opts.enabled, opts.ttl_minutes)?;
         Ok(())
     })
-    .await
-    .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))??;
+    .await?;
     ok_ipc(())
 }
 
@@ -166,12 +168,11 @@ pub async fn storage_tree_cache_clear(
     state: State<'_, AppState>,
 ) -> Result<IpcResult<()>, AppError> {
     let dir = tree_cache_dir_from_state(&state)?;
-    tokio::task::spawn_blocking(move || -> Result<(), AppError> {
+    run_blocking("storage_tree_cache_clear", move || {
         TreeCacheStore::open(&dir)?.clear()?;
         Ok(())
     })
-    .await
-    .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))??;
+    .await?;
     ok_ipc(())
 }
 

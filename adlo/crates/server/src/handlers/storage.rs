@@ -12,6 +12,7 @@
 //! endpoint. adl-server never restarts itself; a requested migration is always
 //! deferred to the next process launch (the shell/dev launcher owns restarts).
 
+use super::run_blocking;
 use crate::ServerState;
 use crate::ipc;
 use adl_errors::AppError;
@@ -35,18 +36,6 @@ struct SetPathsBody {
     patch: st::StoragePathPatch,
     #[serde(default)]
     apply_now: bool,
-}
-
-/// Run a blocking closure on `spawn_blocking`, collapsing a join error into
-/// `AppError::Internal` (recipe shared with `handlers/clipboard.rs`).
-async fn run_blocking<T, F>(f: F) -> Result<T, AppError>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Result<T, AppError> + Send + 'static,
-{
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))?
 }
 
 /// Platform defaults used to resolve a target `StoragePaths` from a patch.

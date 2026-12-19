@@ -10,6 +10,7 @@ use axum::extract::State;
 use axum::response::IntoResponse;
 use serde::Deserialize;
 
+use super::run_blocking;
 use crate::ServerState;
 use crate::ipc;
 use adl_download_source;
@@ -707,7 +708,24 @@ fn align_live_to_selected(harness_root: &Path, live: &Path, record_path: &Path) 
 ///
 /// 在启动与每次版本变更/来源切换后调用（新会话生效）。
 pub fn refresh_managed_bins(state: &ServerState) {
-    let paths = state.storage.paths();
+    refresh_managed_bins_for_paths(state.storage.paths());
+}
+
+/// Async-handler entry point: moves config IO, shim writes and the system
+/// probe onto a blocking thread. Startup keeps the synchronous entry point.
+pub async fn refresh_managed_bins_async(state: &ServerState) {
+    let paths = state.storage.paths().clone();
+    if let Err(err) = run_blocking(move || -> Result<(), AppError> {
+        refresh_managed_bins_for_paths(&paths);
+        Ok(())
+    })
+    .await
+    {
+        tracing::warn!(error = %err, "opencode: refresh_managed_bins join failed");
+    }
+}
+
+fn refresh_managed_bins_for_paths(paths: &adl_kernel::storage::StoragePaths) {
     let harness_root = paths.harness_versions_dir(HARNESS_KEY);
     let managed_dir = paths.harness_managed_dir(HARNESS_KEY);
     let live = paths.harness_live_exe(HARNESS_KEY);
@@ -875,7 +893,7 @@ pub async fn get_version_status(
     if changed
         .is_some_and(|(imported, aligned)| imported.is_some() || aligned == LiveSyncOutcome::Linked)
     {
-        refresh_managed_bins(&state);
+        refresh_managed_bins_async(&state).await;
     }
     if input.local_only {
         let result = hv::local_version_status_for(&spec::OPENCODE, &harness_root)
@@ -933,7 +951,7 @@ pub async fn install_version(
     .await
     .map(|v| serde_json::json!(v));
     state.opencode_version_task.finish();
-    refresh_managed_bins(&state);
+    refresh_managed_bins_async(&state).await;
     ipc::to_response(result)
 }
 
@@ -968,7 +986,7 @@ pub async fn update(State(state): State<ServerState>) -> impl IntoResponse {
     .await
     .map(|v| serde_json::json!(v));
     state.opencode_version_task.finish();
-    refresh_managed_bins(&state);
+    refresh_managed_bins_async(&state).await;
     ipc::to_response(result)
 }
 
@@ -990,7 +1008,7 @@ pub async fn revert(
     .await
     .map(|v| serde_json::json!(v));
     drop(_guard);
-    refresh_managed_bins(&state);
+    refresh_managed_bins_async(&state).await;
     ipc::to_response(result)
 }
 
@@ -1016,7 +1034,7 @@ pub async fn uninstall(
     .await
     .map(|()| serde_json::json!(true));
     state.opencode_version_task.finish();
-    refresh_managed_bins(&state);
+    refresh_managed_bins_async(&state).await;
     ipc::to_response(result)
 }
 
@@ -1043,7 +1061,7 @@ pub async fn reinstall(State(state): State<ServerState>) -> impl IntoResponse {
     .await
     .map(|v| serde_json::json!(v));
     state.opencode_version_task.finish();
-    refresh_managed_bins(&state);
+    refresh_managed_bins_async(&state).await;
     ipc::to_response(result)
 }
 
@@ -1061,47 +1079,50 @@ pub async fn cancel_version_task(State(state): State<ServerState>) -> impl IntoR
 
 /// `POST /opencode/source-status` — 系统安装 + 版本来源解析（无运行态）。
 pub async fn get_source_status(State(state): State<ServerState>) -> impl IntoResponse {
-    let result = source_status_inner(&state);
+    let result = source_status_inner(&state).await;
     ipc::to_response(result)
 }
 
-fn source_status_inner(state: &ServerState) -> Result<serde_json::Value, AppError> {
+async fn source_status_inner(state: &ServerState) -> Result<serde_json::Value, AppError> {
     let data_dir = state.storage.paths().root.clone();
     let harness_root = root(state);
-    let config = adl_download_source::load(&data_dir)?;
-    let system = hv::detect_system_bin(&spec::OPENCODE).map(|info| {
-        serde_json::json!({
-            "path": info.path,
-            "version": info.version,
-        })
-    });
-    let host_version = hv::read_selected_for(&spec::OPENCODE, &harness_root)?
-        .filter(|v| hv::is_version_installed_for(&spec::OPENCODE, &harness_root, v));
-    let mode = config.opencode_version_source;
-    let has_system = system.is_some();
-    let has_host = host_version.is_some();
-    let resolve = |mode: adl_download_source::VersionSourceMode| {
-        hv::resolve_effective_source(mode, false, has_host, has_system)
-    };
-    Ok(serde_json::json!({
-        "system": system,
-        "versionSource": {
-            "mode": mode,
-            "effective": resolve(mode),
-            "resolvedByMode": {
-                "auto": resolve(adl_download_source::VersionSourceMode::Auto),
-                "system": resolve(adl_download_source::VersionSourceMode::System),
-                "host": resolve(adl_download_source::VersionSourceMode::Host),
+    run_blocking(move || -> Result<serde_json::Value, AppError> {
+        let config = adl_download_source::load(&data_dir)?;
+        let system = hv::detect_system_bin(&spec::OPENCODE).map(|info| {
+            serde_json::json!({
+                "path": info.path,
+                "version": info.version,
+            })
+        });
+        let host_version = hv::read_selected_for(&spec::OPENCODE, &harness_root)?
+            .filter(|v| hv::is_version_installed_for(&spec::OPENCODE, &harness_root, v));
+        let mode = config.opencode_version_source;
+        let has_system = system.is_some();
+        let has_host = host_version.is_some();
+        let resolve = |mode: adl_download_source::VersionSourceMode| {
+            hv::resolve_effective_source(mode, false, has_host, has_system)
+        };
+        Ok(serde_json::json!({
+            "system": system,
+            "versionSource": {
+                "mode": mode,
+                "effective": resolve(mode),
+                "resolvedByMode": {
+                    "auto": resolve(adl_download_source::VersionSourceMode::Auto),
+                    "system": resolve(adl_download_source::VersionSourceMode::System),
+                    "host": resolve(adl_download_source::VersionSourceMode::Host),
+                },
+                "hostVersion": host_version,
             },
-            "hostVersion": host_version,
-        },
-        "config": {
-            "version_source": mode,
-            "source_mode": config.source_mode,
-            "npm_registry": config.npm_registry,
-        },
-        "isolatedSessionDb": config.opencode_isolated_session_db,
-    }))
+            "config": {
+                "version_source": mode,
+                "source_mode": config.source_mode,
+                "npm_registry": config.npm_registry,
+            },
+            "isolatedSessionDb": config.opencode_isolated_session_db,
+        }))
+    })
+    .await
 }
 
 /// `POST /opencode/version-source` body `{ mode }`
@@ -1117,13 +1138,15 @@ pub async fn save_version_source(
         Ok(v) => v,
         Err((_, msg)) => return ipc::to_response(Err(AppError::InvalidInput(msg))),
     };
-    let result = (|| {
-        let data_dir = &state.storage.paths().root;
-        let mut config = adl_download_source::load(data_dir)?;
-        config.opencode_version_source = input.mode;
-        adl_download_source::save(data_dir, &config)
-    })();
-    refresh_managed_bins(&state);
+    let data_dir = state.storage.paths().root.clone();
+    let mode = input.mode;
+    let result = run_blocking(move || -> Result<(), AppError> {
+        let mut config = adl_download_source::load(&data_dir)?;
+        config.opencode_version_source = mode;
+        adl_download_source::save(&data_dir, &config)
+    })
+    .await;
+    refresh_managed_bins_async(&state).await;
     ipc::to_response(result.map(|()| serde_json::json!(true)))
 }
 
@@ -1140,13 +1163,15 @@ pub async fn save_isolated_session_db(
         Ok(v) => v,
         Err((_, msg)) => return ipc::to_response(Err(AppError::InvalidInput(msg))),
     };
-    let result = (|| {
-        let data_dir = &state.storage.paths().root;
-        let mut config = adl_download_source::load(data_dir)?;
-        config.opencode_isolated_session_db = input.enabled;
-        adl_download_source::save(data_dir, &config)
-    })();
-    refresh_managed_bins(&state);
+    let data_dir = state.storage.paths().root.clone();
+    let enabled = input.enabled;
+    let result = run_blocking(move || -> Result<(), AppError> {
+        let mut config = adl_download_source::load(&data_dir)?;
+        config.opencode_isolated_session_db = enabled;
+        adl_download_source::save(&data_dir, &config)
+    })
+    .await;
+    refresh_managed_bins_async(&state).await;
     ipc::to_response(result.map(|()| serde_json::json!(true)))
 }
 

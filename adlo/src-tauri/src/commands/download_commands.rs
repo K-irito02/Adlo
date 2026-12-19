@@ -1,5 +1,5 @@
-use crate::commands::ipc;
 use crate::commands::platform::{open_file, open_in_os_file_manager, reveal_in_os_file_manager};
+use crate::commands::{ipc, run_blocking};
 use crate::error::CommandError;
 use crate::state::AppState;
 use adl_browser::download_manager::{DownloadMigrationResult, get_default_download_path};
@@ -87,10 +87,9 @@ pub async fn download_list(
 ) -> Result<IpcResult<Vec<DownloadRecord>>, CommandError> {
     tracing::debug!("[ADL-DL] download_list called");
     let manager = state.download_manager.clone();
-    let records = tokio::task::spawn_blocking(move || manager.list_downloads())
-        .await
-        .map_err(|e| map_download_err(format!("download_list join failed: {e}")))?
-        .map_err(map_download_err)?;
+    let records =
+        run_blocking("download_list", move || manager.list_downloads().map_err(map_download_err))
+            .await?;
     tracing::debug!("[ADL-DL] download_list returned {} records", records.len());
     Ok(ipc(Ok(records)))
 }
@@ -104,7 +103,7 @@ pub fn download_get_settings(
 }
 
 #[tauri::command]
-pub fn download_update_settings(
+pub async fn download_update_settings(
     state: State<'_, AppState>,
     mode: Option<String>,
     default_path: Option<String>,
@@ -117,10 +116,12 @@ pub fn download_update_settings(
         "[ADL-DL] download_update_settings called"
     );
     let mode_enum = mode.as_deref().map(DownloadMode::from_str);
-    state
-        .download_manager
-        .update_settings(mode_enum, default_path, auto_migrate)
-        .map_err(map_download_err)?;
+    let manager = state.download_manager.clone();
+    // 设置读写 + 落盘在单个 blocking 闭包里完成，settings mutex 覆盖整次更新。
+    run_blocking("download_update_settings", move || {
+        manager.update_settings(mode_enum, default_path, auto_migrate).map_err(map_download_err)
+    })
+    .await?;
     Ok(ipc(Ok(())))
 }
 
@@ -139,10 +140,10 @@ pub async fn download_change_default_path(
         "[ADL-DL] download_change_default_path called"
     );
     let mgr = state.download_manager.clone();
-    let result = tokio::task::spawn_blocking(move || mgr.change_default_path(&new_path, migrate))
-        .await
-        .map_err(|e| map_download_err(format!("download_change_default_path join failed: {e}")))?
-        .map_err(map_download_err)?;
+    let result = run_blocking("download_change_default_path", move || {
+        mgr.change_default_path(&new_path, migrate).map_err(map_download_err)
+    })
+    .await?;
     Ok(ipc(Ok(result)))
 }
 
@@ -152,10 +153,10 @@ pub async fn download_clear_history(
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::debug!("[ADL-DL] download_clear_history called");
     let manager = state.download_manager.clone();
-    tokio::task::spawn_blocking(move || manager.clear_history())
-        .await
-        .map_err(|e| map_download_err(format!("download_clear_history join failed: {e}")))?
-        .map_err(map_download_err)?;
+    run_blocking("download_clear_history", move || {
+        manager.clear_history().map_err(map_download_err)
+    })
+    .await?;
     Ok(ipc(Ok(())))
 }
 
@@ -166,10 +167,10 @@ pub async fn download_delete_file_and_record(
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::debug!(id = %id, "[ADL-DL] download_delete_file_and_record called");
     let manager = state.download_manager.clone();
-    tokio::task::spawn_blocking(move || manager.delete_file_and_record(&id))
-        .await
-        .map_err(|e| map_download_err(format!("download_delete_file_and_record join failed: {e}")))?
-        .map_err(map_download_err)?;
+    run_blocking("download_delete_file_and_record", move || {
+        manager.delete_file_and_record(&id).map_err(map_download_err)
+    })
+    .await?;
     Ok(ipc(Ok(())))
 }
 
@@ -180,19 +181,24 @@ pub async fn download_remove_record(
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::debug!(id = %id, "[ADL-DL] download_remove_record called");
     let manager = state.download_manager.clone();
-    tokio::task::spawn_blocking(move || manager.remove_record(&id))
-        .await
-        .map_err(|e| map_download_err(format!("download_remove_record join failed: {e}")))?
-        .map_err(map_download_err)?;
+    run_blocking("download_remove_record", move || {
+        manager.remove_record(&id).map_err(map_download_err)
+    })
+    .await?;
     Ok(ipc(Ok(())))
 }
 
 #[tauri::command]
-pub fn download_resolve_conflict_path(
+pub async fn download_resolve_conflict_path(
     state: State<'_, AppState>,
     suggested_path: String,
 ) -> Result<IpcResult<String>, CommandError> {
-    Ok(ipc(Ok(state.download_manager.resolve_conflict_path(&suggested_path))))
+    let manager = state.download_manager.clone();
+    let resolved = run_blocking("download_resolve_conflict_path", move || {
+        Ok::<String, AppError>(manager.resolve_conflict_path(&suggested_path))
+    })
+    .await?;
+    Ok(ipc(Ok(resolved)))
 }
 
 #[tauri::command]
@@ -201,10 +207,10 @@ pub async fn download_check_disk_space(
     path: String,
 ) -> Result<IpcResult<()>, CommandError> {
     let manager = state.download_manager.clone();
-    tokio::task::spawn_blocking(move || manager.check_disk_space(&path))
-        .await
-        .map_err(|e| map_download_err(format!("download_check_disk_space join failed: {e}")))?
-        .map_err(map_download_err)?;
+    run_blocking("download_check_disk_space", move || {
+        manager.check_disk_space(&path).map_err(map_download_err)
+    })
+    .await?;
     Ok(ipc(Ok(())))
 }
 
@@ -215,9 +221,7 @@ pub async fn download_file_states(
 ) -> Result<IpcResult<Vec<DownloadFileState>>, CommandError> {
     tracing::debug!(count = ids.len(), "[ADL-DL] download_file_states called");
     let mgr = state.download_manager.clone();
-    let states = tokio::task::spawn_blocking(move || mgr.file_states(&ids))
-        .await
-        .map_err(|e| map_download_err(format!("download_file_states join failed: {e}")))?;
+    let states = run_blocking("download_file_states", move || Ok(mgr.file_states(&ids))).await?;
     Ok(ipc(Ok(states)))
 }
 
@@ -226,51 +230,66 @@ pub fn download_get_default_path() -> Result<IpcResult<String>, CommandError> {
     Ok(ipc(Ok(get_default_download_path().to_string_lossy().to_string())))
 }
 
-#[tauri::command]
-pub fn download_open_default_folder(
-    state: State<'_, AppState>,
-) -> Result<IpcResult<()>, CommandError> {
-    let path = state.download_manager.get_settings().default_path;
-    let target = if path.is_empty() {
+/// 「打开下载文件夹」目标目录：有配置用配置，否则系统默认下载目录。
+fn resolve_download_folder_target(default_path: &str) -> String {
+    if default_path.is_empty() {
         get_default_download_path().to_string_lossy().to_string()
     } else {
-        path
-    };
-    open_in_os_file_manager(&target).map_err(|e| AppError::Internal(e.to_string()))?;
+        default_path.to_string()
+    }
+}
+
+/// 「在文件夹中显示」优先目标：trim 后非空且磁盘上存在的文件路径。
+fn existing_trimmed_file(file_path: &str) -> Option<&str> {
+    let trimmed = file_path.trim();
+    if trimmed.is_empty() || !std::path::Path::new(trimmed).exists() {
+        return None;
+    }
+    Some(trimmed)
+}
+
+#[tauri::command]
+pub async fn download_open_default_folder(
+    state: State<'_, AppState>,
+) -> Result<IpcResult<()>, CommandError> {
+    let manager = state.download_manager.clone();
+    run_blocking("download_open_default_folder", move || {
+        let target = resolve_download_folder_target(&manager.get_settings().default_path);
+        open_in_os_file_manager(&target).map_err(|e| AppError::Internal(e.to_string()))
+    })
+    .await?;
     Ok(ipc(Ok(())))
 }
 
 #[tauri::command]
-pub fn download_open_file(file_path: String) -> Result<IpcResult<()>, CommandError> {
-    open_file(&file_path).map_err(|e| AppError::Internal(e.to_string()))?;
+pub async fn download_open_file(file_path: String) -> Result<IpcResult<()>, CommandError> {
+    run_blocking("download_open_file", move || {
+        open_file(&file_path).map_err(|e| AppError::Internal(e.to_string()))
+    })
+    .await?;
     Ok(ipc(Ok(())))
 }
 
 #[tauri::command]
-pub fn download_show_in_folder(
+pub async fn download_show_in_folder(
     state: State<'_, AppState>,
     file_path: String,
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::debug!(file_path = %file_path, "[ADL-DL] download_show_in_folder called");
-    let trimmed = file_path.trim();
-    if !trimmed.is_empty() {
-        let p = std::path::Path::new(trimmed);
-        if p.exists() {
-            reveal_in_os_file_manager(trimmed).map_err(|e| AppError::Internal(e.to_string()))?;
-            return Ok(ipc(Ok(())));
+    let manager = state.download_manager.clone();
+    run_blocking("download_show_in_folder", move || {
+        if let Some(existing) = existing_trimmed_file(&file_path) {
+            return reveal_in_os_file_manager(existing)
+                .map_err(|e| AppError::Internal(e.to_string()));
         }
-    }
-    let default_path = state.download_manager.get_settings().default_path;
-    let target = if default_path.is_empty() {
-        get_default_download_path().to_string_lossy().to_string()
-    } else {
-        default_path
-    };
-    tracing::debug!(
-        target = %target,
-        "[ADL-DL] file not found or empty, opening default download folder"
-    );
-    open_in_os_file_manager(&target).map_err(|e| AppError::Internal(e.to_string()))?;
+        let target = resolve_download_folder_target(&manager.get_settings().default_path);
+        tracing::debug!(
+            target = %target,
+            "[ADL-DL] file not found or empty, opening default download folder"
+        );
+        open_in_os_file_manager(&target).map_err(|e| AppError::Internal(e.to_string()))
+    })
+    .await?;
     Ok(ipc(Ok(())))
 }
 
@@ -424,10 +443,10 @@ pub async fn download_cancel(
     tracing::debug!(id = %id, "[ADL-DL] download_cancel called");
     let manager = state.download_manager.clone();
     let id_for_work = id.clone();
-    tokio::task::spawn_blocking(move || manager.cancel_download(&id_for_work))
-        .await
-        .map_err(|e| map_download_err(format!("download_cancel join failed: {e}")))?
-        .map_err(map_download_err)?;
+    run_blocking("download_cancel", move || {
+        manager.cancel_download(&id_for_work).map_err(map_download_err)
+    })
+    .await?;
     let record = state.download_manager.get_record(&id).ok();
     let source_tab_id = record.as_ref().and_then(|r| r.source_tab_id.clone());
     let _ = app_handle.emit(
@@ -572,44 +591,46 @@ pub(crate) async fn save_blob_download(
     let file_name_spawn = file_name.clone();
     let source_tab_id_spawn = source_tab_id.clone();
 
-    let result = tokio::task::spawn_blocking(move || -> Result<DownloadRecord, AppError> {
-        let decoded =
-            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &data_base64)
-                .map_err(|e| AppError::Internal(format!("base64 decode failed: {e}")))?;
-        if blob_exceeds_limit(decoded.len()) {
-            return Err(AppError::InvalidInput(format!(
-                "blob download too large: {} bytes (max {} bytes)",
-                decoded.len(),
-                MAX_BLOB_BYTES
-            )));
-        }
+    let result = run_blocking(
+        "save_blob_download spawn_blocking",
+        move || -> Result<DownloadRecord, AppError> {
+            let decoded =
+                base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &data_base64)
+                    .map_err(|e| AppError::Internal(format!("base64 decode failed: {e}")))?;
+            if blob_exceeds_limit(decoded.len()) {
+                return Err(AppError::InvalidInput(format!(
+                    "blob download too large: {} bytes (max {} bytes)",
+                    decoded.len(),
+                    MAX_BLOB_BYTES
+                )));
+            }
 
-        let default_path = mgr.get_settings().default_path;
-        let target_dir = if default_path.is_empty() {
-            get_default_download_path()
-        } else {
-            PathBuf::from(&default_path)
-        };
-        let _ = std::fs::create_dir_all(&target_dir);
+            let default_path = mgr.get_settings().default_path;
+            let target_dir = if default_path.is_empty() {
+                get_default_download_path()
+            } else {
+                PathBuf::from(&default_path)
+            };
+            let _ = std::fs::create_dir_all(&target_dir);
 
-        let mut final_path = target_dir.join(&file_name_spawn);
-        let resolved = mgr.resolve_conflict_path(final_path.to_string_lossy().as_ref());
-        final_path = PathBuf::from(resolved);
+            let mut final_path = target_dir.join(&file_name_spawn);
+            let resolved = mgr.resolve_conflict_path(final_path.to_string_lossy().as_ref());
+            final_path = PathBuf::from(resolved);
 
-        std::fs::write(&final_path, &decoded)
-            .map_err(|e| AppError::Internal(format!("failed to write file: {e}")))?;
+            std::fs::write(&final_path, &decoded)
+                .map_err(|e| AppError::Internal(format!("failed to write file: {e}")))?;
 
-        let record = mgr
-            .create_download(
-                &blob_url_spawn,
-                final_path.to_string_lossy().as_ref(),
-                source_tab_id_spawn,
-            )
-            .map_err(map_download_err)?;
-        Ok(record)
-    })
-    .await
-    .map_err(|e| map_download_err(format!("save_blob_download spawn_blocking join failed: {e}")))?;
+            let record = mgr
+                .create_download(
+                    &blob_url_spawn,
+                    final_path.to_string_lossy().as_ref(),
+                    source_tab_id_spawn,
+                )
+                .map_err(map_download_err)?;
+            Ok(record)
+        },
+    )
+    .await;
 
     let record = match result {
         Ok(record) => record,
@@ -727,6 +748,31 @@ mod tests {
             let result = sanitize_download_file_name(bad);
             assert!(result.is_err(), "expected reject for {bad:?}");
         }
+    }
+
+    #[test]
+    fn resolve_download_folder_target_prefers_configured_path() {
+        assert_eq!(resolve_download_folder_target("D:/Downloads"), "D:/Downloads");
+        assert!(!resolve_download_folder_target("").is_empty());
+    }
+
+    #[test]
+    fn existing_trimmed_file_accepts_existing_file_and_rejects_blanks() {
+        let base = std::env::temp_dir().join(format!("adl-download-target-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let file = base.join("report.pdf");
+        std::fs::write(&file, b"x").unwrap();
+        let path = file.to_string_lossy().to_string();
+
+        let missing = base.join("missing.pdf").to_string_lossy().to_string();
+        assert_eq!(existing_trimmed_file(&path), Some(path.as_str()));
+        assert_eq!(existing_trimmed_file(&format!("  {path}  ")), Some(path.as_str()));
+        assert_eq!(existing_trimmed_file(&missing), None);
+        assert_eq!(existing_trimmed_file("   "), None);
+        assert_eq!(existing_trimmed_file(""), None);
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[cfg(windows)]

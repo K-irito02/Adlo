@@ -1,4 +1,4 @@
-use crate::commands::ipc;
+use crate::commands::{ipc, run_blocking};
 use crate::error::CommandError;
 use crate::state::AppState;
 use adl_errors::AppError;
@@ -259,7 +259,7 @@ pub async fn app_update_preferences(
     //    落盘前剥离会话覆盖泄漏（Closing M1）：被锁且补丁未提供的字段恢复磁盘值。
     let config_dir = state.storage.paths().config_dir.clone();
     let overrides = state.log_overrides;
-    let persist_result = tokio::task::spawn_blocking(move || {
+    let persist_result = run_blocking("apply_preferences", move || {
         let to_save = match adl_kernel::config::load_from(&config_dir) {
             Ok(disk) => {
                 adl_kernel::config::resolve_persisted_config(&config_clone, &patch, &overrides, &disk)
@@ -278,10 +278,9 @@ pub async fn app_update_preferences(
             },
         };
         crate::setup::save_config_to_dir(&config_dir, &to_save)
+            .map_err(|e| AppError::Config(e.to_string()))
     })
-    .await
-    .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))?
-    .map_err(|e| AppError::Config(e.to_string()));
+    .await;
     if let Err(persist_error) = persist_result {
         // 落盘失败：回滚运行期 + 内存，避免"当时似乎生效、重启又没了"的
         //  confusing 行为（回滚本身 best-effort，失败仅告警；仅恢复本次应用字段）。
@@ -357,10 +356,10 @@ pub async fn write_debug_logs_to_project(
     content: String,
 ) -> Result<IpcResult<()>, CommandError> {
     let log_manager = state.log_manager.clone();
-    tokio::task::spawn_blocking(move || log_manager.write_debug_logs(&content))
-        .await
-        .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))?
-        .map_err(|e| AppError::Internal(e.to_string()))?;
+    run_blocking("write_debug_logs_to_project", move || {
+        log_manager.write_debug_logs(&content).map_err(|e| AppError::Internal(e.to_string()))
+    })
+    .await?;
     Ok(ipc(Ok(())))
 }
 
@@ -372,10 +371,10 @@ pub async fn write_perf_telemetry(
     line: String,
 ) -> Result<IpcResult<()>, CommandError> {
     let log_manager = state.log_manager.clone();
-    tokio::task::spawn_blocking(move || log_manager.append_perf_log(&line))
-        .await
-        .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))?
-        .map_err(|e| AppError::Internal(e.to_string()))?;
+    run_blocking("write_perf_telemetry", move || {
+        log_manager.append_perf_log(&line).map_err(|e| AppError::Internal(e.to_string()))
+    })
+    .await?;
     Ok(ipc(Ok(())))
 }
 
@@ -387,10 +386,10 @@ pub async fn write_debug_logs(
 ) -> Result<IpcResult<()>, CommandError> {
     let state = app.state::<AppState>();
     let log_manager = state.log_manager.clone();
-    tokio::task::spawn_blocking(move || log_manager.write_debug_logs(&content))
-        .await
-        .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))?
-        .map_err(|e| AppError::Internal(e.to_string()))?;
+    run_blocking("write_debug_logs", move || {
+        log_manager.write_debug_logs(&content).map_err(|e| AppError::Internal(e.to_string()))
+    })
+    .await?;
     Ok(ipc(Ok(())))
 }
 

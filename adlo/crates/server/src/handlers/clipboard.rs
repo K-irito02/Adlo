@@ -15,6 +15,7 @@
 //! These handlers expose the store CRUD surface plus the static asset routes;
 //! change events are deliberately not part of the HTTP contract.
 
+use super::run_blocking;
 use crate::ServerState;
 use crate::ipc;
 use adl_clipboard::MAX_HISTORY_ITEMS;
@@ -24,19 +25,6 @@ use axum::extract::{Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use std::path::Path;
-
-/// Run a blocking closure on `spawn_blocking` and collapse a join error into
-/// `AppError::Internal`, keeping the `impl IntoResponse` signature a plain
-/// `(StatusCode, Json<Value>)` (recipe shared with the workspace/snapshot handlers).
-async fn run_blocking<T, F>(f: F) -> Result<T, AppError>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Result<T, AppError> + Send + 'static,
-{
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))?
-}
 
 /// GET `/clipboard/list?limit=N` — clipboard history newest-first, capped at
 /// `adl_clipboard::MAX_HISTORY_ITEMS` (the store's retention cap).

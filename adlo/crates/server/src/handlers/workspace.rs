@@ -4,6 +4,7 @@
 //! / `State<'_, AppState>`, blocking file I/O runs in `spawn_blocking`, and
 //! responses are wrapped with [`crate::ipc::to_response`] into `IpcResult`.
 
+use super::run_blocking;
 use crate::ServerState;
 use crate::ipc;
 use adl_errors::AppError;
@@ -20,18 +21,6 @@ use axum::response::{IntoResponse, Response};
 use std::path::PathBuf;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
-/// Run a blocking closure and collapse the `spawn_blocking` join error into an
-/// `AppError::Internal`. Keeps every handler free of the `?` operator so the
-/// `impl IntoResponse` signature stays a plain `(StatusCode, Json<Value>)`.
-async fn run_blocking<T, F>(f: F) -> Result<T, AppError>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Result<T, AppError> + Send + 'static,
-{
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))?
-}
 
 /// Resolve the active workspace metadata (read side of `state.current_workspace`).
 pub(crate) fn current_workspace(state: &ServerState) -> Result<WorkspaceMeta, AppError> {

@@ -3,24 +3,13 @@
 //! blocking (git capture, file copy), so every handler runs it in
 //! `spawn_blocking`.
 
+use super::run_blocking;
 use crate::ServerState;
 use crate::ipc;
 use adl_errors::AppError;
 use axum::extract::State;
 use axum::response::IntoResponse;
 use std::path::PathBuf;
-
-/// Run a blocking closure and collapse the `spawn_blocking` join error into an
-/// `AppError::Internal`.
-async fn run_blocking<T, F>(f: F) -> Result<T, AppError>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Result<T, AppError> + Send + 'static,
-{
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))?
-}
 
 fn simple_hash(s: &str) -> String {
     use std::collections::hash_map::DefaultHasher;
