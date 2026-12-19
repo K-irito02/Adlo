@@ -71,16 +71,15 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
     updateWebViewBounds,
   } = options;
 
+  const activeTabId = activeTab?.id;
+  const activeTabUrl = activeTab?.url;
+
   const [loadingTabId, setLoadingTabId] = useState<string | null>(null);
   const prevActiveTabIdRef = useRef<string | null>(null);
-  /** 最新 activeTab 的镜像：供仅卸载时运行的 cleanup 读取，避免将 activeTab
-   *  放入 cleanup effect 依赖而每次切换都触发隐藏。 */
+  /** 最新 activeTab 的镜像：主生命周期 effect（按 id/url 原始值触发）与卸载 cleanup
+   *  都从这里读取当前 tab 对象，title / 音频 / 下载标记等非身份字段变化不重跑创建/激活。 */
   const activeTabSnapshotRef = useRef(activeTab);
   activeTabSnapshotRef.current = activeTab;
-  /** Tracks the URL each tab's WebView is currently showing, so we can detect
-   *  same-tab URL changes (e.g. "current tab" mode navigation) and call
-   *  `navigateTab` instead of just `activateTab`. */
-  const tabUrlMapRef = useRef<Map<string, string>>(new Map());
   /** Per-tab fallback timers for the reveal gate (see `revealTab`). */
   const revealTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   /** Tabs whose page-ready event arrived since their current WebView was created.
@@ -223,11 +222,6 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
   useEffect(() => {
     const liveTabIds = new Set(allBrowserTabs.map((tab) => tab.id));
     pruneDownloadOnlyTabs(liveTabIds);
-    for (const tabId of [...tabUrlMapRef.current.keys()]) {
-      if (!liveTabIds.has(tabId)) {
-        tabUrlMapRef.current.delete(tabId);
-      }
-    }
     for (const tabId of [...pageReadyRef.current]) {
       if (!liveTabIds.has(tabId)) {
         pageReadyRef.current.delete(tabId);
@@ -241,17 +235,21 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
     }
   }, [allBrowserTabs]);
 
-  // When active tab changes: create WebView if not in pool, then activate
+  // When active tab identity (id / url) or host config changes: create WebView if not in
+  // pool, then activate. Reading id/url primitives instead of the whole activeTab object
+  // keeps unrelated tab field updates (title/meta/audio/download flags) from re-running
+  // activate / bounds scheduling.
   useEffect(() => {
     if (!isTauriShell() || webViewDisabled) {
       return;
     }
     // 本轮 effect 的取消令牌：卸载/依赖变化时中止在途的 loopback 等待，避免为陈旧 tab 继续创建。
     const ac = new AbortController();
-    const tab = activeTab;
+    const tabId = activeTabId;
+    const tabUrl = activeTabUrl;
 
-    // When the effect re-fires due to an activeTab object reference change
-    // while the tab ID hasn't changed and an overlay is active, skip entirely.
+    // When the effect re-fires while the tab ID is unchanged (e.g. hostId change) and
+    // an overlay is active, skip entirely.
     // Otherwise activateTabInPool would call webview.show() in Rust, undoing
     // the overlay-hide mechanism (setTabBounds off-screen).
     // Note: only check overlayActiveRef (React overlay state), NOT
@@ -261,28 +259,25 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
     // Historical: hideWebViewRequestedRef was previously checked here to
     // prevent hide↔show ping-pong (flickering) — this is now avoided by the
     // MutationObserver-based approach in useWebViewVisibility.
-    if (tab?.id != null && tab.id === prevActiveTabIdRef.current && overlayActiveRef.current) {
+    if (tabId != null && tabId === prevActiveTabIdRef.current && overlayActiveRef.current) {
       return;
     }
 
     // Hide previous tab's WebView when switching away (including to an empty new tab).
     // E1 双宿主竞态守卫：按 store 最新归属判定 —— 若该 tab 已被移入另一宿主
     // （面板→中心或反向），本宿主不得隐藏，否则会盖掉新宿主的显示。
-    if (prevActiveTabIdRef.current && prevActiveTabIdRef.current !== tab?.id) {
+    if (prevActiveTabIdRef.current && prevActiveTabIdRef.current !== tabId) {
       hideTabWebViewOffscreen(hostId, prevActiveTabIdRef.current, isTabInPool);
     }
-    prevActiveTabIdRef.current = tab?.id ?? null;
+    prevActiveTabIdRef.current = tabId ?? null;
 
-    if (!tab || !tab.url || tab.url === 'about:blank' || tab.url.trim() === '') {
+    if (!tabId || !tabUrl || tabUrl === 'about:blank' || tabUrl.trim() === '') {
       webViewActiveRef.current = false;
       // Hide the current tab's WebView so stale content doesn't remain
       // visible when the tab transitions to about:blank (e.g. "+" button
       // in "current tab" mode).
-      if (tab?.id) {
-        hideTabWebViewOffscreen(hostId, tab.id, isTabInPool);
-      }
-      if (tab?.id) {
-        tabUrlMapRef.current.set(tab.id, tab.url);
+      if (tabId) {
+        hideTabWebViewOffscreen(hostId, tabId, isTabInPool);
       }
       return;
     }
@@ -290,13 +285,13 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
     // 下载导航标签：WebView 保持屏外（不揭示空白下载页），加载态已由下载效果清除；
     // 终止后由自动关闭效果回收。绝不能再走 activate/边界，否则会露出空白页并可能
     // 触发下载中的 WebView2 边界竞态。
-    if (isDownloadOnlyTab(tab.id)) {
+    if (isDownloadOnlyTab(tabId)) {
       webViewActiveRef.current = false;
       return;
     }
 
     const activateOrCreate = async () => {
-      const currentTabId = tab.id;
+      const currentTabId = tabId;
       try {
         if (!isTabInPool(currentTabId)) {
           // Restart suppression: skip WebView creation for download URLs on
@@ -306,7 +301,7 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
           // fresh 标记由 store 持有，两个宿主（面板 / 中心）共享同一份登记。
           const { isFresh, suppressDownload } = consumeFreshAndDecideWebViewCreation(
             currentTabId,
-            tab.url,
+            tabUrl,
           );
           if (suppressDownload) {
             webViewActiveRef.current = false;
@@ -314,9 +309,9 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
           }
           // 重启恢复的 loopback 标签：先等服务可达再创建，避免首帧 ERR_CONNECTION_REFUSED
           // （以及失败窗口把站点元数据判成"无图标" → favicon 兜底字母）。
-          if (!isFresh && isLoopbackHttpUrl(tab.url)) {
+          if (!isFresh && isLoopbackHttpUrl(tabUrl)) {
             setLoadingTabId(currentTabId);
-            await waitForLoopbackReachable(tab.url, ac.signal);
+            await waitForLoopbackReachable(tabUrl, ac.signal);
             // 本轮已失效（被取消 / 已切走 / 已关闭）：不再为陈旧 tab 创建/激活 WebView。
             if (ac.signal.aborted || activeTabSnapshotRef.current?.id !== currentTabId) {
               return;
@@ -335,7 +330,7 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
           // UDF。共享模式下不再需要创建期隐藏另一宿主，但主题联动风险由用户选择承担。
           await createWebViewForTab(
             currentTabId,
-            tab.url,
+            tabUrl,
             getResolvedTheme(),
             hostId,
             getInitialViewportSize?.(),
@@ -360,7 +355,6 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
           }
 
           webViewActiveRef.current = true;
-          tabUrlMapRef.current.set(currentTabId, tab.url);
           await activateTabInPool(currentTabId);
 
           // 首帧揭示：等原生「页面加载完成」事件或超时后揭示（保持屏外直到内容就绪）。
@@ -403,7 +397,6 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
 
         await activateTabInPool(currentTabId);
         webViewActiveRef.current = true;
-        tabUrlMapRef.current.set(currentTabId, tab.url);
         if (!overlayActiveRef.current) {
           // Clear loadingTabId AFTER updateWebViewBounds runs, so the
           // loading overlay stays visible until the WebView is correctly
@@ -432,7 +425,8 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
     };
   }, [
     hostId,
-    activeTab,
+    activeTabId,
+    activeTabUrl,
     webViewDisabled,
     isTabInPool,
     createWebViewForTab,
