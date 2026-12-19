@@ -179,7 +179,7 @@ export function XtermTerminal({
     return () => {
       // 标签切走后组件卸载，池条目仍保留复用；显式降级为不可见并释放 WebGL，
       // 后台会话走 8 KiB 预算且不占 GPU context。若条目已由 release 移除，
-      // setHostVisible 对未知 id 直接返回（残留键由终端池清理）。
+      // setHostVisible 对未知 id 直接返回，不保留可见性状态。
       terminalXtermPool.setHostVisible(sessionId, false);
       terminalXtermPool.disableWebgl(sessionId);
       observer.disconnect();

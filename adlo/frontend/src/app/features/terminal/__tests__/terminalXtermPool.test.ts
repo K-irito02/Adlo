@@ -768,6 +768,14 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     try {
       terminalXtermPool.acquire(sessionId, container);
       const pacer = pacerInternals();
+      const overflow = vi.spyOn(
+        (
+          terminalXtermPool.pacer as unknown as {
+            hooks: { onOverflow: (...args: unknown[]) => void };
+          }
+        ).hooks,
+        'onOverflow',
+      );
       terminalXtermPool.write(sessionId, 'h'.repeat(5 * 1024 * 1024));
       for (let i = 0; i < 20; i += 1) {
         pacer.flushScheduled(sessionId);
@@ -775,9 +783,18 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
       expect(xtermMock.writes).toHaveLength(16);
       const backlogBefore = pacer.bytes.get(sessionId) ?? 0;
 
-      pacer.enqueue(sessionId, 'z'.repeat(2 * 1024 * 1024));
+      // 5 MiB 在飞后入队 4 MiB：队列 1 MiB + 4 MiB 超过 4 MiB 内存阀，进入溢出分支但头寸为 0。
+      pacer.enqueue(sessionId, 'z'.repeat(4 * 1024 * 1024));
       expect(xtermMock.writes).toHaveLength(16);
-      expect(pacer.bytes.get(sessionId)).toBe(backlogBefore + 2 * 1024 * 1024);
+      expect(pacer.bytes.get(sessionId)).toBe(backlogBefore + 4 * 1024 * 1024);
+      expect(overflow).toHaveBeenCalledTimes(1);
+      expect(overflow).toHaveBeenCalledWith(sessionId, 0, 4 * 1024 * 1024);
+
+      // 停发期间再次超阀只入队，不重复记录停发遥测也不写出。
+      pacer.enqueue(sessionId, 'w');
+      expect(xtermMock.writes).toHaveLength(16);
+      expect(overflow).toHaveBeenCalledTimes(1);
+      overflow.mockRestore();
     } finally {
       xtermMock.deferWriteCallbacks = false;
       xtermMock.callbacks.length = 0;
@@ -857,7 +874,7 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     internals.pool.delete(to);
   });
 
-  it('release 后迟到的卸载清理不会写回可见性残留键', () => {
+  it('release 后迟到的卸载清理不会写回不可见状态（未知 id 默认可见）', () => {
     const sessionId = 'pool-test-late-hide';
     const container = document.createElement('div');
     document.body.appendChild(container);
