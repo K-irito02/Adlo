@@ -102,6 +102,26 @@ export const STALE_TERMS = [
     term: "分隔条 builder",
     hint: "removed bridge strip webview builder",
   },
+  {
+    term: "terminalHostVisibility",
+    hint: "removed; use TerminalXtermPool.setHostVisible/getHostVisible and PooledXterm.hostVisible",
+  },
+  {
+    term: "getTerminalHostVisibility",
+    hint: "removed; use TerminalXtermPool.getHostVisible",
+  },
+  {
+    term: "setTerminalHostVisibility",
+    hint: "removed; use TerminalXtermPool.setHostVisible",
+  },
+  {
+    term: "残留不可见键",
+    hint: "removed wording; describe the current host visibility behavior",
+  },
+  {
+    term: "残留键",
+    hint: "removed wording; describe the current state explicitly",
+  },
 ];
 
 export function scanText(text, file = "<memory>") {

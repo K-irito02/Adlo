@@ -75,6 +75,18 @@ describe("check-stale-terms", () => {
     }
   });
 
+  it("catches retired terminal host visibility identifiers and old copy", () => {
+    for (const sample of [
+      "import { setTerminalHostVisibility } from './terminalHostVisibility';",
+      "// getTerminalHostVisibility is gone",
+      "// 残留不可见键",
+      "// 残留键",
+    ]) {
+      const violations = scanText(sample, "sample.ts");
+      assert.ok(violations.length > 0, `${sample} should be flagged`);
+    }
+  });
+
   it("scans root manifests and configs in addition to source trees", () => {
     assert.ok(SCAN_FILES.includes("adlo/src-tauri/Cargo.toml"));
     const relative = collectScanFiles().map((file) => file.relative);
