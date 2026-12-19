@@ -13,22 +13,22 @@
 
 | # | 候选 | 强度 | 依赖类型 | 状态 |
 | --- | --- | --- | --- | --- |
-| 01 | 终端写节奏器：把在途解析字节计入预算 | Strong | in-process | 未开始 |
-| 02 | 终端宿主可见性与渲染器归属收进池条目 | Strong | in-process | 未开始 |
-| 03 | 浏览器 WebView 屏外隐藏收进带归属守卫的 helper | Strong | in-process | 未开始 |
-| 04 | 标签 URL 身份键一处，修端口 / hash 漂移 | Strong | in-process | 未开始 |
-| 05 | 浏览器命令按 tab 串行，站点元数据移出标签 FIFO | Strong | in-process | 未开始 |
-| 06 | 站点元数据缓存：桌面内存/磁盘与前端镜像共用有界策略 | Strong | local-substitutable | 未开始 |
-| 07 | 存储状态 DTO 与策略壳 / 服务端共用一份 | Strong | in-process | 未开始 |
-| 08 | CDP 客户端收一份：ui-probe 超时 + cdp-eval 复用协议 | Strong | local-substitutable | 未开始 |
-| 09 | 门禁测试计划与 tests 缓存共用 changed-set（含 CSS 锁路径修复） | Strong | true external | 未开始 |
-| 10 | 阻塞类命令与处理统一 offload，补齐 UI 线程同步命令 | Worth exploring | local-substitutable | 未开始 |
-| 11 | 可见性轮询 primitive，修剪贴板隐藏挂载泄漏 | Worth exploring | in-process | 未开始 |
-| 12 | WebView 生命周期 effect 按 primitive 依赖，去掉重复激活 / 双 rAF | Worth exploring | in-process | 未开始 |
+| 01 | 终端写节奏器：把在途解析字节计入预算 | Strong | in-process | 已落地（`54ef4d87b`） |
+| 02 | 终端宿主可见性与渲染器归属收进池条目 | Strong | in-process | 已落地（`bd933f422`） |
+| 03 | 浏览器 WebView 屏外隐藏收进带归属守卫的 helper | Strong | in-process | 已落地（`9e4c9e07d`） |
+| 04 | 标签 URL 身份键一处，修端口 / hash 漂移 | Strong | in-process | 已落地（`fedd8cfd1`） |
+| 05 | 浏览器命令按 tab 串行，站点元数据移出标签 FIFO | Strong | in-process | 已落地（`8ff3531b1`） |
+| 06 | 站点元数据缓存：桌面内存/磁盘与前端镜像共用有界策略 | Strong | local-substitutable | 已落地（`19fc90158`） |
+| 07 | 存储状态 DTO 与策略壳 / 服务端共用一份 | Strong | in-process | 已落地（`f9a671ada`） |
+| 08 | CDP 客户端收一份：ui-probe 超时 + cdp-eval 复用协议 | Strong | local-substitutable | 已落地（`89d326895`） |
+| 09 | 门禁测试计划与 tests 缓存共用 changed-set（含 CSS 锁路径修复） | Strong | true external | 已落地（`27c14620c`） |
+| 10 | 阻塞类命令与处理统一 offload，补齐 UI 线程同步命令 | Worth exploring | local-substitutable | 已落地（`c5b6b9f06`） |
+| 11 | 可见性轮询 primitive，修剪贴板隐藏挂载泄漏 | Worth exploring | in-process | 已落地（`582c0643c`） |
+| 12 | WebView 生命周期 effect 按 primitive 依赖 | Worth exploring | in-process | 已落地（`f2601f6d4`） |
 
 状态取值：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）。
 
-> 2026-12-19：用户选择「全选 · 按推荐顺序」；12 项已选定，按 `plan.md` 顺序 04 → 03 → 09 → 08 → 02 → 01 → 07 → 05 → 06 → 11 → 12 → 10 推进（Phase 3 grilling 确认后改为进行中）。
+> 2026-12-19：用户选择「全选 · 按推荐顺序」；12 项已按 `plan.md` 顺序全部落地（提交见上表与进度文件「Phase 3 实施记录」；grilling 决策 Q1–Q7 已写入进度文件），待 P3→P4 用户批准与 Phase 4 双轴审查。
 
 ## 本轮范围与依据
 

@@ -28,7 +28,13 @@
    与标题」改为先轻量取图标、再完整渲染取标题，轻量结果不写静态标题。抓取策略与限速
    见 [ADR-0033](./0033-on-demand-site-metadata-and-explicit-refresh.md)；墓碑与请求键
    别名回写语义不变。
-3. 不引入清理 TTL，不为墓碑设最大寿命；成功的 `report` 自然清零退避。
+3. 不引入草稿/短期清理 TTL；失败墓碑保留持久化与指数退避语义，但为缓存总量设上限（2026-12-19 修订，替代此前「不为墓碑设最大寿命」的无上限口径）：
+   - **成功条目**（`last_ok_at > 0`）：最多 1200 条、favicon data-URI 总量 16 MiB，与前端镜像
+     `SITE_META_MAX_ENTRIES` / `SITE_META_MAX_FAVICON_CHARS` 同口径；
+   - **失败墓碑**（`last_ok_at == 0`）：单独最多 1800 条、最长保留 90 天（按 `fetched_at` 计）；
+   - 超过上限按 `(fetched_at, key)` 从旧到新逐出（内存镜像与 SQLite `site_meta_cache` 同步），
+     整树/旧条目读取规模随之有界；成功的 `report` 仍自然清零退避。
+   修订原因：桌面端后端原先只有前端内存镜像有上限，Rust 内存 HashMap 与 SQLite 表会随浏览站点数长期增长（单条 favicon 可达约 699 KB）。修订后缓存与 IPC 载荷有界，同时保留墓碑跨重启生效与重试退避。
 
 ## 取舍
 
