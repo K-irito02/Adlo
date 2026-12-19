@@ -13,10 +13,10 @@ import {
   parseArgs,
   parseCdpCommand,
   parseForcePseudo,
-  resolveBrowserPath,
   resolveProbePort,
   selectPageTarget,
 } from "./ui-probe.mjs";
+import { resolveBrowserPath } from "./lib/browser-path.mjs";
 
 test("parseArgs collects repeatable selectors and prop lists", () => {
   const options = parseArgs([
