@@ -1,0 +1,1381 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adlo 架构审查 · 2026-12-19</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({
+        startOnLoad: true,
+        theme: "dark",
+        securityLevel: "loose",
+        deterministicIds: true,
+        deterministicIDSeed: "adlo-arch-2026-12-19",
+        themeVariables: {
+          background: "#0a0f1a",
+          primaryColor: "#1e293b",
+          primaryTextColor: "#e2e8f0",
+          primaryBorderColor: "#475569",
+          secondaryColor: "#0f172a",
+          tertiaryColor: "#0b1120",
+          lineColor: "#64748b",
+          fontSize: "12px",
+          fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+        },
+      });
+    </script>
+    <style>
+      body { font-feature-settings: "kern"; }
+      .seam { stroke-dasharray: 4 4; }
+      .deep-band { background: linear-gradient(135deg, #0f172a, #1e293b); }
+      .badge { display: inline-flex; align-items: center; padding: .2rem .55rem; border-radius: 9999px; font-size: .7rem; letter-spacing: .04em; font-weight: 600; }
+      .b-strong { background: rgba(16,185,129,.15); color: #6ee7b7; }
+      .b-worth { background: rgba(245,158,11,.15); color: #fcd34d; }
+      .b-spec { background: rgba(148,163,184,.18); color: #cbd5e1; }
+      .t-tag { border: 1px solid #334155; color: #94a3b8; background: #0b1120; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .68rem; padding: .18rem .5rem; border-radius: 6px; }
+      .mermaid { display: flex; justify-content: center; }
+      .mermaid svg { max-width: 100%; height: 300px; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .diagram-shell { border: 1px solid #1e293b; background: #0a0f1a; border-radius: .6rem; padding: 1rem; }
+      .label-xs { font-size: .65rem; letter-spacing: .12em; text-transform: uppercase; color: #94a3b8; }
+      .card { border: 1px solid #1e293b; background: #0c1220; }
+      .perf-box { border: 1px solid #1e293b; background: #0b1120; border-radius: .5rem; padding: .75rem .9rem; }
+    </style>
+  </head>
+  <body class="bg-[#070b14] text-slate-200 font-sans antialiased">
+    <main class="max-w-6xl mx-auto px-6 py-12 space-y-10">
+      <header class="space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p class="text-xs uppercase tracking-[0.2em] text-slate-500">Architecture review</p>
+            <h1 class="font-serif text-4xl mt-1 text-slate-100">Adlo · 加深深度的机会（2026-12-19）</h1>
+            <p class="text-sm text-slate-400 mt-2 mono">slot-1 @ b2fe22cbb · 2026-12-19</p>
+          </div>
+          <div class="flex gap-2 text-xs">
+            <span class="badge b-strong">9 Strong</span>
+            <span class="badge b-worth">3 Worth exploring</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs text-slate-400">
+          <div class="flex items-center gap-2"><span class="inline-block w-5 h-3 border border-slate-500 bg-[#0c1220]"></span>module</div>
+          <div class="flex items-center gap-2"><svg width="34" height="10"><line x1="1" y1="5" x2="33" y2="5" stroke="#64748b" stroke-width="1.5" class="seam"/></svg>seam</div>
+          <div class="flex items-center gap-2"><svg width="34" height="10"><line x1="1" y1="5" x2="30" y2="5" stroke="#f87171" stroke-width="2"/><path d="M30 1 L34 5 L30 9" fill="#f87171"/></svg>leakage / 重复</div>
+          <div class="flex items-center gap-2"><span class="inline-block w-5 h-4 rounded-sm deep-band border border-slate-600"></span>deep module</div>
+          <div class="flex items-center gap-2"><span class="t-tag">CPU</span><span class="t-tag">MEM</span><span class="t-tag">IO</span><span class="t-tag">GPU</span><span class="t-tag">能耗</span></div>
+        </div>
+
+        <p class="text-sm text-slate-400 max-w-4xl leading-relaxed">
+          取材自 2026-12-17 深化轮之后 8 个提交（核心为 2026-12-18 长时会话性能修复与自动遥测 <span class="mono text-slate-300">af31ab70c</span>）与近 150 提交文件热点（终端输出与宿主生命周期、浏览器 WebView / 站点元数据、工具脚本、后端命令）。
+          每条只报能指到 <span class="mono text-slate-300">file:line</span> 的摩擦；术语用 <span class="mono text-slate-300">/codebase-design</span> 的 module / interface / depth / seam / adapter / leverage / locality。
+          每条候选都附「用大白话说」与「after 之后，请这样验」，方便落地后逐项复核。
+        </p>
+      </header>
+
+      <nav class="card rounded-lg p-4">
+        <p class="label-xs mb-2">candidates</p>
+        <ol class="grid md:grid-cols-2 gap-x-8 gap-y-1 text-sm">
+          <li><a class="hover:underline text-slate-300" href="#c1">01 · 终端写节奏器：把在途解析字节计入预算</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c2">02 · 终端宿主可见性与渲染器归属收进池条目</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c3">03 · 浏览器 WebView 屏外隐藏收进带归属守卫的 helper</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c4">04 · 标签 URL 身份键一处，修端口 / hash 漂移</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c5">05 · 浏览器命令按 tab 串行，站点元数据移出标签 FIFO</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c6">06 · 站点元数据缓存：桌面与前端镜像共用有界策略</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c7">07 · 存储状态 DTO 与策略壳 / 服务端共用一份</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c8">08 · CDP 客户端收一份：ui-probe 超时 + cdp-eval 复用协议</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c9">09 · 门禁测试计划与 tests 缓存共用 changed-set</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c10">10 · 阻塞类命令与处理统一 offload，补齐 UI 线程同步命令</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c11">11 · 可见性轮询 primitive，修剪贴板隐藏挂载泄漏</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c12">12 · WebView 生命周期 effect 按 primitive 依赖</a></li>
+        </ol>
+      </nav>
+
+      <section id="candidates" class="space-y-8">
+
+        <!-- 01 -->
+        <article id="c1" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">01 · terminal</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">终端写节奏器：把「已交给 xterm、尚未解析完」的字节计入预算</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">performance / resource</span>
+              <span class="t-tag">in-process</span>
+              <span class="t-tag">CPU</span>
+              <span class="t-tag">MEM</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/frontend/src/app/features/terminal/terminalWritePacer.ts:73-80,96-109,149-175,204-216 ·
+            terminalXtermPool.ts:68-118 · terminalPerfCounters.ts:115-123 · docs/architecture/features/terminal.md:81
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 只数还没交出去的字节</p>
+              <pre class="mermaid">
+flowchart LR
+  P["pacer 队列<br/>只统计这里"] --> X["xterm write 异步解析<br/>在途字节不可见"]
+  O["单批超过 4 MiB"] --> F["flushSync<br/>整批同步交出去"]
+  E["write 抛错"] --> D["本批丢失<br/>剩余不再调度"]
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 待写 + 在途一个账本</p>
+              <pre class="mermaid">
+flowchart LR
+  Q["pacer 待写 + 在途<br/>一个账本"] --> G{"在途低于上限?"}
+  G -->|是| W["按帧预算交出"]
+  G -->|否| S["本帧等待"]
+  E["write 抛错"] --> R["批次回队<br/>重新调度"]
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">4 MiB 内存上限与每帧解析预算只统计 pacer 队列里「尚未交给 xterm」的字节；<span class="mono text-slate-200">terminal.write()</span> 异步切片解析，在途字节不可见，超限 <span class="mono text-slate-200">flushSync</span> 一次性把整个积压同步交出去，且抛错路径丢弃本批并不再调度剩余队列。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">pacer 为每会话维护 <span class="mono text-slate-200">inFlightBytes</span>（写入时 +、<span class="mono text-slate-200">onParsed</span> 时 −，<span class="mono text-slate-200">flushSync</span> 同样挂回调 / 兜底扣减），rAF 批次与超限阀都以在途字节为门；写失败把批次回队并恢复调度；把在途字节暴露进性能快照。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>预算与遥测名副其实：<span class="mono">backlogBytes</span> 之外补上在途字节</li>
+              <li>避免 4 MiB 同步注入；在 xterm 50 MB 丢弃水线前有真实流控</li>
+              <li>错误路径不丢剩余积压（批次回队 + 恢复调度）</li>
+              <li>一处账本管全部待解析字节，不用每帧重算队列</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">终端内容多的时候，界面像按一条传送带送箱子：以前只数还堆在这头、没送出去的箱子，已经送进机器还没处理完的箱子不算数。机器其实还压着一大堆，这时候再来一批大的，程序会把剩下的箱子一口气全塞进机器，机器一卡就容易丢东西。改完之后把「还没处理完的」也算进总量，送进去之前先看机器忙不忙，卡住就等一等，出错也不会把剩下的丢掉。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 终端标签（右侧面板 / 中心）与隐藏 / 最小化窗口</li>
+                  <li>· 大量输出场景（命令刷屏、构建日志、TUI 重绘）</li>
+                  <li>· 自动性能遥测 <span class="mono">perf-logs-*.jsonl</span> 的终端会话字段</li>
+                  <li>· 写失败 / 丢弃路径的恢复行为</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>正常路径：起预览后 <span class="mono">node adlo/scripts/ui-probe.mjs --url &lt;预览地址&gt; --eval-json "window.__adlPerf.snapshot()"</span>（桌面走 <span class="mono">dev:tauri</span> + <span class="mono">cdp-eval.mjs</span>），确认终端会话同时有积压与在途字节。</li>
+                  <li>边界：终端执行大量输出（如 <span class="mono">cmd /c type</span> 一个 &gt;5 MB 文件或一次构建），观察 <span class="mono">window.__adlPerf.samples()</span> 的 backlog / inFlight 与长任务，不应出现整批同步注入的一帧。</li>
+                  <li>双端差异：浏览器预览与桌面各重复一次，并把终端标签切走 / 最小化，确认隐藏预算下降、切回追平。</li>
+                  <li>错误路径：单测 fake hooks 模拟第二次 <span class="mono">terminal.write</span> 抛错，断言剩余批次重新调度并可落地。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>CPU 主线程解析 / 内存水位。假设（代码事实：无在途账本；未实测）。</p>
+            <p><span class="text-slate-400">测量：</span>vitest fake hooks + deferred <span class="mono">onParsed</span>（回调未完成时断言交出的字节 ≤ 上限）；真实数据对比 <span class="mono">perf-logs-*.jsonl</span> 中 backlog / 新 inFlight / maxFlushMs / longTaskDelta 在 <span class="mono">cmd type</span> 或最小化窗口构建时的改前→改后。</p>
+            <p><span class="text-slate-400">权衡：</span>在途上限会让 pacer 队列变长，最终由 WS 256 帧背压传导；隐藏会话解析落后时追平更慢；<span class="mono">onParsed</span> 在写入抛错时可能不触发，需要兜底扣减。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span><span class="mono">TerminalWritePacer</span> 构造器注入 hooks；既有 <span class="mono">terminalXtermPool.test.ts</span> 可达 <span class="mono">pool.pacer</span>。抓：回调未确认时交出字节总量 / 超限 / 抛错重排；漏：真实 xterm 解析细节（保留池测试）；真源：ADR-0052 与 <span class="mono">terminalOutputPacing</span> 常量；删 inFlight 门控后 deferred 用例交出 &gt;4 MiB 即红。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>对齐 ADR-0052 决定 3「每会话待写内存上限 4 MiB」；P5 需更新 <span class="mono">terminal.md:81</span> 与 ADR 后果说明的「待写 / 超限同步落地」措辞，补在途口径。</p>
+          </div>
+        </article>
+
+        <!-- 02 -->
+        <article id="c2" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">02 · terminal</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">终端宿主可见性与渲染器归属收进池条目</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">locality / resource</span>
+              <span class="t-tag">in-process</span>
+              <span class="t-tag">MEM</span>
+              <span class="t-tag">GPU</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/frontend/src/app/features/terminal/terminalHostVisibility.ts:10-22 ·
+            components/terminal/XtermTerminal.tsx:153-163,190-196,204-205,226-251 ·
+            terminalXtermPool.ts:291-330,348-400,520-559 · terminalPtyRuntime.ts:316,522,654,712
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 两条生命周期争写同一张表</p>
+              <pre class="mermaid">
+flowchart TB
+  U["XtermTerminal 卸载清理"] --> M["模块级 Map<br/>set false"]
+  P["池 release / rekey"] --> M
+  M --> T["关闭 / 改名后残留条目"]
+  W["WebGL 条件 3 处复制"] --> T
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 状态随池条目走</p>
+              <pre class="mermaid">
+flowchart TB
+  C["XtermTerminal<br/>只报告可见性"] --> E["池条目<br/>visibility + webglAddon"]
+  R["池 release / rekey"] --> E
+  E --> S["一个 syncRenderer<br/>唯一条件"]
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">宿主可见性是模块级 Map，被 React 卸载清理与池 release/rekey 两条生命周期写且顺序不定：关闭时 release → clear 后卸载又写 false，留下永久 tombstone；rekey 只把旧键写 false 不清、新键 false；WebGL 条件在三处复制；rekey 不重置旧 <span class="mono text-slate-200">webglAddon</span>。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">可见性与渲染器意图归池条目（<span class="mono text-slate-200">pool.setHostVisible(sessionId, visible)</span> 忽略未知 id、release 删除、rekey 删旧键并处理 addon），<span class="mono text-slate-200">XtermTerminal</span> 只调用一个 <span class="mono text-slate-200">syncRenderer(entry, hostVisible)</span>。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>消除每关闭 / 改名会话的残留条目（tombstone）</li>
+              <li>WebGL 启用条件一处（alternate + hostVisible + !document.hidden）</li>
+              <li>rekey 后确定释放 / 转移 GPU 上下文与旧回调</li>
+              <li>卸载与关闭顺序无关；组件只表达输入</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">一个终端窗格关闭后，界面卸载时又往登记表里写了一次「不可见」，这条记录永远没人删；窗格换名复用时旧名字也留着死记录，而且显卡渲染器状态可能跟着旧名字走丢。改之后这些状态跟着窗格本身走，关掉就删、改名就顺带交接，界面只负责说「现在看不看得见」。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 终端窗格显示 / 隐藏、中心与右侧面板切换</li>
+                  <li>· TUI 备用屏幕的 WebGL 渲染与隐藏释放</li>
+                  <li>· 关闭标签 / 窗格、kill→重新激活复用同一实例</li>
+                  <li>· 性能遥测的终端会话 / 池大小字段</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>正常路径：在终端打开 TUI 程序（如 <span class="mono">opencode</span> / <span class="mono">vim</span>）确认 WebGL 启用，切走标签再切回确认重绘正常。</li>
+                  <li>边界：关闭该终端标签后重开新终端，单测断言未知 id 默认可见、关闭 + 卸载后登记表无该键、rekey 后旧键不存在且 addon 已释放。</li>
+                  <li>双端差异：浏览器预览无 WebGL 时确认 DOM 渲染器与隐藏 / 恢复行为可感知一致。</li>
+                  <li>命令：<span class="mono">pnpm --dir adlo/frontend run test:one -- src/app/features/terminal/__tests__/terminalXtermPool.test.ts src/app/components/terminal/__tests__/XtermTerminal.resizeGuard.test.tsx</span>。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>MEM / GPU 生命周期正确性；每会话残留几十字节，随开关窗格数增长。假设（代码可证）。</p>
+            <p><span class="text-slate-400">测量：</span>单测断言 release 后 <span class="mono">getTerminalHostVisibility</span> 返回默认 true（当前 false）、rekey 后旧 key 不存在且 addon 释放；长时会话看 <span class="mono">window.__adlPerf.snapshot()</span> 的 <span class="mono">terminals.sessions</span> / <span class="mono">pool.size</span> 是否随关闭回落。</p>
+            <p><span class="text-slate-400">权衡：</span>池已 import 该模块，移动状态不引入反向依赖；测试与 pacer 的可见性 API 需同步迁移；真实视觉 / WebGL 恢复仍需桌面手工确认一次。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span><span class="mono">terminalXtermPool.test.ts</span> 的 release / rekey 用例 + <span class="mono">XtermTerminal.resizeGuard.test.tsx</span> 挂载 / 卸载 / 重渲染；删修复后上述断言变红。真源：<span class="mono">terminal.md</span> 文件地图 + 2026-12-18 隐藏释放 WebGL 决策。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>无冲突；与 2026-12-18 性能轮「隐藏 TUI 释放 WebGL」方向一致，P5 同步 <span class="mono">terminal.md</span> 文件地图。</p>
+          </div>
+        </article>
+
+        <!-- 03 -->
+        <article id="c3" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">03 · browser</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">浏览器 WebView 屏外隐藏收成一个带归属守卫的 helper</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">seam / locality</span>
+              <span class="t-tag">in-process</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/frontend/src/app/features/browser/useWebViewLifecycle.ts:105-115,295-303,306-322,493-511 ·
+            useWebViewVisibility.ts:53-75,117-171 · __tests__/browserHostOwnership.test.ts:46-62
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 5 处复制，其中 1 处漏守卫</p>
+              <pre class="mermaid">
+flowchart LR
+  L["useWebViewLifecycle<br/>4 处隐藏"] --> B["setTabBounds 屏外"]
+  V["useWebViewVisibility<br/>1 处隐藏"] --> B
+  Q["about:blank 分支<br/>漏 shouldHostHideTab"] --> B
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一个 helper 先查归属</p>
+              <pre class="mermaid">
+flowchart LR
+  L["4 处调用"] --> H["hideTabWebViewOffscreen<br/>hostId, tabId"]
+  V["1 处调用"] --> H
+  H --> G{"最新归属是本宿主?"}
+  G -->|是| B["setTabBounds 屏外"]
+  G -->|否| N["跳过"]
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">「隐藏到屏外 32767 + 1×1，但只在 tab 仍属本宿主时」的规则在 5 处复制，about:blank 分支（<span class="mono text-slate-200">:311-322</span>）漏 <span class="mono text-slate-200">shouldHostHideTab</span>，旧宿主可能盖掉已迁到新宿主的同一 WebView；现有测试复刻守卫而非跑生产代码。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">在池 / 宿主接缝提供 <span class="mono text-slate-200">hideTabWebViewOffscreen(hostId, tabId)</span>（latest-store 归属 + <span class="mono text-slate-200">isTabInPool</span> + <span class="mono text-slate-200">setTabBounds</span> + catch），五处调用同一 helper，测试直接锁 helper。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>修复 about:blank 分支的双宿主迁移竞态（E1）</li>
+              <li>归属规则一处，删除 4 份复制块</li>
+              <li>测试锁定真实生产代码，而非本地复刻 helper</li>
+              <li>保持「已删除标签允许隐藏」与 fire-and-forget 语义</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">浏览器标签可以在右侧面板和中心之间搬来搬去。搬走后，原来那一侧有时还会去把网页窗口藏到屏幕外，结果把新位置正在显示的网页盖没了。现在把「先确认这个标签现在归不归我管，再决定藏不藏」做成一个固定动作，两边都只调用它，就不再漏。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 浏览器标签在右侧面板与中心之间互移</li>
+                  <li>· 新建 about:blank 标签切换、原标签隐藏</li>
+                  <li>· 菜单 / 弹层覆盖时隐藏 WebView、双宿主显示</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面：把正在浏览的标签从右侧面板移到中心，再移回，确认网页始终在最终宿主显示，不闪回空白或被遮住。</li>
+                  <li>边界：在「当前标签」模式点 <span class="mono">+</span> 切到 about:blank 后立刻把该标签移到另一宿主，确认旧宿主不会隐藏新宿主的 WebView。</li>
+                  <li>双端差异：浏览器模式 <span class="mono">isTauriShell()</span> 为假时不调用原生 <span class="mono">setTabBounds</span>，行为与桌面可感知一致。</li>
+                  <li>命令：<span class="mono">pnpm --dir adlo/frontend run test:one -- src/app/features/browser/__tests__/browserHostOwnership.test.ts src/app/features/browser/__tests__/useWebViewViewHost.test.ts</span>。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>无吞吐影响；正确性修复（双宿主竞态），不改变资源占用。</p>
+            <p><span class="text-slate-400">测量：</span>无性能基线需要；以 store seeded 的 owner / 非 owner / about:blank / 已删除标签断言 <span class="mono">setTabBounds</span> 是否调用。</p>
+            <p><span class="text-slate-400">权衡：</span>helper 需保留「已删除 tab（fresh undefined）允许隐藏」；调用方 fire-and-forget 语义不变；加 <span class="mono">isTauriShell()</span> 门控的位置保持一致。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span><span class="mono">browserHostOwnership.test.ts</span> 改为直接调生产 helper，覆盖 owner / 非 owner / about:blank / 删除标签；删守卫后非 owner 用例红。真源：<span class="mono">tabLocation.ts</span> 的 E1 注释与知识库双宿主经验。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>对齐双端一致与 WebView 边界判断项；无 ADR 冲突。</p>
+          </div>
+        </article>
+
+        <!-- 04 -->
+        <article id="c4" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">04 · browser</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">标签 URL 身份键一处，修端口 / hash 漂移</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">locality / depth</span>
+              <span class="t-tag">in-process</span>
+              <span class="t-tag">CPU</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/frontend/src/app/features/browser/useBrowserPageMeta.ts:53-80,107-122,141-179 ·
+            utils/browserDisplayUtils.ts:237-286 · utils/siteMetaCache.ts（normalizeUrlForCache） ·
+            __tests__/useBrowserPageMeta.test.ts:43-61
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 三套 URL 归一化口径</p>
+              <pre class="mermaid">
+flowchart LR
+  A["标签标题广播"] --> N1["normalizeUrlForDedup<br/>丢端口 / 保留 hash"]
+  A --> N2["normalizeMetaUrl<br/>去 hash / 留端口"]
+  A --> N3["normalizeUrlForCache<br/>去 token"]
+  N1 --> X["端口互串 / hash 丢标题"]
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一个身份键，缓存键复用</p>
+              <pre class="mermaid">
+flowchart LR
+  A["标签标题广播"] --> K["tab URL 身份键<br/>协议 + 主机 + 端口 + 路径 + query"]
+  K --> M["标签匹配"]
+  K --> C["缓存键复用 normalizeUrlForCache"]
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">标签标题匹配用的 <span class="mono text-slate-200">normalizeUrlForDedup</span> 注释说去 hash 却拼上 <span class="mono text-slate-200">u.hash</span>，同时用 <span class="mono text-slate-200">hostname</span> 丢掉端口；<span class="mono text-slate-200">normalizeMetaUrl</span> 是第三套变体；多端口 dev 标签（:3000 与 :5173）会互串标题，带 hash 的标签匹配不到 meta 丢标题；每次广播对每 tab 重复 <span class="mono text-slate-200">new URL()</span> 两次。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">抽一个共享 tab / meta URL 身份键（protocol + host 含端口 + path + 归一化 query，去 hash / 尾斜杠，保留 <span class="mono text-slate-200">modal_id</span> 语义），tab 匹配与缓存键按需复用；广播匹配一次建索引。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>修本地多端口 dev 标签标题互串（跨标签污染）</li>
+              <li>修带 hash 标签匹配不到 meta 而丢标题</li>
+              <li>URL 身份规则一处，删除重复变体</li>
+              <li>每次广播减少每 tab 两次 <span class="mono">new URL</span>（假设，可测）</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">浏览器给标签改标题时，要先认出「这个网页是不是同一个」。以前有三套认法，其中一套把端口号丢了、又把 <span class="mono">#</span> 后面的部分算进去，结果本机不同端口的两个网页会被当成同一个，标题互相串；同一页面带个 <span class="mono">#</span> 锚点又认不出来。现在合成一套认法，按协议、主机、端口、路径和查询参数来认，<span class="mono">#</span> 后面不算，页面身份不再混淆。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 浏览器标签标题同步、历史标题记录</li>
+                  <li>· 站点元数据缓存与广播（<span class="mono">page-meta-updated</span>）</li>
+                  <li>· 多端口本地开发页（localhost:3000 / :5173）</li>
+                  <li>· 带 <span class="mono">#</span> 锚点或 <span class="mono">modal_id</span> 的 SPA 地址</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>正常路径：同时打开 <span class="mono">http://localhost:3000/a</span> 与 <span class="mono">http://localhost:5173/a</span>，等页面元数据广播后确认两个标签标题各自正确、不互串。</li>
+                  <li>边界：打开 <span class="mono">https://example.com/page#section</span>，确认仍能匹配 <span class="mono">https://example.com/page</span> 的标题，不落入「地址已变」分支丢标题。</li>
+                  <li>双端差异：浏览器预览与桌面各走一次（两者都走 <span class="mono">applyMetaBroadcast</span> / <span class="mono">handlePageMeta</span>），行为一致。</li>
+                  <li>命令：<span class="mono">pnpm --dir adlo/frontend run test:one -- src/app/features/browser/__tests__/useBrowserPageMeta.test.ts</span>。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>CPU 主线程（每次广播重复 URL 解析）；正确性为主。假设，未实测。</p>
+            <p><span class="text-slate-400">测量：</span>正确性用 <span class="mono">useBrowserPageMeta.test.ts</span> 新增端口碰撞与 hash 变体用例；性能用 spy 统计 <span class="mono">new URL</span> 次数或 100 tabs × 1k broadcasts 基准。</p>
+            <p><span class="text-slate-400">权衡：</span><span class="mono">historyDedupKey</span> 故意忽略协议 / 端口、<span class="mono">bookmarkUrlKey</span> 保留协议端口的规则均不改；只统一 tab / meta 身份口径；缓存键保留 token 剔除规则。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span><span class="mono">useBrowserPageMeta.test.ts</span> 增加端口碰撞与 hash 变体两用例；改回丢端口 / 保留 hash 后变红。真源：<span class="mono">useBrowserMetaSubscription.ts:35-37</span> 的 <span class="mono">modal_id</span> 规则与 <span class="mono">bookmarkUrlKey</span> 注释。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>无 ADR 冲突；遵守 GLOSSARY「重定向分叉」相关口径与 <span class="mono">modal_id</span> 约定。</p>
+          </div>
+        </article>
+
+        <!-- 05 -->
+        <article id="c5" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">05 · backend</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">浏览器命令按 tab 串行，站点元数据移出标签 FIFO</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">seam / performance</span>
+              <span class="t-tag">in-process</span>
+              <span class="t-tag">CPU</span>
+              <span class="t-tag">IO</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/src-tauri/src/commands/browser.rs:1378-1390,1423-1430,1478-1484,1505-1537,1844-1854 ·
+            commands/mod.rs:49-66 · crates/browser/src/page_meta_service.rs:53-64 · site_meta_cache.rs:161-186
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 全进程一把静态锁</p>
+              <pre class="mermaid">
+flowchart LR
+  A["tab A bounds"] --> L["static BROWSER_CMD_LOCK"]
+  B["tab B 导航"] --> L
+  S["站点元数据 SQLite 事务"] --> L
+  L --> Q["所有命令全进程排队"]
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 按 tab 排队，跨 tab 操作单独 gate</p>
+              <pre class="mermaid">
+flowchart LR
+  A["tab A bounds"] --> LA["tab A FIFO"]
+  N["tab A navigate"] --> LA
+  B["tab B bounds"] --> LB["tab B FIFO"]
+  S["站点元数据"] --> SM["独立锁 / 队列"]
+  G["主题 / 拦截全局操作"] --> GG["全局 gate"]
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">注释声明按 tab / 窗口 FIFO 保证「同一 tab 的命令顺序」，实际只有一把进程级 <span class="mono text-slate-200">static BROWSER_CMD_LOCK</span>；站点元数据的 upsert / remove / clear 也拿这把锁做 SQLite 事务，会阻塞所有 tab 的高频 bounds / 导航；<span class="mono text-slate-200">browser_set_agent_intercept</span> 还手写一遍同样的锁。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">换成按 tab 键控的 FIFO gate（<span class="mono text-slate-200">destroy_tab</span> 清理），仅跨 tab 操作（主题、agent 拦截）走全局 gate 并收进 helper；站点元数据操作移出 tab FIFO。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>消除跨 tab 队头阻塞（一个 tab 的慢操作不拖住其它 tab）</li>
+              <li>同 tab 到达顺序保留（旧 bounds 不晚到覆盖新 bounds）</li>
+              <li>去掉手写锁副本；清理路径可测</li>
+              <li>站点元数据大事务不再占标签命令队列</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">现在网页窗口的「移动位置 / 刷新 / 切换」命令不管属于哪个标签，都要排同一个队；而且保存网站图标、标题这种要写数据库的慢活也占着这个队，一个标签写数据库会让其他标签的窗口更新一起等。改完之后每个标签排自己的队，同一标签内仍然按顺序来，避免旧位置晚到覆盖新位置；写网站信息不再堵住窗口更新。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 桌面浏览器标签的激活 / 隐藏 / 位置 / 导航 / 缩放 / 刷新</li>
+                  <li>· 站点元数据批量写（upsert / remove / clear / get_all）</li>
+                  <li>· 全局主题切换与智能体站点拦截设置</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面：打开两个浏览器标签，拖拽右侧面板宽度并切标签，确认窗口边界跟随、不出现旧边界回弹。</li>
+                  <li>边界：批量触发站点元数据写入（打开多个带图标的站点或脚本调用 <span class="mono">browser_site_meta_upsert</span>）同时拖拽面板，观察窗口更新不被卡住。</li>
+                  <li>双端差异：浏览器模式无 Rust 命令，行为仍由 bridge 路径保持一致。</li>
+                  <li>命令：<span class="mono">cargo test -p adlo --bins</span>（含 <span class="mono">serial_browser_cmd</span> 顺序测试与新增跨 tab 并行 / 同 tab FIFO / destroy 清理测试）。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>CPU / IO 延迟；假设（未实测）。</p>
+            <p><span class="text-slate-400">测量：</span>在桌面 / 预览通过 CDP 计时 <span class="mono">browser_set_tab_bounds</span> 在并发大 <span class="mono">browser_site_meta_upsert</span> / <span class="mono">browser_site_meta_clear</span> 时的等待时间，或加 tracing 时间戳对比改前→改后。</p>
+            <p><span class="text-slate-400">权衡：</span>per-tab gate map 需在 destroy / silent destroy 清理；跨 tab 全局顺序变成偏序（可接受，需文档注明）。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span><span class="mono">commands/mod.rs</span> 的 <span class="mono">serial_browser_cmd_preserves_arrival_order</span> 扩为跨 tab 并行推进、同 tab FIFO、destroy 清理；删 per-tab 键或清理行后对应测试红。真源：<span class="mono">browser.rs:1378-1380</span> 契约注释。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>与现有契约注释对齐；无 ADR 冲突。</p>
+          </div>
+        </article>
+
+        <!-- 06 -->
+        <article id="c6" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">06 · browser · storage cache</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">站点元数据缓存：桌面内存 / 磁盘与前端镜像共用有界策略</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">resource</span>
+              <span class="t-tag">local-substitutable</span>
+              <span class="t-tag">MEM</span>
+              <span class="t-tag">IO</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/crates/browser/src/page_meta_service.rs:11-14,21-30,116-145,147-215 ·
+            site_meta_cache.rs:22-32,129-159,161-186 · adlo/src-tauri/src/commands/browser.rs:1478-1485,2000 ·
+            adlo/frontend/src/app/utils/siteMetaCache.ts:43-47,202-211
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 前端有上限，桌面后端无上限</p>
+              <pre class="mermaid">
+flowchart LR
+  F["前端镜像<br/>1200 条 / 16 MiB 上限"] --> OK["有界"]
+  R["Rust 内存 HashMap<br/>无上限"] --> G["随访问量无限增长"]
+  DB["site_meta_cache.db<br/>全表 get_all"] --> G
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 共享一套有界策略 + 行级 prune</p>
+              <pre class="mermaid">
+flowchart LR
+  W["upsert / report / failure"] --> P["共享有界策略<br/>条数 + data-URI 总量"]
+  P --> M["内存 mirror"]
+  P --> D["SQLite 行级 prune"]
+  F["前端镜像"] --> P
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">每个访问或失败 URL 都写入 Rust 内存 <span class="mono text-slate-200">HashMap</span> 与 SQLite 表，无条数 / 字节 / 龄期上限（单条 favicon data-URI 可达约 699 KB；<span class="mono text-slate-200">get_all</span> 全表返回）；前端镜像已有 1200 条 / 16 MiB FIFO 上限，桌面后端没有，长期运行内存 / DB / IPC 载荷无界。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">store + memory 镜像共享一套有界策略（条目数 + data-URI 总字符 / 字节 + 墓碑单独口径，默认对齐前端；插入 / 批量 upsert 逐出并同步内存与磁盘），并把 <span class="mono text-slate-200">preload</span> / <span class="mono text-slate-200">report</span> / <span class="mono text-slate-200">note_failure</span> 的同步 SQLite 调用移出 async worker 或明确 blocking。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>桌面内存 / DB / IPC payload 有界（长期运行不再无限涨）</li>
+              <li>前后端上限口径一致，复用前端策略常量与测试夹具</li>
+              <li>不再持 memory 锁做同步大 IO 占用 async worker</li>
+              <li>成功条目与失败墓碑分口径，保留退避与持久化语义</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">应用会记住每个访问过的网站的标题和图标，图标可能很大，是一张内嵌的图片。前端那边已经限制了条数和大小，但桌面后台、内存和数据库里没有上限，用得越久攒得越多，启动时还要把整库读出来发给界面。改之后后台也按同一套上限淘汰旧记录，成功条目和失败重试记录分开算，既不会无限涨，也不会把失败重试搞乱。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 网站图标与标题缓存、历史 / 书签图标展示</li>
+                  <li>· 应用启动水合与设置里「清理站点数据」</li>
+                  <li>· 长时会话内存、<span class="mono">site-meta-cache.db</span> 体积与 <span class="mono">browser_site_meta_get_all</span> 载荷</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>正常路径：打开若干新站点后确认图标与标题正常显示。</li>
+                  <li>边界：批量访问 / 合成写入超过上限的条目，确认内存与 <span class="mono">site-meta-cache.db</span> 行数 / 字节回落、最旧条目被逐出，历史保留条目图标回退字母占位（与前端一致）。</li>
+                  <li>双端差异：浏览器预览检查同上限与重试墓碑；桌面检查 <span class="mono">browser_site_meta_get_all</span> 返回规模有界。</li>
+                  <li>命令：<span class="mono">cargo test -p adl-browser</span> 与 <span class="mono">pnpm --dir adlo/frontend run test:one -- src/app/utils/__tests__/siteMetaCache.performance.test.ts</span>。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>MEM / 磁盘 / IPC；代码确认无上限（2026-12-18 进度「记录未修」明确列为后续评估）。未测真实数值。</p>
+            <p><span class="text-slate-400">测量：</span>脚本访问 N 个不同 URL 或合成 <span class="mono">browser_site_meta_upsert</span>，记录 DB 行数 / 字节、<span class="mono">get_all</span> payload 与耗时、进程 working set，改前→改后对比；新增 <span class="mono">PageMetaService</span> limits 构造器（仿 <span class="mono">PerfLog::with_limits</span>）。</p>
+            <p><span class="text-slate-400">权衡：</span>被逐出的旧站点会重新抓取 / 回退首字母（与前端镜像既有说明一致）；批量写大事务需控制逐出算法复杂度。</p>
+          </div>
+
+          <div class="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-100/90 leading-relaxed space-y-1">
+            <p class="label-xs text-amber-300">ADR 冲突提示</p>
+            <p><span class="mono">contradicts ADR-0021 决定 3</span>（不引入清理 TTL、不为墓碑设最大寿命），但值得重开：成功缓存条目与失败墓碑分口径，墓碑保留持久化与退避语义但设条数 / 期限上限；实施前用 <span class="mono">domain-modeling</span> 修订 ADR 或立新 ADR。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span><span class="mono">page_meta_service</span> 注入 limits 的淘汰 / clear / upsert / remove / report 交错测试 + SQLite prune 测试；删逐出或清理行后「超过上限」用例红。真源：前端 <span class="mono">SITE_META_MAX_ENTRIES</span> / <span class="mono">SITE_META_MAX_FAVICON_CHARS</span> 与 ADR-0021 / 0033 墓碑语义。</p>
+          </div>
+        </article>
+
+        <!-- 07 -->
+        <article id="c7" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">07 · backend</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">存储状态 DTO 与策略壳 / 服务端共用一份</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">depth / locality</span>
+              <span class="t-tag">in-process</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/src-tauri/src/commands/storage.rs:20-116,119-140,166-215,275-317 ·
+            adlo/crates/server/src/handlers/storage.rs:27-125,141-151,160-182,197-246,254-279
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 两端各写一份近逐字副本</p>
+              <pre class="mermaid">
+flowchart LR
+  SH["commands/storage.rs<br/>DTO + 转换 + 扫描 + preflight"] --> X["壳响应"]
+  SV["handlers/storage.rs<br/>同一份再写一遍"] --> Y["预览响应"]
+  X -. 靠注释 / 测试对齐 .-> Y
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 共享纯策略，两端薄适配</p>
+              <pre class="mermaid">
+flowchart LR
+  SH["壳 adapter"] --> K["adl-kernel::storage<br/>DTO + 纯策略 + preflight"]
+  SV["server adapter"] --> K
+  K --> X["壳响应（注入 disk probe）"]
+  K --> Y["预览响应（free_bytes=0）"]
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">同一套 storage DTO、<span class="mono text-slate-200">patch_to_selection</span>、<span class="mono text-slate-200">category_statuses</span> 扫描、<span class="mono text-slate-200">report_dto</span> / preflight 装配在壳与 server 各有一份近逐字副本（约 180 行）；一致性靠注释和 parity 测试；disk-space 差异只以注释存在。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">将 DTO 与纯转换 / 扫描 / preflight 装配下沉到一个共享 crate / module（如 <span class="mono text-slate-200">adl-kernel::storage</span>），注入平台 defaults 与可选 disk-space probe 闭包；壳与 server 只保留薄 adapter 与序列化测试。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>删除约 150–180 行双维护代码</li>
+              <li><span class="mono">free_bytes</span> / 空间检查差异从漂移变参数</li>
+              <li>字段改名 / 新增只在共享处改一次</li>
+              <li>保留「行为一致、策略可异」（平台 defaults 与 probe 可注入）</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">桌面模式和浏览器预览模式的存储设置，背后各有一份几乎一模一样的代码在工作：清单字段、路径选择、占用统计、迁移报告都一样写了两遍，只能靠注释提醒「别忘了同步改另一边」。现在把这些共同的计算收进一处，两边只保留各自平台不同的那小部分，以后改一处两边都准。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 设置面板「存储」组：状态、迁移预检、应用迁移、取消待处理</li>
+                  <li>· 桌面 Tauri 命令与浏览器预览 HTTP 路由两套后端</li>
+                  <li>· 各分类路径 / 占用 / 可迁移 / 外来文件字段</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>正常路径：打开设置 → 存储，确认各分类路径 / 占用 / 可迁移标记正常。</li>
+                  <li>边界：预检一个空间不足的目标路径（桌面有磁盘空间守卫，预览 <span class="mono">freeBytes=0</span> 不合成空间错误）与非法 <span class="mono">mode</span> 的 patch，确认两端错误 / 字段语义符合文档。</li>
+                  <li>双端差异：分别用桌面（Tauri 命令）与浏览器预览（HTTP 路由）调用状态 / 预检 / 应用 / 取消，确认响应字段逐键一致。</li>
+                  <li>命令：<span class="mono">cargo test -p adl-kernel -p adl-server</span> 与 <span class="mono">cargo test -p adlo --bins</span>（存储测试迁移后仍绿）。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>无直接效能影响；维护期复杂度明显下降。</p>
+            <p><span class="text-slate-400">测量：</span>行为不变由现有 pure 单测 + 跨模式 parity 测试兜底；改前后对比文件行数与重复定义（review 可核对）。</p>
+            <p><span class="text-slate-400">权衡：</span>不要把 <span class="mono">DownloadManager</span> 拖进 <span class="mono">adl-kernel</span>（闭包注入）；共享 DTO 改字段会同时影响两端（应为好处，需一次改）。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span>现有两文件纯函数单测（<span class="mono">commands/storage.rs:435-499</span> 与 server 对应测试）迁到共享 module；壳 / server 各留薄序列化测试。真源：<span class="mono">handlers/storage.rs:8-9</span> 跨模式字节兼容注释与 Plan C parity 测试。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>对齐「双端一致性：行为一致、策略可异」与双根分层；无 ADR 冲突。</p>
+          </div>
+        </article>
+
+        <!-- 08 -->
+        <article id="c8" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">08 · tooling</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">CDP 客户端收一份：ui-probe 补超时，cdp-eval 复用协议</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">seam / depth</span>
+              <span class="t-tag">local-substitutable</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/scripts/ui-probe.mjs:545-586,607-629 · adlo/scripts/cdp-eval.mjs:164-233,274-291 ·
+            参照已共享的 adlo/scripts/cdp-target.mjs
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 两套 WebSocket，其中一套会挂死</p>
+              <pre class="mermaid">
+flowchart LR
+  U["ui-probe.mjs<br/>自有 WebSocket：无超时 / 无 close 拒绝"] --> P1["页面关闭即永挂"]
+  E["cdp-eval.mjs<br/>自有 WebSocket：有超时 + failAll"] --> OK["正常退出"]
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一个 cdp-client + fake socket 单测</p>
+              <pre class="mermaid">
+flowchart LR
+  U["ui-probe.mjs"] --> C["lib/cdp-client.mjs<br/>超时 + close/error failAll + evaluate"]
+  E["cdp-eval.mjs"] --> C
+  C --> OK["异常也退出"]
+  T["fake WebSocket 单测"] --> C
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">9c28f8d0e 只抽了 target 选择，两个 CLI 仍各自保留 WebSocket 客户端 / evaluate / hover；已漂移：ui-probe 的 <span class="mono text-slate-200">send()</span> 无请求超时、无 socket <span class="mono text-slate-200">close</span> 时拒绝 pending，页面崩溃 / 关闭后 probe 永挂（<span class="mono text-slate-200">finally</span> 不执行、进程不退），而 cdp-eval 已有超时 + <span class="mono text-slate-200">failAll(close/error)</span> 与 hover 前滚动等待。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">新增 <span class="mono text-slate-200">adlo/scripts/lib/cdp-client.mjs</span>（<span class="mono text-slate-200">connect</span> 带每请求超时 + close/error 全部拒绝，共享 <span class="mono text-slate-200">evaluate</span> / 错误格式化，按需共享 hover 准备）供两脚本 import；保持两 CLI 现有输出约定。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>消除约 100 行重复协议代码</li>
+              <li>修真实挂死（ui-probe 不再无限等待）</li>
+              <li>协议规则一处（超时 / close / error / 错误格式化）</li>
+              <li>fake WebSocket 单测锁超时与关闭拒绝</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">仓库里有两个调试小工具都能连浏览器内核：一个给界面探针用，一个给脚本求值用。它们各写了一份连接代码，其中探针那份在页面崩掉或关掉时不会超时，命令会一直卡着不退。现在把连接、超时、报错格式收成一份，两边都用它，探针卡死的问题一起消失。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 开发者 / Agent 调试入口：<span class="mono">ui-probe.mjs --attach/--url</span>、<span class="mono">cdp-eval.mjs --port</span></li>
+                  <li>· 探针进程生命周期（失败退出而非挂起）</li>
+                  <li>· 调试文档示例与桌面发布日期取证流程</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>正常路径：启动预览后跑 <span class="mono">node adlo/scripts/ui-probe.mjs --url &lt;地址&gt; --wait-for &lt;选择器&gt; --props color</span> 与 <span class="mono">node adlo/scripts/cdp-eval.mjs --port &lt;端口&gt; --expr "1+1"</span>，确认输出与退出码不变。</li>
+                  <li>边界：探针连接后手动关闭目标页面，确认 ui-probe 按超时错误退出而非挂住。</li>
+                  <li>双端差异：桌面实例走 <span class="mono">--attach &lt;CDP 端口&gt;</span>（见 <span class="mono">docs/agents/session-evidence.md</span>），浏览器预览走 <span class="mono">--url</span>。</li>
+                  <li>命令：新增 <span class="mono">cdp-client.test.mjs</span> 注入 fake WebSocket，断言超时拒绝与 close 拒绝所有 pending。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>无吞吐收益；消除挂起 node / Edge 进程（假设，可由关闭页面复现）。</p>
+            <p><span class="text-slate-400">测量：</span>fake WebSocket 单测确定性验证超时与 close 拒绝；真实场景关闭目标页面观察进程及时退出。</p>
+            <p><span class="text-slate-400">权衡：</span>ui-probe 从无限挂起改为超时报错（预期改进）；保留现有 evaluate 错误文本与 hover 滚动等待语义。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span>新 <span class="mono">cdp-client.test.mjs</span> 注入 fake WebSocket；既有 <span class="mono">cdp-target.test.mjs</span> / <span class="mono">ui-probe.test.mjs</span> 纯函数用例不变。删超时或 close 处理行后 fake socket 用例红。真源：<span class="mono">desktop-ui-verification.md</span> / <span class="mono">session-evidence.md</span> 的两个工具入口约定。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>无 ADR 冲突；与 <span class="mono">docs/agents/session-evidence.md</span> 工具链同向。</p>
+          </div>
+        </article>
+
+        <!-- 09 -->
+        <article id="c9" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">09 · tooling</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">门禁测试计划与 tests 缓存共用 changed-set（含 CSS 样式锁路径修复）</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">performance / locality</span>
+              <span class="t-tag">true external</span>
+              <span class="t-tag">IO</span>
+              <span class="t-tag">CPU</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/frontend/scripts/check-changed.mjs:306-328,359-369,625-636 ·
+            check-changed-tests-cache.mjs:21-93 · adlo/scripts/lib/git-scope.mjs:156-169 ·
+            changed-gate-plan.mjs:30-32 · docs/quality-gates.md:61
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 两次 git 查询 + 错的 CSS 锁路径</p>
+              <pre class="mermaid">
+flowchart LR
+  G["changedFiles git diff ACMR"] --> P["planForChanged"]
+  G2["tests cache 再跑 git diff --name-status + untracked"] --> D["digest"]
+  G2 --> X["删除文件口径不一致"]
+  S["CSS 锁发现 src/**"] --> Z["返回 0 个文件<br/>只跑 src/styles"]
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一次 changed-set 同时喂 plan 与 digest</p>
+              <pre class="mermaid">
+flowchart LR
+  G["一次 git changed-set<br/>含 detailed 输出"] --> P["planForChanged"]
+  G --> D["digest"]
+  S["CSS 锁发现 prefix + src/**"] --> T["找到组件旁 *.css.test.ts"]
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed"><span class="mono text-slate-200">check:changed</span> 已用 <span class="mono text-slate-200">changedFiles(git, base)</span> 得 changed-set，随后 tests cache 再跑 <span class="mono text-slate-200">git diff --name-status -z</span> + <span class="mono text-slate-200">ls-files --others</span>，且其定义含 D/R/C（与默认 ACMR 不同，删除文件可让 plan 与 digest 分歧），每次多 2 个 git spawn；同时 CSS 样式锁发现调用 <span class="mono text-slate-200">git(['ls-files','src/**/*.css.test.ts'])</span> 但 runner 绑定 repoRoot、pathspec 是前端相对路径——实测返回 0，CSS-only 改动只跑 <span class="mono text-slate-200">src/styles</span>，组件旁 <span class="mono text-slate-200">*.css.test.ts</span> 永不进锁。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed"><span class="mono text-slate-200">changedFiles</span> 增加 opt-in 的详细 name-status（或复用同一次 diff 输出）供 digest 使用，删掉缓存私有 git 调用；<span class="mono text-slate-200">isTestIrrelevantPath</span> 只补 <span class="mono text-slate-200">isDocsPath</span> 之外的 Markdown / prototype 规则；CSS 锁 pathspec 按当前前端前缀解析（如 <span class="mono text-slate-200">${prefix}src/**/*.css.test.ts</span>）并用测试锁住发现结果。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>一处 changed-set 定义，plan 与 digest 对删除 / 改名一致</li>
+              <li>每次省约 0.2–0.3 s（2 个 git spawn；单次实测 139.3 ms 基线）</li>
+              <li>修复 CSS 样式锁漏跑真实 bug（<span class="mono">StartupOverlay.css.test.ts</span> 现被漏掉）</li>
+              <li>测试计划发现逻辑纯函数可单测</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">每次提交前跑的检查流程会先问 Git「这次改了哪些文件」，然后缓存检查又自己再问一遍 Git，而且两遍对「哪些算改动」的答案还不完全一样，删除的文件只有一边算。另外它去列组件旁边的样式测试文件时，路径写错了目录，实际上一个都没找到，只有 <span class="mono">src/styles</span> 下的测试在跑。改完后只问一次 Git，两边用同一份答案，样式测试也能真正被找到并跑起来。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· <span class="mono">check:changed</span>（<span class="mono">--base</span> / <span class="mono">--skip-tests</span> / <span class="mono">--tests-only</span>）与 pre-commit 门禁</li>
+                  <li>· CSS 改动受影响的样式锁测试</li>
+                  <li>· <span class="mono">.adl-instance/check-changed-tests.json</span> 缓存命中 / 失效</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>正常路径：只改一个 <span class="mono">.css</span> 文件后跑 <span class="mono">pnpm --dir adlo/frontend run check:changed -- --base HEAD</span>，确认测试计划包含组件旁 <span class="mono">*.css.test.ts</span> 目标，不再只有 <span class="mono">src/styles</span>。</li>
+                  <li>边界：删除一个 <span class="mono">.ts</span> 文件（未提交）后跑同一命令，确认 plan 与 digest 都识别删除；提交后（docs-only delta）确认缓存命中打印。</li>
+                  <li>环境差异（双端）：分别在 <span class="mono">adlo/frontend</span> 与仓库根 / Git Bash hook 环境跑（<span class="mono">--base merge-base</span>），路径前缀一致。</li>
+                  <li>命令：<span class="mono">node --test adlo/frontend/scripts/check-changed-tests-cache.test.mjs adlo/scripts/git-scope.test.mjs</span> 与新增 CSS 发现测试。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>IO / 启动耗时。实测基线：<span class="mono">git -C adlo diff --name-status origin/main</span> = 139.3 ms（本工作树，干净 diff）；预期每次省约 0.2–0.3 s（假设 = 两个 spawn 基数量级）；文件哈希成本不变。</p>
+            <p><span class="text-slate-400">测量：</span>改前 / 改后分别用 <span class="mono">Measure-Command { node …/check-changed.mjs --base HEAD --skip-tests }</span> 或 fakeGit 调用计数对比；缓存命中场景观察打印的耗时摘要。</p>
+            <p><span class="text-slate-400">权衡：</span><span class="mono">changedFiles</span> 详细模式需 opt-in，不影响 14 个既有消费者的默认 ACMR 口径；缓存数据结构版本号可随格式升级。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span><span class="mono">check-changed-tests-cache.test.mjs</span> 已有 fakeGit 调用计数，可断言 spawn 次数并加删除 / 改名夹具；<span class="mono">git-scope.test.mjs</span> 临时 git 仓库加 D/R 用例；CSS 锁发现抽纯函数后单测夹具仓库。删 cache 复用或路径修复行后对应测试红。真源：<span class="mono">quality-gates.md</span> 变更类别单一来源与 <span class="mono">git-scope.mjs</span> 注释。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>对齐 <span class="mono">quality-gates.md</span> 与行数 ratchet 政策；P5 需同步 <span class="mono">quality-gates.md</span> 说明 tests 缓存复用 changed-set 与 CSS 锁发现口径。</p>
+          </div>
+        </article>
+
+        <!-- 10 -->
+        <article id="c10" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">10 · backend</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">阻塞类命令与处理统一 offload，补齐仍在 UI 线程的同步命令</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-worth">Worth exploring</span>
+              <span class="t-tag">performance / seam</span>
+              <span class="t-tag">local-substitutable</span>
+              <span class="t-tag">CPU</span>
+              <span class="t-tag">IO</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/src-tauri/src/commands/download_commands.rs:106-125,190-196,230-275 ·
+            crates/browser/src/download_manager.rs:2396-2405,1108-1133 · commands/storage.rs:349-355 ·
+            commands/app.rs:351-395 · crates/server/src/handlers/storage.rs:141-151 · handlers/plugin.rs:49-57
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 剩余同步命令直接在 UI 线程做 IO</p>
+              <pre class="mermaid">
+flowchart LR
+  UI["WebView2 UI 线程"] --> C1["download_update_settings<br/>SQLite 写"]
+  UI --> C2["resolve_conflict_path<br/>Path::exists 循环"]
+  UI --> C3["download_open_*<br/>OS 调用"]
+  UI --> C4["storage_cancel_pending<br/>locator 读写"]
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 统一 offload helper</p>
+              <pre class="mermaid">
+flowchart LR
+  UI["UI 线程"] --> O["offload helper<br/>spawn_blocking + 错误映射"]
+  O --> C1["download_update_settings"]
+  O --> C2["resolve_conflict_path"]
+  O --> C3["download_open_*"]
+  O --> C4["storage_cancel_pending"]
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">2026-12-18 把部分下载 / 存储命令改成 async + <span class="mono text-slate-200">spawn_blocking</span>，但 <span class="mono text-slate-200">download_update_settings</span>（SQLite 写 settings）、<span class="mono text-slate-200">download_resolve_conflict_path</span>（<span class="mono text-slate-200">Path::exists</span> 循环）、<span class="mono text-slate-200">download_open_*</span>（OS 调用 / 文件探测）、<span class="mono text-slate-200">storage_cancel_pending</span>（locator 读 / 写 / rename）仍同步在 WebView2 UI 线程；同时 <span class="mono text-slate-200">spawn_blocking</span> / <span class="mono text-slate-200">run_blocking</span> 包装在壳与服务端复制多份。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">壳层与服务端各收一个 blocking-offload helper（处理 join 错误 / 命令错误映射），把剩余同步命令改 async + offload（settings mutex 覆盖整次 closure 保持原子）；可选把 <span class="mono text-slate-200">refresh_managed_bins</span> 的同步 IO / 子进程一并走同一 offload。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>UI 线程不再被 DB 忙等待（5 s busy_timeout）或慢路径冻结</li>
+              <li>阻塞包装规则一处，删手写 join 错误映射</li>
+              <li>行为不变，设置写入仍由现有 manager 锁串行化</li>
+              <li>为后续 harness / worker 侧同步工作收敛铺路</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">有些设置操作会在界面线程上直接读写数据库或磁盘，比如保存下载设置、找不重名的保存路径、取消待迁移的存储设置。数据库如果正好被占用，界面可能要等一下甚至卡住；而且各处的「挪到后台线程」写法也复制了好几份。改完后这些活都挪到后台线程，用一个统一入口包好，界面不再干等。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 下载设置（模式 / 默认目录 / 自动迁移开关）</li>
+                  <li>· 打开下载文件夹 / 文件 / 在文件夹中显示</li>
+                  <li>· 存储设置取消待处理迁移；已有 async 命令行为不变</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面：更改下载默认目录并保存，确认立即生效、界面不卡。</li>
+                  <li>边界：另一个连接持下载库写锁（或把目录指向慢速网络共享）时调用保存设置 / 冲突路径，确认界面仍可操作、结果最终正确或结构化报错。</li>
+                  <li>双端差异：浏览器预览走预览服务同语义路由，无 UI 线程约束，确认行为一致。</li>
+                  <li>命令：<span class="mono">cargo test -p adl-browser</span> 既有 <span class="mono">update_settings</span> / conflict 测试 + 新增 offload helper 错误映射与命令接线测试。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>UI 线程阻塞时长；假设（未实测）。</p>
+            <p><span class="text-slate-400">测量：</span>另一连接持下载 DB 写锁后 invoke <span class="mono">download_update_settings</span>，或把默认目录指向慢路径后 invoke <span class="mono">download_resolve_conflict_path</span> / <span class="mono">download_open_*</span>，用 <span class="mono">ui-probe</span> 或主线程计时对比改前（同步）与改后。</p>
+            <p><span class="text-slate-400">权衡：</span>async 后须保证 settings mutex 覆盖整次调用与调用顺序；<span class="mono">open_*</span> 的 OS 调用 off-thread 可行性需核对（与 default_browser 先例一致）；工作量小-中，需真实桌面阻塞复现。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span><span class="mono">download_manager.rs</span> 既有 <span class="mono">update_settings</span> / <span class="mono">resolve_conflict_path</span> 单测；新增命令 wrapper 的 join / 错误映射与设置原子性用例；offload helper 单测。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>对齐 2026-12-18 性能轮方向与 <span class="mono">commands/storage.rs</span> 注释；无 ADR 冲突。</p>
+          </div>
+        </article>
+
+        <!-- 11 -->
+        <article id="c11" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">11 · frontend</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">可见性轮询 primitive，修剪贴板隐藏挂载泄漏</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-worth">Worth exploring</span>
+              <span class="t-tag">resource / locality</span>
+              <span class="t-tag">in-process</span>
+              <span class="t-tag">CPU</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/frontend/src/app/features/clipboard-history/ClipboardHistoryList.tsx:71-96 ·
+            features/system-monitor/SystemMonitorPanel.tsx:23-59 ·
+            features/browser-settings/BrowserDefaultSettings.tsx:41-99 · features/dsh/useDshSettings.ts:45-54
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 各自写定时器，剪贴板漏 hidden 守卫</p>
+              <pre class="mermaid">
+flowchart LR
+  S["SystemMonitorPanel<br/>active + hidden 守卫"] --> I["各自 setInterval"]
+  C["ClipboardHistoryList<br/>挂载无条件拉取 + interval"] --> I
+  B["其它轮询组件"] --> I
+  I --> L["隐藏挂载仍轮询"]
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一个可见性轮询 hook</p>
+              <pre class="mermaid">
+flowchart LR
+  S["SystemMonitorPanel"] --> H["useVisibilityPolling<br/>active 且 !hidden"]
+  C["ClipboardHistoryList"] --> H
+  H --> T["hidden / 卸载清定时器<br/>visible 恢复立即拉取"]
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">「active + 页面可见 → 拉取一次 + 定时器；visibilitychange 暂停 / 恢复；卸载清理」在多个组件各自重写且已漂移；<span class="mono text-slate-200">ClipboardHistoryList</span> 挂载时无条件 <span class="mono text-slate-200">fetchClipboardHistory()</span> + <span class="mono text-slate-200">setInterval</span>（不查 <span class="mono text-slate-200">document.hidden</span>），隐藏标签 / 预览挂载即开始轮询，而 <span class="mono text-slate-200">SystemMonitorPanel</span> 有 hidden 守卫但另写一套。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">共享 <span class="mono text-slate-200">useVisibilityPolling({ active, intervalMs, tick, immediate? })</span> hook（只在 active 且 <span class="mono text-slate-200">!document.hidden</span> 时轮询，可见恢复立即拉取，hidden / 卸载清理，interval 变化重建），迁移剪贴板与系统监控，并逐项核对可同口径的轮询点。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>修复隐藏挂载泄漏（隐藏标签页不再后台拉取 + 开定时器）</li>
+              <li>轮询生命周期规则一处（active / hidden / 恢复 / 卸载）</li>
+              <li>fake timers 测试可共用一个形态</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">有几个面板会定时刷新数据，比如系统监控和剪贴板列表。它们各自写了一套「页面藏起来就别刷、切回来再刷」的逻辑，但剪贴板那套漏了页面一打开就处于隐藏状态的情况，还是会先拉一次并开定时器。把这些统一成一个小工具后，隐藏时一律不刷，切回来自动刷新，少漏一处是一处。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 左侧栏「剪贴板」面板轮询与推送刷新</li>
+                  <li>· 系统监控迷你卡片（折叠 2 s / 展开 1 s）</li>
+                  <li>· 浏览器预览隐藏标签页、窗口隐藏 / 恢复</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>正常路径：打开左侧系统监控与剪贴板，数据按周期刷新。</li>
+                  <li>边界：单测把 <span class="mono">document.hidden</span> 设为 true 渲染剪贴板列表并推进 20 s，断言 0 次拉取；派发 <span class="mono">visibilitychange</span> 到可见后断言立即拉取并恢复周期。</li>
+                  <li>双端差异：浏览器预览与桌面分别最小化 / 切走窗口再回来，确认恢复后数据更新。</li>
+                  <li>命令：<span class="mono">pnpm --dir adlo/frontend run test:one -- src/app/features/system-monitor/SystemMonitorPanel.performance.test.tsx src/app/features/clipboard-history/__tests__/ClipboardHistoryList.test.tsx</span>。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>CPU / IPC 后台轮询；代码可证（剪贴板挂载缺 hidden 守卫），收益有限但确定性。</p>
+            <p><span class="text-slate-400">测量：</span>上述 fake timers 单测状态；真实会话可看 <span class="mono">debug-logs</span> / perf 遥测中隐藏窗口调用次数。</p>
+            <p><span class="text-slate-400">权衡：</span>hook 需支持不同 <span class="mono">tick</span> 签名（剪贴板带 <span class="mono">true</span> 参数）；hidden 语义仍受 WebView2 最小化可能 <span class="mono">document.hidden=false</span> 限制（注释已注明）。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span><span class="mono">ClipboardHistoryList.test.tsx</span>、<span class="mono">SystemMonitorPanel.performance.test.tsx</span>；删 hidden 守卫后隐藏挂载用例红。真源：组件注释与 2026-12-18 F-M9 的 active / hidden 口径。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>无冲突。</p>
+          </div>
+        </article>
+
+        <!-- 12 -->
+        <article id="c12" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">12 · browser</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">WebView 生命周期 effect 按 primitive 依赖，去掉重复激活 / 双 rAF</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-worth">Worth exploring</span>
+              <span class="t-tag">performance / locality</span>
+              <span class="t-tag">in-process</span>
+              <span class="t-tag">CPU</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/frontend/src/app/features/browser/useWebViewLifecycle.ts:269-289,443-455,472-487 ·
+            useBrowserTabs.ts:80-83 · __tests__/useBrowserViewHost.test.ts:180-239
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 依赖整个 activeTab 对象</p>
+              <pre class="mermaid">
+flowchart LR
+  T["标题 / 元数据更新<br/>新 tab 对象"] --> E["effect 依赖 activeTab 对象"]
+  E --> A["再次 activateTabInPool"]
+  E --> R["双 rAF updateWebViewBounds"]
+  E --> M["tabUrlMapRef 只写不读"]
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 只依赖 id / url</p>
+              <pre class="mermaid">
+flowchart LR
+  T["标题 / 元数据更新"] --> A["不触发生命周期 effect"]
+  U["id 或 url 变化"] --> E["effect 按 primitive 依赖<br/>同一 id + url 提前返回"]
+  E --> S["activate + 边界同步一次"]
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">生命周期 effect 依赖整个 <span class="mono text-slate-200">activeTab</span> 对象；任何对活动 tab 的 store 更新（标题 / 元数据广播 / 音频 / 下载标志 / 焦点）都产生新对象 → effect 重跑 → 再次 <span class="mono text-slate-200">activateTabInPool</span> + 双 rAF <span class="mono text-slate-200">updateWebViewBounds()</span> / <span class="mono text-slate-200">setLoadingTabId(null)</span>；<span class="mono text-slate-200">tabUrlMapRef</span> 写在 3 处、删 1 处但从不读取（死状态）。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">effect 按 <span class="mono text-slate-200">activeTab?.id</span> / <span class="mono text-slate-200">activeTab?.url</span> 等 primitive 分区，内部从 ref / <span class="mono text-slate-200">getState</span> 读最新对象，同一 id + url 时提前返回；删除死 <span class="mono text-slate-200">tabUrlMapRef</span> 或接回其注释声称的同 tab URL 导航路径。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>元数据 / 标题更新不再重复激活 WebView 与两次布局同步</li>
+              <li>删除只写不读的 <span class="mono">tabUrlMapRef</span></li>
+              <li>保留 URL 变化 / 首帧揭示 / overlay 隐藏分支语义</li>
+              <li>用 rerender 单测锁住调用次数</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">浏览器标签在加载标题、播放声音、下载状态变化时，后台会更新这个标签的信息对象。现在的代码把整个对象当成「要重新激活一次」的信号，于是每变一次标题都可能重新显示一遍窗口、安排两次位置调整。改成只盯着标签身份和地址这两个真正会变的点，其余信息更新不会打扰窗口。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 浏览器面板 / 中心标签的显示与切换</li>
+                  <li>· 地址变化与首帧揭示、overlay 覆盖隐藏</li>
+                  <li>· 标签标题 / 媒体 / 下载状态更新时的窗口行为</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>正常路径：打开网页等标题加载完成，确认页面不重新激活、不出现位置跳动。</li>
+                  <li>边界：同一标签内跳转新 URL 与切到另一标签，确认仍正常显示 / 遮罩隐藏。</li>
+                  <li>双端差异：浏览器预览无原生 WebView，确认逻辑分支不触发多余桥调用。</li>
+                  <li>命令：<span class="mono">pnpm --dir adlo/frontend run test:one -- src/app/features/browser/__tests__/useBrowserViewHost.test.ts</span>，新增 rerender <span class="mono">{...tab,title:'x'}</span> 用例断言 <span class="mono">browser.activateTab</span> / <span class="mono">setTabBounds</span> 调用次数不增加。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>CPU 主线程与原生桥 IPC；假设（取决于元数据 / 状态更新速率）。</p>
+            <p><span class="text-slate-400">测量：</span>上述 rerender 单测当前会在标题变化时多调一次 <span class="mono">activateTab</span> 与双 rAF bounds；真实会话可用 <span class="mono">__adlPerf</span> 窗口长任务或临时计数 <span class="mono">browser.activateTab</span> 调用次数对比 10 分钟浏览。</p>
+            <p><span class="text-slate-400">权衡：</span>去掉对象依赖需用 ref 读最新 url，避免读到旧闭包；保留 reveal pending / overlay skip 分支；需核对 <span class="mono">tabUrlMapRef</span> 是否有未发现的消费者。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span><span class="mono">useBrowserViewHost.test.ts</span> rerender 断言 + 现有 URL 变化 / 揭示 / overlay 用例；删 primitive 依赖后 rerender 用例红。真源：<span class="mono">useWebViewLifecycle.ts:277-287</span> 注释意图。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>无冲突；与 2026-12-18 性能轮方向一致。</p>
+          </div>
+        </article>
+
+      </section>
+
+      <section id="top-recommendation" class="scroll-mt-6">
+        <div class="rounded-xl border border-emerald-500/30 bg-gradient-to-br from-[#0f172a] to-[#0c1220] p-6 space-y-3">
+          <p class="label-xs text-emerald-400">Top recommendation</p>
+          <h2 class="font-serif text-2xl text-slate-100">
+            <a class="hover:underline" href="#c4">04 · 标签 URL 身份键一处，修端口 / hash 漂移</a>
+          </h2>
+          <p class="text-sm text-slate-300 leading-relaxed max-w-4xl">
+            先做 04：它修的是用户每天会碰到的可见错误——本地不同端口（:3000 / :5173）的标签标题互相串，带 <span class="mono">#</span> 的页面丢标题——而改动面只在浏览器标签元数据的一处 URL 身份键与两个测试文件，删除性推演清晰、双端行为都经同一函数。
+            它还能立刻建立本轮浏览器测试的绿色基线；紧接着建议做 03（双宿主隐藏竞态，同为窄范围 correctness 修复）与 01（终端流控真实有界，收益最大但需 fake hooks + 真遥测复测）。09 是工具链里最划算的小项：修 CSS 锁漏跑真实 bug 并用实测的 139.3 ms / 次 spawn 做改前改后基线。
+          </p>
+          <p class="text-xs text-slate-400">完整对照与每项验证步骤见上方 12 张候选卡与 <span class="mono">plan.md</span>。</p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

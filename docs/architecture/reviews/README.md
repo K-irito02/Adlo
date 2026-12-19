@@ -14,6 +14,7 @@
 | --- | --- | --- | --- |
 | [2026-12-14-deepening](./2026-12-14-deepening/) | [architecture-review.html](./2026-12-14-deepening/architecture-review.html) | 8（5 Strong / 2 Worth exploring / 1 Speculative） | 8/8 已落地；见轮次 README 状态表 |
 | [2026-12-17-deepening](./2026-12-17-deepening/) | [architecture-review.html](./2026-12-17-deepening/architecture-review.html) | 12（9 Strong / 3 Worth exploring） | 12/12 已落地；双轴审查 R1/R2 已收口；见轮次 README 状态表 |
+| [2026-12-19-deepening](./2026-12-19-deepening/) | [architecture-review.html](./2026-12-19-deepening/architecture-review.html) | 12（9 Strong / 3 Worth exploring） | 待用户选择；见轮次 README 状态表 |
 
 ## 按能力域找候选
 
@@ -39,6 +40,18 @@
 | harness · 进程托管 | 10 harness 进程托管与脱敏：webapp-host 收回 adl-hosted | 2026-12-17 |
 | harness · 浏览器 mock | 11 harness mock 规则对齐 ADR-0042 | 2026-12-17 |
 | 默认浏览器 · 设置与桥接 | 12 默认浏览器状态与轮询：移出 UI 线程 + 隐藏暂停 + 单一 unsupported 语义 | 2026-12-17 |
+| 终端 · 输出节奏 | 01 写节奏器：把在途解析字节计入预算 | 2026-12-19 |
+| 终端 · 宿主可见性与渲染器 | 02 宿主可见性与渲染器归属收进池条目 | 2026-12-19 |
+| 浏览器 · WebView 生命周期 | 03 屏外隐藏收进带归属守卫的 helper | 2026-12-19 |
+| 浏览器 · 标签与站点元数据 | 04 标签 URL 身份键一处（端口 / hash 漂移） | 2026-12-19 |
+| 后端 · 浏览器命令并发 | 05 浏览器命令按 tab 串行，站点元数据移出标签 FIFO | 2026-12-19 |
+| 浏览器 · 站点元数据缓存 | 06 桌面内存/磁盘与前端镜像共用有界策略 | 2026-12-19 |
+| 存储 · 设置桥接 | 07 存储状态 DTO 与策略壳 / 服务端共用一份 | 2026-12-19 |
+| 工具链 · CDP 探针 | 08 CDP 客户端收一份（ui-probe 超时 + cdp-eval 复用协议） | 2026-12-19 |
+| 工具链 · 门禁 changed-set | 09 测试计划与 tests 缓存共用 changed-set（含 CSS 锁路径修复） | 2026-12-19 |
+| 后端 · 阻塞卸载 | 10 blocking offload 统一 + 补齐 UI 线程同步命令 | 2026-12-19 |
+| 前端 · 轮询生命周期 | 11 可见性轮询 primitive，修剪贴板隐藏挂载泄漏 | 2026-12-19 |
+| 浏览器 · WebView effect | 12 生命周期 effect 按 primitive 依赖 | 2026-12-19 |
 
 ## 使用说明
 
