@@ -713,7 +713,7 @@ pub fn refresh_managed_bins(state: &ServerState) {
 
 /// Async-handler entry point: moves config IO, shim writes and the system
 /// probe onto a blocking thread. Startup keeps the synchronous entry point.
-pub async fn refresh_managed_bins_async(state: &ServerState) {
+async fn refresh_managed_bins_async(state: &ServerState) {
     let paths = state.storage.paths().clone();
     if let Err(err) = run_blocking(move || -> Result<(), AppError> {
         refresh_managed_bins_for_paths(&paths);

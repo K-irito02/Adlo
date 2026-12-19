@@ -497,10 +497,11 @@ pub async fn download_redownload(
     let browser = state.browser_manager.clone();
     let tab_for_work = tab_id.clone();
     let url_for_work = record.url.clone();
-    let navigate_outcome = crate::commands::browser::serial_browser_cmd(move || {
-        browser.navigate_tab(&tab_for_work, &url_for_work)
-    })
-    .await;
+    let navigate_outcome =
+        crate::commands::browser::serial_browser_cmd_for_tab(tab_for_work.clone(), move || {
+            browser.navigate_tab(&tab_for_work, &url_for_work)
+        })
+        .await;
     let navigate_outcome = match navigate_outcome {
         Ok(result) => result,
         Err(e) => Err(AppError::Internal(e.to_string())),

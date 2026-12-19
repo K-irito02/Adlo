@@ -41,6 +41,7 @@ impl Default for SiteMetaCacheLimits {
 
 type ClockFn = Arc<dyn Fn() -> i64 + Send + Sync>;
 
+#[derive(Clone)]
 pub struct PageMetaService {
     store: Arc<SiteMetaCacheStore>,
     pub(crate) memory: Arc<Mutex<HashMap<String, SiteMetaCacheEntry>>>,
@@ -323,6 +324,28 @@ impl PageMetaService {
         }
         Ok(outcome.changed)
     }
+
+    /// `note_failure` 的 offload 版本：命令 / 后台 async 路径应调用本方法，
+    /// 把持 memory 锁的 SQLite 写入放到 blocking 线程池执行。
+    pub async fn note_failure_async(&self, url: &str) -> Result<(), AppError> {
+        let svc = self.clone();
+        let url = url.to_string();
+        tokio::task::spawn_blocking(move || svc.note_failure(&url)).await.map_err(join_error)?
+    }
+
+    /// `update_favicon_data_uri` 的 offload 版本：命令 / 后台 async 路径应调用本方法。
+    pub async fn update_favicon_data_uri_async(
+        &self,
+        url: &str,
+        data_uri: &str,
+    ) -> Result<bool, AppError> {
+        let svc = self.clone();
+        let url = url.to_string();
+        let data_uri = data_uri.to_string();
+        tokio::task::spawn_blocking(move || svc.update_favicon_data_uri(&url, &data_uri))
+            .await
+            .map_err(join_error)?
+    }
 }
 
 fn lock_memory(
@@ -468,13 +491,14 @@ fn apply_memory_projection(
     evicted: &[String],
 ) {
     let evicted_set: HashSet<&str> = evicted.iter().map(String::as_str).collect();
-    for k in removes {
-        memory.remove(k);
-    }
+    let removes_set: HashSet<&str> = removes.iter().map(String::as_str).collect();
     for (k, v) in upserts {
-        if !evicted_set.contains(k.as_str()) {
+        if !evicted_set.contains(k.as_str()) && !removes_set.contains(k.as_str()) {
             memory.insert(k.clone(), v.clone());
         }
+    }
+    for k in removes {
+        memory.remove(k);
     }
     for k in evicted {
         memory.remove(k);
@@ -1063,5 +1087,90 @@ mod tests {
         svc.clear().unwrap();
         assert!(memory_keys(&svc).is_empty());
         assert_memory_matches_store(&svc, &dir);
+    }
+
+    #[test]
+    fn memory_projection_deletes_win_when_upserts_and_removes_overlap() {
+        let (svc, dir) = open_service("overlap");
+        let key = "https://overlap.example/".to_string();
+        let mut upserts = HashMap::new();
+        upserts.insert(key.clone(), cache_entry("overlap", 100, 100, ""));
+        let mut memory = lock_memory(&svc.memory);
+        apply_store_and_memory(
+            &svc.store,
+            &mut memory,
+            &upserts,
+            std::slice::from_ref(&key),
+            &[],
+            false,
+        )
+        .unwrap();
+        assert!(!memory.contains_key(&key));
+        drop(memory);
+        assert!(svc.peek(&key).is_none());
+        assert_memory_matches_store(&svc, &dir);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn async_cache_mutations_persist_like_sync_ones() {
+        let (svc, dir) = open_service("async-mutations");
+        let mut entries = HashMap::new();
+        entries.insert(
+            "https://async.example/".into(),
+            cache_entry("async", 100, 100, "data:image/png;base64,AA"),
+        );
+        svc.upsert(&entries).unwrap();
+        assert!(
+            svc.update_favicon_data_uri_async(
+                "https://async.example/",
+                "data:image/png;base64,BBBB"
+            )
+            .await
+            .unwrap()
+        );
+        assert_eq!(
+            svc.peek("https://async.example/").unwrap().favicon_data_uri,
+            "data:image/png;base64,BBBB"
+        );
+        svc.note_failure_async("https://async.example/").await.unwrap();
+        assert_memory_matches_store(&svc, &dir);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn note_failure_async_offloads_blocking_sqlite_work() {
+        use std::sync::atomic::AtomicBool;
+
+        let dir = make_dir("async-offload");
+        let store = SiteMetaCacheStore::open(&dir).unwrap();
+        let started_clock = Arc::new(AtomicBool::new(false));
+        let flag = started_clock.clone();
+        let svc = Arc::new(PageMetaService::with_limits_and_clock(
+            store,
+            wide_limits(),
+            Arc::new(move || {
+                flag.store(true, Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(120));
+                chrono_now_ms()
+            }),
+        ));
+        let worker = svc.clone();
+        let started = tokio::time::Instant::now();
+        let task = tokio::spawn(async move {
+            worker.note_failure_async("https://async-offload.example/").await
+        });
+        while !started_clock.load(Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_millis(80),
+            "blocking SQLite work blocked the async runtime: {elapsed:?}"
+        );
+        task.await.unwrap().unwrap();
+        assert!(svc.peek("https://async-offload.example/").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

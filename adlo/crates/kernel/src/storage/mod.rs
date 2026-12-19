@@ -6,9 +6,8 @@ pub mod paths;
 pub use category::StorageCategory;
 pub use contract::{
     ForeignScanDto, KeptDirDto, PendingDto, PreflightDto, PreflightIssueDto, StorageApplyResult,
-    StorageCategoryStatus, StoragePathPatch, StorageReportDto, StorageStatus, category_statuses,
-    foreign_scan_dtos, mode_to_str, patch_to_selection, preflight_dto, preflight_dto_from_report,
-    report_dto, status_snapshot,
+    StorageCategoryStatus, StoragePathPatch, StorageReportDto, StorageStatus, foreign_scan_dtos,
+    patch_to_selection, preflight_dto, status_snapshot,
 };
 pub use locator::{
     APP_CONFIG_SUBDIR, KeptDir, LOCATOR_FILE, LOCATOR_VERSION, MigrationReport, PendingMigration,

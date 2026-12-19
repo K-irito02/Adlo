@@ -418,7 +418,7 @@ fn now_ms() -> i64 {
 /// 无重定向（请求键 == 上报键，poll 已按请求键 report）时重复 report 为无变更 no-op。
 async fn backfill_request_meta(svc: &PageMetaService, req_url: &str, meta: &PageMeta) {
     if meta.title.is_empty() && meta.favicon.is_empty() && meta.favicon_data_uri.is_empty() {
-        if let Err(e) = svc.note_failure(req_url) {
+        if let Err(e) = svc.note_failure_async(req_url).await {
             tracing::warn!(url = %req_url, error = %e, "backfill_request_meta: note_failure failed");
         }
         return;
@@ -1450,7 +1450,8 @@ pub(crate) async fn serial_browser_cmd_for_tab<T: Send + 'static>(
 
 /// 在标签页 gate 内执行命令，并在命令完成或任务被 drop 时移除该 `tab_id` 的映射项。
 /// 映射项在仍持有 gate 时移除；此前已在该 gate 上排队的命令继续经由旧 gate 串行，
-/// 清理之后到达的同 `tab_id` 命令会创建新的 gate。异常取消同样会触发清理。
+/// 清理之后到达的同 `tab_id` 命令会创建新的 gate。清理守卫在取得 gate 后创建，
+/// 排队等待期间取消的任务不触发守卫。
 pub(crate) async fn serial_browser_cmd_for_tab_and_cleanup<T: Send + 'static>(
     tab_id: impl Into<String>,
     f: impl FnOnce() -> T + Send + 'static,
@@ -1465,16 +1466,6 @@ pub(crate) async fn serial_browser_global_cmd<T: Send + 'static>(
 ) -> Result<T, String> {
     let _guard = BROWSER_GLOBAL_CMD_LOCK.lock().await;
     spawn_blocking_browser(f).await
-}
-
-/// 面向标签页命令集合之外的旧调用点保留的闭包入口：当前走全局 gate。
-/// 标签页命令使用带 `tab_id` 的 `serial_browser_cmd_for_tab`。
-pub(crate) async fn serial_browser_cmd<T: Send + 'static>(
-    f: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, CommandError> {
-    serial_browser_global_cmd(f)
-        .await
-        .map_err(|message| CommandError::from(AppError::Internal(message)))
 }
 
 #[cfg(test)]
@@ -1703,7 +1694,7 @@ async fn fetch_and_store_http_meta(
     url: &str,
 ) -> Option<PageMeta> {
     let Some(mut meta) = fetch_page_meta_http(url).await else {
-        if let Err(error) = svc.note_failure(url) {
+        if let Err(error) = svc.note_failure_async(url).await {
             tracing::debug!(url = %url, error = %error, "page_meta_fetch_http: note_failure failed");
         }
         return None;
@@ -2382,7 +2373,7 @@ fn spawn_convention_favicon(
             );
             return;
         }
-        match svc.update_favicon_data_uri(&req_url, &data_uri) {
+        match svc.update_favicon_data_uri_async(&req_url, &data_uri).await {
             Ok(true) => {
                 if let Some(e) = svc.peek(&req_url) {
                     emit_page_meta_updated_raw(&app, &req_url, &e, META_SOURCE_COM);
@@ -2481,7 +2472,7 @@ fn spawn_favicon_download(
             favicon_downloading().lock().unwrap_or_else(|e| e.into_inner()).remove(&favicon_url);
             return;
         }
-        match svc.update_favicon_data_uri(&cache_key, &data_uri) {
+        match svc.update_favicon_data_uri_async(&cache_key, &data_uri).await {
             Ok(true) => {
                 tracing::debug!(
                     req_url = %req_url,
@@ -2502,11 +2493,11 @@ fn spawn_favicon_download(
                     "spawn_favicon_download: no backfill performed (missing entry or unchanged data-URI)"
                 );
             },
-            Err(e) => {
+            Err(error) => {
                 tracing::warn!(
                     req_url = %req_url,
                     cache_key = %cache_key,
-                    error = %e,
+                    error = %error,
                     "spawn_favicon_download: persist favicon data-URI failed"
                 );
             },

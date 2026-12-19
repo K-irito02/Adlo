@@ -116,7 +116,7 @@ pub struct StorageApplyResult {
     pub preflight: PreflightDto,
 }
 
-pub fn mode_to_str(mode: StorageMode) -> &'static str {
+pub(crate) fn mode_to_str(mode: StorageMode) -> &'static str {
     match mode {
         StorageMode::Unified => "unified",
         StorageMode::PerCategory => "per_category",
@@ -164,7 +164,7 @@ pub fn status_snapshot(svc: &StorageService) -> StorageStatus {
     }
 }
 
-pub fn category_statuses(svc: &StorageService) -> Vec<StorageCategoryStatus> {
+pub(crate) fn category_statuses(svc: &StorageService) -> Vec<StorageCategoryStatus> {
     let paths = svc.paths();
     let foreign = scan_foreign(paths);
     let foreign_for = |c: StorageCategory| -> Vec<String> {
@@ -194,7 +194,7 @@ pub fn category_statuses(svc: &StorageService) -> Vec<StorageCategoryStatus> {
         .collect()
 }
 
-pub fn report_dto(r: &MigrationReport) -> StorageReportDto {
+pub(crate) fn report_dto(r: &MigrationReport) -> StorageReportDto {
     StorageReportDto {
         at: r.at,
         ok: r.ok,
@@ -231,7 +231,7 @@ impl From<ForeignScan> for ForeignScanDto {
 
 /// 由内核预检报告组装 DTO。`free_bytes == 0` 表示适配层无磁盘探测（不合成空间错误）；
 /// 正数则按 10% 余量阈值给出根级错误（分类键 `None`）。
-pub fn preflight_dto_from_report(report: &PreflightReport, free_bytes: u64) -> PreflightDto {
+pub(crate) fn preflight_dto_from_report(report: &PreflightReport, free_bytes: u64) -> PreflightDto {
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     for issue in &report.issues {
