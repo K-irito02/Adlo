@@ -32,6 +32,7 @@ function fakePooledEntry(): PooledXterm {
     fitAddon: {} as PooledXterm['fitAddon'],
     hostEl: document.createElement('div'),
     sessionId: 's1',
+    hostVisible: true,
   };
 }
 

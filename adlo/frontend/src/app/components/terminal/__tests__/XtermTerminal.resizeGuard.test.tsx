@@ -4,7 +4,6 @@ import { XtermTerminal } from '../XtermTerminal';
 import { terminalXtermPool } from '@features/terminal/terminalXtermPool';
 import { TERMINAL_RENDERER_REFIT_MS } from '@features/terminal/terminalTiming';
 import { TERMINAL_RESIZE_SETTLE_MS } from '@features/terminal/terminalResizeController';
-import { getTerminalHostVisibility } from '@features/terminal/terminalHostVisibility';
 
 class CapturingResizeObserver {
   static instances: CapturingResizeObserver[] = [];
@@ -67,6 +66,7 @@ describe('XtermTerminal resize guard', () => {
   const entry = {
     sessionId: 'pty-test',
     hostEl,
+    hostVisible: true,
     get webglAddon() {
       return webglAddon;
     },
@@ -99,6 +99,7 @@ describe('XtermTerminal resize guard', () => {
     terminal.resize.mockClear();
     terminal.refresh.mockClear();
     entry.onGridApplied = undefined;
+    entry.hostVisible = true;
     poolInternals.pool.set('pty-test', entry);
     gridInternals().pendingGrid.clear();
     gridInternals().gridScheduled.clear();
@@ -528,17 +529,17 @@ describe('XtermTerminal resize guard', () => {
 
   it('卸载窗格时把宿主登记为不可见（后台标签降级）', () => {
     const view = render(<XtermTerminal sessionId="pty-test" />);
-    expect(getTerminalHostVisibility('pty-test')).toBe(true);
+    expect(terminalXtermPool.getHostVisible('pty-test')).toBe(true);
     view.unmount();
-    expect(getTerminalHostVisibility('pty-test')).toBe(false);
+    expect(terminalXtermPool.getHostVisible('pty-test')).toBe(false);
   });
 
   it('先 release 再卸载时不会写回残留不可见键（未知 id 默认可见）', () => {
     const view = render(<XtermTerminal sessionId="pty-test" hostVisible={false} />);
-    expect(getTerminalHostVisibility('pty-test')).toBe(false);
+    expect(terminalXtermPool.getHostVisible('pty-test')).toBe(false);
     terminalXtermPool.release('pty-test');
-    expect(getTerminalHostVisibility('pty-test')).toBe(true);
+    expect(terminalXtermPool.getHostVisible('pty-test')).toBe(true);
     view.unmount();
-    expect(getTerminalHostVisibility('pty-test')).toBe(true);
+    expect(terminalXtermPool.getHostVisible('pty-test')).toBe(true);
   });
 });

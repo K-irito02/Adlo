@@ -6,11 +6,6 @@ import {
   PARSE_BUDGET_VISIBLE,
   parseBudgetFor,
 } from '../terminalOutputPacing';
-import {
-  clearTerminalHostVisibility,
-  getTerminalHostVisibility,
-  setTerminalHostVisibility,
-} from '../terminalHostVisibility';
 
 describe('isTerminalSessionVisible', () => {
   it('宿主显式可见且窗口未最小化时可见', () => {
@@ -25,16 +20,6 @@ describe('isTerminalSessionVisible', () => {
     } finally {
       Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     }
-  });
-});
-
-describe('terminalHostVisibility', () => {
-  it('渲染侧登记可见性，未登记默认可见', () => {
-    expect(getTerminalHostVisibility('unknown')).toBe(true);
-    setTerminalHostVisibility('s1', false);
-    expect(getTerminalHostVisibility('s1')).toBe(false);
-    clearTerminalHostVisibility('s1');
-    expect(getTerminalHostVisibility('s1')).toBe(true);
   });
 });
 

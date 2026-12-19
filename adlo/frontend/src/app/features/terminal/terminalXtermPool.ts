@@ -13,11 +13,6 @@ import {
 } from './terminalPerfCounters';
 import { installCursorLineReflowPatch } from './xtermCursorReflow';
 import { isTerminalSessionVisible } from './terminalOutputPacing';
-import {
-  getTerminalHostVisibility,
-  setTerminalHostVisibility,
-  clearTerminalHostVisibility,
-} from './terminalHostVisibility';
 import { scheduleTerminalFrame } from './terminalTiming';
 import { TerminalWritePacer } from './terminalWritePacer';
 import { TerminalGridCommitter } from './terminalGridCommitter';
@@ -46,6 +41,8 @@ export interface PooledXterm {
   fitAddon: FitAddon;
   hostEl: HTMLDivElement;
   sessionId: string;
+  /** 宿主可见性（由挂载侧经池写入；随条目生命周期存在，release/rekey 自然丢弃或重置）。 */
+  hostVisible: boolean;
   /** TUI（备用屏幕）期间启用的 WebGL 渲染器；shell 不加载。 */
   webglAddon?: WebglAddon;
   /**
@@ -298,7 +295,6 @@ export class TerminalXtermPool {
       this.pacer.drop(fromSessionId);
       this.pacer.dropPending(fromSessionId);
       this.grid.drop(fromSessionId);
-      clearTerminalHostVisibility(fromSessionId);
       dropSessionCounters(fromSessionId);
       return false;
     }
@@ -306,14 +302,13 @@ export class TerminalXtermPool {
     this.pacer.rekeySession(fromSessionId, toSessionId);
     dropSessionCounters(fromSessionId);
     this.grid.drop(fromSessionId);
-    clearTerminalHostVisibility(fromSessionId);
     this.disableWebgl(fromSessionId);
     this.pool.delete(fromSessionId);
     entry.sessionId = toSessionId;
+    entry.hostVisible = false;
     // 旧会话的视图（及其尺寸上报回调）已卸载：清掉，等新视图重新注册。
     entry.onGridApplied = undefined;
     this.pool.set(toSessionId, entry);
-    setTerminalHostVisibility(toSessionId, false);
     try {
       // RIS（`\x1bc`）会重建 Buffer 实例：解析完成后再装一次光标行补丁，
       // 否则复用窗格之后 resize 时光标不再跟随（reset 不保留我们包装的 resize）。
@@ -377,14 +372,22 @@ export class TerminalXtermPool {
   }
 
   /**
-   * 挂载侧上报宿主可见性。仅对池内仍存在的会话写入登记表：关闭 / 改名后的迟到
+   * 读取池条目的宿主可见性（未知 / 已释放 id 按默认可见处理）。
+   */
+  getHostVisible(sessionId: string): boolean {
+    return this.get(sessionId)?.hostVisible ?? true;
+  }
+
+  /**
+   * 挂载侧上报宿主可见性。仅对池内仍存在的会话写入条目字段：关闭 / 改名后的迟到
    * 卸载清理落入「未知 id 直接返回」分支。
    */
   setHostVisible(sessionId: string, visible: boolean): void {
-    if (!this.get(sessionId)) {
+    const entry = this.get(sessionId);
+    if (!entry) {
       return;
     }
-    setTerminalHostVisibility(sessionId, visible);
+    entry.hostVisible = visible;
   }
 
   /**
@@ -527,6 +530,7 @@ export class TerminalXtermPool {
       fitAddon,
       hostEl,
       sessionId,
+      hostVisible: true,
     };
     this.pool.set(sessionId, entry);
     termDebug('acquire.create', {
@@ -557,7 +561,6 @@ export class TerminalXtermPool {
 
   release(sessionId: string): void {
     this.dropPending(sessionId);
-    clearTerminalHostVisibility(sessionId);
     this.pacer.drop(sessionId);
     this.grid.drop(sessionId);
     dropSessionCounters(sessionId);
@@ -593,7 +596,7 @@ export class TerminalXtermPool {
     if (!entry || !entry.hostEl.isConnected) {
       return false;
     }
-    return isTerminalSessionVisible(getTerminalHostVisibility(sessionId));
+    return isTerminalSessionVisible(entry.hostVisible ?? true);
   }
 
   /**

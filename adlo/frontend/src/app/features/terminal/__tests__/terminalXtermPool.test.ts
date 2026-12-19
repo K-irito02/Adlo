@@ -3,7 +3,6 @@ import type { Terminal } from '@xterm/xterm';
 import { useAppStore } from '@stores/slicedStore';
 import { recordOutputFrame, snapshotTerminalPerf } from '../terminalPerfCounters';
 import { terminalXtermPool } from '../terminalXtermPool';
-import { getTerminalHostVisibility, setTerminalHostVisibility } from '../terminalHostVisibility';
 
 const xtermMock = vi.hoisted(() => ({
   writes: [] as string[],
@@ -427,10 +426,10 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     document.body.appendChild(container);
 
     terminalXtermPool.write(from, 'stale');
-    setTerminalHostVisibility(from, true);
+    terminalXtermPool.setHostVisible(from, true);
     expect(terminalXtermPool.rekey(from, to)).toBe(false);
     // 条目不存在：清掉旧键后未知 id 回到默认可见，不留墓碑。
-    expect(getTerminalHostVisibility(from)).toBe(true);
+    expect(terminalXtermPool.getHostVisible(from)).toBe(true);
     terminalXtermPool.acquire(from, container);
 
     expect(xtermMock.writes).not.toContain('stale');
@@ -446,12 +445,12 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     document.body.appendChild(container);
 
     terminalXtermPool.acquire(oldId, container);
-    setTerminalHostVisibility(oldId, true);
+    terminalXtermPool.setHostVisible(oldId, true);
     terminalXtermPool.write(newId, 'late-first-prompt');
     terminalXtermPool.rekey(oldId, newId);
     // 旧键删除（回到默认可见），新键保持不可见直到新视图挂载上报。
-    expect(getTerminalHostVisibility(oldId)).toBe(true);
-    expect(getTerminalHostVisibility(newId)).toBe(false);
+    expect(terminalXtermPool.getHostVisible(oldId)).toBe(true);
+    expect(terminalXtermPool.getHostVisible(newId)).toBe(false);
     terminalXtermPool.acquire(newId, container);
 
     expect(xtermMock.writes).toContain('late-first-prompt');
@@ -563,14 +562,14 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
     const internals = pacerInternals();
-    setTerminalHostVisibility(sessionId, false);
+    terminalXtermPool.setHostVisible(sessionId, false);
     internals.enqueue(sessionId, 'b'.repeat(100 * 1024));
     internals.flushScheduled(sessionId);
     expect(xtermMock.writes[0]).toHaveLength(8 * 1024);
     expect(internals.bytes.get(sessionId)).toBe(92 * 1024);
 
     // 切回可见：同样一次落地吃掉剩余全部。
-    setTerminalHostVisibility(sessionId, true);
+    terminalXtermPool.setHostVisible(sessionId, true);
     internals.flushScheduled(sessionId);
     expect(xtermMock.writes[1]).toHaveLength(92 * 1024);
 
@@ -585,7 +584,7 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
     const internals = pacerInternals();
-    setTerminalHostVisibility(sessionId, false);
+    terminalXtermPool.setHostVisible(sessionId, false);
     // 让 8 KiB 预算边界正好落在 😀 的两个码元之间。
     const chunk = 'a'.repeat(8191) + '😀' + 'c'.repeat(64);
     internals.enqueue(sessionId, chunk);
@@ -621,7 +620,7 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
-    setTerminalHostVisibility(sessionId, false);
+    terminalXtermPool.setHostVisible(sessionId, false);
 
     terminalXtermPool.write(sessionId, 'b'.repeat(100 * 1024));
 
@@ -639,7 +638,7 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
-    setTerminalHostVisibility(sessionId, false);
+    terminalXtermPool.setHostVisible(sessionId, false);
 
     // 首帧积压已 ≥2 MiB：直接按可见预算落地 256 KiB，不被隐藏预算饿住。
     terminalXtermPool.write(sessionId, 'c'.repeat(2 * 1024 * 1024 + 4096));
@@ -658,7 +657,7 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
-    setTerminalHostVisibility(sessionId, false);
+    terminalXtermPool.setHostVisible(sessionId, false);
 
     terminalXtermPool.write(sessionId, 'd'.repeat(3 * 1024 * 1024));
     terminalXtermPool.write(sessionId, 'e'.repeat(2 * 1024 * 1024));
@@ -728,20 +727,103 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     }
   });
 
+  it('rekey 在途未确认时旧解析回调仍释放新会话头寸', () => {
+    const from = 'pool-test-rekey-flight-from';
+    const to = 'pool-test-rekey-flight-to';
+    xtermMock.writes.length = 0;
+    xtermMock.callbacks.length = 0;
+    xtermMock.deferWriteCallbacks = true;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    try {
+      terminalXtermPool.acquire(from, container);
+      terminalXtermPool.write(from, 'r'.repeat(256 * 1024));
+      expect(
+        terminalXtermPool.pacer.snapshot().find((s) => s.sessionId === from)?.inFlightBytes,
+      ).toBe(256 * 1024);
+      expect(terminalXtermPool.rekey(from, to)).toBe(true);
+      expect(
+        terminalXtermPool.pacer.snapshot().find((s) => s.sessionId === to)?.inFlightBytes,
+      ).toBe(256 * 1024);
+
+      xtermMock.callbacks.shift()?.();
+      expect(
+        terminalXtermPool.pacer.snapshot().find((s) => s.sessionId === to)?.inFlightBytes ?? 0,
+      ).toBe(0);
+    } finally {
+      xtermMock.deferWriteCallbacks = false;
+      xtermMock.callbacks.length = 0;
+      terminalXtermPool.release(to);
+      container.remove();
+    }
+  });
+
+  it('在途已满时入队不再同步溢出到 xterm（等待解析回调释放头寸）', () => {
+    const sessionId = 'pool-test-headroom-zero';
+    xtermMock.writes.length = 0;
+    xtermMock.callbacks.length = 0;
+    xtermMock.deferWriteCallbacks = true;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    try {
+      terminalXtermPool.acquire(sessionId, container);
+      const pacer = pacerInternals();
+      terminalXtermPool.write(sessionId, 'h'.repeat(5 * 1024 * 1024));
+      for (let i = 0; i < 20; i += 1) {
+        pacer.flushScheduled(sessionId);
+      }
+      expect(xtermMock.writes).toHaveLength(16);
+      const backlogBefore = pacer.bytes.get(sessionId) ?? 0;
+
+      pacer.enqueue(sessionId, 'z'.repeat(2 * 1024 * 1024));
+      expect(xtermMock.writes).toHaveLength(16);
+      expect(pacer.bytes.get(sessionId)).toBe(backlogBefore + 2 * 1024 * 1024);
+    } finally {
+      xtermMock.deferWriteCallbacks = false;
+      xtermMock.callbacks.length = 0;
+      terminalXtermPool.release(sessionId);
+      container.remove();
+    }
+  });
+
+  it('flushSync 写入抛错时批次回队首并可在下一帧重试落地', () => {
+    const sessionId = 'pool-test-flush-sync-retry';
+    xtermMock.writes.length = 0;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    try {
+      terminalXtermPool.acquire(sessionId, container);
+      const pacer = pacerInternals();
+      pacer.enqueue(sessionId, 'sync-retry');
+      xtermMock.failNextWrites = 1;
+      const flushed = terminalXtermPool.pacer.flushSync(sessionId);
+      expect(flushed).toBe(0);
+      expect(pacer.bytes.get(sessionId)).toBe('sync-retry'.length);
+
+      pacer.flushScheduled(sessionId);
+      expect(xtermMock.writes).toContain('sync-retry');
+      expect(pacer.bytes.get(sessionId) ?? 0).toBe(0);
+    } finally {
+      xtermMock.failNextWrites = 0;
+      terminalXtermPool.release(sessionId);
+      container.remove();
+    }
+  });
+
   it('rekey 复用窗格时丢弃旧 sessionId 的计数，不随重启累积', () => {
     const from = 'pool-test-rekey-from';
     const to = 'pool-test-rekey-to';
     const container = document.createElement('div');
     document.body.appendChild(container);
     terminalXtermPool.acquire(from, container);
-    setTerminalHostVisibility(from, true);
+    terminalXtermPool.setHostVisible(from, true);
     terminalXtermPool.write(from, 'abc');
     expect(snapshotTerminalPerf().sessions.some((s) => s.sessionId === from)).toBe(true);
 
     expect(terminalXtermPool.rekey(from, to)).toBe(true);
     expect(snapshotTerminalPerf().sessions.some((s) => s.sessionId === from)).toBe(false);
-    expect(getTerminalHostVisibility(from)).toBe(true);
-    expect(getTerminalHostVisibility(to)).toBe(false);
+    expect(terminalXtermPool.getHostVisible(from)).toBe(true);
+    expect(terminalXtermPool.getHostVisible(to)).toBe(false);
 
     terminalXtermPool.release(to);
     container.remove();
@@ -752,10 +834,11 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     const to = 'pool-test-rekey-webgl-to';
     const dispose = vi.fn();
     const entry = {
-      terminal: { write: vi.fn() },
+      terminal: { write: vi.fn(), loadAddon: vi.fn() },
       fitAddon: {},
       hostEl: document.createElement('div'),
       sessionId: from,
+      hostVisible: true,
       webglAddon: { dispose } as { dispose: () => void } | undefined,
     };
     const internals = terminalXtermPool as unknown as {
@@ -767,6 +850,10 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     expect(dispose).toHaveBeenCalledTimes(1);
     expect(entry.webglAddon).toBeUndefined();
 
+    // 新会话挂载后可重新启用 WebGL 渲染器。
+    terminalXtermPool.enableWebgl(to);
+    expect(entry.webglAddon).toBeTruthy();
+
     internals.pool.delete(to);
   });
 
@@ -776,12 +863,12 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
     terminalXtermPool.setHostVisible(sessionId, false);
-    expect(getTerminalHostVisibility(sessionId)).toBe(false);
+    expect(terminalXtermPool.getHostVisible(sessionId)).toBe(false);
 
     terminalXtermPool.release(sessionId);
-    // 模拟卸载晚于 release：未知 id 被忽略，登记表回到默认可见。
+    // 模拟卸载晚于 release：未知 id 被忽略，默认可见。
     terminalXtermPool.setHostVisible(sessionId, false);
-    expect(getTerminalHostVisibility(sessionId)).toBe(true);
+    expect(terminalXtermPool.getHostVisible(sessionId)).toBe(true);
     container.remove();
   });
 
@@ -791,7 +878,7 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     terminalXtermPool.acquire(sessionId, container);
-    setTerminalHostVisibility(sessionId, true);
+    terminalXtermPool.setHostVisible(sessionId, true);
     container.remove();
 
     terminalXtermPool.write(sessionId, 'x'.repeat(100 * 1024));

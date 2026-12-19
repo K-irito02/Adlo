@@ -35,7 +35,7 @@ export interface TerminalWritePacerHooks {
   scheduleFrame: (callback: () => void) => void;
   /** 一批字节落地完成（解析回调之后）；`error` 存在表示写入抛错。 */
   onFlush: (event: TerminalWriteFlushEvent) => void;
-  /** 队列触及内存上限，先同步落地了现有积压。 */
+  /** 队列触及内存上限，按在途头寸有界同步溢出队首字节（或头寸用尽时仅记录停发遥测）。 */
   onOverflow: (sessionId: string, flushedBytes: number, incomingBytes: number) => void;
   /** 首屏缓冲超限被整段丢弃（实例尚未建立）。 */
   onPendingOverflow: (sessionId: string, bufferedBytes: number) => void;
@@ -45,8 +45,9 @@ export class TerminalWritePacer {
   private buffers = new Map<string, string[]>();
   /** 每会话待写字节数（与 `buffers` 同步维护）。 */
   private bytes = new Map<string, number>();
-  /** 每会话已交给 xterm、但解析回调尚未返回的字节数。 */
-  private inFlightBytes = new Map<string, number>();
+  /** 每会话已交给 xterm、但解析回调尚未返回的字节账本（对象随 rekey 转移，旧回调仍指向同一账本）。 */
+  private inFlightCounters = new Map<string, { bytes: number }>();
+  private overflowStalled = new Set<string>();
   private scheduled = new Set<string>();
   /** 池条目尚未建立时的输出缓冲：shell 首次提示符可能早于 xterm 挂载。 */
   private pendingOutput = new Map<string, string>();
@@ -77,15 +78,14 @@ export class TerminalWritePacer {
     if (bufferedBytes > 0 && bufferedBytes + data.length > MAX_WRITE_QUEUE_BYTES) {
       const overflowDelta = bufferedBytes + data.length - MAX_WRITE_QUEUE_BYTES;
       const headroom = Math.max(0, MAX_WRITE_QUEUE_BYTES - this.inFlight(sessionId));
-      // 在途接近上限时按剩余头寸缩小同步溢出，避免把整段积压一次交给 xterm；
-      // 头寸用尽后退回只补溢出差额，保持待写队列不越过上限。
-      const spillBudget = Math.min(
-        bufferedBytes,
-        headroom > 0 ? Math.min(overflowDelta, headroom) : overflowDelta,
-      );
+      // 有界同步溢出只消耗在途剩余头寸；头寸用尽时不再把积压交给 xterm，等解析回调释放后再继续。
+      const spillBudget = Math.min(bufferedBytes, overflowDelta, headroom);
       const flushed = spillBudget > 0 ? this.spillBounded(sessionId, spillBudget) : 0;
       if (flushed > 0) {
         this.hooks.onOverflow(sessionId, flushed, data.length);
+      } else if (headroom <= 0 && !this.overflowStalled.has(sessionId)) {
+        this.overflowStalled.add(sessionId);
+        this.hooks.onOverflow(sessionId, 0, data.length);
       }
     }
     const chunks = this.buffers.get(sessionId) ?? [];
@@ -114,15 +114,18 @@ export class TerminalWritePacer {
     try {
       written = this.handOff(sessionId, joined);
     } catch (error) {
+      // 同步落地抛错：整批放回队首并恢复调度，避免改网格 / 复用时丢输出。
+      this.prepend(sessionId, joined);
       this.hooks.onFlush({
         sessionId,
         bytes: joined.length,
         elapsedMs: performance.now() - start,
         sync: true,
         hidden: null,
-        remaining: 0,
+        remaining: this.bytes.get(sessionId) ?? 0,
         error,
       });
+      this.ensureScheduled(sessionId);
       return 0;
     }
     if (!written) {
@@ -149,6 +152,9 @@ export class TerminalWritePacer {
     const backlog = this.bytes.get(sessionId) ?? 0;
     const hidden = !this.hooks.isHostVisible(sessionId);
     const headroom = Math.max(0, MAX_WRITE_QUEUE_BYTES - this.inFlight(sessionId));
+    if (headroom > 0) {
+      this.overflowStalled.delete(sessionId);
+    }
     const budget = Math.min(parseBudgetFor(hidden, backlog), headroom);
     if (budget <= 0) {
       this.ensureScheduled(sessionId);
@@ -257,27 +263,32 @@ export class TerminalWritePacer {
   drop(sessionId: string): void {
     this.buffers.delete(sessionId);
     this.bytes.delete(sessionId);
-    this.inFlightBytes.delete(sessionId);
+    this.inFlightCounters.delete(sessionId);
+    this.overflowStalled.delete(sessionId);
     this.scheduled.delete(sessionId);
   }
 
-  /** 池条目改名复用时，把旧会话的在途字节账本交给新会话。 */
+  /** 池条目改名复用时，把旧会话的在途账本对象交给新会话（旧解析回调仍扣减同一对象）。 */
   rekeySession(fromSessionId: string, toSessionId: string): void {
     if (fromSessionId === toSessionId) {
       return;
     }
-    const flight = this.inFlightBytes.get(fromSessionId) ?? 0;
-    if (flight <= 0) {
-      this.inFlightBytes.delete(fromSessionId);
+    const counter = this.inFlightCounters.get(fromSessionId);
+    if (!counter) {
       return;
     }
-    this.inFlightBytes.set(toSessionId, (this.inFlightBytes.get(toSessionId) ?? 0) + flight);
-    this.inFlightBytes.delete(fromSessionId);
+    this.inFlightCounters.delete(fromSessionId);
+    this.overflowStalled.delete(fromSessionId);
+    const existing = this.inFlightCounters.get(toSessionId);
+    if (existing && existing !== counter) {
+      counter.bytes += existing.bytes;
+    }
+    this.inFlightCounters.set(toSessionId, counter);
   }
 
   /** 性能探针用快照（按会话积压 + 在途）。 */
   snapshot(): { sessionId: string; backlogBytes: number; inFlightBytes: number }[] {
-    const ids = new Set([...this.bytes.keys(), ...this.inFlightBytes.keys()]);
+    const ids = new Set([...this.bytes.keys(), ...this.inFlightCounters.keys()]);
     return [...ids].map((sessionId) => ({
       sessionId,
       backlogBytes: this.bytes.get(sessionId) ?? 0,
@@ -286,7 +297,16 @@ export class TerminalWritePacer {
   }
 
   private inFlight(sessionId: string): number {
-    return this.inFlightBytes.get(sessionId) ?? 0;
+    return this.inFlightCounters.get(sessionId)?.bytes ?? 0;
+  }
+
+  private counterFor(sessionId: string): { bytes: number } {
+    let counter = this.inFlightCounters.get(sessionId);
+    if (!counter) {
+      counter = { bytes: 0 };
+      this.inFlightCounters.set(sessionId, counter);
+    }
+    return counter;
   }
 
   /** 有积压且当前未排帧时补排一帧（写入完成 / 抛错回队 / 在途头寸释放后）。 */
@@ -304,8 +324,9 @@ export class TerminalWritePacer {
   /** 交给 xterm 并在解析回调返回时释放对应在途字节；抛错 / 失败主路径当场释放。 */
   private handOff(sessionId: string, data: string, onParsed?: () => void): boolean {
     const size = data.length;
-    if (size > 0) {
-      this.inFlightBytes.set(sessionId, this.inFlight(sessionId) + size);
+    const counter = size > 0 ? this.counterFor(sessionId) : null;
+    if (counter) {
+      counter.bytes += size;
     }
     let settled = false;
     const release = () => {
@@ -313,15 +334,10 @@ export class TerminalWritePacer {
         return;
       }
       settled = true;
-      if (size <= 0) {
+      if (!counter) {
         return;
       }
-      const rest = this.inFlight(sessionId) - size;
-      if (rest <= 0) {
-        this.inFlightBytes.delete(sessionId);
-      } else {
-        this.inFlightBytes.set(sessionId, rest);
-      }
+      counter.bytes = Math.max(0, counter.bytes - size);
     };
     const handleParsed = () => {
       if (settled) {
