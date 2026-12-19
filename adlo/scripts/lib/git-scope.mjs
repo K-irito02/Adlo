@@ -146,6 +146,13 @@ export function resolveBase(git, explicit = null) {
   return { base: "HEAD", fallback: "HEAD" };
 }
 
+function splitLines(text) {
+  return String(text ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 function normalizeGitPath(file) {
   return String(file ?? "").replace(/\\/g, "/");
 }
@@ -181,16 +188,29 @@ function parseNameStatusEntries(raw) {
 }
 
 /**
- * Collect tracked changes vs `base` plus untracked non-ignored files in one
- * shared changed-set. Returned paths are repository-root relative.
+ * Collect tracked changes vs `base` plus untracked non-ignored files.
+ * Returned paths are repository-root relative.
  *
- * `diffFilter` defaults to `ACMR` and filters `tracked`/`files` statuses (pass
- * `null` to include deletions as before). 当前实现固定传 `--diff-filter=ACMRD`，
- * 让 `statusEntries` 覆盖删除项供缓存摘要使用：
- * `Map<repo-relative path, null | '<deleted>'>`, renames/copies use the new
- * path, untracked files map to `null`.
+ * 默认（未传 `detailed`）保持原口径：`git diff --name-only --diff-filter=<diffFilter>`
+ * 与逐行未跟踪列表，返回 `{ tracked, untracked, files }`。
+ * 传 `{ detailed: true }` 时改用一次 `--name-status -z --diff-filter=ACMRD` 查询，
+ * 额外返回 `statusEntries: Map<repo-relative path, null | '<deleted>'>`（含删除项，
+ * 供缓存摘要使用）；`diffFilter` 仍只过滤 `tracked` / `files`。
  */
-export function changedFiles(git, base, { diffFilter = "ACMR" } = {}) {
+export function changedFiles(git, base, { diffFilter = "ACMR", detailed = false } = {}) {
+  if (!detailed) {
+    const trackedArgs = ["diff", "--name-only"];
+    if (diffFilter) {
+      trackedArgs.push(`--diff-filter=${diffFilter}`);
+    }
+    trackedArgs.push(base);
+    const tracked = splitLines(git(trackedArgs));
+    const untracked = splitLines(
+      git(["ls-files", "--others", "--exclude-standard", "--full-name"]),
+    );
+    const files = [...new Set([...tracked, ...untracked])];
+    return { tracked, untracked, files };
+  }
   const allowedStatuses = diffFilter ? new Set(diffFilter) : null;
   const rawStatus = git(["diff", "--name-status", "-z", "--diff-filter=ACMRD", base], {
     trim: false,

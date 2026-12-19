@@ -157,7 +157,7 @@ test("changedFiles returns raw non-ASCII paths, tracked modifications and untrac
     writeFileSync(path.join(sourceDir, "new file.ts"), "export const y = 2;\n");
 
     const git = createGit(repo.dir);
-    const changed = changedFiles(git, base);
+    const changed = changedFiles(git, base, { detailed: true });
     assert.ok(changed.tracked.includes("adlo/文件.txt"));
     assert.ok(!changed.tracked.some((file) => file.includes("删除.txt")));
     assert.ok(changed.untracked.includes("adlo/新文件.ts"));
@@ -177,9 +177,13 @@ test("changedFiles returns raw non-ASCII paths, tracked modifications and untrac
       ["adlo/new file.ts", "adlo/删除.txt", "adlo/文件.txt", "adlo/新文件.ts"].sort(),
     );
 
-    const allStatuses = changedFiles(git, base, { diffFilter: null });
+    const allStatuses = changedFiles(git, base, { diffFilter: null, detailed: true });
     assert.ok(allStatuses.tracked.includes("adlo/删除.txt"));
     assert.equal(allStatuses.statusEntries.get("adlo/删除.txt"), "<deleted>");
+
+    const legacy = changedFiles(git, base);
+    assert.equal("statusEntries" in legacy, false);
+    assert.deepEqual(legacy.tracked, ["adlo/文件.txt"]);
   } finally {
     repo.cleanup();
   }
@@ -201,7 +205,7 @@ test("changedFiles makes two git calls and parses -z rename/copy/delete status r
       return { status: 0, stdout: "untracked.ts\0", stderr: "" };
     },
   });
-  const result = changedFiles(git, "base");
+  const result = changedFiles(git, "base", { detailed: true });
   assert.equal(calls.length, 2);
   const diffArgs = calls[0];
   assert.ok(diffArgs.includes("--name-status"));
@@ -222,7 +226,7 @@ test("changedFiles makes two git calls and parses -z rename/copy/delete status r
     ],
   );
 
-  const withDeletions = changedFiles(git, "base", { diffFilter: null });
+  const withDeletions = changedFiles(git, "base", { diffFilter: null, detailed: true });
   assert.deepEqual(withDeletions.tracked, ["new.ts", "copy.ts", "gone.ts"]);
 });
 

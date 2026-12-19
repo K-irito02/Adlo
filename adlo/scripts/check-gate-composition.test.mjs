@@ -301,7 +301,7 @@ test("diff gates use the shared git scope and check:changed passes its base to a
   );
   assert.match(changed, /from '\.\.\/\.\.\/scripts\/lib\/git-scope\.mjs'/);
   assert.match(changed, /resolveBase\(git, options\.base\)/);
-  assert.match(changed, /changedFiles\(git, base\)/);
+  assert.match(changed, /changedFiles\(git, base, \{ detailed: true \}\)/);
   assert.doesNotMatch(changed, /function resolveBase\(/);
 
   const lines = changed.split(/\r?\n/);

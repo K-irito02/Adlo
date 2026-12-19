@@ -324,7 +324,7 @@ if (fallback === 'HEAD') {
     '[check:changed] WARNING: no origin/HEAD and no origin/main; base=HEAD makes the affected scope empty — gates may be vacuous.',
   );
 }
-const { files: repoChanged, statusEntries } = changedFiles(git, base);
+const { files: repoChanged, statusEntries } = changedFiles(git, base, { detailed: true });
 const plan = planForChanged({ changed: repoChanged, options: { frontendPrefix: prefix } });
 const gates = plan.gates;
 const changed = plan.files.frontend;
