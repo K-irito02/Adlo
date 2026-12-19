@@ -171,6 +171,34 @@ describe('ClipboardHistoryList', () => {
     }
   });
 
+  it('does not fetch or poll while hidden until visibility resumes', () => {
+    vi.useFakeTimers();
+    let hidden = true;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (hidden ? 'hidden' : 'visible'),
+    });
+    try {
+      const { fetchClipboardHistory, unmount } = renderList();
+      expect(fetchClipboardHistory).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(20000);
+      expect(fetchClipboardHistory).not.toHaveBeenCalled();
+
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(fetchClipboardHistory).toHaveBeenCalledTimes(1);
+      expect(fetchClipboardHistory).toHaveBeenLastCalledWith(true);
+      vi.advanceTimersByTime(10000);
+      expect(fetchClipboardHistory).toHaveBeenCalledTimes(2);
+      unmount();
+    } finally {
+      Reflect.deleteProperty(document, 'hidden');
+      Reflect.deleteProperty(document, 'visibilityState');
+      vi.useRealTimers();
+    }
+  });
+
   it('auto-loads the next page when the list scrolls near the bottom', () => {
     const items = Array.from({ length: 40 }, (_, i) => makeItem(String(i), `item-${i}`));
     renderList({ clipboardHistory: items });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { useTCopy } from '@i18n/useTCopy';
 import { useAppStore } from '@stores/slicedStore';
 import { useAppActions } from '@hooks/useAppActions';
+import { useVisibilityPolling } from '@hooks/useVisibilityPolling';
 import type { DshVersionSourceMode } from '@shared/ipc/dsh';
 import { createDshVersionBridge } from './dshVersionBridge';
 import { useDshGroupReset } from './useDshGroupReset';
@@ -40,20 +41,15 @@ export function useDshSettings() {
   }, [actions]);
 
   // 轻量运行状态轮询（外部进程无法发事件，只能低频兜底）；页面隐藏时暂停。
-  useEffect(() => {
-    const tick = () => {
-      if (document.hidden) {
-        return;
-      }
+  useVisibilityPolling({
+    active: true,
+    intervalMs: dshFastPoll ? 1000 : 5000,
+    // 挂载/快慢档切换不立即拉取，仅在恢复可见时补一次。
+    immediate: false,
+    tick: () => {
       void actions.fetchDshRunning(true);
-    };
-    const id = window.setInterval(tick, dshFastPoll ? 1000 : 5000);
-    document.addEventListener('visibilitychange', tick);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener('visibilitychange', tick);
-    };
-  }, [actions, dshFastPoll]);
+    },
+  });
 
   // 聚合信号：版本来源=自动 → 默认（供侧边栏 DSH 行禁用）；sourceStatus 未知时 fail-open。
   const versionSourceAtDefault = (sourceStatus?.config.version_source ?? 'auto') === 'auto';

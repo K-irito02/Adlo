@@ -4,6 +4,7 @@ import { EmptyRow, LoadingRow } from '@components/LoadingRow';
 import { TooltipSimple } from '@components/Tooltip';
 import { CustomScrollArea } from '@features/file-tree/CustomScrollArea';
 import { usePersistedScrollTop } from '@hooks/usePersistedScrollTop';
+import { useVisibilityPolling, type VisibilityPollingTrigger } from '@hooks/useVisibilityPolling';
 import { useTCopy } from '@i18n/useTCopy';
 import type { ClipboardItem } from '@shared/ipc/clipboard';
 import { ClipboardHistoryHeader, CLIPBOARD_SEARCH_PANEL_ID } from './ClipboardHistoryHeader';
@@ -26,7 +27,7 @@ const AUTO_LOAD_MORE_THRESHOLD_PX = 48;
  * - 条目按类型筛选 + 搜索词（大小写/全字/正则）联合过滤
  * - 列表用 CustomScrollArea 承载（与文件树一致的自定义滚动条）
  * - 空态使用 EmptyRow（居中、无句号）
- * - 挂载时（active=true）触发 fetchClipboardHistory()
+ * - 挂载且页面可见时（active=true）触发 fetchClipboardHistory()
  * - 订阅剪贴板推送（`clipboard.onChanged`），变化到达即立即重取（100ms 节流合并突发），
  *   数十毫秒内出现新条目；10s 轮询仅作兜底，页面隐藏时暂停、恢复可见时立即刷新并恢复轮询
  * - `active=false`（左栏折叠）时暂停拉取、轮询与推送订阅
@@ -68,32 +69,19 @@ export function ClipboardHistoryList({ active = true }: { active?: boolean } = {
     setViewerItem(null);
   }, []);
 
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-    let timerId: number;
-    const poll = () => {
-      void fetchClipboardHistory(true);
-    };
-    const onVisibilityChange = () => {
-      // 先清掉可能存在的旧 interval：连续两次非 hidden 事件不该泄漏前一个计时器。
-      window.clearInterval(timerId);
-      if (document.hidden) {
-        return;
-      }
-      poll();
-      timerId = window.setInterval(poll, REFRESH_INTERVAL_MS);
-    };
+  const pollClipboard = useCallback(
+    (trigger: VisibilityPollingTrigger) => {
+      // 首次激活沿用非后台拉取展示加载态；轮询与可见恢复走后台静默刷新。
+      void fetchClipboardHistory(trigger !== 'immediate');
+    },
+    [fetchClipboardHistory],
+  );
 
-    void fetchClipboardHistory();
-    timerId = window.setInterval(poll, REFRESH_INTERVAL_MS);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      window.clearInterval(timerId);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [active, fetchClipboardHistory]);
+  useVisibilityPolling({
+    active,
+    intervalMs: REFRESH_INTERVAL_MS,
+    tick: pollClipboard,
+  });
 
   // 剪贴板推送：收到变化信号即重取，采用前缘+后缘 100ms 节流——首个变化立即刷新（前缘），
   // 节流窗内到达的变化合并为窗口结束时的一次补刷（后缘），保证每次变化 ~100ms 内可见；

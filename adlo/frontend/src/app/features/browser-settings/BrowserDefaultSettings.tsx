@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAppStore } from '@stores/slicedStore';
+import { useVisibilityPolling } from '@hooks/useVisibilityPolling';
 import { useTCopy } from '@i18n/useTCopy';
 import { formatT } from '@i18n/formatT';
 import { DEFAULT_BROWSER_DEFAULT_OPEN_LOCATION } from '@shared/defaultPreferences';
@@ -50,53 +51,18 @@ export function BrowserDefaultSettings({
   useEffect(() => {
     if (!isTauri) {
       setStatus(UNAVAILABLE_DEFAULT_BROWSER_STATUS);
-      return;
     }
-    let timerId: number | null = null;
-    const stopPolling = () => {
-      if (timerId !== null) {
-        window.clearInterval(timerId);
-        timerId = null;
-      }
-    };
-    const startPolling = () => {
-      if (timerId !== null) {
-        return;
-      }
-      timerId = window.setInterval(() => {
-        void refreshStatus();
-      }, POLL_INTERVAL_MS);
-    };
-    const refreshWhileVisible = () => {
-      if (document.visibilityState !== 'visible') {
-        return;
-      }
+  }, [isTauri]);
+
+  // 可见时每 1.5s 轮询；隐藏时不拉取不轮询；窗口 focus 仍立即刷新一次。
+  useVisibilityPolling({
+    active: isTauri,
+    intervalMs: POLL_INTERVAL_MS,
+    tick: () => {
       void refreshStatus();
-      startPolling();
-    };
-    const onFocus = () => {
-      void refreshStatus();
-      if (document.visibilityState === 'visible') {
-        startPolling();
-      }
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void refreshStatus();
-        startPolling();
-        return;
-      }
-      stopPolling();
-    };
-    refreshWhileVisible();
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      stopPolling();
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [isTauri, refreshStatus]);
+    },
+    refreshOnFocus: true,
+  });
 
   const supported = isTauri && status?.supported === true;
   const isDefault = status?.isDefault === true;
