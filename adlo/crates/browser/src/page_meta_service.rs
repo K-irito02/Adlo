@@ -1,5 +1,5 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use adl_errors::AppError;
 
@@ -8,30 +8,126 @@ use crate::meta_merge::{
 };
 use crate::site_meta_cache::{SiteMetaCacheEntry, SiteMetaCacheStore, normalize_cache_key};
 
+/// 成功条目默认容量（对齐前端 `SITE_META_MAX_ENTRIES`）。
+pub const SITE_META_MAX_SUCCESS_ENTRIES: usize = 1200;
+/// favicon data-URI 默认总字节容量（对齐前端 `SITE_META_MAX_FAVICON_CHARS`）。
+/// data-URI 为 base64 ASCII，`.len()` 字节数与前端字符计数同口径。
+pub const SITE_META_MAX_FAVICON_CHARS: usize = 16 * 1024 * 1024;
+/// 失败墓碑条目默认容量。
+pub const SITE_META_MAX_TOMBSTONES: usize = 1800;
+/// 失败墓碑默认最长保留时长：90 天（按 `fetched_at` 到当前时间计算）。
+pub const SITE_META_TOMBSTONE_MAX_AGE_MS: i64 = 90 * 24 * 3600 * 1000;
+
+/// 内存镜像与 SQLite 共用的容量/过期约束。测试通过 `PageMetaService::with_limits`
+/// 注入小值，避免构造上千条目。
+#[derive(Debug, Clone, Copy)]
+pub struct SiteMetaCacheLimits {
+    pub max_success_entries: usize,
+    pub max_favicon_chars: usize,
+    pub max_tombstones: usize,
+    pub tombstone_max_age_ms: i64,
+}
+
+impl Default for SiteMetaCacheLimits {
+    fn default() -> Self {
+        Self {
+            max_success_entries: SITE_META_MAX_SUCCESS_ENTRIES,
+            max_favicon_chars: SITE_META_MAX_FAVICON_CHARS,
+            max_tombstones: SITE_META_MAX_TOMBSTONES,
+            tombstone_max_age_ms: SITE_META_TOMBSTONE_MAX_AGE_MS,
+        }
+    }
+}
+
+type ClockFn = Arc<dyn Fn() -> i64 + Send + Sync>;
+
 pub struct PageMetaService {
     store: Arc<SiteMetaCacheStore>,
-    pub(crate) memory: Mutex<HashMap<String, SiteMetaCacheEntry>>,
+    pub(crate) memory: Arc<Mutex<HashMap<String, SiteMetaCacheEntry>>>,
+    limits: SiteMetaCacheLimits,
+    now_ms: ClockFn,
+}
+
+#[derive(Clone, Copy)]
+struct EntryStats {
+    fetched_at: i64,
+    last_ok_at: i64,
+    favicon_chars: usize,
+}
+
+impl EntryStats {
+    fn from_entry(entry: &SiteMetaCacheEntry) -> Self {
+        Self {
+            fetched_at: entry.fetched_at,
+            last_ok_at: entry.last_ok_at,
+            favicon_chars: entry.favicon_data_uri.len(),
+        }
+    }
+}
+
+struct ReportBlockingOutcome {
+    changed: bool,
+    persist_error: Option<String>,
 }
 
 impl PageMetaService {
     pub fn new(store: Arc<SiteMetaCacheStore>) -> Self {
-        Self { store, memory: Mutex::new(HashMap::new()) }
+        Self::with_limits(store, SiteMetaCacheLimits::default())
+    }
+
+    pub fn with_limits(store: Arc<SiteMetaCacheStore>, limits: SiteMetaCacheLimits) -> Self {
+        Self::with_limits_and_clock(store, limits, Arc::new(chrono_now_ms))
+    }
+
+    fn with_limits_and_clock(
+        store: Arc<SiteMetaCacheStore>,
+        limits: SiteMetaCacheLimits,
+        now_ms: ClockFn,
+    ) -> Self {
+        Self { store, memory: Arc::new(Mutex::new(HashMap::new())), limits, now_ms }
     }
 
     pub async fn preload(&self) -> Result<(), AppError> {
-        // 先持 memory 锁再读 store：与 clear/upsert/remove/report 串行化，避免
-        // preload 读快照 → clear 清空 → preload 把过期快照写回内存的竞态（否则
-        // 内存/磁盘短暂分叉直到重启）。store.get_all 为同步调用，锁内无 await。
-        let mut memory = self.memory.lock().unwrap_or_else(|e| e.into_inner());
-        let all = self.store.get_all()?;
-        for (k, v) in all {
-            memory.entry(k).or_insert(v);
-        }
+        let store = self.store.clone();
+        let memory = self.memory.clone();
+        let limits = self.limits;
+        let now = (self.now_ms)();
+        // 同步 SQLite 读取与淘汰移入阻塞线程池；closure 内先持 memory 锁再读 store，
+        // 与 clear/upsert/remove/report 串行化，避免 preload 读快照 → clear 清空 →
+        // preload 把过期快照写回内存的竞态。锁内无 await。
+        tokio::task::spawn_blocking(move || -> Result<(), AppError> {
+            let mut mem = lock_memory(&memory);
+            let all = store.get_all()?;
+            let mut stats: HashMap<String, EntryStats> =
+                HashMap::with_capacity(mem.len() + all.len());
+            for (k, e) in mem.iter() {
+                stats.insert(k.clone(), EntryStats::from_entry(e));
+            }
+            for (k, e) in all.iter() {
+                stats.entry(k.clone()).or_insert_with(|| EntryStats::from_entry(e));
+            }
+            let evicted = compute_prune_keys(&stats, now, &limits);
+            if !evicted.is_empty() {
+                store.remove(&evicted)?;
+            }
+            let evicted_set: HashSet<&str> = evicted.iter().map(String::as_str).collect();
+            for (k, v) in all {
+                if !evicted_set.contains(k.as_str()) {
+                    mem.entry(k).or_insert(v);
+                }
+            }
+            for k in &evicted {
+                mem.remove(k);
+            }
+            Ok(())
+        })
+        .await
+        .map_err(join_error)??;
         Ok(())
     }
 
     pub fn peek(&self, url: &str) -> Option<SiteMetaCacheEntry> {
-        let memory = self.memory.lock().unwrap_or_else(|e| e.into_inner());
+        let memory = lock_memory(&self.memory);
         memory.get(&normalize_cache_key(url)).cloned()
     }
 
@@ -40,26 +136,24 @@ impl PageMetaService {
     /// 全程持有 memory 锁：先写 store（写失败则不动内存，错误上抛），再清内存，
     /// 避免并发 `report()` 在 store 与内存提交之间插入后被清掉（内存/磁盘分叉）。
     pub fn clear(&self) -> Result<(), AppError> {
-        let mut memory = self.memory.lock().unwrap_or_else(|e| e.into_inner());
+        let mut memory = lock_memory(&self.memory);
         self.store.clear()?;
         memory.clear();
         Ok(())
     }
 
     /// 批量写入缓存条目（前端写路径，与预览端 PUT /site-meta-cache 对齐）。
-    /// 键统一经 `normalize_cache_key` 规范化；内存 + 磁盘同步写入。
-    /// 全程持有 memory 锁：先写 store（写失败则不动内存，错误上抛），再以同一快照
-    /// 提交内存，避免并发 `report()` 的更新在窗口内被旧快照覆盖。
+    /// 键经 `normalize_cache_key` 规范化；内存 + 磁盘同步写入，并按
+    /// `SiteMetaCacheLimits` 在单个 store 事务内淘汰同批键。
     pub fn upsert(&self, entries: &HashMap<String, SiteMetaCacheEntry>) -> Result<(), AppError> {
         let mut normalized = HashMap::with_capacity(entries.len());
         for (url, entry) in entries {
             normalized.insert(normalize_cache_key(url), entry.clone());
         }
-        let mut memory = self.memory.lock().unwrap_or_else(|e| e.into_inner());
-        self.store.upsert(&normalized)?;
-        for (k, v) in &normalized {
-            memory.insert(k.clone(), v.clone());
-        }
+        let now = (self.now_ms)();
+        let mut memory = lock_memory(&self.memory);
+        let evicted = plan_mutation_prune(&memory, &normalized, &[], now, &self.limits);
+        apply_store_and_memory(&self.store, &mut memory, &normalized, &[], &evicted, false)?;
         Ok(())
     }
 
@@ -68,11 +162,10 @@ impl PageMetaService {
     /// 避免并发 `report()` 在窗口内写回的条目被内存侧漏删（store 残留）。
     pub fn remove(&self, urls: &[String]) -> Result<(), AppError> {
         let keys: Vec<String> = urls.iter().map(|u| normalize_cache_key(u)).collect();
-        let mut memory = self.memory.lock().unwrap_or_else(|e| e.into_inner());
-        self.store.remove(&keys)?;
-        for k in &keys {
-            memory.remove(k);
-        }
+        let now = (self.now_ms)();
+        let mut memory = lock_memory(&self.memory);
+        let evicted = plan_mutation_prune(&memory, &HashMap::new(), &keys, now, &self.limits);
+        apply_store_and_memory(&self.store, &mut memory, &HashMap::new(), &keys, &evicted, false)?;
         Ok(())
     }
 
@@ -82,9 +175,11 @@ impl PageMetaService {
     /// 无该 URL 的既有条目时不写入（data-URI 仅在已有 favicon_url 的基础上补全）。
     /// 全程持有 memory 锁（读-改-写与 store 提交、内存提交同一临界区）：写失败则
     /// 不动内存，错误上抛；同时保证与并发 `report()` 串行化，不丢失其标题/图标更新。
+    /// 更新后的 data-URI 若触达 favicon 总量约束，按同一淘汰规则处理（可能淘汰自身）。
     pub fn update_favicon_data_uri(&self, url: &str, data_uri: &str) -> Result<bool, AppError> {
         let key = normalize_cache_key(url);
-        let mut memory = self.memory.lock().unwrap_or_else(|e| e.into_inner());
+        let now = (self.now_ms)();
+        let mut memory = lock_memory(&self.memory);
         let Some(existing) = memory.get(&key).cloned() else {
             return Ok(false);
         };
@@ -94,10 +189,10 @@ impl PageMetaService {
         let mut updated = existing;
         updated.favicon_data_uri = data_uri.to_string();
         let mut map = HashMap::new();
-        map.insert(key.clone(), updated.clone());
-        // 先写 store：写失败则不动内存，错误上抛，避免内存/磁盘 data-URI 分叉。
-        self.store.upsert(&map)?;
-        memory.insert(key, updated);
+        map.insert(key.clone(), updated);
+        let evicted = plan_mutation_prune(&memory, &map, &[], now, &self.limits);
+        // 写失败则不动内存，错误上抛，避免内存/磁盘 data-URI 分叉。
+        apply_store_and_memory(&self.store, &mut memory, &map, &[], &evicted, false)?;
         Ok(true)
     }
 
@@ -115,8 +210,8 @@ impl PageMetaService {
     /// store 写失败仅 warn（尽力持久化，尽力项失败不阻塞调用方）。
     pub fn note_failure(&self, url: &str) -> Result<(), AppError> {
         let key = normalize_cache_key(url);
-        let now = chrono_now_ms();
-        let mut memory = self.memory.lock().unwrap_or_else(|e| e.into_inner());
+        let now = (self.now_ms)();
+        let mut memory = lock_memory(&self.memory);
         let existing = memory.get(&key).cloned();
         let fail_count =
             existing.as_ref().map(|e| e.fail_count.saturating_add(1)).unwrap_or(1).max(1);
@@ -136,11 +231,13 @@ impl PageMetaService {
             fail_count,
         };
         let mut map = HashMap::new();
-        map.insert(key.clone(), entry.clone());
-        if let Err(e) = self.store.upsert(&map) {
+        map.insert(key.clone(), entry);
+        let evicted = plan_mutation_prune(&memory, &map, &[], now, &self.limits);
+        let persist_err =
+            apply_store_and_memory(&self.store, &mut memory, &map, &[], &evicted, true)?;
+        if let Some(e) = persist_err {
             tracing::warn!(url = %key, error = %e, "persist site meta failure tombstone failed");
         }
-        memory.insert(key, entry);
         Ok(())
     }
 
@@ -152,66 +249,235 @@ impl PageMetaService {
         source: &str,
     ) -> Result<bool, AppError> {
         let key = normalize_cache_key(url);
-        let now = chrono_now_ms();
-        let mut memory = self.memory.lock().unwrap_or_else(|e| e.into_inner());
-        let existing = memory.get(&key).cloned();
-        let cur_title = existing.as_ref().map(|e| e.title.as_str()).unwrap_or("");
-        let cur_source = existing.as_ref().map(|e| e.title_source.as_str());
-        let title_applied = !title.is_empty()
-            && should_apply_exact_match_title(cur_title, &key, title, source, cur_source);
-        let existing_fav = existing
-            .as_ref()
-            .map(|e| existing_favicon_baseline(&e.favicon_data_uri, &e.favicon_url));
-        let favicon_applied = should_replace_favicon(existing_fav.as_deref(), favicon);
-        if !title_applied && !favicon_applied {
-            return Ok(false);
+        let key_for_log = key.clone();
+        let title = title.to_string();
+        let favicon = favicon.to_string();
+        let source = source.to_string();
+        let store = self.store.clone();
+        let memory = self.memory.clone();
+        let limits = self.limits;
+        let now = (self.now_ms)();
+        let outcome =
+            tokio::task::spawn_blocking(move || -> Result<ReportBlockingOutcome, AppError> {
+                let mut mem = lock_memory(&memory);
+                let existing = mem.get(&key).cloned();
+                let cur_title = existing.as_ref().map(|e| e.title.as_str()).unwrap_or("");
+                let cur_source = existing.as_ref().map(|e| e.title_source.as_str());
+                let title_applied = !title.is_empty()
+                    && should_apply_exact_match_title(cur_title, &key, &title, &source, cur_source);
+                let existing_fav = existing
+                    .as_ref()
+                    .map(|e| existing_favicon_baseline(&e.favicon_data_uri, &e.favicon_url));
+                let favicon_applied = should_replace_favicon(existing_fav.as_deref(), &favicon);
+                if !title_applied && !favicon_applied {
+                    return Ok(ReportBlockingOutcome { changed: false, persist_error: None });
+                }
+                let entry = SiteMetaCacheEntry {
+                    title: if title_applied {
+                        title.clone()
+                    } else {
+                        existing.as_ref().map(|e| e.title.clone()).unwrap_or_default()
+                    },
+                    title_source: if title_applied {
+                        source.clone()
+                    } else {
+                        existing.as_ref().map(|e| e.title_source.clone()).unwrap_or_default()
+                    },
+                    favicon_url: if favicon_applied {
+                        favicon.clone()
+                    } else {
+                        existing.as_ref().map(|e| e.favicon_url.clone()).unwrap_or_default()
+                    },
+                    favicon_data_uri: existing
+                        .as_ref()
+                        .map(|e| e.favicon_data_uri.clone())
+                        .unwrap_or_default(),
+                    fetched_at: now,
+                    last_ok_at: now,
+                    next_retry_at: 0,
+                    fail_count: 0,
+                };
+                let mut map = HashMap::new();
+                map.insert(key.clone(), entry.clone());
+                let evicted = plan_mutation_prune(&mem, &map, &[], now, &limits);
+                let persist_error =
+                    apply_store_and_memory(&store, &mut mem, &map, &[], &evicted, true)?
+                        .map(|e| e.to_string());
+                tracing::debug!(
+                    url = %key,
+                    title_applied,
+                    favicon_applied,
+                    new_title = %entry.title,
+                    new_title_len = entry.title.len(),
+                    new_favicon = %entry.favicon_url,
+                    new_favicon_len = entry.favicon_url.len(),
+                    "page_meta.report: cache updated"
+                );
+                drop(mem);
+                Ok(ReportBlockingOutcome { changed: true, persist_error })
+            })
+            .await
+            .map_err(join_error)??;
+        if let Some(err) = outcome.persist_error {
+            tracing::warn!(url = %key_for_log, error = %err, "persist site meta upsert failed");
         }
-        let entry = SiteMetaCacheEntry {
-            title: if title_applied {
-                title.to_string()
-            } else {
-                existing.as_ref().map(|e| e.title.clone()).unwrap_or_default()
-            },
-            title_source: if title_applied {
-                source.to_string()
-            } else {
-                existing.as_ref().map(|e| e.title_source.clone()).unwrap_or_default()
-            },
-            favicon_url: if favicon_applied {
-                favicon.to_string()
-            } else {
-                existing.as_ref().map(|e| e.favicon_url.clone()).unwrap_or_default()
-            },
-            favicon_data_uri: existing
-                .as_ref()
-                .map(|e| e.favicon_data_uri.clone())
-                .unwrap_or_default(),
-            fetched_at: now,
-            last_ok_at: now,
-            next_retry_at: 0,
-            fail_count: 0,
-        };
-        // 全程持有 memory 锁：先写 store（失败仅记 warn，report 为尽力持久化），
-        // 再提交内存，保证持久化快照与内存快照一致，且与 update_favicon_data_uri /
-        // clear / upsert / remove 串行化，避免并发交错覆盖丢失更新。
-        let mut map = HashMap::new();
-        map.insert(key.clone(), entry.clone());
-        if let Err(e) = self.store.upsert(&map) {
-            tracing::warn!(url = %key, error = %e, "persist site meta upsert failed");
+        Ok(outcome.changed)
+    }
+}
+
+fn lock_memory(
+    memory: &Mutex<HashMap<String, SiteMetaCacheEntry>>,
+) -> MutexGuard<'_, HashMap<String, SiteMetaCacheEntry>> {
+    memory.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn join_error(err: tokio::task::JoinError) -> AppError {
+    AppError::Internal(format!("spawn_blocking failed: {err}"))
+}
+
+/// 计算一次变更后的淘汰键列表（按 key 升序）。顺序：
+/// 1. 过期墓碑：`last_ok_at == 0` 且 `fetched_at > 0` 且 `now - fetched_at > max_age`；
+///    `fetched_at <= 0` 视为时间戳缺失，只参与条数约束不参与过期判定。
+/// 2. 墓碑条数超出 `max_tombstones`：按 `(fetched_at, key)` 升序淘汰最旧。
+/// 3. 成功条目条数超出 `max_success_entries`：按 `(fetched_at, key)` 升序淘汰最旧。
+/// 4. favicon data-URI 总字节数超出 `max_favicon_chars`：优先按 `(fetched_at, key)`
+///    升序淘汰成功条目；若仍超出再淘汰墓碑。单条自身超过容量时会在该循环中被淘汰。
+fn compute_prune_keys(
+    stats: &HashMap<String, EntryStats>,
+    now: i64,
+    limits: &SiteMetaCacheLimits,
+) -> Vec<String> {
+    let mut evicted: BTreeSet<String> = BTreeSet::new();
+    for (key, s) in stats {
+        if s.last_ok_at == 0
+            && s.fetched_at > 0
+            && now.saturating_sub(s.fetched_at) > limits.tombstone_max_age_ms
+        {
+            evicted.insert(key.clone());
         }
-        tracing::debug!(
-            url = %key,
-            title_applied,
-            favicon_applied,
-            new_title = %entry.title,
-            new_title_len = entry.title.len(),
-            new_favicon = %entry.favicon_url,
-            new_favicon_len = entry.favicon_url.len(),
-            "page_meta.report: cache updated"
-        );
-        memory.insert(key, entry);
-        drop(memory);
-        Ok(true)
+    }
+
+    let tombstones = sorted_keys_by_age(stats, false);
+    let remaining_tombstones: Vec<&(String, i64)> =
+        tombstones.iter().filter(|(k, _)| !evicted.contains(k)).collect();
+    let excess_tombstones = remaining_tombstones.len().saturating_sub(limits.max_tombstones);
+    for (k, _) in remaining_tombstones.into_iter().take(excess_tombstones) {
+        evicted.insert(k.clone());
+    }
+
+    let success = sorted_keys_by_age(stats, true);
+    let remaining_success: Vec<&(String, i64)> =
+        success.iter().filter(|(k, _)| !evicted.contains(k)).collect();
+    let excess_success = remaining_success.len().saturating_sub(limits.max_success_entries);
+    for (k, _) in remaining_success.into_iter().take(excess_success) {
+        evicted.insert(k.clone());
+    }
+
+    let mut total: usize = stats
+        .iter()
+        .filter(|(k, _)| !evicted.contains(*k))
+        .fold(0usize, |acc, (_, s)| acc.saturating_add(s.favicon_chars));
+    if total > limits.max_favicon_chars {
+        for (k, _) in &success {
+            if total <= limits.max_favicon_chars {
+                break;
+            }
+            if !evicted.contains(k) && evicted.insert(k.clone()) {
+                total = total.saturating_sub(stats[k].favicon_chars);
+            }
+        }
+    }
+    if total > limits.max_favicon_chars {
+        for (k, _) in &tombstones {
+            if total <= limits.max_favicon_chars {
+                break;
+            }
+            if !evicted.contains(k) && evicted.insert(k.clone()) {
+                total = total.saturating_sub(stats[k].favicon_chars);
+            }
+        }
+    }
+    evicted.into_iter().collect()
+}
+
+fn sorted_keys_by_age(stats: &HashMap<String, EntryStats>, is_success: bool) -> Vec<(String, i64)> {
+    let mut keys: Vec<(String, i64)> = stats
+        .iter()
+        .filter(|(_, s)| (s.last_ok_at > 0) == is_success)
+        .map(|(k, s)| (k.clone(), s.fetched_at))
+        .collect();
+    keys.sort_unstable_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    keys
+}
+
+fn plan_mutation_prune(
+    memory: &HashMap<String, SiteMetaCacheEntry>,
+    upserts: &HashMap<String, SiteMetaCacheEntry>,
+    removes: &[String],
+    now: i64,
+    limits: &SiteMetaCacheLimits,
+) -> Vec<String> {
+    let mut stats: HashMap<String, EntryStats> =
+        HashMap::with_capacity(memory.len() + upserts.len());
+    for (k, e) in memory {
+        stats.insert(k.clone(), EntryStats::from_entry(e));
+    }
+    for k in removes {
+        stats.remove(k);
+    }
+    for (k, e) in upserts {
+        stats.insert(k.clone(), EntryStats::from_entry(e));
+    }
+    compute_prune_keys(&stats, now, limits)
+}
+
+/// 先在同一 store 事务提交 upserts + deletes，再提交内存投影；strict 模式下 store
+/// 失败直接返回错误且内存不变，best_effort 模式返回持久化错误并照常更新内存。
+fn apply_store_and_memory(
+    store: &SiteMetaCacheStore,
+    memory: &mut HashMap<String, SiteMetaCacheEntry>,
+    upserts: &HashMap<String, SiteMetaCacheEntry>,
+    removes: &[String],
+    evicted: &[String],
+    best_effort: bool,
+) -> Result<Option<AppError>, AppError> {
+    let mut delete_keys: Vec<String> = removes.to_vec();
+    let mut seen: HashSet<String> = removes.iter().cloned().collect();
+    for k in evicted {
+        if seen.insert(k.clone()) {
+            delete_keys.push(k.clone());
+        }
+    }
+    match store.apply(upserts, &delete_keys) {
+        Ok(()) => {
+            apply_memory_projection(memory, upserts, removes, evicted);
+            Ok(None)
+        },
+        Err(e) if best_effort => {
+            apply_memory_projection(memory, upserts, removes, evicted);
+            Ok(Some(e))
+        },
+        Err(e) => Err(e),
+    }
+}
+
+fn apply_memory_projection(
+    memory: &mut HashMap<String, SiteMetaCacheEntry>,
+    upserts: &HashMap<String, SiteMetaCacheEntry>,
+    removes: &[String],
+    evicted: &[String],
+) {
+    let evicted_set: HashSet<&str> = evicted.iter().map(String::as_str).collect();
+    for k in removes {
+        memory.remove(k);
+    }
+    for (k, v) in upserts {
+        if !evicted_set.contains(k.as_str()) {
+            memory.insert(k.clone(), v.clone());
+        }
+    }
+    for k in evicted {
+        memory.remove(k);
     }
 }
 
@@ -228,6 +494,8 @@ mod tests {
     use crate::meta_merge::{META_SOURCE_COM, META_SOURCE_HTTP};
     use crate::site_meta_cache::SiteMetaCacheStore;
     use std::env::temp_dir;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicI64, Ordering};
 
     fn open_service(name: &str) -> (Arc<PageMetaService>, std::path::PathBuf) {
         let dir = temp_dir().join(format!("adl-pms-{name}-{}", std::process::id()));
@@ -235,6 +503,80 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let store = SiteMetaCacheStore::open(&dir).unwrap();
         (Arc::new(PageMetaService::new(store)), dir)
+    }
+
+    fn make_dir(name: &str) -> std::path::PathBuf {
+        let dir = temp_dir().join(format!("adl-pms-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn open_service_with_clock(
+        name: &str,
+        limits: SiteMetaCacheLimits,
+        now: Arc<AtomicI64>,
+    ) -> (Arc<PageMetaService>, std::path::PathBuf) {
+        let dir = make_dir(name);
+        let store = SiteMetaCacheStore::open(&dir).unwrap();
+        let clock_now = now.clone();
+        let svc = PageMetaService::with_limits_and_clock(
+            store,
+            limits,
+            Arc::new(move || clock_now.load(Ordering::SeqCst)),
+        );
+        (Arc::new(svc), dir)
+    }
+
+    fn wide_limits() -> SiteMetaCacheLimits {
+        SiteMetaCacheLimits {
+            max_success_entries: 10,
+            max_favicon_chars: usize::MAX,
+            max_tombstones: 10,
+            tombstone_max_age_ms: i64::MAX,
+        }
+    }
+
+    fn cache_entry(
+        title: &str,
+        fetched_at: i64,
+        last_ok_at: i64,
+        favicon_data_uri: &str,
+    ) -> SiteMetaCacheEntry {
+        SiteMetaCacheEntry {
+            title: title.into(),
+            title_source: META_SOURCE_HTTP.into(),
+            favicon_url: format!("https://{title}.example/favicon.ico"),
+            favicon_data_uri: favicon_data_uri.into(),
+            fetched_at,
+            last_ok_at,
+            next_retry_at: 0,
+            fail_count: 0,
+        }
+    }
+
+    fn assert_memory_matches_store(svc: &PageMetaService, dir: &Path) {
+        let memory = svc.memory.lock().unwrap();
+        let store = SiteMetaCacheStore::open(dir).unwrap();
+        let stored = store.get_all().unwrap();
+        let mem_keys: std::collections::HashSet<String> = memory.keys().cloned().collect();
+        let store_keys: std::collections::HashSet<String> = stored.keys().cloned().collect();
+        assert_eq!(mem_keys, store_keys, "内存与 store 的键集合应一致");
+        for (k, v) in memory.iter() {
+            let s = stored.get(k).expect("store missing memory key");
+            assert_eq!(s.title, v.title);
+            assert_eq!(s.title_source, v.title_source);
+            assert_eq!(s.favicon_url, v.favicon_url);
+            assert_eq!(s.favicon_data_uri, v.favicon_data_uri);
+            assert_eq!(s.fetched_at, v.fetched_at);
+            assert_eq!(s.last_ok_at, v.last_ok_at);
+            assert_eq!(s.next_retry_at, v.next_retry_at);
+            assert_eq!(s.fail_count, v.fail_count);
+        }
+    }
+
+    fn memory_keys(svc: &PageMetaService) -> std::collections::BTreeSet<String> {
+        svc.memory.lock().unwrap().keys().cloned().collect()
     }
 
     #[tokio::test]
@@ -505,5 +847,221 @@ mod tests {
         // 无既有条目时 report 返回 false 且不新增内存条目（验证码标题绝不落库/落缓存）。
         assert!(!changed);
         assert!(svc.peek("https://www.bilibili.com/").is_none(), "验证码标题不得写入缓存");
+    }
+
+    #[tokio::test]
+    async fn success_entry_cap_evicts_oldest_fetched_at() {
+        let limits = SiteMetaCacheLimits { max_success_entries: 2, ..wide_limits() };
+        let now = Arc::new(AtomicI64::new(100));
+        let (svc, dir) = open_service_with_clock("cap-success", limits, now.clone());
+        now.store(100, Ordering::SeqCst);
+        svc.report("https://a.example/", "标题A", "", META_SOURCE_COM).await.unwrap();
+        now.store(200, Ordering::SeqCst);
+        svc.report("https://b.example/", "标题B", "", META_SOURCE_COM).await.unwrap();
+        now.store(300, Ordering::SeqCst);
+        svc.report("https://c.example/", "标题C", "", META_SOURCE_COM).await.unwrap();
+        assert!(svc.peek("https://a.example/").is_none());
+        assert!(svc.peek("https://b.example/").is_some());
+        assert!(svc.peek("https://c.example/").is_some());
+        assert_memory_matches_store(&svc, &dir);
+    }
+
+    #[tokio::test]
+    async fn success_entry_cap_breaks_fetched_at_ties_by_key() {
+        let limits = SiteMetaCacheLimits { max_success_entries: 2, ..wide_limits() };
+        let now = Arc::new(AtomicI64::new(500));
+        let (svc, dir) = open_service_with_clock("cap-success-tie", limits, now);
+        for (url, title) in [
+            ("https://c.example/", "标题C"),
+            ("https://a.example/", "标题A"),
+            ("https://b.example/", "标题B"),
+        ] {
+            svc.report(url, title, "", META_SOURCE_COM).await.unwrap();
+        }
+        assert!(svc.peek("https://a.example/").is_none());
+        assert!(svc.peek("https://b.example/").is_some());
+        assert!(svc.peek("https://c.example/").is_some());
+        assert_memory_matches_store(&svc, &dir);
+    }
+
+    #[tokio::test]
+    async fn favicon_cap_evicts_oldest_success_until_under() {
+        let limits = SiteMetaCacheLimits { max_favicon_chars: 10, ..wide_limits() };
+        let now = Arc::new(AtomicI64::new(100));
+        let (svc, dir) = open_service_with_clock("cap-favicon", limits, now);
+        let mut entries = HashMap::new();
+        entries.insert("https://a.example/".into(), cache_entry("a", 100, 100, "aaaaaa"));
+        entries.insert("https://b.example/".into(), cache_entry("b", 200, 200, "bbbbbb"));
+        svc.upsert(&entries).unwrap();
+        assert!(svc.peek("https://a.example/").is_none());
+        assert!(svc.peek("https://b.example/").is_some());
+        assert_memory_matches_store(&svc, &dir);
+    }
+
+    #[tokio::test]
+    async fn oversized_favicon_evicts_entry_on_update_and_upsert() {
+        let limits = SiteMetaCacheLimits { max_favicon_chars: 10, ..wide_limits() };
+        let now = Arc::new(AtomicI64::new(100));
+        let (svc, dir) = open_service_with_clock("cap-favicon-oversized", limits, now);
+        svc.report("https://big.example/", "标题", "", META_SOURCE_COM).await.unwrap();
+        let huge = "x".repeat(20);
+        assert!(svc.update_favicon_data_uri("https://big.example/", &huge).unwrap());
+        assert!(svc.peek("https://big.example/").is_none());
+        assert_memory_matches_store(&svc, &dir);
+        let mut entries = HashMap::new();
+        entries.insert("https://big2.example/".into(), cache_entry("big2", 200, 200, &huge));
+        svc.upsert(&entries).unwrap();
+        assert!(svc.peek("https://big2.example/").is_none());
+        assert_memory_matches_store(&svc, &dir);
+        assert!(memory_keys(&svc).is_empty());
+    }
+
+    #[tokio::test]
+    async fn tombstone_cap_evicts_oldest_fetched_at() {
+        let limits = SiteMetaCacheLimits { max_tombstones: 2, ..wide_limits() };
+        let now = Arc::new(AtomicI64::new(100));
+        let (svc, dir) = open_service_with_clock("cap-tombstone", limits, now.clone());
+        now.store(100, Ordering::SeqCst);
+        svc.note_failure("https://t1.example/").unwrap();
+        now.store(200, Ordering::SeqCst);
+        svc.note_failure("https://t2.example/").unwrap();
+        now.store(300, Ordering::SeqCst);
+        svc.note_failure("https://t3.example/").unwrap();
+        assert!(svc.peek("https://t1.example/").is_none());
+        assert!(svc.peek("https://t2.example/").is_some());
+        assert!(svc.peek("https://t3.example/").is_some());
+        assert_memory_matches_store(&svc, &dir);
+    }
+
+    #[tokio::test]
+    async fn tombstone_age_expiry_uses_injected_clock() {
+        let limits = SiteMetaCacheLimits {
+            max_success_entries: 10,
+            max_favicon_chars: usize::MAX,
+            max_tombstones: 10,
+            tombstone_max_age_ms: 1000,
+        };
+        let now = Arc::new(AtomicI64::new(100_000));
+        let (svc, dir) = open_service_with_clock("tombstone-age", limits, now.clone());
+        svc.note_failure("https://old.example/").unwrap();
+        now.store(100_999, Ordering::SeqCst);
+        svc.report("https://ok1.example/", "标题1", "", META_SOURCE_COM).await.unwrap();
+        assert!(svc.peek("https://old.example/").is_some());
+        now.store(101_001, Ordering::SeqCst);
+        svc.report("https://ok2.example/", "标题2", "", META_SOURCE_COM).await.unwrap();
+        assert!(svc.peek("https://old.example/").is_none());
+        assert_memory_matches_store(&svc, &dir);
+    }
+
+    #[tokio::test]
+    async fn preload_applies_limits_and_prunes_store() {
+        let dir = make_dir("preload-limits");
+        let store = SiteMetaCacheStore::open(&dir).unwrap();
+        let mut initial = HashMap::new();
+        initial.insert("https://old-success.example/".into(), cache_entry("old", 1, 1, "aaaa"));
+        initial.insert("https://new-success.example/".into(), cache_entry("new", 2, 2, "bbbb"));
+        initial.insert("https://old-tomb.example/".into(), cache_entry("t1", 920, 0, ""));
+        initial.insert("https://new-tomb.example/".into(), cache_entry("t2", 950, 0, ""));
+        initial.insert("https://expired-tomb.example/".into(), cache_entry("exp", 800, 0, ""));
+        store.upsert(&initial).unwrap();
+        let limits = SiteMetaCacheLimits {
+            max_success_entries: 1,
+            max_favicon_chars: 10,
+            max_tombstones: 1,
+            tombstone_max_age_ms: 100,
+        };
+        let now = Arc::new(AtomicI64::new(1000));
+        let clock_now = now.clone();
+        let svc = Arc::new(PageMetaService::with_limits_and_clock(
+            store,
+            limits,
+            Arc::new(move || clock_now.load(Ordering::SeqCst)),
+        ));
+        svc.preload().await.unwrap();
+        assert_eq!(
+            memory_keys(&svc),
+            std::collections::BTreeSet::from([
+                "https://new-success.example/".to_string(),
+                "https://new-tomb.example/".to_string(),
+            ])
+        );
+        assert_memory_matches_store(&svc, &dir);
+    }
+
+    #[tokio::test]
+    async fn mutations_keep_memory_and_store_consistent_under_eviction() {
+        let limits = SiteMetaCacheLimits {
+            max_success_entries: 2,
+            max_favicon_chars: usize::MAX,
+            max_tombstones: 1,
+            tombstone_max_age_ms: i64::MAX,
+        };
+        let now = Arc::new(AtomicI64::new(100));
+        let (svc, dir) = open_service_with_clock("mutation-consistency", limits, now.clone());
+        now.store(100, Ordering::SeqCst);
+        svc.report("https://a.example/", "标题A", "", META_SOURCE_COM).await.unwrap();
+        now.store(200, Ordering::SeqCst);
+        svc.report("https://b.example/", "标题B", "", META_SOURCE_COM).await.unwrap();
+        now.store(300, Ordering::SeqCst);
+        svc.report("https://c.example/", "标题C", "", META_SOURCE_COM).await.unwrap();
+        assert_eq!(
+            memory_keys(&svc),
+            std::collections::BTreeSet::from([
+                "https://b.example/".to_string(),
+                "https://c.example/".to_string(),
+            ])
+        );
+        assert_memory_matches_store(&svc, &dir);
+
+        now.store(400, Ordering::SeqCst);
+        svc.note_failure("https://gap1.example/").unwrap();
+        now.store(500, Ordering::SeqCst);
+        svc.note_failure("https://gap2.example/").unwrap();
+        assert_eq!(
+            memory_keys(&svc),
+            std::collections::BTreeSet::from([
+                "https://b.example/".to_string(),
+                "https://c.example/".to_string(),
+                "https://gap2.example/".to_string(),
+            ])
+        );
+        assert_memory_matches_store(&svc, &dir);
+
+        let mut entries = HashMap::new();
+        entries.insert(
+            "https://d.example/".into(),
+            cache_entry("d", 600, 600, "data:image/png;base64,AA"),
+        );
+        svc.upsert(&entries).unwrap();
+        assert_eq!(
+            memory_keys(&svc),
+            std::collections::BTreeSet::from([
+                "https://c.example/".to_string(),
+                "https://d.example/".to_string(),
+                "https://gap2.example/".to_string(),
+            ])
+        );
+        assert_memory_matches_store(&svc, &dir);
+
+        svc.remove(&["https://c.example/".to_string()]).unwrap();
+        assert!(svc.peek("https://c.example/").is_none());
+        assert_memory_matches_store(&svc, &dir);
+
+        assert!(
+            svc.update_favicon_data_uri("https://d.example/", "data:image/png;base64,BBBB")
+                .unwrap()
+        );
+        assert_memory_matches_store(&svc, &dir);
+
+        now.store(700, Ordering::SeqCst);
+        svc.note_failure("https://d.example/").unwrap();
+        let d = svc.peek("https://d.example/").unwrap();
+        assert_eq!(d.last_ok_at, 600);
+        assert_eq!(d.title, "d");
+        assert_memory_matches_store(&svc, &dir);
+
+        svc.clear().unwrap();
+        assert!(memory_keys(&svc).is_empty());
+        assert_memory_matches_store(&svc, &dir);
     }
 }

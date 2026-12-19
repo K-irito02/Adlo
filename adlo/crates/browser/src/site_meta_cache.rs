@@ -158,11 +158,18 @@ impl SiteMetaCacheStore {
         Ok(map)
     }
 
-    pub fn upsert(&self, entries: &HashMap<String, SiteMetaCacheEntry>) -> Result<(), AppError> {
+    /// 在单个事务内按「先写入、后删除」提交变更，供 PageMetaService 将写入与
+    /// 有界淘汰合并为一次持久化：同名键若同时出现在 entries 与 deletes，事务结束后
+    /// 行处于删除态，与内存投影保持一致。
+    pub(crate) fn apply(
+        &self,
+        entries: &HashMap<String, SiteMetaCacheEntry>,
+        deletes: &[String],
+    ) -> Result<(), AppError> {
         let mut conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
         let tx = conn
             .transaction()
-            .map_err(|e| AppError::Storage(format!("begin upsert transaction: {e}")))?;
+            .map_err(|e| AppError::Storage(format!("begin apply transaction: {e}")))?;
         for (url, entry) in entries {
             tx.execute(
                 "INSERT OR REPLACE INTO site_meta_cache (url, title, title_source, favicon_url, favicon_data_uri, fetched_at, last_ok_at, next_retry_at, fail_count)
@@ -181,21 +188,20 @@ impl SiteMetaCacheStore {
             )
             .map_err(|e| AppError::Storage(format!("upsert {url}: {e}")))?;
         }
-        tx.commit().map_err(|e| AppError::Storage(format!("commit upsert: {e}")))?;
-        Ok(())
-    }
-
-    pub fn remove(&self, urls: &[String]) -> Result<(), AppError> {
-        let mut conn = self.db.lock().unwrap_or_else(|e| e.into_inner());
-        let tx = conn
-            .transaction()
-            .map_err(|e| AppError::Storage(format!("begin remove transaction: {e}")))?;
-        for url in urls {
+        for url in deletes {
             tx.execute("DELETE FROM site_meta_cache WHERE url = ?1", params![url])
                 .map_err(|e| AppError::Storage(format!("delete {url}: {e}")))?;
         }
-        tx.commit().map_err(|e| AppError::Storage(format!("commit remove: {e}")))?;
+        tx.commit().map_err(|e| AppError::Storage(format!("commit apply: {e}")))?;
         Ok(())
+    }
+
+    pub fn upsert(&self, entries: &HashMap<String, SiteMetaCacheEntry>) -> Result<(), AppError> {
+        self.apply(entries, &[])
+    }
+
+    pub fn remove(&self, urls: &[String]) -> Result<(), AppError> {
+        self.apply(&HashMap::new(), urls)
     }
 
     pub fn clear(&self) -> Result<(), AppError> {
@@ -411,5 +417,25 @@ mod tests {
         assert_eq!(e.title, "新标题");
         assert_eq!(e.title_source, "http");
         assert_eq!(e.last_ok_at, 1);
+    }
+
+    #[test]
+    fn apply_commits_upserts_then_deletes_in_one_transaction() {
+        let store = open_test_store("apply-order");
+        let mut initial = HashMap::new();
+        initial.insert("https://old.com/".to_string(), entry("old"));
+        store.upsert(&initial).unwrap();
+        let mut upserts = HashMap::new();
+        upserts.insert("https://a.com/".to_string(), entry("A"));
+        upserts.insert("https://b.com/".to_string(), entry("B"));
+        let deletes = vec![
+            "https://old.com/".to_string(),
+            "https://a.com/".to_string(),
+            "https://missing.com/".to_string(),
+        ];
+        store.apply(&upserts, &deletes).unwrap();
+        let all = store.get_all().unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all.get("https://b.com/").unwrap().title, "B");
     }
 }
