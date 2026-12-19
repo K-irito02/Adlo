@@ -286,6 +286,23 @@ export function bookmarkUrlKey(url: string): string {
 }
 
 /**
+ * 标签 / 站点元数据匹配用的 URL 身份键：协议 + 主机（含端口）+ 路径 + 归一化 query，
+ * 忽略 hash 与尾斜杠，保留 `modal_id` 等身份参数（与 `normalizeUrlForCompare` 剥离
+ * modal_id 的用途不同：元数据归属要能区分同一 path 下的不同视频弹层）。
+ */
+export function tabUrlIdentityKey(url: string): string {
+  try {
+    const u = new URL(url);
+    const host = u.host.toLowerCase();
+    const path = u.pathname.length > 1 ? u.pathname.replace(/\/+$/, '') : u.pathname;
+    const query = normalizedQueryForDedup(u.search);
+    return `${u.protocol}//${host}${path}${query}`;
+  } catch {
+    return url;
+  }
+}
+
+/**
  * 是否携带"视图身份"参数 modal_id（抖音等 SPA 视频弹层）。
  * 同一 path 下每个视频以 modal_id 区分；不带 modal_id 的同 path URL 只是
  * "容器/scaffold"（feed 骨架），并非独立视图。与 normalizeUrlForCompare 的

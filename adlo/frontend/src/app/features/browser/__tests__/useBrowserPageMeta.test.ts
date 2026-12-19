@@ -160,3 +160,91 @@ describe('applyBroadcastTitle (light app gate)', () => {
     ).toBe(false);
   });
 });
+
+function makeTab(id: string, url: string, active = false) {
+  return {
+    id,
+    workspaceId: 'ws1',
+    title: '',
+    url,
+    titleResolved: false,
+    isPinned: false,
+    sortOrder: 0,
+    isPlayingAudio: false,
+    isAudioMuted: false,
+    isDownloading: false,
+    ...(active ? { active: true } : {}),
+  };
+}
+
+describe('useBrowserPageMeta tab URL identity key', () => {
+  beforeEach(async () => {
+    vi.mocked(pageMetaClient.report).mockReset();
+    siteMetaCache.setSiteMetaBackendForTest(siteMetaCache.createMockSiteMetaBackend());
+    await siteMetaCache.initSiteMetaCache();
+    useAppStore.setState({ browserHistory: [], browserTabs: [], browserActiveTabId: '' });
+  });
+
+  afterEach(() => {
+    useAppStore.setState({ browserHistory: [], browserTabs: [], browserActiveTabId: '' });
+    titleSourceRef.clear();
+  });
+
+  it('does not cross-contaminate titles across different ports with the same path', () => {
+    useAppStore.setState({
+      browserTabs: [
+        makeTab('t3000', 'http://localhost:3000/app'),
+        makeTab('t5173', 'http://localhost:5173/app'),
+      ],
+      browserActiveTabId: 't3000',
+    });
+    const { result } = renderHook(() => mod.useBrowserPageMeta());
+    act(() => {
+      result.current.handlePageMeta({
+        url: 'http://localhost:3000/app',
+        title: 'Port3000',
+        favicon: '',
+      });
+    });
+    const tabs = useAppStore.getState().browserTabs;
+    expect(tabs.find((t) => t.id === 't3000')?.title).toBe('Port3000');
+    expect(tabs.find((t) => t.id === 't5173')?.title).toBe('');
+  });
+
+  it('matches a hash-variant meta URL to the tab and applies its title', () => {
+    useAppStore.setState({
+      browserTabs: [makeTab('tHash', 'https://example.com/page#section')],
+      browserActiveTabId: 'tHash',
+    });
+    const { result } = renderHook(() => mod.useBrowserPageMeta());
+    act(() => {
+      result.current.handlePageMeta({
+        url: 'https://example.com/page',
+        title: 'HashTitle',
+        favicon: '',
+      });
+    });
+    expect(useAppStore.getState().browserTabs[0].title).toBe('HashTitle');
+  });
+
+  it('keeps modal_id variants distinct while ignoring tracking params', () => {
+    useAppStore.setState({
+      browserTabs: [
+        makeTab('tVideo', 'https://a.com/p?modal_id=123&type=general'),
+        makeTab('tBase', 'https://a.com/p?type=general'),
+      ],
+      browserActiveTabId: 'tVideo',
+    });
+    const { result } = renderHook(() => mod.useBrowserPageMeta());
+    act(() => {
+      result.current.handlePageMeta({
+        url: 'https://a.com/p?modal_id=456&type=general&vd_source=x',
+        title: 'OtherVideo',
+        favicon: '',
+      });
+    });
+    const tabs = useAppStore.getState().browserTabs;
+    expect(tabs.find((t) => t.id === 'tVideo')?.title).toBe('');
+    expect(tabs.find((t) => t.id === 'tBase')?.title).toBe('');
+  });
+});

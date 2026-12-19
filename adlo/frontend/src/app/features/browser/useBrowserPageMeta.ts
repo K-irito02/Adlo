@@ -1,13 +1,9 @@
 import { useEffect } from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { pageMetaClient } from '@utils/pageMetaClient';
-import { applyBroadcastUpdate, getCachedTitle } from '@utils/siteMetaCache';
+import { applyBroadcastUpdate, getCachedTitle, normalizeUrlForCache } from '@utils/siteMetaCache';
 import type { PageMeta, PageMetaUpdatedPayload, MetaSource } from '@shared/ipc/browser';
-import {
-  historyDedupKey,
-  isPlaceholderTitle,
-  normalizedQueryForDedup,
-} from '@utils/browserDisplayUtils';
+import { historyDedupKey, isPlaceholderTitle, tabUrlIdentityKey } from '@utils/browserDisplayUtils';
 
 export const titleSourceRef = new Map<string, MetaSource>();
 
@@ -51,35 +47,6 @@ export function applyBroadcastTitle(
 }
 
 /**
- * Normalize a URL for tab/URL identity comparison: strip hash + trailing
- * slash, and normalize the query string (tracking params dropped, remaining
- * sorted) so SPA URL variants collapse to the same key.
- */
-function normalizeUrlForDedup(url: string): string {
-  try {
-    const u = new URL(url);
-    const path = u.pathname.length > 1 ? u.pathname.replace(/\/+$/, '') : u.pathname;
-    return `${u.protocol}//${u.hostname.toLowerCase()}${path}${normalizedQueryForDedup(u.search)}${u.hash}`;
-  } catch {
-    return url;
-  }
-}
-
-function normalizeMetaUrl(url: string): string {
-  try {
-    const u = new URL(url);
-    u.hash = '';
-    if (u.pathname.length > 1 && u.pathname.endsWith('/')) {
-      u.pathname = u.pathname.replace(/\/+$/, '');
-    }
-    return u.toString();
-  } catch {
-    const noHash = url.split('#')[0] || url;
-    return noHash.length > 8 && noHash.endsWith('/') ? noHash.replace(/\/+$/, '') : noHash;
-  }
-}
-
-/**
  * 把标题按来源门控落到一组标签上（广播与原生 meta 共用）。
  */
 function applyTitleToTabs(
@@ -108,10 +75,9 @@ export function applyMetaBroadcast(p: PageMetaUpdatedPayload): void {
   applyBroadcastUpdate(p); // 镜像更新（Task 7）
   const state = useAppStore.getState();
   pruneTitleSources(new Set(state.browserTabs.map((tab) => tab.id)));
-  const cleanUrl = normalizeMetaUrl(p.url);
-  const matchingTabs = state.browserTabs.filter(
-    (t) => normalizeUrlForDedup(normalizeMetaUrl(t.url)) === normalizeUrlForDedup(cleanUrl),
-  );
+  const cleanUrl = normalizeUrlForCache(p.url);
+  const targetKey = tabUrlIdentityKey(cleanUrl);
+  const matchingTabs = state.browserTabs.filter((t) => tabUrlIdentityKey(t.url) === targetKey);
   applyTitleToTabs(matchingTabs, cleanUrl, p.title, p.source);
   if (
     matchingTabs.length > 0 ||
@@ -140,24 +106,15 @@ export function handlePageMeta(meta: PageMeta, source: MetaSource = 'http'): voi
   });
   const state = useAppStore.getState();
   pruneTitleSources(new Set(state.browserTabs.map((tab) => tab.id)));
-  const cleanUrl = normalizeMetaUrl(meta.url);
+  const cleanUrl = normalizeUrlForCache(meta.url);
+  const targetKey = tabUrlIdentityKey(cleanUrl);
   const activeTab = state.browserTabs.find((t) => t.id === state.browserActiveTabId);
-  const exact = state.browserTabs.find(
-    (t) => normalizeUrlForDedup(normalizeMetaUrl(t.url)) === normalizeUrlForDedup(cleanUrl),
-  );
-  if (exact) {
-    applyTitleToTabs(
-      state.browserTabs.filter(
-        (x) => normalizeUrlForDedup(normalizeMetaUrl(x.url)) === normalizeUrlForDedup(cleanUrl),
-      ),
-      cleanUrl,
-      meta.title,
-      effectiveSource,
-    );
+  const exactTabs = state.browserTabs.filter((t) => tabUrlIdentityKey(t.url) === targetKey);
+  if (exactTabs.length > 0) {
+    applyTitleToTabs(exactTabs, cleanUrl, meta.title, effectiveSource);
     state.browserUpdateHistoryTitle(cleanUrl, meta.title || getCachedTitle(cleanUrl));
   } else if (activeTab) {
-    const urlChanged =
-      normalizeUrlForDedup(normalizeMetaUrl(activeTab.url)) !== normalizeUrlForDedup(cleanUrl);
+    const urlChanged = tabUrlIdentityKey(activeTab.url) !== targetKey;
     const shouldTitle =
       !urlChanged &&
       applyBroadcastTitle(
