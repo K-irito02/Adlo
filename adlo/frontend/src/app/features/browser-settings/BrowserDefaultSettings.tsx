@@ -54,7 +54,8 @@ export function BrowserDefaultSettings({
     }
   }, [isTauri]);
 
-  // 可见时每 1.5s 轮询；隐藏时不拉取不轮询；窗口 focus 仍立即刷新一次。
+  // 可见时每 1.5s 轮询，页面隐藏时停表；窗口 focus 仍立即刷新一次（隐藏时只刷新不重建计时器），
+  // 恢复可见时立即刷新并重启轮询。
   useVisibilityPolling({
     active: isTauri,
     intervalMs: POLL_INTERVAL_MS,

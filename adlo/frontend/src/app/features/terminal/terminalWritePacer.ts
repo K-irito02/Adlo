@@ -279,10 +279,6 @@ export class TerminalWritePacer {
     }
     this.inFlightCounters.delete(fromSessionId);
     this.overflowStalled.delete(fromSessionId);
-    const existing = this.inFlightCounters.get(toSessionId);
-    if (existing && existing !== counter) {
-      counter.bytes += existing.bytes;
-    }
     this.inFlightCounters.set(toSessionId, counter);
   }
 
