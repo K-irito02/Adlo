@@ -196,11 +196,15 @@ impl SiteMetaCacheStore {
         Ok(())
     }
 
-    pub fn upsert(&self, entries: &HashMap<String, SiteMetaCacheEntry>) -> Result<(), AppError> {
+    #[cfg(test)]
+    pub(crate) fn upsert(
+        &self,
+        entries: &HashMap<String, SiteMetaCacheEntry>,
+    ) -> Result<(), AppError> {
         self.apply(entries, &[])
     }
 
-    pub fn remove(&self, urls: &[String]) -> Result<(), AppError> {
+    pub(crate) fn remove(&self, urls: &[String]) -> Result<(), AppError> {
         self.apply(&HashMap::new(), urls)
     }
 

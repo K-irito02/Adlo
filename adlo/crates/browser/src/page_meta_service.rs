@@ -9,19 +9,19 @@ use crate::meta_merge::{
 use crate::site_meta_cache::{SiteMetaCacheEntry, SiteMetaCacheStore, normalize_cache_key};
 
 /// 成功条目默认容量（对齐前端 `SITE_META_MAX_ENTRIES`）。
-pub const SITE_META_MAX_SUCCESS_ENTRIES: usize = 1200;
+const SITE_META_MAX_SUCCESS_ENTRIES: usize = 1200;
 /// favicon data-URI 默认总字节容量（对齐前端 `SITE_META_MAX_FAVICON_CHARS`）。
 /// data-URI 为 base64 ASCII，`.len()` 字节数与前端字符计数同口径。
-pub const SITE_META_MAX_FAVICON_CHARS: usize = 16 * 1024 * 1024;
+const SITE_META_MAX_FAVICON_CHARS: usize = 16 * 1024 * 1024;
 /// 失败墓碑条目默认容量。
-pub const SITE_META_MAX_TOMBSTONES: usize = 1800;
+const SITE_META_MAX_TOMBSTONES: usize = 1800;
 /// 失败墓碑默认最长保留时长：90 天（按 `fetched_at` 到当前时间计算）。
-pub const SITE_META_TOMBSTONE_MAX_AGE_MS: i64 = 90 * 24 * 3600 * 1000;
+const SITE_META_TOMBSTONE_MAX_AGE_MS: i64 = 90 * 24 * 3600 * 1000;
 
-/// 内存镜像与 SQLite 共用的容量/过期约束。测试通过 `PageMetaService::with_limits`
+/// 内存镜像与 SQLite 共用的容量/过期约束。测试通过 `with_limits_and_clock`
 /// 注入小值，避免构造上千条目。
 #[derive(Debug, Clone, Copy)]
-pub struct SiteMetaCacheLimits {
+struct SiteMetaCacheLimits {
     pub max_success_entries: usize,
     pub max_favicon_chars: usize,
     pub max_tombstones: usize,
@@ -76,7 +76,7 @@ impl PageMetaService {
         Self::with_limits(store, SiteMetaCacheLimits::default())
     }
 
-    pub fn with_limits(store: Arc<SiteMetaCacheStore>, limits: SiteMetaCacheLimits) -> Self {
+    fn with_limits(store: Arc<SiteMetaCacheStore>, limits: SiteMetaCacheLimits) -> Self {
         Self::with_limits_and_clock(store, limits, Arc::new(chrono_now_ms))
     }
 
