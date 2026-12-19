@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use crate::commands::browser_memory::system_memory_pressured;
 use crate::commands::browser_webview_setup::{
@@ -1375,18 +1375,111 @@ pub async fn browser_page_meta_get_silent(
     }
 }
 
-/// 浏览器标签命令串行队列：Tauri invoke 的 async 任务会并发派发到 blocking 线程，
-/// 同一 tab/窗口的命令（高频 set_tab_bounds、隐藏/恢复、主题切换）经此 FIFO 异步锁
-/// 按 invoke 到达顺序串行执行，避免旧 bounds 晚到覆盖新 bounds。
-static BROWSER_CMD_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// 浏览器标签命令队列：每个 `tab_id` 持有独立的异步 gate，同标签页的命令按
+/// invoke 到达顺序串行执行，避免旧 bounds 晚到覆盖新 bounds。
+/// 不同标签页的 gate 相互独立，可并行推进。
+static BROWSER_TAB_CMD_LOCKS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// 跨标签页 / 全局操作的串行 gate（主题切换、agent intercept 等）。
+static BROWSER_GLOBAL_CMD_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn tab_cmd_lock_map() -> std::sync::MutexGuard<'static, HashMap<String, Arc<tokio::sync::Mutex<()>>>>
+{
+    BROWSER_TAB_CMD_LOCKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn tab_cmd_lock(tab_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+    tab_cmd_lock_map()
+        .entry(tab_id.to_owned())
+        .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+        .clone()
+}
+
+fn remove_tab_cmd_lock_entry(tab_id: &str, lock: &Arc<tokio::sync::Mutex<()>>) {
+    let mut map = tab_cmd_lock_map();
+    if map.get(tab_id).is_some_and(|current| Arc::ptr_eq(current, lock)) {
+        map.remove(tab_id);
+    }
+}
+
+struct TabCmdLockCleanup {
+    tab_id: String,
+    lock: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Drop for TabCmdLockCleanup {
+    fn drop(&mut self) {
+        remove_tab_cmd_lock_entry(&self.tab_id, &self.lock);
+    }
+}
+
+async fn spawn_blocking_browser<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| format!("spawn_blocking failed: {e}"))
+}
+
+async fn spawn_blocking_command<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, CommandError> {
+    spawn_blocking_browser(f)
+        .await
+        .map_err(|message| CommandError::from(AppError::Internal(message)))
+}
+
+async fn serial_browser_cmd_for_tab_inner<T: Send + 'static>(
+    tab_id: String,
+    release_entry_on_exit: bool,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, CommandError> {
+    let lock = tab_cmd_lock(&tab_id);
+    let _guard = lock.lock().await;
+    let _cleanup =
+        release_entry_on_exit.then(|| TabCmdLockCleanup { tab_id, lock: Arc::clone(&lock) });
+    spawn_blocking_command(f).await
+}
+
+/// 按 `tab_id` 获取对应 gate，并在 blocking 线程执行命令。
+pub(crate) async fn serial_browser_cmd_for_tab<T: Send + 'static>(
+    tab_id: impl Into<String>,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, CommandError> {
+    serial_browser_cmd_for_tab_inner(tab_id.into(), false, f).await
+}
+
+/// 在标签页 gate 内执行命令，并在命令完成或任务被 drop 时移除该 `tab_id` 的映射项。
+/// 映射项在仍持有 gate 时移除；此前已在该 gate 上排队的命令继续经由旧 gate 串行，
+/// 清理之后到达的同 `tab_id` 命令会创建新的 gate。异常取消同样会触发清理。
+pub(crate) async fn serial_browser_cmd_for_tab_and_cleanup<T: Send + 'static>(
+    tab_id: impl Into<String>,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, CommandError> {
+    serial_browser_cmd_for_tab_inner(tab_id.into(), true, f).await
+}
+
+/// 在独立的全局 gate 上执行跨标签页 / 全局浏览器命令；join 失败返回
+/// `spawn_blocking failed: ...` 文本。
+pub(crate) async fn serial_browser_global_cmd<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    let _guard = BROWSER_GLOBAL_CMD_LOCK.lock().await;
+    spawn_blocking_browser(f).await
+}
+
+/// 面向标签页命令集合之外的旧调用点保留的闭包入口：当前走全局 gate。
+/// 标签页命令使用带 `tab_id` 的 `serial_browser_cmd_for_tab`。
 pub(crate) async fn serial_browser_cmd<T: Send + 'static>(
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, CommandError> {
-    let _guard = BROWSER_CMD_LOCK.lock().await;
-    tokio::task::spawn_blocking(f)
+    serial_browser_global_cmd(f)
         .await
-        .map_err(|e| CommandError::from(AppError::Internal(format!("spawn_blocking failed: {e}"))))
+        .map_err(|message| CommandError::from(AppError::Internal(message)))
+}
+
+#[cfg(test)]
+pub(crate) fn tab_cmd_lock_registered(tab_id: &str) -> bool {
+    tab_cmd_lock_map().contains_key(tab_id)
 }
 
 #[tauri::command]
@@ -1395,7 +1488,7 @@ pub async fn browser_activate_tab(
     tab_id: String,
 ) -> Result<IpcResult<()>, CommandError> {
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.activate_tab(&tab_id))).await
+    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.activate_tab(&tab_id))).await
 }
 
 #[tauri::command]
@@ -1406,7 +1499,11 @@ pub async fn browser_destroy_tab(
     // 标签页关闭即清掉它的激活记录：激活是一次性会话状态，不能跨标签页泄漏。
     crate::commands::plugin_activation::clear_tab(&tab_id);
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.destroy_tab(&tab_id))).await
+    serial_browser_cmd_for_tab_and_cleanup(
+        tab_id.clone(),
+        move || ipc(manager.destroy_tab(&tab_id)),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -1416,7 +1513,8 @@ pub async fn browser_navigate_tab(
     url: String,
 ) -> Result<IpcResult<()>, CommandError> {
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.navigate_tab(&tab_id, &url))).await
+    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.navigate_tab(&tab_id, &url)))
+        .await
 }
 
 #[tauri::command]
@@ -1426,7 +1524,8 @@ pub async fn browser_set_tab_bounds(
     bounds: Bounds,
 ) -> Result<IpcResult<()>, CommandError> {
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.set_tab_bounds(&tab_id, bounds))).await
+    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.set_tab_bounds(&tab_id, bounds)))
+        .await
 }
 
 #[tauri::command]
@@ -1435,7 +1534,7 @@ pub async fn browser_go_back_tab(
     tab_id: String,
 ) -> Result<IpcResult<bool>, CommandError> {
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.go_back_tab(&tab_id))).await
+    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.go_back_tab(&tab_id))).await
 }
 
 #[tauri::command]
@@ -1444,7 +1543,7 @@ pub async fn browser_go_forward_tab(
     tab_id: String,
 ) -> Result<IpcResult<bool>, CommandError> {
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.go_forward_tab(&tab_id))).await
+    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.go_forward_tab(&tab_id))).await
 }
 
 #[tauri::command]
@@ -1453,7 +1552,7 @@ pub async fn browser_can_go_back_tab(
     tab_id: String,
 ) -> Result<IpcResult<bool>, CommandError> {
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.can_go_back_tab(&tab_id))).await
+    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.can_go_back_tab(&tab_id))).await
 }
 
 #[tauri::command]
@@ -1462,7 +1561,8 @@ pub async fn browser_can_go_forward_tab(
     tab_id: String,
 ) -> Result<IpcResult<bool>, CommandError> {
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.can_go_forward_tab(&tab_id))).await
+    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.can_go_forward_tab(&tab_id)))
+        .await
 }
 
 #[tauri::command]
@@ -1471,7 +1571,7 @@ pub async fn browser_reload_tab(
     tab_id: String,
 ) -> Result<IpcResult<()>, CommandError> {
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.reload_tab(&tab_id))).await
+    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.reload_tab(&tab_id))).await
 }
 
 #[tauri::command]
@@ -1490,7 +1590,7 @@ pub async fn browser_site_meta_clear(
 ) -> Result<IpcResult<()>, CommandError> {
     let store = state.browser_manager.site_meta_cache().clone();
     let service = state.browser_manager.page_meta_service().clone();
-    serial_browser_cmd(move || {
+    spawn_blocking_command(move || {
         let count = store.count().unwrap_or(0);
         // 经 PageMetaService::clear 清空：仅清 store 会留下会话内 peek 命中陈旧内存条目的窗口。
         let result = service.clear();
@@ -1508,7 +1608,7 @@ pub async fn browser_site_meta_upsert(
     entries: HashMap<String, adl_browser::SiteMetaCacheEntry>,
 ) -> Result<IpcResult<()>, CommandError> {
     let service = state.browser_manager.page_meta_service().clone();
-    serial_browser_cmd(move || {
+    spawn_blocking_command(move || {
         let count = entries.len();
         let result = service.upsert(&entries);
         if result.is_ok() {
@@ -1525,7 +1625,7 @@ pub async fn browser_site_meta_remove(
     urls: Vec<String>,
 ) -> Result<IpcResult<()>, CommandError> {
     let service = state.browser_manager.page_meta_service().clone();
-    serial_browser_cmd(move || {
+    spawn_blocking_command(move || {
         let count = urls.len();
         let result = service.remove(&urls);
         if result.is_ok() {
@@ -1795,7 +1895,7 @@ pub async fn browser_mute_tab(
     muted: bool,
 ) -> Result<IpcResult<()>, CommandError> {
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.mute_tab(&tab_id, muted))).await
+    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.mute_tab(&tab_id, muted))).await
 }
 
 /// 事项 17 路线 A：系统媒体卡片的播放/暂停/停止 → 标签页内的媒体元素。
@@ -1812,7 +1912,8 @@ pub async fn browser_media_control_tab(
         return Ok(ipc(Err(AppError::InvalidInput(format!("unsupported media action: {action}")))));
     }
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.control_media(&tab_id, &action))).await
+    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.control_media(&tab_id, &action)))
+        .await
 }
 
 #[tauri::command]
@@ -1822,7 +1923,9 @@ pub async fn browser_set_color_scheme(
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::info!(color_scheme, "browser_set_color_scheme command invoked");
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.set_color_scheme_for_all(&color_scheme))).await
+    serial_browser_global_cmd(move || ipc(manager.set_color_scheme_for_all(&color_scheme)))
+        .await
+        .map_err(|message| CommandError::from(AppError::Internal(message)))
 }
 
 #[tauri::command]
@@ -1841,8 +1944,7 @@ pub async fn browser_set_agent_intercept(
         "browser_set_agent_intercept command invoked"
     );
     let manager = state.browser_manager.clone();
-    let _guard = BROWSER_CMD_LOCK.lock().await;
-    tokio::task::spawn_blocking(move || {
+    serial_browser_global_cmd(move || {
         manager.set_agent_intercept_for_all(
             &origins,
             enabled,
@@ -1851,7 +1953,7 @@ pub async fn browser_set_agent_intercept(
         )
     })
     .await
-    .map_err(|e| AppError::Internal(format!("spawn_blocking failed: {e}")))?
+    .map_err(AppError::Internal)?
 }
 
 #[tauri::command]
@@ -1862,7 +1964,8 @@ pub async fn browser_set_zoom(
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::info!(tab_id = %tab_id, zoom_factor = zoom_factor, "browser_set_zoom command invoked");
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.set_zoom(&tab_id, zoom_factor))).await
+    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.set_zoom(&tab_id, zoom_factor)))
+        .await
 }
 
 /// 等待平台侧清理真正完成后再返回。
@@ -1956,7 +2059,7 @@ pub async fn browser_hard_reload_tab(
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::info!(tab_id = %tab_id, "browser_hard_reload_tab command invoked");
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.hard_reload_tab(&tab_id))).await
+    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.hard_reload_tab(&tab_id))).await
 }
 
 /// 为标签页打开**它自己的** DevTools 窗口（不是应用壳的）。
@@ -1967,7 +2070,8 @@ pub async fn browser_open_devtools(
 ) -> Result<IpcResult<()>, CommandError> {
     tracing::info!(tab_id = %tab_id, "browser_open_devtools command invoked");
     let manager = state.browser_manager.clone();
-    serial_browser_cmd(move || ipc(manager.open_devtools_for_tab(&tab_id))).await
+    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.open_devtools_for_tab(&tab_id)))
+        .await
 }
 
 /// Canonical User-Agent for outbound HTTP requests that fetch favicon bytes.

@@ -47,22 +47,106 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn serial_browser_cmd_preserves_arrival_order() {
+    async fn serial_browser_cmd_for_tab_preserves_arrival_order() {
         use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+        use tokio::sync::oneshot;
+
+        let tab_id = "test-tab-arrival-order";
         let order = Arc::new(Mutex::new(Vec::new()));
         let first_order = order.clone();
         let second_order = order.clone();
-        let first = browser::serial_browser_cmd(move || {
-            std::thread::sleep(std::time::Duration::from_millis(30));
+        let (started_tx, started_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let first = tokio::spawn(browser::serial_browser_cmd_for_tab(tab_id, move || {
             first_order.lock().unwrap().push(1u8);
-        });
-        let second = browser::serial_browser_cmd(move || {
+            started_tx.send(()).unwrap();
+            let _ = release_rx.blocking_recv();
+        }));
+        started_rx.await.unwrap();
+        let (second_done_tx, mut second_done_rx) = oneshot::channel();
+        let second = tokio::spawn(browser::serial_browser_cmd_for_tab(tab_id, move || {
             second_order.lock().unwrap().push(2u8);
-        });
-        let (first, second) = tokio::join!(first, second);
-        first.unwrap();
-        second.unwrap();
+            let _ = second_done_tx.send(());
+        }));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), &mut second_done_rx).await.is_err(),
+            "second same-tab command must wait while the first holds the tab gate"
+        );
+        release_tx.send(()).unwrap();
+        first.await.unwrap().unwrap();
+        second.await.unwrap().unwrap();
         assert_eq!(*order.lock().unwrap(), vec![1u8, 2u8]);
+    }
+
+    #[tokio::test]
+    async fn serial_browser_cmd_for_tab_allows_other_tabs_to_progress() {
+        use std::time::Duration;
+        use tokio::sync::oneshot;
+
+        let (a_started_tx, a_started_rx) = oneshot::channel();
+        let (a_release_tx, a_release_rx) = oneshot::channel();
+        let a =
+            tokio::spawn(browser::serial_browser_cmd_for_tab("test-tab-concurrent-a", move || {
+                a_started_tx.send(()).unwrap();
+                let _ = a_release_rx.blocking_recv();
+                1u8
+            }));
+        a_started_rx.await.unwrap();
+        let b = tokio::spawn(browser::serial_browser_cmd_for_tab("test-tab-concurrent-b", || 2u8));
+        let b_result = tokio::time::timeout(Duration::from_secs(5), b)
+            .await
+            .expect("tab B should finish while tab A holds its gate")
+            .unwrap()
+            .unwrap();
+        assert_eq!(b_result, 2);
+        a_release_tx.send(()).unwrap();
+        let a_result = a.await.unwrap().unwrap();
+        assert_eq!(a_result, 1);
+    }
+
+    #[tokio::test]
+    async fn serial_browser_cmd_for_tab_and_cleanup_removes_tab_gate_entry() {
+        let tab_id = "test-tab-cleanup";
+        browser::serial_browser_cmd_for_tab(tab_id, || ()).await.unwrap();
+        assert!(browser::tab_cmd_lock_registered(tab_id));
+        browser::serial_browser_cmd_for_tab_and_cleanup(tab_id, || ()).await.unwrap();
+        assert!(!browser::tab_cmd_lock_registered(tab_id));
+
+        let error_tab_id = "test-tab-cleanup-join-error";
+        let result = browser::serial_browser_cmd_for_tab_and_cleanup(error_tab_id, || -> () {
+            panic!("simulated blocking task panic")
+        })
+        .await;
+        assert!(result.is_err());
+        assert!(!browser::tab_cmd_lock_registered(error_tab_id));
+    }
+
+    #[tokio::test]
+    async fn serial_browser_global_cmd_serializes_global_operations() {
+        use std::time::Duration;
+        use tokio::sync::oneshot;
+
+        let (started_tx, started_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let first = tokio::spawn(browser::serial_browser_global_cmd(move || {
+            started_tx.send(()).unwrap();
+            let _ = release_rx.blocking_recv();
+            1u8
+        }));
+        started_rx.await.unwrap();
+        let (second_done_tx, mut second_done_rx) = oneshot::channel();
+        let second = tokio::spawn(browser::serial_browser_global_cmd(move || {
+            let _ = second_done_tx.send(());
+            2u8
+        }));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), &mut second_done_rx).await.is_err(),
+            "second global command must wait while the first holds the global gate"
+        );
+        release_tx.send(()).unwrap();
+        assert_eq!(first.await.unwrap().unwrap(), 1);
+        assert_eq!(second.await.unwrap().unwrap(), 2);
     }
 
     #[test]
