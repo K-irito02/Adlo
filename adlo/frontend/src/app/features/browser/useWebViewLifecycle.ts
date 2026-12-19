@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isTauriShell } from '@shared/env';
 import type { BrowserTabState } from '@stores/slices/browserSlice';
 import { useAppStore } from '@stores/slicedStore';
-import { isCenterTab, shouldHostHideTab } from '@stores/slices/tabLocation';
+import { isCenterTab } from '@stores/slices/tabLocation';
 import { getResolvedTheme } from './useBrowserThemeSync';
-import { HIDDEN_WEBVIEW_OFFSCREEN_COORD } from './useWebViewVisibility';
+import { hideTabWebViewOffscreen } from './useWebViewVisibility';
 import { consumeFreshAndDecideWebViewCreation } from './webViewLifecyclePolicy';
 import { isLoopbackHttpUrl, waitForLoopbackReachable } from './loopbackReadiness';
 import { clearRevealPending, isRevealPending, markRevealPending } from './browserRevealGate';
@@ -95,30 +95,6 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
       revealTimersRef.current.delete(tabId);
     }
   }, []);
-
-  /** 把标签的 WebView 移出屏幕并缩到 1×1；归属已迁移到另一宿主时跳过。 */
-  const hideTabWebView = useCallback(
-    (tabId: string) => {
-      if (!isTabInPool(tabId)) {
-        return;
-      }
-      const fresh = useAppStore.getState().browserTabsById[tabId];
-      if (!shouldHostHideTab(hostId, fresh)) {
-        return;
-      }
-      window.digitalLife?.browser
-        ?.setTabBounds(tabId, {
-          x: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-          y: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-          width: 1,
-          height: 1,
-        })
-        .catch((e) => {
-          console.warn('[useWebViewLifecycle] failed to hide tab WebView:', e);
-        });
-    },
-    [hostId, isTabInPool],
-  );
 
   /**
    * 应用边界并清加载态（**强制揭示**路径：page-ready 或兜底定时器）。
@@ -293,13 +269,7 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
     // E1 双宿主竞态守卫：按 store 最新归属判定 —— 若该 tab 已被移入另一宿主
     // （面板→中心或反向），本宿主不得隐藏，否则会盖掉新宿主的显示。
     if (prevActiveTabIdRef.current && prevActiveTabIdRef.current !== tab?.id) {
-      const prevId = prevActiveTabIdRef.current;
-      if (isTabInPool(prevId)) {
-        const freshPrev = useAppStore.getState().browserTabsById[prevId];
-        if (shouldHostHideTab(hostId, freshPrev)) {
-          hideTabWebView(prevId);
-        }
-      }
+      hideTabWebViewOffscreen(hostId, prevActiveTabIdRef.current, isTabInPool);
     }
     prevActiveTabIdRef.current = tab?.id ?? null;
 
@@ -308,17 +278,8 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
       // Hide the current tab's WebView so stale content doesn't remain
       // visible when the tab transitions to about:blank (e.g. "+" button
       // in "current tab" mode).
-      if (tab?.id && isTabInPool(tab.id)) {
-        window.digitalLife?.browser
-          ?.setTabBounds(tab.id, {
-            x: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-            y: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-            width: 1,
-            height: 1,
-          })
-          .catch((e) => {
-            console.warn('[useWebViewLifecycle] failed to hide about:blank WebView:', e);
-          });
+      if (tab?.id) {
+        hideTabWebViewOffscreen(hostId, tab.id, isTabInPool);
       }
       if (tab?.id) {
         tabUrlMapRef.current.set(tab.id, tab.url);
@@ -480,7 +441,6 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
     updateWebViewBounds,
     overlayActiveRef,
     webViewActiveRef,
-    hideTabWebView,
     revealTab,
     revealNow,
     clearRevealTimer,
@@ -499,26 +459,11 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
       }
       revealTimers.clear();
       const tab = activeTabSnapshotRef.current;
-      if (isTauriShell() && tab?.id && isTabInPool(tab.id)) {
-        const fresh = useAppStore.getState().browserTabsById[tab.id];
-        if (shouldHostHideTab(hostId, fresh)) {
-          window.digitalLife?.browser
-            ?.setTabBounds(tab.id, {
-              x: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-              y: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-              width: 1,
-              height: 1,
-            })
-            .catch((e) => {
-              console.warn(
-                `[useWebViewLifecycle] failed to hide WebView on unmount (${hostId}):`,
-                e,
-              );
-            });
-        }
+      if (isTauriShell() && tab?.id) {
+        hideTabWebViewOffscreen(hostId, tab.id, isTabInPool);
       }
     };
-  }, [webViewActiveRef, isTabInPool, hostId, hideTabWebView]);
+  }, [webViewActiveRef, isTabInPool, hostId]);
 
   return { loadingTabId };
 }

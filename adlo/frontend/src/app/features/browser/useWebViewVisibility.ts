@@ -8,6 +8,38 @@ import { shouldHostHideTab, type TabHostId } from '@stores/slices/tabLocation';
 export { WEBVIEW_OVERLAY_SELECTOR } from '@shared/overlayManager';
 export { HIDDEN_WEBVIEW_OFFSCREEN_COORD };
 
+/**
+ * 把标签的 WebView 移出屏幕并缩到 1×1，供两个宿主的隐藏路径共用。
+ *
+ * - `isTabInPool(tabId)` 为 false 时不调用桥接；
+ * - 按 store 最新归属判定（`shouldHostHideTab`）：标签已归属另一宿主时跳过，
+ *   已删除（store 查不到快照）仍允许隐藏，避免残留表面；
+ * - 不检查 `isTauriShell()`：沿用可选链，在非 Tauri 环境没有桥接时为 no-op。
+ */
+export function hideTabWebViewOffscreen(
+  hostId: TabHostId,
+  tabId: string,
+  isTabInPool: (tabId: string) => boolean,
+): void {
+  if (!isTabInPool(tabId)) {
+    return;
+  }
+  const fresh = useAppStore.getState().browserTabsById[tabId];
+  if (!shouldHostHideTab(hostId, fresh)) {
+    return;
+  }
+  window.digitalLife?.browser
+    ?.setTabBounds(tabId, {
+      x: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
+      y: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
+      width: 1,
+      height: 1,
+    })
+    .catch((err) => {
+      console.warn('[useWebViewVisibility] failed to hide tab WebView:', err);
+    });
+}
+
 interface UseWebViewVisibilityOptions {
   /** 宿主标识：E1 双宿主竞态守卫用，隐藏前确认 tab 仍归属本宿主。 */
   hostId: TabHostId;
@@ -55,22 +87,8 @@ export function useWebViewVisibility(options: UseWebViewVisibilityOptions) {
       return;
     }
     const tab = activeTabRef.current;
-    if (tab && isTabInPool(tab.id)) {
-      // E1：按 store 最新归属判定，已被移入另一宿主的 tab 不得隐藏。
-      const fresh = useAppStore.getState().browserTabsById[tab.id];
-      if (!shouldHostHideTab(hostId, fresh)) {
-        return;
-      }
-      window.digitalLife?.browser
-        ?.setTabBounds(tab.id, {
-          x: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-          y: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-          width: 1,
-          height: 1,
-        })
-        .catch((err) => {
-          console.warn('webview overlay hide set bounds failed', err);
-        });
+    if (tab) {
+      hideTabWebViewOffscreen(hostId, tab.id, isTabInPool);
     }
   }, [hostId, isTabInPool, activeTabRef]);
 
@@ -156,22 +174,8 @@ export function useWebViewVisibility(options: UseWebViewVisibilityOptions) {
       });
     } else if (!isVisible) {
       const tab = activeTabRef.current;
-      if (tab && isTabInPool(tab.id)) {
-        // E1：同上，已被移入另一宿主的 tab 不隐藏。
-        const fresh = useAppStore.getState().browserTabsById[tab.id];
-        if (!shouldHostHideTab(hostId, fresh)) {
-          return;
-        }
-        window.digitalLife?.browser
-          ?.setTabBounds(tab.id, {
-            x: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-            y: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-            width: 1,
-            height: 1,
-          })
-          .catch((err) => {
-            console.warn('webview visibility-change hide failed', err);
-          });
+      if (tab) {
+        hideTabWebViewOffscreen(hostId, tab.id, isTabInPool);
       }
     }
   }, [

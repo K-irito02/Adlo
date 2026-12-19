@@ -1,7 +1,18 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { createRef, type MutableRefObject } from 'react';
+import { renderHook } from '@testing-library/react';
 import { useAppStore } from '@stores/slicedStore';
+import type { BrowserTabState } from '@stores/slices/browserSlice';
 import { shouldHostHideTab } from '@stores/slices/tabLocation';
-import { HIDDEN_WEBVIEW_OFFSCREEN_COORD } from '../useWebViewVisibility';
+import { HIDDEN_WEBVIEW_OFFSCREEN_COORD, hideTabWebViewOffscreen } from '../useWebViewVisibility';
+import { useWebViewLifecycle } from '../useWebViewLifecycle';
+
+const HIDDEN_BOUNDS = {
+  x: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
+  y: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
+  width: 1,
+  height: 1,
+};
 
 describe('shouldHostHideTab（E1 双宿主竞态守卫）', () => {
   it('面板不隐藏已归属中心的标签，中心不隐藏已归属面板的标签', () => {
@@ -20,6 +31,70 @@ describe('shouldHostHideTab（E1 双宿主竞态守卫）', () => {
   });
 });
 
+describe('hideTabWebViewOffscreen（生产隐藏助手）', () => {
+  const setTabBounds = vi.fn(async (_tabId: string, _bounds: unknown) => undefined);
+
+  beforeEach(() => {
+    setTabBounds.mockClear();
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    (window as unknown as { digitalLife?: unknown }).digitalLife = {
+      browser: { setTabBounds },
+    };
+    useAppStore.setState({
+      browserTabs: [],
+      browserTabsById: {},
+      browserActiveTabId: '',
+      centerTabs: [],
+      centerActiveTabId: '',
+      downloads: [],
+    });
+  });
+
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    (window as unknown as { digitalLife?: unknown }).digitalLife = undefined;
+  });
+
+  function openTab(url: string, title: string, location?: 'panel' | 'center'): string {
+    return useAppStore.getState().browserOpenTab(url, title, undefined, undefined, location);
+  }
+
+  it('归属本宿主的标签被移出屏幕并缩到 1×1', () => {
+    const tabId = openTab('https://owner.test', 'Owner', 'panel');
+    hideTabWebViewOffscreen('panel', tabId, () => true);
+    expect(setTabBounds).toHaveBeenCalledTimes(1);
+    expect(setTabBounds).toHaveBeenCalledWith(tabId, HIDDEN_BOUNDS);
+  });
+
+  it('归属中心的标签由中心隐藏', () => {
+    const tabId = openTab('https://owner.test', 'Owner', 'center');
+    hideTabWebViewOffscreen('center', tabId, () => true);
+    expect(setTabBounds).toHaveBeenCalledTimes(1);
+    expect(setTabBounds).toHaveBeenCalledWith(tabId, HIDDEN_BOUNDS);
+  });
+
+  it('非归属宿主跳过隐藏（双向）', () => {
+    const panelTabId = openTab('https://panel.test', 'Panel', 'panel');
+    const centerTabId = openTab('https://center.test', 'Center', 'center');
+    hideTabWebViewOffscreen('center', panelTabId, () => true);
+    hideTabWebViewOffscreen('panel', centerTabId, () => true);
+    expect(setTabBounds).not.toHaveBeenCalled();
+  });
+
+  it('已删除的标签（store 无快照）仍允许隐藏', () => {
+    useAppStore.setState({ browserTabsById: {} });
+    hideTabWebViewOffscreen('panel', 'tab-gone', () => true);
+    hideTabWebViewOffscreen('center', 'tab-gone-2', () => true);
+    expect(setTabBounds).toHaveBeenCalledTimes(2);
+  });
+
+  it('不在池中的标签不调用桥接', () => {
+    const tabId = openTab('https://out.test', 'Out', 'panel');
+    hideTabWebViewOffscreen('panel', tabId, () => false);
+    expect(setTabBounds).not.toHaveBeenCalled();
+  });
+});
+
 describe('面板→中心移动：最终 setTabBounds 为中心矩形（Tauri mock 集成）', () => {
   const setTabBounds = vi.fn(async (_tabId: string, _bounds: unknown) => undefined);
 
@@ -35,6 +110,7 @@ describe('面板→中心移动：最终 setTabBounds 为中心矩形（Tauri mo
       browserActiveTabId: '',
       centerTabs: [],
       centerActiveTabId: '',
+      downloads: [],
     });
   });
 
@@ -42,24 +118,6 @@ describe('面板→中心移动：最终 setTabBounds 为中心矩形（Tauri mo
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
     (window as unknown as { digitalLife?: unknown }).digitalLife = undefined;
   });
-
-  /**
-   * 复刻两宿主 effect 的隐藏/显示调用（与 `useWebViewLifecycle` /
-   * `useWebViewVisibility` 内的守卫逻辑一致）：面板隐藏前查最新归属，
-   * 中心显示走 bounds 同步。两种跑序下最终调用都必须是中心矩形。
-   */
-  function panelHideAttempt(tabId: string): void {
-    const fresh = useAppStore.getState().browserTabsById[tabId];
-    if (!shouldHostHideTab('panel', fresh)) {
-      return;
-    }
-    void window.digitalLife?.browser?.setTabBounds(tabId, {
-      x: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-      y: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-      width: 1,
-      height: 1,
-    });
-  }
 
   function centerShow(
     tabId: string,
@@ -79,11 +137,11 @@ describe('面板→中心移动：最终 setTabBounds 为中心矩形（Tauri mo
 
       const centerRect = { x: 300, y: 50, width: 700, height: 950 };
       if (order === 'panel-first') {
-        panelHideAttempt(tabId);
+        hideTabWebViewOffscreen('panel', tabId, () => true);
         centerShow(tabId, centerRect);
       } else {
         centerShow(tabId, centerRect);
-        panelHideAttempt(tabId);
+        hideTabWebViewOffscreen('panel', tabId, () => true);
       }
 
       expect(setTabBounds).toHaveBeenCalledTimes(1);
@@ -101,18 +159,71 @@ describe('面板→中心移动：最终 setTabBounds 为中心矩形（Tauri mo
 
     const panelRect = { x: 1200, y: 50, width: 700, height: 950 };
     // 中心隐藏尝试（守卫跳过）→ 面板显示。
-    const fresh = useAppStore.getState().browserTabsById[tabId];
-    if (shouldHostHideTab('center', fresh)) {
-      void window.digitalLife?.browser?.setTabBounds(tabId, {
-        x: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-        y: HIDDEN_WEBVIEW_OFFSCREEN_COORD,
-        width: 1,
-        height: 1,
-      });
-    }
+    hideTabWebViewOffscreen('center', tabId, () => true);
     void window.digitalLife?.browser?.setTabBounds(tabId, panelRect);
 
     expect(setTabBounds).toHaveBeenCalledTimes(1);
     expect(setTabBounds).toHaveBeenLastCalledWith(tabId, panelRect);
+  });
+});
+
+describe('useWebViewLifecycle about:blank 隐藏归属守卫（E1 回归）', () => {
+  const setTabBounds = vi.fn(async (_tabId: string, _bounds: unknown) => undefined);
+
+  beforeEach(() => {
+    setTabBounds.mockClear();
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    (window as unknown as { digitalLife?: unknown }).digitalLife = {
+      browser: { setTabBounds },
+    };
+    useAppStore.setState({
+      browserTabs: [],
+      browserTabsById: {},
+      browserActiveTabId: '',
+      centerTabs: [],
+      centerActiveTabId: '',
+      downloads: [],
+    });
+  });
+
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    (window as unknown as { digitalLife?: unknown }).digitalLife = undefined;
+  });
+
+  function renderAboutBlank(hostId: 'panel' | 'center', activeTab: BrowserTabState) {
+    const webViewActiveRef = createRef<boolean>() as MutableRefObject<boolean>;
+    webViewActiveRef.current = false;
+    const overlayActiveRef = createRef<boolean>() as MutableRefObject<boolean>;
+    overlayActiveRef.current = false;
+    return renderHook(() =>
+      useWebViewLifecycle({
+        hostId,
+        activeTab,
+        webViewDisabled: false,
+        isTabInPool: () => true,
+        createWebViewForTab: vi.fn().mockResolvedValue(null),
+        activateTabInPool: vi.fn().mockResolvedValue(undefined),
+        webViewActiveRef,
+        overlayActiveRef,
+        updateWebViewBounds: vi.fn(),
+      }),
+    );
+  }
+
+  it('面板不隐藏 about:blank 标签（标签已归属中心）', () => {
+    const tabId = useAppStore
+      .getState()
+      .browserOpenTab('about:blank', 'Blank', undefined, undefined, 'center');
+    const current = useAppStore.getState().browserTabsById[tabId];
+    renderAboutBlank('panel', { ...current, url: 'about:blank' });
+    expect(setTabBounds).not.toHaveBeenCalled();
+  });
+
+  it('面板隐藏归属本面板的 about:blank 标签', () => {
+    const tabId = useAppStore.getState().browserOpenTab('about:blank', 'Blank');
+    const current = useAppStore.getState().browserTabsById[tabId];
+    renderAboutBlank('panel', { ...current, url: 'about:blank' });
+    expect(setTabBounds).toHaveBeenCalledWith(tabId, HIDDEN_BOUNDS);
   });
 });
