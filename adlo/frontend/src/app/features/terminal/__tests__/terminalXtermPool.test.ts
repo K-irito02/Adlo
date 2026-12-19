@@ -414,7 +414,8 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     terminalXtermPool.write(from, 'stale');
     setTerminalHostVisibility(from, true);
     expect(terminalXtermPool.rekey(from, to)).toBe(false);
-    expect(getTerminalHostVisibility(from)).toBe(false);
+    // 条目不存在：清掉旧键后未知 id 回到默认可见，不留墓碑。
+    expect(getTerminalHostVisibility(from)).toBe(true);
     terminalXtermPool.acquire(from, container);
 
     expect(xtermMock.writes).not.toContain('stale');
@@ -433,7 +434,8 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
     setTerminalHostVisibility(oldId, true);
     terminalXtermPool.write(newId, 'late-first-prompt');
     terminalXtermPool.rekey(oldId, newId);
-    expect(getTerminalHostVisibility(oldId)).toBe(false);
+    // 旧键删除（回到默认可见），新键保持不可见直到新视图挂载上报。
+    expect(getTerminalHostVisibility(oldId)).toBe(true);
     expect(getTerminalHostVisibility(newId)).toBe(false);
     terminalXtermPool.acquire(newId, container);
 
@@ -664,10 +666,48 @@ describe('terminalXtermPool 输出缓冲与尺寸测量', () => {
 
     expect(terminalXtermPool.rekey(from, to)).toBe(true);
     expect(snapshotTerminalPerf().sessions.some((s) => s.sessionId === from)).toBe(false);
-    expect(getTerminalHostVisibility(from)).toBe(false);
+    expect(getTerminalHostVisibility(from)).toBe(true);
     expect(getTerminalHostVisibility(to)).toBe(false);
 
     terminalXtermPool.release(to);
+    container.remove();
+  });
+
+  it('rekey 释放旧会话的 WebGL 渲染器，新会话挂载后可重新启用', () => {
+    const from = 'pool-test-rekey-webgl-from';
+    const to = 'pool-test-rekey-webgl-to';
+    const dispose = vi.fn();
+    const entry = {
+      terminal: { write: vi.fn() },
+      fitAddon: {},
+      hostEl: document.createElement('div'),
+      sessionId: from,
+      webglAddon: { dispose } as { dispose: () => void } | undefined,
+    };
+    const internals = terminalXtermPool as unknown as {
+      pool: Map<string, typeof entry>;
+    };
+    internals.pool.set(from, entry);
+
+    expect(terminalXtermPool.rekey(from, to)).toBe(true);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(entry.webglAddon).toBeUndefined();
+
+    internals.pool.delete(to);
+  });
+
+  it('release 后迟到的卸载清理不会写回可见性残留键', () => {
+    const sessionId = 'pool-test-late-hide';
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    terminalXtermPool.acquire(sessionId, container);
+    terminalXtermPool.setHostVisible(sessionId, false);
+    expect(getTerminalHostVisibility(sessionId)).toBe(false);
+
+    terminalXtermPool.release(sessionId);
+    // 模拟卸载晚于 release：未知 id 被忽略，登记表回到默认可见。
+    terminalXtermPool.setHostVisible(sessionId, false);
+    expect(getTerminalHostVisibility(sessionId)).toBe(true);
     container.remove();
   });
 

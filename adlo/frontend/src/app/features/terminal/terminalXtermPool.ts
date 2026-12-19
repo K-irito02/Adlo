@@ -297,20 +297,21 @@ export class TerminalXtermPool {
       this.pacer.drop(fromSessionId);
       this.pacer.dropPending(fromSessionId);
       this.grid.drop(fromSessionId);
-      setTerminalHostVisibility(fromSessionId, false);
+      clearTerminalHostVisibility(fromSessionId);
       dropSessionCounters(fromSessionId);
       return false;
     }
     this.pacer.flushSync(fromSessionId);
     dropSessionCounters(fromSessionId);
     this.grid.drop(fromSessionId);
-    setTerminalHostVisibility(fromSessionId, false);
-    setTerminalHostVisibility(toSessionId, false);
+    clearTerminalHostVisibility(fromSessionId);
+    this.disableWebgl(fromSessionId);
     this.pool.delete(fromSessionId);
     entry.sessionId = toSessionId;
     // 旧会话的视图（及其尺寸上报回调）已卸载：清掉，等新视图重新注册。
     entry.onGridApplied = undefined;
     this.pool.set(toSessionId, entry);
+    setTerminalHostVisibility(toSessionId, false);
     try {
       // RIS（`\x1bc`）会重建 Buffer 实例：解析完成后再装一次光标行补丁，
       // 否则复用窗格之后 resize 时光标不再跟随（reset 不保留我们包装的 resize）。
@@ -371,6 +372,41 @@ export class TerminalXtermPool {
     }
     entry.webglAddon = undefined;
     termDebug('renderer.webgl-disabled', { sessionId });
+  }
+
+  /**
+   * 挂载侧上报宿主可见性。仅对池内仍存在的会话写入登记表：关闭 / 改名后的迟到
+   * 卸载清理落入「未知 id 直接返回」分支。
+   */
+  setHostVisible(sessionId: string, visible: boolean): void {
+    if (!this.get(sessionId)) {
+      return;
+    }
+    setTerminalHostVisibility(sessionId, visible);
+  }
+
+  /**
+   * 按当前缓冲区类型与宿主 / 文档可见性对齐渲染器；返回是否发生了切换（调用方补 fit）。
+   * 条件来源：备用屏幕 + 宿主可见 + 窗口未隐藏（与挂载侧共用）。
+   */
+  syncRenderer(sessionId: string, hostVisible: boolean): boolean {
+    const entry = this.get(sessionId);
+    if (!entry) {
+      return false;
+    }
+    const hadWebgl = Boolean(entry.webglAddon);
+    let bufferType = 'normal';
+    try {
+      bufferType = entry.terminal.buffer?.active?.type ?? 'normal';
+    } catch {
+      // 无法读取缓冲区类型时按普通 shell 处理
+    }
+    if (bufferType === 'alternate' && isTerminalSessionVisible(hostVisible)) {
+      this.enableWebgl(sessionId);
+    } else {
+      this.disableWebgl(sessionId);
+    }
+    return Boolean(this.get(sessionId)?.webglAddon) !== hadWebgl;
   }
 
   private tryLoadWebglAddon(terminal: Terminal, sessionId: string): WebglAddon | undefined {

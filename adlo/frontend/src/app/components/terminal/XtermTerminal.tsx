@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { terminalXtermPool } from '@features/terminal/terminalXtermPool';
-import { setTerminalHostVisibility } from '@features/terminal/terminalHostVisibility';
 import { shouldFitTerminal } from '@features/terminal/terminalFitGuard';
 import {
   TERMINAL_RENDERER_REFIT_MS,
@@ -150,44 +149,23 @@ export function XtermTerminal({
     };
     refitAfterRendererChangeRef.current = refitAfterRendererChange;
     const buffer = entry.terminal.buffer;
-    const syncRendererForBuffer = (type: string) => {
-      // 宿主不可见 / 窗口隐藏时释放 WebGL 上下文（GPU 内存）；恢复可见后
-      // 按当前缓冲区类型重新对齐渲染器，避免隐藏 TUI 长期占用 GPU context。
-      const hadWebgl = Boolean(entry.webglAddon);
-      if (type === 'alternate' && hostVisibleRef.current && !document.hidden) {
-        terminalXtermPool.enableWebgl(sessionId);
-      } else {
-        terminalXtermPool.disableWebgl(sessionId);
-      }
-      return Boolean(entry.webglAddon) !== hadWebgl;
-    };
-    const currentBufferType = (): string => {
-      try {
-        return entry.terminal.buffer?.active?.type ?? 'normal';
-      } catch {
-        return 'normal';
-      }
-    };
+    const syncRenderer = () => terminalXtermPool.syncRenderer(sessionId, hostVisibleRef.current);
     // 挂载时按当前缓冲区对齐渲染器：池条目在标签切换/中心视图关闭期间继续存活，
     // 离屏阶段进出备用屏幕没有订阅可观察，重挂时必须主动同步一次。
-    const hadWebgl = Boolean(entry.webglAddon);
     const initialBufferType = buffer?.active?.type;
-    if (initialBufferType) {
-      syncRendererForBuffer(initialBufferType);
-      if (Boolean(entry.webglAddon) !== hadWebgl) {
-        refitAfterRendererChange();
-      }
+    if (initialBufferType && syncRenderer()) {
+      refitAfterRendererChange();
     }
     const bufferSubscription = buffer?.onBufferChange
-      ? buffer.onBufferChange((next) => {
-          syncRendererForBuffer(next.type);
+      ? buffer.onBufferChange(() => {
+          syncRenderer();
           refitAfterRendererChange();
         })
       : null;
 
     const observer = new ResizeObserver(() => resizeController.requestFit());
     const onVisibilityOrResize = () => {
-      if (syncRendererForBuffer(currentBufferType())) {
+      if (syncRenderer()) {
         refitAfterRendererChange();
       }
       if (!document.hidden) {
@@ -200,8 +178,9 @@ export function XtermTerminal({
 
     return () => {
       // 标签切走后组件卸载，池条目仍保留复用；显式降级为不可见并释放 WebGL，
-      // 后台会话走 8 KiB 预算且不占 GPU context。
-      setTerminalHostVisibility(sessionId, false);
+      // 后台会话走 8 KiB 预算且不占 GPU context。若条目已由 release 移除，
+      // setHostVisible 对未知 id 直接返回（残留键由终端池清理）。
+      terminalXtermPool.setHostVisible(sessionId, false);
       terminalXtermPool.disableWebgl(sessionId);
       observer.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityOrResize);
@@ -227,24 +206,8 @@ export function XtermTerminal({
     if (!sessionId) {
       return;
     }
-    setTerminalHostVisibility(sessionId, hostVisible);
-    const entry = terminalXtermPool.get(sessionId);
-    if (!entry) {
-      return;
-    }
-    let type = 'normal';
-    try {
-      type = entry.terminal.buffer?.active?.type ?? 'normal';
-    } catch {
-      type = 'normal';
-    }
-    const hadWebgl = Boolean(entry.webglAddon);
-    if (hostVisible && !document.hidden && type === 'alternate') {
-      terminalXtermPool.enableWebgl(sessionId);
-    } else {
-      terminalXtermPool.disableWebgl(sessionId);
-    }
-    if (Boolean(entry.webglAddon) !== hadWebgl) {
+    terminalXtermPool.setHostVisible(sessionId, hostVisible);
+    if (terminalXtermPool.syncRenderer(sessionId, hostVisible)) {
       // 渲染器切换改变字符宽度度量：需要延迟 fit 收敛网格（隐藏 TUI 恢复路径）。
       refitAfterRendererChangeRef.current?.();
     }

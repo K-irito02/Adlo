@@ -532,4 +532,13 @@ describe('XtermTerminal resize guard', () => {
     view.unmount();
     expect(getTerminalHostVisibility('pty-test')).toBe(false);
   });
+
+  it('先 release 再卸载时不会写回残留不可见键（未知 id 默认可见）', () => {
+    const view = render(<XtermTerminal sessionId="pty-test" hostVisible={false} />);
+    expect(getTerminalHostVisibility('pty-test')).toBe(false);
+    terminalXtermPool.release('pty-test');
+    expect(getTerminalHostVisibility('pty-test')).toBe(true);
+    view.unmount();
+    expect(getTerminalHostVisibility('pty-test')).toBe(true);
+  });
 });
