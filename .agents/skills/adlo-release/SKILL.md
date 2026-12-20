@@ -40,6 +40,11 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    （GitHub `gh release delete vX.Y.Z --cleanup-tag`；Gitee 网页删），否则 `gh release create` 会复用旧 tag。
 3. **门禁**：日常 `pnpm --dir adlo/frontend run check:changed` + `pnpm --dir adlo run cargo:clippy`；
    打包前 `pnpm --dir adlo run check:all` + 双端验证，**先获用户批准**。
+   **双端验证（发布态最小完成标准，证据写入发版记录）**：
+   1. 浏览器：`pnpm --dir adlo run dev:preview`（打印本地 URL），`node adlo/scripts/ui-probe.mjs --url <URL> --wait-for "#app .adl-shell" --selector "#app .adl-shell" --props display,width,height` 读到壳尺寸；
+   2. 桌面：`pnpm --dir adlo run dev:tauri`（安装版运行中或需隔离数据/调试端口时加 `ADL_INSTANCE_ID=<临时名>`），从 `[adl-run] cdp=` / `dev:status` 取 CDP 端口与 `health=ok`，`node adlo/scripts/ui-probe.mjs --attach <端口> --wait-for "#app .adl-shell" --selector "#app .adl-shell" --props display,width,height` 读到壳尺寸；
+   3. 对照本次发布说明的新功能/修复抽检 1–2 项，确认两端行为一致；
+   4. `pnpm --dir adlo run dev:stop` → `dev:status` 确认端口释放。启动与排障细节见技能 `run-project-surfaces`。
 4. **升版本号（三处）**：
    ```powershell
    pnpm --dir adlo run release:bump -- 0.1.1
@@ -53,12 +58,10 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
       - 合并的 PR：`gh pr list --state merged --search "merged:>=YYYY-MM-DD"`；
       - 区间提交：`git log <tag>..HEAD --pretty=format:"%h %s" > $env:TEMP\range.log` 再 read；
       - 事项摘要：`docs/root-cause-to-close/YYYY-MM/README.md` 与 `docs/architecture/deepening/YYYY-MM/README.md` + 本期 progress 的「根因/修复」。
-      查不到就只用能查到的来源归纳，并在草稿末尾说明缺口。
-   3. **逐条溯源**：每条「修复」都要能证明缺陷在上一个正式版存在；本轮自引入又自修的回归不进「修复」，
-      真实产出改写进「优化」。判据见参考文档 §3。
-      查法（2026-12-13 实测：路径写错时 `git log` 只给空输出，与「该 tag 没有这个文件」无法区分）：
-      先用 `git ls-tree -r --name-only <上一个tag> -- <目录>` 确认路径真实存在，
-      再 `git log -1 <tag> -- <文件>`；只有路径确认过、`git log` 为空，才可判「上一个正式版无此文件」。
+      查不到就只用能查到的来源归纳，并在草稿末尾说明缺口。长输出先重定向到临时文件再用 `read` / `grep` 读取，不要用 `Get-Content` / `Select-String` / `git grep`（本机拒绝）。
+   3. **逐条溯源**：每条 bullet（新功能 / 修复 / 优化）都要证明是相对上一个**正式发布** tag 的用户可见变化；本地同版本测试包（如 `v0.1.7-pre-*`）不算参考基准。
+      「修复」必须证明缺陷**行为**在上一个正式版可触发，不只是旧版有相关代码；本轮自引入又自修/撤回的回归（含本地测试版专属后关闭的特性）所有分组都不写，净产出才改写进「优化」。判据见参考文档 §3。
+      查法：先用 `git ls-tree` 确认路径在旧版存在，再 `git log --oneline <tag>..HEAD -- <文件>` 看触发路径是否本轮引入/改动，并把旧版文件 `git show <tag>:<文件>` 落盘确认行为（路径写错时 `git log` 只给空输出，与「该 tag 没有这个文件」无法区分）。
    4. **写草稿**：按参考模板写**中英双语**——中文在前，`## English` 单独一行作分界（客户端只展示对应语言）；每种语言一句摘要 + 轻量 emoji 分组，只写用户可感知的变化；每条一句话、同主题合并，去掉 merge / chore / 版本号 bump；每种 ≤ **4000 字符**；测试版两种语言都写明「测试版本」。
    5. **交用户确认**：把草稿**原样**展示给用户，问「确认用这版，还是要改？」；**确认前不要写入 `.release/notes.md`，也不要继续第 6 步**。用户提出修改就改完再展示一次，确认后才落盘（`.release/notes.md` 已 gitignore）。
    **正式发布必须传 `--notes-file`**；`release:publish` 用 `check:release-notes` 校验分界、双语言非空与 4000 字上限。
@@ -163,10 +166,10 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 - [ ] 分支正确、HEAD 已推送；tag 已建并推到两个远程，三处都指向本次 HEAD
 - [ ] Gitee 清单提交已并回本地 `main` 并推送到 `origin`（本地与 `gitee/main` 对齐）
 - [ ] 三处版本一致；`Cargo.toml` 未动
-- [ ] `check:all` + 双端验证通过并获批准（中断后用 `node scripts/check-all.mjs --from <step>` 续跑）
+- [ ] `check:all` + 双端验证通过并获批准（双端按第 3 步最小完成标准留证据；中断后用 `node scripts/check-all.mjs --from <step>` 续跑）
 - [ ] 依赖有变化时 `notices:check` 通过
 - [ ] `setup.exe` + `.sig` 为本次产出；verify 两行 `OK`
-- [ ] 更新内容由上次 tag 至今的 issue + PR + 提交收集，**每条「修复」都能证明缺陷在上一个正式版存在**，草稿经用户确认后才写入 notes
+- [ ] 更新内容由上次 tag 至今的 issue + PR + 提交收集，**每条 bullet 都是相对上一个正式发布 tag 的用户可见变化**（修复证明缺陷行为在上一正式版可触发；本轮自引入又自修/撤回及本地测试版专属后关闭的行为不写进任何分组），草稿经用户确认后才写入 notes
 - [ ] notes 为中英双语（中文在前、`## English` 分界）、每种语言摘要可独立成句且 ≤ 4000 字符、性质写明、分组排版美观
 - [ ] 记录版本、链接、SHA-256、验证时间
 - [ ] 正式发布构建日志含 `auto perf telemetry: disabled for official release`（无本地测试能力提示）；本地测试包默认关闭自动遥测，仅显式 `ADL_PERF_TELEMETRY=1` / `--perf-telemetry` 才写 `perf-logs`；旧 `perf-logs` 未自动删除（如需清理见上文路径）
