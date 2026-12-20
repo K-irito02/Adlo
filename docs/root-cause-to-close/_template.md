@@ -24,11 +24,6 @@
   - 输出汇总行（原样粘贴，勿改写）：
   - 时间：
 - 失败迭代：0
-- 审查报告（P6 归档到 `reviews/<progress-stem>/`）：
-  - R1 rev1：`<scope>-r1-rev1-report.md`（需修复 N：critical / high / medium / low）
-  - R1 rev2：…
-  - R2 revN：…
-  - 记录不修：…
 
 ## [ ] 事项 2：<简述>
 
@@ -44,12 +39,10 @@
   - 输出汇总行（原样粘贴，勿改写）：
   - 时间：
 - 失败迭代：0
-- 审查报告（P6 归档到 `reviews/<progress-stem>/`）：
-  - R1 rev1：…
-  - R2 revN：…
-  - 记录不修：…
 
 ## P4 审查
+
+> 各事项不重复粘贴 R1/R2 报告；所有 scope 的轮次、需修复项与记录不修统一记录在本节，P6 归档到 `reviews/<progress-stem>/`。
 
 - rev 快照：`.review-diffs/manifest-<phase>-rev<N>.md`（files / commits / base；R1 / R2 各自一套 rev）
 - R1：`<scope>` rev<N>（需修复 N）→ 修复 → 复审 rev<N+1> …；全部 scope 零问题

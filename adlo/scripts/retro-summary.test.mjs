@@ -132,6 +132,29 @@ test("detects repeated same-tool runs", () => {
   assert.ok(result.repeats.some((entry) => entry.name === "read" && entry.count === 4));
 });
 
+test("flags a codegraph gap when read/grep is heavy and codegraph was never called", () => {
+  const manyReads = Array.from({ length: 101 }, (_, index) => tool(`r${index}`, "read", 1, 0, 1));
+  const heavy = {
+    info: {},
+    messages: [{ id: "a1", type: "assistant", time: { created: 1 }, content: manyReads }],
+  };
+  assert.equal(summarizeSession(heavy).codegraphGap, true);
+  const withExplore = {
+    info: {},
+    messages: [
+      {
+        id: "a1",
+        type: "assistant",
+        time: { created: 1 },
+        content: [...manyReads, tool("c1", "codegraph_codegraph_explore", 1, 0, 1)],
+      },
+    ],
+  };
+  const summary = summarizeSession(withExplore);
+  assert.equal(summary.codegraphCalls, 1);
+  assert.equal(summary.codegraphGap, false);
+});
+
 test("filters messages and tools by epoch milliseconds", () => {
   const result = summarizeSession(fixture, { since: 300 });
   assert.equal(result.segmentStart, 300);

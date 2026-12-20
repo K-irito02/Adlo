@@ -205,6 +205,10 @@ export function summarizeSession(data, { since } = {}) {
   for (let index = 1; index < tools.length; index++) {
     if (tools[index].name === tools[index - 1].name) consecutiveSameName++;
   }
+  const codegraphCalls = Object.entries(byName)
+    .filter(([name]) => name.toLowerCase().includes("codegraph"))
+    .reduce((sum, [, count]) => sum + count, 0);
+  const readGrepCalls = (byName.read ?? 0) + (byName.grep ?? 0);
   return {
     session: data.info ?? null,
     segmentStart: since ?? null,
@@ -225,6 +229,8 @@ export function summarizeSession(data, { since } = {}) {
     repeats: repeats.sort((a, b) => b.count - a.count).slice(0, 12),
     tokenPeaks,
     slowest,
+    codegraphCalls,
+    codegraphGap: codegraphCalls === 0 && readGrepCalls > 100,
   };
 }
 

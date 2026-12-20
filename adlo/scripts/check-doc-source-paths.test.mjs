@@ -4,6 +4,7 @@ import {
   extractDocSourcePaths,
   extractDocSymbolRefs,
   findStaleDocPaths,
+  findStaleDocPathsInChangedLines,
   resolvesInRepo,
   resolvesSymbolInRepo,
 } from "./check-doc-source-paths.mjs";
@@ -58,6 +59,32 @@ test("reports stale paths with file and line; only the marked line is exempt", (
       noFiles,
     ).map((entry) => entry.line),
     [2],
+  );
+});
+
+test("changed-line scan catches new stale paths and ignores untouched historical lines", () => {
+  const exists = existsIn(["adlo/frontend/src/app/x.ts"]);
+  const diff = [
+    "diff --git a/docs/analysis/adlo/features/builtin-browser.md b/docs/analysis/adlo/features/builtin-browser.md",
+    "@@ -1,2 +1,2 @@",
+    "-old `src/app/gone-old.ts`",
+    "+new `src/app/gone-new.ts`",
+    " context `src/app/gone-context.ts`",
+    "@@ -10,0 +11,1 @@",
+    "+`src/app/gone-later.ts`",
+  ].join("\n");
+  const stale = findStaleDocPathsInChangedLines(
+    diff,
+    "docs/analysis/adlo/features/builtin-browser.md",
+    exists,
+    noFiles,
+  );
+  assert.deepEqual(
+    stale.map((entry) => [entry.line, entry.path]),
+    [
+      [1, "src/app/gone-new.ts"],
+      [11, "src/app/gone-later.ts"],
+    ],
   );
 });
 

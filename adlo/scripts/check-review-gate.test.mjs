@@ -231,6 +231,62 @@ describe("snapshot freshness", () => {
     }
   });
 
+  it("reads deleted-file snapshot path and supersedes the older diff", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "review-gate-delete-"));
+    try {
+      const file = "adlo/frontend/src/app/features/browser/useBrowserContextMenu.ts";
+      const safe = file.replace(/[/.]/g, "_");
+      writeFileSync(
+        path.join(dir, `${safe}-r2-rev2.diff`),
+        [
+          `diff --git a/${file} b/${file}`,
+          "index 40945c006..b1ba9979d 100644",
+          `--- a/${file}`,
+          `+++ b/${file}`,
+          "@@ -23 +23 @@",
+          "-old",
+          "+new",
+        ].join("\n"),
+      );
+      writeFileSync(
+        path.join(dir, `${safe}-r2-rev3.diff`),
+        [
+          `diff --git a/${file} b/${file}`,
+          "deleted file mode 100644",
+          "index 40945c006..000000000",
+          `--- a/${file}`,
+          "+++ /dev/null",
+          "@@ -1 +0,0 @@",
+          "-old",
+        ].join("\n"),
+      );
+
+      const entries = readSnapshotEntries(dir);
+      assert.equal(entries.length, 2);
+      const deleted = entries.find((entry) => entry.rev === 3);
+      assert.equal(deleted.file, file);
+      assert.equal(deleted.deleted, true);
+      assert.equal(deleted.base, "");
+      assert.equal(entries.find((entry) => entry.rev === 2).deleted, false);
+
+      const latest = latestSnapshotEntries(entries.filter((entry) => entry.phase === "r2"));
+      assert.equal(latest.length, 1);
+      assert.equal(latest[0].rev, 3);
+      assert.equal(latest[0].deleted, true);
+      assert.deepEqual(evaluateSnapshotFreshness(latest), []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("flags a latest deletion snapshot when the file exists again", () => {
+    const result = evaluateSnapshotFreshness([
+      { name: "exists-rev3.diff", file: relFile, base: "", deleted: true },
+    ]);
+    assert.equal(result[0].stale, true);
+    assert.match(result[0].reason, /deleted in snapshot but still exists/);
+  });
+
   it("marks a snapshot stale when the worktree blob differs", () => {
     const fresh = evaluateSnapshotFreshness([
       {

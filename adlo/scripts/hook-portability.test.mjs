@@ -49,6 +49,21 @@ test("husky hooks do not call xargs", () => {
   );
 });
 
+test("pre-commit bounds lint-staged argument length for large Windows commits", () => {
+  const hook = readFileSync(join(hooksDir, "pre-commit"), "utf8");
+  const line = hook
+    .split(/\r?\n/)
+    .find((candidate) => candidate.includes("node node_modules/lint-staged/bin/lint-staged.js"));
+  assert.ok(line, "pre-commit must invoke local lint-staged directly");
+  // lint-staged 17.6.1 以相对路径长度判断分块，但 Windows spawn 展开绝对路径；
+  // 显式限制单块长度，避免 68 个前端文件时 prettier 报「参数太长」。
+  assert.match(
+    line,
+    /--max-arg-length\s+4096\b/,
+    "lint-staged invocation must pass a bounded --max-arg-length",
+  );
+});
+
 test("pre-commit eslint batching succeeds when staged count is an exact multiple of 40", (t) => {
   const hook = readFileSync(join(hooksDir, "pre-commit"), "utf8");
   const start = hook.indexOf('STEP="eslint"');

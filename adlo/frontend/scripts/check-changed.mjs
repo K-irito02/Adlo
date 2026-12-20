@@ -500,7 +500,7 @@ run('glossary', 'npx tsx scripts/check-glossary.ts');
 
 if (plan.docs) {
   run('docs links', 'node ../scripts/check-docs-links.mjs');
-  run('doc source paths', 'node ../scripts/check-doc-source-paths.mjs');
+  run('doc source paths', `node ../scripts/check-doc-source-paths.mjs --base ${quote(base)}`);
   run('readme parity', 'node ../scripts/check-readme-parity.mjs');
   run('knowledge base counts', 'node ../scripts/check-kb-counts.mjs');
   run('ui manual selectors', 'node ../scripts/check-ui-manual-selectors.mjs');

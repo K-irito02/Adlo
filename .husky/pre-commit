@@ -53,10 +53,13 @@ fi
 # 2) staged 可格式化文件：lint-staged + Prettier 自动修复后重新暂存（只动暂存文件）
 # 直调本地二进制而不是 `pnpm exec`：pnpm 在 git 钩子进程树里会偶发打不开自己的
 # SQLite 状态库（`unable to open database file`），使任何提交都失败。
+# --max-arg-length：Windows cmd.exe 命令行有长度上限，lint-staged 17.6.1 以相对路径长度
+# 判断是否分块，但实际 spawn 时会展开为绝对路径；大批量前端文件会报「参数太长」。
+# 显式压到 4096 让它提前分块。
 # 暂存文件不在 lint-staged glob 内时整步跳过，避免空跑。
 STEP="lint-staged"
 if [ -n "$FORMATTABLE" ]; then
-  ( cd "$ROOT" && node node_modules/lint-staged/bin/lint-staged.js )
+  ( cd "$ROOT" && node node_modules/lint-staged/bin/lint-staged.js --max-arg-length 4096 )
 else
   echo "[pre-commit] lint-staged: no matching staged files, skipped"
 fi
@@ -179,7 +182,7 @@ STEP="check-bridge-parity"
 # 根 README 双语对齐：只改一版就提交时立刻拦下（2026-11-30 retro）。
 STEP="check-doc-source-paths"
 if [ -n "$HAS_DOCS" ]; then
-  ( cd "$ROOT/adlo" && node scripts/check-doc-source-paths.mjs )
+  ( cd "$ROOT/adlo" && node scripts/check-doc-source-paths.mjs --base "$BASE" )
   STEP="check-docs-links"
   ( cd "$ROOT/adlo" && node scripts/check-docs-links.mjs )
 else

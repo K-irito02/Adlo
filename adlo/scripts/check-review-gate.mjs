@@ -30,6 +30,7 @@ const R2_REPORT_RE = /^(.+)-r2-rev(\d+)-report\.md$/;
 const SNAPSHOT_RE = /^(.+)-(r1|r2)-rev(\d+)\.diff$/;
 const INDEX_LINE_RE = /^index ([0-9a-f]+)\.\.([0-9a-f]+)/m;
 const TARGET_LINE_RE = /^\+\+\+ b\/(.+?)(?:\t.*)?$/m;
+const OLD_PATH_LINE_RE = /^--- a\/(.+?)(?:\t.*)?$/m;
 const CONCLUSION_RE = /^[ \t]*(?:[-*+][ \t]+)?需修复项[ \t]*[:：][ \t]*(.*)$/gmu;
 const ZERO_VALUE_RE = /^0(?:[ \t]*[（(][^\r\n]*[）)])?$/u;
 
@@ -331,6 +332,21 @@ function git(args) {
 export function evaluateSnapshotFreshness(snapshots) {
   const results = [];
   for (const snapshot of snapshots) {
+    if (snapshot.deleted) {
+      // 删除文件的快照：工作区里文件确实不存在才算一致；文件又出现则说明审查对象已变。
+      try {
+        git(["hash-object", "--", snapshot.file]);
+      } catch {
+        continue;
+      }
+      results.push({
+        name: snapshot.name,
+        file: snapshot.file,
+        stale: true,
+        reason: "deleted in snapshot but still exists in worktree",
+      });
+      continue;
+    }
     const expected = snapshot.base;
     if (!expected) {
       // 新增文件（`new file mode`）没有 index 右侧的 blob 可比重算，跳过。
@@ -401,16 +417,21 @@ export function readSnapshotEntries(dir) {
     }
     const text = readFileSync(path.join(dir, name), "utf8");
     const target = TARGET_LINE_RE.exec(text);
+    const oldPath = OLD_PATH_LINE_RE.exec(text);
     const index = INDEX_LINE_RE.exec(text);
-    // 删除文件的 `+++ /dev/null` 不匹配 TARGET_LINE_RE；新增文件无 index 行。
-    if (!target) {
+    // 删除文件是 `+++ /dev/null`（无 target），用 `--- a/<path>` 取路径并标记 deleted：
+    // 否则旧 rev 的修改快照会被当成该文件最新快照，删除后会误报 stale。
+    const file = target ? target[1] : oldPath ? oldPath[1] : null;
+    if (!file) {
       continue;
     }
+    const deleted = !target;
     const parsed = parseSnapshotName(name);
     entries.push({
       name,
-      file: target[1],
-      base: index ? index[2] : "",
+      file,
+      base: deleted ? "" : index ? index[2] : "",
+      deleted,
       phase: parsed?.phase ?? "",
       rev: parsed?.rev ?? 0,
     });

@@ -7,22 +7,35 @@
  * （2026-12-15 retro）。链接检查（check-docs-links）只看 README 的 Markdown 链接，
  * 不覆盖反引号里的源码路径。
  *
- * 范围：只扫「描述当前实现」的 `docs/architecture/**`。历史轮次
- * （`docs/root-cause-to-close/**`、`docs/superpowers/**`）、`docs/architecture/reviews/**`
- * 与 `docs/architecture/deepening/**`（进度/审查归档）以及源码地图
- * `docs/analysis/adlo/**`（按设计会保留旧模块名）不在全量扫描内；
+ * 范围：
+ * - 无参数：全量扫描「描述当前实现」的 `docs/architecture/**` 与 `.agents/rules/codebase-map.md`。
+ * - `--base <ref>`（check:changed / pre-commit 传变更基线）：除上述全量范围外，对
+ *   `docs/analysis/adlo/**` 与 `docs/operations/ui-manual/**` 只检查本次新增/修改的行，
+ *   避免追讨既有历史路径债务，同时拦住新引入的已删路径/符号。
+ * 历史轮次（`docs/root-cause-to-close/**`、`docs/superpowers/**`）、`docs/architecture/reviews/**`
+ * 与 `docs/architecture/deepening/**`（进度/审查归档）不在扫描内。
  *
- * 用法：node scripts/check-doc-source-paths.mjs
+ * 用法：node scripts/check-doc-source-paths.mjs [--base <ref>]
  * 豁免：行尾或文件内写 `doc-path-allow: <理由>`。
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import {
+  changedFiles,
+  createGit,
+  parseAddedLines,
+  parseBaseArg,
+  resolveBase,
+} from "./lib/git-scope.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../..");
 const SCAN_DIRS = ["docs/architecture"];
+const SCAN_FILES = [".agents/rules/codebase-map.md"];
+// 这些文档保留既有历史路径债；--base 模式下只检查本次新增/修改的行。
+const CHANGED_ONLY_DIRS = ["docs/analysis/adlo", "docs/operations/ui-manual"];
 const SOURCE_EXT = /\.(?:ts|tsx|js|jsx|mjs|cjs|rs|css|md|json)$/;
 const ALLOW_MARKER = "doc-path-allow";
 
@@ -176,6 +189,18 @@ export function findStaleDocPaths(
   return [...stale, ...symbols];
 }
 
+/** 对 diff 新增行做检查；行号映射回新文件行号（未改动的历史行不追讨）。 */
+export function findStaleDocPathsInChangedLines(
+  diffText,
+  file,
+  exists = existsSync,
+  filesByName = sourceFilesByName(),
+) {
+  return parseAddedLines(diffText).flatMap(({ line, text }) =>
+    findStaleDocPaths(text, file, exists, filesByName).map((entry) => ({ ...entry, line })),
+  );
+}
+
 function collectMarkdown(dir) {
   const out = [];
   if (!existsSync(dir)) return out;
@@ -191,17 +216,59 @@ function collectMarkdown(dir) {
   return out;
 }
 
+function isChangedOnlyDoc(file) {
+  return CHANGED_ONLY_DIRS.some((dir) => file.startsWith(`${dir}/`) && file.endsWith(".md"));
+}
+
 function main() {
   const problems = [];
   for (const dir of SCAN_DIRS) {
     for (const file of collectMarkdown(path.join(repoRoot, dir))) {
       problems.push(
-        ...findStaleDocPaths(readFileSync(file, "utf8"), path.relative(repoRoot, file)),
+        ...findStaleDocPaths(
+          readFileSync(file, "utf8"),
+          path.relative(repoRoot, file).replace(/\\/g, "/"),
+        ),
       );
     }
   }
+  for (const rel of SCAN_FILES) {
+    const abs = path.join(repoRoot, rel);
+    if (existsSync(abs)) {
+      problems.push(...findStaleDocPaths(readFileSync(abs, "utf8"), rel));
+    }
+  }
+
+  let baseArg = null;
+  try {
+    baseArg = parseBaseArg(process.argv.slice(2));
+  } catch (error) {
+    console.error(`[check-doc-source-paths] ${String(error)}`);
+    console.error("usage: node scripts/check-doc-source-paths.mjs [--base <ref>]");
+    process.exit(1);
+  }
+  if (baseArg) {
+    const git = createGit(repoRoot);
+    const { base } = resolveBase(git, baseArg);
+    const changed = changedFiles(git, base, { diffFilter: "ACMR" }).files.filter(isChangedOnlyDoc);
+    for (const rel of changed) {
+      const abs = path.join(repoRoot, rel);
+      if (!existsSync(abs)) continue;
+      const diff = git(["diff", "-U0", base, "--", rel], { optional: true, trim: false }) ?? "";
+      if (!diff.trim()) {
+        // 未跟踪 / 新文件没有 diff：按全量检查。
+        problems.push(...findStaleDocPaths(readFileSync(abs, "utf8"), rel));
+      } else {
+        problems.push(...findStaleDocPathsInChangedLines(diff, rel));
+      }
+    }
+  }
+
   if (problems.length === 0) {
-    console.log(`[check-doc-source-paths] OK (${SCAN_DIRS.join(", ")})`);
+    const scopeLabel = baseArg
+      ? `${SCAN_DIRS.join(", ")}, changed-only maps`
+      : SCAN_DIRS.join(", ");
+    console.log(`[check-doc-source-paths] OK (${scopeLabel})`);
     return;
   }
   console.error(`[check-doc-source-paths] ${problems.length} stale reference(s):`);

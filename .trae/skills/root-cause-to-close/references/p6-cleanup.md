@@ -22,6 +22,7 @@
 - [ ] `grep` 确认 `[DBG-` 诊断前缀清零；有残留先删。
 - [ ] 运行 `node adlo/scripts/archive-review-reports.mjs --progress <progress.md> --cleanup`：归档最后一轮 `*-report.md` → 校验报告格式 → 校验 P6 归档门 → 删除 `.review-diffs/`。禁止把拷贝与 `Remove-Item .review-diffs` 链在同一 shell 命令里；若不用 `--cleanup`，必须先手动跑 `node adlo/scripts/check-review-gate.mjs --phase p6 --progress <progress.md>` 通过后再删快照。
 - [ ] 用过 `playwright-cli`：`close-all` 关闭残留会话，删除仓库内 `.playwright-cli/` 与测试截图；Temp 产物整批删除。
+- [ ] 收尾提交前若只有文档 / 进度 / 归档变化（最后代码改动后的完整门禁已通过），不重复跑 `check:repo` / `check:changed`；跑 `pnpm --dir adlo run check:docs-links`、`check:docs-index` 与 `check:stale-terms` 等文档快检即可。若 P6 又改了非文档文件，按顺序铁律回到完整门禁与复审。
 
 **边界：** 上述「本技能自有临时产物」才属预授权；`.run-logs/`、`diagnostic-logs/`、发布态 `<数据根>/logs/` 及被跟踪文件需另行询问。删除未提交源码 / 他人改动 / 被跟踪文件、或 `cargo clean` 等破坏性操作前，必须先问用户。
 
