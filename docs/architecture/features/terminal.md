@@ -89,7 +89,7 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
 - `terminalPaneLayoutStore` 按标签 id 保存 `mode`（equal/free）、列/行比例与自由模式矩形。
 - `resetAuto` / 「恢复自动布局」回到 `defaultPaneLayout`（equal + 等分）。
 - 自定义布局卡片只在 equal 模式提供，排序/标注同样按标签持久化。
-- 右侧终端侧栏的终端标签支持指针拖拽：标签行上下半区为目标标签前/后插入（可跨工作区并写回目标 workspaceId），拖到工作区头/空白区为放入该工作区末尾；`sortOrder` 与 `workspaceId` 写回持久化标签数组。经中心显示再返回右侧面板只改 `location`，不改所属工作区。
+- 右侧终端侧栏的终端标签支持指针拖拽：标签行上下半区为目标标签前/后插入（可跨工作区并写回目标 workspaceId），拖到工作区头/空白区为放入该工作区末尾；`sortOrder` 与 `workspaceId` 写回持久化标签数组。经中心显示再返回右侧面板只改 `location`，不改所属工作区。拖拽抬起副本保留图标与名称、省略悬停操作按钮。
 
 ## 调试入口
 

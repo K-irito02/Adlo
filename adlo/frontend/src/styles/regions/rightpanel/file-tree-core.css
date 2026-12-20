@@ -216,6 +216,20 @@
   border-radius: 0;
 }
 
+/* 终端标签副本的挂载点在 body 下，没有 `.adl-multitree--terminal` 祖先：
+ * 用独立的副本类复用同一套行/按钮/标题布局；不能覆盖 `.adl-browser-dnd-lift` 的 fixed 定位。 */
+.adl-browser-dnd-lift.adl-browser-dnd-lift--terminal-tab {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  padding: 0 8px 0 14px;
+  box-sizing: border-box;
+  min-height: 28px;
+  border-radius: 0;
+}
+
 /* 悬停：与其它面板树形区域一致的悬停底色（活动标签不参与，避免覆盖选中态） */
 .adl-multitree--terminal .adl-tool-list__item--terminal-tab:hover:not(.is-active) {
   background: var(--bg-hover) !important;
@@ -228,7 +242,8 @@
   background: var(--bg-active) !important;
 }
 
-.adl-multitree--terminal .adl-tool-list__item--terminal-tab .adl-tool-list__item-btn {
+.adl-multitree--terminal .adl-tool-list__item--terminal-tab .adl-tool-list__item-btn,
+.adl-browser-dnd-lift.adl-browser-dnd-lift--terminal-tab .adl-tool-list__item-btn {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -238,14 +253,16 @@
   min-width: 0;
 }
 
-.adl-multitree--terminal .adl-tool-list__item--terminal-tab .adl-tool-list__item-btn > svg {
+.adl-multitree--terminal .adl-tool-list__item--terminal-tab .adl-tool-list__item-btn > svg,
+.adl-browser-dnd-lift.adl-browser-dnd-lift--terminal-tab .adl-tool-list__item-btn > svg {
   flex: 0 0 auto;
 }
 
 /* 标签名：卷帘门硬裁剪 + 悬停遮挡由共享类 .adl-clip-tab__label 提供
    （min-width/white-space/overflow/text-overflow），此处仅保留本面板排版尺寸。
    display:block 必须保留：压过 tree-shared.css 的 .adl-tool-list__title(inline-flex)。 */
-.adl-multitree--terminal .adl-tool-list__title {
+.adl-multitree--terminal .adl-tool-list__title,
+.adl-browser-dnd-lift.adl-browser-dnd-lift--terminal-tab .adl-tool-list__title {
   flex: 1 1 auto;
   display: block;
   font-size: 12px;

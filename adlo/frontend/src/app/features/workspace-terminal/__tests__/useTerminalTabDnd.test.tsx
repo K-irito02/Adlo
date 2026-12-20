@@ -181,6 +181,31 @@ afterEach(() => {
 describe('MultiWorkspaceTerminal 终端标签拖拽', () => {
   const workspaces = [makeWorkspace('ws-a'), makeWorkspace('ws-b')];
 
+  it('抬起副本保留图标与名称并省略悬停操作按钮', () => {
+    const tabs = [makeTab('a', 'ws-a', 0), makeTab('c', 'ws-b', 1)];
+    useAppStore.setState({
+      terminalTabs: tabs,
+      terminalTabsById: Object.fromEntries(tabs.map((tab) => [tab.id, tab])),
+    });
+    const { container } = render(<Harness workspaces={workspaces} />);
+    const source = tabRow(container, 'a');
+    const target = tabRow(container, 'c');
+    setRect(target, 100);
+
+    startDrag(source);
+    moveOver(target, 105);
+
+    const ghost = document.querySelector<HTMLElement>('.adl-browser-dnd-lift');
+    expect(ghost).not.toBeNull();
+    expect(ghost!.classList.contains('adl-browser-dnd-lift--terminal-tab')).toBe(true);
+    expect(ghost!.querySelector('.adl-tool-list__item-actions')).toBeNull();
+    expect(ghost!.querySelectorAll('button')).toHaveLength(1);
+    expect(ghost!.querySelector('svg')).not.toBeNull();
+    expect(ghost!.querySelector('.adl-clip-tab__label')?.textContent).toBe('a');
+
+    dropOver(target, 105);
+  });
+
   it('跨工作区插入到目标标签之前：更新工作区、顺序并显示抬起副本/插入线', () => {
     const tabs = [makeTab('a', 'ws-a', 0), makeTab('b', 'ws-a', 1), makeTab('c', 'ws-b', 2)];
     useAppStore.setState({

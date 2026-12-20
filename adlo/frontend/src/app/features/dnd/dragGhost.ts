@@ -30,6 +30,14 @@ export function createDragGhost(
   const cloneSource = ghostSource(source);
   const sourceRect = cloneSource.getBoundingClientRect();
   const element = cloneSource.cloneNode(true) as HTMLElement;
+  const isTerminalTab = element.classList.contains('adl-tool-list__item--terminal-tab');
+
+  // 终端标签副本离开 `.adl-multitree--terminal` 作用域后，终端行样式会丢失：
+  // 标记专用副本类承接同一套行布局，并去掉悬停操作按钮（显示到中心 / 关闭）。
+  if (isTerminalTab) {
+    element.querySelectorAll('.adl-tool-list__item-actions').forEach((child) => child.remove());
+    element.classList.add('adl-browser-dnd-lift--terminal-tab');
+  }
 
   // 文件导航树的节点是 <li>：去掉克隆体里嵌套的子树，只保留这一行，
   // 同时保留 li 上的内联缩进变量与行宽。

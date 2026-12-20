@@ -27,6 +27,7 @@
 - 外观：无边框、`border-radius: var(--radius-sm)`（近直角）、不透明背景、三层阴影。
 - 书签目录行：`translateY(-2px) scale(1.03)`。
 - 文件导航树的树行：克隆整个 `<li>`（保留 `--adl-tree-indent` 缩进变量与行宽），并**取消 1.03 放大**（`.adl-browser-dnd-lift--tree` 只保留 `translateY(-2px)`）——整行宽的副本放大后会比侧栏宽、图标缩进也会与源行不一致。
+- 终端标签行：副本保留左侧终端图标与名称、沿用终端行排版，并移除悬停操作按钮（显示到中心 / 关闭）；副本挂载在 `body` 下脱离终端树作用域，因此由 `.adl-browser-dnd-lift--terminal-tab` 复用同一套行/按钮/标题布局，且不得覆盖 `.adl-browser-dnd-lift` 的 fixed 定位。
 - 阴影按主题：
   - 暗：`0 2px 4px .20 / 0 12px 28px .32 / 0 28px 56px .22`
   - 亮：`0 2px 4px .08 / 0 12px 28px .14 / 0 28px 56px .10`

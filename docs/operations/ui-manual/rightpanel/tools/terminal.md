@@ -102,7 +102,7 @@ await page.click('.adl-sidebar-menu__item:has-text("重命名")');
 - 只有 `.adl-tool-list__item--terminal-tab` 终端标签行可拖拽；顶层工作区文件夹不可拖拽，但可作为「放入」目标。
 - 拖到另一终端标签行的上半/下半区：按落点插入到该标签之前/之后，可跨工作区并同时更新所属工作区。
 - 拖到顶层工作区文件夹头或该文件夹条目空白区：放入该工作区，追加到该工作区标签末尾。
-- 拖拽期间显示抬起副本（`.adl-browser-dnd-lift`）与落点反馈（`.adl-dnd-insert-line` 细插入线 / `.adl-dnd-into` 容器高亮，portal 到 `document.body`）；拖到自身或无效区域显示 not-allowed，放下无变化。
+- 拖拽期间显示抬起副本（`.adl-browser-dnd-lift`）与落点反馈（`.adl-dnd-insert-line` 细插入线 / `.adl-dnd-into` 容器高亮，portal 到 `document.body`）；终端标签副本（`.adl-browser-dnd-lift--terminal-tab`）保留图标与名称、布局与源行一致，不显示悬停时的「显示到中心 / 关闭」操作按钮；拖到自身或无效区域显示 not-allowed，放下无变化。
 - 拖拽结果持久化 workspaceId 与 sortOrder；经中心显示再返回右侧面板后，该标签仍留在拖拽后的顶层工作区文件夹中。
 
 ```javascript
