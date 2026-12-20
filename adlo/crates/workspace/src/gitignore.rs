@@ -11,7 +11,8 @@
 //! - 行首尾空白一律去除（git 行首空格有意义）；
 //! - `[...]` 类内转义（`[\]]`、`[a\-z]`）不支持，按字面处理；
 //! - 大小写敏感（`core.ignorecase` 例外未建模）；
-//! - 单个 `.gitignore` 超 64KB 跳过、单行超 1024 字节跳过、链超 64 个文件截断（均记日志）。
+//! - 单个 `.gitignore` 超体积上限或链超文件数上限时跳过后记 `warn!`（每进程一次），
+//!   单行超长静默跳过。
 //!
 //! 单测用例与前端 `searchIgnore.test.ts` 逐项对照：任一侧改动语义都会在各自测试里失败。
 
@@ -340,7 +341,7 @@ pub fn load_gitignore_chain(root: &Path) -> Vec<GitignoreRuleSet> {
             }
         }
     }
-    // 栈是 LIFO：按深度排序保证根在前、深层在后（同级顺序无关）。
+    // 栈是 LIFO：按 baseDir 路径长度排序（祖先路径更短）保证根在前、深层在后（同级顺序无关）。
     sets.sort_by_key(|set| set.base_dir.len());
     sets
 }

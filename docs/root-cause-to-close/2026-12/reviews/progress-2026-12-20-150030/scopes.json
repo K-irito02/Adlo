@@ -1,0 +1,7 @@
+{
+  "scopes": [
+    "frontend-search",
+    "preview-workspace",
+    "rust-workspace"
+  ]
+}

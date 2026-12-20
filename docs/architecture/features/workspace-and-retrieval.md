@@ -45,6 +45,12 @@ Retrieval remains worker-owned and continues to store only externally visible st
 - In pure browser preview, the renderer still does not read the filesystem directly. It calls the preview backend (adl-server via `preview-bridge/`, http-first with fallback) exposing the same workspace tree / file read / search / outline surfaces; behavior stays consistent across both shells.
 - Retrieval/indexing status remains available in the shell, but the inline composer status bar no longer renders the `indexed` token; retrieval visibility moves to better-scoped retrieval/workspace surfaces.
 
+## Workspace Tree And Search Ignore
+
+- `list_tree` mirrors Windows Explorer: returns every real entry (including `.git`, `node_modules`, `out`, build outputs); symlink/junction directories resolve to target type and expand under an ancestor cycle guard. Symlink directories inside `node_modules` stay listed without eagerly expanding their target to avoid pnpm symlink-farm multiplication.
+- Search filtering is layered per workspace: built-in protection (`.git`, Adl log/cache dirs, `debug-logs*.txt`) → manual excluded paths → `.gitignore` switch/chain. Rejected directories are pruned during traversal; both content and file-name search scopes use the same semantics, and the preview service mirrors the Rust backend.
+- The workspace tree cache accepts rows up to 64MB so a complete large tree can be cached; `MAX_TREE_NODES` remains the node-count budget. Root watchers ignore only built-in protection plus temp suffixes and report ordinary project-directory changes. See [ADR-0056](../../adr/0056-full-file-tree-and-layered-search-ignore.md).
+
 ## Present Limits
 
 - File watching is `notify`-driven (`crates/workspace/src/watch.rs`) with click-to-revalidate and stale-row marking; deep incremental reconciliation is best-effort.

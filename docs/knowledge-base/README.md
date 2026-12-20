@@ -17,7 +17,7 @@
 | [interaction](./interaction/) | 跨功能面板交互/UX 修复（GitHub 面板、终端、检索、Git 可视化、指针事件、toast、编辑器自动保存竞态、开屏动画、剪贴板捕获、长时性能退化） | 70 |
 | [refactoring](./refactoring/) | 重构方法论、执行记录与架构改进（process / store-ui / architecture） | 27 |
 | [code-quality](./code-quality/) | 代码质量检测与修复、工具链门禁（diff-viewer / git-vis-charts / toolchain-lint / 审计） | 40 |
-| [multi-workspace](./multi-workspace/) | 多工作区开发中的变更面板、文件树、终端、布局等经验 | 17 |
+| [multi-workspace](./multi-workspace/) | 多工作区开发中的变更面板、文件树、终端、布局等经验 | 18 |
 | [ci-monitoring](./ci-monitoring/) | GitHub Actions CI 状态监控模块经验（按目录独立绑定、Token 持久化、日志隔离） | 6 |
 | [tauri-backend](./tauri-backend/) | Tauri 命令性能、Rust 异步模式、主线程阻塞、serde JSON 等后端经验 | 16 |
 | [toolchain](./toolchain/) | 开发工具链与环境配置经验（Git、Node、Rust、技能体系演进等） | 8 |
@@ -80,6 +80,7 @@
 | [component-split.md](./multi-workspace/component-split.md) | Phase 3 组件拆分（Rust 异步模式、拆分策略） |
 | [file-selection-fix.md](./multi-workspace/file-selection-fix.md) | 文件选择修复经验 |
 | [file-tree.md](./multi-workspace/file-tree.md) | 多工作区文件树 11 条经验 |
+| [full-tree-display-ignore-layering-2026-12-20.md](./multi-workspace/full-tree-display-ignore-layering-2026-12-20.md) | 文件树全量展示：out/node_modules 隐藏根因、符号链接/pnpm 链接农场预算、检索忽略分层与 64MB 树缓存 |
 | [git-metadata-watch-silent-miss-2026-11-09.md](./multi-workspace/git-metadata-watch-silent-miss-2026-11-09.md) | 变更面板 commit/push 后不刷新：git 元数据盲区与 linked worktree gitdir/commondir 双监听 |
 | [git-push-no-upstream-ux-2026-11-22.md](./multi-workspace/git-push-no-upstream-ux-2026-11-22.md) | 无 upstream 推送：后端自动 `push -u`、前端预检/错误卡前缀清理/忙碌互斥 |
 | [interactive-terminal.md](./multi-workspace/interactive-terminal.md) | 交互式终端讨论总结 |

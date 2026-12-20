@@ -20,6 +20,25 @@ describe('WorkspaceWatcher', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it('reports project dirs that are no longer hardcoded-ignored', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'adl-preview-watch-projdirs-'));
+    mkdirSync(join(root, 'out'), { recursive: true });
+    mkdirSync(join(root, 'target'), { recursive: true });
+    mkdirSync(join(root, '.adl-logs'), { recursive: true });
+    const watcher = new WorkspaceWatcher();
+    watcher.start(root);
+    writeFileSync(join(root, 'out', 'render.txt'), 'out');
+    writeFileSync(join(root, 'target', 'artifact.bin'), 'target');
+    writeFileSync(join(root, '.adl-logs', 'debug.txt'), 'log');
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    const batch = watcher.since(0);
+    expect(batch.changed).toContain('out/render.txt');
+    expect(batch.changed).toContain('target/artifact.bin');
+    expect(batch.changed.some((p) => p.includes('.adl-logs'))).toBe(false);
+    watcher.stop();
+    rmSync(root, { recursive: true, force: true });
+  });
+
   it('classifies deletions as removed and ignores .adl-cache', async () => {
     const root = mkdtempSync(join(tmpdir(), 'adl-preview-watch-del-'));
     writeFileSync(join(root, 'gone.txt'), 'bye');

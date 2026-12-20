@@ -15,11 +15,10 @@ const RAW_EVENT_CHANNEL_CAP: usize = 4096;
 /// 默认去抖窗口（决策：后端去抖，避免事件风暴穿透 IPC）。
 const DEFAULT_DEBOUNCE: Duration = Duration::from_millis(400);
 
-/// watcher 额外忽略的**应用自身写入**目录（在 `tree::ignored_dirs()` 之上）：
-/// 不排除会形成"应用写日志 → 事件 → 重算 → 再写日志"的自触发循环。
-const EXTRA_IGNORED_DIRS: &[&str] = &[".adl-logs", "logs", "test-artifacts", ".adl-cache"];
-/// 额外忽略的精确文件名（大小写不敏感）。
-const EXTRA_IGNORED_FILENAMES: &[&str] = &["debug-logs.txt", "debug-logs-browser.txt"];
+/// 内置忽略目录与 `debug-logs*.txt` 文件名由 `tree::is_builtin_search_ignored_dir` /
+/// `tree::is_builtin_search_ignored_file` 维护；根 watcher 仅额外忽略临时后缀。
+/// 其余项目目录（out / node_modules / target 等）不再硬编码丢弃：是否进入检索由用户
+/// 在检索设置里控制，文件树则全量展示。
 /// 额外忽略的文件名后缀（大小写不敏感）。
 const EXTRA_IGNORED_SUFFIXES: &[&str] = &[".tmp", ".ds_store"];
 
@@ -40,14 +39,14 @@ fn is_ignored_path(relative: &Path) -> bool {
     for component in relative.components() {
         if let std::path::Component::Normal(name) = component {
             let name = name.to_string_lossy();
-            if crate::tree::should_ignore(&name) || EXTRA_IGNORED_DIRS.contains(&name.as_ref()) {
+            if crate::tree::is_builtin_search_ignored_dir(&name) {
                 return true;
             }
         }
     }
     let file_name =
         relative.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if EXTRA_IGNORED_FILENAMES.contains(&file_name.as_str()) {
+    if crate::tree::is_builtin_search_ignored_file(&file_name) {
         return true;
     }
     EXTRA_IGNORED_SUFFIXES.iter().any(|suffix| file_name.ends_with(suffix))
@@ -456,10 +455,11 @@ mod tests {
     }
 
     #[test]
-    fn watcher_ignores_log_noise_dirs_and_debug_logs() {
+    fn watcher_ignores_log_noise_dirs_and_debug_logs_but_reports_project_dirs() {
         let tmp = unique_tmp_dir();
         std::fs::create_dir_all(tmp.join(".adl-logs")).unwrap();
         std::fs::create_dir_all(tmp.join("target")).unwrap();
+        std::fs::create_dir_all(tmp.join(".git")).unwrap();
         let batches: Arc<Mutex<Vec<FilesChangedBatch>>> = Arc::new(Mutex::new(vec![]));
         let sink = batches.clone();
         let watcher = WorkspaceWatcher::start_for_test(
@@ -471,25 +471,23 @@ mod tests {
 
         std::fs::write(tmp.join(".adl-logs").join("debug-logs.txt"), b"log line").unwrap();
         std::fs::write(tmp.join("target").join("artifact.bin"), b"bin").unwrap();
+        std::fs::write(tmp.join(".git").join("index"), b"idx").unwrap();
         std::fs::write(tmp.join("debug-logs.txt"), b"root log").unwrap();
         std::fs::write(tmp.join("keep.txt"), b"kept").unwrap();
 
+        let has = |expected: &str| {
+            batches.lock().unwrap().iter().any(|b| b.changed.iter().any(|p| p == expected))
+        };
         assert!(
-            wait_until(
-                || batches
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .any(|b| b.changed.contains(&"keep.txt".to_string())),
-                Duration::from_secs(5)
-            ),
-            "expected keep.txt reported"
+            wait_until(|| has("keep.txt") && has("target/artifact.bin"), Duration::from_secs(5)),
+            "expected keep.txt and target/artifact.bin reported, got {:?}",
+            batches.lock().unwrap()
         );
         let all = batches.lock().unwrap();
         for batch in all.iter() {
             assert!(
                 !batch.changed.iter().any(|p| p.contains(".adl-logs")
-                    || p.starts_with("target/")
+                    || p.starts_with(".git/")
                     || p.ends_with("debug-logs.txt")),
                 "ignored paths must not be reported: {:?}",
                 batch.changed

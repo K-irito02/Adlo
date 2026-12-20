@@ -1,5 +1,6 @@
 import { watch, type FSWatcher, existsSync, statSync, readFileSync } from 'node:fs';
 import { isAbsolute as pathIsAbsolute, join, normalize, sep } from 'node:path';
+import { isBuiltinSearchIgnoredPath } from '../../src/shared/ipc/searchIgnore';
 
 export interface FilesChangedBatch {
   cursor: number;
@@ -8,26 +9,7 @@ export interface FilesChangedBatch {
   overflow?: boolean;
 }
 
-const IGNORED_DIRS = new Set([
-  '.git',
-  'node_modules',
-  'target',
-  'dist',
-  'build',
-  '.next',
-  '.cache',
-  '__pycache__',
-  '.venv',
-  'vendor',
-  'coverage',
-  '.adl-logs',
-  'logs',
-  'test-artifacts',
-  '.adl-cache',
-]);
-/** 精确文件名（大小写不敏感）。 */
-const IGNORED_EXACT_FILENAMES = new Set(['debug-logs.txt', 'debug-logs-browser.txt']);
-/** 文件名后缀（大小写不敏感）。 */
+/** 文件名后缀（大小写不敏感）；内置目录与 debug-logs 文件由 `isBuiltinSearchIgnoredPath` 判定。 */
 const IGNORED_SUFFIXES = ['.tmp', '.ds_store'];
 const DEBOUNCE_MS = 400;
 const MAX_BATCH = 500;
@@ -131,14 +113,10 @@ function resolvePath(base: string, target: string): string {
 }
 
 function isIgnored(relativePath: string): boolean {
-  const parts = relativePath.split('/');
-  if (parts.some((part) => IGNORED_DIRS.has(part))) {
+  if (isBuiltinSearchIgnoredPath(relativePath)) {
     return true;
   }
-  const fileName = (parts[parts.length - 1] ?? '').toLowerCase();
-  if (IGNORED_EXACT_FILENAMES.has(fileName)) {
-    return true;
-  }
+  const fileName = (relativePath.split('/').pop() ?? '').toLowerCase();
   return IGNORED_SUFFIXES.some((suffix) => fileName.endsWith(suffix));
 }
 
@@ -190,7 +168,7 @@ export class WorkspaceWatcher {
         }
         if (eventType === 'rename') {
           // rename 覆盖创建与删除：用存在性尽力分类（TOCTOU，只做尽力，
-          // 误判由后续事件纠正；删除路由亦可直接调 removePath 精确标记）。
+          // 误判由后续事件纠正）。
           try {
             if (!existsSync(join(root, relativePath))) {
               this.#pendingRemoved.add(relativePath);
@@ -336,19 +314,6 @@ export class WorkspaceWatcher {
     return { cursor: this.#cursor, changed: [...changed], removed: [...removed], overflow };
   }
 
-  /**
-   * 精确标记删除（供文件删除路由调用；watch 回调已用存在性尽力分类，
-   * 此方法是无 TOCTOU 的精确通道）。
-   */
-  removePath(relativePath: string): void {
-    if (isIgnored(relativePath)) {
-      return;
-    }
-    this.#pendingRemoved.add(relativePath);
-    this.#pendingChanged.delete(relativePath);
-    this.#schedule();
-  }
-
   #schedule(): void {
     if (this.#timer) {
       clearTimeout(this.#timer);
@@ -415,9 +380,5 @@ export const workspaceWatchers = {
     // 供工作区关闭路由调用（当前 dev 路由尚未接线，保留作生命周期出口）。
     registry.get(rootPath)?.stop();
     registry.delete(rootPath);
-  },
-  disposeAll(): void {
-    registry.forEach((watcher) => watcher.stop());
-    registry.clear();
   },
 };

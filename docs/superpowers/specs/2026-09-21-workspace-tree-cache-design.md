@@ -23,6 +23,7 @@
   - 表 `tree_cache(workspace_path TEXT PRIMARY KEY, tree_json TEXT, captured_at INTEGER)`。
   - `get(path)` / `put(path, tree)` / `remove(path)` / `stats()`（行数、总字节、最早/最晚 `captured_at`，供设置页）。
   - 单行树 JSON 超 8MB 拒绝写入（`MAX_TREE_NODES` 已封顶条目数，此为第二道内存上限）。
+    > 2026-12-20 更新：文件树完整展示后，MediaWorkspace 实测约 15.8 万节点 / JSON ≈29MB；单行上限调整为 64MB（见 [ADR-0056](../adr/0056-full-file-tree-and-layered-search-ignore.md)），以实现为准。
 - 失效复用：`invalidate_tree_cache(path)`（内存）同时删 SQLite 行——写操作与 watcher 回调已调它，**零新增调用点**；`generation` 代际逻辑不动。
 - 读路径：`list_tree_cached` 改为 L1 内存 → L2 SQLite → L3 全量扫并回写。TTL 只做一件事：行年龄 < TTL 时**跳过后台重扫**（默认 15 分钟，高级可调 5/15/60 分钟/1 天；15 分钟内重启 = 零扫描）。`force=true` 语义不变（全量扫 + 写回）。
 - 移除工作区即删行：`removeWorkspaceFromSidebar`（唯一移除入口，T16 已收敛）成功后删该工作区的内存缓存 + SQLite 行。被删工作区的数据不得残留；同路径重建视为全新工作区，冷扫重建行。

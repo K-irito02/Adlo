@@ -17,8 +17,11 @@ import { useNavigatorResize } from '@hooks/useNavigatorResize';
 import { OutlineTree, getDefaultExpandedOutlineIds } from '@features/outline';
 import { normalizeWorkspaceRelativePath } from '@utils/workspacePaths';
 import {
+  collectGitignorePathsFromTree,
   createGitignoreMatcher,
+  isBuiltinSearchIgnoredPath,
   isSearchPathExcluded,
+  sortGitignoreRuleSets,
   type GitignoreRuleSet,
 } from '../../../shared/ipc/searchIgnore';
 import { useFileCreation, useSearchPanel } from './hooks';
@@ -295,19 +298,9 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
         if (!ws || !roots) {
           continue;
         }
-        const gitPaths: string[] = [];
-        const stack = [...roots];
-        while (stack.length > 0 && gitPaths.length < 64) {
-          const node = stack.pop();
-          if (!node) {
-            continue;
-          }
-          if (node.kind === 'directory') {
-            stack.push(...node.children);
-          } else if (node.name === '.gitignore') {
-            gitPaths.push(node.path);
-          }
-        }
+        // 与 Rust / preview 同链：跳过 .git / node_modules 子树、截取前 64 个规则文件，
+        // 规则集按 baseDir 路径长度从短到长排序（祖先路径更短，深层覆盖浅层）。
+        const gitPaths = collectGitignorePathsFromTree(roots).slice(0, 64);
         if (gitPaths.length === 0) {
           continue;
         }
@@ -329,7 +322,7 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
             // 单文件读失败即跳过：不阻塞整树判定。
           }
         }
-        next[wsId] = createGitignoreMatcher(sets);
+        next[wsId] = createGitignoreMatcher(sortGitignoreRuleSets(sets));
       }
       if (!cancelled) {
         setGitignoreMatchers(next);
@@ -357,9 +350,10 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
 
   // "文件"范围：仅按文件名匹配（目录路径不参与，避免无关文件出现）。
   // 前端基于已加载的工作区树做包含匹配（后端仅支持内容检索，
-  // 不新增 IPC 以保持 Tauri/mock/preview/http 四端一致）。优先限定在用户点击选中的
-  // 工作区（activeWorkspaceId），未选中时回退到全部可见工作区。
-  // 手动忽略名单同样生效（与内容检索的后端过滤同语义：命中即跳过，目录隐含后代）。
+  // 不新增 IPC 以保持 Tauri/mock/preview/http 四端一致）。优先限定在检索目标工作区
+  // （effectiveSearchWorkspaceId：跟随模式为 activeWorkspaceId，固定模式为 pinned；
+  // 均缺失时回退全部可见工作区）。内置保护（.git / Adl 日志）先于手动忽略名单与
+  // `.gitignore` 生效；目录隐含后代。
   const fileNameHits = useMemo(() => {
     if (filesSearchScope !== 'file' || !committedSearchQuery.trim()) {
       return [] as FileNameHit[];
@@ -371,6 +365,9 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
     // 与后端过滤同语义：复用共享匹配器（含分隔符归一化，事项 F7 去手写版）。
     // 文件名范围同样叠加 `.gitignore`（与内容检索一致，事项 M-2）。
     const isIgnored = (wsId: string, path: string, isDir: boolean) => {
+      if (isBuiltinSearchIgnoredPath(path)) {
+        return true;
+      }
       if (isSearchPathExcluded(path, searchIgnoredPaths[wsId] ?? [])) {
         return true;
       }
