@@ -206,8 +206,30 @@ describe('i18n en-US namespace keys', () => {
   });
 
   it('browserClearAllOpenTabs copy is close-all-open-tabs', () => {
-    expect(enUS.browserClearAllOpenTabs).toBe('Close all open tabs');
-    expect(zhCN.browserClearAllOpenTabs).toBe('关闭所有已打开标签页');
+    expect(enUS.browserClearAllOpenTabs).toBe('Close all tabs');
+    expect(zhCN.browserClearAllOpenTabs).toBe('关闭全部标签页');
+  });
+
+  it('browser more-actions hints omit desktop-only limit copy in both locales', () => {
+    const hintKeys = [
+      'browserHardReloadHint',
+      'browserClearSiteCookiesHint',
+      'browserClearCookiesHint',
+      'browserClearSiteCacheHint',
+      'browserClearCacheHint',
+      'browserDeveloperToolsHint',
+      'menuZoomInHint',
+      'menuZoomOutHint',
+      'menuResetZoomHint',
+    ] as const;
+    for (const key of hintKeys) {
+      expect(String((zhCN as Record<string, unknown>)[key]), `zh:${key}`).not.toContain(
+        '仅桌面版支持',
+      );
+      expect(String((enUS as Record<string, unknown>)[key]), `en:${key}`).not.toContain(
+        'Desktop only',
+      );
+    }
   });
 
   it('includes browser settings group/block reset keys in both locales', () => {

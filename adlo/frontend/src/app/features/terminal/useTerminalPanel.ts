@@ -1,9 +1,6 @@
 import { useMemo } from 'react';
-import { useAppStore } from '@stores/slicedStore';
-import { useShallow } from 'zustand/react/shallow';
 import { terminalSelectors, panelTabSelectors } from '@stores/selectors';
 import type { TerminalPane } from '@stores/slices/terminalSliceTypes';
-import { useTerminalDragDrop } from './useTerminalDragDrop';
 import { useTerminalPaneController } from './useTerminalPaneController';
 import { useTerminalViewport } from './useTerminalViewport';
 import type { TerminalProfile } from '@stores/types';
@@ -42,14 +39,6 @@ export type TerminalShellMenuItem =
       action?: () => void;
     };
 
-export interface ContextMenuState {
-  open: boolean;
-  x: number;
-  y: number;
-  tabId: string | null;
-  isPinned: boolean;
-}
-
 export interface UseTerminalPanelReturn {
   terminalState: {
     editInputRef: React.RefObject<HTMLInputElement | null>;
@@ -57,11 +46,8 @@ export interface UseTerminalPanelReturn {
     terminalMenuRef: React.RefObject<HTMLDivElement | null>;
     shellMenuOpen: boolean;
     terminalMenuOpen: boolean;
-    contextMenu: ContextMenuState;
     editingTabId: string | null;
     editValue: string;
-    isDragging: boolean;
-    dragOverTabId: string | null;
     terminalTabs: ReturnType<typeof terminalSelectors.useTerminalTabs>;
     terminalActiveTabId: string;
     terminalNavigatorWidth: number;
@@ -90,7 +76,6 @@ export interface UseTerminalPanelReturn {
     handleSwapPanes: (a: string, b: string) => void;
     /** 自定义布局卡片：写入窗格标注（限 1 码点，复用 `terminalUpdatePane`） */
     handlePaneLabelChange: (paneId: string, label: string) => void;
-    handleTogglePin: () => void;
     handleDoubleClick: (tabId: string, title: string) => void;
     handleEditSubmit: () => void;
     handleEditKeyDown: (e: React.KeyboardEvent) => void;
@@ -102,23 +87,6 @@ export interface UseTerminalPanelReturn {
     setShellMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
     setTerminalMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
     setEditValue: React.Dispatch<React.SetStateAction<string>>;
-    /** 右键菜单「重命名」：进入内联编辑并关闭菜单 */
-    handleRenameFromMenu: () => void;
-    /** 右键菜单「删除」：走完整关闭清理（杀 PTY/释放池）并关闭菜单 */
-    handleDeleteFromMenu: () => void;
-    /** 右键菜单「在中心显示」：把目标终端标签移动到中心并关闭菜单 */
-    handleOpenInCenterFromMenu: () => void;
-    /** 关闭右键菜单（菜单组件在外部点击 / Esc 时调用） */
-    closeContextMenu: () => void;
-  };
-  dragHandlers: {
-    handleDragStart: (e: React.DragEvent, tabId: string, isPinned: boolean) => void;
-    handleDragEnd: () => void;
-    handleDragOver: (e: React.DragEvent, tabId: string, isPinned: boolean) => void;
-    handleDrop: (e: React.DragEvent, targetTabId: string, targetIsPinned: boolean) => void;
-  };
-  menuHandlers: {
-    handleContextMenu: (e: React.MouseEvent, tabId: string, isPinned: boolean) => void;
   };
 }
 
@@ -127,12 +95,6 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
   // 重复显示，也不得由面板再次挂载同一 session（排他归属，spec 目标 #5）。
   const terminalTabs = panelTabSelectors.usePanelTerminalTabs();
   const terminalActiveTabId = terminalSelectors.useTerminalActiveTabId();
-
-  const { terminalReorderTabs } = useAppStore(
-    useShallow((state) => ({
-      terminalReorderTabs: state.terminalReorderTabs,
-    })),
-  );
 
   const activeTab = useMemo(
     () => terminalTabs.find((tab) => tab.id === terminalActiveTabId) ?? terminalTabs[0],
@@ -143,9 +105,6 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
 
   const { panes, activePane, tabActions, paneActions, shell } =
     useTerminalPaneController(activeTab);
-
-  const { isDragging, dragOverTabId, handleDragStart, handleDragEnd, handleDragOver, handleDrop } =
-    useTerminalDragDrop(terminalTabs, terminalReorderTabs);
 
   const {
     handleXtermData,
@@ -184,13 +143,6 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
     terminalMenuItems,
     shellMenuItems,
     shellTypeItems,
-    contextMenu,
-    handleContextMenu,
-    handleTogglePin,
-    handleRenameFromMenu,
-    handleDeleteFromMenu,
-    handleOpenInCenterFromMenu,
-    closeContextMenu,
     updateProfile,
   } = shell;
 
@@ -208,11 +160,8 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
       terminalMenuRef,
       shellMenuOpen,
       terminalMenuOpen,
-      contextMenu,
       editingTabId,
       editValue,
-      isDragging,
-      dragOverTabId,
       terminalTabs,
       terminalActiveTabId,
       terminalNavigatorWidth,
@@ -238,7 +187,6 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
       handleReorderPanes,
       handleSwapPanes,
       handlePaneLabelChange,
-      handleTogglePin,
       handleDoubleClick,
       handleEditSubmit,
       handleEditKeyDown,
@@ -250,19 +198,6 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
       setShellMenuOpen,
       setTerminalMenuOpen,
       setEditValue,
-      handleRenameFromMenu,
-      handleDeleteFromMenu,
-      handleOpenInCenterFromMenu,
-      closeContextMenu,
-    },
-    dragHandlers: {
-      handleDragStart,
-      handleDragEnd,
-      handleDragOver,
-      handleDrop,
-    },
-    menuHandlers: {
-      handleContextMenu,
     },
   };
 }

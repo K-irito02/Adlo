@@ -26,7 +26,6 @@ function makeTab(id: string, title: string, location?: 'panel' | 'center'): Term
     profile: 'powershell',
     panes: [pane],
     activePaneId: pane.id,
-    isPinned: false,
     sortOrder: 0,
     location,
   };
@@ -47,7 +46,6 @@ function renderTerminal(tabs: TerminalTabState[]) {
         onCreateTab={() => {}}
         onSelectTab={() => {}}
         onCloseTab={() => {}}
-        onTogglePin={() => {}}
         onHideFromRightPanels={() => {}}
         onCloseAllTabs={() => {}}
         onDoubleClick={() => {}}

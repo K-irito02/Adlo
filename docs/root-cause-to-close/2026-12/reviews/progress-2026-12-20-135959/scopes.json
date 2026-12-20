@@ -1,0 +1,8 @@
+{
+  "scopes": [
+    "browser-ui",
+    "i18n",
+    "terminal-data",
+    "terminal-ui"
+  ]
+}

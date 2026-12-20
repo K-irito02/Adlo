@@ -116,7 +116,8 @@
 | 缓存清理 | 「清除本站缓存」= `Storage.clearDataForOrigin`（`cache_storage,service_workers,indexeddb,local_storage,file_systems,websql,shader_cache`，**排除 cookies**）；「清除全部缓存」= `Network.clearBrowserCache` |
 | 清理后重载 | 四项清理（本站/全部 × Cookie/缓存）都在各自的完成回调里对当前标签发一次 `Page.reload{ignoreCache}`，只重载该标签，不触碰另一宿主前台标签与所有后台标签；重载未发出时回执错误，不报成功 |
 | 完成回执 | 平台层在 CDP/CookieManager 回调中经 `CleanupDone` 回传真实结果；命令层 `await_cleanup`（`spawn_blocking` + 20s 超时）等回执后才返回，失败/超时经 `IpcResult` 让前端提示错误，不再「发出即成功」 |
-| 菜单收敛 | 删除「复制网址」（地址栏已有复制按钮）与「清除历史」（历史面板自带删除入口）；Cookie 两项相邻、缓存两项相邻，组间一条分隔线；桌面专属项在预览模式禁用并在 hint 中说明 |
+| 菜单收敛 | 删除「复制网址」（地址栏已有复制按钮）与「清除历史」（历史面板自带删除入口）；Cookie 两项相邻、缓存两项相邻，组间一条分隔线；桌面专属项在预览模式禁用，提示卡不重复桌面版限定文案 |
+| 菜单书签清理（2026-12-20） | 菜单末尾独立分隔线后提供「删除全部书签」（带 `!` 提示卡），点击先弹确认框，确认后清空工作区与自建目录书签并保留目录结构；导航器工具栏不再单独放垃圾桶按钮；「已打开标签页」模式关闭全部标签按钮 tooltip 使用短文案「关闭全部标签页 / Close all tabs」 |
 | 相关决策 | [ADR 0038](../../adr/0038-browser-menu-devtools-and-cleanup-scope.md) |
 
 ## 经验教训（已迁移至 knowledge-base）

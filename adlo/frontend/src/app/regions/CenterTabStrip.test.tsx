@@ -225,7 +225,6 @@ describe('CenterTabStrip', () => {
       profile: 'powershell',
       panes: [{ id: `${refId}-pane0`, profile: 'powershell', status: 'running', colorIndex: 0 }],
       activePaneId: `${refId}-pane0`,
-      isPinned: false,
       sortOrder: 0,
       location: 'center',
     };
@@ -253,7 +252,6 @@ describe('CenterTabStrip', () => {
       profile: 'powershell',
       panes: [{ id: `${refId}-pane0`, profile: 'powershell', status: 'running', colorIndex: 0 }],
       activePaneId: `${refId}-pane0`,
-      isPinned: false,
       sortOrder: 0,
       location: 'center',
     };
@@ -281,7 +279,6 @@ describe('CenterTabStrip', () => {
       profile: 'powershell',
       panes: [{ id: `${refId}-pane0`, profile: 'powershell', status: 'running', colorIndex: 0 }],
       activePaneId: `${refId}-pane0`,
-      isPinned: false,
       sortOrder: 0,
       location: 'center',
     };
@@ -312,7 +309,6 @@ describe('CenterTabStrip', () => {
       profile: 'powershell',
       panes: [{ id: `${refId}-pane0`, profile: 'powershell', status: 'running', colorIndex: 0 }],
       activePaneId: `${refId}-pane0`,
-      isPinned: false,
       sortOrder: 0,
       location: 'center',
     };
@@ -348,7 +344,6 @@ describe('CenterTabStrip', () => {
       profile: 'powershell',
       panes: [{ id: `${refId}-pane0`, profile: 'powershell', status: 'running', colorIndex: 0 }],
       activePaneId: `${refId}-pane0`,
-      isPinned: false,
       sortOrder: 0,
       location: 'center',
     };

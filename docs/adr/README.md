@@ -55,7 +55,7 @@
 - [0033 站点元数据改为按需补齐，显式刷新分两段抓取](./0033-on-demand-site-metadata-and-explicit-refresh.md) — 启动零预取；被动条目限速轻量读取；显式刷新先取图标再渲染取标题；静态标题不写回
 - [0043 浏览器子 WebView 的 `target=_blank` 由应用内新标签接管](./0043-browser-subwebview-blank-links-own-the-tab.md) — 跳过 shell 插件的自动外开处理器；智能体拦截只作用于站点正文
 - [0035 DSH 端口占用先确认，断连自动恢复并提示](./0035-dsh-port-conflict-confirm-and-recovery-toast.md) — 不静默杀进程；force 接手；扫光加载 toast 常驻到标签打开；入口共用解析器
-- [0038 浏览器更多操作菜单按标签定位 DevTools、清理站点化、重载只影响当前标签](./0038-browser-menu-devtools-and-cleanup-scope.md) — DevTools 按 tab 定位；发布版逐 WebView 控制 inspector；清理带完成回执；清缓存后只重载该标签
+- [0038 浏览器更多操作菜单按标签定位 DevTools、清理站点化、重载只影响当前标签](./0038-browser-menu-devtools-and-cleanup-scope.md) — DevTools 按 tab 定位；发布版逐 WebView 控制 inspector；清理带完成回执；清缓存后只重载该标签；2026-12-20 修订：提示卡省略桌面版限定，菜单末尾新增经确认的删除全部书签
 - [0039 下载卡片以记录为骨架，重下载复用记录，迁移只搬记录内文件](./0039-download-card-file-state-and-migration.md) — 瞬时文件状态 + 单列表；同文档下载避免新建标签；pending 复用原 id；tracked-only 迁移
 - [0040 Markdown 预览内嵌资源统一走工作区媒体端点](./0040-markdown-preview-embedded-media.md) — 复用 `/workspace/media`；远程 PDF 不内嵌
 - [0053 默认浏览器接管仅限 http/https/.html，必须经系统确认并保留外部打开兜底](./0053-default-browser-takeover.md) — HKCU 候选注册 + UserChoiceLatest 回显；中心/面板内部与外部打开分离；移除外部/文件打开设置

@@ -3,9 +3,9 @@ export { useTerminalPanel } from './useTerminalPanel';
 export type {
   TerminalMenuItem,
   TerminalShellMenuItem,
-  ContextMenuState,
   UseTerminalPanelReturn,
 } from './useTerminalPanel';
+export type { ContextMenuState } from './useTerminalContextMenu';
 export { TerminalTabBar } from './TerminalTabBar';
 export { TerminalShellSelector } from './TerminalShellSelector';
 export { TerminalContextMenu } from './TerminalContextMenu';

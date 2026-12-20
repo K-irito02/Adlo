@@ -19,7 +19,6 @@ const VALID_TAB = {
   profile: 'powershell',
   panes: [VALID_PANE],
   activePaneId: 'p1',
-  isPinned: false,
   sortOrder: 1,
 } as const;
 

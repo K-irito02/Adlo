@@ -3,9 +3,12 @@ import type { RecentWorkspaceEntry } from '@shared/ipc';
 import type { TerminalTabState } from '@stores/slices/terminalSlice';
 import { useAppStore } from '@stores/slicedStore';
 import { isPanelTab } from '@stores/slices/tabLocation';
+import { DndOverlay } from '@features/dnd/DndOverlay';
 import { MultiWorkspaceContainer } from '../multi-workspace/MultiWorkspaceContainer';
 import { WorkspaceTerminalEntry } from './WorkspaceTerminalEntry';
 import { useTCopy } from '@i18n/useTCopy';
+import { useTerminalTabDnd } from './useTerminalTabDnd';
+import { TERMINAL_INDEPENDENT_WORKSPACE_ID } from './terminalWorkspaceIds';
 
 export interface MultiWorkspaceTerminalProps {
   workspaces: RecentWorkspaceEntry[];
@@ -19,7 +22,6 @@ export interface MultiWorkspaceTerminalProps {
   onCreateTab: (workspaceId: string) => void;
   onSelectTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
-  onTogglePin: (tabId: string) => void;
   onHideFromRightPanels: (workspaceId: string) => void;
   onCloseAllTabs: (workspaceId?: string) => void;
   onDoubleClick: (tabId: string, title: string) => void;
@@ -28,7 +30,7 @@ export interface MultiWorkspaceTerminalProps {
   onEditKeyDown: (e: React.KeyboardEvent) => void;
 }
 
-const INDEPENDENT_WORKSPACE_ID = '__independent__';
+const INDEPENDENT_WORKSPACE_ID = TERMINAL_INDEPENDENT_WORKSPACE_ID;
 
 /**
  * 「点击这些元素不取消顶层目录选中」——与浏览器面板的 `.adl-browser-entry` 同义：
@@ -62,7 +64,6 @@ export function MultiWorkspaceTerminal({
   onCreateTab,
   onSelectTab,
   onCloseTab,
-  onTogglePin,
   onHideFromRightPanels,
   onCloseAllTabs,
   onDoubleClick,
@@ -71,6 +72,7 @@ export function MultiWorkspaceTerminal({
   onEditKeyDown,
 }: MultiWorkspaceTerminalProps) {
   const { t } = useTCopy();
+  const { indicator, handlers } = useTerminalTabDnd(terminalTabs);
   const tabsByWorkspace = useMemo(() => {
     const map: Record<string, TerminalTabState[]> = {};
     // 转入中心的终端标签不在面板目录树中重复显示（spec 目标 #5）。
@@ -145,67 +147,72 @@ export function MultiWorkspaceTerminal({
   };
 
   return (
-    <div className="adl-multitree adl-multitree--terminal">
-      <WorkspaceTerminalEntry
-        key={INDEPENDENT_WORKSPACE_ID}
-        workspace={independentWorkspace}
-        isExpanded={expandedStates[INDEPENDENT_WORKSPACE_ID] !== false}
-        isCurrent={selectedWorkspaceId === INDEPENDENT_WORKSPACE_ID}
-        onSelectWorkspace={() => setTerminalNavigatorActiveWorkspace(INDEPENDENT_WORKSPACE_ID)}
-        tabs={independentTabs}
-        activeTabId={activeTabId}
-        editingTabId={editingTabId}
-        editValue={editValue}
-        editInputRef={editInputRef}
-        tabCount={independentTabs.length}
-        onToggleExpand={() => onToggleExpand(INDEPENDENT_WORKSPACE_ID)}
-        onCreateTab={handleCreateIndependentTab}
-        onSelectTab={onSelectTab}
-        onCloseTab={onCloseTab}
-        onTogglePin={onTogglePin}
-        onHideFromRightPanels={() => {}}
-        onCloseAllTabs={() => onCloseAllTabs('')}
-        isIndependent
-        onDoubleClick={onDoubleClick}
-        onEditChange={onEditChange}
-        onEditSubmit={onEditSubmit}
-        onEditKeyDown={onEditKeyDown}
-        t={t}
-      />
-      {workspaces.length > 0 && (
-        <MultiWorkspaceContainer
-          visibleWorkspaces={workspaces}
-          expandedState={expandedStates}
-          onToggleExpand={onToggleExpand}
-          renderContent={(workspace, isExpanded) => (
-            <WorkspaceTerminalEntry
-              key={workspace.id}
-              workspace={workspace}
-              isExpanded={isExpanded}
-              isCurrent={selectedWorkspaceId === workspace.id}
-              onSelectWorkspace={() => setTerminalNavigatorActiveWorkspace(workspace.id)}
-              tabs={tabsByWorkspace[workspace.id] ?? []}
-              activeTabId={activeTabId}
-              editingTabId={editingTabId}
-              editValue={editValue}
-              editInputRef={editInputRef}
-              tabCount={(tabsByWorkspace[workspace.id] ?? []).length}
-              onToggleExpand={() => onToggleExpand(workspace.id)}
-              onCreateTab={() => onCreateTab(workspace.id)}
-              onSelectTab={onSelectTab}
-              onCloseTab={onCloseTab}
-              onTogglePin={onTogglePin}
-              onHideFromRightPanels={onHideFromRightPanels}
-              onCloseAllTabs={() => onCloseAllTabs(workspace.id)}
-              onDoubleClick={onDoubleClick}
-              onEditChange={onEditChange}
-              onEditSubmit={onEditSubmit}
-              onEditKeyDown={onEditKeyDown}
-              t={t}
-            />
-          )}
+    <>
+      <div
+        className="adl-multitree adl-multitree--terminal adl-multitree--dnd"
+        onPointerDown={handlers.onPointerDown}
+        onClickCapture={handlers.onClickCapture}
+      >
+        <WorkspaceTerminalEntry
+          key={INDEPENDENT_WORKSPACE_ID}
+          workspace={independentWorkspace}
+          isExpanded={expandedStates[INDEPENDENT_WORKSPACE_ID] !== false}
+          isCurrent={selectedWorkspaceId === INDEPENDENT_WORKSPACE_ID}
+          onSelectWorkspace={() => setTerminalNavigatorActiveWorkspace(INDEPENDENT_WORKSPACE_ID)}
+          tabs={independentTabs}
+          activeTabId={activeTabId}
+          editingTabId={editingTabId}
+          editValue={editValue}
+          editInputRef={editInputRef}
+          tabCount={independentTabs.length}
+          onToggleExpand={() => onToggleExpand(INDEPENDENT_WORKSPACE_ID)}
+          onCreateTab={handleCreateIndependentTab}
+          onSelectTab={onSelectTab}
+          onCloseTab={onCloseTab}
+          onHideFromRightPanels={() => {}}
+          onCloseAllTabs={() => onCloseAllTabs('')}
+          isIndependent
+          onDoubleClick={onDoubleClick}
+          onEditChange={onEditChange}
+          onEditSubmit={onEditSubmit}
+          onEditKeyDown={onEditKeyDown}
+          t={t}
         />
-      )}
-    </div>
+        {workspaces.length > 0 && (
+          <MultiWorkspaceContainer
+            visibleWorkspaces={workspaces}
+            expandedState={expandedStates}
+            onToggleExpand={onToggleExpand}
+            renderContent={(workspace, isExpanded) => (
+              <WorkspaceTerminalEntry
+                key={workspace.id}
+                workspace={workspace}
+                isExpanded={isExpanded}
+                isCurrent={selectedWorkspaceId === workspace.id}
+                onSelectWorkspace={() => setTerminalNavigatorActiveWorkspace(workspace.id)}
+                tabs={tabsByWorkspace[workspace.id] ?? []}
+                activeTabId={activeTabId}
+                editingTabId={editingTabId}
+                editValue={editValue}
+                editInputRef={editInputRef}
+                tabCount={(tabsByWorkspace[workspace.id] ?? []).length}
+                onToggleExpand={() => onToggleExpand(workspace.id)}
+                onCreateTab={() => onCreateTab(workspace.id)}
+                onSelectTab={onSelectTab}
+                onCloseTab={onCloseTab}
+                onHideFromRightPanels={onHideFromRightPanels}
+                onCloseAllTabs={() => onCloseAllTabs(workspace.id)}
+                onDoubleClick={onDoubleClick}
+                onEditChange={onEditChange}
+                onEditSubmit={onEditSubmit}
+                onEditKeyDown={onEditKeyDown}
+                t={t}
+              />
+            )}
+          />
+        )}
+      </div>
+      <DndOverlay indicator={indicator} />
+    </>
   );
 }

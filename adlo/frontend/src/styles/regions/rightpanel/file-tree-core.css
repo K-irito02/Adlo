@@ -299,12 +299,6 @@
   color: var(--text-primary) !important;
 }
 
-.adl-multitree--terminal .adl-tool-list__item--terminal-tab.is-dragging,
-.adl-tool-list__item--terminal-tab.is-dragging {
-  opacity: 0.5;
-  background: var(--bg-active);
-}
-
 .adl-tool-list__item-btn {
   flex: 1;
   display: flex;

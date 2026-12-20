@@ -6,8 +6,11 @@
 
 - 先读 `GLOSSARY.md`、`docs/adr/README.md`（按域定位 ADR）、`docs/agents/domain.md`，以及相关 `.agents/rules/`（`dev-rules`、`phase-boundary`、`hint-color-usage`、`rust-patterns` 等）与 `docs/knowledge-base/` 对应域。
 - 用 `codegraph-knowledge-graph` 查符号、调用链与变更影响面；字面量（i18n key、文案、CSS 类名、配置键、命令键值）用 `grep`；单文件细节直接 `read`。
-- 读最近提交与热点时用安全概览命令：`git log --oneline -n 20`、`git show --stat --summary <sha>`、`git log --format= --name-only <range>`（再聚合热点）。不要无过滤运行 `git show` / `git log -p`——单行生成物（如 `thirdPartyNotices.generated.ts`）会输出 MB 级内容；临时统计脚本落到 `$env:TEMP` 再运行，细节见 [agent-products.md](../../../../docs/agents/agent-products.md#单行生成物)。
-- 范围（YAGNI）：用户点名方向优先；否则 `git log --oneline` 往回走一段，找反复改动的热点文件 / 区域（用上条命令统计），热点把注意力先拉过去；热点分散再扩网。只审高杠杆、近期变动的区域，不求全量理论重构。
+- 读台账：`docs/architecture/deepening/BACKLOG.md` 的「域覆盖表」与 `open` 项；`stale` 项先重验锚点再决定去留。
+- **范围（默认不从 git 热点起手）**：用户点名方向 > 台账 `open` top 3 > 最冷 2 个域（覆盖表里「最近扫描」最久 / 未扫描）。`git log` 只用于：给已落地候选做回归核对、给冷区挑入口文件（`git log --oneline -n 20`、`git show --stat --summary <sha>`、`git log --format= --name-only <range>`；不要无过滤 `git show` / `git log -p`——单行生成物会输出 MB 级内容；临时统计脚本落 `$env:TEMP` 再跑，见 [agent-products.md](../../../../docs/agents/agent-products.md#单行生成物)）。
+- **冷却**：台账最近 2 轮 `landed` 的模块不出新卡，除非有回归证据（失败测试 / 遥测 / 用户报告）；证据写进候选卡与进度文件。
+- **门槛与上限**：新卡至少满足一条——删 ≥1 个 module 或 ≥80 行；有可测指标；解锁一个点名的用户能力；不达标记台账 `micro`，走 `root-cause-to-close`。每轮 1–3 项。
+- 只审高杠杆区域，不求全量理论重构。
 - 可派一个 fresh context 子代理走查代码库，自行走查也可以；子代理返回证据（文件:行、调用路径、测量方法），主代理核对后再成卡。
 
 ## 2. 词汇纪律（codebase-design）
@@ -59,9 +62,11 @@
 
 每个候选 **C1…Cn / 01…N** 必须写全（缺项不进报告）；旧进度里的 `D1…Dn` 只是历史别名，新记录统一 `C1…Cn`：
 
+- **台账 ID**：`B-<n>`（新发现先建台账条目；已有条目更新锚点与「最近核验」；`micro` 项不进卡）。
 - **标题**：短、直接命名加深（如 “Collapse the X pipeline” / “Move Y off the UI thread”）。
 - **类型**：depth / seam / locality / performance / resource / tradeoff。
 - **推荐强度**：`Strong` / `Worth exploring` / `Speculative`。
+- **证据来源**：实测 / codegraph / 遥测 / issue / 代码事实（说明是哪种，未实测的写「假设」）。
 - **依赖类别**（每个候选必填 tag）：`in-process` / `local-substitutable` / `ports & adapters` / `mock`。
 - **文件 / 模块**：具体路径与 module 名（`path:line` 可追溯）。
 - **Problem**：一句话，问题是什么、为何造成摩擦。
@@ -80,6 +85,7 @@
 
 ### 存放与索引
 
+- **触发**：候选 ≥2 且用户要对比时才出报告；1 项直接进 Matt 流程（在进度文件与轮次 README 记「单项，未出 HTML」）。
 - 报告路径：`docs/architecture/reviews/<YYYY-MM-DD>-<主题 slug>/architecture-review.html`；单个自包含 HTML，**不要写进系统临时目录或仓库外**。
 - 进度与审查报告归档独立存放：进度在 `docs/architecture/deepening/YYYY-MM/progress-YYYY-MM-DD-HHmmss.md`（模板 `docs/architecture/deepening/_template.md`），Phase 4 报告在 `docs/architecture/deepening/YYYY-MM/reviews/<progress-stem>/`；不与 `docs/root-cause-to-close/` 共用。
 - 同目录 `README.md`：本轮摘要、候选与状态表（状态：`未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）`）、范围与未覆盖项、下一步。
@@ -188,4 +194,4 @@
 
 ## 7. 交付时正文
 
-HTML 之外，正文必须先给完整对照总表（编号、候选、类型、强度、性能/资源影响（已测/假设）、权衡/代价、工作量/风险），再写推荐项与理由、报告路径（`docs/architecture/reviews/<date>-<slug>/architecture-review.html`）、自检结果；之后按 `SKILL.md` §0（共享 `root-cause-to-close` §2.2）grilling 轮次让用户选择要解决的候选（全选 / 子集 / 优先级 / 暂不处理），把答案写进进度文件（`docs/architecture/deepening/YYYY-MM/progress-*.md`）与轮次 `README.md` 状态表。不要只弹卡片、不要在用户选择前开始改代码。
+HTML 之外，正文必须先给完整对照总表（编号、候选、类型、强度、性能/资源影响（已测/假设）、权衡/代价、工作量/风险），再写推荐项与理由、报告路径（`docs/architecture/reviews/<date>-<slug>/architecture-review.html`）、自检结果；之后按 `SKILL.md` §0（共享 `root-cause-to-close` §2.2）grilling 轮次让用户选择要解决的候选（子集 / 优先级 / 暂不处理；每轮 1–3 项），把答案写进进度文件（`docs/architecture/deepening/YYYY-MM/progress-*.md`）、轮次 `README.md` 状态表与台账（`scheduled` / 保持 `open`）。不要只弹卡片、不要在用户选择前开始改代码。

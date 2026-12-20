@@ -31,7 +31,6 @@ function makeTab(panes: TerminalPane[], activePaneId?: string): TerminalTabState
     profile: 'powershell',
     panes,
     activePaneId,
-    isPinned: false,
     sortOrder: 1,
   };
 }

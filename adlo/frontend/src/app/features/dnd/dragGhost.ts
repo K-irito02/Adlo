@@ -47,6 +47,7 @@ export function createDragGhost(
   element.removeAttribute('data-tab-index');
   element.removeAttribute('data-tab-end');
   element.removeAttribute('data-dnd-category');
+  element.removeAttribute('data-terminal-tab-id');
   element.removeAttribute('id');
   element.style.margin = '0';
   element.style.width = `${sourceRect.width}px`;

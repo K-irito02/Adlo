@@ -209,7 +209,6 @@ features/browser/
 ├── BrowserNavListMode.tsx    # 列表视图模式（BrowserTabTree viewMode="list"）
 ├── BrowserNavSearchMode.tsx  # 搜索模式（搜索结果列表）
 ├── BrowserOpenTabFlatList.tsx# 已打开标签扁平列表（可拖拽）
-├── BrowserContextMenu.tsx    # 浏览器右键菜单组件
 ├── BrowserSearchOverlay.tsx  # 搜索覆盖层
 ├── BrowserToolbar.tsx        # 浏览器工具栏组件
 ├── BrowserMenuDropdown.tsx   # 菜单下拉
@@ -221,7 +220,7 @@ features/browser/
 ├── useBrowserPanelEffects.ts     # 副作用 Hook（提取自 BrowserPanel）
 ├── useBrowserPanelCloseHandlers.ts# 关闭处理 Hook（提取自 BrowserPanel）
 ├── * (useBrowser*.ts)        # 15 个浏览器 Hook（按功能域拆分）
-└── browserPanelHelpers.ts    # 工具函数（重命名/删除/目录树构建）
+└── browserPanelHelpers.ts    # 工具函数（目录树构建/目录工作区解析）
 ```
 
 ## 索引

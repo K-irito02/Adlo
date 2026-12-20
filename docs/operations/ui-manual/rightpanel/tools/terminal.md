@@ -42,11 +42,10 @@
 
 ### 终端标签项
 
-| 选择器                               | 说明                                         |
-| ------------------------------------ | -------------------------------------------- |
+| 选择器 | 说明 |
+| --- | --- |
 | `.adl-tool-list__item--terminal-tab` | 单个终端标签（14px 缩进，flex row，24px 高） |
-| `.adl-tool-list__item-btn.is-active` | 激活标签                                     |
-| `.adl-tool-list__item--terminal-tab.is-pinned` | 置顶标签（左侧黄色 pin 标记） |
+| `.adl-tool-list__item-btn.is-active` | 激活标签 |
 
 ### 交互功能
 
@@ -89,14 +88,22 @@ await page.keyboard.press("Enter");
 
 #### 右键菜单
 
-右键标签显示操作菜单，包含置顶/取消置顶、重命名、删除等选项。
+右键标签显示操作菜单，包含重命名、在中心显示、删除等选项（不再提供置顶/取消置顶）。
 
 ```javascript
 await page.click(".adl-tool-list__item-btn", { button: "right" });
-await page.click('.adl-sidebar-menu button[aria-label="置顶"]');
+await page.click('.adl-sidebar-menu__item:has-text("重命名")');
 ```
 
-#### 拖拽排序
+#### 拖拽重排与跨工作区移动
+
+终端标签支持与右侧其它树形目录一致的拖拽：
+
+- 只有 `.adl-tool-list__item--terminal-tab` 终端标签行可拖拽；顶层工作区文件夹不可拖拽，但可作为「放入」目标。
+- 拖到另一终端标签行的上半/下半区：按落点插入到该标签之前/之后，可跨工作区并同时更新所属工作区。
+- 拖到顶层工作区文件夹头或该文件夹条目空白区：放入该工作区，追加到该工作区标签末尾。
+- 拖拽期间显示抬起副本（`.adl-browser-dnd-lift`）与落点反馈（`.adl-dnd-insert-line` 细插入线 / `.adl-dnd-into` 容器高亮，portal 到 `document.body`）；拖到自身或无效区域显示 not-allowed，放下无变化。
+- 拖拽结果持久化 workspaceId 与 sortOrder；经中心显示再返回右侧面板后，该标签仍留在拖拽后的顶层工作区文件夹中。
 
 ```javascript
 const source = await page.$(".adl-tool-list__item--terminal-tab:nth-child(2)");

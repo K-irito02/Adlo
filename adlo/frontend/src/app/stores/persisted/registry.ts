@@ -275,9 +275,6 @@ export const isTerminalTabState = (item: Record<string, unknown>): boolean => {
   if (item.activePaneId !== undefined && typeof item.activePaneId !== 'string') {
     return false;
   }
-  if (typeof item.isPinned !== 'boolean') {
-    return false;
-  }
   if (typeof item.sortOrder !== 'number') {
     return false;
   }

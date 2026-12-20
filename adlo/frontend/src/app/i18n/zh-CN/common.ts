@@ -116,8 +116,6 @@ export const commonZh = {
   expand: '展开',
   refresh: '刷新',
   moreActions: '更多操作',
-  pin: '置顶',
-  unpin: '取消置顶',
   deleteAll: '删除全部',
   nestedBadge: '嵌套',
   bookmark: '收藏标签',

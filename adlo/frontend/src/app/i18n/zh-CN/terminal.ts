@@ -23,8 +23,6 @@ export const terminalZh = {
   terminalPanel: '终端面板',
   terminalIndependent: '默认终端目录',
   terminalBindWorkspace: '绑定工作区',
-  unpin: '取消置顶',
-  pin: '置顶',
   rename: '重命名',
   delete: '删除',
   terminalLabel: '终端目录',

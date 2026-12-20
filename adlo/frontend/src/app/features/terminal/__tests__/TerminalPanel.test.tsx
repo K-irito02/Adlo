@@ -97,7 +97,6 @@ function makePanelTab(id: string, count: number): TerminalTabState {
     profile: 'powershell',
     panes,
     activePaneId: panes[0]?.id ?? '',
-    isPinned: false,
     sortOrder: 1,
     location: 'panel',
   };
@@ -324,7 +323,6 @@ describe('TerminalPanel 更多终端操作 → 边界线', () => {
       profile: 'powershell',
       panes: [livePane, idlePane],
       activePaneId: livePane.id,
-      isPinned: false,
       sortOrder: 1,
       location: 'panel',
     };

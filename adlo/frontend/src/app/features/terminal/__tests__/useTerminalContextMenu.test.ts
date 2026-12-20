@@ -10,27 +10,29 @@ const tabs = [
 
 function setup() {
   const handleDoubleClick = vi.fn();
-  const terminalTogglePin = vi.fn();
   const handleCloseTab = vi.fn();
-  const hook = renderHook(() =>
-    useTerminalContextMenu(tabs, handleDoubleClick, terminalTogglePin, handleCloseTab),
-  );
+  const hook = renderHook(() => useTerminalContextMenu(tabs, handleDoubleClick, handleCloseTab));
   const openMenu = () =>
     act(() =>
       hook.result.current.handleContextMenu(
         { preventDefault: () => {}, stopPropagation: () => {}, clientX: 5, clientY: 6 } as never,
         't1',
-        false,
       ),
     );
-  return { hook, openMenu, handleDoubleClick, terminalTogglePin, handleCloseTab };
+  return { hook, openMenu, handleDoubleClick, handleCloseTab };
 }
 
 describe('useTerminalContextMenu', () => {
-  it('打开菜单记录目标标签与坐标', () => {
+  it('打开菜单记录目标标签与坐标（不含已移除的置顶状态）', () => {
     const { hook, openMenu } = setup();
     openMenu();
-    expect(hook.result.current.contextMenu).toMatchObject({ open: true, tabId: 't1' });
+    expect(hook.result.current.contextMenu).toEqual({
+      open: true,
+      x: 5,
+      y: 6,
+      tabId: 't1',
+    });
+    expect('handleTogglePin' in hook.result.current).toBe(false);
   });
 
   it('重命名动作后关闭菜单（否则菜单会一直悬留）', () => {
@@ -46,14 +48,6 @@ describe('useTerminalContextMenu', () => {
     openMenu();
     act(() => hook.result.current.handleDeleteFromMenu());
     expect(handleCloseTab).toHaveBeenCalledWith('t1');
-    expect(hook.result.current.contextMenu.open).toBe(false);
-  });
-
-  it('Pin 动作后关闭菜单', () => {
-    const { hook, openMenu, terminalTogglePin } = setup();
-    openMenu();
-    act(() => hook.result.current.handleTogglePin());
-    expect(terminalTogglePin).toHaveBeenCalledWith('t1');
     expect(hook.result.current.contextMenu.open).toBe(false);
   });
 

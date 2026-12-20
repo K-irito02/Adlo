@@ -21,6 +21,7 @@
 | 布局卡片 | `components/terminal/TerminalLayoutCard.tsx` | 自定义布局：排序、交换、标注 |
 | 工具栏/菜单 | `features/terminal/TerminalPanel.tsx`（右侧）、`features/center/CenterTerminalView.tsx`（中心）、`TerminalShellSelector.tsx`、`useTerminalMenus.ts` | 布局模式、增加终端、Shell/工作区绑定、更多操作 |
 | 状态 | `stores/slices/terminalSlice.ts`、`terminalSliceTypes.ts` | 标签/窗口/会话身份与持久化字段 |
+| 侧栏标签树 | `features/workspace-terminal/useTerminalTabDnd.ts`、`terminalTabDnd.ts`、`terminalWorkspaceIds.ts` | 标签行插入/工作区放入、跨工作区移动与顺序持久化 |
 | 后端 PTY | `crates/pty/src/*`、`crates/server/src/pty_ws.rs` | 壳层解析、ConPTY 会话、WS 输出通道 |
 | ConPTY 宿主 | `crates/rust-pty`（vendored 补丁）、`src-tauri/resources/conpty/<arch>/` | 外挂 OpenConsole 透传；加载失败回退 in-box（见下节） |
 | 测试 | `features/terminal/__tests__/`、`components/terminal/__tests__/` | 运行时、池、布局、工具栏、动作按钮 |
@@ -88,6 +89,7 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
 - `terminalPaneLayoutStore` 按标签 id 保存 `mode`（equal/free）、列/行比例与自由模式矩形。
 - `resetAuto` / 「恢复自动布局」回到 `defaultPaneLayout`（equal + 等分）。
 - 自定义布局卡片只在 equal 模式提供，排序/标注同样按标签持久化。
+- 右侧终端侧栏的终端标签支持指针拖拽：标签行上下半区为目标标签前/后插入（可跨工作区并写回目标 workspaceId），拖到工作区头/空白区为放入该工作区末尾；`sortOrder` 与 `workspaceId` 写回持久化标签数组。经中心显示再返回右侧面板只改 `location`，不改所属工作区。
 
 ## 调试入口
 

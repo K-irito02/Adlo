@@ -1,14 +1,13 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { IconPin, IconPinOff, IconEdit, IconDelete, IconArrowUpLeft } from '@icons';
-import type { ContextMenuState } from './useTerminalPanel';
+import { IconEdit, IconDelete, IconArrowUpLeft } from '@icons';
+import type { ContextMenuState } from './useTerminalContextMenu';
 import { useTCopy } from '@i18n/useTCopy';
 import { MenuScrollArea } from '@components/MenuScrollArea';
 import { useMenuSurface } from '@components/menuSurface';
 
 interface TerminalContextMenuProps {
   contextMenu: ContextMenuState;
-  onTogglePin: () => void;
   onRename: () => void;
   onOpenInCenter: () => void;
   onDelete: () => void;
@@ -17,7 +16,6 @@ interface TerminalContextMenuProps {
 
 export const TerminalContextMenu = React.memo(function TerminalContextMenu({
   contextMenu,
-  onTogglePin,
   onRename,
   onOpenInCenter,
   onDelete,
@@ -48,16 +46,6 @@ export const TerminalContextMenu = React.memo(function TerminalContextMenu({
       role="menu"
       onMouseDown={(e) => e.stopPropagation()}
     >
-      <button type="button" className="adl-sidebar-menu__item" onClick={onTogglePin}>
-        <span className="adl-sidebar-menu__icon">
-          {contextMenu.isPinned ? (
-            <IconPinOff size={16} decorative />
-          ) : (
-            <IconPin size={16} decorative />
-          )}
-        </span>
-        <span>{contextMenu.isPinned ? t.unpin : t.pin}</span>
-      </button>
       <button type="button" className="adl-sidebar-menu__item" onClick={onRename}>
         <span className="adl-sidebar-menu__icon">
           <IconEdit size={16} decorative />

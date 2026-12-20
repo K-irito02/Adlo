@@ -3,9 +3,9 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TCopyProvider } from '@i18n/TCopyContext';
 import { TerminalContextMenu } from '../TerminalContextMenu';
-import type { ContextMenuState } from '../useTerminalPanel';
+import type { ContextMenuState } from '../useTerminalContextMenu';
 
-const baseMenu: ContextMenuState = { open: true, x: 10, y: 10, tabId: 't1', isPinned: false };
+const baseMenu: ContextMenuState = { open: true, x: 10, y: 10, tabId: 't1' };
 
 // 组件内用 useTCopy 取菜单文案，测试需提供 Provider（与其它组件测试同法）
 const mockT = new Proxy({} as Record<string, string>, {
@@ -16,13 +16,11 @@ function renderMenu(overrides: Partial<ContextMenuState> = {}) {
   const onClose = vi.fn();
   const onRename = vi.fn();
   const onDelete = vi.fn();
-  const onTogglePin = vi.fn();
   const onOpenInCenter = vi.fn();
   render(
     <TCopyProvider t={mockT as never} locale="en-US">
       <TerminalContextMenu
         contextMenu={{ ...baseMenu, ...overrides }}
-        onTogglePin={onTogglePin}
         onRename={onRename}
         onOpenInCenter={onOpenInCenter}
         onDelete={onDelete}
@@ -30,7 +28,7 @@ function renderMenu(overrides: Partial<ContextMenuState> = {}) {
       />
     </TCopyProvider>,
   );
-  return { onClose, onRename, onDelete, onTogglePin, onOpenInCenter };
+  return { onClose, onRename, onDelete, onOpenInCenter };
 }
 
 describe('TerminalContextMenu', () => {
@@ -41,16 +39,22 @@ describe('TerminalContextMenu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('菜单打开时渲染四个动作项', () => {
-    renderMenu();
+  it('菜单打开时渲染三个动作项（重命名 / 在中心显示 / 删除）且不含置顶', () => {
+    const { onDelete } = renderMenu();
     expect(screen.getByRole('menu')).toBeInTheDocument();
-    // 四个动作按钮（Pin / 重命名 / 在中心显示 / 删除）
-    expect(screen.getAllByRole('button')).toHaveLength(4);
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+      'rename',
+      'centerTabShowInCenter',
+      'delete',
+    ]);
+    fireEvent.click(buttons[2]);
+    expect(onDelete).toHaveBeenCalledTimes(1);
   });
 
   it('点击「在中心显示」触发对应动作', async () => {
     const { onOpenInCenter } = renderMenu();
-    await userEvent.click(screen.getAllByRole('button')[2]);
+    await userEvent.click(screen.getAllByRole('button')[1]);
     expect(onOpenInCenter).toHaveBeenCalledTimes(1);
   });
 
@@ -62,7 +66,7 @@ describe('TerminalContextMenu', () => {
 
   it('菜单内部点击不触发 onClose（由动作项自身处理）', async () => {
     const { onClose, onRename } = renderMenu();
-    await userEvent.click(screen.getAllByRole('button')[1]);
+    await userEvent.click(screen.getAllByRole('button')[0]);
     expect(onRename).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
   });

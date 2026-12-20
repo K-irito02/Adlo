@@ -12,15 +12,9 @@ interface TerminalTabBarProps {
   editingTabId: string | null;
   editValue: string;
   editInputRef: React.RefObject<HTMLInputElement | null>;
-  isDragging: boolean;
-  dragOverTabId: string | null;
   onSelectTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
-  onDragStart: (e: React.DragEvent, tabId: string, isPinned: boolean) => void;
-  onDragEnd: () => void;
-  onDragOver: (e: React.DragEvent, tabId: string, isPinned: boolean) => void;
-  onDrop: (e: React.DragEvent, tabId: string, isPinned: boolean) => void;
-  onContextMenu: (e: React.MouseEvent, tabId: string, isPinned: boolean) => void;
+  onContextMenu: (e: React.MouseEvent, tabId: string) => void;
   onDoubleClick: (tabId: string, title: string) => void;
   onEditChange: (value: string) => void;
   onEditSubmit: () => void;
@@ -34,14 +28,8 @@ export const TerminalTabBar = React.memo(function TerminalTabBar({
   editingTabId,
   editValue,
   editInputRef,
-  isDragging,
-  dragOverTabId,
   onSelectTab,
   onCloseTab,
-  onDragStart,
-  onDragEnd,
-  onDragOver,
-  onDrop,
   onContextMenu,
   onDoubleClick,
   onEditChange,
@@ -58,13 +46,9 @@ export const TerminalTabBar = React.memo(function TerminalTabBar({
       {tabs.map((tab) => (
         <li
           key={tab.id}
-          className={`adl-tool-list__item adl-tool-list__item--terminal-tab adl-clip-tab${tab.id === activeTabId ? ' is-active' : ''}${isDragging && dragOverTabId === tab.id ? ' is-drag-over' : ''}${tab.isPinned ? ' is-pinned' : ''}`}
-          draggable
-          onDragStart={(e) => onDragStart(e, tab.id, tab.isPinned)}
-          onDragEnd={onDragEnd}
-          onDragOver={(e) => onDragOver(e, tab.id, tab.isPinned)}
-          onDrop={(e) => onDrop(e, tab.id, tab.isPinned)}
-          onContextMenu={(e) => onContextMenu(e, tab.id, tab.isPinned)}
+          className={`adl-tool-list__item adl-tool-list__item--terminal-tab adl-clip-tab${tab.id === activeTabId ? ' is-active' : ''}`}
+          data-terminal-tab-id={tab.id}
+          onContextMenu={(e) => onContextMenu(e, tab.id)}
         >
           {editingTabId === tab.id ? (
             <input

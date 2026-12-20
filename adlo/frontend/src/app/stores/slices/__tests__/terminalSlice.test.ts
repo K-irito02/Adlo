@@ -27,16 +27,14 @@ function createMemoryStorage(): Storage {
 
 vi.stubGlobal('window', { localStorage: createMemoryStorage() });
 
-function createMockStore() {
-  let state: Record<string, unknown> = {};
+function createMockStore(): { get: () => TerminalSlice } {
+  let state: TerminalSlice;
   const get = () => state;
-  const set = (partial: unknown) => {
-    if (typeof partial === 'function') {
-      const next = (partial as (s: Record<string, unknown>) => Record<string, unknown>)(state);
-      state = { ...state, ...next };
-    } else {
-      state = { ...state, ...(partial as Record<string, unknown>) };
-    }
+  const set = (
+    partial: Partial<TerminalSlice> | ((s: TerminalSlice) => Partial<TerminalSlice>),
+  ) => {
+    const next = typeof partial === 'function' ? partial(state) : partial;
+    state = { ...state, ...next };
   };
   state = { ...createTerminalSlice(set as never, get as never) };
   return { get };
@@ -70,7 +68,8 @@ describe('terminalSlice', () => {
     expect(state.terminalTabs).toHaveLength(1);
     expect(state.terminalTabs[0].profile).toBe('powershell');
     expect(state.terminalTabs[0].title).toBe('PowerShell');
-    expect(state.terminalTabs[0].isPinned).toBe(false);
+    expect(state.terminalTabs[0]).not.toHaveProperty('isPinned');
+    expect(state.terminalTabs[0]).not.toHaveProperty('pinnedAt');
     expect(state.terminalTabs[0].panes).toHaveLength(1);
     expect(state.terminalTabs[0].panes[0].status).toBe('idle');
   });
@@ -172,15 +171,21 @@ describe('terminalSlice', () => {
     expect(state.terminalTabs[0].id).toBe(tabId);
   });
 
-  it('terminalTogglePin toggles isPinned', () => {
+  it('不再暴露 terminalTogglePin 动作', () => {
     const { get } = createMockStore();
-    (get() as unknown as TerminalSlice).terminalCreateTab('powershell');
-    const tabId = (get() as unknown as TerminalSlice).terminalTabs[0].id;
-    expect((get() as unknown as TerminalSlice).terminalTabs[0].isPinned).toBe(false);
-    (get() as unknown as TerminalSlice).terminalTogglePin(tabId);
-    expect((get() as unknown as TerminalSlice).terminalTabs[0].isPinned).toBe(true);
-    (get() as unknown as TerminalSlice).terminalTogglePin(tabId);
-    expect((get() as unknown as TerminalSlice).terminalTabs[0].isPinned).toBe(false);
+    expect('terminalTogglePin' in get()).toBe(false);
+  });
+
+  it('terminalReorderTabs follows the provided order and renumbers sortOrder', () => {
+    const { get } = createMockStore();
+    get().terminalCreateTab('powershell');
+    get().terminalCreateTab('bash');
+    get().terminalCreateTab('cmd');
+    const tabs = get().terminalTabs;
+    get().terminalReorderTabs([tabs[2], tabs[0], tabs[1]]);
+    const next = get().terminalTabs;
+    expect(next.map((tab) => tab.id)).toEqual([tabs[2].id, tabs[0].id, tabs[1].id]);
+    expect(next.map((tab) => tab.sortOrder)).toEqual([0, 1, 2]);
   });
 
   it('terminalCloseAllTabs clears all tabs', () => {

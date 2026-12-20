@@ -22,11 +22,11 @@ import type { TerminalProfile } from '@stores/types';
 import { useTerminalPanel } from './useTerminalPanel';
 import { TerminalShellSelector } from './TerminalShellSelector';
 import { TerminalMenuDropdown } from './TerminalMenuDropdown';
-import { TerminalContextMenu } from './TerminalContextMenu';
 import { MultiWorkspaceTerminal } from '../workspace-terminal';
 import { nextTerminalWorkspaceToggleValue } from './terminalWorkspaceToggle';
 import { isPanelTab } from '@stores/slices/tabLocation';
 import { useTCopy } from '@i18n/useTCopy';
+import { TERMINAL_INDEPENDENT_WORKSPACE_ID } from '../workspace-terminal/terminalWorkspaceIds';
 import { useTerminalPaneLayout } from './useTerminalPaneLayout';
 import { useEqualOnlyLayoutCardCloser, useLayoutCard } from './useLayoutCard';
 
@@ -37,14 +37,12 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
     recentWorkspaces,
     terminalWorkspaceExpanded,
     setTerminalWorkspaceExpanded,
-    terminalTogglePin,
     removeWorkspaceFromSidebar,
   } = useAppStore(
     useShallow((s) => ({
       recentWorkspaces: s.recentWorkspaces,
       terminalWorkspaceExpanded: s.terminalWorkspaceExpanded,
       setTerminalWorkspaceExpanded: s.setTerminalWorkspaceExpanded,
-      terminalTogglePin: s.terminalTogglePin,
       removeWorkspaceFromSidebar: s.removeWorkspaceFromSidebar,
     })),
   );
@@ -65,7 +63,6 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
     terminalMenuRef,
     terminalMenuItems,
     terminalActiveTabId,
-    contextMenu,
     editingTabId,
     editValue,
     editInputRef,
@@ -119,15 +116,14 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
 
   const isEqualLayout = paneLayout.mode === 'equal';
 
-  const INDEPENDENT_WORKSPACE_ID = '__independent__';
-
   const visibleWorkspaces = useMemo(
     () => recentWorkspaces.filter((w) => !w.removedFromSidebar && w.available),
     [recentWorkspaces],
   );
 
   const allTerminalExpanded = useMemo(() => {
-    const independentExpanded = terminalWorkspaceExpanded[INDEPENDENT_WORKSPACE_ID] !== false;
+    const independentExpanded =
+      terminalWorkspaceExpanded[TERMINAL_INDEPENDENT_WORKSPACE_ID] !== false;
     const allWorkspaceExpanded =
       visibleWorkspaces.length > 0 &&
       visibleWorkspaces.every((w) => terminalWorkspaceExpanded[w.id]);
@@ -142,7 +138,7 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
 
   const handleExpandAllTerminal = useCallback(() => {
     const expanded: Record<string, boolean> = {};
-    expanded[INDEPENDENT_WORKSPACE_ID] = true;
+    expanded[TERMINAL_INDEPENDENT_WORKSPACE_ID] = true;
     for (const ws of visibleWorkspaces) {
       expanded[ws.id] = true;
     }
@@ -151,7 +147,7 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
 
   const handleCollapseAllTerminal = useCallback(() => {
     const expanded: Record<string, boolean> = {};
-    expanded[INDEPENDENT_WORKSPACE_ID] = false;
+    expanded[TERMINAL_INDEPENDENT_WORKSPACE_ID] = false;
     setTerminalWorkspaceExpanded(expanded);
   }, [setTerminalWorkspaceExpanded]);
 
@@ -160,7 +156,7 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
     const panelTabs = terminalTabs.filter(isPanelTab);
     let count = 0;
     count += panelTabs.filter(
-      (t) => !t.workspaceId || t.workspaceId === INDEPENDENT_WORKSPACE_ID,
+      (t) => !t.workspaceId || t.workspaceId === TERMINAL_INDEPENDENT_WORKSPACE_ID,
     ).length;
     for (const ws of visibleWorkspaces) {
       count += panelTabs.filter((t) => t.workspaceId === ws.id).length;
@@ -174,7 +170,7 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
         ...terminalWorkspaceExpanded,
         [workspaceId]: nextTerminalWorkspaceToggleValue(
           terminalWorkspaceExpanded[workspaceId],
-          workspaceId === INDEPENDENT_WORKSPACE_ID,
+          workspaceId === TERMINAL_INDEPENDENT_WORKSPACE_ID,
         ),
       });
     },
@@ -391,7 +387,6 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
                  直接调 store 的 terminalCloseTab 只移除标签状态，会留下孤儿 PTY 进程与历史段 */
               terminalActions.handleCloseTab
             }
-            onTogglePin={terminalTogglePin}
             onHideFromRightPanels={handleHideTerminalWorkspace}
             onCloseAllTabs={terminalActions.handleCloseAllTabs}
             onDoubleClick={terminalActions.handleDoubleClick}
@@ -452,15 +447,6 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
           </div>
         </div>
       </div>
-
-      <TerminalContextMenu
-        contextMenu={contextMenu}
-        onTogglePin={terminalActions.handleTogglePin}
-        onRename={terminalActions.handleRenameFromMenu}
-        onOpenInCenter={terminalActions.handleOpenInCenterFromMenu}
-        onDelete={terminalActions.handleDeleteFromMenu}
-        onClose={terminalActions.closeContextMenu}
-      />
     </div>
   );
 }

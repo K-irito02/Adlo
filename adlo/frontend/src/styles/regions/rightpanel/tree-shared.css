@@ -289,22 +289,6 @@
   align-items: flex-start;
 }
 
-.adl-tool-list__item--terminal-tab.is-pinned {
-  position: relative;
-}
-
-.adl-tool-list__item--terminal-tab.is-pinned::before {
-  content: '';
-  position: absolute;
-  left: 2px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 3px;
-  height: 12px;
-  background: var(--accent-orange);
-  border-radius: 2px;
-}
-
 .adl-tool-list__item-btn:hover {
   background: transparent;
 }

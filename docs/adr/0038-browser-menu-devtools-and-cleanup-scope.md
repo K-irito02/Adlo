@@ -20,7 +20,7 @@ WebView2 本身还有两条硬边界：无法通过 CDP 按 origin 清 HTTP 缓�
 2. **发布版能力精确到 WebView**：`adlo` 的 `devtools` feature 进 `default`。补丁运行时对未显式设置的 WebView 回落为 `unwrap_or(true)`，所以逐个显式关闭应用壳窗口（`tauri.conf.json`）、静默 WebView、分隔条 WebView；可见标签页 WebView 的 `.devtools(true)` 只是把该默认值写在发生地。
 3. **清理拆分与完成回执**：Cookie 分「本站/全部」，缓存分「本站/全部」。本站 Cookie 走原生 `CookieManager.GetCookies("")` + 域名过滤（含父域，父域 cookie 被删会影响同父域兄弟子域）；本站缓存走 `Storage.clearDataForOrigin`，显式排除 cookies 但包含 local_storage / IndexedDB / Service Worker 等，因此不能承诺「不影响登录」。平台侧在 CDP/CookieManager 完成回调里通过 `CleanupDone` 回执，命令层 `await_cleanup`（spawn_blocking + 超时）等真实结果后再返回；失败/超时回 `IpcResult` 错误，前端才弹成功 toast。
 4. **四项清理完成后重载仅限本标签**：Cookie 两项与缓存两项都在各自的完成回调里对该标签 WebView 发一次 `Page.reload{ignoreCache}`。另一宿主的前台标签和所有后台标签都不是这次调用的接收方，因此不会被重载；重载未发出时回执错误，不报成功。
-5. **菜单收敛**：删除「复制网址」（地址栏已有复制按钮）与「清除历史」（历史面板自带删除入口）；Cookie 两项相邻、缓存两项相邻，两组之间一条分隔线；四项 hint 首行用一句话说清作用范围，桌面专属项统一标注「仅桌面版支持」。
+5. **菜单收敛**：删除「复制网址」（地址栏已有复制按钮）与「清除历史」（历史面板自带删除入口）；Cookie 两项相邻、缓存两项相邻，两组之间一条分隔线；四项 hint 首行用一句话说清作用范围，桌面专属项统一标注「仅桌面版支持」。（2026-12-20 修订：桌面专属项仍在浏览器预览模式禁用，但 `!` 提示卡不再显示「仅桌面版支持」限定文案，能力边界保留在代码注释与本 ADR / 手册；菜单末尾独立分隔线后新增「删除全部书签」，点击先弹确认框，确认后清空工作区与自建目录书签并保留目录结构；导航器工具栏不再单独提供删除全部书签图标按钮。）
 6. **强制刷新**：CDP `Page.reload{ignoreCache}`；平台没有该能力或派发失败时退化为普通刷新并记 warn，不对外宣称「已忽略缓存」。
 
 ## Alternatives considered

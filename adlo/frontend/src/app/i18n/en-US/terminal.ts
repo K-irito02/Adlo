@@ -23,8 +23,6 @@ export const terminalEn = {
   terminalPanel: 'Terminal Panel',
   terminalIndependent: 'Default Terminal Directory',
   terminalBindWorkspace: 'Bind to workspace',
-  unpin: 'Unpin',
-  pin: 'Pin',
   rename: 'Rename',
   delete: 'Delete',
   terminalLabel: 'Terminal Directory',

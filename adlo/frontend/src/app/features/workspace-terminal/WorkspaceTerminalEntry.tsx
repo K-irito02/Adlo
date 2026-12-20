@@ -49,7 +49,6 @@ export interface WorkspaceTerminalEntryProps {
   onCreateTab: () => void;
   onSelectTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
-  onTogglePin: (tabId: string) => void;
   onHideFromRightPanels: (workspaceId: string) => void;
   onCloseAllTabs: (workspaceId: string) => void;
   isIndependent?: boolean;
@@ -75,7 +74,6 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
   onCreateTab,
   onSelectTab,
   onCloseTab,
-  onTogglePin,
   onHideFromRightPanels,
   onCloseAllTabs,
   isIndependent = false,
@@ -136,12 +134,11 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
   const {
     contextMenu,
     handleContextMenu,
-    handleTogglePin,
     handleRenameFromMenu,
     handleDeleteFromMenu,
     handleOpenInCenterFromMenu,
     closeContextMenu,
-  } = useTerminalContextMenu(tabs, onDoubleClick, onTogglePin, onCloseTab);
+  } = useTerminalContextMenu(tabs, onDoubleClick, onCloseTab);
 
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const handleRequestRemove = useCallback(() => {
@@ -157,6 +154,7 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
     <div
       key={renderKey}
       className={`adl-multitree-entry${isCurrent ? ' is-current' : ''}${isIndependent ? ' adl-multitree-entry--independent' : ''}${!workspace.available ? ' is-unavailable' : ''}`}
+      data-workspace-id={workspace.id}
     >
       <div className="adl-multitree-entry__header" data-menu-zone-id={menuId} ref={headerRef}>
         <div className="adl-multitree-entry__expand">
@@ -338,14 +336,8 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
               editingTabId={editingTabId}
               editValue={editValue}
               editInputRef={editInputRef}
-              isDragging={false}
-              dragOverTabId={null}
               onSelectTab={onSelectTab}
               onCloseTab={onCloseTab}
-              onDragStart={() => {}}
-              onDragEnd={() => {}}
-              onDragOver={() => {}}
-              onDrop={() => {}}
               onContextMenu={handleContextMenu}
               onDoubleClick={onDoubleClick}
               onEditChange={onEditChange}
@@ -377,7 +369,6 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
 
       <TerminalContextMenu
         contextMenu={contextMenu}
-        onTogglePin={handleTogglePin}
         onRename={handleRenameFromMenu}
         onOpenInCenter={handleOpenInCenterFromMenu}
         onDelete={handleDeleteFromMenu}

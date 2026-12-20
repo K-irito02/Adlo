@@ -105,8 +105,6 @@ export const commonEn = {
   expand: 'Expand',
   refresh: 'Refresh',
   moreActions: 'More actions',
-  pin: 'Pin',
-  unpin: 'Unpin',
   deleteAll: 'Delete all',
   nestedBadge: 'nested',
   bookmark: 'Bookmark tab',

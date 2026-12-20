@@ -19,14 +19,8 @@ function renderBar(tabId: string) {
       editingTabId={null}
       editValue=""
       editInputRef={createRef<HTMLInputElement>()}
-      isDragging={false}
-      dragOverTabId={null}
       onSelectTab={() => {}}
       onCloseTab={() => {}}
-      onDragStart={() => {}}
-      onDragEnd={() => {}}
-      onDragOver={() => {}}
-      onDrop={() => {}}
       onContextMenu={() => {}}
       onDoubleClick={() => {}}
       onEditChange={() => {}}

@@ -186,7 +186,6 @@
 | `BookmarkToFolderDialog` | `features/browser/BookmarkToFolderDialog.tsx` | 书签到文件夹对话框 |
 | `BrowserMenuDropdown` | `features/browser/BrowserMenuDropdown.tsx` | 菜单下拉 |
 | `BrowserMenuHintItem` | `features/browser/BrowserMenuHintItem.tsx` | 菜单提示项 |
-| `BrowserContextMenu` | `features/browser/BrowserContextMenu.tsx` | 右键上下文菜单 |
 
 ### 落地页
 
@@ -231,7 +230,6 @@
 | `useBrowserFolderActions` | `features/browser/useBrowserFolderActions.ts` | 文件夹操作 |
 | `useBrowserFolderCrud` | `features/browser/useBrowserFolderCrud.ts` | 文件夹 CRUD |
 | `useBrowserFolderReorder` | `features/browser/useBrowserFolderReorder.ts` | 文件夹排序 |
-| `useBrowserContextMenu` | `features/browser/useBrowserContextMenu.ts` | 右键菜单 |
 | `useBrowserDialogs` | `features/browser/useBrowserDialogs.ts` | 对话框管理 |
 | `useOpenTabReorder` | `features/browser/useOpenTabReorder.ts` | 标签页 Pointer 拖拽排序 |
 | `useBrowserMenus` | `features/browser/useBrowserMenus.ts` | 菜单管理 |

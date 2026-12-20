@@ -28,8 +28,6 @@ export interface TerminalTabState {
   profile: TerminalProfile;
   panes: TerminalPane[];
   activePaneId?: string;
-  isPinned: boolean;
-  pinnedAt?: number;
   sortOrder: number;
   location?: TabLocation;
 }

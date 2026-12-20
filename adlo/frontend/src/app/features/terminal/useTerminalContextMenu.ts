@@ -7,14 +7,12 @@ export interface ContextMenuState {
   x: number;
   y: number;
   tabId: string | null;
-  isPinned: boolean;
 }
 
 export interface UseTerminalContextMenuReturn {
   contextMenu: ContextMenuState;
   setContextMenu: Dispatch<SetStateAction<ContextMenuState>>;
-  handleContextMenu: (e: React.MouseEvent, tabId: string, isPinned: boolean) => void;
-  handleTogglePin: () => void;
+  handleContextMenu: (e: React.MouseEvent, tabId: string) => void;
   handleRenameFromMenu: () => void;
   handleDeleteFromMenu: () => void;
   /** 右键菜单「在中心显示」：把目标终端标签移动到中心并关闭菜单 */
@@ -26,7 +24,6 @@ export interface UseTerminalContextMenuReturn {
 export function useTerminalContextMenu(
   terminalTabs: TerminalTabState[],
   handleDoubleClick: (tabId: string, title: string) => void,
-  terminalTogglePin: (tabId: string) => void,
   handleCloseTab: (tabId: string) => void,
 ): UseTerminalContextMenuReturn {
   const [contextMenu, setContextMenu] = useState<ContextMenuState>({
@@ -34,10 +31,9 @@ export function useTerminalContextMenu(
     x: 0,
     y: 0,
     tabId: null,
-    isPinned: false,
   });
 
-  const handleContextMenu = useCallback((e: React.MouseEvent, tabId: string, isPinned: boolean) => {
+  const handleContextMenu = useCallback((e: React.MouseEvent, tabId: string) => {
     e.preventDefault();
     e.stopPropagation();
     setContextMenu({
@@ -45,16 +41,8 @@ export function useTerminalContextMenu(
       x: e.clientX,
       y: e.clientY,
       tabId,
-      isPinned,
     });
   }, []);
-
-  const handleTogglePin = useCallback(() => {
-    if (contextMenu.tabId) {
-      terminalTogglePin(contextMenu.tabId);
-    }
-    setContextMenu((prev) => ({ ...prev, open: false }));
-  }, [contextMenu.tabId, terminalTogglePin]);
 
   const handleRenameFromMenu = useCallback(() => {
     if (contextMenu.tabId) {
@@ -88,7 +76,6 @@ export function useTerminalContextMenu(
     contextMenu,
     setContextMenu,
     handleContextMenu,
-    handleTogglePin,
     handleRenameFromMenu,
     handleDeleteFromMenu,
     handleOpenInCenterFromMenu,

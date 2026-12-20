@@ -37,15 +37,10 @@ function deriveTerminalTitle(profile: TerminalProfile, count: number): string {
 }
 
 function sortTabs(tabs: TerminalTabState[]): TerminalTabState[] {
-  return [...tabs].sort((a, b) => {
-    if (a.isPinned !== b.isPinned) {
-      return a.isPinned ? -1 : 1;
-    }
-    return a.sortOrder - b.sortOrder;
-  });
+  return [...tabs].sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
-/** 标签数组的唯一写盘出口：落盘 + 重建 `terminalTabsById`。 */
+/** 窗格变更路径共用的写盘 helper：落盘 + 重建 `terminalTabsById`。 */
 function commitTabs(nextTabs: TerminalTabState[]): Partial<StoreState> {
   persistTerminalTabs(nextTabs);
   return { terminalTabs: nextTabs, terminalTabsById: buildTabsById(nextTabs) };
@@ -113,7 +108,6 @@ export interface TerminalSlice {
     tabId: string,
     patch: Partial<Omit<TerminalTabState, 'id' | 'location' | 'panes'>>,
   ) => void;
-  terminalTogglePin: (tabId: string) => void;
   terminalReorderTabs: (newOrder: TerminalTabState[]) => void;
   terminalCloseAllTabs: (workspaceId?: string) => void;
   terminalSetLocation: (tabId: string, location: 'panel' | 'center') => void;
@@ -186,7 +180,6 @@ export const createTerminalSlice = (
           profile: finalProfile,
           panes: [pane],
           activePaneId: pane.id,
-          isPinned: false,
           sortOrder: maxSortOrder + 1,
         };
         const nextTabs = sortTabs([...state.terminalTabs, tab]);
@@ -362,34 +355,13 @@ export const createTerminalSlice = (
         return { terminalTabs: nextTabs, terminalTabsById: buildTabsById(nextTabs) };
       }),
 
-    terminalTogglePin: (tabId) =>
-      set((state) => {
-        const nextTabs = sortTabs(
-          state.terminalTabs.map((tab) => {
-            if (tab.id === tabId) {
-              return {
-                ...tab,
-                isPinned: !tab.isPinned,
-                pinnedAt: !tab.isPinned ? Date.now() : undefined,
-              };
-            }
-            return tab;
-          }),
-        );
-        persistTerminalTabs(nextTabs);
-        return { terminalTabs: nextTabs, terminalTabsById: buildTabsById(nextTabs) };
-      }),
-
     terminalReorderTabs: (newOrder) =>
       set((state) => {
         if (state.terminalTabs === newOrder) {
           return state;
         }
 
-        const pinnedTabs = newOrder.filter((t) => t.isPinned);
-        const unpinnedTabs = newOrder.filter((t) => !t.isPinned);
-
-        const reorderedWithSort = [...pinnedTabs, ...unpinnedTabs].map((tab, index) => ({
+        const reorderedWithSort = newOrder.map((tab, index) => ({
           ...tab,
           sortOrder: index,
         }));

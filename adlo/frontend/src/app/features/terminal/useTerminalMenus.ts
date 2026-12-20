@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { useShallow } from 'zustand/react/shallow';
-import { terminalSelectors } from '@stores/selectors';
-import { useTerminalContextMenu } from './useTerminalContextMenu';
 import type { TerminalProfile } from '@stores/types';
 import { activePaneOf } from '@stores/slices/terminalSliceTypes';
 import { terminalPtyRuntime } from './terminalPtyRuntime';
@@ -14,12 +12,7 @@ import type {
 } from './useTerminalPanel';
 import { useTCopy } from '@i18n/useTCopy';
 
-interface TerminalMenusParams {
-  handleCloseTab: (tabId: string) => void;
-  handleDoubleClick: (tabId: string, title: string) => void;
-}
-
-export function useTerminalMenus({ handleCloseTab, handleDoubleClick }: TerminalMenusParams) {
+export function useTerminalMenus() {
   const { t } = useTCopy();
   const [terminalMenuOpen, setTerminalMenuOpen] = useState(false);
   const [shellMenuOpen, setShellMenuOpen] = useState(false);
@@ -27,13 +20,7 @@ export function useTerminalMenus({ handleCloseTab, handleDoubleClick }: Terminal
   const terminalMenuRef = useRef<HTMLDivElement | null>(null);
   const shellMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const terminalTabs = terminalSelectors.useTerminalTabs();
-  const { terminalTogglePin, recentWorkspaces } = useAppStore(
-    useShallow((state) => ({
-      terminalTogglePin: state.terminalTogglePin,
-      recentWorkspaces: state.recentWorkspaces,
-    })),
-  );
+  const recentWorkspaces = useAppStore((state) => state.recentWorkspaces);
   // 窗格边界线 / 活动高亮总开关（更多终端操作，仿文件面板行号开关）
   const terminalShowPaneBorders = useAppStore((state) => state.terminalShowPaneBorders);
   const setTerminalShowPaneBorders = useAppStore((state) => state.setTerminalShowPaneBorders);
@@ -76,16 +63,6 @@ export function useTerminalMenus({ handleCloseTab, handleDoubleClick }: Terminal
     terminalPtyRuntime.handleKillPane(killTarget);
     void terminalPtyRuntime.activatePane(killTarget.tabId, killTarget.paneId);
   }, [killTarget]);
-
-  const {
-    contextMenu,
-    handleContextMenu,
-    handleTogglePin,
-    handleRenameFromMenu,
-    handleDeleteFromMenu,
-    handleOpenInCenterFromMenu,
-    closeContextMenu,
-  } = useTerminalContextMenu(terminalTabs, handleDoubleClick, terminalTogglePin, handleCloseTab);
 
   const updateProfile = useAppStore((state) => state.setShellSelectorProfile);
 
@@ -218,13 +195,6 @@ export function useTerminalMenus({ handleCloseTab, handleDoubleClick }: Terminal
     terminalMenuItems,
     shellMenuItems,
     shellTypeItems,
-    contextMenu,
-    handleContextMenu,
-    handleTogglePin,
-    handleRenameFromMenu,
-    handleDeleteFromMenu,
-    handleOpenInCenterFromMenu,
-    closeContextMenu,
     updateProfile,
   };
 }

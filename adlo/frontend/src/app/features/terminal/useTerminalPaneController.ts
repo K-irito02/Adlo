@@ -11,7 +11,7 @@ import { useTerminalShellManagement } from './useTerminalShellManagement';
  * 右侧面板（`useTerminalPanel`）与中心视图（`useTerminalView`）此前各自逐个调用
  * `useTerminalTabActions` → `useTerminalPaneActions` → `useTerminalShellManagement` 并
  * 转出同一批字段；新增一个动作要同时改两处。这里只做一次组合，两个视图按需取字段，
- * 面板继续叠加自己专有的拖拽、视口与导航逻辑。
+ * 面板继续叠加自己专有的视口与导航逻辑（标签拖拽在外层的 `MultiWorkspaceTerminal`）。
  */
 export function useTerminalPaneController(activeTab: TerminalTabState | undefined) {
   const panes = useMemo(() => activeTab?.panes ?? [], [activeTab]);
@@ -23,10 +23,7 @@ export function useTerminalPaneController(activeTab: TerminalTabState | undefine
     handleCreatePane: tabActions.handleCreatePane,
     closePane: tabActions.handleClosePane,
   });
-  const shell = useTerminalShellManagement({
-    handleCloseTab: tabActions.handleCloseTab,
-    handleDoubleClick: tabActions.handleDoubleClick,
-  });
+  const shell = useTerminalShellManagement();
 
   return {
     panes,

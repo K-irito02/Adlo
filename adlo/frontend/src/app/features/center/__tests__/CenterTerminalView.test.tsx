@@ -90,7 +90,6 @@ function makeTerminalTab(id: string, location: 'panel' | 'center'): TerminalTabS
     profile: 'powershell',
     panes: [pane],
     activePaneId: pane.id,
-    isPinned: false,
     sortOrder: 1,
     location,
   };
@@ -126,7 +125,6 @@ function makeMultiPaneTab(id: string, count: number): TerminalTabState {
     profile: 'powershell',
     panes,
     activePaneId: panes[0].id,
-    isPinned: false,
     sortOrder: 1,
     location: 'center',
   };

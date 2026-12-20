@@ -34,7 +34,6 @@ function terminalTab(id: string, location?: 'panel' | 'center'): TerminalTabStat
     profile: 'powershell',
     panes: [pane],
     activePaneId: pane.id,
-    isPinned: false,
     sortOrder: 0,
     ...(location ? { location } : {}),
   };

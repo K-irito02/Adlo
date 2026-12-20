@@ -135,8 +135,6 @@ TerminalTabState {
     profile: TerminalProfile,     // 'powershell' | 'bash' | 'cmd'
     sessionId?: string,
     status: 'idle' | 'running' | 'terminated',
-    isPinned: boolean,
-    pinnedAt?: number,
     sortOrder: number,
 }
 
@@ -175,10 +173,10 @@ TerminalTabState {
 | --------------------------- | ------------------------------------------------------ |
 | `TerminalPanel.tsx`         | 终端面板主组件，组合标签栏 + xterm 终端 + 其他 UI 元素 |
 | `TerminalEmptyState.tsx`    | 空态：无终端标签页时显示，引导用户创建                 |
-| `TerminalTabBar.tsx`        | 标签栏：标签导航、PIN 标记、关闭按钮                   |
+| `TerminalTabBar.tsx`        | 标签栏：标签导航、关闭按钮、可拖拽标签行               |
 | `TerminalShellSelector.tsx` | Shell 选择器：选择默认/工作区 Profile                  |
 | `TerminalNavigator.tsx`     | 导航器：工作区级终端列表，支持多工作区                 |
-| `TerminalContextMenu.tsx`   | 右键菜单：标签操作（关闭/重命名/固定/复制）            |
+| `TerminalContextMenu.tsx`   | 右键菜单：标签操作（重命名/在中心显示/删除）           |
 | `TerminalMenuDropdown.tsx`  | 菜单下拉：终端管理操作                                 |
 
 ### features/terminal/ Hooks
@@ -188,9 +186,8 @@ TerminalTabState {
 | `useTerminalPanel.ts`           | 终端面板主逻辑：标签切换、终端事件绑定  |
 | `useTerminalPtyLifecycle.ts`    | PTY 生命周期管理：创建/终止/重连        |
 | `useTerminalShellManagement.ts` | Shell 管理：Profile 变更、默认值        |
-| `useTerminalTabActions.ts`      | 标签操作：创建/关闭/固定/排序           |
+| `useTerminalTabActions.ts`      | 标签操作：创建/关闭/排序                 |
 | `useTerminalContextMenu.ts`     | 右键菜单逻辑：菜单项构建和事件处理      |
-| `useTerminalDragDrop.ts`        | 拖放支持：标签拖拽排序                  |
 | `useTerminalMenus.ts`           | 菜单管理：下拉菜单构建                  |
 | `useTerminalViewport.ts`        | 视口管理：终端滚动和尺寸调整            |
 | `useGitPushAutoRefresh.ts`      | Git Push 自动刷新：检测远程推送自动更新 |
@@ -208,6 +205,8 @@ TerminalTabState {
 | ---------------------------- | -------------------------------------------------------- | ------------------------------------------ |
 | `MultiWorkspaceTerminal.tsx` | `features/workspace-terminal/MultiWorkspaceTerminal.tsx` | 多工作区终端容器：按工作区分组显示终端标签 |
 | `WorkspaceTerminalEntry.tsx` | `features/workspace-terminal/WorkspaceTerminalEntry.tsx` | 工作区终端条目：单个工作区的终端列表       |
+| `useTerminalTabDnd.ts`       | `features/workspace-terminal/useTerminalTabDnd.ts`      | 终端标签指针拖拽（插入/放入、跨工作区）     |
+| `terminalTabDnd.ts`          | `features/workspace-terminal/terminalTabDnd.ts`         | 终端标签拖拽落点的纯顺序/归属规则           |
 
 ## 终端选择器
 
@@ -257,7 +256,6 @@ terminalSelectors.ts
 | `frontend/src/app/features/terminal/useTerminalShellManagement.ts`        | Shell 管理 Hook                         |
 | `frontend/src/app/features/terminal/useTerminalTabActions.ts`             | 标签操作 Hook                           |
 | `frontend/src/app/features/terminal/useTerminalContextMenu.ts`            | 右键菜单 Hook                           |
-| `frontend/src/app/features/terminal/useTerminalDragDrop.ts`               | 拖放操作 Hook                           |
 | `frontend/src/app/features/terminal/useTerminalMenus.ts`                  | 菜单管理 Hook                           |
 | `frontend/src/app/features/terminal/useTerminalViewport.ts`               | 视口管理 Hook                           |
 | `frontend/src/app/features/terminal/useGitPushAutoRefresh.ts`             | Git Push 自动刷新 Hook                  |
