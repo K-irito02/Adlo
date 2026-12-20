@@ -55,7 +55,7 @@
 
 ## 使用说明
 
-- **生成新报告与审查循环按 [architecture-deepening](../../../.agents/skills/architecture-deepening/SKILL.md)**：HTML 报告规范（暗主题、每候选「用大白话说」与「after 之后，请这样验」、存放与索引、交付前自检）见 [scan-and-html.md](../../../.agents/skills/architecture-deepening/references/scan-and-html.md)；双轴审查循环（两轴并行、候选→提交映射、修复锁、复审退出条件）见 [dual-axis-review.md](../../../.agents/skills/architecture-deepening/references/dual-axis-review.md)；其独立进度索引在 [deepening/README.md](../deepening/README.md)。
+- **生成新报告与审查循环按 [architecture-deepening](../../../.agents/skills/architecture-deepening/SKILL.md)**：候选来自 [deepening/BACKLOG.md](../deepening/BACKLOG.md)（台账优先 + 冷区轮转 + 冷却），不是现场从 git 热点发明；HTML 报告规范（暗主题、每候选「用大白话说」与「after 之后，请这样验」、存放与索引、交付前自检）见 [scan-and-html.md](../../../.agents/skills/architecture-deepening/references/scan-and-html.md)；双轴审查循环（两轴并行、候选→提交映射、修复锁、复审退出条件）见 [dual-axis-review.md](../../../.agents/skills/architecture-deepening/references/dual-axis-review.md)；其独立进度索引在 [deepening/README.md](../deepening/README.md)。
 - 报告是自包含的暗主题 HTML，Tailwind 与 Mermaid 走 CDN：直接双击打开即可，但 before/after 图需要联网渲染。
 - 报告里的 `file:line` 以当轮记录的提交为准；代码移动后按模块名检索，不要追行号。
 - 选定候选后进入 grilling：约束、依赖、seam 位置、哪些测试能活下来；结论按需落到 ADR 与 `GLOSSARY.md`。

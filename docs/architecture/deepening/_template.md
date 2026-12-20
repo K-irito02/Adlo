@@ -8,14 +8,15 @@
 
 > 摘要：<一句话，写进月份索引表；合并冲突时重跑 docs:index 即可恢复>
 > 轮次报告：`docs/architecture/reviews/YYYY-MM-DD-<slug>/README.md`
+> 台账：开始 open <n> → 结束 open <n>（`docs/architecture/deepening/BACKLOG.md`）
 
 - P3→P4 用户批准：<是（YYYY-MM-DD）| 不需要（用户已明确授权直接收尾）>
 
 ## 候选与落地
 
-| 编号 | 标题 | 强度 | 依赖类型 | 状态 | 落地提交 |
-| --- | --- | --- | --- | --- | --- |
-| C1 | <候选标题> | Strong / Worth exploring / Speculative | in-process / local-substitutable / ports & adapters / mock | 待处理 / 进行中 / 已落地 / 已否决 | |
+| 编号 | 台账 ID | 标题 | 强度 | 依赖类型 | 状态 | 落地提交 |
+| --- | --- | --- | --- | --- | --- | --- |
+| C1 | B-<n> | <候选标题> | Strong / Worth exploring / Speculative | in-process / local-substitutable / ports & adapters / mock | 待处理 / 进行中 / 已落地 / 已否决 | |
 
 > 编号统一用 `C1…Cn`（HTML 显示 `01…N`）；旧进度里的 `D1…Dn` 只是历史别名。
 
@@ -49,6 +50,13 @@
 - 门控：`check-review-gate --phase exit` OK / 阻塞原因
 - 审查报告归档（P6）：`docs/architecture/deepening/YYYY-MM/reviews/<progress-stem>/`（最新 R1 / R2 报告 + `scopes.json`）
 - 最终门禁：`check:changed`（files / tests）＋ Rust fmt/clippy/lib
+
+## 台账回写与域封存（Phase 5 强制）
+
+- 本轮候选：`scheduled` → `landed @<commit>` / `rejected（理由）`；未入选保持 `open` 并更新「最近核验」；`open` 超 90 天 → `stale`。
+- 域覆盖表：更新「最近扫描 / 结论」（`docs/architecture/deepening/BACKLOG.md`）。
+- 封存：某域 `open=0` 且最近候选的「after 验证」跑过 → 记 `sealed @<commit>` + 重开触发器（新需求 / ADR 变更、模块 churn > 20%、实测回归）。
+- 本轮未入选的延后项：**必须**进台账（不许只写「其它已核查」散文）。
 
 ## Phase 5 文档同步（10 类表态）
 
