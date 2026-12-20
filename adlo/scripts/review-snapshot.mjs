@@ -769,6 +769,12 @@ function main() {
       console.error(`[review-snapshot] ${error.message}`);
       process.exit(1);
     }
+    // 首轮传入的 scope 归属落一份到快照目录：后续 rev 可省略 --scopes 自动复用。
+    fs.writeFileSync(
+      path.join(outDir, "scopes.json"),
+      `${JSON.stringify(scopeMap, null, 2)}\n`,
+      "utf8",
+    );
   }
 
   if (options.rev === 1 && options.phase === "r1") {

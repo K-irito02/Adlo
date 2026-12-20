@@ -1,9 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "../frontend/node_modules/typescript/lib/typescript.js";
+import { applyPerfTelemetryBuildEnv, PERF_TELEMETRY_BUILD_ENV } from "./release/build-env.mjs";
+
+const requireFromFrontend = createRequire(new URL("../frontend/package.json", import.meta.url));
+const ts = requireFromFrontend("typescript");
 
 /**
  * 发布边界守卫（构建期自动遥测能力 fail-closed + 桌面 E2E 隔离）。
@@ -164,13 +169,20 @@ test("check:all never launches the desktop E2E suite", () => {
 });
 
 test("official release builds disable auto perf telemetry while local test builds allow opt-in", () => {
-  const capabilityMarker = /VITE_ADL_PERF_TELEMETRY_ALLOWED\s*=\s*local\s*\?\s*"1"\s*:\s*"0"/;
-  assert.match(
-    releaseMjs,
-    capabilityMarker,
-    "release.mjs must force VITE_ADL_PERF_TELEMETRY_ALLOWED to 0 for official builds and 1 only for --local test builds",
+  const officialEnv = applyPerfTelemetryBuildEnv({ [PERF_TELEMETRY_BUILD_ENV]: "1" }, false);
+  assert.equal(
+    officialEnv[PERF_TELEMETRY_BUILD_ENV],
+    "0",
+    "official builds must force capability off even if the caller environment sets it",
   );
-  const capabilityIndex = releaseMjs.search(capabilityMarker);
+  const localEnv = applyPerfTelemetryBuildEnv({ [PERF_TELEMETRY_BUILD_ENV]: "0" }, true);
+  assert.equal(
+    localEnv[PERF_TELEMETRY_BUILD_ENV],
+    "1",
+    "local test packages allow capability but still require runtime opt-in",
+  );
+  const capabilityCall = "applyPerfTelemetryBuildEnv(process.env, local);";
+  const capabilityIndex = releaseMjs.indexOf(capabilityCall);
   const cargoBuildIndex = releaseMjs.indexOf('run("cargo", ["tauri", "build"');
   assert.ok(cargoBuildIndex >= 0, "release.mjs must invoke cargo tauri build");
   assert.ok(
@@ -214,6 +226,21 @@ test("official release builds disable auto perf telemetry while local test build
     appPerfMetricsTs,
     /export function startAutoPerfTelemetry/,
     "auto perf telemetry must be started through the explicit opt-in entry point",
+  );
+});
+
+test("publish --prerelease is rejected before touching release assets or network", () => {
+  const { version } = productionConfig;
+  const result = spawnSync(
+    process.execPath,
+    ["scripts/release.mjs", "publish", "--tag", `v${version}`, "--prerelease"],
+    { cwd: appRoot, encoding: "utf8" },
+  );
+  assert.notEqual(result.status, 0);
+  assert.match(
+    result.stderr ?? "",
+    /--prerelease is not supported/,
+    "stable-channel guard must reject --prerelease before stagedArtifacts/network work",
   );
 });
 

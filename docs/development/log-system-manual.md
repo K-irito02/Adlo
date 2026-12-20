@@ -7,6 +7,8 @@
 
 「日志级别 / 终端日志模式 / 调试日志模式」三个设置项，既可**在 设置 → 通用 里改**（持久化，重启保留），也可**用终端命令在启动时临时覆盖**（`session-only`，不写配置文件，重启即失效）。
 
+> OpenCode 下 `Select-String` / `Get-Content` 会被 `.opencode/opencode.json` 的 shell 规则拒绝；本文示例统一使用 `log:tail`、`read` 工具与单层 `Get-ChildItem`。
+
 ---
 
 ## 1. 快速开始
@@ -158,8 +160,8 @@ Get-ChildItem "$RepoRoot\adlo\.adl-logs" |
   Sort-Object LastWriteTime -Descending | Select-Object -First 10 Name, Length, LastWriteTime
 
 # 只看关键的日志开关事件
-Select-String -Path "$RepoRoot\.adl-logs\terminal-logs.txt" `
-  -Pattern "ADL-LOG|ADL-CLI|ADL-SETTINGS"
+pnpm --dir adlo run log:tail -- --file "$RepoRoot\.adl-logs\terminal-logs.txt" `
+  --grep "ADL-LOG|ADL-CLI|ADL-SETTINGS"
 ```
 
 ---
@@ -255,14 +257,14 @@ $env:ADL_LOG_LEVEL='trace';  cargo run -p adl-server -- --port 0 --data-dir $env
 $dir = Join-Path (git rev-parse --show-toplevel).Trim() '.adl-logs'
 
 # 1) 启动行是否体现本次覆盖
-Select-String -Path "$dir\terminal-logs.txt" -Pattern "\[ADL-CLI\]" -SimpleMatch
+pnpm --dir adlo run log:tail -- --file "$dir\terminal-logs.txt" --grep "\[ADL-CLI\]"
 
 # 2) multi 模式是否真的产生了新会话文件（时间戳新于测试开始）
 Get-ChildItem "$dir" -Filter "terminal-logs-*.txt" |
   Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-5) }
 
 # 3) append 模式是否只增不减（前后行数单调不减）
-(Get-Content "$dir\debug-logs.txt").Count
+node -e "const fs=require('fs');console.log(fs.readFileSync(process.argv[1],'utf8').split(/\r?\n/).length)" "$dir\debug-logs.txt"
 ```
 
 ### 6.5 agent 注意事项
@@ -362,9 +364,9 @@ pnpm dev:tauri -- --log-level trace --terminal-log-mode multi
 
 # 复现问题后，读最新会话文件（注意：后端日志在另一个目录）
 $RepoRoot = (git rev-parse --show-toplevel).Trim()
-Get-ChildItem "$RepoRoot\.adl-logs" -Filter "terminal-logs-*.txt" |
-  Sort-Object LastWriteTime -Descending | Select-Object -First 1 |
-  ForEach-Object { Get-Content $_.FullName -Tail 50 }
+$latest = Get-ChildItem "$RepoRoot\.adl-logs" -Filter "terminal-logs-*.txt" |
+  Sort-Object LastWriteTime -Descending | Select-Object -First 1
+pnpm --dir adlo run log:tail -- --file $latest.FullName --tail 50
 ```
 
 ```powershell

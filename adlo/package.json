@@ -13,6 +13,8 @@
     "prototype:serve": "node ./scripts/serve-prototype.mjs",
     "prototype:stop": "node ./scripts/stop-prototype.mjs",
     "worktree:env": "node ./scripts/worktree-env.mjs",
+    "codegraph:status": "codegraph status",
+    "codegraph:explore": "codegraph explore",
     "worktree:align": "node ./scripts/worktree-align.mjs",
     "worktree:disk": "node ./scripts/worktree-disk.mjs",
     "worktree:sessions": "node ./scripts/worktree-sessions.mjs",

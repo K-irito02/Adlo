@@ -9,9 +9,9 @@
 | 仓库根目录 | 规划与治理：`AGENTS.md`、`docs/`、`CONTRIBUTING.md`、`GLOSSARY.md`、`CONTEXT.md`、`SECURITY.md` |
 | `adlo/`    | 实现工作区：Rust + Tauri 桌面应用 + WebView 前端                                                |
 
-> `references/`（主工作树本地，未入库）：外部参考源码，供开发参考与复用；工作树中不存在。
+> `references/`（主工作树本地，未入库）：外部参考源码；工作树中不存在。
 
-> **媒体仓**：`E:\AI-DIGITAL-LIFE\MediaWorkspace`（独立 Git 仓）——宣传物料技能 / 产物 / 文档全在该仓（规则见其 `AGENTS.md`）；本仓用 `.agents/skills/` junction 引用（如 `video-shotcraft`），`pnpm --dir adlo run setup:worktree` 会建好。
+> **媒体仓**：`E:\AI-DIGITAL-LIFE\MediaWorkspace`（独立 Git 仓）——宣传物料技能/产物/文档均在其仓内（规则见其 `AGENTS.md`）；本仓用 `.agents/skills/` junction 引用（如 `video-shotcraft`），`pnpm --dir adlo run setup:worktree` 会建好。
 
 ## 项目形态
 
@@ -21,7 +21,7 @@
 
 **先判检索类型，再选工具：**
 
-- **符号 / 调用链 / 影响面 → `codegraph_explore`**：跨 ≥3 个调用点或 Rust / TS 边界时一次拿源码与调用路径（技能 `codegraph-knowledge-graph`，`maxFiles: 3`）；不要先 grep 再逐个 read。索引在 `adlo/.codegraph/`；Code Mode 调用 `tools.codegraph.codegraph_explore({ query, maxFiles: 3, projectPath: <worktree>/adlo })`（CLI 兜底：`cd adlo && codegraph explore "<符号>"`）。
+- **符号 / 调用链 / 影响面 → `codegraph_explore`**：跨 ≥3 个调用点或 Rust / TS 边界时一次拿源码与调用路径（技能 `codegraph-knowledge-graph`，`maxFiles: 3`）；不要先 grep 再逐个 read。索引在 `adlo/.codegraph/`；Code Mode 调用 `tools.codegraph.codegraph_explore({ query, maxFiles: 3, projectPath: <worktree>/adlo })`（CLI 兜底：`pnpm --dir adlo run codegraph:explore -- "<符号>"`）。
 - **字面量 → `grep`**：i18n key、UI 文案、CSS 类名 / 选择器、菜单 / 命令键值、配置键；图谱按词法召回，会把文案搜成无关符号。
 - **单文件细节 → `read`**。
 - **外部参考代码直接复用**须标注 MIT 来源；渐进式源码索引见 [docs/analysis/adlo/](./docs/analysis/adlo/)。
@@ -80,11 +80,8 @@
 
 ## 相关文档
 
-- [adlo/AGENTS.md](./adlo/AGENTS.md) — 实现工作区治理；[commands.md](.agents/rules/commands.md) — 常用命令速查
+- [adlo/AGENTS.md](./adlo/AGENTS.md) — 实现工作区治理；[commands.md](.agents/rules/commands.md) — 常用命令
 - [parallel-branch-development](.agents/skills/parallel-branch-development/SKILL.md) / [run-project-surfaces](.agents/skills/run-project-surfaces/SKILL.md) / [root-cause-to-close](.agents/skills/root-cause-to-close/SKILL.md) — 并行开发 / 双端启动 / 根因排查与收尾
-- [RULES.md](./RULES.md) / [SKILLS.md](./SKILLS.md) — 规则 / 技能系统说明与索引
-- [GLOSSARY.md](./GLOSSARY.md) — 术语表；[CONTEXT.md](./CONTEXT.md) — 架构说明；[RELEASE-CHECKLIST.md](./RELEASE-CHECKLIST.md) — 发布清单
-- [docs/development/project-engineering-constraints.md](./docs/development/project-engineering-constraints.md) — 工程约束
-- [docs/development/adding-an-ipc-domain.md](./docs/development/adding-an-ipc-domain.md) — 新增 IPC 域端到端接线清单
-- [docs/knowledge-base/README.md](./docs/knowledge-base/README.md) — 经验教训索引
-- [docs/agents/session-evidence.md](./docs/agents/session-evidence.md) — 会话证据来源；也写着「驱动/读取已运行实例」的标准做法（`cdp-eval.mjs` / `ui-probe --attach`），复现与取证前先看它
+- [RULES.md](./RULES.md) / [SKILLS.md](./SKILLS.md) — 规则 / 技能索引
+- [GLOSSARY.md](./GLOSSARY.md) — 术语；[CONTEXT.md](./CONTEXT.md) — 架构；[RELEASE-CHECKLIST.md](./RELEASE-CHECKLIST.md) — 发布清单
+- [project-engineering-constraints.md](./docs/development/project-engineering-constraints.md) · [adding-an-ipc-domain.md](./docs/development/adding-an-ipc-domain.md) · [knowledge-base/README.md](./docs/knowledge-base/README.md) · [session-evidence.md](./docs/agents/session-evidence.md) — 工程约束 / IPC 接线 / 经验教训 / 会话证据与已运行实例取证

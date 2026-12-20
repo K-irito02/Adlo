@@ -39,6 +39,7 @@ import {
 } from "./release/manifest.mjs";
 import { validateNotes } from "./release/notes.mjs";
 import { resolveTagRefs, tagRefArgs } from "./release/tag-refs.mjs";
+import { applyPerfTelemetryBuildEnv } from "./release/build-env.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ADLO_ROOT = resolve(HERE, "..");
@@ -196,7 +197,7 @@ function build() {
   process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = password;
   // 自动性能遥测构建通道：正式发布强制关闭（即使环境里误设也覆盖）；
   // 仅 --local 本地测试包允许能力，且运行期仍需显式 opt-in 才会启动。
-  process.env.VITE_ADL_PERF_TELEMETRY_ALLOWED = local ? "1" : "0";
+  applyPerfTelemetryBuildEnv(process.env, local);
   log(
     local
       ? "auto perf telemetry: local test capability allowed (off by default)"

@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
+  candidateShellDirs,
   commandKey,
   parseSessionExport,
+  resolveShellOutputDir,
   summarizeSession,
   summarizeShellOutputs,
 } from "./retro-summary.mjs";
@@ -69,6 +71,48 @@ test("summarizeShellOutputs filters project-level shell outputs by session time"
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("candidateShellDirs includes local share and OPENCODE_SHELL_DIR candidates", () => {
+  const home = join(tmpdir(), "retro-home-sentinel");
+  assert.deepEqual(candidateShellDirs("project-1", { USERPROFILE: home }), [
+    join(home, ".local", "share", "opencode", "shell", "project-1"),
+  ]);
+  const custom = join(home, "custom-shell");
+  assert.deepEqual(
+    candidateShellDirs("project-1", { USERPROFILE: home, OPENCODE_SHELL_DIR: custom }),
+    [custom, join(home, ".local", "share", "opencode", "shell", "project-1")],
+  );
+});
+
+test("resolveShellOutputDir falls back from a stale explicit dir to a local-dir with outputs", () => {
+  const home = mkdtempSync(join(tmpdir(), "retro-shell-resolve-"));
+  try {
+    const stale = join(home, "stale-managed");
+    mkdirSync(stale, { recursive: true });
+    const localDir = join(home, ".local", "share", "opencode", "shell", "project-1");
+    mkdirSync(localDir, { recursive: true });
+    writeFileSync(join(localDir, "new.out"), "node gate.mjs --base a\nout", "utf8");
+    assert.equal(
+      resolveShellOutputDir({
+        explicitDir: stale,
+        projectId: "project-1",
+        since: 0,
+        env: { USERPROFILE: home },
+      }),
+      localDir,
+    );
+    assert.equal(
+      resolveShellOutputDir({
+        projectId: "project-1",
+        since: 0,
+        env: { USERPROFILE: home },
+      }),
+      localDir,
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
   }
 });
 

@@ -21,7 +21,7 @@
 **已提交未推送**：分支领先 origin 且含已收尾会话时，用本次会话起点作 `--base`（记入进度文件）。`.review-diffs/` 跨会话保留：起步先移走旧报告或用 `--out` 会话目录（门控/归档同传 `--dir`）；两者会按最新 manifest 的 scope 过滤遗留报告。
 
 1. `.review-diffs/` 已在 `.gitignore`，P6 删除。**先完成 4c 门禁再生成快照**（格式 / 类型失败发生在快照后会整轮返工）。
-2. **一键快照：** `node adlo/scripts/review-snapshot.mjs --phase r1|r2 --rev <N> [--scopes <json|file>]`（`--phase` 默认 `r1`）。脚本：解析 base → `git add -N` → 每文件写 `<safe>-<phase>-rev<N>.diff`，并写 `changed-files-` / `commits-` / `manifest-<phase>-rev<N>.md`；空 diff 直接失败。scope 归属规则、默认 scopes 文件与未归属建议见 review-brief §1；按目录圈 scope，不要逐文件枚举。
+2. **一键快照：** `node adlo/scripts/review-snapshot.mjs --phase r1|r2 --rev <N> [--scopes <json|file>]`（`--phase` 默认 `r1`）。脚本：解析 base → `git add -N` → 每文件写 `<safe>-<phase>-rev<N>.diff`，并写 `changed-files-` / `commits-` / `manifest-<phase>-rev<N>.md`；空 diff 直接失败。scope 归属规则、默认 scopes 文件与未归属建议见 review-brief §1；按目录圈 scope，不要逐文件枚举；首轮传入 `--scopes` 会把归属映射写入 `<out>/scopes.json`，后续 rev 可省略 `--scopes` 自动复用。
    - 手工等价物：`git diff --output=<safe>-<phase>-rev<N>.diff HEAD -- <file>`——**`--output` 必须在 `--` 之前**（否则被当成 pathspec）。
    - **编码安全：** 落盘 diff 用脚本的 `--output` 或 `edit/write`；PowerShell 管道 / `Out-File` 会把 UTF-8 中文转成 GBK 乱码。
    - **未跟踪文件：** 脚本已 `git add -N`；手工执行必须先做，否则快照漏审。

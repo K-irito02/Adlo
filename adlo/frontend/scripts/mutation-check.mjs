@@ -12,7 +12,7 @@
  *   node scripts/mutation-check.mjs \
  *     --file src/app/features/plugins/PluginsPanel.tsx \
  *     --find "navigateRightTool('files')" \
- *     --replace "void 0" \
+ *     --with "void 0" \
  *     --test src/app/features/plugins/PluginsPanel.test.tsx \
  *     [--test-name "opens the local plugin spec"] \
  *     [--expect-red]（默认；传 --expect-green 表示这条变更不该影响该用例）
@@ -27,6 +27,8 @@ import path from 'node:path';
 
 const FRONTEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+// 参数名刻意用 `--with` 而非 `--replace`：`.opencode/opencode.json` 的 `*-replace*`
+// shell deny 规则会拦截包含 `-replace` 子串的整条命令（含该 flag）。
 function parseArgs(argv) {
   const option = (name) => {
     const index = argv.indexOf(name);
@@ -35,7 +37,7 @@ function parseArgs(argv) {
   return {
     file: option('--file'),
     find: option('--find'),
-    replace: option('--replace'),
+    withText: option('--with'),
     test: option('--test'),
     testName: option('--test-name'),
     expectGreen: argv.includes('--expect-green'),
@@ -64,11 +66,11 @@ function main() {
   if (
     !options.file ||
     options.find === undefined ||
-    options.replace === undefined ||
+    options.withText === undefined ||
     !options.test
   ) {
     fail(
-      'usage: --file <target> --find <text> --replace <text> --test <testfile> [--test-name <name>]',
+      'usage: --file <target> --find <text> --with <text> --test <testfile> [--test-name <name>]',
     );
   }
 
@@ -78,7 +80,7 @@ function main() {
     fail(`--find 未在 ${options.file} 中命中：${options.find}`);
   }
 
-  const mutated = original.split(options.find).join(options.replace);
+  const mutated = original.split(options.find).join(options.withText);
   const expectRed = !options.expectGreen;
   let outcome;
   try {

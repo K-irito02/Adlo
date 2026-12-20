@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
@@ -117,6 +118,37 @@ export function summarizeShellOutputs(dir, { since = 0 } = {}) {
     commands.set(key, prev);
   }
   return [...commands.values()].sort((a, b) => b.bytes - a.bytes);
+}
+
+/** 本机 OpenCode shell 输出目录候选：环境变量 / 默认用户目录（managed 旧路径由调用方显式传入）。 */
+export function candidateShellDirs(projectId, env = process.env) {
+  const dirs = [];
+  if (env.OPENCODE_SHELL_DIR) {
+    dirs.push(resolve(env.OPENCODE_SHELL_DIR));
+  }
+  const home = env.USERPROFILE || env.HOME || homedir();
+  if (projectId) {
+    dirs.push(join(home, ".local", "share", "opencode", "shell", projectId));
+  }
+  return dirs;
+}
+
+/**
+ * 选择实际可用的 shell 输出目录。
+ * 显式目录可能来自已过期的文档（存在但无本会话新文件），此时按候选顺序回退到有匹配输出的目录。
+ */
+export function resolveShellOutputDir({ explicitDir, projectId, since, env = process.env }) {
+  const explicit = explicitDir ? resolve(explicitDir) : null;
+  const candidates = [...(explicit ? [explicit] : []), ...candidateShellDirs(projectId, env)];
+  const existing = candidates.filter((dir) => existsSync(dir));
+  if (explicit && !existsSync(explicit) && existing.length === 0) {
+    throw new Error(`--shell-dir not found: ${explicitDir}`);
+  }
+  for (const dir of existing) {
+    if (summarizeShellOutputs(dir, { since }).length > 0) return dir;
+  }
+  if (explicit && existsSync(explicit)) return explicit;
+  return existing[0] ?? null;
 }
 
 export function parseSessionExport(input) {
@@ -249,17 +281,30 @@ function main() {
   const shellDir = shellIndex >= 0 ? argv[shellIndex + 1] : undefined;
   const data = parseSessionExport(readFileSync(resolve(file), "utf8"));
   const summary = summarizeSession(data, { since });
-  if (shellDir) {
-    const sessionStart = Number(data.info?.time?.created);
-    const shellSince = Number.isFinite(since)
-      ? since
-      : Number.isFinite(sessionStart)
-        ? sessionStart
-        : 0;
-    summary.shellCommands = summarizeShellOutputs(resolve(shellDir), {
+  const sessionStart = Number(data.info?.time?.created);
+  const shellSince = Number.isFinite(since)
+    ? since
+    : Number.isFinite(sessionStart)
+      ? sessionStart
+      : 0;
+  const effectiveShellDir = resolveShellOutputDir({
+    explicitDir: shellDir,
+    projectId: data.info?.projectID,
+    since: shellSince,
+  });
+  if (shellDir && effectiveShellDir && effectiveShellDir !== resolve(shellDir)) {
+    console.error(
+      `[retro-summary] --shell-dir had no matching outputs; using ${effectiveShellDir}`,
+    );
+  }
+  if (effectiveShellDir) {
+    summary.shellDir = effectiveShellDir;
+    summary.shellCommands = summarizeShellOutputs(effectiveShellDir, {
       since: shellSince,
     }).slice(0, 20);
     summary.shellOutputsSince = shellSince || null;
+  } else if (shellDir) {
+    throw new Error(`--shell-dir not found: ${shellDir}`);
   }
   console.log(JSON.stringify(summary, null, 2));
 }
