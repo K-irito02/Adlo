@@ -165,7 +165,8 @@ export const appInfo: AppInfo = {
     webviewVersion: null,
     os: "",
     arch: "",
-    logDir: ""
+    logDir: "",
+    perfTelemetryEnabled: false
   }
 };
 

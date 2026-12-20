@@ -55,7 +55,7 @@
 | B-09 | 工具链 | `check-css-guard-tests.mjs` import 期无谓遍历全源目录 | `check-css-guard-tests.mjs:87` | micro | micro | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-10 | 工具链 | `check-docs-links.mjs` 仍用裸 `execFileSync` git（未走 `git-scope`） | `check-docs-links.mjs:139-155` | micro | micro | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-11 | 工具链 | `changedFiles` 默认 `ACMR` 不含删除，`check-rust-changed` 用 `diffFilter:null` 例外，其他门禁看不到被删源文件 | `git-scope.mjs:160-164`、`check-rust-changed.mjs` | Worth exploring | open | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
-| B-12 | 前端 · 性能遥测 | `stopPerfSampling` 只清 10s 采样定时器，1s lag interval 与 longtask observer 仍存活 | `appPerfMetrics.ts:99-110,274-279` | Worth exploring | open | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
+| B-12 | 前端 · 性能遥测 | `stopPerfSampling` 只清 10s 采样定时器，1s lag interval 与 longtask observer 仍存活 | `appPerfMetrics.ts:99-110,274-279` | Worth exploring | landed（2026-12-20 progress-2026-12-20-213844） | 2026-12-19 | 2026-12-20 | 12-19 其它已核查 |
 | B-13 | 前端 · 菜单面 | `overlayManager` 同一元素两次 `getBoundingClientRect`，首订阅双扫描 | `overlayManager.ts:52-55,112-130` | micro | micro | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-14 | 前端 · 设置 | `SettingsSelect` 监听器 effect 依赖 `activeIndex/options/commit`，悬停切换每次重挂 4 个监听器 | `SettingsSelect.tsx:190-255` | micro | micro | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-15 | 前端 · 图标 | `faviconSelfHeal` 两套并行 10 分钟节流表 + 两套队列 | `faviconSelfHeal.ts:19-53,68-79` | Worth exploring | open | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
@@ -85,3 +85,4 @@
 | 日期 | 变更 |
 | --- | --- |
 | 2026-12-20 | 建立台账：域覆盖表 + 补 2026-12-19 轮「其它已核查」27 条；引入 `open/scheduled/landed/rejected/stale/micro` 状态与 90 天 stale 规则。 |
+| 2026-12-20 | B-12 落地（`root-cause-to-close` 本轮：`stopPerfSampling` 释放 observer/lag timer、`snapshotPerf` 无常驻副作用；同时自动遥测改为默认关闭、仅本地测试构建显式 opt-in，ADR 0056）。 |

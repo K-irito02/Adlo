@@ -12,6 +12,7 @@ import { onAdServerReachabilityChange } from '../../preview-bridge/preview-reach
 import { sameWorkspacePath } from '../../shared/workspacePathMatch';
 import { initSiteMetaCache, subscribeSiteMetaReady } from '@utils/siteMetaCache';
 import { syncBookmarkIconSnapshots } from '@features/bookmarks/bookmarkIconSnapshots';
+import { startAutoPerfTelemetry } from '@utils/appPerfMetrics';
 
 export function useAppStartup(appInfo: AppInfo | undefined) {
   const actions = useAppActions();
@@ -19,6 +20,12 @@ export function useAppStartup(appInfo: AppInfo | undefined) {
   const [locale, setLocale] = useState<Locale>('zh-CN');
 
   useThemeSync(appInfo);
+
+  const perfTelemetryRequested = appInfo?.runtime?.perfTelemetryEnabled === true;
+  useEffect(() => {
+    // 自动遥测默认关闭：仅当后端上报本次启动显式 opt-in 且当前构建允许能力时启动。
+    startAutoPerfTelemetry(perfTelemetryRequested);
+  }, [perfTelemetryRequested]);
 
   useEffect(() => {
     if (!appInfo) {

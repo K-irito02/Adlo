@@ -6,9 +6,15 @@ import { useAppStore } from '@stores/slicedStore';
 import type { BrowserTabState } from '@stores/slices/browserTypes';
 import { useAppStartup } from '../useAppStartup';
 import { isTauriShell } from '../../../tauri-bridge';
+import { startAutoPerfTelemetry } from '@utils/appPerfMetrics';
+import { createAppInfo } from '../../../test-fixtures/appInfo';
 
 vi.mock('@utils/pageMetaClient', () => ({
   pageMetaClient: { warmup: vi.fn() },
+}));
+
+vi.mock('@utils/appPerfMetrics', () => ({
+  startAutoPerfTelemetry: vi.fn(() => false),
 }));
 
 // 默认非 Tauri（jsdom）；Tauri 分支用例内按需翻转。
@@ -281,5 +287,36 @@ describe('useAppStartup ad-server reachability (Phase 4 R2)', () => {
     } finally {
       mockedShell.mockReturnValue(false);
     }
+  });
+});
+
+describe('useAppStartup perf telemetry opt-in wiring', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setupWindowDigitalLife();
+    useAppStore.setState({ recentWorkspaces: [], appReady: false });
+  });
+
+  afterEach(() => {
+    (window as unknown as { digitalLife?: unknown }).digitalLife = undefined;
+  });
+
+  it('只把 RuntimeInfo 的显式请求传给自动遥测入口，默认不请求', async () => {
+    const mockedStartAuto = vi.mocked(startAutoPerfTelemetry);
+    const info = createAppInfo();
+    const { rerender } = renderHook(({ appInfo }) => useAppStartup(appInfo), {
+      initialProps: { appInfo: info },
+    });
+    await act(async () => {});
+    expect(mockedStartAuto).toHaveBeenLastCalledWith(false);
+
+    rerender({
+      appInfo: {
+        ...info,
+        runtime: { ...info.runtime, perfTelemetryEnabled: true },
+      },
+    });
+    await act(async () => {});
+    expect(mockedStartAuto).toHaveBeenLastCalledWith(true);
   });
 });

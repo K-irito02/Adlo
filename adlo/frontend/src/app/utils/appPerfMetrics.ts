@@ -1,19 +1,22 @@
 /**
- * 应用级性能采样入口（生产构建保留，默认自动采样并写滚动 JSONL 遥测）。
+ * 应用级性能采样入口（手动入口与本地测试按需自动遥测）。
  *
  * 为什么放在生产：`Adlo` 连续使用数小时才变慢的问题只能在真实使用中复现，
- * 发布版需要默认留下可核对的时间序列，而不依赖终端命令 / 调试端口。
+ * 手动 `window.__adlPerf` 入口在任何构建都保留，需要时可显式采样。
  *
- * 自动遥测（应用打开即生效，无需命令）：
- *   - 每 10 秒采样一条，内存环形缓冲保留最近 720 条（约 2 小时）；
- *   - 同时异步追加到文件（桌面：`write_perf_telemetry` Tauri 命令；浏览器预览：
+ * 自动遥测（默认关闭，仅本地测试构建/dev 在显式请求时启用）：
+ *   - 正式发布构建在编译期关闭能力（`VITE_ADL_PERF_TELEMETRY_ALLOWED=0`）；
+ *   - 本地测试构建 / dev 也默认不启动，需每次启动显式请求（`ADL_PERF_TELEMETRY=1`
+ *     或 `--perf-telemetry`），由后端 `RuntimeInfo.perfTelemetryEnabled` 上报；
+ *   - 启用后每 10 秒采样一条，内存环形缓冲保留最近 720 条（约 2 小时），并异步追加
+ *     到文件（桌面：`write_perf_telemetry` Tauri 命令；浏览器预览：
  *     `/__adl_preview_api__/workspace/write-perf-log`）；文件按 2 小时时间窗滚动，
  *     由写入端按 PERF_MAX_FILES 保留最近文件，单文件超限提前分片；
  *   - 写入失败不影响采样/界面（仅记录一次警告）。
  *
- * 手动入口（调试/导出，发布版同样可用）：
+ * 手动入口（调试/导出，任何构建可用）：
  *   - `window.__adlPerf.snapshot()` / `start(ms)` / `stop()` / `samples()` / `reset()`；
- *     手工 `start()` 会重新开始采样与落盘，`stop()` 停止（重启应用自动恢复）。
+ *     `start()` 会重新开始采样与落盘，`stop()` 停止并释放定时器/观察器。
  */
 
 import { resetTerminalPerf, snapshotTerminalPerf } from '@features/terminal/terminalPerfCounters';
@@ -73,8 +76,9 @@ let previousSampleAt: number | null = null;
 let persistErrorReported = false;
 let persistChain: Promise<void> = Promise.resolve();
 
-function ensureObservers(): void {
-  if (longTaskObserver === null && typeof PerformanceObserver !== 'undefined') {
+/** 仅在 `startPerfSampling` 先 `stopPerfSampling()` 之后调用，观察器/定时器槽位已为空。 */
+function createObservers(): void {
+  if (typeof PerformanceObserver !== 'undefined') {
     try {
       longTaskObserver = new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
@@ -96,18 +100,30 @@ function ensureObservers(): void {
       longTaskObserver = null;
     }
   }
-  if (lagTimer === null) {
-    // 事件循环滞后：1 s 定时器的实际触发延迟，采样序列里可直接读到它的变化。
-    let expected = Date.now() + 1000;
-    lagTimer = setInterval(() => {
-      const now = Date.now();
-      lastLagMs = Math.max(0, now - expected);
-      if (lastLagMs > windowMaxLagMs) {
-        windowMaxLagMs = lastLagMs;
-      }
-      expected = now + 1000;
-    }, 1000);
+  // 事件循环滞后：1 s 定时器的实际触发延迟，采样序列里可直接读到它的变化。
+  let expected = Date.now() + 1000;
+  lagTimer = setInterval(() => {
+    const now = Date.now();
+    lastLagMs = Math.max(0, now - expected);
+    if (lastLagMs > windowMaxLagMs) {
+      windowMaxLagMs = lastLagMs;
+    }
+    expected = now + 1000;
+  }, 1000);
+}
+
+/** 停止采样时同步释放观察器与滞后定时器，避免手动 stop 后仍有后台开销（B-12）。 */
+function teardownObservers(): void {
+  if (longTaskObserver !== null) {
+    longTaskObserver.disconnect();
+    longTaskObserver = null;
   }
+  if (lagTimer !== null) {
+    clearInterval(lagTimer);
+    lagTimer = null;
+  }
+  lastLagMs = 0;
+  windowMaxLagMs = 0;
 }
 
 function readHeap(): { usedMb: number; totalMb: number } | null {
@@ -192,9 +208,8 @@ export function persistPerfSample(sample: PerfSample): void {
     });
 }
 
-/** 当前快照（同步返回；首次调用会挂 longtask observer 与滞后采样定时器）。 */
+/** 当前快照（同步返回；本函数只读取当前计数与已收集的观察数据，采样由 `startPerfSampling` 启动）。 */
 export function snapshotPerf(): PerfSample {
-  ensureObservers();
   const heap = readHeap();
   const at = Date.now();
   const terminals = snapshotTerminalPerf();
@@ -261,6 +276,7 @@ function captureSample(): void {
 /** 开始按间隔采样（环形缓冲保留 `MAX_PERF_SAMPLES` 条；10 s 间隔约覆盖 2 小时）。 */
 export function startPerfSampling(intervalMs = DEFAULT_PERF_SAMPLE_INTERVAL_MS): number {
   stopPerfSampling();
+  createObservers();
   const interval = Number.isFinite(intervalMs)
     ? Math.min(Math.max(intervalMs, 1000), 60_000)
     : DEFAULT_PERF_SAMPLE_INTERVAL_MS;
@@ -276,6 +292,55 @@ export function stopPerfSampling(): void {
     clearInterval(sampleTimer);
     sampleTimer = null;
   }
+  teardownObservers();
+}
+
+interface PerfTelemetryEnv {
+  /** 开发服务器模式（Vite `DEV`）。 */
+  dev: boolean;
+  /** 测试环境永不自动启动。 */
+  test: boolean;
+  /** 构建通道允许自动遥测（正式发布强制 0，本地构建强制 1）。 */
+  buildAllowed: boolean;
+}
+
+function readPerfTelemetryEnv(): PerfTelemetryEnv {
+  return {
+    dev: import.meta.env.DEV === true,
+    test: import.meta.env.TEST === true,
+    buildAllowed: import.meta.env.VITE_ADL_PERF_TELEMETRY_ALLOWED === '1',
+  };
+}
+
+/**
+ * 自动遥测启动决策（独立真源）：默认关；测试环境恒关；正式发布无能力恒关；
+ * 仅 dev 或本地测试构建（能力允许）且本次进程显式请求时启动。
+ */
+export function resolveAutoPerfTelemetryEnabled(
+  runtimeRequested: boolean,
+  env: PerfTelemetryEnv,
+): boolean {
+  if (!runtimeRequested || env.test) {
+    return false;
+  }
+  return env.dev || env.buildAllowed;
+}
+
+/**
+ * 应用启动后按后端上报的显式请求决定是否启动自动采样；重复调用不重置已有采样。
+ * 返回值表示当前是否允许并已启动（能力不允许/未请求时为 false）。
+ */
+export function startAutoPerfTelemetry(
+  runtimeRequested: boolean,
+  env: PerfTelemetryEnv = readPerfTelemetryEnv(),
+): boolean {
+  if (!resolveAutoPerfTelemetryEnabled(runtimeRequested, env)) {
+    return false;
+  }
+  if (sampleTimer === null) {
+    startPerfSampling(DEFAULT_PERF_SAMPLE_INTERVAL_MS);
+  }
+  return true;
 }
 
 export function perfSamples(): PerfSample[] {
@@ -309,13 +374,15 @@ function installGlobalPerfApi(): void {
       usage: [
         'window.__adlPerf.snapshot()  - current metrics (sync)',
         'window.__adlPerf.start(ms)   - sample every ms (default 10000), ring buffer + rolling log',
-        'window.__adlPerf.stop()      - stop sampling (app restart auto-starts again)',
+        'window.__adlPerf.stop()      - stop sampling and release timers/observers',
         'window.__adlPerf.samples()   - sampled series (JSON friendly)',
         'window.__adlPerf.reset()     - clear counters and samples',
-        'auto telemetry: 10s samples -> perf-logs-*.jsonl (2h windows, keep 12 files)',
+        'auto telemetry: off by default; local/dev builds only, explicit opt-in per launch',
+        'auto telemetry when enabled: 10s samples -> perf-logs-*.jsonl (2h windows, keep 12 files)',
       ],
-      enableInRelease: [
-        'auto-start is built in; no env vars or debug port are required',
+      enableAuto: [
+        'enable only when needed for local real testing: launch with ADL_PERF_TELEMETRY=1 or --perf-telemetry',
+        'official release builds have auto telemetry capability disabled at build time',
         'desktop log dir: <data root>/logs (e.g. D:/Adlo-data/logs)',
         'browser preview log dir: <app dir>/.adl-logs',
       ],
@@ -325,8 +392,4 @@ function installGlobalPerfApi(): void {
 
 if (typeof window !== 'undefined') {
   installGlobalPerfApi();
-  // 应用打开即自动采样并写滚动日志；测试环境不启动定时器/落盘。
-  if (!import.meta.env.TEST) {
-    startPerfSampling(DEFAULT_PERF_SAMPLE_INTERVAL_MS);
-  }
 }

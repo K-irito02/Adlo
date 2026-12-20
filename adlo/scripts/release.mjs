@@ -194,6 +194,14 @@ function build() {
     );
   }
   process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = password;
+  // 自动性能遥测构建通道：正式发布强制关闭（即使环境里误设也覆盖）；
+  // 仅 --local 本地测试包允许能力，且运行期仍需显式 opt-in 才会启动。
+  process.env.VITE_ADL_PERF_TELEMETRY_ALLOWED = local ? "1" : "0";
+  log(
+    local
+      ? "auto perf telemetry: local test capability allowed (off by default)"
+      : "auto perf telemetry: disabled for official release",
+  );
   quarantineFrontendDist();
   log("building NSIS bundle with updater signature…");
   run("cargo", ["tauri", "build", "--bundles", "nsis"]);
@@ -254,6 +262,9 @@ function stageLocal(version, setupPath, sigPath) {
   writeFileSync(join(dir, "SHA256SUMS.txt"), `${sha256Line(fileName, sha256File(setupPath))}\n`);
   log(`local package: ${relative(REPO_ROOT, dir)}`);
   log(`sha256: ${sha256File(setupPath)}`);
+  log(
+    "auto perf telemetry: off by default; enable for real local testing with ADL_PERF_TELEMETRY=1 or --perf-telemetry",
+  );
   log("install note: data root is %APPDATA%\\com.adlo.app, separate from dev .adl-instance");
   log("update note: nothing is published; in-app update check has no source by design");
 }
@@ -439,11 +450,6 @@ async function publish({ tag, notesFile, prerelease }) {
     ghAssets.manifestPath,
     ghAssets.sumsPath,
   ];
-  if (prerelease) {
-    // 注意：不要给「最新版」打 prerelease 标记 —— GitHub 的 releases/latest 会跳过
-    // 预发布，`releases/latest/download/latest.json` 就永远取不到清单。
-    ghArgs.push("--prerelease");
-  }
   gh(ghArgs);
 
   const token = resolveGiteeToken();

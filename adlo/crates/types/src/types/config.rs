@@ -391,6 +391,10 @@ pub struct RuntimeInfo {
     /// 由后端解析后如实上报，界面不自行拼接路径。
     #[serde(default)]
     pub log_dir: String,
+    /// 本次进程是否显式请求自动性能遥测（`ADL_PERF_TELEMETRY=1` / `--perf-telemetry`）。
+    /// 仅是请求意图：前端仍要求当前构建通道允许能力（正式发布编译期禁用）。
+    #[serde(default)]
+    pub perf_telemetry_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

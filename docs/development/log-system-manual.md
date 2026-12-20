@@ -60,6 +60,7 @@ pnpm dev:tauri -- --log-level debug
 | `--terminal-log-mode <mode>` | `ADL_TERMINAL_LOG_MODE` | `overwrite` / `append` / `multi` | 后端 tracing 日志的写入方式 |
 | `--debug-log-mode <mode>` | `ADL_DEBUG_LOG_MODE` | `overwrite` / `append` / `multi` | 前端调试日志的写入方式 |
 | `--log-mode <mode>`（简写） | `ADL_CLI_LOG_MODE` | `overwrite` / `append` / `multi` | **同时**设置上面两个模式 |
+| `--perf-telemetry`（无值） | `ADL_PERF_TELEMETRY=1` | — | 本地测试构建 / dev 显式开启自动性能遥测（正式发布无能力；默认关闭） |
 
 - 取值**大小写不敏感**（`TRACE` 与 `trace` 等价；手写 `config.json` 同理，`"INFO"` 照收，不会导致整份配置加载失败）
 - 非法取值会打印 `[ADL-CLI] ignoring invalid …` 并**忽略该项**（不会阻断启动）
@@ -107,6 +108,7 @@ pnpm dev:tauri
 |------|------|
 | `ADL_LOG_LEVEL` / `ADL_TERMINAL_LOG_MODE` / `ADL_DEBUG_LOG_MODE` | 与同名 flag 等价 |
 | `ADL_CLI_LOG_MODE` | `--log-mode` 简写的等价变量（同时设两个模式） |
+| `ADL_PERF_TELEMETRY` | 取 `1` 时显式请求自动性能遥测（等价 `--perf-telemetry`）；默认关闭，正式发布无能力 |
 | `RUST_LOG` | 基础过滤的**硬顶**（设了就掐住两层，CLI 也顶不开；运行期调高前先 unset） |
 
 环境变量还有一个隐藏好处：**shell 派生的 adl-server 子进程会继承它**，所以一条环境变量可同时覆盖两个后端进程（详见 §4.4）。
@@ -139,7 +141,7 @@ pnpm dev:tauri
 
 - 之所以是两个目录：各自用编译期 `CARGO_MANIFEST_DIR` 上推两级推导 dev 项目根
 - `*.txt` 表示固定名文件；`multi` 模式另有 `*-<时间戳>.txt` 会话文件
-- **release 构建不写 `.adl-logs`**，统一落 `<数据根>/logs/`；前端自动性能遥测写 `perf-logs-YYYYMMDD-HHMMSS.jsonl`（2h 时间窗、保留最近 12 文件、16MiB 分片，桌面/dev/预览同口径；见 [auto-perf-telemetry-handoff](../performance/auto-perf-telemetry-handoff.md)）；发布版实测目录如 `D:/Adlo-data/logs/`
+- **release 构建不写 `.adl-logs`**，统一落 `<数据根>/logs/`；前端性能遥测写 `perf-logs-YYYYMMDD-HHMMSS.jsonl`（2h 时间窗、保留最近 12 文件、16MiB 分片，桌面/dev/预览同口径；**仅在本地测试构建 / dev 显式 opt-in 或手动 `window.__adlPerf.start()` 时写入**，正式发布默认关闭；旧版遗留 `perf-logs` 不自动删除，可按需手动清理；见 [auto-perf-telemetry-handoff](../performance/auto-perf-telemetry-handoff.md)）；发布版实测目录如 `D:/Adlo-data/logs/`
 - 检索提示：`.adl-logs/` 已被 `.gitignore` 排除，`Glob`/`Grep` **找不到**它，必须用 `LS` / `Read` 绝对路径
 - **实例属于哪个工作树**：日志写在**运行实例所在工作树**的上述目录。多工作树并行时先用 `pnpm run dev:status` 看 port/token/pid 与「logs(本工作树)」；`managed=false` 的行按 pid 查进程路径定位其工作树，再去该工作树的 `.adl-logs` / `adlo/.adl-logs` 读。
 

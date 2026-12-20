@@ -344,6 +344,7 @@ fn shell_runtime_info(state: &AppState) -> RuntimeInfo {
         os: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
         log_dir: state.log_manager.log_dir().to_string_lossy().into_owned(),
+        perf_telemetry_enabled: adl_logging::perf_telemetry::requested(),
     }
 }
 

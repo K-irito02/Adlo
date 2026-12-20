@@ -230,6 +230,7 @@ function tauriRuntime(): AppInfo['runtime'] {
     os: 'windows',
     arch: 'x86_64',
     logDir: 'C:/repo/.adl-logs',
+    perfTelemetryEnabled: false,
   };
 }
 
@@ -326,6 +327,7 @@ describe('AboutSettings', () => {
       os: 'windows',
       arch: 'x86_64',
       logDir: '',
+      perfTelemetryEnabled: false,
     });
     renderAbout();
 

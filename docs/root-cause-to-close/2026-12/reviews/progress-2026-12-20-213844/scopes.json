@@ -1,0 +1,7 @@
+{
+  "scopes": [
+    "frontend-perf-telemetry",
+    "rust-perf-telemetry",
+    "tooling-release-guard"
+  ]
+}

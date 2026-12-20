@@ -1834,6 +1834,7 @@ describe('SettingsPanel open-method group', () => {
         os: 'windows',
         arch: 'x86_64',
         logDir: '',
+        perfTelemetryEnabled: false,
       },
     } as AppInfo;
   }

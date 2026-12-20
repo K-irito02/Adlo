@@ -92,6 +92,7 @@ mod tests {
             os: "windows".into(),
             arch: "x86_64".into(),
             log_dir: "/repo/.adl-logs".into(),
+            perf_telemetry_enabled: false,
         }
     }
 

@@ -1,7 +1,9 @@
-// 开发阶段日志 CLI 参数解析：`pnpm dev:tauri -- --log-level trace` 等。
+// 开发阶段日志 / 性能遥测 CLI 参数解析：`pnpm dev:tauri -- --log-level trace` 等。
 //
-// 与 Rust 侧 `adl_logging::LogOverrides::from_cli_args` 保持同一套 flag → env 映射，
-// 使「启动脚本 → Tauri 应用 / ad-server」与「应用自身解析 argv」两条路径语义一致。
+// 与 Rust 侧保持同一套 flag → env 映射：
+// - 带值日志 flag：`adl_logging::LogOverrides::from_cli_args`；
+// - 布尔 `--perf-telemetry`：`adl_logging::perf_telemetry::apply_cli_args`。
+// 使「启动脚本 → Tauri 应用 / ad-server」与「应用自身解析 argv」两条路径语义一致；
 // 取值合法性由 Rust 侧统一校验（非法值打印告警并忽略），此处只做透传。
 
 export const LOG_FLAG_ENV = {
@@ -11,6 +13,9 @@ export const LOG_FLAG_ENV = {
   // 兼容简写：同时设置终端与调试两个模式。
   '--log-mode': 'ADL_CLI_LOG_MODE',
 };
+
+/** 布尔型本地测试 opt-in：不取值，等价于 `ADL_PERF_TELEMETRY=1`。 */
+const PERF_TELEMETRY_FLAG = '--perf-telemetry';
 
 /**
  * @param {string[]} argv 调用方切掉已消费前缀后的透传参数（`run-project-surface`
@@ -32,6 +37,10 @@ export function parseLogFlags(argv, warn = console.warn) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--') {
+      continue;
+    }
+    if (arg === PERF_TELEMETRY_FLAG) {
+      env.ADL_PERF_TELEMETRY = '1';
       continue;
     }
     const key = LOG_FLAG_ENV[arg];

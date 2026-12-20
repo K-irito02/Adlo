@@ -3,14 +3,13 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "../frontend/node_modules/typescript/lib/typescript.js";
 
 /**
- * Guards the release boundary of the opt-in desktop E2E harness.
+ * 发布边界守卫（构建期自动遥测能力 fail-closed + 桌面 E2E 隔离）。
  *
- * The e2e build reuses the production app, so two classes of regression are
- * silent until a user installs a build: the `e2e` feature leaking into default
- * features, or the e2e-only Tauri config leaking into production. These checks
- * are cheap and run in pre-commit.
+ * E2E 构建复用生产应用，自动遥测能力则按发布/本地测试通道区分；这些边界一旦回归
+ * 只会在安装后静默生效，因此用廉价守卫在 pre-commit 拦截。具体契约见下方各 test。
  */
 
 const appRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -29,6 +28,76 @@ const packageJson = readJson("package.json");
 const cargoToml = readText("src-tauri/Cargo.toml");
 const mainRs = readText("src-tauri/src/main.rs");
 const mainTsx = readFileSync(join(appRoot, "frontend/src/main.tsx"), "utf8");
+const releaseMjs = readText("scripts/release.mjs");
+const appPerfMetricsTs = readText("frontend/src/app/utils/appPerfMetrics.ts");
+
+/** Parse TS/X source for lightweight structural AST assertions. */
+function parseTs(source) {
+  return ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+}
+
+function isImmediatelyInvokedFunction(fn) {
+  const parent = fn.parent;
+  if (parent && ts.isCallExpression(parent) && parent.expression === fn) return true;
+  return Boolean(
+    parent &&
+    ts.isParenthesizedExpression(parent) &&
+    parent.expression === fn &&
+    parent.parent &&
+    ts.isCallExpression(parent.parent) &&
+    parent.parent.expression === parent,
+  );
+}
+
+function isInsideDeferredFunction(node) {
+  for (let current = node.parent; current; current = current.parent) {
+    const isFunctionLike =
+      ts.isFunctionDeclaration(current) ||
+      ts.isFunctionExpression(current) ||
+      ts.isArrowFunction(current) ||
+      ts.isMethodDeclaration(current) ||
+      ts.isConstructorDeclaration(current) ||
+      ts.isGetAccessorDeclaration(current) ||
+      ts.isSetAccessorDeclaration(current);
+    if (isFunctionLike && !isImmediatelyInvokedFunction(current)) return true;
+  }
+  return false;
+}
+
+/**
+ * Structural check: `startPerfSampling()` calls are expected inside deferred function bodies;
+ * calls in module-level executable code (top-level statements, top-level control blocks,
+ * IIFEs, template expressions, object initializers) are reported.
+ */
+function topLevelStartPerfSamplingCalls(source) {
+  const sf = parseTs(source);
+  const calls = [];
+  const visit = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "startPerfSampling" &&
+      !isInsideDeferredFunction(node)
+    ) {
+      calls.push(node.getStart(sf));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return calls;
+}
+
+/** Top-level `if (typeof window !== 'undefined')` guard, regardless of its position. */
+function windowGuardThenTexts(source) {
+  const sf = parseTs(source);
+  return sf.statements
+    .filter(
+      (statement) =>
+        ts.isIfStatement(statement) &&
+        statement.expression.getText(sf).replace(/\s+/g, "").includes("typeofwindow!=='undefined'"),
+    )
+    .map((statement) => statement.thenStatement.getText(sf));
+}
 
 test("production Tauri config keeps withGlobalTauri disabled", () => {
   assert.equal(
@@ -91,6 +160,60 @@ test("check:all never launches the desktop E2E suite", () => {
     checkAll,
     /(^|[\s&|])e2e([\s:&|]|$)/,
     "check:all must not include the GUI-launching e2e suite",
+  );
+});
+
+test("official release builds disable auto perf telemetry while local test builds allow opt-in", () => {
+  const capabilityMarker = /VITE_ADL_PERF_TELEMETRY_ALLOWED\s*=\s*local\s*\?\s*"1"\s*:\s*"0"/;
+  assert.match(
+    releaseMjs,
+    capabilityMarker,
+    "release.mjs must force VITE_ADL_PERF_TELEMETRY_ALLOWED to 0 for official builds and 1 only for --local test builds",
+  );
+  const capabilityIndex = releaseMjs.search(capabilityMarker);
+  const cargoBuildIndex = releaseMjs.indexOf('run("cargo", ["tauri", "build"');
+  assert.ok(cargoBuildIndex >= 0, "release.mjs must invoke cargo tauri build");
+  assert.ok(
+    capabilityIndex >= 0 && capabilityIndex < cargoBuildIndex,
+    "auto perf telemetry capability must be set before cargo tauri build starts",
+  );
+  assert.match(
+    appPerfMetricsTs,
+    /import\.meta\.env\.VITE_ADL_PERF_TELEMETRY_ALLOWED\s*===\s*'1'/,
+    "appPerfMetrics must treat build-time capability as the only release-boundary gate",
+  );
+  const windowGuardBlocks = windowGuardThenTexts(appPerfMetricsTs);
+  assert.ok(windowGuardBlocks.length > 0, "appPerfMetrics must have a top-level window guard");
+  for (const block of windowGuardBlocks) {
+    assert.match(
+      block,
+      /installGlobalPerfApi\(\);/,
+      "appPerfMetrics must install the global manual API in the window guard",
+    );
+    assert.doesNotMatch(
+      block,
+      /startPerfSampling/,
+      "appPerfMetrics must not auto-start sampling at module import; startup requires explicit runtime opt-in",
+    );
+  }
+  assert.deepEqual(
+    topLevelStartPerfSamplingCalls(appPerfMetricsTs),
+    [],
+    "appPerfMetrics must not call startPerfSampling as a module-level executable statement",
+  );
+  const topCalls = (source) => topLevelStartPerfSamplingCalls(source).length;
+  assert.equal(topCalls("if (!import.meta.env.TEST) {\n  startPerfSampling();\n}\n"), 1);
+  assert.equal(topCalls("if (!import.meta.env.TEST) startPerfSampling(10000);\n"), 1);
+  assert.equal(topCalls("const helper = () => startPerfSampling();\n"), 0);
+  assert.equal(topCalls("function helper() {\n  startPerfSampling();\n}\n"), 0);
+  assert.equal(topCalls("class Debug {\n  helper() {\n    startPerfSampling();\n  }\n}\n"), 0);
+  assert.equal(topCalls("const functionMap = { x: startPerfSampling() };\n"), 1);
+  assert.equal(topCalls("(() => {\n  startPerfSampling();\n})();\n"), 1);
+  assert.equal(topCalls("const label = `${startPerfSampling()}`;\n"), 1);
+  assert.match(
+    appPerfMetricsTs,
+    /export function startAutoPerfTelemetry/,
+    "auto perf telemetry must be started through the explicit opt-in entry point",
   );
 });
 

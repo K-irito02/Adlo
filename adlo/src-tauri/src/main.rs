@@ -60,6 +60,7 @@ fn main() {
     // 跳过 argv[0]（exe 路径）：与 server 入口同口径（Closing L11；虽无害但统一）。
     let cli_args: Vec<String> = std::env::args().skip(1).collect();
     adl_logging::LogOverrides::from_cli_args(&cli_args).export_to_env();
+    adl_logging::perf_telemetry::apply_cli_args(&cli_args);
     single_instance::boot(&cli_args);
 
     // 移除了 --disable-gpu-compositing 以启用 GPU 合成加速，

@@ -127,6 +127,7 @@ function seedStore() {
         os: 'windows',
         arch: 'x86_64',
         logDir: '',
+        perfTelemetryEnabled: false,
       },
     },
     recentWorkspaces: [],

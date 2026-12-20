@@ -35,7 +35,7 @@ ConPTY 透传下 1 行输出 ≈ 1 次很小的读取；旧实现每块都 `serd
    而不是把内存堆成无界；发送任务整批 `feed` + 一次 `flush`；
 3. 前端每会话预算：可见 256 KiB/帧、不可见 8 KiB/帧（积压 ≥2 MiB 回落可见预算）；
    预算切分避开 UTF-16 代理对；
-4. 生产保留轻量计数 + `window.__adlPerf`（自 2026-12-18 起默认自动采样并写滚动 JSONL，见 [auto-perf-telemetry-handoff.md](../../../performance/auto-perf-telemetry-handoff.md)），用于真实场景取证。
+4. 生产保留轻量计数 + `window.__adlPerf`（自动遥测自 2026-12-20 起默认关闭、仅本地测试构建/dev 显式 opt-in 时写滚动 JSONL，见 [auto-perf-telemetry-handoff.md](../../../performance/auto-perf-telemetry-handoff.md)），用于真实场景取证。
 
 修复后同一负载：**75–100 帧** / 约 50 帧每秒 / 线上 1.18 MB / 端到端 2013 → 1600 ms。
 
@@ -56,6 +56,6 @@ ConPTY 透传下 1 行输出 ≈ 1 次很小的读取；旧实现每块都 `serd
 ## 下次怎么复现与取证
 
 - 帧数/均值法：同一 `cmd type` 负载，合批正常时平均帧为 KiB 级；无合批时接近行数、均值数百字节。
-- 长时退化：应用打开即自动采样并写 `<数据根>/logs/perf-logs-*.jsonl`（10s 一条、2h 窗、保留 12 个文件，判读见 [auto-perf-telemetry-handoff.md](../../../performance/auto-perf-telemetry-handoff.md)）；仍可手动 `window.__adlPerf.start(10000)` 后在真实使用中复现，导出 `snapshot()` + `samples()`；
+- 长时退化：自动遥测默认关闭；本地测试构建/dev 显式开启（`ADL_PERF_TELEMETRY=1` / `--perf-telemetry`）时写 `<数据根>/logs/perf-logs-*.jsonl`（10s 一条、2h 窗、保留 12 个文件，判读见 [auto-perf-telemetry-handoff.md](../../../performance/auto-perf-telemetry-handoff.md)）；仍可手动 `window.__adlPerf.start(10000)` 后在真实使用中复现，导出 `snapshot()` + `samples()`；
   重点看 `heapUsedMb` 是否单调、`eventLoopLagMs` / `maxEventLoopLagMs`、`longTaskDelta*` / `longTaskMaxMs`、每会话 `backlogBytes` / `hidden` / `maxFlushMs` 与 `terminalRate`。
 - 排障时先确认连接的不是别的实例：`pnpm --dir adlo run dev:status`。

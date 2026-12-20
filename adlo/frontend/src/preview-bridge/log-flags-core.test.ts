@@ -84,6 +84,14 @@ describe('parseLogFlags', () => {
     expect(restArgs).toEqual([]);
     expect(warn).toHaveBeenCalledWith('[adl-run] ignoring --log-level with no value');
   });
+
+  it('maps the boolean --perf-telemetry opt-in to ADL_PERF_TELEMETRY=1 and consumes it', () => {
+    const warn = vi.fn();
+    const { env, restArgs } = parseLogFlags(['--port', '5174', '--perf-telemetry'], warn);
+    expect(env).toEqual({ ADL_PERF_TELEMETRY: '1' });
+    expect(restArgs).toEqual(['--port', '5174']);
+    expect(warn).not.toHaveBeenCalled();
+  });
 });
 
 describe('debugLogModeForVite', () => {

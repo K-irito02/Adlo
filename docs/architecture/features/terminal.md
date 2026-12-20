@@ -94,9 +94,9 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
 ## 调试入口
 
 - dev 模式在 DevTools Performance 面板看 `adl:terminal:*` 标记（attach/pty-return/first-output）。
-- 性能采样（生产构建同样可用，默认**自动**每 10s 采样并写滚动 JSONL：`perf-logs-*.jsonl`，2h 时间窗 / 最近 12 文件 / 16MiB 分片；release 在 `<数据根>/logs/`，debug 在仓库根 `.adl-logs/`，浏览器预览在 `<app dir>/.adl-logs/`）：字段与排查流程见 [auto-perf-telemetry-handoff.md](../../performance/auto-perf-telemetry-handoff.md)；手动入口仍为 `window.__adlPerf` 的 `snapshot()` / `start(ms)` / `stop()` / `samples()` / `reset()`。
+- 性能采样（默认关闭；正式发布构建在编译期关闭自动遥测能力；仅本地测试构建 / dev 在显式请求 `ADL_PERF_TELEMETRY=1` 或 `--perf-telemetry` 时每 10s 自动采样并写滚动 JSONL：`perf-logs-*.jsonl`，2h 时间窗 / 最近 12 文件 / 16MiB 分片；release 在 `<数据根>/logs/`，debug 在仓库根 `.adl-logs/`，浏览器预览在 `<app dir>/.adl-logs/`；旧版遗留 `perf-logs` 不自动删除）：字段与排查流程见 [auto-perf-telemetry-handoff.md](../../performance/auto-perf-telemetry-handoff.md)；手动入口在所有构建可用：`window.__adlPerf` 的 `snapshot()` / `start(ms)` / `stop()` / `samples()` / `reset()`（`stop()` 释放采样/lag 定时器与长任务观察器）。
   采样内容为 JS 堆、DOM 节点数、长任务累计与窗口增量、事件循环滞后（最近/窗口最大）、终端帧/字节/落地速率摘要，以及每会话的输出帧/字节/落地耗时/积压/可见性。
-  发布版开启方式：`ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` + `ADL_WEBVIEW_DEBUG_PORT=<port>` 重启，
+  发布版调试端口开启方式（仅手动 `window.__adlPerf` 取证需要）：`ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` + `ADL_WEBVIEW_DEBUG_PORT=<port>` 重启，
   再用 `node adlo/scripts/cdp-eval.mjs --port <port> --file <脚本>` 读取（见
   [session-evidence.md](../../agents/session-evidence.md)）。
 - 尺寸/渲染器相关日志统一前缀 `[adl-terminal]`（`console.debug`）：`resize.measure`（提交后的列/行与容器宽高）、`renderer.webgl-enabled` / `renderer.webgl-disabled` / `renderer.webgl-fallback` / `renderer.webgl-context-lost`。

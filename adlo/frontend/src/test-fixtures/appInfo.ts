@@ -37,6 +37,7 @@ const BASE_RUNTIME: AppInfo['runtime'] = {
   os: 'windows',
   arch: 'x86_64',
   logDir: '',
+  perfTelemetryEnabled: false,
 };
 
 /**

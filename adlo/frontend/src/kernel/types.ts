@@ -409,6 +409,11 @@ export interface RuntimeInfo {
   arch: string;
   /** 有效日志目录（debug 为仓库根 `.adl-logs`，release 为数据根 `logs`）。 */
   logDir: string;
+  /**
+   * 本次进程是否显式请求自动性能遥测（`ADL_PERF_TELEMETRY=1` / `--perf-telemetry`）。
+   * 只是请求意图：前端仍要求当前构建通道允许能力（正式发布编译期禁用）。
+   */
+  perfTelemetryEnabled?: boolean;
 }
 
 /**

@@ -143,6 +143,7 @@ mod tests {
                 os: "windows".into(),
                 arch: "x86_64".into(),
                 log_dir: "/repo/.adl-logs".into(),
+                perf_telemetry_enabled: false,
             },
         };
         let json = serde_json::to_string(&info).unwrap();
@@ -155,5 +156,17 @@ mod tests {
         assert!(json.contains("\"os\":\"windows\""));
         assert!(json.contains("\"arch\":\"x86_64\""));
         assert!(json.contains("\"logDir\":\"/repo/.adl-logs\""));
+        assert!(json.contains("\"perfTelemetryEnabled\":false"));
+
+        // RuntimeInfo.perf_telemetry_enabled 的 serde default：缺字段按未请求处理；
+        // 本用例断言显式 true 反序列化后仍为 true（前端据此判断本次是否 opt-in）。
+        let info: AppInfo = serde_json::from_str(&json).unwrap();
+        let mut value = serde_json::to_value(&info).unwrap();
+        value["runtime"].as_object_mut().unwrap().remove("perfTelemetryEnabled");
+        let without: AppInfo = serde_json::from_value(value.clone()).unwrap();
+        assert!(!without.runtime.perf_telemetry_enabled);
+        value["runtime"]["perfTelemetryEnabled"] = serde_json::json!(true);
+        let enabled: AppInfo = serde_json::from_value(value).unwrap();
+        assert!(enabled.runtime.perf_telemetry_enabled);
     }
 }

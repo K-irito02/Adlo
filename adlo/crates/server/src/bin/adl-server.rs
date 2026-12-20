@@ -12,6 +12,7 @@ async fn main() {
     // CLI 日志覆盖（session-only）：ad-server 由 shell 派生时继承 shell 的环境变量，
     // 独立启动（`dev:preview`）时则由本入口解析自身 flag 并写回环境，供 engine 读取。
     adl_logging::LogOverrides::from_cli_args(&argv).export_to_env();
+    adl_logging::perf_telemetry::apply_cli_args(&argv);
 
     let mut port: u16 = 0;
     let mut data_dir = std::env::temp_dir();

@@ -49,6 +49,7 @@ const mockAppInfo: AppInfo = {
     os: 'windows',
     arch: 'x86_64',
     logDir: '',
+    perfTelemetryEnabled: false,
   },
 };
 

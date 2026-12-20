@@ -4,7 +4,9 @@ import {
   MAX_PERF_SAMPLES,
   perfSamples,
   resetPerf,
+  resolveAutoPerfTelemetryEnabled,
   snapshotPerf,
+  startAutoPerfTelemetry,
   startPerfSampling,
   stopPerfSampling,
 } from '../appPerfMetrics';
@@ -75,6 +77,82 @@ describe('appPerfMetrics', () => {
         startPerfSampling(1000);
       }
       expect(perfSamples().length).toBeLessThanOrEqual(MAX_PERF_SAMPLES);
+    } finally {
+      stopPerfSampling();
+      vi.useRealTimers();
+    }
+  });
+
+  it('自动遥测决策：默认关、测试环境恒关、正式构建无能力时关、仅本地/dev 且显式请求才开', () => {
+    const env = (
+      overrides: Partial<{ dev: boolean; test: boolean; buildAllowed: boolean }> = {},
+    ) => ({
+      dev: false,
+      test: false,
+      buildAllowed: false,
+      ...overrides,
+    });
+    expect(resolveAutoPerfTelemetryEnabled(false, env({ dev: true, buildAllowed: true }))).toBe(
+      false,
+    );
+    expect(
+      resolveAutoPerfTelemetryEnabled(true, env({ dev: true, test: true, buildAllowed: true })),
+    ).toBe(false);
+    expect(resolveAutoPerfTelemetryEnabled(true, env())).toBe(false);
+    expect(resolveAutoPerfTelemetryEnabled(true, env({ buildAllowed: true }))).toBe(true);
+    expect(resolveAutoPerfTelemetryEnabled(true, env({ dev: true }))).toBe(true);
+  });
+
+  it('startAutoPerfTelemetry 按能力与请求启动，默认不启动也不留后台定时器', () => {
+    vi.useFakeTimers();
+    try {
+      resetPerf();
+      stopPerfSampling();
+      expect(startAutoPerfTelemetry(true, { dev: false, test: false, buildAllowed: false })).toBe(
+        false,
+      );
+      expect(perfSamples()).toHaveLength(0);
+      expect(vi.getTimerCount()).toBe(0);
+
+      expect(startAutoPerfTelemetry(true, { dev: false, test: false, buildAllowed: true })).toBe(
+        true,
+      );
+      expect(perfSamples()).toHaveLength(1);
+      vi.advanceTimersByTime(10_000);
+      expect(perfSamples()).toHaveLength(2);
+      const timerCountWhileSampling = vi.getTimerCount();
+      // 幂等：重复调用不重置已有采样（删掉 sampleTimer === null 守卫会立即多采一条）。
+      expect(startAutoPerfTelemetry(true, { dev: false, test: false, buildAllowed: true })).toBe(
+        true,
+      );
+      expect(perfSamples()).toHaveLength(2);
+      expect(vi.getTimerCount()).toBe(timerCountWhileSampling);
+      vi.advanceTimersByTime(10_000);
+      expect(perfSamples()).toHaveLength(3);
+      stopPerfSampling();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      stopPerfSampling();
+      vi.useRealTimers();
+    }
+  });
+
+  it('stopPerfSampling 释放采样与 lag 定时器，snapshotPerf 不创建定时器', () => {
+    vi.useFakeTimers();
+    try {
+      resetPerf();
+      stopPerfSampling();
+      expect(vi.getTimerCount()).toBe(0);
+      snapshotPerf();
+      expect(vi.getTimerCount()).toBe(0);
+
+      startPerfSampling(1000);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      stopPerfSampling();
+      expect(vi.getTimerCount()).toBe(0);
+      const before = perfSamples().length;
+      vi.advanceTimersByTime(5000);
+      expect(perfSamples()).toHaveLength(before);
     } finally {
       stopPerfSampling();
       vi.useRealTimers();

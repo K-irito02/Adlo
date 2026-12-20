@@ -77,9 +77,11 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `--terminal-log-mode` | `ADL_TERMINAL_LOG_MODE` | `overwrite` / `append` / `multi` |
 | `--debug-log-mode` | `ADL_DEBUG_LOG_MODE` | `overwrite` / `append` / `multi` |
 | `--log-mode` | `ADL_CLI_LOG_MODE` | 同时设终端与调试 |
+| `--perf-telemetry`（无值） | `ADL_PERF_TELEMETRY=1` | 本地测试构建 / dev 显式开启自动性能遥测（默认关闭；正式发布无能力；不取值） |
 
 - 优先级：CLI flag > `ADL_*` env > `config.json` > 默认；另有 `RUST_LOG` 为**硬顶**（设了就掐住两层，CLI 也顶不开；调高前先 unset）
 - **传递通道只有 env**：flag 由启动脚本转成 `ADL_*` 环境变量（`cargo tauri dev` 会把 `--` 之后的参数当成 cargo 参数而报错，不依赖 argv 透传）
+- `--perf-telemetry` 对应 Rust `adl_logging::perf_telemetry::apply_cli_args`（与带值日志 flag 的 `LogOverrides::from_cli_args` 分开定义）；自动性能遥测默认关闭，正式发布构建编译期无能力，仅本地测试构建 / dev 按需开启（ADR 0056）
 - 运行期同步：桌面 UI 改设置 → 壳生效并落盘 + 推送 adl-server `/app/log-settings`（仅运行时）；浏览器模式经 `/app/preferences`（含落盘）
 - 会话覆盖锁定：CLI/env 锁定的字段，UI 改后运行期保持 CLI 值、仅落盘（下次启动生效），前端弹"下次启动生效"提示；落盘失败回滚运行期
 - `--log-level` 控制 stdout；**文件层下限恒为 `debug`**（可调高到 trace，不会低于 debug）

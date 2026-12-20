@@ -85,7 +85,9 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    pnpm --dir adlo run wait:logged -- --name release-build
    ```
    先移走同版本旧产物（脚本只检查存在性，不检查新鲜度）。产物 `Adlo_<ver>_x64-setup.exe` + `.sig`；
-   必须看到 `installer hooks verified`；缺 `.sig` 停止发布。本地密码学验签见
+   必须看到 `installer hooks verified`；缺 `.sig` 停止发布。构建日志应出现
+   `auto perf telemetry: disabled for official release`（正式发布自动遥测能力在编译期关闭，见 ADR 0056）；
+   若出现 `local test capability allowed` 说明构建通道/环境异常，停止发布。本地密码学验签见
    [references/local-signature-verification.md](./references/local-signature-verification.md)。
 8. **发布双源**：
    ```powershell
@@ -107,6 +109,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 ## 只构建不发布（本地签名包）
 
 - 首次试用包可保持当前版本；要覆盖已安装版本或验旧→新升级时先 `release:bump X.Y.Z`。
+- 自动性能遥测默认关闭（ADR 0056）：本地包默认不写 `perf-logs`。需要本地真实长测取证时，先关闭已运行实例，再用 `ADL_PERF_TELEMETRY=1` 或 `--perf-telemetry` 启动应用显式开启（每次启动请求，不持久化）；正式发布构建无自动遥测能力。
 - 一条命令完成旧包备份、构建、验签与按提交 SHA 归档：
   ```powershell
   pnpm --dir adlo run release:preflight
@@ -130,6 +133,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 - **密钥轮换**：先发「新旧双公钥、旧私钥签名」的桥接版，再切新密钥。
 - **不要手工只传 exe 建 Release**：页面正常但清单没更新，客户端永远收不到更新。
 - **`models-v1`（模型）不可删不可覆盖**：换 tag 重发
+- **正式发布自动性能遥测必须关闭**：`release.mjs build` 强制 `VITE_ADL_PERF_TELEMETRY_ALLOWED=0`（正式发布编译期无自动遥测能力，即使环境误设也覆盖）；`release:build:local` 仅允许能力且默认仍关闭。不要为了测试把正式发布构建改成允许自动遥测，也不要把 `ADL_PERF_TELEMETRY=1` 写进持久设置。旧版遗留 `perf-logs-*.jsonl` 不自动删除；清理时只删对应日志目录里的 `perf-logs-*.jsonl`（数据根 `logs/` 或本地预览 `<app dir>/.adl-logs/`）。
 
 ## 失败处置
 
@@ -165,3 +169,4 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 - [ ] 更新内容由上次 tag 至今的 issue + PR + 提交收集，**每条「修复」都能证明缺陷在上一个正式版存在**，草稿经用户确认后才写入 notes
 - [ ] notes 为中英双语（中文在前、`## English` 分界）、每种语言摘要可独立成句且 ≤ 4000 字符、性质写明、分组排版美观
 - [ ] 记录版本、链接、SHA-256、验证时间
+- [ ] 正式发布构建日志含 `auto perf telemetry: disabled for official release`（无本地测试能力提示）；本地测试包默认关闭自动遥测，仅显式 `ADL_PERF_TELEMETRY=1` / `--perf-telemetry` 才写 `perf-logs`；旧 `perf-logs` 未自动删除（如需清理见上文路径）

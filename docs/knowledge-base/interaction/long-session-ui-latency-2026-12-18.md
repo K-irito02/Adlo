@@ -3,7 +3,7 @@
 > 状态：已完成修复并本地同版本构建 v0.1.7（未发布）；P0–P6 见
 > [进度文件](../../root-cause-to-close/2026-12/progress-2026-12-18-202344.md)；
 > 自动遥测与排查手册见 [auto-perf-telemetry-handoff.md](../../performance/auto-perf-telemetry-handoff.md)；
-> 决策见 [ADR 0055](../../adr/0055-auto-perf-telemetry-rolling-log.md)。
+> 决策见 [ADR 0055](../../adr/0055-auto-perf-telemetry-rolling-log.md) / [ADR 0056](../../adr/0056-perf-telemetry-off-by-default-local-opt-in.md)（2026-12-20 起默认关闭，仅本地测试构建/dev 显式 opt-in）。
 
 ## 症状
 
@@ -27,7 +27,7 @@
 5. **重复刷新收敛**：搜索重算不再重复拉 git/树；hover 变更预取 in-flight 去重、只缓存轻量预览。
 6. **日志热路径**：前端生产 `output.chunk` 仅 DEV、慢 `output.flush` 才记录；后端 EventBus 不再 Debug 完整事件、终端日志按时间窗批量 flush。
 7. **主线程与后台线程**：browser 命令（含 site_meta 与重下载导航）统一 FIFO 异步锁 + `spawn_blocking`，download/storage 查询转异步；browser 缓存/冷却表设上限；下载监控按 id 单行查询、DB 错误告警重试、记录不存在才退出、paused 降频；watcher 回调前过滤 + git 元数据分路径递归；WS 90s 空闲/10s 写超时。
-8. **自动性能遥测**：打开应用即每 10 秒采样（2h 环形缓冲），异步写有界滚动 JSONL（2h 窗、16MiB 分片、保留 12 个文件），不再依赖临时命令/调试端口。
+8. **性能遥测**：2026-12-20 起默认关闭（正式发布编译期无自动遥测能力）；仅本地测试构建/dev 显式请求 `ADL_PERF_TELEMETRY=1` / `--perf-telemetry` 时按每 10 秒采样（2h 环形缓冲），异步写有界滚动 JSONL（2h 窗、16MiB 分片、保留 12 个文件）；`window.__adlPerf` 手动入口保留。
 
 ## 复用的经验
 
@@ -38,6 +38,6 @@
 
 ## 下次怎么复现与取证
 
-- 读 `<数据根>/logs/perf-logs-*.jsonl`（发布版，2h 滚动最近 12 个文件）或浏览器预览 `<app dir>/.adl-logs/`；字段判读与时间线对齐步骤见 [auto-perf-telemetry-handoff.md](../../performance/auto-perf-telemetry-handoff.md)。
+- 读 `<数据根>/logs/perf-logs-*.jsonl`（本地测试构建/dev 显式 opt-in 时写入，2h 滚动最近 12 个文件；旧版遗留文件不自动删除）或浏览器预览 `<app dir>/.adl-logs/`；字段判读与时间线对齐步骤见 [auto-perf-telemetry-handoff.md](../../performance/auto-perf-telemetry-handoff.md)。
 - 若需深度实时取证，按 [session-evidence.md](../../agents/session-evidence.md) 使用 `ui-probe --attach` / `cdp-eval.mjs`；自动遥测不需要调试端口。
 - 新怀疑点先对照进度文件「记录未修」清单与本文已修项，避免重复调查；再用 `root-cause-to-close` 走 P0（先紧反馈环）。
