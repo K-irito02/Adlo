@@ -1,17 +1,15 @@
 import {
   IconNewFolderBrowser,
   IconFolder,
-  IconDelete,
   IconSearch,
   IconList,
   IconLayoutList,
   IconFoldVertical,
   IconUnfoldVertical,
 } from '@icons';
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { TooltipSimple } from '@components/Tooltip';
 import { NavigatorResizeHandle } from '@components/NavigatorResizeHandle';
-import { ConfirmDialog } from '@components/ConfirmDialog';
 import { useNavigatorResize } from '@hooks/useNavigatorResize';
 import { resolveFolderWorkspaceId } from './browserPanelHelpers';
 import { BrowserNavUtilityButtons } from './BrowserNavUtilityButtons';
@@ -28,7 +26,6 @@ import type { BrowserTabState } from '@stores/slices/browserSlice';
 import { mergePanelTabOrder } from './useOpenTabReorder';
 
 export function BrowserNavigator() {
-  const [deleteBookmarksConfirmOpen, setDeleteBookmarksConfirmOpen] = useState(false);
   const {
     t,
     navigatorTitle,
@@ -66,7 +63,6 @@ export function BrowserNavigator() {
     handleDeleteDirectory,
     handleDeleteHistoryLevel,
     handleCloseAllTabs,
-    handleClearTabDirectories,
     handleOpenTabFromTree,
     handleAlwaysNewTab,
     handleRefreshTab,
@@ -233,20 +229,6 @@ export function BrowserNavigator() {
                 aria-label={t.browserCreateDir}
               >
                 <IconNewFolderBrowser size={14} decorative />
-              </button>
-            </TooltipSimple>
-          </span>
-          <span
-            style={{ display: navigatorMode === 'tree' || navigatorMode === 'list' ? '' : 'none' }}
-          >
-            <TooltipSimple content={t.browserDeleteAllBookmarksShort} placement="top">
-              <button
-                type="button"
-                className="adl-tool-context__iconbtn adl-tool-navigator__context-btn"
-                onClick={() => setDeleteBookmarksConfirmOpen(true)}
-                aria-label={t.browserDeleteAllBookmarks}
-              >
-                <IconDelete size={14} decorative />
               </button>
             </TooltipSimple>
           </span>
@@ -440,18 +422,6 @@ export function BrowserNavigator() {
         maxWidth={300}
         currentWidth={browserNavigatorWidth}
         onPointerDown={handleNavigatorResizeStart}
-      />
-      <ConfirmDialog
-        open={deleteBookmarksConfirmOpen}
-        title={t.browserDeleteAllBookmarksConfirmTitle as string}
-        message={t.browserDeleteAllBookmarksConfirmMessage as string}
-        confirmLabel={t.browserDeleteAllBookmarksConfirmAction as string}
-        cancelLabel={t.cancel as string}
-        onConfirm={() => {
-          setDeleteBookmarksConfirmOpen(false);
-          handleClearTabDirectories();
-        }}
-        onCancel={() => setDeleteBookmarksConfirmOpen(false)}
       />
     </aside>
   );

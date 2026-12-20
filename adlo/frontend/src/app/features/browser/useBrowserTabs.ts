@@ -1,8 +1,6 @@
-import type React from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { useShallow } from 'zustand/react/shallow';
-import type { BrowserTabState } from '@stores/slices/browserSlice';
 import { isPanelTab } from '@stores/slices/tabLocation';
 import { panelTabSelectors } from '@stores/selectors';
 import { removeSiteMetaIfUnreferenced } from './siteMetaCleanup';
@@ -10,68 +8,16 @@ import { isUrlBookmarked } from '@utils/browserDisplayUtils';
 
 export type BrowserNavigatorMode = 'open' | 'tree' | 'list' | 'search';
 
-export function computeNavigatorCount(
-  navigatorMode: BrowserNavigatorMode,
-  _query: string,
-  panelTabs: BrowserTabState[],
-  _browserBookmarks: { title: string; url: string }[],
-  _browserHistory: { title: string; url: string; visitedAt: number }[],
-  searchResults: { title: string; url: string; source: string }[],
-  _filteredBookmarks: { title: string; url: string }[],
-  _filteredHistory: { title: string; url: string }[],
-): number {
-  if (navigatorMode === 'tree' || navigatorMode === 'open' || navigatorMode === 'list') {
-    return panelTabs.length;
-  }
-  if (navigatorMode === 'search') {
-    return searchResults.length;
-  }
-  return 0;
-}
-
-export function findTabByUrl(tabs: BrowserTabState[], url: string): string | undefined {
-  if (!url) {
-    return undefined;
-  }
-  const normalizedUrl = url.endsWith('/') && url.length > 8 ? url.slice(0, -1) : url;
-  for (const tab of tabs) {
-    const tabUrl = tab.url.endsWith('/') && tab.url.length > 8 ? tab.url.slice(0, -1) : tab.url;
-    if (tabUrl === normalizedUrl || tab.url === url) {
-      return tab.id;
-    }
-  }
-  return undefined;
-}
-
 export function useBrowserTabs() {
-  const [editingTabId, setEditingTabId] = useState<string | null>(null);
-  const [editValue, setEditValue] = useState('');
-
-  const editInputRef = useRef<HTMLInputElement | null>(null);
-
-  const {
-    browserActiveTabId,
-    browserBookmarks,
-    browserOpenTab,
-    browserSelectTab,
-    browserCloseTab,
-    browserUpdateTab,
-    browserCloseAllTabs,
-    browserClearHistory,
-    browserClearAllFolderBookmarks,
-  } = useAppStore(
-    useShallow((state) => ({
-      browserActiveTabId: state.browserActiveTabId,
-      browserBookmarks: state.browserBookmarks,
-      browserOpenTab: state.browserOpenTab,
-      browserSelectTab: state.browserSelectTab,
-      browserCloseTab: state.browserCloseTab,
-      browserUpdateTab: state.browserUpdateTab,
-      browserCloseAllTabs: state.browserCloseAllTabs,
-      browserClearHistory: state.browserClearHistory,
-      browserClearAllFolderBookmarks: state.browserClearAllFolderBookmarks,
-    })),
-  );
+  const { browserActiveTabId, browserBookmarks, browserCloseTab, browserCloseAllTabs } =
+    useAppStore(
+      useShallow((state) => ({
+        browserActiveTabId: state.browserActiveTabId,
+        browserBookmarks: state.browserBookmarks,
+        browserCloseTab: state.browserCloseTab,
+        browserCloseAllTabs: state.browserCloseAllTabs,
+      })),
+    );
 
   // 面板只拥有 location !== 'center' 的标签：转入中心的标签不得在面板列表/树/计数中
   // 重复显示，也不得由面板再次挂载同一 session（排他归属，spec 目标 #5）。
@@ -85,25 +31,6 @@ export function useBrowserTabs() {
   const hasActiveTab = activeTab !== null;
   // 收藏状态只由 URL 决定：导入/仅保存的书签标题是快照，与页面标题不同。
   const isBookmarked = isUrlBookmarked(browserBookmarks, activeTab?.url);
-
-  const handleDoubleClick = useCallback((tabId: string, title: string) => {
-    setEditValue(title);
-    setEditingTabId(tabId);
-  }, []);
-
-  const handleCreateTab = useCallback(
-    (url?: string, title?: string, workspaceId?: string) => {
-      browserOpenTab(url, title, workspaceId);
-    },
-    [browserOpenTab],
-  );
-
-  const handleSelectTab = useCallback(
-    (tabId: string) => {
-      browserSelectTab(tabId);
-    },
-    [browserSelectTab],
-  );
 
   const handleCloseTab = useCallback(
     (tabId: string) => {
@@ -134,61 +61,12 @@ export function useBrowserTabs() {
     [browserCloseAllTabs],
   );
 
-  const handleClearTabDirectories = useCallback(() => {
-    browserClearAllFolderBookmarks();
-  }, [browserClearAllFolderBookmarks]);
-
-  const handleEditSubmit = useCallback(() => {
-    if (editingTabId && editValue.trim()) {
-      // 用户重命名是确定的真实标题 → 标记已结算，避免扫光持续覆盖自定义标题（M1-D）
-      browserUpdateTab(editingTabId, { title: editValue.trim(), titleResolved: true });
-    }
-    setEditingTabId(null);
-    setEditValue('');
-  }, [editingTabId, editValue, browserUpdateTab]);
-
-  const handleEditKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        handleEditSubmit();
-      } else if (e.key === 'Escape') {
-        setEditingTabId(null);
-        setEditValue('');
-      }
-    },
-    [handleEditSubmit],
-  );
-
-  const handleClearHistory = useCallback(() => {
-    browserClearHistory();
-  }, [browserClearHistory]);
-
-  useEffect(() => {
-    if (editingTabId && editInputRef.current) {
-      editInputRef.current.focus();
-      editInputRef.current.select();
-    }
-  }, [editingTabId]);
-
   return {
-    editingTabId,
-    editValue,
-    editInputRef,
     browserTabs: panelBrowserTabs,
-    browserActiveTabId,
     activeTab,
     hasActiveTab,
     isBookmarked,
-    handleDoubleClick,
-    handleCreateTab,
-    handleSelectTab,
     handleCloseTab,
     handleCloseAllTabs,
-    handleClearTabDirectories,
-    handleEditSubmit,
-    handleEditKeyDown,
-    handleClearHistory,
-    setEditValue,
-    setEditingTabId,
   };
 }

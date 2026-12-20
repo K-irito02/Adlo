@@ -2,6 +2,7 @@ export interface CenterOverlayFlags {
   browserMenuOpen: boolean;
   searchEnginePopoverOpen: boolean;
   bookmarkDialogOpen: boolean;
+  deleteAllBookmarksConfirmOpen: boolean;
   createDirDialogOpen: boolean;
   /**
    * 开屏是否已隐藏。开屏期间整窗被 DOM 覆盖层盖住，但 DOM 盖不住原生
@@ -23,6 +24,7 @@ export function computeCenterOverlayActive(flags: CenterOverlayFlags): boolean {
     flags.browserMenuOpen ||
     flags.searchEnginePopoverOpen ||
     flags.bookmarkDialogOpen ||
+    flags.deleteAllBookmarksConfirmOpen ||
     flags.createDirDialogOpen
   );
 }

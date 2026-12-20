@@ -6,8 +6,6 @@ import type { BrowserSearchScope } from './useBrowserSearch';
 export interface BrowserPanelActions {
   handleCloseTab: (tabId: string) => void;
   handleCloseAllTabs: (workspaceId?: string) => void;
-  handleClearTabDirectories: () => void;
-  handleDoubleClick: (tabId: string, title: string) => void;
   handleOpenBookmarkDialog: () => void;
   handleEditTab: (tabId: string, name: string, url: string) => void;
   handleSetCreateTabDialog: React.Dispatch<

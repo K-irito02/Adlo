@@ -33,6 +33,7 @@ const menuItemIcons: Record<string, React.ReactNode> = {
   'zoom-reset': <IconRefreshCw size={14} decorative />,
   'import-bookmarks': <IconDownload size={14} decorative />,
   'export-bookmarks': <IconUpload size={14} decorative />,
+  'delete-all-bookmarks': <IconDelete size={14} decorative />,
 };
 
 export const BrowserMenuDropdown = React.memo(function BrowserMenuDropdown({

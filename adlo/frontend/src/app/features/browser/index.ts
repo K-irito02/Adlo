@@ -1,9 +1,7 @@
 export { BrowserPanel } from './BrowserPanel';
-export { BrowserContextMenu } from './BrowserContextMenu';
 export { BrowserMenuDropdown } from './BrowserMenuDropdown';
 export { useBrowserMenus } from './useBrowserMenus';
-export { useBrowserContextMenu } from './useBrowserContextMenu';
-export { useBrowserTabs, computeNavigatorCount } from './useBrowserTabs';
+export { useBrowserTabs } from './useBrowserTabs';
 export { useBrowserWebView } from './useBrowserWebView';
 export { useBrowserUrlChange } from './useBrowserUrlChange';
 export { useBrowserSearch } from './useBrowserSearch';

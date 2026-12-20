@@ -11,6 +11,7 @@ interface UseBrowserPanelMenuItemsParams {
   zoomLevel: number;
   setZoomLevel: (level: number) => void;
   t: ReturnType<typeof useTCopy>['t'];
+  onRequestDeleteAllBookmarks: () => void;
 }
 
 /** `Error` 上挂的 IPC 错误码（见 `requireIpcOk`）。 */
@@ -35,6 +36,7 @@ export function useBrowserPanelMenuItems({
   zoomLevel,
   setZoomLevel,
   t,
+  onRequestDeleteAllBookmarks,
 }: UseBrowserPanelMenuItemsParams): { browserMenuItems: BrowserMenuItem[] } {
   const isTauri = useAppStore((s) => s.isTauri);
   const showToast = useAppStore((s) => s.showToast);
@@ -214,8 +216,15 @@ export function useBrowserPanelMenuItems({
         hint: t.browserExportBookmarksHint,
         action: () => useAppStore.getState().setBookmarkTransferDialog('export'),
       },
+      { id: 'sep-6', separator: true as const },
+      {
+        id: 'delete-all-bookmarks',
+        label: t.browserDeleteAllBookmarksShort,
+        hint: t.browserDeleteAllBookmarksHint,
+        action: onRequestDeleteAllBookmarks,
+      },
     ],
-    [isTauri, runTabAction, t, zoomTo],
+    [isTauri, onRequestDeleteAllBookmarks, runTabAction, t, zoomTo],
   );
 
   return { browserMenuItems };

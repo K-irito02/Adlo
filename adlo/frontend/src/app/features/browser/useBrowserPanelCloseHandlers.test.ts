@@ -17,12 +17,10 @@ function renderCloseHandlers() {
   const removeFromPool = vi.fn();
   const originalCloseAllTabs = vi.fn();
   const handleCloseTab = vi.fn();
-  const originalClearTabDirectories = vi.fn();
   const { result } = renderHook(() =>
     useBrowserPanelCloseHandlers({
       handleCloseTab,
       originalCloseAllTabs,
-      originalClearTabDirectories,
       removeFromPool,
     }),
   );

@@ -25,6 +25,8 @@ import { useBrowserViewHost } from '@features/browser/useBrowserViewHost';
 import { useBrowserUrlState } from '@features/browser/useBrowserUrlState';
 import { useBrowserSearch } from '@features/browser/useBrowserSearch';
 import { useBrowserPanelMenuItems } from '@features/browser/useBrowserPanelMenuItems';
+import { useDeleteAllBookmarksDialog } from '@features/browser/useDeleteAllBookmarksDialog';
+import { DeleteAllBookmarksConfirmDialog } from '@features/browser/DeleteAllBookmarksConfirmDialog';
 import { useBrowserZoomState } from '@features/browser/useBrowserZoomState';
 import { extractSearchQueryFromUrl } from '@features/browser/browserUrlUtils';
 import { buildBookmarkDirectoryTree } from '@features/browser/browserPanelHelpers';
@@ -58,6 +60,11 @@ interface CenterBrowserViewProps {
  */
 export function CenterBrowserView({ browserTabId }: CenterBrowserViewProps) {
   const { t } = useTCopy();
+  const {
+    deleteAllBookmarksConfirmOpen,
+    requestDeleteAllBookmarks,
+    closeDeleteAllBookmarksDialog,
+  } = useDeleteAllBookmarksDialog();
 
   const activeTab = useAppStore((s) =>
     browserTabId ? s.browserTabsById[browserTabId] : undefined,
@@ -161,7 +168,7 @@ export function CenterBrowserView({ browserTabId }: CenterBrowserViewProps) {
     watchStorePending: false,
   });
 
-  // 中心视图自己的浮层（菜单 / 搜索引擎设置 / 收藏目录对话框）必须回传作为
+  // 中心视图自己的浮层（见 `centerOverlay.ts` 的 `CenterOverlayFlags`）回传为
   // overlayActive，否则这些浮层会被中心原生 WebView2 盖住（与面板宿主同语义）。
   // 地址栏展开是工具栏内联展开、不覆盖内容区，不得计入 overlayActive——否则
   // 展开地址栏就会把中心 WebView2 移到屏外。
@@ -169,6 +176,7 @@ export function CenterBrowserView({ browserTabId }: CenterBrowserViewProps) {
     browserMenuOpen,
     searchEnginePopoverOpen,
     bookmarkDialogOpen,
+    deleteAllBookmarksConfirmOpen,
     createDirDialogOpen: createDirDialog.open,
     startupOverlayHidden,
     addressExpanded,
@@ -343,6 +351,7 @@ export function CenterBrowserView({ browserTabId }: CenterBrowserViewProps) {
     zoomLevel,
     setZoomLevel,
     t,
+    onRequestDeleteAllBookmarks: requestDeleteAllBookmarks,
   });
 
   const handleBookmarkClick = useCallback(() => {
@@ -644,6 +653,11 @@ export function CenterBrowserView({ browserTabId }: CenterBrowserViewProps) {
         onBookmarkNameChange={setBookmarkName}
         createDirDialog={createDirDialog}
         setCreateDirDialog={setCreateDirDialog}
+      />
+      <DeleteAllBookmarksConfirmDialog
+        open={deleteAllBookmarksConfirmOpen}
+        t={t}
+        onClose={closeDeleteAllBookmarksDialog}
       />
     </div>
   );

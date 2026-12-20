@@ -18,6 +18,8 @@ import { buildBookmarkDirectoryTree } from './browserPanelHelpers';
 import { useBrowserIframeState } from './useBrowserIframeState';
 import { useBrowserNavigatorState } from './useBrowserNavigatorState';
 import { useBrowserPanelMenuItems } from './useBrowserPanelMenuItems';
+import { useDeleteAllBookmarksDialog } from './useDeleteAllBookmarksDialog';
+import { DeleteAllBookmarksConfirmDialog } from './DeleteAllBookmarksConfirmDialog';
 import { useBrowserPanelAddressSubmit } from './useBrowserPanelAddressSubmit';
 import { useBrowserPanelCloseHandlers } from './useBrowserPanelCloseHandlers';
 import { useBrowserPanelEffects } from './useBrowserPanelEffects';
@@ -39,6 +41,11 @@ import { BrowserShell } from './BrowserShell';
 export function BrowserPanel(props: BrowserPanelProps) {
   const { t } = useTCopy();
   useBrowserThemeSync();
+  const {
+    deleteAllBookmarksConfirmOpen,
+    requestDeleteAllBookmarks,
+    closeDeleteAllBookmarksDialog,
+  } = useDeleteAllBookmarksDialog();
 
   const isBrowserVisible = props.isVisible ?? false;
 
@@ -141,10 +148,8 @@ export function BrowserPanel(props: BrowserPanelProps) {
     hasActiveTab,
     isBookmarked,
     browserTabs,
-    handleDoubleClick,
     handleCloseTab,
     handleCloseAllTabs: _handleCloseAllTabs,
-    handleClearTabDirectories: _handleClearTabDirectories,
   } = useBrowserTabs();
 
   const {
@@ -355,22 +360,9 @@ export function BrowserPanel(props: BrowserPanelProps) {
     setPendingRemoveWorkspace(null);
   }, [pendingRemoveWorkspace, handleRemoveFromArea]);
 
-  const {
-    browserMenuOpen,
-    setBrowserMenuOpen,
-    browserMenuRef,
-    contextMenu,
-    handleTogglePin,
-    handleCopyUrlFromMenu,
-    handleOpenInNewTab,
-    handleOpenInCurrentTab,
-  } = useBrowserMenus({
-    activeTab,
-    handleCloseTab,
-    handleDoubleClick,
-  });
+  const { browserMenuOpen, setBrowserMenuOpen, browserMenuRef } = useBrowserMenus();
 
-  // 面板内浮层（state 已知）全部纳入：对话框 + 工具栏菜单 + 内容区右键菜单。
+  // 面板内浮层（state 已知）全部纳入：对话框 + 工具栏菜单。
   // 其余 portal 浮层（entry “…“ 菜单、toast、tooltip 等）由 OverlayManager 经 DOM 重叠检测覆盖。
   const hasOverlayActive =
     !startupOverlayHidden ||
@@ -380,7 +372,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
     renameFolderState.open ||
     createDirDialog.open ||
     browserMenuOpen ||
-    contextMenu.open;
+    deleteAllBookmarksConfirmOpen;
 
   const { primaryRef, removeFromPool, isTabInPool, navigateTabInPool, loadingTabId, poolVersion } =
     useBrowserWebView({
@@ -393,13 +385,11 @@ export function BrowserPanel(props: BrowserPanelProps) {
   // render 期镜像最新 helper，供显式导航函数运行时读取
   navigationHelpersRef.current = { isTabInPool, navigateTabInPool };
 
-  const { wrappedHandleCloseTab, handleCloseAllTabs, handleClearTabDirectories } =
-    useBrowserPanelCloseHandlers({
-      handleCloseTab,
-      originalCloseAllTabs: _handleCloseAllTabs,
-      originalClearTabDirectories: _handleClearTabDirectories,
-      removeFromPool,
-    });
+  const { wrappedHandleCloseTab, handleCloseAllTabs } = useBrowserPanelCloseHandlers({
+    handleCloseTab,
+    originalCloseAllTabs: _handleCloseAllTabs,
+    removeFromPool,
+  });
 
   const {
     handleIframeLoad,
@@ -433,6 +423,7 @@ export function BrowserPanel(props: BrowserPanelProps) {
     zoomLevel,
     setZoomLevel,
     t,
+    onRequestDeleteAllBookmarks: requestDeleteAllBookmarks,
   });
 
   const { submitAddress } = useBrowserPanelAddressSubmit({
@@ -504,8 +495,6 @@ export function BrowserPanel(props: BrowserPanelProps) {
     {
       handleCloseTab: wrappedHandleCloseTab,
       handleCloseAllTabs,
-      handleClearTabDirectories,
-      handleDoubleClick,
       handleOpenBookmarkDialog,
       handleEditTab,
       handleSetCreateTabDialog,
@@ -551,8 +540,6 @@ export function BrowserPanel(props: BrowserPanelProps) {
     [
       wrappedHandleCloseTab,
       handleCloseAllTabs,
-      handleClearTabDirectories,
-      handleDoubleClick,
       handleOpenBookmarkDialog,
       handleEditTab,
       handleSetCreateTabDialog,
@@ -673,13 +660,6 @@ export function BrowserPanel(props: BrowserPanelProps) {
     <BrowserPanelStateCtx.Provider value={stateValue}>
       <BrowserPanelActionsCtx.Provider value={actionsValue}>
         <BrowserShell
-          contextMenu={contextMenu}
-          handleTogglePin={handleTogglePin}
-          handleCopyUrlFromMenu={handleCopyUrlFromMenu}
-          handleOpenInNewTab={handleOpenInNewTab}
-          handleOpenInCurrentTab={handleOpenInCurrentTab}
-          wrappedHandleCloseTab={wrappedHandleCloseTab}
-          handleDoubleClick={handleDoubleClick}
           createTabDialog={createTabDialog}
           editTabDialog={editTabDialog}
           isCreatingTab={isCreatingTab}
@@ -700,6 +680,11 @@ export function BrowserPanel(props: BrowserPanelProps) {
           setCreateDirDialog={setCreateDirDialog}
           toastMessages={toastMessages}
           removeToast={removeToast}
+        />
+        <DeleteAllBookmarksConfirmDialog
+          open={deleteAllBookmarksConfirmOpen}
+          t={t}
+          onClose={closeDeleteAllBookmarksDialog}
         />
       </BrowserPanelActionsCtx.Provider>
       <WorkspaceRemoveConfirmDialog

@@ -5,19 +5,16 @@ import { isPanelTab } from '@stores/slices/tabLocation';
 interface UseBrowserPanelCloseHandlersParams {
   handleCloseTab: (tabId: string) => void;
   originalCloseAllTabs: (workspaceId?: string) => void;
-  originalClearTabDirectories: () => void;
   removeFromPool: (tabId: string) => void;
 }
 
 export function useBrowserPanelCloseHandlers({
   handleCloseTab,
   originalCloseAllTabs,
-  originalClearTabDirectories,
   removeFromPool,
 }: UseBrowserPanelCloseHandlersParams): {
   wrappedHandleCloseTab: (tabId: string) => void;
   handleCloseAllTabs: (workspaceId?: string) => void;
-  handleClearTabDirectories: () => void;
 } {
   const wrappedHandleCloseTab = useCallback(
     (tabId: string) => {
@@ -43,14 +40,5 @@ export function useBrowserPanelCloseHandlers({
     [originalCloseAllTabs, removeFromPool],
   );
 
-  const handleClearTabDirectories = useCallback(() => {
-    originalClearTabDirectories();
-    const s = useAppStore.getState();
-    s.browserClearAllWorkspaceBookmarks?.();
-    // Safety sweep: remove any bookmark URLs that remained orphaned after
-    // the workspace bookmark nuke (e.g. star-button bookmarks not in folders).
-    s.browserRemoveOrphanedBookmarks?.();
-  }, [originalClearTabDirectories]);
-
-  return { wrappedHandleCloseTab, handleCloseAllTabs, handleClearTabDirectories };
+  return { wrappedHandleCloseTab, handleCloseAllTabs };
 }

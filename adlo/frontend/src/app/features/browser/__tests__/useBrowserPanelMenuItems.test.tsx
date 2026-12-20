@@ -29,6 +29,8 @@ const mockT = {
   browserImportBookmarksHint: 'hint',
   browserExportBookmarks: '导出书签',
   browserExportBookmarksHint: 'hint',
+  browserDeleteAllBookmarksShort: '删除全部书签',
+  browserDeleteAllBookmarksHint: 'bookmark delete hint',
   menuZoomIn: '放大',
   menuZoomInHint: 'hint',
   menuZoomOut: '缩小',
@@ -72,6 +74,8 @@ const bridge = {
 
 const showToast = vi.fn();
 
+const onRequestDeleteAllBookmarks = vi.fn();
+
 function renderMenu(isTauri = true) {
   useAppStore.setState({ isTauri, showToast });
   return renderHook(() =>
@@ -80,6 +84,7 @@ function renderMenu(isTauri = true) {
       zoomLevel: 1,
       setZoomLevel: vi.fn(),
       t: mockT as never,
+      onRequestDeleteAllBookmarks,
     }),
   );
 }
@@ -89,6 +94,7 @@ describe('useBrowserPanelMenuItems', () => {
     Object.assign(window, { digitalLife: { browser: bridge } });
     Object.values(bridge).forEach((fn) => fn.mockClear());
     showToast.mockClear();
+    onRequestDeleteAllBookmarks.mockClear();
   });
 
   afterEach(() => {
@@ -192,6 +198,7 @@ describe('useBrowserPanelMenuItems', () => {
         zoomLevel: 1,
         setZoomLevel,
         t: mockT as never,
+        onRequestDeleteAllBookmarks,
       }),
     );
 
@@ -235,6 +242,18 @@ describe('useBrowserPanelMenuItems', () => {
     expect(result.current.browserMenuItems.some((item) => item.id === 'copy-url')).toBe(false);
   });
 
+  it('「删除全部书签」位于更多操作菜单中，带提示卡并请求确认而不是直接清空', () => {
+    const { result } = renderMenu();
+    const item = findItem(result.current.browserMenuItems, 'delete-all-bookmarks');
+
+    expect(item.label).toBe(mockT.browserDeleteAllBookmarksShort);
+    expect(item.hint).toBe(mockT.browserDeleteAllBookmarksHint);
+    expect(item.disabled).not.toBe(true);
+
+    item.action?.();
+    expect(onRequestDeleteAllBookmarks).toHaveBeenCalledTimes(1);
+  });
+
   it('浏览器预览模式下桌面专属动作一律禁用', () => {
     const { result } = renderMenu(false);
     for (const id of [
@@ -250,5 +269,8 @@ describe('useBrowserPanelMenuItems', () => {
     ]) {
       expect(findItem(result.current.browserMenuItems, id).disabled).toBe(true);
     }
+    expect(findItem(result.current.browserMenuItems, 'delete-all-bookmarks').disabled).not.toBe(
+      true,
+    );
   });
 });

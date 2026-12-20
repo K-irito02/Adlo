@@ -34,14 +34,13 @@ const t = {
   browserSearchTabs: 'Search tabs',
   browserNewBookmark: 'New bookmark',
   browserNewTabAlways: 'Always new tab',
-  browserClearAllOpenTabs: 'Close all open tabs',
+  browserClearAllOpenTabs: 'Close all tabs',
   browserSelectDirFirst: 'Select a directory first',
   browserNewTabPage: 'New tab page',
   browserCreateDir: 'New directory',
+  // 保留旧 key，让恢复侧栏「删除全部书签」按钮时查询能命中而变红。
   browserDeleteAllBookmarks: 'Delete all bookmarks',
-  browserDeleteAllBookmarksConfirmTitle: 'Confirm delete bookmarks',
-  browserDeleteAllBookmarksConfirmMessage: 'This deletes bookmarks but keeps folders.',
-  browserDeleteAllBookmarksConfirmAction: 'Delete bookmarks',
+  browserDeleteAllBookmarksShort: 'Delete all bookmarks',
   browserCategoryWorkspace: 'Workspace',
   browserCategoryUserFolder: 'Custom',
   browserCategoryHistory: 'History',
@@ -63,8 +62,6 @@ function makeActions(overrides: Partial<BrowserPanelActions> = {}): BrowserPanel
   return {
     handleCloseTab: vi.fn(),
     handleCloseAllTabs: vi.fn(),
-    handleClearTabDirectories: vi.fn(),
-    handleDoubleClick: vi.fn(),
     handleOpenBookmarkDialog: vi.fn(),
     handleEditTab: vi.fn(),
     handleSetCreateTabDialog: vi.fn(),
@@ -202,41 +199,27 @@ describe('BrowserNavigator new-directory affordance', () => {
   });
 });
 
-describe('BrowserNavigator bookmark delete confirmation', () => {
+describe('BrowserNavigator delete-all-bookmarks entry moved to More actions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('opens a confirmation dialog before deleting all bookmarks in tabs mode', () => {
-    const actions = renderNavigator('tree');
+  it.each(['tree', 'list'] as const)(
+    'does not render the delete-all-bookmarks icon button in %s mode',
+    (mode) => {
+      renderNavigator(mode);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete all bookmarks' }));
+      expect(screen.queryByRole('button', { name: 'Delete all bookmarks' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'New directory' })).toBeTruthy();
+    },
+  );
 
-    expect(screen.getByRole('dialog', { name: 'Confirm delete bookmarks' })).toBeInTheDocument();
-    expect(actions.handleClearTabDirectories).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Delete bookmarks' }));
-
-    expect(actions.handleClearTabDirectories).toHaveBeenCalledTimes(1);
-  });
-
-  it('cancels bookmark deletion from list mode without clearing bookmarks', () => {
-    const actions = renderNavigator('list');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Delete all bookmarks' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
-    expect(actions.handleClearTabDirectories).not.toHaveBeenCalled();
-    expect(screen.queryByRole('dialog', { name: 'Confirm delete bookmarks' })).toBeNull();
-  });
-
-  it('keeps close-all-open-tabs immediate in open mode', () => {
+  it('keeps close-all-tabs immediate in open mode', () => {
     const actions = renderNavigator('open');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close all open tabs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close all tabs' }));
 
     expect(actions.handleCloseAllTabs).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog', { name: 'Confirm delete bookmarks' })).toBeNull();
   });
 
   it.each([

@@ -79,6 +79,12 @@ const t = {
   browserBookmarkToFolderTitle: 'BookmarkToFolder',
   browserBookmarkName: 'Bookmark name',
   browserBookmarkNamePlaceholder: 'Bookmark name',
+  browserDeleteAllBookmarksShort: 'Delete all bookmarks',
+  browserDeleteAllBookmarksHint: 'Delete all bookmark hint',
+  browserDeleteAllBookmarksConfirmTitle: 'Confirm delete bookmarks',
+  browserDeleteAllBookmarksConfirmMessage: 'This deletes bookmarks but keeps folders.',
+  browserDeleteAllBookmarksConfirmAction: 'Delete bookmarks',
+  cancel: 'Cancel',
 } as unknown as CopyDict;
 
 function makeTab(id: string, url: string): BrowserTabState {
@@ -151,6 +157,7 @@ describe('CenterBrowserView', () => {
         browserMenuOpen: false,
         searchEnginePopoverOpen: false,
         bookmarkDialogOpen: false,
+        deleteAllBookmarksConfirmOpen: false,
         createDirDialogOpen: false,
         startupOverlayHidden: true,
         addressExpanded: true,
@@ -161,9 +168,21 @@ describe('CenterBrowserView', () => {
         browserMenuOpen: true,
         searchEnginePopoverOpen: false,
         bookmarkDialogOpen: false,
+        deleteAllBookmarksConfirmOpen: false,
         createDirDialogOpen: false,
         startupOverlayHidden: true,
         addressExpanded: true,
+      }),
+    ).toBe(true);
+    expect(
+      computeCenterOverlayActive({
+        browserMenuOpen: false,
+        searchEnginePopoverOpen: false,
+        bookmarkDialogOpen: false,
+        deleteAllBookmarksConfirmOpen: true,
+        createDirDialogOpen: false,
+        startupOverlayHidden: true,
+        addressExpanded: false,
       }),
     ).toBe(true);
   });
@@ -456,6 +475,38 @@ describe('CenterBrowserView', () => {
     } finally {
       useAppStore.setState({ isTauri: false });
     }
+  });
+
+  it('中心「更多操作」菜单的「删除全部书签」先弹确认，确认后清空书签', () => {
+    const clearFolders = vi.fn();
+    const clearWorkspace = vi.fn();
+    const removeOrphans = vi.fn();
+    const tab = makeTab('b1', 'https://x.test');
+    useAppStore.setState({
+      browserTabs: [tab],
+      browserTabsById: { b1: tab },
+      browserActiveTabId: 'b1',
+      browserClearAllFolderBookmarks: clearFolders,
+      browserClearAllWorkspaceBookmarks: clearWorkspace,
+      browserRemoveOrphanedBookmarks: removeOrphans,
+      startupOverlayHidden: true,
+    });
+    renderView('b1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Delete all bookmarks/ }));
+
+    expect(screen.getByRole('dialog', { name: 'Confirm delete bookmarks' })).toBeInTheDocument();
+    expect(hostProbe.overlayActive).toBe(true);
+    expect(clearFolders).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete bookmarks' }));
+
+    expect(clearFolders).toHaveBeenCalledTimes(1);
+    expect(clearWorkspace).toHaveBeenCalledTimes(1);
+    expect(removeOrphans).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog', { name: 'Confirm delete bookmarks' })).toBeNull();
+    expect(hostProbe.overlayActive).toBe(false);
   });
 
   it('mounts the plugin bar between the address field and the search-engine button', () => {

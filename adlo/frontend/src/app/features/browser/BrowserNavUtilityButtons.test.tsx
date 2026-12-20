@@ -9,7 +9,7 @@ afterEach(() => {
 const labels = {
   newTab: '新建书签',
   alwaysNewTab: '始终新建标签页',
-  clearOpenTabs: '关闭所有已打开标签页',
+  clearOpenTabs: '关闭全部标签页',
 };
 
 function setup(navigatorMode: 'tree' | 'open' | 'list' | 'search') {
