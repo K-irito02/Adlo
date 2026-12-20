@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  collectGitignorePathsFromTree,
   createGitignoreMatcher,
   ignoreCheckStateOf,
+  isBuiltinSearchIgnoredPath,
   isSearchPathExcluded,
+  sortGitignoreRuleSets,
   toggleIgnoredPath,
 } from '../searchIgnore';
 
@@ -132,5 +135,96 @@ describe('createGitignoreMatcher', () => {
     const match = createGitignoreMatcher([{ baseDir: '', content: '*/*.txt\n' }]);
     expect(match('a/b.txt', false)).toBe(true);
     expect(match('a/b/c.txt', false)).toBe(false);
+  });
+});
+
+describe('builtin search exclusion (Q4) and gitignore chain collection', () => {
+  it('keeps only .git and Adl internal log/cache paths builtin-excluded', () => {
+    for (const path of [
+      '.git/index',
+      'sub/.git/objects/ab/cd',
+      '.adl-logs/debug-logs.txt',
+      '.adl-cache/site-meta.json',
+      'logs/dev.log',
+      'test-artifacts/report.txt',
+      'debug-logs.txt',
+      'nested/debug-logs-browser.txt',
+    ]) {
+      expect(isBuiltinSearchIgnoredPath(path), path).toBe(true);
+    }
+    for (const path of [
+      'out/rendered.txt',
+      'target/debug/app.exe',
+      'node_modules/pkg/index.js',
+      'dist/app.js',
+      'build/a.o',
+      'src/logs.txt',
+      'src/debug-logs.txt.md',
+    ]) {
+      expect(isBuiltinSearchIgnoredPath(path), path).toBe(false);
+    }
+  });
+
+  it('collects .gitignore paths but skips .git and node_modules subtrees', () => {
+    const tree = [
+      { path: '.gitignore', name: '.gitignore', kind: 'file' as const, children: [] },
+      {
+        path: '.git',
+        name: '.git',
+        kind: 'directory' as const,
+        children: [
+          { path: '.git/.gitignore', name: '.gitignore', kind: 'file' as const, children: [] },
+        ],
+      },
+      {
+        path: 'node_modules',
+        name: 'node_modules',
+        kind: 'directory' as const,
+        children: [
+          {
+            path: 'node_modules/pkg/.gitignore',
+            name: '.gitignore',
+            kind: 'file' as const,
+            children: [],
+          },
+        ],
+      },
+      {
+        path: 'src',
+        name: 'src',
+        kind: 'directory' as const,
+        children: [
+          { path: 'src/.gitignore', name: '.gitignore', kind: 'file' as const, children: [] },
+          { path: 'src/a.ts', name: 'a.ts', kind: 'file' as const, children: [] },
+        ],
+      },
+      {
+        path: 'out',
+        name: 'out',
+        kind: 'directory' as const,
+        children: [
+          { path: 'out/.gitignore', name: '.gitignore', kind: 'file' as const, children: [] },
+        ],
+      },
+    ];
+    expect(collectGitignorePathsFromTree(tree)).toEqual([
+      '.gitignore',
+      'out/.gitignore',
+      'src/.gitignore',
+    ]);
+  });
+
+  it('sorts rule sets root-first so deeper rules override shallower ones', () => {
+    const sorted = sortGitignoreRuleSets([
+      { baseDir: 'src/deep', content: 'keep.log\n' },
+      { baseDir: 'src', content: '!keep.log\n' },
+      { baseDir: '', content: '*.log\n' },
+    ]);
+    expect(sorted.map((set) => set.baseDir)).toEqual(['', 'src', 'src/deep']);
+    const match = createGitignoreMatcher(sorted);
+    expect(match('root.log', false)).toBe(true);
+    expect(match('src/keep.log', false)).toBe(false);
+    expect(match('src/deep/keep.log', false)).toBe(true);
+    expect(match('src/other.log', false)).toBe(true);
   });
 });

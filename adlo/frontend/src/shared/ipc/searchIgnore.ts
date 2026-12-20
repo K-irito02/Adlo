@@ -27,6 +27,14 @@ export interface GitignoreRuleSet {
   content: string;
 }
 
+/** 最小树节点形状（与 kernel `WorkspaceTreeNode` 结构兼容；避免共享层依赖上层类型）。 */
+interface GitignoreTreeNode {
+  path: string;
+  name: string;
+  kind: 'directory' | 'file';
+  children: readonly GitignoreTreeNode[];
+}
+
 interface ParsedPattern {
   negate: boolean;
   dirOnly: boolean;
@@ -52,7 +60,7 @@ export function normalizeIgnoredEntry(raw: string): string {
   return stripTrailingSlash(normalizeSeparators(raw)).replace(/^\/+/, '');
 }
 
-/** glob（`*`/`?`/`**`/`[...]`）转正则；`crossSlash` 决定 `*` 是否可跨 `/`。 */
+/** glob（`*`/`?`/`**`/`[...]`）转正则；`*` 不跨 `/`，`**` 跨分隔符。 */
 function globToRegExpSource(glob: string): string {
   let out = '';
   let i = 0;
@@ -237,6 +245,64 @@ export function createGitignoreMatcher(
     }
     return evaluate(path, isDir);
   };
+}
+
+/**
+ * 判断工作区相对路径是否在内置检索保护范围内（与 Rust `tree::is_builtin_search_ignored_*`
+ * 镜像）。仅 `.git` 与 Adl 自产日志/缓存目录（及根/任一层级的 debug-logs 文件）内置跳过；
+ * 其他目录（out / node_modules / target 等）由 `.gitignore` 开关与手动忽略列表控制。
+ */
+export function isBuiltinSearchIgnoredPath(relativePath: string): boolean {
+  const normalized = normalizeSeparators(relativePath);
+  let last = '';
+  for (const segment of normalized.split('/').filter((part) => part.length > 0)) {
+    if (
+      segment === '.git' ||
+      segment === '.adl-logs' ||
+      segment === '.adl-cache' ||
+      segment === 'logs' ||
+      segment === 'test-artifacts'
+    ) {
+      return true;
+    }
+    last = segment;
+  }
+  const lower = last.toLowerCase();
+  return lower === 'debug-logs.txt' || lower === 'debug-logs-browser.txt';
+}
+
+/**
+ * 从工作区树收集 `.gitignore` 相对路径（跳过 `.git` / `node_modules` 子树，与 Rust
+ * `load_gitignore_chain` / preview `loadGitignoreChain` 一致）；返回按字典序排序的路径。
+ */
+export function collectGitignorePathsFromTree(nodes: readonly GitignoreTreeNode[]): string[] {
+  const paths: string[] = [];
+  const stack = [...nodes];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (!node) {
+      continue;
+    }
+    if (node.kind === 'directory') {
+      if (node.name === '.git' || node.name === 'node_modules') {
+        continue;
+      }
+      stack.push(...node.children);
+    } else if (node.name === '.gitignore') {
+      paths.push(node.path);
+    }
+  }
+  return paths.sort();
+}
+
+/**
+ * `.gitignore` 规则集按 `baseDir` 相对路径长度从短到长排序：祖先目录路径必为后代的严格
+ * 前缀，因此长度更短，根在前、深层规则覆盖浅层；与 Rust/preview 加载链的排序键一致。
+ */
+export function sortGitignoreRuleSets(ruleSets: readonly GitignoreRuleSet[]): GitignoreRuleSet[] {
+  const depth = (set: GitignoreRuleSet) =>
+    stripTrailingSlash(normalizeSeparators(set.baseDir)).length;
+  return [...ruleSets].sort((left, right) => depth(left) - depth(right));
 }
 
 /**

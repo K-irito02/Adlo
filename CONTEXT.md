@@ -201,7 +201,7 @@ WebView2 的 `PreferredColorScheme` 在同一用户数据目录（UDF）会话�
 前端代码编辑器面板，基于 CodeMirror，支持多标签页、语法高亮、diff 对比。存盘链与外部变更跟手见 `adlo/frontend/src/app/stores/editorSavePipeline.ts` 与 `stores/actions/editorActions.ts`；决策见 [ADR-0016](./docs/adr/0016-editor-save-pipeline-boundary.md)，经验见 [编辑器自动保存竞态](./docs/knowledge-base/interaction/editor-autosave-watcher-race-2026-11-08.md)。
 
 ### 工作区 (Workspace)
-项目管理模块，支持 Git 操作（clone/commit/diff/worktree）、文件树、大纲解析、搜索。文件监听按「监听根」组织：当前工作区 + 侧栏全部已添加工作区各一个 watcher，批次带批次归属（`rootPath`）按工作区分发；只改 `.git` 而不动工作树的操作（commit/push 等）由 git 元数据通道覆盖（gitdir + commondir 双监听，白名单放行 HEAD/index/refs/logs，消费端按 `.git/` 前缀只刷 git 快照；决策见 [ADR-0018](./docs/adr/0018-multi-root-workspace-watchers.md) 与 [ADR-0019](./docs/adr/0019-git-metadata-watchers.md)）。
+项目管理模块，支持 Git 操作（clone/commit/diff/worktree）、文件树、大纲解析、搜索。文件监听按「监听根」组织：当前工作区 + 侧栏全部已添加工作区各一个 watcher，批次带批次归属（`rootPath`）按工作区分发；只改 `.git` 而不动工作树的操作（commit/push 等）由 git 元数据通道覆盖（gitdir + commondir 双监听，白名单放行 HEAD/index/refs/logs，消费端按 `.git/` 前缀只刷 git 快照；决策见 [ADR-0018](./docs/adr/0018-multi-root-workspace-watchers.md) 与 [ADR-0019](./docs/adr/0019-git-metadata-watchers.md)）。文件树全量展示真实目录结构，检索忽略按工作区由手动名单/`.gitignore` 开关与内置保护分层决定，watcher 仅忽略内置保护与临时后缀（决策见 [ADR-0056](./docs/adr/0056-full-file-tree-and-layered-search-ignore.md)）。
 
 ### 浏览器 (Browser)
 内嵌 WebView（Tauri 模式）和 iframe（浏览器模式）面板，支持多标签页、书签、历史记录。网站元数据缓存（favicon data-URI + 标题）为三层架构：Tauri 端 `crates/browser/src/site_meta_cache.rs`（SQLite）、浏览器端 preview JSON 文件（`.adl-cache/`）、前端内存层 `siteMetaCache.ts`（唯一渲染真源）。下载卡片以 `download_history` 为骨架合成单列表，叠加瞬时文件状态（存在 / 非默认位置 / 缺失）；文件状态只在打开卡片、路径变更与窗口聚焦时刷新。重新下载复用原记录 id，目录迁移只搬下载记录中的文件；决策见 [ADR 0039](./docs/adr/0039-download-card-file-state-and-migration.md)。

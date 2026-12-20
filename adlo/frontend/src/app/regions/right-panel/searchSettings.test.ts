@@ -109,6 +109,15 @@ describe('search settings dialog wiring', () => {
     expect(shellSource).toContain('gitignoreMatchers');
   });
 
+  it('filename-search gitignore chain matches Rust/preview order and builtin exclusion', () => {
+    expect(shellSource).toContain('collectGitignorePathsFromTree(roots).slice(0, 64)');
+    expect(shellSource).toContain('createGitignoreMatcher(sortGitignoreRuleSets(sets))');
+    const builtinGuard = shellSource.indexOf('if (isBuiltinSearchIgnoredPath(path)) {');
+    const manualGuard = shellSource.indexOf('if (isSearchPathExcluded(path,');
+    expect(builtinGuard).toBeGreaterThan(-1);
+    expect(manualGuard).toBeGreaterThan(builtinGuard);
+  });
+
   it('saves via an explicit Save button with feedback and immediate effect', () => {
     // 草稿态 + 保存落盘：弹窗内修改只写草稿，点保存才写 store；
     // 保存后有 loading→打勾反馈，且有在途检索时立即重跑生效。

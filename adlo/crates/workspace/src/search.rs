@@ -77,6 +77,19 @@ fn is_manually_excluded(relative: &str, excluded_paths: &[String]) -> bool {
     })
 }
 
+/// 手动忽略名单 + `.gitignore` 链（并集）：命中任一即跳过（目录与文件同语义）。
+fn is_filtered_out(
+    relative: &str,
+    is_dir: bool,
+    filter: &SearchFilter,
+    matcher: Option<&crate::gitignore::GitignoreMatcher>,
+) -> bool {
+    if is_manually_excluded(relative, &filter.excluded_paths) {
+        return true;
+    }
+    matcher.is_some_and(|matcher| matcher.is_ignored(relative, is_dir))
+}
+
 /// 检索分页窗口：跳过前 `offset` 条命中，最多返回 `limit` 条。
 ///
 /// 上限由服务端钳制（见 [`SearchWindow::clamped`]），调用方无法绕过硬上限。
@@ -111,11 +124,20 @@ pub fn search_text(
     }
     // ripgrep-style C：检索枚举不设总大小上限（u64::MAX = 仅扩展名预过滤）；
     // 体积/二进制判定下沉到流式扫描（NUL 即停该文件）与单行护栏。
-    // 注意（P4-R1-B4）：无命中扫描会流式读完每个候选文件（窗口早退只在命中时触发），
-    // 后续性能工作（如并行扫描、预剪枝）从此处入手。
-    let files = crate::tree::collect_text_files(root, u64::MAX)?;
+    // 过滤在遍历期即生效（目录命中手动/.gitignore 即整棵剪掉），避免先枚举
+    // node_modules/out 等目录再逐文件过滤造成无谓全树负担。
     let matcher = filter.matcher_for(root);
-    search_text_in_files(&files, root, query, window, filter, matcher.as_ref(), &|| false)
+    let files = crate::tree::collect_text_files(root, &|relative, is_dir| {
+        !is_filtered_out(relative, is_dir, filter, matcher.as_ref())
+    })?;
+    tracing::debug!(
+        root = %root.display(),
+        candidates = files.len(),
+        use_gitignore = filter.use_gitignore,
+        excluded_paths = filter.excluded_paths.len(),
+        "search_text: candidates collected"
+    );
+    search_text_in_files(&files, root, query, window, &|| false)
 }
 
 pub async fn search_text_async(
@@ -138,19 +160,13 @@ pub async fn search_text_async(
     // Move collect_text_files INSIDE spawn_blocking — it does heavy I/O
     // (directory walk + metadata probes) and must not block the async runtime.
     let search_task = tokio::task::spawn_blocking(move || {
-        // ripgrep-style C：同上，无总大小上限。
-        let files = crate::tree::collect_text_files(&root_owned, u64::MAX)?;
+        // ripgrep-style C：同上，无总大小上限；过滤同样在遍历期剪枝。
         let matcher = filter_owned.matcher_for(&root_owned);
+        let files = crate::tree::collect_text_files(&root_owned, &|relative, is_dir| {
+            !is_filtered_out(relative, is_dir, &filter_owned, matcher.as_ref())
+        })?;
         let cancelled_fn = move || cancelled_clone.load(Ordering::Relaxed);
-        search_text_in_files(
-            &files,
-            &root_owned,
-            &query,
-            window,
-            &filter_owned,
-            matcher.as_ref(),
-            &cancelled_fn,
-        )
+        search_text_in_files(&files, &root_owned, &query, window, &cancelled_fn)
     });
 
     // Use select! instead of a detached tokio::spawn cancellation listener.
@@ -173,20 +189,20 @@ pub async fn search_text_async(
 /// 从 `reader` 读一个逻辑行到 `buf`（复用，避免逐行分配）。
 /// - 至多存 `cap` 字节；超长行超出部分仍消费丢弃（保持行对齐），但丢弃段仍做 NUL
 ///   扫描，确保二进制检出不漏。
-/// - 返回 `(hit_newline, eof, saw_nul)`。NUL 只判定到本行换行符为止（前视超出的
+/// - 返回 `(eof, saw_nul)`。NUL 只判定到本行换行符为止（前视超出的
 ///   NUL 属后续行，不得导致本行命中被丢弃）。含 NUL 的本行整行不参与匹配、
 ///   仅保留此前行已得命中（行级粒度的保守二进制策略；P4-R1-B2）。
 fn read_capped_line(
     reader: &mut BufReader<fs::File>,
     buf: &mut Vec<u8>,
     cap: usize,
-) -> std::io::Result<(bool, bool, bool)> {
+) -> std::io::Result<(bool, bool)> {
     buf.clear();
     let mut saw_nul = false;
     loop {
         let available = reader.fill_buf()?;
         if available.is_empty() {
-            return Ok((false, true, saw_nul));
+            return Ok((true, saw_nul));
         }
         if let Some(nl) = available.iter().position(|&b| b == b'\n') {
             let end = nl + 1;
@@ -196,7 +212,7 @@ fn read_capped_line(
             let take = end.min(cap.saturating_sub(buf.len()));
             buf.extend_from_slice(&available[..take]);
             reader.consume(end);
-            return Ok((true, false, saw_nul));
+            return Ok((false, saw_nul));
         }
         // 无换行：整块都属本行（含丢弃段），全量做 NUL 判定。
         if available.contains(&0) {
@@ -210,15 +226,13 @@ fn read_capped_line(
 }
 
 /// 按窗口收集命中：跳过前 `offset` 条，收满 `limit` 条后**再多探一条**用于判定 `has_more`，
-/// 随后立即返回（不扫描剩余文件）。过滤器命中的文件在计数之前即跳过，
-/// 因此分页语义不受影响（被忽略的文件不占窗口名额）。
+/// 随后立即返回（不扫描剩余文件）。调用方保证候选已按忽略规则/文本预过滤，
+/// 被忽略文件不进入 `files`、不占窗口名额，分页语义不受影响。
 fn search_text_in_files(
     files: &[PathBuf],
     root: &Path,
     query: &str,
     window: SearchWindow,
-    filter: &SearchFilter,
-    gitignore: Option<&crate::gitignore::GitignoreMatcher>,
     is_cancelled: &dyn Fn() -> bool,
 ) -> Result<WorkspaceSearchPage, AppError> {
     let query_lower = query.to_lowercase();
@@ -238,14 +252,6 @@ fn search_text_in_files(
         }
 
         let relative = crate::tree::relative_path(root, file);
-        if is_manually_excluded(&relative, &filter.excluded_paths) {
-            continue;
-        }
-        if let Some(matcher) = gitignore {
-            if matcher.is_ignored(&relative, false) {
-                continue;
-            }
-        }
         // ripgrep-style C：流式行扫描（无总大小上限；内存恒为 O(行)）。
         // - 二进制（NUL）即停扫该文件，已得命中保留；
         // - 超长单行截断匹配（病态护栏）；非 UTF-8 按 lossy 尽力匹配，不再整文件跳过。
@@ -259,7 +265,7 @@ fn search_text_in_files(
         let mut reader = BufReader::with_capacity(SEARCH_READ_BUFFER_BYTES, handle);
         let mut line_number: usize = 0;
         loop {
-            let (_newline_hit, eof, saw_nul) = match read_capped_line(
+            let (eof, saw_nul) = match read_capped_line(
                 &mut reader,
                 &mut line_buf,
                 MAX_SEARCH_LINE_BYTES,
@@ -275,11 +281,11 @@ fn search_text_in_files(
             }
             if line_buf.is_empty() {
                 // EOF 且无残留（空文件或尾换行后）：无行可匹配。
-                // 空行（仅 "\n"）的 buf 为 [b'\n'] 非空，会正常进入匹配（恒不命中非空 query）。
+                // 空行（仅 "\n"）的 buf 为 [b'\n'] 非空，会正常进入匹配（恒不命中非空 query）。 // hygiene-allow: intentional \n mention
                 break;
             }
             line_number += 1;
-            // 去行尾 \n / \r（与 str::lines 同语义），lossy 解码后匹配。
+            // 去行尾 \n / \r（与 str::lines 同语义），lossy 解码后匹配。 // hygiene-allow: intentional \n mention
             let mut line_bytes = line_buf.as_slice();
             if let Some(stripped) = line_bytes.strip_suffix(b"\n") {
                 line_bytes = stripped;
@@ -318,7 +324,7 @@ fn search_text_in_files(
 
 /// 仅对给定工作区相对路径集合执行检索：行匹配语义（大小写不敏感 contains、
 /// 行预览截断、全局上限与窗口语义）与 [`search_text`] 一致；候选需通过与全量检索
-/// 相同的忽略/文本/体积过滤。调用方传入的每条路径都会做归一化＋工作区收敛
+/// 相同的忽略/文本（扩展名预过滤、不设体积上限）过滤。调用方传入的每条路径均做归一化＋工作区收敛
 /// 校验（`a/../b` 放行、绝对路径/`..` 逃逸/symlink 跃出/缺失文件一律跳过），
 /// 与 [`search_text`]（经 `collect_text_files` 约束在根内）不对等的旧行为已收敛。
 /// 不存在的路径直接跳过（文件可能在检索后被删除/重命名）。
@@ -351,17 +357,12 @@ pub fn search_in_files(
             .strip_prefix(root)
             .map(|p| p.to_string_lossy().replace('\\', "/"))
             .unwrap_or_default();
-        if is_ignored_relative(&normalized) {
+        if crate::tree::is_builtin_search_ignored_path(&normalized) {
             continue;
         }
         // watcher 重算同样受检索设置约束：被忽略的文件不再回写命中。
-        if is_manually_excluded(&normalized, &filter.excluded_paths) {
+        if is_filtered_out(&normalized, false, filter, matcher.as_ref()) {
             continue;
-        }
-        if let Some(matcher) = matcher.as_ref() {
-            if matcher.is_ignored(&normalized, false) {
-                continue;
-            }
         }
         // ripgrep-style C：显式路径同样不设总大小上限（仅扩展名预过滤）；
         // 二进制由扫描期 NUL 检出。
@@ -370,15 +371,7 @@ pub fn search_in_files(
         }
         files.push(absolute);
     }
-    search_text_in_files(&files, root, query, window, filter, matcher.as_ref(), &|| false)
-}
-
-/// 调用方路径是否命中忽略规则（目录段走 `tree::should_ignore`，与全量一致）。
-fn is_ignored_relative(relative: &str) -> bool {
-    Path::new(&relative.replace('\\', "/")).components().any(|component| match component {
-        Component::Normal(name) => crate::tree::should_ignore(&name.to_string_lossy()),
-        _ => false,
-    })
+    search_text_in_files(&files, root, query, window, &|| false)
 }
 
 /// 把调用方相对路径收敛到工作区内：归一化后仍在根内的放行（含 `a/../b`）；
@@ -634,7 +627,7 @@ mod search_in_files_tests {
     }
 
     #[test]
-    fn search_in_files_scans_large_text_but_skips_binary() {
+    fn search_in_files_scans_large_text_and_previously_ignored_dirs() {
         let tmp = unique_tmp_dir();
         std::fs::create_dir_all(tmp.join("target")).unwrap();
         std::fs::write(tmp.join("target").join("built.txt"), b"needle built").unwrap();
@@ -655,7 +648,10 @@ mod search_in_files_tests {
         .unwrap()
         .hits;
         let paths: Vec<&str> = hits.iter().map(|h| h.path.as_str()).collect();
-        assert!(!paths.iter().any(|p| p.starts_with("target/")), "ignored dir must skip");
+        assert!(
+            paths.contains(&"target/built.txt"),
+            "project dir must be searchable when gitignore/manual filter allows it, got {paths:?}"
+        );
         assert!(paths.contains(&"huge.txt"), "large text must hit, got {paths:?}");
         let mixed: Vec<&WorkspaceSearchHit> =
             hits.iter().filter(|h| h.path == "mixed.txt").collect();
@@ -962,16 +958,8 @@ mod search_window_tests {
         // 直接测私有 `search_text_in_files`：公开 `search_in_files` 固定传 `&|| false`。
         let tmp = fixture();
         let files = vec![tmp.join("a.txt")];
-        let page = search_text_in_files(
-            &files,
-            &tmp,
-            "needle",
-            SearchWindow::default(),
-            &SearchFilter::default(),
-            None,
-            &|| true,
-        )
-        .unwrap();
+        let page = search_text_in_files(&files, &tmp, "needle", SearchWindow::default(), &|| true)
+            .unwrap();
         assert!(page.has_more, "cancelled page must not claim exhausted");
         cleanup(&tmp);
     }
@@ -1043,6 +1031,92 @@ mod search_filter_tests {
         .unwrap();
         assert_eq!(page.hits.len(), 1);
         assert_eq!(page.hits[0].path, "a.txt");
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn project_dirs_are_controlled_by_gitignore_toggle_and_manual_ignore() {
+        let tmp = unique_tmp_dir();
+        let dirs = ["out", "target", "node_modules", "dist", "build", ".next"];
+        for dir in dirs {
+            std::fs::create_dir_all(tmp.join(dir)).unwrap();
+            std::fs::write(tmp.join(dir).join("hit.txt"), b"needle in dir").unwrap();
+        }
+        std::fs::write(tmp.join("keep.txt"), b"needle keep").unwrap();
+        std::fs::write(tmp.join(".gitignore"), b"out/\n").unwrap();
+
+        let on =
+            search_text(&tmp, "needle", SearchWindow::default(), &SearchFilter::default()).unwrap();
+        let on_paths: Vec<&str> = on.hits.iter().map(|h| h.path.as_str()).collect();
+        assert!(
+            !on_paths.iter().any(|p| p.starts_with("out/")),
+            ".gitignore on must hide out/, got {on_paths:?}"
+        );
+        assert!(
+            on_paths.contains(&"target/hit.txt"),
+            "generic dirs must not be hardcoded-hidden, got {on_paths:?}"
+        );
+
+        let off_filter = SearchFilter { excluded_paths: Vec::new(), use_gitignore: false };
+        let off = search_text(&tmp, "needle", SearchWindow::default(), &off_filter).unwrap();
+        let off_paths: Vec<&str> = off.hits.iter().map(|h| h.path.as_str()).collect();
+        for dir in dirs {
+            let expected = format!("{dir}/hit.txt");
+            assert!(
+                off_paths.iter().any(|p| *p == expected),
+                "gitignore off must search {expected}, got {off_paths:?}"
+            );
+        }
+        assert!(off_paths.contains(&"keep.txt"));
+
+        let manual_filter =
+            SearchFilter { excluded_paths: vec!["target".to_string()], use_gitignore: false };
+        let manual = search_text(&tmp, "needle", SearchWindow::default(), &manual_filter).unwrap();
+        let manual_paths: Vec<&str> = manual.hits.iter().map(|h| h.path.as_str()).collect();
+        assert!(!manual_paths.iter().any(|p| p.starts_with("target/")));
+        assert!(manual_paths.contains(&"out/hit.txt"), "manual filter must not hide other dirs");
+
+        let in_files = search_in_files(
+            &tmp,
+            &["out/hit.txt".to_string(), "target/hit.txt".to_string()],
+            "needle",
+            SearchWindow::default(),
+            &off_filter,
+        )
+        .unwrap();
+        assert_eq!(
+            in_files.hits.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(),
+            vec!["out/hit.txt", "target/hit.txt"]
+        );
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn git_and_adl_internal_logs_remain_builtin_excluded() {
+        let tmp = unique_tmp_dir();
+        for dir in [".git/objects", ".adl-logs", ".adl-cache", "logs", "test-artifacts"] {
+            std::fs::create_dir_all(tmp.join(dir)).unwrap();
+            std::fs::write(tmp.join(dir).join("noise.txt"), b"needle noise").unwrap();
+        }
+        std::fs::write(tmp.join("debug-logs.txt"), b"needle root log").unwrap();
+        std::fs::write(tmp.join("keep.txt"), b"needle keep").unwrap();
+        let off_filter = SearchFilter { excluded_paths: Vec::new(), use_gitignore: false };
+
+        let page = search_text(&tmp, "needle", SearchWindow::default(), &off_filter).unwrap();
+        assert_eq!(
+            page.hits.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(),
+            vec!["keep.txt"],
+            "builtin .git/app-log protection must stay even with gitignore off"
+        );
+        let in_files = search_in_files(
+            &tmp,
+            &[".git/objects/noise.txt".to_string(), ".adl-logs/noise.txt".to_string()],
+            "needle",
+            SearchWindow::default(),
+            &off_filter,
+        )
+        .unwrap();
+        assert!(in_files.hits.is_empty(), "in-files recompute must keep builtin exclusion");
         cleanup(&tmp);
     }
 }

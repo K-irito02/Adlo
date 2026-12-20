@@ -25,7 +25,9 @@ export class PreviewServiceError extends Error {
 export const MAX_TREE_DEPTH = 64;
 export const MAX_TREE_NODES = 200_000;
 export const MAX_COLLECTED_FILES = 50_000;
-export const IGNORED_DIRS = new Set([
+// 仅 retrieval snapshot 的批量收集保留通用构建目录预过滤；文件树（listTree）不隐藏任何
+// 目录，检索（collectTextFiles）由内置保护 + `.gitignore`/手动名单决定（与 Rust 对齐）。
+export const RETRIEVAL_IGNORED_DIRS = new Set([
   '.git',
   'target',
   'node_modules',
@@ -116,14 +118,8 @@ export async function inferWorkspaceType(
     ['build.gradle', 'java'],
   ];
   for (const [marker, workspaceType] of markers) {
-    if (
-      ROOT_MARKERS.includes(marker) ||
-      marker === 'requirements.txt' ||
-      marker === 'build.gradle'
-    ) {
-      if (await pathExists(path.join(rootPath, marker))) {
-        return workspaceType;
-      }
+    if (await pathExists(path.join(rootPath, marker))) {
+      return workspaceType;
     }
   }
   return 'unknown';
@@ -142,57 +138,107 @@ export async function listTree(
   rootPath: string,
 ): Promise<import('../src/kernel/index').WorkspaceTreeNode[]> {
   let remaining = MAX_TREE_NODES;
+  const ancestors = new Set<string>();
+  let rootReal: string;
+  try {
+    rootReal = await fs.realpath(rootPath);
+  } catch {
+    rootReal = rootPath;
+  }
   return listTreeInner(
     rootPath,
     rootPath,
+    rootReal,
     0,
     () => remaining,
     (next) => {
       remaining = next;
     },
+    ancestors,
   );
 }
 
 async function listTreeInner(
   rootPath: string,
   currentPath: string,
+  currentReal: string,
   depth: number,
   getRemaining: () => number,
   setRemaining: (value: number) => void,
+  ancestors: Set<string>,
 ): Promise<import('../src/kernel/index').WorkspaceTreeNode[]> {
   if (getRemaining() === 0 || depth > MAX_TREE_DEPTH) return [];
-  let entries;
+  // 祖先链循环防护：沿当前递归栈已出现同一真实目录即停止展开，节点本身仍保留
+  //（children 为空），与 Rust `list_tree_inner` 同语义。普通目录的真实路径可由父级
+  // 拼接得到，避免每目录一次 realpath 调用。
+  if (ancestors.has(currentReal)) return [];
+  ancestors.add(currentReal);
   try {
-    entries = await fs.readdir(currentPath, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  const nodes: import('../src/kernel/index').WorkspaceTreeNode[] = [];
-  for (const entry of entries) {
-    if (IGNORED_DIRS.has(entry.name)) continue;
-    if (entry.isSymbolicLink()) continue;
-    if (getRemaining() === 0) break;
-    const entryPath = path.join(currentPath, entry.name);
-    const nodePath = relativePath(rootPath, entryPath);
-    setRemaining(getRemaining() - 1);
-    if (entry.isDirectory()) {
-      nodes.push({
-        path: nodePath,
-        name: entry.name,
-        kind: 'directory',
-        children: await listTreeInner(rootPath, entryPath, depth + 1, getRemaining, setRemaining),
-      });
-      continue;
+    let entries;
+    try {
+      entries = await fs.readdir(currentPath, { withFileTypes: true });
+    } catch {
+      return [];
     }
-    if (entry.isFile()) {
+    const nodes: import('../src/kernel/index').WorkspaceTreeNode[] = [];
+    for (const entry of entries) {
+      if (getRemaining() === 0) break;
+      const entryPath = path.join(currentPath, entry.name);
+      const nodePath = relativePath(rootPath, entryPath);
+      let isDirectory = entry.isDirectory();
+      let isFile = entry.isFile();
+      if (entry.isSymbolicLink()) {
+        try {
+          const target = await fs.stat(entryPath);
+          isDirectory = target.isDirectory();
+          isFile = target.isFile();
+        } catch {
+          continue;
+        }
+      }
+      if (!isDirectory && !isFile) continue;
+      setRemaining(getRemaining() - 1);
+      if (isDirectory) {
+        // node_modules 内的符号链接目录（pnpm 链接农场）只展示节点不展开：数千个指向
+        // `.pnpm` 的别名会把树膨胀到数十万节点（与 Rust `should_skip_symlink_expansion` 对齐）。
+        const skipSymlinkExpansion =
+          entry.isSymbolicLink() && nodePath.split('/').includes('node_modules');
+        let childReal = path.join(currentReal, entry.name);
+        if (entry.isSymbolicLink() && !skipSymlinkExpansion) {
+          try {
+            childReal = await fs.realpath(entryPath);
+          } catch {
+            // 保持父级拼接的降级路径。
+          }
+        }
+        nodes.push({
+          path: nodePath,
+          name: entry.name,
+          kind: 'directory',
+          children: skipSymlinkExpansion
+            ? []
+            : await listTreeInner(
+                rootPath,
+                entryPath,
+                childReal,
+                depth + 1,
+                getRemaining,
+                setRemaining,
+                ancestors,
+              ),
+        });
+        continue;
+      }
       nodes.push({ path: nodePath, name: entry.name, kind: 'file', children: [] });
     }
+    nodes.sort((left, right) => {
+      if (left.kind !== right.kind) return left.kind === 'directory' ? -1 : 1;
+      return left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
+    });
+    return nodes;
+  } finally {
+    ancestors.delete(currentReal);
   }
-  nodes.sort((left, right) => {
-    if (left.kind !== right.kind) return left.kind === 'directory' ? -1 : 1;
-    return left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
-  });
-  return nodes;
 }
 
 export async function readFile(
@@ -415,9 +461,7 @@ export async function deleteFileEntry(rootPath: string, relativePath: string): P
     const psPath = target.replace(/'/g, "''");
     const isDir = fsSync.statSync(target).isDirectory();
     const method = isDir ? 'DeleteDirectory' : 'DeleteFile';
-    const args = isDir
-      ? `'${psPath}','OnlyErrorDialogs','SendToRecycleBin'`
-      : `'${psPath}','OnlyErrorDialogs','SendToRecycleBin'`;
+    const args = `'${psPath}','OnlyErrorDialogs','SendToRecycleBin'`;
     await new Promise<void>((resolve, reject) => {
       const child = spawn(
         'powershell',
@@ -572,12 +616,11 @@ export async function collectTextFiles(
   rootPath: string,
   currentPath: string,
   results: string[],
+  allow: (relative: string, isDir: boolean) => boolean,
 ): Promise<void> {
   // ripgrep-style C（仅检索调用）：不设总大小上限、不预读内容探可读性；
-  // 体积/二进制判定下沉到扫描期（NUL 即停）与单行护栏。此处只做目录/链接/数量过滤。
-  // 有意与 Rust 不完全一致（P4-R1-R3，dev-preview 限定）：
-  // Rust 枚举仍用扩展名 deny-list + 全量 ignored_dirs 预过滤，本函数不过滤扩展名、
-  // 忽略目录集更小——二进制靠扫描期 NUL 拦截，结果等价，仅多几次无害 open。
+  // 体积/二进制判定下沉到扫描期（NUL 即停）与单行护栏。遍历期应用 allow 谓词
+  // （内置保护 + 手动忽略 + .gitignore 均由调用方传入；目录命中即整棵剪枝）。
   let entries;
   try {
     entries = await fs.readdir(currentPath, { withFileTypes: true });
@@ -586,13 +629,16 @@ export async function collectTextFiles(
   }
   for (const entry of entries) {
     if (results.length >= MAX_COLLECTED_FILES) return;
-    if (IGNORED_DIRS.has(entry.name) || entry.isSymbolicLink()) continue;
+    if (entry.isSymbolicLink()) continue;
     const entryPath = path.join(currentPath, entry.name);
+    const relative = relativePath(rootPath, entryPath);
     if (entry.isDirectory()) {
-      await collectTextFiles(rootPath, entryPath, results);
+      if (!allow(relative, true)) continue;
+      await collectTextFiles(rootPath, entryPath, results, allow);
       continue;
     }
     if (!entry.isFile()) continue;
+    if (!allow(relative, false)) continue;
     results.push(entryPath);
   }
 }
@@ -650,7 +696,7 @@ async function collectInner(
   }
 
   for (const entry of entries) {
-    if (IGNORED_DIRS.has(entry.name) || entry.isSymbolicLink()) continue;
+    if (RETRIEVAL_IGNORED_DIRS.has(entry.name) || entry.isSymbolicLink()) continue;
     const entryPath = path.join(currentPath, entry.name);
     const nodePath = relativePath(rootPath, entryPath);
 
@@ -696,14 +742,11 @@ async function collectInner(
 
     try {
       const fd = await fs.open(entryPath, 'r');
-      const buffer = Buffer.alloc(4096);
-      const { bytesRead } = await fd.read(buffer, 0, 4096, 0);
       await fd.close();
-      Buffer.from(buffer.subarray(0, bytesRead)).toString('utf8');
       files.push(entryPath);
       setRemaining({ fileRemaining: fr - 1 });
     } catch {
-      // Binary file, skip
+      // 不可读文件跳过，不阻塞检索快照构建。
     }
   }
 }

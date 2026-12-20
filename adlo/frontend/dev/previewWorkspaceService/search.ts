@@ -11,6 +11,7 @@ import type {
 import { normalizeSearchWindow, paginateSearchHits } from '../../src/shared/ipc/searchWindow';
 import {
   createGitignoreMatcher,
+  isBuiltinSearchIgnoredPath,
   isSearchPathExcluded,
   type GitignoreRuleSet,
 } from '../../src/shared/ipc/searchIgnore';
@@ -39,11 +40,9 @@ async function loadGitignoreChain(rootPath: string): Promise<GitignoreRuleSet[]>
       continue;
     }
     const abs = dir === '' ? rootPath : join(rootPath, dir);
-    let entries: Array<{ name: string; isDirectory: boolean }>;
+    let entries;
     try {
-      entries = (await fs.readdir(abs, { withFileTypes: true }))
-        .filter((e) => e.isDirectory() || e.name === '.gitignore')
-        .map((e) => ({ name: e.name, isDirectory: e.isDirectory() }));
+      entries = await fs.readdir(abs, { withFileTypes: true });
     } catch {
       continue;
     }
@@ -53,7 +52,7 @@ async function loadGitignoreChain(rootPath: string): Promise<GitignoreRuleSet[]>
           continue;
         }
         stack.push(dir === '' ? entry.name : `${dir}/${entry.name}`);
-      } else {
+      } else if (entry.name === '.gitignore') {
         const fileAbs = join(abs, entry.name);
         try {
           // 与 Rust 同值：超大文件跳过，避免整读进内存（事项 M4）。
@@ -69,23 +68,25 @@ async function loadGitignoreChain(rootPath: string): Promise<GitignoreRuleSet[]>
       }
     }
   }
-  // 栈是 LIFO：按 baseDir 深度排序保证根在前、深层在后（同级顺序无关）。
+  // 栈是 LIFO：按 baseDir 路径长度排序（祖先路径更短）保证根在前、深层在后（同级顺序无关）。
   sets.sort((a, b) => a.baseDir.length - b.baseDir.length);
   return sets;
 }
 
-/** 过滤器生效：手动名单与 `.gitignore` 并集，命中即跳过（窗口截断之前）。 */
+/** 过滤器生效：内置保护 + 手动名单 + `.gitignore` 并集，命中即跳过（窗口截断之前）。 */
 function makeFileAllowed(
   filter: WorkspaceSearchFilter | undefined,
   gitignore: ((path: string, isDir: boolean) => boolean) | undefined,
-): (relative: string) => boolean {
+): (relative: string, isDir?: boolean) => boolean {
   const excluded = filter?.excludedPaths ?? [];
-  const useGitignore = filter?.useGitignore ?? true;
-  return (relative: string) => {
+  return (relative: string, isDir = false) => {
+    if (isBuiltinSearchIgnoredPath(relative)) {
+      return false;
+    }
     if (isSearchPathExcluded(relative, excluded)) {
       return false;
     }
-    if (useGitignore && gitignore && gitignore(relative, false)) {
+    if (gitignore && gitignore(relative, isDir)) {
       return false;
     }
     return true;
@@ -106,7 +107,7 @@ async function resolveGitignore(
  * 流式扫描单文件（ripgrep-style C，与 Rust search.rs 同语义）：
  * 无总大小上限（内存恒 O(行)）；NUL 即停扫该文件但保留已得命中；
  * 超 8MB 单行截断匹配；非 UTF-8 按 lossy（Buffer.toString 默认替换）尽力匹配；
- * CRLF 按 \n 分行再去尾 \r（与 Rust strip 同语义）。
+ * CRLF 按 \n 分行再去尾 \r（与 Rust strip 同语义）。 // hygiene-allow: intentional \n mention
  * @returns true 表示已达 ceiling（调用方直接分页返回）。
  */
 async function scanFileHits(
@@ -196,15 +197,12 @@ export async function searchText(
   const { offset, limit } = normalizeSearchWindow(window);
   const ceiling = offset + limit + 1;
   const files: string[] = [];
-  await collectTextFiles(rootPath, rootPath, files);
   const allowed = makeFileAllowed(filter, await resolveGitignore(rootPath, filter));
+  await collectTextFiles(rootPath, rootPath, files, allowed);
   const needle = query.toLowerCase();
   const hits: WorkspaceSearchHit[] = [];
   for (const filePath of files) {
     const workspaceRelativePath = relativePath(rootPath, filePath);
-    if (!allowed(workspaceRelativePath)) {
-      continue;
-    }
     // ripgrep-style C（与 Rust 同形）：流式扫描，无总大小上限；单文件读错/
     // 二进制即跳过（scanFileHits 内部处理），不能让一个文件拖垮整轮检索。
     if (await scanFileHits(filePath, workspaceRelativePath, needle, ceiling, hits)) {
@@ -241,7 +239,7 @@ export async function searchInFiles(
       continue;
     }
     // watcher 重算同样受检索设置约束：被忽略的文件不再回写命中。
-    if (!allowed(normalizePath(rel))) {
+    if (!allowed(normalizePath(rel), false)) {
       continue;
     }
     // ripgrep-style C：流式扫描（不存在/无权限/二进制由 scanFileHits 内部跳过）。

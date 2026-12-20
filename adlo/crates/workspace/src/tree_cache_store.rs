@@ -5,8 +5,11 @@ use adl_errors::AppError;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-/// 单行树 JSON 字节上限（8MB）：超限拒绝写入，返回 `Ok` 并记 `debug`，不报错。
-const MAX_TREE_JSON_BYTES: usize = 8 * 1024 * 1024;
+/// 单行树 JSON 字节上限（64MB）：超限拒绝写入，返回 `Ok` 并记 `debug`，不报错。
+/// 文件树完整展示真实目录（含 node_modules / .git / 构建产物）后，大型工作区
+/// （如 MediaWorkspace：约 15.8 万节点、JSON ≈ 29MB）会超过旧的 8MB 硬上限，
+/// 导致缓存被静默拒写、每次启动都重新全量扫描；按 MAX_TREE_NODES 上限留足余量。
+const MAX_TREE_JSON_BYTES: usize = 64 * 1024 * 1024;
 
 const DB_FILE_NAME: &str = "tree-cache.db";
 
@@ -268,7 +271,9 @@ mod tests {
     fn oversized_row_is_refused_silently() {
         let dir = unique_tmp_dir("tc-big");
         let store = TreeCacheStore::open(&dir).unwrap();
-        let big = "x".repeat(8 * 1024 * 1024 + 1);
+        // 文件树完整展示后大型工作区可达 ~29MB（MediaWorkspace 实测）；上限须留足余量。
+        const { assert!(MAX_TREE_JSON_BYTES >= 32 * 1024 * 1024) };
+        let big = "x".repeat(MAX_TREE_JSON_BYTES + 1);
         store.put("/ws/a", &big, 1000).unwrap();
         assert!(store.get("/ws/a").unwrap().is_none());
     }

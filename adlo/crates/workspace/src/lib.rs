@@ -37,8 +37,7 @@ pub use search::{
 };
 pub use tree::{
     build_retrieval_snapshot, build_retrieval_snapshot_async, invalidate_tree_cache, list_tree,
-    list_tree_cached_stale_ok, list_tree_force, list_tree_fresh, remove_tree_cache_row,
-    tree_cache_dir, tree_cache_dir_env_override,
+    list_tree_cached_stale_ok, list_tree_force, list_tree_fresh, tree_cache_dir_env_override,
 };
 pub use watch::{FilesChangedBatch, WorkspaceWatcher, resolve_git_dirs};
 
@@ -46,8 +45,8 @@ use adl_errors::AppError;
 use adl_types::FileOutlineItem;
 
 pub fn outline(root: &Path, relative_path: &str) -> Result<Vec<FileOutlineItem>, AppError> {
-    // 大纲解析锁定 1MB（Phase 4 审查 R7）：read_file 的 8MB 只服务用户主动打开，
-    // outline 走检索级门限，避免 8MB 全量 walk 拖慢后台任务。
+    // 大纲解析锁定 1MB（Phase 4 审查 R7）：read_file 走 8MB 面向主动打开/预览；
+    // outline 走 1MB 后台批量门限，避免全量读大文件拖慢后台任务。
     let content = adl_fs_ops::read_text_file(root, relative_path, DEFAULT_MAX_FILE_BYTES)?;
     let total_lines = content.lines().count().max(1);
     adl_outline::outline(&content, relative_path, total_lines)
@@ -56,15 +55,16 @@ pub fn outline(root: &Path, relative_path: &str) -> Result<Vec<FileOutlineItem>,
 use adl_types::WorkspaceFileDocument;
 use std::path::Path;
 
-/// 检索/树扫描/大纲共用门限（1MB）：语义是"后台批量通道上限"，
-/// 不要把它也提到 8MB；用户主动开文件走下面的 TEXT/MEDIA 常量。
-/// 变更预览的 current/base 双侧同样走 8MB（事项3）：读到之后是否渲染由前端
-/// HeavyPreviewGate（1M 字符确认门）决定，后端不再先于确认门拒掉。
+/// 大纲解析与 retrieval snapshot 共用的后台批量门限（1MB）：避免全量读大文件拖慢后台任务，
+/// 不要把它也提到 8MB。搜索与文件树枚举不走此门限（检索不设总大小上限，仅做扩展名/NUL/
+/// 单行护栏）；变更预览与主动开文件走下面的 8MB 常量（读到后由前端 HeavyPreviewGate
+/// 决定是否渲染）。
 pub(crate) const DEFAULT_MAX_FILE_BYTES: u64 = 1024 * 1024;
 
-/// 开文件文本上限（8MB）：搜索/树扫描/变更预览继续共用上面的 1MB，
-/// 只有用户主动打开文件的 read_file 走这里；超 1MB 内容由前端重型门
-/// 先提示、确认后才渲染，避免大文件解码/高亮卡住界面。
+/// 文本读取上限（8MB）：供 read_file、变更预览 current/base 与本 crate 的其它文本读写路径共用；
+/// 超过 8MB 由后端直接拒绝（文本读取返回 InvalidInput，git base blob 预览返回 Workspace 错误），
+/// 未超限的大文件由前端重型门（HeavyPreviewGate）先提示、确认后才渲染，避免大文件解码/高亮卡住界面。
+/// 搜索与文件树枚举不走此门限（检索不设总大小上限）。
 pub(crate) const DEFAULT_MAX_TEXT_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
 pub fn read_file(root: &Path, relative_path: &str) -> Result<WorkspaceFileDocument, AppError> {
@@ -692,7 +692,7 @@ mod tests {
 
     #[test]
     fn outline_keeps_1mb_limit_for_large_text() {
-        // 大纲锁定检索级门限：2MB 文本 outline 应拒绝而非全量解析（R7）。
+        // 大纲锁定 1MB 后台批量门限：2MB 文本 outline 应拒绝而非全量解析（R7）。
         let dir = std::env::temp_dir()
             .join(format!("adl-workspace-outline-limit-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();

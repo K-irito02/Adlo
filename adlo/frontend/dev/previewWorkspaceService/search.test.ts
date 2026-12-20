@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -16,6 +16,72 @@ describe('preview searchInFiles', () => {
     expect(page2.hits.map((h) => h.line)).toEqual([3]);
     expect(page2.hasMore).toBe(false);
     rmSync(root, { recursive: true, force: true });
+  });
+
+  it('project dirs follow filter settings while builtin git/app logs stay excluded', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'adl-preview-search-filter-'));
+    for (const dir of [
+      'out',
+      'target',
+      'node_modules',
+      'dist',
+      'build',
+      '.git/objects',
+      '.adl-logs',
+      '.adl-cache',
+      'logs',
+      'test-artifacts',
+    ]) {
+      mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, dir, 'hit.txt'), 'needle here');
+    }
+    writeFileSync(join(root, 'keep.txt'), 'needle keep');
+    writeFileSync(join(root, '.gitignore'), 'out/\n');
+    try {
+      const defaultPage = await searchText(root, 'needle');
+      const defaultPaths = defaultPage.hits.map((hit) => hit.path);
+      expect(defaultPaths).not.toContain('out/hit.txt');
+      expect(defaultPaths).toEqual(
+        expect.arrayContaining(['keep.txt', 'target/hit.txt', 'node_modules/hit.txt']),
+      );
+      for (const builtin of [
+        '.git/objects/hit.txt',
+        '.adl-logs/hit.txt',
+        '.adl-cache/hit.txt',
+        'logs/hit.txt',
+        'test-artifacts/hit.txt',
+      ]) {
+        expect(defaultPaths).not.toContain(builtin);
+      }
+
+      const off = { excludedPaths: [], useGitignore: false };
+      const offPaths = (await searchText(root, 'needle', undefined, off)).hits.map(
+        (hit) => hit.path,
+      );
+      for (const dir of ['out', 'target', 'node_modules', 'dist', 'build']) {
+        expect(offPaths).toContain(`${dir}/hit.txt`);
+      }
+      expect(offPaths).not.toContain('.git/objects/hit.txt');
+      expect(offPaths).not.toContain('.adl-logs/hit.txt');
+
+      const manual = { excludedPaths: ['target'], useGitignore: false };
+      const manualPaths = (await searchText(root, 'needle', undefined, manual)).hits.map(
+        (hit) => hit.path,
+      );
+      expect(manualPaths).not.toContain('target/hit.txt');
+      expect(manualPaths).toContain('out/hit.txt');
+
+      const inFiles = await searchInFiles(
+        root,
+        ['out/hit.txt', 'target/hit.txt', '.git/objects/hit.txt', '.adl-logs/hit.txt'],
+        'needle',
+        undefined,
+        off,
+      );
+      expect(inFiles.hits.map((hit) => hit.path).sort()).toEqual(['out/hit.txt', 'target/hit.txt']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('skips traversal escapes and missing files without failing the batch', async () => {

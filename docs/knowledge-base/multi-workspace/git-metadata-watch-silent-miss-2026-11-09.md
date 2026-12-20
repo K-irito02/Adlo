@@ -8,7 +8,7 @@
 
 ## 根因
 
-1. `.git` 被监听根整体忽略：`crates/workspace/src/tree.rs` `ignored_dirs()` 含 `.git`（Rust / adl-server，Tauri 桌面与浏览器连真服务器共用）；dev 预览 Node watcher 同样把 `.git` 列入 `IGNORED_DIRS`。
+1. `.git` 被根 watcher 内置保护忽略：Rust 侧由 `crates/workspace/src/tree.rs` 的 `is_builtin_search_ignored_dir` 维护（2026-12-20 起不再复用文件树忽略清单；文件树本身全量展示 `.git`，见 [ADR-0056](../../adr/0056-full-file-tree-and-layered-search-ignore.md)），dev 预览 watcher 共用前端 `isBuiltinSearchIgnoredPath`。
 2. `git commit` / `git push` / `git checkout` 等操作**不写工作树一个字节**，只改 `.git`（refs/**、logs/**、packed-refs、HEAD、index）——工作树 watcher 一条事件都没有，`refreshGitSnapshot` 不触发，变更面板停留在操作前的快照。
 3. push 本身不改变快照（ahead/behind 恒为 `None`）；让「文件从面板消失」的是 commit，而 commit 也只动 `.git`。
 4. **linked worktree**（本仓 slot-1 自身）形态更特殊：`.git` 是 **gitdir 指针文件**，真实的 HEAD/index/logs 在 worktree 专属 gitdir（`<主仓>/.git/worktrees/<name>/`），`refs/**`/`packed-refs`/`logs/**` 在共享主仓 `.git`——两者都不在工作区根下，仅 watch 根覆盖不到任何提交信号。
