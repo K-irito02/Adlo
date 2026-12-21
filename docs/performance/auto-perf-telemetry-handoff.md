@@ -3,6 +3,7 @@
 > 撰写时间：2026-12-18 21:54:29（slot-1 工作树）
 > 更新：2026-12-18 P4 审查完成（R1 backend rev3 / frontend rev5、R2 双 scope rev3 均零问题；完整门禁 218 文件 / 2288 用例通过）；本文与进度文件同步。
 > **2026-12-20 状态变更（ADR 0056）**：自动性能遥测改为**默认关闭**——正式发布构建在编译期关闭能力；仅本地测试构建 / dev 在显式请求（`ADL_PERF_TELEMETRY=1` 或 `--perf-telemetry`）时启动。已修复 `stopPerfSampling` 未释放 observer/lag timer（B-12）；`window.__adlPerf` 手动入口、有界 `PerfLog` 与预览路由保留；v0.1.7 及以前已生成的 `perf-logs-*.jsonl` 不自动删除。
+> **2026-12-22 追加**：终端迁移到 libghostty-vt 后，`PerfSample.terminals` / `terminalRate` 新增输入、焦点、IME 组字、resize、画布重设、渲染器类型/几何、降级与 WS/协议错误诊断字段（§3 表已更新），便于本地长测后 Agent 直接读 `perf-logs-*.jsonl` 定位输入失效、尺寸拉伸与渲染回退。
 > 状态声明：以下结论在撰写时成立；分支、提交、文件行号与运行状态可能已变化。开始调查前先核对：`git status --short && git log --oneline -5`，并通读 [进度文件](../root-cause-to-close/2026-12/progress-2026-12-18-202344.md) 与本轮 [进度文件](../root-cause-to-close/2026-12/progress-2026-12-20-213844.md)。
 
 ## 1. 这份文档解决什么问题
@@ -54,10 +55,10 @@ Adlo 长时间使用后出现**整体 UI 变慢 / 鼠标悬停反馈动效延迟
 | `longTaskDeltaCount` / `longTaskDeltaTotalMs` / `longTaskDeltaMaxMs` | **本 10s 窗口内**新增长任务 | 看卡顿时间点所在窗口是否有长任务；单项 > 200ms 人眼会看到掉帧 |
 | `eventLoopLagMs` | 1 秒定时器最近一次实际延迟 | 持续 > 50ms 说明主线程被长任务占住，和 hover 延迟最相关 |
 | `maxEventLoopLagMs` | 本 10s 窗口内观测到的最大延迟 | 捕获两次采样之间的瞬时卡顿；注意窗口最小化/系统休眠恢复可能出现一次性 spike，需结合时间点判断 |
-| `terminalRate` | 本窗口终端总量差分：`frameDelta/byteDelta/flushDelta/intervalMs/framesPerSec/bytesPerSec/flushesPerSec` | 首次样本为 `null`；看输出帧/字节/落地速率是否异常高，是否与卡顿窗口重叠 |
-| `terminals.totals` | 全局累计帧数/字节/落地次数/最大 flush | 相邻样本差分观察长期输出速率 |
-| `terminals.sessions[]` | 每会话 `frameCount` / `byteCount` / `flushCount` / `flushByteCount` / `maxFlushMs` / `backlogBytes` / `hidden` | `backlogBytes > 2 MiB` 且不回落 = 该终端解析跟不上/被降级；`hidden=true` 按 8 KiB/帧预算属预期；`maxFlushMs >100ms` = 主线程停顿来源；关注残留会话计数 |
-| `terminals.pool.size` | xterm 实例池大小 | 关闭标签/窗格后应下降；只增不减 = 池释放缺口 |
+| `terminalRate` | 本窗口终端总量差分：`frameDelta/byteDelta/flushDelta` 与 `inputKeyDelta/inputTextCharsDelta/inputPasteDelta/resizeDelta/rendererResizeDelta/composingSkipDelta`、`intervalMs`、`framesPerSec/bytesPerSec/flushesPerSec`；首次样本为 `null`；看输出/输入/尺寸操作速率是否异常高，是否与卡顿窗口重叠 |
+| `terminals.totals` | 全局累计帧数/字节/落地次数/最大 flush，以及输入按键/文本/粘贴/组字跳过、焦点增减、组字 start/update/end、resize 请求/画布重设、渲染器降级、协议/WS/error 帧计数；相邻样本差分观察长期速率，口径与判读见 [terminal-libghostty-vt-perf.md §3](./terminal-libghostty-vt-perf.md#3-性能与诊断遥测字段新终端链路口径) |
+| `terminals.sessions[]` | 每会话 `frameCount/byteCount/flushCount/flushByteCount/maxFlushMs/lastFlushAt`、输入/焦点/组字/resize/画布重设计数、`rendererKind`、`cols/rows`、`viewportWidth/viewportHeight/dpr`、`cellWidth/cellHeight`、`lastInputAt/lastResizeAt/lastRenderAt`、`backlogBytes/inFlightBytes/hidden`；输入不动查焦点/组字计数，画面异常查 rendererKind/几何字段，`hidden=true` 属预期且 `flushCount` 不应增长；关注残留会话计数 |
+| `terminals.pool.size` | xterm 已移除，恒为 0；终端视图数量看 `sessions` 条目 |
 
 ### 真实长时问题排查建议流程
 

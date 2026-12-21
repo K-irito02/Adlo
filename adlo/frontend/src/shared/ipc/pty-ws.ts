@@ -78,6 +78,20 @@ export interface PtyWsClientOptions {
   maxReconnectDelayMs?: number;
 }
 
+interface PtyWsDiagnosticsHook {
+  onDecodeError(error: unknown): void;
+  onWsError(): void;
+  onReconnectScheduled(): void;
+  onErrorFrame(message: string): void;
+}
+
+let diagnosticsHook: PtyWsDiagnosticsHook | null = null;
+
+/** 供应用层遥测注册只读诊断钩子（shared 层不反向依赖 app）。 */
+export function setPtyWsDiagnosticsHook(hook: PtyWsDiagnosticsHook | null): void {
+  diagnosticsHook = hook;
+}
+
 /** Numeric WebSocket readyState constants (avoids depending on a global). */
 const WS_CONNECTING = 0;
 const WS_OPEN = 1;
@@ -236,7 +250,8 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
     };
     try {
       frame = JSON.parse(raw) as typeof frame;
-    } catch {
+    } catch (error) {
+      diagnosticsHook?.onDecodeError(error);
       return;
     }
     // 心跳 pong 响应：仅刷新最后 pong 时间
@@ -346,6 +361,7 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
       }
       case 'error': {
         const message = frame.message ?? 'PTY server error';
+        diagnosticsHook?.onErrorFrame(message);
         // 带 sessionId 的错误来自 input/resize/kill 等点对点操作（服务端发错必带 sid，
         // 见 dispatch_frame），与排队中的 create 无关：只记录，不归因。
         // 空串 sid 视为无 ID（服务端从不以空串发错），走下面的无 ID 归因。
@@ -386,6 +402,7 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
       const frame = decodeRenderFrame(bytes);
       frameListeners.forEach((fn) => fn(frame));
     } catch (error) {
+      diagnosticsHook?.onDecodeError(error);
       console.warn('[pty-ws] failed to decode binary frame', error);
     }
   }
@@ -453,6 +470,7 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
         stopHeartbeat();
         socket = null;
         if (!closed) {
+          diagnosticsHook?.onReconnectScheduled();
           reconnectTimer = setTimeout(() => {
             reconnectTimer = null;
             ensureConnected();
@@ -462,6 +480,7 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
       }
     };
     ws.onerror = (event) => {
+      diagnosticsHook?.onWsError();
       console.error('PTY WebSocket error:', event);
       // `onclose` always follows an error; nothing else to do here.
     };

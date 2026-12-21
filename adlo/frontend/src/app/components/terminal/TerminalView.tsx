@@ -43,7 +43,18 @@ import {
   dropSessionCounters,
   recordOutputFlush,
   recordOutputFrame,
+  recordTerminalComposingSkip,
+  recordTerminalComposition,
+  recordTerminalFocus,
+  recordTerminalInputKey,
+  recordTerminalInputText,
+  recordTerminalPaste,
+  recordTerminalRenderState,
+  recordTerminalRendererFallback,
+  recordTerminalRendererResize,
+  recordTerminalResizeRequest,
   setTerminalSessionHidden,
+  setTerminalSessionRendererKind,
 } from '@features/terminal/terminalPerfCounters';
 
 const EMPTY_SEARCH_RESULT = {
@@ -212,6 +223,7 @@ export function TerminalView({
   const perfSessionIdRef = useRef('');
   const perfPendingBytesRef = useRef(0);
   const perfPendingFlushRef = useRef(false);
+  const perfCanvasGeometryRef = useRef<{ width: number; height: number; dpr: number } | null>(null);
   const rendererRef = useRef<TerminalRenderer | null>(null);
   const metricsRef = useRef<TerminalMetrics>(measureTerminalMetrics(fontConfig));
   const themeRef = useRef<TerminalRenderTheme>(readTerminalRenderTheme());
@@ -452,8 +464,24 @@ export function TerminalView({
     if (width <= 0 || height <= 0) {
       return;
     }
+    if (sessionIdRef.current && !perfSessionIdRef.current) {
+      perfSessionIdRef.current = sessionIdRef.current;
+    }
+    const perfSessionId = perfSessionIdRef.current;
     const metrics = metricsRef.current;
     renderer.resize(width, height, metrics.dpr);
+    const previousGeometry = perfCanvasGeometryRef.current;
+    if (
+      !previousGeometry ||
+      previousGeometry.width !== width ||
+      previousGeometry.height !== height ||
+      previousGeometry.dpr !== metrics.dpr
+    ) {
+      perfCanvasGeometryRef.current = { width, height, dpr: metrics.dpr };
+      if (perfSessionId) {
+        recordTerminalRendererResize(perfSessionId);
+      }
+    }
     const perfFlush = perfPendingFlushRef.current;
     const perfStartedAt = perfFlush ? performance.now() : 0;
     renderer.render(
@@ -464,6 +492,16 @@ export function TerminalView({
       searchHighlightRef.current,
       imageCacheRef.current?.resources(),
     );
+    recordTerminalRenderState(perfSessionId, {
+      rendererKind: renderer.kind,
+      cols: screenRef.current.cols,
+      rows: screenRef.current.rows,
+      viewportWidth: width,
+      viewportHeight: height,
+      dpr: metrics.dpr,
+      cellWidth: metrics.cellWidth,
+      cellHeight: metrics.cellHeight,
+    });
     if (perfFlush) {
       const perfBytes = perfPendingBytesRef.current;
       perfPendingBytesRef.current = 0;
@@ -501,6 +539,9 @@ export function TerminalView({
     const setRenderer = (renderer: TerminalRenderer): void => {
       rendererRef.current = renderer;
       setRendererKind(renderer.kind);
+      if (sessionIdRef.current) {
+        setTerminalSessionRendererKind(sessionIdRef.current, renderer.kind);
+      }
       callbacksRef.current.onRendererChange?.(renderer.kind);
       if (containerRef.current) {
         containerRef.current.dataset.renderer = renderer.kind;
@@ -511,6 +552,7 @@ export function TerminalView({
       if (disposed) {
         return;
       }
+      recordTerminalRendererFallback();
       try {
         rendererRef.current?.dispose();
       } catch {
@@ -523,6 +565,9 @@ export function TerminalView({
         // 测试/受限环境无 canvas 上下文：保持组件可交互，仅不绘制。
         rendererRef.current = null;
         setRendererKind('canvas2d');
+        if (sessionIdRef.current) {
+          setTerminalSessionRendererKind(sessionIdRef.current, 'none');
+        }
         if (containerRef.current) {
           containerRef.current.dataset.renderer = 'canvas2d';
         }
@@ -700,6 +745,7 @@ export function TerminalView({
       perfSessionIdRef.current = sessionId;
       perfPendingBytesRef.current = 0;
       perfPendingFlushRef.current = false;
+      perfCanvasGeometryRef.current = null;
       setTerminalSessionHidden(
         sessionId,
         !hostVisibleRef.current || (typeof document !== 'undefined' && document.hidden),
@@ -775,6 +821,9 @@ export function TerminalView({
           pendingGridRef.current = null;
         }, RESIZE_CONFIRM_TIMEOUT_MS);
         pendingGridRef.current = { cols: dims.cols, rows: dims.rows, timer };
+        if (sessionIdRef.current) {
+          recordTerminalResizeRequest(sessionIdRef.current);
+        }
         if (callbacksRef.current.onResize) {
           callbacksRef.current.onResize(dims.cols, dims.rows);
         } else {
@@ -782,7 +831,13 @@ export function TerminalView({
         }
       },
     });
-    const observer = new ResizeObserver(() => controller.requestFit());
+    const observer = new ResizeObserver(() => {
+      controller.requestFit();
+      // 冻结期间也按宿主新尺寸重设画布 backing store：canvas CSS 是 100%，
+      // 若等 120ms 后的网格提交帧再绘制，拖拽过程中旧 backing 会被 CSS 拉伸导致
+      // 字符横向/纵向变形。网格仍由 controller 节流提交，这里只重绘旧网格到新画布。
+      scheduleDraw();
+    });
     const onVisibilityOrResize = (): void => {
       if (!document.hidden) {
         controller.requestFit();
@@ -953,6 +1008,13 @@ export function TerminalView({
 
   const handlePointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>): void => {
+      // 终端的可编辑元素是隐藏 textarea（pointer-events: none），点击落在 canvas 宿主上。
+      // 指针按下先程序聚焦 textarea；主按键同时取消默认动作，避免随后浏览器对不可聚焦
+      // 宿主的默认 mousedown 聚焦把焦点移回 body（回归用例覆盖）。右键保留默认菜单。
+      // onMouseDown 兜底兼容只派发鼠标事件的 WebView。
+      if (event.button === 0) {
+        event.preventDefault();
+      }
       focusTerminal();
       const host = hostRef.current;
       if (!host) {
@@ -1245,6 +1307,9 @@ export function TerminalView({
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
       if (event.nativeEvent.isComposing || composingRef.current || event.keyCode === 229) {
+        if (sessionIdRef.current) {
+          recordTerminalComposingSkip(sessionIdRef.current);
+        }
         return;
       }
       const mod = event.ctrlKey || event.metaKey;
@@ -1281,6 +1346,9 @@ export function TerminalView({
           const input = keyboardEventToPtyKey(event.nativeEvent);
           if (input) {
             transportRef.current?.sendKey(input);
+            if (sessionIdRef.current) {
+              recordTerminalInputKey(sessionIdRef.current, input.text?.length ?? 0);
+            }
           }
         }
         return;
@@ -1295,6 +1363,9 @@ export function TerminalView({
         scheduleDraw();
       }
       transportRef.current?.sendKey(input);
+      if (sessionIdRef.current) {
+        recordTerminalInputKey(sessionIdRef.current, input.text?.length ?? 0);
+      }
     },
     [copySelection, openSearch, scheduleDraw],
   );
@@ -1306,6 +1377,9 @@ export function TerminalView({
     }
     event.preventDefault();
     transportRef.current?.paste(text, false);
+    if (sessionIdRef.current) {
+      recordTerminalPaste(sessionIdRef.current, text.length);
+    }
   }, []);
 
   const handleCopy = useCallback((event: React.ClipboardEvent<HTMLTextAreaElement>): void => {
@@ -1330,6 +1404,9 @@ export function TerminalView({
       preeditTextRef.current = text;
       setPreeditText(text);
       positionImeOverlays();
+      if (sessionIdRef.current) {
+        recordTerminalComposition(sessionIdRef.current, 'start');
+      }
     },
     [positionImeOverlays],
   );
@@ -1344,6 +1421,9 @@ export function TerminalView({
       textarea.scrollLeft = 0;
       textarea.scrollTop = 0;
       positionImeOverlays();
+      if (sessionIdRef.current) {
+        recordTerminalComposition(sessionIdRef.current, 'update');
+      }
     },
     [positionImeOverlays],
   );
@@ -1358,6 +1438,9 @@ export function TerminalView({
       textarea.value = '';
       textarea.scrollLeft = 0;
       textarea.scrollTop = 0;
+      if (sessionIdRef.current) {
+        recordTerminalComposition(sessionIdRef.current, 'end');
+      }
       if (ignoreCompositionEndRef.current) {
         ignoreCompositionEndRef.current = false;
         positionImeOverlays();
@@ -1366,6 +1449,9 @@ export function TerminalView({
       if (data) {
         imeCommitGuardRef.current = true;
         transportRef.current?.sendText(data);
+        if (sessionIdRef.current) {
+          recordTerminalInputText(sessionIdRef.current, data.length);
+        }
         queueMicrotask(() => {
           imeCommitGuardRef.current = false;
         });
@@ -1388,6 +1474,9 @@ export function TerminalView({
     const value = textarea.value;
     if (value) {
       transportRef.current?.sendText(value);
+      if (sessionIdRef.current) {
+        recordTerminalInputText(sessionIdRef.current, value.length);
+      }
       textarea.value = '';
     }
   }, []);
@@ -1395,6 +1484,9 @@ export function TerminalView({
   const handleInputFocus = useCallback((): void => {
     positionImeOverlays();
     transportRef.current?.sendFocus(true);
+    if (sessionIdRef.current) {
+      recordTerminalFocus(sessionIdRef.current, true);
+    }
   }, [positionImeOverlays]);
 
   const handleInputBlur = useCallback((): void => {
@@ -1412,10 +1504,16 @@ export function TerminalView({
       }
       if (pending) {
         transportRef.current?.sendText(pending);
+        if (sessionIdRef.current) {
+          recordTerminalInputText(sessionIdRef.current, pending.length);
+        }
       }
       positionImeOverlays();
     }
     transportRef.current?.sendFocus(false);
+    if (sessionIdRef.current) {
+      recordTerminalFocus(sessionIdRef.current, false);
+    }
   }, [positionImeOverlays]);
 
   const trackHeightPercent = Math.max(8, (scrollbar.len / Math.max(1, scrollbar.total)) * 100);
@@ -1451,6 +1549,19 @@ export function TerminalView({
         if (target?.closest?.('[data-terminal-search]')) {
           return;
         }
+        if (event.button === 0) {
+          event.preventDefault();
+        }
+        focusTerminal();
+      }}
+      onMouseDown={(event) => {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest?.('[data-terminal-search]')) {
+          return;
+        }
+        if (event.button === 0) {
+          event.preventDefault();
+        }
         focusTerminal();
       }}
     >
@@ -1459,6 +1570,12 @@ export function TerminalView({
         className="adl-terminal-view__host"
         data-terminal-host="true"
         onPointerDown={handlePointerDown}
+        onMouseDown={(event) => {
+          if (event.button === 0) {
+            event.preventDefault();
+          }
+          focusTerminal();
+        }}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}

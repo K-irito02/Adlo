@@ -238,6 +238,21 @@ afterEach(() => {
 });
 
 describe('terminal renderers', () => {
+  it('keeps measured fractional cell advance so glyph runs align with cursor grid', () => {
+    fake2d.measureText = vi.fn(() => ({
+      width: 7.6171875,
+      fontBoundingBoxAscent: 12,
+      fontBoundingBoxDescent: 3,
+    })) as unknown as Fake2dContext['measureText'];
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      2,
+    );
+    expect(metrics.cellWidth).toBeCloseTo(7.6171875, 6);
+    expect(metrics.cellHeight).toBe(15);
+    expect(metrics.baseline).toBe(12);
+  });
+
   it('Canvas2D groups ligature runs, styles cells and draws cursor', () => {
     const host = document.createElement('div');
     const renderer = new TerminalCanvas2dRenderer(host);

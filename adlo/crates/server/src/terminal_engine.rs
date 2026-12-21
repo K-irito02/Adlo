@@ -1497,6 +1497,25 @@ mod tests {
     }
 
     #[test]
+    fn engine_encodes_plain_text_keys_to_pty_bytes() {
+        let mut engine = TerminalEngine::new(20, 4).expect("engine");
+        for (key, text, codepoint) in
+            [(keys::A, "a", 97), (keys::DIGIT_0, "0", 48), (keys::SPACE, " ", 32)]
+        {
+            let input = KeyInput {
+                key,
+                action: KeyAction::Press,
+                mods: 0,
+                utf8: Some(text.to_string()),
+                unshifted: Some(codepoint),
+                composing: false,
+                win32: None,
+            };
+            assert_eq!(engine.encode_key(&input).expect("key"), text.as_bytes());
+        }
+    }
+
+    #[test]
     fn engine_encodes_key_with_terminal_modes_and_paste() {
         let mut engine = TerminalEngine::new(20, 4).expect("engine");
         let input = KeyInput {

@@ -4,7 +4,11 @@ import { useShallow } from 'zustand/react/shallow';
 import type { TerminalProfile } from '@stores/types';
 import { activePaneOf } from '@stores/slices/terminalSliceTypes';
 import { terminalPtyRuntime } from './terminalPtyRuntime';
-import { TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN } from '@stores/slices/terminalSliceTypes';
+import {
+  TERMINAL_FONT_SIZE_DEFAULT,
+  TERMINAL_FONT_SIZE_MAX,
+  TERMINAL_FONT_SIZE_MIN,
+} from '@stores/slices/terminalSliceTypes';
 import type {
   TerminalMenuItem,
   TerminalShellMenuItem,
@@ -120,6 +124,13 @@ export function useTerminalMenus() {
         disabled: terminalFontSize <= TERMINAL_FONT_SIZE_MIN,
         keepOpen: true,
         action: () => setTerminalFontSize(terminalFontSize - 1),
+      },
+      {
+        id: 'font-reset',
+        label: t.terminalFontReset,
+        disabled: terminalFontSize === TERMINAL_FONT_SIZE_DEFAULT,
+        keepOpen: true,
+        action: () => setTerminalFontSize(TERMINAL_FONT_SIZE_DEFAULT),
       },
       { id: 'sep-kill', separator: true },
       {

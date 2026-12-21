@@ -368,10 +368,121 @@ describe('TerminalView', () => {
       frameCount: 1,
       flushCount: 1,
       hidden: false,
+      rendererKind: 'webgl2',
+      cols: expected.cols,
+      rows: expected.rows,
+      viewportWidth: 800,
+      viewportHeight: 400,
     });
+    expect(session?.rendererResizeCount).toBeGreaterThanOrEqual(1);
+    expect(session?.resizeRequestCount).toBeGreaterThanOrEqual(1);
     expect(session?.byteCount).toBeGreaterThanOrEqual(4);
+    expect(session?.lastRenderAt).toBeGreaterThan(0);
     unmount();
     expect(snapshotTerminalPerf().sessions.some((item) => item.sessionId === 's1')).toBe(false);
+  });
+
+  it('records input, focus, composition and composing-skip counters for the session', async () => {
+    resetTerminalPerf();
+    const { transport } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: 'a', code: 'KeyA' });
+    fireEvent.compositionStart(input, { data: '' });
+    fireEvent.compositionUpdate(input, { data: 'ni' });
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+    fireEvent.compositionEnd(input, { data: '你' });
+    fireEvent.blur(input);
+    const session = snapshotTerminalPerf().sessions.find((item) => item.sessionId === 's1');
+    expect(session).toMatchObject({
+      inputKeyCount: 1,
+      inputKeyChars: 1,
+      inputTextCount: 1,
+      inputTextChars: 1,
+      inputComposingSkipCount: 1,
+      focusGainCount: 1,
+      focusLostCount: 1,
+      compositionStartCount: 1,
+      compositionUpdateCount: 1,
+      compositionEndCount: 1,
+    });
+    expect(session?.lastInputAt).toBeGreaterThan(0);
+  });
+
+  it('primary pointer press on terminal focuses hidden input and prevents native blur', () => {
+    const { transport } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    expect(document.activeElement).not.toBe(input);
+
+    const pointerDown = new MouseEvent('pointerdown', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    });
+    act(() => {
+      host.dispatchEvent(pointerDown);
+    });
+    expect(pointerDown.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(input);
+
+    // 只派发 mousedown 的 WebView 也走同一聚焦并取消默认。
+    const mouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+    act(() => {
+      host.dispatchEvent(mouseDown);
+    });
+    expect(mouseDown.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(input);
+
+    // 右键保留默认上下文菜单动作。
+    const rightDown = new MouseEvent('pointerdown', {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+    });
+    act(() => {
+      host.dispatchEvent(rightDown);
+    });
+    expect(rightDown.defaultPrevented).toBe(false);
+  });
+
+  it('redraws canvas at new host size immediately during resize debounce (no CSS stretch)', async () => {
+    const { transport } = makeTransport();
+    const onResize = vi.fn();
+    const { container } = render(
+      <TerminalView
+        sessionId="s1"
+        transport={transport}
+        rendererOptions={rendererOptions}
+        onResize={onResize}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    const fakeRenderer = rendererOptions.createRenderer.mock.results[0]?.value as TerminalRenderer;
+    const resizeMock = fakeRenderer.resize as ReturnType<typeof vi.fn>;
+    resizeMock.mockClear();
+
+    setHostSize(host, 800, 400);
+    act(() => {
+      resizeObservers().forEach((observer) => observer.trigger());
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    // 尺寸冻结期（120ms settle 前）画布 backing 已按新宿主尺寸重设，避免 CSS 拉伸旧帧。
+    expect(resizeMock).toHaveBeenCalledWith(800, 400, expect.any(Number));
+    expect(onResize).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(onResize).toHaveBeenCalled();
   });
 
   it('stops drawing while hidden and redraws latest state when visible', async () => {

@@ -19,12 +19,26 @@
  *     `start()` 会重新开始采样与落盘，`stop()` 停止并释放定时器/观察器。
  */
 
-import { resetTerminalPerf, snapshotTerminalPerf } from '@features/terminal/terminalPerfCounters';
+import {
+  recordPtyWsError,
+  recordPtyWsReconnect,
+  recordTerminalErrorFrame,
+  recordTerminalProtocolError,
+  resetTerminalPerf,
+  snapshotTerminalPerf,
+} from '@features/terminal/terminalPerfCounters';
+import { setPtyWsDiagnosticsHook } from '@shared/ipc/pty-ws';
 
 interface TerminalRateSample {
   frameDelta: number;
   byteDelta: number;
   flushDelta: number;
+  inputKeyDelta: number;
+  inputTextCharsDelta: number;
+  inputPasteDelta: number;
+  resizeDelta: number;
+  rendererResizeDelta: number;
+  composingSkipDelta: number;
   intervalMs: number;
   framesPerSec: number;
   bytesPerSec: number;
@@ -71,6 +85,12 @@ let previousTerminalTotals: {
   frameCount: number;
   byteCount: number;
   flushCount: number;
+  inputKeyCount: number;
+  inputTextChars: number;
+  inputPasteCount: number;
+  resizeRequestCount: number;
+  rendererResizeCount: number;
+  inputComposingSkipCount: number;
 } | null = null;
 let previousSampleAt: number | null = null;
 let persistErrorReported = false;
@@ -225,6 +245,24 @@ export function snapshotPerf(): PerfSample {
       frameDelta,
       byteDelta,
       flushDelta,
+      inputKeyDelta: Math.max(0, totals.inputKeyCount - previousTerminalTotals.inputKeyCount),
+      inputTextCharsDelta: Math.max(
+        0,
+        totals.inputTextChars - previousTerminalTotals.inputTextChars,
+      ),
+      inputPasteDelta: Math.max(0, totals.inputPasteCount - previousTerminalTotals.inputPasteCount),
+      resizeDelta: Math.max(
+        0,
+        totals.resizeRequestCount - previousTerminalTotals.resizeRequestCount,
+      ),
+      rendererResizeDelta: Math.max(
+        0,
+        totals.rendererResizeCount - previousTerminalTotals.rendererResizeCount,
+      ),
+      composingSkipDelta: Math.max(
+        0,
+        totals.inputComposingSkipCount - previousTerminalTotals.inputComposingSkipCount,
+      ),
       intervalMs,
       framesPerSec: Math.round((frameDelta / seconds) * 10) / 10,
       bytesPerSec: Math.round((byteDelta / seconds) * 10) / 10,
@@ -235,6 +273,12 @@ export function snapshotPerf(): PerfSample {
     frameCount: totals.frameCount,
     byteCount: totals.byteCount,
     flushCount: totals.flushCount,
+    inputKeyCount: totals.inputKeyCount,
+    inputTextChars: totals.inputTextChars,
+    inputPasteCount: totals.inputPasteCount,
+    resizeRequestCount: totals.resizeRequestCount,
+    rendererResizeCount: totals.rendererResizeCount,
+    inputComposingSkipCount: totals.inputComposingSkipCount,
   };
   previousSampleAt = at;
 
@@ -363,6 +407,13 @@ export function resetPerf(): void {
 }
 
 function installGlobalPerfApi(): void {
+  // pty-ws 协议/连接诊断经回调汇总进终端遥测（shared 层只暴露 setPtyWsDiagnosticsHook，app 层注册）。
+  setPtyWsDiagnosticsHook({
+    onDecodeError: () => recordTerminalProtocolError(),
+    onWsError: () => recordPtyWsError(),
+    onReconnectScheduled: () => recordPtyWsReconnect(),
+    onErrorFrame: () => recordTerminalErrorFrame(),
+  });
   const global = window as unknown as Record<string, unknown>;
   global.__adlPerf = {
     snapshot: snapshotPerf,
@@ -377,6 +428,7 @@ function installGlobalPerfApi(): void {
         'window.__adlPerf.stop()      - stop sampling and release timers/observers',
         'window.__adlPerf.samples()   - sampled series (JSON friendly)',
         'window.__adlPerf.reset()     - clear counters and samples',
+        'terminals.* includes frame/flush rates, input/focus/IME/resize/renderer counters',
         'auto telemetry: off by default; local/dev builds only, explicit opt-in per launch',
         'auto telemetry when enabled: 10s samples -> perf-logs-*.jsonl (2h windows, keep 12 files)',
       ],

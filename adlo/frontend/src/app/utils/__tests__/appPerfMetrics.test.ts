@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { recordOutputFrame } from '@features/terminal/terminalPerfCounters';
+import {
+  recordOutputFrame,
+  recordTerminalInputKey,
+  recordTerminalResizeRequest,
+} from '@features/terminal/terminalPerfCounters';
 import {
   MAX_PERF_SAMPLES,
   perfSamples,
@@ -57,12 +61,19 @@ describe('appPerfMetrics', () => {
       expect(typeof first.maxEventLoopLagMs).toBe('number');
       expect(first.terminalRate).toBeNull();
       recordOutputFrame('pty-1', 120);
+      recordTerminalInputKey('pty-1', 1);
+      recordTerminalResizeRequest('pty-1');
       vi.advanceTimersByTime(1000);
       const second = snapshotPerf();
       expect(second.terminalRate).not.toBeNull();
       expect(second.terminalRate?.frameDelta).toBe(1);
       expect(second.terminalRate?.byteDelta).toBe(120);
       expect(second.terminalRate?.framesPerSec).toBe(1);
+      expect(second.terminalRate?.inputKeyDelta).toBe(1);
+      expect(second.terminalRate?.inputTextCharsDelta).toBe(0);
+      expect(second.terminalRate?.resizeDelta).toBe(1);
+      expect(second.terminalRate?.rendererResizeDelta).toBe(0);
+      expect(second.terminalRate?.composingSkipDelta).toBe(0);
     } finally {
       vi.useRealTimers();
     }

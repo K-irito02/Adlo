@@ -1,5 +1,10 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
-import { createPtyWsClient, CREATE_TIMEOUT_MS, type PtyWsClient } from '../pty-ws';
+import {
+  createPtyWsClient,
+  CREATE_TIMEOUT_MS,
+  setPtyWsDiagnosticsHook,
+  type PtyWsClient,
+} from '../pty-ws';
 
 /** 可编程的假 WebSocket：构造即 OPEN，直发直收，由测试逐帧喂服务端回复。 */
 class FakeSocket {
@@ -39,6 +44,30 @@ afterEach(() => {
   client?.close();
   client = null;
   socket = null;
+  setPtyWsDiagnosticsHook(null);
+});
+
+describe('pty-ws diagnostics hook', () => {
+  it('reports error frames, decode failures, socket errors and reconnect scheduling', () => {
+    const hook = {
+      onDecodeError: vi.fn(),
+      onWsError: vi.fn(),
+      onReconnectScheduled: vi.fn(),
+      onErrorFrame: vi.fn(),
+    };
+    setPtyWsDiagnosticsHook(hook);
+    makeClient();
+    const sock = socket as unknown as FakeSocket;
+    client?.pty.subscribeFrames(() => {});
+    sock.onmessage?.({ data: '{not-json' });
+    expect(hook.onDecodeError).toHaveBeenCalledTimes(1);
+    sock.serverPush({ kind: 'error', sessionId: 'dead', message: 'write failed' });
+    expect(hook.onErrorFrame).toHaveBeenCalledWith('write failed');
+    sock.onerror?.({});
+    expect(hook.onWsError).toHaveBeenCalledTimes(1);
+    sock.close();
+    expect(hook.onReconnectScheduled).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('pty-ws concurrent creates (FIFO)', () => {

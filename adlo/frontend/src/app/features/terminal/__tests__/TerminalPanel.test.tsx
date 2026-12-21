@@ -56,7 +56,7 @@ const t = {
   terminalCollapseAll: '折叠全部',
   terminalExpandAll: '展开全部',
   terminalClearAllTabs: '清空全部终端',
-  terminalMoreActions: '更多终端操作',
+  terminalMoreActions: '更多操作',
   menuNewTerminal: '新建终端',
   shellTypeSelect: 'Shell 类型',
   terminalIndependent: '默认终端目录',
@@ -70,6 +70,7 @@ const t = {
   terminalActiveHighlight: '活动窗口高亮',
   terminalFontIncrease: '增大字号',
   terminalFontDecrease: '减小字号',
+  terminalFontReset: '重置字号',
   terminalKillProcessHintTitle: '结束鼠标最近一次所点击的终端窗口',
   terminalKillProcessHintBody: '· 只影响这一格',
   close: '关闭',
@@ -224,12 +225,12 @@ describe('TerminalPanel 自定义布局卡片接线', () => {
   });
 });
 
-describe('TerminalPanel 更多终端操作 → 边界线', () => {
+describe('TerminalPanel 更多操作 → 边界线', () => {
   it('开关切换 store 并落到网格 has-borders/no-borders 类名', () => {
     useAppStore.setState({ terminalShowPaneBorders: true });
     const { container } = renderPanel();
 
-    fireEvent.click(screen.getByRole('button', { name: '更多终端操作' }));
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
     const checkbox = screen.getByRole('menuitemcheckbox', { name: '边界线' });
     expect(checkbox.getAttribute('aria-checked')).toBe('true');
 
@@ -250,7 +251,7 @@ describe('TerminalPanel 更多终端操作 → 边界线', () => {
     useAppStore.setState({ terminalShowActiveHighlight: true });
     const { container } = renderPanel();
 
-    fireEvent.click(screen.getByRole('button', { name: '更多终端操作' }));
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
     const checkbox = screen.getByRole('menuitemcheckbox', { name: '活动窗口高亮' });
     expect(checkbox.getAttribute('aria-checked')).toBe('true');
     expect(container.querySelector('.adl-terminal-active-frame')).not.toBeNull();
@@ -264,7 +265,7 @@ describe('TerminalPanel 更多终端操作 → 边界线', () => {
     useAppStore.setState({ terminalFontSize: 13 });
     renderPanel();
 
-    fireEvent.click(screen.getByRole('button', { name: '更多终端操作' }));
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
     fireEvent.click(screen.getByRole('menuitem', { name: '增大字号' }));
     expect(useAppStore.getState().terminalFontSize).toBe(14);
 
@@ -276,11 +277,29 @@ describe('TerminalPanel 更多终端操作 → 边界线', () => {
     expect(useAppStore.getState().terminalFontSize).toBe(23);
   });
 
+  it('重置字号恢复默认并持久化（默认字号时禁用）', () => {
+    useAppStore.setState({ terminalFontSize: 13 });
+    renderPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+    expect(screen.getByRole('menuitem', { name: '重置字号' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '增大字号' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '增大字号' }));
+    expect(useAppStore.getState().terminalFontSize).toBe(15);
+    const resetItem = screen.getByRole('menuitem', { name: '重置字号' });
+    expect(resetItem).not.toBeDisabled();
+
+    fireEvent.click(resetItem);
+    expect(useAppStore.getState().terminalFontSize).toBe(13);
+    expect(screen.getByRole('menuitem', { name: '重置字号' })).toBeDisabled();
+  });
+
   it('同一菜单展开态下连续两次增大字号 = +2（步进无合并）', () => {
     useAppStore.setState({ terminalFontSize: 13 });
     renderPanel();
 
-    fireEvent.click(screen.getByRole('button', { name: '更多终端操作' }));
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
     fireEvent.click(screen.getByRole('menuitem', { name: '增大字号' }));
     fireEvent.click(screen.getByRole('menuitem', { name: '增大字号' }));
     expect(useAppStore.getState().terminalFontSize).toBe(15);
@@ -289,7 +308,7 @@ describe('TerminalPanel 更多终端操作 → 边界线', () => {
   it('杀死进程项带感叹号提示；无会话窗格点击为无操作（不崩溃）', () => {
     const { container } = renderPanel();
 
-    fireEvent.click(screen.getByRole('button', { name: '更多终端操作' }));
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
     // 可访问名含感叹号附加文本，用正则匹配标签部分
     const killItem = screen.getByRole('menuitem', { name: /杀死进程/ });
     expect(killItem.querySelector('.adl-menu-item__hint')?.textContent).toBe('!');
@@ -335,7 +354,7 @@ describe('TerminalPanel 更多终端操作 → 边界线', () => {
     });
     renderPanel();
 
-    fireEvent.click(screen.getByRole('button', { name: '更多终端操作' }));
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
     const killItem = screen.getByRole('menuitem', { name: /杀死进程/ });
     expect(killItem).not.toBeDisabled();
     fireEvent.click(killItem);

@@ -94,7 +94,10 @@ export function measureTerminalMetrics(config: TerminalFontConfig, dpr = 1): Ter
       // 测试/受限环境退回到估算度量
     }
   }
-  cellWidth = Math.max(1, Math.ceil(cellWidth * effectiveDpr) / effectiveDpr);
+  // 网格单元宽度使用字体实测 advance（CSS px 浮点），不向上取整到整像素：
+  // 例如 advance 7.62px 若取整成 8px，文本 run 仍按 7.62px 步进、光标/选区按 8px
+  // 列步进，长行会逐渐错位、提示符末尾与光标之间出现额外空隙。
+  cellWidth = Math.max(1, cellWidth);
   cellHeight = Math.max(1, Math.ceil(cellHeight));
   baseline = Math.min(cellHeight, Math.max(1, baseline));
   return {

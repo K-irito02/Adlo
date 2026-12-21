@@ -47,7 +47,7 @@ const t = {
   terminalIndependent: '默认终端目录',
   terminalShellLabel: 'Shell',
   toolTerminal: '终端',
-  terminalMoreActions: '更多终端操作',
+  terminalMoreActions: '更多操作',
   terminalKillProcess: '杀死进程',
   terminalAddPane: '增加终端',
   terminalPaneClose: '关闭窗口',
@@ -55,6 +55,7 @@ const t = {
   terminalActiveHighlight: '活动窗口高亮',
   terminalFontIncrease: '增大字号',
   terminalFontDecrease: '减小字号',
+  terminalFontReset: '重置字号',
   terminalKillProcessHintTitle: '结束鼠标最近一次所点击的终端窗口',
   terminalKillProcessHintBody: '· 只影响这一格',
   terminalPaneMaximize: '最大化',
@@ -242,7 +243,7 @@ describe('CenterTerminalView', () => {
 
     const { container } = renderView('c1', 'tc');
 
-    expect(screen.getByRole('button', { name: '更多终端操作' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '更多操作' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '增加终端' })).toBeTruthy();
     // 旧的单双列 / 交换 / 新建终端 / 目录导航入口全部移除
     expect(screen.queryByRole('button', { name: '单列' })).toBeNull();
@@ -448,7 +449,7 @@ describe('CenterTerminalView 自定义布局卡片接线', () => {
 });
 
 describe('CenterTerminalView 工具栏布局（跟进 24，中心专属）', () => {
-  it('操作控件靠左、右侧只留更多终端操作（均分模式 5 控件在左）', () => {
+  it('操作控件靠左、右侧只留更多操作（均分模式 5 控件在左）', () => {
     const tab = makeMultiPaneTab('tc', 2);
     useAppStore.setState({
       terminalTabs: [tab],
@@ -470,6 +471,6 @@ describe('CenterTerminalView 工具栏布局（跟进 24，中心专属）', () 
 
     const rightButtons = rightGroup.querySelectorAll('button');
     expect(rightButtons).toHaveLength(1);
-    expect(rightButtons[0].getAttribute('aria-label')).toBe('更多终端操作');
+    expect(rightButtons[0].getAttribute('aria-label')).toBe('更多操作');
   });
 });
