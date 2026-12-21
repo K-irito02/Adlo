@@ -94,6 +94,8 @@ export interface TerminalSlice {
   terminalShowActiveHighlight: boolean;
   /** 终端字号（更多终端操作 → 增大/减小字号，10–24，默认 13） */
   terminalFontSize: number;
+  /** 无障碍语义文本层（屏幕阅读器可读的可见视口文本，默认开） */
+  terminalAccessibilityLayer: boolean;
 
   terminalCreateTab: (profile?: TerminalProfile, workspaceId?: string) => void;
   terminalSelectTab: (tabId: string) => void;
@@ -132,6 +134,7 @@ export interface TerminalSlice {
   setTerminalShowPaneBorders: (enabled: boolean) => void;
   setTerminalShowActiveHighlight: (enabled: boolean) => void;
   setTerminalFontSize: (size: number) => void;
+  setTerminalAccessibilityLayer: (enabled: boolean) => void;
   shellSelectorProfile: TerminalProfile;
   setShellSelectorProfile: (profile: TerminalProfile) => void;
 }
@@ -153,6 +156,7 @@ export const createTerminalSlice = (
     terminalShowPaneBorders: true,
     terminalShowActiveHighlight: true,
     terminalFontSize: TERMINAL_FONT_SIZE_DEFAULT,
+    terminalAccessibilityLayer: true,
     shellSelectorProfile: 'powershell',
 
     terminalCreateTab: (profile: TerminalProfile | undefined, workspaceId = '') =>
@@ -446,6 +450,10 @@ export const createTerminalSlice = (
 
     setTerminalFontSize: (size) => {
       set(persistField('adl:terminal.fontSize', clampTerminalFontSize(size)));
+    },
+
+    setTerminalAccessibilityLayer: (enabled) => {
+      set(persistField('adl:terminal.accessibilityLayer', enabled));
     },
 
     setShellSelectorProfile: (profile) => {

@@ -259,6 +259,18 @@ describe('terminalSlice', () => {
     );
   });
 
+  it('setTerminalAccessibilityLayer defaults on and persists to the registry key', () => {
+    window.localStorage.clear();
+    const { get } = createMockStore();
+    expect(get().terminalAccessibilityLayer).toBe(true);
+    get().setTerminalAccessibilityLayer(false);
+    expect(get().terminalAccessibilityLayer).toBe(false);
+    flushCrossSliceWrites();
+    expect(window.localStorage.getItem('adl:terminal.accessibilityLayer')).toBe(
+      JSON.stringify(false),
+    );
+  });
+
   it('setTerminalFontSize clamps to [10, 24] and persists', () => {
     window.localStorage.clear();
     const { get } = createMockStore();

@@ -52,6 +52,7 @@ export function TerminalPaneView({
         sessionId={pane.sessionId ?? null}
         className="adl-terminal-canvas"
         hostVisible={hostVisible}
+        isActive={isActive}
         onResize={onResize}
       />
       <TerminalPaneActions

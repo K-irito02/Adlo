@@ -47,6 +47,7 @@ const EMPTY_SEARCH_RESULT = {
 };
 
 const RESIZE_CONFIRM_TIMEOUT_MS = 2000;
+const SEMANTIC_UPDATE_INTERVAL_MS = 150;
 
 function mouseMods(event: React.PointerEvent | React.WheelEvent): string[] {
   const mods: string[] = [];
@@ -110,6 +111,7 @@ interface TerminalViewProps {
   sessionId: string | null;
   className?: string;
   hostVisible?: boolean;
+  isActive?: boolean;
   fontFamily?: string;
   fontSize?: number;
   ligatures?: boolean;
@@ -135,6 +137,7 @@ export function TerminalView({
   sessionId,
   className,
   hostVisible = true,
+  isActive = true,
   fontFamily,
   fontSize,
   ligatures = true,
@@ -148,6 +151,7 @@ export function TerminalView({
   onRendererChange,
 }: TerminalViewProps) {
   const storeFontSize = useAppStore((s) => s.terminalFontSize);
+  const terminalAccessibilityLayer = useAppStore((s) => s.terminalAccessibilityLayer);
   const effectiveFontSize = clampTerminalFontSize(fontSize ?? storeFontSize);
   const effectiveFontFamily = useMemo(
     () => fontFamily ?? readTerminalFontFamilyFromCss(),
@@ -174,6 +178,14 @@ export function TerminalView({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResult, setSearchResult] = useState(EMPTY_SEARCH_RESULT);
+  const [focused, setFocused] = useState(false);
+  const accessibilityLayerRef = useRef(terminalAccessibilityLayer);
+  const semanticLayerRef = useRef<HTMLDivElement | null>(null);
+  const semanticRowsRef = useRef<HTMLDivElement | null>(null);
+  const semanticTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const semanticLastUpdateRef = useRef(0);
+  const semanticLastTextRef = useRef('');
+  const semanticLastCursorRef = useRef('');
   const screenRef = useRef<TerminalScreen>(new TerminalScreen());
   const rendererRef = useRef<TerminalRenderer | null>(null);
   const metricsRef = useRef<TerminalMetrics>(measureTerminalMetrics(fontConfig));
@@ -211,6 +223,7 @@ export function TerminalView({
 
   callbacksRef.current = { onResize, onCwd, onTitle, onBell, onRendererChange };
   hostVisibleRef.current = hostVisible;
+  accessibilityLayerRef.current = terminalAccessibilityLayer;
 
   const effectiveTransport = useMemo<TerminalTransport | null>(() => {
     if (transport) {
@@ -299,6 +312,100 @@ export function TerminalView({
     preeditTextRef.current = preeditText;
     positionImeOverlays();
   }, [preeditText, positionImeOverlays]);
+
+  const updateSemanticLayer = useCallback((): void => {
+    semanticTimerRef.current = null;
+    if (!accessibilityLayerRef.current || isHiddenNow()) {
+      return;
+    }
+    const rows = semanticRowsRef.current;
+    const layer = semanticLayerRef.current;
+    if (!rows || !layer) {
+      return;
+    }
+    const screen = screenRef.current;
+    const lines = screen.visibleText();
+    const text = lines.join('\n');
+    if (text !== semanticLastTextRef.current) {
+      semanticLastTextRef.current = text;
+      while (rows.children.length > lines.length) {
+        rows.lastElementChild?.remove();
+      }
+      for (let y = 0; y < lines.length; y += 1) {
+        let row = rows.children[y] as HTMLElement | undefined;
+        if (!row) {
+          row = document.createElement('div');
+          row.setAttribute('role', 'listitem');
+          row.setAttribute('data-semantic-row', String(y));
+          rows.appendChild(row);
+        }
+        if (row.textContent !== lines[y]) {
+          row.textContent = lines[y];
+        }
+      }
+    }
+    const cursor = screen.cursor;
+    const cursorText = cursor.viewportHasValue
+      ? `${cursor.viewportY + 1}:${cursor.viewportX + 1}`
+      : '';
+    if (cursorText !== semanticLastCursorRef.current) {
+      semanticLastCursorRef.current = cursorText;
+      if (cursorText) {
+        layer.setAttribute('data-semantic-cursor', cursorText);
+        layer.setAttribute(
+          'aria-description',
+          `Cursor at row ${cursor.viewportY + 1}, column ${cursor.viewportX + 1}`,
+        );
+      } else {
+        layer.removeAttribute('data-semantic-cursor');
+        layer.removeAttribute('aria-description');
+      }
+    }
+    semanticLastUpdateRef.current = Date.now();
+  }, [isHiddenNow]);
+
+  const scheduleSemanticUpdate = useCallback((): void => {
+    if (!accessibilityLayerRef.current || isHiddenNow()) {
+      return;
+    }
+    if (semanticTimerRef.current !== null) {
+      return;
+    }
+    const elapsed = Date.now() - semanticLastUpdateRef.current;
+    if (semanticLastUpdateRef.current === 0 || elapsed >= SEMANTIC_UPDATE_INTERVAL_MS) {
+      updateSemanticLayer();
+      return;
+    }
+    const wait = SEMANTIC_UPDATE_INTERVAL_MS - elapsed;
+    semanticTimerRef.current = setTimeout(() => {
+      updateSemanticLayer();
+    }, wait);
+  }, [isHiddenNow, updateSemanticLayer]);
+
+  useEffect(() => {
+    accessibilityLayerRef.current = terminalAccessibilityLayer;
+    if (semanticTimerRef.current !== null) {
+      clearTimeout(semanticTimerRef.current);
+      semanticTimerRef.current = null;
+    }
+    if (!terminalAccessibilityLayer) {
+      semanticLastTextRef.current = '';
+      semanticLastCursorRef.current = '';
+      return;
+    }
+    semanticLastUpdateRef.current = 0;
+    scheduleSemanticUpdate();
+  }, [terminalAccessibilityLayer, scheduleSemanticUpdate]);
+
+  useEffect(
+    () => () => {
+      if (semanticTimerRef.current !== null) {
+        clearTimeout(semanticTimerRef.current);
+        semanticTimerRef.current = null;
+      }
+    },
+    [],
+  );
 
   const drawNow = useCallback((): void => {
     rafRef.current = null;
@@ -472,6 +579,7 @@ export function TerminalView({
       }
       screenRef.current.applyFrame(frame);
       positionImeOverlays();
+      scheduleSemanticUpdate();
       scheduleDraw();
     };
     const onEvent = (event: PtyControlEvent): void => {
@@ -521,7 +629,13 @@ export function TerminalView({
         pendingGridRef.current = null;
       }
     };
-  }, [effectiveTransport, positionImeOverlays, scheduleDraw, syncThemeToTransport]);
+  }, [
+    effectiveTransport,
+    positionImeOverlays,
+    scheduleDraw,
+    scheduleSemanticUpdate,
+    syncThemeToTransport,
+  ]);
 
   // Session change resets screen state, selection, IME state and scrollbar state.
   useEffect(() => {
@@ -544,9 +658,13 @@ export function TerminalView({
     scrollbarRef.current = { total: 0, offset: 0, len: 0, mouseTracking: false };
     setScrollbar({ total: 0, offset: 0, len: 0, mouseTracking: false });
     lastRequestedGridRef.current = null;
+    semanticLastTextRef.current = '';
+    semanticLastCursorRef.current = '';
+    semanticLastUpdateRef.current = 0;
     positionImeOverlays();
+    scheduleSemanticUpdate();
     scheduleDraw();
-  }, [sessionId, positionImeOverlays, scheduleDraw]);
+  }, [sessionId, positionImeOverlays, scheduleDraw, scheduleSemanticUpdate]);
 
   // Resize measurement -> backend resize -> frame confirmation.
   useEffect(() => {
@@ -613,19 +731,29 @@ export function TerminalView({
     const activeTransport = effectiveTransport;
     const hidden = !hostVisible || (typeof document !== 'undefined' && document.hidden);
     activeTransport?.setVisibility(hidden);
+    if (hidden && semanticTimerRef.current !== null) {
+      clearTimeout(semanticTimerRef.current);
+      semanticTimerRef.current = null;
+    }
     if (!hidden) {
+      scheduleSemanticUpdate();
       scheduleDraw();
     }
     const onDocumentVisibility = (): void => {
       const nextHidden = !hostVisibleRef.current || document.hidden;
       transportRef.current?.setVisibility(nextHidden);
+      if (nextHidden && semanticTimerRef.current !== null) {
+        clearTimeout(semanticTimerRef.current);
+        semanticTimerRef.current = null;
+      }
       if (!nextHidden) {
+        scheduleSemanticUpdate();
         scheduleDraw();
       }
     };
     document.addEventListener('visibilitychange', onDocumentVisibility);
     return () => document.removeEventListener('visibilitychange', onDocumentVisibility);
-  }, [effectiveTransport, hostVisible, scheduleDraw]);
+  }, [effectiveTransport, hostVisible, scheduleDraw, scheduleSemanticUpdate]);
 
   const focusTerminal = useCallback((): void => {
     positionImeOverlays();
@@ -1225,6 +1353,18 @@ export function TerminalView({
       className={className}
       data-terminal-view="true"
       data-renderer={rendererKind}
+      data-terminal-active={isActive ? 'true' : 'false'}
+      data-terminal-focused={focused ? 'true' : 'false'}
+      role="region"
+      aria-label="Terminal"
+      aria-current={isActive ? 'true' : undefined}
+      onFocusCapture={() => setFocused(true)}
+      onBlurCapture={(event) => {
+        const next = event.relatedTarget as Node | null;
+        if (!next || !event.currentTarget.contains(next)) {
+          setFocused(false);
+        }
+      }}
       onPointerDown={(event) => {
         const target = event.target as HTMLElement | null;
         if (target?.closest?.('[data-terminal-search]')) {
@@ -1333,6 +1473,31 @@ export function TerminalView({
           }}
         />
       </div>
+      {terminalAccessibilityLayer && (
+        <div
+          ref={semanticLayerRef}
+          data-terminal-semantic="true"
+          role="log"
+          aria-live="polite"
+          aria-atomic="false"
+          aria-relevant="additions text"
+          aria-label="Terminal output"
+          style={{
+            position: 'absolute',
+            width: 1,
+            height: 1,
+            padding: 0,
+            margin: -1,
+            overflow: 'hidden',
+            clip: 'rect(0, 0, 0, 0)',
+            clipPath: 'inset(50%)',
+            whiteSpace: 'nowrap',
+            border: 0,
+          }}
+        >
+          <div ref={semanticRowsRef} role="list" aria-label="Terminal lines" />
+        </div>
+      )}
       {searchOpen && (
         <div
           data-terminal-search="true"

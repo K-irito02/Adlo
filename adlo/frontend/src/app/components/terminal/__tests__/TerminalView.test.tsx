@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, fireEvent, act, cleanup } from '@testing-library/react';
 import { TerminalView } from '../TerminalView';
+import { useAppStore } from '@stores/slicedStore';
 import type { TerminalTransport } from '@features/terminal/terminalTransport';
 import type { TerminalRenderer } from '@features/terminal/renderer/terminalRendererTypes';
 import type { TerminalRenderFrame } from '@shared/ipc/terminal-protocol';
@@ -260,6 +261,141 @@ describe('TerminalView', () => {
     expect(renderMock).toHaveBeenCalled();
     const drawn = renderMock.mock.calls.at(-1)?.[0] as { rowText: (y: number) => string };
     expect(drawn.rowText(0)).toContain('HIDDEN');
+  });
+
+  it('exposes semantic viewport text, toggles the layer, and tracks focus/active pane state', async () => {
+    useAppStore.setState({ terminalAccessibilityLayer: true });
+    const { transport, emitFrame } = makeTransport();
+    const { container, rerender } = render(
+      <TerminalView
+        sessionId="s1"
+        isActive
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLElement;
+    setHostSize(host, 800, 400);
+    const view = container.querySelector('[data-terminal-view]') as HTMLElement;
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    expect(view.getAttribute('role')).toBe('region');
+    expect(view.getAttribute('aria-label')).toBe('Terminal');
+    expect(view.getAttribute('data-terminal-active')).toBe('true');
+    await act(async () => {
+      emitFrame(makeFrameWithLines(80, 24, ['hello world', 'second line']));
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    let semantic = container.querySelector('[data-terminal-semantic="true"]') as HTMLElement;
+    expect(semantic).not.toBeNull();
+    expect(semantic.getAttribute('role')).toBe('log');
+    expect(semantic.getAttribute('aria-live')).toBe('polite');
+    const rowTexts = () =>
+      Array.from(semantic.querySelectorAll('[role="listitem"]')).map((row) => row.textContent);
+    expect(rowTexts().slice(0, 2)).toEqual(['hello world', 'second line']);
+
+    fireEvent.focus(input);
+    expect(view.getAttribute('data-terminal-focused')).toBe('true');
+    fireEvent.blur(input);
+    expect(view.getAttribute('data-terminal-focused')).toBe('false');
+    rerender(
+      <TerminalView
+        sessionId="s1"
+        isActive={false}
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    expect(view.getAttribute('data-terminal-active')).toBe('false');
+
+    await act(async () => {
+      useAppStore.setState({ terminalAccessibilityLayer: false });
+    });
+    expect(container.querySelector('[data-terminal-semantic="true"]')).toBeNull();
+    expect(view.getAttribute('aria-label')).toBe('Terminal');
+    expect(input.getAttribute('aria-label')).toBe('Terminal input');
+    await act(async () => {
+      emitFrame(makeFrameWithLines(80, 24, ['hidden semantic update']));
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(container.querySelector('[data-terminal-semantic="true"]')).toBeNull();
+
+    await act(async () => {
+      useAppStore.setState({ terminalAccessibilityLayer: true });
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    semantic = container.querySelector('[data-terminal-semantic="true"]') as HTMLElement;
+    expect(semantic).not.toBeNull();
+    expect(rowTexts()[0]).toBe('hidden semantic update');
+    useAppStore.setState({ terminalAccessibilityLayer: true });
+  });
+
+  it('does not update the semantic layer while the host is hidden and catches up when shown', async () => {
+    useAppStore.setState({ terminalAccessibilityLayer: true });
+    const { transport, emitFrame } = makeTransport();
+    const { container, rerender } = render(
+      <TerminalView
+        sessionId="s1"
+        hostVisible
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLElement;
+    setHostSize(host, 800, 400);
+    const grid = proposeTerminalGrid(800, 400, {
+      fontFamily: 'monospace',
+      fontSize: 13,
+      ligatures: true,
+    });
+    await act(async () => {
+      resizeObservers().forEach((observer) => observer.trigger());
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    await act(async () => {
+      emitFrame(makeFrameWithLines(grid.cols, grid.rows, ['VISIBLE_A']));
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const semantic = container.querySelector('[data-terminal-semantic="true"]') as HTMLElement;
+    const firstRow = () => semantic.querySelector('[role="listitem"]')?.textContent;
+    expect(firstRow()).toBe('VISIBLE_A');
+
+    rerender(
+      <TerminalView
+        sessionId="s1"
+        hostVisible={false}
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    await act(async () => {
+      emitFrame(makeFrameWithLines(grid.cols, grid.rows, ['HIDDEN_B']));
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(firstRow()).toBe('VISIBLE_A');
+
+    rerender(
+      <TerminalView
+        sessionId="s1"
+        hostVisible
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    await act(async () => {
+      emitFrame(makeFrameWithLines(grid.cols, grid.rows, ['SHOWN_C']));
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(firstRow()).toBe('SHOWN_C');
   });
 
   it('forwards keyboard and paste input to transport and reports OSC/control events', async () => {
