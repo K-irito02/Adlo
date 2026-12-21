@@ -25,7 +25,7 @@ pub const HARD_MAX_BYTES: usize = 256 * 1024;
 ///
 /// 只做字节与时间判定，不感知 PTY / WS；调用方决定何时 `take` 并投递。
 pub struct OutputCoalescer {
-    pending: String,
+    pending: Vec<u8>,
     deadline: Option<Instant>,
     max_bytes: usize,
     max_delay: Duration,
@@ -34,7 +34,7 @@ pub struct OutputCoalescer {
 impl OutputCoalescer {
     pub fn new(max_bytes: usize, max_delay: Duration) -> Self {
         Self {
-            pending: String::new(),
+            pending: Vec::new(),
             deadline: None,
             // 0 会让每一块都立刻落地（等价于旧行为），这里按 1 处理以免除零语义含糊。
             max_bytes: max_bytes.clamp(1, HARD_MAX_BYTES),
@@ -46,14 +46,14 @@ impl OutputCoalescer {
     ///
     /// 首块写入时开始计时：交互输出（提示符、单行回显）等满一个 `max_delay` 窗口落地，
     /// 洪峰输出按字节上限分帧，不等满窗口。
-    pub fn push(&mut self, chunk: &str) -> bool {
+    pub fn push(&mut self, chunk: &[u8]) -> bool {
         if chunk.is_empty() {
             return false;
         }
         if self.pending.is_empty() {
             self.deadline = Some(Instant::now() + self.max_delay);
         }
-        self.pending.push_str(chunk);
+        self.pending.extend_from_slice(chunk);
         self.pending.len() >= self.max_bytes
     }
 
@@ -63,7 +63,7 @@ impl OutputCoalescer {
     }
 
     /// 取走整批；无内容返回 `None`（并清空截止时间）。
-    pub fn take(&mut self) -> Option<String> {
+    pub fn take(&mut self) -> Option<Vec<u8>> {
         self.deadline = None;
         if self.pending.is_empty() {
             return None;
@@ -85,10 +85,10 @@ mod tests {
     #[test]
     fn small_chunks_do_not_flush_before_deadline() {
         let mut coalescer = OutputCoalescer::default();
-        assert!(!coalescer.push("abc"));
-        assert!(!coalescer.push("def"));
+        assert!(!coalescer.push(b"abc"));
+        assert!(!coalescer.push(b"def"));
         // 未到 8 ms：保持攒批，内容按到达顺序拼接。
-        assert_eq!(coalescer.take().as_deref(), Some("abcdef"));
+        assert_eq!(coalescer.take().as_deref(), Some(&b"abcdef"[..]));
         assert!(coalescer.take().is_none());
         assert!(coalescer.deadline().is_none());
     }
@@ -96,9 +96,9 @@ mod tests {
     #[test]
     fn reaching_byte_cap_flushes_immediately() {
         let mut coalescer = OutputCoalescer::new(8, Duration::from_millis(8));
-        assert!(!coalescer.push("1234"));
-        assert!(coalescer.push("5678"));
-        assert_eq!(coalescer.take().as_deref(), Some("12345678"));
+        assert!(!coalescer.push(b"1234"));
+        assert!(coalescer.push(b"5678"));
+        assert_eq!(coalescer.take().as_deref(), Some(&b"12345678"[..]));
     }
 
     #[test]
@@ -106,11 +106,11 @@ mod tests {
         let max_delay = Duration::from_millis(50);
         let mut coalescer = OutputCoalescer::new(DEFAULT_MAX_BYTES, max_delay);
         assert!(coalescer.deadline().is_none());
-        coalescer.push("x");
+        coalescer.push(b"x");
         let deadline = coalescer.deadline().expect("first chunk starts the timer");
         assert!(deadline <= Instant::now() + max_delay);
         // 后续块不重置计时：否则持续输出会无限推迟落地。
-        coalescer.push("y");
+        coalescer.push(b"y");
         assert_eq!(coalescer.deadline(), Some(deadline));
         coalescer.take();
         assert!(coalescer.deadline().is_none());
@@ -120,7 +120,7 @@ mod tests {
     fn byte_cap_is_clamped_to_hard_limit() {
         let mut coalescer = OutputCoalescer::new(usize::MAX, Duration::from_millis(8));
         // 越过硬上限时必须落地，不能继续等更小的目标上限。
-        let huge = "a".repeat(HARD_MAX_BYTES);
+        let huge = vec![b'a'; HARD_MAX_BYTES];
         assert!(coalescer.push(&huge));
         assert_eq!(coalescer.take().map(|batch| batch.len()), Some(HARD_MAX_BYTES));
     }
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn oversized_pending_chunks_flush_whole_past_hard_limit() {
         let mut coalescer = OutputCoalescer::new(HARD_MAX_BYTES, Duration::from_millis(8));
-        let chunk = "a".repeat(HARD_MAX_BYTES * 3 / 4);
+        let chunk = vec![b'a'; HARD_MAX_BYTES * 3 / 4];
         assert!(!coalescer.push(&chunk));
         // 两块都在上限内，但合起来越过硬上限：按整块落地，不切分。
         assert!(coalescer.push(&chunk));
@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn empty_chunks_are_noops() {
         let mut coalescer = OutputCoalescer::default();
-        assert!(!coalescer.push(""));
+        assert!(!coalescer.push(b""));
         assert!(coalescer.deadline().is_none());
         assert!(coalescer.take().is_none());
     }

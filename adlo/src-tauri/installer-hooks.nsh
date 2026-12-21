@@ -8,6 +8,11 @@
 ;
 ; 宏名固定为 Tauri v2 的 NSIS 钩子：NSIS_HOOK_PREINSTALL / NSIS_HOOK_PREUNINSTALL。
 
+!macro NSIS_HOOK_POSTINSTALL
+  DetailPrint "Installing libghostty-vt runtime DLL beside adl-server.exe..."
+  CopyFiles /SILENT "$INSTDIR\resources\libghostty-vt\x64\ghostty-vt.dll" "$INSTDIR\ghostty-vt.dll"
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   DetailPrint "Stopping Adlo engine (adl-server.exe)..."
   nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM adl-server.exe /T'
@@ -18,4 +23,5 @@
   DetailPrint "Stopping Adlo engine (adl-server.exe)..."
   nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM adl-server.exe /T'
   Pop $0
+  Delete "$INSTDIR\ghostty-vt.dll"
 !macroend

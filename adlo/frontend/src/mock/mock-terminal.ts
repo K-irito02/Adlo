@@ -4,6 +4,7 @@ import {
   emitPtyOutput,
   executeMockCommand,
   getMockPrompt,
+  mockKeyToInput,
   MAX_PTY_LISTENERS,
   ptyOutputListeners,
 } from "./mock-shared";
@@ -54,5 +55,15 @@ export const mockPty: PtyBridge = {
     activeMockPtySessions.delete(sessionId);
     return { ok: true, data: true };
   },
-  list: async () => ({ ok: true, data: [] })
+  list: async () => ({ ok: true, data: [] }),
+  sendKey: (input) => {
+    const data = mockKeyToInput(String(input.key), input.text);
+    if (data) {
+      void mockPty.input(input.sessionId, data);
+    }
+  },
+  paste: async (sessionId, text) => mockPty.input(sessionId, text),
+  setVisibility: () => {},
+  subscribeFrames: () => () => {},
+  subscribeEvents: () => () => {},
 };

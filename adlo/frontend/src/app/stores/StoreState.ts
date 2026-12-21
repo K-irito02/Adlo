@@ -179,6 +179,7 @@ interface WorkspaceActions {
   toggleWorkspaceTreeInFileNav: (workspaceId: WorkspaceID) => void;
   expandWorkspaceTreeInFileNav: (workspaceId: WorkspaceID, workspacePath: string) => Promise<void>;
   refreshAllWorkspaceTrees: () => Promise<void>;
+  flushWorkspaceTreeFollow: () => void;
   cleanupRemovedWorkspaceTree: (workspaceId: WorkspaceID) => void;
   expandAllWorkspaceTreesInFileNav: () => Promise<void>;
   collapseAllWorkspaceTreesInFileNav: () => void;

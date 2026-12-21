@@ -64,6 +64,14 @@ function readFileBestEffort(repoRoot, file) {
   }
 }
 
+// vendored 第三方资源（如官方 libghostty-vt 头文件/许可/说明）保持上游原文，
+// 其英文绝对化措辞不是第一方代码注释，豁免此门禁。 claim-allow: 上游随包资产，逐字可比由 VENDORED.md 与校验测试维护
+function isVendoredResourcePath(relativePath) {
+  const normalized = String(relativePath).replace(/\\/g, "/");
+  const root = "adlo/src-tauri/resources/libghostty-vt/";
+  return normalized.startsWith(root);
+}
+
 function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
@@ -84,14 +92,20 @@ function main() {
     if (
       chunk.file.endsWith(".md") ||
       isThirdPartySkillPath(chunk.file) ||
-      isVendoredCratePath(chunk.file)
+      isVendoredCratePath(chunk.file) ||
+      isVendoredResourcePath(chunk.file)
     ) {
       continue;
     }
     hits.push(...parseDiffClaims(chunk.text, chunk.file, readFileBestEffort(repoRoot, chunk.file)));
   }
   for (const file of untracked) {
-    if (file.endsWith(".md") || isThirdPartySkillPath(file) || isVendoredCratePath(file)) {
+    if (
+      file.endsWith(".md") ||
+      isThirdPartySkillPath(file) ||
+      isVendoredCratePath(file) ||
+      isVendoredResourcePath(file)
+    ) {
       continue;
     }
     const content = readFileBestEffort(repoRoot, file);

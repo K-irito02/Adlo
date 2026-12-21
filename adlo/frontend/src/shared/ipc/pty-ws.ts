@@ -1,5 +1,6 @@
 import type { IpcResult } from '@adlo/kernel';
-import type { PtyOutputEvent, PtySessionInfo } from './pty';
+import type { PtyControlEvent, PtyKeyInput, PtyOutputEvent, PtySessionInfo } from './pty';
+import { decodeRenderFrame, type TerminalRenderFrame } from './terminal-protocol';
 
 /**
  * Shared WebSocket PTY client — the single implementation that both the
@@ -44,6 +45,11 @@ export interface PtyWsClient {
     resize(sessionId: string, cols: number, rows: number): Promise<IpcResult<boolean>>;
     kill(sessionId: string): Promise<IpcResult<boolean>>;
     list(): Promise<IpcResult<PtySessionInfo[]>>;
+    sendKey(input: PtyKeyInput): void;
+    paste(sessionId: string, text: string, bracketed?: boolean): Promise<IpcResult<boolean>>;
+    setVisibility(sessionId: string, hidden: boolean): void;
+    subscribeFrames(listener: (frame: TerminalRenderFrame) => void): () => void;
+    subscribeEvents(listener: (event: PtyControlEvent) => void): () => void;
   };
   /** Explicitly tear down the socket and any pending create. */
   close(): void;
@@ -88,6 +94,8 @@ function ptyError(message: string): IpcResult<never> {
 export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}): PtyWsClient {
   const { wsFactory, reconnectDelayMs = 1000, maxReconnectDelayMs = 30_000 } = options;
   const listeners = new Set<(event: PtyOutputEvent) => void>();
+  const frameListeners = new Set<(frame: TerminalRenderFrame) => void>();
+  const eventListeners = new Set<(event: PtyControlEvent) => void>();
   const knownSessions = new Map<string, PtySessionInfo>();
 
   let socket: WebSocket | null = null;
@@ -195,14 +203,20 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
   }
 
   function handleMessage(raw: string): void {
-    let frame: { kind?: string; sessionId?: string; data?: string; message?: string };
+    let frame: {
+      kind?: string;
+      sessionId?: string;
+      data?: string;
+      message?: string;
+      cwd?: string;
+      title?: string;
+      query?: string;
+      total?: number;
+      index?: number | null;
+      selected?: { start: { x: number; y: number }; end: { x: number; y: number } } | null;
+    };
     try {
-      frame = JSON.parse(raw) as {
-        kind?: string;
-        sessionId?: string;
-        data?: string;
-        message?: string;
-      };
+      frame = JSON.parse(raw) as typeof frame;
     } catch {
       return;
     }
@@ -245,6 +259,49 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
         });
         return;
       }
+      case 'pwd': {
+        if (frame.sessionId !== undefined && typeof frame.cwd === 'string') {
+          const event: PtyControlEvent = {
+            kind: 'pwd',
+            sessionId: frame.sessionId,
+            cwd: frame.cwd,
+          };
+          eventListeners.forEach((fn) => fn(event));
+        }
+        return;
+      }
+      case 'title': {
+        if (frame.sessionId !== undefined && typeof frame.title === 'string') {
+          const event: PtyControlEvent = {
+            kind: 'title',
+            sessionId: frame.sessionId,
+            title: frame.title,
+          };
+          eventListeners.forEach((fn) => fn(event));
+        }
+        return;
+      }
+      case 'bell': {
+        if (frame.sessionId !== undefined) {
+          const event: PtyControlEvent = { kind: 'bell', sessionId: frame.sessionId };
+          eventListeners.forEach((fn) => fn(event));
+        }
+        return;
+      }
+      case 'search': {
+        if (frame.sessionId !== undefined) {
+          const event: PtyControlEvent = {
+            kind: 'search',
+            sessionId: frame.sessionId,
+            query: typeof frame.query === 'string' ? frame.query : '',
+            total: typeof frame.total === 'number' ? frame.total : 0,
+            index: typeof frame.index === 'number' ? frame.index : null,
+            selected: frame.selected ?? null,
+          };
+          eventListeners.forEach((fn) => fn(event));
+        }
+        return;
+      }
       case 'terminated': {
         const sessionId = frame.sessionId ?? '';
         if (sessionId !== '') {
@@ -275,6 +332,15 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
       }
       default:
         return;
+    }
+  }
+
+  function handleBinary(data: ArrayBuffer | ArrayBufferView): void {
+    try {
+      const frame = decodeRenderFrame(data);
+      frameListeners.forEach((fn) => fn(frame));
+    } catch (error) {
+      console.warn('[pty-ws] failed to decode render frame', error);
     }
   }
 
@@ -312,6 +378,11 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
     const wsUrl = toWsUrl(baseUrl);
     const ws = (wsFactory ?? (() => new WebSocket(wsUrl)))();
     socket = ws;
+    try {
+      ws.binaryType = 'arraybuffer';
+    } catch {
+      // 测试替身可能不实现 binaryType
+    }
     ws.onopen = () => {
       reconnectDelay = reconnectDelayMs;
       lastPongTime = Date.now();
@@ -321,6 +392,12 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
     ws.onmessage = (event) => {
       if (typeof event.data === 'string') {
         handleMessage(event.data);
+      } else if (event.data instanceof ArrayBuffer) {
+        handleBinary(event.data);
+      } else if (ArrayBuffer.isView(event.data)) {
+        handleBinary(event.data);
+      } else if (typeof Blob !== 'undefined' && event.data instanceof Blob) {
+        void event.data.arrayBuffer().then(handleBinary);
       }
     };
     ws.onclose = () => {
@@ -420,6 +497,38 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
     return Promise.resolve({ ok: true, data: Array.from(knownSessions.values()) });
   }
 
+  function sendKey(input: PtyKeyInput): void {
+    ensureConnected();
+    sendFrame({ kind: 'key', ...input });
+  }
+
+  function paste(sessionId: string, text: string, bracketed = false): Promise<IpcResult<boolean>> {
+    ensureConnected();
+    sendFrame({ kind: 'paste', sessionId, text, bracketed });
+    return Promise.resolve({ ok: true, data: true });
+  }
+
+  function setVisibility(sessionId: string, hidden: boolean): void {
+    ensureConnected();
+    sendFrame({ kind: 'visibility', sessionId, hidden });
+  }
+
+  function subscribeFrames(listener: (frame: TerminalRenderFrame) => void): () => void {
+    frameListeners.add(listener);
+    ensureConnected();
+    return () => {
+      frameListeners.delete(listener);
+    };
+  }
+
+  function subscribeEvents(listener: (event: PtyControlEvent) => void): () => void {
+    eventListeners.add(listener);
+    ensureConnected();
+    return () => {
+      eventListeners.delete(listener);
+    };
+  }
+
   function subscribePtyOutput(listener: (event: PtyOutputEvent) => void): () => void {
     listeners.add(listener);
     ensureConnected();
@@ -442,7 +551,24 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
     outbox.length = 0;
     closeSocket();
     listeners.clear();
+    frameListeners.clear();
+    eventListeners.clear();
   }
 
-  return { subscribePtyOutput, pty: { create, input, resize, kill, list }, close };
+  return {
+    subscribePtyOutput,
+    pty: {
+      create,
+      input,
+      resize,
+      kill,
+      list,
+      sendKey,
+      paste,
+      setVisibility,
+      subscribeFrames,
+      subscribeEvents,
+    },
+    close,
+  };
 }

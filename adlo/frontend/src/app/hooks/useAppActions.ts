@@ -24,6 +24,7 @@ export function useAppActions() {
       refreshAllWorkspaceTrees: state.refreshAllWorkspaceTrees,
       refreshOneWorkspaceTree: state.refreshOneWorkspaceTree,
       cleanupRemovedWorkspaceTree: state.cleanupRemovedWorkspaceTree,
+      flushWorkspaceTreeFollow: state.flushWorkspaceTreeFollow,
       expandAllWorkspaceTreesInFileNav: state.expandAllWorkspaceTreesInFileNav,
       collapseAllWorkspaceTreesInFileNav: state.collapseAllWorkspaceTreesInFileNav,
       searchFiles: state.searchFiles,

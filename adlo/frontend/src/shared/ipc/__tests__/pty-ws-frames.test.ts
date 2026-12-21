@@ -1,0 +1,132 @@
+import { describe, expect, it, afterEach } from 'vitest';
+import { createPtyWsClient, type PtyWsClient } from '../pty-ws';
+import type { TerminalRenderFrame } from '../terminal-protocol';
+import type { PtyControlEvent } from '../pty';
+
+class FakeSocket {
+  readyState = 1;
+  binaryType = 'blob';
+  sent: string[] = [];
+  onopen: ((event: unknown) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: ((event: unknown) => void) | null = null;
+  send(text: string): void {
+    this.sent.push(text);
+  }
+  close(): void {
+    this.readyState = 3;
+    this.onclose?.();
+  }
+  pushJson(frame: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(frame) });
+  }
+  pushBinary(bytes: Uint8Array): void {
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    this.onmessage?.({ data: buffer });
+  }
+}
+
+function minimalFrameBytes(sessionId = 's1'): Uint8Array {
+  const bytes: number[] = [];
+  const pushU8 = (v: number) => bytes.push(v & 0xff);
+  const pushU16 = (v: number) => bytes.push(v & 0xff, (v >> 8) & 0xff);
+  const pushU32 = (v: number) =>
+    bytes.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff);
+  const pushU64 = (v: number) => {
+    const view = new DataView(new ArrayBuffer(8));
+    view.setBigUint64(0, BigInt(v), true);
+    for (let i = 0; i < 8; i += 1) {
+      bytes.push(view.getUint8(i));
+    }
+  };
+  pushU8(1);
+  const sid = new TextEncoder().encode(sessionId);
+  pushU16(sid.length);
+  for (const b of sid) {
+    bytes.push(b);
+  }
+  pushU8(0);
+  pushU16(80);
+  pushU16(24);
+  pushU8(0);
+  // cursor: u16 + i32 + u8 + u8
+  pushU16(0);
+  pushU32(0);
+  pushU8(0);
+  pushU8(0);
+  // colors: bg/fg/cursor rgb + cursor_has_value
+  bytes.push(0, 0, 0, 255, 255, 255, 255, 255, 0, 0);
+  pushU16(0);
+  pushU16(0);
+  pushU64(0);
+  return new Uint8Array(bytes);
+}
+
+let client: PtyWsClient | null = null;
+
+afterEach(() => {
+  client?.close();
+  client = null;
+});
+
+describe('pty-ws render frame and engine command protocol', () => {
+  it('decodes binary frames to frame listeners and forwards control events', () => {
+    const socket = new FakeSocket();
+    client = createPtyWsClient('http://127.0.0.1:1', {
+      wsFactory: () => socket as unknown as WebSocket,
+    });
+    const frames: TerminalRenderFrame[] = [];
+    const events: PtyControlEvent[] = [];
+    const unsubFrames = client.pty.subscribeFrames((frame) => frames.push(frame));
+    const unsubEvents = client.pty.subscribeEvents((event) => events.push(event));
+    expect(socket.binaryType).toBe('arraybuffer');
+    socket.pushBinary(minimalFrameBytes('s1'));
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toMatchObject({ sessionId: 's1', cols: 80, rows: 24, full: false });
+    socket.pushJson({ kind: 'pwd', sessionId: 's1', cwd: 'C:\\work' });
+    socket.pushJson({ kind: 'title', sessionId: 's1', title: 'Demo' });
+    socket.pushJson({ kind: 'bell', sessionId: 's1' });
+    expect(events).toEqual([
+      { kind: 'pwd', sessionId: 's1', cwd: 'C:\\work' },
+      { kind: 'title', sessionId: 's1', title: 'Demo' },
+      { kind: 'bell', sessionId: 's1' },
+    ]);
+    unsubFrames();
+    unsubEvents();
+    socket.pushBinary(minimalFrameBytes('s2'));
+    socket.pushJson({ kind: 'bell', sessionId: 's2' });
+    expect(frames).toHaveLength(1);
+    expect(events).toHaveLength(3);
+  });
+
+  it('sends key, paste and visibility commands over the shared socket', () => {
+    const socket = new FakeSocket();
+    client = createPtyWsClient('http://127.0.0.1:1', {
+      wsFactory: () => socket as unknown as WebSocket,
+    });
+    client.pty.sendKey({
+      sessionId: 's1',
+      key: 'enter',
+      action: 'press',
+      mods: ['ctrl'],
+    });
+    void client.pty.paste('s1', 'hello', true);
+    client.pty.setVisibility('s1', true);
+    const sent = socket.sent.map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(sent[0]).toMatchObject({
+      kind: 'key',
+      sessionId: 's1',
+      key: 'enter',
+      action: 'press',
+      mods: ['ctrl'],
+    });
+    expect(sent[1]).toMatchObject({
+      kind: 'paste',
+      sessionId: 's1',
+      text: 'hello',
+      bracketed: true,
+    });
+    expect(sent[2]).toMatchObject({ kind: 'visibility', sessionId: 's1', hidden: true });
+  });
+});

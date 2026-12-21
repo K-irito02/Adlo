@@ -2,7 +2,7 @@
 import { IconAlertCircle } from '@icons';
 import { useTCopy } from '@i18n/useTCopy';
 import type { TerminalPane } from '@stores/slices/terminalSliceTypes';
-import { XtermTerminal } from './XtermTerminal';
+import { TerminalView } from './TerminalView';
 import { TerminalPaneActions } from './TerminalPaneActions';
 
 interface TerminalPaneViewProps {
@@ -39,6 +39,8 @@ export function TerminalPaneView({
 }: TerminalPaneViewProps) {
   const { t } = useTCopy();
   const hasError = pane.status === 'terminated' && !pane.sessionId;
+  // 新 TerminalView 经 bridge transport 直接发送编码后的输入；onData 保留为兼容 props。
+  void onData;
 
   return (
     <div
@@ -46,11 +48,10 @@ export function TerminalPaneView({
       data-pane-id={pane.id}
       onPointerDown={onActivate}
     >
-      <XtermTerminal
+      <TerminalView
         sessionId={pane.sessionId ?? null}
         className="adl-terminal-canvas"
         hostVisible={hostVisible}
-        onData={onData}
         onResize={onResize}
       />
       <TerminalPaneActions

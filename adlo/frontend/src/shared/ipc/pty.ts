@@ -1,6 +1,37 @@
 import type { IpcResult } from '@adlo/kernel';
+import type { TerminalRenderFrame } from './terminal-protocol';
 
 export type { IpcResult };
+
+export interface PtyKeyInput {
+  sessionId: string;
+  key: string | number;
+  action?: 'press' | 'release' | 'repeat';
+  mods?: string[] | number;
+  text?: string;
+  unshiftedCodepoint?: number;
+  composing?: boolean;
+  win32?: {
+    virtualKey: number;
+    scanCode: number;
+    extended?: boolean;
+    hasUnicodeChar?: boolean;
+    unicodeChar?: number;
+  };
+}
+
+export type PtyControlEvent =
+  | { kind: 'pwd'; sessionId: string; cwd: string }
+  | { kind: 'title'; sessionId: string; title: string }
+  | { kind: 'bell'; sessionId: string }
+  | {
+      kind: 'search';
+      sessionId: string;
+      query: string;
+      total: number;
+      index: number | null;
+      selected: { start: { x: number; y: number }; end: { x: number; y: number } } | null;
+    };
 
 export interface PtySessionInfo {
   sessionId: string;
@@ -82,4 +113,14 @@ export interface PtyBridge {
    * @see preview-bridge/index.ts → pty.list
    */
   list: () => Promise<IpcResult<PtySessionInfo[]>>;
+  /** 发送按键事件（后端按终端当前模式编码后写入 PTY）。 */
+  sendKey?: (input: PtyKeyInput) => void;
+  /** 粘贴文本（bracketed 由前端/终端模式决定）。 */
+  paste?: (sessionId: string, text: string, bracketed?: boolean) => Promise<IpcResult<boolean>>;
+  /** 上报会话可见性（隐藏时后端节流渲染帧）。 */
+  setVisibility?: (sessionId: string, hidden: boolean) => void;
+  /** 订阅后端渲染帧（二进制协议解码后的完整/差分帧）。 */
+  subscribeFrames?: (listener: (frame: TerminalRenderFrame) => void) => () => void;
+  /** 订阅引擎控制事件（OSC 9;9 目录/标题/响铃/搜索回执）。 */
+  subscribeEvents?: (listener: (event: PtyControlEvent) => void) => () => void;
 }

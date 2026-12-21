@@ -15,6 +15,19 @@ export function getMockPrompt(shell: string): string {
   return "PS C:\\Users\\user>";
 }
 
+/** 测试 mock 的按键文本回退：把简单 key 输入映射成终端文本。 */
+export function mockKeyToInput(key: string, text?: string): string {
+  if (text) {
+    return text;
+  }
+  const lower = key.toLowerCase();
+  if (lower === "enter") return "\r";
+  if (lower === "backspace") return "\x7f";
+  if (lower === "tab") return "\t";
+  if (lower === "space") return " ";
+  return key.length === 1 ? key : "";
+}
+
 export function executeMockCommand(cmd: string, shell: string): string | undefined {
   if (!cmd) return undefined;
   const parts = cmd.split(/\s+/);

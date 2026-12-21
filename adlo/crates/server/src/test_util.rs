@@ -60,6 +60,9 @@ pub fn test_server_state() -> ServerState {
     )
     .expect("init test log manager");
 
+    let pty_sessions = Arc::new(AsyncSessionManager::new());
+    let terminal_engines =
+        Arc::new(crate::terminal_engine::TerminalEngineManager::new(pty_sessions.clone()));
     ServerState {
         data_dir: dir.clone(),
         storage,
@@ -71,7 +74,8 @@ pub fn test_server_state() -> ServerState {
         log_overrides: adl_logging::LogOverrides::default(),
         current_workspace: Arc::new(RwLock::new(None)),
         editor_dirty_paths: Arc::new(StdMutex::new(HashSet::new())),
-        pty_sessions: Arc::new(AsyncSessionManager::new()),
+        pty_sessions,
+        terminal_engines,
         started_at: 0,
         durable_manager: DurableSessionManager::new(db.clone()),
         server_port: Arc::new(AtomicU16::new(0)),

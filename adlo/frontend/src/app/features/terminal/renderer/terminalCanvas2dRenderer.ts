@@ -1,0 +1,175 @@
+import type { TerminalRgb } from '@shared/ipc/terminal-protocol';
+import type { TerminalScreen } from '../model/terminalScreen';
+import type { TerminalMetrics, TerminalRenderTheme } from './terminalFont';
+import { cellFontString, resolveCellStyle, rgbCss } from './terminalFont';
+import { buildBackgroundRuns, buildTextRuns, type TerminalRenderer } from './terminalRendererTypes';
+
+export class TerminalCanvas2dRenderer implements TerminalRenderer {
+  readonly kind = 'canvas2d' as const;
+  readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private width = 0;
+  private height = 0;
+  private dpr = 1;
+
+  constructor(host: HTMLElement) {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'adl-terminal-surface';
+    canvas.setAttribute('data-renderer', 'canvas2d');
+    canvas.style.position = 'absolute';
+    canvas.style.inset = '0';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.display = 'block';
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas2D context unavailable');
+    }
+    this.canvas = canvas;
+    this.ctx = ctx;
+    host.appendChild(canvas);
+  }
+
+  resize(width: number, height: number, dpr: number): void {
+    const safeWidth = Math.max(1, Math.floor(width));
+    const safeHeight = Math.max(1, Math.floor(height));
+    const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+    if (this.width === safeWidth && this.height === safeHeight && this.dpr === safeDpr) {
+      return;
+    }
+    this.width = safeWidth;
+    this.height = safeHeight;
+    this.dpr = safeDpr;
+    this.canvas.width = Math.max(1, Math.floor(safeWidth * safeDpr));
+    this.canvas.height = Math.max(1, Math.floor(safeHeight * safeDpr));
+  }
+
+  render(screen: TerminalScreen, metrics: TerminalMetrics, theme: TerminalRenderTheme): void {
+    const { ctx } = this;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, this.width, this.height);
+    ctx.fillStyle = theme.background;
+    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.textBaseline = 'alphabetic';
+
+    const { cellWidth, cellHeight, baseline } = metrics;
+    for (let y = 0; y < screen.rows; y += 1) {
+      const row = screen.rowsData[y];
+      if (!row) {
+        continue;
+      }
+      const top = y * cellHeight;
+      // Cell backgrounds: only paint non-default backgrounds to keep base fill fast.
+      for (const bgRun of buildBackgroundRuns(row.cells)) {
+        const color = bgRun.bg;
+        const cell = row.cells[bgRun.x];
+        if (!cell || color === rgbCss(screen.colors.background)) {
+          continue;
+        }
+        ctx.fillStyle = color;
+        ctx.fillRect(bgRun.x * cellWidth, top, bgRun.columns * cellWidth, cellHeight);
+      }
+      // Selection overlay (server range or cell flags).
+      for (let x = 0; x < row.cells.length; x += 1) {
+        const cell = row.cells[x];
+        const inRange =
+          row.selection !== undefined && x >= row.selection.start && x <= row.selection.end;
+        if (cell.selected || inRange) {
+          ctx.fillStyle = theme.selection;
+          ctx.fillRect(x * cellWidth, top, cellWidth, cellHeight);
+        }
+      }
+      const runs = buildTextRuns(row.cells, metrics);
+      for (const run of runs) {
+        const style = run.style;
+        if (style.invisible) {
+          continue;
+        }
+        const startX = run.x * cellWidth;
+        ctx.font = cellFontString(metrics, style);
+        ctx.globalAlpha = style.faint ? 0.55 : 1;
+        ctx.fillStyle = rgbCss(style.fg);
+        ctx.fillText(run.text, startX, top + baseline);
+        const textWidth = Math.max(run.columns * cellWidth, ctx.measureText(run.text).width);
+        if (style.underline) {
+          ctx.fillStyle = rgbCss(style.underlineColor ?? style.fg);
+          ctx.fillRect(startX, top + baseline + 1, textWidth, Math.max(1, metrics.fontSize / 12));
+        }
+        if (style.strikethrough) {
+          ctx.fillStyle = rgbCss(style.fg);
+          ctx.fillRect(startX, top + baseline - Math.max(2, metrics.fontSize * 0.3), textWidth, 1);
+        }
+        if (style.overline) {
+          ctx.fillStyle = rgbCss(style.fg);
+          ctx.fillRect(startX, top + 1, textWidth, 1);
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+    this.drawCursor(screen, metrics, theme);
+  }
+
+  private drawCursor(
+    screen: TerminalScreen,
+    metrics: TerminalMetrics,
+    theme: TerminalRenderTheme,
+  ): void {
+    const cursor = screen.cursor;
+    if (!cursor.visible || !cursor.viewportHasValue) {
+      return;
+    }
+    const x = cursor.viewportX * metrics.cellWidth;
+    const y = cursor.viewportY * metrics.cellHeight;
+    if (x < 0 || y < 0 || x >= this.width || y >= this.height) {
+      return;
+    }
+    const ctx = this.ctx;
+    const cursorColor: TerminalRgb = screen.colors.cursorHasValue
+      ? screen.colors.cursor
+      : parseCssColor(theme.cursor);
+    ctx.fillStyle = rgbCss(cursorColor);
+    if (cursor.style === 'bar') {
+      ctx.fillRect(x, y, Math.max(1, this.dpr), metrics.cellHeight);
+    } else if (cursor.style === 'underline') {
+      ctx.fillRect(
+        x,
+        y + metrics.cellHeight - Math.max(1, this.dpr),
+        metrics.cellWidth,
+        Math.max(1, this.dpr),
+      );
+    } else if (cursor.style === 'block-hollow') {
+      const lw = Math.max(1, this.dpr);
+      ctx.fillRect(x, y, metrics.cellWidth, lw);
+      ctx.fillRect(x, y + metrics.cellHeight - lw, metrics.cellWidth, lw);
+      ctx.fillRect(x, y, lw, metrics.cellHeight);
+      ctx.fillRect(x + metrics.cellWidth - lw, y, lw, metrics.cellHeight);
+    } else {
+      ctx.fillRect(x, y, metrics.cellWidth, metrics.cellHeight);
+    }
+  }
+
+  dispose(): void {
+    this.canvas.remove();
+  }
+}
+
+export function parseCssColor(value: string): TerminalRgb {
+  const hex = value.trim();
+  if (/^#[0-9a-f]{6}$/i.test(hex)) {
+    return {
+      r: Number.parseInt(hex.slice(1, 3), 16),
+      g: Number.parseInt(hex.slice(3, 5), 16),
+      b: Number.parseInt(hex.slice(5, 7), 16),
+    };
+  }
+  if (/^#[0-9a-f]{3}$/i.test(hex)) {
+    return {
+      r: Number.parseInt(hex[1] + hex[1], 16),
+      g: Number.parseInt(hex[2] + hex[2], 16),
+      b: Number.parseInt(hex[3] + hex[3], 16),
+    };
+  }
+  return { r: 212, g: 212, b: 212 };
+}
+
+export { resolveCellStyle };

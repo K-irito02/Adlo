@@ -167,6 +167,14 @@ export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
     text: mitLicenseText('Copyright (c) 2024 rust-expect contributors'),
   },
   {
+    name: 'libghostty-vt',
+    license: 'MIT',
+    copyright: 'Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors',
+    detailKey: 'aboutNoticeLibghosttyVt',
+    url: 'https://lib.ghostty.org/vt/',
+    text: mitLicenseText('Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors'),
+  },
+  {
     name: 'ConPTY (OpenConsole)',
     license: 'MIT',
     copyright: 'Copyright (c) Microsoft Corporation. All rights reserved.',

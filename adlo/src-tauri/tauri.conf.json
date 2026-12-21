@@ -60,7 +60,9 @@
     "resources": [
       "resources/env-baseline.json",
       "resources/conpty/x64/conpty.dll",
-      "resources/conpty/x64/OpenConsole.exe"
+      "resources/conpty/x64/OpenConsole.exe",
+      "resources/libghostty-vt/x64/ghostty-vt.dll",
+      "resources/libghostty-vt/x64/LICENSE"
     ],
     "externalBin": ["binaries/adl-server"],
     "windows": {

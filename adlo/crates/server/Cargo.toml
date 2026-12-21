@@ -19,6 +19,7 @@ adl-errors = { path = "../errors" }
 adl-env = { path = "../adl-env" }
 adl-fs-ops = { path = "../fs-ops" }
 adl-translate = { path = "../translate" }
+adl-ghostty-vt = { path = "../ghostty-vt" }
 adl-hosted = { path = "../adl-hosted" }
 adl-kernel = { path = "../kernel" }
 adl-logging = { path = "../adl-logging" }

@@ -139,6 +139,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "adl-ghostty-vt"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "png 0.18.1",
+ "sha2",
+ "thiserror 2.0.18",
+ "tracing",
+]
+
+[[package]]
 name = "adl-harness-version"
 version = "0.1.0"
 dependencies = [
@@ -269,6 +280,7 @@ dependencies = [
  "adl-env",
  "adl-errors",
  "adl-fs-ops",
+ "adl-ghostty-vt",
  "adl-harness-version",
  "adl-hosted",
  "adl-kernel",

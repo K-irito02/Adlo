@@ -332,15 +332,140 @@ function resolveWatchTargets(get: () => StoreState, rootPath?: string): WatchTar
   });
 }
 
+interface TreeSizeNode {
+  children?: readonly TreeSizeNode[];
+}
+
+/** 自动 watcher 跟手的文件树节点上限；超过时只由用户手动刷新。 */
+const AUTO_FOLLOW_TREE_NODE_LIMIT = 25_000;
+const treeNodeCounts = new WeakMap<readonly TreeSizeNode[], number>();
+
+function treeNodeCount(tree: readonly TreeSizeNode[]): number {
+  const cached = treeNodeCounts.get(tree);
+  if (cached !== undefined) {
+    return cached;
+  }
+  let count = 0;
+  const stack: (readonly TreeSizeNode[])[] = [tree];
+  while (stack.length > 0) {
+    const nodes = stack.pop();
+    if (!nodes) {
+      continue;
+    }
+    for (const node of nodes) {
+      count += 1;
+      if (count > AUTO_FOLLOW_TREE_NODE_LIMIT) {
+        treeNodeCounts.set(tree, count);
+        return count;
+      }
+      if (node.children && node.children.length > 0) {
+        stack.push(node.children);
+      }
+    }
+  }
+  treeNodeCounts.set(tree, count);
+  return count;
+}
+
 function scheduleTreeFollowQuietly(get: () => StoreState, target: WatchTarget): void {
   // 文件树跟手：只刷新"已有树数据"的工作区（未加载的没有陈旧数据，
   // 首次展开时本来就会全量拉取）。silent 不转刷新图标。
-  if (get().workspaceTrees[target.id] === undefined) {
+  const tree = get().workspaceTrees[target.id];
+  if (tree === undefined) {
+    return;
+  }
+  // 超大树的自动跟手每次都是 O(节点数) 全量 force 扫描 + 巨型 JSON 回传；
+  // 当前实现跳过自动刷新，用户仍可通过文件面板刷新按钮手动重扫。
+  if (treeNodeCount(tree) > AUTO_FOLLOW_TREE_NODE_LIMIT) {
+    return;
+  }
+  // 文件面板不可见时不在后台做全量 force 重扫：大工作区单次扫描可达 12–20s
+  // 且回传 32 MB 级 JSON，Agent 执行命令持续写文件时会形成重扫风暴（CPU/内存/
+  // 风扇噪声与点击卡顿）。隐藏期间只记脏；回到文件面板时由 flush 补一次刷新。
+  const state = get();
+  if (!isFilesPanelVisible(state)) {
+    pendingTreeFollowTargets.set(target.id, target);
     return;
   }
   scheduleExternalFollow(get, `tree:${target.id}`, () => {
-    void get().refreshOneWorkspaceTree(asWorkspaceID(target.id), target.path, { silent: true });
+    void runTreeFollowTask(get, target);
   });
+}
+
+function isFilesPanelVisible(
+  state: Pick<StoreState, 'activeRightTool' | 'rightCollapsed'>,
+): boolean {
+  // 测试/无 UI 上下文字段缺省时放行（与 searchActions 的可见性门同口径）。
+  return !state.activeRightTool || (state.activeRightTool === 'files' && !state.rightCollapsed);
+}
+
+/** 隐藏期间或扫描在途时累积的树跟手目标（按工作区 id 去重合并）。 */
+const pendingTreeFollowTargets = new Map<string, WatchTarget>();
+/** 每个工作区同一时刻最多一轮自动树刷新，避免 12–20s 全量扫描并发堆积。 */
+const treeFollowInFlight = new Set<string>();
+
+async function runTreeFollowTask(get: () => StoreState, target: WatchTarget): Promise<void> {
+  if (get().workspaceTrees[target.id] === undefined) {
+    pendingTreeFollowTargets.delete(target.id);
+    return;
+  }
+  if (treeFollowInFlight.has(target.id)) {
+    // 在途扫描期间的新批次合并为完成后的一轮补刷（不再并发起第二轮）。
+    pendingTreeFollowTargets.set(target.id, target);
+    return;
+  }
+  treeFollowInFlight.add(target.id);
+  try {
+    await get().refreshOneWorkspaceTree(asWorkspaceID(target.id), target.path, { silent: true });
+  } catch (error) {
+    console.warn('[workspace tree follow] silent refresh failed', error);
+  } finally {
+    treeFollowInFlight.delete(target.id);
+    const queued = pendingTreeFollowTargets.get(target.id);
+    if (queued && isFilesPanelVisible(get())) {
+      pendingTreeFollowTargets.delete(target.id);
+      scheduleExternalFollow(get, `tree:${queued.id}`, () => {
+        void runTreeFollowTask(get, queued);
+      });
+    }
+  }
+}
+
+/**
+ * 文件面板重新可见时补发隐藏期间累积的树跟手（每个脏工作区合并为一次）。
+ * 由 `useFilesPanelProps` 的可见性边沿调用；无脏目标时为 no-op。
+ */
+function flushPendingWorkspaceTreeFollow(get: () => StoreState): void {
+  if (!isFilesPanelVisible(get()) || pendingTreeFollowTargets.size === 0) {
+    return;
+  }
+  const state = get();
+  const targets = [...pendingTreeFollowTargets.values()];
+  pendingTreeFollowTargets.clear();
+  for (const target of targets) {
+    if (state.workspaceTrees[target.id] === undefined) {
+      continue;
+    }
+    const stillAdded =
+      state.appInfo?.currentWorkspace?.id === target.id ||
+      (state.recentWorkspaces ?? []).some(
+        (entry) => entry.id === target.id && !entry.removedFromSidebar,
+      );
+    if (!stillAdded) {
+      continue;
+    }
+    scheduleTreeFollowQuietly(get, target);
+  }
+}
+
+/** 测试隔离：清空模块级跟手状态（隐藏/在途/定时器）。 */
+export function resetWorkspaceTreeFollowStateForTest(): void {
+  pendingTreeFollowTargets.clear();
+  treeFollowInFlight.clear();
+  for (const timer of externalFollowTimers.values()) {
+    window.clearTimeout(timer);
+  }
+  externalFollowTimers.clear();
 }
 
 function scheduleChangesFollowQuietly(get: () => StoreState, target: WatchTarget): void {
@@ -501,6 +626,11 @@ function lastPathSegment(relativePath: string): string {
  */
 export function createEditorActions(set: StoreApi<StoreState>['setState'], get: () => StoreState) {
   return {
+    /** [flushWorkspaceTreeFollow - 文件面板回到可见时补发隐藏期间累积的树跟手] */
+    flushWorkspaceTreeFollow: () => {
+      flushPendingWorkspaceTreeFollow(get);
+    },
+
     /**
      * [openFile - 在编辑器中打开文件]
      * @reads workspaceSlice.appInfo

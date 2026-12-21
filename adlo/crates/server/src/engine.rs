@@ -170,6 +170,8 @@ pub async fn init_server_state(
     let current_workspace = Arc::new(RwLock::new(restored_current_workspace));
     let editor_dirty_paths = Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
     let pty_sessions = Arc::new(AsyncSessionManager::new());
+    let terminal_engines =
+        Arc::new(crate::terminal_engine::TerminalEngineManager::new(pty_sessions.clone()));
     let durable_manager = DurableSessionManager::new(db.clone());
     let server_port = Arc::new(std::sync::atomic::AtomicU16::new(0));
     eprintln!("[ad-server] init_server_state complete");
@@ -206,6 +208,7 @@ pub async fn init_server_state(
         current_workspace,
         editor_dirty_paths,
         pty_sessions,
+        terminal_engines,
         started_at: now_ms(),
         durable_manager,
         server_port,

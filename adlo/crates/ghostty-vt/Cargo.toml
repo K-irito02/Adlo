@@ -1,0 +1,20 @@
+[package]
+name = "adl-ghostty-vt"
+version.workspace = true
+edition.workspace = true
+description = "Safe Rust wrapper around the official libghostty-vt 1.1.0 Windows DLL"
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+sha2.workspace = true
+hex.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tracing.workspace = true
+png = "0.18"

@@ -57,11 +57,16 @@ export function useFilesPanelProps(
   useEffect(() => {
     const wasVisible = searchPanelVisibleRef.current;
     searchPanelVisibleRef.current = searchPanelVisible;
-    if (!wasVisible && searchPanelVisible && useAppStore.getState().searchQuery.trim()) {
-      // 隐藏期间 watcher 批次不跑搜索重算；回到文件面板时补一次当前窗口刷新。
-      void refreshSearchResults();
+    if (!wasVisible && searchPanelVisible) {
+      // 隐藏期间 watcher 批次不刷新文件树（大工作区全量 force 重扫会压满 CPU/内存）；
+      // 回到文件面板时把累积的脏工作区合并补刷一次。
+      actions.flushWorkspaceTreeFollow();
+      if (useAppStore.getState().searchQuery.trim()) {
+        // 隐藏期间 watcher 批次不跑搜索重算；回到文件面板时补一次当前窗口刷新。
+        void refreshSearchResults();
+      }
     }
-  }, [searchPanelVisible, refreshSearchResults]);
+  }, [searchPanelVisible, refreshSearchResults, actions]);
   const fileContent = useAppStore((s) => s.fileContent);
   const fileMedia = useAppStore((s) => s.fileMedia);
   const fileMediaLoading = useAppStore((s) => s.fileMediaLoading);

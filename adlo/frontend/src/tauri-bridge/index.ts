@@ -99,7 +99,18 @@ export function createTauriBridge(baseUrl?: string): DigitalLifeBridge {
     // PTY goes over the shared `/pty` WebSocket client (Task 6 protocol); the
     // terminal panel drives `pty.*` and subscribes to `subscribePtyOutput` over
     // the same socket. No Tauri `pty_*` invoke commands remain (Task 10).
-    pty: ptyWs.pty,
+    pty: {
+      create: (input) => ptyWs.pty.create(input),
+      input: (sessionId, data) => ptyWs.pty.input(sessionId, data),
+      resize: (sessionId, cols, rows) => ptyWs.pty.resize(sessionId, cols, rows),
+      kill: (sessionId) => ptyWs.pty.kill(sessionId),
+      list: () => ptyWs.pty.list(),
+      sendKey: (input) => ptyWs.pty.sendKey(input),
+      paste: (sessionId, text, bracketed) => ptyWs.pty.paste(sessionId, text, bracketed),
+      setVisibility: (sessionId, hidden) => ptyWs.pty.setVisibility(sessionId, hidden),
+      subscribeFrames: (listener) => ptyWs.pty.subscribeFrames(listener),
+      subscribeEvents: (listener) => ptyWs.pty.subscribeEvents(listener),
+    },
     subscribePtyOutput: (listener) => ptyWs.subscribePtyOutput(listener),
 
     // dsh 无专属视图：进程拉起/终止走 ad-server HTTP `/dsh/*`，承载页是普通浏览器

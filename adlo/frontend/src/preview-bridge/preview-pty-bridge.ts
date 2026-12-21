@@ -4,7 +4,8 @@ import {
   type PtyWsClient,
   type PtyWsClientOptions,
 } from '../shared/ipc/pty-ws';
-import type { PtyOutputEvent } from '../shared/ipc/pty';
+import type { PtyControlEvent, PtyKeyInput, PtyOutputEvent } from '../shared/ipc/pty';
+import type { TerminalRenderFrame } from '../shared/ipc/terminal-protocol';
 import { resolveAdlServerBaseUrl } from '../httpBridge';
 import { isAdServerReachable } from './preview-reachability';
 
@@ -46,6 +47,8 @@ export function createPtyBridge(options?: PtyWsClientOptions) {
   // Listener → unsubscribe, buffered until the client resolves (the socket URL
   // depends on the async reachability probe).
   const pendingListeners = new Map<(e: PtyOutputEvent) => void, () => void>();
+  const pendingFrameListeners = new Map<(f: TerminalRenderFrame) => void, () => void>();
+  const pendingEventListeners = new Map<(e: PtyControlEvent) => void, () => void>();
 
   const getClient = (): Promise<PtyWsClient> => {
     if (client) {
@@ -62,6 +65,14 @@ export function createPtyBridge(options?: PtyWsClientOptions) {
       for (const [listener] of pendingListeners) {
         const unsub = resolved.subscribePtyOutput(listener);
         pendingListeners.set(listener, unsub);
+      }
+      for (const [listener] of pendingFrameListeners) {
+        const unsub = resolved.pty.subscribeFrames(listener);
+        pendingFrameListeners.set(listener, unsub);
+      }
+      for (const [listener] of pendingEventListeners) {
+        const unsub = resolved.pty.subscribeEvents(listener);
+        pendingEventListeners.set(listener, unsub);
       }
       return resolved;
     });
@@ -95,6 +106,48 @@ export function createPtyBridge(options?: PtyWsClientOptions) {
         getClient().then((c) => c.pty.resize(sessionId, cols, rows)),
       kill: (sessionId: string) => getClient().then((c) => c.pty.kill(sessionId)),
       list: () => getClient().then((c) => c.pty.list()),
+      sendKey: (input: PtyKeyInput) => {
+        void getClient().then((c) => c.pty.sendKey(input));
+      },
+      paste: (sessionId: string, text: string, bracketed = false) =>
+        getClient().then((c) => c.pty.paste(sessionId, text, bracketed)),
+      setVisibility: (sessionId: string, hidden: boolean) => {
+        void getClient().then((c) => c.pty.setVisibility(sessionId, hidden));
+      },
+      subscribeFrames: (listener: (frame: TerminalRenderFrame) => void) => {
+        if (client) {
+          return client.pty.subscribeFrames(listener);
+        }
+        const placeholder = () => {
+          pendingFrameListeners.delete(listener);
+        };
+        pendingFrameListeners.set(listener, placeholder);
+        void getClient();
+        return () => {
+          const unsub = pendingFrameListeners.get(listener);
+          if (unsub) {
+            unsub();
+            pendingFrameListeners.delete(listener);
+          }
+        };
+      },
+      subscribeEvents: (listener: (event: PtyControlEvent) => void) => {
+        if (client) {
+          return client.pty.subscribeEvents(listener);
+        }
+        const placeholder = () => {
+          pendingEventListeners.delete(listener);
+        };
+        pendingEventListeners.set(listener, placeholder);
+        void getClient();
+        return () => {
+          const unsub = pendingEventListeners.get(listener);
+          if (unsub) {
+            unsub();
+            pendingEventListeners.delete(listener);
+          }
+        };
+      },
     },
     close: () => {
       void getClient().then((c) => c.close());

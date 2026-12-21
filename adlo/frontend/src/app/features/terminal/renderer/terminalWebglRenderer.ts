@@ -1,0 +1,566 @@
+import type { TerminalRgb } from '@shared/ipc/terminal-protocol';
+import type { TerminalScreen } from '../model/terminalScreen';
+import type { TerminalMetrics, TerminalRenderTheme } from './terminalFont';
+import { cellFontString, resolveCellStyle, rgbCss } from './terminalFont';
+import { buildBackgroundRuns, buildTextRuns, type TerminalRenderer } from './terminalRendererTypes';
+import { parseCssColor } from './terminalCanvas2dRenderer';
+
+const ATLAS_SIZE = 2048;
+const TEXTURE_PADDING = 1;
+
+interface AtlasTile {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  cssWidth: number;
+  cssHeight: number;
+}
+
+interface RunAtlas {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  tiles: Map<string, AtlasTile>;
+  cursorX: number;
+  cursorY: number;
+  rowHeight: number;
+  dirty: boolean;
+}
+
+function createRunAtlas(): RunAtlas {
+  const canvas = document.createElement('canvas');
+  canvas.width = ATLAS_SIZE;
+  canvas.height = ATLAS_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('text atlas 2D context unavailable');
+  }
+  ctx.textBaseline = 'alphabetic';
+  return { canvas, ctx, tiles: new Map(), cursorX: 0, cursorY: 0, rowHeight: 0, dirty: true };
+}
+
+function resetAtlas(atlas: RunAtlas): void {
+  atlas.tiles.clear();
+  atlas.cursorX = 0;
+  atlas.cursorY = 0;
+  atlas.rowHeight = 0;
+  atlas.ctx.clearRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
+  atlas.dirty = true;
+}
+
+function rasterizeRun(
+  atlas: RunAtlas,
+  key: string,
+  text: string,
+  fontSpec: string,
+  metrics: TerminalMetrics,
+  asciiOnly: boolean,
+): AtlasTile | null {
+  const cached = atlas.tiles.get(key);
+  if (cached) {
+    return cached;
+  }
+  const { ctx } = atlas;
+  const scale = metrics.dpr;
+  ctx.font = fontSpec;
+  ctx.fillStyle = '#fff';
+  const measured = ctx.measureText(text);
+  // fontSpec 已按 dpr 放大；measureText 返回设备像素宽度，不可再次乘 scale。
+  const measuredDevice = Math.ceil(measured.width);
+  const tileWidth = measuredDevice + TEXTURE_PADDING * 2;
+  const tileHeight = Math.ceil(metrics.cellHeight * scale) + TEXTURE_PADDING * 2;
+  if (tileWidth >= ATLAS_SIZE || tileHeight >= ATLAS_SIZE) {
+    return null;
+  }
+  if (atlas.cursorX + tileWidth > ATLAS_SIZE) {
+    atlas.cursorX = 0;
+    atlas.cursorY += atlas.rowHeight;
+    atlas.rowHeight = 0;
+  }
+  if (atlas.cursorY + tileHeight > ATLAS_SIZE) {
+    resetAtlas(atlas);
+  }
+  const sx = atlas.cursorX;
+  const sy = atlas.cursorY;
+  atlas.cursorX += tileWidth;
+  atlas.rowHeight = Math.max(atlas.rowHeight, tileHeight);
+  ctx.save();
+  ctx.font = fontSpec;
+  ctx.fillStyle = '#fff';
+  ctx.fillText(text, sx + TEXTURE_PADDING, sy + TEXTURE_PADDING + metrics.baseline * scale);
+  ctx.restore();
+  const tile: AtlasTile = {
+    sx,
+    sy,
+    sw: tileWidth,
+    sh: tileHeight,
+    cssWidth: measured.width / scale,
+    cssHeight: tileHeight / scale,
+  };
+  void asciiOnly;
+  atlas.tiles.set(key, tile);
+  atlas.dirty = true;
+  return tile;
+}
+
+const VERTEX_SHADER = `#version 300 es
+in vec2 aPos;
+in vec2 aUv;
+in vec4 aColor;
+uniform vec2 uResolution;
+out vec2 vUv;
+out vec4 vColor;
+void main() {
+  vec2 clip = (aPos / uResolution) * 2.0 - 1.0;
+  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  vUv = aUv;
+  vColor = aColor;
+}
+`;
+
+const FRAGMENT_SHADER = `#version 300 es
+precision mediump float;
+in vec2 vUv;
+in vec4 vColor;
+uniform sampler2D uAtlas;
+uniform int uMode;
+out vec4 outColor;
+void main() {
+  if (uMode == 1) {
+    float alpha = texture(uAtlas, vUv).a;
+    outColor = vec4(vColor.rgb, vColor.a * alpha);
+  } else {
+    outColor = vColor;
+  }
+}
+`;
+
+const FLOATS_PER_VERTEX = 8;
+const FLOATS_PER_QUAD = FLOATS_PER_VERTEX * 6;
+
+type VertexSink = number[];
+
+function pushQuad(
+  sink: VertexSink,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  uv: [number, number, number, number],
+  color: [number, number, number, number],
+): void {
+  const [u0, v0, u1, v1] = uv;
+  const [r, g, b, a] = color;
+  const x0 = x;
+  const y0 = y;
+  const x1 = x + w;
+  const y1 = y + h;
+  sink.push(
+    x0,
+    y0,
+    u0,
+    v0,
+    r,
+    g,
+    b,
+    a,
+    x1,
+    y0,
+    u1,
+    v0,
+    r,
+    g,
+    b,
+    a,
+    x0,
+    y1,
+    u0,
+    v1,
+    r,
+    g,
+    b,
+    a,
+    x0,
+    y1,
+    u0,
+    v1,
+    r,
+    g,
+    b,
+    a,
+    x1,
+    y0,
+    u1,
+    v0,
+    r,
+    g,
+    b,
+    a,
+    x1,
+    y1,
+    u1,
+    v1,
+    r,
+    g,
+    b,
+    a,
+  );
+}
+
+function rgba(color: TerminalRgb, alpha = 1): [number, number, number, number] {
+  return [color.r / 255, color.g / 255, color.b / 255, alpha];
+}
+
+function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
+  const shader = gl.createShader(type);
+  if (!shader) {
+    throw new Error('failed to create shader');
+  }
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(shader) ?? 'unknown shader error';
+    gl.deleteShader(shader);
+    throw new Error(`shader compile failed: ${log}`);
+  }
+  return shader;
+}
+
+function createProgram(gl: WebGL2RenderingContext): WebGLProgram {
+  const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
+  const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+  const program = gl.createProgram();
+  if (!program) {
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    throw new Error('failed to create program');
+  }
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.linkProgram(program);
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(program) ?? 'unknown link error';
+    gl.deleteProgram(program);
+    throw new Error(`program link failed: ${log}`);
+  }
+  return program;
+}
+
+export class TerminalWebglRenderer implements TerminalRenderer {
+  readonly kind = 'webgl2' as const;
+  readonly canvas: HTMLCanvasElement;
+  private readonly gl: WebGL2RenderingContext;
+  private readonly program: WebGLProgram;
+  private readonly vao: WebGLVertexArrayObject;
+  private readonly vbo: WebGLBuffer;
+  private readonly atlasTexture: WebGLTexture;
+  private readonly uResolution: WebGLUniformLocation | null;
+  private readonly uAtlas: WebGLUniformLocation | null;
+  private readonly uMode: WebGLUniformLocation | null;
+  private readonly atlas: RunAtlas;
+  private width = 0;
+  private height = 0;
+  private dpr = 1;
+  private readonly disposeListeners: () => void;
+
+  constructor(host: HTMLElement, onContextLost?: () => void) {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'adl-terminal-surface';
+    canvas.setAttribute('data-renderer', 'webgl2');
+    canvas.style.position = 'absolute';
+    canvas.style.inset = '0';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.display = 'block';
+    const gl = canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: false,
+    });
+    if (!gl) {
+      throw new Error('WebGL2 context unavailable');
+    }
+    this.canvas = canvas;
+    this.gl = gl;
+    this.program = createProgram(gl);
+    const vao = gl.createVertexArray();
+    const vbo = gl.createBuffer();
+    const atlasTexture = gl.createTexture();
+    if (!vao || !vbo || !atlasTexture) {
+      throw new Error('failed to allocate WebGL resources');
+    }
+    this.vao = vao;
+    this.vbo = vbo;
+    this.atlasTexture = atlasTexture;
+    this.uResolution = gl.getUniformLocation(this.program, 'uResolution');
+    this.uAtlas = gl.getUniformLocation(this.program, 'uAtlas');
+    this.uMode = gl.getUniformLocation(this.program, 'uMode');
+    this.atlas = createRunAtlas();
+
+    const stride = FLOATS_PER_VERTEX * 4;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    const aPos = gl.getAttribLocation(this.program, 'aPos');
+    const aUv = gl.getAttribLocation(this.program, 'aUv');
+    const aColor = gl.getAttribLocation(this.program, 'aColor');
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(aUv);
+    gl.vertexAttribPointer(aUv, 2, gl.FLOAT, false, stride, 2 * 4);
+    gl.enableVertexAttribArray(aColor);
+    gl.vertexAttribPointer(aColor, 4, gl.FLOAT, false, stride, 4 * 4);
+    gl.bindVertexArray(null);
+
+    gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.atlas.canvas);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    const handleContextLost = (event: Event): void => {
+      event.preventDefault();
+      onContextLost?.();
+    };
+    const handleContextRestored = (): void => {
+      onContextLost?.();
+    };
+    canvas.addEventListener('webglcontextlost', handleContextLost, false);
+    canvas.addEventListener('webglcontextrestored', handleContextRestored, false);
+    this.disposeListeners = () => {
+      canvas.removeEventListener('webglcontextlost', handleContextLost, false);
+      canvas.removeEventListener('webglcontextrestored', handleContextRestored, false);
+    };
+    host.appendChild(canvas);
+  }
+
+  resize(width: number, height: number, dpr: number): void {
+    const safeWidth = Math.max(1, Math.floor(width));
+    const safeHeight = Math.max(1, Math.floor(height));
+    const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+    if (this.width === safeWidth && this.height === safeHeight && this.dpr === safeDpr) {
+      return;
+    }
+    this.width = safeWidth;
+    this.height = safeHeight;
+    this.dpr = safeDpr;
+    this.canvas.width = Math.max(1, Math.floor(safeWidth * safeDpr));
+    this.canvas.height = Math.max(1, Math.floor(safeHeight * safeDpr));
+    this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+  }
+
+  render(screen: TerminalScreen, metrics: TerminalMetrics, theme: TerminalRenderTheme): void {
+    const gl = this.gl;
+    if (gl.isContextLost()) {
+      return;
+    }
+    const background = parseCssColor(theme.background);
+    gl.clearColor(background.r / 255, background.g / 255, background.b / 255, 1);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(this.program);
+    gl.bindVertexArray(this.vao);
+    gl.uniform2f(this.uResolution, Math.max(1, this.width), Math.max(1, this.height));
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.atlasTexture);
+    gl.uniform1i(this.uAtlas, 0);
+
+    const solidBefore: VertexSink = [];
+    const textured: VertexSink = [];
+    const solidAfter: VertexSink = [];
+    const { cellWidth, cellHeight, baseline } = metrics;
+    const selectionColor = parseCssColor(theme.selection);
+    const defaultBg = rgbCss(screen.colors.background);
+
+    for (let y = 0; y < screen.rows; y += 1) {
+      const row = screen.rowsData[y];
+      if (!row) {
+        continue;
+      }
+      const top = y * cellHeight;
+      for (const bgRun of buildBackgroundRuns(row.cells)) {
+        const cell = row.cells[bgRun.x];
+        if (!cell || bgRun.bg === defaultBg) {
+          continue;
+        }
+        pushQuad(
+          solidBefore,
+          bgRun.x * cellWidth,
+          top,
+          bgRun.columns * cellWidth,
+          cellHeight,
+          [0, 0, 0, 0],
+          rgba(cell.bg),
+        );
+      }
+      for (let x = 0; x < row.cells.length; x += 1) {
+        const cell = row.cells[x];
+        const inRange =
+          row.selection !== undefined && x >= row.selection.start && x <= row.selection.end;
+        if (cell.selected || inRange) {
+          pushQuad(
+            solidBefore,
+            x * cellWidth,
+            top,
+            cellWidth,
+            cellHeight,
+            [0, 0, 0, 0],
+            rgba(selectionColor, 0.72),
+          );
+        }
+      }
+      for (const run of buildTextRuns(row.cells, metrics)) {
+        const style = run.style;
+        if (style.invisible) {
+          continue;
+        }
+        const fontSpec = cellFontString(metrics, style, metrics.dpr);
+        const key = `${fontSpec}\u0000${run.text}`;
+        const tile = rasterizeRun(this.atlas, key, run.text, fontSpec, metrics, false);
+        const x = run.x * cellWidth - TEXTURE_PADDING / metrics.dpr;
+        const y = top;
+        const color = rgba(style.fg, style.faint ? 0.55 : 1);
+        if (tile) {
+          const u0 = tile.sx / ATLAS_SIZE;
+          const v0 = tile.sy / ATLAS_SIZE;
+          const u1 = (tile.sx + tile.sw) / ATLAS_SIZE;
+          const v1 = (tile.sy + tile.sh) / ATLAS_SIZE;
+          const width =
+            Math.max(run.columns * cellWidth, tile.cssWidth) + (TEXTURE_PADDING * 2) / metrics.dpr;
+          pushQuad(textured, x, y, width, tile.cssHeight, [u0, v0, u1, v1], color);
+        }
+        if (style.underline) {
+          const underline = style.underlineColor ?? style.fg;
+          pushQuad(
+            solidAfter,
+            run.x * cellWidth,
+            top + baseline + 1,
+            Math.max(run.columns * cellWidth, tile?.cssWidth ?? 0),
+            Math.max(1, metrics.fontSize / 12),
+            [0, 0, 0, 0],
+            rgba(underline),
+          );
+        }
+        if (style.strikethrough) {
+          pushQuad(
+            solidAfter,
+            run.x * cellWidth,
+            top + baseline - Math.max(2, metrics.fontSize * 0.3),
+            Math.max(run.columns * cellWidth, tile?.cssWidth ?? 0),
+            1,
+            [0, 0, 0, 0],
+            rgba(style.fg),
+          );
+        }
+        if (style.overline) {
+          pushQuad(
+            solidAfter,
+            run.x * cellWidth,
+            top + 1,
+            Math.max(run.columns * cellWidth, tile?.cssWidth ?? 0),
+            1,
+            [0, 0, 0, 0],
+            rgba(style.fg),
+          );
+        }
+      }
+    }
+
+    const cursor = screen.cursor;
+    if (cursor.visible && cursor.viewportHasValue) {
+      const x = cursor.viewportX * cellWidth;
+      const y = cursor.viewportY * cellHeight;
+      const cursorColor = screen.colors.cursorHasValue
+        ? screen.colors.cursor
+        : parseCssColor(theme.cursor);
+      if (cursor.style === 'bar') {
+        pushQuad(
+          solidAfter,
+          x,
+          y,
+          Math.max(1, this.dpr),
+          cellHeight,
+          [0, 0, 0, 0],
+          rgba(cursorColor),
+        );
+      } else if (cursor.style === 'underline') {
+        pushQuad(
+          solidAfter,
+          x,
+          y + cellHeight - Math.max(1, this.dpr),
+          cellWidth,
+          Math.max(1, this.dpr),
+          [0, 0, 0, 0],
+          rgba(cursorColor),
+        );
+      } else if (cursor.style === 'block-hollow') {
+        const lw = Math.max(1, this.dpr);
+        pushQuad(solidAfter, x, y, cellWidth, lw, [0, 0, 0, 0], rgba(cursorColor));
+        pushQuad(
+          solidAfter,
+          x,
+          y + cellHeight - lw,
+          cellWidth,
+          lw,
+          [0, 0, 0, 0],
+          rgba(cursorColor),
+        );
+        pushQuad(solidAfter, x, y, lw, cellHeight, [0, 0, 0, 0], rgba(cursorColor));
+        pushQuad(
+          solidAfter,
+          x + cellWidth - lw,
+          y,
+          lw,
+          cellHeight,
+          [0, 0, 0, 0],
+          rgba(cursorColor),
+        );
+      } else {
+        pushQuad(solidAfter, x, y, cellWidth, cellHeight, [0, 0, 0, 0], rgba(cursorColor));
+      }
+    }
+
+    if (this.atlas.dirty) {
+      gl.bindTexture(gl.TEXTURE_2D, this.atlasTexture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.atlas.canvas);
+      this.atlas.dirty = false;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    this.drawBatch(solidBefore, 0);
+    this.drawBatch(textured, 1);
+    this.drawBatch(solidAfter, 0);
+    gl.bindVertexArray(null);
+  }
+
+  private drawBatch(vertices: VertexSink, mode: number): void {
+    if (vertices.length === 0) {
+      return;
+    }
+    const gl = this.gl;
+    gl.uniform1i(this.uMode, mode);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
+    gl.drawArrays(gl.TRIANGLES, 0, vertices.length / FLOATS_PER_VERTEX);
+  }
+
+  dispose(): void {
+    this.disposeListeners();
+    this.canvas.remove();
+    const gl = this.gl;
+    try {
+      gl.deleteBuffer(this.vbo);
+      gl.deleteVertexArray(this.vao);
+      gl.deleteTexture(this.atlasTexture);
+      gl.deleteProgram(this.program);
+    } catch {
+      // context lost / already disposed
+    }
+  }
+}
+
+export { resolveCellStyle, FLOATS_PER_QUAD };

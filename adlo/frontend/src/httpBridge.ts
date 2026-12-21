@@ -960,6 +960,11 @@ export function createHttpBridge({
       resize: () => taskNotSupported<boolean>('pty.resize'),
       kill: () => taskNotSupported<boolean>('pty.kill'),
       list: () => taskNotSupported<PtySessionInfo[]>('pty.list'),
+      sendKey: () => {},
+      paste: () => taskNotSupported<boolean>('pty.paste'),
+      setVisibility: () => {},
+      subscribeFrames: () => () => {},
+      subscribeEvents: () => () => {},
     },
     reserved: {
       acpGetStatus: () => taskNotSupported<unknown>('reserved.acpGetStatus'),

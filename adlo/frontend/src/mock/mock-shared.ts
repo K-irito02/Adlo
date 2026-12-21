@@ -13,6 +13,7 @@ export {
   activeMockPtySessions,
   emitPtyOutput,
   getMockPrompt,
+  mockKeyToInput,
   executeMockCommand,
 } from "./mock-shared-pty";
 

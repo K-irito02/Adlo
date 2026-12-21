@@ -5,6 +5,8 @@ import type { TerminalTabState } from '@stores/slices/terminalSliceTypes';
 import { useTerminalPtyLifecycle } from '../useTerminalPtyLifecycle';
 import { terminalPtyRuntime } from '../terminalPtyRuntime';
 import { terminalXtermPool, type PooledXterm } from '../terminalXtermPool';
+import { proposeTerminalGrid, readTerminalFontFamilyFromCss } from '../renderer/terminalFont';
+import { clampTerminalFontSize } from '@stores/slices/terminalSliceTypes';
 
 vi.mock('@xterm/addon-webgl', () => ({
   WebglAddon: class {
@@ -308,7 +310,7 @@ describe('terminalPtyRuntime 应用级单例', () => {
     unsub();
   });
 
-  it('激活时使用 measureDimensions 的实测尺寸创建 PTY', async () => {
+  it('激活时使用渲染度量网格尺寸创建 PTY', async () => {
     useAppStore.getState().terminalCreateTab('powershell');
     const tabId = useAppStore.getState().terminalActiveTabId;
     const pane = useAppStore.getState().terminalTabsById[tabId].panes[0];
@@ -321,17 +323,23 @@ describe('terminalPtyRuntime 应用级单例', () => {
     host.appendChild(canvas);
     document.body.appendChild(host);
 
-    const measureSpy = vi
-      .spyOn(terminalXtermPool, 'measureDimensions')
-      .mockReturnValue({ cols: 132, rows: 31 });
     const createSpy = (
       window as unknown as { digitalLife: { pty: { create: ReturnType<typeof vi.fn> } } }
     ).digitalLife.pty.create;
 
     await terminalPtyRuntime.activatePane(tabId, pane.id);
 
-    expect(measureSpy).toHaveBeenCalledWith(640, 480);
-    expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ cols: 132, rows: 31 }));
+    const expected = proposeTerminalGrid(
+      632,
+      464,
+      {
+        fontFamily: readTerminalFontFamilyFromCss(),
+        fontSize: clampTerminalFontSize(useAppStore.getState().terminalFontSize),
+        ligatures: true,
+      },
+      window.devicePixelRatio || 1,
+    );
+    expect(createSpy).toHaveBeenCalledWith(expect.objectContaining(expected));
     host.remove();
   });
 

@@ -10,6 +10,7 @@ members = [
     "crates/workspace",
     "crates/outline",
     "crates/pty",
+    "crates/ghostty-vt",
     "crates/fs-ops",
     "crates/change-engine",
     "crates/browser",

@@ -5,6 +5,8 @@ import { isPanelTab } from '@stores/slices/tabLocation';
 import { normalizeReportedCwd, scanOsc99 } from './terminalCwdOsc';
 import { terminalCwdStore } from './terminalCwdStore';
 import { terminalXtermPool } from './terminalXtermPool';
+import { proposeTerminalGrid, readTerminalFontFamilyFromCss } from './renderer/terminalFont';
+import { clampTerminalFontSize } from '@stores/slices/terminalSliceTypes';
 import { TerminalSessionRegistry } from './terminalSessionRegistry';
 import { shouldFitTerminal } from './terminalFitGuard';
 import { flushCrossSliceWrites } from '@stores/storageHelpers';
@@ -98,6 +100,7 @@ export class TerminalPtyRuntime {
   // 全局副作用只启动一次
   private started = false;
   private unsubPtyOutput: (() => void) | null = null;
+  private unsubPtyEvents: (() => void) | null = null;
   private beforeUnloadHandler: (() => void) | null = null;
   private themeObserver: MutationObserver | null = null;
   private unsubFontSize: (() => void) | null = null;
@@ -114,6 +117,7 @@ export class TerminalPtyRuntime {
     }
     this.started = true;
     this.startOutputSubscription();
+    this.startEventSubscription();
     this.startBeforeUnload();
     this.startThemeWatcher();
     this.startFontSizeWatcher();
@@ -149,20 +153,8 @@ export class TerminalPtyRuntime {
         this.oscCarry.delete(event.sessionId);
       }
       if (oscScan.cwds.length > 0) {
-        const ownerTab = useAppStore
-          .getState()
-          .terminalTabs.find((t) => t.panes.some((p) => p.sessionId === event.sessionId));
-        if (ownerTab) {
-          const ownerPane = ownerTab.panes.find((p) => p.sessionId === event.sessionId);
-          const latestCwd = oscScan.cwds[oscScan.cwds.length - 1];
-          const normalized = normalizeReportedCwd(latestCwd, {
-            msys: ownerPane?.profile === 'bash',
-          });
-          if (normalized && this.tabCwds.get(ownerTab.id) !== normalized) {
-            this.tabCwds.set(ownerTab.id, normalized);
-            this.persistTabCwds();
-          }
-        }
+        const latestCwd = oscScan.cwds[oscScan.cwds.length - 1];
+        this.recordReportedCwd(event.sessionId, latestCwd);
       }
 
       // 原样写入 pool 中该会话的 xterm（所有会话，不仅限活动标签）。
@@ -187,6 +179,39 @@ export class TerminalPtyRuntime {
       terminalXtermPool.write(event.sessionId, event.data);
     });
     this.unsubPtyOutput = unsub;
+  };
+
+  /** 按会话定位所属标签窗格并记录 shell 上报目录（OSC 9;9 或后端 pwd 事件共用）。 */
+  private recordReportedCwd(sessionId: string, reportedCwd: string): void {
+    const ownerTab = useAppStore
+      .getState()
+      .terminalTabs.find((t) => t.panes.some((p) => p.sessionId === sessionId));
+    if (!ownerTab) {
+      return;
+    }
+    const ownerPane = ownerTab.panes.find((p) => p.sessionId === sessionId);
+    const normalized = normalizeReportedCwd(reportedCwd, {
+      msys: ownerPane?.profile === 'bash',
+    });
+    if (normalized && this.tabCwds.get(ownerTab.id) !== normalized) {
+      this.tabCwds.set(ownerTab.id, normalized);
+      this.persistTabCwds();
+    }
+  }
+
+  private startEventSubscription = (): void => {
+    if (this.unsubPtyEvents) {
+      return;
+    }
+    const bridge = typeof window !== 'undefined' ? window.digitalLife?.pty : undefined;
+    if (!bridge?.subscribeEvents) {
+      return;
+    }
+    this.unsubPtyEvents = bridge.subscribeEvents((event) => {
+      if (event.kind === 'pwd') {
+        this.recordReportedCwd(event.sessionId, event.cwd);
+      }
+    });
   };
 
   private startBeforeUnload = (): void => {
@@ -237,6 +262,8 @@ export class TerminalPtyRuntime {
   reset = (): void => {
     this.unsubPtyOutput?.();
     this.unsubPtyOutput = null;
+    this.unsubPtyEvents?.();
+    this.unsubPtyEvents = null;
     if (this.beforeUnloadHandler) {
       window.removeEventListener('beforeunload', this.beforeUnloadHandler);
       this.beforeUnloadHandler = null;
@@ -430,13 +457,20 @@ export class TerminalPtyRuntime {
       let rows = 24;
       devMark('container-ready', paneId);
       if (container) {
-        // 复用池内离屏测量终端（见 terminalXtermPool.measureDimensions）：
-        // 不再每次建 PTY 都构造/销毁一整个临时 xterm，也不触发动态 import。
-        const dims = terminalXtermPool.measureDimensions(
-          container.clientWidth,
-          container.clientHeight,
+        // 用与 TerminalView 相同的字体度量换算初始网格（不再创建离屏 xterm 实例）。
+        const contentWidth = Math.max(1, container.clientWidth - 8);
+        const contentHeight = Math.max(1, container.clientHeight - 16);
+        const dims = proposeTerminalGrid(
+          contentWidth,
+          contentHeight,
+          {
+            fontFamily: readTerminalFontFamilyFromCss(),
+            fontSize: clampTerminalFontSize(useAppStore.getState().terminalFontSize),
+            ligatures: true,
+          },
+          window.devicePixelRatio || 1,
         );
-        if (dims) {
+        if (dims.cols > 0 && dims.rows > 0) {
           cols = dims.cols;
           rows = dims.rows;
         }

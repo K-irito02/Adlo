@@ -21,8 +21,8 @@ async fn wait_for_flush(deadline: Option<std::time::Instant>) {
 /// PTY 事件发射器 trait
 #[async_trait::async_trait]
 pub trait PtyEventEmitter: Send + Sync + 'static {
-    /// 发送 PTY 输出到 WebSocket
-    async fn emit_output(&self, session_id: &str, data: &str);
+    /// 发送 PTY 原始输出字节到终端引擎 / WebSocket
+    async fn emit_output(&self, session_id: &str, data: &[u8]);
 
     /// 通知会话已终止
     async fn emit_terminated(&self, session_id: &str);
@@ -99,8 +99,6 @@ impl AsyncSessionManager {
         let reader_task = tokio::spawn(async move {
             tracing::debug!(session_id = %sid, "Reader task started");
             let mut buf = [0u8; 4096];
-            // 跨读边界保留不完整的 UTF-8 尾字节，避免 from_utf8_lossy 产生乱码
-            let mut carry: Vec<u8> = Vec::new();
             // [ADL-DEBUG] 编码探针：每会话只记录一次「首个含非 ASCII 字节的输出块」的原始十六进制， hygiene-allow: encoding sample
             // 用于验证 PowerShell 是否已按 UTF-8 输出（中文 UTF-8 为 e4 b8 ad e6 96 87，GBK 为 d6 d0 ce c4）。
             let mut encoding_probe_logged = false;
@@ -136,40 +134,7 @@ impl AsyncSessionManager {
                                         "[ADL-DEBUG] pty first non-ASCII output sample (verify UTF-8)" // hygiene-allow: encoding sample
                                     );
                                 }
-                                carry.extend_from_slice(&buf[..n]);
-                                // 将 carry 切分为可发射部分，仅保留末尾不完整的 UTF-8 尾字节。
-                                // 无效序列（如中文 Windows cmd 的 GBK 输出）逐字节 lossy，
-                                // 但本次读的发射内容累积后一次性发出，避免产生大量单字符 WS 帧。
-                                let mut to_emit = String::new();
-                                loop {
-                                    match std::str::from_utf8(&carry) {
-                                        Ok(_) => {
-                                            to_emit.push_str(&String::from_utf8_lossy(&carry));
-                                            carry.clear();
-                                            break;
-                                        },
-                                        Err(e) => {
-                                            let valid_len = e.valid_up_to();
-                                            if valid_len > 0 {
-                                                to_emit.push_str(
-                                                    &String::from_utf8_lossy(&carry[..valid_len]),
-                                                );
-                                                carry.drain(..valid_len);
-                                                continue;
-                                            }
-                                            match e.error_len() {
-                                                // 末尾不完整序列：保留待下一次读补齐
-                                                None => break,
-                                                // 无效字节：以替换符累积，本次读末统一发射
-                                                Some(_) => {
-                                                    to_emit.push('\u{FFFD}');
-                                                    carry.drain(..1);
-                                                },
-                                            }
-                                        },
-                                    }
-                                }
-                                if coalescer.push(&to_emit) {
+                                if coalescer.push(&buf[..n]) {
                                     if let Some(out) = coalescer.take() {
                                         emitter.emit_output(&sid, &out).await;
                                     }
@@ -273,6 +238,11 @@ impl AsyncSessionManager {
 
     /// 向会话写入数据（非阻塞：入队后立即返回，由 reader task 应用到 master）
     pub async fn write(&self, session_id: &str, data: &str) -> Result<(), AppError> {
+        self.write_bytes(session_id, data.as_bytes()).await
+    }
+
+    /// 写入原始字节（键盘编码结果 / 终端协议应答等）
+    pub async fn write_bytes(&self, session_id: &str, data: &[u8]) -> Result<(), AppError> {
         let session = {
             let sessions = self.sessions.read().await;
             match sessions.get(session_id) {
@@ -286,10 +256,7 @@ impl AsyncSessionManager {
             }
         };
         tracing::trace!(session_id = %session_id, bytes = data.len(), "write queued to session");
-        session
-            .write(data.as_bytes())
-            .await
-            .map_err(|e| AppError::Terminal(format!("write failed: {}", e)))
+        session.write(data).await.map_err(|e| AppError::Terminal(format!("write failed: {}", e)))
     }
 
     /// 调整会话尺寸（非阻塞：入队后立即返回，由 reader task 应用到 master）

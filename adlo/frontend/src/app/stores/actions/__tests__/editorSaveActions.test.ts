@@ -1,10 +1,15 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { createStore } from 'zustand';
-import { createEditorActions, handleExternalBatch } from '../editorActions';
+import {
+  createEditorActions,
+  handleExternalBatch,
+  resetWorkspaceTreeFollowStateForTest,
+} from '../editorActions';
 import { clearWorkspaceCaches, dropPendingEditorText, nextFileGen } from '../../shared';
 import { setPendingChangePreviewPath } from '../../cacheHelpers';
 
 function makeStore(overrides: Record<string, unknown> = {}) {
+  let actionsRef: ReturnType<typeof createEditorActions> | undefined;
   const reportError = vi.fn(() => 'toast-id');
   const showToast = vi.fn(() => 'toast-id');
   const refreshGitSnapshot = vi.fn(async () => {});
@@ -14,6 +19,7 @@ function makeStore(overrides: Record<string, unknown> = {}) {
   const dismissFileOpNotice = vi.fn();
   const store = createStore<Record<string, unknown>>((set, get) => {
     const actions = createEditorActions(set as never, () => get() as never);
+    actionsRef = actions;
     return {
       appInfo: { currentWorkspace: { id: 'ws-1', path: '/repo' } },
       recentWorkspaces: [{ id: 'ws-1', path: '/repo' }],
@@ -55,6 +61,9 @@ function makeStore(overrides: Record<string, unknown> = {}) {
     refreshAllWorkspaceTrees,
     pushFileConflictNotice,
     dismissFileOpNotice,
+    flushWorkspaceTreeFollow: () => {
+      actionsRef?.flushWorkspaceTreeFollow();
+    },
   };
 }
 
@@ -635,6 +644,7 @@ describe('markExternalFileChange 方案A 跟手', () => {
 
 describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
   beforeEach(() => {
+    resetWorkspaceTreeFollowStateForTest();
     clearWorkspaceCaches('ws-1');
     dropPendingEditorText('ws-1');
     vi.useFakeTimers();
@@ -667,6 +677,64 @@ describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
     expect((store.getState() as unknown as { fileContent: string }).fileContent).toBe('v-batch\n');
     expect(refreshGitSnapshot).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
     expect(refreshOneWorkspaceTree).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
+  });
+
+  it('文件面板不可见：只刷新 git 快照，不做全量文件树重扫；回到面板后合并补刷一次', async () => {
+    const { store, refreshGitSnapshot, refreshOneWorkspaceTree, flushWorkspaceTreeFollow } =
+      makeStore({
+        activeRightTool: 'changes',
+        rightCollapsed: false,
+      });
+    handleExternalBatch(() => store.getState() as never, { changed: ['a.txt'], removed: [] });
+    handleExternalBatch(() => store.getState() as never, { changed: ['b.txt'], removed: [] });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshGitSnapshot).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
+    expect(refreshOneWorkspaceTree).not.toHaveBeenCalled();
+
+    store.setState({ activeRightTool: 'files' });
+    flushWorkspaceTreeFollow();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(1);
+    expect(refreshOneWorkspaceTree).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
+  });
+
+  it('超大文件树：watcher 跟手跳过自动全量重扫', async () => {
+    const hugeTree = Array.from({ length: 25_001 }, (_, index) => ({
+      path: `f${index}.txt`,
+      name: `f${index}.txt`,
+      kind: 'file',
+      children: [],
+    }));
+    const { store, refreshGitSnapshot, refreshOneWorkspaceTree } = makeStore({
+      activeRightTool: 'files',
+      rightCollapsed: false,
+      workspaceTrees: { 'ws-1': hugeTree },
+    });
+    handleExternalBatch(() => store.getState() as never, { changed: ['new.txt'], removed: [] });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshGitSnapshot).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
+    expect(refreshOneWorkspaceTree).not.toHaveBeenCalled();
+  });
+
+  it('树刷新在途时新批次不并发重扫；完成后合并补刷一次', async () => {
+    let releaseFirst: (() => void) | undefined;
+    const firstScan = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const { store, refreshOneWorkspaceTree } = makeStore();
+    refreshOneWorkspaceTree.mockImplementationOnce(() => firstScan);
+    handleExternalBatch(() => store.getState() as never, { changed: ['a.txt'], removed: [] });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(1);
+
+    handleExternalBatch(() => store.getState() as never, { changed: ['b.txt'], removed: [] });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(1);
+
+    releaseFirst?.();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(2);
   });
 
   it('未命中选中文件：只跟手 git + 树，不重读', async () => {

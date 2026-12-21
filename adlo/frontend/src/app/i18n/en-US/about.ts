@@ -61,6 +61,8 @@ export const aboutEn = {
     'On-device translation model (English → Simplified Chinese). The model files ship with this project unmodified; once downloaded, translation works offline and never uploads page content.',
   aboutNoticeRustPty:
     'Async PTY (pseudo-terminal) library. Vendored here with an added loader for an out-of-box conpty.dll (raw VT passthrough for terminals on Windows).',
+  aboutNoticeLibghosttyVt:
+    'Terminal emulation engine. The bundled ghostty-vt.dll is loaded by the Rust backend for VT parsing, terminal state, input encoding and Kitty graphics.',
   aboutNoticeConpty:
     'Windows console host (ConPTY / OpenConsole). The bundled conpty.dll and OpenConsole.exe stop conhost from re-rendering terminal children VT output.',
   aboutNoticesTotals:

@@ -57,6 +57,8 @@ export const aboutZh = {
     '端侧翻译模型（英语 → 简体中文）。模型文件与本项目一同分发，未作修改；下载后可离线使用，翻译过程不联网。',
   aboutNoticeRustPty:
     'PTY（伪终端）异步库。本项目以 vendored 方式引入，并新增外挂 conpty.dll 的加载入口（Windows 下终端输出原样透传）。',
+  aboutNoticeLibghosttyVt:
+    '终端仿真引擎。随包分发的 ghostty-vt.dll 由 Rust 后端加载，负责 VT 解析、终端状态、输入编码与 Kitty 图形。',
   aboutNoticeConpty:
     'Windows 控制台宿主（ConPTY / OpenConsole）。随包分发的 conpty.dll 与 OpenConsole.exe 让终端子进程的 VT 输出不再经 conhost 重绘。',
   aboutNoticesTotals: '共 {total} 项，{unknown} 项未声明许可证，{missing} 项缺许可全文',
