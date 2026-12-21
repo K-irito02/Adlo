@@ -75,15 +75,20 @@ pub async fn browser_create_for_tab(
                 }
             };
 
-            // Create the WebView with about:blank as the initial URL to prevent
-            // the real page from loading before the background color and Profile
-            // color scheme are applied. The real URL is navigated to after theme
-            // setup in apply_theme_and_navigate_for_platform.
+            // Create the WebView with about:blank as the initial URL so the real
+            // page does not load before the background color and theme color
+            // scheme are applied (isolated UDF: sync Profile; shared default UDF:
+            // per-WebView CDP Emulation). The real URL is navigated to after
+            // theme setup in apply_theme_and_navigate_for_platform.
             let blank_url = url::Url::parse("about:blank")
                 .map_err(|e| AppError::Internal(format!("failed to parse about:blank: {e}")))?;
             // 默认共享 WebView2 用户数据目录（中心与面板同一会话）；关闭「共享浏览
             // 配置文件」后中心走独立 UDF（ADR 0001 修订版）。
             let data_directory = webview_data_directory(&app_inner, location.as_deref(), share_profile);
+            // 共享默认 UDF（含 app_data_dir 不可用时 fail-open）不写环境级
+            // Profile.PreferredColorScheme；shares_default_udf 由解析结果给出，
+            // 主题走每 WebView CDP Emulation。
+            let shares_default_udf = data_directory.shares_default_udf;
             let builder = build_webview_builder(
                 &label,
                 &tab_id,
@@ -96,7 +101,7 @@ pub async fn browser_create_for_tab(
                 &agent_site_rules.unwrap_or_default(),
                 &agent_site_overrides.unwrap_or_default(),
             );
-            let webview_builder = match data_directory {
+            let webview_builder = match data_directory.path {
                 Some(dir) => builder.data_directory(dir),
                 None => builder,
             };
@@ -121,8 +126,13 @@ pub async fn browser_create_for_tab(
             // will also re-read the latest color scheme at closure execution time,
             // handling the race where the theme was changed between
             // browser_create_for_tab and the with_webview closure execution.
-            let register_result =
-                register_webview_with_manager(&state, app_inner.clone(), label.clone(), &tab_id);
+            let register_result = register_webview_with_manager(
+                &state,
+                app_inner.clone(),
+                label.clone(),
+                &tab_id,
+                shares_default_udf,
+            );
 
             match register_result {
                 Ok(result) => {
@@ -132,6 +142,7 @@ pub async fn browser_create_for_tab(
                             app_inner.clone(),
                             &url,
                             &cs,
+                            shares_default_udf,
                             referrer.as_deref(),
                         );
                     }
@@ -232,8 +243,9 @@ pub fn create_silent_webview(
     // 静默 tab 不可见，配色仅用于 INIT_SCRIPT 背景色，无需像可见 tab 那样处理
     // 主题闪烁的竞态（apply_theme... 命名处仍会在主线程闭包执行时重读最新配色）。
     // 诚实说明：启动期此处读到的仍可能是后端默认值（脏），随后作为 fallback
-    // 原样返回——可接受，因为静默面不可见且已隔离到独立 UDF，不污染可见组。
-    // 归一化保证 init 背景与 Profile 同色（非法输入一律 dark，不分裂）。
+    // 原样返回——静默面不可见，可接受。正常路径走独立 UDF；app_data_dir 不可用
+    // 时 fail-open 回默认 UDF（shares_default_udf=true），主题走每 WebView CDP。
+    // 归一化把非法输入转为 dark，使 init 背景与主题值同色、不分裂。
     let cs = normalize_color_scheme(&state.browser_manager.current_color_scheme());
     let url_owned = url.to_string();
     let silent_tab_id = adl_types::create_id("silent");
@@ -250,10 +262,15 @@ pub fn create_silent_webview(
             let (window, _target) = resolve_window_and_url(&app_inner, &url_owned)?;
             let blank_url = url::Url::parse("about:blank")
                 .map_err(|e| AppError::Internal(format!("failed to parse about:blank: {e}")))?;
-            // 静默 WebView 走独立 UDF：后台创建同样会重置同会话 profile 主题，
-            // 隔离后不会闪到面板/中心任一可见组。
+            // 静默 WebView 正常路径走独立 UDF：后台创建同样会重置同会话 profile 主题，
+            // 隔离后避免闪到面板/中心任一可见组；app_data_dir 不可用时 fail-open 回
+            // 默认 UDF，主题走下方每 WebView CDP，避免污染主界面 prefers-color-scheme。
             let silent_builder = build_silent_webview_builder(&label, blank_url, &cs, true);
-            let webview_builder = match webview_data_directory(&app_inner, Some("silent"), None) {
+            let silent_data_directory = webview_data_directory(&app_inner, Some("silent"), None);
+            // fail-open 回默认 UDF 时 shares_default_udf=true，同样走每 WebView CDP
+            // 主题（避免污染主界面 prefers-color-scheme）。
+            let shares_default_udf = silent_data_directory.shares_default_udf;
+            let webview_builder = match silent_data_directory.path {
                 Some(dir) => silent_builder.data_directory(dir),
                 None => silent_builder,
             };
@@ -273,6 +290,7 @@ pub fn create_silent_webview(
                     app_inner.clone(),
                     &url_owned,
                     &cs,
+                    shares_default_udf,
                     None,
                 );
             }

@@ -52,7 +52,8 @@ pub use webview2_cleanup::{
 pub use webview2_postmessage::{
     TranslateRequest, reply_script as translate_reply_script, translate_request_from_message,
 };
-pub use webview2_profile::set_profile_color_scheme as webview2_set_profile_color_scheme;
+#[cfg(windows)]
+pub use webview2_profile::apply_color_scheme as webview2_apply_color_scheme;
 pub use webview2_reload::reload_ignoring_cache;
 
 pub use browser_webview::setup_webview2_handlers;

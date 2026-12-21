@@ -2,6 +2,7 @@
 
 > **体裁**：外部调研（只读，不改源码）。以 Microsoft Learn、WebView2Feedback、SDK/Runtime Release Notes 为准。
 > **访问日期**：2026-11-23（全部来源同日访问）。
+> **2026-12-21 更新**：实现已按 UDF 共享状态分流主题 API——共享默认 UDF 的浏览器 WebView 走每 WebView CDP `Emulation.setEmulatedMedia`（不写环境级 `PreferredColorScheme`），独占独立 UDF 保留原生同步 `PreferredColorScheme`；下文「主题走 `PreferredColorScheme` 直接命中缺陷面」等分析保留为 2026-11-23 调研记录。
 > **背景**：Adlo 为避免多子 WebView 的主题闪烁，把「面板 / 中间区 / 静默抓取」拆成三个独立 WebView2 用户数据目录（UDF），代价是 cookie/登录态不共享；代码注释引用 WebView2Feedback #4920 说明只能按 UDF 隔离。
 
 ---

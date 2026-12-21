@@ -1,5 +1,7 @@
 # Browser Theme Sync — 最终方案与经验教训
 
+> **2026-12-21 更新**：当前实现按 UDF 共享状态分流——共享默认 UDF（与主界面同组）继续用每 WebView CDP Emulation；独占独立 UDF 使用原生同步 PreferredColorScheme 保证首帧；主界面 `prefers-color-scheme` 不再被浏览器主题同步污染。下文「最终选择 CDP」保留为 2026-06-29 历史设计与经验教训。
+
 ## 架构决策
 
 ### 方案选择：CDP Emulation vs SetPreferredColorScheme

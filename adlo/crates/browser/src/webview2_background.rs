@@ -77,10 +77,10 @@ pub use imp::theme_to_rgb;
 #[cfg(windows)]
 pub use imp::{navigate_core, set_default_background_color};
 
-/// 归一化主题字符串（关闭审查）：命令签名接受任意 String（直接 IPC 可达），但
-/// 下游语义分裂（`theme_to_rgb`/init 脚本偏 dark，`set_profile` 偏 Auto）。
-/// 所有主题入口（创建、存储同步）统一归一化为 `"light" | "dark"`，保证首帧背景
-/// 与 Profile 一致；未知值一律 dark。
+/// 归一化主题字符串（关闭审查）：命令签名接受任意 String（直接 IPC 可达），下游
+/// 主题消费点（`theme_to_rgb` / init 脚本 / Profile 或 CDP 主题值）按 `"light"` 保留、
+/// 其余归一为 `"dark"` 的口径工作。各主题入口（创建、存储同步）均归一化为
+/// `"light" | "dark"`，保证首帧背景与主题值一致。
 pub fn normalize_color_scheme(scheme: &str) -> String {
     match scheme {
         "light" => "light".to_string(),

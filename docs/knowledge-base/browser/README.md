@@ -111,11 +111,11 @@ WebView 池、iframe 嵌入、覆盖层级与 WebView2 特性。
 |------|------|
 | [browser-embed-check-fix-2026-06-17.md](./webview-embed/browser-embed-check-fix-2026-06-17.md) | iframe 嵌入崩溃 + 双模式隔离 + 路由竞态 + PTY 错误 + 指数退避 |
 | [safe-iframe-shadow-dom-fix-2026-06-17.md](./webview-embed/safe-iframe-shadow-dom-fix-2026-06-17.md) | Shadow DOM 修复跨域 iframe SecurityError（attachShadow mode:closed 终极方案） |
-| [panel-resize-handle-webview-2026-06-18.md](./webview-embed/panel-resize-handle-webview-2026-06-18.md) | 面板拖拽线被 WebView 覆盖：区域逃逸 → 透明桥接条（历史）→ 3px 发丝线接缝（最终） |
+| [panel-resize-handle-webview-2026-06-18.md](./webview-embed/panel-resize-handle-webview-2026-06-18.md) | 面板拖拽线被 WebView 覆盖：区域逃逸 → 透明桥接条（历史）→ 3px 发丝线接缝（最终；2026-12-21 默认色改 `--seam-hairline` 极光渐变） |
 | [tauri-webview-overlay-hide-2026-06-18.md](./webview-embed/tauri-webview-overlay-hide-2026-06-18.md) | Tauri 原生子 WebView 层级覆盖问题（含 updateWebViewBounds 覆盖层守卫） |
 | [browser-text-overflow-webview2-clip-2026-06-22.md](./webview-embed/browser-text-overflow-webview2-clip-2026-06-22.md) | 快捷卡片省略号 WebView2 点击闪烁（Chromium clip-on-interaction，`-webkit-line-clamp` 替代） |
 | [browser-webview-pool-lru-2026-06-26.md](./webview-embed/browser-webview-pool-lru-2026-06-26.md) | WebView 池 LRU 缓存策略实现 |
-| [browser-theme-sync-final-2026-06-29.md](./webview-embed/browser-theme-sync-final-2026-06-29.md) | 浏览器主题同步最终修复 |
+| [browser-theme-sync-final-2026-06-29.md](./webview-embed/browser-theme-sync-final-2026-06-29.md) | 浏览器主题同步（2026-06-29 CDP 方案；2026-12-21 修订：共享默认 UDF CDP / 独立 UDF 原生同步分流） |
 | [divider-strip-dual-host-2026-10-02.md](./webview-embed/divider-strip-dual-host-2026-10-02.md) | 桥接条双宿主化（历史，2026-12-19 已退役）：显隐判据（几何代理 + 池成员复合）、排序指纹去 URL、Rust 全局互斥清除、tooltip 贴边容差 |
-| [webview2-profile-colorscheme-udf-isolation-2026-10-06.md](./webview-embed/webview2-profile-colorscheme-udf-isolation-2026-10-06.md) | PreferredColorScheme 同 UDF 实际全局（#4920）→ 按 UDF 会话隔离 + 后端主题初始化状态位 + 命令入口归一化 |
+| [webview2-profile-colorscheme-udf-isolation-2026-10-06.md](./webview-embed/webview2-profile-colorscheme-udf-isolation-2026-10-06.md) | PreferredColorScheme 同 UDF 实际全局（#4920）→ 按 UDF 会话隔离 + 后端主题初始化状态位 + 命令入口归一化；2026-12-21 补：共享默认 UDF 改每 WebView CDP，避免主界面 prefers-color-scheme 被污染 |
 | [devtools-and-cleanup-completion-2026-11-27.md](./webview-embed/devtools-and-cleanup-completion-2026-11-27.md) | DevTools 打错 webview（无 label 时命中应用壳）+ release 未注册命令；改为按 tab 定位；CDP/CookieManager 完成回执避免「发出即成功」；清缓存后只重载当前标签 |

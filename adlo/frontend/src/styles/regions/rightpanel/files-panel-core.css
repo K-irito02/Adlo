@@ -6,16 +6,30 @@
   min-height: 0;
   min-width: 0;
   background: var(--bg);
-  /* 接缝发丝线：3px border 整高分隔中区与右侧面板；正常态颜色与其它边缘线
-     一致（--border-subtle），3px 同时是悬停/拖拽高亮线宽与命中带宽度。
-     border 属于面板 DOM：面板内容（含原生 WebView2 bounds）从发丝右侧开始，
-     中区内容在发丝左侧结束，两侧没有额外留白/内边距。 */
-  border-left: 3px solid var(--border-subtle);
+  /* 接缝发丝线：3px border 只占位（transparent），整高静态发丝由 ::before 用
+     --seam-hairline（极光渐变：accent → accent-violet → accent-orange，随主题切换）
+     绘制；3px 同时是悬停/拖拽高亮线宽与命中带宽度。border 属于面板 DOM：面板内容
+     （含原生 WebView2 bounds）从发丝右侧开始，中区内容在发丝左侧结束，两侧没有
+     额外留白/内边距。 */
+  border-left: 3px solid transparent;
   overflow: visible;
   transition:
-    border-color var(--duration-200) var(--ease-default),
     background-color var(--duration-200) var(--ease-default),
     color var(--duration-200) var(--ease-default);
+}
+
+/* 静态发丝绘制层：绝对定位覆在 3px border 占位上（定位基准是 padding box，
+   border 外侧为 -3px）；无指针事件，悬停/拖拽命中与高亮由 resize-handle 的
+   ::before 在同一根 3px 线上覆色完成（z-index 更高，覆盖渐变）。 */
+.adl-rightpanel::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 3px;
+  background: var(--seam-hairline);
+  pointer-events: none;
 }
 
 .adl-rightpanel--overlay-active {
@@ -104,8 +118,11 @@
 }
 
 .adl-rightpanel--collapsed {
-  border-left-color: transparent;
   overflow: hidden;
+}
+
+.adl-rightpanel--collapsed::before {
+  display: none;
 }
 
 .adl-rightpanel__content {
