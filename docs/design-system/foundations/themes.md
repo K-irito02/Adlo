@@ -24,7 +24,8 @@ Background: `--bg`, `--bg-strong`, `--bg-elevated`, `--bg-muted`, `--bg-overlay`
 Surface: `--surface`, `--surface-elevated`, `--surface-raised`, `--surface-sunken`, `--surface-hover`, `--surface-active`
 Text: `--text-primary`, `--text-secondary`, `--text-muted`, `--text-disabled`, `--text-inverse`, `--text-on-accent`
 Border: `--border-subtle`, `--border-default`, `--border-strong`
-Accent: `--accent`, `--accent-hover`, `--accent-active`, `--accent-soft`, `--accent-contrast`, `--accent-violet`（蓝紫强调：标题栏「添加工作区」加载圈）
+Seam hairline: `--seam-hairline`（中区↔右侧面板 3px 静态发丝线默认色；亮/暗两套极光渐变 `--accent` → `--accent-violet` → `--accent-orange`，仅 `.adl-rightpanel::before` 消费；用户 2026-12-21 原型选定 E 方案。悬停/拖拽提示色仍为 `--text-secondary`）
+Accent: `--accent`, `--accent-hover`, `--accent-active`, `--accent-soft`, `--accent-contrast`, `--accent-violet`（蓝紫强调：标题栏「添加工作区」加载圈 + 接缝渐变停靠点）, `--accent-orange`（接缝渐变停靠点）
 Status: `--info` / `--info-soft`, `--success` / `--success-soft`, `--warning` / `--warning-soft`, `--danger` / `--danger-soft`
 Misc: `--focus-ring`, `--shadow-soft`, `--shadow-inset-highlight`, `--shadow-panel`, `--shadow-panel-sm`, `--shadow-divider`, `--ring-neutral`, `--ring-error`
 

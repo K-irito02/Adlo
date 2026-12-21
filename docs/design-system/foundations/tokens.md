@@ -104,6 +104,10 @@ Strict layering tokens — nothing else may declare arbitrary z-index numbers:
   - `.adl-cm-diff-viewer .adl-cm-diff-resizer`（拖拽中为 `--dragging` 类，同色）
 - 规则真源见 [.agents/rules/hint-color-usage.md](../../../.agents/rules/hint-color-usage.md)（同步到 `.opencode/rules/`、`.trae/rules/`；改 docs 侧数值前先读真源规则）。
 
+## 面板接缝默认色（用户 2026-12-21 选定）
+
+中区↔右侧面板的 3px 静态发丝线默认色使用 `--seam-hairline`（极光渐变：`--accent` 蓝 → `--accent-violet` 紫 → `--accent-orange` 琥珀，亮/暗主题各自赋值，见 `themes.css`），仅由 `.adl-rightpanel::before` 消费。该彩色默认态由用户通过 `adlo/frontend/prototype/seam-color/` 原型明确选定（E 方案）；发丝线的悬停/按下/拖拽提示色仍遵守上一节的 `--text-secondary` 中性色，不引入彩色。
+
 ## 特殊提示警醒色 / 填充色（用户指令）
 
 特殊提示、警醒、填充等场景一律使用白 / 灰 / 黑中性色（明度、纯度、配比自行设计，须同时兼顾亮、暗主题可见性）。未经用户允许，不得擅自使用蓝色（含 `var(--accent)` 系）或其他彩色；需其它颜色时先与用户确认。选中态、焦点环、主操作、链接仍走 `var(--accent)` 系。

@@ -145,3 +145,9 @@ WebView 是 OS 级渲染表面，但 HTML 元素可以通过改变自身位置�
 - 拖拽命中带就是同一根 3px 发丝本身：`.adl-rightpanel__resize-handle` 覆在边框上（`left: -3px; width: 3px`），`::before` 同位置同宽（`left: 0; width: 3px`），静止 `opacity: 0`；悬停 / 按下 / 右侧面板边缘拖拽（`body.adl-is-resizing` 且 `.adl-shell__body.is-resizing`）只把 `opacity` 置 1 并显示 `var(--text-secondary)` 高亮，不改变宽高/位置；折叠时 `border-left-color: transparent`。
 - `adl-divider-strip` 透明子 WebView、`divider_strip_*` 4 个命令与权限、`dividerStrip*` IPC/四端实现、`siblingWebviewNonce` 已全部删除。
 - 清空/避坑：导航列与左栏拖拽也会加 `body.adl-is-resizing`，高亮规则同时限定 `.adl-shell__body.is-resizing`，避免导航列拖拽误亮外缘接缝；`seam-hairline.test.ts` CSS 守卫锁 3px 边框/同位置命中/只换色/折叠隐藏及该限定。
+
+## 2026-12-21 更新：发丝线默认色（E 极光渐变）
+
+- 用户通过 `adlo/frontend/prototype/seam-color/` 原型在 A–E 中选定 E 极光渐变：`themes.css` 新增亮/暗两套 `--seam-hairline`（亮：`--accent` 38% → `--accent-violet` 30% @52% → `--accent-orange` 34%；暗：36% / 30% / 30%，均 `color-mix(in srgb, token N%, transparent)`）。
+- `.adl-rightpanel` 的 3px border 改为 `transparent` 占位，静态发丝由 `.adl-rightpanel::before` 以 `background: var(--seam-hairline)` 绘制（整高 3px：`position:absolute; top:0; bottom:0; left:-3px; width:3px; pointer-events:none`）；折叠时 `.adl-rightpanel--collapsed::before { display: none }`；悬停/按下/拖拽仍由同位置 `.adl-rightpanel__resize-handle::before` 覆 `--text-secondary`，宽高位置不变。
+- `seam-hairline.test.ts` 同步锁定占位 border transparent、`::before` 整高/3px/渐变 token、亮暗停靠点、折叠 `display:none` 与悬停契约。

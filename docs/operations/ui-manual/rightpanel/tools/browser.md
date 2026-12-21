@@ -770,7 +770,7 @@ await page.dblclick('.adl-landing-volume__percent'); // 双击百分比输入
 | 展开右侧面板 | WebView 重新定位到内容区 | iframe 恢复显示 |
 | 切换标签页（v2026-06-23 新增） | 单 WebView 导航到新 URL（页面重新加载） | 多 iframe 堆叠：每个已查看标签的 iframe 保持挂载（隐藏状态），仅切换可见性；**页面不刷新，状态保持** |
 | 浮动元素打开（对话框/菜单等） | WebView 被瞬移到离屏位置 `(-10000,-10000)`，**菜单/对话框正常显示**，关闭后恢复 | iframe 不受影响（HTML 层叠上下文） |
-| 鼠标悬停/拖拽右侧面板左边缘 | WebView 保持可见；右侧面板左边框 3px 发丝线（`border-left: 3px solid var(--border-subtle)`）整高分隔中区与右面板（中区内容在发丝左侧结束、面板内容/WebView 从发丝右侧开始），同位置 3px `.adl-rightpanel__resize-handle` 命中/高亮带（`::before`，默认 opacity 0，悬停/按下/拖拽仅换色为 `--text-secondary` 且宽高不变；容器 `pointer-events: none`、`z-index: var(--z-raised)` 低于弹层遮罩）；无额外留白/原生桥接条 | 双端一致：使用同一 DOM 发丝线与手柄，仅 3px 发丝可命中，弹层遮罩层叠拦截穿透 |
+| 鼠标悬停/拖拽右侧面板左边缘 | WebView 保持可见；右侧面板 `border-left: 3px solid transparent` 占 3px 位 + `.adl-rightpanel::before` 以 `background: var(--seam-hairline)` 绘制整高 3px 极光渐变发丝线（中区内容在发丝左侧结束、面板内容/WebView 从发丝右侧开始），同位置 3px `.adl-rightpanel__resize-handle` 命中/高亮带（`::before`，默认 opacity 0，悬停/按下/拖拽仅换色为 `--text-secondary` 且宽高不变；容器 `pointer-events: none`、`z-index: var(--z-raised)` 低于弹层遮罩）；折叠时 `.adl-rightpanel--collapsed::before` 隐藏（`display: none`）；无额外留白/原生桥接条 | 双端一致：使用同一 DOM 发丝线与手柄，仅 3px 发丝可命中，弹层遮罩层叠拦截穿透 |
 
 ### 定位选择器
 

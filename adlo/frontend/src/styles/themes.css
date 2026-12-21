@@ -100,6 +100,15 @@ html:not(.no-transition) [data-theme] {
   --accent-orange: #d97706;
   /* 蓝紫强调色：用于「添加工作区」加载圈等需要区别于常规蓝的点缀（高亮电光紫）。 */
   --accent-violet: #7c4dff;
+  /* 中区↔右侧面板 3px 发丝分隔线默认色：极光渐变（蓝 → 紫 → 琥珀）。
+     仅由 .adl-rightpanel::before 消费；悬停/拖拽仍由 --text-secondary 覆盖。
+     亮暗主题各自调 alpha，避免暗底上过亮/亮底上过淡。 */
+  --seam-hairline: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 38%, transparent),
+    color-mix(in srgb, var(--accent-violet) 30%, transparent) 52%,
+    color-mix(in srgb, var(--accent-orange) 34%, transparent)
+  );
   --adl-drag-border: #000000;
 
   /* === Semantic Button Tokens (Graphite) ===
@@ -452,6 +461,13 @@ html:not(.no-transition) [data-theme] {
   --accent-orange: #fbbf24;
   /* 蓝紫强调色（暗色档用高亮薰衣草紫，保持醒目）。 */
   --accent-violet: #b49cff;
+  /* 中区↔右侧面板 3px 发丝分隔线默认色：极光渐变（蓝 → 紫 → 琥珀），暗色档 alpha 微调。 */
+  --seam-hairline: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 36%, transparent),
+    color-mix(in srgb, var(--accent-violet) 30%, transparent) 52%,
+    color-mix(in srgb, var(--accent-orange) 30%, transparent)
+  );
   --adl-drag-border: #ffffff;
 
   /* === Semantic Button Tokens (Graphite, dark) === */

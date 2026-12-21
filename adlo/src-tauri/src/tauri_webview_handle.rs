@@ -5,11 +5,14 @@ use tauri::{AppHandle, Manager, Webview};
 pub struct TauriWebViewHandle {
     label: String,
     app: AppHandle,
+    /// 是否与主界面 WebView 共享默认 WebView2 UDF（面板/共享模式中心）。
+    /// 共享时主题走每 WebView CDP Emulation，不修改环境级 `PreferredColorScheme`。
+    shares_default_udf: bool,
 }
 
 impl TauriWebViewHandle {
-    pub fn new(app: AppHandle, label: String) -> Self {
-        Self { app, label }
+    pub fn new(app: AppHandle, label: String, shares_default_udf: bool) -> Self {
+        Self { app, label, shares_default_udf }
     }
 
     fn webview(&self) -> Result<Webview, AppError> {
@@ -78,6 +81,7 @@ impl WebViewHandle for TauriWebViewHandle {
         {
             let wv = self.webview()?;
             let scheme_owned = scheme.to_string();
+            let shares_default_udf = self.shares_default_udf;
             let _ = wv.with_webview(move |platform_wv| unsafe {
                 let controller = platform_wv.controller();
 
@@ -87,15 +91,23 @@ impl WebViewHandle for TauriWebViewHandle {
                     tracing::warn!(error = %e, scheme = %scheme_owned, "set_color_scheme: failed to update default background color");
                 }
 
-                // Set the Profile's PreferredColorScheme — WebView2 native API,
-                // synchronous, takes effect before any page load.
+                // 共享默认 UDF 时走每 WebView 的 CDP Emulation：原生
+                // Profile.PreferredColorScheme 在同 UDF 内是环境级全局的（#4920），
+                // 会改写主界面 WebView 的 prefers-color-scheme，破坏「跟随系统」。
+                // 独占独立 UDF 时仍用原生同步 API，保证首帧配色正确。
+                // 分流由 adl_browser::webview2_apply_color_scheme 内部决定。
                 if let Ok(core) = controller.CoreWebView2() {
-                    adl_browser::webview2_set_profile_color_scheme(&core, &scheme_owned);
+                    adl_browser::webview2_apply_color_scheme(
+                        &core,
+                        &scheme_owned,
+                        shares_default_udf,
+                    );
                 }
             });
         }
         #[cfg(not(windows))]
         {
+            let _ = self.shares_default_udf;
             let _ = scheme;
         }
         Ok(())

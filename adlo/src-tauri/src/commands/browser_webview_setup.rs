@@ -204,8 +204,10 @@ pub(super) fn resolve_window_and_url(
 ///
 /// 代价（用户可感知，见事项 5）：独立 UDF = 独立空 profile（cookie/localStorage/缓存/
 /// 登录态与默认 UDF 不共享）。升级后中心标签需重新登录一次；磁盘常驻多份 WebView2
-/// 用户数据（默认 + center + silent）。主界面 WebView 留在默认 UDF（与面板同组），
-/// 不新增第 4 个环境。
+/// 用户数据（默认 + center + silent）。主界面 WebView 留在默认 UDF（与面板同组）；
+/// 共享默认 UDF 的浏览器 WebView 主题走每 WebView CDP Emulation（入口见
+/// `adl_browser::webview2_apply_color_scheme`；策略定义在 adl-browser 的
+/// `webview2_profile.rs`），不改环境级 `PreferredColorScheme`，不新增第 4 个环境。
 pub(super) fn data_subdir_for_location(
     location: Option<&str>,
     share_profile: bool,
@@ -228,16 +230,54 @@ fn share_profile_default() -> bool {
     !matches!(std::env::var("ADL_BROWSER_SHARE_PROFILE").as_deref(), Ok("0") | Ok("false"))
 }
 
-/// 由分组名解析出完整的 `data_directory`（`None` = 沿用 Tauri 默认 UDF）。
-/// 目录不存在时由 Tauri 在创建 WebView 时自动建立。
+/// 解析结果：`path=None` 时沿用 Tauri 默认 UDF；`shares_default_udf` 为 true
+/// 表示与主界面 WebView 共享默认 UDF（面板 / 共享模式中心 / fail-open 回落）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct WebviewDataDirectory {
+    pub path: Option<std::path::PathBuf>,
+    pub shares_default_udf: bool,
+}
+
+/// 纯解析 UDF 计划：无独立子目录或 `app_data_dir` 缺失（fail-open）时回默认 UDF。
+pub(super) fn resolve_webview_data_directory(
+    app_data_dir: Option<&std::path::Path>,
+    location: Option<&str>,
+    share_profile: bool,
+) -> WebviewDataDirectory {
+    let Some(sub) = data_subdir_for_location(location, share_profile) else {
+        return WebviewDataDirectory { path: None, shares_default_udf: true };
+    };
+    match app_data_dir {
+        Some(base) => WebviewDataDirectory {
+            path: Some(base.join("webview").join(sub)),
+            shares_default_udf: false,
+        },
+        None => WebviewDataDirectory { path: None, shares_default_udf: true },
+    }
+}
+
+/// 由分组名解析出完整的 `data_directory`（`None` = 沿用 Tauri 默认 UDF）并附带
+/// 共享默认 UDF 标记；目录不存在时由 Tauri 在创建 WebView 时自动建立。
 pub(super) fn webview_data_directory(
     app: &tauri::AppHandle,
     location: Option<&str>,
     share_profile: Option<bool>,
-) -> Option<std::path::PathBuf> {
+) -> WebviewDataDirectory {
     let share_profile = share_profile.unwrap_or_else(share_profile_default);
-    let sub = match data_subdir_for_location(location, share_profile) {
-        Some(sub) => sub,
+    match data_subdir_for_location(location, share_profile) {
+        Some(sub) => match app.path().app_data_dir() {
+            Ok(base) => {
+                tracing::debug!(location = ?location, share_profile, sub, "browser UDF selected");
+                resolve_webview_data_directory(Some(&base), location, share_profile)
+            },
+            Err(e) => {
+                // 失败即 fail-open 回默认 UDF（与面板同会话）；共享默认 UDF 的
+                // WebView 主题走每 WebView CDP Emulation，不再写环境级
+                // PreferredColorScheme，仍留痕便于排查会话回退。
+                tracing::warn!(error = %e, location = ?location, "app_data_dir unavailable; using default UDF (shares panel session)");
+                resolve_webview_data_directory(None, location, share_profile)
+            },
+        },
         None => {
             // 当前实现下，未知 location、面板显式缺省、共享模式下的 center 走这一分支。
             if matches!(location, Some("center")) && share_profile {
@@ -248,24 +288,7 @@ pub(super) fn webview_data_directory(
             } else if !matches!(location, None | Some("panel")) {
                 tracing::warn!(location = ?location, "unknown browser location; using default UDF (shares panel session)");
             }
-            return None;
-        },
-    };
-    match app.path().app_data_dir() {
-        Ok(base) => {
-            tracing::debug!(
-                location = ?location,
-                share_profile,
-                sub,
-                "browser UDF selected"
-            );
-            Some(base.join("webview").join(sub))
-        },
-        Err(e) => {
-            // 失败即 fail-open 回默认 UDF（与面板同会话，跨宿主闪主题可能复发），
-            // 必须留痕，否则静默复发无从排查。
-            tracing::warn!(error = %e, location = ?location, "app_data_dir unavailable; using default UDF (shares panel session)");
-            None
+            resolve_webview_data_directory(None, location, share_profile)
         },
     }
 }
@@ -1064,12 +1087,14 @@ pub(super) fn setup_webview2_handlers_for_platform(
     }
 }
 
-/// Apply the color scheme (background color + Profile PreferredColorScheme) and
-/// then navigate the WebView from the initial `about:blank` to the real target URL.
+/// Apply the color scheme (background color + theme strategy) and then navigate
+/// the WebView from the initial `about:blank` to the real target URL.
 ///
-/// On Windows, all three operations happen inside `with_webview` to guarantee
-/// ordering: background color is set and Profile color scheme is applied BEFORE
-/// the real page's first paint, eliminating the white flash and theme flicker.
+/// On Windows, all operations are dispatched inside `with_webview`:
+/// - background color is set first;
+/// - 独占独立 UDF：同步 `Profile.PreferredColorScheme`，在真实页首帧前生效；
+/// - 共享默认 UDF：每 WebView CDP `Emulation.setEmulatedMedia`（异步下发，不改
+///   环境级 `PreferredColorScheme`，避免 #4920 改写主界面 `prefers-color-scheme`）。
 ///
 /// **Race condition handling**: `with_webview` is asynchronous — the closure is
 /// queued and executed on the next message-loop iteration. If the user switches
@@ -1077,8 +1102,8 @@ pub(super) fn setup_webview2_handlers_for_platform(
 /// originally captured `color_scheme` would be stale. To fix this, the closure
 /// re-reads `BrowserManager::current_color_scheme()` at execution time, ensuring
 /// it always uses the latest theme. This prevents the scenario where:
-///   1. closure_A (from create) sets Profile=light + Navigate
-///   2. closure_B (from set_color_scheme_for_all) sets Profile=dark
+///   1. closure_A (from create) applies light + Navigate
+///   2. closure_B (from set_color_scheme_for_all) applies dark
 ///   3. YouTube detects the change and triggers ?themeRefresh=1 (flicker)
 ///
 /// **Startup exception (事项 10)**: at restart-restore time the backend scheme
@@ -1093,6 +1118,7 @@ pub(super) fn apply_theme_and_navigate_for_platform(
     app_handle: tauri::AppHandle,
     real_url: &str,
     fallback_color_scheme: &str,
+    shares_default_udf: bool,
     referrer: Option<&str>,
 ) {
     #[cfg(windows)]
@@ -1108,9 +1134,9 @@ pub(super) fn apply_theme_and_navigate_for_platform(
             // Re-read the latest color scheme from BrowserManager at closure
             // execution time. `with_webview` is async, so the theme may have
             // changed since browser_create_for_tab was called. Using the latest
-            // value ensures the Profile and Navigate use the same theme, avoiding
-            // a stale-theme -> new-theme transition that triggers YouTube's
-            // ?themeRefresh=1 flicker.
+            // value ensures the color-scheme update and Navigate use the same
+            // theme, avoiding a stale-theme -> new-theme transition that triggers
+            // YouTube's ?themeRefresh=1 flicker.
             // 事项 10：后端尚未显式同步过时用创建时刻值（fallback），否则重读
             // 会拿到 new() 硬编码默认值（dark），重启恢复的首帧落到旧主题。
             let cs = match app_for_closure.try_state::<AppState>() {
@@ -1135,14 +1161,15 @@ pub(super) fn apply_theme_and_navigate_for_platform(
                 tracing::warn!(error = %e, "failed to set WebView2 default background color");
             }
 
-            // 2. Set Profile PreferredColorScheme (synchronous, native WebView2 API)
-            //    This takes effect before any page load, so the page's first paint
-            //    always sees the correct prefers-color-scheme.
+            // 2. Apply the color scheme per-WebView via the shared dispatcher:
+            //    共享默认 UDF 走每 WebView CDP Emulation（不改环境级
+            //    PreferredColorScheme，避免 #4920 改写主界面 prefers-color-scheme）；
+            //    独占 UDF 走原生同步 Profile.PreferredColorScheme（导航前首帧正确）。
             if let Ok(core) = controller.CoreWebView2() {
-                tracing::debug!(color_scheme = &cs, "apply_theme: calling set_profile_color_scheme");
-                adl_browser::webview2_set_profile_color_scheme(&core, &cs);
+                adl_browser::webview2_apply_color_scheme(&core, &cs, shares_default_udf);
 
-                // 3. Navigate immediately — no need to wait for any callback
+                // 3. Navigate immediately；CDP 分支的 Emulation 命令已在上一步下发
+                //    （其完成回调只记录日志），Profile 分支为同步生效。
                 tracing::debug!(url = &url_owned, referrer = ?referrer_owned, "apply_theme: navigate_core");
                 let mut navigated = false;
                 if let Some(ref referrer) = referrer_owned {
@@ -1182,6 +1209,7 @@ pub(super) fn apply_theme_and_navigate_for_platform(
         // on these platforms. Tauri exposes no per-navigation headers here, so
         // the referrer is dropped (platform difference, documented in the
         // progress/knowledge base).
+        let _ = shares_default_udf;
         if let Ok(parsed) = url::Url::parse(real_url) {
             let _ = webview.navigate(parsed);
         }
@@ -1196,8 +1224,10 @@ pub(super) fn register_webview_with_manager(
     app_handle: tauri::AppHandle,
     label: String,
     tab_id: &str,
+    shares_default_udf: bool,
 ) -> Result<Option<String>, AppError> {
-    let handle: Arc<dyn WebViewHandle> = Arc::new(TauriWebViewHandle::new(app_handle, label));
+    let handle: Arc<dyn WebViewHandle> =
+        Arc::new(TauriWebViewHandle::new(app_handle, label, shares_default_udf));
     state
         .browser_manager
         .create_for_tab(handle, tab_id)
@@ -1236,6 +1266,41 @@ mod tests {
     }
 
     #[test]
+    fn resolve_webview_data_directory_marks_default_udf_sharing_for_all_fallbacks() {
+        let base = std::path::Path::new("/app-data");
+        let default_shared = WebviewDataDirectory { path: None, shares_default_udf: true };
+        // 面板 / 共享模式中心 / 缺省 / 未知 location 均与主界面共享默认 UDF。
+        assert_eq!(resolve_webview_data_directory(Some(base), Some("panel"), true), default_shared);
+        assert_eq!(
+            resolve_webview_data_directory(Some(base), Some("center"), true),
+            default_shared
+        );
+        assert_eq!(resolve_webview_data_directory(Some(base), None, true), default_shared);
+        assert_eq!(
+            resolve_webview_data_directory(Some(base), Some("unknown"), true),
+            default_shared
+        );
+        // fail-open：即使请求独立 UDF，app_data_dir 缺失也回落默认 UDF（共享标记 = true）。
+        assert_eq!(resolve_webview_data_directory(None, Some("center"), false), default_shared);
+        assert_eq!(resolve_webview_data_directory(None, Some("silent"), true), default_shared);
+        // 正常独立 UDF：中心隔离 / 静默均标记为非共享。
+        assert_eq!(
+            resolve_webview_data_directory(Some(base), Some("center"), false),
+            WebviewDataDirectory {
+                path: Some(base.join("webview").join("center")),
+                shares_default_udf: false,
+            }
+        );
+        assert_eq!(
+            resolve_webview_data_directory(Some(base), Some("silent"), true),
+            WebviewDataDirectory {
+                path: Some(base.join("webview").join("silent")),
+                shares_default_udf: false,
+            }
+        );
+    }
+
+    #[test]
     fn main_window_shares_webview_additional_args() {
         // 本用例覆盖：主窗口（配置）与浏览器标签页/静默子 WebView 的常量逐字一致；
         // 不一致时 CreateCoreWebView2EnvironmentWithOptions 会返回 0x8007139F，
@@ -1250,7 +1315,7 @@ mod tests {
         use adl_browser::normalize_color_scheme;
         assert_eq!(normalize_color_scheme("light"), "light");
         assert_eq!(normalize_color_scheme("dark"), "dark");
-        // 非法/大小写变体一律 dark，保证首帧背景与 Profile 同色、不分裂。
+        // 非法/大小写变体归一为 dark，使首帧背景与主题色同色、不分裂。
         assert_eq!(normalize_color_scheme(""), "dark");
         assert_eq!(normalize_color_scheme("auto"), "dark");
         assert_eq!(normalize_color_scheme("Light"), "dark");
