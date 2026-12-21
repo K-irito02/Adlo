@@ -1,12 +1,17 @@
-import type { PtyOutputEvent } from "../shared/ipc/pty";
+import type { PtyControlEvent, PtyOutputEvent } from "../shared/ipc/pty";
 
 export const MAX_PTY_LISTENERS = 32;
 export const ptyOutputListeners = new Set<(event: PtyOutputEvent) => void>();
+export const ptyControlListeners = new Set<(event: PtyControlEvent) => void>();
 export const activeMockPtySessions = new Map<string, { shell: string; inputBuffer: string }>();
 
 export function emitPtyOutput(sessionId: string, data: string): void {
   const event: PtyOutputEvent = { sessionId, data };
   ptyOutputListeners.forEach((fn) => fn(event));
+}
+
+export function emitPtyControlEvent(event: PtyControlEvent): void {
+  ptyControlListeners.forEach((fn) => fn(event));
 }
 
 export function getMockPrompt(shell: string): string {

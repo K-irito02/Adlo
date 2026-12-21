@@ -4,7 +4,14 @@ import {
   type PtyWsClient,
   type PtyWsClientOptions,
 } from '../shared/ipc/pty-ws';
-import type { PtyControlEvent, PtyKeyInput, PtyOutputEvent } from '../shared/ipc/pty';
+import type {
+  PtyControlEvent,
+  PtyKeyInput,
+  PtyMouseInput,
+  PtyOutputEvent,
+  PtyScrollRequest,
+  PtyThemeInput,
+} from '../shared/ipc/pty';
 import type { TerminalRenderFrame } from '../shared/ipc/terminal-protocol';
 import { resolveAdlServerBaseUrl } from '../httpBridge';
 import { isAdServerReachable } from './preview-reachability';
@@ -108,6 +115,18 @@ export function createPtyBridge(options?: PtyWsClientOptions) {
       list: () => getClient().then((c) => c.pty.list()),
       sendKey: (input: PtyKeyInput) => {
         void getClient().then((c) => c.pty.sendKey(input));
+      },
+      sendMouse: (input: PtyMouseInput) => {
+        void getClient().then((c) => c.pty.sendMouse(input));
+      },
+      sendFocus: (sessionId: string, gained: boolean) => {
+        void getClient().then((c) => c.pty.sendFocus(sessionId, gained));
+      },
+      scroll: (request: PtyScrollRequest) => {
+        void getClient().then((c) => c.pty.scroll(request));
+      },
+      setTheme: (sessionId: string, theme: PtyThemeInput) => {
+        void getClient().then((c) => c.pty.setTheme(sessionId, theme));
       },
       paste: (sessionId: string, text: string, bracketed = false) =>
         getClient().then((c) => c.pty.paste(sessionId, text, bracketed)),

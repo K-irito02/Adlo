@@ -2,11 +2,17 @@ import type { TerminalCell } from '@shared/ipc/terminal-protocol';
 import type { TerminalScreen } from '../model/terminalScreen';
 import type { ResolvedCellStyle, TerminalMetrics, TerminalRenderTheme } from './terminalFont';
 import { resolveCellStyle, sameRgb } from './terminalFont';
+import type { TerminalSelection } from '../model/terminalSelection';
 
 export interface TerminalRenderer {
   readonly kind: 'webgl2' | 'canvas2d';
   resize(width: number, height: number, dpr: number): void;
-  render(screen: TerminalScreen, metrics: TerminalMetrics, theme: TerminalRenderTheme): void;
+  render(
+    screen: TerminalScreen,
+    metrics: TerminalMetrics,
+    theme: TerminalRenderTheme,
+    selection?: TerminalSelection | null,
+  ): void;
   dispose(): void;
 }
 

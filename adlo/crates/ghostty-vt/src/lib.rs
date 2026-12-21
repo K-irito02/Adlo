@@ -22,4 +22,4 @@ pub use render::{
 };
 pub use search::{MatchCell, MatchRange, Search, SearchStatus};
 pub use sys::{BuildInfo, build_info, decode_png_rgba, init, version};
-pub use terminal::{Effect, KittyImage, PasteSource, Screen, Terminal};
+pub use terminal::{Effect, KittyImage, PasteSource, Screen, Scrollbar, Terminal};

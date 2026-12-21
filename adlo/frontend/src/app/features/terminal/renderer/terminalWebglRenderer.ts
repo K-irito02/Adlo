@@ -2,6 +2,8 @@ import type { TerminalRgb } from '@shared/ipc/terminal-protocol';
 import type { TerminalScreen } from '../model/terminalScreen';
 import type { TerminalMetrics, TerminalRenderTheme } from './terminalFont';
 import { cellFontString, resolveCellStyle, rgbCss } from './terminalFont';
+import type { TerminalSelection } from '../model/terminalSelection';
+import { selectionRowRange } from '../model/terminalSelection';
 import { buildBackgroundRuns, buildTextRuns, type TerminalRenderer } from './terminalRendererTypes';
 import { parseCssColor } from './terminalCanvas2dRenderer';
 
@@ -355,7 +357,12 @@ export class TerminalWebglRenderer implements TerminalRenderer {
     this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
   }
 
-  render(screen: TerminalScreen, metrics: TerminalMetrics, theme: TerminalRenderTheme): void {
+  render(
+    screen: TerminalScreen,
+    metrics: TerminalMetrics,
+    theme: TerminalRenderTheme,
+    selection?: TerminalSelection | null,
+  ): void {
     const gl = this.gl;
     if (gl.isContextLost()) {
       return;
@@ -397,6 +404,18 @@ export class TerminalWebglRenderer implements TerminalRenderer {
           cellHeight,
           [0, 0, 0, 0],
           rgba(cell.bg),
+        );
+      }
+      const localRange = selectionRowRange(selection ?? null, y, screen.cols);
+      if (localRange) {
+        pushQuad(
+          solidBefore,
+          localRange.start * cellWidth,
+          top,
+          (localRange.end - localRange.start + 1) * cellWidth,
+          cellHeight,
+          [0, 0, 0, 0],
+          rgba(selectionColor, 0.72),
         );
       }
       for (let x = 0; x < row.cells.length; x += 1) {

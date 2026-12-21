@@ -3,6 +3,50 @@ import type { TerminalRenderFrame } from './terminal-protocol';
 
 export type { IpcResult };
 
+export interface PtyMouseInput {
+  sessionId: string;
+  action: 'press' | 'release' | 'motion';
+  button?:
+    | 'left'
+    | 'right'
+    | 'middle'
+    | 'four'
+    | 'five'
+    | 'six'
+    | 'seven'
+    | 'eight'
+    | 'nine'
+    | 'ten'
+    | 'eleven';
+  mods?: string[] | number;
+  x: number;
+  y: number;
+  geometry?: {
+    screenWidth: number;
+    screenHeight: number;
+    cellWidth: number;
+    cellHeight: number;
+    paddingTop?: number;
+    paddingBottom?: number;
+    paddingLeft?: number;
+    paddingRight?: number;
+  };
+}
+
+export interface PtyScrollRequest {
+  sessionId: string;
+  action: 'top' | 'bottom' | 'delta' | 'row';
+  delta?: number;
+  row?: number;
+}
+
+export interface PtyThemeInput {
+  foreground?: [number, number, number];
+  background?: [number, number, number];
+  cursor?: [number, number, number];
+  palette?: [number, number, number][];
+}
+
 export interface PtyKeyInput {
   sessionId: string;
   key: string | number;
@@ -24,6 +68,14 @@ export type PtyControlEvent =
   | { kind: 'pwd'; sessionId: string; cwd: string }
   | { kind: 'title'; sessionId: string; title: string }
   | { kind: 'bell'; sessionId: string }
+  | {
+      kind: 'scrollbar';
+      sessionId: string;
+      total: number;
+      offset: number;
+      len: number;
+      mouseTracking: boolean;
+    }
   | {
       kind: 'search';
       sessionId: string;
@@ -115,6 +167,14 @@ export interface PtyBridge {
   list: () => Promise<IpcResult<PtySessionInfo[]>>;
   /** 发送按键事件（后端按终端当前模式编码后写入 PTY）。 */
   sendKey?: (input: PtyKeyInput) => void;
+  /** 发送鼠标事件（按下/拖拽/释放/滚轮，后端按终端鼠标跟踪模式编码）。 */
+  sendMouse?: (input: PtyMouseInput) => void;
+  /** 发送焦点进入/离开事件。 */
+  sendFocus?: (sessionId: string, gained: boolean) => void;
+  /** 滚动回滚视口。 */
+  scroll?: (request: PtyScrollRequest) => void;
+  /** 同步主题颜色到后端终端状态。 */
+  setTheme?: (sessionId: string, theme: PtyThemeInput) => void;
   /** 粘贴文本（bracketed 由前端/终端模式决定）。 */
   paste?: (sessionId: string, text: string, bracketed?: boolean) => Promise<IpcResult<boolean>>;
   /** 上报会话可见性（隐藏时后端节流渲染帧）。 */

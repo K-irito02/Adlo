@@ -10,8 +10,10 @@
 export {
   MAX_PTY_LISTENERS,
   ptyOutputListeners,
+  ptyControlListeners,
   activeMockPtySessions,
   emitPtyOutput,
+  emitPtyControlEvent,
   getMockPrompt,
   mockKeyToInput,
   executeMockCommand,

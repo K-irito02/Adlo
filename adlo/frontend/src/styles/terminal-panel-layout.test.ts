@@ -121,3 +121,39 @@ describe('.adl-terminal-canvas canvas background layering', () => {
     expect(overlayBackgroundViolations(terminalCss)).toEqual([]);
   });
 });
+
+describe('.adl-terminal-view__scrollbar custom scrollbar', () => {
+  it('keeps a 14px hit strip flush to the right edge with a thin 3px thumb that widens on hover/drag', () => {
+    const track = exactRuleBody(terminalCss, '.adl-terminal-view__scrollbar');
+    expect(track).not.toBeNull();
+    expect(track).toMatch(/position:\s*absolute/);
+    expect(track).toMatch(/right:\s*0/);
+    expect(track).toMatch(/width:\s*14px/);
+    expect(track).toMatch(/z-index:\s*2/);
+
+    const thumb = exactRuleBody(terminalCss, '.adl-terminal-view__scrollbar-thumb');
+    expect(thumb).not.toBeNull();
+    expect(thumb).toMatch(/right:\s*2px/);
+    expect(thumb).toMatch(/width:\s*3px/);
+    expect(thumb).toMatch(/border-radius:\s*var\(--radius-full\)/);
+
+    const hoverGroups = findRuleGroups(terminalCss, '.adl-terminal-view__scrollbar:hover');
+    expect(
+      hoverGroups.some(
+        (body) =>
+          /right:\s*0/.test(body) &&
+          /width:\s*14px/.test(body) &&
+          /border-radius:\s*var\(--radius-none\)/.test(body),
+      ),
+    ).toBe(true);
+    const dragGroups = findRuleGroups(terminalCss, '.adl-terminal-view__scrollbar.is-dragging');
+    expect(
+      dragGroups.some(
+        (body) =>
+          /right:\s*0/.test(body) &&
+          /width:\s*14px/.test(body) &&
+          /border-radius:\s*var\(--radius-none\)/.test(body),
+      ),
+    ).toBe(true);
+  });
+});

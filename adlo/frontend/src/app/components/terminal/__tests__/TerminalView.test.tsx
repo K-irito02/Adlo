@@ -5,7 +5,10 @@ import type { TerminalTransport } from '@features/terminal/terminalTransport';
 import type { TerminalRenderer } from '@features/terminal/renderer/terminalRendererTypes';
 import type { TerminalRenderFrame } from '@shared/ipc/terminal-protocol';
 import type { PtyControlEvent } from '@shared/ipc/pty';
-import { proposeTerminalGrid } from '@features/terminal/renderer/terminalFont';
+import {
+  measureTerminalMetrics,
+  proposeTerminalGrid,
+} from '@features/terminal/renderer/terminalFont';
 import { resizeObservers } from '../../../../test-utils/resizeObserver';
 
 function makeFrame(cols: number, rows: number, text: string): TerminalRenderFrame {
@@ -50,6 +53,25 @@ function makeFrame(cols: number, rows: number, text: string): TerminalRenderFram
   };
 }
 
+function makeFrameWithLines(cols: number, rows: number, lines: string[]): TerminalRenderFrame {
+  const base = makeFrame(cols, rows, '');
+  base.rowsData = Array.from({ length: rows }, (_, y) => {
+    const line = lines[y] ?? '';
+    return {
+      y,
+      dirty: true,
+      cells: Array.from({ length: cols }, (_, x) => ({
+        text: line[x] ?? '',
+        flags: 0,
+        fg: { r: 255, g: 255, b: 255 },
+        bg: { r: 0, g: 0, b: 0 },
+        selected: false,
+      })),
+    };
+  });
+  return base;
+}
+
 function makeTransport() {
   let frameListener: ((frame: TerminalRenderFrame) => void) | null = null;
   let eventListener: ((event: PtyControlEvent) => void) | null = null;
@@ -68,6 +90,10 @@ function makeTransport() {
     }),
     resize: vi.fn(),
     sendKey: vi.fn(),
+    sendMouse: vi.fn(),
+    sendFocus: vi.fn(),
+    scroll: vi.fn(),
+    setTheme: vi.fn(),
     sendText: vi.fn(),
     paste: vi.fn(),
     setVisibility: vi.fn(),
@@ -288,6 +314,314 @@ describe('TerminalView', () => {
     );
     expect(container.querySelector('[data-terminal-view]')?.getAttribute('data-renderer')).toBe(
       'canvas2d',
+    );
+  });
+
+  it('selects words/lines, copies without sending interrupt and preserves selection on double click', async () => {
+    const { transport, emitFrame } = makeTransport();
+    const { container } = render(
+      <TerminalView
+        sessionId="s1"
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    setHostSize(host, 800, 400);
+    host.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 400,
+        right: 800,
+        bottom: 400,
+        x: 0,
+        y: 0,
+      }) as DOMRect;
+    emitFrame(makeFrameWithLines(80, 24, ['hello world', 'second line']));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      window.devicePixelRatio || 1,
+    );
+    const x = Math.floor(metrics.cellWidth * 2 + metrics.cellWidth / 2);
+    const y = Math.floor(metrics.cellHeight / 2);
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+
+    // double click selects the word under the pointer (preserved after pointer up).
+    fireEvent.pointerDown(host, { button: 0, pointerId: 1, clientX: x, clientY: y });
+    fireEvent.pointerUp(host, { button: 0, pointerId: 1, clientX: x, clientY: y });
+    fireEvent.pointerDown(host, { button: 0, pointerId: 2, clientX: x, clientY: y });
+    fireEvent.pointerUp(host, { button: 0, pointerId: 2, clientX: x, clientY: y });
+
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const originalExecCommand = document.execCommand;
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: vi.fn(() => false),
+    });
+    fireEvent.keyDown(input, { key: 'C', code: 'KeyC', ctrlKey: true, shiftKey: true });
+    expect(writeText).toHaveBeenCalledWith('hello');
+    expect(transport.sendKey).not.toHaveBeenCalled();
+
+    // Third click selects the full line.
+    fireEvent.pointerDown(host, { button: 0, pointerId: 3, clientX: x, clientY: y });
+    fireEvent.pointerUp(host, { button: 0, pointerId: 3, clientX: x, clientY: y });
+    fireEvent.keyDown(input, { key: 'C', code: 'KeyC', ctrlKey: true, shiftKey: true });
+    expect(writeText).toHaveBeenLastCalledWith('hello world');
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: originalExecCommand,
+    });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+
+    // Without selection Ctrl+C is forwarded to PTY as interrupt.
+    fireEvent.pointerDown(host, { button: 0, pointerId: 4, clientX: 4, clientY: 4 });
+    fireEvent.pointerUp(host, { button: 0, pointerId: 4, clientX: 4, clientY: 4 });
+    fireEvent.keyDown(input, { key: 'c', code: 'KeyC', ctrlKey: true });
+    expect(transport.sendKey).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'c', mods: ['ctrl'] }),
+    );
+  });
+
+  it('opens WebLinks with a single click', async () => {
+    const { transport, emitFrame } = makeTransport();
+    const openExternal = vi.fn(async () => undefined);
+    Object.defineProperty(window, 'digitalLife', {
+      configurable: true,
+      value: { window: { openExternal } },
+    });
+    const { container } = render(
+      <TerminalView
+        sessionId="s1"
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    host.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 400,
+        right: 800,
+        bottom: 400,
+        x: 0,
+        y: 0,
+      }) as DOMRect;
+    emitFrame(makeFrameWithLines(80, 24, ['open https://example.com/x now']));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      window.devicePixelRatio || 1,
+    );
+    fireEvent.pointerDown(host, {
+      button: 0,
+      pointerId: 1,
+      clientX: Math.floor(metrics.cellWidth * 7 + metrics.cellWidth / 2),
+      clientY: Math.floor(metrics.cellHeight / 2),
+    });
+    fireEvent.pointerUp(host, {
+      button: 0,
+      pointerId: 1,
+      clientX: Math.floor(metrics.cellWidth * 7 + metrics.cellWidth / 2),
+      clientY: Math.floor(metrics.cellHeight / 2),
+    });
+    expect(openExternal).toHaveBeenCalledWith('https://example.com/x');
+    Object.defineProperty(window, 'digitalLife', { configurable: true, value: undefined });
+  });
+
+  it('scrolls scrollback by wheel and custom scrollbar drag/jump, and sends mouse events when tracked', async () => {
+    const { transport, emitEvent } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    host.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 400,
+        right: 800,
+        bottom: 400,
+        x: 0,
+        y: 0,
+      }) as DOMRect;
+
+    fireEvent.wheel(host, { deltaY: -120 });
+    expect(transport.scroll).toHaveBeenCalledWith({ action: 'delta', delta: -9 });
+
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 10,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    const bar = container.querySelector('[data-terminal-scrollbar]') as HTMLDivElement;
+    expect(bar).not.toBeNull();
+    bar.getBoundingClientRect = () =>
+      ({
+        left: 786,
+        top: 0,
+        width: 14,
+        height: 200,
+        right: 800,
+        bottom: 200,
+        x: 786,
+        y: 0,
+      }) as DOMRect;
+    const thumb = bar.querySelector('[data-scrollbar-thumb]') as HTMLDivElement;
+    fireEvent.pointerDown(thumb, { pointerId: 5, clientY: 100, button: 0 });
+    fireEvent.pointerMove(bar, { pointerId: 5, clientY: 150, buttons: 1 });
+    expect(transport.scroll).toHaveBeenLastCalledWith({ action: 'row', row: 30 });
+    fireEvent.pointerUp(bar, { pointerId: 5 });
+  });
+
+  it('syncs theme changes to backend and re-requests grid on font size change', async () => {
+    const { transport } = makeTransport();
+    const styleValues: Record<string, string> = {
+      '--bg-terminal': '#0c0c0c',
+      '--text-primary': '#d4d4d4',
+      '--selection': '#264f78',
+    };
+    const styleSpy = vi.spyOn(window, 'getComputedStyle').mockImplementation(
+      () =>
+        ({
+          getPropertyValue: (name: string) => styleValues[name] ?? '',
+        }) as unknown as CSSStyleDeclaration,
+    );
+    const onResize = vi.fn();
+    const { container, rerender } = render(
+      <TerminalView
+        sessionId="s1"
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+        onResize={onResize}
+      />,
+    );
+    expect(transport.setTheme).toHaveBeenCalledWith({
+      foreground: [212, 212, 212],
+      background: [12, 12, 12],
+      cursor: [212, 212, 212],
+    });
+
+    styleValues['--bg-terminal'] = '#101010';
+    styleValues['--text-primary'] = '#eeeeee';
+    document.documentElement.setAttribute('data-theme', 'dark');
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(transport.setTheme).toHaveBeenLastCalledWith({
+      foreground: [238, 238, 238],
+      background: [16, 16, 16],
+      cursor: [238, 238, 238],
+    });
+    document.documentElement.removeAttribute('data-theme');
+    styleSpy.mockRestore();
+
+    const host = container.querySelector('[data-terminal-host]') as Element;
+    setHostSize(host, 800, 400);
+    act(() => resizeObservers().forEach((observer) => observer.trigger()));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    const smallGrid = onResize.mock.calls.at(-1);
+
+    rerender(
+      <TerminalView
+        sessionId="s1"
+        fontFamily="monospace"
+        fontSize={20}
+        transport={transport}
+        rendererOptions={rendererOptions}
+        onResize={onResize}
+      />,
+    );
+    act(() => resizeObservers().forEach((observer) => observer.trigger()));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    const largeGrid = onResize.mock.calls.at(-1);
+    expect(smallGrid).toBeDefined();
+    expect(largeGrid).toBeDefined();
+    expect(largeGrid?.[0]).toBeLessThan(smallGrid?.[0] ?? 0);
+    expect(largeGrid?.[1]).toBeLessThan(smallGrid?.[1] ?? 0);
+  });
+
+  it('forwards mouse press/motion/release and wheel buttons while mouse tracking is active', () => {
+    const { transport, emitEvent } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    host.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 400,
+        right: 800,
+        bottom: 400,
+        x: 0,
+        y: 0,
+      }) as DOMRect;
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 24,
+        offset: 0,
+        len: 24,
+        mouseTracking: true,
+      });
+    });
+    fireEvent.pointerDown(host, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(host, { pointerId: 1, clientX: 20, clientY: 20, buttons: 1 });
+    fireEvent.pointerUp(host, { button: 0, pointerId: 1, clientX: 20, clientY: 20 });
+    expect(transport.sendMouse).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ action: 'press', button: 'left' }),
+    );
+    expect(transport.sendMouse).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ action: 'motion', button: 'left' }),
+    );
+    expect(transport.sendMouse).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({ action: 'release', button: 'left' }),
+    );
+    fireEvent.wheel(host, { deltaY: -60 });
+    expect(transport.sendMouse).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'press', button: 'four' }),
+    );
+    expect(transport.sendMouse).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'release', button: 'four' }),
+    );
+    fireEvent.wheel(host, { deltaY: 60 });
+    expect(transport.sendMouse).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'press', button: 'five' }),
     );
   });
 });

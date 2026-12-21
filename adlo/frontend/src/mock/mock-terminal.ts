@@ -1,13 +1,17 @@
 import type { PtyBridge } from "../shared/ipc/pty";
 import {
   activeMockPtySessions,
+  emitPtyControlEvent,
   emitPtyOutput,
   executeMockCommand,
   getMockPrompt,
   mockKeyToInput,
   MAX_PTY_LISTENERS,
+  ptyControlListeners,
   ptyOutputListeners,
 } from "./mock-shared";
+
+const mockScrollOffset = new Map<string, number>();
 
 export const mockPty: PtyBridge = {
   create: async (input) => {
@@ -53,6 +57,7 @@ export const mockPty: PtyBridge = {
   resize: async () => ({ ok: true, data: true }),
   kill: async (sessionId) => {
     activeMockPtySessions.delete(sessionId);
+    mockScrollOffset.delete(sessionId);
     return { ok: true, data: true };
   },
   list: async () => ({ ok: true, data: [] }),
@@ -62,8 +67,42 @@ export const mockPty: PtyBridge = {
       void mockPty.input(input.sessionId, data);
     }
   },
+  sendMouse: () => {},
+  sendFocus: () => {},
+  scroll: (request) => {
+    const total = 100;
+    const len = 24;
+    const maxOffset = total - len;
+    const previous = mockScrollOffset.get(request.sessionId) ?? maxOffset;
+    let next = previous;
+    if (request.action === 'top') {
+      next = 0;
+    } else if (request.action === 'bottom') {
+      next = maxOffset;
+    } else if (request.action === 'row') {
+      next = request.row ?? previous;
+    } else {
+      next = previous + (request.delta ?? 0);
+    }
+    next = Math.max(0, Math.min(maxOffset, Math.round(next)));
+    mockScrollOffset.set(request.sessionId, next);
+    emitPtyControlEvent({
+      kind: 'scrollbar',
+      sessionId: request.sessionId,
+      total,
+      offset: next,
+      len,
+      mouseTracking: false,
+    });
+  },
+  setTheme: () => {},
   paste: async (sessionId, text) => mockPty.input(sessionId, text),
   setVisibility: () => {},
   subscribeFrames: () => () => {},
-  subscribeEvents: () => () => {},
+  subscribeEvents: (listener) => {
+    ptyControlListeners.add(listener);
+    return () => {
+      ptyControlListeners.delete(listener);
+    };
+  },
 };

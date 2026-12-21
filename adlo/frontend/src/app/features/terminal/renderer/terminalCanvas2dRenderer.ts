@@ -2,6 +2,8 @@ import type { TerminalRgb } from '@shared/ipc/terminal-protocol';
 import type { TerminalScreen } from '../model/terminalScreen';
 import type { TerminalMetrics, TerminalRenderTheme } from './terminalFont';
 import { cellFontString, resolveCellStyle, rgbCss } from './terminalFont';
+import type { TerminalSelection } from '../model/terminalSelection';
+import { selectionRowRange } from '../model/terminalSelection';
 import { buildBackgroundRuns, buildTextRuns, type TerminalRenderer } from './terminalRendererTypes';
 
 export class TerminalCanvas2dRenderer implements TerminalRenderer {
@@ -44,7 +46,12 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
     this.canvas.height = Math.max(1, Math.floor(safeHeight * safeDpr));
   }
 
-  render(screen: TerminalScreen, metrics: TerminalMetrics, theme: TerminalRenderTheme): void {
+  render(
+    screen: TerminalScreen,
+    metrics: TerminalMetrics,
+    theme: TerminalRenderTheme,
+    selection?: TerminalSelection | null,
+  ): void {
     const { ctx } = this;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
@@ -68,6 +75,17 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
         }
         ctx.fillStyle = color;
         ctx.fillRect(bgRun.x * cellWidth, top, bgRun.columns * cellWidth, cellHeight);
+      }
+      // Local selection overlay.
+      const localRange = selectionRowRange(selection ?? null, y, screen.cols);
+      if (localRange) {
+        ctx.fillStyle = theme.selection;
+        ctx.fillRect(
+          localRange.start * cellWidth,
+          top,
+          (localRange.end - localRange.start + 1) * cellWidth,
+          cellHeight,
+        );
       }
       // Selection overlay (server range or cell flags).
       for (let x = 0; x < row.cells.length; x += 1) {

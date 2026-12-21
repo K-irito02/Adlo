@@ -1,7 +1,7 @@
 use crate::state::ServerState;
 use crate::terminal_engine::{
-    EngineCommand, EngineOutputSink, KeyInput, MouseInput, SearchAction, SelectionAction,
-    key_from_name, parse_mods,
+    EngineCommand, EngineOutputSink, KeyInput, MouseInput, ScrollCommand, SearchAction,
+    SelectionAction, key_from_name, parse_mods,
 };
 use adl_ghostty_vt::{KeyAction, MouseAction, MouseButton, MouseGeometry, Rgb, Win32Key};
 use axum::extract::State;
@@ -368,6 +368,35 @@ async fn dispatch_frame(
                 },
             };
             send_command(state, sid, EngineCommand::Selection(action)).await
+        },
+        "scroll" => {
+            let Some(sid) = session_id(&value) else {
+                return DispatchOutcome::error(None, "scroll frame missing sessionId");
+            };
+            let command = match value.get("action").and_then(|a| a.as_str()).unwrap_or("delta") {
+                "top" => ScrollCommand::Top,
+                "bottom" => ScrollCommand::Bottom,
+                "row" => {
+                    let row = value.get("row").and_then(|r| r.as_u64()).unwrap_or(0);
+                    ScrollCommand::Row(row)
+                },
+                "delta" => {
+                    let delta = value
+                        .get("delta")
+                        .and_then(|d| d.as_i64())
+                        .unwrap_or(0)
+                        .clamp(i32::MIN as i64, i32::MAX as i64)
+                        as i32;
+                    ScrollCommand::Delta(delta)
+                },
+                other => {
+                    return DispatchOutcome::error(
+                        Some(sid),
+                        &format!("unsupported scroll action: {other}"),
+                    );
+                },
+            };
+            send_command(state, sid, EngineCommand::Scroll(command)).await
         },
         "visibility" => {
             let Some(sid) = session_id(&value) else {

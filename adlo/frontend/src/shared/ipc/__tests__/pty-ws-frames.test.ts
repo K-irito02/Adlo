@@ -87,17 +87,26 @@ describe('pty-ws render frame and engine command protocol', () => {
     socket.pushJson({ kind: 'pwd', sessionId: 's1', cwd: 'C:\\work' });
     socket.pushJson({ kind: 'title', sessionId: 's1', title: 'Demo' });
     socket.pushJson({ kind: 'bell', sessionId: 's1' });
+    socket.pushJson({
+      kind: 'scrollbar',
+      sessionId: 's1',
+      total: 100,
+      offset: 10,
+      len: 20,
+      mouseTracking: true,
+    });
     expect(events).toEqual([
       { kind: 'pwd', sessionId: 's1', cwd: 'C:\\work' },
       { kind: 'title', sessionId: 's1', title: 'Demo' },
       { kind: 'bell', sessionId: 's1' },
+      { kind: 'scrollbar', sessionId: 's1', total: 100, offset: 10, len: 20, mouseTracking: true },
     ]);
     unsubFrames();
     unsubEvents();
     socket.pushBinary(minimalFrameBytes('s2'));
     socket.pushJson({ kind: 'bell', sessionId: 's2' });
     expect(frames).toHaveLength(1);
-    expect(events).toHaveLength(3);
+    expect(events).toHaveLength(4);
   });
 
   it('sends key, paste and visibility commands over the shared socket', () => {
@@ -113,6 +122,20 @@ describe('pty-ws render frame and engine command protocol', () => {
     });
     void client.pty.paste('s1', 'hello', true);
     client.pty.setVisibility('s1', true);
+    client.pty.sendMouse({
+      sessionId: 's1',
+      action: 'press',
+      button: 'left',
+      mods: ['shift'],
+      x: 10,
+      y: 20,
+    });
+    client.pty.scroll({ sessionId: 's1', action: 'delta', delta: -6 });
+    client.pty.setTheme('s1', {
+      foreground: [1, 2, 3],
+      background: [4, 5, 6],
+      cursor: [7, 8, 9],
+    });
     const sent = socket.sent.map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(sent[0]).toMatchObject({
       kind: 'key',
@@ -128,5 +151,22 @@ describe('pty-ws render frame and engine command protocol', () => {
       bracketed: true,
     });
     expect(sent[2]).toMatchObject({ kind: 'visibility', sessionId: 's1', hidden: true });
+    expect(sent[3]).toMatchObject({
+      kind: 'mouse',
+      sessionId: 's1',
+      action: 'press',
+      button: 'left',
+      mods: ['shift'],
+      x: 10,
+      y: 20,
+    });
+    expect(sent[4]).toMatchObject({ kind: 'scroll', sessionId: 's1', action: 'delta', delta: -6 });
+    expect(sent[5]).toMatchObject({
+      kind: 'theme',
+      sessionId: 's1',
+      foreground: [1, 2, 3],
+      background: [4, 5, 6],
+      cursor: [7, 8, 9],
+    });
   });
 });

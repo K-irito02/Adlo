@@ -67,6 +67,7 @@ pub enum EngineCommand {
         query: Option<String>,
     },
     Selection(SelectionAction),
+    Scroll(ScrollCommand),
     SetHidden(bool),
     Reset,
     Rekey,
@@ -87,6 +88,14 @@ pub enum SearchAction {
 pub enum SelectionAction {
     All,
     Clear,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollCommand {
+    Top,
+    Bottom,
+    Delta(i32),
+    Row(u64),
 }
 
 #[derive(Debug, Clone)]
@@ -532,6 +541,27 @@ impl TerminalEngine {
         }
     }
 
+    fn scroll(&mut self, command: ScrollCommand) -> Result<(), String> {
+        match command {
+            ScrollCommand::Top => self.terminal.scroll_viewport_top().map_err(|e| e.to_string()),
+            ScrollCommand::Bottom => {
+                self.terminal.scroll_viewport_bottom().map_err(|e| e.to_string())
+            },
+            ScrollCommand::Delta(delta) => {
+                self.terminal.scroll_viewport_delta(delta).map_err(|e| e.to_string())
+            },
+            ScrollCommand::Row(row) => {
+                self.terminal.scroll_viewport_row(row).map_err(|e| e.to_string())
+            },
+        }
+    }
+
+    fn scrollbar_state(&self) -> Result<(u64, u64, u64, bool), String> {
+        let scrollbar = self.terminal.scrollbar().map_err(|e| e.to_string())?;
+        let mouse = self.terminal.mouse_tracking().map_err(|e| e.to_string())?;
+        Ok((scrollbar.total, scrollbar.offset, scrollbar.len, mouse))
+    }
+
     fn render_wire_frame(
         &mut self,
         session_id: &str,
@@ -601,6 +631,7 @@ fn run_engine_thread(
     let mut hidden = false;
     let mut pending_force_full = true;
     let mut last_frame_at = Instant::now() - HIDDEN_MIN_FRAME_INTERVAL;
+    let mut last_scrollbar: Option<(u64, u64, u64, bool)> = None;
     while let Some(first) = rx.blocking_recv() {
         let mut batch = vec![first];
         while let Ok(next) = rx.try_recv() {
@@ -639,6 +670,8 @@ fn run_engine_thread(
                     Err(message) => responses.push(error_json(Some(&session_id), &message)),
                 },
                 EngineCommand::Paste { text, bracketed } => {
+                    let bracketed =
+                        bracketed || engine.terminal.mode_enabled(2004).unwrap_or(false);
                     match engine.encode_paste(&text, bracketed) {
                         Ok(bytes) => {
                             let _ = pty_ops.send(PtyOp::Write(bytes));
@@ -675,6 +708,13 @@ fn run_engine_thread(
                 },
                 EngineCommand::Selection(action) => match engine.selection(action) {
                     Ok(()) => {
+                        need_frame = true;
+                    },
+                    Err(message) => responses.push(error_json(Some(&session_id), &message)),
+                },
+                EngineCommand::Scroll(command) => match engine.scroll(command) {
+                    Ok(()) => {
+                        pending_force_full = true;
                         need_frame = true;
                     },
                     Err(message) => responses.push(error_json(Some(&session_id), &message)),
@@ -760,6 +800,23 @@ fn run_engine_thread(
                     },
                     Err(message) => sink.send_text(error_json(Some(&session_id), &message)),
                 }
+            }
+        }
+        if let Ok(state) = engine.scrollbar_state() {
+            if last_scrollbar != Some(state) {
+                last_scrollbar = Some(state);
+                let (total, offset, len, mouse_tracking) = state;
+                sink.send_text(
+                    json!({
+                        "kind": "scrollbar",
+                        "sessionId": session_id,
+                        "total": total,
+                        "offset": offset,
+                        "len": len,
+                        "mouseTracking": mouse_tracking,
+                    })
+                    .to_string(),
+                );
             }
         }
     }
@@ -1191,6 +1248,9 @@ mod tests {
         assert_eq!(engine.encode_key(&input).expect("kitty key"), b"\x1b[99;5u");
         assert_eq!(engine.encode_focus(true).expect("focus"), b"\x1b[I");
         assert_eq!(engine.encode_paste("hi", true).expect("paste"), b"\x1b[200~hi\x1b[201~");
+        assert!(!engine.terminal.mode_enabled(2004).expect("mode query"));
+        engine.write_output(b"\x1b[?2004h");
+        assert!(engine.terminal.mode_enabled(2004).expect("mode query"));
     }
 
     #[test]
@@ -1231,6 +1291,29 @@ mod tests {
             "BEL should surface as Bell, got {effects:?}"
         );
         assert!(!writes.is_empty(), "color query should produce a PTY reply through write_pty");
+    }
+
+    #[test]
+    fn engine_scrolls_scrollback_and_reports_scrollbar_state() {
+        let mut engine = TerminalEngine::new(20, 4).expect("engine");
+        for i in 0..20 {
+            engine.write_output(format!("line-{i:02}\r\n").as_bytes());
+        }
+        let frame = engine.render_wire_frame("pty_test", true).expect("frame").expect("some");
+        let rows = decode_frame_rows(&frame);
+        assert!(rows.iter().any(|(_, text)| text.contains("line-19")));
+        let (total, offset, len, mouse) = engine.scrollbar_state().expect("scrollbar");
+        assert!(total > len);
+        assert!(!mouse);
+        engine.scroll(ScrollCommand::Delta(-10)).expect("scroll up");
+        let (_, scrolled_offset, _, _) = engine.scrollbar_state().expect("scrollbar");
+        assert!(scrolled_offset < offset);
+        let frame = engine.render_wire_frame("pty_test", false).expect("frame").expect("some");
+        let rows = decode_frame_rows(&frame);
+        assert!(rows.iter().all(|(_, text)| !text.contains("line-19")));
+        engine.scroll(ScrollCommand::Bottom).expect("scroll bottom");
+        let (_, bottom_offset, _, _) = engine.scrollbar_state().expect("scrollbar");
+        assert!(bottom_offset > scrolled_offset);
     }
 
     #[test]

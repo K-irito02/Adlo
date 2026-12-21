@@ -14,6 +14,13 @@ pub enum Screen {
     Alternate,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scrollbar {
+    pub total: u64,
+    pub offset: u64,
+    pub len: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     Bell,
@@ -231,6 +238,74 @@ impl Terminal {
             ))?;
         }
         Ok((x, y))
+    }
+
+    pub fn mouse_tracking(&self) -> Result<bool> {
+        self.get_bool(bindings::TerminalData::MOUSE_TRACKING)
+    }
+
+    /// 查询 DEC/ANSI 终端模式当前值（如 2004 = bracketed paste）。
+    pub fn mode_enabled(&self, mode: u16) -> Result<bool> {
+        let mut config = bindings::TerminalModeConfig { mode: mode & 0x7fff, value: false };
+        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
+        check(unsafe {
+            bindings::ghostty_terminal_get(
+                self.handle,
+                bindings::TerminalData::MODE,
+                (&mut config as *mut bindings::TerminalModeConfig).cast(),
+            )
+        })?;
+        Ok(config.value)
+    }
+
+    pub fn scrollbar(&self) -> Result<Scrollbar> {
+        let mut raw = bindings::TerminalScrollbar::default();
+        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
+        check(unsafe {
+            bindings::ghostty_terminal_get(
+                self.handle,
+                bindings::TerminalData::SCROLLBAR,
+                (&mut raw as *mut bindings::TerminalScrollbar).cast(),
+            )
+        })?;
+        Ok(Scrollbar { total: raw.total, offset: raw.offset, len: raw.len })
+    }
+
+    fn scroll_viewport(&self, behavior: bindings::TerminalScrollViewport) -> Result<()> {
+        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
+        check(unsafe { bindings::ghostty_terminal_scroll_viewport(self.handle, behavior) })
+    }
+
+    pub fn scroll_viewport_top(&self) -> Result<()> {
+        let behavior = bindings::TerminalScrollViewport {
+            tag: bindings::TerminalScrollViewportTag::TOP,
+            ..Default::default()
+        };
+        self.scroll_viewport(behavior)
+    }
+
+    pub fn scroll_viewport_bottom(&self) -> Result<()> {
+        let behavior = bindings::TerminalScrollViewport {
+            tag: bindings::TerminalScrollViewportTag::BOTTOM,
+            ..Default::default()
+        };
+        self.scroll_viewport(behavior)
+    }
+
+    pub fn scroll_viewport_delta(&self, delta: i32) -> Result<()> {
+        let behavior = bindings::TerminalScrollViewport {
+            tag: bindings::TerminalScrollViewportTag::DELTA,
+            value: bindings::TerminalScrollViewportValue { delta: delta as isize },
+        };
+        self.scroll_viewport(behavior)
+    }
+
+    pub fn scroll_viewport_row(&self, row: u64) -> Result<()> {
+        let behavior = bindings::TerminalScrollViewport {
+            tag: bindings::TerminalScrollViewportTag::ROW,
+            value: bindings::TerminalScrollViewportValue { row: row as usize },
+        };
+        self.scroll_viewport(behavior)
     }
 
     pub fn active_screen(&self) -> Result<Screen> {

@@ -1,4 +1,10 @@
-import type { PtyControlEvent, PtyKeyInput } from '@shared/ipc/pty';
+import type {
+  PtyControlEvent,
+  PtyKeyInput,
+  PtyMouseInput,
+  PtyScrollRequest,
+  PtyThemeInput,
+} from '@shared/ipc/pty';
 import type { TerminalRenderFrame } from '@shared/ipc/terminal-protocol';
 
 export type TerminalTransportKeyInput = Omit<PtyKeyInput, 'sessionId'>;
@@ -8,6 +14,10 @@ export interface TerminalTransport {
   subscribeEvents(listener: (event: PtyControlEvent) => void): () => void;
   resize(cols: number, rows: number): void;
   sendKey(input: TerminalTransportKeyInput): void;
+  sendMouse(input: Omit<PtyMouseInput, 'sessionId'>): void;
+  sendFocus(gained: boolean): void;
+  scroll(request: Omit<PtyScrollRequest, 'sessionId'>): void;
+  setTheme(theme: PtyThemeInput): void;
   sendText(text: string): void;
   paste(text: string, bracketed?: boolean): void;
   setVisibility(hidden: boolean): void;
@@ -84,6 +94,18 @@ export function createBridgeTerminalTransport(sessionId: string): TerminalTransp
       if (data) {
         void bridge?.input(sessionId, data);
       }
+    },
+    sendMouse: (input) => {
+      bridge?.sendMouse?.({ sessionId, ...input });
+    },
+    sendFocus: (gained) => {
+      bridge?.sendFocus?.(sessionId, gained);
+    },
+    scroll: (request) => {
+      bridge?.scroll?.({ sessionId, ...request });
+    },
+    setTheme: (theme) => {
+      bridge?.setTheme?.(sessionId, theme);
     },
     sendText: (text) => {
       if (!text) {

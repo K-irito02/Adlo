@@ -1,5 +1,13 @@
 import type { IpcResult } from '@adlo/kernel';
-import type { PtyControlEvent, PtyKeyInput, PtyOutputEvent, PtySessionInfo } from './pty';
+import type {
+  PtyControlEvent,
+  PtyKeyInput,
+  PtyMouseInput,
+  PtyOutputEvent,
+  PtyScrollRequest,
+  PtySessionInfo,
+  PtyThemeInput,
+} from './pty';
 import { decodeRenderFrame, type TerminalRenderFrame } from './terminal-protocol';
 
 /**
@@ -46,6 +54,10 @@ export interface PtyWsClient {
     kill(sessionId: string): Promise<IpcResult<boolean>>;
     list(): Promise<IpcResult<PtySessionInfo[]>>;
     sendKey(input: PtyKeyInput): void;
+    sendMouse(input: PtyMouseInput): void;
+    sendFocus(sessionId: string, gained: boolean): void;
+    scroll(request: PtyScrollRequest): void;
+    setTheme(sessionId: string, theme: PtyThemeInput): void;
     paste(sessionId: string, text: string, bracketed?: boolean): Promise<IpcResult<boolean>>;
     setVisibility(sessionId: string, hidden: boolean): void;
     subscribeFrames(listener: (frame: TerminalRenderFrame) => void): () => void;
@@ -214,6 +226,9 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
       total?: number;
       index?: number | null;
       selected?: { start: { x: number; y: number }; end: { x: number; y: number } } | null;
+      offset?: number;
+      len?: number;
+      mouseTracking?: boolean;
     };
     try {
       frame = JSON.parse(raw) as typeof frame;
@@ -284,6 +299,20 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
       case 'bell': {
         if (frame.sessionId !== undefined) {
           const event: PtyControlEvent = { kind: 'bell', sessionId: frame.sessionId };
+          eventListeners.forEach((fn) => fn(event));
+        }
+        return;
+      }
+      case 'scrollbar': {
+        if (frame.sessionId !== undefined) {
+          const event: PtyControlEvent = {
+            kind: 'scrollbar',
+            sessionId: frame.sessionId,
+            total: typeof frame.total === 'number' ? frame.total : 0,
+            offset: typeof frame.offset === 'number' ? frame.offset : 0,
+            len: typeof frame.len === 'number' ? frame.len : 0,
+            mouseTracking: frame.mouseTracking === true,
+          };
           eventListeners.forEach((fn) => fn(event));
         }
         return;
@@ -502,6 +531,26 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
     sendFrame({ kind: 'key', ...input });
   }
 
+  function sendMouse(input: PtyMouseInput): void {
+    ensureConnected();
+    sendFrame({ kind: 'mouse', ...input });
+  }
+
+  function sendFocus(sessionId: string, gained: boolean): void {
+    ensureConnected();
+    sendFrame({ kind: 'focus', sessionId, gained });
+  }
+
+  function scroll(request: PtyScrollRequest): void {
+    ensureConnected();
+    sendFrame({ kind: 'scroll', ...request });
+  }
+
+  function setTheme(sessionId: string, theme: PtyThemeInput): void {
+    ensureConnected();
+    sendFrame({ kind: 'theme', sessionId, ...theme });
+  }
+
   function paste(sessionId: string, text: string, bracketed = false): Promise<IpcResult<boolean>> {
     ensureConnected();
     sendFrame({ kind: 'paste', sessionId, text, bracketed });
@@ -564,6 +613,10 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
       kill,
       list,
       sendKey,
+      sendMouse,
+      sendFocus,
+      scroll,
+      setTheme,
       paste,
       setVisibility,
       subscribeFrames,

@@ -17,7 +17,19 @@ import {
   type TerminalRendererOptions,
 } from '@features/terminal/renderer/terminalRenderer';
 import type { TerminalRenderer } from '@features/terminal/renderer/terminalRendererTypes';
-import { TerminalCanvas2dRenderer } from '@features/terminal/renderer/terminalCanvas2dRenderer';
+import {
+  TerminalCanvas2dRenderer,
+  parseCssColor,
+} from '@features/terminal/renderer/terminalCanvas2dRenderer';
+import {
+  cellFromClientPoint,
+  clampSelectionPoint,
+  lineSelectionAt,
+  linkAtCell,
+  selectionText,
+  wordSelectionAt,
+  type TerminalSelection,
+} from '@features/terminal/model/terminalSelection';
 import { TerminalResizeController } from '@features/terminal/terminalResizeController';
 import { shouldFitTerminal } from '@features/terminal/terminalFitGuard';
 import { keyboardEventToPtyKey } from '@features/terminal/terminalInput';
@@ -27,6 +39,36 @@ import {
 } from '@features/terminal/terminalTransport';
 
 const RESIZE_CONFIRM_TIMEOUT_MS = 2000;
+
+function mouseMods(event: React.PointerEvent | React.WheelEvent): string[] {
+  const mods: string[] = [];
+  if (event.ctrlKey) {
+    mods.push('ctrl');
+  }
+  if (event.shiftKey) {
+    mods.push('shift');
+  }
+  if (event.altKey) {
+    mods.push('alt');
+  }
+  if (event.metaKey) {
+    mods.push('super');
+  }
+  return mods;
+}
+
+function mouseButtonName(button: number): 'left' | 'middle' | 'right' | undefined {
+  if (button === 0) {
+    return 'left';
+  }
+  if (button === 1) {
+    return 'middle';
+  }
+  if (button === 2) {
+    return 'right';
+  }
+  return undefined;
+}
 
 interface TerminalViewProps {
   sessionId: string | null;
@@ -94,6 +136,28 @@ export function TerminalView({
   const hostVisibleRef = useRef(hostVisible);
   const transportRef = useRef<TerminalTransport | null>(null);
   const callbacksRef = useRef({ onResize, onCwd, onTitle, onBell, onRendererChange });
+  const selectionRef = useRef<TerminalSelection | null>(null);
+  const scrollbarRef = useRef({ total: 0, offset: 0, len: 0, mouseTracking: false });
+  const [scrollbar, setScrollbar] = useState({ total: 0, offset: 0, len: 0, mouseTracking: false });
+  const [scrollbarDragging, setScrollbarDragging] = useState(false);
+  const scrollbarDragRef = useRef<{
+    pointerId: number;
+    startY: number;
+    startOffset: number;
+    trackHeight: number;
+    maxOffset: number;
+  } | null>(null);
+  const lastThemeKeyRef = useRef('');
+  const dragRef = useRef<{
+    mode: 'select' | 'mouse';
+    pointerId: number;
+    button: string;
+    anchorRow: number;
+    anchorCol: number;
+    moved: boolean;
+    clickCount: number;
+  } | null>(null);
+  const lastClickRef = useRef({ time: 0, row: -1, col: -1, count: 0 });
   const [rendererKind, setRendererKind] = useState<TerminalRenderer['kind']>('canvas2d');
 
   callbacksRef.current = { onResize, onCwd, onTitle, onBell, onRendererChange };
@@ -142,7 +206,7 @@ export function TerminalView({
     }
     const metrics = metricsRef.current;
     renderer.resize(width, height, metrics.dpr);
-    renderer.render(screenRef.current, metrics, themeRef.current);
+    renderer.render(screenRef.current, metrics, themeRef.current, selectionRef.current);
     dirtyRef.current = false;
   }, [isHiddenNow]);
 
@@ -229,6 +293,27 @@ export function TerminalView({
     scheduleDraw();
   }, [fontConfig, scheduleDraw]);
 
+  const syncThemeToTransport = useCallback((): void => {
+    const activeTransport = transportRef.current;
+    if (!activeTransport) {
+      return;
+    }
+    const theme = readTerminalRenderTheme();
+    const key = `${theme.background}|${theme.foreground}|${theme.cursor}`;
+    if (key === lastThemeKeyRef.current) {
+      return;
+    }
+    lastThemeKeyRef.current = key;
+    const fg = parseCssColor(theme.foreground);
+    const bg = parseCssColor(theme.background);
+    const cursor = parseCssColor(theme.cursor);
+    activeTransport.setTheme({
+      foreground: [fg.r, fg.g, fg.b],
+      background: [bg.r, bg.g, bg.b],
+      cursor: [cursor.r, cursor.g, cursor.b],
+    });
+  }, []);
+
   // Theme changes via data-theme attribute.
   useEffect(() => {
     if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') {
@@ -236,6 +321,7 @@ export function TerminalView({
     }
     const observer = new MutationObserver(() => {
       themeRef.current = readTerminalRenderTheme();
+      syncThemeToTransport();
       scheduleDraw();
     });
     observer.observe(document.documentElement, {
@@ -243,7 +329,7 @@ export function TerminalView({
       attributeFilter: ['data-theme'],
     });
     return () => observer.disconnect();
-  }, [scheduleDraw]);
+  }, [scheduleDraw, syncThemeToTransport]);
 
   // Frames/events subscription.
   useEffect(() => {
@@ -271,8 +357,27 @@ export function TerminalView({
         callbacksRef.current.onTitle?.(event.title);
       } else if (event.kind === 'bell') {
         callbacksRef.current.onBell?.();
+      } else if (event.kind === 'scrollbar') {
+        const next = {
+          total: event.total,
+          offset: event.offset,
+          len: event.len,
+          mouseTracking: event.mouseTracking,
+        };
+        const prev = scrollbarRef.current;
+        if (
+          prev.total !== next.total ||
+          prev.offset !== next.offset ||
+          prev.len !== next.len ||
+          prev.mouseTracking !== next.mouseTracking
+        ) {
+          scrollbarRef.current = next;
+          setScrollbar(next);
+        }
       }
     };
+    lastThemeKeyRef.current = '';
+    syncThemeToTransport();
     const unsubFrames = activeTransport.subscribeFrames(onFrame);
     const unsubEvents = activeTransport.subscribeEvents(onEvent);
     return () => {
@@ -283,11 +388,14 @@ export function TerminalView({
         pendingGridRef.current = null;
       }
     };
-  }, [effectiveTransport, scheduleDraw]);
+  }, [effectiveTransport, scheduleDraw, syncThemeToTransport]);
 
-  // Session change resets screen state.
+  // Session change resets screen state, selection and scrollbar state.
   useEffect(() => {
     screenRef.current = new TerminalScreen();
+    selectionRef.current = null;
+    scrollbarRef.current = { total: 0, offset: 0, len: 0, mouseTracking: false };
+    setScrollbar({ total: 0, offset: 0, len: 0, mouseTracking: false });
     lastRequestedGridRef.current = null;
     scheduleDraw();
   }, [sessionId, scheduleDraw]);
@@ -375,41 +483,371 @@ export function TerminalView({
     inputRef.current?.focus({ preventScroll: true });
   }, []);
 
-  const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.nativeEvent.isComposing) {
+  const writeClipboard = useCallback((text: string): void => {
+    if (!text) {
       return;
     }
-    const mod = event.ctrlKey || event.metaKey;
-    const lower = event.key.toLowerCase();
-    const isC = lower === 'c' || event.code === 'KeyC';
-    const isV = lower === 'v' || event.code === 'KeyV';
-    const isCopy = (mod && isC) || (mod && event.key === 'Insert');
-    const isPaste = (event.shiftKey && event.key === 'Insert') || (mod && isV);
-    if (isPaste && !isCopy) {
-      // 交给浏览器触发原生 paste 事件（不产生权限弹窗）。
-      return;
+    const fallback = (): void => {
+      try {
+        void navigator.clipboard?.writeText(text).catch(() => {});
+      } catch {
+        // ignore clipboard fallback failure
+      }
+    };
+    try {
+      const helper = document.createElement('textarea');
+      helper.value = text;
+      helper.style.position = 'fixed';
+      helper.style.left = '-9999px';
+      helper.style.opacity = '0';
+      document.body.appendChild(helper);
+      helper.select();
+      const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+      helper.remove();
+      if (!ok) {
+        fallback();
+      }
+    } catch {
+      fallback();
     }
-    if (isCopy) {
-      event.preventDefault();
-      if (event.shiftKey || event.key === 'Insert') {
-        // 复制快捷键由 copy 事件/选区处理；无选区时吞掉，避免误发中断。
+  }, []);
+
+  const copySelection = useCallback((): boolean => {
+    const selection = selectionRef.current;
+    if (!selection) {
+      return false;
+    }
+    const text = selectionText(screenRef.current, selection);
+    if (!text) {
+      return false;
+    }
+    writeClipboard(text);
+    return true;
+  }, [writeClipboard]);
+
+  const openUrl = useCallback((url: string): void => {
+    try {
+      const external = typeof window !== 'undefined' ? window.digitalLife?.window : undefined;
+      if (external?.openExternal) {
+        void external.openExternal(url);
         return;
       }
-      if (mod && isC) {
-        const input = keyboardEventToPtyKey(event.nativeEvent);
-        if (input) {
-          transportRef.current?.sendKey(input);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch {
+      // ignore external open failure
+    }
+  }, []);
+
+  const pointerCell = useCallback((clientX: number, clientY: number) => {
+    const host = hostRef.current;
+    if (!host) {
+      return { col: 0, row: 0 };
+    }
+    const rect = host.getBoundingClientRect();
+    const metrics = metricsRef.current;
+    const point = cellFromClientPoint(
+      clientX,
+      clientY,
+      {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+      },
+      metrics.cellWidth,
+      metrics.cellHeight,
+    );
+    return clampSelectionPoint(point, screenRef.current.cols, screenRef.current.rows);
+  }, []);
+
+  const sendMouseAt = useCallback(
+    (
+      event: React.PointerEvent | React.WheelEvent,
+      action: 'press' | 'release' | 'motion',
+      button?: string,
+    ): void => {
+      const host = hostRef.current;
+      if (!host) {
+        return;
+      }
+      const metrics = metricsRef.current;
+      const rect = host.getBoundingClientRect();
+      transportRef.current?.sendMouse({
+        action,
+        button: button as 'left' | 'right' | 'middle' | 'four' | 'five' | undefined,
+        mods: mouseMods(event),
+        x: Math.max(0, event.clientX - rect.left),
+        y: Math.max(0, event.clientY - rect.top),
+        geometry: {
+          screenWidth: rect.width,
+          screenHeight: rect.height,
+          cellWidth: metrics.cellWidth,
+          cellHeight: metrics.cellHeight,
+          paddingTop: 0,
+          paddingBottom: 0,
+          paddingLeft: 0,
+          paddingRight: 0,
+        },
+      });
+    },
+    [],
+  );
+
+  const handlePointerDown = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>): void => {
+      focusTerminal();
+      const host = hostRef.current;
+      if (!host) {
+        return;
+      }
+      const cell = pointerCell(event.clientX, event.clientY);
+      try {
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      } catch {
+        // synthetic events / jsdom may not support pointer capture
+      }
+      if (scrollbarRef.current.mouseTracking) {
+        const button = mouseButtonName(event.button) ?? 'left';
+        dragRef.current = {
+          mode: 'mouse',
+          pointerId: event.pointerId,
+          button,
+          anchorRow: cell.row,
+          anchorCol: cell.col,
+          moved: false,
+          clickCount: 1,
+        };
+        sendMouseAt(event, 'press', button);
+        return;
+      }
+      if (event.button !== 0) {
+        return;
+      }
+      const now = Date.now();
+      const last = lastClickRef.current;
+      const sameCell = last.row === cell.row && last.col === cell.col && now - last.time < 400;
+      const clickCount = sameCell ? Math.min(3, last.count + 1) : 1;
+      lastClickRef.current = { time: now, row: cell.row, col: cell.col, count: clickCount };
+      if (clickCount === 2) {
+        selectionRef.current = wordSelectionAt(screenRef.current, cell.row, cell.col);
+      } else if (clickCount === 3) {
+        selectionRef.current = lineSelectionAt(
+          screenRef.current,
+          cell.row,
+          screenRef.current.cols - 1,
+        );
+      } else {
+        selectionRef.current = {
+          start: { row: cell.row, col: cell.col },
+          end: { row: cell.row, col: cell.col },
+        };
+      }
+      dragRef.current = {
+        mode: 'select',
+        pointerId: event.pointerId,
+        button: 'left',
+        anchorRow: cell.row,
+        anchorCol: cell.col,
+        moved: false,
+        clickCount,
+      };
+      scheduleDraw();
+    },
+    [focusTerminal, pointerCell, scheduleDraw, sendMouseAt],
+  );
+
+  const handlePointerMove = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>): void => {
+      const host = hostRef.current;
+      if (!host) {
+        return;
+      }
+      const drag = dragRef.current;
+      const cell = pointerCell(event.clientX, event.clientY);
+      if (drag?.mode === 'mouse') {
+        if (cell.row !== drag.anchorRow || cell.col !== drag.anchorCol) {
+          drag.moved = true;
+          drag.anchorRow = cell.row;
+          drag.anchorCol = cell.col;
+        }
+        sendMouseAt(event, 'motion', drag.button);
+        return;
+      }
+      if (drag?.mode === 'select' && event.buttons !== 0) {
+        if (cell.row !== drag.anchorRow || cell.col !== drag.anchorCol) {
+          drag.moved = true;
+        }
+        if (drag.moved) {
+          selectionRef.current = {
+            start: { row: drag.anchorRow, col: drag.anchorCol },
+            end: { row: cell.row, col: cell.col },
+          };
+          scheduleDraw();
+        }
+        return;
+      }
+      if (scrollbarRef.current.mouseTracking) {
+        sendMouseAt(event, 'motion');
+        return;
+      }
+      const link = linkAtCell(screenRef.current, cell.row, cell.col);
+      host.style.cursor = link ? 'pointer' : 'text';
+    },
+    [pointerCell, scheduleDraw, sendMouseAt],
+  );
+
+  const handlePointerUp = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>): void => {
+      const drag = dragRef.current;
+      dragRef.current = null;
+      if (!drag) {
+        return;
+      }
+      if (drag.mode === 'mouse') {
+        sendMouseAt(event, 'release', drag.button);
+        return;
+      }
+      if (!drag.moved) {
+        const cell = pointerCell(event.clientX, event.clientY);
+        const link = linkAtCell(screenRef.current, cell.row, cell.col);
+        if (link && drag.clickCount === 1) {
+          openUrl(link.url);
+          selectionRef.current = null;
+          scheduleDraw();
+        } else if (drag.clickCount === 1) {
+          selectionRef.current = null;
+          scheduleDraw();
         }
       }
+    },
+    [openUrl, pointerCell, scheduleDraw, sendMouseAt],
+  );
+
+  const handleWheel = useCallback(
+    (event: React.WheelEvent<HTMLDivElement>): void => {
+      event.preventDefault();
+      if (scrollbarRef.current.mouseTracking) {
+        const button = event.deltaY < 0 ? 'four' : 'five';
+        sendMouseAt(event, 'press', button);
+        sendMouseAt(event, 'release', button);
+        return;
+      }
+      if (selectionRef.current) {
+        selectionRef.current = null;
+        scheduleDraw();
+      }
+      const steps = Math.max(1, Math.min(10, Math.round(Math.abs(event.deltaY) / 40) || 1));
+      const delta = (event.deltaY < 0 ? -1 : 1) * steps * 3;
+      transportRef.current?.scroll({ action: 'delta', delta });
+    },
+    [scheduleDraw, sendMouseAt],
+  );
+
+  const scrollToRow = (row: number): void => {
+    if (selectionRef.current) {
+      selectionRef.current = null;
+      scheduleDraw();
+    }
+    transportRef.current?.scroll({ action: 'row', row: Math.max(0, Math.round(row)) });
+  };
+
+  const handleScrollbarPointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    const target = event.currentTarget;
+    const rect = target.getBoundingClientRect();
+    if (rect.height <= 0) {
       return;
     }
-    const input = keyboardEventToPtyKey(event.nativeEvent);
-    if (!input) {
+    const bar = scrollbarRef.current;
+    const maxOffset = Math.max(0, bar.total - bar.len);
+    const isThumb = (event.target as HTMLElement | null)?.dataset?.scrollbarThumb === 'true';
+    let startOffset = bar.offset;
+    if (!isThumb) {
+      const ratio = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+      startOffset = ratio * maxOffset;
+      scrollToRow(startOffset);
+    }
+    try {
+      target.setPointerCapture?.(event.pointerId);
+    } catch {
+      // synthetic events may not support pointer capture
+    }
+    scrollbarDragRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startOffset,
+      trackHeight: rect.height,
+      maxOffset,
+    };
+    setScrollbarDragging(true);
+  };
+
+  const handleScrollbarPointerMove = (event: React.PointerEvent<HTMLDivElement>): void => {
+    const drag = scrollbarDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || drag.trackHeight <= 0) {
       return;
     }
     event.preventDefault();
-    transportRef.current?.sendKey(input);
-  }, []);
+    const deltaRows = ((event.clientY - drag.startY) / drag.trackHeight) * drag.maxOffset;
+    scrollToRow(drag.startOffset + deltaRows);
+  };
+
+  const endScrollbarDrag = (event: React.PointerEvent<HTMLDivElement>): void => {
+    const drag = scrollbarDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    scrollbarDragRef.current = null;
+    setScrollbarDragging(false);
+  };
+
+  const handleKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+      if (event.nativeEvent.isComposing) {
+        return;
+      }
+      const mod = event.ctrlKey || event.metaKey;
+      const lower = event.key.toLowerCase();
+      const isC = lower === 'c' || event.code === 'KeyC';
+      const isV = lower === 'v' || event.code === 'KeyV';
+      const isCopy = (mod && isC) || (mod && event.key === 'Insert');
+      const isPaste = (event.shiftKey && event.key === 'Insert') || (mod && isV);
+      if (isPaste && !isCopy) {
+        // 交给浏览器触发原生 paste 事件（不产生权限弹窗）。
+        return;
+      }
+      if (isCopy) {
+        event.preventDefault();
+        const forceCopy = event.shiftKey || event.key === 'Insert';
+        if (forceCopy) {
+          copySelection();
+          return;
+        }
+        if (mod && isC) {
+          if (copySelection()) {
+            return;
+          }
+          const input = keyboardEventToPtyKey(event.nativeEvent);
+          if (input) {
+            transportRef.current?.sendKey(input);
+          }
+        }
+        return;
+      }
+      const input = keyboardEventToPtyKey(event.nativeEvent);
+      if (!input) {
+        return;
+      }
+      event.preventDefault();
+      if (selectionRef.current) {
+        selectionRef.current = null;
+        scheduleDraw();
+      }
+      transportRef.current?.sendKey(input);
+    },
+    [copySelection, scheduleDraw],
+  );
 
   const handlePaste = useCallback((event: React.ClipboardEvent<HTMLTextAreaElement>): void => {
     const text = event.clipboardData?.getData('text/plain') ?? '';
@@ -421,7 +859,15 @@ export function TerminalView({
   }, []);
 
   const handleCopy = useCallback((event: React.ClipboardEvent<HTMLTextAreaElement>): void => {
-    // 选区复制在工单 06 完善；这里阻止文本域内空/脏内容写入剪贴板。
+    const selection = selectionRef.current;
+    if (selection && event.clipboardData) {
+      const text = selectionText(screenRef.current, selection);
+      if (text) {
+        event.clipboardData.setData('text/plain', text);
+        event.preventDefault();
+        return;
+      }
+    }
     event.preventDefault();
   }, []);
 
@@ -433,6 +879,11 @@ export function TerminalView({
       textarea.value = '';
     }
   }, []);
+
+  const trackHeightPercent = Math.max(8, (scrollbar.len / Math.max(1, scrollbar.total)) * 100);
+  const maxScrollOffset = Math.max(1, scrollbar.total - scrollbar.len);
+  const thumbTopPercent = (scrollbar.offset / maxScrollOffset) * (100 - trackHeightPercent);
+  const showScrollbar = scrollbar.total > scrollbar.len && scrollbar.len > 0;
 
   return (
     <div
@@ -446,6 +897,22 @@ export function TerminalView({
         ref={hostRef}
         className="adl-terminal-view__host"
         data-terminal-host="true"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onPointerLeave={() => {
+          const host = hostRef.current;
+          if (host) {
+            host.style.cursor = '';
+          }
+        }}
+        onWheel={handleWheel}
+        onContextMenu={(event) => {
+          if (scrollbarRef.current.mouseTracking) {
+            event.preventDefault();
+          }
+        }}
         style={{
           position: 'absolute',
           top: 'var(--space-2, 8px)',
@@ -453,8 +920,28 @@ export function TerminalView({
           right: 0,
           bottom: 'var(--space-2, 8px)',
           overflow: 'hidden',
+          touchAction: 'none',
         }}
       />
+      {showScrollbar && (
+        <div
+          className={`adl-terminal-view__scrollbar${scrollbarDragging ? ' is-dragging' : ''}`}
+          data-terminal-scrollbar="true"
+          onPointerDown={handleScrollbarPointerDown}
+          onPointerMove={handleScrollbarPointerMove}
+          onPointerUp={endScrollbarDrag}
+          onPointerCancel={endScrollbarDrag}
+        >
+          <div
+            className="adl-terminal-view__scrollbar-thumb"
+            data-scrollbar-thumb="true"
+            style={{
+              top: `${thumbTopPercent}%`,
+              height: `${trackHeightPercent}%`,
+            }}
+          />
+        </div>
+      )}
       <textarea
         ref={inputRef}
         className="adl-terminal-view__input"
@@ -468,7 +955,10 @@ export function TerminalView({
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}
         onCopy={handleCopy}
+        onCut={handleCopy}
         onInput={handleInput}
+        onFocus={() => transportRef.current?.sendFocus(true)}
+        onBlur={() => transportRef.current?.sendFocus(false)}
         style={{
           position: 'absolute',
           width: 1,
