@@ -39,6 +39,12 @@ import {
   createBridgeTerminalTransport,
   type TerminalTransport,
 } from '@features/terminal/terminalTransport';
+import {
+  dropSessionCounters,
+  recordOutputFlush,
+  recordOutputFrame,
+  setTerminalSessionHidden,
+} from '@features/terminal/terminalPerfCounters';
 
 const EMPTY_SEARCH_RESULT = {
   total: 0,
@@ -49,6 +55,16 @@ const EMPTY_SEARCH_RESULT = {
 
 const RESIZE_CONFIRM_TIMEOUT_MS = 2000;
 const SEMANTIC_UPDATE_INTERVAL_MS = 150;
+
+function estimateFrameBytes(frame: TerminalRenderFrame): number {
+  let bytes = 0;
+  for (const row of frame.rowsData) {
+    for (const cell of row.cells) {
+      bytes += cell.text.length;
+    }
+  }
+  return bytes;
+}
 
 function mouseMods(event: React.PointerEvent | React.WheelEvent): string[] {
   const mods: string[] = [];
@@ -192,6 +208,10 @@ export function TerminalView({
   if (imageCacheRef.current === null) {
     imageCacheRef.current = new TerminalImageCache();
   }
+  const sessionIdRef = useRef(sessionId);
+  const perfSessionIdRef = useRef('');
+  const perfPendingBytesRef = useRef(0);
+  const perfPendingFlushRef = useRef(false);
   const rendererRef = useRef<TerminalRenderer | null>(null);
   const metricsRef = useRef<TerminalMetrics>(measureTerminalMetrics(fontConfig));
   const themeRef = useRef<TerminalRenderTheme>(readTerminalRenderTheme());
@@ -229,6 +249,7 @@ export function TerminalView({
   callbacksRef.current = { onResize, onCwd, onTitle, onBell, onRendererChange };
   hostVisibleRef.current = hostVisible;
   accessibilityLayerRef.current = terminalAccessibilityLayer;
+  sessionIdRef.current = sessionId;
 
   const effectiveTransport = useMemo<TerminalTransport | null>(() => {
     if (transport) {
@@ -433,6 +454,8 @@ export function TerminalView({
     }
     const metrics = metricsRef.current;
     renderer.resize(width, height, metrics.dpr);
+    const perfFlush = perfPendingFlushRef.current;
+    const perfStartedAt = perfFlush ? performance.now() : 0;
     renderer.render(
       screenRef.current,
       metrics,
@@ -441,6 +464,16 @@ export function TerminalView({
       searchHighlightRef.current,
       imageCacheRef.current?.resources(),
     );
+    if (perfFlush) {
+      const perfBytes = perfPendingBytesRef.current;
+      perfPendingBytesRef.current = 0;
+      perfPendingFlushRef.current = false;
+      recordOutputFlush(
+        perfSessionIdRef.current,
+        perfBytes,
+        Math.max(0, performance.now() - perfStartedAt),
+      );
+    }
     positionImeOverlays();
     dirtyRef.current = false;
   }, [isHiddenNow, positionImeOverlays]);
@@ -589,6 +622,11 @@ export function TerminalView({
       }
       screenRef.current.applyFrame(frame);
       imageCacheRef.current?.prune(new Set(frame.images.map((placement) => placement.imageId)));
+      const perfBytes = estimateFrameBytes(frame);
+      perfSessionIdRef.current = frame.sessionId;
+      perfPendingBytesRef.current += perfBytes;
+      perfPendingFlushRef.current = true;
+      recordOutputFrame(frame.sessionId, perfBytes);
       positionImeOverlays();
       scheduleSemanticUpdate();
       scheduleDraw();
@@ -657,6 +695,23 @@ export function TerminalView({
   ]);
 
   // Session change resets screen state, selection, IME state and scrollbar state.
+  useEffect(() => {
+    if (sessionId) {
+      perfSessionIdRef.current = sessionId;
+      perfPendingBytesRef.current = 0;
+      perfPendingFlushRef.current = false;
+      setTerminalSessionHidden(
+        sessionId,
+        !hostVisibleRef.current || (typeof document !== 'undefined' && document.hidden),
+      );
+    }
+    return () => {
+      if (sessionId) {
+        dropSessionCounters(sessionId);
+      }
+    };
+  }, [sessionId]);
+
   useEffect(() => {
     screenRef.current = new TerminalScreen();
     imageCacheRef.current?.clear();
@@ -751,6 +806,9 @@ export function TerminalView({
     const activeTransport = effectiveTransport;
     const hidden = !hostVisible || (typeof document !== 'undefined' && document.hidden);
     activeTransport?.setVisibility(hidden);
+    if (sessionId) {
+      setTerminalSessionHidden(sessionId, hidden);
+    }
     if (hidden && semanticTimerRef.current !== null) {
       clearTimeout(semanticTimerRef.current);
       semanticTimerRef.current = null;
@@ -762,6 +820,9 @@ export function TerminalView({
     const onDocumentVisibility = (): void => {
       const nextHidden = !hostVisibleRef.current || document.hidden;
       transportRef.current?.setVisibility(nextHidden);
+      if (sessionIdRef.current) {
+        setTerminalSessionHidden(sessionIdRef.current, nextHidden);
+      }
       if (nextHidden && semanticTimerRef.current !== null) {
         clearTimeout(semanticTimerRef.current);
         semanticTimerRef.current = null;
@@ -773,7 +834,7 @@ export function TerminalView({
     };
     document.addEventListener('visibilitychange', onDocumentVisibility);
     return () => document.removeEventListener('visibilitychange', onDocumentVisibility);
-  }, [effectiveTransport, hostVisible, scheduleDraw, scheduleSemanticUpdate]);
+  }, [effectiveTransport, hostVisible, scheduleDraw, scheduleSemanticUpdate, sessionId]);
 
   const focusTerminal = useCallback((): void => {
     positionImeOverlays();

@@ -4,6 +4,7 @@ import {
   recordOutputFlush,
   recordOutputFrame,
   resetTerminalPerf,
+  setTerminalSessionHidden,
   snapshotTerminalPerf,
 } from '../terminalPerfCounters';
 
@@ -29,5 +30,26 @@ describe('terminalPerfCounters', () => {
     expect(snapshot.sessions).toHaveLength(0);
     expect(snapshot.totals.frameCount).toBe(0);
     expect(snapshot.totals.flushCount).toBe(0);
+  });
+
+  it('记录新终端会话隐藏状态并在释放时一并清理', () => {
+    resetTerminalPerf();
+    setTerminalSessionHidden('perf-view', true);
+    recordOutputFrame('perf-view', 12);
+    recordOutputFlush('perf-view', 12, 3);
+    let session = snapshotTerminalPerf().sessions.find((s) => s.sessionId === 'perf-view');
+    expect(session).toMatchObject({
+      frameCount: 1,
+      byteCount: 12,
+      flushCount: 1,
+      flushByteCount: 12,
+      maxFlushMs: 3,
+      hidden: true,
+    });
+    setTerminalSessionHidden('perf-view', false);
+    session = snapshotTerminalPerf().sessions.find((s) => s.sessionId === 'perf-view');
+    expect(session?.hidden).toBe(false);
+    dropSessionCounters('perf-view');
+    expect(snapshotTerminalPerf().sessions.some((s) => s.sessionId === 'perf-view')).toBe(false);
   });
 });

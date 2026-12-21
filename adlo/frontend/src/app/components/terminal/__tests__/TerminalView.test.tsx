@@ -11,6 +11,7 @@ import {
   proposeTerminalGrid,
 } from '@features/terminal/renderer/terminalFont';
 import { resizeObservers } from '../../../../test-utils/resizeObserver';
+import { resetTerminalPerf, snapshotTerminalPerf } from '@features/terminal/terminalPerfCounters';
 
 function makeFrame(cols: number, rows: number, text: string): TerminalRenderFrame {
   return {
@@ -330,6 +331,47 @@ describe('TerminalView', () => {
       | ReadonlyMap<number, { generation: number }>
       | undefined;
     expect(cleared?.size ?? 0).toBe(0);
+  });
+
+  it('records frame and draw counters for the active session and drops them on unmount', async () => {
+    resetTerminalPerf();
+    const { transport, emitFrame } = makeTransport();
+    const onResize = vi.fn();
+    const { container, unmount } = render(
+      <TerminalView
+        sessionId="s1"
+        hostVisible
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+        onResize={onResize}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as Element;
+    setHostSize(host, 800, 400);
+    act(() => resizeObservers().forEach((observer) => observer.trigger()));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    const expected = proposeTerminalGrid(800, 400, {
+      fontFamily: 'monospace',
+      fontSize: 13,
+      ligatures: true,
+    });
+    emitFrame(makeFrame(expected.cols, expected.rows, 'PERF'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const session = snapshotTerminalPerf().sessions.find((item) => item.sessionId === 's1');
+    expect(session).toMatchObject({
+      frameCount: 1,
+      flushCount: 1,
+      hidden: false,
+    });
+    expect(session?.byteCount).toBeGreaterThanOrEqual(4);
+    unmount();
+    expect(snapshotTerminalPerf().sessions.some((item) => item.sessionId === 's1')).toBe(false);
   });
 
   it('stops drawing while hidden and redraws latest state when visible', async () => {

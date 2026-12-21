@@ -52,6 +52,8 @@ const totals: TerminalPerfTotals = {
   maxFlushMs: 0,
 };
 
+const sessionVisibility = new Map<string, boolean>();
+
 let poolProbe: (() => PoolPerfProbe) | null = null;
 
 function entryOf(sessionId: string): SessionPerfCounters {
@@ -100,6 +102,13 @@ export function recordOutputFlush(sessionId: string, bytes: number, elapsedMs: n
 /** 会话释放/退役时丢弃其计数（避免长时使用按会话数累积）。 */
 export function dropSessionCounters(sessionId: string): void {
   sessions.delete(sessionId);
+  sessionVisibility.delete(sessionId);
+}
+
+/** 记录新终端视图的可见性（隐藏窗格不绘制但会话条目仍可在快照中观察）。 */
+export function setTerminalSessionHidden(sessionId: string, hidden: boolean): void {
+  entryOf(sessionId);
+  sessionVisibility.set(sessionId, hidden);
 }
 
 /** 池在模块加载时注册探针（不反向 import，避免循环依赖）。 */
@@ -126,7 +135,7 @@ export function snapshotTerminalPerf(): {
       ...counters,
       backlogBytes: bySession.get(sessionId)?.backlogBytes ?? 0,
       inFlightBytes: bySession.get(sessionId)?.inFlightBytes ?? 0,
-      hidden: bySession.get(sessionId)?.hidden ?? false,
+      hidden: sessionVisibility.get(sessionId) ?? bySession.get(sessionId)?.hidden ?? false,
     })),
     pool: { size: pool.poolSize },
   };
@@ -134,6 +143,7 @@ export function snapshotTerminalPerf(): {
 
 export function resetTerminalPerf(): void {
   sessions.clear();
+  sessionVisibility.clear();
   totals.frameCount = 0;
   totals.byteCount = 0;
   totals.flushCount = 0;
