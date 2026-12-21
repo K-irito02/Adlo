@@ -4,6 +4,14 @@ import type { TerminalMetrics, TerminalRenderTheme } from './terminalFont';
 import { cellFontString, resolveCellStyle, rgbCss } from './terminalFont';
 import type { TerminalSelection } from '../model/terminalSelection';
 import { selectionRowRange } from '../model/terminalSelection';
+import type { TerminalImageResource } from '../model/terminalImageCache';
+import {
+  computeImagePlacementRect,
+  placementsForLayer,
+  IMAGE_LAYER_BELOW_BACKGROUND,
+  IMAGE_LAYER_BELOW_TEXT,
+  IMAGE_LAYER_ABOVE_TEXT,
+} from './terminalImageGeometry';
 import {
   buildBackgroundRuns,
   buildTextRuns,
@@ -15,6 +23,10 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
   readonly kind = 'canvas2d' as const;
   readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly imageCanvases = new Map<
+    number,
+    { generation: number; canvas: HTMLCanvasElement }
+  >();
   private width = 0;
   private height = 0;
   private dpr = 1;
@@ -57,8 +69,10 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
     theme: TerminalRenderTheme,
     selection?: TerminalSelection | null,
     search?: TerminalSearchHighlight | null,
+    images?: ReadonlyMap<number, TerminalImageResource>,
   ): void {
     const { ctx } = this;
+    this.syncImageCanvases(images);
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
     ctx.fillStyle = theme.background;
@@ -66,13 +80,17 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
     ctx.textBaseline = 'alphabetic';
 
     const { cellWidth, cellHeight, baseline } = metrics;
+
+    // Below-background images draw beneath cell background colors.
+    this.drawImageLayer(ctx, screen, metrics, images, IMAGE_LAYER_BELOW_BACKGROUND);
+
+    // Cell backgrounds and selection/search overlays.
     for (let y = 0; y < screen.rows; y += 1) {
       const row = screen.rowsData[y];
       if (!row) {
         continue;
       }
       const top = y * cellHeight;
-      // Cell backgrounds: only paint non-default backgrounds to keep base fill fast.
       for (const bgRun of buildBackgroundRuns(row.cells)) {
         const color = bgRun.bg;
         const cell = row.cells[bgRun.x];
@@ -82,7 +100,6 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
         ctx.fillStyle = color;
         ctx.fillRect(bgRun.x * cellWidth, top, bgRun.columns * cellWidth, cellHeight);
       }
-      // Local selection overlay.
       const localRange = selectionRowRange(selection ?? null, y, screen.cols);
       if (localRange) {
         ctx.fillStyle = theme.selection;
@@ -93,7 +110,6 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
           cellHeight,
         );
       }
-      // Search match overlays (all visible matches, then current match on top).
       if (search) {
         ctx.fillStyle = 'rgba(255, 213, 79, 0.32)';
         for (const match of search.matches) {
@@ -120,7 +136,6 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
           }
         }
       }
-      // Selection overlay (server range or cell flags).
       for (let x = 0; x < row.cells.length; x += 1) {
         const cell = row.cells[x];
         const inRange =
@@ -130,6 +145,17 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
           ctx.fillRect(x * cellWidth, top, cellWidth, cellHeight);
         }
       }
+    }
+
+    this.drawImageLayer(ctx, screen, metrics, images, IMAGE_LAYER_BELOW_TEXT);
+
+    // Text and decorations.
+    for (let y = 0; y < screen.rows; y += 1) {
+      const row = screen.rowsData[y];
+      if (!row) {
+        continue;
+      }
+      const top = y * cellHeight;
       const runs = buildTextRuns(row.cells, metrics);
       for (const run of runs) {
         const style = run.style;
@@ -157,7 +183,84 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
         ctx.globalAlpha = 1;
       }
     }
+
+    this.drawImageLayer(ctx, screen, metrics, images, IMAGE_LAYER_ABOVE_TEXT);
     this.drawCursor(screen, metrics, theme);
+  }
+
+  private syncImageCanvases(images?: ReadonlyMap<number, TerminalImageResource>): void {
+    for (const [imageId, entry] of this.imageCanvases) {
+      const resource = images?.get(imageId);
+      if (!resource || resource.generation !== entry.generation) {
+        this.imageCanvases.delete(imageId);
+      }
+    }
+  }
+
+  private imageCanvasFor(resource: TerminalImageResource): HTMLCanvasElement | null {
+    const existing = this.imageCanvases.get(resource.imageId);
+    if (existing && existing.generation === resource.generation) {
+      return existing.canvas;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = resource.width;
+    canvas.height = resource.height;
+    const bitmapCtx = canvas.getContext('2d');
+    if (!bitmapCtx) {
+      return null;
+    }
+    const imageData = bitmapCtx.createImageData(resource.width, resource.height);
+    imageData.data.set(resource.rgba);
+    bitmapCtx.putImageData(imageData, 0, 0);
+    this.imageCanvases.set(resource.imageId, { generation: resource.generation, canvas });
+    return canvas;
+  }
+
+  private drawImageLayer(
+    ctx: CanvasRenderingContext2D,
+    screen: TerminalScreen,
+    metrics: TerminalMetrics,
+    images: ReadonlyMap<number, TerminalImageResource> | undefined,
+    layer: number,
+  ): void {
+    if (!images || images.size === 0 || screen.images.length === 0) {
+      return;
+    }
+    for (const placement of placementsForLayer(screen.images, layer)) {
+      const resource = images.get(placement.imageId);
+      if (!resource || resource.generation !== placement.imageGeneration) {
+        continue;
+      }
+      const canvas = this.imageCanvasFor(resource);
+      if (!canvas) {
+        continue;
+      }
+      const sourceX = Math.max(0, Math.min(resource.width - 1, placement.sourceX));
+      const sourceY = Math.max(0, Math.min(resource.height - 1, placement.sourceY));
+      const sourceW = Math.max(
+        1,
+        Math.min(resource.width - sourceX, placement.sourceWidth || resource.width),
+      );
+      const sourceH = Math.max(
+        1,
+        Math.min(resource.height - sourceY, placement.sourceHeight || resource.height),
+      );
+      const dest = computeImagePlacementRect(placement, metrics);
+      if (dest.width <= 0 || dest.height <= 0) {
+        continue;
+      }
+      ctx.drawImage(
+        canvas,
+        sourceX,
+        sourceY,
+        sourceW,
+        sourceH,
+        dest.x,
+        dest.y,
+        dest.width,
+        dest.height,
+      );
+    }
   }
 
   private drawCursor(
@@ -200,6 +303,7 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
   }
 
   dispose(): void {
+    this.imageCanvases.clear();
     this.canvas.remove();
   }
 }

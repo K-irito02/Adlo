@@ -5,7 +5,8 @@ import { TerminalWebglRenderer } from './terminalWebglRenderer';
 import { createTerminalRenderer } from './terminalRenderer';
 import { measureTerminalMetrics } from './terminalFont';
 import { buildTextRuns } from './terminalRendererTypes';
-import type { TerminalRenderFrame } from '@shared/ipc/terminal-protocol';
+import type { TerminalImagePlacement, TerminalRenderFrame } from '@shared/ipc/terminal-protocol';
+import type { TerminalImageResource } from '../model/terminalImageCache';
 
 class Fake2dContext {
   font = '';
@@ -15,6 +16,13 @@ class Fake2dContext {
   fillText = vi.fn();
   fillRect = vi.fn();
   clearRect = vi.fn();
+  drawImage = vi.fn();
+  putImageData = vi.fn();
+  createImageData = vi.fn((width: number, height: number) => ({
+    width,
+    height,
+    data: new Uint8ClampedArray(width * height * 4),
+  }));
   setTransform = vi.fn();
   save = vi.fn();
   restore = vi.fn();
@@ -166,6 +174,51 @@ function makeFrame(): TerminalRenderFrame {
   };
 }
 
+function makePlacement(overrides: Partial<TerminalImagePlacement> = {}): TerminalImagePlacement {
+  return {
+    protocol: 0,
+    imageId: 9,
+    imageGeneration: 5,
+    layer: 1,
+    z: 0,
+    viewportCol: 0,
+    viewportRow: 0,
+    gridCols: 1,
+    gridRows: 1,
+    cellOffsetX: 0,
+    cellOffsetY: 0,
+    pixelWidth: 16,
+    pixelHeight: 16,
+    sourceX: 0,
+    sourceY: 0,
+    sourceWidth: 4,
+    sourceHeight: 4,
+    kittyPlacementId: 1,
+    kittyKind: 2,
+    ...overrides,
+  };
+}
+
+function makeImageResource(overrides: Partial<TerminalImageResource> = {}): TerminalImageResource {
+  const width = overrides.width ?? 4;
+  const height = overrides.height ?? 4;
+  return {
+    imageId: 9,
+    generation: 5,
+    width,
+    height,
+    rgba: new Uint8Array(width * height * 4),
+    ...overrides,
+  };
+}
+
+const renderTheme = {
+  background: '#000',
+  foreground: '#fff',
+  cursor: '#ff0',
+  selection: '#00f',
+};
+
 beforeEach(() => {
   fake2d = new Fake2dContext();
   fakeGl = new FakeWebgl2();
@@ -244,6 +297,168 @@ describe('terminal renderers', () => {
     expect(host.querySelector('canvas')?.getAttribute('data-renderer')).toBe('webgl2');
     host.querySelector('canvas')?.dispatchEvent(new Event('webglcontextlost'));
     expect(onLost).toHaveBeenCalledTimes(1);
+    renderer.dispose();
+  });
+
+  it('Canvas2D draws images by layer and z with source clipping and caches bitmaps', () => {
+    const host = document.createElement('div');
+    const renderer = new TerminalCanvas2dRenderer(host);
+    const screen = new TerminalScreen();
+    const frame = makeFrame();
+    frame.images = [
+      makePlacement({ imageId: 9, imageGeneration: 5, layer: 2, sourceX: 2, sourceWidth: 2 }),
+      makePlacement({ imageId: 9, imageGeneration: 5, layer: 0, sourceX: 1, sourceWidth: 3 }),
+      makePlacement({ imageId: 10, imageGeneration: 6, layer: 1, z: 5, sourceX: 4 }),
+      makePlacement({ imageId: 10, imageGeneration: 6, layer: 1, z: -2, sourceX: 3 }),
+    ];
+    screen.applyFrame(frame);
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      2,
+    );
+    const resources = new Map<number, TerminalImageResource>([
+      [9, makeImageResource({ imageId: 9, generation: 5, width: 8, height: 8 })],
+      [10, makeImageResource({ imageId: 10, generation: 6, width: 8, height: 8 })],
+    ]);
+    renderer.resize(400, 200, 2);
+    fake2d.putImageData.mockClear();
+    fake2d.drawImage.mockClear();
+    fake2d.fillText.mockClear();
+    fake2d.fillRect.mockClear();
+
+    renderer.render(screen, metrics, renderTheme, null, null, resources);
+
+    expect(fake2d.putImageData).toHaveBeenCalledTimes(2);
+    const drawCalls = fake2d.drawImage.mock.calls;
+    expect(drawCalls).toHaveLength(4);
+    expect(drawCalls.map((call) => [call[1], call[2], call[3], call[4]])).toEqual([
+      [1, 0, 3, 4],
+      [3, 0, 4, 4],
+      [4, 0, 4, 4],
+      [2, 0, 2, 4],
+    ]);
+    const scaleX = metrics.cellWidth / 8;
+    const scaleY = metrics.cellHeight / 16;
+    expect(drawCalls[0][7]).toBeCloseTo(16 * scaleX);
+    expect(drawCalls[0][8]).toBeCloseTo(16 * scaleY);
+
+    const fillRectOrder = fake2d.fillRect.mock.invocationCallOrder;
+    const fillTextOrder = fake2d.fillText.mock.invocationCallOrder;
+    const drawOrder = fake2d.drawImage.mock.invocationCallOrder;
+    expect(drawOrder[0]).toBeGreaterThan(fillRectOrder[0]);
+    expect(drawOrder[3]).toBeGreaterThan(drawOrder[2]);
+    expect(drawOrder[1]).toBeLessThan(fillTextOrder[0]);
+    expect(drawOrder[2]).toBeLessThan(fillTextOrder[0]);
+    expect(drawOrder[3]).toBeGreaterThan(fillTextOrder[0]);
+    expect(drawOrder[3]).toBeLessThan(fillRectOrder[fillRectOrder.length - 1]);
+
+    fake2d.putImageData.mockClear();
+    fake2d.drawImage.mockClear();
+    renderer.render(screen, metrics, renderTheme, null, null, resources);
+    expect(fake2d.putImageData).not.toHaveBeenCalled();
+    expect(fake2d.drawImage).toHaveBeenCalledTimes(4);
+
+    const refreshed = new Map<number, TerminalImageResource>([
+      [9, makeImageResource({ imageId: 9, generation: 7, width: 8, height: 8 })],
+      [10, resources.get(10)!],
+    ]);
+    const updatedFrame = {
+      ...frame,
+      images: frame.images.map((placement) => ({
+        ...placement,
+        imageGeneration: placement.imageId === 9 ? 7 : placement.imageGeneration,
+      })),
+    };
+    screen.applyFrame(updatedFrame);
+    fake2d.putImageData.mockClear();
+    renderer.render(screen, metrics, renderTheme, null, null, refreshed);
+    expect(fake2d.putImageData).toHaveBeenCalledTimes(1);
+
+    fake2d.drawImage.mockClear();
+    renderer.render(screen, metrics, renderTheme, null, null, new Map());
+    expect(fake2d.drawImage).not.toHaveBeenCalled();
+    fake2d.putImageData.mockClear();
+    renderer.render(screen, metrics, renderTheme, null, null, refreshed);
+    expect(fake2d.putImageData).toHaveBeenCalledTimes(2);
+    renderer.dispose();
+  });
+
+  it('WebGL2 uploads, reuses and releases image textures across layers', () => {
+    const host = document.createElement('div');
+    const renderer = new TerminalWebglRenderer(host, () => {});
+    const screen = new TerminalScreen();
+    const frame = makeFrame();
+    frame.images = [
+      makePlacement({ imageId: 9, imageGeneration: 5, layer: 2, sourceX: 2 }),
+      makePlacement({ imageId: 9, imageGeneration: 5, layer: 0, sourceX: 1 }),
+      makePlacement({ imageId: 9, imageGeneration: 5, layer: 1, sourceX: 3 }),
+    ];
+    screen.applyFrame(frame);
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      1,
+    );
+    const resource = makeImageResource({ imageId: 9, generation: 5, width: 4, height: 4 });
+    const images = new Map<number, TerminalImageResource>([[9, resource]]);
+    renderer.resize(320, 160, 1);
+    fakeGl!.texImage2D.mockClear();
+    fakeGl!.uniform1i.mockClear();
+    fakeGl!.drawArrays.mockClear();
+    fakeGl!.deleteTexture.mockClear();
+    fakeGl!.createTexture.mockClear();
+
+    renderer.render(screen, metrics, renderTheme, null, null, images);
+
+    const uploadCall = fakeGl!.texImage2D.mock.calls.find((call) => call[8] === resource.rgba);
+    expect(uploadCall).toBeDefined();
+    expect(uploadCall?.[3]).toBe(4);
+    expect(uploadCall?.[4]).toBe(4);
+    expect(fakeGl!.uniform1i.mock.calls.slice(1).map((call) => call[1])).toEqual([
+      2, 0, 2, 1, 2, 0,
+    ]);
+    expect(fakeGl!.drawArrays).toHaveBeenCalledTimes(6);
+
+    fakeGl!.createTexture.mockClear();
+    fakeGl!.texImage2D.mockClear();
+    fakeGl!.deleteTexture.mockClear();
+    renderer.render(screen, metrics, renderTheme, null, null, images);
+    expect(fakeGl!.createTexture).not.toHaveBeenCalled();
+    expect(fakeGl!.texImage2D.mock.calls.some((call) => call[8] === resource.rgba)).toBe(false);
+    expect(fakeGl!.deleteTexture).not.toHaveBeenCalled();
+
+    const refreshed = makeImageResource({ imageId: 9, generation: 6, width: 4, height: 4 });
+    const updatedFrame = {
+      ...frame,
+      images: frame.images.map((placement) => ({ ...placement, imageGeneration: 6 })),
+    };
+    screen.applyFrame(updatedFrame);
+    fakeGl!.texImage2D.mockClear();
+    fakeGl!.deleteTexture.mockClear();
+    renderer.render(
+      screen,
+      metrics,
+      renderTheme,
+      null,
+      null,
+      new Map<number, TerminalImageResource>([[9, refreshed]]),
+    );
+    expect(fakeGl!.deleteTexture).toHaveBeenCalledTimes(1);
+    expect(fakeGl!.texImage2D.mock.calls.some((call) => call[8] === refreshed.rgba)).toBe(true);
+
+    const cleared = { ...updatedFrame, images: [] };
+    screen.applyFrame(cleared);
+    fakeGl!.deleteTexture.mockClear();
+    fakeGl!.drawArrays.mockClear();
+    renderer.render(
+      screen,
+      metrics,
+      renderTheme,
+      null,
+      null,
+      new Map<number, TerminalImageResource>([[9, refreshed]]),
+    );
+    expect(fakeGl!.deleteTexture).toHaveBeenCalledTimes(1);
+    expect(fakeGl!.drawArrays).toHaveBeenCalledTimes(3);
     renderer.dispose();
   });
 

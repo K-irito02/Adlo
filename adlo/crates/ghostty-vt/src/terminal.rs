@@ -460,19 +460,10 @@ impl Terminal {
     }
 
     pub fn kitty_image(&mut self, image_id: u32) -> Result<Option<KittyImage>> {
-        let mut graphics: bindings::KittyGraphics = ptr::null_mut();
-        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
-        let code = unsafe {
-            bindings::ghostty_terminal_get(
-                self.handle,
-                bindings::TerminalData::KITTY_GRAPHICS,
-                (&mut graphics as *mut _) as *mut std::ffi::c_void,
-            )
-        };
-        if code == bindings::Result::UNSUPPORTED || graphics.is_null() {
+        let graphics = self.kitty_graphics_handle()?;
+        let Some(graphics) = graphics else {
             return Ok(None);
-        }
-        check(code)?;
+        };
         // SAFETY: graphics is borrowed from the terminal; lookup does not mutate.
         let image = unsafe { bindings::ghostty_kitty_graphics_image(graphics, image_id) };
         if image.is_null() {
@@ -530,9 +521,7 @@ impl Terminal {
         Ok(Some(KittyImage { width, height, format, generation, pixels: bytes }))
     }
 
-    /// Advance playing Kitty animations. Returns the next frame's timestamp
-    /// on the caller's monotonic clock, or None when nothing is playing.
-    pub fn tick_kitty_animations(&mut self, now_ms: u64) -> Result<Option<u64>> {
+    fn kitty_graphics_handle(&mut self) -> Result<Option<bindings::KittyGraphics>> {
         let mut graphics: bindings::KittyGraphics = ptr::null_mut();
         // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
         let code = unsafe {
@@ -546,6 +535,36 @@ impl Terminal {
             return Ok(None);
         }
         check(code)?;
+        Ok(Some(graphics))
+    }
+
+    /// Generation number of the Kitty graphics storage reported by the library.
+    pub fn kitty_generation(&mut self) -> Result<Option<u64>> {
+        let Some(graphics) = self.kitty_graphics_handle()? else {
+            return Ok(None);
+        };
+        let mut generation = 0u64;
+        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
+        let code = unsafe {
+            bindings::ghostty_kitty_graphics_get(
+                graphics,
+                bindings::KittyGraphicsData::GENERATION,
+                (&mut generation as *mut u64).cast(),
+            )
+        };
+        if code == bindings::Result::UNSUPPORTED || code == bindings::Result::NO_VALUE {
+            return Ok(None);
+        }
+        check(code)?;
+        Ok(Some(generation))
+    }
+
+    /// Advance playing Kitty animations. Returns the next frame's timestamp
+    /// on the caller's monotonic clock, or None when nothing is playing.
+    pub fn tick_kitty_animations(&mut self, now_ms: u64) -> Result<Option<u64>> {
+        let Some(graphics) = self.kitty_graphics_handle()? else {
+            return Ok(None);
+        };
         let mut next_ms = 0u64;
         // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
         let result = unsafe {

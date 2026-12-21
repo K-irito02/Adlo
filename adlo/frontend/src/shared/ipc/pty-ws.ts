@@ -10,7 +10,7 @@ import type {
   PtySessionInfo,
   PtyThemeInput,
 } from './pty';
-import { decodeRenderFrame, type TerminalRenderFrame } from './terminal-protocol';
+import { decodeImageFrame, decodeRenderFrame, type TerminalRenderFrame } from './terminal-protocol';
 
 /**
  * Shared WebSocket PTY client — the single implementation that both the
@@ -371,10 +371,22 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
 
   function handleBinary(data: ArrayBuffer | ArrayBufferView): void {
     try {
-      const frame = decodeRenderFrame(data);
+      const bytes =
+        data instanceof Uint8Array
+          ? data
+          : ArrayBuffer.isView(data)
+            ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+            : new Uint8Array(data);
+      if (bytes[0] === 2) {
+        const image = decodeImageFrame(bytes);
+        const event: PtyControlEvent = { kind: 'image', ...image };
+        eventListeners.forEach((fn) => fn(event));
+        return;
+      }
+      const frame = decodeRenderFrame(bytes);
       frameListeners.forEach((fn) => fn(frame));
     } catch (error) {
-      console.warn('[pty-ws] failed to decode render frame', error);
+      console.warn('[pty-ws] failed to decode binary frame', error);
     }
   }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  decodeImageFrame,
   decodeRenderFrame,
   TerminalProtocolError,
   type TerminalRenderFrame,
@@ -37,6 +38,10 @@ class FrameBuilder {
   }
   rgb(r: number, g: number, b: number): this {
     return this.u8(r).u8(g).u8(b);
+  }
+  raw(values: number[] | Uint8Array): this {
+    values.forEach((byte) => this.bytes.push(byte));
+    return this;
   }
   text(value: string): this {
     const encoded = new TextEncoder().encode(value);
@@ -115,15 +120,54 @@ describe('terminal-protocol render frame decoder', () => {
     expect(row.cells[1].text).toBe('');
     expect(frame.images).toHaveLength(1);
     expect(frame.images[0]).toMatchObject({
+      protocol: 1,
       imageId: 42,
       imageGeneration: 99,
+      layer: 2,
+      z: -1,
       viewportCol: 3,
+      viewportRow: 4,
       gridCols: 5,
+      gridRows: 6,
+      cellOffsetX: 7,
+      cellOffsetY: 8,
       pixelWidth: 100,
       pixelHeight: 200,
+      sourceX: 1,
+      sourceY: 2,
+      sourceWidth: 50,
+      sourceHeight: 60,
       kittyPlacementId: 11,
+      kittyKind: 12,
     });
     expect(frame.imagePlacementsGeneration).toBe(777);
+  });
+
+  it('decodes image pixel frames with generation and format', () => {
+    const pixels = new Uint8Array([255, 0, 0, 255, 0, 255, 0, 128]);
+    const bytes = new FrameBuilder()
+      .u8(2)
+      .text('pty_1')
+      .u32(42)
+      .u64(99)
+      .u32(2)
+      .u32(1)
+      .u8(1)
+      .u32(pixels.length)
+      .raw(pixels)
+      .finish();
+    const image = decodeImageFrame(bytes);
+    expect(image).toEqual({
+      sessionId: 'pty_1',
+      imageId: 42,
+      generation: 99,
+      width: 2,
+      height: 1,
+      format: 1,
+      pixels: new Uint8Array([255, 0, 0, 255, 0, 255, 0, 128]),
+    });
+    expect(() => decodeImageFrame(new Uint8Array([1, 0, 0]))).toThrow(TerminalProtocolError);
+    expect(() => decodeImageFrame(bytes.slice(0, bytes.length - 1))).toThrow(TerminalProtocolError);
   });
 
   it('decodes partial frame without palette and copies ArrayBuffer input', () => {

@@ -14,6 +14,16 @@
  *   每 cell：str text / u16 flags / fg rgb / bg rgb / u8 underlinePresent (+rgb) / u8 selected
  * - u16 imageCount；每 placement 19 字段
  * - u64 imagePlacementsGeneration
+ *
+ * 图片像素帧（WIRE_IMAGE_FRAME = 2，增量发送，按 imageId + generation 缓存）：
+ * - u8 = 2
+ * - str sessionId
+ * - u32 imageId
+ * - u64 generation
+ * - u32 width / u32 height
+ * - u8 format（0 RGB / 1 RGBA / 3 GrayAlpha / 4 Gray）
+ * - u32 pixelBytesLength
+ * - bytes pixels
  */
 
 export interface TerminalRgb {
@@ -77,6 +87,16 @@ export interface TerminalImagePlacement {
   sourceHeight: number;
   kittyPlacementId: number;
   kittyKind: number;
+}
+
+export interface TerminalImageData {
+  sessionId: string;
+  imageId: number;
+  generation: number;
+  width: number;
+  height: number;
+  format: number;
+  pixels: Uint8Array;
 }
 
 export interface TerminalRenderFrame {
@@ -154,6 +174,13 @@ class FrameReader {
     const slice = this.bytes.subarray(this.offset, this.offset + length);
     this.offset += length;
     return new TextDecoder().decode(slice);
+  }
+
+  readBytes(length: number): Uint8Array {
+    this.need(length);
+    const slice = this.bytes.slice(this.offset, this.offset + length);
+    this.offset += length;
+    return slice;
   }
 
   private need(count: number): void {
@@ -294,6 +321,23 @@ export function decodeRenderFrame(input: ArrayBuffer | ArrayBufferView): Termina
     images,
     imagePlacementsGeneration,
   };
+}
+
+export function decodeImageFrame(input: ArrayBuffer | ArrayBufferView): TerminalImageData {
+  const reader = new FrameReader(toUint8Array(input));
+  const messageType = reader.u8();
+  if (messageType !== 2) {
+    throw new TerminalProtocolError(`unsupported terminal image frame type ${messageType}`);
+  }
+  const sessionId = reader.text();
+  const imageId = reader.u32();
+  const generation = reader.u64();
+  const width = reader.u32();
+  const height = reader.u32();
+  const format = reader.u8();
+  const byteLength = reader.u32();
+  const pixels = reader.readBytes(byteLength);
+  return { sessionId, imageId, generation, width, height, format, pixels };
 }
 
 export const CELL_FLAG_BOLD = 1;

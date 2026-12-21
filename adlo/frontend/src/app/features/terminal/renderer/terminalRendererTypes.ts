@@ -3,6 +3,7 @@ import type { TerminalScreen } from '../model/terminalScreen';
 import type { ResolvedCellStyle, TerminalMetrics, TerminalRenderTheme } from './terminalFont';
 import { resolveCellStyle, sameRgb } from './terminalFont';
 import type { TerminalSelection } from '../model/terminalSelection';
+import type { TerminalImageResource } from '../model/terminalImageCache';
 
 export interface TerminalSearchHighlight {
   matches: TerminalSelection[];
@@ -18,6 +19,7 @@ export interface TerminalRenderer {
     theme: TerminalRenderTheme,
     selection?: TerminalSelection | null,
     search?: TerminalSearchHighlight | null,
+    images?: ReadonlyMap<number, TerminalImageResource>,
   ): void;
   dispose(): void;
 }

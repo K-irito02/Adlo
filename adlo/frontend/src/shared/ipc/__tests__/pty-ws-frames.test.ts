@@ -63,6 +63,64 @@ function minimalFrameBytes(sessionId = 's1'): Uint8Array {
   return new Uint8Array(bytes);
 }
 
+function minimalImageBytes(
+  sessionId = 's1',
+  imageId = 42,
+  generation = 9,
+  pixels: number[] = [255, 0, 0, 255],
+): Uint8Array {
+  const bytes: number[] = [];
+  const pushU8 = (v: number) => bytes.push(v & 0xff);
+  const pushU16 = (v: number) => bytes.push(v & 0xff, (v >> 8) & 0xff);
+  const pushU32 = (v: number) =>
+    bytes.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff);
+  pushU8(2);
+  const sid = new TextEncoder().encode(sessionId);
+  pushU16(sid.length);
+  for (const b of sid) {
+    bytes.push(b);
+  }
+  pushU32(imageId);
+  const view = new DataView(new ArrayBuffer(8));
+  view.setBigUint64(0, BigInt(generation), true);
+  for (let i = 0; i < 8; i += 1) {
+    bytes.push(view.getUint8(i));
+  }
+  pushU32(2);
+  pushU32(1);
+  pushU8(1);
+  pushU32(pixels.length);
+  for (const b of pixels) {
+    bytes.push(b);
+  }
+  return new Uint8Array(bytes);
+}
+
+function imageBytes(sessionId: string, pixels: Uint8Array): Uint8Array {
+  const bytes: number[] = [2];
+  const pushU16 = (v: number) => bytes.push(v & 0xff, (v >> 8) & 0xff);
+  const pushU32 = (v: number) =>
+    bytes.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff);
+  const pushU64 = (v: number) => {
+    const view = new DataView(new ArrayBuffer(8));
+    view.setBigUint64(0, BigInt(v), true);
+    for (let i = 0; i < 8; i += 1) {
+      bytes.push(view.getUint8(i));
+    }
+  };
+  const sid = new TextEncoder().encode(sessionId);
+  pushU16(sid.length);
+  sid.forEach((b) => bytes.push(b));
+  pushU32(42);
+  pushU64(7);
+  pushU32(2);
+  pushU32(1);
+  bytes.push(1);
+  pushU32(pixels.length);
+  pixels.forEach((b) => bytes.push(b));
+  return new Uint8Array(bytes);
+}
+
 let client: PtyWsClient | null = null;
 
 afterEach(() => {
@@ -125,6 +183,62 @@ describe('pty-ws render frame and engine command protocol', () => {
     socket.pushJson({ kind: 'bell', sessionId: 's2' });
     expect(frames).toHaveLength(1);
     expect(events).toHaveLength(5);
+  });
+
+  it('decodes binary image frames to image control events without emitting render frames', () => {
+    const socket = new FakeSocket();
+    client = createPtyWsClient('http://127.0.0.1:1', {
+      wsFactory: () => socket as unknown as WebSocket,
+    });
+    const frames: TerminalRenderFrame[] = [];
+    const events: PtyControlEvent[] = [];
+    const unsubFrames = client.pty.subscribeFrames((frame) => frames.push(frame));
+    const unsubEvents = client.pty.subscribeEvents((event) => events.push(event));
+    const pixels = new Uint8Array([255, 0, 0, 255, 0, 255, 0, 128]);
+    socket.pushBinary(imageBytes('s1', pixels));
+    expect(frames).toHaveLength(0);
+    expect(events).toEqual([
+      {
+        kind: 'image',
+        sessionId: 's1',
+        imageId: 42,
+        generation: 7,
+        width: 2,
+        height: 1,
+        format: 1,
+        pixels,
+      },
+    ]);
+    socket.pushBinary(minimalFrameBytes('s1'));
+    expect(frames).toHaveLength(1);
+    expect(events).toHaveLength(1);
+    unsubFrames();
+    unsubEvents();
+  });
+
+  it('decodes binary image frames into image events without render frames', () => {
+    const socket = new FakeSocket();
+    client = createPtyWsClient('http://127.0.0.1:1', {
+      wsFactory: () => socket as unknown as WebSocket,
+    });
+    const frames: TerminalRenderFrame[] = [];
+    const events: PtyControlEvent[] = [];
+    client.pty.subscribeFrames((frame) => frames.push(frame));
+    client.pty.subscribeEvents((event) => events.push(event));
+    socket.pushBinary(minimalImageBytes('s1', 42, 9, [255, 0, 0, 255]));
+    expect(frames).toHaveLength(0);
+    expect(events).toEqual([
+      {
+        kind: 'image',
+        sessionId: 's1',
+        imageId: 42,
+        generation: 9,
+        width: 2,
+        height: 1,
+        format: 1,
+        pixels: new Uint8Array([255, 0, 0, 255]),
+      },
+    ]);
   });
 
   it('sends key, paste and visibility commands over the shared socket', () => {

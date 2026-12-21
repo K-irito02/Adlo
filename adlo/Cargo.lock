@@ -299,6 +299,7 @@ dependencies = [
  "chrono",
  "dirs 5.0.1",
  "futures",
+ "png 0.18.1",
  "reqwest",
  "rusqlite",
  "semver",

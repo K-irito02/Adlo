@@ -48,6 +48,7 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+png = "0.18"
 tokio-tungstenite = "0.24"
 tower = { version = "0.5", features = ["util"] }
 uuid.workspace = true

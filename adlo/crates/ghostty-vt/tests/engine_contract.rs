@@ -210,7 +210,9 @@ fn decodes_kitty_png_and_reads_placement_and_animation() {
     let mut terminal = Terminal::new(20, 4).expect("terminal");
     terminal.resize(20, 4, 10, 20).unwrap();
     terminal.set_kitty_image_storage_limit(Some(16 * 1024 * 1024)).unwrap();
+    let initial_storage_generation = terminal.kitty_generation().unwrap();
     terminal.write(cmd.as_bytes());
+    assert_ne!(initial_storage_generation, terminal.kitty_generation().unwrap());
 
     let image = terminal.kitty_image(7).unwrap().expect("stored image");
     assert_eq!((image.width, image.height), (2, 1));

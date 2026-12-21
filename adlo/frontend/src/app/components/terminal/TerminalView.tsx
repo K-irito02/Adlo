@@ -4,6 +4,7 @@ import { clampTerminalFontSize } from '@stores/slices/terminalSliceTypes';
 import type { PtyControlEvent } from '@shared/ipc/pty';
 import type { TerminalRenderFrame } from '@shared/ipc/terminal-protocol';
 import { TerminalScreen } from '@features/terminal/model/terminalScreen';
+import { TerminalImageCache } from '@features/terminal/model/terminalImageCache';
 import {
   measureTerminalMetrics,
   readTerminalFontFamilyFromCss,
@@ -187,6 +188,10 @@ export function TerminalView({
   const semanticLastTextRef = useRef('');
   const semanticLastCursorRef = useRef('');
   const screenRef = useRef<TerminalScreen>(new TerminalScreen());
+  const imageCacheRef = useRef<TerminalImageCache | null>(null);
+  if (imageCacheRef.current === null) {
+    imageCacheRef.current = new TerminalImageCache();
+  }
   const rendererRef = useRef<TerminalRenderer | null>(null);
   const metricsRef = useRef<TerminalMetrics>(measureTerminalMetrics(fontConfig));
   const themeRef = useRef<TerminalRenderTheme>(readTerminalRenderTheme());
@@ -434,6 +439,7 @@ export function TerminalView({
       themeRef.current,
       selectionRef.current,
       searchHighlightRef.current,
+      imageCacheRef.current?.resources(),
     );
     positionImeOverlays();
     dirtyRef.current = false;
@@ -502,6 +508,7 @@ export function TerminalView({
     }
     return () => {
       disposed = true;
+      imageCacheRef.current?.clear();
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
@@ -568,6 +575,9 @@ export function TerminalView({
       return;
     }
     const onFrame = (frame: TerminalRenderFrame): void => {
+      if (sessionId && frame.sessionId !== sessionId) {
+        return;
+      }
       const pending = pendingGridRef.current;
       if (pending && (frame.cols !== pending.cols || frame.rows !== pending.rows)) {
         // 当前实现丢弃旧几何帧，等待后端 resize 后的匹配帧。
@@ -578,11 +588,15 @@ export function TerminalView({
         pendingGridRef.current = null;
       }
       screenRef.current.applyFrame(frame);
+      imageCacheRef.current?.prune(new Set(frame.images.map((placement) => placement.imageId)));
       positionImeOverlays();
       scheduleSemanticUpdate();
       scheduleDraw();
     };
     const onEvent = (event: PtyControlEvent): void => {
+      if (sessionId && event.sessionId !== sessionId) {
+        return;
+      }
       if (event.kind === 'pwd') {
         callbacksRef.current.onCwd?.(event.cwd);
       } else if (event.kind === 'title') {
@@ -615,6 +629,10 @@ export function TerminalView({
         searchHighlightRef.current = { matches, current: selected };
         setSearchResult({ total: event.total, index: event.index, selected, matches });
         scheduleDraw();
+      } else if (event.kind === 'image') {
+        if (imageCacheRef.current?.apply(event)) {
+          scheduleDraw();
+        }
       }
     };
     lastThemeKeyRef.current = '';
@@ -634,12 +652,14 @@ export function TerminalView({
     positionImeOverlays,
     scheduleDraw,
     scheduleSemanticUpdate,
+    sessionId,
     syncThemeToTransport,
   ]);
 
   // Session change resets screen state, selection, IME state and scrollbar state.
   useEffect(() => {
     screenRef.current = new TerminalScreen();
+    imageCacheRef.current?.clear();
     selectionRef.current = null;
     composingRef.current = false;
     preeditTextRef.current = '';

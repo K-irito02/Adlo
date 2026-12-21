@@ -100,6 +100,16 @@ export type PtyControlEvent =
       index: number | null;
       selected: PtySearchMatch | null;
       matches?: PtySearchMatch[];
+    }
+  | {
+      kind: 'image';
+      sessionId: string;
+      imageId: number;
+      generation: number;
+      width: number;
+      height: number;
+      format: number;
+      pixels: Uint8Array;
     };
 
 export interface PtySessionInfo {

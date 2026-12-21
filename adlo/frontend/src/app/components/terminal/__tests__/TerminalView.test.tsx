@@ -196,6 +196,142 @@ describe('TerminalView', () => {
     expect(drawn.rowText(0)).toContain('FRESH');
   });
 
+  it('feeds image frames into the renderer cache and prunes or clears them with the session', async () => {
+    const { transport, emitFrame, emitEvent } = makeTransport();
+    const onResize = vi.fn();
+    const view = (sessionId: string) => (
+      <TerminalView
+        sessionId={sessionId}
+        hostVisible
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+        onResize={onResize}
+      />
+    );
+    const { container, rerender } = render(view('s1'));
+    const host = container.querySelector('[data-terminal-host]') as Element;
+    setHostSize(host, 800, 400);
+    act(() => resizeObservers().forEach((observer) => observer.trigger()));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    const expected = proposeTerminalGrid(800, 400, {
+      fontFamily: 'monospace',
+      fontSize: 13,
+      ligatures: true,
+    });
+    const fakeRenderer = rendererOptions.createRenderer.mock.results[0]?.value as TerminalRenderer;
+    const renderMock = fakeRenderer.render as ReturnType<typeof vi.fn>;
+    const placement: TerminalRenderFrame['images'][number] = {
+      protocol: 0,
+      imageId: 7,
+      imageGeneration: 1,
+      layer: 1,
+      z: 0,
+      viewportCol: 0,
+      viewportRow: 0,
+      gridCols: 1,
+      gridRows: 1,
+      cellOffsetX: 0,
+      cellOffsetY: 0,
+      pixelWidth: 16,
+      pixelHeight: 16,
+      sourceX: 0,
+      sourceY: 0,
+      sourceWidth: 1,
+      sourceHeight: 1,
+      kittyPlacementId: 1,
+      kittyKind: 2,
+    };
+    renderMock.mockClear();
+
+    emitEvent({
+      kind: 'image',
+      sessionId: 's1',
+      imageId: 7,
+      generation: 1,
+      width: 1,
+      height: 1,
+      format: 1,
+      pixels: new Uint8Array([255, 0, 0, 255]),
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const firstImages = renderMock.mock.calls.at(-1)?.[5] as
+      | ReadonlyMap<number, { generation: number }>
+      | undefined;
+    expect(firstImages?.get(7)?.generation).toBe(1);
+
+    const frameWithImage = makeFrame(expected.cols, expected.rows, 'IMG');
+    frameWithImage.images = [placement];
+    emitFrame(frameWithImage);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const drawnCall = renderMock.mock.calls.at(-1);
+    const drawnImages = drawnCall?.[5] as ReadonlyMap<number, { generation: number }> | undefined;
+    expect(drawnImages?.get(7)?.generation).toBe(1);
+    const drawnScreen = drawnCall?.[0] as { images: unknown[] };
+    expect(drawnScreen.images).toHaveLength(1);
+
+    renderMock.mockClear();
+    emitFrame({ ...makeFrame(expected.cols, expected.rows, 'STALE'), sessionId: 's2' });
+    emitEvent({
+      kind: 'image',
+      sessionId: 's2',
+      imageId: 9,
+      generation: 1,
+      width: 1,
+      height: 1,
+      format: 1,
+      pixels: new Uint8Array([0, 255, 0, 255]),
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(renderMock).not.toHaveBeenCalled();
+
+    emitFrame(makeFrame(expected.cols, expected.rows, 'NO-IMAGE'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const pruned = renderMock.mock.calls.at(-1)?.[5] as
+      | ReadonlyMap<number, { generation: number }>
+      | undefined;
+    expect(pruned?.has(7)).toBe(false);
+
+    emitEvent({
+      kind: 'image',
+      sessionId: 's1',
+      imageId: 7,
+      generation: 2,
+      width: 1,
+      height: 1,
+      format: 1,
+      pixels: new Uint8Array([1, 2, 3, 255]),
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const refreshed = renderMock.mock.calls.at(-1)?.[5] as
+      | ReadonlyMap<number, { generation: number }>
+      | undefined;
+    expect(refreshed?.get(7)?.generation).toBe(2);
+
+    renderMock.mockClear();
+    rerender(view('s2'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const cleared = renderMock.mock.calls.at(-1)?.[5] as
+      | ReadonlyMap<number, { generation: number }>
+      | undefined;
+    expect(cleared?.size ?? 0).toBe(0);
+  });
+
   it('stops drawing while hidden and redraws latest state when visible', async () => {
     const { transport, emitFrame } = makeTransport();
     const onResize = vi.fn();

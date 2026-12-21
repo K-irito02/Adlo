@@ -4,6 +4,14 @@ import type { TerminalMetrics, TerminalRenderTheme } from './terminalFont';
 import { cellFontString, resolveCellStyle, rgbCss } from './terminalFont';
 import type { TerminalSelection } from '../model/terminalSelection';
 import { selectionRowRange } from '../model/terminalSelection';
+import type { TerminalImageResource } from '../model/terminalImageCache';
+import {
+  computeImagePlacementRect,
+  placementsForLayer,
+  IMAGE_LAYER_BELOW_BACKGROUND,
+  IMAGE_LAYER_BELOW_TEXT,
+  IMAGE_LAYER_ABOVE_TEXT,
+} from './terminalImageGeometry';
 import {
   buildBackgroundRuns,
   buildTextRuns,
@@ -136,6 +144,8 @@ void main() {
   if (uMode == 1) {
     float alpha = texture(uAtlas, vUv).a;
     outColor = vec4(vColor.rgb, vColor.a * alpha);
+  } else if (uMode == 2) {
+    outColor = texture(uAtlas, vUv) * vColor;
   } else {
     outColor = vColor;
   }
@@ -267,6 +277,10 @@ export class TerminalWebglRenderer implements TerminalRenderer {
   private readonly uAtlas: WebGLUniformLocation | null;
   private readonly uMode: WebGLUniformLocation | null;
   private readonly atlas: RunAtlas;
+  private readonly imageTextures = new Map<
+    number,
+    { generation: number; texture: WebGLTexture; width: number; height: number }
+  >();
   private width = 0;
   private height = 0;
   private dpr = 1;
@@ -368,11 +382,13 @@ export class TerminalWebglRenderer implements TerminalRenderer {
     theme: TerminalRenderTheme,
     selection?: TerminalSelection | null,
     search?: TerminalSearchHighlight | null,
+    images?: ReadonlyMap<number, TerminalImageResource>,
   ): void {
     const gl = this.gl;
     if (gl.isContextLost()) {
       return;
     }
+    const activeImages = this.syncImageTextures(gl, screen, images);
     const background = parseCssColor(theme.background);
     gl.clearColor(background.r / 255, background.g / 255, background.b / 255, 1);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -386,7 +402,8 @@ export class TerminalWebglRenderer implements TerminalRenderer {
 
     const solidBefore: VertexSink = [];
     const textured: VertexSink = [];
-    const solidAfter: VertexSink = [];
+    const solidDecor: VertexSink = [];
+    const solidCursor: VertexSink = [];
     const { cellWidth, cellHeight, baseline } = metrics;
     const selectionColor = parseCssColor(theme.selection);
     const defaultBg = rgbCss(screen.colors.background);
@@ -493,7 +510,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
         if (style.underline) {
           const underline = style.underlineColor ?? style.fg;
           pushQuad(
-            solidAfter,
+            solidDecor,
             run.x * cellWidth,
             top + baseline + 1,
             Math.max(run.columns * cellWidth, tile?.cssWidth ?? 0),
@@ -504,7 +521,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
         }
         if (style.strikethrough) {
           pushQuad(
-            solidAfter,
+            solidDecor,
             run.x * cellWidth,
             top + baseline - Math.max(2, metrics.fontSize * 0.3),
             Math.max(run.columns * cellWidth, tile?.cssWidth ?? 0),
@@ -515,7 +532,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
         }
         if (style.overline) {
           pushQuad(
-            solidAfter,
+            solidDecor,
             run.x * cellWidth,
             top + 1,
             Math.max(run.columns * cellWidth, tile?.cssWidth ?? 0),
@@ -536,7 +553,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
         : parseCssColor(theme.cursor);
       if (cursor.style === 'bar') {
         pushQuad(
-          solidAfter,
+          solidCursor,
           x,
           y,
           Math.max(1, this.dpr),
@@ -546,7 +563,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
         );
       } else if (cursor.style === 'underline') {
         pushQuad(
-          solidAfter,
+          solidCursor,
           x,
           y + cellHeight - Math.max(1, this.dpr),
           cellWidth,
@@ -556,9 +573,9 @@ export class TerminalWebglRenderer implements TerminalRenderer {
         );
       } else if (cursor.style === 'block-hollow') {
         const lw = Math.max(1, this.dpr);
-        pushQuad(solidAfter, x, y, cellWidth, lw, [0, 0, 0, 0], rgba(cursorColor));
+        pushQuad(solidCursor, x, y, cellWidth, lw, [0, 0, 0, 0], rgba(cursorColor));
         pushQuad(
-          solidAfter,
+          solidCursor,
           x,
           y + cellHeight - lw,
           cellWidth,
@@ -566,9 +583,9 @@ export class TerminalWebglRenderer implements TerminalRenderer {
           [0, 0, 0, 0],
           rgba(cursorColor),
         );
-        pushQuad(solidAfter, x, y, lw, cellHeight, [0, 0, 0, 0], rgba(cursorColor));
+        pushQuad(solidCursor, x, y, lw, cellHeight, [0, 0, 0, 0], rgba(cursorColor));
         pushQuad(
-          solidAfter,
+          solidCursor,
           x + cellWidth - lw,
           y,
           lw,
@@ -577,7 +594,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
           rgba(cursorColor),
         );
       } else {
-        pushQuad(solidAfter, x, y, cellWidth, cellHeight, [0, 0, 0, 0], rgba(cursorColor));
+        pushQuad(solidCursor, x, y, cellWidth, cellHeight, [0, 0, 0, 0], rgba(cursorColor));
       }
     }
 
@@ -587,10 +604,112 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       this.atlas.dirty = false;
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    this.drawImageLayer(activeImages, screen, metrics, IMAGE_LAYER_BELOW_BACKGROUND);
     this.drawBatch(solidBefore, 0);
+    this.drawImageLayer(activeImages, screen, metrics, IMAGE_LAYER_BELOW_TEXT);
+    gl.bindTexture(gl.TEXTURE_2D, this.atlasTexture);
     this.drawBatch(textured, 1);
-    this.drawBatch(solidAfter, 0);
+    this.drawBatch(solidDecor, 0);
+    this.drawImageLayer(activeImages, screen, metrics, IMAGE_LAYER_ABOVE_TEXT);
+    this.drawBatch(solidCursor, 0);
     gl.bindVertexArray(null);
+  }
+
+  private syncImageTextures(
+    gl: WebGL2RenderingContext,
+    screen: TerminalScreen,
+    images?: ReadonlyMap<number, TerminalImageResource>,
+  ): Map<number, TerminalImageResource> {
+    const active = new Map<number, TerminalImageResource>();
+    for (const placement of screen.images) {
+      const resource = images?.get(placement.imageId);
+      if (resource && resource.generation === placement.imageGeneration) {
+        active.set(placement.imageId, resource);
+      }
+    }
+    for (const [imageId, entry] of this.imageTextures) {
+      const resource = active.get(imageId);
+      if (!resource || resource.generation !== entry.generation) {
+        gl.deleteTexture(entry.texture);
+        this.imageTextures.delete(imageId);
+      }
+    }
+    for (const [imageId, resource] of active) {
+      if (this.imageTextures.has(imageId)) {
+        continue;
+      }
+      const texture = gl.createTexture();
+      if (!texture) {
+        continue;
+      }
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        resource.width,
+        resource.height,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        resource.rgba,
+      );
+      this.imageTextures.set(imageId, {
+        generation: resource.generation,
+        texture,
+        width: resource.width,
+        height: resource.height,
+      });
+    }
+    return active;
+  }
+
+  private drawImageLayer(
+    activeImages: ReadonlyMap<number, TerminalImageResource>,
+    screen: TerminalScreen,
+    metrics: TerminalMetrics,
+    layer: number,
+  ): void {
+    if (activeImages.size === 0 || screen.images.length === 0) {
+      return;
+    }
+    const gl = this.gl;
+    for (const placement of placementsForLayer(screen.images, layer)) {
+      const resource = activeImages.get(placement.imageId);
+      if (!resource) {
+        continue;
+      }
+      const entry = this.imageTextures.get(resource.imageId);
+      if (!entry) {
+        continue;
+      }
+      const dest = computeImagePlacementRect(placement, metrics);
+      if (dest.width <= 0 || dest.height <= 0) {
+        continue;
+      }
+      const sourceX = Math.max(0, Math.min(resource.width - 1, placement.sourceX));
+      const sourceY = Math.max(0, Math.min(resource.height - 1, placement.sourceY));
+      const sourceW = Math.max(
+        1,
+        Math.min(resource.width - sourceX, placement.sourceWidth || resource.width),
+      );
+      const sourceH = Math.max(
+        1,
+        Math.min(resource.height - sourceY, placement.sourceHeight || resource.height),
+      );
+      const u0 = sourceX / resource.width;
+      const v0 = sourceY / resource.height;
+      const u1 = (sourceX + sourceW) / resource.width;
+      const v1 = (sourceY + sourceH) / resource.height;
+      const vertices: VertexSink = [];
+      pushQuad(vertices, dest.x, dest.y, dest.width, dest.height, [u0, v0, u1, v1], [1, 1, 1, 1]);
+      gl.bindTexture(gl.TEXTURE_2D, entry.texture);
+      this.drawBatch(vertices, 2);
+    }
   }
 
   private drawBatch(vertices: VertexSink, mode: number): void {
@@ -611,6 +730,10 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       gl.deleteBuffer(this.vbo);
       gl.deleteVertexArray(this.vao);
       gl.deleteTexture(this.atlasTexture);
+      for (const entry of this.imageTextures.values()) {
+        gl.deleteTexture(entry.texture);
+      }
+      this.imageTextures.clear();
       gl.deleteProgram(this.program);
     } catch {
       // context lost / already disposed

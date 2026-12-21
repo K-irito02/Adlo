@@ -8,15 +8,15 @@
 //! 不跨线程共享）；PTY 读取任务把原始输出字节送入有界命令队列形成背压；出站帧经
 //! 有界 WebSocket 发送队列阻塞投递，慢客户端会反向暂停引擎与 PTY 读取。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use adl_errors::AppError;
 use adl_ghostty_vt::{
-    Colors, CursorStyle, Dirty, Effect, Frame, KeyAction, KeyEncoder, KeyEvent, MouseAction,
-    MouseButton, MouseEncoder, MouseEvent, MouseGeometry, RenderState, Rgb, SearchStatus, Terminal,
-    Win32Key, encode_focus, encode_paste, keys, mods,
+    Colors, CursorStyle, Dirty, Effect, Frame, KeyAction, KeyEncoder, KeyEvent, KittyImage,
+    MouseAction, MouseButton, MouseEncoder, MouseEvent, MouseGeometry, RenderState, Rgb,
+    SearchStatus, Terminal, Win32Key, encode_focus, encode_paste, keys, mods,
 };
 use adl_pty::{AsyncSessionManager, PtyEventEmitter};
 use serde_json::{Value, json};
@@ -29,8 +29,12 @@ const ENGINE_COMMAND_CAPACITY: usize = 512;
 const HIDDEN_MIN_FRAME_INTERVAL: Duration = Duration::from_millis(200);
 /// 终端回滚行数（与旧 xterm 池默认配置保持一致）。
 const SCROLLBACK_LINES: usize = 5000;
+/// Kitty 图片存储上限（字节）：有界缓存，避免图片协议占满内存。
+const KITTY_STORAGE_LIMIT_BYTES: u64 = 10 * 1024 * 1024;
 /// 二进制渲染帧消息类型标识。
 pub const WIRE_RENDER_FRAME: u8 = 0x01;
+/// 二进制图片帧消息类型标识。
+pub const WIRE_IMAGE_FRAME: u8 = 0x02;
 
 /// 引擎输出回调：由 `/pty` WebSocket 连接实现，负责把帧送入有界出站队列。
 pub trait EngineOutputSink: Send + Sync + 'static {
@@ -72,6 +76,7 @@ pub enum EngineCommand {
     Reset,
     Rekey,
     ForceFrame,
+    AnimationTick,
     Terminated,
     Shutdown,
 }
@@ -206,13 +211,22 @@ impl TerminalEngineManager {
         let (start_tx, start_rx) = std::sync::mpsc::channel::<()>();
         let sessions = self.sessions.clone();
         let thread_sid = session_id.clone();
+        let animation_cmd_tx = cmd_tx.clone();
         let spawn_result = std::thread::Builder::new()
             .name(format!("terminal-engine-{session_id}"))
             .spawn(move || {
                 if start_rx.recv().is_err() {
                     return;
                 }
-                run_engine_thread(thread_sid.clone(), cols, rows, cmd_rx, pty_op_tx, sink);
+                run_engine_thread(
+                    thread_sid.clone(),
+                    cols,
+                    rows,
+                    cmd_rx,
+                    animation_cmd_tx,
+                    pty_op_tx,
+                    sink,
+                );
                 if let Ok(mut map) = sessions.lock() {
                     map.remove(&thread_sid);
                 }
@@ -323,17 +337,23 @@ struct TerminalEngine {
     last_rows: u16,
     search_query: Option<String>,
     search_index: Option<usize>,
+    clock_start: Instant,
+    sent_images: HashMap<u32, u64>,
+    last_kitty_generation: Option<u64>,
+    pending_image_frames: Vec<Vec<u8>>,
 }
 
 impl TerminalEngine {
     fn new(cols: u16, rows: u16) -> Result<Self, String> {
         let mut terminal = Terminal::new(cols, rows).map_err(|e| e.to_string())?;
         let _ = terminal.set_scrollback_lines(Some(SCROLLBACK_LINES));
+        let _ = terminal.set_kitty_image_storage_limit(Some(KITTY_STORAGE_LIMIT_BYTES));
         #[cfg(windows)]
         let _ = terminal.set_resize_pull_scrollback(false);
         let render = RenderState::new().map_err(|e| e.to_string())?;
         let key_encoder = KeyEncoder::new().map_err(|e| e.to_string())?;
         let mouse_encoder = MouseEncoder::new().map_err(|e| e.to_string())?;
+        let initial_kitty_generation = terminal.kitty_generation().map_err(|e| e.to_string())?;
         Ok(Self {
             terminal,
             render,
@@ -348,6 +368,10 @@ impl TerminalEngine {
             last_rows: rows,
             search_query: None,
             search_index: None,
+            clock_start: Instant::now(),
+            sent_images: HashMap::new(),
+            last_kitty_generation: initial_kitty_generation,
+            pending_image_frames: Vec::new(),
         })
     }
 
@@ -359,6 +383,9 @@ impl TerminalEngine {
         self.terminal.reset();
         self.search_query = None;
         self.search_index = None;
+        self.sent_images.clear();
+        self.last_kitty_generation = None;
+        self.pending_image_frames.clear();
     }
 
     fn rekey(&mut self) -> Result<(), String> {
@@ -369,6 +396,9 @@ impl TerminalEngine {
         self.last_colors = None;
         self.search_query = None;
         self.search_index = None;
+        self.sent_images.clear();
+        self.last_kitty_generation = None;
+        self.pending_image_frames.clear();
         Ok(())
     }
 
@@ -613,6 +643,64 @@ impl TerminalEngine {
         }
     }
 
+    fn now_ms(&self) -> u64 {
+        self.clock_start.elapsed().as_millis() as u64
+    }
+
+    /// Advance active Kitty animations and return the next due timestamp on
+    /// the same monotonic clock; hidden sessions skip the tick.
+    fn sync_kitty_animation(&mut self, hidden: bool) -> Result<Option<u64>, String> {
+        self.sync_kitty_animation_at(self.now_ms(), hidden)
+    }
+
+    fn sync_kitty_animation_at(
+        &mut self,
+        now_ms: u64,
+        hidden: bool,
+    ) -> Result<Option<u64>, String> {
+        if hidden {
+            return Ok(None);
+        }
+        self.terminal.tick_kitty_animations(now_ms).map_err(|e| e.to_string())
+    }
+
+    fn take_image_frames(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.pending_image_frames)
+    }
+
+    fn collect_image_frames(&mut self, session_id: &str, frame: &Frame) {
+        let mut active = HashSet::new();
+        for placement in &frame.images {
+            if !active.insert(placement.image_id) {
+                continue;
+            }
+            if self.sent_images.get(&placement.image_id) == Some(&placement.image_generation) {
+                continue;
+            }
+            match self.terminal.kitty_image(placement.image_id) {
+                Ok(Some(image)) => {
+                    if image.pixels.is_empty() || image.generation != placement.image_generation {
+                        continue;
+                    }
+                    self.pending_image_frames.push(encode_image_frame(
+                        session_id,
+                        placement.image_id,
+                        &image,
+                    ));
+                    self.sent_images.insert(placement.image_id, image.generation);
+                },
+                Ok(None) => {},
+                Err(error) => tracing::warn!(
+                    session_id = %session_id,
+                    image_id = placement.image_id,
+                    error = %error,
+                    "terminal engine failed to read kitty image"
+                ),
+            }
+        }
+        self.sent_images.retain(|image_id, _| active.contains(image_id));
+    }
+
     fn scrollbar_state(&self) -> Result<(u64, u64, u64, bool), String> {
         let scrollbar = self.terminal.scrollbar().map_err(|e| e.to_string())?;
         let mouse = self.terminal.mouse_tracking().map_err(|e| e.to_string())?;
@@ -624,14 +712,19 @@ impl TerminalEngine {
         session_id: &str,
         force_full: bool,
     ) -> Result<Option<Vec<u8>>, String> {
+        self.pending_image_frames.clear();
+        let storage_generation = self.terminal.kitty_generation().map_err(|e| e.to_string())?;
+        let images_changed =
+            storage_generation.is_some() && storage_generation != self.last_kitty_generation;
         let dirty = self.render.update(&mut self.terminal).map_err(|e| e.to_string())?;
-        if matches!(dirty, Dirty::False) && !force_full {
+        if matches!(dirty, Dirty::False) && !force_full && !images_changed {
             return Ok(None);
         }
         let mut full = force_full
             || matches!(dirty, Dirty::Full)
             || self.last_cols != self.cols
-            || self.last_rows != self.rows;
+            || self.last_rows != self.rows
+            || images_changed;
         let mut frame = if full {
             self.render.frame(&self.terminal).map_err(|e| e.to_string())?
         } else {
@@ -641,11 +734,14 @@ impl TerminalEngine {
             full = true;
             frame = self.render.frame(&self.terminal).map_err(|e| e.to_string())?;
         }
+        self.pending_image_frames.clear();
+        self.collect_image_frames(session_id, &frame);
         let bytes = encode_render_frame(session_id, &frame, full);
         self.render.clean().map_err(|e| e.to_string())?;
         self.last_colors = Some(frame.colors);
         self.last_cols = frame.cols;
         self.last_rows = frame.rows;
+        self.last_kitty_generation = storage_generation;
         Ok(Some(bytes))
     }
 }
@@ -676,14 +772,56 @@ fn empty_search_response(session_id: &str, query: &str) -> Value {
     })
 }
 
+fn spawn_animation_timer(
+    cmd_tx: mpsc::Sender<EngineCommand>,
+) -> std::sync::mpsc::Sender<Option<Duration>> {
+    let (schedule_tx, schedule_rx) = std::sync::mpsc::channel::<Option<Duration>>();
+    let _ = std::thread::Builder::new().name("terminal-animation-timer".into()).spawn(move || {
+        let mut deadline: Option<Instant> = None;
+        loop {
+            let message = match deadline {
+                Some(due) => {
+                    let wait = due.saturating_duration_since(Instant::now());
+                    match schedule_rx.recv_timeout(wait) {
+                        Ok(message) => Ok(message),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(()),
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                },
+                None => match schedule_rx.recv() {
+                    Ok(message) => Ok(message),
+                    Err(_) => break,
+                },
+            };
+            match message {
+                Ok(Some(delay)) => {
+                    deadline = Some(Instant::now() + delay);
+                },
+                Ok(None) => {
+                    deadline = None;
+                },
+                Err(()) => {
+                    deadline = None;
+                    if cmd_tx.blocking_send(EngineCommand::AnimationTick).is_err() {
+                        break;
+                    }
+                },
+            }
+        }
+    });
+    schedule_tx
+}
+
 fn run_engine_thread(
     session_id: String,
     cols: u16,
     rows: u16,
     mut rx: mpsc::Receiver<EngineCommand>,
+    animation_cmd_tx: mpsc::Sender<EngineCommand>,
     pty_ops: mpsc::UnboundedSender<PtyOp>,
     sink: Arc<dyn EngineOutputSink>,
 ) {
+    let schedule_tx = spawn_animation_timer(animation_cmd_tx);
     let mut engine = match TerminalEngine::new(cols, rows) {
         Ok(engine) => engine,
         Err(message) => {
@@ -706,6 +844,7 @@ fn run_engine_thread(
         }
         let mut need_frame = false;
         let mut need_search_refresh = false;
+        let mut animation_ticked = false;
         let mut shutdown = false;
         let mut responses: Vec<String> = Vec::new();
         let mut events: Vec<EngineEvent> = Vec::new();
@@ -792,6 +931,7 @@ fn run_engine_thread(
                 EngineCommand::SetHidden(value) => {
                     hidden = value;
                     if !value {
+                        pending_force_full = true;
                         need_frame = true;
                     }
                 },
@@ -811,10 +951,16 @@ fn run_engine_thread(
                     pending_force_full = true;
                     need_frame = true;
                 },
+                EngineCommand::AnimationTick => {
+                    animation_ticked = true;
+                },
                 EngineCommand::Terminated => {
                     // 先发尾帧，再发 terminated（标志位在下方处理）。
                     let flushed = engine.render_wire_frame(&session_id, true);
                     if let Ok(Some(bytes)) = flushed {
+                        for image_frame in engine.take_image_frames() {
+                            sink.send_binary(image_frame);
+                        }
                         sink.send_binary(bytes);
                     }
                     let (effects, writes) = engine.drain_side_effects();
@@ -859,6 +1005,24 @@ fn run_engine_thread(
         if shutdown {
             break;
         }
+        if animation_ticked && !hidden {
+            pending_force_full = true;
+            need_frame = true;
+        }
+        match engine.sync_kitty_animation(hidden) {
+            Ok(Some(next_ms)) => {
+                let now_ms = engine.now_ms();
+                let delay = Duration::from_millis(next_ms.saturating_sub(now_ms).max(1));
+                let _ = schedule_tx.send(Some(delay));
+            },
+            Ok(None) => {
+                let _ = schedule_tx.send(None);
+            },
+            Err(message) => {
+                let _ = schedule_tx.send(None);
+                sink.send_text(error_json(Some(&session_id), &message));
+            },
+        }
         if need_frame {
             let now = Instant::now();
             let may_send =
@@ -866,6 +1030,9 @@ fn run_engine_thread(
             if may_send {
                 match engine.render_wire_frame(&session_id, pending_force_full) {
                     Ok(Some(bytes)) => {
+                        for image_frame in engine.take_image_frames() {
+                            sink.send_binary(image_frame);
+                        }
                         sink.send_binary(bytes);
                         pending_force_full = false;
                         last_frame_at = now;
@@ -941,6 +1108,29 @@ impl ByteWriter {
         self.u16(len);
         self.buf.extend_from_slice(&bytes[..usize::from(len)]);
     }
+}
+
+/// 二进制图片帧布局（小端）：
+/// - u8 消息类型 = WIRE_IMAGE_FRAME
+/// - str sessionId
+/// - u32 image_id
+/// - u64 generation
+/// - u32 width, u32 height
+/// - u8 format（0 RGB / 1 RGBA / 3 GrayAlpha / 4 Gray）
+/// - u32 pixel_bytes_len
+/// - bytes pixels
+pub fn encode_image_frame(session_id: &str, image_id: u32, image: &KittyImage) -> Vec<u8> {
+    let mut w = ByteWriter::new();
+    w.u8(WIRE_IMAGE_FRAME);
+    w.text(session_id);
+    w.u32(image_id);
+    w.u64(image.generation);
+    w.u32(image.width);
+    w.u32(image.height);
+    w.u8(image.format as u8);
+    w.u32(image.pixels.len() as u32);
+    w.buf.extend_from_slice(&image.pixels);
+    w.buf
 }
 
 /// 二进制渲染帧布局（小端）：
@@ -1394,6 +1584,317 @@ mod tests {
         engine.scroll(ScrollCommand::Bottom).expect("scroll bottom");
         let (_, bottom_offset, _, _) = engine.scrollbar_state().expect("scrollbar");
         assert!(bottom_offset > scrolled_offset);
+    }
+
+    fn png_fixture(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, width, height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().expect("png header");
+            writer.write_image_data(rgba).expect("png image data");
+        }
+        bytes
+    }
+
+    fn base64_bytes(data: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in data.chunks(3) {
+            let b0 = chunk[0];
+            let b1 = chunk.get(1).copied().unwrap_or(0);
+            let b2 = chunk.get(2).copied().unwrap_or(0);
+            out.push(TABLE[(b0 >> 2) as usize] as char);
+            out.push(TABLE[(((b0 & 3) << 4) | (b1 >> 4)) as usize] as char);
+            out.push(if chunk.len() > 1 {
+                TABLE[(((b1 & 15) << 2) | (b2 >> 6)) as usize] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 { TABLE[(b2 & 63) as usize] as char } else { '=' });
+        }
+        out
+    }
+
+    fn kitty_png_command(image_id: u32, png: &[u8]) -> Vec<u8> {
+        format!("\x1b_Ga=T,f=100,i={image_id},q=2;{}\x1b\\", base64_bytes(png)).into_bytes()
+    }
+
+    fn decode_image_frame_header(bytes: &[u8]) -> (String, u32, u64, u32, u32, u8, u32) {
+        assert_eq!(bytes[0], WIRE_IMAGE_FRAME);
+        let mut cursor = 1usize;
+        let read_u8 = |c: &mut usize| {
+            let v = bytes[*c];
+            *c += 1;
+            v
+        };
+        let read_u16 = |c: &mut usize| {
+            let v = u16::from_le_bytes([bytes[*c], bytes[*c + 1]]);
+            *c += 2;
+            v
+        };
+        let read_u32 = |c: &mut usize| {
+            let v = u32::from_le_bytes([bytes[*c], bytes[*c + 1], bytes[*c + 2], bytes[*c + 3]]);
+            *c += 4;
+            v
+        };
+        let read_u64 = |c: &mut usize| {
+            let v = u64::from_le_bytes([
+                bytes[*c],
+                bytes[*c + 1],
+                bytes[*c + 2],
+                bytes[*c + 3],
+                bytes[*c + 4],
+                bytes[*c + 5],
+                bytes[*c + 6],
+                bytes[*c + 7],
+            ]);
+            *c += 8;
+            v
+        };
+        let sid_len = read_u16(&mut cursor) as usize;
+        let sid = String::from_utf8(bytes[cursor..cursor + sid_len].to_vec()).expect("utf8 sid");
+        cursor += sid_len;
+        let image_id = read_u32(&mut cursor);
+        let generation = read_u64(&mut cursor);
+        let width = read_u32(&mut cursor);
+        let height = read_u32(&mut cursor);
+        let format = read_u8(&mut cursor);
+        let pixel_len = read_u32(&mut cursor);
+        let remaining = bytes.len() - cursor;
+        assert_eq!(pixel_len as usize, remaining);
+        (sid, image_id, generation, width, height, format, cursor as u32)
+    }
+
+    #[derive(Debug)]
+    struct DecodedPlacement {
+        image_id: u32,
+        image_generation: u64,
+        layer: u32,
+        source_width: u32,
+        source_height: u32,
+        pixel_width: u32,
+        pixel_height: u32,
+        kitty_kind: u32,
+    }
+
+    fn decode_frame_images(bytes: &[u8]) -> (Vec<DecodedPlacement>, u64) {
+        assert_eq!(bytes[0], WIRE_RENDER_FRAME);
+        let mut cursor = 1usize;
+        let read_u8 = |c: &mut usize| {
+            let v = bytes[*c];
+            *c += 1;
+            v
+        };
+        let read_u16 = |c: &mut usize| {
+            let v = u16::from_le_bytes([bytes[*c], bytes[*c + 1]]);
+            *c += 2;
+            v
+        };
+        let read_u32 = |c: &mut usize| {
+            let v = u32::from_le_bytes([bytes[*c], bytes[*c + 1], bytes[*c + 2], bytes[*c + 3]]);
+            *c += 4;
+            v
+        };
+        let read_u64 = |c: &mut usize| {
+            let v = u64::from_le_bytes([
+                bytes[*c],
+                bytes[*c + 1],
+                bytes[*c + 2],
+                bytes[*c + 3],
+                bytes[*c + 4],
+                bytes[*c + 5],
+                bytes[*c + 6],
+                bytes[*c + 7],
+            ]);
+            *c += 8;
+            v
+        };
+        let sid_len = read_u16(&mut cursor) as usize;
+        cursor += sid_len;
+        let flags = read_u8(&mut cursor);
+        cursor += 2 + 2 + 1;
+        cursor += 2 + 4 + 1 + 1;
+        cursor += 3 + 3 + 3 + 1;
+        if flags & 1 != 0 {
+            cursor += 256 * 3;
+        }
+        let row_count = read_u16(&mut cursor) as usize;
+        for _ in 0..row_count {
+            cursor += 4 + 1 + 2 + 2;
+            let cell_count = read_u16(&mut cursor) as usize;
+            for _ in 0..cell_count {
+                let len = read_u16(&mut cursor) as usize;
+                cursor += len;
+                cursor += 2 + 3 + 3;
+                let underline_present = read_u8(&mut cursor);
+                if underline_present != 0 {
+                    cursor += 3;
+                }
+                cursor += 1;
+            }
+        }
+        let image_count = read_u16(&mut cursor) as usize;
+        let mut placements = Vec::with_capacity(image_count);
+        for _ in 0..image_count {
+            let _protocol = read_u32(&mut cursor);
+            let image_id = read_u32(&mut cursor);
+            let image_generation = read_u64(&mut cursor);
+            let layer = read_u32(&mut cursor);
+            let _z = read_u32(&mut cursor);
+            let _viewport_col = read_u32(&mut cursor);
+            let _viewport_row = read_u32(&mut cursor);
+            let _grid_cols = read_u32(&mut cursor);
+            let _grid_rows = read_u32(&mut cursor);
+            let _cell_offset_x = read_u32(&mut cursor);
+            let _cell_offset_y = read_u32(&mut cursor);
+            let pixel_width = read_u32(&mut cursor);
+            let pixel_height = read_u32(&mut cursor);
+            let _source_x = read_u32(&mut cursor);
+            let _source_y = read_u32(&mut cursor);
+            let source_width = read_u32(&mut cursor);
+            let source_height = read_u32(&mut cursor);
+            let _kitty_placement_id = read_u32(&mut cursor);
+            let kitty_kind = read_u32(&mut cursor);
+            placements.push(DecodedPlacement {
+                image_id,
+                image_generation,
+                layer,
+                source_width,
+                source_height,
+                pixel_width,
+                pixel_height,
+                kitty_kind,
+            });
+        }
+        let placements_generation = read_u64(&mut cursor);
+        assert_eq!(cursor, bytes.len());
+        (placements, placements_generation)
+    }
+
+    #[test]
+    fn engine_streams_kitty_png_image_and_placement_metadata() {
+        let mut engine = TerminalEngine::new(20, 4).expect("engine");
+        engine.resize(20, 4, 10, 20).expect("resize");
+        let pixels = [255u8, 0, 0, 255, 0, 255, 0, 128];
+        let png = png_fixture(2, 1, &pixels);
+        engine.write_output(&kitty_png_command(7, &png));
+        let frame = engine.render_wire_frame("pty_test", true).expect("frame").expect("some");
+
+        let image_frames = engine.take_image_frames();
+        assert_eq!(image_frames.len(), 1);
+        let (sid, image_id, generation, width, height, format, pixel_offset) =
+            decode_image_frame_header(&image_frames[0]);
+        assert_eq!(sid, "pty_test");
+        assert_eq!(image_id, 7);
+        assert_eq!((width, height), (2, 1));
+        assert_eq!(format, 1);
+        assert_eq!(&image_frames[0][pixel_offset as usize..], &pixels);
+        assert!(generation > 0);
+
+        let (placements, placements_generation) = decode_frame_images(&frame);
+        assert!(placements_generation > 0);
+        assert_eq!(placements.len(), 1);
+        let placement = &placements[0];
+        assert_eq!(placement.image_id, 7);
+        assert_eq!(placement.image_generation, generation);
+        assert_eq!((placement.source_width, placement.source_height), (2, 1));
+        assert!(placement.pixel_width > 0 && placement.pixel_height > 0);
+        assert_eq!(placement.kitty_kind, 2);
+        let _ = placement.layer;
+
+        // Same generation should not be resent on subsequent frames.
+        engine.write_output(b"x");
+        let frame = engine.render_wire_frame("pty_test", false).expect("frame").expect("some");
+        assert!(engine.take_image_frames().is_empty());
+        let (placements, _) = decode_frame_images(&frame);
+        assert!(placements.iter().any(|placement| placement.image_id == 7));
+
+        // Replacing the image bumps the generation and streams new pixels.
+        let replacement_pixels = [0u8, 0, 255, 255, 10, 20, 30, 255];
+        let replacement_png = png_fixture(2, 1, &replacement_pixels);
+        engine.write_output(&kitty_png_command(7, &replacement_png));
+        let frame = engine.render_wire_frame("pty_test", false).expect("frame").expect("some");
+        let image_frames = engine.take_image_frames();
+        assert_eq!(image_frames.len(), 1);
+        let (_, image_id, new_generation, _, _, _, pixel_offset) =
+            decode_image_frame_header(&image_frames[0]);
+        assert_eq!(image_id, 7);
+        assert_ne!(new_generation, generation);
+        assert_eq!(&image_frames[0][pixel_offset as usize..], &replacement_pixels);
+        let (placements, _) = decode_frame_images(&frame);
+        let placement = placements.iter().find(|p| p.image_id == 7).expect("placement");
+        assert_eq!(placement.image_generation, new_generation);
+    }
+
+    #[test]
+    fn engine_ticks_kitty_animations_and_skips_hidden_sessions() {
+        let mut engine = TerminalEngine::new(20, 4).expect("engine");
+        engine.resize(20, 4, 10, 20).expect("resize");
+        assert_eq!(engine.sync_kitty_animation_at(0, false).expect("idle"), None);
+
+        let anim = "\x1b_Ga=T,f=32,i=2,s=1,v=1,q=2;/wAA/w==\x1b\\\
+            \x1b_Ga=f,f=32,i=2,s=1,v=1,z=40,q=2;AAD//w==\x1b\\\
+            \x1b_Ga=a,i=2,r=1,z=30,q=2\x1b\\\
+            \x1b_Ga=a,i=2,s=3,q=2\x1b\\";
+        engine.write_output(anim.as_bytes());
+        let next = engine.sync_kitty_animation_at(0, false).expect("tick").expect("playing");
+        assert!(next <= 40);
+        let before = engine.terminal.kitty_image(2).expect("lookup").expect("image");
+
+        assert_eq!(engine.sync_kitty_animation_at(30, true).expect("hidden"), None);
+        let hidden = engine.terminal.kitty_image(2).expect("lookup").expect("image");
+        assert_eq!(hidden.generation, before.generation);
+
+        let next = engine.sync_kitty_animation_at(30, false).expect("tick").expect("playing");
+        let advanced = engine.terminal.kitty_image(2).expect("lookup").expect("image");
+        assert_ne!(advanced.generation, before.generation);
+        assert_eq!(advanced.pixels, vec![0, 0, 255, 255]);
+        assert!(next > 0);
+
+        let frame = engine.render_wire_frame("pty_test", true).expect("frame").expect("some");
+        let image_frames = engine.take_image_frames();
+        assert_eq!(image_frames.len(), 1);
+        let (_, image_id, generation, _, _, _, pixel_offset) =
+            decode_image_frame_header(&image_frames[0]);
+        assert_eq!(image_id, 2);
+        assert_eq!(generation, advanced.generation);
+        assert_eq!(&image_frames[0][pixel_offset as usize..], &[0, 0, 255, 255]);
+        let (placements, _) = decode_frame_images(&frame);
+        assert!(placements.iter().any(|p| p.image_id == 2 && p.image_generation == generation));
+
+        engine.write_output(b"\x1b_Ga=a,i=2,s=1,q=2\x1b\\");
+        assert_eq!(engine.sync_kitty_animation_at(100, false).expect("stopped"), None);
+    }
+
+    #[test]
+    fn engine_treats_sixel_and_iterm2_images_as_unsupported() {
+        let mut engine = TerminalEngine::new(20, 4).expect("engine");
+        engine.write_output(b"before\x1bPq#0;2;100;0;0#0~-\x1b\\");
+        engine.write_output(b"\x1b]1337;File=inline=1:aGVsbG8=\x07after");
+        let frame = engine.render_wire_frame("pty_test", true).expect("frame").expect("some");
+        let rows = decode_frame_rows(&frame);
+        assert!(rows.iter().any(|(_, text)| text.contains("before")));
+        assert!(rows.iter().any(|(_, text)| text.contains("after")));
+        let (placements, _) = decode_frame_images(&frame);
+        assert!(placements.is_empty());
+        assert!(engine.take_image_frames().is_empty());
+    }
+
+    #[test]
+    fn animation_timer_fires_once_per_delay_until_cancelled() {
+        let (cmd_tx, mut cmd_rx) = mpsc::channel(8);
+        let schedule = spawn_animation_timer(cmd_tx);
+        let _ = schedule.send(Some(Duration::from_millis(1)));
+        assert!(matches!(cmd_rx.blocking_recv(), Some(EngineCommand::AnimationTick)));
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(cmd_rx.try_recv().is_err());
+        let _ = schedule.send(None);
+        let _ = schedule.send(Some(Duration::from_millis(1)));
+        assert!(matches!(cmd_rx.blocking_recv(), Some(EngineCommand::AnimationTick)));
+        drop(schedule);
     }
 
     #[test]
