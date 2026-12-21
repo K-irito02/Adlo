@@ -76,6 +76,7 @@ class FakeWebgl2 {
   bindTexture = vi.fn();
   texParameteri = vi.fn();
   texImage2D = vi.fn();
+  texSubImage2D = vi.fn();
   enable = vi.fn();
   blendFunc = vi.fn();
   viewport = vi.fn();
@@ -309,9 +310,71 @@ describe('terminal renderers', () => {
     expect(fakeGl?.drawArrays.mock.calls.length).toBeGreaterThanOrEqual(2);
     const atlasTexts = fake2d.fillText.mock.calls.map((call) => call[0]);
     expect(atlasTexts).toContain('=>');
+    // 文本图集使用局部 texSubImage2D 上传新增 tile，不再整张 canvas 重传 16 MiB。
+    expect(fakeGl?.texSubImage2D.mock.calls.length).toBeGreaterThan(0);
+    expect(
+      fakeGl?.texImage2D.mock.calls.every(
+        (call) => !(call[call.length - 1] instanceof HTMLCanvasElement),
+      ),
+    ).toBe(true);
     expect(host.querySelector('canvas')?.getAttribute('data-renderer')).toBe('webgl2');
     host.querySelector('canvas')?.dispatchEvent(new Event('webglcontextlost'));
     expect(onLost).toHaveBeenCalledTimes(1);
+    renderer.dispose();
+  });
+
+  it('WebGL2 atlas reuses cached tiles across frames and uploads only new tiles', () => {
+    const host = document.createElement('div');
+    const renderer = new TerminalWebglRenderer(host, () => {});
+    const screen = new TerminalScreen();
+    screen.applyFrame(makeFrame());
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      1,
+    );
+    renderer.resize(320, 160, 1);
+    const theme = {
+      background: '#000',
+      foreground: '#fff',
+      cursor: '#ff0',
+      selection: '#00f',
+    };
+    fake2d.fillText.mockClear();
+    fakeGl!.texSubImage2D.mockClear();
+    renderer.render(screen, metrics, theme);
+    const firstUploads = fakeGl!.texSubImage2D.mock.calls.length;
+    const firstDraws = fake2d.fillText.mock.calls.length;
+    expect(firstUploads).toBeGreaterThan(0);
+    expect(firstDraws).toBeGreaterThan(0);
+
+    fake2d.fillText.mockClear();
+    fakeGl!.texSubImage2D.mockClear();
+    renderer.render(screen, metrics, theme);
+    expect(fake2d.fillText).not.toHaveBeenCalled();
+    expect(fakeGl!.texSubImage2D).not.toHaveBeenCalled();
+
+    // 新增一行文本只上传新 run 的 tile。
+    const next = makeFrame();
+    next.rowsData = [
+      ...next.rowsData,
+      {
+        y: 2,
+        dirty: true,
+        cells: Array.from({ length: 4 }, (_, index) => ({
+          text: index < 5 ? ('new!'[index] ?? '') : '',
+          flags: 0,
+          fg: { r: 255, g: 255, b: 255 },
+          bg: { r: 0, g: 0, b: 0 },
+          selected: false,
+        })),
+      },
+    ];
+    next.rows = 3;
+    next.full = false;
+    screen.applyFrame(next);
+    renderer.render(screen, metrics, theme);
+    expect(fake2d.fillText).toHaveBeenCalled();
+    expect(fakeGl!.texSubImage2D).toHaveBeenCalled();
     renderer.dispose();
   });
 

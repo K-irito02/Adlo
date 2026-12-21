@@ -32,35 +32,41 @@ interface AtlasTile {
   cssHeight: number;
 }
 
-interface RunAtlas {
+interface PendingAtlasUpload {
+  sx: number;
+  sy: number;
   canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
+}
+
+interface RunAtlas {
   tiles: Map<string, AtlasTile>;
   cursorX: number;
   cursorY: number;
   rowHeight: number;
-  dirty: boolean;
+  /** 本帧新栅格化的 tile 画布，仅通过 texSubImage2D 局部上传后即释放。 */
+  pendingUploads: PendingAtlasUpload[];
+  /** 图集溢出重置计数：预打包期间检测到重置即从头重排，避免半帧引用失效坐标。 */
+  resetGeneration: number;
 }
 
 function createRunAtlas(): RunAtlas {
-  const canvas = document.createElement('canvas');
-  canvas.width = ATLAS_SIZE;
-  canvas.height = ATLAS_SIZE;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('text atlas 2D context unavailable');
-  }
-  ctx.textBaseline = 'alphabetic';
-  return { canvas, ctx, tiles: new Map(), cursorX: 0, cursorY: 0, rowHeight: 0, dirty: true };
+  return {
+    tiles: new Map(),
+    cursorX: 0,
+    cursorY: 0,
+    rowHeight: 0,
+    pendingUploads: [],
+    resetGeneration: 0,
+  };
 }
 
 function resetAtlas(atlas: RunAtlas): void {
   atlas.tiles.clear();
+  atlas.pendingUploads.length = 0;
   atlas.cursorX = 0;
   atlas.cursorY = 0;
   atlas.rowHeight = 0;
-  atlas.ctx.clearRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
-  atlas.dirty = true;
+  atlas.resetGeneration += 1;
 }
 
 function rasterizeRun(
@@ -69,17 +75,22 @@ function rasterizeRun(
   text: string,
   fontSpec: string,
   metrics: TerminalMetrics,
-  asciiOnly: boolean,
 ): AtlasTile | null {
   const cached = atlas.tiles.get(key);
   if (cached) {
     return cached;
   }
-  const { ctx } = atlas;
   const scale = metrics.dpr;
-  ctx.font = fontSpec;
-  ctx.fillStyle = '#fff';
-  const measured = ctx.measureText(text);
+  const canvas = document.createElement('canvas');
+  canvas.width = 1;
+  canvas.height = 1;
+  const measureCtx = canvas.getContext('2d');
+  if (!measureCtx) {
+    return null;
+  }
+  measureCtx.font = fontSpec;
+  measureCtx.fillStyle = '#fff';
+  const measured = measureCtx.measureText(text);
   // fontSpec 已按 dpr 放大；measureText 返回设备像素宽度，不可再次乘 scale。
   const measuredDevice = Math.ceil(measured.width);
   const tileWidth = measuredDevice + TEXTURE_PADDING * 2;
@@ -99,11 +110,18 @@ function rasterizeRun(
   const sy = atlas.cursorY;
   atlas.cursorX += tileWidth;
   atlas.rowHeight = Math.max(atlas.rowHeight, tileHeight);
-  ctx.save();
+
+  canvas.width = tileWidth;
+  canvas.height = tileHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return null;
+  }
+  ctx.textBaseline = 'alphabetic';
   ctx.font = fontSpec;
   ctx.fillStyle = '#fff';
-  ctx.fillText(text, sx + TEXTURE_PADDING, sy + TEXTURE_PADDING + metrics.baseline * scale);
-  ctx.restore();
+  ctx.fillText(text, TEXTURE_PADDING, TEXTURE_PADDING + metrics.baseline * scale);
+
   const tile: AtlasTile = {
     sx,
     sy,
@@ -112,10 +130,46 @@ function rasterizeRun(
     cssWidth: measured.width / scale,
     cssHeight: tileHeight / scale,
   };
-  void asciiOnly;
   atlas.tiles.set(key, tile);
-  atlas.dirty = true;
+  atlas.pendingUploads.push({ sx, sy, canvas });
   return tile;
+}
+
+/**
+ * 渲染前先检查可见视口文本 run 的 tile，缺失则补齐。
+ * 图集溢出重置会清空旧 tile，因此重置后从首行重新预打包一次，直到本轮 run 落在
+ * 同一代图集；随后建 quad 时引用的均是该代图集坐标。
+ */
+function prepareFrameTiles(
+  atlas: RunAtlas,
+  screen: TerminalScreen,
+  metrics: TerminalMetrics,
+): void {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const generation = atlas.resetGeneration;
+    let restarted = false;
+    for (let y = 0; y < screen.rows && !restarted; y += 1) {
+      const row = screen.rowsData[y];
+      if (!row) {
+        continue;
+      }
+      for (const run of buildTextRuns(row.cells, metrics)) {
+        if (run.style.invisible) {
+          continue;
+        }
+        const fontSpec = cellFontString(metrics, run.style, metrics.dpr);
+        const key = `${fontSpec}\u0000${run.text}`;
+        rasterizeRun(atlas, key, run.text, fontSpec, metrics);
+        if (atlas.resetGeneration !== generation) {
+          restarted = true;
+          break;
+        }
+      }
+    }
+    if (!restarted) {
+      return;
+    }
+  }
 }
 
 const VERTEX_SHADER = `#version 300 es
@@ -341,7 +395,17 @@ export class TerminalWebglRenderer implements TerminalRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.atlas.canvas);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      ATLAS_SIZE,
+      ATLAS_SIZE,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      null,
+    );
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
@@ -389,6 +453,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       return;
     }
     const activeImages = this.syncImageTextures(gl, screen, images);
+    prepareFrameTiles(this.atlas, screen, metrics);
     const background = parseCssColor(theme.background);
     gl.clearColor(background.r / 255, background.g / 255, background.b / 255, 1);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -494,7 +559,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
         }
         const fontSpec = cellFontString(metrics, style, metrics.dpr);
         const key = `${fontSpec}\u0000${run.text}`;
-        const tile = rasterizeRun(this.atlas, key, run.text, fontSpec, metrics, false);
+        const tile = rasterizeRun(this.atlas, key, run.text, fontSpec, metrics);
         const x = run.x * cellWidth - TEXTURE_PADDING / metrics.dpr;
         const y = top;
         const color = rgba(style.fg, style.faint ? 0.55 : 1);
@@ -598,10 +663,22 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       }
     }
 
-    if (this.atlas.dirty) {
+    if (this.atlas.pendingUploads.length > 0) {
+      // 仅上传本帧新增的 tile 区域（WebGL2 的 DOM canvas 重载），不再整张 16 MiB 重传。
+      gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.atlasTexture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.atlas.canvas);
-      this.atlas.dirty = false;
+      for (const upload of this.atlas.pendingUploads) {
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          upload.sx,
+          upload.sy,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          upload.canvas,
+        );
+      }
+      this.atlas.pendingUploads.length = 0;
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     this.drawImageLayer(activeImages, screen, metrics, IMAGE_LAYER_BELOW_BACKGROUND);

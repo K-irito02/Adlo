@@ -1,5 +1,7 @@
 # 终端拖拽缩放冻结网格，光标行由模拟器重排
 
+> 2026-12-22 更新：本决策的拖拽冻结策略与 xterm 光标 reflow 已废弃；xterm 路径由 [0057](./0057-terminal-engine-libghostty-vt.md) 删除，连续 resize / 滚动条交互由 [0058](./0058-terminal-continuous-resize-and-smooth-scroll.md) 取代。以下保留历史记录。
+
 ## 背景
 
 拖拽终端/右面板宽度时，旧策略按 60ms 限频提交 shell 网格、TUI 冻结 100ms 后提交。长提示符的折行点在拖动中反复变化，提示符持续左右抖动；PTY 的 250ms 上报去抖又会让 emulator 先变宽、shell 仍按旧宽度处理紧接着的按键。

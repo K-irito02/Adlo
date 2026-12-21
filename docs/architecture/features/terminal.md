@@ -10,12 +10,12 @@
 | 运行时单例 | `frontend/src/app/features/terminal/terminalPtyRuntime.ts` | PTY 创建/kill/激活、`pwd`/终止事件订阅、标签目录与输入缓冲 |
 | 会话账本 | `frontend/src/app/features/terminal/terminalSessionRegistry.ts` | created / live / retired 身份与 dims；teardown 策略的唯一账本 |
 | 传输适配 | `frontend/src/app/features/terminal/terminalTransport.ts`、`shared/ipc/pty-ws.ts` | 桌面/浏览器共用的 `/pty` WebSocket 客户端：行为一致的终端命令、控制事件与二进制渲染/图片帧 |
-| 终端时钟 | `frontend/src/app/features/terminal/terminalTiming.ts` | resize 稳定、PTY 就绪轮询与帧调度常量 |
-| 尺寸控制 | `frontend/src/app/features/terminal/terminalResizeController.ts` | rAF 合并尺寸请求、拖拽期冻结、停止变化后提交一次 |
+| 终端时钟 | `frontend/src/app/features/terminal/terminalTiming.ts` | PTY 就绪轮询与帧调度常量 |
+| 尺寸控制 | `frontend/src/app/features/terminal/terminalResizeController.ts` | rAF 合并尺寸请求，每帧至多提交一次最新网格（无冻结窗口；对标 Ghostty 连续 resize） |
 | 视图 Hook | `frontend/src/app/features/terminal/useTerminalPtyLifecycle.ts`、`useTerminalPaneController.ts` | 启动单例、活动标签激活 effect、转发输入/缩放/kill；面板与中心共用的窗格动作 |
 | 视图组件 | `components/terminal/TerminalView.tsx`、`TerminalPaneView.tsx` | 单窗口渲染（WebGL2 主 / Canvas2D 降级）、输入与 IME 覆盖层、选区/复制粘贴、查找栏、无障碍语义层、错误提示 |
 | 模型 | `features/terminal/model/terminalScreen.ts`、`terminalSelection.ts`、`terminalImageCache.ts` | 帧/差分应用、选区计算、Kitty 图片有界缓存 |
-| 渲染器 | `features/terminal/renderer/terminalWebglRenderer.ts`、`terminalCanvas2dRenderer.ts`、`terminalFont.ts`、`terminalRendererTypes.ts`、`terminalImageGeometry.ts` | 字形图集/纹理缓存、连字 shaping、颜色/光标/选区/搜索/Kitty 图层绘制与共享布局 |
+| 渲染器 | `features/terminal/renderer/terminalWebglRenderer.ts`、`terminalCanvas2dRenderer.ts`、`terminalFont.ts`、`terminalRendererTypes.ts`、`terminalImageGeometry.ts` | 文本 run tile 图集（局部 `texSubImage2D` 上传与整帧预打包）、连字 shaping、颜色/光标/选区/搜索/Kitty 图层绘制与共享布局 |
 | 协议 | `shared/ipc/terminal-protocol.ts` | 二进制帧解码：渲染帧 `0x01`（全量/脏行差分、palette、cursor、placement 元数据）与图片像素帧 `0x02` |
 | 性能计数 | `features/terminal/terminalPerfCounters.ts`、`app/utils/appPerfMetrics.ts` | 帧/字节/绘制耗时/可见性计数，接入 `window.__adlPerf` 与 `perf-logs-*.jsonl` |
 | 网格/布局 | `components/terminal/TerminalPaneGrid.tsx`、`features/terminal/useTerminalPaneLayout.ts`、`terminalPaneLayout.ts` | 均分/自由布局、边界拖拽、按标签持久化 |
@@ -38,9 +38,10 @@
 
 ## 尺寸策略
 
-- **拖拽期冻结**：连续变化期间不请求网格更新；尺寸安静 `TERMINAL_RESIZE_SETTLE_MS`（120ms）后调用一次 `resize`。`TerminalView` 在后端匹配几何帧到达前丢弃旧几何帧，避免旧网格帧落入新网格。
-- **渲染与几何**：后端 `RenderState` 按引擎实际列/行输出全量或脏行差分；`TerminalScreen.applyFrame` 维护视口行、颜色、光标与图片 placement，渲染器在 rAF 中按共享 metrics 绘制。
+- **连续 resize（对标 Ghostty）**：`ResizeObserver` / 窗口 resize / 字体度量变化触发按 rAF 合并的 `requestFit`，每个动画帧至多测量并提交一次最新网格（同尺寸去重），不设静默冻结窗口。`TerminalView` 同时在 rAF 中按宿主新尺寸重设画布 backing 并重绘旧网格，随后后端 reflow 帧按到达顺序连续收敛；拖拽时内容跟随宽度连续重排。视觉与交互模型见 ADR 0058。
+- **渲染与几何**：后端 `RenderState` 按引擎实际列/行输出全量或脏行差分；`TerminalScreen.applyFrame` 维护视口行、颜色、光标与图片 placement（全量帧直接复用帧内行数据避免整屏空白 cell 预分配），渲染器在 rAF 中按共享 metrics 绘制。WebGL2 文本图集按新增 tile 局部 `texSubImage2D` 上传，图集溢出时在整帧预打包阶段重置重排，不再整图重传。
 - **最小化/隐藏/视口坍缩**：`shouldFitTerminal` 跳过零尺寸/隐藏/坍缩视口测量（最小化实测 144×19，容器被 CSS 最小尺寸托到约 200×120），恢复可见后由 ResizeObserver / `visibilitychange` / 窗口 `resize` 重新收敛；隐藏视图不绘制，后端隐藏会话按 200 ms 节流帧发送。
+- **滚动与滚轮交互**：垂直滚动条拖拽采用本地乐观浮点 offset（不等待后端回包）、指针移动按 rAF 合并，每帧至多发送一个 `scroll row` 且目标行变化才发送；拖动中后端旧 offset 不覆盖本地拇指，松手后保持预览到目标行确认（500ms 超时兜底），点击轨道即时本地定位。滚轮/触控板 delta 在 rAF 内累加合并为一次 `scroll delta`；鼠标跟踪模式 four/five 保持不变。
 - **PSReadLine 限制**：放宽已折行的提示符后，PSReadLine 缓存的 `_initialX` 仍可能把输入写到旧列；终端侧无法恢复（上游 `#3637`，Windows Terminal/VS Code 同样复现）。边界与临时规避见 [psreadline-resize-anchor-2026-12-13.md](../../knowledge-base/interaction/terminal/psreadline-resize-anchor-2026-12-13.md)。
 
 ## 输出链路（Windows ConPTY）

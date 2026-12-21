@@ -142,7 +142,7 @@ afterEach(() => {
 });
 
 describe('TerminalView', () => {
-  it('measures grid, requests resize, filters stale frames and renders matching frame', async () => {
+  it('measures grid, requests resize per frame and renders continuous reflow frames', async () => {
     const { transport, emitFrame } = makeTransport();
     const onResize = vi.fn();
     const onRendererChange = vi.fn();
@@ -182,12 +182,15 @@ describe('TerminalView', () => {
     const renderMock = fakeRenderer.render as ReturnType<typeof vi.fn>;
     renderMock.mockClear();
 
-    emitFrame(makeFrame(expected.cols - 5, expected.rows - 1, 'STALE'));
+    emitFrame(makeFrame(expected.cols - 5, expected.rows - 1, 'INTERMEDIATE'));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20);
     });
-    expect(renderMock).not.toHaveBeenCalled();
+    expect(renderMock).toHaveBeenCalled();
+    const intermediate = renderMock.mock.calls.at(-1)?.[0] as { rowText: (y: number) => string };
+    expect(intermediate.rowText(0)).toContain('INTERMEDIATE');
 
+    renderMock.mockClear();
     emitFrame(makeFrame(expected.cols, expected.rows, 'FRESH'));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20);
@@ -452,12 +455,14 @@ describe('TerminalView', () => {
     expect(rightDown.defaultPrevented).toBe(false);
   });
 
-  it('redraws canvas at new host size immediately during resize debounce (no CSS stretch)', async () => {
+  it('coalesces continuous host resizes into one commit per frame and redraws canvas without stretch', async () => {
     const { transport } = makeTransport();
     const onResize = vi.fn();
     const { container } = render(
       <TerminalView
         sessionId="s1"
+        fontFamily="monospace"
+        fontSize={13}
         transport={transport}
         rendererOptions={rendererOptions}
         onResize={onResize}
@@ -467,22 +472,45 @@ describe('TerminalView', () => {
     const fakeRenderer = rendererOptions.createRenderer.mock.results[0]?.value as TerminalRenderer;
     const resizeMock = fakeRenderer.resize as ReturnType<typeof vi.fn>;
     resizeMock.mockClear();
+    onResize.mockClear();
 
+    // 同一帧内多次尺寸变化：只按最新尺寸提交一次后端 resize（不等待 settle）。
     setHostSize(host, 800, 400);
+    act(() => {
+      resizeObservers().forEach((observer) => observer.trigger());
+    });
+    setHostSize(host, 900, 450);
     act(() => {
       resizeObservers().forEach((observer) => observer.trigger());
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20);
     });
-    // 尺寸冻结期（120ms settle 前）画布 backing 已按新宿主尺寸重设，避免 CSS 拉伸旧帧。
-    expect(resizeMock).toHaveBeenCalledWith(800, 400, expect.any(Number));
-    expect(onResize).not.toHaveBeenCalled();
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(200);
+    const latest = proposeTerminalGrid(900, 450, {
+      fontFamily: 'monospace',
+      fontSize: 13,
+      ligatures: true,
     });
-    expect(onResize).toHaveBeenCalled();
+    expect(onResize).toHaveBeenCalledTimes(1);
+    expect(onResize).toHaveBeenLastCalledWith(latest.cols, latest.rows);
+    expect(resizeMock).toHaveBeenCalledWith(900, 450, expect.any(Number));
+
+    // 下一帧尺寸继续变化：立即再次提交（连续重排，无 120ms 冻结）。
+    setHostSize(host, 840, 420);
+    act(() => {
+      resizeObservers().forEach((observer) => observer.trigger());
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const nextGrid = proposeTerminalGrid(840, 420, {
+      fontFamily: 'monospace',
+      fontSize: 13,
+      ligatures: true,
+    });
+    expect(onResize).toHaveBeenCalledTimes(2);
+    expect(onResize).toHaveBeenLastCalledWith(nextGrid.cols, nextGrid.rows);
+    expect(resizeMock).toHaveBeenLastCalledWith(840, 420, expect.any(Number));
   });
 
   it('stops drawing while hidden and redraws latest state when visible', async () => {
@@ -1006,7 +1034,15 @@ describe('TerminalView', () => {
       }) as DOMRect;
 
     fireEvent.wheel(host, { deltaY: -120 });
-    expect(transport.scroll).toHaveBeenCalledWith({ action: 'delta', delta: -9 });
+    fireEvent.wheel(host, { deltaY: -120 });
+    // 同一帧内滚轮增量合并为一次 scroll delta（不再逐事件触发后端）。
+    expect(transport.scroll).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(transport.scroll).toHaveBeenCalledTimes(1);
+    expect(transport.scroll).toHaveBeenCalledWith({ action: 'delta', delta: -18 });
+    (transport.scroll as ReturnType<typeof vi.fn>).mockClear();
 
     act(() => {
       emitEvent({
@@ -1032,10 +1068,172 @@ describe('TerminalView', () => {
         y: 0,
       }) as DOMRect;
     const thumb = bar.querySelector('[data-scrollbar-thumb]') as HTMLDivElement;
+    expect(thumb.style.top).toBe('10%');
+
     fireEvent.pointerDown(thumb, { pointerId: 5, clientY: 100, button: 0 });
     fireEvent.pointerMove(bar, { pointerId: 5, clientY: 150, buttons: 1 });
+    // 指针事件先更新本地预览，rAF 合并后拇指立即跟到目标位置并提交目标行。
+    expect(transport.scroll).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(transport.scroll).toHaveBeenCalledTimes(1);
     expect(transport.scroll).toHaveBeenLastCalledWith({ action: 'row', row: 30 });
+    expect(thumb.style.top).toBe('30%');
+
+    // 同一行内继续移动不重复发同 row 请求，但拇指仍按浮点位置连续跟随指针。
+    fireEvent.pointerMove(bar, { pointerId: 5, clientY: 151, buttons: 1 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(transport.scroll).toHaveBeenCalledTimes(1);
+    expect(thumb.style.top).toBe('30.4%');
+
+    // 拖动中后端返回的旧 offset 不覆盖本地拇指预览。
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 12,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    expect(thumb.style.top).toBe('30.4%');
+
+    fireEvent.pointerMove(bar, { pointerId: 5, clientY: 160, buttons: 1 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(transport.scroll).toHaveBeenLastCalledWith({ action: 'row', row: 34 });
+    expect(thumb.style.top).toBe('34%');
     fireEvent.pointerUp(bar, { pointerId: 5 });
+
+    // 松手后中间 offset 回执不拉回拇指；确认目标行后同步权威状态。
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 30,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    expect(thumb.style.top).toBe('34%');
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 34,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    expect(thumb.style.top).toBe('34%');
+  });
+
+  it('jumps optimistically on scrollbar track click and coalesces rapid pointer moves', async () => {
+    const { transport, emitEvent } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 0,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    const bar = container.querySelector('[data-terminal-scrollbar]') as HTMLDivElement;
+    bar.getBoundingClientRect = () =>
+      ({
+        left: 786,
+        top: 0,
+        width: 14,
+        height: 200,
+        right: 800,
+        bottom: 200,
+        x: 786,
+        y: 0,
+      }) as DOMRect;
+    const thumb = bar.querySelector('[data-scrollbar-thumb]') as HTMLDivElement;
+
+    // 点轨道中点：本地拇指立刻跳到 40%（offset=40，可用行程 80%），rAF 后只发一次目标行 56。
+    fireEvent.pointerDown(bar, { pointerId: 7, clientY: 100, button: 0 });
+    expect(thumb.style.top).toBe('40%');
+    fireEvent.pointerMove(bar, { pointerId: 7, clientY: 120, buttons: 1 });
+    fireEvent.pointerMove(bar, { pointerId: 7, clientY: 140, buttons: 1 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    // 中点 40 行 → 140px 对应 40 + 40/200*80 = 56 行。
+    expect(transport.scroll).toHaveBeenCalledTimes(1);
+    expect(transport.scroll).toHaveBeenLastCalledWith({ action: 'row', row: 56 });
+    expect(thumb.style.top).toBe('56%');
+    fireEvent.pointerUp(bar, { pointerId: 7 });
+  });
+
+  it('keeps optimistic scrollbar thumb until target row confirms, then falls back on timeout', async () => {
+    const { transport, emitEvent } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 10,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    const bar = container.querySelector('[data-terminal-scrollbar]') as HTMLDivElement;
+    bar.getBoundingClientRect = () =>
+      ({
+        left: 786,
+        top: 0,
+        width: 14,
+        height: 200,
+        right: 800,
+        bottom: 200,
+        x: 786,
+        y: 0,
+      }) as DOMRect;
+    const thumb = bar.querySelector('[data-scrollbar-thumb]') as HTMLDivElement;
+    fireEvent.pointerDown(thumb, { pointerId: 9, clientY: 100, button: 0 });
+    fireEvent.pointerMove(bar, { pointerId: 9, clientY: 150, buttons: 1 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(transport.scroll).toHaveBeenLastCalledWith({ action: 'row', row: 30 });
+    expect(thumb.style.top).toBe('30%');
+    fireEvent.pointerUp(bar, { pointerId: 9 });
+
+    // 后端只回了中间 offset（12）：保持松手预览 30%。
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 12,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    expect(thumb.style.top).toBe('30%');
+
+    // 目标行回执丢失：超时兜底回到最近权威 offset（12 → top 12%）。
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(thumb.style.top).toBe('12%');
   });
 
   it('syncs theme changes to backend and re-requests grid on font size change', async () => {

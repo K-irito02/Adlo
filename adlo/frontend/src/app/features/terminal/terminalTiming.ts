@@ -3,11 +3,8 @@
  *
  * 此前四个延迟散落在各模块：resize 稳定 120ms、PTY 容器就绪轮询 100ms / 1000ms 上限、
  * 写入与网格提交各自的 rAF。这里集中声明时间常量与帧调度，模块只按语义取用；
- * 测试仍可注入自己的 timing（resize controller 保留 timing 参数）。
+ * resize 已改为按 rAF 连续合并提交（Ghostty 式），不再有静默冻结延迟。
  */
-
-/** 尺寸停止变化多久后提交一次网格。 */
-export const TERMINAL_RESIZE_SETTLE_MS = 120;
 
 /** 渲染器切换后补一次 fit（字符宽度度量不同）。 */
 export const TERMINAL_RENDERER_REFIT_MS = 80;

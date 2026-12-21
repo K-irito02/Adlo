@@ -74,33 +74,56 @@ export class TerminalScreen {
     this.images = frame.images;
     this.imagePlacementsGeneration = frame.imagePlacementsGeneration;
 
+    const normalizeCells = (cells: TerminalCell[]): TerminalCell[] => {
+      if (cells.length === this.cols) {
+        return cells;
+      }
+      if (cells.length > this.cols) {
+        return cells.slice(0, this.cols);
+      }
+      while (cells.length < this.cols) {
+        cells.push(blankCell(this.colors.foreground, this.colors.background));
+      }
+      return cells;
+    };
+
     const nextDirty: number[] = [];
     if (resetGrid) {
       this.cols = frame.cols;
       this.rows = frame.rows;
-      this.rowsData = Array.from({ length: frame.rows }, (_, y) =>
-        blankRow(y, frame.cols, this.colors),
-      );
+      const nextRows = new Array<TerminalRow | undefined>(frame.rows);
+      for (const row of frame.rowsData) {
+        if (!Number.isInteger(row.y) || row.y < 0 || row.y >= this.rows) {
+          continue;
+        }
+        nextRows[row.y] = {
+          y: row.y,
+          dirty: row.dirty,
+          selection: row.selection,
+          cells: normalizeCells(row.cells),
+        };
+      }
+      for (let y = 0; y < frame.rows; y += 1) {
+        if (!nextRows[y]) {
+          nextRows[y] = blankRow(y, frame.cols, this.colors);
+        }
+      }
+      this.rowsData = nextRows as TerminalRow[];
       this.dirtyRows = [];
     } else {
       this.dirtyRows = [];
-    }
-
-    for (const row of frame.rowsData) {
-      if (!Number.isInteger(row.y) || row.y < 0 || row.y >= this.rows) {
-        continue;
+      for (const row of frame.rowsData) {
+        if (!Number.isInteger(row.y) || row.y < 0 || row.y >= this.rows) {
+          continue;
+        }
+        this.rowsData[row.y] = {
+          y: row.y,
+          dirty: row.dirty,
+          selection: row.selection,
+          cells: normalizeCells(row.cells),
+        };
+        nextDirty.push(row.y);
       }
-      const cells = row.cells.slice(0, this.cols);
-      while (cells.length < this.cols) {
-        cells.push(blankCell(this.colors.foreground, this.colors.background));
-      }
-      this.rowsData[row.y] = {
-        y: row.y,
-        dirty: row.dirty,
-        selection: row.selection,
-        cells,
-      };
-      nextDirty.push(row.y);
     }
     if (frame.full || resized) {
       this.revision += 1;

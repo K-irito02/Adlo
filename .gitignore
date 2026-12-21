@@ -78,6 +78,8 @@ docs/roadmap/
 
 # External reference code (not part of the project, for learning/reference only)
 references/bklit-ui/
+# 外部参考项目（仅本地调研，不入库；含 ghostty 等上游源码）
+docs/参考/
 
 # CodeGraph local knowledge graph (SQLite, regenerable via `codegraph init`)
 .codegraph/

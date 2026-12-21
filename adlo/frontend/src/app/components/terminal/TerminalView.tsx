@@ -64,8 +64,33 @@ const EMPTY_SEARCH_RESULT = {
   matches: [] as TerminalSearchHighlight['matches'],
 };
 
-const RESIZE_CONFIRM_TIMEOUT_MS = 2000;
+interface PendingRelease {
+  expectedRow: number;
+  previewOffset: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+interface ScrollbarViewState {
+  total: number;
+  offset: number;
+  len: number;
+  mouseTracking: boolean;
+}
+
+interface ScrollbarDragState {
+  pointerId: number;
+  startY: number;
+  startOffset: number;
+  trackHeight: number;
+  maxOffset: number;
+  previewOffset: number;
+  lastSentRow: number | null;
+  rafId: number | null;
+}
+
 const SEMANTIC_UPDATE_INTERVAL_MS = 150;
+/** 松手后等待后端确认目标行的兜底超时（ms）；确认前保持本地预览避免拇指回弹。 */
+const SCROLLBAR_RELEASE_TIMEOUT_MS = 500;
 
 function estimateFrameBytes(frame: TerminalRenderFrame): number {
   let bytes = 0;
@@ -155,12 +180,6 @@ interface TerminalViewProps {
   onRendererChange?: (kind: TerminalRenderer['kind']) => void;
 }
 
-interface PendingGrid {
-  cols: number;
-  rows: number;
-  timer: ReturnType<typeof setTimeout>;
-}
-
 export function TerminalView({
   sessionId,
   className,
@@ -229,22 +248,35 @@ export function TerminalView({
   const themeRef = useRef<TerminalRenderTheme>(readTerminalRenderTheme());
   const rafRef = useRef<number | null>(null);
   const dirtyRef = useRef(true);
-  const pendingGridRef = useRef<PendingGrid | null>(null);
-  const lastRequestedGridRef = useRef<{ cols: number; rows: number } | null>(null);
   const hostVisibleRef = useRef(hostVisible);
   const transportRef = useRef<TerminalTransport | null>(null);
   const callbacksRef = useRef({ onResize, onCwd, onTitle, onBell, onRendererChange });
   const selectionRef = useRef<TerminalSelection | null>(null);
-  const scrollbarRef = useRef({ total: 0, offset: 0, len: 0, mouseTracking: false });
-  const [scrollbar, setScrollbar] = useState({ total: 0, offset: 0, len: 0, mouseTracking: false });
+  /** 后端最近确认的滚动条状态（权威，用于把本地预览行映射与回执对齐）。 */
+  const scrollbarRef = useRef<ScrollbarViewState>({
+    total: 0,
+    offset: 0,
+    len: 0,
+    mouseTracking: false,
+  });
+  /** 当前渲染的滚动条状态（拖拽期间为本地浮点预览）。 */
+  const scrollbarViewRef = useRef<ScrollbarViewState>({
+    total: 0,
+    offset: 0,
+    len: 0,
+    mouseTracking: false,
+  });
+  const [scrollbar, setScrollbar] = useState<ScrollbarViewState>({
+    total: 0,
+    offset: 0,
+    len: 0,
+    mouseTracking: false,
+  });
   const [scrollbarDragging, setScrollbarDragging] = useState(false);
-  const scrollbarDragRef = useRef<{
-    pointerId: number;
-    startY: number;
-    startOffset: number;
-    trackHeight: number;
-    maxOffset: number;
-  } | null>(null);
+  const scrollbarDragRef = useRef<ScrollbarDragState | null>(null);
+  const scrollbarReleaseRef = useRef<PendingRelease | null>(null);
+  const wheelRafRef = useRef<number | null>(null);
+  const pendingWheelDeltaRef = useRef(0);
   const lastThemeKeyRef = useRef('');
   const dragRef = useRef<{
     mode: 'select' | 'mouse';
@@ -529,6 +561,94 @@ export function TerminalView({
     });
   }, [drawNow, isHiddenNow]);
 
+  const publishScrollbarView = useCallback((next: ScrollbarViewState): void => {
+    const prev = scrollbarViewRef.current;
+    if (
+      prev.total === next.total &&
+      prev.offset === next.offset &&
+      prev.len === next.len &&
+      prev.mouseTracking === next.mouseTracking
+    ) {
+      return;
+    }
+    scrollbarViewRef.current = next;
+    setScrollbar(next);
+  }, []);
+
+  const clearScrollbarRelease = useCallback((): void => {
+    const pending = scrollbarReleaseRef.current;
+    if (!pending) {
+      return;
+    }
+    clearTimeout(pending.timer);
+    scrollbarReleaseRef.current = null;
+  }, []);
+
+  /**
+   * 每帧至多触发一次：按最新本地预览位置更新拇指并把目标行提交后端。
+   * 目标行未变化时不发 scroll 命令（对标 Ghostty `lastSentRow` 去重）。
+   */
+  const flushScrollbarDrag = useCallback(
+    (drag: ScrollbarDragState): void => {
+      if (drag.rafId !== null) {
+        cancelAnimationFrame(drag.rafId);
+        drag.rafId = null;
+      }
+      const confirmed = scrollbarRef.current;
+      const maxOffset = Math.max(0, confirmed.total - confirmed.len);
+      const preview = Math.max(0, Math.min(maxOffset, drag.previewOffset));
+      drag.previewOffset = preview;
+      const row = Math.max(0, Math.min(maxOffset, Math.round(preview)));
+      if (row !== drag.lastSentRow) {
+        drag.lastSentRow = row;
+        if (selectionRef.current) {
+          selectionRef.current = null;
+          scheduleDraw();
+        }
+        transportRef.current?.scroll({ action: 'row', row });
+      }
+      publishScrollbarView({ ...confirmed, offset: preview });
+    },
+    [publishScrollbarView, scheduleDraw],
+  );
+
+  const scheduleScrollbarDragFlush = useCallback(
+    (drag: ScrollbarDragState): void => {
+      if (drag.rafId !== null) {
+        return;
+      }
+      drag.rafId = requestAnimationFrame(() => {
+        drag.rafId = null;
+        if (scrollbarDragRef.current === drag) {
+          flushScrollbarDrag(drag);
+        }
+      });
+    },
+    [flushScrollbarDrag],
+  );
+
+  const flushWheelScroll = useCallback((): void => {
+    if (wheelRafRef.current !== null) {
+      cancelAnimationFrame(wheelRafRef.current);
+      wheelRafRef.current = null;
+    }
+    const delta = pendingWheelDeltaRef.current;
+    pendingWheelDeltaRef.current = 0;
+    if (delta !== 0) {
+      transportRef.current?.scroll({ action: 'delta', delta });
+    }
+  }, []);
+
+  const scheduleWheelFlush = useCallback((): void => {
+    if (wheelRafRef.current !== null) {
+      return;
+    }
+    wheelRafRef.current = requestAnimationFrame(() => {
+      wheelRafRef.current = null;
+      flushWheelScroll();
+    });
+  }, [flushWheelScroll]);
+
   // Renderer lifecycle: WebGL2 primary, Canvas2D fallback and context-loss fallback.
   useEffect(() => {
     const host = hostRef.current;
@@ -656,15 +776,6 @@ export function TerminalView({
       if (sessionId && frame.sessionId !== sessionId) {
         return;
       }
-      const pending = pendingGridRef.current;
-      if (pending && (frame.cols !== pending.cols || frame.rows !== pending.rows)) {
-        // 当前实现丢弃旧几何帧，等待后端 resize 后的匹配帧。
-        return;
-      }
-      if (pending && frame.cols === pending.cols && frame.rows === pending.rows) {
-        clearTimeout(pending.timer);
-        pendingGridRef.current = null;
-      }
       screenRef.current.applyFrame(frame);
       imageCacheRef.current?.prune(new Set(frame.images.map((placement) => placement.imageId)));
       const perfBytes = estimateFrameBytes(frame);
@@ -687,22 +798,36 @@ export function TerminalView({
       } else if (event.kind === 'bell') {
         callbacksRef.current.onBell?.();
       } else if (event.kind === 'scrollbar') {
-        const next = {
+        const next: ScrollbarViewState = {
           total: event.total,
           offset: event.offset,
           len: event.len,
           mouseTracking: event.mouseTracking,
         };
-        const prev = scrollbarRef.current;
-        if (
-          prev.total !== next.total ||
-          prev.offset !== next.offset ||
-          prev.len !== next.len ||
-          prev.mouseTracking !== next.mouseTracking
-        ) {
-          scrollbarRef.current = next;
-          setScrollbar(next);
+        scrollbarRef.current = next;
+        const drag = scrollbarDragRef.current;
+        if (drag) {
+          // 拖动中不让后端旧 offset 覆盖本地预览（对标 Ghostty live scroll 不抢用户位置）。
+          const maxOffset = Math.max(0, next.total - next.len);
+          drag.previewOffset = Math.max(0, Math.min(maxOffset, drag.previewOffset));
+          publishScrollbarView({ ...next, offset: drag.previewOffset });
+          return;
         }
+        const pending = scrollbarReleaseRef.current;
+        if (pending) {
+          if (next.offset === pending.expectedRow) {
+            clearScrollbarRelease();
+            publishScrollbarView(next);
+          } else {
+            const maxOffset = Math.max(0, next.total - next.len);
+            publishScrollbarView({
+              ...next,
+              offset: Math.max(0, Math.min(maxOffset, pending.previewOffset)),
+            });
+          }
+          return;
+        }
+        publishScrollbarView(next);
       } else if (event.kind === 'search') {
         if (!searchOpenRef.current || event.query !== searchQueryRef.current) {
           return;
@@ -725,14 +850,12 @@ export function TerminalView({
     return () => {
       unsubFrames();
       unsubEvents();
-      if (pendingGridRef.current) {
-        clearTimeout(pendingGridRef.current.timer);
-        pendingGridRef.current = null;
-      }
     };
   }, [
+    clearScrollbarRelease,
     effectiveTransport,
     positionImeOverlays,
+    publishScrollbarView,
     scheduleDraw,
     scheduleSemanticUpdate,
     sessionId,
@@ -776,18 +899,41 @@ export function TerminalView({
     setSearchQuery('');
     searchHighlightRef.current = null;
     setSearchResult({ ...EMPTY_SEARCH_RESULT });
-    scrollbarRef.current = { total: 0, offset: 0, len: 0, mouseTracking: false };
-    setScrollbar({ total: 0, offset: 0, len: 0, mouseTracking: false });
-    lastRequestedGridRef.current = null;
+    const resetScrollbar = { total: 0, offset: 0, len: 0, mouseTracking: false };
+    scrollbarRef.current = resetScrollbar;
+    scrollbarViewRef.current = resetScrollbar;
+    scrollbarDragRef.current = null;
+    scrollbarReleaseRef.current = null;
+    setScrollbar(resetScrollbar);
+    setScrollbarDragging(false);
+    if (wheelRafRef.current !== null) {
+      cancelAnimationFrame(wheelRafRef.current);
+      wheelRafRef.current = null;
+    }
+    pendingWheelDeltaRef.current = 0;
     semanticLastTextRef.current = '';
     semanticLastCursorRef.current = '';
     semanticLastUpdateRef.current = 0;
     positionImeOverlays();
     scheduleSemanticUpdate();
     scheduleDraw();
-  }, [sessionId, positionImeOverlays, scheduleDraw, scheduleSemanticUpdate]);
+    return () => {
+      const drag = scrollbarDragRef.current;
+      if (drag?.rafId != null) {
+        cancelAnimationFrame(drag.rafId);
+        drag.rafId = null;
+      }
+      scrollbarDragRef.current = null;
+      clearScrollbarRelease();
+      if (wheelRafRef.current !== null) {
+        cancelAnimationFrame(wheelRafRef.current);
+        wheelRafRef.current = null;
+      }
+      pendingWheelDeltaRef.current = 0;
+    };
+  }, [clearScrollbarRelease, positionImeOverlays, scheduleDraw, scheduleSemanticUpdate, sessionId]);
 
-  // Resize measurement -> backend resize -> frame confirmation.
+  // Resize measurement -> per-rAF coalesced backend resize (continuous reflow, Ghostty-style).
   useEffect(() => {
     const host = hostRef.current;
     if (!host) {
@@ -806,21 +952,8 @@ export function TerminalView({
     };
     const controller = new TerminalResizeController({
       canFit: () => host.isConnected && shouldFitTerminal(host),
-      isTui: () => false,
       measure: measureGrid,
       apply: (dims) => {
-        const previous = lastRequestedGridRef.current;
-        if (previous && previous.cols === dims.cols && previous.rows === dims.rows) {
-          return;
-        }
-        lastRequestedGridRef.current = { cols: dims.cols, rows: dims.rows };
-        if (pendingGridRef.current) {
-          clearTimeout(pendingGridRef.current.timer);
-        }
-        const timer = setTimeout(() => {
-          pendingGridRef.current = null;
-        }, RESIZE_CONFIRM_TIMEOUT_MS);
-        pendingGridRef.current = { cols: dims.cols, rows: dims.rows, timer };
         if (sessionIdRef.current) {
           recordTerminalResizeRequest(sessionIdRef.current);
         }
@@ -832,10 +965,9 @@ export function TerminalView({
       },
     });
     const observer = new ResizeObserver(() => {
+      // 每帧最多提交一次最新网格（controller 内 rAF 合并）；同时立即按宿主新尺寸
+      // 重设画布 backing store 并重绘当前网格，降低 canvas CSS 100% 拉伸旧帧的可能。
       controller.requestFit();
-      // 冻结期间也按宿主新尺寸重设画布 backing store：canvas CSS 是 100%，
-      // 若等 120ms 后的网格提交帧再绘制，拖拽过程中旧 backing 会被 CSS 拉伸导致
-      // 字符横向/纵向变形。网格仍由 controller 节流提交，这里只重绘旧网格到新画布。
       scheduleDraw();
     });
     const onVisibilityOrResize = (): void => {
@@ -1158,18 +1290,12 @@ export function TerminalView({
       }
       const steps = Math.max(1, Math.min(10, Math.round(Math.abs(event.deltaY) / 40) || 1));
       const delta = (event.deltaY < 0 ? -1 : 1) * steps * 3;
-      transportRef.current?.scroll({ action: 'delta', delta });
+      // 触控板/高刷滚轮事件的 delta 按帧合并，避免每个事件触发一帧后端全量重排。
+      pendingWheelDeltaRef.current += delta;
+      scheduleWheelFlush();
     },
-    [scheduleDraw, sendMouseAt],
+    [scheduleDraw, scheduleWheelFlush, sendMouseAt],
   );
-
-  const scrollToRow = (row: number): void => {
-    if (selectionRef.current) {
-      selectionRef.current = null;
-      scheduleDraw();
-    }
-    transportRef.current?.scroll({ action: 'row', row: Math.max(0, Math.round(row)) });
-  };
 
   const handleScrollbarPointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
     event.preventDefault();
@@ -1179,28 +1305,41 @@ export function TerminalView({
     if (rect.height <= 0) {
       return;
     }
-    const bar = scrollbarRef.current;
-    const maxOffset = Math.max(0, bar.total - bar.len);
+    const view = scrollbarViewRef.current;
+    const confirmed = scrollbarRef.current;
+    const maxOffset = Math.max(0, view.total - view.len);
     const isThumb = (event.target as HTMLElement | null)?.dataset?.scrollbarThumb === 'true';
-    let startOffset = bar.offset;
+    let startOffset = view.offset;
     if (!isThumb) {
       const ratio = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
       startOffset = ratio * maxOffset;
-      scrollToRow(startOffset);
+      // 轨道点击立即本地定位拇指（不比等后端回包），再由 rAF 合并提交目标行。
+      publishScrollbarView({ ...view, offset: startOffset });
     }
     try {
       target.setPointerCapture?.(event.pointerId);
     } catch {
       // synthetic events may not support pointer capture
     }
-    scrollbarDragRef.current = {
+    clearScrollbarRelease();
+    const drag: ScrollbarDragState = {
       pointerId: event.pointerId,
       startY: event.clientY,
       startOffset,
       trackHeight: rect.height,
       maxOffset,
+      previewOffset: startOffset,
+      lastSentRow:
+        isThumb && Math.abs(view.offset - confirmed.offset) < 0.001
+          ? Math.round(confirmed.offset)
+          : null,
+      rafId: null,
     };
+    scrollbarDragRef.current = drag;
     setScrollbarDragging(true);
+    if (!isThumb) {
+      scheduleScrollbarDragFlush(drag);
+    }
   };
 
   const handleScrollbarPointerMove = (event: React.PointerEvent<HTMLDivElement>): void => {
@@ -1210,7 +1349,10 @@ export function TerminalView({
     }
     event.preventDefault();
     const deltaRows = ((event.clientY - drag.startY) / drag.trackHeight) * drag.maxOffset;
-    scrollToRow(drag.startOffset + deltaRows);
+    const confirmed = scrollbarRef.current;
+    const maxOffset = Math.max(0, confirmed.total - confirmed.len);
+    drag.previewOffset = Math.max(0, Math.min(maxOffset, drag.startOffset + deltaRows));
+    scheduleScrollbarDragFlush(drag);
   };
 
   const endScrollbarDrag = (event: React.PointerEvent<HTMLDivElement>): void => {
@@ -1219,7 +1361,28 @@ export function TerminalView({
       return;
     }
     scrollbarDragRef.current = null;
+    flushScrollbarDrag(drag);
     setScrollbarDragging(false);
+    const confirmed = scrollbarRef.current;
+    if (drag.lastSentRow !== null && drag.lastSentRow !== confirmed.offset) {
+      // 保持最终预览直到后端回执确认目标行，避免松手瞬间拇指被旧 offset 拉回。
+      clearScrollbarRelease();
+      const pending: PendingRelease = {
+        expectedRow: drag.lastSentRow,
+        previewOffset: drag.previewOffset,
+        timer: setTimeout(() => {
+          if (scrollbarReleaseRef.current !== pending) {
+            return;
+          }
+          scrollbarReleaseRef.current = null;
+          publishScrollbarView(scrollbarRef.current);
+        }, SCROLLBAR_RELEASE_TIMEOUT_MS),
+      };
+      scrollbarReleaseRef.current = pending;
+    } else {
+      clearScrollbarRelease();
+      publishScrollbarView(confirmed);
+    }
   };
 
   const openSearch = useCallback((): void => {
