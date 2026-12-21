@@ -29,7 +29,7 @@ adlo/
 | `frontend/src/shared/ipc/` | `DigitalLifeBridge` 类型契约域拆分（数量以目录实测为准，含文件操作：rename/delete/duplicate/getAbsolutePath） |
 | `frontend/src/shared/outline/` | 大纲解析模块化（10 个语言模块：brace + css/html/json/markdown/python/shell/sql/vue/yaml，+ config + types + utils + index.ts barrel） |
 | `frontend/dev/previewWorkspaceService/` | 浏览器开发态服务端 API 目录（index + 按域模块，含文件操作、Git、工作区管理等） |
-| `frontend/dev/previewTerminalService.ts` | 浏览器开发态终端服务（Node.js `child_process.spawn` + `/pty/output-since` 增量输出接口） |
+| `frontend/src/preview-bridge/preview-pty-bridge.ts` | 浏览器预览终端桥：复用共享 `/pty` WebSocket 访问 `adl-server` 终端引擎；`adl-server` 不可达时返回明确的不可用错误（不提供前端假终端） |
 
 ## 桌面壳（src-tauri）要点
 

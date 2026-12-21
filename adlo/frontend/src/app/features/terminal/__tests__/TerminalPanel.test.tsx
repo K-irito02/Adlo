@@ -16,8 +16,8 @@ vi.mock('../terminalPtyRuntime', () => ({
 // PTY 生命周期、布局 Hook 与工作区树均与卡片无关，予以隔离。
 vi.mock('@features/terminal/useTerminalPtyLifecycle', () => ({
   useTerminalPtyLifecycle: () => ({
-    handleXtermData: vi.fn(),
-    handleXtermResize: vi.fn(),
+    handleTerminalData: vi.fn(),
+    handleTerminalResize: vi.fn(),
     handleKillPane: vi.fn(),
     handleCreatePane: vi.fn(),
     handleClosePane: vi.fn(),

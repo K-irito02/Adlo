@@ -2,9 +2,9 @@
  * Shared ad-server reachability probe for the browser preview. Both the
  * `preferHttpWhenReachable` domain proxy (preview-bridge/index.ts) and the
  * preview PTY bridge (preview-pty-bridge.ts) consult this cached probe so the
- * browser preview routes HTTP business calls AND the `/pty` WebSocket to the
- * real ad-server when it is up, falling back to the preview/Vite implementations
- * offline.
+ * browser preview routes HTTP business calls (and the `/pty` WebSocket when
+ * reachable) to the real ad-server; the PTY bridge reports an explicit
+ * unavailable error when the ad-server is offline.
  */
 const AD_SERVER_PROBE_TIMEOUT_MS = 2000;
 /**

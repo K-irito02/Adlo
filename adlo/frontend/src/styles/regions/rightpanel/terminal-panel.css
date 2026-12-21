@@ -80,7 +80,7 @@
 }
 
 /* 实时终端区：占满主内容区，保持全高/全宽可用（vim/less 等不受影响）。
-   min-*:0 必需：flex 子项默认 min-*:auto，xterm 内容最小尺寸会阻止收缩。 */
+   min-*:0 必需：flex 子项默认 min-*:auto，终端内容最小尺寸会阻止收缩。 */
 .adl-terminal-live {
   position: relative;
   flex: 1 1 auto;
@@ -155,7 +155,7 @@
 }
 
 /* 单个窗格包装层：承载该窗格的 .adl-terminal-live 与错误横幅。
-   min-*:0 必需：grid/flex 子项默认 min-*:auto，xterm 最小尺寸会阻止收缩。 */
+   min-*:0 必需：grid/flex 子项默认 min-*:auto，终端最小尺寸会阻止收缩。 */
 .adl-terminal-pane {
   display: flex;
   flex-direction: column;
@@ -325,7 +325,7 @@
 
 /* 专用移动手柄：默认隐藏（opacity 0）；悬停/聚焦对应窗格时显现为细宽小椭圆
    （20×4），悬停手柄本身时展开为椭圆 pill（28×12）便于抓握拖动。
-   不采用整窗格拖动以保留 xterm 输入/选择。z-index 高于边手柄。
+   不采用整窗格拖动以保留终端输入/选择。z-index 高于边手柄。
    两侧仍由 --n 手柄负责纵向缩放。
    隐藏态仍常驻可命中（无 pointer-events:none）：透明像素若穿透，会误触发
    下层被遮挡窗格的边手柄（跟进 23）；而落在自家手柄上只会显形，无位移的
@@ -425,76 +425,13 @@
   outline: 0;
   background: var(--bg-terminal);
   /* 右侧 padding 为 0：host 右侧不内缩，自绘滚动条贴住区域右边缘（事项 5）。
-     左/上/下取 space-2（8px）：事项 1 要求文本与边缘保持间距，4px 仍显局促；
-     边距须与 hostEl 内缩同值（改一边必须改另一边），host 见 terminalXtermPool.ts。 */
+     左/上/下取 space-2（8px）：事项 1 要求文本与边缘保持间距，4px 仍显局促。 */
   padding: var(--space-2, 8px) 0 var(--space-2, 8px) var(--space-2, 8px);
   box-sizing: border-box;
 }
 
-.adl-terminal-canvas .xterm {
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  margin: 0;
-  display: block;
-  border: 0;
-  outline: 0;
-  background: transparent !important;
-}
-
-.adl-terminal-canvas .xterm-viewport {
-  overflow-y: auto;
-  overflow-x: hidden;
-  height: 100%;
-  border: 0;
-  outline: 0;
-  background: transparent !important;
-}
-
-/* 终端滚动条：xterm v6 起使用 VS Code 自绘滚动条部件
-   （.xterm-scrollable-element > .scrollbar.vertical > .slider，见 @xterm/xterm ^6.0.0
-   Viewport.ts），不再是原生滚动条，::-webkit-scrollbar 规则对其无效
-   （此前覆盖无变化的根因，见 xterm.js#5159）。
-   残留的原生 .xterm-viewport 滚动条仅视觉隐藏（语义保留：overflow-y:auto 不动，
-   滚轮/键盘/程序化滚动能力不受影响，勿改为 overflow:hidden）。
-   隐藏手法与 filetree 统一（width:0/height:0，见 leftbar.css）。 */
-.adl-terminal-canvas .xterm-viewport {
-  scrollbar-width: none;
-}
-
-.adl-terminal-canvas .xterm-viewport::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-}
-
-/* 自绘滑块：默认细线 3px 且与右边缘留 2px 间距（贴边时细线不明显且难悬停），
-   命中区仍是 14px 容器，部件按需显隐；仅悬停/拖拽滑块本体时恢复原本 14px 直角
-   宽滑块并贴边（right:0）。width/left 用 !important：xterm 以内联样式写死 14px，
-   运行时只更新 height/top，覆盖 width/left 不会与滚动同步逻辑冲突。
-   勿对 top/height 加 transition（滚动跟手性会被过渡拖慢）。
-   颜色沿用 xterm 主题（跟随前景，亮暗自适应）。 */
-.adl-terminal-canvas .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
-  width: 3px !important;
-  left: auto !important;
-  right: 2px !important;
-  border-radius: var(--radius-full);
-  /* 注意：border-radius 不进 transition——宽与圆角同步渐变会出现 14px 圆角中间态；
-     半径瞬间切换，视觉上细线直接变为直角宽滑块 */
-  transition:
-    width var(--duration-150) var(--ease-default),
-    right var(--duration-150) var(--ease-default);
-}
-
-/* 触发范围：滑块本体 hover/active 之外，整个 14px 滚动条容器 hover 同样变宽
-   （容器透明但可命中，3px 细线难瞄准，借容器扩大感知范围） */
-.adl-terminal-canvas .xterm .xterm-scrollable-element > .scrollbar.vertical:hover > .slider,
-.adl-terminal-canvas .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:hover,
-.adl-terminal-canvas .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider.active {
-  width: 100% !important;
-  right: 0 !important;
-  border-radius: var(--radius-none);
-}
-
+/* 自绘终端滚动条：默认细线 3px 且与右边缘留 2px 间距，命中区 14px。
+   悬停/拖拽滑块本体时恢复 14px 直角宽滑块并贴边（right:0）。 */
 .adl-terminal-view__scrollbar {
   position: absolute;
   top: var(--space-2, 8px);
@@ -528,21 +465,8 @@
   background: color-mix(in srgb, var(--text-primary, #d4d4d4) 55%, transparent);
 }
 
-.adl-terminal-canvas .xterm-screen {
-  background: transparent !important;
-}
-
-/* 底色只落**主渲染画布**：WebGL 渲染器另会挂叠加渲染层画布（`BaseRenderLayer`
-   以 `xterm-<id>-layer` 命名并加 `z-index: 2`，如链接层 `.xterm-link-layer`），
-   这些层只画局部内容、其余像素全透明；若被「所有 canvas 统一上底色」命中，
-   就变成盖在文字层之上的整屏色板，终端有输出却整屏空白。
-   底色与 xterm 主题 background 同源（--bg-terminal）。 */
-.adl-terminal-canvas .xterm canvas:not([class*='-layer']) {
+.adl-terminal-surface {
   background: var(--bg-terminal);
-}
-
-.adl-terminal-canvas .xterm-scroll-area {
-  background: transparent;
 }
 .adl-tool-navigator__context--tabs {
   justify-content: flex-start;
@@ -579,7 +503,7 @@
 .adl-terminal-region-actions {
   position: absolute;
   top: var(--space-2, 8px);
-  /* 右移 18px 避开 xterm 自绘滚动条的 14px 命中带，否则按钮会挡住滚动条拖拽 */
+  /* 右移 18px 避开自绘滚动条的 14px 命中带，否则按钮会挡住滚动条拖拽 */
   right: 18px;
   display: flex;
   gap: var(--space-1, 4px);

@@ -25,15 +25,13 @@ import {
 export interface TerminalResizeTarget {
   /** 当前是否允许测量/提交（文档可见、视口未坍缩、容器与宿主非零且已挂载）。 */
   canFit: () => boolean;
-  /** 当前是否 TUI（xterm 备用屏幕缓冲区）。 */
+  /** 当前是否 TUI。 */
   isTui: () => boolean;
-  /** 按容器当前尺寸测量列/行（不改变 xterm 网格）。 */
+  /** 按容器当前尺寸测量列/行（不改变渲染器网格）。 */
   measure: () => TerminalGridViewport | null;
   /**
-   * 把 xterm 网格调整到给定尺寸。
-   *
-   * 尺寸上报 PTY 不在这里做：网格变更统一由 `terminalXtermPool.applyGrid` 排队提交，
-   * 池在网格**真的生效之后**回调挂载侧上报（先上报后改网格会让应用在旧网格上重绘）。
+   * 把渲染器网格调整到给定尺寸。
+   * 尺寸上报 PTY 由挂载侧在 resize 生效后负责。
    */
   apply: (dims: TerminalGridViewport) => void;
 }
@@ -72,7 +70,7 @@ export class TerminalResizeController {
   private frameHandle: number | null = null;
   private settleTimer: ReturnType<typeof setTimeout> | null = null;
   private pending = false;
-  /** 最近一次提交请求的网格尺寸（提交是排队的，可能尚未在 xterm 生效；仅用于去重）。 */
+  /** 最近一次提交请求的网格尺寸（提交是排队的，可能尚未在渲染器生效；仅用于去重）。 */
   private lastGrid: TerminalGridViewport | null = null;
   /** 冻结期间的目标尺寸：停止变化后提交网格（PTY 上报由池的回调负责）。 */
   private deferred: TerminalGridViewport | null = null;
@@ -186,7 +184,7 @@ export class TerminalResizeController {
     this.lastGrid = dims;
     this.options.onMeasure?.(dims);
     // 网格提交（含 PTY 上报与 TUI 重绘）由 target.apply 内部排队完成：
-    // xterm 的输出解析是异步的，这里不能假定 resize 已同步生效。
+    // 渲染器输出解析是异步的，这里不能假定 resize 已同步生效。
     this.target.apply(dims);
   };
 }

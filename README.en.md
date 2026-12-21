@@ -25,7 +25,7 @@ Adlo · 阿洛 is a desktop app built with Rust + Tauri 2.x. After opening a wor
 
 ### Terminal
 
-- Multi-session PTY powered by xterm.js
+- Multi-session PTY backed by a libghostty-vt engine (Rust) and a custom WebGL2/Canvas2D renderer
 - Multiple panes per terminal tab, even / free layouts, ratio and pixel dragging
 - Persisted layouts and annotations
 

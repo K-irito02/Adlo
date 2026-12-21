@@ -69,14 +69,15 @@ export function useTerminalPtyLifecycle({ activeTab }: PtyLifecycleParams) {
     [activeTab],
   );
 
-  const handleXtermData = useCallback(
-    (paneId: string, data: string) => terminalPtyRuntime.handleXtermData(paneRefOf(paneId), data),
+  const handleTerminalData = useCallback(
+    (paneId: string, data: string) =>
+      terminalPtyRuntime.handleTerminalData(paneRefOf(paneId), data),
     [paneRefOf],
   );
 
-  const handleXtermResize = useCallback(
+  const handleTerminalResize = useCallback(
     (paneId: string, cols: number, rows: number) =>
-      terminalPtyRuntime.handleXtermResize(paneRefOf(paneId), cols, rows),
+      terminalPtyRuntime.handleTerminalResize(paneRefOf(paneId), cols, rows),
     [paneRefOf],
   );
 
@@ -86,8 +87,8 @@ export function useTerminalPtyLifecycle({ activeTab }: PtyLifecycleParams) {
   );
 
   return {
-    handleXtermData,
-    handleXtermResize,
+    handleTerminalData,
+    handleTerminalResize,
     handleKillPane,
     handleCreatePane: terminalPtyRuntime.handleCreatePane,
     handleClosePane: terminalPtyRuntime.handleClosePane,

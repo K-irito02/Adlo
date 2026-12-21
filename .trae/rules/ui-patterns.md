@@ -880,7 +880,7 @@ const handleOutside = (e) => {
 - 拖拽协议：`setPointerCapture` + `pointermove` 内 rAF 节流 + **拖拽期间只写 CSS 变量（不逐帧 setState）** + `pointerup` 提交状态并持久化（值未变化时不提交，避免纯点击产生冗余渲染/落盘）
 - **卸载兜底必须有**：`detach` 收尾函数存入 ref，卸载 effect 统一回收 pointer 监听 / rAF / body 上的 resizing 类
 - 比例换算抽成纯函数并配单测：像素下限换算成比例后与固定上下限双向钳制；极短面板（两像素下限矛盾）取包络区间兜底（先 `min` 后 `max`）
-- 区域换位用 flex `order`（DOM 顺序不变，避免重挂载有状态子树如 xterm）
+- 区域换位用 flex `order`（DOM 顺序不变，避免重挂载有状态子树如终端视图）
 
 ### 文档
 - 终端多窗格交互说明：[ui-manual/rightpanel/tools/terminal.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/operations/ui-manual/rightpanel/tools/terminal.md)「边界线拖拽（均分模式）」

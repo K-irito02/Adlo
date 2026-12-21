@@ -168,6 +168,29 @@ describe('createPtyBridge', () => {
     expect(socket.readyState).toBe(3); // CLOSED
   });
 
+  it('reports an explicit unavailable error when adl-server is unreachable', async () => {
+    vi.resetModules();
+    vi.stubEnv('VITE_ADL_SERVER_URL', 'http://127.0.0.1:9998');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(fromPartial<Response>({ ok: false })));
+    const reachability = await import('./preview-reachability');
+    reachability.resetAdServerReachability();
+    const { createPtyBridge: freshBridge } = await import('./preview-pty-bridge');
+
+    const bridge = freshBridge();
+    const frames: unknown[] = [];
+    const unsub = bridge.pty.subscribeFrames((frame) => frames.push(frame));
+    const result = await bridge.pty.create({ cols: 80, rows: 24 });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toContain('adl-server is not reachable');
+    }
+    expect(frames).toEqual([]);
+    unsub();
+    bridge.close();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
   it('uses the ad-server /pty endpoint when the ad-server is reachable (Finding 4)', async () => {
     vi.resetModules();
     vi.stubEnv('VITE_ADL_SERVER_URL', 'http://127.0.0.1:9999');

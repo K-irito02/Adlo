@@ -4,5 +4,5 @@
     "noEmit": true
   },
   "include": ["."],
-  "exclude": ["previewTerminalService.ts", "previewWorkspaceService"]
+  "exclude": ["previewWorkspaceService"]
 }

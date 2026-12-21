@@ -25,7 +25,7 @@ Adlo · 阿洛 是基于 Rust + Tauri 2.x 构建的桌面应用。打开一个�
 
 ### 终端
 
-- xterm.js 多会话 PTY
+- libghostty-vt 终端引擎（Rust 后端）+ 自建 WebGL2/Canvas2D 渲染器，多会话 PTY
 - 一个终端标签内多窗格，均分 / 自由布局，比例与像素拖拽
 - 布局与标注持久化
 

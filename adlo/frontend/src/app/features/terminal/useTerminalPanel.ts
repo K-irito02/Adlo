@@ -82,8 +82,8 @@ export interface UseTerminalPanelReturn {
     updateProfile: (profile: TerminalProfile) => void;
     toggleNavigator: (tool: string) => void;
     handleNavigatorResizeStart: (event: React.PointerEvent<HTMLDivElement>) => void;
-    handleXtermData: (paneId: string, data: string) => void;
-    handleXtermResize: (paneId: string, cols: number, rows: number) => void;
+    handleTerminalData: (paneId: string, data: string) => void;
+    handleTerminalResize: (paneId: string, cols: number, rows: number) => void;
     setShellMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
     setTerminalMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
     setEditValue: React.Dispatch<React.SetStateAction<string>>;
@@ -107,8 +107,8 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
     useTerminalPaneController(activeTab);
 
   const {
-    handleXtermData,
-    handleXtermResize,
+    handleTerminalData,
+    handleTerminalResize,
     handleCreateTab,
     handleSelectTab,
     handleCloseTab,
@@ -193,8 +193,8 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
       updateProfile,
       toggleNavigator,
       handleNavigatorResizeStart,
-      handleXtermData,
-      handleXtermResize,
+      handleTerminalData,
+      handleTerminalResize,
       setShellMenuOpen,
       setTerminalMenuOpen,
       setEditValue,

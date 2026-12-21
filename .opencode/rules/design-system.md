@@ -113,19 +113,19 @@ const shouldShowSeparator =
 1. **显式依赖**：代码直接使用的包（如 `@codemirror/state`）必须在 `package.json` 的 `dependencies` 中列出
 2. **预捆绑单例**：在 `vite.config.ts` 的 `optimizeDeps.include` 中列出，确保 Vite 开发模式下仅加载一个实例，避免 `instanceof` 检查失败
 
-## xterm.js 终端组件
+## 终端组件（libghostty-vt + 自建渲染器）
 
 | 组件 | 文件 | 说明 |
 |------|------|------|
-| `XtermTerminal` | `frontend/src/app/components/terminal/XtermTerminal.tsx` | xterm.js 封装组件，支持 FitAddon、WebLinksAddon、主题同步（MutationObserver 监听 data-theme 变化） |
+| `TerminalView` | `frontend/src/app/components/terminal/TerminalView.tsx` | 终端视图：帧应用、WebGL2/Canvas2D 渲染、输入/IME、选区/复制粘贴、查找栏、无障碍语义层 |
 | `TerminalPanel` | `frontend/src/app/features/terminal/TerminalPanel.tsx` | 终端面板，管理多标签/多会话、Shell 类型选择、PTY 生命周期 |
 
 ### 双端 PTY 实现
 
 | 模式 | 后端 | 通信 |
 |------|------|------|
-| Tauri | `pty_commands.rs` (Rust PTY) | Tauri Event `digital-life://pty-output` |
-| 浏览器 | `previewTerminalService.ts` (Node.js `child_process.spawn`) | 轮询 `/__adl_preview_api__/pty/output-since`（`preview-pty-bridge.ts`，间隔 1000ms） |
+| Tauri | `adl-server` 终端引擎（`crates/server/src/terminal_engine.rs`，libghostty-vt） | `/pty` WebSocket：JSON 控制帧 + 二进制渲染帧（`0x01`）/图片帧（`0x02`） |
+| 浏览器预览 | 同上（要求 `adl-server` 可达；不可达时终端明确提示不可用） | 同上（共享 `shared/ipc/pty-ws.ts`） |
 
 ## 主题系统
 

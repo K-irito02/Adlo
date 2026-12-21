@@ -6,7 +6,6 @@ import {
   handlePreviewWorkspaceApi,
   isPreviewWorkspaceApiRequest,
 } from './dev/previewWorkspaceService';
-import { setupPreviewTerminalWs } from './dev/previewTerminalService';
 // dev 端口基准与启动器（scripts/dev-port.mjs）同源，避免两份区间各自漂移。
 import { DEV_PORT_BASE } from '../scripts/dev-port.mjs';
 
@@ -24,9 +23,6 @@ export default defineConfig({
     {
       name: 'adl-preview-workspace-api',
       configureServer(server) {
-        if (server.httpServer) {
-          setupPreviewTerminalWs(server.httpServer);
-        }
         // 开发期实例身份探针：启动脚本（scripts/run-project-surface.mjs）用它确认
         // "这个端口上跑的确实是本工作树的 vite"。端口被另一个工作树的 dev server 占用时，
         // 裸 HTTP 探活会被对方满足，Tauri 便静默渲染别人的前端（2026-10-25 实测）。
@@ -222,9 +218,6 @@ export default defineConfig({
               return 'vendor-codemirror-addons';
             }
             return 'vendor-codemirror';
-          }
-          if (id.includes('@xterm')) {
-            return 'vendor-xterm';
           }
           if (id.includes('zustand')) {
             return 'vendor-zustand';

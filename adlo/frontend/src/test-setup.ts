@@ -1,14 +1,7 @@
 import '@testing-library/jest-dom/vitest';
-import { afterEach, vi } from 'vitest';
+import { afterEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import { installResizeObserverMock, resetResizeObservers } from './test-utils/resizeObserver';
-
-vi.mock('@xterm/addon-webgl', () => ({
-  WebglAddon: class {
-    onContextLoss(): void {}
-    dispose(): void {}
-  },
-}));
 
 // vitest.config.ts does not set `globals: true`, so @testing-library/react's
 // automatic afterEach(cleanup) registration does not run. Without this, React
@@ -97,9 +90,8 @@ if (typeof window !== 'undefined') {
     });
   }
 
-  // jsdom 不实现 canvas：xterm 在模块加载时创建 canvas 计算调色板会触发
-  // "Not implemented: HTMLCanvasElement.prototype.getContext" 噪声。返回 null
-  // 与 jsdom 默认行为等价（xterm 已对空上下文做了容错），仅消除该警告。
+  // jsdom 不实现 canvas：避免渲染器/测试在 jsdom 中触发
+  // "Not implemented: HTMLCanvasElement.prototype.getContext" 噪声。
   if (typeof HTMLCanvasElement !== 'undefined') {
     HTMLCanvasElement.prototype.getContext = (() =>
       null) as unknown as HTMLCanvasElement['getContext'];

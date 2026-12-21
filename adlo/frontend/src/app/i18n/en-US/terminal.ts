@@ -9,7 +9,7 @@ export const terminalEn = {
   terminalShellLabel: 'Shell',
   terminalMoreActions: 'More actions',
   terminalKillProcess: 'Kill process',
-  terminalShellNotFound: 'Shell not found. Check terminal output for recovery instructions.',
+  terminalShellNotFound: 'Terminal unavailable: shell not found or adl-server is not running.',
   terminalStdout: 'stdout',
   terminalStderr: 'stderr',
   terminalExitCode: 'Exit code',

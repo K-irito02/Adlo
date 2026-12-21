@@ -11,8 +11,8 @@ import type { TerminalTabState } from '@stores/slices/terminalSlice';
 // terminal 回归套件覆盖。
 vi.mock('@features/terminal/useTerminalPtyLifecycle', () => ({
   useTerminalPtyLifecycle: () => ({
-    handleXtermData: vi.fn(),
-    handleXtermResize: vi.fn(),
+    handleTerminalData: vi.fn(),
+    handleTerminalResize: vi.fn(),
     handleKillPane: vi.fn(),
     handleCreatePane: vi.fn(),
     handleClosePane: vi.fn(),

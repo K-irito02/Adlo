@@ -25,8 +25,8 @@ export function useTerminalTabActions({ activeTab }: UseTerminalTabActionsParams
   );
 
   const {
-    handleXtermData,
-    handleXtermResize,
+    handleTerminalData,
+    handleTerminalResize,
     handleKillPane,
     handleCreatePane,
     handleClosePane,
@@ -44,8 +44,8 @@ export function useTerminalTabActions({ activeTab }: UseTerminalTabActionsParams
   );
 
   return {
-    handleXtermData,
-    handleXtermResize,
+    handleTerminalData,
+    handleTerminalResize,
     handleKillPane,
     handleCreatePane,
     handleClosePane,

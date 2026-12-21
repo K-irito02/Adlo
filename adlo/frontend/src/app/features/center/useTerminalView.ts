@@ -22,8 +22,8 @@ export interface UseTerminalViewReturn {
   handleSwapPanes: (a: string, b: string) => void;
   /** 自定义布局卡片：写入窗格标注（限 1 码点，复用 `terminalUpdatePane`） */
   handlePaneLabelChange: (paneId: string, label: string) => void;
-  handleXtermData: (paneId: string, data: string) => void;
-  handleXtermResize: (paneId: string, cols: number, rows: number) => void;
+  handleTerminalData: (paneId: string, data: string) => void;
+  handleTerminalResize: (paneId: string, cols: number, rows: number) => void;
   layout: TerminalPaneLayout;
   setMode: (mode: PaneLayoutMode) => void;
   resetAuto: () => void;
@@ -40,7 +40,7 @@ export interface UseTerminalViewReturn {
  * 不包含面板导航、拖拽排序、批量关闭等面板专有逻辑。
  *
  * PTY 归属：`tab.location` 是排他的（同一时刻只由面板或中心之一渲染），
- * 同一 session 的 xterm 只挂在一处；真实输出订阅由应用级 runtime 单例负责。
+ * 同一 session 的 TerminalView 只挂在一处；真实帧订阅由 TerminalView 经 bridge 负责。
  */
 export function useTerminalView(
   tab: TerminalTabState | undefined,
@@ -63,7 +63,7 @@ export function useTerminalView(
     paneIds,
   });
 
-  const { handleXtermData, handleXtermResize } = tabActions;
+  const { handleTerminalData, handleTerminalResize } = tabActions;
   const {
     handleAddPane,
     handleClosePane,
@@ -87,8 +87,8 @@ export function useTerminalView(
     handleReorderPanes,
     handleSwapPanes,
     handlePaneLabelChange,
-    handleXtermData,
-    handleXtermResize,
+    handleTerminalData,
+    handleTerminalResize,
     layout,
     setMode,
     resetAuto,

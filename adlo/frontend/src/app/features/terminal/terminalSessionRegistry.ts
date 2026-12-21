@@ -2,7 +2,7 @@
  * 终端会话登记处（应用级单例的共享部分）。
  *
  * 为什么独立：此前「这个会话还活着吗」有五个回答者——`createdSessionIds`、
- * `liveSessionIds`、`retiredSessionIds`、xterm 池的键、WS 客户端的 knownSessions，
+ * `liveSessionIds`、`retiredSessionIds`、渲染器会话键、WS 客户端的 knownSessions，
  * 外加落盘后又在水合时擦除的 `pane.sessionId`。任何一处忘了问第二遍，窗格就会
  * 显示死会话、杀掉后复活成空白，或在替换会话时把尾随输出写进已释放的池条目。
  *

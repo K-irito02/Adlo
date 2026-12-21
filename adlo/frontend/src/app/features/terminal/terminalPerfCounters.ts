@@ -11,11 +11,11 @@
 export interface SessionPerfCounters {
   /** 收到的输出块数（WS 帧）。 */
   frameCount: number;
-  /** 收到的输出字节数（UTF-16 码元，与 xterm.write 同口径）。 */
+  /** 收到的输出字节数（渲染帧可见单元格文本长度）。 */
   byteCount: number;
-  /** 交给 xterm 的次数。 */
+  /** 实际绘制次数。 */
   flushCount: number;
-  /** 交给 xterm 的字节数。 */
+  /** 实际绘制的字节数。 */
   flushByteCount: number;
   /** 单次落地的最大耗时（ms，含解析排队前的同步部分）。 */
   maxFlushMs: number;
@@ -81,7 +81,7 @@ export function recordOutputFrame(sessionId: string, bytes: number): void {
   totals.byteCount += bytes;
 }
 
-/** 记录一次交给 xterm 的落地（会话已释放时只更新全局累计，不复活会话条目）。 */
+/** 记录一次渲染绘制落地（会话已释放时只更新全局累计，不复活会话条目）。 */
 export function recordOutputFlush(sessionId: string, bytes: number, elapsedMs: number): void {
   const entry = sessions.get(sessionId);
   if (entry) {

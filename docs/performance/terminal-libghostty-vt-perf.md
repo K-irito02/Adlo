@@ -34,6 +34,12 @@ cargo run -p adl-server --example terminal_perf_bench
 terminal_perf_bench frames=200 rendered=200 full=1 partial=199 dirty_false=0 elapsed_ms=193.18 avg_frame_ms=0.923 p95_frame_ms=1.023 max_frame_ms=2.228 frames_per_s=1035.3 input_bytes=496753 encoded_bytes=9504551 mb_per_s=2.45
 ```
 
+工单 12 清理后的最终架构快照重跑（2026-12-22）：
+
+```text
+terminal_perf_bench frames=200 rendered=200 full=1 partial=199 dirty_false=0 elapsed_ms=190.79 avg_frame_ms=0.912 p95_frame_ms=0.961 max_frame_ms=1.267 frames_per_s=1048.3 input_bytes=496753 encoded_bytes=9504551 mb_per_s=2.48
+```
+
 ### 2.2 前端渲染/帧处理回归
 
 ```powershell

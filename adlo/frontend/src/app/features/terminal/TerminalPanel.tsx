@@ -383,7 +383,7 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
             onCreateTab={(wsId) => terminalActions.handleCreateTab(undefined, wsId)}
             onSelectTab={terminalActions.handleSelectTab}
             onCloseTab={
-              /* 必须走 handleCloseTab（按标签杀 PTY、释放 xterm 池、删除历史与目录记录）；
+              /* 关闭标签走 handleCloseTab（按标签杀 PTY、释放终端资源、删除历史与目录记录）；
                  直接调 store 的 terminalCloseTab 只移除标签状态，会留下孤儿 PTY 进程与历史段 */
               terminalActions.handleCloseTab
             }
@@ -431,9 +431,9 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
                     onToggleMaximize={() =>
                       setMaximizedPaneId((cur) => (cur === pane.id ? null : pane.id))
                     }
-                    onData={(data) => terminalActions.handleXtermData(pane.id, data)}
+                    onData={(data) => terminalActions.handleTerminalData(pane.id, data)}
                     onResize={(cols, rows) =>
-                      terminalActions.handleXtermResize(pane.id, cols, rows)
+                      terminalActions.handleTerminalResize(pane.id, cols, rows)
                     }
                     titles={{
                       maximize: t.terminalPaneMaximize,

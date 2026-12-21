@@ -9,7 +9,7 @@ export const terminalZh = {
   terminalShellLabel: 'Shell',
   terminalMoreActions: '更多终端操作',
   terminalKillProcess: '杀死进程',
-  terminalShellNotFound: '未找到终端程序，请在终端输出中查看恢复指引。',
+  terminalShellNotFound: '终端不可用：未找到终端程序或 adl-server 未启动。',
   terminalStdout: '标准输出',
   terminalStderr: '错误输出',
   terminalExitCode: '退出码',

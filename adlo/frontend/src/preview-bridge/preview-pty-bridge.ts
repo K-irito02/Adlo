@@ -4,6 +4,7 @@ import {
   type PtyWsClient,
   type PtyWsClientOptions,
 } from '../shared/ipc/pty-ws';
+import type { IpcResult } from '@adlo/kernel';
 import type {
   PtyControlEvent,
   PtyKeyInput,
@@ -20,16 +21,9 @@ import { isAdServerReachable } from './preview-reachability';
 /**
  * Preview-mode PTY bridge: a wrapper over the shared `/pty` WebSocket client
  * (`shared/ipc/pty-ws.ts`) pointed at the **ad-server** base URL when the
- * ad-server is reachable, else the same origin the page is served from (the
- * Vite dev server, which answers `ws://<host>/pty` via
- * `frontend/dev/previewTerminalService.ts`).
- *
- * Finding 4: previously this always used `window.location.origin`, so a
- * `pnpm dev:preview` session with the ad-server running still sent browser
- * terminals to the Vite node-pty mock instead of the engine's `/pty`. Now it
- * mirrors `preferHttpWhenReachable` / how httpBridge gets its baseUrl
- * (`resolveAdlServerBaseUrl()`): the shared `/health` probe decides the target
- * once, and the Vite mock is kept only as the offline fallback.
+ * ad-server is reachable. When the reachability probe reports offline the
+ * bridge exposes a typed unavailable client so the UI reports an explicit error
+ * instead of falling back to a fake terminal.
  *
  * The base URL is resolved lazily — the probe is async but the bridge contract
  * requires `subscribePtyOutput` to return a synchronous unsubscribe. So a
@@ -39,6 +33,34 @@ import { isAdServerReachable } from './preview-reachability';
  * historical synchronous behavior: the factory owns socket construction, so the
  * base URL is irrelevant and the client is created immediately.
  */
+
+function createUnavailablePtyClient(message: string): PtyWsClient {
+  const failure = <T>(): Promise<IpcResult<T>> =>
+    Promise.resolve({ ok: false, error: { code: 'PTY_ERROR', message } });
+  const noop = () => {};
+  const unsubscribe = () => noop;
+  return {
+    subscribePtyOutput: unsubscribe,
+    pty: {
+      create: failure,
+      input: failure,
+      resize: failure,
+      kill: failure,
+      list: failure,
+      sendKey: noop,
+      sendMouse: noop,
+      sendFocus: noop,
+      scroll: noop,
+      search: noop,
+      setTheme: noop,
+      paste: failure,
+      setVisibility: noop,
+      subscribeFrames: unsubscribe,
+      subscribeEvents: unsubscribe,
+    },
+    close: noop,
+  };
+}
 
 export function createPtyBridge(options?: PtyWsClientOptions) {
   const viteOrigin = typeof window !== 'undefined' ? window.location.origin : '';
@@ -58,31 +80,40 @@ export function createPtyBridge(options?: PtyWsClientOptions) {
   const pendingFrameListeners = new Map<(f: TerminalRenderFrame) => void, () => void>();
   const pendingEventListeners = new Map<(e: PtyControlEvent) => void, () => void>();
 
+  const attachClient = (resolved: PtyWsClient): PtyWsClient => {
+    client = resolved;
+    for (const [listener] of pendingListeners) {
+      const unsub = resolved.subscribePtyOutput(listener);
+      pendingListeners.set(listener, unsub);
+    }
+    for (const [listener] of pendingFrameListeners) {
+      const unsub = resolved.pty.subscribeFrames(listener);
+      pendingFrameListeners.set(listener, unsub);
+    }
+    for (const [listener] of pendingEventListeners) {
+      const unsub = resolved.pty.subscribeEvents(listener);
+      pendingEventListeners.set(listener, unsub);
+    }
+    return resolved;
+  };
+
   const getClient = (): Promise<PtyWsClient> => {
     if (client) {
       return Promise.resolve(client);
     }
     clientPromise ??= isAdServerReachable(adlServerBaseUrl).then((reachable) => {
-      const baseUrl = reachable ? adlServerBaseUrl : viteOrigin;
-      const resolved = createPtyWsClient(baseUrl, {
+      if (!reachable) {
+        return attachClient(
+          createUnavailablePtyClient(
+            'adl-server is not reachable; browser-mode terminal requires the local adl-server',
+          ),
+        );
+      }
+      const resolved = createPtyWsClient(adlServerBaseUrl, {
         ...options,
-        wsFactory: () => new WebSocket(toWsUrl(baseUrl)),
+        wsFactory: () => new WebSocket(toWsUrl(adlServerBaseUrl)),
       });
-      client = resolved;
-      // Forward buffered listeners onto the real client.
-      for (const [listener] of pendingListeners) {
-        const unsub = resolved.subscribePtyOutput(listener);
-        pendingListeners.set(listener, unsub);
-      }
-      for (const [listener] of pendingFrameListeners) {
-        const unsub = resolved.pty.subscribeFrames(listener);
-        pendingFrameListeners.set(listener, unsub);
-      }
-      for (const [listener] of pendingEventListeners) {
-        const unsub = resolved.pty.subscribeEvents(listener);
-        pendingEventListeners.set(listener, unsub);
-      }
-      return resolved;
+      return attachClient(resolved);
     });
     return clientPromise;
   };

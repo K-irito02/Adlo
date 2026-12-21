@@ -211,7 +211,7 @@ WebView2 的 `PreferredColorScheme` 在同一用户数据目录（UDF）会话�
 导入导出的实现落点：编解码纯函数 `app/features/bookmarks/bookmarkHtml.ts`，导出选择树 `collectExportTree.ts`，两个对话框与宿主 `BookmarkTransferDialogs.tsx`（挂在 `App.tsx`，菜单项只负责开关），落盘走通用能力 `shared/ipc/fileSave.ts`（Tauri `app_save_file` / dev 预览路由 `/file/save` / 浏览器 `Blob` 下载）。
 
 ### 终端 (Terminal)
-伪终端管理模块。Tauri 模式后端通过 `crates/pty/` 管理进程，浏览器模式通过 `previewTerminalService.ts`（Node.js）管理；前端通过 xterm.js 渲染，浏览器模式采用轮询机制（1000ms，`preview-pty-bridge.ts`）。桌面 PTY 的 Windows 宿主优先用随包 OpenConsole（`conpty.dll` + `OpenConsole.exe`，原始 VT 透传），加载失败回退 in-box conhost（ADR-0050）。
+伪终端管理模块。桌面与浏览器模式均由 Rust `adl-server` 的终端引擎（`crates/server/src/terminal_engine.rs` + `crates/ghostty-vt`，libghostty-vt 1.1.0）解析和输出二进制渲染帧，前端 `TerminalView` 用自建 WebGL2 主渲染器 / Canvas2D 降级绘制（无 xterm.js 运行时回退）；浏览器模式要求 `adl-server` 可达，不可达时明确提示不可用。桌面 PTY 的 Windows 宿主优先用随包 OpenConsole（`conpty.dll` + `OpenConsole.exe`，原始 VT 透传），加载失败回退 in-box conhost（ADR-0050）。
 
 ### 变更引擎 (Change Engine)
 代码变更预览、应用、回滚、checkpoint 管理。位于 `crates/change-engine/`。
@@ -238,9 +238,9 @@ WebView2 的 `PreferredColorScheme` 在同一用户数据目录（UDF）会话�
 
 | 模式 | 命令 | 引擎 | 终端 |
 |------|------|------|------|
-| Tauri 桌面 | `pnpm run dev:tauri` | Tauri WebView2 | xterm.js + Rust PTY（`pty_commands.rs`） |
-| 浏览器预览 | `pnpm run dev:browser` | Vite | xterm.js + 轮询（`preview-pty-bridge.ts`，1000ms） |
-| 双端启动 | `pnpm run dev:both` | Tauri + Vite（浏览器页仅 mock 回退；真实双端验证用 `dev:tauri` + `dev:preview`） | 桌面两者；浏览器页无后端 |
+| Tauri 桌面 | `pnpm run dev:tauri` | Tauri WebView2 | TerminalView + adl-server 引擎（Rust `crates/server`，`/pty` WS） |
+| 浏览器预览 | `pnpm run dev:preview` | Vite | TerminalView + adl-server 引擎（`/pty` WS，要求 adl-server 可达；无后端时终端不可用） |
+| 双端启动 | `pnpm run dev:both` | Tauri + Vite（真实双端验证用 `dev:tauri` + `dev:preview`） | 各自连接 adl-server 引擎；不保留 xterm 或 Vite 假终端回退 |
 
 ### 开发实例 (Dev Instance)
 以 `pnpm dev*` 从某个工作树启动的应用实例：`scripts/instance-id.mjs` 为槽位目录派生 identifier 后缀并把 storage locator 落到 `<worktree>/adlo/.adl-instance/`（在 `target/` 外，`cargo clean` 不会删除）（主工作树沿用默认身份，与正式安装共用数据）；`scripts/dev-port.mjs` 分配 `5173+N` 稳定前端端口并生成实例令牌，`vite` 以 `strictPort` 绑定，启动器用 `GET /__adl_dev_instance__` 校验「应答的是不是自己 spawn 的 vite」。

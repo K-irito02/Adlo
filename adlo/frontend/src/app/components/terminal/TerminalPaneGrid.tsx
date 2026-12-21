@@ -199,7 +199,7 @@ export function TerminalPaneGrid({
                         onPointerDown={(event) => onFreeDragPointerDown(pane.id, edge, event)}
                       />
                     ))}
-                    {/* 专用移动手柄（不采用整窗格拖动，避免吞掉 xterm 输入/选择） */}
+                    {/* 专用移动手柄（不采用整窗格拖动，避免吞掉终端输入/选择） */}
                     <div
                       className="adl-terminal-free-handle adl-terminal-free-handle--move"
                       role="button"
