@@ -570,6 +570,106 @@ describe('TerminalView', () => {
     expect(largeGrid?.[1]).toBeLessThan(smallGrid?.[1] ?? 0);
   });
 
+  it('renders clamped IME preedit inline and commits composition once without scrolling or layout changes', async () => {
+    const { transport, emitFrame } = makeTransport();
+    const { container } = render(
+      <TerminalView
+        sessionId="s1"
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    setHostSize(host, 60, 40);
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      window.devicePixelRatio || 1,
+    );
+    const frame = makeFrameWithLines(80, 24, ['prompt']);
+    frame.cursor = {
+      ...frame.cursor,
+      viewportX: 79,
+      viewportY: 23,
+      viewportHasValue: true,
+      visible: true,
+    };
+    emitFrame(frame);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    expect(input.parentElement).toBe(host);
+    await act(async () => {
+      fireEvent.compositionStart(input, { data: '' });
+      fireEvent.compositionUpdate(input, { data: 'ni你好' });
+    });
+    const preedit = container.querySelector('[data-terminal-preedit]') as HTMLDivElement;
+    expect(preedit).not.toBeNull();
+    expect(preedit.textContent).toBe('ni你好');
+    expect(transport.sendText).not.toHaveBeenCalled();
+    expect(host.scrollLeft).toBe(0);
+    expect(host.scrollTop).toBe(0);
+
+    // Input control and inline preedit are clamped inside the visible terminal host.
+    expect(parseFloat(input.style.left)).toBeGreaterThanOrEqual(0);
+    expect(parseFloat(input.style.top)).toBeGreaterThanOrEqual(0);
+    expect(parseFloat(input.style.left)).toBeLessThanOrEqual(60 - metrics.cellWidth + 0.01);
+    expect(parseFloat(input.style.top)).toBeLessThanOrEqual(40 - metrics.cellHeight + 0.01);
+    const estimatedPreeditWidth =
+      (1 + 1 + 2 + 2) /* ni + two CJK chars, each 2 columns */ * metrics.cellWidth;
+    expect(parseFloat(preedit.style.left)).toBeGreaterThanOrEqual(0);
+    expect(parseFloat(preedit.style.left)).toBeLessThanOrEqual(
+      Math.max(0, 60 - estimatedPreeditWidth) + 0.01,
+    );
+
+    // Keys during composition belong to the IME, not the PTY.
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+    expect(transport.sendKey).not.toHaveBeenCalled();
+
+    fireEvent.compositionEnd(input, { data: 'ni你好' });
+    expect(transport.sendText).toHaveBeenCalledTimes(1);
+    expect(transport.sendText).toHaveBeenCalledWith('ni你好');
+    expect(container.querySelector('[data-terminal-preedit]')).toBeNull();
+
+    // The synchronous follow-up input event must not duplicate the committed text.
+    input.value = 'ni你好';
+    fireEvent.input(input);
+    expect(transport.sendText).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    input.value = 'x';
+    fireEvent.input(input);
+    expect(transport.sendText).toHaveBeenLastCalledWith('x');
+  });
+
+  it('commits or clears pending IME composition on blur without losing or duplicating text', async () => {
+    const { transport } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    await act(async () => {
+      fireEvent.compositionStart(input, { data: '' });
+      fireEvent.compositionUpdate(input, { data: 'zhong' });
+    });
+    input.value = 'zhong';
+    await act(async () => {
+      fireEvent.blur(input);
+    });
+    expect(transport.sendText).toHaveBeenCalledTimes(1);
+    expect(transport.sendText).toHaveBeenCalledWith('zhong');
+    expect(transport.sendFocus).toHaveBeenLastCalledWith(false);
+    expect(container.querySelector('[data-terminal-preedit]')).toBeNull();
+
+    // Late compositionend after blur must not resend committed text.
+    fireEvent.compositionEnd(input, { data: 'zhong' });
+    expect(transport.sendText).toHaveBeenCalledTimes(1);
+  });
+
   it('forwards mouse press/motion/release and wheel buttons while mouse tracking is active', () => {
     const { transport, emitEvent } = makeTransport();
     const { container } = render(

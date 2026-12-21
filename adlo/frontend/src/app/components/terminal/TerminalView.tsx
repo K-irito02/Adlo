@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { clampTerminalFontSize } from '@stores/slices/terminalSliceTypes';
 import type { PtyControlEvent } from '@shared/ipc/pty';
@@ -70,6 +70,24 @@ function mouseButtonName(button: number): 'left' | 'middle' | 'right' | undefine
   return undefined;
 }
 
+function estimatePreeditColumns(text: string): number {
+  let columns = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    const wide =
+      code >= 0x1100 &&
+      (code <= 0x115f ||
+        (code >= 0x2e80 && code <= 0xa4cf) ||
+        (code >= 0xac00 && code <= 0xd7a3) ||
+        (code >= 0xf900 && code <= 0xfaff) ||
+        (code >= 0xfe30 && code <= 0xfe4f) ||
+        (code >= 0xff00 && code <= 0xff60) ||
+        (code >= 0xffe0 && code <= 0xffe6));
+    columns += wide ? 2 : 1;
+  }
+  return Math.max(1, columns);
+}
+
 interface TerminalViewProps {
   sessionId: string | null;
   className?: string;
@@ -125,6 +143,12 @@ export function TerminalView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const preeditOverlayRef = useRef<HTMLDivElement | null>(null);
+  const preeditTextRef = useRef('');
+  const composingRef = useRef(false);
+  const ignoreCompositionEndRef = useRef(false);
+  const imeCommitGuardRef = useRef(false);
+  const [preeditText, setPreeditText] = useState('');
   const screenRef = useRef<TerminalScreen>(new TerminalScreen());
   const rendererRef = useRef<TerminalRenderer | null>(null);
   const metricsRef = useRef<TerminalMetrics>(measureTerminalMetrics(fontConfig));
@@ -185,6 +209,72 @@ export function TerminalView({
     return Boolean(host && (host.clientWidth === 0 || host.clientHeight === 0));
   }, []);
 
+  /** Anchors the hidden IME textarea and inline preedit overlay inside the terminal viewport. */
+  const positionImeOverlays = useCallback((): void => {
+    const host = hostRef.current;
+    if (!host) {
+      return;
+    }
+    const metrics = metricsRef.current;
+    const screen = screenRef.current;
+    const viewportWidth = Math.max(1, host.clientWidth);
+    const viewportHeight = Math.max(1, host.clientHeight);
+    const cellWidth = Math.max(1, metrics.cellWidth || 1);
+    const cellHeight = Math.max(1, metrics.cellHeight || 1);
+    const cursor = screen.cursor;
+    const col = cursor.viewportHasValue
+      ? Math.max(0, Math.min(Math.max(0, screen.cols - 1), cursor.viewportX))
+      : 0;
+    const row = cursor.viewportHasValue
+      ? Math.max(0, Math.min(Math.max(0, screen.rows - 1), cursor.viewportY))
+      : 0;
+    const cursorLeft = col * cellWidth;
+    const cursorTop = row * cellHeight;
+
+    const input = inputRef.current;
+    if (input) {
+      const inputWidth = Math.max(1, Math.min(cellWidth, viewportWidth));
+      const inputHeight = Math.max(1, Math.min(cellHeight, viewportHeight));
+      const maxLeft = Math.max(0, viewportWidth - inputWidth);
+      const maxTop = Math.max(0, viewportHeight - inputHeight);
+      input.style.left = `${Math.max(0, Math.min(maxLeft, cursorLeft))}px`;
+      input.style.top = `${Math.max(0, Math.min(maxTop, cursorTop))}px`;
+      input.style.width = `${inputWidth}px`;
+      input.style.height = `${inputHeight}px`;
+      input.style.fontFamily = metrics.fontFamily;
+      input.style.fontSize = `${metrics.fontSize}px`;
+      input.style.lineHeight = `${cellHeight}px`;
+      input.scrollLeft = 0;
+      input.scrollTop = 0;
+    }
+
+    const overlay = preeditOverlayRef.current;
+    if (overlay) {
+      const text = preeditTextRef.current;
+      if (!text) {
+        overlay.style.display = 'none';
+      } else {
+        overlay.style.display = 'block';
+        overlay.style.fontFamily = metrics.fontFamily;
+        overlay.style.fontSize = `${metrics.fontSize}px`;
+        overlay.style.lineHeight = `${cellHeight}px`;
+        const estimatedWidth = estimatePreeditColumns(text) * cellWidth;
+        const measuredWidth = overlay.offsetWidth > 0 ? overlay.offsetWidth : estimatedWidth;
+        const clampedWidth = Math.min(measuredWidth, viewportWidth);
+        const maxLeft = Math.max(0, viewportWidth - clampedWidth);
+        const maxTop = Math.max(0, viewportHeight - Math.min(cellHeight, viewportHeight));
+        overlay.style.left = `${Math.max(0, Math.min(maxLeft, cursorLeft))}px`;
+        overlay.style.top = `${Math.max(0, Math.min(maxTop, cursorTop))}px`;
+        overlay.style.maxWidth = `${viewportWidth}px`;
+      }
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    preeditTextRef.current = preeditText;
+    positionImeOverlays();
+  }, [preeditText, positionImeOverlays]);
+
   const drawNow = useCallback((): void => {
     rafRef.current = null;
     if (dirtyRef.current) {
@@ -207,8 +297,9 @@ export function TerminalView({
     const metrics = metricsRef.current;
     renderer.resize(width, height, metrics.dpr);
     renderer.render(screenRef.current, metrics, themeRef.current, selectionRef.current);
+    positionImeOverlays();
     dirtyRef.current = false;
-  }, [isHiddenNow]);
+  }, [isHiddenNow, positionImeOverlays]);
 
   const scheduleDraw = useCallback((): void => {
     dirtyRef.current = true;
@@ -290,8 +381,9 @@ export function TerminalView({
   useEffect(() => {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     metricsRef.current = measureTerminalMetrics(fontConfig, dpr);
+    positionImeOverlays();
     scheduleDraw();
-  }, [fontConfig, scheduleDraw]);
+  }, [fontConfig, positionImeOverlays, scheduleDraw]);
 
   const syncThemeToTransport = useCallback((): void => {
     const activeTransport = transportRef.current;
@@ -348,6 +440,7 @@ export function TerminalView({
         pendingGridRef.current = null;
       }
       screenRef.current.applyFrame(frame);
+      positionImeOverlays();
       scheduleDraw();
     };
     const onEvent = (event: PtyControlEvent): void => {
@@ -388,17 +481,26 @@ export function TerminalView({
         pendingGridRef.current = null;
       }
     };
-  }, [effectiveTransport, scheduleDraw, syncThemeToTransport]);
+  }, [effectiveTransport, positionImeOverlays, scheduleDraw, syncThemeToTransport]);
 
-  // Session change resets screen state, selection and scrollbar state.
+  // Session change resets screen state, selection, IME state and scrollbar state.
   useEffect(() => {
     screenRef.current = new TerminalScreen();
     selectionRef.current = null;
+    composingRef.current = false;
+    preeditTextRef.current = '';
+    ignoreCompositionEndRef.current = false;
+    imeCommitGuardRef.current = false;
+    setPreeditText('');
+    if (inputRef.current) {
+      inputRef.current.value = '';
+    }
     scrollbarRef.current = { total: 0, offset: 0, len: 0, mouseTracking: false };
     setScrollbar({ total: 0, offset: 0, len: 0, mouseTracking: false });
     lastRequestedGridRef.current = null;
+    positionImeOverlays();
     scheduleDraw();
-  }, [sessionId, scheduleDraw]);
+  }, [sessionId, positionImeOverlays, scheduleDraw]);
 
   // Resize measurement -> backend resize -> frame confirmation.
   useEffect(() => {
@@ -480,8 +582,9 @@ export function TerminalView({
   }, [effectiveTransport, hostVisible, scheduleDraw]);
 
   const focusTerminal = useCallback((): void => {
+    positionImeOverlays();
     inputRef.current?.focus({ preventScroll: true });
-  }, []);
+  }, [positionImeOverlays]);
 
   const writeClipboard = useCallback((text: string): void => {
     if (!text) {
@@ -804,7 +907,7 @@ export function TerminalView({
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
-      if (event.nativeEvent.isComposing) {
+      if (event.nativeEvent.isComposing || composingRef.current || event.keyCode === 229) {
         return;
       }
       const mod = event.ctrlKey || event.metaKey;
@@ -871,14 +974,102 @@ export function TerminalView({
     event.preventDefault();
   }, []);
 
+  const handleCompositionStart = useCallback(
+    (event: React.CompositionEvent<HTMLTextAreaElement>): void => {
+      composingRef.current = true;
+      ignoreCompositionEndRef.current = false;
+      imeCommitGuardRef.current = false;
+      const text = event.data ?? '';
+      preeditTextRef.current = text;
+      setPreeditText(text);
+      positionImeOverlays();
+    },
+    [positionImeOverlays],
+  );
+
+  const handleCompositionUpdate = useCallback(
+    (event: React.CompositionEvent<HTMLTextAreaElement>): void => {
+      composingRef.current = true;
+      const textarea = event.currentTarget;
+      const text = event.data ?? textarea.value;
+      preeditTextRef.current = text;
+      setPreeditText(text);
+      textarea.scrollLeft = 0;
+      textarea.scrollTop = 0;
+      positionImeOverlays();
+    },
+    [positionImeOverlays],
+  );
+
+  const handleCompositionEnd = useCallback(
+    (event: React.CompositionEvent<HTMLTextAreaElement>): void => {
+      const textarea = event.currentTarget;
+      composingRef.current = false;
+      preeditTextRef.current = '';
+      setPreeditText('');
+      const data = event.data ?? textarea.value;
+      textarea.value = '';
+      textarea.scrollLeft = 0;
+      textarea.scrollTop = 0;
+      if (ignoreCompositionEndRef.current) {
+        ignoreCompositionEndRef.current = false;
+        positionImeOverlays();
+        return;
+      }
+      if (data) {
+        imeCommitGuardRef.current = true;
+        transportRef.current?.sendText(data);
+        queueMicrotask(() => {
+          imeCommitGuardRef.current = false;
+        });
+      }
+      positionImeOverlays();
+    },
+    [positionImeOverlays],
+  );
+
   const handleInput = useCallback((event: React.FormEvent<HTMLTextAreaElement>): void => {
     const textarea = event.currentTarget;
+    if (composingRef.current) {
+      return;
+    }
+    if (imeCommitGuardRef.current) {
+      textarea.value = '';
+      imeCommitGuardRef.current = false;
+      return;
+    }
     const value = textarea.value;
     if (value) {
       transportRef.current?.sendText(value);
       textarea.value = '';
     }
   }, []);
+
+  const handleInputFocus = useCallback((): void => {
+    positionImeOverlays();
+    transportRef.current?.sendFocus(true);
+  }, [positionImeOverlays]);
+
+  const handleInputBlur = useCallback((): void => {
+    const textarea = inputRef.current;
+    if (composingRef.current || preeditTextRef.current) {
+      const pending = preeditTextRef.current || textarea?.value || '';
+      composingRef.current = false;
+      preeditTextRef.current = '';
+      ignoreCompositionEndRef.current = true;
+      setPreeditText('');
+      if (textarea) {
+        textarea.value = '';
+        textarea.scrollLeft = 0;
+        textarea.scrollTop = 0;
+      }
+      if (pending) {
+        transportRef.current?.sendText(pending);
+      }
+      positionImeOverlays();
+    }
+    transportRef.current?.sendFocus(false);
+  }, [positionImeOverlays]);
 
   const trackHeightPercent = Math.max(8, (scrollbar.len / Math.max(1, scrollbar.total)) * 100);
   const maxScrollOffset = Math.max(1, scrollbar.total - scrollbar.len);
@@ -922,7 +1113,77 @@ export function TerminalView({
           overflow: 'hidden',
           touchAction: 'none',
         }}
-      />
+      >
+        {preeditText && (
+          <div
+            ref={preeditOverlayRef}
+            className="adl-terminal-view__preedit"
+            data-terminal-preedit="true"
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              zIndex: 2,
+              left: 0,
+              top: 0,
+              display: 'block',
+              pointerEvents: 'none',
+              whiteSpace: 'pre',
+              padding: '0 1px',
+              margin: 0,
+              borderRadius: 2,
+              boxSizing: 'border-box',
+              color: 'var(--text-primary, #d4d4d4)',
+              background: 'var(--selection, #264f78)',
+              textDecoration: 'underline',
+              textUnderlineOffset: 2,
+              overflow: 'hidden',
+            }}
+          >
+            {preeditText}
+          </div>
+        )}
+        <textarea
+          ref={inputRef}
+          className="adl-terminal-view__input"
+          data-terminal-input="true"
+          aria-hidden="true"
+          aria-label="Terminal input"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          tabIndex={-1}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
+          onCopy={handleCopy}
+          onCut={handleCopy}
+          onInput={handleInput}
+          onCompositionStart={handleCompositionStart}
+          onCompositionUpdate={handleCompositionUpdate}
+          onCompositionEnd={handleCompositionEnd}
+          onFocus={handleInputFocus}
+          onBlur={handleInputBlur}
+          style={{
+            position: 'absolute',
+            width: 1,
+            height: 1,
+            padding: 0,
+            border: 0,
+            margin: 0,
+            opacity: 0,
+            left: 0,
+            top: 0,
+            resize: 'none',
+            overflow: 'hidden',
+            whiteSpace: 'pre',
+            pointerEvents: 'none',
+            zIndex: 3,
+            color: 'transparent',
+            background: 'transparent',
+            caretColor: 'transparent',
+            boxSizing: 'border-box',
+          }}
+        />
+      </div>
       {showScrollbar && (
         <div
           className={`adl-terminal-view__scrollbar${scrollbarDragging ? ' is-dragging' : ''}`}
@@ -942,38 +1203,6 @@ export function TerminalView({
           />
         </div>
       )}
-      <textarea
-        ref={inputRef}
-        className="adl-terminal-view__input"
-        data-terminal-input="true"
-        aria-hidden="true"
-        aria-label="Terminal input"
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
-        tabIndex={-1}
-        onKeyDown={handleKeyDown}
-        onPaste={handlePaste}
-        onCopy={handleCopy}
-        onCut={handleCopy}
-        onInput={handleInput}
-        onFocus={() => transportRef.current?.sendFocus(true)}
-        onBlur={() => transportRef.current?.sendFocus(false)}
-        style={{
-          position: 'absolute',
-          width: 1,
-          height: 1,
-          padding: 0,
-          border: 0,
-          margin: 0,
-          opacity: 0,
-          left: 0,
-          top: 0,
-          resize: 'none',
-          overflow: 'hidden',
-          pointerEvents: 'none',
-        }}
-      />
     </div>
   );
 }
