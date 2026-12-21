@@ -39,3 +39,4 @@
 | 2026-12-20 | [progress-2026-12-20-150030.md](./progress-2026-12-20-150030.md) | 右侧文件面板：文件树显示真实目录结构（不隐藏忽略目录）；检索设置的按工作区 `.gitignore` 开关持久化与手动忽略名单核查修复。 |
 | 2026-12-20 | [progress-2026-12-20-213844.md](./progress-2026-12-20-213844.md) | 关闭正式版默认自动性能遥测，改为仅本地测试构建按需开启；同步 @adlo-release 技能与相关文档。 |
 | 2026-12-21 | [progress-2026-12-21-224957.md](./progress-2026-12-21-224957.md) | OpenCode TUI 更新提示恢复（移除托管环境 `OPENCODE_DISABLE_AUTOUPDATE` 注入及强制键）+ DSH / OpenCode CLI 版本下拉框各通道只展示较新前 25 个目录版本（窗口外已安装版本仍可管理），同步 ADR/GLOSSARY/UI 手册。 |
+| 2026-12-22 | [progress-2026-12-22-000536.md](./progress-2026-12-22-000536.md) | 修复 retro 发现的 5 项环境问题：run-logged 多工作树日志隔离、check-changed 前端目录前缀推导、行为变更语义回扫指针、Shell 读取 git 历史文件指引、retro-summary codegraph 度量盲区；定向测试与完整 `check:changed` 通过。 |

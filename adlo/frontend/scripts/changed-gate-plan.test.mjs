@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   classifyChangedPaths,
   planForChanged,
   resolveCssStyleLockTargets,
+  resolveFrontendInvocation,
 } from './changed-gate-plan.mjs';
 
 const GATE_KEYS = [
@@ -31,6 +34,15 @@ test('docs-only changes skip category-scoped scans but request docs checks', () 
   assert.equal(plan.categories.ts, false);
   assert.equal(plan.mjs, false);
   assert.deepEqual(plan.testPlan, { srcChanges: [], cssChanges: [] });
+});
+
+test('frontend invocation derives workdir and prefix from the script URL', () => {
+  const scriptUrl = new URL('./check-changed.mjs', import.meta.url).href;
+  const expectedDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const repoRoot = resolve(expectedDir, '../..');
+  const invocation = resolveFrontendInvocation(scriptUrl, repoRoot);
+  assert.equal(invocation.cwd, expectedDir);
+  assert.equal(invocation.prefix, 'adlo/frontend/');
 });
 
 test('TypeScript changes gate TS checks and not CSS or Rust scans', () => {

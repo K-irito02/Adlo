@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   buildPaths,
   parseArgs,
@@ -11,6 +11,7 @@ import {
   startLogged,
   tailText,
   waitLogged,
+  worktreeLogRoot,
 } from "./run-logged.mjs";
 
 test("parses start and wait commands", () => {
@@ -51,6 +52,16 @@ test("builds stable log and result paths", () => {
   assert.equal(paths.logPath, join("C:/temp/adl-logs", "check-all.log"));
   assert.equal(paths.resultPath, join("C:/temp/adl-logs", "check-all.json"));
   assert.equal(paths.metaPath, join("C:/temp/adl-logs", "check-all.meta.json"));
+});
+
+test("default log root is namespaced per worktree", () => {
+  const slot1 = worktreeLogRoot("C:/worktrees/slot-1");
+  const slot2 = worktreeLogRoot("C:/worktrees/slot-2");
+  assert.notEqual(slot1, slot2);
+  assert.equal(dirname(slot1), join(tmpdir(), "adl-logs"));
+  assert.equal(basename(slot1), "slot-1");
+  assert.equal(basename(slot2), "slot-2");
+  assert.equal(buildPaths(undefined, "check-review").dir, worktreeLogRoot());
 });
 
 test("bounds log tails by line count", () => {

@@ -10,11 +10,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
+const WORKTREE_DIR = resolve(dirname(SCRIPT_PATH), "../..");
 const DEFAULT_TIMEOUT_MS = 1_800_000;
 
 function arg(argv, name, fallback = undefined) {
@@ -61,8 +62,14 @@ export function parseArgs(argv) {
   };
 }
 
+/** 默认日志根按当前工作树隔离：`<tmp>/adl-logs/<worktree>/`，避免并行会话串台。 */
+export function worktreeLogRoot(worktreeDir = WORKTREE_DIR) {
+  const label = basename(worktreeDir).replace(/[^a-zA-Z0-9._-]/g, "-") || "worktree";
+  return join(tmpdir(), "adl-logs", label);
+}
+
 export function buildPaths(root, name) {
-  const base = root ?? join(tmpdir(), "adl-logs");
+  const base = root ?? worktreeLogRoot();
   return {
     dir: base,
     logPath: join(base, `${name}.log`),

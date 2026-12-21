@@ -9,6 +9,8 @@
  * 仅决定 Rust 门禁是否上场。全仓零基线不变量仍由 `check:repo` 与 pre-commit 覆盖，
  * 不在这里判。
  */
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isRustPath } from '../../scripts/check-rust-changed.mjs';
 import { GOVERNANCE_DOC_PATTERN } from '../../scripts/root-docs.mjs';
 
@@ -18,6 +20,24 @@ const RUST_SOURCE_PATH = /^adlo\/(?:crates|src-tauri)\/.*\.rs$/;
 const DOCS_PATH = new RegExp(GOVERNANCE_DOC_PATTERN);
 const README_PATH = /^README(?:\.en)?\.md$/;
 const MJS_PATH = /^adlo\/.*\.mjs$/;
+
+export function resolveFrontendDir(scriptUrl) {
+  return resolve(dirname(fileURLToPath(scriptUrl)), '..');
+}
+
+/**
+ * Derive the frontend cwd and repo-relative prefix from the script location.
+ * Callers running from `adlo/` therefore get the same prefix as frontend cwd.
+ */
+export function resolveFrontendInvocation(scriptUrl, repoRoot) {
+  const cwd = resolveFrontendDir(scriptUrl);
+  const rootPosix = String(repoRoot).replace(/\\/g, '/').replace(/\/+$/, '');
+  const dirPosix = cwd.replace(/\\/g, '/');
+  const prefix = dirPosix.startsWith(`${rootPosix}/`)
+    ? `${dirPosix.slice(rootPosix.length + 1)}/`
+    : '';
+  return { cwd, prefix };
+}
 
 export function isTsPath(file) {
   return TS_PATH.test(file);

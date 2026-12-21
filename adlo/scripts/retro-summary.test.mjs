@@ -182,7 +182,9 @@ test("flags a codegraph gap when read/grep is heavy and codegraph was never call
     info: {},
     messages: [{ id: "a1", type: "assistant", time: { created: 1 }, content: manyReads }],
   };
-  assert.equal(summarizeSession(heavy).codegraphGap, true);
+  const heavySummary = summarizeSession(heavy);
+  assert.equal(heavySummary.codegraphGap, true);
+  assert.equal(heavySummary.codegraphGapUnverifiable, false);
   const withExplore = {
     info: {},
     messages: [
@@ -197,6 +199,22 @@ test("flags a codegraph gap when read/grep is heavy and codegraph was never call
   const summary = summarizeSession(withExplore);
   assert.equal(summary.codegraphCalls, 1);
   assert.equal(summary.codegraphGap, false);
+  assert.equal(summary.codegraphGapUnverifiable, false);
+  const withExecute = {
+    info: {},
+    messages: [
+      {
+        id: "a1",
+        type: "assistant",
+        time: { created: 1 },
+        content: [...manyReads, tool("e1", "execute", 1, 0, 1)],
+      },
+    ],
+  };
+  const opaqueSummary = summarizeSession(withExecute);
+  assert.equal(opaqueSummary.codegraphCalls, 0);
+  assert.equal(opaqueSummary.codegraphGap, false);
+  assert.equal(opaqueSummary.codegraphGapUnverifiable, true);
 });
 
 test("filters messages and tools by epoch milliseconds", () => {

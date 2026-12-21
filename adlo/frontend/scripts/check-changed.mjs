@@ -32,7 +32,11 @@ import {
   resolveBase,
   resolveRepoRoot,
 } from '../../scripts/lib/git-scope.mjs';
-import { planForChanged, resolveCssStyleLockTargets } from './changed-gate-plan.mjs';
+import {
+  planForChanged,
+  resolveCssStyleLockTargets,
+  resolveFrontendInvocation,
+} from './changed-gate-plan.mjs';
 import {
   computeCodeDigest,
   isCacheHit,
@@ -78,7 +82,6 @@ if (options.help) {
   process.exit(0);
 }
 
-const cwd = process.cwd();
 const MAX_COMMAND_LENGTH = 6000;
 
 // pre-push 钩子会注入 GIT_DIR 等变量；在子目录（frontend）里它们可能是相对路径而解析失败，
@@ -303,7 +306,7 @@ function runFileList(label, prefix, files, fallback) {
   run(`${label} (${files.length} files)`, command);
 }
 
-const repoRoot = resolveRepoRoot(cwd);
+const repoRoot = resolveRepoRoot(process.cwd());
 if (!repoRoot) {
   console.error(
     '[check:changed] ERROR: not inside a git repository — cannot determine changed scope.',
@@ -313,10 +316,11 @@ if (!repoRoot) {
 const repoRootPosix = repoRoot.replace(/\\/g, '/');
 const git = createGit(repoRoot);
 
-const frontendDir = cwd.replace(/\\/g, '/');
-const prefix = frontendDir.startsWith(repoRootPosix)
-  ? `${frontendDir.slice(repoRootPosix.length + 1)}/`
-  : '';
+// 脚本位于当前仓库的 frontend 目录时按脚本位置取 cwd/prefix（兼容从 adlo/ 调用）；
+// 在外部夹具仓库中按 cwd 运行，避免把真实工作树误当成夹具。
+const invocation = resolveFrontendInvocation(import.meta.url, repoRoot);
+const cwd = invocation.prefix ? invocation.cwd : process.cwd();
+const prefix = invocation.prefix;
 
 const { base, fallback } = resolveBase(git, options.base);
 if (fallback === 'HEAD') {
