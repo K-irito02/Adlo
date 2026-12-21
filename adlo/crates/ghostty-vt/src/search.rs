@@ -159,6 +159,70 @@ impl<'a> Search<'a> {
             _ => Ok(None),
         }
     }
+
+    /// 当前视口可见范围内的所有匹配（含分页带来的视口外条目由调用方过滤）。
+    pub fn viewport_matches(&self) -> Result<Vec<MatchRange>> {
+        self.matches_for(bindings::SearchData::VIEWPORT_MATCHES)
+    }
+
+    /// 活动屏幕（含回滚）上的全部匹配，最新到最旧排序。
+    pub fn matches(&self) -> Result<Vec<MatchRange>> {
+        self.matches_for(bindings::SearchData::MATCHES)
+    }
+
+    fn matches_for(&self, data: bindings::SearchData::Type) -> Result<Vec<MatchRange>> {
+        let mut query = bindings::SelectionBuffer::default();
+        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
+        let code = unsafe {
+            bindings::ghostty_search_get(
+                self.handle,
+                data,
+                (&mut query as *mut bindings::SelectionBuffer).cast(),
+            )
+        };
+        if code == bindings::Result::NO_VALUE || code == bindings::Result::SUCCESS {
+            return Ok(Vec::new());
+        }
+        if code != bindings::Result::OUT_OF_SPACE {
+            check(code)?;
+            return Ok(Vec::new());
+        }
+        let capacity = query.len;
+        if capacity == 0 {
+            return Ok(Vec::new());
+        }
+        let mut raw = vec![bindings::Selection::default(); capacity];
+        let mut buffer = bindings::SelectionBuffer { ptr: raw.as_mut_ptr(), cap: capacity, len: 0 };
+        // SAFETY: buffer points to `capacity` writable Selection entries for the duration of the call.
+        check(unsafe {
+            bindings::ghostty_search_get(
+                self.handle,
+                data,
+                (&mut buffer as *mut bindings::SelectionBuffer).cast(),
+            )
+        })?;
+        let written = buffer.len.min(capacity);
+        raw.truncate(written);
+        let rows = self.terminal.rows()? as i32;
+        let mut ranges = Vec::with_capacity(raw.len());
+        for selection in &raw {
+            let Some(start) = to_viewport(self.terminal, &selection.start)? else {
+                continue;
+            };
+            let Some(end) = to_viewport(self.terminal, &selection.end)? else {
+                continue;
+            };
+            if data == bindings::SearchData::VIEWPORT_MATCHES {
+                let start_visible = start.y >= 0 && start.y < rows;
+                let end_visible = end.y >= 0 && end.y < rows;
+                if !start_visible || !end_visible {
+                    continue;
+                }
+            }
+            ranges.push(MatchRange { start, end });
+        }
+        Ok(ranges)
+    }
 }
 
 impl Drop for Search<'_> {

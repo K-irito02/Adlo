@@ -322,6 +322,7 @@ struct TerminalEngine {
     last_cols: u16,
     last_rows: u16,
     search_query: Option<String>,
+    search_index: Option<usize>,
 }
 
 impl TerminalEngine {
@@ -346,6 +347,7 @@ impl TerminalEngine {
             last_cols: cols,
             last_rows: rows,
             search_query: None,
+            search_index: None,
         })
     }
 
@@ -356,6 +358,7 @@ impl TerminalEngine {
     fn reset(&mut self) {
         self.terminal.reset();
         self.search_query = None;
+        self.search_index = None;
     }
 
     fn rekey(&mut self) -> Result<(), String> {
@@ -365,6 +368,7 @@ impl TerminalEngine {
         self.mouse_encoder = MouseEncoder::new().map_err(|e| e.to_string())?;
         self.last_colors = None;
         self.search_query = None;
+        self.search_index = None;
         Ok(())
     }
 
@@ -468,31 +472,53 @@ impl TerminalEngine {
         match action {
             SearchAction::Clear => {
                 self.search_query = None;
-                return empty_search_response(session_id, "");
+                self.search_index = None;
+                empty_search_response(session_id, "")
             },
-            SearchAction::Next => {
+            SearchAction::Set => {
+                let query = self.search_query.clone().unwrap_or_default();
+                if query.is_empty() {
+                    self.search_index = None;
+                    empty_search_response(session_id, "")
+                } else {
+                    self.search_with(query, SearchNav::Start, None, true, session_id)
+                }
+            },
+            SearchAction::Next | SearchAction::Prev => {
                 let Some(query) = self.search_query.clone() else {
                     return empty_search_response(session_id, "");
                 };
-                // 重新创建 Search 句柄（借用 Terminal）并定位到下一个匹配。
-                return self.search_with(query, Some(SearchNav::Next), session_id);
+                let nav =
+                    if action == SearchAction::Next { SearchNav::Next } else { SearchNav::Prev };
+                self.search_with(query, nav, self.search_index, true, session_id)
             },
-            SearchAction::Prev => {
-                let Some(query) = self.search_query.clone() else {
-                    return empty_search_response(session_id, "");
-                };
-                return self.search_with(query, Some(SearchNav::Prev), session_id);
-            },
-            SearchAction::Set => {},
         }
-        let query = self.search_query.clone().unwrap_or_default();
-        self.search_with(query, None, session_id)
     }
 
-    fn search_with(&mut self, query: String, nav: Option<SearchNav>, session_id: &str) -> Value {
-        let result = (|| -> Result<Value, String> {
+    /// 滚动后仅刷新当前视口匹配高亮（不把视口拉回选中项）。
+    fn refresh_search_viewport(&mut self, session_id: &str) -> Option<Value> {
+        let query = self.search_query.clone()?;
+        if query.is_empty() {
+            return None;
+        }
+        let nav = match self.search_index {
+            Some(index) => SearchNav::Index(index),
+            None => SearchNav::Start,
+        };
+        Some(self.search_with(query, nav, self.search_index, false, session_id))
+    }
+
+    fn search_with(
+        &mut self,
+        query: String,
+        nav: SearchNav,
+        previous_index: Option<usize>,
+        select_scroll: bool,
+        session_id: &str,
+    ) -> Value {
+        let result = (|| -> Result<(Value, Option<usize>), String> {
             let mut search = self.terminal.search().map_err(|e| e.to_string())?;
-            search.set_select_scroll(true).map_err(|e| e.to_string())?;
+            search.set_select_scroll(select_scroll).map_err(|e| e.to_string())?;
             search.set_needle(&query).map_err(|e| e.to_string())?;
             search.run().map_err(|e| e.to_string())?;
             for _ in 0..1024 {
@@ -503,35 +529,66 @@ impl TerminalEngine {
             }
             let total = search.total_matches().map_err(|e| e.to_string())?;
             if total == 0 {
-                return Ok(empty_search_response(session_id, &query));
+                return Ok((empty_search_response(session_id, &query), None));
             }
-            match nav {
-                None => search.select_next().map_err(|e| e.to_string())?,
-                Some(SearchNav::Next) => search.select_next().map_err(|e| e.to_string())?,
-                Some(SearchNav::Prev) => search.select_prev().map_err(|e| e.to_string())?,
+            let target = match nav {
+                SearchNav::Start => 0,
+                SearchNav::Next => previous_index.map(|i| (i + 1) % total).unwrap_or(0),
+                SearchNav::Prev => {
+                    previous_index.map(|i| if i == 0 { total - 1 } else { i - 1 }).unwrap_or(0)
+                },
+                SearchNav::Index(index) => index.min(total - 1),
+            };
+            search.select_next().map_err(|e| e.to_string())?;
+            if target > 0 {
+                let steps_next = target;
+                let steps_prev = total - target;
+                if steps_next <= steps_prev {
+                    for _ in 0..steps_next {
+                        search.select_next().map_err(|e| e.to_string())?;
+                    }
+                } else {
+                    for _ in 0..steps_prev {
+                        search.select_prev().map_err(|e| e.to_string())?;
+                    }
+                }
             }
             let index = search.selected_index().map_err(|e| e.to_string())?;
-            let selected = search.selected_match().map_err(|e| e.to_string())?.map(|range| {
+            let selected =
+                search.selected_match().map_err(|e| e.to_string())?.map(match_range_json);
+            let matches: Vec<Value> = search
+                .viewport_matches()
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .map(match_range_json)
+                .collect();
+            Ok((
                 json!({
-                    "start": { "x": range.start.x, "y": range.start.y },
-                    "end": { "x": range.end.x, "y": range.end.y }
-                })
-            });
-            Ok(json!({
-                "kind": "search",
-                "sessionId": session_id,
-                "query": query,
-                "total": total,
-                "index": index,
-                "selected": selected
-            }))
+                    "kind": "search",
+                    "sessionId": session_id,
+                    "query": query,
+                    "total": total,
+                    "index": index,
+                    "selected": selected,
+                    "matches": matches
+                }),
+                index,
+            ))
         })();
-        result.unwrap_or_else(|message| {
-            let mut value = serde_json::from_str::<Value>(&error_json(Some(session_id), &message))
-                .unwrap_or_else(|_| json!({ "kind": "error", "message": message }));
-            value["kind"] = Value::String("search".into());
-            value
-        })
+        match result {
+            Ok((value, index)) => {
+                self.search_index = index;
+                value
+            },
+            Err(message) => {
+                let mut value =
+                    serde_json::from_str::<Value>(&error_json(Some(session_id), &message))
+                        .unwrap_or_else(|_| json!({ "kind": "error", "message": message }));
+                value["kind"] = Value::String("search".into());
+                value["matches"] = Value::Array(Vec::new());
+                value
+            },
+        }
     }
 
     fn selection(&mut self, action: SelectionAction) -> Result<(), String> {
@@ -594,8 +651,17 @@ impl TerminalEngine {
 }
 
 enum SearchNav {
+    Start,
     Next,
     Prev,
+    Index(usize),
+}
+
+fn match_range_json(range: adl_ghostty_vt::MatchRange) -> Value {
+    json!({
+        "start": { "x": range.start.x, "y": range.start.y },
+        "end": { "x": range.end.x, "y": range.end.y }
+    })
 }
 
 fn empty_search_response(session_id: &str, query: &str) -> Value {
@@ -605,7 +671,8 @@ fn empty_search_response(session_id: &str, query: &str) -> Value {
         "query": query,
         "total": 0,
         "index": null,
-        "selected": null
+        "selected": null,
+        "matches": []
     })
 }
 
@@ -638,6 +705,7 @@ fn run_engine_thread(
             batch.push(next);
         }
         let mut need_frame = false;
+        let mut need_search_refresh = false;
         let mut shutdown = false;
         let mut responses: Vec<String> = Vec::new();
         let mut events: Vec<EngineEvent> = Vec::new();
@@ -701,6 +769,7 @@ fn run_engine_thread(
                 EngineCommand::Search { action, query } => {
                     if action == SearchAction::Set {
                         engine.search_query = query;
+                        engine.search_index = None;
                     }
                     let response = engine.run_search(action, &session_id);
                     responses.push(response.to_string());
@@ -716,6 +785,7 @@ fn run_engine_thread(
                     Ok(()) => {
                         pending_force_full = true;
                         need_frame = true;
+                        need_search_refresh = engine.search_query.is_some();
                     },
                     Err(message) => responses.push(error_json(Some(&session_id), &message)),
                 },
@@ -771,6 +841,11 @@ fn run_engine_thread(
         let (effects, pty_writes) = engine.drain_side_effects();
         if !pty_writes.is_empty() {
             let _ = pty_ops.send(PtyOp::Write(pty_writes));
+        }
+        if need_search_refresh {
+            if let Some(response) = engine.refresh_search_viewport(&session_id) {
+                responses.push(response.to_string());
+            }
         }
         for effect in effects {
             events.push(effect_to_event(effect));
@@ -1265,8 +1340,13 @@ mod tests {
         engine.search_query = Some("alpha".into());
         let response = engine.run_search(SearchAction::Set, "pty_test");
         assert_eq!(response["total"], 2);
+        assert_eq!(response["index"], 0);
+        assert_eq!(response["matches"].as_array().map(Vec::len), Some(2));
         let response = engine.run_search(SearchAction::Next, "pty_test");
         assert_eq!(response["total"], 2);
+        assert_eq!(response["index"], 1);
+        let response = engine.run_search(SearchAction::Prev, "pty_test");
+        assert_eq!(response["index"], 0);
         let _ = engine.run_search(SearchAction::Clear, "pty_test");
         engine.resize(30, 6, 8, 16).expect("resize");
         let frame = engine.render_wire_frame("pty_test", false).expect("frame").expect("some");

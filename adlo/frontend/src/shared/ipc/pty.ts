@@ -40,6 +40,12 @@ export interface PtyScrollRequest {
   row?: number;
 }
 
+export interface PtySearchRequest {
+  sessionId: string;
+  action: 'set' | 'next' | 'prev' | 'clear';
+  query?: string;
+}
+
 export interface PtyThemeInput {
   foreground?: [number, number, number];
   background?: [number, number, number];
@@ -64,6 +70,16 @@ export interface PtyKeyInput {
   };
 }
 
+interface PtySearchPoint {
+  x: number;
+  y: number;
+}
+
+export interface PtySearchMatch {
+  start: PtySearchPoint;
+  end: PtySearchPoint;
+}
+
 export type PtyControlEvent =
   | { kind: 'pwd'; sessionId: string; cwd: string }
   | { kind: 'title'; sessionId: string; title: string }
@@ -82,7 +98,8 @@ export type PtyControlEvent =
       query: string;
       total: number;
       index: number | null;
-      selected: { start: { x: number; y: number }; end: { x: number; y: number } } | null;
+      selected: PtySearchMatch | null;
+      matches?: PtySearchMatch[];
     };
 
 export interface PtySessionInfo {
@@ -173,6 +190,8 @@ export interface PtyBridge {
   sendFocus?: (sessionId: string, gained: boolean) => void;
   /** 滚动回滚视口。 */
   scroll?: (request: PtyScrollRequest) => void;
+  /** 终端内搜索（设置查询词/导航/清空）。 */
+  search?: (request: PtySearchRequest) => void;
   /** 同步主题颜色到后端终端状态。 */
   setTheme?: (sessionId: string, theme: PtyThemeInput) => void;
   /** 粘贴文本（bracketed 由前端/终端模式决定）。 */

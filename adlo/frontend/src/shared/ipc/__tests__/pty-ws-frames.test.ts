@@ -95,18 +95,36 @@ describe('pty-ws render frame and engine command protocol', () => {
       len: 20,
       mouseTracking: true,
     });
+    socket.pushJson({
+      kind: 'search',
+      sessionId: 's1',
+      query: 'alpha',
+      total: 2,
+      index: 0,
+      selected: { start: { x: 0, y: 1 }, end: { x: 4, y: 1 } },
+      matches: [{ start: { x: 0, y: 1 }, end: { x: 4, y: 1 } }],
+    });
     expect(events).toEqual([
       { kind: 'pwd', sessionId: 's1', cwd: 'C:\\work' },
       { kind: 'title', sessionId: 's1', title: 'Demo' },
       { kind: 'bell', sessionId: 's1' },
       { kind: 'scrollbar', sessionId: 's1', total: 100, offset: 10, len: 20, mouseTracking: true },
+      {
+        kind: 'search',
+        sessionId: 's1',
+        query: 'alpha',
+        total: 2,
+        index: 0,
+        selected: { start: { x: 0, y: 1 }, end: { x: 4, y: 1 } },
+        matches: [{ start: { x: 0, y: 1 }, end: { x: 4, y: 1 } }],
+      },
     ]);
     unsubFrames();
     unsubEvents();
     socket.pushBinary(minimalFrameBytes('s2'));
     socket.pushJson({ kind: 'bell', sessionId: 's2' });
     expect(frames).toHaveLength(1);
-    expect(events).toHaveLength(4);
+    expect(events).toHaveLength(5);
   });
 
   it('sends key, paste and visibility commands over the shared socket', () => {
@@ -136,6 +154,10 @@ describe('pty-ws render frame and engine command protocol', () => {
       background: [4, 5, 6],
       cursor: [7, 8, 9],
     });
+    client.pty.search({ sessionId: 's1', action: 'set', query: 'alpha' });
+    client.pty.search({ sessionId: 's1', action: 'next' });
+    client.pty.search({ sessionId: 's1', action: 'prev' });
+    client.pty.search({ sessionId: 's1', action: 'clear' });
     const sent = socket.sent.map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(sent[0]).toMatchObject({
       kind: 'key',
@@ -168,5 +190,9 @@ describe('pty-ws render frame and engine command protocol', () => {
       background: [4, 5, 6],
       cursor: [7, 8, 9],
     });
+    expect(sent[6]).toMatchObject({ kind: 'search', sessionId: 's1', query: 'alpha' });
+    expect(sent[7]).toMatchObject({ kind: 'searchNext', sessionId: 's1' });
+    expect(sent[8]).toMatchObject({ kind: 'searchPrev', sessionId: 's1' });
+    expect(sent[9]).toMatchObject({ kind: 'searchClear', sessionId: 's1' });
   });
 });

@@ -540,6 +540,14 @@ async fn pty_ws_search_and_selection_commands_respond() {
     .expect("search");
     let search = recv_kind(&mut sock, "search").await;
     assert!(search["total"].as_u64().unwrap_or(0) >= 1, "search response: {search}");
+    assert!(search["matches"].is_array(), "search response should include matches: {search}");
+    sock.send(WsMessage::Text(
+        serde_json::json!({ "kind": "searchNext", "sessionId": sid }).to_string(),
+    ))
+    .await
+    .expect("search next");
+    let next = recv_kind(&mut sock, "search").await;
+    assert_eq!(next["total"], search["total"], "next keeps match total: {next}");
     sock.send(WsMessage::Text(
         serde_json::json!({ "kind": "searchClear", "sessionId": sid }).to_string(),
     ))

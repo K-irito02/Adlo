@@ -93,6 +93,7 @@ function makeTransport() {
     sendMouse: vi.fn(),
     sendFocus: vi.fn(),
     scroll: vi.fn(),
+    search: vi.fn(),
     setTheme: vi.fn(),
     sendText: vi.fn(),
     paste: vi.fn(),
@@ -391,6 +392,122 @@ describe('TerminalView', () => {
     expect(transport.sendKey).toHaveBeenCalledWith(
       expect.objectContaining({ key: 'c', mods: ['ctrl'] }),
     );
+  });
+
+  it('opens terminal search with Ctrl+Shift+F, navigates with Enter/Shift+Enter, isolates keys and respects Ctrl+F', async () => {
+    const { transport, emitEvent } = makeTransport();
+    const { container } = render(
+      <TerminalView
+        sessionId="s1"
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    const fakeRenderer = rendererOptions.createRenderer.mock.results[0]?.value as TerminalRenderer;
+    const renderMock = fakeRenderer.render as ReturnType<typeof vi.fn>;
+    setHostSize(host, 800, 400);
+    host.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 400,
+        right: 800,
+        bottom: 400,
+        x: 0,
+        y: 0,
+      }) as DOMRect;
+
+    // Ctrl+F is not intercepted: forwarded to the PTY and does not open the find bar.
+    fireEvent.keyDown(input, { key: 'f', code: 'KeyF', ctrlKey: true });
+    expect(transport.sendKey).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'f', mods: ['ctrl'] }),
+    );
+    expect(container.querySelector('[data-terminal-search]')).toBeNull();
+    (transport.sendKey as ReturnType<typeof vi.fn>).mockClear();
+
+    fireEvent.keyDown(input, { key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true });
+    expect(transport.sendKey).not.toHaveBeenCalled();
+    expect(transport.search).toHaveBeenCalledWith({ action: 'clear' });
+    const searchBar = container.querySelector('[data-terminal-search]') as HTMLDivElement;
+    expect(searchBar).not.toBeNull();
+    const searchInput = container.querySelector('[data-terminal-search-input]') as HTMLInputElement;
+    expect(document.activeElement).toBe(searchInput);
+
+    await act(async () => {
+      fireEvent.change(searchInput, { target: { value: 'alpha' } });
+      emitEvent({
+        kind: 'search',
+        sessionId: 's1',
+        query: 'alpha',
+        total: 3,
+        index: 0,
+        selected: { start: { x: 0, y: 1 }, end: { x: 4, y: 1 } },
+        matches: [
+          { start: { x: 0, y: 0 }, end: { x: 4, y: 0 } },
+          { start: { x: 0, y: 1 }, end: { x: 4, y: 1 } },
+        ],
+      });
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(transport.search).toHaveBeenCalledWith({ action: 'set', query: 'alpha' });
+    expect(container.querySelector('[data-terminal-search-count]')?.textContent).toBe('1/3');
+    const renderCall = renderMock.mock.calls.at(-1);
+    const highlight = renderCall?.[4] as {
+      matches: { start: { col: number; row: number } }[];
+      current: { start: { col: number; row: number } } | null;
+    };
+    expect(highlight.matches).toHaveLength(2);
+    expect(highlight.current).toEqual({
+      start: { col: 0, row: 1 },
+      end: { col: 4, row: 1 },
+    });
+
+    // Exercise key isolation in the find bar.
+    fireEvent.keyDown(searchInput, { key: 'a' });
+    expect(transport.sendKey).not.toHaveBeenCalled();
+    fireEvent.keyDown(searchInput, { key: 'Enter' });
+    expect(transport.search).toHaveBeenLastCalledWith({ action: 'next' });
+    fireEvent.keyDown(searchInput, { key: 'Enter', shiftKey: true });
+    expect(transport.search).toHaveBeenLastCalledWith({ action: 'prev' });
+    expect(transport.sendKey).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(searchInput, { key: 'Escape' });
+    expect(container.querySelector('[data-terminal-search]')).toBeNull();
+    expect(transport.search).toHaveBeenLastCalledWith({ action: 'clear' });
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('does not open terminal search from a hidden view and ignores stale search events after close', () => {
+    const { transport, emitEvent } = makeTransport();
+    const { container } = render(
+      <TerminalView
+        sessionId="s1"
+        hostVisible={false}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    fireEvent.keyDown(input, { key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true });
+    expect(container.querySelector('[data-terminal-search]')).toBeNull();
+    expect(transport.search).not.toHaveBeenCalled();
+    act(() => {
+      emitEvent({
+        kind: 'search',
+        sessionId: 's1',
+        query: 'alpha',
+        total: 1,
+        index: 0,
+        selected: { start: { x: 0, y: 0 }, end: { x: 4, y: 0 } },
+        matches: [{ start: { x: 0, y: 0 }, end: { x: 4, y: 0 } }],
+      });
+    });
+    expect(container.querySelector('[data-terminal-search-count]')).toBeNull();
   });
 
   it('opens WebLinks with a single click', async () => {

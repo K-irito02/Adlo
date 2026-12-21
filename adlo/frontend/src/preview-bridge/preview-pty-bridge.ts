@@ -10,6 +10,7 @@ import type {
   PtyMouseInput,
   PtyOutputEvent,
   PtyScrollRequest,
+  PtySearchRequest,
   PtyThemeInput,
 } from '../shared/ipc/pty';
 import type { TerminalRenderFrame } from '../shared/ipc/terminal-protocol';
@@ -124,6 +125,9 @@ export function createPtyBridge(options?: PtyWsClientOptions) {
       },
       scroll: (request: PtyScrollRequest) => {
         void getClient().then((c) => c.pty.scroll(request));
+      },
+      search: (request: PtySearchRequest) => {
+        void getClient().then((c) => c.pty.search(request));
       },
       setTheme: (sessionId: string, theme: PtyThemeInput) => {
         void getClient().then((c) => c.pty.setTheme(sessionId, theme));

@@ -964,6 +964,7 @@ export function createHttpBridge({
       sendMouse: () => {},
       sendFocus: () => {},
       scroll: () => {},
+      search: () => {},
       setTheme: () => {},
       paste: () => taskNotSupported<boolean>('pty.paste'),
       setVisibility: () => {},

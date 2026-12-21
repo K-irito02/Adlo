@@ -4,6 +4,8 @@ import type {
   PtyKeyInput,
   PtyMouseInput,
   PtyOutputEvent,
+  PtySearchMatch,
+  PtySearchRequest,
   PtyScrollRequest,
   PtySessionInfo,
   PtyThemeInput,
@@ -57,6 +59,7 @@ export interface PtyWsClient {
     sendMouse(input: PtyMouseInput): void;
     sendFocus(sessionId: string, gained: boolean): void;
     scroll(request: PtyScrollRequest): void;
+    search(request: PtySearchRequest): void;
     setTheme(sessionId: string, theme: PtyThemeInput): void;
     paste(sessionId: string, text: string, bracketed?: boolean): Promise<IpcResult<boolean>>;
     setVisibility(sessionId: string, hidden: boolean): void;
@@ -226,6 +229,7 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
       total?: number;
       index?: number | null;
       selected?: { start: { x: number; y: number }; end: { x: number; y: number } } | null;
+      matches?: PtySearchMatch[];
       offset?: number;
       len?: number;
       mouseTracking?: boolean;
@@ -326,6 +330,7 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
             total: typeof frame.total === 'number' ? frame.total : 0,
             index: typeof frame.index === 'number' ? frame.index : null,
             selected: frame.selected ?? null,
+            matches: Array.isArray(frame.matches) ? frame.matches : [],
           };
           eventListeners.forEach((fn) => fn(event));
         }
@@ -546,6 +551,22 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
     sendFrame({ kind: 'scroll', ...request });
   }
 
+  function search(request: PtySearchRequest): void {
+    ensureConnected();
+    const kinds: Record<PtySearchRequest['action'], string> = {
+      prev: 'searchPrev',
+      next: 'searchNext',
+      clear: 'searchClear',
+      set: 'search',
+    };
+    const kind = kinds[request.action] ?? 'searchClear';
+    sendFrame({
+      kind,
+      sessionId: request.sessionId,
+      query: request.action === 'set' ? (request.query ?? '') : '',
+    });
+  }
+
   function setTheme(sessionId: string, theme: PtyThemeInput): void {
     ensureConnected();
     sendFrame({ kind: 'theme', sessionId, ...theme });
@@ -616,6 +637,7 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
       sendMouse,
       sendFocus,
       scroll,
+      search,
       setTheme,
       paste,
       setVisibility,

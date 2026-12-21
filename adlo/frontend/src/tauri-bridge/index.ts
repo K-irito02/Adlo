@@ -109,6 +109,7 @@ export function createTauriBridge(baseUrl?: string): DigitalLifeBridge {
       sendMouse: (input) => ptyWs.pty.sendMouse(input),
       sendFocus: (sessionId, gained) => ptyWs.pty.sendFocus(sessionId, gained),
       scroll: (request) => ptyWs.pty.scroll(request),
+      search: (request) => ptyWs.pty.search(request),
       setTheme: (sessionId, theme) => ptyWs.pty.setTheme(sessionId, theme),
       paste: (sessionId, text, bracketed) => ptyWs.pty.paste(sessionId, text, bracketed),
       setVisibility: (sessionId, hidden) => ptyWs.pty.setVisibility(sessionId, hidden),

@@ -14,6 +14,7 @@ export {
   activeMockPtySessions,
   emitPtyOutput,
   emitPtyControlEvent,
+  buildMockEmptySearchEvent,
   getMockPrompt,
   mockKeyToInput,
   executeMockCommand,

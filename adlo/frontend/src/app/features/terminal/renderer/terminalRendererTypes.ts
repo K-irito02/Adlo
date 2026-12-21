@@ -4,6 +4,11 @@ import type { ResolvedCellStyle, TerminalMetrics, TerminalRenderTheme } from './
 import { resolveCellStyle, sameRgb } from './terminalFont';
 import type { TerminalSelection } from '../model/terminalSelection';
 
+export interface TerminalSearchHighlight {
+  matches: TerminalSelection[];
+  current: TerminalSelection | null;
+}
+
 export interface TerminalRenderer {
   readonly kind: 'webgl2' | 'canvas2d';
   resize(width: number, height: number, dpr: number): void;
@@ -12,6 +17,7 @@ export interface TerminalRenderer {
     metrics: TerminalMetrics,
     theme: TerminalRenderTheme,
     selection?: TerminalSelection | null,
+    search?: TerminalSearchHighlight | null,
   ): void;
   dispose(): void;
 }

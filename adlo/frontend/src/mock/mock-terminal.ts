@@ -1,6 +1,7 @@
 import type { PtyBridge } from "../shared/ipc/pty";
 import {
   activeMockPtySessions,
+  buildMockEmptySearchEvent,
   emitPtyControlEvent,
   emitPtyOutput,
   executeMockCommand,
@@ -94,6 +95,14 @@ export const mockPty: PtyBridge = {
       len,
       mouseTracking: false,
     });
+  },
+  search: (request) => {
+    const query = request.action === 'set' ? (request.query ?? '') : '';
+    if (request.action === 'clear' || query === '') {
+      emitPtyControlEvent(buildMockEmptySearchEvent(request.sessionId, query));
+      return;
+    }
+    emitPtyControlEvent(buildMockEmptySearchEvent(request.sessionId, query));
   },
   setTheme: () => {},
   paste: async (sessionId, text) => mockPty.input(sessionId, text),

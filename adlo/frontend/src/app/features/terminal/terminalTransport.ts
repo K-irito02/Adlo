@@ -3,6 +3,7 @@ import type {
   PtyKeyInput,
   PtyMouseInput,
   PtyScrollRequest,
+  PtySearchRequest,
   PtyThemeInput,
 } from '@shared/ipc/pty';
 import type { TerminalRenderFrame } from '@shared/ipc/terminal-protocol';
@@ -17,6 +18,7 @@ export interface TerminalTransport {
   sendMouse(input: Omit<PtyMouseInput, 'sessionId'>): void;
   sendFocus(gained: boolean): void;
   scroll(request: Omit<PtyScrollRequest, 'sessionId'>): void;
+  search(request: Omit<PtySearchRequest, 'sessionId'>): void;
   setTheme(theme: PtyThemeInput): void;
   sendText(text: string): void;
   paste(text: string, bracketed?: boolean): void;
@@ -103,6 +105,9 @@ export function createBridgeTerminalTransport(sessionId: string): TerminalTransp
     },
     scroll: (request) => {
       bridge?.scroll?.({ sessionId, ...request });
+    },
+    search: (request) => {
+      bridge?.search?.({ sessionId, ...request });
     },
     setTheme: (theme) => {
       bridge?.setTheme?.(sessionId, theme);

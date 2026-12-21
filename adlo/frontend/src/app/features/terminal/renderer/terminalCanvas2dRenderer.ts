@@ -4,7 +4,12 @@ import type { TerminalMetrics, TerminalRenderTheme } from './terminalFont';
 import { cellFontString, resolveCellStyle, rgbCss } from './terminalFont';
 import type { TerminalSelection } from '../model/terminalSelection';
 import { selectionRowRange } from '../model/terminalSelection';
-import { buildBackgroundRuns, buildTextRuns, type TerminalRenderer } from './terminalRendererTypes';
+import {
+  buildBackgroundRuns,
+  buildTextRuns,
+  type TerminalRenderer,
+  type TerminalSearchHighlight,
+} from './terminalRendererTypes';
 
 export class TerminalCanvas2dRenderer implements TerminalRenderer {
   readonly kind = 'canvas2d' as const;
@@ -51,6 +56,7 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
     metrics: TerminalMetrics,
     theme: TerminalRenderTheme,
     selection?: TerminalSelection | null,
+    search?: TerminalSearchHighlight | null,
   ): void {
     const { ctx } = this;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -86,6 +92,33 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
           (localRange.end - localRange.start + 1) * cellWidth,
           cellHeight,
         );
+      }
+      // Search match overlays (all visible matches, then current match on top).
+      if (search) {
+        ctx.fillStyle = 'rgba(255, 213, 79, 0.32)';
+        for (const match of search.matches) {
+          const range = selectionRowRange(match, y, screen.cols);
+          if (range) {
+            ctx.fillRect(
+              range.start * cellWidth,
+              top,
+              (range.end - range.start + 1) * cellWidth,
+              cellHeight,
+            );
+          }
+        }
+        if (search.current) {
+          const range = selectionRowRange(search.current, y, screen.cols);
+          if (range) {
+            ctx.fillStyle = 'rgba(255, 152, 0, 0.55)';
+            ctx.fillRect(
+              range.start * cellWidth,
+              top,
+              (range.end - range.start + 1) * cellWidth,
+              cellHeight,
+            );
+          }
+        }
       }
       // Selection overlay (server range or cell flags).
       for (let x = 0; x < row.cells.length; x += 1) {

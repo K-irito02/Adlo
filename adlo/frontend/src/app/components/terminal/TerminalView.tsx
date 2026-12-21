@@ -17,6 +17,7 @@ import {
   type TerminalRendererOptions,
 } from '@features/terminal/renderer/terminalRenderer';
 import type { TerminalRenderer } from '@features/terminal/renderer/terminalRendererTypes';
+import type { TerminalSearchHighlight } from '@features/terminal/renderer/terminalRendererTypes';
 import {
   TerminalCanvas2dRenderer,
   parseCssColor,
@@ -37,6 +38,13 @@ import {
   createBridgeTerminalTransport,
   type TerminalTransport,
 } from '@features/terminal/terminalTransport';
+
+const EMPTY_SEARCH_RESULT = {
+  total: 0,
+  index: null as number | null,
+  selected: null as TerminalSearchHighlight['current'],
+  matches: [] as TerminalSearchHighlight['matches'],
+};
 
 const RESIZE_CONFIRM_TIMEOUT_MS = 2000;
 
@@ -68,6 +76,16 @@ function mouseButtonName(button: number): 'left' | 'middle' | 'right' | undefine
     return 'right';
   }
   return undefined;
+}
+
+function searchMatchToSelection(match: {
+  start: { x: number; y: number };
+  end: { x: number; y: number };
+}): TerminalSelection {
+  return {
+    start: { col: match.start.x, row: match.start.y },
+    end: { col: match.end.x, row: match.end.y },
+  };
 }
 
 function estimatePreeditColumns(text: string): number {
@@ -149,6 +167,13 @@ export function TerminalView({
   const ignoreCompositionEndRef = useRef(false);
   const imeCommitGuardRef = useRef(false);
   const [preeditText, setPreeditText] = useState('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchOpenRef = useRef(false);
+  const searchQueryRef = useRef('');
+  const searchHighlightRef = useRef<TerminalSearchHighlight | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResult, setSearchResult] = useState(EMPTY_SEARCH_RESULT);
   const screenRef = useRef<TerminalScreen>(new TerminalScreen());
   const rendererRef = useRef<TerminalRenderer | null>(null);
   const metricsRef = useRef<TerminalMetrics>(measureTerminalMetrics(fontConfig));
@@ -296,7 +321,13 @@ export function TerminalView({
     }
     const metrics = metricsRef.current;
     renderer.resize(width, height, metrics.dpr);
-    renderer.render(screenRef.current, metrics, themeRef.current, selectionRef.current);
+    renderer.render(
+      screenRef.current,
+      metrics,
+      themeRef.current,
+      selectionRef.current,
+      searchHighlightRef.current,
+    );
     positionImeOverlays();
     dirtyRef.current = false;
   }, [isHiddenNow, positionImeOverlays]);
@@ -467,6 +498,15 @@ export function TerminalView({
           scrollbarRef.current = next;
           setScrollbar(next);
         }
+      } else if (event.kind === 'search') {
+        if (!searchOpenRef.current || event.query !== searchQueryRef.current) {
+          return;
+        }
+        const matches = (event.matches ?? []).map(searchMatchToSelection);
+        const selected = event.selected ? searchMatchToSelection(event.selected) : null;
+        searchHighlightRef.current = { matches, current: selected };
+        setSearchResult({ total: event.total, index: event.index, selected, matches });
+        scheduleDraw();
       }
     };
     lastThemeKeyRef.current = '';
@@ -495,6 +535,12 @@ export function TerminalView({
     if (inputRef.current) {
       inputRef.current.value = '';
     }
+    searchOpenRef.current = false;
+    setSearchOpen(false);
+    searchQueryRef.current = '';
+    setSearchQuery('');
+    searchHighlightRef.current = null;
+    setSearchResult({ ...EMPTY_SEARCH_RESULT });
     scrollbarRef.current = { total: 0, offset: 0, len: 0, mouseTracking: false };
     setScrollbar({ total: 0, offset: 0, len: 0, mouseTracking: false });
     lastRequestedGridRef.current = null;
@@ -905,6 +951,88 @@ export function TerminalView({
     setScrollbarDragging(false);
   };
 
+  const openSearch = useCallback((): void => {
+    if (!hostVisibleRef.current) {
+      return;
+    }
+    searchOpenRef.current = true;
+    setSearchOpen(true);
+    searchQueryRef.current = '';
+    setSearchQuery('');
+    searchHighlightRef.current = null;
+    setSearchResult({ ...EMPTY_SEARCH_RESULT });
+    transportRef.current?.search({ action: 'clear' });
+    scheduleDraw();
+  }, [scheduleDraw]);
+
+  const closeSearch = useCallback(
+    (restoreFocus: boolean): void => {
+      searchOpenRef.current = false;
+      setSearchOpen(false);
+      searchQueryRef.current = '';
+      setSearchQuery('');
+      searchHighlightRef.current = null;
+      setSearchResult({ ...EMPTY_SEARCH_RESULT });
+      transportRef.current?.search({ action: 'clear' });
+      scheduleDraw();
+      if (restoreFocus) {
+        positionImeOverlays();
+        inputRef.current?.focus({ preventScroll: true });
+      }
+    },
+    [positionImeOverlays, scheduleDraw],
+  );
+
+  const handleSearchQueryChange = useCallback(
+    (value: string): void => {
+      searchQueryRef.current = value;
+      setSearchQuery(value);
+      searchHighlightRef.current = null;
+      setSearchResult({ ...EMPTY_SEARCH_RESULT });
+      if (value) {
+        transportRef.current?.search({ action: 'set', query: value });
+      } else {
+        transportRef.current?.search({ action: 'clear' });
+      }
+      scheduleDraw();
+    },
+    [scheduleDraw],
+  );
+
+  const handleSearchKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLInputElement>): void => {
+      event.stopPropagation();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeSearch(true);
+        return;
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        transportRef.current?.search({ action: event.shiftKey ? 'prev' : 'next' });
+      }
+    },
+    [closeSearch],
+  );
+
+  useEffect(() => {
+    if (!searchOpen) {
+      return;
+    }
+    const input = searchInputRef.current;
+    if (!input) {
+      return;
+    }
+    input.focus({ preventScroll: true });
+    input.select();
+  }, [searchOpen]);
+
+  useEffect(() => {
+    if (!hostVisible && searchOpenRef.current) {
+      closeSearch(false);
+    }
+  }, [hostVisible, closeSearch]);
+
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
       if (event.nativeEvent.isComposing || composingRef.current || event.keyCode === 229) {
@@ -912,6 +1040,16 @@ export function TerminalView({
       }
       const mod = event.ctrlKey || event.metaKey;
       const lower = event.key.toLowerCase();
+      const isSearchShortcut = mod && event.shiftKey && (lower === 'f' || event.code === 'KeyF');
+      if (isSearchShortcut) {
+        if (!hostVisibleRef.current) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        openSearch();
+        return;
+      }
       const isC = lower === 'c' || event.code === 'KeyC';
       const isV = lower === 'v' || event.code === 'KeyV';
       const isCopy = (mod && isC) || (mod && event.key === 'Insert');
@@ -949,7 +1087,7 @@ export function TerminalView({
       }
       transportRef.current?.sendKey(input);
     },
-    [copySelection, scheduleDraw],
+    [copySelection, openSearch, scheduleDraw],
   );
 
   const handlePaste = useCallback((event: React.ClipboardEvent<HTMLTextAreaElement>): void => {
@@ -1075,6 +1213,11 @@ export function TerminalView({
   const maxScrollOffset = Math.max(1, scrollbar.total - scrollbar.len);
   const thumbTopPercent = (scrollbar.offset / maxScrollOffset) * (100 - trackHeightPercent);
   const showScrollbar = scrollbar.total > scrollbar.len && scrollbar.len > 0;
+  const searchCountLabel = !searchQuery.trim()
+    ? ''
+    : searchResult.total > 0 && searchResult.index !== null
+      ? `${searchResult.index + 1}/${searchResult.total}`
+      : '0/0';
 
   return (
     <div
@@ -1082,7 +1225,13 @@ export function TerminalView({
       className={className}
       data-terminal-view="true"
       data-renderer={rendererKind}
-      onPointerDown={focusTerminal}
+      onPointerDown={(event) => {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest?.('[data-terminal-search]')) {
+          return;
+        }
+        focusTerminal();
+      }}
     >
       <div
         ref={hostRef}
@@ -1184,6 +1333,67 @@ export function TerminalView({
           }}
         />
       </div>
+      {searchOpen && (
+        <div
+          data-terminal-search="true"
+          role="search"
+          onPointerDown={(event) => event.stopPropagation()}
+          style={{
+            position: 'absolute',
+            top: 'var(--space-2, 8px)',
+            left: 'var(--space-2, 8px)',
+            right: 20,
+            zIndex: 4,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '4px 8px',
+            borderRadius: 6,
+            border: '1px solid var(--border-default, #3c3c3c)',
+            background: 'var(--bg-elevated, var(--bg-surface, #1f1f1f))',
+            color: 'var(--text-primary, #d4d4d4)',
+            fontSize: 12,
+          }}
+        >
+          <input
+            ref={searchInputRef}
+            data-terminal-search-input="true"
+            aria-label="Find in terminal"
+            placeholder="Find"
+            value={searchQuery}
+            onChange={(event) => handleSearchQueryChange(event.currentTarget.value)}
+            onKeyDown={handleSearchKeyDown}
+            autoCapitalize="off"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              padding: 0,
+              border: 'none',
+              outline: 'none',
+              background: 'transparent',
+              color: 'inherit',
+              fontFamily: 'inherit',
+              fontSize: 'inherit',
+            }}
+          />
+          <span
+            data-terminal-search-count="true"
+            aria-live="polite"
+            style={{
+              minWidth: 40,
+              textAlign: 'right',
+              fontSize: 11,
+              color: 'var(--text-muted, #999)',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            {searchCountLabel}
+          </span>
+        </div>
+      )}
       {showScrollbar && (
         <div
           className={`adl-terminal-view__scrollbar${scrollbarDragging ? ' is-dragging' : ''}`}
