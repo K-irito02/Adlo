@@ -308,7 +308,7 @@ interface ChannelMenuProps {
   onPick: (version: string) => void;
 }
 
-/** 版本选择下拉菜单（Portal）：列出所属分区全部版本，点击只切换展示。 */
+/** 版本选择下拉菜单（Portal）：列出展示窗口内版本与窗口外已安装版本（窗口定义见 useHarnessVersionData.withInstalledInfos），点击只切换展示。 */
 function ChannelMenu({
   title,
   infos,

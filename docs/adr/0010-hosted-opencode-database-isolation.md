@@ -38,13 +38,12 @@ OPENCODE_DB = <harnesses>/opencode/managed/v<包线>/opencode.db
   官方 TUI `/update` 的 curl 安装法可写入 live exe。ad-server 检测到 live exe 版本变化后
   导入 `installed/<newver>`、更新 `selected.txt`、删除旧版本并刷新 shim/env，Tauri 壳发
   `digital-life://opencode-version-changed` 供设置卡刷新。
-- 同时注入 `OPENCODE_DISABLE_AUTOUPDATE=1`：禁用后台自动更新检查（`inspect`），不影响
-  手动 `/update`；版本升级可走应用设置，也可走 TUI `/update`（后者经 live home 对账）。
+- 不注入 `OPENCODE_DISABLE_AUTOUPDATE`：保留上游后台更新检查/通知（不再为 1.x 保留禁用兼容，
+  见下方 2026-12-21 修订）；手动 `/update` 经 live home 对账，版本升级也可走应用设置。
 - 用户已在环境中显式设置 `OPENCODE_DB` 时保留用户值（`env_add` 阶段跳过同名键）；
   变量存在但为空（`OPENCODE_DB=`）按未设置处理，避免托管 CLI 拿到空路径失败。
   `XDG_DATA_HOME` / `XDG_STATE_HOME` 是隔离手段，**强制覆盖**用户值（否则 2.x 会退回与桌面版
-  相同的数据目录）；`OPENCODE_DISABLE_AUTOUPDATE` 同样强制为 `1`，避免后台自动更新绕过
-  应用的版本管理。
+  相同的数据目录）。
 - 不写系统/用户环境变量，只影响新会话；已打开的终端保持原环境。
 - 托管数据库目录由服务端在刷新注入时创建（SQLite 不会自动创建父目录）。
 
@@ -109,3 +108,11 @@ wrapper 满足上游 curl 安装法的 home/execPath 约束；`OPENCODE_DISABLE_
 - **只隔离 `OPENCODE_DB`（1.x 的做法）**：对 1.x 已足够（冲突只在数据库 schema）；2.x 还会
   通过 state 目录发现桌面版的 background service，因此对 2.x 接受更大的代价——额外隔离
   `XDG_DATA_HOME` / `XDG_STATE_HOME`（日志/快照/凭据随之隔离），以切断 service 发现路径。
+
+## 修订（2026-12-21，取消后台更新检查禁用）
+
+用户明确不再为 OpenCode 1.x 保留兼容策略，决定取消托管环境对 `OPENCODE_DISABLE_AUTOUPDATE` 的注入。本节取代此前关于注入或强制 `OPENCODE_DISABLE_AUTOUPDATE=1` 的记载：
+
+- 宿主托管环境不再写入 `OPENCODE_DISABLE_AUTOUPDATE`（所有包线一致），恢复上游后台更新检查/通知；用户自己在环境中设置的该变量按普通继承值保留，不再被强制覆盖。
+- `is_forced_managed_key` 只保留 `XDG_DATA_HOME` / `XDG_STATE_HOME`；该键移出强制托管键集合。
+- 2.x 的 `OPENCODE_TEST_HOME`、`XDG_CONFIG_HOME`、`XDG_CACHE_HOME`、`OPENCODE_GIT_BASH_PATH` 与 live exe `/update` 对账链路保持不变；手动 `/update` 仍经 live exe 对账导入。

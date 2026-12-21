@@ -33,7 +33,7 @@ export const opencodeEn = {
   opencodeStable: 'Stable',
   opencodeStableDesc: 'Officially released stable versions',
   opencodeStableHint:
-    'Stable releases are recommended for most people.\n· The dropdown lists the available stable releases in this channel (defaulting to the current version or the channel latest); picking one only changes the dropdown, it does not install or switch.\n· Buttons on the right follow the selected version: "Install" when missing; "Uninstall / Reinstall" when installed; plus "Switch" when installed but not current.\n· Installing really downloads the release into the app data directory and selects it; new terminal sessions use it right away.',
+    'Stable releases are recommended for most people.\n· The dropdown lists the newest 25 stable releases in this channel, plus installed releases outside that window (defaulting to the current version or the channel latest); picking one only changes the dropdown, it does not install or switch.\n· Buttons on the right follow the selected version: "Install" when missing; "Uninstall / Reinstall" when installed; plus "Switch" when installed but not current.\n· Installing really downloads the release into the app data directory and selects it; new terminal sessions use it right away.',
   opencodePrerelease: 'Prerelease',
   opencodePrereleaseDesc: 'Try new features early; prereleases may be unstable',
   opencodePrereleaseHint:

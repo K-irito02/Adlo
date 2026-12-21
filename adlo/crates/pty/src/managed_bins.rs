@@ -87,10 +87,8 @@ pub fn user_value_blocks_injection(current: Option<&OsString>) -> bool {
 /// 托管注入中必须强制覆盖用户值的变量：
 /// - `XDG_DATA_HOME` / `XDG_STATE_HOME`：隔离手段，沿用用户值会让 2.x 退回与桌面版
 ///   相同的数据目录（ADR-0010 的隔离承诺不成立）。
-/// - `OPENCODE_DISABLE_AUTOUPDATE`：版本管理由应用负责，用户设 0 会让 TUI 原地替换
-///   托管二进制，绕过版本目录与回退能力。
 pub fn is_forced_managed_key(key: &std::ffi::OsStr) -> bool {
-    key == "XDG_DATA_HOME" || key == "XDG_STATE_HOME" || key == "OPENCODE_DISABLE_AUTOUPDATE"
+    key == "XDG_DATA_HOME" || key == "XDG_STATE_HOME"
 }
 
 /// 便捷入口：给定版本目录与可执行相对路径，返回其父目录（bin）。
@@ -236,10 +234,10 @@ mod tests {
     }
 
     #[test]
-    fn xdg_isolation_and_autoupdate_keys_override_user_values() {
+    fn xdg_isolation_keys_override_user_values() {
         assert!(is_forced_managed_key(std::ffi::OsStr::new("XDG_DATA_HOME")));
         assert!(is_forced_managed_key(std::ffi::OsStr::new("XDG_STATE_HOME")));
-        assert!(is_forced_managed_key(std::ffi::OsStr::new("OPENCODE_DISABLE_AUTOUPDATE")));
+        assert!(!is_forced_managed_key(std::ffi::OsStr::new("OPENCODE_DISABLE_AUTOUPDATE")));
         assert!(!is_forced_managed_key(std::ffi::OsStr::new("OPENCODE_DB")));
     }
 }

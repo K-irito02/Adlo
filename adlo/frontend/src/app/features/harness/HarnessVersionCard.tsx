@@ -141,7 +141,7 @@ export function HarnessVersionCard<TSource = unknown>({
     prereleaseInfos: data.prereleaseInfos,
   });
 
-  // 通道信息已由数据层并入「目录外已安装版本」（useHarnessVersionData）：通道行、
+  // 通道信息已由数据层并入「展示窗口外已安装版本」（useHarnessVersionData.withInstalledInfos）：通道行、
   // 菜单与宽度尺共用同一份数组，避免只改动其中一处导致菜单缺项或宽度失准。
   const { stableInfos, prereleaseInfos } = data;
   const currentVersion = data.current;

@@ -412,7 +412,8 @@ fn link_or_copy(src: &Path, dst: &Path) -> bool {
 ///   注：`OPENCODE_DB` 属「可被用户值覆盖」的变量（见 `managed_bins::user_value_blocks_injection`），
 ///   用户已在环境里显式设置时以用户值为准——此时即使本开关开启也不是本应用的库。
 ///   1.x/2.x 按**包线**分目录（预发布版本 major 恒为 0）。
-/// - `OPENCODE_DISABLE_AUTOUPDATE`：禁用后台自动更新检查（手动 `/update` 仍可用）。
+/// - `OPENCODE_DISABLE_AUTOUPDATE`：不注入，保留上游后台更新检查/通知；
+///   2.x 手动 `/update` 经 live exe + 对账导入处理。
 /// - v2 额外且**恒注入**（与数据隔离无关）：`OPENCODE_TEST_HOME` 指向 update-home，
 ///   让官方 `/update` curl 安装法识别为托管 live 路径；`XDG_CONFIG_HOME` 显式固定到
 ///   真实用户配置目录，保证配置与认证不随 home 重定向漂移；`XDG_CACHE_HOME`
@@ -428,8 +429,9 @@ fn managed_terminal_env(
 ) -> Vec<(OsString, OsString)> {
     let line_dir = if is_v2_line(line) { "v2" } else { "v1" };
     let managed = managed_dir.join(line_dir);
-    // 禁用后台自动检查；手动 /update 仍由上游处理（方案 A：live home 使其生效）。
-    let mut env = vec![(OsString::from("OPENCODE_DISABLE_AUTOUPDATE"), OsString::from("1"))];
+    // 不注入 OPENCODE_DISABLE_AUTOUPDATE：保留上游后台更新检查/通知；
+    // 2.x 的 /update 经 live exe + 对账导入处理。
+    let mut env = Vec::new();
     if isolated_session_db {
         let db = managed.join("opencode.db");
         env.push((OsString::from("OPENCODE_DB"), db.into_os_string()));
@@ -1410,6 +1412,28 @@ mod tests {
             managed.env.iter().any(|(k, _)| k.to_string_lossy() == "OPENCODE_DB"),
             "独立会话库必须注入 OPENCODE_DB"
         );
+        assert!(
+            !managed.env.iter().any(|(k, _)| k.to_string_lossy() == "OPENCODE_DISABLE_AUTOUPDATE"),
+            "宿主托管环境不得注入 OPENCODE_DISABLE_AUTOUPDATE"
+        );
+
+        // 切到 v2 包线：仍不注入 OPENCODE_DISABLE_AUTOUPDATE，保留 live-home env。
+        let v2_dir = harness_root.join("installed").join("2.0.0");
+        let v2_marker = v2_dir.join(opencode_bin_marker());
+        std::fs::create_dir_all(v2_marker.parent().expect("v2 marker parent")).expect("v2 dir");
+        std::fs::write(&v2_marker, b"stub-v2").expect("write v2 bin marker");
+        std::fs::write(v2_dir.join(".adl-package"), "@opencode/cli\n").expect("write v2 package");
+        std::fs::write(harness_root.join("selected.txt"), "2.0.0\n").expect("write v2 selected");
+        refresh_managed_bins(&state);
+        let managed = adl_pty::managed_bins::managed_state();
+        assert!(
+            !managed.env.iter().any(|(k, _)| k.to_string_lossy() == "OPENCODE_DISABLE_AUTOUPDATE"),
+            "v2 must allow upstream update checks"
+        );
+        assert!(
+            managed.env.iter().any(|(k, _)| k.to_string_lossy() == "OPENCODE_TEST_HOME"),
+            "v2 must keep live-home env for /update reconciliation"
+        );
         adl_pty::managed_bins::set_managed_state(Vec::new(), Vec::new());
     }
 
@@ -1436,29 +1460,24 @@ mod tests {
         let managed_dir = Path::new("data/harnesses/opencode/managed");
         let v1_db = managed_dir.join("v1").join("opencode.db");
 
-        // 1.x + 独立会话库：OPENCODE_DB + 禁用自动更新。
+        // 1.x + 独立会话库：只注入 OPENCODE_DB，不再注入 OPENCODE_DISABLE_AUTOUPDATE。
         let env = managed_terminal_env(managed_dir, &spec::OPENCODE, true, None);
-        assert_eq!(env.len(), 2);
+        assert_eq!(env.len(), 1);
         let db = env.iter().find(|(k, _)| k == "OPENCODE_DB").expect("OPENCODE_DB");
         assert_eq!(Path::new(&db.1), v1_db);
-        let autoupdate = env
-            .iter()
-            .find(|(k, _)| k == "OPENCODE_DISABLE_AUTOUPDATE")
-            .expect("OPENCODE_DISABLE_AUTOUPDATE");
-        assert_eq!(autoupdate.1, OsString::from("1"));
+        assert!(!env.iter().any(|(k, _)| k == "OPENCODE_DISABLE_AUTOUPDATE"));
 
-        // 1.x + 共用系统会话库：不再注入 OPENCODE_DB，其余策略不变。
+        // 1.x + 共用系统会话库：不再注入 OPENCODE_DB，也不注入自动更新开关。
         let shared = managed_terminal_env(managed_dir, &spec::OPENCODE, false, None);
-        assert_eq!(shared.len(), 1);
-        assert_eq!(shared[0].0, OsString::from("OPENCODE_DISABLE_AUTOUPDATE"));
+        assert!(shared.is_empty());
 
-        // 2.x + 独立会话库：XDG 数据/状态同隔离，并注入 live home / 同卷 cache / git bash。
+        // 2.x + 独立会话库：XDG 数据/状态同隔离，并注入 live home / 同卷 cache / git bash；
+        // 不注入 OPENCODE_DISABLE_AUTOUPDATE，让上游后台检查能通知更新。
         let wrapper = Path::new("data/harnesses/opencode/managed/shim/opencode-git-bash.cmd");
         let v2 = managed_terminal_env(managed_dir, &spec::OPENCODE_V2, true, Some(wrapper));
         let keys: Vec<String> = v2.iter().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
         for key in [
             "OPENCODE_DB",
-            "OPENCODE_DISABLE_AUTOUPDATE",
             "XDG_DATA_HOME",
             "XDG_STATE_HOME",
             "OPENCODE_TEST_HOME",
@@ -1468,6 +1487,10 @@ mod tests {
         ] {
             assert!(keys.iter().any(|k| k == key), "missing {key}: {keys:?}");
         }
+        assert!(
+            !keys.iter().any(|k| k == "OPENCODE_DISABLE_AUTOUPDATE"),
+            "v2 must keep background update checks enabled: {keys:?}"
+        );
         let lookup =
             |k: &str| v2.iter().find(|(key, _)| key == k).map(|(_, v)| Path::new(v).to_path_buf());
         assert_eq!(lookup("OPENCODE_DB"), Some(managed_dir.join("v2").join("opencode.db")));
@@ -1482,7 +1505,8 @@ mod tests {
         let v2_shared = managed_terminal_env(managed_dir, &spec::OPENCODE_V2, false, Some(wrapper));
         let shared_keys: Vec<String> =
             v2_shared.iter().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
-        for key in ["OPENCODE_DB", "XDG_DATA_HOME", "XDG_STATE_HOME"] {
+        for key in ["OPENCODE_DB", "XDG_DATA_HOME", "XDG_STATE_HOME", "OPENCODE_DISABLE_AUTOUPDATE"]
+        {
             assert!(!shared_keys.iter().any(|k| k == key), "unexpected {key}: {shared_keys:?}");
         }
         for key in

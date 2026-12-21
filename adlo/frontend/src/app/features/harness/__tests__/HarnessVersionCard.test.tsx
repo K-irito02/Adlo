@@ -1177,6 +1177,144 @@ describe('HarnessVersionCard layout adjustments', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows only the newest 25 catalog versions in each channel menu', async () => {
+    const stable = Array.from({ length: 30 }, (_, index) => ({
+      version: `2.${29 - index}.0`,
+      publishedAt: null,
+    }));
+    const prerelease = Array.from({ length: 30 }, (_, index) => ({
+      version: `3.0.0-rc.${30 - index}`,
+      publishedAt: null,
+    }));
+    const initial = snapshot({
+      status: status({
+        currentSelected: '2.29.0',
+        installed: ['2.29.0'],
+        latestAvailable: '2.29.0',
+        hasUpdate: false,
+        prereleaseAvailable: null,
+        hasPrereleaseUpdate: false,
+      }),
+      catalog: {
+        stable,
+        prerelease,
+        latestStable: '2.29.0',
+        latestPrerelease: '3.0.0-rc.30',
+      },
+    });
+    const cases: [string, () => HarnessVersionBridge<unknown>][] = [
+      ['OpenCode CLI', () => makeBridge({ initial })],
+      ['DSH', () => dshBridge({ initial })],
+    ];
+
+    for (const [toolName, createBridge] of cases) {
+      const view = renderCard(createBridge());
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: '2.29.0' })).toBeInTheDocument(),
+      );
+
+      openChannelMenu('stable', '2.29.0');
+      let options = within(screen.getByRole('listbox')).getAllByRole('option');
+      expect(options, toolName).toHaveLength(25);
+      expect(options[0].textContent).toContain('2.29.0');
+      expect(options[24].textContent).toContain('2.5.0');
+      expect(options.some((option) => option.textContent?.includes('2.4.0'))).toBe(false);
+      fireEvent.keyDown(document, { key: 'Escape' });
+
+      openChannelMenu('prerelease', '3.0.0-rc.30');
+      options = within(screen.getByRole('listbox')).getAllByRole('option');
+      expect(options, toolName).toHaveLength(25);
+      expect(options[0].textContent).toContain('3.0.0-rc.30');
+      expect(options[24].textContent).toContain('3.0.0-rc.6');
+      expect(options.some((option) => option.textContent?.includes('3.0.0-rc.5'))).toBe(false);
+      fireEvent.keyDown(document, { key: 'Escape' });
+      view.unmount();
+    }
+  });
+
+  it('keeps installed versions outside the top 25 window manageable', async () => {
+    const stable = Array.from({ length: 30 }, (_, index) => ({
+      version: `2.${29 - index}.0`,
+      publishedAt: index === 25 ? '2026-01-01T00:00:00Z' : null,
+    }));
+    const prerelease = Array.from({ length: 30 }, (_, index) => ({
+      version: `3.0.0-rc.${30 - index}`,
+      publishedAt: index === 25 ? '2026-02-03T04:05:00Z' : null,
+    }));
+    const catalog = {
+      stable,
+      prerelease,
+      latestStable: '2.29.0',
+      latestPrerelease: '3.0.0-rc.30',
+    };
+    const scenarios: {
+      channel: 'stable' | 'prerelease';
+      version: string;
+      expectedTime: string;
+      hiddenVersion: string;
+      statusOverrides: Partial<HarnessVersionStatus>;
+    }[] = [
+      {
+        channel: 'stable',
+        version: '2.4.0',
+        expectedTime: '2026-01-01 00:00',
+        hiddenVersion: '2.3.0',
+        statusOverrides: {
+          currentSelected: '2.4.0',
+          installed: ['2.4.0'],
+          latestAvailable: '2.29.0',
+          hasUpdate: true,
+        },
+      },
+      {
+        channel: 'prerelease',
+        version: '3.0.0-rc.5',
+        expectedTime: '2026-02-03 04:05',
+        hiddenVersion: '3.0.0-rc.4',
+        statusOverrides: {
+          currentSelected: '3.0.0-rc.5',
+          installed: ['3.0.0-rc.5'],
+          prereleaseAvailable: '3.0.0-rc.30',
+          hasPrereleaseUpdate: true,
+        },
+      },
+    ];
+    const tools: [string, (initial: HarnessVersionSnapshot) => HarnessVersionBridge<unknown>][] = [
+      ['OpenCode CLI', (initial) => makeBridge({ initial })],
+      ['DSH', (initial) => dshBridge({ initial })],
+    ];
+
+    for (const [toolName, createBridge] of tools) {
+      for (const scenario of scenarios) {
+        const label = `${toolName} ${scenario.channel}`;
+        const view = renderCard(
+          createBridge(snapshot({ status: status(scenario.statusOverrides), catalog })),
+        );
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: scenario.version })).toBeInTheDocument(),
+        );
+
+        openChannelMenu(scenario.channel, scenario.version);
+        const options = within(screen.getByRole('listbox')).getAllByRole('option');
+        expect(options, label).toHaveLength(26);
+        const option = options.find((item) => item.textContent?.includes(scenario.version));
+        expect(option, label).toBeDefined();
+        expect(option?.textContent, label).toContain(scenario.expectedTime);
+        expect(
+          options.some((item) => item.textContent?.includes(scenario.hiddenVersion)),
+          label,
+        ).toBe(false);
+        expect(
+          within(channelRow(scenario.channel)).getByRole('button', {
+            name: 'harnessVersionUninstall',
+          }),
+        ).toBeInTheDocument();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        view.unmount();
+      }
+    }
+  });
+
   it('buckets out-of-catalog versions by semver pre-release and never duplicates them', async () => {
     const bridge = makeBridge({
       initial: snapshot({

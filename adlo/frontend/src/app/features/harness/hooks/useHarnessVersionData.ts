@@ -14,8 +14,8 @@ import { useHarnessVersionTaskPoll } from './useHarnessVersionTaskPoll';
 /**
  * semver 预发布判定（忽略 `+build` 段）。
  *
- * 只用于「已安装但不在官方目录窗口内」的补录版本：后端目录已带通道归属，
- * 这里没有目录条目可依，只能按 semver 语义兜底；`1.2.3+build-7` 是正式版，
+ * 只用于「已安装但不在展示窗口内」的补录版本：目录内条目已带通道归属，
+ * 这里没有可见条目可依，只能按 semver 语义兜底；`1.2.3+build-7` 是正式版，
  * `0.0.0-beta-x` 是预发布。
  */
 function isPrereleaseVersion(version: string): boolean {
@@ -24,25 +24,31 @@ function isPrereleaseVersion(version: string): boolean {
   return core.includes('-');
 }
 
+/** 每个通道下拉框展示的官方目录窗口：只保留较新的前 25 个版本。 */
+const CHANNEL_MENU_LIMIT = 25;
+
 /**
- * 把已安装、但不在目录窗口内的版本补进对应通道（`publishedAt: null`）。
+ * 把目录窗口截到前 25 个，并把已安装、但不在展示窗口内的版本补进对应通道。
  *
- * 删除「已安装版本」独立卡后，通道行是切换/卸载/重装的唯一入口；OpenCode 目录
- * 只保留最近 50+50，更早装下的版本否则会彻底失去管理能力。合成在数据层完成，
- * 让通道行、菜单与宽度测量尺消费同一份数组。
+ * 删除「已安装版本」独立卡后，通道行承担切换/卸载/重装的入口；已安装版本即使
+ * 落在目录窗口外也不能从菜单消失。目录内被截掉的已安装条目保留原发布时间，目录外
+ * 版本用 `publishedAt: null`。合成在数据层完成，让通道行、菜单与宽度测量尺消费同一份数组。
  */
 function withInstalledInfos(
   infos: HarnessVersionCatalog['stable'],
   installed: string[],
   channel: 'stable' | 'prerelease',
 ) {
-  const known = new Set(infos.map((info) => info.version));
-  const extra = installed.filter(
-    (version) => !known.has(version) && isPrereleaseVersion(version) === (channel === 'prerelease'),
-  );
-  return extra.length > 0
-    ? [...infos, ...extra.map((version) => ({ version, publishedAt: null }))]
-    : infos;
+  const visible = infos.slice(0, CHANNEL_MENU_LIMIT);
+  const known = new Set(visible.map((info) => info.version));
+  const byVersion = new Map(infos.map((info) => [info.version, info]));
+  const extra = installed
+    .filter(
+      (version) =>
+        !known.has(version) && isPrereleaseVersion(version) === (channel === 'prerelease'),
+    )
+    .map((version) => byVersion.get(version) ?? { version, publishedAt: null });
+  return extra.length > 0 ? [...visible, ...extra] : visible;
 }
 
 /**
@@ -217,7 +223,7 @@ export function useHarnessVersionData<TSource>(bridge: HarnessVersionBridge<TSou
     return catalog?.latestStable ? [{ version: catalog.latestStable, publishedAt: null }] : [];
   }, [catalog?.latestStable, stable]);
   const prereleaseBase = useMemo(() => catalog?.prerelease ?? [], [catalog]);
-  // 目录外已安装版本并入通道（见 withInstalledInfos）；菜单与尺子消费同一份结果。
+  // 展示窗口外已安装版本并入通道（见 withInstalledInfos）；菜单与尺子消费同一份结果。
   const stableInfos = useMemo(
     () => withInstalledInfos(stableBase, installed, 'stable'),
     [stableBase, installed],

@@ -24,8 +24,8 @@ pub enum PtyStatus {
 /// 2. 壳层集成（`shell_integration_env`）：cmd / bash 通过环境变量注入 OSC 9;9
 ///    当前目录上报（PowerShell 走启动参数），供重启后恢复「上次所在目录」。
 ///
-/// 与继承环境合并。`LANG` 与托管强制键（`XDG_*`、`OPENCODE_DISABLE_AUTOUPDATE`）覆盖
-/// 用户值；其余托管变量（如 `OPENCODE_DB`）尊重用户已设的非空值，空值视为未设置。
+/// 与继承环境合并。`LANG` 与托管强制键（`XDG_DATA_HOME` / `XDG_STATE_HOME`）覆盖用户值；
+/// 其余托管变量（如 `OPENCODE_DB`）尊重用户已设的非空值，空值视为未设置。
 fn terminal_env(program: &str) -> HashMap<OsString, OsString> {
     let mut env = HashMap::new();
     env.insert(OsString::from("LANG"), OsString::from("en_US.UTF-8"));
@@ -44,7 +44,7 @@ fn terminal_env(program: &str) -> HashMap<OsString, OsString> {
     }
     // 托管 CLI 的数据隔离变量（如 OpenCode 的 OPENCODE_DB）：用户已显式设置时尊重用户值；
     // 空值（`KEY=`）按未设置处理，否则托管 CLI 会拿到空路径直接失败。
-    // 例外：XDG_* 与 OPENCODE_DISABLE_AUTOUPDATE 属强制托管策略，必须覆盖用户值。
+    // 例外：XDG_DATA_HOME / XDG_STATE_HOME 按托管策略覆盖用户值。
     for (key, value) in managed.env {
         let forced = crate::managed_bins::is_forced_managed_key(&key);
         if forced

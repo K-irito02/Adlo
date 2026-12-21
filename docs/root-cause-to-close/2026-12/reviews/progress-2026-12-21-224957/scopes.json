@@ -1,0 +1,6 @@
+{
+  "scopes": [
+    "frontend-harness-version-menu",
+    "rust-opencode-env"
+  ]
+}
