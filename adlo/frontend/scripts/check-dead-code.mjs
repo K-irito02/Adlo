@@ -6,7 +6,8 @@
  * 2) 改了 barrel（`index.ts`）新增的导出没有任何消费方；
  * 3) 改了 i18n 字典新增的 key 没有任何 TS/TSX 引用（词典与测试枚举同步膨胀）；
  * 4) 新增 CSS 选择器的复合层级超过 3 层（`css-architecture.md` 上限；超限会被覆盖或误伤）；
- * 5) 普通模块新增的 `export` 声明没有定义文件之外的消费方。
+ * 5) 普通模块新增或失去最后外部消费者的 `export` 声明；
+ *    base 中本就无外部引用的历史死导出不报告。
  *
  * 只看变更文件，避免要求维护一份 400+ 条历史死 CSS 基线。
  * 用法：`pnpm --dir frontend run check:dead-code`（check:changed 自动调用）。
@@ -25,7 +26,7 @@ import { parseRenameMap } from './lib/rename-map.mjs';
 import { deepSelectorsAdded } from './lib/css-selectors.mjs';
 import {
   collectExportedDeclarationNames,
-  hasExternalReference,
+  findNewlyDeadExports,
   stripReExportBlocks,
 } from './lib/export-names.mjs';
 
@@ -46,8 +47,9 @@ const { base } = resolveBase(git, parseBaseArg(process.argv.slice(2)));
 
 /** 改名映射（新路径 → base 里的旧路径）：整仓搬目录后仍能读到 base 版本的同一文件。 */
 const { renamed: renameMap } = parseRenameMap(git(['diff', '--name-status', '-M', base]));
-const changed = changedFiles(git, base)
-  .files.map((file) => path.resolve(repoRoot, file))
+const changedInfo = changedFiles(git, base);
+const changed = changedInfo.files
+  .map((file) => path.resolve(repoRoot, file))
   .filter((file) => file.startsWith(srcRoot) && file !== selfFile);
 
 function walk(dir, extensions) {
@@ -203,7 +205,7 @@ for (const file of changedCss) {
   }
 }
 
-// ---- 5) 本次新增的普通模块导出声明是否有定义文件之外的消费方 ----
+// ---- 5) 本次新增或失去最后外部消费者的导出声明 ----
 const changedTs = changed.filter(
   (file) =>
     /\.(ts|tsx)$/.test(file) &&
@@ -211,32 +213,56 @@ const changedTs = changed.filter(
     !file.endsWith('index.ts') &&
     fs.existsSync(file),
 );
+const baseSourceTextByFile = new Map(sourceTextByFile);
+const baseTextCache = new Map();
+for (const raw of changedInfo.files) {
+  if (!/\.(ts|tsx)$/.test(raw)) continue;
+  const file = path.resolve(repoRoot, raw);
+  const relativeToRepo = path.relative(repoRoot, file).split(path.sep).join('/');
+  const basePath = renameMap.get(relativeToRepo) ?? relativeToRepo;
+  const baseText = git(['show', `${base}:${basePath}`], { optional: true, trim: false }) ?? null;
+  baseTextCache.set(file, baseText);
+  if (baseText === null) {
+    baseSourceTextByFile.delete(file);
+  } else {
+    baseSourceTextByFile.set(file, baseText);
+  }
+}
 const externalSourceTexts = new Map(
   allTypeScriptFiles.map((file) => [file, stripReExportBlocks(sourceTextByFile.get(file) ?? '')]),
 );
-let newExportsChecked = 0;
+const baseExternalSourceTexts = new Map(
+  [...baseSourceTextByFile.entries()].map(([file, text]) => [file, stripReExportBlocks(text)]),
+);
+let exportsChecked = 0;
 for (const file of changedTs) {
   const relativeToRepo = path.relative(repoRoot, file).split(path.sep).join('/');
   const basePath = renameMap.get(relativeToRepo) ?? relativeToRepo;
   const currentText = sourceTextByFile.get(file) ?? fs.readFileSync(file, 'utf8');
-  const baseText = existedInBase(file)
-    ? (git(['show', `${base}:${basePath}`], { optional: true }) ?? '')
-    : '';
-  const baseNames = collectExportedDeclarationNames(baseText);
-  const newNames = [...collectExportedDeclarationNames(currentText)].filter(
-    (name) => !baseNames.has(name),
-  );
-  if (newNames.length === 0) continue;
-  const otherTexts = [...externalSourceTexts.entries()]
+  const baseText =
+    baseTextCache.get(file) ??
+    (existedInBase(file)
+      ? (git(['show', `${base}:${basePath}`], { optional: true, trim: false }) ?? '')
+      : '');
+  const otherCurrentTexts = [...externalSourceTexts.entries()]
     .filter(([source]) => source !== file)
     .map(([, text]) => text);
-  for (const name of newNames) {
-    newExportsChecked += 1;
-    if (!hasExternalReference(name, otherTexts)) {
-      problems.push(
-        `${path.relative(srcRoot, file)}: new export "${name}" has no external consumer (not referenced outside its defining file)`,
-      );
-    }
+  const otherBaseTexts = [...baseExternalSourceTexts.entries()]
+    .filter(([source]) => source !== file)
+    .map(([, text]) => text);
+  const newlyDead = findNewlyDeadExports({
+    currentText,
+    baseText,
+    otherCurrentTexts,
+    otherBaseTexts,
+  });
+  exportsChecked += collectExportedDeclarationNames(currentText).size;
+  for (const { name, kind } of newlyDead) {
+    problems.push(
+      kind === 'new'
+        ? `${path.relative(srcRoot, file)}: new export "${name}" has no external consumer (not referenced outside its defining file)`
+        : `${path.relative(srcRoot, file)}: export "${name}" became dead — no external consumer remains (was referenced at base)`,
+    );
   }
 }
 
@@ -247,5 +273,5 @@ if (problems.length > 0) {
 }
 
 console.log(
-  `[check-dead-code] OK (base=${base}, changed css=${changedCss.length}, barrels=${changedBarrels.length}, dicts=${changedDicts.length}, exports=${newExportsChecked})`,
+  `[check-dead-code] OK (base=${base}, changed css=${changedCss.length}, barrels=${changedBarrels.length}, dicts=${changedDicts.length}, exports=${exportsChecked})`,
 );

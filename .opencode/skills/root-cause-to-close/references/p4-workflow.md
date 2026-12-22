@@ -90,6 +90,7 @@ pnpm run check:rust:changed                # Rust 受影响 crate
 
 - 需走 grilling 轮次的情形（满足任一）：动核心架构 / 大重构 / 破兼容、业务决策无法自判、多套可行方案、新依赖或安全策略变更、无法判定是否用户特殊设计。**正文先给完整方案分析（逐套优缺点风险 + 推荐项），卡片只放本轮 frontier 的 2–4 个短选项。** 若属于重大 / 庞大改动或方向不明，停止在审查循环里硬改，按 §1.1 走 Matt 流程（`improve-codebase-architecture` / `wayfinder` → `grill-with-docs` → `to-spec` → `to-tickets` → `implement` / `implement-spec`），完成后重跑 P3 适用验证；若已定方案推翻 / 改变 ADR 或术语，记入 P5 待办台账（P4 不改文档）。
 - 约束：只修验证通过的问题；守 `.agents/rules/` 与双端一致、i18n、无硬编码文本等治理；不带无关变更。按 阻断 / 安全 → 简单 → 复杂 顺序实施，一项一验证；low 可同轮批量修但每项仍须自测 / 删除性推演。
+- **会话切分**：同一分支跨 rev 也按阶段切会话——每 2 个 review rev 或 R1→R2 / P4→P5 切换时，先把当前 rev、报告、未关闭项与下一步写入进度文件，再 handoff / 开新会话继续；不要依赖 token 阈值或等 Auto-compaction。
 - **测试缺口类 finding 一次补齐全分支**：修复「测试没锁住该修复」时，按 helper 的全部分支补用例（值域两端 / 缺失 / 损坏 / 两包线 / 依赖存在与否），不要只补报告举例的那一支，否则下一轮复审会继续发现同源缺口。
 - 修复子代理提交前必须跑 `pnpm --dir frontend run check:review`（在 `adlo/` 下；静态项 + Rust fmt/clippy，无测试），并把退出码写进修复报告。只跑定向测试就提交，会把绝对断言注释和未格式化 Rust 留到事后清理提交（2026-11-27 retro）。
 - 每轮修完必须 rev 递增并重生成最新快照，并重跑同范围审查；同一问题 3 轮未解 → 停并报告等指示。

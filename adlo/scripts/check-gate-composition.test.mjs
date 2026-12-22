@@ -292,6 +292,7 @@ test("bridge parity ratchet is wired into repo, changed and pre-commit gates", (
   assert.match(changedGate, /check-bridge-parity\.mjs/);
   const hook = readFileSync(new URL("../../.husky/pre-commit", import.meta.url), "utf8");
   assert.match(hook, /check-bridge-parity/);
+  assert.match(hook, /check-bridge-parity\.mjs --base "\$BASE"/);
 });
 
 test("diff gates use the shared git scope and check:changed passes its base to all of them", () => {
@@ -368,6 +369,7 @@ test("diff gates share parseBaseArg instead of local --base parsers", () => {
     "./check-css-vars.mjs",
     "./check-unsafe-safety.mjs",
     "./check-source-hygiene.mjs",
+    "./check-bridge-parity.mjs",
     "./check-vendored-pristine.mjs",
     "../frontend/scripts/check-no-cjk-source.mjs",
     "../frontend/scripts/check-css-architecture.mjs",

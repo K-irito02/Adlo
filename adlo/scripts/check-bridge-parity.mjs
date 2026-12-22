@@ -13,8 +13,11 @@
  * - Look at added/removed lines in shared/ipc/*.ts (excluding digital-life.ts)
  *   that touch Bridge interface method signatures.
  * - For each changed bridge domain, require corresponding implementation files
- *   (from the descriptor) to also be touched in the same diff; httpBridge.ts is
+ *   (from the descriptor) to be touched in the diff unless the end directly
+ *   aliases a shared implementation (e.g. `pty: ptyWs.pty`); httpBridge.ts is
  *   required for every changed domain because it is the HTTP base implementation.
+ * - Default base uses the shared merge-base policy (`--base` overrides), so
+ *   pre-commit and check:changed evaluate the same branch scope.
  *
  * This stays a ratchet at the diff level (spreads/composition make a full
  * structural checker noisy), but the mapping itself is no longer hand-copied.
@@ -25,7 +28,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { createGit, resolveRepoRoot } from "./lib/git-scope.mjs";
+import { createGit, parseBaseArg, resolveBase, resolveRepoRoot } from "./lib/git-scope.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const git = createGit(resolveRepoRoot(ROOT) ?? ROOT);
@@ -204,29 +207,8 @@ function implFilesForStem(stem, domains) {
   return files;
 }
 
-function parseArgs(argv) {
-  let base = null;
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === "--base") {
-      base = argv[i + 1] ?? null;
-      i += 1;
-      if (!base) throw new Error("missing value for --base");
-    } else {
-      throw new Error(`unknown argument: ${arg}`);
-    }
-  }
-  return { base };
-}
-
 function gitDiff(base) {
-  const args = base ? ["diff", base, "-U0", "--"] : ["diff", "--cached", "-U0", "--"];
-  try {
-    return git(args, { trim: false });
-  } catch (error) {
-    console.error(`[check-bridge-parity] failed to read diff: ${String(error)}`);
-    process.exit(1);
-  }
+  return git(["diff", base, "-U0", "--"], { trim: false });
 }
 
 function changedFiles(diffText) {
@@ -303,7 +285,20 @@ export function scanBridgeSignatureChanges(diffText) {
   return changed;
 }
 
-export function checkBridgeParityDiff(diffText, domains = loadBridgeDomains().domains) {
+/** 端实现里该域直接指向共享对象（如 `pty: ptyWs.pty`）时不要求再改一层外壳。 */
+export function isDirectAliasImplementation(text, stem) {
+  const escaped = stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(
+    `\\b${escaped}\\s*:\\s*[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*\\s*(?:,|\\})`,
+  );
+  return pattern.test(String(text ?? ""));
+}
+
+export function checkBridgeParityDiff(
+  diffText,
+  domains = loadBridgeDomains().domains,
+  { readImpl = null } = {},
+) {
   const changes = scanBridgeSignatureChanges(diffText);
   if (changes.length === 0) return [];
 
@@ -315,6 +310,7 @@ export function checkBridgeParityDiff(diffText, domains = loadBridgeDomains().do
     const impls = implFilesForStem(change.stem, domains);
     for (const impl of impls) {
       if (touched.has(impl)) continue;
+      if (readImpl && isDirectAliasImplementation(readImpl(impl), change.stem)) continue;
       const key = `${change.stem}::${impl}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -332,7 +328,7 @@ export function checkBridgeParityDiff(diffText, domains = loadBridgeDomains().do
 function main() {
   let options;
   try {
-    options = parseArgs(process.argv.slice(2));
+    options = { base: parseBaseArg(process.argv.slice(2)) };
   } catch (error) {
     console.error(`[check-bridge-parity] ${String(error)}`);
     console.error("usage: node scripts/check-bridge-parity.mjs [--base <ref>]");
@@ -356,13 +352,25 @@ function main() {
     );
     process.exit(1);
   }
-  const diff = gitDiff(options.base);
-  const violations = checkBridgeParityDiff(diff, domains.domains);
+  let base;
+  try {
+    ({ base } = resolveBase(git, options.base));
+  } catch (error) {
+    console.error(`[check-bridge-parity] ${String(error)}`);
+    process.exit(1);
+  }
+  const diff = gitDiff(base);
+  const readImpl = (rel) => {
+    try {
+      return fs.readFileSync(path.join(ROOT, rel), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const violations = checkBridgeParityDiff(diff, domains.domains, { readImpl });
   if (violations.length === 0) {
     console.log(
-      options.base
-        ? `[check-bridge-parity] OK (bridge interface signature changes have matching 4-end impl changes vs ${options.base})`
-        : "[check-bridge-parity] OK (bridge interface signature changes have matching 4-end impl changes in staged diff)",
+      `[check-bridge-parity] OK (bridge interface signature changes have matching 4-end impl changes vs ${base})`,
     );
     return;
   }

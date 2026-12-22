@@ -178,7 +178,7 @@ else
   echo "[pre-commit] no bare CJK source: no staged TypeScript, skipped"
 fi
 STEP="check-bridge-parity"
-( cd "$ROOT/adlo" && node scripts/check-bridge-parity.mjs )
+( cd "$ROOT/adlo" && node scripts/check-bridge-parity.mjs --base "$BASE" )
 # 根 README 双语对齐：只改一版就提交时立刻拦下（2026-11-30 retro）。
 STEP="check-doc-source-paths"
 if [ -n "$HAS_DOCS" ]; then

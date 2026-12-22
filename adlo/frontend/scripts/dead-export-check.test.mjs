@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   collectExportedDeclarationNames,
+  findNewlyDeadExports,
   hasExternalReference,
   stripReExportBlocks,
 } from './lib/export-names.mjs';
@@ -43,4 +44,32 @@ test('hasExternalReference matches word-boundary references and rejects prefixes
   );
   assert.equal(hasExternalReference('isViewportCollapsed', ['isViewportCollapsedExtra()']), false);
   assert.equal(hasExternalReference('isViewportCollapsed', ['const other = 1;']), false);
+});
+
+test('findNewlyDeadExports reports new and became-dead exports but ignores pre-existing dead debt', () => {
+  const current = [
+    'export function oldStillUsed() {}',
+    'export function lostConsumer() {}',
+    'export function brandNew() {}',
+    'export function alreadyDead() {}',
+  ].join('\n');
+  const base = [
+    'export function oldStillUsed() {}',
+    'export function lostConsumer() {}',
+    'export function alreadyDead() {}',
+  ].join('\n');
+  const otherCurrent = ['oldStillUsed()'];
+  const otherBase = ['oldStillUsed()', 'lostConsumer()'];
+  assert.deepEqual(
+    findNewlyDeadExports({
+      currentText: current,
+      baseText: base,
+      otherCurrentTexts: otherCurrent,
+      otherBaseTexts: otherBase,
+    }),
+    [
+      { name: 'lostConsumer', kind: 'became-dead' },
+      { name: 'brandNew', kind: 'new' },
+    ],
+  );
 });

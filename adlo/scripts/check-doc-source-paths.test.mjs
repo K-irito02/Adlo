@@ -90,21 +90,23 @@ test("changed-line scan catches new stale paths and ignores untouched historical
 
 test("validates module.member symbols only when that module exists", () => {
   const filesByName = new Map([
-    ["terminalXtermPool", ["adlo/frontend/src/app/features/terminal/terminalXtermPool.ts"]],
+    ["terminalTiming", ["adlo/frontend/src/app/features/terminal/terminalTiming.ts"]],
   ]);
-  const refs = extractDocSymbolRefs("见 `terminalXtermPool.applyGrid` 与 `externalApi.foo`");
+  const refs = extractDocSymbolRefs(
+    "见 `terminalTiming.scheduleTerminalFrame` 与 `externalApi.foo`",
+  );
   assert.deepEqual(
     refs.map((entry) => `${entry.module}.${entry.member}`),
-    ["terminalXtermPool.applyGrid", "externalApi.foo"],
+    ["terminalTiming.scheduleTerminalFrame", "externalApi.foo"],
   );
   // 同名 module 存在时 member 需在文件里出现；未知 module 跳过。
   assert.equal(resolvesSymbolInRepo(refs[0], filesByName), true);
   assert.equal(
-    resolvesSymbolInRepo({ module: "terminalXtermPool", member: "gone" }, filesByName),
+    resolvesSymbolInRepo({ module: "terminalTiming", member: "gone" }, filesByName),
     false,
   );
   assert.equal(resolvesSymbolInRepo(refs[1], filesByName), true);
   // 常量（SCREAMING_SNAKE）也参与校验，不再因为下划线被跳过。
-  const constants = extractDocSymbolRefs("`terminalTiming.TERMINAL_RESIZE_SETTLE_MS`");
+  const constants = extractDocSymbolRefs("`terminalTiming.TERMINAL_READY_TIMEOUT_MS`");
   assert.equal(constants.length, 1);
 });

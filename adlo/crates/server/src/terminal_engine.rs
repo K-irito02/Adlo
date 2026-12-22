@@ -676,11 +676,7 @@ impl TerminalEngine {
                 self.search_index = index;
                 value
             },
-            Err(message) => json!({
-                "kind": "error",
-                "sessionId": session_id,
-                "message": message,
-            }),
+            Err(message) => search_error_response(session_id, &message),
         }
     }
 
@@ -842,6 +838,14 @@ fn empty_search_response(session_id: &str, query: &str) -> Value {
         "index": null,
         "selected": null,
         "matches": []
+    })
+}
+
+fn search_error_response(session_id: &str, message: &str) -> Value {
+    json!({
+        "kind": "error",
+        "sessionId": session_id,
+        "message": message,
     })
 }
 
@@ -1705,6 +1709,15 @@ mod tests {
         assert!(!frame.is_empty());
         let response = engine.run_search(SearchAction::Clear, "pty_test");
         assert_eq!(response["total"], 0);
+    }
+
+    #[test]
+    fn search_error_response_keeps_error_frame_contract() {
+        let response = search_error_response("pty_test", "search failed");
+        assert_eq!(response["kind"], "error");
+        assert_eq!(response["sessionId"], "pty_test");
+        assert_eq!(response["message"], "search failed");
+        assert!(response.get("matches").is_none());
     }
 
     #[test]

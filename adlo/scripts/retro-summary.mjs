@@ -220,6 +220,8 @@ export function summarizeSession(data, { since } = {}) {
   const errors = tools
     .filter((tool) => tool.state?.status === "error")
     .map((tool) => ({ id: tool.id, name: tool.name, created: tool.message.time?.created }));
+  const errorsByTool = {};
+  for (const error of errors) errorsByTool[error.name] = (errorsByTool[error.name] ?? 0) + 1;
   const repeats = [];
   for (let index = 0; index < tools.length; ) {
     let end = index + 1;
@@ -261,7 +263,10 @@ export function summarizeSession(data, { since } = {}) {
     consecutiveSameName,
     shellOver60s: tools.filter((tool) => tool.name === "shell" && duration(tool) > 60_000).length,
     shellOver120s: tools.filter((tool) => tool.name === "shell" && duration(tool) > 120_000).length,
-    errors,
+    errorCount: errors.length,
+    errorsByTool,
+    errors: errors.slice(0, 20),
+    errorsTruncated: errors.length > 20,
     repeats: repeats.sort((a, b) => b.count - a.count).slice(0, 12),
     tokenPeaks,
     slowest,

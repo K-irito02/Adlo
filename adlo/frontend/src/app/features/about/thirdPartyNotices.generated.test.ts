@@ -42,28 +42,29 @@ describe('generated third-party notices', () => {
     expect(THIRD_PARTY_NOTICES_DATA.totals.missingText).toBeGreaterThanOrEqual(1);
   });
 
-  it('fills missing license ids from canonical texts for mixed-license packages', () => {
-    const byKey = new Map(
-      THIRD_PARTY_NOTICES_DATA.packages.map((pkg) => [
-        `${pkg.ecosystem}:${pkg.name}@${pkg.version}`,
-        pkg,
-      ]),
+  it('assigns canonical license texts to every mixed-license package', () => {
+    const mixed = THIRD_PARTY_NOTICES_DATA.packages.filter((pkg) =>
+      /\b(?:AND|OR)\b/i.test(pkg.license),
     );
-    const expectText = (key: string, refKey: string) => {
-      const pkg = byKey.get(key);
-      expect(pkg, key).toBeDefined();
-      expect(pkg?.texts.map((ref) => ref.key)).toContain(refKey);
-    };
-    expectText('cargo:ident_case@1.0.1', 'spdx:Apache-2.0');
-    expectText('cargo:dunce@1.0.5', 'spdx:MIT-0');
-    expectText('cargo:dunce@1.0.5', 'spdx:Apache-2.0');
-    expectText('npm:@visx/vendor@4.0.0-alpha.0', 'spdx:ISC');
-    expectText('npm:@pkgjs/parseargs@0.11.0', 'spdx:MIT');
-    // 随包只有部分许可 / 只有声明（指针）的包也必须补齐。
-    expectText('npm:pako@1.0.11', 'spdx:Zlib');
-    expectText('cargo:siphasher@1.0.3', 'spdx:MIT');
-    expectText('cargo:siphasher@1.0.3', 'spdx:Apache-2.0');
-    expectText('cargo:brotli-decompressor@5.0.3', 'spdx:MIT');
+    for (const ecosystem of ['cargo', 'npm'] as const) {
+      const ecosystemMixed = mixed.filter((pkg) => pkg.ecosystem === ecosystem);
+      const canonicalMixed = ecosystemMixed.filter((pkg) => pkg.textSource === 'canonical');
+      expect(canonicalMixed.length, `${ecosystem} canonical fallback sample`).toBeGreaterThan(0);
+      for (const pkg of canonicalMixed) {
+        const label = `${pkg.ecosystem}:${pkg.name}@${pkg.version}`;
+        expect(
+          pkg.texts.some((ref) => ref.key.startsWith('spdx:')),
+          `${label} canonical mixed texts`,
+        ).toBe(true);
+      }
+    }
+    for (const pkg of mixed) {
+      const label = `${pkg.ecosystem}:${pkg.name}@${pkg.version}`;
+      const keys = pkg.texts.map((ref) => ref.key);
+      expect(new Set(keys).size, label).toBe(keys.length);
+      expect(keys.length, label).toBeGreaterThanOrEqual(2);
+      expect(pkg.textSource, label).not.toBe('none');
+    }
   });
 
   it('generates a unique, sorted names index that matches the full data', () => {

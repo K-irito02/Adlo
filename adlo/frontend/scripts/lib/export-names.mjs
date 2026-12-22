@@ -23,3 +23,21 @@ export function hasExternalReference(name, texts) {
   const pattern = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
   return texts.some((text) => pattern.test(text));
 }
+
+/**
+ * 返回本次 diff 中“新死掉”的导出声明：
+ * - `new`：base 中不存在，当前没有任何外部消费方；
+ * - `became-dead`：base 中存在且曾有外部消费方，当前失去最后的外部消费方。
+ * base 中就已经无外部引用的历史债不报告。
+ */
+export function findNewlyDeadExports({ currentText, baseText, otherCurrentTexts, otherBaseTexts }) {
+  const currentNames = collectExportedDeclarationNames(currentText);
+  const baseNames = collectExportedDeclarationNames(baseText);
+  const found = [];
+  for (const name of currentNames) {
+    if (hasExternalReference(name, otherCurrentTexts)) continue;
+    if (baseNames.has(name) && !hasExternalReference(name, otherBaseTexts)) continue;
+    found.push({ name, kind: baseNames.has(name) ? 'became-dead' : 'new' });
+  }
+  return found;
+}

@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   isDocsArtifact,
@@ -8,6 +11,7 @@ import {
 import {
   affectedCrateDirs,
   clippyArgs,
+  clippyDigest,
   isRustPath,
   parseArgs as parseRustArgs,
   shouldStageSidecar,
@@ -20,6 +24,26 @@ test("safeSnapshotName keeps paths readable but filesystem-safe", () => {
   assert.equal(safeSnapshotName("adlo/frontend/src/a.ts"), "adlo_frontend_src_a.ts");
   assert.equal(safeSnapshotName("docs/a:b*c?.md"), "docs_a_b_c_.md");
   assert.equal(safeSnapshotName("C:\\x\\y.rs"), "C__x_y.rs");
+});
+
+test("clippyDigest changes only when Rust content or clippy args change", () => {
+  const dir = mkdtempSync(join(tmpdir(), "clippy-digest-"));
+  try {
+    const file = "adlo/crates/sample/src/lib.rs";
+    mkdirSync(join(dir, "adlo/crates/sample/src"), { recursive: true });
+    writeFileSync(join(dir, file), "pub fn a() {}\n", "utf8");
+    const args = ["clippy", "-p", "sample", "--all-targets", "--", "-D", "warnings"];
+    const first = clippyDigest({ repoRoot: dir, files: [file], args });
+    assert.equal(clippyDigest({ repoRoot: dir, files: [file], args }), first);
+    assert.notEqual(
+      clippyDigest({ repoRoot: dir, files: [file], args: [...args, "--fix"] }),
+      first,
+    );
+    writeFileSync(join(dir, file), "pub fn b() {}\n", "utf8");
+    assert.notEqual(clippyDigest({ repoRoot: dir, files: [file], args }), first);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("review-snapshot parses base/out/rev and rejects invalid rev", () => {

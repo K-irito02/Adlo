@@ -12,9 +12,11 @@
  * - 含壳层改动时先调 `scripts/build-stage-sidecar.ps1 -Profile debug` 生成
  *   `src-tauri/binaries/adl-server-<triple>.exe`（重副作用：会写构建产物；该脚本仅 Windows）。
  *
- * 用法：node scripts/check-rust-changed.mjs [--base <ref>] [--all] [--skip-fmt]
+ * 用法：node scripts/check-rust-changed.mjs [--base <ref>] [--all] [--skip-fmt] [--skip-test]
+ * 相同 Rust 变更摘要的重复调用会复用 `.adl-instance/check-rust-clippy-cache.json` 跳过 clippy（`--all` 强制重跑）。
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -140,6 +142,63 @@ const WORKSPACE_LEVEL_FILES = new Set([
   "adlo/.cargo/config.toml",
 ]);
 
+const CLIPPY_CACHE_VERSION = 1;
+
+/**
+ * 计算 clippy 缓存摘要：受影响 Rust 文件内容 + clippy 参数。
+ * TS-only 的 review rev 会得到同一个摘要，从而跳过重复的 clippy。
+ */
+export function clippyDigest({ repoRoot, files, args }) {
+  const digest = createHash("sha256");
+  digest.update(JSON.stringify({ version: CLIPPY_CACHE_VERSION, args }));
+  for (const file of [...files].sort()) {
+    digest.update(`\0${file}\0`);
+    try {
+      digest.update(fs.readFileSync(path.join(repoRoot, file)));
+    } catch {
+      digest.update("<missing>");
+    }
+  }
+  return digest.digest("hex");
+}
+
+function readClippyCache(cachePath) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      parsed.version !== CLIPPY_CACHE_VERSION ||
+      typeof parsed.digest !== "string" ||
+      typeof parsed.args !== "string"
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeClippyCache(cachePath, payload) {
+  fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+  const temp = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    fs.writeFileSync(
+      temp,
+      `${JSON.stringify({ version: CLIPPY_CACHE_VERSION, ...payload }, null, 2)}\n`,
+      "utf8",
+    );
+    fs.renameSync(temp, cachePath);
+  } finally {
+    try {
+      fs.rmSync(temp, { force: true });
+    } catch {
+      // rename already moved the temp file
+    }
+  }
+}
+
 /**
  * pre-push 是否需要先 stage sidecar：仅当 clippy 会编译壳层（`src-tauri`）时。
  * 从受影响 crate 直接判定，避免从 argv 反推（`--exclude adlo` 的值
@@ -259,49 +318,78 @@ function main() {
       // 变更只落在 vendored crate：没有需要 clippy 的第一方 crate。
       return;
     }
-    // 含壳层时先 stage sidecar：`src-tauri` 的 build script 会校验
-    // `bundle.externalBin`（`src-tauri/binaries/adl-server-<triple>.exe`），
-    // 干净工作树直接 clippy 会以「resource path ... doesn't exist」失败。
-    // 与 `pnpm run cargo:build/check/clippy/test` 的前置步骤保持一致（pre-push 也不能漏）。
-    // 判定直接来自受影响 crate（不要从 argv 反推：`--exclude adlo` 的值
-    // 同样会被 `args.includes('adlo')` 命中）。
-    const compilesShell = shouldStageSidecar(rustFiles);
-    if (compilesShell && process.platform !== "win32") {
-      console.error(
-        "[check-rust] 含 src-tauri 改动：externalBin 校验依赖 Windows staging 脚本（scripts/build-stage-sidecar.ps1），" +
-          "当前平台无法自动完成。请在 Windows 环境执行该推送，或在 Windows 上先跑 `pnpm run cargo:check` 再推送。",
-      );
-      process.exit(1);
+    const cachePath = path.join(implRoot, ".adl-instance", "check-rust-clippy-cache.json");
+    let digest = null;
+    let cacheHit = null;
+    if (!options.all) {
+      digest = clippyDigest({ repoRoot, files: rustFiles, args });
+      const cached = readClippyCache(cachePath);
+      if (cached && cached.digest === digest && cached.args === args.join(" ")) {
+        cacheHit = cached;
+      }
     }
-    if (compilesShell) {
-      // 运行中的桌面实例会锁住 target/debug 下的 exe（app 与 adl-server），
-      // 让 staging / clippy 在构建到一半时才以 PermissionDenied 失败。先探测并
-      // 给出可执行的停止命令，避免把环境问题误判成代码问题。
-      const locked = findLockedDevExecutables(implRoot);
-      if (locked.length > 0) {
-        console.error("[check-rust] 本工作树的桌面实例正在运行，构建产物被占用：");
-        for (const file of locked) {
-          console.error(`  - ${file}`);
-        }
-        console.error(`[check-rust] ${devStopHint()}。`);
+    if (cacheHit) {
+      console.log(
+        `[check-rust] clippy skipped (unchanged since full pass at ${cacheHit.recordedAt ?? "unknown time"})`,
+      );
+    } else {
+      // 含壳层时先 stage sidecar：`src-tauri` 的 build script 会校验
+      // `bundle.externalBin`（`src-tauri/binaries/adl-server-<triple>.exe`），
+      // 干净工作树直接 clippy 会以「resource path ... doesn't exist」失败。
+      // 与 `pnpm run cargo:build/check/clippy/test` 的前置步骤保持一致（pre-push 也不能漏）。
+      // 判定直接来自受影响 crate（不要从 argv 反推：`--exclude adlo` 的值
+      // 同样会被 `args.includes('adlo')` 命中）。
+      const compilesShell = shouldStageSidecar(rustFiles);
+      if (compilesShell && process.platform !== "win32") {
+        console.error(
+          "[check-rust] 含 src-tauri 改动：externalBin 校验依赖 Windows staging 脚本（scripts/build-stage-sidecar.ps1），" +
+            "当前平台无法自动完成。请在 Windows 环境执行该推送，或在 Windows 上先跑 `pnpm run cargo:check` 再推送。",
+        );
         process.exit(1);
       }
-      // 参数与 package.json#stage:sidecar 保持一致（-Profile debug）。
-      run(
-        "powershell",
-        [
-          "-NoProfile",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-File",
-          path.join(implRoot, "scripts", "build-stage-sidecar.ps1"),
-          "-Profile",
-          "debug",
-        ],
-        "stage sidecar (shell build)",
-      );
+      if (compilesShell) {
+        // 运行中的桌面实例会锁住 target/debug 下的 exe（app 与 adl-server），
+        // 让 staging / clippy 在构建到一半时才以 PermissionDenied 失败。先探测并
+        // 给出可执行的停止命令，避免把环境问题误判成代码问题。
+        const locked = findLockedDevExecutables(implRoot);
+        if (locked.length > 0) {
+          console.error("[check-rust] 本工作树的桌面实例正在运行，构建产物被占用：");
+          for (const file of locked) {
+            console.error(`  - ${file}`);
+          }
+          console.error(`[check-rust] ${devStopHint()}。`);
+          process.exit(1);
+        }
+        // 参数与 package.json#stage:sidecar 保持一致（-Profile debug）。
+        run(
+          "powershell",
+          [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            path.join(implRoot, "scripts", "build-stage-sidecar.ps1"),
+            "-Profile",
+            "debug",
+          ],
+          "stage sidecar (shell build)",
+        );
+      }
+      run(cargo, args, `cargo ${args.join(" ")}`);
+      if (!options.all && digest) {
+        try {
+          writeClippyCache(cachePath, {
+            digest,
+            args: args.join(" "),
+            recordedAt: new Date().toISOString(),
+          });
+        } catch (error) {
+          console.warn(
+            `[check-rust] failed to write clippy cache (${error instanceof Error ? error.message : String(error)}); clippy will rerun next time`,
+          );
+        }
+      }
     }
-    run(cargo, args, `cargo ${args.join(" ")}`);
     if (!options.skipTest) {
       for (const test of testCommands(rustFiles)) {
         run(cargo, test, `cargo ${test.join(" ")}`);

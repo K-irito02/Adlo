@@ -157,6 +157,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 10. **IPC/JSON 响应字段的读取方**：新增/保留的 serde / TS interface / mock 字段若无读取点，按死代码处理；仅用于排障的字段需在契约注释说明并确实被消费。**例外（镜像契约）**：TS 类型直镜像 Rust serde 形状时，字段可无前端读取点，注释写明即可；前端自造、响应里没有的字段不在此列。
 11. **R2 CSS 清理一次核完整声明块**：R2 清理无生产者 CSS 声明 / 过渡 / 动画时，逐条检查**同一规则与同一 `transition` / `animation` 声明列表的全部项**（及相邻的 no-op 默认值），一次性报全；避免按属性分轮次发现（2026-12-17 实测同一地址框 `transition` 先报 `opacity`、下一轮再报 `flex-basis` / `border-color`，多耗 2 轮快照/复审与最终 UI 复验）。纯 CSS 改动且 diff 无 Rust 变更时，审查轮次可保留已跑 dev 实例用 Vite HMR 复验，仅 cargo/clippy 需要时再 `dev:stop`。
 12. **R2 React 接线可达性一次核完整链**：对改动文件里新增/保留的 callback、组件 props、hook 返回字段、effect 与 state，核对它们有生产入口 / 触发点（grep 调用点或 JSX 绑定；仅被导出、被另一个 hook 转发或被测试引用不算消费）。菜单 / 浮层 / 弹窗的状态要找到置 `open: true` 的调用方；删掉入口或调用方后，同轮检查由它服务的 handler / effect 是否仍被另一入口覆盖（重复的外部点击 / 关闭 effect 属冗余守卫）。发现某类死路径时同轮横扫同构路径（例如 terminal ↔ browser 的第二套右键菜单），避免逐 rev 发现（2026-12-20 实证：terminal-ui rev1、browser-ui rev2、browser-ui rev3 连耗三轮快照与复审）。
+13. **清理链一次查全（R2 必查）**：删除协议字段/事件/分支或无消费者方法时，同轮核对 producer、consumer、re-export、mock、测试、相邻注释与错误帧契约；只写不读字段按死代码处理。简化错误分支时必须保持线上 `kind`/字段契约（如 `kind:"error"` 与现有处理方一致），并为该错误路径补协议测试。
 
 ## 6. 报告契约
 

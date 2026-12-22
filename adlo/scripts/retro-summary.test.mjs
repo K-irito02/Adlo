@@ -164,6 +164,9 @@ test("summarizes messages, tools, durations, errors and token peaks", () => {
   assert.deepEqual(result.byStatus, { completed: 4, error: 1 });
   assert.equal(result.toolMs, 2_400);
   assert.equal(result.toolMinutes, 0);
+  assert.equal(result.errorCount, 1);
+  assert.deepEqual(result.errorsByTool, { read: 1 });
+  assert.equal(result.errorsTruncated, false);
   assert.equal(result.errors.length, 1);
   assert.equal(result.errors[0].id, "t2");
   assert.equal(result.tokenPeaks[0].input, 1_500);
@@ -174,6 +177,20 @@ test("summarizes messages, tools, durations, errors and token peaks", () => {
 test("detects repeated same-tool runs", () => {
   const result = summarizeSession(fixture);
   assert.ok(result.repeats.some((entry) => entry.name === "read" && entry.count === 4));
+});
+
+test("caps the error id list and groups error counts by tool", () => {
+  const errors = Array.from({ length: 25 }, (_, index) =>
+    tool(`e${index}`, index % 2 === 0 ? "read" : "shell", 1, 0, 1, "error"),
+  );
+  const summary = summarizeSession({
+    info: {},
+    messages: [{ id: "a1", type: "assistant", time: { created: 1 }, content: errors }],
+  });
+  assert.equal(summary.errorCount, 25);
+  assert.deepEqual(summary.errorsByTool, { read: 13, shell: 12 });
+  assert.equal(summary.errors.length, 20);
+  assert.equal(summary.errorsTruncated, true);
 });
 
 test("flags a codegraph gap when read/grep is heavy and codegraph was never called", () => {

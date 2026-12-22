@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   checkBridgeParityDiff,
+  isDirectAliasImplementation,
   loadBridgeDomains,
   scanBridgeSignatureChanges,
   validateBridgeDomains,
@@ -50,6 +51,33 @@ describe("check-bridge-parity", () => {
       "+  check: (x: string) => foo(x),",
     );
     assert.deepEqual(checkBridgeParityDiff(d), []);
+  });
+
+  it("accepts an untouched direct alias implementation such as pty: ptyWs.pty", () => {
+    assert.equal(isDirectAliasImplementation("    pty: ptyWs.pty,\n", "pty"), true);
+    assert.equal(isDirectAliasImplementation("    pty: { resize: () => true },\n", "pty"), false);
+    const d = diff(
+      "adlo/frontend/src/shared/ipc/pty.ts",
+      "@@ -170,1 +170,1 @@ export interface PtyBridge {",
+      "-  resize: (sessionId: string, cols: number, rows: number) => Promise<IpcResult<boolean>>;",
+      "+  resize: (sessionId: string, cols: number, rows: number, cellWidth?: number) => Promise<IpcResult<boolean>>;",
+    );
+    const domains = {
+      pty: {
+        shared: "pty.ts",
+        http: true,
+        tauri: ["tauri-bridge/index.ts"],
+        mock: [],
+        preview: [],
+      },
+    };
+    const readImpl = (rel) =>
+      rel.endsWith("tauri-bridge/index.ts") ? "    pty: ptyWs.pty,\n" : "export const x = 1;\n";
+    const violations = checkBridgeParityDiff(d, domains, { readImpl });
+    assert.deepEqual(
+      violations.map((v) => v.missingImpl),
+      ["adlo/frontend/src/httpBridge.ts"],
+    );
   });
 
   it("ignores digital-life.ts aggregator", () => {

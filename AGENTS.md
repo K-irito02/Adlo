@@ -44,7 +44,7 @@
 - **短输出**用工具参数（如 `--reporter=dot`）；**长门禁 / 开发服务器**先落盘再读 tail（管道会缓冲到进程退出，看似挂起）；长驻 dev server 的启动与收尾见 [commands.md](.agents/rules/commands.md#开发命令adlo)。
 - **多候选 / 长重构按项收口**：每项用 `pnpm --dir adlo/frontend run check:slice`（未提交改动，`--base HEAD --skip-tests`）+ 定向 `test:one`；完整 `check:changed`（merge-base）只在轮次收口跑一次。长门禁走 `check:changed:log` + `wait:logged`，不要前台等。
 - **批量改源码 / 文档**用 `edit` / `write`；同一文件并行 `edit` 前确保 `oldString` 唯一（多处用 `replaceAll`）；shell 内联改写会破坏 CJK，提交信息含这些字样时用 `git commit -F <文件>`（见 [shell-encoding.md](.agents/rules/shell-encoding.md)）。
-- **上下文阶段边界**：同会话跨阶段 / 新请求或接近 ~150k tokens（smart zone）时，先把决策落盘，再 compact / handoff / 新会话（见 `ask-matt` PHASE-BOUNDARIES）。
+- **上下文阶段边界**：跨阶段 / 新请求或 P4 每 2 个 review rev 时，先把决策落盘，再 handoff / 开新会话（不等 token 压缩；见 `ask-matt` PHASE-BOUNDARIES）。
 - **站点元数据**、**外部调研**、**长文档取证**：入口与命令见 [commands.md#调试与取证入口](.agents/rules/commands.md#调试与取证入口)。
 
 ## 禁止项

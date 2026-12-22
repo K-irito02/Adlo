@@ -37,7 +37,7 @@ alwaysApply: false
 
 > `cargo check/build/clippy` 报 `PermissionDenied` 时，先 `pnpm run dev:stop`：桌面实例会锁住 `target/debug/adlo.exe` 与 `adl-server.exe`。
 
-> **文件枚举与输出**：列文件用 `glob` / `git ls-files`，列**一个目录**用 `read <dir>`（一层，`.release/` 这类 gitignored 目录也看得到——`glob` 只覆盖未忽略路径）；不要在仓库根做无界 `Get-ChildItem -Recurse`，必须递归时加 `-Depth` 或限定目录。受跟踪文本用 `read`，不要用 `Get-Content`（GBK 控制台会把 UTF-8 中文打乱）；长命令输出按上方「长门禁」落盘后读 tail。
+> **文件枚举与输出**：列文件用 `glob` / `git ls-files`，列**一个目录**用 `read <dir>`（一层，`.release/` 这类 gitignored 目录也看得到——`glob` 只覆盖未忽略路径）；不要在仓库根做无界 `Get-ChildItem -Recurse`，必须递归时加 `-Depth` 或限定目录。不要用 `Get-ChildItem | Format-Table` / `Select-Object Name,Length,LastWriteTime` 打印大目录（35 次可累计输出 ~2 MB）；需要计数只打印总数，需要清单用 `Get-ChildItem -Name`、`read <dir>` 或 `glob`。受跟踪文本用 `read`，不要用 `Get-Content`（GBK 控制台会把 UTF-8 中文打乱）；长命令输出按上方「长门禁」落盘后读 tail。
 
 > **临时服务 / 测试夹具**：在 OpenCode shell 下，detached `Start-Process` 派生的子进程会在调用结束后被回收（长驻 dev 服务请用 shell 后台模式，见下方长驻条目）；其它 harness 用 `Start-Process -PassThru` 记录 PID 并确认存活，结束显式 `Stop-Process -Id <pid>`；不要用没有停止路径的长 background 等待超时。端口固定、数据目录用临时目录，结束前确认端口已释放。**只停自己启动的 PID**：禁止按进程名 / 参数（如 `CommandLine -like '*--port*'`）过滤 `Stop-Process`——同机的同名进程可能是用户正在使用的应用后端（2026-12-13 实测误杀了 `D:\Adlo\adl-server.exe`，用户端出现 `Network error: Failed to fetch`）。`serve:server` 启动后把 PID 写入 `<data-dir>/adl-server.pid`，停止用 `--stop --data-dir <dir>`。
 
