@@ -18,6 +18,8 @@ test("parseTargets ignores the pnpm argument separator and control flags", () =>
   assert.deepEqual(parseTargets(["--", "main", "--allow-diverged"]), ["main"]);
   assert.deepEqual(parseTargets(["--", "main", "--watch-ci"]), ["main"]);
   assert.deepEqual(parseTargets(["--", "main", "--no-watch-ci"]), ["main"]);
+  assert.deepEqual(parseTargets(["--help"]), []);
+  assert.deepEqual(parseTargets(["-h", "main"]), ["main"]);
 });
 
 test("shouldWatchCi defaults on for main pushes and supports explicit opt-out", () => {

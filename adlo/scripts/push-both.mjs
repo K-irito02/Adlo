@@ -194,7 +194,12 @@ function currentBranch(repoRoot) {
 export function parseTargets(argv) {
   return argv.filter(
     (arg) =>
-      arg !== "--" && arg !== "--allow-diverged" && arg !== "--watch-ci" && arg !== "--no-watch-ci",
+      arg !== "--" &&
+      arg !== "--help" &&
+      arg !== "-h" &&
+      arg !== "--allow-diverged" &&
+      arg !== "--watch-ci" &&
+      arg !== "--no-watch-ci",
   );
 }
 
@@ -275,6 +280,12 @@ function reportPushOutput(label, result) {
 
 function main() {
   const argv = process.argv.slice(2);
+  if (argv.includes("--help") || argv.includes("-h")) {
+    console.log(
+      "Usage: node scripts/push-both.mjs [main] [slot-1] [slot-2] [--no-watch-ci] [--allow-diverged]",
+    );
+    return;
+  }
   const allowDiverged = argv.includes("--allow-diverged");
   const branches = parseTargets(argv);
   const implRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
