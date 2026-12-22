@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
  *
  * 旧 CSS `.adl-cm-no-gutters > .cm-gutters` 用直接子选择器，但真实 DOM 是
  * `wrapper > .cm-editor > .cm-scroller > .cm-gutters`，规则从未命中；
- * 同时 merge 变更条由 `gutter` 构造期选项控制，必须随行号一起关闭。
+ * 当前实现中 merge 变更条由 `gutter` 选项控制（切换行号时原位 reconfigure），本守卫要求它随行号一起关闭。
  * 真实 DOM 渲染结果见 `mergeGutterDom.test.ts`。
  */
 const cmOverridesCss = readFileSync(
@@ -21,17 +21,6 @@ const sideBySideSource = readFileSync(
 );
 const codeEditorSource = readFileSync(new URL('../editor/CodeEditor.tsx', import.meta.url), 'utf8');
 
-/** 取 `new MergeView(...)` 之后 effect 的依赖数组原文。 */
-function mergeViewEffectDeps(source: string): string {
-  const anchor = source.indexOf('const mv = new MergeView(');
-  expect(anchor).toBeGreaterThanOrEqual(0);
-  const start = source.indexOf('}, [', anchor);
-  const end = source.indexOf(']);', start);
-  expect(start).toBeGreaterThan(anchor);
-  expect(end).toBeGreaterThan(start);
-  return source.slice(start, end);
-}
-
 describe('diff viewer gutter visibility (行号开关)', () => {
   it('CSS 用后代 + 层级限定选择器隐藏装订线（不再用永远不命中的直接子选择器）', () => {
     expect(cmOverridesCss).toContain('.adl-cm-no-gutters .cm-scroller > .cm-gutters');
@@ -43,8 +32,12 @@ describe('diff viewer gutter visibility (行号开关)', () => {
     expect(sideBySideSource).toContain('gutter: !isHeavy && lineNumbersEnabled');
   });
 
-  it('side-by-side 的 MergeView 重建依赖包含行号开关（切回行号时 gutter 能回来）', () => {
-    expect(mergeViewEffectDeps(sideBySideSource)).toContain('lineNumbersEnabled');
+  it('side-by-side 通过原位 reconfigure 重配行号 gutter（切回行号时 gutter 能回来）', () => {
+    const anchor = sideBySideSource.indexOf('mv.reconfigure({');
+    expect(anchor).toBeGreaterThanOrEqual(0);
+    const block = sideBySideSource.slice(anchor, sideBySideSource.indexOf('});', anchor));
+    expect(block).toContain('gutter: !isHeavy && lineNumbersEnabled');
+    expect(block).toContain('highlightChanges: !isHeavy && !isDegraded');
   });
 
   it('普通编辑器与 diff 视图共用同一个 no-gutters 标记', () => {

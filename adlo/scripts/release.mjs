@@ -196,11 +196,11 @@ function build() {
   }
   process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = password;
   // 自动性能遥测构建通道：正式发布强制关闭（即使环境里误设也覆盖）；
-  // 仅 --local 本地测试包允许能力，且运行期仍需显式 opt-in 才会启动。
+  // 仅 --local 本地测试包允许能力并默认开启（每次启动自动采样，无需启动参数）。
   applyPerfTelemetryBuildEnv(process.env, local);
   log(
     local
-      ? "auto perf telemetry: local test capability allowed (off by default)"
+      ? "auto perf telemetry: local test build enabled by default"
       : "auto perf telemetry: disabled for official release",
   );
   quarantineFrontendDist();
@@ -264,7 +264,7 @@ function stageLocal(version, setupPath, sigPath) {
   log(`local package: ${relative(REPO_ROOT, dir)}`);
   log(`sha256: ${sha256File(setupPath)}`);
   log(
-    "auto perf telemetry: off by default; enable for real local testing with ADL_PERF_TELEMETRY=1 or --perf-telemetry",
+    "auto perf telemetry: enabled by default for this local test package (stop with window.__adlPerf.stop())",
   );
   log("install note: data root is %APPDATA%\\com.adlo.app, separate from dev .adl-instance");
   log("update note: nothing is published; in-app update check has no source by design");

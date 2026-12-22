@@ -821,7 +821,7 @@ export const registry = {
   // ─────────────────────────────────────────────────────────────
   // 变更面板子状态补齐（Task 23）：状态过滤器（store 持 Set、落盘转数组，
   // 读侧 readStringSet 把非法成员逐个过滤；空集 = 不过滤）+ 变更大纲展开
-  // （组件本地 state 上提 store，挂载时按工作区回填）+ diff 行号/换行开关。
+  // （组件本地 state 上提 store，挂载时按工作区回填）+ diff 行号/换行/自动折叠开关。
   // ─────────────────────────────────────────────────────────────
   'adl:changes.statusFilter': defineEntry<Set<ChangeFileState>>({
     key: 'adl:changes.statusFilter',
@@ -853,6 +853,13 @@ export const registry = {
   'adl:changes.wordWrap': defineEntry<boolean>({
     key: 'adl:changes.wordWrap',
     field: 'changesWordWrap',
+    fallback: true,
+    scope: 'global',
+    read: readFlag,
+  }),
+  'adl:changes.autoCollapse': defineEntry<boolean>({
+    key: 'adl:changes.autoCollapse',
+    field: 'changesAutoCollapse',
     fallback: true,
     scope: 'global',
     read: readFlag,

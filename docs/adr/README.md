@@ -88,7 +88,8 @@
 ## 可观测性与诊断
 
 - [0055 性能遥测默认自动采样并写有界滚动日志](./0055-auto-perf-telemetry-rolling-log.md) — 启动即每 10s 采样；2h 时间窗、单文件 16 MiB 分片、保留 12 个文件；只含度量；取代 0052 的默认不采样策略（其默认自动采样与常驻自动写入已由 0056 取代）
-- [0056 性能遥测默认关闭，仅本地测试构建显式 opt-in](./0056-perf-telemetry-off-by-default-local-opt-in.md) — 正式发布编译期关闭自动遥测能力；本地测试构建/dev 经 `ADL_PERF_TELEMETRY=1` / `--perf-telemetry` 显式开启；保留手动入口与有界滚动写入；旧 `perf-logs` 不自动删除
+- [0056 性能遥测默认关闭，仅本地测试构建显式 opt-in](./0056-perf-telemetry-off-by-default-local-opt-in.md) — 正式发布编译期关闭自动遥测能力；dev 经 `ADL_PERF_TELEMETRY=1` / `--perf-telemetry` 显式开启（本地测试构建默认值已由 0060 修订）；保留手动入口与有界滚动写入；旧 `perf-logs` 不自动删除
+- [0060 本地测试构建默认开启性能遥测，正式发布仍编译期关闭](./0060-local-test-build-autoperf-telemetry-default-on.md) — 本地测试构建 `VITE_ADL_PERF_TELEMETRY_DEFAULT=1` 默认自动采样；dev 仍显式 opt-in；正式发布 `ALLOWED=0`/`DEFAULT=0` 编译期关闭
 
 ## 插件系统（APS）
 

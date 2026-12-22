@@ -57,6 +57,8 @@ export function computeChangesMenuItems(
   wordWrapEnabled: boolean,
   toggleLineNumbers: () => void,
   toggleWordWrap: () => void,
+  autoCollapseEnabled: boolean,
+  toggleAutoCollapse: () => void,
 ) {
   return [
     {
@@ -70,6 +72,12 @@ export function computeChangesMenuItems(
       label: t.fileWordWrap,
       checked: wordWrapEnabled,
       action: toggleWordWrap,
+    },
+    {
+      id: 'auto-collapse',
+      label: t.changesAutoCollapse,
+      checked: autoCollapseEnabled,
+      action: toggleAutoCollapse,
     },
   ];
 }

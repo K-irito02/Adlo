@@ -1,8 +1,13 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { EditorState } from '@codemirror/state';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { EditorState, ChangeSet, Compartment } from '@codemirror/state';
 import type { Extension } from '@codemirror/state';
 import { EditorView, lineNumbers } from '@codemirror/view';
-import { unifiedMergeView, uncollapseUnchanged } from '@codemirror/merge';
+import {
+  unifiedMergeView,
+  uncollapseUnchanged,
+  getOriginalDoc,
+  originalDocChangeEffect,
+} from '@codemirror/merge';
 import { createFoldGutterExtension } from '../editor/cmFoldGutter';
 import { FoldTooltipOverlay } from '../editor/FoldTooltipOverlay';
 import { useFoldMarkerAutoHide } from '../editor/useFoldMarkerAutoHide';
@@ -20,6 +25,8 @@ import {
   lineNumbersCompartment,
   wordWrapCompartment,
   foldGutterCompartment,
+  languageCompartment,
+  readOnlyCompartment,
   COLLAPSE_UNCHANGED_CONFIG,
 } from './sharedExtensions';
 import { buildCollapsedUnchangedRanges, getMergeChunks } from './diffViewerUtils';
@@ -27,6 +34,35 @@ import { normalizeEditorDocText } from './editorDocSync';
 import { profileDiffCost, classifyDiffTier } from './diffCostTier';
 import { useTCopy } from '@app/i18n/useTCopy';
 import { cn } from '@/lib/utils';
+
+// 差异合并配置（高亮 / 变更条 / 合并按钮 / 语法删除着色）可重配：切换文件跨
+// light/degraded 档位时原位重配，不销毁重建编辑器。
+const mergeViewCompartment = new Compartment();
+
+function buildUnifiedMergeExtension({
+  original,
+  isHeavy,
+  isDegraded,
+  lineNumbersEnabled,
+  readOnly,
+  collapseUnchanged,
+}: {
+  original: string;
+  isHeavy: boolean;
+  isDegraded: boolean;
+  lineNumbersEnabled: boolean;
+  readOnly: boolean;
+  collapseUnchanged: boolean;
+}): Extension {
+  return unifiedMergeView({
+    original,
+    highlightChanges: !isHeavy && !isDegraded,
+    gutter: !isHeavy && lineNumbersEnabled,
+    mergeControls: isHeavy && readOnly ? false : true,
+    syntaxHighlightDeletions: !isHeavy,
+    collapseUnchanged: collapseUnchanged ? COLLAPSE_UNCHANGED_CONFIG : undefined,
+  });
+}
 
 export const InlineDiffViewer = memo(function InlineDiffViewer({
   original,
@@ -79,9 +115,20 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const [editorView, setEditorView] = useState<EditorView | null>(null);
-  const [langExtensions, setLangExtensions] = useState<Extension[]>(() =>
-    isHeavy ? [] : getLanguageExtensionSync(language),
-  );
+  const [loadedLangCache, setLoadedLangCache] = useState<{
+    language: string;
+    extensions: Extension[];
+  } | null>(null);
+  const activeLangExtensions = useMemo<Extension[]>(() => {
+    if (isHeavy) {
+      return [];
+    }
+    const cached = getLanguageExtensionSync(language);
+    if (cached.length > 0) {
+      return cached;
+    }
+    return loadedLangCache?.language === language ? loadedLangCache.extensions : [];
+  }, [isHeavy, language, loadedLangCache]);
   const [editorReady, setEditorReady] = useState(false);
   const expandedCollapsedLinesRef = useRef<Set<number>>(new Set());
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -101,6 +148,30 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
   onChangeRef.current = onChange;
   const onCollapsedRef = useRef(onCollapsedUnchangedRangesChange);
   onCollapsedRef.current = onCollapsedUnchangedRangesChange;
+  const originalRef = useRef(original);
+  originalRef.current = original;
+  const fileKeyRef = useRef(fileKey);
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
+  const isHeavyRef = useRef(isHeavy);
+  isHeavyRef.current = isHeavy;
+  const isDegradedRef = useRef(isDegraded);
+  isDegradedRef.current = isDegraded;
+  const lineNumbersEnabledRef = useRef(lineNumbersEnabled);
+  lineNumbersEnabledRef.current = lineNumbersEnabled;
+  const wordWrapRef = useRef(wordWrap);
+  wordWrapRef.current = wordWrap;
+  const collapseUnchangedRef = useRef(collapseUnchanged);
+  collapseUnchangedRef.current = collapseUnchanged;
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const activeLangExtensionsRef = useRef(activeLangExtensions);
+  activeLangExtensionsRef.current = activeLangExtensions;
+  const appliedLanguageRef = useRef<string | null>(null);
+  const appliedLangExtensionsRef = useRef<Extension[] | null>(null);
+  const appliedReadOnlyRef = useRef<boolean | null>(null);
+  const mergeConfigKey = `${isHeavy}|${isDegraded}|${lineNumbersEnabled}|${readOnly}|${collapseUnchanged}`;
+  const appliedMergeConfigKeyRef = useRef<string | null>(null);
   const modifiedRef = useRef(modified);
   modifiedRef.current = modified;
   const programmaticSyncRef = useRef(false);
@@ -108,7 +179,6 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
   // 先加载语言扩展，完成后才允许创建编辑器；重型直接 plaintext，不解析巨型文档。
   useEffect(() => {
     if (isHeavy) {
-      setLangExtensions([]);
       setEditorReady(true);
       return;
     }
@@ -116,13 +186,16 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
     getLanguageExtension(language)
       .then((exts) => {
         if (!cancelled) {
-          setLangExtensions(exts);
+          setLoadedLangCache({ language, extensions: exts });
           setEditorReady(true);
         }
       })
       .catch((_err) => {
-        /* language load failed */
-        setEditorReady(true);
+        /* language load failed: 不把失败语言写入缓存，回退到同步缓存/空扩展 */
+        if (!cancelled) {
+          setLoadedLangCache(null);
+          setEditorReady(true);
+        }
       });
     return () => {
       cancelled = true;
@@ -140,16 +213,16 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
     [t],
   );
 
-  // 扩展配置 - 语言扩展直接包含在内；重型传空（plaintext，见上）。
+  // 扩展配置 - 语言 / 只读态 / 合并档位都走 compartment（切换文件或档位时原位重配，
+  // 不重建视图）；原稿与修改稿文档也在挂载后原位同步，不把随文件变化的 prop 列为重建依赖。
   const staticExtensions = useMemo<Extension[]>(() => {
     const base = buildSharedExtensions(
-      language,
       theme,
-      readOnly,
-      lineNumbersEnabled,
-      wordWrap,
+      false,
+      lineNumbersEnabledRef.current,
+      wordWrapRef.current,
       cmPhrases,
-      isHeavy ? [] : langExtensions,
+      [],
       foldTitles,
     );
     return [
@@ -159,7 +232,8 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
         if (update.docChanged && !programmaticSyncRef.current) {
           onChangeRef.current?.(update.state.doc.toString());
         }
-        if (!onCollapsedUnchangedRangesChange) {
+        const onCollapsed = onCollapsedRef.current;
+        if (!onCollapsed) {
           return;
         }
         const expandedLines = update.transactions
@@ -169,12 +243,12 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
         if (expandedLines.length > 0) {
           expandedLines.forEach((line) => expandedCollapsedLinesRef.current.add(line));
         }
-        if (!collapseUnchanged) {
-          onCollapsedUnchangedRangesChange([]);
+        if (!collapseUnchangedRef.current) {
+          onCollapsed([]);
           return;
         }
         if (expandedLines.length > 0 || update.docChanged) {
-          onCollapsedUnchangedRangesChange(
+          onCollapsed(
             buildCollapsedUnchangedRanges({
               chunks: getMergeChunks(update.state),
               doc: update.state.doc,
@@ -183,33 +257,18 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
           );
         }
       }),
-      unifiedMergeView({
-        original,
-        highlightChanges: !isHeavy && !isDegraded,
-        // 关闭「行号」时整条装订线（行号 / 折叠 / merge 变更条）都要消失，
-        // merge gutter 是构造期选项，不能只靠 CSS 兜底。
-        gutter: !isHeavy && lineNumbersEnabled,
-        mergeControls: isHeavy && readOnly ? false : true,
-        syntaxHighlightDeletions: !isHeavy,
-        collapseUnchanged: collapseUnchanged ? COLLAPSE_UNCHANGED_CONFIG : undefined,
-      }),
+      mergeViewCompartment.of(
+        buildUnifiedMergeExtension({
+          original: normalizeEditorDocText(originalRef.current),
+          isHeavy: isHeavyRef.current,
+          isDegraded: isDegradedRef.current,
+          lineNumbersEnabled: lineNumbersEnabledRef.current,
+          readOnly: readOnlyRef.current,
+          collapseUnchanged: collapseUnchangedRef.current,
+        }),
+      ),
     ];
-  }, [
-    language,
-    theme,
-    readOnly,
-    lineNumbersEnabled,
-    wordWrap,
-    cmPhrases,
-    foldTitles,
-    isHeavy,
-    isDegraded,
-    langExtensions,
-    original,
-    collapseUnchanged,
-    extraExtensions,
-    onCollapsedUnchangedRangesChange,
-  ]);
+  }, [theme, cmPhrases, foldTitles, extraExtensions]);
 
   // 只有在语言加载完成后才创建编辑器
   useEffect(() => {
@@ -226,7 +285,7 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
     expandedCollapsedLinesRef.current = new Set();
 
     const state = EditorState.create({
-      doc: modifiedRef.current,
+      doc: normalizeEditorDocText(modifiedRef.current),
       extensions: staticExtensions,
     });
 
@@ -234,13 +293,37 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
       state,
       parent: containerRef.current,
     });
+    const initialOriginal = normalizeEditorDocText(originalRef.current);
+    const stateOriginal = getOriginalDoc(view.state).toString();
+    if (stateOriginal !== initialOriginal) {
+      view.dispatch({
+        effects: originalDocChangeEffect(
+          view.state,
+          ChangeSet.of(
+            { from: 0, to: stateOriginal.length, insert: initialOriginal },
+            stateOriginal.length,
+          ),
+        ),
+      });
+    }
+    const initialLangExtensions = activeLangExtensionsRef.current;
+    view.dispatch({
+      effects: [
+        languageCompartment.reconfigure(initialLangExtensions),
+        readOnlyCompartment.reconfigure(EditorState.readOnly.of(readOnlyRef.current)),
+      ],
+    });
+    appliedLanguageRef.current = languageRef.current;
+    appliedLangExtensionsRef.current = initialLangExtensions;
+    appliedReadOnlyRef.current = readOnlyRef.current;
+    appliedMergeConfigKeyRef.current = null;
 
     viewRef.current = view;
     setEditorView(view);
 
     if (onCollapsedRef.current) {
       onCollapsedRef.current(
-        collapseUnchanged
+        collapseUnchangedRef.current
           ? buildCollapsedUnchangedRanges({
               chunks: getMergeChunks(view.state),
               doc: view.state.doc,
@@ -261,28 +344,121 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
       setEditorView(null);
       onCollapsedRef.current?.([]);
     };
-  }, [editorReady, language, original, staticExtensions, collapseUnchanged, isHeavy]);
+  }, [editorReady, staticExtensions]);
 
-  // 同一文件的外部正文更新优先原位同步进编辑器；切换文件仍按原稿/扩展变化重建视图。
-  useEffect(() => {
+  // 切换文件 / 外部正文更新 / 语言与只读态变化都在同一个 EditorView 上于布局阶段
+  // 原位同步（绘制前提交）：不等异步语言包，先落新文档与当前可用语法扩展；语言包到达后
+  // 再单独重配语法 compartment。避免旧文件内容在切换瞬间被绘出。
+  useLayoutEffect(() => {
     const view = viewRef.current;
     if (!view) {
       return;
     }
-    // CodeMirror 文档以换行符 LF 分行；CRLF 文件不能让比较误判为“内容变化”而整篇替换。
-    const normalized = normalizeEditorDocText(modified);
-    if (view.state.doc.toString() === normalized) {
+    const nextOriginal = normalizeEditorDocText(original);
+    const nextModified = normalizeEditorDocText(modified);
+    const currentOriginal = getOriginalDoc(view.state).toString();
+    const currentModified = view.state.doc.toString();
+    const originalChanged = currentOriginal !== nextOriginal;
+    const modifiedChanged = currentModified !== nextModified;
+    const appliedExtensions = appliedLangExtensionsRef.current;
+    const extensionsChanged =
+      appliedExtensions === null ||
+      appliedExtensions.length !== activeLangExtensions.length ||
+      appliedExtensions.some((extension, index) => extension !== activeLangExtensions[index]);
+    const languageChanged = appliedLanguageRef.current !== language || extensionsChanged;
+    const readOnlyChanged = appliedReadOnlyRef.current !== readOnly;
+    const mergeConfigChanged = appliedMergeConfigKeyRef.current !== mergeConfigKey;
+    const fileChanged = fileKeyRef.current !== fileKey;
+    const needsMergeReconfigure =
+      mergeConfigChanged || originalChanged || modifiedChanged || fileChanged;
+    if (fileChanged) {
+      fileKeyRef.current = fileKey;
+    }
+    if (!needsMergeReconfigure && !languageChanged && !readOnlyChanged) {
       return;
     }
-    programmaticSyncRef.current = true;
-    try {
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: normalized },
-      });
-    } finally {
-      programmaticSyncRef.current = false;
+    if (needsMergeReconfigure) {
+      expandedCollapsedLinesRef.current = new Set();
     }
-  }, [modified]);
+    const effects = [];
+    if (originalChanged) {
+      effects.push(
+        originalDocChangeEffect(
+          view.state,
+          ChangeSet.of(
+            { from: 0, to: currentOriginal.length, insert: nextOriginal },
+            currentOriginal.length,
+          ),
+        ),
+      );
+    }
+    if (languageChanged) {
+      effects.push(languageCompartment.reconfigure(activeLangExtensions));
+    }
+    if (readOnlyChanged) {
+      effects.push(readOnlyCompartment.reconfigure(EditorState.readOnly.of(readOnly)));
+    }
+    if (modifiedChanged || effects.length > 0) {
+      programmaticSyncRef.current = true;
+      try {
+        view.dispatch({
+          ...(modifiedChanged
+            ? { changes: { from: 0, to: currentModified.length, insert: nextModified } }
+            : {}),
+          effects,
+        });
+      } finally {
+        programmaticSyncRef.current = false;
+      }
+    }
+    if (needsMergeReconfigure) {
+      // 文档与原稿更新完成后再重配 unifiedMergeView：此时 ChunkField 已是新 chunks，
+      // CollapsedRanges 初始化可直接按新 chunks 重建折叠区，同时保持同一 EditorView。
+      view.dispatch({
+        effects: mergeViewCompartment.reconfigure(
+          buildUnifiedMergeExtension({
+            original: nextOriginal,
+            isHeavy,
+            isDegraded,
+            lineNumbersEnabled,
+            readOnly,
+            collapseUnchanged,
+          }),
+        ),
+      });
+    }
+    appliedLanguageRef.current = language;
+    appliedLangExtensionsRef.current = activeLangExtensions;
+    appliedReadOnlyRef.current = readOnly;
+    appliedMergeConfigKeyRef.current = mergeConfigKey;
+    if (fileChanged) {
+      view.scrollDOM.scrollTop = 0;
+    }
+    if (onCollapsedRef.current) {
+      onCollapsedRef.current(
+        collapseUnchanged
+          ? buildCollapsedUnchangedRanges({
+              chunks: getMergeChunks(view.state),
+              doc: view.state.doc,
+              expandedLines: expandedCollapsedLinesRef.current,
+            })
+          : [],
+      );
+    }
+  }, [
+    original,
+    modified,
+    fileKey,
+    language,
+    activeLangExtensions,
+    readOnly,
+    collapseUnchanged,
+    isHeavy,
+    isDegraded,
+    lineNumbersEnabled,
+    mergeConfigKey,
+    editorView,
+  ]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -345,7 +521,7 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
         ref={containerRef}
         className="adl-cm-diff-viewer adl-cm-diff-viewer--inline"
         data-dl-lang={language}
-        data-dl-exts={langExtensions.length}
+        data-dl-exts={activeLangExtensions.length}
       />
       <FoldTooltipOverlay view={editorView} nativeTitles />
     </div>

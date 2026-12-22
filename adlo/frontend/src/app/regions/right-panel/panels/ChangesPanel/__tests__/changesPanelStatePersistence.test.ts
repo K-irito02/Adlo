@@ -60,4 +60,37 @@ describe('changes panel sub-state persistence', () => {
       false,
     );
   });
+
+  it('restores the auto-collapse toggle and defaults it to enabled', () => {
+    expect(useAppStore.getState().changesAutoCollapse).toBe(true);
+    expectPersistsAcrossRestart(
+      'adl:changes.autoCollapse',
+      (value) => useAppStore.getState().setChangesAutoCollapse(value),
+      () => hydrateAll().patch.changesAutoCollapse,
+      false,
+    );
+  });
+
+  it('adds a checked-by-default auto collapse item to the changes more-actions menu', async () => {
+    const { computeChangesMenuItems } = await import('../useChangesPanelStateUtils');
+    const { zhCN } = await import('@i18n/zh-CN');
+    const toggleLineNumbers = () => {};
+    const toggleWordWrap = () => {};
+    let autoCollapseToggled = 0;
+    const items = computeChangesMenuItems(
+      zhCN,
+      true,
+      false,
+      toggleLineNumbers,
+      toggleWordWrap,
+      true,
+      () => {
+        autoCollapseToggled += 1;
+      },
+    );
+    const autoCollapse = items.find((item) => item.id === 'auto-collapse');
+    expect(autoCollapse).toMatchObject({ label: '自动折叠', checked: true });
+    autoCollapse?.action?.();
+    expect(autoCollapseToggled).toBe(1);
+  });
 });

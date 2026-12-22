@@ -9,6 +9,7 @@ export const changesEn = {
   diffLayoutLabel: 'Diff layout',
   diffLayoutInline: 'Inline',
   diffLayoutSideBySide: 'Side by side',
+  changesAutoCollapse: 'Auto Collapse',
   patchReview: 'Patch review',
   patchPreviousChange: 'Previous change',
   patchNextChange: 'Next change',

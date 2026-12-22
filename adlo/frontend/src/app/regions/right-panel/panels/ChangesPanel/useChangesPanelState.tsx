@@ -67,11 +67,13 @@ export function useChangesPanelState(props: ChangesPanelProps) {
   const changesTreeClickedPath = useAppStore((s) => s.changesTreeClickedPath);
   const changesTreeClickedWorkspaceId = useAppStore((s) => s.changesTreeClickedWorkspaceId);
   const snapshot = props.gitSnapshot ?? appInfo?.currentWorkspace?.gitSnapshot;
-  // diff 显示开关上提 store（`adl:changes.lineNumbers` / `adl:changes.wordWrap`，Task 23）
+  // diff 显示开关上提 store（`adl:changes.lineNumbers` / `adl:changes.wordWrap` / `adl:changes.autoCollapse`，Task 23）
   const lineNumbersEnabled = useAppStore((s) => s.changesLineNumbers);
   const wordWrapEnabled = useAppStore((s) => s.changesWordWrap);
   const setLineNumbersEnabled = useAppStore((s) => s.setChangesLineNumbers);
   const setWordWrapEnabled = useAppStore((s) => s.setChangesWordWrap);
+  const autoCollapseEnabled = useAppStore((s) => s.changesAutoCollapse);
+  const setAutoCollapseEnabled = useAppStore((s) => s.setChangesAutoCollapse);
   const editorRef = useRef<DiffEditorRef | EditorRef | null>(null);
   const changesPreviewContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -151,8 +153,10 @@ export function useChangesPanelState(props: ChangesPanelProps) {
     t,
     lineNumbersEnabled,
     wordWrapEnabled,
+    autoCollapseEnabled,
     setLineNumbersEnabled,
     setWordWrapEnabled,
+    setAutoCollapseEnabled,
     navigatorRelativePath,
     navigatorAbsolutePath,
     copyToClipboard,
@@ -299,6 +303,7 @@ export function useChangesPanelState(props: ChangesPanelProps) {
     snapshot,
     lineNumbersEnabled,
     wordWrapEnabled,
+    autoCollapseEnabled,
     editorRef,
     changesPreviewContainerRef,
     changesStatusFilter,

@@ -9,6 +9,7 @@ export const changesZh = {
   diffLayoutLabel: '差异视图',
   diffLayoutInline: '内联',
   diffLayoutSideBySide: '并排',
+  changesAutoCollapse: '自动折叠',
   patchReview: '补丁审阅',
   patchPreviousChange: '上一个变更',
   patchNextChange: '下一个变更',

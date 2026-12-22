@@ -85,7 +85,7 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
 ## 调试入口
 
 - dev 模式在 DevTools Performance 面板看 `adl:terminal:*` 标记（`path` 含 attach/pty-return 等）。
-- 性能采样默认关闭（ADR 0056）；仅本地测试构建 / dev 显式请求 `ADL_PERF_TELEMETRY=1` 或 `--perf-telemetry` 时每 10 s 采样并写 `<logs>/perf-logs-*.jsonl`（2h 时间窗 / 最近 12 文件 / 16MiB 分片）。手动入口 `window.__adlPerf` 的 `snapshot()` / `start(ms)` / `stop()` / `samples()` / `reset()`。字段口径与基准见 [terminal-libghostty-vt-perf.md](../../performance/terminal-libghostty-vt-perf.md)。
+- 性能采样本地测试构建默认开启、dev 需显式请求（ADR 0060；正式发布编译期关闭，ADR 0056）：每 10 s 采样并写 `<logs>/perf-logs-*.jsonl`（2h 时间窗 / 最近 12 文件 / 16MiB 分片）。手动入口 `window.__adlPerf` 的 `snapshot()` / `start(ms)` / `stop()` / `samples()` / `reset()`。字段口径与基准见 [terminal-libghostty-vt-perf.md](../../performance/terminal-libghostty-vt-perf.md)。
 - 尺寸/渲染器日志统一前缀 `[adl-terminal]`（`console.debug`，`!TEST` 门控）；终端配置/错误见应用日志与浏览器控制台。
 - 「终端空白 / 画不出东西」：先用 CDP `Runtime.evaluate` 检查 `[data-terminal-host]` 尺寸、`[data-terminal-view]` 的 `data-renderer` 与 `window.__adlPerf.snapshot().terminals`；再对比 `/pty` 是否收到二进制帧（渲染帧首字节 `0x01`、图片帧 `0x02`）。WebGL2 不可用或 context lost 会自动降级 Canvas2D，仍失败时检查 canvas 上下文与帧订阅。
 - 后端日志与调试端口见 [session-evidence.md](../../agents/session-evidence.md)；`ui-probe.mjs` / `cdp-eval.mjs` 用法见 [commands.md](../../../../.agents/rules/commands.md)。

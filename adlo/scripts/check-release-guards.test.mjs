@@ -5,7 +5,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyPerfTelemetryBuildEnv, PERF_TELEMETRY_BUILD_ENV } from "./release/build-env.mjs";
+import {
+  applyPerfTelemetryBuildEnv,
+  PERF_TELEMETRY_BUILD_ENV,
+  PERF_TELEMETRY_DEFAULT_ENV,
+} from "./release/build-env.mjs";
 
 const requireFromFrontend = createRequire(new URL("../frontend/package.json", import.meta.url));
 const ts = requireFromFrontend("typescript");
@@ -168,18 +172,34 @@ test("check:all never launches the desktop E2E suite", () => {
   );
 });
 
-test("official release builds disable auto perf telemetry while local test builds allow opt-in", () => {
-  const officialEnv = applyPerfTelemetryBuildEnv({ [PERF_TELEMETRY_BUILD_ENV]: "1" }, false);
+test("official release builds disable auto perf telemetry while local test builds default-on", () => {
+  const officialEnv = applyPerfTelemetryBuildEnv(
+    { [PERF_TELEMETRY_BUILD_ENV]: "1", [PERF_TELEMETRY_DEFAULT_ENV]: "1" },
+    false,
+  );
   assert.equal(
     officialEnv[PERF_TELEMETRY_BUILD_ENV],
     "0",
     "official builds must force capability off even if the caller environment sets it",
   );
-  const localEnv = applyPerfTelemetryBuildEnv({ [PERF_TELEMETRY_BUILD_ENV]: "0" }, true);
+  assert.equal(
+    officialEnv[PERF_TELEMETRY_DEFAULT_ENV],
+    "0",
+    "official builds must force local auto-default off even if the caller environment sets it",
+  );
+  const localEnv = applyPerfTelemetryBuildEnv(
+    { [PERF_TELEMETRY_BUILD_ENV]: "0", [PERF_TELEMETRY_DEFAULT_ENV]: "0" },
+    true,
+  );
   assert.equal(
     localEnv[PERF_TELEMETRY_BUILD_ENV],
     "1",
-    "local test packages allow capability but still require runtime opt-in",
+    "local test packages allow auto perf telemetry",
+  );
+  assert.equal(
+    localEnv[PERF_TELEMETRY_DEFAULT_ENV],
+    "1",
+    "local test packages must auto-start telemetry without a per-launch flag",
   );
   const capabilityCall = "applyPerfTelemetryBuildEnv(process.env, local);";
   const capabilityIndex = releaseMjs.indexOf(capabilityCall);
@@ -192,7 +212,22 @@ test("official release builds disable auto perf telemetry while local test build
   assert.match(
     appPerfMetricsTs,
     /import\.meta\.env\.VITE_ADL_PERF_TELEMETRY_ALLOWED\s*===\s*'1'/,
-    "appPerfMetrics must treat build-time capability as the only release-boundary gate",
+    "appPerfMetrics must treat build-time capability as the release-boundary gate",
+  );
+  assert.match(
+    appPerfMetricsTs,
+    /import\.meta\.env\.VITE_ADL_PERF_TELEMETRY_DEFAULT\s*===\s*'1'/,
+    "appPerfMetrics must read the local-test auto-default build switch",
+  );
+  assert.match(
+    releaseMjs,
+    /auto perf telemetry: disabled for official release/,
+    "official release build log must keep reporting telemetry disabled",
+  );
+  assert.match(
+    releaseMjs,
+    /auto perf telemetry: local test build enabled by default/,
+    "local test build log must report telemetry enabled by default",
   );
   const windowGuardBlocks = windowGuardThenTexts(appPerfMetricsTs);
   assert.ok(windowGuardBlocks.length > 0, "appPerfMetrics must have a top-level window guard");
@@ -205,7 +240,7 @@ test("official release builds disable auto perf telemetry while local test build
     assert.doesNotMatch(
       block,
       /startPerfSampling/,
-      "appPerfMetrics must not auto-start sampling at module import; startup requires explicit runtime opt-in",
+      "appPerfMetrics must not auto-start sampling at module import; startup only via startAutoPerfTelemetry (local test default switch or dev/explicit request)",
     );
   }
   assert.deepEqual(
@@ -225,7 +260,7 @@ test("official release builds disable auto perf telemetry while local test build
   assert.match(
     appPerfMetricsTs,
     /export function startAutoPerfTelemetry/,
-    "auto perf telemetry must be started through the explicit opt-in entry point",
+    "auto perf telemetry must be started through startAutoPerfTelemetry (local test default switch or dev/explicit request)",
   );
 });
 

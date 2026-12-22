@@ -2,7 +2,7 @@
 
 > 撰写时间：2026-12-18 21:54:29（slot-1 工作树）
 > 更新：2026-12-18 P4 审查完成（R1 backend rev3 / frontend rev5、R2 双 scope rev3 均零问题；完整门禁 218 文件 / 2288 用例通过）；本文与进度文件同步。
-> **2026-12-20 状态变更（ADR 0056）**：自动性能遥测改为**默认关闭**——正式发布构建在编译期关闭能力；仅本地测试构建 / dev 在显式请求（`ADL_PERF_TELEMETRY=1` 或 `--perf-telemetry`）时启动。已修复 `stopPerfSampling` 未释放 observer/lag timer（B-12）；`window.__adlPerf` 手动入口、有界 `PerfLog` 与预览路由保留；v0.1.7 及以前已生成的 `perf-logs-*.jsonl` 不自动删除。
+> **2026-12-20 状态变更（ADR 0056）/ 2026-12-23 修订（ADR 0060）**：自动性能遥测在本地测试构建中**默认开启**（构建期默认标记，无需启动参数）；开发预览仍默认关闭，需显式请求（`ADL_PERF_TELEMETRY=1` 或 `--perf-telemetry`）才启动；正式发布仍编译期关闭能力。已修复 `stopPerfSampling` 未释放 observer/lag timer（B-12）；`window.__adlPerf` 手动入口、有界 `PerfLog` 与预览路由保留；v0.1.7 及以前已生成的 `perf-logs-*.jsonl` 不自动删除。
 > **2026-12-22 追加**：终端迁移到 libghostty-vt 后，`PerfSample.terminals` / `terminalRate` 新增输入、焦点、IME 组字、resize、画布重设、渲染器类型/几何、降级与 WS/协议错误诊断字段（§3 表已更新），便于本地长测后 Agent 直接读 `perf-logs-*.jsonl` 定位输入失效、尺寸拉伸与渲染回退。
 > 状态声明：以下结论在撰写时成立；分支、提交、文件行号与运行状态可能已变化。开始调查前先核对：`git status --short && git log --oneline -5`，并通读 [进度文件](../root-cause-to-close/2026-12/progress-2026-12-18-202344.md) 与本轮 [进度文件](../root-cause-to-close/2026-12/progress-2026-12-20-213844.md)。
 
@@ -13,16 +13,16 @@ Adlo 长时间使用后出现**整体 UI 变慢 / 鼠标悬停反馈动效延迟
 本轮做了两件事：
 
 1. 重新审视并修复多条会随使用时长放大主线程/后台/内存/磁盘压力的路径（详见 §4）；
-2. 新增**性能遥测**（自 2026-12-20 起默认关闭，见 [ADR 0056](../adr/0056-perf-telemetry-off-by-default-local-opt-in.md)）：仅本地测试构建或开发预览在显式请求时每 10 秒采样，异步写入按 2 小时切分、有界的 JSONL 日志，为后续真实长时复现留下时间序列证据；正式发布不自动采样、不落盘。
+2. 新增**性能遥测**（2026-12-20 默认关闭，见 [ADR 0056](../adr/0056-perf-telemetry-off-by-default-local-opt-in.md)；2026-12-23 起本地测试构建默认开启，见 [ADR 0060](../adr/0060-local-test-build-autoperf-telemetry-default-on.md)）：本地测试构建默认每 10 秒采样，开发预览在显式请求时采样，异步写入按 2 小时切分、有界的 JSONL 日志，为后续真实长时复现留下时间序列证据；正式发布不自动采样、不落盘。
 
-## 2. 自动遥测使用方式（按需显式开启）
+## 2. 自动遥测使用方式（本地测试构建默认开启；dev 按需显式开启）
 
-- **默认关闭**：前端模块加载不再自动启动采样；正式发布构建由 `release.mjs build` 强制关闭自动遥测能力（编译期）；其它构建未设置能力时 fail-closed。默认无定时器、无 observer、无周期 IPC、不写 `perf-logs`。
-- **开启（仅本地测试构建 / dev，按需）**：
-  - 每次启动显式请求：`ADL_PERF_TELEMETRY=1` 或 `--perf-telemetry`（只认 trim 后 `1` / 精确 flag；不持久化，下次启动需重新请求）。
+- **默认策略**：正式发布构建由 `release.mjs build` 强制关闭自动遥测能力（编译期，`VITE_ADL_PERF_TELEMETRY_ALLOWED=0` / `VITE_ADL_PERF_TELEMETRY_DEFAULT=0`）；本地测试构建（`release:build:local`）写入默认开启标记（`DEFAULT=1`），每次启动无需参数即自动采样；开发预览允许能力但默认不启动；其它构建未设置能力时 fail-closed。
+- **开启方式**：
+  - 本地签名测试包：默认开启，直接从快捷方式或常规方式启动即可；需要临时停止采样可执行 `window.__adlPerf.stop()`。显式 `ADL_PERF_TELEMETRY=1` 或 `--perf-telemetry` 仍兼容。
+  - 开发预览（dev）：本次启动显式请求 `ADL_PERF_TELEMETRY=1` 或 `--perf-telemetry`（只认 trim 后 `1` / 精确 flag；不持久化，下次启动需重新请求）。
   - 浏览器预览：`pnpm dev:preview -- --perf-telemetry`（或先设 `ADL_PERF_TELEMETRY=1`）；桌面开发：`pnpm dev:tauri -- --perf-telemetry`。
-  - 本地签名测试包：先关闭已运行实例，再用 `ADL_PERF_TELEMETRY=1` 启动，或带 `--perf-telemetry` 启动（`stageLocal` 构建日志会打印开启方式）。正式发布包不具备开启能力。
-  - 链路：`main.rs` / `adl-server` 解析请求 → `RuntimeInfo.perfTelemetryEnabled` → `useAppStartup` → `startAutoPerfTelemetry`；前端要求当前构建允许能力（`DEV` 或 `VITE_ADL_PERF_TELEMETRY_ALLOWED=1`）且请求为真。
+  - 链路：`main.rs` / `adl-server` 解析请求 → `RuntimeInfo.perfTelemetryEnabled` → `useAppStartup` → `startAutoPerfTelemetry`；前端要求当前构建允许能力（`DEV` 或 `VITE_ADL_PERF_TELEMETRY_ALLOWED=1`），本地测试构建在能力允许时默认启动，dev 仍需请求为真。
 - **手动入口（所有构建可用）**：
   - `window.__adlPerf.snapshot()` 当前状态
   - `window.__adlPerf.start(ms)` / `stop()` / `reset()` / `samples()`；`start()` 显式开始采样与落盘，`stop()` 停止并释放采样/lag 定时器与 `longtask` observer（B-12，重复 stop 幂等）；重启应用不会自动恢复，除非再次 opt-in 或手动 start。`snapshot()` 不创建常驻定时器/observer。
@@ -62,7 +62,7 @@ Adlo 长时间使用后出现**整体 UI 变慢 / 鼠标悬停反馈动效延迟
 ### 真实长时问题排查建议流程
 
 1. 先读本仓库进度文件与本文，确认当时已修/未修清单，避免重复判读已知项。
-2. 先确认本次是显式开启（`ADL_PERF_TELEMETRY=1` / `--perf-telemetry` 或手动 `window.__adlPerf.start()`）；默认关闭时不会新增 `perf-logs`。然后读取当前落盘日志：release 在 `<数据根>/logs/perf-logs-*.jsonl`（如 `D:/Adlo-data/logs/`）；按文件名排序取最近若干文件（最多 12 个，每文件 2h；旧版遗留文件也可能在此，但不自动删除）。若用户仍开着应用且采样已启动，也可在调试端口或控制台用 `window.__adlPerf.samples()` 取内存 2h 样本。正式发布包没有自动遥测能力，仅可手动 `window.__adlPerf`。
+2. 先确认本次采样已启动（本地测试构建默认开启；dev 需显式 `ADL_PERF_TELEMETRY=1` / `--perf-telemetry`，或手动 `window.__adlPerf.start()`）；默认关闭时不会新增 `perf-logs`。然后读取当前落盘日志：release 在 `<数据根>/logs/perf-logs-*.jsonl`（如 `D:/Adlo-data/logs/`）；按文件名排序取最近若干文件（最多 12 个，每文件 2h；旧版遗留文件也可能在此，但不自动删除）。若用户仍开着应用且采样已启动，也可在调试端口或控制台用 `window.__adlPerf.samples()` 取内存 2h 样本。正式发布包没有自动遥测能力，仅可手动 `window.__adlPerf`。
 3. 对齐时间线：找用户体感卡顿的本地时间，定位对应 `at` 的样本与前后若干样本：
    - 优先看 `maxEventLoopLagMs` / `longTaskDelta*` / `longTaskMaxMs`：是否有主线程阻塞；
    - 看 `heapUsedMb` / `domNodes`：是否运行越久越高（泄漏/DOM 累积）；
@@ -73,7 +73,7 @@ Adlo 长时间使用后出现**整体 UI 变慢 / 鼠标悬停反馈动效延迟
    - 浏览器预览：`pnpm --dir adlo run dev:preview`（slot-N 稳定端口，如 slot-1=5174），再 `ui-probe --url ... --wait-for "#app .adl-shell"`。
 5. 确认根因后按 `root-cause-to-close` 走 P0–P6；若是新需求再走 Matt 流程。
 
-> 旧版手工采样手册（仍可用于 `window.__adlPerf` 语义与基线数字）：[v0.1.6-terminal-perf-test.md](./v0.1.6-terminal-perf-test.md)。旧手册写的是“手动调用 start”；2026-12-18 至 2026-12-19 期间自动采样默认开启，**2026-12-20 起（ADR 0056）默认关闭、仅本地测试构建/dev 显式 opt-in**，且 `start/stop/samples` 仍保留。
+> 旧版手工采样手册（仍可用于 `window.__adlPerf` 语义与基线数字）：[v0.1.6-terminal-perf-test.md](./v0.1.6-terminal-perf-test.md)。旧手册写的是“手动调用 start”；2026-12-18 至 2026-12-19 期间自动采样默认开启，2026-12-20 起（ADR 0056）默认关闭、仅本地/dev 显式 opt-in；**2026-12-23 起（ADR 0060）本地测试构建默认开启、dev 仍显式 opt-in、正式发布仍关闭**，且 `start/stop/samples` 仍保留。
 
 ## 4. 本轮审视分析调查的结论摘要
 

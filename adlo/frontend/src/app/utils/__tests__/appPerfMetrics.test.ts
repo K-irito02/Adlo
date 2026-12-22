@@ -94,13 +94,19 @@ describe('appPerfMetrics', () => {
     }
   });
 
-  it('自动遥测决策：默认关、测试环境恒关、正式构建无能力时关、仅本地/dev 且显式请求才开', () => {
+  it('自动遥测决策：测试环境恒关、正式构建无能力恒关、本地测试构建默认开、dev 仍需显式请求', () => {
     const env = (
-      overrides: Partial<{ dev: boolean; test: boolean; buildAllowed: boolean }> = {},
+      overrides: Partial<{
+        dev: boolean;
+        test: boolean;
+        buildAllowed: boolean;
+        autoDefault: boolean;
+      }> = {},
     ) => ({
       dev: false,
       test: false,
       buildAllowed: false,
+      autoDefault: false,
       ...overrides,
     });
     expect(resolveAutoPerfTelemetryEnabled(false, env({ dev: true, buildAllowed: true }))).toBe(
@@ -112,34 +118,83 @@ describe('appPerfMetrics', () => {
     expect(resolveAutoPerfTelemetryEnabled(true, env())).toBe(false);
     expect(resolveAutoPerfTelemetryEnabled(true, env({ buildAllowed: true }))).toBe(true);
     expect(resolveAutoPerfTelemetryEnabled(true, env({ dev: true }))).toBe(true);
+    // 能力允许本身不自动启动：还要求本地构建默认开关开启或本次显式请求。
+    expect(resolveAutoPerfTelemetryEnabled(false, env({ buildAllowed: true }))).toBe(false);
+    // 本用例覆盖：构建能力允许且默认开关开启时，本次未显式请求也启动。
+    expect(
+      resolveAutoPerfTelemetryEnabled(false, env({ buildAllowed: true, autoDefault: true })),
+    ).toBe(true);
+    // 正式发布构建 fail-closed：即使误传 default 开关也不启动。
+    expect(
+      resolveAutoPerfTelemetryEnabled(false, env({ buildAllowed: false, autoDefault: true })),
+    ).toBe(false);
+    // dev 预览仍保持每次启动显式请求，不被本地构建默认开关影响。
+    expect(resolveAutoPerfTelemetryEnabled(false, env({ dev: true, autoDefault: true }))).toBe(
+      false,
+    );
+    expect(
+      resolveAutoPerfTelemetryEnabled(
+        true,
+        env({ test: true, buildAllowed: true, autoDefault: true }),
+      ),
+    ).toBe(false);
   });
 
-  it('startAutoPerfTelemetry 按能力与请求启动，默认不启动也不留后台定时器', () => {
+  it('startAutoPerfTelemetry 按能力与请求启动，本地测试构建默认开启也按同一入口启动', () => {
     vi.useFakeTimers();
     try {
       resetPerf();
       stopPerfSampling();
-      expect(startAutoPerfTelemetry(true, { dev: false, test: false, buildAllowed: false })).toBe(
-        false,
-      );
+      expect(
+        startAutoPerfTelemetry(true, {
+          dev: false,
+          test: false,
+          buildAllowed: false,
+          autoDefault: false,
+        }),
+      ).toBe(false);
       expect(perfSamples()).toHaveLength(0);
       expect(vi.getTimerCount()).toBe(0);
 
-      expect(startAutoPerfTelemetry(true, { dev: false, test: false, buildAllowed: true })).toBe(
-        true,
-      );
+      expect(
+        startAutoPerfTelemetry(true, {
+          dev: false,
+          test: false,
+          buildAllowed: true,
+          autoDefault: false,
+        }),
+      ).toBe(true);
       expect(perfSamples()).toHaveLength(1);
       vi.advanceTimersByTime(10_000);
       expect(perfSamples()).toHaveLength(2);
       const timerCountWhileSampling = vi.getTimerCount();
       // 幂等：重复调用不重置已有采样（删掉 sampleTimer === null 守卫会立即多采一条）。
-      expect(startAutoPerfTelemetry(true, { dev: false, test: false, buildAllowed: true })).toBe(
-        true,
-      );
+      expect(
+        startAutoPerfTelemetry(true, {
+          dev: false,
+          test: false,
+          buildAllowed: true,
+          autoDefault: false,
+        }),
+      ).toBe(true);
       expect(perfSamples()).toHaveLength(2);
       expect(vi.getTimerCount()).toBe(timerCountWhileSampling);
       vi.advanceTimersByTime(10_000);
       expect(perfSamples()).toHaveLength(3);
+      stopPerfSampling();
+      expect(vi.getTimerCount()).toBe(0);
+
+      // 本地测试构建：没有本次显式请求也默认启动（快捷方式 / 任意方式启动均生效）。
+      resetPerf();
+      expect(
+        startAutoPerfTelemetry(false, {
+          dev: false,
+          test: false,
+          buildAllowed: true,
+          autoDefault: true,
+        }),
+      ).toBe(true);
+      expect(perfSamples()).toHaveLength(1);
       stopPerfSampling();
       expect(vi.getTimerCount()).toBe(0);
     } finally {

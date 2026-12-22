@@ -23,7 +23,8 @@ export function useAppStartup(appInfo: AppInfo | undefined) {
 
   const perfTelemetryRequested = appInfo?.runtime?.perfTelemetryEnabled === true;
   useEffect(() => {
-    // 自动遥测默认关闭：仅当后端上报本次启动显式 opt-in 且当前构建允许能力时启动。
+    // 自动遥测：本地测试构建默认开启，dev 按后端上报的本次显式请求开启；
+    // 正式发布编译期无能力（构建通道判断在 appPerfMetrics）。
     startAutoPerfTelemetry(perfTelemetryRequested);
   }, [perfTelemetryRequested]);
 

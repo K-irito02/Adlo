@@ -35,6 +35,9 @@ export interface DiffViewerProps {
   onCollapsedUnchangedRangesChange?: (ranges: PreviewDiffCollapsedRange[]) => void;
 }
 
+// 稳定空数组：默认参数写 `[]` 会每次渲染生成新引用，触发差异查看器重建。
+const EMPTY_EXTENSIONS: Extension[] = [];
+
 /**
  * 差异查看的入口：自己判档，自己决定画什么。
  *
@@ -60,7 +63,7 @@ export const DiffViewer = memo(function DiffViewer({
   workspaceId,
   onMount,
   onChange,
-  extensions: extraExtensions = [],
+  extensions: extraExtensions = EMPTY_EXTENSIONS,
   onCollapsedUnchangedRangesChange,
 }: DiffViewerProps) {
   const resolvedLocale = locale || 'en-US';
@@ -73,7 +76,7 @@ export const DiffViewer = memo(function DiffViewer({
   // 确认记忆在模块级 Set 里：自己的确认用 state 触发重渲染，别处的确认按同一把键回读。
   const confirmed =
     fileKey !== undefined &&
-    (confirmTick === (fileKey !== undefined ? heavyConfirmKey(workspaceId, fileKey) : null) ||
+    (confirmTick === heavyConfirmKey(workspaceId, fileKey) ||
       isHeavyPreviewConfirmed(workspaceId, fileKey));
   const handleConfirm = useCallback(() => {
     if (fileKey) {

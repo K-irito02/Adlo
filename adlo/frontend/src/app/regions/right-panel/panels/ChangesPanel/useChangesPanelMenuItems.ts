@@ -7,8 +7,10 @@ export interface UseChangesPanelMenuItemsInput {
   t: CopyDict;
   lineNumbersEnabled: boolean;
   wordWrapEnabled: boolean;
+  autoCollapseEnabled: boolean;
   setLineNumbersEnabled: (enabled: boolean) => void;
   setWordWrapEnabled: (enabled: boolean) => void;
+  setAutoCollapseEnabled: (enabled: boolean) => void;
   navigatorRelativePath: string | undefined;
   navigatorAbsolutePath: string | undefined;
   copyToClipboard: (text: string) => Promise<void>;
@@ -18,8 +20,10 @@ export function useChangesPanelMenuItems({
   t,
   lineNumbersEnabled,
   wordWrapEnabled,
+  autoCollapseEnabled,
   setLineNumbersEnabled,
   setWordWrapEnabled,
+  setAutoCollapseEnabled,
   navigatorRelativePath,
   navigatorAbsolutePath,
   copyToClipboard,
@@ -35,8 +39,18 @@ export function useChangesPanelMenuItems({
         wordWrapEnabled,
         () => setLineNumbersEnabled(!lineNumbersEnabled),
         () => setWordWrapEnabled(!wordWrapEnabled),
+        autoCollapseEnabled,
+        () => setAutoCollapseEnabled(!autoCollapseEnabled),
       ),
-    [t, lineNumbersEnabled, wordWrapEnabled, setLineNumbersEnabled, setWordWrapEnabled],
+    [
+      t,
+      lineNumbersEnabled,
+      wordWrapEnabled,
+      autoCollapseEnabled,
+      setLineNumbersEnabled,
+      setWordWrapEnabled,
+      setAutoCollapseEnabled,
+    ],
   );
 
   const changesMenuItems = useMemo(() => {

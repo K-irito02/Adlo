@@ -1,13 +1,15 @@
 /**
- * 应用级性能采样入口（手动入口与本地测试按需自动遥测）。
+ * 应用级性能采样入口（手动入口；本地测试构建默认自动遥测，dev 按需显式 opt-in）。
  *
  * 为什么放在生产：`Adlo` 连续使用数小时才变慢的问题只能在真实使用中复现，
  * 手动 `window.__adlPerf` 入口在任何构建都保留，需要时可显式采样。
  *
- * 自动遥测（默认关闭，仅本地测试构建/dev 在显式请求时启用）：
- *   - 正式发布构建在编译期关闭能力（`VITE_ADL_PERF_TELEMETRY_ALLOWED=0`）；
- *   - 本地测试构建 / dev 也默认不启动，需每次启动显式请求（`ADL_PERF_TELEMETRY=1`
- *     或 `--perf-telemetry`），由后端 `RuntimeInfo.perfTelemetryEnabled` 上报；
+ * 自动遥测（正式发布编译期关闭；本地测试构建默认开启；dev 按需显式 opt-in）：
+ *   - 正式发布构建在编译期关闭能力（`VITE_ADL_PERF_TELEMETRY_ALLOWED=0` 与默认开关 `=0`）；
+ *   - 本地测试构建（`release:build:local`）编译期写入 `VITE_ADL_PERF_TELEMETRY_DEFAULT=1`，
+ *     每次启动自动开启，无需启动参数（显式 `ADL_PERF_TELEMETRY=1` / `--perf-telemetry` 仍兼容）；
+ *   - dev 预览仍默认关闭，需每次启动显式请求（`ADL_PERF_TELEMETRY=1` 或 `--perf-telemetry`），
+ *     由后端 `RuntimeInfo.perfTelemetryEnabled` 上报；
  *   - 启用后每 10 秒采样一条，内存环形缓冲保留最近 720 条（约 2 小时），并异步追加
  *     到文件（桌面：`write_perf_telemetry` Tauri 命令；浏览器预览：
  *     `/__adl_preview_api__/workspace/write-perf-log`）；文件按 2 小时时间窗滚动，
@@ -346,6 +348,8 @@ interface PerfTelemetryEnv {
   test: boolean;
   /** 构建通道允许自动遥测（正式发布强制 0，本地构建强制 1）。 */
   buildAllowed: boolean;
+  /** 本地测试构建默认自动开启（正式发布强制 0；dev 不读取该开关）。 */
+  autoDefault: boolean;
 }
 
 function readPerfTelemetryEnv(): PerfTelemetryEnv {
@@ -353,26 +357,33 @@ function readPerfTelemetryEnv(): PerfTelemetryEnv {
     dev: import.meta.env.DEV === true,
     test: import.meta.env.TEST === true,
     buildAllowed: import.meta.env.VITE_ADL_PERF_TELEMETRY_ALLOWED === '1',
+    autoDefault: import.meta.env.VITE_ADL_PERF_TELEMETRY_DEFAULT === '1',
   };
 }
 
 /**
- * 自动遥测启动决策（独立真源）：默认关；测试环境恒关；正式发布无能力恒关；
- * 仅 dev 或本地测试构建（能力允许）且本次进程显式请求时启动。
+ * 自动遥测启动决策（独立真源）：测试环境恒关；正式发布无能力恒关；
+ * dev 需本次显式请求；非 dev 且能力允许时按本次显式请求或构建期默认开关（autoDefault）启动。
  */
 export function resolveAutoPerfTelemetryEnabled(
   runtimeRequested: boolean,
   env: PerfTelemetryEnv,
 ): boolean {
-  if (!runtimeRequested || env.test) {
+  if (env.test) {
     return false;
   }
-  return env.dev || env.buildAllowed;
+  if (env.dev) {
+    return runtimeRequested;
+  }
+  if (!env.buildAllowed) {
+    return false;
+  }
+  return runtimeRequested || env.autoDefault;
 }
 
 /**
- * 应用启动后按后端上报的显式请求决定是否启动自动采样；重复调用不重置已有采样。
- * 返回值表示当前是否允许并已启动（能力不允许/未请求时为 false）。
+ * 应用启动后决定是否启动自动采样（本地测试构建默认开启，dev 看后端上报的显式请求）；
+ * 重复调用不重置已有采样。返回值表示当前是否允许并已启动。
  */
 export function startAutoPerfTelemetry(
   runtimeRequested: boolean,
@@ -430,11 +441,12 @@ function installGlobalPerfApi(): void {
         'window.__adlPerf.reset()     - clear counters and samples',
         'terminalRate.* includes frame/byte/flush rates + input/resize/renderer-resize/composing-skip deltas',
         'terminals.* includes cumulative frame/byte/flush/input/focus/IME/resize/renderer/diagnostic counters',
-        'auto telemetry: off by default; local/dev builds only, explicit opt-in per launch',
+        'auto telemetry: local test builds on by default; official releases disabled; dev explicit opt-in per launch',
         'auto telemetry when enabled: 10s samples -> perf-logs-*.jsonl (2h windows, keep 12 files)',
       ],
       enableAuto: [
-        'enable only when needed for local real testing: launch with ADL_PERF_TELEMETRY=1 or --perf-telemetry',
+        'local test packages (release:build:local) auto-start telemetry on every launch; stop via window.__adlPerf.stop()',
+        'dev/preview: launch with ADL_PERF_TELEMETRY=1 or --perf-telemetry when needed',
         'official release builds have auto telemetry capability disabled at build time',
         'desktop log dir: <data root>/logs (e.g. D:/Adlo-data/logs)',
         'browser preview log dir: <app dir>/.adl-logs',

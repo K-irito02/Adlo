@@ -64,6 +64,7 @@ const ChangesPanel = React.memo(function ChangesPanel(props: ChangesPanelProps) 
     snapshot,
     lineNumbersEnabled,
     wordWrapEnabled,
+    autoCollapseEnabled,
     changesPreviewContainerRef,
     changesStatusFilter,
     changeEntries,
@@ -280,6 +281,7 @@ const ChangesPanel = React.memo(function ChangesPanel(props: ChangesPanelProps) 
                 previewEnabled={previewEnabled}
                 lineNumbersEnabled={lineNumbersEnabled}
                 wordWrapEnabled={wordWrapEnabled}
+                collapseUnchanged={autoCollapseEnabled}
                 onDiffMount={handleDiffMount}
                 onOpenChangePreview={props.onOpenChangePreview}
                 selectedChangePreviewPath={selectedChangePreviewPath}

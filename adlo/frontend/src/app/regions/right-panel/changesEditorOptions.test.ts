@@ -64,8 +64,24 @@ describe('changes preview editor options', () => {
     expect(diffEditorSectionSource).toContain('sideBySide={diffSideBySide}');
   });
 
-  it('expands unchanged diff sections before outline navigation', () => {
-    expect(diffEditorSectionSource).toContain('collapseUnchanged={true}');
+  it('collapses unchanged lines using the persisted autofold prop instead of a hardcoded true', () => {
+    expect(diffEditorSectionSource).toContain('collapseUnchanged={collapseUnchanged}');
+    expect(diffEditorSectionSource).not.toContain('collapseUnchanged={true}');
+    const changesPanelSource = readFileSync(
+      new URL('../../../../src/app/regions/right-panel/panels/ChangesPanel.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(changesPanelSource).toContain('collapseUnchanged={autoCollapseEnabled}');
+    const patchReviewSource = readFileSync(
+      new URL(
+        '../../../../src/app/regions/right-panel/panels/PatchReviewSection.tsx',
+        import.meta.url,
+      ),
+      'utf8',
+    );
+    expect(patchReviewSource).toContain('useAppStore((s) => s.changesAutoCollapse)');
+    expect(patchReviewSource).toContain('collapseUnchanged={collapseUnchanged}');
+    expect(patchReviewSource).not.toContain('collapseUnchanged={true}');
     const changesPanelStateUtilsSource = readFileSync(
       new URL(
         '../../../../src/app/regions/right-panel/panels/ChangesPanel/useChangesPanelStateUtils.ts',

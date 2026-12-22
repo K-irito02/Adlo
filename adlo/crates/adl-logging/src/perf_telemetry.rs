@@ -1,4 +1,4 @@
-//! 自动性能遥测的运行期 opt-in（本地测试构建按需开启，正式发布默认关闭）。
+//! 自动性能遥测的运行期 opt-in 通道（本地测试构建默认开启，dev 按需显式 opt-in，正式发布默认关闭）。
 //!
 //! 传递通道与日志覆盖同构：CLI flag（`--perf-telemetry`）转成环境变量
 //! `ADL_PERF_TELEMETRY=1`；shell 派生的 adl-server 继承同一环境。只认 trim 后

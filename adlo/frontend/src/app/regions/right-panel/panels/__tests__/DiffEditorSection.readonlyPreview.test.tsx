@@ -7,6 +7,7 @@ import type * as EditorActionsModule from '@stores/actions/editorActions';
 const state = vi.hoisted(() => ({
   pendingByWorkspace: {} as Record<string, string | undefined>,
   onChange: undefined as ((value: string) => void) | undefined,
+  renders: [] as { fileKey?: string; modified: string }[],
 }));
 
 vi.mock('@stores/actions/editorActions', async (importOriginal) => {
@@ -31,7 +32,12 @@ vi.mock('@features/preview', () => ({
 vi.mock('@features/diff-viewer/DiffViewer', async () => {
   const React = await import('react');
   return {
-    DiffViewer: (props: { modified: string; onChange?: (value: string) => void }) => {
+    DiffViewer: (props: {
+      modified: string;
+      onChange?: (value: string) => void;
+      fileKey?: string;
+    }) => {
+      state.renders.push({ fileKey: props.fileKey, modified: props.modified });
       const [doc, setDoc] = React.useState(props.modified);
       const prevModified = React.useRef(props.modified);
       React.useEffect(() => {
@@ -51,9 +57,9 @@ vi.mock('@features/diff-viewer/DiffViewer', async () => {
 
 import { DiffEditorSection } from '../DiffEditorSection';
 
-function makePreview(currentContent: string) {
+function makePreview(currentContent: string, path = 'note.md') {
   return {
-    path: 'note.md',
+    path,
     baseContent: 'base\n',
     currentContent,
     changeKind: 'modified',
@@ -62,11 +68,16 @@ function makePreview(currentContent: string) {
   } as never;
 }
 
-function renderSection(previewEnabled: boolean, currentContent: string, workspaceId = 'ws-1') {
-  const ui = (enabled: boolean, content: string, wsId: string) => (
+function renderSection(
+  previewEnabled: boolean,
+  currentContent: string,
+  workspaceId = 'ws-1',
+  path = 'note.md',
+) {
+  const ui = (enabled: boolean, content: string, wsId: string, filePath: string) => (
     <TCopyProvider t={zhCN} locale="zh-CN">
       <DiffEditorSection
-        changePreview={makePreview(content)}
+        changePreview={makePreview(content, filePath)}
         changePreviewLoading={false}
         changePreviewMedia={null}
         changePreviewMediaLoading={false}
@@ -76,19 +87,20 @@ function renderSection(previewEnabled: boolean, currentContent: string, workspac
         appInfo={undefined}
         onDiffMount={() => {}}
         onOpenChangePreview={() => {}}
-        selectedChangePreviewPath="note.md"
+        selectedChangePreviewPath={filePath}
         selectedChangePreviewWorkspaceId={wsId}
         previewEnabled={enabled}
         lineNumbersEnabled={false}
         wordWrapEnabled={false}
+        collapseUnchanged={true}
       />
     </TCopyProvider>
   );
-  const rendered = render(ui(previewEnabled, currentContent, workspaceId));
+  const rendered = render(ui(previewEnabled, currentContent, workspaceId, path));
   return {
     ...rendered,
-    rerenderSection: (enabled: boolean, content: string, wsId = workspaceId) =>
-      rendered.rerender(ui(enabled, content, wsId)),
+    rerenderSection: (enabled: boolean, content: string, wsId = workspaceId, filePath = path) =>
+      rendered.rerender(ui(enabled, content, wsId, filePath)),
   };
 }
 
@@ -96,6 +108,7 @@ describe('DiffEditorSection preview/edit sync behavior', () => {
   beforeEach(() => {
     state.pendingByWorkspace = {};
     state.onChange = undefined;
+    state.renders = [];
   });
 
   it('shows the latest in-memory edit on the preview surface before autosave', async () => {
@@ -158,5 +171,18 @@ describe('DiffEditorSection preview/edit sync behavior', () => {
     rerenderSection(false, 'base\nstale\n');
 
     expect(screen.getByTestId('diff-modified').textContent).toBe('base\nnew draft\n');
+  });
+
+  it('edit mode switches to the new file content on the first render without flashing the old file', async () => {
+    const { rerenderSection } = renderSection(false, 'base\nold file\n', 'ws-1', 'a.ts');
+    await waitFor(() => expect(screen.getByTestId('diff-modified')).toBeTruthy());
+    expect(screen.getByTestId('diff-modified').textContent).toBe('base\nold file\n');
+
+    state.renders = [];
+    rerenderSection(false, 'base\nnew file\n', 'ws-1', 'b.ts');
+
+    expect(state.renders.length).toBeGreaterThan(0);
+    expect(state.renders[0]).toEqual({ fileKey: 'b.ts', modified: 'base\nnew file\n' });
+    expect(screen.getByTestId('diff-modified').textContent).toBe('base\nnew file\n');
   });
 });

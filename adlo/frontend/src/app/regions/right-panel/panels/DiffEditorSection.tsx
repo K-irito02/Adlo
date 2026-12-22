@@ -9,7 +9,6 @@ import { detectEditorLanguage } from '@utils/workspacePaths';
 import { categorizeFile, usesBinaryMediaChannel } from '../fileTypeRouter';
 import { shouldSkipChangeOutline } from '@features/diff-viewer/diffCostTier';
 import { computePreviewDiffVisualRanges } from '@features/diff-viewer/changePreviewDiffRanges';
-import type { PreviewDiffCollapsedRange } from '@features/diff-viewer/changePreviewDiffRanges';
 import { LazyMarkdownPreviewWrapper } from '@features/preview';
 import { resolvePreviewOwner } from '@features/preview/previewExternal';
 import { FilePreviewRenderers } from '../FilePreviewRenderers';
@@ -49,6 +48,7 @@ interface DiffEditorSectionProps extends Pick<
   previewEnabled: boolean;
   lineNumbersEnabled: boolean;
   wordWrapEnabled: boolean;
+  collapseUnchanged: boolean;
   previewContainerRef?: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -64,6 +64,7 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
   previewEnabled,
   lineNumbersEnabled,
   wordWrapEnabled,
+  collapseUnchanged,
   onDiffMount,
   onOpenChangePreview,
   selectedChangePreviewPath,
@@ -99,9 +100,6 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
     },
     [previewContainerRef],
   );
-  const [_collapsedUnchangedDiffRanges, setCollapsedUnchangedDiffRanges] = useState<
-    PreviewDiffCollapsedRange[]
-  >([]);
 
   const validation = latestPatchApplication?.validation;
   const changePreviewContent = changePreview?.currentContent ?? '';
@@ -123,13 +121,18 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
   const changeWorkspaceId =
     selectedChangePreviewWorkspaceId ?? changeWorkspaceMatch?.id ?? appInfo?.currentWorkspace?.id;
   const previewPathKey = changePreview?.path ?? '';
+  const previewScopeKey = `${changeWorkspaceId ?? 'global'}:${previewPathKey}`;
   const latestEditedRef = useRef<{
     workspaceId: string | undefined;
     path: string;
     value: string;
   } | null>(null);
-  const lastPreviewPathRef = useRef(previewPathKey);
-  const [editedContent, setEditedContent] = useState(changePreviewContent);
+  // 编辑面修改稿按作用域（工作区 + 路径）存储：切换文件时首个渲染即同步回落到
+  // 新文件内容，不再先显示上一个文件的 editedContent 等 passive effect 更正。
+  const [editedState, setEditedState] = useState<{ scopeKey: string; content: string }>(() => ({
+    scopeKey: previewScopeKey,
+    content: changePreviewContent,
+  }));
   // 预览面与编辑面读同一份「最新输入优先」正文：仅当同一工作区+路径仍有未落盘草稿时
   // 用内存输入覆盖磁盘基线；保存完成或切换工作区/路径后回落到预览基线。
   const latestEdit = latestEditedRef.current;
@@ -144,21 +147,36 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
     latestEditMatches && latestEdit && pendingPreviewText !== undefined
       ? latestEdit.value
       : (pendingPreviewText ?? changePreviewContent);
+  const editedStateMatches = editedState.scopeKey === previewScopeKey;
+  const fallbackEditedContent = pendingPreviewText ?? changePreviewContent;
+  const editedContent = editedStateMatches ? editedState.content : fallbackEditedContent;
   useEffect(() => {
     const path = changePreview?.path;
-    if (lastPreviewPathRef.current !== previewPathKey) {
-      lastPreviewPathRef.current = previewPathKey;
-      latestEditedRef.current = null;
-      setEditedContent(changePreviewContent);
+    const updateEditedState = (content: string) => {
+      setEditedState((prev) =>
+        prev.scopeKey === previewScopeKey && prev.content === content
+          ? prev
+          : { scopeKey: previewScopeKey, content },
+      );
+    };
+    if (!editedStateMatches) {
+      if (
+        latestEditedRef.current &&
+        (latestEditedRef.current.path !== path ||
+          latestEditedRef.current.workspaceId !== changeWorkspaceId)
+      ) {
+        latestEditedRef.current = null;
+      }
+      updateEditedState(fallbackEditedContent);
       return;
     }
     const latest = latestEditedRef.current;
     if (!latest || latest.path !== path || latest.workspaceId !== changeWorkspaceId) {
-      setEditedContent(changePreviewContent);
+      updateEditedState(fallbackEditedContent);
       return;
     }
     if (previewEnabled) {
-      setEditedContent(changePreviewContent);
+      updateEditedState(changePreviewContent);
       return;
     }
     // 编辑模式：保存回声可能比在途新草稿旧（或在途预览刷新滞后），此时不能用
@@ -172,11 +190,13 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
     ) {
       return;
     }
-    setEditedContent(changePreviewContent);
+    updateEditedState(changePreviewContent);
   }, [
-    previewPathKey,
+    editedStateMatches,
+    previewScopeKey,
     changePreview?.path,
     changePreviewContent,
+    fallbackEditedContent,
     previewEnabled,
     changeWorkspaceId,
   ]);
@@ -189,9 +209,13 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
       latest.path === changePreview?.path &&
       latest.workspaceId === changeWorkspaceId
     ) {
-      setEditedContent(latest.value);
+      setEditedState((prev) =>
+        prev.scopeKey === previewScopeKey && prev.content === latest.value
+          ? prev
+          : { scopeKey: previewScopeKey, content: latest.value },
+      );
     }
-  }, [previewEnabled, changePreview?.path, changeWorkspaceId]);
+  }, [previewEnabled, previewScopeKey, changePreview?.path, changeWorkspaceId]);
 
   const { handleEditorChange } = useDebouncedFileEdit({
     relativePath: changePreview?.path,
@@ -513,7 +537,7 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
                 theme={changePreviewTheme}
                 locale={changePreviewLocale}
                 sideBySide={diffSideBySide}
-                collapseUnchanged={true}
+                collapseUnchanged={collapseUnchanged}
                 readOnly={deletedChange}
                 lineNumbers={lineNumbersEnabled}
                 wordWrap={wordWrapEnabled}
@@ -522,7 +546,6 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
                 onMount={handleEditorMount}
                 onChange={handleDiffChange}
                 extensions={diffExtensions}
-                onCollapsedUnchangedRangesChange={setCollapsedUnchangedDiffRanges}
               />
             </Suspense>
           </div>

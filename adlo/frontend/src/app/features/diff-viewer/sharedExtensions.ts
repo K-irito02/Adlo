@@ -20,6 +20,9 @@ import type { getChunks } from '@codemirror/merge';
 export const lineNumbersCompartment = new Compartment();
 export const wordWrapCompartment = new Compartment();
 export const foldGutterCompartment = new Compartment();
+/** 语法扩展与只读态走 compartment：切换文件 / 语言 / 删除态时原位重配，不重建编辑器。 */
+export const languageCompartment = new Compartment();
+export const readOnlyCompartment = new Compartment();
 
 export const COLLAPSE_UNCHANGED_CONFIG = { margin: 3, minSize: 8 } as const;
 
@@ -27,7 +30,6 @@ type MergeChunksResult = Exclude<ReturnType<typeof getChunks>, null>;
 export type MergeChunk = MergeChunksResult['chunks'][number];
 
 export function buildSharedExtensions(
-  language: string,
   theme: 'light' | 'dark',
   readOnly: boolean,
   lineNumbersEnabled: boolean,
@@ -52,8 +54,8 @@ export function buildSharedExtensions(
     wordWrapCompartment.of(wordWrap ? EditorView.lineWrapping : []),
     scrollLeftSyncExtension,
     gutterHoverSync(),
-    EditorState.readOnly.of(readOnly),
-    ...langExtensions,
+    readOnlyCompartment.of(EditorState.readOnly.of(readOnly)),
+    languageCompartment.of(langExtensions),
     ...(getThemeExtension(theme) as Extension[]),
     getPhrasesExtension(phrases),
   ];

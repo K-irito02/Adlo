@@ -11,6 +11,7 @@ import {
 import { PatchReviewSummary, PatchFileCard } from '@features/patch-review';
 import { DiffToolbar } from '../DiffToolbar';
 import { useChangesEditorOptions } from '../hooks';
+import { useAppStore } from '@stores/slicedStore';
 import { detectEditorLanguage } from '@utils/workspacePaths';
 import { DiffViewer } from '@features/diff-viewer/DiffViewer';
 import { useTCopy } from '@i18n/useTCopy';
@@ -67,6 +68,7 @@ const PatchReviewSection = React.memo(function PatchReviewSection(props: PatchRe
   } = props;
 
   const changesEditorOptions = useChangesEditorOptions();
+  const collapseUnchanged = useAppStore((s) => s.changesAutoCollapse);
 
   const activeCardRef = useRef<Record<string, HTMLElement | null>>({});
   const changesDiffViewerRef = useRef<HTMLDivElement | null>(null);
@@ -251,7 +253,7 @@ const PatchReviewSection = React.memo(function PatchReviewSection(props: PatchRe
                   theme={changePreviewTheme}
                   locale={changePreviewLocale}
                   sideBySide={diffSideBySide}
-                  collapseUnchanged={true}
+                  collapseUnchanged={collapseUnchanged}
                   fileKey={selectedPatchFilePath}
                   readOnly={changesEditorOptions.diffOptions.readOnly}
                   lineNumbers={changesEditorOptions.diffOptions.lineNumbers}

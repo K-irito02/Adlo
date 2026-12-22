@@ -43,7 +43,8 @@ describe('heavy diff degradation wiring', () => {
   });
 
   it('inline：重型跳过语言包加载（不解析巨型文档）', () => {
-    expect(inlineSource).toMatch(/isHeavy \? \[\] : getLanguageExtensionSync/);
+    expect(inlineSource).toMatch(/if \(isHeavy\) \{\s*setEditorReady\(true\);\s*return;\s*\}/);
+    expect(inlineSource).toContain('getLanguageExtensionSync');
   });
 
   it('side-by-side：重型同样降级（双 pane 双倍成本）', () => {
@@ -54,6 +55,12 @@ describe('heavy diff degradation wiring', () => {
 
   it('side-by-side：重型跳过整篇 forceParsing（2000ms 主线程块）', () => {
     expect(sideBySideSource).toMatch(/if \(!editorViewB \|\| isHeavy \|\| isDegraded\)/);
+  });
+
+  it('side-by-side：右侧 pane 的 forceParsing effect 依赖文件键（切文件后重新解析）', () => {
+    const anchor = sideBySideSource.indexOf('forceParsing(editorViewB');
+    expect(anchor).toBeGreaterThanOrEqual(0);
+    expect(sideBySideSource.slice(anchor, anchor + 900)).toMatch(/\},\s*\[[\s\S]*?\bfileKey\b/);
   });
 
   it('两处 viewer：容器 ResizeObserver 驱动重测量（修最大化/还原陈旧尺寸）', () => {

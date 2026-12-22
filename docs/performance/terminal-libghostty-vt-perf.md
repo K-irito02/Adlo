@@ -55,7 +55,7 @@ pnpm --dir frontend run test:one -- \
 
 `window.__adlPerf.snapshot()` / `perf-logs-*.jsonl` 中每个样本（`PerfSample`）除应用级 `heapUsedMb` / `domNodes` / `longTask*` / `eventLoopLagMs` 外，`terminals` 字段由 `terminalPerfCounters.ts` 提供。长测时每 10 秒一行样本，可用 Agent 直接读取 JSONL 做时间线分析：
 
-- 启用（仅本地测试构建/dev）：`ADL_PERF_TELEMETRY=1` 或 `--perf-telemetry` 启动；或运行中控制台执行 `window.__adlPerf.start(10000)`。
+- 启用（本地测试构建默认开启；dev 需显式）：dev 用 `ADL_PERF_TELEMETRY=1` 或 `--perf-telemetry` 启动；或运行中控制台执行 `window.__adlPerf.start(10000)`。
 - 落点：桌面为 `<数据根>/logs/perf-logs-*.jsonl`（dev 为仓库根 `.adl-logs/`；`dev:preview` 为 `<仓库根>/.adl-logs/perf-logs-*.jsonl`），2 小时窗口、单文件 16 MiB 分片、保留最近 12 个文件。
 - 隐私：只含计数/尺寸/时间戳，不含按键文本、输入内容、命令、URL 或凭据。
 
@@ -92,7 +92,7 @@ pnpm --dir frontend run test:one -- \
 
 ## 4. 真实桌面/OpenCode TUI 验收步骤（需用户确认）
 
-1. 用本地 dev/测试构建启动（自动遥测默认关闭）：`ADL_PERF_TELEMETRY=1 pnpm --dir adlo run dev:tauri`，或在已打开的 dev 实例通过 CDP/DevTools 执行 `window.__adlPerf.start(10000)`。
+1. 用本地 dev/测试构建启动（本地测试包默认开启；dev 需显式 opt-in）：`ADL_PERF_TELEMETRY=1 pnpm --dir adlo run dev:tauri`，或在已打开的 dev 实例通过 CDP/DevTools 执行 `window.__adlPerf.start(10000)`。
 2. 记录基线：等待首个 10s 样本后执行 `window.__adlPerf.snapshot()`，确认 `terminals.totals.frameCount` 随终端输出增长、`terminals.sessions[].hidden` 与标签切换一致。
 3. 打开 1–2 个 OpenCode TUI 终端标签，让 Agent 执行会持续修改文件/运行命令的任务（如 `pnpm test`、批量编辑）；保持右侧变更面板打开并多次点击不同变更文件查看 diff。
 4. 观察并记录：变更面板点击到 diff 立即显示、输入/滚动无卡顿、`eventLoopLagMs` 持续 < 50 ms、`longTaskDeltaMaxMs` 无反复长任务、`adl-server` CPU 不因文件写入持续飙升。

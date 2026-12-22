@@ -101,6 +101,7 @@ export const createUISlice = (
     changesOutlineExpanded: {},
     changesLineNumbers: true,
     changesWordWrap: true,
+    changesAutoCollapse: true,
     filesLineNumbers: true,
     filesWordWrap: false,
 
@@ -329,6 +330,9 @@ export const createUISlice = (
     },
     setChangesWordWrap: (enabled) => {
       set(persistField('adl:changes.wordWrap', enabled));
+    },
+    setChangesAutoCollapse: (enabled) => {
+      set(persistField('adl:changes.autoCollapse', enabled));
     },
     setFilesLineNumbers: (enabled) => {
       set(persistField('adl:files.lineNumbers', enabled));
