@@ -193,15 +193,17 @@ test("caps the error id list and groups error counts by tool", () => {
   assert.equal(summary.errorsTruncated, true);
 });
 
-test("flags a codegraph gap when read/grep is heavy and codegraph was never called", () => {
+test("counts direct codegraph_explore tool calls without emitting gap flags", () => {
   const manyReads = Array.from({ length: 101 }, (_, index) => tool(`r${index}`, "read", 1, 0, 1));
-  const heavy = {
+  const withReads = {
     info: {},
     messages: [{ id: "a1", type: "assistant", time: { created: 1 }, content: manyReads }],
   };
-  const heavySummary = summarizeSession(heavy);
-  assert.equal(heavySummary.codegraphGap, true);
-  assert.equal(heavySummary.codegraphGapUnverifiable, false);
+  const readSummary = summarizeSession(withReads);
+  assert.equal(readSummary.codegraphCalls, 0);
+  assert.equal("codegraphGap" in readSummary, false);
+  assert.equal("codegraphGapUnverifiable" in readSummary, false);
+
   const withExplore = {
     info: {},
     messages: [
@@ -209,29 +211,17 @@ test("flags a codegraph gap when read/grep is heavy and codegraph was never call
         id: "a1",
         type: "assistant",
         time: { created: 1 },
-        content: [...manyReads, tool("c1", "codegraph_codegraph_explore", 1, 0, 1)],
+        content: [
+          ...manyReads,
+          tool("c1", "codegraph_explore", 1, 0, 1),
+          tool("c2", "codegraph_explore", 1, 0, 1),
+        ],
       },
     ],
   };
   const summary = summarizeSession(withExplore);
-  assert.equal(summary.codegraphCalls, 1);
-  assert.equal(summary.codegraphGap, false);
-  assert.equal(summary.codegraphGapUnverifiable, false);
-  const withExecute = {
-    info: {},
-    messages: [
-      {
-        id: "a1",
-        type: "assistant",
-        time: { created: 1 },
-        content: [...manyReads, tool("e1", "execute", 1, 0, 1)],
-      },
-    ],
-  };
-  const opaqueSummary = summarizeSession(withExecute);
-  assert.equal(opaqueSummary.codegraphCalls, 0);
-  assert.equal(opaqueSummary.codegraphGap, false);
-  assert.equal(opaqueSummary.codegraphGapUnverifiable, true);
+  assert.equal(summary.codegraphCalls, 2);
+  assert.equal("codegraphGap" in summary, false);
 });
 
 test("filters messages and tools by epoch milliseconds", () => {

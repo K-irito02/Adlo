@@ -7,3 +7,7 @@ allowBuilds:
   edgedriver: false
   esbuild: true
   geckodriver: false
+# CodeMirror 6 packages require @codemirror/state via instanceof; pnpm 锁文件里
+# 6.6.0 与 6.7.0 并存会让 Vitest/jsdom 的 EditorState 跨实例报错，因此固定到 6.6.0。
+overrides:
+  "@codemirror/state": "6.6.0"

@@ -170,6 +170,8 @@ test("parses the new escape hatches", () => {
   assert.equal(options.allowClaims, true);
   assert.equal(options.allowTests, true);
   assert.equal(options.excludeGenerated, false);
+  assert.equal(options.verbose, false);
+  assert.equal(parseArgs(["--verbose"]).verbose, true);
 });
 
 test("recognizes generated artifacts and honors --exclude-generated", () => {

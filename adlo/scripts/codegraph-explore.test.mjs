@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  buildExploreArgs,
+  findCodegraphProjectRoot,
+  normalizeMaxFiles,
+} from "../../.opencode/plugins/codegraph-explore/index.ts";
+import codegraphPlugin from "../../.opencode/plugins/codegraph-explore/index.ts";
+
+test("builds codegraph explore args and clamps maxFiles", () => {
+  assert.deepEqual(buildExploreArgs({ query: "refreshOpenPreviewIfSelected", maxFiles: 3 }), [
+    "explore",
+    "--max-files",
+    "3",
+    "refreshOpenPreviewIfSelected",
+  ]);
+  assert.deepEqual(buildExploreArgs({ query: "foo" }), ["explore", "foo"]);
+  assert.equal(normalizeMaxFiles(0), 1);
+  assert.equal(normalizeMaxFiles(99), 20);
+  assert.equal(normalizeMaxFiles("bad"), undefined);
+});
+
+test("registers a direct codegraph_explore tool via ctx.tool.transform", async () => {
+  let added;
+  await codegraphPlugin.setup({
+    location: { directory: "C:/worktree" },
+    tool: {
+      transform: async (callback) => {
+        callback({
+          add: (definition) => {
+            added = definition;
+          },
+        });
+      },
+    },
+  });
+  assert.equal(added?.name, "codegraph_explore");
+  assert.equal(added?.options?.codemode, false);
+  assert.equal(added?.input?.required?.[0], "query");
+  assert.equal(typeof added?.execute, "function");
+});
+
+test("finds the nearest project root containing .codegraph", () => {
+  const root = findCodegraphProjectRoot(["C:/definitely/missing", process.cwd()]);
+  assert.ok(root);
+  assert.equal(root.endsWith("adlo") || root.endsWith("slot-1"), true);
+});

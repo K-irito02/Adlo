@@ -60,6 +60,7 @@ test("review-snapshot parses base/out/rev and rejects invalid rev", () => {
     allowEmptyScopes: false,
     excludeGenerated: false,
     includeDocs: false,
+    verbose: false,
     progress: null,
     scopes: null,
   });
@@ -76,6 +77,7 @@ test("review-snapshot parses base/out/rev and rejects invalid rev", () => {
     allowEmptyScopes: false,
     excludeGenerated: false,
     includeDocs: false,
+    verbose: false,
     progress: null,
     scopes: null,
   });
@@ -92,6 +94,7 @@ test("review-snapshot parses base/out/rev and rejects invalid rev", () => {
     allowEmptyScopes: false,
     excludeGenerated: false,
     includeDocs: false,
+    verbose: false,
     progress: "docs/p.md",
     scopes: null,
   });

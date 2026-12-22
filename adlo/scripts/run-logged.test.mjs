@@ -11,6 +11,7 @@ import {
   startLogged,
   tailText,
   waitLogged,
+  worktreeFingerprint,
   worktreeLogRoot,
 } from "./run-logged.mjs";
 
@@ -193,6 +194,39 @@ test("detached start can be awaited and returns the child exit code", async () =
     const result = await waitLogged({ name: "detached", root: dir, timeoutMs: 10_000 });
     assert.equal(result.exitCode, 0);
     assert.match(readFileSync(join(dir, "detached.log"), "utf8"), /finished/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("worktreeFingerprint detects input drift and waitLogged marks stale results", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-logged-stale-"));
+  try {
+    assert.equal(worktreeFingerprint(dir), null);
+    const git = (args) => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+    assert.equal(git(["init", "-q"]).status, 0);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "test"]);
+    writeFileSync(join(dir, "tracked.txt"), "one\n");
+    git(["add", "tracked.txt"]);
+    git(["commit", "-q", "-m", "init"]);
+    const before = worktreeFingerprint(dir);
+    assert.ok(before);
+    writeFileSync(join(dir, "tracked.txt"), "two\n");
+    assert.notEqual(worktreeFingerprint(dir), before);
+
+    const fixture = join(dir, "slow.mjs");
+    writeFileSync(fixture, "setTimeout(() => process.stdout.write('done\\n'), 150);\n");
+    startLogged({
+      name: "stale",
+      commandText: `"${process.execPath}" "${fixture}"`,
+      cwd: dir,
+      root: dir,
+    });
+    writeFileSync(join(dir, "tracked.txt"), "changed while running\n");
+    const result = await waitLogged({ name: "stale", root: dir, timeoutMs: 10_000 });
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.stale, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -242,11 +242,6 @@ export function summarizeSession(data, { since } = {}) {
   const codegraphCalls = Object.entries(byName)
     .filter(([name]) => name.toLowerCase().includes("codegraph"))
     .reduce((sum, [, count]) => sum + count, 0);
-  const readGrepCalls = (byName.read ?? 0) + (byName.grep ?? 0);
-  // `execute` 的脱敏输入不可见：它可能内部调用了 codegraph，不能据此断言 gap。
-  const executeCalls = byName.execute ?? 0;
-  const codegraphHeavy = codegraphCalls === 0 && readGrepCalls > 100;
-  const codegraphGapUnverifiable = codegraphHeavy && executeCalls > 0;
   return {
     session: data.info ?? null,
     segmentStart: since ?? null,
@@ -271,8 +266,6 @@ export function summarizeSession(data, { since } = {}) {
     tokenPeaks,
     slowest,
     codegraphCalls,
-    codegraphGap: codegraphHeavy && executeCalls === 0,
-    codegraphGapUnverifiable,
   };
 }
 

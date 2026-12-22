@@ -61,6 +61,10 @@ OpenCode 的 shell 工具在前台命令退出后会回收该调用派生的子�
 
 `.opencode/plugins/shell-deny-hint/` 是本地 V2 插件（default `{ id, setup }`，用 `ctx.tool.hook("execute.before")`）：读取 `.opencode/opencode.json` 的 shell deny 通配规则，在命令执行前抛错并附上匹配规则与替代工具（`grep` / `read` / `glob` / `write` 等）。单元测试见 `adlo/scripts/shell-deny-hint.test.mjs`。修改 deny 列表后插件自动读取，无需同步；新增非 shell 规则或新 hint 映射时补测试。
 
+## OpenCode CodeGraph 直接工具插件
+
+`.opencode/plugins/codegraph-explore/` 是本地 V2 插件（`ctx.tool.transform` 注册顶层 `codegraph_explore`，`options.codemode: false`）：直接调用 `codegraph explore` CLI，按会话工作树解析 `.codegraph` 所在根目录。历史 `.mcp.json` / `.opencode/opencode.json` 的 MCP 配置已移除——Code Mode 下 MCP 工具只能经 `execute` 隐藏调用，既不在模型工具列表里、也无法按名统计，导致多轮 retro 反复报「codegraph 未触发」。单元测试见 `adlo/scripts/codegraph-explore.test.mjs`。
+
 ## 命令扫描器（harness 层）
 
 除产品级 `permissions` 外，harness 的 portable shell scanner 还会在**命令文本层**拒绝动态执行与部分写入 cmdlet（行为随产品版本变化，2026-12-15 实测当前 OpenCode v2.5.1 中 `node -e "..."` 两次正常执行，不再一律假定被拒）：

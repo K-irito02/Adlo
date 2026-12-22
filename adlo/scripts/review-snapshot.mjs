@@ -200,6 +200,7 @@ export function parseArgs(argv) {
     allowEmptyScopes: false,
     excludeGenerated: false,
     includeDocs: false,
+    verbose: false,
     progress: null,
     scopes: null,
   };
@@ -235,6 +236,10 @@ export function parseArgs(argv) {
     }
     if (arg === "--include-docs") {
       options.includeDocs = true;
+      continue;
+    }
+    if (arg === "--verbose" || arg === "-v") {
+      options.verbose = true;
       continue;
     }
     const next = () => {
@@ -739,7 +744,7 @@ function main() {
   }
   if (options.help) {
     console.log(
-      "usage: node scripts/review-snapshot.mjs [--base <ref>] [--out <dir>] [--phase r1|r2] [--rev <N>] [--progress <file>] [--scopes <json|file>] [--allow-untracked] [--allow-unowned] [--allow-empty-scopes] [--allow-claims] [--allow-tests] [--exclude-generated] [--include-docs]",
+      "usage: node scripts/review-snapshot.mjs [--base <ref>] [--out <dir>] [--phase r1|r2] [--rev <N>] [--progress <file>] [--scopes <json|file>] [--allow-untracked] [--allow-unowned] [--allow-empty-scopes] [--allow-claims] [--allow-tests] [--exclude-generated] [--include-docs] [--verbose]",
     );
     return;
   }
@@ -1079,7 +1084,7 @@ function main() {
       [
         `# 新增/改名用例 — rev${rev}`,
         "",
-        "逐条回答：删掉哪一行修复会让它变红？写不出就是在锁包装层。",
+        "逐条回答：删掉哪一行修复会让它变红？优先用 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file> [--name <用例名子串>]` 实跑回退后的 RED，并把失败断言填进 ack。",
         "",
         ...newTests.cases.map((item) => `- ${item.file} — ${item.name}`),
         "",
@@ -1087,7 +1092,7 @@ function main() {
       "utf8",
     );
     console.log(
-      `[review-snapshot] new-tests=${newTests.count} (见 tests-${phase}-rev${rev}.md，派发前逐条写「删掉哪行会变红」)`,
+      `[review-snapshot] new-tests=${newTests.count} (见 tests-${phase}-rev${rev}.md；先跑 review:red-proof 再逐条写「删掉哪行会变红」)`,
     );
     if (!options.allowTests) {
       const ackPath = path.join(outDir, `tests-ack-${phase}-rev${rev}.md`);
@@ -1099,7 +1104,7 @@ function main() {
           [
             `[review-snapshot] new tests not acknowledged (${ack.missing.length} missing):`,
             ...ack.missing.map((item) => `  - ${testCaseKey(item)}`),
-            `Fill ${path.relative(repoRoot, ackPath)} with "- [x] file::test — 删掉哪行会变红", then rerun.`,
+            `Run review:red-proof for each case, then fill ${path.relative(repoRoot, ackPath)} with "- [x] file::test — 删掉哪行会变红（含实际失败断言）", and rerun.`,
             "Use --allow-tests only when every new test was verified red-on-fix-removal.",
           ].join("\n"),
         );
@@ -1107,11 +1112,17 @@ function main() {
       }
     }
   }
-  for (const file of reviewFiles) {
-    console.log(`  ${safeSnapshotName(file)}-${phase}-rev${rev}.diff`);
-  }
-  for (const file of generatedFiles) {
-    console.log(`  ${safeSnapshotName(file)}-${phase}-rev${rev}.diff (generated, diff skipped)`);
+  if (options.verbose) {
+    for (const file of reviewFiles) {
+      console.log(`  ${safeSnapshotName(file)}-${phase}-rev${rev}.diff`);
+    }
+    for (const file of generatedFiles) {
+      console.log(`  ${safeSnapshotName(file)}-${phase}-rev${rev}.diff (generated, diff skipped)`);
+    }
+  } else {
+    console.log(
+      `[review-snapshot] files: review=${reviewFiles.length} generated=${generatedFiles.length}（完整清单见 manifest；--verbose 可打印逐文件 diff 名）`,
+    );
   }
 }
 

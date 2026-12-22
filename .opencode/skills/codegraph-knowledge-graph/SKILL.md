@@ -24,53 +24,31 @@ description: 查询本地 CodeGraph 代码知识图谱以追踪符号、调用�
 
 ## 查询方式
 
-### 方式一：MCP 工具（推荐）
+### 方式一：直接工具 `codegraph_explore`（推荐）
 
-OpenCode 通过项目配置 `.opencode/opencode.json` 接入 `codegraph` MCP server（V2 形状，服务器名必须在 `mcp.servers` 下）：
-
-```jsonc
-{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "servers": {
-      "codegraph": {
-        "type": "local",
-        "command": ["cmd", "/c", "codegraph", "serve", "--mcp"],
-        "cwd": "adlo"
-      }
-    }
-  }
-}
-```
-
-配置要点（踩过的坑，勿改错）：
+OpenCode 通过本地 V2 插件 `.opencode/plugins/codegraph-explore/index.ts` 注册**顶层直接工具** `codegraph_explore`（`ctx.tool.transform`，不再经过 MCP / `execute` 间接层）：
 
 | 项 | 说明 |
 |----|------|
-| `mcp.servers.<name>` | V2 要求；`codegraph install` 打印的 V1 片段（服务器名直接位于 `mcp` 下）在 V2 不生效 |
-| `cmd /c` 前缀 | Windows 上 `codegraph` 只有 `.cmd`/`.ps1` 垫片，Node 的 `spawn` 不走 shell 会 `ENOENT` |
-| `cwd: "adlo"` | 指向含 `.codegraph/` 的项目根；相对路径按会话工作目录解析，主工作树与各分支工作树各自命中自己那份索引 |
-| 工作目录已在 `adlo/` | 删掉 `cwd`，否则会解析成 `adlo/adlo` 而无法启动 |
+| 装在模型工具列表 | `options: { codemode: false }`，模型直接调用 `codegraph_explore({ query, maxFiles?, projectPath? })`，不是隐藏的 MCP 工具 |
+| 底层执行 | 插件在会话工作树内解析 `.codegraph` 所在项目根（支持仓库根 `adlo/` 与在 `adlo/` 内启动），用 `cmd /c codegraph explore`（Windows）执行，其它平台直接 `codegraph explore` |
+| 索引缺失 | 返回明确错误并提示 `pnpm --dir adlo run setup:worktree`；不会静默退回全仓 grep |
+| 为什么不用 MCP | OpenCode Code Mode 下 MCP 工具只能在 `execute` 里间接调用：模型工具列表里看不到、`retro` 导出也无法按名字统计调用，导致「有索引也没人用」且 retro 反复报无法归因。改为直接工具后调用既可发现也可计数 |
 
-默认只暴露 **1 个** MCP 工具（官方刻意收敛，其余能力是它的子集，列出来反而诱导误选）：
-
-| 工具 | 用途 |
-|------|------|
-| `codegraph_explore` | 自然语言问题/符号名 → 相关符号源码 + 调用路径 + 影响范围（Read 等价，首选） |
-
-调用签名：`codegraph_explore({ query, maxFiles?, projectPath? })`。`cwd` 已绑定默认项目，通常只传 `query`；查询其它项目时传绝对路径 `projectPath`。OpenCode 的 Code Mode 下通过 `execute` 调用 `tools.codegraph.codegraph_explore({ query })`。
+调用签名：`codegraph_explore({ query, maxFiles?, projectPath? })`。默认绑定当前会话工作树的 `adlo/.codegraph/`；查询其它项目时传绝对路径 `projectPath`。`maxFiles` 范围 1–20，聚焦查询传 3。
 
 **控制返回体积**：问"某个符号怎么实现/谁调用它"时，把查询写成精确符号名并传 `maxFiles: 3`；宽泛的自然语言查询（如"设置面板版本来源与代理…"）会一次带出多个大组件，单次可达数万字符、挤占上下文。先窄后宽，不够再追加一次精确查询。
 
 **中文 UI 描述会按词法命中无关文件**：例如查"右侧面板导航栏…"会带出图表组件与 Rust handler，而真正的 `ToolSwitcher.tsx` / `RightPanel.tsx` 一个都不在结果里。先用英文符号名/文件名查询（`ToolSwitcher`、`RightPanel`、`right-panel`），中文描述只作补充；`maxFiles` 保持 3–6。
 
-验证与重连：
+验证：
 
 ```powershell
-opencode mcp list        # 期望 codegraph  connected
+node --test adlo/scripts/codegraph-explore.test.mjs   # 插件注册/参数/根目录解析
+pnpm --dir adlo run codegraph:status                   # 索引健康状态
 ```
 
-改配置会热加载；升级 codegraph 版本后需让 MCP 重连（`/mcps` 断开再连接，或重开会话）才会用上新内核。
+改插件/配置后需要重开会话（或让 OpenCode 重载插件）才会出现新的工具定义。
 
 ### 方式二：CLI 命令
 
@@ -101,9 +79,9 @@ codegraph status                         # 健康状态 / 引擎版本 / 待同�
 ## 常见错误
 
 - 在仓库根运行 CLI → `[ERR] CodeGraph not initialized`。需先 `cd` 到含 `.codegraph/` 的项目根。
-- 抄 `codegraph install` 生成的 V1 配置（`mcp: { codegraph: … }`）→ `opencode mcp list` 里根本没有该 server。
-- Windows 上把命令写成 `["codegraph", "serve", "--mcp"]` → spawn `ENOENT`（缺 `cmd /c`）。
-- `cwd` 留在仓库根且未配置 → 服务器进入"无默认项目"模式，`codegraph_explore` 的 `projectPath` 变成必填。
+- 在 OpenCode 里仍调用 `tools.codegraph.codegraph_explore`（旧 MCP / Code Mode 路径）→ 该 MCP 已移除；直接调用顶层 `codegraph_explore` 工具。
+- 在 `.opencode/opencode.json` 重新加回 `mcp.servers.codegraph` → 只会得到 `execute` 里的隐藏工具，模型看不到且 retro 无法统计；保持直接插件工具。
+- 插件提示找不到 `.codegraph` → 当前工作树未建索引，跑 `pnpm --dir adlo run setup:worktree`。
 - 能用一次 `codegraph_explore` 解决却用多轮 grep/read 爬取。
 - 修改代码前未查影响范围（`codegraph_explore` 的 blast radius 或 `codegraph impact`）。
 

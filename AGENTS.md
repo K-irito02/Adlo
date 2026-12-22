@@ -21,7 +21,7 @@
 
 **先判检索类型，再选工具：**
 
-- **符号 / 调用链 / 影响面 → `codegraph_explore`**：跨 ≥3 个调用点或 Rust / TS 边界时一次拿源码与调用路径（技能 `codegraph-knowledge-graph`，`maxFiles: 3`）；不要先 grep 再逐个 read。索引在 `adlo/.codegraph/`；Code Mode 调用 `tools.codegraph.codegraph_explore({ query, maxFiles: 3, projectPath: <worktree>/adlo })`（CLI 兜底：`pnpm --dir adlo run codegraph:explore -- "<符号>"`）。
+- **符号 / 调用链 / 影响面 → `codegraph_explore`**：跨 ≥3 个调用点或 Rust / TS 边界时一次拿源码与调用路径（技能 `codegraph-knowledge-graph`，`maxFiles: 3`）；不要先 grep 再逐个 read。它是 OpenCode 顶层直接工具（插件 `.opencode/plugins/codegraph-explore/`），直接调用 `codegraph_explore({ query, maxFiles: 3 })`；索引在 `adlo/.codegraph/`（CLI 兜底：`pnpm --dir adlo run codegraph:explore -- "<符号>"`）。
 - **字面量 → `grep`**：i18n key、UI 文案、CSS 类名 / 选择器、菜单 / 命令键值、配置键；图谱按词法召回，会把文案搜成无关符号。
 - **单文件细节 → `read`**。
 - **外部参考代码直接复用**须标注 MIT 来源；渐进式源码索引见 [docs/analysis/adlo/](./docs/analysis/adlo/)。

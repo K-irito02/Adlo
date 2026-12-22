@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -104,6 +105,42 @@ function isPidAlive(pid) {
   }
 }
 
+/**
+ * 工作树输入指纹：用于判断等待/失败重跑时门禁结果是否仍对应当前代码。
+ * 没有 git（临时测试目录）或 git 失败时返回 null，调用方按“不可判定”处理。
+ */
+export function worktreeFingerprint(cwd) {
+  const run = (args) => spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+  const diff = run(["diff", "HEAD"]);
+  if (diff.status !== 0) return null;
+  const untracked = run(["ls-files", "--others", "--exclude-standard"]);
+  if (untracked.status !== 0) return null;
+  const files = (untracked.stdout || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .sort();
+  const chunks = [diff.stdout || ""];
+  for (const file of files) {
+    try {
+      chunks.push(`\n---untracked:${file}---\n${readFileSync(join(cwd, file), "utf8")}`);
+    } catch {
+      // 文件在扫描后被删除：仍用文件名变化参与指纹，内容不可读时只保留空内容。
+      chunks.push(`\n---untracked:${file}---\n`);
+    }
+  }
+  return crypto.createHash("sha256").update(chunks.join("")).digest("hex");
+}
+
+function staleNote(previousFingerprint, cwd) {
+  if (!previousFingerprint) return "";
+  const current = worktreeFingerprint(cwd);
+  if (!current) return "";
+  return previousFingerprint === current
+    ? "; 工作树输入与任务启动时一致，可复用本次结果"
+    : "; 工作树输入在该任务启动后已变化，结果可能过期，需等待结束后重跑";
+}
+
 export function runWorker(metaPath) {
   const meta = JSON.parse(readFileSync(metaPath, "utf8"));
   const paths = buildPaths(meta.root ?? dirname(metaPath), meta.name);
@@ -144,7 +181,14 @@ export function startLogged({ name, commandText, cwd = process.cwd(), root, forc
     }
     const meta = readJson(paths.metaPath);
     if (meta && !readJson(paths.resultPath) && isPidAlive(meta.workerPid)) {
-      throw new Error(`logged job ${name} is still running; wait for it before --force`);
+      const elapsedSeconds = Number.isFinite(Date.parse(meta.startedAt))
+        ? Math.max(0, Math.round((Date.now() - Date.parse(meta.startedAt)) / 1000))
+        : "?";
+      throw new Error(
+        `logged job ${name} is still running (pid=${meta.workerPid} started=${meta.startedAt} elapsed=${elapsedSeconds}s); ` +
+          `wait for it before --force: pnpm run wait:logged -- --name ${name}; log=${paths.logPath}` +
+          staleNote(meta.inputFingerprint, meta.cwd ?? cwd),
+      );
     }
     const stamp = new Date()
       .toISOString()
@@ -163,6 +207,7 @@ export function startLogged({ name, commandText, cwd = process.cwd(), root, forc
     cwd,
     root: paths.dir,
     startedAt: new Date().toISOString(),
+    inputFingerprint: worktreeFingerprint(cwd),
   };
   writeFileSync(paths.metaPath, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
   const child = spawn(process.execPath, [SCRIPT_PATH, "__worker", paths.metaPath], {
@@ -209,7 +254,11 @@ export async function waitLogged({ name, root, tail = 80, timeoutMs = DEFAULT_TI
     result = readJson(paths.resultPath);
   }
   const log = existsSync(paths.logPath) ? readFileSync(paths.logPath, "utf8") : "";
-  return { ...result, paths, tail: tailText(log, tail) };
+  const currentFingerprint = worktreeFingerprint(meta.cwd);
+  const stale = Boolean(
+    meta.inputFingerprint && currentFingerprint && meta.inputFingerprint !== currentFingerprint,
+  );
+  return { ...result, stale, paths, tail: tailText(log, tail) };
 }
 
 export function statusLogged({ name, root }) {
@@ -269,6 +318,11 @@ async function main() {
     const result = await waitLogged(options);
     if (result.tail) console.log(result.tail);
     console.log(`[run-logged] ${result.name} exit=${result.exitCode} log=${result.paths.logPath}`);
+    if (result.stale) {
+      console.log(
+        `[run-logged] warning: working tree changed after ${result.name} started; result may be stale — rerun if needed`,
+      );
+    }
     process.exitCode = result.exitCode;
     return;
   }

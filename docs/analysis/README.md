@@ -10,4 +10,4 @@ Source code analysis and architecture maps for reference and comparison.
 
 ## Code Knowledge Graphs
 
-`adlo/` has a local [CodeGraph](https://github.com/colbymchenry/codegraph) knowledge graph (`.codegraph/`, SQLite, auto-synced). The MCP server is configured in [`.opencode/opencode.json`](../../.opencode/opencode.json) (`mcp.servers.codegraph`) and exposes `codegraph_explore`; finer-grained lookups (symbols, callers, impact) use the `codegraph` CLI. See skill [`codegraph-knowledge-graph`](../../.agents/skills/codegraph-knowledge-graph/SKILL.md).
+`adlo/` has a local [CodeGraph](https://github.com/colbymchenry/codegraph) knowledge graph (`.codegraph/`, SQLite, auto-synced). OpenCode exposes it as a top-level direct tool `codegraph_explore` via the local plugin [`.opencode/plugins/codegraph-explore/`](../../.opencode/plugins/codegraph-explore/index.ts) (no MCP/execute indirection); finer-grained lookups (symbols, callers, impact) use the `codegraph` CLI. See skill [`codegraph-knowledge-graph`](../../.agents/skills/codegraph-knowledge-graph/SKILL.md).

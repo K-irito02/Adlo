@@ -24,14 +24,5 @@
     { "action": "shell", "resource": "*appendFileSync*", "effect": "deny" },
     { "action": "shell", "resource": "*createWriteStream*", "effect": "deny" },
     { "action": "shell", "resource": "*sed -i*", "effect": "deny" }
-  ],
-  "mcp": {
-    "servers": {
-      "codegraph": {
-        "type": "local",
-        "command": ["cmd", "/c", "codegraph", "serve", "--mcp"],
-        "cwd": "adlo"
-      }
-    }
-  }
+  ]
 }
