@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import {
   buildExploreArgs,
@@ -41,7 +44,23 @@ test("registers a direct codegraph_explore tool via ctx.tool.transform", async (
 });
 
 test("finds the nearest project root containing .codegraph", () => {
-  const root = findCodegraphProjectRoot(["C:/definitely/missing", process.cwd()]);
-  assert.ok(root);
-  assert.equal(root.endsWith("adlo") || root.endsWith("slot-1"), true);
+  const dir = mkdtempSync(path.join(tmpdir(), "codegraph-explore-root-"));
+  try {
+    const repoRoot = path.join(dir, "worktree");
+    const adloRoot = path.join(repoRoot, "adlo");
+    const nested = path.join(adloRoot, "src", "nested");
+    mkdirSync(path.join(adloRoot, ".codegraph"), { recursive: true });
+    mkdirSync(nested, { recursive: true });
+
+    assert.equal(findCodegraphProjectRoot([path.join(dir, "missing"), repoRoot]), adloRoot);
+    assert.equal(findCodegraphProjectRoot([adloRoot]), adloRoot);
+    assert.equal(findCodegraphProjectRoot([nested]), adloRoot);
+
+    const directRoot = path.join(dir, "direct");
+    mkdirSync(path.join(directRoot, ".codegraph"), { recursive: true });
+    assert.equal(findCodegraphProjectRoot([directRoot]), directRoot);
+    assert.equal(findCodegraphProjectRoot([path.join(dir, "without-index")]), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
