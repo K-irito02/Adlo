@@ -122,6 +122,34 @@ export const STALE_TERMS = [
     term: "残留键",
     hint: "removed wording; describe the current state explicitly",
   },
+  {
+    term: "本地测试构建按需",
+    hint: "removed wording; local test builds default-on (ADR 0060)",
+  },
+  {
+    term: "本地测试按需自动遥测",
+    hint: "removed wording; local test builds default-on (ADR 0060)",
+  },
+  {
+    term: "本地测试构建默认关闭",
+    hint: "removed wording; local test builds default-on (ADR 0060)",
+  },
+  {
+    term: "本地测试构建 / dev 也默认不启动",
+    hint: "removed wording; local test builds default-on (ADR 0060)",
+  },
+  {
+    term: "local test builds allow opt-in",
+    hint: "removed wording; local test builds default-on (ADR 0060)",
+  },
+  {
+    term: "local test builds still require runtime opt-in",
+    hint: "removed wording; local test builds default-on (ADR 0060)",
+  },
+  {
+    term: "local test builds default off",
+    hint: "removed wording; local test builds default-on (ADR 0060)",
+  },
 ];
 
 export function scanText(text, file = "<memory>") {

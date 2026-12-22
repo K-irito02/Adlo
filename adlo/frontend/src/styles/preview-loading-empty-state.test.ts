@@ -113,12 +113,12 @@ describe('PDF 导航按钮', () => {
     ).toBe(true);
 
     // 显现契约：hover / focus-within / data-editing 三路都要有
-    expect(css).toMatch(/\.adl-pdf-preview:hover \.adl-pdf-preview-nav[\s\S]*?opacity:\s*1/);
-    expect(css).toMatch(/\.adl-pdf-preview-nav:focus-within[\s\S]*?opacity:\s*1/);
-    expect(css).toMatch(/\.adl-pdf-preview-nav\[data-editing='true'\][\s\S]*?opacity:\s*1/);
+    expect(css).toMatch(/\.adl-pdf-preview:hover \.adl-pdf-preview-nav[^}]*opacity:\s*1/);
+    expect(css).toMatch(/\.adl-pdf-preview-nav:focus-within[^}]*opacity:\s*1/);
+    expect(css).toMatch(/\.adl-pdf-preview-nav\[data-editing='true'\][^}]*opacity:\s*1/);
     // 无悬停设备（触屏）常驻
     expect(css).toMatch(
-      /@media \(hover: none\), \(pointer: coarse\)[\s\S]*?\.adl-pdf-preview-nav[\s\S]*?opacity:\s*1/,
+      /@media \(hover: none\), \(pointer: coarse\)[^}]*\.adl-pdf-preview-nav[^}]*opacity:\s*1/,
     );
   });
 

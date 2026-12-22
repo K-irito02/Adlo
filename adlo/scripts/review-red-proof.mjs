@@ -20,6 +20,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { activeLoggedJobs } from "./run-logged.mjs";
+import { acquireRedProofLock } from "./worktree-lock.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const ADLO_DIR = path.resolve(path.dirname(SCRIPT_PATH), "..");
@@ -166,6 +168,7 @@ export function runRedProof({ test, reverts, base = "HEAD", name = null, timeout
       encoding: "utf8",
       maxBuffer: 16 * 1024 * 1024,
       timeout: timeoutMs,
+      env: { ...process.env, ADL_RED_PROOF_LOCK_BYPASS: "1" },
     });
     const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
     return {
@@ -206,7 +209,20 @@ function main() {
     );
     return;
   }
+  let releaseLock = null;
   try {
+    const activeJobs = activeLoggedJobs();
+    if (activeJobs.length > 0) {
+      const list = activeJobs.map((job) => `${job.name} (pid=${job.pid})`).join(", ");
+      throw new Error(
+        `logged gate/test is still running: ${list}; wait for it first: pnpm run wait:logged -- --name ${activeJobs[0].name}`,
+      );
+    }
+    releaseLock = acquireRedProofLock({
+      test: options.test,
+      reverts: options.reverts,
+      name: options.name,
+    });
     const result = runRedProof({
       test: options.test,
       reverts: options.reverts,
@@ -230,6 +246,8 @@ function main() {
   } catch (error) {
     console.error(`[review:red-proof] ERROR: ${error.message}`);
     process.exitCode = 1;
+  } finally {
+    releaseLock?.();
   }
 }
 

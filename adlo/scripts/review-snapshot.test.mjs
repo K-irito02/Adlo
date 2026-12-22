@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  buildDefaultScopeOwnership,
   buildScopeOwnership,
   collectClaimHints,
   collectNewTests,
@@ -506,6 +507,39 @@ test("scope ownership reports duplicates and unowned files", () => {
   assert.deepEqual(
     result.entries.map(({ scope }) => scope),
     ["first", "second"],
+  );
+});
+
+test("built-in default scopes cover new files and skip empty scopes", () => {
+  const result = buildDefaultScopeOwnership([
+    "adlo/frontend/src/app/features/diff-viewer/InlineDiffViewer.tsx",
+    "adlo/frontend/src/app/regions/right-panel/panels/ChangesPanel.tsx",
+    "adlo/frontend/src/app/utils/appPerfMetrics.ts",
+    "adlo/crates/adl-logging/src/perf_telemetry.rs",
+    "adlo/scripts/review-red-proof.mjs",
+    "adlo/frontend/src/app/features/editor/CodeEditor.tsx",
+    "adlo/crates/server/src/main.rs",
+    "adlo/.cargo/config.toml",
+  ]);
+  assert.deepEqual(result.duplicates, []);
+  assert.deepEqual(result.unowned, []);
+  assert.deepEqual(
+    result.entries.map(({ scope, files }) => [scope, files]),
+    [
+      ["diff-viewer", ["adlo/frontend/src/app/features/diff-viewer/InlineDiffViewer.tsx"]],
+      ["changes-panel", ["adlo/frontend/src/app/regions/right-panel/panels/ChangesPanel.tsx"]],
+      [
+        "telemetry",
+        [
+          "adlo/frontend/src/app/utils/appPerfMetrics.ts",
+          "adlo/crates/adl-logging/src/perf_telemetry.rs",
+        ],
+      ],
+      ["scripts", ["adlo/scripts/review-red-proof.mjs"]],
+      ["frontend", ["adlo/frontend/src/app/features/editor/CodeEditor.tsx"]],
+      ["rust", ["adlo/crates/server/src/main.rs"]],
+      ["repo", ["adlo/.cargo/config.toml"]],
+    ],
   );
 });
 

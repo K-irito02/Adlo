@@ -32,6 +32,7 @@ import {
   resolveBase,
   resolveRepoRoot,
 } from '../../scripts/lib/git-scope.mjs';
+import { activeRedProofBlocker } from '../../scripts/worktree-lock.mjs';
 import {
   planForChanged,
   resolveCssStyleLockTargets,
@@ -80,6 +81,12 @@ if (options.help) {
     'usage: node scripts/check-changed.mjs [--base <ref>] [--skip-tests] [--tests-only] [--fix]',
   );
   process.exit(0);
+}
+
+const redProofBlocker = activeRedProofBlocker();
+if (redProofBlocker) {
+  console.error(`[check:changed] BLOCKED: ${redProofBlocker}`);
+  process.exit(1);
 }
 
 const MAX_COMMAND_LENGTH = 6000;

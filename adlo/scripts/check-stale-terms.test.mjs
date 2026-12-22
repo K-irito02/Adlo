@@ -87,6 +87,19 @@ describe("check-stale-terms", () => {
     }
   });
 
+  it("catches retired telemetry wording from the local default-on change", () => {
+    for (const sample of [
+      "// 本地测试构建按需开启自动遥测",
+      "// 本地测试构建默认关闭自动遥测",
+      "// local test builds allow opt-in",
+      "// 本地测试构建 / dev 也默认不启动",
+    ]) {
+      const violations = scanText(sample, "sample.ts");
+      assert.ok(violations.length > 0, `${sample} should be flagged`);
+      assert.match(violations[0].hint, /ADR 0060/);
+    }
+  });
+
   it("scans root manifests and configs in addition to source trees", () => {
     assert.ok(SCAN_FILES.includes("adlo/src-tauri/Cargo.toml"));
     const relative = collectScanFiles().map((file) => file.relative);

@@ -58,9 +58,8 @@ describe('heavy diff degradation wiring', () => {
   });
 
   it('side-by-side：右侧 pane 的 forceParsing effect 依赖文件键（切文件后重新解析）', () => {
-    const anchor = sideBySideSource.indexOf('forceParsing(editorViewB');
-    expect(anchor).toBeGreaterThanOrEqual(0);
-    expect(sideBySideSource.slice(anchor, anchor + 900)).toMatch(/\},\s*\[[\s\S]*?\bfileKey\b/);
+    expect(sideBySideSource).toContain('forceParsing(editorViewB');
+    expect(sideBySideSource).toContain('  }, [\n    fileKey,\n    editorViewB,');
   });
 
   it('两处 viewer：容器 ResizeObserver 驱动重测量（修最大化/还原陈旧尺寸）', () => {
@@ -96,11 +95,12 @@ describe('heavy diff degradation wiring', () => {
 
   it('两处 viewer：关闭 fold 标记轮询（100ms×12 forceParsing+重配风暴）', () => {
     expect(foldHookSource).toContain('disabled');
-    expect(inlineSource).toMatch(/useFoldMarkerAutoHide\([\s\S]*?isHeavy[\s\S]*?\)/);
-    expect(sideBySideSource).toMatch(/useFoldMarkerAutoHide\([\s\S]*?isHeavy[\s\S]*?\)/);
-    // 事项1 根因：无语法加载器的语言（plaintext 等）不产生折叠标记，必须禁用轮询。
-    expect(inlineSource).toMatch(/isHeavy \|\| isDegraded \|\| !languageSupportsFolding/);
-    expect(sideBySideSource).toMatch(/isHeavy \|\| isDegraded \|\| !languageSupportsFolding/);
+    expect(inlineSource).toContain('useFoldMarkerAutoHide(');
+    expect(inlineSource).toContain('isHeavy || isDegraded || !languageSupportsFolding(language)');
+    expect(sideBySideSource).toContain('useFoldMarkerAutoHide(');
+    expect(sideBySideSource).toContain(
+      'isHeavy || isDegraded || !languageSupportsFolding(language)',
+    );
   });
 
   it('两处 viewer：ResizeObserver 回节流（拖拽缩放不风暴重测量）', () => {
@@ -113,7 +113,8 @@ describe('heavy diff degradation wiring', () => {
       new URL('../editor/CodeEditor.tsx', import.meta.url),
       'utf8',
     );
-    expect(codeEditorSource).toMatch(/useFoldMarkerAutoHide\([\s\S]*?!languageSupportsFolding/);
+    expect(codeEditorSource).toContain('useFoldMarkerAutoHide(');
+    expect(codeEditorSource).toContain('!languageSupportsFolding(language)');
   });
 
   it('CodeEditor：重型折叠区间通过虚线分隔 widget 应用', () => {

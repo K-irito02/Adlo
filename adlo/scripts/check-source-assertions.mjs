@@ -68,8 +68,11 @@ function opensDeclarationBlock(line) {
 }
 
 /**
- * 返回违规列表：literal 在目标源码的命中行均落在 import / interface / type 声明。
- * @returns {{testFile: string, line: number, variable: string, literal: string, target: string}[]}
+ * 返回违规列表：
+ * - `toContain` literal 在目标源码的命中行均落在 import / interface / type 声明；
+ * - `toMatch` 正则在源码断言中使用跨行通配（`[\s\S]` / `[^]` / dotAll `s`），
+ *   可能跨函数匹配到无关分支导致删掉实现后用例仍通过。
+ * @returns {{testFile: string, line: number, variable: string, literal: string, target: string, kind?: string}[]}
  */
 export function findViolations(testFile, testText, readTarget = fs.readFileSync) {
   if (testText.includes(ALLOW_MARKER)) return [];
@@ -112,7 +115,37 @@ export function findViolations(testFile, testText, readTarget = fs.readFileSync)
       });
     }
   }
+
+  for (const match of testText.matchAll(
+    /expect\(\s*(\w+)\s*\)\s*\.toMatch\(\s*\/((?:\\.|[^/\n])+)\/([a-z]*)/g,
+  )) {
+    const variable = match[1];
+    const pattern = match[2];
+    const flags = match[3];
+    const target = targets.get(variable);
+    if (!target || !fs.existsSync(target)) continue;
+    const index = match.index ?? 0;
+    const lineStart = testText.lastIndexOf("\n", index - 1) + 1;
+    const lineEnd = testText.indexOf("\n", index);
+    const lineText = testText.slice(lineStart, lineEnd === -1 ? testText.length : lineEnd);
+    if (lineText.includes(ALLOW_MARKER)) continue;
+    if (!regexCrossesLines(pattern, flags)) continue;
+    violations.push({
+      testFile: path.relative(repoRoot, testFile),
+      line: testText.slice(0, index).split("\n").length,
+      variable,
+      literal: `/${pattern}/${flags}`,
+      target: path.relative(repoRoot, target),
+      kind: "cross-line-regex",
+    });
+  }
   return violations;
+}
+
+/** 当前正则是否可能跨行匹配（`[\s\S]` / `[^]` / dotAll `s`）。 */
+export function regexCrossesLines(pattern, flags = "") {
+  if (flags.includes("s")) return true;
+  return /\[\\[sSwWdD]\\[sSwWdD]\]|\[\^\]/.test(pattern);
 }
 
 function main() {
@@ -123,16 +156,23 @@ function main() {
     violations.push(...findViolations(file, text));
   }
   if (violations.length > 0) {
-    console.error(
-      "[check-source-assertions] 源码字符串断言只命中 import / 接口声明，删掉实现后用例不会变红：",
-    );
+    console.error("[check-source-assertions] 源码断言存在失效风险：");
     for (const item of violations) {
-      console.error(
-        `  - ${item.testFile}:${item.line} expect(${item.variable}).toContain('${item.literal}') → ${item.target}`,
-      );
+      if (item.kind === "cross-line-regex") {
+        console.error(
+          `  - ${item.testFile}:${item.line} expect(${item.variable}).toMatch(${item.literal}) 使用跨行通配，可能匹配到其它函数/分支 → ${item.target}`,
+        );
+      } else {
+        console.error(
+          `  - ${item.testFile}:${item.line} expect(${item.variable}).toContain('${item.literal}') → ${item.target}`,
+        );
+      }
     }
+    const first = violations[0];
     console.error(
-      `  修法：断言改成调用/消费位置（如 '${violations[0].literal}(' 或 '${violations[0].literal}={{'），或在该行加 ${ALLOW_MARKER}。`,
+      first.kind === "cross-line-regex"
+        ? `  修法：toMatch 改成精确片段、单行正则或 [^}]* 等有界匹配；确需例外时在该行加 ${ALLOW_MARKER}。`
+        : `  修法：toContain 断言改成调用/消费位置（如 '${first.literal}(' 或 '${first.literal}={{'），或在该行加 ${ALLOW_MARKER}。`,
     );
     process.exit(1);
   }

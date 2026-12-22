@@ -140,7 +140,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm run check:review` | 审查修复轮：静态项 + Rust fmt/clippy（不跑 vitest / cargo test），默认 `--base merge-base`，提交后也能覆盖（等价于 `pnpm --dir frontend run check:review`） |
 | `pnpm run check:round` | 审查循环的每轮入口（`check:review` 的语义别名）：修完只跑静态项 + 定向 `test:one`；完整 `check:changed` 留到两轴零问题后的最终确认 |
 | `pnpm run check:review:since -- --base <sha>` | 审查后续轮次：只覆盖上一轮快照以来的改动（纯 TS 轮次跳过 Rust clippy）；退出 P4 前仍跑完整 `check:changed` |
-| `pnpm run check:source-assertions` | 源码字符串断言必须命中调用/消费位置；只命中 `import` / `interface` 时删除实现用例仍绿（`check:changed` / pre-commit / `check:repo` 自动执行） |
+| `pnpm run check:source-assertions` | 源码字符串断言必须命中调用/消费位置；只命中 `import` / `interface` 或 `toMatch` 使用跨行通配（`[\s\S]` / `s`）时视为失效风险（`check:changed` / pre-commit / `check:repo` 自动执行） |
 | `pnpm run check:static` | 前端静态门禁全套（lint / typecheck / i18n / glossary / dead-code / gen:check；等价于 `pnpm --dir frontend run check:static`） |
 | `pnpm run check:fast` | 秒级前置检查（`check:comment-claims` + `check:script-lint`）：写完注释先跑它，再跑 `check:review` |
 | `pnpm --dir frontend run check:slice` | 未提交的修复循环只查本轮改动（= `check:changed --base HEAD --skip-tests`）；已提交/checkpoint 后用 `check:review` 或 `check:changed --base merge-base`（base=HEAD 且工作区无改动会直接失败） |
@@ -150,7 +150,8 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm run check:css-guard-tests` | CSS 守卫测试静态约束：读 `.css` 的 `styles/**/*.test.ts` 与 `*.css.test.ts` 必须声明 `@vitest-environment`、引用 `styles/testing/cssRules.ts` 且不得本地重定义其导出的提取器；`check:repo` / pre-commit / `check:changed` 自动执行 |
 | `pnpm run check:rust-platform-cfg` | 私有顶层 Rust helper 只被 `#[cfg(windows)]` / `#[cfg(test)]`（或等价 cfg）区域调用时必须自带匹配的 `#[cfg(...)]`；`check:repo` / pre-commit / `check:changed` 自动执行 |
 | `pnpm run check:glossary` | `GLOSSARY.md` 结构 + 术语定义里不得出现实现细节/路径 token/强调记号（`check:repo` 自动执行） |
-| `pnpm run review:snapshot -- --rev <N> [--scopes <json>]` | P4 审查快照：每文件 diff + manifest + claims；`--scopes` 生成 scope 归属 |
+| `pnpm run review:snapshot -- --rev <N> [--scopes <json>]` | P4 审查快照：每文件 diff + manifest + claims；`--scopes` 生成 scope 归属；省略时若有既有 scopes 文件复用，否则使用内置默认 scope 预设 |
+| `pnpm run review:red-proof -- --test <test-file> --revert <source-file>` | 删除性推演：临时回退源码跑单用例后自动恢复；持工作树锁并拒绝活跃 logged 门禁，运行期间 vitest / `check-changed` / `run-logged` 拒绝并行启动 |
 | 多候选分支的设计审查 | 提示词先给 `git diff --stat <base>...HEAD` + 候选→提交/文件表，或直接用上面的 `--scopes` 派生范围 | 大 diff 上子代理会自行重建范围并漏掉部分提交（2026-12-15 retro）；不要把 20+ 提交的 diff 丢给子代理让它自己找边界 |
 | `pnpm run review:report -- create <path> --scope <s> --phase <r1\|r2> --rev <N>` | 建审查报告骨架（子代理只在骨架上填空）；`-- check <path>` 校验物证 |
 | `pnpm run check:review-gate -- --phase <r1\|r2\|exit\|p6>` | P4 顺序门控：`r2` = R1 各 scope 零问题且**快照未过期**；`exit` = R1+R2 都零；`p6` = 报告已归档 |

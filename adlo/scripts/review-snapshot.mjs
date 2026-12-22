@@ -145,6 +145,53 @@ export function buildScopeOwnership(files, scopeMap) {
 }
 
 /**
+ * 内置默认 scope 映射（无 --scopes / scopes.json / .review-scopes.json 时使用）。
+ * 按对象顺序优先匹配：前面的专用 scope 覆盖后面较宽的兜底 scope；
+ * 默认模式不做重复归属校验，也不要求每个 scope 都命中文件。
+ */
+export const DEFAULT_REVIEW_SCOPES = {
+  "diff-viewer": ["adlo/frontend/src/app/features/diff-viewer/**"],
+  "changes-panel": [
+    "adlo/frontend/src/app/regions/right-panel/**",
+    "adlo/frontend/src/app/stores/**",
+    "adlo/frontend/src/app/i18n/**",
+  ],
+  telemetry: [
+    "adlo/crates/adl-logging/**",
+    "adlo/frontend/src/app/utils/**",
+    "adlo/frontend/src/app/hooks/useAppStartup.ts",
+    "adlo/frontend/src/main.tsx",
+    "adlo/frontend/src/vite-env.d.ts",
+  ],
+  scripts: ["adlo/scripts/**"],
+  frontend: ["adlo/frontend/**"],
+  rust: ["adlo/crates/**", "adlo/src-tauri/**"],
+  repo: ["**"],
+};
+
+/** 按 `DEFAULT_REVIEW_SCOPES` 顺序把每个文件归属到首个命中的 scope，只返回非空 scope。 */
+export function buildDefaultScopeOwnership(files, defaultScopes = DEFAULT_REVIEW_SCOPES) {
+  const buckets = new Map(Object.keys(defaultScopes).map((scope) => [scope, []]));
+  for (const file of files) {
+    let owner = null;
+    for (const [scope, patterns] of Object.entries(defaultScopes)) {
+      if (patterns.some((pattern) => matchesScopePattern(file, pattern))) {
+        owner = scope;
+        break;
+      }
+    }
+    if (!owner) {
+      throw new Error(`no built-in default scope matched ${file}`);
+    }
+    buckets.get(owner).push(file);
+  }
+  const entries = [...buckets.entries()]
+    .filter(([, scopedFiles]) => scopedFiles.length > 0)
+    .map(([scope, scopedFiles]) => ({ scope, files: scopedFiles }));
+  return { entries, duplicates: [], unowned: [] };
+}
+
+/**
  * 未归属文件 → 建议的目录 glob（按父目录聚合，`dir/**`）。
  *
  * 归属按目录圈定后，修复轮新增的同级文件会自动跟随 owner；失败时直接给出可粘贴的
@@ -887,6 +934,11 @@ function main() {
       );
       process.exit(1);
     }
+  } else if (reviewFiles.length > 0) {
+    ownership = buildDefaultScopeOwnership(reviewFiles);
+    console.log(
+      "[review-snapshot] using built-in default scopes (override with --scopes or .review-scopes.json)",
+    );
   }
 
   const phase = options.phase;

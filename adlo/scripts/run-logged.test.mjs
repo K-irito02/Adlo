@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import {
+  activeLoggedJobs,
   buildPaths,
   parseArgs,
   runWorker,
@@ -14,6 +15,7 @@ import {
   worktreeFingerprint,
   worktreeLogRoot,
 } from "./run-logged.mjs";
+import { acquireRedProofLock } from "./worktree-lock.mjs";
 
 test("parses start and wait commands", () => {
   assert.deepEqual(parseArgs(["start", "--name", "check-all", "--", "pnpm", "run", "check:all"]), {
@@ -152,6 +154,51 @@ test("forced rerun archives prior evidence and starts a fresh fixed-name job", a
     const archived = readdirSync(dir).filter((name) => name.startsWith("repeat.previous-"));
     assert.equal(archived.length, 1);
     assert.match(readFileSync(join(dir, archived[0], "repeat.log"), "utf8"), /first/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("activeLoggedJobs lists only live jobs without result files", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-logged-active-"));
+  try {
+    writeFileSync(
+      join(dir, "running.meta.json"),
+      JSON.stringify({ name: "running", workerPid: process.pid, startedAt: "now" }),
+    );
+    writeFileSync(
+      join(dir, "done.meta.json"),
+      JSON.stringify({ name: "done", workerPid: process.pid, startedAt: "now" }),
+    );
+    writeFileSync(join(dir, "done.json"), JSON.stringify({ exitCode: 0 }));
+    assert.deepEqual(
+      activeLoggedJobs(dir).map((job) => job.name),
+      ["running"],
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("startLogged refuses to start while review:red-proof holds the worktree lock", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-logged-blocked-"));
+  try {
+    const release = acquireRedProofLock({ test: "src/a.test.ts" }, dir);
+    try {
+      assert.throws(
+        () =>
+          startLogged({
+            name: "gate",
+            commandText: `"${process.execPath}" -e ""`,
+            cwd: dir,
+            root: dir,
+            worktreeRoot: dir,
+          }),
+        /red-proof is mutating source files/,
+      );
+    } finally {
+      release();
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

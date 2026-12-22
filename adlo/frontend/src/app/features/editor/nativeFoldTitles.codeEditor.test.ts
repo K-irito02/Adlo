@@ -11,7 +11,8 @@ describe('file editor fold controls use native title', () => {
     expect(source).toContain("formatT(t, 'changesCollapseToLine'");
     expect(source).toContain("formatT(t, 'changesExpandToLine'");
     expect(source.match(/createFoldGutterExtension\(foldTitles\)/g)).toHaveLength(2);
-    expect(source).toMatch(/useFoldMarkerAutoHide\([\s\S]*?foldTitles,[\s\S]*?\);/);
+    expect(source).toContain('useFoldMarkerAutoHide(');
+    expect(source).toContain('    !languageSupportsFolding(language),\n    foldTitles,\n  );');
   });
 
   it('requests native titles from the tooltip overlay', () => {

@@ -39,7 +39,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 
 **完整门禁只跑一次**：只有“本轮所有 scope 都零问题、准备进 R2 / 退出 P4”的那个 rev 才跑 `check:changed`；其余 rev 一律 `check:review`。2026-11-22 实测：完整门禁单次 230–237s；2026-11-24 的 13 个 rev 中在多数 rev 重复跑完整门禁，白耗约 30–40 分钟。
 
-- **范围归属**：派发前写一份 `--scopes <json|file>`（可传内联 JSON 或 JSON 文件路径，形状见下），快照会生成 `## Scope ownership` 并拒绝同一文件归入多个 scope。省略 `--scopes` 时依次读取 `.review-diffs/scopes.json`、`.review-scopes.json`。启用归属时，**每个 review 文件都必须有 owner**；存在未归属文件时快照直接失败并给出 `dir/**` 建议；确有人工例外才用 `--allow-unowned`。每个文件只有一个 owner；其他 scope 只读上下文、不产出 finding。
+- **范围归属**：派发前写一份 `--scopes <json|file>`（可传内联 JSON 或 JSON 文件路径，形状见下），快照会生成 `## Scope ownership` 并拒绝同一文件归入多个 scope。省略 `--scopes` 时依次读取 `.review-diffs/scopes.json`、`.review-scopes.json`；都不存在时使用内置默认 scope 预设（按 `diff-viewer` / `changes-panel` / `telemetry` / `scripts` / `frontend` / `rust` / `repo` 兜底顺序归属，不要求空 scope）。显式传入 scope 时，**每个 review 文件都必须有 owner**；存在未归属文件时快照直接失败并给出 `dir/**` 建议；确有人工例外才用 `--allow-unowned`。每个文件只有一个 owner；其他 scope 只读上下文、不产出 finding。
   - **小 diff 合并**：同一 rev 内，若某个 scope 的 diff < 40 行且文件不与其它 scope 重叠，可把 2–3 个 scope 合并给同一审查代理；每个 scope 仍各自一份报告、结论独立。这样小修复不必按 scope 数线性增加代理。
   ```json
   {
@@ -64,7 +64,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 - **不运行测试套件**：不跑 `check:changed`、多文件/全量 vitest、`cargo test --workspace`。判断测试有效性用删除性推演：读用例 + 读实现，说明删掉修复后哪个断言会变红。只有「必须实跑才能判定」时才跑单个测试文件，并在报告里注明跑了哪个；最终门禁由主代理执行。
 - `review-snapshot.mjs` 现在会为新增注释中的绝对断言生成 `claims-ack-<phase>-rev<N>.md`；未逐条标 `[x]` 时快照命令以非零退出，先核对代码/测试再放行。
 - `review-snapshot.mjs` 为新增/改名的 JS·TS 用例生成 `tests-ack-<phase>-rev<N>.md`；每条写清「删掉哪行修复会变红」，未填满非零退出（`--allow-tests` 可放行）。
-  - **先跑回退验证再填 ack：** 用 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file> [--name <用例名子串>]` 自动把 source 回退到 `--base`（默认 `HEAD`）、跑单条 vitest、要求失败后自动恢复；把实际失败断言写进 ack。只在口头上写「删掉 X 会红」但未实跑过回退的 ack 按不成立处理（审查代理可据删改推演反驳）。
+  - **先跑回退验证再填 ack：** 用 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file> [--name <用例名子串>]` 自动把 source 回退到 `--base`（默认 `HEAD`）、跑单条 vitest、要求失败后自动恢复；把实际失败断言写进 ack。只在口头上写「删掉 X 会红」但未实跑过回退的 ack 按不成立处理（审查代理可据删改推演反驳）。脚本运行期间持工作树锁并拒绝已运行的 logged 门禁；此时 vitest / `check-changed` / `run-logged` 也会拒绝并行启动，等它结束后再跑测试与门禁。
   - `--verbose` 可打印逐文件 diff 名；默认只打印摘要与 manifest/缺失 ack，完整清单在 manifest 中。
 
 ## 2. 规约来源（先读再判断）

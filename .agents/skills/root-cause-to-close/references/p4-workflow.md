@@ -21,13 +21,13 @@
 **已提交未推送**：分支领先 origin 且含已收尾会话时，用本次会话起点作 `--base`（记入进度文件）。`.review-diffs/` 跨会话保留：起步先移走旧报告或用 `--out` 会话目录（门控/归档同传 `--dir`）；两者会按最新 manifest 的 scope 过滤遗留报告。
 
 1. `.review-diffs/` 已在 `.gitignore`，P6 删除。**先完成 4c 门禁再生成快照**（格式 / 类型失败发生在快照后会整轮返工）。
-2. **一键快照：** `node adlo/scripts/review-snapshot.mjs --phase r1|r2 --rev <N> [--scopes <json|file>]`（`--phase` 默认 `r1`）。脚本：解析 base → `git add -N` → 每文件写 `<safe>-<phase>-rev<N>.diff`，并写 `changed-files-` / `commits-` / `manifest-<phase>-rev<N>.md`；空 diff 直接失败。scope 归属规则、默认 scopes 文件与未归属建议见 review-brief §1；按目录圈 scope，不要逐文件枚举；首轮传入 `--scopes` 会把归属映射写入 `<out>/scopes.json`，后续 rev 可省略 `--scopes` 自动复用。
+2. **一键快照：** `node adlo/scripts/review-snapshot.mjs --phase r1|r2 --rev <N> [--scopes <json|file>]`（`--phase` 默认 `r1`）。脚本：解析 base → `git add -N` → 每文件写 `<safe>-<phase>-rev<N>.diff`，并写 `changed-files-` / `commits-` / `manifest-<phase>-rev<N>.md`；空 diff 直接失败。scope 归属规则、默认 scopes 文件与未归属建议见 review-brief §1；按目录圈 scope，不要逐文件枚举；首轮传入 `--scopes` 会把归属映射写入 `<out>/scopes.json`，后续 rev 可省略 `--scopes` 自动复用；未传且无既有 scopes 文件时使用内置默认 scope 预设。
    - 手工等价物：`git diff --output=<safe>-<phase>-rev<N>.diff HEAD -- <file>`——**`--output` 必须在 `--` 之前**（否则被当成 pathspec）。
    - **编码安全：** 落盘 diff 用脚本的 `--output` 或 `edit/write`；PowerShell 管道 / `Out-File` 会把 UTF-8 中文转成 GBK 乱码。
    - **未跟踪文件：** 脚本已 `git add -N`；手工执行必须先做，否则快照漏审。
    - **临时文件守卫：** 未跟踪的纯数字名 / `.tmp/.log/.out/.bak` 会被拒绝；临时脚本 / 输出放 `$env:TEMP` 或 `.review-diffs/tmp/`；确需纳入用 `--allow-untracked`。
    - **绝对断言门控：** 新增注释含「必然 / 永远 / always / never…」会生成 `claims-<phase>-rev<N>.md` + `claims-ack-<phase>-rev<N>.md`；逐条标 `[x]` 并写证据 / 降级措辞后脚本才放行。`--allow-claims` 只在每条断言都已由代码 / 测试证明时使用。
-   - **新用例门控：** 见简报 §1（`tests-ack-…`）。填 ack 前先跑 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file> [--name <子串>]` 验证回退后 RED；默认输出只含摘要与 manifest（`--verbose` 看逐文件 diff 名）。
+   - **新用例门控：** 见简报 §1（`tests-ack-…`）。填 ack 前先跑 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file> [--name <子串>]` 验证回退后 RED；脚本持工作树锁，活跃时 `run-logged` / vitest / `check-changed` 拒绝并行启动；若已有 logged 门禁在跑，等它结束再执行（默认输出只含摘要与 manifest，`--verbose` 看逐文件 diff 名）。
 3. 子代理只读快照；终端 `git diff` 由主代理执行。每轮修复后 rev 递增并重生成**该阶段最新快照**；门控只校验每个文件在本阶段的最新 rev（历史 rev 无需重生）。复审看最新完整 diff（不看增量、不复用旧快照）。派发时给 `manifest-<phase>-rev<N>.md` 路径。
    - **目录消失降级：** 若 `.review-diffs/` 生成后消失（观察到的环境清理/同步现象），不要重复生成覆盖证据；改用 `--out "$env:TEMP\opencode\review-diffs-<phase>-rev<N>"` 生成稳定快照，报告同目录，`check-review-gate` / `archive-review-reports` 传 `--dir <该目录>`，并在进度文件记录实际目录与现象。
 
@@ -37,7 +37,7 @@
 2. 接线 / 委托类修复有用例覆盖调用点，不只测纯函数。
 3. 新增注释只描述代码能证明的事实，不把意图写成事实。
 4. 用户可见文案承诺的行为已在本轮双端落地。
-5. 行为上限 / 过滤条件 / 托管环境策略变更：已回扫代码注释、i18n 帮助文案、测试标题/夹具与 ADR/GLOSSARY；文档类漂移已记入 P5 台账。
+5. 行为上限 / 过滤条件 / 托管环境策略变更：已回扫代码注释、i18n 帮助文案、测试标题/夹具与 ADR/GLOSSARY；旧措辞已登记到 `adlo/scripts/check-stale-terms.mjs` 的 `STALE_TERMS`（代码树自动拦截）；文档类漂移已记入 P5 台账。
 
 ## 4c. 两轮循环审查（顺序门控，两轮都不可跳过）
 

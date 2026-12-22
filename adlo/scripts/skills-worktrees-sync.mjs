@@ -422,7 +422,7 @@ export function main(argv = process.argv.slice(2)) {
   for (const conflict of plan.conflicts) {
     const reasonText =
       conflict.reason === "dirty-worktree"
-        ? "工作区未提交（先提交并合并对齐）"
+        ? "工作区未提交（提交并合并对齐后再校验；开发中的 tracked 技能修改不跨树复制）"
         : "同刻修改且内容不同，未自动覆盖";
     console.error(
       `[skills-worktrees] 冲突 ${conflict.name}：${conflict.worktrees
