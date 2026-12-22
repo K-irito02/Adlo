@@ -197,6 +197,24 @@ async fn recv_frame_containing(sock: &mut Sock, needle: &str) -> DecodedFrame {
     .unwrap_or_else(|_| panic!("a render frame containing {needle:?} should arrive"))
 }
 
+async fn recv_scrollbar(sock: &mut Sock, mut predicate: impl FnMut(&Value) -> bool) -> Value {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let msg = sock.next().await.expect("ws stream should stay open").expect("frame ok");
+            let WsMessage::Text(text) = msg else {
+                continue;
+            };
+            let value: Value = serde_json::from_str(&text).expect("frame should be valid JSON");
+            if value.get("kind").and_then(|k| k.as_str()) == Some("scrollbar") && predicate(&value)
+            {
+                return value;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("a matching scrollbar event should arrive"))
+}
+
 async fn recv_render_frame_with_size(sock: &mut Sock, cols: u16, rows: u16) -> DecodedFrame {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -505,6 +523,55 @@ async fn pty_ws_kill_removes_session_and_rejects_followup_input() {
     .expect("input after kill");
     let err = recv_kind(&mut sock, "error").await;
     assert!(err["message"].as_str().is_some(), "input after kill should error: {err}");
+}
+
+#[tokio::test]
+async fn pty_ws_user_input_scrolls_history_back_to_bottom() {
+    let (mut sock, _port) = connect_pty_socket().await;
+    let sid = create_session(&mut sock, "cmd", 80, 10).await;
+    let _initial = recv_render_frame(&mut sock).await;
+    sock.send(WsMessage::Text(
+        serde_json::json!({
+            "kind": "input",
+            "sessionId": sid,
+            "data": "for /L %i in (1,1,80) do @echo LINE_%i\r",
+        })
+        .to_string(),
+    ))
+    .await
+    .expect("fill scrollback");
+    recv_frame_containing(&mut sock, "LINE_80").await;
+    let filled = recv_scrollbar(&mut sock, |v| {
+        let total = v["total"].as_u64().unwrap_or(0);
+        let len = v["len"].as_u64().unwrap_or(0);
+        total > len && v["offset"].as_u64().unwrap_or(0).saturating_add(len) >= total
+    })
+    .await;
+    assert!(filled["offset"].as_u64().unwrap_or(0) > 0, "scrollback should have offset: {filled}");
+
+    sock.send(WsMessage::Text(
+        serde_json::json!({ "kind": "scroll", "sessionId": sid, "action": "top" }).to_string(),
+    ))
+    .await
+    .expect("scroll top");
+    let top = recv_scrollbar(&mut sock, |v| v["offset"].as_u64() == Some(0)).await;
+    assert!(
+        top["total"].as_u64().unwrap_or(0) > top["len"].as_u64().unwrap_or(0),
+        "seeded scrollback should exceed viewport: {top}"
+    );
+
+    // 焦点在历史视口时按 Enter：引擎在发送 PTY 输入的同时把视口拉回底部。
+    sock.send(WsMessage::Text(
+        serde_json::json!({ "kind": "key", "sessionId": sid, "key": "Enter" }).to_string(),
+    ))
+    .await
+    .expect("send Enter");
+    let bottom = recv_scrollbar(&mut sock, |v| v["offset"].as_u64().unwrap_or(0) > 0).await;
+    assert_eq!(
+        bottom["offset"].as_u64().unwrap_or(0) + bottom["len"].as_u64().unwrap_or(0),
+        bottom["total"].as_u64().unwrap_or(0),
+        "user input should snap viewport to bottom: {bottom}"
+    );
 }
 
 #[tokio::test]

@@ -346,6 +346,7 @@ struct TerminalEngine {
 impl TerminalEngine {
     fn new(cols: u16, rows: u16) -> Result<Self, String> {
         let mut terminal = Terminal::new(cols, rows).map_err(|e| e.to_string())?;
+        terminal.set_default_cursor_blink(true).map_err(|e| e.to_string())?;
         let _ = terminal.set_scrollback_lines(Some(SCROLLBACK_LINES));
         let _ = terminal.set_kitty_image_storage_limit(Some(KITTY_STORAGE_LIMIT_BYTES));
         #[cfg(windows)]
@@ -643,6 +644,17 @@ impl TerminalEngine {
         }
     }
 
+    /// 用户输入（按键/文本/粘贴）时若视口不在底部则回到底部（Ghostty 默认 keystroke 行为）。
+    fn scroll_to_bottom_on_user_input(&mut self) -> bool {
+        let Ok(scrollbar) = self.terminal.scrollbar() else {
+            return false;
+        };
+        if scrollbar.offset.saturating_add(scrollbar.len) >= scrollbar.total {
+            return false;
+        }
+        self.terminal.scroll_viewport_bottom().is_ok()
+    }
+
     fn now_ms(&self) -> u64 {
         self.clock_start.elapsed().as_millis() as u64
     }
@@ -856,11 +868,23 @@ fn run_engine_thread(
                     need_frame = true;
                 },
                 EngineCommand::Text(text) => {
+                    let has_output = !text.is_empty();
                     let _ = pty_ops.send(PtyOp::Write(text.into_bytes()));
+                    if has_output && engine.scroll_to_bottom_on_user_input() {
+                        pending_force_full = true;
+                        need_frame = true;
+                        need_search_refresh = engine.search_query.is_some();
+                    }
                 },
                 EngineCommand::Key(input) => match engine.encode_key(&input) {
                     Ok(bytes) => {
+                        let has_output = !bytes.is_empty();
                         let _ = pty_ops.send(PtyOp::Write(bytes));
+                        if has_output && engine.scroll_to_bottom_on_user_input() {
+                            pending_force_full = true;
+                            need_frame = true;
+                            need_search_refresh = engine.search_query.is_some();
+                        }
                     },
                     Err(message) => responses.push(error_json(Some(&session_id), &message)),
                 },
@@ -881,7 +905,13 @@ fn run_engine_thread(
                         bracketed || engine.terminal.mode_enabled(2004).unwrap_or(false);
                     match engine.encode_paste(&text, bracketed) {
                         Ok(bytes) => {
+                            let has_output = !bytes.is_empty();
                             let _ = pty_ops.send(PtyOp::Write(bytes));
+                            if has_output && engine.scroll_to_bottom_on_user_input() {
+                                pending_force_full = true;
+                                need_frame = true;
+                                need_search_refresh = engine.search_query.is_some();
+                            }
                         },
                         Err(message) => responses.push(error_json(Some(&session_id), &message)),
                     }
@@ -1580,6 +1610,35 @@ mod tests {
             "BEL should surface as Bell, got {effects:?}"
         );
         assert!(!writes.is_empty(), "color query should produce a PTY reply through write_pty");
+    }
+
+    #[test]
+    fn engine_enables_default_cursor_blink_and_keeps_it_across_resets() {
+        let mut engine = TerminalEngine::new(20, 4).expect("engine");
+        assert!(engine.terminal.mode_enabled(12).expect("mode 12"));
+        engine.write_output(b"\x1b[2 q");
+        assert!(!engine.terminal.mode_enabled(12).expect("steady"));
+        engine.write_output(b"\x1b[1 q");
+        assert!(engine.terminal.mode_enabled(12).expect("blinking"));
+        engine.write_output(b"\x1bc");
+        assert!(engine.terminal.mode_enabled(12).expect("ris keeps blinking"));
+        engine.reset();
+        assert!(engine.terminal.mode_enabled(12).expect("engine reset keeps blinking"));
+    }
+
+    #[test]
+    fn engine_scrolls_back_to_bottom_on_user_input() {
+        let mut engine = TerminalEngine::new(20, 4).expect("engine");
+        for i in 0..20 {
+            engine.write_output(format!("line-{i:02}\r\n").as_bytes());
+        }
+        engine.scroll(ScrollCommand::Top).expect("scroll top");
+        let (total, offset, len, _) = engine.scrollbar_state().expect("scrollbar");
+        assert!(offset.saturating_add(len) < total);
+        assert!(engine.scroll_to_bottom_on_user_input());
+        let (_, bottom_offset, bottom_len, _) = engine.scrollbar_state().expect("scrollbar");
+        assert_eq!(bottom_offset.saturating_add(bottom_len), total);
+        assert!(!engine.scroll_to_bottom_on_user_input());
     }
 
     #[test]

@@ -175,6 +175,19 @@ impl Terminal {
         unsafe { bindings::ghostty_terminal_reset(self.handle) };
     }
 
+    /// 设置默认光标闪烁（DECSCUSR 默认 / RIS / DECSTR 恢复），对应 Ghostty 默认开启光标闪烁。
+    pub fn set_default_cursor_blink(&mut self, enabled: bool) -> Result<()> {
+        let value = enabled;
+        // SAFETY: handle is valid; `value` lives for the duration of the call.
+        check(unsafe {
+            bindings::ghostty_terminal_set(
+                self.handle,
+                bindings::TerminalOption::DEFAULT_CURSOR_BLINK,
+                (&value as *const bool).cast(),
+            )
+        })
+    }
+
     pub fn resize(
         &mut self,
         cols: u16,

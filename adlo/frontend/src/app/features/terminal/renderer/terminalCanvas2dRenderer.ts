@@ -1,4 +1,4 @@
-import type { TerminalRgb } from '@shared/ipc/terminal-protocol';
+import type { TerminalCursor, TerminalRgb } from '@shared/ipc/terminal-protocol';
 import type { TerminalScreen } from '../model/terminalScreen';
 import type { TerminalMetrics, TerminalRenderTheme } from './terminalFont';
 import { cellFontString, resolveCellStyle, rgbCss } from './terminalFont';
@@ -70,6 +70,7 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
     selection?: TerminalSelection | null,
     search?: TerminalSearchHighlight | null,
     images?: ReadonlyMap<number, TerminalImageResource>,
+    cursorOverride?: TerminalCursor,
   ): void {
     const { ctx } = this;
     this.syncImageCanvases(images);
@@ -185,7 +186,7 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
     }
 
     this.drawImageLayer(ctx, screen, metrics, images, IMAGE_LAYER_ABOVE_TEXT);
-    this.drawCursor(screen, metrics, theme);
+    this.drawCursor(screen, metrics, theme, cursorOverride ?? screen.cursor);
   }
 
   private syncImageCanvases(images?: ReadonlyMap<number, TerminalImageResource>): void {
@@ -267,8 +268,8 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
     screen: TerminalScreen,
     metrics: TerminalMetrics,
     theme: TerminalRenderTheme,
+    cursor: TerminalCursor,
   ): void {
-    const cursor = screen.cursor;
     if (!cursor.visible || !cursor.viewportHasValue) {
       return;
     }

@@ -73,7 +73,7 @@ export function useTerminalMenus() {
     if (!terminalMenuOpen && !shellMenuOpen) {
       return;
     }
-    const handlePointerDown = (event: MouseEvent) => {
+    const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (!terminalMenuRef.current?.contains(target)) {
         setTerminalMenuOpen(false);
@@ -82,8 +82,10 @@ export function useTerminalMenus() {
         setShellMenuOpen(false);
       }
     };
-    document.addEventListener('mousedown', handlePointerDown);
-    return () => document.removeEventListener('mousedown', handlePointerDown);
+    // 用 pointerdown 捕获：终端 canvas 的 pointerdown 调用 preventDefault（抑制兼容 mousedown），
+    // 且捕获阶段先于子元素 stopPropagation 触发。
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    return () => document.removeEventListener('pointerdown', handlePointerDown, true);
   }, [shellMenuOpen, terminalMenuOpen]);
 
   // 数组每次渲染新建会击穿下拉菜单的 React.memo：按依赖 memo 化。

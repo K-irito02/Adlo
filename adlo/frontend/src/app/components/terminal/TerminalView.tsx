@@ -5,6 +5,7 @@ import type { PtyControlEvent } from '@shared/ipc/pty';
 import type { TerminalRenderFrame } from '@shared/ipc/terminal-protocol';
 import { TerminalScreen } from '@features/terminal/model/terminalScreen';
 import { TerminalImageCache } from '@features/terminal/model/terminalImageCache';
+import { resolveTerminalCursor } from '@features/terminal/model/terminalCursor';
 import {
   measureTerminalMetrics,
   readTerminalFontFamilyFromCss,
@@ -91,6 +92,10 @@ interface ScrollbarDragState {
 const SEMANTIC_UPDATE_INTERVAL_MS = 150;
 /** 松手后等待后端确认目标行的兜底超时（ms）；确认前保持本地预览避免拇指回弹。 */
 const SCROLLBAR_RELEASE_TIMEOUT_MS = 500;
+/** 垂直滚动条拖拽灵敏度：比 1:1 略快，便于小拇指长距离滚动（对标用户体感调整）。 */
+const SCROLLBAR_DRAG_GAIN = 1.5;
+/** 光标闪烁半周期（ms），与 Ghostty cursor blink 默认 600ms 一致。 */
+const CURSOR_BLINK_INTERVAL_MS = 600;
 
 function estimateFrameBytes(frame: TerminalRenderFrame): number {
   let bytes = 0;
@@ -226,6 +231,11 @@ export function TerminalView({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResult, setSearchResult] = useState(EMPTY_SEARCH_RESULT);
   const [focused, setFocused] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
+  const [windowFocused, setWindowFocused] = useState(true);
+  const terminalInputFocusedRef = useRef(false);
+  const windowFocusedRef = useRef(true);
+  const cursorBlinkVisibleRef = useRef(true);
   const accessibilityLayerRef = useRef(terminalAccessibilityLayer);
   const semanticLayerRef = useRef<HTMLDivElement | null>(null);
   const semanticRowsRef = useRef<HTMLDivElement | null>(null);
@@ -516,6 +526,11 @@ export function TerminalView({
     }
     const perfFlush = perfPendingFlushRef.current;
     const perfStartedAt = perfFlush ? performance.now() : 0;
+    const cursorOverride = resolveTerminalCursor(screenRef.current.cursor, {
+      focused: terminalInputFocusedRef.current && windowFocusedRef.current,
+      blinkVisible: cursorBlinkVisibleRef.current,
+      preedit: preeditTextRef.current.length > 0,
+    });
     renderer.render(
       screenRef.current,
       metrics,
@@ -523,6 +538,7 @@ export function TerminalView({
       selectionRef.current,
       searchHighlightRef.current,
       imageCacheRef.current?.resources(),
+      cursorOverride,
     );
     recordTerminalRenderState(perfSessionId, {
       rendererKind: renderer.kind,
@@ -861,6 +877,43 @@ export function TerminalView({
     sessionId,
     syncThemeToTransport,
   ]);
+
+  // 终端输入焦点变化：失焦后光标显示静止空心块，聚焦后按 600ms 周期闪烁。
+  useEffect(() => {
+    const onWindowFocus = (): void => {
+      windowFocusedRef.current = true;
+      setWindowFocused(true);
+    };
+    const onWindowBlur = (): void => {
+      windowFocusedRef.current = false;
+      setWindowFocused(false);
+    };
+    window.addEventListener('focus', onWindowFocus);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, []);
+
+  useEffect(() => {
+    cursorBlinkVisibleRef.current = true;
+    if (!inputFocused || !hostVisible || !windowFocused) {
+      scheduleDraw();
+      return;
+    }
+    const timer = setInterval(() => {
+      // 程序关闭光标闪烁（DEC mode 12 = off）时保持实心静止，不触发无意义重绘。
+      if (!screenRef.current.cursor.blinking) {
+        cursorBlinkVisibleRef.current = true;
+        return;
+      }
+      cursorBlinkVisibleRef.current = !cursorBlinkVisibleRef.current;
+      scheduleDraw();
+    }, CURSOR_BLINK_INTERVAL_MS);
+    scheduleDraw();
+    return () => clearInterval(timer);
+  }, [hostVisible, inputFocused, scheduleDraw, windowFocused]);
 
   // Session change resets screen state, selection, IME state and scrollbar state.
   useEffect(() => {
@@ -1351,7 +1404,10 @@ export function TerminalView({
     const deltaRows = ((event.clientY - drag.startY) / drag.trackHeight) * drag.maxOffset;
     const confirmed = scrollbarRef.current;
     const maxOffset = Math.max(0, confirmed.total - confirmed.len);
-    drag.previewOffset = Math.max(0, Math.min(maxOffset, drag.startOffset + deltaRows));
+    drag.previewOffset = Math.max(
+      0,
+      Math.min(maxOffset, drag.startOffset + deltaRows * SCROLLBAR_DRAG_GAIN),
+    );
     scheduleScrollbarDragFlush(drag);
   };
 
@@ -1469,6 +1525,8 @@ export function TerminalView({
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+      // 输入按键会让后端把滚动视口拉回底部；丢弃松手后未确认的本地滚动预览，避免挡住新 offset。
+      clearScrollbarRelease();
       if (event.nativeEvent.isComposing || composingRef.current || event.keyCode === 229) {
         if (sessionIdRef.current) {
           recordTerminalComposingSkip(sessionIdRef.current);
@@ -1530,20 +1588,24 @@ export function TerminalView({
         recordTerminalInputKey(sessionIdRef.current, input.text?.length ?? 0);
       }
     },
-    [copySelection, openSearch, scheduleDraw],
+    [clearScrollbarRelease, copySelection, openSearch, scheduleDraw],
   );
 
-  const handlePaste = useCallback((event: React.ClipboardEvent<HTMLTextAreaElement>): void => {
-    const text = event.clipboardData?.getData('text/plain') ?? '';
-    if (!text) {
-      return;
-    }
-    event.preventDefault();
-    transportRef.current?.paste(text, false);
-    if (sessionIdRef.current) {
-      recordTerminalPaste(sessionIdRef.current, text.length);
-    }
-  }, []);
+  const handlePaste = useCallback(
+    (event: React.ClipboardEvent<HTMLTextAreaElement>): void => {
+      const text = event.clipboardData?.getData('text/plain') ?? '';
+      if (!text) {
+        return;
+      }
+      event.preventDefault();
+      clearScrollbarRelease();
+      transportRef.current?.paste(text, false);
+      if (sessionIdRef.current) {
+        recordTerminalPaste(sessionIdRef.current, text.length);
+      }
+    },
+    [clearScrollbarRelease],
+  );
 
   const handleCopy = useCallback((event: React.ClipboardEvent<HTMLTextAreaElement>): void => {
     const selection = selectionRef.current;
@@ -1604,6 +1666,7 @@ export function TerminalView({
       if (sessionIdRef.current) {
         recordTerminalComposition(sessionIdRef.current, 'end');
       }
+      clearScrollbarRelease();
       if (ignoreCompositionEndRef.current) {
         ignoreCompositionEndRef.current = false;
         positionImeOverlays();
@@ -1621,30 +1684,36 @@ export function TerminalView({
       }
       positionImeOverlays();
     },
-    [positionImeOverlays],
+    [clearScrollbarRelease, positionImeOverlays],
   );
 
-  const handleInput = useCallback((event: React.FormEvent<HTMLTextAreaElement>): void => {
-    const textarea = event.currentTarget;
-    if (composingRef.current) {
-      return;
-    }
-    if (imeCommitGuardRef.current) {
-      textarea.value = '';
-      imeCommitGuardRef.current = false;
-      return;
-    }
-    const value = textarea.value;
-    if (value) {
-      transportRef.current?.sendText(value);
-      if (sessionIdRef.current) {
-        recordTerminalInputText(sessionIdRef.current, value.length);
+  const handleInput = useCallback(
+    (event: React.FormEvent<HTMLTextAreaElement>): void => {
+      const textarea = event.currentTarget;
+      if (composingRef.current) {
+        return;
       }
-      textarea.value = '';
-    }
-  }, []);
+      if (imeCommitGuardRef.current) {
+        textarea.value = '';
+        imeCommitGuardRef.current = false;
+        return;
+      }
+      const value = textarea.value;
+      if (value) {
+        clearScrollbarRelease();
+        transportRef.current?.sendText(value);
+        if (sessionIdRef.current) {
+          recordTerminalInputText(sessionIdRef.current, value.length);
+        }
+        textarea.value = '';
+      }
+    },
+    [clearScrollbarRelease],
+  );
 
   const handleInputFocus = useCallback((): void => {
+    terminalInputFocusedRef.current = true;
+    setInputFocused(true);
     positionImeOverlays();
     transportRef.current?.sendFocus(true);
     if (sessionIdRef.current) {
@@ -1653,6 +1722,8 @@ export function TerminalView({
   }, [positionImeOverlays]);
 
   const handleInputBlur = useCallback((): void => {
+    terminalInputFocusedRef.current = false;
+    setInputFocused(false);
     const textarea = inputRef.current;
     if (composingRef.current || preeditTextRef.current) {
       const pending = preeditTextRef.current || textarea?.value || '';

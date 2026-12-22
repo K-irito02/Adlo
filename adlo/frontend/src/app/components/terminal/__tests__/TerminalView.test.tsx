@@ -4,7 +4,7 @@ import { TerminalView } from '../TerminalView';
 import { useAppStore } from '@stores/slicedStore';
 import type { TerminalTransport } from '@features/terminal/terminalTransport';
 import type { TerminalRenderer } from '@features/terminal/renderer/terminalRendererTypes';
-import type { TerminalRenderFrame } from '@shared/ipc/terminal-protocol';
+import type { TerminalCursor, TerminalRenderFrame } from '@shared/ipc/terminal-protocol';
 import type { PtyControlEvent } from '@shared/ipc/pty';
 import {
   measureTerminalMetrics,
@@ -334,6 +334,70 @@ describe('TerminalView', () => {
       | ReadonlyMap<number, { generation: number }>
       | undefined;
     expect(cleared?.size ?? 0).toBe(0);
+  });
+
+  it('blinks focused block cursor and shows static hollow cursor when unfocused', async () => {
+    const { transport, emitFrame } = makeTransport();
+    const { container } = render(
+      <TerminalView
+        sessionId="s1"
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    setHostSize(host, 800, 400);
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    const fakeRenderer = rendererOptions.createRenderer.mock.results[0]?.value as TerminalRenderer;
+    const renderMock = fakeRenderer.render as ReturnType<typeof vi.fn>;
+    const frame = makeFrameWithLines(80, 24, ['prompt']);
+    frame.cursor = {
+      ...frame.cursor,
+      viewportX: 2,
+      viewportY: 0,
+      viewportHasValue: true,
+      visible: true,
+      blinking: true,
+      style: 'block',
+    };
+    const lastCursor = () => renderMock.mock.calls.at(-1)?.[6] as TerminalCursor | undefined;
+
+    emitFrame(frame);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    // 未聚焦：空心方块静态显示（即使仍在闪烁灭相位也可见）。
+    expect(lastCursor()).toMatchObject({ visible: true, style: 'block-hollow' });
+
+    // 聚焦：实心方块，600ms 后进入灭相位。
+    renderMock.mockClear();
+    await act(async () => {
+      fireEvent.focus(input);
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(lastCursor()).toMatchObject({ visible: true, style: 'block' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(lastCursor()).toMatchObject({ visible: false, style: 'block' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(lastCursor()).toMatchObject({ visible: true, style: 'block' });
+
+    // 失焦：回到静止空心方块，闪烁定时器停止。
+    await act(async () => {
+      fireEvent.blur(input);
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(lastCursor()).toMatchObject({ visible: true, style: 'block-hollow' });
+    renderMock.mockClear();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1200);
+    });
+    expect(renderMock).not.toHaveBeenCalled();
   });
 
   it('records frame and draw counters for the active session and drops them on unmount', async () => {
@@ -1077,17 +1141,18 @@ describe('TerminalView', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20);
     });
+    // 1.5x 拖拽增益：50px 对应 20 行基础位移 * 1.5 = 30 行，offset 10 → 40。
     expect(transport.scroll).toHaveBeenCalledTimes(1);
-    expect(transport.scroll).toHaveBeenLastCalledWith({ action: 'row', row: 30 });
-    expect(thumb.style.top).toBe('30%');
+    expect(transport.scroll).toHaveBeenLastCalledWith({ action: 'row', row: 40 });
+    expect(thumb.style.top).toBe('40%');
 
     // 同一行内继续移动不重复发同 row 请求，但拇指仍按浮点位置连续跟随指针。
-    fireEvent.pointerMove(bar, { pointerId: 5, clientY: 151, buttons: 1 });
+    fireEvent.pointerMove(bar, { pointerId: 5, clientY: 150.2, buttons: 1 });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20);
     });
     expect(transport.scroll).toHaveBeenCalledTimes(1);
-    expect(thumb.style.top).toBe('30.4%');
+    expect(parseFloat(thumb.style.top)).toBeCloseTo(40.12, 2);
 
     // 拖动中后端返回的旧 offset 不覆盖本地拇指预览。
     act(() => {
@@ -1100,14 +1165,14 @@ describe('TerminalView', () => {
         mouseTracking: false,
       });
     });
-    expect(thumb.style.top).toBe('30.4%');
+    expect(parseFloat(thumb.style.top)).toBeCloseTo(40.12, 2);
 
     fireEvent.pointerMove(bar, { pointerId: 5, clientY: 160, buttons: 1 });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20);
     });
-    expect(transport.scroll).toHaveBeenLastCalledWith({ action: 'row', row: 34 });
-    expect(thumb.style.top).toBe('34%');
+    expect(transport.scroll).toHaveBeenLastCalledWith({ action: 'row', row: 46 });
+    expect(thumb.style.top).toBe('46%');
     fireEvent.pointerUp(bar, { pointerId: 5 });
 
     // 松手后中间 offset 回执不拉回拇指；确认目标行后同步权威状态。
@@ -1121,18 +1186,18 @@ describe('TerminalView', () => {
         mouseTracking: false,
       });
     });
-    expect(thumb.style.top).toBe('34%');
+    expect(thumb.style.top).toBe('46%');
     act(() => {
       emitEvent({
         kind: 'scrollbar',
         sessionId: 's1',
         total: 100,
-        offset: 34,
+        offset: 46,
         len: 20,
         mouseTracking: false,
       });
     });
-    expect(thumb.style.top).toBe('34%');
+    expect(thumb.style.top).toBe('46%');
   });
 
   it('jumps optimistically on scrollbar track click and coalesces rapid pointer moves', async () => {
@@ -1172,10 +1237,10 @@ describe('TerminalView', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20);
     });
-    // 中点 40 行 → 140px 对应 40 + 40/200*80 = 56 行。
+    // 中点 40 行 → 140px 对应 40 + 40/200*80*1.5 = 64 行。
     expect(transport.scroll).toHaveBeenCalledTimes(1);
-    expect(transport.scroll).toHaveBeenLastCalledWith({ action: 'row', row: 56 });
-    expect(thumb.style.top).toBe('56%');
+    expect(transport.scroll).toHaveBeenLastCalledWith({ action: 'row', row: 64 });
+    expect(thumb.style.top).toBe('64%');
     fireEvent.pointerUp(bar, { pointerId: 7 });
   });
 
@@ -1212,11 +1277,11 @@ describe('TerminalView', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20);
     });
-    expect(transport.scroll).toHaveBeenLastCalledWith({ action: 'row', row: 30 });
-    expect(thumb.style.top).toBe('30%');
+    expect(transport.scroll).toHaveBeenLastCalledWith({ action: 'row', row: 40 });
+    expect(thumb.style.top).toBe('40%');
     fireEvent.pointerUp(bar, { pointerId: 9 });
 
-    // 后端只回了中间 offset（12）：保持松手预览 30%。
+    // 后端只回了中间 offset（12）：保持松手预览 40%。
     act(() => {
       emitEvent({
         kind: 'scrollbar',
@@ -1227,7 +1292,7 @@ describe('TerminalView', () => {
         mouseTracking: false,
       });
     });
-    expect(thumb.style.top).toBe('30%');
+    expect(thumb.style.top).toBe('40%');
 
     // 目标行回执丢失：超时兜底回到最近权威 offset（12 → top 12%）。
     await act(async () => {

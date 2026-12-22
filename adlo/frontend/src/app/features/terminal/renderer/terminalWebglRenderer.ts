@@ -1,4 +1,4 @@
-import type { TerminalRgb } from '@shared/ipc/terminal-protocol';
+import type { TerminalCursor, TerminalRgb } from '@shared/ipc/terminal-protocol';
 import type { TerminalScreen } from '../model/terminalScreen';
 import type { TerminalMetrics, TerminalRenderTheme } from './terminalFont';
 import { cellFontString, resolveCellStyle, rgbCss } from './terminalFont';
@@ -447,6 +447,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
     selection?: TerminalSelection | null,
     search?: TerminalSearchHighlight | null,
     images?: ReadonlyMap<number, TerminalImageResource>,
+    cursorOverride?: TerminalCursor,
   ): void {
     const gl = this.gl;
     if (gl.isContextLost()) {
@@ -609,7 +610,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       }
     }
 
-    const cursor = screen.cursor;
+    const cursor = cursorOverride ?? screen.cursor;
     if (cursor.visible && cursor.viewportHasValue) {
       const x = cursor.viewportX * cellWidth;
       const y = cursor.viewportY * cellHeight;

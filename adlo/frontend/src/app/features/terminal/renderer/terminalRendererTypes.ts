@@ -1,4 +1,4 @@
-import type { TerminalCell } from '@shared/ipc/terminal-protocol';
+import type { TerminalCell, TerminalCursor } from '@shared/ipc/terminal-protocol';
 import type { TerminalScreen } from '../model/terminalScreen';
 import type { ResolvedCellStyle, TerminalMetrics, TerminalRenderTheme } from './terminalFont';
 import { resolveCellStyle, sameRgb } from './terminalFont';
@@ -20,6 +20,7 @@ export interface TerminalRenderer {
     selection?: TerminalSelection | null,
     search?: TerminalSearchHighlight | null,
     images?: ReadonlyMap<number, TerminalImageResource>,
+    cursorOverride?: TerminalCursor,
   ): void;
   dispose(): void;
 }

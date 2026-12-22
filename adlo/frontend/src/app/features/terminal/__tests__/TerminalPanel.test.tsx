@@ -295,6 +295,18 @@ describe('TerminalPanel 更多操作 → 边界线', () => {
     expect(screen.getByRole('menuitem', { name: '重置字号' })).toBeDisabled();
   });
 
+  it('点击终端区域（pointerdown 被终端 preventDefault）时更多操作菜单自动关闭', () => {
+    const { container } = renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+    expect(screen.getByRole('menuitemcheckbox', { name: '边界线' })).toBeTruthy();
+
+    // 终端 pointerdown 调用 preventDefault 抑制兼容 mousedown；菜单跟随 pointerdown 关闭。
+    fireEvent.pointerDown(container.querySelector('.adl-terminal-pane-grid') ?? document.body, {
+      button: 0,
+    });
+    expect(screen.queryByRole('menuitemcheckbox', { name: '边界线' })).toBeNull();
+  });
+
   it('同一菜单展开态下连续两次增大字号 = +2（步进无合并）', () => {
     useAppStore.setState({ terminalFontSize: 13 });
     renderPanel();
