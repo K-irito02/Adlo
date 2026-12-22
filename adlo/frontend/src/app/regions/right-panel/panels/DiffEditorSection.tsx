@@ -1,6 +1,9 @@
-import React, { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangesPanelProps } from '../types';
 import type { DiffEditorRef, EditorRef } from '@stores/types';
+import { useDebouncedFileEdit } from '../hooks/useDebouncedFileEdit';
+import { peekPendingEditorText } from '@stores/actions/editorActions';
+import { shouldIgnoreStalePreviewEcho } from '@features/diff-viewer/editorDocSync';
 
 import { detectEditorLanguage } from '@utils/workspacePaths';
 import { categorizeFile, usesBinaryMediaChannel } from '../fileTypeRouter';
@@ -102,6 +105,131 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
 
   const validation = latestPatchApplication?.validation;
   const changePreviewContent = changePreview?.currentContent ?? '';
+  const recentWorkspaces = useAppStore((s) => s.recentWorkspaces);
+  const selectedChangePreviewWorkspacePath = useAppStore(
+    (s) => s.selectedChangePreviewWorkspacePath,
+  );
+  const changeWorkspaceMatch = selectedChangePreviewWorkspacePath
+    ? recentWorkspaces.find(
+        (w) =>
+          w.path === selectedChangePreviewWorkspacePath ||
+          w.rootPath === selectedChangePreviewWorkspacePath,
+      )
+    : undefined;
+  const deletedChange =
+    !!changePreview &&
+    (changePreview.changeKind === 'deleted' || changePreview.currentExists === false);
+
+  const changeWorkspaceId =
+    selectedChangePreviewWorkspaceId ?? changeWorkspaceMatch?.id ?? appInfo?.currentWorkspace?.id;
+  const previewPathKey = changePreview?.path ?? '';
+  const latestEditedRef = useRef<{
+    workspaceId: string | undefined;
+    path: string;
+    value: string;
+  } | null>(null);
+  const lastPreviewPathRef = useRef(previewPathKey);
+  const [editedContent, setEditedContent] = useState(changePreviewContent);
+  // 预览面与编辑面读同一份「最新输入优先」正文：仅当同一工作区+路径仍有未落盘草稿时
+  // 用内存输入覆盖磁盘基线；保存完成或切换工作区/路径后回落到预览基线。
+  const latestEdit = latestEditedRef.current;
+  const pendingPreviewText = changePreview?.path
+    ? peekPendingEditorText(changePreview.path, changeWorkspaceId)
+    : undefined;
+  const latestEditMatches =
+    !!changePreview?.path &&
+    latestEdit?.path === changePreview.path &&
+    latestEdit?.workspaceId === changeWorkspaceId;
+  const previewContent =
+    latestEditMatches && latestEdit && pendingPreviewText !== undefined
+      ? latestEdit.value
+      : (pendingPreviewText ?? changePreviewContent);
+  useEffect(() => {
+    const path = changePreview?.path;
+    if (lastPreviewPathRef.current !== previewPathKey) {
+      lastPreviewPathRef.current = previewPathKey;
+      latestEditedRef.current = null;
+      setEditedContent(changePreviewContent);
+      return;
+    }
+    const latest = latestEditedRef.current;
+    if (!latest || latest.path !== path || latest.workspaceId !== changeWorkspaceId) {
+      setEditedContent(changePreviewContent);
+      return;
+    }
+    if (previewEnabled) {
+      setEditedContent(changePreviewContent);
+      return;
+    }
+    // 编辑模式：保存回声可能比在途新草稿旧（或在途预览刷新滞后），此时不能用
+    // 磁盘回声覆盖编辑器文档，否则会整篇替换导致光标跳位/吞字。
+    const pending = path ? peekPendingEditorText(path, changeWorkspaceId) : undefined;
+    if (
+      shouldIgnoreStalePreviewEcho({
+        pendingDraft: pending,
+        previewContent: changePreviewContent,
+      })
+    ) {
+      return;
+    }
+    setEditedContent(changePreviewContent);
+  }, [
+    previewPathKey,
+    changePreview?.path,
+    changePreviewContent,
+    previewEnabled,
+    changeWorkspaceId,
+  ]);
+  useEffect(() => {
+    // 离开编辑模式时保留最新输入给再次进入编辑面；预览面通过 previewContent 读取最新值。
+    const latest = latestEditedRef.current;
+    if (
+      previewEnabled &&
+      latest &&
+      latest.path === changePreview?.path &&
+      latest.workspaceId === changeWorkspaceId
+    ) {
+      setEditedContent(latest.value);
+    }
+  }, [previewEnabled, changePreview?.path, changeWorkspaceId]);
+
+  const { handleEditorChange } = useDebouncedFileEdit({
+    relativePath: changePreview?.path,
+    workspaceId: changeWorkspaceId,
+    resolveWorkspacePath: () => {
+      const state = useAppStore.getState();
+      if (state.selectedChangePreviewWorkspacePath) {
+        return state.selectedChangePreviewWorkspacePath;
+      }
+      const workspaceId =
+        state.selectedChangePreviewWorkspaceId ?? state.appInfo?.currentWorkspace?.id;
+      if (!workspaceId) {
+        return state.appInfo?.currentWorkspace?.rootPath ?? state.appInfo?.currentWorkspace?.path;
+      }
+      const workspace = state.recentWorkspaces?.find((w) => w.id === workspaceId);
+      return (
+        workspace?.rootPath ??
+        workspace?.path ??
+        state.externalFileRoots?.[workspaceId] ??
+        (workspaceId === state.appInfo?.currentWorkspace?.id
+          ? (state.appInfo?.currentWorkspace?.rootPath ?? state.appInfo?.currentWorkspace?.path)
+          : undefined)
+      );
+    },
+    getBaselineContent: () => useAppStore.getState().changePreview?.currentContent,
+    isStillActive: () => useAppStore.getState().changePreview?.path === changePreview?.path,
+  });
+  const handleDiffChange = useCallback(
+    (value: string) => {
+      latestEditedRef.current = {
+        workspaceId: changeWorkspaceId,
+        path: changePreview?.path ?? '',
+        value,
+      };
+      handleEditorChange(value);
+    },
+    [changePreview?.path, changeWorkspaceId, handleEditorChange],
+  );
 
   // 事项1：代价门先于任何差分/大纲计算（旧实现重型门排在计算之后，
   // 门只挡住渲染、没挡住主线程成本）。判档本身只由 diff-viewer 的
@@ -346,7 +474,7 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
               />
             ) : null}
             <LazyMarkdownPreviewWrapper
-              content={changePreview.currentContent}
+              content={previewContent}
               linkHandlers={markdownLinkHandlers}
               resolveEmbedSrc={resolveEmbedSrc}
             />
@@ -362,7 +490,7 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
             ) : null}
             <Suspense fallback={<ChunkLoadingFallback />}>
               <CodeEditor
-                value={changePreview.currentContent}
+                value={previewContent}
                 language={changePreviewLanguage}
                 theme={changePreviewTheme}
                 readOnly={true}
@@ -380,18 +508,19 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
             <Suspense fallback={<ChunkLoadingFallback />}>
               <DiffViewer
                 original={changePreview.baseContent}
-                modified={changePreview.currentContent}
+                modified={editedContent}
                 language={changePreviewLanguage}
                 theme={changePreviewTheme}
                 locale={changePreviewLocale}
                 sideBySide={diffSideBySide}
                 collapseUnchanged={true}
-                readOnly={true}
+                readOnly={deletedChange}
                 lineNumbers={lineNumbersEnabled}
                 wordWrap={wordWrapEnabled}
                 fileKey={changePreview.path}
                 workspaceId={selectedChangePreviewWorkspaceId}
                 onMount={handleEditorMount}
+                onChange={handleDiffChange}
                 extensions={diffExtensions}
                 onCollapsedUnchangedRangesChange={setCollapsedUnchangedDiffRanges}
               />

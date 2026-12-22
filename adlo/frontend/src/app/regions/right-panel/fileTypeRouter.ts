@@ -237,6 +237,11 @@ export function usesBinaryMediaChannel(category: FileCategory): boolean {
   return category === 'binary' || isMediaFileCategory(category);
 }
 
+/** 可在「编辑文件」模式下进入 CodeMirror 编辑/差异修改的文本类品类（其余为只读预览）。 */
+export function isEditableFileCategory(category: FileCategory): boolean {
+  return category === 'code' || category === 'text' || category === 'markdown';
+}
+
 /**
  * 是否 Office 旧版二进制格式（收尾 F-18：`.doc/.dot/.ppt`，OLE 非 zip）。
  * 解析库读不了，调用端据此跳过字节读取、直接给转存指引。

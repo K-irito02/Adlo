@@ -35,7 +35,10 @@ function makeStore(flush: { saved: number; failed: number } = { saved: 0, failed
 describe('removeWorkspaceFromSidebar 先 flush 后丢弃 (P4 L3)', () => {
   beforeEach(() => {
     vi.stubGlobal('digitalLife', {
-      workspace: { removeFromSidebar: vi.fn() },
+      workspace: {
+        removeFromSidebar: vi.fn(),
+        setEditorDirtyPaths: vi.fn(async () => ({ ok: true, data: true })),
+      },
     });
   });
   afterEach(() => {
@@ -45,7 +48,12 @@ describe('removeWorkspaceFromSidebar 先 flush 后丢弃 (P4 L3)', () => {
   function bridge() {
     return (
       window as unknown as {
-        digitalLife: { workspace: { removeFromSidebar: ReturnType<typeof vi.fn> } };
+        digitalLife: {
+          workspace: {
+            removeFromSidebar: ReturnType<typeof vi.fn>;
+            setEditorDirtyPaths: ReturnType<typeof vi.fn>;
+          };
+        };
       }
     ).digitalLife.workspace;
   }
@@ -63,6 +71,25 @@ describe('removeWorkspaceFromSidebar 先 flush 后丢弃 (P4 L3)', () => {
     expect(saveDirtyEditors).toHaveBeenCalledTimes(1);
     expect(peekPendingEditorTextByKey(scopedFileKey('ws-2', 'old.txt'))).toBeUndefined();
     expect(bridge().removeFromSidebar).toHaveBeenCalledWith('ws-2');
+  });
+
+  it('移除非当前工作区：清除其脏编辑标记并只同步当前工作区路径', async () => {
+    bridge().removeFromSidebar.mockResolvedValue({
+      ok: true,
+      data: [{ id: 'ws-1', path: '/repo1' }],
+    });
+    const { store } = makeStore();
+    store.setState({
+      dirtyEditorPaths: ['ws-2:a.txt', 'ws-1:b.txt'],
+    });
+    await (
+      store.getState() as { removeWorkspaceFromSidebar: (id: string) => Promise<void> }
+    ).removeWorkspaceFromSidebar('ws-2');
+
+    expect((store.getState() as { dirtyEditorPaths: string[] }).dirtyEditorPaths).toEqual([
+      'ws-1:b.txt',
+    ]);
+    expect(bridge().setEditorDirtyPaths).toHaveBeenCalledWith(['b.txt']);
   });
 
   it('flush 失败：toast 说明后仍丢弃（工作区已不在）', async () => {

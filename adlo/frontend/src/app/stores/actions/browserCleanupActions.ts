@@ -8,6 +8,8 @@ import { workspaceEn } from '../../i18n/en-US/workspace';
 import { resolveAppLanguage } from '../../i18n/resolveLanguage';
 import { applyWorkspaceRemoved } from '../persisted/pruneWiring';
 import { stripWorkspaceFromBrowserState } from './browserCleanupHelpers';
+import { filterDirtyEditorPathsForWorkspace } from '@utils/workspacePaths';
+import { syncEditorDirtyPathsToServer } from '../editorDirtyPathsSync';
 const SCOPE = 'browser';
 
 export function createBrowserCleanupActions(
@@ -73,9 +75,10 @@ export function createBrowserCleanupActions(
 
     /**
      * [removeWorkspaceFromSidebar - 从侧边栏移除工作区]
-     * @reads workspaceSlice.appInfo
-     * @writes workspaceSlice.recentWorkspaces, workspaceSlice.workspaceTrees, browserSlice.browserTabs (通过 cleanupRemovedWorkspaceTree)
+     * @reads workspaceSlice.appInfo, editorSlice.dirtyEditorPaths
+     * @writes workspaceSlice.recentWorkspaces, workspaceSlice.workspaceTrees, browserSlice.browserTabs (通过 cleanupRemovedWorkspaceTree), editorSlice.dirtyEditorPaths (并经 workspace.setEditorDirtyPaths 同步后端)
      * @see shared/ipc.ts → workspace.removeFromSidebar
+     * @see shared/ipc.ts → workspace.setEditorDirtyPaths
      * @see mock-bridge.ts → workspace.removeFromSidebar
      * @see preview-bridge/index.ts → workspace.removeFromSidebar
      */
@@ -91,6 +94,15 @@ export function createBrowserCleanupActions(
         get().showToast(dict.workspaceUnsavedDiscardedOnRemove, 'warning');
       }
       dropPendingEditorText(workspaceId as string);
+      set((state) => {
+        const currentDirty = state.dirtyEditorPaths ?? [];
+        const nextDirty = filterDirtyEditorPathsForWorkspace(currentDirty, workspaceId as string);
+        if (nextDirty.length === currentDirty.length) {
+          return state;
+        }
+        syncEditorDirtyPathsToServer(state, nextDirty);
+        return { dirtyEditorPaths: nextDirty };
+      });
       const result = await window.digitalLife.workspace.removeFromSidebar(workspaceId as string);
       if (!result.ok) {
         captureError(get, result.error, SCOPE);

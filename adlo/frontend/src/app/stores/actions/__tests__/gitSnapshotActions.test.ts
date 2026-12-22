@@ -17,6 +17,7 @@ import { openChangePreviewGeneric } from '../editorActionsHelpers';
 interface TestWorkspaceEntry {
   id: string;
   path: string;
+  rootPath?: string;
   removedFromSidebar?: boolean;
   available?: boolean;
 }
@@ -42,6 +43,7 @@ interface TestStore {
   reportSilentError: (...args: unknown[]) => string;
   selectedChangePreviewPath?: string;
   selectedChangePreviewWorkspaceId?: string;
+  selectedChangePreviewWorkspacePath?: string;
   openChangePreviewForWorkspace: (workspacePath: string, relativePath: string) => Promise<void>;
   refreshAllGitSnapshotsSilent: () => Promise<void>;
 }
@@ -574,6 +576,87 @@ describe('fetchGitStatus', () => {
     expect(st.selectedChangePreviewPath).toBeUndefined();
     expect(st.selectedChangePreviewWorkspaceId).toBeUndefined();
     expect(st.changePreview).toBeUndefined();
+  });
+
+  it('选中预览属于其它工作区且当前工作区存在同名变更时不跨工作区重开', async () => {
+    (window.digitalLife.workspace.getGitStatus as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      data: { ...snapshotData, unstaged: ['README.md'] },
+    });
+    const { store, openChangePreviewForWorkspace } = makeStore({
+      appInfo: currentWsAppInfo as never,
+      recentWorkspaces: [
+        { id: 'ws-current', path: '/current', rootPath: '/current' },
+        { id: 'ws-worktree', path: '/worktree', rootPath: '/worktree' },
+      ],
+    });
+    store.setState({
+      selectedChangePreviewPath: 'README.md',
+      selectedChangePreviewWorkspaceId: 'ws-worktree',
+      selectedChangePreviewWorkspacePath: '/worktree',
+      changePreview: { path: 'README.md' } as never,
+      changePreviewLoading: false,
+    } as never);
+    await store.getState().fetchGitStatus();
+    expect(openChangePreviewForWorkspace).not.toHaveBeenCalled();
+    const st = store.getState();
+    expect(st.selectedChangePreviewPath).toBe('README.md');
+    expect(st.selectedChangePreviewWorkspaceId).toBe('ws-worktree');
+    expect(st.selectedChangePreviewWorkspacePath).toBe('/worktree');
+  });
+
+  it('其它工作区的选中预览路径不在当前快照时不清空该预览', async () => {
+    (window.digitalLife.workspace.getGitStatus as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      data: { ...snapshotData, unstaged: ['README.md'] },
+    });
+    const { store, openChangePreviewForWorkspace } = makeStore({
+      appInfo: currentWsAppInfo as never,
+      recentWorkspaces: [
+        { id: 'ws-current', path: '/current', rootPath: '/current' },
+        { id: 'ws-worktree', path: '/worktree', rootPath: '/worktree' },
+      ],
+    });
+    const preview = { path: 'gone.md' } as never;
+    store.setState({
+      selectedChangePreviewPath: 'gone.md',
+      selectedChangePreviewWorkspaceId: 'ws-worktree',
+      selectedChangePreviewWorkspacePath: '/worktree',
+      changePreview: preview,
+      changePreviewLoading: false,
+    } as never);
+    await store.getState().fetchGitStatus();
+    expect(openChangePreviewForWorkspace).not.toHaveBeenCalled();
+    const st = store.getState() as {
+      selectedChangePreviewPath?: string;
+      selectedChangePreviewWorkspaceId?: string;
+      selectedChangePreviewWorkspacePath?: string;
+      changePreview?: unknown;
+    };
+    expect(st.selectedChangePreviewPath).toBe('gone.md');
+    expect(st.selectedChangePreviewWorkspaceId).toBe('ws-worktree');
+    expect(st.selectedChangePreviewWorkspacePath).toBe('/worktree');
+    expect(st.changePreview).toBe(preview);
+  });
+
+  it('当前工作区预览仍在快照中时按当前工作区路径重开', async () => {
+    (window.digitalLife.workspace.getGitStatus as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      data: { ...snapshotData, unstaged: ['README.md'] },
+    });
+    const { store, openChangePreviewForWorkspace } = makeStore({
+      appInfo: currentWsAppInfo as never,
+      recentWorkspaces: [{ id: 'ws-current', path: '/current', rootPath: '/current' }],
+    });
+    store.setState({
+      selectedChangePreviewPath: 'README.md',
+      selectedChangePreviewWorkspaceId: 'ws-current',
+      selectedChangePreviewWorkspacePath: '/current',
+      changePreview: { path: 'README.md' } as never,
+      changePreviewLoading: false,
+    } as never);
+    await store.getState().fetchGitStatus();
+    expect(openChangePreviewForWorkspace).toHaveBeenCalledWith('/current', 'README.md');
   });
 
   it('选中预览已不在快照中则清空归属（P4-R1-F3）', async () => {

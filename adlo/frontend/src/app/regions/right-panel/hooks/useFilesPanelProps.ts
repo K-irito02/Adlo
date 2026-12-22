@@ -11,6 +11,7 @@ import { isExternalWorkspaceId } from '@stores/actions/externalWorkspace';
 import { buildOutlineFromContent } from '@shared/outline';
 import { TEXT_HEAVY_PREVIEW_CHARS } from '@features/diff-viewer/diffCostTier';
 import { createEditorOutlineFollow, type OutlineFollow } from './editorOutlineFollow';
+import { useDebouncedFileEdit } from './useDebouncedFileEdit';
 import type { FilesPanelProps } from '../types';
 import type { RightPanelProps } from '@regions/RightPanel';
 import type { EditorRef } from '@stores/types';
@@ -89,8 +90,6 @@ export function useFilesPanelProps(
   const latestPatchApplication = useAppStore(useShallow((s) => s.latestPatchApplication));
 
   const [localSearchQuery, setLocalSearchQuery] = useState(searchQuery);
-  const editorDirtyTimerRef = useRef<number | undefined>(undefined);
-  const editorAutosaveTimerRef = useRef<number | undefined>(undefined);
   // 大纲跟手：防抖/选区守卫抽到 `editorOutlineFollow.ts`（可用 fake timers 直接测）。
   // 惰性初始化一次，回调内始终读 store 最新值（不捕获取渲染闭包）。
   const editorOutlineFollowRef = useRef<OutlineFollow | undefined>(undefined);
@@ -135,61 +134,30 @@ export function useFilesPanelProps(
     [standardEditorRef],
   );
 
-  const handleEditorChange = useCallback(
-    (value: string | undefined) => {
-      const pathAtEdit = selectedFilePath;
-      if (!pathAtEdit) {
-        return;
-      }
-      // P4 F13/N1：击键时刻锁定文件所属工作区（含路径，供自动保存显式传递，
-      // 跨工作区同名文件场景下守卫、键、落盘目标都不漂移）。
-      const wsIdAtEdit = selectedFileWorkspaceId;
-      const editingWorkspace = recentWorkspaces.find((w) => w.id === wsIdAtEdit);
-      // 外部文件的隐藏根以 externalFileRoots 为准（recentWorkspaces 会被整体替换）；
-      // 根不可解析时不得回退当前工作区，否则会写错同名文件。
-      const wsPathAtEdit =
+  const { handleEditorChange } = useDebouncedFileEdit({
+    relativePath: selectedFilePath,
+    workspaceId: selectedFileWorkspaceId,
+    // P4 F13/N1：击键时刻锁定文件所属工作区（含路径，供自动保存显式传递，
+    // 跨工作区同名文件场景下守卫、键、落盘目标都不漂移）。外部文件的隐藏根以
+    // externalFileRoots 为准（recentWorkspaces 会被整体替换）；根不可解析时避免
+    // 回退当前工作区，否则会写错同名文件。
+    resolveWorkspacePath: () => {
+      const editingWorkspace = recentWorkspaces.find((w) => w.id === selectedFileWorkspaceId);
+      return (
         editingWorkspace?.path ??
-        (wsIdAtEdit ? externalFileRoots[wsIdAtEdit] : undefined) ??
-        (isExternalWorkspaceId(wsIdAtEdit) ? undefined : appInfo?.currentWorkspace?.path);
-      // 存盘链内容来源：typing 文本同步暂存（Ctrl+S / 自动保存消费）。
-      actions.noteEditorText(pathAtEdit, value ?? '', wsIdAtEdit);
-      window.clearTimeout(editorDirtyTimerRef.current);
-      editorDirtyTimerRef.current = window.setTimeout(() => {
-        const state = useAppStore.getState();
-        if (state.selectedFilePath !== pathAtEdit) {
-          return;
-        }
-        // 脏比较读现值（事项 13 收敛）：闭包旧值在保存移动基线后会误判，
-        // 以暂存缓冲里的最新击键文本为准。
-        const current = peekPendingEditorText(pathAtEdit, wsIdAtEdit) ?? value ?? '';
-        const baseline = state.fileContent ?? '';
-        actions.notifyEditorBufferDirty(pathAtEdit, current !== baseline);
-      }, 300);
-      // 空闲自动保存（默认开启）：停顿 1s 落盘，灰点即清；工作区显式传递（P4 N1）。
-      window.clearTimeout(editorAutosaveTimerRef.current);
-      editorAutosaveTimerRef.current = window.setTimeout(() => {
-        if (useAppStore.getState().selectedFilePath !== pathAtEdit) {
-          return;
-        }
-        // 工作区根不可解析（外部隐藏工作区被刷新掉）时宁可不存，也不写错位置。
-        if (!wsPathAtEdit) {
-          return;
-        }
-        void actions.saveFile(pathAtEdit, wsPathAtEdit, { workspaceId: wsIdAtEdit });
-      }, 1000);
-      // 大纲跟手（文档大纲锚点）：打字停顿后按最新正文重建，不等保存/外部对账。
-      // 重型文本与打开路径同口径跳过大纲解析（避免巨型文件输入卡顿）。
-      editorOutlineFollowRef.current?.schedule(pathAtEdit, wsIdAtEdit);
+        (selectedFileWorkspaceId ? externalFileRoots[selectedFileWorkspaceId] : undefined) ??
+        (isExternalWorkspaceId(selectedFileWorkspaceId)
+          ? undefined
+          : appInfo?.currentWorkspace?.path)
+      );
     },
-    [
-      actions,
-      selectedFilePath,
-      selectedFileWorkspaceId,
-      recentWorkspaces,
-      externalFileRoots,
-      appInfo,
-    ],
-  );
+    getBaselineContent: () => useAppStore.getState().fileContent,
+    isStillActive: () => useAppStore.getState().selectedFilePath === selectedFilePath,
+    // 大纲跟手（文档大纲锚点）：打字停顿后按最新正文重建，不等保存/外部对账。
+    onAfterEdit: (path, wsId) => {
+      editorOutlineFollowRef.current?.schedule(path, wsId);
+    },
+  });
 
   const handleOpenFile = useCallback(
     (path: string) => {
@@ -308,10 +276,7 @@ export function useFilesPanelProps(
 
   useEffect(
     () => () => {
-      // 切文件/切工作区时三个跟手都清（大纲定时器此前只在路径变化时清，跨工作区
-      // 同相对路径切换会漏清）。
-      window.clearTimeout(editorDirtyTimerRef.current);
-      window.clearTimeout(editorAutosaveTimerRef.current);
+      // 切文件/切工作区时大纲跟手取消（防抖/自动保存定时器由 useDebouncedFileEdit 清理）。
       editorOutlineFollowRef.current?.cancel();
     },
     [selectedFilePath, selectedFileWorkspaceId],
@@ -320,14 +285,11 @@ export function useFilesPanelProps(
   // 关闭前 best-effort 落盘：异步桥接未必写完才退出，日常由空闲自动保存兜底。
   useEffect(() => {
     const onBeforeUnload = () => {
-      window.clearTimeout(editorDirtyTimerRef.current);
-      window.clearTimeout(editorAutosaveTimerRef.current);
       void useAppStore.getState().saveDirtyEditors();
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       window.removeEventListener('beforeunload', onBeforeUnload);
-      window.clearTimeout(editorAutosaveTimerRef.current);
     };
   }, []);
 

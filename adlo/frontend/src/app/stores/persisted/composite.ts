@@ -57,11 +57,33 @@ function readArrayInput<T>(
   return raw === undefined ? [] : readObjectArray<T>(isItem)(raw);
 }
 
-/** 恢复期统一清洗：坏 URL（盘符伪主机）回落，其余原样保留引用同一性。 */
-function sanitizeTabs<T extends { url: string }>(tabs: T[]): T[] {
+/**
+ * 恢复期清洗：坏 URL（盘符伪主机）回落；播放/静音/下载是 WebView 运行时状态，
+ * 重启后新 WebView 尚未产生任何音频事件，需要从干净状态重新接收事件（避免残留
+ * 「正在播放」动画或静音图标）。
+ */
+function sanitizeTabs<
+  T extends {
+    url: string;
+    isPlayingAudio?: boolean;
+    isAudioMuted?: boolean;
+    isDownloading?: boolean;
+  },
+>(tabs: T[]): T[] {
   return tabs.map((tab) => {
     const url = sanitizeRestoredBrowserUrl(tab.url);
-    return url === tab.url ? tab : { ...tab, url };
+    const runtimeClean =
+      tab.isPlayingAudio === false && tab.isAudioMuted === false && tab.isDownloading === false;
+    if (url === tab.url && runtimeClean) {
+      return tab;
+    }
+    return {
+      ...tab,
+      ...(url === tab.url ? {} : { url }),
+      isPlayingAudio: false,
+      isAudioMuted: false,
+      isDownloading: false,
+    };
   });
 }
 

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   normalizeWorkspaceRelativePath,
+  scopedFileKey,
   mergeDirtyEditorPaths,
+  removeDirtyEditorPath,
+  removeDirtyEditorPathTree,
+  dirtyEditorPathsForWorkspace,
+  buildDirtyPathsByWorkspace,
+  dirtyEditorPathsForServer,
+  filterDirtyEditorPathsForWorkspace,
+  findWorkspaceIdByPathOrRoot,
   filterDiagnosticsForPath,
   detectEditorLanguage,
   findFirstDiagnostic,
@@ -30,38 +38,83 @@ describe('workspacePaths', () => {
     });
   });
 
-  describe('mergeDirtyEditorPaths', () => {
-    it('adds path when isDirty is true', () => {
-      const result = mergeDirtyEditorPaths(['file1.ts'], 'file2.ts', true);
-      expect(result).toContain('file2.ts');
-      expect(result).toContain('file1.ts');
+  describe('dirty editor path scope helpers', () => {
+    it('keys dirty marks by workspace and relative path', () => {
+      expect(scopedFileKey('ws-1', 'src\\a.ts')).toBe('ws-1:src/a.ts');
+      const result = mergeDirtyEditorPaths([], 'ws-1', 'src\\a.ts', true);
+      expect(result).toEqual(['ws-1:src/a.ts']);
     });
 
-    it('removes path when isDirty is false', () => {
-      const result = mergeDirtyEditorPaths(['file1.ts', 'file2.ts'], 'file1.ts', false);
-      expect(result).not.toContain('file1.ts');
-      expect(result).toContain('file2.ts');
+    it('keeps the same relative path in two workspaces as separate dirty entries', () => {
+      const wt = mergeDirtyEditorPaths([], 'ws-wt', 'README.md', true);
+      expect(dirtyEditorPathsForWorkspace(wt, 'ws-wt')).toEqual(new Set(['README.md']));
+      expect(dirtyEditorPathsForWorkspace(wt, 'ws-main')).toEqual(new Set());
+      const both = mergeDirtyEditorPaths(wt, 'ws-main', 'README.md', true);
+      expect(both).toHaveLength(2);
     });
 
-    it('handles empty current array', () => {
-      const result = mergeDirtyEditorPaths([], 'file.ts', true);
-      expect(result).toContain('file.ts');
+    it('removes only the matching workspace entry', () => {
+      const current = ['ws-wt:README.md', 'ws-main:README.md'];
+      expect(removeDirtyEditorPath(current, 'ws-wt', 'README.md')).toEqual(['ws-main:README.md']);
     });
 
-    it('normalizes paths when merging', () => {
-      const result = mergeDirtyEditorPaths(['file1.ts'], 'file2.ts', true);
-      expect(result.every((p) => !p.includes('\\'))).toBe(true);
+    it('removes exact path and descendants only in the target workspace', () => {
+      const current = ['ws-1:src', 'ws-1:src/a.ts', 'ws-1:src2/a.ts', 'ws-2:src/a.ts'];
+      expect(removeDirtyEditorPathTree(current, 'ws-1', 'src')).toEqual([
+        'ws-1:src2/a.ts',
+        'ws-2:src/a.ts',
+      ]);
     });
 
-    it('returns current unchanged for empty path', () => {
-      const current = ['file.ts'];
-      const result = mergeDirtyEditorPaths(current, '', true);
-      expect(result).toEqual(current);
+    it('builds per-workspace dirty sets from scoped keys', () => {
+      const byWorkspace = buildDirtyPathsByWorkspace(
+        ['ws-1:README.md', 'ws-2:README.md', 'ws-2:src/a.ts'],
+        [{ id: 'ws-1' }, { id: 'ws-2' }, { id: 'ws-3' }],
+      );
+      expect(byWorkspace.get('ws-1')).toEqual(new Set(['README.md']));
+      expect(byWorkspace.get('ws-2')).toEqual(new Set(['README.md', 'src/a.ts']));
+      expect(byWorkspace.get('ws-3')).toEqual(new Set());
     });
 
-    it('handles duplicate paths', () => {
-      const result = mergeDirtyEditorPaths(['file.ts', 'file.ts'], 'file.ts', true);
-      expect(result.filter((p) => p === 'file.ts').length).toBe(1);
+    it('sends only the current workspace relative paths to the server', () => {
+      expect(
+        dirtyEditorPathsForServer(
+          ['ws-main:README.md', 'ws-wt:README.md', 'ws-wt:src/a.ts'],
+          'ws-main',
+        ),
+      ).toEqual(['README.md']);
+    });
+
+    it('filters out a removed workspace without touching other workspaces', () => {
+      expect(
+        filterDirtyEditorPathsForWorkspace(['ws-1:README.md', 'ws-2:README.md'], 'ws-1'),
+      ).toEqual(['ws-2:README.md']);
+    });
+
+    it('removes a dirty mark when isDirty is false only in the target workspace', () => {
+      expect(mergeDirtyEditorPaths(['ws-1:a.ts', 'ws-2:a.ts'], 'ws-1', 'a.ts', false)).toEqual([
+        'ws-2:a.ts',
+      ]);
+    });
+
+    it('dedupes repeated dirty marks for the same workspace and path', () => {
+      const once = mergeDirtyEditorPaths([], 'ws-1', 'a.ts', true);
+      expect(mergeDirtyEditorPaths(once, 'ws-1', 'a.ts', true)).toEqual(['ws-1:a.ts']);
+    });
+
+    it('finds workspace ids by path or rootPath', () => {
+      const workspaces = [
+        { id: 'ws-1', path: '/repo', rootPath: '/repo-root' },
+        { id: 'ws-2', path: '/other' },
+      ];
+      expect(findWorkspaceIdByPathOrRoot(workspaces, '/repo')).toBe('ws-1');
+      expect(findWorkspaceIdByPathOrRoot(workspaces, '/repo-root')).toBe('ws-1');
+      expect(findWorkspaceIdByPathOrRoot(workspaces, '/missing')).toBeUndefined();
+    });
+
+    it('handles empty path without changing current marks', () => {
+      const current = ['ws-1:file.ts'];
+      expect(mergeDirtyEditorPaths(current, 'ws-1', '', true)).toEqual(current);
     });
   });
 

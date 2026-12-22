@@ -99,7 +99,6 @@ export function useChangesPanelState(props: ChangesPanelProps) {
     changeCounts,
     totalChangeCount,
     totalChangesStats,
-    dirtyPathsSet,
   } = useChangesFilters({
     activePatchSet,
     collapsedPatchHunkIds,
@@ -113,7 +112,6 @@ export function useChangesPanelState(props: ChangesPanelProps) {
     gitSnapshots,
     activePatchSets,
     expandedChangesTreePaths,
-    dirtyEditorPaths: props.dirtyEditorPaths,
   });
 
   const {
@@ -356,7 +354,7 @@ export function useChangesPanelState(props: ChangesPanelProps) {
     changeCounts,
     totalChangeCount,
     totalChangesStats,
-    dirtyPathsSet,
+    dirtyEditorPaths: props.dirtyEditorPaths,
     handleToggleExpand: onToggleExpand,
     handleExpandAll,
     handleCollapseAll,

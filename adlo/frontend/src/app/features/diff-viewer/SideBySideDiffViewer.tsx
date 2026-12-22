@@ -24,6 +24,7 @@ import {
   COLLAPSE_UNCHANGED_CONFIG,
 } from './sharedExtensions';
 import { buildCollapsedUnchangedRanges, getMergeChunks } from './diffViewerUtils';
+import { normalizeEditorDocText } from './editorDocSync';
 import { createScrollSync } from './scrollSync';
 import { setupDiffResizer } from './useDiffResizer';
 import { useTCopy } from '@app/i18n/useTCopy';
@@ -41,6 +42,7 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
   fileKey,
   collapseUnchanged,
   onMount,
+  onChange,
   extraExtensions,
   onCollapsedUnchangedRangesChange,
 }: {
@@ -55,6 +57,7 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
   fileKey?: string;
   collapseUnchanged: boolean;
   onMount?: (editor: DiffEditorRef | EditorRef) => void;
+  onChange?: (value: string) => void;
   extraExtensions: Extension[];
   onCollapsedUnchangedRangesChange?: (ranges: PreviewDiffCollapsedRange[]) => void;
 }) {
@@ -77,8 +80,6 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
   const isDegraded = costTier === 'degraded';
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mergeViewRef = useRef<MergeView | null>(null);
-  const mergeViewARef = useRef<EditorView | null>(null);
-  const mergeViewBRef = useRef<EditorView | null>(null);
   const [editorViewA, setEditorViewA] = useState<EditorView | null>(null);
   const [editorViewB, setEditorViewB] = useState<EditorView | null>(null);
   const expandedCollapsedLinesRef = useRef<Set<number>>(new Set());
@@ -99,8 +100,13 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
 
   const onMountRef = useRef(onMount);
   onMountRef.current = onMount;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
   const onCollapsedRef = useRef(onCollapsedUnchangedRangesChange);
   onCollapsedRef.current = onCollapsedUnchangedRangesChange;
+  const modifiedRef = useRef(modified);
+  modifiedRef.current = modified;
+  const programmaticSyncRef = useRef(false);
 
   // 先加载语言扩展，完成后才允许创建编辑器；重型直接 plaintext，不解析巨型文档。
   useEffect(() => {
@@ -138,7 +144,22 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
   );
 
   // 扩展配置 - 语言扩展直接包含在内；重型传空（plaintext，见上）。
-  const sharedExts = useMemo(
+  // 原稿（左/旧）恒只读；修改稿（右/新）跟随 readOnly，编辑模式下可改当前文件。
+  const sharedExtsOriginal = useMemo(
+    () =>
+      buildSharedExtensions(
+        language,
+        theme,
+        true,
+        lineNumbersEnabled,
+        wordWrap,
+        cmPhrases,
+        isHeavy ? [] : langExtensions,
+        foldTitles,
+      ),
+    [language, theme, lineNumbersEnabled, wordWrap, cmPhrases, foldTitles, isHeavy, langExtensions],
+  );
+  const sharedExtsModified = useMemo(
     () =>
       buildSharedExtensions(
         language,
@@ -195,11 +216,14 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
 
     expandedCollapsedLinesRef.current = new Set();
 
-    const aExts: Extension[] = [...sharedExts];
+    const aExts: Extension[] = [...sharedExtsOriginal];
     const bExts: Extension[] = [
-      ...sharedExts,
+      ...sharedExtsModified,
       ...extraExtensions,
       EditorView.updateListener.of((update) => {
+        if (update.docChanged && !programmaticSyncRef.current) {
+          onChangeRef.current?.(update.state.doc.toString());
+        }
         const expandedLines = update.transactions
           .flatMap((transaction) => transaction.effects)
           .filter((effect) => effect.is(uncollapseUnchanged))
@@ -215,7 +239,7 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
 
     const mv = new MergeView({
       a: { doc: original, extensions: aExts },
-      b: { doc: modified, extensions: bExts },
+      b: { doc: modifiedRef.current, extensions: bExts },
       parent: containerRef.current,
       collapseUnchanged: collapseUnchanged ? COLLAPSE_UNCHANGED_CONFIG : undefined,
       // 关闭「行号」时 merge 变更条 gutter 也必须一并消失（见 cm-overrides.css 同名注释）。
@@ -229,8 +253,6 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
     const resizerCleanup = setupDiffResizer(mv);
 
     mergeViewRef.current = mv;
-    mergeViewARef.current = mv.a;
-    mergeViewBRef.current = mv.b;
     setEditorViewA(mv.a);
     setEditorViewB(mv.b);
     emitCollapsedUnchangedRanges(mv.b);
@@ -246,8 +268,6 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
         mergeViewRef.current.destroy();
         mergeViewRef.current = null;
       }
-      mergeViewARef.current = null;
-      mergeViewBRef.current = null;
       setEditorViewA(null);
       setEditorViewB(null);
       onCollapsedRef.current?.([]);
@@ -256,8 +276,8 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
     editorReady,
     language,
     original,
-    modified,
-    sharedExts,
+    sharedExtsOriginal,
+    sharedExtsModified,
     extraExtensions,
     collapseUnchanged,
     emitCollapsedUnchangedRanges,
@@ -268,6 +288,26 @@ export const SideBySideDiffViewer = memo(function SideBySideDiffViewer({
     // merge gutter 是构造期选项：行号开关切换必须重建 MergeView。
     lineNumbersEnabled,
   ]);
+
+  // 同一文件的外部正文更新优先原位同步进修改侧；切换文件仍按原稿/扩展变化重建视图。
+  useEffect(() => {
+    const mv = mergeViewRef.current;
+    if (!mv) {
+      return;
+    }
+    const normalized = normalizeEditorDocText(modified);
+    if (mv.b.state.doc.toString() === normalized) {
+      return;
+    }
+    programmaticSyncRef.current = true;
+    try {
+      mv.b.dispatch({
+        changes: { from: 0, to: mv.b.state.doc.length, insert: normalized },
+      });
+    } finally {
+      programmaticSyncRef.current = false;
+    }
+  }, [modified]);
 
   useEffect(() => {
     const mv = mergeViewRef.current;

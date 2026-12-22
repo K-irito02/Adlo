@@ -1,6 +1,8 @@
 export const fileZh = {
   filePreview: '文件预览',
   fileEdit: '编辑文件',
+  filePreviewReadOnlyToast: '请切换为「编辑文件」状态',
+  fileDeletedReadOnlyToast: '文件已删除，无法编辑',
   markdownThemeTooltip: 'Markdown 主题',
   markdownThemeLight: '浅色',
   markdownThemeLightColorblind: '浅色色盲友好',

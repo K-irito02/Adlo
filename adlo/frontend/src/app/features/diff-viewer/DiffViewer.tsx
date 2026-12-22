@@ -29,6 +29,8 @@ export interface DiffViewerProps {
   /** 文件所属工作区；与 fileKey 一起构成重型确认记忆的键（缺省按空工作区）。 */
   workspaceId?: string;
   onMount?: (editor: DiffEditorRef | EditorRef) => void;
+  /** readOnly=false 时修改侧（当前内容）的正文变化回调。 */
+  onChange?: (value: string) => void;
   extensions?: Extension[];
   onCollapsedUnchangedRangesChange?: (ranges: PreviewDiffCollapsedRange[]) => void;
 }
@@ -57,6 +59,7 @@ export const DiffViewer = memo(function DiffViewer({
   fileKey,
   workspaceId,
   onMount,
+  onChange,
   extensions: extraExtensions = [],
   onCollapsedUnchangedRangesChange,
 }: DiffViewerProps) {
@@ -118,6 +121,7 @@ export const DiffViewer = memo(function DiffViewer({
       fileKey={fileKey}
       collapseUnchanged={collapseUnchanged}
       onMount={onMount}
+      onChange={onChange}
       extraExtensions={extraExtensions}
       onCollapsedUnchangedRangesChange={onCollapsedUnchangedRangesChange}
     />
@@ -134,6 +138,7 @@ export const DiffViewer = memo(function DiffViewer({
       fileKey={fileKey}
       collapseUnchanged={collapseUnchanged}
       onMount={onMount}
+      onChange={onChange}
       extraExtensions={extraExtensions}
       onCollapsedUnchangedRangesChange={onCollapsedUnchangedRangesChange}
     />

@@ -20,7 +20,8 @@ import {
   isLegacyOfficeFile,
   usesBinaryMediaChannel,
 } from '../../regions/right-panel/fileTypeRouter';
-import { normalizeWorkspaceRelativePath } from '@utils/workspacePaths';
+import { removeDirtyEditorPath } from '@utils/workspacePaths';
+import { syncEditorDirtyPathsToServer } from '../editorDirtyPathsSync';
 import {
   fileRequestSeq,
   changePreviewRequestSeq,
@@ -127,12 +128,13 @@ export async function openFileGeneric(
       (document.content.length > TEXT_HEAVY_PREVIEW_CHARS
         ? []
         : buildOutlineFromContent(document.content, relativePath));
-    const norm = normalizeWorkspaceRelativePath(relativePath);
     set((state: StoreState) => {
-      const nextDirty = state.dirtyEditorPaths.filter(
-        (p) => normalizeWorkspaceRelativePath(p) !== norm,
+      const nextDirty = removeDirtyEditorPath(
+        state.dirtyEditorPaths,
+        config.workspaceId,
+        relativePath,
       );
-      void window.digitalLife.workspace.setEditorDirtyPaths(nextDirty);
+      syncEditorDirtyPathsToServer(state, nextDirty);
       return {
         openTabs: state.openTabs.some((tab) => tab.path === relativePath)
           ? state.openTabs
@@ -241,12 +243,13 @@ export async function openMediaFileGeneric(
   // 直接落占位文档；渲染层按 fileName 给转存指引。lastModifiedAt 取此刻
   // （占位文档不参与外部变更比对，可接受）。
   if (isLegacyOfficeFile(relativePath)) {
-    const norm = normalizeWorkspaceRelativePath(relativePath);
     set((state: StoreState) => {
-      const nextDirty = state.dirtyEditorPaths.filter(
-        (p) => normalizeWorkspaceRelativePath(p) !== norm,
+      const nextDirty = removeDirtyEditorPath(
+        state.dirtyEditorPaths,
+        config.workspaceId,
+        relativePath,
       );
-      void window.digitalLife.workspace.setEditorDirtyPaths(nextDirty);
+      syncEditorDirtyPathsToServer(state, nextDirty);
       return {
         openTabs: state.openTabs.some((tab) => tab.path === relativePath)
           ? state.openTabs
@@ -304,10 +307,12 @@ export async function openMediaFileGeneric(
     return false;
   }
   set((state: StoreState) => {
-    const nextDirty = state.dirtyEditorPaths.filter(
-      (p) => normalizeWorkspaceRelativePath(p) !== normalizeWorkspaceRelativePath(relativePath),
+    const nextDirty = removeDirtyEditorPath(
+      state.dirtyEditorPaths,
+      config.workspaceId,
+      relativePath,
     );
-    void window.digitalLife.workspace.setEditorDirtyPaths(nextDirty);
+    syncEditorDirtyPathsToServer(state, nextDirty);
     return {
       openTabs: state.openTabs.some((tab) => tab.path === relativePath)
         ? state.openTabs
@@ -351,6 +356,7 @@ export async function openChangePreviewGeneric(
     set({
       selectedChangePreviewPath: relativePath,
       selectedChangePreviewWorkspaceId: config.workspaceId,
+      selectedChangePreviewWorkspacePath: config.workspacePath,
       changePreview: undefined,
       changePreviewMedia: null,
       changePreviewMediaLoading: true,
@@ -420,6 +426,7 @@ export async function openChangePreviewGeneric(
     set({
       selectedChangePreviewPath: relativePath,
       selectedChangePreviewWorkspaceId: config.workspaceId,
+      selectedChangePreviewWorkspacePath: config.workspacePath,
       changePreview: cachedPreview,
       changePreviewLoading: false,
       changePreviewMedia: null,
@@ -452,6 +459,7 @@ export async function openChangePreviewGeneric(
     set({
       selectedChangePreviewPath: relativePath,
       selectedChangePreviewWorkspaceId: config.workspaceId,
+      selectedChangePreviewWorkspacePath: config.workspacePath,
       changePreviewLoading: false,
       changePreviewMedia: null,
       changePreviewMediaLoading: false,
@@ -474,6 +482,7 @@ export async function openChangePreviewGeneric(
   set({
     selectedChangePreviewPath: relativePath,
     selectedChangePreviewWorkspaceId: config.workspaceId,
+    selectedChangePreviewWorkspacePath: config.workspacePath,
     changePreviewLoading: false,
     changePreviewMedia: null,
     changePreviewMediaLoading: false,

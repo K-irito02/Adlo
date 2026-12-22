@@ -20,7 +20,6 @@ import type { EditorRef, DiffEditorRef } from '@stores/types';
 import { categorizeFile } from '@regions/right-panel/fileTypeRouter';
 import { visibleWorkspacesOf } from '@regions/right-panel/visibleWorkspaces';
 import { revealEditorLineSafely, revealSourceLine } from '@features/preview/revealSourceLine';
-import { normalizeWorkspaceRelativePath } from '@app/utils/workspacePaths';
 
 export function findCollapsedSectionStart(view: EditorView, targetLine: number): number | null {
   const margin = 3;
@@ -195,10 +194,6 @@ export function computeTotalChangesStats(
     }
   }
   return { staged, unstaged, untracked };
-}
-
-export function computeDirtyPathsSet(dirtyEditorPaths: string[]): Set<string> {
-  return new Set(dirtyEditorPaths.map((p) => normalizeWorkspaceRelativePath(p)));
 }
 
 export function computeFilteredChangeEntries(

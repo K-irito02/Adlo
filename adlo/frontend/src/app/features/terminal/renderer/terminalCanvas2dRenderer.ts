@@ -50,17 +50,23 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
   }
 
   resize(width: number, height: number, dpr: number): void {
-    const safeWidth = Math.max(1, Math.floor(width));
-    const safeHeight = Math.max(1, Math.floor(height));
+    const safeWidth = Math.max(1, width);
+    const safeHeight = Math.max(1, height);
     const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
-    if (this.width === safeWidth && this.height === safeHeight && this.dpr === safeDpr) {
+    const backingWidth = Math.max(1, Math.round(safeWidth * safeDpr));
+    const backingHeight = Math.max(1, Math.round(safeHeight * safeDpr));
+    const cssWidth = backingWidth / safeDpr;
+    const cssHeight = backingHeight / safeDpr;
+    if (this.width === cssWidth && this.height === cssHeight && this.dpr === safeDpr) {
       return;
     }
-    this.width = safeWidth;
-    this.height = safeHeight;
+    this.width = cssWidth;
+    this.height = cssHeight;
     this.dpr = safeDpr;
-    this.canvas.width = Math.max(1, Math.floor(safeWidth * safeDpr));
-    this.canvas.height = Math.max(1, Math.floor(safeHeight * safeDpr));
+    this.canvas.width = backingWidth;
+    this.canvas.height = backingHeight;
+    this.canvas.style.width = `${cssWidth}px`;
+    this.canvas.style.height = `${cssHeight}px`;
   }
 
   render(
@@ -161,11 +167,11 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
         if (style.invisible) {
           continue;
         }
-        const startX = run.x * cellWidth;
+        const startX = Math.round(run.x * cellWidth * this.dpr) / this.dpr;
         ctx.font = cellFontString(metrics, style);
         ctx.globalAlpha = style.faint ? 0.55 : 1;
         ctx.fillStyle = rgbCss(style.fg);
-        ctx.fillText(run.text, startX, top + baseline);
+        ctx.fillText(run.text, startX, Math.round((top + baseline) * this.dpr) / this.dpr);
         const textWidth = Math.max(run.columns * cellWidth, ctx.measureText(run.text).width);
         if (style.underline) {
           ctx.fillStyle = rgbCss(style.underlineColor ?? style.fg);

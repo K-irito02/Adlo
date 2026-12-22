@@ -19,7 +19,6 @@ import {
   computeChangesTreeData,
   computeChangeCounts,
   computeTotalChangesStats,
-  computeDirtyPathsSet,
   computeHasExpandedDirectories,
 } from './useChangesPanelStateUtils';
 import { useChangesPanelFilters } from './useChangesPanelFilters';
@@ -37,7 +36,6 @@ export interface UseChangesFiltersParams {
   gitSnapshots: Record<string, GitSnapshot>;
   activePatchSets: Record<string, PatchSet | undefined>;
   expandedChangesTreePaths: Record<string, TreeExpansion>;
-  dirtyEditorPaths: string[];
 }
 
 export function useChangesFilters(params: UseChangesFiltersParams) {
@@ -54,7 +52,6 @@ export function useChangesFilters(params: UseChangesFiltersParams) {
     gitSnapshots,
     activePatchSets,
     expandedChangesTreePaths,
-    dirtyEditorPaths,
   } = params;
   const changesNavigatorMode = useAppStore((s) => s.changesNavigatorMode);
   const changesNavigatorActiveWorkspaceId = useAppStore((s) => s.changesNavigatorActiveWorkspaceId);
@@ -196,8 +193,6 @@ export function useChangesFilters(params: UseChangesFiltersParams) {
     () => computeTotalChangesStats(visibleWorkspaces, gitSnapshots),
     [visibleWorkspaces, gitSnapshots],
   );
-  const dirtyPathsSet = useMemo(() => computeDirtyPathsSet(dirtyEditorPaths), [dirtyEditorPaths]);
-
   return {
     patchSummaries,
     changeEntries,
@@ -222,6 +217,5 @@ export function useChangesFilters(params: UseChangesFiltersParams) {
     changeCounts,
     totalChangeCount,
     totalChangesStats,
-    dirtyPathsSet,
   };
 }

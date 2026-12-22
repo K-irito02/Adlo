@@ -192,7 +192,6 @@ export function TerminalView({
 }: TerminalViewProps) {
   const { t, formatT } = useTCopy();
   const storeFontSize = useAppStore((s) => s.terminalFontSize);
-  const terminalAccessibilityLayer = useAppStore((s) => s.terminalAccessibilityLayer);
   const effectiveFontSize = clampTerminalFontSize(fontSize ?? storeFontSize);
   const effectiveFontFamily = useMemo(
     () => fontFamily ?? readTerminalFontFamilyFromCss(),
@@ -225,7 +224,6 @@ export function TerminalView({
   const terminalInputFocusedRef = useRef(false);
   const windowFocusedRef = useRef(true);
   const cursorBlinkVisibleRef = useRef(true);
-  const accessibilityLayerRef = useRef(terminalAccessibilityLayer);
   const semanticLayerRef = useRef<HTMLDivElement | null>(null);
   const semanticRowsRef = useRef<HTMLDivElement | null>(null);
   const semanticTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -244,6 +242,8 @@ export function TerminalView({
   const perfCanvasGeometryRef = useRef<{ width: number; height: number; dpr: number } | null>(null);
   const rendererRef = useRef<TerminalRenderer | null>(null);
   const metricsRef = useRef<TerminalMetrics>(measureTerminalMetrics(fontConfig));
+  const fontConfigRef = useRef(fontConfig);
+  fontConfigRef.current = fontConfig;
   const themeRef = useRef<TerminalRenderTheme>(readTerminalRenderTheme());
   const rafRef = useRef<number | null>(null);
   const dirtyRef = useRef(true);
@@ -291,7 +291,6 @@ export function TerminalView({
 
   callbacksRef.current = { onResize };
   hostVisibleRef.current = hostVisible;
-  accessibilityLayerRef.current = terminalAccessibilityLayer;
   sessionIdRef.current = sessionId;
 
   const effectiveTransport = useMemo<TerminalTransport | null>(() => {
@@ -384,7 +383,7 @@ export function TerminalView({
 
   const updateSemanticLayer = useCallback((): void => {
     semanticTimerRef.current = null;
-    if (!accessibilityLayerRef.current || isHiddenNow()) {
+    if (isHiddenNow()) {
       return;
     }
     const rows = semanticRowsRef.current;
@@ -437,7 +436,7 @@ export function TerminalView({
   }, [formatT, isHiddenNow, t]);
 
   const scheduleSemanticUpdate = useCallback((): void => {
-    if (!accessibilityLayerRef.current || isHiddenNow()) {
+    if (isHiddenNow()) {
       return;
     }
     if (semanticTimerRef.current !== null) {
@@ -454,20 +453,17 @@ export function TerminalView({
     }, wait);
   }, [isHiddenNow, updateSemanticLayer]);
 
+  // 语言切换时刷新光标描述文案（即使光标未移动）：取消待触发的旧语言节流 timer，
+  // 重置更新时刻让新闭包立即写入新文案。
   useEffect(() => {
-    accessibilityLayerRef.current = terminalAccessibilityLayer;
     if (semanticTimerRef.current !== null) {
       clearTimeout(semanticTimerRef.current);
       semanticTimerRef.current = null;
     }
     semanticLastCursorRef.current = '';
-    if (!terminalAccessibilityLayer) {
-      semanticLastTextRef.current = '';
-      return;
-    }
     semanticLastUpdateRef.current = 0;
     scheduleSemanticUpdate();
-  }, [terminalAccessibilityLayer, scheduleSemanticUpdate]);
+  }, [formatT, scheduleSemanticUpdate, t]);
 
   useEffect(
     () => () => {
@@ -493,8 +489,9 @@ export function TerminalView({
     if (!host || !renderer) {
       return;
     }
-    const width = host.clientWidth;
-    const height = host.clientHeight;
+    const rect = host.getBoundingClientRect();
+    const width = rect.width > 0 ? rect.width : host.clientWidth;
+    const height = rect.height > 0 ? rect.height : host.clientHeight;
     if (width <= 0 || height <= 0) {
       return;
     }
@@ -502,6 +499,11 @@ export function TerminalView({
       perfSessionIdRef.current = sessionIdRef.current;
     }
     const perfSessionId = perfSessionIdRef.current;
+    const liveDpr =
+      typeof window !== 'undefined' ? window.devicePixelRatio || 1 : metricsRef.current.dpr;
+    if (liveDpr !== metricsRef.current.dpr) {
+      metricsRef.current = measureTerminalMetrics(fontConfigRef.current, liveDpr);
+    }
     const metrics = metricsRef.current;
     renderer.resize(width, height, metrics.dpr);
     const previousGeometry = perfCanvasGeometryRef.current;
@@ -978,8 +980,9 @@ export function TerminalView({
     }
     const measureGrid = (): { cols: number; rows: number } | null => {
       const metrics = metricsRef.current;
-      const width = host.clientWidth;
-      const height = host.clientHeight;
+      const rect = host.getBoundingClientRect();
+      const width = rect.width > 0 ? rect.width : host.clientWidth;
+      const height = rect.height > 0 ? rect.height : host.clientHeight;
       if (width <= 0 || height <= 0 || metrics.cellWidth <= 0 || metrics.cellHeight <= 0) {
         return null;
       }
@@ -1009,7 +1012,7 @@ export function TerminalView({
     });
     const observer = new ResizeObserver(() => {
       // 每帧最多提交一次最新网格（controller 内 rAF 合并）；同时立即按宿主新尺寸
-      // 重设画布 backing store 并重绘当前网格，降低 canvas CSS 100% 拉伸旧帧的可能。
+      // 重设 backing store 与 CSS 像素尺寸并重绘当前网格，避免旧尺寸画布被拉伸。
       controller.requestFit();
       scheduleDraw();
     });
@@ -1909,31 +1912,29 @@ export function TerminalView({
           }}
         />
       </div>
-      {terminalAccessibilityLayer && (
-        <div
-          ref={semanticLayerRef}
-          data-terminal-semantic="true"
-          role="log"
-          aria-live="polite"
-          aria-atomic="false"
-          aria-relevant="additions text"
-          aria-label={t.terminalOutputLabel}
-          style={{
-            position: 'absolute',
-            width: 1,
-            height: 1,
-            padding: 0,
-            margin: -1,
-            overflow: 'hidden',
-            clip: 'rect(0, 0, 0, 0)',
-            clipPath: 'inset(50%)',
-            whiteSpace: 'nowrap',
-            border: 0,
-          }}
-        >
-          <div ref={semanticRowsRef} role="list" aria-label={t.terminalLinesLabel} />
-        </div>
-      )}
+      <div
+        ref={semanticLayerRef}
+        data-terminal-semantic="true"
+        role="log"
+        aria-live="polite"
+        aria-atomic="false"
+        aria-relevant="additions text"
+        aria-label={t.terminalOutputLabel}
+        style={{
+          position: 'absolute',
+          width: 1,
+          height: 1,
+          padding: 0,
+          margin: -1,
+          overflow: 'hidden',
+          clip: 'rect(0, 0, 0, 0)',
+          clipPath: 'inset(50%)',
+          whiteSpace: 'nowrap',
+          border: 0,
+        }}
+      >
+        <div ref={semanticRowsRef} role="list" aria-label={t.terminalLinesLabel} />
+      </div>
       {searchOpen && (
         <div
           data-terminal-search="true"

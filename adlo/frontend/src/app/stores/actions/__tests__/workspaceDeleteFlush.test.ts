@@ -21,7 +21,7 @@ function makeStore() {
       fileMediaLoading: false,
       openTabs: [{ path: 'gone.txt' }],
       errorToasts: [],
-      dirtyEditorPaths: ['gone.txt'],
+      dirtyEditorPaths: ['ws-1:gone.txt'],
       externalFileChange: { path: 'gone.txt', lastModifiedAt: 1 },
       reportError: vi.fn(() => 'toast-id'),
       clearErrorToasts: vi.fn(),

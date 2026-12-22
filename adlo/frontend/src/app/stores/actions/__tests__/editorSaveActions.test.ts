@@ -75,6 +75,7 @@ function bridge() {
           updateFileContent: ReturnType<typeof vi.fn>;
           readFile: ReturnType<typeof vi.fn>;
           setEditorDirtyPaths: ReturnType<typeof vi.fn>;
+          getChangePreviewForWorkspace: ReturnType<typeof vi.fn>;
         };
       };
     }
@@ -94,6 +95,18 @@ describe('saveFile', () => {
         updateFileContent: vi.fn(),
         readFile: vi.fn(),
         setEditorDirtyPaths: vi.fn(async () => ({ ok: true, data: true })),
+        getChangePreviewForWorkspace: vi.fn(async () => ({
+          ok: true,
+          data: {
+            path: 'note.txt',
+            status: 'modified',
+            changeKind: 'modified',
+            baseExists: true,
+            currentExists: true,
+            baseContent: 'v1\n',
+            currentContent: 'v2\n',
+          },
+        })),
       },
     });
   });
@@ -136,7 +149,7 @@ describe('saveFile', () => {
 
   it('脏而无暂存：不清盘、只清过期标记（防旧基线回写）', async () => {
     const { store } = makeStore();
-    store.setState({ dirtyEditorPaths: ['note.txt'] });
+    store.setState({ dirtyEditorPaths: ['ws-1:note.txt'] });
     const state = store.getState() as unknown as { saveFile: () => Promise<boolean> };
     const ok = await state.saveFile();
     expect(ok).toBe(true);
@@ -144,6 +157,74 @@ describe('saveFile', () => {
     expect(
       (store.getState() as unknown as { dirtyEditorPaths: string[] }).dirtyEditorPaths,
     ).toEqual([]);
+  });
+
+  it('跨工作区保存：刷新目标工作区快照并按预览归属工作区重开 diff', async () => {
+    const { store, refreshGitSnapshot } = makeStore({
+      recentWorkspaces: [
+        { id: 'ws-1', path: '/repo' },
+        { id: 'ws-2', path: '/repo2', rootPath: '/repo2' },
+      ],
+    });
+    store.setState({
+      selectedChangePreviewPath: 'note.txt',
+      selectedChangePreviewWorkspaceId: 'ws-2',
+      selectedChangePreviewWorkspacePath: '/repo2',
+      changePreview: {
+        path: 'note.txt',
+        baseContent: 'v1\n',
+        currentContent: 'v2\n',
+      } as never,
+    });
+    const state = store.getState() as {
+      noteEditorText: (path: string, text: string, ws?: string) => void;
+      saveFile: (
+        path: string,
+        wsPath?: string,
+        options?: { workspaceId?: string },
+      ) => Promise<boolean>;
+    };
+    state.noteEditorText('note.txt', 'v2\n', 'ws-2');
+    bridge().updateFileContent.mockResolvedValue({
+      ok: true,
+      data: { path: 'note.txt', content: 'v2\n', lastModifiedAt: 2 },
+    });
+
+    const ok = await state.saveFile('note.txt', '/repo2', { workspaceId: 'ws-2' });
+    expect(ok).toBe(true);
+    expect(refreshGitSnapshot).toHaveBeenCalledWith('ws-2', '/repo2', { silent: true });
+    expect(bridge().getChangePreviewForWorkspace).toHaveBeenCalledWith('/repo2', 'note.txt');
+  });
+
+  it('保存当前工作区同名文件时不重开其它工作区的预览', async () => {
+    const { store } = makeStore({
+      recentWorkspaces: [
+        { id: 'ws-1', path: '/repo' },
+        { id: 'ws-2', path: '/repo2', rootPath: '/repo2' },
+      ],
+    });
+    store.setState({
+      selectedChangePreviewPath: 'note.txt',
+      selectedChangePreviewWorkspaceId: 'ws-2',
+      selectedChangePreviewWorkspacePath: '/repo2',
+      changePreview: { path: 'note.txt' } as never,
+    });
+    const state = store.getState() as {
+      noteEditorText: (path: string, text: string, ws?: string) => void;
+      saveFile: (path?: string, wsPath?: string) => Promise<boolean>;
+    };
+    state.noteEditorText('note.txt', 'v2\n', 'ws-1');
+    bridge().updateFileContent.mockResolvedValue({
+      ok: true,
+      data: { path: 'note.txt', content: 'v2\n', lastModifiedAt: 2 },
+    });
+
+    const ok = await state.saveFile();
+    expect(ok).toBe(true);
+    expect(bridge().getChangePreviewForWorkspace).not.toHaveBeenCalled();
+    const after = store.getState();
+    expect(after.selectedChangePreviewWorkspaceId).toBe('ws-2');
+    expect(after.selectedChangePreviewWorkspacePath).toBe('/repo2');
   });
 
   it('失败返回 false 并上报（草稿保留）', async () => {
@@ -197,6 +278,7 @@ describe('reconcileSelectedFile', () => {
     const openChangePreview = vi.fn(async () => {});
     store.setState({
       selectedChangePreviewPath: 'note.txt',
+      selectedChangePreviewWorkspaceId: 'ws-1',
       openChangePreview,
     });
     bridge().readFile.mockResolvedValue({
@@ -343,7 +425,7 @@ describe('reconcileSelectedFileAfterWorkspaceSwitch（事项5）', () => {
         noteEditorText: (p: string, t: string, ws?: string) => void;
       }
     ).noteEditorText('note.txt', 'v2\n', 'ws-old');
-    store.setState({ dirtyEditorPaths: ['note.txt'] });
+    store.setState({ dirtyEditorPaths: ['ws-old:note.txt'] });
     await switchAction(store).reconcileSelectedFileAfterWorkspaceSwitch();
     expect(bridge().readFile).not.toHaveBeenCalled();
     expect((store.getState() as unknown as { fileContent: string }).fileContent).toBe('v1\n');
@@ -574,7 +656,7 @@ describe('markExternalFileChange 方案A 跟手', () => {
         noteEditorText: (p: string, t: string, ws?: string) => void;
       }
     ).noteEditorText('note.txt', 'v2\n', 'ws-1');
-    store.setState({ dirtyEditorPaths: ['note.txt'] });
+    store.setState({ dirtyEditorPaths: ['ws-1:note.txt'] });
     bridge().readFile.mockResolvedValue({
       ok: true,
       data: { path: 'note.txt', content: 'v-ext\n', lastModifiedAt: 2 },
@@ -1039,7 +1121,7 @@ describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
         noteEditorText: (p: string, t: string, ws?: string) => void;
       }
     ).noteEditorText('note.txt', 'v2\n', 'ws-1');
-    store.setState({ dirtyEditorPaths: ['note.txt'] });
+    store.setState({ dirtyEditorPaths: ['ws-1:note.txt'] });
     bridge().readFile.mockResolvedValue({
       ok: true,
       data: { path: 'note.txt', content: 'v-batch\n', lastModifiedAt: 3 },
@@ -1208,7 +1290,7 @@ describe('resolveFileConflict 冲突裁决', () => {
       }
     ).noteEditorText('note.txt', 'v2\n');
     store.setState({
-      dirtyEditorPaths: ['note.txt'],
+      dirtyEditorPaths: ['ws-1:note.txt'],
       externalFileChange: { path: 'note.txt', lastModifiedAt: 99 },
       fileOpNotices: [
         {
@@ -1237,7 +1319,7 @@ describe('resolveFileConflict 冲突裁决', () => {
     expect(bridge().readFile).not.toHaveBeenCalled();
     expect(
       (store.getState() as unknown as { dirtyEditorPaths: string[] }).dirtyEditorPaths,
-    ).toEqual(['note.txt']);
+    ).toEqual(['ws-1:note.txt']);
   });
 
   it('mine：force 落盘覆盖磁盘', async () => {
@@ -1381,12 +1463,14 @@ describe('saveDirtyEditors 计数语义 (P4 F4/F14)', () => {
         ? { ok: true, data: { path, content: 'A\n', lastModifiedAt: 1 } }
         : { ok: false, error: { code: 'IO_ERROR', message: 'boom' } },
     );
-    store.setState({ dirtyEditorPaths: ['a.txt', 'b.txt', 'stale.txt'] });
+    store.setState({
+      dirtyEditorPaths: ['ws-1:a.txt', 'ws-1:b.txt', 'ws-1:stale.txt'],
+    });
     const result = await state.saveDirtyEditors();
     expect(result).toEqual({ saved: 1, failed: 1 });
     expect(
       (store.getState() as unknown as { dirtyEditorPaths: string[] }).dirtyEditorPaths,
-    ).toEqual(['b.txt']);
+    ).toEqual(['ws-1:b.txt']);
   });
 });
 
@@ -1413,7 +1497,7 @@ describe('reconcileSelectedFile 草稿优先', () => {
         noteEditorText: (p: string, t: string, ws?: string) => void;
       }
     ).noteEditorText('note.txt', 'v2\n', 'ws-1');
-    store.setState({ dirtyEditorPaths: ['note.txt'] });
+    store.setState({ dirtyEditorPaths: ['ws-1:note.txt'] });
     bridge().readFile.mockResolvedValue({
       ok: false,
       error: { code: 'NOT_FOUND', message: 'gone' },

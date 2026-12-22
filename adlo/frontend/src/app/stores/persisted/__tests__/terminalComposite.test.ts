@@ -65,23 +65,25 @@ describe('terminal composite hydration', () => {
   it('falls back for dirty view-preference values (non-boolean borders, non-number fontSize)', () => {
     localStorage.setItem('adl:terminal.showPaneBorders', JSON.stringify('yes'));
     localStorage.setItem('adl:terminal.showActiveHighlight', JSON.stringify(1));
-    localStorage.setItem('adl:terminal.accessibilityLayer', JSON.stringify('off'));
     localStorage.setItem('adl:terminal.fontSize', JSON.stringify('16'));
     const patch = hydrateAll().patch;
     expect(patch.terminalShowPaneBorders).toBe(true);
     expect(patch.terminalShowActiveHighlight).toBe(true);
-    expect(patch.terminalAccessibilityLayer).toBe(true);
     expect(patch.terminalFontSize).toBe(13);
   });
 
   it('replays legal persisted view preferences (false borders, boundary font sizes)', () => {
     localStorage.setItem('adl:terminal.showPaneBorders', JSON.stringify(false));
-    localStorage.setItem('adl:terminal.accessibilityLayer', JSON.stringify(false));
     localStorage.setItem('adl:terminal.fontSize', JSON.stringify(10));
     const first = hydrateAll().patch;
     expect(first.terminalShowPaneBorders).toBe(false);
-    expect(first.terminalAccessibilityLayer).toBe(false);
     expect(first.terminalFontSize).toBe(10);
+  });
+
+  it('ignores the removed accessibility-layer preference and never re-enables a persisted switch', () => {
+    localStorage.setItem('adl:terminal.accessibilityLayer', JSON.stringify(false));
+    const patch = hydrateAll().patch as Record<string, unknown>;
+    expect(patch).not.toHaveProperty('terminalAccessibilityLayer');
   });
 
   it('rounds a fractional persisted fontSize like the write path', () => {

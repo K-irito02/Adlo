@@ -68,6 +68,8 @@ await page.waitForSelector('.adl-multitree-entry__menu');
 ```
 
 > 菜单与「⋮ 更多操作」是同一份：包含「粘贴」。剪贴板为空时「粘贴」置灰；有内容时把剪切/复制的目录或文件放到该工作区根目录（同区走复制/移动，跨区走跨区复制/移动，失败保留剪贴板）。
+>
+> 未保存编辑的灰色圆点（`.adl-filetree__dirty-dot`）按工作区隔离：只显示在正在编辑文件所属工作区的节点上，其它工作区的同名文件不会串亮。
 
 #### 切换到工作区
 
@@ -280,6 +282,9 @@ await page.keyboard.type('new content');
 ```javascript
 await page.locator('.adl-tool-context__group--files-actions .adl-tool-context__iconbtn').first().click();
 ```
+
+- 「编辑文件」模式：文本/代码/Markdown 进入可编辑编辑器（空闲自动保存）；「预览文件」模式：只读预览（Markdown 渲染预览或只读代码视图）。
+- 预览模式下点击主内容区后尝试键入、删除、粘贴、剪切、拖放或输入法组字，会弹出 warning toast「请切换为「编辑文件」状态」，不修改文件；链接、媒体控件、滚动、选择与复制不受干扰。
 
 ### 自动保存与外部变更
 

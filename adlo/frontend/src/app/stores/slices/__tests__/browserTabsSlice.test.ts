@@ -3,6 +3,7 @@ import { createStore } from 'zustand/vanilla';
 import { createBrowserTabsSlice } from '../browserTabsSlice';
 import type { BrowserTabState } from '../browserTabsSlice';
 import { createBrowserHistorySlice } from '../browserHistorySlice';
+import { flushCrossSliceWrites } from '../../storageHelpers';
 
 function makeTab(id: string, overrides: Partial<BrowserTabState> = {}): BrowserTabState {
   return {
@@ -35,7 +36,9 @@ describe('browserTabsSlice - audio control', () => {
     expect(tab.isPlayingAudio).toBe(true);
   });
 
-  it('browserUpdateTabAudioState should update isAudioMuted and trigger persist', () => {
+  it('browserUpdateTabAudioState updates state without persisting runtime audio flags', () => {
+    flushCrossSliceWrites();
+    localStorage.clear();
     const store = createStore<any>((set, get) => ({
       ...createBrowserTabsSlice(set, get),
       browserTabs: [makeTab('tab-1')],
@@ -43,10 +46,13 @@ describe('browserTabsSlice - audio control', () => {
       browserActiveTabId: 'tab-1',
     }));
 
-    store.getState().browserUpdateTabAudioState('tab-1', undefined, true);
+    store.getState().browserUpdateTabAudioState('tab-1', true, true);
+    flushCrossSliceWrites();
 
     const tab = store.getState().browserTabs.find((t: any) => t.id === 'tab-1');
+    expect(tab.isPlayingAudio).toBe(true);
     expect(tab.isAudioMuted).toBe(true);
+    expect(localStorage.getItem('adl:browser.tabs')).toBeNull();
   });
 
   it('browserToggleTabMute should toggle isAudioMuted', () => {

@@ -6,7 +6,9 @@ import type {
 } from '@adlo/kernel';
 import type { StoreState } from './StoreState';
 import type { StoreApi } from 'zustand';
-import { normalizeWorkspaceRelativePath } from '../utils/workspacePaths';
+import { normalizeWorkspaceRelativePath, scopedFileKey } from '../utils/workspacePaths';
+
+export { scopedFileKey };
 import { AppError, errorCodeMap, fromIpcErrorCode } from '../../shared/typedErrors';
 import {
   clearEditorSaveState,
@@ -251,11 +253,6 @@ export function invalidateCachedPathTree(workspaceId: string, relativePath: stri
   }
 }
 
-/** 单真相源钥匙（事项 13 收敛）：文件/预览缓存只认这一种键。 */
-export function scopedFileKey(workspaceId: string | undefined, relativePath: string): string {
-  return `${workspaceId ?? 'global'}:${normalizeWorkspaceRelativePath(relativePath)}`;
-}
-
 /**
  * 文件读写 generation 守卫（事项 13 收敛）：同一路径的并发读/写按号排队，
  * 迟到的旧回复直接丢弃，不覆盖新鲜状态。保存落定即 bump，使其之前起飞的
@@ -317,6 +314,7 @@ export function clearedChangePreviewState() {
   return {
     selectedChangePreviewPath: undefined,
     selectedChangePreviewWorkspaceId: undefined,
+    selectedChangePreviewWorkspacePath: undefined,
     changePreview: undefined,
     changePreviewLoading: false,
     changePreviewMedia: null,

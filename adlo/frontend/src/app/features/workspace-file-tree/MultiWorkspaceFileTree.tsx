@@ -10,6 +10,9 @@ import { useTCopy } from '@i18n/useTCopy';
 import { useAppStore } from '@stores/slicedStore';
 import type { TreeExpansion } from '@stores/slices/uiSliceTypes';
 import { AddWorkspaceHint } from '../multi-workspace/AddWorkspaceHint';
+import { buildDirtyPathsByWorkspace } from '@utils/workspacePaths';
+
+const EMPTY_DIRTY_PATHS = new Set<string>();
 
 export interface MultiWorkspaceFileTreeProps {
   workspaces: RecentWorkspaceEntry[];
@@ -24,7 +27,7 @@ export interface MultiWorkspaceFileTreeProps {
   clickedPath: string | undefined;
   clickedWorkspaceId: string | undefined;
   expandedPaths: Record<string, TreeExpansion>;
-  dirtyPaths: Set<string>;
+  dirtyEditorPaths: string[];
   externalChangePath: string | undefined;
   onToggleExpand: (workspaceId: string) => void;
   onRefreshOne: (workspaceId: string) => void;
@@ -57,7 +60,7 @@ export function MultiWorkspaceFileTree({
   clickedPath,
   clickedWorkspaceId,
   expandedPaths,
-  dirtyPaths,
+  dirtyEditorPaths,
   externalChangePath,
   onToggleExpand,
   onRefreshOne,
@@ -89,6 +92,11 @@ export function MultiWorkspaceFileTree({
     return next;
   }, [workspaces, treeData, fileChildOrder]);
 
+  const dirtyPathsByWorkspace = useMemo(
+    () => buildDirtyPathsByWorkspace(dirtyEditorPaths, workspaces),
+    [dirtyEditorPaths, workspaces],
+  );
+
   const { indicator, handlers } = useWorkspaceTreeDnd(workspaces, orderedTreeData);
 
   const onClearSelection = useCallback(() => {
@@ -119,7 +127,7 @@ export function MultiWorkspaceFileTree({
             selectedFileWorkspaceId={selectedFileWorkspaceId}
             clickedPath={clickedWorkspaceId === workspace.id ? clickedPath : undefined}
             expandedPaths={expandedPaths[workspace.id]?.expanded ?? {}}
-            dirtyPaths={dirtyPaths}
+            dirtyPaths={dirtyPathsByWorkspace.get(workspace.id) ?? EMPTY_DIRTY_PATHS}
             externalChangePath={externalChangePath}
             onToggleExpand={() => onToggleExpand(workspace.id)}
             onSelectWorkspace={() => onSelectWorkspace(workspace.id)}
@@ -151,7 +159,7 @@ export function MultiWorkspaceFileTree({
       clickedPath,
       clickedWorkspaceId,
       expandedPaths,
-      dirtyPaths,
+      dirtyPathsByWorkspace,
       externalChangePath,
       onToggleExpand,
       onRefreshOne,

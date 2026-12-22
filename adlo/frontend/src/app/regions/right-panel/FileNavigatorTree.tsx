@@ -18,7 +18,7 @@ interface FileNavigatorTreeProps {
   clickedPath: string | undefined;
   clickedWorkspaceId: string | undefined;
   expandedPaths: Record<string, TreeExpansion>;
-  dirtyPaths: Set<string>;
+  dirtyEditorPaths: string[];
   externalChangePath: string | undefined;
   onToggleExpand: (workspaceId: string) => void;
   onRefreshOne: (workspaceId: string) => void;
@@ -51,7 +51,7 @@ const FileNavigatorTree = React.memo(function FileNavigatorTree({
   clickedPath,
   clickedWorkspaceId,
   expandedPaths,
-  dirtyPaths,
+  dirtyEditorPaths,
   externalChangePath,
   onToggleExpand,
   onRefreshOne,
@@ -86,7 +86,7 @@ const FileNavigatorTree = React.memo(function FileNavigatorTree({
         clickedPath={clickedPath}
         clickedWorkspaceId={clickedWorkspaceId}
         expandedPaths={expandedPaths}
-        dirtyPaths={dirtyPaths}
+        dirtyEditorPaths={dirtyEditorPaths}
         externalChangePath={externalChangePath}
         onToggleExpand={onToggleExpand}
         onRefreshOne={onRefreshOne}

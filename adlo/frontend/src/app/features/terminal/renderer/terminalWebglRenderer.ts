@@ -35,7 +35,6 @@ interface AtlasTile {
   sw: number;
   sh: number;
   cssWidth: number;
-  cssHeight: number;
 }
 
 interface PendingAtlasUpload {
@@ -126,7 +125,8 @@ function rasterizeRun(
   ctx.textBaseline = 'alphabetic';
   ctx.font = fontSpec;
   ctx.fillStyle = '#fff';
-  ctx.fillText(text, TEXTURE_PADDING, TEXTURE_PADDING + metrics.baseline * scale);
+  // 基线与 tile 起点对齐设备像素（fillText 的 y 取整），避免分数像素重采样发虚。
+  ctx.fillText(text, TEXTURE_PADDING, TEXTURE_PADDING + Math.round(metrics.baseline * scale));
 
   const tile: AtlasTile = {
     sx,
@@ -134,7 +134,6 @@ function rasterizeRun(
     sw: tileWidth,
     sh: tileHeight,
     cssWidth: measured.width / scale,
-    cssHeight: tileHeight / scale,
   };
   atlas.tiles.set(key, tile);
   atlas.pendingUploads.push({ sx, sy, canvas });
@@ -424,18 +423,27 @@ export class TerminalWebglRenderer implements TerminalRenderer {
   }
 
   resize(width: number, height: number, dpr: number): void {
-    const safeWidth = Math.max(1, Math.floor(width));
-    const safeHeight = Math.max(1, Math.floor(height));
+    const safeWidth = Math.max(1, width);
+    const safeHeight = Math.max(1, height);
     const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
-    if (this.width === safeWidth && this.height === safeHeight && this.dpr === safeDpr) {
+    const backingWidth = Math.max(1, Math.round(safeWidth * safeDpr));
+    const backingHeight = Math.max(1, Math.round(safeHeight * safeDpr));
+    // 画布 CSS 尺寸与 backing 像素严格保持 1:1 设备像素比例：若 CSS 100% 盒
+    // （可能含小数像素）与整数 backing 不匹配，浏览器会对整张 canvas 做双线性
+    // 重采样，导致整屏文字发虚。
+    const cssWidth = backingWidth / safeDpr;
+    const cssHeight = backingHeight / safeDpr;
+    if (this.width === cssWidth && this.height === cssHeight && this.dpr === safeDpr) {
       return;
     }
-    this.width = safeWidth;
-    this.height = safeHeight;
+    this.width = cssWidth;
+    this.height = cssHeight;
     this.dpr = safeDpr;
-    this.canvas.width = Math.max(1, Math.floor(safeWidth * safeDpr));
-    this.canvas.height = Math.max(1, Math.floor(safeHeight * safeDpr));
-    this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    this.canvas.width = backingWidth;
+    this.canvas.height = backingHeight;
+    this.canvas.style.width = `${cssWidth}px`;
+    this.canvas.style.height = `${cssHeight}px`;
+    this.gl.viewport(0, 0, backingWidth, backingHeight);
   }
 
   render(
@@ -565,17 +573,21 @@ export class TerminalWebglRenderer implements TerminalRenderer {
         const fontSpec = cellFontString(metrics, style, metrics.dpr);
         const key = `${fontSpec}\u0000${run.text}`;
         const tile = rasterizeRun(this.atlas, key, run.text, fontSpec, metrics);
-        const x = run.x * cellWidth - TEXTURE_PADDING / metrics.dpr;
-        const y = top;
         const color = rgba(style.fg, style.faint ? 0.55 : 1);
         if (tile) {
+          // 文本 quad 对齐设备像素网格，并按 tile 原生像素尺寸 1:1 绘制（不拉伸）：
+          // 浮点 cellWidth 会让 run 起点落在分数设备像素上，LINEAR 采样会把字形重采样发虚。
+          const deviceX = Math.round(run.x * cellWidth * metrics.dpr);
+          const deviceY = Math.round(y * cellHeight * metrics.dpr);
+          const x = (deviceX - TEXTURE_PADDING) / metrics.dpr;
+          const quadY = (deviceY - TEXTURE_PADDING) / metrics.dpr;
+          const width = tile.sw / metrics.dpr;
+          const height = tile.sh / metrics.dpr;
           const u0 = tile.sx / ATLAS_SIZE;
           const v0 = tile.sy / ATLAS_SIZE;
           const u1 = (tile.sx + tile.sw) / ATLAS_SIZE;
           const v1 = (tile.sy + tile.sh) / ATLAS_SIZE;
-          const width =
-            Math.max(run.columns * cellWidth, tile.cssWidth) + (TEXTURE_PADDING * 2) / metrics.dpr;
-          pushQuad(textured, x, y, width, tile.cssHeight, [u0, v0, u1, v1], color);
+          pushQuad(textured, x, quadY, width, height, [u0, v0, u1, v1], color);
         }
         if (style.underline) {
           const underline = style.underlineColor ?? style.fg;

@@ -114,7 +114,7 @@ describe('editor autosave race regressions', () => {
       saveFile: (path?: string, wsPath?: string) => Promise<boolean>;
     };
     state.noteEditorText('new.txt', 'hello', 'ws-1');
-    store.setState({ dirtyEditorPaths: ['new.txt'] });
+    store.setState({ dirtyEditorPaths: ['ws-1:new.txt'] });
     // 创建动作自身的 watcher 回声：磁盘内容仍是创建时的空内容、mtime 未变。
     bridge().readFile.mockResolvedValue({
       ok: true,
@@ -171,7 +171,7 @@ describe('editor autosave race regressions', () => {
     ).toBe('ws-2');
 
     state.noteEditorText('new.txt', 'hello', 'ws-2');
-    store.setState({ dirtyEditorPaths: ['new.txt'] });
+    store.setState({ dirtyEditorPaths: ['ws-2:new.txt'] });
     bridge().updateFileContent.mockResolvedValue({
       ok: true,
       data: { path: 'new.txt', content: 'hello', lastModifiedAt: 11 },
@@ -190,7 +190,7 @@ describe('editor autosave race regressions', () => {
       noteEditorText: (path: string, text: string, ws?: string) => void;
     };
     state.noteEditorText('note.txt', 'v2\n', 'ws-1');
-    store.setState({ dirtyEditorPaths: ['note.txt'] });
+    store.setState({ dirtyEditorPaths: ['ws-1:note.txt'] });
     bridge().readFile.mockResolvedValue({
       ok: true,
       data: { path: 'note.txt', content: 'external\n', lastModifiedAt: 3 },
@@ -225,7 +225,7 @@ describe('editor autosave race regressions', () => {
     });
 
     state.noteEditorText('note.txt', 'v2\n', 'ws-1');
-    store.setState({ dirtyEditorPaths: ['note.txt'] });
+    store.setState({ dirtyEditorPaths: ['ws-1:note.txt'] });
     const savePromise = state.saveFile('note.txt', undefined);
     await writeStarted.promise;
     state.noteEditorText('note.txt', 'v2\nv3\n', 'ws-1');
@@ -262,7 +262,7 @@ describe('editor autosave race regressions', () => {
       saveFile: (path?: string, wsPath?: string) => Promise<boolean>;
     };
     state.noteEditorText('note.txt', 'v2\n', 'ws-1');
-    store.setState({ dirtyEditorPaths: ['note.txt'] });
+    store.setState({ dirtyEditorPaths: ['ws-1:note.txt'] });
     bridge().readFile.mockResolvedValue({
       ok: true,
       data: { path: 'note.txt', content: 'external\n', lastModifiedAt: 3 },
@@ -290,7 +290,7 @@ describe('editor autosave race regressions', () => {
     };
     state.noteEditorText('note.txt', 'v2\n', 'ws-1');
     store.setState({
-      dirtyEditorPaths: ['note.txt'],
+      dirtyEditorPaths: ['ws-1:note.txt'],
       externalFileChange: { path: 'note.txt', lastModifiedAt: 99 },
     });
     bridge().readFile.mockResolvedValue({
@@ -381,7 +381,7 @@ describe('editor autosave race regressions', () => {
     });
 
     state.noteEditorText('note.txt', 'v2\n', 'ws-1');
-    store.setState({ dirtyEditorPaths: ['note.txt'] });
+    store.setState({ dirtyEditorPaths: ['ws-1:note.txt'] });
     const savePromise = state.saveFile('note.txt', undefined);
     // 等保存真正带着 v2 发出后，再模拟用户在途输入。
     await writeStarted.promise;
@@ -401,7 +401,7 @@ describe('editor autosave race regressions', () => {
     expect(peekPendingEditorText('note.txt', 'ws-1')).toBe('v2\nv3\n');
     expect(
       (store.getState() as unknown as { dirtyEditorPaths: string[] }).dirtyEditorPaths,
-    ).toContain('note.txt');
+    ).toContain('ws-1:note.txt');
   });
 
   it('写入期间被更新保存请求超车：旧响应不得清草稿或写基线', async () => {
@@ -421,7 +421,7 @@ describe('editor autosave race regressions', () => {
     });
 
     state.noteEditorText('note.txt', 'v2\n', 'ws-1');
-    store.setState({ dirtyEditorPaths: ['note.txt'] });
+    store.setState({ dirtyEditorPaths: ['ws-1:note.txt'] });
     const savePromise = state.saveFile('note.txt', undefined);
     await writeStarted.promise;
     // 写入在途时来了更新请求：旧响应必须被代际守卫丢弃。
@@ -436,7 +436,7 @@ describe('editor autosave race regressions', () => {
     expect(peekPendingEditorText('note.txt', 'ws-1')).toBe('v2\n');
     expect(
       (store.getState() as unknown as { dirtyEditorPaths: string[] }).dirtyEditorPaths,
-    ).toContain('note.txt');
+    ).toContain('ws-1:note.txt');
   });
 
   it('保存在途撤回旧基线：不得把新草稿当成已清脏而丢弃', async () => {
@@ -471,7 +471,7 @@ describe('editor autosave race regressions', () => {
     expect(peekPendingEditorText('note.txt', 'ws-1')).toBe('v1\n');
     expect(
       (store.getState() as unknown as { dirtyEditorPaths: string[] }).dirtyEditorPaths,
-    ).toContain('note.txt');
+    ).toContain('ws-1:note.txt');
   });
 
   it('仅有暂存、脏标尚未置位：reconcile 仍按草稿优先，不被磁盘覆盖', async () => {
@@ -660,7 +660,7 @@ describe('editor autosave race regressions', () => {
       lastModifiedAt: 1,
     });
     state.noteEditorText('note.txt', 'v2\n', 'ws-1');
-    store.setState({ dirtyEditorPaths: ['note.txt'] });
+    store.setState({ dirtyEditorPaths: ['ws-1:note.txt'] });
     bridge().readFile.mockResolvedValue({
       ok: true,
       data: { path: 'note.txt', content: 'external\n', lastModifiedAt: 3 },
@@ -694,7 +694,7 @@ describe('editor autosave race regressions', () => {
     };
     state.noteEditorText('note.txt', 'v2\n', 'ws-1');
     store.setState({
-      dirtyEditorPaths: ['note.txt'],
+      dirtyEditorPaths: ['ws-1:note.txt'],
       externalFileChange: { path: 'note.txt', lastModifiedAt: 99 },
     });
     bridge().readFile.mockResolvedValue({
@@ -751,7 +751,7 @@ describe('editor autosave race regressions', () => {
     });
     state.noteEditorText('note.txt', 'v2\n', 'ws-1');
     store.setState({
-      dirtyEditorPaths: ['note.txt'],
+      dirtyEditorPaths: ['ws-1:note.txt'],
       externalFileChange: { path: 'note.txt', lastModifiedAt: 99 },
     });
 
@@ -815,7 +815,7 @@ describe('editor autosave race regressions', () => {
     };
     state.noteEditorText('other.txt', 'draft\n', 'ws-2');
     store.setState({
-      dirtyEditorPaths: ['other.txt'],
+      dirtyEditorPaths: ['ws-2:other.txt'],
       externalFileChange: { path: 'other.txt', lastModifiedAt: 99 },
     });
     // 非选中文件的已知磁盘基线在按文件键控的文档缓存里。

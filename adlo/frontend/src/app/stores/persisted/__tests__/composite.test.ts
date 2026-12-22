@@ -62,6 +62,36 @@ describe('composite hydration is defensive', () => {
     expect(patch.browserTabs).toEqual([]);
   });
 
+  it('resets transient runtime audio/download flags restored from disk', () => {
+    localStorage.setItem(
+      'adl:browser.tabs',
+      JSON.stringify([
+        {
+          id: 'tab-music',
+          title: '网易云音乐',
+          url: 'https://music.163.com/',
+          isPlayingAudio: true,
+          isAudioMuted: true,
+          isDownloading: true,
+        },
+      ]),
+    );
+
+    const patch = hydrateAll().patch as Partial<Record<string, unknown>>;
+    const tabs = patch.browserTabs as {
+      id: string;
+      isPlayingAudio: boolean;
+      isAudioMuted: boolean;
+      isDownloading: boolean;
+    }[];
+    expect(tabs[0]).toMatchObject({
+      id: 'tab-music',
+      isPlayingAudio: false,
+      isAudioMuted: false,
+      isDownloading: false,
+    });
+  });
+
   it('keeps the tab shareProfile snapshot across a persistence round-trip', () => {
     localStorage.setItem(
       'adl:browser.tabs',

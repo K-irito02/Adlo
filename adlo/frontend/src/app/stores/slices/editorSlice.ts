@@ -44,6 +44,8 @@ export interface EditorSlice {
   selectedFileWorkspaceId?: string;
   selectedChangePreviewPath?: string;
   selectedChangePreviewWorkspaceId?: string;
+  /** 当前变更预览所属工作区根路径（保存回写时与预览读取同源，防跨工作区写错根）。 */
+  selectedChangePreviewWorkspacePath?: string;
   changePreview?: WorkspaceChangePreview;
   changePreviewLoading: boolean;
   /**
@@ -89,6 +91,7 @@ export interface EditorSlice {
   positioningPath?: string | null;
   externalFileChange?: { path: string; lastModifiedAt: number };
   outline: FileOutlineItem[];
+  /** 未落盘编辑缓冲的脏标集合；元素为 `工作区ID:相对路径`，同名文件按工作区隔离。 */
   dirtyEditorPaths: string[];
   fileTreeClickedPath?: string;
   fileTreeClickedWorkspaceId?: string;
@@ -149,8 +152,6 @@ export interface EditorSlice {
   setPositioningPath: (path: string | null) => void;
   setOutline: (items: FileOutlineItem[]) => void;
   setDirtyEditorPaths: (paths: string[]) => void;
-  addDirtyPath: (path: string) => void;
-  removeDirtyPath: (path: string) => void;
   setFileTreeClickedNode: (workspaceId: string, path: string, kind: 'directory' | 'file') => void;
   setFileTreeClickedWorkspaceRoot: (workspaceId: string) => void;
   clearFileTreeClickedNode: () => void;
@@ -210,23 +211,6 @@ export const createEditorSlice = (
   setPositioningPath: (positioningPath) => set({ positioningPath }),
   setOutline: (outline) => set({ outline }),
   setDirtyEditorPaths: (paths) => set({ dirtyEditorPaths: paths }),
-  addDirtyPath: (path) =>
-    set((state) => {
-      const norm = path.toLowerCase().replace(/\\/g, '/');
-      if (state.dirtyEditorPaths.some((p) => p.toLowerCase().replace(/\\/g, '/') === norm)) {
-        return state;
-      }
-      return { dirtyEditorPaths: [...state.dirtyEditorPaths, path] };
-    }),
-  removeDirtyPath: (path) =>
-    set((state) => {
-      const norm = path.toLowerCase().replace(/\\/g, '/');
-      return {
-        dirtyEditorPaths: state.dirtyEditorPaths.filter(
-          (p) => p.toLowerCase().replace(/\\/g, '/') !== norm,
-        ),
-      };
-    }),
   setFileTreeClickedNode: (workspaceId, path, kind) => {
     const current = get();
     if (
@@ -352,6 +336,7 @@ export const createEditorSlice = (
       selectedFileWorkspaceId: undefined,
       selectedChangePreviewPath: undefined,
       selectedChangePreviewWorkspaceId: undefined,
+      selectedChangePreviewWorkspacePath: undefined,
       changePreview: undefined,
       changePreviewLoading: false,
       changePreviewMedia: null,

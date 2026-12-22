@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { EditorView } from '@codemirror/view';
 import type { EditorRef, DiffEditorRef } from '@stores/types';
-import { categorizeFile } from '../fileTypeRouter';
-import { IconEye, IconPanelLeft, IconPanelLeftClose, IconReturn, IconSearch } from '@icons';
+import { categorizeFile, isEditableFileCategory } from '../fileTypeRouter';
+import { IconPanelLeft, IconPanelLeftClose, IconReturn, IconSearch } from '@icons';
 import { TooltipSimple } from '@components/Tooltip';
+import { PreviewEditToggle } from '../PreviewEditToggle';
+import { useReadOnlyEditGuard } from '../hooks/useReadOnlyEditGuard';
 import { useAppStore } from '@stores/slicedStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useEditorOptions, useFileHistory } from '../hooks';
@@ -180,6 +182,9 @@ const FilesPanel = React.memo(function FilesPanel(props: FilesPanelProps) {
     },
     [selectedFilePath, selectedFileWorkspaceId, setFilePreviewModeForPath],
   );
+  const readOnlySurfaceActive =
+    !!selectedFilePath && (previewEnabled || !isEditableFileCategory(fileCategory));
+  const editGuard = useReadOnlyEditGuard(readOnlySurfaceActive);
 
   const selectedAbsolutePath = useMemo(() => {
     // 跨工作区/外部文件：绝对路径按选中文件所属工作区的根解析，回退当前工作区。
@@ -693,17 +698,10 @@ const FilesPanel = React.memo(function FilesPanel(props: FilesPanelProps) {
         <div className="adl-tool-context__group adl-tool-context__group--files-actions">
           {fileCategory === 'markdown' && selectedFilePath ? <MarkdownThemeSelector /> : null}
           <div className="adl-tool-context__divider" />
-          <TooltipSimple content={previewEnabled ? t.filePreview : t.fileEdit} placement="top">
-            <button
-              type="button"
-              className={`adl-tool-context__iconbtn${previewEnabled ? ' is-active' : ''}`}
-              onClick={() => setPreviewEnabled(!previewEnabled)}
-              aria-label={(previewEnabled ? t.filePreview : t.fileEdit) as string}
-              aria-pressed={previewEnabled ? 'true' : 'false'}
-            >
-              <IconEye size={14} decorative />
-            </button>
-          </TooltipSimple>
+          <PreviewEditToggle
+            previewEnabled={previewEnabled}
+            onToggle={() => setPreviewEnabled(!previewEnabled)}
+          />
           <FileContextMenu menuItems={fileMenuItems} />
         </div>
       </div>
@@ -744,7 +742,7 @@ const FilesPanel = React.memo(function FilesPanel(props: FilesPanelProps) {
           onNavigateLine={handleNavigateLine}
         />
 
-        <div className="adl-tool-primary">
+        <div className="adl-tool-primary" {...editGuard}>
           <div ref={editorShellRef} className="adl-tool-editor" data-testid="editor-shell">
             <SuspenseWrapper>
               <LazyEditorSurface

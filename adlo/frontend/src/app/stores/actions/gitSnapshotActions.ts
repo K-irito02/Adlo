@@ -8,7 +8,7 @@ import {
   invalidateCachedChangePreview,
   scopedFileKey,
 } from '../cacheHelpers';
-import { normalizeWorkspaceRelativePath } from '@utils/workspacePaths';
+import { findWorkspaceIdByPathOrRoot, normalizeWorkspaceRelativePath } from '@utils/workspacePaths';
 import { buildGitSnapshotSyncPatch } from '../gitSnapshotSync';
 
 /** 后台批量刷新的并发上限：避免多工作区同时拉起大量 git 子进程。 */
@@ -107,15 +107,19 @@ async function refreshSelectedChangePreviewForWorkspace(
   if (pendingChangePreviewPath !== undefined) {
     return;
   }
+  const workspaceEntry = state.recentWorkspaces.find((w) => w.id === workspaceId);
   const workspacePath =
-    state.recentWorkspaces.find((w) => w.id === workspaceId)?.path ??
+    state.selectedChangePreviewWorkspacePath ??
+    workspaceEntry?.rootPath ??
+    workspaceEntry?.path ??
+    state.appInfo?.currentWorkspace?.rootPath ??
     state.appInfo?.currentWorkspace?.path;
   if (!workspacePath) {
     return;
   }
-  // 与 `openChangePreviewForWorkspace` 用同一套键推导（按 path 反查 id；
+  // 与 `openChangePreviewForWorkspace` 用同一套键推导（按 path 或 rootPath 反查 id；
   // 查不到时两者同为 `global:` 键），否则失效打到另一个键，重开会读回旧缓存。
-  const reopenWorkspaceId = state.recentWorkspaces.find((w) => w.path === workspacePath)?.id;
+  const reopenWorkspaceId = findWorkspaceIdByPathOrRoot(state.recentWorkspaces, workspacePath);
   invalidateCachedChangePreview(scopedFileKey(reopenWorkspaceId, selected));
   await get().openChangePreviewForWorkspace(workspacePath, selected);
 }
@@ -207,7 +211,7 @@ export function createGitSnapshotActions(
     /**
      * [fetchGitStatus - 获取当前工作区的 Git 状态快照]
      * @reads workspaceSlice.appInfo, editorSlice.selectedChangePreviewPath
-     * @writes gitSlice.gitSnapshot, workspaceSlice.gitSnapshots, workspaceSlice.appInfo (gitSnapshot 字段), editorSlice.selectedChangePreviewPath, editorSlice.changePreview, editorSlice.changePreviewLoading, editorSlice.changePreviewMedia, editorSlice.changePreviewMediaLoading, editorSlice.changePreviewMediaError
+     * @writes gitSlice.gitSnapshot, workspaceSlice.gitSnapshots, workspaceSlice.appInfo (gitSnapshot 字段), editorSlice.selectedChangePreviewPath, editorSlice.selectedChangePreviewWorkspaceId, editorSlice.selectedChangePreviewWorkspacePath, editorSlice.changePreview, editorSlice.changePreviewLoading, editorSlice.changePreviewMedia, editorSlice.changePreviewMediaLoading, editorSlice.changePreviewMediaError
      * @see shared/ipc.ts → workspace.getGitStatus
      * @see mock-bridge.ts → workspace.getGitStatus
      * @see preview-bridge/index.ts → workspace.getGitStatus
@@ -267,8 +271,19 @@ export function createGitSnapshotActions(
         if (pendingChangePreviewPath !== undefined) {
           return;
         }
-        const selectedChangePreviewPath = get().selectedChangePreviewPath;
+        const stateAfterFetch = get();
+        const selectedChangePreviewPath = stateAfterFetch.selectedChangePreviewPath;
         if (!selectedChangePreviewPath) {
+          return;
+        }
+        // 预览属于哪个工作区：只对该工作区自己的快照刷新/清空负责。此前无论预览
+        // 归属哪个工作区都按当前工作区（workspaceId）重开 openChangePreview，若当前
+        // 工作区恰好也有同名变更文件（如两个工作区都改了 README.md），会把预览
+        // 悄悄切到当前工作区的同名文件（跨工作区跳转）。
+        const previewWorkspaceId =
+          stateAfterFetch.selectedChangePreviewWorkspaceId ??
+          stateAfterFetch.appInfo?.currentWorkspace?.id;
+        if (previewWorkspaceId !== workspaceId) {
           return;
         }
         const changedPaths = snapshotPaths(result.data);
@@ -280,7 +295,7 @@ export function createGitSnapshotActions(
           set(clearedChangePreviewState());
           return;
         }
-        await get().openChangePreview(selectedChangePreviewPath);
+        await refreshSelectedChangePreviewForWorkspace(get, workspaceId);
       }
       // P4 F5：失败记静默诊断（与 fetchGitBranches silent 分支同口径），
       // 不再无声吞掉——保存/切换后的跟手失败可观测。

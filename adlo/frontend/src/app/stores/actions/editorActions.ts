@@ -1,7 +1,13 @@
 import type { StoreState } from '../StoreState';
 import { createEditorTab } from '@utils/editorTabs';
 import { buildOutlineFromContent } from '@shared/outline';
-import { normalizeWorkspaceRelativePath, mergeDirtyEditorPaths } from '@utils/workspacePaths';
+import {
+  normalizeWorkspaceRelativePath,
+  mergeDirtyEditorPaths,
+  removeDirtyEditorPath,
+  findWorkspaceIdByPathOrRoot,
+} from '@utils/workspacePaths';
+import { syncEditorDirtyPathsToServer } from '../editorDirtyPathsSync';
 import { sameWorkspacePath } from '@shared/workspacePathMatch';
 import {
   getWorkspaceScopedCacheKey,
@@ -80,50 +86,59 @@ export function peekPendingEditorText(
 
 const SAVE_ECHO_QUIET_MS = 1000;
 
-/** 清掉指定路径的过期脏标记（无暂存配套时调用）。 */
-function clearStaleDirtyMark(set: StoreApi<StoreState>['setState'], norm: string): void {
+/** 清掉指定作用域键的过期脏标记（无暂存配套时调用）。 */
+function clearStaleDirtyMark(set: StoreApi<StoreState>['setState'], key: string): void {
   set((state: StoreState) => {
-    if (!state.dirtyEditorPaths.some((p) => normalizeWorkspaceRelativePath(p) === norm)) {
+    if (!state.dirtyEditorPaths.includes(key)) {
       return state;
     }
-    const nextDirty = state.dirtyEditorPaths.filter(
-      (p) => normalizeWorkspaceRelativePath(p) !== norm,
-    );
-    void window.digitalLife.workspace.setEditorDirtyPaths(nextDirty);
+    const nextDirty = state.dirtyEditorPaths.filter((p) => p !== key);
+    syncEditorDirtyPathsToServer(state, nextDirty);
     return { dirtyEditorPaths: nextDirty };
   });
 }
 
 /**
- * 若变更面板正预览着该文件，重拍 diff（缓存已由调用方失效，此处必读盘）。
- * 用户预览请求在途时让路（与 fetchGitStatus 的 H2 守卫同理），不作废点击。
+ * 若变更面板正预览着该工作区的该文件，重拍 diff（缓存已由调用方失效，此处必读盘）。
+ * 只按预览自身归属工作区（含精确 workspacePath）重开；归属缺失/非当前工作区且不在
+ * recentWorkspaces/不属于本次保存目标工作区时不动预览。用户预览请求在途时让路（与 fetchGitStatus 的 H2 守卫同理）。
  */
 async function refreshOpenPreviewIfSelected(
   get: () => StoreState,
+  targetWorkspaceId: string | undefined,
   relativePath: string,
 ): Promise<void> {
   if (pendingChangePreviewPath !== undefined) {
     return;
   }
-  const previewPath = get().selectedChangePreviewPath;
+  const state = get();
+  const previewPath = state.selectedChangePreviewPath;
   if (
     !previewPath ||
     normalizeWorkspaceRelativePath(previewPath) !== normalizeWorkspaceRelativePath(relativePath)
   ) {
     return;
   }
-  const previewWsId = get().selectedChangePreviewWorkspaceId;
-  const previewWs =
-    (get().recentWorkspaces ?? []).find((w) => w.id === previewWsId) ??
-    get().appInfo?.currentWorkspace;
-  if (!previewWs) {
+  const previewWsId = state.selectedChangePreviewWorkspaceId;
+  if (!previewWsId || previewWsId !== targetWorkspaceId) {
     return;
   }
-  if (previewWs.id === get().appInfo?.currentWorkspace?.id) {
-    await get().openChangePreview(relativePath);
-  } else {
-    await get().openChangePreviewForWorkspace(previewWs.path, relativePath);
+  const currentWs = state.appInfo?.currentWorkspace;
+  const previewWs = (state.recentWorkspaces ?? []).find((w) => w.id === previewWsId);
+  const isCurrent = previewWsId === currentWs?.id;
+  if (!isCurrent && !previewWs) {
+    return;
   }
+  if (isCurrent) {
+    await get().openChangePreview(relativePath);
+    return;
+  }
+  const workspacePath =
+    state.selectedChangePreviewWorkspacePath ?? previewWs?.rootPath ?? previewWs?.path;
+  if (!workspacePath) {
+    return;
+  }
+  await get().openChangePreviewForWorkspace(workspacePath, relativePath);
 }
 
 /** 外部变更跟手防抖（方案 A）：日志类高频写入合并为一次重载/刷新。 */
@@ -874,7 +889,7 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
     /**
      * [openChangePreview - 打开文件变更预览]
      * @reads workspaceSlice.appInfo
-     * @writes editorSlice.selectedChangePreviewPath, editorSlice.selectedChangePreviewWorkspaceId, editorSlice.changePreview, editorSlice.changePreviewMedia, editorSlice.changePreviewMediaError, editorSlice.changePreviewLoading, editorSlice.changePreviewMediaLoading
+     * @writes editorSlice.selectedChangePreviewPath, editorSlice.selectedChangePreviewWorkspaceId, editorSlice.selectedChangePreviewWorkspacePath, editorSlice.changePreview, editorSlice.changePreviewMedia, editorSlice.changePreviewMediaError, editorSlice.changePreviewLoading, editorSlice.changePreviewMediaLoading
      * @see shared/ipc.ts → workspace.getChangePreview
      * @see mock-bridge.ts → workspace.getChangePreview
      * @see preview-bridge/index.ts → workspace.getChangePreview
@@ -892,18 +907,16 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
     /**
      * [openChangePreviewForWorkspace - 为指定工作区打开文件变更预览]
      * @reads workspaceSlice.recentWorkspaces
-     * @writes editorSlice.selectedChangePreviewPath, editorSlice.selectedChangePreviewWorkspaceId, editorSlice.changePreview, editorSlice.changePreviewMedia, editorSlice.changePreviewMediaError, editorSlice.changePreviewLoading, editorSlice.changePreviewMediaLoading
+     * @writes editorSlice.selectedChangePreviewPath, editorSlice.selectedChangePreviewWorkspaceId, editorSlice.selectedChangePreviewWorkspacePath, editorSlice.changePreview, editorSlice.changePreviewMedia, editorSlice.changePreviewMediaError, editorSlice.changePreviewLoading, editorSlice.changePreviewMediaLoading
      * @see shared/ipc.ts → workspace.getChangePreviewForWorkspace
      * @see mock-bridge.ts → workspace.getChangePreviewForWorkspace
      * @see preview-bridge/index.ts → workspace.getChangePreviewForWorkspace
      */
     openChangePreviewForWorkspace: async (workspacePath: string, relativePath: string) => {
+      const workspaceId = findWorkspaceIdByPathOrRoot(get().recentWorkspaces, workspacePath);
       await openChangePreviewGeneric(set, get, relativePath, getNextChangePreviewRequestSeq(), {
-        cacheKey: scopedFileKey(
-          get().recentWorkspaces.find((w) => w.path === workspacePath)?.id,
-          relativePath,
-        ),
-        workspaceId: get().recentWorkspaces.find((w) => w.path === workspacePath)?.id,
+        cacheKey: scopedFileKey(workspaceId, relativePath),
+        workspaceId,
         workspacePath,
         getPreview: () =>
           window.digitalLife.workspace.getChangePreviewForWorkspace(workspacePath, relativePath),
@@ -921,7 +934,7 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
       if (state.changePreviewLoading || pendingChangePreviewPath !== undefined) {
         return;
       }
-      const workspaceId = state.recentWorkspaces.find((w) => w.path === workspacePath)?.id;
+      const workspaceId = findWorkspaceIdByPathOrRoot(state.recentWorkspaces, workspacePath);
       const cacheKey = scopedFileKey(workspaceId, relativePath);
       if (getCachedChangePreview(cacheKey)) {
         return;
@@ -1019,12 +1032,9 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
         });
       }
       const nextOutline = buildOutlineFromContent(result.data.content, relativePath);
-      const norm = normalizeWorkspaceRelativePath(relativePath);
       set((state: StoreState) => {
-        const nextDirty = state.dirtyEditorPaths.filter(
-          (p) => normalizeWorkspaceRelativePath(p) !== norm,
-        );
-        void window.digitalLife.workspace.setEditorDirtyPaths(nextDirty);
+        const nextDirty = removeDirtyEditorPath(state.dirtyEditorPaths, createdWsId, relativePath);
+        syncEditorDirtyPathsToServer(state, nextDirty);
         return {
           openTabs: state.openTabs.some((tab) => tab.path === relativePath)
             ? state.openTabs
@@ -1127,10 +1137,15 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
      * @see mock-bridge.ts → workspace.setEditorDirtyPaths
      * @see preview-bridge/index.ts → workspace.setEditorDirtyPaths
      */
-    notifyEditorBufferDirty: (relativePath: string, isDirty: boolean) => {
+    notifyEditorBufferDirty: (relativePath: string, isDirty: boolean, workspaceId?: string) => {
       set((state: StoreState) => {
-        const nextDirty = mergeDirtyEditorPaths(state.dirtyEditorPaths, relativePath, isDirty);
-        void window.digitalLife.workspace.setEditorDirtyPaths(nextDirty);
+        const nextDirty = mergeDirtyEditorPaths(
+          state.dirtyEditorPaths,
+          workspaceId,
+          relativePath,
+          isDirty,
+        );
+        syncEditorDirtyPathsToServer(state, nextDirty);
         return { dirtyEditorPaths: nextDirty };
       });
     },
@@ -1244,7 +1259,7 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
             return false;
           }
           // 脏而无暂存 = 过期标记（旧定时器闭包/重启恢复）：只清标记，绝不拿基线回写。
-          clearStaleDirtyMark(set, norm);
+          clearStaleDirtyMark(set, key);
           return true;
         }
         const isSelected = () => {
@@ -1278,7 +1293,7 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
           // 读盘期间用户可能继续输入：重新取一次暂存缓冲，避免用旧草稿判定。
           const latestPending = peekPendingEditorTextByKey(key);
           if (latestPending === undefined) {
-            clearStaleDirtyMark(set, norm);
+            clearStaleDirtyMark(set, key);
             return true;
           }
           pending = latestPending;
@@ -1341,6 +1356,12 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
         invalidateCachedChangePreview(key);
         // 落盘即跟手（报告 2）：本次保存的变更立刻进变更面板，不等 watcher 回声。
         await postMutationRefresh(get);
+        if (targetWs.id !== currentWorkspace?.id) {
+          void get().refreshGitSnapshot(targetWs.id, targetWs.path, { silent: true });
+        }
+        // 保存的正是当前打开的变更预览时，用预览自身所属工作区重开 diff，
+        // 不依赖当前工作区（避免跨工作区同名文件把预览切走）。
+        await refreshOpenPreviewIfSelected(get, targetWs.id, targetPath);
 
         const latestPending = peekPendingEditorTextByKey(key);
         if (latestPending !== undefined && latestPending !== content) {
@@ -1348,8 +1369,13 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
           // 绝不把旧响应写回 fileContent（受控 value 会把编辑器拉回旧内容）。
           // 下一次自动保存（击键已重置 1s 定时器）会消费新草稿。
           set((state: StoreState) => {
-            const nextDirty = mergeDirtyEditorPaths(state.dirtyEditorPaths, targetPath, true);
-            void window.digitalLife.workspace.setEditorDirtyPaths(nextDirty);
+            const nextDirty = mergeDirtyEditorPaths(
+              state.dirtyEditorPaths,
+              targetWs.id,
+              targetPath,
+              true,
+            );
+            syncEditorDirtyPathsToServer(state, nextDirty);
             return {
               dirtyEditorPaths: nextDirty,
               ...(isSelected()
@@ -1372,10 +1398,8 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
         noteLocalWriteContent(key, result.data.content);
         markSavedAt(key);
         set((state: StoreState) => {
-          const nextDirty = state.dirtyEditorPaths.filter(
-            (p) => normalizeWorkspaceRelativePath(p) !== norm,
-          );
-          void window.digitalLife.workspace.setEditorDirtyPaths(nextDirty);
+          const nextDirty = removeDirtyEditorPath(state.dirtyEditorPaths, targetWs.id, targetPath);
+          syncEditorDirtyPathsToServer(state, nextDirty);
           return {
             dirtyEditorPaths: nextDirty,
             ...(isSelected()
@@ -1430,13 +1454,13 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
         dropPendingEditorText(targetWsId, targetPath);
       }
       const norm = normalizeWorkspaceRelativePath(targetPath);
+      const dirtyScopeId =
+        targetWsId ?? get().selectedFileWorkspaceId ?? get().appInfo?.currentWorkspace?.id;
       invalidateCachedFileDocument(scopedFileKey(targetWsId, targetPath));
       invalidateCachedChangePreview(scopedFileKey(targetWsId, targetPath));
       set((state: StoreState) => {
-        const nextDirty = state.dirtyEditorPaths.filter(
-          (p) => normalizeWorkspaceRelativePath(p) !== norm,
-        );
-        void window.digitalLife.workspace.setEditorDirtyPaths(nextDirty);
+        const nextDirty = removeDirtyEditorPath(state.dirtyEditorPaths, dirtyScopeId, targetPath);
+        syncEditorDirtyPathsToServer(state, nextDirty);
         const externalMatches =
           state.externalFileChange !== undefined &&
           normalizeWorkspaceRelativePath(state.externalFileChange.path) === norm;
@@ -1493,13 +1517,11 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
         }
       }
       // 无暂存配套的脏标记（过期/重启残留）一并清掉；有暂存的一律保留（含刚失败的）。
-      const liveRelPaths = new Set(
-        pendingEditorTextKeys().map((key) => key.slice(key.indexOf(':') + 1)),
-      );
-      for (const dirtyPath of [...get().dirtyEditorPaths]) {
-        const norm = normalizeWorkspaceRelativePath(dirtyPath);
-        if (!liveRelPaths.has(norm)) {
-          clearStaleDirtyMark(set, norm);
+      // 脏标记与暂存使用同一作用域键（工作区ID:相对路径），按整键比对。
+      const liveKeys = new Set(pendingEditorTextKeys());
+      for (const dirtyKey of [...get().dirtyEditorPaths]) {
+        if (!liveKeys.has(dirtyKey)) {
+          clearStaleDirtyMark(set, dirtyKey);
         }
       }
       return { saved, failed };
@@ -1655,7 +1677,7 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
           });
           // 磁盘变了 diff 必变：清预览缓存并重拍打开中的 diff（用户预览请求在途则让路）。
           invalidateCachedChangePreview(key);
-          await refreshOpenPreviewIfSelected(get, selected);
+          await refreshOpenPreviewIfSelected(get, targetWs.id, selected);
         } else if (externalMatchesFlag(get, norm)) {
           // 内容本来就一致（仅 mtime/回声类事件）：同样清旗，不碰内容区。
           set({ externalFileChange: undefined });

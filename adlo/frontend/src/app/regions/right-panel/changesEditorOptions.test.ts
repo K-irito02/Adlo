@@ -55,7 +55,9 @@ describe('changes preview editor options', () => {
     expect(useStickyContextSource).toContain("from '../editor-support/stickyContext'");
   });
 
-  it('passes readOnly, lineNumbers, wordWrap, and sideBySide as DiffViewer props', () => {
+  it('编辑模式 DiffViewer 可编辑并回写变更，删除态与预览模式只读', () => {
+    expect(diffEditorSectionSource).toContain('readOnly={deletedChange}');
+    expect(diffEditorSectionSource).toContain('onChange={handleDiffChange}');
     expect(diffEditorSectionSource).toContain('readOnly={true}');
     expect(diffEditorSectionSource).toContain('lineNumbers={lineNumbersEnabled}');
     expect(diffEditorSectionSource).toContain('wordWrap={wordWrapEnabled}');

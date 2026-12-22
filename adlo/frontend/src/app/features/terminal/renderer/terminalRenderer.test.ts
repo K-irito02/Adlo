@@ -260,6 +260,139 @@ describe('terminal renderers', () => {
     expect(metrics.baseline).toBe(12);
   });
 
+  it('resize keeps canvas CSS box at exact device pixel ratio to avoid whole-canvas resampling', () => {
+    const host = document.createElement('div');
+    const renderer = new TerminalWebglRenderer(host, () => {});
+    renderer.resize(329, 683.671875, 1.25);
+    const canvas = host.querySelector('canvas') as HTMLCanvasElement;
+    expect(canvas.width).toBe(411);
+    expect(canvas.height).toBe(855);
+    expect(canvas.style.width).toBe('328.8px');
+    expect(canvas.style.height).toBe('684px');
+    expect(canvas.width / parseFloat(canvas.style.width)).toBe(1.25);
+    expect(canvas.height / parseFloat(canvas.style.height)).toBe(1.25);
+    renderer.dispose();
+  });
+
+  it('Canvas2D resize keeps canvas CSS box at exact device pixel ratio', () => {
+    const host = document.createElement('div');
+    const renderer = new TerminalCanvas2dRenderer(host);
+    renderer.resize(329, 683.671875, 1.25);
+    const canvas = host.querySelector('canvas') as HTMLCanvasElement;
+    expect(canvas.width).toBe(411);
+    expect(canvas.height).toBe(855);
+    expect(canvas.style.width).toBe('328.8px');
+    expect(canvas.style.height).toBe('684px');
+    expect(canvas.width / parseFloat(canvas.style.width)).toBe(1.25);
+    expect(canvas.height / parseFloat(canvas.style.height)).toBe(1.25);
+    renderer.dispose();
+  });
+
+  it('WebGL2 rasterizes run baselines on integer device pixels', () => {
+    const host = document.createElement('div');
+    const renderer = new TerminalWebglRenderer(host, () => {});
+    const screen = new TerminalScreen();
+    screen.applyFrame(makeFrame());
+    const metrics = {
+      ...measureTerminalMetrics({ fontFamily: 'monospace', fontSize: 13, ligatures: true }, 1.25),
+      cellWidth: 7.6171875,
+      cellHeight: 15,
+      baseline: 12.5,
+      fontSize: 13,
+      dpr: 1.25,
+      ligatures: true,
+    };
+    fake2d.fillText.mockClear();
+    renderer.resize(329, 684, 1.25);
+    renderer.render(screen, metrics, renderTheme);
+    expect(fake2d.fillText).toHaveBeenCalled();
+    for (const call of fake2d.fillText.mock.calls) {
+      // tile 顶部 padding 1 + round(12.5 * 1.25) = 17（旧实现为 1 + 15.625 = 16.625）。
+      expect(call[1]).toBe(1);
+      expect(call[2]).toBe(17);
+    }
+    renderer.dispose();
+  });
+
+  it('Canvas2D snaps run origins and baselines to integer device pixels', () => {
+    const host = document.createElement('div');
+    const renderer = new TerminalCanvas2dRenderer(host);
+    const screen = new TerminalScreen();
+    screen.applyFrame(makeFrame());
+    const dpr = 1.25;
+    const metrics = {
+      ...measureTerminalMetrics({ fontFamily: 'monospace', fontSize: 13, ligatures: true }, dpr),
+      cellWidth: 7.6171875,
+      cellHeight: 15,
+      baseline: 12.5,
+      fontSize: 13,
+      dpr,
+      ligatures: true,
+    };
+    fake2d.fillText.mockClear();
+    renderer.resize(329, 684, dpr);
+    renderer.render(screen, metrics, renderTheme);
+    expect(fake2d.fillText).toHaveBeenCalled();
+    for (const call of fake2d.fillText.mock.calls) {
+      const x = call[1] as number;
+      const y = call[2] as number;
+      expect(x * dpr).toBeCloseTo(Math.round(x * dpr), 6);
+      expect(y * dpr).toBeCloseTo(Math.round(y * dpr), 6);
+    }
+    renderer.dispose();
+  });
+
+  it('WebGL2 aligns textured quad vertices to integer device pixels without stretching tiles', () => {
+    const host = document.createElement('div');
+    const renderer = new TerminalWebglRenderer(host, () => {});
+    const screen = new TerminalScreen();
+    screen.applyFrame(makeFrame());
+    const dpr = 1.25;
+    const metrics = {
+      ...measureTerminalMetrics({ fontFamily: 'monospace', fontSize: 13, ligatures: true }, dpr),
+      cellWidth: 7.6171875,
+      cellHeight: 15,
+      baseline: 12.5,
+      fontSize: 13,
+      dpr,
+      ligatures: true,
+    };
+    renderer.resize(329, 684, dpr);
+    fakeGl!.bufferData.mockClear();
+    renderer.render(screen, metrics, renderTheme);
+
+    const texturedBatches = fakeGl!.bufferData.mock.calls
+      .map((call) => call[1])
+      .filter((value): value is Float32Array => value instanceof Float32Array)
+      .filter((vertices) => {
+        for (let index = 2; index < vertices.length; index += 8) {
+          if (vertices[index] !== 0 || vertices[index + 1] !== 0) {
+            return true;
+          }
+        }
+        return false;
+      });
+    expect(texturedBatches.length).toBeGreaterThan(0);
+
+    let quadCount = 0;
+    for (const vertices of texturedBatches) {
+      for (let offset = 0; offset < vertices.length; offset += 48) {
+        const x = vertices[offset];
+        const y = vertices[offset + 1];
+        const width = vertices[offset + 8] - x;
+        const height = vertices[offset + 17] - y;
+        // 本用例断言 quad 起点 + TEXTURE_PADDING 落在整数设备像素（Float32 顶点含精度误差）。
+        expect((x + 1 / dpr) * dpr).toBeCloseTo(Math.round((x + 1 / dpr) * dpr), 4);
+        expect((y + 1 / dpr) * dpr).toBeCloseTo(Math.round((y + 1 / dpr) * dpr), 4);
+        expect(width * dpr).toBeCloseTo(Math.round(width * dpr), 4);
+        expect(height * dpr).toBeCloseTo(Math.round(height * dpr), 4);
+        quadCount += 1;
+      }
+    }
+    expect(quadCount).toBeGreaterThan(0);
+    renderer.dispose();
+  });
+
   it('Canvas2D groups ligature runs, styles cells and draws cursor', () => {
     const host = document.createElement('div');
     const renderer = new TerminalCanvas2dRenderer(host);

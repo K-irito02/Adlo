@@ -23,6 +23,7 @@ import {
   COLLAPSE_UNCHANGED_CONFIG,
 } from './sharedExtensions';
 import { buildCollapsedUnchangedRanges, getMergeChunks } from './diffViewerUtils';
+import { normalizeEditorDocText } from './editorDocSync';
 import { profileDiffCost, classifyDiffTier } from './diffCostTier';
 import { useTCopy } from '@app/i18n/useTCopy';
 import { cn } from '@/lib/utils';
@@ -39,6 +40,7 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
   fileKey,
   collapseUnchanged,
   onMount,
+  onChange,
   extraExtensions,
   onCollapsedUnchangedRangesChange,
 }: {
@@ -53,6 +55,7 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
   fileKey?: string;
   collapseUnchanged: boolean;
   onMount?: (editor: DiffEditorRef | EditorRef) => void;
+  onChange?: (value: string) => void;
   extraExtensions: Extension[];
   onCollapsedUnchangedRangesChange?: (ranges: PreviewDiffCollapsedRange[]) => void;
 }) {
@@ -94,8 +97,13 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
 
   const onMountRef = useRef(onMount);
   onMountRef.current = onMount;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
   const onCollapsedRef = useRef(onCollapsedUnchangedRangesChange);
   onCollapsedRef.current = onCollapsedUnchangedRangesChange;
+  const modifiedRef = useRef(modified);
+  modifiedRef.current = modified;
+  const programmaticSyncRef = useRef(false);
 
   // 先加载语言扩展，完成后才允许创建编辑器；重型直接 plaintext，不解析巨型文档。
   useEffect(() => {
@@ -148,6 +156,9 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
       ...base,
       ...extraExtensions,
       EditorView.updateListener.of((update) => {
+        if (update.docChanged && !programmaticSyncRef.current) {
+          onChangeRef.current?.(update.state.doc.toString());
+        }
         if (!onCollapsedUnchangedRangesChange) {
           return;
         }
@@ -215,7 +226,7 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
     expandedCollapsedLinesRef.current = new Set();
 
     const state = EditorState.create({
-      doc: modified,
+      doc: modifiedRef.current,
       extensions: staticExtensions,
     });
 
@@ -250,7 +261,28 @@ export const InlineDiffViewer = memo(function InlineDiffViewer({
       setEditorView(null);
       onCollapsedRef.current?.([]);
     };
-  }, [editorReady, language, original, modified, staticExtensions, collapseUnchanged, isHeavy]);
+  }, [editorReady, language, original, staticExtensions, collapseUnchanged, isHeavy]);
+
+  // 同一文件的外部正文更新优先原位同步进编辑器；切换文件仍按原稿/扩展变化重建视图。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) {
+      return;
+    }
+    // CodeMirror 文档以换行符 LF 分行；CRLF 文件不能让比较误判为“内容变化”而整篇替换。
+    const normalized = normalizeEditorDocText(modified);
+    if (view.state.doc.toString() === normalized) {
+      return;
+    }
+    programmaticSyncRef.current = true;
+    try {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: normalized },
+      });
+    } finally {
+      programmaticSyncRef.current = false;
+    }
+  }, [modified]);
 
   useEffect(() => {
     const view = viewRef.current;

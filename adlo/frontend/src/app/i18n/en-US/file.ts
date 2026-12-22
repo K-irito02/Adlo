@@ -1,6 +1,8 @@
 export const fileEn = {
   filePreview: 'File Preview',
   fileEdit: 'Edit File',
+  filePreviewReadOnlyToast: 'Switch to Edit File mode to make changes',
+  fileDeletedReadOnlyToast: 'This file has been deleted and cannot be edited',
   markdownThemeTooltip: 'Markdown theme',
   markdownThemeLight: 'Light',
   markdownThemeLightColorblind: 'Light colorblind',

@@ -8,6 +8,9 @@ import { MultiWorkspaceTreeShell } from '../multi-workspace/MultiWorkspaceTreeSh
 import { AddWorkspaceHint } from '../multi-workspace/AddWorkspaceHint';
 import { WorkspaceChangesEntry } from './WorkspaceChangesEntry';
 import { useTCopy } from '@i18n/useTCopy';
+import { buildDirtyPathsByWorkspace } from '@utils/workspacePaths';
+
+const EMPTY_DIRTY_PATHS = new Set<string>();
 
 export interface MultiWorkspaceChangesTreeProps {
   workspaces: RecentWorkspaceEntry[];
@@ -22,7 +25,7 @@ export interface MultiWorkspaceChangesTreeProps {
   clickedPath: string | undefined;
   clickedWorkspaceId: string | undefined;
   expandedPaths: Record<string, TreeExpansion>;
-  dirtyPaths: Set<string>;
+  dirtyEditorPaths: string[];
   externalChangePath: string | undefined;
   onToggleExpand: (workspaceId: string) => void;
   onRefreshOne: (workspaceId: string) => void;
@@ -57,7 +60,7 @@ export function MultiWorkspaceChangesTree({
   clickedPath,
   clickedWorkspaceId,
   expandedPaths,
-  dirtyPaths,
+  dirtyEditorPaths,
   externalChangePath,
   onToggleExpand,
   onRefreshOne,
@@ -95,6 +98,11 @@ export function MultiWorkspaceChangesTree({
     return next;
   }, [workspaces, treeData, fileChildOrder]);
 
+  const dirtyPathsByWorkspace = useMemo(
+    () => buildDirtyPathsByWorkspace(dirtyEditorPaths, workspaces),
+    [dirtyEditorPaths, workspaces],
+  );
+
   const renderContent = useCallback(
     (workspace: RecentWorkspaceEntry, isExpanded: boolean) => {
       return (
@@ -111,7 +119,7 @@ export function MultiWorkspaceChangesTree({
             selectedChangePreviewWorkspaceId={selectedChangePreviewWorkspaceId}
             clickedPath={clickedWorkspaceId === workspace.id ? clickedPath : undefined}
             expandedPaths={expandedPaths[workspace.id]?.expanded ?? {}}
-            dirtyPaths={dirtyPaths}
+            dirtyPaths={dirtyPathsByWorkspace.get(workspace.id) ?? EMPTY_DIRTY_PATHS}
             externalChangePath={externalChangePath}
             onToggleExpand={() => onToggleExpand(workspace.id)}
             onHideFromRightPanels={onHideFromRightPanels}
@@ -148,7 +156,7 @@ export function MultiWorkspaceChangesTree({
       clickedPath,
       clickedWorkspaceId,
       expandedPaths,
-      dirtyPaths,
+      dirtyPathsByWorkspace,
       externalChangePath,
       onToggleExpand,
       onRefreshOne,

@@ -96,6 +96,37 @@ describe('FileTree', () => {
     expect(markup).toContain('adl-tree-node is-selected');
   });
 
+  it('renders the dirty dot before the custom meta count and status badge', () => {
+    const nodes: FileTreeRenderableNode[] = [
+      {
+        path: '变更测试.txt',
+        name: '变更测试.txt',
+        kind: 'file',
+        children: [],
+      },
+    ];
+    const markup = renderToStaticMarkup(
+      <FileTree
+        nodes={nodes}
+        selectedFilePath="变更测试.txt"
+        expandedPaths={{}}
+        dirtyPaths={new Set(['变更测试.txt'])}
+        onToggle={() => undefined}
+        onOpenFile={() => undefined}
+        renderMeta={() => <span className="adl-filetree__count-badge">1</span>}
+        renderCount={() => <span className="adl-filetree__status-badge">M</span>}
+        expandLabel="Expand"
+        collapseLabel="Collapse"
+      />,
+    );
+    const dotIndex = markup.indexOf('adl-filetree__dirty-dot');
+    const countIndex = markup.indexOf('adl-filetree__count-badge');
+    const statusIndex = markup.indexOf('adl-filetree__status-badge');
+    expect(dotIndex).toBeGreaterThanOrEqual(0);
+    expect(dotIndex).toBeLessThan(countIndex);
+    expect(countIndex).toBeLessThan(statusIndex);
+  });
+
   it('renders context menu target state', () => {
     const nodes: FileTreeRenderableNode[] = [
       {

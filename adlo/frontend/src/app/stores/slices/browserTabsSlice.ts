@@ -296,10 +296,7 @@ export const createBrowserTabsSlice = (
         }
         return next;
       });
-      const hasMuteChange = isMuted !== undefined;
-      if (hasMuteChange) {
-        persist('adl:browser.tabs', nextTabs);
-      }
+      // 本音频状态更新不写盘；其它整份 tabs 持久化路径仍可能携带运行时字段，重启时由恢复期清洗重置。
       return { browserTabs: nextTabs, browserTabsById: buildTabsById(nextTabs) };
     }),
 

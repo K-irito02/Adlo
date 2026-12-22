@@ -28,11 +28,6 @@ export const editorSelectors = {
   getExternalFileChange: (state: StoreState) => state.externalFileChange,
   useExternalFileChange: () => useAppStore(useShallow((s) => s.externalFileChange)),
 
-  isFileDirty: (relativePath: string) => (state: StoreState) =>
-    state.dirtyEditorPaths.includes(relativePath),
-  useIsFileDirty: (relativePath: string) =>
-    useAppStore((s) => s.dirtyEditorPaths.includes(relativePath)),
-
   getOpenTabCount: (state: StoreState) => state.openTabs.length,
   useOpenTabCount: () => useAppStore((s) => s.openTabs.length),
 };

@@ -33,8 +33,6 @@ export function useTerminalMenus() {
   );
   const terminalFontSize = useAppStore((state) => state.terminalFontSize);
   const setTerminalFontSize = useAppStore((state) => state.setTerminalFontSize);
-  const terminalAccessibilityLayer = useAppStore((state) => state.terminalAccessibilityLayer);
-  const setTerminalAccessibilityLayer = useAppStore((state) => state.setTerminalAccessibilityLayer);
 
   // 杀死进程的目标：当前标签的活动窗格（仅此一格，其它标签/窗格不受影响）。
   // 直接读 store 派生，不经调用方透传（菜单消费链精简，能力仍走运行时统一出口）。
@@ -104,13 +102,6 @@ export function useTerminalMenus() {
         keepOpen: true,
         action: () => setTerminalShowActiveHighlight(!terminalShowActiveHighlight),
       },
-      {
-        id: 'accessibility-layer',
-        label: t.terminalAccessibilityLayer,
-        checked: terminalAccessibilityLayer,
-        keepOpen: true,
-        action: () => setTerminalAccessibilityLayer(!terminalAccessibilityLayer),
-      },
       { id: 'sep-view', separator: true },
       {
         id: 'font-increase',
@@ -149,8 +140,6 @@ export function useTerminalMenus() {
       setTerminalShowPaneBorders,
       terminalShowActiveHighlight,
       setTerminalShowActiveHighlight,
-      terminalAccessibilityLayer,
-      setTerminalAccessibilityLayer,
       terminalFontSize,
       setTerminalFontSize,
       // killTarget 与派生自它的 handleKillActivePane 同源同频：同时列出有冗余，

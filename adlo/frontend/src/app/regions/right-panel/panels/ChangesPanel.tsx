@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
 import type { ChangesPanelProps } from '../types';
-import { categorizeFile } from '../fileTypeRouter';
+import { categorizeFile, isEditableFileCategory } from '../fileTypeRouter';
+import { useReadOnlyEditGuard } from '../hooks/useReadOnlyEditGuard';
 import { ChangesToolbar } from './ChangesToolbar';
 import { ChangesConfirmDialogs } from './ChangesConfirmDialogs';
 import { ConfirmDialog } from '@components/ConfirmDialog';
@@ -109,7 +110,7 @@ const ChangesPanel = React.memo(function ChangesPanel(props: ChangesPanelProps) 
     totalChangeCount,
     totalChangesStats,
     expandedChangesTreePaths,
-    dirtyPathsSet,
+    dirtyEditorPaths,
     handleToggleExpand,
     handleExpandAll,
     handleCollapseAll,
@@ -133,6 +134,23 @@ const ChangesPanel = React.memo(function ChangesPanel(props: ChangesPanelProps) 
   const showMarkdownTheme = useMemo(
     () => (changePreview ? categorizeFile(changePreview.path) === 'markdown' : false),
     [changePreview],
+  );
+
+  const guardPath = changePreview?.path ?? selectedChangePreviewPath;
+  const guardCategory = guardPath ? categorizeFile(guardPath) : undefined;
+  const changeDeleted =
+    !!changePreview &&
+    (changePreview.changeKind === 'deleted' || changePreview.currentExists === false);
+  const readOnlySurfaceActive =
+    !activePatchSet &&
+    !showGitVisualization &&
+    !!guardPath &&
+    (changeDeleted ||
+      previewEnabled ||
+      (guardCategory ? !isEditableFileCategory(guardCategory) : false));
+  const editGuard = useReadOnlyEditGuard(
+    readOnlySurfaceActive,
+    changeDeleted ? t.fileDeletedReadOnlyToast : undefined,
   );
 
   return (
@@ -170,7 +188,7 @@ const ChangesPanel = React.memo(function ChangesPanel(props: ChangesPanelProps) 
           navigatorSelectedPath={navigatorSelectedPath}
           selectedChangePreviewWorkspaceId={selectedChangePreviewWorkspaceId}
           expandedChangesTreePaths={expandedChangesTreePaths}
-          dirtyPathsSet={dirtyPathsSet}
+          dirtyEditorPaths={dirtyEditorPaths}
           externalChangePath={props.externalChangePath}
           onToggleExpand={handleToggleExpand}
           onRefreshOne={handleRefreshOneWorkspace}
@@ -217,7 +235,10 @@ const ChangesPanel = React.memo(function ChangesPanel(props: ChangesPanelProps) 
           hasVisibleWorkspaces={visibleWorkspaces.length > 0}
         />
 
-        <div className={`adl-tool-primary${activePatchSet ? ' adl-tool-primary--scrollable' : ''}`}>
+        <div
+          className={`adl-tool-primary${activePatchSet ? ' adl-tool-primary--scrollable' : ''}`}
+          {...editGuard}
+        >
           {showGitVisualization ? (
             <SuspenseWrapper>
               <LazyGitVisualizationView />

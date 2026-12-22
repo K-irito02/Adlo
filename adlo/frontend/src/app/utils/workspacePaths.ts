@@ -12,18 +12,140 @@ export function joinPathSegments(rootPath: string, relativePath: string): string
     : `${rootPath}${separator}${normalized}`;
 }
 
-export function mergeDirtyEditorPaths(current: string[], path: string, isDirty: boolean): string[] {
+/** 工作区作用域键：`工作区ID:归一化相对路径`，用于文件缓存、草稿缓冲与脏编辑标记。 */
+export function scopedFileKey(workspaceId: string | undefined, relativePath: string): string {
+  return `${workspaceId ?? 'global'}:${normalizeWorkspaceRelativePath(relativePath)}`;
+}
+
+function parseScopedFileKey(
+  key: string,
+): { workspaceId: string; relativePath: string } | undefined {
+  const separator = key.indexOf(':');
+  if (separator <= 0 || separator === key.length - 1) {
+    return undefined;
+  }
+  return {
+    workspaceId: key.slice(0, separator),
+    relativePath: normalizeWorkspaceRelativePath(key.slice(separator + 1)),
+  };
+}
+
+function normalizeDirtyEditorKey(entry: string): string {
+  const parsed = parseScopedFileKey(entry);
+  return parsed ? `${parsed.workspaceId}:${parsed.relativePath}` : entry;
+}
+
+/** 合并/移除单条脏编辑标记；键包含工作区作用域，按 `工作区ID:相对路径` 精确匹配。 */
+export function mergeDirtyEditorPaths(
+  current: string[],
+  workspaceId: string | undefined,
+  path: string,
+  isDirty: boolean,
+): string[] {
   const norm = normalizeWorkspaceRelativePath(path);
   if (!norm) {
     return current;
   }
-  const set = new Set(current.map((entry) => normalizeWorkspaceRelativePath(entry)));
+  const key = `${workspaceId ?? 'global'}:${norm}`;
+  const set = new Set(current.map(normalizeDirtyEditorKey));
   if (isDirty) {
-    set.add(norm);
+    set.add(key);
   } else {
-    set.delete(norm);
+    set.delete(key);
   }
   return [...set];
+}
+
+export function removeDirtyEditorPath(
+  current: string[],
+  workspaceId: string | undefined,
+  path: string,
+): string[] {
+  const target = `${workspaceId ?? 'global'}:${normalizeWorkspaceRelativePath(path)}`;
+  return current.filter((entry) => normalizeDirtyEditorKey(entry) !== target);
+}
+
+/** 移除指定工作区内某路径及其后代的脏编辑标记（删除文件/文件夹）。 */
+export function removeDirtyEditorPathTree(
+  current: string[],
+  workspaceId: string | undefined,
+  path: string,
+): string[] {
+  const norm = normalizeWorkspaceRelativePath(path);
+  if (!norm) {
+    return current;
+  }
+  const scope = workspaceId ?? 'global';
+  const prefix = `${norm}/`;
+  return current.filter((entry) => {
+    const parsed = parseScopedFileKey(normalizeDirtyEditorKey(entry));
+    if (!parsed || parsed.workspaceId !== scope) {
+      return true;
+    }
+    return parsed.relativePath !== norm && !parsed.relativePath.startsWith(prefix);
+  });
+}
+
+/** 某工作区的树形视图应展示脏点的相对路径集合。 */
+export function dirtyEditorPathsForWorkspace(
+  current: string[],
+  workspaceId: string | undefined,
+): Set<string> {
+  const scope = workspaceId ?? 'global';
+  const paths = new Set<string>();
+  for (const entry of current) {
+    const parsed = parseScopedFileKey(normalizeDirtyEditorKey(entry));
+    if (parsed?.workspaceId === scope) {
+      paths.add(parsed.relativePath);
+    }
+  }
+  return paths;
+}
+
+/** 按工作区分组脏编辑路径集合，供多工作区树一次渲染分发。 */
+export function buildDirtyPathsByWorkspace(
+  current: string[],
+  workspaces: readonly { id: string }[],
+): Map<string, Set<string>> {
+  const byWorkspace = new Map<string, Set<string>>();
+  for (const workspace of workspaces) {
+    byWorkspace.set(workspace.id, new Set());
+  }
+  for (const entry of current) {
+    const parsed = parseScopedFileKey(normalizeDirtyEditorKey(entry));
+    if (!parsed) {
+      continue;
+    }
+    byWorkspace.get(parsed.workspaceId)?.add(parsed.relativePath);
+  }
+  return byWorkspace;
+}
+
+/** 后端补丁安全校验只关心当前工作区的未保存路径，只上报该作用域。 */
+export function dirtyEditorPathsForServer(
+  current: string[],
+  currentWorkspaceId: string | undefined,
+): string[] {
+  return [...dirtyEditorPathsForWorkspace(current, currentWorkspaceId)];
+}
+
+/** 按 path 或 rootPath 反查工作区 id（两套路径形态在预览/快照等多处共用）。 */
+export function findWorkspaceIdByPathOrRoot(
+  workspaces: readonly { id: string; path: string; rootPath?: string }[],
+  workspacePath: string,
+): string | undefined {
+  return workspaces.find((w) => w.path === workspacePath || w.rootPath === workspacePath)?.id;
+}
+
+/** 移除某工作区的全部脏编辑标记（移除工作区时调用）。 */
+export function filterDirtyEditorPathsForWorkspace(
+  current: string[],
+  workspaceId: string,
+): string[] {
+  return current.filter((entry) => {
+    const parsed = parseScopedFileKey(normalizeDirtyEditorKey(entry));
+    return parsed?.workspaceId !== workspaceId;
+  });
 }
 
 export function filterDiagnosticsForPath(diagnostics: DiagnosticSummary[], filePath?: string) {

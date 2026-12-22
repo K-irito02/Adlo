@@ -38,7 +38,6 @@ export const terminalEn = {
   terminalPaneClose: 'Close window',
   terminalPaneBorders: 'Pane borders',
   terminalActiveHighlight: 'Active pane highlight',
-  terminalAccessibilityLayer: 'Accessibility semantic text layer',
   terminalFontIncrease: 'Increase font size',
   terminalFontDecrease: 'Decrease font size',
   terminalFontReset: 'Reset font size',

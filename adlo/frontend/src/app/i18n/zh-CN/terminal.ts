@@ -38,7 +38,6 @@ export const terminalZh = {
   terminalPaneClose: '关闭窗口',
   terminalPaneBorders: '边界线',
   terminalActiveHighlight: '活动窗口高亮',
-  terminalAccessibilityLayer: '无障碍语义文本层',
   terminalFontIncrease: '增大字号',
   terminalFontDecrease: '减小字号',
   terminalFontReset: '重置字号',

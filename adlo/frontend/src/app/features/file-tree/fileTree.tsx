@@ -170,11 +170,11 @@ function VirtualNodeComponent<T extends FileTreeRenderableNode>({
       meta={
         customMeta || isExternal || isDirty ? (
           <>
-            {customMeta}
-            {isExternal ? <IconAlertCircle size={12} decorative /> : null}
             {isDirty ? (
               <IconCircle size={12} decorative className="adl-filetree__dirty-dot" />
             ) : null}
+            {customMeta}
+            {isExternal ? <IconAlertCircle size={12} decorative /> : null}
           </>
         ) : undefined
       }

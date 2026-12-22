@@ -8,7 +8,8 @@ import { createWorkspaceTreeActions } from './workspaceTreeActions';
 import { createWorkspaceLifecycleActions } from './workspaceLifecycleActions';
 import { renameTreeNodePaths, remapTreeExpansion, removeTreeNode } from './workspaceTreeRename';
 import { persistField } from '../persisted/apply';
-import { normalizeWorkspaceRelativePath } from '@utils/workspacePaths';
+import { normalizeWorkspaceRelativePath, removeDirtyEditorPathTree } from '@utils/workspacePaths';
+import { syncEditorDirtyPathsToServer } from '../editorDirtyPathsSync';
 import { prunePathPrefix } from '../persisted/prune';
 import { repairManualCollapsed } from '../persisted/parsers';
 import { dropChildOrderUnder, remapChildOrderForRename } from '@features/file-tree/childOrder';
@@ -327,7 +328,11 @@ export function createWorkspaceActions(
         dropPendingEditorText(dropWsId, relativePath);
       }
       set((state: StoreState) => {
-        const nextDirty = state.dirtyEditorPaths.filter((p) => !isUnderDeleted(p));
+        const nextDirty = removeDirtyEditorPathTree(
+          state.dirtyEditorPaths,
+          dropWsId ?? 'global',
+          relativePath,
+        );
         let nextExternal = state.externalFileChange;
         if (nextExternal && isUnderDeleted(nextExternal.path)) {
           nextExternal = undefined;
@@ -341,7 +346,7 @@ export function createWorkspaceActions(
         ) {
           return state;
         }
-        void window.digitalLife.workspace.setEditorDirtyPaths(nextDirty);
+        syncEditorDirtyPathsToServer(state, nextDirty);
         return {
           dirtyEditorPaths: nextDirty,
           ...(selectedGone

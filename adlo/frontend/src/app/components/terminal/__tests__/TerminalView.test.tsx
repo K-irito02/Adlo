@@ -6,7 +6,6 @@ import { enUS } from '@i18n/en-US';
 import { zhCN } from '@i18n/zh-CN';
 import type { CopyDict, Locale } from '@i18n/types';
 import { TerminalView } from '../TerminalView';
-import { useAppStore } from '@stores/slicedStore';
 import type { TerminalTransport } from '@features/terminal/terminalTransport';
 import type { TerminalRenderer } from '@features/terminal/renderer/terminalRendererTypes';
 import type { TerminalCursor, TerminalRenderFrame } from '@shared/ipc/terminal-protocol';
@@ -653,6 +652,120 @@ describe('TerminalView', () => {
     expect(resizeMock).toHaveBeenLastCalledWith(840, 420, expect.any(Number));
   });
 
+  it('uses fractional bounding-rect CSS size for renderer resize and grid measurement', async () => {
+    const { transport } = makeTransport();
+    const onResize = vi.fn();
+    const { container } = render(
+      <TerminalView
+        sessionId="s1"
+        hostVisible
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+        onResize={onResize}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    const fakeRenderer = rendererOptions.createRenderer.mock.results[0]?.value as TerminalRenderer;
+    const resizeMock = fakeRenderer.resize as ReturnType<typeof vi.fn>;
+    resizeMock.mockClear();
+    onResize.mockClear();
+    // clientWidth/Height 与 rect 不同：证明视图层优先读取小数 rect 尺寸。
+    setHostSize(host, 300, 600);
+    host.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 329,
+        height: 683.671875,
+        right: 329,
+        bottom: 683.671875,
+        x: 0,
+        y: 0,
+      }) as DOMRect;
+    act(() => {
+      resizeObservers().forEach((observer) => observer.trigger());
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+
+    const expected = proposeTerminalGrid(329, 683.671875, {
+      fontFamily: 'monospace',
+      fontSize: 13,
+      ligatures: true,
+    });
+    expect(onResize).toHaveBeenLastCalledWith(
+      expected.cols,
+      expected.rows,
+      expect.any(Number),
+      expect.any(Number),
+    );
+    expect(resizeMock).toHaveBeenLastCalledWith(329, 683.671875, expect.any(Number));
+  });
+
+  it('remeasures terminal metrics when devicePixelRatio changes between draws', async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1 });
+    try {
+      const { transport, emitFrame } = makeTransport();
+      const { container } = render(
+        <TerminalView
+          sessionId="s1"
+          hostVisible
+          fontFamily="monospace"
+          fontSize={13}
+          transport={transport}
+          rendererOptions={rendererOptions}
+        />,
+      );
+      const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+      setHostSize(host, 800, 400);
+      host.getBoundingClientRect = () =>
+        ({
+          left: 0,
+          top: 0,
+          width: 800,
+          height: 400,
+          right: 800,
+          bottom: 400,
+          x: 0,
+          y: 0,
+        }) as DOMRect;
+      const fakeRenderer = rendererOptions.createRenderer.mock.results[0]
+        ?.value as TerminalRenderer;
+      const resizeMock = fakeRenderer.resize as ReturnType<typeof vi.fn>;
+      const renderMock = fakeRenderer.render as ReturnType<typeof vi.fn>;
+
+      emitFrame(makeFrame(80, 24, 'A'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20);
+      });
+      expect(resizeMock).toHaveBeenLastCalledWith(800, 400, 1);
+
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.25 });
+      emitFrame(makeFrame(80, 24, 'B'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20);
+      });
+      const expectedMetrics = measureTerminalMetrics(
+        { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+        1.25,
+      );
+      expect(resizeMock).toHaveBeenLastCalledWith(800, 400, 1.25);
+      const lastRender = renderMock.mock.calls.at(-1);
+      expect(lastRender?.[1]).toMatchObject({ dpr: 1.25 });
+      expect(lastRender?.[1].cellWidth).toBeCloseTo(expectedMetrics.cellWidth, 6);
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(window, 'devicePixelRatio', originalDescriptor);
+      } else {
+        delete (window as unknown as { devicePixelRatio?: number }).devicePixelRatio;
+      }
+    }
+  });
+
   it('stops drawing while hidden and redraws latest state when visible', async () => {
     const { transport, emitFrame } = makeTransport();
     const onResize = vi.fn();
@@ -720,8 +833,7 @@ describe('TerminalView', () => {
     expect(drawn.rowText(0)).toContain('HIDDEN');
   });
 
-  it('exposes semantic viewport text, toggles the layer, and tracks focus/active pane state', async () => {
-    useAppStore.setState({ terminalAccessibilityLayer: true });
+  it('always exposes semantic viewport text and tracks focus/active pane state', async () => {
     const { transport, emitFrame } = makeTransport();
     const { container, rerender } = render(
       <TerminalView
@@ -744,7 +856,7 @@ describe('TerminalView', () => {
       emitFrame(makeFrameWithLines(80, 24, ['hello world', 'second line']));
       await vi.advanceTimersByTimeAsync(20);
     });
-    let semantic = container.querySelector('[data-terminal-semantic="true"]') as HTMLElement;
+    const semantic = container.querySelector('[data-terminal-semantic="true"]') as HTMLElement;
     expect(semantic).not.toBeNull();
     expect(semantic.getAttribute('role')).toBe('log');
     expect(semantic.getAttribute('aria-live')).toBe('polite');
@@ -768,31 +880,17 @@ describe('TerminalView', () => {
     );
     expect(view.getAttribute('data-terminal-active')).toBe('false');
 
-    await act(async () => {
-      useAppStore.setState({ terminalAccessibilityLayer: false });
-    });
-    expect(container.querySelector('[data-terminal-semantic="true"]')).toBeNull();
     expect(input.getAttribute('aria-hidden')).toBeNull();
     expect(input.getAttribute('aria-label')).toBe(enUS.terminalInputLabel);
     expect(view.getAttribute('aria-label')).toBe(enUS.terminalRegionLabel);
     await act(async () => {
-      emitFrame(makeFrameWithLines(80, 24, ['hidden semantic update']));
-      await vi.advanceTimersByTimeAsync(20);
+      emitFrame(makeFrameWithLines(80, 24, ['semantic update']));
+      await vi.advanceTimersByTimeAsync(200);
     });
-    expect(container.querySelector('[data-terminal-semantic="true"]')).toBeNull();
-
-    await act(async () => {
-      useAppStore.setState({ terminalAccessibilityLayer: true });
-      await vi.advanceTimersByTimeAsync(20);
-    });
-    semantic = container.querySelector('[data-terminal-semantic="true"]') as HTMLElement;
-    expect(semantic).not.toBeNull();
-    expect(rowTexts()[0]).toBe('hidden semantic update');
-    useAppStore.setState({ terminalAccessibilityLayer: true });
+    expect(rowTexts()[0]).toBe('semantic update');
   });
 
   it('does not update the semantic layer while the host is hidden and catches up when shown', async () => {
-    useAppStore.setState({ terminalAccessibilityLayer: true });
     const { transport, emitFrame } = makeTransport();
     const { container, rerender } = render(
       <TerminalView
@@ -1634,6 +1732,50 @@ describe('TerminalView', () => {
       await vi.advanceTimersByTimeAsync(200);
     });
     expect(layer.getAttribute('aria-description')).toBe('光标位于第 1 行，第 1 列');
+  });
+
+  it('cancels pending semantic throttle timer when the locale changes', async () => {
+    const { transport, emitFrame } = makeTransport();
+    const build = (t: CopyDict, locale: Locale) => (
+      <TCopyProvider t={t} locale={locale}>
+        <TerminalView
+          sessionId="s1"
+          fontFamily="monospace"
+          fontSize={13}
+          transport={transport}
+          rendererOptions={rendererOptions}
+        />
+      </TCopyProvider>
+    );
+    const { container, rerender } = rtlRender(build(enUS, 'en-US'));
+    const host = container.querySelector('[data-terminal-host]') as HTMLElement;
+    setHostSize(host, 800, 400);
+    act(() => resizeObservers().forEach((observer) => observer.trigger()));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    const expected = proposeTerminalGrid(800, 400, {
+      fontFamily: 'monospace',
+      fontSize: 13,
+      ligatures: true,
+    });
+    emitFrame(makeFrame(expected.cols, expected.rows, 'X'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    const layer = container.querySelector('[data-terminal-semantic]') as HTMLElement;
+    expect(layer.getAttribute('aria-description')).toBe('Cursor at row 1, column 1');
+
+    // 节流窗口内到达新帧（光标移动），创建待触发 timer。
+    const moved = makeFrame(expected.cols, expected.rows, 'X');
+    moved.cursor = { ...moved.cursor, viewportX: 1 };
+    emitFrame(moved);
+    // 未推进时钟时立即切换语言：旧实现保留英文闭包 timer，触发后写回英文。
+    rerender(build(zhCN, 'zh-CN'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(layer.getAttribute('aria-description')).toBe('光标位于第 1 行，第 2 列');
   });
 
   it('syncs theme changes to backend and re-requests grid on font size change', async () => {

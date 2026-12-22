@@ -15,7 +15,6 @@ import {
 import { NavigatorResizeHandle } from '@components/NavigatorResizeHandle';
 import { useNavigatorResize } from '@hooks/useNavigatorResize';
 import { OutlineTree, getDefaultExpandedOutlineIds } from '@features/outline';
-import { normalizeWorkspaceRelativePath } from '@utils/workspacePaths';
 import {
   collectGitignorePathsFromTree,
   createGitignoreMatcher,
@@ -563,11 +562,6 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
     maxWidth: 420,
   });
 
-  const dirtyPaths = useMemo(
-    () => new Set(dirtyEditorPaths.map((p) => normalizeWorkspaceRelativePath(p))),
-    [dirtyEditorPaths],
-  );
-
   const defaultExpandedOutlineIds = useMemo(() => getDefaultExpandedOutlineIds(outline), [outline]);
   // 大纲展开持久化（Task 22）：挂载时以该工作区的已存展开优先、默认展开为回退；
   // 用户每次折叠/展开经 persistOutlineIds 写回 store（`adl:files.outlineExpanded`）。
@@ -825,7 +819,7 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
           clickedPath={effClickedPath}
           clickedWorkspaceId={effClickedWorkspaceId}
           expandedPaths={expandedPaths}
-          dirtyPaths={dirtyPaths}
+          dirtyEditorPaths={dirtyEditorPaths}
           externalChangePath={externalChangePath}
           onToggleExpand={onToggleExpandInFileNav}
           onRefreshOne={onRefreshOneWorkspace}

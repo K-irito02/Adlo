@@ -35,7 +35,7 @@ interface TreeDataProps {
   navigatorSelectedPath: string | undefined;
   selectedChangePreviewWorkspaceId: string | undefined;
   expandedChangesTreePaths: Record<string, TreeExpansion>;
-  dirtyPathsSet: Set<string>;
+  dirtyEditorPaths: string[];
   externalChangePath: string | undefined;
 }
 
@@ -107,7 +107,7 @@ export function ChangesTreePanel(props: ChangesTreePanelProps) {
     navigatorSelectedPath,
     selectedChangePreviewWorkspaceId,
     expandedChangesTreePaths,
-    dirtyPathsSet,
+    dirtyEditorPaths,
     externalChangePath,
     onToggleExpand,
     onRefreshOne,
@@ -227,7 +227,7 @@ export function ChangesTreePanel(props: ChangesTreePanelProps) {
             clickedPath={changesTreeClickedPath}
             clickedWorkspaceId={changesTreeClickedWorkspaceId}
             expandedPaths={expandedChangesTreePaths}
-            dirtyPaths={dirtyPathsSet}
+            dirtyEditorPaths={dirtyEditorPaths}
             externalChangePath={externalChangePath}
             onToggleExpand={onToggleExpand}
             onRefreshOne={onRefreshOne}

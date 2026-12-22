@@ -247,7 +247,7 @@ interface EditorActions {
   openChangePreview: (relativePath: string) => Promise<void>;
   openChangePreviewForWorkspace: (workspacePath: string, relativePath: string) => Promise<void>;
   markExternalFileChange: (input: { path: string; lastModifiedAt: number }) => void;
-  notifyEditorBufferDirty: (relativePath: string, isDirty: boolean) => void;
+  notifyEditorBufferDirty: (relativePath: string, isDirty: boolean, workspaceId?: string) => void;
   /**
    * 暂存编辑器未落盘文本（typing 缓冲；Ctrl+S / 自动保存消费）。
    * @see saveFile / saveDirtyEditors

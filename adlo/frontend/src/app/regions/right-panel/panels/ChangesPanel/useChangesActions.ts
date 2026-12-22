@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { useAppStore } from '@stores/slicedStore';
+import { peekPendingEditorText } from '@stores/actions/editorActions';
 import type { RecentWorkspaceEntry, WorkspaceChangePreview } from '@adlo/kernel';
 import type { EditorRef, DiffEditorRef } from '@stores/types';
 import {
@@ -130,16 +131,32 @@ export function useChangesActions(params: UseChangesActionsParams) {
 
   const onSelectNavigatorNode = useCallback(
     (workspacePath: string, relativePath: string) => {
-      const s = useAppStore.getState();
-      selectNavigatorNode(
-        workspacePath,
-        relativePath,
-        collapsedPatchHunkIds,
-        onSelectPatchFile,
-        s.activePatchSets,
-        s.activePatchSet,
-        s.openChangePreviewForWorkspace,
-      );
+      void (async () => {
+        // 切换变更预览目标前先落盘在途草稿（与文件面板 openFile 同口径），
+        // 避免 1s 自动保存前的编辑被切走丢弃。
+        const before = useAppStore.getState();
+        const flush = await before.saveDirtyEditors();
+        if (flush.failed > 0) {
+          const after = useAppStore.getState();
+          const scopeId =
+            after.selectedChangePreviewWorkspaceId ?? after.appInfo?.currentWorkspace?.id;
+          const editingPath = after.changePreview?.path ?? after.selectedChangePreviewPath;
+          // 当前预览草稿保存失败（冲突卡片已提示）：留在当前预览，避免切走丢编辑视图。
+          if (editingPath && peekPendingEditorText(editingPath, scopeId) !== undefined) {
+            return;
+          }
+        }
+        const s = useAppStore.getState();
+        selectNavigatorNode(
+          workspacePath,
+          relativePath,
+          collapsedPatchHunkIds,
+          onSelectPatchFile,
+          s.activePatchSets,
+          s.activePatchSet,
+          s.openChangePreviewForWorkspace,
+        );
+      })();
     },
     [collapsedPatchHunkIds, onSelectPatchFile],
   );

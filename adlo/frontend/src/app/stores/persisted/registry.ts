@@ -1151,13 +1151,6 @@ export const registry = {
     scope: 'global',
     read: readFlag,
   }),
-  'adl:terminal.accessibilityLayer': defineEntry<boolean>({
-    key: 'adl:terminal.accessibilityLayer',
-    field: 'terminalAccessibilityLayer',
-    fallback: true,
-    scope: 'global',
-    read: readFlag,
-  }),
   'adl:terminal.fontSize': defineEntry<number>({
     key: 'adl:terminal.fontSize',
     field: 'terminalFontSize',

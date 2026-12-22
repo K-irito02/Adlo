@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { IconCheck, IconEye, IconMoreVertical, IconPanelLeft, IconPanelLeftClose } from '@icons';
+import { IconCheck, IconMoreVertical, IconPanelLeft, IconPanelLeftClose } from '@icons';
 import { TooltipSimple } from '@components/Tooltip';
 import { MenuScrollArea } from '@components/MenuScrollArea';
 import { useTCopy } from '@i18n/useTCopy';
 import { MarkdownThemeSelector } from '../MarkdownThemeSelector';
+import { PreviewEditToggle } from '../PreviewEditToggle';
 
 export interface ChangesMenuItem {
   id: string;
@@ -116,18 +117,11 @@ export function ChangesTopToolbar({
             <div className="adl-tool-context__divider" aria-hidden="true" />
           </>
         ) : null}
-        <TooltipSimple content={previewEnabled ? t.filePreview : t.fileEdit} placement="top">
-          <button
-            type="button"
-            className={`adl-tool-context__iconbtn${previewEnabled ? ' is-active' : ''}`}
-            onClick={onTogglePreview}
-            aria-label={previewEnabled ? t.filePreview : t.fileEdit}
-            aria-pressed={previewEnabled ? 'true' : 'false'}
-            disabled={!hasChangePreview}
-          >
-            <IconEye size={14} decorative />
-          </button>
-        </TooltipSimple>
+        <PreviewEditToggle
+          previewEnabled={previewEnabled}
+          onToggle={onTogglePreview}
+          disabled={!hasChangePreview}
+        />
         <div ref={changesMenuRef} className="adl-menu adl-file-context__menu">
           <TooltipSimple content={t.changesMoreActions} placement="top">
             <button
