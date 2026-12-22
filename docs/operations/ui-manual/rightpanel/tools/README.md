@@ -9,6 +9,6 @@ UI manual for each right-panel tool — container selectors, element references,
 - [changes.md](./changes.md) — Git changes and patch preview panel
 - [files.md](./files.md) — File browser, editor, and preview panel
 - [settings.md](./settings.md) — Application settings panel（通用/工作区/存储/快捷键/浏览器/DSH 六组，无模型组）
-- [terminal.md](./terminal.md) — Interactive xterm.js terminal with multi-session support
+- [terminal.md](./terminal.md) — Interactive libghostty-vt terminal with self-built renderer and multi-session support
 
 > `communicate.md`（通信面板手册）已随分支 `remove-communicate-panel` 删除，需要时从 Git 恢复。

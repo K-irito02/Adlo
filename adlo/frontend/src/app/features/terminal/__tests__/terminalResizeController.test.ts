@@ -4,7 +4,6 @@ import { TerminalResizeController, type TerminalResizeTiming } from '../terminal
 interface HarnessState {
   dims: { cols: number; rows: number };
   canFit: boolean;
-  commitCalls: number;
   applyCalls: { cols: number; rows: number }[];
   frames: FrameRequestCallback[];
   cancelled: number[];
@@ -14,17 +13,14 @@ function createHarness(initial: { cols: number; rows: number } = { cols: 80, row
   const state: HarnessState = {
     dims: { ...initial },
     canFit: true,
-    commitCalls: 0,
     applyCalls: [],
     frames: [],
     cancelled: [],
   };
   let nextFrameId = 0;
-  const frameIds = new Map<FrameRequestCallback, number>();
   const timing: TerminalResizeTiming = {
     requestFrame: (callback) => {
       nextFrameId += 1;
-      frameIds.set(callback, nextFrameId);
       state.frames.push(callback);
       return nextFrameId;
     },
@@ -40,12 +36,7 @@ function createHarness(initial: { cols: number; rows: number } = { cols: 80, row
         state.applyCalls.push({ ...dims });
       },
     },
-    {
-      timing,
-      onMeasure: () => {
-        state.commitCalls += 1;
-      },
-    },
+    { timing },
   );
   return {
     state,
@@ -69,7 +60,6 @@ describe('TerminalResizeController', () => {
     harness.state.dims = { cols: 92, rows: 24 };
     harness.flushFrame();
     expect(harness.state.applyCalls).toEqual([{ cols: 92, rows: 24 }]);
-    expect(harness.state.commitCalls).toBe(1);
   });
 
   it('commits the latest size on every frame during continuous resize (no settle freeze)', () => {
@@ -98,7 +88,6 @@ describe('TerminalResizeController', () => {
     harness.controller.requestFit();
     harness.flushFrame();
     expect(harness.state.applyCalls).toHaveLength(1);
-    expect(harness.state.commitCalls).toBe(1);
   });
 
   it('does not measure or apply while the target is not fit-able and retries on next request', () => {
@@ -106,7 +95,6 @@ describe('TerminalResizeController', () => {
     harness.state.canFit = false;
     harness.controller.requestFit();
     harness.flushFrame();
-    expect(harness.state.commitCalls).toBe(0);
     expect(harness.state.applyCalls).toEqual([]);
 
     harness.state.canFit = true;

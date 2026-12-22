@@ -37,7 +37,7 @@
 | dsh 宿主集成（进程托管/版本管理/宿主渲染） | 中心多标签宿主 + `crates/webapp-host`、`crates/harness-version`、`crates/adl-hosted` |
 | 内置浏览器 WebView 管理 | [features/builtin-browser.md](./features/builtin-browser.md) |
 | Zustand Store 架构 | [features/store-architecture.md](./features/store-architecture.md) |
-| 终端系统（PTY + xterm.js） | [features/terminal-system.md](./features/terminal-system.md) |
+| 终端系统（libghostty-vt 引擎 + 自建渲染器） | [features/terminal-system.md](./features/terminal-system.md)（历史 xterm 分析；现行见 [终端架构](../../architecture/features/terminal.md)） |
 | 工作区管理（多工作区 + Git） | [features/workspace-management.md](./features/workspace-management.md) |
 | Diff 查看器与 Patch 系统 | [features/diff-viewer.md](./features/diff-viewer.md) |
 | IPC 四端桥接模式 | [features/ipc-bridge.md](./features/ipc-bridge.md)（Tauri/preview/http/mock，`shared/ipc/` 数量以目录实测为准） |

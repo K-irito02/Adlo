@@ -105,6 +105,12 @@ describe('terminalSelection', () => {
     expect(linkAtCell(screen, 1, 0)).toBeNull();
   });
 
+  it('detects clickable URLs ending at the last column of a row', () => {
+    const url = 'https://example.com';
+    const screen = makeScreen([url, '', ''], url.length, 3);
+    expect(linkAtCell(screen, 0, url.length - 1)?.url).toBe(url);
+  });
+
   it('maps client coordinates to clamped cells', () => {
     const point = cellFromClientPoint(53, 35, { left: 8, top: 8, width: 800, height: 400 }, 8, 16);
     expect(point).toEqual({ col: 5, row: 1 });

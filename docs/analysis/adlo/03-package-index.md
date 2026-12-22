@@ -167,7 +167,7 @@
 | 文件预览 | `features/preview/` |
 | 存储设置 | `features/storage-settings/` |
 | 系统监视器 | `features/system-monitor/` |
-| 终端 | `features/terminal/`（xterm.js + 多窗格） |
+| 终端 | `features/terminal/`（libghostty-vt 引擎接入 + 自建渲染器 + 多窗格） |
 | 通用树 | `features/tree/` |
 | 工作区浏览器 | `features/workspace-browser/` |
 | 工作区变更树 | `features/workspace-changes-tree/` |

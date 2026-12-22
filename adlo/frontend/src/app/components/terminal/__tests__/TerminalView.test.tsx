@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, fireEvent, act, cleanup } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { render as rtlRender, fireEvent, act, cleanup } from '@testing-library/react';
+import { TCopyProvider } from '@i18n/TCopyContext';
+import { enUS } from '@i18n/en-US';
+import { zhCN } from '@i18n/zh-CN';
+import type { CopyDict, Locale } from '@i18n/types';
 import { TerminalView } from '../TerminalView';
 import { useAppStore } from '@stores/slicedStore';
 import type { TerminalTransport } from '@features/terminal/terminalTransport';
@@ -12,6 +17,16 @@ import {
 } from '@features/terminal/renderer/terminalFont';
 import { resizeObservers } from '../../../../test-utils/resizeObserver';
 import { resetTerminalPerf, snapshotTerminalPerf } from '@features/terminal/terminalPerfCounters';
+
+function render(ui: ReactElement) {
+  return rtlRender(ui, {
+    wrapper: ({ children }) => (
+      <TCopyProvider t={enUS} locale="en-US">
+        {children}
+      </TCopyProvider>
+    ),
+  });
+}
 
 function makeFrame(cols: number, rows: number, text: string): TerminalRenderFrame {
   return {
@@ -145,7 +160,6 @@ describe('TerminalView', () => {
   it('measures grid, requests resize per frame and renders continuous reflow frames', async () => {
     const { transport, emitFrame } = makeTransport();
     const onResize = vi.fn();
-    const onRendererChange = vi.fn();
     const { container } = render(
       <TerminalView
         sessionId="s1"
@@ -155,7 +169,6 @@ describe('TerminalView', () => {
         transport={transport}
         rendererOptions={rendererOptions}
         onResize={onResize}
-        onRendererChange={onRendererChange}
       />,
     );
     const host = container.querySelector('[data-terminal-host]');
@@ -172,8 +185,12 @@ describe('TerminalView', () => {
       fontSize: 13,
       ligatures: true,
     });
-    expect(onResize).toHaveBeenCalledWith(expected.cols, expected.rows);
-    expect(onRendererChange).toHaveBeenCalledWith('webgl2');
+    expect(onResize).toHaveBeenCalledWith(
+      expected.cols,
+      expected.rows,
+      expect.any(Number),
+      expect.any(Number),
+    );
     expect(container.querySelector('[data-terminal-view]')?.getAttribute('data-renderer')).toBe(
       'webgl2',
     );
@@ -341,6 +358,7 @@ describe('TerminalView', () => {
     const { container } = render(
       <TerminalView
         sessionId="s1"
+        isActive={false}
         fontFamily="monospace"
         fontSize={13}
         transport={transport}
@@ -453,7 +471,12 @@ describe('TerminalView', () => {
     resetTerminalPerf();
     const { transport } = makeTransport();
     const { container } = render(
-      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+      <TerminalView
+        sessionId="s1"
+        isActive={false}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
     );
     const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
     fireEvent.focus(input);
@@ -479,10 +502,53 @@ describe('TerminalView', () => {
     expect(session?.lastInputAt).toBeGreaterThan(0);
   });
 
+  it('focuses the active terminal input when the pane becomes active', () => {
+    const { transport } = makeTransport();
+    const { container, rerender } = render(
+      <TerminalView
+        sessionId="s1"
+        isActive={false}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    expect(document.activeElement).not.toBe(input);
+    rerender(
+      <TerminalView
+        sessionId="s1"
+        isActive
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('does not focus a hidden active pane', () => {
+    const { transport } = makeTransport();
+    const { container } = render(
+      <TerminalView
+        sessionId="s1"
+        isActive
+        hostVisible={false}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    expect(document.activeElement).not.toBe(input);
+  });
+
   it('primary pointer press on terminal focuses hidden input and prevents native blur', () => {
     const { transport } = makeTransport();
     const { container } = render(
-      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+      <TerminalView
+        sessionId="s1"
+        isActive={false}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
     );
     const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
     const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
@@ -556,7 +622,12 @@ describe('TerminalView', () => {
       ligatures: true,
     });
     expect(onResize).toHaveBeenCalledTimes(1);
-    expect(onResize).toHaveBeenLastCalledWith(latest.cols, latest.rows);
+    expect(onResize).toHaveBeenLastCalledWith(
+      latest.cols,
+      latest.rows,
+      expect.any(Number),
+      expect.any(Number),
+    );
     expect(resizeMock).toHaveBeenCalledWith(900, 450, expect.any(Number));
 
     // 下一帧尺寸继续变化：立即再次提交（连续重排，无 120ms 冻结）。
@@ -573,7 +644,12 @@ describe('TerminalView', () => {
       ligatures: true,
     });
     expect(onResize).toHaveBeenCalledTimes(2);
-    expect(onResize).toHaveBeenLastCalledWith(nextGrid.cols, nextGrid.rows);
+    expect(onResize).toHaveBeenLastCalledWith(
+      nextGrid.cols,
+      nextGrid.rows,
+      expect.any(Number),
+      expect.any(Number),
+    );
     expect(resizeMock).toHaveBeenLastCalledWith(840, 420, expect.any(Number));
   });
 
@@ -662,7 +738,7 @@ describe('TerminalView', () => {
     const view = container.querySelector('[data-terminal-view]') as HTMLElement;
     const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
     expect(view.getAttribute('role')).toBe('region');
-    expect(view.getAttribute('aria-label')).toBe('Terminal');
+    expect(view.getAttribute('aria-label')).toBe(enUS.terminalRegionLabel);
     expect(view.getAttribute('data-terminal-active')).toBe('true');
     await act(async () => {
       emitFrame(makeFrameWithLines(80, 24, ['hello world', 'second line']));
@@ -696,8 +772,9 @@ describe('TerminalView', () => {
       useAppStore.setState({ terminalAccessibilityLayer: false });
     });
     expect(container.querySelector('[data-terminal-semantic="true"]')).toBeNull();
-    expect(view.getAttribute('aria-label')).toBe('Terminal');
-    expect(input.getAttribute('aria-label')).toBe('Terminal input');
+    expect(input.getAttribute('aria-hidden')).toBeNull();
+    expect(input.getAttribute('aria-label')).toBe(enUS.terminalInputLabel);
+    expect(view.getAttribute('aria-label')).toBe(enUS.terminalRegionLabel);
     await act(async () => {
       emitFrame(makeFrameWithLines(80, 24, ['hidden semantic update']));
       await vi.advanceTimersByTimeAsync(20);
@@ -779,20 +856,10 @@ describe('TerminalView', () => {
     expect(firstRow()).toBe('SHOWN_C');
   });
 
-  it('forwards keyboard and paste input to transport and reports OSC/control events', async () => {
-    const { transport, emitEvent } = makeTransport();
-    const onCwd = vi.fn();
-    const onTitle = vi.fn();
-    const onBell = vi.fn();
+  it('forwards keyboard and paste input to transport', () => {
+    const { transport } = makeTransport();
     const { container } = render(
-      <TerminalView
-        sessionId="s1"
-        transport={transport}
-        rendererOptions={rendererOptions}
-        onCwd={onCwd}
-        onTitle={onTitle}
-        onBell={onBell}
-      />,
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
     );
     const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
     fireEvent.keyDown(input, { key: 'a', code: 'KeyA' });
@@ -808,15 +875,6 @@ describe('TerminalView', () => {
     expect(callsAfterCopy).toBe(2);
     fireEvent.paste(input, { clipboardData: { getData: () => 'pasted text' } });
     expect(transport.paste).toHaveBeenCalledWith('pasted text', false);
-
-    act(() => {
-      emitEvent({ kind: 'pwd', sessionId: 's1', cwd: 'C:\\work' });
-      emitEvent({ kind: 'title', sessionId: 's1', title: 'Demo' });
-      emitEvent({ kind: 'bell', sessionId: 's1' });
-    });
-    expect(onCwd).toHaveBeenCalledWith('C:\\work');
-    expect(onTitle).toHaveBeenCalledWith('Demo');
-    expect(onBell).toHaveBeenCalled();
   });
 
   it('uses Canvas2D when renderer factory selects fallback', async () => {
@@ -911,7 +969,7 @@ describe('TerminalView', () => {
     );
   });
 
-  it('opens terminal search with Ctrl+Shift+F, navigates with Enter/Shift+Enter, isolates keys and respects Ctrl+F', async () => {
+  it('opens terminal search with Ctrl+Shift+F, navigates with Enter/Shift+Enter and keeps search keys out of PTY', async () => {
     const { transport, emitEvent } = makeTransport();
     const { container } = render(
       <TerminalView
@@ -984,7 +1042,7 @@ describe('TerminalView', () => {
       end: { col: 4, row: 1 },
     });
 
-    // Exercise key isolation in the find bar.
+    // 查找栏聚焦时按键不触发终端输入；进入 PTY 的按键计数为 0。
     fireEvent.keyDown(searchInput, { key: 'a' });
     expect(transport.sendKey).not.toHaveBeenCalled();
     fireEvent.keyDown(searchInput, { key: 'Enter' });
@@ -999,7 +1057,7 @@ describe('TerminalView', () => {
     expect(document.activeElement).toBe(input);
   });
 
-  it('does not open terminal search from a hidden view and ignores stale search events after close', () => {
+  it('does not open terminal search from a hidden view', () => {
     const { transport, emitEvent } = makeTransport();
     const { container } = render(
       <TerminalView
@@ -1025,6 +1083,49 @@ describe('TerminalView', () => {
       });
     });
     expect(container.querySelector('[data-terminal-search-count]')).toBeNull();
+  });
+
+  it('ignores stale search events after closing the find bar without repainting highlights', async () => {
+    const { transport, emitEvent } = makeTransport();
+    const { container } = render(
+      <TerminalView
+        sessionId="s1"
+        hostVisible
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    setHostSize(host, 800, 400);
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    const fakeRenderer = rendererOptions.createRenderer.mock.results[0]?.value as TerminalRenderer;
+    const renderMock = fakeRenderer.render as ReturnType<typeof vi.fn>;
+
+    fireEvent.keyDown(input, { key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true });
+    const searchInput = container.querySelector('[data-terminal-search-input]') as HTMLInputElement;
+    fireEvent.change(searchInput, { target: { value: 'alpha' } });
+    fireEvent.keyDown(searchInput, { key: 'Escape' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    renderMock.mockClear();
+
+    act(() => {
+      emitEvent({
+        kind: 'search',
+        sessionId: 's1',
+        query: 'alpha',
+        total: 1,
+        index: 0,
+        selected: { start: { x: 0, y: 1 }, end: { x: 4, y: 1 } },
+        matches: [{ start: { x: 0, y: 1 }, end: { x: 4, y: 1 } }],
+      });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(container.querySelector('[data-terminal-search-count]')).toBeNull();
+    expect(renderMock).not.toHaveBeenCalled();
   });
 
   it('opens WebLinks with a single click', async () => {
@@ -1299,6 +1400,240 @@ describe('TerminalView', () => {
       await vi.advanceTimersByTimeAsync(600);
     });
     expect(thumb.style.top).toBe('12%');
+  });
+
+  it('clears pending scrollbar release on wheel and accepts the next authoritative offset', async () => {
+    const { transport, emitEvent } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 10,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    const bar = container.querySelector('[data-terminal-scrollbar]') as HTMLDivElement;
+    bar.getBoundingClientRect = () =>
+      ({
+        left: 786,
+        top: 0,
+        width: 14,
+        height: 200,
+        right: 800,
+        bottom: 200,
+        x: 786,
+        y: 0,
+      }) as DOMRect;
+    const thumb = bar.querySelector('[data-scrollbar-thumb]') as HTMLDivElement;
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    fireEvent.pointerDown(thumb, { pointerId: 9, clientY: 100, button: 0 });
+    fireEvent.pointerMove(bar, { pointerId: 9, clientY: 150, buttons: 1 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    fireEvent.pointerUp(bar, { pointerId: 9 });
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 12,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    expect(thumb.style.top).toBe('40%');
+
+    // 滚轮接管滚动后未确认的松手预览应被清理，新权威 offset 直接驱动拇指。
+    fireEvent.wheel(host, { deltaY: -120 });
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 60,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    expect(thumb.style.top).toBe('60%');
+  });
+
+  it('restores confirmed scrollbar offset on pointerdown without waiting for another backend event', async () => {
+    const { transport, emitEvent } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 10,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    const bar = container.querySelector('[data-terminal-scrollbar]') as HTMLDivElement;
+    bar.getBoundingClientRect = () =>
+      ({
+        left: 786,
+        top: 0,
+        width: 14,
+        height: 200,
+        right: 800,
+        bottom: 200,
+        x: 786,
+        y: 0,
+      }) as DOMRect;
+    const thumb = bar.querySelector('[data-scrollbar-thumb]') as HTMLDivElement;
+    const view = container.querySelector('[data-terminal-view]') as HTMLDivElement;
+    fireEvent.pointerDown(thumb, { pointerId: 9, clientY: 100, button: 0 });
+    fireEvent.pointerMove(bar, { pointerId: 9, clientY: 150, buttons: 1 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    fireEvent.pointerUp(bar, { pointerId: 9 });
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 12,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    expect(thumb.style.top).toBe('40%');
+
+    // 光标点击终端接管交互：立即回到后端已确认的 offset 12%，且不再残留超时兜底。
+    fireEvent.pointerDown(view, { button: 0 });
+    expect(thumb.style.top).toBe('12%');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(thumb.style.top).toBe('12%');
+  });
+
+  it('keeps a new scrollbar interaction start when a previous release preview is still pending', async () => {
+    const { transport, emitEvent } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 10,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    const bar = container.querySelector('[data-terminal-scrollbar]') as HTMLDivElement;
+    bar.getBoundingClientRect = () =>
+      ({
+        left: 786,
+        top: 0,
+        width: 14,
+        height: 200,
+        right: 800,
+        bottom: 200,
+        x: 786,
+        y: 0,
+      }) as DOMRect;
+    const thumb = bar.querySelector('[data-scrollbar-thumb]') as HTMLDivElement;
+    fireEvent.pointerDown(thumb, { pointerId: 9, clientY: 100, button: 0 });
+    fireEvent.pointerMove(bar, { pointerId: 9, clientY: 150, buttons: 1 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    fireEvent.pointerUp(bar, { pointerId: 9 });
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 100,
+        offset: 12,
+        len: 20,
+        mouseTracking: false,
+      });
+    });
+    expect(thumb.style.top).toBe('40%');
+
+    // 旧松手预览未确认时点击轨道：本次点击的 10% 起点保持可见，不被确认 offset 12% 覆盖。
+    fireEvent.pointerDown(bar, { pointerId: 10, clientY: 25, button: 0 });
+    expect(thumb.style.top).toBe('10%');
+  });
+
+  it('does not steal focus from the search box when an inactive pane becomes active', () => {
+    const { transport } = makeTransport();
+    const { container, rerender } = render(
+      <TerminalView
+        sessionId="s1"
+        isActive={false}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    fireEvent.keyDown(input, { key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true });
+    const searchInput = container.querySelector('[data-terminal-search-input]') as HTMLInputElement;
+    expect(searchInput).not.toBeNull();
+    expect(document.activeElement).toBe(searchInput);
+    rerender(
+      <TerminalView
+        sessionId="s1"
+        isActive
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    expect(document.activeElement).toBe(searchInput);
+  });
+
+  it('refreshes semantic cursor description when the locale changes without cursor movement', async () => {
+    const { transport, emitFrame } = makeTransport();
+    const build = (t: CopyDict, locale: Locale) => (
+      <TCopyProvider t={t} locale={locale}>
+        <TerminalView
+          sessionId="s1"
+          fontFamily="monospace"
+          fontSize={13}
+          transport={transport}
+          rendererOptions={rendererOptions}
+        />
+      </TCopyProvider>
+    );
+    const { container, rerender } = rtlRender(build(enUS, 'en-US'));
+    const host = container.querySelector('[data-terminal-host]') as HTMLElement;
+    setHostSize(host, 800, 400);
+    act(() => resizeObservers().forEach((observer) => observer.trigger()));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    const expected = proposeTerminalGrid(800, 400, {
+      fontFamily: 'monospace',
+      fontSize: 13,
+      ligatures: true,
+    });
+    emitFrame(makeFrame(expected.cols, expected.rows, 'X'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    const layer = container.querySelector('[data-terminal-semantic]') as HTMLElement;
+    expect(layer.getAttribute('aria-description')).toBe('Cursor at row 1, column 1');
+
+    rerender(build(zhCN, 'zh-CN'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(layer.getAttribute('aria-description')).toBe('光标位于第 1 行，第 1 列');
   });
 
   it('syncs theme changes to backend and re-requests grid on font size change', async () => {

@@ -332,9 +332,9 @@ describe('httpBridge SSE event bridge', () => {
     const unsubscribe = bridge.subscribePtyOutput(listener);
 
     fakeWs.open();
-    fakeWs.emit({ kind: 'output', sessionId: 'p1', data: 'out' });
+    fakeWs.emit({ kind: 'terminated', sessionId: 'p1' });
 
-    expect(listener).toHaveBeenCalledWith({ sessionId: 'p1', data: 'out' });
+    expect(listener).toHaveBeenCalledWith({ sessionId: 'p1', terminated: true });
     expect(typeof unsubscribe).toBe('function');
     unsubscribe();
   });

@@ -1,4 +1,4 @@
-import type { TerminalCell, TerminalCursor } from '@shared/ipc/terminal-protocol';
+import type { TerminalCell, TerminalCursor, TerminalRgb } from '@shared/ipc/terminal-protocol';
 import type { TerminalScreen } from '../model/terminalScreen';
 import type { ResolvedCellStyle, TerminalMetrics, TerminalRenderTheme } from './terminalFont';
 import { resolveCellStyle, sameRgb } from './terminalFont';
@@ -29,14 +29,21 @@ interface TerminalTextRun {
   x: number;
   columns: number;
   text: string;
-  cell: TerminalCell;
   style: ResolvedCellStyle;
 }
 
 interface TerminalBackgroundRun {
   x: number;
   columns: number;
-  bg: string;
+  bg: TerminalRgb;
+  bgCss: string;
+}
+
+function sameOptionalRgb(a?: TerminalRgb, b?: TerminalRgb): boolean {
+  if (a === undefined || b === undefined) {
+    return a === b;
+  }
+  return sameRgb(a, b);
 }
 
 /**
@@ -44,13 +51,16 @@ interface TerminalBackgroundRun {
  * - 相邻且视觉样式相同的 cell 合并为 run；启用连字时整段交给浏览器 shaping，
  *   关闭时每个非空 cell 单独绘制，避免连字替换。
  * - 空文本 cell（宽字符尾格/空白）保留占位但不进入文本 run，避免破坏列对齐。
+ * - `maxColumns` 限制单 run 列数，避免 WebGL2 图集 tile 超宽被丢弃。
  */
 export function buildTextRuns(
   cells: readonly TerminalCell[],
   metrics: TerminalMetrics,
   mergeForLigatures = metrics.ligatures,
+  maxColumns = Number.POSITIVE_INFINITY,
 ): TerminalTextRun[] {
   const runs: TerminalTextRun[] = [];
+  const columnLimit = Math.max(1, maxColumns);
   let current: TerminalTextRun | null = null;
   for (let x = 0; x < cells.length; x += 1) {
     const cell = cells[x];
@@ -60,18 +70,21 @@ export function buildTextRuns(
       continue;
     }
     const style = resolveCellStyle(cell);
-    const canMerge =
+    if (
+      current &&
       mergeForLigatures &&
-      current !== null &&
+      current.columns < columnLimit &&
       sameRgb(current.style.fg, style.fg) &&
       sameRgb(current.style.bg, style.bg) &&
       current.style.bold === style.bold &&
       current.style.italic === style.italic &&
+      current.style.faint === style.faint &&
       current.style.underline === style.underline &&
+      sameOptionalRgb(current.style.underlineColor, style.underlineColor) &&
       current.style.strikethrough === style.strikethrough &&
-      current.style.invisible === style.invisible &&
-      current.x + current.columns === x;
-    if (canMerge && current) {
+      current.style.overline === style.overline &&
+      current.style.invisible === style.invisible
+    ) {
       current.text += cell.text;
       current.columns += 1;
     } else {
@@ -79,7 +92,6 @@ export function buildTextRuns(
         x,
         columns: 1,
         text: cell.text,
-        cell,
         style,
       };
       runs.push(current);
@@ -92,11 +104,13 @@ export function buildBackgroundRuns(cells: readonly TerminalCell[]): TerminalBac
   const runs: TerminalBackgroundRun[] = [];
   let current: TerminalBackgroundRun | null = null;
   for (let x = 0; x < cells.length; x += 1) {
-    const col = `rgb(${cells[x].bg.r}, ${cells[x].bg.g}, ${cells[x].bg.b})`;
-    if (current && current.bg === col && current.x + current.columns === x) {
+    // 反显格背景是交换后的 fg，背景段与默认背景判断都读取解析后的 bg。
+    const bg = resolveCellStyle(cells[x]).bg;
+    const bgCss = `rgb(${bg.r}, ${bg.g}, ${bg.b})`;
+    if (current && current.bgCss === bgCss) {
       current.columns += 1;
     } else {
-      current = { x, columns: 1, bg: col };
+      current = { x, columns: 1, bg, bgCss };
       runs.push(current);
     }
   }

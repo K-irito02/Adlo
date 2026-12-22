@@ -12,7 +12,7 @@ interface PtyLifecycleParams {
  * 真正的共享状态与全局副作用（输出订阅、beforeunload）都在应用级
  * 单例 `terminalPtyRuntime` 中；本 Hook 只做两件事：
  * - 确保单例已启动（幂等）；
- * - 用本视图的 `activeTab` 把输入/缩放/kill 转发给单例，并暴露按窗格动作。
+ * - 用本视图的 `activeTab` 把尺寸/创建/关闭等窗格动作转发给单例。
  *
  * 因此右面板与中心各挂载一次是安全的：全局工作只跑一份，共享状态由单例拥有。
  */
@@ -69,27 +69,14 @@ export function useTerminalPtyLifecycle({ activeTab }: PtyLifecycleParams) {
     [activeTab],
   );
 
-  const handleTerminalData = useCallback(
-    (paneId: string, data: string) =>
-      terminalPtyRuntime.handleTerminalData(paneRefOf(paneId), data),
-    [paneRefOf],
-  );
-
   const handleTerminalResize = useCallback(
-    (paneId: string, cols: number, rows: number) =>
-      terminalPtyRuntime.handleTerminalResize(paneRefOf(paneId), cols, rows),
-    [paneRefOf],
-  );
-
-  const handleKillPane = useCallback(
-    (paneId: string) => terminalPtyRuntime.handleKillPane(paneRefOf(paneId)),
+    (paneId: string, cols: number, rows: number, cellWidth?: number, cellHeight?: number) =>
+      terminalPtyRuntime.handleTerminalResize(paneRefOf(paneId), cols, rows, cellWidth, cellHeight),
     [paneRefOf],
   );
 
   return {
-    handleTerminalData,
     handleTerminalResize,
-    handleKillPane,
     handleCreatePane: terminalPtyRuntime.handleCreatePane,
     handleClosePane: terminalPtyRuntime.handleClosePane,
     handleCreateTab: terminalPtyRuntime.handleCreateTab,

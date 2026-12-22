@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  decodeImageFrame,
-  decodeRenderFrame,
-  TerminalProtocolError,
-  type TerminalRenderFrame,
-} from '../terminal-protocol';
+import { decodeImageFrame, decodeRenderFrame, TerminalProtocolError } from '../terminal-protocol';
 
 class FrameBuilder {
   private readonly bytes: number[] = [];
@@ -170,7 +165,7 @@ describe('terminal-protocol render frame decoder', () => {
     expect(() => decodeImageFrame(bytes.slice(0, bytes.length - 1))).toThrow(TerminalProtocolError);
   });
 
-  it('decodes partial frame without palette and copies ArrayBuffer input', () => {
+  it('decodes partial frame without palette from an ArrayBuffer input', () => {
     const bytes = buildFrame({ full: false });
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     const frame = decodeRenderFrame(buffer);
@@ -184,10 +179,5 @@ describe('terminal-protocol render frame decoder', () => {
     expect(() => decodeRenderFrame(new Uint8Array([2, 0, 0]))).toThrow(TerminalProtocolError);
     const bytes = buildFrame({ full: true });
     expect(() => decodeRenderFrame(bytes.slice(0, 10))).toThrow(TerminalProtocolError);
-  });
-
-  it('round-trips values matching server layout typed shape', () => {
-    const frame: TerminalRenderFrame = decodeRenderFrame(buildFrame({ full: true }));
-    expect(frame.rowsData[0].cells).toHaveLength(2);
   });
 });

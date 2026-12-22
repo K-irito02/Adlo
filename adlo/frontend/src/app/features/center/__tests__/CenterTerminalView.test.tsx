@@ -11,9 +11,7 @@ import type { TerminalTabState } from '@stores/slices/terminalSlice';
 // terminal 回归套件覆盖。
 vi.mock('@features/terminal/useTerminalPtyLifecycle', () => ({
   useTerminalPtyLifecycle: () => ({
-    handleTerminalData: vi.fn(),
     handleTerminalResize: vi.fn(),
-    handleKillPane: vi.fn(),
     handleCreatePane: vi.fn(),
     handleClosePane: vi.fn(),
     handleCreateTab: vi.fn(),
@@ -60,7 +58,7 @@ const t = {
   terminalKillProcessHintBody: '· 只影响这一格',
   terminalPaneMaximize: '最大化',
   terminalPaneRestore: '还原',
-  terminalShellNotFound: '未找到终端程序',
+  terminalShellNotFound: '终端不可用：无法启动终端会话。',
   terminalLayoutEqual: '均分',
   terminalLayoutFree: '自由',
   terminalLayoutModeLabel: '终端布局模式',
@@ -301,7 +299,7 @@ describe('CenterTerminalView', () => {
 
     const { container } = renderView('c1', 'td');
 
-    expect(screen.getByText('未找到终端程序')).toBeTruthy();
+    expect(screen.getByText('终端不可用：无法启动终端会话。')).toBeTruthy();
     // 装饰性 SVG 图标，不再是 '⚠' 文字符。
     expect(container.querySelector('.adl-terminal-error-note svg')).toBeTruthy();
     expect(screen.queryByText('⚠')).toBeNull();
@@ -393,7 +391,7 @@ describe('CenterTerminalView 自定义布局卡片接线', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '自定义布局' }));
     fireEvent.doubleClick(container.querySelectorAll('.adl-layout-card__square')[0]);
-    const input = screen.getByRole('textbox');
+    const input = container.querySelector('.adl-layout-card__label-input') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '中文' } });
     fireEvent.keyDown(input, { key: 'Enter' });
 
@@ -406,7 +404,7 @@ describe('CenterTerminalView 自定义布局卡片接线', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '自定义布局' }));
     fireEvent.doubleClick(container.querySelectorAll('.adl-layout-card__square')[0]);
-    const input = screen.getByRole('textbox');
+    const input = container.querySelector('.adl-layout-card__label-input') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.keyDown(input, { key: 'Enter' });
 
@@ -421,11 +419,11 @@ describe('CenterTerminalView 自定义布局卡片接线', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '自定义布局' }));
     fireEvent.doubleClick(container.querySelectorAll('.adl-layout-card__square')[0]);
-    const input = screen.getByRole('textbox');
+    const input = container.querySelector('.adl-layout-card__label-input') as HTMLInputElement;
 
     fireEvent.keyDown(input, { key: 'Escape' });
 
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(container.querySelector('.adl-layout-card__label-input')).toBeNull();
     expect(container.querySelector('.adl-layout-card')).not.toBeNull();
   });
 

@@ -1,5 +1,5 @@
-import { describe, expect, it, afterEach } from 'vitest';
-import { createPtyWsClient, type PtyWsClient } from '../pty-ws';
+import { describe, expect, it, afterEach, vi } from 'vitest';
+import { createPtyWsClient, setPtyWsDiagnosticsHook, type PtyWsClient } from '../pty-ws';
 import type { TerminalRenderFrame } from '../terminal-protocol';
 import type { PtyControlEvent } from '../pty';
 
@@ -63,39 +63,6 @@ function minimalFrameBytes(sessionId = 's1'): Uint8Array {
   return new Uint8Array(bytes);
 }
 
-function minimalImageBytes(
-  sessionId = 's1',
-  imageId = 42,
-  generation = 9,
-  pixels: number[] = [255, 0, 0, 255],
-): Uint8Array {
-  const bytes: number[] = [];
-  const pushU8 = (v: number) => bytes.push(v & 0xff);
-  const pushU16 = (v: number) => bytes.push(v & 0xff, (v >> 8) & 0xff);
-  const pushU32 = (v: number) =>
-    bytes.push(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff);
-  pushU8(2);
-  const sid = new TextEncoder().encode(sessionId);
-  pushU16(sid.length);
-  for (const b of sid) {
-    bytes.push(b);
-  }
-  pushU32(imageId);
-  const view = new DataView(new ArrayBuffer(8));
-  view.setBigUint64(0, BigInt(generation), true);
-  for (let i = 0; i < 8; i += 1) {
-    bytes.push(view.getUint8(i));
-  }
-  pushU32(2);
-  pushU32(1);
-  pushU8(1);
-  pushU32(pixels.length);
-  for (const b of pixels) {
-    bytes.push(b);
-  }
-  return new Uint8Array(bytes);
-}
-
 function imageBytes(sessionId: string, pixels: Uint8Array): Uint8Array {
   const bytes: number[] = [2];
   const pushU16 = (v: number) => bytes.push(v & 0xff, (v >> 8) & 0xff);
@@ -143,8 +110,6 @@ describe('pty-ws render frame and engine command protocol', () => {
     expect(frames).toHaveLength(1);
     expect(frames[0]).toMatchObject({ sessionId: 's1', cols: 80, rows: 24, full: false });
     socket.pushJson({ kind: 'pwd', sessionId: 's1', cwd: 'C:\\work' });
-    socket.pushJson({ kind: 'title', sessionId: 's1', title: 'Demo' });
-    socket.pushJson({ kind: 'bell', sessionId: 's1' });
     socket.pushJson({
       kind: 'scrollbar',
       sessionId: 's1',
@@ -164,8 +129,6 @@ describe('pty-ws render frame and engine command protocol', () => {
     });
     expect(events).toEqual([
       { kind: 'pwd', sessionId: 's1', cwd: 'C:\\work' },
-      { kind: 'title', sessionId: 's1', title: 'Demo' },
-      { kind: 'bell', sessionId: 's1' },
       { kind: 'scrollbar', sessionId: 's1', total: 100, offset: 10, len: 20, mouseTracking: true },
       {
         kind: 'search',
@@ -180,9 +143,9 @@ describe('pty-ws render frame and engine command protocol', () => {
     unsubFrames();
     unsubEvents();
     socket.pushBinary(minimalFrameBytes('s2'));
-    socket.pushJson({ kind: 'bell', sessionId: 's2' });
+    socket.pushJson({ kind: 'pwd', sessionId: 's2', cwd: 'C:\\other' });
     expect(frames).toHaveLength(1);
-    expect(events).toHaveLength(5);
+    expect(events).toHaveLength(3);
   });
 
   it('decodes binary image frames to image control events without emitting render frames', () => {
@@ -216,29 +179,35 @@ describe('pty-ws render frame and engine command protocol', () => {
     unsubEvents();
   });
 
-  it('decodes binary image frames into image events without render frames', () => {
+  it('propagates binary subscriber errors without misreporting decode failures', () => {
     const socket = new FakeSocket();
     client = createPtyWsClient('http://127.0.0.1:1', {
       wsFactory: () => socket as unknown as WebSocket,
     });
-    const frames: TerminalRenderFrame[] = [];
-    const events: PtyControlEvent[] = [];
-    client.pty.subscribeFrames((frame) => frames.push(frame));
-    client.pty.subscribeEvents((event) => events.push(event));
-    socket.pushBinary(minimalImageBytes('s1', 42, 9, [255, 0, 0, 255]));
-    expect(frames).toHaveLength(0);
-    expect(events).toEqual([
-      {
-        kind: 'image',
-        sessionId: 's1',
-        imageId: 42,
-        generation: 9,
-        width: 2,
-        height: 1,
-        format: 1,
-        pixels: new Uint8Array([255, 0, 0, 255]),
-      },
-    ]);
+    const onDecodeError = vi.fn();
+    setPtyWsDiagnosticsHook({
+      onDecodeError,
+      onWsError: vi.fn(),
+      onReconnectScheduled: vi.fn(),
+      onErrorFrame: vi.fn(),
+    });
+    try {
+      const unsubFrames = client.pty.subscribeFrames(() => {
+        throw new Error('frame subscriber failed');
+      });
+      expect(() => socket.pushBinary(minimalFrameBytes('s1'))).toThrow('frame subscriber failed');
+      unsubFrames();
+
+      const unsubEvents = client.pty.subscribeEvents(() => {
+        throw new Error('image subscriber failed');
+      });
+      const pixels = new Uint8Array([255, 0, 0, 255, 0, 255, 0, 128]);
+      expect(() => socket.pushBinary(imageBytes('s1', pixels))).toThrow('image subscriber failed');
+      unsubEvents();
+      expect(onDecodeError).not.toHaveBeenCalled();
+    } finally {
+      setPtyWsDiagnosticsHook(null);
+    }
   });
 
   it('sends key, paste and visibility commands over the shared socket', () => {
@@ -308,5 +277,47 @@ describe('pty-ws render frame and engine command protocol', () => {
     expect(sent[7]).toMatchObject({ kind: 'searchNext', sessionId: 's1' });
     expect(sent[8]).toMatchObject({ kind: 'searchPrev', sessionId: 's1' });
     expect(sent[9]).toMatchObject({ kind: 'searchClear', sessionId: 's1' });
+  });
+
+  it('sends fractional cell metrics on resize and mouse geometry', async () => {
+    const socket = new FakeSocket();
+    client = createPtyWsClient('http://127.0.0.1:1', {
+      wsFactory: () => socket as unknown as WebSocket,
+    });
+    await client.pty.resize('s1', 120, 30, 7.6171875, 15.25);
+    client.pty.sendMouse({
+      sessionId: 's1',
+      action: 'press',
+      button: 'left',
+      x: 15.5,
+      y: 25.25,
+      geometry: {
+        screenWidth: 400.5,
+        screenHeight: 300.25,
+        cellWidth: 7.6171875,
+        cellHeight: 15.25,
+      },
+    });
+    const sent = socket.sent.map((raw) => JSON.parse(raw) as Record<string, unknown>);
+    expect(sent[0]).toMatchObject({
+      kind: 'resize',
+      sessionId: 's1',
+      cols: 120,
+      rows: 30,
+      cellWidth: 7.6171875,
+      cellHeight: 15.25,
+    });
+    expect(sent[1]).toMatchObject({
+      kind: 'mouse',
+      sessionId: 's1',
+      x: 15.5,
+      y: 25.25,
+      geometry: {
+        screenWidth: 400.5,
+        screenHeight: 300.25,
+        cellWidth: 7.6171875,
+        cellHeight: 15.25,
+      },
+    });
   });
 });

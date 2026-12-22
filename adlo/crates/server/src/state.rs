@@ -54,7 +54,7 @@ pub struct ServerState {
     pub current_workspace: Arc<RwLock<Option<WorkspaceMeta>>>,
     pub editor_dirty_paths: Arc<StdMutex<HashSet<String>>>,
     pub pty_sessions: Arc<AsyncSessionManager>,
-    pub terminal_engines: Arc<crate::terminal_engine::TerminalEngineManager>,
+    pub(crate) terminal_engines: Arc<crate::terminal_engine::TerminalEngineManager>,
     pub started_at: i64,
     pub durable_manager: DurableSessionManager,
     pub server_port: Arc<AtomicU16>,

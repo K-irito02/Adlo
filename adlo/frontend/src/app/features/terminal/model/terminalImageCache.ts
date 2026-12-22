@@ -110,28 +110,12 @@ export class TerminalImageCache {
     });
     this.totalBytes += rgba.byteLength;
     while (this.totalBytes > this.maxBytes) {
-      const oldest = this.entries.keys().next();
-      if (oldest.done) {
-        break;
-      }
-      const entry = this.entries.get(oldest.value);
-      if (entry) {
-        this.totalBytes -= entry.rgba.byteLength;
-      }
-      this.entries.delete(oldest.value);
+      const oldest = this.entries.keys().next().value!;
+      const entry = this.entries.get(oldest)!;
+      this.totalBytes -= entry.rgba.byteLength;
+      this.entries.delete(oldest);
     }
     return true;
-  }
-
-  get(imageId: number, generation?: number): TerminalImageResource | undefined {
-    const entry = this.entries.get(imageId);
-    if (!entry) {
-      return undefined;
-    }
-    if (generation !== undefined && entry.generation !== generation) {
-      return undefined;
-    }
-    return entry;
   }
 
   resources(): ReadonlyMap<number, TerminalImageResource> {
@@ -150,13 +134,5 @@ export class TerminalImageCache {
   clear(): void {
     this.entries.clear();
     this.totalBytes = 0;
-  }
-
-  get sizeBytes(): number {
-    return this.totalBytes;
-  }
-
-  get size(): number {
-    return this.entries.size;
   }
 }

@@ -41,6 +41,4 @@
 | 2026-12-21 | [progress-2026-12-21-223418.md](./progress-2026-12-21-223418.md) | 排查「跟随系统」主题仍为浅色；为中区/右面板 3px 发丝接缝默认色做多原型选型。 |
 | 2026-12-21 | [progress-2026-12-21-224957.md](./progress-2026-12-21-224957.md) | OpenCode TUI 更新提示恢复（移除托管环境 `OPENCODE_DISABLE_AUTOUPDATE` 注入及强制键）+ DSH / OpenCode CLI 版本下拉框各通道只展示较新前 25 个目录版本（窗口外已安装版本仍可管理），同步 ADR/GLOSSARY/UI 手册。 |
 | 2026-12-22 | [progress-2026-12-22-000536.md](./progress-2026-12-22-000536.md) | 修复 retro 发现的 5 项环境问题：run-logged 多工作树日志隔离、check-changed 前端目录前缀推导、行为变更语义回扫指针、Shell 读取 git 历史文件指引、retro-summary codegraph 度量盲区；定向测试与完整 `check:changed` 通过。 |
-| 2026-12-22 | [progress-2026-12-22-012736.md](./progress-2026-12-22-012736.md) | 终端技术选型从 xterm.js 全量迁移到 libghostty-vt（Rust 原生后端、一次性切换）；同时根因排查修复 OpenCode TUI 工作时整体延迟/变更面板无响应与 IME 撑开终端右侧空隙两问题 |
-| 2026-12-22 | [progress-2026-12-22-070754.md](./progress-2026-12-22-070754.md) | 参考 Ghostty 终端设计，重构终端尺寸变化（去除冻结、连续合并重排）与滚动条/滚轮交互（本地乐观同步 + rAF 合并 + 去重），并优化渲染/布局等设计问题 |
-| 2026-12-22 | [progress-2026-12-22-081650.md](./progress-2026-12-22-081650.md) | 修复终端四项体验问题——光标聚焦闪烁/失焦空心、输入/换行回到底部、滚动条拖拽加速、点击终端自动关闭「更多操作」菜单 |
+| 2026-12-22 | [progress-2026-12-22-184758.md](./progress-2026-12-22-184758.md) | 终端从 xterm.js 全量迁移到 Rust 原生 libghostty-vt（自建 WebGL2/Canvas2D 渲染），修复 OpenCode TUI 工作期间整体卡顿与 IME 右侧空隙，并按 Ghostty 收敛连续 resize、滚动条、WebGL 图集、光标闪烁、输入回底与菜单外点关闭；全部事项已解决，用户批准进入 P4 收尾。 |

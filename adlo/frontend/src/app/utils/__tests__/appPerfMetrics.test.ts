@@ -4,6 +4,7 @@ import {
   recordTerminalInputKey,
   recordTerminalResizeRequest,
 } from '@features/terminal/terminalPerfCounters';
+import { createPtyWsClient } from '@shared/ipc/pty-ws';
 import {
   MAX_PERF_SAMPLES,
   perfSamples,
@@ -22,7 +23,6 @@ describe('appPerfMetrics', () => {
     resetPerf();
     const sample = snapshotPerf();
     expect(sample.terminals.totals.frameCount).toBe(0);
-    expect(sample.terminals.pool.size).toBeGreaterThanOrEqual(0);
     expect(typeof sample.eventLoopLagMs).toBe('number');
     expect(Array.isArray(sample.terminals.sessions)).toBe(true);
   });
@@ -146,6 +146,39 @@ describe('appPerfMetrics', () => {
       stopPerfSampling();
       vi.useRealTimers();
     }
+  });
+
+  it('把 pty-ws 诊断回调汇总进 snapshot 的 terminal totals', () => {
+    resetPerf();
+    class FakeSocket {
+      readyState = 1;
+      onopen: ((event: unknown) => void) | null = null;
+      onmessage: ((event: { data: string }) => void) | null = null;
+      onclose: (() => void) | null = null;
+      onerror: ((event: unknown) => void) | null = null;
+      send() {}
+      close() {
+        this.readyState = 3;
+        this.onclose?.();
+      }
+    }
+    const socket = new FakeSocket();
+    const client = createPtyWsClient('http://127.0.0.1:1', {
+      wsFactory: () => socket as unknown as WebSocket,
+    });
+    client.pty.subscribeFrames(() => {});
+    socket.onmessage?.({ data: '{bad-json' });
+    socket.onmessage?.({
+      data: JSON.stringify({ kind: 'error', sessionId: 's1', message: 'bad' }),
+    });
+    socket.onerror?.({});
+    socket.close();
+    const totals = snapshotPerf().terminals.totals;
+    expect(totals.protocolErrorCount).toBeGreaterThanOrEqual(1);
+    expect(totals.errorFrameCount).toBeGreaterThanOrEqual(1);
+    expect(totals.wsErrorCount).toBeGreaterThanOrEqual(1);
+    expect(totals.wsReconnectCount).toBeGreaterThanOrEqual(1);
+    client.close();
   });
 
   it('stopPerfSampling 释放采样与 lag 定时器，snapshotPerf 不创建定时器', () => {

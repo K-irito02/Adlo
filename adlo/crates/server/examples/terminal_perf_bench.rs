@@ -64,11 +64,11 @@ fn main() {
         let frame = match dirty {
             Dirty::Full => {
                 full_frames += 1;
-                render.frame(&terminal).expect("full frame")
+                render.frame().expect("full frame")
             },
             Dirty::Partial => {
                 partial_frames += 1;
-                render.dirty_frame(&terminal).expect("dirty frame")
+                render.dirty_frame().expect("dirty frame")
             },
             Dirty::False => {
                 dirty_false += 1;

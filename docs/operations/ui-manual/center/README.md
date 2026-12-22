@@ -21,7 +21,7 @@
 | 中心标签条 | [../titlebar/center-tabs.md](../titlebar/center-tabs.md) | 切换/关闭/拖拽排序 |
 | dsh 视图 | `features/dsh/` | deepseek harness 宿主渲染（进程托管 + 版本管理见设置 DSH 组） |
 | 浏览器视图 | [../rightpanel/tools/browser.md](../rightpanel/tools/browser.md) | 双模式浏览器（面板↔中心为同一 WebView 位置移动） |
-| 终端视图 | [../rightpanel/tools/terminal.md](../rightpanel/tools/terminal.md) | xterm.js 多窗格 |
+| 终端视图 | [../rightpanel/tools/terminal.md](../rightpanel/tools/terminal.md) | libghostty-vt 终端引擎 + 自建渲染器多窗格 |
 
 ## 相关文档
 

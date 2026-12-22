@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { useShallow } from 'zustand/react/shallow';
-import type { TerminalProfile } from '@stores/types';
 import { activePaneOf } from '@stores/slices/terminalSliceTypes';
 import { terminalPtyRuntime } from './terminalPtyRuntime';
 import {
@@ -25,7 +24,7 @@ export function useTerminalMenus() {
   const shellMenuRef = useRef<HTMLDivElement | null>(null);
 
   const recentWorkspaces = useAppStore((state) => state.recentWorkspaces);
-  // 窗格边界线 / 活动高亮总开关（更多终端操作，仿文件面板行号开关）
+  // 窗格边界线 / 活动高亮总开关（更多操作，仿文件面板行号开关）
   const terminalShowPaneBorders = useAppStore((state) => state.terminalShowPaneBorders);
   const setTerminalShowPaneBorders = useAppStore((state) => state.setTerminalShowPaneBorders);
   const terminalShowActiveHighlight = useAppStore((state) => state.terminalShowActiveHighlight);
@@ -197,15 +196,6 @@ export function useTerminalMenus() {
     [t, workspaceMenuItems, updateProfile],
   );
 
-  const shellTypeItems = useMemo(
-    () =>
-      shellMenuItems.filter((item) => 'profile' in item) as (TerminalShellMenuItem & {
-        label: string;
-        profile: TerminalProfile;
-      })[],
-    [shellMenuItems],
-  );
-
   return {
     terminalMenuOpen,
     setTerminalMenuOpen,
@@ -215,7 +205,6 @@ export function useTerminalMenus() {
     shellMenuRef,
     terminalMenuItems,
     shellMenuItems,
-    shellTypeItems,
     updateProfile,
   };
 }

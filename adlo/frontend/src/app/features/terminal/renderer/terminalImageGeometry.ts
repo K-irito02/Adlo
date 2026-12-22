@@ -2,11 +2,11 @@ import type { TerminalImagePlacement } from '@shared/ipc/terminal-protocol';
 import type { TerminalMetrics } from './terminalFont';
 
 /**
- * 后端 terminal.resize 目前固定使用 8x16 像素单元格（pty_ws 默认值），
- * Kitty placement 的像素字段都以这套单元格为基准；渲染器据此缩放到实际字体单元格。
+ * 后端 resize 接收前端上报的单元格度量并四舍五入（缺省 8×16），
+ * Kitty placement 的像素字段以这套后端单元格为基准；渲染器据此缩放到实际字体单元格。
  */
-const SERVER_CELL_WIDTH = 8;
-const SERVER_CELL_HEIGHT = 16;
+const DEFAULT_SERVER_CELL_WIDTH = 8;
+const DEFAULT_SERVER_CELL_HEIGHT = 16;
 
 interface ImagePlacementRect {
   x: number;
@@ -19,8 +19,13 @@ export function computeImagePlacementRect(
   placement: TerminalImagePlacement,
   metrics: TerminalMetrics,
 ): ImagePlacementRect {
-  const scaleX = metrics.cellWidth / SERVER_CELL_WIDTH;
-  const scaleY = metrics.cellHeight / SERVER_CELL_HEIGHT;
+  const backendCellWidth = Math.max(1, Math.round(metrics.cellWidth || DEFAULT_SERVER_CELL_WIDTH));
+  const backendCellHeight = Math.max(
+    1,
+    Math.round(metrics.cellHeight || DEFAULT_SERVER_CELL_HEIGHT),
+  );
+  const scaleX = metrics.cellWidth / backendCellWidth;
+  const scaleY = metrics.cellHeight / backendCellHeight;
   return {
     x: placement.viewportCol * metrics.cellWidth + placement.cellOffsetX * scaleX,
     y: placement.viewportRow * metrics.cellHeight + placement.cellOffsetY * scaleY,

@@ -21,7 +21,7 @@ export interface SessionPerfCounters {
   flushCount: number;
   /** 实际绘制的字节数。 */
   flushByteCount: number;
-  /** 单次落地的最大耗时（ms，含解析排队前的同步部分）。 */
+  /** 单次渲染绘制耗时（ms）。 */
   maxFlushMs: number;
   /** 最近一次落地时间（epoch ms）。 */
   lastFlushAt: number;
@@ -49,7 +49,7 @@ export interface SessionPerfCounters {
   compositionEndCount: number;
   /** 提交给后端的网格 resize 次数。 */
   resizeRequestCount: number;
-  /** 画布 backing store 实际重设尺寸次数（含拖拽冻结期间的即时重设）。 */
+  /** 画布 backing store 实际重设尺寸次数。 */
   rendererResizeCount: number;
   /** 最近一次绘制使用的渲染器类型。 */
   rendererKind: TerminalPerfRendererKind;
@@ -97,17 +97,6 @@ export interface TerminalPerfTotals {
   errorFrameCount: number;
 }
 
-/** 池侧探针：积压与可见性由池提供（避免这里反向依赖池）。 */
-export interface PoolPerfProbe {
-  poolSize: number;
-  sessions: {
-    sessionId: string;
-    backlogBytes: number;
-    inFlightBytes: number;
-    hidden: boolean;
-  }[];
-}
-
 interface TerminalRenderStateSample {
   rendererKind: TerminalPerfRendererKind;
   cols: number;
@@ -148,8 +137,6 @@ const totals: TerminalPerfTotals = {
 };
 
 const sessionVisibility = new Map<string, boolean>();
-
-let poolProbe: (() => PoolPerfProbe) | null = null;
 
 function emptySessionCounters(): SessionPerfCounters {
   return {
@@ -315,7 +302,7 @@ export function recordTerminalComposition(
   }
 }
 
-/** 记录向 PTY 提交一次网格 resize（节流器 settle 后的真实提交）。 */
+/** 记录向 PTY 提交一次网格 resize。 */
 export function recordTerminalResizeRequest(sessionId: string): void {
   const entry = existingEntry(sessionId);
   totals.resizeRequestCount += 1;
@@ -402,33 +389,20 @@ export function setTerminalSessionHidden(sessionId: string, hidden: boolean): vo
   sessionVisibility.set(sessionId, hidden);
 }
 
-/** 池在模块加载时注册探针（不反向 import，避免循环依赖）。 */
-export function registerPoolPerfProbe(probe: () => PoolPerfProbe): void {
-  poolProbe = probe;
-}
-
 export function snapshotTerminalPerf(): {
   totals: TerminalPerfTotals;
   sessions: (SessionPerfCounters & {
     sessionId: string;
-    backlogBytes: number;
-    inFlightBytes: number;
     hidden: boolean;
   })[];
-  pool: { size: number };
 } {
-  const pool = poolProbe ? poolProbe() : { poolSize: 0, sessions: [] };
-  const bySession = new Map(pool.sessions.map((item) => [item.sessionId, item]));
   return {
     totals: { ...totals },
     sessions: [...sessions.entries()].map(([sessionId, counters]) => ({
       sessionId,
       ...counters,
-      backlogBytes: bySession.get(sessionId)?.backlogBytes ?? 0,
-      inFlightBytes: bySession.get(sessionId)?.inFlightBytes ?? 0,
-      hidden: sessionVisibility.get(sessionId) ?? bySession.get(sessionId)?.hidden ?? false,
+      hidden: sessionVisibility.get(sessionId) ?? false,
     })),
-    pool: { size: pool.poolSize },
   };
 }
 

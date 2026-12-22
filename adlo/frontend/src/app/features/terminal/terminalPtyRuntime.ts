@@ -57,7 +57,7 @@ export function selectTerminalTabsToClose<
   return scoped.filter(isPanelTab);
 }
 
-/** 视图侧转发输入 / 缩放 / kill 时携带的窗格身份。 */
+/** 视图侧转发缩放 / kill 时携带的窗格身份。 */
 export interface PaneRef {
   tabId: string;
   paneId: string;
@@ -70,24 +70,22 @@ export interface PaneRef {
  * 为什么必须是单例：输出订阅与 beforeunload 都是与「哪个视图正在渲染」无关的全局工作。
  * 右面板与中心会各挂载一次 `useTerminalPtyLifecycle`；若这些全局工作按实例各做一遍，
  * 就会输出双写。因此把所有跨实例共享状态与全局副作用收敛到本单例，实例只负责
- * 「渲染终端 + 转发输入 + 触发激活」。
+ * 「渲染终端 + 转发缩放/窗口动作 + 触发激活」。
  *
- * 会话身份与生命周期账本（`TerminalSessionRegistry`）以及 pendingInput、activating、
- * tabCwds 都由本类拥有；全局回调只读写这里的字段，第二个实例不再持有空 refs。
+ * 会话身份与生命周期账本（`TerminalSessionRegistry`）以及 activating、tabCwds
+ * 都由本类拥有；全局回调只读写这里的字段，第二个实例不再持有空 refs。
  *
- * 身份：PTY 会话按**窗格**（`paneId`）归属；`pendingInput` / `activating` 以 paneId 为键。
+ * 身份：PTY 会话按**窗格**（`paneId`）归属；`activating` 以 paneId 为键。
  */
 export class TerminalPtyRuntime {
   /**
-   * 会话身份与生命周期账本（created / live / retired / pane→session / dims）。
+   * 会话身份与生命周期账本（created / live / dims）。
    * 存活真相只在这里；store 的 `pane.sessionId` 是它的投影。
    */
   private sessions = new TerminalSessionRegistry();
-  /** paneId → 重建期间缓冲的用户输入（PTY 就绪后补发） */
-  private pendingInput = new Map<string, string>();
   /** paneId → 进行中的激活 promise（并发激活汇流成一次） */
   private activating = new Map<string, Promise<void>>();
-  /** tabId → 上次所在目录（OSC 9;9 上报，按标签持久化） */
+  /** tabId → 上次所在目录（后端 pwd 事件上报，按标签持久化） */
   private tabCwds = new Map<string, string>();
   private tabCwdsLoaded = false;
 
@@ -98,8 +96,6 @@ export class TerminalPtyRuntime {
   private beforeUnloadHandler: (() => void) | null = null;
 
   isCreatedSession = (sessionId: string): boolean => this.sessions.isCreated(sessionId);
-
-  hasLiveSession = (sessionId: string): boolean => this.sessions.isLive(sessionId);
 
   // ---------------------------------------------------------------- 全局副作用启动
 
@@ -134,7 +130,7 @@ export class TerminalPtyRuntime {
     this.unsubPtyOutput = unsub;
   };
 
-  /** 按会话定位所属标签窗格并记录 shell 上报目录（OSC 9;9 或后端 pwd 事件共用）。 */
+  /** 按会话定位所属标签窗格并记录后端上报目录（pwd 事件）。 */
   private recordReportedCwd(sessionId: string, reportedCwd: string): void {
     const ownerTab = useAppStore
       .getState()
@@ -190,7 +186,6 @@ export class TerminalPtyRuntime {
     }
     this.started = false;
     this.sessions.clear();
-    this.pendingInput.clear();
     this.activating.clear();
     this.tabCwds.clear();
     this.tabCwdsLoaded = false;
@@ -219,27 +214,36 @@ export class TerminalPtyRuntime {
 
   // ---------------------------------------------------------------- PTY 会话
 
-  private applySessionSize = (sessionId: string, cols: number, rows: number): void => {
+  private applySessionSize = (
+    sessionId: string,
+    cols: number,
+    rows: number,
+    cellWidth?: number,
+    cellHeight?: number,
+  ): void => {
     if (cols <= 0 || rows <= 0) {
       return;
     }
-    if (!this.sessions.updateDims(sessionId, cols, rows)) {
+    if (!this.sessions.updateDims(sessionId, cols, rows, cellWidth, cellHeight)) {
       return;
     }
-    window.digitalLife.pty.resize(sessionId, cols, rows);
+    window.digitalLife.pty.resize(sessionId, cols, rows, cellWidth, cellHeight);
     if (!import.meta.env.TEST) {
-      console.debug('[adl-terminal]', 'pty.resize', { sessionId, cols, rows });
+      console.debug('[adl-terminal]', 'pty.resize', {
+        sessionId,
+        cols,
+        rows,
+        cellWidth,
+        cellHeight,
+      });
     }
   };
 
   /** 结束一个会话的出口：kill PTY 并按选项清身份账本。 */
   private endSession = (
     sessionId: string,
-    options: { forgetCreated: boolean; logLabel: string; paneId?: string },
+    options: { forgetCreated: boolean; logLabel: string },
   ): void => {
-    if (options.paneId) {
-      this.pendingInput.delete(options.paneId);
-    }
     void window.digitalLife.pty
       .kill(sessionId)
       .catch((e) => console.warn(`[pty] kill ${options.logLabel} failed:`, e));
@@ -250,30 +254,21 @@ export class TerminalPtyRuntime {
     }
   };
 
-  /** 关闭 / 移除窗格：结束会话并清掉缓冲输入。 */
-  private teardownPane = (
-    paneId: string,
-    sessionId: string | undefined,
-    logLabel: string,
-  ): void => {
+  /** 关闭 / 移除窗格：结束会话。 */
+  private teardownPane = (sessionId: string | undefined, logLabel: string): void => {
     if (sessionId) {
       this.endSession(sessionId, {
         forgetCreated: true,
         logLabel,
-        paneId,
       });
-    } else {
-      // 无会话时 endSession 不执行；缓冲输入在此清掉。
-      this.pendingInput.delete(paneId);
     }
   };
 
   /** 替换死会话前退役旧会话。 */
-  private retireSessionForReplacement = (paneId: string, sessionId: string): void => {
+  private retireSessionForReplacement = (sessionId: string): void => {
     this.endSession(sessionId, {
       forgetCreated: true,
       logLabel: 'replaced-session',
-      paneId,
     });
   };
 
@@ -291,29 +286,19 @@ export class TerminalPtyRuntime {
     this.ensureTabCwdsLoaded();
     const cwd = cwdOverride ?? (workspaceId ? (workspace?.path ?? undefined) : undefined);
 
-    // 双保险：activatePane 已用 activating Map 汇流并发激活，这里再拦一次
-    // 「该窗格已有存活 PTY」的调用。attachSession 现由 activatePane 唯一调用
-    // （handleCreateTab / handleCreatePane 也都经 activatePane 收口）。
-    const existingTab = useAppStore.getState().terminalTabsById[tabId];
-    if (!existingTab) {
-      return;
-    }
-    const existingPane = existingTab.panes.find((p) => p.id === paneId);
-    if (!existingPane) {
-      return;
-    }
+    // 调用方 activatePane 已汇流并发激活并确认窗格存在且未存活；这里只需处理残留死会话。
+    const existingPane = useAppStore
+      .getState()
+      .terminalTabsById[tabId]?.panes.find((p) => p.id === paneId);
     let replacedSessionId: string | undefined;
-    if (existingPane.sessionId) {
-      if (this.sessions.isLive(existingPane.sessionId)) {
-        return;
-      }
+    if (existingPane?.sessionId) {
       // 死会话（kill → 再次点击，或后端 terminated → 再次点击）：先退役旧 PTY
       // 并清运行时账本。
       replacedSessionId = existingPane.sessionId;
-      this.retireSessionForReplacement(paneId, replacedSessionId);
+      this.retireSessionForReplacement(replacedSessionId);
       // 创建新 PTY 前先清掉 store 里残留的死会话 id：若创建失败（如 shell 不存在），
       // 失败分支置 status='terminated' 时 hasError（terminated 且无 sessionId）才成立，
-      // 窗格显示「未找到终端程序」而非空白矩形。成功分支随后写入新 sessionId。
+      // 窗格显示 terminalShellNotFound 提示而非空白矩形。成功分支随后写入新 sessionId。
       useAppStore.getState().terminalUpdatePane(tabId, paneId, {
         sessionId: undefined,
         status: 'idle',
@@ -438,16 +423,6 @@ export class TerminalPtyRuntime {
         await this.attachSession(tabId, paneId, pane.profile, tab.workspaceId, {
           cwdOverride: rememberedCwd,
         });
-
-        // 补发 PTY 创建前缓冲的输入。只补发给「本次新建、且确实存活」的会话。
-        const pending = this.pendingInput.get(paneId) ?? '';
-        this.pendingInput.delete(paneId);
-        const liveSessionId = useAppStore
-          .getState()
-          .terminalTabsById[tabId]?.panes.find((p) => p.id === paneId)?.sessionId;
-        if (pending && liveSessionId && this.sessions.isLive(liveSessionId)) {
-          window.digitalLife.pty.input(liveSessionId, pending);
-        }
       } catch (err) {
         console.error('Terminal activation failed:', err);
       }
@@ -464,31 +439,18 @@ export class TerminalPtyRuntime {
 
   // ---------------------------------------------------------------- 实例动作
 
-  handleTerminalData = (pane: PaneRef | undefined, data: string): void => {
-    if (!pane) {
-      return;
-    }
-    const sessionId = pane.sessionId;
-    if (!sessionId || !this.sessions.isLive(sessionId)) {
-      // PTY 尚未就绪：缓冲输入并触发激活。
-      // eslint-disable-next-line no-control-regex
-      const userInput = data.replace(/\x1b\[[IO]/g, '');
-      if (userInput) {
-        const buffered = this.pendingInput.get(pane.paneId) ?? '';
-        this.pendingInput.set(pane.paneId, buffered + userInput);
-      }
-      void this.activatePane(pane.tabId, pane.paneId);
-      return;
-    }
-    window.digitalLife.pty.input(sessionId, data);
-  };
-
-  handleTerminalResize = (pane: PaneRef | undefined, cols: number, rows: number): void => {
+  handleTerminalResize = (
+    pane: PaneRef | undefined,
+    cols: number,
+    rows: number,
+    cellWidth?: number,
+    cellHeight?: number,
+  ): void => {
     const targetSession = pane?.sessionId;
     if (!targetSession || !this.sessions.isLive(targetSession)) {
       return;
     }
-    this.applySessionSize(targetSession, cols, rows);
+    this.applySessionSize(targetSession, cols, rows, cellWidth, cellHeight);
   };
 
   /**
@@ -502,7 +464,6 @@ export class TerminalPtyRuntime {
     this.endSession(sessionId, {
       forgetCreated: false,
       logLabel: 'pane',
-      paneId: pane.paneId,
     });
     // 按窗格更新：一个标签有多个窗格，必须只标记被 kill 的那个。
     useAppStore.getState().terminalUpdatePane(pane.tabId, pane.paneId, { status: 'terminated' });
@@ -536,7 +497,7 @@ export class TerminalPtyRuntime {
     if (!pane) {
       return;
     }
-    this.teardownPane(paneId, pane.sessionId, 'on pane close');
+    this.teardownPane(pane.sessionId, 'on pane close');
     // store 内在移除活动窗格时重设 activePaneId。
     useAppStore.getState().terminalRemovePane(tabId, paneId);
   };
@@ -592,7 +553,7 @@ export class TerminalPtyRuntime {
 
   handleCloseTab = (tabId: string): void => {
     const tab = useAppStore.getState().terminalTabsById[tabId];
-    tab?.panes.forEach((pane) => this.teardownPane(pane.id, pane.sessionId, 'on tab close'));
+    tab?.panes.forEach((pane) => this.teardownPane(pane.sessionId, 'on tab close'));
     if (this.tabCwds.delete(tabId)) {
       this.persistTabCwds();
     }
@@ -604,7 +565,7 @@ export class TerminalPtyRuntime {
     const tabsToClose = selectTerminalTabsToClose(tabs, workspaceId);
     tabsToClose.forEach((tab) => {
       this.tabCwds.delete(tab.id);
-      tab.panes.forEach((pane) => this.teardownPane(pane.id, pane.sessionId, 'on close-all'));
+      tab.panes.forEach((pane) => this.teardownPane(pane.sessionId, 'on close-all'));
     });
     this.persistTabCwds();
     useAppStore.getState().terminalCloseAllTabs(workspaceId);

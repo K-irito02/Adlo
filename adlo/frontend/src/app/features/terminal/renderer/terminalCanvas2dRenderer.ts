@@ -1,7 +1,7 @@
 import type { TerminalCursor, TerminalRgb } from '@shared/ipc/terminal-protocol';
 import type { TerminalScreen } from '../model/terminalScreen';
 import type { TerminalMetrics, TerminalRenderTheme } from './terminalFont';
-import { cellFontString, resolveCellStyle, rgbCss } from './terminalFont';
+import { cellFontString, rgbCss } from './terminalFont';
 import type { TerminalSelection } from '../model/terminalSelection';
 import { selectionRowRange } from '../model/terminalSelection';
 import type { TerminalImageResource } from '../model/terminalImageCache';
@@ -93,12 +93,10 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
       }
       const top = y * cellHeight;
       for (const bgRun of buildBackgroundRuns(row.cells)) {
-        const color = bgRun.bg;
-        const cell = row.cells[bgRun.x];
-        if (!cell || color === rgbCss(screen.colors.background)) {
+        if (bgRun.bgCss === rgbCss(screen.colors.background)) {
           continue;
         }
-        ctx.fillStyle = color;
+        ctx.fillStyle = bgRun.bgCss;
         ctx.fillRect(bgRun.x * cellWidth, top, bgRun.columns * cellWidth, cellHeight);
       }
       const localRange = selectionRowRange(selection ?? null, y, screen.cols);
@@ -310,22 +308,52 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
 }
 
 export function parseCssColor(value: string): TerminalRgb {
-  const hex = value.trim();
-  if (/^#[0-9a-f]{6}$/i.test(hex)) {
-    return {
-      r: Number.parseInt(hex.slice(1, 3), 16),
-      g: Number.parseInt(hex.slice(3, 5), 16),
-      b: Number.parseInt(hex.slice(5, 7), 16),
-    };
-  }
-  if (/^#[0-9a-f]{3}$/i.test(hex)) {
-    return {
-      r: Number.parseInt(hex[1] + hex[1], 16),
-      g: Number.parseInt(hex[2] + hex[2], 16),
-      b: Number.parseInt(hex[3] + hex[3], 16),
-    };
-  }
-  return { r: 212, g: 212, b: 212 };
+  const match = parseCssColorWithAlpha(value);
+  return match?.rgb ?? { r: 212, g: 212, b: 212 };
 }
 
-export { resolveCellStyle };
+interface ParsedCssColor {
+  rgb: TerminalRgb;
+  alpha: number;
+}
+
+/** 解析 hex / rgb() / rgba() 主题变量；供两条渲染路径共享同一选区透明度。 */
+export function parseCssColorWithAlpha(value: string): ParsedCssColor | null {
+  const text = value.trim();
+  if (/^#[0-9a-f]{6}$/i.test(text)) {
+    return {
+      rgb: {
+        r: Number.parseInt(text.slice(1, 3), 16),
+        g: Number.parseInt(text.slice(3, 5), 16),
+        b: Number.parseInt(text.slice(5, 7), 16),
+      },
+      alpha: 1,
+    };
+  }
+  if (/^#[0-9a-f]{3}$/i.test(text)) {
+    return {
+      rgb: {
+        r: Number.parseInt(text[1] + text[1], 16),
+        g: Number.parseInt(text[2] + text[2], 16),
+        b: Number.parseInt(text[3] + text[3], 16),
+      },
+      alpha: 1,
+    };
+  }
+  const fn = /^rgba?\(([^)]+)\)$/i.exec(text);
+  if (fn) {
+    const parts = fn[1].split(',').map((part) => Number.parseFloat(part.trim()));
+    if (parts.length >= 3 && parts.slice(0, 3).every((v) => Number.isFinite(v))) {
+      return {
+        rgb: {
+          r: Math.max(0, Math.min(255, Math.round(parts[0]))),
+          g: Math.max(0, Math.min(255, Math.round(parts[1]))),
+          b: Math.max(0, Math.min(255, Math.round(parts[2]))),
+        },
+        alpha:
+          parts.length >= 4 && Number.isFinite(parts[3]) ? Math.max(0, Math.min(1, parts[3])) : 1,
+      };
+    }
+  }
+  return null;
+}

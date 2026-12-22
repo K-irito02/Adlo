@@ -22,7 +22,7 @@
  * (`EventSource`): `subscribeModelStream` maps `message.part.delta` /
  * `message.updated`, `subscribeRunActivity` maps tool-part run phases,
  * `subscribeTerminalStream` maps bash tool output, and `subscribePtyOutput`
- * reuses the shared `/pty` WebSocket client (Task 6).
+ * reuses the shared `/pty` WebSocket client.
  */
 import type { BuiltinPluginEntry, PluginSummary } from './shared/ipc/plugin';
 import type {

@@ -32,7 +32,7 @@ const PROFILES: TerminalProfile[] = ['powershell', 'bash', 'cmd'];
  * 中心终端视图：承载一个 `location === 'center'` 的终端标签，或（`refId === null`）终端选择器。
  *
  * 顶部工具栏**只含**「菜单」，不含新建终端复合按钮与左侧目录导航；
- * 内容区渲染单个实时 `TerminalView`。
+ * 内容区按窗格渲染实时 `TerminalView` 网格。
  * 视图与叶子 Hook 的接线见 `useTerminalView`。
  */
 export function CenterTerminalView({ centerTabId, terminalTabId }: CenterTerminalViewProps) {
@@ -149,7 +149,7 @@ function CenterTerminalSession({ terminalTabId }: { terminalTabId: string }) {
   const { t } = useTCopy();
 
   const tab = useAppStore((s) => s.terminalTabsById[terminalTabId]);
-  // 窗格边界线 / 活动高亮总开关（更多终端操作），经 TerminalPaneGrid 落到分割线/描边。
+  // 窗格边界线 / 活动高亮总开关（更多操作），经 TerminalPaneGrid 落到分割线/描边。
   const showPaneBorders = useAppStore((s) => s.terminalShowPaneBorders);
   const showActiveHighlight = useAppStore((s) => s.terminalShowActiveHighlight);
   // 布局容器：包裹终端网格的滚动区。C2 布局 Hook 拖拽期在其上写 CSS 变量
@@ -195,7 +195,7 @@ function CenterTerminalSession({ terminalTabId }: { terminalTabId: string }) {
       {/* 中心终端工具栏布局（跟进 24，中心专属）：
           - 左侧组：分段控制器（均分/自由）+ 恢复自动布局 + 增加终端 +
             自定义布局（含卡片锚点），全部靠左；
-          - 右侧组：只留「更多终端操作」菜单。
+          - 右侧组：只留「更多操作」菜单。
           注意：这只是中心视图的排布，右侧面板 TerminalPanel 的工具栏保持原样
           （左侧导航 + 右侧操作组），改这里不要动那边。 */}
       <div className="adl-tool-context adl-tool-context--files" aria-label={t.toolTerminal}>
@@ -311,8 +311,9 @@ function CenterTerminalSession({ terminalTabId }: { terminalTabId: string }) {
                   onToggleMaximize={() =>
                     setMaximizedPaneId((cur) => (cur === pane.id ? null : pane.id))
                   }
-                  onData={(data) => view.handleTerminalData(pane.id, data)}
-                  onResize={(cols, rows) => view.handleTerminalResize(pane.id, cols, rows)}
+                  onResize={(cols, rows, cellWidth, cellHeight) =>
+                    view.handleTerminalResize(pane.id, cols, rows, cellWidth, cellHeight)
+                  }
                   titles={{
                     maximize: t.terminalPaneMaximize,
                     restore: t.terminalPaneRestore,

@@ -18,14 +18,6 @@ impl ShellKind {
         }
     }
 
-    pub fn display_name(&self) -> &'static str {
-        match self {
-            Self::PowerShell => "PowerShell",
-            Self::Cmd => "CMD",
-            Self::Bash => "Bash",
-        }
-    }
-
     /// 由可执行文件路径推断 shell 类型（供 PTY 组装时选择壳层集成策略）。
     /// 无法识别（如 `wsl.exe`）时返回 `None`，表示不做任何注入。
     pub fn from_program(program: &str) -> Option<Self> {
@@ -38,46 +30,6 @@ impl ShellKind {
             Some(Self::Bash)
         } else {
             None
-        }
-    }
-
-    pub fn recovery_guide(&self) -> String {
-        let app_data_dir = dirs::data_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("adlo")
-            .join("bin")
-            .join("terminals")
-            .join(self.display_name());
-        match self {
-            Self::PowerShell => format!(
-                "PowerShell 是 Windows 内置组件，未找到 PowerShell 可执行文件。\n\
-                 恢复方法：\n\
-                 1. 确保 Windows PowerShell 功能已开启\n\
-                    -> 设置 > 应用 > 可选功能 > 添加功能 > Windows PowerShell\n\
-                 2. 或自行放置 powershell.exe 到以下目录：\n\
-                    {}\n\
-                 3. 或在命令行中运行 'powershell.exe' 验证是否可用",
-                app_data_dir.display()
-            ),
-            Self::Cmd => format!(
-                "CMD 是 Windows 内置组件，未找到 cmd.exe。\n\
-                 恢复方法：\n\
-                 1. 检查 %COMSPEC% 环境变量是否正确\n\
-                 2. 或自行放置 cmd.exe 到以下目录：\n\
-                    {}\n\
-                 3. 或在命令行中运行 'cmd.exe' 验证是否可用",
-                app_data_dir.display()
-            ),
-            Self::Bash => format!(
-                "Bash 需要安装 Git for Windows 或 WSL。\n\
-                 恢复方法：\n\
-                 1. 安装 Git for Windows: https://git-scm.com/download/win\n\
-                 2. 或启用 WSL: 以管理员身份运行 'wsl --install'\n\
-                 3. 或自行放置 bash.exe 到以下目录：\n\
-                    {}\n\
-                    （注意：WSL bash.exe 位于 C:\\Windows\\System32\\wsl.exe）",
-                app_data_dir.display()
-            ),
         }
     }
 }
@@ -114,7 +66,6 @@ fn system_candidates(shell: ShellKind) -> Vec<PathBuf> {
 /// Result of a shell resolution.
 #[derive(Debug, Clone)]
 pub struct ShellResolution {
-    pub kind: ShellKind,
     pub program: String,
     pub args: Vec<String>,
 }
@@ -175,11 +126,6 @@ impl ShellNotFound {
     }
 }
 
-/// Helper to check if a shell is available on the system.
-pub fn is_shell_available(shell: ShellKind) -> bool {
-    system_candidates(shell).iter().any(|p| p.exists())
-}
-
 /// PATH lookup (`where`) for a shell executable; first hit only.
 fn where_first(prog: &str) -> Option<PathBuf> {
     let out = std::process::Command::new("where").arg(prog).output().ok()?;
@@ -222,7 +168,6 @@ impl ShellResolver {
                     "Shell resolved to PATH bash (hosted or custom)"
                 );
                 return Ok(ShellResolution {
-                    kind,
                     program: candidate.to_string_lossy().to_string(),
                     args,
                 });
@@ -239,7 +184,6 @@ impl ShellResolver {
                     "Shell resolved to system path"
                 );
                 return Ok(ShellResolution {
-                    kind,
                     program: candidate.to_string_lossy().to_string(),
                     args,
                 });
@@ -266,7 +210,7 @@ impl ShellResolver {
             program = %prog_name,
             "Shell falling back to PATH resolution"
         );
-        Ok(ShellResolution { kind, program: prog_name.to_string(), args })
+        Ok(ShellResolution { program: prog_name.to_string(), args })
     }
 }
 
@@ -310,8 +254,8 @@ fn powershell_args() -> Vec<String> {
 /// "Opening a tab/pane in the same directory"）。
 ///
 /// 安全性：
-/// - xterm 只注册了 OSC `0/1/2/4/8/10-12/104/110-112`，`OSC 9` 会落到 fallback 分支
-///   （仅写调试日志），因此**不会把序列显示成乱码**
+/// - 当前终端引擎 libghostty-vt 将 OSC 9;9 解析为目录上报回调（`Effect::PwdChanged`），
+///   不把序列写入屏幕，前端消费 pwd 事件更新标签目录
 /// - 整段只用单引号字符串，避免 Windows 命令行传递时的双引号转义问题
 /// - `$esc` 显式转成 `[string]`：PowerShell 的 `+` 由**左操作数类型**决定语义
 ///   （`[char]27 + 'x'` 会按数值/字符转换处理），先转成字符串才能保证是拼接

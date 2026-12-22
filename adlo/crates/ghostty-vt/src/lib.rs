@@ -15,11 +15,11 @@ mod terminal;
 pub use error::{Error, Result};
 pub use input::{
     KeyAction, KeyEncoder, KeyEvent, MouseAction, MouseButton, MouseEncoder, MouseEvent,
-    MouseGeometry, Win32Key, encode_focus, encode_paste, keys, mods, paste_is_safe,
+    MouseGeometry, Win32Key, encode_focus, encode_paste, keys, mods,
 };
 pub use render::{
     Cell, Colors, Cursor, CursorStyle, Dirty, Frame, ImagePlacement, RenderState, Rgb, Row,
 };
-pub use search::{MatchCell, MatchRange, Search, SearchStatus};
-pub use sys::{BuildInfo, build_info, decode_png_rgba, init, version};
-pub use terminal::{Effect, KittyImage, PasteSource, Screen, Scrollbar, Terminal};
+pub use search::{MatchCell, MatchRange, Search};
+pub use sys::init;
+pub use terminal::{Effect, KittyImage, Scrollbar, Terminal};

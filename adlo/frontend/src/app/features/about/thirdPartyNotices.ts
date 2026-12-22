@@ -152,12 +152,12 @@ export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
     url: 'https://github.com/mozilla/translations',
     text: MPL_2_0_TEXT,
   },
-  // ── 终端：ConPTY 旁路 ──────────────────────────────────────────────
+  // ── 终端：随包运行时与原生库 ──────────────────────────────────────
   //
-  // 这两条同样不由生成器覆盖（Cargo 生成部分只收锁文件里带 `source` 的外部包）：
+  // 以下条目不由生成器覆盖（Cargo 生成部分只收锁文件里带 `source` 的外部包）：
   // - `rust-pty` 经 `[patch.crates-io]` 变成本地包：仍在 Cargo.lock，但条目没有
   //   `source` / `checksum`（上游 MIT OR Apache-2.0，本项目按 MIT 再分发）；
-  // - `conpty.dll` / `OpenConsole.exe` 是随包分发的二进制资产，不进任何锁文件。
+  // - `libghostty-vt` 与 `conpty.dll` / `OpenConsole.exe` 是随包分发的二进制资产，不进任何锁文件。
   {
     name: 'rust-pty',
     license: 'MIT',

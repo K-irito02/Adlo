@@ -716,6 +716,46 @@ describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
     expect(refreshOneWorkspaceTree).not.toHaveBeenCalled();
   });
 
+  it('可见→隐藏发生在防抖窗口内：执行前复查可见性，不发起全量树重扫', async () => {
+    const { store, refreshOneWorkspaceTree } = makeStore({
+      activeRightTool: 'files',
+      rightCollapsed: false,
+    });
+    handleExternalBatch(() => store.getState() as never, { changed: ['a.txt'], removed: [] });
+    // 400ms 防抖窗口内切走文件面板。
+    store.setState({ activeRightTool: 'changes' });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(refreshOneWorkspaceTree).not.toHaveBeenCalled();
+  });
+
+  it('在途扫描后树超过节点阈值：排队回放丢弃，不再二次全量重扫', async () => {
+    let releaseFirst: (() => void) | undefined;
+    const firstScan = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const hugeTree = Array.from({ length: 25_001 }, (_, index) => ({
+      path: `f${index}.txt`,
+      name: `f${index}.txt`,
+      kind: 'file',
+      children: [],
+    }));
+    const { store, refreshOneWorkspaceTree } = makeStore();
+    refreshOneWorkspaceTree.mockImplementationOnce(() => firstScan);
+    handleExternalBatch(() => store.getState() as never, { changed: ['a.txt'], removed: [] });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(1);
+
+    handleExternalBatch(() => store.getState() as never, { changed: ['b.txt'], removed: [] });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(1);
+
+    store.setState({ workspaceTrees: { 'ws-1': hugeTree } });
+    releaseFirst?.();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(1);
+  });
+
   it('树刷新在途时新批次不并发重扫；完成后合并补刷一次', async () => {
     let releaseFirst: (() => void) | undefined;
     const firstScan = new Promise<void>((resolve) => {

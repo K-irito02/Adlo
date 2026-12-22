@@ -66,8 +66,6 @@ pnpm --dir frontend run test:one -- \
 | `terminals.totals.frameCount` / `byteCount` | 前端接收并应用的渲染帧数量 / 可见单元格文本长度之和（UTF-16 码元，输出量代理） |
 | `terminals.totals.flushCount` / `flushByteCount` / `maxFlushMs` | 实际执行 `renderer.render` 的绘制次数、对应文本字节、单次最大绘制耗时（ms）；`flushCount` 长时间不随 `frameCount` 增长说明视图被判定隐藏或绘制未执行 |
 | `terminals.sessions[].hidden` | 新 `TerminalView` 的 `hostVisible`/文档可见性状态；隐藏会话不绘制、语义层不更新，`frameCount` 可由后端 200 ms 节流帧继续增长 |
-| `terminals.sessions[].backlogBytes` / `inFlightBytes` | 新架构无前端写队列，恒为 0（保留字段兼容） |
-| `terminals.pool.size` | xterm 已移除，恒为 0（保留结构兼容） |
 | `totals.inputKeyCount` / `inputKeyChars` | 经 `sendKey` 发送的按键次数 / 随按键携带的可打印字符数 |
 | `totals.inputTextCount` / `inputTextChars` | 经文本通道发送的次数 / 字符数（输入法提交、输入事件、失焦补发） |
 | `totals.inputPasteCount` / `inputPasteChars` | 粘贴次数 / 字符数 |

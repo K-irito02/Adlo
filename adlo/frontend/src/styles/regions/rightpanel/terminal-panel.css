@@ -126,10 +126,6 @@
   display: grid;
 }
 
-.adl-terminal-pane-grid.is-free {
-  position: relative;
-}
-
 /* free 层叠全表（同一体系，改一处须核对余下；JS 拖拽置顶值见 useTerminalPaneLayout 的 DRAG_Z_INDEX）：
    - 0：非活动窗格（自成层叠上下文，子元素不得越界）；
    - 2：活动窗格 / 活动覆盖层 / 均分分割线；
@@ -165,7 +161,7 @@
   overflow: hidden;
 }
 
-/* 边界线总开关（更多终端操作 → 边界线）：
+/* 边界线总开关（更多操作 → 边界线）：
    - 关：均分分割线隐藏，自由窗格无边框；
    - 开：均分分割线如常（即窗格边界），自由窗格描边。
    自由边框用 border + border-box：不以外扩影响绝对定位几何。 */
@@ -192,7 +188,7 @@
   z-index: 2;
 }
 
-/* 活动高亮总开关（更多终端操作 → 活动窗口高亮）由组件条件渲染承载，
+/* 活动高亮总开关（更多操作 → 活动窗口高亮）由组件条件渲染承载，
    此处无门控类（旧 no-active-highlight 机制已随覆盖层移除）。 */
 
 /* 最大化窗格铺满显示区 */
@@ -431,7 +427,7 @@
 }
 
 /* 自绘终端滚动条：默认细线 3px 且与右边缘留 2px 间距，命中区 14px。
-   悬停/拖拽滑块本体时恢复 14px 直角宽滑块并贴边（right:0）。 */
+   悬停整条 14px 命中带或拖拽时恢复 14px 直角宽滑块并贴边（right:0）。 */
 .adl-terminal-view__scrollbar {
   position: absolute;
   top: var(--space-2, 8px);
@@ -439,7 +435,6 @@
   right: 0;
   width: 14px;
   z-index: 2;
-  background: transparent;
   touch-action: none;
 }
 
@@ -552,10 +547,6 @@
 /* 终端菜单的 `!` 提示标记：脱离全局 absolute 定位——行按钮本身无定位时，
    absolute 的包含块会塌到下拉容器，导致标记锚在下拉纵中右侧、与所属行脱离
    且右缘贴边（跟进 21 截图实证）。改为行内 flex 尾项，落进 hover 背景内边距。 */
-.adl-tool-panel--terminal .adl-menu__item {
-  position: relative;
-}
-
 .adl-tool-panel--terminal .adl-menu-item__hint {
   position: static;
   transform: none;
@@ -688,8 +679,7 @@
   transition:
     transform var(--duration-300) var(--ease-enter),
     scale var(--duration-150) var(--ease-default),
-    box-shadow var(--duration-150) var(--ease-default),
-    opacity var(--duration-150) var(--ease-default);
+    box-shadow var(--duration-150) var(--ease-default);
 }
 
 .adl-layout-card__square:active {

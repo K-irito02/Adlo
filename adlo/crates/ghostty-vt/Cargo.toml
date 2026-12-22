@@ -17,4 +17,4 @@ hex.workspace = true
 [dependencies]
 thiserror.workspace = true
 tracing.workspace = true
-png = "0.18"
+png.workspace = true

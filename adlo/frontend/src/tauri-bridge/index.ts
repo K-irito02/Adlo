@@ -96,26 +96,10 @@ export function createTauriBridge(baseUrl?: string): DigitalLifeBridge {
     // the bytes, the shell owns the destination.
     fileSave: tauriFileSave,
 
-    // PTY goes over the shared `/pty` WebSocket client (Task 6 protocol); the
-    // terminal panel drives `pty.*` and subscribes to `subscribePtyOutput` over
-    // the same socket. No Tauri `pty_*` invoke commands remain (Task 10).
-    pty: {
-      create: (input) => ptyWs.pty.create(input),
-      input: (sessionId, data) => ptyWs.pty.input(sessionId, data),
-      resize: (sessionId, cols, rows) => ptyWs.pty.resize(sessionId, cols, rows),
-      kill: (sessionId) => ptyWs.pty.kill(sessionId),
-      list: () => ptyWs.pty.list(),
-      sendKey: (input) => ptyWs.pty.sendKey(input),
-      sendMouse: (input) => ptyWs.pty.sendMouse(input),
-      sendFocus: (sessionId, gained) => ptyWs.pty.sendFocus(sessionId, gained),
-      scroll: (request) => ptyWs.pty.scroll(request),
-      search: (request) => ptyWs.pty.search(request),
-      setTheme: (sessionId, theme) => ptyWs.pty.setTheme(sessionId, theme),
-      paste: (sessionId, text, bracketed) => ptyWs.pty.paste(sessionId, text, bracketed),
-      setVisibility: (sessionId, hidden) => ptyWs.pty.setVisibility(sessionId, hidden),
-      subscribeFrames: (listener) => ptyWs.pty.subscribeFrames(listener),
-      subscribeEvents: (listener) => ptyWs.pty.subscribeEvents(listener),
-    },
+    // PTY uses the shared `/pty` WebSocket client (`shared/ipc/pty-ws.ts`):
+    // commands (`pty.*`) and output subscription share one socket so sessions
+    // survive panel visibility changes. No Tauri `pty_*` invoke commands remain.
+    pty: ptyWs.pty,
     subscribePtyOutput: (listener) => ptyWs.subscribePtyOutput(listener),
 
     // dsh 无专属视图：进程拉起/终止走 ad-server HTTP `/dsh/*`，承载页是普通浏览器

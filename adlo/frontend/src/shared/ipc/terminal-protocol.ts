@@ -122,10 +122,6 @@ class FrameReader {
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
 
-  get remaining(): number {
-    return this.bytes.byteLength - this.offset;
-  }
-
   u8(): number {
     this.need(1);
     return this.view.getUint8(this.offset++);

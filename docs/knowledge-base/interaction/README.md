@@ -55,7 +55,7 @@ GitHub CI 面板 UI、菜单、对话框、i18n。
 
 ### [terminal/](./terminal/)
 
-终端面板交互（悬停菜单、xterm 滚动条、只读历史一致性）。
+终端面板交互（悬停菜单；xterm 滚动条、历史一致性等为迁移前历史记录，现行架构见 [终端架构](../../architecture/features/terminal.md)）。
 
 | 文件 | 说明 |
 |------|------|

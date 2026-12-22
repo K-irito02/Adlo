@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::ptr;
 
@@ -7,12 +7,6 @@ use crate::bindings;
 use crate::error::{Error, Result, check};
 use crate::render::Rgb;
 use crate::sys::string_from_raw;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Screen {
-    Primary,
-    Alternate,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Scrollbar {
@@ -226,40 +220,18 @@ impl Terminal {
         Ok(value)
     }
 
-    pub fn cols(&self) -> Result<u16> {
-        self.get_u16(bindings::TerminalData::COLS)
-    }
-
-    pub fn rows(&self) -> Result<u16> {
+    pub(crate) fn rows(&self) -> Result<u16> {
         self.get_u16(bindings::TerminalData::ROWS)
-    }
-
-    pub fn cursor_position(&self) -> Result<(u16, u16)> {
-        let mut x = 0u16;
-        let mut y = 0u16;
-        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
-        unsafe {
-            check(bindings::ghostty_terminal_get(
-                self.handle,
-                bindings::TerminalData::CURSOR_X,
-                (&mut x as *mut u16).cast(),
-            ))?;
-            check(bindings::ghostty_terminal_get(
-                self.handle,
-                bindings::TerminalData::CURSOR_Y,
-                (&mut y as *mut u16).cast(),
-            ))?;
-        }
-        Ok((x, y))
     }
 
     pub fn mouse_tracking(&self) -> Result<bool> {
         self.get_bool(bindings::TerminalData::MOUSE_TRACKING)
     }
 
-    /// 查询 DEC/ANSI 终端模式当前值（如 2004 = bracketed paste）。
+    /// 查询 DEC/ANSI 终端模式当前值。`mode` 为 libghostty-vt 打包值：bit 15 为 1 表示 ANSI
+    /// 模式，0 表示 DEC 私有模式（例如 2004 = DEC bracketed paste，0x8000 | 4 = ANSI 4）。
     pub fn mode_enabled(&self, mode: u16) -> Result<bool> {
-        let mut config = bindings::TerminalModeConfig { mode: mode & 0x7fff, value: false };
+        let mut config = bindings::TerminalModeConfig { mode, value: false };
         // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
         check(unsafe {
             bindings::ghostty_terminal_get(
@@ -321,35 +293,6 @@ impl Terminal {
         self.scroll_viewport(behavior)
     }
 
-    pub fn active_screen(&self) -> Result<Screen> {
-        let mut screen: bindings::TerminalScreen::Type = 0;
-        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
-        check(unsafe {
-            bindings::ghostty_terminal_get(
-                self.handle,
-                bindings::TerminalData::ACTIVE_SCREEN,
-                (&mut screen as *mut _) as *mut std::ffi::c_void,
-            )
-        })?;
-        Ok(if screen == bindings::TerminalScreen::ALTERNATE {
-            Screen::Alternate
-        } else {
-            Screen::Primary
-        })
-    }
-
-    pub fn title(&self) -> String {
-        read_terminal_string(self.handle, bindings::TerminalData::TITLE)
-    }
-
-    pub fn pwd(&self) -> String {
-        read_terminal_string(self.handle, bindings::TerminalData::PWD)
-    }
-
-    pub fn pty_writes_pending(&self) -> usize {
-        self.state.pty_writes.borrow().len()
-    }
-
     pub fn take_pty_writes(&mut self) -> Vec<u8> {
         std::mem::take(&mut *self.state.pty_writes.borrow_mut())
     }
@@ -374,16 +317,6 @@ impl Terminal {
                 (&value as *const usize).cast(),
             ),
             None => self.set_option(bindings::TerminalOption::SCROLLBACK_MAX_LINES, ptr::null()),
-        }
-    }
-
-    pub fn set_scrollback_bytes(&mut self, bytes: Option<usize>) -> Result<()> {
-        match bytes {
-            Some(value) => self.set_option(
-                bindings::TerminalOption::SCROLLBACK_MAX_BYTES,
-                (&value as *const usize).cast(),
-            ),
-            None => self.set_option(bindings::TerminalOption::SCROLLBACK_MAX_BYTES, ptr::null()),
         }
     }
 
@@ -589,35 +522,6 @@ impl Terminal {
         check(result)?;
         Ok(Some(next_ms))
     }
-
-    pub fn paste(&mut self, text: &str, source: PasteSource) -> Result<bool> {
-        let mut reader_state = PasteReaderState { bytes: text.as_bytes(), pos: 0 };
-        let mime = "text/plain";
-        let mimes = [bindings::String { ptr: mime.as_ptr(), len: mime.len() }];
-        let paste = bindings::Paste {
-            size: std::mem::size_of::<bindings::Paste>(),
-            location: bindings::ClipboardLocation::STANDARD,
-            source: source.as_raw(),
-            mimes: mimes.as_ptr(),
-            mimes_len: mimes.len(),
-            reader: bindings::MimeReader {
-                read: Some(read_paste_mime),
-                userdata: (&mut reader_state as *mut PasteReaderState).cast(),
-            },
-            allow_unsafe: false,
-        };
-        let mut pasted = false;
-        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
-        let result = unsafe {
-            bindings::ghostty_terminal_paste(
-                self.handle,
-                &paste as *const bindings::Paste,
-                &mut pasted,
-            )
-        };
-        check(result)?;
-        Ok(pasted)
-    }
 }
 
 impl Drop for Terminal {
@@ -637,53 +541,3 @@ pub struct KittyImage {
     pub generation: u64,
     pub pixels: Vec<u8>,
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PasteSource {
-    Clipboard,
-    Text,
-}
-
-impl PasteSource {
-    fn as_raw(self) -> bindings::PasteSource::Type {
-        match self {
-            Self::Clipboard => bindings::PasteSource::CLIPBOARD,
-            Self::Text => bindings::PasteSource::TEXT,
-        }
-    }
-}
-
-struct PasteReaderState<'a> {
-    bytes: &'a [u8],
-    pos: usize,
-}
-
-unsafe extern "C" fn read_paste_mime(
-    userdata: *mut c_void,
-    _mime: bindings::String,
-    writer: bindings::Writer,
-) -> bool {
-    if userdata.is_null() {
-        return false;
-    }
-    // SAFETY: userdata points to PasteReaderState for the synchronous call.
-    let state = unsafe { &mut *(userdata as *mut PasteReaderState<'_>) };
-    let Some(write) = writer.write else {
-        return false;
-    };
-    let len = state.bytes.len().saturating_sub(state.pos);
-    if len == 0 {
-        return true;
-    }
-    // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
-    let ptr = unsafe { state.bytes.as_ptr().add(state.pos) };
-    // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
-    let ok = unsafe { write(writer.userdata, ptr, len) };
-    if ok {
-        state.pos = state.bytes.len();
-    }
-    ok
-}
-
-#[allow(dead_code)]
-fn _keep_c_char(_: *const c_char) {}

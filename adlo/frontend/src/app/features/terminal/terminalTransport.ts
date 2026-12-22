@@ -13,7 +13,7 @@ export type TerminalTransportKeyInput = Omit<PtyKeyInput, 'sessionId'>;
 export interface TerminalTransport {
   subscribeFrames(listener: (frame: TerminalRenderFrame) => void): () => void;
   subscribeEvents(listener: (event: PtyControlEvent) => void): () => void;
-  resize(cols: number, rows: number): void;
+  resize(cols: number, rows: number, cellWidth?: number, cellHeight?: number): void;
   sendKey(input: TerminalTransportKeyInput): void;
   sendMouse(input: Omit<PtyMouseInput, 'sessionId'>): void;
   sendFocus(gained: boolean): void;
@@ -84,8 +84,8 @@ export function createBridgeTerminalTransport(sessionId: string): TerminalTransp
       }
       return noopUnsub;
     },
-    resize: (cols, rows) => {
-      void bridge?.resize(sessionId, cols, rows);
+    resize: (cols, rows, cellWidth, cellHeight) => {
+      void bridge?.resize(sessionId, cols, rows, cellWidth, cellHeight);
     },
     sendKey: (input) => {
       if (bridge?.sendKey) {

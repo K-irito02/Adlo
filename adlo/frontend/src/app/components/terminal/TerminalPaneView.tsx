@@ -9,13 +9,12 @@ interface TerminalPaneViewProps {
   pane: TerminalPane;
   isActive: boolean;
   isMaximized: boolean;
-  /** 宿主（右侧面板 / 中心视图）当前是否在屏幕上；透传给写入预算。 */
+  /** 宿主（右侧面板 / 中心视图）当前是否在屏幕上；透传给可见性、渲染、语义层与聚焦门控。 */
   hostVisible: boolean;
   onActivate: () => void;
   onClose: () => void;
   onToggleMaximize: () => void;
-  onData: (data: string) => void;
-  onResize: (cols: number, rows: number) => void;
+  onResize: (cols: number, rows: number, cellWidth?: number, cellHeight?: number) => void;
   titles: { maximize: string; restore: string; close: string };
 }
 
@@ -23,7 +22,7 @@ interface TerminalPaneViewProps {
  * 单个终端窗格：渲染实时画布 + 右上角动作叠加层。
  *
  * 窗格容器带 `data-pane-id`，PTY 运行时据此量取正确容器尺寸（见 `findPaneCanvas`）。
- * 会话终止且无 session 时，在窗格底部叠加「未找到终端程序」提示。
+ * 会话终止且无 session 时，在窗格底部叠加 `terminalShellNotFound` 提示。
  */
 export function TerminalPaneView({
   pane,
@@ -33,14 +32,11 @@ export function TerminalPaneView({
   onActivate,
   onClose,
   onToggleMaximize,
-  onData,
   onResize,
   titles,
 }: TerminalPaneViewProps) {
   const { t } = useTCopy();
   const hasError = pane.status === 'terminated' && !pane.sessionId;
-  // 新 TerminalView 经 bridge transport 直接发送编码后的输入；onData 保留为兼容 props。
-  void onData;
 
   return (
     <div

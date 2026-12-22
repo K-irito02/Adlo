@@ -118,7 +118,7 @@ async function boot(): Promise<void> {
 
 ## 5. workspace / 脚本 / 忽略
 
-`adlo/pnpm-workspace.yaml`（节选；真源以仓库文件为准，下面两行原有项不能丢）
+`adlo/pnpm-workspace.yaml`（节选；真源以仓库文件为准，下列现有项不能丢）
 
 ```yaml
 packages:
@@ -128,7 +128,6 @@ allowBuilds:
   edgedriver: false   # embedded provider 不需要外部驱动下载
   esbuild: true
   geckodriver: false
-  node-pty: true
 ```
 
 `adlo/package.json`

@@ -57,7 +57,7 @@ describe('generated third-party notices', () => {
     expectText('cargo:ident_case@1.0.1', 'spdx:Apache-2.0');
     expectText('cargo:dunce@1.0.5', 'spdx:MIT-0');
     expectText('cargo:dunce@1.0.5', 'spdx:Apache-2.0');
-    expectText('npm:@visx/vendor@4.0.0', 'spdx:ISC');
+    expectText('npm:@visx/vendor@4.0.0-alpha.0', 'spdx:ISC');
     expectText('npm:@pkgjs/parseargs@0.11.0', 'spdx:MIT');
     // 随包只有部分许可 / 只有声明（指针）的包也必须补齐。
     expectText('npm:pako@1.0.11', 'spdx:Zlib');

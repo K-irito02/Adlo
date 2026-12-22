@@ -1,9 +1,4 @@
-import {
-  createPtyWsClient,
-  toWsUrl,
-  type PtyWsClient,
-  type PtyWsClientOptions,
-} from '../shared/ipc/pty-ws';
+import { createPtyWsClient, type PtyWsClient, type PtyWsClientOptions } from '../shared/ipc/pty-ws';
 import type { IpcResult } from '@adlo/kernel';
 import type {
   PtyControlEvent,
@@ -101,20 +96,24 @@ export function createPtyBridge(options?: PtyWsClientOptions) {
     if (client) {
       return Promise.resolve(client);
     }
-    clientPromise ??= isAdServerReachable(adlServerBaseUrl).then((reachable) => {
-      if (!reachable) {
-        return attachClient(
-          createUnavailablePtyClient(
-            'adl-server is not reachable; browser-mode terminal requires the local adl-server',
-          ),
-        );
-      }
-      const resolved = createPtyWsClient(adlServerBaseUrl, {
-        ...options,
-        wsFactory: () => new WebSocket(toWsUrl(adlServerBaseUrl)),
-      });
-      return attachClient(resolved);
-    });
+    if (!clientPromise) {
+      clientPromise = isAdServerReachable(adlServerBaseUrl)
+        .then((reachable) => {
+          if (!reachable) {
+            // 探测失败结果不写入 client：负缓存过期后下一次调用会重新探测并接住慢启动的 adl-server。
+            clientPromise = null;
+            return createUnavailablePtyClient(
+              'adl-server is not reachable; browser-mode terminal requires the local adl-server',
+            );
+          }
+          const resolved = createPtyWsClient(adlServerBaseUrl, options);
+          return attachClient(resolved);
+        })
+        .catch((error: unknown) => {
+          clientPromise = null;
+          throw error;
+        });
+    }
     return clientPromise;
   };
 
@@ -141,8 +140,13 @@ export function createPtyBridge(options?: PtyWsClientOptions) {
         getClient().then((c) => c.pty.create(input)),
       input: (sessionId: string, data: string) =>
         getClient().then((c) => c.pty.input(sessionId, data)),
-      resize: (sessionId: string, cols: number, rows: number) =>
-        getClient().then((c) => c.pty.resize(sessionId, cols, rows)),
+      resize: (
+        sessionId: string,
+        cols: number,
+        rows: number,
+        cellWidth?: number,
+        cellHeight?: number,
+      ) => getClient().then((c) => c.pty.resize(sessionId, cols, rows, cellWidth, cellHeight)),
       kill: (sessionId: string) => getClient().then((c) => c.pty.kill(sessionId)),
       list: () => getClient().then((c) => c.pty.list()),
       sendKey: (input: PtyKeyInput) => {

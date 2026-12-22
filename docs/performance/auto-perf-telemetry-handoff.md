@@ -57,8 +57,7 @@ Adlo 长时间使用后出现**整体 UI 变慢 / 鼠标悬停反馈动效延迟
 | `maxEventLoopLagMs` | 本 10s 窗口内观测到的最大延迟 | 捕获两次采样之间的瞬时卡顿；注意窗口最小化/系统休眠恢复可能出现一次性 spike，需结合时间点判断 |
 | `terminalRate` | 本窗口终端总量差分：`frameDelta/byteDelta/flushDelta` 与 `inputKeyDelta/inputTextCharsDelta/inputPasteDelta/resizeDelta/rendererResizeDelta/composingSkipDelta`、`intervalMs`、`framesPerSec/bytesPerSec/flushesPerSec`；首次样本为 `null`；看输出/输入/尺寸操作速率是否异常高，是否与卡顿窗口重叠 |
 | `terminals.totals` | 全局累计帧数/字节/落地次数/最大 flush，以及输入按键/文本/粘贴/组字跳过、焦点增减、组字 start/update/end、resize 请求/画布重设、渲染器降级、协议/WS/error 帧计数；相邻样本差分观察长期速率，口径与判读见 [terminal-libghostty-vt-perf.md §3](./terminal-libghostty-vt-perf.md#3-性能与诊断遥测字段新终端链路口径) |
-| `terminals.sessions[]` | 每会话 `frameCount/byteCount/flushCount/flushByteCount/maxFlushMs/lastFlushAt`、输入/焦点/组字/resize/画布重设计数、`rendererKind`、`cols/rows`、`viewportWidth/viewportHeight/dpr`、`cellWidth/cellHeight`、`lastInputAt/lastResizeAt/lastRenderAt`、`backlogBytes/inFlightBytes/hidden`；输入不动查焦点/组字计数，画面异常查 rendererKind/几何字段，`hidden=true` 属预期且 `flushCount` 不应增长；关注残留会话计数 |
-| `terminals.pool.size` | xterm 已移除，恒为 0；终端视图数量看 `sessions` 条目 |
+| `terminals.sessions[]` | 每会话 `frameCount/byteCount/flushCount/flushByteCount/maxFlushMs/lastFlushAt`、输入/焦点/组字/resize/画布重设计数、`rendererKind`、`cols/rows`、`viewportWidth/viewportHeight/dpr`、`cellWidth/cellHeight`、`lastInputAt/lastResizeAt/lastRenderAt`、`hidden`；输入不动查焦点/组字计数，画面异常查 rendererKind/几何字段，`hidden=true` 属预期且 `flushCount` 不应增长；关注残留会话计数 |
 
 ### 真实长时问题排查建议流程
 
@@ -67,7 +66,7 @@ Adlo 长时间使用后出现**整体 UI 变慢 / 鼠标悬停反馈动效延迟
 3. 对齐时间线：找用户体感卡顿的本地时间，定位对应 `at` 的样本与前后若干样本：
    - 优先看 `maxEventLoopLagMs` / `longTaskDelta*` / `longTaskMaxMs`：是否有主线程阻塞；
    - 看 `heapUsedMb` / `domNodes`：是否运行越久越高（泄漏/DOM 累积）；
-   - 看 `terminalRate` / `terminals.sessions[].backlogBytes/maxFlushMs/hidden`：是否终端输出洪峰/隐藏会话/GUI 池累积；
+   - 看 `terminalRate` / `terminals.sessions[].frameCount/maxFlushMs/hidden`：是否终端输出洪峰/隐藏会话/渲染停顿；
    - 对比空闲窗口与操作窗口，区分应用放大 vs 机器资源竞争（全量构建等）。
 4. 需要实时深度取证时：
    - 桌面：按 `docs/agents/session-evidence.md` 用 `dev:status` + `ui-probe --attach` / `cdp-eval.mjs`（发布版可用 `ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` + `ADL_WEBVIEW_DEBUG_PORT=<port>`，但自动遥测不需要这些）；

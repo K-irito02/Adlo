@@ -25,15 +25,26 @@ const mocks = vi.hoisted(() => {
     activePatchSet: undefined,
     latestPatchApplication: undefined,
     selectedPatchFilePath: undefined,
+    activeRightTool: 'files',
+    rightCollapsed: false,
     setOutline,
   };
-  const actions = new Proxy({} as Record<string, unknown>, {
-    get: (_target, prop) => (prop === 'then' ? undefined : vi.fn()),
+  const flushWorkspaceTreeFollow = vi.fn();
+  const actions = new Proxy({ flushWorkspaceTreeFollow } as Record<string, unknown>, {
+    get: (target, prop) => {
+      if (prop === 'then') {
+        return undefined;
+      }
+      if (typeof prop === 'string' && prop in target) {
+        return target[prop];
+      }
+      return vi.fn();
+    },
   });
   const peek = vi.fn((path: string, workspaceId?: string) =>
     path === 'doc.md' && workspaceId === 'ws-1' ? '# draft\n' : undefined,
   );
-  return { state, setOutline, actions, peek };
+  return { state, setOutline, actions, peek, flushWorkspaceTreeFollow };
 });
 
 vi.mock('@stores/slicedStore', () => ({
@@ -61,6 +72,8 @@ describe('useFilesPanelProps 大纲跟手接线', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    mocks.state.activeRightTool = 'files';
+    mocks.state.rightCollapsed = false;
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -87,5 +100,20 @@ describe('useFilesPanelProps 大纲跟手接线', () => {
     expect(outline.map((item) => item.label)).toEqual(['draft']);
     // 工作区必须随路径一起传给草稿读取（丢了会退回 global 键/旧基线）。
     expect(mocks.peek).toHaveBeenCalledWith('doc.md', 'ws-1');
+  });
+
+  it('文件面板从隐藏回到可见时调用 flushWorkspaceTreeFollow 合并补刷一次', () => {
+    const { rerender } = renderHook(() => useFilesPanelProps(panelProps as never, false, () => {}));
+    expect(mocks.flushWorkspaceTreeFollow).not.toHaveBeenCalled();
+
+    act(() => {
+      mocks.state.activeRightTool = 'changes';
+    });
+    rerender();
+    act(() => {
+      mocks.state.activeRightTool = 'files';
+    });
+    rerender();
+    expect(mocks.flushWorkspaceTreeFollow).toHaveBeenCalledTimes(1);
   });
 });

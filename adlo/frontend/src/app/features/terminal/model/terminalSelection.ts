@@ -48,12 +48,9 @@ export function selectionRowRange(
     return null;
   }
   if (start.row === end.row) {
-    if (start.col > end.col) {
-      return null;
-    }
     const from = Math.max(0, Math.min(cols - 1, start.col));
     const to = Math.max(0, Math.min(cols - 1, end.col));
-    return from <= to ? { start: from, end: to } : null;
+    return { start: from, end: to };
   }
   if (row === start.row) {
     return { start: Math.max(0, Math.min(cols - 1, start.col)), end: cols - 1 };
@@ -127,8 +124,6 @@ const URL_PATTERN = /https?:\/\/[^\s"'<>]+/g;
 
 interface LinkHit {
   url: string;
-  colStart: number;
-  colEnd: number;
 }
 
 /** Find URL hits on a visible row by cell column (approximate cell-to-text mapping). */
@@ -150,11 +145,10 @@ export function linkAtCell(screen: TerminalScreen, row: number, col: number): Li
     const startIndex = match.index;
     const endIndex = startIndex + match[0].length - 1;
     const colStart = colToIndex.findIndex((index) => index >= startIndex);
-    const colEnd = colToIndex.findIndex((index) => index > endIndex) - 1;
-    const effectiveStart = colStart === -1 ? -1 : colStart;
-    const effectiveEnd = colEnd === -1 ? screen.cols - 1 : colEnd;
-    if (effectiveStart !== -1 && col >= effectiveStart && col <= effectiveEnd) {
-      return { url: match[0], colStart: effectiveStart, colEnd: effectiveEnd };
+    const nextCol = colToIndex.findIndex((index) => index > endIndex);
+    const effectiveEnd = nextCol === -1 ? screen.cols - 1 : nextCol - 1;
+    if (colStart !== -1 && col >= colStart && col <= effectiveEnd) {
+      return { url: match[0] };
     }
     match = URL_PATTERN.exec(text);
   }

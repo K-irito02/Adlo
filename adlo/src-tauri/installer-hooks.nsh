@@ -1,4 +1,4 @@
-; Adlo 安装钩子：安装/卸载前结束 sidecar 进程。
+; Adlo 安装钩子：安装前/卸载前结束 sidecar 进程，安装后复制 libghostty-vt 运行时 DLL，卸载前删除该 DLL。
 ;
 ; 为什么必须在这里做：应用内更新时 Tauri 会先退出主进程，但 `adl-server.exe`
 ; 是独立子进程；只要它还在跑，NSIS 覆盖这个文件就会弹
@@ -6,7 +6,7 @@
 ; 应用侧已经在安装前主动结束 sidecar，这里是兜底——手动双击安装包、
 ; 或从没有该修复的旧版本升级时，仍然靠它。
 ;
-; 宏名固定为 Tauri v2 的 NSIS 钩子：NSIS_HOOK_PREINSTALL / NSIS_HOOK_PREUNINSTALL。
+; 钩子定义见 Tauri v2 NSIS 模板：POSTINSTALL 复制 DLL、PREINSTALL/PREUNINSTALL 结束 sidecar、PREUNINSTALL 删除 DLL。
 
 !macro NSIS_HOOK_POSTINSTALL
   DetailPrint "Installing libghostty-vt runtime DLL beside adl-server.exe..."

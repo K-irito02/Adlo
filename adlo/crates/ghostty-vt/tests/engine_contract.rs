@@ -1,7 +1,6 @@
 use adl_ghostty_vt::{
     KeyAction, KeyEncoder, KeyEvent, MouseAction, MouseButton, MouseEncoder, MouseEvent,
-    MouseGeometry, PasteSource, RenderState, Screen, SearchStatus, Terminal, Win32Key,
-    encode_focus, encode_paste, keys, mods, paste_is_safe,
+    MouseGeometry, RenderState, Terminal, Win32Key, encode_focus, encode_paste, keys, mods,
 };
 
 fn row_text(frame: &adl_ghostty_vt::Frame, row_index: usize) -> String {
@@ -21,23 +20,22 @@ fn parses_text_styles_cursor_and_wide_characters() {
     terminal.write(b"Hello \x1b[1;32mworld\x1b[0m\r\n");
     terminal.write("中a".as_bytes());
     render.update(&mut terminal).expect("update");
-    let frame = render.frame(&terminal).expect("frame");
+    let frame = render.frame().expect("frame");
 
     assert_eq!(frame.cols, 20);
     assert_eq!(frame.rows, 4);
     assert_eq!(row_text(&frame, 0), "Hello world");
 
     let row0 = frame.rows_data.iter().find(|r| r.y == 0).unwrap();
-    assert!(!row0.cells[5].bold());
-    assert!(row0.cells[6].bold());
+    assert_eq!(row0.cells[5].flags & 1, 0);
+    assert_eq!(row0.cells[6].flags & 1, 1);
     assert_eq!(row0.cells[6].text, "w");
 
     let row1 = frame.rows_data.iter().find(|r| r.y == 1).unwrap();
     assert_eq!(row1.cells[0].text, "中");
     assert_eq!(row1.cells[1].text, "");
     assert_eq!(row1.cells[2].text, "a");
-    assert_eq!(terminal.cursor_position().unwrap(), (3, 1));
-    assert_eq!(terminal.active_screen().unwrap(), Screen::Primary);
+    assert_eq!((frame.cursor.viewport_x, frame.cursor.viewport_y), (3, 1));
 }
 
 #[test]
@@ -48,14 +46,21 @@ fn resize_reflows_primary_screen_and_alternate_screen_tracks_mode() {
     render.update(&mut terminal).expect("update");
     terminal.resize(6, 4, 8, 16).expect("resize");
     render.update(&mut terminal).expect("update");
-    let frame = render.frame(&terminal).expect("frame");
+    let frame = render.frame().expect("frame");
     assert_eq!(row_text(&frame, 0), "abcdef");
     assert_eq!(row_text(&frame, 1), "ghij");
 
-    terminal.write(b"\x1b[?1049h");
-    assert_eq!(terminal.active_screen().unwrap(), Screen::Alternate);
+    // alt screen 切换后 resize 仍保留独立渲染输出（不 reflow）。
+    terminal.write(b"\x1b[?1049h\x1b[2J\x1b[HALT");
+    render.update(&mut terminal).expect("update");
+    terminal.resize(8, 4, 8, 16).expect("alt resize");
+    render.update(&mut terminal).expect("update");
+    let alt = render.frame().expect("alt frame");
+    assert_eq!(row_text(&alt, 0), "ALT");
     terminal.write(b"\x1b[?1049l");
-    assert_eq!(terminal.active_screen().unwrap(), Screen::Primary);
+    render.update(&mut terminal).expect("update");
+    let frame = render.frame().expect("primary frame");
+    assert_eq!(row_text(&frame, 0), "abcdefgh");
 }
 
 #[test]
@@ -65,21 +70,28 @@ fn selection_and_search_basics_are_exposed() {
     terminal.write(b"alpha beta\r\nalpha gamma\r\n");
     terminal.select_all().expect("select all");
     render.update(&mut terminal).expect("update");
-    let frame = render.frame(&terminal).expect("frame");
+    let frame = render.frame().expect("frame");
     assert!(frame.rows_data.iter().any(|row| row.selection.is_some()));
     assert!(frame.rows_data.iter().flat_map(|row| row.cells.iter()).any(|cell| cell.selected));
     terminal.clear_selection().expect("clear");
+    render.update(&mut terminal).expect("update");
+    let cleared = render.frame().expect("cleared frame");
+    assert!(cleared.rows_data.iter().all(|row| row.selection.is_none()));
+    assert!(cleared.rows_data.iter().flat_map(|row| row.cells.iter()).all(|cell| !cell.selected));
 
+    let scrollbar: adl_ghostty_vt::Scrollbar = terminal.scrollbar().expect("scrollbar");
+    assert_eq!(scrollbar.len, 4);
     let mut search = terminal.search().expect("search");
     search.set_select_scroll(false).expect("scroll policy");
     search.set_needle("alpha").expect("needle");
     search.run().expect("search run");
     assert_eq!(search.total_matches().unwrap(), 2);
-    assert_eq!(search.tick().unwrap(), SearchStatus::Complete);
     search.select_next().expect("next");
     let first = search.selected_match().expect("match").expect("some match");
     assert_eq!(first.start.x, 0);
+    assert_eq!(search.selected_index().unwrap(), Some(0));
     search.select_next().expect("next second");
+    assert_eq!(search.selected_index().unwrap(), Some(1));
     assert_eq!(search.selected_match().unwrap().unwrap().start.y, 0);
     search.select_prev().expect("prev");
     assert_eq!(search.selected_index().unwrap(), Some(0));
@@ -145,14 +157,8 @@ fn encodes_mouse_and_focus_and_paste() {
     assert_eq!(encode_focus(true).unwrap(), b"\x1b[I");
     assert_eq!(encode_focus(false).unwrap(), b"\x1b[O");
 
-    assert!(paste_is_safe("hello"));
-    assert!(!paste_is_safe("a\nb"));
     assert_eq!(encode_paste("hello", true).unwrap(), b"\x1b[200~hello\x1b[201~");
     assert_eq!(encode_paste("a\nb", false).unwrap(), b"a\rb");
-
-    terminal.write(b"\x1b[?2004h");
-    assert!(terminal.paste("hello", PasteSource::Clipboard).unwrap());
-    assert_eq!(terminal.take_pty_writes(), b"\x1b[200~hello\x1b[201~");
 }
 
 #[test]
@@ -166,9 +172,74 @@ fn reports_effects_for_title_pwd_bell_and_pty_replies() {
     assert!(effects.contains(&adl_ghostty_vt::Effect::Bell));
     assert!(effects.contains(&adl_ghostty_vt::Effect::TitleChanged("Hello title".into())));
     assert!(effects.contains(&adl_ghostty_vt::Effect::PwdChanged("C:\\work".into())));
-    assert_eq!(terminal.pwd(), "C:\\work");
-    assert_eq!(terminal.title(), "Hello title");
     assert!(!terminal.take_pty_writes().is_empty());
+}
+
+#[test]
+fn key_event_owns_utf8_text_for_encoding() {
+    let terminal = Terminal::new(20, 4).expect("terminal");
+    let mut encoder = KeyEncoder::new().expect("key encoder");
+    encoder.sync_from_terminal(&terminal).unwrap();
+    let mut event = KeyEvent::new().expect("key event");
+    event.set_action(KeyAction::Press).unwrap();
+    event.set_key(keys::A).unwrap();
+    let mut source = String::from("é");
+    event.set_utf8(&source).unwrap();
+    // 原地改写源字符串（不重新分配）：若封装仍借用 text 指针，编码会读到改写后的 "zz"。
+    source.clear();
+    source.push_str("zz");
+    assert_eq!(encoder.encode(&event).unwrap(), "é".as_bytes());
+    event.set_utf8("").unwrap();
+    let cleared = encoder.encode(&event).unwrap();
+    assert!(!cleared.contains(&0xc3));
+}
+
+#[test]
+fn mode_enabled_reads_packed_ansi_and_dec_modes() {
+    let mut ansi = Terminal::new(20, 4).expect("terminal");
+    ansi.write(b"\x1b[4h");
+    assert!(ansi.mode_enabled(0x8000 | 4).unwrap());
+    assert!(!ansi.mode_enabled(4).unwrap());
+
+    let mut dec = Terminal::new(20, 4).expect("terminal");
+    dec.write(b"\x1b[?4h");
+    assert!(dec.mode_enabled(4).unwrap());
+    assert!(!dec.mode_enabled(0x8000 | 4).unwrap());
+}
+
+#[test]
+fn composes_multi_codepoint_grapheme_clusters() {
+    let mut terminal = Terminal::new(12, 2).expect("terminal");
+    let mut render = RenderState::new().expect("render state");
+    terminal.write("e\u{301} 中".as_bytes());
+    render.update(&mut terminal).expect("update");
+    let frame = render.frame().expect("frame");
+    let row = frame.rows_data.iter().find(|r| r.y == 0).expect("row");
+    assert_eq!(row.cells[0].text, "e\u{301}");
+    assert_eq!(row.cells[2].text, "中");
+    assert_eq!(row.cells[3].text, "");
+}
+
+#[test]
+fn parses_recorded_opencode_tui_stream() {
+    // 真实 PTY 录制：`opencode --standalone` 启动 TUI 后的原始输出（含标题、备用屏幕、颜色与逐帧重绘）。
+    let fixture = include_bytes!("fixtures/opencode_tui_stream.bin");
+    let mut terminal = Terminal::new(100, 30).expect("terminal");
+    terminal.write(fixture);
+    let mut render = RenderState::new().expect("render state");
+    render.update(&mut terminal).expect("update");
+    let frame = render.frame().expect("frame");
+    let effects = terminal.take_effects();
+    assert!(effects.contains(&adl_ghostty_vt::Effect::TitleChanged("OpenCode".into())));
+    assert!(terminal.mode_enabled(1049).expect("alt screen mode"));
+    let rendered = frame
+        .rows_data
+        .iter()
+        .map(|row| row.cells.iter().map(|cell| cell.text.as_str()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(rendered.contains("OpenCode"), "rendered screen:\n{rendered}");
+    assert!(rendered.contains("New session"), "rendered screen:\n{rendered}");
 }
 
 fn tiny_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
@@ -220,8 +291,13 @@ fn decodes_kitty_png_and_reads_placement_and_animation() {
 
     let mut render = RenderState::new().unwrap();
     render.update(&mut terminal).unwrap();
-    let frame = render.frame(&terminal).unwrap();
-    assert!(frame.images.iter().any(|image| image.image_id == 7));
+    let frame = render.frame().unwrap();
+    let placement = frame.images.iter().find(|image| image.image_id == 7).expect("placement");
+    assert_eq!(placement.kitty_kind, 2, "Kitty fixed placement kind");
+    assert_eq!(placement.kitty_placement_id, 0);
+    assert_eq!((placement.source_width, placement.source_height), (2, 1));
+    assert!(placement.grid_cols >= 1 && placement.grid_rows >= 1);
+    assert!(placement.pixel_width > 0 && placement.pixel_height > 0);
 
     let anim = "\x1b_Ga=T,f=32,i=2,s=1,v=1,q=2;/wAA/w==\x1b\\\
         \x1b_Ga=f,f=32,i=2,s=1,v=1,z=40,q=2;AAD//w==\x1b\\\
@@ -229,11 +305,59 @@ fn decodes_kitty_png_and_reads_placement_and_animation() {
         \x1b_Ga=a,i=2,s=3,q=2\x1b\\";
     terminal.write(anim.as_bytes());
     let next = terminal.tick_kitty_animations(0).unwrap().expect("playing");
-    assert!(next <= 40);
+    assert!(next > 0 && next <= 40);
     let before = terminal.kitty_image(2).unwrap().unwrap().generation;
     let _ = terminal.tick_kitty_animations(30).unwrap();
     let after = terminal.kitty_image(2).unwrap().unwrap().generation;
     assert_ne!(before, after);
     terminal.write(b"\x1b_Ga=a,i=2,s=1,q=2\x1b\\");
     assert_eq!(terminal.tick_kitty_animations(100).unwrap(), None);
+}
+
+#[test]
+fn exposes_virtual_and_relative_kitty_placements() {
+    let png = tiny_png(2, 1, &[255, 0, 0, 255, 0, 255, 0, 128]);
+    let encoded = base64(&png);
+
+    let mut virtual_terminal = Terminal::new(20, 4).expect("terminal");
+    virtual_terminal.resize(20, 4, 10, 20).unwrap();
+    virtual_terminal.set_kitty_image_storage_limit(Some(16 * 1024 * 1024)).unwrap();
+    virtual_terminal.write(format!("\x1b_Ga=t,f=100,i=7,q=2;{encoded}\x1b\\").as_bytes());
+    virtual_terminal.write(b"\x1b_Ga=p,i=7,U=1,q=2,c=2,r=1\x1b\\");
+    // Unicode placeholder 单元格：前景色 7 对应 image_id 7；变音符依次编码 row=0 / col=0..1。
+    virtual_terminal.write(
+        "\x1b[38;5;7m\u{10EEEE}\u{0305}\u{0305}\u{10EEEE}\u{0305}\u{030D}\x1b[39m".as_bytes(),
+    );
+    let mut virtual_render = RenderState::new().unwrap();
+    virtual_render.update(&mut virtual_terminal).unwrap();
+    let virtual_frame = virtual_render.frame().unwrap();
+    let virtual_placement =
+        virtual_frame.images.iter().find(|image| image.kitty_kind == 0).expect("virtual placement");
+    assert_eq!(virtual_placement.image_id, 7);
+    assert_eq!((virtual_placement.viewport_col, virtual_placement.viewport_row), (0, 0));
+    assert_eq!((virtual_placement.grid_cols, virtual_placement.grid_rows), (2, 1));
+    assert_eq!(virtual_placement.kitty_placement_id, 0);
+    assert_eq!(virtual_placement.z, -1);
+    assert_eq!((virtual_placement.source_width, virtual_placement.source_height), (2, 1));
+    assert!(virtual_placement.pixel_width > 0 && virtual_placement.pixel_height > 0);
+
+    let mut relative_terminal = Terminal::new(20, 4).expect("terminal");
+    relative_terminal.resize(20, 4, 10, 20).unwrap();
+    relative_terminal.set_kitty_image_storage_limit(Some(16 * 1024 * 1024)).unwrap();
+    relative_terminal.write(format!("\x1b_Ga=T,f=100,i=7,p=1,q=2;{encoded}\x1b\\").as_bytes());
+    relative_terminal.write(b"\x1b_Ga=p,i=7,p=2,P=7,Q=1,H=3,V=2,q=2,c=1,r=1\x1b\\");
+    let mut relative_render = RenderState::new().unwrap();
+    relative_render.update(&mut relative_terminal).unwrap();
+    let relative_frame = relative_render.frame().unwrap();
+    let relative_placement = relative_frame
+        .images
+        .iter()
+        .find(|image| image.kitty_placement_id == 2)
+        .expect("relative placement");
+    assert_eq!(relative_placement.kitty_kind, 1);
+    assert_eq!(relative_placement.image_id, 7);
+    assert_eq!((relative_placement.viewport_col, relative_placement.viewport_row), (3, 2));
+    assert_eq!((relative_placement.grid_cols, relative_placement.grid_rows), (1, 1));
+    assert_eq!((relative_placement.source_width, relative_placement.source_height), (2, 1));
+    assert!(relative_placement.pixel_width > 0 && relative_placement.pixel_height > 0);
 }

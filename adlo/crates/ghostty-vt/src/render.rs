@@ -1,4 +1,3 @@
-use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::mem::size_of;
 use std::ptr;
@@ -76,18 +75,6 @@ pub struct Cell {
     pub bg: Rgb,
     pub underline_color: Option<Rgb>,
     pub selected: bool,
-}
-
-impl Cell {
-    pub fn bold(&self) -> bool {
-        self.flags & bindings::STYLE_FLAG_BOLD != 0
-    }
-    pub fn italic(&self) -> bool {
-        self.flags & bindings::STYLE_FLAG_ITALIC != 0
-    }
-    pub fn underline_style(&self) -> u16 {
-        (self.flags & bindings::STYLE_UNDERLINE_MASK) >> bindings::STYLE_UNDERLINE_SHIFT
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,7 +155,7 @@ impl RenderState {
         self.dirty()
     }
 
-    pub fn dirty(&self) -> Result<Dirty> {
+    fn dirty(&self) -> Result<Dirty> {
         let mut value: bindings::RenderStateDirty::Type = 0;
         // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
         check(unsafe {
@@ -187,16 +174,16 @@ impl RenderState {
     }
 
     /// Read all viewport rows (full frame).
-    pub fn frame(&self, terminal: &Terminal) -> Result<Frame> {
-        self.read_frame(terminal, false)
+    pub fn frame(&self) -> Result<Frame> {
+        self.read_frame(false)
     }
 
     /// Read only dirty viewport rows (still includes cursor/colors/images).
-    pub fn dirty_frame(&self, terminal: &Terminal) -> Result<Frame> {
-        self.read_frame(terminal, true)
+    pub fn dirty_frame(&self) -> Result<Frame> {
+        self.read_frame(true)
     }
 
-    fn read_frame(&self, terminal: &Terminal, dirty_only: bool) -> Result<Frame> {
+    fn read_frame(&self, dirty_only: bool) -> Result<Frame> {
         // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
         unsafe {
             let mut cols: u16 = 0;
@@ -275,7 +262,6 @@ impl RenderState {
                 (&mut placements_generation as *mut _) as *mut std::ffi::c_void,
             ))?;
 
-            let _ = terminal;
             Ok(Frame {
                 cols,
                 rows,
@@ -484,7 +470,6 @@ impl RenderState {
             });
         }
 
-        let _ = colors;
         Ok(())
     }
 
@@ -647,6 +632,3 @@ fn image_i32(
     })?;
     Ok(value)
 }
-
-#[allow(dead_code)]
-fn _assert_opaque_pointers(_: *const c_void) {}

@@ -1,20 +1,21 @@
 # 终端工具面板
 
-> 交互式终端面板，基于 xterm.js 渲染，支持多会话与真实 Shell 进程。一个终端标签承载多个相互独立的终端窗格（每个窗格一个独立 PTY 会话），支持均分/自由布局、自定义布局卡片与按标签持久化。
+> 交互式终端面板，基于 Rust `libghostty-vt` 终端引擎与前端自建渲染器（WebGL2 主 / Canvas2D 降级），支持多会话与真实 Shell 进程。一个终端标签承载多个相互独立的终端窗格（每个窗格一个独立 PTY 会话），支持均分/自由布局、自定义布局卡片与按标签持久化。
 
 ## 架构说明
 
-| 模式       | 后端实现                                                                       | 通信方式                                |
-| ---------- | ------------------------------------------------------------------------------ | --------------------------------------- |
-| Tauri 桌面 | Rust PTY (`pty_create` / `pty_input` / `pty_kill` / `pty_resize` / `pty_list`) | Tauri Event `digital-life://pty-output` |
-| 浏览器预览 | Node.js `child_process.spawn` (`previewTerminalService.ts`)                    | SSE (`/__adl_preview_api__/pty/output`) |
+| 模式       | 后端实现                                                                       | 通信方式                                 |
+| ---------- | ------------------------------------------------------------------------------ | ---------------------------------------- |
+| 桌面 / 浏览器预览 | Rust `adl-server` 终端引擎（`crates/ghostty-vt` + `crates/server`）与 `adl-pty` | `/pty` WebSocket（JSON 控制帧 + 二进制渲染/图片帧） |
+
+浏览器预览要求本地 `adl-server` 可达；不可达时终端窗格显示明确不可用提示，不回退假终端。
 
 ## 容器选择器
 
-| 选择器                               | 说明                                               |
-| ------------------------------------ | -------------------------------------------------- |
-| `.adl-tool-panel--terminal`          | 终端面板容器                                       |
-| `.adl-terminal-canvas`               | xterm.js 挂载容器（padding:4px, bg: var(--bg)）    |
+| 选择器                               | 说明                                                        |
+| ------------------------------------ | ----------------------------------------------------------- |
+| `.adl-tool-panel--terminal`          | 终端面板容器                                                |
+| `.adl-terminal-canvas`               | 单个窗格的终端渲染宿主容器（padding 见 CSS，底色 `--bg-terminal`） |
 | `.adl-multitree--terminal`           | 终端树状列表根容器                                 |
 | `.adl-tool-navigator__resize-handle` | 终端导航器右侧拖拽手柄（鼠标拖拽可调整导航器宽度） |
 
@@ -150,16 +151,17 @@ await source.dragTo(target);
 
 ## 终端输入
 
-> 通过 xterm.js 直接输入（无需单独输入框），输入作用于当前活动窗格
+> 通过隐藏 textarea 采集键盘与 IME 输入（无需单独输入框），输入作用于当前活动窗格
 
 | 操作                          | 说明                                                              |
 | ----------------------------- | ----------------------------------------------------------------- |
-| 键盘输入                      | 直接输入到 xterm.js，自动发送到 PTY stdin                         |
+| 键盘输入                      | 直接输入到终端视图，按键经后端编码后发送到 PTY stdin              |
 | 回车                          | 发送 `\r` 到 PTY                                                  |
 | 粘贴（Ctrl+V / Shift+Insert） | 剪贴板内容发送到 PTY stdin（经浏览器原生 paste 事件，无权限弹窗） |
 | Ctrl+C（有选区）              | 复制选区到剪贴板（不向 PTY 发中断信号）                           |
 | Ctrl+C（无选区）              | 由 PTY 进程处理（终止进程或取消）                                 |
 | Ctrl+Shift+C                  | 一律视为复制（无选区时吞掉，避免误中断）                          |
+| Ctrl+Shift+F                  | 打开/聚焦活动窗格顶部查找栏（`Enter` / `Shift+Enter` 导航，`Esc` 关闭） |
 
 ---
 
@@ -176,7 +178,7 @@ await source.dragTo(target);
 | `.adl-terminal-pane-grid-scroll`                                                                            | `overflow:auto` 滚动容器                                    |
 | `.adl-terminal-pane-grid`                                                                                   | 窗格网格根（`is-equal` / `is-free` / `is-maximized`）       |
 | `.adl-terminal-pane`                                                                                        | 单个窗格（`is-active` 活动窗格、`is-maximized` 最大化窗格） |
-| `.adl-terminal-canvas`                                                                                      | 单个窗格内的 xterm.js 挂载容器                              |
+| `.adl-terminal-canvas`                                                                                      | 单个窗格内的终端渲染宿主容器                                |
 | `.adl-terminal-col-divider` / `.adl-terminal-row-divider`                                                   | 均分模式列/行边界线（`role="separator"`，可拖拽）           |
 | `.adl-terminal-free-handle`（`--n` / `--e` / `--s` / `--w` / `--ne` / `--nw` / `--se` / `--sw` / `--move`） | 自由模式八向缩放 + 专用移动手柄                             |
 | `.adl-terminal-region-actions`                                                                              | 单窗格右上角操作叠加层（仅悬停/聚焦按钮区自身时显现）       |
@@ -266,7 +268,7 @@ await page.mouse.up();
 | 终端标签   | `.adl-tool-list__item--terminal-tab` | 单个终端会话标签         |
 | 窗格网格   | `.adl-terminal-pane-grid`            | 一个标签内的多窗格显示区 |
 | 单个窗格   | `.adl-terminal-pane`                 | 独立 PTY 窗格            |
-| xterm 容器 | `.adl-terminal-canvas`               | xterm.js 挂载容器        |
+| 终端渲染宿主 | `.adl-terminal-canvas`               | 自建渲染器挂载容器       |
 | 关闭全部   | `button[aria-label="清空全部终端"]`  | 一键关闭所有终端         |
 
 ## 注意事项
@@ -274,5 +276,5 @@ await page.mouse.up();
 1. **独立终端常驻**：独立终端工作区始终显示在列表顶部，删除所有标签后头部行不消失
 2. **多标签独立会话**：每个标签对应独立 Shell 进程，切换标签不中断运行
 3. **一个标签多窗格**：一个标签内的每个窗格也是独立 PTY；窗格数量无上限，按标签独立持久化布局与标注
-4. **xterm.js 不做 local echo**：字符由后端 PTY 进程回显
-5. **主题同步**：xterm 主题色跟随 CSS 变量 `--bg`、`--text-primary`、`--selection`
+4. **终端不做 local echo**：字符由后端 PTY 进程回显
+5. **主题同步**：终端渲染器通过 `readTerminalRenderTheme()` 读取 CSS 变量（`--bg-terminal`、`--text-primary`、`--editor-selection` 等）并经 `setTheme` 同步后端；主题切换由 `MutationObserver` 触发重绘

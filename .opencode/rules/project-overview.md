@@ -47,9 +47,9 @@ alwaysApply: true
 
 | 模式 | 引擎 | 终端 | 桥接层 |
 |------|------|------|--------|
-| Tauri 桌面 | Tauri WebView2 | node-pty (Rust) | tauri-bridge.ts |
-| 浏览器预览 | Vite dev server | polling HTTP | preview-bridge/ |
-| 开发/测试 | - | mock | mock-bridge.ts |
+| Tauri 桌面 | Tauri WebView2 | Rust `adl-server`（libghostty-vt + adl-pty）/ `/pty` WebSocket | tauri-bridge/ |
+| 浏览器预览 | Vite dev server + `adl-server` | 同桌面引擎与 `/pty` WebSocket（需 `adl-server` 可达） | preview-bridge/ |
+| 开发/测试 | - | mock（不模拟终端输出） | mock-bridge.ts |
 
 ## 任务路由
 

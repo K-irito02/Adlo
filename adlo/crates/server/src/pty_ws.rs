@@ -1,9 +1,9 @@
 use crate::state::ServerState;
 use crate::terminal_engine::{
-    EngineCommand, EngineOutputSink, KeyInput, MouseInput, ScrollCommand, SearchAction,
-    SelectionAction, key_from_name, parse_mods,
+    EngineCommand, EngineOutputSink, KeyInput, MouseGeometryInput, MouseInput, ScrollCommand,
+    SearchAction, SelectionAction, key_from_name, parse_mods,
 };
-use adl_ghostty_vt::{KeyAction, MouseAction, MouseButton, MouseGeometry, Rgb, Win32Key};
+use adl_ghostty_vt::{KeyAction, MouseAction, MouseButton, Rgb, Win32Key};
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::IntoResponse;
@@ -232,14 +232,11 @@ async fn dispatch_frame(
                 },
             }
         },
-        "input" | "text" => {
+        "input" => {
             let Some(sid) = session_id(&value) else {
                 return DispatchOutcome::error(None, "input frame missing sessionId");
             };
-            let data = match kind {
-                "input" => value.get("data").and_then(|d| d.as_str()).unwrap_or(""),
-                _ => value.get("text").and_then(|d| d.as_str()).unwrap_or(""),
-            };
+            let data = value.get("data").and_then(|d| d.as_str()).unwrap_or("");
             send_command(state, sid, EngineCommand::Text(data.to_string())).await
         },
         "key" => {
@@ -280,26 +277,7 @@ async fn dispatch_frame(
             let Some(sid) = session_id(&value) else {
                 return DispatchOutcome::error(None, "resize frame missing sessionId");
             };
-            let cols = value
-                .get("cols")
-                .and_then(|c| c.as_u64())
-                .and_then(|c| u16::try_from(c).ok())
-                .unwrap_or(80);
-            let rows = value
-                .get("rows")
-                .and_then(|c| c.as_u64())
-                .and_then(|c| u16::try_from(c).ok())
-                .unwrap_or(24);
-            let cell_width = value
-                .get("cellWidth")
-                .and_then(|c| c.as_u64())
-                .and_then(|c| u32::try_from(c).ok())
-                .unwrap_or(8);
-            let cell_height = value
-                .get("cellHeight")
-                .and_then(|c| c.as_u64())
-                .and_then(|c| u32::try_from(c).ok())
-                .unwrap_or(16);
+            let (cols, rows, cell_width, cell_height) = parse_resize_dims(&value);
             send_command(state, sid, EngineCommand::Resize { cols, rows, cell_width, cell_height })
                 .await
         },
@@ -405,12 +383,6 @@ async fn dispatch_frame(
             let hidden = value.get("hidden").and_then(|h| h.as_bool()).unwrap_or(false);
             send_command(state, sid, EngineCommand::SetHidden(hidden)).await
         },
-        "forceFrame" => {
-            let Some(sid) = session_id(&value) else {
-                return DispatchOutcome::error(None, "forceFrame frame missing sessionId");
-            };
-            send_command(state, sid, EngineCommand::ForceFrame).await
-        },
         "reset" => {
             let Some(sid) = session_id(&value) else {
                 return DispatchOutcome::error(None, "reset frame missing sessionId");
@@ -487,6 +459,29 @@ fn parse_key_input(value: &Value) -> Result<KeyInput, String> {
     Ok(KeyInput { key, action, mods, utf8, unshifted, composing, win32 })
 }
 
+fn parse_mouse_geometry(g: &Value) -> Result<MouseGeometryInput, String> {
+    let obj = g.as_object().ok_or_else(|| "mouse geometry must be an object".to_string())?;
+    let positive = |field: &str| -> Result<f64, String> {
+        obj.get(field)
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .ok_or_else(|| format!("mouse geometry {field} must be positive"))
+    };
+    let padding = |field: &str| -> f64 {
+        obj.get(field).and_then(Value::as_f64).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0)
+    };
+    Ok(MouseGeometryInput {
+        screen_width: positive("screenWidth")?,
+        screen_height: positive("screenHeight")?,
+        cell_width: positive("cellWidth")?,
+        cell_height: positive("cellHeight")?,
+        padding_top: padding("paddingTop"),
+        padding_bottom: padding("paddingBottom"),
+        padding_left: padding("paddingLeft"),
+        padding_right: padding("paddingRight"),
+    })
+}
+
 fn parse_mouse_input(value: &Value) -> Result<MouseInput, String> {
     let action = match value.get("action").and_then(|a| a.as_str()).unwrap_or("press") {
         "press" => MouseAction::Press,
@@ -512,21 +507,39 @@ fn parse_mouse_input(value: &Value) -> Result<MouseInput, String> {
         }),
     };
     let mods = parse_mods(value.get("mods"));
-    let x = value.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-    let y = value.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-    let geometry = value.get("geometry").and_then(|g| {
-        Some(MouseGeometry {
-            screen_width: g.get("screenWidth")?.as_u64()? as u32,
-            screen_height: g.get("screenHeight")?.as_u64()? as u32,
-            cell_width: g.get("cellWidth")?.as_u64()? as u32,
-            cell_height: g.get("cellHeight")?.as_u64()? as u32,
-            padding_top: g.get("paddingTop").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-            padding_bottom: g.get("paddingBottom").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-            padding_left: g.get("paddingLeft").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-            padding_right: g.get("paddingRight").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-        })
-    });
-    Ok(MouseInput { action, button, mods, x, y, geometry })
+    let raw_x = value.get("x").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(0.0);
+    let raw_y = value.get("y").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(0.0);
+    let geometry = match value.get("geometry") {
+        None | Some(Value::Null) => None,
+        Some(raw) => Some(parse_mouse_geometry(raw)?),
+    };
+    Ok(MouseInput { action, button, mods, x: raw_x as f32, y: raw_y as f32, geometry })
+}
+
+fn parse_resize_dims(value: &Value) -> (u16, u16, u32, u32) {
+    let cols = value
+        .get("cols")
+        .and_then(|c| c.as_u64())
+        .and_then(|c| u16::try_from(c).ok())
+        .unwrap_or(80);
+    let rows = value
+        .get("rows")
+        .and_then(|c| c.as_u64())
+        .and_then(|c| u16::try_from(c).ok())
+        .unwrap_or(24);
+    let cell_width = value
+        .get("cellWidth")
+        .and_then(|c| c.as_f64())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map(|v| v.round().clamp(1.0, u32::MAX as f64) as u32)
+        .unwrap_or(8);
+    let cell_height = value
+        .get("cellHeight")
+        .and_then(|c| c.as_f64())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map(|v| v.round().clamp(1.0, u32::MAX as f64) as u32)
+        .unwrap_or(16);
+    (cols, rows, cell_width, cell_height)
 }
 
 fn parse_optional_rgb(value: Option<&Value>, field: &str) -> Result<Option<Rgb>, String> {
@@ -599,4 +612,100 @@ fn default_terminal_cwd() -> String {
         .or_else(|| std::env::current_dir().ok().map(|p| p.into_os_string()))
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|| ".".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parses_fractional_mouse_geometry_preserving_ratios() {
+        let value = json!({
+            "action": "press",
+            "button": "left",
+            "x": 15.3,
+            "y": 25.5,
+            "geometry": {
+                "screenWidth": 400.5,
+                "screenHeight": 300.25,
+                "cellWidth": 7.6171875,
+                "cellHeight": 15.0,
+                "paddingLeft": 1.25
+            }
+        });
+        let parsed = parse_mouse_input(&value).expect("mouse input");
+        let geometry = parsed.geometry.expect("fractional geometry must be kept");
+        assert_eq!(geometry.cell_width, 7.6171875);
+        assert_eq!(geometry.cell_height, 15.0);
+        assert_eq!(geometry.screen_width, 400.5);
+        assert_eq!(geometry.screen_height, 300.25);
+        assert_eq!(geometry.padding_left, 1.25);
+        assert!((parsed.x - 15.3).abs() < 1e-4);
+        assert!((parsed.y - 25.5).abs() < 1e-4);
+        // 单元格模式用千分比例保留 cell_width / screen_width 的原始比例。
+        let scaled = geometry.scaled();
+        assert_eq!(scaled.cell_width, 7617);
+        assert_eq!(scaled.cell_height, 15000);
+        assert_eq!(scaled.screen_width, 400500);
+        assert_eq!(scaled.screen_height, 300250);
+        assert_eq!(scaled.padding_left, 1250);
+        let original = 7.6171875_f64 / 400.5_f64;
+        let ratio = scaled.cell_width as f64 / scaled.screen_width as f64;
+        assert!((ratio - original).abs() < 1e-4);
+    }
+
+    #[test]
+    fn parses_win32_key_metadata_from_ws_frame() {
+        let value = json!({
+            "kind": "key",
+            "sessionId": "s1",
+            "key": "c",
+            "action": "press",
+            "mods": ["ctrl"],
+            "win32": {
+                "virtualKey": 67,
+                "scanCode": 46,
+                "extended": true,
+                "hasUnicodeChar": true,
+                "unicodeChar": 99
+            }
+        });
+        let parsed = parse_key_input(&value).expect("key input");
+        let win32 = parsed.win32.expect("win32 metadata");
+        assert_eq!(win32.virtual_key, 67);
+        assert_eq!(win32.scan_code, 46);
+        assert!(win32.extended);
+        assert!(win32.has_unicode_char);
+        assert_eq!(win32.unicode_char, 99);
+
+        let plain = json!({ "kind": "key", "sessionId": "s1", "key": "c", "action": "press" });
+        assert!(parse_key_input(&plain).expect("plain key").win32.is_none());
+    }
+
+    #[test]
+    fn parses_fractional_resize_cell_metrics() {
+        let value = json!({
+            "kind": "resize",
+            "sessionId": "s1",
+            "cols": 120,
+            "rows": 30,
+            "cellWidth": 10.4,
+            "cellHeight": 17.6
+        });
+        assert_eq!(parse_resize_dims(&value), (120, 30, 10, 18));
+        let defaults = json!({ "kind": "resize", "sessionId": "s1", "cols": 80, "rows": 24 });
+        assert_eq!(parse_resize_dims(&defaults), (80, 24, 8, 16));
+    }
+
+    #[test]
+    fn rejects_invalid_mouse_geometry_instead_of_silently_dropping() {
+        let value = json!({
+            "action": "press",
+            "x": 1,
+            "y": 2,
+            "geometry": { "screenWidth": 0, "screenHeight": 300, "cellWidth": 8, "cellHeight": 16 }
+        });
+        assert!(parse_mouse_input(&value).is_err());
+    }
 }

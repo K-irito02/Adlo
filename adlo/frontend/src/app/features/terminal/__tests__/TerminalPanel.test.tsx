@@ -12,13 +12,11 @@ vi.mock('../terminalPtyRuntime', () => ({
   terminalPtyRuntime: { handleKillPane: vi.fn(), activatePane: vi.fn() },
 }));
 
-// 本文件只验证右面板「自定义布局」按钮 → 卡片 → store 动作的接线；
-// PTY 生命周期、布局 Hook 与工作区树均与卡片无关，予以隔离。
+// 本文件验证右面板终端操作接线：增加终端禁用态、自定义布局卡片、更多操作菜单；
+// PTY 生命周期、布局 Hook 与工作区树均与该接线无关，予以隔离。
 vi.mock('@features/terminal/useTerminalPtyLifecycle', () => ({
   useTerminalPtyLifecycle: () => ({
-    handleTerminalData: vi.fn(),
     handleTerminalResize: vi.fn(),
-    handleKillPane: vi.fn(),
     handleCreatePane: vi.fn(),
     handleClosePane: vi.fn(),
     handleCreateTab: vi.fn(),
@@ -217,7 +215,7 @@ describe('TerminalPanel 自定义布局卡片接线', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '自定义布局' }));
     fireEvent.doubleClick(container.querySelectorAll('.adl-layout-card__square')[0]);
-    const input = screen.getByRole('textbox');
+    const input = container.querySelector('.adl-layout-card__label-input') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '中文' } });
     fireEvent.keyDown(input, { key: 'Enter' });
 

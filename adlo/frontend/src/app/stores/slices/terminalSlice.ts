@@ -88,11 +88,11 @@ export interface TerminalSlice {
    * 陈旧 id（工作区已移除）由消费端派生式回退而不是写回。
    */
   terminalNavigatorActiveWorkspaceId: string | null;
-  /** 窗格边界线总开关（更多终端操作 → 边界线，默认开：均分见分割线、自由见窗格边框） */
+  /** 窗格边界线总开关（更多操作 → 边界线，默认开：均分见分割线、自由见窗格边框） */
   terminalShowPaneBorders: boolean;
-  /** 活动窗格高亮总开关（更多终端操作 → 活动窗口高亮，默认开，中性描边） */
+  /** 活动窗格高亮总开关（更多操作 → 活动窗口高亮，默认开，中性描边） */
   terminalShowActiveHighlight: boolean;
-  /** 终端字号（更多终端操作 → 增大/减小字号，10–24，默认 13） */
+  /** 终端字号（更多操作 → 增大/减小字号，10–24，默认 13） */
   terminalFontSize: number;
   /** 无障碍语义文本层（屏幕阅读器可读的可见视口文本，默认开） */
   terminalAccessibilityLayer: boolean;

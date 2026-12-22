@@ -10,7 +10,7 @@ frontend/src/app/
 │   └── defaultCommands.ts  # 默认命令集 + 快捷键（settings：Ctrl+Shift+Comma）
 ├── components/             # 通用组件（跨功能域复用）
 │   ├── settings/           # 设置面板（SettingsPanel/KeybindSettings/FontControl…）
-│   ├── terminal/           # 终端组件（XtermTerminal 等）
+│   ├── terminal/           # 终端视图组件（TerminalView、TerminalPaneGrid 等）
 │   ├── drag/               # 拖拽相关
 │   ├── HintCard/           # Hint 卡片
 │   ├── UnderlineTabs/      # 下划线标签页

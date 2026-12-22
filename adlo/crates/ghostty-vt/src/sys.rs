@@ -1,18 +1,20 @@
-use std::ffi::{CStr, c_void};
+#[cfg(test)]
+use std::ffi::CStr;
+use std::ffi::c_void;
 use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
 
 use crate::bindings;
-use crate::error::{Error, Result, check};
+use crate::error::{Result, check};
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BuildInfo {
+struct BuildInfo {
     pub major: usize,
     pub minor: usize,
     pub patch: usize,
     pub version: String,
-    pub simd: bool,
     pub kitty_graphics: bool,
 }
 
@@ -37,17 +39,18 @@ pub fn init() -> Result<()> {
 }
 
 /// Query the version string reported by the loaded DLL.
-pub fn version() -> String {
+#[cfg(test)]
+fn version() -> String {
     // SAFETY: returns a static NUL-terminated string owned by the loaded library.
     unsafe { CStr::from_ptr(bindings::ghostty_version()).to_string_lossy().into_owned() }
 }
 
-pub fn build_info() -> Result<BuildInfo> {
+#[cfg(test)]
+fn build_info() -> Result<BuildInfo> {
     let mut major = 0usize;
     let mut minor = 0usize;
     let mut patch = 0usize;
     let mut version = bindings::String::default();
-    let mut simd = false;
     let mut kitty_graphics = false;
 
     // SAFETY: each out pointer matches the documented C type for its key.
@@ -69,10 +72,6 @@ pub fn build_info() -> Result<BuildInfo> {
             (&mut version as *mut bindings::String).cast(),
         ))?;
         check(bindings::ghostty_build_info(
-            bindings::BuildInfo::SIMD,
-            (&mut simd as *mut bool).cast(),
-        ))?;
-        check(bindings::ghostty_build_info(
             bindings::BuildInfo::KITTY_GRAPHICS,
             (&mut kitty_graphics as *mut bool).cast(),
         ))?;
@@ -85,7 +84,6 @@ pub fn build_info() -> Result<BuildInfo> {
         version: // SAFETY: FFI/raw-pointer access follows libghostty-vt contract with valid handle or pointer/length supplied by the caller.
 // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
 unsafe { string_from_raw(version) },
-        simd,
         kitty_graphics,
     })
 }
@@ -189,11 +187,6 @@ unsafe { std::slice::from_raw_parts(data, data_len) };
         *out = bindings::SysImage { width, height, data: pixels, data_len: rgba.len() };
     }
     true
-}
-
-/// Decode helper exposed for tests and callers that need pure RGBA decoding.
-pub fn decode_png_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
-    decode_png_bytes(bytes).map_err(Error::Png)
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ struct DecodedFrame {
     rows: u16,
     full: bool,
     rows_text: Vec<(i32, String)>,
+    selected_cells: usize,
 }
 
 impl DecodedFrame {
@@ -72,6 +73,7 @@ fn decode_frame(bytes: &[u8]) -> DecodedFrame {
     }
     let row_count = read_u16(bytes, &mut cursor) as usize;
     let mut rows_text = Vec::with_capacity(row_count);
+    let mut selected_cells = 0usize;
     for _ in 0..row_count {
         let y = read_i32(bytes, &mut cursor);
         let _row_flags = read_u8(bytes, &mut cursor);
@@ -93,14 +95,17 @@ fn decode_frame(bytes: &[u8]) -> DecodedFrame {
             if underline_present != 0 {
                 cursor += 3;
             }
-            cursor += 1; // selected
+            let selected = read_u8(bytes, &mut cursor);
+            if selected != 0 {
+                selected_cells += 1;
+            }
         }
         rows_text.push((y, text.trim_end().to_string()));
     }
-    DecodedFrame { cols, rows, full, rows_text }
+    DecodedFrame { cols, rows, full, rows_text, selected_cells }
 }
 
-async fn connect_pty_socket() -> (Sock, u16) {
+async fn connect_pty_socket() -> Sock {
     let dir = std::env::temp_dir().join(format!("adl-ptyws-{}", uuid::Uuid::new_v4()));
     let storage = adl_server::engine::storage_from_locator(
         &adl_kernel::storage::StorageLocator::default(),
@@ -112,14 +117,13 @@ async fn connect_pty_socket() -> (Sock, u16) {
     let app = adl_server::router::app_router(state.clone()).with_state(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind test listener");
     let port = listener.local_addr().expect("listener local addr").port();
-    state.server_port.store(port, std::sync::atomic::Ordering::Relaxed);
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
     let url = format!("ws://127.0.0.1:{port}/pty");
     let (sock, _) = connect_async(&url).await.expect("ws connect to /pty should succeed");
     let _ = std::fs::remove_dir_all(&dir);
-    (sock, port)
+    sock
 }
 
 async fn recv_kind(sock: &mut Sock, kind: &str) -> Value {
@@ -233,7 +237,7 @@ async fn recv_render_frame_with_size(sock: &mut Sock, cols: u16, rows: u16) -> D
 
 #[tokio::test]
 async fn pty_ws_invalid_json_yields_error_frame() {
-    let (mut sock, _port) = connect_pty_socket().await;
+    let mut sock = connect_pty_socket().await;
     sock.send(WsMessage::Text("not-json".into())).await.expect("send garbage");
     let err = recv_kind(&mut sock, "error").await;
     assert!(err["message"].as_str().is_some(), "error frame carries a message: {err}");
@@ -241,7 +245,7 @@ async fn pty_ws_invalid_json_yields_error_frame() {
 
 #[tokio::test]
 async fn pty_ws_unknown_kind_yields_error_frame() {
-    let (mut sock, _port) = connect_pty_socket().await;
+    let mut sock = connect_pty_socket().await;
     sock.send(WsMessage::Text(r#"{"kind":"bogus"}"#.into())).await.expect("send unknown kind");
     let err = recv_kind(&mut sock, "error").await;
     assert!(err["message"].as_str().is_some(), "error frame carries a message: {err}");
@@ -249,7 +253,7 @@ async fn pty_ws_unknown_kind_yields_error_frame() {
 
 #[tokio::test]
 async fn pty_ws_input_on_unknown_session_yields_error_frame() {
-    let (mut sock, _port) = connect_pty_socket().await;
+    let mut sock = connect_pty_socket().await;
     sock.send(WsMessage::Text(r#"{"kind":"input","sessionId":"nope","data":"ls\r"}"#.into()))
         .await
         .expect("send input for missing session");
@@ -259,7 +263,7 @@ async fn pty_ws_input_on_unknown_session_yields_error_frame() {
 
 #[tokio::test]
 async fn pty_ws_create_sends_created_then_full_render_frame() {
-    let (mut sock, _port) = connect_pty_socket().await;
+    let mut sock = connect_pty_socket().await;
     let sid = create_session(&mut sock, "cmd", 90, 28).await;
     assert!(!sid.is_empty());
     let frame = recv_render_frame(&mut sock).await;
@@ -269,7 +273,7 @@ async fn pty_ws_create_sends_created_then_full_render_frame() {
 
 #[tokio::test]
 async fn pty_ws_echo_round_trip_renders_into_binary_frame() {
-    let (mut sock, _port) = connect_pty_socket().await;
+    let mut sock = connect_pty_socket().await;
     let sid = create_session(&mut sock, "cmd", 100, 30).await;
     let _initial = recv_render_frame(&mut sock).await;
     sock.send(WsMessage::Text(
@@ -288,11 +292,11 @@ async fn pty_ws_echo_round_trip_renders_into_binary_frame() {
 
 #[tokio::test]
 async fn pty_ws_text_and_key_enter_close_the_input_loop() {
-    let (mut sock, _port) = connect_pty_socket().await;
+    let mut sock = connect_pty_socket().await;
     let sid = create_session(&mut sock, "cmd", 90, 24).await;
     let _initial = recv_render_frame(&mut sock).await;
     sock.send(WsMessage::Text(
-        serde_json::json!({ "kind": "text", "sessionId": sid, "text": "echo KEY_LOOP_OK" })
+        serde_json::json!({ "kind": "input", "sessionId": sid, "data": "echo KEY_LOOP_OK" })
             .to_string(),
     ))
     .await
@@ -313,7 +317,7 @@ async fn pty_ws_text_and_key_enter_close_the_input_loop() {
 
 #[tokio::test]
 async fn pty_ws_resize_updates_grid_and_emits_matching_frame() {
-    let (mut sock, _port) = connect_pty_socket().await;
+    let mut sock = connect_pty_socket().await;
     let sid = create_session(&mut sock, "cmd", 80, 24).await;
     let _initial = recv_render_frame(&mut sock).await;
     sock.send(WsMessage::Text(
@@ -334,8 +338,8 @@ async fn pty_ws_resize_updates_grid_and_emits_matching_frame() {
 }
 
 #[tokio::test]
-async fn pty_ws_hidden_session_throttles_frames_and_flushes_on_visible() {
-    let (mut sock, _port) = connect_pty_socket().await;
+async fn pty_ws_hidden_then_visible_flushes_marker_frame() {
+    let mut sock = connect_pty_socket().await;
     let sid = create_session(&mut sock, "cmd", 90, 24).await;
     let _initial = recv_render_frame(&mut sock).await;
     sock.send(WsMessage::Text(
@@ -353,25 +357,7 @@ async fn pty_ws_hidden_session_throttles_frames_and_flushes_on_visible() {
     ))
     .await
     .expect("send input while hidden");
-
-    // 隐藏期间帧被节流：短时间内不应收到含 marker 的帧。
-    let hidden_frame = tokio::time::timeout(Duration::from_millis(300), async {
-        loop {
-            match sock.next().await {
-                Some(Ok(WsMessage::Binary(bytes))) => {
-                    let frame = decode_frame(&bytes);
-                    if frame.contains("HIDDEN_MARKER") {
-                        return Some(frame);
-                    }
-                },
-                Some(Ok(_)) => {},
-                _ => return None,
-            }
-        }
-    })
-    .await;
-    assert!(hidden_frame.is_err(), "hidden session should throttle frames");
-
+    // 隐藏节流的精确 200ms 下限由 terminal_engine 可控时钟单测覆盖；本用例验证恢复可见后收到 marker。
     sock.send(WsMessage::Text(
         serde_json::json!({ "kind": "visibility", "sessionId": sid, "hidden": false }).to_string(),
     ))
@@ -382,7 +368,7 @@ async fn pty_ws_hidden_session_throttles_frames_and_flushes_on_visible() {
 
 #[tokio::test]
 async fn pty_ws_reset_and_rekey_force_full_frames_and_keep_session_alive() {
-    let (mut sock, _port) = connect_pty_socket().await;
+    let mut sock = connect_pty_socket().await;
     let sid = create_session(&mut sock, "cmd", 90, 24).await;
     let _initial = recv_render_frame(&mut sock).await;
 
@@ -417,7 +403,7 @@ async fn pty_ws_reset_and_rekey_force_full_frames_and_keep_session_alive() {
 
 #[tokio::test]
 async fn pty_ws_exit_flushes_render_frame_before_terminated() {
-    let (mut sock, _port) = connect_pty_socket().await;
+    let mut sock = connect_pty_socket().await;
     let sid = create_session(&mut sock, "cmd", 100, 30).await;
     let _initial = recv_render_frame(&mut sock).await;
     sock.send(WsMessage::Text(
@@ -461,7 +447,7 @@ async fn pty_ws_exit_flushes_render_frame_before_terminated() {
 
 #[tokio::test]
 async fn pty_ws_burst_output_coalesces_frames_and_flushes_tail_before_terminated() {
-    let (mut sock, _port) = connect_pty_socket().await;
+    let mut sock = connect_pty_socket().await;
     let sid = create_session(&mut sock, "cmd", 100, 30).await;
     let _initial = recv_render_frame(&mut sock).await;
     sock.send(WsMessage::Text(
@@ -509,7 +495,7 @@ async fn pty_ws_burst_output_coalesces_frames_and_flushes_tail_before_terminated
 
 #[tokio::test]
 async fn pty_ws_kill_removes_session_and_rejects_followup_input() {
-    let (mut sock, _port) = connect_pty_socket().await;
+    let mut sock = connect_pty_socket().await;
     let sid = create_session(&mut sock, "cmd", 80, 24).await;
     let _initial = recv_render_frame(&mut sock).await;
     sock.send(WsMessage::Text(serde_json::json!({ "kind": "kill", "sessionId": sid }).to_string()))
@@ -527,7 +513,7 @@ async fn pty_ws_kill_removes_session_and_rejects_followup_input() {
 
 #[tokio::test]
 async fn pty_ws_user_input_scrolls_history_back_to_bottom() {
-    let (mut sock, _port) = connect_pty_socket().await;
+    let mut sock = connect_pty_socket().await;
     let sid = create_session(&mut sock, "cmd", 80, 10).await;
     let _initial = recv_render_frame(&mut sock).await;
     sock.send(WsMessage::Text(
@@ -575,8 +561,49 @@ async fn pty_ws_user_input_scrolls_history_back_to_bottom() {
 }
 
 #[tokio::test]
+async fn pty_ws_search_refreshes_after_new_output() {
+    let mut sock = connect_pty_socket().await;
+    let sid = create_session(&mut sock, "cmd", 90, 24).await;
+    let _initial = recv_render_frame(&mut sock).await;
+    sock.send(WsMessage::Text(
+        serde_json::json!({ "kind": "input", "sessionId": sid, "data": "echo ALPHA_ONE\r" })
+            .to_string(),
+    ))
+    .await
+    .expect("print first");
+    recv_frame_containing(&mut sock, "ALPHA_ONE").await;
+
+    sock.send(WsMessage::Text(
+        serde_json::json!({ "kind": "search", "sessionId": sid, "query": "ALPHA" }).to_string(),
+    ))
+    .await
+    .expect("search");
+    let first = recv_kind(&mut sock, "search").await;
+    assert!(first["total"].as_u64().unwrap_or(0) >= 1, "search response: {first}");
+
+    // 新输出到达后，搜索命中/视口高亮应随输出刷新（Output 分支触发 refresh_search_viewport）。
+    sock.send(WsMessage::Text(
+        serde_json::json!({ "kind": "input", "sessionId": sid, "data": "echo ALPHA_TWO\r" })
+            .to_string(),
+    ))
+    .await
+    .expect("print second");
+    let refreshed = recv_kind(&mut sock, "search").await;
+    assert_eq!(refreshed["query"], "ALPHA");
+    assert!(refreshed["total"].as_u64().unwrap_or(0) >= 1);
+    assert!(refreshed["matches"].is_array());
+    sock.send(WsMessage::Text(
+        serde_json::json!({ "kind": "searchClear", "sessionId": sid }).to_string(),
+    ))
+    .await
+    .expect("search clear");
+    let cleared = recv_kind(&mut sock, "search").await;
+    assert_eq!(cleared["total"], 0);
+}
+
+#[tokio::test]
 async fn pty_ws_search_and_selection_commands_respond() {
-    let (mut sock, _port) = connect_pty_socket().await;
+    let mut sock = connect_pty_socket().await;
     let sid = create_session(&mut sock, "cmd", 90, 24).await;
     let _initial = recv_render_frame(&mut sock).await;
     sock.send(WsMessage::Text(
@@ -595,11 +622,35 @@ async fn pty_ws_search_and_selection_commands_respond() {
     ))
     .await
     .expect("select all");
+    let selected = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let frame = recv_render_frame(&mut sock).await;
+            if frame.selected_cells > 0 {
+                return frame;
+            }
+        }
+    })
+    .await
+    .expect("select all should produce a frame with selected cells");
+    assert!(selected.selected_cells > 0);
+
     sock.send(WsMessage::Text(
         serde_json::json!({ "kind": "selection", "sessionId": sid, "action": "clear" }).to_string(),
     ))
     .await
     .expect("clear selection");
+    let cleared = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let frame = recv_render_frame(&mut sock).await;
+            if frame.selected_cells == 0 {
+                return frame;
+            }
+        }
+    })
+    .await
+    .expect("clear should produce a frame without selected cells");
+    assert_eq!(cleared.selected_cells, 0);
+
     sock.send(WsMessage::Text(
         serde_json::json!({ "kind": "search", "sessionId": sid, "query": "ALPHA" }).to_string(),
     ))
@@ -620,4 +671,10 @@ async fn pty_ws_search_and_selection_commands_respond() {
     ))
     .await
     .expect("search clear");
+    let cleared_search = recv_kind(&mut sock, "search").await;
+    assert_eq!(
+        cleared_search["total"], 0,
+        "search clear should report no matches: {cleared_search}"
+    );
+    assert_eq!(cleared_search["query"], "", "search clear should empty query: {cleared_search}");
 }

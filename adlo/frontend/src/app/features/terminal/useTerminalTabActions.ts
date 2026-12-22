@@ -13,8 +13,8 @@ interface UseTerminalTabActionsParams {
  * 终端标签页动作 Hook：组合 PTY 生命周期与标签重命名编辑逻辑。
  *
  * 职责：
- * - 终端会话的创建/切换/关闭/杀进程（委托 useTerminalPtyLifecycle）
- * - 按窗格的数据/尺寸/kill 回调（委托 useTerminalPtyLifecycle）
+ * - 终端会话的创建/切换/关闭（委托 useTerminalPtyLifecycle）
+ * - 按窗格的尺寸/关闭回调（委托 useTerminalPtyLifecycle）
  * - 标签双击重命名的内联编辑状态与回调（委托共享 useTabTitleRename）
  */
 export function useTerminalTabActions({ activeTab }: UseTerminalTabActionsParams) {
@@ -25,9 +25,7 @@ export function useTerminalTabActions({ activeTab }: UseTerminalTabActionsParams
   );
 
   const {
-    handleTerminalData,
     handleTerminalResize,
-    handleKillPane,
     handleCreatePane,
     handleClosePane,
     handleCreateTab,
@@ -44,9 +42,7 @@ export function useTerminalTabActions({ activeTab }: UseTerminalTabActionsParams
   );
 
   return {
-    handleTerminalData,
     handleTerminalResize,
-    handleKillPane,
     handleCreatePane,
     handleClosePane,
     handleCreateTab,

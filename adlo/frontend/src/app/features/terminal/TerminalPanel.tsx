@@ -24,7 +24,6 @@ import { TerminalShellSelector } from './TerminalShellSelector';
 import { TerminalMenuDropdown } from './TerminalMenuDropdown';
 import { MultiWorkspaceTerminal } from '../workspace-terminal';
 import { nextTerminalWorkspaceToggleValue } from './terminalWorkspaceToggle';
-import { isPanelTab } from '@stores/slices/tabLocation';
 import { useTCopy } from '@i18n/useTCopy';
 import { TERMINAL_INDEPENDENT_WORKSPACE_ID } from '../workspace-terminal/terminalWorkspaceIds';
 import { useTerminalPaneLayout } from './useTerminalPaneLayout';
@@ -99,7 +98,7 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
     setMaximizedPaneId(null);
   }, [terminalActiveTabId, paneCount, paneLayout.mode]);
 
-  // 窗格边界线 / 活动高亮总开关（更多终端操作），经 TerminalPaneGrid 落到分割线/描边。
+  // 窗格边界线 / 活动高亮总开关（更多操作），经 TerminalPaneGrid 落到分割线/描边。
   const terminalShowPaneBorders = useAppStore((state) => state.terminalShowPaneBorders);
   const terminalShowActiveHighlight = useAppStore((state) => state.terminalShowActiveHighlight);
 
@@ -152,14 +151,12 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
   }, [setTerminalWorkspaceExpanded]);
 
   const visibleTabCount = useMemo(() => {
-    // 转入中心的终端标签不计入面板计数（spec 目标 #5）。
-    const panelTabs = terminalTabs.filter(isPanelTab);
     let count = 0;
-    count += panelTabs.filter(
+    count += terminalTabs.filter(
       (t) => !t.workspaceId || t.workspaceId === TERMINAL_INDEPENDENT_WORKSPACE_ID,
     ).length;
     for (const ws of visibleWorkspaces) {
-      count += panelTabs.filter((t) => t.workspaceId === ws.id).length;
+      count += terminalTabs.filter((t) => t.workspaceId === ws.id).length;
     }
     return count;
   }, [visibleWorkspaces, terminalTabs]);
@@ -431,9 +428,14 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
                     onToggleMaximize={() =>
                       setMaximizedPaneId((cur) => (cur === pane.id ? null : pane.id))
                     }
-                    onData={(data) => terminalActions.handleTerminalData(pane.id, data)}
-                    onResize={(cols, rows) =>
-                      terminalActions.handleTerminalResize(pane.id, cols, rows)
+                    onResize={(cols, rows, cellWidth, cellHeight) =>
+                      terminalActions.handleTerminalResize(
+                        pane.id,
+                        cols,
+                        rows,
+                        cellWidth,
+                        cellHeight,
+                      )
                     }
                     titles={{
                       maximize: t.terminalPaneMaximize,

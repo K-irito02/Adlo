@@ -37,4 +37,4 @@
 
 - 取代：[0051 终端拖拽缩放冻结网格](./0051-terminal-resize-freeze-and-cursor-reflow.md) 的冻结策略部分（xterm 路径已由 0057 删除）
 - 前序：[0057 终端引擎迁移到 Rust 原生 libghostty-vt](./0057-terminal-engine-libghostty-vt.md)
-- 进度记录：[progress-2026-12-22-070754.md](../root-cause-to-close/2026-12/progress-2026-12-22-070754.md)
+- 进度记录：[progress-2026-12-22-184758.md](../root-cause-to-close/2026-12/progress-2026-12-22-184758.md)

@@ -82,8 +82,6 @@ export interface PtySearchMatch {
 
 export type PtyControlEvent =
   | { kind: 'pwd'; sessionId: string; cwd: string }
-  | { kind: 'title'; sessionId: string; title: string }
-  | { kind: 'bell'; sessionId: string }
   | {
       kind: 'scrollbar';
       sessionId: string;
@@ -123,23 +121,22 @@ export interface PtySessionInfo {
 
 export interface PtyOutputEvent {
   sessionId: string;
-  data: string;
-  /** 会话已终止（EOF/退出/被杀）；为 true 时 data 为空 */
+  /** 会话已终止（EOF/退出/被杀） */
   terminated?: boolean;
 }
 
 /**
  * PTY (伪终端) 会话管理桥接能力
- * 用于: 创建 PTY 会话、发送输入、调整大小、结束会话、列出会话
- * Tauri 命令: pty_* 系列
- * 浏览器模式: 前端本地模拟或预览 API
+ * 用于: 创建 PTY 会话、发送输入/按键/鼠标/粘贴/搜索/主题/可见性控制、调整大小、结束会话、列出会话与订阅帧/事件
+ * 桌面与浏览器模式都经共享 `/pty` WebSocket 连接 `adl-server` 终端引擎；
+ * 浏览器模式无可用 adl-server 时返回明确的不可用错误（不提供本地假终端）。
  */
 export interface PtyBridge {
   /**
    * 创建新的 PTY 会话
-   * @param input shell 路径、工作目录、终端列数、行数
+   * @param input 终端配置对象：`shell`（`powershell`/`cmd`/`bash` profile 名称，缺省 `powershell`）、`cwd` 工作目录、`cols` 列数、`rows` 行数
    * @returns 新建会话的 ID
-   * @command pty_create
+   * @command /pty WebSocket frame kind: "create"
    * @see tauri-bridge.ts → pty.create
    * @see mock-bridge.ts → pty.create
    * @see preview-bridge/index.ts → pty.create
@@ -155,7 +152,7 @@ export interface PtyBridge {
    * @param sessionId PTY 会话 ID
    * @param data 输入数据 (按键/命令)
    * @returns 是否成功发送
-   * @command pty_input
+   * @command /pty WebSocket frame kind: "input"
    * @see tauri-bridge.ts → pty.input
    * @see mock-bridge.ts → pty.input
    * @see preview-bridge/index.ts → pty.input
@@ -167,17 +164,23 @@ export interface PtyBridge {
    * @param cols 新的列数
    * @param rows 新的行数
    * @returns 是否成功调整
-   * @command pty_resize
+   * @command /pty WebSocket frame kind: "resize"
    * @see tauri-bridge.ts → pty.resize
    * @see mock-bridge.ts → pty.resize
    * @see preview-bridge/index.ts → pty.resize
    */
-  resize: (sessionId: string, cols: number, rows: number) => Promise<IpcResult<boolean>>;
+  resize: (
+    sessionId: string,
+    cols: number,
+    rows: number,
+    cellWidth?: number,
+    cellHeight?: number,
+  ) => Promise<IpcResult<boolean>>;
   /**
    * 结束 PTY 会话 (杀掉子进程)
    * @param sessionId PTY 会话 ID
    * @returns 是否成功结束
-   * @command pty_kill
+   * @command /pty WebSocket frame kind: "kill"
    * @see tauri-bridge.ts → pty.kill
    * @see mock-bridge.ts → pty.kill
    * @see preview-bridge/index.ts → pty.kill
@@ -186,7 +189,7 @@ export interface PtyBridge {
   /**
    * 列出当前活跃的 PTY 会话
    * @returns PTY 会话信息列表 (sessionId/shell/cwd/状态等)
-   * @command pty_list
+   * @command 无独立命令（返回本客户端通过 /pty WebSocket 创建的会话列表）
    * @see tauri-bridge.ts → pty.list
    * @see mock-bridge.ts → pty.list
    * @see preview-bridge/index.ts → pty.list
@@ -210,6 +213,6 @@ export interface PtyBridge {
   setVisibility?: (sessionId: string, hidden: boolean) => void;
   /** 订阅后端渲染帧（二进制协议解码后的完整/差分帧）。 */
   subscribeFrames?: (listener: (frame: TerminalRenderFrame) => void) => () => void;
-  /** 订阅引擎控制事件（OSC 9;9 目录/标题/响铃/搜索回执）。 */
+  /** 订阅引擎控制事件（pwd/滚动条/搜索回执/图片等）。 */
   subscribeEvents?: (listener: (event: PtyControlEvent) => void) => () => void;
 }

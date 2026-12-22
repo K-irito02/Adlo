@@ -34,11 +34,8 @@ export interface TerminalRenderTheme {
   selection: string;
 }
 
-const DEFAULT_TERMINAL_FONT: TerminalFontConfig = {
-  fontFamily: '"JetBrains Mono", "Fira Code", "Cascadia Code", Consolas, monospace',
-  fontSize: 13,
-  ligatures: true,
-};
+const DEFAULT_TERMINAL_FONT_FAMILY =
+  '"JetBrains Mono", "Fira Code", "Cascadia Code", Consolas, monospace';
 
 const DEFAULT_TERMINAL_THEME: TerminalRenderTheme = {
   background: '#0c0c0c',
@@ -126,7 +123,6 @@ export interface ResolvedCellStyle {
   italic: boolean;
   faint: boolean;
   invisible: boolean;
-  inverse: boolean;
   strikethrough: boolean;
   overline: boolean;
   underline: boolean;
@@ -143,7 +139,6 @@ export function resolveCellStyle(cell: TerminalCell): ResolvedCellStyle {
     italic: (cell.flags & CELL_FLAG_ITALIC) !== 0,
     faint: (cell.flags & CELL_FLAG_FAINT) !== 0,
     invisible: (cell.flags & CELL_FLAG_INVISIBLE) !== 0,
-    inverse,
     strikethrough: (cell.flags & CELL_FLAG_STRIKETHROUGH) !== 0,
     overline: (cell.flags & CELL_FLAG_OVERLINE) !== 0,
     underline,
@@ -171,7 +166,7 @@ export function readTerminalRenderTheme(): TerminalRenderTheme {
     background: read('--bg-terminal', DEFAULT_TERMINAL_THEME.background),
     foreground: read('--text-primary', DEFAULT_TERMINAL_THEME.foreground),
     cursor: read('--text-primary', DEFAULT_TERMINAL_THEME.cursor),
-    selection: read('--selection', DEFAULT_TERMINAL_THEME.selection),
+    selection: read('--editor-selection', DEFAULT_TERMINAL_THEME.selection),
   };
 }
 
@@ -191,10 +186,10 @@ export function proposeTerminalGrid(
 
 export function readTerminalFontFamilyFromCss(): string {
   if (typeof document === 'undefined') {
-    return DEFAULT_TERMINAL_FONT.fontFamily;
+    return DEFAULT_TERMINAL_FONT_FAMILY;
   }
   return (
     getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() ||
-    DEFAULT_TERMINAL_FONT.fontFamily
+    DEFAULT_TERMINAL_FONT_FAMILY
   );
 }

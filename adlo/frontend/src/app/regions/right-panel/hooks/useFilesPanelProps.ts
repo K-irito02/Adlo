@@ -128,8 +128,6 @@ export function useFilesPanelProps(
     [filePatch?.language, selectedFilePath],
   );
 
-  const editorHint = undefined;
-
   const handleEditorMount = useCallback(
     (editor: EditorRef) => {
       standardEditorRef.current = editor;
@@ -351,7 +349,6 @@ export function useFilesPanelProps(
       editorLanguage,
       diffSideBySide,
       diagnostics: selectedDiagnostics,
-      editorHint,
       outline,
       workspaceTrees,
       recentWorkspaces,
@@ -390,7 +387,6 @@ export function useFilesPanelProps(
     }),
     [
       appInfo,
-      editorHint,
       selectedFilePath,
       selectedFileWorkspaceId,
       fileContent,

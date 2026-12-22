@@ -13,7 +13,7 @@ Adlo 是桌面端的应用宿主，基于 Rust + Tauri 2.x 构建。
 | 双端架构 | Tauri 桌面 + 浏览器预览双模式（功能行为一致） |
 | harness 集成 | 进程托管（webapp-host）、版本管理（harness-version）、下载源与镜像（download-source）、中心多标签宿主渲染 |
 | 工作区 | 多工作区管理、Git 操作、文件树、大纲解析、搜索 |
-| 终端 | xterm.js 交互式终端（多会话 PTY + 单标签多窗格布局） |
+| 终端 | libghostty-vt 终端引擎 + 自建 WebGL2/Canvas2D 渲染器（多会话 PTY + 单标签多窗格布局） |
 | 编辑器 | CodeMirror 6 + 文件预览 + 差异查看器 |
 | 内置浏览器 | Tauri WebView / iframe 双模式 + 网站元数据缓存 + 智能体站点链接拦截（白名单 origin 整站匹配，仅 WebView2 可注入） |
 | 存储治理 | adl-kernel::storage 统一路径解析 + 启动期迁移 + 设置面板存储组 |
@@ -30,7 +30,7 @@ Adlo 是桌面端的应用宿主，基于 Rust + Tauri 2.x 构建。
 | 前端 | React 19 + Vite 8 | UI 层 |
 | 状态管理 | Zustand 5 | 切片合并模式（切片/action 数以 `slicedStore.ts`、`actions/` 实测为准） |
 | 编辑器 | CodeMirror 6 (@uiw/react-codemirror) | 代码显示/编辑 |
-| 终端 | xterm.js 6 + node-pty | 伪终端 |
+| 终端 | libghostty-vt (Rust, adl-server) + 自建 WebGL2/Canvas2D 渲染器 | 伪终端与 VT 解析 |
 | 类型 | TypeScript 5.6 | 严格模式 |
 | 样式 | CSS Variables + CSS Modules | 设计 Token 驱动 |
 | 测试 | Vitest 3 + Playwright (前端) / cargo test (Rust) | 双层测试 |

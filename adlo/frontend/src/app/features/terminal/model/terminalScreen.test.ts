@@ -72,7 +72,6 @@ describe('TerminalScreen', () => {
     expect(screen.cursor.viewportX).toBe(1);
     expect(screen.colors.palette).toHaveLength(256);
     expect(screen.rowsData[0].cells).toHaveLength(4);
-    expect(screen.revision).toBe(1);
   });
 
   it('applies partial dirty-row frame without clearing other rows', () => {
@@ -107,8 +106,6 @@ describe('TerminalScreen', () => {
     expect(screen.rowText(0)).toBe('中 a');
     expect(screen.rowText(1)).toBe('X');
     expect(screen.colors.palette).toHaveLength(256);
-    expect(screen.dirtyRows).toEqual([1]);
-    expect(screen.revision).toBe(2);
   });
 
   it('resets grid when dimensions change', () => {

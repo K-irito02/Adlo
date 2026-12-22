@@ -5,23 +5,6 @@ use crate::error::{Error, Result, check};
 use crate::terminal::Terminal;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SearchStatus {
-    Running,
-    FeedRequired,
-    Complete,
-}
-
-impl SearchStatus {
-    fn from_raw(value: bindings::SearchStatus::Type) -> Self {
-        match value {
-            bindings::SearchStatus::RUNNING => Self::Running,
-            bindings::SearchStatus::FEED_REQUIRED => Self::FeedRequired,
-            _ => Self::Complete,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MatchCell {
     pub x: u16,
     pub y: i32,
@@ -80,18 +63,6 @@ impl<'a> Search<'a> {
     pub fn run(&mut self) -> Result<()> {
         // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
         check(unsafe { bindings::ghostty_search_run(self.handle) })
-    }
-
-    pub fn feed(&mut self) -> Result<()> {
-        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
-        check(unsafe { bindings::ghostty_search_feed(self.handle) })
-    }
-
-    pub fn tick(&mut self) -> Result<SearchStatus> {
-        let mut status: bindings::SearchStatus::Type = 0;
-        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
-        check(unsafe { bindings::ghostty_search_tick(self.handle, &mut status) })?;
-        Ok(SearchStatus::from_raw(status))
     }
 
     pub fn select_next(&mut self) -> Result<()> {
@@ -160,23 +131,14 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// 当前视口可见范围内的所有匹配（含分页带来的视口外条目由调用方过滤）。
+    /// 当前视口可见范围内的所有匹配（分页带来的视口外条目已由本方法过滤）。
     pub fn viewport_matches(&self) -> Result<Vec<MatchRange>> {
-        self.matches_for(bindings::SearchData::VIEWPORT_MATCHES)
-    }
-
-    /// 活动屏幕（含回滚）上的全部匹配，最新到最旧排序。
-    pub fn matches(&self) -> Result<Vec<MatchRange>> {
-        self.matches_for(bindings::SearchData::MATCHES)
-    }
-
-    fn matches_for(&self, data: bindings::SearchData::Type) -> Result<Vec<MatchRange>> {
         let mut query = bindings::SelectionBuffer::default();
         // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
         let code = unsafe {
             bindings::ghostty_search_get(
                 self.handle,
-                data,
+                bindings::SearchData::VIEWPORT_MATCHES,
                 (&mut query as *mut bindings::SelectionBuffer).cast(),
             )
         };
@@ -184,8 +146,7 @@ impl<'a> Search<'a> {
             return Ok(Vec::new());
         }
         if code != bindings::Result::OUT_OF_SPACE {
-            check(code)?;
-            return Ok(Vec::new());
+            return Err(Error::Result(code));
         }
         let capacity = query.len;
         if capacity == 0 {
@@ -197,7 +158,7 @@ impl<'a> Search<'a> {
         check(unsafe {
             bindings::ghostty_search_get(
                 self.handle,
-                data,
+                bindings::SearchData::VIEWPORT_MATCHES,
                 (&mut buffer as *mut bindings::SelectionBuffer).cast(),
             )
         })?;
@@ -212,12 +173,10 @@ impl<'a> Search<'a> {
             let Some(end) = to_viewport(self.terminal, &selection.end)? else {
                 continue;
             };
-            if data == bindings::SearchData::VIEWPORT_MATCHES {
-                let start_visible = start.y >= 0 && start.y < rows;
-                let end_visible = end.y >= 0 && end.y < rows;
-                if !start_visible || !end_visible {
-                    continue;
-                }
+            let start_visible = start.y >= 0 && start.y < rows;
+            let end_visible = end.y >= 0 && end.y < rows;
+            if !start_visible || !end_visible {
+                continue;
             }
             ranges.push(MatchRange { start, end });
         }

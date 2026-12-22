@@ -86,7 +86,7 @@ frontend/src/app/features/patch-review/         # 补丁审查
 frontend/src/app/features/preview/               # 文件预览
 frontend/src/app/features/storage-settings/     # 存储设置组
 frontend/src/app/features/system-monitor/        # 系统监视器
-frontend/src/app/features/terminal/             # 终端面板（xterm.js + 多窗格）
+frontend/src/app/features/terminal/             # 终端面板（libghostty-vt 自建渲染器 + 多窗格）
 frontend/src/app/features/tree/                  # 通用树骨架
 frontend/src/app/features/workspace-browser/     # 工作区浏览器
 frontend/src/app/features/workspace-changes-tree/ # 工作区变更树
@@ -99,7 +99,7 @@ frontend/src/app/features/workspace-terminal/   # 工作区终端
 
 ```
 frontend/src/app/components/settings/   # SettingsPanel、KeybindSettings、FontControl…
-frontend/src/app/components/terminal/   # XtermTerminal 等
+frontend/src/app/components/terminal/   # TerminalView、TerminalPaneGrid 等
 frontend/src/app/components/drag/       # 拖拽相关
 frontend/src/app/components/HintCard/   # Hint 卡片
 frontend/src/app/components/UnderlineTabs/ # 下划线标签页

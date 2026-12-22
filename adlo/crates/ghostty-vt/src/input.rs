@@ -45,6 +45,8 @@ pub struct Win32Key {
 
 pub struct KeyEvent {
     handle: bindings::KeyEvent,
+    /// C API does not copy `set_utf8` bytes; keep an owned heap buffer alive for the event lifetime.
+    utf8: Option<Box<[u8]>>,
     _not_send_sync: PhantomData<*mut ()>,
 }
 
@@ -56,7 +58,7 @@ impl KeyEvent {
         if handle.is_null() {
             return Err(Error::InvalidArgument("key event handle is null"));
         }
-        Ok(Self { handle, _not_send_sync: PhantomData })
+        Ok(Self { handle, utf8: None, _not_send_sync: PhantomData })
     }
 
     pub fn set_action(&mut self, action: KeyAction) -> Result<()> {
@@ -74,20 +76,24 @@ impl KeyEvent {
         check(unsafe { bindings::ghostty_key_event_set_mods(self.handle, mods) })
     }
 
-    pub fn set_consumed_mods(&mut self, mods: u16) -> Result<()> {
-        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
-        check(unsafe { bindings::ghostty_key_event_set_consumed_mods(self.handle, mods) })
-    }
-
     pub fn set_composing(&mut self, composing: bool) -> Result<()> {
         // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
         check(unsafe { bindings::ghostty_key_event_set_composing(self.handle, composing) })
     }
 
     pub fn set_utf8(&mut self, text: &str) -> Result<()> {
-        let raw = bindings::String { ptr: text.as_ptr(), len: text.len() };
-        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
-        check(unsafe { bindings::ghostty_key_event_set_utf8(self.handle, raw) })
+        let bytes: Box<[u8]> = text.as_bytes().into();
+        let raw = if bytes.is_empty() {
+            bindings::String { ptr: ptr::null(), len: 0 }
+        } else {
+            bindings::String { ptr: bytes.as_ptr(), len: bytes.len() }
+        };
+        // SAFETY: `bytes` stays alive until the FFI call succeeds and the owned
+        // buffer is stored below; on error the library leaves the event unchanged
+        // so the previous buffer remains valid.
+        check(unsafe { bindings::ghostty_key_event_set_utf8(self.handle, raw) })?;
+        self.utf8 = if bytes.is_empty() { None } else { Some(bytes) };
+        Ok(())
     }
 
     pub fn set_unshifted_codepoint(&mut self, codepoint: u32) -> Result<()> {
@@ -151,17 +157,6 @@ impl KeyEncoder {
 
     pub fn set_win32_input(&mut self, enabled: bool) -> Result<()> {
         self.set_option(bindings::KeyEncoderOption::WIN32_INPUT, (&enabled as *const bool).cast())
-    }
-
-    pub fn set_kitty_flags(&mut self, flags: u8) -> Result<()> {
-        self.set_option(bindings::KeyEncoderOption::KITTY_FLAGS, (&flags as *const u8).cast())
-    }
-
-    pub fn set_backarrow_key_mode(&mut self, enabled: bool) -> Result<()> {
-        self.set_option(
-            bindings::KeyEncoderOption::BACKARROW_KEY_MODE,
-            (&enabled as *const bool).cast(),
-        )
     }
 
     pub fn encode(&self, event: &KeyEvent) -> Result<Vec<u8>> {
@@ -401,11 +396,6 @@ pub fn encode_focus(gained: bool) -> Result<Vec<u8>> {
     })
 }
 
-pub fn paste_is_safe(text: &str) -> bool {
-    // SAFETY: pointer/len describe a valid byte slice for the call.
-    unsafe { bindings::ghostty_paste_is_safe(text.as_ptr().cast(), text.len()) }
-}
-
 pub fn encode_paste(text: &str, bracketed: bool) -> Result<Vec<u8>> {
     let mut data = text.as_bytes().to_vec();
     let mut needed = 0usize;
@@ -438,8 +428,7 @@ pub fn encode_paste(text: &str, bracketed: bool) -> Result<Vec<u8>> {
         buf.truncate(written);
         Ok(buf)
     } else {
-        check(query)?;
-        Ok(Vec::new())
+        Err(Error::Result(query))
     }
 }
 
@@ -452,8 +441,7 @@ fn encode_to_vec(
         return Ok(Vec::new());
     }
     if query != bindings::Result::OUT_OF_SPACE {
-        check(query)?;
-        return Ok(Vec::new());
+        return Err(Error::Result(query));
     }
     let mut buf = vec![0u8; needed];
     let mut written = 0usize;

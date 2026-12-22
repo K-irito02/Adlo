@@ -1,8 +1,8 @@
 //! 后端终端引擎会话：每个 PTY 会话由一个独立线程独占 libghostty-vt 状态。
 //!
 //! 协议分两类：
-//! - JSON 文本帧承载控制消息（created / terminated / error / effects / search 回执）。
-//! - 二进制帧承载渲染状态（`WIRE_RENDER_FRAME`，首帧全量，后续脏行差分）。
+//! - JSON 文本帧承载控制消息（kind 与字段见 `pty_ws.rs::dispatch_frame` 及本模块各文本帧发送分支，包括 `EngineEvent::to_json`、`search_with`/`empty_search_response`、主循环的 scrollbar 与 terminated 发送处）。
+//! - 二进制帧承载渲染状态（`WIRE_RENDER_FRAME`，首帧全量，后续脏行差分）与图片像素帧（`WIRE_IMAGE_FRAME`）。
 //!
 //! 引擎线程独占 `Terminal` / `RenderState` / `KeyEncoder` / `MouseEncoder`（这些对象
 //! 不跨线程共享）；PTY 读取任务把原始输出字节送入有界命令队列形成背压；出站帧经
@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use adl_errors::AppError;
 use adl_ghostty_vt::{
     Colors, CursorStyle, Dirty, Effect, Frame, KeyAction, KeyEncoder, KeyEvent, KittyImage,
-    MouseAction, MouseButton, MouseEncoder, MouseEvent, MouseGeometry, RenderState, Rgb,
-    SearchStatus, Terminal, Win32Key, encode_focus, encode_paste, keys, mods,
+    MouseAction, MouseButton, MouseEncoder, MouseEvent, MouseGeometry, RenderState, Rgb, Terminal,
+    Win32Key, encode_focus, encode_paste, keys, mods,
 };
 use adl_pty::{AsyncSessionManager, PtyEventEmitter};
 use serde_json::{Value, json};
@@ -24,27 +24,26 @@ use tokio::sync::mpsc;
 
 /// 引擎命令队列容量：满时 PTY 读取任务等待，形成由 WS 出站队列传导回来的背压。
 const ENGINE_COMMAND_CAPACITY: usize = 512;
-/// 单次读取 PTY 合批的最大字节数由 `adl-pty` 的 OutputCoalescer 控制。
-/// 隐藏/非活动会话的帧间隔下限（状态仍持续消费与累积，仅降低出站帧频率）。
+/// 隐藏/非活动会话的帧与 scrollbar 事件间隔下限（状态仍持续消费与累积，仅降低出站帧频率）。
 const HIDDEN_MIN_FRAME_INTERVAL: Duration = Duration::from_millis(200);
 /// 终端回滚行数（与旧 xterm 池默认配置保持一致）。
 const SCROLLBACK_LINES: usize = 5000;
 /// Kitty 图片存储上限（字节）：有界缓存，避免图片协议占满内存。
 const KITTY_STORAGE_LIMIT_BYTES: u64 = 10 * 1024 * 1024;
 /// 二进制渲染帧消息类型标识。
-pub const WIRE_RENDER_FRAME: u8 = 0x01;
+const WIRE_RENDER_FRAME: u8 = 0x01;
 /// 二进制图片帧消息类型标识。
-pub const WIRE_IMAGE_FRAME: u8 = 0x02;
+const WIRE_IMAGE_FRAME: u8 = 0x02;
 
 /// 引擎输出回调：由 `/pty` WebSocket 连接实现，负责把帧送入有界出站队列。
-pub trait EngineOutputSink: Send + Sync + 'static {
+pub(crate) trait EngineOutputSink: Send + Sync + 'static {
     fn send_text(&self, text: String);
     fn send_binary(&self, bytes: Vec<u8>);
 }
 
 /// 引擎命令（由 WS 分发线程 / PTY 输出任务发送给会话线程）。
 #[derive(Debug)]
-pub enum EngineCommand {
+pub(crate) enum EngineCommand {
     Output(Vec<u8>),
     Text(String),
     Key(KeyInput),
@@ -75,14 +74,13 @@ pub enum EngineCommand {
     SetHidden(bool),
     Reset,
     Rekey,
-    ForceFrame,
     AnimationTick,
     Terminated,
     Shutdown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SearchAction {
+pub(crate) enum SearchAction {
     Set,
     Next,
     Prev,
@@ -90,13 +88,13 @@ pub enum SearchAction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SelectionAction {
+pub(crate) enum SelectionAction {
     All,
     Clear,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ScrollCommand {
+pub(crate) enum ScrollCommand {
     Top,
     Bottom,
     Delta(i32),
@@ -104,7 +102,7 @@ pub enum ScrollCommand {
 }
 
 #[derive(Debug, Clone)]
-pub struct KeyInput {
+pub(crate) struct KeyInput {
     pub key: u32,
     pub action: KeyAction,
     pub mods: u16,
@@ -115,13 +113,54 @@ pub struct KeyInput {
 }
 
 #[derive(Debug, Clone)]
-pub struct MouseInput {
+pub(crate) struct MouseInput {
     pub action: MouseAction,
     pub button: Option<MouseButton>,
     pub mods: u16,
     pub x: f32,
     pub y: f32,
-    pub geometry: Option<MouseGeometry>,
+    pub geometry: Option<MouseGeometryInput>,
+}
+
+/// 前端上报的原始鼠标几何（CSS 像素浮点）。
+///
+/// 后端编码需要两套表示：单元格模式下用千分比例保留浮点比例，SGR-Pixels
+/// （DECSET 1016）直接按真实像素坐标输出。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MouseGeometryInput {
+    pub screen_width: f64,
+    pub screen_height: f64,
+    pub cell_width: f64,
+    pub cell_height: f64,
+    pub padding_top: f64,
+    pub padding_bottom: f64,
+    pub padding_left: f64,
+    pub padding_right: f64,
+}
+
+impl MouseGeometryInput {
+    pub(crate) fn scaled(self) -> MouseGeometry {
+        self.into_mouse_geometry(1000.0)
+    }
+
+    pub(crate) fn rounded(self) -> MouseGeometry {
+        self.into_mouse_geometry(1.0)
+    }
+
+    fn into_mouse_geometry(self, factor: f64) -> MouseGeometry {
+        let dimension = |value: f64| (value * factor).round().clamp(1.0, u32::MAX as f64) as u32;
+        let padding = |value: f64| (value * factor).round().clamp(0.0, u32::MAX as f64) as u32;
+        MouseGeometry {
+            screen_width: dimension(self.screen_width),
+            screen_height: dimension(self.screen_height),
+            cell_width: dimension(self.cell_width),
+            cell_height: dimension(self.cell_height),
+            padding_top: padding(self.padding_top),
+            padding_bottom: padding(self.padding_bottom),
+            padding_left: padding(self.padding_left),
+            padding_right: padding(self.padding_right),
+        }
+    }
 }
 
 enum PtyOp {
@@ -152,23 +191,19 @@ struct EngineSessionHandle {
 }
 
 /// 终端引擎会话管理器（挂在 `ServerState` 生命周期上）。
-pub struct TerminalEngineManager {
+pub(crate) struct TerminalEngineManager {
     pty: Arc<AsyncSessionManager>,
     sessions: Arc<Mutex<HashMap<String, EngineSessionHandle>>>,
 }
 
 impl TerminalEngineManager {
-    pub fn new(pty: Arc<AsyncSessionManager>) -> Self {
+    pub(crate) fn new(pty: Arc<AsyncSessionManager>) -> Self {
         Self { pty, sessions: Arc::new(Mutex::new(HashMap::new())) }
-    }
-
-    pub fn pty(&self) -> &Arc<AsyncSessionManager> {
-        &self.pty
     }
 
     /// 创建 PTY 会话并为其启动独占引擎线程；返回 sessionId。
     /// 引擎线程先等待 `start()` 信号，以便调用方先把 `created` 帧排入出站队列。
-    pub async fn create(
+    pub(crate) async fn create(
         &self,
         sink: Arc<dyn EngineOutputSink>,
         shell: &str,
@@ -211,7 +246,8 @@ impl TerminalEngineManager {
         let (start_tx, start_rx) = std::sync::mpsc::channel::<()>();
         let sessions = self.sessions.clone();
         let thread_sid = session_id.clone();
-        let animation_cmd_tx = cmd_tx.clone();
+        // 定时器只持弱引用：kill/断开后强发送方全部释放时命令队列自然关闭，引擎线程退出。
+        let animation_cmd_tx = cmd_tx.downgrade();
         let spawn_result = std::thread::Builder::new()
             .name(format!("terminal-engine-{session_id}"))
             .spawn(move || {
@@ -248,7 +284,7 @@ impl TerminalEngineManager {
     }
 
     /// 在调用方已排队 `created` 回复后启动引擎线程（发送首帧并开始处理队列）。
-    pub fn start(&self, session_id: &str) -> Result<(), AppError> {
+    pub(crate) fn start(&self, session_id: &str) -> Result<(), AppError> {
         let start_tx = {
             let mut map = self
                 .sessions
@@ -266,7 +302,11 @@ impl TerminalEngineManager {
         }
     }
 
-    pub async fn send(&self, session_id: &str, command: EngineCommand) -> Result<(), AppError> {
+    pub(crate) async fn send(
+        &self,
+        session_id: &str,
+        command: EngineCommand,
+    ) -> Result<(), AppError> {
         let tx = {
             let map = self
                 .sessions
@@ -281,17 +321,12 @@ impl TerminalEngineManager {
             .map_err(|_| AppError::NotFound(format!("terminal engine thread closed: {session_id}")))
     }
 
-    pub async fn kill(&self, session_id: &str) -> Result<(), AppError> {
+    pub(crate) async fn kill(&self, session_id: &str) -> Result<(), AppError> {
         let handle = self.sessions.lock().ok().and_then(|mut map| map.remove(session_id));
         if let Some(handle) = handle {
             let _ = handle.tx.try_send(EngineCommand::Shutdown);
         }
         self.pty.kill(session_id).await
-    }
-
-    /// 会话列表诊断读数（使用 PTY 管理器账本；引擎线程自然退出时由 PTY 侧移除）。
-    pub async fn list(&self) -> Result<Vec<adl_pty::PtySessionInfo>, AppError> {
-        self.pty.list().await
     }
 }
 
@@ -328,6 +363,7 @@ struct TerminalEngine {
     render: RenderState,
     key_encoder: KeyEncoder,
     mouse_encoder: MouseEncoder,
+    mouse_buttons_pressed: u32,
     cols: u16,
     rows: u16,
     cell_width: u32,
@@ -353,13 +389,16 @@ impl TerminalEngine {
         let _ = terminal.set_resize_pull_scrollback(false);
         let render = RenderState::new().map_err(|e| e.to_string())?;
         let key_encoder = KeyEncoder::new().map_err(|e| e.to_string())?;
-        let mouse_encoder = MouseEncoder::new().map_err(|e| e.to_string())?;
+        let mut mouse_encoder = MouseEncoder::new().map_err(|e| e.to_string())?;
+        mouse_encoder.set_track_last_cell(true).map_err(|e| e.to_string())?;
+        mouse_encoder.set_any_button_pressed(false).map_err(|e| e.to_string())?;
         let initial_kitty_generation = terminal.kitty_generation().map_err(|e| e.to_string())?;
         Ok(Self {
             terminal,
             render,
             key_encoder,
             mouse_encoder,
+            mouse_buttons_pressed: 0,
             cols,
             rows,
             cell_width: 8,
@@ -393,7 +432,11 @@ impl TerminalEngine {
         self.terminal.reset();
         self.render = RenderState::new().map_err(|e| e.to_string())?;
         self.key_encoder = KeyEncoder::new().map_err(|e| e.to_string())?;
-        self.mouse_encoder = MouseEncoder::new().map_err(|e| e.to_string())?;
+        let mut mouse_encoder = MouseEncoder::new().map_err(|e| e.to_string())?;
+        mouse_encoder.set_track_last_cell(true).map_err(|e| e.to_string())?;
+        mouse_encoder.set_any_button_pressed(false).map_err(|e| e.to_string())?;
+        self.mouse_encoder = mouse_encoder;
+        self.mouse_buttons_pressed = 0;
         self.last_colors = None;
         self.search_query = None;
         self.search_index = None;
@@ -459,6 +502,11 @@ impl TerminalEngine {
             event.set_win32(win32).map_err(|e| e.to_string())?;
         }
         self.key_encoder.sync_from_terminal(&self.terminal).map_err(|e| e.to_string())?;
+        // `sync_from_terminal` 会把 WIN32_INPUT 重置为 false；只有客户端显式提供
+        // Windows 键事件元数据时才启用，避免在普通 VT 输入下改变按键协议。
+        if input.win32.is_some() {
+            self.key_encoder.set_win32_input(true).map_err(|e| e.to_string())?;
+        }
         self.key_encoder.encode(&event).map_err(|e| e.to_string())
     }
 
@@ -467,9 +515,15 @@ impl TerminalEngine {
         event.set_action(input.action).map_err(|e| e.to_string())?;
         event.set_button(input.button).map_err(|e| e.to_string())?;
         event.set_mods(input.mods).map_err(|e| e.to_string())?;
-        event.set_position(input.x, input.y).map_err(|e| e.to_string())?;
+        let pixel_format = self.terminal.mode_enabled(1016).unwrap_or(false);
+        let scaled = !pixel_format && input.geometry.is_some();
+        let factor = if scaled { 1000.0 } else { 1.0 };
+        event
+            .set_position(input.x * factor as f32, input.y * factor as f32)
+            .map_err(|e| e.to_string())?;
         self.mouse_encoder.sync_from_terminal(&self.terminal).map_err(|e| e.to_string())?;
         if let Some(geometry) = input.geometry {
+            let geometry = if scaled { geometry.scaled() } else { geometry.rounded() };
             self.mouse_encoder.set_geometry(geometry).map_err(|e| e.to_string())?;
         } else {
             let screen_width = self.cols as u32 * self.cell_width;
@@ -484,6 +538,22 @@ impl TerminalEngine {
                 })
                 .map_err(|e| e.to_string())?;
         }
+        match input.action {
+            MouseAction::Press => {
+                if input.button.is_some() {
+                    self.mouse_buttons_pressed = self.mouse_buttons_pressed.saturating_add(1);
+                }
+            },
+            MouseAction::Release => {
+                if input.button.is_some() {
+                    self.mouse_buttons_pressed = self.mouse_buttons_pressed.saturating_sub(1);
+                }
+            },
+            MouseAction::Motion => {},
+        }
+        self.mouse_encoder
+            .set_any_button_pressed(self.mouse_buttons_pressed > 0)
+            .map_err(|e| e.to_string())?;
         self.mouse_encoder.encode(&event).map_err(|e| e.to_string())
     }
 
@@ -551,13 +621,8 @@ impl TerminalEngine {
             let mut search = self.terminal.search().map_err(|e| e.to_string())?;
             search.set_select_scroll(select_scroll).map_err(|e| e.to_string())?;
             search.set_needle(&query).map_err(|e| e.to_string())?;
+            // run() 阻塞完成全量搜索；视口变化后通过新建 Search 实例重放即可刷新 matches。
             search.run().map_err(|e| e.to_string())?;
-            for _ in 0..1024 {
-                match search.tick().map_err(|e| e.to_string())? {
-                    SearchStatus::Complete => break,
-                    _ => search.feed().map_err(|e| e.to_string())?,
-                }
-            }
             let total = search.total_matches().map_err(|e| e.to_string())?;
             if total == 0 {
                 return Ok((empty_search_response(session_id, &query), None));
@@ -611,14 +676,11 @@ impl TerminalEngine {
                 self.search_index = index;
                 value
             },
-            Err(message) => {
-                let mut value =
-                    serde_json::from_str::<Value>(&error_json(Some(session_id), &message))
-                        .unwrap_or_else(|_| json!({ "kind": "error", "message": message }));
-                value["kind"] = Value::String("search".into());
-                value["matches"] = Value::Array(Vec::new());
-                value
-            },
+            Err(message) => json!({
+                "kind": "error",
+                "sessionId": session_id,
+                "message": message,
+            }),
         }
     }
 
@@ -738,15 +800,14 @@ impl TerminalEngine {
             || self.last_rows != self.rows
             || images_changed;
         let mut frame = if full {
-            self.render.frame(&self.terminal).map_err(|e| e.to_string())?
+            self.render.frame().map_err(|e| e.to_string())?
         } else {
-            self.render.dirty_frame(&self.terminal).map_err(|e| e.to_string())?
+            self.render.dirty_frame().map_err(|e| e.to_string())?
         };
         if !full && self.last_colors.as_ref() != Some(&frame.colors) {
             full = true;
-            frame = self.render.frame(&self.terminal).map_err(|e| e.to_string())?;
+            frame = self.render.frame().map_err(|e| e.to_string())?;
         }
-        self.pending_image_frames.clear();
         self.collect_image_frames(session_id, &frame);
         let bytes = encode_render_frame(session_id, &frame, full);
         self.render.clean().map_err(|e| e.to_string())?;
@@ -785,7 +846,7 @@ fn empty_search_response(session_id: &str, query: &str) -> Value {
 }
 
 fn spawn_animation_timer(
-    cmd_tx: mpsc::Sender<EngineCommand>,
+    cmd_tx: mpsc::WeakSender<EngineCommand>,
 ) -> std::sync::mpsc::Sender<Option<Duration>> {
     let (schedule_tx, schedule_rx) = std::sync::mpsc::channel::<Option<Duration>>();
     let _ = std::thread::Builder::new().name("terminal-animation-timer".into()).spawn(move || {
@@ -814,6 +875,9 @@ fn spawn_animation_timer(
                 },
                 Err(()) => {
                     deadline = None;
+                    let Some(cmd_tx) = cmd_tx.upgrade() else {
+                        break;
+                    };
                     if cmd_tx.blocking_send(EngineCommand::AnimationTick).is_err() {
                         break;
                     }
@@ -828,10 +892,32 @@ fn run_engine_thread(
     session_id: String,
     cols: u16,
     rows: u16,
-    mut rx: mpsc::Receiver<EngineCommand>,
-    animation_cmd_tx: mpsc::Sender<EngineCommand>,
+    rx: mpsc::Receiver<EngineCommand>,
+    animation_cmd_tx: mpsc::WeakSender<EngineCommand>,
     pty_ops: mpsc::UnboundedSender<PtyOp>,
     sink: Arc<dyn EngineOutputSink>,
+) {
+    run_engine_thread_with_clock(
+        session_id,
+        cols,
+        rows,
+        rx,
+        animation_cmd_tx,
+        pty_ops,
+        sink,
+        Instant::now,
+    );
+}
+
+fn run_engine_thread_with_clock<F: FnMut() -> Instant>(
+    session_id: String,
+    cols: u16,
+    rows: u16,
+    mut rx: mpsc::Receiver<EngineCommand>,
+    animation_cmd_tx: mpsc::WeakSender<EngineCommand>,
+    pty_ops: mpsc::UnboundedSender<PtyOp>,
+    sink: Arc<dyn EngineOutputSink>,
+    mut now_fn: F,
 ) {
     let schedule_tx = spawn_animation_timer(animation_cmd_tx);
     let mut engine = match TerminalEngine::new(cols, rows) {
@@ -845,10 +931,12 @@ fn run_engine_thread(
             return;
         },
     };
+    let initial_now = now_fn();
     let mut hidden = false;
     let mut pending_force_full = true;
-    let mut last_frame_at = Instant::now() - HIDDEN_MIN_FRAME_INTERVAL;
+    let mut last_frame_at = initial_now - HIDDEN_MIN_FRAME_INTERVAL;
     let mut last_scrollbar: Option<(u64, u64, u64, bool)> = None;
+    let mut last_scrollbar_sent_at = initial_now - HIDDEN_MIN_FRAME_INTERVAL;
     while let Some(first) = rx.blocking_recv() {
         let mut batch = vec![first];
         while let Ok(next) = rx.try_recv() {
@@ -866,6 +954,7 @@ fn run_engine_thread(
                 EngineCommand::Output(bytes) => {
                     engine.write_output(&bytes);
                     need_frame = true;
+                    need_search_refresh = engine.search_query.is_some();
                 },
                 EngineCommand::Text(text) => {
                     let has_output = !text.is_empty();
@@ -963,6 +1052,7 @@ fn run_engine_thread(
                     if !value {
                         pending_force_full = true;
                         need_frame = true;
+                        need_search_refresh = engine.search_query.is_some();
                     }
                 },
                 EngineCommand::Reset => {
@@ -977,15 +1067,11 @@ fn run_engine_thread(
                     },
                     Err(message) => responses.push(error_json(Some(&session_id), &message)),
                 },
-                EngineCommand::ForceFrame => {
-                    pending_force_full = true;
-                    need_frame = true;
-                },
                 EngineCommand::AnimationTick => {
                     animation_ticked = true;
                 },
                 EngineCommand::Terminated => {
-                    // 先发尾帧，再发 terminated（标志位在下方处理）。
+                    // 先发尾帧，再发 terminated。
                     let flushed = engine.render_wire_frame(&session_id, true);
                     if let Ok(Some(bytes)) = flushed {
                         for image_frame in engine.take_image_frames() {
@@ -1018,7 +1104,10 @@ fn run_engine_thread(
         if !pty_writes.is_empty() {
             let _ = pty_ops.send(PtyOp::Write(pty_writes));
         }
-        if need_search_refresh {
+        let now = now_fn();
+        let may_send_frame =
+            !hidden || now.duration_since(last_frame_at) >= HIDDEN_MIN_FRAME_INTERVAL;
+        if need_search_refresh && may_send_frame {
             if let Some(response) = engine.refresh_search_viewport(&session_id) {
                 responses.push(response.to_string());
             }
@@ -1053,30 +1142,26 @@ fn run_engine_thread(
                 sink.send_text(error_json(Some(&session_id), &message));
             },
         }
-        if need_frame {
-            let now = Instant::now();
-            let may_send =
-                !hidden || now.duration_since(last_frame_at) >= HIDDEN_MIN_FRAME_INTERVAL;
-            if may_send {
-                match engine.render_wire_frame(&session_id, pending_force_full) {
-                    Ok(Some(bytes)) => {
-                        for image_frame in engine.take_image_frames() {
-                            sink.send_binary(image_frame);
-                        }
-                        sink.send_binary(bytes);
-                        pending_force_full = false;
-                        last_frame_at = now;
-                    },
-                    Ok(None) => {
-                        pending_force_full = false;
-                    },
-                    Err(message) => sink.send_text(error_json(Some(&session_id), &message)),
-                }
+        if need_frame && may_send_frame {
+            match engine.render_wire_frame(&session_id, pending_force_full) {
+                Ok(Some(bytes)) => {
+                    for image_frame in engine.take_image_frames() {
+                        sink.send_binary(image_frame);
+                    }
+                    sink.send_binary(bytes);
+                    pending_force_full = false;
+                    last_frame_at = now;
+                },
+                Ok(None) => {},
+                Err(message) => sink.send_text(error_json(Some(&session_id), &message)),
             }
         }
         if let Ok(state) = engine.scrollbar_state() {
-            if last_scrollbar != Some(state) {
+            let scrollbar_may_send =
+                !hidden || now.duration_since(last_scrollbar_sent_at) >= HIDDEN_MIN_FRAME_INTERVAL;
+            if last_scrollbar != Some(state) && scrollbar_may_send {
                 last_scrollbar = Some(state);
+                last_scrollbar_sent_at = now;
                 let (total, offset, len, mouse_tracking) = state;
                 sink.send_text(
                     json!({
@@ -1149,7 +1234,7 @@ impl ByteWriter {
 /// - u8 format（0 RGB / 1 RGBA / 3 GrayAlpha / 4 Gray）
 /// - u32 pixel_bytes_len
 /// - bytes pixels
-pub fn encode_image_frame(session_id: &str, image_id: u32, image: &KittyImage) -> Vec<u8> {
+fn encode_image_frame(session_id: &str, image_id: u32, image: &KittyImage) -> Vec<u8> {
     let mut w = ByteWriter::new();
     w.u8(WIRE_IMAGE_FRAME);
     w.text(session_id);
@@ -1174,7 +1259,10 @@ pub fn encode_image_frame(session_id: &str, image_id: u32, image: &KittyImage) -
 /// - u16 row_count；每行：i32 y, u8 row_flags（bit0 dirty, bit1 selection），
 ///   u16 sel_start, u16 sel_end, u16 cell_count；每 cell：text、u16 flags、
 ///   fg rgb、bg rgb、u8 underline_present + 可选 rgb、u8 selected
-/// - u16 image_count；每 placement：18 × u32/u64 字段（见写入顺序）
+/// - u16 image_count；每 placement 共 19 个字段（protocol、image_id、image_generation、
+///   layer、z、viewport_col、viewport_row、grid_cols、grid_rows、cell_offset_x、
+///   cell_offset_y、pixel_width、pixel_height、source_x、source_y、source_width、
+///   source_height、kitty_placement_id、kitty_kind；各字段编码类型以本函数写入顺序为准）
 /// - u64 image_placements_generation
 pub fn encode_render_frame(session_id: &str, frame: &Frame, full: bool) -> Vec<u8> {
     let mut w = ByteWriter::new();
@@ -1279,7 +1367,7 @@ pub fn encode_render_frame(session_id: &str, frame: &Frame, full: bool) -> Vec<u
 }
 
 /// 将 JSON 键名映射为 libghostty-vt 的 Key 码；未知名称返回 None。
-pub fn key_from_name(name: &str) -> Option<u32> {
+pub(crate) fn key_from_name(name: &str) -> Option<u32> {
     let lower = name.to_ascii_lowercase();
     if lower.chars().count() == 1 {
         let ch = lower.chars().next()?;
@@ -1407,7 +1495,7 @@ pub fn key_from_name(name: &str) -> Option<u32> {
 }
 
 /// 将修改键名数组解析为 libghostty-vt 的 mods 位掩码。
-pub fn parse_mods(value: Option<&Value>) -> u16 {
+pub(crate) fn parse_mods(value: Option<&Value>) -> u16 {
     let Some(value) = value else {
         return 0;
     };
@@ -1565,6 +1653,31 @@ mod tests {
         assert!(!engine.terminal.mode_enabled(2004).expect("mode query"));
         engine.write_output(b"\x1b[?2004h");
         assert!(engine.terminal.mode_enabled(2004).expect("mode query"));
+    }
+
+    #[test]
+    fn engine_encodes_win32_key_records_only_with_client_metadata() {
+        let mut engine = TerminalEngine::new(20, 4).expect("engine");
+        let win32 = Win32Key {
+            virtual_key: 0x43,
+            scan_code: 0x2E,
+            extended: false,
+            has_unicode_char: true,
+            unicode_char: 99,
+        };
+        let input = KeyInput {
+            key: keys::C,
+            action: KeyAction::Press,
+            mods: mods::MODS_CTRL,
+            utf8: None,
+            unshifted: Some('c' as u32),
+            composing: false,
+            win32: Some(win32),
+        };
+        let encoded = engine.encode_key(&input).expect("win32 key");
+        assert_eq!(encoded, b"\x1b[67;46;99;1;8;1_");
+        let plain = KeyInput { win32: None, ..input };
+        assert_eq!(engine.encode_key(&plain).expect("vt key"), vec![0x03]);
     }
 
     #[test]
@@ -1961,10 +2074,199 @@ mod tests {
         assert!(engine.take_image_frames().is_empty());
     }
 
+    enum SinkMessage {
+        Text(String),
+        Binary(Vec<u8>),
+    }
+
+    struct RecordingSink(Mutex<std::sync::mpsc::Sender<SinkMessage>>);
+
+    impl EngineOutputSink for RecordingSink {
+        fn send_text(&self, text: String) {
+            let _ = self.0.lock().unwrap().send(SinkMessage::Text(text));
+        }
+
+        fn send_binary(&self, bytes: Vec<u8>) {
+            let _ = self.0.lock().unwrap().send(SinkMessage::Binary(bytes));
+        }
+    }
+
+    fn recv_until_binary(
+        rx: &std::sync::mpsc::Receiver<SinkMessage>,
+    ) -> (Vec<u8>, Vec<SinkMessage>) {
+        let mut seen = Vec::new();
+        loop {
+            let message = rx.recv_timeout(Duration::from_secs(5)).expect("sink message");
+            if let SinkMessage::Binary(bytes) = &message {
+                let bytes = bytes.clone();
+                seen.push(message);
+                return (bytes, seen);
+            }
+            seen.push(message);
+        }
+    }
+
+    fn recv_until_json(
+        rx: &std::sync::mpsc::Receiver<SinkMessage>,
+        wanted: impl Fn(&Value) -> bool,
+    ) -> (Value, Vec<SinkMessage>) {
+        let mut seen = Vec::new();
+        loop {
+            let message = rx.recv_timeout(Duration::from_secs(5)).expect("sink message");
+            let matched = match &message {
+                SinkMessage::Text(text) => {
+                    serde_json::from_str::<Value>(text).ok().filter(|value| wanted(value))
+                },
+                SinkMessage::Binary(_) => None,
+            };
+            seen.push(message);
+            if let Some(value) = matched {
+                return (value, seen);
+            }
+        }
+    }
+
+    #[test]
+    fn hidden_scrollbar_and_frames_throttle_until_window_or_visible() {
+        let (cmd_tx, cmd_rx) = mpsc::channel(64);
+        let (pty_tx, _pty_rx) = mpsc::unbounded_channel();
+        let (out_tx, out_rx) = std::sync::mpsc::channel();
+        let sink = Arc::new(RecordingSink(Mutex::new(out_tx)));
+        let clock = Arc::new(Mutex::new(Instant::now()));
+        let clock_thread = Arc::clone(&clock);
+        let t0 = *clock.lock().unwrap();
+        let animation_tx = cmd_tx.downgrade();
+        let thread = std::thread::spawn(move || {
+            run_engine_thread_with_clock(
+                "s1".into(),
+                20,
+                4,
+                cmd_rx,
+                animation_tx,
+                pty_tx,
+                sink,
+                move || *clock_thread.lock().unwrap(),
+            );
+        });
+
+        let is_kind = |kind: &'static str| {
+            move |value: &Value| value.get("kind").and_then(Value::as_str) == Some(kind)
+        };
+        cmd_tx.try_send(EngineCommand::Output(b"hello".to_vec())).unwrap();
+        let (baseline, _) = recv_until_json(&out_rx, is_kind("scrollbar"));
+        let baseline_total = baseline["total"].as_u64().expect("total");
+        assert_eq!(baseline["len"].as_u64(), Some(4));
+
+        // 隐藏后 10ms（小于 200ms 窗口）写入大量输出：渲染帧与 scrollbar 都应被节流。
+        *clock.lock().unwrap() = t0 + Duration::from_millis(10);
+        let lines: String = (0..30).map(|index| format!("LINE_{index}\r\n")).collect();
+        cmd_tx.try_send(EngineCommand::SetHidden(true)).unwrap();
+        cmd_tx.try_send(EngineCommand::Output(lines.into_bytes())).unwrap();
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, first_hidden) = recv_until_json(&out_rx, is_kind("search"));
+        // 第二个 Search 作为屏障：若上一轮末尾误发帧/scrollbar，会排在本回执之前。
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, second_hidden) = recv_until_json(&out_rx, is_kind("search"));
+        for message in first_hidden.iter().chain(second_hidden.iter()) {
+            match message {
+                SinkMessage::Binary(_) => {
+                    panic!("hidden session emitted a render frame inside throttle")
+                },
+                SinkMessage::Text(text) => {
+                    if let Ok(value) = serde_json::from_str::<Value>(text) {
+                        assert_ne!(
+                            value.get("kind").and_then(Value::as_str),
+                            Some("scrollbar"),
+                            "hidden session emitted scrollbar inside throttle: {text}"
+                        );
+                    }
+                },
+            }
+        }
+
+        // 仍隐藏、时钟推进到 199ms：未满 200ms 窗口，下一批次仍不发帧与 scrollbar。
+        *clock.lock().unwrap() = t0 + Duration::from_millis(199);
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, boundary_before) = recv_until_json(&out_rx, is_kind("search"));
+        // 第二个 Search 作为屏障：若 199ms 批次末尾误发帧/scrollbar，会排在第二条回执之前。
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, boundary_after) = recv_until_json(&out_rx, is_kind("search"));
+        for message in boundary_before.iter().chain(boundary_after.iter()) {
+            match message {
+                SinkMessage::Binary(_) => {
+                    panic!("hidden session emitted a frame before the throttle window elapsed")
+                },
+                SinkMessage::Text(text) => {
+                    if let Ok(value) = serde_json::from_str::<Value>(text) {
+                        assert_ne!(
+                            value.get("kind").and_then(Value::as_str),
+                            Some("scrollbar"),
+                            "hidden session emitted scrollbar before the throttle window elapsed: {text}"
+                        );
+                    }
+                },
+            }
+        }
+
+        // 仍隐藏、时钟越过 200ms 窗口后下一批次补发最新帧与最新 scrollbar。
+        *clock.lock().unwrap() = t0 + Duration::from_millis(210);
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (window_scrollbar, window_seen) = recv_until_json(&out_rx, |value| {
+            value.get("kind").and_then(Value::as_str) == Some("scrollbar")
+                && value["total"].as_u64().unwrap_or(0) > baseline_total
+        });
+        assert!(window_scrollbar["offset"].as_u64().unwrap_or(0) > 0);
+        let window_rendered: Vec<String> = window_seen
+            .iter()
+            .filter_map(|message| match message {
+                SinkMessage::Binary(bytes) => Some(
+                    decode_frame_rows(bytes)
+                        .into_iter()
+                        .map(|(_, text)| text)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                ),
+                SinkMessage::Text(_) => None,
+            })
+            .collect();
+        assert!(
+            window_rendered.iter().any(|text| text.contains("LINE_29")),
+            "window-expired hidden flush must render pending output: {window_rendered:?}"
+        );
+
+        // 恢复可见后立即强制补发完整帧（最新 scrollbar 已在窗口到期时发送）。
+        *clock.lock().unwrap() = t0 + Duration::from_millis(250);
+        cmd_tx.try_send(EngineCommand::SetHidden(false)).unwrap();
+        let (visible_frame, _) = recv_until_binary(&out_rx);
+        let visible_text = decode_frame_rows(&visible_frame)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            visible_text.contains("LINE_29"),
+            "visible frame must contain pending output: {visible_text}"
+        );
+
+        cmd_tx.try_send(EngineCommand::Shutdown).unwrap();
+        drop(cmd_tx);
+        thread.join().unwrap();
+    }
+
     #[test]
     fn animation_timer_fires_once_per_delay_until_cancelled() {
         let (cmd_tx, mut cmd_rx) = mpsc::channel(8);
-        let schedule = spawn_animation_timer(cmd_tx);
+        let schedule = spawn_animation_timer(cmd_tx.downgrade());
         let _ = schedule.send(Some(Duration::from_millis(1)));
         assert!(matches!(cmd_rx.blocking_recv(), Some(EngineCommand::AnimationTick)));
         std::thread::sleep(Duration::from_millis(30));
@@ -1973,6 +2275,165 @@ mod tests {
         let _ = schedule.send(Some(Duration::from_millis(1)));
         assert!(matches!(cmd_rx.blocking_recv(), Some(EngineCommand::AnimationTick)));
         drop(schedule);
+        drop(cmd_tx);
+    }
+
+    #[test]
+    fn animation_timer_does_not_keep_engine_queue_open() {
+        let (cmd_tx, mut cmd_rx) = mpsc::channel(8);
+        let schedule = spawn_animation_timer(cmd_tx.downgrade());
+        drop(cmd_tx);
+        let _ = schedule.send(Some(Duration::from_millis(1)));
+        assert!(cmd_rx.blocking_recv().is_none());
+    }
+
+    #[test]
+    fn engine_enables_mouse_tracking_encoder_options() {
+        let mut engine = TerminalEngine::new(20, 4).expect("engine");
+        engine.write_output(b"\x1b[?1003h\x1b[?1006h");
+        let geometry = MouseGeometryInput {
+            screen_width: 800.0,
+            screen_height: 600.0,
+            cell_width: 10.0,
+            cell_height: 20.0,
+            padding_top: 0.0,
+            padding_bottom: 0.0,
+            padding_left: 0.0,
+            padding_right: 0.0,
+        };
+        let motion = |x: f32, y: f32, button: Option<MouseButton>| MouseInput {
+            action: MouseAction::Motion,
+            button,
+            mods: 0,
+            x,
+            y,
+            geometry: Some(geometry),
+        };
+        let press = MouseInput {
+            action: MouseAction::Press,
+            button: Some(MouseButton::Left),
+            mods: 0,
+            x: 15.0,
+            y: 25.0,
+            geometry: Some(geometry),
+        };
+        let release = MouseInput {
+            action: MouseAction::Release,
+            button: Some(MouseButton::Left),
+            mods: 0,
+            x: 15.0,
+            y: 25.0,
+            geometry: Some(geometry),
+        };
+        let _ = engine.encode_mouse(&press).expect("press");
+        assert!(
+            !engine
+                .encode_mouse(&motion(45.0, 25.0, Some(MouseButton::Left)))
+                .expect("new cell motion")
+                .is_empty(),
+            "dragging into a new cell should report motion"
+        );
+        assert!(
+            engine
+                .encode_mouse(&motion(46.0, 26.0, Some(MouseButton::Left)))
+                .expect("same cell motion")
+                .is_empty(),
+            "motion in the same cell should be skipped when track_last_cell is enabled"
+        );
+        assert!(
+            !engine
+                .encode_mouse(&motion(900.0, 700.0, Some(MouseButton::Left)))
+                .expect("outside motion")
+                .is_empty(),
+            "motion outside the viewport must still be reported while a button is pressed"
+        );
+        // 回到不同单元格后释放：按钮计数归零，随后无权按钮的视口外 motion 不再上报。
+        let _ = engine
+            .encode_mouse(&motion(45.0, 25.0, Some(MouseButton::Left)))
+            .expect("inside reset");
+        let _ = engine.encode_mouse(&release).expect("release");
+        assert!(
+            engine
+                .encode_mouse(&motion(900.0, 700.0, None))
+                .expect("outside motion after release")
+                .is_empty(),
+            "released button must clear any_button_pressed"
+        );
+    }
+
+    #[test]
+    fn engine_encodes_cell_mouse_with_scaled_fractional_geometry() {
+        let mut engine = TerminalEngine::new(20, 4).expect("engine");
+        engine.write_output(b"\x1b[?1003h\x1b[?1006h");
+        let geometry = MouseGeometryInput {
+            screen_width: 400.5,
+            screen_height: 300.25,
+            cell_width: 7.6171875,
+            cell_height: 15.0,
+            padding_top: 0.0,
+            padding_bottom: 0.0,
+            padding_left: 0.0,
+            padding_right: 0.0,
+        };
+        let press = MouseInput {
+            action: MouseAction::Press,
+            button: Some(MouseButton::Left),
+            mods: 0,
+            x: 7.8,
+            y: 1.0,
+            geometry: Some(geometry),
+        };
+        let bytes = engine.encode_mouse(&press).expect("cell mouse encode");
+        assert_eq!(String::from_utf8(bytes).unwrap(), "\x1b[<0;2;1M");
+    }
+
+    #[test]
+    fn engine_encodes_sgr_pixels_with_unscaled_coordinates() {
+        let mut engine = TerminalEngine::new(20, 4).expect("engine");
+        engine.write_output(b"\x1b[?1003h\x1b[?1016h");
+        let geometry = MouseGeometryInput {
+            screen_width: 800.5,
+            screen_height: 600.25,
+            cell_width: 7.6171875,
+            cell_height: 15.0,
+            padding_top: 0.0,
+            padding_bottom: 0.0,
+            padding_left: 1.0,
+            padding_right: 0.0,
+        };
+        let press = MouseInput {
+            action: MouseAction::Press,
+            button: Some(MouseButton::Left),
+            mods: 0,
+            x: 15.3,
+            y: 25.5,
+            geometry: Some(geometry),
+        };
+        let bytes = engine.encode_mouse(&press).expect("sgr pixels encode");
+        assert_eq!(String::from_utf8(bytes).unwrap(), "\x1b[<0;14;26M");
+    }
+
+    #[test]
+    fn refresh_search_viewport_returns_matches_for_new_viewport() {
+        let mut engine = TerminalEngine::new(20, 4).expect("engine");
+        let mut lines = String::new();
+        for i in 0..30 {
+            lines.push_str(&format!("alpha line {i}\r\n"));
+        }
+        engine.write_output(lines.as_bytes());
+        engine.search_query = Some("alpha".into());
+        engine.search_index = Some(0);
+        let response = engine.refresh_search_viewport("pty_test").expect("search response");
+        assert_eq!(response["kind"], "search");
+        assert_eq!(response["total"], 30);
+        let visible = response["matches"].as_array().expect("matches").len();
+        assert!(visible > 0 && visible < 30, "viewport matches should be filtered: {response}");
+        // 滚动到顶部后刷新应返回顶部行的匹配坐标。
+        engine.scroll(ScrollCommand::Top).expect("scroll top");
+        let top = engine.refresh_search_viewport("pty_test").expect("search response");
+        let matches = top["matches"].as_array().expect("matches");
+        assert!(!matches.is_empty());
+        assert_eq!(matches[0]["start"]["y"], 0);
     }
 
     #[test]

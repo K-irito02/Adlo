@@ -86,6 +86,6 @@ Adlo 当前终端由 xterm.js 在 WebView 主线程内同时承担 VT 解析、�
 ## Further Notes
 
 - 已落盘架构决策：[ADR 0057](../../adr/0057-terminal-engine-libghostty-vt.md)；术语见 [GLOSSARY.md](../../../GLOSSARY.md) 的「终端引擎」「终端渲染器」。
-- 进度与决策记录：[progress-2026-12-22-012736.md](../../root-cause-to-close/2026-12/progress-2026-12-22-012736.md)。
+- 进度与决策记录：[progress-2026-12-22-184758.md](../../root-cause-to-close/2026-12/progress-2026-12-22-184758.md)。
 - 参考实现：JetBrains 2026.3 终端（libghostty 解析/状态 + IDE 渲染集成）、KDE Kwi（libghostty-vt + KPty + Qt Scene Graph）、Ghostling（官方最小 C demo）、Ghostel（Emacs 宿主渲染）。
 - 关键风险：自建渲染器的字体 shaping/连字与 WebGL2/Canvas2D 一致性、IME 在 WebView2 的真实行为、二进制帧协议与隐藏会话节流、原生 DLL 打包/加载与升级校验；这些必须在工单验收和真实桌面实测中逐项关闭。

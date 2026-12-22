@@ -6,8 +6,6 @@ pub enum Error {
     Result(i32),
     #[error("invalid argument: {0}")]
     InvalidArgument(&'static str),
-    #[error("PNG decode failed: {0}")]
-    Png(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

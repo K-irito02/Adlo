@@ -1,0 +1,12 @@
+{
+  "scopes": [
+    "frontend-ipc-bridge",
+    "frontend-shell-files",
+    "frontend-terminal-renderer",
+    "frontend-terminal-view",
+    "rust-ghostty-vt",
+    "rust-pty",
+    "rust-server",
+    "vendor-packaging"
+  ]
+}

@@ -1,5 +1,7 @@
 # 交互式终端功能 — 经验教训
 
+> 历史记录（早期 Phase 2 的 xterm.js + SSE 方案）：现行终端为 libghostty-vt 引擎 + 自建渲染器，见 [终端架构](../../architecture/features/terminal.md)。
+
 ## 最终决策
 方案二（Xterm.js + PTY）已在 Phase 2 实施完成。
 

@@ -1,7 +1,7 @@
 import type { TerminalCursor, TerminalRgb } from '@shared/ipc/terminal-protocol';
 import type { TerminalScreen } from '../model/terminalScreen';
 import type { TerminalMetrics, TerminalRenderTheme } from './terminalFont';
-import { cellFontString, resolveCellStyle, rgbCss } from './terminalFont';
+import { cellFontString, rgbCss } from './terminalFont';
 import type { TerminalSelection } from '../model/terminalSelection';
 import { selectionRowRange } from '../model/terminalSelection';
 import type { TerminalImageResource } from '../model/terminalImageCache';
@@ -18,10 +18,16 @@ import {
   type TerminalRenderer,
   type TerminalSearchHighlight,
 } from './terminalRendererTypes';
-import { parseCssColor } from './terminalCanvas2dRenderer';
+import { parseCssColor, parseCssColorWithAlpha } from './terminalCanvas2dRenderer';
 
 const ATLAS_SIZE = 2048;
 const TEXTURE_PADDING = 1;
+
+/** 按图集宽度安全上限限制同款式 run 的列数，超长行拆成多个 tile 分块绘制。 */
+function maxAtlasRunColumns(metrics: TerminalMetrics): number {
+  const deviceCellWidth = Math.max(1, metrics.cellWidth * metrics.dpr);
+  return Math.max(1, Math.floor(((ATLAS_SIZE - TEXTURE_PADDING * 2) * 0.9) / deviceCellWidth));
+}
 
 interface AtlasTile {
   sx: number;
@@ -148,12 +154,13 @@ function prepareFrameTiles(
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const generation = atlas.resetGeneration;
     let restarted = false;
+    const maxColumns = maxAtlasRunColumns(metrics);
     for (let y = 0; y < screen.rows && !restarted; y += 1) {
       const row = screen.rowsData[y];
       if (!row) {
         continue;
       }
-      for (const run of buildTextRuns(row.cells, metrics)) {
+      for (const run of buildTextRuns(row.cells, metrics, metrics.ligatures, maxColumns)) {
         if (run.style.invisible) {
           continue;
         }
@@ -207,7 +214,6 @@ void main() {
 `;
 
 const FLOATS_PER_VERTEX = 8;
-const FLOATS_PER_QUAD = FLOATS_PER_VERTEX * 6;
 
 type VertexSink = number[];
 
@@ -331,10 +337,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
   private readonly uAtlas: WebGLUniformLocation | null;
   private readonly uMode: WebGLUniformLocation | null;
   private readonly atlas: RunAtlas;
-  private readonly imageTextures = new Map<
-    number,
-    { generation: number; texture: WebGLTexture; width: number; height: number }
-  >();
+  private readonly imageTextures = new Map<number, { generation: number; texture: WebGLTexture }>();
   private width = 0;
   private height = 0;
   private dpr = 1;
@@ -413,14 +416,9 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       event.preventDefault();
       onContextLost?.();
     };
-    const handleContextRestored = (): void => {
-      onContextLost?.();
-    };
     canvas.addEventListener('webglcontextlost', handleContextLost, false);
-    canvas.addEventListener('webglcontextrestored', handleContextRestored, false);
     this.disposeListeners = () => {
       canvas.removeEventListener('webglcontextlost', handleContextLost, false);
-      canvas.removeEventListener('webglcontextrestored', handleContextRestored, false);
     };
     host.appendChild(canvas);
   }
@@ -471,7 +469,9 @@ export class TerminalWebglRenderer implements TerminalRenderer {
     const solidDecor: VertexSink = [];
     const solidCursor: VertexSink = [];
     const { cellWidth, cellHeight, baseline } = metrics;
-    const selectionColor = parseCssColor(theme.selection);
+    const parsedSelection = parseCssColorWithAlpha(theme.selection);
+    const selectionColor = parsedSelection?.rgb ?? { r: 38, g: 79, b: 120 };
+    const selectionAlpha = parsedSelection?.alpha ?? 1;
     const defaultBg = rgbCss(screen.colors.background);
 
     for (let y = 0; y < screen.rows; y += 1) {
@@ -481,8 +481,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       }
       const top = y * cellHeight;
       for (const bgRun of buildBackgroundRuns(row.cells)) {
-        const cell = row.cells[bgRun.x];
-        if (!cell || bgRun.bg === defaultBg) {
+        if (bgRun.bgCss === defaultBg) {
           continue;
         }
         pushQuad(
@@ -492,7 +491,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
           bgRun.columns * cellWidth,
           cellHeight,
           [0, 0, 0, 0],
-          rgba(cell.bg),
+          rgba(bgRun.bg),
         );
       }
       const localRange = selectionRowRange(selection ?? null, y, screen.cols);
@@ -504,7 +503,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
           (localRange.end - localRange.start + 1) * cellWidth,
           cellHeight,
           [0, 0, 0, 0],
-          rgba(selectionColor, 0.72),
+          rgba(selectionColor, selectionAlpha),
         );
       }
       if (search) {
@@ -549,11 +548,16 @@ export class TerminalWebglRenderer implements TerminalRenderer {
             cellWidth,
             cellHeight,
             [0, 0, 0, 0],
-            rgba(selectionColor, 0.72),
+            rgba(selectionColor, selectionAlpha),
           );
         }
       }
-      for (const run of buildTextRuns(row.cells, metrics)) {
+      for (const run of buildTextRuns(
+        row.cells,
+        metrics,
+        metrics.ligatures,
+        maxAtlasRunColumns(metrics),
+      )) {
         const style = run.style;
         if (style.invisible) {
           continue;
@@ -739,8 +743,6 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       this.imageTextures.set(imageId, {
         generation: resource.generation,
         texture,
-        width: resource.width,
-        height: resource.height,
       });
     }
     return active;
@@ -818,5 +820,3 @@ export class TerminalWebglRenderer implements TerminalRenderer {
     }
   }
 }
-
-export { resolveCellStyle, FLOATS_PER_QUAD };

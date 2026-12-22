@@ -1,5 +1,7 @@
 # 终端系统
 
+> 历史文档（xterm.js 时期）：现行终端已迁移到 Rust `libghostty-vt` 终端引擎 + 前端自建渲染器，当前文件地图与生命周期见 [架构：终端](../../../architecture/features/terminal.md)、[ADR 0057](../../../adr/0057-terminal-engine-libghostty-vt.md)。本文保留迁移前的终端子系统分析供溯源，下列文件、路径与接口多数已变更或删除。
+
 ## 整体架构
 
 ```

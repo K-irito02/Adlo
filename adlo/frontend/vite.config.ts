@@ -222,23 +222,13 @@ export default defineConfig({
           if (id.includes('zustand')) {
             return 'vendor-zustand';
           }
-          if (
-            id.includes('markdown-it') ||
-            id.includes('react-markdown') ||
-            id.includes('remark-gfm')
-          ) {
+          if (id.includes('markdown-it')) {
             return 'vendor-markdown';
           }
           if (id.includes('pdfjs-dist')) {
             return 'vendor-pdf';
           }
-          if (id.includes('highlight.js') || id.includes('highlight.js/')) {
-            return 'vendor-highlight';
-          }
-          if (id.includes('mammoth')) {
-            return 'vendor-mammoth';
-          }
-          if (id.includes('motion') || id.includes('framer-motion')) {
+          if (id.includes('motion')) {
             return 'vendor-motion';
           }
           return undefined;

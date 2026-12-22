@@ -80,7 +80,7 @@
 
 - [0050 终端 PTY 使用随包 OpenConsole（conpty.dll）透传原始 VT](./0050-terminal-pty-uses-bundled-openconsole.md) — 关掉 in-box conhost 重绘；`dwFlags=0` 即 passthrough；失败回退 in-box；x64 随包，其它架构回退
 - [0051 终端拖拽缩放冻结网格，光标行由模拟器重排](./0051-terminal-resize-freeze-and-cursor-reflow.md) — **已废弃**（冻结策略由 0058 取代；xterm 路径已由 0057 删除）
-- [0052 终端输出合批与有界背压](./0052-terminal-output-coalescing-and-backpressure.md) — 32 KiB/8 ms 合批；WS 出站有界（背压到 PTY）；前端按可见性给解析预算；生产保留性能计数（自动采样策略见 0056）
+- [0052 终端输出合批与有界背压](./0052-terminal-output-coalescing-and-backpressure.md) — 32 KiB/8 ms 合批；WS 出站有界（背压到 PTY）；前端 xterm 解析预算与渲染器决定已由 0057 取代；生产保留性能计数（自动采样策略见 0056）
 - [0057 终端引擎迁移到 Rust 原生 libghostty-vt，前端自建渲染器](./0057-terminal-engine-libghostty-vt.md) — 引擎在 adl-server，官方预编译 DLL 1.1.0 + 校验/源码锁；前端 WebGL2+Canvas2D 自建渲染（含连字、Kitty 图形、搜索、无障碍）；一次性切换删除 xterm
 - [0058 终端连续 resize 与滚动交互按 Ghostty 模型收敛](./0058-terminal-continuous-resize-and-smooth-scroll.md) — 去掉 120ms 冻结改为 rAF 连续合并；滚动条本地乐观浮点预览 + 行去重 + 松手确认；滚轮帧内聚合；WebGL2 图集 tile 级 texSubImage2D
 - [0059 终端光标闪烁、输入回底、拖拽增益与菜单外点关闭对齐 Ghostty 默认](./0059-terminal-cursor-blink-scroll-and-menu-behavior.md) — 后端默认 mode 12 开启；聚焦 600ms 闪烁、失焦静态空心、预编辑实心；输入/粘贴回底而纯输出不回；滚动条 1.5× 增益；菜单外点用 pointerdown 捕获

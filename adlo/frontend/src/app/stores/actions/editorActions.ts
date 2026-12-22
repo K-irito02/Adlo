@@ -405,7 +405,18 @@ const pendingTreeFollowTargets = new Map<string, WatchTarget>();
 const treeFollowInFlight = new Set<string>();
 
 async function runTreeFollowTask(get: () => StoreState, target: WatchTarget): Promise<void> {
-  if (get().workspaceTrees[target.id] === undefined) {
+  const state = get();
+  const tree = state.workspaceTrees[target.id];
+  if (tree === undefined) {
+    pendingTreeFollowTargets.delete(target.id);
+    return;
+  }
+  if (!isFilesPanelVisible(state)) {
+    // 批次可能到达于 400ms 防抖窗口内、真正执行前用户已切走/折叠文件面板；只记脏待回显补刷。
+    pendingTreeFollowTargets.set(target.id, target);
+    return;
+  }
+  if (treeNodeCount(tree) > AUTO_FOLLOW_TREE_NODE_LIMIT) {
     pendingTreeFollowTargets.delete(target.id);
     return;
   }
@@ -422,11 +433,19 @@ async function runTreeFollowTask(get: () => StoreState, target: WatchTarget): Pr
   } finally {
     treeFollowInFlight.delete(target.id);
     const queued = pendingTreeFollowTargets.get(target.id);
-    if (queued && isFilesPanelVisible(get())) {
-      pendingTreeFollowTargets.delete(target.id);
-      scheduleExternalFollow(get, `tree:${queued.id}`, () => {
-        void runTreeFollowTask(get, queued);
-      });
+    if (queued) {
+      const queuedState = get();
+      const queuedTree = queuedState.workspaceTrees[queued.id];
+      if (isFilesPanelVisible(queuedState)) {
+        if (queuedTree === undefined || treeNodeCount(queuedTree) > AUTO_FOLLOW_TREE_NODE_LIMIT) {
+          pendingTreeFollowTargets.delete(queued.id);
+        } else {
+          pendingTreeFollowTargets.delete(target.id);
+          scheduleExternalFollow(get, `tree:${queued.id}`, () => {
+            void runTreeFollowTask(get, queued);
+          });
+        }
+      }
     }
   }
 }

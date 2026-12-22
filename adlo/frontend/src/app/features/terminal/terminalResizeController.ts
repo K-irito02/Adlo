@@ -32,8 +32,6 @@ export interface TerminalResizeTiming {
 export interface TerminalResizeControllerOptions {
   /** 测试注入调度；缺省使用 rAF。 */
   timing?: Partial<TerminalResizeTiming>;
-  /** 网格尺寸实际变化并提交时回调（用于日志）。 */
-  onMeasure?: (dims: TerminalGridViewport) => void;
 }
 
 const defaultTiming: TerminalResizeTiming = {
@@ -55,7 +53,7 @@ export class TerminalResizeController {
 
   constructor(
     private readonly target: TerminalResizeTarget,
-    private readonly options: TerminalResizeControllerOptions = {},
+    options: TerminalResizeControllerOptions = {},
   ) {
     this.timing = { ...defaultTiming, ...options.timing };
   }
@@ -75,7 +73,7 @@ export class TerminalResizeController {
     });
   };
 
-  /** 取消挂起的帧/定时器并失效（卸载或实例释放时调用）。 */
+  /** 取消挂起的帧并失效（卸载或实例释放时调用）。 */
   dispose = (): void => {
     if (this.disposed) {
       return;
@@ -104,7 +102,6 @@ export class TerminalResizeController {
       return;
     }
     this.lastGrid = { cols: dims.cols, rows: dims.rows };
-    this.options.onMeasure?.(this.lastGrid);
     this.target.apply(this.lastGrid);
   };
 }

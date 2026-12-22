@@ -45,10 +45,6 @@ export class TerminalScreen {
   colors: TerminalColors = DEFAULT_COLORS;
   rowsData: TerminalRow[] = [];
   images: TerminalImagePlacement[] = [];
-  imagePlacementsGeneration = 0;
-  revision = 0;
-  /** 本次 applyFrame 实际变更的行（供增量重绘使用）；空数组表示需全量重绘。 */
-  dirtyRows: number[] = [];
 
   constructor(cols = 80, rows = 24) {
     this.cols = cols;
@@ -72,7 +68,6 @@ export class TerminalScreen {
     }
     this.cursor = { ...frame.cursor };
     this.images = frame.images;
-    this.imagePlacementsGeneration = frame.imagePlacementsGeneration;
 
     const normalizeCells = (cells: TerminalCell[]): TerminalCell[] => {
       if (cells.length === this.cols) {
@@ -87,7 +82,6 @@ export class TerminalScreen {
       return cells;
     };
 
-    const nextDirty: number[] = [];
     if (resetGrid) {
       this.cols = frame.cols;
       this.rows = frame.rows;
@@ -109,9 +103,7 @@ export class TerminalScreen {
         }
       }
       this.rowsData = nextRows as TerminalRow[];
-      this.dirtyRows = [];
     } else {
-      this.dirtyRows = [];
       for (const row of frame.rowsData) {
         if (!Number.isInteger(row.y) || row.y < 0 || row.y >= this.rows) {
           continue;
@@ -122,16 +114,7 @@ export class TerminalScreen {
           selection: row.selection,
           cells: normalizeCells(row.cells),
         };
-        nextDirty.push(row.y);
       }
-    }
-    if (frame.full || resized) {
-      this.revision += 1;
-    } else if (nextDirty.length > 0) {
-      this.dirtyRows = nextDirty;
-      this.revision += 1;
-    } else if (frame.dirty !== 0) {
-      this.revision += 1;
     }
   }
 

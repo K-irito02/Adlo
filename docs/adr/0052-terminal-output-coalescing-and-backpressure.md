@@ -1,5 +1,7 @@
 # 终端输出合批与有界背压
 
+> 2026-12-22 更新：前端 xterm 解析预算与渲染器相关决定（决定 3、决定 5 及相应 xterm 解析/渲染后果）已随 [ADR 0057](./0057-terminal-engine-libghostty-vt.md) 迁移到 libghostty-vt + 自建渲染器而废止；PTY 层合批与 WS 出站有界背压（决定 1、2）继续有效。
+
 ## 背景
 
 ConPTY 透传模式下，子进程每写一次控制台就对应一次很小的 PTY 读取。2026-12-13 在真实 PTY 上实测 `cmd type`：2.39 MB 输出被拆成 **14811 个 WS 帧**（平均 161 B/帧），约 **7358 帧/秒**。旧链路每一帧都要在后端做一次 `serde_json` 编码、进入无界队列、由发送任务逐条 `feed` 并各自带一个 5 s 超时定时器；前端再逐帧 `JSON.parse` + 分发 + 写入 xterm。这些工作都在 WebView 主线程上，构建输出或 TUI 重绘时会持续抢占输入与悬停反馈。
@@ -32,7 +34,7 @@ ConPTY 透传模式下，子进程每写一次控制台就对应一次很小的 
 
 ## 相关
 
-- 代码：`adlo/crates/pty/src/coalesce.rs`、`adlo/crates/pty/src/session_manager.rs`、`adlo/crates/server/src/pty_ws.rs`、`adlo/frontend/src/app/features/terminal/terminalXtermPool.ts`、`terminalPerfCounters.ts`、`adlo/frontend/src/app/utils/appPerfMetrics.ts`
+- 代码：`adlo/crates/pty/src/coalesce.rs`、`adlo/crates/pty/src/session_manager.rs`、`adlo/crates/server/src/pty_ws.rs`、`adlo/frontend/src/app/features/terminal/terminalPerfCounters.ts`、`adlo/frontend/src/app/utils/appPerfMetrics.ts`
 - 架构：[terminal.md](../architecture/features/terminal.md#输出合批与背压)
 - 实测手册：[v0.1.6-terminal-perf-test.md](../performance/v0.1.6-terminal-perf-test.md)；自动遥测：[auto-perf-telemetry-handoff.md](../performance/auto-perf-telemetry-handoff.md)
 - 前序决策：[0051 终端拖拽缩放冻结网格](./0051-terminal-resize-freeze-and-cursor-reflow.md)、[0050 终端 PTY 使用随包 OpenConsole](./0050-terminal-pty-uses-bundled-openconsole.md)

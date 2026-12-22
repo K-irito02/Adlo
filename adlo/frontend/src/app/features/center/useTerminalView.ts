@@ -11,7 +11,6 @@ export interface UseTerminalViewReturn {
   setTerminalMenuOpen: Dispatch<SetStateAction<boolean>>;
   terminalMenuRef: RefObject<HTMLDivElement | null>;
   terminalMenuItems: TerminalMenuItem[];
-  panes: TerminalPane[];
   activePane?: TerminalPane;
   handleAddPane: () => void;
   handleClosePane: (paneId: string) => void;
@@ -22,8 +21,13 @@ export interface UseTerminalViewReturn {
   handleSwapPanes: (a: string, b: string) => void;
   /** 自定义布局卡片：写入窗格标注（限 1 码点，复用 `terminalUpdatePane`） */
   handlePaneLabelChange: (paneId: string, label: string) => void;
-  handleTerminalData: (paneId: string, data: string) => void;
-  handleTerminalResize: (paneId: string, cols: number, rows: number) => void;
+  handleTerminalResize: (
+    paneId: string,
+    cols: number,
+    rows: number,
+    cellWidth?: number,
+    cellHeight?: number,
+  ) => void;
   layout: TerminalPaneLayout;
   setMode: (mode: PaneLayoutMode) => void;
   resetAuto: () => void;
@@ -63,7 +67,7 @@ export function useTerminalView(
     paneIds,
   });
 
-  const { handleTerminalData, handleTerminalResize } = tabActions;
+  const { handleTerminalResize } = tabActions;
   const {
     handleAddPane,
     handleClosePane,
@@ -79,7 +83,6 @@ export function useTerminalView(
     setTerminalMenuOpen,
     terminalMenuRef,
     terminalMenuItems,
-    panes,
     activePane,
     handleAddPane,
     handleClosePane,
@@ -87,7 +90,6 @@ export function useTerminalView(
     handleReorderPanes,
     handleSwapPanes,
     handlePaneLabelChange,
-    handleTerminalData,
     handleTerminalResize,
     layout,
     setMode,

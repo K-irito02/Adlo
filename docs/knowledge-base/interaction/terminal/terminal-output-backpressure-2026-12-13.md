@@ -57,5 +57,5 @@ ConPTY 透传下 1 行输出 ≈ 1 次很小的读取；旧实现每块都 `serd
 
 - 帧数/均值法：同一 `cmd type` 负载，合批正常时平均帧为 KiB 级；无合批时接近行数、均值数百字节。
 - 长时退化：自动遥测默认关闭；本地测试构建/dev 显式开启（`ADL_PERF_TELEMETRY=1` / `--perf-telemetry`）时写 `<数据根>/logs/perf-logs-*.jsonl`（10s 一条、2h 窗、保留 12 个文件，判读见 [auto-perf-telemetry-handoff.md](../../../performance/auto-perf-telemetry-handoff.md)）；仍可手动 `window.__adlPerf.start(10000)` 后在真实使用中复现，导出 `snapshot()` + `samples()`；
-  重点看 `heapUsedMb` 是否单调、`eventLoopLagMs` / `maxEventLoopLagMs`、`longTaskDelta*` / `longTaskMaxMs`、每会话 `backlogBytes` / `hidden` / `maxFlushMs` 与 `terminalRate`。
+  重点看 `heapUsedMb` 是否单调、`eventLoopLagMs` / `maxEventLoopLagMs`、`longTaskDelta*` / `longTaskMaxMs`、每会话 `frameCount` / `byteCount` / `hidden` / `maxFlushMs` 与 `terminalRate`（迁移到 libghostty-vt 后字段口径见现行性能文档）。
 - 排障时先确认连接的不是别的实例：`pnpm --dir adlo run dev:status`。

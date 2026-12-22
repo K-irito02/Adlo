@@ -54,12 +54,10 @@ export interface UseTerminalPanelReturn {
     navigatorCollapsed: boolean;
     activeTab?: ReturnType<typeof terminalSelectors.useActiveTerminalTab>;
     hasActiveTab: boolean;
-    panes: TerminalPane[];
     activePane?: TerminalPane;
     currentProfile: TerminalProfile;
     currentProfileLabel: string;
     shellMenuItems: TerminalShellMenuItem[];
-    shellTypeItems: (TerminalShellMenuItem & { label: string; profile: TerminalProfile })[];
     terminalMenuItems: TerminalMenuItem[];
   };
   terminalActions: {
@@ -82,8 +80,13 @@ export interface UseTerminalPanelReturn {
     updateProfile: (profile: TerminalProfile) => void;
     toggleNavigator: (tool: string) => void;
     handleNavigatorResizeStart: (event: React.PointerEvent<HTMLDivElement>) => void;
-    handleTerminalData: (paneId: string, data: string) => void;
-    handleTerminalResize: (paneId: string, cols: number, rows: number) => void;
+    handleTerminalResize: (
+      paneId: string,
+      cols: number,
+      rows: number,
+      cellWidth?: number,
+      cellHeight?: number,
+    ) => void;
     setShellMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
     setTerminalMenuOpen: React.Dispatch<React.SetStateAction<boolean>>;
     setEditValue: React.Dispatch<React.SetStateAction<string>>;
@@ -103,11 +106,9 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
 
   const hasActiveTab = activeTab != null;
 
-  const { panes, activePane, tabActions, paneActions, shell } =
-    useTerminalPaneController(activeTab);
+  const { activePane, tabActions, paneActions, shell } = useTerminalPaneController(activeTab);
 
   const {
-    handleTerminalData,
     handleTerminalResize,
     handleCreateTab,
     handleSelectTab,
@@ -142,7 +143,6 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
     shellMenuRef,
     terminalMenuItems,
     shellMenuItems,
-    shellTypeItems,
     updateProfile,
   } = shell;
 
@@ -168,12 +168,10 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
       navigatorCollapsed,
       activeTab,
       hasActiveTab,
-      panes,
       activePane,
       currentProfile,
       currentProfileLabel,
       shellMenuItems,
-      shellTypeItems,
       terminalMenuItems,
     },
     terminalActions: {
@@ -193,7 +191,6 @@ export function useTerminalPanel(): UseTerminalPanelReturn {
       updateProfile,
       toggleNavigator,
       handleNavigatorResizeStart,
-      handleTerminalData,
       handleTerminalResize,
       setShellMenuOpen,
       setTerminalMenuOpen,

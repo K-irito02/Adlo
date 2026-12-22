@@ -2,12 +2,13 @@
 //!
 //! ConPTY 透传模式下，子进程每次写控制台对应当前实现里一次（或多次）很小的读取：
 //! 构建日志、`dir`、TUI 逐帧重绘在本机实测产生每秒数千个 100–600 字节的块。若每块都
-//! 单独编码成一帧 WS 消息，后端要做数千次 `serde_json` 编码与队列投递，前端要做数千次
-//! `JSON.parse` + 监听分发 + xterm 写入——这些工作全部落在 WebView 主线程上，是
-//! 「一个终端跑构建，其它终端和输入一起变卡」的主要放大器之一。
+//! 单独送进后端引擎命令队列并触发一次二进制渲染帧生成与前端帧应用，后端要做数千次
+//! 队列投递与 render state 更新，前端也会被高帧率重绘拖慢——这些工作会挤占终端输入
+//! 与其它面板的响应时间，是「一个终端跑构建，其它终端和输入一起变卡」的主要放大器之一。
 //!
-//! 本模块把小块攒成按 `max_bytes` 切分的批次，并在 `max_delay` 内落地
-//! （单块本身超过上限时按整块落地，不再二次切分）：实测同一负载帧数从 14811 降到 75。
+//! 本模块按目标 `max_bytes` 攒批，并在 `max_delay` 内落地；`push` 按整块追加，
+//! 单块本身超过目标或累计越过目标时按整批落地，不再二次切分（单批最多超过一个块）：
+//! 实测同一负载帧数从 14811 降到 75。
 //! `max_delay` 只是攒批窗口（默认 8 ms，半帧左右）；实际投递还受下游队列与背压影响，
 //! 不在本模块的保证范围内。
 
@@ -133,6 +134,16 @@ mod tests {
         // 两块都在上限内，但合起来越过硬上限：按整块落地，不切分。
         assert!(coalescer.push(&chunk));
         assert_eq!(coalescer.take().map(|batch| batch.len()), Some(HARD_MAX_BYTES * 3 / 2));
+    }
+
+    #[test]
+    fn preserves_raw_bytes_and_split_multibyte_sequences() {
+        let mut coalescer = OutputCoalescer::default();
+        // 本用例锁定合批器自身的原始字节保真：非法 UTF-8 与跨 push 边界拆分的「中」(e4 b8 ad) 均按原字节返回。
+        assert!(!coalescer.push(&[0xff, 0xfe, 0x80]));
+        assert!(!coalescer.push(&[0xe4, 0xb8]));
+        assert!(!coalescer.push(&[0xad]));
+        assert_eq!(coalescer.take().as_deref(), Some(&[0xff, 0xfe, 0x80, 0xe4, 0xb8, 0xad][..]));
     }
 
     #[test]

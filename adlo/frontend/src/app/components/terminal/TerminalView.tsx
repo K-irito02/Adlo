@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTCopy } from '@i18n/useTCopy';
 import { useAppStore } from '@stores/slicedStore';
 import { clampTerminalFontSize } from '@stores/slices/terminalSliceTypes';
 import type { PtyControlEvent } from '@shared/ipc/pty';
@@ -61,8 +62,6 @@ import {
 const EMPTY_SEARCH_RESULT = {
   total: 0,
   index: null as number | null,
-  selected: null as TerminalSearchHighlight['current'],
-  matches: [] as TerminalSearchHighlight['matches'],
 };
 
 interface PendingRelease {
@@ -170,19 +169,14 @@ interface TerminalViewProps {
   className?: string;
   hostVisible?: boolean;
   isActive?: boolean;
+  /** 测试接缝：覆盖字体族/字号（生产由 store 与 CSS 字体变量驱动）。 */
   fontFamily?: string;
   fontSize?: number;
-  ligatures?: boolean;
-  forceCanvas2d?: boolean;
   /** 测试/宿主注入：不传时使用 window.digitalLife.pty 桥。 */
   transport?: TerminalTransport;
   /** 测试接缝：覆盖渲染器创建。 */
   rendererOptions?: TerminalRendererOptions;
-  onResize?: (cols: number, rows: number) => void;
-  onCwd?: (cwd: string) => void;
-  onTitle?: (title: string) => void;
-  onBell?: () => void;
-  onRendererChange?: (kind: TerminalRenderer['kind']) => void;
+  onResize?: (cols: number, rows: number, cellWidth?: number, cellHeight?: number) => void;
 }
 
 export function TerminalView({
@@ -192,16 +186,11 @@ export function TerminalView({
   isActive = true,
   fontFamily,
   fontSize,
-  ligatures = true,
-  forceCanvas2d = false,
   transport,
   rendererOptions,
   onResize,
-  onCwd,
-  onTitle,
-  onBell,
-  onRendererChange,
 }: TerminalViewProps) {
+  const { t, formatT } = useTCopy();
   const storeFontSize = useAppStore((s) => s.terminalFontSize);
   const terminalAccessibilityLayer = useAppStore((s) => s.terminalAccessibilityLayer);
   const effectiveFontSize = clampTerminalFontSize(fontSize ?? storeFontSize);
@@ -210,8 +199,8 @@ export function TerminalView({
     [fontFamily],
   );
   const fontConfig = useMemo<TerminalFontConfig>(
-    () => ({ fontFamily: effectiveFontFamily, fontSize: effectiveFontSize, ligatures }),
-    [effectiveFontFamily, effectiveFontSize, ligatures],
+    () => ({ fontFamily: effectiveFontFamily, fontSize: effectiveFontSize, ligatures: true }),
+    [effectiveFontFamily, effectiveFontSize],
   );
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -260,7 +249,7 @@ export function TerminalView({
   const dirtyRef = useRef(true);
   const hostVisibleRef = useRef(hostVisible);
   const transportRef = useRef<TerminalTransport | null>(null);
-  const callbacksRef = useRef({ onResize, onCwd, onTitle, onBell, onRendererChange });
+  const callbacksRef = useRef({ onResize });
   const selectionRef = useRef<TerminalSelection | null>(null);
   /** 后端最近确认的滚动条状态（权威，用于把本地预览行映射与回执对齐）。 */
   const scrollbarRef = useRef<ScrollbarViewState>({
@@ -300,7 +289,7 @@ export function TerminalView({
   const lastClickRef = useRef({ time: 0, row: -1, col: -1, count: 0 });
   const [rendererKind, setRendererKind] = useState<TerminalRenderer['kind']>('canvas2d');
 
-  callbacksRef.current = { onResize, onCwd, onTitle, onBell, onRendererChange };
+  callbacksRef.current = { onResize };
   hostVisibleRef.current = hostVisible;
   accessibilityLayerRef.current = terminalAccessibilityLayer;
   sessionIdRef.current = sessionId;
@@ -434,7 +423,10 @@ export function TerminalView({
         layer.setAttribute('data-semantic-cursor', cursorText);
         layer.setAttribute(
           'aria-description',
-          `Cursor at row ${cursor.viewportY + 1}, column ${cursor.viewportX + 1}`,
+          formatT(t, 'terminalCursorDescription', {
+            row: cursor.viewportY + 1,
+            col: cursor.viewportX + 1,
+          }),
         );
       } else {
         layer.removeAttribute('data-semantic-cursor');
@@ -442,7 +434,7 @@ export function TerminalView({
       }
     }
     semanticLastUpdateRef.current = Date.now();
-  }, [isHiddenNow]);
+  }, [formatT, isHiddenNow, t]);
 
   const scheduleSemanticUpdate = useCallback((): void => {
     if (!accessibilityLayerRef.current || isHiddenNow()) {
@@ -468,9 +460,9 @@ export function TerminalView({
       clearTimeout(semanticTimerRef.current);
       semanticTimerRef.current = null;
     }
+    semanticLastCursorRef.current = '';
     if (!terminalAccessibilityLayer) {
       semanticLastTextRef.current = '';
-      semanticLastCursorRef.current = '';
       return;
     }
     semanticLastUpdateRef.current = 0;
@@ -598,7 +590,8 @@ export function TerminalView({
     }
     clearTimeout(pending.timer);
     scrollbarReleaseRef.current = null;
-  }, []);
+    publishScrollbarView(scrollbarRef.current);
+  }, [publishScrollbarView]);
 
   /**
    * 每帧至多触发一次：按最新本地预览位置更新拇指并把目标行提交后端。
@@ -678,7 +671,6 @@ export function TerminalView({
       if (sessionIdRef.current) {
         setTerminalSessionRendererKind(sessionIdRef.current, renderer.kind);
       }
-      callbacksRef.current.onRendererChange?.(renderer.kind);
       if (containerRef.current) {
         containerRef.current.dataset.renderer = renderer.kind;
       }
@@ -707,13 +699,11 @@ export function TerminalView({
         if (containerRef.current) {
           containerRef.current.dataset.renderer = 'canvas2d';
         }
-        callbacksRef.current.onRendererChange?.('canvas2d');
       }
     };
     try {
       const renderer = createTerminalRenderer(host, {
         ...rendererOptions,
-        forceCanvas2d,
         onContextLost: fallbackToCanvas2d,
       });
       setRenderer(renderer);
@@ -734,7 +724,7 @@ export function TerminalView({
       }
       rendererRef.current = null;
     };
-  }, [forceCanvas2d, rendererOptions, scheduleDraw]);
+  }, [rendererOptions, scheduleDraw]);
 
   // Font metrics update and redraw.
   useEffect(() => {
@@ -807,13 +797,7 @@ export function TerminalView({
       if (sessionId && event.sessionId !== sessionId) {
         return;
       }
-      if (event.kind === 'pwd') {
-        callbacksRef.current.onCwd?.(event.cwd);
-      } else if (event.kind === 'title') {
-        callbacksRef.current.onTitle?.(event.title);
-      } else if (event.kind === 'bell') {
-        callbacksRef.current.onBell?.();
-      } else if (event.kind === 'scrollbar') {
+      if (event.kind === 'scrollbar') {
         const next: ScrollbarViewState = {
           total: event.total,
           offset: event.offset,
@@ -851,7 +835,7 @@ export function TerminalView({
         const matches = (event.matches ?? []).map(searchMatchToSelection);
         const selected = event.selected ? searchMatchToSelection(event.selected) : null;
         searchHighlightRef.current = { matches, current: selected };
-        setSearchResult({ total: event.total, index: event.index, selected, matches });
+        setSearchResult({ total: event.total, index: event.index });
         scheduleDraw();
       } else if (event.kind === 'image') {
         if (imageCacheRef.current?.apply(event)) {
@@ -1010,10 +994,16 @@ export function TerminalView({
         if (sessionIdRef.current) {
           recordTerminalResizeRequest(sessionIdRef.current);
         }
+        const metrics = metricsRef.current;
         if (callbacksRef.current.onResize) {
-          callbacksRef.current.onResize(dims.cols, dims.rows);
+          callbacksRef.current.onResize(
+            dims.cols,
+            dims.rows,
+            metrics.cellWidth,
+            metrics.cellHeight,
+          );
         } else {
-          transportRef.current?.resize(dims.cols, dims.rows);
+          transportRef.current?.resize(dims.cols, dims.rows, metrics.cellWidth, metrics.cellHeight);
         }
       },
     });
@@ -1080,6 +1070,14 @@ export function TerminalView({
     positionImeOverlays();
     inputRef.current?.focus({ preventScroll: true });
   }, [positionImeOverlays]);
+
+  // 切换标签 / 激活已存活窗格后把键盘焦点交还活动终端（查找栏打开时保留其焦点）。
+  useEffect(() => {
+    if (!sessionId || !isActive || !hostVisible || searchOpenRef.current) {
+      return;
+    }
+    focusTerminal();
+  }, [focusTerminal, hostVisible, isActive, sessionId]);
 
   const writeClipboard = useCallback((text: string): void => {
     if (!text) {
@@ -1197,6 +1195,7 @@ export function TerminalView({
       // 指针按下先程序聚焦 textarea；主按键同时取消默认动作，避免随后浏览器对不可聚焦
       // 宿主的默认 mousedown 聚焦把焦点移回 body（回归用例覆盖）。右键保留默认菜单。
       // onMouseDown 兜底兼容只派发鼠标事件的 WebView。
+      clearScrollbarRelease();
       if (event.button === 0) {
         event.preventDefault();
       }
@@ -1205,6 +1204,7 @@ export function TerminalView({
       if (!host) {
         return;
       }
+      event.stopPropagation();
       const cell = pointerCell(event.clientX, event.clientY);
       try {
         event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -1258,7 +1258,7 @@ export function TerminalView({
       };
       scheduleDraw();
     },
-    [focusTerminal, pointerCell, scheduleDraw, sendMouseAt],
+    [clearScrollbarRelease, focusTerminal, pointerCell, scheduleDraw, sendMouseAt],
   );
 
   const handlePointerMove = useCallback(
@@ -1331,6 +1331,7 @@ export function TerminalView({
   const handleWheel = useCallback(
     (event: React.WheelEvent<HTMLDivElement>): void => {
       event.preventDefault();
+      clearScrollbarRelease();
       if (scrollbarRef.current.mouseTracking) {
         const button = event.deltaY < 0 ? 'four' : 'five';
         sendMouseAt(event, 'press', button);
@@ -1347,7 +1348,7 @@ export function TerminalView({
       pendingWheelDeltaRef.current += delta;
       scheduleWheelFlush();
     },
-    [scheduleDraw, scheduleWheelFlush, sendMouseAt],
+    [clearScrollbarRelease, scheduleDraw, scheduleWheelFlush, sendMouseAt],
   );
 
   const handleScrollbarPointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
@@ -1358,6 +1359,8 @@ export function TerminalView({
     if (rect.height <= 0) {
       return;
     }
+    // 新的滚动条交互接管：先清理旧松手预览，再读取一致的起点（避免确认 offset 覆盖新预览）。
+    clearScrollbarRelease();
     const view = scrollbarViewRef.current;
     const confirmed = scrollbarRef.current;
     const maxOffset = Math.max(0, view.total - view.len);
@@ -1374,7 +1377,6 @@ export function TerminalView({
     } catch {
       // synthetic events may not support pointer capture
     }
-    clearScrollbarRelease();
     const drag: ScrollbarDragState = {
       pointerId: event.pointerId,
       startY: event.clientY,
@@ -1737,6 +1739,7 @@ export function TerminalView({
         textarea.scrollTop = 0;
       }
       if (pending) {
+        clearScrollbarRelease();
         transportRef.current?.sendText(pending);
         if (sessionIdRef.current) {
           recordTerminalInputText(sessionIdRef.current, pending.length);
@@ -1748,7 +1751,7 @@ export function TerminalView({
     if (sessionIdRef.current) {
       recordTerminalFocus(sessionIdRef.current, false);
     }
-  }, [positionImeOverlays]);
+  }, [clearScrollbarRelease, positionImeOverlays]);
 
   const trackHeightPercent = Math.max(8, (scrollbar.len / Math.max(1, scrollbar.total)) * 100);
   const maxScrollOffset = Math.max(1, scrollbar.total - scrollbar.len);
@@ -1769,7 +1772,7 @@ export function TerminalView({
       data-terminal-active={isActive ? 'true' : 'false'}
       data-terminal-focused={focused ? 'true' : 'false'}
       role="region"
-      aria-label="Terminal"
+      aria-label={t.terminalRegionLabel}
       aria-current={isActive ? 'true' : undefined}
       onFocusCapture={() => setFocused(true)}
       onBlurCapture={(event) => {
@@ -1783,6 +1786,7 @@ export function TerminalView({
         if (target?.closest?.('[data-terminal-search]')) {
           return;
         }
+        clearScrollbarRelease();
         if (event.button === 0) {
           event.preventDefault();
         }
@@ -1805,6 +1809,7 @@ export function TerminalView({
         data-terminal-host="true"
         onPointerDown={handlePointerDown}
         onMouseDown={(event) => {
+          event.stopPropagation();
           if (event.button === 0) {
             event.preventDefault();
           }
@@ -1854,7 +1859,7 @@ export function TerminalView({
               borderRadius: 2,
               boxSizing: 'border-box',
               color: 'var(--text-primary, #d4d4d4)',
-              background: 'var(--selection, #264f78)',
+              background: 'var(--editor-selection, #264f78)',
               textDecoration: 'underline',
               textUnderlineOffset: 2,
               overflow: 'hidden',
@@ -1867,8 +1872,7 @@ export function TerminalView({
           ref={inputRef}
           className="adl-terminal-view__input"
           data-terminal-input="true"
-          aria-hidden="true"
-          aria-label="Terminal input"
+          aria-label={t.terminalInputLabel}
           autoCapitalize="off"
           autoCorrect="off"
           spellCheck={false}
@@ -1913,7 +1917,7 @@ export function TerminalView({
           aria-live="polite"
           aria-atomic="false"
           aria-relevant="additions text"
-          aria-label="Terminal output"
+          aria-label={t.terminalOutputLabel}
           style={{
             position: 'absolute',
             width: 1,
@@ -1927,7 +1931,7 @@ export function TerminalView({
             border: 0,
           }}
         >
-          <div ref={semanticRowsRef} role="list" aria-label="Terminal lines" />
+          <div ref={semanticRowsRef} role="list" aria-label={t.terminalLinesLabel} />
         </div>
       )}
       {searchOpen && (
@@ -1955,8 +1959,8 @@ export function TerminalView({
           <input
             ref={searchInputRef}
             data-terminal-search-input="true"
-            aria-label="Find in terminal"
-            placeholder="Find"
+            aria-label={t.terminalSearchLabel}
+            placeholder={t.terminalSearchPlaceholder}
             value={searchQuery}
             onChange={(event) => handleSearchQueryChange(event.currentTarget.value)}
             onKeyDown={handleSearchKeyDown}

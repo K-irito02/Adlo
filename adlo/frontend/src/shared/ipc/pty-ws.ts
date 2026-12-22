@@ -17,29 +17,27 @@ import { decodeImageFrame, decodeRenderFrame, type TerminalRenderFrame } from '.
  * browser preview (`preview-pty-bridge.ts`) and, after Task 10, the Tauri
  * desktop drive against the ad-server `GET /pty` WebSocket endpoint.
  *
- * Wire protocol (text JSON frames, mirroring `crates/server/src/pty_ws.rs`):
- *   client → server: `{kind:"create",shell?,cwd?,cols,rows}`,
- *                    `{kind:"input",sessionId,data}`,
- *                    `{kind:"resize",sessionId,cols,rows}`,
- *                    `{kind:"kill",sessionId}`,
- *                    `{kind:"ping"}` (connection-layer heartbeat)
- *   server → client: `{kind:"created",sessionId}`,
- *                    `{kind:"output",sessionId,data}`,
- *                    `{kind:"terminated",sessionId}` (shell 自然退出：EOF/错误；
- *                    显式 kill 由客户端乐观更新标签状态，服务端不补发),
- *                    `{kind:"error",sessionId?,message}`,
- *                    `{kind:"pong"}` (reply to `ping`)
+ * Wire protocol (text JSON frames + binary frame/image frames mirroring
+ * `crates/server/src/pty_ws.rs`; command/event kinds and fields are defined by
+ * that dispatcher and `terminal-protocol.ts`): `create` / `input` /
+ * `key` / `mouse` / `focus` / `paste` / `resize` / `theme` / `search` /
+ * `searchNext` / `searchPrev` / `searchClear` / `selection` / `scroll` /
+ * `visibility` / `reset` / `rekey` / `kill` / `ping` are sent
+ * as `{kind, ...}` JSON; server replies with JSON control frames whose kinds
+ * are defined by `pty_ws.rs` / `EngineEvent::to_json` (e.g. created,
+ * terminated, error, pwd, title, bell, scrollbar, search, pong) and binary
+ * render/image frames.
  *
  * ping/pong 由连接层处理（`handleMessage` 提前拦截），不进入业务分发。
  *
  * The client keeps a single socket, queues outbound frames while it is
  * (re)connecting, reconnects with exponential backoff, resolves `create` when
- * the matching `created` frame arrives, and fans `output` frames out to
- * `subscribePtyOutput` listeners. Once connected the socket is kept open for
- * the lifetime of the client (until `close()`), so PTY sessions survive the
- * terminal panel being hidden/unsubscribed. `list` reports the sessions created
- * through this client (the protocol has no WS list response, and the UI does
- * not call it — see task-6-report).
+ * the matching `created` frame arrives, and fans binary render frames out to
+ * `subscribeFrames` / image frames to `subscribeEvents`. Once connected the
+ * socket is kept open for the lifetime of the client (until `close()`), so
+ * PTY sessions survive the terminal panel being hidden/unsubscribed. `list`
+ * reports the sessions created through this client (the protocol has no WS
+ * list response; callers should not treat it as authoritative).
  */
 
 export interface PtyWsClient {
@@ -52,7 +50,13 @@ export interface PtyWsClient {
       rows: number;
     }): Promise<IpcResult<{ sessionId: string }>>;
     input(sessionId: string, data: string): Promise<IpcResult<boolean>>;
-    resize(sessionId: string, cols: number, rows: number): Promise<IpcResult<boolean>>;
+    resize(
+      sessionId: string,
+      cols: number,
+      rows: number,
+      cellWidth?: number,
+      cellHeight?: number,
+    ): Promise<IpcResult<boolean>>;
     kill(sessionId: string): Promise<IpcResult<boolean>>;
     list(): Promise<IpcResult<PtySessionInfo[]>>;
     sendKey(input: PtyKeyInput): void;
@@ -235,10 +239,8 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
     let frame: {
       kind?: string;
       sessionId?: string;
-      data?: string;
       message?: string;
       cwd?: string;
-      title?: string;
       query?: string;
       total?: number;
       index?: number | null;
@@ -260,14 +262,6 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
       return;
     }
     switch (frame.kind) {
-      case 'output': {
-        if (frame.sessionId === undefined) {
-          return;
-        }
-        const event: PtyOutputEvent = { sessionId: frame.sessionId, data: frame.data ?? '' };
-        listeners.forEach((fn) => fn(event));
-        return;
-      }
       case 'created': {
         const sessionId = frame.sessionId ?? '';
         if (sessionId === '') {
@@ -300,24 +294,6 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
             sessionId: frame.sessionId,
             cwd: frame.cwd,
           };
-          eventListeners.forEach((fn) => fn(event));
-        }
-        return;
-      }
-      case 'title': {
-        if (frame.sessionId !== undefined && typeof frame.title === 'string') {
-          const event: PtyControlEvent = {
-            kind: 'title',
-            sessionId: frame.sessionId,
-            title: frame.title,
-          };
-          eventListeners.forEach((fn) => fn(event));
-        }
-        return;
-      }
-      case 'bell': {
-        if (frame.sessionId !== undefined) {
-          const event: PtyControlEvent = { kind: 'bell', sessionId: frame.sessionId };
           eventListeners.forEach((fn) => fn(event));
         }
         return;
@@ -355,7 +331,7 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
         const sessionId = frame.sessionId ?? '';
         if (sessionId !== '') {
           knownSessions.delete(sessionId);
-          listeners.forEach((fn) => fn({ sessionId, data: '', terminated: true }));
+          listeners.forEach((fn) => fn({ sessionId, terminated: true }));
         }
         return;
       }
@@ -365,9 +341,9 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
         // 带 sessionId 的错误来自 input/resize/kill 等点对点操作（服务端发错必带 sid，
         // 见 dispatch_frame），与排队中的 create 无关：只记录，不归因。
         // 空串 sid 视为无 ID（服务端从不以空串发错），走下面的无 ID 归因。
-        // 无 ID 的 error 当前服务端只在 create 失败时发送（dispatch_frame 的 Err 分支），
-        // 故归于队首；这是无 ID 协议下的权宜归因，若服务端将来为其它操作也发无 ID
-        // error，此处会误结算——届时必须改走请求 ID（见 pendingCreates 注释）。
+        // 无 ID 的 error 除 create 失败外，也可能来自 dispatch_frame 对畸形/缺字段/未知
+        // kind 帧返回的 DispatchOutcome::error(None, …)；两者都按队首 create 归因是当前
+        // 无请求 ID 协议下的权宜之计，后续应改走请求 ID 归因（见 pendingCreates 注释）。
         if (frame.sessionId !== undefined && frame.sessionId !== '') {
           console.warn('[pty-ws] server error:', message);
           return;
@@ -386,25 +362,34 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
   }
 
   function handleBinary(data: ArrayBuffer | ArrayBufferView): void {
-    try {
-      const bytes =
-        data instanceof Uint8Array
-          ? data
-          : ArrayBuffer.isView(data)
-            ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-            : new Uint8Array(data);
-      if (bytes[0] === 2) {
-        const image = decodeImageFrame(bytes);
-        const event: PtyControlEvent = { kind: 'image', ...image };
-        eventListeners.forEach((fn) => fn(event));
+    const bytes =
+      data instanceof Uint8Array
+        ? data
+        : ArrayBuffer.isView(data)
+          ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+          : new Uint8Array(data);
+    if (bytes[0] === 2) {
+      let image;
+      try {
+        image = decodeImageFrame(bytes);
+      } catch (error) {
+        diagnosticsHook?.onDecodeError(error);
+        console.warn('[pty-ws] failed to decode binary image frame', error);
         return;
       }
-      const frame = decodeRenderFrame(bytes);
-      frameListeners.forEach((fn) => fn(frame));
+      const event: PtyControlEvent = { kind: 'image', ...image };
+      eventListeners.forEach((fn) => fn(event));
+      return;
+    }
+    let frame;
+    try {
+      frame = decodeRenderFrame(bytes);
     } catch (error) {
       diagnosticsHook?.onDecodeError(error);
       console.warn('[pty-ws] failed to decode binary frame', error);
+      return;
     }
+    frameListeners.forEach((fn) => fn(frame));
   }
 
   function closeSocket(): void {
@@ -539,9 +524,22 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
     return Promise.resolve({ ok: true, data: true });
   }
 
-  function resize(sessionId: string, cols: number, rows: number): Promise<IpcResult<boolean>> {
+  function resize(
+    sessionId: string,
+    cols: number,
+    rows: number,
+    cellWidth?: number,
+    cellHeight?: number,
+  ): Promise<IpcResult<boolean>> {
     ensureConnected();
-    sendFrame({ kind: 'resize', sessionId, cols, rows });
+    const frame: Record<string, unknown> = { kind: 'resize', sessionId, cols, rows };
+    if (cellWidth !== undefined) {
+      frame.cellWidth = cellWidth;
+    }
+    if (cellHeight !== undefined) {
+      frame.cellHeight = cellHeight;
+    }
+    sendFrame(frame);
     // 同步本地元信息：`list()` 报的是本客户端缓存（协议无 list 应答），
     // 不更新的话读数会停在出生尺寸（排查 PTY 与网格是否同源时会被误导）。
     const cached = knownSessions.get(sessionId);

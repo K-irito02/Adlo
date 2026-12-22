@@ -11,13 +11,8 @@ export {
   MAX_PTY_LISTENERS,
   ptyOutputListeners,
   ptyControlListeners,
-  activeMockPtySessions,
-  emitPtyOutput,
   emitPtyControlEvent,
   buildMockEmptySearchEvent,
-  getMockPrompt,
-  mockKeyToInput,
-  executeMockCommand,
 } from "./mock-shared-pty";
 
 // Workspace, documents, git, app info, model health

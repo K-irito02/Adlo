@@ -1,11 +1,19 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { TerminalScreen } from '../model/terminalScreen';
-import { TerminalCanvas2dRenderer } from './terminalCanvas2dRenderer';
+import { TerminalCanvas2dRenderer, parseCssColorWithAlpha } from './terminalCanvas2dRenderer';
 import { TerminalWebglRenderer } from './terminalWebglRenderer';
 import { createTerminalRenderer } from './terminalRenderer';
-import { measureTerminalMetrics } from './terminalFont';
-import { buildTextRuns } from './terminalRendererTypes';
-import type { TerminalImagePlacement, TerminalRenderFrame } from '@shared/ipc/terminal-protocol';
+import { computeImagePlacementRect } from './terminalImageGeometry';
+import { measureTerminalMetrics, readTerminalRenderTheme } from './terminalFont';
+import { buildBackgroundRuns, buildTextRuns } from './terminalRendererTypes';
+import {
+  CELL_FLAG_FAINT,
+  CELL_FLAG_INVERSE,
+  CELL_FLAG_OVERLINE,
+  CELL_UNDERLINE_SHIFT,
+  type TerminalImagePlacement,
+  type TerminalRenderFrame,
+} from '@shared/ipc/terminal-protocol';
 import type { TerminalImageResource } from '../model/terminalImageCache';
 
 class Fake2dContext {
@@ -24,8 +32,6 @@ class Fake2dContext {
     data: new Uint8ClampedArray(width * height * 4),
   }));
   setTransform = vi.fn();
-  save = vi.fn();
-  restore = vi.fn();
   measureText = vi.fn((text: string) => ({ width: text.length * 8 }));
 }
 
@@ -320,6 +326,8 @@ describe('terminal renderers', () => {
     expect(host.querySelector('canvas')?.getAttribute('data-renderer')).toBe('webgl2');
     host.querySelector('canvas')?.dispatchEvent(new Event('webglcontextlost'));
     expect(onLost).toHaveBeenCalledTimes(1);
+    host.querySelector('canvas')?.dispatchEvent(new Event('webglcontextrestored'));
+    expect(onLost).toHaveBeenCalledTimes(1);
     renderer.dispose();
   });
 
@@ -361,7 +369,7 @@ describe('terminal renderers', () => {
         y: 2,
         dirty: true,
         cells: Array.from({ length: 4 }, (_, index) => ({
-          text: index < 5 ? ('new!'[index] ?? '') : '',
+          text: 'new!'[index] ?? '',
           flags: 0,
           fg: { r: 255, g: 255, b: 255 },
           bg: { r: 0, g: 0, b: 0 },
@@ -415,8 +423,8 @@ describe('terminal renderers', () => {
       [4, 0, 4, 4],
       [2, 0, 2, 4],
     ]);
-    const scaleX = metrics.cellWidth / 8;
-    const scaleY = metrics.cellHeight / 16;
+    const scaleX = metrics.cellWidth / Math.round(metrics.cellWidth);
+    const scaleY = metrics.cellHeight / Math.round(metrics.cellHeight);
     expect(drawCalls[0][7]).toBeCloseTo(16 * scaleX);
     expect(drawCalls[0][8]).toBeCloseTo(16 * scaleY);
 
@@ -538,6 +546,235 @@ describe('terminal renderers', () => {
     expect(fakeGl!.deleteTexture).toHaveBeenCalledTimes(1);
     expect(fakeGl!.drawArrays).toHaveBeenCalledTimes(3);
     renderer.dispose();
+  });
+
+  it('scales Kitty placements against the rounded backend cell metrics', () => {
+    const metrics = {
+      cellWidth: 14,
+      cellHeight: 30,
+      baseline: 25,
+      fontFamily: 'monospace',
+      fontSize: 24,
+      dpr: 1,
+      ligatures: true,
+    };
+    const rect = computeImagePlacementRect(
+      makePlacement({
+        viewportCol: 1,
+        viewportRow: 1,
+        cellOffsetX: 7,
+        cellOffsetY: 15,
+        pixelWidth: 14,
+        pixelHeight: 30,
+      }),
+      metrics,
+    );
+    expect(rect).toEqual({ x: 21, y: 45, width: 14, height: 30 });
+
+    // 非整数真实度量以 round(metrics) 为后端单元格：7.6→8、15.4→15。
+    const fractional = computeImagePlacementRect(
+      makePlacement({ pixelWidth: 8, pixelHeight: 15, cellOffsetX: 4, cellOffsetY: 5 }),
+      { ...metrics, cellWidth: 7.6, cellHeight: 15.4 },
+    );
+    expect(fractional.x).toBeCloseTo(3.8);
+    expect(fractional.y).toBeCloseTo(5.1333333);
+    expect(fractional.width).toBeCloseTo(7.6);
+    expect(fractional.height).toBeCloseTo(15.4);
+  });
+
+  it('draws inverse cells with swapped background and foreground', () => {
+    const frame = makeFrame();
+    frame.cols = 2;
+    frame.rows = 1;
+    frame.rowsData = [
+      {
+        y: 0,
+        dirty: true,
+        cells: [
+          {
+            text: 'A',
+            flags: CELL_FLAG_INVERSE,
+            fg: { r: 255, g: 255, b: 255 },
+            bg: { r: 0, g: 0, b: 0 },
+            selected: false,
+          },
+          {
+            text: 'B',
+            flags: 0,
+            fg: { r: 255, g: 255, b: 255 },
+            bg: { r: 0, g: 0, b: 0 },
+            selected: false,
+          },
+        ],
+      },
+    ];
+    const screen = new TerminalScreen();
+    screen.applyFrame(frame);
+    const bgRuns = buildBackgroundRuns(screen.rowsData[0].cells);
+    expect(bgRuns[0].bg).toEqual({ r: 255, g: 255, b: 255 });
+    expect(bgRuns[1].bg).toEqual({ r: 0, g: 0, b: 0 });
+
+    const host = document.createElement('div');
+    const renderer = new TerminalCanvas2dRenderer(host);
+    const fills: { style: string; x: number }[] = [];
+    const textStyles: string[] = [];
+    fake2d.fillRect.mockImplementation((x) => {
+      fills.push({ style: String(fake2d.fillStyle), x });
+    });
+    fake2d.fillText.mockImplementation(() => {
+      textStyles.push(String(fake2d.fillStyle));
+    });
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      1,
+    );
+    renderer.resize(200, 100, 1);
+    renderer.render(screen, metrics, renderTheme);
+    expect(fills.some((fill) => fill.x === 0 && fill.style === 'rgb(255, 255, 255)')).toBe(true);
+    expect(textStyles).toContain('rgb(0, 0, 0)');
+    expect(textStyles).toContain('rgb(255, 255, 255)');
+    renderer.dispose();
+  });
+
+  it('splits ultra-wide same-style text runs to stay within the WebGL atlas tile limit', () => {
+    const cols = 300;
+    const frame = makeFrame();
+    frame.cols = cols;
+    frame.rows = 1;
+    frame.rowsData = [
+      {
+        y: 0,
+        dirty: true,
+        cells: Array.from({ length: cols }, () => ({
+          text: 'W',
+          flags: 0,
+          fg: { r: 255, g: 255, b: 255 },
+          bg: { r: 0, g: 0, b: 0 },
+          selected: false,
+        })),
+      },
+    ];
+    const screen = new TerminalScreen();
+    screen.applyFrame(frame);
+    const host = document.createElement('div');
+    const renderer = new TerminalWebglRenderer(host, () => {});
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      1,
+    );
+    renderer.resize(3000, 100, 1);
+    fake2d.fillText.mockClear();
+    renderer.render(screen, metrics, renderTheme);
+    const drawn = fake2d.fillText.mock.calls.map((call) => String(call[0]));
+    expect(drawn.length).toBeGreaterThanOrEqual(2);
+    expect(drawn.join('')).toBe('W'.repeat(cols));
+    renderer.dispose();
+  });
+
+  it('buildTextRuns splits cells whose faint, overline or underline color differs', () => {
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      1,
+    );
+    const cell = (
+      text: string,
+      flags = 0,
+      underlineColor?: { r: number; g: number; b: number },
+    ) => ({
+      text,
+      flags,
+      fg: { r: 255, g: 255, b: 255 },
+      bg: { r: 0, g: 0, b: 0 },
+      underlineColor,
+      selected: false,
+    });
+    const underline = 1 << CELL_UNDERLINE_SHIFT;
+    const runs = buildTextRuns(
+      [
+        cell('A'),
+        cell('B', CELL_FLAG_OVERLINE),
+        cell('C'),
+        cell('D', CELL_FLAG_FAINT),
+        cell('E', underline, { r: 1, g: 2, b: 3 }),
+        cell('F', underline, { r: 4, g: 5, b: 6 }),
+      ],
+      metrics,
+      true,
+    );
+    expect(runs.map((run) => run.text)).toEqual(['A', 'B', 'C', 'D', 'E', 'F']);
+  });
+
+  it('reads selection color from --editor-selection token and preserves alpha', () => {
+    const spy = vi.spyOn(window, 'getComputedStyle').mockReturnValue({
+      getPropertyValue: (name: string) =>
+        name === '--editor-selection' ? 'rgba(37, 99, 235, 0.18)' : '',
+    } as CSSStyleDeclaration);
+    try {
+      const theme = readTerminalRenderTheme();
+      expect(theme.selection).toBe('rgba(37, 99, 235, 0.18)');
+      expect(parseCssColorWithAlpha(theme.selection)).toEqual({
+        rgb: { r: 37, g: 99, b: 235 },
+        alpha: 0.18,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('preserves selection alpha in both Canvas2D and WebGL2 render paths', () => {
+    const frame = makeFrame();
+    frame.rowsData[0].cells[0].selected = false;
+    const screen = new TerminalScreen();
+    screen.applyFrame(frame);
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      1,
+    );
+    const rgbaTheme = {
+      ...renderTheme,
+      selection: 'rgba(37, 99, 235, 0.18)',
+    };
+    const selection = { start: { col: 0, row: 0 }, end: { col: 1, row: 0 } };
+
+    const host = document.createElement('div');
+    const canvasRenderer = new TerminalCanvas2dRenderer(host);
+    const fillStyles: string[] = [];
+    fake2d.fillRect.mockImplementation(() => {
+      fillStyles.push(String(fake2d.fillStyle));
+    });
+    canvasRenderer.resize(200, 100, 1);
+    canvasRenderer.render(screen, metrics, rgbaTheme, selection);
+    expect(fillStyles).toContain('rgba(37, 99, 235, 0.18)');
+    canvasRenderer.dispose();
+
+    const webglHost = document.createElement('div');
+    const webglRenderer = new TerminalWebglRenderer(webglHost, () => {});
+    webglRenderer.resize(200, 100, 1);
+    fakeGl!.bufferData.mockClear();
+    webglRenderer.render(screen, metrics, rgbaTheme, selection);
+    const hasSelectionColor = fakeGl!.bufferData.mock.calls.some((call) => {
+      const vertices = call[1];
+      if (!(vertices instanceof Float32Array)) {
+        return false;
+      }
+      for (let offset = 0; offset + 7 < vertices.length; offset += 8) {
+        const r = vertices[offset + 4];
+        const g = vertices[offset + 5];
+        const b = vertices[offset + 6];
+        const a = vertices[offset + 7];
+        if (
+          Math.abs(r - 37 / 255) < 0.001 &&
+          Math.abs(g - 99 / 255) < 0.001 &&
+          Math.abs(b - 235 / 255) < 0.001 &&
+          Math.abs(a - 0.18) < 0.001
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
+    expect(hasSelectionColor).toBe(true);
+    webglRenderer.dispose();
   });
 
   it('buildTextRuns does not stretch runs over trailing or wide-tail empty cells', () => {

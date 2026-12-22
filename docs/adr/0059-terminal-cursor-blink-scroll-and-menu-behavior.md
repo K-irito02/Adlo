@@ -43,4 +43,4 @@
 
 - 前序：[0057 终端引擎迁移到 Rust 原生 libghostty-vt](./0057-terminal-engine-libghostty-vt.md)、[0058 终端连续 resize 与滚动交互按 Ghostty 模型收敛](./0058-terminal-continuous-resize-and-smooth-scroll.md)
 - 架构：[终端](../../architecture/features/terminal.md)
-- 进度记录：[progress-2026-12-22-081650.md](../root-cause-to-close/2026-12/progress-2026-12-22-081650.md)
+- 进度记录：[progress-2026-12-22-184758.md](../root-cause-to-close/2026-12/progress-2026-12-22-184758.md)

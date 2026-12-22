@@ -9,23 +9,38 @@ import { clampTerminalFontSize } from '@stores/slices/terminalSliceTypes';
 
 interface PtyEvent {
   sessionId: string;
-  data: string;
-  terminated: boolean;
+  terminated?: boolean;
+}
+
+interface PtyControlEvent {
+  kind: 'pwd';
+  sessionId: string;
+  cwd: string;
 }
 
 const initialActiveRightTool = useAppStore.getState().activeRightTool;
 
 let emitPtyOutput: ((event: PtyEvent) => void) | null;
+let emitPtyEvent: ((event: PtyControlEvent) => void) | null;
 let subscribeSpy: ReturnType<typeof vi.fn>;
+let subscribeEventsSpy: ReturnType<typeof vi.fn>;
+let unsubEventsSpy: ReturnType<typeof vi.fn>;
 let killSpy: ReturnType<typeof vi.fn>;
 let createSpy: ReturnType<typeof vi.fn>;
+let resizeSpy: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   terminalPtyRuntime.reset();
   emitPtyOutput = null;
+  emitPtyEvent = null;
   subscribeSpy = vi.fn((cb: (event: PtyEvent) => void) => {
     emitPtyOutput = cb;
     return () => {};
+  });
+  unsubEventsSpy = vi.fn();
+  subscribeEventsSpy = vi.fn((cb: (event: PtyControlEvent) => void) => {
+    emitPtyEvent = cb;
+    return unsubEventsSpy;
   });
   createSpy = vi.fn(async () => ({ ok: true, data: { sessionId: 's1' } }));
   (window as unknown as { digitalLife: unknown }).digitalLife = {
@@ -33,8 +48,9 @@ beforeEach(() => {
     pty: {
       create: createSpy,
       input: vi.fn(),
-      resize: vi.fn(),
+      resize: (resizeSpy = vi.fn()),
       kill: (killSpy = vi.fn(() => Promise.resolve())),
+      subscribeEvents: subscribeEventsSpy,
     },
     systemMonitor: { snapshot: vi.fn(async () => ({ ok: false })) },
   };
@@ -66,16 +82,22 @@ describe('terminalPtyRuntime 应用级单例', () => {
     renderHook(() => useTerminalPtyLifecycle({ activeTab: undefined }));
     expect(subscribeSpy).toHaveBeenCalledTimes(1);
 
-    emitPtyOutput?.({ sessionId: 's1', data: '', terminated: true });
-    expect(terminalPtyRuntime.hasLiveSession('s1')).toBe(false);
+    emitPtyOutput?.({ sessionId: 's1', terminated: true });
     expect(useAppStore.getState().terminalTabsById[tabId].panes[0].status).toBe('terminated');
     expect(useAppStore.getState().terminalTabsById[tabId].panes[0].sessionId).toBe('s1');
   });
 
-  it('普通输出事件不改变运行时状态', () => {
+  it('未终止事件不改变运行时状态', async () => {
+    useAppStore.getState().terminalCreateTab('powershell');
+    const tabId = useAppStore.getState().terminalActiveTabId;
+    await terminalPtyRuntime.activatePane(
+      tabId,
+      useAppStore.getState().terminalTabsById[tabId].panes[0].id,
+    );
     renderHook(() => useTerminalPtyLifecycle({ activeTab: undefined }));
-    emitPtyOutput?.({ sessionId: 's1', data: 'hello', terminated: false });
-    expect(terminalPtyRuntime.hasLiveSession('s1')).toBe(false);
+    emitPtyOutput?.({ sessionId: 's1' });
+    expect(terminalPtyRuntime.isCreatedSession('s1')).toBe(true);
+    expect(useAppStore.getState().terminalTabsById[tabId].panes[0].status).not.toBe('terminated');
   });
 
   it('reset 后退订输出，重复 ensureStarted 不会重复订阅', () => {
@@ -85,6 +107,46 @@ describe('terminalPtyRuntime 应用级单例', () => {
     terminalPtyRuntime.reset();
     terminalPtyRuntime.ensureStarted();
     expect(subscribeSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('reset 同时退订 pwd 事件；重复 ensureStarted 只订阅一次事件', () => {
+    terminalPtyRuntime.ensureStarted();
+    terminalPtyRuntime.ensureStarted();
+    expect(subscribeEventsSpy).toHaveBeenCalledTimes(1);
+    terminalPtyRuntime.reset();
+    expect(unsubEventsSpy).toHaveBeenCalledTimes(1);
+    terminalPtyRuntime.ensureStarted();
+    expect(subscribeEventsSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('pwd 事件写入 tabCwd 并在重建同标签会话时作为 cwd 传入', async () => {
+    terminalPtyRuntime.ensureStarted();
+    useAppStore.getState().terminalCreateTab('powershell');
+    const tabId = useAppStore.getState().terminalActiveTabId;
+    const pane = useAppStore.getState().terminalTabsById[tabId].panes[0];
+    await terminalPtyRuntime.activatePane(tabId, pane.id);
+    expect(createSpy).toHaveBeenCalledTimes(1);
+
+    emitPtyEvent?.({ kind: 'pwd', sessionId: 's1', cwd: 'C:\\work' });
+    terminalPtyRuntime.handleKillPane({ tabId, paneId: pane.id, sessionId: 's1' });
+    createSpy.mockResolvedValueOnce({ ok: true, data: { sessionId: 's2' } });
+    terminalPtyRuntime.handleSelectPane(tabId, pane.id);
+    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(2));
+    expect(createSpy).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: 'C:\\work' }));
+  });
+
+  it('bash 的 MSYS pwd 事件转换为 Windows 路径后用于重建 cwd', async () => {
+    terminalPtyRuntime.ensureStarted();
+    useAppStore.getState().terminalCreateTab('bash');
+    const tabId = useAppStore.getState().terminalActiveTabId;
+    const pane = useAppStore.getState().terminalTabsById[tabId].panes[0];
+    await terminalPtyRuntime.activatePane(tabId, pane.id);
+    emitPtyEvent?.({ kind: 'pwd', sessionId: 's1', cwd: '/e/project' });
+    terminalPtyRuntime.handleKillPane({ tabId, paneId: pane.id, sessionId: 's1' });
+    createSpy.mockResolvedValueOnce({ ok: true, data: { sessionId: 's2' } });
+    terminalPtyRuntime.handleSelectPane(tabId, pane.id);
+    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(2));
+    expect(createSpy).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: 'E:\\project' }));
   });
 
   it('handleCreatePane adds a pane and creates its PTY', async () => {
@@ -107,7 +169,7 @@ describe('terminalPtyRuntime 应用级单例', () => {
     expect(useAppStore.getState().terminalTabsById[tabId]).toBeUndefined();
   });
 
-  it('handleClosePane kills the session and clears pending input', async () => {
+  it('handleClosePane kills the session', async () => {
     useAppStore.getState().terminalCreateTab('powershell');
     const tabId = useAppStore.getState().terminalActiveTabId;
     const first = useAppStore.getState().terminalTabsById[tabId].panes[0];
@@ -117,18 +179,35 @@ describe('terminalPtyRuntime 应用级单例', () => {
     expect(killSpy).toHaveBeenCalledWith('s1');
   });
 
+  it('sends cell metrics on the first same-grid resize and when only metrics change', async () => {
+    useAppStore.getState().terminalCreateTab('powershell');
+    const tabId = useAppStore.getState().terminalActiveTabId;
+    const pane = useAppStore.getState().terminalTabsById[tabId].panes[0];
+    await terminalPtyRuntime.activatePane(tabId, pane.id);
+    const ref = { tabId, paneId: pane.id, sessionId: 's1' };
+    // 初始 attach 记下 80x24，但尚无字体度量；本用例覆盖首次同网格 resize 仍携带度量上报。
+    terminalPtyRuntime.handleTerminalResize(ref, 80, 24, 7.6, 15);
+    expect(resizeSpy).toHaveBeenCalledWith('s1', 80, 24, 7.6, 15);
+    // 字体 / DPR 变化导致度量变化但网格未变，也要重新下发。
+    terminalPtyRuntime.handleTerminalResize(ref, 80, 24, 8, 16);
+    expect(resizeSpy).toHaveBeenCalledTimes(2);
+    expect(resizeSpy).toHaveBeenLastCalledWith('s1', 80, 24, 8, 16);
+    // 完全相同的度量不重复上报。
+    terminalPtyRuntime.handleTerminalResize(ref, 80, 24, 8, 16);
+    expect(resizeSpy).toHaveBeenCalledTimes(2);
+  });
+
   it('handleKillPane kills PTY, marks pane terminated and keeps sessionId', async () => {
     useAppStore.getState().terminalCreateTab('powershell');
     const tabId = useAppStore.getState().terminalActiveTabId;
     await terminalPtyRuntime.handleCreatePane(tabId, 'bash');
     const pane = useAppStore.getState().terminalTabsById[tabId].panes[1];
     expect(pane.sessionId).toBe('s1');
-    expect(terminalPtyRuntime.hasLiveSession('s1')).toBe(true);
+    expect(terminalPtyRuntime.isCreatedSession('s1')).toBe(true);
 
     terminalPtyRuntime.handleKillPane({ tabId, paneId: pane.id, sessionId: pane.sessionId });
 
     expect(killSpy).toHaveBeenCalledWith('s1');
-    expect(terminalPtyRuntime.hasLiveSession('s1')).toBe(false);
     const after = useAppStore
       .getState()
       .terminalTabsById[tabId].panes.find((p) => p.id === pane.id);
@@ -144,7 +223,6 @@ describe('terminalPtyRuntime 应用级单例', () => {
     expect(pane.sessionId).toBe('s1');
 
     terminalPtyRuntime.handleKillPane({ tabId, paneId: pane.id, sessionId: 's1' });
-    expect(terminalPtyRuntime.hasLiveSession('s1')).toBe(false);
 
     createSpy.mockResolvedValueOnce({ ok: true, data: { sessionId: 's2' } });
     terminalPtyRuntime.handleSelectPane(tabId, pane.id);
@@ -170,7 +248,6 @@ describe('terminalPtyRuntime 应用级单例', () => {
     expect(pane.sessionId).toBe('s1');
 
     terminalPtyRuntime.handleKillPane({ tabId, paneId: pane.id, sessionId: 's1' });
-    expect(terminalPtyRuntime.hasLiveSession('s1')).toBe(false);
 
     createSpy.mockResolvedValueOnce({ ok: false, error: { message: 'shell not found' } });
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
