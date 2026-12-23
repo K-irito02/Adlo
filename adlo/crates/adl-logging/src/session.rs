@@ -218,24 +218,21 @@ mod tests {
 
     #[test]
     fn prune_enforces_total_size_cap_and_keeps_newest_shard() {
-        let dir = std::env::temp_dir().join("adl-log-session-total-cap");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let tracker = SessionTracker::new(&dir, "test");
+        let dir = tempfile::tempdir().unwrap();
+        let tracker = SessionTracker::new(dir.path(), "test");
         let names = [
             "test-2026-01-01_000000.txt",
             "test-2026-01-01_000000-p1.txt",
             "test-2026-01-01_000000-p2.txt",
         ];
         for name in names {
-            std::fs::write(dir.join(name), "1234").unwrap();
+            std::fs::write(dir.path().join(name), "1234").unwrap();
         }
         let report = tracker.prune_sessions_with_limits(30, 10).unwrap();
         assert_eq!(report.removed, 1);
-        assert!(!dir.join(names[0]).exists());
-        assert!(dir.join(names[1]).exists());
-        assert!(dir.join(names[2]).exists());
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!dir.path().join(names[0]).exists());
+        assert!(dir.path().join(names[1]).exists());
+        assert!(dir.path().join(names[2]).exists());
     }
 
     #[test]
