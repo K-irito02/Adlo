@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_SESSIONS: usize = 30;
+/// Total size budget for one prefix (all session files): 10 MiB shards × 30
+/// sessions could reach 300 MiB, so the oldest files are also pruned by bytes.
+const MAX_SESSION_TOTAL_BYTES: u64 = 32 * 1024 * 1024;
 
 /// prune 结果：删除成功数 + 删除失败明细。失败明细由调用方在锁外打日志 ——
 // 本函数自身禁止 tracing（调用方持有 sessions `Mutex` 期间调本函数，函数内打日志会经
@@ -59,23 +62,50 @@ impl SessionTracker {
         self.log_dir.join(format!("{}-{}.txt", self.prefix, self.current_ts))
     }
 
-    pub fn prune_old_sessions(&self) -> LogResult<PruneReport> {
-        // IO-UNDER-LOCK 注记：调用方在持有 sessions `Mutex` 期间调本函数，
-        // `read_dir` + `remove_file` 的 I/O 会短暂阻塞其它等锁线程（stall，非死锁；
-        // 持锁者只做 I/O 必释放）。无快照重构是刻意取舍：tracker 仅 3 字段，
-        // 拆快照 API 的 churn 收益不及成本；慢盘 + 文件超 30 个时才可观测。
-        let sessions = list_session_files(&self.log_dir, &self.prefix)?;
+    fn session_order_key(path: &Path, prefix: &str) -> (String, u32) {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let without_prefix = name.strip_prefix(&format!("{prefix}-")).unwrap_or(name);
+        let stem = without_prefix.strip_suffix(".txt").unwrap_or(without_prefix);
+        match stem.rsplit_once("-p") {
+            Some((base, part)) if !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()) => {
+                (base.to_string(), part.parse::<u32>().unwrap_or(0))
+            },
+            _ => (stem.to_string(), 0),
+        }
+    }
 
-        if sessions.len() <= MAX_SESSIONS {
+    fn prune_sessions_with_limits(
+        &self,
+        max_sessions: usize,
+        max_total_bytes: u64,
+    ) -> LogResult<PruneReport> {
+        let sessions = list_session_files(&self.log_dir, &self.prefix)?;
+        let mut entries: Vec<(PathBuf, u64)> = sessions
+            .into_iter()
+            .map(|path| {
+                let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                (path, bytes)
+            })
+            .collect();
+        entries.sort_by(|a, b| {
+            Self::session_order_key(&a.0, &self.prefix)
+                .cmp(&Self::session_order_key(&b.0, &self.prefix))
+        });
+
+        let mut remaining = entries.len();
+        let mut total: u64 = entries.iter().map(|(_, bytes)| *bytes).sum();
+        let mut remove_count = 0usize;
+        while remaining > 1 && (remaining > max_sessions || total > max_total_bytes) {
+            total = total.saturating_sub(entries[remove_count].1);
+            remove_count += 1;
+            remaining -= 1;
+        }
+        if remove_count == 0 {
             return Ok(PruneReport::default());
         }
 
-        let mut sessions = sessions;
-        sessions.sort();
-        let to_remove = sessions.len() - MAX_SESSIONS;
         let mut report = PruneReport::default();
-
-        for path in sessions.iter().take(to_remove) {
+        for (path, _) in entries.iter().take(remove_count) {
             if let Err(e) = remove_session_file(path) {
                 // 锁内禁 tracing：失败明细只收集，由调用方在 sessions 锁外统一打日志。
                 report.failed.push(PruneFailure { path: path.clone(), error: e.to_string() });
@@ -83,8 +113,16 @@ impl SessionTracker {
                 report.removed += 1;
             }
         }
-
         Ok(report)
+    }
+
+    /// 按会话数量与总量预算清理旧日志文件；由 LogManager 启动/模式切换时调用。
+    pub fn prune_old_sessions(&self) -> LogResult<PruneReport> {
+        // IO-UNDER-LOCK 注记：调用方在持有 sessions `Mutex` 期间调本函数，
+        // `read_dir` + `remove_file` 的 I/O 会短暂阻塞其它等锁线程（stall，非死锁；
+        // 持锁者只做 I/O 必释放）。无快照重构是刻意取舍：tracker 仅 3 字段，
+        // 拆快照 API 的 churn 收益不及成本；慢盘 + 文件超上限时才可观测。
+        self.prune_sessions_with_limits(MAX_SESSIONS, MAX_SESSION_TOTAL_BYTES)
     }
 }
 
@@ -176,6 +214,28 @@ mod tests {
         assert_eq!(tracker.rotate_session(), format!("{base}-p1"));
         assert_eq!(tracker.rotate_session(), format!("{base}-p2"));
         assert!(tracker.session_file_path().to_string_lossy().ends_with(&format!("{base}-p2.txt")));
+    }
+
+    #[test]
+    fn prune_enforces_total_size_cap_and_keeps_newest_shard() {
+        let dir = std::env::temp_dir().join("adl-log-session-total-cap");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let tracker = SessionTracker::new(&dir, "test");
+        let names = [
+            "test-2026-01-01_000000.txt",
+            "test-2026-01-01_000000-p1.txt",
+            "test-2026-01-01_000000-p2.txt",
+        ];
+        for name in names {
+            std::fs::write(dir.join(name), "1234").unwrap();
+        }
+        let report = tracker.prune_sessions_with_limits(30, 10).unwrap();
+        assert_eq!(report.removed, 1);
+        assert!(!dir.join(names[0]).exists());
+        assert!(dir.join(names[1]).exists());
+        assert!(dir.join(names[2]).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

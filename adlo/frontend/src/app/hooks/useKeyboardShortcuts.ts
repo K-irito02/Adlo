@@ -4,7 +4,7 @@ import { DEFAULT_COMMANDS } from '../commands/defaultCommands';
 import type { CommandMeta } from '../commands/defaultCommands';
 import { eventSignatures, signatures, EMPTY_KEYBINDS } from '../../shared/keybinds';
 
-export interface ActionCallbacks {
+interface ActionCallbacks {
   openCreateWorkspaceDialog: () => void;
   openWorkspace: () => void;
   openSettings: () => void;

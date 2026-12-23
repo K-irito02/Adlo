@@ -12,14 +12,6 @@
  */
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { activeRedProofBlocker } from '../../scripts/worktree-lock.mjs';
-
-const redProofBlocker =
-  process.env.ADL_RED_PROOF_LOCK_BYPASS === '1' ? null : activeRedProofBlocker();
-if (redProofBlocker) {
-  console.error(`[run-vitest] BLOCKED: ${redProofBlocker}`);
-  process.exit(1);
-}
 
 const vitestBin = fileURLToPath(new URL('../node_modules/vitest/vitest.mjs', import.meta.url));
 const env = { ...process.env };

@@ -43,7 +43,7 @@ export function normalizeKey(key: string): string {
   return map[key] ?? key.toLowerCase();
 }
 
-export interface ModifierFlags {
+interface ModifierFlags {
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;

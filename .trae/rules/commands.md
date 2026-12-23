@@ -6,7 +6,7 @@ alwaysApply: false
 
 # 常用命令
 
-> 本文件命令默认在 `adlo/` 执行（`frontend/` 相对 `adlo/`）。在仓库根执行时改用 `pnpm --dir adlo/frontend ...`；仓库根没有 `package.json`。**执行基准按当前目录定死**：在 `adlo/` 内不再写 `pnpm --dir adlo` / `node adlo/scripts/...`，在仓库根不写 `pnpm --dir frontend`（两处叠加会解析成 `adlo/adlo` 或 `<root>/frontend` 而失败）。
+> 本文件命令默认在 `adlo/` 执行（`frontend/` 相对 `adlo/`）。在仓库根执行时改用 `pnpm --dir adlo/frontend ...` / `pnpm --dir adlo run ...`；**不确定 cwd 时**用根包装 `pnpm run adlo -- <adlo-script>`（或 `pnpm run adlo -- cargo ...`），它自动切到 `adlo/`。**执行基准按当前目录定死**：在 `adlo/` 内不再写 `pnpm --dir adlo` / `node adlo/scripts/...`，在仓库根不写 `pnpm --dir frontend`（两处叠加会解析成 `adlo/adlo` 或 `<root>/frontend` 而失败）。
 
 ## 开发命令（`adlo/`）
 
@@ -136,22 +136,24 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm --dir frontend run format:check` | 前端格式检查（修复用 `format`；`format` 带 `--log-level warn`，只报异常不逐文件刷屏） |
 | `pnpm --dir frontend run check:i18n` | 前端 i18n 覆盖检查（CI 门禁） |
 | `pnpm --dir frontend run check:changed` | 受影响范围门禁：按 `changed-gate-plan.mjs` 的类别门控只跑与 ts/css/docs/rust/mjs 改动相关的检查（与 pre-commit 同一分类器）；前端 + 自动带 Rust 受影响 crate 的 fmt/clippy/test，`--base` 透传全部 diff 门禁 |
-| `pnpm --dir frontend run check:changed -- --tests-only` | 审查循环每个 rev 派发前只跑受影响 vitest（几十秒到数分钟）：把生产签名变化导致的用例失效挡在复审之前 |
-| `pnpm run check:review` | 审查修复轮：静态项 + Rust fmt/clippy（不跑 vitest / cargo test），默认 `--base merge-base`，提交后也能覆盖（等价于 `pnpm --dir frontend run check:review`） |
+| `pnpm --dir frontend run check:changed -- --tests-only` | 仅零问题候选轮（准备进 R2 / 退出 P4）使用；中间 rev 只跑定向 `test:one -- <files>`，不要每轮跑全量 related 测试 |
+| `pnpm run check:review` | 审查修复轮：静态项 + Rust fmt/clippy + 新 Rust pub 文档（不跑 vitest / cargo test），默认 `--base merge-base`，提交后也能覆盖（等价于 `pnpm --dir frontend run check:review`） |
 | `pnpm run check:round` | 审查循环的每轮入口（`check:review` 的语义别名）：修完只跑静态项 + 定向 `test:one`；完整 `check:changed` 留到两轴零问题后的最终确认 |
-| `pnpm run check:review:since -- --base <sha>` | 审查后续轮次：只覆盖上一轮快照以来的改动（纯 TS 轮次跳过 Rust clippy）；退出 P4 前仍跑完整 `check:changed` |
+| `pnpm run check:review:since -- --since-state <state.json>`（或 `-- --base <sha>`） | 审查后续 rev 的增量静态门禁：只覆盖上一快照以来的改动；`state-<phase>-rev<N>.json` 由上一份 `review:snapshot` 生成并打印命令（未提交 P4 推荐 `--since-state`；已提交迭代可用 `--base <last-rev-sha>`）；退出 P4 前仍跑完整 `check:changed` |
 | `pnpm run check:source-assertions` | 源码字符串断言必须命中调用/消费位置；只命中 `import` / `interface` 或 `toMatch` 使用跨行通配（`[\s\S]` / `s`）时视为失效风险（`check:changed` / pre-commit / `check:repo` 自动执行） |
 | `pnpm run check:static` | 前端静态门禁全套（lint / typecheck / i18n / glossary / dead-code / gen:check；等价于 `pnpm --dir frontend run check:static`） |
-| `pnpm run check:fast` | 秒级前置检查（`check:comment-claims` + `check:script-lint`）：写完注释先跑它，再跑 `check:review` |
+| `pnpm run check:fast` | 秒级前置（changed-scope）：注释断言 + 死代码（含类型重导出/测试文件/既有死导出）+ 新 Rust `pub` 文档 + 脚本 lint；写完注释/新导出先跑它，再跑 `check:review` / 定向测试 |
 | `pnpm --dir frontend run check:slice` | 未提交的修复循环只查本轮改动（= `check:changed --base HEAD --skip-tests`）；已提交/checkpoint 后用 `check:review` 或 `check:changed --base merge-base`（base=HEAD 且工作区无改动会直接失败） |
 | `pnpm run check:comment-claims` | 新增代码注释里的绝对/计数断言（`唯一`/`总是`/`只此一处`/`完全一致`/`同尺寸`/`最多 N 行`…）；行尾 `claim-allow: <证据>` 放行，`check:changed` 自动执行 |
 | `pnpm run check:ui-manual` | `docs/operations/ui-manual/**` 里的 CSS 选择器必须仍存在于样式表（29 个手册文件，`check:repo` 自动执行）。脚本真名 `scripts/check-ui-manual-selectors.mjs` |
 | `pnpm run check:ui-evidence -- --base merge-base` | CSS 改动证据门禁：diff 含 `frontend/src/**/*.css`（排除 generated vendor）时，变更的进度文件必须含 `ui-probe` / `getComputedStyle` 证据，或有 `ui-evidence-allow: <理由>`；`check:changed` 在 CSS 改动时自动执行 |
 | `pnpm run check:css-guard-tests` | CSS 守卫测试静态约束：读 `.css` 的 `styles/**/*.test.ts` 与 `*.css.test.ts` 必须声明 `@vitest-environment`、引用 `styles/testing/cssRules.ts` 且不得本地重定义其导出的提取器；`check:repo` / pre-commit / `check:changed` 自动执行 |
 | `pnpm run check:rust-platform-cfg` | 私有顶层 Rust helper 只被 `#[cfg(windows)]` / `#[cfg(test)]`（或等价 cfg）区域调用时必须自带匹配的 `#[cfg(...)]`；`check:repo` / pre-commit / `check:changed` 自动执行 |
+| `pnpm run check:rust-pub-docs -- --base <ref>` | 本次新增的 Rust `pub` 条目必须带 `///` 文档说明领域/消费方；pre-commit、`check:review`、`check:changed` 与 `check:repo` 自动执行 |
 | `pnpm run check:glossary` | `GLOSSARY.md` 结构 + 术语定义里不得出现实现细节/路径 token/强调记号（`check:repo` 自动执行） |
-| `pnpm run review:snapshot -- --rev <N> [--scopes <json>]` | P4 审查快照：每文件 diff + manifest + claims；`--scopes` 生成 scope 归属；省略时若有既有 scopes 文件复用，否则使用内置默认 scope 预设 |
-| `pnpm run review:red-proof -- --test <test-file> --revert <source-file>` | 删除性推演：临时回退源码跑单用例后自动恢复；持工作树锁并拒绝活跃 logged 门禁，运行期间 vitest / `check-changed` / `run-logged` 拒绝并行启动 |
+| `pnpm run review:snapshot -- --rev <N> [--scopes <json>]` | P4 审查快照：每文件 diff + manifest + claims + `state-<phase>-rev<N>.json`；`--scopes` 生成 scope 归属；省略时若有既有 scopes 文件复用，否则使用内置默认 scope 预设 |
+| `pnpm run review:red-proof -- --test <test-file> (--revert <source-file> \| --revert-hunk <file>:<hunk\|start-end>)` | 删除性推演：在隔离临时副本中回退选中源文件/差异 hunk 后跑单用例，要求失败（RED）；不改活工作树、不持锁可与其它门禁并行，输出实际回退行范围 |
+| `node adlo/scripts/cleanup-retro-artifacts.mjs [--apply]`（workdir 仓库根） | P6 清理：干跑/执行两处 `.adl-logs` 超龄与 `debug-logs*`、保留最新 `adl-server-logs*.txt`、根 `test-artifacts` 超 3 天、`.playwright-cli/`；可选 `--temp-dir` + `--temp-prefix` 清本会话 Temp 产物 |
 | 多候选分支的设计审查 | 提示词先给 `git diff --stat <base>...HEAD` + 候选→提交/文件表，或直接用上面的 `--scopes` 派生范围 | 大 diff 上子代理会自行重建范围并漏掉部分提交（2026-12-15 retro）；不要把 20+ 提交的 diff 丢给子代理让它自己找边界 |
 | `pnpm run review:report -- create <path> --scope <s> --phase <r1\|r2> --rev <N>` | 建审查报告骨架（子代理只在骨架上填空）；`-- check <path>` 校验物证 |
 | `pnpm run check:review-gate -- --phase <r1\|r2\|exit\|p6>` | P4 顺序门控：`r2` = R1 各 scope 零问题且**快照未过期**；`exit` = R1+R2 都零；`p6` = 报告已归档 |
@@ -209,14 +211,15 @@ pnpm --dir frontend run test:watch
 ### 门禁调用策略（省时）
 
 ```powershell
-# 新增/修改注释后先跑秒级检查，避免完整门禁因“唯一/总是/都会”返工
+# 新增/修改注释后先跑秒级检查（注释断言 + 死代码 + Rust pub 文档），避免完整门禁因措辞/死导出返工
 pnpm run check:fast
 
-# 中间修复轮：只跑 lint/format/typecheck，不跑 vitest
-pnpm --dir frontend run check:changed -- --skip-tests
+# 中间修复轮：只跑增量静态项与定向 test:one，不跑 vitest related / Rust tests
+pnpm --dir adlo/frontend run check:review:since -- --since-state "<out>/state-<phase>-rev<N>.json"
+pnpm --dir adlo/frontend run test:one -- <changed-test-files>
 
-# 落盘 / 提交前：必须跑一次完整受影响门禁（含 vitest related）
-pnpm --dir frontend run check:changed
+# 零问题候选轮 / 落盘 / 提交前：必须跑一次完整受影响门禁（含 vitest related）
+pnpm --dir adlo/frontend run check:changed
 ```
 
 - 门禁 / 构建是 5–10 分钟级长命令：统一用 `pnpm run check:all:log` / `pnpm run check:repo:log` / `pnpm run check:changed:log` / `pnpm run check:review:log` / `pnpm run cargo:clippy:log` / `pnpm run release:build:log` / `pnpm run release:build:local:log` 启动，再用 `pnpm run wait:logged -- --name check-all`（或 `check-repo`、`check-changed`、`check-review`、`cargo-clippy`、`release-build`、`release-build-local`）等待并读取尾部；固定名包装会自动把上一轮证据归档到 `<name>.previous-<timestamp>/`，可安全重复运行。默认日志根按当前工作树隔离为 `%TEMP%\adl-logs\<worktree 名>\`（并行工作树互不串台；可用 `ADL_LOG_ROOT` / `--root` 覆盖）。不要前台缓冲输出等超时。底层实现见 `adlo/scripts/run-logged.mjs`，result JSON 保留原始退出码。

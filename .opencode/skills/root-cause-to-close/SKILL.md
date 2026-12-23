@@ -14,7 +14,7 @@ agent_created: true
 >
 > **真相优先级：** 当前代码 / 命令输出 > 进度文件 > 本技能 > 记忆。
 >
-> **文档基准：** 本技能所有 `docs/...` 以仓库根（`adlo/` 的父目录）为基准；`adlo/docs/` 不另建目录。命令基准：`git` 在仓库根；`pnpm` / `cargo` 在 `adlo/` 下执行（`pnpm --dir frontend ...` 即 `adlo/frontend`）。
+> **文档基准：** 本技能所有 `docs/...` 以仓库根（`adlo/` 的父目录）为基准；`adlo/docs/` 不另建目录。命令基准：`git` 在仓库根；`pnpm` / `cargo` 在 `adlo/` 下执行（`pnpm --dir frontend ...` 即 `adlo/frontend`）。不确定 cwd 时在仓库根用 `pnpm run adlo -- <adlo-script>`（或 `-- cargo ...`），由根包装自动切到 `adlo/`。
 
 ## 0. 章节路由
 
@@ -40,7 +40,7 @@ agent_created: true
 | `references/p0-investigation.md`          | P0 根因调查步骤：紧反馈环、多组件取证、排序假设、外部调研            | 进入 P0 前                   |
 | `references/p4-workflow.md`               | P4 主代理流程：前置检查、快照、4c 顺序审查、4d 验证、4e 修复循环与退出 | 用户批准进入 P4 时           |
 | `references/p5-docs-sync.md`              | P5 十类文档检查表、领域模型判定与强制调用、退出条件                  | 进入 P5 时                   |
-| `references/p6-cleanup.md`                | P6 清理清单与 PowerShell 片段、提交规则、总结模板与退出条件          | 进入 P6 时                   |
+| `references/p6-cleanup.md`                | P6 清理清单与 Node 清理脚本、提交规则、总结模板与退出条件          | 进入 P6 时                   |
 | `references/review-brief.md`              | P4 审查唯一契约（规约、气味基线、强制项、报告契约）                  | P4 派发前                    |
 | `references/field-notes.md`               | 本仓实测依据、反例与代价                                             | 需要理解「为什么」时         |
 | `references/playwright-cli-experience.md` | 浏览器自动化经验                                                     | 用 `playwright-cli` 时       |
@@ -162,7 +162,7 @@ agent_created: true
 - **默认只跑受影响部分：** 修复后、每轮审查后、收尾均同。全量（`cargo test --workspace` / 前端全量 `test`）仅在变更面广或分级已通过需兜底时、经用户同意后跑；前后端两组放在同一条消息里并行跑。
 - **先单后全：** 迭代期与 P3 只跑受影响单文件（`test:one`）；完整 `check:changed`（含 vitest）只在 P4 退出前与 P6 提交前（文档同步后）各跑一次。
 - **仅文档增量 / 已提交后只改文档：** `check:changed` 在 `<adlo>/.adl-instance/check-changed-tests.json` 记录最近一次含测试完整通过的非文档代码摘要；相对 base 的非文档变更摘要不变（例如 P5 只改 `docs/**`、进度文件、治理文档或原型）时自动跳过 vitest 与 Rust 测试，仍跑静态与文档检查。也可显式加 `--skip-tests`；需要强制含测试时改动任一非文档文件或删除该缓存文件。进度文件记录上一轮含测试门禁的时间/提交。不带 `--base` 时缓存仍按当前 base 解析后的 diff 计算摘要，代码未变即命中。
-- **新用例先红后绿**（`tdd`）：写用例后先确认它按预期原因失败（RED），再改实现变绿；不先写一排测试再实现。**回归用例交付前做删除性推演：** 用 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file> [--name <用例名子串>]` 把修复回退一次，确认输出 `PASS`（回退后用例失败）且脚本已自动恢复文件；进度文件记「回退后：<用例名> 变红」。只有实跑过回退证据才算回归保护；没有就按未验证处理。
+- **新用例先红后绿**（`tdd`）：写用例后先确认它按预期原因失败（RED），再改实现变绿；不先写一排测试再实现。**回归用例交付前做删除性推演：** 用 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file>`（或 `--revert-hunk <file>:<hunk|start-end>`）在隔离临时副本中回退选中文件/差异 hunk 跑单用例，确认输出 `PASS`（回退后用例失败）并记录实际回退行范围；活工作树不会被修改。进度文件记「回退后：<用例名> 变红」。只有实跑过回退证据才算回归保护；没有就按未验证处理。
 - **工具失败：** 只修工具报告的问题；自动修复引入新变更则重跑类型检查；3 次不通过 → 停并报告等指示。
 - **flaky：** 疑似用例连跑 5 次，≤2 败视为 flaky（验收排除并记录），>2 败视为真失败。
 
@@ -248,7 +248,7 @@ P3 自动化通过后必须停下，按 §2.2 用 grilling 轮次报告验证结
 
 ## P6：清理 + 总结
 
-> **进入 P6 时读 `references/p6-cleanup.md`**：清理清单与 PowerShell 片段、`archive-review-reports --cleanup` 归档门、`git commit` 规则、总结表模板与 Exit criteria。
+> **进入 P6 时读 `references/p6-cleanup.md`**：清理清单与 Node 清理脚本、`archive-review-reports --cleanup` 归档门、`git commit` 规则、总结表模板与 Exit criteria。
 
 **顺序铁律：** 最后一次分级测试 / 全量门禁通过后，再清理与总结提交；门禁返工产生新增改动时，先重建快照并重跑同范围审查，清理前确保改动已验证（清理删除快照后无法复审）。清理预授权边界、提交与总结步骤见 `references/p6-cleanup.md`。
 

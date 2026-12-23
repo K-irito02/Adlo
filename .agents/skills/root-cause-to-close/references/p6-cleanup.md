@@ -2,26 +2,26 @@
 
 **顺序铁律：** 最后一次分级测试 / 全量门禁通过后，再清理与总结提交；门禁返工产生新增改动时，先重建快照并重跑同范围审查，清理前确保改动已验证（清理删除快照后无法复审）。
 
-## 6.1 清理（预授权，无需再问；先用读取确认存在，年龄按 `LastWriteTime`）
+## 6.1 清理（预授权，无需再问；先用干跑确认清单）
 
-- [ ] 两处 `.adl-logs/`（仓库根与 `adlo/`）超 7 天文件 + 本次运行残留的 `debug-logs*`。清单用非递归命令（`Get-ChildItem -Recurse` 被 shell 权限拒绝）；**保留最新一份 `adl-server-logs*.txt`**——retro 与收尾排查要用它复核运行时 ERROR。管道直接喂 `Remove-Item` 在部分 harness 会被拒，改用显式路径：
+> **workdir：仓库根。** 统一用 Node 清理脚本，避免 PowerShell `Get-ChildItem -Recurse` / `Remove-Item` 被 shell 权限拒绝或编码出错。
+
+- [ ] 先干跑确认将清理项（不删除）：
   ```powershell
-  $cut = (Get-Date).AddDays(-7)
-  $keep = (Get-ChildItem adlo/.adl-logs -Filter 'adl-server-logs*.txt' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
-  foreach ($f in Get-ChildItem .adl-logs -File -ErrorAction SilentlyContinue) {
-    if ($f.LastWriteTime -lt $cut -or $f.Name -like 'debug-logs*') { Remove-Item -LiteralPath $f.FullName -Force }
-  }
-  foreach ($f in Get-ChildItem adlo/.adl-logs -File -ErrorAction SilentlyContinue) {
-    $stale = $f.LastWriteTime -lt $cut -or $f.Name -like 'debug-logs*'
-    $oldServerLog = ($f.Name -like 'adl-server-logs*') -and ($f.FullName -ne $keep)
-    if ($stale -or $oldServerLog) { Remove-Item -LiteralPath $f.FullName -Force }
-  }
+  node adlo/scripts/cleanup-retro-artifacts.mjs
   ```
-- [ ] `debug-logs*.txt`、`debug-logs-browser*.txt`、`adl-server-logs*.txt` 运行残留。
-- [ ] 根 `test-artifacts/` 超 3 天临时文件。
+- [ ] 执行预授权清理（两处 `.adl-logs/` 超 7 天文件 + `debug-logs*`，`adlo/.adl-logs/` **保留最新一份 `adl-server-logs*.txt`** 供 retro / 收尾复核 ERROR，其余 server 日志删除；根 `test-artifacts/` 超 3 天文件；仓库 `.playwright-cli/` 目录）：
+  ```powershell
+  node adlo/scripts/cleanup-retro-artifacts.mjs --apply
+  ```
+  脚本只删除未被 git 跟踪的文件；输出会列出保留的最新 server 日志路径。
+- [ ] 本次会话在 `%TEMP%\opencode` 下自建的探针脚本/日志（只给本会话前缀，禁止清空他人目录）：
+  ```powershell
+  node adlo/scripts/cleanup-retro-artifacts.mjs --apply --temp-dir "$env:TEMP\opencode" --temp-prefix p6- --temp-prefix <本会话前缀>
+  ```
 - [ ] `grep` 确认 `[DBG-` 诊断前缀清零；有残留先删。
 - [ ] 运行 `node adlo/scripts/archive-review-reports.mjs --progress <progress.md> --cleanup`：归档最后一轮 `*-report.md` → 校验报告格式 → 校验 P6 归档门 → 删除 `.review-diffs/`。禁止把拷贝与 `Remove-Item .review-diffs` 链在同一 shell 命令里；若不用 `--cleanup`，必须先手动跑 `node adlo/scripts/check-review-gate.mjs --phase p6 --progress <progress.md>` 通过后再删快照。
-- [ ] 用过 `playwright-cli`：`close-all` 关闭残留会话，删除仓库内 `.playwright-cli/` 与测试截图；Temp 产物整批删除。
+- [ ] 用过 `playwright-cli`：先 `close-all` 关闭残留会话；仓库内 `.playwright-cli/` 已由上一步脚本删除，测试截图按同一目录/前缀处理。
 - [ ] 收尾提交前若只有文档 / 进度 / 归档变化（最后代码改动后的完整门禁已通过），不重复跑 `check:repo` / `check:changed`；跑 `pnpm --dir adlo run check:docs-links`、`check:docs-index` 与 `check:stale-terms` 等文档快检即可。若 P6 又改了非文档文件，按顺序铁律回到完整门禁与复审。
 
 **边界：** 上述「本技能自有临时产物」才属预授权；`.run-logs/`、`diagnostic-logs/`、发布态 `<数据根>/logs/` 及被跟踪文件需另行询问。删除未提交源码 / 他人改动 / 被跟踪文件、或 `cargo clean` 等破坏性操作前，必须先问用户。

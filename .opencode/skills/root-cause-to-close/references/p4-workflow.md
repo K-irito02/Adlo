@@ -21,13 +21,13 @@
 **已提交未推送**：分支领先 origin 且含已收尾会话时，用本次会话起点作 `--base`（记入进度文件）。`.review-diffs/` 跨会话保留：起步先移走旧报告或用 `--out` 会话目录（门控/归档同传 `--dir`）；两者会按最新 manifest 的 scope 过滤遗留报告。
 
 1. `.review-diffs/` 已在 `.gitignore`，P6 删除。**先完成 4c 门禁再生成快照**（格式 / 类型失败发生在快照后会整轮返工）。
-2. **一键快照：** `node adlo/scripts/review-snapshot.mjs --phase r1|r2 --rev <N> [--scopes <json|file>]`（`--phase` 默认 `r1`）。脚本：解析 base → `git add -N` → 每文件写 `<safe>-<phase>-rev<N>.diff`，并写 `changed-files-` / `commits-` / `manifest-<phase>-rev<N>.md`；空 diff 直接失败。scope 归属规则、默认 scopes 文件与未归属建议见 review-brief §1；按目录圈 scope，不要逐文件枚举；首轮传入 `--scopes` 会把归属映射写入 `<out>/scopes.json`，后续 rev 可省略 `--scopes` 自动复用；未传且无既有 scopes 文件时使用内置默认 scope 预设。
+2. **一键快照：** `node adlo/scripts/review-snapshot.mjs --phase r1|r2 --rev <N> [--scopes <json|file>]`（`--phase` 默认 `r1`；workdir = 仓库根）。脚本：解析 base → `git add -N` → 每文件写 `<safe>-<phase>-rev<N>.diff`，写入 `changed-files-` / `commits-` / `manifest-<phase>-rev<N>.md` 与 `state-<phase>-rev<N>.json`，并打印下一 rev 的 `check:review:since -- --since-state ...` 命令；空 diff 直接失败。scope 归属规则、默认 scopes 文件与未归属建议见 review-brief §1；按目录圈 scope，不要逐文件枚举；首轮传入 `--scopes` 会把归属映射写入 `<out>/scopes.json`，后续 rev 可省略 `--scopes` 自动复用；未传且无既有 scopes 文件时使用内置默认 scope 预设。
    - 手工等价物：`git diff --output=<safe>-<phase>-rev<N>.diff HEAD -- <file>`——**`--output` 必须在 `--` 之前**（否则被当成 pathspec）。
    - **编码安全：** 落盘 diff 用脚本的 `--output` 或 `edit/write`；PowerShell 管道 / `Out-File` 会把 UTF-8 中文转成 GBK 乱码。
    - **未跟踪文件：** 脚本已 `git add -N`；手工执行必须先做，否则快照漏审。
    - **临时文件守卫：** 未跟踪的纯数字名 / `.tmp/.log/.out/.bak` 会被拒绝；临时脚本 / 输出放 `$env:TEMP` 或 `.review-diffs/tmp/`；确需纳入用 `--allow-untracked`。
    - **绝对断言门控：** 新增注释含「必然 / 永远 / always / never…」会生成 `claims-<phase>-rev<N>.md` + `claims-ack-<phase>-rev<N>.md`；逐条标 `[x]` 并写证据 / 降级措辞后脚本才放行。`--allow-claims` 只在每条断言都已由代码 / 测试证明时使用。
-   - **新用例门控：** 见简报 §1（`tests-ack-…`）。填 ack 前先跑 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file> [--name <子串>]` 验证回退后 RED；脚本持工作树锁，活跃时 `run-logged` / vitest / `check-changed` 拒绝并行启动；若已有 logged 门禁在跑，等它结束再执行（默认输出只含摘要与 manifest，`--verbose` 看逐文件 diff 名）。
+   - **新用例门控：** 见简报 §1（`tests-ack-…`）。填 ack 前先跑 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file>` 或 `--revert-hunk <file>:<hunk|start-end>` 验证回退后 RED；脚本在隔离临时副本中运行，不改活工作树、不再持工作树锁，可与其它门禁并行（默认输出只含摘要与 reverted line ranges，`--verbose` 看逐文件 diff 名）。
 3. 子代理只读快照；终端 `git diff` 由主代理执行。每轮修复后 rev 递增并重生成**该阶段最新快照**；门控只校验每个文件在本阶段的最新 rev（历史 rev 无需重生）。复审看最新完整 diff（不看增量、不复用旧快照）。派发时给 `manifest-<phase>-rev<N>.md` 路径。
    - **目录消失降级：** 若 `.review-diffs/` 生成后消失（观察到的环境清理/同步现象），不要重复生成覆盖证据；改用 `--out "$env:TEMP\opencode\review-diffs-<phase>-rev<N>"` 生成稳定快照，报告同目录，`check-review-gate` / `archive-review-reports` 传 `--dir <该目录>`，并在进度文件记录实际目录与现象。
 
@@ -41,20 +41,24 @@
 
 ## 4c. 两轮循环审查（顺序门控，两轮都不可跳过）
 
-**生成快照前门禁：** 每个修复轮跑 `pnpm --dir frontend run check:review`（静态 + Rust fmt/clippy，无 vitest / cargo test）；**仅当本轮所有 scope 零问题、准备进 R2 / 退出 P4 时**跑完整 `check:changed`（含受影响测试）。门禁失败先修，再生成快照，不把门禁可发现的问题交给审查子代理。
+**生成快照前门禁：** 每个修复轮跑 `pnpm --dir adlo/frontend run check:review`（workdir = 仓库根；静态 + Rust fmt/clippy，无 vitest / cargo test）；**仅当本轮所有 scope 零问题、准备进 R2 / 退出 P4 时**跑完整 `check:changed`（含受影响测试）。门禁失败先修，再生成快照，不把门禁可发现的问题交给审查子代理。
 
 ```powershell
 # 中间轮（本轮还可能返工）：只跑静态项
-pnpm --dir frontend run check:review
-# 多事项会话的后续 rev：只覆盖上一轮快照以来的改动（TS 轮次会跳过 Rust clippy）
-pnpm --dir frontend run check:review:since -- --base <last-rev-sha>
+pnpm --dir adlo run check:review
+# 后续 rev：只覆盖上一轮快照以来的改动（review-snapshot 会打印可复制的 --since-state 命令）
+pnpm --dir adlo/frontend run check:review:since -- --since-state "<out>/state-<phase>-rev<N>.json"
+# 已提交的迭代也可用 `-- --base <last-rev-sha>`
 ```
+
+**中间 rev 的测试策略**：只跑本轮改动相关的定向 `test:one`（不要每轮跑全量 related `review-tests`）；`review-tests:log` / 完整 `check:changed` 只在本次审查宣布零问题的候选轮（准备进 R2 / 退出 P4）执行，避免每个中间 rev 花 2–4 分钟重跑全量受影响测试。
 
 **只有本轮已确定零问题（准备进 R2 / 退出 P4）时**，才在生成该快照前跑完整门禁：
 
 ```powershell
-pnpm --dir frontend run check:changed      # 含受影响测试
-pnpm run check:rust:changed                # Rust 受影响 crate
+# workdir = 仓库根
+pnpm --dir adlo/frontend run check:changed      # 含受影响测试
+pnpm --dir adlo run check:rust:changed          # Rust 受影响 crate
 ```
 
 中间轮跑完整套件只会白烧数分钟（2026-11-26 实测 4 次完整门禁）；完整测试门禁留给最终快照，这是硬性完成条件。
@@ -92,7 +96,7 @@ pnpm run check:rust:changed                # Rust 受影响 crate
 - 约束：只修验证通过的问题；守 `.agents/rules/` 与双端一致、i18n、无硬编码文本等治理；不带无关变更。按 阻断 / 安全 → 简单 → 复杂 顺序实施，一项一验证；low 可同轮批量修但每项仍须自测 / 删除性推演。
 - **会话切分**：同一分支跨 rev 也按阶段切会话——每 2 个 review rev 或 R1→R2 / P4→P5 切换时，先把当前 rev、报告、未关闭项与下一步写入进度文件，再 handoff / 开新会话继续；不要依赖 token 阈值或等 Auto-compaction。
 - **测试缺口类 finding 一次补齐全分支**：修复「测试没锁住该修复」时，按 helper 的全部分支补用例（值域两端 / 缺失 / 损坏 / 两包线 / 依赖存在与否），不要只补报告举例的那一支，否则下一轮复审会继续发现同源缺口。
-- 修复子代理提交前必须跑 `pnpm --dir frontend run check:review`（在 `adlo/` 下；静态项 + Rust fmt/clippy，无测试），并把退出码写进修复报告。只跑定向测试就提交，会把绝对断言注释和未格式化 Rust 留到事后清理提交（2026-11-27 retro）。
+- 修复子代理提交前必须跑 `pnpm --dir adlo/frontend run check:review`（workdir = 仓库根；静态项 + Rust fmt/clippy，无测试），并把退出码写进修复报告。只跑定向测试就提交，会把绝对断言注释和未格式化 Rust 留到事后清理提交（2026-11-27 retro）。
 - 每轮修完必须 rev 递增并重生成最新快照，并重跑同范围审查；同一问题 3 轮未解 → 停并报告等指示。
 
 **Exit criteria：** 已批准收尾（P3→P4 门控通过，或从 P4 直进的已授权）**且** R1 零问题 **且** R2 零问题（先后达标，有进度文件记录；无变更跳过须记理由）**且**分级测试通过。任一轮未跑、未循环至零问题，都不算 P4 完成。

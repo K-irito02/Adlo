@@ -145,8 +145,11 @@ fi
 STEP="check-rust-platform-cfg"
 if [ -n "$HAS_RUST" ]; then
   ( cd "$ROOT/adlo" && node scripts/check-rust-platform-cfg.mjs )
+  STEP="check-rust-pub-docs"
+  ( cd "$ROOT/adlo" && node scripts/check-rust-pub-docs.mjs --base "$BASE" )
 else
   echo "[pre-commit] check-rust-platform-cfg: no staged Rust, skipped"
+  echo "[pre-commit] check-rust-pub-docs: no staged Rust, skipped"
 fi
 STEP="check:vite-config"
 if [ -n "$HAS_TS" ]; then

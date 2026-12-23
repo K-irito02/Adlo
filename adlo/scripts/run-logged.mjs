@@ -15,7 +15,6 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { activeRedProofBlocker } from "./worktree-lock.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const WORKTREE_DIR = resolve(dirname(SCRIPT_PATH), "../..");
@@ -191,18 +190,7 @@ export function activeLoggedJobs(root = worktreeLogRoot()) {
   return active;
 }
 
-export function startLogged({
-  name,
-  commandText,
-  cwd = process.cwd(),
-  root,
-  force = false,
-  worktreeRoot,
-}) {
-  const blocker = activeRedProofBlocker(worktreeRoot);
-  if (blocker) {
-    throw new Error(`${blocker} Refusing to start logged job ${name}.`);
-  }
+export function startLogged({ name, commandText, cwd = process.cwd(), root, force = false }) {
   const paths = buildPaths(root, name);
   const existing = [paths.metaPath, paths.resultPath, paths.logPath].filter((path) =>
     existsSync(path),

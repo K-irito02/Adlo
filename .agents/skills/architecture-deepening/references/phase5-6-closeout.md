@@ -30,7 +30,7 @@
 ## 2. Phase 6：清理 + 归档总结
 
 - **顺序铁律：** 最终门禁 / 测试通过后再清理；门禁返工产生新改动时，先重跑同范围双轴审查并重做最终验证。
-- **清理：** `.adl-logs/` 超 7 天文件与 `debug-logs*`（保留最新 `adl-server-logs*.txt`）、根 `test-artifacts/` 超 3 天文件、`[DBG-` 清零、用过 `playwright-cli` 的 `.playwright-cli/` 与 Temp 产物；破坏性操作先问用户。
+- **清理：** 仓库根执行 `node adlo/scripts/cleanup-retro-artifacts.mjs --apply`（`.adl-logs/` 超 7 天文件与 `debug-logs*`，保留最新 `adl-server-logs*.txt`；根 `test-artifacts/` 超 3 天文件；`.playwright-cli/`）；`[DBG-` 清零；本次 Temp 探针产物用 `--temp-dir` + `--temp-prefix` 显式清理；破坏性操作先问用户。
 - **审查报告归档（必做）：** Phase 4 已执行双轴审查时：
   1. 运行 `node adlo/scripts/archive-review-reports.mjs --progress <progress.md> --cleanup`，将最新 R1 / R2 报告归档到 `docs/architecture/deepening/<月>/reviews/<progress-stem>/`（含 `scopes.json`），清理 `.review-diffs`。
   2. 运行 `node adlo/scripts/check-review-gate.mjs --phase p6 --progress <progress.md>`，必须返回 OK；归档目录由进度文件所在目录推导。

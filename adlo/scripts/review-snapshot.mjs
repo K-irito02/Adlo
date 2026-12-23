@@ -31,6 +31,7 @@ import { fileURLToPath } from "node:url";
 import { findLatestProgressFile, hasP3P4Approval } from "./check-review-gate.mjs";
 import { parseDiffClaims } from "./comment-claims.mjs";
 import { ROOT_DOC_FILES } from "./root-docs.mjs";
+import { buildReviewState, writeReviewState } from "./lib/review-state.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..", "..");
@@ -1000,6 +1001,8 @@ function main() {
   const claimResult = collectClaimHints(reviewFiles, outDir, phase, rev);
   const claims = claimResult.count;
   const newTests = collectNewTests(reviewFiles, outDir, phase, rev);
+  const statePath = path.join(outDir, `state-${phase}-rev${rev}.json`);
+  writeReviewState(statePath, buildReviewState({ repoRoot, base, files }));
   fs.writeFileSync(
     path.join(outDir, `changed-files-${phase}-rev${rev}.txt`),
     `${files.join("\n")}\n`,
@@ -1039,6 +1042,8 @@ function main() {
     "## 子代理共享简报",
     "",
     "`.agents/skills/root-cause-to-close/references/review-brief.md`（规约、气味基线、强制检查项、报告契约）。",
+    "",
+    `增量静态基线：\`state-${phase}-rev${rev}.json\`（下一 rev 用 \`check:review:since -- --since-state <path>\` 只查变化文件）。`,
     "",
     "architecture-deepening 的 Phase 4 另读 `.agents/skills/architecture-deepening/references/dual-axis-review.md`（双轴循环与归档契约）。",
     "",
@@ -1108,6 +1113,12 @@ function main() {
       `  node adlo/scripts/archive-review-reports.mjs --dir "${outDir}" --progress <progress.md> --cleanup`,
     ].join("\n"),
   );
+  console.log(
+    [
+      "[review-snapshot] 下一 rev 增量静态门禁（中间修复轮；零问题候选轮仍跑完整 check:changed）：",
+      `  pnpm --dir adlo/frontend run check:review:since -- --since-state "${statePath}"`,
+    ].join("\n"),
+  );
   if (claims > 0) {
     console.log(`[review-snapshot] claims=${claims} (见 claims-${phase}-rev${rev}.md，派发前自读)`);
     reportClaimsDelta(outDir, phase, rev);
@@ -1136,7 +1147,7 @@ function main() {
       [
         `# 新增/改名用例 — rev${rev}`,
         "",
-        "逐条回答：删掉哪一行修复会让它变红？优先用 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file> [--name <用例名子串>]` 实跑回退后的 RED，并把失败断言填进 ack。",
+        "逐条回答：删掉哪一行修复会让它变红？优先用 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file>`（或 `--revert-hunk <file>:<hunk|start-end>`，隔离临时副本运行，不改活工作树）实跑回退后的 RED，并把实际失败断言与回退行范围填进 ack。",
         "",
         ...newTests.cases.map((item) => `- ${item.file} — ${item.name}`),
         "",
@@ -1156,7 +1167,7 @@ function main() {
           [
             `[review-snapshot] new tests not acknowledged (${ack.missing.length} missing):`,
             ...ack.missing.map((item) => `  - ${testCaseKey(item)}`),
-            `Run review:red-proof for each case, then fill ${path.relative(repoRoot, ackPath)} with "- [x] file::test — 删掉哪行会变红（含实际失败断言）", and rerun.`,
+            `Run review:red-proof (isolated copy; --revert or --revert-hunk) for each case, then fill ${path.relative(repoRoot, ackPath)} with "- [x] file::test — 删掉哪行会变红（含实际失败断言）", and rerun.`,
             "Use --allow-tests only when every new test was verified red-on-fix-removal.",
           ].join("\n"),
         );

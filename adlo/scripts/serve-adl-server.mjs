@@ -169,7 +169,12 @@ function main() {
 
   const child = spawn(serverExe, ["--port", String(options.port), "--data-dir", dataDir], {
     cwd: implRoot,
-    env: { ...process.env, ADL_STORAGE_LOCATOR_PATH: path.join(dataDir, "storage-locator.json") },
+    env: {
+      ...process.env,
+      ADL_STORAGE_LOCATOR_PATH: path.join(dataDir, "storage-locator.json"),
+      // Isolated probes/tests must not pile server logs into the repo's adlo/.adl-logs.
+      ADL_LOG_DIR: path.join(dataDir, "logs"),
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   fs.writeFileSync(pidfilePath(dataDir), String(child.pid));

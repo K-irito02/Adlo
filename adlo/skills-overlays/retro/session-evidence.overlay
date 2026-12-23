@@ -5,12 +5,12 @@ note: 接入本仓库的会话证据文档与 OpenCode 脱敏导出入口
 ---REPLACE---
 2. Read the primary sources for the session the user specifies. This may mean searching through session logs on this machine. If the user doesn't specify a session, default to the current one. 本仓库可用的证据来源见 [docs/agents/session-evidence.md](../../../docs/agents/session-evidence.md)；消息转录缺失时按该文档用进度文件 + 审查报告 + 命令输出重建，不要因此阻塞。
 
-   In OpenCode, export the sanitized session transcript instead of querying internal session databases or guessing their schema:
+   **In this repo, use the repo wrappers first** (they write the sanitized transcript to a file and print the follow-up command; do not redirect `opencode session export` stdout yourself):
 
    ```powershell
-   $env:OPENCODE_SESSION_ID
-   opencode session export --sanitize $env:OPENCODE_SESSION_ID
+   pnpm --dir adlo run retro:export -- --out "$env:TEMP\opencode\retro-session-export.json"
+   pnpm --dir adlo run retro:summary -- "$env:TEMP\opencode\retro-session-export.json"
    ```
 
-   Pass an explicit session ID when reviewing another session. Large stdout may be saved by the harness as a complete output file; use that file rather than rerunning the export or reading raw logs unbounded. If the harness saved the export to a file, run `pnpm --dir adlo run retro:summary -- <export-file> [--since <epoch-ms>]` to get message/tool counts, durations, token peaks, errors and repeated-call statistics without reading redacted bodies.
+   `retro:export` defaults to `OPENCODE_SESSION_ID`; pass another session id as a positional argument (`-- <id>`). `retro:summary` prints message/tool counts, durations, token peaks, errors and repeated-call statistics without dumping redacted bodies; add `--since <epoch-ms>` or `--shell-dir <dir>` when needed. Only if `retro:export` is unavailable, fall back to the raw `opencode session export --sanitize $env:OPENCODE_SESSION_ID` and save its stdout output to a file.
 ---END---

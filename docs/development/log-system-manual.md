@@ -111,6 +111,7 @@ pnpm dev:tauri
 | `ADL_LOG_LEVEL` / `ADL_TERMINAL_LOG_MODE` / `ADL_DEBUG_LOG_MODE` | 与同名 flag 等价 |
 | `ADL_CLI_LOG_MODE` | `--log-mode` 简写的等价变量（同时设两个模式） |
 | `ADL_PERF_TELEMETRY` | 取 `1` 时显式请求自动性能遥测（等价 `--perf-telemetry`）；本地测试构建默认开启，dev 默认关闭，正式发布无能力 |
+| `ADL_LOG_DIR` | 显式覆盖日志落点目录（隔离探针 / 测试用；空值忽略）；优先于 debug 的仓库 `.adl-logs` 与 release 的 `<数据根>/logs`。`serve:server` 与 `check:rust:changed` 的 cargo 测试会自动指向临时目录 |
 | `RUST_LOG` | 基础过滤的**硬顶**（设了就掐住两层，CLI 也顶不开；运行期调高前先 unset） |
 
 环境变量还有一个隐藏好处：**shell 派生的 adl-server 子进程会继承它**，所以一条环境变量可同时覆盖两个后端进程（详见 §4.4）。
@@ -125,8 +126,8 @@ pnpm dev:tauri
 | `append` | 每次写入**追加** | 无 | 想保留同一文件内的连续历史 |
 | `multi` | 写入固定文件 | **同时**写 `{前缀}-YYYY-MM-DD_HHMMSS.txt` | 需要按会话切分、逐次排查 |
 
-- 会话文件自动保留最近 **30 个**，超出时清理最旧的
-- **单文件超过 10 MB 自动切到同一时间戳的 `-pN` 分片**（如 `..._181930-p1.txt`），避免 trace 长会话把单个文件撑到数十 MB
+- 会话文件按时间顺序保留最近 **30 个**，并设 **32 MiB 总量预算**（超出时先删最旧分片/会话，至少保留最新一份）
+- **单文件超过 10 MB 自动切到同一时间戳的 `-pN` 分片**（如 `..._181930-p1.txt`），避免 trace 长会话把单个文件撑到数十 MB；轮转与启动时都会按总量预算 prune
 - `multi` 是排查"多次复现"的首选：每次启动一个新文件，互不污染
 
 ---
@@ -144,6 +145,7 @@ pnpm dev:tauri
 - 之所以是两个目录：各自用编译期 `CARGO_MANIFEST_DIR` 上推两级推导 dev 项目根
 - `*.txt` 表示固定名文件；`multi` 模式另有 `*-<时间戳>.txt` 会话文件
 - **release 构建不写 `.adl-logs`**，统一落 `<数据根>/logs/`；前端性能遥测写 `perf-logs-YYYYMMDD-HHMMSS.jsonl`（2h 时间窗、保留最近 12 文件、16MiB 分片，桌面/dev/预览同口径；**本地测试构建默认开启，dev 需显式 opt-in，或手动 `window.__adlPerf.start()`**，正式发布默认关闭；旧版遗留 `perf-logs` 不自动删除，可按需手动清理；见 [auto-perf-telemetry-handoff](../performance/auto-perf-telemetry-handoff.md)）；发布版实测目录如 `D:/Adlo-data/logs/`
+- 沿用上面的落点，但可用 `ADL_LOG_DIR=<目录>` 显式覆盖（隔离探针/测试避免在仓库 `adlo/.adl-logs` 堆大日志；`pnpm --dir adlo run serve:server` 自动把服务端日志指向临时数据目录的 `logs/`，`check:rust:changed` 的 cargo 测试也自动指向临时目录）。
 - 检索提示：`.adl-logs/` 已被 `.gitignore` 排除，`Glob`/`Grep` **找不到**它，必须用 `LS` / `Read` 绝对路径
 - **实例属于哪个工作树**：日志写在**运行实例所在工作树**的上述目录。多工作树并行时先用 `pnpm run dev:status` 看 port/token/pid 与「logs(本工作树)」；`managed=false` 的行按 pid 查进程路径定位其工作树，再去该工作树的 `.adl-logs` / `adlo/.adl-logs` 读。
 
@@ -304,7 +306,7 @@ crates/adl-logging/            # 统一日志 crate
   ├── overrides.rs             # LogOverrides(CLI/env, session-only) + LogSettingsChange(运行期)
   ├── config.rs                # LogConfig(terminal/debug 模式 + log_level)
   ├── mode.rs                  # LogMode + LogTarget
-  └── session.rs               # SessionTracker（multi 会话文件 + 保留最近 30）
+  └── session.rs               # SessionTracker（multi 会话文件 + 最近 30 个 / 总量 32 MiB）
 ```
 
 - **终端日志**：Rust `tracing::{info,warn,error,debug,trace}!` → 终端 + 日志文件
@@ -347,7 +349,7 @@ ANSI 颜色码。文件层已 `.with_ansi(false)`；若仍出现请检查该层�
 应为 CST（UTC+8），格式 `YYYY-MM-DDTHH:MM:SS.mmm`。若为 UTC 请检查是否误用了 `Utc::now()`。
 
 ### Q: multi 模式会话文件太多
-自动保留最近 30 个，可在 `crates/adl-logging/src/session.rs` 的 `MAX_SESSIONS` 调整。
+会话文件按时间保留最近 30 个，且单前缀总量上限 32 MiB（超出先删最旧，至少保留最新一份）；常量在 `crates/adl-logging/src/session.rs` 的 `MAX_SESSIONS` / `MAX_SESSION_TOTAL_BYTES`。隔离探针请设 `ADL_LOG_DIR` 指向临时目录，避免写进仓库日志目录。
 
 ---
 

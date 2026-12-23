@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseArgs } from "./review-red-proof.mjs";
+import {
+  formatLineRange,
+  parseArgs,
+  parseDiffHunks,
+  parseRevertHunkSpec,
+  revertHunksInText,
+} from "./review-red-proof.mjs";
 
 test("parses the red-proof test, revert list and optional filters", () => {
   const options = parseArgs([
@@ -10,6 +16,8 @@ test("parses the red-proof test, revert list and optional filters", () => {
     "adlo/frontend/src/a.ts",
     "--revert",
     "adlo/frontend/src/b.ts",
+    "--revert-hunk",
+    "adlo/frontend/src/c.ts:2",
     "--base",
     "HEAD~1",
     "--name",
@@ -19,6 +27,7 @@ test("parses the red-proof test, revert list and optional filters", () => {
   ]);
   assert.equal(options.test, "src/a.test.ts");
   assert.deepEqual(options.reverts, ["adlo/frontend/src/a.ts", "adlo/frontend/src/b.ts"]);
+  assert.deepEqual(options.revertHunks, ["adlo/frontend/src/c.ts:2"]);
   assert.equal(options.base, "HEAD~1");
   assert.equal(options.name, "covers stale echo");
   assert.equal(options.timeoutMs, 90_000);
@@ -26,17 +35,79 @@ test("parses the red-proof test, revert list and optional filters", () => {
     help: true,
     test: null,
     reverts: [],
+    revertHunks: [],
     base: "HEAD",
     name: null,
     timeoutMs: 180_000,
   });
 });
 
-test("requires a test file and at least one reverted source file", () => {
+test("requires a test file and at least one revert target", () => {
   assert.throws(() => parseArgs(["--test", "src/a.test.ts"]), /at least one --revert/);
   assert.throws(() => parseArgs(["--revert", "adlo/frontend/src/a.ts"]), /--test is required/);
   assert.throws(
     () => parseArgs(["--test", "src/a.test.ts", "--revert", "x", "--timeout", "0"]),
     /--timeout/,
+  );
+});
+
+test("parses hunk index and new-file line range selectors", () => {
+  assert.deepEqual(parseRevertHunkSpec("adlo/frontend/src/a.ts:2"), {
+    file: "adlo/frontend/src/a.ts",
+    kind: "index",
+    index: 2,
+    raw: "adlo/frontend/src/a.ts:2",
+  });
+  assert.deepEqual(parseRevertHunkSpec("C:\\repo\\a.ts:10-12"), {
+    file: "C:\\repo\\a.ts",
+    kind: "range",
+    start: 10,
+    end: 12,
+    raw: "C:\\repo\\a.ts:10-12",
+  });
+  assert.throws(() => parseRevertHunkSpec("no-selector"), /expected <file>:<hunkIndex\|start-end>/);
+  assert.throws(() => parseRevertHunkSpec("a.ts:12-10"), /end < start/);
+});
+
+test("parses unified diff hunks and reverts only the selected one", () => {
+  const diff = [
+    "diff --git a/a.ts b/a.ts",
+    "--- a/a.ts",
+    "+++ b/a.ts",
+    "@@ -1,2 +1,3 @@",
+    " line1",
+    "+added",
+    " line2",
+    "@@ -10,1 +11,2 @@",
+    "-old",
+    "+newA",
+    "+newB",
+  ].join("\n");
+  const hunks = parseDiffHunks(diff);
+  assert.equal(hunks.length, 2);
+  assert.deepEqual(formatLineRange({ start: 11, end: 12 }), "11-12");
+  const text = ["line1", "added", "line2", "x", "x", "x", "x", "x", "x", "x", "newA", "newB"].join(
+    "\n",
+  );
+  const result = revertHunksInText(text, hunks, [{ hunk: hunks[1] }]);
+  assert.equal(
+    result.text,
+    ["line1", "added", "line2", "x", "x", "x", "x", "x", "x", "x", "old"].join("\n"),
+  );
+  assert.deepEqual(result.applied[0].range, { start: 11, end: 12 });
+});
+
+test("reverting a pure addition deletes the added lines", () => {
+  const hunks = parseDiffHunks("@@ -2,0 +3,2 @@\n+newA\n+newB");
+  const result = revertHunksInText("a\nb\nnewA\nnewB\nc\n", hunks, [{ hunk: hunks[0] }]);
+  assert.equal(result.text, "a\nb\nc\n");
+  assert.deepEqual(result.applied[0].range, { start: 3, end: 4 });
+});
+
+test("rejects a stale hunk instead of corrupting the isolated copy", () => {
+  const hunks = parseDiffHunks("@@ -1,1 +1,1 @@\n-old\n+new");
+  assert.throws(
+    () => revertHunksInText("different\n", hunks, [{ hunk: hunks[0] }]),
+    /no longer matches the working file/,
   );
 });

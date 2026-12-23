@@ -135,34 +135,10 @@ for (const file of changedCss) {
   }
 }
 
-// ---- 2) 本次新增的 barrel 文件里，导出是否有人用 ----
-const changedBarrels = changed.filter((file) => file.endsWith('index.ts'));
-for (const file of changedBarrels) {
-  if (!fs.existsSync(file)) continue;
-  // 仅对“新文件”做全量导出检查；修改已有 barrel 时，新增导出由审查覆盖（避免历史导出误报）。
-  if (existedInBase(file)) continue;
-  const text = fs.readFileSync(file, 'utf8');
-  const names = new Set();
-  for (const block of text.matchAll(/export\s+(?:type\s+)?\{([\s\S]*?)\}\s+from/g)) {
-    for (const entry of block[1].split(',')) {
-      const name = entry
-        .trim()
-        .split(/\s+as\s+/)
-        .pop()
-        ?.trim();
-      if (name && /^[A-Za-z_$][\w$]*$/.test(name)) names.add(name);
-    }
-  }
-  const consumers = allSourceFiles
-    .filter((source) => source !== file)
-    .map((source) => fs.readFileSync(source, 'utf8'))
-    .join('\n');
-  for (const name of names) {
-    if (!new RegExp(`\\b${name}\\b`).test(consumers)) {
-      problems.push(`${path.relative(srcRoot, file)}: export "${name}" has no consumer`);
-    }
-  }
-}
+// ---- 2) 本次新增的导出是否有任何消费方 ----
+// 导出清单（含 `export type { ... }` 与测试文件）由下方通用死导出检查覆盖：
+// 不再只查新 barrel，也不把既有文件里“base 已无引用”的历史债静默跳过。
+const changedTs = changed.filter((file) => /\.(ts|tsx)$/.test(file) && fs.existsSync(file));
 
 // ---- 3) 本次新增的 i18n key 是否被任何源码引用 ----
 // 消费方 = 全部源码减去 i18n 字典自身（中英双字典互含对方 key）与测试
@@ -205,14 +181,7 @@ for (const file of changedCss) {
   }
 }
 
-// ---- 5) 本次新增或失去最后外部消费者的导出声明 ----
-const changedTs = changed.filter(
-  (file) =>
-    /\.(ts|tsx)$/.test(file) &&
-    !/\.test\./.test(file) &&
-    !file.endsWith('index.ts') &&
-    fs.existsSync(file),
-);
+// ---- 5) 修改文件里的新导出 / 失去最后消费者的导出 / 历史死导出 ----
 const baseSourceTextByFile = new Map(sourceTextByFile);
 const baseTextCache = new Map();
 for (const raw of changedInfo.files) {
@@ -255,13 +224,16 @@ for (const file of changedTs) {
     baseText,
     otherCurrentTexts,
     otherBaseTexts,
+    includeExistingDead: true,
   });
   exportsChecked += collectExportedDeclarationNames(currentText).size;
   for (const { name, kind } of newlyDead) {
     problems.push(
       kind === 'new'
         ? `${path.relative(srcRoot, file)}: new export "${name}" has no external consumer (not referenced outside its defining file)`
-        : `${path.relative(srcRoot, file)}: export "${name}" became dead — no external consumer remains (was referenced at base)`,
+        : kind === 'existing'
+          ? `${path.relative(srcRoot, file)}: existing export "${name}" has no external consumer (remove it while editing this file)`
+          : `${path.relative(srcRoot, file)}: export "${name}" became dead — no external consumer remains (was referenced at base)`,
     );
   }
 }
@@ -273,5 +245,5 @@ if (problems.length > 0) {
 }
 
 console.log(
-  `[check-dead-code] OK (base=${base}, changed css=${changedCss.length}, barrels=${changedBarrels.length}, dicts=${changedDicts.length}, exports=${exportsChecked})`,
+  `[check-dead-code] OK (base=${base}, changed css=${changedCss.length}, dicts=${changedDicts.length}, exports=${exportsChecked})`,
 );

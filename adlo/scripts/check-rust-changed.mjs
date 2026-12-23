@@ -18,6 +18,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -111,10 +112,11 @@ function tailOutput(text, maxLines = 120) {
   return `… (${lines.length - maxLines} lines omitted)\n${lines.slice(-maxLines).join("\n")}`;
 }
 
-function run(command, args, label) {
+function run(command, args, label, extraEnv = null) {
   console.log(`[check-rust] ${label}`);
+  const env = extraEnv ? { ...process.env, ...extraEnv } : process.env;
   if (verbose) {
-    const result = spawnSync(command, args, { cwd: implRoot, stdio: "inherit" });
+    const result = spawnSync(command, args, { cwd: implRoot, stdio: "inherit", env });
     if (result.status !== 0) {
       console.error(`[check-rust] FAILED: ${label}`);
       process.exit(result.status ?? 1);
@@ -125,6 +127,7 @@ function run(command, args, label) {
     cwd: implRoot,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
+    env,
   });
   if (result.status !== 0) {
     console.error(tailOutput(`${result.stdout ?? ""}${result.stderr ?? ""}`));
@@ -309,6 +312,14 @@ function main() {
   const rustFiles = files.filter(isRustPath);
   console.log(`[check-rust] base=${base} changed=${files.length} rust=${rustFiles.length > 0}`);
 
+  if (rustFiles.length > 0) {
+    run(
+      process.execPath,
+      [path.join(implRoot, "scripts", "check-rust-pub-docs.mjs"), "--base", base],
+      "new pub docs",
+    );
+  }
+
   if (!options.skipFmt) {
     run(cargo, ["fmt", "--all", "--", "--check"], "cargo fmt --all -- --check");
   }
@@ -391,8 +402,17 @@ function main() {
       }
     }
     if (!options.skipTest) {
+      // Keep cargo test server logs out of the repo's adlo/.adl-logs.
+      const testLogDir = fs.mkdtempSync(path.join(tmpdir(), "adl-rust-test-logs-"));
+      process.once("exit", () => {
+        try {
+          fs.rmSync(testLogDir, { recursive: true, force: true });
+        } catch {
+          // Temp log cleanup is best effort.
+        }
+      });
       for (const test of testCommands(rustFiles)) {
-        run(cargo, test, `cargo ${test.join(" ")}`);
+        run(cargo, test, `cargo ${test.join(" ")}`, { ADL_LOG_DIR: testLogDir });
       }
     }
   } else {

@@ -414,6 +414,22 @@ test("diff gates reject an unknown --base ref instead of ignoring it", () => {
   }
 });
 
+test("new Rust pub docs gate is wired into check:fast, pre-commit, check:repo and check:rust:changed", () => {
+  assert.equal(pkg.scripts["check:rust-pub-docs"], "node ./scripts/check-rust-pub-docs.mjs");
+  assert.match(pkg.scripts["check:fast"], /check-rust-pub-docs\.mjs/);
+  assert.match(pkg.scripts["check:repo"], /check:rust-pub-docs/);
+  const hook = readFileSync(new URL("../../.husky/pre-commit", import.meta.url), "utf8");
+  assert.match(hook, /check-rust-pub-docs\.mjs --base "\$BASE"/);
+  const rustGate = readFileSync(new URL("./check-rust-changed.mjs", import.meta.url), "utf8");
+  assert.match(rustGate, /check-rust-pub-docs\.mjs/);
+  // check:changed runs the Rust gate with the resolved base, so new pub docs fail early.
+  const changedGate = readFileSync(
+    new URL("../frontend/scripts/check-changed.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(changedGate, /check-rust-changed\.mjs/);
+});
+
 test("documented git scope default base policy is merge-base origin/HEAD then origin/main", () => {
   const source = readFileSync(new URL("./lib/git-scope.mjs", import.meta.url), "utf8");
   assert.match(source, /origin\/HEAD/);

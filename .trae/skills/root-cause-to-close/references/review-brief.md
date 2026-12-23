@@ -6,24 +6,24 @@
 
 ## 1. 快照与只读约束
 
-**主代理每轮命令（子代理不执行）**：
+**主代理每轮命令（子代理不执行；workdir = 仓库根；不确定 cwd 可用 `pnpm run adlo -- <script>`）：**
 
 ```powershell
-# 修复循环先跑秒级注释断言检查，避免完整门禁因“唯一/总是/都会”等措辞返工
-pnpm --dir adlo run check:comment-claims
-# 长门禁先落盘再读尾部，不前台阻塞（commands.md 同口径；在仓库根执行）
-# 每个 rev（修复轮）：check:review = 静态项 + Rust fmt/clippy（无 vitest / cargo test）
+# 修复循环先跑秒级前置：注释断言 + 死代码（含类型重导出/测试文件/既有死导出）+ 新 Rust pub 文档 + 脚本 lint
+pnpm --dir adlo run check:fast
+# 长门禁先落盘再读尾部，不前台阻塞（commands.md 同口径）
+# 每个 rev：check:review = 静态项 + Rust fmt/clippy（无 vitest / cargo test）
 # 脚本默认 `--base merge-base`；若手工跑 check:changed 且改动已提交，也必须用 `--base merge-base`，
 # 否则 base=HEAD 且工作区无改动时门禁会直接失败（防止假绿）。
 pnpm --dir adlo run check:review:log
 pnpm --dir adlo run wait:logged -- --name check-review --tail 120
-# 派发审查前再跑一次「只跑受影响测试」（几十秒到数分钟）：生产签名/参数变化导致的
-# 用例失效在复审之前暴露，不要拖到完整门禁（2026-12-13 实测：晚一轮才发现，多耗两轮复审）。
+# 同一阶段后续 rev（中间修复轮）：只覆盖上一 rev 快照以来的改动；state 路径由上一份快照打印
+pnpm --dir adlo/frontend run check:review:since -- --since-state "<out>/state-<phase>-rev<N>.json"
+# 已提交的迭代也可用 `-- --base <last-rev-sha>`；纯 TS 轮次不会再跑 Rust clippy。
+# 中间 rev 只跑本轮相关的定向 `test:one -- <files>`；不要每轮跑全量 related `review-tests`。
+# 仅当本轮所有 scope 零问题（P4 收尾候选 / 准备进 R2）：受影响测试或完整门禁（含 vitest + Rust tests）
 pnpm --dir adlo run review-tests:log
 pnpm --dir adlo run wait:logged -- --name review-tests --tail 120
-# 多事项会话的后续 rev：只覆盖上一轮快照以来的改动；纯 TS 轮次不会再跑 Rust clippy。
-pnpm --dir frontend run check:review:since -- --base <last-rev-sha>
-# 仅当本轮所有 scope 零问题（P4 收尾候选）：完整门禁（含 vitest）
 pnpm --dir adlo run check:changed:log
 pnpm --dir adlo run wait:logged -- --name check-changed --tail 120
 # 快照按阶段命名；R1 用默认 --phase r1，R2 起传 --phase r2
@@ -37,7 +37,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 “上一轮结论「需修复项：0」”）不算结论行。派发只给 crafted context（本简报路径 + 本轮 manifest + scope + 要验证的上轮项 + 报告路径），不给完整会话历史或主代理推理；不要自审 diff 代替派发。
 **报告自检**：子代理填完报告后先用 `pnpm --dir adlo run review:report -- check <报告路径>` 验证（退出码 0 才返回）；主代理收到后仍须再核验一次。
 
-**完整门禁只跑一次**：只有“本轮所有 scope 都零问题、准备进 R2 / 退出 P4”的那个 rev 才跑 `check:changed`；其余 rev 一律 `check:review`。2026-11-22 实测：完整门禁单次 230–237s；2026-11-24 的 13 个 rev 中在多数 rev 重复跑完整门禁，白耗约 30–40 分钟。
+**完整门禁只跑一次**：只有“本轮所有 scope 都零问题、准备进 R2 / 退出 P4”的那个 rev 才跑 `check:changed` / `review-tests`；其余 rev 一律 `check:review`（或后续 rev 的增量 `check:review:since -- --since-state ...`）+ 定向 `test:one`。2026-11-22 实测：完整门禁单次 230–237s；2026-11-24 的 13 个 rev 中在多数 rev 重复跑完整门禁，白耗约 30–40 分钟；2026-12-24 retro 进一步把中间 rev 的全量 related 测试改为定向 `test:one`。
 
 - **范围归属**：派发前写一份 `--scopes <json|file>`（可传内联 JSON 或 JSON 文件路径，形状见下），快照会生成 `## Scope ownership` 并拒绝同一文件归入多个 scope。省略 `--scopes` 时依次读取 `.review-diffs/scopes.json`、`.review-scopes.json`；都不存在时使用内置默认 scope 预设（按 `diff-viewer` / `changes-panel` / `telemetry` / `scripts` / `frontend` / `rust` / `repo` 兜底顺序归属，不要求空 scope）。显式传入 scope 时，**每个 review 文件都必须有 owner**；存在未归属文件时快照直接失败并给出 `dir/**` 建议；确有人工例外才用 `--allow-unowned`。每个文件只有一个 owner；其他 scope 只读上下文、不产出 finding。
   - **小 diff 合并**：同一 rev 内，若某个 scope 的 diff < 40 行且文件不与其它 scope 重叠，可把 2–3 个 scope 合并给同一审查代理；每个 scope 仍各自一份报告、结论独立。这样小修复不必按 scope 数线性增加代理。
@@ -62,9 +62,10 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 - 临时脚本、复算输出、重定向文件只能写到 `$env:TEMP` 或 `.review-diffs/tmp/`；禁止写进源码树（快照会拒绝纯数字等临时文件名）。
 - 需要上下文时读取工作区源码（绝对路径）。
 - **不运行测试套件**：不跑 `check:changed`、多文件/全量 vitest、`cargo test --workspace`。判断测试有效性用删除性推演：读用例 + 读实现，说明删掉修复后哪个断言会变红。只有「必须实跑才能判定」时才跑单个测试文件，并在报告里注明跑了哪个；最终门禁由主代理执行。
-- `review-snapshot.mjs` 现在会为新增注释中的绝对断言生成 `claims-ack-<phase>-rev<N>.md`；未逐条标 `[x]` 时快照命令以非零退出，先核对代码/测试再放行。
+- `review-snapshot.mjs` 现在会为新增注释中的绝对断言生成 `claims-ack-<phase>-rev<N>.md`，并写出 `state-<phase>-rev<N>.json` 供下一 rev 的 `check:review:since -- --since-state ...` 使用；未逐条标 `[x]` 时快照命令以非零退出，先核对代码/测试再放行。
 - `review-snapshot.mjs` 为新增/改名的 JS·TS 用例生成 `tests-ack-<phase>-rev<N>.md`；每条写清「删掉哪行修复会变红」，未填满非零退出（`--allow-tests` 可放行）。
-  - **先跑回退验证再填 ack：** 用 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file> [--name <用例名子串>]` 自动把 source 回退到 `--base`（默认 `HEAD`）、跑单条 vitest、要求失败后自动恢复；把实际失败断言写进 ack。只在口头上写「删掉 X 会红」但未实跑过回退的 ack 按不成立处理（审查代理可据删改推演反驳）。脚本运行期间持工作树锁并拒绝已运行的 logged 门禁；此时 vitest / `check-changed` / `run-logged` 也会拒绝并行启动，等它结束后再跑测试与门禁。
+  - **先跑回退验证再填 ack：** 用 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file> [--revert-hunk <file>:<hunk|start-end>] [--name <用例名子串>]` 在隔离临时副本里把选中文件/差异 hunk 回退到 `--base`（默认 `HEAD`）、跑单条 vitest、要求失败（RED）；脚本不改活工作树、不持锁，可与其它门禁并行，并输出实际回退行范围。把实际失败断言与回退行范围写进 ack。只在口头上写「删掉 X 会红」但未实跑过回退的 ack 按不成立处理（审查代理可据删改推演反驳）。
+  - 中间 rev 的定向测试只跑触碰文件（`pnpm --dir adlo/frontend run test:one -- <files>`）；全量 related 测试留给零问题候选轮。
   - `--verbose` 可打印逐文件 diff 名；默认只打印摘要与 manifest/缺失 ack，完整清单在 manifest 中。
 
 ## 2. 规约来源（先读再判断）

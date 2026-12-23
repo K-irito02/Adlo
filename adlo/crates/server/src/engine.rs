@@ -112,8 +112,10 @@ pub async fn init_server_state(
     } else {
         None
     };
-    let log_dir =
-        adl_kernel::storage::resolve_log_dir(storage.paths(), dev_project_root.as_deref());
+    let log_dir = adl_kernel::storage::resolve_log_dir_for_process(
+        storage.paths(),
+        dev_project_root.as_deref(),
+    );
     std::fs::create_dir_all(&log_dir).ok();
     // 日志设置真源 = config.json；CLI/env 会话级覆盖（不落盘）随后叠加。
     eprintln!("[ad-server] loading config...");

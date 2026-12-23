@@ -23,7 +23,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, openSync, readFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { i18nTestScopes } from './i18n-test-scope.mjs';
 import {
   changedFiles,
@@ -32,7 +32,6 @@ import {
   resolveBase,
   resolveRepoRoot,
 } from '../../scripts/lib/git-scope.mjs';
-import { activeRedProofBlocker } from '../../scripts/worktree-lock.mjs';
 import {
   planForChanged,
   resolveCssStyleLockTargets,
@@ -44,11 +43,19 @@ import {
   readGateCache,
   writeGateCache,
 } from './check-changed-tests-cache.mjs';
+import { readReviewState, selectChangedSinceState } from '../../scripts/lib/review-state.mjs';
 
 const options = parseArgs(process.argv.slice(2));
 
 function parseArgs(argv) {
-  const parsed = { base: null, help: false, skipTests: false, testsOnly: false, fix: false };
+  const parsed = {
+    base: null,
+    help: false,
+    skipTests: false,
+    testsOnly: false,
+    fix: false,
+    sinceState: null,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--help' || arg === '-h') {
@@ -62,6 +69,13 @@ function parseArgs(argv) {
       parsed.testsOnly = true;
     } else if (arg === '--fix') {
       parsed.fix = true;
+    } else if (arg === '--since-state') {
+      const value = argv[i + 1];
+      if (value === undefined) {
+        throw new Error('missing value for --since-state');
+      }
+      parsed.sinceState = value;
+      i += 1;
     } else if (arg === '--base') {
       const value = argv[i + 1];
       if (value === undefined) {
@@ -78,15 +92,9 @@ function parseArgs(argv) {
 
 if (options.help) {
   console.log(
-    'usage: node scripts/check-changed.mjs [--base <ref>] [--skip-tests] [--tests-only] [--fix]',
+    'usage: node scripts/check-changed.mjs [--base <ref>] [--since-state <review-state.json>] [--skip-tests] [--tests-only] [--fix]',
   );
   process.exit(0);
-}
-
-const redProofBlocker = activeRedProofBlocker();
-if (redProofBlocker) {
-  console.error(`[check:changed] BLOCKED: ${redProofBlocker}`);
-  process.exit(1);
 }
 
 const MAX_COMMAND_LENGTH = 6000;
@@ -335,20 +343,7 @@ if (fallback === 'HEAD') {
     '[check:changed] WARNING: no origin/HEAD and no origin/main; base=HEAD makes the affected scope empty — gates may be vacuous.',
   );
 }
-const { files: repoChanged, statusEntries } = changedFiles(git, base, { detailed: true });
-const plan = planForChanged({ changed: repoChanged, options: { frontendPrefix: prefix } });
-const gates = plan.gates;
-const changed = plan.files.frontend;
-const lintable = plan.files.lintable;
-const prettierable = plan.files.prettierable;
-// 可跑相关测试的变更：`src/**`（应用源码）+ `dev/**`（dev 工具链/预览服务，
-// 也有它自己的测试，如 dev/previewWorkspaceService/*.test.ts——此前只跑 src/，
-// 导致 15 个 dev 测试文件完全在门禁之外，2026-11-12 retro 修正）。
-// i18n 字典收窄仍只认已知字典路径（i18nTestScopes 对未知路径返回 null → 走 related）。
-// CSS 文本锁（测试用 `readFileSync` 读样式表）没有 ES import 边，`vitest related` 选不中它们；
-// 只改 CSS 时门禁会一个测试都不跑，这里显式补跑样式锁。
-const { srcChanges, cssChanges } = plan.testPlan;
-const mjsFiles = plan.files.mjs;
+let { files: repoChanged, statusEntries } = changedFiles(git, base, { detailed: true });
 
 // 提交后默认 base 仍是 HEAD：工作区干净时 changed=0，门禁会静默空转（P4 假绿）。
 // 明确失败并给出可执行的修正命令；`--base merge-base` 是提交后审查的推荐入口。
@@ -362,6 +357,38 @@ if (base === 'HEAD' && repoChanged.length === 0) {
   );
   process.exit(1);
 }
+
+if (options.sinceState) {
+  let state;
+  try {
+    state = readReviewState(resolve(repoRoot, options.sinceState));
+  } catch (error) {
+    console.error(`[check:changed] ERROR: --since-state: ${error.message}`);
+    process.exit(1);
+  }
+  const since = selectChangedSinceState({ repoRoot, state, currentFiles: repoChanged });
+  const skipped = since.unchangedFiles.length;
+  console.log(
+    `[check:changed] since-state=${options.sinceState} incremental=${since.changedFiles.length} unchanged-skipped=${skipped} deleted-skipped=${since.deletedFiles.length}`,
+  );
+  repoChanged = since.changedFiles;
+  const changedSet = new Set(repoChanged);
+  statusEntries = new Map([...statusEntries].filter(([file]) => changedSet.has(file)));
+}
+
+const plan = planForChanged({ changed: repoChanged, options: { frontendPrefix: prefix } });
+const gates = plan.gates;
+const changed = plan.files.frontend;
+const lintable = plan.files.lintable;
+const prettierable = plan.files.prettierable;
+// 可跑相关测试的变更：`src/**`（应用源码）+ `dev/**`（dev 工具链/预览服务，
+// 也有它自己的测试，如 dev/previewWorkspaceService/*.test.ts——此前只跑 src/，
+// 导致 15 个 dev 测试文件完全在门禁之外，2026-11-12 retro 修正）。
+// i18n 字典收窄仍只认已知字典路径（i18nTestScopes 对未知路径返回 null → 走 related）。
+// CSS 文本锁（测试用 `readFileSync` 读样式表）没有 ES import 边，`vitest related` 选不中它们；
+// 只改 CSS 时门禁会一个测试都不跑，这里显式补跑样式锁。
+const { srcChanges, cssChanges } = plan.testPlan;
+const mjsFiles = plan.files.mjs;
 
 console.log(
   `[check:changed] base=${base} changed(frontend)=${changed.length} src=${srcChanges.length}`,

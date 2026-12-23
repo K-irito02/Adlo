@@ -531,6 +531,8 @@ impl Write for TerminalWriter {
         };
         if rotate {
             session_ts = sessions.rotate_session().to_string();
+            // 单个长会话连续分片也受总预算约束；失败留给下次启动 prune 记录。
+            let _ = sessions.prune_old_sessions();
         }
         drop(sessions);
 

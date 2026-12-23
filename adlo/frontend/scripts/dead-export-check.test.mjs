@@ -7,7 +7,7 @@ import {
   stripReExportBlocks,
 } from './lib/export-names.mjs';
 
-test('collectExportedDeclarationNames finds direct export declarations and ignores non-declarations', () => {
+test('collectExportedDeclarationNames finds direct exports and named export lists', () => {
   const names = collectExportedDeclarationNames(
     [
       'export function foo() {}',
@@ -16,23 +16,38 @@ test('collectExportedDeclarationNames finds direct export declarations and ignor
       'export type Qux = { x: number };',
       'export interface Contract { x: number }',
       'export default function ignored() {}',
-      "export { renamed } from './other';",
       'const local = 1;',
+      "export { local, local as renamed, type Qux as QuxAlias } from './other';",
+      'export type { External as ReExported } from "./types";',
+      'export { kept };',
     ].join('\n'),
   );
-  assert.deepEqual([...names].sort(), ['Contract', 'Qux', 'bar', 'baz', 'foo']);
+  assert.deepEqual([...names].sort(), [
+    'Contract',
+    'Qux',
+    'QuxAlias',
+    'ReExported',
+    'bar',
+    'baz',
+    'foo',
+    'kept',
+    'local',
+    'renamed',
+  ]);
 });
 
-test('stripReExportBlocks removes barrel re-exports but keeps real code', () => {
+test('stripReExportBlocks removes named re-exports but keeps real code', () => {
   const text = [
     "export { foo } from './foo';",
     "export type { Bar } from './bar';",
+    'export { local };',
     'function keep() {}',
     'const x = foo;',
   ].join('\n');
   const stripped = stripReExportBlocks(text);
   assert.doesNotMatch(stripped, /export \{ foo \}/);
   assert.doesNotMatch(stripped, /export type \{ Bar \}/);
+  assert.doesNotMatch(stripped, /export \{ local \}/);
   assert.match(stripped, /function keep/);
   assert.match(stripped, /const x = foo/);
 });
@@ -52,6 +67,7 @@ test('findNewlyDeadExports reports new and became-dead exports but ignores pre-e
     'export function lostConsumer() {}',
     'export function brandNew() {}',
     'export function alreadyDead() {}',
+    'export type { ReExported } from "./types";',
   ].join('\n');
   const base = [
     'export function oldStillUsed() {}',
@@ -70,6 +86,22 @@ test('findNewlyDeadExports reports new and became-dead exports but ignores pre-e
     [
       { name: 'lostConsumer', kind: 'became-dead' },
       { name: 'brandNew', kind: 'new' },
+      { name: 'ReExported', kind: 'new' },
+    ],
+  );
+  assert.deepEqual(
+    findNewlyDeadExports({
+      currentText: current,
+      baseText: base,
+      otherCurrentTexts: otherCurrent,
+      otherBaseTexts: otherBase,
+      includeExistingDead: true,
+    }),
+    [
+      { name: 'lostConsumer', kind: 'became-dead' },
+      { name: 'brandNew', kind: 'new' },
+      { name: 'alreadyDead', kind: 'existing' },
+      { name: 'ReExported', kind: 'new' },
     ],
   );
 });

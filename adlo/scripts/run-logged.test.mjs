@@ -15,7 +15,6 @@ import {
   worktreeFingerprint,
   worktreeLogRoot,
 } from "./run-logged.mjs";
-import { acquireRedProofLock } from "./worktree-lock.mjs";
 
 test("parses start and wait commands", () => {
   assert.deepEqual(parseArgs(["start", "--name", "check-all", "--", "pnpm", "run", "check:all"]), {
@@ -180,25 +179,16 @@ test("activeLoggedJobs lists only live jobs without result files", () => {
   }
 });
 
-test("startLogged refuses to start while review:red-proof holds the worktree lock", () => {
-  const dir = mkdtempSync(join(tmpdir(), "adl-logged-blocked-"));
+test("startLogged does not block on unrelated test jobs", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-logged-unblocked-"));
   try {
-    const release = acquireRedProofLock({ test: "src/a.test.ts" }, dir);
-    try {
-      assert.throws(
-        () =>
-          startLogged({
-            name: "gate",
-            commandText: `"${process.execPath}" -e ""`,
-            cwd: dir,
-            root: dir,
-            worktreeRoot: dir,
-          }),
-        /red-proof is mutating source files/,
-      );
-    } finally {
-      release();
-    }
+    const started = startLogged({
+      name: "gate",
+      commandText: `"${process.execPath}" -e ""`,
+      cwd: dir,
+      root: dir,
+    });
+    assert.ok(started.pid > 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

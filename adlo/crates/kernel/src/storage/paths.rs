@@ -213,6 +213,26 @@ pub fn resolve_log_dir(paths: &StoragePaths, project_root: Option<&Path>) -> Pat
     }
 }
 
+/// 同上，并允许 `ADL_LOG_DIR`（或显式 override）覆盖默认落点；用于隔离探针/测试，
+/// 避免把临时实例日志写进仓库 `.adl-logs`。空值视为未设置。
+pub fn resolve_log_dir_override(
+    paths: &StoragePaths,
+    project_root: Option<&Path>,
+    override_dir: Option<&Path>,
+) -> PathBuf {
+    match override_dir {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
+        _ => resolve_log_dir(paths, project_root),
+    }
+}
+
+/// 进程实际使用的日志目录：优先 `ADL_LOG_DIR`，否则走 `resolve_log_dir`。
+pub fn resolve_log_dir_for_process(paths: &StoragePaths, project_root: Option<&Path>) -> PathBuf {
+    let override_dir =
+        std::env::var_os("ADL_LOG_DIR").filter(|value| !value.is_empty()).map(PathBuf::from);
+    resolve_log_dir_override(paths, project_root, override_dir.as_deref())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,5 +475,22 @@ mod tests {
     fn resolve_log_dir_uses_storage_paths_when_no_override() {
         let p = StoragePaths::from_locator(&StorageLocator::default(), &defaults());
         assert_eq!(resolve_log_dir(&p, None), PathBuf::from("/default/root/logs"));
+    }
+
+    #[test]
+    fn resolve_log_dir_override_prefers_explicit_non_empty_path() {
+        let p = StoragePaths::from_locator(&StorageLocator::default(), &defaults());
+        assert_eq!(
+            resolve_log_dir_override(&p, Some(Path::new("/repo")), Some(Path::new("/tmp/logs"))),
+            PathBuf::from("/tmp/logs")
+        );
+        assert_eq!(
+            resolve_log_dir_override(&p, Some(Path::new("/repo")), Some(Path::new(""))),
+            PathBuf::from("/repo/.adl-logs")
+        );
+        assert_eq!(
+            resolve_log_dir_override(&p, Some(Path::new("/repo")), None),
+            PathBuf::from("/repo/.adl-logs")
+        );
     }
 }
