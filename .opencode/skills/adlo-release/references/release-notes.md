@@ -2,6 +2,8 @@
 
 发版第 5 步用本文。目标是：**自动收集上次发布以来已完成/已解决的事**，整理成一份让用户一眼看懂、并亲自确认的更新内容。所有命令在**仓库根**执行；`gh` 已登录（`gh auth status`）。
 
+> 快捷采集：先跑 `pnpm --dir adlo run release:notes:collect -- --tag <上一个正式 tag>`。脚本把区间提交、GitHub issue/PR 查询结果（含空结果或失败）、区间内 progress 摘要与事项状态、改动路径及旧版存在性写成 UTF-8 临时报告（默认 `%TEMP%/release-notes-collect-<tag>.md`，路径见 stdout）。报告是内部候选素材与溯源底稿，不是用户文案；来源缺口写进 release commit 正文或发版记录，不写进发布说明。
+
 ## 1. 确定比较区间
 
 ```powershell
@@ -45,7 +47,7 @@ git log v0.1.0..HEAD --pretty=format:"%h %s" > $env:TEMP\release-range.log
 #    docs/root-cause-to-close/YYYY-MM/README.md 与 docs/architecture/deepening/YYYY-MM/README.md 的摘要列 + 本期 progress 文件的「根因 / 修复」段
 ```
 
-- 四条都跑；`gh` 无权限/无结果时不要编造，只用能查到的来源归纳，并在草稿末尾用一行注明缺口（如「GitHub 查询未返回，本次仅按提交归纳」）。
+- 四条都跑；`gh` 无权限/无结果时不要编造，只用能查到的来源归纳；来源缺口写进 release commit 正文或发版记录，**不写进用户可见的发布说明草稿**（发布公告不写查询过程说明）。
 - `gh issue list --search` 与 `gh pr list --search` 的日期谓词要写在引号内；`gh search issues`（参考命令的旧写法）在本机会报 `Invalid search query`，别再照抄。
 - 区间提交的日志写进文件再 `read`：管道给 `Select-Object` 会把中文正文变成乱码（U+FFFD），且长 dump 会被截断。
 - Gitee 是镜像，不单独采集；客户端只读 GitHub 文案。
@@ -156,10 +158,12 @@ This release makes workspaces and the terminal smoother, fixes several everyday 
 
 ## 5. 用户确认门
 
-草稿写好后**原样展示**给用户（就是最终写进 `.release/notes.md` 的内容），并明确问：
+草稿写好后**原样放在普通助手消息正文**展示给用户（就是最终写进 `.release/notes.md` 的内容），并明确问：
 
 > 确认用这版，还是要改？
 
+- 草稿必须放在普通消息正文中并结束回合；不要只通过 `question` 工具或工具卡片发问（用户可能看不到草稿）。
+- 发布说明是用户公告，不写「GitHub 未查询到…」这类来源缺口说明；缺口写进 release commit 正文或发版记录。
 - 用户改：按反馈调整后再展示一次，直到确认。
 - 用户确认：才写入 `.release/notes.md`，继续第 6 步。
 - **确认前不落盘、不进入构建/发布**。这是发版文案的唯一入口；确认门不可跳过。

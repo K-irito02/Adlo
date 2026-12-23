@@ -16,7 +16,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 2. **tag 指向本机 HEAD**。`release:publish` 默认拒绝脏树；bump 后必须 **commit + push**，GitHub 与 Gitee 都要有该 commit。
    不要用 `--allow-dirty`：tag 会钉在不含新版本号的提交上。
 3. **发布打包前必须过全量门禁并获批准**。日常 affected 检查不能替代 `check:all` + 双端验证；
-   `quality-gates.md` 要求先通知用户并获批准，不得自行执行。
+   [quality-gates.md](../../rules/quality-gates.md) 要求先通知用户并获批准，不得自行执行。
    **豁免支**：用户明确说「已自己跑过 `check:all` / 双端验证」时按其指示跳过，
    不再重复确认、也不在收尾时追问；在发版记录里写一句「用户豁免」即可。
 
@@ -36,13 +36,14 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 
 1. **环境**：先运行 `pnpm --dir adlo run release:preflight`（只读检查三处版本、`release/latest.json` 是否落后于 Gitee `main`、Git/双远程、签名配置、磁盘与旧产物——旧产物会逐个列出路径）；确认 `git status --short` 干净、分支正确、`git pull --ff-only`；`dev:stop`；确认目标 `X.Y.Z`（tag `vX.Y.Z`）。
    清单比较以 Gitee `main` 为准：本地清单停在上一个已发布版本是正常状态，bump 后重跑 preflight 仍应通过；只有本地清单低于 Gitee `main` 才报未合并。
+   拉取 Gitee 用 `git fetch gitee main --no-tags`：`git fetch --all --tags` 会因本地与 Gitee 的 `models-v1` 标签对象不同被拒（该标签不可覆盖）。
 2. **tag 预检**：`git ls-remote --tags origin vX.Y.Z` + Gitee「标签」页。已存在且不是本次 HEAD 就先删
    （GitHub `gh release delete vX.Y.Z --cleanup-tag`；Gitee 网页删），否则 `gh release create` 会复用旧 tag。
 3. **门禁**：日常 `pnpm --dir adlo/frontend run check:changed` + `pnpm --dir adlo run cargo:clippy`；
    打包前 `pnpm --dir adlo run check:all` + 双端验证，**先获用户批准**。
    **双端验证（发布态最小完成标准，证据写入发版记录）**：
-   1. 浏览器：`pnpm --dir adlo run dev:preview`（打印本地 URL），`node adlo/scripts/ui-probe.mjs --url <URL> --wait-for "#app .adl-shell" --selector "#app .adl-shell" --props display,width,height` 读到壳尺寸；
-   2. 桌面：`pnpm --dir adlo run dev:tauri`（安装版运行中或需隔离数据/调试端口时加 `ADL_INSTANCE_ID=<临时名>`），从 `[adl-run] cdp=` / `dev:status` 取 CDP 端口与 `health=ok`，`node adlo/scripts/ui-probe.mjs --attach <端口> --wait-for "#app .adl-shell" --selector "#app .adl-shell" --props display,width,height` 读到壳尺寸；
+   1. 浏览器：先设 `$env:VITE_ADL_SKIP_FIRST_RUN='1'`（仅 DEV 生效，跳过首次运行准备）再 `pnpm --dir adlo run dev:preview`（打印本地 URL），`node adlo/scripts/ui-probe.mjs --url <URL> --wait-for "#app .adl-rightpanel" --selector "#app .adl-shell" --props display,width,height --eval-json "({ rightPanel: Boolean(document.querySelector('#app .adl-rightpanel')), textLen: (document.body.innerText || '').trim().length })"` 读到壳尺寸且右侧面板/正文已挂载（只等 `#app .adl-shell` 会在启动层/空壳就返回假通过）；
+   2. 桌面：`pnpm --dir adlo run dev:tauri`（安装版运行中或需隔离数据/调试端口时加 `ADL_INSTANCE_ID=<临时名>`），从 `[adl-run] cdp=` / `dev:status` 取 CDP 端口与 `health=ok`，`node adlo/scripts/ui-probe.mjs --attach <端口> --wait-for "#app .adl-rightpanel" --selector "#app .adl-shell" --props display,width,height --eval-json "({ rightPanel: Boolean(document.querySelector('#app .adl-rightpanel')), textLen: (document.body.innerText || '').trim().length })"` 同上；
    3. 对照本次发布说明的新功能/修复抽检 1–2 项，确认两端行为一致；
    4. `pnpm --dir adlo run dev:stop` → `dev:status` 确认端口释放。启动与排障细节见技能 `run-project-surfaces`。
 4. **升版本号（三处）**：
@@ -53,17 +54,17 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    依赖有变化时先 `notices:generate` 并提交生成物（`release:build` 会离线复核）。
 5. **整理发布说明（自动收集更新内容 → 草稿 → 用户确认）**：文案只从这里出，依次做五件事：
    1. **定区间**：`git describe --tags --abbrev=0` 取上一个 release tag（如 `v0.1.0`），`git log -1 --format=%cI <tag>` 取它的时间；比较区间是 `<tag>..HEAD`，issue / PR 从该日期（保险起见往前一天，避免时区漏项）算起。仓库没有任何 tag 时按「首个版本」处理，日期取首个提交（`git log --reverse --format=%cI | Select-Object -First 1`），并在草稿里注明。
-   2. **采集素材**：四条来源都查，命令见 [references/release-notes.md](./references/release-notes.md)——
+   2. **采集素材**：先跑 `pnpm --dir adlo run release:notes:collect -- --tag <上一个正式 tag>`，它把区间提交、GitHub 查询结果/空结果、区间内进度摘要与状态、改动路径及旧版存在性写成 UTF-8 临时报告（默认 `%TEMP%/release-notes-collect-<tag>.md`，路径见 stdout），再用 `read` 读取。也可按 [references/release-notes.md](./references/release-notes.md) 逐条复核四条来源——
       - 关闭的 issue：`gh issue list --search "closed:>=YYYY-MM-DD -label:ci-failure"`（`gh search issues` 在本机报错）；
       - 合并的 PR：`gh pr list --state merged --search "merged:>=YYYY-MM-DD"`；
-      - 区间提交：`git log <tag>..HEAD --pretty=format:"%h %s" > $env:TEMP\range.log` 再 read；
+      - 区间提交：`git log <tag>..HEAD --pretty=format:"%h %s"` 落盘再 read；
       - 事项摘要：`docs/root-cause-to-close/YYYY-MM/README.md` 与 `docs/architecture/deepening/YYYY-MM/README.md` + 本期 progress 的「根因/修复」。
-      查不到就只用能查到的来源归纳，并在草稿末尾说明缺口。长输出先重定向到临时文件再用 `read` / `grep` 读取，不要用 `Get-Content` / `Select-String` / `git grep`（本机拒绝）。
+      查不到就只用能查到的来源归纳；来源缺口只写进 release commit 正文或发版记录，**不写进用户可见的发布说明草稿**。长输出先重定向到临时文件再用 `read` / `grep` 读取，不要用 `Get-Content` / `Select-String` / `git grep`（本机拒绝）。
    3. **逐条溯源**：每条 bullet（新功能 / 修复 / 优化）都要证明是相对上一个**正式发布** tag 的用户可见变化；本地同版本测试包（如 `v0.1.7-pre-*`）不算参考基准。
       「修复」必须证明缺陷**行为**在上一个正式版可触发，不只是旧版有相关代码；本轮自引入又自修/撤回的回归（含本地测试版专属后关闭的特性）所有分组都不写，净产出才改写进「优化」。判据见参考文档 §3。
       查法：先用 `git ls-tree` 确认路径在旧版存在，再 `git log --oneline <tag>..HEAD -- <文件>` 看触发路径是否本轮引入/改动，并把旧版文件 `git show <tag>:<文件>` 落盘确认行为（路径写错时 `git log` 只给空输出，与「该 tag 没有这个文件」无法区分）。
    4. **写草稿**：按参考模板写**中英双语**——中文在前，`## English` 单独一行作分界（客户端只展示对应语言）；每种语言一句摘要 + 轻量 emoji 分组，只写用户可感知的变化；每条一句话、同主题合并，去掉 merge / chore / 版本号 bump；每种 ≤ **4000 字符**；测试版两种语言都写明「测试版本」。
-   5. **交用户确认**：把草稿**原样**展示给用户，问「确认用这版，还是要改？」；**确认前不要写入 `.release/notes.md`，也不要继续第 6 步**。用户提出修改就改完再展示一次，确认后才落盘（`.release/notes.md` 已 gitignore）。
+   5. **交用户确认**：把草稿**原样放在普通助手消息正文**展示给用户并结束回合，问「确认用这版，还是要改？」（不要只把草稿/确认藏在 `question` 工具调用里）；**确认前不要写入 `.release/notes.md`，也不要继续第 6 步**。用户提出修改就改完再展示一次，确认后才落盘（`.release/notes.md` 已 gitignore）。
    **正式发布必须传 `--notes-file`**；`release:publish` 用 `check:release-notes` 校验分界、双语言非空与 4000 字上限。
 6. **提交 + 推送 + 打 tag**：
    ```powershell
@@ -72,8 +73,9 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    pnpm --dir adlo run push:both -- main
    ```
    `push:both` 一次推两端、门禁只跑一遍并校验两端 SHA；门禁输出过长时落盘再读 tail。
+   来源缺口、用户豁免等发布记录可写进 release commit 正文（提交信息含中文时用 `git commit -F <文件>`，避免 shell 编码问题）；不写进用户可见的发布说明。
    **Gitee 必须在 publish 之前有同一 commit**；本机 `main` 通常落后 Gitee 那个清单提交，
-   推分支前先 `git fetch gitee && git merge gitee/main`。
+   推分支前先 `git fetch gitee main --no-tags && git merge gitee/main`。
 
    再**建 tag 并推两端**（publish 硬校验三处 tag 都存在且指向 HEAD）：
    ```powershell
@@ -103,7 +105,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    pnpm --dir adlo run release:verify -- --tag v0.1.1
    ```
    两行 `OK`。**边界**：不验签、不验 tag 指向、不验 Gitee 附件集合。
-10. **清单回合并**：verify 通过后执行 `git fetch gitee && git merge --ff-only gitee/main`，再 `pnpm --dir adlo run push:both -- main`（publish 只更新 Gitee 清单，本地与 `origin` 落后一版；下一轮 preflight 依赖这个对齐）。
+10. **清单回合并**：verify 通过后执行 `git fetch gitee main --no-tags && git merge --ff-only gitee/main`，再 `pnpm --dir adlo run push:both -- main`（publish 只更新 Gitee 清单，本地与 `origin` 落后一版；下一轮 preflight 依赖这个对齐）。
 11. **安装冒烟已实测通过，不再重做**：2026-12-13 用户在 v0.1.5 上验证过——关闭与开启代理两种网络
     都能下载并安装新版本。此后发版到 verify 两行 `OK` 即结束，**agent 不代为安装、不在收尾提示里
     提醒、也不追问结果**；只在用户主动要求时再按其指示做。
@@ -135,7 +137,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 - **Gitee 附件有大小上限**：超限先查配额，不要改成分片。
 - **密钥轮换**：先发「新旧双公钥、旧私钥签名」的桥接版，再切新密钥。
 - **不要手工只传 exe 建 Release**：页面正常但清单没更新，客户端永远收不到更新。
-- **`models-v1`（模型）不可删不可覆盖**：换 tag 重发
+- **`models-v1`（模型）不可删不可覆盖**：换 tag 重发；本地与 Gitee 的同名标签对象不同，拉取 Gitee 用 `git fetch gitee main --no-tags`，不要用 `git fetch --all --tags` 触发标签覆盖检查
 - **正式发布自动性能遥测必须关闭**：`release.mjs build` 强制 `VITE_ADL_PERF_TELEMETRY_ALLOWED=0` 与 `VITE_ADL_PERF_TELEMETRY_DEFAULT=0`（正式发布编译期无自动遥测能力，即使环境误设也覆盖）；`release:build:local` 允许能力且默认开启（`DEFAULT=1`，无需启动参数）。不要为了测试把正式发布构建改成允许自动遥测，也不要把 `ADL_PERF_TELEMETRY=1` 写进持久设置。旧版遗留 `perf-logs-*.jsonl` 不自动删除；清理时只删对应日志目录里的 `perf-logs-*.jsonl`（数据根 `logs/` 或本地预览 `<app dir>/.adl-logs/`）。
 
 ## 失败处置
@@ -143,12 +145,12 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 | 现象 | 处置 |
 | --- | --- |
 | 磁盘不足（`disk free … below required`） | `pnpm --dir adlo run worktree:disk` 看各槽体积 → `-- --only <槽> --clean`；要保留 release 产物时只清 debug：`cargo clean --profile dev --manifest-path <wt>/adlo/Cargo.toml` |
-| 推 Gitee 分支 non-fast-forward | 落后 Gitee 的清单提交：`git fetch gitee && git merge gitee/main` 后再推。`push:both` 现在推之前就用 `ls-remote` 判落后/分叉，命中会**不跑门禁**直接退出并打印该命令 |
-| preflight 报 `release/latest.json says X but Gitee main says Y` | 上一版 publish 的清单提交没并回本地：`git fetch gitee && git merge gitee/main`。带旧清单推送会把 Gitee `raw/main` 更新源降级，`release:verify` 看不出来。注意：清单 X 与当前应用 Y 不同本身不是错——bump 后本地清单停在上一个已发布版本属正常，只有本地清单低于 Gitee `main` 才需要合并 |
+| 推 Gitee 分支 non-fast-forward | 落后 Gitee 的清单提交：`git fetch gitee main --no-tags && git merge gitee/main` 后再推。`push:both` 现在推之前就用 `ls-remote` 判落后/分叉，命中会**不跑门禁**直接退出并打印该命令 |
+| preflight 报 `release/latest.json says X but Gitee main says Y` | 上一版 publish 的清单提交没并回本地：`git fetch gitee main --no-tags && git merge gitee/main`。带旧清单推送会把 Gitee `raw/main` 更新源降级，`release:verify` 看不出来。注意：清单 X 与当前应用 Y 不同本身不是错——bump 后本地清单停在上一个已发布版本属正常，只有本地清单低于 Gitee `main` 才需要合并 |
 | `push:both` 说「两端都已在目标提交上」 | 正常：没有可推内容，门禁也没跑。确认本地确有新提交后再看 |
 | 构建或门禁报 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` | 宿主拦批量删除；`release:build` 已先把 `frontend/dist` 改名移出，别处用 rename 代替 delete（[agent-products.md](../../../docs/agents/agent-products.md)） |
 | `gh` 登录超时 / 未登录 | `gh` 不读 git 的 `http.proxy`：设 `HTTPS_PROXY` / `HTTP_PROXY` 后 `gh auth login`；`release:preflight` 已检查登录与 `GITEE_TOKEN` |
-| gh 查不到关闭 issue / 合并 PR | 先 `gh auth status`；确认 `closed:>=` / `merged:>=` 用的是 tag 日期往前一天；仍为空就只用 `git log` 归纳，并在草稿注明来源缺口 |
+| gh 查不到关闭 issue / 合并 PR | 先 `gh auth status`；确认 `closed:>=` / `merged:>=` 用的是 tag 日期往前一天；仍为空就只用 `git log` 归纳，并把来源缺口写进 release commit 正文或发版记录（不写进用户可见的发布说明） |
 | 仓库还没有 tag（首版） | 日期取首个提交，草稿注明「首个版本」；不要编造「相比上版」的措辞 |
 | tag 已存在但 Release 不存在 | `gh` 会复用旧 tag；先删 tag 再发 |
 | GitHub 成功、Gitee 失败 | **不重跑 publish**：① 确认 Gitee 有该 commit；② 网页建 Release（target `main`）；③ 传 `Adlo_X.Y.Z_x64-setup.exe`、`.exe.sig`、`.release/vX.Y.Z/gitee/SHA256SUMS.txt`；④ 把 `.release/vX.Y.Z/gitee/latest.json` 提交到 Gitee `release/latest.json`；⑤ 重跑 verify |
@@ -169,7 +171,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 - [ ] `check:all` + 双端验证通过并获批准（双端按第 3 步最小完成标准留证据；中断后用 `node scripts/check-all.mjs --from <step>` 续跑）
 - [ ] 依赖有变化时 `notices:check` 通过
 - [ ] `setup.exe` + `.sig` 为本次产出；verify 两行 `OK`
-- [ ] 更新内容由上次 tag 至今的 issue + PR + 提交收集，**每条 bullet 都是相对上一个正式发布 tag 的用户可见变化**（修复证明缺陷行为在上一正式版可触发；本轮自引入又自修/撤回及本地测试版专属后关闭的行为不写进任何分组），草稿经用户确认后才写入 notes
+- [ ] 更新内容由上次 tag 至今的 issue + PR + 提交收集，**每条 bullet 都是相对上一个正式发布 tag 的用户可见变化**（修复证明缺陷行为在上一正式版可触发；本轮自引入又自修/撤回及本地测试版专属后关闭的行为不写进任何分组），草稿经用户确认后才写入 notes；来源缺口写在 release commit 正文或发版记录，不写进 notes
 - [ ] notes 为中英双语（中文在前、`## English` 分界）、每种语言摘要可独立成句且 ≤ 4000 字符、性质写明、分组排版美观
 - [ ] 记录版本、链接、SHA-256、验证时间
 - [ ] 正式发布构建日志含 `auto perf telemetry: disabled for official release`（无本地测试能力提示）；本地测试包默认开启自动遥测（构建日志 `local test build enabled by default`，直接启动即写 `perf-logs`，需停止可 `window.__adlPerf.stop()`）；旧 `perf-logs` 未自动删除（如需清理见上文路径）

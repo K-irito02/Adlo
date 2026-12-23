@@ -1,0 +1,161 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildCollectReport,
+  computeSinceDate,
+  extractProgressStatuses,
+  parseProgressRows,
+  queryGithubList,
+} from "./release-notes-collect.mjs";
+
+test("computes the issue/PR query date one day before the tag date", () => {
+  assert.equal(computeSinceDate("2026-12-21T01:13:01+08:00"), "2026-12-20");
+  assert.equal(computeSinceDate("2026-01-01T00:00:00Z"), "2025-12-31");
+  assert.throws(() => computeSinceDate("not-a-date"), /invalid ISO date/);
+});
+
+test("parses progress summary rows from a monthly README", () => {
+  const rows = parseProgressRows(
+    [
+      "# 2026-12",
+      "",
+      "| 日期 | 进度文件 | 摘要 |",
+      "| --- | --- | --- |",
+      "| 2026-12-23 | [progress-2026-12-23-044815.md](./progress-2026-12-23-044815.md) | 终端迁移与右侧面板修复 |",
+      "| 无效行 | [x](./x.md) | 忽略 |",
+    ].join("\n"),
+  );
+  assert.deepEqual(rows, [
+    {
+      date: "2026-12-23",
+      name: "progress-2026-12-23-044815.md",
+      href: "./progress-2026-12-23-044815.md",
+      summary: "终端迁移与右侧面板修复",
+    },
+  ]);
+});
+
+test("extracts unique top-level progress statuses in order and ignores nested fields", () => {
+  const statuses = extractProgressStatuses(
+    [
+      "## [ ] 事项 1",
+      "- 状态：已完成（用户确认） | 类型：需求",
+      "  - 状态：`browserTabsSlice.ts` 根因说明，不应采集",
+      "## [ ] 事项 2",
+      "- 状态：待用户确认 | 类型：解决",
+      "## [ ] 事项 3",
+      "- 状态：已完成（用户确认） | 类型：修复",
+      "- 状态：待用户确认 | 类型：补充",
+    ].join("\n"),
+  );
+  assert.deepEqual(statuses, ["已完成（用户确认）", "待用户确认"]);
+});
+
+test("queries closed issues and merged PRs with the expected search window", () => {
+  const calls = [];
+  const run = (args) => {
+    calls.push(args);
+    return {
+      ok: true,
+      error: null,
+      stdout: JSON.stringify([{ number: 7, title: "Example", url: "u" }]),
+    };
+  };
+
+  const issues = queryGithubList("issues", { since: "2026-12-20", run });
+  const prs = queryGithubList("prs", { since: "2026-12-20", run });
+
+  assert.equal(issues.ok, true);
+  assert.equal(issues.items.length, 1);
+  assert.equal(prs.ok, true);
+  assert.equal(calls[0].includes("closed:>=2026-12-20 -label:ci-failure"), true);
+  assert.equal(calls[1].includes("merged:>=2026-12-20"), true);
+  assert.equal(calls[1].includes("--base"), true);
+
+  const failed = queryGithubList("issues", {
+    since: "2026-12-20",
+    run: () => ({ ok: false, error: "gh auth failed", stdout: "" }),
+  });
+  assert.deepEqual(failed, { ok: false, error: "gh auth failed", items: [] });
+
+  const invalid = queryGithubList("prs", {
+    since: "2026-12-20",
+    run: () => ({ ok: true, error: null, stdout: "not json" }),
+  });
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.error, /invalid JSON/);
+});
+
+test("builds a report that records source gaps, statuses, and old-path existence", () => {
+  const markdown = buildCollectReport({
+    tag: "v0.1.8",
+    tagDate: "2026-12-21T01:13:01+08:00",
+    since: "2026-12-20",
+    head: "abc1234",
+    firstRelease: false,
+    commits: ["abc1234 fix(core): example"],
+    issues: { ok: true, error: null, items: [] },
+    prs: { ok: false, error: "gh auth failed", items: [] },
+    progress: [
+      {
+        root: "docs/root-cause-to-close",
+        month: "2026-12",
+        items: [
+          {
+            date: "2026-12-23",
+            name: "progress-2026-12-23-044815.md",
+            href: "./progress-2026-12-23-044815.md",
+            summary: "差异视图修复",
+            exists: true,
+            statuses: ["已完成（用户确认）", "待用户确认"],
+          },
+          {
+            date: "2026-12-21",
+            name: "progress-missing.md",
+            href: "./progress-missing.md",
+            summary: "缺失文件",
+            exists: false,
+            statuses: [],
+          },
+        ],
+      },
+    ],
+    changed: [
+      {
+        label: "frontend app",
+        path: "adlo/frontend/src/app",
+        files: [
+          { path: "adlo/frontend/src/app/features/new.tsx", status: "new" },
+          { path: "adlo/frontend/src/app/features/old.tsx", status: "changed" },
+        ],
+      },
+    ],
+  });
+
+  assert.match(markdown, /Release notes 采集报告 — v0\.1\.8\.\.HEAD/);
+  assert.match(markdown, /closed issues：0 条（已查询，空结果）/);
+  assert.match(markdown, /merged PRs：查询失败 — gh auth failed/);
+  assert.match(markdown, /状态：已完成（用户确认） \/ 待用户确认/);
+  assert.match(markdown, /进度文件缺失/);
+  assert.match(markdown, /frontend app \(adlo\/frontend\/src\/app, 2\)/);
+  assert.match(markdown, /features\/new\.tsx \[new\]/);
+  assert.match(markdown, /features\/old\.tsx \[changed\]/);
+  assert.match(markdown, /不写进发布说明/);
+});
+
+test("builds a first-release report without a previous tag", () => {
+  const markdown = buildCollectReport({
+    tag: null,
+    tagDate: "2026-11-01T00:00:00+08:00",
+    since: "2026-10-31",
+    head: "abc1234",
+    firstRelease: true,
+    commits: ["abc1234 initial"],
+    issues: { ok: true, error: null, items: [] },
+    prs: { ok: true, error: null, items: [] },
+    progress: [],
+    changed: [],
+  });
+  assert.match(markdown, /首个版本（无 tag）/);
+  assert.match(markdown, /first release: yes/);
+});
