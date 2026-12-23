@@ -61,14 +61,14 @@ pnpm --dir adlo run worktree:env        # 10 依赖是否落后（deps: ok|stale
 | 1   | 是 `$ROOT` 或 `$WT_ROOT/<name>` | 不认识的路径 → 不改任何文件                                       |
 | 2   | 非空，且与注册表 `branch` 一致  | detached 或与登记不符 → 停                                        |
 | 3   | 本分支只出现一次，且是当前路径  | 出现在别处 → 分支已被占用                                         |
-| 4   | 当前目录无他人 `status: active` | 有 → 换工作树或等待                                               |
+| 4   | 当前目录无他人非 stale `status: active` | 有 → 换工作树或等待（stale 只打印 NOTE，不阻塞）                  |
 | 5   | 空，或改动全部属于本会话        | 来源不明的改动 → 停，禁止清理                                     |
 | 6/7 | 清楚自己的基线落后多少          | 落后较多 → 先 `merge --ff-only main`                              |
 | 8   | 输出 `.husky`                   | 未启用 → `pnpm --dir adlo run setup:worktree`（仓库级，一处即可） |
 | 9   | 目录存在                        | 缺失 → 同上（`codegraph init`，索引不入库）                       |
 | 10  | `deps` 为 `ok`                  | `stale`/`missing` → 在对应树跑 `pnpm install`（根与 `adlo/` 各一次） |
 
-> `worktree:env` 在他人 `active` 会话占用时退出码 2；确需共享须用户批准后加 `--allow-shared`。
+> `worktree:env` 仅在他人**非 stale** 的 `active` 会话占用当前目录时退出码 2；确需共享须用户批准后加 `--allow-shared`。超过 24h 的 stale claim 只在 stderr 打印 NOTE（附 `--reap` 提示），不阻塞占用，也不擅自修改他人注册表文件。
 
 输出环境快照块（**没有快照视为未开工**）。固定 11 行：一项一行，键用英文冒号对齐（键宽 8、前后各一空格），未知值写 `—`，禁止把多项挤进一行。首行 `[ENV]` 独占一行，保留可 grep 标记：
 
@@ -128,9 +128,9 @@ cd "$WT_ROOT/<branch>/adlo" && pnpm install && pnpm run setup:worktree && pnpm r
 
 ### 3.2 复用已存在的某个工作树分支
 
-1. 确认三项：该分支在全仓只出现一次（即该工作树）；无他人 `status: active` 会话占用（或用户已明确批准复用 / 接管，按下方登记）；`git status --porcelain` 为空（或改动全部归属明确且用户知情；有疑问先停下报告，不得自行清理）。
-   - 若 `worktree:env` 的 `others` 标出 `(active, Nd stale)`（最后写入超过 24h），先跑 `pnpm --dir adlo run worktree:sessions -- --stale-only` 核对条目并让用户一次性确认；确认后执行 `--reap --older-than 3d` 把 stale 项改为 `paused`（之后不再重复询问），再只写自己的 `.sessions/<session>.json`（不改他人文件），并在 `notes` 记录接管来源。
-   - 若报他人 `active`（含未 stale）：先向用户确认是否复用 / 接管；获批后显式登记自己再共享：`pnpm --dir adlo run worktree:session -- claim <your-session> --force --note "reuse approved by user"`，随后用 `pnpm --dir adlo run worktree:env -- --allow-shared`；旧条目确认废弃时经用户同意 `worktree:session -- close <old-session> --status done`（或 stale 才 `worktree:sessions -- --reap`）。未登记自己时 pre-commit 会拒绝；`close` 收口后会打印仍 active 的遗留 claim 及处理命令。
+1. 确认三项：该分支在全仓只出现一次（即该工作树）；无他人**非 stale** 的 `status: active` 会话占用（或用户已明确批准复用 / 接管，按下方登记）；`git status --porcelain` 为空（或改动全部归属明确且用户知情；有疑问先停下报告，不得自行清理）。
+   - 若 `worktree:env` 的 `others` 标出 `(active, Nd stale)`（注册表文件最后写入 ≥ 24h）：`worktree:env`、`worktree:session claim/check`、`worktree:disk --clean` 都会忽略 stale claim 并只打印 NOTE，不阻塞进入工作树。仍须先让用户确认再收口：跑 `pnpm --dir adlo run worktree:sessions -- --stale-only` 核对，确认后执行 `pnpm --dir adlo run worktree:sessions -- --reap`（默认 24h，把 stale 项改为 `paused`；不改他人文件的内容，由脚本统一处理），再只写自己的 `.sessions/<session>.json` 并在 `notes` 记录接管来源。
+   - 若报他人**非 stale** 的 `active`：先向用户确认是否复用 / 接管；获批后显式登记自己再共享：`pnpm --dir adlo run worktree:session -- claim <your-session> --force --note "reuse approved by user"`，随后用 `pnpm --dir adlo run worktree:env -- --allow-shared`；旧条目确认废弃时经用户同意 `worktree:session -- close <old-session> --status done`（或对 stale 项用 `worktree:sessions -- --reap`）。未登记自己时 pre-commit 会拒绝；`close` 收口后会打印仍 active 的遗留 claim 及处理命令。
 2. 将会话工作环境切换到该工作树目录，在该目录重跑 §2 ENV PROBE。
 3. 逐项通过后，明确通知用户“可以在该工作树分支下开始开发了”。
 4. 禁止动作：切过去之后换分支（`switch -c` / `switch <other>`）、把别处改动带入。确需换分支 → 走 §3.3 特批。
@@ -231,8 +231,8 @@ pnpm --dir "$ROOT/adlo" run check:all
 | 分支已合并   | 保留目录，注册表 `status: merged`                                     |
 | 分支被放弃   | 保留目录，`status: done`，`notes` 写明原因                            |
 | 会话结束     | 只更新注册表，不动目录                                                |
-| 只清产物     | `pnpm --dir adlo run worktree:disk -- --only <branch,…> --clean`（默认只删 `target/`；其余开关见 `-- --help`） |
-| 注册表 stale | `pnpm --dir adlo run worktree:sessions -- --reap --older-than 3d`（顺带 purge 过期已关闭条目） |
+| 只清产物     | `pnpm --dir adlo run worktree:disk -- --only <branch,…> --clean`（默认只删 `target/`；他人非 stale claim 或 locked dev image 会跳过，`--force` 需用户明确批准；其余开关见 `-- --help`） |
+| 注册表 stale | `pnpm --dir adlo run worktree:sessions -- --reap`（默认 24h；顺带 purge 过期已关闭条目） |
 
 保留的目的是保住 `target/`、`node_modules/` 与 `adlo/.adl-instance/`（dev 实例 DB / WebView2 profile / locator，已移出 `target`，`cargo clean` 不再误删）。只有三种情况清理：用户明确要求；该工作树无 active 会话且 `target` 超 30 GB；目录已 `prunable`。
 
@@ -245,7 +245,9 @@ git -C "$ROOT" worktree remove "$WT_ROOT/<name>"                           # 用
 
 Windows 长路径导致 `worktree remove` 失败时见 [`references/troubleshooting.md`](references/troubleshooting.md)。
 
-`clean-target.ps1` 先做进程预检（本工作树 `adlo.exe` / `adl-server.exe` 被占用 → 退出码 2），默认保留 `.adl-instance`；要连 dev 状态一起删加 `-IncludeInstanceState`（`worktree:disk` 对应 `--include-instance-state`）。`worktree:disk --clean` 属破坏性操作：按不变量 3，只在用户明确要求或本会话专属工作树内使用。
+`clean-target.ps1` 先做进程预检（本工作树 `adlo.exe` / `adl-server.exe` 被占用 → 退出码 2），默认保留 `.adl-instance`；要连 dev 状态一起删加 `-IncludeInstanceState`（`worktree:disk` 对应 `--include-instance-state`）。`worktree:disk --clean` 属破坏性操作：按不变量 3，只在用户明确要求或本会话专属工作树内使用；跳过条件（locked dev image、他人**非 stale** active claim）与 `--force` 的批准前提见 `-- --help`，stale claim 只打印 NOTE 并被忽略。
+
+**扫描范围**：`worktree:disk` 报告默认只扫描 `target/`；`node_modules` / `.adl-instance` 仅在带 `--include-node-modules` / `--include-instance-state` 时测量，未测量显示 `—`；`--clean` 只测量实际将删除的路径；`--dry-run` 不扫描大小，只打印待删目录名。
 
 **清理别的工作树用 `--only`，不要切过去**：用户点名要清不是自己的树（例如主工作树的 `target`）时，在本会话目录执行 `--only <branch,…> --clean`；切到该树目录跑 `--current` 违反 §8.1。每次真实清理在 `<tree>/adlo/.adl-instance/clean-events.jsonl` 追加一行，报告 `cleaned` 列显示距上次清理的时长——某树显示 `just now` 说明下次构建是冷构建。
 
@@ -255,7 +257,7 @@ Windows 长路径导致 `worktree remove` 失败时见 [`references/troubleshoot
 
 ## 6. 会话注册表
 
-位置 `$WT_ROOT/.sessions/<session>.json`（目录不存在先 `New-Item -ItemType Directory -Force`）；**只写自己的文件，永不改别人的**。工作树占用以“存在 `status: active` 且目录相同”为判据。
+位置 `$WT_ROOT/.sessions/<session>.json`（目录不存在先 `New-Item -ItemType Directory -Force`）；**只写自己的文件，永不改别人的**。工作树占用以“存在 `status: active`、目录相同且未 stale（文件 mtime 距今 < 24h）”为判据；stale 的他人 active claim 只打印 NOTE，不阻塞。
 
 登记/收口：`pnpm --dir adlo run worktree:session -- claim <name>` / `close <name> --status merged|done`；提交前 `check` 会拒绝分支不一致的活动会话。派发会提交的子代理时把登记 `owner` 交给它（仅 commit 设 `OPENCODE_SESSION_ID=<owner>`，或主代理提交），见 [subagent-commit.md](./references/subagent-commit.md)。
 
@@ -278,7 +280,7 @@ Windows 长路径导致 `worktree remove` 失败时见 [`references/troubleshoot
 
 `mode` = `new-worktree`/`existing-worktree`；`slot` = 目录名；`history` 记录承载过的分支（特批换分支后追加）；`status` 状态机 `active → paused → merged / done`。
 
-stale `active`（>24h 未更新）用 `pnpm --dir adlo run worktree:sessions -- --stale-only` 核对，`-- --reap --older-than 3d` 收口：脚本把超阈值条目改为 `paused` 并追加 `notes`，随后 purge 过期已关闭条目。
+stale 定义统一为注册表文件 mtime 距今 ≥ 24h（`STALE_AFTER_MS` 唯一阈值；`--older-than` 可显式覆盖）。用 `pnpm --dir adlo run worktree:sessions -- --stale-only` 核对，`pnpm --dir adlo run worktree:sessions -- --reap` 收口（默认 24h）：脚本把超阈值条目改为 `paused` 并追加 `notes`，随后 purge 过期已关闭条目。stale 他人 claim 不再阻塞 `worktree:env`、`worktree:session claim/check` 与 `worktree:disk --clean`，但收口或接管仍须用户确认；收尾（§9）务必 `close <name> --status merged|done`，别留下新的 stale active 登记。
 
 写注册表文件必须 UTF-8 无 BOM（用 `WriteAllText` / `write` 工具）；禁止管道/重定向（CJK 变 `?`），见规则 `shell-encoding.md`。
 
@@ -324,7 +326,7 @@ stale `active`（>24h 未更新）用 `pnpm --dir adlo run worktree:sessions -- 
 ```powershell
 $WT = "$WT_ROOT/<name>"                  # 换成自己的工作树
 git -C "$WT" status --porcelain       # 干净，或已明确告知遗弃内容
-# 更新注册表：status=merged|done，notes 写遗留项
+pnpm --dir adlo run worktree:session -- close <name> --status merged|done  # 更新注册表，notes 写遗留项
 # 报告：工作树、分支、变更范围、验证结果、推送状态（R1–R3）
 ```
 

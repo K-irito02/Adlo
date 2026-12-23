@@ -1,5 +1,10 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   classifyActiveClaims,
   delegatedCommitHint,
@@ -7,6 +12,60 @@ import {
   parseArgs,
   remainingActiveHint,
 } from "./worktree-session.mjs";
+
+const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
+const SESSION_MODULES = ["worktree-session.mjs", "worktree-registry.mjs"];
+
+function makeSessionWorktree() {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "adl-session-test-"));
+  const pool = path.join(base, "pool-worktrees");
+  const worktree = path.join(pool, "slot-1");
+  const scripts = path.join(worktree, "adlo", "scripts");
+  fs.mkdirSync(scripts, { recursive: true });
+  for (const name of SESSION_MODULES) {
+    fs.copyFileSync(path.join(scriptsDir, name), path.join(scripts, name));
+  }
+  const sessions = path.join(pool, ".sessions");
+  fs.mkdirSync(sessions, { recursive: true });
+  const init = spawnSync("git", ["-C", worktree, "init", "-q"], { encoding: "utf8" });
+  assert.equal(init.status, 0, init.stderr);
+  const branch = spawnSync(
+    "git",
+    ["-C", worktree, "symbolic-ref", "HEAD", "refs/heads/slot-test"],
+    {
+      encoding: "utf8",
+    },
+  );
+  assert.equal(branch.status, 0, branch.stderr);
+  return { base, worktree, sessions, script: path.join(scripts, "worktree-session.mjs") };
+}
+
+function writeSessionClaim(fixture, { session = "old", ageMs = 0 } = {}) {
+  const file = path.join(fixture.sessions, `${session}.json`);
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      session,
+      status: "active",
+      worktree: fixture.worktree,
+      branch: "slot-test",
+      owner: "other-owner",
+    }),
+    "utf8",
+  );
+  if (ageMs > 0) {
+    const touched = new Date(Date.now() - ageMs);
+    fs.utimesSync(file, touched, touched);
+  }
+}
+
+function runSessionCommand(fixture, args, env = {}) {
+  return spawnSync(process.execPath, [fixture.script, ...args], {
+    cwd: fixture.worktree,
+    encoding: "utf8",
+    env: { ...process.env, OPENCODE_SESSION_ID: "", ...env },
+  });
+}
 
 test("code commits require a worktree session; docs/rules do not", () => {
   for (const file of [
@@ -63,6 +122,50 @@ test("remainingActiveHint tells how to retire leftover active claims", () => {
   assert.match(hint[0], /other active claim\(s\) remain: old/);
   assert.match(hint[1], /worktree:session -- close <old-session> --status done/);
   assert.match(hint[2], /worktree:sessions -- --stale-only/);
+});
+
+test("claim ignores stale claims as blockers", () => {
+  const fixture = makeSessionWorktree();
+  try {
+    writeSessionClaim(fixture, { session: "old", ageMs: 25 * 60 * 60 * 1000 });
+    const result = runSessionCommand(fixture, ["claim", "new"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /ignoring stale claim\(s\) for conflict check: old/);
+    assert.match(result.stdout, /claimed new on slot-test/);
+    assert.equal(fs.existsSync(path.join(fixture.sessions, "new.json")), true);
+  } finally {
+    fs.rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("check ignores stale claims and prints the reap hint", () => {
+  const fixture = makeSessionWorktree();
+  try {
+    writeSessionClaim(fixture, { session: "old", ageMs: 25 * 60 * 60 * 1000 });
+    const result = runSessionCommand(fixture, ["check"], { OPENCODE_SESSION_ID: "self-owner" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /NOTE: ignoring stale active claim: old/);
+    assert.match(result.stdout, /worktree:sessions -- --reap/);
+  } finally {
+    fs.rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("fresh foreign claims still block claim and check", () => {
+  const fixture = makeSessionWorktree();
+  try {
+    writeSessionClaim(fixture, { session: "old", ageMs: 0 });
+    const claim = runSessionCommand(fixture, ["claim", "new"]);
+    assert.equal(claim.status, 1);
+    assert.match(claim.stderr, /already claimed by old/);
+    assert.equal(fs.existsSync(path.join(fixture.sessions, "new.json")), false);
+
+    const check = runSessionCommand(fixture, ["check"], { OPENCODE_SESSION_ID: "self-owner" });
+    assert.equal(check.status, 1);
+    assert.match(check.stderr, /foreign active claim\(s\) on this worktree: old/);
+  } finally {
+    fs.rmSync(fixture.base, { recursive: true, force: true });
+  }
 });
 
 test("help commands and --help request usage output", () => {

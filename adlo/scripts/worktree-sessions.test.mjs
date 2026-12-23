@@ -15,13 +15,13 @@ test("parseDuration accepts days and hours", () => {
   assert.throws(() => parseDuration(""), /invalid duration/);
 });
 
-test("parseArgs defaults to a 3-day listing without reaping", () => {
+test("parseArgs defaults to a 24h listing without reaping", () => {
   const options = parseArgs([]);
   assert.equal(options.reap, false);
   assert.equal(options.purge, false);
   assert.equal(options.dryRun, false);
   assert.equal(options.staleOnly, false);
-  assert.equal(options.olderThanMs, 3 * 24 * 60 * 60 * 1000);
+  assert.equal(options.olderThanMs, 24 * 60 * 60 * 1000);
   assert.equal(options.purgeAfterMs, 30 * 24 * 60 * 60 * 1000);
 });
 

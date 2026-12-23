@@ -8,14 +8,22 @@
  *   pnpm --dir adlo run worktree:session -- check
  *
  * The registry lives outside the repo at `<root>-worktrees/.sessions/*.json`.
- * `check` is the pre-commit guard: active entries must name the current branch.
+ * `check` is the pre-commit guard: non-stale active entries must name the
+ * current branch (stale claims only print a NOTE).
  */
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { formatAge, readActiveSessions, sessionsDirFor } from "./worktree-registry.mjs";
+import {
+  blockingClaims,
+  formatAge,
+  readActiveSessions,
+  sessionsDirFor,
+  staleClaims,
+  staleTakeoverHint,
+} from "./worktree-registry.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -129,7 +137,7 @@ function printUsage() {
       "    --merged-into <branch>     default main",
       "    --merge-commit <sha>       optional",
       "    --note <text>              closure note",
-      "  check                        fail if an active entry names another branch",
+      "  check                        fail if a non-stale active entry names another branch",
     ].join("\n"),
   );
 }
@@ -140,7 +148,17 @@ function claim(options) {
   }
   const { toplevel, branch, slot } = currentWorktree();
   const active = readActiveSessions(toplevel);
-  const conflict = active.find((entry) => entry.record.session !== options.name);
+  const stale = staleClaims(active).filter((entry) => entry.record.session !== options.name);
+  if (stale.length > 0) {
+    const staleNames = stale
+      .map(({ record, name, ageMs }) => `${record.session ?? name} (${formatAge(ageMs)} stale)`)
+      .join(", ");
+    console.log(
+      `[worktree:session] NOTE: ignoring stale claim(s) for conflict check: ${staleNames} ` +
+        "(ask the user, then --reap or close them)",
+    );
+  }
+  const conflict = blockingClaims(active).find((entry) => entry.record.session !== options.name);
   if (conflict && !options.force) {
     throw new Error(
       `worktree ${toplevel} is already claimed by ${conflict.record.session}; ` +
@@ -255,7 +273,16 @@ export function classifyActiveClaims(active, selfOwner) {
 function check() {
   const { toplevel, branch } = currentWorktree();
   const active = readActiveSessions(toplevel);
-  if (active.length === 0) {
+  const stale = staleClaims(active);
+  for (const entry of stale) {
+    console.log(
+      `[worktree:session] NOTE: ignoring stale active claim: ${entry.record.session} ` +
+        `(${entry.record.branch ?? "—"}, ${formatAge(entry.ageMs)} stale); ` +
+        `ask the user, then run: ${staleTakeoverHint(stale)}`,
+    );
+  }
+  const blocking = blockingClaims(active);
+  if (blocking.length === 0) {
     // main 是集成分支，不要求开发会话；slot 分支上的代码提交需要有登记。
     if (branch !== "main" && stagedCodeChanges().length > 0) {
       console.error(
@@ -271,7 +298,7 @@ function check() {
     return;
   }
   let failed = false;
-  for (const entry of active) {
+  for (const entry of blocking) {
     const record = entry.record;
     if (record.branch && record.branch !== branch) {
       console.error(
@@ -284,7 +311,7 @@ function check() {
     }
   }
   const selfOwner = process.env.OPENCODE_SESSION_ID ?? "";
-  const { self: selfClaims, foreign } = classifyActiveClaims(active, selfOwner);
+  const { self: selfClaims, foreign } = classifyActiveClaims(blocking, selfOwner);
   if (foreign.length > 0) {
     const names = foreign.map(({ record }) => record.session).join(", ");
     if (selfClaims.length === 0) {

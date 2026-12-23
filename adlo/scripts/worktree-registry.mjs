@@ -123,7 +123,8 @@ export function sessionsDirFor(worktreePath) {
 
 /**
  * Active registry entries that claim this worktree.
- * `stale` mirrors the skill's 24h rule (file mtime, not `startedAt`).
+ * `stale` mirrors the skill's 24h rule (file mtime, not `startedAt`); at the
+ * boundary the entry counts as stale so every consumer agrees with the hint.
  */
 export function readActiveSessions(worktreePath, now = Date.now()) {
   const dir = sessionsDirFor(worktreePath);
@@ -158,9 +159,19 @@ export function readActiveSessions(worktreePath, now = Date.now()) {
     } catch {
       ageMs = 0;
     }
-    active.push({ file, name, record, ageMs, stale: ageMs > STALE_AFTER_MS });
+    active.push({ file, name, record, ageMs, stale: ageMs >= STALE_AFTER_MS });
   }
   return active;
+}
+
+/** Non-stale active claims: the only ones that still block occupancy. */
+export function blockingClaims(sessions) {
+  return sessions.filter((session) => !session.stale);
+}
+
+/** Stale active claims: advisory only; registry helpers do not modify them. */
+export function staleClaims(sessions) {
+  return sessions.filter((session) => session.stale);
 }
 
 export function formatAge(ms) {
@@ -179,35 +190,40 @@ export function formatForeignSession({ record, name, ageMs, stale }) {
   return `${record.session ?? name} (active, ${formatAge(ageMs)}${stale ? " stale" : ""})`;
 }
 
-const TAKEOVER_HINT_AFTER_MS = 12 * 60 * 60 * 1000;
-
-/** 活跃占用达到 12h 时给出可执行的 stale 接管命令；否则 null。 */
-export function staleTakeoverHint(sessions, thresholdMs = TAKEOVER_HINT_AFTER_MS) {
+/** 活跃占用达到 24h（与 stale 标记同一阈值）时给出可执行的 stale 回收命令；否则 null。 */
+export function staleTakeoverHint(sessions, thresholdMs = STALE_AFTER_MS) {
   const oldestAgeMs = Math.max(...sessions.map(({ ageMs }) => ageMs));
   if (oldestAgeMs < thresholdMs) {
     return null;
   }
-  const ageHours = Math.max(1, Math.floor(oldestAgeMs / (60 * 60 * 1000)));
-  return `pnpm --dir adlo run worktree:sessions -- --reap --older-than ${ageHours}h`;
+  // `--reap` defaults to the same 24h threshold, so no drifting --older-than suffix.
+  return "pnpm --dir adlo run worktree:sessions -- --reap";
 }
 
 /** Blocked `worktree:env` 的 stderr 消息；空数组表示可以继续。 */
 export function activeClaimMessages(sessions, { allowShared = false } = {}) {
-  if (allowShared || sessions.length === 0) {
+  const blocking = blockingClaims(sessions);
+  if (allowShared || blocking.length === 0) {
     return [];
   }
-  const names = sessions.map(({ record, name }) => record?.session ?? name ?? "unknown").join(", ");
-  const messages = [
+  const names = blocking.map(({ record, name }) => record?.session ?? name ?? "unknown").join(", ");
+  return [
     `[worktree:env] another active session claims this worktree: ${names}; stop unless the user explicitly approved reuse.`,
     '[worktree:env] after user approval, register this session and share: pnpm --dir adlo run worktree:session -- claim <session-name> --force --note "reuse approved by user"; then rerun with: pnpm --dir adlo run worktree:env -- --allow-shared (or close the old entry after approval: pnpm --dir adlo run worktree:session -- close <old-session> --status done).',
   ];
-  const takeover = staleTakeoverHint(sessions);
-  if (takeover) {
-    messages.push(
-      `[worktree:env] hint: if that session is stale, ask the user, then run: ${takeover}`,
-    );
+}
+
+/** Stale active claims no longer block entry; report them as an advisory NOTE. */
+export function staleClaimNotices(sessions) {
+  const stale = staleClaims(sessions);
+  if (stale.length === 0) {
+    return [];
   }
-  return messages;
+  const names = stale.map((session) => formatForeignSession(session)).join(", ");
+  return [
+    `[worktree:env] NOTE: ignoring stale active claim(s) (not blocking): ${names}`,
+    `[worktree:env] ask the user before closing; then run: ${staleTakeoverHint(stale)}`,
+  ];
 }
 
 /** One-line summary for the `[ENV] others` field / worktree table. */

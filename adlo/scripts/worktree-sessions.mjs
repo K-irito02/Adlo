@@ -9,7 +9,7 @@
  * Usage:
  *   pnpm run worktree:sessions                          # list everything
  *   pnpm run worktree:sessions -- --stale-only          # list only stale active entries
- *   pnpm run worktree:sessions -- --reap                # mark stale actives paused (3d default)
+ *   pnpm run worktree:sessions -- --reap                # mark stale actives paused (24h default)
  *   pnpm run worktree:sessions -- --reap --older-than 7d
  *   pnpm run worktree:sessions -- --purge               # delete closed entries older than 30d
  *   pnpm run worktree:sessions -- --purge --purge-after 90d --dry-run
@@ -45,7 +45,7 @@ export function parseArgs(argv) {
     purge: false,
     dryRun: false,
     staleOnly: false,
-    olderThanMs: 3 * 24 * 60 * 60 * 1000,
+    olderThanMs: STALE_AFTER_MS,
     purgeAfterMs: 30 * 24 * 60 * 60 * 1000,
     help: false,
   };
@@ -187,7 +187,7 @@ function printUsage() {
       "",
       "  (no flags)                 list every registry entry",
       "  --stale-only               list only active entries older than the threshold",
-      "  --older-than <3d|48h>      staleness threshold (default 3d)",
+      "  --older-than <24h|3d>      staleness threshold (default 24h, same as registry stale)",
       "  --reap                     mark stale active entries as paused (runs purge too)",
       "  --purge                    delete closed entries older than --purge-after",
       "  --purge-after <30d>        purge threshold (default 30d)",

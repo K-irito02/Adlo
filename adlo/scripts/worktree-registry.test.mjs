@@ -6,11 +6,15 @@ import test from "node:test";
 
 import {
   activeClaimMessages,
+  blockingClaims,
   depsState,
   formatAge,
   formatForeignSession,
   parseWorktreePorcelain,
   readActiveSessions,
+  STALE_AFTER_MS,
+  staleClaimNotices,
+  staleClaims,
   staleTakeoverHint,
   summarizeSessions,
 } from "./worktree-registry.mjs";
@@ -82,32 +86,67 @@ test("formatForeignSession always shows the active age", () => {
   );
 });
 
-test("staleTakeoverHint only suggests a reap at the 12h boundary", () => {
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+test("STALE_AFTER_MS is the single 24h threshold", () => {
+  assert.equal(STALE_AFTER_MS, DAY);
+});
+
+test("staleTakeoverHint suggests the default reap once stale (24h)", () => {
   assert.equal(staleTakeoverHint([]), null);
-  assert.equal(staleTakeoverHint([{ ageMs: 12 * 60 * 60 * 1000 - 1 }]), null);
+  assert.equal(staleTakeoverHint([{ ageMs: 12 * HOUR }]), null);
+  assert.equal(staleTakeoverHint([{ ageMs: STALE_AFTER_MS - 1 }]), null);
   assert.equal(
-    staleTakeoverHint([{ ageMs: 12 * 60 * 60 * 1000 }]),
-    "pnpm --dir adlo run worktree:sessions -- --reap --older-than 12h",
-  );
-  assert.equal(
-    staleTakeoverHint([{ ageMs: 22.9 * 60 * 60 * 1000 }]),
-    "pnpm --dir adlo run worktree:sessions -- --reap --older-than 22h",
+    staleTakeoverHint([{ ageMs: STALE_AFTER_MS }]),
+    "pnpm --dir adlo run worktree:sessions -- --reap",
   );
 });
 
-test("activeClaimMessages gates the hint on blocked, non-shared claims", () => {
-  const session = [{ ageMs: 1 * 60 * 60 * 1000, name: "old", record: { session: "old" } }];
+test("blockingClaims and staleClaims partition active claims by the stale flag", () => {
+  const fresh = { name: "fresh", stale: false, ageMs: STALE_AFTER_MS - 1 };
+  const stale = { name: "stale", stale: true, ageMs: STALE_AFTER_MS };
+  assert.deepEqual(
+    blockingClaims([fresh, stale]).map(({ name }) => name),
+    ["fresh"],
+  );
+  assert.deepEqual(
+    staleClaims([fresh, stale]).map(({ name }) => name),
+    ["stale"],
+  );
+});
+
+test("activeClaimMessages lists blocking claims unless shared", () => {
+  const fresh = [{ ageMs: 1 * HOUR, stale: false, name: "old", record: { session: "old" } }];
+  const mixed = [
+    ...fresh,
+    { ageMs: 2 * DAY, stale: true, name: "stale", record: { session: "stale" } },
+  ];
   const blocked =
     "[worktree:env] another active session claims this worktree: old; stop unless the user explicitly approved reuse.";
   const action =
     '[worktree:env] after user approval, register this session and share: pnpm --dir adlo run worktree:session -- claim <session-name> --force --note "reuse approved by user"; then rerun with: pnpm --dir adlo run worktree:env -- --allow-shared (or close the old entry after approval: pnpm --dir adlo run worktree:session -- close <old-session> --status done).';
   assert.deepEqual(activeClaimMessages([]), []);
-  assert.deepEqual(activeClaimMessages(session, { allowShared: true }), []);
-  assert.deepEqual(activeClaimMessages(session), [blocked, action]);
-  assert.deepEqual(activeClaimMessages([{ ...session[0], ageMs: 12 * 60 * 60 * 1000 }]), [
-    blocked,
-    action,
-    "[worktree:env] hint: if that session is stale, ask the user, then run: pnpm --dir adlo run worktree:sessions -- --reap --older-than 12h",
+  assert.deepEqual(activeClaimMessages(fresh, { allowShared: true }), []);
+  assert.deepEqual(activeClaimMessages(fresh), [blocked, action]);
+  assert.deepEqual(activeClaimMessages(mixed), [blocked, action]);
+});
+
+test("stale claims no longer block env and surface an advisory notice instead", () => {
+  const stale = [
+    {
+      ageMs: 2 * DAY,
+      stale: true,
+      name: "old",
+      record: { session: "old" },
+    },
+  ];
+  assert.deepEqual(activeClaimMessages(stale), []);
+  assert.deepEqual(staleClaimNotices([]), []);
+  assert.deepEqual(staleClaimNotices([{ ageMs: 1000, stale: false, name: "new", record: {} }]), []);
+  assert.deepEqual(staleClaimNotices(stale), [
+    "[worktree:env] NOTE: ignoring stale active claim(s) (not blocking): old (active, 2d stale)",
+    "[worktree:env] ask the user before closing; then run: pnpm --dir adlo run worktree:sessions -- --reap",
   ]);
 });
 
@@ -147,6 +186,32 @@ test("readActiveSessions only returns active entries claiming this worktree", ()
     assert.equal(active.length, 1);
     assert.equal(active[0].record.session, "active");
     assert.equal(active[0].stale, true);
+  } finally {
+    fs.rmSync(pool, { recursive: true, force: true });
+  }
+});
+
+test("readActiveSessions marks stale at exactly the 24h boundary", () => {
+  const pool = fs.mkdtempSync(path.join(os.tmpdir(), "adl-registry-boundary-"));
+  try {
+    const worktree = path.join(pool, "slot-1");
+    const sessions = path.join(pool, ".sessions");
+    fs.mkdirSync(worktree, { recursive: true });
+    fs.mkdirSync(sessions, { recursive: true });
+    const file = path.join(sessions, "active.json");
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ session: "active", status: "active", worktree }),
+      "utf8",
+    );
+    const touched = new Date("2026-12-01T00:00:00.000Z");
+    fs.utimesSync(file, touched, touched);
+
+    assert.equal(
+      readActiveSessions(worktree, touched.getTime() + STALE_AFTER_MS - 1)[0].stale,
+      false,
+    );
+    assert.equal(readActiveSessions(worktree, touched.getTime() + STALE_AFTER_MS)[0].stale, true);
   } finally {
     fs.rmSync(pool, { recursive: true, force: true });
   }

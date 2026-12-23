@@ -6,10 +6,11 @@
  * deps / session occupancy) that §3.0 asks for, so agents stop re-deriving it
  * with hand-written `git rev-list` loops.
  *
- * Exit code 2 when another active session claims this worktree. The snapshot
- * still prints, so the agent can show the user why it stopped. The current
- * session's own registry entry is excluded from that check. Pass
- * `--allow-shared` only after explicit user approval.
+ * Exit code 2 when another session's non-stale active claim occupies this
+ * worktree. Stale claims (>=24h) are advisory only: they print a NOTE and do
+ * not block entering the worktree. The snapshot still prints, so the agent can show
+ * the user why it stopped. The current session's own registry entry is excluded
+ * from that check. Pass `--allow-shared` only after explicit user approval.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -24,6 +25,7 @@ import {
   listWorktrees,
   readActiveSessions,
   sessionsDirFor,
+  staleClaimNotices,
   summarizeSessions,
 } from "./worktree-registry.mjs";
 import { planWorktreeSkills } from "./skills-worktrees-sync.mjs";
@@ -55,7 +57,8 @@ const active = readActiveSessions(toplevel);
 const allowShared = process.argv.includes("--allow-shared");
 const selfSession = process.env.OPENCODE_SESSION_ID ?? "";
 const foreign = active.filter(({ record }) => !selfSession || record.owner !== selfSession);
-const registry = isPoolWorktree ? (active[0]?.name ?? "missing") : "—";
+const own = selfSession ? active.find(({ record }) => record.owner === selfSession) : null;
+const registry = isPoolWorktree ? (own?.name ?? active[0]?.name ?? "missing") : "—";
 const others = foreign.map(formatForeignSession);
 const deps = depsState(toplevel);
 
@@ -92,8 +95,9 @@ if (isPoolWorktree && registry === "missing") {
   );
 }
 
+const staleNotices = allowShared ? [] : staleClaimNotices(foreign);
 const claimMessages = activeClaimMessages(foreign, { allowShared });
-for (const message of claimMessages) {
+for (const message of [...staleNotices, ...claimMessages]) {
   console.error(message);
 }
 if (claimMessages.length > 0) {

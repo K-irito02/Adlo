@@ -21,9 +21,10 @@
  * `--only` exists so a session can clean a worktree it does not own without
  * `cd`-ing into it (the skill forbids entering another session's worktree).
  *
- * A tree claimed by another session's `status: active` registry entry is skipped
- * unless `--force` (same guard shape as the locked dev image): the parallel-branch
- * skill only allows cleaning a tree that is not in use.
+ * A tree occupied by another session's non-stale `status: active` registry entry
+ * is skipped unless `--force` (same guard shape as the locked dev image): the
+ * parallel-branch skill only allows cleaning a tree that is not in use. Stale
+ * claims (>=24h) are ignored with a NOTE; `--force` needs explicit user approval.
  *
  * Dev instance state (`<adlo>/.adl-instance/`) is preserved by default. A legacy
  * `target/adl-instance/` is migrated there before `target/` is removed. Every
@@ -31,8 +32,12 @@
  * the report's `cleaned` column surfaces it, so the next session knows the tree
  * is a cold build.
  *
- * Implementation note: `describeWorktree` is the only recursive scan; cleaning
- * reuses its sizes so a `--clean` run walks each tree once.
+ * Implementation note: `describeWorktree` measures only the requested trees.
+ * Reports scan `target/` plus `node_modules/` and `.adl-instance/` only with the
+ * matching `--include-*` flag; existing but unmeasured directories report as
+ * skipped and show `—` (a missing directory shows `0 B`). `--clean` measures only
+ * the paths it is about to delete; `--dry-run` prints payload names without
+ * scanning sizes.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -42,9 +47,11 @@ import { fileURLToPath } from "node:url";
 import { findLockedDevExecutables } from "./dev-instance.mjs";
 import { INSTANCE_STATE_DIRNAME } from "./instance-id.mjs";
 import {
+  blockingClaims,
   formatAge,
   listWorktrees,
   readActiveSessions,
+  staleClaims,
   summarizeSessions,
 } from "./worktree-registry.mjs";
 
@@ -220,13 +227,21 @@ function freeBytes(dir) {
   }
 }
 
-function describeWorktree(worktreePath) {
+export function describeWorktree(
+  worktreePath,
+  {
+    measureTarget = true,
+    measureNodeModules = false,
+    measureInstanceState = false,
+    measureDirty = true,
+  } = {},
+) {
   const adlo = path.join(worktreePath, "adlo");
   const target = path.join(adlo, "target");
   const parts = {};
   let targetBytes = 0;
   let targetFiles = 0;
-  if (fs.existsSync(target)) {
+  if (measureTarget && fs.existsSync(target)) {
     for (const entry of fs.readdirSync(target, { withFileTypes: true })) {
       if (!entry.isDirectory()) {
         continue;
@@ -239,19 +254,25 @@ function describeWorktree(worktreePath) {
   }
   const branch = git(["branch", "--show-current"], worktreePath) || "(detached)";
   const sessions = readActiveSessions(worktreePath);
+  const measure = (dir, enabled) => {
+    const exists = fs.existsSync(dir);
+    if (exists && enabled) {
+      return { ...directorySize(dir), skipped: false };
+    }
+    // Existing but unmeasured directories display as `—` instead of a false 0 B.
+    return { bytes: 0, files: 0, skipped: exists };
+  };
   return {
     path: worktreePath,
     branch,
     label: branch === "(detached)" ? path.basename(worktreePath) : branch,
-    dirty: git(["status", "--porcelain"], worktreePath).split(/\r?\n/).filter(Boolean).length,
+    dirty: measureDirty
+      ? git(["status", "--porcelain"], worktreePath).split(/\r?\n/).filter(Boolean).length
+      : 0,
     target: { bytes: targetBytes, files: targetFiles, parts },
     legacyState: parts["adl-instance"] ?? { bytes: 0, files: 0 },
-    state: fs.existsSync(path.join(adlo, INSTANCE_STATE_DIRNAME))
-      ? directorySize(path.join(adlo, INSTANCE_STATE_DIRNAME))
-      : { bytes: 0, files: 0 },
-    nodeModules: fs.existsSync(path.join(adlo, "node_modules"))
-      ? directorySize(path.join(adlo, "node_modules"))
-      : { bytes: 0, files: 0 },
+    state: measure(path.join(adlo, INSTANCE_STATE_DIRNAME), measureInstanceState),
+    nodeModules: measure(path.join(adlo, "node_modules"), measureNodeModules),
     sessions,
   };
 }
@@ -307,7 +328,13 @@ export function cleanWorktree(worktreePath, options) {
   const nodeModules = path.join(adlo, "node_modules");
   const state = path.join(adlo, INSTANCE_STATE_DIRNAME);
 
-  const info = describeWorktree(worktreePath);
+  const measuring = !options.dryRun;
+  const info = describeWorktree(worktreePath, {
+    measureTarget: measuring,
+    measureNodeModules: measuring && options.includeNodeModules,
+    measureInstanceState: measuring && options.includeInstanceState,
+    measureDirty: false,
+  });
 
   const locked = findLockedDevExecutables(adlo);
   if (locked.length > 0 && !options.force) {
@@ -320,40 +347,48 @@ export function cleanWorktree(worktreePath, options) {
     ({ record }) =>
       !process.env.OPENCODE_SESSION_ID || record.owner !== process.env.OPENCODE_SESSION_ID,
   );
-  if (foreign.length > 0 && !options.force) {
-    const claimed = foreign.map(({ record, name }) => record.session ?? name).join(", ");
+  const stale = staleClaims(foreign);
+  if (stale.length > 0) {
+    const names = stale.map(({ record, name }) => record.session ?? name).join(", ");
+    console.log(
+      `[worktree:disk] NOTE ${info.label}: ignoring stale claim(s) (${names}); ask the user, then --reap`,
+    );
+  }
+  const blocking = blockingClaims(foreign);
+  if (blocking.length > 0 && !options.force) {
+    const claimed = blocking.map(({ record, name }) => record.session ?? name).join(", ");
     console.log(`[worktree:disk] SKIP ${info.label}: claimed by active session (${claimed})`);
     console.log("[worktree:disk]   close it, or pass --force after user approval");
     return { skipped: true };
   }
 
-  const plan = [];
-  const deleted = [];
-  let plannedBytes = 0;
+  const payload = [];
   if (fs.existsSync(target)) {
-    plan.push(`target (${formatBytes(info.target.bytes)})`);
-    plannedBytes += info.target.bytes;
-    deleted.push("target");
+    payload.push({ name: "target", bytes: info.target.bytes });
   }
   if (options.includeNodeModules && fs.existsSync(nodeModules)) {
-    plan.push(`node_modules (${formatBytes(info.nodeModules.bytes)})`);
-    plannedBytes += info.nodeModules.bytes;
-    deleted.push("node_modules");
+    payload.push({ name: "node_modules", bytes: info.nodeModules.bytes });
   }
   if (options.includeInstanceState && fs.existsSync(state)) {
-    plan.push(`${INSTANCE_STATE_DIRNAME} (${formatBytes(info.state.bytes)})`);
-    plannedBytes += info.state.bytes;
-    deleted.push(INSTANCE_STATE_DIRNAME);
+    payload.push({ name: INSTANCE_STATE_DIRNAME, bytes: info.state.bytes });
   }
 
-  if (plan.length === 0) {
+  if (payload.length === 0) {
     console.log(`[worktree:disk] ${info.label}: nothing to clean`);
     return { skipped: false };
   }
   if (options.dryRun) {
-    console.log(`[worktree:disk] DRY-RUN ${info.label}: would delete ${plan.join(", ")}`);
+    console.log(
+      `[worktree:disk] DRY-RUN ${info.label}: would delete ${payload
+        .map((item) => item.name)
+        .join(", ")}`,
+    );
     return { skipped: false };
   }
+
+  const plan = payload.map((item) => `${item.name} (${formatBytes(item.bytes)})`);
+  const deleted = payload.map((item) => item.name);
+  const plannedBytes = payload.reduce((sum, item) => sum + item.bytes, 0);
 
   const freeBefore = freeBytes(worktreePath);
   try {
@@ -409,23 +444,32 @@ export function cleanWorktree(worktreePath, options) {
   return { skipped: false };
 }
 
+export function usageText() {
+  return [
+    "Usage: pnpm run worktree:disk -- [options]",
+    "",
+    "  (no flags)                report every worktree",
+    "  --only <branch|dir>[,…]   restrict report/clean (comma or space separated)",
+    "  --current                 only the worktree containing the current directory",
+    "  --clean                   delete target/ (skips a locked dev image or another",
+    "                            session's non-stale active claim; stale claims are ignored)",
+    "  --include-node-modules    measure node_modules in the report and delete it when cleaning",
+    "  --include-instance-state  measure .adl-instance in the report and delete it when cleaning",
+    "  --dry-run                 print payload names without scanning sizes or deleting",
+    "  --force                   override clean skips only after explicit user approval",
+    "",
+    "Report: node_modules/ and .adl-instance/ are not measured unless the matching",
+    "--include-* flag is passed; existing unmeasured directories show — while missing",
+    "directories show 0 B. A tree is skipped when its dev image is locked or another",
+    "session's non-stale active claim occupies it; stale claims (>=24h) are ignored",
+    "with a NOTE. --force overrides those skips only with explicit user approval.",
+    "",
+    `Clean events append to <adlo>/${INSTANCE_STATE_DIRNAME}/${CLEAN_LOG_FILENAME}.`,
+  ].join("\n");
+}
+
 function printUsage() {
-  console.log(
-    [
-      "Usage: pnpm run worktree:disk -- [options]",
-      "",
-      "  (no flags)                report every worktree",
-      "  --only <branch|dir>[,…]   restrict report/clean (comma or space separated)",
-      "  --current                 only the worktree containing the current directory",
-      "  --clean                   delete target/ (see opt-in payload flags)",
-      "  --include-node-modules    also delete node_modules when cleaning",
-      "  --include-instance-state  also delete .adl-instance (dev DB + WebView profile)",
-      "  --dry-run                 print the payload without deleting",
-      "  --force                   clean despite a locked dev image or a claiming session",
-      "",
-      `Clean events append to <adlo>/${INSTANCE_STATE_DIRNAME}/${CLEAN_LOG_FILENAME}.`,
-    ].join("\n"),
-  );
+  console.log(usageText());
 }
 
 function main() {
@@ -464,9 +508,13 @@ function main() {
       console.log(`[worktree:disk] free ${formatBytes(free)}`);
     }
     const rows = worktrees.map((worktree) => {
-      const info = describeWorktree(worktree.path);
+      const info = describeWorktree(worktree.path, {
+        measureNodeModules: options.includeNodeModules,
+        measureInstanceState: options.includeInstanceState,
+      });
       const lastClean = readLastCleanEvent(worktree.path);
       const cleanedAt = lastClean?.at ? Date.parse(lastClean.at) : NaN;
+      const optionalSize = (part) => (part.skipped ? "—" : formatBytes(part.bytes));
       return {
         branch: info.label,
         dirty: String(info.dirty),
@@ -474,8 +522,8 @@ function main() {
         debug: formatBytes(info.target.parts.debug?.bytes ?? 0),
         release: formatBytes(info.target.parts.release?.bytes ?? 0),
         legacyState: formatBytes(info.legacyState.bytes),
-        state: formatBytes(info.state.bytes),
-        nodeModules: formatBytes(info.nodeModules.bytes),
+        state: optionalSize(info.state),
+        nodeModules: optionalSize(info.nodeModules),
         cleaned: Number.isNaN(cleanedAt) ? "—" : formatAge(Math.max(0, Date.now() - cleanedAt)),
         session: summarizeSessions(info.sessions),
         path: info.path,

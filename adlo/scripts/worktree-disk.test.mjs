@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   cleanLogPath,
   cleanWorktree,
+  describeWorktree,
   directorySize,
   formatBytes,
   migrateLegacyState,
@@ -15,6 +16,7 @@ import {
   recordCleanEvent,
   removePath,
   selectWorktrees,
+  usageText,
 } from "./worktree-disk.mjs";
 import { INSTANCE_STATE_DIRNAME } from "./instance-id.mjs";
 
@@ -152,14 +154,101 @@ function makeFakeWorktree() {
 test("cleanWorktree defaults to deleting target/ only", () => {
   const { root, adlo } = makeFakeWorktree();
   try {
+    const targetBytes = directorySize(path.join(adlo, "target")).bytes;
     cleanWorktree(root, parseArgs(["--clean"]));
     assert.equal(fs.existsSync(path.join(adlo, "target")), false);
     assert.equal(fs.existsSync(path.join(adlo, "node_modules")), true);
     assert.equal(fs.existsSync(path.join(adlo, INSTANCE_STATE_DIRNAME)), true);
-    assert.equal(readLastCleanEvent(root).deleted.join(","), "target");
+    const event = readLastCleanEvent(root);
+    assert.equal(event.deleted.join(","), "target");
+    assert.equal(event.plannedBytes, targetBytes);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("describeWorktree only measures node_modules and state when asked", () => {
+  const { root } = makeFakeWorktree();
+  try {
+    const lazy = describeWorktree(root);
+    assert.equal(lazy.target.bytes > 0, true);
+    assert.equal(lazy.state.skipped, true);
+    assert.equal(lazy.nodeModules.skipped, true);
+
+    const measured = describeWorktree(root, {
+      measureNodeModules: true,
+      measureInstanceState: true,
+    });
+    assert.equal(measured.state.skipped, false);
+    assert.deepEqual(measured.state.bytes, 2);
+    assert.equal(measured.state.files, 1);
+    assert.equal(measured.nodeModules.skipped, false);
+    assert.equal(measured.nodeModules.bytes > 0, true);
+
+    const unmeasured = describeWorktree(root, { measureTarget: false });
+    assert.equal(unmeasured.target.bytes, 0);
+    assert.equal(unmeasured.target.files, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("cleanWorktree skips fresh foreign claims but ignores stale claims", () => {
+  const pool = fs.mkdtempSync(path.join(os.tmpdir(), "adl-wtpool-"));
+  const wtRoot = path.join(pool, "pool-worktrees");
+  const root = path.join(wtRoot, "slot-1");
+  const adlo = path.join(root, "adlo");
+  const sessions = path.join(wtRoot, ".sessions");
+  const previousOwner = process.env.OPENCODE_SESSION_ID;
+  const logs = [];
+  const originalLog = console.log;
+  try {
+    fs.mkdirSync(path.join(adlo, "target", "debug"), { recursive: true });
+    fs.writeFileSync(path.join(adlo, "target", "debug", "adlo.exe"), "x");
+    fs.mkdirSync(sessions, { recursive: true });
+    const claim = path.join(sessions, "old.json");
+    fs.writeFileSync(
+      claim,
+      JSON.stringify({ session: "old", status: "active", worktree: root, owner: "other-owner" }),
+      "utf8",
+    );
+    process.env.OPENCODE_SESSION_ID = "self-owner";
+    console.log = (...args) => logs.push(args.join(" "));
+
+    const fresh = cleanWorktree(root, parseArgs(["--clean"]));
+    assert.equal(fresh.skipped, true);
+    assert.equal(fs.existsSync(path.join(adlo, "target")), true);
+    assert.match(logs.join("\n"), /claimed by active session \(old\)/);
+
+    logs.length = 0;
+    const staleAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    fs.utimesSync(claim, staleAt, staleAt);
+    const stale = cleanWorktree(root, parseArgs(["--clean"]));
+    assert.equal(stale.skipped, false);
+    assert.equal(fs.existsSync(path.join(adlo, "target")), false);
+    assert.match(logs.join("\n"), /ignoring stale claim\(s\) \(old\)/);
+  } finally {
+    console.log = originalLog;
+    if (previousOwner === undefined) {
+      delete process.env.OPENCODE_SESSION_ID;
+    } else {
+      process.env.OPENCODE_SESSION_ID = previousOwner;
+    }
+    fs.rmSync(pool, { recursive: true, force: true });
+  }
+});
+
+test("worktree:disk --help documents skips, stale claims and --force approval", () => {
+  const help = usageText();
+  assert.match(help, /--force/);
+  assert.match(help, /user approval/i);
+  assert.match(help, /locked dev image/i);
+  assert.match(help, /stale claim/i);
+  assert.match(help, /skipped/i);
+  assert.match(help, /node_modules\/ and \.adl-instance\//);
+  assert.match(help, /existing unmeasured directories show —/);
+  assert.match(help, /missing\s+directories show 0 B/i);
+  assert.match(help, /--dry-run.*names without scanning/i);
 });
 
 test("cleanWorktree includes node_modules and instance state only when asked", () => {
@@ -182,13 +271,34 @@ test("cleanWorktree includes node_modules and instance state only when asked", (
   }
 });
 
-test("cleanWorktree --dry-run deletes nothing", () => {
+test("cleanWorktree --dry-run deletes nothing and prints payload names without sizes", () => {
   const { root, adlo } = makeFakeWorktree();
+  const logs = [];
+  const scanned = [];
+  const originalLog = console.log;
+  const originalReaddir = fs.readdirSync;
   try {
+    console.log = (...args) => logs.push(args.join(" "));
+    fs.readdirSync = (...args) => {
+      scanned.push(String(args[0]));
+      return originalReaddir(...args);
+    };
     cleanWorktree(root, parseArgs(["--clean", "--dry-run"]));
+    fs.readdirSync = originalReaddir;
     assert.equal(directorySize(path.join(adlo, "target")).bytes > 0, true);
     assert.equal(readLastCleanEvent(root), null);
+    const targetPrefix = path.join(adlo, "target");
+    assert.equal(
+      scanned.some((dir) => dir === targetPrefix || dir.startsWith(`${targetPrefix}${path.sep}`)),
+      false,
+      scanned.join("\n"),
+    );
+    const text = logs.join("\n");
+    assert.match(text, /DRY-RUN .*would delete target/);
+    assert.doesNotMatch(text, /\d+(?:\.\d+)?\s+(?:B|KB|MB|GB)\b/);
   } finally {
+    fs.readdirSync = originalReaddir;
+    console.log = originalLog;
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
