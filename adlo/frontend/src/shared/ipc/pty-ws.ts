@@ -25,7 +25,7 @@ import { decodeImageFrame, decodeRenderFrame, type TerminalRenderFrame } from '.
  * `visibility` / `reset` / `rekey` / `kill` / `ping` are sent
  * as `{kind, ...}` JSON; server replies with JSON control frames whose kinds
  * are defined by `pty_ws.rs` / `EngineEvent::to_json` (e.g. created,
- * terminated, error, pwd, title, bell, scrollbar, search, pong) and binary
+ * terminated, error, pwd, title, bell, mouseShape, scrollbar, search, pong) and binary
  * render/image frames.
  *
  * ping/pong 由连接层处理（`handleMessage` 提前拦截），不进入业务分发。
@@ -112,7 +112,7 @@ interface CreateResolver {
 }
 
 /** Convert an http(s) base URL into the `/pty` WebSocket URL used by the client. */
-export function toWsUrl(baseUrl: string): string {
+function toWsUrl(baseUrl: string): string {
   const base = baseUrl.trim().replace(/\/+$/, '');
   if (!base) {
     return '/pty';
@@ -249,9 +249,14 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
       offset?: number;
       len?: number;
       mouseTracking?: boolean;
+      shape?: string;
     };
     try {
-      frame = JSON.parse(raw) as typeof frame;
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new TypeError('pty text frame must be a JSON object');
+      }
+      frame = parsed as typeof frame;
     } catch (error) {
       diagnosticsHook?.onDecodeError(error);
       return;
@@ -293,6 +298,21 @@ export function createPtyWsClient(baseUrl = '', options: PtyWsClientOptions = {}
             kind: 'pwd',
             sessionId: frame.sessionId,
             cwd: frame.cwd,
+          };
+          eventListeners.forEach((fn) => fn(event));
+        }
+        return;
+      }
+      case 'mouseShape': {
+        if (
+          frame.sessionId !== undefined &&
+          typeof frame.shape === 'string' &&
+          frame.shape !== ''
+        ) {
+          const event: PtyControlEvent = {
+            kind: 'mouseShape',
+            sessionId: frame.sessionId,
+            shape: frame.shape as Extract<PtyControlEvent, { kind: 'mouseShape' }>['shape'],
           };
           eventListeners.forEach((fn) => fn(event));
         }

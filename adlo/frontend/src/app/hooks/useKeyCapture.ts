@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { CommandMeta } from '../commands/defaultCommands';
-import { recordKeybind, signatures } from '../../shared/keybinds';
+import { isReservedSystemKeybind, recordKeybind, signatures } from '../../shared/keybinds';
 
 export interface UseKeyCaptureArgs {
   activeId: string | null;
@@ -8,6 +8,8 @@ export interface UseKeyCaptureArgs {
   keybinds: Record<string, string | undefined>;
   onRecord: (id: string, keybind: string) => void;
   onConflict: (id: string, keybind: string, conflicts: CommandMeta[]) => void;
+  /** 录到系统/输入法保留组合时调用（可选；不传则静默忽略）。 */
+  onReserved?: (id: string, keybind: string) => void;
   onStop: () => void;
 }
 
@@ -31,6 +33,11 @@ export function useKeyCapture(args: UseKeyCaptureArgs): void {
         return;
       }
 
+      // 输入法组字按键属于 IME，不录入为应用快捷键。
+      if (event.isComposing || event.keyCode === 229) {
+        return;
+      }
+
       if (event.key === 'Escape') {
         current.onStop();
         return;
@@ -44,6 +51,11 @@ export function useKeyCapture(args: UseKeyCaptureArgs): void {
 
       const kb = recordKeybind(event);
       if (kb === null) {
+        return;
+      }
+
+      if (isReservedSystemKeybind(kb)) {
+        current.onReserved?.(activeId, kb);
         return;
       }
 

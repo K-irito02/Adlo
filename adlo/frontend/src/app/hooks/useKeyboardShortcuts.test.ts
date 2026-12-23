@@ -84,6 +84,48 @@ describe('useKeyboardShortcuts extended dispatch', () => {
     unmount();
   });
 
+  it('skips input-method composing and already-handled events globally', () => {
+    const zoomReset = vi.fn();
+    const { unmount } = renderHook(() =>
+      useKeyboardShortcuts(fullCallbacks({ resetZoom: zoomReset })),
+    );
+    const composing = new KeyboardEvent('keydown', {
+      key: '0',
+      ctrlKey: true,
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(composing);
+    const handled = new KeyboardEvent('keydown', {
+      key: '0',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    handled.preventDefault();
+    document.dispatchEvent(handled);
+    expect(zoomReset).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('leaves terminal-scoped search shortcuts to TerminalView', () => {
+    const callbacks = fullCallbacks();
+    const { unmount } = renderHook(() => useKeyboardShortcuts(callbacks));
+    const event = new KeyboardEvent('keydown', {
+      key: 'f',
+      ctrlKey: true,
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    const preventSpy = vi.spyOn(event, 'preventDefault');
+    document.dispatchEvent(event);
+    expect(preventSpy).not.toHaveBeenCalled();
+    expect(callbacks.openSettings).not.toHaveBeenCalled();
+    unmount();
+  });
+
   it('dispatches a user-bound settings.shortcuts with no default', () => {
     const prevAppInfo = useAppStore.getState().appInfo;
     useAppStore.setState({

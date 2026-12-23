@@ -8,6 +8,8 @@ export interface CommandMeta {
   titleKey: CopyKey;
   group: CommandGroup;
   defaultKeybind?: string;
+  /** global：应用级快捷键；terminal：仅终端上下文内由 TerminalView 处理。 */
+  scope?: 'global' | 'terminal';
 }
 
 export const DEFAULT_COMMANDS: CommandMeta[] = [
@@ -77,7 +79,17 @@ export const DEFAULT_COMMANDS: CommandMeta[] = [
   { id: 'file.toggle-word-wrap', titleKey: 'fileWordWrap', group: 'file', defaultKeybind: 'alt+z' },
   { id: 'file.toggle-line-numbers', titleKey: 'fileLineNumbers', group: 'file' },
   { id: 'file.save', titleKey: 'fileSave', group: 'file', defaultKeybind: 'mod+s' },
+  {
+    // 终端内查找仅由 TerminalView 处理；默认避开 Microsoft Pinyin 的 Ctrl+Shift+F（简繁切换）。
+    id: 'terminal.search',
+    titleKey: 'terminalSearchLabel',
+    group: 'general',
+    defaultKeybind: 'mod+alt+f',
+    scope: 'terminal',
+  },
 ];
+
+export const TERMINAL_SEARCH_COMMAND_ID = 'terminal.search';
 
 export function defaultKeybindOf(id: string): string | undefined {
   return DEFAULT_COMMANDS.find((cmd) => cmd.id === id)?.defaultKeybind;

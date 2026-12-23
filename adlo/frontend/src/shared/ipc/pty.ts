@@ -1,8 +1,6 @@
 import type { IpcResult } from '@adlo/kernel';
 import type { TerminalRenderFrame } from './terminal-protocol';
 
-export type { IpcResult };
-
 export interface PtyMouseInput {
   sessionId: string;
   action: 'press' | 'release' | 'motion';
@@ -80,8 +78,49 @@ export interface PtySearchMatch {
   end: PtySearchPoint;
 }
 
+type TerminalMouseShape =
+  | 'default'
+  | 'context-menu'
+  | 'help'
+  | 'pointer'
+  | 'progress'
+  | 'wait'
+  | 'cell'
+  | 'crosshair'
+  | 'text'
+  | 'vertical-text'
+  | 'alias'
+  | 'copy'
+  | 'move'
+  | 'no-drop'
+  | 'not-allowed'
+  | 'grab'
+  | 'grabbing'
+  | 'all-scroll'
+  | 'col-resize'
+  | 'row-resize'
+  | 'n-resize'
+  | 'e-resize'
+  | 's-resize'
+  | 'w-resize'
+  | 'ne-resize'
+  | 'nw-resize'
+  | 'se-resize'
+  | 'sw-resize'
+  | 'ew-resize'
+  | 'ns-resize'
+  | 'nesw-resize'
+  | 'nwse-resize'
+  | 'zoom-in'
+  | 'zoom-out';
+
 export type PtyControlEvent =
   | { kind: 'pwd'; sessionId: string; cwd: string }
+  | {
+      kind: 'mouseShape';
+      sessionId: string;
+      shape: TerminalMouseShape;
+    }
   | {
       kind: 'scrollbar';
       sessionId: string;

@@ -66,12 +66,15 @@ describe('resolveTerminalCursor', () => {
     );
   });
 
-  it('preedit forces visible solid block cursor', () => {
+  it('hides the canvas cursor during preedit so the preedit caret can sit at composition end', () => {
     expect(
       resolveTerminalCursor(
         { ...baseCursor, visible: false, style: 'bar' },
         { focused: false, blinkVisible: false, preedit: true },
       ),
-    ).toMatchObject({ visible: true, style: 'block' });
+    ).toMatchObject({ visible: false, style: 'bar' });
+    expect(
+      resolveTerminalCursor(baseCursor, { focused: true, blinkVisible: true, preedit: true }),
+    ).toMatchObject({ visible: false });
   });
 });

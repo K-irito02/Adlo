@@ -48,6 +48,25 @@ afterEach(() => {
 });
 
 describe('pty-ws diagnostics hook', () => {
+  it('drops non-object JSON frames without throwing and reports decode errors', () => {
+    const hook = {
+      onDecodeError: vi.fn(),
+      onWsError: vi.fn(),
+      onReconnectScheduled: vi.fn(),
+      onErrorFrame: vi.fn(),
+    };
+    setPtyWsDiagnosticsHook(hook);
+    makeClient();
+    const sock = socket as unknown as FakeSocket;
+    const frames: unknown[] = [];
+    client?.pty.subscribeFrames((frame) => frames.push(frame));
+    for (const raw of ['null', '123', '[]']) {
+      expect(() => sock.onmessage?.({ data: raw })).not.toThrow();
+    }
+    expect(hook.onDecodeError).toHaveBeenCalledTimes(3);
+    expect(frames).toHaveLength(0);
+  });
+
   it('reports error frames, decode failures, socket errors and reconnect scheduling', () => {
     const hook = {
       onDecodeError: vi.fn(),

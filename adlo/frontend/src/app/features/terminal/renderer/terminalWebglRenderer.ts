@@ -1,7 +1,7 @@
 import type { TerminalCursor, TerminalRgb } from '@shared/ipc/terminal-protocol';
 import type { TerminalScreen } from '../model/terminalScreen';
 import type { TerminalMetrics, TerminalRenderTheme } from './terminalFont';
-import { cellFontString, rgbCss } from './terminalFont';
+import { cellFontString, normalizeGlyphScaleX, resolveCellStyle, rgbCss } from './terminalFont';
 import type { TerminalSelection } from '../model/terminalSelection';
 import { selectionRowRange } from '../model/terminalSelection';
 import type { TerminalImageResource } from '../model/terminalImageCache';
@@ -18,6 +18,8 @@ import {
   type TerminalRenderer,
   type TerminalSearchHighlight,
 } from './terminalRendererTypes';
+import { geometricGlyphRects, isGeometricGlyphText } from './terminalGlyphGeometry';
+import { resolveCursorGeometry } from './terminalCursorGeometry';
 import { parseCssColor, parseCssColorWithAlpha } from './terminalCanvas2dRenderer';
 
 const ATLAS_SIZE = 2048;
@@ -86,6 +88,7 @@ function rasterizeRun(
     return cached;
   }
   const scale = metrics.dpr;
+  const glyphScaleX = normalizeGlyphScaleX(metrics.glyphScaleX);
   const canvas = document.createElement('canvas');
   canvas.width = 1;
   canvas.height = 1;
@@ -96,8 +99,8 @@ function rasterizeRun(
   measureCtx.font = fontSpec;
   measureCtx.fillStyle = '#fff';
   const measured = measureCtx.measureText(text);
-  // fontSpec 已按 dpr 放大；measureText 返回设备像素宽度，不可再次乘 scale。
-  const measuredDevice = Math.ceil(measured.width);
+  // fontSpec 已按 dpr 放大；字形按 glyphScaleX 水平缩放到整数物理像素网格。
+  const measuredDevice = Math.ceil(measured.width * glyphScaleX);
   const tileWidth = measuredDevice + TEXTURE_PADDING * 2;
   const tileHeight = Math.ceil(metrics.cellHeight * scale) + TEXTURE_PADDING * 2;
   if (tileWidth >= ATLAS_SIZE || tileHeight >= ATLAS_SIZE) {
@@ -123,17 +126,23 @@ function rasterizeRun(
     return null;
   }
   ctx.textBaseline = 'alphabetic';
+  // 水平缩放使自然 advance 映射到整数物理像素网格；字形笔尖落在整数设备像素。
+  ctx.setTransform(glyphScaleX, 0, 0, 1, 0, 0);
   ctx.font = fontSpec;
   ctx.fillStyle = '#fff';
   // 基线与 tile 起点对齐设备像素（fillText 的 y 取整），避免分数像素重采样发虚。
-  ctx.fillText(text, TEXTURE_PADDING, TEXTURE_PADDING + Math.round(metrics.baseline * scale));
+  ctx.fillText(
+    text,
+    TEXTURE_PADDING / glyphScaleX,
+    TEXTURE_PADDING + Math.round(metrics.baseline * scale),
+  );
 
   const tile: AtlasTile = {
     sx,
     sy,
     sw: tileWidth,
     sh: tileHeight,
-    cssWidth: measured.width / scale,
+    cssWidth: (measured.width * glyphScaleX) / scale,
   };
   atlas.tiles.set(key, tile);
   atlas.pendingUploads.push({ sx, sy, canvas });
@@ -141,14 +150,16 @@ function rasterizeRun(
 }
 
 /**
- * 渲染前先检查可见视口文本 run 的 tile，缺失则补齐。
- * 图集溢出重置会清空旧 tile，因此重置后从首行重新预打包一次，直到本轮 run 落在
- * 同一代图集；随后建 quad 时引用的均是该代图集坐标。
+ * 渲染前先检查可见视口文本 run 与实心 block 光标反色字形所需的 tile，缺失则补齐。
+ * 图集溢出重置会清空旧 tile，因此重置后从首行重新预打包一次，直到本轮所需 tile 落在
+ * 同一代图集；当所需 tile 能在单张图集内排下时，主循环建 quad 只引用预打包的 tile，
+ * 避免建好 quad 后再次重置。若单帧 tile 总量超出单张图集容量，4 次重启后仍会回退主循环栅格化。
  */
 function prepareFrameTiles(
   atlas: RunAtlas,
   screen: TerminalScreen,
   metrics: TerminalMetrics,
+  cursor: TerminalCursor,
 ): void {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const generation = atlas.resetGeneration;
@@ -160,7 +171,7 @@ function prepareFrameTiles(
         continue;
       }
       for (const run of buildTextRuns(row.cells, metrics, metrics.ligatures, maxColumns)) {
-        if (run.style.invisible) {
+        if (run.style.invisible || isGeometricGlyphText(run.text)) {
           continue;
         }
         const fontSpec = cellFontString(metrics, run.style, metrics.dpr);
@@ -169,6 +180,21 @@ function prepareFrameTiles(
         if (atlas.resetGeneration !== generation) {
           restarted = true;
           break;
+        }
+      }
+    }
+    if (!restarted && cursor.visible && cursor.style === 'block') {
+      const geometry = resolveCursorGeometry(screen, metrics, cursor);
+      const cell = geometry?.headCell;
+      if (cell && cell.text !== '') {
+        const style = resolveCellStyle(cell);
+        if (!style.invisible) {
+          const fontSpec = cellFontString(metrics, style, metrics.dpr);
+          const key = `${fontSpec}\u0000${cell.text}`;
+          rasterizeRun(atlas, key, cell.text, fontSpec, metrics);
+          if (atlas.resetGeneration !== generation) {
+            restarted = true;
+          }
         }
       }
     }
@@ -393,8 +419,8 @@ export class TerminalWebglRenderer implements TerminalRenderer {
     gl.bindVertexArray(null);
 
     gl.bindTexture(gl.TEXTURE_2D, atlasTexture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(
@@ -460,7 +486,8 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       return;
     }
     const activeImages = this.syncImageTextures(gl, screen, images);
-    prepareFrameTiles(this.atlas, screen, metrics);
+    const cursor = cursorOverride ?? screen.cursor;
+    prepareFrameTiles(this.atlas, screen, metrics, cursor);
     const background = parseCssColor(theme.background);
     gl.clearColor(background.r / 255, background.g / 255, background.b / 255, 1);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -476,6 +503,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
     const textured: VertexSink = [];
     const solidDecor: VertexSink = [];
     const solidCursor: VertexSink = [];
+    const cursorGlyphTextured: VertexSink = [];
     const { cellWidth, cellHeight, baseline } = metrics;
     const parsedSelection = parseCssColorWithAlpha(theme.selection);
     const selectionColor = parsedSelection?.rgb ?? { r: 38, g: 79, b: 120 };
@@ -570,24 +598,52 @@ export class TerminalWebglRenderer implements TerminalRenderer {
         if (style.invisible) {
           continue;
         }
-        const fontSpec = cellFontString(metrics, style, metrics.dpr);
-        const key = `${fontSpec}\u0000${run.text}`;
-        const tile = rasterizeRun(this.atlas, key, run.text, fontSpec, metrics);
-        const color = rgba(style.fg, style.faint ? 0.55 : 1);
-        if (tile) {
-          // 文本 quad 对齐设备像素网格，并按 tile 原生像素尺寸 1:1 绘制（不拉伸）：
-          // 浮点 cellWidth 会让 run 起点落在分数设备像素上，LINEAR 采样会把字形重采样发虚。
-          const deviceX = Math.round(run.x * cellWidth * metrics.dpr);
-          const deviceY = Math.round(y * cellHeight * metrics.dpr);
-          const x = (deviceX - TEXTURE_PADDING) / metrics.dpr;
-          const quadY = (deviceY - TEXTURE_PADDING) / metrics.dpr;
-          const width = tile.sw / metrics.dpr;
-          const height = tile.sh / metrics.dpr;
-          const u0 = tile.sx / ATLAS_SIZE;
-          const v0 = tile.sy / ATLAS_SIZE;
-          const u1 = (tile.sx + tile.sw) / ATLAS_SIZE;
-          const v1 = (tile.sy + tile.sh) / ATLAS_SIZE;
-          pushQuad(textured, x, quadY, width, height, [u0, v0, u1, v1], color);
+        const startDeviceX = Math.round(run.x * cellWidth * metrics.dpr);
+        const topDeviceY = Math.round(y * cellHeight * metrics.dpr);
+        const deviceWidth = Math.round(cellWidth * metrics.dpr);
+        const deviceHeight = Math.round(cellHeight * metrics.dpr);
+        const blockRects = geometricGlyphRects(
+          run.text,
+          startDeviceX,
+          topDeviceY,
+          deviceWidth,
+          deviceHeight,
+        );
+        if (blockRects) {
+          const baseAlpha = style.faint ? 0.55 : 1;
+          for (const blockRect of blockRects) {
+            pushQuad(
+              solidDecor,
+              blockRect.x / metrics.dpr,
+              blockRect.y / metrics.dpr,
+              blockRect.w / metrics.dpr,
+              blockRect.h / metrics.dpr,
+              [0, 0, 0, 0],
+              rgba(style.fg, baseAlpha * blockRect.alpha),
+            );
+          }
+        }
+        let tile: ReturnType<typeof rasterizeRun> = null;
+        if (!blockRects) {
+          const fontSpec = cellFontString(metrics, style, metrics.dpr);
+          const key = `${fontSpec}\u0000${run.text}`;
+          tile = rasterizeRun(this.atlas, key, run.text, fontSpec, metrics);
+          const color = rgba(style.fg, style.faint ? 0.55 : 1);
+          if (tile) {
+            // 文本 quad 对齐整数物理像素网格，并按 tile 原生像素尺寸 1:1 绘制（不拉伸）；
+            // 图集纹理使用 NEAREST 采样避免邻域渗色。
+            const deviceX = Math.round(run.x * cellWidth * metrics.dpr);
+            const deviceY = Math.round(y * cellHeight * metrics.dpr);
+            const x = (deviceX - TEXTURE_PADDING) / metrics.dpr;
+            const quadY = (deviceY - TEXTURE_PADDING) / metrics.dpr;
+            const width = tile.sw / metrics.dpr;
+            const height = tile.sh / metrics.dpr;
+            const u0 = tile.sx / ATLAS_SIZE;
+            const v0 = tile.sy / ATLAS_SIZE;
+            const u1 = (tile.sx + tile.sw) / ATLAS_SIZE;
+            const v1 = (tile.sy + tile.sh) / ATLAS_SIZE;
+            pushQuad(textured, x, quadY, width, height, [u0, v0, u1, v1], color);
+          }
         }
         if (style.underline) {
           const underline = style.underlineColor ?? style.fg;
@@ -626,57 +682,49 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       }
     }
 
-    const cursor = cursorOverride ?? screen.cursor;
-    if (cursor.visible && cursor.viewportHasValue) {
-      const x = cursor.viewportX * cellWidth;
-      const y = cursor.viewportY * cellHeight;
-      const cursorColor = screen.colors.cursorHasValue
-        ? screen.colors.cursor
-        : parseCssColor(theme.cursor);
-      if (cursor.style === 'bar') {
-        pushQuad(
-          solidCursor,
-          x,
-          y,
-          Math.max(1, this.dpr),
-          cellHeight,
-          [0, 0, 0, 0],
-          rgba(cursorColor),
-        );
-      } else if (cursor.style === 'underline') {
-        pushQuad(
-          solidCursor,
-          x,
-          y + cellHeight - Math.max(1, this.dpr),
-          cellWidth,
-          Math.max(1, this.dpr),
-          [0, 0, 0, 0],
-          rgba(cursorColor),
-        );
-      } else if (cursor.style === 'block-hollow') {
-        const lw = Math.max(1, this.dpr);
-        pushQuad(solidCursor, x, y, cellWidth, lw, [0, 0, 0, 0], rgba(cursorColor));
-        pushQuad(
-          solidCursor,
-          x,
-          y + cellHeight - lw,
-          cellWidth,
-          lw,
-          [0, 0, 0, 0],
-          rgba(cursorColor),
-        );
-        pushQuad(solidCursor, x, y, lw, cellHeight, [0, 0, 0, 0], rgba(cursorColor));
-        pushQuad(
-          solidCursor,
-          x + cellWidth - lw,
-          y,
-          lw,
-          cellHeight,
-          [0, 0, 0, 0],
-          rgba(cursorColor),
-        );
-      } else {
-        pushQuad(solidCursor, x, y, cellWidth, cellHeight, [0, 0, 0, 0], rgba(cursorColor));
+    if (cursor.visible) {
+      const geometry = resolveCursorGeometry(screen, metrics, cursor);
+      if (
+        geometry &&
+        geometry.x >= 0 &&
+        geometry.y >= 0 &&
+        geometry.x < this.width &&
+        geometry.y < this.height
+      ) {
+        const { x, y, width, height } = geometry;
+        const cursorColor = screen.colors.cursorHasValue
+          ? screen.colors.cursor
+          : parseCssColor(theme.cursor);
+        if (cursor.style === 'bar') {
+          pushQuad(
+            solidCursor,
+            x,
+            y,
+            Math.max(1, this.dpr),
+            height,
+            [0, 0, 0, 0],
+            rgba(cursorColor),
+          );
+        } else if (cursor.style === 'underline') {
+          pushQuad(
+            solidCursor,
+            x,
+            y + height - Math.max(1, this.dpr),
+            width,
+            Math.max(1, this.dpr),
+            [0, 0, 0, 0],
+            rgba(cursorColor),
+          );
+        } else if (cursor.style === 'block-hollow') {
+          const lw = Math.max(1, this.dpr);
+          pushQuad(solidCursor, x, y, width, lw, [0, 0, 0, 0], rgba(cursorColor));
+          pushQuad(solidCursor, x, y + height - lw, width, lw, [0, 0, 0, 0], rgba(cursorColor));
+          pushQuad(solidCursor, x, y, lw, height, [0, 0, 0, 0], rgba(cursorColor));
+          pushQuad(solidCursor, x + width - lw, y, lw, height, [0, 0, 0, 0], rgba(cursorColor));
+        } else {
+          pushQuad(solidCursor, x, y, width, height, [0, 0, 0, 0], rgba(cursorColor));
+          this.pushInvertedCursorGlyph(cursorGlyphTextured, geometry, metrics);
+        }
       }
     }
 
@@ -706,7 +754,47 @@ export class TerminalWebglRenderer implements TerminalRenderer {
     this.drawBatch(solidDecor, 0);
     this.drawImageLayer(activeImages, screen, metrics, IMAGE_LAYER_ABOVE_TEXT);
     this.drawBatch(solidCursor, 0);
+    if (cursorGlyphTextured.length > 0) {
+      gl.bindTexture(gl.TEXTURE_2D, this.atlasTexture);
+      this.drawBatch(cursorGlyphTextured, 1);
+    }
     gl.bindVertexArray(null);
+  }
+
+  /**
+   * 实心 block 光标上的反色字形：读取 prepare 阶段预栅格化的单字图集 tile（单图集容量内命中缓存），
+   * 在光标实心块之后以该格背景色（mode=1 取 alpha 乘 vColor）叠加绘制。
+   */
+  private pushInvertedCursorGlyph(
+    sink: VertexSink,
+    geometry: NonNullable<ReturnType<typeof resolveCursorGeometry>>,
+    metrics: TerminalMetrics,
+  ): void {
+    const cell = geometry.headCell;
+    if (!cell || cell.text === '') {
+      return;
+    }
+    const style = resolveCellStyle(cell);
+    if (style.invisible) {
+      return;
+    }
+    const fontSpec = cellFontString(metrics, style, metrics.dpr);
+    const key = `${fontSpec}\u0000${cell.text}`;
+    const tile = rasterizeRun(this.atlas, key, cell.text, fontSpec, metrics);
+    if (!tile) {
+      return;
+    }
+    const deviceX = Math.round(geometry.x * metrics.dpr);
+    const deviceY = Math.round(geometry.y * metrics.dpr);
+    const x = (deviceX - TEXTURE_PADDING) / metrics.dpr;
+    const y = (deviceY - TEXTURE_PADDING) / metrics.dpr;
+    const width = tile.sw / metrics.dpr;
+    const height = tile.sh / metrics.dpr;
+    const u0 = tile.sx / ATLAS_SIZE;
+    const v0 = tile.sy / ATLAS_SIZE;
+    const u1 = (tile.sx + tile.sw) / ATLAS_SIZE;
+    const v1 = (tile.sy + tile.sh) / ATLAS_SIZE;
+    pushQuad(sink, x, y, width, height, [u0, v0, u1, v1], rgba(style.bg, style.faint ? 0.55 : 1));
   }
 
   private syncImageTextures(

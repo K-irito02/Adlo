@@ -975,6 +975,120 @@ describe('TerminalView', () => {
     expect(transport.paste).toHaveBeenCalledWith('pasted text', false);
   });
 
+  it('forwards Ctrl+V to the application when the clipboard holds an image with no text', () => {
+    const { transport } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    const imageEvent = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(imageEvent, 'clipboardData', {
+      value: {
+        getData: () => '',
+        types: ['Files'],
+        items: [{ kind: 'file', type: 'image/png' }],
+        files: [],
+      },
+    });
+    fireEvent(input, imageEvent);
+    expect(imageEvent.defaultPrevented).toBe(true);
+    expect(transport.paste).not.toHaveBeenCalled();
+    expect(transport.sendKey).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        key: 'v',
+        action: 'press',
+        mods: ['ctrl'],
+        unshiftedCodepoint: 118,
+      }),
+    );
+    expect(transport.sendKey).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        key: 'v',
+        action: 'release',
+        mods: ['ctrl'],
+        unshiftedCodepoint: 118,
+      }),
+    );
+    for (const call of (transport.sendKey as ReturnType<typeof vi.fn>).mock.calls) {
+      expect((call[0] as { win32?: unknown }).win32).toBeUndefined();
+    }
+    (transport.sendKey as ReturnType<typeof vi.fn>).mockClear();
+    fireEvent.keyUp(input, { key: 'v', code: 'KeyV', ctrlKey: true });
+    expect(transport.sendKey).not.toHaveBeenCalled();
+
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => '', types: [], items: [], files: [] },
+    });
+    expect(transport.sendKey).not.toHaveBeenCalled();
+    expect(transport.paste).not.toHaveBeenCalled();
+  });
+
+  it('sends keyup release only for keys whose press reached the PTY', () => {
+    const { transport } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+
+    fireEvent.keyDown(input, { key: 'a', code: 'KeyA' });
+    fireEvent.keyUp(input, { key: 'a', code: 'KeyA' });
+    expect(transport.sendKey).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ key: 'a', action: 'press' }),
+    );
+    expect(transport.sendKey).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ key: 'a', action: 'release' }),
+    );
+    (transport.sendKey as ReturnType<typeof vi.fn>).mockClear();
+
+    // 有选区的复制由 Adlo 本地消费，不向 PTY 发送 press；其 keyup 不应产生 release。
+    fireEvent.keyDown(input, { key: 'C', code: 'KeyC', ctrlKey: true, shiftKey: true });
+    fireEvent.keyUp(input, { key: 'C', code: 'KeyC' });
+    expect(transport.sendKey).not.toHaveBeenCalled();
+
+    // Ctrl+V 文本粘贴交给浏览器 paste 事件；随后的 keyup 不应向 TUI 发送无配对 release。
+    fireEvent.keyDown(input, { key: 'v', code: 'KeyV', ctrlKey: true });
+    fireEvent.keyUp(input, { key: 'v', code: 'KeyV' });
+    expect(transport.sendKey).not.toHaveBeenCalled();
+  });
+
+  it('forwards keyup release events and win32 metadata for win32-input-mode applications', () => {
+    const { transport } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    const event = (type: string) => {
+      const evt = new KeyboardEvent(type, {
+        key: 'ArrowLeft',
+        code: 'ArrowLeft',
+        bubbles: true,
+        cancelable: true,
+      });
+      Object.defineProperty(evt, 'keyCode', { value: 37 });
+      return evt;
+    };
+    input.dispatchEvent(event('keydown'));
+    expect(transport.sendKey).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        key: 'arrowleft',
+        action: 'press',
+        win32: expect.objectContaining({ virtualKey: 37, extended: true }),
+      }),
+    );
+    input.dispatchEvent(event('keyup'));
+    expect(transport.sendKey).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        key: 'arrowleft',
+        action: 'release',
+        win32: expect.objectContaining({ virtualKey: 37, extended: true }),
+      }),
+    );
+  });
+
   it('uses Canvas2D when renderer factory selects fallback', async () => {
     const { transport } = makeTransport();
     const fallbackOptions = {
@@ -1103,7 +1217,12 @@ describe('TerminalView', () => {
     expect(container.querySelector('[data-terminal-search]')).toBeNull();
     (transport.sendKey as ReturnType<typeof vi.fn>).mockClear();
 
+    // Ctrl+Shift+F (Microsoft Pinyin simplified/traditional) no longer opens Adlo search.
     fireEvent.keyDown(input, { key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true });
+    expect(container.querySelector('[data-terminal-search]')).toBeNull();
+    (transport.sendKey as ReturnType<typeof vi.fn>).mockClear();
+
+    fireEvent.keyDown(input, { key: 'f', code: 'KeyF', ctrlKey: true, altKey: true });
     expect(transport.sendKey).not.toHaveBeenCalled();
     expect(transport.search).toHaveBeenCalledWith({ action: 'clear' });
     const searchBar = container.querySelector('[data-terminal-search]') as HTMLDivElement;
@@ -1166,7 +1285,7 @@ describe('TerminalView', () => {
       />,
     );
     const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
-    fireEvent.keyDown(input, { key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(input, { key: 'f', code: 'KeyF', ctrlKey: true, altKey: true });
     expect(container.querySelector('[data-terminal-search]')).toBeNull();
     expect(transport.search).not.toHaveBeenCalled();
     act(() => {
@@ -1199,7 +1318,7 @@ describe('TerminalView', () => {
     const fakeRenderer = rendererOptions.createRenderer.mock.results[0]?.value as TerminalRenderer;
     const renderMock = fakeRenderer.render as ReturnType<typeof vi.fn>;
 
-    fireEvent.keyDown(input, { key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(input, { key: 'f', code: 'KeyF', ctrlKey: true, altKey: true });
     const searchInput = container.querySelector('[data-terminal-search-input]') as HTMLInputElement;
     fireEvent.change(searchInput, { target: { value: 'alpha' } });
     fireEvent.keyDown(searchInput, { key: 'Escape' });
@@ -1680,7 +1799,7 @@ describe('TerminalView', () => {
       />,
     );
     const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
-    fireEvent.keyDown(input, { key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(input, { key: 'f', code: 'KeyF', ctrlKey: true, altKey: true });
     const searchInput = container.querySelector('[data-terminal-search-input]') as HTMLInputElement;
     expect(searchInput).not.toBeNull();
     expect(document.activeElement).toBe(searchInput);
@@ -1887,10 +2006,19 @@ describe('TerminalView', () => {
     await act(async () => {
       fireEvent.compositionStart(input, { data: '' });
       fireEvent.compositionUpdate(input, { data: 'ni你好' });
+      await vi.advanceTimersByTimeAsync(20);
     });
     const preedit = container.querySelector('[data-terminal-preedit]') as HTMLDivElement;
     expect(preedit).not.toBeNull();
     expect(preedit.textContent).toBe('ni你好');
+    // 组字期画布光标让位给 preedit 末尾的 DOM 光标块（尺寸与单元格一致）。
+    const preeditCaret = preedit.querySelector('[data-terminal-preedit-caret]') as HTMLSpanElement;
+    expect(preeditCaret).not.toBeNull();
+    expect(preeditCaret.style.width).toBe(`${metrics.cellWidth}px`);
+    expect(preeditCaret.style.height).toBe(`${metrics.cellHeight}px`);
+    const fakeRenderer = rendererOptions.createRenderer.mock.results[0]?.value as TerminalRenderer;
+    const renderMock = fakeRenderer.render as ReturnType<typeof vi.fn>;
+    expect((renderMock.mock.calls.at(-1)?.[6] as TerminalCursor).visible).toBe(false);
     expect(transport.sendText).not.toHaveBeenCalled();
     expect(host.scrollLeft).toBe(0);
     expect(host.scrollTop).toBe(0);
@@ -1926,6 +2054,71 @@ describe('TerminalView', () => {
     input.value = 'x';
     fireEvent.input(input);
     expect(transport.sendText).toHaveBeenLastCalledWith('x');
+  });
+
+  it('anchors the hidden IME textarea across the viewport row and keeps scroll untouched during composition updates and idle redraws', async () => {
+    const { transport, emitFrame } = makeTransport();
+    const { container } = render(
+      <TerminalView
+        sessionId="s1"
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    setHostSize(host, 120, 80);
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      window.devicePixelRatio || 1,
+    );
+    const frame = makeFrameWithLines(80, 24, ['prompt']);
+    frame.cursor = {
+      ...frame.cursor,
+      viewportX: 5,
+      viewportY: 2,
+      viewportHasValue: true,
+      visible: true,
+    };
+    emitFrame(frame);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    expect(parseFloat(input.style.left)).toBe(0);
+    expect(parseFloat(input.style.width)).toBeCloseTo(120, 5);
+    expect(parseFloat(input.style.paddingLeft)).toBeCloseTo(5 * metrics.cellWidth, 5);
+    expect(parseFloat(input.style.top)).toBeCloseTo(2 * metrics.cellHeight, 5);
+    expect(parseFloat(input.style.height)).toBeCloseTo(metrics.cellHeight, 5);
+
+    let scrollLeftValue = 0;
+    const scrollLeftWrites: number[] = [];
+    Object.defineProperty(input, 'scrollLeft', {
+      configurable: true,
+      get: () => scrollLeftValue,
+      set: (value: number) => {
+        scrollLeftWrites.push(value);
+        scrollLeftValue = value;
+      },
+    });
+    fireEvent.compositionStart(input, { data: '' });
+    expect(scrollLeftWrites).toEqual([0]);
+    scrollLeftWrites.length = 0;
+    fireEvent.compositionUpdate(input, { data: 'ni' });
+    fireEvent.compositionUpdate(input, { data: 'ni' });
+    expect(transport.sendText).not.toHaveBeenCalled();
+    expect(scrollLeftWrites).toEqual([]);
+
+    // 组字停顿期间的光标闪烁重绘/TUI 帧保持滚动与定位不变（由断言校验）。
+    await act(async () => {
+      emitFrame(frame);
+      await vi.advanceTimersByTimeAsync(1200);
+    });
+    expect(scrollLeftWrites).toEqual([]);
+    expect(parseFloat(input.style.left)).toBe(0);
+    expect(parseFloat(input.style.width)).toBeCloseTo(120, 5);
+    expect(parseFloat(input.style.paddingLeft)).toBeCloseTo(5 * metrics.cellWidth, 5);
   });
 
   it('commits or clears pending IME composition on blur without losing or duplicating text', async () => {
@@ -2005,5 +2198,133 @@ describe('TerminalView', () => {
     expect(transport.sendMouse).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'press', button: 'five' }),
     );
+  });
+
+  it('resets blink phase to visible when the cursor moves or the user presses a key', async () => {
+    const { transport, emitFrame } = makeTransport();
+    const { container } = render(
+      <TerminalView
+        sessionId="s1"
+        isActive={false}
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    setHostSize(host, 800, 400);
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    const fakeRenderer = rendererOptions.createRenderer.mock.results[0]?.value as TerminalRenderer;
+    const renderMock = fakeRenderer.render as ReturnType<typeof vi.fn>;
+    const lastCursor = () => renderMock.mock.calls.at(-1)?.[6] as TerminalCursor | undefined;
+    const frame = makeFrameWithLines(80, 24, ['prompt']);
+    frame.cursor = {
+      ...frame.cursor,
+      viewportX: 2,
+      viewportY: 0,
+      viewportHasValue: true,
+      visible: true,
+      blinking: true,
+      style: 'block',
+    };
+    emitFrame(frame);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    await act(async () => {
+      fireEvent.focus(input);
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(lastCursor()).toMatchObject({ visible: true, viewportX: 2 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(lastCursor()).toMatchObject({ visible: false });
+
+    // 光标移动帧应立刻重置为可见并重启 600ms 节拍。
+    const moved = makeFrameWithLines(80, 24, ['prompt']);
+    moved.cursor = { ...frame.cursor, viewportX: 3 };
+    await act(async () => {
+      emitFrame(moved);
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(lastCursor()).toMatchObject({ visible: true, viewportX: 3 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(lastCursor()).toMatchObject({ visible: false });
+
+    // 方向键输入同样立即重置为可见（不等待下一次 600ms 半周期）。
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'ArrowLeft', code: 'ArrowLeft' });
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(lastCursor()).toMatchObject({ visible: true });
+    expect(transport.sendKey).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'arrowleft', mods: [] }),
+    );
+  });
+
+  it('applies OSC 22 mouse shape events and clears stale I-beam when mouse tracking starts', () => {
+    const { transport, emitEvent } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    host.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 800,
+        height: 400,
+        right: 800,
+        bottom: 400,
+        x: 0,
+        y: 0,
+      }) as DOMRect;
+
+    // 普通 shell 悬停文本 → I-beam。
+    fireEvent.pointerMove(host, { clientX: 10, clientY: 10 });
+    expect(host.style.cursor).toBe('text');
+
+    // TUI 开启 mouseTracking：即使 OSC 22 尚未到达，也不能残留 I-beam。
+    act(() => {
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 24,
+        offset: 0,
+        len: 24,
+        mouseTracking: true,
+      });
+    });
+    expect(host.style.cursor).toBe('default');
+
+    act(() => {
+      emitEvent({ kind: 'mouseShape', sessionId: 's1', shape: 'default' });
+    });
+    fireEvent.pointerMove(host, { clientX: 20, clientY: 10 });
+    expect(host.style.cursor).toBe('default');
+
+    // 应用通过 OSC 22 请求其他形状时应立即生效。
+    act(() => {
+      emitEvent({ kind: 'mouseShape', sessionId: 's1', shape: 'pointer' });
+    });
+    expect(host.style.cursor).toBe('pointer');
+
+    // 退出 mouseTracking 且应用恢复 text 形状后回到文本 I-beam。
+    act(() => {
+      emitEvent({ kind: 'mouseShape', sessionId: 's1', shape: 'text' });
+      emitEvent({
+        kind: 'scrollbar',
+        sessionId: 's1',
+        total: 24,
+        offset: 0,
+        len: 24,
+        mouseTracking: false,
+      });
+    });
+    expect(host.style.cursor).toBe('text');
   });
 });

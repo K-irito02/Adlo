@@ -163,8 +163,8 @@ describe('KeybindSettings', () => {
     );
 
     const rowResets = screen.getAllByLabelText('settingsShortcutsResetOneFor');
-    // 17 条快捷键：原 16 条 + 插件面板（view.plugins，票 09）。
-    expect(rowResets.length).toBe(17);
+    // 18 条快捷键：原 17 条 + 终端查找（terminal.search）。
+    expect(rowResets.length).toBe(18);
   });
 
   it('filters commands by keybind text (raw mod+n)', () => {
@@ -279,6 +279,46 @@ describe('KeybindSettings', () => {
     if (call.keybinds) {
       expect(call.keybinds['settings.open']).toBe('mod+k');
     }
+    updatePreferencesSpy.mockRestore();
+  });
+
+  it('rejects a reserved system/IME combination with a warning toast without saving', async () => {
+    const showToastSpy = vi.spyOn(useAppStore.getState(), 'showToast').mockReturnValue('id');
+    const updatePreferencesSpy = vi
+      .spyOn(useAppStore.getState(), 'updatePreferences')
+      .mockResolvedValue(true);
+
+    render(
+      <TestProvider>
+        <KeybindSettings />
+      </TestProvider>,
+    );
+
+    const keybindButton = getKeybindButtons()[0];
+    act(() => {
+      fireEvent.click(keybindButton);
+    });
+    expect(screen.getByLabelText('settingsShortcutsPressKeys')).toBeDefined();
+
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'f',
+          code: 'KeyF',
+          ctrlKey: true,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    expect(showToastSpy).toHaveBeenCalledTimes(1);
+    expect(showToastSpy.mock.calls[0][0]).toContain('settingsShortcutsReservedDesc');
+    expect(showToastSpy.mock.calls[0][1]).toBe('warning');
+    expect(updatePreferencesSpy).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('settingsShortcutsPressKeys')).toBeNull();
+    showToastSpy.mockRestore();
     updatePreferencesSpy.mockRestore();
   });
 
@@ -500,6 +540,60 @@ describe('KeybindSettings', () => {
     });
 
     expect(search.placeholder).toBe('settingsShortcutsSearchCapturing');
+  });
+
+  it('ignores composing and AltGraph keys during shortcut search capture', () => {
+    render(
+      <TestProvider>
+        <KeybindSettings />
+      </TestProvider>,
+    );
+
+    const search = screen.getByLabelText('settingsShortcutsSearchLabel') as HTMLInputElement;
+    act(() => {
+      fireEvent.click(screen.getByLabelText('settingsShortcutsSearchByKeypress'));
+    });
+    const composing = new KeyboardEvent('keydown', {
+      key: 'n',
+      ctrlKey: true,
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    const legacyIme = new KeyboardEvent('keydown', {
+      key: 'n',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(legacyIme, 'keyCode', { value: 229 });
+    const altGraph = new KeyboardEvent('keydown', {
+      key: 'ć',
+      code: 'KeyC',
+      ctrlKey: true,
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(altGraph, 'getModifierState', {
+      value: (key: string) => key === 'AltGraph',
+    });
+    act(() => {
+      document.dispatchEvent(composing);
+      document.dispatchEvent(legacyIme);
+      document.dispatchEvent(altGraph);
+    });
+
+    expect(search.placeholder).toBe('settingsShortcutsSearchCapturing');
+    expect(search.value).toBe('');
+
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'n', ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+    expect(search.value).toBe('Ctrl+N');
+    expect(search.placeholder).toBe('');
   });
 
   it('captured keypress is written into the search box as formatted text', async () => {

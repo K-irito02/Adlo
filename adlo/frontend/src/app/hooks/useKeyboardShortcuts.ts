@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useAppStore } from '../stores/slicedStore';
 import { DEFAULT_COMMANDS } from '../commands/defaultCommands';
 import type { CommandMeta } from '../commands/defaultCommands';
-import { normalizeKey, signatures, EMPTY_KEYBINDS, modifierParts } from '../../shared/keybinds';
+import { eventSignatures, signatures, EMPTY_KEYBINDS } from '../../shared/keybinds';
 
 export interface ActionCallbacks {
   openCreateWorkspaceDialog: () => void;
@@ -34,17 +34,16 @@ const COMMAND_HANDLERS: Record<string, (callbacks: ActionCallbacks) => void> = {
   'zoom.reset': (cb) => cb.resetZoom(),
 };
 
-const GLOBAL_COMMANDS = DEFAULT_COMMANDS.filter((cmd) => cmd.group !== 'file');
+const GLOBAL_COMMANDS = DEFAULT_COMMANDS.filter(
+  (cmd) => cmd.group !== 'file' && cmd.scope !== 'terminal',
+);
 
 export function findMatchingCommand(
   event: KeyboardEvent,
   commands: CommandMeta[],
   keybinds: Record<string, string | undefined>,
 ): CommandMeta | undefined {
-  const parts: string[] = modifierParts(event);
-  const keyName = normalizeKey(event.key);
-  parts.push(keyName);
-  const pressed = parts.slice().sort().join('+');
+  const pressed = eventSignatures(event);
 
   return commands.find((cmd) => {
     const kb = keybinds[cmd.id] ?? cmd.defaultKeybind;
@@ -52,7 +51,7 @@ export function findMatchingCommand(
       return false;
     }
     const sigs = signatures(kb);
-    return sigs.includes(pressed);
+    return sigs.some((signature) => pressed.includes(signature));
   });
 }
 
@@ -65,6 +64,10 @@ export function useKeyboardShortcuts(callbacks: ActionCallbacks): void {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // 输入法组字期间的按键属于 IME；已被其他组件处理（如终端）的按键不再触发全局命令。
+      if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) {
+        return;
+      }
       const commands = GLOBAL_COMMANDS;
       const match = findMatchingCommand(event, commands, keybinds);
       if (!match) {

@@ -15,6 +15,129 @@ pub struct Scrollbar {
     pub len: u64,
 }
 
+/// OSC 22 请求的 W3C 鼠标指针形状（与 libghostty-vt `GhosttyMouseShape` 对应）；
+/// 由 `adl-server` 的 `terminal_engine` 轮询后转发为 `mouseShape` 控制事件供 Host 应用。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseShape {
+    Default,
+    ContextMenu,
+    Help,
+    Pointer,
+    Progress,
+    Wait,
+    Cell,
+    Crosshair,
+    Text,
+    VerticalText,
+    Alias,
+    Copy,
+    Move,
+    NoDrop,
+    NotAllowed,
+    Grab,
+    Grabbing,
+    AllScroll,
+    ColResize,
+    RowResize,
+    NResize,
+    EResize,
+    SResize,
+    WResize,
+    NeResize,
+    NwResize,
+    SeResize,
+    SwResize,
+    EwResize,
+    NsResize,
+    NeswResize,
+    NwseResize,
+    ZoomIn,
+    ZoomOut,
+    Unknown(u32),
+}
+
+impl MouseShape {
+    fn from_raw(raw: bindings::MouseShape::Type) -> Self {
+        match raw {
+            bindings::MouseShape::DEFAULT => Self::Default,
+            bindings::MouseShape::CONTEXT_MENU => Self::ContextMenu,
+            bindings::MouseShape::HELP => Self::Help,
+            bindings::MouseShape::POINTER => Self::Pointer,
+            bindings::MouseShape::PROGRESS => Self::Progress,
+            bindings::MouseShape::WAIT => Self::Wait,
+            bindings::MouseShape::CELL => Self::Cell,
+            bindings::MouseShape::CROSSHAIR => Self::Crosshair,
+            bindings::MouseShape::TEXT => Self::Text,
+            bindings::MouseShape::VERTICAL_TEXT => Self::VerticalText,
+            bindings::MouseShape::ALIAS => Self::Alias,
+            bindings::MouseShape::COPY => Self::Copy,
+            bindings::MouseShape::MOVE => Self::Move,
+            bindings::MouseShape::NO_DROP => Self::NoDrop,
+            bindings::MouseShape::NOT_ALLOWED => Self::NotAllowed,
+            bindings::MouseShape::GRAB => Self::Grab,
+            bindings::MouseShape::GRABBING => Self::Grabbing,
+            bindings::MouseShape::ALL_SCROLL => Self::AllScroll,
+            bindings::MouseShape::COL_RESIZE => Self::ColResize,
+            bindings::MouseShape::ROW_RESIZE => Self::RowResize,
+            bindings::MouseShape::N_RESIZE => Self::NResize,
+            bindings::MouseShape::E_RESIZE => Self::EResize,
+            bindings::MouseShape::S_RESIZE => Self::SResize,
+            bindings::MouseShape::W_RESIZE => Self::WResize,
+            bindings::MouseShape::NE_RESIZE => Self::NeResize,
+            bindings::MouseShape::NW_RESIZE => Self::NwResize,
+            bindings::MouseShape::SE_RESIZE => Self::SeResize,
+            bindings::MouseShape::SW_RESIZE => Self::SwResize,
+            bindings::MouseShape::EW_RESIZE => Self::EwResize,
+            bindings::MouseShape::NS_RESIZE => Self::NsResize,
+            bindings::MouseShape::NESW_RESIZE => Self::NeswResize,
+            bindings::MouseShape::NWSE_RESIZE => Self::NwseResize,
+            bindings::MouseShape::ZOOM_IN => Self::ZoomIn,
+            bindings::MouseShape::ZOOM_OUT => Self::ZoomOut,
+            other => Self::Unknown(other),
+        }
+    }
+
+    /// W3C CSS `cursor` 关键字（Host 可直接用于原生/Web 指针形状映射）。
+    pub fn css_name(self) -> &'static str {
+        match self {
+            Self::Default | Self::Unknown(_) => "default",
+            Self::ContextMenu => "context-menu",
+            Self::Help => "help",
+            Self::Pointer => "pointer",
+            Self::Progress => "progress",
+            Self::Wait => "wait",
+            Self::Cell => "cell",
+            Self::Crosshair => "crosshair",
+            Self::Text => "text",
+            Self::VerticalText => "vertical-text",
+            Self::Alias => "alias",
+            Self::Copy => "copy",
+            Self::Move => "move",
+            Self::NoDrop => "no-drop",
+            Self::NotAllowed => "not-allowed",
+            Self::Grab => "grab",
+            Self::Grabbing => "grabbing",
+            Self::AllScroll => "all-scroll",
+            Self::ColResize => "col-resize",
+            Self::RowResize => "row-resize",
+            Self::NResize => "n-resize",
+            Self::EResize => "e-resize",
+            Self::SResize => "s-resize",
+            Self::WResize => "w-resize",
+            Self::NeResize => "ne-resize",
+            Self::NwResize => "nw-resize",
+            Self::SeResize => "se-resize",
+            Self::SwResize => "sw-resize",
+            Self::EwResize => "ew-resize",
+            Self::NsResize => "ns-resize",
+            Self::NeswResize => "nesw-resize",
+            Self::NwseResize => "nwse-resize",
+            Self::ZoomIn => "zoom-in",
+            Self::ZoomOut => "zoom-out",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     Bell,
@@ -210,7 +333,6 @@ impl Terminal {
         Ok(value)
     }
 
-    #[allow(dead_code)]
     fn get_bool(&self, data: bindings::TerminalData::Type) -> Result<bool> {
         let mut value = false;
         // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
@@ -226,6 +348,21 @@ impl Terminal {
 
     pub fn mouse_tracking(&self) -> Result<bool> {
         self.get_bool(bindings::TerminalData::MOUSE_TRACKING)
+    }
+
+    /// 读取应用通过 OSC 22 请求的鼠标指针形状（未请求时为默认 `Text`）；
+    /// 消费方为 `adl-server` 的 `terminal_engine`（状态变化时发 `mouseShape` 事件）。
+    pub fn mouse_shape(&self) -> Result<MouseShape> {
+        let mut value: bindings::MouseShape::Type = bindings::MouseShape::TEXT;
+        // SAFETY: handle is valid and `value` matches the documented output type.
+        check(unsafe {
+            bindings::ghostty_terminal_get(
+                self.handle,
+                bindings::TerminalData::MOUSE_SHAPE,
+                (&mut value as *mut bindings::MouseShape::Type).cast(),
+            )
+        })?;
+        Ok(MouseShape::from_raw(value))
     }
 
     /// 查询 DEC/ANSI 终端模式当前值。`mode` 为 libghostty-vt 打包值：bit 15 为 1 表示 ANSI

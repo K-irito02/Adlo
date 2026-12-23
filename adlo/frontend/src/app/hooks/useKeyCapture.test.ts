@@ -276,6 +276,61 @@ describe('useKeyCapture', () => {
     expect(onRecord).toHaveBeenCalledWith('workspace.open', 'mod+shift+n');
   });
 
+  it('rejects system / input-method reserved combinations and reports them', () => {
+    const onRecord = vi.fn();
+    const onReserved = vi.fn();
+    renderHook(() =>
+      useKeyCapture(
+        makeArgs({
+          activeId: 'general.probe',
+          onRecord,
+          onReserved,
+        }),
+      ),
+    );
+
+    dispatchKey('f', { ctrlKey: true, shiftKey: true });
+    expect(onReserved).toHaveBeenCalledWith('general.probe', 'mod+shift+f');
+    expect(onRecord).not.toHaveBeenCalled();
+  });
+
+  it('ignores keys that belong to an active IME composition', () => {
+    const onRecord = vi.fn();
+    renderHook(() => useKeyCapture(makeArgs({ activeId: 'general.probe', onRecord })));
+
+    const event = new KeyboardEvent('keydown', {
+      key: 'n',
+      ctrlKey: true,
+      shiftKey: true,
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(event);
+    expect(onRecord).not.toHaveBeenCalled();
+  });
+
+  it('ignores AltGraph third-level input events when recording', () => {
+    const onRecord = vi.fn();
+    const onReserved = vi.fn();
+    renderHook(() => useKeyCapture(makeArgs({ activeId: 'general.probe', onRecord, onReserved })));
+
+    const event = new KeyboardEvent('keydown', {
+      key: 'ć',
+      code: 'KeyC',
+      ctrlKey: true,
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(event, 'getModifierState', {
+      value: (key: string) => key === 'AltGraph',
+    });
+    document.dispatchEvent(event);
+    expect(onRecord).not.toHaveBeenCalled();
+    expect(onReserved).not.toHaveBeenCalled();
+  });
+
   it('prevents default and stops propagation while recording', () => {
     renderHook(() => useKeyCapture(makeArgs({ activeId: 'general.probe' })));
 

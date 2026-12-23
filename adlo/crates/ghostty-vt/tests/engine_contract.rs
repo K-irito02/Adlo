@@ -1,6 +1,7 @@
 use adl_ghostty_vt::{
     KeyAction, KeyEncoder, KeyEvent, MouseAction, MouseButton, MouseEncoder, MouseEvent,
-    MouseGeometry, RenderState, Terminal, Win32Key, encode_focus, encode_paste, keys, mods,
+    MouseGeometry, MouseShape, RenderState, Terminal, Win32Key, encode_focus, encode_paste, keys,
+    mods,
 };
 
 fn row_text(frame: &adl_ghostty_vt::Frame, row_index: usize) -> String {
@@ -11,6 +12,28 @@ fn row_text(frame: &adl_ghostty_vt::Frame, row_index: usize) -> String {
         .collect::<String>()
         .trim_end()
         .to_string()
+}
+
+#[test]
+fn tracks_mouse_shape_requests_from_osc22() {
+    let mut terminal = Terminal::new(10, 2).expect("terminal");
+    // 未收到 OSC 22 时初始值为 text（Ghostty 语义）。
+    assert_eq!(terminal.mouse_shape().expect("initial shape"), MouseShape::Text);
+    assert_eq!(terminal.mouse_shape().unwrap().css_name(), "text");
+
+    terminal.write(b"\x1b]22;default\x1b\\");
+    assert_eq!(terminal.mouse_shape().unwrap(), MouseShape::Default);
+    assert_eq!(terminal.mouse_shape().unwrap().css_name(), "default");
+
+    terminal.write(b"\x1b]22;pointer\x07");
+    assert_eq!(terminal.mouse_shape().unwrap(), MouseShape::Pointer);
+
+    terminal.write(b"\x1b]22;not-allowed\x1b\\");
+    assert_eq!(terminal.mouse_shape().unwrap(), MouseShape::NotAllowed);
+    assert_eq!(terminal.mouse_shape().unwrap().css_name(), "not-allowed");
+
+    terminal.write(b"\x1b]22;text\x1b\\");
+    assert_eq!(terminal.mouse_shape().unwrap(), MouseShape::Text);
 }
 
 #[test]

@@ -1,0 +1,7 @@
+{
+  "scopes": [
+    "rust",
+    "shortcuts-ipc",
+    "terminal-ui"
+  ]
+}

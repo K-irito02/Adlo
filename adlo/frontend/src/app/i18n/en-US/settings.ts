@@ -56,6 +56,8 @@ export const settingsEn = {
   settingsShortcutsUnassigned: 'Unassigned',
   settingsShortcutsConflict: 'Shortcut Conflict',
   settingsShortcutsConflictDesc: 'Shortcut {keybind} is already used by: {titles}',
+  settingsShortcutsReservedDesc:
+    'Shortcut {keybind} is reserved by the system or input method and may be intercepted; choose another combination',
   settingsShortcutsResetOneFor: 'Reset {name}',
   settingsShortcutsClear: 'Clear',
   settingsShortcutsGroupGeneral: 'General',

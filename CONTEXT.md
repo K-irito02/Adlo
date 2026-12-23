@@ -211,7 +211,7 @@ WebView2 的 `PreferredColorScheme` 在同一用户数据目录（UDF）会话�
 导入导出的实现落点：编解码纯函数 `app/features/bookmarks/bookmarkHtml.ts`，导出选择树 `collectExportTree.ts`，两个对话框与宿主 `BookmarkTransferDialogs.tsx`（挂在 `App.tsx`，菜单项只负责开关），落盘走通用能力 `shared/ipc/fileSave.ts`（Tauri `app_save_file` / dev 预览路由 `/file/save` / 浏览器 `Blob` 下载）。
 
 ### 终端 (Terminal)
-伪终端管理模块。桌面与浏览器模式均由 Rust `adl-server` 的终端引擎（`crates/server/src/terminal_engine.rs` + `crates/ghostty-vt`，libghostty-vt 1.1.0）解析和输出二进制渲染帧，前端 `TerminalView` 用自建 WebGL2 主渲染器 / Canvas2D 降级绘制（无 xterm.js 运行时回退）；浏览器模式要求 `adl-server` 可达，不可达时明确提示不可用。桌面 PTY 的 Windows 宿主优先用随包 OpenConsole（`conpty.dll` + `OpenConsole.exe`，原始 VT 透传），加载失败回退 in-box conhost（ADR-0050）。
+伪终端管理模块。桌面与浏览器模式均由 Rust `adl-server` 的终端引擎（`crates/server/src/terminal_engine.rs` + `crates/ghostty-vt`，libghostty-vt 1.1.0）解析和输出二进制渲染帧，前端 `TerminalView` 用自建 WebGL2 主渲染器 / Canvas2D 降级绘制（无 xterm.js 运行时回退）；浏览器模式要求 `adl-server` 可达，不可达时明确提示不可用。渲染器按整数设备像素网格、NEAREST 图集与几何矩形绘制块元素/受支持框线，支持宽字符 2 格反色光标、IME 预编辑末尾 caret 与 OSC 22 鼠标指针形状（`/pty` 控制事件 `mouseShape`）。桌面 PTY 的 Windows 宿主优先用随包 OpenConsole（`conpty.dll` + `OpenConsole.exe`，原始 VT 透传），加载失败回退 in-box conhost（ADR-0050）。终端查找为可配置命令 `terminal.search`（默认 `mod+alt+f`），快捷键与系统/IME 保留组合隔离见 ADR-0061。
 
 ### 变更引擎 (Change Engine)
 代码变更预览、应用、回滚、checkpoint 管理。位于 `crates/change-engine/`。

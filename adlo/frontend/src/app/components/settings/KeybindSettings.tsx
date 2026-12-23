@@ -7,6 +7,7 @@ import { useTCopy } from '../../i18n/useTCopy';
 import {
   formatKeybind,
   EMPTY_KEYBINDS,
+  isAltGraphEvent,
   parseKeybind,
   recordKeybind,
   modifierParts,
@@ -35,9 +36,9 @@ const GROUP_LABEL_KEY: Record<CommandGroup, CopyKey> = {
 /**
  * 查询串归一化：小写、去空白；`, / ，` 统一为 `comma`（与 keybind 存储一致）；
  * 常见修饰键别名归一（control→ctrl，command/cmd→mod），覆盖 Win / Mac 显示差异。
- * 注意不用正则 lookbehind（旧 Safari 解析即 SyntaxError）：先把 `command`
- * 换成占位符再处理零散 `cmd`，避免 `commandWorkspace` 这类词被破坏
- * （标题路径另有 plain 短路，本替换只走快捷键匹配分支）。
+ * 不用正则 lookbehind（旧 Safari 解析即 SyntaxError）：直接链式字面量替换，
+ * 先处理 `command` 再处理 `cmd`（`command` 不含子串 `cmd`，无需占位符）；
+ * 标题路径另有 plain 短路，本替换只走快捷键匹配分支。
  */
 function normalizeShortcutQuery(value: string): string {
   return value
@@ -131,7 +132,7 @@ export function KeybindSettings() {
   }, [filtered]);
 
   const handleRecord = (id: string, keybind: string) => {
-    // 录制成功保持静默（键帽文字变化即确认），失败走冲突 toast；减少噪音是刻意产品决策。
+    // 录制成功保持静默（键帽文字变化即确认）；失败走冲突或系统/输入法保留组合的 warning toast，减少噪音是刻意产品决策。
     void updatePreferences({ keybinds: { ...keybinds, [id]: keybind } });
     setActiveId(null);
   };
@@ -156,6 +157,13 @@ export function KeybindSettings() {
     keybinds,
     onRecord: handleRecord,
     onConflict: handleConflict,
+    onReserved: (id, keybind) => {
+      showToast(
+        formatT(t, 'settingsShortcutsReservedDesc', { keybind: formatKeybind(keybind) }),
+        'warning',
+      );
+      setActiveId(null);
+    },
     onStop: handleStop,
   });
 
@@ -178,6 +186,9 @@ export function KeybindSettings() {
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
+      if (isAltGraphEvent(event) || event.isComposing || event.keyCode === 229) {
+        return;
+      }
       // Esc 自身不可被捕获搜索（行级录制同样把 Esc 当停止）；
       // 打字 `esc`/`escape` 仍可命中。
       if (event.key === 'Escape') {

@@ -1,7 +1,7 @@
 import type { TerminalCursor, TerminalRgb } from '@shared/ipc/terminal-protocol';
 import type { TerminalScreen } from '../model/terminalScreen';
 import type { TerminalMetrics, TerminalRenderTheme } from './terminalFont';
-import { cellFontString, rgbCss } from './terminalFont';
+import { cellFontString, normalizeGlyphScaleX, resolveCellStyle, rgbCss } from './terminalFont';
 import type { TerminalSelection } from '../model/terminalSelection';
 import { selectionRowRange } from '../model/terminalSelection';
 import type { TerminalImageResource } from '../model/terminalImageCache';
@@ -18,6 +18,8 @@ import {
   type TerminalRenderer,
   type TerminalSearchHighlight,
 } from './terminalRendererTypes';
+import { geometricGlyphRects } from './terminalGlyphGeometry';
+import { resolveCursorGeometry } from './terminalCursorGeometry';
 
 export class TerminalCanvas2dRenderer implements TerminalRenderer {
   readonly kind = 'canvas2d' as const;
@@ -87,6 +89,7 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
     ctx.textBaseline = 'alphabetic';
 
     const { cellWidth, cellHeight, baseline } = metrics;
+    const glyphScaleX = normalizeGlyphScaleX(metrics.glyphScaleX);
 
     // Below-background images draw beneath cell background colors.
     this.drawImageLayer(ctx, screen, metrics, images, IMAGE_LAYER_BELOW_BACKGROUND);
@@ -167,12 +170,52 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
         if (style.invisible) {
           continue;
         }
-        const startX = Math.round(run.x * cellWidth * this.dpr) / this.dpr;
-        ctx.font = cellFontString(metrics, style);
-        ctx.globalAlpha = style.faint ? 0.55 : 1;
-        ctx.fillStyle = rgbCss(style.fg);
-        ctx.fillText(run.text, startX, Math.round((top + baseline) * this.dpr) / this.dpr);
-        const textWidth = Math.max(run.columns * cellWidth, ctx.measureText(run.text).width);
+        const startDeviceX = Math.round(run.x * cellWidth * this.dpr);
+        const topDeviceY = Math.round(top * this.dpr);
+        const baselineDeviceY = Math.round((top + baseline) * this.dpr);
+        const deviceWidth = Math.round(cellWidth * this.dpr);
+        const deviceHeight = Math.round(cellHeight * this.dpr);
+        const blockRects = geometricGlyphRects(
+          run.text,
+          startDeviceX,
+          topDeviceY,
+          deviceWidth,
+          deviceHeight,
+        );
+        let textWidth = run.columns * cellWidth;
+        if (blockRects) {
+          ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+          ctx.fillStyle = rgbCss(style.fg);
+          const baseAlpha = style.faint ? 0.55 : 1;
+          for (const blockRect of blockRects) {
+            ctx.globalAlpha = baseAlpha * blockRect.alpha;
+            ctx.fillRect(
+              blockRect.x / this.dpr,
+              blockRect.y / this.dpr,
+              blockRect.w / this.dpr,
+              blockRect.h / this.dpr,
+            );
+          }
+          ctx.globalAlpha = 1;
+        } else {
+          // 字形按 cell grid 水平缩放并落到整数物理像素起点，对齐 run 内/run 间字形位置；
+          // 选区样式切分 run 的坐标一致性由 terminalRenderer.test 用例覆盖。
+          ctx.setTransform(this.dpr * glyphScaleX, 0, 0, this.dpr, 0, 0);
+          ctx.font = cellFontString(metrics, style);
+          ctx.globalAlpha = style.faint ? 0.55 : 1;
+          ctx.fillStyle = rgbCss(style.fg);
+          ctx.fillText(
+            run.text,
+            startDeviceX / (this.dpr * glyphScaleX),
+            baselineDeviceY / this.dpr,
+          );
+          textWidth = Math.max(
+            run.columns * cellWidth,
+            ctx.measureText(run.text).width * glyphScaleX,
+          );
+          ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        }
+        const startX = startDeviceX / this.dpr;
         if (style.underline) {
           ctx.fillStyle = rgbCss(style.underlineColor ?? style.fg);
           ctx.fillRect(startX, top + baseline + 1, textWidth, Math.max(1, metrics.fontSize / 12));
@@ -274,11 +317,14 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
     theme: TerminalRenderTheme,
     cursor: TerminalCursor,
   ): void {
-    if (!cursor.visible || !cursor.viewportHasValue) {
+    if (!cursor.visible) {
       return;
     }
-    const x = cursor.viewportX * metrics.cellWidth;
-    const y = cursor.viewportY * metrics.cellHeight;
+    const geometry = resolveCursorGeometry(screen, metrics, cursor);
+    if (!geometry) {
+      return;
+    }
+    const { x, y } = geometry;
     if (x < 0 || y < 0 || x >= this.width || y >= this.height) {
       return;
     }
@@ -286,25 +332,63 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
     const cursorColor: TerminalRgb = screen.colors.cursorHasValue
       ? screen.colors.cursor
       : parseCssColor(theme.cursor);
+    const width = geometry.width;
+    const height = geometry.height;
+    // 对齐整数物理像素，避免光标边缘出现半透明抗锯齿。
+    const deviceX = Math.round(x * this.dpr) / this.dpr;
+    const deviceY = Math.round(y * this.dpr) / this.dpr;
+    const deviceWidth = Math.max(1, Math.round(width * this.dpr)) / this.dpr;
+    const deviceHeight = Math.max(1, Math.round(height * this.dpr)) / this.dpr;
     ctx.fillStyle = rgbCss(cursorColor);
     if (cursor.style === 'bar') {
-      ctx.fillRect(x, y, Math.max(1, this.dpr), metrics.cellHeight);
+      ctx.fillRect(deviceX, deviceY, Math.max(1 / this.dpr, this.dpr), deviceHeight);
     } else if (cursor.style === 'underline') {
-      ctx.fillRect(
-        x,
-        y + metrics.cellHeight - Math.max(1, this.dpr),
-        metrics.cellWidth,
-        Math.max(1, this.dpr),
-      );
+      const thickness = Math.max(1 / this.dpr, this.dpr);
+      ctx.fillRect(deviceX, deviceY + deviceHeight - thickness, deviceWidth, thickness);
     } else if (cursor.style === 'block-hollow') {
-      const lw = Math.max(1, this.dpr);
-      ctx.fillRect(x, y, metrics.cellWidth, lw);
-      ctx.fillRect(x, y + metrics.cellHeight - lw, metrics.cellWidth, lw);
-      ctx.fillRect(x, y, lw, metrics.cellHeight);
-      ctx.fillRect(x + metrics.cellWidth - lw, y, lw, metrics.cellHeight);
+      const lw = Math.max(1 / this.dpr, this.dpr);
+      ctx.fillRect(deviceX, deviceY, deviceWidth, lw);
+      ctx.fillRect(deviceX, deviceY + deviceHeight - lw, deviceWidth, lw);
+      ctx.fillRect(deviceX, deviceY, lw, deviceHeight);
+      ctx.fillRect(deviceX + deviceWidth - lw, deviceY, lw, deviceHeight);
     } else {
-      ctx.fillRect(x, y, metrics.cellWidth, metrics.cellHeight);
+      ctx.fillRect(deviceX, deviceY, deviceWidth, deviceHeight);
+      this.drawInvertedCursorGlyph(metrics, geometry, deviceX, deviceY);
     }
+  }
+
+  /**
+   * 实心 block 光标覆盖文字后，用该格解析背景色重绘字形（反色效果）。
+   * 宽字符按覆盖的首格字形重绘，字形本身占两格宽，正好落在 2 格光标块内。
+   */
+  private drawInvertedCursorGlyph(
+    metrics: TerminalMetrics,
+    geometry: ReturnType<typeof resolveCursorGeometry>,
+    deviceX: number,
+    deviceY: number,
+  ): void {
+    if (!geometry?.headCell) {
+      return;
+    }
+    const cell = geometry.headCell;
+    if (cell.text === '') {
+      return;
+    }
+    const style = resolveCellStyle(cell);
+    if (style.invisible) {
+      return;
+    }
+    const ctx = this.ctx;
+    const glyphScaleX = normalizeGlyphScaleX(metrics.glyphScaleX);
+    const startDeviceX = Math.round(deviceX * this.dpr);
+    const baselineDeviceY = Math.round((deviceY + metrics.baseline) * this.dpr);
+    ctx.setTransform(this.dpr * glyphScaleX, 0, 0, this.dpr, 0, 0);
+    ctx.font = cellFontString(metrics, style);
+    ctx.fillStyle = rgbCss(style.bg);
+    ctx.globalAlpha = style.faint ? 0.55 : 1;
+    ctx.fillText(cell.text, startDeviceX / (this.dpr * glyphScaleX), baselineDeviceY / this.dpr);
+    ctx.globalAlpha = 1;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
   }
 
   dispose(): void {

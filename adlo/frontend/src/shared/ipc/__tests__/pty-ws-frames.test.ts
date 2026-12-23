@@ -110,6 +110,7 @@ describe('pty-ws render frame and engine command protocol', () => {
     expect(frames).toHaveLength(1);
     expect(frames[0]).toMatchObject({ sessionId: 's1', cols: 80, rows: 24, full: false });
     socket.pushJson({ kind: 'pwd', sessionId: 's1', cwd: 'C:\\work' });
+    socket.pushJson({ kind: 'mouseShape', sessionId: 's1', shape: 'default' });
     socket.pushJson({
       kind: 'scrollbar',
       sessionId: 's1',
@@ -129,6 +130,7 @@ describe('pty-ws render frame and engine command protocol', () => {
     });
     expect(events).toEqual([
       { kind: 'pwd', sessionId: 's1', cwd: 'C:\\work' },
+      { kind: 'mouseShape', sessionId: 's1', shape: 'default' },
       { kind: 'scrollbar', sessionId: 's1', total: 100, offset: 10, len: 20, mouseTracking: true },
       {
         kind: 'search',
@@ -145,7 +147,7 @@ describe('pty-ws render frame and engine command protocol', () => {
     socket.pushBinary(minimalFrameBytes('s2'));
     socket.pushJson({ kind: 'pwd', sessionId: 's2', cwd: 'C:\\other' });
     expect(frames).toHaveLength(1);
-    expect(events).toHaveLength(3);
+    expect(events).toHaveLength(4);
   });
 
   it('decodes binary image frames to image control events without emitting render frames', () => {

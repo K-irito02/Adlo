@@ -52,6 +52,8 @@ export const settingsZh = {
   settingsShortcutsUnassigned: '未设置',
   settingsShortcutsConflict: '快捷键冲突',
   settingsShortcutsConflictDesc: '快捷键 {keybind} 已被以下命令占用：{titles}',
+  settingsShortcutsReservedDesc:
+    '快捷键 {keybind} 是系统或输入法保留组合，可能被系统拦截或触发输入法切换，请换一个组合',
   settingsShortcutsResetOneFor: '重置 {name}',
   settingsShortcutsClear: '清除',
   settingsShortcutsGroupGeneral: '通用',

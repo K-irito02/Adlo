@@ -18,6 +18,7 @@ export interface TerminalFontConfig {
 }
 
 export interface TerminalMetrics {
+  /** 网格单元格宽度（CSS px）：已吸附到整数物理像素，保证网格/背景/光标对齐设备像素。 */
   cellWidth: number;
   cellHeight: number;
   baseline: number;
@@ -25,6 +26,8 @@ export interface TerminalMetrics {
   fontSize: number;
   dpr: number;
   ligatures: boolean;
+  /** 字形水平缩放：把字体自然 advance 拉伸到整数物理像素网格宽度（避免分数像素发虚与块字符缝隙）。 */
+  glyphScaleX: number;
 }
 
 export interface TerminalRenderTheme {
@@ -64,7 +67,7 @@ function getMeasureContext(): CanvasRenderingContext2D | null {
 export function measureTerminalMetrics(config: TerminalFontConfig, dpr = 1): TerminalMetrics {
   const effectiveDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
   const ctx = getMeasureContext();
-  let cellWidth = config.fontSize * 0.6;
+  let naturalCellWidth = config.fontSize * 0.6;
   let cellHeight = Math.max(config.fontSize, Math.round(config.fontSize * 1.25));
   let baseline = Math.round(config.fontSize * 1.05);
   if (ctx) {
@@ -73,7 +76,7 @@ export function measureTerminalMetrics(config: TerminalFontConfig, dpr = 1): Ter
       const sample = ctx.measureText('M');
       const measured = sample.width;
       if (Number.isFinite(measured) && measured > 0) {
-        cellWidth = measured;
+        naturalCellWidth = measured;
       }
       const metrics = sample as TextMetrics & {
         fontBoundingBoxAscent?: number;
@@ -91,12 +94,18 @@ export function measureTerminalMetrics(config: TerminalFontConfig, dpr = 1): Ter
       // 测试/受限环境退回到估算度量
     }
   }
-  // 网格单元宽度使用字体实测 advance（CSS px 浮点），不向上取整到整像素：
-  // 例如 advance 7.62px 若取整成 8px，文本 run 仍按 7.62px 步进、光标/选区按 8px
-  // 列步进，长行会逐渐错位、提示符末尾与光标之间出现额外空隙。
-  cellWidth = Math.max(1, cellWidth);
-  cellHeight = Math.max(1, Math.ceil(cellHeight));
-  baseline = Math.min(cellHeight, Math.max(1, baseline));
+  // 网格按整数物理像素对齐（对标 Windows Terminal / Ghostty）：
+  // 自然 advance 例如 15px Cascadia Code = 8.7890625px；若直接用浮点列宽，
+  // 块字符/相邻字形落在分数设备像素上，会出现 1px 暗缝与抗锯齿发虚。
+  const deviceCellWidth = Math.max(1, Math.round(naturalCellWidth * effectiveDpr));
+  const cellWidth = deviceCellWidth / effectiveDpr;
+  const glyphScaleX =
+    naturalCellWidth > 0 ? deviceCellWidth / (naturalCellWidth * effectiveDpr) : 1;
+  cellHeight = Math.max(1, Math.ceil(cellHeight * effectiveDpr)) / effectiveDpr;
+  baseline = Math.min(
+    cellHeight,
+    Math.max(1 / effectiveDpr, Math.round(baseline * effectiveDpr) / effectiveDpr),
+  );
   return {
     cellWidth,
     cellHeight,
@@ -105,6 +114,7 @@ export function measureTerminalMetrics(config: TerminalFontConfig, dpr = 1): Ter
     fontSize: config.fontSize,
     dpr: effectiveDpr,
     ligatures: config.ligatures,
+    glyphScaleX: normalizeGlyphScaleX(glyphScaleX),
   };
 }
 
@@ -114,6 +124,11 @@ export function rgbCss(color: TerminalRgb): string {
 
 export function sameRgb(a: TerminalRgb, b: TerminalRgb): boolean {
   return a.r === b.r && a.g === b.g && a.b === b.b;
+}
+
+/** 归一化字形水平缩放：缺失或非法值回退 1。 */
+export function normalizeGlyphScaleX(value: number | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1;
 }
 
 export interface ResolvedCellStyle {

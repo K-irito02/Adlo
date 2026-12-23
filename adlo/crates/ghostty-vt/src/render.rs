@@ -168,6 +168,24 @@ impl RenderState {
         Ok(Dirty::from_raw(value))
     }
 
+    /// 轻量读取当前光标状态；供 `adl-server` 的 `terminal_engine::render_wire_frame`
+    /// 在 `Dirty::False` 时判断是否仅光标变化并发送 cursor-only 部分帧。
+    pub fn cursor(&self) -> Result<Cursor> {
+        let mut raw_cursor = bindings::RenderStateCursor {
+            size: size_of::<bindings::RenderStateCursor>(),
+            ..Default::default()
+        };
+        // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
+        check(unsafe {
+            bindings::ghostty_render_state_get(
+                self.handle,
+                bindings::RenderStateData::CURSOR,
+                (&mut raw_cursor as *mut _) as *mut std::ffi::c_void,
+            )
+        })?;
+        Ok(cursor_from_raw(raw_cursor))
+    }
+
     pub fn clean(&mut self) -> Result<()> {
         // SAFETY: Callback/FFI pointer provenance and lifetime are upheld by this wrapper's libghostty-vt C ABI usage.
         check(unsafe { bindings::ghostty_render_state_clean(self.handle) })
@@ -205,15 +223,7 @@ impl RenderState {
                 (&mut dirty_value as *mut _) as *mut std::ffi::c_void,
             ))?;
 
-            let mut raw_cursor = bindings::RenderStateCursor {
-                size: size_of::<bindings::RenderStateCursor>(),
-                ..Default::default()
-            };
-            check(bindings::ghostty_render_state_get(
-                self.handle,
-                bindings::RenderStateData::CURSOR,
-                (&mut raw_cursor as *mut _) as *mut std::ffi::c_void,
-            ))?;
+            let cursor = self.cursor()?;
 
             let mut raw_colors = bindings::RenderStateColors {
                 size: size_of::<bindings::RenderStateColors>(),
@@ -235,22 +245,6 @@ impl RenderState {
             for (dst, src) in colors.palette.iter_mut().zip(raw_colors.palette.iter()) {
                 *dst = (*src).into();
             }
-
-            let cursor = Cursor {
-                viewport_has_value: raw_cursor.viewport_has_value,
-                viewport_x: raw_cursor.viewport_x,
-                viewport_y: raw_cursor.viewport_y,
-                wide_tail: raw_cursor.wide_tail,
-                visible: raw_cursor.visible,
-                blinking: raw_cursor.blinking,
-                password_input: raw_cursor.password_input,
-                style: match raw_cursor.visual_style {
-                    bindings::CursorStyle::BLOCK => CursorStyle::Block,
-                    bindings::CursorStyle::UNDERLINE => CursorStyle::Underline,
-                    bindings::CursorStyle::BLOCK_HOLLOW => CursorStyle::BlockHollow,
-                    _ => CursorStyle::Bar,
-                },
-            };
 
             let mut rows_data = Vec::new();
             self.read_rows(&mut rows_data, &colors, dirty_only)?;
@@ -544,6 +538,24 @@ impl RenderState {
             });
         }
         Ok(out)
+    }
+}
+
+fn cursor_from_raw(raw_cursor: bindings::RenderStateCursor) -> Cursor {
+    Cursor {
+        viewport_has_value: raw_cursor.viewport_has_value,
+        viewport_x: raw_cursor.viewport_x,
+        viewport_y: raw_cursor.viewport_y,
+        wide_tail: raw_cursor.wide_tail,
+        visible: raw_cursor.visible,
+        blinking: raw_cursor.blinking,
+        password_input: raw_cursor.password_input,
+        style: match raw_cursor.visual_style {
+            bindings::CursorStyle::BLOCK => CursorStyle::Block,
+            bindings::CursorStyle::UNDERLINE => CursorStyle::Underline,
+            bindings::CursorStyle::BLOCK_HOLLOW => CursorStyle::BlockHollow,
+            _ => CursorStyle::Bar,
+        },
     }
 }
 

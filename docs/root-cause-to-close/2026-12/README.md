@@ -46,3 +46,4 @@
 | 2026-12-23 | [progress-2026-12-23-034905.md](./progress-2026-12-23-034905.md) | 修复 2026-12-22 retro 发现的环境/工具问题：pnpm 12 的 `@codemirror/state` 双版本覆盖失效；CodeGraph 从隐藏 MCP 迁为顶层直接工具 `codegraph_explore` 并移除 gap 误报；新增 `review:red-proof` 把测试 ack 从口头推演改为实跑 RED；`review-snapshot` 默认降噪；`run-logged` 增加启动信息与工作树输入指纹（stale 提示）。 |
 | 2026-12-23 | [progress-2026-12-23-044815.md](./progress-2026-12-23-044815.md) | 本地测试构建默认开启自动性能遥测，正式发布仍编译期关闭 |
 | 2026-12-23 | [progress-2026-12-23-202553.md](./progress-2026-12-23-202553.md) | 修复并行开发环境 retro 四项：过期 active 会话登记不再按年龄阻塞、stale 阈值统一 24h、`worktree:disk` 按需扫描并避免 dry-run 全量扫盘、`--help` 补齐跳过与 `--force` 批准说明 |
+| 2026-12-23 | [progress-2026-12-23-223416.md](./progress-2026-12-23-223416.md) | OpenCode TUI 在 Adlo v0.1.9 终端中的 11 项问题（原 5 项 + 2026-12-24 新增 6 项：快捷键/IME 隔离、OSC 22 鼠标指针、IME preedit 光标、宽字符反色光标、光标闪烁重置、Box Drawing 蓝杠无缝）均已完成 P0–P3 实现与验证，等待用户 P3→P4 确认；第 6 项无障碍语义层为说明与排除核验。 |

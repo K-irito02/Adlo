@@ -2,6 +2,7 @@ import type { TerminalCell, TerminalCursor, TerminalRgb } from '@shared/ipc/term
 import type { TerminalScreen } from '../model/terminalScreen';
 import type { ResolvedCellStyle, TerminalMetrics, TerminalRenderTheme } from './terminalFont';
 import { resolveCellStyle, sameRgb } from './terminalFont';
+import { isGeometricGlyphText } from './terminalGlyphGeometry';
 import type { TerminalSelection } from '../model/terminalSelection';
 import type { TerminalImageResource } from '../model/terminalImageCache';
 
@@ -70,6 +71,13 @@ export function buildTextRuns(
       continue;
     }
     const style = resolveCellStyle(cell);
+    if (isGeometricGlyphText(cell.text)) {
+      // 块元素/受支持框线按单元格几何绘制（见 terminalGlyphGeometry），不与相邻文本合并且不走字形图集；
+      // 其余框线字符返回 null 并回退普通字形 run。
+      current = null;
+      runs.push({ x, columns: 1, text: cell.text, style });
+      continue;
+    }
     if (
       current &&
       mergeForLigatures &&

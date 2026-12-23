@@ -6,6 +6,11 @@ import { createTerminalRenderer } from './terminalRenderer';
 import { computeImagePlacementRect } from './terminalImageGeometry';
 import { measureTerminalMetrics, readTerminalRenderTheme } from './terminalFont';
 import { buildBackgroundRuns, buildTextRuns } from './terminalRendererTypes';
+import { blockElementRects } from './terminalBlockGlyphs';
+import { boxDrawingRects } from './terminalBoxDrawingGlyphs';
+import { isGeometricGlyphText } from './terminalGlyphGeometry';
+import { resolveCursorSpan } from './terminalCursorGeometry';
+import { textColumns } from '../model/terminalGlyphWidth';
 import {
   CELL_FLAG_FAINT,
   CELL_FLAG_INVERSE,
@@ -21,6 +26,7 @@ class Fake2dContext {
   fillStyle = '';
   textBaseline = '';
   globalAlpha = 1;
+  lastTransform = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
   fillText = vi.fn();
   fillRect = vi.fn();
   clearRect = vi.fn();
@@ -31,7 +37,9 @@ class Fake2dContext {
     height,
     data: new Uint8ClampedArray(width * height * 4),
   }));
-  setTransform = vi.fn();
+  setTransform = vi.fn((a: number, b: number, c: number, d: number, e: number, f: number) => {
+    this.lastTransform = { a, b, c, d, e, f };
+  });
   measureText = vi.fn((text: string) => ({ width: text.length * 8 }));
 }
 
@@ -49,7 +57,7 @@ class FakeWebgl2 {
   readonly TEXTURE_MAG_FILTER = 0x2800;
   readonly TEXTURE_WRAP_S = 0x2802;
   readonly TEXTURE_WRAP_T = 0x2803;
-  readonly LINEAR = 0x2601;
+  readonly NEAREST = 0x2600;
   readonly CLAMP_TO_EDGE = 0x812f;
   readonly RGBA = 0x1908;
   readonly UNSIGNED_BYTE = 0x1401;
@@ -245,7 +253,25 @@ afterEach(() => {
 });
 
 describe('terminal renderers', () => {
-  it('keeps measured fractional cell advance so glyph runs align with cursor grid', () => {
+  it('snaps the cell grid to integer device pixels while recording the horizontal glyph scale', () => {
+    fake2d.measureText = vi.fn(() => ({
+      width: 8.7890625,
+      fontBoundingBoxAscent: 12,
+      fontBoundingBoxDescent: 3,
+    })) as unknown as Fake2dContext['measureText'];
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 15, ligatures: true },
+      1,
+    );
+    // 15px Cascadia Code 自然 advance 8.7890625px → 网格取整到 9 物理像素；
+    // 字形按 9 / 8.7890625 水平缩放填满单元格，避免分数像素发虚与块字符缝隙。
+    expect(metrics.cellWidth).toBe(9);
+    expect(metrics.cellHeight).toBe(15);
+    expect(metrics.baseline).toBe(12);
+    expect(metrics.glyphScaleX).toBeCloseTo(9 / 8.7890625, 6);
+  });
+
+  it('snaps cell metrics to integer device pixels at fractional dpr', () => {
     fake2d.measureText = vi.fn(() => ({
       width: 7.6171875,
       fontBoundingBoxAscent: 12,
@@ -255,9 +281,10 @@ describe('terminal renderers', () => {
       { fontFamily: 'monospace', fontSize: 13, ligatures: true },
       2,
     );
-    expect(metrics.cellWidth).toBeCloseTo(7.6171875, 6);
+    expect(metrics.cellWidth).toBe(7.5);
     expect(metrics.cellHeight).toBe(15);
     expect(metrics.baseline).toBe(12);
+    expect(metrics.glyphScaleX).toBeCloseTo(15 / (7.6171875 * 2), 6);
   });
 
   it('resize keeps canvas CSS box at exact device pixel ratio to avoid whole-canvas resampling', () => {
@@ -295,9 +322,10 @@ describe('terminal renderers', () => {
     screen.applyFrame(makeFrame());
     const metrics = {
       ...measureTerminalMetrics({ fontFamily: 'monospace', fontSize: 13, ligatures: true }, 1.25),
-      cellWidth: 7.6171875,
+      cellWidth: 8,
       cellHeight: 15,
       baseline: 12.5,
+      glyphScaleX: 1,
       fontSize: 13,
       dpr: 1.25,
       ligatures: true,
@@ -322,24 +350,97 @@ describe('terminal renderers', () => {
     const dpr = 1.25;
     const metrics = {
       ...measureTerminalMetrics({ fontFamily: 'monospace', fontSize: 13, ligatures: true }, dpr),
-      cellWidth: 7.6171875,
+      cellWidth: 8,
       cellHeight: 15,
       baseline: 12.5,
+      glyphScaleX: 1.05,
       fontSize: 13,
       dpr,
       ligatures: true,
     };
-    fake2d.fillText.mockClear();
+    const recorded: { text: string; x: number; y: number; a: number }[] = [];
+    fake2d.fillText.mockImplementation((text: string, x: number, y: number) => {
+      recorded.push({ text, x, y, a: fake2d.lastTransform.a });
+    });
     renderer.resize(329, 684, dpr);
     renderer.render(screen, metrics, renderTheme);
-    expect(fake2d.fillText).toHaveBeenCalled();
-    for (const call of fake2d.fillText.mock.calls) {
-      const x = call[1] as number;
-      const y = call[2] as number;
-      expect(x * dpr).toBeCloseTo(Math.round(x * dpr), 6);
-      expect(y * dpr).toBeCloseTo(Math.round(y * dpr), 6);
+    expect(recorded.length).toBeGreaterThan(0);
+    for (const call of recorded) {
+      const deviceX = call.x * call.a;
+      const deviceY = call.y * dpr;
+      expect(deviceX).toBeCloseTo(Math.round(deviceX), 6);
+      expect(deviceY).toBeCloseTo(Math.round(deviceY), 6);
+      expect(call.a).toBeCloseTo(dpr * metrics.glyphScaleX, 6);
     }
     renderer.dispose();
+  });
+
+  it('keeps glyph cell positions identical when selection styles split text runs', () => {
+    fake2d.measureText = vi.fn((text: string) => ({
+      width: text.length * 8.7890625,
+      fontBoundingBoxAscent: 12,
+      fontBoundingBoxDescent: 3,
+    })) as unknown as Fake2dContext['measureText'];
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 15, ligatures: true },
+      1,
+    );
+    expect(metrics.cellWidth).toBe(9);
+    const makeCells = (highlightMiddle: boolean) => [
+      {
+        text: 'A',
+        flags: 0,
+        fg: { r: 255, g: 255, b: 255 },
+        bg: { r: 0, g: 0, b: 0 },
+        selected: false,
+      },
+      {
+        text: 'B',
+        flags: 0,
+        fg: highlightMiddle ? { r: 0, g: 255, b: 0 } : { r: 255, g: 255, b: 255 },
+        bg: { r: 0, g: 0, b: 0 },
+        selected: false,
+      },
+      {
+        text: 'C',
+        flags: 0,
+        fg: { r: 255, g: 255, b: 255 },
+        bg: { r: 0, g: 0, b: 0 },
+        selected: false,
+      },
+    ];
+    const renderCalls = (highlightMiddle: boolean) => {
+      const frame = makeFrame();
+      frame.cols = 3;
+      frame.rows = 1;
+      frame.rowsData = [{ y: 0, dirty: true, cells: makeCells(highlightMiddle) }];
+      const screen = new TerminalScreen();
+      screen.applyFrame(frame);
+      const host = document.createElement('div');
+      const renderer = new TerminalCanvas2dRenderer(host);
+      const calls: { text: string; deviceX: number; scale: number }[] = [];
+      fake2d.fillText.mockImplementation((text: string, x: number) => {
+        calls.push({
+          text,
+          deviceX: x * fake2d.lastTransform.a,
+          scale: fake2d.lastTransform.a,
+        });
+      });
+      renderer.resize(200, 100, 1);
+      renderer.render(screen, metrics, renderTheme);
+      renderer.dispose();
+      return calls;
+    };
+    const naturalAdvance = 8.7890625;
+    const combined = renderCalls(false);
+    expect(combined.map((c) => c.text)).toEqual(['ABC']);
+    const glyphBInCombined = combined[0].deviceX + naturalAdvance * combined[0].scale;
+    const split = renderCalls(true);
+    expect(split.map((c) => c.text)).toEqual(['A', 'B', 'C']);
+    const glyphBInSplit = split[1].deviceX;
+    // 独立真值：无论是否因选中样式切分 run，B 都应落在第 1 列整数设备像素（9px）。
+    expect(glyphBInCombined).toBeCloseTo(9, 6);
+    expect(glyphBInSplit).toBeCloseTo(9, 6);
   });
 
   it('WebGL2 aligns textured quad vertices to integer device pixels without stretching tiles', () => {
@@ -350,9 +451,10 @@ describe('terminal renderers', () => {
     const dpr = 1.25;
     const metrics = {
       ...measureTerminalMetrics({ fontFamily: 'monospace', fontSize: 13, ligatures: true }, dpr),
-      cellWidth: 7.6171875,
+      cellWidth: 8,
       cellHeight: 15,
       baseline: 12.5,
+      glyphScaleX: 1.05,
       fontSize: 13,
       dpr,
       ligatures: true,
@@ -391,6 +493,79 @@ describe('terminal renderers', () => {
     }
     expect(quadCount).toBeGreaterThan(0);
     renderer.dispose();
+  });
+
+  it('renders block elements as crisp cell-filling rectangles instead of font glyphs', () => {
+    // 独立真值：Unicode Block Elements 以设备像素矩形填满单元格/半格；
+    // 15px Cascadia 网格 cellWidth=9/cellHeight=18 下块字符不再留 1px 抗锯齿缝。
+    expect(blockElementRects('█', 0, 0, 9, 18)).toEqual([{ x: 0, y: 0, w: 9, h: 18, alpha: 1 }]);
+    expect(blockElementRects('▀', 9, 0, 9, 18)).toEqual([{ x: 9, y: 0, w: 9, h: 9, alpha: 1 }]);
+    expect(blockElementRects('▄', 18, 0, 9, 18)).toEqual([{ x: 18, y: 9, w: 9, h: 9, alpha: 1 }]);
+    expect(blockElementRects('▌', 27, 0, 9, 18)).toEqual([{ x: 27, y: 0, w: 5, h: 18, alpha: 1 }]);
+    expect(blockElementRects('▐', 36, 0, 9, 18)).toEqual([{ x: 41, y: 0, w: 4, h: 18, alpha: 1 }]);
+    expect(blockElementRects('░', 0, 0, 10, 10)).toEqual([
+      { x: 0, y: 0, w: 10, h: 10, alpha: 0.25 },
+    ]);
+
+    const frame = makeFrame();
+    frame.cols = 3;
+    frame.rows = 1;
+    frame.rowsData = [
+      {
+        y: 0,
+        dirty: true,
+        cells: ['█', '▀', '▄'].map((text) => ({
+          text,
+          flags: 0,
+          fg: { r: 255, g: 255, b: 255 },
+          bg: { r: 0, g: 0, b: 0 },
+          selected: false,
+        })),
+      },
+    ];
+    const screen = new TerminalScreen();
+    screen.applyFrame(frame);
+    const metrics = {
+      cellWidth: 9,
+      cellHeight: 18,
+      baseline: 14,
+      glyphScaleX: 1,
+      fontFamily: 'monospace',
+      fontSize: 15,
+      dpr: 1,
+      ligatures: true,
+    };
+    const host = document.createElement('div');
+    const canvasRenderer = new TerminalCanvas2dRenderer(host);
+    const fills: { style: string; x: number; y: number; w: number; h: number }[] = [];
+    fake2d.fillRect.mockImplementation((x: number, y: number, w: number, h: number) => {
+      fills.push({ style: String(fake2d.fillStyle), x, y, w, h });
+    });
+    fake2d.fillText.mockClear();
+    canvasRenderer.resize(200, 100, 1);
+    canvasRenderer.render(screen, metrics, renderTheme);
+    expect(fake2d.fillText).not.toHaveBeenCalled();
+    expect(fills).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ style: 'rgb(255, 255, 255)', x: 0, y: 0, w: 9, h: 18 }),
+        expect.objectContaining({ style: 'rgb(255, 255, 255)', x: 9, y: 0, w: 9, h: 9 }),
+        expect.objectContaining({ style: 'rgb(255, 255, 255)', x: 18, y: 9, w: 9, h: 9 }),
+      ]),
+    );
+    canvasRenderer.dispose();
+
+    const webglHost = document.createElement('div');
+    const webglRenderer = new TerminalWebglRenderer(webglHost, () => {});
+    fake2d.fillText.mockClear();
+    fakeGl!.bufferData.mockClear();
+    webglRenderer.resize(200, 100, 1);
+    webglRenderer.render(screen, metrics, renderTheme);
+    expect(fake2d.fillText).not.toHaveBeenCalled();
+    const solidVertices = fakeGl!.bufferData.mock.calls
+      .map((call) => call[1])
+      .filter((value): value is Float32Array => value instanceof Float32Array);
+    expect(solidVertices.some((vertices) => vertices.length >= 3 * 48)).toBe(true);
+    webglRenderer.dispose();
   });
 
   it('Canvas2D groups ligature runs, styles cells and draws cursor', () => {
@@ -446,7 +621,15 @@ describe('terminal renderers', () => {
       cursor: '#ff0',
       selection: '#00f',
     });
-    expect(fakeGl?.drawArrays.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(fake2d.fillText).toHaveBeenCalled();
+    const runCall = fake2d.fillText.mock.calls.find((call) => call[0] === '=>');
+    expect(runCall).toBeDefined();
+    expect(runCall?.[1]).toBeCloseTo(1 / metrics.glyphScaleX, 6);
+    expect(fake2d.setTransform).toHaveBeenCalledWith(metrics.glyphScaleX, 0, 0, 1, 0, 0);
+    const gl = fakeGl!;
+    expect(gl.texParameteri).toHaveBeenCalledWith(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    expect(gl.texParameteri).toHaveBeenCalledWith(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    expect(gl.drawArrays.mock.calls.length).toBeGreaterThanOrEqual(2);
     const atlasTexts = fake2d.fillText.mock.calls.map((call) => call[0]);
     expect(atlasTexts).toContain('=>');
     // 文本图集使用局部 texSubImage2D 上传新增 tile，不再整张 canvas 重传 16 MiB。
@@ -686,6 +869,7 @@ describe('terminal renderers', () => {
       cellWidth: 14,
       cellHeight: 30,
       baseline: 25,
+      glyphScaleX: 1,
       fontFamily: 'monospace',
       fontSize: 24,
       dpr: 1,
@@ -926,6 +1110,346 @@ describe('terminal renderers', () => {
     expect(runs).toHaveLength(2);
     expect(runs[0]).toMatchObject({ x: 0, columns: 1, text: 'A' });
     expect(runs[1]).toMatchObject({ x: 3, columns: 1, text: 'B' });
+  });
+
+  it('renders box drawing glyphs as contiguous integer-pixel geometry', () => {
+    // 独立真值：9×18 设备像素网格下 heavy 线宽 4px（与 PowerShell 4px 实色竖杠一致），
+    // light 线宽 2px；相邻行的 `┃` 上下无缝，`╹`（heavy up）占上半格作为底端帽。
+    expect(boxDrawingRects('┃', 0, 0, 9, 18)).toEqual([{ x: 3, y: 0, w: 4, h: 18, alpha: 1 }]);
+    expect(boxDrawingRects('┃', 0, 18, 9, 18)).toEqual([{ x: 3, y: 18, w: 4, h: 18, alpha: 1 }]);
+    expect(boxDrawingRects('╹', 0, 0, 9, 18)).toEqual([{ x: 3, y: 0, w: 4, h: 9, alpha: 1 }]);
+    expect(boxDrawingRects('─', 0, 0, 9, 18)).toEqual([{ x: 0, y: 8, w: 9, h: 2, alpha: 1 }]);
+    expect(boxDrawingRects('│', 0, 0, 9, 18)).toEqual([{ x: 4, y: 0, w: 2, h: 18, alpha: 1 }]);
+    expect(boxDrawingRects('╴', 0, 0, 9, 18)).toEqual([{ x: 0, y: 8, w: 5, h: 2, alpha: 1 }]);
+    // 未列入 ARMS 的双线等字符回退字体；几何判定须与几何矩形是否可产出保持一致。
+    expect(isGeometricGlyphText('┃')).toBe(true);
+    expect(isGeometricGlyphText('█')).toBe(true);
+    expect(isGeometricGlyphText('═')).toBe(false);
+    expect(boxDrawingRects('═', 0, 0, 9, 18)).toBeNull();
+
+    const frame = makeFrame();
+    frame.cols = 2;
+    frame.rows = 2;
+    frame.cursor = { ...frame.cursor, visible: false };
+    frame.rowsData = [0, 1].map((y) => ({
+      y,
+      dirty: true,
+      cells: ['┃', '╹'].map((text) => ({
+        text,
+        flags: 0,
+        fg: { r: 118, g: 153, b: 254 },
+        bg: { r: 8, g: 8, b: 8 },
+        selected: false,
+      })),
+    }));
+    const screen = new TerminalScreen();
+    screen.applyFrame(frame);
+    const metrics = {
+      cellWidth: 9,
+      cellHeight: 18,
+      baseline: 14,
+      glyphScaleX: 1,
+      fontFamily: 'monospace',
+      fontSize: 15,
+      dpr: 1,
+      ligatures: true,
+    };
+    const host = document.createElement('div');
+    const renderer = new TerminalCanvas2dRenderer(host);
+    const fills: { style: string; x: number; y: number; w: number; h: number }[] = [];
+    fake2d.fillRect.mockImplementation((x: number, y: number, w: number, h: number) => {
+      fills.push({ style: String(fake2d.fillStyle), x, y, w, h });
+    });
+    fake2d.fillText.mockClear();
+    renderer.resize(100, 100, 1);
+    renderer.render(screen, metrics, renderTheme);
+    expect(fake2d.fillText).not.toHaveBeenCalled();
+    expect(fills).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          style: 'rgb(118, 153, 254)',
+          x: 3,
+          y: 0,
+          w: 4,
+          h: 18,
+        }),
+        expect.objectContaining({
+          style: 'rgb(118, 153, 254)',
+          x: 12,
+          y: 18,
+          w: 4,
+          h: 9,
+        }),
+      ]),
+    );
+    renderer.dispose();
+  });
+
+  it('covers wide characters with a 2-cell cursor and redraws the glyph inverted', () => {
+    const makeWideScreen = (cursorX: number, wideTail: boolean) => {
+      const frame = makeFrame();
+      frame.cols = 4;
+      frame.rows = 1;
+      frame.cursor = {
+        ...frame.cursor,
+        viewportX: cursorX,
+        viewportY: 0,
+        viewportHasValue: true,
+        wideTail,
+        visible: true,
+        blinking: false,
+        style: 'block',
+      };
+      frame.rowsData = [
+        {
+          y: 0,
+          dirty: true,
+          cells: ['A', '果', '', 'B'].map((text) => ({
+            text,
+            flags: 0,
+            fg: { r: 255, g: 255, b: 255 },
+            bg: { r: 10, g: 20, b: 30 },
+            selected: false,
+          })),
+        },
+      ];
+      const screen = new TerminalScreen();
+      screen.applyFrame(frame);
+      return screen;
+    };
+    const metrics = {
+      cellWidth: 9,
+      cellHeight: 18,
+      baseline: 14,
+      glyphScaleX: 1,
+      fontFamily: 'monospace',
+      fontSize: 15,
+      dpr: 1,
+      ligatures: true,
+    };
+    expect(
+      resolveCursorSpan(
+        makeWideScreen(1, false).rowsData[0].cells,
+        makeWideScreen(1, false).cursor,
+      ),
+    ).toMatchObject({ col: 1, columns: 2 });
+    expect(
+      resolveCursorSpan(makeWideScreen(2, true).rowsData[0].cells, makeWideScreen(2, true).cursor),
+    ).toMatchObject({ col: 1, columns: 2 });
+
+    // 宽 emoji（🚀 U+1F680 等）与区域指示符按 2 列处理，首格/尾格光标覆盖 2 格。
+    expect(textColumns('🚀')).toBe(2);
+    expect(textColumns('🇨🇳')).toBe(4);
+    const emojiCells = ['A', '🚀', '', 'B'].map((text) => ({
+      text,
+      flags: 0,
+      fg: { r: 255, g: 255, b: 255 },
+      bg: { r: 0, g: 0, b: 0 },
+      selected: false,
+    }));
+    const emojiCursor = makeWideScreen(1, false).cursor;
+    expect(resolveCursorSpan(emojiCells, emojiCursor)).toMatchObject({ col: 1, columns: 2 });
+    expect(
+      resolveCursorSpan(emojiCells, { ...emojiCursor, viewportX: 2, wideTail: true }),
+    ).toMatchObject({ col: 1, columns: 2 });
+
+    for (const [cursorX, wideTail] of [
+      [1, false],
+      [2, true],
+    ] as const) {
+      const screen = makeWideScreen(cursorX, wideTail);
+      const host = document.createElement('div');
+      const renderer = new TerminalCanvas2dRenderer(host);
+      const rects: { style: string; x: number; y: number; w: number; h: number; seq: number }[] =
+        [];
+      const texts: { text: string; style: string; seq: number }[] = [];
+      let seq = 0;
+      fake2d.fillRect.mockImplementation((x: number, y: number, w: number, h: number) => {
+        rects.push({ style: String(fake2d.fillStyle), x, y, w, h, seq: seq++ });
+      });
+      fake2d.fillText.mockImplementation((text: string) => {
+        texts.push({ text, style: String(fake2d.fillStyle), seq: seq++ });
+      });
+      renderer.resize(100, 100, 1);
+      renderer.render(screen, metrics, renderTheme);
+      const cursorRect = rects.find(
+        (rect) =>
+          rect.style === 'rgb(255, 255, 0)' &&
+          rect.x === 9 &&
+          rect.y === 0 &&
+          rect.w === 18 &&
+          rect.h === 18,
+      );
+      expect(cursorRect).toBeDefined();
+      const invertedGlyph = texts.find(
+        (entry) =>
+          entry.text === '果' &&
+          entry.style === 'rgb(10, 20, 30)' &&
+          entry.seq > (cursorRect?.seq ?? Number.MAX_SAFE_INTEGER),
+      );
+      expect(invertedGlyph).toBeDefined();
+      renderer.dispose();
+    }
+  });
+
+  it('WebGL2 draws inverted wide cursor glyph after the 2-cell cursor block', () => {
+    const frame = makeFrame();
+    frame.cols = 4;
+    frame.rows = 1;
+    frame.cursor = {
+      ...frame.cursor,
+      viewportX: 1,
+      viewportY: 0,
+      viewportHasValue: true,
+      wideTail: false,
+      visible: true,
+      blinking: false,
+      style: 'block',
+    };
+    frame.rowsData = [
+      {
+        y: 0,
+        dirty: true,
+        cells: ['A', '果', '', 'B'].map((text) => ({
+          text,
+          flags: 0,
+          fg: { r: 255, g: 255, b: 255 },
+          bg: { r: 10, g: 20, b: 30 },
+          selected: false,
+        })),
+      },
+    ];
+    const screen = new TerminalScreen();
+    screen.applyFrame(frame);
+    const metrics = {
+      cellWidth: 9,
+      cellHeight: 18,
+      baseline: 14,
+      glyphScaleX: 1,
+      fontFamily: 'monospace',
+      fontSize: 15,
+      dpr: 1,
+      ligatures: true,
+    };
+    const host = document.createElement('div');
+    const renderer = new TerminalWebglRenderer(host, () => {});
+    renderer.resize(100, 100, 1);
+    fakeGl!.bufferData.mockClear();
+    fake2d.fillText.mockClear();
+    renderer.render(screen, metrics, renderTheme);
+    expect(fake2d.fillText.mock.calls.some((call) => call[0] === '果')).toBe(true);
+    const batches = fakeGl!.bufferData.mock.calls
+      .map((call) => call[1])
+      .filter((value): value is Float32Array => value instanceof Float32Array);
+    const cursorBatchIndex = batches.findIndex((vertices) =>
+      Array.from({ length: vertices.length / 8 }, (_, vertex) => vertex * 8).some(
+        (offset) =>
+          Math.abs(vertices[offset + 4] - 1) < 0.001 &&
+          Math.abs(vertices[offset + 5] - 1) < 0.001 &&
+          Math.abs(vertices[offset + 6]) < 0.001 &&
+          vertices[offset + 8] - vertices[offset] === 18,
+      ),
+    );
+    expect(cursorBatchIndex).toBeGreaterThanOrEqual(0);
+    const invertedBatch = batches
+      .slice(cursorBatchIndex + 1)
+      .find((vertices) =>
+        Array.from({ length: vertices.length / 8 }, (_, vertex) => vertex * 8).some(
+          (offset) =>
+            Math.abs(vertices[offset + 4] - 10 / 255) < 0.001 &&
+            Math.abs(vertices[offset + 5] - 20 / 255) < 0.001 &&
+            Math.abs(vertices[offset + 6] - 30 / 255) < 0.001 &&
+            (vertices[offset + 2] !== 0 || vertices[offset + 3] !== 0),
+        ),
+      );
+    expect(invertedBatch).toBeDefined();
+    renderer.dispose();
+  });
+
+  it('prepares cursor glyph tiles before rendering so atlas overflow cannot corrupt a frame', () => {
+    const host = document.createElement('div');
+    const renderer = new TerminalWebglRenderer(host, () => {});
+    const metrics = {
+      cellWidth: 9,
+      cellHeight: 15,
+      baseline: 12,
+      glyphScaleX: 1,
+      fontFamily: 'monospace',
+      fontSize: 13,
+      dpr: 1,
+      ligatures: true,
+    };
+    renderer.resize(1600, 160, 1);
+
+    // 120 行各用不同的 128 字符文本，生成 120 个缓存键不同的 1026×17 tile，
+    // 逐行占满 2048 图集（最后一行位于 y=2023，行内剩余宽 1022px）。
+    const fillFrame = makeFrame();
+    fillFrame.cols = 128;
+    fillFrame.rows = 120;
+    fillFrame.cursor = { ...fillFrame.cursor, visible: false };
+    fillFrame.rowsData = Array.from({ length: 120 }, (_, y) => {
+      const rowText = `${String(y).padStart(3, '0')}${'A'.repeat(125)}`;
+      return {
+        y,
+        dirty: true,
+        cells: Array.from(rowText, (text) => ({
+          text,
+          flags: 0,
+          fg: { r: 255, g: 255, b: 255 },
+          bg: { r: 0, g: 0, b: 0 },
+          selected: false,
+        })),
+      };
+    });
+    const fillScreen = new TerminalScreen();
+    fillScreen.applyFrame(fillFrame);
+    renderer.render(fillScreen, metrics, renderTheme);
+    expect(fakeGl!.texSubImage2D).toHaveBeenCalledTimes(120);
+    const lastFillUpload = fakeGl!.texSubImage2D.mock.calls.at(-1);
+    expect(lastFillUpload?.[3]).toBe(2023);
+    expect((lastFillUpload?.[6] as HTMLCanvasElement).width).toBe(1026);
+
+    // 目标帧文本 run 宽 1018 可放进最后一行剩余 1022px；游标 'A' 单字 tile 宽 10 放不下，
+    // 追加时触发图集重置。若游标 tile 未在 prepare 阶段预打包，重置会清掉本帧待上传文本 tile。
+    const targetFrame = makeFrame();
+    targetFrame.cols = 127;
+    targetFrame.rows = 1;
+    targetFrame.cursor = {
+      ...targetFrame.cursor,
+      viewportX: 0,
+      viewportY: 0,
+      viewportHasValue: true,
+      wideTail: false,
+      visible: true,
+      blinking: false,
+      style: 'block',
+    };
+    targetFrame.rowsData = [
+      {
+        y: 0,
+        dirty: true,
+        cells: Array.from({ length: 127 }, () => ({
+          text: 'A',
+          flags: 0,
+          fg: { r: 255, g: 255, b: 255 },
+          bg: { r: 0, g: 0, b: 0 },
+          selected: false,
+        })),
+      },
+    ];
+    const targetScreen = new TerminalScreen();
+    targetScreen.applyFrame(targetFrame);
+    fakeGl!.texSubImage2D.mockClear();
+    renderer.render(targetScreen, metrics, renderTheme);
+    const uploadedWidths = fakeGl!.texSubImage2D.mock.calls.map(
+      (call) => (call[6] as HTMLCanvasElement).width,
+    );
+    expect(uploadedWidths).toEqual([10, 1018]);
+    expect(fakeGl!.texSubImage2D.mock.calls.map((call) => [call[2], call[3]])).toEqual([
+      [0, 0],
+      [10, 0],
+    ]);
+    renderer.dispose();
   });
 
   it('factory selects WebGL2 when available and falls back to Canvas2D', () => {
