@@ -40,6 +40,8 @@ import {
 import { validateNotes } from "./release/notes.mjs";
 import { resolveTagRefs, tagRefArgs } from "./release/tag-refs.mjs";
 import { applyPerfTelemetryBuildEnv } from "./release/build-env.mjs";
+import { fetchWithRetry } from "./release/fetch.mjs";
+import { ensureNodeProxy } from "./lib/proxy-env.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ADLO_ROOT = resolve(HERE, "..");
@@ -562,27 +564,16 @@ async function verify(tag) {
   }
 }
 
-/** 发布后立刻校验时，CDN 可能还缓存着「资产不存在」的 404 —— 重试几轮再判失败。 */
-async function fetchWithRetry(url, options = {}, attempts = 6, delayMs = 20_000) {
-  let lastError = "unknown error";
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    try {
-      const response = await fetch(url, { redirect: "follow", ...options });
-      if (response.ok) {
-        return response;
-      }
-      lastError = `HTTP ${response.status}`;
-    } catch (error) {
-      lastError = error.message;
-    }
-    if (attempt < attempts) {
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs));
-    }
-  }
-  throw new Error(lastError);
-}
-
 const command = process.argv[2];
+const isMain =
+  Boolean(process.argv[1]) &&
+  resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
+if (isMain) {
+  const proxy = ensureNodeProxy({ repoRoot: REPO_ROOT, env: process.env, argv: process.argv });
+  if (proxy.reexec) {
+    process.exit(proxy.status);
+  }
+}
 if (command === "bump") {
   bump(process.argv[3]);
 } else if (command === "build") {

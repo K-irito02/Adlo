@@ -12,6 +12,8 @@ import {
   decodeUpdaterPubkey,
   inspectManifestVersion,
   inspectVersions,
+  probeReleaseEndpoints,
+  RELEASE_NETWORK_ENDPOINTS,
   resolvePasswordConflict,
   resolveSigningConfig,
 } from "./release/preflight.mjs";
@@ -117,6 +119,7 @@ test("CLI never prints signing key content, path or password sentinels", () => {
       TAURI_SIGNING_PRIVATE_KEY: "REVIEW_SENTINEL_KEY_CONTENT",
       TAURI_SIGNING_PRIVATE_KEY_PATH: "REVIEW_SENTINEL_KEY_PATH",
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "REVIEW_SENTINEL_PASSWORD",
+      ADL_PREFLIGHT_SKIP_NETWORK: "1",
     },
   });
   const output = `${result.stdout}\n${result.stderr}`;
@@ -145,6 +148,7 @@ const cleanInput = () => ({
   },
   manifest: { version: "0.1.0", error: null },
   publishedManifest: { version: "0.1.0", error: null },
+  network: { ok: true, results: [], failures: [] },
 });
 
 test("collects a clean preflight with stale artifacts as warnings", () => {
@@ -152,6 +156,7 @@ test("collects a clean preflight with stale artifacts as warnings", () => {
   assert.equal(result.ok, true);
   assert.deepEqual(result.blockers, []);
   assert.ok(result.warnings.some((warning) => warning.includes("stale artifact")));
+  assert.deepEqual(result.network, { ok: true, results: [], failures: [] });
 });
 
 /**
@@ -282,6 +287,43 @@ test("blocks unauthenticated gh and missing Gitee token", () => {
   assert.equal(result.ok, false);
   assert.ok(result.blockers.some((blocker) => blocker.includes("gh is not authenticated")));
   assert.ok(result.blockers.some((blocker) => blocker.includes("GITEE_TOKEN")));
+});
+
+test("blocks when Node fetch cannot reach release endpoints and names the proxy fix", () => {
+  const input = cleanInput();
+  input.network = {
+    ok: false,
+    results: [],
+    failures: [{ name: "github manifest", error: "fetch failed (ECONNRESET)" }],
+  };
+  const result = collectPreflight(input);
+  assert.equal(result.ok, false);
+  const blocker = result.blockers.find((entry) => entry.includes("Node fetch cannot reach"));
+  assert.ok(blocker);
+  assert.match(blocker, /github manifest: fetch failed \(ECONNRESET\)/);
+  assert.match(blocker, /NODE_USE_ENV_PROXY=1/);
+});
+
+test("probeReleaseEndpoints treats any HTTP status as reachable and reports network errors", async () => {
+  assert.ok(RELEASE_NETWORK_ENDPOINTS.some((entry) => entry.url.includes("github.com")));
+  assert.ok(RELEASE_NETWORK_ENDPOINTS.some((entry) => entry.url.includes("gitee.com")));
+  const reachable = await probeReleaseEndpoints({
+    endpoints: [{ name: "probe", url: "https://example.test/manifest" }],
+    fetchImpl: async () => ({ status: 404 }),
+  });
+  assert.equal(reachable.ok, true);
+  assert.equal(reachable.results[0].status, 404);
+
+  const failed = await probeReleaseEndpoints({
+    endpoints: [{ name: "probe", url: "https://example.test/manifest" }],
+    fetchImpl: async () => {
+      const error = new Error("fetch failed");
+      error.cause = { code: "ENOTFOUND" };
+      throw error;
+    },
+  });
+  assert.equal(failed.ok, false);
+  assert.match(failed.failures[0].error, /fetch failed \(ENOTFOUND\)/);
 });
 
 test("decodes the updater pubkey and extracts the minisign key id", () => {

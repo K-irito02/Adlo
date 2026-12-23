@@ -20,10 +20,12 @@ import {
   decodeUpdaterPubkey,
   inspectManifestVersion,
   inspectVersions,
+  probeReleaseEndpoints,
   resolveArchiveRoot,
   resolvePasswordConflict,
   resolveSigningConfig,
 } from "./release/preflight.mjs";
+import { ensureNodeProxy } from "./lib/proxy-env.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ADLO_ROOT = resolve(HERE, "..");
@@ -271,7 +273,7 @@ function testSign(keyPath, password) {
   }
 }
 
-function main() {
+async function main() {
   const versions = inspectVersions(REPO_ROOT);
   const password = resolvePasswordConflict(
     process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? "",
@@ -288,6 +290,8 @@ function main() {
     gitState.head,
     referenceCommitMs(versions.versions.tauri),
   );
+  const network =
+    process.env.ADL_PREFLIGHT_SKIP_NETWORK === "1" ? undefined : await probeReleaseEndpoints();
 
   const workDir = mkdtempSync(join(tmpdir(), "adl-preflight-key-"));
   let report;
@@ -307,6 +311,7 @@ function main() {
       gh: inspectGh(),
       manifest: inspectManifestVersion(REPO_ROOT),
       publishedManifest: inspectPublishedManifest(),
+      network,
     });
   } finally {
     rmSync(workDir, { recursive: true, force: true });
@@ -318,10 +323,12 @@ function main() {
 const isMain =
   process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 if (isMain) {
-  try {
-    main();
-  } catch (error) {
+  const proxy = ensureNodeProxy({ repoRoot: REPO_ROOT, env: process.env, argv: process.argv });
+  if (proxy.reexec) {
+    process.exit(proxy.status);
+  }
+  main().catch((error) => {
     console.error(`[release-preflight] ${error.message}`);
     process.exit(1);
-  }
+  });
 }

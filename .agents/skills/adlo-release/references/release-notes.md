@@ -44,7 +44,8 @@ gh pr list --repo K-irito02/Adlo --state merged --base main `
 git log v0.1.0..HEAD --pretty=format:"%h %s" > $env:TEMP\release-range.log
 
 # ④ 事项摘要（最好用的一手素材：已是用户语言，含根因与修复范围）
-#    docs/root-cause-to-close/YYYY-MM/README.md 与 docs/architecture/deepening/YYYY-MM/README.md 的摘要列 + 本期 progress 文件的「根因 / 修复」段
+#    docs/root-cause-to-close/YYYY-MM/README.md 与 docs/architecture/deepening/YYYY-MM/README.md 的摘要列 + 本期 progress 的「根因 / 修复」段
+#    采集报告的进度摘要只收录 `<tag>..HEAD` 实际改动过的进度文件（首版除外），上一版已发布的事项不会混入
 ```
 
 - 四条都跑；`gh` 无权限/无结果时不要编造，只用能查到的来源归纳；来源缺口写进 release commit 正文或发版记录，**不写进用户可见的发布说明草稿**（发布公告不写查询过程说明）。

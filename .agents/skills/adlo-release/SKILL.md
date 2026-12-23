@@ -28,13 +28,13 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 | 签名密码 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`（环境或 HKCU；`setx` 后无需重开终端） |
 | Gitee 令牌 | `GITEE_TOKEN`（仓库读写 + 发行版权限；长度是外部易变事实，不写死） |
 | GitHub CLI | `gh auth status` 已登录 |
-| 网络/磁盘 | `pnpm --dir adlo run probe:net`；release 构建建议剩余 ≥ 25 GB |
+| 网络/磁盘 | `pnpm --dir adlo run probe:net`（release 脚本自动读取 git `http.proxy` 并以 `NODE_USE_ENV_PROXY=1` 重启自身，无需手工配代理环境变量）；release 构建建议剩余 ≥ 25 GB |
 
 私钥丢失 = 已安装用户永远收不到更新；泄露 = 通道被接管。备份两份离线介质，别进仓库。
 
 ## 正式发布
 
-1. **环境**：先运行 `pnpm --dir adlo run release:preflight`（只读检查三处版本、`release/latest.json` 是否落后于 Gitee `main`、Git/双远程、签名配置、磁盘与旧产物——旧产物会逐个列出路径）；确认 `git status --short` 干净、分支正确、`git pull --ff-only`；`dev:stop`；确认目标 `X.Y.Z`（tag `vX.Y.Z`）。
+1. **环境**：先运行 `pnpm --dir adlo run release:preflight`（只读检查三处版本、`release/latest.json` 是否落后于 Gitee `main`、Git/双远程、签名配置、磁盘与旧产物——旧产物会逐个列出路径；并用与 verify 相同的 Node fetch 路径探测 GitHub/Gitee 发布端点，代理配置异常会在此提前阻塞）；确认 `git status --short` 干净、分支正确、`git pull --ff-only`；`dev:stop`；确认目标 `X.Y.Z`（tag `vX.Y.Z`）。
    清单比较以 Gitee `main` 为准：本地清单停在上一个已发布版本是正常状态，bump 后重跑 preflight 仍应通过；只有本地清单低于 Gitee `main` 才报未合并。
    拉取 Gitee 用 `git fetch gitee main --no-tags`：`git fetch --all --tags` 会因本地与 Gitee 的 `models-v1` 标签对象不同被拒（该标签不可覆盖）。
 2. **tag 预检**：`git ls-remote --tags origin vX.Y.Z` + Gitee「标签」页。已存在且不是本次 HEAD 就先删
@@ -42,8 +42,8 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 3. **门禁**：日常 `pnpm --dir adlo/frontend run check:changed` + `pnpm --dir adlo run cargo:clippy`；
    打包前 `pnpm --dir adlo run check:all` + 双端验证，**先获用户批准**。
    **双端验证（发布态最小完成标准，证据写入发版记录）**：
-   1. 浏览器：先设 `$env:VITE_ADL_SKIP_FIRST_RUN='1'`（仅 DEV 生效，跳过首次运行准备）再 `pnpm --dir adlo run dev:preview`（打印本地 URL），`node adlo/scripts/ui-probe.mjs --url <URL> --wait-for "#app .adl-rightpanel" --selector "#app .adl-shell" --props display,width,height --eval-json "({ rightPanel: Boolean(document.querySelector('#app .adl-rightpanel')), textLen: (document.body.innerText || '').trim().length })"` 读到壳尺寸且右侧面板/正文已挂载（只等 `#app .adl-shell` 会在启动层/空壳就返回假通过）；
-   2. 桌面：`pnpm --dir adlo run dev:tauri`（安装版运行中或需隔离数据/调试端口时加 `ADL_INSTANCE_ID=<临时名>`），从 `[adl-run] cdp=` / `dev:status` 取 CDP 端口与 `health=ok`，`node adlo/scripts/ui-probe.mjs --attach <端口> --wait-for "#app .adl-rightpanel" --selector "#app .adl-shell" --props display,width,height --eval-json "({ rightPanel: Boolean(document.querySelector('#app .adl-rightpanel')), textLen: (document.body.innerText || '').trim().length })"` 同上；
+   1. 浏览器：先设 `$env:VITE_ADL_SKIP_FIRST_RUN='1'`（仅 DEV 生效，跳过首次运行准备）再 `pnpm --dir adlo run dev:preview`，然后跑 `pnpm --dir adlo run dev:wait -- --mode preview` 等就绪（输出 `[dev:wait] ready mode=preview url=... health=ok`；`dev:preview` 不打印 `[adl-run] frontend ready`，判据是 marker + Vite 端口 + ad-server `/health`），`node adlo/scripts/ui-probe.mjs --url <URL> --wait-for "#app .adl-rightpanel" --selector "#app .adl-shell" --props display,width,height --eval-json "({ rightPanel: Boolean(document.querySelector('#app .adl-rightpanel')), textLen: (document.body.innerText || '').trim().length })"` 读到壳尺寸且右侧面板/正文已挂载（只等 `#app .adl-shell` 会在启动层/空壳就返回假通过）；
+   2. 桌面：`pnpm --dir adlo run dev:tauri`（安装版运行中或需隔离数据/调试端口时加 `ADL_INSTANCE_ID=<临时名>`），然后跑 `pnpm --dir adlo run dev:wait -- --mode tauri --timeout 300000` 等到前端与自有 CDP 就绪（输出 `[dev:wait] ready mode=tauri url=... cdp=<端口> owner=<归属>`；`[adl-run] cdp=` 在桌面编译/窗口加载前就会打印，不能单凭它连接），`node adlo/scripts/ui-probe.mjs --attach <端口> --wait-for "#app .adl-rightpanel" --selector "#app .adl-shell" --props display,width,height --eval-json "({ rightPanel: Boolean(document.querySelector('#app .adl-rightpanel')), textLen: (document.body.innerText || '').trim().length })"` 同上；
    3. 对照本次发布说明的新功能/修复抽检 1–2 项，确认两端行为一致；
    4. `pnpm --dir adlo run dev:stop` → `dev:status` 确认端口释放。启动与排障细节见技能 `run-project-surfaces`。
 4. **升版本号（三处）**：
@@ -150,6 +150,8 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 | `push:both` 说「两端都已在目标提交上」 | 正常：没有可推内容，门禁也没跑。确认本地确有新提交后再看 |
 | 构建或门禁报 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` | 宿主拦批量删除；`release:build` 已先把 `frontend/dist` 改名移出，别处用 rename 代替 delete（[agent-products.md](../../../docs/agents/agent-products.md)） |
 | `gh` 登录超时 / 未登录 | `gh` 不读 git 的 `http.proxy`：设 `HTTPS_PROXY` / `HTTP_PROXY` 后 `gh auth login`；`release:preflight` 已检查登录与 `GITEE_TOKEN` |
+| `release:verify` 报 `fetch failed` 但 `gh`/`git` 正常 | release 脚本会自动读取 git `http.proxy` 并以 `NODE_USE_ENV_PROXY=1` 重启自身；若仍失败，设 `HTTPS_PROXY` / `HTTP_PROXY` 后重跑（Node fetch 不自动读 git 代理，`release:preflight` 的网络探测本应提前报出） |
+| 双端验证 `ui-probe --attach` 报 `CDP target not ready` 或等待超时 | 桌面仍在编译/窗口未加载：先跑 `pnpm --dir adlo run dev:wait -- --mode tauri --timeout 300000`（预览用 `--mode preview`）等到 `[dev:wait] ready` 后再 probe；不要凭 `[adl-run] cdp=` 出现就连接 |
 | gh 查不到关闭 issue / 合并 PR | 先 `gh auth status`；确认 `closed:>=` / `merged:>=` 用的是 tag 日期往前一天；仍为空就只用 `git log` 归纳，并把来源缺口写进 release commit 正文或发版记录（不写进用户可见的发布说明） |
 | 仓库还没有 tag（首版） | 日期取首个提交，草稿注明「首个版本」；不要编造「相比上版」的措辞 |
 | tag 已存在但 Release 不存在 | `gh` 会复用旧 tag；先删 tag 再发 |

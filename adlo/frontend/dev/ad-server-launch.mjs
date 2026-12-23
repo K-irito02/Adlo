@@ -218,6 +218,7 @@ function startVite(adServerBaseUrl, logFlags, frontendPort, runHost) {
         launcherPid: process.pid,
       });
       currentMarker = { path, owner };
+      log('wait for Vite + ad-server health with: pnpm run dev:wait -- --mode preview');
     } catch (error) {
       warn(`failed to write dev-instance.json: ${error.message}`);
     }

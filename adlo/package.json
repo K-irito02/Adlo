@@ -9,6 +9,7 @@
     "dev:tauri": "node ./scripts/run-project-surface.mjs tauri",
     "dev:preview": "node ./frontend/dev/ad-server-launch.mjs",
     "dev:status": "node ./scripts/dev-status.mjs",
+    "dev:wait": "node ./scripts/dev-ready.mjs",
     "dev:stop": "node ./scripts/stop-project-surface.mjs",
     "prototype:serve": "node ./scripts/serve-prototype.mjs",
     "prototype:stop": "node ./scripts/stop-prototype.mjs",

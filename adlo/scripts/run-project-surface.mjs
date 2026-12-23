@@ -241,7 +241,10 @@ async function main() {
   const cdpPort = appEnv.ADL_WEBVIEW_DEBUG_PORT;
   if (cdpPort && process.env.ADL_WEBVIEW_DEBUG_PORT !== cdpPort) {
     // 显式提示，避免 agent/用户继续按 9333 去连。
-    console.log(`[adl-run] cdp=${cdpPort}（CDP 调试端口，按工作树派生；连之前先核对归属）`);
+    console.log(
+      `[adl-run] cdp=${cdpPort}（CDP 调试端口，按工作树派生；编译/窗口就绪后连接，` +
+        "可用 `pnpm run dev:wait -- --mode tauri` 等待；连之前先核对归属）",
+    );
   }
 
   pruneStaleBuildScriptOutputs();

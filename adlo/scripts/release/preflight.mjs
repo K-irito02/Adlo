@@ -71,6 +71,57 @@ export function inspectManifestVersion(root) {
   }
 }
 
+export const RELEASE_NETWORK_ENDPOINTS = [
+  {
+    name: "github manifest",
+    url: "https://github.com/K-irito02/Adlo/releases/latest/download/latest.json",
+  },
+  {
+    name: "gitee manifest",
+    url: "https://gitee.com/K_irito/Adlo/raw/main/release/latest.json",
+  },
+];
+
+/**
+ * 用与 `release:verify` 相同的 Node fetch 路径探测发布端点是否可达。
+ * 任意 HTTP 状态码都算可达（404/401 也证明 TLS/代理/路由正常）；只有网络层异常才算失败。
+ */
+export async function probeReleaseEndpoints({
+  endpoints = RELEASE_NETWORK_ENDPOINTS,
+  timeoutMs = 8_000,
+  fetchImpl = fetch,
+} = {}) {
+  const results = await Promise.all(
+    endpoints.map(async (endpoint) => {
+      try {
+        const response = await fetchImpl(endpoint.url, {
+          redirect: "follow",
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        return {
+          name: endpoint.name,
+          url: endpoint.url,
+          status: response.status,
+          ok: true,
+          error: null,
+        };
+      } catch (error) {
+        return {
+          name: endpoint.name,
+          url: endpoint.url,
+          status: null,
+          ok: false,
+          error: error?.cause?.code
+            ? `${error.message} (${error.cause.code})`
+            : String(error?.message ?? error),
+        };
+      }
+    }),
+  );
+  const failures = results.filter((result) => !result.ok);
+  return { ok: failures.length === 0, results, failures };
+}
+
 export function resolveSigningConfig(env, userProfile) {
   const profile = env.USERPROFILE ?? userProfile;
   const defaultKey = profile ? join(profile, ".tauri", "adlo.key") : null;
@@ -166,6 +217,7 @@ export function collectPreflight({
   gh,
   manifest,
   publishedManifest,
+  network,
 }) {
   const blockers = [];
   const warnings = [];
@@ -194,6 +246,15 @@ export function collectPreflight({
       );
     }
     if (gh.giteeToken !== true) blockers.push("GITEE_TOKEN is not set");
+  }
+  if (network && !network.ok) {
+    const detail = network.failures
+      .map((failure) => `${failure.name}: ${failure.error ?? "unreachable"}`)
+      .join("; ");
+    blockers.push(
+      `Node fetch cannot reach release endpoints (${detail}); ` +
+        "configure git http.proxy or set HTTPS_PROXY / HTTP_PROXY (scripts set NODE_USE_ENV_PROXY=1 automatically)",
+    );
   }
   if (disk.freeBytes < disk.minBytes) {
     blockers.push(
@@ -266,6 +327,7 @@ export function collectPreflight({
     archive,
     tag: tag ?? null,
     gh: gh ?? null,
+    network: network ?? null,
   };
 }
 

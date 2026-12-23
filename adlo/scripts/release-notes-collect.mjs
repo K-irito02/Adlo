@@ -26,6 +26,7 @@ const PROGRESS_ROOTS = [
   { label: "root-cause-to-close", path: "docs/root-cause-to-close" },
   { label: "architecture/deepening", path: "docs/architecture/deepening" },
 ];
+const PROGRESS_ROOT_PATHS = PROGRESS_ROOTS.map((root) => root.path);
 
 /** tag 日期往前一天作为 issue / PR 查询起点，避免时区或边界漏项。 */
 export function computeSinceDate(isoDate) {
@@ -149,16 +150,30 @@ function monthDirectories(rootDir, minMonth) {
     .sort();
 }
 
-function collectProgress(repoRoot, { minDate, minMonth }) {
+function progressEntryPath(rootPath, month, href) {
+  const relDir = dirname(join(rootPath, month, "README.md")).replace(/\\/g, "/");
+  return `${relDir}/${href.replace(/^\.\//, "")}`;
+}
+
+/**
+ * 收集区间内进度摘要：
+ * - `changedPaths` 为 `tag..HEAD` 实际改动过的文件集合时，只保留其中的进度文件，
+ *   避免把上一版已发布的进度行标成「区间内」；
+ * - 首版（无 tag）传 null，按日期窗口收集全部。
+ */
+export function collectProgress(repoRoot, { minDate, minMonth, changedPaths = null }) {
+  const changed = changedPaths ? new Set(changedPaths) : null;
   const groups = [];
   for (const root of PROGRESS_ROOTS) {
     const absRoot = join(repoRoot, root.path);
     for (const month of monthDirectories(absRoot, minMonth)) {
       const readmeAbs = join(absRoot, month, "README.md");
       if (!existsSync(readmeAbs)) continue;
-      const rows = parseProgressRows(readFileSync(readmeAbs, "utf8")).filter(
-        (row) => !minDate || row.date >= minDate,
-      );
+      const rows = parseProgressRows(readFileSync(readmeAbs, "utf8")).filter((row) => {
+        if (minDate && row.date < minDate) return false;
+        if (changed && !changed.has(progressEntryPath(root.path, month, row.href))) return false;
+        return true;
+      });
       if (rows.length === 0) continue;
       const items = rows.map((row) => {
         const relDir = dirname(join(root.path, month, "README.md"));
@@ -259,8 +274,8 @@ export function buildCollectReport(data) {
   for (const commit of data.commits) lines.push(`- ${commit}`);
   lines.push("");
   const progressCount = data.progress.reduce((sum, group) => sum + group.items.length, 0);
-  lines.push(`## 进度摘要 (${progressCount})`);
-  if (progressCount === 0) lines.push("- （区间内未找到进度摘要行）");
+  lines.push(`## 区间进度摘要 (${progressCount})`);
+  if (progressCount === 0) lines.push("- （区间内未改动任何进度文件）");
   for (const group of data.progress) {
     lines.push(`### ${group.root}/${group.month}`);
     for (const item of group.items) {
@@ -309,9 +324,17 @@ function main() {
   const commits = splitLines(runGit(["log", commitRange, "--pretty=format:%h %s"]) ?? "");
   const issues = queryGithubList("issues", { since: range.since });
   const prs = queryGithubList("prs", { since: range.since });
+  const changedProgressPaths = range.tag
+    ? new Set(
+        splitLines(
+          runGit(["diff", "--name-only", `${range.tag}..HEAD`, "--", ...PROGRESS_ROOT_PATHS]) ?? "",
+        ),
+      )
+    : null;
   const progress = collectProgress(REPO_ROOT, {
     minDate: range.tagDay,
     minMonth: range.tagDay.slice(0, 7),
+    changedPaths: changedProgressPaths,
   });
   const changed = collectChanged(range.tag);
   const markdown = buildCollectReport({ ...range, commits, issues, prs, progress, changed });

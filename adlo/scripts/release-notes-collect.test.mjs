@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   buildCollectReport,
+  collectProgress,
   computeSinceDate,
   extractProgressStatuses,
   parseProgressRows,
@@ -141,6 +145,45 @@ test("builds a report that records source gaps, statuses, and old-path existence
   assert.match(markdown, /features\/new\.tsx \[new\]/);
   assert.match(markdown, /features\/old\.tsx \[changed\]/);
   assert.match(markdown, /不写进发布说明/);
+});
+
+test("collectProgress keeps only progress files changed in the tag..HEAD range", () => {
+  const root = mkdtempSync(join(tmpdir(), "adl-notes-progress-"));
+  try {
+    const monthDir = join(root, "docs/root-cause-to-close/2026-12");
+    mkdirSync(monthDir, { recursive: true });
+    writeFileSync(
+      join(monthDir, "README.md"),
+      [
+        "# 2026-12",
+        "",
+        "| 日期 | 进度文件 | 摘要 |",
+        "| --- | --- | --- |",
+        "| 2026-12-23 | [progress-old.md](./progress-old.md) | 上一版已发布 |",
+        "| 2026-12-24 | [progress-new.md](./progress-new.md) | 本区间改动 |",
+      ].join("\n"),
+      "utf8",
+    );
+    writeFileSync(join(monthDir, "progress-old.md"), "- 状态：已完成\n", "utf8");
+    writeFileSync(join(monthDir, "progress-new.md"), "- 状态：待用户确认\n", "utf8");
+
+    const filtered = collectProgress(root, {
+      minDate: "2026-12-01",
+      minMonth: "2026-12",
+      changedPaths: new Set(["docs/root-cause-to-close/2026-12/progress-new.md"]),
+    });
+    const names = filtered.flatMap((group) => group.items.map((item) => item.name));
+    assert.deepEqual(names, ["progress-new.md"]);
+
+    const all = collectProgress(root, {
+      minDate: "2026-12-01",
+      minMonth: "2026-12",
+      changedPaths: null,
+    });
+    assert.equal(all.flatMap((group) => group.items).length, 2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("builds a first-release report without a previous tag", () => {

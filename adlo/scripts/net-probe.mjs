@@ -2,6 +2,7 @@
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { ensureNodeProxy } from "./lib/proxy-env.mjs";
 
 /**
  * 网络/代理预检：长操作（git push、gh release、下载）之前先确认目标可达。
@@ -75,5 +76,10 @@ export async function main() {
 const isMain =
   process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const proxy = ensureNodeProxy({ repoRoot, env: process.env, argv: process.argv });
+  if (proxy.reexec) {
+    process.exit(proxy.status);
+  }
   await main();
 }
