@@ -19,7 +19,7 @@ const ENV_MODULES = [
 ];
 
 function makeEnvWorktree() {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "adl-env-test-")));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "adl-env-test-")));
   const pool = path.join(base, "pool-worktrees");
   const worktree = path.join(pool, "slot-1");
   const scripts = path.join(worktree, "adlo", "scripts");

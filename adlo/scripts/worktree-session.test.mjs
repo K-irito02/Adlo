@@ -17,7 +17,7 @@ const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const SESSION_MODULES = ["worktree-session.mjs", "worktree-registry.mjs"];
 
 function makeSessionWorktree() {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "adl-session-test-")));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "adl-session-test-")));
   const pool = path.join(base, "pool-worktrees");
   const worktree = path.join(pool, "slot-1");
   const scripts = path.join(worktree, "adlo", "scripts");
