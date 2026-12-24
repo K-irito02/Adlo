@@ -1,6 +1,6 @@
 ---
 name: adlo-release
-description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建议版本号（经用户确认后同步三处版本号）、GitHub + Gitee 双源 Release、minisign 签名、NSIS 安装包与 latest.json 清单，并用 verify 自检两个更新源；写发布说明前自动收集上次发布以来关闭的 issue、合并的 PR 与提交，整理成简洁友好的更新内容并交用户确认；也覆盖只构建不发布的本地签名包与离线验签。当用户说「发版 / 发布新版本 / 打个 tag / 升版本号 / 该升哪个版本 / 版本号怎么定 / 同步 Gitee / 补发 Release / 只构建不发布 / 客户端收不到更新 / 检查更新清单 / 整理发布说明 / 更新内容 / 发版文案」时使用。
+description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建议版本号（经用户确认后同步三处版本号）、GitHub + Gitee 双源 Release、minisign 签名、NSIS 安装包与 latest.json 清单，并用 verify 自检两个更新源；写发布说明前自动收集上次发布以来关闭的 issue、合并的 PR 与提交，整理成简洁友好的更新内容并交用户确认；发布说明确认后与正式发布后自动检查是否需要生成演示视频，并交接更新说明图与演示视频产线；也覆盖只构建不发布的本地签名包与离线验签。当用户说「发版 / 发布新版本 / 打个 tag / 升版本号 / 该升哪个版本 / 版本号怎么定 / 同步 Gitee / 补发 Release / 只构建不发布 / 客户端收不到更新 / 检查更新清单 / 整理发布说明 / 生成发布说明 / 更新内容 / 发版文案 / 更新说明图 / 版本演示视频」时使用。
 ---
 
 # Adlo 发版（本地脚本版）
@@ -92,6 +92,7 @@ description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建�
       查法：先用 `git ls-tree` 确认路径在旧版存在，再 `git log --oneline <tag>..HEAD -- <文件>` 看触发路径是否本轮引入/改动，并把旧版文件 `git show <tag>:<文件>` 落盘确认行为（路径写错时 `git log` 只给空输出，与「该 tag 没有这个文件」无法区分）。
    4. **写草稿**：按参考模板写**中英双语**——中文在前，`## English` 单独一行作分界（客户端只展示对应语言）；每种语言一句摘要 + 轻量 emoji 分组，只写用户可感知的变化；每条一句话、同主题合并，去掉 merge / chore / 版本号 bump；每种 ≤ **4000 字符**；测试版两种语言都写明「测试版本」。
    5. **交用户确认**：把草稿**原样放在普通助手消息正文**展示给用户并结束回合，问「确认用这版，还是要改？」（不要只把草稿/确认藏在 `question` 工具调用里）；**确认前不要写入 `.release/notes.md`，也不要继续第 6 步**。用户提出修改就改完再展示一次，确认后才落盘（`.release/notes.md` 已 gitignore）。
+   6. **演示视频需求预判（自动，内部产物）**：草稿经用户确认后，立即按 [references/release-media.md](./references/release-media.md) §3 对中文条目逐条做演示视频需求预判并给出版本级结论；结果只写发版记录 / release commit 正文或 `.release/media-preview.md`（内部记录），**不写进 `notes`、不改变确认门、不启动采集或渲染**。若本次只是「整理发布说明」不走完整发版，预判结论连同后续交接方式一并告知用户。
    **正式发布必须传 `--notes-file`**；`release:publish` 用 `check:release-notes` 校验分界、双语言非空与 4000 字上限。
 6. **提交 + 推送 + 打 tag**：
    ```powershell
@@ -138,6 +139,12 @@ description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建�
     都能下载并安装新版本。此后发版到 verify 两行 `OK` 即结束，**agent 不代为安装、不在收尾提示里
     提醒、也不追问结果**；只在用户主动要求时再按其指示做。
 12. **记录**：版本、两个 Release 链接、SHA-256、verify 时间。
+13. **更新说明图与演示视频自动检查（正式发布后自动触发，不等用户提醒）**：正式 tag 已打、清单已并回后，立即按 [references/release-media.md](./references/release-media.md) 执行：
+    - 核对文案真源 `release/latest.json` 的 `version` 等于本次 `X.Y.Z`（取 `main` 清单提交 / Gitee `raw/main` 版本，**不取 tag 上仍是旧版的 `latest.json`**）；
+    - **自动判定是否需要演示视频**：输出覆盖全部条目的候选表（能否实机演示 / 演示设想 / 推荐度与理由 / 建议时长）与版本级结论（建议做 / 可选做 / 建议不做），落盘 `MediaWorkspace` 的 `projects/adlo/release-notes/vX.Y.Z/README.md`；
+    - **说明图必做**：按 `release-notes-guide.md` 用 `poster-render` 管线产出 16:9 + 3:4 说明图，过 `check-layout` 与 `check-media --banding` 并肉眼验收，更新系列索引并在媒体仓提交源文件（不自动 push）；
+    - **演示视频按需做**：在普通消息正文给出 Agent 推荐清单请用户拍板，批准后才用 `video-shotcraft`（共同创作模式）制作；未批准不建 `videos/`；
+    - **实例隔离**：任何实机采集只用 slot-2 dev 实例后台离屏（`tools/dev-window.py`），不触碰安装版 `D:\Adlo\adlo.exe`（`com.adlo.app`）与主工作树实例；若机器无 MediaWorkspace 目录则如实报告并交付文本候选表。
 
 ## 只构建不发布（本地签名包）
 
@@ -208,5 +215,7 @@ description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建�
 - [ ] `setup.exe` + `.sig` 为本次产出；verify 两行 `OK`
 - [ ] 更新内容由上次 tag 至今的 issue + PR + 提交收集，**每条 bullet 都是相对上一个正式发布 tag 的用户可见变化**（修复证明缺陷行为在上一正式版可触发；本轮自引入又自修/撤回及本地测试版专属后关闭的行为不写进任何分组），草稿经用户确认后才写入 notes；来源缺口写在 release commit 正文或发版记录，不写进 notes
 - [ ] notes 为中英双语（中文在前、`## English` 分界）、每种语言摘要可独立成句且 ≤ 4000 字符、性质写明、分组排版美观
+- [ ] 草稿确认后已自动输出演示视频需求预判（内部记录，未混入 notes）
+- [ ] 发布后已自动执行演示视频需求检查并落盘候选表；说明图双比例已渲染过门禁；演示视频最终清单经用户拍板（未批准未建 `videos/`）；全程未触碰安装版 Adlo
 - [ ] 记录版本、链接、SHA-256、验证时间
 - [ ] 正式发布构建日志含 `auto perf telemetry: disabled for official release`（无本地测试能力提示）；本地测试包默认开启自动遥测（构建日志 `local test build enabled by default`，直接启动即写 `perf-logs`，需停止可 `window.__adlPerf.stop()`）；旧 `perf-logs` 未自动删除（如需清理见上文路径）

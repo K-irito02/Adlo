@@ -171,3 +171,8 @@ This release makes workspaces and the terminal smoother, fixes several everyday 
 - 落盘后跑 `pnpm --dir adlo run check:release-notes -- .release/notes.md` 自检（`release:publish` 上传前也会用同一份规则拦一次）。
 
 `.release/notes.md` 已 gitignore，不需提交；但 `--notes-file` 必须传给它，否则脚本会使用测试版默认文案。
+
+## 6. 文案确认后的媒体检查（自动，不写入 notes）
+
+1. **草稿确认后立即预判**：按 [release-media.md](./release-media.md) §3 对已确认中文条目逐条判断「是否需要 / 适合做演示视频」（画面可感知性、动作→结果闭环、slot-2 采集可复现性、30s 单主题可讲性），给出版本级结论与推荐候选。结果只写发版记录 / release commit 正文或 `.release/media-preview.md`，**不追加到 `.release/notes.md` 或线上发布说明正文**。
+2. **正式发布后正式执行**：`release:verify` 通过且清单并回后，自动完成说明图（每版必做，`poster-render` 管线）与演示视频候选表交接（按需做，`video-shotcraft` 共同创作，最终清单交用户拍板），完整流程与文案真源防坑见 [release-media.md](./release-media.md)。
