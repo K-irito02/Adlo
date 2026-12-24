@@ -100,7 +100,7 @@
 
 | 能力 | 契约 |
 |------|------|
-| WebView2 启动参数 | 参数串常量在 `src-tauri/src/webview2_args.rs::WEBVIEW_ADDITIONAL_ARGS`（含 `--allow-file-access-from-files`）。`main.rs` 在 `single_instance::boot` 启动管道线程前写入 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`；WebView2 对该环境变量的优先级高于 wry 传入的 environment options，可选 `ADL_WEBVIEW_DEBUG_PORT` 只追加一次 `--remote-debugging-port`（仅 ASCII 数字端口）。子 WebView builder 复用同一常量；`tauri.conf.json` 的 `additionalBrowserArgs` 是独立字面量，由 `browser_webview_setup.rs` 的 `main_window_shares_webview_additional_args` 测试锁定与常量逐字一致。 |
+| WebView2 启动参数 | 参数串常量在 `src-tauri/src/webview2_args.rs::WEBVIEW_ADDITIONAL_ARGS`（含 `--allow-file-access-from-files`）。`main.rs` 在 `single_instance::boot` 启动管道线程前写入 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`，并在启动日志打印 `webview2 startup args` 行的实际参数串；WebView2 对该环境变量的优先级高于 wry 传入的 environment options，可选 `ADL_WEBVIEW_DEBUG_PORT` 只追加一次 `--remote-debugging-port`（仅 ASCII 数字端口）。子 WebView builder 复用同一常量；`tauri.conf.json` 的 `additionalBrowserArgs` 是独立字面量，由 `browser_webview_setup.rs` 的 `main_window_shares_webview_additional_args` 测试锁定与常量逐字一致。 |
 
 ## 已知限制
 

@@ -85,7 +85,8 @@ fn main() {
     // 基础参数串收在 `webview2_args` 模块；子 WebView 复用该常量，`tauri.conf.json` 的 `additionalBrowserArgs`
     // 由 `main_window_shares_webview_additional_args` 测试锁定与之逐字一致。
     // 在 single_instance::boot 启动管道线程前写入环境变量（此时主线程尚未派生后台线程）。
-    webview2_args::apply_startup_env(debug_port.as_deref());
+    let webview2_startup_args = webview2_args::apply_startup_env(debug_port.as_deref());
+    info!(args = %webview2_startup_args, "webview2 startup args");
 
     single_instance::boot(&cli_args);
 

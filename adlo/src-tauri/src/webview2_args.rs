@@ -23,12 +23,14 @@ pub(crate) fn args_for(debug_port: Option<&str>) -> String {
     args
 }
 
-/// 在启动早期写入 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`，早于任何 WebView2 环境创建。
-pub(crate) fn apply_startup_env(debug_port: Option<&str>) {
+/// 在启动早期写入 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 并返回实际写入的参数串，早于任何 WebView2 环境创建。
+pub(crate) fn apply_startup_env(debug_port: Option<&str>) -> String {
+    let args = args_for(debug_port);
     // SAFETY: `main` 在 `single_instance::boot` 启动管道线程前调用一次，此时进程为单线程，无并发环境变量访问。
     unsafe {
-        std::env::set_var(ENV_VAR, args_for(debug_port));
+        std::env::set_var(ENV_VAR, &args);
     }
+    args
 }
 
 #[cfg(test)]
@@ -73,6 +75,7 @@ mod tests {
             apply_at < boot_at,
             "WebView2 args must be applied before single_instance::boot starts threads"
         );
+        assert!(source.contains("webview2 startup args"));
         assert!(!source.contains("--disable-features=msWebOOUI"));
     }
 }

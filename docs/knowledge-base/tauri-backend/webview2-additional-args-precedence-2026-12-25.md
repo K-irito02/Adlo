@@ -14,5 +14,6 @@
 
 ## 排查提示
 
+- 桌面壳启动日志 `.adl-logs/app-*.log` 的 `webview2 startup args` 行带 `args=...` 字段，记录进程实际写入 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 的参数串（含可选调试端口），可直接核对是否带 `--allow-file-access-from-files`。
 - 打开桌面实例 CDP 用 `ADL_WEBVIEW_DEBUG_PORT`（不是 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`，后者会被启动覆盖）。
 - 本地 HTML 读不到同目录 `fetch` / module script 时，先确认当前进程实际参数串含 `--allow-file-access-from-files`；改参数串只改 `webview2_args.rs` 常量并同步 `tauri.conf.json`（parity 测试会拦截不一致）。
