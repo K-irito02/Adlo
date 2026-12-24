@@ -3,6 +3,7 @@ import path from "node:path";
 
 const FALLBACK_PERMISSIONS = [
   { action: "shell", resource: "*Select-String*", effect: "deny" },
+  { action: "shell", resource: "*node -e*", effect: "deny" },
   { action: "shell", resource: "*git grep*", effect: "deny" },
   { action: "shell", resource: "*rg -n*", effect: "deny" },
   { action: "shell", resource: "*rg --line-number*", effect: "deny" },
@@ -28,6 +29,7 @@ const FALLBACK_PERMISSIONS = [
 
 const HINTS = [
   ["select-string", "grep tool"],
+  ["node -e", "read/grep tools or a temp script run with `node <file>`"],
   ["git grep", "grep tool"],
   ["rg -", "grep tool"],
   ["findstr", "grep tool"],

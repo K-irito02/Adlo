@@ -3,6 +3,7 @@
   "skills": ["./.agents/skills"],
   "permissions": [
     { "action": "shell", "resource": "*Select-String*", "effect": "deny" },
+    { "action": "shell", "resource": "*node -e*", "effect": "deny" },
     { "action": "shell", "resource": "*git grep*", "effect": "deny" },
     { "action": "shell", "resource": "*rg -n*", "effect": "deny" },
     { "action": "shell", "resource": "*rg --line-number*", "effect": "deny" },

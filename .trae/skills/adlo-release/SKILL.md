@@ -70,7 +70,7 @@ description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建�
    **双端验证（发布态最小完成标准，证据写入发版记录）**：
    1. 浏览器：先设 `$env:VITE_ADL_SKIP_FIRST_RUN='1'`（仅 DEV 生效，跳过首次运行准备）再 `pnpm --dir adlo run dev:preview`，然后跑 `pnpm --dir adlo run dev:wait -- --mode preview` 等就绪（输出 `[dev:wait] ready mode=preview url=... health=ok`；`dev:preview` 不打印 `[adl-run] frontend ready`，判据是 marker + Vite 端口 + ad-server `/health`），`node adlo/scripts/ui-probe.mjs --url <URL> --wait-for "#app .adl-rightpanel" --selector "#app .adl-shell" --props display,width,height --eval-json "({ rightPanel: Boolean(document.querySelector('#app .adl-rightpanel')), textLen: (document.body.innerText || '').trim().length })"` 读到壳尺寸且右侧面板/正文已挂载（只等 `#app .adl-shell` 会在启动层/空壳就返回假通过）；
    2. 桌面：`pnpm --dir adlo run dev:tauri`（安装版运行中或需隔离数据/调试端口时加 `ADL_INSTANCE_ID=<临时名>`），然后跑 `pnpm --dir adlo run dev:wait -- --mode tauri --timeout 300000` 等到前端与自有 CDP 就绪（输出 `[dev:wait] ready mode=tauri url=... cdp=<端口> owner=<归属>`；`[adl-run] cdp=` 在桌面编译/窗口加载前就会打印，不能单凭它连接），`node adlo/scripts/ui-probe.mjs --attach <端口> --wait-for "#app .adl-rightpanel" --selector "#app .adl-shell" --props display,width,height --eval-json "({ rightPanel: Boolean(document.querySelector('#app .adl-rightpanel')), textLen: (document.body.innerText || '').trim().length })"` 同上；
-   3. 对照本次发布说明的新功能/修复抽检 1–2 项，确认两端行为一致；
+   3. 对照本次发布说明的新功能/修复抽检 1–2 项，确认两端行为一致；抽检用单个 `--eval-json-file` 脚本完成交互与断言（spawn 模式每次新临时 profile，状态不跨调用保留），模板与示例见 [references/dual-surface-probe.md](./references/dual-surface-probe.md)；
    4. `pnpm --dir adlo run dev:stop` → `dev:status` 确认端口释放。启动与排障细节见技能 `run-project-surfaces`。
 4. **升版本号（三处；先获用户确认）**：仅当目标号已通过版本确认门（或用户在请求里明确指定）才执行：
    ```powershell
