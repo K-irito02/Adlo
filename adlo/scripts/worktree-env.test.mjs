@@ -7,27 +7,26 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
-const ENV_MODULES = [
-  "worktree-env.mjs",
-  "worktree-registry.mjs",
-  "dev-instance.mjs",
-  "dev-probe.mjs",
-  "instance-id.mjs",
-  "skills-worktrees-sync.mjs",
-  "local-docs-sync.mjs",
-  "skills-digest-cache.mjs",
-  "skills-sync.mjs",
-];
+
+function copyScriptModules(sourceDir, targetDir) {
+  fs.mkdirSync(targetDir, { recursive: true });
+  for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+    const from = path.join(sourceDir, entry.name);
+    const to = path.join(targetDir, entry.name);
+    if (entry.isDirectory()) {
+      copyScriptModules(from, to);
+    } else if (/\.(?:mjs|js)$/.test(entry.name)) {
+      fs.copyFileSync(from, to);
+    }
+  }
+}
 
 function makeEnvWorktree() {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "adl-env-test-")));
   const pool = path.join(base, "pool-worktrees");
   const worktree = path.join(pool, "slot-1");
   const scripts = path.join(worktree, "adlo", "scripts");
-  fs.mkdirSync(scripts, { recursive: true });
-  for (const name of ENV_MODULES) {
-    fs.copyFileSync(path.join(scriptsDir, name), path.join(scripts, name));
-  }
+  copyScriptModules(scriptsDir, scripts);
   const sessions = path.join(pool, ".sessions");
   fs.mkdirSync(sessions, { recursive: true });
   const init = spawnSync("git", ["-C", worktree, "init", "-q"], { encoding: "utf8" });

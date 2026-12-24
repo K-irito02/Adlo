@@ -53,6 +53,9 @@ test("keeps provable-by-shape wording out of the net", () => {
   assert.equal(claimKind("// 与 DSH 块同构"), null);
   assert.equal(claimKind("// 最多等待 2.5s，失败回退 GitHub"), null);
   assert.equal(claimKind("// 单次任务内最多写入轮数封顶"), null);
+  // 「单一定义点」属于词内子串；独立使用的断言词仍拦截。
+  assert.equal(claimKind("// WebView2 附加启动参数的单一定义点"), null);
+  assert.equal(claimKind("// 这个值一定是缓存命中"), "absolute");
 });
 
 test("claim-allow suppresses the line", () => {

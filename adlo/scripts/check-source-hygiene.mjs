@@ -374,7 +374,7 @@ function main() {
       console.error(`  ${entry}`);
     }
     console.error(
-      '[hygiene] use edit/write (not shell -replace/Set-Content/sed). Add "hygiene-allow" for an intentional literal/encoding sample, or "compat-allow: <reason>" only for a real external format. The unreleased product must not carry data-format compatibility code.',
+      '[hygiene] use edit/write (not shell -replace/Set-Content/sed). Add "hygiene-allow" on the same line as the literal for an intentional literal/encoding sample, or "compat-allow: <reason>" only for a real external format. The unreleased product must not carry data-format compatibility code.',
     );
     process.exit(1);
   }
