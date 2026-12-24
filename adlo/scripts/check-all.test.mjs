@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { resolveStart, STEPS } from "./check-all.mjs";
+import { infoOutput, resolveStart, STEPS } from "./check-all.mjs";
 
 /**
  * 步骤表同时服务「全量门禁」与「--from 续跑」，两处定义不会漂移。
@@ -56,6 +56,18 @@ test("--from at the last step runs only that step", () => {
 test("an unknown or missing --from step fails instead of silently running everything", () => {
   assert.throws(() => resolveStart(["--from", "cargo:clipy"]), /unknown --from step/);
   assert.throws(() => resolveStart(["--from"]), /unknown --from step/);
+});
+
+test("--help and -h print usage; --list lists steps; real runs stay null", () => {
+  for (const args of [["--help"], ["-h"], ["--", "--help"]]) {
+    const output = infoOutput(args);
+    assert.match(output ?? "", /usage: node scripts\/check-all\.mjs/);
+    assert.match(output ?? "", /--from <step>/);
+    assert.doesNotMatch(output ?? "", /\[check:all\] check:repo/);
+  }
+  assert.equal(infoOutput(["--list"]), STEPS.join("\n"));
+  assert.equal(infoOutput(["--from", "cargo:clippy"]), null);
+  assert.equal(infoOutput([]), null);
 });
 
 test("the pnpm wrapper delegates to this step table", () => {

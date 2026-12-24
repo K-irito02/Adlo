@@ -5,10 +5,14 @@
  *   node scripts/check-all.mjs                          # 全量
  *   node scripts/check-all.mjs --from cargo:clippy      # 从失败的那一步继续
  *   node scripts/check-all.mjs --list                   # 列出步骤名
+ *   node scripts/check-all.mjs --help                   # 打印用法
  *
  * 为什么不用 pnpm 的 `&&` 链：链式中断后只能从头重跑，而 `check:repo` 与 clippy
  * 在长门禁里各占数分钟——2026-12-02 发版时一次环境侧中断就让整条链重跑了两轮。
  * 步骤表放在这里，全量与续跑共用同一份定义，不会漂移。
+ *
+ * 当前实现先解析并返回 `--help` / `-h`，避免把「看用法」变成重跑全量门禁
+ * （2026-12-25 合并时实测：只认 `--list` 会把 `--help` 当无参数执行）。
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -29,6 +33,26 @@ export const STEPS = [
   "cargo:test",
   "frontend:check:full",
 ];
+
+export const USAGE = [
+  "usage: node scripts/check-all.mjs [--list | --from <step> | --help]",
+  "",
+  "  (no options)   run every step in order",
+  "  --from <step>  resume at a named step",
+  "  --list         print step names, one per line",
+  "  --help, -h     print this help without running any gate",
+].join("\n");
+
+/**
+ * 非执行类参数（`--help` / `-h` / `--list`）的输出；真正要跑门禁时返回 null。
+ * pnpm 透传的 `--` 分隔符先忽略；`--help` 优先于 `--list` 与 `--from`。
+ */
+export function infoOutput(argv = [], steps = STEPS) {
+  const args = argv.filter((arg) => arg !== "--");
+  if (args.includes("--help") || args.includes("-h")) return USAGE;
+  if (args.includes("--list")) return steps.join("\n");
+  return null;
+}
 
 /**
  * 解析从哪一步开始。
@@ -51,8 +75,9 @@ export function resolveStart(argv, steps = STEPS) {
 
 export function main(argv = process.argv.slice(2)) {
   const args = argv.filter((arg) => arg !== "--");
-  if (args.includes("--list")) {
-    console.log(STEPS.join("\n"));
+  const info = infoOutput(args);
+  if (info !== null) {
+    console.log(info);
     return 0;
   }
 
