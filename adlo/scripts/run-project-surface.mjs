@@ -15,6 +15,7 @@ import {
 import { isInstanceLocatorPath, resolveInstance } from "./instance-id.mjs";
 import {
   clearInstanceMarker,
+  devStopHint,
   instanceMarkerPath,
   readInstanceMarker,
   shouldClearMarker,
@@ -95,6 +96,29 @@ async function main() {
   // 实例令牌：启动脚本据此确认"devUrl 上跑的确实是自己 spawn 的 vite"，
   // 而不是同端口上另一个工作树的 dev server。
   const devToken = randomUUID();
+
+  // 同工作树的 dev:preview 可能占用 target/debug/adl-server.exe；stage/cargo 的后置
+  // 步骤会抛出难懂的 `os error 5`。在启动前按路径预检并给出可操作错误。
+  const serverDevExePath = path.join(normalizePath(repoRoot), "target", "debug", "adl-server.exe");
+  if (
+    process.platform === "win32" &&
+    (mode === "tauri" || mode === "both") &&
+    isExeLocked(serverDevExePath) &&
+    !isExeLocked(appDevExePath)
+  ) {
+    const marker = readInstanceMarker(instanceMarker);
+    const details =
+      marker?.mode === "preview"
+        ? ` (dev:preview launcherPid=${marker.launcherPid ?? "?"}, port=${marker.port ?? "?"})`
+        : marker
+          ? ` (${marker.mode ?? "unknown"} launcherPid=${marker.launcherPid ?? "?"})`
+          : "";
+    console.error(
+      `[adl-run] ${serverDevExePath} is locked by another process${details}. ` +
+        `${devStopHint()}；后续预览可用 \`pnpm run dev:preview -- --ephemeral\` 避免占用 target/debug 产物。`,
+    );
+    process.exit(1);
+  }
 
   // 父会话（App 内嵌终端 / 另一个 dev 会话派生的 shell）会继承父实例的 ADL_* 变量：
   // 端口、令牌、locator 都可能是**别人**的（端口/宿主已在上面取过，显式 pin 仍生效）。

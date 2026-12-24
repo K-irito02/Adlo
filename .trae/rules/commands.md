@@ -14,7 +14,7 @@ alwaysApply: false
 |------|------|
 | `pnpm run dev` | 启动 Tauri 开发模式 |
 | `pnpm run dev:browser` | 浏览器预览模式（只起 Vite、无 adl-server；仅适合不依赖后端 app 域的纯前端静态迭代，可能停在空壳） |
-| `pnpm run dev:preview` | 浏览器预览 + 预构建 `adl-server`（应用壳可完整挂载；Agent `ui-probe` / 真实 `app` 域验证首选） |
+| `pnpm run dev:preview` | 浏览器预览 + 预构建 `adl-server`（应用壳可完整挂载；Agent `ui-probe` / 真实 `app` 域验证首选）；并行/临时验证加 `-- --ephemeral`：复制预构建 sidecar 到临时目录并使用临时 data dir，不占 `target/debug/adl-server.exe`、不污染持久 dev 数据 |
 | `pnpm run dev:tauri` | Tauri 桌面应用 |
 | `pnpm run dev:both` | 同时启动 Tauri + 浏览器 Vite 页（浏览器侧无 `VITE_ADL_SERVER_URL`，仅 preview/mock 回退；真实双端验证用 `dev:tauri` 与 `dev:preview` 分开跑） |
 | `pnpm run dev:status` | 列出本机各工作树实例（端口 / 令牌 / PID / 后端） |
@@ -112,7 +112,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | 日志检索   | `pnpm run log:tail -- --file <path> --grep <regex> [--tail 80] [--max-line-chars 800]`（UTF-8 安全；超长行默认保留头尾并截断，替代被禁的 `Select-String`；`--grep` 是 JS 正则字面量，不支持 `(?i)`） |
 | 持久化状态 | `node scripts/read-webview-state.mjs --identifier <id> --key <localStorage 键>`（只读解码 WebView2 localStorage；落点见 [storage-locations.md](../../docs/architecture/core/storage-locations.md)） |
 | 渲染取证   | `ADL_WEBVIEW_DEBUG_PORT=9333 pnpm dev:tauri` → CDP（`/json/list`、`Page.captureScreenshot`、`Runtime.evaluate`；外部 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 会被覆盖）。正式版默认关；让用户复现时加 `ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` 并设同端口后重启。终端专题见 [terminal.md](../../docs/architecture/features/terminal.md#调试入口) |
-| 驱动已运行窗口 | `node scripts/cdp-eval.mjs --port <cdp> --file <js>`（支持 async IIFE/await，可在同一文件里做完「改尺寸 → 等 → 读状态」；另有 `--expr` / `--hover` / `--drag-*`）。复现或驱动已运行实例时用它，不要自建 CDP 客户端 |
+| 驱动已运行窗口 | `node scripts/cdp-eval.mjs --port <cdp> --file <js>`（支持 async IIFE/await，可在同一文件里做完「改尺寸 → 等 → 读状态」；另有 `--expr` / `--hover` / `--drag-*`）。复现或驱动已运行实例时用它，不要自建 CDP 客户端；脚本会校验页面归属，连到别的工作树页面默认拒绝（确需跨工作树用 `--allow-foreign`） |
 | 计算样式/主题 | `node scripts/ui-probe.mjs --url <预览地址> --selector <css> --props <属性>`（亮暗两套；见 `.agents/rules/desktop-ui-verification.md`） |
 | CDP 归属   | **连 CDP 前先跑 `pnpm run dev:status`**：它列出每个 CDP 端口的 `owner`（`(main)` / `slot-N`）与页面 URL。端口按工作树派生（主工作树 9333，slot-N → 9333+N），显式设 `ADL_WEBVIEW_DEBUG_PORT` 时仍可能撞；探到别的工作树会表现为「插件清单为空」「标签页不存在」这类假象。主工作树与运行中的安装版共用 `%APPDATA%\com.adlo.app` WebView2 profile 时 CDP 可能不监听：桌面验证请成对设 `ADL_INSTANCE_ID=<临时名>` + `ADL_WEBVIEW_DEBUG_PORT=<空闲端口>` 隔离（自定义实例未显式设 CDP 端口时启动器会自动从 9333 起挑空闲端口） |
 | 网络预检   | `pnpm run probe:net`（长操作前确认 Gitee/GitHub 的 API 与 git 端点可达） |

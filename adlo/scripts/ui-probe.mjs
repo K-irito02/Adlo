@@ -55,6 +55,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { evaluateCdpOwnership, foreignCdpMessage, ownCdpContext } from "./cdp-owner.mjs";
 import { selectPageTarget } from "./cdp-target.mjs";
 import { resolveBrowserPath } from "./lib/browser-path.mjs";
 import { connectCdp, evaluate, hoverElement } from "./lib/cdp-client.mjs";
@@ -132,6 +133,7 @@ export function parseArgs(argv) {
     port: null,
     attachPort: null,
     headless: true,
+    allowForeign: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -218,6 +220,9 @@ export function parseArgs(argv) {
         break;
       case "--attach":
         options.attachPort = Number.parseInt(next(), 10);
+        break;
+      case "--allow-foreign":
+        options.allowForeign = true;
         break;
       case "--headed":
         options.headless = false;
@@ -625,6 +630,29 @@ async function main() {
       attach && Boolean(options.url),
     );
     const probedUrl = page.url;
+    if (attach) {
+      const adloRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+      const own = ownCdpContext(adloRoot);
+      const verdict = evaluateCdpOwnership({
+        pageUrl: probedUrl,
+        ownOwner: own.owner,
+        ownDevPort: own.devPort,
+        allowForeign: options.allowForeign,
+      });
+      if (!verdict.ok) {
+        console.error(foreignCdpMessage({ port: options.attachPort, pageUrl: probedUrl, verdict }));
+        process.exit(3);
+      }
+      if (verdict.foreign) {
+        console.error(
+          `[ui-probe] warning: ${foreignCdpMessage({
+            port: options.attachPort,
+            pageUrl: probedUrl,
+            verdict,
+          })}`,
+        );
+      }
+    }
     client = await connectCdp(page.webSocketDebuggerUrl, { requestTimeout: options.timeout });
     await client.send("Runtime.enable");
     if (attach && options.theme) {

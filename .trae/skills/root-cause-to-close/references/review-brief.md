@@ -64,7 +64,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 - **不运行测试套件**：不跑 `check:changed`、多文件/全量 vitest、`cargo test --workspace`。判断测试有效性用删除性推演：读用例 + 读实现，说明删掉修复后哪个断言会变红。只有「必须实跑才能判定」时才跑单个测试文件，并在报告里注明跑了哪个；最终门禁由主代理执行。
 - `review-snapshot.mjs` 现在会为新增注释中的绝对断言生成 `claims-ack-<phase>-rev<N>.md`，并写出 `state-<phase>-rev<N>.json` 供下一 rev 的 `check:review:since -- --since-state ...` 使用；未逐条标 `[x]` 时快照命令以非零退出，先核对代码/测试再放行。
 - `review-snapshot.mjs` 为新增/改名的 JS·TS 用例生成 `tests-ack-<phase>-rev<N>.md`；每条写清「删掉哪行修复会变红」，未填满非零退出（`--allow-tests` 可放行）。
-  - **先跑回退验证再填 ack：** 用 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file> [--revert-hunk <file>:<hunk|start-end>] [--name <用例名子串>]` 在隔离临时副本里把选中文件/差异 hunk 回退到 `--base`（默认 `HEAD`）、跑单条 vitest、要求失败（RED）；脚本不改活工作树、不持锁，可与其它门禁并行，并输出实际回退行范围。把实际失败断言与回退行范围写进 ack。只在口头上写「删掉 X 会红」但未实跑过回退的 ack 按不成立处理（审查代理可据删改推演反驳）。
+  - **先跑回退验证再填 ack：** 用 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file> [--revert-hunk <file>:<hunk|start-end>] [--name <用例名子串>]` 在隔离临时副本里把选中文件/差异 hunk 回退到 `--base`（默认 `HEAD`）、跑单条 vitest、要求失败（RED）；脚本不改活工作树、不持锁，可与其它门禁并行，并输出实际回退行范围。把实际失败断言与回退行范围写进 ack。只在口头上写「删掉 X 会红」但未实跑过回退的 ack 按不成立处理（审查代理可据删改推演反驳）。仅改标题、断言与正文未变的既有用例由 `isTitleOnlyRename` 自动标 `[x]` 并写「既有用例仅改名」，无需删除性推演；若同时改了断言/正文仍正常要求 ack。
   - 中间 rev 的定向测试只跑触碰文件（`pnpm --dir adlo/frontend run test:one -- <files>`）；全量 related 测试留给零问题候选轮。
   - `--verbose` 可打印逐文件 diff 名；默认只打印摘要与 manifest/缺失 ack，完整清单在 manifest 中。
 

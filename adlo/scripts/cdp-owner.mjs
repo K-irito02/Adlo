@@ -18,9 +18,65 @@
  * - 启动器用它选端口（见 `dev-port.mjs` 的 `preferredCdpPort`）。
  */
 
+import { instanceMarkerPath, readInstanceMarker } from "./dev-instance.mjs";
+import { resolveInstance } from "./instance-id.mjs";
+
 /** CDP 端口基准与扫描宽度（主工作树 9333，slot-N 顺延）。 */
 export const CDP_PORT_BASE = 9333;
 export const CDP_PORT_SPAN = 10;
+
+/** 当前工作树在 CDP 归属里的标签：主工作树 `(main)`，`slot-N` 保持原名；其它目录无法反推。 */
+export function worktreeOwnerForSuffix(suffix) {
+  if (!suffix) {
+    return "(main)";
+  }
+  return /^slot-\d+$/.test(suffix) ? suffix : "(unknown)";
+}
+
+/**
+ * 当前工作树的 CDP 归属上下文。显式 `ADL_WEBVIEW_DEBUG_PORT` 或动态端口工作树
+ * 仍可由同工作树 launcher marker 的 dev 端口兜底匹配。
+ */
+export function ownCdpContext(adloRoot) {
+  const instance = resolveInstance({ repoRoot: adloRoot });
+  const owner = worktreeOwnerForSuffix(instance.suffix);
+  const marker = readInstanceMarker(instanceMarkerPath(adloRoot, instance.stateDir));
+  const devPort = marker && Number.isInteger(Number(marker.port)) ? Number(marker.port) : null;
+  return { owner, devPort };
+}
+
+/**
+ * 判定一个 CDP 页面是否属于当前工作树。已知属于别的工作树的页面视为 foreign
+ * （`--allow-foreign` 可显式放行）；非 dev 页面（owner unknown）不拦，保持通用探针能力。
+ */
+export function evaluateCdpOwnership({
+  pageUrl,
+  ownOwner,
+  ownDevPort = null,
+  allowForeign = false,
+}) {
+  const devPort = portFromUrl(pageUrl);
+  const owner = devPort === null ? "(unknown)" : (worktreeFromDevPort(devPort) ?? "(unknown)");
+  const matchesMarker = ownDevPort !== null && devPort === ownDevPort;
+  const foreign =
+    owner !== "(unknown)" && owner !== ownOwner && !matchesMarker && ownOwner !== "(unknown)";
+  return {
+    ok: !foreign || allowForeign,
+    foreign,
+    owner,
+    ownOwner,
+    devPort,
+    allowForeign,
+  };
+}
+
+export function foreignCdpMessage({ port, pageUrl, verdict }) {
+  return (
+    `[cdp] refused: CDP port ${port} belongs to ${verdict.owner} (${pageUrl}), ` +
+    `but current worktree is ${verdict.ownOwner}. Use this worktree's own CDP port ` +
+    `(pnpm run dev:status) or pass --allow-foreign to override.`
+  );
+}
 
 /** 从 dev 前端 URL 的端口反推工作树目录名（`5173` → 主工作树，`5174` → `slot-1`）。 */
 export function worktreeFromDevPort(devPort, devPortBase = 5173) {

@@ -17,9 +17,11 @@ import {
   AD_SERVER_PACKAGE,
   buildAdServerEnv,
   buildViteEnv,
+  createEphemeralRuntime,
+  parseDevPreviewArgs,
   resolveDevDataDir,
 } from '../../dev/ad-server-launch.mjs';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -150,6 +152,69 @@ function okHealth(): Response {
 function downHealth(): Response {
   return { ok: false, status: 503 } as Response;
 }
+
+describe('ad-server-launch ephemeral preview runtime', () => {
+  it('parses --ephemeral without forwarding it to vite', () => {
+    expect(parseDevPreviewArgs(['--ephemeral', '--log-mode', 'multi'])).toEqual({
+      ephemeral: true,
+      restArgs: ['--log-mode', 'multi'],
+    });
+    expect(parseDevPreviewArgs(['--port', '5180'])).toEqual({
+      ephemeral: false,
+      restArgs: ['--port', '5180'],
+    });
+  });
+
+  it('copies the prebuilt sidecar and creates an isolated temp data dir', () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'adl-preview-ephemeral-test-'));
+    try {
+      const repo = path.join(root, 'repo');
+      const binDir = path.join(repo, 'target', 'debug');
+      mkdirSync(binDir, { recursive: true });
+      const source = path.join(binDir, AD_SERVER_BIN_NAME);
+      writeFileSync(source, 'fake-server-binary', 'utf8');
+      writeFileSync(path.join(binDir, 'ghostty-vt.dll'), 'fake-native-dll', 'utf8');
+      const tmpRoot = path.join(root, 'tmp');
+      mkdirSync(tmpRoot);
+      const stale = path.join(tmpRoot, 'adl-preview-ephemeral-stale');
+      mkdirSync(stale);
+      writeFileSync(path.join(stale, 'stale.txt'), 'old', 'utf8');
+
+      const runtime = createEphemeralRuntime(repo, { tmpRoot });
+      expect(existsSync(stale)).toBe(false);
+      expect(runtime.copiedBinary).toBe(true);
+      expect(runtime.copiedDependencies).toEqual(['ghostty-vt.dll']);
+      expect(runtime.serverBinary).not.toBe(source);
+      expect(runtime.serverBinary.startsWith(runtime.dir)).toBe(true);
+      expect(runtime.dataDir.startsWith(runtime.dir)).toBe(true);
+      expect(existsSync(runtime.dataDir)).toBe(true);
+      expect(readFileSync(runtime.serverBinary, 'utf8')).toBe('fake-server-binary');
+      expect(readFileSync(path.join(runtime.dir, 'ghostty-vt.dll'), 'utf8')).toBe(
+        'fake-native-dll',
+      );
+      expect(readFileSync(source, 'utf8')).toBe('fake-server-binary');
+      rmSync(runtime.dir, { recursive: true, force: true });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the data dir isolated even when no prebuilt sidecar exists', () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'adl-preview-ephemeral-missing-'));
+    try {
+      const repo = path.join(root, 'repo');
+      mkdirSync(repo, { recursive: true });
+      const tmpRoot = path.join(root, 'tmp');
+      mkdirSync(tmpRoot);
+      const runtime = createEphemeralRuntime(repo, { tmpRoot });
+      expect(runtime.copiedBinary).toBe(false);
+      expect(existsSync(runtime.dataDir)).toBe(true);
+      rmSync(runtime.dir, { recursive: true, force: true });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('ad-server-launch probeAdServerHealth', () => {
   it('returns true as soon as /health answers ok', async () => {

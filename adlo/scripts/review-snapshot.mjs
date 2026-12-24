@@ -51,6 +51,50 @@ function splitLines(text) {
     .filter(Boolean);
 }
 
+function scopesMetaPath(outDir) {
+  return path.join(outDir, "scopes.meta.json");
+}
+
+function writeScopesMeta(outDir) {
+  fs.writeFileSync(
+    scopesMetaPath(outDir),
+    `${JSON.stringify(
+      {
+        sessionId: process.env.OPENCODE_SESSION_ID || null,
+        updatedAt: new Date().toISOString(),
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+}
+
+/** 自动复用 outDir/scopes.json 时，拒绝其它会话留下的残留 scopes。 */
+export function resolveAutoScopesFile(outDir, root = repoRoot, env = process.env) {
+  const outScopes = path.join(outDir, "scopes.json");
+  if (fs.existsSync(outScopes)) {
+    const sessionId = env.OPENCODE_SESSION_ID || null;
+    let owned = !sessionId;
+    if (sessionId && fs.existsSync(scopesMetaPath(outDir))) {
+      try {
+        const meta = JSON.parse(fs.readFileSync(scopesMetaPath(outDir), "utf8"));
+        owned = meta?.sessionId === sessionId;
+      } catch {
+        owned = false;
+      }
+    }
+    if (owned) {
+      return outScopes;
+    }
+    console.warn(
+      `[review-snapshot] ignoring stale ${path.relative(root, outScopes)} not owned by the current session; pass --scopes explicitly to override`,
+    );
+  }
+  const repoScopes = path.join(root, ".review-scopes.json");
+  return fs.existsSync(repoScopes) ? repoScopes : null;
+}
+
 /** 文件名 → Windows/POSIX 安全快照名（保持可读：只替换分隔符与保留字符）。 */
 export function safeSnapshotName(file) {
   return file.replace(/[\\/:*?"<>|]/g, "_");
@@ -638,7 +682,38 @@ export function extractTestTitles(addedLines) {
   return titles;
 }
 
-/** 收集本轮新增/改名用例：`{ file, name }[]`（按 file+name 去重，保持出现顺序）。 */
+function normalizedTestDeclarationLine(line) {
+  const titles = extractTestTitles([line]);
+  if (titles.length === 0) return null;
+  return line.replace(/(['"`])((?:\\.|(?!\1).)+)\1/, '"__TITLE__"');
+}
+
+/** 纯改名（只改测试标题、断言与正文未变）的既有用例无需删除性红证明。 */
+export function isTitleOnlyRename(diffText, addedTitle) {
+  const hunks = [];
+  let current = null;
+  for (const line of String(diffText ?? "").split(/\r?\n/)) {
+    if (line.startsWith("@@")) {
+      if (current) hunks.push(current);
+      current = { removed: [], added: [] };
+      continue;
+    }
+    if (!current || line.startsWith("---") || line.startsWith("+++")) continue;
+    if (line.startsWith("-")) current.removed.push(line.slice(1));
+    else if (line.startsWith("+")) current.added.push(line.slice(1));
+  }
+  if (current) hunks.push(current);
+  return hunks.some((hunk) => {
+    if (!extractTestTitles(hunk.added).includes(addedTitle)) return false;
+    if (hunk.removed.length === 0 || hunk.removed.length !== hunk.added.length) return false;
+    if (!hunk.removed.some((line) => normalizedTestDeclarationLine(line) !== null)) return false;
+    const normalize = (lines) =>
+      lines.map((line) => normalizedTestDeclarationLine(line) ?? line.trimEnd());
+    return JSON.stringify(normalize(hunk.removed)) === JSON.stringify(normalize(hunk.added));
+  });
+}
+
+/** 收集本轮新增/改名用例：`{ file, name, renameOnly? }[]`（按 file+name 去重，保持出现顺序）。 */
 export function collectNewTests(files, outDir, phase, rev) {
   const seen = new Set();
   const cases = [];
@@ -650,8 +725,8 @@ export function collectNewTests(files, outDir, phase, rev) {
     if (!fs.existsSync(diffPath)) {
       continue;
     }
-    const addedLines = fs
-      .readFileSync(diffPath, "utf8")
+    const diffText = fs.readFileSync(diffPath, "utf8");
+    const addedLines = diffText
       .split(/\r?\n/)
       .filter((line) => line.startsWith("+") && !line.startsWith("+++"))
       .map((line) => line.slice(1));
@@ -661,7 +736,8 @@ export function collectNewTests(files, outDir, phase, rev) {
         continue;
       }
       seen.add(key);
-      cases.push({ file, name });
+      const renameOnly = isTitleOnlyRename(diffText, name);
+      cases.push({ file, name, ...(renameOnly ? { renameOnly: true } : {}) });
     }
   }
   return { cases, count: cases.length };
@@ -675,7 +751,9 @@ function testCaseKey(item) {
 export function validateTestsAck(ackText, cases) {
   const lines = ackText.split(/\r?\n/);
   const missing = cases.filter(
-    (item) => !lines.some((line) => line.includes(testCaseKey(item)) && /\[x\]/i.test(line)),
+    (item) =>
+      !item.renameOnly &&
+      !lines.some((line) => line.includes(testCaseKey(item)) && /\[x\]/i.test(line)),
   );
   return { ok: missing.length === 0, missing };
 }
@@ -754,8 +832,13 @@ export function writeTestsAckTemplate(ackPath, phase, rev, cases) {
   ];
   for (const item of cases) {
     const key = testCaseKey(item);
-    const checked = existingChecked.has(key) || priorChecked.has(key);
-    const evidence = existingEvidence.get(key) ?? priorEvidence.get(key) ?? "待填：删掉哪行会变红";
+    const checked = item.renameOnly || existingChecked.has(key) || priorChecked.has(key);
+    const evidence =
+      existingEvidence.get(key) ??
+      priorEvidence.get(key) ??
+      (item.renameOnly
+        ? "既有用例仅改名（断言与正文未变），无需删除性推演"
+        : "待填：删掉哪行会变红");
     body.push(`- ${checked ? "[x]" : "[ ]"} ${key} — ${evidence}`);
   }
   body.push("");
@@ -802,15 +885,10 @@ function main() {
 
   // 未传 --scopes 时按约定找同目录 scopes.json（随快照一起清理），再看仓库根。
   if (!options.scopes) {
-    for (const candidate of [
-      path.join(outDir, "scopes.json"),
-      path.join(repoRoot, ".review-scopes.json"),
-    ]) {
-      if (fs.existsSync(candidate)) {
-        options.scopes = candidate;
-        console.log(`[review-snapshot] using scopes: ${path.relative(repoRoot, candidate)}`);
-        break;
-      }
+    const autoScopes = resolveAutoScopesFile(outDir, repoRoot);
+    if (autoScopes) {
+      options.scopes = autoScopes;
+      console.log(`[review-snapshot] using scopes: ${path.relative(repoRoot, autoScopes)}`);
     }
   }
 
@@ -828,6 +906,7 @@ function main() {
       `${JSON.stringify(scopeMap, null, 2)}\n`,
       "utf8",
     );
+    writeScopesMeta(outDir);
   }
 
   if (options.rev === 1 && options.phase === "r1") {

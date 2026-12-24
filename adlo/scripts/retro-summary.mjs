@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
  * 不让输出文案冒充 shell 命令。
  */
 const ANSI_RE = /\u001b\[[0-9;]*m/g;
+const UTF8_PREFIX_RE =
+  /^chcp 65001 > \$null; \[Console\]::OutputEncoding = \[Text\.UTF8Encoding\]::new\(\$false\); \$OutputEncoding = \[Console\]::OutputEncoding; /;
 const COMMAND_WORDS = new Set([
   "node",
   "npm",
@@ -49,7 +51,7 @@ const COMMAND_WORDS = new Set([
 ]);
 
 export function looksLikeCommandLine(line) {
-  const stripped = String(line).replace(ANSI_RE, "").trim();
+  const stripped = String(line).replace(ANSI_RE, "").replace(UTF8_PREFIX_RE, "").trim();
   if (!stripped) return false;
   if (stripped.startsWith("$")) return stripped.slice(1).trim().length > 0;
   if (/^[A-Za-z]:[\\/]/.test(stripped) || /^\.[\\/]/.test(stripped)) return true;
@@ -88,28 +90,36 @@ export function commandKey(outputText) {
       .find(Boolean) ?? "";
   if (!first) return "(no command)";
   const isCommand = looksLikeCommandLine(first);
-  const raw = isCommand ? first.replace(/^\$\s*/, "") : first;
+  const raw = (isCommand ? first.replace(/^\$\s*/, "") : first).replace(UTF8_PREFIX_RE, "");
   const head = raw.split(/\s+--| > | 2>&1/)[0]?.trim() ?? raw;
   const truncated = head.length > 120 ? `${head.slice(0, 117)}...` : head;
   return isCommand ? truncated : `(output headline) ${truncated}`;
 }
 
-/** 统计 shell 输出的命令频次与体积，供 retro 判断重复的昂贵命令。 */
-export function summarizeShellOutputs(dir, { since = 0 } = {}) {
-  if (!existsSync(dir)) {
-    throw new Error(`--shell-dir not found: ${dir}`);
-  }
-  const commands = new Map();
-  for (const name of readdirSync(dir)) {
-    if (!name.endsWith(".out")) continue;
-    const file = resolve(dir, name);
-    if (since > 0) {
-      try {
-        if (statSync(file).mtimeMs < since) continue;
-      } catch {
-        continue;
+/** 从导出数据提取本会话的 shell 调用时间窗（每次 shell 工具调用一个条目）。 */
+export function collectShellCallWindows(data, { since = 0 } = {}) {
+  const calls = [];
+  for (const message of data.messages ?? []) {
+    if (since > 0 && (message.time?.created ?? 0) < since) continue;
+    if (!Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      if (part?.type !== "tool" || part.name !== "shell") continue;
+      const time = part.time ?? part.state?.time ?? {};
+      let times = [time.completed].filter(Number.isFinite);
+      if (times.length === 0) {
+        times = [time.ran, time.created].filter(Number.isFinite);
+      }
+      if (times.length > 0) {
+        calls.push({ id: part.id ?? null, times });
       }
     }
+  }
+  return calls;
+}
+
+function aggregateShellFiles(files) {
+  const commands = new Map();
+  for (const { file } of files) {
     const text = readFileSync(file, "utf8");
     const key = commandKey(text);
     const prev = commands.get(key) ?? { key, count: 0, bytes: 0 };
@@ -118,6 +128,78 @@ export function summarizeShellOutputs(dir, { since = 0 } = {}) {
     commands.set(key, prev);
   }
   return [...commands.values()].sort((a, b) => b.bytes - a.bytes);
+}
+
+/**
+ * 统计 shell 输出；提供 `shellCalls` 时按本会话 shell 调用的 ran/completed 时间
+ * 逐条匹配 `.out`（项目级 shell 目录跨会话共享，仅按 mtime >= since 会混入并发会话）。
+ */
+export function summarizeShellOutputsWithMeta(
+  dir,
+  { since = 0, shellCalls = null, toleranceMs = 2000 } = {},
+) {
+  if (!existsSync(dir)) {
+    throw new Error(`--shell-dir not found: ${dir}`);
+  }
+  const candidates = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".out")) continue;
+    const file = resolve(dir, name);
+    try {
+      const mtimeMs = statSync(file).mtimeMs;
+      if (since > 0 && mtimeMs < since) continue;
+      candidates.push({ name, file, mtimeMs });
+    } catch {
+      // 并发写入/瞬时文件：跳过
+    }
+  }
+  if (Array.isArray(shellCalls) && shellCalls.length > 0 && candidates.length > 0) {
+    const used = new Set();
+    const matched = [];
+    for (const call of shellCalls) {
+      let bestIndex = -1;
+      let bestDistance = Infinity;
+      for (let index = 0; index < candidates.length; index += 1) {
+        if (used.has(index)) continue;
+        const distance = Math.min(
+          ...call.times.map((time) => Math.abs(candidates[index].mtimeMs - time)),
+        );
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestIndex = index;
+        }
+      }
+      if (bestIndex >= 0 && bestDistance <= toleranceMs) {
+        used.add(bestIndex);
+        matched.push(candidates[bestIndex]);
+      }
+    }
+    if (matched.length > 0) {
+      return {
+        commands: aggregateShellFiles(matched),
+        meta: {
+          mode: "session-shell-call-times",
+          matched: matched.length,
+          candidates: candidates.length,
+          toleranceMs,
+        },
+      };
+    }
+  }
+  return {
+    commands: aggregateShellFiles(candidates),
+    meta: {
+      mode: shellCalls?.length ? "mtime-since-fallback" : "mtime-since",
+      matched: candidates.length,
+      candidates: candidates.length,
+      toleranceMs: null,
+    },
+  };
+}
+
+/** 统计 shell 输出的命令频次与体积，供 retro 判断重复的昂贵命令。 */
+export function summarizeShellOutputs(dir, options = {}) {
+  return summarizeShellOutputsWithMeta(dir, options).commands;
 }
 
 /** 本机 OpenCode shell 输出目录候选：环境变量 / 默认用户目录（managed 旧路径由调用方显式传入）。 */
@@ -137,7 +219,13 @@ export function candidateShellDirs(projectId, env = process.env) {
  * 选择实际可用的 shell 输出目录。
  * 显式目录可能来自已过期的文档（存在但无本会话新文件），此时按候选顺序回退到有匹配输出的目录。
  */
-export function resolveShellOutputDir({ explicitDir, projectId, since, env = process.env }) {
+export function resolveShellOutputDir({
+  explicitDir,
+  projectId,
+  since,
+  env = process.env,
+  shellCalls = null,
+}) {
   const explicit = explicitDir ? resolve(explicitDir) : null;
   const candidates = [...(explicit ? [explicit] : []), ...candidateShellDirs(projectId, env)];
   const existing = candidates.filter((dir) => existsSync(dir));
@@ -145,7 +233,7 @@ export function resolveShellOutputDir({ explicitDir, projectId, since, env = pro
     throw new Error(`--shell-dir not found: ${explicitDir}`);
   }
   for (const dir of existing) {
-    if (summarizeShellOutputs(dir, { since }).length > 0) return dir;
+    if (summarizeShellOutputs(dir, { since, shellCalls }).length > 0) return dir;
   }
   if (explicit && existsSync(explicit)) return explicit;
   return existing[0] ?? null;
@@ -290,10 +378,14 @@ function main() {
     : Number.isFinite(sessionStart)
       ? sessionStart
       : 0;
+  const shellCalls = collectShellCallWindows(data, {
+    since: Number.isFinite(since) ? since : 0,
+  });
   const effectiveShellDir = resolveShellOutputDir({
     explicitDir: shellDir,
     projectId: data.info?.projectID,
     since: shellSince,
+    shellCalls,
   });
   if (shellDir && effectiveShellDir && effectiveShellDir !== resolve(shellDir)) {
     console.error(
@@ -302,10 +394,13 @@ function main() {
   }
   if (effectiveShellDir) {
     summary.shellDir = effectiveShellDir;
-    summary.shellCommands = summarizeShellOutputs(effectiveShellDir, {
+    const shellResult = summarizeShellOutputsWithMeta(effectiveShellDir, {
       since: shellSince,
-    }).slice(0, 20);
+      shellCalls,
+    });
+    summary.shellCommands = shellResult.commands.slice(0, 20);
     summary.shellOutputsSince = shellSince || null;
+    summary.shellMatch = shellResult.meta;
   } else if (shellDir) {
     throw new Error(`--shell-dir not found: ${shellDir}`);
   }

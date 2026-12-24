@@ -99,6 +99,7 @@ CSS 选择器/层叠/布局/主题变更：按 [desktop-ui-verification.md](../.
 - [README.md](./README.md) / [CONTRIBUTING.md](./CONTRIBUTING.md)
 - [system-overview.md](../docs/architecture/core/system-overview.md) · [docs/design-system/](../docs/design-system/) · [docs/operations/ui-manual/](../docs/operations/ui-manual/)（`check:repo` 校验选择器仍存在）
 - [storage-locations.md](../docs/architecture/core/storage-locations.md) · [docs/analysis/adlo/](../docs/analysis/adlo/)（ADL 源码地图）
+- [workspace-management.md](../docs/analysis/adlo/features/workspace-management.md) 的「右侧面板导航树结构（文件 / 变更）」分层表 — 改 `FileNavigatorShell` / 文件树 / 变更树前先读，不要从 1000+ 行文件逐个 grep
 - 并行分支开发：[parallel-branch-development](../.agents/skills/parallel-branch-development/SKILL.md)（唯一真源）
 
 ## 磁盘空间管理

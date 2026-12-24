@@ -169,8 +169,13 @@ test("parseArgs accepts attach, eval files and JSON eval", () => {
   assert.equal(options.preludeFile, "inject.js");
   assert.equal(options.afterLoadFile, "after.js");
   assert.equal(options.jsonExpression, "({ height: document.body.scrollHeight })");
+  assert.equal(options.allowForeign, false);
   // --attach 时不要求 --url；--eval-json 时可省略 --selector。
   assert.doesNotThrow(() => parseArgs(["--attach", "9334", "--eval-json", "document.title"]));
+  assert.equal(
+    parseArgs(["--attach", "9334", "--eval-json", "1", "--allow-foreign"]).allowForeign,
+    true,
+  );
 });
 
 test("parseArgs accepts a JSON expression file without a selector", () => {
