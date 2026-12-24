@@ -102,6 +102,24 @@
   - 强调：emerald（deep module / 验证块）；警示：amber；泄漏：red-400
 - Mermaid 必须暗色主题：`mermaid.initialize({ theme: "dark", themeVariables: { background: "#0a0f1a", primaryColor: "#1e293b", primaryTextColor: "#e2e8f0", lineColor: "#64748b" } })`；`classDef` 的 `fill` 也要暗色值，不要留白底节点。
 - 自绘图示同样遵守：条形 / 网格单元用深灰底，不要白底。
+- 图示交互控件与灯箱沿用同一暗色基准（页面底 `#070b14`、图示底 `#0a0f1a`、边框 `#1e293b / #2b3a50`、强调 emerald）；不得出现白底控件或亮色灯箱。
+
+### 图示交互（所有 Mermaid 图，强制）
+
+- **覆盖类型**：流程图、依赖关系图 / 有向图、配置关系图、时序图、状态图等所有 `<pre class="mermaid">` 一律走同一套通用交互（只操作渲染后的 `<svg>` 与 `viewBox`，不按图类型分支）。
+- **就地操作（每个图框）**：初始「适应窗口」；鼠标在图框内直接滚轮缩放（**不按修饰键**，以鼠标位置为锚点；在图框内 `preventDefault()` 不让页面滚动——这是有意的权衡，图框外页面正常滚动）；按住拖拽平移；双击或「适应」复位（图框单击不触发动作，避免与双击复位冲突）；右下常驻工具条 `− / 比例 / + / 适应 / 放大`；画布聚焦后键盘 `+` / `-` 缩放、`0` 复位、方向键平移、`Enter` / 空格打开灯箱；**点右下「放大」按钮（或画布聚焦后按 `Enter` / 空格）**打开灯箱。
+- **灯箱（全页共用一个）**：暗色遮罩 + 居中大画布；滚轮以鼠标位置缩放、拖拽平移、双击 /「适应」复位、「100%」切到 1:1、`− / +` 按钮；`Esc`、✕ 或点遮罩关闭，并把焦点还给来源图。打开时**克隆**来源 SVG（原图留在原框）；克隆必须重写全部 `id`（前缀 `pz<n>-`）并同步 `url(#…)` / `href="#…"`、`aria-labelledby` 与 SVG 内部 `<style>` 选择器，保证全页无重复 `id`、克隆样式与源码一致；关闭时清空克隆并 `detach`。
+- **性能 / 资源约束**：交互只改 SVG 的 CSS `transform: translate(...) scale(...)`，不重新渲染 Mermaid、不重写 DOM；无定时器 / 轮询 / rAF 循环（仅打开灯箱时一次 `requestAnimationFrame` 等待布局）；每个画布一个 `ResizeObserver`，仅在 `fit` 模式且尺寸变化时重算；`wheel` 监听只挂在 `.diagram-stage` 上（`{ passive: false }`）；灯箱关闭即释放克隆节点。
+- **自包含边界**：除 Tailwind CDN、Mermaid ESM CDN 外不引入任何外部库 / 字体 / 图片；交互 CSS 与脚本内联在报告 HTML 中（参考实现见下），只负责图示缩放 / 平移 / 灯箱，不写业务逻辑。
+- **检查器契约（`check-review-html.mjs` 静态 + 交互门禁依赖这些钩子）**：
+
+| 位置 | 必需属性 / 值 | 说明 |
+| --- | --- | --- |
+| 每个图 | `data-diagram-frame` | 一个 Mermaid 图一个；运行脚本初始化完成后写 `data-diagram-ready="true"` |
+| 图框画布 | `data-diagram-stage` | 包含 `<pre class="mermaid">`，`tabindex="0"` |
+| 图框控件 | `data-diagram-controls`、`data-diagram-pct`、`data-diagram-action="zoom-out" / "zoom-in" / "fit"`、`data-diagram-open` | 每图一套；「放大」按钮打开灯箱 |
+| 灯箱 | `data-diagram-lightbox`（初始 `hidden`）、`data-lightbox-stage`、`data-diagram-lightbox-title`、`data-diagram-close` | 全页仅一个 |
+| 灯箱控件 | `data-lightbox-pct`、`data-lightbox-action="zoom-out" / "zoom-in" / "fit"`（推荐再带 `"actual"`） |  |
 
 ### 骨架
 
@@ -110,28 +128,15 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Architecture deepening for {{repo}}</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script type="module">
-      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
-      mermaid.initialize({
-        startOnLoad: true,
-        theme: "dark",
-        securityLevel: "loose",
-        deterministicIds: true,
-        deterministicIDSeed: "adlo-arch-review",
-        themeVariables: {
-          background: "#0a0f1a",
-          primaryColor: "#1e293b",
-          primaryTextColor: "#e2e8f0",
-          lineColor: "#64748b",
-        },
-      });
-    </script>
     <style>
+      body { font-feature-settings: "kern"; }
       .seam { stroke-dasharray: 4 4; }
       .leak { stroke: #f87171; }
       .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
+      /* 追加下方「图示交互参考实现」的 CSS */
     </style>
   </head>
   <body class="bg-[#070b14] text-slate-200 font-sans antialiased">
@@ -139,7 +144,33 @@
       <header>…repo / 日期 / 图例…</header>
       <section id="candidates" class="space-y-10">
         <article id="c1" class="rounded-xl border border-slate-800 bg-[#0c1220] p-6 space-y-5">
-          <!-- header / 图示 / files / problem / solution / wins -->
+          <!-- header / files / problem / solution / wins / 大白话 / after 验证 -->
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell" data-diagram-frame>
+              <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <p class="label-xs"><span class="diagram-title">before · …</span></p>
+                <p class="diagram-hint">滚轮缩放 · 拖拽平移 · 双击复位</p>
+              </div>
+              <div class="diagram-viewport">
+                <div class="diagram-stage" data-diagram-stage tabindex="0" role="group" aria-label="可缩放图示：before · …">
+                  <pre class="mermaid">
+flowchart LR
+  A["…"] --> B["…"]
+                  </pre>
+                </div>
+                <div class="diagram-controls" data-diagram-controls role="toolbar" aria-label="图示缩放控制">
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-out" aria-label="缩小" title="缩小（-）">−</button>
+                  <span class="diagram-pct" data-diagram-pct>100%</span>
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-in" aria-label="放大" title="放大（+）">+</button>
+                  <span class="diagram-sep"></span>
+                  <button type="button" class="diagram-btn" data-diagram-action="fit" title="适应窗口（0 / 双击）">适应</button>
+                  <button type="button" class="diagram-btn" data-diagram-open aria-label="在灯箱中放大查看" title="在灯箱中放大查看">放大</button>
+                </div>
+              </div>
+            </div>
+            <!-- after 图同上：每个 Mermaid 图各自一个 data-diagram-frame / data-diagram-stage / 控件四件套 -->
+          </div>
 
           <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
             <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
@@ -163,8 +194,478 @@
       </section>
       <section id="top-recommendation">…</section>
     </main>
+
+    <div class="diagram-lightbox" data-diagram-lightbox hidden>
+      <div class="diagram-lightbox-panel" role="dialog" aria-modal="true" aria-labelledby="diagram-lightbox-title">
+        <header class="diagram-lightbox-head">
+          <div class="min-w-0">
+            <p class="label-xs">放大检视</p>
+            <h2 id="diagram-lightbox-title" data-diagram-lightbox-title>—</h2>
+          </div>
+          <p class="diagram-hint hidden sm:block">滚轮缩放 · 拖拽平移 · 双击复位 · Esc 关闭</p>
+          <button type="button" class="diagram-btn" data-diagram-close aria-label="关闭灯箱" title="关闭（Esc）">✕</button>
+        </header>
+        <div class="diagram-lightbox-body">
+          <div class="diagram-stage diagram-lightbox-stage" data-lightbox-stage tabindex="0" role="application" aria-label="灯箱放大画布"></div>
+          <div class="diagram-controls diagram-lightbox-controls" role="toolbar" aria-label="灯箱缩放控制">
+            <button type="button" class="diagram-btn" data-lightbox-action="zoom-out" aria-label="缩小" title="缩小（-）">−</button>
+            <span class="diagram-pct" data-lightbox-pct>100%</span>
+            <button type="button" class="diagram-btn" data-lightbox-action="zoom-in" aria-label="放大" title="放大（+）">+</button>
+            <span class="diagram-sep"></span>
+            <button type="button" class="diagram-btn" data-lightbox-action="fit" title="适应窗口（0 / 双击）">适应</button>
+            <button type="button" class="diagram-btn" data-lightbox-action="actual" title="100%">100%</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 末尾原样内联下方「图示交互参考实现」的 <script type="module">（替换 deterministicIDSeed） -->
   </body>
 </html>
+```
+
+### 图示交互参考实现（CSS + JS，原样内联）
+
+> 与通过 `check-review-html.mjs` 的样例一致；生成报告时把下面 CSS 并入 `<style>`、把最后的 `<script type="module">` 原样放在 `</body>` 前（仅替换 `deterministicIDSeed` 为当轮唯一值）。
+
+```css
+.label-xs { font-size: .65rem; letter-spacing: .12em; text-transform: uppercase; color: #94a3b8; }
+.diagram-shell { border: 1px solid #1e293b; background: #0a0f1a; border-radius: .6rem; padding: .75rem; }
+.diagram-viewport { position: relative; height: 300px; margin-top: .25rem; overflow: hidden; border-radius: .4rem; background: #070b14; }
+.diagram-stage { position: absolute; inset: 0; overflow: hidden; outline: none; cursor: grab; touch-action: none; }
+.diagram-stage.is-dragging { cursor: grabbing; }
+.diagram-stage:focus-visible { box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.45); }
+.diagram-stage pre.mermaid { position: absolute; inset: 0; display: block; margin: 0; padding: 0; overflow: visible; border: 0; background: transparent; white-space: normal; text-align: left; }
+.diagram-controls { position: absolute; right: 8px; bottom: 8px; z-index: 4; display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid rgba(51, 65, 85, 0.95); border-radius: 8px; background: rgba(7, 11, 20, 0.9); backdrop-filter: blur(4px); }
+.diagram-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #cbd5e1; font-size: 10.5px; line-height: 1; cursor: pointer; }
+.diagram-btn:hover { background: #1e293b; color: #f1f5f9; }
+.diagram-btn:focus-visible { outline: 2px solid rgba(52, 211, 153, 0.6); outline-offset: 1px; }
+.diagram-btn[data-diagram-open] { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.35); background: rgba(16, 185, 129, 0.1); }
+.diagram-pct { min-width: 38px; color: #94a3b8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; text-align: center; user-select: none; }
+.diagram-sep { width: 1px; height: 14px; margin: 0 2px; background: #263449; }
+.diagram-hint { font-size: .6rem; letter-spacing: .02em; text-transform: none; color: #64748b; }
+.diagram-lightbox { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(2, 6, 23, 0.84); backdrop-filter: blur(5px); }
+.diagram-lightbox[hidden] { display: none; }
+body.report-lightbox-open { overflow: hidden; }
+.diagram-lightbox-panel { display: flex; flex-direction: column; width: min(1280px, 96vw); height: min(880px, 92vh); overflow: hidden; border: 1px solid #2b3a50; border-radius: 14px; background: #0c1220; box-shadow: 0 30px 100px rgba(0, 0, 0, 0.65); }
+.diagram-lightbox-head { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #1e293b; background: #0b1220; }
+.diagram-lightbox-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: #f1f5f9; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.diagram-lightbox-body { position: relative; flex: 1; min-height: 0; background: #070b14; }
+.diagram-lightbox-stage { cursor: grab; touch-action: none; }
+.diagram-lightbox-controls { left: 50%; right: auto; bottom: 14px; transform: translateX(-50%); }
+```
+
+```html
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: "dark",
+    securityLevel: "loose",
+    deterministicIds: true,
+    deterministicIDSeed: "adlo-arch-<YYYY-MM-DD>",
+    themeVariables: {
+      background: "#0a0f1a",
+      primaryColor: "#1e293b",
+      primaryTextColor: "#e2e8f0",
+      primaryBorderColor: "#475569",
+      secondaryColor: "#0f172a",
+      tertiaryColor: "#0b1120",
+      lineColor: "#64748b",
+      edgeLabelBackground: "#0b1120",
+      clusterBkg: "#0f172a",
+      clusterBorder: "#334155",
+      actorBkg: "#1e293b",
+      actorBorder: "#475569",
+      actorTextColor: "#e2e8f0",
+      signalColor: "#94a3b8",
+      signalTextColor: "#e2e8f0",
+      labelBoxBkgColor: "#1e293b",
+      labelBoxBorderColor: "#475569",
+      noteBkgColor: "#1e293b",
+      noteTextColor: "#e2e8f0",
+      noteBorderColor: "#475569",
+      fontSize: "12px",
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Microsoft YaHei", monospace',
+    },
+  });
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const lightboxEl = $("[data-diagram-lightbox]");
+  const lightboxStage = $("[data-lightbox-stage]");
+  const lightboxTitle = $("[data-diagram-lightbox-title]");
+  const lightboxPct = $("[data-lightbox-pct]");
+  let lightboxPz = null;
+  let lightboxTrigger = null;
+  let cloneSeq = 0;
+
+  function prepareSvg(svg) {
+    let vb = svg.viewBox && svg.viewBox.baseVal;
+    if (!vb || !vb.width || !vb.height) {
+      try {
+        const bb = svg.getBBox();
+        if (bb && bb.width && bb.height) svg.setAttribute("viewBox", `${bb.x} ${bb.y} ${bb.width} ${bb.height}`);
+      } catch {}
+      vb = svg.viewBox && svg.viewBox.baseVal;
+    }
+    const w = vb && vb.width ? vb.width : 800;
+    const h = vb && vb.height ? vb.height : 400;
+    svg.setAttribute("width", String(w));
+    svg.setAttribute("height", String(h));
+    Object.assign(svg.style, {
+      maxWidth: "none",
+      width: `${w}px`,
+      height: `${h}px`,
+      position: "absolute",
+      left: "0",
+      top: "0",
+      margin: "0",
+      transformOrigin: "0 0",
+      display: "block",
+      transform: "",
+      visibility: "visible",
+    });
+    return { w, h };
+  }
+
+  class PanZoom {
+    constructor(stage, { paddingX = 16, paddingY = 16, onChange, onActivate } = {}) {
+      this.stage = stage;
+      this.paddingX = paddingX;
+      this.paddingY = paddingY;
+      this.onChange = onChange;
+      this.onActivate = onActivate;
+      this.svg = null;
+      this.w = 1;
+      this.h = 1;
+      this.scale = 1;
+      this.tx = 0;
+      this.ty = 0;
+      this.minScale = 0.05;
+      this.maxScale = 8;
+      this.mode = "fit";
+      this.drag = null;
+      this._bind();
+      this.resizeObserver = new ResizeObserver(() => {
+        if (!this.svg || this.stage.clientWidth < 2 || this.stage.clientHeight < 2) return;
+        if (this.mode === "fit") this.fit();
+      });
+      this.resizeObserver.observe(stage);
+    }
+
+    _bind() {
+      const stage = this.stage;
+      stage.addEventListener("pointerdown", (event) => {
+        if (!this.svg) return;
+        if (event.pointerType === "mouse" && event.button !== 0) return;
+        if (event.target instanceof Element && event.target.closest("button, input, a, select, textarea")) return;
+        event.preventDefault();
+        if (stage.hasAttribute("tabindex")) stage.focus({ preventScroll: true });
+        try {
+          stage.setPointerCapture(event.pointerId);
+        } catch {}
+        this.drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, baseTx: this.tx, baseTy: this.ty, moved: false };
+        stage.classList.add("is-dragging");
+      });
+      stage.addEventListener("pointermove", (event) => {
+        const drag = this.drag;
+        if (!drag || drag.id !== event.pointerId) return;
+        const dx = event.clientX - drag.startX;
+        const dy = event.clientY - drag.startY;
+        if (!drag.moved && Math.hypot(dx, dy) > 3) drag.moved = true;
+        if (!drag.moved) return;
+        this.tx = drag.baseTx + dx;
+        this.ty = drag.baseTy + dy;
+        this.mode = "manual";
+        this.apply();
+      });
+      const endDrag = (event) => {
+        if (!this.drag || this.drag.id !== event.pointerId) return;
+        try {
+          stage.releasePointerCapture(event.pointerId);
+        } catch {}
+        this.drag = null;
+        stage.classList.remove("is-dragging");
+      };
+      stage.addEventListener("pointerup", endDrag);
+      stage.addEventListener("pointercancel", endDrag);
+      stage.addEventListener(
+        "wheel",
+        (event) => {
+          if (!this.svg) return;
+          event.preventDefault();
+          const rect = stage.getBoundingClientRect();
+          const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
+          const delta = Math.max(-240, Math.min(240, event.deltaY * unit));
+          this.zoomAt(Math.exp(-delta * 0.0018), event.clientX - rect.left, event.clientY - rect.top);
+        },
+        { passive: false },
+      );
+      stage.addEventListener("dblclick", (event) => {
+        if (!this.svg) return;
+        event.preventDefault();
+        this.fit();
+      });
+      stage.addEventListener("keydown", (event) => {
+        if (!this.svg) return;
+        const handled = ["+", "=", "-", "_", "0", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+        if (handled.includes(event.key)) {
+          event.preventDefault();
+          event.stopPropagation();
+          this.handleKey(event.key);
+        } else if ((event.key === "Enter" || event.key === " ") && this.onActivate) {
+          event.preventDefault();
+          event.stopPropagation();
+          this.onActivate(event);
+        }
+      });
+    }
+
+    setSvg(svg) {
+      if (!svg) return;
+      this.svg = svg;
+      const { w, h } = prepareSvg(svg);
+      this.w = w;
+      this.h = h;
+      this.drag = null;
+      this.stage.classList.remove("is-dragging");
+      this.fit();
+    }
+
+    detach() {
+      if (this.svg) this.svg.style.transform = "";
+      this.svg = null;
+      this.drag = null;
+      this.stage.classList.remove("is-dragging");
+    }
+
+    size() {
+      return { sw: this.stage.clientWidth, sh: this.stage.clientHeight };
+    }
+
+    fit() {
+      if (!this.svg) return;
+      const { sw, sh } = this.size();
+      if (sw < 2 || sh < 2) return;
+      const nextFit = Math.min((sw - this.paddingX * 2) / this.w, (sh - this.paddingY * 2) / this.h);
+      const fitScale = nextFit > 0 ? nextFit : 0.01;
+      this.minScale = Math.min(0.05, fitScale * 0.5);
+      this.maxScale = Math.max(4, fitScale * 12);
+      this.scale = fitScale;
+      this.tx = (sw - this.w * this.scale) / 2;
+      this.ty = (sh - this.h * this.scale) / 2;
+      this.mode = "fit";
+      this.apply();
+    }
+
+    apply() {
+      if (!this.svg) return;
+      this.svg.style.transform = `translate(${this.tx}px, ${this.ty}px) scale(${this.scale})`;
+      if (typeof this.onChange === "function") this.onChange(this);
+    }
+
+    clamp(value) {
+      return Math.min(this.maxScale, Math.max(this.minScale, value));
+    }
+
+    zoomAt(factor, cx, cy) {
+      if (!this.svg) return;
+      const next = this.clamp(this.scale * factor);
+      if (next === this.scale) return;
+      const k = next / this.scale;
+      this.tx = cx - (cx - this.tx) * k;
+      this.ty = cy - (cy - this.ty) * k;
+      this.scale = next;
+      this.mode = "manual";
+      this.apply();
+    }
+
+    zoomCentered(factor) {
+      const { sw, sh } = this.size();
+      this.zoomAt(factor, sw / 2, sh / 2);
+    }
+
+    actualSize() {
+      if (!this.svg) return;
+      const { sw, sh } = this.size();
+      this.scale = this.clamp(1);
+      this.tx = (sw - this.w * this.scale) / 2;
+      this.ty = (sh - this.h * this.scale) / 2;
+      this.mode = "manual";
+      this.apply();
+    }
+
+    panBy(dx, dy) {
+      if (!this.svg) return;
+      this.tx += dx;
+      this.ty += dy;
+      this.mode = "manual";
+      this.apply();
+    }
+
+    handleKey(key) {
+      if (key === "+" || key === "=") this.zoomCentered(1.25);
+      else if (key === "-" || key === "_") this.zoomCentered(0.8);
+      else if (key === "0") this.fit();
+      else if (key === "ArrowLeft") this.panBy(48, 0);
+      else if (key === "ArrowRight") this.panBy(-48, 0);
+      else if (key === "ArrowUp") this.panBy(0, 48);
+      else if (key === "ArrowDown") this.panBy(0, -48);
+    }
+  }
+
+  function cloneSvgForViewer(sourceSvg) {
+    const clone = sourceSvg.cloneNode(true);
+    const prefix = `pz${++cloneSeq}-`;
+    const idMap = new Map();
+    const nodes = [clone, ...clone.querySelectorAll("[id]")];
+    for (const node of nodes) {
+      const oldId = node.getAttribute("id");
+      if (oldId) idMap.set(oldId, prefix + oldId);
+    }
+    for (const node of nodes) {
+      const oldId = node.getAttribute("id");
+      if (oldId) node.setAttribute("id", idMap.get(oldId));
+    }
+    const rewriteRefs = (value) => {
+      let out = value.replace(/url\(\s*(['"]?)#([^)'"]+)\1\s*\)/g, (match, _quote, id) => (idMap.has(id) ? `url(#${idMap.get(id)})` : match));
+      if (/^#[^\s]+$/.test(out)) {
+        const id = out.slice(1);
+        if (idMap.has(id)) out = `#${idMap.get(id)}`;
+      }
+      return out;
+    };
+    for (const node of [clone, ...clone.querySelectorAll("*")]) {
+      for (const attr of Array.from(node.attributes)) {
+        if (attr.name === "id") continue;
+        if (attr.name === "aria-labelledby" || attr.name === "aria-describedby") {
+          const mapped = attr.value.split(/\s+/).map((token) => idMap.get(token) || token).join(" ");
+          if (mapped !== attr.value) node.setAttribute(attr.name, mapped);
+          continue;
+        }
+        if (attr.value && (attr.value.includes("url(") || attr.value.trim().startsWith("#"))) {
+          const mapped = rewriteRefs(attr.value);
+          if (mapped !== attr.value) node.setAttribute(attr.name, mapped);
+        }
+      }
+    }
+    const orderedIds = [...idMap.keys()].sort((a, b) => b.length - a.length);
+    for (const styleNode of clone.querySelectorAll("style")) {
+      let css = styleNode.textContent || "";
+      for (const oldId of orderedIds) css = css.split(`#${oldId}`).join(`#${idMap.get(oldId)}`);
+      styleNode.textContent = css;
+    }
+    clone.style.transform = "";
+    return clone;
+  }
+
+  function openLightbox(block) {
+    if (!block || !block.svg || !lightboxEl) return;
+    lightboxTrigger = block;
+    if (lightboxTitle) lightboxTitle.textContent = block.displayTitle;
+    if (lightboxPct) lightboxPct.textContent = "100%";
+    const clone = cloneSvgForViewer(block.svg);
+    lightboxStage.replaceChildren(clone);
+    lightboxEl.hidden = false;
+    document.body.classList.add("report-lightbox-open");
+    if (!lightboxPz) {
+      lightboxPz = new PanZoom(lightboxStage, {
+        paddingX: 26,
+        paddingY: 26,
+        onChange: (pz) => {
+          if (lightboxPct) lightboxPct.textContent = `${Math.round(pz.scale * 100)}%`;
+        },
+      });
+    }
+    window.requestAnimationFrame(() => {
+      if (lightboxEl.hidden) return;
+      lightboxPz.setSvg(clone);
+      lightboxPz.fit();
+      lightboxStage.focus({ preventScroll: true });
+    });
+  }
+
+  function closeLightbox({ restoreFocus = true } = {}) {
+    if (!lightboxEl || lightboxEl.hidden) return;
+    lightboxEl.hidden = true;
+    lightboxStage.replaceChildren();
+    if (lightboxPz) lightboxPz.detach();
+    document.body.classList.remove("report-lightbox-open");
+    const trigger = lightboxTrigger;
+    lightboxTrigger = null;
+    if (restoreFocus && trigger) trigger.stage.focus({ preventScroll: true });
+  }
+
+  function initLightbox() {
+    if (!lightboxEl) return;
+    lightboxEl.addEventListener("click", (event) => {
+      if (event.target === lightboxEl) closeLightbox();
+    });
+    $("[data-diagram-close]")?.addEventListener("click", () => closeLightbox());
+    for (const btn of $$("[data-lightbox-action]")) {
+      btn.addEventListener("click", () => {
+        if (!lightboxPz) return;
+        const act = btn.dataset.lightboxAction;
+        if (act === "zoom-out") lightboxPz.zoomCentered(0.8);
+        else if (act === "zoom-in") lightboxPz.zoomCentered(1.25);
+        else if (act === "fit") lightboxPz.fit();
+        else if (act === "actual") lightboxPz.actualSize();
+      });
+    }
+    window.addEventListener("keydown", (event) => {
+      if (lightboxEl.hidden) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeLightbox();
+      }
+    });
+  }
+
+  async function main() {
+    try {
+      await mermaid.run({ querySelector: "pre.mermaid" });
+    } catch (error) {
+      const box = document.createElement("p");
+      box.className = "rounded-lg border border-red-400/40 bg-red-900/20 px-4 py-3 text-xs text-red-200";
+      box.textContent = `Mermaid 渲染失败：${error instanceof Error ? error.message : String(error)}（需联网加载 Mermaid CDN）`;
+      $(".report-col, main")?.prepend(box);
+      return;
+    }
+    initLightbox();
+    for (const frame of $$("[data-diagram-frame]")) {
+      const stage = $("[data-diagram-stage]", frame);
+      const svg = stage && ($("pre.mermaid svg", stage) || $("svg", stage));
+      if (!stage || !svg) continue;
+      const displayTitle = $(".diagram-title", frame)?.textContent.trim() || "图示";
+      const pctEl = $("[data-diagram-pct]", frame);
+      const block = { frame, stage, svg, displayTitle };
+      const pz = new PanZoom(stage, {
+        paddingX: 16,
+        paddingY: 16,
+        onChange: (state) => {
+          if (pctEl) pctEl.textContent = `${Math.round(state.scale * 100)}%`;
+        },
+        onActivate: () => openLightbox(block),
+      });
+      block.pz = pz;
+      pz.setSvg(svg);
+      for (const btn of $$("[data-diagram-action]", frame)) {
+        btn.addEventListener("click", () => {
+          const act = btn.dataset.diagramAction;
+          if (act === "zoom-out") pz.zoomCentered(0.8);
+          else if (act === "zoom-in") pz.zoomCentered(1.25);
+          else if (act === "fit") pz.fit();
+        });
+      }
+      $("[data-diagram-open]", frame)?.addEventListener("click", () => openLightbox(block));
+      frame.dataset.diagramReady = "true";
+    }
+  }
+
+  main();
+</script>
 ```
 
 ### 页头 / 候选卡 / Top recommendation
@@ -172,25 +673,27 @@
 - **页头**：仓库名、日期、紧凑图例（实线框 = module，虚线 = seam，红箭头 = leakage，粗深框 = deep module；性能/资源徽章说明 CPU / MEM / IO / GPU / 能耗）。不写开场长段。
 - **候选卡**（每个候选一个 `<article>`）：
   - Title；Badge 行（推荐强度 `Strong` 绿 / `Worth exploring` 琥珀 / `Speculative` 灰、机会类型、依赖类型 tag、性能/资源标签如有）；Files（等宽 `path:line`）。
-  - Before / After 图并排约 320px 高：Mermaid 流程图 / 序列图、手写 div + 内联 SVG、横截面（多层浅层 → 一个厚带）、质量图（接口高度 vs 实现高度）、调用树折叠；性能类画时序 / 热路径 / 内存条 / payload 对比。
+  - Before / After 图并排约 300px 高（`diagram-viewport`）：Mermaid 流程图 / 序列图、手写 div + 内联 SVG、横截面（多层浅层 → 一个厚带）、质量图（接口高度 vs 实现高度）、调用树折叠；性能类画时序 / 热路径 / 内存条 / payload 对比。所有 Mermaid 图（含手写 `<pre class="mermaid">`）都必须套上「图示交互」的 `data-diagram-frame` 骨架与控件，走同一套通用缩放 / 平移 / 灯箱脚本。
   - Problem / Solution 各一句；Wins ≤6 短句。
   - **「用大白话说」**：固定标签，位于 problem / solution 之后、验证块之前（骨架见上）。
   - **「after 之后，请这样验」**：固定标题，两列——影响的层面 / 功能；桌面 / 浏览器各走一遍（步骤至少覆盖正常路径、一条边界、双端差异点）。
   - Performance & resources 紧凑表/bullets；ADR / 规则 callout（如适用）。
 - **Top recommendation**：更大卡片：候选名、一句为什么、锚点链接到候选卡。
 - **风格**：编辑式暗色，不用企业仪表盘；颜色克制；图示标签 `text-xs uppercase tracking-wider`；不写没证据的数字；技术叙述严格用 §2 词汇，「用大白话说」反过来禁用术语、用日常类比。
-- 除 Tailwind CDN 与 Mermaid ESM 外保持静态：无应用代码、无自定义交互脚本。
+- 除 Tailwind CDN、Mermaid ESM CDN、以及内联的「图示交互参考实现」CSS / JS 外不引入任何外部资源或应用代码；交互脚本只服务图示缩放 / 平移 / 灯箱，不写业务逻辑。
 
 ### 交付前自检（全部通过才可展示）
 
 1. `pnpm --dir adlo run check:docs-links` 绿（报告/README/索引链接有效）。
-2. 用无头浏览器实际渲染一次，确认 Mermaid 图为真 SVG、无 `Syntax error`：
+2. 用无头浏览器实际渲染并交互一次，确认 Mermaid 图为真 SVG、无 `Syntax error`、图示交互可用：
    ```powershell
    # 仓库根执行；--screenshot 可选，用于同时落一张暗色截图
    node adlo/scripts/check-review-html.mjs docs/architecture/reviews/<YYYY-MM-DD>-<slug>/architecture-review.html --screenshot "$env:TEMP\arch.png"
    ```
-   脚本用无头 Edge/Chrome（`--dump-dom`）打印 `mermaidTotal` / `processed` / `withSvg` / `withNodes` / `svgIds` / `duplicateIds` / `emptyNodes` / `syntaxError`，并逐块断言每块都已处理且含带 `viewBox` 的非空 `<svg>` 与节点 `<g>`；有重复 `svg id`、某块缺少非空节点 `<g>` 或出现 `Syntax error` 时退出码非 0。可用 `--browser <path>` 或 `ADL_PROBE_BROWSER` 指定浏览器。只数 `data-processed` 不够：多图在同一毫秒并发渲染会共用一个 id，导致后续 `<pre>` 为空或节点被合并进前一张 SVG（仍未报 `Syntax error`）。
-3. 在暗色主题下对报告截图（或计算值）确认一次对比度：正文、卡片、tag / badge、琥珀或绿色提示块均清晰可读（WCAG 对比度）。
+   - **静态部分**（`--dump-dom`）：打印 `mermaidTotal` / `processed` / `withSvg` / `withNodes` / `svgIds` / `duplicateIds` / `emptyNodes` / `syntaxError` / `frames` / `ready` / `lightbox`，逐块断言每块都已处理且含带 `viewBox` 的非空 `<svg>` 与节点 `<g>`；同时断言每个 Mermaid 图一个 `data-diagram-frame`（`data-diagram-ready="true"`）、画布 / 控件 / 放大按钮齐全，且灯箱及控件完整。有重复 `svg id`、缺非空节点 `<g>`、出现 `Syntax error` 或图示交互钩子缺失时退出码非 0。可用 `--browser <path>` 或 `ADL_PROBE_BROWSER` 指定浏览器。只数 `data-processed` 不够：多图在同一毫秒并发渲染会共用一个 id，导致后续 `<pre>` 为空或节点被合并进前一张 SVG（仍未报 `Syntax error`）。
+   - **交互部分**（CDP 无头浏览器，打印 `interactive frames=<N> status=OK`）：逐图断言图内滚轮缩放（`preventDefault` 且比例变化）、拖拽平移、双击复位、`+` / `−` 缩放按钮、`适应` 复位、「放大」按钮打开灯箱（原图留在框内、克隆无重复 id）；灯箱内断言滚轮缩放、拖拽平移、双击复位、`适应` 复位、`Esc` 与 ✕ 关闭；并验证画布聚焦后按 `Enter` 打开灯箱。任一项失败时输出具体条目并退出非 0。
+3. 在暗色主题下对报告截图（或计算值）确认一次对比度：正文、卡片、tag / badge、琥珀或绿色提示块，以及图示工具条 / 灯箱控件均清晰可读（WCAG 对比度）。
+4. 手动复核一次交互手感：打开报告，鼠标在图内滚轮缩放（不按修饰键、页面不跟着滚；移到图外滚轮正常滚页面）、拖拽平移、双击复位、点「放大」或聚焦画布按 `Enter` 进灯箱、灯箱内滚轮 / 拖拽 / 双击复位 / `Esc` 关闭；确认没有控制台报错，交互只改 `transform`、不触发整页重排或重新渲染 Mermaid。
 
 ## 7. 交付时正文
 
