@@ -22,21 +22,21 @@
 | 域 | 参考文档 | 最近扫描 | 结论 | 重开条件 |
 | --- | --- | --- | --- | --- |
 | 终端 | [features/terminal.md](../features/terminal.md) | 2026-12-19（C1 C2） | 有 open 项（B-01…B-04） | PTY / WebGL 生命周期改动；终端模块 churn > 20% |
-| 内置浏览器 | [features/builtin-browser.md](../features/builtin-browser.md) | 2026-12-19（C3–C6、C12） | 有 open 项（B-20…B-23） | WebView2 升级；站点元数据 schema 变更 |
+| 内置浏览器 | [features/builtin-browser.md](../features/builtin-browser.md) | 2026-12-19（C3–C6、C12）；2026-12-25（重验 B-20） | 有 open 项（B-20…B-23） | WebView2 升级；站点元数据 schema 变更 |
 | 存储与设置 | [features/storage-settings.md](../features/storage-settings.md) | 2026-12-19（C7） | 未发现新加深项 | 新增存储分类；迁移 Plan 变更 |
 | 剪贴板 | [features/clipboard-history.md](../features/clipboard-history.md) | 2026-12-19（C11） | 未发现新加深项 | ADR-0034 上限调整；大文本路径改动 |
 | 环境依赖 | [features/env-dependency-management.md](../features/env-dependency-management.md) | 2026-12-17（D9） | 已落地，未复扫 | 新增依赖类型 |
-| 更新 | [features/update.md](../features/update.md) | 未扫描 | — | 发布流程或更新源变更 |
+| 更新 | [features/update.md](../features/update.md) | 2026-12-25（冷区走查） | 未发现新加深项（`crates/update` 纯逻辑 + `commands/update.rs` + `appUpdateSlice` 边界清晰） | 发布流程或更新源变更 |
 | 工作区与检索 | [features/workspace-and-retrieval.md](../features/workspace-and-retrieval.md) | 2026-12-14（部分） | 未复扫 | 检索索引 / 工作区状态改动 |
-| 运行活动 | [features/run-activity-and-run-summary.md](../features/run-activity-and-run-summary.md) | 未扫描 | — | 新增运行态或摘要口径 |
-| 编辑器 | （无 features 文档，见 [core/system-overview.md](../core/system-overview.md)） | 未扫描 | — | 编辑器大改 / 新增语言能力 |
+| 运行活动 | [features/run-activity-and-run-summary.md](../features/run-activity-and-run-summary.md) | 2026-12-25（冷区走查） | 未发现加深项（事件映射 + `run_activity_events` 保留策略已分离；`patch.rs` 已注明 legacy event） | 新增运行态或摘要口径 |
+| 编辑器 | （无 features 文档，见 [core/system-overview.md](../core/system-overview.md)） | 2026-12-25（冷区走查） | 未发现进轮候选；`cmScrollSync.ts` 同文件 CSS 变量写入块重复记 B-28（micro） | 编辑器大改 / 新增语言能力 |
 | 插件 | [ADR-0044/0045/0046](../../adr/README.md)、`docs/plugin-spec/SPEC.md` | 2026-12-17（D1–D3） | 已落地，未复扫 | 能力表变更；SDK 契约变更 |
-| 工具链 / 门禁 | [quality-gates.md](../../../.agents/rules/quality-gates.md) | 2026-12-19（C8 C9） | 有 open 项（B-05…B-11） | 新增门禁脚本；pre-commit 改动 |
-| 后端命令层 / crates | [CONTEXT.md](../../../CONTEXT.md) | 2026-12-19（C5 C10） | 有 open 项（B-25） | 新增 IPC 域；阻塞命令调整 |
+| 工具链 / 门禁 | [quality-gates.md](../../../.agents/rules/quality-gates.md) | 2026-12-19（C8 C9）；2026-12-25（重验 B-05/B-06） | 有 open 项（B-05…B-11） | 新增门禁脚本；pre-commit 改动 |
+| 后端命令层 / crates | [CONTEXT.md](../../../CONTEXT.md) | 2026-12-19（C5 C10）；2026-12-25（B-25 已核为 landed） | B-25 已落地（`c5b6b9f06`）；B-20 见内置浏览器 | 新增 IPC 域；阻塞命令调整 |
 | harness / dsh 托管 | [docs/analysis/adlo/](../../analysis/adlo/) | 2026-12-17（D10 D11） | 已落地，未复扫 | harness 启动路径或进程托管改动 |
-| 发布 / 打包 | [RELEASE-CHECKLIST.md](../../../RELEASE-CHECKLIST.md) | 未扫描 | — | 发布流程变更 |
+| 发布 / 打包 | [RELEASE-CHECKLIST.md](../../../RELEASE-CHECKLIST.md) | 2026-12-25（冷区走查） | 未发现加深项（`release.mjs` 已拆 manifest/notes/fetch/tag-refs/build-env 小模块并各有测试） | 发布流程变更 |
 | E2E / 探针 | [desktop-e2e-wdio](../../../.agents/skills/desktop-e2e-wdio/SKILL.md) | 2026-12-19（C8） | 未发现新加深项 | 新增套件或探针入口 |
-| 主题 / 国际化 | [theming.md](../cross-cutting/theming.md)、[internationalization.md](../cross-cutting/internationalization.md) | 未扫描 | — | 新增 token / 语言 / 文案体系变更 |
+| 主题 / 国际化 | [theming.md](../cross-cutting/theming.md)、[internationalization.md](../cross-cutting/internationalization.md) | 2026-12-25（冷区走查） | 未发现加深项（`themeController` 单写者与 i18n 25 域契约一致） | 新增 token / 语言 / 文案体系变更 |
 
 ## 机会台账
 
@@ -48,8 +48,8 @@
 | B-02 | 终端 | 残留生产 `console.debug`：仅 `!TEST` 门控，发布版仍进 `debugLogCollector` | `XtermTerminal.tsx:129-137`、`terminalPtyRuntime.ts:289-291,526-533`、`terminalXtermPool.ts:26-33,130,358,420,494` | micro | micro | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-03 | 终端 | `attemptedPanesRef` 按当前 activeTab 键裁剪，切走再切回会重试已失败窗格（与注释矛盾） | `useTerminalPtyLifecycle.ts:37-42` | micro | micro | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-04 | 终端 | profile 解析规则在 runtime 与 slice 各一份 | `terminalPtyRuntime.ts:661-669`、`terminalSlice.ts:166-174` | micro | micro | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
-| B-05 | 工具链 | `dev-status.mjs` 重复 TCP 探活 / token 抓取，每端口 `spawnSync("netstat")`（实测 54.4 ms/次），`pidFor` 用 `includes(':port')` 可误匹配 `:51730`；`prototype-instance` / `stop-*` 各有副本 | `dev-status.mjs:31-43,45-57,68-78,99-115,157-175` | Worth exploring | open | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
-| B-06 | 工具链 | `--base` 解析仍在 4 个脚本手写，`check-gate-composition.test.mjs` 模块清单未覆盖它们（12-17 D6 未收干净） | `check-no-new-any.mjs:26-41`、`check-bridge-parity.mjs:207-220`、`check-ui-evidence.mjs:69-83`、`check-comment-claims.mjs:39-56`、`check-gate-composition.test.mjs:366-376` | Strong | open | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
+| B-05 | 工具链 | `dev-status.mjs` 重复 TCP 探活 / token 抓取，每端口 `spawnSync("netstat")`（2026-12-25 实测 27.4–28.9 ms/次，65 行），`pidFor` 用 `includes(':port')` 可误匹配 `:51730`（已用合成行验证）；`dev-instance` / `prototype-instance` / `run-project-surface` 各有 socket probe / token fetch | `dev-status.mjs:31-57,68-78,99-115,157-175`、`dev-instance.mjs:200-228`、`prototype-instance.mjs:44-57`、`run-project-surface.mjs:30,452` | Worth exploring | scheduled（progress-2026-12-25-023126 C3） | 2026-12-19 | 2026-12-25 | 12-19 其它已核查 |
+| B-06 | 工具链 | `--base` 解析仍在 3 个脚本手写（`check-bridge-parity.mjs` 已由 `020de8e2d` 迁移），行为漂移；`check-gate-composition.test.mjs` 的 `parseBaseArg` 模块清单未覆盖它们（12-17 D6 未收干净） | `check-no-new-any.mjs:26-41`、`check-comment-claims.mjs:39-57`、`check-ui-evidence.mjs:69-83`、`check-gate-composition.test.mjs:367-390` | Strong | scheduled（progress-2026-12-25-023126 C2） | 2026-12-19 | 2026-12-25 | 12-19 其它已核查 |
 | B-07 | 工具链 | pre-commit `LINTABLE` / `FORMATTABLE` 与 `changed-gate-plan.mjs` 的 lintable / prettierable 口径漂移 | `.husky/pre-commit`、`changed-gate-plan.mjs` | Worth exploring | open | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-08 | 工具链 | `worktree-session.mjs` 未设 `quotepath=false`，非 ASCII 路径可绕过 code-commit 守卫 | `worktree-session.mjs:22-25` | Worth exploring | open | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-09 | 工具链 | `check-css-guard-tests.mjs` import 期无谓遍历全源目录 | `check-css-guard-tests.mjs:87` | micro | micro | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
@@ -63,14 +63,15 @@
 | B-17 | 前端 · 插件 | `pluginTreeModel` O(P·C+C²) 分配（典型插件数无实测瓶颈） | `pluginTreeModel.ts:104-119,154,211-214` | micro | micro | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-18 | 前端 · 编辑器 | `editorActions` 模块级 `externalFollowTimers` 随文件 / 工作区删除未清 | `editorActions.ts:130-146` | Worth exploring | open | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-19 | 后端 · 日志 | Rust `PerfLog` 仅启动 + 轮转 prune，预览 TS `appendPerfLog` 每次 append 都 readdir + prune（频率漂移；分桶口径已核实一致） | `perf.rs:79,97-99`、`previewWorkspaceService/logging.ts:50-65` | micro | micro | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
-| B-20 | 后端 · WebView2 | 启动参数缺 `--allow-file-access-from-files`（`tauri.conf.json` 与 `browser_webview_setup.rs` 有，ADR-0022 要求一致） | `main.rs:84-86`、`tauri.conf.json:31`、`browser_webview_setup.rs:51` | Strong | open | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
+| B-20 | 后端 · WebView2 | 启动参数缺 `--allow-file-access-from-files`（`tauri.conf.json` 与 `browser_webview_setup.rs` 有，ADR-0022 要求一致）；`main.rs` 的 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 会压过显式 `AdditionalBrowserArguments`（wry 0.55.1 只设 options），实际所有 WebView 都缺该 flag | `main.rs:73-99`（esp. 85-87）、`tauri.conf.json:31`、`browser_webview_setup.rs:51,1303-1311` | Strong | scheduled（progress-2026-12-25-023126 C1） | 2026-12-19 | 2026-12-25 | 12-19 其它已核查 |
 | B-21 | 后端 · 音频 | 非 Windows `imp` 缺 `cleanup_audio_handler` 且签名与 Windows 不同（跨平台编译脆弱） | `webview2_audio.rs:167-180` | Worth exploring | open | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-22 | 后端 · 浏览器事件 | `LAST_EMIT` 是全局去重而非按 tab | `browser_events.rs:17-23,84-109` | Worth exploring | open | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-23 | 后端 · 插件内容 | 激活门控之前就发 HTTP fetch | `plugin_content.rs:192-228` | Worth exploring | open | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-24 | 后端 · 浏览器池 | `BrowserPool::register` 的 `Option<String>` 淘汰提示恒 `None`（注释声明是未来有界池的扩展点，需判断是否属投机泛化） | `crates/browser/src/browser_pool.rs:21-32` | micro | micro | 2026-12-19 | 2026-12-20（已核：注释明确为扩展点） | 12-19 其它已核查 |
-| B-25 | 后端 · harness | `refresh_managed_bins` 同步 IO / `detect_system_bin` 阻塞仍在 async handler | `server/src/handlers/harness.rs:709-813,1063-1077` | Strong | open | 2026-12-17 | 2026-12-19 | 12-17 + 12-19 各记一次 |
+| B-25 | 后端 · harness | `refresh_managed_bins` 同步 IO / `detect_system_bin` 阻塞仍在 async handler | `server/src/handlers/harness.rs:716-728,1088-1098`、`engine.rs:246`（仅启动同步入口） | Strong | landed @`c5b6b9f06`（2026-12-25 核：async handler 走 `refresh_managed_bins_async` → `run_blocking`，`source_status_inner` 已在 `run_blocking`） | 2026-12-17 | 2026-12-25 | 12-17 + 12-19 各记一次 |
 | B-26 | 后端 · harness 版本 | 重复 100 ms TCP 探针 | `harness-version/src/lib.rs:1015-1025` | micro | micro | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
 | B-27 | 后端 · 调试日志 | `commands/app.rs` 两段写调试日志包装近似重复 | `commands/app.rs:355-395` | micro | micro | 2026-12-19 | 2026-12-19 | 12-19 其它已核查 |
+| B-28 | 前端 · 编辑器 | `cmScrollSync.ts` 的 `syncCssPropsOnly` 与 `sync` 重复写 4 组 CSS 变量，`onDragEnd` / `onPointerUp` / `resetResizeDebounce` 重复读 `getComputedStyle` 算 paddingRight | `frontend/src/app/features/editor/cmScrollSync.ts:40-50,73-83,93-115,155-171,183-206` | micro | micro | 2026-12-25 | 2026-12-25 | 2026-12-25 冷区走查（编辑器） |
 
 ## 怎么用
 
@@ -86,3 +87,4 @@
 | --- | --- |
 | 2026-12-20 | 建立台账：域覆盖表 + 补 2026-12-19 轮「其它已核查」27 条；引入 `open/scheduled/landed/rejected/stale/micro` 状态与 90 天 stale 规则。 |
 | 2026-12-20 | B-12 落地（`root-cause-to-close` 本轮：`stopPerfSampling` 释放 observer/lag timer、`snapshotPerf` 无常驻副作用；同时自动遥测改为默认关闭、仅本地测试构建显式 opt-in，ADR 0056）。 |
+| 2026-12-25 | 新一轮（`progress-2026-12-25-023126`）：重验 B-25 为 `landed @c5b6b9f06`；更新 B-05/B-06/B-20 锚点并排入本轮 C3/C2/C1；冷区走查更新/运行活动/编辑器/发布打包/主题国际化并补 B-28（micro）。 |

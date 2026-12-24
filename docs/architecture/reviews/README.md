@@ -15,6 +15,7 @@
 | [2026-12-14-deepening](./2026-12-14-deepening/) | [architecture-review.html](./2026-12-14-deepening/architecture-review.html) | 8（5 Strong / 2 Worth exploring / 1 Speculative） | 8/8 已落地；见轮次 README 状态表 |
 | [2026-12-17-deepening](./2026-12-17-deepening/) | [architecture-review.html](./2026-12-17-deepening/architecture-review.html) | 12（9 Strong / 3 Worth exploring） | 12/12 已落地；双轴审查 R1/R2 已收口；见轮次 README 状态表 |
 | [2026-12-19-deepening](./2026-12-19-deepening/) | [architecture-review.html](./2026-12-19-deepening/architecture-review.html) | 12（9 Strong / 3 Worth exploring） | 12/12 已落地；双轴审查 R1/R2 已收口；见轮次 README 状态表 |
+| [2026-12-25-deepening](./2026-12-25-deepening/) | [architecture-review.html](./2026-12-25-deepening/architecture-review.html) | 3（2 Strong / 1 Worth exploring） | 待用户选择；见轮次 README 状态表 |
 
 ## 按能力域找候选
 
@@ -52,6 +53,9 @@
 | 后端 · 阻塞卸载 | 10 blocking offload 统一 + 补齐 UI 线程同步命令 | 2026-12-19 |
 | 前端 · 轮询生命周期 | 11 可见性轮询 primitive，修剪贴板隐藏挂载泄漏 | 2026-12-19 |
 | 浏览器 · WebView effect | 12 生命周期 effect 按 primitive 依赖 | 2026-12-19 |
+| 后端 · WebView2 启动参数 | 01 WebView2 启动参数收成一个真源（补回 `--allow-file-access-from-files`） | 2026-12-25 |
+| 工具链 · 门禁 `--base` | 02 剩余 3 个门禁脚本的 `--base` 解析收进 shared `parseBaseArg` | 2026-12-25 |
+| 工具链 · dev 实例探针 | 03 dev-status 实例探针收一份：一次 netstat 表 + 精确端口匹配 | 2026-12-25 |
 
 ## 使用说明
 

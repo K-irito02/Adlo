@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adlo 架构审查 · 2026-12-25</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({
+        startOnLoad: true,
+        theme: "dark",
+        securityLevel: "loose",
+        deterministicIds: true,
+        deterministicIDSeed: "adlo-arch-2026-12-25",
+        themeVariables: {
+          background: "#0a0f1a",
+          primaryColor: "#1e293b",
+          primaryTextColor: "#e2e8f0",
+          primaryBorderColor: "#475569",
+          secondaryColor: "#0f172a",
+          tertiaryColor: "#0b1120",
+          lineColor: "#64748b",
+          fontSize: "12px",
+          fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+        },
+      });
+    </script>
+    <style>
+      body { font-feature-settings: "kern"; }
+      .seam { stroke-dasharray: 4 4; }
+      .deep-band { background: linear-gradient(135deg, #0f172a, #1e293b); }
+      .badge { display: inline-flex; align-items: center; padding: .2rem .55rem; border-radius: 9999px; font-size: .7rem; letter-spacing: .04em; font-weight: 600; }
+      .b-strong { background: rgba(16,185,129,.15); color: #6ee7b7; }
+      .b-worth { background: rgba(245,158,11,.15); color: #fcd34d; }
+      .b-spec { background: rgba(148,163,184,.18); color: #cbd5e1; }
+      .t-tag { border: 1px solid #334155; color: #94a3b8; background: #0b1120; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .68rem; padding: .18rem .5rem; border-radius: 6px; }
+      .mermaid { display: flex; justify-content: center; }
+      .mermaid svg { max-width: 100%; height: 300px; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .diagram-shell { border: 1px solid #1e293b; background: #0a0f1a; border-radius: .6rem; padding: 1rem; }
+      .label-xs { font-size: .65rem; letter-spacing: .12em; text-transform: uppercase; color: #94a3b8; }
+      .card { border: 1px solid #1e293b; background: #0c1220; }
+      .perf-box { border: 1px solid #1e293b; background: #0b1120; border-radius: .5rem; padding: .75rem .9rem; }
+    </style>
+  </head>
+  <body class="bg-[#070b14] text-slate-200 font-sans antialiased">
+    <main class="max-w-6xl mx-auto px-6 py-12 space-y-10">
+      <header class="space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p class="text-xs uppercase tracking-[0.2em] text-slate-500">Architecture review</p>
+            <h1 class="font-serif text-4xl mt-1 text-slate-100">Adlo · 加深深度的机会（2026-12-25）</h1>
+            <p class="text-sm text-slate-400 mt-2 mono">slot-1 @ e07927281 · 2026-12-25</p>
+          </div>
+          <div class="flex gap-2 text-xs">
+            <span class="badge b-strong">2 Strong</span>
+            <span class="badge b-worth">1 Worth exploring</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs text-slate-400">
+          <div class="flex items-center gap-2"><span class="inline-block w-5 h-3 border border-slate-500 bg-[#0c1220]"></span>module</div>
+          <div class="flex items-center gap-2"><svg width="34" height="10"><line x1="1" y1="5" x2="33" y2="5" stroke="#64748b" stroke-width="1.5" class="seam"/></svg>seam</div>
+          <div class="flex items-center gap-2"><svg width="34" height="10"><line x1="1" y1="5" x2="30" y2="5" stroke="#f87171" stroke-width="2"/><path d="M30 1 L34 5 L30 9" fill="#f87171"/></svg>leakage / 重复</div>
+          <div class="flex items-center gap-2"><span class="inline-block w-5 h-4 rounded-sm deep-band border border-slate-600"></span>deep module</div>
+          <div class="flex items-center gap-2"><span class="t-tag">CPU</span><span class="t-tag">MEM</span><span class="t-tag">IO</span><span class="t-tag">GPU</span><span class="t-tag">能耗</span></div>
+        </div>
+
+        <p class="text-sm text-slate-400 max-w-4xl leading-relaxed">
+          范围为台账 `open` top（经重验：B-25 已由 12-19 轮 C10 落地）+ 冷区走查（更新 / 运行活动 / 编辑器 / 发布打包 / 主题国际化）。
+          每条只报能指到 <span class="mono text-slate-300">file:line</span> 的摩擦；术语用 <span class="mono text-slate-300">/codebase-design</span> 的 module / interface / depth / seam / adapter / leverage / locality。
+          每条候选都附「用大白话说」与「after 之后，请这样验」，方便落地后逐项复核。
+        </p>
+      </header>
+
+      <nav class="card rounded-lg p-4">
+        <p class="label-xs mb-2">candidates</p>
+        <ol class="grid md:grid-cols-2 gap-x-8 gap-y-1 text-sm">
+          <li><a class="hover:underline text-slate-300" href="#c1">01 · WebView2 启动参数收成一个真源，补回 allow-file-access-from-files</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c2">02 · 剩余 3 个门禁脚本的 --base 解析收进 shared parseBaseArg</a></li>
+          <li><a class="hover:underline text-slate-300" href="#c3">03 · dev-status 实例探针收一份：一次 netstat 表 + 精确端口匹配</a></li>
+        </ol>
+      </nav>
+
+      <section id="candidates" class="space-y-8">
+
+        <!-- 01 -->
+        <article id="c1" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">01 · rust host · webview2</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">WebView2 启动参数收成一个真源，补回 <span class="mono text-xl">--allow-file-access-from-files</span></h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">seam / locality</span>
+              <span class="t-tag">in-process</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/src-tauri/src/main.rs:66-99 (esp. 85-87, 97-99) ·
+            adlo/src-tauri/src/commands/browser_webview_setup.rs:20-51, 343-345, 1033-1035, 1303-1311 ·
+            adlo/src-tauri/tauri.conf.json:31 · docs/adr/0022-local-file-trust-and-webview2-environment.md
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 三处各自写参数串，env 压过显式 options</p>
+              <pre class="mermaid">
+flowchart LR
+  M["main.rs 手写参数串<br/>缺 allow-file-access-from-files"] --> E["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]
+  C["tauri.conf.json<br/>additionalBrowserArgs 含 flag"] --> O["wry 显式 environment options"]
+  B["browser_webview_setup.rs<br/>WEBVIEW_ADDITIONAL_ARGS 含 flag"] --> O
+  E --> R["所有 WebView 实际缺 flag"]
+  O --> R
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一个常量派生全部入口</p>
+              <pre class="mermaid">
+flowchart LR
+  K["共享常量 WEBVIEW_ADDITIONAL_ARGS<br/>含 allow-file-access-from-files"] --> M["main.rs 派生<br/>+ 可选调试端口"]
+  K --> B["子 WebView builder"]
+  K --> T["tauri.conf.json 同步断言"]
+  M --> E["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]
+  E --> W["主窗口与子 WebView 同一参数串"]
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed"><span class="mono text-slate-200">main.rs</span> 启动时把 <span class="mono text-slate-200">WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS</span> 设成不含 <span class="mono text-slate-200">--allow-file-access-from-files</span> 的串；WebView2 的该环境变量会压过 <span class="mono text-slate-200">CoreWebView2EnvironmentOptions.AdditionalBrowserArguments</span>（wry 0.55.1 <span class="mono text-slate-200">webview2/mod.rs:294-327</span> 只设置 options），于是所有 WebView 实际都缺 ADR-0022 要求的开关，三处参数串只靠注释保持同步。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">把附加参数串的唯一真源收进共享常量（复用 <span class="mono text-slate-200">browser_webview_setup::WEBVIEW_ADDITIONAL_ARGS</span> 或等价小 module），<span class="mono text-slate-200">main.rs</span> 从它派生并只追加调试端口；单测把环境变量入口与 <span class="mono text-slate-200">tauri.conf.json</span> 一并锁到同一常量。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>恢复本地 HTML 的 <span class="mono">fetch</span> / module script 能力（ADR-0022 用户能力）</li>
+              <li>删除 <span class="mono">main.rs</span> 手写的第二份参数串</li>
+              <li>参数串一处可改；UDF 一致性测试扩到环境变量入口</li>
+              <li>调试端口仍经 env 追加，且只追加一次</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">桌面版里用地址栏打开本地 HTML 时，本来应该能读到同目录的脚本和 JSON（产品专门为这个开了开关）。但应用启动时在进程里写了一份「启动参数」，这份参数里漏了那个开关，而且 WebView2 对进程环境变量的优先级更高，结果所有网页窗口实际都没带上它。现在把参数只写一份，启动时直接引用同一份，本地页面就能正常读同目录资源，以后也不会三处各写一遍再对不上。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 内置浏览器本地文件（<span class="mono">file://</span> / 盘符 / UNC 地址栏打开 HTML 读取同目录资源）</li>
+                  <li>· 所有 WebView2 窗口（主窗口、面板、中心、静默）</li>
+                  <li>· <span class="mono">ADL_WEBVIEW_DEBUG_PORT</span> 调试端口附加</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面正常路径：工作区放 <span class="mono">index.html</span> + <span class="mono">app.js</span> + <span class="mono">data.json</span>（module script 里 <span class="mono">fetch('./data.json')</span>），地址栏输入本地路径，确认脚本执行、JSON 读取成功（改前应失败）。</li>
+                  <li>桌面边界：带 <span class="mono">ADL_WEBVIEW_DEBUG_PORT=&lt;port&gt;</span> 启动，确认调试端口可连且参数串只追加一次 <span class="mono">--remote-debugging-port</span>。</li>
+                  <li>浏览器预览：对本地文件仍提示仅桌面端支持，与桌面可感知口径一致。</li>
+                  <li>自动化：<span class="mono">pnpm --dir adlo run cargo:test -p adlo</span>（至少 <span class="mono">main_window_shares_webview_additional_args</span>）断言 <span class="mono">tauri.conf.json</span> 与 <span class="mono">main.rs</span> 都派生自共享常量。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>无吞吐影响；正确性 / 权限一致性修复（ADR-0022 要求全应用同一参数串）。</p>
+            <p><span class="text-slate-400">测量：</span>Rust 单测字符串断言（base args == 常量、含 flag、追加端口不重复）+ 桌面本地 HTML 探针（<span class="mono">ui-probe.mjs</span> 或 CDP 执行 <span class="mono">fetch('./data.json')</span>）；改前期望失败、改后成功。</p>
+            <p><span class="text-slate-400">权衡：</span>环境变量仍保留用于调试端口；不触碰 tauri/wry 版本；不改动其它启动参数语义。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span>把 <span class="mono">main.rs</span> 参数构造抽成纯函数（基础串 + 可选端口）；单测断言基础串 == <span class="mono">WEBVIEW_ADDITIONAL_ARGS</span>、含 <span class="mono">--allow-file-access-from-files</span>、端口只追加一次；现有 <span class="mono">main_window_shares_webview_additional_args</span> 保留并扩展。抓：三处参数串一致性；漏：WebView2 运行时行为本身（保留桌面探针）。真源：ADR-0022。删修复（改回手写缺 flag 串）单测红。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>对齐 ADR-0022「全应用同一参数串」；无冲突，无需改 ADR；P5 同步 <span class="mono">media_session.rs</span> / <span class="mono">main.rs</span> 注释指向单一常量。</p>
+          </div>
+        </article>
+
+        <!-- 02 -->
+        <article id="c2" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">02 · tooling · gates</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">剩余 3 个门禁脚本的 <span class="mono text-xl">--base</span> 解析收进 shared <span class="mono text-xl">parseBaseArg</span></h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">seam / locality</span>
+              <span class="t-tag">in-process</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/scripts/check-no-new-any.mjs:26-41, 112-120 · adlo/scripts/check-comment-claims.mjs:39-57, 76-80 ·
+            adlo/scripts/check-ui-evidence.mjs:69-83, 86 · adlo/scripts/lib/git-scope.mjs:95-125 ·
+            adlo/scripts/check-gate-composition.test.mjs:331-390
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 3 个本地 parser，行为各不同</p>
+              <pre class="mermaid">
+flowchart LR
+  S1["check-no-new-any<br/>本地 parseArgs"] --> G1["--base= 报 unknown"]
+  S2["check-comment-claims<br/>本地 parseArgs"] --> G2["--base --verbose 当 ref"]
+  S3["check-ui-evidence<br/>本地 parseArgs"] --> G3["缺值回落 merge-base"]
+  P["shared parseBaseArg"] -.-> T["组合测试清单未覆盖 3 个"]
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一个 shared 解析 + 清单补齐</p>
+              <pre class="mermaid">
+flowchart LR
+  S1["check-no-new-any"] --> P["shared parseBaseArg<br/>--base / --base= / 缺值报错"]
+  S2["check-comment-claims<br/>自有 flag 先分离"] --> P
+  S3["check-ui-evidence"] --> P
+  P --> T["check-gate-composition 清单覆盖"]
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">shared <span class="mono text-slate-200">parseBaseArg</span> 已存在，但 3 个脚本仍各自手写 <span class="mono text-slate-200">parseArgs</span>：<span class="mono text-slate-200">check-comment-claims</span> 会把 <span class="mono text-slate-200">--verbose</span> 当 ref、缺值静默回落；<span class="mono text-slate-200">check-ui-evidence</span> 不支持 <span class="mono text-slate-200">--base=</span> 且缺值回落 <span class="mono text-slate-200">merge-base</span>；<span class="mono text-slate-200">check-no-new-any</span> 只认 <span class="mono text-slate-200">--base &lt;ref&gt;</span>；组合测试的 <span class="mono text-slate-200">parseBaseArg</span> 清单也没覆盖它们。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">让 shared 解析支持「先分离本脚本自有 flag、再交 <span class="mono text-slate-200">parseBaseArg</span>」或给 <span class="mono text-slate-200">parseBaseArg</span> 加可组合选项，3 个脚本改走共享；把它们加入 <span class="mono text-slate-200">check-gate-composition.test.mjs</span> 的 <span class="mono text-slate-200">git-scope</span> 与 <span class="mono text-slate-200">parseBaseArg</span> 清单，并补 <span class="mono text-slate-200">--base=</span> / 缺值 / <span class="mono text-slate-200">--base --verbose</span> 用例。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li><span class="mono">--base</span> 语义 3 处一致（含 <span class="mono">--base=&lt;ref&gt;</span> 与缺值报错）</li>
+              <li>删除 3 个本地 parser，接口一处</li>
+              <li>门禁组合测试清单补齐（12-17 D6 收口）</li>
+              <li>CLI 行为可测；未知 ref 不会静默回落</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">一批检查脚本都支持「跟某个基线的改动比」，这个参数怎么解析本来已经统一成一份了，但有几个老脚本还留着自己的写法：有的不认 `--base=xx`，有的把后面的 `--verbose` 当成基线名，有的漏写值就悄悄用默认基线，测试也没把它们列进统一清单里。现在把它们都改成用同一份解析，行为就一致了，改坏也会被测试抓到。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· <span class="mono">check:changed</span> / pre-commit / 本地手跑的各 diff 门禁</li>
+                  <li>· <span class="mono">check-no-new-any</span>、<span class="mono">check-comment-claims</span>、<span class="mono">check-ui-evidence</span> 及已迁移脚本的既有行为</li>
+                  <li>· 门禁组合测试清单</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>正常路径：<span class="mono">node adlo/scripts/check-no-new-any.mjs --base HEAD</span>、<span class="mono">node adlo/scripts/check-comment-claims.mjs --base HEAD --verbose</span>、<span class="mono">node adlo/scripts/check-ui-evidence.mjs --base HEAD</span> 均正常退出。</li>
+                  <li>边界：三者分别以 <span class="mono">--base</span>（缺值）、<span class="mono">--base --verbose</span>、<span class="mono">--base=__missing_ref__</span> 调起，均非 0 退出并给出明确错误。</li>
+                  <li>双端差异：无（Node 脚本，桌面 / 浏览器模式等价命令）。</li>
+                  <li>自动化：<span class="mono">node --test adlo/scripts/check-gate-composition.test.mjs</span>（受影响的 <span class="mono">parseBaseArg</span> 清单断言）。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>无性能影响；口径一致性与可测行为。</p>
+            <p><span class="text-slate-400">基线：</span><span class="mono">check-gate-composition.test.mjs:367-390</span> 当前 <span class="mono">parseBaseArg</span> 清单 9 个模块，缺这 3 个；改后清单包含它们且 3 个脚本不再定义本地 parser。</p>
+            <p><span class="text-slate-400">权衡：</span>带自有选项的脚本（<span class="mono">--verbose</span> / <span class="mono">--help</span>）需要保持原有帮助与开关；只共享 <span class="mono">--base</span> 语义，不把各脚本专属选项塞进 shared。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span><span class="mono">check-gate-composition.test.mjs</span> 模块清单 + 各脚本 parse 单测（导出 parse 则直接测，否则 <span class="mono">spawnSync</span> 测退出码）。抓：参数解析行为与不重复实现；漏：各门禁实际扫描逻辑（保持不变）。真源：<span class="mono">lib/git-scope.mjs:95-125</span> 的 <span class="mono">parseBaseArg</span> 契约。删除性推演：任一脚本改回本地 <span class="mono">parseArgs</span>，清单断言红；去掉对 <span class="mono">--base --verbose</span> 的拒绝，CLI 用例红。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>无冲突；对齐 12-17 D6「统一 <span class="mono">--base</span> 解析」的收尾目标；<span class="mono">check-bridge-parity.mjs</span> 已于 <span class="mono">020de8e2d</span> 迁移。</p>
+          </div>
+        </article>
+
+        <!-- 03 -->
+        <article id="c3" class="card rounded-xl p-6 space-y-5 scroll-mt-6">
+          <header class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">03 · tooling · dev status</p>
+              <h2 class="font-serif text-2xl mt-1 text-slate-100">dev-status 实例探针收一份：一次 netstat 表 + 精确端口匹配</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-worth">Worth exploring</span>
+              <span class="t-tag">performance / locality</span>
+              <span class="t-tag">local-substitutable</span>
+              <span class="t-tag">CPU</span>
+              <span class="t-tag">IO</span>
+            </div>
+          </header>
+
+          <p class="mono text-xs text-slate-400 leading-relaxed break-all">
+            adlo/scripts/dev-status.mjs:31-57, 68-78, 99-115, 157-175 · adlo/scripts/dev-instance.mjs:200-228 ·
+            adlo/scripts/prototype-instance.mjs:44-57 · adlo/scripts/run-project-surface.mjs:30, 452 · adlo/scripts/dev-ready.mjs:143
+          </p>
+
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">before · 每端口一次 netstat + 子串匹配</p>
+              <pre class="mermaid">
+flowchart LR
+  L["每个已监听端口"] --> N["spawnSync netstat<br/>27.4–28.9 ms / 次"]
+  N --> I["includes :port<br/>:51730 误配 :5173"]
+  L --> T["令牌抓取 / 可达探测各一份"]
+              </pre>
+            </div>
+            <div class="diagram-shell">
+              <p class="label-xs mb-1">after · 一次快照 + 精确端口表</p>
+              <pre class="mermaid">
+flowchart LR
+  S["一次 netstat 快照"] --> P["精确端口 → PID 表"]
+  P --> D["dev:status 行"]
+  F["共享 socket / token 探针<br/>可注入 fake"] --> D
+              </pre>
+            </div>
+          </div>
+
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed"><span class="mono text-slate-200">dev-status</span> 对每个已开监听端口单独 <span class="mono text-slate-200">spawnSync("netstat", ["-ano", "-p", "TCP"])</span>（2026-12-25 本机实测 5 次：28.9 / 27.8 / 27.4 / 28.1 / 27.7 ms，每次 65 行），<span class="mono text-slate-200">pidFor</span> 用 <span class="mono text-slate-200">row.includes(':${port}')</span>——<span class="mono text-slate-200">127.0.0.1:51730</span> 的 LISTENING 行会被 <span class="mono text-slate-200">:5173</span> 误匹配；TCP 可达探测 / 令牌抓取在 4 个脚本各有一份。</p>
+            </div>
+            <div>
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">抽一个实例探针 module：一次采集监听表并解析出「精确本地端口 → PID」（接受注入的 netstat 文本），端口可达 / 令牌抓取复用同一 socket probe 与可注入 fetch；<span class="mono text-slate-200">dev-status</span> 只消费一次快照生成行。</p>
+            </div>
+          </div>
+
+          <div>
+            <p class="label-xs mb-1">Wins</p>
+            <ul class="list-disc ml-5 text-sm text-slate-300 space-y-1">
+              <li>netstat spawn 从 N 次降为 1 次</li>
+              <li>消除 <span class="mono">:5173</span> 误匹配 <span class="mono">:51730</span> 的 PID 错报</li>
+              <li>探针逻辑一处；补 <span class="mono">[::1]:port</span> / ESTABLISHED 行边界用例</li>
+              <li>可注入 netstat 文本 / fetch，测试不依赖本机监听</li>
+            </ul>
+          </div>
+
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">`dev:status` 用来告诉你「现在哪个端口上的窗口是哪棵工作树的」。现在它为了查每个端口的进程号，会反复把系统端口表整个读一遍；而且判断端口是靠「文本里包含 `:5173`」这种模糊匹配，`51730` 也会被当成 `5173`，PID 可能张冠李戴。改完之后只读一次端口表，按完整端口号精确查进程号，状态输出更快也不会认错进程。</p>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· <span class="mono">pnpm run dev:status</span> 输出（端口 / token / pid / server / health / managed 警告）</li>
+                  <li>· prototype 行、CDP 归属行；不改变 dev 启动 / 停止行为</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>正常路径：在 <span class="mono">adlo/</span> 跑 <span class="mono">pnpm run dev:status</span>，确认 dev / prototype 行 pid 与人工对照（任务管理器 / <span class="mono">netstat -ano</span>）一致。</li>
+                  <li>边界：合成监听表同时含 <span class="mono">127.0.0.1:5173</span> 与 <span class="mono">127.0.0.1:51730</span>，确认 5173 行取到 5173 的 PID；无监听时仍打印 no dev frontend listening。</li>
+                  <li>双端差异：Windows 才走 netstat，非 Windows 保持 <span class="mono">—</span>（现有 platform 分支）。</li>
+                  <li>自动化：<span class="mono">node --test adlo/scripts/dev-instance.test.mjs adlo/scripts/prototype-instance.test.mjs</span> 加上新探针单测（注入 netstat 文本与 fetch）。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="perf-box text-xs text-slate-300 leading-relaxed space-y-1">
+            <p class="label-xs">Performance &amp; resources</p>
+            <p><span class="text-slate-400">影响：</span>CPU / 进程 spawn（IO 等待）。<span class="text-slate-400">已测基线：</span>2026-12-25，slot-1 机器，<span class="mono">node -e</span> 5 次 <span class="mono">spawnSync("netstat", ["-ano","-p","TCP"])</span> = 28.9 / 27.8 / 27.4 / 28.1 / 27.7 ms，65 行；每多一个监听端口多一次 spawn。</p>
+            <p><span class="text-slate-400">预期：</span>改后固定 1 次约 28 ms + 解析 65 行（微秒级）；N 个监听端口时省 (N-1) 次 spawn。权衡：一次运行内共享快照不刷新（脚本本来就是一次性快照）；不新增常驻轮询；合并 socket probe 保留 <span class="mono">waitForPortClosed</span> 100 ms 重试语义。</p>
+          </div>
+
+          <div class="text-xs text-slate-300 leading-relaxed space-y-1">
+            <p><span class="label-xs mr-2">测试接缝</span>新探针 module 导出纯解析函数（netstat 文本 → Map&lt;port,pid&gt;）与可注入探测函数；<span class="mono">dev-status</span> 接受注入探针或把行生成抽纯函数。抓：精确端口匹配（<span class="mono">:5173</span> vs <span class="mono">:51730</span>、<span class="mono">[::1]:5173</span>、非 LISTENING 行）、spawn 次数 1；漏：真实 OS 进程终止（留给 <span class="mono">dev:stop</span> 测试）。真源：<span class="mono">netstat -ano -p TCP</span> 实际输出格式。删除性推演：解析改回 <span class="mono">includes(':port')</span>，<span class="mono">:51730</span> 用例红；改回每端口调用，spawn 计数用例红。</p>
+            <p><span class="label-xs mr-2">ADR / 规则</span>无冲突；遵守「探测优先、按 pid 精确定位」的既有警告文案与工具脚本测试约定。</p>
+          </div>
+        </article>
+
+      </section>
+
+      <section id="top-recommendation" class="scroll-mt-6">
+        <div class="rounded-xl border border-emerald-500/30 bg-gradient-to-br from-[#0f172a] to-[#0c1220] p-6 space-y-3">
+          <p class="label-xs text-emerald-400">Top recommendation</p>
+          <h2 class="font-serif text-2xl text-slate-100">
+            <a class="hover:underline" href="#c1">01 · WebView2 启动参数收成一个真源，补回 --allow-file-access-from-files</a>
+          </h2>
+          <p class="text-sm text-slate-300 leading-relaxed max-w-4xl">
+            先做 01：它修的是 ADR-0022 承诺的用户能力——本地 HTML 读取同目录脚本与 JSON——而当前进程级环境变量压过所有显式 options，整个应用实际都没带上这个开关。改动面小（一个共享常量 + `main.rs` 派生 + 扩一条既有 Rust 单测），删除性推演清晰，改前 / 改后都有可执行探针。
+            紧接着建议做 02（3 个门禁脚本收进 shared `parseBaseArg`，补齐组合测试清单，12-17 D6 收口），再做 03（dev-status 探针一次快照 + 精确端口匹配，已用 27.4–28.9 ms / 次的实测做基线并修 `:51730` 误配）。
+          </p>
+          <p class="text-xs text-slate-400">完整对照与每项验证步骤见上方 3 张候选卡与 <span class="mono">plan.md</span>。</p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
