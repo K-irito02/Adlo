@@ -79,7 +79,7 @@ agent_created: true
 
 按 `../root-cause-to-close/references/matt-flow.md`（`ask-matt` 主流程）执行，以选中加深机会为需求真源：
 
-1. **澄清设计（`grill-with-docs` = `grilling` + `domain-modeling`）：** 确认 interface/seam、依赖类别/adapter、测试接缝、性能/资源目标与权衡、ADR/术语影响；即时更新 `GLOSSARY.md`/`docs/adr/` 并记进度文件。比较接口方案用 `../codebase-design/DESIGN-IT-TWICE.md`（并行 3+ 子代理 → 按 depth/locality/seam 对比 → 推荐）再 grilling 定案。
+1. **澄清设计（`grill-with-docs` = `grilling` + `domain-modeling`）：** 确认 interface/seam、依赖类别/adapter、测试接缝、性能/资源目标与权衡、ADR/术语影响；即时更新 `GLOSSARY.md`/`docs/adr/` 并记进度文件。比较接口方案按 `../codebase-design/DESIGN-IT-TWICE.md` 的伸缩度执行：接口确有 ≥2 个可信形态与真实取舍时并行 3+ 子代理 → 按 depth/locality/seam 对比 → 推荐；机械小候选（单源常量、shared parser、探针合并等）用紧凑 2 方案对比（可只派 1 个对照子代理，或全轮共用 ≤3 个设计子代理），写进进度文件后 grilling 定案。
 2. **路线：** 单会话 `implement`；多候选/多会话/宽重构 `to-spec` → `to-tickets`（tracer bullet + blocking edges；宽重构 expand–contract）→ 逐票 `implement`（fresh context）或 `implement-spec`；巨大/迷雾 `wayfinder` → `to-spec` → `to-tickets` → implement。
 3. **实施：** `tdd` 公共接缝红绿切片、独立真值、防 mock 漂移；测试放加深后 interface，旧浅模块测试/包装按 `codebase-design`「replace, don't layer」删除；守双端一致、i18n、分层、契约单写者、全量测试需批准。性能/资源类记录改前改后测量（harness/profiler/query plan/rAF/payload/资源计数），无实测不宣称提升；收益不成立或代价过高回 grilling 重定。
 4. **落地 + 验证 + 批准：** 每落地候选把「候选 → 落地提交 → 关键文件」映射写入进度文件与轮次 README 状态表（已落地（提交）/ 已否决写 ADR 或理由），并回写台账 `landed @<commit>`。逐项验证（受影响测试 + 删除性推演；UI 读真实 `getComputedStyle` 亮暗两套；桌面专属走 e2e 或用户编号步骤；后端用 `serve:server` 现构建；日志无未解 ERROR；性能/资源复测），正文报告；按 P3→P4 门控（`check-review-gate --phase r1`）等用户批准并写 `- P3→P4 用户批准：是（YYYY-MM-DD）`（明确授权直接收尾写 `不需要`）。

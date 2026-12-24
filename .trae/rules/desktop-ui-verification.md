@@ -101,6 +101,7 @@ Invoke-RestMethod http://127.0.0.1:9222/json
 ```
 
 - 启动器把 `--remote-debugging-port=<端口>` 追加到共享参数串一次；主窗口、面板、中心区与静默 WebView 共享同一份参数，不会触发 `0x8007139F`。
+- 需要核对进程实际写入的参数串时，看启动日志 `.adl-logs/app-*.log` 的 `webview2 startup args` 行（含 `args=...` 字段）。
 - 发布构建默认忽略 `ADL_WEBVIEW_DEBUG_PORT`；需要用户在正式版配合复现时，同时设置 `ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1`（见 [session-evidence.md](../../docs/agents/session-evidence.md)）。
 - 只在需要时设置；验证完执行 `Remove-Item Env:ADL_WEBVIEW_DEBUG_PORT` 并重启应用。
 - **不要把 `--remote-debugging-port` 写进源码或 `tauri.conf.json`**：CDP 端口会把页面暴露给本机其它进程；`check:changed` 的 source hygiene 会拦截这类提交。
