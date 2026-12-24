@@ -1,6 +1,6 @@
 ---
 name: adlo-release
-description: 发布 Adlo 桌面应用的新版本——三处版本号同步、GitHub + Gitee 双源 Release、minisign 签名、NSIS 安装包与 latest.json 清单，并用 verify 自检两个更新源；写发布说明前自动收集上次发布以来关闭的 issue、合并的 PR 与提交，整理成简洁友好的更新内容并交用户确认；也覆盖只构建不发布的本地签名包与离线验签。当用户说「发版 / 发布新版本 / 打个 tag / 升版本号 / 同步 Gitee / 补发 Release / 只构建不发布 / 客户端收不到更新 / 检查更新清单 / 整理发布说明 / 更新内容 / 发版文案」时使用。
+description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建议版本号（经用户确认后同步三处版本号）、GitHub + Gitee 双源 Release、minisign 签名、NSIS 安装包与 latest.json 清单，并用 verify 自检两个更新源；写发布说明前自动收集上次发布以来关闭的 issue、合并的 PR 与提交，整理成简洁友好的更新内容并交用户确认；也覆盖只构建不发布的本地签名包与离线验签。当用户说「发版 / 发布新版本 / 打个 tag / 升版本号 / 该升哪个版本 / 版本号怎么定 / 同步 Gitee / 补发 Release / 只构建不发布 / 客户端收不到更新 / 检查更新清单 / 整理发布说明 / 更新内容 / 发版文案」时使用。
 ---
 
 # Adlo 发版（本地脚本版）
@@ -9,7 +9,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 [ADR-0027](../../../docs/adr/0027-update-install-without-confirmation-dialog.md)、
 [ADR-0028](../../../docs/adr/0028-local-release-scripts-only.md)；发布前法务核验仍以 `RELEASE-CHECKLIST.md` 为准。
 
-## 三条硬规则
+## 硬规则（不可跳过）
 
 1. **版本号真源是 `adlo/src-tauri/tauri.conf.json`**。`release:bump` 同步**三处**（tauri.conf + 两个 `package.json`）；
    `adlo/Cargo.toml` 的 workspace 版本是 crate 版本，**脚本刻意不动**——改它会让全部 crate 重编。
@@ -19,6 +19,32 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    [quality-gates.md](../../rules/quality-gates.md) 要求先通知用户并获批准，不得自行执行。
    **豁免支**：用户明确说「已自己跑过 `check:all` / 双端验证」时按其指示跳过，
    不再重复确认、也不在收尾时追问；在发版记录里写一句「用户豁免」即可。
+4. **版本号由你按 SemVer 判断推荐，最终由用户确认**。按上一个正式发布 tag 以来的**用户可见变更**判断该升 X/Y/Z
+   （规则见下节），把推荐号、理由与必要备选放进**普通助手消息正文**并结束回合，问用户
+   「确认用 X.Y.Z，还是要改成其它版本号？」；**用户确认前不得执行 `release:bump`、不得提交或推 tag**
+   （用户已在请求中给出明确版本号时视为已确认；若与 SemVer 判断不一致，先指出差异再按用户指定的号执行）。
+   版本选择依据可写入发版记录 / release commit 正文。
+
+## 版本号判定（SemVer）
+
+版本号形如 `X.Y.Z` = `MAJOR.MINOR.PATCH`（SemVer 2.0.0）。脚本只校验格式、三处一致与 tag 匹配；
+**升哪一位由你依据变更内容判定并交给用户确认**。详细判据、取证命令、反例与确认文案模板见
+[references/versioning.md](./references/versioning.md)。
+
+| 位 | 何时 +1 | 当前 `0.1.10` 的变化 |
+| --- | --- | --- |
+| **X**（MAJOR） | 宣布 `1.0` 后的不兼容公开契约变更；`0.x` 阶段保持 `0`，不用 X 承载破坏性变更 | 仅 1.0 里程碑：`1.0.0`（Y、Z 归零） |
+| **Y**（MINOR） | 向后兼容的**新功能**；或 `0.x` 阶段不兼容的用户可见契约变更（旧数据/设置/插件旧版不可用） | `0.2.0`（Z 归零） |
+| **Z**（PATCH） | 仅向后兼容的**修复、优化、体验微调**，无新功能、无契约变更 | `0.1.11` |
+
+1. **取基准**：以上一个**正式发布** tag（`git describe --tags --abbrev=0`；不看本地 `v<ver>-pre-*` 测试包）到 HEAD
+   的变更为准；可提前跑 `release:notes:collect -- --tag <tag>`，按 issue / PR / 提交 / 进度摘要归纳用户可见变化。
+2. **只升最高位一次**：有用户可见新功能或不兼容契约 → MINOR（`0.x`）；只有修复/优化 → PATCH；
+   内部重构、chore、测试、文档不升位。多类并存取最高位并归零低位；拿不准是否不兼容时标明分歧，
+   把较高位与较低位交用户选，不要默默按低一档。
+3. **先推荐再等确认**：在普通消息正文给出当前版本、建议 `X.Y.Z`、所在位（X/Y/Z）、1–3 条变更依据，
+   然后问「确认用 X.Y.Z，还是要改成其它版本号？」并结束回合。**确认前不碰第 4 步的 `release:bump`。**
+4. 历史 tag `v0.1.0..v0.1.10` 全都只升过 Z，但那只是历史不是规范：有用户可见新功能的发布按 SemVer 应升 Y（`0.2.0`）。
 
 ## 一次性准备
 
@@ -34,7 +60,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 
 ## 正式发布
 
-1. **环境**：先运行 `pnpm --dir adlo run release:preflight`（只读检查三处版本、`release/latest.json` 是否落后于 Gitee `main`、Git/双远程、签名配置、磁盘与旧产物——旧产物会逐个列出路径；并用与 verify 相同的 Node fetch 路径探测 GitHub/Gitee 发布端点，代理配置异常会在此提前阻塞）；确认 `git status --short` 干净、分支正确、`git pull --ff-only`；`dev:stop`；确认目标 `X.Y.Z`（tag `vX.Y.Z`）。
+1. **环境**：先运行 `pnpm --dir adlo run release:preflight`（只读检查三处版本、`release/latest.json` 是否落后于 Gitee `main`、Git/双远程、签名配置、磁盘与旧产物——旧产物会逐个列出路径；并用与 verify 相同的 Node fetch 路径探测 GitHub/Gitee 发布端点，代理配置异常会在此提前阻塞）；确认 `git status --short` 干净、分支正确、`git pull --ff-only`；`dev:stop`。随后按「版本号判定（SemVer）」把推荐目标发给用户确认，确认后得到本次 `X.Y.Z`（tag `vX.Y.Z`）再进入第 2 步；未确认前不进入第 2 步的 tag 删除与 bump。
    清单比较以 Gitee `main` 为准：本地清单停在上一个已发布版本是正常状态，bump 后重跑 preflight 仍应通过；只有本地清单低于 Gitee `main` 才报未合并。
    拉取 Gitee 用 `git fetch gitee main --no-tags`：`git fetch --all --tags` 会因本地与 Gitee 的 `models-v1` 标签对象不同被拒（该标签不可覆盖）。
 2. **tag 预检**：`git ls-remote --tags origin vX.Y.Z` + Gitee「标签」页。已存在且不是本次 HEAD 就先删
@@ -46,11 +72,12 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    2. 桌面：`pnpm --dir adlo run dev:tauri`（安装版运行中或需隔离数据/调试端口时加 `ADL_INSTANCE_ID=<临时名>`），然后跑 `pnpm --dir adlo run dev:wait -- --mode tauri --timeout 300000` 等到前端与自有 CDP 就绪（输出 `[dev:wait] ready mode=tauri url=... cdp=<端口> owner=<归属>`；`[adl-run] cdp=` 在桌面编译/窗口加载前就会打印，不能单凭它连接），`node adlo/scripts/ui-probe.mjs --attach <端口> --wait-for "#app .adl-rightpanel" --selector "#app .adl-shell" --props display,width,height --eval-json "({ rightPanel: Boolean(document.querySelector('#app .adl-rightpanel')), textLen: (document.body.innerText || '').trim().length })"` 同上；
    3. 对照本次发布说明的新功能/修复抽检 1–2 项，确认两端行为一致；
    4. `pnpm --dir adlo run dev:stop` → `dev:status` 确认端口释放。启动与排障细节见技能 `run-project-surfaces`。
-4. **升版本号（三处）**：
+4. **升版本号（三处；先获用户确认）**：仅当目标号已通过版本确认门（或用户在请求里明确指定）才执行：
    ```powershell
-   pnpm --dir adlo run release:bump -- 0.1.1
+   pnpm --dir adlo run release:bump -- X.Y.Z
    ```
-   核对三处版本；`Cargo.toml` 仍是旧值，这是对的。
+   核对三处版本都为确认的 `X.Y.Z`；`Cargo.toml` 仍是旧值（crate 版本，不随发版变），这是对的。
+   用户确认的号码与推荐不同时以用户为准（先用一句话说明差异）；确认前不得运行 `release:bump`。
    依赖有变化时先 `notices:generate` 并提交生成物（`release:build` 会离线复核）。
 5. **整理发布说明（自动收集更新内容 → 草稿 → 用户确认）**：文案只从这里出，依次做五件事：
    1. **定区间**：`git describe --tags --abbrev=0` 取上一个 release tag（如 `v0.1.0`），`git log -1 --format=%cI <tag>` 取它的时间；比较区间是 `<tag>..HEAD`，issue / PR 从该日期（保险起见往前一天，避免时区漏项）算起。仓库没有任何 tag 时按「首个版本」处理，日期取首个提交（`git log --reverse --format=%cI | Select-Object -First 1`），并在草稿里注明。
@@ -69,7 +96,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 6. **提交 + 推送 + 打 tag**：
    ```powershell
    git add adlo/src-tauri/tauri.conf.json adlo/package.json adlo/frontend/package.json
-   git commit -m "chore(release): v0.1.1"
+   git commit -m "chore(release): vX.Y.Z"
    pnpm --dir adlo run push:both -- main
    ```
    `push:both` 一次推两端、门禁只跑一遍并校验两端 SHA；门禁输出过长时落盘再读 tail。
@@ -79,9 +106,9 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 
    再**建 tag 并推两端**（publish 硬校验三处 tag 都存在且指向 HEAD）：
    ```powershell
-   git tag v0.1.1 5975712b4
-   git push origin v0.1.1
-   git push gitee v0.1.1
+   git tag vX.Y.Z <本次 release commit 的短 SHA>
+   git push origin vX.Y.Z
+   git push gitee vX.Y.Z
    ```
    tag 推送只跑 tag-only 门禁；仍逐条推，避免连跑两次 push 的偶发失败。
 7. **构建 + 签名**（长命令，输出落盘）：
@@ -89,20 +116,21 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
    pnpm --dir adlo run release:build:log
    pnpm --dir adlo run wait:logged -- --name release-build
    ```
-   先移走同版本旧产物（脚本只检查存在性，不检查新鲜度）。产物 `Adlo_<ver>_x64-setup.exe` + `.sig`；
+   先移走同版本旧产物：把 `adlo/target/release/bundle/nsis/Adlo_<ver>_x64-setup.exe` 与 `.exe.sig` 移到备份目录
+   （用移动，不做批量删除；脚本只检查存在性，不检查新鲜度）。产物 `Adlo_<ver>_x64-setup.exe` + `.sig`；
    必须看到 `installer hooks verified`；缺 `.sig` 停止发布。构建日志应出现
    `auto perf telemetry: disabled for official release`（正式发布自动遥测能力在编译期关闭，见 ADR 0056）；
    若出现 `local test capability allowed` 说明构建通道/环境异常，停止发布。本地密码学验签见
    [references/local-signature-verification.md](./references/local-signature-verification.md)。
 8. **发布双源**：
    ```powershell
-   pnpm --dir adlo run release:publish -- --tag v0.1.1 --notes-file .release/notes.md
+   pnpm --dir adlo run release:publish -- --tag vX.Y.Z --notes-file .release/notes.md
    ```
    GitHub 上传 exe/sig/latest.json/SHA256SUMS.txt → Gitee 建 Release + 传 exe/sig/SHA256SUMS.txt →
    contents API 提交 `release/latest.json` 到 Gitee **默认分支**。默认分支必须是 `main`（客户端读 `raw/main/`）。
 9. **自检两个源**：
    ```powershell
-   pnpm --dir adlo run release:verify -- --tag v0.1.1
+   pnpm --dir adlo run release:verify -- --tag vX.Y.Z
    ```
    两行 `OK`。**边界**：不验签、不验 tag 指向、不验 Gitee 附件集合。
 10. **清单回合并**：verify 通过后执行 `git fetch gitee main --no-tags && git merge --ff-only gitee/main`，再 `pnpm --dir adlo run push:both -- main`（publish 只更新 Gitee 清单，本地与 `origin` 落后一版；下一轮 preflight 依赖这个对齐）。
@@ -113,7 +141,8 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 
 ## 只构建不发布（本地签名包）
 
-- 首次试用包可保持当前版本；要覆盖已安装版本或验旧→新升级时先 `release:bump X.Y.Z`。
+- 首次试用包可保持当前版本（用户明确同意时）；要覆盖已安装版本或验旧→新升级时必须先升版本号：
+  按「版本号判定（SemVer）」给出推荐并获用户确认后，再 `release:bump -- X.Y.Z`（不得越过确认门自行 bump）。
 - 自动性能遥测在本地测试构建（ADR 0060）：本地签名测试包**默认开启**（构建期 `VITE_ADL_PERF_TELEMETRY_DEFAULT=1`，直接启动即每 10s 采样并写 `perf-logs-*.jsonl`，无需启动参数；`ADL_PERF_TELEMETRY=1` / `--perf-telemetry` 仍兼容，需停止可 `window.__adlPerf.stop()`）；dev 预览仍显式 opt-in；正式发布构建编译期关闭自动遥测能力。
 - 一条命令完成旧包备份、构建、验签与按提交 SHA 归档：
   ```powershell
@@ -132,6 +161,7 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 
 - **只发稳定通道**：`publish --prerelease` 直接拒绝；版本号只用 `X.Y.Z`。`releases/latest` 会跳过预发布
   （有旧正式版时回退到它，不是必然 404）。
+- **版本号单调递增**：已发布号码不可复用或降级（客户端更新器只接受更高版本）；坏包升下一版本重发，不删 Release 当回滚。
 - **只发 NSIS**：MSI / 绿色包不参与自动更新，会产生两份安装记录。
 - **Gitee 清单是仓库文件**：`raw/main/` 有 CDN 缓存；默认分支必须是 `main`；刚提交后等 1–2 分钟。
 - **Gitee 附件有大小上限**：超限先查配额，不要改成分片。
@@ -154,6 +184,8 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 | 双端验证 `ui-probe --attach` 报 `CDP target not ready` 或等待超时 | 桌面仍在编译/窗口未加载：先跑 `pnpm --dir adlo run dev:wait -- --mode tauri --timeout 300000`（预览用 `--mode preview`）等到 `[dev:wait] ready` 后再 probe；不要凭 `[adl-run] cdp=` 出现就连接 |
 | gh 查不到关闭 issue / 合并 PR | 先 `gh auth status`；确认 `closed:>=` / `merged:>=` 用的是 tag 日期往前一天；仍为空就只用 `git log` 归纳，并把来源缺口写进 release commit 正文或发版记录（不写进用户可见的发布说明） |
 | 仓库还没有 tag（首版） | 日期取首个提交，草稿注明「首个版本」；不要编造「相比上版」的措辞 |
+| 版本号拿不准 / 变更跨多类 | 按最高位升一次并归零低位；把分歧与较高/较低两个候选写明交用户选，确认前不要 bump |
+| 用户确认的号码与推荐不同 | 以用户指定为准；未 bump 时直接按新号执行，已 bump 则重跑 `release:bump -- <新号>` 并核对三处（尚未建 tag 不受影响） |
 | tag 已存在但 Release 不存在 | `gh` 会复用旧 tag；先删 tag 再发 |
 | GitHub 成功、Gitee 失败 | **不重跑 publish**：① 确认 Gitee 有该 commit；② 网页建 Release（target `main`）；③ 传 `Adlo_X.Y.Z_x64-setup.exe`、`.exe.sig`、`.release/vX.Y.Z/gitee/SHA256SUMS.txt`；④ 把 `.release/vX.Y.Z/gitee/latest.json` 提交到 Gitee `release/latest.json`；⑤ 重跑 verify |
 | Gitee Release 已建 / 附件不全 / 重试 400/409 | 只补缺附件与清单，不再 create |
@@ -167,9 +199,10 @@ description: 发布 Adlo 桌面应用的新版本——三处版本号同步、G
 
 ## 自检清单
 
+- [ ] 版本号按 SemVer（上一个正式 tag 以来的用户可见变更）判定并获用户确认；低位归零正确、未复用旧号
 - [ ] 分支正确、HEAD 已推送；tag 已建并推到两个远程，三处都指向本次 HEAD
 - [ ] Gitee 清单提交已并回本地 `main` 并推送到 `origin`（本地与 `gitee/main` 对齐）
-- [ ] 三处版本一致；`Cargo.toml` 未动
+- [ ] 三处版本一致且等于用户确认的 `X.Y.Z`；`Cargo.toml` 未动
 - [ ] `check:all` + 双端验证通过并获批准（双端按第 3 步最小完成标准留证据；中断后用 `node scripts/check-all.mjs --from <step>` 续跑）
 - [ ] 依赖有变化时 `notices:check` 通过
 - [ ] `setup.exe` + `.sig` 为本次产出；verify 两行 `OK`
