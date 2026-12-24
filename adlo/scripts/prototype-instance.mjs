@@ -11,6 +11,7 @@
 import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
+import { readToken } from "./dev-probe.mjs";
 import { INSTANCE_STATE_DIRNAME } from "./instance-id.mjs";
 import {
   clearInstanceMarker,
@@ -42,18 +43,10 @@ export function shouldClearPrototypeMarker(before, after) {
 
 /** Read the per-run token from a listening prototype server; null when absent/unrelated. */
 export async function readPrototypeToken(port, fetchImpl = fetch) {
-  try {
-    const response = await fetchImpl(`http://127.0.0.1:${port}${PROTOTYPE_TOKEN_PATH}`, {
-      signal: AbortSignal.timeout(1000),
-    });
-    if (!response?.ok) {
-      return null;
-    }
-    const text = String(await response.text()).trim();
-    return text || null;
-  } catch {
-    return null;
-  }
+  return readToken(`http://127.0.0.1:${port}${PROTOTYPE_TOKEN_PATH}`, {
+    timeoutMs: 1000,
+    fetchImpl,
+  });
 }
 
 function killPid(pid) {

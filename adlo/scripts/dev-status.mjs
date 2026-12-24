@@ -9,11 +9,10 @@
  * 用法：`pnpm run dev:status`
  */
 import fs from "node:fs";
-import net from "node:net";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { DEV_PORT_BASE, PROTOTYPE_PORT_BASE, preferredCdpPort } from "./dev-port.mjs";
 import { scanCdpPorts } from "./cdp-owner.mjs";
+import { DEV_PORT_BASE, PROTOTYPE_PORT_BASE, preferredCdpPort } from "./dev-port.mjs";
+import { isPortOpen, readListenerPids, readToken } from "./dev-probe.mjs";
 import { resolveInstance } from "./instance-id.mjs";
 import { instanceMarkerPath, readInstanceMarkerState, describeDevServer } from "./dev-instance.mjs";
 import { prototypeMarkerPath, readPrototypeToken } from "./prototype-instance.mjs";
@@ -28,34 +27,6 @@ function markerPathFor(repoRoot) {
   return instanceMarkerPath(repoRoot, instance.stateDir);
 }
 
-function isOpen(port) {
-  return new Promise((resolve) => {
-    const socket = net.createConnection({ host: HOST, port });
-    socket.setTimeout(300);
-    const finish = (open) => {
-      socket.destroy();
-      resolve(open);
-    };
-    socket.once("connect", () => finish(true));
-    socket.once("timeout", () => finish(false));
-    socket.once("error", () => finish(false));
-  });
-}
-
-async function readToken(port) {
-  try {
-    const response = await fetch(`http://${HOST}:${port}${TOKEN_PATH}`, {
-      signal: AbortSignal.timeout(1000),
-    });
-    if (!response.ok) {
-      return null;
-    }
-    return (await response.text()).trim();
-  } catch {
-    return null;
-  }
-}
-
 async function probeHealth(serverUrl) {
   try {
     const response = await fetch(`${serverUrl}/health`, { signal: AbortSignal.timeout(800) });
@@ -63,18 +34,6 @@ async function probeHealth(serverUrl) {
   } catch {
     return "fail";
   }
-}
-
-function pidFor(port) {
-  if (process.platform !== "win32") {
-    return "—";
-  }
-  const result = spawnSync("netstat", ["-ano", "-p", "TCP"], { encoding: "utf8" });
-  const line = (result.stdout ?? "")
-    .split(/\r?\n/)
-    .find((row) => row.includes(`:${port}`) && row.includes("LISTENING"));
-  const columns = line?.trim().split(/\s+/);
-  return columns?.at(-1) ?? "—";
 }
 
 const adloRoot = fs.existsSync(path.join(process.cwd(), "adlo", "package.json"))
@@ -95,12 +54,24 @@ const prototypeMarkerFile = prototypeMarkerPath(adloRoot, ownInstance.stateDir);
 const prototypeMarkerState = readInstanceMarkerState(prototypeMarkerFile);
 const prototypeMarker = prototypeMarkerState.marker;
 
-const rows = [];
+const openDevPorts = [];
 for (const port of PORTS) {
-  if (!(await isOpen(port))) {
-    continue;
+  if (await isPortOpen(HOST, port, { timeoutMs: 300 })) {
+    openDevPorts.push(port);
   }
-  const token = await readToken(port);
+}
+const openPrototypePorts = [];
+for (const port of PROTOTYPE_PORTS) {
+  if (await isPortOpen(HOST, port, { timeoutMs: 300 })) {
+    openPrototypePorts.push(port);
+  }
+}
+const listenerPids = readListenerPids([...openDevPorts, ...openPrototypePorts]);
+const pidFor = (port) => listenerPids.get(Number(port)) ?? "—";
+
+const rows = [];
+for (const port of openDevPorts) {
+  const token = await readToken(`http://${HOST}:${port}${TOKEN_PATH}`, { timeoutMs: 1000 });
   const described = describeDevServer(marker, port);
   const serverUrl = described.owns ? (marker.serverUrl ?? null) : null;
   rows.push({
@@ -154,10 +125,7 @@ if (rows.length === 0) {
 
 // ── 原型静态服务（prototype:serve）──────────────────────────────────────
 const prototypeRows = [];
-for (const port of PROTOTYPE_PORTS) {
-  if (!(await isOpen(port))) {
-    continue;
-  }
+for (const port of openPrototypePorts) {
   const token = await readPrototypeToken(port);
   if (!token) {
     continue;

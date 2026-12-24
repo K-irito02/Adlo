@@ -13,6 +13,7 @@ import {
   stripServerArgs,
 } from "./dev-port.mjs";
 import { isInstanceLocatorPath, resolveInstance } from "./instance-id.mjs";
+import { readToken } from "./dev-probe.mjs";
 import {
   clearInstanceMarker,
   devStopHint,
@@ -446,18 +447,11 @@ export async function waitForOwnDevServer(
           `Another process may own this port; stop it or let the launcher pick a free one.`,
       );
     }
-    let servedToken = null;
-    try {
-      // 单次请求超时：端口上的进程「接受连接但不回包」时不能让启动器无限挂住。
-      const response = await fetchImpl(`${devUrl}${DEV_TOKEN_PATH}`, {
-        signal: AbortSignal.timeout(2000),
-      });
-      if (response.ok) {
-        servedToken = (await response.text()).trim();
-      }
-    } catch {
-      // 尚未就绪（连接被拒 / 单次超时）：继续轮询。
-    }
+    // 单次请求超时 2000ms：端口上的进程「接受连接但不回包」时不能让启动器无限挂住。
+    const servedToken = await readToken(`${devUrl}${DEV_TOKEN_PATH}`, {
+      timeoutMs: 2000,
+      fetchImpl,
+    });
     if (servedToken !== null) {
       if (servedToken === token) {
         return;

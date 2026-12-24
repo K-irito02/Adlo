@@ -1,4 +1,5 @@
 import net from "node:net";
+import { isPortOpen as probePortOpen } from "./dev-probe.mjs";
 
 /**
  * dev 前端端口的统一分配规则（`run-project-surface.mjs` 与 `frontend/dev/ad-server-launch.mjs` 共用）。
@@ -187,18 +188,8 @@ export function reachableHost(bindHost) {
   return host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
 }
 export async function isPortOpen(hostname, port) {
-  return await new Promise((resolve) => {
-    const socket = net.createConnection({ host: hostname, port });
-    // 单次探测超时：不可达主机的 TCP 连接可能挂很久，20 次探测会把启动卡死。
-    socket.setTimeout(500);
-    const finish = (open) => {
-      socket.destroy();
-      resolve(open);
-    };
-    socket.once("connect", () => finish(true));
-    socket.once("timeout", () => finish(false));
-    socket.once("error", () => finish(false));
-  });
+  // 单次探测超时 500ms：连接慢或挂起的主机可能等很久，20 次探测会把启动卡死。
+  return await probePortOpen(hostname, port, { timeoutMs: 500 });
 }
 
 /** 从 `startPort` 起找第一个空闲端口（最多尝试 20 个），全占则交给系统分配临时端口。 */

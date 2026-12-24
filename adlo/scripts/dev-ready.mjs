@@ -11,11 +11,11 @@
  * - tauri：本工作树 marker 为 tauri/both，Vite 端口监听，且本机某个 CDP 端口的 `/json/list`
  *   页面 URL 指向本工作树的前端端口（`[adl-run] cdp=` 在桌面编译前就会打印，不能单凭它连 CDP）。
  */
-import net from "node:net";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { portFromUrl, scanCdpPorts } from "./cdp-owner.mjs";
+import { isPortOpen as probePortOpen } from "./dev-probe.mjs";
 import { instanceMarkerPath, readInstanceMarkerState } from "./dev-instance.mjs";
 import { resolveInstance } from "./instance-id.mjs";
 
@@ -139,17 +139,7 @@ export function evaluateTauriReadiness({ marker, portOpen, cdpRows }) {
 }
 
 function isPortOpen(port) {
-  return new Promise((resolve) => {
-    const socket = net.createConnection({ host: HOST, port });
-    socket.setTimeout(400);
-    const finish = (open) => {
-      socket.destroy();
-      resolve(open);
-    };
-    socket.once("connect", () => finish(true));
-    socket.once("timeout", () => finish(false));
-    socket.once("error", () => finish(false));
-  });
+  return probePortOpen(HOST, port, { timeoutMs: 400 });
 }
 
 async function probeHealth(serverUrl) {

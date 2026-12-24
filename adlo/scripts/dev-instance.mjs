@@ -8,9 +8,9 @@
  * another worktree's instance (or an installed release build) is never touched.
  */
 import fs from "node:fs";
-import net from "node:net";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { isPortOpen } from "./dev-probe.mjs";
 import { INSTANCE_STATE_DIRNAME } from "./instance-id.mjs";
 
 export function devExecutables(repoRoot) {
@@ -203,21 +203,9 @@ export function waitForPortClosed(port, timeoutMs = 3000) {
     return Promise.resolve(true);
   }
   const deadline = Date.now() + timeoutMs;
-  const probe = () =>
-    new Promise((resolve) => {
-      const socket = net.createConnection({ host: "127.0.0.1", port: target });
-      socket.setTimeout(300);
-      const finish = (open) => {
-        socket.destroy();
-        resolve(open);
-      };
-      socket.once("connect", () => finish(true));
-      socket.once("timeout", () => finish(false));
-      socket.once("error", () => finish(false));
-    });
   const loop = async () => {
     while (Date.now() < deadline) {
-      if (!(await probe())) {
+      if (!(await isPortOpen("127.0.0.1", target, { timeoutMs: 300 }))) {
         return true;
       }
       await new Promise((resolve) => setTimeout(resolve, 100));

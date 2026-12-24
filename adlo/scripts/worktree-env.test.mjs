@@ -11,6 +11,7 @@ const ENV_MODULES = [
   "worktree-env.mjs",
   "worktree-registry.mjs",
   "dev-instance.mjs",
+  "dev-probe.mjs",
   "instance-id.mjs",
   "skills-worktrees-sync.mjs",
   "local-docs-sync.mjs",
