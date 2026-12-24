@@ -364,7 +364,7 @@ test("diff gates use the shared git scope and check:changed passes its base to a
   }
 });
 
-test("diff gates share parseBaseArg instead of local --base parsers", () => {
+test("diff gates share the base parser (parseBaseArg/parseBaseCli) instead of local --base parsers", () => {
   const modules = [
     "./check-css-vars.mjs",
     "./check-unsafe-safety.mjs",

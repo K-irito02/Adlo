@@ -9,7 +9,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { isPortOpen } from "./dev-probe.mjs";
 import { INSTANCE_STATE_DIRNAME } from "./instance-id.mjs";
 
