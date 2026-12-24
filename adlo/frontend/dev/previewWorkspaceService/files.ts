@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { buildOutlineFromContent } from '../../src/shared/outline';
+import { compareWorkspaceTreeNodes } from '../../src/shared/workspaceTreeOrder';
 import { captureGitSnapshot } from './git';
 
 export const DEFAULT_MAX_FILE_BYTES = 1024 * 1024;
@@ -231,10 +232,7 @@ async function listTreeInner(
       }
       nodes.push({ path: nodePath, name: entry.name, kind: 'file', children: [] });
     }
-    nodes.sort((left, right) => {
-      if (left.kind !== right.kind) return left.kind === 'directory' ? -1 : 1;
-      return left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
-    });
+    nodes.sort(compareWorkspaceTreeNodes);
     return nodes;
   } finally {
     ancestors.delete(currentReal);
@@ -667,10 +665,7 @@ async function collectFilesAndBuildTree(rootPath: string): Promise<CollectResult
     },
   );
 
-  entries.sort((left, right) => {
-    if (left.kind !== right.kind) return left.kind === 'directory' ? -1 : 1;
-    return left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
-  });
+  entries.sort(compareWorkspaceTreeNodes);
 
   return { files, tree: entries };
 }
@@ -715,10 +710,7 @@ async function collectInner(
         getRemaining,
         setRemaining,
       );
-      childNodes.sort((left, right) => {
-        if (left.kind !== right.kind) return left.kind === 'directory' ? -1 : 1;
-        return left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
-      });
+      childNodes.sort(compareWorkspaceTreeNodes);
       nodes.push({ path: nodePath, name: entry.name, kind: 'directory', children: childNodes });
       continue;
     }

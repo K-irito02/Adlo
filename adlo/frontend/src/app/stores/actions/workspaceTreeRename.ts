@@ -1,6 +1,7 @@
 import type { WorkspaceTreeNode } from '@adlo/kernel';
 import type { TreeExpansion } from '../slices/uiSliceTypes';
 import { repairManualCollapsed } from '../persisted/parsers';
+import { compareWorkspaceTreeNodes } from '@shared/workspaceTreeOrder';
 
 /**
  * Returns a new tree with the node at `oldPath` (and, for directories, all of its
@@ -112,22 +113,11 @@ export function remapTreeExpansion(
 }
 
 /**
- * Sorts sibling nodes the same way the Rust backend does: directories first,
- * then by name (case-insensitive). Used to keep optimistic insertions in the
- * same order a full `listTree` scan would produce.
- */
-function compareTreeNodes(a: WorkspaceTreeNode, b: WorkspaceTreeNode): number {
-  if (a.kind !== b.kind) {
-    return a.kind === 'directory' ? -1 : 1;
-  }
-  return a.name.localeCompare(b.name);
-}
-
-/**
  * Returns a new tree with `newNode` inserted as a child of the directory at
- * `parentPath` (empty string inserts at the tree root), keeping siblings sorted.
- * Used for the optimistic create so the new file/folder appears instantly
- * instead of waiting for a full `listTree` round-trip.
+ * `parentPath` (empty string inserts at the tree root), keeping siblings in the
+ * exact same order a full Rust `listTree` scan would produce. Used for the
+ * optimistic create so the new file/folder appears instantly without jumping to
+ * a new position when the background refresh replaces the optimistic tree.
  */
 export function insertTreeNode(
   nodes: WorkspaceTreeNode[],
@@ -135,7 +125,7 @@ export function insertTreeNode(
   newNode: WorkspaceTreeNode,
 ): WorkspaceTreeNode[] {
   if (!parentPath) {
-    return [...nodes, newNode].sort(compareTreeNodes);
+    return [...nodes, newNode].sort(compareWorkspaceTreeNodes);
   }
   const parentSegments = parentPath.split('/').filter(Boolean);
   const parentLen = parentSegments.length;
@@ -145,7 +135,7 @@ export function insertTreeNode(
       const isParent =
         segments.length === parentLen && parentSegments.every((s, i) => segments[i] === s);
       if (isParent) {
-        const nextChildren = [...(node.children ?? []), newNode].sort(compareTreeNodes);
+        const nextChildren = [...(node.children ?? []), newNode].sort(compareWorkspaceTreeNodes);
         return { ...node, children: nextChildren };
       }
       const isAncestor =

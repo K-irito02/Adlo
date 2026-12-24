@@ -1,6 +1,7 @@
 import React from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { MultiWorkspaceChangesTree } from '@features/workspace-changes-tree';
+import { NavigatorModePane } from '../NavigatorModePane';
 import { CustomScrollArea } from '@features/file-tree/CustomScrollArea';
 import { OutlineTree } from '@features/outline';
 import { useNavigatorResize } from '@hooks/useNavigatorResize';
@@ -88,7 +89,7 @@ interface NavigatorStateProps {
   hasVisibleWorkspaces: boolean;
 }
 
-export type ChangesTreePanelProps = TreeDataProps & TreeCallbacks & NavigatorStateProps;
+type ChangesTreePanelProps = TreeDataProps & TreeCallbacks & NavigatorStateProps;
 
 export function ChangesTreePanel(props: ChangesTreePanelProps) {
   const { t } = useTCopy();
@@ -194,8 +195,8 @@ export function ChangesTreePanel(props: ChangesTreePanelProps) {
         showGitVisualization={showGitVisualization}
         onToggleGitVisualization={onToggleGitVisualization}
       />
-      {changesNavigatorMode === 'outline' ? (
-        changeOutline.length > 0 ? (
+      <NavigatorModePane active={changesNavigatorMode === 'outline'}>
+        {changeOutline.length > 0 ? (
           <OutlineTree
             items={changeOutline}
             onNavigate={handleRevealOutlineLine}
@@ -206,8 +207,9 @@ export function ChangesTreePanel(props: ChangesTreePanelProps) {
           />
         ) : (
           <p className="adl-empty-hint adl-empty-hint--fill">{t.noDiagnostics as string}</p>
-        )
-      ) : (
+        )}
+      </NavigatorModePane>
+      <NavigatorModePane active={changesNavigatorMode !== 'outline'}>
         <CustomScrollArea
           shellClassName="adl-multitree"
           scrollClassName="adl-multitree-scroll"
@@ -253,7 +255,7 @@ export function ChangesTreePanel(props: ChangesTreePanelProps) {
             renderCount={renderCount}
           />
         </CustomScrollArea>
-      )}
+      </NavigatorModePane>
       <NavigatorResizeHandle
         label="Resize changes navigator"
         minWidth={180}

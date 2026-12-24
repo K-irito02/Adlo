@@ -30,6 +30,7 @@ import { useShallow } from 'zustand/react/shallow';
 import type { SearchHitEntry } from '@stores/slices/searchSlice';
 import { FileNavigatorToolbar } from './FileNavigatorToolbar';
 import { FileNavigatorTree } from './FileNavigatorTree';
+import { NavigatorModePane } from './NavigatorModePane';
 import { resolveNavigatorHighlightWorkspaceId } from './navigatorHighlight';
 import { FileNavigatorRenaming } from './FileNavigatorRenaming';
 import { SearchLimitHelpCard } from './SearchLimitHelpCard';
@@ -805,7 +806,7 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
       />
       <SearchSettingsDialog open={searchSettingsOpen} onClose={handleCloseSearchSettings} />
 
-      {navigatorMode === 'tree' ? (
+      <NavigatorModePane active={navigatorMode === 'tree'}>
         <FileNavigatorTree
           visibleWorkspaces={visibleWorkspaces}
           activeWorkspaceId={navigatorHighlightWorkspaceId}
@@ -834,9 +835,9 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
           setDeleteWorkspacePath={setDeleteWorkspacePath}
           clearMenuHighlightRef={clearMenuHighlightRef}
         />
-      ) : null}
+      </NavigatorModePane>
 
-      {navigatorMode === 'search' ? (
+      <NavigatorModePane active={navigatorMode === 'search'}>
         <div className="adl-search-panel">
           <div className="adl-search-panel__controls">
             <label className="adl-search-panel__field adl-search-panel__field--with-actions">
@@ -1044,10 +1045,10 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
             )}
           </div>
         </div>
-      ) : null}
+      </NavigatorModePane>
 
-      {navigatorMode === 'outline' ? (
-        outline.length > 0 ? (
+      <NavigatorModePane active={navigatorMode === 'outline'}>
+        {outline.length > 0 ? (
           <OutlineTree
             items={outline}
             // 纯大纲导航（非检索文件模式）：只定位，不做落点高亮
@@ -1059,8 +1060,8 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
           />
         ) : (
           <p className="adl-empty-hint adl-empty-hint--fill">{t.noDiagnostics as string}</p>
-        )
-      ) : null}
+        )}
+      </NavigatorModePane>
 
       <NavigatorResizeHandle
         label={t.resizeFileNavigator}
@@ -1096,4 +1097,3 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
 });
 
 export { FileNavigatorShell };
-export type { FileNavigatorShellProps };

@@ -11,10 +11,6 @@ describe('outline panel wiring', () => {
     new URL('./FileNavigatorToolbar.tsx', import.meta.url),
     'utf8',
   );
-  const _fileNavigatorTreeSource = readFileSync(
-    new URL('./FileNavigatorTree.tsx', import.meta.url),
-    'utf8',
-  );
   const editorSurfaceShellSource = readFileSync(
     new URL('./EditorSurfaceShell.tsx', import.meta.url),
     'utf8',
@@ -45,6 +41,14 @@ describe('outline panel wiring', () => {
   );
   const treeNodeRowSource = readFileSync(
     new URL('../../features/file-tree/TreeNodeRow.tsx', import.meta.url),
+    'utf8',
+  );
+  const browserNavigatorSource = readFileSync(
+    new URL('../../features/browser/BrowserNavigator.tsx', import.meta.url),
+    'utf8',
+  );
+  const pluginsPanelSource = readFileSync(
+    new URL('../../features/plugins/PluginsPanel.tsx', import.meta.url),
     'utf8',
   );
 
@@ -97,5 +101,32 @@ describe('outline panel wiring', () => {
   it('tracks active file tree path directly from external props', () => {
     expect(fileTreeSource).toContain('const activePath = selectedFilePath;');
     expect(fileTreeSource).toContain('isActive={isSelected}');
+  });
+
+  it('keeps every navigator mode pane mounted across mode switches', () => {
+    const paneCount = (source: string) => source.split('<NavigatorModePane').length - 1;
+
+    expect(paneCount(fileNavigatorShellSource)).toBe(3);
+    expect(fileNavigatorShellSource).toContain("active={navigatorMode === 'tree'}");
+    expect(fileNavigatorShellSource).toContain("active={navigatorMode === 'search'}");
+    expect(fileNavigatorShellSource).toContain("active={navigatorMode === 'outline'}");
+    expect(fileNavigatorShellSource.indexOf("active={navigatorMode === 'search'}")).toBeLessThan(
+      fileNavigatorShellSource.indexOf('className="adl-search-panel"'),
+    );
+
+    expect(paneCount(changesTreePanelSource)).toBe(2);
+    expect(changesTreePanelSource).toContain("active={changesNavigatorMode === 'outline'}");
+    expect(changesTreePanelSource).toContain("active={changesNavigatorMode !== 'outline'}");
+
+    expect(paneCount(browserNavigatorSource)).toBe(4);
+    expect(browserNavigatorSource).toContain("active={navigatorMode === 'open'}");
+    expect(browserNavigatorSource).toContain("active={navigatorMode === 'tree'}");
+    expect(browserNavigatorSource).toContain("active={navigatorMode === 'list'}");
+    expect(browserNavigatorSource).toContain("active={navigatorMode === 'search'}");
+
+    expect(paneCount(pluginsPanelSource)).toBe(3);
+    expect(pluginsPanelSource).toContain("active={navigatorMode === 'search'}");
+    expect(pluginsPanelSource).toContain("active={navigatorMode === 'tree'}");
+    expect(pluginsPanelSource).toContain("active={navigatorMode === 'list'}");
   });
 });

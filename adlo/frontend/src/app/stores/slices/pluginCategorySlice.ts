@@ -24,7 +24,8 @@ export interface PluginCategorySlice {
    * 同级顺序（键 = 分类 id，值 = `category:<id>` / `plugin:<id>` 混合节点键序列）。
    *
    * 子目录与插件共用一条顺序，拖拽可让插件排到子目录之上。没有该键时按默认顺序：
-   * **子目录在前、插件在后**；未列入的插件按登记表顺序追加（票 11）。
+   * **子目录在前、插件在后**；存在顺序表时未列入的同级项按 `siblingKeysFor` 的规则
+   * 以默认顺序插入同类区域（插件按登记表顺序定位；已拖拽混合顺序保持不变）。
    */
   pluginCategoryOrder: Record<string, string[]>;
   /** 搜索模式的状态多选筛选（票 13）；空集表示不筛选。持久化见 `adl:plugins.statusFilter`。 */

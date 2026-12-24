@@ -10,6 +10,7 @@
 - [0018 为所有已添加工作区各建监听根](./0018-multi-root-workspace-watchers.md) — 批次携带批次归属，按根刷新；监听忽略目录范围由 0056 修订
 - [0019 git 元数据通道：只改 `.git` 的操作也唤起刷新](./0019-git-metadata-watchers.md) — 多根盲区：gitdir/commondir 双监听，前端按 `.git/` 前缀只刷 git 快照
 - [0056 文件树全量展示与检索忽略分层](./0056-full-file-tree-and-layered-search-ignore.md) — 文件树不隐藏目录；检索按工作区手动名单/`.gitignore`/内置保护分层；`node_modules` 内符号链接不展开副本
+- [0062 右侧面板导航模式内容首次激活后保活](./0062-keep-right-panel-navigator-mode-panes-mounted.md) — 四面板模式容器首次激活挂载、之后显隐切换；排序合并与 DnD 路径解析按需，避免大工作区切回重算
 
 ## 环境、Harness 与依赖
 

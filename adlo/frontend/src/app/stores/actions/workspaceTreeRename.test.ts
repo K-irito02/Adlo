@@ -6,6 +6,7 @@ import {
   remapTreeExpansion,
   insertTreeNode,
 } from './workspaceTreeRename';
+import { applyChildOrder, childOrderKey } from '@features/file-tree/childOrder';
 import type { TreeExpansion } from '../slices/uiSliceTypes';
 
 function node(path: string, kind: 'file' | 'directory', children: WorkspaceTreeNode[] = []) {
@@ -100,6 +101,82 @@ describe('insertTreeNode', () => {
     expect(tree[0].children.length).toBe(1);
     expect(result).not.toBe(tree);
     expect(result[0]).not.toBe(tree[0]);
+  });
+
+  it('matches the Rust backend name order (Unicode code points, not localeCompare)', () => {
+    const tree: WorkspaceTreeNode[] = [
+      node('.agents', 'directory'),
+      node('.opencode', 'directory'),
+      node('perf-3', 'directory'),
+      node('演示', 'directory'),
+      node('README.md', 'file'),
+      node('no-upstream-2-change.txt', 'file'),
+      node('remote-pull-check.txt', 'file'),
+    ];
+
+    const withFolder = insertTreeNode(tree, '', node('新建文件夹', 'directory'));
+    expect(withFolder.map((n) => n.name)).toEqual([
+      '.agents',
+      '.opencode',
+      'perf-3',
+      '新建文件夹',
+      '演示',
+      'README.md',
+      'no-upstream-2-change.txt',
+      'remote-pull-check.txt',
+    ]);
+
+    const withFile = insertTreeNode(tree, '', node('测试文件.txt', 'file'));
+    expect(withFile.map((n) => n.name)).toEqual([
+      '.agents',
+      '.opencode',
+      'perf-3',
+      '演示',
+      'README.md',
+      'no-upstream-2-change.txt',
+      'remote-pull-check.txt',
+      '测试文件.txt',
+    ]);
+  });
+
+  it('keeps optimistic insert in the same place as the refreshed backend tree under custom order', () => {
+    const workspacePath = '/ws';
+    const existing: WorkspaceTreeNode[] = [
+      node('.agents', 'directory'),
+      node('.opencode', 'directory'),
+      node('perf-3', 'directory'),
+      node('演示', 'directory'),
+      node('README.md', 'file'),
+      node('no-upstream-2-change.txt', 'file'),
+      node('remote-pull-check.txt', 'file'),
+    ];
+    const order = {
+      [childOrderKey(workspacePath, '')]: [
+        '.opencode',
+        '.agents',
+        'perf-3',
+        '演示',
+        'README.md',
+        'no-upstream-2-change.txt',
+        'remote-pull-check.txt',
+      ],
+    };
+    const optimistic = insertTreeNode(existing, '', node('新建文件夹', 'directory'));
+    const refreshed: WorkspaceTreeNode[] = [
+      node('.agents', 'directory'),
+      node('.opencode', 'directory'),
+      node('perf-3', 'directory'),
+      node('新建文件夹', 'directory'),
+      node('演示', 'directory'),
+      node('README.md', 'file'),
+      node('no-upstream-2-change.txt', 'file'),
+      node('remote-pull-check.txt', 'file'),
+    ];
+
+    expect(optimistic.map((n) => n.name)).toEqual(refreshed.map((n) => n.name));
+    expect(applyChildOrder(optimistic, workspacePath, '', order).map((n) => n.name)).toEqual(
+      applyChildOrder(refreshed, workspacePath, '', order).map((n) => n.name),
+    );
   });
 });
 

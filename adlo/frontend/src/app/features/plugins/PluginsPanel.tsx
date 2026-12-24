@@ -48,6 +48,7 @@ import {
 } from './pluginTreeModel';
 import { NavigatorResizeHandle } from '@components/NavigatorResizeHandle';
 import { useNavigatorResize } from '@hooks/useNavigatorResize';
+import { NavigatorModePane } from '@regions/right-panel/NavigatorModePane';
 import { useResolvedTheme } from '@hooks/useResolvedTheme';
 import { copyToClipboard } from '@utils/clipboard';
 
@@ -110,8 +111,8 @@ interface MenuState {
 /**
  * 插件面板（票 09 外壳与双行导航区）：工具栏第一行只保留导航折叠，右侧固定「更多操作」；
  * 导航区上部分两行——第一行（全部展开折叠 + 标题 + 计数 + 刷新），第二行（目录/列表/搜索三模式 +
- * 按模式条件出现的右侧按钮）。三模式的内容特化（树/列表/搜索）由票 10/12/13 补齐，
- * 本票让下方区域随模式即时替换且不丢失选中项。
+ * 按模式条件出现的右侧按钮）。三模式的内容特化（树/列表/搜索）由票 10/12/13 补齐；
+ * 下方区域各模式首次激活后常驻挂载、随模式切换显隐，不丢失选中项。
  */
 export function PluginsPanel({ active = true }: { active?: boolean }) {
   const { t } = useTCopy();
@@ -791,101 +792,103 @@ export function PluginsPanel({ active = true }: { active?: boolean }) {
               </div>
             </div>
 
-            {/* 下方区域随模式即时替换：目录模式为分类树（段头 + 段内层级行）；列表/搜索特化由 12/13。 */}
+            {/* 下方区域各模式首次激活后常驻挂载、随模式切换显隐：目录模式为分类树（段头 + 段内层级行）；列表/搜索特化由 12/13；仅加载期空表由上方 LoadingRow 分支整体替换。 */}
             <div className="adl-tool-navigator__content" data-mode={navigatorMode}>
               {error ? <p className="adl-empty-hint">{error}</p> : null}
               {loading && plugins.length === 0 ? (
                 <LoadingRow variant="center" message={t.pluginLoading} />
-              ) : navigatorMode === 'search' ? (
-                /* 搜索模式先于空态判定：加载完成后筛选区与搜索框常驻（与浏览器面板一致），
-                   空登记表也能进入筛选/检索；空结果由 PluginSearchMode 自己提示。
-                   加载期（loading && 空表）仍走上面的 LoadingRow 分支。 */
-                <PluginSearchMode
-                  plugins={plugins}
-                  categories={pluginCategories}
-                  categoryByPlugin={pluginCategoryByPlugin}
-                  selectedPluginId={selectedId}
-                  statusFilter={pluginStatusFilter}
-                  query={pluginSearchQuery}
-                  onToggleFilter={togglePluginStatusFilter}
-                  onQueryChange={setPluginSearchQuery}
-                  onSelectPlugin={handleSelectPlugin}
-                  onOpenPluginMenu={handleOpenPluginMenu}
-                  labels={{
-                    defaultCategory: t.pluginDefaultCategory,
-                    statusEnabled: t.pluginStatusEnabled,
-                    statusStopped: t.pluginStatusStopped,
-                    statusDisabled: t.pluginStatusDisabled,
-                    statusRemoved: t.pluginBuiltinUninstalled,
-                    moreActions: t.pluginMoreActions,
-                    listLabel: t.pluginModeSearch,
-                    consentGranted: t.pluginConsented,
-                    consentPending: t.pluginPendingConsent,
-                  }}
-                />
-              ) : navigatorMode === 'tree' ? (
-                <>
-                  {/* 空登记表不替换整棵树：内置「默认分类」与用户自建分类必须始终可见。
-                      空态提示由 PluginTree 放进**每个展开的空分类内部**，不再钉在树顶
-                      （用户反馈：顶部提示会被误读成整个目录都空）。 */}
-                  <PluginTree
-                    plugins={plugins}
-                    categories={pluginCategories}
-                    categoryByPlugin={pluginCategoryByPlugin}
-                    categoryOrder={pluginCategoryOrder}
-                    expanded={pluginCategoryExpanded}
-                    selectedPluginId={selectedId}
-                    selectedCategoryId={selectedPluginCategoryId}
-                    onSelectPlugin={handleSelectPlugin}
-                    onSelectCategory={handleSelectCategory}
-                    onToggleCategory={togglePluginCategoryExpanded}
-                    onOpenCategoryMenu={handleOpenCategoryMenu}
-                    onOpenPluginMenu={handleOpenPluginMenu}
-                    removedBuiltins={restorableBuiltins}
-                    emptyHint={isTauri ? t.pluginEmpty : t.pluginEmptyBrowser}
-                    labels={{
-                      categoryMenu: t.pluginCategoryMenu,
-                      pluginMenu: t.pluginMoreActions,
-                      defaultCategory: t.pluginDefaultCategory,
-                      treeLabel: t.pluginModeTree,
-                      statusEnabled: t.pluginStatusEnabled,
-                      statusStopped: t.pluginStatusStopped,
-                      statusDisabled: t.pluginStatusDisabled,
-                      statusRemoved: t.pluginBuiltinUninstalled,
-                      expand: t.pluginCategoryExpand,
-                      collapse: t.pluginCategoryCollapse,
-                    }}
-                  />
-                </>
               ) : (
                 <>
-                  {/* 列表模式：空态提示由 PluginList 铺满滚动区并居中；分类以分隔行呈现，
-                      墓碑行与目录模式同源、固定挂在默认分类分组里。 */}
-                  <PluginList
-                    plugins={plugins}
-                    categories={pluginCategories}
-                    categoryByPlugin={pluginCategoryByPlugin}
-                    categoryOrder={pluginCategoryOrder}
-                    removedBuiltins={restorableBuiltins}
-                    selectedPluginId={selectedId}
-                    onSelectPlugin={handleSelectPlugin}
-                    onOpenPluginMenu={handleOpenPluginMenu}
-                    /* 列表模式把「分组」当分隔行：组序来自分类树、组内行序来自同级序列，
-                       与目录模式同源，切换模式时条目不跳位。 */
-                    groupByCategory
-                    emptyHint={isTauri ? t.pluginEmpty : t.pluginEmptyBrowser}
-                    labels={{
-                      defaultCategory: t.pluginDefaultCategory,
-                      statusEnabled: t.pluginStatusEnabled,
-                      statusStopped: t.pluginStatusStopped,
-                      statusDisabled: t.pluginStatusDisabled,
-                      statusRemoved: t.pluginBuiltinUninstalled,
-                      moreActions: t.pluginMoreActions,
-                      listLabel: t.pluginModeList,
-                      consentGranted: t.pluginConsented,
-                      consentPending: t.pluginPendingConsent,
-                    }}
-                  />
+                  <NavigatorModePane active={navigatorMode === 'search'}>
+                    {/* 搜索模式先于空态判定：加载完成后筛选区与搜索框常驻（与浏览器面板一致），
+                        空登记表也能进入筛选/检索；空结果由 PluginSearchMode 自己提示。
+                        加载期（loading && 空表）仍走上面的 LoadingRow 分支。 */}
+                    <PluginSearchMode
+                      plugins={plugins}
+                      categories={pluginCategories}
+                      categoryByPlugin={pluginCategoryByPlugin}
+                      selectedPluginId={selectedId}
+                      statusFilter={pluginStatusFilter}
+                      query={pluginSearchQuery}
+                      onToggleFilter={togglePluginStatusFilter}
+                      onQueryChange={setPluginSearchQuery}
+                      onSelectPlugin={handleSelectPlugin}
+                      onOpenPluginMenu={handleOpenPluginMenu}
+                      labels={{
+                        defaultCategory: t.pluginDefaultCategory,
+                        statusEnabled: t.pluginStatusEnabled,
+                        statusStopped: t.pluginStatusStopped,
+                        statusDisabled: t.pluginStatusDisabled,
+                        statusRemoved: t.pluginBuiltinUninstalled,
+                        moreActions: t.pluginMoreActions,
+                        listLabel: t.pluginModeSearch,
+                        consentGranted: t.pluginConsented,
+                        consentPending: t.pluginPendingConsent,
+                      }}
+                    />
+                  </NavigatorModePane>
+                  <NavigatorModePane active={navigatorMode === 'tree'}>
+                    {/* 空登记表不替换整棵树：内置「默认分类」与用户自建分类必须始终可见。
+                        空态提示由 PluginTree 放进**每个展开的空分类内部**，不再钉在树顶
+                        （用户反馈：顶部提示会被误读成整个目录都空）。 */}
+                    <PluginTree
+                      plugins={plugins}
+                      categories={pluginCategories}
+                      categoryByPlugin={pluginCategoryByPlugin}
+                      categoryOrder={pluginCategoryOrder}
+                      expanded={pluginCategoryExpanded}
+                      selectedPluginId={selectedId}
+                      selectedCategoryId={selectedPluginCategoryId}
+                      onSelectPlugin={handleSelectPlugin}
+                      onSelectCategory={handleSelectCategory}
+                      onToggleCategory={togglePluginCategoryExpanded}
+                      onOpenCategoryMenu={handleOpenCategoryMenu}
+                      onOpenPluginMenu={handleOpenPluginMenu}
+                      removedBuiltins={restorableBuiltins}
+                      emptyHint={isTauri ? t.pluginEmpty : t.pluginEmptyBrowser}
+                      labels={{
+                        categoryMenu: t.pluginCategoryMenu,
+                        pluginMenu: t.pluginMoreActions,
+                        defaultCategory: t.pluginDefaultCategory,
+                        treeLabel: t.pluginModeTree,
+                        statusEnabled: t.pluginStatusEnabled,
+                        statusStopped: t.pluginStatusStopped,
+                        statusDisabled: t.pluginStatusDisabled,
+                        statusRemoved: t.pluginBuiltinUninstalled,
+                        expand: t.pluginCategoryExpand,
+                        collapse: t.pluginCategoryCollapse,
+                      }}
+                    />
+                  </NavigatorModePane>
+                  <NavigatorModePane active={navigatorMode === 'list'}>
+                    {/* 列表模式：空态提示由 PluginList 铺满滚动区并居中；分类以分隔行呈现，
+                        墓碑行与目录模式同源、固定挂在默认分类分组里。 */}
+                    <PluginList
+                      plugins={plugins}
+                      categories={pluginCategories}
+                      categoryByPlugin={pluginCategoryByPlugin}
+                      categoryOrder={pluginCategoryOrder}
+                      removedBuiltins={restorableBuiltins}
+                      selectedPluginId={selectedId}
+                      onSelectPlugin={handleSelectPlugin}
+                      onOpenPluginMenu={handleOpenPluginMenu}
+                      /* 列表模式把「分组」当分隔行：组序来自分类树、组内行序来自同级序列，
+                         与目录模式同源，切换模式时条目不跳位。 */
+                      groupByCategory
+                      emptyHint={isTauri ? t.pluginEmpty : t.pluginEmptyBrowser}
+                      labels={{
+                        defaultCategory: t.pluginDefaultCategory,
+                        statusEnabled: t.pluginStatusEnabled,
+                        statusStopped: t.pluginStatusStopped,
+                        statusDisabled: t.pluginStatusDisabled,
+                        statusRemoved: t.pluginBuiltinUninstalled,
+                        moreActions: t.pluginMoreActions,
+                        listLabel: t.pluginModeList,
+                        consentGranted: t.pluginConsented,
+                        consentPending: t.pluginPendingConsent,
+                      }}
+                    />
+                  </NavigatorModePane>
                 </>
               )}
             </div>

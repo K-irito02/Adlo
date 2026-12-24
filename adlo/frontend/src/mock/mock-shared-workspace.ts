@@ -8,6 +8,7 @@ import type {
 } from "@adlo/kernel";
 import { buildResumeHtml, buildResumeHtmlModified } from "../test-fixtures/resume-html";
 import { GLOBAL_WORKSPACE_ID } from "@adlo/kernel";
+import { compareWorkspaceTreeNodes } from "../shared/workspaceTreeOrder";
 
 export const now = Date.now();
 
@@ -70,7 +71,7 @@ export function buildWorkspaceTreeFromPaths(paths: string[], directoryPaths: str
   }
 
   function sort(nodes: Node[]) {
-    nodes.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+    nodes.sort(compareWorkspaceTreeNodes);
     nodes.forEach((node) => node.children.length && sort(node.children));
   }
   sort(rootNodes);

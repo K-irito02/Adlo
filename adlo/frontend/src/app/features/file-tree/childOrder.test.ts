@@ -46,14 +46,79 @@ describe('applyChildOrder', () => {
     expect(result.map((item) => item.name)).toEqual(['README.md', 'src', 'docs', 'vite.config.ts']);
   });
 
-  it('未列入顺序的节点按默认顺序追加在末尾', () => {
+  it('未列入顺序的新节点按默认顺序插入同类区域，而不是追加到所有项之后', () => {
     const order = { [childOrderKey('/ws', '')]: ['vite.config.ts'] };
 
     expect(applyChildOrder(tree, '/ws', '', order).map((item) => item.name)).toEqual([
-      'vite.config.ts',
       'src',
       'docs',
       'README.md',
+      'vite.config.ts',
+    ]);
+  });
+
+  it('新建目录按默认顺序插入目录区域，不落在文件之后', () => {
+    const defaultTree: Node[] = [
+      node('assets', 'directory'),
+      node('docs', 'directory'),
+      node('src', 'directory'),
+      node('README.md', 'file'),
+      node('vite.config.ts', 'file'),
+    ];
+    const order = {
+      [childOrderKey('/ws', '')]: ['src', 'docs', 'README.md', 'vite.config.ts'],
+    };
+
+    expect(applyChildOrder(defaultTree, '/ws', '', order).map((item) => item.name)).toEqual([
+      'assets',
+      'src',
+      'docs',
+      'README.md',
+      'vite.config.ts',
+    ]);
+  });
+
+  it('多个新节点按默认顺序插入，已有拖拽顺序保持不变', () => {
+    const defaultTree: Node[] = [
+      node('docs', 'directory'),
+      node('public', 'directory'),
+      node('src', 'directory'),
+      node('alpha.md', 'file'),
+      node('README.md', 'file'),
+      node('vite.config.ts', 'file'),
+    ];
+    const order = {
+      [childOrderKey('/ws', '')]: ['src', 'docs', 'README.md', 'vite.config.ts'],
+    };
+
+    expect(applyChildOrder(defaultTree, '/ws', '', order).map((item) => item.name)).toEqual([
+      'src',
+      'docs',
+      'public',
+      'alpha.md',
+      'README.md',
+      'vite.config.ts',
+    ]);
+  });
+
+  it('新建文件按默认名称顺序插入文件区，而不是追加到文件末尾', () => {
+    const treeWithNewFile: Node[] = [
+      node('src', 'directory'),
+      node('docs', 'directory'),
+      node('README.md', 'file'),
+      node('alpha.md', 'file'),
+      node('vite.config.ts', 'file'),
+    ];
+    const order = {
+      [childOrderKey('/ws', '')]: ['src', 'docs', 'README.md', 'vite.config.ts'],
+    };
+
+    expect(applyChildOrder(treeWithNewFile, '/ws', '', order).map((item) => item.name)).toEqual([
+      'src',
+      'docs',
+      'README.md',
+      'alpha.md',
+      'vite.config.ts',
     ]);
   });
 
@@ -67,6 +132,17 @@ describe('applyChildOrder', () => {
     const src = result.find((item) => item.name === 'src');
 
     expect(src?.children.map((item) => item.name)).toEqual(['b.ts', 'a.ts']);
+  });
+
+  it('没有自定义顺序的子树复用原节点引用（避免挂载时深拷贝整棵工作区树）', () => {
+    const untouched = node('src', 'directory', [node('src/a.ts', 'file')]);
+    const treeWithNested: Node[] = [untouched, node('README.md', 'file')];
+    const result = applyChildOrder(treeWithNested, '/ws', '', {
+      [childOrderKey('/ws', '')]: ['README.md', 'src'],
+    });
+
+    expect(result.map((item) => item.name)).toEqual(['README.md', 'src']);
+    expect(result.find((item) => item.name === 'src')).toBe(untouched);
   });
 });
 

@@ -85,7 +85,8 @@ function resolveCategoryId(
  * 分类归属、同级顺序与直接插件的单一规则源。
  *
  * 树、列表都从同一份上下文派生：归属悬空回默认分类；同级顺序复用 store 的
- * `siblingKeysFor`（拖拽写入的混合顺序表），未列入的插件按登记表顺序追加。
+ * `siblingKeysFor`（拖拽写入的混合顺序表），未列入的同级项按默认顺序插入同类区域
+ * （插件按登记表顺序定位；已拖拽混合顺序保持不变）。
  */
 function createNavigationContext(input: PluginNavigationInput): PluginNavigationContext {
   const allCategories: PluginCategory[] = [
@@ -178,7 +179,7 @@ export function pluginCategoryPath(
  * - 默认分类固定存在且排在最前，承接未归属与归属悬空的插件；
  * - 用户分类也渲染——**空分类也保留**（用户新建的空目录在其它分类被选中时仍可见，
  *   否则「建了又消失」；改前按「无插件且无子分类就丢弃」隐藏）← 差异之一；
- * - 分类内插件按 `categoryOrder` 排序，未列入的按登记表顺序追加在后 ← 差异之二；
+ * - 分类内插件按 `siblingKeysFor` 的混合顺序渲染，未列入的按登记表默认顺序插入插件区（已拖拽混合顺序保持不变）← 差异之二；
  * - 自环 / 重复访问的分类跳过（防无限递归）；父分类不存在的孤立分类提升为顶层。
  */
 export function buildPluginTree(input: PluginNavigationInput): PluginTreeNode[] {

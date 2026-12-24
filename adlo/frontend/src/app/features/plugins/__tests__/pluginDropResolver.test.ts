@@ -238,7 +238,7 @@ describe('resolvePluginDrop', () => {
     expect(result?.move).toEqual({
       kind: 'plugin',
       id: 'b',
-      target: { kind: 'insert', categoryId: 'tools', index: 0 },
+      target: { kind: 'insert', categoryId: 'tools', index: 1 },
     });
   });
 
@@ -309,7 +309,8 @@ describe('resolvePluginDrop', () => {
   });
 
   it('corrects the insertion index when moving an item before the anchor', () => {
-    // [a, b, c] 里把 a 放到 b 之后：移除 a 后目标下标应为 1，不做修正会落到 2。
+    // 同级序列默认把子目录 sub 放在插件前：[sub, a, b, c] 里把 a 放到 b 之后：
+    // 移除 a 后目标下标应为 2，不做修正会落到 3。
     const state = baseState({
       pluginCategoryByPlugin: { a: 'tools', b: 'tools', c: 'tools' },
       pluginCategoryOrder: {
@@ -326,7 +327,7 @@ describe('resolvePluginDrop', () => {
     expect(result?.move).toEqual({
       kind: 'plugin',
       id: 'a',
-      target: { kind: 'insert', categoryId: 'tools', index: 1 },
+      target: { kind: 'insert', categoryId: 'tools', index: 2 },
     });
   });
 
@@ -369,7 +370,7 @@ describe('resolvePluginDrop', () => {
       expect(result?.move).toEqual({
         kind: 'plugin',
         id: 'b',
-        target: { kind: 'insert', categoryId: 'tools', index: 1 },
+        target: { kind: 'insert', categoryId: 'tools', index: 2 },
       });
     }
   });

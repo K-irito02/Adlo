@@ -217,15 +217,32 @@ describe('applyPluginCategoryMove — category', () => {
     ]);
   });
 
-  it('appends newly discovered siblings after the stored order', () => {
-    // 存过顺序但后来新增了成员：已有顺序不动，新成员按默认顺序追加在末尾。
+  it('inserts newly discovered siblings by default order instead of appending after plugins', () => {
+    // 存过顺序但后来新增了成员：本夹具未拖拽混合顺序，新子目录按默认序落回子目录区域（仍在插件前），
+    // 新插件 b 按登记表序排在已列 c 之前（均不再追加到末尾）。
     const custom = state({
       pluginCategoryOrder: { tools: [pluginNodeKey('c')] },
     });
     expect(siblingKeysFor(custom, 'tools')).toEqual([
-      pluginNodeKey('c'),
       categoryNodeKey('sub'),
       pluginNodeKey('b'),
+      pluginNodeKey('c'),
+    ]);
+  });
+
+  it('keeps a newly created subfolder in the folder group before plugins', () => {
+    const extended = state({
+      pluginCategories: [...categories, { id: 'extra', name: '扩展', parent: 'tools' }],
+      pluginCategoryOrder: {
+        default: [pluginNodeKey('a')],
+        tools: [categoryNodeKey('sub'), pluginNodeKey('b'), pluginNodeKey('c')],
+      },
+    });
+    expect(siblingKeysFor(extended, 'tools')).toEqual([
+      categoryNodeKey('sub'),
+      categoryNodeKey('extra'),
+      pluginNodeKey('b'),
+      pluginNodeKey('c'),
     ]);
   });
 
@@ -237,8 +254,8 @@ describe('applyPluginCategoryMove — category', () => {
       },
     });
     expect(siblingKeysFor(stale, 'tools')).toEqual([
-      pluginNodeKey('b'),
       categoryNodeKey('sub'),
+      pluginNodeKey('b'),
       pluginNodeKey('c'),
     ]);
   });

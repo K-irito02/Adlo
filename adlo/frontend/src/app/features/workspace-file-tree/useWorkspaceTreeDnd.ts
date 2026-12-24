@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type { RecentWorkspaceEntry, WorkspaceTreeNode } from '@shared/ipc';
 import { useAppStore } from '@stores/slicedStore';
@@ -73,33 +73,43 @@ export function resolveMoveTarget(input: {
   };
 }
 
-function buildNodeMap(
-  workspaces: RecentWorkspaceEntry[],
-  treeData: Record<string, WorkspaceTreeNode[]>,
-): Map<string, NodeInfo> {
-  const map = new Map<string, NodeInfo>();
-  const walk = (
-    workspace: RecentWorkspaceEntry,
-    nodes: WorkspaceTreeNode[],
-    parentPath: string,
-  ): void => {
-    for (const node of nodes) {
-      map.set(`${workspace.id}\u0000${node.path}`, {
-        workspace,
-        path: node.path,
-        name: node.name,
-        kind: node.kind,
-        parentPath,
-      });
-      if (node.kind === 'directory' && node.children.length > 0) {
-        walk(workspace, node.children as WorkspaceTreeNode[], node.path);
-      }
-    }
-  };
-  for (const workspace of workspaces) {
-    walk(workspace, treeData[workspace.id] ?? [], '');
+interface NodePathInfo {
+  path: string;
+  name: string;
+  kind: DndNodeKind;
+  parentPath: string;
+}
+
+/** 按相对路径在目录树中逐段定位节点（用于拖拽时按需解析，避免挂载时遍历全树建 Map）。 */
+export function findNodeInfoByPath(
+  nodes: WorkspaceTreeNode[],
+  path: string,
+): NodePathInfo | undefined {
+  const segments = path.split('/').filter(Boolean);
+  if (segments.length === 0) {
+    return undefined;
   }
-  return map;
+  let currentLevel = nodes;
+  let parentPath = '';
+  for (let index = 0; index < segments.length - 1; index += 1) {
+    const segment = segments[index];
+    const current = currentLevel.find((node) => node.name === segment);
+    if (!current || current.kind !== 'directory') {
+      return undefined;
+    }
+    parentPath = parentPath ? `${parentPath}/${segment}` : segment;
+    currentLevel = current.children as WorkspaceTreeNode[];
+  }
+  const leaf = currentLevel.find((node) => node.name === segments[segments.length - 1]);
+  if (!leaf) {
+    return undefined;
+  }
+  return {
+    path: leaf.path,
+    name: leaf.name,
+    kind: leaf.kind,
+    parentPath,
+  };
 }
 
 function findDirectoryNodes(
@@ -179,11 +189,41 @@ export function useWorkspaceTreeDnd(
   const reorderSidebarWorkspaces = useAppStore((state) => state.reorderSidebarWorkspaces);
   const setFileChildOrder = useAppStore((state) => state.setFileChildOrder);
 
-  const nodeMap = useMemo(() => buildNodeMap(workspaces, treeData), [workspaces, treeData]);
-  const nodeMapRef = useRef(nodeMap);
-  nodeMapRef.current = nodeMap;
   const workspacesRef = useRef(workspaces);
   workspacesRef.current = workspaces;
+  const treeDataRef = useRef(treeData);
+  treeDataRef.current = treeData;
+  const nodeInfoCacheRef = useRef<{
+    workspaces: RecentWorkspaceEntry[];
+    treeData: Record<string, WorkspaceTreeNode[]>;
+    byKey: Map<string, NodeInfo>;
+  } | null>(null);
+
+  const resolveNodeInfo = useCallback((workspaceId: string, path: string): NodeInfo | undefined => {
+    const currentTreeData = treeDataRef.current;
+    const currentWorkspaces = workspacesRef.current;
+    let cache = nodeInfoCacheRef.current;
+    if (!cache || cache.workspaces !== currentWorkspaces || cache.treeData !== currentTreeData) {
+      cache = { workspaces: currentWorkspaces, treeData: currentTreeData, byKey: new Map() };
+      nodeInfoCacheRef.current = cache;
+    }
+    const cacheKey = `${workspaceId}\u0000${path}`;
+    const cached = cache.byKey.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
+    const workspace = currentWorkspaces.find((item) => item.id === workspaceId);
+    if (!workspace) {
+      return undefined;
+    }
+    const found = findNodeInfoByPath(currentTreeData[workspaceId] ?? [], path);
+    if (!found) {
+      return undefined;
+    }
+    const info: NodeInfo = { workspace, ...found };
+    cache.byKey.set(cacheKey, info);
+    return info;
+  }, []);
 
   const sessionRef = useRef<DragSession | null>(null);
   const suppressClickRef = useRef(false);
@@ -259,7 +299,7 @@ export function useWorkspaceTreeDnd(
       if (!workspaceId) {
         return null;
       }
-      const info = nodeMapRef.current.get(`${workspaceId}\u0000${row.dataset.path ?? ''}`);
+      const info = resolveNodeInfo(workspaceId, row.dataset.path ?? '');
       if (!info) {
         return null;
       }
@@ -302,7 +342,7 @@ export function useWorkspaceTreeDnd(
         indicator,
       };
     },
-    [],
+    [resolveNodeInfo],
   );
 
   const applyPlan = useCallback(
@@ -372,53 +412,56 @@ export function useWorkspaceTreeDnd(
     ],
   );
 
-  const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    if (event.button > 0) {
-      return;
-    }
-    containerRef.current = event.currentTarget;
-    const header = closestElement(event.target, '.adl-multitree-entry__header');
-    if (header) {
-      const entry = header.closest<HTMLElement>('[data-workspace-id]');
+  const handlePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      if (event.button > 0) {
+        return;
+      }
+      containerRef.current = event.currentTarget;
+      const header = closestElement(event.target, '.adl-multitree-entry__header');
+      if (header) {
+        const entry = header.closest<HTMLElement>('[data-workspace-id]');
+        const workspaceId = entry?.dataset.workspaceId;
+        if (!workspaceId) {
+          return;
+        }
+        lastPlanRef.current = null;
+        sessionRef.current = {
+          payload: { type: 'workspace', workspaceId },
+          row: header,
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          active: false,
+        };
+        return;
+      }
+
+      const row = closestElement(event.target, '[data-path]');
+      if (!row) {
+        return;
+      }
+      const entry = row.closest<HTMLElement>('[data-workspace-id]');
       const workspaceId = entry?.dataset.workspaceId;
       if (!workspaceId) {
         return;
       }
+      const info = resolveNodeInfo(workspaceId, row.dataset.path ?? '');
+      if (!info) {
+        return;
+      }
       lastPlanRef.current = null;
       sessionRef.current = {
-        payload: { type: 'workspace', workspaceId },
-        row: header,
+        payload: { type: 'node', info },
+        row,
         pointerId: event.pointerId,
         startX: event.clientX,
         startY: event.clientY,
         active: false,
       };
-      return;
-    }
-
-    const row = closestElement(event.target, '[data-path]');
-    if (!row) {
-      return;
-    }
-    const entry = row.closest<HTMLElement>('[data-workspace-id]');
-    const workspaceId = entry?.dataset.workspaceId;
-    if (!workspaceId) {
-      return;
-    }
-    const info = nodeMapRef.current.get(`${workspaceId}\u0000${row.dataset.path ?? ''}`);
-    if (!info) {
-      return;
-    }
-    lastPlanRef.current = null;
-    sessionRef.current = {
-      payload: { type: 'node', info },
-      row,
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      active: false,
-    };
-  }, []);
+    },
+    [resolveNodeInfo],
+  );
 
   const handleClickCapture = useCallback((event: ReactMouseEvent<HTMLElement>) => {
     if (!suppressClickRef.current) {

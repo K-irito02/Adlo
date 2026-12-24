@@ -212,6 +212,10 @@ GitSlice {
 | 段内容 | `features/workspace-file-tree/MultiWorkspaceFileTree.tsx`、`features/workspace-changes-tree/MultiWorkspaceChangesTree.tsx` | 按工作区渲染条目；`activeWorkspaceId` 只用于 `isCurrent` 高亮 |
 | 条目 | `WorkspaceFileTreeEntry.tsx` / `WorkspaceChangesEntry.tsx` | 段头（点击 = 展开 + 选中工作区）与段内 `FileTree` |
 | 高亮解析 | `regions/right-panel/navigatorHighlight.ts` | 三态：`undefined`（点空白显式清除）不回退、`null`（水合值）回退后端当前工作区、`string` 用派生结果 |
+| 模式容器 | `regions/right-panel/NavigatorModePane.tsx` | 四面板导航模式首次激活后挂载、之后 `hidden` + `display` 显隐切换不卸载（文件面板 tree/search/outline；变更/浏览器/插件各模式） |
+| 顺序合并 | `shared/customOrder.ts`、`features/file-tree/childOrder.ts` | 已拖拽项保持相对顺序；未列入的新建同级项按默认顺序插入同类区域；文件树/变更树、书签、插件共用 |
+| 默认兄弟序 | `shared/workspaceTreeOrder.ts` | 与 Rust `list_tree_inner` 对齐：目录在前 + 名称按 Unicode 码点序；乐观插入、mock 树与预览服务共用 |
+| 拖拽节点解析 | `features/workspace-file-tree/useWorkspaceTreeDnd.ts` | 拖拽时按路径逐段解析节点 + 会话内缓存，避免挂载时遍历全树建 Map |
 
 清选写入 `stores/slices/editorSlice.ts` 的 `clearFileTreeClickedNode` / `clearChangesTreeClickedNode`；「点空白却高亮某个工作区」的回归入口是 `navigatorHighlight.test.ts` 与对应面板接线断言。
 
