@@ -91,17 +91,18 @@ node adlo/scripts/ui-probe.mjs --url http://127.0.0.1:5174 --eval-when "#app > *
 
 ### 真实 WebView2 的 CDP 验证（不改源码）
 
-需要读取真实 Tauri 窗口的计算样式、点击链路或控制台时，用 WebView2 官方环境变量打开 CDP 端口：
+桌面壳启动时会写入并覆盖 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`（参数串来自共享常量 `webview2_args.rs`），直接设置该环境变量无效。打开 CDP 端口用启动器识别的变量：
 
 ```powershell
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+$env:ADL_WEBVIEW_DEBUG_PORT = '9222'
 pnpm --dir adlo run dev:tauri
 # 另一个终端
 Invoke-RestMethod http://127.0.0.1:9222/json
 ```
 
-- WebView2 运行时会把该变量**追加**到每个 WebView 的 additionalBrowserArguments；主窗口、面板、中心区与静默 WebView 仍共享同一份参数，不会触发 `0x8007139F`。
-- 只在需要时设置；验证完执行 `Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 并重启应用。
+- 启动器把 `--remote-debugging-port=<端口>` 追加到共享参数串一次；主窗口、面板、中心区与静默 WebView 共享同一份参数，不会触发 `0x8007139F`。
+- 发布构建默认忽略 `ADL_WEBVIEW_DEBUG_PORT`；需要用户在正式版配合复现时，同时设置 `ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1`（见 [session-evidence.md](../../docs/agents/session-evidence.md)）。
+- 只在需要时设置；验证完执行 `Remove-Item Env:ADL_WEBVIEW_DEBUG_PORT` 并重启应用。
 - **不要把 `--remote-debugging-port` 写进源码或 `tauri.conf.json`**：CDP 端口会把页面暴露给本机其它进程；`check:changed` 的 source hygiene 会拦截这类提交。
 - 端口被占用时换一个；连接后仍按核心规则读 `getComputedStyle` / 真实点击，不要用截图或肉眼代替。
 

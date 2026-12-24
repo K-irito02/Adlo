@@ -182,7 +182,7 @@ Cloudflare 官方只承受到"有指纹引擎"这一层：
 | --- | --- |
 | `tauri` 锁定 2.11.5 | `adlo/Cargo.lock:5384-5387` |
 | `build.rs` 只有 `tauri_build::build()`，无 `AppManifest` | `adlo/src-tauri/build.rs:1-3` |
-| `withGlobalTauri: false`；`additionalBrowserArgs` 含 `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,MediaSessionService --allow-file-access-from-files` | `adlo/src-tauri/tauri.conf.json:30,37` |
+| `withGlobalTauri: false`；`additionalBrowserArgs` 含 `--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,MediaSessionService --allow-file-access-from-files`（共享常量见 `webview2_args.rs:10`，由 parity 测试锁定） | `adlo/src-tauri/tauri.conf.json:31` |
 | 浏览器 webview 用 `WebviewUrl::External(target)` + `.initialization_script(init_script)` 创建 | `adlo/src-tauri/src/commands/browser_webview_setup.rs:269-274`、`929-931` |
 | 浏览器 webview **未**设置 `user_agent` ⇒ 使用 WebView2 默认（= Edge UA） | `browser_webview_setup.rs` 全程无 `.user_agent(...)`；`USER_AGENT` 常量仅用于 Rust HTTP 抓取（`browser.rs:1717-1722`） |
 | 已对 `tauri-runtime-wry` 做 path patch（具备 vendor/patch Tauri 栈的工程先例） | `adlo/Cargo.toml:103` |

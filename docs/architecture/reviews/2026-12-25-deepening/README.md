@@ -29,7 +29,20 @@
 - 决策约束已核对：ADR-0022（本地文件信任 / WebView2 参数一致）、ADR-0026 / 0027 / 0028（更新与发布）、`quality-gates.md`、`review-judgements.md`。
 - 冷区结论：更新 / 运行活动 / 发布打包 / 主题国际化未发现进轮候选；编辑器仅 `cmScrollSync.ts` 同文件重复（micro，记台账 B-28）。
 
+## 审查与收口（2026-12-25）
+
+- 固定点 `origin/slot-1` = `e07927281`；快照体系 `.review-diffs/`，单 scope `deepening-round`，20 个代码文件（7 个 docs 留 P5）；R1/R2 各两轮，两轴均用全新上下文子代理并行。
+- **R1 双轴（Standards + Spec）**：
+  - rev1：Standards 2（medium 1 SAFETY 单线程时序 / low 1 `dev-status` 单次快照测试未锁单次调用）+ Spec 3（low 2 同上 SAFETY 时序、`run-project-surface` 2xx 空正文 token 语义、`dev-probe` JSDoc 过度承诺）→ 合并 4 项（medium 1 / low 3）→ 修复 `f51025e5e`。
+  - rev2：Standards `no actionable defects`、Spec `all 3 candidates meet their cards`（F1–F4 全关）；合并报告 `.review-diffs/deepening-round-r1-rev2-report.md`。
+- **R2 双轴（清理 / 冗余防御）**：
+  - rev1：Standards 3 low（`dev-instance` 未使用 `spawn` 导入、`main.rs` 注释把 `tauri.conf.json` 说成共用来源、`check-gate-composition` 标题仍写 `parseBaseArg`）→ Spec 0 → 修复 `77ddd5333`。
+  - rev2：Standards `no actionable defects`、Spec `all 3 candidates meet their cards`（F1–F3 全关）；合并报告 `.review-diffs/deepening-round-r2-rev2-report.md`；`check-review-gate --phase exit` OK。
+- **最终确认**：`check:changed`（base `merge-base`，e07927281..HEAD）OK；修复轮 `check:round` OK；定向测试 26 / 52 node + 4 Rust 通过；`dev:status` 冒烟正常。
+- **optional 未修（记录理由）**：见两轮合并报告「记录不修」（`browser_webview_setup.rs:51` 重导出按 Q2=A 保留、`args_for` 可见性、探针边界归一与可选测试加固、预存注释漂移等）；C1 桌面本地 HTML 探针待用户 / 后续 e2e 实跑。
+- **归档**：最新 R1/R2 报告与 `scopes.json` 归档于 `docs/architecture/deepening/2026-12/reviews/progress-2026-12-25-023126/`。
+
 ## 下一步
 
-1. 等用户在 grilling 轮次选择候选（子集 / 优先级 / 暂不处理）；选中的 C 编号在进度文件与台账标 `scheduled`，未选保持 `open`。
-2. 选中后走 Matt 流程（`grill-with-docs` → `implement` / `to-tickets`），实施后进入双轴审查。
+1. 3/3 已落地并完成 R1/R2 双轴收口与最终 `check:changed`；复验按每张卡片的「after 之后，请这样验」走桌面 / 浏览器链路（C1 桌面本地 HTML 探针建议由用户或后续 e2e 补证）。
+2. 本分支提交未推送；如需合并 / 推送请由用户确认（`merge --ff-only` + `push:both` 等以并行开发技能为准）。

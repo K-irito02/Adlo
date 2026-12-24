@@ -22,7 +22,7 @@
 | 域 | 参考文档 | 最近扫描 | 结论 | 重开条件 |
 | --- | --- | --- | --- | --- |
 | 终端 | [features/terminal.md](../features/terminal.md) | 2026-12-19（C1 C2） | 有 open 项（B-01…B-04） | PTY / WebGL 生命周期改动；终端模块 churn > 20% |
-| 内置浏览器 | [features/builtin-browser.md](../features/builtin-browser.md) | 2026-12-19（C3–C6、C12）；2026-12-25（重验 B-20） | 有 open 项（B-20…B-23） | WebView2 升级；站点元数据 schema 变更 |
+| 内置浏览器 | [features/builtin-browser.md](../features/builtin-browser.md) | 2026-12-19（C3–C6、C12）；2026-12-25（C1/B-20） | B-20 已落地；有 open 项（B-21…B-23） | WebView2 升级；站点元数据 schema 变更 |
 | 存储与设置 | [features/storage-settings.md](../features/storage-settings.md) | 2026-12-19（C7） | 未发现新加深项 | 新增存储分类；迁移 Plan 变更 |
 | 剪贴板 | [features/clipboard-history.md](../features/clipboard-history.md) | 2026-12-19（C11） | 未发现新加深项 | ADR-0034 上限调整；大文本路径改动 |
 | 环境依赖 | [features/env-dependency-management.md](../features/env-dependency-management.md) | 2026-12-17（D9） | 已落地，未复扫 | 新增依赖类型 |
@@ -31,8 +31,8 @@
 | 运行活动 | [features/run-activity-and-run-summary.md](../features/run-activity-and-run-summary.md) | 2026-12-25（冷区走查） | 未发现加深项（事件映射 + `run_activity_events` 保留策略已分离；`patch.rs` 已注明 legacy event） | 新增运行态或摘要口径 |
 | 编辑器 | （无 features 文档，见 [core/system-overview.md](../core/system-overview.md)） | 2026-12-25（冷区走查） | 未发现进轮候选；`cmScrollSync.ts` 同文件 CSS 变量写入块重复记 B-28（micro） | 编辑器大改 / 新增语言能力 |
 | 插件 | [ADR-0044/0045/0046](../../adr/README.md)、`docs/plugin-spec/SPEC.md` | 2026-12-17（D1–D3） | 已落地，未复扫 | 能力表变更；SDK 契约变更 |
-| 工具链 / 门禁 | [quality-gates.md](../../../.agents/rules/quality-gates.md) | 2026-12-19（C8 C9）；2026-12-25（重验 B-05/B-06） | 有 open 项（B-05…B-11） | 新增门禁脚本；pre-commit 改动 |
-| 后端命令层 / crates | [CONTEXT.md](../../../CONTEXT.md) | 2026-12-19（C5 C10）；2026-12-25（B-25 已核为 landed） | B-25 已落地（`c5b6b9f06`）；B-20 见内置浏览器 | 新增 IPC 域；阻塞命令调整 |
+| 工具链 / 门禁 | [quality-gates.md](../../../.agents/rules/quality-gates.md) | 2026-12-19（C8 C9）；2026-12-25（C2/B-06、C3/B-05） | B-05/B-06 已落地；有 open 项（B-07、B-08、B-11） | 新增门禁脚本；pre-commit 改动 |
+| 后端命令层 / crates | [CONTEXT.md](../../../CONTEXT.md) | 2026-12-19（C5 C10）；2026-12-25（B-25 已核为 landed） | B-25 已落地（`c5b6b9f06`）；open=0（未封存：本轮未复跑该域 after 验证）；B-20 见内置浏览器 | 新增 IPC 域；阻塞命令调整；模块 churn > 20% |
 | harness / dsh 托管 | [docs/analysis/adlo/](../../analysis/adlo/) | 2026-12-17（D10 D11） | 已落地，未复扫 | harness 启动路径或进程托管改动 |
 | 发布 / 打包 | [RELEASE-CHECKLIST.md](../../../RELEASE-CHECKLIST.md) | 2026-12-25（冷区走查） | 未发现加深项（`release.mjs` 已拆 manifest/notes/fetch/tag-refs/build-env 小模块并各有测试） | 发布流程变更 |
 | E2E / 探针 | [desktop-e2e-wdio](../../../.agents/skills/desktop-e2e-wdio/SKILL.md) | 2026-12-19（C8） | 未发现新加深项 | 新增套件或探针入口 |
@@ -88,3 +88,4 @@
 | 2026-12-20 | 建立台账：域覆盖表 + 补 2026-12-19 轮「其它已核查」27 条；引入 `open/scheduled/landed/rejected/stale/micro` 状态与 90 天 stale 规则。 |
 | 2026-12-20 | B-12 落地（`root-cause-to-close` 本轮：`stopPerfSampling` 释放 observer/lag timer、`snapshotPerf` 无常驻副作用；同时自动遥测改为默认关闭、仅本地测试构建显式 opt-in，ADR 0056）。 |
 | 2026-12-25 | 新一轮（`progress-2026-12-25-023126`）：重验 B-25 为 `landed @c5b6b9f06`；更新 B-05/B-06/B-20 锚点并排入本轮 C3/C2/C1；冷区走查更新/运行活动/编辑器/发布打包/主题国际化并补 B-28（micro）。 |
+| 2026-12-25 | 本轮收口：C1/B-20 `landed @3b54e789b`、C2/B-06 `landed @8db3137a7`、C3/B-05 `landed @6ac875d02`；R1（rev1 4 项 → `f51025e5e` → rev2 零）与 R2（rev1 3 项 → `77ddd5333` → rev2 零）双轴收口；R1 修复后实测 `dev-status` 5 次单次快照 27.9–35.8 ms（calls=1/次）并修 `:51730` 误配。 |

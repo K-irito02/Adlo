@@ -251,7 +251,7 @@
 | 中心与面板默认不共享 cookie/localStorage/缓存/登录态；代码注释明确“独立 UDF = 独立空 profile” | 同上，`:190-193` |
 | 通过 `WebviewBuilder::data_directory` 设置 UDF | `browser.rs:76-90`、`browser_webview_setup.rs:204-228` |
 | 未发现对 WebView 的 `user_agent`/`UserAgent` 覆盖；`USER_AGENT` 常量只用于 robots/元数据 HTTP 抓取 | `browser.rs:1722`（`Adlo/1.0 ... MetaFetcher`） |
-| `WEBVIEW_ADDITIONAL_ARGS` 关闭 `msWebOOUI,msPdfOOUI,msSmartScreenProtection,MediaSessionService`，并启用 `--allow-file-access-from-files` | `browser_webview_setup.rs:43` |
+| `WEBVIEW_ADDITIONAL_ARGS` 关闭 `msWebOOUI,msPdfOOUI,msSmartScreenProtection,MediaSessionService`，并启用 `--allow-file-access-from-files` | `webview2_args.rs:10`（`browser_webview_setup.rs:51` 重导出） |
 | `init_script.js` 使用 `chrome.webview.postMessage` 上报日志/链接/媒体；拦截白名单 agent 站点链接 | `crates/browser/src/init_script.js:1-80` |
 | 浏览器模式（Web）用 iframe；`X-Frame-Options`/CSP 失败时提供“在外部浏览器打开”降级 | `docs/knowledge-base/browser/builtin-browser.md` |
 

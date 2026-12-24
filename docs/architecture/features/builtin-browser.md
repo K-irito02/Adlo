@@ -78,7 +78,7 @@
 | 打开落点 | 链接打开后主动切换可见宿主：文件（面板方式）→ 右侧「文件」面板；网址（面板方式）→ 右侧「浏览器」面板；网址（中心方式）→ 中心新标签并激活；外部打开不经应用面板。 |
 | 未知工作区文件 | agent-link 的绝对路径若不属于任何已知工作区，**不登记侧栏工作区**：为文件所在目录创建内存隐藏工作区（`removedFromSidebar`，不落盘、不进侧栏），读取/保存按该目录解析；磁盘变更不监听，选中且有文档基线时保存前读盘比对并走冲突卡片。 |
 | 本地文件地址栏 | 支持 `file:///`、Windows 盘符与 UNC；路径段百分号编码（`#`/`?`/`%` 不再被当 URL 语法）；可渲染扩展（HTML/图片/文本/Markdown/JSON/XML/CSV/PDF/音视频）内嵌打开；浏览器预览模式只 toast。 |
-| WebView2 环境 | 同一 UDF 的所有 WebView 必须使用逐字一致的 `WEBVIEW_ADDITIONAL_ARGS`（含 wry 默认 `--disable-features` + `--allow-file-access-from-files`），否则 `0x8007139F`。主窗口、面板、中心、静默、分隔条同源。 |
+| WebView2 环境 | 同一 UDF 的所有 WebView 必须使用逐字一致的参数串（含 wry 默认 `--disable-features` + `--allow-file-access-from-files`），否则 `0x8007139F`。主窗口、面板、中心、静默、分隔条同源；单源与进程环境变量优先级见下方 2026-12 增量。 |
 | 本地页元数据 | App 根 `useGlobalBrowserMeta` 单点订阅原生 meta 与广播；`file:` 允许更新标签标题且不写 HTTP 元数据缓存；`browser-page-ready` 对 `file:` 放行，本地页加载完成即揭示。 |
 | 系统媒体卡片镜像 | Adlo 关闭 Chromium `MediaSessionService`（其会话归属 `msedgewebview2.exe`，卡片恒「未知应用」），系统卡片由宿主 Rust SMTC 承载。注入脚本 `init_script.js` 把站点 `navigator.mediaSession` 标题与页面媒体元素状态以 `{type:'adl-media'}` postMessage 上报（播放事件即时报，`timeupdate` 约 900ms 节流）；Rust 解析后发 `digital-life://browser-media-state`（`{tabId,title,paused,ended,position,duration}`）。前端 `useBrowserSystemMedia` 把每个标签登记为 `tab:<id>` 媒体源，由 `systemMediaSession` 统一仲裁（本地预览与标签页**同级、无优先级**，多播放源每 3s 轮播，暂停源回退，播放快照 5s / 暂停 5min 过期）；卡片按钮经 `browser_media_control_tab` 注入 `play/pause/stop`。浏览器预览模式该域 `supported:false`（no-op），页面音频仍由 `navigator.mediaSession` 自行接管。 |
 | 页面内新窗口请求 | 普通 `target=_blank` / `window.open` 链接经 `init_script.js` 的 `{type:'open-new-tab'}` postMessage 或 Tauri `on_new_window` 上报；事件载荷带发起标签 `tabId`，前端 `browserOpenNewWindowTab` 按来源宿主落地（中心 → 中心新标签，面板 → 面板新标签），fresh 标记由 store 供两宿主共享。明确下载信号按 [ADR 0039](../../adr/0039-download-card-file-state-and-migration.md) 执行[同文档下载](../../GLOSSARY.md#浏览器)，不进入新标签路由。`tauri-plugin-shell` 注入的 body 自动外开监听器在子 WebView 被跳过（子 WebView 无 shell capability，否则 `preventDefault` 会吞掉链接）；智能体站点拦截只作用于正文，站点自身 chrome 不拦截。链路见 [browser-link-interception.md](../../knowledge-base/browser/browser-link-interception.md) / [ADR 0043](../../adr/0043-browser-subwebview-blank-links-own-the-tab.md)。 |
@@ -95,6 +95,12 @@
 | 菜单卡片滚动条规范 | 菜单卡片默认仅纵向滚动：`MenuScrollArea` / `RevealScrollbar` 细线 overlay 垂直滚动条（静止 3px → 悬停/激活 5px，不占布局），隐藏系统原生条；滚动区 `overflow-y: auto; overflow-x: hidden`，横向溢出以省略/换行/卡片宽度收口且不挂水平条；设置下拉列表同样仅纵向滚动。先判断某轴是否必要再使用对应轴滚动条；嵌套子菜单展开时一级滚动区 `overflow: visible` 放行。 |
 | 浏览器工具栏窄态 | 中心工具栏（最小显示宽度 360px）在 `@container adlo-browser-toolbar-mid (max-width: 200px)` 下保留地址框紧凑图标态：仅隐藏文本预览并收紧内边距/间距，复制/收藏按钮在该宽度下完整显示；右侧面板工具栏中段内层 `min-width: 260px`，面板变窄时由中段 `overflow: hidden` 右缘连续抽屉式裁剪，不逐项隐藏控件。 |
 | 新建标签页窄态 | 中心与右侧面板着陆页共用 360px 最小布局宽度（右侧 `.adl-rightpanel .adl-browser-landing { min-width: var(--center-width-min, 360px); }`）；右侧主区窄于 360px 时保持同款布局并由应用右边缘（`.adl-tool-primary--browser` `overflow: hidden`）裁剪，不再有按宽度重排的 `@container browser-landing` 查询。 |
+
+## 2026-12 增量（加深轮：WebView2 启动参数单源）
+
+| 能力 | 契约 |
+|------|------|
+| WebView2 启动参数 | 参数串常量在 `src-tauri/src/webview2_args.rs::WEBVIEW_ADDITIONAL_ARGS`（含 `--allow-file-access-from-files`）。`main.rs` 在 `single_instance::boot` 启动管道线程前写入 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`；WebView2 对该环境变量的优先级高于 wry 传入的 environment options，可选 `ADL_WEBVIEW_DEBUG_PORT` 只追加一次 `--remote-debugging-port`（仅 ASCII 数字端口）。子 WebView builder 复用同一常量；`tauri.conf.json` 的 `additionalBrowserArgs` 是独立字面量，由 `browser_webview_setup.rs` 的 `main_window_shares_webview_additional_args` 测试锁定与常量逐字一致。 |
 
 ## 已知限制
 

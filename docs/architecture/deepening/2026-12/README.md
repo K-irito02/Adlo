@@ -4,4 +4,4 @@
 | --- | --- | --- |
 | 2026-12-17 | [progress-2026-12-17-190412.md](./progress-2026-12-17-190412.md) | architecture-deepening 新一轮：以近期提交热点为范围（浏览器默认接管与工具栏、插件面板、工具脚本、环境/harness/update），产出 12 个加深候选并落盘 HTML 报告，待用户选择。 |
 | 2026-12-19 | [progress-2026-12-19-195722.md](./progress-2026-12-19-195722.md) | architecture-deepening 新一轮（2026-12-19）：以 2026-12-18 性能修复提交与近期热点为范围（终端、浏览器缓存/遥测、工具脚本、后端命令），12 个加深候选已全部落地提交，待 P3→P4 批准与双轴审查。 |
-| 2026-12-25 | [progress-2026-12-25-023126.md](./progress-2026-12-25-023126.md) | architecture-deepening 新一轮（2026-12-25）：按台账 open top 3 + 冷区轮转扫描，产出 3 个加深候选（WebView2 启动参数单源、门禁 `--base` 解析收敛、dev-status 实例探针收一份），待用户选择。 |
+| 2026-12-25 | [progress-2026-12-25-023126.md](./progress-2026-12-25-023126.md) | architecture-deepening 新一轮（2026-12-25）：3 个加深候选（WebView2 启动参数单源、门禁 `--base` 解析收敛、dev-status 实例探针收一份）已全部落地（`3b54e789b`/`8db3137a7`/`6ac875d02`），经 R1/R2 双轴审查收口（`no actionable defects` / `all 3 candidates meet their cards`）与最终 `check:changed` 验证。 |
