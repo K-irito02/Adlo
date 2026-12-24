@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildDefaultScopeOwnership,
   buildScopeOwnership,
+  collectCheckedTestAckKeys,
   collectClaimHints,
   collectNewTests,
   extractTestTitles,
@@ -22,6 +23,7 @@ import {
   readManifestScopeFiles,
   resolveAutoScopesFile,
   safeSnapshotName,
+  scopesInputTargetsSnapshotScopesFile,
   suggestScopeGlobs,
   suggestScopeSnippet,
   validateClaimAck,
@@ -150,6 +152,41 @@ test("detects title-only test renames as auto-acked existing cases", () => {
   }
 });
 
+test("renaming a test already acked in an earlier rev inherits its ack", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-rename-prior-"));
+  try {
+    const file = "adlo/scripts/check-gate-composition.test.mjs";
+    const oldTitle = "diff gates share parseBaseArg instead of local --base parsers";
+    const newTitle =
+      "diff gates share the base parser (parseBaseArg/parseBaseCli) instead of local --base parsers";
+    writeFileSync(
+      join(dir, "tests-ack-r1-rev1.md"),
+      `- [x] ${file}::${oldTitle} — 删掉模块清单断言后此用例变红\n`,
+    );
+    const diff = [
+      "@@ -366,3 +366,4 @@",
+      `-test("${oldTitle}", () => {`,
+      `+test("${newTitle}", () => {`,
+      "+  assert.match(source, /parseBaseArg|parseBaseCli/);",
+      " });",
+    ].join("\n");
+    writeFileSync(join(dir, `${safeSnapshotName(file)}-r2-rev1.diff`), diff);
+    const priorCheckedKeys = collectCheckedTestAckKeys(dir);
+    assert.deepEqual(priorCheckedKeys, new Set([`${file}::${oldTitle}`]));
+    const result = collectNewTests([file], dir, "r2", 1, { priorCheckedKeys });
+    assert.deepEqual(result.cases, [
+      { file, name: newTitle, renameOnly: true, renamedFrom: oldTitle },
+    ]);
+    const ackPath = join(dir, "tests-ack-r2-rev1.md");
+    writeTestsAckTemplate(ackPath, "r2", 1, result.cases);
+    const ackText = readFileSync(ackPath, "utf8");
+    assert.match(ackText, /\[x\].*base parser.*既有用例仅改名（旧标题/);
+    assert.deepEqual(validateTestsAck(ackText, result.cases).missing, []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("scopes auto-discovery ignores stale scopes.json from another session", () => {
   const dir = mkdtempSync(join(tmpdir(), "adl-review-scopes-session-"));
   try {
@@ -176,6 +213,38 @@ test("scopes auto-discovery ignores stale scopes.json from another session", () 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("rejects --scopes pointing at the snapshot-owned scopes.json", () => {
+  const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+  const script = fileURLToPath(new URL("./review-snapshot.mjs", import.meta.url));
+  const outDir = join(repoRoot, ".review-diffs");
+  assert.equal(
+    scopesInputTargetsSnapshotScopesFile(".review-diffs/scopes.json", outDir, repoRoot),
+    true,
+  );
+  assert.equal(
+    scopesInputTargetsSnapshotScopesFile(join(outDir, "scopes.json"), outDir, repoRoot),
+    true,
+  );
+  assert.equal(scopesInputTargetsSnapshotScopesFile('{"a":["**"]}', outDir, repoRoot), false);
+  assert.equal(scopesInputTargetsSnapshotScopesFile("../scopes.json", outDir, repoRoot), false);
+  const result = spawnSync(
+    process.execPath,
+    [
+      script,
+      "--base",
+      "definitely-not-a-ref",
+      "--rev",
+      "2",
+      "--scopes",
+      ".review-diffs/scopes.json",
+    ],
+    { cwd: repoRoot, encoding: "utf8" },
+  );
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /--scopes must not point at/);
+  assert.doesNotMatch(result.stderr, /rev-parse --verify definitely-not-a-ref failed/);
 });
 
 test("tests ack blocks until every new case names the red-on-removal line", () => {

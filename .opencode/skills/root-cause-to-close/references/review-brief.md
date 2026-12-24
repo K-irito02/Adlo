@@ -51,6 +51,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
   路径支持 `dir/**` 与 `*` 通配（`matchesScopePattern`），**按目录圈 scope**，不要逐文件枚举：修复轮新增的文件会漏归属，快照直接失败，白跑一次快照。改动根级钩子/配置（如 `.husky/pre-commit`）时必须把 `.husky/**` 纳入某个 scope；有未归属文件时快照会直接打印可粘贴的 `--scopes` JSON 片段。
 
 - 仓库根：以主代理在提示词里给出的工作树为准。
+- **scope 文件位置**：显式 `--scopes <file>` 请放在 `.review-diffs/` 之外（如 `$env:TEMP\opencode\scopes-<round>.json`）；`review-snapshot.mjs` 会拒绝指向 `outDir/scopes.json` 的显式 `--scopes`（该文件由快照自己维护，首轮落盘供后续 rev 自动复用）。省略 `--scopes` 时会按 `scopes.meta.json` 的会话归属复用本会话的 `scopes.json`。
 - 快照目录：`.review-diffs/`；本轮清单：`manifest-<phase>-rev<N>.md`（由 `review-snapshot.mjs` 生成）。快照会临时 `git add -N` 未跟踪文件，并在退出时恢复索引；若手工生成快照，提交前自行 `git reset -- <untracked>`，否则 `lint-staged` 会拒绝 intent-to-add。
   - **目录消失降级**：若 `.review-diffs/` 在生成后消失（观察到的环境清理/同步现象），不要重复生成覆盖证据；改用 `node adlo/scripts/review-snapshot.mjs --phase <r1|r2> --rev <N> --out "$env:TEMP\opencode\review-diffs-<phase>-rev<N>"` 生成稳定快照，报告也写入同一目录，并在 `check-review-gate` / `archive-review-reports` 传 `--dir <该目录>`。在进度文件记录实际快照目录与现象。
   - **跨会话残留**：`.review-diffs/` 是 gitignored 且 P6 才删；起步有旧报告就先移走或用 `--out` 会话目录。门控/归档按最新 manifest 的 scope 过滤，但别依赖这层兜底。

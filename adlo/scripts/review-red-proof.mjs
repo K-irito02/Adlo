@@ -126,13 +126,51 @@ function toRepoRelative(input, { mustExist = true } = {}) {
   return relative;
 }
 
-function resolveFrontendTest(input) {
+export function resolveTestTarget(input) {
   const absolute = toRepoRelative(input);
   const frontendPrefix = `${path.relative(REPO_ROOT, FRONTEND_DIR).replace(/\\/g, "/")}/`;
-  if (!absolute.startsWith(frontendPrefix)) {
-    throw new Error(`review:red-proof only supports frontend tests under adlo/frontend/: ${input}`);
+  if (absolute.startsWith(frontendPrefix)) {
+    return {
+      kind: "frontend",
+      file: absolute.slice(frontendPrefix.length),
+      repoFile: absolute,
+    };
   }
-  return absolute.slice(frontendPrefix.length);
+  const adloPrefix = `${path.relative(REPO_ROOT, ADLO_DIR).replace(/\\/g, "/")}/`;
+  const scriptsPrefix = `${path.relative(REPO_ROOT, path.join(ADLO_DIR, "scripts")).replace(/\\/g, "/")}/`;
+  if (absolute.startsWith(scriptsPrefix) && /\.test\.(?:mjs|js)$/.test(absolute)) {
+    return {
+      kind: "node-test",
+      file: absolute.slice(adloPrefix.length),
+      repoFile: absolute,
+    };
+  }
+  throw new Error(
+    `review:red-proof supports frontend tests under adlo/frontend/ and node test files under adlo/scripts/: ${input}`,
+  );
+}
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Build the isolated-copy runner command for a resolved test target. */
+export function buildTestInvocation(target, { name = null } = {}) {
+  if (target.kind === "frontend") {
+    const args = [
+      path.join(FRONTEND_DIR, "scripts", "run-vitest.mjs"),
+      "run",
+      "--reporter=dot",
+      "--silent=passed-only",
+      target.file,
+    ];
+    if (name) args.push("-t", name);
+    return { command: process.execPath, args, cwdKey: "tempFrontend" };
+  }
+  const args = ["--test", "--test-reporter=dot"];
+  if (name) args.push("--test-name-pattern", escapeRegExp(name));
+  args.push(target.file);
+  return { command: process.execPath, args, cwdKey: "tempAdlo" };
 }
 
 /**
@@ -376,12 +414,21 @@ function removeLinkedDirectory(linkPath) {
 }
 
 /**
- * Copy only the minimal working tree needed to run a frontend vitest test into
- * a fresh temp directory; link node_modules rather than copying it.
+ * Copy only the minimal working tree needed to run the test into a fresh temp
+ * directory; link frontend node_modules rather than copying it. Script tests
+ * only need `adlo/scripts`; frontend tests also copy `adlo/frontend` and Tauri
+ * capability/config files.
  */
-export function createIsolatedFrontendCopy({ tempRoot } = {}) {
+export function createIsolatedCopy(target, { tempRoot } = {}) {
   const root = tempRoot ?? mkdtempSync(path.join(tmpdir(), "adl-red-proof-"));
   const tempAdlo = path.join(root, "adlo");
+  cpSync(path.join(ADLO_DIR, "scripts"), path.join(tempAdlo, "scripts"), {
+    recursive: true,
+    filter: (source) => path.basename(source) !== "node_modules",
+  });
+  if (target.kind !== "frontend") {
+    return { root, tempAdlo, tempFrontend: null };
+  }
   const tempFrontend = path.join(tempAdlo, "frontend");
   cpSync(FRONTEND_DIR, tempFrontend, {
     recursive: true,
@@ -395,10 +442,6 @@ export function createIsolatedFrontendCopy({ tempRoot } = {}) {
   if (existsSync(realNodeModules)) {
     linkDirectory(realNodeModules, path.join(tempFrontend, "node_modules"));
   }
-  cpSync(path.join(ADLO_DIR, "scripts"), path.join(tempAdlo, "scripts"), {
-    recursive: true,
-    filter: (source) => path.basename(source) !== "node_modules",
-  });
   const tauriConfig = path.join(ADLO_DIR, "src-tauri", "tauri.conf.json");
   if (existsSync(tauriConfig)) {
     cpSync(tauriConfig, path.join(tempAdlo, "src-tauri", "tauri.conf.json"));
@@ -410,9 +453,11 @@ export function createIsolatedFrontendCopy({ tempRoot } = {}) {
   return { root, tempAdlo, tempFrontend };
 }
 
-export function removeIsolatedFrontendCopy(copy) {
+export function removeIsolatedCopy(copy) {
   if (!copy) return;
-  removeLinkedDirectory(path.join(copy.tempFrontend, "node_modules"));
+  if (copy.tempFrontend) {
+    removeLinkedDirectory(path.join(copy.tempFrontend, "node_modules"));
+  }
   rmSync(copy.root, { recursive: true, force: true });
 }
 
@@ -448,26 +493,19 @@ export function runRedProof({
   name = null,
   timeoutMs = 180_000,
 }) {
-  const testFile = resolveFrontendTest(test);
+  const target = resolveTestTarget(test);
   const resolvedBase = git(["rev-parse", "--verify", `${base}^{commit}`]);
   if (resolvedBase.status !== 0) {
     throw new Error(`cannot resolve --base ${base}: ${(resolvedBase.stderr || "").trim()}`);
   }
   const baseRef = resolvedBase.stdout.trim();
   const plan = resolveRevertPlan({ baseRef, revertFiles: reverts, revertHunks });
-  const copy = createIsolatedFrontendCopy();
+  const copy = createIsolatedCopy(target);
   try {
     applyRevertPlan(copy, plan, baseRef);
-    const args = [
-      path.join(FRONTEND_DIR, "scripts", "run-vitest.mjs"),
-      "run",
-      "--reporter=dot",
-      "--silent=passed-only",
-      testFile,
-    ];
-    if (name) args.push("-t", name);
-    const result = spawnSync(process.execPath, args, {
-      cwd: copy.tempFrontend,
+    const invocation = buildTestInvocation(target, { name });
+    const result = spawnSync(invocation.command, invocation.args, {
+      cwd: copy[invocation.cwdKey],
       encoding: "utf8",
       maxBuffer: 32 * 1024 * 1024,
       timeout: timeoutMs,
@@ -475,7 +513,8 @@ export function runRedProof({
     });
     const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
     return {
-      testFile,
+      testFile: target.file,
+      target,
       base,
       baseRef,
       name,
@@ -486,15 +525,21 @@ export function runRedProof({
       red: (result.status ?? 1) !== 0 && !/No test found/i.test(output),
     };
   } finally {
-    removeIsolatedFrontendCopy(copy);
+    removeIsolatedCopy(copy);
   }
 }
 
 function firstFailureLine(output) {
   const line = String(output)
     .split(/\r?\n/)
-    .find((entry) => /FAIL|AssertionError|Error:|×|failed/i.test(entry));
+    .find((entry) => /FAIL|AssertionError|Error:|×|✖|failed/i.test(entry));
   return (line ?? "").trim().slice(0, 240);
+}
+
+function formatNameFilter(result) {
+  if (!result.name) return "";
+  if (result.target.kind === "frontend") return ` -t "${result.name}"`;
+  return ` --test-name-pattern "${result.name}"`;
 }
 
 function main() {
@@ -509,7 +554,8 @@ function main() {
     console.log(
       [
         "usage: node scripts/review-red-proof.mjs --test <test-file> (--revert <source-file> | --revert-hunk <file>:<hunk|start-end>)... [--name <substr>] [--base <ref>] [--timeout <ms>]",
-        "  Runs the test in an isolated temp copy with selected source files/hunks reverted to --base (default HEAD); requires it to fail (RED). The live worktree is not modified.",
+        "  Runs a frontend vitest test (adlo/frontend/**) or a node test file (adlo/scripts/**/*.test.mjs) in an isolated temp copy",
+        "  with selected source files/hunks reverted to --base (default HEAD); requires it to fail (RED). The live worktree is not modified.",
       ].join("\n"),
     );
     return;
@@ -531,16 +577,17 @@ function main() {
       timeoutMs: options.timeoutMs,
     });
     const reverted = result.plan.flatMap((entry) => entry.labels).join("; ");
+    const nameFilter = formatNameFilter(result);
     if (result.red) {
       const failure = firstFailureLine(result.output);
       console.log(
         `[review:red-proof] PASS: isolated revert (${result.base}) of ${reverted} made ${result.testFile}` +
-          `${result.name ? ` -t "${result.name}"` : ""} fail (exit=${result.status})${failure ? `: ${failure}` : ""}`,
+          `${nameFilter} fail (exit=${result.status})${failure ? `: ${failure}` : ""}`,
       );
       return;
     }
     console.log(
-      `[review:red-proof] FAIL: ${result.testFile}${result.name ? ` -t "${result.name}"` : ""} still passed after isolated revert (${result.base}) of ${reverted}; no regression protection`,
+      `[review:red-proof] FAIL: ${result.testFile}${nameFilter} still passed after isolated revert (${result.base}) of ${reverted}; no regression protection`,
     );
     console.log(result.output.trim().slice(-2000));
     process.exitCode = 1;

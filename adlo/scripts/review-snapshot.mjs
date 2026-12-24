@@ -139,6 +139,14 @@ export function matchesScopePattern(file, pattern) {
  * 解析 `--scopes`：已存在的路径优先按 JSON 文件读取，否则按内联 JSON 解析。JSON 形状：
  *   { "<scope>": ["path/exact.ts", "path/dir/**", "path/*.rs"], ... }
  */
+/** True when an explicit `--scopes` argument points at the snapshot-owned `outDir/scopes.json`. */
+export function scopesInputTargetsSnapshotScopesFile(value, outDir, root = repoRoot) {
+  if (!value) return false;
+  const trimmed = String(value).trim();
+  if (!trimmed || trimmed.startsWith("{")) return false;
+  return path.resolve(root, trimmed) === path.resolve(outDir, "scopes.json");
+}
+
 export function parseScopesInput(value, root = repoRoot) {
   const trimmed = value.trim();
   const scopesPath = path.resolve(root, trimmed);
@@ -697,8 +705,7 @@ function normalizedTestDeclarationLine(line) {
   return line.replace(/(['"`])((?:\\.|(?!\1).)+)\1/, '"__TITLE__"');
 }
 
-/** 纯改名（只改测试标题、断言与正文未变）的既有用例无需删除性红证明。 */
-export function isTitleOnlyRename(diffText, addedTitle) {
+function parseDiffHunkPairs(diffText) {
   const hunks = [];
   let current = null;
   for (const line of String(diffText ?? "").split(/\r?\n/)) {
@@ -712,7 +719,12 @@ export function isTitleOnlyRename(diffText, addedTitle) {
     else if (line.startsWith("+")) current.added.push(line.slice(1));
   }
   if (current) hunks.push(current);
-  return hunks.some((hunk) => {
+  return hunks;
+}
+
+/** 纯改名（只改测试标题、断言与正文未变）的既有用例无需删除性红证明。 */
+export function isTitleOnlyRename(diffText, addedTitle) {
+  return parseDiffHunkPairs(diffText).some((hunk) => {
     if (!extractTestTitles(hunk.added).includes(addedTitle)) return false;
     if (hunk.removed.length === 0 || hunk.removed.length !== hunk.added.length) return false;
     if (!hunk.removed.some((line) => normalizedTestDeclarationLine(line) !== null)) return false;
@@ -722,8 +734,43 @@ export function isTitleOnlyRename(diffText, addedTitle) {
   });
 }
 
-/** 收集本轮新增/改名用例：`{ file, name, renameOnly? }[]`（按 file+name 去重，保持出现顺序）。 */
-export function collectNewTests(files, outDir, phase, rev) {
+/**
+ * A renamed test whose old title was already acked in an earlier rev needs no
+ * new ack even when its body changed in that earlier rev (base diff is not
+ * title-only any more). Returns the prior title when found in the same hunk.
+ */
+export function renamedFromAckedTitle(diffText, file, addedTitle, priorCheckedKeys) {
+  if (!priorCheckedKeys || priorCheckedKeys.size === 0) return null;
+  for (const hunk of parseDiffHunkPairs(diffText)) {
+    if (!extractTestTitles(hunk.added).includes(addedTitle)) continue;
+    for (const oldTitle of extractTestTitles(hunk.removed)) {
+      if (priorCheckedKeys.has(`${file}::${oldTitle}`)) return oldTitle;
+    }
+  }
+  return null;
+}
+
+/** Collect checked test-case keys from earlier `tests-ack-*.md` files. */
+export function collectCheckedTestAckKeys(outDir, excludePath = null) {
+  const keys = new Set();
+  try {
+    for (const name of fs.readdirSync(outDir)) {
+      if (!/^tests-ack-(?:r1|r2)-rev\d+\.md$/.test(name)) continue;
+      const candidate = path.join(outDir, name);
+      if (excludePath && path.resolve(candidate) === path.resolve(excludePath)) continue;
+      for (const line of fs.readFileSync(candidate, "utf8").split(/\r?\n/)) {
+        const parsed = parseTestsAckLine(line);
+        if (parsed?.checked) keys.add(parsed.key);
+      }
+    }
+  } catch {
+    // outDir 不可读：退化为无前轮 ack
+  }
+  return keys;
+}
+
+/** 收集本轮新增/改名用例：`{ file, name, renameOnly?, renamedFrom? }[]`（按 file+name 去重，保持出现顺序）。 */
+export function collectNewTests(files, outDir, phase, rev, { priorCheckedKeys = new Set() } = {}) {
   const seen = new Set();
   const cases = [];
   for (const file of files) {
@@ -745,8 +792,19 @@ export function collectNewTests(files, outDir, phase, rev) {
         continue;
       }
       seen.add(key);
-      const renameOnly = isTitleOnlyRename(diffText, name);
-      cases.push({ file, name, ...(renameOnly ? { renameOnly: true } : {}) });
+      const titleOnly = isTitleOnlyRename(diffText, name);
+      const renamedFrom = titleOnly
+        ? null
+        : renamedFromAckedTitle(diffText, file, name, priorCheckedKeys);
+      cases.push({
+        file,
+        name,
+        ...(titleOnly
+          ? { renameOnly: true }
+          : renamedFrom
+            ? { renameOnly: true, renamedFrom }
+            : {}),
+      });
     }
   }
   return { cases, count: cases.length };
@@ -842,12 +900,13 @@ export function writeTestsAckTemplate(ackPath, phase, rev, cases) {
   for (const item of cases) {
     const key = testCaseKey(item);
     const checked = item.renameOnly || existingChecked.has(key) || priorChecked.has(key);
+    const renameEvidence = item.renamedFrom
+      ? `既有用例仅改名（旧标题 ${item.renamedFrom} 已在前轮 ack），无需重复删除性推演`
+      : "既有用例仅改名（断言与正文未变），无需删除性推演";
     const evidence =
       existingEvidence.get(key) ??
       priorEvidence.get(key) ??
-      (item.renameOnly
-        ? "既有用例仅改名（断言与正文未变），无需删除性推演"
-        : "待填：删掉哪行会变红");
+      (item.renameOnly ? renameEvidence : "待填：删掉哪行会变红");
     body.push(`- ${checked ? "[x]" : "[ ]"} ${key} — ${evidence}`);
   }
   body.push("");
@@ -891,6 +950,16 @@ function main() {
 
   const outDir = path.resolve(repoRoot, options.out);
   fs.mkdirSync(outDir, { recursive: true });
+  if (scopesInputTargetsSnapshotScopesFile(options.scopes, outDir, repoRoot)) {
+    const ownedScopes = path.join(outDir, "scopes.json");
+    console.error(
+      [
+        `[review-snapshot] --scopes must not point at ${path.relative(repoRoot, ownedScopes)}: that file is written by review-snapshot for later revs.`,
+        `Pass a scopes file outside ${path.relative(repoRoot, outDir)} (e.g. $TEMP/opencode/scopes-*.json), or omit --scopes to reuse the session-owned copy.`,
+      ].join("\n"),
+    );
+    process.exit(1);
+  }
 
   // 未传 --scopes 时按约定找同目录 scopes.json（随快照一起清理），再看仓库根。
   if (!options.scopes) {
@@ -1088,7 +1157,8 @@ function main() {
 
   const claimResult = collectClaimHints(reviewFiles, outDir, phase, rev);
   const claims = claimResult.count;
-  const newTests = collectNewTests(reviewFiles, outDir, phase, rev);
+  const priorCheckedKeys = collectCheckedTestAckKeys(outDir);
+  const newTests = collectNewTests(reviewFiles, outDir, phase, rev, { priorCheckedKeys });
   const statePath = path.join(outDir, `state-${phase}-rev${rev}.json`);
   writeReviewState(statePath, buildReviewState({ repoRoot, base, files }));
   fs.writeFileSync(

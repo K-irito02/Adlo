@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildTestInvocation,
   formatLineRange,
   parseArgs,
   parseDiffHunks,
   parseRevertHunkSpec,
+  resolveTestTarget,
   revertHunksInText,
 } from "./review-red-proof.mjs";
 
@@ -40,6 +42,37 @@ test("parses the red-proof test, revert list and optional filters", () => {
     name: null,
     timeoutMs: 180_000,
   });
+});
+
+test("resolves frontend and script tests with matching runner invocations", () => {
+  const frontend = resolveTestTarget("adlo/frontend/vite.config.ts");
+  assert.deepEqual(frontend, {
+    kind: "frontend",
+    file: "vite.config.ts",
+    repoFile: "adlo/frontend/vite.config.ts",
+  });
+  const script = resolveTestTarget("adlo/scripts/dev-probe.test.mjs");
+  assert.deepEqual(script, {
+    kind: "node-test",
+    file: "scripts/dev-probe.test.mjs",
+    repoFile: "adlo/scripts/dev-probe.test.mjs",
+  });
+  assert.throws(() => resolveTestTarget("adlo/scripts/dev-probe.mjs"), /supports frontend tests/);
+  assert.throws(
+    () => resolveTestTarget("docs/agents/session-evidence.md"),
+    /supports frontend tests/,
+  );
+
+  const frontendCall = buildTestInvocation(frontend, { name: "covers foo" });
+  assert.equal(frontendCall.cwdKey, "tempFrontend");
+  assert.ok(frontendCall.args.includes("-t"));
+  assert.ok(frontendCall.args.includes("covers foo"));
+  const scriptCall = buildTestInvocation(script, { name: "isPortOpen (connect)" });
+  assert.equal(scriptCall.cwdKey, "tempAdlo");
+  assert.deepEqual(scriptCall.args.slice(0, 2), ["--test", "--test-reporter=dot"]);
+  assert.equal(scriptCall.args.at(-3), "--test-name-pattern");
+  assert.equal(scriptCall.args.at(-2), "isPortOpen \\(connect\\)");
+  assert.equal(scriptCall.args.at(-1), "scripts/dev-probe.test.mjs");
 });
 
 test("requires a test file and at least one revert target", () => {
