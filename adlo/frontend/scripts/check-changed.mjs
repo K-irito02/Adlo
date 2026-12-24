@@ -102,6 +102,7 @@ const MAX_COMMAND_LENGTH = 6000;
 // pre-push 钩子会注入 GIT_DIR 等变量；在子目录（frontend）里它们可能是相对路径而解析失败，
 // 导致 base 退化为 HEAD、changed=0（门禁静默失效）。统一清掉并用 `git -C repoRoot` 调用。
 const cleanEnv = cleanGitEnv();
+const runEnv = { ...cleanEnv, ADL_CHECK_CHANGED_CHILD: '1' };
 
 function quote(file) {
   return `"${file.replace(/"/g, '\\"')}"`;
@@ -173,7 +174,7 @@ function printTimingSummary() {
 function run(label, command) {
   console.log(`\n[check:changed] ${label}`);
   const started = Date.now();
-  const result = spawnSync(command, { cwd, stdio: 'inherit', shell: true, env: cleanEnv });
+  const result = spawnSync(command, { cwd, stdio: 'inherit', shell: true, env: runEnv });
   const seconds = (Date.now() - started) / 1000;
   const elapsed = seconds.toFixed(1);
   stepTimes.push({ label, seconds });

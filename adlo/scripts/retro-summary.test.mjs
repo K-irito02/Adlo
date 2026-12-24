@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   candidateShellDirs,
+  collectShellToolCompletions,
   commandKey,
+  matchShellOutputs,
   parseSessionExport,
   resolveShellOutputDir,
   summarizeSession,
@@ -68,6 +70,70 @@ test("summarizeShellOutputs filters project-level shell outputs by session time"
     assert.deepEqual(
       summary.map((entry) => entry.key),
       ["node new-session.mjs"],
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("collectShellToolCompletions returns sorted finite shell completion times", () => {
+  const data = {
+    messages: [
+      {
+        id: "a1",
+        type: "assistant",
+        time: { created: 100 },
+        content: [
+          tool("t1", "shell", 100, 100, 350),
+          tool("t2", "read", 100, 100, 1_000),
+          tool("t3", "shell", 100, 100, 250),
+        ],
+      },
+      { id: "a2", type: "assistant", time: { created: 2_000 }, content: [] },
+    ],
+  };
+  assert.deepEqual(collectShellToolCompletions(data), [250, 350]);
+  assert.deepEqual(collectShellToolCompletions(data, { since: 1_000 }), []);
+});
+
+test("matchShellOutputs pairs .out files one-to-one with shell completions in tolerance", () => {
+  const dir = mkdtempSync(join(tmpdir(), "retro-shell-match-"));
+  try {
+    const base = Date.now();
+    const files = [
+      ["match-a.out", base - 200],
+      ["match-b.out", base + 10_000 + 250],
+      ["duplicate-near-a.out", base - 100],
+      ["other-session.out", base + 30_000],
+    ];
+    for (const [name, time] of files) {
+      const path = join(dir, name);
+      writeFileSync(path, `node ${name}\nout`, "utf8");
+      const date = new Date(time);
+      utimesSync(path, date, date);
+    }
+    const toolTimes = [base, base + 10_000];
+    const matched = matchShellOutputs(dir, {
+      since: base - 1_000,
+      until: base + 40_000,
+      toolTimes,
+      toleranceMs: 1_000,
+    });
+    assert.equal(matched.mode, "tool-times");
+    assert.equal(matched.candidateCount, 4);
+    assert.deepEqual(
+      matched.files.map((file) => file.name),
+      ["match-a.out", "match-b.out"],
+    );
+    const summary = summarizeShellOutputs(dir, {
+      since: base - 1_000,
+      until: base + 40_000,
+      toolTimes,
+      toleranceMs: 1_000,
+    });
+    assert.equal(
+      summary.reduce((sum, entry) => sum + entry.count, 0),
+      2,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

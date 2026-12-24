@@ -234,6 +234,15 @@ export function isDocsArtifact(file) {
   );
 }
 
+/** 阶段边界提醒：P4 每 2 个 review rev 或进入 R2 时先落盘再 handoff。 */
+export function phaseHandoffReminder(phase, rev) {
+  if (phase !== "r2" && !(Number.isInteger(rev) && rev >= 2)) return null;
+  return (
+    `[review-snapshot] handoff 提醒：已到 ${phase} rev${rev}（rev≥2 或进入 R2）；` +
+    "先把当前 rev、报告、未关闭项与下一步写入进度文件，再考虑 handoff / 新会话，不等 token 压缩（见 p4-workflow §4e）。"
+  );
+}
+
 export function parseArgs(argv) {
   const options = {
     base: null,
@@ -1175,6 +1184,8 @@ function main() {
       }
     }
   }
+  const handoff = phaseHandoffReminder(phase, rev);
+  if (handoff) console.log(handoff);
   if (options.verbose) {
     for (const file of reviewFiles) {
       console.log(`  ${safeSnapshotName(file)}-${phase}-rev${rev}.diff`);

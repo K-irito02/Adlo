@@ -56,7 +56,7 @@ alwaysApply: false
 | 改完再验一次仓库不变量 | `pnpm run check:repo:log` → `pnpm run wait:logged -- --name check-repo` | 秒级仓库不变量聚合（非 `check:all`）；同样归档上一轮证据，避免重跑前台缓冲 |
 | 远程 CI 失败 | `pnpm run ci:status` / `pnpm run ci:logs -- --run <id>` | 失败会自动开 `ci-failure` issue（含失败 job/step 与运行链接）；通知、`gh auth` 前置与修复流程见 [docs/agents/ci.md](../../docs/agents/ci.md) |
 
-> `check:changed` 检测到 Rust 变更时会调用 `scripts/check-rust-changed.mjs`：`cargo fmt --all -- --check` 总是执行，clippy 与受影响 crate 的单测仅在 Rust 变更时执行（普通 crate 跑 `--lib`；bin-only 的 `src-tauri`/`adlo` 跑 `--bins`，否则 `-p adlo --lib` 会以「no library targets」失败）；`--skip-test` 只用于排查脚本本身。前端解析后的 base 会透传给 Rust 检查；已提交的检查用 `--base merge-base`。
+> `check:changed` 检测到 Rust 变更时会调用 `scripts/check-rust-changed.mjs`：`cargo fmt --all -- --check` 总是执行，clippy 与受影响 crate 的单测仅在 Rust 变更时执行（普通 crate 跑 `--lib`；bin-only 的 `src-tauri`/`adlo` 跑 `--bins`，否则 `-p adlo --lib` 会以「no library targets」失败）；`--skip-test` 只用于排查脚本本身。前端解析后的 base 会透传给 Rust 检查；已提交的检查用 `--base merge-base`。`check:changed` 运行中不要并发 `check:rust:changed` 或手动 `cargo test`：直接单跑 `check:rust:changed` 会检测到同工作树活动 `check-changed` 任务并退出 2 提示先 `wait:logged`（`check:changed` 自己的子进程带 `ADL_CHECK_CHANGED_CHILD=1`，不受影响）。
 >
 > **仅文档增量的测试缓存**：`check:changed` 在 `<adlo>/.adl-instance/check-changed-tests.json` 记录上一次含测试完整通过的非文档代码摘要；相对 base 的代码摘要未变时（仅 `docs/**`、`.md`、治理文档、进度文件、原型等变化）自动跳过 vitest 与 Rust 测试，仍跑静态与文档检查，结束打印 `tests skipped (... docs-only delta)`。任何代码、配置或脚本变更都会改变摘要并照常跑测试；缓存损坏/过期按未命中处理；`--skip-tests` 仍可手动只跑静态项。代码摘要复用 `changedFiles(git, base, { detailed: true })` 返回的同一份 changed-set / `statusEntries`（含删除项），不再单独重跑 git 查询。
 >

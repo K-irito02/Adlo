@@ -17,6 +17,7 @@ import {
   parseArgs,
   parseScopesInput,
   parseTestsAckLine,
+  phaseHandoffReminder,
   readManifestScopeFiles,
   safeSnapshotName,
   suggestScopeGlobs,
@@ -26,6 +27,12 @@ import {
   writeClaimAckTemplate,
   writeTestsAckTemplate,
 } from "./review-snapshot.mjs";
+
+test("phaseHandoffReminder fires from rev2 and on entering R2", () => {
+  assert.equal(phaseHandoffReminder("r1", 1), null);
+  assert.match(phaseHandoffReminder("r1", 2), /handoff 提醒/);
+  assert.match(phaseHandoffReminder("r2", 1), /handoff 提醒/);
+});
 
 test("readManifestScopeFiles extracts per-scope file lists", () => {
   const manifest = [

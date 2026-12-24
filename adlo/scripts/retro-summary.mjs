@@ -94,22 +94,97 @@ export function commandKey(outputText) {
   return isCommand ? truncated : `(output headline) ${truncated}`;
 }
 
-/** 统计 shell 输出的命令频次与体积，供 retro 判断重复的昂贵命令。 */
-export function summarizeShellOutputs(dir, { since = 0 } = {}) {
+/** Shell completion times and `.out` mtimes differ by sub-second process overwrite latency. */
+export const SHELL_OUTPUT_MATCH_TOLERANCE_MS = 1000;
+
+/** Shell output files are written per tool call, so completion times can identify this session's files. */
+export function collectShellToolCompletions(data, { since } = {}) {
+  if (since !== undefined && (!Number.isFinite(since) || since < 0)) {
+    throw new Error("--since must be a non-negative epoch milliseconds value");
+  }
+  const messages =
+    since === undefined
+      ? (data.messages ?? [])
+      : (data.messages ?? []).filter((message) => (message.time?.created ?? 0) >= since);
+  const times = [];
+  for (const message of messages) {
+    for (const item of message.content ?? []) {
+      if (item.type !== "tool" || item.name !== "shell") continue;
+      const completed = Number(item.time?.completed ?? item.state?.time?.completed);
+      if (Number.isFinite(completed)) times.push(completed);
+    }
+  }
+  return times.sort((left, right) => left - right);
+}
+
+/**
+ * Select `.out` files belonging to this session.
+ *
+ * The OpenCode shell directory is shared by every session in the project. When
+ * `toolTimes` is provided (from the exported shell tool calls), files are
+ * matched one-to-one to the nearest completion time within `toleranceMs`
+ * instead of trusting the whole project directory time window.
+ */
+export function matchShellOutputs(
+  dir,
+  { since = 0, until = 0, toolTimes = null, toleranceMs = SHELL_OUTPUT_MATCH_TOLERANCE_MS } = {},
+) {
   if (!existsSync(dir)) {
     throw new Error(`--shell-dir not found: ${dir}`);
   }
-  const commands = new Map();
+  const candidates = [];
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".out")) continue;
     const file = resolve(dir, name);
-    if (since > 0) {
-      try {
-        if (statSync(file).mtimeMs < since) continue;
-      } catch {
-        continue;
+    let mtimeMs;
+    try {
+      mtimeMs = statSync(file).mtimeMs;
+    } catch {
+      continue;
+    }
+    if (since > 0 && mtimeMs < since) continue;
+    if (until > 0 && mtimeMs > until) continue;
+    candidates.push({ name, file, mtimeMs });
+  }
+  candidates.sort(
+    (left, right) => left.mtimeMs - right.mtimeMs || left.name.localeCompare(right.name),
+  );
+  if (!Array.isArray(toolTimes)) {
+    return { files: candidates, candidateCount: candidates.length, mode: "mtime-window" };
+  }
+  const times = toolTimes.filter(Number.isFinite).sort((left, right) => left - right);
+  if (times.length === 0) {
+    return { files: [], candidateCount: candidates.length, mode: "tool-times" };
+  }
+  const used = new Set();
+  const files = [];
+  for (const candidate of candidates) {
+    let bestIndex = -1;
+    let bestDelta = Infinity;
+    for (let index = 0; index < times.length; index += 1) {
+      if (used.has(index)) continue;
+      const delta = Math.abs(candidate.mtimeMs - times[index]);
+      if (delta < bestDelta) {
+        bestDelta = delta;
+        bestIndex = index;
       }
     }
+    if (bestIndex >= 0 && bestDelta <= toleranceMs) {
+      used.add(bestIndex);
+      files.push(candidate);
+    }
+  }
+  return { files, candidateCount: candidates.length, mode: "tool-times" };
+}
+
+/** 统计 shell 输出的命令频次与体积，供 retro 判断重复的昂贵命令。 */
+export function summarizeShellOutputs(
+  dir,
+  { since = 0, until = 0, toolTimes = null, toleranceMs = SHELL_OUTPUT_MATCH_TOLERANCE_MS } = {},
+) {
+  const { files } = matchShellOutputs(dir, { since, until, toolTimes, toleranceMs });
+  const commands = new Map();
+  for (const { file } of files) {
     const text = readFileSync(file, "utf8");
     const key = commandKey(text);
     const prev = commands.get(key) ?? { key, count: 0, bytes: 0 };
@@ -137,7 +212,15 @@ export function candidateShellDirs(projectId, env = process.env) {
  * 选择实际可用的 shell 输出目录。
  * 显式目录可能来自已过期的文档（存在但无本会话新文件），此时按候选顺序回退到有匹配输出的目录。
  */
-export function resolveShellOutputDir({ explicitDir, projectId, since, env = process.env }) {
+export function resolveShellOutputDir({
+  explicitDir,
+  projectId,
+  since,
+  until,
+  toolTimes,
+  toleranceMs,
+  env = process.env,
+}) {
   const explicit = explicitDir ? resolve(explicitDir) : null;
   const candidates = [...(explicit ? [explicit] : []), ...candidateShellDirs(projectId, env)];
   const existing = candidates.filter((dir) => existsSync(dir));
@@ -145,7 +228,9 @@ export function resolveShellOutputDir({ explicitDir, projectId, since, env = pro
     throw new Error(`--shell-dir not found: ${explicitDir}`);
   }
   for (const dir of existing) {
-    if (summarizeShellOutputs(dir, { since }).length > 0) return dir;
+    if (summarizeShellOutputs(dir, { since, until, toolTimes, toleranceMs }).length > 0) {
+      return dir;
+    }
   }
   if (explicit && existsSync(explicit)) return explicit;
   return existing[0] ?? null;
@@ -285,29 +370,60 @@ function main() {
   const data = parseSessionExport(readFileSync(resolve(file), "utf8"));
   const summary = summarizeSession(data, { since });
   const sessionStart = Number(data.info?.time?.created);
+  const sessionEnd = Number(data.info?.time?.updated);
   const shellSince = Number.isFinite(since)
     ? since
     : Number.isFinite(sessionStart)
       ? sessionStart
       : 0;
-  const effectiveShellDir = resolveShellOutputDir({
-    explicitDir: shellDir,
-    projectId: data.info?.projectID,
-    since: shellSince,
-  });
-  if (shellDir && effectiveShellDir && effectiveShellDir !== resolve(shellDir)) {
-    console.error(
-      `[retro-summary] --shell-dir had no matching outputs; using ${effectiveShellDir}`,
-    );
-  }
-  if (effectiveShellDir) {
-    summary.shellDir = effectiveShellDir;
-    summary.shellCommands = summarizeShellOutputs(effectiveShellDir, {
+  const shellUntil = Number.isFinite(sessionEnd) ? sessionEnd : 0;
+  const shellTimes = collectShellToolCompletions(data, { since: since ?? sessionStart });
+  const shellToolTimes = shellTimes.length > 0 ? shellTimes : null;
+  const shellToolCount = summary.byName?.shell ?? 0;
+  if (shellToolCount === 0) {
+    summary.shellCommands = [];
+    summary.shellOutputMatch = {
+      mode: "none",
+      toleranceMs: null,
+      candidateFiles: 0,
+      matchedFiles: 0,
+    };
+  } else {
+    const effectiveShellDir = resolveShellOutputDir({
+      explicitDir: shellDir,
+      projectId: data.info?.projectID,
       since: shellSince,
-    }).slice(0, 20);
-    summary.shellOutputsSince = shellSince || null;
-  } else if (shellDir) {
-    throw new Error(`--shell-dir not found: ${shellDir}`);
+      until: shellUntil,
+      toolTimes: shellToolTimes,
+    });
+    if (shellDir && effectiveShellDir && effectiveShellDir !== resolve(shellDir)) {
+      console.error(
+        `[retro-summary] --shell-dir had no matching outputs; using ${effectiveShellDir}`,
+      );
+    }
+    if (effectiveShellDir) {
+      const matched = matchShellOutputs(effectiveShellDir, {
+        since: shellSince,
+        until: shellUntil,
+        toolTimes: shellToolTimes,
+      });
+      summary.shellDir = effectiveShellDir;
+      summary.shellCommands = summarizeShellOutputs(effectiveShellDir, {
+        since: shellSince,
+        until: shellUntil,
+        toolTimes: shellToolTimes,
+      }).slice(0, 20);
+      summary.shellOutputsSince = shellSince || null;
+      summary.shellOutputsUntil = shellUntil || null;
+      summary.shellOutputMatch = {
+        mode: matched.mode,
+        toleranceMs: matched.mode === "tool-times" ? SHELL_OUTPUT_MATCH_TOLERANCE_MS : null,
+        candidateFiles: matched.candidateCount,
+        matchedFiles: matched.files.length,
+      };
+    } else if (shellDir) {
+      throw new Error(`--shell-dir not found: ${shellDir}`);
+    }
   }
   console.log(JSON.stringify(summary, null, 2));
 }

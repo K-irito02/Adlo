@@ -44,6 +44,7 @@
 
 > 各事项不重复粘贴 R1/R2 报告；所有 scope 的轮次、需修复项与记录不修统一记录在本节，P6 归档到 `reviews/<progress-stem>/`。
 
+- 当前门禁状态：`<none | running | succeeded | failed>`；等待命令：`<wait:logged 命令 | —>`；已通过代码摘要：`<check-changed-tests.json digest 前 12 位 | —>`
 - rev 快照：`.review-diffs/manifest-<phase>-rev<N>.md`（files / commits / base；R1 / R2 各自一套 rev）
 - R1：`<scope>` rev<N>（需修复 N）→ 修复 → 复审 rev<N+1> …；全部 scope 零问题
 - R2：`<scope>` rev<N>（需修复 N）→ 修复 → 复审 rev<N+1> …；全部 scope 零问题

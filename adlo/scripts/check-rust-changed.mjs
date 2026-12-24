@@ -24,6 +24,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { findLockedDevExecutables, devStopHint } from "./dev-instance.mjs";
 import { changedFiles, createGit, resolveBase, resolveRepoRoot } from "./lib/git-scope.mjs";
+import { activeLoggedJobs, worktreeLogRoot } from "./run-logged.mjs";
 import { vendoredPackages } from "./vendored-crates.mjs";
 
 const implRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -283,6 +284,17 @@ export function testCommands(files) {
   return commands;
 }
 
+/**
+ * 同一个工作树里 `check:changed:log` 正在跑时，直接单跑 `check:rust:changed`
+ * 会重复其 fmt/clippy/单测（2026-12-24 实测白耗约 3 分钟）；check:changed 调用的
+ * 子进程带 `ADL_CHECK_CHANGED_CHILD=1`，不受此守卫阻断。
+ */
+export function activeCheckChangedJob(repoRoot, env = process.env) {
+  if (env.ADL_CHECK_CHANGED_CHILD === "1") return null;
+  const root = env.ADL_LOG_ROOT || worktreeLogRoot(repoRoot);
+  return activeLoggedJobs(root).find((job) => job.name === "check-changed") ?? null;
+}
+
 function main() {
   let options;
   try {
@@ -303,6 +315,17 @@ function main() {
   if (!repoRoot) {
     console.error("[check-rust] not inside a git repo");
     process.exit(1);
+  }
+  const runningCheck = activeCheckChangedJob(repoRoot);
+  if (runningCheck) {
+    console.error(
+      `[check-rust] check:changed is already running for this worktree (pid=${runningCheck.pid} started=${runningCheck.startedAt}); ` +
+        "it runs affected Rust fmt/clippy/tests itself.",
+    );
+    console.error(
+      "[check-rust] wait for it instead: pnpm --dir adlo run wait:logged -- --name check-changed --tail 120",
+    );
+    process.exit(2);
   }
   const git = createGit(repoRoot);
   const { base } = resolveBase(git, options.base);
