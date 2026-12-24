@@ -15,7 +15,13 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { changedFiles, createGit, resolveBase, resolveRepoRoot } from "./lib/git-scope.mjs";
+import {
+  changedFiles,
+  createGit,
+  parseBaseCli,
+  resolveBase,
+  resolveRepoRoot,
+} from "./lib/git-scope.mjs";
 import {
   formatClaim,
   parseDiffClaims,
@@ -36,25 +42,7 @@ const implRoot = path.resolve(scriptDir, "..");
 // 逐字可比才能直接覆盖升级，而上游英文注释把绝对化措辞当常规用语，逐条改写会让 fork 不可同步。 claim-allow: 这是对「为何豁免」的说明，不是对代码行为的断言
 // vendored 代码的许可/来源由各自 VENDORED.md 记录，我们对其打的补丁仍走正常评审。
 
-function parseArgs(argv) {
-  const parsed = { base: null, verbose: false, help: false };
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === "--base") {
-      parsed.base = argv[i + 1] ?? null;
-      i += 1;
-    } else if (arg.startsWith("--base=")) {
-      parsed.base = arg.slice("--base=".length);
-    } else if (arg === "--verbose") {
-      parsed.verbose = true;
-    } else if (arg === "--help" || arg === "-h") {
-      parsed.help = true;
-    } else {
-      throw new Error(`unknown argument: ${arg}`);
-    }
-  }
-  return parsed;
-}
+const USAGE = "usage: node scripts/check-comment-claims.mjs [--base <ref>] [--verbose] [--help]";
 
 function readFileBestEffort(repoRoot, file) {
   try {
@@ -73,9 +61,20 @@ function isVendoredResourcePath(relativePath) {
 }
 
 function main() {
-  const options = parseArgs(process.argv.slice(2));
+  let options;
+  try {
+    const parsed = parseBaseCli(process.argv.slice(2), {
+      booleans: { verbose: "--verbose" },
+      help: ["-h", "--help"],
+    });
+    options = { base: parsed.base, verbose: parsed.flags.verbose, help: parsed.help };
+  } catch (error) {
+    console.error(`[comment-claims] ${error instanceof Error ? error.message : String(error)}`);
+    console.error(USAGE);
+    process.exit(1);
+  }
   if (options.help) {
-    console.log("usage: node scripts/check-comment-claims.mjs [--base <ref>] [--verbose]");
+    console.log(USAGE);
     return;
   }
   const repoRoot = resolveRepoRoot(implRoot);

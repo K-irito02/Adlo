@@ -371,6 +371,9 @@ test("diff gates share parseBaseArg instead of local --base parsers", () => {
     "./check-source-hygiene.mjs",
     "./check-bridge-parity.mjs",
     "./check-vendored-pristine.mjs",
+    "./check-no-new-any.mjs",
+    "./check-comment-claims.mjs",
+    "./check-ui-evidence.mjs",
     "../frontend/scripts/check-no-cjk-source.mjs",
     "../frontend/scripts/check-css-architecture.mjs",
     "../frontend/scripts/check-dead-code.mjs",
@@ -378,15 +381,55 @@ test("diff gates share parseBaseArg instead of local --base parsers", () => {
   ];
   for (const moduleUrl of modules) {
     const source = readFileSync(new URL(moduleUrl, import.meta.url), "utf8");
-    assert.match(source, /parseBaseArg/, `${moduleUrl} must use the shared parseBaseArg`);
+    assert.match(
+      source,
+      /parseBaseArg|parseBaseCli/,
+      `${moduleUrl} must use the shared base parser`,
+    );
     assert.doesNotMatch(
       source,
-      /function (?:parseBase|parseBaseArg|explicitBaseArg)\b/,
+      /function (?:parseBase|parseBaseArg|parseBaseCli|explicitBaseArg)\b/,
       `${moduleUrl} must not define its own --base parser`,
+    );
+  }
+  for (const moduleUrl of [
+    "./check-no-new-any.mjs",
+    "./check-comment-claims.mjs",
+    "./check-ui-evidence.mjs",
+  ]) {
+    const source = readFileSync(new URL(moduleUrl, import.meta.url), "utf8");
+    assert.doesNotMatch(
+      source,
+      /function parseArgs\b/,
+      `${moduleUrl} must not keep a local parseArgs`,
     );
   }
   const shared = readFileSync(new URL("./lib/git-scope.mjs", import.meta.url), "utf8");
   assert.match(shared, /export function parseBaseArg\b/);
+  assert.match(shared, /export function parseBaseCli\b/);
+});
+
+test("diff gates reject a missing --base value instead of falling back", () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const scripts = [
+    "adlo/scripts/check-comment-claims.mjs",
+    "adlo/scripts/check-no-new-any.mjs",
+    "adlo/scripts/check-ui-evidence.mjs",
+  ];
+  for (const script of scripts) {
+    for (const args of [["--base"], ["--base="], ["--base", "--verbose"]]) {
+      const result = spawnSync(process.execPath, [script, ...args], {
+        cwd: repoRoot,
+        encoding: "utf8",
+      });
+      assert.notEqual(result.status, 0, `${script} ${args.join(" ")} must fail`);
+      assert.match(
+        result.stderr,
+        /--base needs a ref/,
+        `${script} ${args.join(" ")} must report the missing ref`,
+      );
+    }
+  }
 });
 
 test("diff gates reject an unknown --base ref instead of ignoring it", () => {

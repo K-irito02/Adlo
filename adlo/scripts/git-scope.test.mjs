@@ -11,6 +11,7 @@ import {
   createGit,
   parseAddedLines,
   parseBaseArg,
+  parseBaseCli,
   resolveBase,
   resolveRepoRoot,
 } from "./lib/git-scope.mjs";
@@ -117,6 +118,40 @@ test("parseBaseArg accepts --base <ref> and --base=<ref>, rejects bad CLI input"
   assert.throws(() => parseBaseArg(["--base="]), /--base needs a ref/);
   assert.throws(() => parseBaseArg(["--base", "--skip-tests"]), /--base needs a ref/);
   assert.throws(() => parseBaseArg(["--unknown"]), /unknown argument: --unknown/);
+});
+
+test("parseBaseCli parses --base plus declared boolean flags and help aliases", () => {
+  assert.deepEqual(parseBaseCli([]), { base: null, flags: {}, help: false });
+  assert.deepEqual(
+    parseBaseCli(["--base", "HEAD", "--verbose"], {
+      booleans: { verbose: "--verbose" },
+      help: ["-h", "--help"],
+    }),
+    { base: "HEAD", flags: { verbose: true }, help: false },
+  );
+  assert.deepEqual(
+    parseBaseCli(["--verbose", "--base=origin/main", "--help"], {
+      booleans: { verbose: "--verbose" },
+      help: ["-h", "--help"],
+    }),
+    { base: "origin/main", flags: { verbose: true }, help: true },
+  );
+  assert.deepEqual(
+    parseBaseCli(["-h"], { booleans: { verbose: "--verbose" }, help: ["-h", "--help"] }),
+    { base: null, flags: { verbose: false }, help: true },
+  );
+  assert.equal(parseBaseArg(["--base=main"]), "main");
+  assert.throws(
+    () => parseBaseCli(["--base", "--verbose"], { booleans: { verbose: "--verbose" } }),
+    /--base needs a ref/,
+  );
+  assert.throws(() => parseBaseCli(["--base="]), /--base needs a ref/);
+  assert.throws(() => parseBaseCli(["--verbose"]), /unknown argument: --verbose/);
+  assert.throws(
+    () => parseBaseCli(["--help", "--bogus"], { help: ["--help"] }),
+    /unknown argument/,
+  );
+  assert.throws(() => parseBaseCli(["--base", "HEAD", "extra"]), /unknown argument: extra/);
 });
 
 test("createGit throws on failure unless the caller opts into optional failure", () => {

@@ -13,7 +13,13 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { changedFiles, createGit, resolveBase, resolveRepoRoot } from "./lib/git-scope.mjs";
+import {
+  changedFiles,
+  createGit,
+  parseBaseCli,
+  resolveBase,
+  resolveRepoRoot,
+} from "./lib/git-scope.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(scriptDir, "../..");
@@ -66,24 +72,22 @@ export function evaluateUiEvidence({ cssFiles, progressFiles }) {
   };
 }
 
-function parseArgs(argv) {
-  const options = { base: "merge-base" };
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === "--base") {
-      options.base = argv[++index] ?? "merge-base";
-    } else if (arg === "--help" || arg === "-h") {
-      console.log("usage: node scripts/check-ui-evidence.mjs [--base <ref>]");
-      process.exit(0);
-    } else {
-      throw new Error(`unknown argument: ${arg}`);
-    }
-  }
-  return options;
-}
+const USAGE = "usage: node scripts/check-ui-evidence.mjs [--base <ref>] [--help]";
 
 function main() {
-  const options = parseArgs(process.argv.slice(2));
+  let options;
+  try {
+    const parsed = parseBaseCli(process.argv.slice(2), { help: ["-h", "--help"] });
+    options = { base: parsed.base, help: parsed.help };
+  } catch (error) {
+    console.error(`[ui-evidence] ${error instanceof Error ? error.message : String(error)}`);
+    console.error(USAGE);
+    process.exit(1);
+  }
+  if (options.help) {
+    console.log(USAGE);
+    return;
+  }
   const repoRoot = resolveRepoRoot(ROOT);
   if (!repoRoot) {
     console.error("[ui-evidence] not inside a git repo");

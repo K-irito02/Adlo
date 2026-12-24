@@ -17,6 +17,8 @@
  * - `parseAddedLines` is the one parser for `git diff -U0` additions.
  * - `parseBaseArg` parses `--base <ref>` / `--base=<ref>` for single-option
  *   diff gates, returning `null` when absent and throwing on bad arguments.
+ * - `parseBaseCli` extends the same `--base` rules with declared boolean flags
+ *   and help aliases; `parseBaseArg` stays the single-option façade.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -93,15 +95,25 @@ export function createGit(
 }
 
 /**
- * Parse a diff gate's `--base <ref>` / `--base=<ref>` CLI argument.
+ * Parse a diff gate's `--base` argument plus declared boolean flags and help aliases.
  *
- * Absent `--base` returns `null`. A missing ref value (including empty
- * `--base=`), a following `--flag` where a ref belongs, or any unknown
- * argument throws an `Error` so gates fail loudly instead of falling back
- * to the default range.
+ * Returns `{ base, flags, help }`: `base` is `null` when absent; `flags` holds a
+ * boolean per key in `booleans` (mapping result key to its accepted token, e.g.
+ * `{ verbose: "--verbose" }`); `help` is true when a token from `help` (e.g.
+ * `["-h", "--help"]`) appears. Tokens are scanned left to right and the last
+ * `--base` wins. A missing ref value (including empty `--base=`), a following
+ * `--flag` where a ref belongs, or any unknown token throws an `Error`.
  */
-export function parseBaseArg(argv) {
+export function parseBaseCli(argv, { booleans = {}, help = [] } = {}) {
+  const flags = {};
+  const flagByToken = new Map();
+  for (const [key, token] of Object.entries(booleans)) {
+    flags[key] = false;
+    flagByToken.set(token, key);
+  }
+  const helpTokens = new Set(help);
   let base = null;
+  let helpRequested = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--base") {
@@ -117,11 +129,25 @@ export function parseBaseArg(argv) {
         throw new Error("--base needs a ref (e.g. --base HEAD)");
       }
       base = value;
+    } else if (flagByToken.has(arg)) {
+      flags[flagByToken.get(arg)] = true;
+    } else if (helpTokens.has(arg)) {
+      helpRequested = true;
     } else {
       throw new Error(`unknown argument: ${arg}`);
     }
   }
-  return base;
+  return { base, flags, help: helpRequested };
+}
+
+/**
+ * Parse a diff gate's `--base <ref>` / `--base=<ref>` CLI argument.
+ *
+ * Absent `--base` returns `null`. Missing values and unknown arguments throw
+ * through `parseBaseCli`.
+ */
+export function parseBaseArg(argv) {
+  return parseBaseCli(argv).base;
 }
 
 /**

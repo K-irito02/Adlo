@@ -16,29 +16,12 @@ import path from "node:path";
 import process from "node:process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { changedFiles, createGit, resolveRepoRoot } from "./lib/git-scope.mjs";
+import { changedFiles, createGit, parseBaseArg, resolveRepoRoot } from "./lib/git-scope.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DIFF_PATHS = ["adlo/frontend/src/app/stores"];
 const BANNED = /\bas any\b|\bas unknown as\b/;
 const git = createGit(resolveRepoRoot(ROOT) ?? ROOT);
-
-function parseArgs(argv) {
-  let base = null;
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === "--base") {
-      base = argv[i + 1] ?? null;
-      i += 1;
-      if (!base) {
-        throw new Error("missing value for --base");
-      }
-    } else {
-      throw new Error(`unknown argument: ${arg}`);
-    }
-  }
-  return { base };
-}
 
 function isBannedLine(added) {
   if (added.includes("no-new-any-allow")) {
@@ -110,25 +93,25 @@ export function collectViolations(git, base, repoRoot) {
 }
 
 function main() {
-  let options;
+  let base;
   try {
-    options = parseArgs(process.argv.slice(2));
+    base = parseBaseArg(process.argv.slice(2));
   } catch (error) {
-    console.error(`[check-no-new-any] ${String(error)}`);
+    console.error(`[check-no-new-any] ${error instanceof Error ? error.message : String(error)}`);
     console.error("usage: node scripts/check-no-new-any.mjs [--base <ref>]");
     process.exit(1);
   }
   let violations;
   try {
-    violations = collectViolations(git, options.base, ROOT);
+    violations = collectViolations(git, base, ROOT);
   } catch (error) {
     console.error(`[check-no-new-any] failed to collect violations: ${String(error)}`);
     process.exit(1);
   }
   if (violations.length === 0) {
     console.log(
-      options.base
-        ? `[check-no-new-any] OK (no new type-erasing casts vs ${options.base})`
+      base
+        ? `[check-no-new-any] OK (no new type-erasing casts vs ${base})`
         : "[check-no-new-any] OK (no new type-erasing casts in store diff)",
     );
     return;
