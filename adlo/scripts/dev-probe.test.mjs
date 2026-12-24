@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import test from "node:test";
-import { isPortOpen, readListenerPids, readToken } from "./dev-probe.mjs";
+import { isPortOpen, probeInstancePorts, readListenerPids, readToken } from "./dev-probe.mjs";
 
 function fakeSocket(outcome) {
   const socket = new EventEmitter();
@@ -139,9 +139,44 @@ test("readListenerPids folds runner failures to an empty map", () => {
   );
 });
 
+test("probeInstancePorts probes both ranges and resolves pids from one snapshot", async () => {
+  const open = new Set([5173, 5175, 5201]);
+  const snapshotCalls = [];
+  const probed = [];
+  const result = await probeInstancePorts([5173, 5174, 5175], [5200, 5201], {
+    host: "127.0.0.1",
+    isOpenImpl: async (host, port) => {
+      probed.push([host, port]);
+      return open.has(port);
+    },
+    listenerPids: (ports) => {
+      snapshotCalls.push([...ports]);
+      return new Map(ports.map((port) => [port, String(port + 1000)]));
+    },
+  });
+  assert.deepEqual(probed, [
+    ["127.0.0.1", 5173],
+    ["127.0.0.1", 5174],
+    ["127.0.0.1", 5175],
+    ["127.0.0.1", 5200],
+    ["127.0.0.1", 5201],
+  ]);
+  assert.deepEqual(result.openDevPorts, [5173, 5175]);
+  assert.deepEqual(result.openPrototypePorts, [5201]);
+  assert.deepEqual(snapshotCalls, [[5173, 5175, 5201]]);
+  assert.deepEqual(
+    [...result.pids.entries()],
+    [
+      [5173, "6173"],
+      [5175, "6175"],
+      [5201, "6201"],
+    ],
+  );
+});
+
 test("dev-status consumes one listener snapshot instead of per-port netstat", () => {
   const source = fs.readFileSync(new URL("./dev-status.mjs", import.meta.url), "utf8");
-  assert.match(source, /readListenerPids\(/);
+  assert.match(source, /probeInstancePorts\(/);
   assert.doesNotMatch(source, /netstat/);
   assert.doesNotMatch(source, /function isOpen\b/);
 });

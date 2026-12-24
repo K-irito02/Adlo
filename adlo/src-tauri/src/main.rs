@@ -62,7 +62,6 @@ fn main() {
     let cli_args: Vec<String> = std::env::args().skip(1).collect();
     adl_logging::LogOverrides::from_cli_args(&cli_args).export_to_env();
     adl_logging::perf_telemetry::apply_cli_args(&cli_args);
-    single_instance::boot(&cli_args);
 
     // 移除了 --disable-gpu-compositing 以启用 GPU 合成加速，
     // 解决软件渲染导致的启动绘制缓慢和主线程阻塞问题。
@@ -84,7 +83,10 @@ fn main() {
         release_debug_port_from_env()
     };
     // 基础参数串收在 `webview2_args` 模块，与 `tauri.conf.json` 及子 WebView 共用同一来源。
+    // 在 single_instance::boot 启动管道线程前写入环境变量（此时主线程尚未派生后台线程）。
     webview2_args::apply_startup_env(debug_port.as_deref());
+
+    single_instance::boot(&cli_args);
 
     let builder = tauri::Builder::default();
     // Desktop E2E (feature `e2e`): the embedded WebDriver server is only linked in

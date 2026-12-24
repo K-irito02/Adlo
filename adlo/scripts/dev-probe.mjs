@@ -41,17 +41,24 @@ export function isPortOpen(
 }
 
 /**
- * Fetch a trimmed instance token from `url`, folding non-2xx, empty bodies and
- * network errors to `null`.
+ * Fetch a trimmed instance token from `url`, folding non-2xx and network errors
+ * to `null`. An empty 2xx body returns `null` when `emptyAsNull` is true (default)
+ * and `""` when false (callers that treat any 2xx response as "someone answered").
  */
-export async function readToken(url, { timeoutMs = 1000, fetchImpl = fetch } = {}) {
+export async function readToken(
+  url,
+  { timeoutMs = 1000, fetchImpl = fetch, emptyAsNull = true } = {},
+) {
   try {
     const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
     if (!response?.ok) {
       return null;
     }
     const text = String(await response.text()).trim();
-    return text || null;
+    if (text) {
+      return text;
+    }
+    return emptyAsNull ? null : "";
   } catch {
     return null;
   }
@@ -91,8 +98,9 @@ function parseListenerTable(text) {
 
 /**
  * Resolve PIDs for the requested listening ports from one Windows `netstat`
- * snapshot. Returns an empty map when `ports` is empty or off Windows, so the
- * snapshot cost is paid only when a listener was actually found.
+ * snapshot. Returns an empty map when `ports` is empty or off Windows; callers
+ * that pass only ports already detected as listening pay the snapshot only when
+ * at least one listener was found.
  */
 export function readListenerPids(ports, { platform = process.platform, runner = spawnSync } = {}) {
   const wanted = new Set(
@@ -123,4 +131,34 @@ export function readListenerPids(ports, { platform = process.platform, runner = 
     }
   }
   return filtered;
+}
+
+/**
+ * Probe two port ranges and resolve every open port's PID from one listener
+ * snapshot. `dev-status` passes the dev-frontend ports and prototype ports;
+ * `isOpenImpl` / `listenerPids` are injectable for tests.
+ */
+export async function probeInstancePorts(
+  devPorts,
+  prototypePorts,
+  {
+    host = "127.0.0.1",
+    timeoutMs = 300,
+    isOpenImpl = isPortOpen,
+    listenerPids = readListenerPids,
+  } = {},
+) {
+  const collectOpen = async (ports) => {
+    const open = [];
+    for (const port of ports) {
+      if (await isOpenImpl(host, port, { timeoutMs })) {
+        open.push(port);
+      }
+    }
+    return open;
+  };
+  const openDevPorts = await collectOpen(devPorts);
+  const openPrototypePorts = await collectOpen(prototypePorts);
+  const pids = listenerPids([...openDevPorts, ...openPrototypePorts]);
+  return { openDevPorts, openPrototypePorts, pids };
 }

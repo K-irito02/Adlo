@@ -36,6 +36,27 @@ test("rejects a different dev server on the same port", async () => {
   );
 });
 
+test("rejects a 2xx empty token response immediately as a foreign server", async () => {
+  const vite = { exitCode: null, signalCode: null };
+  let calls = 0;
+  let clock = 0;
+  await assert.rejects(
+    waitForOwnDevServer("http://127.0.0.1:5174", "tok-1", vite, 500, {
+      fetchImpl: async () => {
+        calls += 1;
+        return response("");
+      },
+      now: () => {
+        clock += 400;
+        return clock;
+      },
+      sleep: noSleep,
+    }),
+    /different dev server \(instance token mismatch\)/,
+  );
+  assert.equal(calls, 1);
+});
+
 test("rejects as soon as our vite exits", async () => {
   const vite = { exitCode: 1, signalCode: null };
   await assert.rejects(

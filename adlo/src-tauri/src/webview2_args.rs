@@ -25,7 +25,7 @@ pub(crate) fn args_for(debug_port: Option<&str>) -> String {
 
 /// 在启动早期写入 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`，早于任何 WebView2 环境创建。
 pub(crate) fn apply_startup_env(debug_port: Option<&str>) {
-    // SAFETY: 启动早期单线程阶段调用，早于 tauri::Builder 与任何 WebView2 环境创建。
+    // SAFETY: `main` 在 `single_instance::boot` 启动管道线程前调用一次，此时进程为单线程，无并发环境变量访问。
     unsafe {
         std::env::set_var(ENV_VAR, args_for(debug_port));
     }
@@ -64,7 +64,15 @@ mod tests {
     #[test]
     fn main_delegates_startup_env_to_shared_module() {
         let source = include_str!("main.rs");
-        assert!(source.contains("webview2_args::apply_startup_env("));
+        let apply_at = source
+            .find("webview2_args::apply_startup_env(")
+            .expect("main.rs must call webview2_args::apply_startup_env");
+        let boot_at =
+            source.find("single_instance::boot(").expect("main.rs must call single_instance::boot");
+        assert!(
+            apply_at < boot_at,
+            "WebView2 args must be applied before single_instance::boot starts threads"
+        );
         assert!(!source.contains("--disable-features=msWebOOUI"));
     }
 }

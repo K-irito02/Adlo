@@ -451,6 +451,7 @@ export async function waitForOwnDevServer(
     const servedToken = await readToken(`${devUrl}${DEV_TOKEN_PATH}`, {
       timeoutMs: 2000,
       fetchImpl,
+      emptyAsNull: false,
     });
     if (servedToken !== null) {
       if (servedToken === token) {

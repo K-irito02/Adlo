@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { scanCdpPorts } from "./cdp-owner.mjs";
 import { DEV_PORT_BASE, PROTOTYPE_PORT_BASE, preferredCdpPort } from "./dev-port.mjs";
-import { isPortOpen, readListenerPids, readToken } from "./dev-probe.mjs";
+import { probeInstancePorts, readToken } from "./dev-probe.mjs";
 import { resolveInstance } from "./instance-id.mjs";
 import { instanceMarkerPath, readInstanceMarkerState, describeDevServer } from "./dev-instance.mjs";
 import { prototypeMarkerPath, readPrototypeToken } from "./prototype-instance.mjs";
@@ -54,19 +54,11 @@ const prototypeMarkerFile = prototypeMarkerPath(adloRoot, ownInstance.stateDir);
 const prototypeMarkerState = readInstanceMarkerState(prototypeMarkerFile);
 const prototypeMarker = prototypeMarkerState.marker;
 
-const openDevPorts = [];
-for (const port of PORTS) {
-  if (await isPortOpen(HOST, port, { timeoutMs: 300 })) {
-    openDevPorts.push(port);
-  }
-}
-const openPrototypePorts = [];
-for (const port of PROTOTYPE_PORTS) {
-  if (await isPortOpen(HOST, port, { timeoutMs: 300 })) {
-    openPrototypePorts.push(port);
-  }
-}
-const listenerPids = readListenerPids([...openDevPorts, ...openPrototypePorts]);
+const {
+  openDevPorts,
+  openPrototypePorts,
+  pids: listenerPids,
+} = await probeInstancePorts(PORTS, PROTOTYPE_PORTS, { host: HOST });
 const pidFor = (port) => listenerPids.get(Number(port)) ?? "—";
 
 const rows = [];
