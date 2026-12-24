@@ -13,13 +13,13 @@
 
 | # | 候选 | 强度 | 依赖类型 | 状态 |
 | --- | --- | --- | --- | --- |
-| 01 | WebView2 启动参数收成一个真源，补回 `--allow-file-access-from-files`（B-20） | Strong | in-process | 进行中（slot-1） |
-| 02 | 剩余 3 个门禁脚本的 `--base` 解析收进 shared `parseBaseArg`（B-06） | Strong | in-process | 进行中（slot-1） |
-| 03 | dev-status 实例探针收一份：一次 netstat 表 + 精确端口匹配（B-05） | Worth exploring | local-substitutable | 进行中（slot-1） |
+| 01 | WebView2 启动参数收成一个真源，补回 `--allow-file-access-from-files`（B-20） | Strong | in-process | 已落地（`3b54e789b`） |
+| 02 | 剩余 3 个门禁脚本的 `--base` 解析收进 shared `parseBaseArg`（B-06） | Strong | in-process | 已落地（`8db3137a7`） |
+| 03 | dev-status 实例探针收一份：一次 netstat 表 + 精确端口匹配（B-05） | Worth exploring | local-substitutable | 已落地（`6ac875d02`） |
 
 状态取值：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）。
 
-> 2026-12-25：用户选择「全选 · 按推荐顺序 01 → 02 → 03」；进入 Phase 3 grilling（接口方案双设计）后逐项落地。
+> 2026-12-25：用户选择「全选 · 按推荐顺序 01 → 02 → 03」；grilling 决策 Q2–Q4 均取推荐 A（写入进度文件）；3 项已按顺序 TDD 落地（`3b54e789b`、`8db3137a7`、`6ac875d02`），P3 验证通过，待用户批准进入 P4 双轴审查。
 
 ## 本轮范围与依据
 
