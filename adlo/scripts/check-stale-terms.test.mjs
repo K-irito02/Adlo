@@ -1,6 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { collectScanFiles, SCAN_FILES, scanText, STALE_TERMS } from "./check-stale-terms.mjs";
+import {
+  collectScanFiles,
+  parseCliArgs,
+  SCAN_FILES,
+  scanPattern,
+  scanText,
+  STALE_TERMS,
+} from "./check-stale-terms.mjs";
 
 describe("check-stale-terms", () => {
   it("flags every removed identifier in the denylist", () => {
@@ -98,6 +105,21 @@ describe("check-stale-terms", () => {
       assert.ok(violations.length > 0, `${sample} should be flagged`);
       assert.match(violations[0].hint, /ADR 0060/);
     }
+  });
+
+  it("supports --grep for semantic-flip old phrasing sweeps", () => {
+    const local = new RegExp("未列入.*追加");
+    assert.equal(scanPattern("// 未列入的插件按登记表顺序追加。", "sample.ts", local).length, 1);
+    assert.deepEqual(scanPattern("// 未列入的按默认顺序插入", "sample.ts", local), []);
+    assert.deepEqual(
+      scanPattern("// 未列入的插件按登记表顺序追加 (stale-term-allow)", "sample.ts", local),
+      [],
+    );
+    assert.deepEqual(parseCliArgs(["--grep", "未列入.*追加"]), { grep: "未列入.*追加" });
+    assert.deepEqual(parseCliArgs([]), { grep: null });
+    assert.throws(() => parseCliArgs(["--grep"]), /requires a regex/);
+    assert.throws(() => parseCliArgs(["--grep", "("]), /invalid --grep regex/);
+    assert.throws(() => parseCliArgs(["--bogus"]), /unknown argument/);
   });
 
   it("scans root manifests and configs in addition to source trees", () => {

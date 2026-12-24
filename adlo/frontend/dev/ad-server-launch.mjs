@@ -35,7 +35,15 @@
 // orchestrator only runs when this file is the main module.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -82,7 +90,82 @@ export function resolveDevDataDir(repoRoot, env = process.env) {
     : path.join(os.tmpdir(), 'adl-ad-server-dev');
 }
 
+/** 解析 dev:preview 专用参数，避免 `--ephemeral` 被原样转发给 vite。 */
+export function parseDevPreviewArgs(argv) {
+  let ephemeral = false;
+  const restArgs = [];
+  for (const arg of argv) {
+    if (arg === '--ephemeral') {
+      ephemeral = true;
+      continue;
+    }
+    restArgs.push(arg);
+  }
+  return { ephemeral, restArgs };
+}
+
+/**
+ * Ephemeral preview runtime：复制预构建 sidecar 并使用临时 data dir，
+ * 不占用 `target/debug/adl-server.exe`，也不污染工作树的持久 dev 数据。
+ */
+export function cleanupStaleEphemeralRuntimes(tmpRoot = os.tmpdir()) {
+  if (process.platform !== 'win32') {
+    return 0;
+  }
+  let removed = 0;
+  let entries = [];
+  try {
+    entries = readdirSync(tmpRoot);
+  } catch {
+    return 0;
+  }
+  for (const name of entries) {
+    if (!name.startsWith('adl-preview-ephemeral-')) continue;
+    try {
+      rmSync(path.join(tmpRoot, name), { recursive: true, force: true });
+      removed += 1;
+    } catch {
+      // 仍被运行中的 ephemeral preview 占用（Windows 锁 exe/db）：下次再清。
+    }
+  }
+  return removed;
+}
+
+export function createEphemeralRuntime(repoRoot, { tmpRoot = os.tmpdir() } = {}) {
+  cleanupStaleEphemeralRuntimes(tmpRoot);
+  const dir = mkdtempSync(path.join(tmpRoot, 'adl-preview-ephemeral-'));
+  const dataDir = path.join(dir, 'data');
+  mkdirSync(dataDir, { recursive: true });
+  const sourceDir = path.join(repoRoot, 'target', 'debug');
+  const sourceBinary = path.join(sourceDir, AD_SERVER_BIN_NAME);
+  let serverBinary = sourceBinary;
+  const copiedDependencies = [];
+  if (existsSync(sourceBinary)) {
+    serverBinary = path.join(dir, AD_SERVER_BIN_NAME);
+    copyFileSync(sourceBinary, serverBinary);
+    if (process.platform !== 'win32') {
+      chmodSync(serverBinary, 0o755);
+    }
+    // adl-server 依赖同目录原生 DLL（如 ghostty-vt.dll）：只复制 exe 会 STATUS_DLL_NOT_FOUND。
+    for (const name of readdirSync(sourceDir)) {
+      if (!/\.dll$/i.test(name)) continue;
+      const from = path.join(sourceDir, name);
+      copyFileSync(from, path.join(dir, name));
+      copiedDependencies.push(name);
+    }
+  }
+  return {
+    dir,
+    dataDir,
+    serverBinary,
+    sourceBinary,
+    copiedBinary: serverBinary !== sourceBinary,
+    copiedDependencies,
+  };
+}
+
 const dataDir = resolveDevDataDir(repoRoot);
+let ephemeralRuntime = null;
 const healthTimeoutMs = Number.parseInt(process.env.ADL_AD_SERVER_HEALTH_TIMEOUT_MS ?? '60000', 10);
 // `cargo run` 首次会先编译 adl-server（本工作树实测约 2m28s）；180s 会在冷构建时误判失败。
 // 默认 300s，可用 ADL_AD_SERVER_PORT_TIMEOUT_MS 覆盖（CI/慢盘）。
@@ -145,6 +228,16 @@ function cleanup() {
       serverLog(`ad-server (pid ${adServer.pid}) already exited; nothing to kill`);
     }
     adServer = null;
+  }
+  if (ephemeralRuntime) {
+    const runtime = ephemeralRuntime;
+    ephemeralRuntime = null;
+    try {
+      rmSync(runtime.dir, { recursive: true, force: true });
+      log(`ephemeral preview runtime removed: ${runtime.dir}`);
+    } catch (error) {
+      warn(`failed to remove ephemeral preview runtime ${runtime.dir}: ${error.message}`);
+    }
   }
 }
 
@@ -216,6 +309,7 @@ function startVite(adServerBaseUrl, logFlags, frontendPort, runHost) {
         port: frontendPort,
         serverUrl: adServerBaseUrl,
         launcherPid: process.pid,
+        ephemeral: ephemeralRuntime !== null,
       });
       currentMarker = { path, owner };
       log('wait for Vite + ad-server health with: pnpm run dev:wait -- --mode preview');
@@ -239,17 +333,28 @@ function startVite(adServerBaseUrl, logFlags, frontendPort, runHost) {
 }
 
 function spawnAdServer(logFlags) {
-  const args = ['--port', String(requestedPort), '--data-dir', dataDir];
+  const runtime = ephemeralRuntime ?? {
+    dataDir,
+    serverBinary: AD_SERVER_BIN,
+    sourceBinary: AD_SERVER_BIN,
+    copiedBinary: false,
+  };
+  const args = ['--port', String(requestedPort), '--data-dir', runtime.dataDir];
   const env = buildAdServerEnv(process.env, logFlags.env);
   let child;
-  if (existsSync(AD_SERVER_BIN)) {
-    log(`launching prebuilt ${AD_SERVER_BIN} --port ${requestedPort}`);
-    child = spawn(AD_SERVER_BIN, args, {
+  if (existsSync(runtime.serverBinary)) {
+    log(`launching prebuilt ${runtime.serverBinary} --port ${requestedPort}`);
+    child = spawn(runtime.serverBinary, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
       env,
     });
   } else {
+    if (ephemeralRuntime) {
+      warn(
+        `ephemeral preview: prebuilt ${AD_SERVER_BIN} not found; cargo run fallback may still lock target/debug/adl-server.exe`,
+      );
+    }
     log(
       `prebuilt ${AD_SERVER_BIN_NAME} not found; falling back to \`cargo run -p ${AD_SERVER_PACKAGE}\` (first run builds)`,
     );
@@ -352,9 +457,17 @@ export function decideServerBaseUrl(port, healthy) {
 async function main() {
   // 单次解析 argv 后分发（历史上 startVite/spawnAdServer 各解析一次，无值 flag 的 warn 会重复；
   // Phase 4 F4）。端口/宿主解析与 `dev:tauri` 共用 `resolveDevPort`（校验/占用/稳定端口顺延）。
-  const logFlags = parseLogFlags(process.argv.slice(2));
+  const previewArgs = parseDevPreviewArgs(process.argv.slice(2));
+  const logFlags = parseLogFlags(previewArgs.restArgs);
   const instance = resolveInstance({ repoRoot });
   currentInstance = instance;
+  if (previewArgs.ephemeral) {
+    ephemeralRuntime = createEphemeralRuntime(repoRoot);
+    log(
+      `ephemeral preview runtime: binary=${ephemeralRuntime.serverBinary}` +
+        `${ephemeralRuntime.copiedBinary ? ' (copied)' : ' (cargo fallback)'} dataDir=${ephemeralRuntime.dataDir}`,
+    );
+  }
   const { bindHost, port: frontendPort } = await resolveDevPort({
     args: logFlags.restArgs,
     suffix: instance.suffix,

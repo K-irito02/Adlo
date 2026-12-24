@@ -126,4 +126,12 @@ test("dev scripts wire ownership and status helpers", () => {
   assert.match(stop, /waitForPortClosed\(Number\(before\.port\)\)/);
   assert.match(stop, /shouldClearMarker\(before, finalMarker\)/);
   assert.match(devPreview, /shouldClearMarker\(currentMarker\.owner, readInstanceMarker\(path\)\)/);
+  // dev:preview --ephemeral 不占用 target/debug sidecar，也不污染持久 dev 数据。
+  assert.match(devPreview, /parseDevPreviewArgs\(process\.argv\.slice\(2\)\)/);
+  assert.match(devPreview, /createEphemeralRuntime\(repoRoot\)/);
+  assert.match(devPreview, /ephemeral preview runtime:/);
+  // dev:tauri 在构建前识别被 dev:preview 锁住的 debug sidecar，给出可操作提示。
+  assert.match(runProject, /isExeLocked\(serverDevExePath\)/);
+  assert.match(runProject, /dev:preview -- --ephemeral/);
+  assert.match(runProject, /devStopHint\(\)/);
 });

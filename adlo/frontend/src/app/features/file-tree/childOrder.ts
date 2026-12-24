@@ -7,6 +7,7 @@
  * 移除后再加回仍能命中旧顺序。
  */
 import type { FileTreeRenderableNode } from './fileTree.utils';
+import { mergeCustomOrder } from '@shared/customOrder';
 
 export type FileChildOrder = Record<string, string[]>;
 
@@ -23,27 +24,56 @@ function sortSiblings<T extends FileTreeRenderableNode>(
   if (!names || names.length === 0) {
     return nodes;
   }
-  const rank = new Map<string, number>();
-  names.forEach((name, index) => {
-    if (!rank.has(name)) {
-      rank.set(name, index);
-    }
+  return mergeCustomOrder({
+    fallback: nodes,
+    storedKeys: names,
+    keyOf: (node) => node.name,
+    kindRank: (node) => (node.kind === 'directory' ? 0 : 1),
   });
-  if (!nodes.some((node) => rank.has(node.name))) {
-    return nodes;
-  }
-  const ordered: T[] = [];
-  const rest: T[] = [];
-  for (const node of nodes) {
-    if (rank.has(node.name)) {
-      ordered.push(node);
-    } else {
-      rest.push(node);
+}
+
+/** 收集某工作区顺序表中涉及的目录路径及其全部祖先（只需重排/复制这些子树）。 */
+function orderedDirectoryPaths(order: FileChildOrder, workspacePath: string): Set<string> {
+  const prefix = `${workspacePath}${KEY_SEPARATOR}`;
+  const dirty = new Set<string>();
+  for (const key of Object.keys(order)) {
+    if (!key.startsWith(prefix)) {
+      continue;
+    }
+    let dirPath = key.slice(prefix.length);
+    dirty.add(dirPath);
+    while (dirPath !== '') {
+      const slash = dirPath.lastIndexOf('/');
+      dirPath = slash === -1 ? '' : dirPath.slice(0, slash);
+      dirty.add(dirPath);
     }
   }
-  ordered.sort((left, right) => (rank.get(left.name) ?? 0) - (rank.get(right.name) ?? 0));
-  // 未列出的节点保持后端默认顺序（目录优先 + 名字）排在后面。
-  return [...ordered, ...rest];
+  return dirty;
+}
+
+function applyChildOrderInner<T extends FileTreeRenderableNode>(
+  nodes: T[],
+  workspacePath: string,
+  dirPath: string,
+  order: FileChildOrder,
+  dirtyDirs: ReadonlySet<string>,
+): T[] {
+  const withSortedChildren = nodes.map((node) => {
+    if (node.kind !== 'directory' || node.children.length === 0 || !dirtyDirs.has(node.path)) {
+      return node;
+    }
+    return {
+      ...node,
+      children: applyChildOrderInner(
+        node.children as T[],
+        workspacePath,
+        node.path,
+        order,
+        dirtyDirs,
+      ),
+    } as T;
+  });
+  return sortSiblings(withSortedChildren, order[childOrderKey(workspacePath, dirPath)]);
 }
 
 /**
@@ -56,16 +86,11 @@ export function applyChildOrder<T extends FileTreeRenderableNode>(
   dirPath: string,
   order: FileChildOrder,
 ): T[] {
-  const withSortedChildren = nodes.map((node) => {
-    if (node.kind !== 'directory' || node.children.length === 0) {
-      return node;
-    }
-    return {
-      ...node,
-      children: applyChildOrder(node.children as T[], workspacePath, node.path, order),
-    } as T;
-  });
-  return sortSiblings(withSortedChildren, order[childOrderKey(workspacePath, dirPath)]);
+  const dirtyDirs = orderedDirectoryPaths(order, workspacePath);
+  if (!dirtyDirs.has(dirPath)) {
+    return nodes;
+  }
+  return applyChildOrderInner(nodes, workspacePath, dirPath, order, dirtyDirs);
 }
 
 /** 把 `movedName` 插到 `targetName` 之前/之后（同目录顺序重排共用）。 */

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { listTree } from './files';
+import { buildRetrievalSnapshot, listTree } from './files';
 
 interface TreeNode {
   path: string;
@@ -59,6 +59,106 @@ describe('preview listTree (file tree parity with desktop)', () => {
       const nmLink = findByPath(tree, 'node_modules/linked');
       expect(nmLink?.kind).toBe('directory');
       expect(nmLink?.children).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('sorts siblings in Rust backend code-point order (case, CJK and supplementary names)', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'adl-preview-tree-order-'));
+    try {
+      const directories = [
+        '.agents',
+        '.opencode',
+        'perf-3',
+        '新建文件夹',
+        '演示',
+        '\uFFFD',
+        '\u{1F600}',
+      ];
+      const files = [
+        'README.md',
+        'no-upstream-2-change.txt',
+        'remote-pull-check.txt',
+        '测试文件.txt',
+        '\uFFFD.txt',
+        '\u{1F600}.txt',
+      ];
+      for (const dir of directories) {
+        mkdirSync(join(root, dir));
+      }
+      for (const file of files) {
+        writeFileSync(join(root, file), 'x');
+      }
+      const nestedDirectories = ['设计稿', '素材', '\uFFFD', '\u{1F600}'];
+      const nestedFiles = [
+        'README.md',
+        'no-upstream-2-change.txt',
+        '测试草稿.txt',
+        '\u{1F600}.txt',
+      ];
+      for (const dir of nestedDirectories) {
+        mkdirSync(join(root, '演示', dir));
+      }
+      for (const file of nestedFiles) {
+        writeFileSync(join(root, '演示', file), 'x');
+      }
+      const expected = [
+        '.agents',
+        '.opencode',
+        'perf-3',
+        '新建文件夹',
+        '演示',
+        '\uFFFD',
+        '\u{1F600}',
+        'README.md',
+        'no-upstream-2-change.txt',
+        'remote-pull-check.txt',
+        '测试文件.txt',
+        '\uFFFD.txt',
+        '\u{1F600}.txt',
+      ];
+
+      const nestedExpected = [
+        '素材',
+        '设计稿',
+        '\uFFFD',
+        '\u{1F600}',
+        'README.md',
+        'no-upstream-2-change.txt',
+        '测试草稿.txt',
+        '\u{1F600}.txt',
+      ];
+      const expectedRepoMap = [
+        '.agents',
+        '.opencode',
+        'perf-3',
+        '新建文件夹',
+        '演示',
+        '演示/素材',
+        '演示/设计稿',
+        '演示/\uFFFD',
+        '演示/\u{1F600}',
+        '演示/README.md',
+        '演示/no-upstream-2-change.txt',
+        '演示/测试草稿.txt',
+        '演示/\u{1F600}.txt',
+        '\uFFFD',
+        '\u{1F600}',
+        'README.md',
+        'no-upstream-2-change.txt',
+        'remote-pull-check.txt',
+        '测试文件.txt',
+        '\uFFFD.txt',
+        '\u{1F600}.txt',
+      ];
+
+      const tree = (await listTree(root)) as unknown as TreeNode[];
+      expect(tree.map((node) => node.name)).toEqual(expected);
+      expect(findByPath(tree, '演示')?.children.map((node) => node.name)).toEqual(nestedExpected);
+
+      const snapshot = await buildRetrievalSnapshot('ws-code-point-order-test', root);
+      expect(snapshot.repoMap.map((entry) => entry.path)).toEqual(expectedRepoMap);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

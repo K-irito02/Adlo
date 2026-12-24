@@ -5,13 +5,13 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   candidateShellDirs,
-  collectShellToolCompletions,
+  collectShellCallWindows,
   commandKey,
-  matchShellOutputs,
   parseSessionExport,
   resolveShellOutputDir,
   summarizeSession,
   summarizeShellOutputs,
+  summarizeShellOutputsWithMeta,
 } from "./retro-summary.mjs";
 
 const tool = (id, name, created, ran, completed, status = "completed") => ({
@@ -40,6 +40,59 @@ test("commandKey groups repeated commands by head, not per-argument values", () 
     commandKey("Compiling adl-env v0.1.0"),
     "(output headline) Compiling adl-env v0.1.0",
   );
+});
+
+test("commandKey strips the automatic shell-utf8 prefix", () => {
+  const prefix =
+    "chcp 65001 > $null; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $OutputEncoding = [Console]::OutputEncoding; ";
+  assert.equal(commandKey(`${prefix}pnpm run test -- --run\nout`), "pnpm run test");
+});
+
+test("collectShellCallWindows and summarizeShellOutputsWithMeta isolate concurrent sessions", () => {
+  const fixtureData = {
+    messages: [
+      {
+        time: { created: 1 },
+        content: [
+          { type: "tool", id: "c1", name: "shell", time: { ran: 10_000, completed: 10_500 } },
+          { type: "tool", id: "c2", name: "shell", time: { ran: 20_000, completed: 20_500 } },
+          { type: "tool", id: "r1", name: "read", time: { ran: 12_000, completed: 12_100 } },
+        ],
+      },
+    ],
+  };
+  const calls = collectShellCallWindows(fixtureData);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0], { id: "c1", times: [10_500] });
+
+  const dir = mkdtempSync(join(tmpdir(), "retro-shell-session-"));
+  try {
+    const ownA = join(dir, "own-a.out");
+    const ownB = join(dir, "own-b.out");
+    const foreign = join(dir, "foreign.out");
+    writeFileSync(ownA, "node own.mjs --a\nout a", "utf8");
+    writeFileSync(ownB, "node own.mjs --b\nout b", "utf8");
+    writeFileSync(foreign, "node foreign.mjs\nother session", "utf8");
+    for (const [file, at] of [
+      [ownA, 10_050],
+      [ownB, 20_060],
+      [foreign, 17_500],
+    ]) {
+      const time = new Date(at);
+      utimesSync(file, time, time);
+    }
+    const result = summarizeShellOutputsWithMeta(dir, { shellCalls: calls, toleranceMs: 600 });
+    assert.deepEqual(
+      result.commands.map((entry) => entry.key),
+      ["node own.mjs"],
+    );
+    assert.equal(result.commands[0].count, 2);
+    assert.equal(result.meta.mode, "session-shell-call-times");
+    assert.equal(result.meta.matched, 2);
+    assert.equal(result.meta.candidates, 3);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("summarizeShellOutputs counts repeated commands and their byte volume", () => {
@@ -76,35 +129,15 @@ test("summarizeShellOutputs filters project-level shell outputs by session time"
   }
 });
 
-test("collectShellToolCompletions returns sorted finite shell completion times", () => {
-  const data = {
-    messages: [
-      {
-        id: "a1",
-        type: "assistant",
-        time: { created: 100 },
-        content: [
-          tool("t1", "shell", 100, 100, 350),
-          tool("t2", "read", 100, 100, 1_000),
-          tool("t3", "shell", 100, 100, 250),
-        ],
-      },
-      { id: "a2", type: "assistant", time: { created: 2_000 }, content: [] },
-    ],
-  };
-  assert.deepEqual(collectShellToolCompletions(data), [250, 350]);
-  assert.deepEqual(collectShellToolCompletions(data, { since: 1_000 }), []);
-});
-
-test("matchShellOutputs pairs .out files one-to-one with shell completions in tolerance", () => {
+test("summarizeShellOutputsWithMeta pairs .out files within tolerance and honors until/fallback", () => {
   const dir = mkdtempSync(join(tmpdir(), "retro-shell-match-"));
   try {
     const base = Date.now();
     const files = [
-      ["match-a.out", base - 200],
-      ["match-b.out", base + 10_000 + 250],
-      ["duplicate-near-a.out", base - 100],
-      ["other-session.out", base + 30_000],
+      ["own-a.out", base - 200],
+      ["own-b.out", base + 10_000 + 250],
+      ["foreign.out", base + 30_000],
+      ["after-export.out", base + 50_000],
     ];
     for (const [name, time] of files) {
       const path = join(dir, name);
@@ -112,28 +145,34 @@ test("matchShellOutputs pairs .out files one-to-one with shell completions in to
       const date = new Date(time);
       utimesSync(path, date, date);
     }
-    const toolTimes = [base, base + 10_000];
-    const matched = matchShellOutputs(dir, {
+    const shellCalls = [
+      { id: "c1", times: [base] },
+      { id: "c2", times: [base + 10_000] },
+    ];
+    const result = summarizeShellOutputsWithMeta(dir, {
       since: base - 1_000,
       until: base + 40_000,
-      toolTimes,
+      shellCalls,
       toleranceMs: 1_000,
     });
-    assert.equal(matched.mode, "tool-times");
-    assert.equal(matched.candidateCount, 4);
-    assert.deepEqual(
-      matched.files.map((file) => file.name),
-      ["match-a.out", "match-b.out"],
-    );
-    const summary = summarizeShellOutputs(dir, {
+    assert.equal(result.meta.mode, "session-shell-call-times");
+    assert.equal(result.meta.matched, 2);
+    assert.equal(result.meta.candidates, 3);
+    assert.deepEqual(result.commands.map((entry) => entry.key).sort(), [
+      "node own-a.out",
+      "node own-b.out",
+    ]);
+    const fallback = summarizeShellOutputsWithMeta(dir, {
       since: base - 1_000,
       until: base + 40_000,
-      toolTimes,
+      shellCalls: [{ id: "c3", times: [base + 20_000] }],
       toleranceMs: 1_000,
     });
+    assert.equal(fallback.meta.mode, "mtime-since-fallback");
+    assert.equal(fallback.meta.matched, 3);
     assert.equal(
-      summary.reduce((sum, entry) => sum + entry.count, 0),
-      2,
+      fallback.commands.reduce((sum, entry) => sum + entry.count, 0),
+      3,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

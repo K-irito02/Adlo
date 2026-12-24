@@ -17,10 +17,16 @@
  * 这类假象。未给端口时先跑 `pnpm run dev:status` 看当前工作树的端口与 owner。
  */
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { evaluateCdpOwnership, foreignCdpMessage, ownCdpContext } from "./cdp-owner.mjs";
 import { rankCdpPageTargets, selectCdpPageTarget } from "./cdp-target.mjs";
 import { connectCdp, evaluate, hoverElement } from "./lib/cdp-client.mjs";
 
-function parseArgs(argv) {
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const adloRoot = path.resolve(scriptDir, "..");
+
+export function parseArgs(argv) {
   const options = {
     // 不猜默认端口：误连其它工作树会得到看似成功、实则错窗口的结果。
     port: 0,
@@ -32,6 +38,7 @@ function parseArgs(argv) {
     evalAfterHover: "",
     dragFrom: "",
     dragTo: "",
+    allowForeign: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -74,6 +81,9 @@ function parseArgs(argv) {
         break;
       case "--drag-to":
         options.dragTo = next();
+        break;
+      case "--allow-foreign":
+        options.allowForeign = true;
         break;
       default:
         throw new Error(`unknown argument: ${arg}`);
@@ -221,6 +231,22 @@ async function main() {
   if (warning) {
     console.error(`[cdp-eval] warning: ${warning}`);
   }
+  const own = ownCdpContext(adloRoot);
+  const verdict = evaluateCdpOwnership({
+    pageUrl: page.url,
+    ownOwner: own.owner,
+    ownDevPort: own.devPort,
+    allowForeign: options.allowForeign,
+  });
+  if (!verdict.ok) {
+    console.error(foreignCdpMessage({ port: options.port, pageUrl: page.url, verdict }));
+    process.exit(3);
+  }
+  if (verdict.foreign) {
+    console.error(
+      `[cdp-eval] warning: ${foreignCdpMessage({ port: options.port, pageUrl: page.url, verdict })}`,
+    );
+  }
   console.error(`[cdp-eval] ${page.title || "(untitled)"} — ${page.url}`);
 
   const client = await connectCdp(page.webSocketDebuggerUrl, { requestTimeout: options.timeout });
@@ -268,7 +294,13 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(`[cdp-eval] ${error.message}`);
-  process.exit(1);
-});
+const isMain =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]).toLowerCase() ===
+    path.resolve(fileURLToPath(import.meta.url)).toLowerCase();
+if (isMain) {
+  main().catch((error) => {
+    console.error(`[cdp-eval] ${error.message}`);
+    process.exit(1);
+  });
+}

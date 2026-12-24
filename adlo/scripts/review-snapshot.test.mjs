@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,12 +13,14 @@ import {
   extractTestTitles,
   findSuspiciousUntracked,
   isGeneratedArtifact,
+  isTitleOnlyRename,
   matchesScopePattern,
   parseArgs,
   parseScopesInput,
   parseTestsAckLine,
   phaseHandoffReminder,
   readManifestScopeFiles,
+  resolveAutoScopesFile,
   safeSnapshotName,
   suggestScopeGlobs,
   suggestScopeSnippet,
@@ -110,6 +112,67 @@ test("collectNewTests keeps only test files and dedupes by file+title", () => {
     );
     const result = collectNewTests(["a_test.test.ts", "a_src.ts"], dir, "r1", 1);
     assert.deepEqual(result.cases, [{ file: "a_test.test.ts", name: "dup" }]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("detects title-only test renames as auto-acked existing cases", () => {
+  const diff = [
+    "@@ -10,2 +10,2 @@",
+    "-  it('old title', () => {",
+    "+  it('new title', () => {",
+    "@@ -30,2 +30,2 @@",
+    "-  it('changed title', () => {",
+    "-    expect(value).toBe(1);",
+    "+  it('changed title plus assertion', () => {",
+    "+    expect(value).toBe(2);",
+  ].join("\n");
+  assert.equal(isTitleOnlyRename(diff, "new title"), true);
+  assert.equal(isTitleOnlyRename(diff, "changed title plus assertion"), false);
+
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-rename-"));
+  try {
+    writeFileSync(join(dir, "a_test.test.ts-r1-rev1.diff"), diff);
+    const result = collectNewTests(["a_test.test.ts"], dir, "r1", 1);
+    assert.deepEqual(result.cases, [
+      { file: "a_test.test.ts", name: "new title", renameOnly: true },
+      { file: "a_test.test.ts", name: "changed title plus assertion" },
+    ]);
+    const ackPath = join(dir, "tests-ack-r1-rev1.md");
+    writeTestsAckTemplate(ackPath, "r1", 1, result.cases);
+    const ackText = readFileSync(ackPath, "utf8");
+    assert.match(ackText, /\[x\] a_test\.test\.ts::new title — 既有用例仅改名/);
+    assert.match(ackText, /\[ \] a_test\.test\.ts::changed title plus assertion/);
+    assert.deepEqual(validateTestsAck("", result.cases).missing, [result.cases[1]]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("scopes auto-discovery ignores stale scopes.json from another session", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-scopes-session-"));
+  try {
+    const outDir = join(dir, "out");
+    mkdirSync(outDir);
+    writeFileSync(join(outDir, "scopes.json"), JSON.stringify({ old: ["a/**"] }));
+    assert.equal(resolveAutoScopesFile(outDir, dir, { OPENCODE_SESSION_ID: "session-a" }), null);
+    writeFileSync(join(outDir, "scopes.meta.json"), JSON.stringify({ sessionId: "session-b" }));
+    assert.equal(resolveAutoScopesFile(outDir, dir, { OPENCODE_SESSION_ID: "session-a" }), null);
+    writeFileSync(join(outDir, "scopes.meta.json"), JSON.stringify({ sessionId: "session-a" }));
+    assert.equal(
+      resolveAutoScopesFile(outDir, dir, { OPENCODE_SESSION_ID: "session-a" }),
+      join(outDir, "scopes.json"),
+    );
+    // 无 session env（旧环境/单测）保持兼容，可显式 --scopes 覆盖。
+    assert.equal(resolveAutoScopesFile(outDir, dir, {}), join(outDir, "scopes.json"));
+    const repoScopes = join(dir, ".review-scopes.json");
+    writeFileSync(repoScopes, JSON.stringify({ repo: ["**"] }));
+    writeFileSync(join(outDir, "scopes.meta.json"), JSON.stringify({ sessionId: "session-b" }));
+    assert.equal(
+      resolveAutoScopesFile(outDir, dir, { OPENCODE_SESSION_ID: "session-a" }),
+      repoScopes,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

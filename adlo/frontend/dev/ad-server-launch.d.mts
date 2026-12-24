@@ -47,3 +47,27 @@ export function resolveDevDataDir(
   repoRoot: string,
   env?: Record<string, string | undefined>,
 ): string;
+
+export interface EphemeralRuntime {
+  dir: string;
+  dataDir: string;
+  serverBinary: string;
+  sourceBinary: string;
+  copiedBinary: boolean;
+  copiedDependencies: string[];
+}
+
+/** 解析 dev:preview 专属参数（`--ephemeral` 不透传给 Vite）。 */
+export function parseDevPreviewArgs(argv: string[]): {
+  ephemeral: boolean;
+  restArgs: string[];
+};
+
+/** 清理上次被强杀残留的 ephemeral 临时运行目录。 */
+export function cleanupStaleEphemeralRuntimes(tmpRoot?: string): number;
+
+/** 创建临时预览运行目录（复制预构建 sidecar + 依赖 DLL，独立 data dir）。 */
+export function createEphemeralRuntime(
+  repoRoot: string,
+  options?: { tmpRoot?: string },
+): EphemeralRuntime;

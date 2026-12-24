@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reorderUnpinnedIds, resolveMoveTarget } from '../useWorkspaceTreeDnd';
+import { findNodeInfoByPath, reorderUnpinnedIds, resolveMoveTarget } from '../useWorkspaceTreeDnd';
 import type { RecentWorkspaceEntry } from '@shared/ipc';
 
 function workspace(id: string, pinned: boolean, unpinnedOrder = 0): RecentWorkspaceEntry {
@@ -35,6 +35,63 @@ describe('reorderUnpinnedIds', () => {
 
   it('目标不在列表时追加到末尾', () => {
     expect(reorderUnpinnedIds(workspaces, 'a', 'ghost', 'before')).toEqual(['b', 'c', 'a']);
+  });
+});
+
+describe('findNodeInfoByPath', () => {
+  const tree = [
+    {
+      path: 'src',
+      name: 'src',
+      kind: 'directory' as const,
+      children: [
+        {
+          path: 'src/app.ts',
+          name: 'app.ts',
+          kind: 'file' as const,
+          children: [],
+        },
+      ],
+    },
+    {
+      path: 'README.md',
+      name: 'README.md',
+      kind: 'file' as const,
+      children: [],
+    },
+  ];
+  const unreadable = {
+    path: 'heavy',
+    name: 'heavy',
+    kind: 'directory' as const,
+    children: [] as { path: string; name: string; kind: 'file'; children: [] }[],
+  };
+  Object.defineProperty(unreadable, 'children', {
+    get() {
+      throw new Error('findNodeInfoByPath must not read unrelated subtrees');
+    },
+  });
+  const treeWithDecoy = [unreadable, ...tree];
+
+  it('按路径定位嵌套节点（不遍历整棵树）', () => {
+    expect(findNodeInfoByPath(treeWithDecoy, 'src/app.ts')).toEqual({
+      path: 'src/app.ts',
+      name: 'app.ts',
+      kind: 'file',
+      parentPath: 'src',
+    });
+    expect(findNodeInfoByPath(treeWithDecoy, 'README.md')).toEqual({
+      path: 'README.md',
+      name: 'README.md',
+      kind: 'file',
+      parentPath: '',
+    });
+  });
+
+  it('路径缺失或穿越文件节点时返回 undefined', () => {
+    expect(findNodeInfoByPath(treeWithDecoy, '')).toBeUndefined();
+    expect(findNodeInfoByPath(treeWithDecoy, 'missing.ts')).toBeUndefined();
+    expect(findNodeInfoByPath(treeWithDecoy, 'README.md/child.ts')).toBeUndefined();
   });
 });
 

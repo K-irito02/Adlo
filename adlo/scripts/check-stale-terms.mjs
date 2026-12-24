@@ -11,7 +11,7 @@
  *
  * Opt-out: put `stale-term-allow` on the same line (e.g. a migration note).
  *
- * Usage: `node scripts/check-stale-terms.mjs`
+ * Usage: `node scripts/check-stale-terms.mjs [--grep <regex>]` (grep = semantic-flip sweep for old phrasing)
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -173,6 +173,53 @@ export function scanText(text, file = "<memory>") {
   return violations;
 }
 
+/** 临时语义翻转扫描：按调用方给的旧行为短语全仓 grep（同样尊重 stale-term-allow）。 */
+export function scanPattern(text, file, pattern) {
+  const violations = [];
+  const regex = pattern instanceof RegExp ? pattern : new RegExp(pattern);
+  const flags = regex.flags.includes("g") ? regex.flags : `${regex.flags}g`;
+  const globalRegex = new RegExp(regex.source, flags);
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (line.includes("stale-term-allow")) {
+      return;
+    }
+    globalRegex.lastIndex = 0;
+    if (globalRegex.test(line)) {
+      violations.push({
+        file,
+        line: index + 1,
+        term: regex.source,
+        hint: "matches --grep old-behavior phrase",
+        text: line.trim().slice(0, 160),
+      });
+    }
+  });
+  return violations;
+}
+
+export function parseCliArgs(argv) {
+  let grep = null;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--grep") {
+      const value = argv[index + 1];
+      if (value === undefined || value.startsWith("--")) {
+        throw new Error("--grep requires a regex pattern");
+      }
+      try {
+        new RegExp(value);
+      } catch (error) {
+        throw new Error(`invalid --grep regex: ${error.message}`);
+      }
+      grep = value;
+      index += 1;
+      continue;
+    }
+    throw new Error(`unknown argument: ${arg}`);
+  }
+  return { grep };
+}
+
 function walk(root, dirAbsolute, out) {
   if (!fs.existsSync(dirAbsolute)) {
     return;
@@ -214,6 +261,13 @@ export function collectScanFiles(root = ROOT) {
 }
 
 function main() {
+  let options;
+  try {
+    options = parseCliArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(`[check-stale-terms] ${error.message}`);
+    process.exit(2);
+  }
   const files = collectScanFiles();
 
   const violations = [];
@@ -224,23 +278,34 @@ function main() {
     } catch {
       continue;
     }
-    violations.push(...scanText(text, relative));
+    if (options.grep !== null) {
+      violations.push(...scanPattern(text, relative, options.grep));
+    } else {
+      violations.push(...scanText(text, relative));
+    }
   }
 
   if (violations.length > 0) {
-    console.error(`[check-stale-terms] found ${violations.length} removed identifier(s):`);
+    const scope = options.grep !== null ? `--grep "${options.grep}"` : "removed identifier(s)";
+    console.error(`[check-stale-terms] found ${violations.length} ${scope}:`);
     for (const violation of violations) {
       console.error(
         `  ${violation.file}:${violation.line}  [${violation.term}] ${violation.hint}\n    ${violation.text}`,
       );
     }
     console.error(
-      "[check-stale-terms] These names were removed by a refactor; use the replacement (or add `stale-term-allow` for an intentional mention).",
+      options.grep !== null
+        ? "[check-stale-terms] old-behavior phrase still present; update the stale comments before entering P3/P4 (or add `stale-term-allow` for an intentional mention)."
+        : "[check-stale-terms] These names were removed by a refactor; use the replacement (or add `stale-term-allow` for an intentional mention).",
     );
     process.exit(1);
   }
 
-  console.log(`[check-stale-terms] OK (${files.length} files scanned)`);
+  console.log(
+    options.grep !== null
+      ? `[check-stale-terms] OK (--grep "${options.grep}" zero matches; ${files.length} files scanned)`
+      : `[check-stale-terms] OK (${files.length} files scanned)`,
+  );
 }
 
 const isMain =

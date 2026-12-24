@@ -1,4 +1,5 @@
 import type { BookmarkEntry, BookmarkFolder } from './browserTypes';
+import { mergeCustomOrder } from '@shared/customOrder';
 
 /**
  * 书签树顺序模型。
@@ -60,11 +61,11 @@ export type BookmarkMoveError =
   | 'bookmark-to-custom-root'
   | 'bookmark-duplicate';
 
-export type BookmarkChildRef =
+type BookmarkChildRef =
   | { kind: 'folder'; id: string; key: string; name: string }
   | { kind: 'entry'; id: string; key: string; name: string; url: string };
 
-export type BookmarkMoveResult =
+type BookmarkMoveResult =
   | { ok: true; state: BookmarkMoveState }
   | { ok: false; error: BookmarkMoveError };
 
@@ -121,8 +122,9 @@ function entryChildren(
 }
 
 /**
- * 容器的显示顺序：没有顺序表时目录在前、书签在后；有顺序表时按表，
- * 未列出的子项按默认顺序追加到末尾。
+ * 容器的显示顺序：没有顺序表时目录在前、书签在后；有顺序表时保持已拖拽项的相对顺序，
+ * 未列出的新项按默认顺序以同类项为锚点插入（未拖拽混合顺序时默认在书签之前；已拖拽的
+ * 混合顺序保持不变，因此新目录可能落在被手工拖到前面的书签之后）。
  */
 export function resolveContainerChildren(
   state: Pick<
@@ -154,26 +156,12 @@ export function resolveContainerChildren(
     })),
   ];
 
-  const order = state.browserBookmarkChildOrder[container];
-  if (!order || order.length === 0) {
-    return all;
-  }
-
-  const remaining = new Map(all.map((child) => [child.key, child]));
-  const ordered: BookmarkChildRef[] = [];
-  for (const key of order) {
-    const child = remaining.get(key);
-    if (child) {
-      ordered.push(child);
-      remaining.delete(key);
-    }
-  }
-  for (const child of all) {
-    if (remaining.has(child.key)) {
-      ordered.push(child);
-    }
-  }
-  return ordered;
+  return mergeCustomOrder({
+    fallback: all,
+    storedKeys: state.browserBookmarkChildOrder[container],
+    keyOf: (child) => child.key,
+    kindRank: (child) => (child.kind === 'folder' ? 0 : 1),
+  });
 }
 
 function isDescendantFolder(

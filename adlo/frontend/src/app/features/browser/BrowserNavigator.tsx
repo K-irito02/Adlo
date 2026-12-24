@@ -17,6 +17,7 @@ import { BrowserNavOpenMode } from './BrowserNavOpenMode';
 import { BrowserNavTreeMode } from './BrowserNavTreeMode';
 import { BrowserNavListMode } from './BrowserNavListMode';
 import { BrowserNavSearchMode } from './BrowserNavSearchMode';
+import { NavigatorModePane } from '@regions/right-panel/NavigatorModePane';
 import { useBrowserPanelState } from './BrowserPanelStateContext';
 import { useBrowserPanelActions } from './BrowserPanelActionsContext';
 import { useAppStore } from '@stores/slicedStore';
@@ -235,7 +236,7 @@ export function BrowserNavigator() {
         </div>
       </div>
 
-      {navigatorMode === 'open' ? (
+      <NavigatorModePane active={navigatorMode === 'open'}>
         <BrowserNavOpenMode
           browserTabs={browserTabs}
           activeTabId={activeTabId}
@@ -248,7 +249,8 @@ export function BrowserNavigator() {
           onCopyTabLink={handleCopyTabLink}
           onReorderTabs={handleReorderPanelTabs}
         />
-      ) : navigatorMode === 'tree' ? (
+      </NavigatorModePane>
+      <NavigatorModePane active={navigatorMode === 'tree'}>
         <BrowserNavTreeMode
           visibleWorkspaces={visibleWorkspaces as RecentWorkspaceEntry[]}
           browserTabs={browserTabs}
@@ -290,7 +292,8 @@ export function BrowserNavigator() {
             historyCategory: t.browserCategoryHistory,
           }}
         />
-      ) : navigatorMode === 'list' ? (
+      </NavigatorModePane>
+      <NavigatorModePane active={navigatorMode === 'list'}>
         <BrowserNavListMode
           visibleWorkspaces={visibleWorkspaces as RecentWorkspaceEntry[]}
           browserTabs={browserTabs}
@@ -332,7 +335,8 @@ export function BrowserNavigator() {
             historyCategory: t.browserCategoryHistory,
           }}
         />
-      ) : navigatorMode === 'search' ? (
+      </NavigatorModePane>
+      <NavigatorModePane active={navigatorMode === 'search'}>
         <div className="adl-tool-navigator__content" ref={navigatorSearchRef}>
           <div className="adl-tool-navigator__context adl-tool-navigator__context--search">
             <div
@@ -415,7 +419,7 @@ export function BrowserNavigator() {
             </div>
           )}
         </div>
-      ) : null}
+      </NavigatorModePane>
       <NavigatorResizeHandle
         label={t.resizeLabel}
         minWidth={180}

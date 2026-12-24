@@ -63,7 +63,7 @@ describe('resolveContainerChildren', () => {
     ).toEqual([folderItemKey('f-ws'), entryItemKey('w1')]);
   });
 
-  it('follows the order table and ignores unknown keys', () => {
+  it('follows the order table, ignores unknown keys, and keeps unlisted entries after folders', () => {
     const state = makeState();
     state.browserBookmarkChildOrder[folderContainerKey('f-a')] = [
       entryItemKey('e2'),
@@ -74,6 +74,29 @@ describe('resolveContainerChildren', () => {
       entryItemKey('e2'),
       folderItemKey('f-b'),
       entryItemKey('e1'),
+    ]);
+  });
+
+  it('keeps a newly created folder in the folder group before bookmarks', () => {
+    const state = makeState();
+    state.browserBookmarkFolders.push({
+      id: 'f-c',
+      name: 'C',
+      createdAt: 0,
+      parentId: 'f-a',
+      parentType: 'folder',
+      entries: [],
+    });
+    state.browserBookmarkChildOrder[folderContainerKey('f-a')] = [
+      folderItemKey('f-b'),
+      entryItemKey('e1'),
+      entryItemKey('e2'),
+    ];
+    expect(resolveContainerChildren(state, folderContainerKey('f-a')).map((c) => c.key)).toEqual([
+      folderItemKey('f-b'),
+      folderItemKey('f-c'),
+      entryItemKey('e1'),
+      entryItemKey('e2'),
     ]);
   });
 });

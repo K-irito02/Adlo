@@ -2,10 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   CDP_PORT_BASE,
+  evaluateCdpOwnership,
+  foreignCdpMessage,
   pickOwnershipUrl,
   portFromUrl,
   probeCdp,
   worktreeFromDevPort,
+  worktreeOwnerForSuffix,
 } from "./cdp-owner.mjs";
 
 // ── 归属反推 ────────────────────────────────────────────────────────────
@@ -28,6 +31,60 @@ test("ports outside the derivation range are not attributed", () => {
   assert.equal(worktreeFromDevPort(5172), null, "低于基准不猜");
   assert.equal(worktreeFromDevPort(9000), null, "超出范围不猜");
   assert.equal(worktreeFromDevPort(Number.NaN), null);
+});
+
+test("worktreeOwnerForSuffix labels main and slot worktrees without guessing others", () => {
+  assert.equal(worktreeOwnerForSuffix(null), "(main)");
+  assert.equal(worktreeOwnerForSuffix("slot-1"), "slot-1");
+  assert.equal(worktreeOwnerForSuffix("slot-12"), "slot-12");
+  assert.equal(worktreeOwnerForSuffix("custom-tenant"), "(unknown)");
+});
+
+test("evaluateCdpOwnership refuses a known foreign worktree page unless allowed", () => {
+  const foreign = evaluateCdpOwnership({
+    pageUrl: "http://127.0.0.1:5173/",
+    ownOwner: "slot-1",
+  });
+  assert.equal(foreign.foreign, true);
+  assert.equal(foreign.ok, false);
+  assert.equal(foreign.owner, "(main)");
+  assert.match(
+    foreignCdpMessage({ port: 9333, pageUrl: "http://127.0.0.1:5173/", verdict: foreign }),
+    /belongs to \(main\).*slot-1.*--allow-foreign/,
+  );
+
+  const allowed = evaluateCdpOwnership({
+    pageUrl: "http://127.0.0.1:5173/",
+    ownOwner: "slot-1",
+    allowForeign: true,
+  });
+  assert.equal(allowed.foreign, true);
+  assert.equal(allowed.ok, true);
+});
+
+test("evaluateCdpOwnership accepts own pages, marker ports and unknown non-dev pages", () => {
+  assert.equal(
+    evaluateCdpOwnership({ pageUrl: "http://127.0.0.1:5174/", ownOwner: "slot-1" }).ok,
+    true,
+  );
+  assert.equal(
+    evaluateCdpOwnership({ pageUrl: "http://127.0.0.1:5173/", ownOwner: "(main)" }).ok,
+    true,
+  );
+  // 自定义端口的工作树由同工作树 launcher marker 端口兜底匹配。
+  assert.equal(
+    evaluateCdpOwnership({
+      pageUrl: "http://127.0.0.1:5199/",
+      ownOwner: "(unknown)",
+      ownDevPort: 5199,
+    }).ok,
+    true,
+  );
+  // 非 dev 页面（owner unknown）不按工作树归属拦截，保持通用探针可用。
+  assert.equal(
+    evaluateCdpOwnership({ pageUrl: "https://example.com/", ownOwner: "slot-1" }).ok,
+    true,
+  );
 });
 
 test("portFromUrl reads the port and rejects non-urls", () => {

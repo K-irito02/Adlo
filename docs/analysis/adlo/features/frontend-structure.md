@@ -80,6 +80,7 @@ App.tsx
 ├── LeftSidebar             # 左侧边栏（ClipboardHistoryList + SystemMonitorPanel + ResizeHandle）
 ├── CenterPane              # 中央多标签宿主（CenterEntryPage + adl-center__empty 缺 tab 提示）
 ├── RightPanel              # 右侧面板（5 工具切换：files/changes/browser/terminal/settings）
+│   ├── NavigatorModePane.tsx # 导航模式保活容器（首次激活挂载，之后显隐切换）
 │   ├── editor-support/     # 编辑器支持（stickyContext.ts/stickyContextView.tsx 已迁入）
 │   ├── panels/             # 子面板实现（BrowserPanel/ChangesPanel/FilesPanel…）
 │   ├── hooks/              # 右侧面板 Hook（useBrowserPanelProps/useRightPanelViewProps…）

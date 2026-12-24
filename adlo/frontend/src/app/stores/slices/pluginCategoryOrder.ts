@@ -1,5 +1,6 @@
 import type { PluginCategory } from './pluginCategorySlice';
 import { DEFAULT_PLUGIN_CATEGORY } from './pluginCategorySlice';
+import { mergeCustomOrder } from '@shared/customOrder';
 
 /**
  * 插件目录树的重排模型（票 11）。
@@ -66,7 +67,7 @@ export interface PluginCategoryMoveState {
   pluginIds: readonly string[];
 }
 
-export type PluginCategoryMoveResult =
+type PluginCategoryMoveResult =
   | { ok: true; state: PluginCategoryMoveState }
   | { ok: false; error: PluginCategoryMoveError };
 
@@ -156,19 +157,19 @@ function defaultSiblingKeys(state: PluginCategoryMoveState, categoryId: string):
 /**
  * 某分类当前生效的同级序列。
  *
- * 存过顺序表就以它为准，但会剔除**已经失效**的键（分类被删 / 插件换了归属），
- * 并把新增成员按默认顺序追加在末尾——避免顺序表陈旧导致节点凭空消失。
+ * 存过顺序表就以它为准，但会剔除**已经失效**的键（分类被删 / 插件换了归属）；
+ * 新增成员按默认顺序以同类项为锚点插入（未拖拽混合顺序时默认在插件之前；已拖拽的
+ * 混合顺序保持不变，因此新子目录可能落在被手工拖到前面的插件之后），避免顺序表陈旧
+ * 导致节点凭空消失或新建项追加到末尾。
  */
 export function siblingKeysFor(state: PluginCategoryMoveState, categoryId: string): string[] {
   const fallback = defaultSiblingKeys(state, categoryId);
-  const stored = state.pluginCategoryOrder[categoryId];
-  if (!stored || stored.length === 0) {
-    return fallback;
-  }
-  const valid = new Set(fallback);
-  const kept = stored.filter((key) => valid.has(key));
-  const seen = new Set(kept);
-  return [...kept, ...fallback.filter((key) => !seen.has(key))];
+  return mergeCustomOrder({
+    fallback,
+    storedKeys: state.pluginCategoryOrder[categoryId],
+    keyOf: (key) => key,
+    kindRank: (key) => (key.startsWith(CATEGORY_NODE_KEY_PREFIX) ? 0 : 1),
+  });
 }
 
 /** 从所有分类的同级序列里移除某个节点键。 */

@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
  * 不让输出文案冒充 shell 命令。
  */
 const ANSI_RE = /\u001b\[[0-9;]*m/g;
+const UTF8_PREFIX_RE =
+  /^chcp 65001 > \$null; \[Console\]::OutputEncoding = \[Text\.UTF8Encoding\]::new\(\$false\); \$OutputEncoding = \[Console\]::OutputEncoding; /;
 const COMMAND_WORDS = new Set([
   "node",
   "npm",
@@ -49,7 +51,7 @@ const COMMAND_WORDS = new Set([
 ]);
 
 export function looksLikeCommandLine(line) {
-  const stripped = String(line).replace(ANSI_RE, "").trim();
+  const stripped = String(line).replace(ANSI_RE, "").replace(UTF8_PREFIX_RE, "").trim();
   if (!stripped) return false;
   if (stripped.startsWith("$")) return stripped.slice(1).trim().length > 0;
   if (/^[A-Za-z]:[\\/]/.test(stripped) || /^\.[\\/]/.test(stripped)) return true;
@@ -88,101 +90,37 @@ export function commandKey(outputText) {
       .find(Boolean) ?? "";
   if (!first) return "(no command)";
   const isCommand = looksLikeCommandLine(first);
-  const raw = isCommand ? first.replace(/^\$\s*/, "") : first;
+  const raw = (isCommand ? first.replace(/^\$\s*/, "") : first).replace(UTF8_PREFIX_RE, "");
   const head = raw.split(/\s+--| > | 2>&1/)[0]?.trim() ?? raw;
   const truncated = head.length > 120 ? `${head.slice(0, 117)}...` : head;
   return isCommand ? truncated : `(output headline) ${truncated}`;
 }
 
-/** Shell completion times and `.out` mtimes differ by sub-second process overwrite latency. */
+/** Shell output files are written per tool call; completion times can identify this session's files. */
 export const SHELL_OUTPUT_MATCH_TOLERANCE_MS = 1000;
 
-/** Shell output files are written per tool call, so completion times can identify this session's files. */
-export function collectShellToolCompletions(data, { since } = {}) {
-  if (since !== undefined && (!Number.isFinite(since) || since < 0)) {
-    throw new Error("--since must be a non-negative epoch milliseconds value");
-  }
-  const messages =
-    since === undefined
-      ? (data.messages ?? [])
-      : (data.messages ?? []).filter((message) => (message.time?.created ?? 0) >= since);
-  const times = [];
-  for (const message of messages) {
-    for (const item of message.content ?? []) {
-      if (item.type !== "tool" || item.name !== "shell") continue;
-      const completed = Number(item.time?.completed ?? item.state?.time?.completed);
-      if (Number.isFinite(completed)) times.push(completed);
-    }
-  }
-  return times.sort((left, right) => left - right);
-}
-
-/**
- * Select `.out` files belonging to this session.
- *
- * The OpenCode shell directory is shared by every session in the project. When
- * `toolTimes` is provided (from the exported shell tool calls), files are
- * matched one-to-one to the nearest completion time within `toleranceMs`
- * instead of trusting the whole project directory time window.
- */
-export function matchShellOutputs(
-  dir,
-  { since = 0, until = 0, toolTimes = null, toleranceMs = SHELL_OUTPUT_MATCH_TOLERANCE_MS } = {},
-) {
-  if (!existsSync(dir)) {
-    throw new Error(`--shell-dir not found: ${dir}`);
-  }
-  const candidates = [];
-  for (const name of readdirSync(dir)) {
-    if (!name.endsWith(".out")) continue;
-    const file = resolve(dir, name);
-    let mtimeMs;
-    try {
-      mtimeMs = statSync(file).mtimeMs;
-    } catch {
-      continue;
-    }
-    if (since > 0 && mtimeMs < since) continue;
-    if (until > 0 && mtimeMs > until) continue;
-    candidates.push({ name, file, mtimeMs });
-  }
-  candidates.sort(
-    (left, right) => left.mtimeMs - right.mtimeMs || left.name.localeCompare(right.name),
-  );
-  if (!Array.isArray(toolTimes)) {
-    return { files: candidates, candidateCount: candidates.length, mode: "mtime-window" };
-  }
-  const times = toolTimes.filter(Number.isFinite).sort((left, right) => left - right);
-  if (times.length === 0) {
-    return { files: [], candidateCount: candidates.length, mode: "tool-times" };
-  }
-  const used = new Set();
-  const files = [];
-  for (const candidate of candidates) {
-    let bestIndex = -1;
-    let bestDelta = Infinity;
-    for (let index = 0; index < times.length; index += 1) {
-      if (used.has(index)) continue;
-      const delta = Math.abs(candidate.mtimeMs - times[index]);
-      if (delta < bestDelta) {
-        bestDelta = delta;
-        bestIndex = index;
+/** 从导出数据提取本会话的 shell 调用时间窗（每次 shell 工具调用一个条目）。 */
+export function collectShellCallWindows(data, { since = 0 } = {}) {
+  const calls = [];
+  for (const message of data.messages ?? []) {
+    if (since > 0 && (message.time?.created ?? 0) < since) continue;
+    if (!Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      if (part?.type !== "tool" || part.name !== "shell") continue;
+      const time = part.time ?? part.state?.time ?? {};
+      let times = [time.completed].filter(Number.isFinite);
+      if (times.length === 0) {
+        times = [time.ran, time.created].filter(Number.isFinite);
+      }
+      if (times.length > 0) {
+        calls.push({ id: part.id ?? null, times });
       }
     }
-    if (bestIndex >= 0 && bestDelta <= toleranceMs) {
-      used.add(bestIndex);
-      files.push(candidate);
-    }
   }
-  return { files, candidateCount: candidates.length, mode: "tool-times" };
+  return calls;
 }
 
-/** 统计 shell 输出的命令频次与体积，供 retro 判断重复的昂贵命令。 */
-export function summarizeShellOutputs(
-  dir,
-  { since = 0, until = 0, toolTimes = null, toleranceMs = SHELL_OUTPUT_MATCH_TOLERANCE_MS } = {},
-) {
-  const { files } = matchShellOutputs(dir, { since, until, toolTimes, toleranceMs });
+function aggregateShellFiles(files) {
   const commands = new Map();
   for (const { file } of files) {
     const text = readFileSync(file, "utf8");
@@ -193,6 +131,83 @@ export function summarizeShellOutputs(
     commands.set(key, prev);
   }
   return [...commands.values()].sort((a, b) => b.bytes - a.bytes);
+}
+
+/**
+ * 统计 shell 输出；提供 `shellCalls` 时按本会话 shell 调用的 ran/completed 时间
+ * 逐条匹配 `.out`（项目级 shell 目录跨会话共享，仅按 mtime >= since 会混入并发会话）。
+ * `until` 约束导出会话结束时间之后的文件不参与统计。
+ */
+export function summarizeShellOutputsWithMeta(
+  dir,
+  { since = 0, until = 0, shellCalls = null, toleranceMs = SHELL_OUTPUT_MATCH_TOLERANCE_MS } = {},
+) {
+  if (!existsSync(dir)) {
+    throw new Error(`--shell-dir not found: ${dir}`);
+  }
+  const candidates = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".out")) continue;
+    const file = resolve(dir, name);
+    try {
+      const mtimeMs = statSync(file).mtimeMs;
+      if (since > 0 && mtimeMs < since) continue;
+      if (until > 0 && mtimeMs > until) continue;
+      candidates.push({ name, file, mtimeMs });
+    } catch {
+      // 并发写入/瞬时文件：跳过
+    }
+  }
+  candidates.sort(
+    (left, right) => left.mtimeMs - right.mtimeMs || left.name.localeCompare(right.name),
+  );
+  if (Array.isArray(shellCalls) && shellCalls.length > 0 && candidates.length > 0) {
+    const used = new Set();
+    const matched = [];
+    for (const call of shellCalls) {
+      let bestIndex = -1;
+      let bestDistance = Infinity;
+      for (let index = 0; index < candidates.length; index += 1) {
+        if (used.has(index)) continue;
+        const distance = Math.min(
+          ...call.times.map((time) => Math.abs(candidates[index].mtimeMs - time)),
+        );
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestIndex = index;
+        }
+      }
+      if (bestIndex >= 0 && bestDistance <= toleranceMs) {
+        used.add(bestIndex);
+        matched.push(candidates[bestIndex]);
+      }
+    }
+    if (matched.length > 0) {
+      return {
+        commands: aggregateShellFiles(matched),
+        meta: {
+          mode: "session-shell-call-times",
+          matched: matched.length,
+          candidates: candidates.length,
+          toleranceMs,
+        },
+      };
+    }
+  }
+  return {
+    commands: aggregateShellFiles(candidates),
+    meta: {
+      mode: shellCalls?.length ? "mtime-since-fallback" : "mtime-since",
+      matched: candidates.length,
+      candidates: candidates.length,
+      toleranceMs: null,
+    },
+  };
+}
+
+/** 统计 shell 输出的命令频次与体积，供 retro 判断重复的昂贵命令。 */
+export function summarizeShellOutputs(dir, options = {}) {
+  return summarizeShellOutputsWithMeta(dir, options).commands;
 }
 
 /** 本机 OpenCode shell 输出目录候选：环境变量 / 默认用户目录（managed 旧路径由调用方显式传入）。 */
@@ -217,9 +232,9 @@ export function resolveShellOutputDir({
   projectId,
   since,
   until,
-  toolTimes,
-  toleranceMs,
   env = process.env,
+  shellCalls = null,
+  toleranceMs = SHELL_OUTPUT_MATCH_TOLERANCE_MS,
 }) {
   const explicit = explicitDir ? resolve(explicitDir) : null;
   const candidates = [...(explicit ? [explicit] : []), ...candidateShellDirs(projectId, env)];
@@ -228,7 +243,7 @@ export function resolveShellOutputDir({
     throw new Error(`--shell-dir not found: ${explicitDir}`);
   }
   for (const dir of existing) {
-    if (summarizeShellOutputs(dir, { since, until, toolTimes, toleranceMs }).length > 0) {
+    if (summarizeShellOutputs(dir, { since, until, shellCalls, toleranceMs }).length > 0) {
       return dir;
     }
   }
@@ -377,16 +392,17 @@ function main() {
       ? sessionStart
       : 0;
   const shellUntil = Number.isFinite(sessionEnd) ? sessionEnd : 0;
-  const shellTimes = collectShellToolCompletions(data, { since: since ?? sessionStart });
-  const shellToolTimes = shellTimes.length > 0 ? shellTimes : null;
+  const shellCalls = collectShellCallWindows(data, {
+    since: Number.isFinite(since) ? since : 0,
+  });
   const shellToolCount = summary.byName?.shell ?? 0;
   if (shellToolCount === 0) {
     summary.shellCommands = [];
-    summary.shellOutputMatch = {
+    summary.shellMatch = {
       mode: "none",
+      matched: 0,
+      candidates: 0,
       toleranceMs: null,
-      candidateFiles: 0,
-      matchedFiles: 0,
     };
   } else {
     const effectiveShellDir = resolveShellOutputDir({
@@ -394,7 +410,7 @@ function main() {
       projectId: data.info?.projectID,
       since: shellSince,
       until: shellUntil,
-      toolTimes: shellToolTimes,
+      shellCalls,
     });
     if (shellDir && effectiveShellDir && effectiveShellDir !== resolve(shellDir)) {
       console.error(
@@ -402,25 +418,16 @@ function main() {
       );
     }
     if (effectiveShellDir) {
-      const matched = matchShellOutputs(effectiveShellDir, {
-        since: shellSince,
-        until: shellUntil,
-        toolTimes: shellToolTimes,
-      });
       summary.shellDir = effectiveShellDir;
-      summary.shellCommands = summarizeShellOutputs(effectiveShellDir, {
+      const shellResult = summarizeShellOutputsWithMeta(effectiveShellDir, {
         since: shellSince,
         until: shellUntil,
-        toolTimes: shellToolTimes,
-      }).slice(0, 20);
+        shellCalls,
+      });
+      summary.shellCommands = shellResult.commands.slice(0, 20);
       summary.shellOutputsSince = shellSince || null;
       summary.shellOutputsUntil = shellUntil || null;
-      summary.shellOutputMatch = {
-        mode: matched.mode,
-        toleranceMs: matched.mode === "tool-times" ? SHELL_OUTPUT_MATCH_TOLERANCE_MS : null,
-        candidateFiles: matched.candidateCount,
-        matchedFiles: matched.files.length,
-      };
+      summary.shellMatch = shellResult.meta;
     } else if (shellDir) {
       throw new Error(`--shell-dir not found: ${shellDir}`);
     }
