@@ -1,6 +1,6 @@
 # 收集更新内容并写发布说明
 
-发版第 5 步用本文。目标是：**自动收集上次发布以来已完成/已解决的事**，整理成一份让用户一眼看懂、并亲自确认的更新内容。所有命令在**仓库根**执行；`gh` 已登录（`gh auth status`）。
+发版第 5 步用本文。目标是：**自动收集上次发布以来已完成/已解决的事**，整理成一份让用户一眼看懂、并亲自确认的更新内容。所有命令在**仓库根**执行；`gh` 已登录（`gh auth status`）。版本号 `X.Y.Z` 的选择与用户确认见 [versioning.md](./versioning.md)。
 
 > 快捷采集：先跑 `pnpm --dir adlo run release:notes:collect -- --tag <上一个正式 tag>`。脚本把区间提交、GitHub issue/PR 查询结果（含空结果或失败）、区间内 progress 摘要与事项状态、改动路径及旧版存在性写成 UTF-8 临时报告（默认 `%TEMP%/release-notes-collect-<tag>.md`，路径见 stdout）。报告是内部候选素材与溯源底稿，不是用户文案；来源缺口写进 release commit 正文或发版记录，不写进发布说明。
 
