@@ -48,7 +48,7 @@ use tauri::{Emitter, Manager};
 /// **不要加 `--enable-features=OptimizationGuideOnDeviceModel` 之类去打开端侧翻译**：
 /// 实测（2026-12-06）加上后 WebView2 环境创建直接失败（`0x8007139F`），应用起不来。
 /// 与 `tauri.conf.json` 的 `additionalBrowserArgs` 必须逐字一致（不一致同样 0x8007139F）。
-pub(crate) const WEBVIEW_ADDITIONAL_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,MediaSessionService --allow-file-access-from-files";
+pub(crate) use crate::webview2_args::WEBVIEW_ADDITIONAL_ARGS;
 
 /// Download-URL heuristics shared across the stack. This extension list must be
 /// kept in sync with `crates/browser/src/init_script.js` (JS `isDownloadUrl`) and

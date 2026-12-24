@@ -23,6 +23,7 @@ mod setup;
 mod single_instance;
 mod state;
 mod tauri_webview_handle;
+mod webview2_args;
 mod webview_event_bridge;
 mod window_shape;
 
@@ -82,21 +83,8 @@ fn main() {
     } else {
         release_debug_port_from_env()
     };
-    let mut webview_args = String::from(
-        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,MediaSessionService",
-    );
-    if let Some(port) = debug_port
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty() && value.chars().all(|c| c.is_ascii_digit()))
-    {
-        webview_args.push_str(&format!(" --remote-debugging-port={port}")); // hygiene-allow: dev-only CDP port
-    }
-    // SAFETY: Called once at startup before any other threads. Safe despite
-    // Rust 2024 marking set_var as unsafe (no concurrent reads of these vars).
-    unsafe {
-        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", webview_args);
-    }
+    // 基础参数串收在 `webview2_args` 模块，与 `tauri.conf.json` 及子 WebView 共用同一来源。
+    webview2_args::apply_startup_env(debug_port.as_deref());
 
     let builder = tauri::Builder::default();
     // Desktop E2E (feature `e2e`): the embedded WebDriver server is only linked in

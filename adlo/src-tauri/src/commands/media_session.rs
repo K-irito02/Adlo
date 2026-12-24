@@ -6,8 +6,8 @@
 //! 宿主的进程 AUMID 与窗口 AUMID 都改不掉它（`smtc-probe` 一直读到 `msedgewebview2.exe`）。
 //!
 //! 现在的分工：
-//! - Chromium 的媒体会话由 `--disable-features=MediaSessionService` 关闭（启动参数见
-//!   `tauri.conf.json` 的 `additionalBrowserArgs` 与 `main.rs` 的环境变量兜底）；
+//! - Chromium 的媒体会话由 `--disable-features=MediaSessionService` 关闭（共享常量见
+//!   `webview2_args.rs`；`main.rs` 启动时写入环境变量，`tauri.conf.json` 同步声明）；
 //! - 本模块在主窗口线程上通过 `ISystemMediaTransportControlsInterop::GetForWindow` 自建会话，
 //!   身份即本进程 AUMID（`com.adlo.app`，已登记「Adlo + 图标」）；
 //! - 标题 / 进度由前端经 IPC 推送（本地预览与浏览器标签页同级，前端做轮播）；系统卡片上的播放/暂停/停止回调
