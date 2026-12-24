@@ -83,6 +83,7 @@
 1. 把「本版是否需要演示视频」的版本级结论、全量候选表摘要和 **Agent 推荐清单（列编号与理由）** 放在**普通助手消息正文**展示，并问用户要做哪几条（或都不做 / 并入其它版本）。不要只放在工具提问卡片里而正文不写结论。
 2. **用户批准前**：不创建 `videos/`、不写 Remotion 工程、不启动采集。
 3. 用户批准后：调用技能 `video-shotcraft`（共同创作模式；先读 `MediaWorkspace/docs/skill-overlays/` 的局部补充与 `docs/media/storyboard-checks.md`、`capture-gotchas.md`、`annotation-alignment.md`），按 `release-notes-guide.md` §5 执行，成片登记进 `videos/README.md` 与系列对照表。
+4. **声音与字幕硬性要求（用户 2026-12-25 确认）**：发布说明演示视频（自 v0.1.11 起）必须带 **中文口播 + 中英双语字幕**——中文口播默认云希 `zh-CN-YunxiNeural`（用 toolkit `tts-node.mjs` 生成，参数参考已有功能分区片），中文字幕与口播文案逐字一致、英文副行同语义，底部不透明字幕带承载、单行不超容量，旁白后片尾静止 ≥0.5s，单条 `ffprobe` 容器时长仍严格 ≤30.0s；时间轴须按实测 TTS 时长排，不能拿旧文案直接压帧。另注意：**中英双语字幕是 MediaWorkspace 全类型视频的统一要求**（功能分区片、宣传片等所有新制或重制视频都要有，不止发布说明演示片；已交付历史片按门禁 `LEGACY_*` 豁免，重制须补齐）。
 
 ### 4.4 实例隔离红线（不破坏正在使用的 Adlo）
 
