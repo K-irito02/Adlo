@@ -245,17 +245,22 @@ describe('TerminalPanel 更多操作 → 边界线', () => {
     ).toBe(true);
   });
 
-  it('活动窗口高亮开关切换 store 并增删覆盖层高亮框', () => {
-    useAppStore.setState({ terminalShowActiveHighlight: true });
+  it('活动窗口高亮默认关，菜单开关切换 store 并增删覆盖层高亮框', () => {
+    expect(useAppStore.getState().terminalShowActiveHighlight).toBe(false);
     const { container } = renderPanel();
 
     fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
     const checkbox = screen.getByRole('menuitemcheckbox', { name: '活动窗口高亮' });
-    expect(checkbox.getAttribute('aria-checked')).toBe('true');
+    expect(checkbox.getAttribute('aria-checked')).toBe('false');
+    expect(container.querySelector('.adl-terminal-active-frame')).toBeNull();
+
+    fireEvent.click(checkbox);
+    expect(useAppStore.getState().terminalShowActiveHighlight).toBe(true);
     expect(container.querySelector('.adl-terminal-active-frame')).not.toBeNull();
 
     fireEvent.click(checkbox);
     expect(useAppStore.getState().terminalShowActiveHighlight).toBe(false);
+    expect(checkbox.getAttribute('aria-checked')).toBe('false');
     expect(container.querySelector('.adl-terminal-active-frame')).toBeNull();
   });
 

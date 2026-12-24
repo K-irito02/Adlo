@@ -13,7 +13,7 @@ use adl_download_source::DownloadSourceConfig;
 use adl_errors::AppError;
 use serde::{Deserialize, Serialize};
 
-use adl_hosted::{HostedVersions, ProgressPhase, ProgressTask, swap_into_place};
+use adl_hosted::{HostedVersions, ProgressTask, swap_into_place};
 
 use crate::UninstallOutcome;
 
@@ -78,7 +78,9 @@ pub fn portable_git_url(base: &str, tag: &str, asset: &str) -> String {
 }
 
 /// Candidate URLs: configured/official first, then the npmmirror mirror. When
-/// the user's npm registry is npmmirror, try the mirror first.
+/// the user's npm registry is npmmirror, try the mirror first. Installation
+/// additionally ranks these candidates with a short range probe before the
+/// full download ([`super::rank_download_urls`]).
 pub fn download_urls(base: &str, tag: &str, asset: &str, prefer_mirror: bool) -> Vec<String> {
     let primary = if base.is_empty() { OFFICIAL_GIT_BASE } else { base };
     super::candidate_urls(
@@ -248,40 +250,39 @@ pub async fn install(
         cfg.git_asset,
         cfg.download.npm_registry.contains("npmmirror.com"),
     );
-    let mut staging = None;
-    let mut errors = Vec::new();
-    let mut integrity_failed = false;
-    for url in &urls {
-        if reporter.is_cancelled() {
-            let err = AppError::Cancelled("git install cancelled".to_string());
+    let fetch_client = client.clone();
+    let expected_sha256 = expected.to_string();
+    let staging = match super::fetch_from_best_source(
+        &client,
+        &urls,
+        reporter,
+        move |url, report| -> super::SourceFetchFuture<PathBuf> {
+            let client = fetch_client.clone();
+            let expected = expected_sha256.clone();
+            Box::pin(async move {
+                super::fetch_and_stage_sfx(&client, &url, MARKER_REL, &expected, &report).await
+            })
+        },
+    )
+    .await
+    {
+        Ok(staging) => staging,
+        Err(failure) => {
+            let err = if failure.cancelled {
+                AppError::Cancelled("git install cancelled".to_string())
+            } else {
+                let detail =
+                    format!("all git download sources failed: {}", failure.errors.join(" | "));
+                // 完整性失败不是网络问题（与 node 一致）。
+                if failure.integrity_failed {
+                    AppError::InvalidInput(detail)
+                } else {
+                    AppError::Network(detail)
+                }
+            };
             reporter.set_error(&err.to_string());
             return Err(err);
-        }
-        reporter.update(ProgressPhase::Installing, Some(10), 0, 100, false);
-        match super::fetch_and_stage_sfx(&client, url, MARKER_REL, expected).await {
-            Ok(staged) => {
-                staging = Some(staged);
-                break;
-            },
-            Err(e) => {
-                if e.to_string().contains("checksum mismatch") {
-                    integrity_failed = true;
-                }
-                tracing::warn!(url = %url, error = %e, "git: download source failed; trying next");
-                errors.push(format!("{url}: {e}"));
-            },
-        }
-    }
-    let Some(staging) = staging else {
-        let detail = format!("all git download sources failed: {}", errors.join(" | "));
-        // 完整性失败不是网络问题（与 node 一致）。
-        let err = if integrity_failed {
-            AppError::InvalidInput(detail)
-        } else {
-            AppError::Network(detail)
-        };
-        reporter.set_error(&err.to_string());
-        return Err(err);
+        },
     };
     if reporter.is_cancelled() {
         let _ = std::fs::remove_dir_all(&staging);
@@ -289,7 +290,6 @@ pub async fn install(
         reporter.set_error(&err.to_string());
         return Err(err);
     }
-    reporter.update(ProgressPhase::Finalizing, Some(90), 90, 100, false);
     // rename/copy 是阻塞文件系统操作：搬到 blocking 池，别占运行时。
     let staging_for_adopt = staging.clone();
     let data_dir = cfg.data_dir.to_path_buf();

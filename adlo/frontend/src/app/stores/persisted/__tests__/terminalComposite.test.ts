@@ -62,14 +62,23 @@ describe('terminal composite hydration', () => {
     expect(patch.terminalTabs).toEqual([]);
   });
 
-  it('falls back for dirty view-preference values (non-boolean borders, non-number fontSize)', () => {
+  it('falls back to defaults for dirty borders, active highlight, and fontSize values', () => {
     localStorage.setItem('adl:terminal.showPaneBorders', JSON.stringify('yes'));
     localStorage.setItem('adl:terminal.showActiveHighlight', JSON.stringify(1));
     localStorage.setItem('adl:terminal.fontSize', JSON.stringify('16'));
     const patch = hydrateAll().patch;
     expect(patch.terminalShowPaneBorders).toBe(true);
-    expect(patch.terminalShowActiveHighlight).toBe(true);
+    expect(patch.terminalShowActiveHighlight).toBe(false);
     expect(patch.terminalFontSize).toBe(13);
+  });
+
+  it('falls back active highlight off when missing while replaying an explicit persisted true', () => {
+    const missing = hydrateAll().patch;
+    expect(missing.terminalShowActiveHighlight).toBe(false);
+    resetHydrationForTest();
+    localStorage.setItem('adl:terminal.showActiveHighlight', JSON.stringify(true));
+    const explicit = hydrateAll().patch;
+    expect(explicit.terminalShowActiveHighlight).toBe(true);
   });
 
   it('replays legal persisted view preferences (false borders, boundary font sizes)', () => {

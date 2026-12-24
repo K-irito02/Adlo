@@ -11,14 +11,26 @@ pub mod netprobe;
 pub mod node;
 pub mod webview2;
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::time::{Duration, Instant};
 
 use adl_errors::AppError;
+use adl_hosted::{ProgressPhase, ProgressTask};
 use sha2::{Digest, Sha256};
+
+/// Probe window for source ranking: 128 KiB distinguishes throttled hosts
+/// (e.g. GitHub release assets at ~46 KiB/s) from responsive mirrors without
+/// downloading the full archive twice.
+const SOURCE_PROBE_BYTES: usize = 128 * 1024;
+const SOURCE_PROBE_TIMEOUT: Duration = Duration::from_secs(4);
+const DOWNLOAD_PROGRESS_INTERVAL: Duration = Duration::from_millis(150);
 
 /// Shared candidate ordering for binary assets: mirror first when the user's
 /// npm registry is npmmirror, then the configured/official URL, then both
-/// fallbacks. Duplicates are removed.
+/// fallbacks. Duplicates are removed. Install providers re-rank the result
+/// by a short range probe before downloading.
 pub(crate) fn candidate_urls(
     primary: String,
     mirror: String,
@@ -38,6 +50,174 @@ pub(crate) fn candidate_urls(
     push(mirror);
     push(official);
     urls
+}
+
+/// Pure ranking for probe results: responsive sources first (fastest first),
+/// failed probes after them in original order. All failures preserve input order.
+pub(crate) fn order_urls_by_probe(urls: &[String], probe_ms: &[Option<u128>]) -> Vec<String> {
+    let mut indices: Vec<usize> = (0..urls.len()).collect();
+    indices.sort_by_key(|&index| match probe_ms.get(index).copied().flatten() {
+        Some(ms) => (0u8, ms, index),
+        None => (1u8, u128::MAX, index),
+    });
+    indices.into_iter().map(|index| urls[index].clone()).collect()
+}
+
+/// Measure a small range response to detect slow/stalled hosts before a full
+/// multi-minute binary download. Runs candidates concurrently; falls back to
+/// original order when every probe fails.
+pub(crate) async fn rank_download_urls(client: &reqwest::Client, urls: &[String]) -> Vec<String> {
+    if urls.len() < 2 {
+        return urls.to_vec();
+    }
+    let mut probes = tokio::task::JoinSet::new();
+    for (index, url) in urls.iter().enumerate() {
+        let client = client.clone();
+        let url = url.clone();
+        probes.spawn(async move { (index, probe_download_url(&client, &url).await) });
+    }
+    let mut results = vec![None; urls.len()];
+    while let Some(joined) = probes.join_next().await {
+        if let Ok((index, elapsed)) = joined {
+            if let Some(slot) = results.get_mut(index) {
+                *slot = elapsed;
+            }
+        }
+    }
+    let ordered = order_urls_by_probe(urls, &results);
+    if ordered.as_slice() != urls {
+        tracing::info!(
+            selected = ordered.first().map(String::as_str).unwrap_or(""),
+            "env: selected faster download source by probe"
+        );
+    }
+    ordered
+}
+
+async fn probe_download_url(client: &reqwest::Client, url: &str) -> Option<u128> {
+    let started = Instant::now();
+    let probe = tokio::time::timeout(SOURCE_PROBE_TIMEOUT, async {
+        let mut resp = client
+            .get(url)
+            .header(reqwest::header::RANGE, format!("bytes=0-{}", SOURCE_PROBE_BYTES - 1))
+            .send()
+            .await
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let mut read = 0usize;
+        while read < SOURCE_PROBE_BYTES {
+            match resp.chunk().await.ok()? {
+                Some(chunk) if !chunk.is_empty() => read += chunk.len(),
+                Some(_) => continue,
+                None => break,
+            }
+        }
+        (read > 0).then_some(())
+    })
+    .await;
+    probe.ok().flatten()?;
+    Some(started.elapsed().as_millis())
+}
+
+/// Stream a binary asset while reporting byte progress to the task poller.
+/// Maps download bytes to 1..=89%; unknown Content-Length stays at 1% while
+/// `done` bytes keep advancing. The 90% Finalizing update precedes checksum,
+/// extraction, and adoption; a successful source advances to 95% in
+/// [`fetch_from_best_source`].
+async fn download_artifact_bytes(
+    client: &reqwest::Client,
+    url: &str,
+    reporter: &ProgressTask,
+) -> Result<Vec<u8>, AppError> {
+    let mut resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| AppError::Network(format!("download {url}: {e}")))?;
+    let meta = response_meta(&resp);
+    if !resp.status().is_success() {
+        return Err(AppError::Network(format!("download {url}: HTTP {} ({meta})", resp.status())));
+    }
+    let total = resp.content_length();
+    let mut bytes = Vec::new();
+    let mut last_report = Instant::now();
+    loop {
+        let chunk = resp
+            .chunk()
+            .await
+            .map_err(|e| AppError::Network(format!("read {url} ({meta}): {e}")))?;
+        let Some(chunk) = chunk else {
+            break;
+        };
+        if chunk.is_empty() {
+            continue;
+        }
+        bytes.extend_from_slice(&chunk);
+        let done = bytes.len() as u64;
+        let percent = Some(match total {
+            Some(total) if total > 0 => 1 + (done.min(total).saturating_mul(88) / total) as u8,
+            _ => 1,
+        });
+        if last_report.elapsed() >= DOWNLOAD_PROGRESS_INTERVAL || percent == Some(89) {
+            reporter.update(ProgressPhase::Installing, percent, done, total.unwrap_or(0), false);
+            last_report = Instant::now();
+        }
+    }
+    let done = bytes.len() as u64;
+    reporter.update(ProgressPhase::Finalizing, Some(90), done, total.unwrap_or(done), false);
+    Ok(bytes)
+}
+
+/// Boxed coroutine used by [`fetch_from_best_source`] to download one source
+/// without borrowing caller-local state across await points.
+pub(crate) type SourceFetchFuture<T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send>>;
+
+/// Details from trying an installer's candidate download sources.
+/// `cancelled` marks an early exit before all candidates were tried.
+#[derive(Debug)]
+pub(crate) struct SourceAttemptFailure {
+    pub errors: Vec<String>,
+    pub integrity_failed: bool,
+    pub cancelled: bool,
+}
+
+/// Rank candidate sources by probe, try each through a reporter-aware fetch
+/// closure, and advance progress to 95% once a source returns a staging dir.
+pub(crate) async fn fetch_from_best_source<T, F>(
+    client: &reqwest::Client,
+    urls: &[String],
+    reporter: &ProgressTask,
+    mut fetch: F,
+) -> Result<T, SourceAttemptFailure>
+where
+    F: FnMut(String, ProgressTask) -> SourceFetchFuture<T>,
+{
+    let ordered = rank_download_urls(client, urls).await;
+    let mut errors = Vec::new();
+    let mut integrity_failed = false;
+    for url in &ordered {
+        if reporter.is_cancelled() {
+            return Err(SourceAttemptFailure { errors, integrity_failed, cancelled: true });
+        }
+        reporter.update(ProgressPhase::Installing, Some(0), 0, 0, false);
+        match fetch(url.clone(), reporter.clone()).await {
+            Ok(found) => {
+                reporter.update(ProgressPhase::Finalizing, Some(95), 95, 100, false);
+                return Ok(found);
+            },
+            Err(error) => {
+                let message = error.to_string();
+                if message.contains("checksum mismatch") {
+                    integrity_failed = true;
+                }
+                tracing::warn!(url = %url, error = %message, "env: download source failed; trying next");
+                errors.push(format!("{url}: {message}"));
+            },
+        }
+    }
+    Err(SourceAttemptFailure { errors, integrity_failed, cancelled: false })
 }
 
 /// Whether `value` is a 64-character hex SHA-256 digest.
@@ -141,27 +321,14 @@ pub async fn fetch_and_stage(
     url: &str,
     marker_rel: &str,
     expected_sha256: &str,
+    reporter: &ProgressTask,
 ) -> Result<PathBuf, AppError> {
     let staging = std::env::temp_dir().join(format!("adl-env-staging-{}", nonce()));
     std::fs::create_dir_all(&staging)
         .map_err(|e| AppError::Io(format!("create {}: {e}", staging.display())))?;
 
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| abort(&staging, AppError::Network(format!("download {url}: {e}"))))?;
-    let meta = response_meta(&resp);
-    if !resp.status().is_success() {
-        return Err(abort(
-            &staging,
-            AppError::Network(format!("download {url}: HTTP {} ({meta})", resp.status())),
-        ));
-    }
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| abort(&staging, AppError::Network(format!("read {url} ({meta}): {e}"))))?;
+    let bytes =
+        download_artifact_bytes(client, url, reporter).await.map_err(|e| abort(&staging, e))?;
     verify_sha256(url, &bytes, expected_sha256).map_err(|e| abort(&staging, e))?;
 
     // zip 解压是阻塞 CPU+IO（几十 MB 归档可达数秒）：搬到 blocking 池。
@@ -210,27 +377,14 @@ pub async fn fetch_and_stage_sfx(
     url: &str,
     marker_rel: &str,
     expected_sha256: &str,
+    reporter: &ProgressTask,
 ) -> Result<PathBuf, AppError> {
     let staging = std::env::temp_dir().join(format!("adl-env-staging-{}", nonce()));
     std::fs::create_dir_all(&staging)
         .map_err(|e| AppError::Io(format!("create {}: {e}", staging.display())))?;
 
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| abort(&staging, AppError::Network(format!("download {url}: {e}"))))?;
-    let meta = response_meta(&resp);
-    if !resp.status().is_success() {
-        return Err(abort(
-            &staging,
-            AppError::Network(format!("download {url}: HTTP {} ({meta})", resp.status())),
-        ));
-    }
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| abort(&staging, AppError::Network(format!("read {url} ({meta}): {e}"))))?;
+    let bytes =
+        download_artifact_bytes(client, url, reporter).await.map_err(|e| abort(&staging, e))?;
     verify_sha256(url, &bytes, expected_sha256).map_err(|e| abort(&staging, e))?;
 
     // 7z SFX 必须落成文件才能执行；放在 staging 旁边，避免污染最终目录。
@@ -460,6 +614,8 @@ fn nonce() -> u128 {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::{git, nonce, webview2};
 
     /// 回归：同刻两次取 nonce 必须不同（Windows 时钟粒度下曾撞同一 staging 目录）。
@@ -652,6 +808,23 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
     }
 
     async fn spawn_http_stub(body: Vec<u8>) -> String {
+        spawn_chunked_http_stub(body, 1, Duration::ZERO).await
+    }
+
+    async fn spawn_chunked_http_stub(
+        body: Vec<u8>,
+        chunk_count: usize,
+        chunk_delay: Duration,
+    ) -> String {
+        spawn_chunked_http_stub_with_length(body, chunk_count, chunk_delay, true).await
+    }
+
+    async fn spawn_chunked_http_stub_with_length(
+        body: Vec<u8>,
+        chunk_count: usize,
+        chunk_delay: Duration,
+        include_content_length: bool,
+    ) -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind stub");
         let addr = listener.local_addr().expect("stub addr");
@@ -659,15 +832,178 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
             if let Ok((mut socket, _)) = listener.accept().await {
                 let mut request = [0u8; 2048];
                 let _ = socket.read(&mut request).await;
-                let header = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
+                let header = if include_content_length {
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                } else {
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_string()
+                };
                 let _ = socket.write_all(header.as_bytes()).await;
-                let _ = socket.write_all(&body).await;
+                let chunk_size = (body.len() / chunk_count.max(1)).max(1);
+                for chunk in body.chunks(chunk_size) {
+                    if !chunk_delay.is_zero() {
+                        tokio::time::sleep(chunk_delay).await;
+                    }
+                    if socket.write_all(chunk).await.is_err() {
+                        break;
+                    }
+                    let _ = socket.flush().await;
+                }
             }
         });
-        format!("http://{addr}/node-v24.22.1-win-x64.zip")
+        format!("http://{addr}/artifact.bin")
+    }
+
+    #[test]
+    fn order_urls_by_probe_puts_fast_successes_first_and_keeps_fallback_order() {
+        let urls = vec!["slow".to_string(), "failed".to_string(), "fast".to_string()];
+        let ranked = super::order_urls_by_probe(&urls, &[Some(900), None, Some(120)]);
+        assert_eq!(ranked, vec!["fast".to_string(), "slow".to_string(), "failed".to_string()]);
+        let all_failed = super::order_urls_by_probe(&urls, &[None, None, None]);
+        assert_eq!(all_failed, urls);
+    }
+
+    #[tokio::test]
+    async fn rank_download_urls_prefers_the_responsive_source() {
+        let body = vec![b'x'; super::SOURCE_PROBE_BYTES];
+        let slow = spawn_chunked_http_stub(body.clone(), 1, Duration::from_millis(300)).await;
+        let fast = spawn_chunked_http_stub(body, 1, Duration::ZERO).await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let ranked = super::rank_download_urls(&client, &[slow.clone(), fast.clone()]).await;
+        assert_eq!(ranked[0], fast);
+        assert_eq!(ranked[1], slow);
+    }
+
+    #[tokio::test]
+    async fn download_artifact_bytes_reports_streaming_progress() {
+        let body = vec![b'x'; 256 * 1024];
+        let url = spawn_chunked_http_stub(body.clone(), 8, Duration::from_millis(60)).await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-git-install", "git test", false);
+        let task_reporter = reporter.clone();
+        let url_for_task = url.clone();
+        let handle = tokio::spawn(async move {
+            super::download_artifact_bytes(&client, &url_for_task, &task_reporter).await
+        });
+        let mut percents = Vec::new();
+        loop {
+            if let Some(snapshot) = reporter.snapshot() {
+                if let Some(percent) = snapshot.percent {
+                    if percents.last().copied() != Some(percent) {
+                        percents.push(percent);
+                    }
+                }
+            }
+            if handle.is_finished() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let bytes = handle.await.expect("join").expect("download");
+        assert_eq!(bytes, body);
+        let snapshot = reporter.snapshot().expect("final snapshot");
+        assert_eq!(snapshot.phase, adl_hosted::ProgressPhase::Finalizing);
+        assert_eq!(snapshot.percent, Some(90));
+        assert!(
+            percents.iter().any(|percent| *percent > 1 && *percent < 90),
+            "expected intermediate download progress, got {percents:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn download_artifact_bytes_keeps_installing_progress_without_content_length() {
+        let body = vec![b'y'; 64 * 1024];
+        let url =
+            spawn_chunked_http_stub_with_length(body.clone(), 4, Duration::from_millis(60), false)
+                .await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-git-install", "git test", false);
+        let task_reporter = reporter.clone();
+        let url_for_task = url.clone();
+        let handle = tokio::spawn(async move {
+            super::download_artifact_bytes(&client, &url_for_task, &task_reporter).await
+        });
+        let mut saw_installing_fallback = false;
+        loop {
+            if let Some(snapshot) = reporter.snapshot() {
+                if snapshot.phase == adl_hosted::ProgressPhase::Installing
+                    && snapshot.percent == Some(1)
+                    && snapshot.done > 0
+                {
+                    saw_installing_fallback = true;
+                }
+            }
+            if handle.is_finished() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let bytes = handle.await.expect("join").expect("download");
+        assert_eq!(bytes, body);
+        assert!(
+            saw_installing_fallback,
+            "unknown Content-Length must keep 1% Installing progress with advancing bytes"
+        );
+        let snapshot = reporter.snapshot().expect("final snapshot");
+        assert_eq!(snapshot.phase, adl_hosted::ProgressPhase::Finalizing);
+        assert_eq!(snapshot.percent, Some(90));
+    }
+
+    #[tokio::test]
+    async fn fetch_from_best_source_ranks_sources_and_advances_progress() {
+        use std::sync::{
+            Arc, Mutex,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        let body = vec![b'z'; super::SOURCE_PROBE_BYTES];
+        let slow = spawn_chunked_http_stub(body.clone(), 1, Duration::from_millis(300)).await;
+        let fast = spawn_chunked_http_stub(body, 1, Duration::ZERO).await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-git-install", "git test", false);
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let saw_task = Arc::new(AtomicBool::new(false));
+        let calls_for_fetch = calls.clone();
+        let saw_task_for_fetch = saw_task.clone();
+        let fast_for_fetch = fast.clone();
+        let result: Result<String, _> = super::fetch_from_best_source(
+            &client,
+            &[slow.clone(), fast.clone()],
+            &reporter,
+            move |url, report| {
+                let calls = calls_for_fetch.clone();
+                let saw_task = saw_task_for_fetch.clone();
+                let fast_url = fast_for_fetch.clone();
+                Box::pin(async move {
+                    calls.lock().expect("calls lock").push(url.clone());
+                    saw_task.store(report.snapshot().is_some(), Ordering::SeqCst);
+                    if url == fast_url {
+                        report.update(
+                            adl_hosted::ProgressPhase::Installing,
+                            Some(42),
+                            42,
+                            100,
+                            false,
+                        );
+                        return Err(adl_errors::AppError::Network("fast source failed".into()));
+                    }
+                    Ok(url)
+                })
+            },
+        )
+        .await;
+
+        assert_eq!(result.expect("fallback source succeeds"), slow);
+        assert_eq!(*calls.lock().expect("calls lock"), vec![fast, slow]);
+        assert!(saw_task.load(Ordering::SeqCst), "fetch must receive the task reporter");
+        let snapshot = reporter.snapshot().expect("snapshot");
+        assert_eq!(snapshot.phase, adl_hosted::ProgressPhase::Finalizing);
+        assert_eq!(snapshot.percent, Some(95));
     }
 
     #[tokio::test]
@@ -676,7 +1012,8 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
         let expected = super::sha256_hex(&zip);
         let url = spawn_http_stub(zip).await;
         let client = reqwest::Client::builder().no_proxy().build().expect("client");
-        let staging = super::fetch_and_stage(&client, &url, "node.exe", &expected)
+        let reporter = adl_hosted::ProgressTask::new();
+        let staging = super::fetch_and_stage(&client, &url, "node.exe", &expected, &reporter)
             .await
             .expect("verified staging");
         assert!(staging.join("node.exe").is_file());
@@ -687,11 +1024,13 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
     async fn fetch_and_stage_rejects_a_checksum_mismatch() {
         let url = spawn_http_stub(sample_zip()).await;
         let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
         let err = super::fetch_and_stage(
             &client,
             &url,
             "node.exe",
             "0000000000000000000000000000000000000000000000000000000000000000",
+            &reporter,
         )
         .await
         .expect_err("mismatch must fail");
@@ -702,11 +1041,13 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
     async fn fetch_and_stage_sfx_rejects_before_executing() {
         let url = spawn_http_stub(b"not a real sfx".to_vec()).await;
         let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
         let err = super::fetch_and_stage_sfx(
             &client,
             &url,
             "cmd/git.exe",
             "0000000000000000000000000000000000000000000000000000000000000000",
+            &reporter,
         )
         .await
         .expect_err("mismatch must fail");

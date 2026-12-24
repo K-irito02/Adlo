@@ -952,6 +952,8 @@ fn run_engine_thread_with_clock<F: FnMut() -> Instant>(
     let mut last_scrollbar: Option<(u64, u64, u64, bool)> = None;
     let mut last_scrollbar_sent_at = initial_now - HIDDEN_MIN_FRAME_INTERVAL;
     let mut last_mouse_shape = MouseShape::Text;
+    let mut mouse_shape_announced = false;
+    let mut replay_control_state = false;
     let mut sync_output_deadline: Option<Instant> = None;
     let mut sync_output_force_flush = false;
     'engine: loop {
@@ -1097,6 +1099,9 @@ fn run_engine_thread_with_clock<F: FnMut() -> Instant>(
                         pending_force_full = true;
                         need_frame = true;
                         need_search_refresh = engine.search_query.is_some();
+                        // 前端视图可能重挂（切标签/重新可见）；全量帧之外还需重放
+                        // mouseTracking 与 OSC 22 mouseShape 控制状态。
+                        replay_control_state = true;
                     }
                 },
                 EngineCommand::Reset => {
@@ -1214,7 +1219,7 @@ fn run_engine_thread_with_clock<F: FnMut() -> Instant>(
         if let Ok(state) = engine.scrollbar_state() {
             let scrollbar_may_send =
                 !hidden || now.duration_since(last_scrollbar_sent_at) >= HIDDEN_MIN_FRAME_INTERVAL;
-            if last_scrollbar != Some(state) && scrollbar_may_send {
+            if (last_scrollbar != Some(state) || replay_control_state) && scrollbar_may_send {
                 last_scrollbar = Some(state);
                 last_scrollbar_sent_at = now;
                 let (total, offset, len, mouse_tracking) = state;
@@ -1232,8 +1237,23 @@ fn run_engine_thread_with_clock<F: FnMut() -> Instant>(
             }
         }
         if let Ok(shape) = engine.terminal.mouse_shape() {
-            if shape != last_mouse_shape {
+            let changed = shape != last_mouse_shape;
+            if changed {
                 last_mouse_shape = shape;
+                // 初始 Text 是 libghostty 默认值，不代表应用发过 OSC 22；
+                // 只有观察到应用请求过形状后才广播，避免普通 shell 被污染。
+                if shape != MouseShape::Text || mouse_shape_announced {
+                    mouse_shape_announced = true;
+                    sink.send_text(
+                        json!({
+                            "kind": "mouseShape",
+                            "sessionId": session_id,
+                            "shape": shape.css_name(),
+                        })
+                        .to_string(),
+                    );
+                }
+            } else if replay_control_state && mouse_shape_announced {
                 sink.send_text(
                     json!({
                         "kind": "mouseShape",
@@ -1244,6 +1264,7 @@ fn run_engine_thread_with_clock<F: FnMut() -> Instant>(
                 );
             }
         }
+        replay_control_state = false;
     }
 }
 
@@ -2519,6 +2540,136 @@ mod tests {
             .unwrap();
         let (event, _) = recv_until_json(&out_rx, is_shape("pointer"));
         assert_eq!(event["sessionId"], "s1");
+
+        cmd_tx.try_send(EngineCommand::Shutdown).unwrap();
+        drop(cmd_tx);
+        thread.join().unwrap();
+    }
+
+    fn saw_mouse_tracking_scrollbar(messages: &[SinkMessage]) -> bool {
+        messages.iter().any(|message| match message {
+            SinkMessage::Text(text) => serde_json::from_str::<Value>(text).is_ok_and(|value| {
+                value.get("kind").and_then(Value::as_str) == Some("scrollbar")
+                    && value.get("mouseTracking").and_then(Value::as_bool) == Some(true)
+            }),
+            SinkMessage::Binary(_) => false,
+        })
+    }
+
+    fn saw_mouse_shape(messages: &[SinkMessage], expected: &str) -> bool {
+        messages.iter().any(|message| match message {
+            SinkMessage::Text(text) => serde_json::from_str::<Value>(text).is_ok_and(|value| {
+                value.get("kind").and_then(Value::as_str) == Some("mouseShape")
+                    && value.get("shape").and_then(Value::as_str) == Some(expected)
+            }),
+            SinkMessage::Binary(_) => false,
+        })
+    }
+
+    fn saw_any_mouse_shape(messages: &[SinkMessage]) -> bool {
+        messages.iter().any(|message| match message {
+            SinkMessage::Text(text) => serde_json::from_str::<Value>(text)
+                .is_ok_and(|value| value.get("kind").and_then(Value::as_str) == Some("mouseShape")),
+            SinkMessage::Binary(_) => false,
+        })
+    }
+
+    #[test]
+    fn replays_control_state_when_view_becomes_visible() {
+        let (cmd_tx, cmd_rx) = mpsc::channel(64);
+        let (pty_tx, _pty_rx) = mpsc::unbounded_channel();
+        let (out_tx, out_rx) = std::sync::mpsc::channel();
+        let sink = Arc::new(RecordingSink(Mutex::new(out_tx)));
+        let animation_tx = cmd_tx.downgrade();
+        let thread = std::thread::spawn(move || {
+            run_engine_thread("s1".into(), 20, 4, cmd_rx, animation_tx, pty_tx, sink);
+        });
+        let is_search = |value: &Value| value.get("kind").and_then(Value::as_str) == Some("search");
+
+        // OpenCode/OpenTUI 真实启动控制序列：开启 mouseTracking，并通过 OSC 22 请求 default 指针。
+        cmd_tx
+            .try_send(EngineCommand::Output(
+                b"\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h\x1b]22;default\x1b\\".to_vec(),
+            ))
+            .unwrap();
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, first) = recv_until_json(&out_rx, is_search);
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, initial) = recv_until_json(&out_rx, is_search);
+        assert!(
+            saw_mouse_tracking_scrollbar(&first) || saw_mouse_tracking_scrollbar(&initial),
+            "initial control events must include mouseTracking=true"
+        );
+        assert!(
+            saw_mouse_shape(&first, "default") || saw_mouse_shape(&initial, "default"),
+            "initial control events must include OSC 22 default mouse shape"
+        );
+
+        // 模拟切换中心标签后 TerminalView 重新挂载：本用例断言重新可见时会重放当前
+        // 控制状态；缺失时新视图将保持 mouseTracking=false / mouseShape=null，回退成 I-beam。
+        cmd_tx.try_send(EngineCommand::SetHidden(false)).unwrap();
+        let (_, frame) = recv_until_binary(&out_rx);
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, trailing) = recv_until_json(&out_rx, is_search);
+        let mut replay = frame;
+        replay.extend(trailing);
+        assert!(
+            saw_mouse_tracking_scrollbar(&replay),
+            "visible replay must include current scrollbar mouseTracking state"
+        );
+        assert!(
+            saw_mouse_shape(&replay, "default"),
+            "visible replay must include current OSC 22 mouse shape"
+        );
+
+        cmd_tx.try_send(EngineCommand::Shutdown).unwrap();
+        drop(cmd_tx);
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn visible_replay_does_not_announce_implicit_text_mouse_shape() {
+        let (cmd_tx, cmd_rx) = mpsc::channel(64);
+        let (pty_tx, _pty_rx) = mpsc::unbounded_channel();
+        let (out_tx, out_rx) = std::sync::mpsc::channel();
+        let sink = Arc::new(RecordingSink(Mutex::new(out_tx)));
+        let animation_tx = cmd_tx.downgrade();
+        let thread = std::thread::spawn(move || {
+            run_engine_thread("s1".into(), 20, 4, cmd_rx, animation_tx, pty_tx, sink);
+        });
+        let is_search = |value: &Value| value.get("kind").and_then(Value::as_str) == Some("search");
+
+        // 普通 shell 未发 OSC 22：libghostty 初始 mouse_shape=Text 不是应用请求，
+        // 不能在重新可见时当成 mouseShape=text 重放，否则会污染后续 mouseTracking。
+        cmd_tx.try_send(EngineCommand::Output(b"hello".to_vec())).unwrap();
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, first) = recv_until_json(&out_rx, is_search);
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, initial) = recv_until_json(&out_rx, is_search);
+        assert!(!saw_any_mouse_shape(&first) && !saw_any_mouse_shape(&initial));
+
+        cmd_tx.try_send(EngineCommand::SetHidden(false)).unwrap();
+        let (_, frame) = recv_until_binary(&out_rx);
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, trailing) = recv_until_json(&out_rx, is_search);
+        let mut replay = frame;
+        replay.extend(trailing);
+        assert!(
+            !saw_any_mouse_shape(&replay),
+            "implicit Text shape must not be replayed as an OSC 22 request"
+        );
 
         cmd_tx.try_send(EngineCommand::Shutdown).unwrap();
         drop(cmd_tx);

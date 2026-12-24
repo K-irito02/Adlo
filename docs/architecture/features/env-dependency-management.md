@@ -20,6 +20,7 @@
   webview2 minimum，以及 node/git 资产的 `sha256` 钉死哈希；用于 `meetsBaseline` 判定、安装版本选择与下载完整性校验。
 - **宿主托管来源（host source）**：应用自行下载并安装在数据目录下的副本；系统来源可为 PATH / 注册表 / 随包 / 手填路径（`origin`）。
 - **下载完整性**：Git PortableGit 在执行 SFX 前用 GitHub release `digest`（或 baseline 钉死哈希）校验；Node zip 在解压前校验，钉死版本用钉死哈希，其它版本先取官方 `SHASUMS256.txt`、官方不可达才退同源清单（此时镜像仍可能同时替换 zip 与清单，属残余风险，校验失败即中止）。SFX 以隐藏窗口启动（`STARTF_USESHOWWINDOW` + `SW_HIDE`），失败仍通过任务错误/诊断单上报。
+- **候选下载源测速与安装进度**（[ADR-0063](../../adr/0063-environment-installer-source-probe-and-streaming-progress.md)）：Node/Git 安装前对候选下载地址并发发送 128 KiB Range 探测（4 s 超时），可响应的源按实测耗时从快到慢优先，失败源按原顺序排后；全部探测失败时保持原顺序。安装通过共享 `fetch_from_best_source` 逐源尝试（取消检查、reporter 透传、失败聚合与完整性失败归类）。下载流式读取并上报 `Installing 1..=89%`（无 `Content-Length` 时保持 `Some(1)` 且 `done` 字节继续递增）；下载完写 `Finalizing 90%`，暂存成功返回前写 `Finalizing 95%`，随后才做落位（adopt）。
 
 ## Providers
 

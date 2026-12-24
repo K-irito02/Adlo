@@ -41,9 +41,9 @@
 
 - **连续 resize（对标 Ghostty）**：`ResizeObserver` / 窗口 resize / 字体度量变化触发按 rAF 合并的 `requestFit`，每个动画帧至多测量并提交一次最新网格（同尺寸去重），不设静默冻结窗口。`TerminalView` 同时在 rAF 中按宿主新尺寸重设画布 backing store 与 CSS 像素尺寸并重绘旧网格，随后后端 reflow 帧按到达顺序连续收敛；拖拽时内容跟随宽度连续重排。视觉与交互模型见 ADR 0058。
 - **渲染与几何**：后端 `RenderState` 按引擎实际列/行输出全量或脏行差分（含仅光标/可见性变化的 `dirty=0`、0 行部分帧）；`TerminalScreen.applyFrame` 维护视口行、颜色、光标与图片 placement（全量帧直接复用帧内行数据避免整屏空白 cell 预分配），渲染器在 rAF 中按共享 metrics 绘制。网格按整数设备像素吸附（`cellHeight/baseline` 同理）并记录 `glyphScaleX` 将字形水平缩放铺满整格；画布 backing 取 `round(CSS × dpr)`，canvas CSS 尺寸显式设为 `backing / dpr` 保证 1:1 设备像素；WebGL2 图集使用 `NEAREST` 采样并在 prepare 阶段统一预打包本帧文本 run 与实心 block 光标反色字形 tile（溢出重置后从头重排），按 tile 原生设备尺寸 1:1 绘制；Canvas2D 文本起点/基线同样吸附设备像素。Block Elements（U+2580–U+259F）与受支持的 Box Drawing `ARMS` 子集（`┃`/`╹`/同粗细直线/半线/转角/T/十字）按整数设备像素矩形绘制，其余框线字符回退字体字形；`drawNow` 检测 `devicePixelRatio` 变化后重测字体 metrics。
-- **最小化/隐藏/视口坍缩**：`shouldFitTerminal` 跳过零尺寸/隐藏/坍缩视口测量（最小化实测 144×19，容器被 CSS 最小尺寸托到约 200×120），恢复可见后由 ResizeObserver / `visibilitychange` / 窗口 `resize` 重新收敛；隐藏视图不绘制，后端隐藏会话按 200 ms 节流帧发送。
+- **最小化/隐藏/视口坍缩**：`shouldFitTerminal` 跳过零尺寸/隐藏/坍缩视口测量（最小化实测 144×19，容器被 CSS 最小尺寸托到约 200×120），恢复可见后由 ResizeObserver / `visibilitychange` / 窗口 `resize` 重新收敛；隐藏视图不绘制，后端隐藏会话按 200 ms 节流帧发送；重新可见（`SetHidden(false)`）时除全量帧外重放当前 `scrollbar`（含 `mouseTracking`）与已宣布的 OSC 22 `mouseShape`，未请求过 OSC 22 的普通 shell 不广播隐式 `Text`（ADR-0062）。
 - **滚动与滚轮交互**：垂直滚动条拖拽采用本地乐观浮点 offset（不等待后端回包）、指针移动按 rAF 合并，每帧至多发送一个 `scroll row` 且目标行变化才发送；拖拽位移应用 1.5× 增益以缩短长 scrollback 的拖动距离。拖动中后端旧 offset 不覆盖本地拇指，松手后保持预览到目标行确认（500ms 超时兜底），点击轨道即时本地定位。滚轮/触控板 delta 在 rAF 内累加合并为一次 `scroll delta`；鼠标跟踪模式 four/five 保持不变。
-- **光标与焦点**：后端引擎默认开启光标闪烁（`DEFAULT_CURSOR_BLINK=true`，`reset`/RIS 后保持）；前端聚焦且终端请求闪烁时按 600ms 半周期实心/隐藏切换（`resolveTerminalCursor` 对标 Ghostty `renderer/cursor.zig` 优先级：视口缺失不渲染 → IME 预编辑期间隐藏画布光标 → 显式隐藏 → 失焦空心 `block-hollow` 静态可见 → 闪烁相位 → 终端样式）。IME 预编辑期间由预编辑覆盖层文本末尾的 DOM 光标块呈现光标；宽字符（含宽 emoji/区域指示符）首格或 `wideTail` 尾格的光标覆盖 2 格，实心 block 光标以单元格背景色重绘反色字形。光标位置/样式帧变化与键盘输入/粘贴/组字提交把闪烁相位重置为可见并重启 600ms 节拍；程序关闭 mode 12 时实心静止且不产生周期重绘；失焦/窗口失焦时停止闪烁定时器。鼠标指针按「非 mouseTracking 时链接优先 → OSC 22 请求形状 → mouseTracking 默认 `default` / 普通文本默认 `text`」应用，后端 `mouseShape` 控制事件与模式切换即时重算，不再残留旧 I-beam。
+- **光标与焦点**：后端引擎默认开启光标闪烁（`DEFAULT_CURSOR_BLINK=true`，`reset`/RIS 后保持）；前端聚焦且终端请求闪烁时按 600ms 半周期实心/隐藏切换（`resolveTerminalCursor` 对标 Ghostty `renderer/cursor.zig` 优先级：视口缺失不渲染 → IME 预编辑期间隐藏画布光标 → 显式隐藏 → 失焦空心 `block-hollow` 静态可见 → 闪烁相位 → 终端样式）。IME 预编辑期间由预编辑覆盖层文本末尾的 DOM 光标块呈现光标；宽字符（含宽 emoji/区域指示符）首格或 `wideTail` 尾格的光标覆盖 2 格，实心 block 光标以单元格背景色重绘反色字形。光标位置/样式帧变化与键盘输入/粘贴/组字提交把闪烁相位重置为可见并重启 600ms 节拍；程序关闭 mode 12 时实心静止且不产生周期重绘；失焦/窗口失焦时停止闪烁定时器。鼠标指针按「非 mouseTracking 时链接优先 → OSC 22 请求形状 → mouseTracking 默认 `default` / 普通文本默认 `text`」应用，后端 `mouseShape` 控制事件与模式切换即时重算，不再残留旧 I-beam；视图重挂/重新可见后由后端重放当前控制状态（ADR-0062）。
 - **输入与快捷键**：终端查找为可配置命令（设置 → 快捷键「终端查找」），默认 `mod+alt+f`（避开 Microsoft Pinyin `Ctrl+Shift+F` 简繁切换）；全局快捷键与录制跳过 composing/keyCode 229，录制系统/输入法保留组合时 warning 拒绝，`AltGraph`（AltGr 第三层字符）不匹配也不录制。win32 键记录仅在终端 `?9001h` 且客户端提供元数据时启用；keyup release 只对已发送 press/repeat 的按键发出，图片剪贴板粘贴发送成对 legacy Ctrl+V press+release 且不由 keyup 再发 release。输出侧支持 DEC `?2026h/l` 同步输出暂缓出帧（150ms 超时兜底）；纯输出不回底、用户输入/粘贴回底规则见下。
 - **输入回底**：`Key`/`Text`/`Paste` 向 PTY 产生非空数据时，若视口不在底部则引擎先滚动到最底并强制全量帧（对齐 Ghostty `scroll-to-bottom` 默认 `keystroke, no-output`）；仅输出到达而用户停在历史视口时不抢回底部。
 - **工具栏菜单外点关闭**：「更多操作」/ Shell 菜单在 `document` 捕获阶段监听 `pointerdown` 判断外点；终端画布 `pointerdown` 的 `preventDefault` 会抑制兼容 `mousedown`，因此不再依赖冒泡的 `mousedown`。
@@ -80,6 +80,7 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
 ## 布局持久化
 
 - `terminalPaneLayoutStore` 按标签 id 保存 `mode`（equal/free）、列/行比例与自由模式矩形。
+- 活动窗口高亮默认关闭（store 初始值、持久化回退与网格 prop 一致）；用户可在「更多操作」菜单开启并持久化，显式持久化 `true` 重启后仍开启（ADR-0062）。
 - `resetAuto` / 「恢复自动布局」回到 `defaultPaneLayout`（equal + 等分）。
 - 自定义布局卡片只在 equal 模式提供，排序/标注同样按标签持久化。
 - 右侧终端侧栏的终端标签支持指针拖拽：标签行上下半区为目标标签前/后插入（可跨工作区并写回目标 workspaceId），拖到工作区头/空白区为放入该工作区末尾；`sortOrder` 与 `workspaceId` 写回持久化标签数组。经中心显示再返回右侧面板只改 `location`，不改所属工作区。

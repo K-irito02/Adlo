@@ -11,7 +11,7 @@ use adl_download_source::DownloadSourceConfig;
 use adl_errors::AppError;
 use serde::{Deserialize, Serialize};
 
-use adl_hosted::{HostedVersions, ProgressPhase, ProgressTask, swap_into_place};
+use adl_hosted::{HostedVersions, ProgressTask, swap_into_place};
 
 use crate::UninstallOutcome;
 
@@ -67,7 +67,9 @@ pub fn node_dist_url(base: &str, version: &str) -> String {
 
 /// Candidate URLs: configured/official first, then the npmmirror mirror. When
 /// the user's npm registry is npmmirror, try the mirror first (their network
-/// already prefers it).
+/// already prefers it). Installation additionally ranks these candidates with
+/// a short range probe before the full download
+/// ([`super::rank_download_urls`]).
 pub fn download_urls(base: &str, version: &str, prefer_mirror: bool) -> Vec<String> {
     let primary = if base.is_empty() { OFFICIAL_DIST_BASE } else { base };
     super::candidate_urls(
@@ -251,75 +253,86 @@ pub async fn install(
         )
     };
     let urls = download_urls(base, version, cfg.download.npm_registry.contains("npmmirror.com"));
-    let mut staging = None;
-    let mut errors = Vec::new();
-    for url in &urls {
-        if reporter.is_cancelled() {
-            let err = AppError::Cancelled("node install cancelled".to_string());
+    let fetch_client = client.clone();
+    let manifest_client_for_fetch = manifest_client.clone();
+    let pin_sha = cfg.sha256.map(str::to_string);
+    let version_owned = version.to_string();
+    let staging = match super::fetch_from_best_source(
+        &client,
+        &urls,
+        reporter,
+        move |url, report| -> super::SourceFetchFuture<PathBuf> {
+            let client = fetch_client.clone();
+            let manifest_client = manifest_client_for_fetch.clone();
+            let pin_sha = pin_sha.clone();
+            let version = version_owned.clone();
+            Box::pin(async move {
+                // 钉死版本用 baseline 哈希作为权威锚点（镜像清单不可信）；其余版本
+                // 先取官方 SHASUMS256.txt，失败后尝试同源清单。当前实现在取得哈希后
+                // 才调用 fetch_and_stage，缺哈希时返回错误，不解压未校验归档。
+                let manifest = match manifest_client.as_ref() {
+                    None => None,
+                    Some(manifest_client) => {
+                        let asset = asset_name(&url);
+                        let mut found = None;
+                        let mut last_error = None;
+                        for manifest_url in manifest_urls(OFFICIAL_DIST_BASE, &url, &version) {
+                            match super::fetch_sha256_manifest(
+                                manifest_client,
+                                &manifest_url,
+                                asset,
+                            )
+                            .await
+                            {
+                                Ok(hash) => {
+                                    found = Some(hash);
+                                    break;
+                                },
+                                Err(e) => {
+                                    tracing::warn!(
+                                        url = %manifest_url,
+                                        error = %e,
+                                        "node: checksum manifest unavailable"
+                                    );
+                                    last_error = Some(e);
+                                },
+                            }
+                        }
+                        match (found, last_error) {
+                            (Some(hash), _) => Some(hash),
+                            (None, Some(e)) => return Err(e),
+                            (None, None) => {
+                                return Err(AppError::Network("no checksum URL".into()));
+                            },
+                        }
+                    },
+                };
+                let Some(expected) = pick_checksum(pin_sha.as_deref(), manifest) else {
+                    return Err(AppError::Network("no checksum available".into()));
+                };
+                super::fetch_and_stage(&client, &url, MARKER_REL, &expected, &report).await
+            })
+        },
+    )
+    .await
+    {
+        Ok(staging) => staging,
+        Err(failure) => {
+            let err = if failure.cancelled {
+                AppError::Cancelled("node install cancelled".to_string())
+            } else {
+                let detail =
+                    format!("all node download sources failed: {}", failure.errors.join(" | "));
+                // 完整性失败不是网络问题：单独归类，避免前端把用户引向代理/换源。
+                if failure.integrity_failed {
+                    AppError::InvalidInput(detail)
+                } else {
+                    AppError::Network(detail)
+                }
+            };
             reporter.set_error(&err.to_string());
             return Err(err);
-        }
-        reporter.update(ProgressPhase::Installing, Some(10), 0, 100, false);
-        // 钉死版本用 baseline 哈希作为权威锚点（镜像清单不可信）；其余版本
-        // 先取官方 SHASUMS256.txt，官方不可达才退同源清单。两条路径都必须
-        // 有哈希，绝不无校验解压。
-        let manifest = match manifest_client.as_ref() {
-            None => None,
-            Some(manifest_client) => {
-                let asset = asset_name(url);
-                let mut found = None;
-                let mut last_error = None;
-                for manifest_url in manifest_urls(OFFICIAL_DIST_BASE, url, version) {
-                    match super::fetch_sha256_manifest(manifest_client, &manifest_url, asset).await
-                    {
-                        Ok(hash) => {
-                            found = Some(hash);
-                            break;
-                        },
-                        Err(e) => {
-                            tracing::warn!(url = %manifest_url, error = %e, "node: checksum manifest unavailable");
-                            last_error = Some(e);
-                        },
-                    }
-                }
-                match (found, last_error) {
-                    (Some(hash), _) => Some(hash),
-                    (None, Some(e)) => {
-                        errors.push(e.to_string());
-                        continue;
-                    },
-                    (None, None) => {
-                        errors.push(format!("{url}: no checksum URL"));
-                        continue;
-                    },
-                }
-            },
-        };
-        let Some(expected) = pick_checksum(cfg.sha256, manifest) else {
-            errors.push(format!("{url}: no checksum available"));
-            continue;
-        };
-        match super::fetch_and_stage(&client, url, MARKER_REL, &expected).await {
-            Ok(staged) => {
-                staging = Some(staged);
-                break;
-            },
-            Err(e) => {
-                tracing::warn!(url = %url, error = %e, "node: download source failed; trying next");
-                errors.push(format!("{url}: {e}"));
-            },
-        }
-    }
-    let Some(staging) = staging else {
-        let detail = format!("all node download sources failed: {}", errors.join(" | "));
-        // 完整性失败不是网络问题：单独归类，避免前端把用户引向代理/换源。
-        let err = if errors.iter().any(|e| e.contains("checksum mismatch")) {
-            AppError::InvalidInput(detail)
-        } else {
-            AppError::Network(detail)
-        };
-        reporter.set_error(&err.to_string());
-        return Err(err);
+        },
     };
     if reporter.is_cancelled() {
         let _ = std::fs::remove_dir_all(&staging);
@@ -327,7 +340,6 @@ pub async fn install(
         reporter.set_error(&err.to_string());
         return Err(err);
     }
-    reporter.update(ProgressPhase::Finalizing, Some(90), 90, 100, false);
     // rename/copy 是阻塞文件系统操作（大树跨卷复制可达数秒）：不得占运行时。
     let staging_for_adopt = staging.clone();
     let data_dir = cfg.data_dir.to_path_buf();

@@ -1,0 +1,7 @@
+{
+  "scopes": [
+    "env-provisioning",
+    "terminal-cursor",
+    "terminal-highlight"
+  ]
+}

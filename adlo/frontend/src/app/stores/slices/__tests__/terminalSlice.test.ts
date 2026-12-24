@@ -247,12 +247,19 @@ describe('terminalSlice', () => {
     expect(window.localStorage.getItem('adl:terminal.showPaneBorders')).toBe(JSON.stringify(false));
   });
 
-  it('setTerminalShowActiveHighlight toggles the flag and persists to the registry key', () => {
+  it('setTerminalShowActiveHighlight defaults off, toggles the flag, and persists to the registry key', () => {
     window.localStorage.clear();
     const { get } = createMockStore();
-    expect((get() as unknown as TerminalSlice).terminalShowActiveHighlight).toBe(true);
-    (get() as unknown as TerminalSlice).setTerminalShowActiveHighlight(false);
-    expect((get() as unknown as TerminalSlice).terminalShowActiveHighlight).toBe(false);
+    const state = get();
+    expect(state.terminalShowActiveHighlight).toBe(false);
+    state.setTerminalShowActiveHighlight(true);
+    expect(get().terminalShowActiveHighlight).toBe(true);
+    flushCrossSliceWrites();
+    expect(window.localStorage.getItem('adl:terminal.showActiveHighlight')).toBe(
+      JSON.stringify(true),
+    );
+    state.setTerminalShowActiveHighlight(false);
+    expect(get().terminalShowActiveHighlight).toBe(false);
     flushCrossSliceWrites();
     expect(window.localStorage.getItem('adl:terminal.showActiveHighlight')).toBe(
       JSON.stringify(false),

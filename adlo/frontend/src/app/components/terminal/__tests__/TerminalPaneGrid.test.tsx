@@ -54,7 +54,7 @@ function renderGrid(overrides: Overrides = {}) {
       maximizedPaneId={overrides.maximizedPaneId ?? null}
       layout={layout}
       showBorders={overrides.showBorders ?? true}
-      showActiveHighlight={overrides.showActiveHighlight ?? true}
+      showActiveHighlight={overrides.showActiveHighlight}
       dividerLabel="Resize pane"
       onColDividerPointerDown={onColDividerPointerDown}
       onRowDividerPointerDown={onRowDividerPointerDown}
@@ -284,17 +284,15 @@ describe('TerminalPaneGrid pane borders toggle', () => {
     ).toBe(true);
   });
 
-  it('showActiveHighlight 关：不渲染活动高亮框', () => {
+  it('showActiveHighlight 默认关，显式开时渲染覆盖层高亮框', () => {
+    const off = renderGrid({ panes: makePanes(2), activePaneId: 'p1' });
+    expect(off.container.querySelector('.adl-terminal-active-frame')).toBeNull();
+
     const { container } = renderGrid({
       panes: makePanes(2),
       activePaneId: 'p1',
-      showActiveHighlight: false,
+      showActiveHighlight: true,
     });
-    expect(container.querySelector('.adl-terminal-active-frame')).toBeNull();
-  });
-
-  it('showActiveHighlight 开（默认）：活动窗格渲染覆盖层高亮框', () => {
-    const { container } = renderGrid({ panes: makePanes(2), activePaneId: 'p1' });
     const activeWrapper = container.querySelectorAll('.adl-terminal-pane')[0];
     expect(activeWrapper.classList.contains('is-active')).toBe(true);
     expect(activeWrapper.querySelector('.adl-terminal-active-frame')).not.toBeNull();

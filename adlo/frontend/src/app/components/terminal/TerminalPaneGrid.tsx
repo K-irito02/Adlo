@@ -24,7 +24,7 @@ import type { FreeDragEdge } from '@features/terminal/useTerminalPaneLayout';
 import { useRevealScrollbar } from '@hooks/useRevealScrollbar';
 import type { TerminalPane } from '@stores/slices/terminalSliceTypes';
 
-export interface TerminalPaneGridProps {
+interface TerminalPaneGridProps {
   panes: TerminalPane[];
   activePaneId?: string;
   maximizedPaneId: string | null;
@@ -36,7 +36,7 @@ export interface TerminalPaneGridProps {
    * 默认为开（与 store 初始值/持久化回退一致，调用方显式透传亦可）。
    */
   showBorders?: boolean;
-  /** 活动窗格高亮总开关（更多操作 → 活动窗口高亮，关即无描边）。默认为开。 */
+  /** 活动窗格高亮总开关（更多操作 → 活动窗口高亮，关即无描边）。默认为关。 */
   showActiveHighlight?: boolean;
   /** 列/行边界线的可访问名称（i18n 注入；键盘调整尺寸未实现，仅提供标签）。 */
   dividerLabel: string;
@@ -88,7 +88,7 @@ export function TerminalPaneGrid({
   maximizedPaneId,
   layout,
   showBorders = true,
-  showActiveHighlight = true,
+  showActiveHighlight = false,
   dividerLabel,
   onColDividerPointerDown,
   onRowDividerPointerDown,

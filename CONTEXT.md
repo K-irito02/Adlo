@@ -119,7 +119,7 @@ dsh 与 OpenCode CLI 共用的版本内核，位于 `crates/harness-version/`：
 ### 环境依赖 (Env Dependency)
 应用运行所需的六项外部依赖：`node`、`git`、`bash`、`webview2`、`adlserver`、`netprobe`。由 `crates/adl-env/` 的 provider 检测/安装，状态经 adl-server 的 `GET /env/status` 暴露（`EnvStatus`：六依赖状态 + 任务快照 + `dataDir` + `dshReady`）。
 
-宿主副本与用户指定路径的**可用性**不只看状态：adl-server 启动、install/uninstall 成功、来源切换、设置指定路径时，会把对应目录做**依赖目录注入**（`adl-env::path_env::path_dirs` + `server::env_path`，ADR-0012），新终端、dsh 宿主拉起与内部 git 子进程因此真正使用该版本；既有 PTY 不回溯。`auto` 宿主优先、其次指定路径，`system/custom` 不静默回退到宿主（ADR-0007）。就绪计数与诊断单只统计可检测项（五个版本依赖 + 网络连通）；模型凭据是引导项，不参与计数。
+宿主副本与用户指定路径的**可用性**不只看状态：adl-server 启动、install/uninstall 成功、来源切换、设置指定路径时，会把对应目录做**依赖目录注入**（`adl-env::path_env::path_dirs` + `server::env_path`，ADR-0012），新终端、dsh 宿主拉起与内部 git 子进程因此真正使用该版本；既有 PTY 不回溯。`auto` 宿主优先、其次指定路径，`system/custom` 不静默回退到宿主（ADR-0007）。就绪计数与诊断单只统计可检测项（五个版本依赖 + 网络连通）；模型凭据是引导项，不参与计数。Node/Git 安装前会对候选下载源并发做 128 KiB Range 探测并按耗时排序，安装下载流式上报字节进度（无 `Content-Length` 仍推进 `done`），暂存成功后才切到落位阶段（ADR-0063）。
 
 ### 宿主托管 (Host Source)
 依赖的一种来源类型：由应用自己下载并安装到数据目录的副本（区别于系统已安装版本）。实际来源由 `auto`（宿主优先）/`system`/`host` 三种偏好解析，强制来源缺失时返回 `none` 而不静默降级。宿主版本由 `crates/adl-hosted/` 托管。
@@ -211,7 +211,7 @@ WebView2 的 `PreferredColorScheme` 在同一用户数据目录（UDF）会话�
 导入导出的实现落点：编解码纯函数 `app/features/bookmarks/bookmarkHtml.ts`，导出选择树 `collectExportTree.ts`，两个对话框与宿主 `BookmarkTransferDialogs.tsx`（挂在 `App.tsx`，菜单项只负责开关），落盘走通用能力 `shared/ipc/fileSave.ts`（Tauri `app_save_file` / dev 预览路由 `/file/save` / 浏览器 `Blob` 下载）。
 
 ### 终端 (Terminal)
-伪终端管理模块。桌面与浏览器模式均由 Rust `adl-server` 的终端引擎（`crates/server/src/terminal_engine.rs` + `crates/ghostty-vt`，libghostty-vt 1.1.0）解析和输出二进制渲染帧，前端 `TerminalView` 用自建 WebGL2 主渲染器 / Canvas2D 降级绘制（无 xterm.js 运行时回退）；浏览器模式要求 `adl-server` 可达，不可达时明确提示不可用。渲染器按整数设备像素网格、NEAREST 图集与几何矩形绘制块元素/受支持框线，支持宽字符 2 格反色光标、IME 预编辑末尾 caret 与 OSC 22 鼠标指针形状（`/pty` 控制事件 `mouseShape`）。桌面 PTY 的 Windows 宿主优先用随包 OpenConsole（`conpty.dll` + `OpenConsole.exe`，原始 VT 透传），加载失败回退 in-box conhost（ADR-0050）。终端查找为可配置命令 `terminal.search`（默认 `mod+alt+f`），快捷键与系统/IME 保留组合隔离见 ADR-0061。
+伪终端管理模块。桌面与浏览器模式均由 Rust `adl-server` 的终端引擎（`crates/server/src/terminal_engine.rs` + `crates/ghostty-vt`，libghostty-vt 1.1.0）解析和输出二进制渲染帧，前端 `TerminalView` 用自建 WebGL2 主渲染器 / Canvas2D 降级绘制（无 xterm.js 运行时回退）；浏览器模式要求 `adl-server` 可达，不可达时明确提示不可用。渲染器按整数设备像素网格、NEAREST 图集与几何矩形绘制块元素/受支持框线，支持宽字符 2 格反色光标、IME 预编辑末尾 caret 与 OSC 22 鼠标指针形状（`/pty` 控制事件 `mouseShape`）。桌面 PTY 的 Windows 宿主优先用随包 OpenConsole（`conpty.dll` + `OpenConsole.exe`，原始 VT 透传），加载失败回退 in-box conhost（ADR-0050）。终端查找为可配置命令 `terminal.search`（默认 `mod+alt+f`），快捷键与系统/IME 保留组合隔离见 ADR-0061。视图重挂/重新可见时引擎在 `SetHidden(false)` 重放当前 `scrollbar`（含 `mouseTracking`）与已宣布的 OSC 22 `mouseShape`，普通 shell 不广播隐式 `Text`；活动窗口高亮默认关闭，可手动开启并持久化（ADR-0062）。
 
 ### 变更引擎 (Change Engine)
 代码变更预览、应用、回滚、checkpoint 管理。位于 `crates/change-engine/`。

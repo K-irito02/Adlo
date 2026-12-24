@@ -20,6 +20,7 @@
 - [0011 OpenCode CLI 2.x 与 1.x 共用一套版本管理 UI](./0011-opencode-2x-package-line.md)
 - [0012 环境依赖通过进程级 PATH 注入生效](./0012-env-dependency-path-injection.md)
 - [0042 版本操作跨设置组存活；检查更新徽章双通道、提示单通道](./0042-harness-version-session-and-update-notice.md) — 状态按 opsKey 持久；最新预发布取桶首；提示按时间线择一、徽章并存；失败行内原因
+- [0063 环境依赖安装候选源测速排序与流式下载进度](./0063-environment-installer-source-probe-and-streaming-progress.md) — Node/Git 安装前并发 128 KiB Range 探测（4 s 超时）按实测耗时排序候选源；共享逐源尝试与错误归类；下载流式上报 `Installing 1..=89%`（未知长度保持 1% 且 `done` 递增）、`Finalizing 90% → 95%`
 
 ## 网络与来源
 
@@ -85,6 +86,7 @@
 - [0058 终端连续 resize 与滚动交互按 Ghostty 模型收敛](./0058-terminal-continuous-resize-and-smooth-scroll.md) — 去掉 120ms 冻结改为 rAF 连续合并；滚动条本地乐观浮点预览 + 行去重 + 松手确认；滚轮帧内聚合；WebGL2 图集 tile 级 texSubImage2D
 - [0059 终端光标闪烁、输入回底、拖拽增益与菜单外点关闭对齐 Ghostty 默认](./0059-terminal-cursor-blink-scroll-and-menu-behavior.md) — 后端默认 mode 12 开启；聚焦 600ms 闪烁、失焦静态空心、预编辑实心（预编辑 caret 表现由 0061 修订）；输入/粘贴回底而纯输出不回；滚动条 1.5× 增益；菜单外点用 pointerdown 捕获
 - [0061 终端快捷键隔离、输入协议与渲染几何补充决策](./0061-terminal-shortcut-isolation-input-and-rendering.md) — 终端查找默认 `mod+alt+f` 且系统/IME 保留组合拒绝录制、AltGraph 不匹配不录制；整数设备像素网格/NEAREST 图集/块元素与 `ARMS` 框线几何；IME 预编辑末尾 caret、宽字符 2 格反色光标、闪烁重置与 OSC 22 指针形状；dirty=0 光标帧/同步输出/win32 配对 release
+- [0062 终端控制状态可见性重放与活动窗口高亮默认关闭](./0062-terminal-control-replay-and-active-highlight-default.md) — 视图重新可见时重放 `mouseTracking` 与已宣布的 OSC 22 `mouseShape`，普通 shell 不广播隐式 `Text`；活动窗口高亮在 store/持久化回退/网格 prop 三处默认关闭，保留手动开启与显式持久化恢复
 
 ## 可观测性与诊断
 

@@ -90,7 +90,7 @@ export interface TerminalSlice {
   terminalNavigatorActiveWorkspaceId: string | null;
   /** 窗格边界线总开关（更多操作 → 边界线，默认开：均分见分割线、自由见窗格边框） */
   terminalShowPaneBorders: boolean;
-  /** 活动窗格高亮总开关（更多操作 → 活动窗口高亮，默认开，中性描边） */
+  /** 活动窗格高亮总开关（更多操作 → 活动窗口高亮，默认关，中性描边） */
   terminalShowActiveHighlight: boolean;
   /** 终端字号（更多操作 → 增大/减小字号，10–24，默认 13） */
   terminalFontSize: number;
@@ -151,7 +151,7 @@ export const createTerminalSlice = (
     terminalWorkspaceId: '',
     terminalNavigatorActiveWorkspaceId: null,
     terminalShowPaneBorders: true,
-    terminalShowActiveHighlight: true,
+    terminalShowActiveHighlight: false,
     terminalFontSize: TERMINAL_FONT_SIZE_DEFAULT,
     shellSelectorProfile: 'powershell',
 

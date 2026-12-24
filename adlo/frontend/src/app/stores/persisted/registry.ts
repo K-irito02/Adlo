@@ -227,7 +227,7 @@ const isSearchEngine = (item: Record<string, unknown>): boolean =>
 // 中心标签（Task 5）：kind 白名单 + refId string|null + createdAt number。
 // 与浏览器/终端条目同构 —— 逐项校验，畸形元素整体拒绝，避免渲染期才暴露。
 const CENTER_TAB_KINDS = ['launcher', 'browser', 'terminal'] as const;
-export const isCenterTabState = (item: Record<string, unknown>): boolean => {
+const isCenterTabState = (item: Record<string, unknown>): boolean => {
   if (typeof item.id !== 'string') {
     return false;
   }
@@ -1154,7 +1154,7 @@ export const registry = {
   'adl:terminal.showActiveHighlight': defineEntry<boolean>({
     key: 'adl:terminal.showActiveHighlight',
     field: 'terminalShowActiveHighlight',
-    fallback: true,
+    fallback: false,
     scope: 'global',
     read: readFlag,
   }),
