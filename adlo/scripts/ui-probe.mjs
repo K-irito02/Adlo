@@ -35,9 +35,13 @@
  *   # 长脚本从文件读；任意 JS 结果走 --eval-json / --eval-json-file（无需再塞 CSS 自定义属性）
  *   node scripts/ui-probe.mjs --url <url> --eval-file inject.js \
  *     --eval-json "({ height: document.body.scrollHeight })"
- *   # 冷启动 / 大依赖图：等应用挂载点而不是固定 --settle（Vite 首次编译可能超过 6s）
- *   node scripts/ui-probe.mjs --url <url> --wait-for "#app .adl-shell" \
+ *   # 冷启动 / 大依赖图：等真实内容锚点而不是固定 --settle（Vite 首次编译可能超过 6s）；
+ *   # 不要只等 #app .adl-shell（splash 期间它可能已是空壳）
+ *   node scripts/ui-probe.mjs --url <url> --wait-for "#app .adl-center-entry" \
  *     --eval-json-file probe.js
+ *   # 复用同一临时 profile（跨顺序调用保留已打开的终端/标签等应用状态；目录由调用方清理）
+ *   node scripts/ui-probe.mjs --url <url> --profile-dir "$env:TEMP\opencode\ui-probe-profile" \
+ *     --wait-for "#app .adl-center-terminal .adl-terminal-pane" --selector ... --props ...
  *   # 触屏 / 媒体特性（hover、pointer）+ 截图 + 未封装的原始 CDP（避免手写临时客户端）
  *   node scripts/ui-probe.mjs --attach 9334 --touch \
  *     --eval-json "matchMedia('(hover: none)').matches" --screenshot .review-diffs/touch.png
@@ -128,6 +132,7 @@ export function parseArgs(argv) {
     cdpCommands: [],
     cdpFile: "",
     screenshot: "",
+    profileDir: "",
     settle: 300,
     timeout: 60000,
     port: null,
@@ -208,6 +213,9 @@ export function parseArgs(argv) {
         break;
       case "--screenshot":
         options.screenshot = next();
+        break;
+      case "--profile-dir":
+        options.profileDir = next();
         break;
       case "--settle":
         options.settle = Number.parseInt(next(), 10);
@@ -600,9 +608,16 @@ async function main() {
   }
 
   let profileDir = null;
+  let removeProfileAfter = false;
   let child = null;
   if (!attach) {
-    profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "adl-ui-probe-"));
+    if (options.profileDir) {
+      profileDir = path.resolve(options.profileDir);
+      fs.mkdirSync(profileDir, { recursive: true });
+    } else {
+      profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "adl-ui-probe-"));
+      removeProfileAfter = true;
+    }
     child = spawn(
       browser,
       [
@@ -759,6 +774,10 @@ async function main() {
       );
       await delay(150);
     }
+    if (options.forcePseudos.length > 0 || options.hover || options.focus) {
+      // 伪类/焦点可能触发 CSS transition；等过渡结束后再读最终计算值。
+      await delay(350);
+    }
 
     const result = await evaluate(
       client,
@@ -827,7 +846,7 @@ async function main() {
       killBrowser(child);
       await delay(300);
     }
-    if (profileDir) {
+    if (profileDir && removeProfileAfter) {
       await removeProfile(profileDir);
     }
   }

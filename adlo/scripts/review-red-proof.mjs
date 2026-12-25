@@ -415,9 +415,12 @@ function removeLinkedDirectory(linkPath) {
 
 /**
  * Copy only the minimal working tree needed to run the test into a fresh temp
- * directory; link frontend node_modules rather than copying it. Script tests
- * only need `adlo/scripts`; frontend tests also copy `adlo/frontend` and Tauri
- * capability/config files.
+ * directory; link `node_modules` rather than copying it. Script tests only need
+ * `adlo/scripts`; frontend tests also copy `adlo/frontend` and Tauri files.
+ *
+ * pnpm workspace symlinks inside `node_modules` are relative (`../../../node_modules/.pnpm/...`),
+ * so the temp copy also links `tempAdlo/node_modules` -> real `adlo/node_modules`; without it
+ * Vite cannot resolve packages such as `@testing-library/jest-dom/vitest` from the temp path.
  */
 export function createIsolatedCopy(target, { tempRoot } = {}) {
   const root = tempRoot ?? mkdtempSync(path.join(tmpdir(), "adl-red-proof-"));
@@ -426,6 +429,10 @@ export function createIsolatedCopy(target, { tempRoot } = {}) {
     recursive: true,
     filter: (source) => path.basename(source) !== "node_modules",
   });
+  const realAdloNodeModules = path.join(ADLO_DIR, "node_modules");
+  if (existsSync(realAdloNodeModules)) {
+    linkDirectory(realAdloNodeModules, path.join(tempAdlo, "node_modules"));
+  }
   if (target.kind !== "frontend") {
     return { root, tempAdlo, tempFrontend: null };
   }
@@ -455,6 +462,7 @@ export function createIsolatedCopy(target, { tempRoot } = {}) {
 
 export function removeIsolatedCopy(copy) {
   if (!copy) return;
+  removeLinkedDirectory(path.join(copy.root, "adlo", "node_modules"));
   if (copy.tempFrontend) {
     removeLinkedDirectory(path.join(copy.tempFrontend, "node_modules"));
   }
@@ -483,6 +491,22 @@ export function applyRevertPlan(copy, plan, baseRef) {
     );
     writeFileSync(target, result.text, "utf8");
   }
+}
+
+/**
+ * A RED result requires an executed failing test. Collection/setup failures
+ * (unresolved imports, `Tests no tests`, `No test found`) are tool errors and
+ * do not count as regression protection.
+ */
+export function hasExecutedTestFailure(targetKind, status, output) {
+  if (status === 0) return false;
+  const text = String(output ?? "");
+  if (/No test found/i.test(text)) return false;
+  if (/Failed to resolve import|Failed to load url|Tests\s+no tests\b/i.test(text)) return false;
+  if (targetKind === "frontend") {
+    return /Tests\s+[^\r\n]*\b[1-9]\d*\s+failed\b/i.test(text);
+  }
+  return true;
 }
 
 export function runRedProof({
@@ -522,7 +546,7 @@ export function runRedProof({
       revertFiles: plan.map((entry) => entry.file),
       status: result.status ?? 1,
       output,
-      red: (result.status ?? 1) !== 0 && !/No test found/i.test(output),
+      red: hasExecutedTestFailure(target.kind, result.status ?? 1, output),
     };
   } finally {
     removeIsolatedCopy(copy);
@@ -587,7 +611,7 @@ function main() {
       return;
     }
     console.log(
-      `[review:red-proof] FAIL: ${result.testFile}${nameFilter} still passed after isolated revert (${result.base}) of ${reverted}; no regression protection`,
+      `[review:red-proof] FAIL: ${result.testFile}${nameFilter} did not fail a test assertion after isolated revert (${result.base}) of ${reverted} (passed or tests did not execute); no regression protection`,
     );
     console.log(result.output.trim().slice(-2000));
     process.exitCode = 1;

@@ -9,7 +9,7 @@ alwaysApply: true
 
 - 架构底座：Rust + Tauri 2.x 桌面壳、SQLite 持久化、安全边界（capability 白名单）、双端一致（Tauri / 浏览器预览（http 优先）/ Mock 四端桥接）
 - 工作区：多工作区管理、文件树、大纲解析、搜索、Git 可视化、补丁预览/应用/回滚、快照
-- 终端：libghostty-vt 终端引擎（Rust）+ 自建 WebGL2/Canvas2D 渲染器，多会话 PTY + 一个终端标签内多终端窗格（各窗格独立 PTY、数量无上限；Kitty Graphics、查找栏、无障碍语义层、WebLinks、均分/自由布局（切分树保拓扑、恢复自动布局均分）、四向分屏（增加终端按钮四象限直点 / `Alt+Shift+方向键` 仅终端上下文）、比例与自由像素拖拽、卷帘门裁剪、自定义布局卡片：交换位置/双击标注）；浏览器模式要求 `adl-server` 可达
+- 终端：libghostty-vt 终端引擎 + 多窗格布局（均分/自由、四向分屏、恢复自动布局、自定义布局卡片）；详见 [terminal.md](../../docs/architecture/features/terminal.md)
 - 编辑器：CodeMirror + 文件预览 + 差异查看器（inline/side-by-side）
 - 内置浏览器：Tauri WebView / iframe 双模式、标签/书签/历史/下载、站点元数据缓存
 - harness 宿主集成：进程托管、内嵌与系统版本管理、下载源/镜像配置、独立 WebView2 子窗口 / iframe 宿主渲染

@@ -27,7 +27,7 @@
    - **未跟踪文件：** 脚本已 `git add -N`；手工执行必须先做，否则快照漏审。
    - **临时文件守卫：** 未跟踪的纯数字名 / `.tmp/.log/.out/.bak` 会被拒绝；临时脚本 / 输出放 `$env:TEMP` 或 `.review-diffs/tmp/`；确需纳入用 `--allow-untracked`。
    - **绝对断言门控：** 新增注释含「必然 / 永远 / always / never…」会生成 `claims-<phase>-rev<N>.md` + `claims-ack-<phase>-rev<N>.md`；逐条标 `[x]` 并写证据 / 降级措辞后脚本才放行。`--allow-claims` 只在每条断言都已由代码 / 测试证明时使用。
-   - **新用例门控：** 见简报 §1（`tests-ack-…`）。填 ack 前先跑 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file>` 或 `--revert-hunk <file>:<hunk|start-end>` 验证回退后 RED；脚本在隔离临时副本中运行，不改活工作树、不再持工作树锁，可与其它门禁并行（默认输出只含摘要与 reverted line ranges，`--verbose` 看逐文件 diff 名）。
+   - **新用例门控：** 见简报 §1（`tests-ack-…`）。填 ack 前先跑 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file>` 或 `--revert-hunk <file>:<hunk|start-end>` 验证回退后 RED；脚本在隔离临时副本中运行，不改活工作树、不再持工作树锁，可与其它门禁并行（默认输出只含摘要与 reverted line ranges，`--verbose` 看逐文件 diff 名）。RED 必须来自真实失败断言：`Tests no tests`、`Failed to resolve import` 等收集/依赖错误会判为非 RED（若复现工具环境问题，先修工具再重跑）。
 3. 子代理只读快照；终端 `git diff` 由主代理执行。每轮修复后 rev 递增并重生成**该阶段最新快照**；门控只校验每个文件在本阶段的最新 rev（历史 rev 无需重生）。复审看最新完整 diff（不看增量、不复用旧快照）。派发时给 `manifest-<phase>-rev<N>.md` 路径。
    - **目录消失降级：** 若 `.review-diffs/` 生成后消失（观察到的环境清理/同步现象），不要重复生成覆盖证据；改用 `--out "$env:TEMP\opencode\review-diffs-<phase>-rev<N>"` 生成稳定快照，报告同目录，`check-review-gate` / `archive-review-reports` 传 `--dir <该目录>`，并在进度文件记录实际目录与现象。
 

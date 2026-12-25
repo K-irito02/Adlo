@@ -1,14 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, lstatSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   buildTestInvocation,
+  createIsolatedCopy,
   formatLineRange,
+  hasExecutedTestFailure,
   parseArgs,
   parseDiffHunks,
   parseRevertHunkSpec,
+  removeIsolatedCopy,
   resolveTestTarget,
   revertHunksInText,
 } from "./review-red-proof.mjs";
+
+const SCRIPTS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const ADLO_DIR = path.resolve(SCRIPTS_DIR, "..");
 
 test("parses the red-proof test, revert list and optional filters", () => {
   const options = parseArgs([
@@ -143,4 +152,45 @@ test("rejects a stale hunk instead of corrupting the isolated copy", () => {
     () => revertHunksInText("different\n", hunks, [{ hunk: hunks[0] }]),
     /no longer matches the working file/,
   );
+});
+
+test("counts only executed failing tests as RED, not collection or setup errors", () => {
+  assert.equal(
+    hasExecutedTestFailure("frontend", 1, "Test Files  1 failed (1)\n Tests  1 failed (1)"),
+    true,
+  );
+  assert.equal(hasExecutedTestFailure("frontend", 0, "Tests  1 passed (1)"), false);
+  assert.equal(
+    hasExecutedTestFailure(
+      "frontend",
+      1,
+      'Test Files  1 failed (1)\n Tests  no tests\nError: Failed to resolve import "@testing-library/jest-dom/vitest"',
+    ),
+    false,
+  );
+  assert.equal(
+    hasExecutedTestFailure("frontend", 1, "Test Files 1 failed (1)\n Tests  no tests"),
+    false,
+  );
+  assert.equal(hasExecutedTestFailure("frontend", 1, "No test found in suite"), false);
+  assert.equal(hasExecutedTestFailure("node-test", 1, "✖ sample test failed"), true);
+  assert.equal(hasExecutedTestFailure("node-test", 0, "pass 1"), false);
+});
+
+test("isolated copy links adlo/node_modules so pnpm relative symlinks resolve and cleans it up", () => {
+  const realAdloNodeModules = path.join(ADLO_DIR, "node_modules");
+  assert.ok(existsSync(realAdloNodeModules), "adlo/node_modules must exist for this test");
+  const target = resolveTestTarget("adlo/scripts/review-red-proof.test.mjs");
+  const copy = createIsolatedCopy(target);
+  const linked = path.join(copy.tempAdlo, "node_modules");
+  try {
+    assert.ok(existsSync(linked), "temp adlo/node_modules should be linked");
+    assert.ok(
+      lstatSync(linked).isSymbolicLink(),
+      "temp adlo/node_modules should be a symlink/junction",
+    );
+  } finally {
+    removeIsolatedCopy(copy);
+  }
+  assert.equal(existsSync(copy.root), false);
 });

@@ -107,6 +107,21 @@ describe("check-stale-terms", () => {
     }
   });
 
+  it("catches retired terminal layout model identifiers and wording", () => {
+    for (const sample of [
+      "terminalReorderPanes(tabId, order)",
+      "reorderPaneIds(panes, from, to)",
+      "handleReorderPanes(from, to)",
+      "const rect = layout.rects[pane.id];",
+      "el.style.setProperty('--adl-term-col-0', '0.5')",
+      "// 默认布局：equal + 旧式自动网格树",
+      "// 恢复自动布局时按此顺序行主序排布",
+    ]) {
+      const violations = scanText(sample, "sample.ts");
+      assert.ok(violations.length > 0, `${sample} should be flagged`);
+    }
+  });
+
   it("supports --grep for semantic-flip old phrasing sweeps", () => {
     const local = new RegExp("未列入.*追加");
     assert.equal(scanPattern("// 未列入的插件按登记表顺序追加。", "sample.ts", local).length, 1);

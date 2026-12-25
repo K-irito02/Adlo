@@ -333,6 +333,19 @@ test("buildProbeResult keeps the json key when requested even for undefined", ()
   );
 });
 
+test("parseArgs accepts a reusable profile directory for sequential probes", () => {
+  const options = parseArgs([
+    "--url",
+    "http://x",
+    "--selector",
+    ".a",
+    "--profile-dir",
+    "temp/opencode/ui-probe-profile",
+  ]);
+  assert.equal(options.profileDir, "temp/opencode/ui-probe-profile");
+  assert.equal(parseArgs(["--url", "http://x", "--selector", ".a"]).profileDir, "");
+});
+
 test("parseArgs accepts touch, raw CDP commands and screenshots", () => {
   const options = parseArgs([
     "--attach",

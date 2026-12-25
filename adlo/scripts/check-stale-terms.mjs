@@ -150,6 +150,34 @@ export const STALE_TERMS = [
     term: "local test builds default off",
     hint: "removed wording; local test builds default-on (ADR 0060)",
   },
+  {
+    term: "terminalReorderPanes",
+    hint: "removed; custom layout swaps pane positions instead of reordering",
+  },
+  {
+    term: "reorderPaneIds",
+    hint: "removed; custom layout swaps pane positions instead of reordering",
+  },
+  {
+    term: "handleReorderPanes",
+    hint: "removed; custom layout swaps pane positions instead of reordering",
+  },
+  {
+    term: "layout.rects",
+    hint: "removed; derive geometry from layout tree/freeRects via layoutRects",
+  },
+  {
+    term: "--adl-term-",
+    hint: "removed preview CSS variables; apply tree preview inline geometry directly",
+  },
+  {
+    term: "旧式自动网格",
+    hint: "removed wording; defaultPaneLayout is the current automatic grid",
+  },
+  {
+    term: "按此顺序行主序",
+    hint: "removed wording; restore auto layout equalizes the preserved split tree",
+  },
 ];
 
 export function scanText(text, file = "<memory>") {
