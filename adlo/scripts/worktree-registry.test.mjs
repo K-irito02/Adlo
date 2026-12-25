@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   activeClaimMessages,
   blockingClaims,
+  closeActiveSessions,
   depsState,
   formatAge,
   formatForeignSession,
@@ -212,6 +213,47 @@ test("readActiveSessions marks stale at exactly the 24h boundary", () => {
       false,
     );
     assert.equal(readActiveSessions(worktree, touched.getTime() + STALE_AFTER_MS)[0].stale, true);
+  } finally {
+    fs.rmSync(pool, { recursive: true, force: true });
+  }
+});
+
+test("closeActiveSessions closes only active entries of the target worktree and branch", () => {
+  const pool = fs.mkdtempSync(path.join(os.tmpdir(), "adl-registry-close-"));
+  try {
+    const slot1 = path.join(pool, "slot-1");
+    const slot2 = path.join(pool, "slot-2");
+    const sessions = path.join(pool, ".sessions");
+    fs.mkdirSync(path.join(slot1), { recursive: true });
+    fs.mkdirSync(slot2, { recursive: true });
+    fs.mkdirSync(sessions, { recursive: true });
+    const write = (name, record) =>
+      fs.writeFileSync(path.join(sessions, `${name}.json`), JSON.stringify(record), "utf8");
+    write("mine", { session: "mine", status: "active", worktree: slot1, branch: "slot-1" });
+    write("other-branch", {
+      session: "other-branch",
+      status: "active",
+      worktree: slot1,
+      branch: "slot-x",
+    });
+    write("other-worktree", {
+      session: "other-worktree",
+      status: "active",
+      worktree: slot2,
+      branch: "slot-2",
+    });
+    write("done", { session: "done", status: "done", worktree: slot1, branch: "slot-1" });
+
+    const closed = closeActiveSessions(slot1, { branch: "slot-1", status: "done" });
+    assert.deepEqual(
+      closed.map((entry) => entry.name),
+      ["mine.json"],
+    );
+    const read = (name) => JSON.parse(fs.readFileSync(path.join(sessions, `${name}.json`), "utf8"));
+    assert.equal(read("mine").status, "done");
+    assert.equal(read("other-branch").status, "active");
+    assert.equal(read("other-worktree").status, "active");
+    assert.equal(read("done").status, "done");
   } finally {
     fs.rmSync(pool, { recursive: true, force: true });
   }

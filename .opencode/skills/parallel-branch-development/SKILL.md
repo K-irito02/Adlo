@@ -197,6 +197,7 @@ pnpm run check:all        # 提交前与合并后都跑（含前端 check:full�
 
 - 只在自己的工作树、自己的分支提交；`git add` 前先 `git status`。
 - 格式：`type(scope): summary`，scope ∈ `core/frontend/rust/stores/browser/terminal/ipc/docs/deps/tooling`。
+- **提交后自动收口**：`.husky/post-commit` 调用 `worktree:session auto-close` 把当前工作树分支的活动会话置 `done`（不再依赖人工记得收口）；若还要在同一 slot 分支继续提交代码，先重新 `worktree:session -- claim <name>`。
 - **禁止在分支工作树内写入多分支共享且被 git 跟踪的记忆/笔记类目录**（多分支并行必然冲突）。分支结论写入会话注册表 `notes` 或提交信息，长期记忆只在主工作树维护。
 
 ### 5.2 合并（主工作树执行，一次一个分支）
@@ -210,6 +211,7 @@ pnpm --dir "$ROOT/adlo" run check:repo
 pnpm --dir "$ROOT/adlo" run check:all
 ```
 
+- **对齐 / 推送自动收口**：`worktree:align` 成功后把各对齐分支的活动会话置 `merged`（main 分支记 `done`）；`push:both` 推送成功后把已推送目标分支的活动会话置 `done`。提交后同样由 post-commit 自动收口当前分支。
 - **对齐（推荐单命令）：** `pnpm --dir adlo run worktree:align -- main slot-1 slot-2` 会串行把领先分支 ff 到 main、再把 main ff 到其余槽位，校验各树干净且同 SHA，并跑 `skills:worktrees:sync` / `check:skills-worktrees`；加 `--verify` 会在 main 工作树补跑 `check:repo`。不要并行调用多个 `git merge`（main 未更新时另一槽位会空跑）。
 - 大仓合并加 `--quiet`；摘要用 `git show --shortstat --oneline -1`。
 - 永不自动 push（推送由用户执行或明确批准）。
@@ -261,7 +263,7 @@ Windows 长路径导致 `worktree remove` 失败时见 [`references/troubleshoot
 
 位置 `$WT_ROOT/.sessions/<session>.json`（目录不存在先 `New-Item -ItemType Directory -Force`）；**只写自己的文件，永不改别人的**。工作树占用以“存在 `status: active`、目录相同且未 stale（文件 mtime 距今 < 24h）”为判据；stale 的他人 active claim 只打印 NOTE，不阻塞。
 
-登记/收口：`pnpm --dir adlo run worktree:session -- claim <name>` / `close <name> --status merged|done`；提交前 `check` 会拒绝分支不一致的活动会话。派发会提交的子代理时把登记 `owner` 交给它（仅 commit 设 `OPENCODE_SESSION_ID=<owner>`，或主代理提交），见 [subagent-commit.md](./references/subagent-commit.md)。
+登记/收口：`pnpm --dir adlo run worktree:session -- claim <name>` / `close <name> --status merged|done`；提交前 `check` 会拒绝分支不一致的活动会话。**自动收口**：post-commit（当前工作树分支 → `done`）、`worktree:align`（各对齐分支 → slot `merged` / main `done`）、`push:both`（已推送目标分支 → `done`）会自动关闭对应 active 登记；需要提前放弃或补收口仍可手工 `close <name> --status done --note …`。派发会提交的子代理时把登记 `owner` 交给它（仅 commit 设 `OPENCODE_SESSION_ID=<owner>`，或主代理提交），见 [subagent-commit.md](./references/subagent-commit.md)。
 
 ```json
 {
@@ -329,6 +331,7 @@ stale 定义统一为注册表文件 mtime 距今 ≥ 24h（`STALE_AFTER_MS` 唯
 $WT = "$WT_ROOT/<name>"                  # 换成自己的工作树
 git -C "$WT" status --porcelain       # 干净，或已明确告知遗弃内容
 pnpm --dir adlo run worktree:session -- close <name> --status merged|done  # 更新注册表，notes 写遗留项
+# 提交 / worktree:align / push:both 已自动收口时无需重复 close：先核对无残留 active（worktree:env -- --all）
 # 报告：工作树、分支、变更范围、验证结果、推送状态（R1–R3）
 ```
 

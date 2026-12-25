@@ -1,0 +1,9 @@
+#!/bin/sh
+# post-commit: auto-close the active worktree session entry for this branch.
+# Keeps agents from leaving .sessions/<name>.json active after commit / push.
+set -e
+ROOT="$(git rev-parse --show-toplevel)"
+# In linked worktrees git injects GIT_DIR; child processes must not operate on the wrong worktree.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
+SHA="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+node "$ROOT/adlo/scripts/worktree-session.mjs" auto-close --status done --note "auto-closed after commit $SHA" || true

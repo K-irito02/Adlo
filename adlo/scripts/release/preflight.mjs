@@ -236,6 +236,19 @@ export function collectPreflight({
     );
   }
   if (!git.branch || git.branch === "HEAD") blockers.push("Git branch is detached or missing");
+  else if (git.branch !== "main") {
+    blockers.push(
+      `release commands must run in the main worktree on branch "main" ` +
+        `(current branch: ${git.branch}); switch to the main worktree and rerun`,
+    );
+  }
+  if (git.isMainWorktree === false) {
+    blockers.push(
+      `release commands must run in the main worktree on branch "main" ` +
+        `(current worktree is not ${git.mainWorktree ?? "the main worktree"}); ` +
+        "switch to the main worktree and rerun",
+    );
+  }
   if (git.dirty) blockers.push("working tree is dirty");
   if (!git.remotes?.origin) blockers.push("missing origin remote");
   if (!git.remotes?.gitee) blockers.push("missing gitee remote");

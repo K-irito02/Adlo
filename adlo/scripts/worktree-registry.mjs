@@ -236,4 +236,66 @@ export function summarizeSessions(sessions) {
   return `${sessions.length} active${suffix}`;
 }
 
+/**
+ * 自动收口：把指定工作树（及分支）上的 `active` 会话登记改为 `done` / `merged`。
+ *
+ * 触发入口：post-commit（提交后）、`worktree:align`（对齐后）、`push:both`（推送后）。
+ * 只改本机注册表文件；返回已收口条目供调用方打印。
+ */
+export function closeActiveSessions(worktreePath, options = {}) {
+  const status = options.status ?? "done";
+  if (!["done", "merged"].includes(status)) {
+    throw new Error(`invalid session closure status: ${status} (expected done or merged)`);
+  }
+  const target = path.resolve(worktreePath).toLowerCase();
+  const dir = sessionsDirFor(worktreePath);
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const stamp = (options.now ?? new Date()).toISOString();
+  const closed = [];
+  for (const name of names) {
+    if (!name.endsWith(".json")) {
+      continue;
+    }
+    const file = path.join(dir, name);
+    let record;
+    try {
+      record = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      continue;
+    }
+    if (record?.status !== "active") {
+      continue;
+    }
+    if (
+      typeof record.worktree !== "string" ||
+      path.resolve(record.worktree).toLowerCase() !== target
+    ) {
+      continue;
+    }
+    if (options.branch && record.branch && record.branch !== options.branch) {
+      continue;
+    }
+    record.status = status;
+    record.endedAt = stamp;
+    if (options.note) {
+      record.closure = options.note;
+    }
+    if (status === "merged") {
+      record.mergedAt = stamp;
+      record.mergedInto = options.mergedInto ?? "main";
+      if (options.mergeCommit) {
+        record.mergeCommit = options.mergeCommit;
+      }
+    }
+    fs.writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`, "utf8");
+    closed.push({ name, file, record });
+  }
+  return closed;
+}
+
 export { STALE_AFTER_MS };

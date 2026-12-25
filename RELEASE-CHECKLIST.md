@@ -34,8 +34,8 @@
 
 ## 3. 版本与构建
 
-- [ ] 版本号升位并保持一致：`pnpm --dir adlo run release:bump -- X.Y.Z` 一次改三处
-      （`tauri.conf.json` + 两个 `package.json`；`Cargo.toml` workspace 版本是 crate 版本，不动）
+- [ ] 版本号升位并保持一致（仅正式发布；本地测试包 `release:build:local` 保持当前版本、不 bump）：`pnpm --dir adlo run release:bump -- X.Y.Z` 一次改三处
+      （`tauri.conf.json` + 两个 `package.json`；`Cargo.toml` workspace 版本是 crate 版本，不动）；正式发布与本地测试构建都在 `main` 工作树分支执行
 - [ ] 应用内「关于」页显示的版本与安装包版本一致
 - [ ] 应用图标若已更新：`src-tauri/icons/128x128.png` 与 `adlo/frontend/public/adlo-icon.png`（关于页）同步替换
 - [ ] 生产构建用 **`pnpm --dir adlo run release:build`**（NSIS + 签名；需要

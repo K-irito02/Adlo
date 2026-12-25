@@ -176,3 +176,47 @@ test("help commands and --help request usage output", () => {
   }
   assert.equal(parseArgs(["claim", "x", "--help"]).help, true);
 });
+
+test("auto-close closes the current worktree branch's active session and records closure", () => {
+  const fixture = makeSessionWorktree();
+  try {
+    writeSessionClaim(fixture, { session: "old" });
+    const result = runSessionCommand(fixture, [
+      "auto-close",
+      "--status",
+      "done",
+      "--note",
+      "auto-closed after commit abc1234",
+    ]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /auto-closed old as done on slot-test/);
+    const record = JSON.parse(fs.readFileSync(path.join(fixture.sessions, "old.json"), "utf8"));
+    assert.equal(record.status, "done");
+    assert.equal(record.closure, "auto-closed after commit abc1234");
+    assert.ok(record.endedAt);
+  } finally {
+    fs.rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("auto-close merged status stores merge metadata", () => {
+  const fixture = makeSessionWorktree();
+  try {
+    writeSessionClaim(fixture, { session: "old" });
+    const result = runSessionCommand(fixture, [
+      "auto-close",
+      "--status",
+      "merged",
+      "--merge-commit",
+      "abc1234",
+    ]);
+    assert.equal(result.status, 0, result.stderr);
+    const record = JSON.parse(fs.readFileSync(path.join(fixture.sessions, "old.json"), "utf8"));
+    assert.equal(record.status, "merged");
+    assert.equal(record.mergedInto, "main");
+    assert.equal(record.mergeCommit, "abc1234");
+    assert.ok(record.mergedAt);
+  } finally {
+    fs.rmSync(fixture.base, { recursive: true, force: true });
+  }
+});

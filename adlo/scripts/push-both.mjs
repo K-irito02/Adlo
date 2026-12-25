@@ -28,6 +28,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { closeActiveSessions, listWorktrees } from "./worktree-registry.mjs";
 
 const REMOTES = ["origin", "gitee"];
 export const BACKLOG_WARNING_THRESHOLD = 20;
@@ -278,6 +279,32 @@ function reportPushOutput(label, result) {
   }
 }
 
+/** 推送成功后自动收口各目标分支的活动会话登记（对应工作树已推到远端）。 */
+function autoClosePushedSessions(repoRoot, targets, shas) {
+  try {
+    const byBranch = new Map(
+      listWorktrees(repoRoot)
+        .filter((entry) => entry.branch)
+        .map((entry) => [entry.branch, entry.path]),
+    );
+    for (const branch of targets) {
+      const worktreePath = byBranch.get(branch);
+      if (!worktreePath) continue;
+      const sha = shas.get(branch) ?? "";
+      const closed = closeActiveSessions(worktreePath, {
+        branch,
+        status: "done",
+        note: `auto-closed after push:both @ ${sha.slice(0, 9)}`,
+      });
+      for (const entry of closed) {
+        console.log(`[push:both] auto-closed session ${entry.record.session} on ${branch} -> done`);
+      }
+    }
+  } catch (error) {
+    console.warn(`[push:both] WARN session auto-close failed: ${error.message}`);
+  }
+}
+
 function main() {
   const argv = process.argv.slice(2);
   if (argv.includes("--help") || argv.includes("-h")) {
@@ -344,6 +371,7 @@ function main() {
   if (failed) {
     process.exit(1);
   }
+  autoClosePushedSessions(repoRoot, targets, shas);
   if (shouldWatchCi(argv, targets)) {
     const targetSha = shas.get(targets[0]);
     const branch = targets.includes("main") ? "main" : null;

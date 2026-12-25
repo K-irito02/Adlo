@@ -5,6 +5,7 @@
  *   pnpm --dir adlo run worktree:session -- list
  *   pnpm --dir adlo run worktree:session -- claim skills-refresh-2026-11-22 --scope "adlo/scripts/**"
  *   pnpm --dir adlo run worktree:session -- close skills-refresh-2026-11-22 --status merged --merge-commit <sha>
+ *   pnpm --dir adlo run worktree:session -- auto-close --note "auto-closed after commit <sha>"
  *   pnpm --dir adlo run worktree:session -- check
  *
  * The registry lives outside the repo at `<root>-worktrees/.sessions/*.json`.
@@ -18,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   blockingClaims,
+  closeActiveSessions,
   formatAge,
   readActiveSessions,
   sessionsDirFor,
@@ -137,6 +139,11 @@ function printUsage() {
       "    --merged-into <branch>     default main",
       "    --merge-commit <sha>       optional",
       "    --note <text>              closure note",
+      "  auto-close                   close the current worktree branch's active session(s)",
+      "    --status done|merged       default done",
+      "    --merged-into <branch>     default main",
+      "    --merge-commit <sha>       optional",
+      "    --note <text>              closure note",
       "  check                        fail if a non-stale active entry names another branch",
     ].join("\n"),
   );
@@ -229,6 +236,31 @@ function close(options) {
   );
   for (const line of remainingActiveHint(remaining)) {
     console.log(line);
+  }
+}
+
+/** 自动收口当前工作树分支的活动会话登记（提交/对齐/推送后的收尾入口）。 */
+function autoClose(options) {
+  if (!["done", "merged"].includes(options.status)) {
+    throw new Error(`invalid --status: ${options.status} (expected done or merged)`);
+  }
+  const { toplevel, branch, slot } = currentWorktree();
+  const closed = closeActiveSessions(toplevel, {
+    branch,
+    status: options.status,
+    mergedInto: options.mergedInto,
+    mergeCommit: options.mergeCommit,
+    note: options.note ?? `auto-closed on ${branch}`,
+  });
+  if (closed.length === 0) {
+    console.log(`[worktree:session] no active session to auto-close on ${branch} (${slot})`);
+    return;
+  }
+  for (const entry of closed) {
+    console.log(
+      `[worktree:session] auto-closed ${entry.record.session} as ${entry.record.status} ` +
+        `on ${branch} -> ${entry.file}`,
+    );
   }
 }
 
@@ -389,6 +421,8 @@ function main() {
       claim(options);
     } else if (options.command === "close") {
       close(options);
+    } else if (options.command === "auto-close") {
+      autoClose(options);
     } else if (options.command === "check") {
       check();
     } else {

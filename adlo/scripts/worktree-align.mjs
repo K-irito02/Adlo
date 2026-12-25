@@ -17,7 +17,7 @@ import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { parseWorktreePorcelain } from "./worktree-registry.mjs";
+import { closeActiveSessions, parseWorktreePorcelain } from "./worktree-registry.mjs";
 
 export function formatVerifyFailure(output, logPath, maxLines = 40) {
   const tail = output.trim().split(/\r?\n/).filter(Boolean).slice(-maxLines).join("\n");
@@ -125,6 +125,33 @@ function isClean(worktreePath) {
   return result.status === 0 && (result.stdout ?? "").trim() === "";
 }
 
+/** 对齐后自动收口：slot 分支记 merged（并入 main），main 记 done。 */
+function autoCloseAlignedSessions(branches, byBranch, mainBranch, sha) {
+  for (const branch of branches) {
+    const worktreePath = byBranch.get(branch);
+    if (!worktreePath) continue;
+    const status = branch === mainBranch ? "done" : "merged";
+    try {
+      const closed = closeActiveSessions(worktreePath, {
+        branch,
+        status,
+        mergedInto: mainBranch,
+        mergeCommit: sha,
+        note: `auto-closed after worktree:align @ ${sha.slice(0, 9)}`,
+      });
+      for (const entry of closed) {
+        console.log(
+          `[worktree:align] auto-closed session ${entry.record.session} on ${branch} -> ${status}`,
+        );
+      }
+    } catch (error) {
+      console.warn(
+        `[worktree:align] WARN session auto-close failed on ${branch}: ${error.message}`,
+      );
+    }
+  }
+}
+
 function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
@@ -200,6 +227,7 @@ function main() {
       throw new Error(`worktree for ${branch} is dirty after merge`);
     }
   }
+  autoCloseAlignedSessions(branches, byBranch, mainBranch, chosen.sha);
   console.log(`[worktree:align] OK (${branches.join(", ")} @ ${chosen.sha.slice(0, 9)})`);
   const tip = git(["show", "--shortstat", "--oneline", "-1"], mainPath);
   if (tip.status === 0 && (tip.stdout ?? "").trim()) {

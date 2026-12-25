@@ -151,6 +151,29 @@ const cleanInput = () => ({
   network: { ok: true, results: [], failures: [] },
 });
 
+test("blocks release preflight outside the main worktree branch", () => {
+  const slotBranch = cleanInput();
+  slotBranch.git.branch = "slot-1";
+  const branchResult = collectPreflight(slotBranch);
+  assert.equal(branchResult.ok, false);
+  assert.ok(
+    branchResult.blockers.some(
+      (blocker) => blocker.includes('branch "main"') && blocker.includes("current branch: slot-1"),
+    ),
+  );
+
+  const slotWorktree = cleanInput();
+  slotWorktree.git.isMainWorktree = false;
+  slotWorktree.git.mainWorktree = "E:/wt/SourceWorkspace";
+  const worktreeResult = collectPreflight(slotWorktree);
+  assert.equal(worktreeResult.ok, false);
+  assert.ok(
+    worktreeResult.blockers.some(
+      (blocker) => blocker.includes("main worktree") && blocker.includes("E:/wt/SourceWorkspace"),
+    ),
+  );
+});
+
 test("collects a clean preflight with stale artifacts as warnings", () => {
   const result = collectPreflight(cleanInput());
   assert.equal(result.ok, true);

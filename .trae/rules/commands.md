@@ -22,11 +22,11 @@ alwaysApply: false
 | `pnpm run demo:heavy:start\|refresh\|stop` | 重型差异演示：`start` 从 HEAD 生成演示 lockfile，`refresh` 在 pnpm 自动修复后重新应用，`stop` 还原；只改 `adlo/pnpm-lock.yaml`，非演示改动时拒绝覆盖 |
 | `pnpm run prototype:serve` / `prototype:stop` | 起/停原型静态服务（根目录 `adlo/frontend/`；端口按工作树派生：主工作树 5200，`slot-N` → 5200+N，被占硬失败不放宽，`ADL_PROTOTYPE_PORT` 可覆盖）；运行登记写 `adlo/.adl-instance/prototype-server.json`，`dev:status` 显示、`dev:stop` 一并停止 |
 | `pnpm run worktree:env` | 输出并行开发所需的 `[ENV]` 快照（分支 / base / dirty / instance / hooks / graph / 会话占用）；他人**非 stale** 的 active claim 阻塞（退出码 2），stale claim（注册表 mtime ≥ 24h）只打印 NOTE 不阻塞；加 `-- --all` 追加 `[WORKTREES]` 全仓对照表（含 `skills` 对齐状态列，漂移时提示 `skills:worktrees:sync`） |
-| `pnpm run worktree:align -- main slot-1 slot-2 [--verify]` | 串行 `merge --ff-only` 对齐分支并同步技能副本；`--verify` 在主工作树跑 `check:repo`，完整输出落盘到 `%TEMP%/adl-logs/worktree-align-verify.log`，失败时只回显末 40 行与日志路径 |
+| `pnpm run worktree:align -- main slot-1 slot-2 [--verify]` | 串行 `merge --ff-only` 对齐分支并同步技能副本；成功后自动收口各对齐分支的活动会话（slot → `merged`、main → `done`）；`--verify` 在主工作树跑 `check:repo`，完整输出落盘到 `%TEMP%/adl-logs/worktree-align-verify.log`，失败时只回显末 40 行与日志路径 |
 | `pnpm run worktree:disk` | 跨工作树磁盘报告（target / debug / release / `.adl-instance` / node_modules / 上次清理时间 / 会话占用）；报告默认只扫描 `target/`，`node_modules` / `.adl-instance` 仅在 `-- --include-node-modules` / `-- --include-instance-state` 时测量（未测量显示 `—`）；`-- --only <branch,…> --clean` 点名清产物（默认只删 `target/`，依赖与 dev 状态为 opt-in；locked dev image 或他人非 stale active claim 跳过，stale claim 只打印 NOTE 并被忽略；`-- --force` 仅在用户明确批准后使用）；`-- --dry-run` 不扫描大小、只打印待删目录名；其余开关与跳过规则见 `-- --help` |
 | `pnpm run worktree:sessions` | 会话注册表巡检；`-- --reap` 把 stale `active`（默认阈值 24h，与注册表 stale 一致）改为 `paused`，并顺带 `--purge` 删除 30 天前的已关闭条目（`--older-than` / `--purge-after` 调阈值，`--dry-run` 预览；人类运行） |
-| `pnpm run worktree:session -- claim <name>` | 在 slot 提交代码前登记会话；`claim` / `check` 只把非 stale 的 active claim 视为阻塞，stale 只打印 NOTE；pre-commit 的 `check` 会拒绝「有代码改动但无登记」的提交（main 与 docs-only 豁免） |
-| `pnpm run push:both -- <branch…>` | 一次推 `origin` + `gitee`；第二个远程跳过重复 pre-push（同一批 SHA 已过门禁），结束用 `ls-remote` 校验两端 SHA；默认等 main 的 GitHub CI 结束（`--no-watch-ci` 跳过） |
+| `pnpm run worktree:session -- claim <name>` | 在 slot 提交代码前登记会话；`claim` / `check` 只把非 stale 的 active claim 视为阻塞，stale 只打印 NOTE；pre-commit 的 `check` 会拒绝「有代码改动但无登记」的提交（main 与 docs-only 豁免）；`auto-close` 自动收口当前工作树分支的活动会话（post-commit / 对齐 / 推送后自动触发） |
+| `pnpm run push:both -- <branch…>` | 一次推 `origin` + `gitee`；第二个远程跳过重复 pre-push（同一批 SHA 已过门禁），结束用 `ls-remote` 校验两端 SHA；成功后自动收口已推送目标分支的活动会话；默认等 main 的 GitHub CI 结束（`--no-watch-ci` 跳过） |
 | `pnpm run build` | 构建所有包 |
 | `pnpm run start` | 启动已构建应用 |
 | `pnpm run notices:generate` | 重新生成「关于 → 第三方声明」的全量依赖许可清单（离线加 `-- --offline`；缺元数据默认拒绝写盘，`-- --allow-partial` 显式放行） |

@@ -10,6 +10,7 @@ import {
   backupExistingArtifacts,
   summarizePackage,
 } from "./release/local-package.mjs";
+import { assertMainWorktree } from "./release/main-worktree.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ADLO_ROOT = resolve(HERE, "..");
@@ -59,7 +60,11 @@ function timestamp() {
 }
 
 function main() {
+  assertMainWorktree(REPO_ROOT, "release:build:local");
   const version = readVersion();
+  console.log(
+    `[release-local] local test builds keep the current version v${version} (no release:bump)`,
+  );
   const dirty = git(["status", "--porcelain"]);
   if (dirty) {
     fail("working tree is dirty; commit the exact state before building a local package");

@@ -26,6 +26,7 @@ import {
   resolveSigningConfig,
 } from "./release/preflight.mjs";
 import { ensureNodeProxy } from "./lib/proxy-env.mjs";
+import { inspectMainWorktree } from "./release/main-worktree.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ADLO_ROOT = resolve(HERE, "..");
@@ -51,11 +52,19 @@ function inspectGit() {
   const branch = git(["branch", "--show-current"]);
   const head = git(["rev-parse", "--short", "HEAD"]);
   const dirty = Boolean(git(["status", "--porcelain"]));
+  const mainWorktree = inspectMainWorktree(REPO_ROOT);
   const remotes = {
     origin: git(["remote", "get-url", "origin"]),
     gitee: git(["remote", "get-url", "gitee"]),
   };
-  return { branch, head, dirty, remotes };
+  return {
+    branch,
+    head,
+    dirty,
+    isMainWorktree: mainWorktree.ok,
+    mainWorktree: mainWorktree.mainWorktree,
+    remotes,
+  };
 }
 
 /** 只读探测发布所需的凭据：gh 登录（publish 用）与 Gitee 令牌（清单/附件用）。 */

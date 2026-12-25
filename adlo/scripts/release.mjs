@@ -41,6 +41,7 @@ import { validateNotes } from "./release/notes.mjs";
 import { resolveTagRefs, tagRefArgs } from "./release/tag-refs.mjs";
 import { applyPerfTelemetryBuildEnv } from "./release/build-env.mjs";
 import { fetchWithRetry } from "./release/fetch.mjs";
+import { assertMainWorktree } from "./release/main-worktree.mjs";
 import { ensureNodeProxy } from "./lib/proxy-env.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -574,11 +575,22 @@ if (isMain) {
     process.exit(proxy.status);
   }
 }
+function requireMainWorktree(command) {
+  try {
+    assertMainWorktree(REPO_ROOT, command);
+  } catch (error) {
+    fail(error.message);
+  }
+}
+
 if (command === "bump") {
+  requireMainWorktree("release:bump");
   bump(process.argv[3]);
 } else if (command === "build") {
+  requireMainWorktree("release:build");
   build();
 } else if (command === "publish") {
+  requireMainWorktree("release:publish");
   const version = readVersion();
   await publish({
     tag: arg("--tag", `v${version}`),
