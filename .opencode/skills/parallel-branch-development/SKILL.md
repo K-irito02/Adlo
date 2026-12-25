@@ -50,7 +50,7 @@ git status --porcelain                             # 5 是否干净
 git log --oneline -1                               # 6 我在哪个提交
 git rev-list --left-right --count main...HEAD      # 7 相对本地 main 的落后/领先
 git config --get core.hooksPath                    # 8 本地门禁是否启用（期望 .husky）
-Test-Path -LiteralPath "adlo/.codegraph"  # 9 CodeGraph 索引是否就绪（每工作树一份）
+Test-Path -LiteralPath "adlo/.codegraph"  # 9 CodeGraph 索引是否就绪（每工作树一份；worktree:env 同时检查新鲜度）
 pnpm --dir adlo run worktree:env        # 10 依赖是否落后（deps: ok|stale|missing）
 ```
 
@@ -65,7 +65,7 @@ pnpm --dir adlo run worktree:env        # 10 依赖是否落后（deps: ok|stale
 | 5   | 空，或改动全部属于本会话        | 来源不明的改动 → 停，禁止清理                                     |
 | 6/7 | 清楚自己的基线落后多少          | 落后较多 → 先 `merge --ff-only main`                              |
 | 8   | 输出 `.husky`                   | 未启用 → `pnpm --dir adlo run setup:worktree`（仓库级，一处即可） |
-| 9   | 目录存在                        | 缺失 → 同上（`codegraph init`，索引不入库）                       |
+| 9   | `worktree:env` 的 `graph : ok`（目录存在且索引无 pending changes） | `missing` → 同上（`codegraph init`，索引不入库）；`stale` → `pnpm --dir adlo run codegraph:sync` 或 `setup:worktree` |
 | 10  | `deps` 为 `ok`                  | `stale`/`missing` → 在对应树跑 `pnpm install`（根与 `adlo/` 各一次） |
 
 > `worktree:env` 仅在他人**非 stale** 的 `active` 会话占用当前目录时退出码 2；确需共享须用户批准后加 `--allow-shared`。超过 24h 的 stale claim 只在 stderr 打印 NOTE（附 `--reap` 提示），不阻塞占用，也不擅自修改他人注册表文件。
@@ -82,13 +82,13 @@ pnpm --dir adlo run worktree:env        # 10 依赖是否落后（deps: ok|stale
   others   : <无|占用当前目录的 active 会话>        # #3 分支占用 / #4 会话占用
   instance : <none|运行中的 exe 路径（注明归属工作树）>
   deps     : <ok|stale|missing>                    # 锁文件 vs 已安装依赖
-  hooks    : <ok|missing> / graph : <ok|missing>   # #8 本地门禁 / #9 索引是否就绪
+  hooks    : <ok|missing> / graph : <ok|stale|missing|unknown>   # #8 本地门禁 / #9 索引新鲜度
   registry : <session>.json|missing                # 本会话注册表是否已写入 .sessions/
 ```
 
 > `registry` 为 `missing` 时**不算开工完成**：先按 §6 在 `$WT_ROOT/.sessions/` 写入本会话文件（只写自己的），再通知用户可以开始开发。
 
-> `pnpm --dir adlo run worktree:env` 在 `graph : missing` / `hooks : missing` 时会额外打印 `[worktree:env] WARN`。先运行 `pnpm --dir adlo run setup:worktree`（仓库根）补齐 hooks 与 CodeGraph 索引，再进入源码探索；不要带着缺失索引开始 P0。
+> `pnpm --dir adlo run worktree:env` 在 `graph : missing|stale|unknown` / `hooks : missing` 时会额外打印 `[worktree:env] WARN`。先运行 `pnpm --dir adlo run setup:worktree`（仓库根）补齐 hooks 与 CodeGraph 索引（已有但过期时自动 `codegraph sync`），或单独跑 `pnpm --dir adlo run codegraph:sync`，再进入源码探索；不要带着缺失/过期索引开始 P0。
 
 读完 §2 后必须进入 §3 交互流程（先列表、再让用户选）；**禁止跳过用户选择直接定目录开工**。
 
@@ -117,7 +117,7 @@ git -C "$WT_ROOT/<branch>" status --porcelain                        # 必须为
 cd "$WT_ROOT/<branch>/adlo" && pnpm install && pnpm run setup:worktree && pnpm run cargo:check
 ```
 
-- `setup:worktree`：启用仓库级 git hooks（`core.hooksPath=.husky`）并为**当前工作树**建 CodeGraph 索引（`adlo/.codegraph/`，已 gitignore，各工作树独立、不跟随分支切换自动更新；重建直接删目录后重跑）。
+- `setup:worktree`：启用仓库级 git hooks（`core.hooksPath=.husky`）并为**当前工作树**建 CodeGraph 索引（`adlo/.codegraph/`，已 gitignore，各工作树独立、不跟随分支切换自动更新；已有索引过期时自动 `codegraph sync`，重建直接删目录后重跑）。
 
 - **基线默认用本地 `main`，不要用 `origin/main`**：本仓约定永不自动 push，远端可能落后于本地 `main`，从 `origin/main` 起分支会丢掉本地提交。用户指定了其他对齐分支及提交节点时，以用户指定为准。
 - 目录只放 sibling 目录；根 `.gitignore` 里的 `.worktrees/` 是历史遗留，不使用。

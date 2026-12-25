@@ -51,12 +51,28 @@ function writeEnvClaim(fixture, filename, record, ageMs = 0) {
   }
 }
 
-function runEnv(fixture, sessionId) {
+function runEnv(fixture, sessionId, env = {}) {
   return spawnSync(process.execPath, [fixture.script], {
     cwd: fixture.worktree,
     encoding: "utf8",
-    env: { ...process.env, OPENCODE_SESSION_ID: sessionId },
+    env: { ...process.env, OPENCODE_SESSION_ID: sessionId, ...env },
   });
+}
+
+function writeFakeCodeGraph(fixture, status) {
+  const bin = path.join(fixture.base, "fake-bin");
+  fs.mkdirSync(bin, { recursive: true });
+  const payload = JSON.stringify(status);
+  const helper = path.join(bin, "fake-codegraph.mjs");
+  fs.writeFileSync(helper, `process.stdout.write(${JSON.stringify(payload)});\n`, "utf8");
+  if (process.platform === "win32") {
+    fs.writeFileSync(path.join(bin, "codegraph.cmd"), `@node "${helper}" %*\r\n`, "utf8");
+  } else {
+    const shim = path.join(bin, "codegraph");
+    fs.writeFileSync(shim, `#!/bin/sh\nexec node "${helper}" "$@"\n`, "utf8");
+    fs.chmodSync(shim, 0o755);
+  }
+  return `${bin}${path.delimiter}${process.env.PATH ?? ""}`;
 }
 
 test("worktree:env ignores stale claims, prefers the own registry and exits 0", () => {
@@ -118,6 +134,48 @@ test("worktree:env points a missing slot registry at the claim command and direc
   assert.match(source, /worktree:session -- claim/);
   assert.match(source, /worktree:session -- --help/);
   assert.match(source, /sessionsDirFor\(toplevel\)/);
+});
+
+test("worktree:env reports stale CodeGraph index and actionable sync command", () => {
+  const fixture = makeEnvWorktree();
+  try {
+    fs.mkdirSync(path.join(fixture.worktree, "adlo", ".codegraph"), { recursive: true });
+    const pathEnv = writeFakeCodeGraph(fixture, {
+      initialized: true,
+      pendingChanges: { added: 2, modified: 1, removed: 0 },
+      rebuildInProgress: false,
+      worktreeMismatch: null,
+      index: { state: "complete" },
+    });
+    const result = runEnv(fixture, "self-owner", { PATH: pathEnv });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /hooks\s+: (?:ok|missing) \/ graph : stale/);
+    assert.match(result.stdout, /graph index stale \(3 pending change\(s\)\)/);
+    assert.match(result.stdout, /codegraph:sync/);
+    assert.match(result.stdout, /setup:worktree/);
+  } finally {
+    fs.rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
+test("worktree:env reports ok when CodeGraph index has no pending changes", () => {
+  const fixture = makeEnvWorktree();
+  try {
+    fs.mkdirSync(path.join(fixture.worktree, "adlo", ".codegraph"), { recursive: true });
+    const pathEnv = writeFakeCodeGraph(fixture, {
+      initialized: true,
+      pendingChanges: { added: 0, modified: 0, removed: 0 },
+      rebuildInProgress: false,
+      worktreeMismatch: null,
+      index: { state: "complete" },
+    });
+    const result = runEnv(fixture, "self-owner", { PATH: pathEnv });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /hooks\s+: (?:ok|missing) \/ graph : ok/);
+    assert.doesNotMatch(result.stdout, /graph index stale/);
+  } finally {
+    fs.rmSync(fixture.base, { recursive: true, force: true });
+  }
 });
 
 test("worktree:env --all surfaces cross-worktree skill drift and fix command", () => {

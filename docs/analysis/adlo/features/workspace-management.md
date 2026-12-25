@@ -219,6 +219,18 @@ GitSlice {
 
 清选写入 `stores/slices/editorSlice.ts` 的 `clearFileTreeClickedNode` / `clearChangesTreeClickedNode`；「点空白却高亮某个工作区」的回归入口是 `navigatorHighlight.test.ts` 与对应面板接线断言。
 
+### 右侧面板编辑器与差异编辑器
+
+> 排查引号自动配对、输入法/输入事件、只读态、diff 扩展差异或编辑器挂载问题时，先按这一层定位，不要从 `EditorSurfaceShell` / `DiffEditorSection` 逐行 grep。
+
+| 层 | 文件 | 职责 |
+|----|------|------|
+| 文件编辑 | `features/editor/CodeEditor.tsx` | 文件面板可编辑/只读 CodeMirror 表面；`baseExtensions` 定义语言、快捷键、自动配对与折叠等扩展 |
+| 变更编辑 | `features/diff-viewer/DiffViewer.tsx`、`InlineDiffViewer.tsx`、`SideBySideDiffViewer.tsx` | 变更面板差异编辑器；行内与并排差异的修改侧可编辑，原稿侧只读 |
+| 共用扩展 | `features/diff-viewer/sharedExtensions.ts`、`features/editor/closeBracketsConfig.ts` | 差异编辑器共享 CodeMirror 扩展；`editorCloseBracketsLanguageData` 收敛自动配对字符（保留括号、排除引号） |
+| 外壳接线 | `regions/right-panel/EditorSurfaceShell.tsx`、`regions/right-panel/panels/DiffEditorSection.tsx` | 根据预览/编辑模式与文件类别选择 CodeEditor / DiffViewer，并处理只读态、挂载与回写 |
+| 测试入口 | `features/editor/quoteInput.behavior.test.tsx`、`regions/right-panel/*EditorOptions.test.ts`、`features/diff-viewer/viewerSync.behavior.test.tsx` | 真实 `EditorView` 输入行为、编辑器选项与只读/回写接线断言 |
+
 ### workspace-browser
 
 | 组件 | 说明 |

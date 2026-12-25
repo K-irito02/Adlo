@@ -189,7 +189,7 @@ agent_created: true
 2. **在源头一次只改一处**（最小修复），不顺手改进；重构留 P4 / 独立任务。
 3. **搜同类根因模式并一并处理**；替换旧门控/流程语义，或调整展示上限/过滤条件/托管环境策略时，全仓回扫旧术语的代码注释、i18n 帮助文案、测试标题/夹具与 ADR/GLOSSARY（含未进 diff 调用方；文档类漂移记 P5 台账）；语义翻转时把旧措辞登记到 `adlo/scripts/check-stale-terms.mjs` 的 `STALE_TERMS`（代码树自动拦截），并在进入 P3 前运行 `pnpm --dir adlo run check-stale-terms -- --grep "<旧行为短语>"` 确认全仓代码树零命中（退出码 0）并记入进度文件。
 4. **加验证日志**（进出、转换前后值、错误路径、依赖假设），加完必须触发一次（见 §2.5）。临时日志用 `[DBG-xxxx]`；`check:changed` 的 source-hygiene 会拦截未豁免的 debug-tag——诊断期在该行尾加 `hygiene-allow`，P6 仍按前缀清零；或改用 `debugLogCollector` 收集的普通 `console` 输出。
-5. 记进度文件 → P3。
+5. **先跑秒级前置再进 P3：** `pnpm --dir adlo run check:fast`（comment-claims / dead-code / Rust pub docs / script lint）与 `pnpm --dir adlo/frontend run lint:changed:fix`（仅本轮改动文件；格式 / ESLint 自动修复），通过后记进度文件 → P3。避免把注释断言、死导出或格式问题拖到耗时更长的 `check:slice` / `check:review` 才暴露。
 
 **Exit criteria：** 失败测试已建并看过 RED（或已按接缝规则记为架构发现）**且**源头单点改动完成 **且**同类根因已扫 **且**验证日志已加并触发。
 
@@ -205,7 +205,7 @@ agent_created: true
 
 **证据铁律：** 宣告通过必须引用本轮刚跑的命令 + 输出（含退出码 / 计数）；旧输出、子代理口头「已通过」、局部检查都不算。
 
-1. **补日志**（P2A 已加则跳过）：格式 `[时间戳] [级别] [组件::函数] 消息 — 键=值`；DEBUG 路径追踪 / INFO 状态转换 / WARN 预期异常 / ERROR 意外失败。
+1. **补日志与秒级前置**（P2A 已加则跳过）：格式 `[时间戳] [级别] [组件::函数] 消息 — 键=值`；DEBUG 路径追踪 / INFO 状态转换 / WARN 预期异常 / ERROR 意外失败。若尚未跑过 `check:fast` / `lint:changed:fix`，先补跑再进入触发验证。
 2. **触发验证：** 有自动化能力则自己驱动（§2.5）；否则用户当「手」（编号步骤，等「操作完成」再读日志）；**不预告成功**；记进度文件。修复后重跑 P0 原始（未最小化）反馈环，确认用户原症状消失。
    - **后端接口**（不起桌面壳）：`pnpm --dir adlo run serve:server`——先构建 `adl-server`，再以临时数据目录启动，打印 URL 与 `proxyEffective`；用当前构建的二进制，不手跑旧二进制。
    - **UI / 主题：** 在真实浏览器 / WebView 读 `getComputedStyle`（亮暗两套都读），把 color / background / 关键变量写入进度文件。CSS 文本断言、截图、肉眼判断都不能替代 computed style。
