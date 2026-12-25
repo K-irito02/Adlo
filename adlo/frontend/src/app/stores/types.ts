@@ -1,7 +1,7 @@
 // 右侧面板工具 ID（通信面板已彻底删除，见分支 remove-communicate-panel，需要时从 Git 恢复）。
 export type ToolId = 'files' | 'changes' | 'browser' | 'terminal' | 'plugins' | 'settings';
-export type ChatMode = 'plan' | 'debug' | 'ask';
-export type TerminalProfile = 'powershell' | 'bash' | 'cmd';
+// 内置终端类型 + 动态注入的 WSL 发行版（`wsl:<distro>`，见 terminalSliceTypes 的 profile 校验）。
+export type TerminalProfile = 'powershell' | 'bash' | 'cmd' | `wsl:${string}`;
 export type FilesNavigatorMode = 'tree' | 'search' | 'outline';
 export type ChangesNavigatorMode = 'tree' | 'list' | 'outline';
 /** 插件面板导航模式：目录（吸顶分类树）/ 列表 / 搜索（票 09–13）。 */
@@ -10,13 +10,6 @@ export type PluginsNavigatorMode = 'tree' | 'list' | 'search';
 export type FilesSearchViewMode = 'tree' | 'list' | 'outline';
 /** 检索文件模式下的检索范围：文件名 / 文件内容 */
 export type FilesSearchScope = 'file' | 'content';
-
-export interface ContextChip {
-  id: string;
-  kind: 'file' | 'doc' | 'url' | 'codebase' | 'skill' | 'model' | 'mcp';
-  label: string;
-  detail?: string;
-}
 
 export interface BrowserTabState {
   id: string;
@@ -30,13 +23,7 @@ export interface BrowserBookmark {
   title: string;
 }
 
-export interface BrowserHistoryEntry {
-  id: string;
-  url: string;
-  title: string;
-  visitedAt: number;
-}
-export interface EditorPosition {
+interface EditorPosition {
   lineNumber: number;
   column: number;
 }
@@ -63,12 +50,6 @@ export interface EditorModel {
 
 export interface Disposable {
   dispose(): void;
-}
-
-export interface ScrollState {
-  scrollTop: number;
-  scrollHeight: number;
-  clientHeight: number;
 }
 
 export interface EditorRef {

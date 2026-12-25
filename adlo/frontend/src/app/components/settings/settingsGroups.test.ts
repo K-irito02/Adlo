@@ -62,20 +62,28 @@ describe('getGroupResetPatch(openMethod)', () => {
 });
 
 describe('settings registry single source (Task 4)', () => {
-  it('RESETTABLE_GROUPS ⊇ keys(GROUP_RESET_PATCHES)，差集恰为自有流程六组', () => {
+  it('RESETTABLE_GROUPS ⊇ keys(GROUP_RESET_PATCHES)，差集恰为七组', () => {
     const factoryKeys = new Set(Object.keys(GROUP_RESET_PATCHES));
     for (const key of factoryKeys) {
       expect(RESETTABLE_GROUPS.has(key as SettingsGroupId)).toBe(true);
     }
     const diff = [...RESETTABLE_GROUPS].filter((group) => !factoryKeys.has(group));
     expect(new Set(diff)).toEqual(
-      new Set(['storage', 'browser', 'dsh', 'network', 'environment', 'opencode']),
+      new Set(['storage', 'browser', 'dsh', 'network', 'environment', 'opencode', 'terminal']),
     );
   });
 
-  it('network/environment/opencode 走自有流程：getGroupResetPatch 返回 null', () => {
+  it('network/environment/opencode/terminal 的 getGroupResetPatch 返回 null', () => {
     expect(getGroupResetPatch('network')).toBeNull();
     expect(getGroupResetPatch('environment')).toBeNull();
     expect(getGroupResetPatch('opencode')).toBeNull();
+    expect(getGroupResetPatch('terminal')).toBeNull();
+  });
+
+  it('终端组位于快捷键与浏览器之间，且可重置', () => {
+    const ids = SETTINGS_GROUPS.map((group) => group.id);
+    expect(ids.indexOf('terminal')).toBe(ids.indexOf('shortcuts') + 1);
+    expect(ids.indexOf('browser')).toBe(ids.indexOf('terminal') + 1);
+    expect(RESETTABLE_GROUPS.has('terminal')).toBe(true);
   });
 });

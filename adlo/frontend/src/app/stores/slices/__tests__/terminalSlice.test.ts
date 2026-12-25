@@ -409,3 +409,153 @@ describe('terminalSlice', () => {
     expect((get() as unknown as TerminalSlice).terminalTabsById[tabId].activePaneId).toBe(second);
   });
 });
+
+describe('terminalSlice WSL profiles', () => {
+  it('setWslProfileInjected upserts active inMenus entries and removes on un-inject with reference reset', () => {
+    window.localStorage.clear();
+    const { get } = createMockStore();
+    const next = () => get();
+    next().setWslProfileInjected('Ubuntu 24.04', 2, true);
+    expect(next().injectedWslProfiles).toEqual([
+      { name: 'Ubuntu 24.04', version: 2, status: 'active', inMenus: true },
+    ]);
+    flushCrossSliceWrites();
+    expect(window.localStorage.getItem('adl:terminal.injectedWslProfiles')).toBe(
+      JSON.stringify([{ name: 'Ubuntu 24.04', version: 2, status: 'active', inMenus: true }]),
+    );
+    next().setDefaultTerminalProfile('wsl:Ubuntu 24.04');
+    next().setWorkspaceDefaultTerminalProfile('ws-1', 'wsl:Ubuntu 24.04');
+    next().setWorkspaceDefaultTerminalProfile('ws-2', 'bash');
+    next().setShellSelectorProfile('wsl:Ubuntu 24.04');
+    next().setWslProfileInjected('Ubuntu 24.04', 2, false);
+    expect(next().injectedWslProfiles).toEqual([]);
+    expect(next().defaultTerminalProfile).toBe('powershell');
+    expect(next().shellSelectorProfile).toBe('powershell');
+    expect(next().workspaceDefaultProfiles).toEqual({ 'ws-1': 'powershell', 'ws-2': 'bash' });
+    flushCrossSliceWrites();
+    expect(window.localStorage.getItem('adl:terminal.injectedWslProfiles')).toBe('[]');
+    expect(window.localStorage.getItem('adl:terminal.defaultProfile')).toBe(
+      JSON.stringify('powershell'),
+    );
+    expect(window.localStorage.getItem('adl:terminal.shellSelectorProfile')).toBe(
+      JSON.stringify('powershell'),
+    );
+    expect(window.localStorage.getItem('adl:terminal.workspaceDefaultProfiles')).toBe(
+      JSON.stringify({ 'ws-1': 'powershell', 'ws-2': 'bash' }),
+    );
+  });
+
+  it('setWslDetectionResult persists the last manual detection snapshot and reset clears it', () => {
+    window.localStorage.clear();
+    const { get } = createMockStore();
+    const next = () => get();
+    const snapshot = {
+      supported: true,
+      distros: [
+        { name: 'Ubuntu 24.04', version: 2, isDefault: true, duplicateCount: 1 },
+        { name: 'Debian 12', version: 1, isDefault: false, duplicateCount: 2 },
+      ],
+    };
+    next().setWslDetectionResult(snapshot);
+    expect(next().wslDetectionResult).toEqual(snapshot);
+    flushCrossSliceWrites();
+    expect(window.localStorage.getItem('adl:terminal.wslDetectionResult')).toBe(
+      JSON.stringify(snapshot),
+    );
+    next().resetTerminalGroup();
+    expect(next().wslDetectionResult).toBeNull();
+    flushCrossSliceWrites();
+    expect(window.localStorage.getItem('adl:terminal.wslDetectionResult')).toBe('null');
+  });
+
+  it('reconcileWslProfilesAfterDetection marks missing active entries deleted without hiding them from menus yet', () => {
+    const { get } = createMockStore();
+    const next = () => get();
+    next().setWslProfileInjected('Ubuntu 24.04', 2, true);
+    next().setWslProfileInjected('CentOS 7', 1, true);
+    next().reconcileWslProfilesAfterDetection([{ name: 'Ubuntu 24.04', version: 2 }]);
+    expect(next().injectedWslProfiles).toEqual([
+      { name: 'Ubuntu 24.04', version: 2, status: 'active', inMenus: true },
+      { name: 'CentOS 7', version: 1, status: 'deleted', inMenus: true },
+    ]);
+    // 重新出现后回到 active（保留原 inMenus 状态）
+    next().reconcileWslProfilesAfterDetection([
+      { name: 'Ubuntu 24.04', version: 2 },
+      { name: 'CentOS 7', version: 2 },
+    ]);
+    expect(next().injectedWslProfiles[1]).toEqual({
+      name: 'CentOS 7',
+      version: 2,
+      status: 'active',
+      inMenus: true,
+    });
+  });
+
+  it('markWslProfileUnavailable keeps the entry in settings but removes it from the three menus', () => {
+    const { get } = createMockStore();
+    const next = () => get();
+    next().setWslProfileInjected('Ubuntu 20.04', 2, true);
+    next().markWslProfileUnavailable('Ubuntu 20.04', 'invalid');
+    expect(next().injectedWslProfiles).toEqual([
+      { name: 'Ubuntu 20.04', version: 2, status: 'invalid', inMenus: false },
+    ]);
+    // 默认/旧引用指向的 WSL 即使不在注入列表，也会落成保留在设置中的失效条目。
+    next().markWslProfileUnavailable('Missing WSL', 'deleted');
+    expect(next().injectedWslProfiles[1]).toEqual({
+      name: 'Missing WSL',
+      version: null,
+      status: 'deleted',
+      inMenus: false,
+    });
+  });
+
+  it('resetTerminalGroup clears injected WSL entries, WSL profile references and bumps reset token', () => {
+    window.localStorage.clear();
+    const { get } = createMockStore();
+    const next = () => get();
+    next().setWslProfileInjected('Ubuntu 20.04', 2, true);
+    next().setWslDetectionResult({
+      supported: true,
+      distros: [{ name: 'Ubuntu 20.04', version: 2, isDefault: true, duplicateCount: 1 }],
+    });
+    next().setDefaultTerminalProfile('wsl:Ubuntu 20.04');
+    next().setWorkspaceDefaultTerminalProfile('ws-1', 'wsl:Ubuntu 20.04');
+    next().setWorkspaceDefaultTerminalProfile('ws-2', 'bash');
+    next().setShellSelectorProfile('wsl:Ubuntu 20.04');
+
+    next().resetTerminalGroup();
+    expect(next().injectedWslProfiles).toEqual([]);
+    expect(next().wslDetectionResult).toBeNull();
+    expect(next().defaultTerminalProfile).toBe('powershell');
+    expect(next().shellSelectorProfile).toBe('powershell');
+    expect(next().workspaceDefaultProfiles).toEqual({ 'ws-1': 'powershell', 'ws-2': 'bash' });
+    expect(next().terminalWslResetToken).toBe(1);
+    flushCrossSliceWrites();
+    expect(window.localStorage.getItem('adl:terminal.injectedWslProfiles')).toBe('[]');
+    expect(window.localStorage.getItem('adl:terminal.wslDetectionResult')).toBe('null');
+  });
+
+  it('removeInjectedWslProfile deletes the row and resets global/workspace/shell references', () => {
+    window.localStorage.clear();
+    const { get } = createMockStore();
+    const next = () => get();
+    next().setWslProfileInjected('Ubuntu 20.04', 2, true);
+    next().setDefaultTerminalProfile('wsl:Ubuntu 20.04');
+    next().setWorkspaceDefaultTerminalProfile('ws-1', 'wsl:Ubuntu 20.04');
+    next().setWorkspaceDefaultTerminalProfile('ws-2', 'bash');
+    next().setShellSelectorProfile('wsl:Ubuntu 20.04');
+
+    next().removeInjectedWslProfile('Ubuntu 20.04');
+    expect(next().injectedWslProfiles).toEqual([]);
+    expect(next().defaultTerminalProfile).toBe('powershell');
+    expect(next().shellSelectorProfile).toBe('powershell');
+    expect(next().workspaceDefaultProfiles).toEqual({ 'ws-1': 'powershell', 'ws-2': 'bash' });
+    flushCrossSliceWrites();
+    expect(window.localStorage.getItem('adl:terminal.defaultProfile')).toBe(
+      JSON.stringify('powershell'),
+    );
+    expect(window.localStorage.getItem('adl:terminal.workspaceDefaultProfiles')).toBe(
+      JSON.stringify({ 'ws-1': 'powershell', 'ws-2': 'bash' }),
+    );
+  });
+});

@@ -115,5 +115,8 @@ export function createMockEnv(): EnvBridge {
       }
       return { ok: true, data: cloneStatus() };
     },
+    // Pure browser mock has no host WSL access; the real desktop/browser-preview
+    // server route decides support from the host platform.
+    detectWsl: async () => ({ ok: true, data: { supported: false, distros: [] } }),
   };
 }

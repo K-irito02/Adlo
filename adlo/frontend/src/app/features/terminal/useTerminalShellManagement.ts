@@ -1,4 +1,5 @@
 import { terminalSelectors } from '@stores/selectors';
+import { terminalProfileLabel } from '@stores/slices/terminalSliceTypes';
 import { useTerminalMenus } from './useTerminalMenus';
 import type { TerminalProfile } from '@stores/types';
 
@@ -26,8 +27,7 @@ export function useTerminalShellManagement() {
   } = useTerminalMenus();
 
   const currentProfile: TerminalProfile = shellSelectorProfile;
-  const currentProfileLabel =
-    currentProfile === 'powershell' ? 'PowerShell' : currentProfile === 'bash' ? 'Bash' : 'CMD';
+  const currentProfileLabel = terminalProfileLabel(currentProfile);
 
   return {
     currentProfile,

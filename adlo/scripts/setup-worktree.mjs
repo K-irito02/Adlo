@@ -15,6 +15,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { codegraphIndexState } from "./codegraph-index.mjs";
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { stdio: "inherit", ...options });
@@ -56,25 +57,35 @@ if (!existsSync(path.join(repoRoot, "node_modules/lint-staged"))) {
   }
 }
 
-// 2) CodeGraph 索引（工作树级，幂等）
-if (existsSync(path.join(implRoot, ".codegraph"))) {
-  console.log("[setup] CodeGraph index already present (adlo/.codegraph)");
+// 2) CodeGraph 索引（工作树级；缺失时 init，已有但过期时 sync）
+// Windows 上 `codegraph` 是 npm 的 .cmd 垫片；当前实现经 shell 调用以解析它。
+const indexDir = path.join(implRoot, ".codegraph");
+const probe = spawnSync("codegraph --version", { shell: true, encoding: "utf8" });
+if (probe.status !== 0) {
+  console.warn(
+    "[setup] codegraph CLI not found; skipped indexing. Install @colbymchenry/codegraph, then rerun.",
+  );
+} else if (!existsSync(indexDir)) {
+  console.log("[setup] building CodeGraph index for this worktree (first run can take minutes)...");
+  const init = spawnSync("codegraph init", { cwd: implRoot, shell: true, stdio: "inherit" });
+  console.log(
+    init.status === 0
+      ? "[setup] CodeGraph index ready"
+      : "[setup] codegraph init failed; continuing without index",
+  );
 } else {
-  // Windows 上 `codegraph` 是 npm 的 .cmd 垫片，spawnSync 直接调用解析不到，必须经 shell。
-  const probe = spawnSync("codegraph --version", { shell: true, encoding: "utf8" });
-  if (probe.status !== 0) {
-    console.warn(
-      "[setup] codegraph CLI not found; skipped indexing. Install @colbymchenry/codegraph, then rerun.",
-    );
+  const state = codegraphIndexState(implRoot);
+  if (state.state === "ok") {
+    console.log("[setup] CodeGraph index up to date (adlo/.codegraph)");
   } else {
     console.log(
-      "[setup] building CodeGraph index for this worktree (first run can take minutes)...",
+      `[setup] CodeGraph index ${state.state} (${state.reason}); syncing adlo/.codegraph...`,
     );
-    const init = spawnSync("codegraph init", { cwd: implRoot, shell: true, stdio: "inherit" });
+    const sync = spawnSync("codegraph sync", { cwd: implRoot, shell: true, stdio: "inherit" });
     console.log(
-      init.status === 0
-        ? "[setup] CodeGraph index ready"
-        : "[setup] codegraph init failed; continuing without index",
+      sync.status === 0
+        ? "[setup] CodeGraph index synced"
+        : "[setup] codegraph sync failed; continuing with existing index",
     );
   }
 }

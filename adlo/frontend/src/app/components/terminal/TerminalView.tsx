@@ -219,6 +219,18 @@ function estimatePreeditColumns(text: string): number {
   return Math.max(1, textColumns(text));
 }
 
+function resolveImeCursorCell(screen: TerminalScreen): { col: number; row: number } {
+  const cursor = screen.cursor;
+  return {
+    col: cursor.viewportHasValue
+      ? Math.max(0, Math.min(Math.max(0, screen.cols - 1), cursor.viewportX))
+      : 0,
+    row: cursor.viewportHasValue
+      ? Math.max(0, Math.min(Math.max(0, screen.rows - 1), cursor.viewportY))
+      : 0,
+  };
+}
+
 interface TerminalViewProps {
   sessionId: string | null;
   className?: string;
@@ -395,13 +407,7 @@ export function TerminalView({
     const viewportHeight = Math.max(1, host.clientHeight);
     const cellWidth = Math.max(1, metrics.cellWidth || 1);
     const cellHeight = Math.max(1, metrics.cellHeight || 1);
-    const cursor = screen.cursor;
-    const col = cursor.viewportHasValue
-      ? Math.max(0, Math.min(Math.max(0, screen.cols - 1), cursor.viewportX))
-      : 0;
-    const row = cursor.viewportHasValue
-      ? Math.max(0, Math.min(Math.max(0, screen.rows - 1), cursor.viewportY))
-      : 0;
+    const { col, row } = resolveImeCursorCell(screen);
     const cursorLeft = col * cellWidth;
     const cursorTop = row * cellHeight;
 
@@ -648,6 +654,13 @@ export function TerminalView({
       blinkVisible: cursorBlinkVisibleRef.current,
       preedit: preeditTextRef.current.length > 0,
     });
+    const activePreeditText = preeditTextRef.current;
+    const preedit = activePreeditText
+      ? {
+          ...resolveImeCursorCell(screenRef.current),
+          columns: estimatePreeditColumns(activePreeditText) + 1,
+        }
+      : null;
     renderer.render(
       screenRef.current,
       metrics,
@@ -656,6 +669,7 @@ export function TerminalView({
       searchHighlightRef.current,
       imageCacheRef.current?.resources(),
       cursorOverride,
+      preedit,
     );
     recordTerminalRenderState(perfSessionId, {
       rendererKind: renderer.kind,

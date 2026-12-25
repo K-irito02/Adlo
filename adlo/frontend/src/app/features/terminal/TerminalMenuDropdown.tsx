@@ -67,6 +67,7 @@ function TerminalMenuItemRow({
         role={isToggle ? 'menuitemcheckbox' : 'menuitem'}
         aria-checked={isToggle ? (item.checked ? 'true' : 'false') : undefined}
         className="adl-menu__item"
+        title={item.label}
         disabled={item.disabled}
         onClick={() => {
           item.action?.();

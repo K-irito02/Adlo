@@ -10,7 +10,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { scanCdpPorts } from "./cdp-owner.mjs";
+import { evaluateCdpRowOwnership, ownCdpContext, scanCdpPorts } from "./cdp-owner.mjs";
 import { DEV_PORT_BASE, PROTOTYPE_PORT_BASE, preferredCdpPort } from "./dev-port.mjs";
 import { probeInstancePorts, readToken } from "./dev-probe.mjs";
 import { resolveInstance } from "./instance-id.mjs";
@@ -47,9 +47,12 @@ const worktreeRoot = fs.existsSync(path.join(process.cwd(), "adlo", "package.jso
   : path.dirname(process.cwd());
 /** 本工作树目录名（`slot-1` / 主工作树为 `(main)`），用于 CDP 归属比对。 */
 const ownSuffix = path.basename(worktreeRoot);
-const ownCdpPort = preferredCdpPort(ownSuffix === "SourceWorkspace" ? "" : ownSuffix);
-
 const ownInstance = resolveInstance({ repoRoot: adloRoot });
+const ownCdp = ownCdpContext(adloRoot);
+const ownCdpPort = ownCdp.cdpPort ?? preferredCdpPort(ownInstance.suffix) ?? null;
+const ownLabel = ownCdp.label;
+const ownDevPort = ownCdp.devPort;
+
 const prototypeMarkerFile = prototypeMarkerPath(adloRoot, ownInstance.stateDir);
 const prototypeMarkerState = readInstanceMarkerState(prototypeMarkerFile);
 const prototypeMarker = prototypeMarkerState.marker;
@@ -176,21 +179,26 @@ if (cdpRows.length === 0) {
   );
 } else {
   console.log("[dev:status] CDP（WebView2 调试端口）所有权：");
-  for (const row of cdpRows) {
-    const mine = ownCdpPort !== undefined && row.port === ownCdpPort;
-    const flag = mine ? "  ← 本工作树" : "  ← 其它工作树";
-    console.log(`  cdp=${row.port} owner=${row.owner}${flag}  page=${row.sampleUrl}`);
+  const ownershipOptions = { ownCdpPort, ownDevPort, ownLabel };
+  const cdpOwners = cdpRows.map((row) => ({
+    row,
+    ownership: evaluateCdpRowOwnership(row, ownershipOptions),
+  }));
+  for (const { row, ownership } of cdpOwners) {
+    const flag = ownership.owned ? "  ← 本工作树" : "  ← 其它工作树";
+    console.log(`  cdp=${row.port} owner=${ownership.owner}${flag}  page=${row.sampleUrl}`);
   }
-  const foreign = cdpRows.filter((row) => ownCdpPort === undefined || row.port !== ownCdpPort);
+  const foreign = cdpOwners.filter((entry) => !entry.ownership.owned).map((entry) => entry.row);
   if (foreign.length > 0) {
     console.warn(
       "[dev:status] 警告：存在不属于本工作树的 CDP 端口。连 CDP 前先确认端口归属，" +
-        "否则读到的可能是别的工作树的窗口状态（表现为「插件清单为空」「标签页不存在」这类假象）。",
+        "否则读到的可能是别的工作树的窗口状态（表现为「插件清单为空」「标签页不存在」这类假象）。" +
+        "本实例归属按 dev-instance marker 的 cdpPort/port/instanceSuffix 判定（自定义 ADL_INSTANCE_ID 也据此识别）。",
     );
   }
-  if (ownCdpPort === undefined) {
+  if (ownCdpPort === null) {
     console.warn(
-      `[dev:status] 提示：无法从目录名（${ownSuffix}）派生 CDP 端口；本工作树请显式设 ADL_WEBVIEW_DEBUG_PORT 到一个未占用端口。`,
+      `[dev:status] 提示：无法从目录名（${ownSuffix}）或 marker 派生 CDP 端口；本工作树请显式设 ADL_WEBVIEW_DEBUG_PORT 到一个未占用端口，或确认启动器已写入 marker.cdpPort。`,
     );
   }
 }

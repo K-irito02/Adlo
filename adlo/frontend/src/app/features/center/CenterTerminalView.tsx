@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { terminalSelectors } from '@stores/selectors';
 import { IconPlus, IconAutoLayout, IconCustomLayout } from '@icons';
@@ -11,6 +11,12 @@ import { TerminalAddPaneButton } from '@components/terminal/TerminalAddPaneButto
 import { TerminalMenuDropdown } from '@features/terminal/TerminalMenuDropdown';
 import { useEqualOnlyLayoutCardCloser, useLayoutCard } from '@features/terminal/useLayoutCard';
 import { useTerminalSplitShortcuts } from '@features/terminal/useTerminalSplitShortcuts';
+import {
+  terminalProfileLabel,
+  terminalProfileOptions,
+  isWslProfile,
+} from '@stores/slices/terminalSliceTypes';
+import { ensureWslProfileUsable } from '@features/terminal/wslProfileGuard';
 import type { TerminalProfile } from '@stores/types';
 import { useTCopy } from '@i18n/useTCopy';
 import { useTerminalView } from './useTerminalView';
@@ -20,15 +26,6 @@ interface CenterTerminalViewProps {
   centerTabId: string;
   terminalTabId: string | null;
 }
-
-/** 终端类型均为不可翻译的专有名词，与 useTerminalShellManagement / terminalSlice 保持一致 */
-const PROFILE_LABELS: Record<TerminalProfile, string> = {
-  powershell: 'PowerShell',
-  bash: 'Bash',
-  cmd: 'CMD',
-};
-
-const PROFILES: TerminalProfile[] = ['powershell', 'bash', 'cmd'];
 
 /**
  * 中心终端视图：承载一个 `location === 'center'` 的终端标签，或（`refId === null`）终端选择器。
@@ -56,9 +53,49 @@ function CenterTerminalChooser({ centerTabId }: { centerTabId: string }) {
   const terminalSetLocation = useAppStore((s) => s.terminalSetLocation);
   const centerSetTabRef = useAppStore((s) => s.centerSetTabRef);
   const clampPanelActiveTab = useAppStore((s) => s.clampPanelActiveTab);
+  const injectedWslProfiles = useAppStore((s) => s.injectedWslProfiles);
 
   const [profile, setProfile] = useState<TerminalProfile>(shellSelectorProfile);
   const [workspaceId, setWorkspaceId] = useState('');
+  const [creating, setCreating] = useState(false);
+  const profileSeqRef = useRef(0);
+  const createSeqRef = useRef(0);
+
+  useEffect(
+    () => () => {
+      profileSeqRef.current += 1;
+      createSeqRef.current += 1;
+    },
+    [],
+  );
+
+  const profileOptions = useMemo(() => {
+    const options = terminalProfileOptions(injectedWslProfiles);
+    // 当前选中项可能是不再在菜单中的旧默认（如刚从三处移出的失效 WSL）：仍按 profile
+    // 校验并在「新建终端」时走失效守卫，不静默显示/创建 PowerShell。补一个展示项避免裸 ID。
+    if (options.some((option) => option.value === profile)) {
+      return options;
+    }
+    return [...options, { value: profile, label: terminalProfileLabel(profile) }];
+  }, [injectedWslProfiles, profile]);
+
+  const handleProfileChange = useCallback((value: string) => {
+    const next = value as TerminalProfile;
+    const seq = profileSeqRef.current + 1;
+    profileSeqRef.current = seq;
+    if (!isWslProfile(next)) {
+      setProfile(next);
+      return;
+    }
+    void (async () => {
+      if (await ensureWslProfileUsable(next, 'select')) {
+        if (profileSeqRef.current !== seq) {
+          return;
+        }
+        setProfile(next);
+      }
+    })();
+  }, []);
 
   const visibleWorkspaces = useMemo(
     () => recentWorkspaces.filter((w) => !w.removedFromSidebar && w.available),
@@ -80,47 +117,65 @@ function CenterTerminalChooser({ centerTabId }: { centerTabId: string }) {
     ? workspaceId
     : '';
 
+  const latestSelectionRef = useRef({ profile, workspaceId: effectiveWorkspaceId });
+  latestSelectionRef.current = { profile, workspaceId: effectiveWorkspaceId };
+
+  const createTabWithProfile = useCallback(
+    (selectedProfile: TerminalProfile, targetWorkspaceId: string) => {
+      // terminalCreateTab 同步写入 store，随后回读新标签 id（与面板 handleCreateTab 同语义）。
+      terminalCreateTab(selectedProfile, targetWorkspaceId);
+      const newTabId = useAppStore.getState().terminalActiveTabId;
+      if (!newTabId) {
+        return;
+      }
+      terminalSetLocation(newTabId, 'center');
+      centerSetTabRef(centerTabId, newTabId);
+      // 位置排他：新标签已属中心；不重夹面板活动标签会让面板同时挂载同一 session。
+      clampPanelActiveTab();
+    },
+    [centerTabId, terminalCreateTab, terminalSetLocation, centerSetTabRef, clampPanelActiveTab],
+  );
+
   const handleCreate = useCallback(() => {
-    // terminalCreateTab 同步写入 store，随后回读新标签 id（与面板 handleCreateTab 同语义）。
-    terminalCreateTab(profile, effectiveWorkspaceId);
-    const newTabId = useAppStore.getState().terminalActiveTabId;
-    if (!newTabId) {
+    if (creating) {
       return;
     }
-    terminalSetLocation(newTabId, 'center');
-    centerSetTabRef(centerTabId, newTabId);
-    // 位置排他：新标签已属中心，面板活动标签必须重夹，否则面板会同时挂载同一 session。
-    clampPanelActiveTab();
-  }, [
-    profile,
-    effectiveWorkspaceId,
-    centerTabId,
-    terminalCreateTab,
-    terminalSetLocation,
-    centerSetTabRef,
-    clampPanelActiveTab,
-  ]);
+    if (!isWslProfile(profile)) {
+      createTabWithProfile(profile, effectiveWorkspaceId);
+      return;
+    }
+    const seq = createSeqRef.current + 1;
+    createSeqRef.current = seq;
+    setCreating(true);
+    void (async () => {
+      const usable = await ensureWslProfileUsable(profile, 'open');
+      if (createSeqRef.current !== seq) {
+        return;
+      }
+      setCreating(false);
+      const latest = latestSelectionRef.current;
+      if (usable) {
+        createTabWithProfile(latest.profile, latest.workspaceId);
+      } else if (latest.profile === profile) {
+        // 失效项不创建终端、不回退 PowerShell 打开；仅把选择器复位到可用内置项。
+        setProfile('powershell');
+      }
+    })();
+  }, [creating, profile, effectiveWorkspaceId, createTabWithProfile]);
 
   return (
     <div className="adl-center-terminal adl-center-terminal--chooser">
       <div className="adl-center-terminal__chooser-card">
-        <div className="adl-center-terminal__chooser-title">{t.terminalNewTerminal}</div>
-        <div
-          className="adl-center-terminal__profiles"
-          role="group"
-          aria-label={t.terminalShellLabel}
-        >
-          {PROFILES.map((option) => (
-            <button
-              key={option}
-              type="button"
-              className={`adl-center-terminal__profile${profile === option ? ' is-active' : ''}`}
-              aria-pressed={profile === option}
-              onClick={() => setProfile(option)}
-            >
-              {PROFILE_LABELS[option]}
-            </button>
-          ))}
+        <div className="adl-center-terminal__profile">
+          <span className="adl-center-terminal__profile-label">{t.terminalTypeLabel}</span>
+          <SettingsSelect
+            className="adl-center-terminal__profile-dropdown"
+            value={profile}
+            options={profileOptions}
+            onChange={handleProfileChange}
+            label={t.terminalTypeLabel}
+            disabled={creating}
+          />
         </div>
         <div className="adl-center-terminal__workspace">
           <span className="adl-center-terminal__workspace-label">{t.terminalBindWorkspace}</span>
@@ -130,12 +185,15 @@ function CenterTerminalChooser({ centerTabId }: { centerTabId: string }) {
             options={workspaceOptions}
             onChange={setWorkspaceId}
             label={t.terminalBindWorkspace}
+            disabled={creating}
           />
         </div>
         <button
           type="button"
           className="adl-center-terminal__create"
           aria-label={t.menuNewTerminal}
+          aria-busy={creating || undefined}
+          disabled={creating}
           onClick={handleCreate}
         >
           <IconPlus size={14} decorative />

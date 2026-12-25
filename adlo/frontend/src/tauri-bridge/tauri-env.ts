@@ -17,5 +17,6 @@ export function createTauriEnvBridge(httpEnv: EnvBridge): EnvBridge {
     selectSource: httpEnv.selectSource,
     setCustomPath: httpEnv.setCustomPath,
     recheck: httpEnv.recheck,
+    detectWsl: httpEnv.detectWsl,
   };
 }

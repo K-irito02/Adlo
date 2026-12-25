@@ -34,6 +34,21 @@ export { CDP_PORT_BASE } from "./cdp-owner.mjs";
 import { CDP_PORT_BASE } from "./cdp-owner.mjs";
 
 /**
+ * Explicit `ADL_WEBVIEW_DEBUG_PORT` override (trimmed), or null when unset/blank.
+ * The launcher must forward this to the Tauri child and keep it instead of
+ * replacing it with a worktree-derived port; dev:status reads the marker's
+ * recorded port instead.
+ */
+export function explicitCdpPort(env = process.env) {
+  const raw = env?.ADL_WEBVIEW_DEBUG_PORT;
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  return trimmed || null;
+}
+
+/**
  * 只认 `slot-N`（与 `preferredDevPort` 一致）；其它目录名返回 `undefined`，
  * 由调用方回落到基准端口。
  */

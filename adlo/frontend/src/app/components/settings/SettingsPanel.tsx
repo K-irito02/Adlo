@@ -46,6 +46,7 @@ import { DshSettings } from '../../features/dsh/DshSettings';
 import { OpencodeSettings } from '../../features/opencode/OpencodeSettings';
 import { NetworkSettings } from '../../features/network/NetworkSettings';
 import { EnvironmentSettings } from '../../features/environment/EnvironmentSettings';
+import { TerminalSettings } from '../../features/terminal-settings/TerminalSettings';
 import { StorageSettings } from '../../features/storage-settings/StorageSettings';
 import { AboutSettings } from '../../features/about/AboutSettings';
 import {
@@ -88,6 +89,7 @@ interface SettingsPanelProps {
 const SETTINGS_COMPONENTS: Partial<Record<SettingsGroupId, React.ComponentType>> = {
   shortcuts: KeybindSettings,
   workspace: WorkspaceSettings,
+  terminal: TerminalSettings,
   browser: BrowserSettings,
   dsh: DshSettings,
   opencode: OpencodeSettings,
@@ -267,16 +269,16 @@ export function SettingsPanel({ settings, onChangeSetting }: SettingsPanelProps)
     envStatus,
   ]);
 
-  // 除环境组与 OpenCode 组外全默认 → 顶部「恢复全部默认」禁用（口径与侧边栏行 disabled 同源）。
-  // 环境组不进 ResetAll 自动序列；OpenCode 组虽有侧边栏重置按钮（自有确认流程），
-  // 但不进 ResetAll 自动序列（ResetAll 按 GroupKey 编排，opencode 无执行腿），
-  // 两者都不参与顶部判定。非可重置组（如「关于」）没有默认值概念，同样不参与。
+  // 除环境组、OpenCode 组与终端组外全默认 → 顶部「恢复全部默认」禁用（口径与侧边栏行 disabled 同源）。
+  // 环境/OpenCode/终端组不进 ResetAll 自动序列（前两者仅侧边栏自助；终端组重置本地/持久化终端状态），
+  // 都不参与顶部判定。非可重置组（如「关于」）没有默认值概念，同样不参与。
   const allGroupsAtDefault =
     SETTINGS_GROUPS.filter(
       (g) =>
         RESETTABLE_GROUPS.has(g.id) &&
         g.id !== 'environment' &&
         g.id !== 'opencode' &&
+        g.id !== 'terminal' &&
         !disabledResetGroups.has(g.id),
     ).length === 0;
 
@@ -678,6 +680,16 @@ export function SettingsPanel({ settings, onChangeSetting }: SettingsPanelProps)
 
   const handleResetGroup = useCallback(
     async (group: SettingsGroupId) => {
+      if (group === 'terminal') {
+        // 终端组重置是终端切片状态（WSL 注入列表 + 持久化检测快照），不走 app preferences。
+        try {
+          useAppStore.getState().resetTerminalGroup();
+          showToast(t.settingsResetComplete, 'success');
+        } catch {
+          showToast(t.settingsUpdateFailed, 'error');
+        }
+        return;
+      }
       // 与按钮渲染同源（RESETTABLE_GROUPS 由 patch 工厂派生）；未接入的组显式报错而非静默无操作。
       const patch = getGroupResetPatch(group);
       if (!patch) {
@@ -1126,8 +1138,7 @@ export function SettingsPanel({ settings, onChangeSetting }: SettingsPanelProps)
     ],
   );
 
-  // 持久化/历史遗留的 activeGroup 可能不在当前组列表里（如已移除的 terminal）：
-  // 回退到第一个组，避免导航无选中、面板空白。
+  // 历史遗留的 activeGroup 可能不在当前组列表里：回退到第一个组，避免导航无选中、面板空白。
   const effectiveGroup = SETTINGS_GROUPS.some((group) => group.id === activeGroup)
     ? activeGroup
     : SETTINGS_GROUPS[0].id;

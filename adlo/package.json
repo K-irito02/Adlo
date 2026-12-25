@@ -15,6 +15,7 @@
     "prototype:stop": "node ./scripts/stop-prototype.mjs",
     "worktree:env": "node ./scripts/worktree-env.mjs",
     "codegraph:status": "codegraph status",
+    "codegraph:sync": "codegraph sync",
     "codegraph:explore": "codegraph explore",
     "worktree:align": "node ./scripts/worktree-align.mjs",
     "worktree:disk": "node ./scripts/worktree-disk.mjs",

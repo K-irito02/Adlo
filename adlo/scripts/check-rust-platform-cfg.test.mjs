@@ -40,6 +40,42 @@ describe("check-rust-platform-cfg", () => {
     assert.equal(violations[0].line, 6);
   });
 
+  it("flags a private helper called only from a nested cfg block inside a function", () => {
+    const source = [
+      "pub fn detect() {",
+      "    #[cfg(windows)]",
+      "    {",
+      "        helper();",
+      "    }",
+      "    #[cfg(not(windows))]",
+      "    {",
+      "        fallback();",
+      "    }",
+      "}",
+      "fn helper() {}",
+      "#[cfg(not(windows))]",
+      "fn fallback() {}",
+    ].join("\n");
+    const violations = scanRustSource("adlo/crates/adl-env/src/sample.rs", source);
+    assert.deepEqual(
+      violations.map((violation) => violation.name),
+      ["helper"],
+    );
+  });
+
+  it("keeps a cfg field's region scoped so it does not hide a later helper call", () => {
+    const source = [
+      "struct Options {",
+      "    #[cfg(windows)]",
+      "    windows_only: bool,",
+      "}",
+      "",
+      "fn helper() {}",
+      "fn caller() { helper(); }",
+    ].join("\n");
+    assert.deepEqual(scanRustSource("adlo/crates/adl-env/src/sample.rs", source), []);
+  });
+
   it("flags a helper referenced only as a function value in cfg-gated code", () => {
     const source = [
       "#[cfg(windows)]",

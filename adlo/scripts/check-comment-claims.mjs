@@ -130,7 +130,7 @@ function main() {
     console.error(`  … 其余 ${hits.length - 50} 条省略`);
   }
   console.error(
-    '[comment-claims] 改写为可验证表述（“当前实现…”/“本用例覆盖…”），或在该行加 "claim-allow: <证据>"。',
+    '[comment-claims] 提示：把命中词改为可验证表述（如「当前实现…」「本用例断言…」），或在该行末尾加 "claim-allow: <证据/理由>"（反例说明可写 "claim-allow: 反例说明，非行为断言"）。',
   );
   process.exit(1);
 }

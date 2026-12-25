@@ -2056,6 +2056,51 @@ describe('TerminalView', () => {
     expect(transport.sendText).toHaveBeenLastCalledWith('x');
   });
 
+  it('passes IME preedit cell span to the renderer so underlying TUI cells can shift right', async () => {
+    const { transport, emitFrame } = makeTransport();
+    const { container } = render(
+      <TerminalView
+        sessionId="s1"
+        fontFamily="monospace"
+        fontSize={13}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const host = container.querySelector('[data-terminal-host]') as HTMLDivElement;
+    setHostSize(host, 200, 80);
+    const frame = makeFrameWithLines(40, 4, ['Ask anything...']);
+    frame.cursor = {
+      ...frame.cursor,
+      viewportX: 0,
+      viewportY: 0,
+      viewportHasValue: true,
+      visible: true,
+    };
+    emitFrame(frame);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    await act(async () => {
+      fireEvent.compositionStart(input, { data: '' });
+      fireEvent.compositionUpdate(input, { data: 'ni' });
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const fakeRenderer = rendererOptions.createRenderer.mock.results.at(-1)
+      ?.value as TerminalRenderer;
+    const renderMock = fakeRenderer.render as ReturnType<typeof vi.fn>;
+    // 独立真值：`ni` 占 2 列 + 预编辑末尾光标 1 列 = 3 列；后续 TUI 文本需从第 3 列开始绘制。
+    expect(renderMock.mock.calls.at(-1)?.[7]).toEqual({ row: 0, col: 0, columns: 3 });
+
+    await act(async () => {
+      fireEvent.compositionEnd(input, { data: '你' });
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(renderMock.mock.calls.at(-1)?.[7] ?? null).toBeNull();
+  });
+
   it('anchors the hidden IME textarea across the viewport row and keeps scroll untouched during composition updates and idle redraws', async () => {
     const { transport, emitFrame } = makeTransport();
     const { container } = render(

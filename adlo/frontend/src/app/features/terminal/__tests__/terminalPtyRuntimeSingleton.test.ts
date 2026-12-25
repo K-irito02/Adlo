@@ -66,7 +66,14 @@ afterEach(() => {
   vi.restoreAllMocks();
   terminalPtyRuntime.reset();
   delete (window as unknown as { digitalLife?: unknown }).digitalLife;
-  useAppStore.setState({ activeRightTool: initialActiveRightTool });
+  useAppStore.setState({
+    activeRightTool: initialActiveRightTool,
+    defaultTerminalProfile: 'powershell',
+    injectedWslProfiles: [],
+    errorToasts: [],
+    toasts: [],
+    appInfo: undefined,
+  });
 });
 
 describe('terminalPtyRuntime 应用级单例', () => {
@@ -428,6 +435,30 @@ describe('terminalPtyRuntime 应用级单例', () => {
       { timeout: 5000 },
     );
     expect(errorSpy).toHaveBeenCalled();
+  });
+
+  it('handleCreateTab 命中失效 WSL 默认终端：不建标签、不回退 PowerShell、弹提示卡并移出三处', async () => {
+    const detectWsl = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { supported: true, distros: [] },
+    });
+    (window as unknown as { digitalLife: { env?: unknown } }).digitalLife.env = { detectWsl };
+    useAppStore.setState({
+      defaultTerminalProfile: 'wsl:CentOS 7',
+      injectedWslProfiles: [{ name: 'CentOS 7', version: 2, status: 'active', inMenus: true }],
+      appInfo: { config: { language: 'zh-CN' } } as never,
+    });
+
+    await terminalPtyRuntime.handleCreateTab(undefined, '');
+
+    expect(useAppStore.getState().terminalTabs).toHaveLength(0);
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(useAppStore.getState().injectedWslProfiles[0]).toMatchObject({
+      status: 'invalid',
+      inMenus: false,
+    });
+    expect(useAppStore.getState().errorToasts[0]?.title).toContain('CentOS 7');
+    expect(useAppStore.getState().errorToasts[0]?.detail).toContain('未回退到 PowerShell');
   });
 
   it('handleSelectPane 激活无会话的窗格（点击空白窗格重建 shell）', async () => {

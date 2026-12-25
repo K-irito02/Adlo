@@ -12,7 +12,7 @@ libghostty-vt 迁移与 Ghostty 行为对齐（ADR 0057–0059）之后，真实
 
 1. **快捷键与系统/IME 隔离**：终端查找纳入可配置命令 `terminal.search`，默认 `mod+alt+f`（避开 Microsoft Pinyin 默认 `Ctrl+Shift+F` 简繁切换）；全局快捷键与键位录制跳过 `isComposing`/keyCode 229；系统/IME 保留组合（`mod+shift+f`、`ctrl+space`、`shift+space`、`ctrl+.` 等，Windows `meta` 即 Win 组合）在录制时拒绝并显示 warning toast；`AltGraph`（AltGr 第三层字符输入）既不匹配任何应用快捷键，也不能被录制（`recordKeybind` 返回 null、搜索捕获跳过）。
 2. **终端渲染几何**：网格按整数设备像素吸附并记录 `glyphScaleX` 将字形水平缩放到整格；WebGL 图集使用 `NEAREST` 采样并在 prepare 阶段预打包本帧文本 run 与实心 block 光标反色字形 tile；Block Elements 与受支持的 Box Drawing `ARMS` 子集（含 `┃`、`╹`、同粗细直线/半线/转角/T/十字）按整数设备像素矩形绘制，其余框线字符回退字体字形。
-3. **光标、IME 与指针**：IME 预编辑期间隐藏画布光标，在预编辑覆盖层文本末尾绘制 DOM 光标块；光标落在宽字符首/尾格时覆盖 2 格并用单元格背景色重绘反色字形；光标位置/样式帧变化与键盘输入/粘贴/组字提交重置闪烁为可见并重启 600ms 节拍；OSC 22 鼠标形状经后端 `mouseShape` 控制事件转发，前端按「非 mouseTracking 时链接优先 > OSC 22 请求 > mouseTracking 默认 default / 普通文本默认 text」应用；`mouseTracking` 切换不再残留旧 I-beam。
+3. **光标、IME 与指针**：IME 预编辑期间隐藏画布光标，在预编辑覆盖层文本末尾绘制 DOM 光标块；光标落在宽字符首/尾格时覆盖 2 格并用单元格背景色重绘反色字形；光标位置/样式帧变化与键盘输入/粘贴/组字提交重置闪烁为可见并重启 600ms 节拍；OSC 22 鼠标形状经后端 `mouseShape` 控制事件转发，前端按「非 mouseTracking 时链接优先 > OSC 22 请求 > mouseTracking 默认 default / 普通文本默认 text」应用；`mouseTracking` 切换不再残留旧 I-beam。2026-12-25 修订：IME 预编辑在渲染层占用光标处列宽（预编辑文本列数 + 末尾光标 1 列），当前行后续单元格右移并在行尾裁剪溢出，选区/搜索/行选区叠加同步右移；后端屏幕缓冲与 PTY 提交协议不变。
 4. **输入/输出协议补齐**：终端引擎仅在客户端提供 win32 元数据且终端启用 `?9001h` 时发送 win32 键记录，keyup release 仅对已实际发送 press/repeat 的按键发送；图片剪贴板粘贴发送成对 legacy Ctrl+V press+release（无 win32 元数据，不登记 keyup 配对）；引擎响应 `?2026h/l` 暂缓出帧并以 150ms 超时兜底；`Dirty::False` 但光标变化的帧以 `dirty=0`、0 行部分帧发送。
 
 ## 考虑过的替代方案
@@ -27,7 +27,7 @@ libghostty-vt 迁移与 Ghostty 行为对齐（ADR 0057–0059）之后，真实
 ## 后果
 
 - 默认终端查找为 `Ctrl+Alt+F`，可在设置 → 快捷键（`terminal.search`）改绑；`Ctrl+Shift+F` 不再被 Adlo 拦截；录制保留组合给出 warning toast 且不保存。
-- 块字符、`┃`/`╹` 蓝杠、宽字符反色光标、IME 末尾 caret 在真实浏览器/PTY 探针中与 PowerShell/预期逐像素一致；OSC 22 形状事件 `mouseShape` 在四端桥接协议中可用。
+- 块字符、`┃`/`╹` 蓝杠、宽字符反色光标、IME 末尾 caret 在真实浏览器/PTY 探针中与 PowerShell/预期逐像素一致；OSC 22 形状事件 `mouseShape` 在四端桥接协议中可用；IME 预编辑期间占位文本/已确认文本随预编辑右移，不再与预编辑重叠。
 - 单帧所需图集 tile 超过一张 2048 图集容量时 `prepareFrameTiles` 4 次重启后仍会回退主循环栅格化并在重置后重建；图集容量属既有边界。
 
 ## 相关

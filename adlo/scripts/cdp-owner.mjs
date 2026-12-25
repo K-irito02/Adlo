@@ -33,40 +33,97 @@ export function worktreeOwnerForSuffix(suffix) {
   return /^slot-\d+$/.test(suffix) ? suffix : "(unknown)";
 }
 
+function positivePort(value) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 && parsed <= 65_535 ? parsed : null;
+}
+
 /**
- * 当前工作树的 CDP 归属上下文。显式 `ADL_WEBVIEW_DEBUG_PORT` 或动态端口工作树
- * 仍可由同工作树 launcher marker 的 dev 端口兜底匹配。
+ * 当前工作树的 CDP 归属上下文。
+ *
+ * 归属按 launcher marker 优先（`instanceSuffix` / `port` / `cdpPort`）：自定义
+ * `ADL_INSTANCE_ID` 实例的目录名无法反推，且显式 `ADL_WEBVIEW_DEBUG_PORT` 不等于
+ * 目录派生端口；marker 记录 instanceSuffix/port/cdpPort，作为识别本实例的本地证据。
+ * 没有 marker 时回退到目录派生（主工作树 / `slot-N`）或当前环境显式端口。
  */
-export function ownCdpContext(adloRoot) {
-  const instance = resolveInstance({ repoRoot: adloRoot });
-  const owner = worktreeOwnerForSuffix(instance.suffix);
+export function ownCdpContext(adloRoot, { env = process.env } = {}) {
+  const instance = resolveInstance({ repoRoot: adloRoot, env });
   const marker = readInstanceMarker(instanceMarkerPath(adloRoot, instance.stateDir));
-  const devPort = marker && Number.isInteger(Number(marker.port)) ? Number(marker.port) : null;
-  return { owner, devPort };
+  const markerSuffix =
+    typeof marker?.instanceSuffix === "string" && marker.instanceSuffix.trim()
+      ? marker.instanceSuffix.trim()
+      : null;
+  const suffix = markerSuffix ?? instance.suffix;
+  const owner = worktreeOwnerForSuffix(suffix);
+  const label = owner === "(unknown)" && suffix ? suffix : owner;
+  const devPort = marker ? positivePort(marker.port) : null;
+  const markerCdpPort = marker ? positivePort(marker.cdpPort) : null;
+  const envCdpPort = positivePort(env?.ADL_WEBVIEW_DEBUG_PORT);
+  return {
+    owner,
+    label,
+    suffix,
+    devPort,
+    cdpPort: markerCdpPort ?? envCdpPort,
+  };
 }
 
 /**
  * 判定一个 CDP 页面是否属于当前工作树。已知属于别的工作树的页面视为 foreign
  * （`--allow-foreign` 可显式放行）；非 dev 页面（owner unknown）不拦，保持通用探针能力。
+ * `cdpPort` 与 `ownCdpPort` 命中时直接视为本实例（显式端口或 marker 记录），
+ * 避免自定义实例页面端口仍落到 5173 等基准端口时被目录反推成 `(main)`。
  */
 export function evaluateCdpOwnership({
   pageUrl,
+  cdpPort = null,
   ownOwner,
   ownDevPort = null,
+  ownCdpPort = null,
   allowForeign = false,
 }) {
   const devPort = portFromUrl(pageUrl);
   const owner = devPort === null ? "(unknown)" : (worktreeFromDevPort(devPort) ?? "(unknown)");
   const matchesMarker = ownDevPort !== null && devPort === ownDevPort;
+  const matchesCdpPort =
+    ownCdpPort !== null &&
+    cdpPort !== null &&
+    positivePort(ownCdpPort) !== null &&
+    positivePort(cdpPort) === positivePort(ownCdpPort);
   const foreign =
-    owner !== "(unknown)" && owner !== ownOwner && !matchesMarker && ownOwner !== "(unknown)";
+    !matchesCdpPort &&
+    owner !== "(unknown)" &&
+    owner !== ownOwner &&
+    !matchesMarker &&
+    ownOwner !== "(unknown)";
   return {
     ok: !foreign || allowForeign,
     foreign,
     owner,
     ownOwner,
     devPort,
+    matchesCdpPort,
+    matchesMarker,
     allowForeign,
+  };
+}
+
+/** Display ownership for `dev:status` rows (marker-labeled custom instances included). */
+export function evaluateCdpRowOwnership(
+  row,
+  { ownCdpPort = null, ownDevPort = null, ownLabel = "(unknown)" } = {},
+) {
+  const pageDevPort = portFromUrl(row?.sampleUrl);
+  const matchesCdpPort =
+    ownCdpPort !== null && positivePort(ownCdpPort) === positivePort(row?.port);
+  const matchesDevPort = ownDevPort !== null && pageDevPort === ownDevPort;
+  const owned = matchesCdpPort || matchesDevPort;
+  return {
+    owned,
+    owner: owned ? ownLabel : (row?.owner ?? "(unknown)"),
+    matchesCdpPort,
+    matchesDevPort,
+    pageDevPort,
   };
 }
 

@@ -28,45 +28,23 @@
   background: var(--bg-panel, transparent);
 }
 
-/* 两个小标题（「新建终端」卡片标题 / 「绑定工作区」字段标题）统一字号、字重与亮度，单点维护 */
-.adl-center-terminal__chooser-title,
+/* 字段小标题（终端类型 / 绑定工作区）共用同一字号、字重与亮度，单点维护 */
+.adl-center-terminal__profile-label,
 .adl-center-terminal__workspace-label {
   font-size: var(--text-sm);
   font-weight: var(--font-semibold);
   color: var(--text-primary);
 }
 
-.adl-center-terminal__profiles {
-  display: flex;
-  gap: var(--space-2, 8px);
-}
-
-.adl-center-terminal__profile {
-  flex: 1;
-  padding: var(--space-2, 8px) var(--space-3, 12px);
-  border: 1px solid var(--border-subtle, rgba(127, 127, 127, 0.25));
-  /* 四角偏直角，与设置面板 SettingsSelect 触发按钮（--radius-sm）一致 */
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-/* 选中态用中性灰阶（不引入品牌蓝），亮暗主题下均可见 */
-.adl-center-terminal__profile.is-active {
-  border-color: var(--border-strong);
-  background: var(--surface-active);
-  color: var(--text-primary);
-  font-weight: var(--font-medium);
-}
-
+.adl-center-terminal__profile,
 .adl-center-terminal__workspace {
   display: flex;
   flex-direction: column;
   gap: var(--space-1, 4px);
 }
 
-/* 复用设置面板 SettingsSelect；撑满卡片内容宽，与上方终端类型按钮等宽对齐 */
+/* 复用设置面板 SettingsSelect；撑满卡片内容宽，终端类型与绑定工作区等宽对齐 */
+.adl-center-terminal__profile-dropdown,
 .adl-center-terminal__workspace-dropdown {
   width: 100%;
 }

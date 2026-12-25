@@ -192,4 +192,38 @@ describe('TerminalShellSelector hover open', () => {
     // 未绑定工作区时 boundWorkspaceLabel 回退为 t.terminalIndependent
     expect(screen.getByLabelText('Select shell type Independent')).not.toBeNull();
   });
+
+  it('exposes full labels via title on single-line menu items and submenu items', () => {
+    mockHoverCapable(true);
+    const longLabel = 'A Very Long Distribution Name For The Shell Menu Card';
+    const items: TerminalShellMenuItem[] = [
+      {
+        id: 'workspace-section',
+        label: 'Bind to workspace',
+        hasSubMenu: true,
+        subMenu: [{ id: 'workspace-independent', label: longLabel, workspaceId: '' }],
+      },
+      {
+        id: 'wsl:long',
+        label: longLabel,
+        profile: `wsl:${longLabel}`,
+        action: vi.fn(),
+      },
+    ];
+    render(
+      <TestProvider>
+        <Harness items={items} />
+      </TestProvider>,
+    );
+    fireEvent.click(screen.getByLabelText(/Select shell type/));
+    const workspaceParent = screen
+      .getByText('Bind to workspace')
+      .closest('.adl-menu__item--has-sub');
+    expect(workspaceParent?.getAttribute('title')).toBe('Bind to workspace');
+    expect(screen.getByRole('menuitemradio', { name: longLabel }).getAttribute('title')).toBe(
+      longLabel,
+    );
+    fireEvent.mouseEnter(workspaceParent as Element);
+    expect(screen.getByRole('menuitem', { name: longLabel }).getAttribute('title')).toBe(longLabel);
+  });
 });

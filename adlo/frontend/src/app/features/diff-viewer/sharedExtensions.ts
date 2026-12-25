@@ -13,6 +13,7 @@ import { search } from '@codemirror/search';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { getThemeExtension, getPhrasesExtension, type CmPhrases } from '../editor/cmTheme';
 import { createFoldGutterExtension, type FoldTitles } from '../editor/cmFoldGutter';
+import { editorCloseBracketsLanguageData } from '../editor/closeBracketsConfig';
 import { gutterHoverSync } from '../editor/gutterHoverSync';
 import { scrollLeftSyncExtension } from '../editor/cmScrollSync';
 import type { getChunks } from '@codemirror/merge';
@@ -48,6 +49,7 @@ export function buildSharedExtensions(
     indentOnInput(),
     search(),
     closeBrackets(),
+    editorCloseBracketsLanguageData,
     keymap.of(closeBracketsKeymap),
     codeFolding(),
     foldGutterCompartment.of(gutterEnabled ? createFoldGutterExtension(foldTitles) : []),

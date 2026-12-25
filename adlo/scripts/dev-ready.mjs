@@ -14,7 +14,12 @@
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { portFromUrl, scanCdpPorts } from "./cdp-owner.mjs";
+import {
+  evaluateCdpRowOwnership,
+  portFromUrl,
+  scanCdpPorts,
+  worktreeOwnerForSuffix,
+} from "./cdp-owner.mjs";
 import { isPortOpen as probePortOpen } from "./dev-probe.mjs";
 import { instanceMarkerPath, readInstanceMarkerState } from "./dev-instance.mjs";
 import { resolveInstance } from "./instance-id.mjs";
@@ -126,6 +131,20 @@ export function evaluateTauriReadiness({ marker, portOpen, cdpRows }) {
       reason: `own CDP page for ${url} is not ready yet (desktop still compiling or window not loaded)`,
     };
   }
+  const suffix =
+    typeof marker.instanceSuffix === "string" && marker.instanceSuffix.trim()
+      ? marker.instanceSuffix.trim()
+      : null;
+  const owner = worktreeOwnerForSuffix(suffix);
+  const ownLabel = owner === "(unknown)" && suffix ? suffix : owner;
+  const ownership = evaluateCdpRowOwnership(row, {
+    ownCdpPort:
+      Number.isInteger(Number(marker.cdpPort)) && Number(marker.cdpPort) > 0
+        ? Number(marker.cdpPort)
+        : null,
+    ownDevPort: Number(marker.port),
+    ownLabel,
+  });
   return {
     ready: true,
     mode: marker.mode,
@@ -133,7 +152,7 @@ export function evaluateTauriReadiness({ marker, portOpen, cdpRows }) {
     serverUrl: null,
     health: "n/a",
     cdpPort: row.port,
-    cdpOwner: row.owner,
+    cdpOwner: ownership.owner,
     reason: null,
   };
 }

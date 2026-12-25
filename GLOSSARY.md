@@ -867,8 +867,16 @@ _Avoid_: 布局编辑, 分屏设置, 布局卡片（作概念名时）
 _Avoid_: 重置布局, 默认布局, 自动排列
 
 **终端 Shell 类型 (Terminal Shell Type)**:
-新建终端窗口时选择的命令解释器（PowerShell、Bash、CMD）；该选择持久化并作为新增窗口的默认类型。
+新建终端窗口时选择的命令解释器：内置的 PowerShell、Bash、CMD，或用户手动注入的 WSL 发行版；该选择持久化并作为新增窗口的默认类型。
 _Avoid_: 终端类型, shell 版本, 终端配置
+
+**WSL 发行版 (WSL Distribution)**:
+Windows Subsystem for Linux 中安装的 Linux 发行版条目；由用户在「终端」设置组手动检测后按名称列出，同名实例合并为一项并显示重复数量。
+_Avoid_: WSL 系统, Linux 子系统, WSL 实例（指发行版条目时）
+
+**WSL 注入 (WSL Injection)**:
+把检测到的 WSL 发行版加入终端 Shell 类型菜单的持久化设置；仅已注入且当前可用的发行版出现在菜单中，失效项保留在「终端」设置组置灰显示，直到用户手动移出。
+_Avoid_: 安装发行版, 注册发行版, WSL 绑定
 
 ### 环境依赖与来源解析
 

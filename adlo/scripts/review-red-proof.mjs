@@ -8,8 +8,14 @@
  * Usage:
  *   node scripts/review-red-proof.mjs --test <test-file> --revert <source-file> [options]
  *   node scripts/review-red-proof.mjs --test <test-file> --revert-hunk <file>:<hunk|start-end> [options]
- *   pnpm --dir adlo run review:red-proof -- --test src/app/.../a.test.ts \
- *     --revert-hunk adlo/frontend/src/app/.../a.ts:2 --name "test title substring"
+ *   node scripts/review-red-proof.mjs --from-tests-ack <tests-ack-r1-revN.md> [--revert ...]
+ *   pnpm --dir adlo run review:red-proof -- --from-tests-ack .review-diffs/tests-ack-r1-rev1.md
+ *
+ * Batch mode (`--from-tests-ack`) reads every new/changed test case from the
+ * generated ack template. Without explicit revert selectors it derives each
+ * case's revert targets from the same snapshot directory's manifest scope
+ * ownership (non-test files in the test's scope) and base from state JSON.
+ * Pass --revert / --revert-hunk to override the target list for every case.
  *
  * Revert selectors:
  *   --revert <file>                         whole file back to --base
@@ -17,9 +23,10 @@
  *   --revert-hunk <file>:<start>-<end>      every hunk overlapping that new-file line range
  *
  * Options:
- *   --base <ref>     base revision for reverted sources (default HEAD)
+ *   --base <ref>     base revision for reverted sources (default HEAD; batch uses state base)
  *   --name <text>    vitest -t filter (test title substring)
  *   --timeout <ms>   test timeout (default 180000)
+ *   --from-tests-ack <file>  batch-run all test cases from a tests-ack file
  *   --help
  */
 import { spawnSync } from "node:child_process";
@@ -41,6 +48,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { activeLoggedJobs } from "./run-logged.mjs";
+import { parseTestsAckLine, readManifestScopeFiles } from "./review-snapshot.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const ADLO_DIR = path.resolve(path.dirname(SCRIPT_PATH), "..");
@@ -54,6 +62,8 @@ export function parseArgs(argv) {
     reverts: [],
     revertHunks: [],
     base: "HEAD",
+    baseExplicit: false,
+    fromTestsAck: null,
     name: null,
     timeoutMs: 180_000,
   };
@@ -78,6 +88,9 @@ export function parseArgs(argv) {
       options.revertHunks.push(next());
     } else if (arg === "--base") {
       options.base = next();
+      options.baseExplicit = true;
+    } else if (arg === "--from-tests-ack") {
+      options.fromTestsAck = next();
     } else if (arg === "--name") {
       options.name = next();
     } else if (arg === "--timeout") {
@@ -89,7 +102,13 @@ export function parseArgs(argv) {
     }
   }
   if (options.help) return options;
-  if (!options.test) throw new Error("--test is required");
+  if (options.fromTestsAck) {
+    if (options.test) {
+      throw new Error("use either --from-tests-ack <file> or --test <file>, not both");
+    }
+    return options;
+  }
+  if (!options.test) throw new Error("--test is required (or --from-tests-ack <file>)");
   if (options.reverts.length === 0 && options.revertHunks.length === 0) {
     throw new Error(
       "at least one --revert <source-file> or --revert-hunk <file>:<selector> is required",
@@ -124,6 +143,170 @@ function toRepoRelative(input, { mustExist = true } = {}) {
     throw new Error(`path is outside repository: ${input}`);
   }
   return relative;
+}
+
+const TEST_FILE_PATTERN = /\.(?:test|spec)\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i;
+
+/** Test files and test-support directories are not reverted in auto batch mode. */
+export function isTestLikePath(file) {
+  const normalized = String(file).replace(/\\/g, "/");
+  return TEST_FILE_PATTERN.test(normalized) || /(?:^|\/)__tests__\//.test(normalized);
+}
+
+function normalizeRepoPath(file) {
+  return String(file).replace(/\\/g, "/");
+}
+
+/** Parse `- [x] file::test title — evidence` lines into batch test cases. */
+export function parseAckBatchCases(ackText) {
+  const seen = new Set();
+  const cases = [];
+  for (const line of String(ackText ?? "").split(/\r?\n/)) {
+    const parsed = parseTestsAckLine(line);
+    if (!parsed || /既有用例仅改名/.test(parsed.evidence)) {
+      continue;
+    }
+    const separator = parsed.key.indexOf("::");
+    if (separator <= 0 || separator === parsed.key.length - 2) {
+      throw new Error(`malformed tests-ack key: ${parsed.key} (expected <file>::<test name>)`);
+    }
+    const test = normalizeRepoPath(parsed.key.slice(0, separator));
+    const name = parsed.key.slice(separator + 2).trim();
+    const dedupeKey = `${test}::${name}`;
+    if (seen.has(dedupeKey)) {
+      continue;
+    }
+    seen.add(dedupeKey);
+    cases.push({ test, name });
+  }
+  return cases;
+}
+
+/** Find the manifest scope owning one file; manifest ownership is exact repo path. */
+export function findScopeForFile(scopeMap, file) {
+  const target = normalizeRepoPath(file);
+  for (const [scope, files] of scopeMap.entries()) {
+    if (files.some((entry) => normalizeRepoPath(entry) === target)) {
+      return scope;
+    }
+  }
+  return null;
+}
+
+/** Changed non-test production files in the same scope are the auto revert set. */
+export function revertTargetsForScope(scopeFiles) {
+  return scopeFiles
+    .map(normalizeRepoPath)
+    .filter(
+      (file) =>
+        !isTestLikePath(file) &&
+        (file.startsWith("adlo/frontend/") || file.startsWith("adlo/scripts/")),
+    );
+}
+
+function resolveAckPath(input) {
+  if (path.isAbsolute(input)) {
+    if (existsSync(input)) return input;
+    throw new Error(`tests-ack file not found: ${input}`);
+  }
+  const candidates = [
+    path.resolve(process.cwd(), input),
+    path.resolve(REPO_ROOT, input),
+    path.resolve(ADLO_DIR, input),
+    path.resolve(FRONTEND_DIR, input),
+  ];
+  const found = candidates.find((candidate) => existsSync(candidate));
+  if (!found) {
+    throw new Error(`tests-ack file not found: ${input}`);
+  }
+  return found;
+}
+
+/**
+ * Build the full batch plan before running any test so a missing manifest /
+ * scope / state fails up front instead of halfway through an expensive batch.
+ */
+export function buildBatchPlanFromAck({
+  ackPath,
+  ackText = null,
+  explicitBase = null,
+  reverts = [],
+  revertHunks = [],
+}) {
+  const resolvedAck = path.resolve(ackPath);
+  const text = ackText ?? readFileSync(resolvedAck, "utf8");
+  const ackName = path.basename(resolvedAck);
+  const nameMatch = /^tests-ack-(r1|r2)-rev(\d+)\.md$/.exec(ackName);
+  if (!nameMatch) {
+    throw new Error(`--from-tests-ack expects a tests-ack-<r1|r2>-rev<N>.md file; got ${ackName}`);
+  }
+  const phase = nameMatch[1];
+  const rev = Number(nameMatch[2]);
+  const outDir = path.dirname(resolvedAck);
+  const cases = parseAckBatchCases(text);
+  if (cases.length === 0) {
+    throw new Error(`no actionable test cases found in ${resolvedAck}`);
+  }
+
+  const statePath = path.join(outDir, `state-${phase}-rev${rev}.json`);
+  let base = explicitBase;
+  if (!base && existsSync(statePath)) {
+    try {
+      const state = JSON.parse(readFileSync(statePath, "utf8"));
+      if (typeof state?.base === "string" && state.base.trim()) {
+        base = state.base.trim();
+      }
+    } catch (error) {
+      throw new Error(`cannot read ${statePath}: ${error.message}`);
+    }
+  }
+  if (!base) {
+    base = "HEAD";
+  }
+
+  const useExplicitReverts = reverts.length > 0 || revertHunks.length > 0;
+  let scopeMap = null;
+  let manifestPath = null;
+  if (!useExplicitReverts) {
+    manifestPath = path.join(outDir, `manifest-${phase}-rev${rev}.md`);
+    if (!existsSync(manifestPath)) {
+      throw new Error(
+        `auto revert needs ${manifestPath}; generate the snapshot in the same directory or pass --revert/--revert-hunk`,
+      );
+    }
+    scopeMap = readManifestScopeFiles(readFileSync(manifestPath, "utf8"));
+    if (scopeMap.size === 0) {
+      throw new Error(`manifest has no scope ownership: ${manifestPath}`);
+    }
+  }
+
+  const planned = cases.map((item) => {
+    if (useExplicitReverts) {
+      return { ...item, base, reverts: [...reverts], revertHunks: [...revertHunks] };
+    }
+    const scope = findScopeForFile(scopeMap, item.test);
+    if (!scope) {
+      throw new Error(
+        `cannot find ${item.test} in ${manifestPath} scope ownership; pass --revert/--revert-hunk`,
+      );
+    }
+    const targets = revertTargetsForScope(scopeMap.get(scope));
+    if (targets.length === 0) {
+      throw new Error(
+        `scope "${scope}" has no changed non-test source files for ${item.test}; pass --revert/--revert-hunk`,
+      );
+    }
+    return { ...item, base, reverts: targets, revertHunks: [] };
+  });
+  return {
+    cases: planned,
+    base,
+    phase,
+    rev,
+    ackPath: resolvedAck,
+    manifestPath,
+    statePath: existsSync(statePath) ? statePath : null,
+  };
 }
 
 export function resolveTestTarget(input) {
@@ -578,8 +761,10 @@ function main() {
     console.log(
       [
         "usage: node scripts/review-red-proof.mjs --test <test-file> (--revert <source-file> | --revert-hunk <file>:<hunk|start-end>)... [--name <substr>] [--base <ref>] [--timeout <ms>]",
+        "       node scripts/review-red-proof.mjs --from-tests-ack <tests-ack-r1-revN.md> [--revert <file> | --revert-hunk <file>:<selector>] [--base <ref>]",
         "  Runs a frontend vitest test (adlo/frontend/**) or a node test file (adlo/scripts/**/*.test.mjs) in an isolated temp copy",
         "  with selected source files/hunks reverted to --base (default HEAD); requires it to fail (RED). The live worktree is not modified.",
+        "  --from-tests-ack batches every test case in the ack; without explicit revert flags it reverts non-test files from the same manifest scope.",
       ].join("\n"),
     );
     return;
@@ -591,6 +776,58 @@ function main() {
       console.warn(
         `[review:red-proof] note: logged job(s) still running (${list}); isolated red-proof does not mutate the live worktree and can proceed.`,
       );
+    }
+    if (options.fromTestsAck) {
+      const plan = buildBatchPlanFromAck({
+        ackPath: resolveAckPath(options.fromTestsAck),
+        explicitBase: options.baseExplicit ? options.base : null,
+        reverts: options.reverts,
+        revertHunks: options.revertHunks,
+      });
+      console.log(
+        `[review:red-proof] batch ${plan.cases.length} case(s) from ${path.relative(REPO_ROOT, plan.ackPath)} (base=${plan.base})`,
+      );
+      let passed = 0;
+      let failed = 0;
+      let errors = 0;
+      for (const [index, item] of plan.cases.entries()) {
+        const prefix = `[${index + 1}/${plan.cases.length}]`;
+        try {
+          const result = runRedProof({
+            test: item.test,
+            reverts: item.reverts,
+            revertHunks: item.revertHunks,
+            base: item.base,
+            name: item.name,
+            timeoutMs: options.timeoutMs,
+          });
+          const reverted = result.plan.flatMap((entry) => entry.labels).join("; ");
+          const nameFilter = formatNameFilter(result);
+          if (result.red) {
+            passed += 1;
+            const failure = firstFailureLine(result.output);
+            console.log(
+              `${prefix} PASS: ${result.testFile}${nameFilter} after isolated revert (${result.base}) of ${reverted} failed (exit=${result.status})${failure ? `: ${failure}` : ""}`,
+            );
+          } else {
+            failed += 1;
+            console.log(
+              `${prefix} FAIL: ${result.testFile}${nameFilter} still passed after isolated revert (${result.base}) of ${reverted}; no regression protection`,
+            );
+            console.log(result.output.trim().slice(-2000));
+          }
+        } catch (error) {
+          errors += 1;
+          console.log(`${prefix} ERROR: ${item.test} -t "${item.name}": ${error.message}`);
+        }
+      }
+      console.log(
+        `[review:red-proof] batch summary: ${passed} PASS, ${failed} FAIL, ${errors} ERROR (base=${plan.base})`,
+      );
+      if (failed > 0 || errors > 0) {
+        process.exitCode = 1;
+      }
+      return;
     }
     const result = runRedProof({
       test: options.test,

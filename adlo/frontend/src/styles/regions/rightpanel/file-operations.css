@@ -298,6 +298,22 @@
   font-size: var(--text-sm);
 }
 
+/* 终端默认终端二级菜单：选项单行省略 + title 提示完整名称（与右侧终端菜单同口径）。 */
+.adl-multitree-entry__menu--sub
+  .adl-multitree-entry__menu-item
+  > .adl-multitree-entry__menu-item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adl-multitree-entry__menu--sub .adl-multitree-entry__menu-item-check {
+  flex-shrink: 0;
+}
+
 /* 工作区标题的推送/拉取进行中文案：复用全局 adl-text-shimmer 扫光，不再用圆圈 spinner。 */
 .adl-multitree-entry__busy {
   flex-shrink: 0;

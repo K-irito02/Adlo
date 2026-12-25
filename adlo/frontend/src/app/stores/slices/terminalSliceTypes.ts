@@ -3,6 +3,7 @@
  * 从 terminalSlice.ts 提取，避免循环依赖
  */
 import { createUiId } from '../shared';
+import type { WslDetectionResult } from '@shared/ipc/env';
 import type { TerminalProfile } from '../types';
 import type { TabLocation } from './tabLocation';
 
@@ -38,20 +39,157 @@ export interface TerminalTabState {
 // 本地存储键已迁至 persisted/registry.ts（adl:terminal.* 命名空间，Task 10）。
 // 此处不再导出任何 adl-ui:terminal-* / adl-terminal:* 遗留字面量，旧键由启动清理删除。
 
-/**
- * TerminalProfile 合法值表：Record key 受联合类型约束，新增终端类型时
- * 若不同步补 key 会编译报错，防止合法值表与类型漂移。
- */
-const TERMINAL_PROFILE_SET: Record<TerminalProfile, true> = {
-  powershell: true,
-  bash: true,
-  cmd: true,
-};
+/** 已注入的 WSL 发行版条目（持久化在终端设置中）。 */
+export type InjectedWslStatus = 'active' | 'deleted' | 'invalid';
 
-const TERMINAL_PROFILES = Object.keys(TERMINAL_PROFILE_SET) as TerminalProfile[];
+export interface InjectedWslProfile {
+  name: string;
+  version: number | null;
+  status: InjectedWslStatus;
+  /**
+   * 是否仍列在三处终端入口（工具栏 shell 选择器 / 侧栏默认终端二级菜单 / 新建终端选择器）。
+   * 失效项首次被点选或用于打开终端后置 false，同步从三处移出；设置组仍保留该行由用户手动移出。
+   */
+  inMenus: boolean;
+}
+
+const WSL_PROFILE_PREFIX = 'wsl:' as const;
+
+export function wslProfileId(name: string): TerminalProfile {
+  return `${WSL_PROFILE_PREFIX}${name}`;
+}
+
+export function wslDistroNameFromProfile(profile: string): string | null {
+  if (!profile.startsWith(WSL_PROFILE_PREFIX)) {
+    return null;
+  }
+  const name = profile.slice(WSL_PROFILE_PREFIX.length);
+  return name.length > 0 ? name : null;
+}
+
+export function isWslProfile(profile: string): profile is `wsl:${string}` {
+  return wslDistroNameFromProfile(profile) !== null;
+}
+
+const TERMINAL_PROFILE_SET = new Set<string>(['powershell', 'bash', 'cmd']);
 
 export function isTerminalProfile(value: unknown): value is TerminalProfile {
-  return typeof value === 'string' && (TERMINAL_PROFILES as readonly string[]).includes(value);
+  return typeof value === 'string' && (TERMINAL_PROFILE_SET.has(value) || isWslProfile(value));
+}
+
+/** 终端类型展示文案：内置类型固定名；WSL profile 直接用发行版名称（不带 WSL 前缀）。 */
+export function terminalProfileLabel(profile: TerminalProfile): string {
+  if (profile === 'powershell') {
+    return 'PowerShell';
+  }
+  if (profile === 'bash') {
+    return 'Bash';
+  }
+  if (profile === 'cmd') {
+    return 'CMD';
+  }
+  const distro = wslDistroNameFromProfile(profile);
+  return distro ?? profile;
+}
+
+/** 三处终端入口同源的可选项：内置三型 + `inMenus` 的已注入 WSL（失效项也保留在菜单中直到首次点选）。 */
+export function terminalProfileOptions(
+  injected: readonly InjectedWslProfile[],
+): { value: TerminalProfile; label: string }[] {
+  const builtins: TerminalProfile[] = ['powershell', 'bash', 'cmd'];
+  return [
+    ...builtins.map((profile) => ({ value: profile, label: terminalProfileLabel(profile) })),
+    ...injected
+      .filter((entry) => entry.inMenus)
+      .map((entry) => {
+        const profile = wslProfileId(entry.name);
+        return { value: profile, label: terminalProfileLabel(profile) };
+      }),
+  ];
+}
+
+/** 已注入 WSL 条目的读盘校验器：逐项校验，任一非法即整体拒绝。 */
+export function readInjectedWslProfiles(raw: unknown): InjectedWslProfile[] | undefined {
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+  const result: InjectedWslProfile[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      return undefined;
+    }
+    const record = item as Record<string, unknown>;
+    if (typeof record.name !== 'string' || record.name.length === 0) {
+      return undefined;
+    }
+    if (
+      record.version !== null &&
+      (typeof record.version !== 'number' || !Number.isFinite(record.version))
+    ) {
+      return undefined;
+    }
+    if (record.status !== 'active' && record.status !== 'deleted' && record.status !== 'invalid') {
+      return undefined;
+    }
+    if (typeof record.inMenus !== 'boolean') {
+      return undefined;
+    }
+    result.push({
+      name: record.name,
+      version: record.version as number | null,
+      status: record.status,
+      inMenus: record.inMenus,
+    });
+  }
+  return result;
+}
+
+/**
+ * 最近一次手动检测结果快照的读盘校验器。
+ * `null` 合法（未检测或已重置）；对象需满足 `{ supported, distros[] }` 完整形状，
+ * 任一发行版字段非法即整体拒绝，回退存储层 fallback（`null`）。
+ */
+export function readWslDetectionResult(raw: unknown): WslDetectionResult | null | undefined {
+  if (raw === null) {
+    return null;
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return undefined;
+  }
+  const record = raw as Record<string, unknown>;
+  if (typeof record.supported !== 'boolean' || !Array.isArray(record.distros)) {
+    return undefined;
+  }
+  const distros: WslDetectionResult['distros'] = [];
+  for (const item of record.distros) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      return undefined;
+    }
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.name !== 'string' || entry.name.length === 0) {
+      return undefined;
+    }
+    if (typeof entry.version !== 'number' || !Number.isFinite(entry.version)) {
+      return undefined;
+    }
+    if (typeof entry.isDefault !== 'boolean') {
+      return undefined;
+    }
+    if (
+      typeof entry.duplicateCount !== 'number' ||
+      !Number.isInteger(entry.duplicateCount) ||
+      entry.duplicateCount < 1
+    ) {
+      return undefined;
+    }
+    distros.push({
+      name: entry.name,
+      version: entry.version,
+      isDefault: entry.isDefault,
+      duplicateCount: entry.duplicateCount,
+    });
+  }
+  return { supported: record.supported, distros };
 }
 
 /**

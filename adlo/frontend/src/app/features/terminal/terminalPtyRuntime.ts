@@ -8,6 +8,7 @@ import { proposeTerminalGrid, readTerminalFontFamilyFromCss } from './renderer/t
 import { clampTerminalFontSize } from '@stores/slices/terminalSliceTypes';
 import { TerminalSessionRegistry } from './terminalSessionRegistry';
 import { flushCrossSliceWrites } from '@stores/storageHelpers';
+import { ensureWslProfileUsable } from './wslProfileGuard';
 import {
   scheduleTerminalFrame,
   TERMINAL_READY_MAX_FRAMES,
@@ -478,7 +479,11 @@ class TerminalPtyRuntime {
     if (!tab) {
       return undefined;
     }
-    const createdPaneId = useAppStore.getState().terminalAddPane(tabId, profile, paneId);
+    const finalProfile = profile ?? tab.profile;
+    if (!(await ensureWslProfileUsable(finalProfile, 'open'))) {
+      return;
+    }
+    const createdPaneId = useAppStore.getState().terminalAddPane(tabId, finalProfile, paneId);
     if (!createdPaneId) {
       return undefined;
     }
@@ -518,6 +523,12 @@ class TerminalPtyRuntime {
       finalProfile = currentProfiles[workspaceId];
     } else {
       finalProfile = currentDefault;
+    }
+
+    // WSL profile 打开前验证发行版仍存在：失效时不回退 PowerShell，也不创建终端标签，
+    // 由 guard 弹右下角提示卡并同步从三处终端入口移出。
+    if (!(await ensureWslProfileUsable(finalProfile, 'open'))) {
+      return;
     }
 
     useAppStore.getState().terminalCreateTab(finalProfile, workspaceId ?? '');

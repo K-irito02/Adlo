@@ -386,20 +386,84 @@ export function parseArgs(argv) {
   return options;
 }
 
-function resolveBase(explicit) {
+/**
+ * Decide whether the default base is forced without consulting remotes.
+ *
+ * A dirty worktree is the normal P4 fix loop: defaulting to merge-base would
+ * silently include committed files from earlier sessions on the branch, so use
+ * HEAD and review only this uncommitted round. Explicit `--base` takes precedence.
+ */
+export function selectSnapshotBase({ explicit = null, uncommittedChanges = false } = {}) {
   if (explicit) {
-    git(["rev-parse", "--verify", explicit]);
-    return explicit;
+    return { base: explicit, mode: "explicit" };
   }
+  if (uncommittedChanges) {
+    return { base: "HEAD", mode: "uncommitted" };
+  }
+  return null;
+}
+
+export function describeSnapshotBasePolicy({ base, mode }) {
+  if (mode === "explicit") {
+    return "手动指定（--base）";
+  }
+  if (mode === "uncommitted") {
+    return "自动：工作区有未提交改动，按 HEAD 取本轮差异；需包含已提交的分支改动时显式传 --base merge-base";
+  }
+  if (mode === "merge-base") {
+    return "自动：工作区干净，取 merge-base(origin/HEAD 或 origin/main, HEAD)";
+  }
+  return `自动：缺少可用远端基线，回落 HEAD（${base}）`;
+}
+
+/** `--base merge-base` / `auto` follow the shared repository default strategy. */
+export function usesSnapshotMergeBase(explicit) {
+  return explicit === "merge-base" || explicit === "auto";
+}
+
+function resolveMergeBase() {
   const hasOriginHead = spawnSync("git", ["rev-parse", "--verify", "origin/HEAD"], {
     cwd: repoRoot,
     encoding: "utf8",
   });
   if (hasOriginHead.status === 0) {
-    return git(["merge-base", "origin/HEAD", "HEAD"]);
+    return {
+      base: git(["merge-base", "origin/HEAD", "HEAD"]),
+      mode: "merge-base",
+    };
   }
-  console.warn("[review-snapshot] origin/HEAD unavailable; falling back to HEAD");
-  return "HEAD";
+  console.warn(
+    "[review-snapshot] origin/HEAD unavailable; trying origin/main / falling back to HEAD",
+  );
+  const hasOriginMain = spawnSync("git", ["rev-parse", "--verify", "origin/main"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  if (hasOriginMain.status === 0) {
+    return {
+      base: git(["merge-base", "origin/main", "HEAD"]),
+      mode: "merge-base",
+    };
+  }
+  return { base: "HEAD", mode: "fallback" };
+}
+
+function resolveBase(explicit, { uncommittedChanges = false } = {}) {
+  if (usesSnapshotMergeBase(explicit)) {
+    return resolveMergeBase();
+  }
+  const selected = selectSnapshotBase({ explicit, uncommittedChanges });
+  if (selected) {
+    if (selected.mode === "explicit") {
+      git(["rev-parse", "--verify", selected.base]);
+    }
+    return selected;
+  }
+  return resolveMergeBase();
+}
+
+function worktreeHasUncommittedChanges() {
+  return Boolean(git(["status", "--porcelain", "--untracked-files=normal"]));
 }
 
 /**
@@ -948,6 +1012,7 @@ function main() {
     return;
   }
 
+  const uncommittedChanges = worktreeHasUncommittedChanges();
   const outDir = path.resolve(repoRoot, options.out);
   fs.mkdirSync(outDir, { recursive: true });
   if (scopesInputTargetsSnapshotScopesFile(options.scopes, outDir, repoRoot)) {
@@ -1010,7 +1075,13 @@ function main() {
     }
   }
 
-  const base = resolveBase(options.base);
+  const baseResult = resolveBase(options.base, { uncommittedChanges });
+  const base = baseResult.base;
+  if (baseResult.mode === "uncommitted") {
+    console.log(
+      "[review-snapshot] auto base=HEAD (worktree has uncommitted changes; committed branch changes are excluded — pass --base merge-base to include them)",
+    );
+  }
 
   let intended;
   try {
@@ -1190,6 +1261,7 @@ function main() {
     "",
     `- phase: \`${phase}\``,
     `- base: \`${base}\``,
+    `- base policy: ${describeSnapshotBasePolicy(baseResult)}`,
     `- commits: ${commits ? commits.split("\n").length : 0}`,
     `- files: ${files.length}`,
     "",
@@ -1305,7 +1377,7 @@ function main() {
       [
         `# 新增/改名用例 — rev${rev}`,
         "",
-        "逐条回答：删掉哪一行修复会让它变红？优先用 `pnpm --dir adlo run review:red-proof -- --test <test-file> --revert <source-file>`（或 `--revert-hunk <file>:<hunk|start-end>`，隔离临时副本运行，不改活工作树）实跑回退后的 RED，并把实际失败断言与回退行范围填进 ack。",
+        "逐条回答：删掉哪一行修复会让它变红？先跑批量回退验证：`pnpm --dir adlo run review:red-proof -- --from-tests-ack <tests-ack 文件>`（按本轮 manifest 的 scope 自动回退同 scope 非测试改动；也可单独 `--test <test-file> --revert <source-file>` / `--revert-hunk <file>:<hunk|start-end>`，隔离临时副本运行，不改活工作树），把实际失败断言与回退行范围填进 ack。",
         "",
         ...newTests.cases.map((item) => `- ${item.file} — ${item.name}`),
         "",
@@ -1313,7 +1385,7 @@ function main() {
       "utf8",
     );
     console.log(
-      `[review-snapshot] new-tests=${newTests.count} (见 tests-${phase}-rev${rev}.md；先跑 review:red-proof 再逐条写「删掉哪行会变红」)`,
+      `[review-snapshot] new-tests=${newTests.count} (见 tests-${phase}-rev${rev}.md；先跑 review:red-proof -- --from-tests-ack <ack> 再逐条写「删掉哪行会变红」)`,
     );
     if (!options.allowTests) {
       const ackPath = path.join(outDir, `tests-ack-${phase}-rev${rev}.md`);
@@ -1325,7 +1397,7 @@ function main() {
           [
             `[review-snapshot] new tests not acknowledged (${ack.missing.length} missing):`,
             ...ack.missing.map((item) => `  - ${testCaseKey(item)}`),
-            `Run review:red-proof (isolated copy; --revert or --revert-hunk) for each case, then fill ${path.relative(repoRoot, ackPath)} with "- [x] file::test — 删掉哪行会变红（含实际失败断言）", and rerun.`,
+            `Run review:red-proof -- --from-tests-ack ${path.relative(repoRoot, ackPath)} (or one --test/--revert run per case), then fill ${path.relative(repoRoot, ackPath)} with "- [x] file::test — 删掉哪行会变红（含实际失败断言）", and rerun.`,
             "Use --allow-tests only when every new test was verified red-on-fix-removal.",
           ].join("\n"),
         );

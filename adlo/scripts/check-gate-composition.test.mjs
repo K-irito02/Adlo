@@ -55,6 +55,21 @@ test("cheap deterministic checks precede background tests and slow typecheck/esl
   }
 });
 
+test("lint:changed:fix formats with prettier and surfaces comment claims early", () => {
+  const text = readFileSync(
+    new URL("../frontend/scripts/check-changed.mjs", import.meta.url),
+    "utf8",
+  );
+  const fixStart = text.indexOf("if (options.fix) {");
+  const fixEnd = text.indexOf("// 改动文件按", fixStart);
+  assert.ok(fixStart > 0 && fixEnd > fixStart, "fix block must be identifiable");
+  const block = text.slice(fixStart, fixEnd);
+  assert.match(block, /prettierable\.length === 0/);
+  assert.match(block, /npx eslint --fix/);
+  assert.match(block, /npx prettier --write/);
+  assert.match(block, /check-comment-claims\.mjs --base/);
+});
+
 test("push:both pushes both remotes and verifies the resulting SHAs", () => {
   assert.equal(pkg.scripts["push:both"], "node ./scripts/push-both.mjs");
   const text = readFileSync(new URL("./push-both.mjs", import.meta.url), "utf8");

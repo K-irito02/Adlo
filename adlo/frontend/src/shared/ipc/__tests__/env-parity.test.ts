@@ -29,6 +29,7 @@ const EXPECTED = [
   'selectSource',
   'setCustomPath',
   'recheck',
+  'detectWsl',
 ] as const;
 
 describe('env bridge method parity', () => {

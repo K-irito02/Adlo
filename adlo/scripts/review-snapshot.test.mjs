@@ -26,11 +26,34 @@ import {
   scopesInputTargetsSnapshotScopesFile,
   suggestScopeGlobs,
   suggestScopeSnippet,
+  describeSnapshotBasePolicy,
+  selectSnapshotBase,
+  usesSnapshotMergeBase,
   validateClaimAck,
   validateTestsAck,
   writeClaimAckTemplate,
   writeTestsAckTemplate,
 } from "./review-snapshot.mjs";
+
+test("selectSnapshotBase uses HEAD for uncommitted worktrees and describes the policy", () => {
+  assert.deepEqual(selectSnapshotBase({ explicit: null, uncommittedChanges: true }), {
+    base: "HEAD",
+    mode: "uncommitted",
+  });
+  assert.deepEqual(selectSnapshotBase({ explicit: "HEAD", uncommittedChanges: true }), {
+    base: "HEAD",
+    mode: "explicit",
+  });
+  assert.equal(selectSnapshotBase({ explicit: null, uncommittedChanges: false }), null);
+  assert.equal(usesSnapshotMergeBase("merge-base"), true);
+  assert.equal(usesSnapshotMergeBase("auto"), true);
+  assert.equal(usesSnapshotMergeBase("HEAD"), false);
+  assert.equal(usesSnapshotMergeBase(null), false);
+  const policy = describeSnapshotBasePolicy({ base: "HEAD", mode: "uncommitted" });
+  assert.match(policy, /未提交/);
+  assert.match(policy, /HEAD/);
+  assert.match(policy, /--base merge-base/);
+});
 
 test("phaseHandoffReminder fires from rev2 and on entering R2", () => {
   assert.equal(phaseHandoffReminder("r1", 1), null);

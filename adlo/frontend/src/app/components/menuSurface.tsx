@@ -12,7 +12,7 @@ interface UseMenuSurfaceOptions {
   open: boolean;
   /** Unclamped anchor position, or null when no menu is shown. */
   position: MenuSurfacePosition | null;
-  /** Called on outside mousedown or Escape. Omit for surfaces whose owner handles dismissal. */
+  /** Called on outside pointerdown/mousedown or Escape. Omit for surfaces whose owner handles dismissal. */
   onClose?: () => void;
   /** Dismiss when any descendant scrolls. Defaults to false. */
   closeOnScroll?: boolean;
@@ -43,8 +43,8 @@ interface ClampedMeasurement {
 /**
  * Shared menu-surface behavior: owns the menu element ref, clamps to the viewport
  * with an 8px margin in the layout phase (before paint, no post-paint shift), and
- * dismisses on outside mousedown / Escape with optional close-on-scroll. Compose
- * with `MenuScrollArea`; menu components stay thin adapters for items and flags.
+ * dismisses on outside pointerdown/mousedown or Escape with optional close-on-scroll.
+ * Compose with `MenuScrollArea`; menu components stay thin adapters for items and flags.
  */
 export function useMenuSurface({
   open,
@@ -107,6 +107,15 @@ export function useMenuSurface({
     const isInside = (target: Node) =>
       Boolean(elementRef.current?.contains(target)) ||
       Boolean(latestRef.current.exemptRefs?.some((ref) => ref.current?.contains(target)));
+    // 捕获阶段监听 pointerdown：终端主内容区在 pointerdown 中 preventDefault（抑制兼容 mousedown）
+    // 并 stopPropagation，冒泡阶段的 mousedown 到不了 window；指针菜单要跟随 pointerdown 关闭。
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!isInside(event.target as Node)) {
+        latestRef.current.onClose?.();
+      }
+    };
+    // 同时保留冒泡阶段 mousedown：兼容只派发鼠标事件的环境（测试 / 旧 WebView），
+    // 也覆盖普通外部点击；普通指针设备上 pointerdown 后会紧跟 mousedown，当前调用方 onClose 幂等。
     const handleMouseDown = (event: MouseEvent) => {
       if (!isInside(event.target as Node)) {
         latestRef.current.onClose?.();
@@ -122,6 +131,7 @@ export function useMenuSurface({
     };
 
     if (withListeners) {
+      window.addEventListener('pointerdown', handlePointerDown, true);
       window.addEventListener('mousedown', handleMouseDown);
       window.addEventListener('keydown', handleKeyDown);
       if (closeOnScroll) {
@@ -130,6 +140,7 @@ export function useMenuSurface({
     }
     return () => {
       if (withListeners) {
+        window.removeEventListener('pointerdown', handlePointerDown, true);
         window.removeEventListener('mousedown', handleMouseDown);
         window.removeEventListener('keydown', handleKeyDown);
         if (closeOnScroll) {

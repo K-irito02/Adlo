@@ -199,29 +199,76 @@ function findBraceBlock(lines, startLine) {
   return null;
 }
 
+const CFG_ATTR_LINE_RE = /^\s*#\[cfg\((.*)\)\]\s*$/;
+const ITEM_DECL_START_RE =
+  /^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+|unsafe\s+|const\s+|extern\s+)*(?:fn|mod|impl|trait|struct|enum|union|macro_rules!)\b/;
+
+/**
+ * End line (0-based) of the item/statement governed by a cfg attribute.
+ * Top-level declarations (`fn` / `mod` / `impl` …) may span multiple lines
+ * before their `{`; fields and match arms end at a trailing comma and must not
+ * swallow the enclosing block or the next item.
+ */
+function findCfgItemEnd(maskedLines, itemLine) {
+  const first = maskedLines[itemLine];
+  const trimmed = first.trim();
+  if (trimmed.startsWith("{")) {
+    const block = findBraceBlock(maskedLines, itemLine);
+    return block ? block.end : itemLine;
+  }
+  const declaration = ITEM_DECL_START_RE.test(trimmed);
+  let openLine = null;
+  for (let line = itemLine; line < maskedLines.length && line < itemLine + 40; line += 1) {
+    const text = maskedLines[line];
+    const brace = text.indexOf("{");
+    const semicolon = text.indexOf(";");
+    if (brace !== -1 && (semicolon === -1 || brace < semicolon)) {
+      openLine = line;
+      break;
+    }
+    if (semicolon !== -1) {
+      return line;
+    }
+    if (!declaration) {
+      if (line === itemLine && /,\s*$/.test(text)) {
+        return line;
+      }
+      if (line > itemLine && (/,\s*$/.test(text) || /^\s*}/.test(text))) {
+        return itemLine;
+      }
+    }
+    if (line > itemLine && /^\s*}/.test(text)) {
+      return itemLine;
+    }
+  }
+  if (openLine !== null) {
+    const block = findBraceBlock(maskedLines, openLine);
+    return block ? block.end : openLine;
+  }
+  return itemLine;
+}
+
 function collectCfgRegions(maskedLines) {
   const regions = [];
   for (let index = 0; index < maskedLines.length; index += 1) {
-    // Only top-level attributes belong to free functions/modules we analyse.
-    // Indented cfg attrs mark struct fields/statements/blocks and must not span
-    // the enclosing impl or function.
-    const match = /^#\[cfg\((.*)\)\]\s*$/.exec(maskedLines[index]);
+    // Nested cfg attributes (inside a function body or block) must be collected
+    // too: a Windows-only helper may only be referenced from a cfg block nested
+    // inside another function. Region bounds stay scoped to the governed item so
+    // a field/statement cfg cannot span the enclosing impl or function.
+    const match = CFG_ATTR_LINE_RE.exec(maskedLines[index]);
     if (!match) continue;
     let itemLine = index + 1;
     while (
       itemLine < maskedLines.length &&
-      (maskedLines[itemLine].trim() === "" || /^#\[/.test(maskedLines[itemLine]))
+      (maskedLines[itemLine].trim() === "" || /^\s*#\[/.test(maskedLines[itemLine]))
     ) {
       itemLine += 1;
     }
     if (itemLine >= maskedLines.length) continue;
+    if (/^\s*}/.test(maskedLines[itemLine])) continue;
     const gate = evaluatesOffOnNonWindowsNonTest(match[1]);
-    const block = findBraceBlock(maskedLines, itemLine);
-    if (block) {
-      regions.push({ start: itemLine, end: block.end, gate });
-    } else {
-      regions.push({ start: itemLine, end: itemLine, gate });
-    }
+    const end = findCfgItemEnd(maskedLines, itemLine);
+    regions.push({ start: itemLine, end, gate });
   }
   return regions;
 }

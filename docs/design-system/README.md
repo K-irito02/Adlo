@@ -133,3 +133,5 @@ const unsub = theme.subscribe((state) => console.log(state.resolvedTheme));
 共用行组件（如 `features/harness/sub-components/SourceCard.tsx` 的 `SourceRow`）应自带行级修饰类，
 这样新增设置组（例如 OpenCode CLI）不会因为漏写组级规则而贴顶。窄档（容器 ≤600px）由
 `@container` 的堆叠规则统一覆盖回 `stretch`。
+
+表格式设置行（如终端设置组的 WSL 发行版列表）可在卡片内用共享列轨道的 grid 包装行（`subgrid`）保证名称 / 徽章 / 开关列对齐；包装层自身不占 padding、边框，由局部规则还原首末行上下收边；行悬停/键盘 `focus-visible` 背景以等量内外边距包裹行内容，保持文本列与上方标题对齐。

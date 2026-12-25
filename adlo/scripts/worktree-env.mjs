@@ -29,6 +29,7 @@ import {
   summarizeSessions,
 } from "./worktree-registry.mjs";
 import { planWorktreeSkills } from "./skills-worktrees-sync.mjs";
+import { codegraphIndexState } from "./codegraph-index.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -66,7 +67,8 @@ const locked = findLockedDevExecutables(repoRoot);
 const instance = locked.length > 0 ? locked.join(", ") : "none";
 const hooks = git(["config", "--get", "core.hooksPath"]);
 const hooksState = hooks === ".husky" ? "ok" : "missing";
-const graph = fs.existsSync(path.join(repoRoot, ".codegraph")) ? "ok" : "missing";
+const graphState = codegraphIndexState(repoRoot);
+const graph = graphState.state;
 
 const lines = [
   "[ENV]",
@@ -112,6 +114,14 @@ if (process.argv.includes("--all")) {
 if (graph === "missing") {
   console.log(
     "[worktree:env] WARN graph index missing; run: pnpm --dir adlo run setup:worktree (then retry)",
+  );
+} else if (graph === "stale") {
+  console.log(
+    `[worktree:env] WARN graph index stale (${graphState.pending} pending change(s)); run: pnpm --dir adlo run codegraph:sync (or setup:worktree)`,
+  );
+} else if (graph === "unknown") {
+  console.log(
+    "[worktree:env] WARN graph index freshness unknown; run: pnpm --dir adlo run codegraph:sync (or setup:worktree)",
   );
 }
 if (hooksState === "missing") {

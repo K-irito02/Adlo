@@ -15,6 +15,9 @@ import {
 import {
   buildBackgroundRuns,
   buildTextRuns,
+  resolveRenderRowCells,
+  shiftRangeForPreedit,
+  type TerminalPreedit,
   type TerminalRenderer,
   type TerminalSearchHighlight,
 } from './terminalRendererTypes';
@@ -79,6 +82,7 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
     search?: TerminalSearchHighlight | null,
     images?: ReadonlyMap<number, TerminalImageResource>,
     cursorOverride?: TerminalCursor,
+    preedit?: TerminalPreedit | null,
   ): void {
     const { ctx } = this;
     this.syncImageCanvases(images);
@@ -100,15 +104,21 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
       if (!row) {
         continue;
       }
+      const cells = resolveRenderRowCells(row, screen.colors, preedit);
       const top = y * cellHeight;
-      for (const bgRun of buildBackgroundRuns(row.cells)) {
+      for (const bgRun of buildBackgroundRuns(cells)) {
         if (bgRun.bgCss === rgbCss(screen.colors.background)) {
           continue;
         }
         ctx.fillStyle = bgRun.bgCss;
         ctx.fillRect(bgRun.x * cellWidth, top, bgRun.columns * cellWidth, cellHeight);
       }
-      const localRange = selectionRowRange(selection ?? null, y, screen.cols);
+      const localRange = shiftRangeForPreedit(
+        selectionRowRange(selection ?? null, y, screen.cols),
+        y,
+        screen.cols,
+        preedit,
+      );
       if (localRange) {
         ctx.fillStyle = theme.selection;
         ctx.fillRect(
@@ -121,7 +131,12 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
       if (search) {
         ctx.fillStyle = 'rgba(255, 213, 79, 0.32)';
         for (const match of search.matches) {
-          const range = selectionRowRange(match, y, screen.cols);
+          const range = shiftRangeForPreedit(
+            selectionRowRange(match, y, screen.cols),
+            y,
+            screen.cols,
+            preedit,
+          );
           if (range) {
             ctx.fillRect(
               range.start * cellWidth,
@@ -132,7 +147,12 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
           }
         }
         if (search.current) {
-          const range = selectionRowRange(search.current, y, screen.cols);
+          const range = shiftRangeForPreedit(
+            selectionRowRange(search.current, y, screen.cols),
+            y,
+            screen.cols,
+            preedit,
+          );
           if (range) {
             ctx.fillStyle = 'rgba(255, 152, 0, 0.55)';
             ctx.fillRect(
@@ -144,10 +164,10 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
           }
         }
       }
-      for (let x = 0; x < row.cells.length; x += 1) {
-        const cell = row.cells[x];
-        const inRange =
-          row.selection !== undefined && x >= row.selection.start && x <= row.selection.end;
+      const rowSelection = shiftRangeForPreedit(row.selection, y, screen.cols, preedit);
+      for (let x = 0; x < cells.length; x += 1) {
+        const cell = cells[x];
+        const inRange = rowSelection !== null && x >= rowSelection.start && x <= rowSelection.end;
         if (cell.selected || inRange) {
           ctx.fillStyle = theme.selection;
           ctx.fillRect(x * cellWidth, top, cellWidth, cellHeight);
@@ -163,8 +183,9 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
       if (!row) {
         continue;
       }
+      const cells = resolveRenderRowCells(row, screen.colors, preedit);
       const top = y * cellHeight;
-      const runs = buildTextRuns(row.cells, metrics);
+      const runs = buildTextRuns(cells, metrics);
       for (const run of runs) {
         const style = run.style;
         if (style.invisible) {

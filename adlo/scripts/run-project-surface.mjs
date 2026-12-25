@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { debugLogModeForVite, parseLogFlags } from "../frontend/dev/logFlags.mjs";
 import {
   CDP_PORT_BASE,
+  explicitCdpPort,
   findOpenPort,
   preferredCdpPort,
   resolveDevPort,
@@ -140,6 +141,23 @@ async function main() {
       (instance.locatorPath ? ` locator=${instance.locatorPath}` : " (shared data root)"),
   );
 
+  // CDP 调试端口按工作树派生（主工作树 9333，slot-N → 9333+N）；显式设了
+  // ADL_WEBVIEW_DEBUG_PORT 就尊重它，不能在下文用派生值覆盖（否则日志与实际端口不一致）。
+  // 先于 marker 解析，dev:status 才能按 marker 记录归属自定义实例（ADL_INSTANCE_ID）。
+  let cdpPort = null;
+  const explicitCdp = explicitCdpPort(process.env);
+  if (mode !== "browser") {
+    if (explicitCdp) {
+      cdpPort = explicitCdp;
+    } else {
+      const preferred = preferredCdpPort(instance.suffix);
+      cdpPort =
+        preferred !== undefined
+          ? String(preferred)
+          : String(await findOpenPort("127.0.0.1", CDP_PORT_BASE));
+    }
+  }
+
   // 开发阶段日志 CLI 覆盖：透传参数 → env（子进程继承）——唯一的传递通道，
   // 刻意不拼 Tauri 应用 argv（`cargo tauri dev` 会把 `--` 之后的参数当作 cargo
   // 自身参数并报 `unexpected argument`）。
@@ -184,6 +202,9 @@ async function main() {
       // tauri/both 的 ad-server 由应用内嵌，端口不可在启动器侧预知；浏览器模式无后端。
       serverUrl: null,
       launcherPid: process.pid,
+      cdpPort: cdpPort && /^\d+$/.test(cdpPort) ? Number(cdpPort) : null,
+      instanceSuffix: instance.suffix,
+      identifier: instance.identifier,
     };
     writeInstanceMarker(instanceMarker, markerOwner);
     markerOwned = true;
@@ -248,26 +269,15 @@ async function main() {
     );
   }
 
-  // CDP 调试端口按工作树派生（主工作树 9333，slot-N → 9333+N）。
-  //
-  // 显式设了 ADL_WEBVIEW_DEBUG_PORT 就尊重它（排查时可能想固定端口）；否则派生。
-  // 不派生时，各工作树若沿用同一个 9333，后启动的实例静默拿不到端口，先启动的照常响应，
-  // 于是探到的窗口属于别人（2026-12-06 实测把 slot-2 的状态当成自己的 bug 排查了很久）。
-  // 自定义 ADL_INSTANCE_ID（无法从目录名派生）过去会直接不设端口、CDP 静默缺席
-  // （2026-12-17 实测）；现在从基准端口起挑一个空闲端口补上。
-  if (!appEnv.ADL_WEBVIEW_DEBUG_PORT) {
-    const preferred = preferredCdpPort(instance.suffix);
-    if (preferred !== undefined) {
-      appEnv.ADL_WEBVIEW_DEBUG_PORT = String(preferred);
-    } else {
-      appEnv.ADL_WEBVIEW_DEBUG_PORT = String(await findOpenPort("127.0.0.1", CDP_PORT_BASE));
-    }
+  // 显式 ADL_WEBVIEW_DEBUG_PORT 已在上面解析并保留；只在未设置时派生端口，
+  // 并把最终值注入 appEnv（子进程合并 process.env 时不能与显式值冲突）。
+  if (cdpPort) {
+    appEnv.ADL_WEBVIEW_DEBUG_PORT = cdpPort;
   }
-  const cdpPort = appEnv.ADL_WEBVIEW_DEBUG_PORT;
-  if (cdpPort && process.env.ADL_WEBVIEW_DEBUG_PORT !== cdpPort) {
-    // 显式提示，避免 agent/用户继续按 9333 去连。
+  if (cdpPort) {
+    const source = explicitCdp ? "显式 ADL_WEBVIEW_DEBUG_PORT" : "按工作树派生/空闲选择";
     console.log(
-      `[adl-run] cdp=${cdpPort}（CDP 调试端口，按工作树派生；编译/窗口就绪后连接，` +
+      `[adl-run] cdp=${cdpPort}（${source}；CDP 调试端口，编译/窗口就绪后连接，` +
         "可用 `pnpm run dev:wait -- --mode tauri` 等待；连之前先核对归属）",
     );
   }

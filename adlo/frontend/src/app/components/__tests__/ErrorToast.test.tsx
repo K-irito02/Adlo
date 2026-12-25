@@ -159,6 +159,22 @@ describe('ErrorToastContainer', () => {
     expect(screen.getByText('Operation failed')).toBeTruthy();
   });
 
+  it('renders a caller-provided title override instead of the code-mapped title', () => {
+    render(
+      <TestProvider>
+        <ErrorToastContainer
+          errorToasts={[
+            entry({ code: 'TERMINAL_WSL_UNAVAILABLE', title: '“Ubuntu 20.04” removed' }),
+          ]}
+          onDismiss={vi.fn()}
+          onClearAll={vi.fn()}
+        />
+      </TestProvider>,
+    );
+    expect(screen.getByText('“Ubuntu 20.04” removed')).toBeTruthy();
+    expect(screen.queryByText('Operation failed')).toBeNull();
+  });
+
   it('applies the error level class for failure codes', () => {
     render(
       <TestProvider>
