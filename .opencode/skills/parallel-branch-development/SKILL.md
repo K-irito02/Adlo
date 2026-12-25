@@ -87,6 +87,8 @@ pnpm --dir adlo run worktree:env        # 10 依赖是否落后（deps: ok|stale
 ```
 
 > `registry` 为 `missing` 时**不算开工完成**：先按 §6 在 `$WT_ROOT/.sessions/` 写入本会话文件（只写自己的），再通知用户可以开始开发。
+>
+> `mode : main-worktree` 时 `registry : —` 属正常：`main` 是集成分支，代码提交不要求会话登记（`worktree-session check` 对 `main` 豁免）；槽位工作树仍必须按 §6 登记。
 
 > `pnpm --dir adlo run worktree:env` 在 `graph : missing|stale|unknown` / `hooks : missing` 时会额外打印 `[worktree:env] WARN`。先运行 `pnpm --dir adlo run setup:worktree`（仓库根）补齐 hooks 与 CodeGraph 索引（已有但过期时自动 `codegraph sync`），或单独跑 `pnpm --dir adlo run codegraph:sync`，再进入源码探索；不要带着缺失/过期索引开始 P0。
 
@@ -218,7 +220,7 @@ pnpm --dir "$ROOT/adlo" run check:all
 - **非快进合并顺序**（`--ff-only` 失败、main 已含其它提交）：
   1. `git -C "$ROOT" merge --no-ff <branch>`；
   2. 冲突先解决 `.agents` 源文件，再跑 `pnpm --dir "$ROOT/adlo" run agents:mirror` 同步 `.opencode` / `.trae`；依赖清单有变化时跑 `notices:generate`；
-  3. 冲突解决后先跑 `pnpm --dir "$ROOT/adlo" run docs:index` 与 `check:repo` 再 commit（KB 计数 / 镜像 / notice 属语义冲突）；提交前 `git diff --name-only --diff-filter=U`、`git diff --check` 应无输出；
+  3. 冲突解决后先跑 `pnpm --dir "$ROOT/adlo" run docs:index` 与 `check:repo` 再 commit（KB 计数 / 镜像 / notice 属语义冲突；`docs/root-cause-to-close/**/README.md`、`docs/architecture/deepening/**/README.md` 是 `docs:index` 派生索引，冲突时取任一侧后重跑 `docs:index` 即可；提交前 `git diff --name-only --diff-filter=U`、`git diff --check` 应无输出）；
   4. 在 merge commit 上跑 `check:all`（未提交时跑会漏掉 pre-push 以 `origin/main` 为基线的差异检查）；
   5. 其它工作树 `git -C <slot> merge --ff-only main`；
   6. 跑 `pnpm --dir "$ROOT/adlo" run skills:worktrees:sync` 对齐各工作树技能本地副本，再 `check:skills-worktrees` 校验；

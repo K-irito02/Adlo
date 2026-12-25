@@ -86,7 +86,9 @@ export function pickSourceBranch(tips, isAncestor, explicitSource = null) {
     return {
       error: `branch tips diverged: ${entries
         .map(([branch, sha]) => `${branch}=${sha.slice(0, 9)}`)
-        .join(", ")}; merge manually or pass --from <branch>`,
+        .join(
+          ", ",
+        )}; merge manually in main following .agents/skills/parallel-branch-development/SKILL.md §5.2, or pass --from <branch> when one tip is an ancestor`,
     };
   }
   const [branch, sha] = candidates[0];
@@ -127,7 +129,11 @@ function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
     console.log(
-      "Usage: node scripts/worktree-align.mjs [--from <branch>] [--verify] [--no-skills-sync] <main> <slot...>",
+      [
+        "Usage: node scripts/worktree-align.mjs [--from <branch>] [--verify] [--no-skills-sync] <main> <slot...>",
+        "Diverged tips are not auto-merged: follow .agents/skills/parallel-branch-development/SKILL.md §5.2",
+        "(merge --no-ff in main, resolve conflicts, gate), then rerun align.",
+      ].join("\n"),
     );
     return;
   }

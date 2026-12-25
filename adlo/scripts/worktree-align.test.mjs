@@ -68,7 +68,9 @@ test("pickSourceBranch rejects divergence and bad explicit --from", () => {
     ["slot-1", b],
   ]);
   const isAncestor = (x, y) => x === y;
-  assert.match(pickSourceBranch(tips, isAncestor).error, /branch tips diverged/);
+  const diverged = pickSourceBranch(tips, isAncestor).error;
+  assert.match(diverged, /branch tips diverged/);
+  assert.match(diverged, /parallel-branch-development\/SKILL\.md §5\.2/);
   assert.match(pickSourceBranch(tips, isAncestor, "slot-1").error, /not a descendant/);
   assert.match(pickSourceBranch(tips, isAncestor, "nope").error, /must be one of/);
 });
