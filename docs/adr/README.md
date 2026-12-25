@@ -11,6 +11,7 @@
 - [0019 git 元数据通道：只改 `.git` 的操作也唤起刷新](./0019-git-metadata-watchers.md) — 多根盲区：gitdir/commondir 双监听，前端按 `.git/` 前缀只刷 git 快照
 - [0056 文件树全量展示与检索忽略分层](./0056-full-file-tree-and-layered-search-ignore.md) — 文件树不隐藏目录；检索按工作区手动名单/`.gitignore`/内置保护分层；`node_modules` 内符号链接不展开副本
 - [0064 右侧面板导航模式内容首次激活后保活](./0064-keep-right-panel-navigator-mode-panes-mounted.md) — 四面板模式容器首次激活挂载、之后显隐切换；排序合并与 DnD 路径解析按需，避免大工作区切回重算
+- [0065 右侧编辑器关闭引号自动配对](./0065-editor-quotes-not-auto-paired.md) — 文件/变更面板编辑器保留 `()`/`[]`/`{}` 自动配对，`"` 与 `'` 一次按键只输入一个字符
 
 ## 环境、Harness 与依赖
 
@@ -86,7 +87,7 @@
 - [0057 终端引擎迁移到 Rust 原生 libghostty-vt，前端自建渲染器](./0057-terminal-engine-libghostty-vt.md) — 引擎在 adl-server，官方预编译 DLL 1.1.0 + 校验/源码锁；前端 WebGL2+Canvas2D 自建渲染（含连字、Kitty 图形、搜索、无障碍）；一次性切换删除 xterm
 - [0058 终端连续 resize 与滚动交互按 Ghostty 模型收敛](./0058-terminal-continuous-resize-and-smooth-scroll.md) — 去掉 120ms 冻结改为 rAF 连续合并；滚动条本地乐观浮点预览 + 行去重 + 松手确认；滚轮帧内聚合；WebGL2 图集 tile 级 texSubImage2D
 - [0059 终端光标闪烁、输入回底、拖拽增益与菜单外点关闭对齐 Ghostty 默认](./0059-terminal-cursor-blink-scroll-and-menu-behavior.md) — 后端默认 mode 12 开启；聚焦 600ms 闪烁、失焦静态空心、预编辑实心（预编辑 caret 表现由 0061 修订）；输入/粘贴回底而纯输出不回；滚动条 1.5× 增益；菜单外点用 pointerdown 捕获
-- [0061 终端快捷键隔离、输入协议与渲染几何补充决策](./0061-terminal-shortcut-isolation-input-and-rendering.md) — 终端查找默认 `mod+alt+f` 且系统/IME 保留组合拒绝录制、AltGraph 不匹配不录制；整数设备像素网格/NEAREST 图集/块元素与 `ARMS` 框线几何；IME 预编辑末尾 caret、宽字符 2 格反色光标、闪烁重置与 OSC 22 指针形状；dirty=0 光标帧/同步输出/win32 配对 release
+- [0061 终端快捷键隔离、输入协议与渲染几何补充决策](./0061-terminal-shortcut-isolation-input-and-rendering.md) — 终端查找默认 `mod+alt+f` 且系统/IME 保留组合拒绝录制、AltGraph 不匹配不录制；整数设备像素网格/NEAREST 图集/块元素与 `ARMS` 框线几何；IME 预编辑末尾 caret 与后续文本右移（2026-12-25 修订）、宽字符 2 格反色光标、闪烁重置与 OSC 22 指针形状；dirty=0 光标帧/同步输出/win32 配对 release
 - [0062 终端控制状态可见性重放与活动窗口高亮默认关闭](./0062-terminal-control-replay-and-active-highlight-default.md) — 视图重新可见时重放 `mouseTracking` 与已宣布的 OSC 22 `mouseShape`，普通 shell 不广播隐式 `Text`；活动窗口高亮在 store/持久化回退/网格 prop 三处默认关闭，保留手动开启与显式持久化恢复
 
 ## 可观测性与诊断

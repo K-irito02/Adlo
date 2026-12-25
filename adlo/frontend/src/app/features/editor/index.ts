@@ -1,5 +1,4 @@
 export { CodeEditor } from './CodeEditor';
-export type { CodeEditorProps } from './CodeEditor';
 export type { LineNumberHighlight } from './cmLineNumberHighlights';
 export { saveEditorState, getSavedEditorState, clearEditorStateCache } from './editorStateCache';
 

@@ -15,6 +15,9 @@ import {
 import {
   buildBackgroundRuns,
   buildTextRuns,
+  resolveRenderRowCells,
+  shiftRangeForPreedit,
+  type TerminalPreedit,
   type TerminalRenderer,
   type TerminalSearchHighlight,
 } from './terminalRendererTypes';
@@ -160,6 +163,7 @@ function prepareFrameTiles(
   screen: TerminalScreen,
   metrics: TerminalMetrics,
   cursor: TerminalCursor,
+  preedit?: TerminalPreedit | null,
 ): void {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const generation = atlas.resetGeneration;
@@ -170,7 +174,8 @@ function prepareFrameTiles(
       if (!row) {
         continue;
       }
-      for (const run of buildTextRuns(row.cells, metrics, metrics.ligatures, maxColumns)) {
+      const cells = resolveRenderRowCells(row, screen.colors, preedit);
+      for (const run of buildTextRuns(cells, metrics, metrics.ligatures, maxColumns)) {
         if (run.style.invisible || isGeometricGlyphText(run.text)) {
           continue;
         }
@@ -480,6 +485,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
     search?: TerminalSearchHighlight | null,
     images?: ReadonlyMap<number, TerminalImageResource>,
     cursorOverride?: TerminalCursor,
+    preedit?: TerminalPreedit | null,
   ): void {
     const gl = this.gl;
     if (gl.isContextLost()) {
@@ -487,7 +493,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
     }
     const activeImages = this.syncImageTextures(gl, screen, images);
     const cursor = cursorOverride ?? screen.cursor;
-    prepareFrameTiles(this.atlas, screen, metrics, cursor);
+    prepareFrameTiles(this.atlas, screen, metrics, cursor, preedit);
     const background = parseCssColor(theme.background);
     gl.clearColor(background.r / 255, background.g / 255, background.b / 255, 1);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -515,8 +521,9 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       if (!row) {
         continue;
       }
+      const cells = resolveRenderRowCells(row, screen.colors, preedit);
       const top = y * cellHeight;
-      for (const bgRun of buildBackgroundRuns(row.cells)) {
+      for (const bgRun of buildBackgroundRuns(cells)) {
         if (bgRun.bgCss === defaultBg) {
           continue;
         }
@@ -530,7 +537,12 @@ export class TerminalWebglRenderer implements TerminalRenderer {
           rgba(bgRun.bg),
         );
       }
-      const localRange = selectionRowRange(selection ?? null, y, screen.cols);
+      const localRange = shiftRangeForPreedit(
+        selectionRowRange(selection ?? null, y, screen.cols),
+        y,
+        screen.cols,
+        preedit,
+      );
       if (localRange) {
         pushQuad(
           solidBefore,
@@ -544,7 +556,12 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       }
       if (search) {
         for (const match of search.matches) {
-          const range = selectionRowRange(match, y, screen.cols);
+          const range = shiftRangeForPreedit(
+            selectionRowRange(match, y, screen.cols),
+            y,
+            screen.cols,
+            preedit,
+          );
           if (range) {
             pushQuad(
               solidBefore,
@@ -558,7 +575,12 @@ export class TerminalWebglRenderer implements TerminalRenderer {
           }
         }
         if (search.current) {
-          const range = selectionRowRange(search.current, y, screen.cols);
+          const range = shiftRangeForPreedit(
+            selectionRowRange(search.current, y, screen.cols),
+            y,
+            screen.cols,
+            preedit,
+          );
           if (range) {
             pushQuad(
               solidBefore,
@@ -572,10 +594,10 @@ export class TerminalWebglRenderer implements TerminalRenderer {
           }
         }
       }
-      for (let x = 0; x < row.cells.length; x += 1) {
-        const cell = row.cells[x];
-        const inRange =
-          row.selection !== undefined && x >= row.selection.start && x <= row.selection.end;
+      const rowSelection = shiftRangeForPreedit(row.selection, y, screen.cols, preedit);
+      for (let x = 0; x < cells.length; x += 1) {
+        const cell = cells[x];
+        const inRange = rowSelection !== null && x >= rowSelection.start && x <= rowSelection.end;
         if (cell.selected || inRange) {
           pushQuad(
             solidBefore,
@@ -589,7 +611,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
         }
       }
       for (const run of buildTextRuns(
-        row.cells,
+        cells,
         metrics,
         metrics.ligatures,
         maxAtlasRunColumns(metrics),

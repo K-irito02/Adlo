@@ -16,8 +16,10 @@ import {
   CELL_FLAG_INVERSE,
   CELL_FLAG_OVERLINE,
   CELL_UNDERLINE_SHIFT,
+  type TerminalCell,
   type TerminalImagePlacement,
   type TerminalRenderFrame,
+  type TerminalRgb,
 } from '@shared/ipc/terminal-protocol';
 import type { TerminalImageResource } from '../model/terminalImageCache';
 
@@ -225,6 +227,95 @@ function makeImageResource(overrides: Partial<TerminalImageResource> = {}): Term
     rgba: new Uint8Array(width * height * 4),
     ...overrides,
   };
+}
+
+function makeTextScreen(
+  text: string,
+  cursorX: number,
+  cols = 20,
+  options?: {
+    backgrounds?: Record<number, TerminalRgb>;
+    rowSelection?: { start: number; end: number };
+  },
+): TerminalScreen {
+  const frame = makeFrame();
+  frame.cols = cols;
+  frame.rows = 1;
+  frame.cursor = {
+    ...frame.cursor,
+    viewportX: cursorX,
+    viewportY: 0,
+    viewportHasValue: true,
+    visible: false,
+  };
+  const cells: TerminalCell[] = Array.from({ length: cols }, (_, x) => ({
+    text: text[x] ?? '',
+    flags: 0,
+    fg: { r: 255, g: 255, b: 255 },
+    bg: options?.backgrounds?.[x] ?? { r: 0, g: 0, b: 0 },
+    selected: false,
+  }));
+  frame.rowsData = [{ y: 0, dirty: true, selection: options?.rowSelection, cells }];
+  const screen = new TerminalScreen();
+  screen.applyFrame(frame);
+  return screen;
+}
+
+interface SolidQuad {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}
+
+function solidQuads(gl: FakeWebgl2): SolidQuad[] {
+  return gl.bufferData.mock.calls
+    .map((call) => call[1])
+    .filter((value): value is Float32Array => value instanceof Float32Array)
+    .filter((vertices) => {
+      for (let index = 2; index < vertices.length; index += 8) {
+        if (vertices[index] !== 0 || vertices[index + 1] !== 0) {
+          return false;
+        }
+      }
+      return vertices.length > 0;
+    })
+    .flatMap((vertices) =>
+      Array.from({ length: vertices.length / 48 }, (_, quad) => {
+        const offset = quad * 48;
+        return {
+          x: vertices[offset],
+          y: vertices[offset + 1],
+          w: vertices[offset + 8] - vertices[offset],
+          h: vertices[offset + 17] - vertices[offset + 1],
+          r: vertices[offset + 4],
+          g: vertices[offset + 5],
+          b: vertices[offset + 6],
+          a: vertices[offset + 7],
+        };
+      }),
+    );
+}
+
+function texturedQuadStarts(gl: FakeWebgl2): number[] {
+  return gl.bufferData.mock.calls
+    .map((call) => call[1])
+    .filter((value): value is Float32Array => value instanceof Float32Array)
+    .filter((vertices) => {
+      for (let index = 2; index < vertices.length; index += 8) {
+        if (vertices[index] !== 0 || vertices[index + 1] !== 0) {
+          return true;
+        }
+      }
+      return false;
+    })
+    .flatMap((vertices) =>
+      Array.from({ length: vertices.length / 48 }, (_, quad) => vertices[quad * 48]),
+    );
 }
 
 const renderTheme = {
@@ -565,6 +656,327 @@ describe('terminal renderers', () => {
       .map((call) => call[1])
       .filter((value): value is Float32Array => value instanceof Float32Array);
     expect(solidVertices.some((vertices) => vertices.length >= 3 * 48)).toBe(true);
+    webglRenderer.dispose();
+  });
+
+  it('shifts cells after the IME preedit span right in both renderers', () => {
+    const metrics = {
+      cellWidth: 8,
+      cellHeight: 15,
+      baseline: 12,
+      glyphScaleX: 1,
+      fontFamily: 'monospace',
+      fontSize: 13,
+      dpr: 1,
+      ligatures: true,
+    };
+
+    const placeholderScreen = makeTextScreen('Ask anything...', 0);
+    const placeholderPreedit = { row: 0, col: 0, columns: 3 };
+
+    const host = document.createElement('div');
+    const canvasRenderer = new TerminalCanvas2dRenderer(host);
+    canvasRenderer.resize(240, 60, 1);
+    fake2d.fillText.mockClear();
+    canvasRenderer.render(
+      placeholderScreen,
+      metrics,
+      renderTheme,
+      null,
+      null,
+      undefined,
+      undefined,
+      placeholderPreedit,
+    );
+    const placeholderCall = fake2d.fillText.mock.calls.find(
+      (call) => call[0] === 'Ask anything...',
+    );
+    expect(placeholderCall).toBeDefined();
+    expect(placeholderCall?.[1]).toBe(3 * metrics.cellWidth);
+    canvasRenderer.dispose();
+
+    const webglHost = document.createElement('div');
+    const webglRenderer = new TerminalWebglRenderer(webglHost, () => {});
+    webglRenderer.resize(240, 60, 1);
+    fakeGl!.bufferData.mockClear();
+    webglRenderer.render(
+      placeholderScreen,
+      metrics,
+      renderTheme,
+      null,
+      null,
+      undefined,
+      undefined,
+      placeholderPreedit,
+    );
+    // WebGL quad 起点 = 文本起点 - TEXTURE_PADDING(1) / dpr(1)。
+    expect(texturedQuadStarts(fakeGl!)).toContain(3 * metrics.cellWidth - 1);
+    webglRenderer.dispose();
+
+    const confirmedScreen = makeTextScreen('abXYZ', 2);
+    const confirmedPreedit = { row: 0, col: 2, columns: 3 };
+    const confirmedHost = document.createElement('div');
+    const confirmedCanvasRenderer = new TerminalCanvas2dRenderer(confirmedHost);
+    confirmedCanvasRenderer.resize(240, 60, 1);
+    fake2d.fillText.mockClear();
+    confirmedCanvasRenderer.render(
+      confirmedScreen,
+      metrics,
+      renderTheme,
+      null,
+      null,
+      undefined,
+      undefined,
+      confirmedPreedit,
+    );
+    const suffixCall = fake2d.fillText.mock.calls.find((call) => call[0] === 'XYZ');
+    expect(suffixCall).toBeDefined();
+    expect(suffixCall?.[1]).toBe(5 * metrics.cellWidth);
+    confirmedCanvasRenderer.dispose();
+
+    const confirmedWebglHost = document.createElement('div');
+    const confirmedWebglRenderer = new TerminalWebglRenderer(confirmedWebglHost, () => {});
+    confirmedWebglRenderer.resize(240, 60, 1);
+    fakeGl!.bufferData.mockClear();
+    fake2d.fillText.mockClear();
+    confirmedWebglRenderer.render(
+      confirmedScreen,
+      metrics,
+      renderTheme,
+      null,
+      null,
+      undefined,
+      undefined,
+      confirmedPreedit,
+    );
+    expect(texturedQuadStarts(fakeGl!)).toContain(5 * metrics.cellWidth - 1);
+    // 本用例覆盖预打包基于移位后的行：原整段 `abXYZ` 不被栅格化，`ab` / `XYZ` 各只栅格化一次。
+    const rasterizedTexts = fake2d.fillText.mock.calls.map((call) => String(call[0]));
+    expect(rasterizedTexts).not.toContain('abXYZ');
+    expect(rasterizedTexts.filter((text) => text === 'ab')).toHaveLength(1);
+    expect(rasterizedTexts.filter((text) => text === 'XYZ')).toHaveLength(1);
+    confirmedWebglRenderer.dispose();
+  });
+
+  it('shifts background runs and clips cells overflowing the row end during IME preedit', () => {
+    const metrics = {
+      cellWidth: 8,
+      cellHeight: 15,
+      baseline: 12,
+      glyphScaleX: 1,
+      fontFamily: 'monospace',
+      fontSize: 13,
+      dpr: 1,
+      ligatures: true,
+    };
+    const backgroundScreen = makeTextScreen('abXYZ', 2, 8, {
+      backgrounds: {
+        2: { r: 10, g: 200, b: 10 },
+        3: { r: 200, g: 10, b: 10 },
+      },
+    });
+    const preedit = { row: 0, col: 2, columns: 3 };
+
+    const fills: { style: string; x: number; y: number; w: number; h: number }[] = [];
+    fake2d.fillRect.mockImplementation((x: number, y: number, w: number, h: number) => {
+      fills.push({ style: String(fake2d.fillStyle), x, y, w, h });
+    });
+    const host = document.createElement('div');
+    const canvasRenderer = new TerminalCanvas2dRenderer(host);
+    canvasRenderer.resize(200, 60, 1);
+    canvasRenderer.render(
+      backgroundScreen,
+      metrics,
+      renderTheme,
+      null,
+      null,
+      undefined,
+      undefined,
+      preedit,
+    );
+    expect(fills).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          style: 'rgb(10, 200, 10)',
+          x: 5 * metrics.cellWidth,
+          w: metrics.cellWidth,
+        }),
+        expect.objectContaining({
+          style: 'rgb(200, 10, 10)',
+          x: 6 * metrics.cellWidth,
+          w: metrics.cellWidth,
+        }),
+      ]),
+    );
+    expect(
+      fills.some((fill) => fill.style === 'rgb(200, 10, 10)' && fill.x === 3 * metrics.cellWidth),
+    ).toBe(false);
+    canvasRenderer.dispose();
+
+    const webglHost = document.createElement('div');
+    const webglRenderer = new TerminalWebglRenderer(webglHost, () => {});
+    webglRenderer.resize(200, 60, 1);
+    fakeGl!.bufferData.mockClear();
+    webglRenderer.render(
+      backgroundScreen,
+      metrics,
+      renderTheme,
+      null,
+      null,
+      undefined,
+      undefined,
+      preedit,
+    );
+    const quads = solidQuads(fakeGl!);
+    const hasBackgroundQuad = (x: number, r: number, g: number, b: number): boolean =>
+      quads.some(
+        (quad) =>
+          Math.abs(quad.x - x) < 0.001 &&
+          Math.abs(quad.w - metrics.cellWidth) < 0.001 &&
+          Math.abs(quad.r - r / 255) < 0.001 &&
+          Math.abs(quad.g - g / 255) < 0.001 &&
+          Math.abs(quad.b - b / 255) < 0.001,
+      );
+    expect(hasBackgroundQuad(5 * metrics.cellWidth, 10, 200, 10)).toBe(true);
+    expect(hasBackgroundQuad(6 * metrics.cellWidth, 200, 10, 10)).toBe(true);
+    expect(hasBackgroundQuad(3 * metrics.cellWidth, 200, 10, 10)).toBe(false);
+    webglRenderer.dispose();
+
+    const overflowScreen = makeTextScreen('abcdef', 4, 6);
+    const overflowPreedit = { row: 0, col: 4, columns: 3 };
+    const overflowHost = document.createElement('div');
+    const overflowCanvasRenderer = new TerminalCanvas2dRenderer(overflowHost);
+    overflowCanvasRenderer.resize(120, 60, 1);
+    fake2d.fillText.mockClear();
+    overflowCanvasRenderer.render(
+      overflowScreen,
+      metrics,
+      renderTheme,
+      null,
+      null,
+      undefined,
+      undefined,
+      overflowPreedit,
+    );
+    const overflowCanvasTexts = fake2d.fillText.mock.calls.map((call) => String(call[0]));
+    expect(overflowCanvasTexts).toContain('abcd');
+    expect(overflowCanvasTexts.some((text) => /[ef]/.test(text))).toBe(false);
+    overflowCanvasRenderer.dispose();
+
+    const overflowWebglHost = document.createElement('div');
+    const overflowWebglRenderer = new TerminalWebglRenderer(overflowWebglHost, () => {});
+    overflowWebglRenderer.resize(120, 60, 1);
+    fakeGl!.bufferData.mockClear();
+    fake2d.fillText.mockClear();
+    overflowWebglRenderer.render(
+      overflowScreen,
+      metrics,
+      renderTheme,
+      null,
+      null,
+      undefined,
+      undefined,
+      overflowPreedit,
+    );
+    const overflowWebglTexts = fake2d.fillText.mock.calls.map((call) => String(call[0]));
+    expect(overflowWebglTexts).toContain('abcd');
+    expect(overflowWebglTexts.some((text) => /[ef]/.test(text))).toBe(false);
+    expect(texturedQuadStarts(fakeGl!).every((x) => x < 6 * metrics.cellWidth)).toBe(true);
+    overflowWebglRenderer.dispose();
+  });
+
+  it('shifts selection and search overlays with the IME preedit row in both renderers', () => {
+    const metrics = {
+      cellWidth: 8,
+      cellHeight: 15,
+      baseline: 12,
+      glyphScaleX: 1,
+      fontFamily: 'monospace',
+      fontSize: 13,
+      dpr: 1,
+      ligatures: true,
+    };
+    const selection = { start: { row: 0, col: 3 }, end: { row: 0, col: 4 } };
+    const search = { matches: [selection], current: selection };
+    const screen = makeTextScreen('abXYZ', 2, 8, {
+      rowSelection: { start: 3, end: 4 },
+    });
+    const preedit = { row: 0, col: 2, columns: 3 };
+
+    const fills: { style: string; x: number; y: number; w: number; h: number }[] = [];
+    fake2d.fillRect.mockImplementation((x: number, y: number, w: number, h: number) => {
+      fills.push({ style: String(fake2d.fillStyle), x, y, w, h });
+    });
+    const host = document.createElement('div');
+    const canvasRenderer = new TerminalCanvas2dRenderer(host);
+    canvasRenderer.resize(200, 60, 1);
+    canvasRenderer.render(
+      screen,
+      metrics,
+      renderTheme,
+      selection,
+      search,
+      undefined,
+      undefined,
+      preedit,
+    );
+    expect(fills).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          style: '#00f',
+          x: 6 * metrics.cellWidth,
+          w: 2 * metrics.cellWidth,
+        }),
+        expect.objectContaining({
+          style: 'rgba(255, 213, 79, 0.32)',
+          x: 6 * metrics.cellWidth,
+          w: 2 * metrics.cellWidth,
+        }),
+        expect.objectContaining({
+          style: 'rgba(255, 152, 0, 0.55)',
+          x: 6 * metrics.cellWidth,
+          w: 2 * metrics.cellWidth,
+        }),
+      ]),
+    );
+    expect(
+      fills.some(
+        (fill) =>
+          (fill.style === '#00f' || fill.style.startsWith('rgba(')) &&
+          fill.x === 3 * metrics.cellWidth,
+      ),
+    ).toBe(false);
+    canvasRenderer.dispose();
+
+    const webglHost = document.createElement('div');
+    const webglRenderer = new TerminalWebglRenderer(webglHost, () => {});
+    webglRenderer.resize(200, 60, 1);
+    fakeGl!.bufferData.mockClear();
+    webglRenderer.render(
+      screen,
+      metrics,
+      renderTheme,
+      selection,
+      search,
+      undefined,
+      undefined,
+      preedit,
+    );
+    const quads = solidQuads(fakeGl!);
+    const hasOverlayQuad = (x: number, r: number, g: number, b: number, a: number): boolean =>
+      quads.some(
+        (quad) =>
+          Math.abs(quad.x - x) < 0.001 &&
+          Math.abs(quad.w - 2 * metrics.cellWidth) < 0.001 &&
+          Math.abs(quad.r - r) < 0.001 &&
+          Math.abs(quad.g - g) < 0.001 &&
+          Math.abs(quad.b - b) < 0.001 &&
+          Math.abs(quad.a - a) < 0.001,
+      );
+    expect(hasOverlayQuad(6 * metrics.cellWidth, 0, 0, 1, 1)).toBe(true);
+    expect(hasOverlayQuad(3 * metrics.cellWidth, 0, 0, 1, 1)).toBe(false);
+    expect(hasOverlayQuad(6 * metrics.cellWidth, 1, 213 / 255, 79 / 255, 0.32)).toBe(true);
+    expect(hasOverlayQuad(6 * metrics.cellWidth, 1, 152 / 255, 0, 0.55)).toBe(true);
     webglRenderer.dispose();
   });
 

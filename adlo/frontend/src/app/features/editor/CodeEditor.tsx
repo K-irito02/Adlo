@@ -26,6 +26,7 @@ import { getThemeExtension, getPhrasesExtension } from './cmTheme';
 import { getLanguageExtension, languageSupportsFolding } from './cmLanguages';
 import { createFoldGutterExtension } from './cmFoldGutter';
 import { buildCollapsedLinesExtension } from './cmCollapsedLines';
+import { editorCloseBracketsLanguageData } from './closeBracketsConfig';
 import {
   buildLineNumberHighlightsExtension,
   type LineNumberHighlight,
@@ -38,7 +39,7 @@ import { formatT } from '@app/i18n/formatT';
 import { cn } from '@/lib/utils';
 import type { CollapsedLineRange } from '@features/diff-viewer/heavyLineDiff';
 
-export interface CodeEditorProps {
+interface CodeEditorProps {
   value: string;
   language?: string;
   theme?: 'light' | 'dark';
@@ -149,6 +150,7 @@ export function CodeEditor({
       indentOnInput(),
       search(),
       closeBrackets(),
+      editorCloseBracketsLanguageData,
       keymap.of(closeBracketsKeymap),
       codeFolding(),
       foldGutterCompartment.of(gutterEnabled ? createFoldGutterExtension(foldTitles) : []),

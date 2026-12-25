@@ -1,4 +1,10 @@
-import type { TerminalCell, TerminalCursor, TerminalRgb } from '@shared/ipc/terminal-protocol';
+import type {
+  TerminalCell,
+  TerminalColors,
+  TerminalCursor,
+  TerminalRgb,
+  TerminalRow,
+} from '@shared/ipc/terminal-protocol';
 import type { TerminalScreen } from '../model/terminalScreen';
 import type { ResolvedCellStyle, TerminalMetrics, TerminalRenderTheme } from './terminalFont';
 import { resolveCellStyle, sameRgb } from './terminalFont';
@@ -9,6 +15,15 @@ import type { TerminalImageResource } from '../model/terminalImageCache';
 export interface TerminalSearchHighlight {
   matches: TerminalSelection[];
   current: TerminalSelection | null;
+}
+
+export interface TerminalPreedit {
+  /** 预编辑所在的视口行。 */
+  row: number;
+  /** 预编辑起始列（光标列）。 */
+  col: number;
+  /** 预编辑覆盖层占用的总列数（文本列数 + 末尾光标 1 列）。 */
+  columns: number;
 }
 
 export interface TerminalRenderer {
@@ -22,6 +37,7 @@ export interface TerminalRenderer {
     search?: TerminalSearchHighlight | null,
     images?: ReadonlyMap<number, TerminalImageResource>,
     cursorOverride?: TerminalCursor,
+    preedit?: TerminalPreedit | null,
   ): void;
   dispose(): void;
 }
@@ -106,6 +122,64 @@ export function buildTextRuns(
     }
   }
   return runs;
+}
+
+export function resolveRenderRowCells(
+  row: TerminalRow,
+  colors: TerminalColors,
+  preedit?: TerminalPreedit | null,
+): readonly TerminalCell[] {
+  if (!preedit || preedit.row !== row.y || preedit.columns <= 0) {
+    return row.cells;
+  }
+  const cells = row.cells;
+  const col = Math.max(0, Math.min(cells.length, Math.trunc(preedit.col)));
+  const columns = Math.max(0, Math.min(cells.length - col, Math.trunc(preedit.columns)));
+  if (columns === 0) {
+    return cells;
+  }
+  const blank = (): TerminalCell => ({
+    text: '',
+    flags: 0,
+    fg: colors.foreground,
+    bg: colors.background,
+    underlineColor: undefined,
+    selected: false,
+  });
+  const shifted: TerminalCell[] = cells.slice(0, col);
+  for (let index = 0; index < columns; index += 1) {
+    shifted.push(blank());
+  }
+  for (let index = col; index < cells.length - columns; index += 1) {
+    shifted.push(cells[index]);
+  }
+  return shifted;
+}
+
+export function shiftRangeForPreedit(
+  range: { start: number; end: number } | null | undefined,
+  y: number,
+  cols: number,
+  preedit?: TerminalPreedit | null,
+): { start: number; end: number } | null {
+  if (!range) {
+    return null;
+  }
+  if (!preedit || preedit.row !== y || preedit.columns <= 0 || cols <= 0) {
+    return range;
+  }
+  const col = Math.max(0, Math.min(cols, Math.trunc(preedit.col)));
+  const columns = Math.max(0, Math.min(cols - col, Math.trunc(preedit.columns)));
+  if (columns === 0) {
+    return range;
+  }
+  const shift = (value: number): number => (value >= col ? value + columns : value);
+  const start = Math.max(0, shift(range.start));
+  const end = Math.min(cols - 1, shift(range.end));
+  if (start > cols - 1 || start > end) {
+    return null;
+  }
+  return { start, end };
 }
 
 export function buildBackgroundRuns(cells: readonly TerminalCell[]): TerminalBackgroundRun[] {
