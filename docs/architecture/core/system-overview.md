@@ -51,11 +51,11 @@ The Rust backend provides shared DTOs, SQLite-backed metadata tables, workspace 
 
 ## Run Modes
 
-| 模式 | 命令（在 `adlo/` 执行） | 后端 |
-|------|-----------------------------------|------|
-| Tauri 桌面 | `pnpm run dev:tauri` | Rust + Tauri WebView2 |
-| 浏览器预览 | `pnpm run dev:browser` | adl-server 真实后端（http 优先，可回退） |
-| 双端同时 | `pnpm run dev:both` | Tauri + 浏览器 Vite 页（浏览器页无后端注入，仅 mock 回退；真实双端验证用 `dev:tauri` + `dev:preview`） |
+| 模式       | 命令（在 `adlo/` 执行） | 后端                                                                                                   |
+| ---------- | ----------------------- | ------------------------------------------------------------------------------------------------------ |
+| Tauri 桌面 | `pnpm run dev:tauri`    | Rust + Tauri WebView2                                                                                  |
+| 浏览器预览 | `pnpm run dev:browser`  | adl-server 真实后端（http 优先，可回退）                                                               |
+| 双端同时   | `pnpm run dev:both`     | Tauri + 浏览器 Vite 页（浏览器页无后端注入，仅 mock 回退；真实双端验证用 `dev:tauri` + `dev:preview`） |
 
 ## Validation Status
 
@@ -89,7 +89,7 @@ SQLite stores schema version, workspaces, sessions, tasks, approvals, audit reco
 
 - Tauri 桌面壳、SQLite 状态
 - 工作区管理、补丁预览/应用/回滚、快照
-- libghostty-vt 交互式终端（Rust 后端引擎 + 自建 WebGL2/Canvas2D 渲染器；多会话 PTY，支持 CMD / PowerShell / Bash；Kitty Graphics、查找栏、无障碍语义层、WebLinks、自绘滚动条）+ 一个终端标签内多终端窗口（每个窗口独立 PTY、数量无上限；均分/自由布局、比例与自由像素拖拽、卷帘门裁剪、恢复自动布局、自定义布局卡片：拖拽排序/交换位置/双击标注）；按标签持久化布局与标注、重启逐窗格新建 shell
+- libghostty-vt 交互式终端（Rust 后端引擎 + 自建 WebGL2/Canvas2D 渲染器；多会话 PTY，支持 CMD / PowerShell / Bash；Kitty Graphics、查找栏、无障碍语义层、WebLinks、自绘滚动条）+ 一个终端标签内多终端窗口（每个窗口独立 PTY、数量无上限；均分/自由布局（切分拓扑保留、恢复自动布局保拓扑均分、自由恢复原均分拓扑）、四向分屏（增加终端四象限直点 / `Alt+Shift+方向键` 仅终端上下文）、比例与自由像素拖拽、卷帘门裁剪、自定义布局卡片：交换位置/双击标注）；按标签持久化布局与标注、重启逐窗格新建 shell
 - CodeMirror 编辑器系统 + 文件预览 + 差异查看器（inline/side-by-side）+ 存盘链（Ctrl+S/空闲自动保存/切换前落盘，后端原子写；按文件串行保存 + 保存代际 + 草稿守卫，保存回声不会误报冲突、旧响应不会覆盖在途新草稿）+ 内外变更跟手（当前工作区 + 侧栏全部已添加工作区各一个监听根，批次带批次归属、按工作区刷新；干净自动重载、脏草稿优先；自写回声按内容指纹识别，真外部修改才立旗；保存前对新鲜信号读盘复核）+ Git 分支 worktree 切换（sibling 目录零重写、divergence 徽标、本地/远程/同步三选项、替换式工作区）+ 本地 Git 仓库初始化（非 Git 工作区一键 `git init`，只创建 `.git`、不联网、不改动现有文件）
 - 文件树全量展示：工作区文件树按真实目录结构列出全部条目（含 `.git`、`node_modules`、`out`、构建产物等，不按忽略清单隐藏）；符号链接/junction 目录按目标展示并带祖先循环防护；`node_modules` 内包管理器符号链接目录只列节点不展开副本内容（真实 `.pnpm` 目录照常展开）；树缓存单行上限 64MB 以容纳完整大树（ADR-0056）
 - 右侧面板第一行工具栏折叠：工具切换器「折叠/展开工具栏」按钮（单折角图标，位于扩大/还原按钮左侧，两按钮间细分隔线）+ 按工具面板独立的状态 `adl:ui.toolbarCollapsed`（各面板分别记忆、分别持久化，互不影响）+ 折叠后内容区顶边与中心的终端/浏览器内容区对齐（隐藏 40px 工具栏，中心工具栏不受影响）

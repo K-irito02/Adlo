@@ -215,17 +215,21 @@ describe('prune wiring', () => {
   it('prunes external per-tab pane layouts for tabs that no longer exist', () => {
     terminalPaneLayoutStore.apply({});
     terminalPaneLayoutStore.saveAll({
-      'term-live': defaultPaneLayout(2),
-      'term-orphan': defaultPaneLayout(2),
+      'term-live': defaultPaneLayout(['p1', 'p2']),
+      'term-orphan': defaultPaneLayout(['p1', 'p2']),
     });
     useAppStore.setState({
       recentWorkspaces: [workspaceEntry('ws-a')],
       terminalTabs: [{ id: 'term-live' } as never],
     });
     applyTabPrune();
-    expect(terminalPaneLayoutStore.loadAll()).toEqual({ 'term-live': defaultPaneLayout(2) });
+    expect(terminalPaneLayoutStore.loadAll()).toEqual({
+      'term-live': defaultPaneLayout(['p1', 'p2']),
+    });
     flushCrossSliceWrites();
-    expect(readJsonKey('adl:terminal.paneLayout')).toEqual({ 'term-live': defaultPaneLayout(2) });
+    expect(readJsonKey('adl:terminal.paneLayout')).toEqual({
+      'term-live': defaultPaneLayout(['p1', 'p2']),
+    });
   });
 
   it('prunes an orphan directory after the tree loads successfully', async () => {

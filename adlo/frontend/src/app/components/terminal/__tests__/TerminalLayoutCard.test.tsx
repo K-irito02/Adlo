@@ -1,12 +1,17 @@
 // src/app/components/terminal/__tests__/TerminalLayoutCard.test.tsx
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import type { TerminalPane } from '@stores/slices/terminalSliceTypes';
 import { paneColor } from '@features/terminal/paneColors';
+import {
+  defaultPaneLayout,
+  layoutRects,
+  type SplitLeaf,
+  type TerminalPaneLayout,
+  type TerminalSplitNode,
+} from '@features/terminal/terminalPaneLayout';
 import { TerminalLayoutCard } from '../TerminalLayoutCard';
 
-// 用哨兵文案 mock useTCopy，断言卡片显示的是 copy（而非硬编码字面量）。
 const COPY = vi.hoisted(() => ({
   terminalCustomLayout: 'CUSTOM_LAYOUT',
   close: 'CLOSE',
@@ -32,57 +37,80 @@ function makePanes(count: number): TerminalPane[] {
   }));
 }
 
-function renderCard(panes: TerminalPane[]) {
-  const onMove = vi.fn();
+const leaf = (paneId: string | null): SplitLeaf => ({ kind: 'leaf', paneId });
+const row = (
+  ratio: number,
+  first: TerminalSplitNode,
+  second: TerminalSplitNode,
+): TerminalSplitNode => ({
+  kind: 'split',
+  orientation: 'row',
+  ratio,
+  first,
+  second,
+});
+const col = (
+  ratio: number,
+  first: TerminalSplitNode,
+  second: TerminalSplitNode,
+): TerminalSplitNode => ({
+  kind: 'split',
+  orientation: 'column',
+  ratio,
+  first,
+  second,
+});
+
+function makeLayout(tree: TerminalSplitNode | null): TerminalPaneLayout {
+  return { mode: 'equal', tree, freeRects: {} };
+}
+
+/** 左 p1 全高 52% + 右 p2/p3 上下（上 56% / 下 44%）。 */
+const THREE_LAYOUT = makeLayout(row(0.52, leaf('p1'), col(0.56, leaf('p2'), leaf('p3'))));
+
+function renderCard(panes: TerminalPane[], layout: TerminalPaneLayout, activePaneId?: string) {
   const onSwap = vi.fn();
   const onLabelChange = vi.fn();
   const onClose = vi.fn();
-  const { container, rerender } = render(
+  const build = (nextPanes: TerminalPane[], nextLayout: TerminalPaneLayout) => (
     <TerminalLayoutCard
-      panes={panes}
-      onMove={onMove}
+      panes={nextPanes}
+      layout={nextLayout}
+      activePaneId={activePaneId}
       onSwap={onSwap}
       onLabelChange={onLabelChange}
       onClose={onClose}
-    />,
+    />
   );
-  const props = { onMove, onSwap, onLabelChange, onClose };
+  const { container, rerender } = render(build(panes, layout));
   return {
     container,
-    onMove,
     onSwap,
     onLabelChange,
     onClose,
-    rerenderWith: (next: TerminalPane[]) =>
-      rerender(
-        <TerminalLayoutCard
-          panes={next}
-          onMove={props.onMove}
-          onSwap={props.onSwap}
-          onLabelChange={props.onLabelChange}
-          onClose={props.onClose}
-        />,
-      ),
+    rerenderWith: (nextPanes: TerminalPane[], nextLayout: TerminalPaneLayout) =>
+      rerender(build(nextPanes, nextLayout)),
   };
 }
 
-/** 方块身份色经 CSS 自定义属性 `--pane-tile-color` 交给主题混合（背景由 CSS 合成）。 */
-function tileColorOf(square: HTMLElement): string {
-  return square.style.getPropertyValue('--pane-tile-color').trim();
+function tilesOf(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>('.adl-layout-card__tile'));
 }
 
-function squaresOf(container: HTMLElement): HTMLElement[] {
-  return Array.from(
-    container.querySelectorAll<HTMLElement>(
-      '.adl-layout-card__square:not(.adl-layout-card__square--placeholder)',
-    ),
-  );
+function tileByLabel(container: HTMLElement, label: string): HTMLElement {
+  const tiles = tilesOf(container);
+  const tile = tiles.find((el) => el.textContent === label);
+  if (tile) {
+    return tile;
+  }
+  // 未标注窗格按 1-based 顺序取第 n 块（label '1' → 第 1 块）
+  const index = Number(label) - 1;
+  if (Number.isInteger(index) && index >= 0 && tiles[index]) {
+    return tiles[index];
+  }
+  throw new Error(`tile ${label} not found`);
 }
 
-/** 指针事件派发：本仓库 jsdom 的 PointerEvent 构造丢弃坐标 init，
- * 故用携带坐标的 MouseEvent 按指针类型名派发（React 与文档监听均按类型名订阅）。
- * 局限：右键门控（button 非 0）、多点触摸（isPrimary=false）走真实 PointerEvent
- * 分支，此替身测不到——相关门控以代码审查覆盖，见实现注释。 */
 function dispatchPointer(
   target: Element | Document,
   type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
@@ -95,511 +123,226 @@ function dispatchPointer(
   });
 }
 
-/** 3 窗格（cols=2）：槽位中心 slot0=(20,20) slot1=(68,20) slot2=(20,68)。 */
-function pointerDragSquare(fromEl: HTMLElement, toPoint: number[], fromPoint = [20, 20]): void {
-  dispatchPointer(fromEl, 'pointerdown', {
-    button: 0,
-    clientX: fromPoint[0],
-    clientY: fromPoint[1],
+/** 给每块迷你图一个 200×100 的假坐标盒（按 layout rects 映射），供拖拽命中测试。 */
+function stubTileRects(container: HTMLElement, layout: TerminalPaneLayout): void {
+  const rects = layoutRects(layout);
+  const ids = Object.keys(rects);
+  tilesOf(container).forEach((tile, index) => {
+    const rect = rects[ids[index]] ?? { x: 0, y: 0, w: 1, h: 1 };
+    const left = rect.x * 200;
+    const top = rect.y * 100;
+    const width = rect.w * 200;
+    const height = rect.h * 100;
+    tile.getBoundingClientRect = () =>
+      ({
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+        width,
+        height,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
   });
-  dispatchPointer(document, 'pointermove', { clientX: toPoint[0], clientY: toPoint[1] });
-  dispatchPointer(document, 'pointerup', { clientX: toPoint[0], clientY: toPoint[1] });
 }
 
-describe('TerminalLayoutCard', () => {
-  it('renders one square per pane inside the card grid', () => {
-    const { container } = renderCard(makePanes(3));
-    expect(container.querySelector('.adl-layout-card')).not.toBeNull();
-    expect(container.querySelector('.adl-layout-card__grid')).not.toBeNull();
-    expect(squaresOf(container)).toHaveLength(3);
+describe('TerminalLayoutCard · 真实迷你图', () => {
+  it('renders one tile per pane whose geometry matches the layout tree (not a uniform grid)', () => {
+    const panes = makePanes(3);
+    const layout = THREE_LAYOUT;
+    const { container } = renderCard(panes, layout, 'p2');
+    expect(container.querySelector('.adl-layout-card__minimap')).not.toBeNull();
+    expect(container.querySelector('.adl-layout-card__grid')).toBeNull();
+    const tiles = tilesOf(container);
+    expect(tiles).toHaveLength(3);
+
+    expect(tiles[0].style.left).toBe('0%');
+    expect(tiles[0].style.top).toBe('0%');
+    expect(tiles[0].style.width).toBe('52%');
+    expect(tiles[0].style.height).toBe('100%');
+    expect(tiles[1].style.left).toBe('52%');
+    expect(tiles[1].style.height).toBe('56%');
+    expect(tiles[2].style.left).toBe('52%');
+    expect(tiles[2].style.top).toBe('56%');
+    expect(tiles[2].style.height).toBe('44%');
+
+    // 活动窗格描边标识
+    expect(tiles[0].classList.contains('is-active')).toBe(false);
+    expect(tiles[1].classList.contains('is-active')).toBe(true);
   });
 
-  it('orders squares by pane order and exposes paneColor(colorIndex) for theme mixing', () => {
-    const panes = makePanes(4);
-    const { container } = renderCard(panes);
-    const squares = squaresOf(container);
-    expect(squares.map(tileColorOf)).toEqual(panes.map((pane) => paneColor(pane.colorIndex)));
-  });
-
-  it('shows the pane label when present, else renders empty', () => {
-    const panes = makePanes(2);
+  it('exposes paneColor(colorIndex) via --pane-tile-color and shows labels when present', () => {
+    const panes = makePanes(3);
     panes[1].label = '中';
-    const { container } = renderCard(panes);
-    const squares = squaresOf(container);
-    expect(squares[0].textContent).toBe('');
-    expect(squares[1].textContent).toBe('中');
-  });
-
-  it('renders copy from useTCopy rather than hardcoded literals', () => {
-    const { container } = renderCard(makePanes(2));
-    expect(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode })).not.toBeNull();
-    expect(container.querySelector('.adl-layout-card__hint')?.textContent).toBe(
-      COPY.terminalLayoutCardAnnotateHint,
+    const { container } = renderCard(panes, THREE_LAYOUT);
+    const tiles = tilesOf(container);
+    expect(tiles.map((el) => el.style.getPropertyValue('--pane-tile-color').trim())).toEqual(
+      panes.map((pane) => paneColor(pane.colorIndex)),
     );
+    expect(tiles[0].textContent).toBe('');
+    expect(tiles[1].textContent).toBe('中');
+    expect(tiles[0].getAttribute('aria-label')).toContain('1');
+    expect(tiles[1].getAttribute('aria-label')).toContain('中');
   });
 
-  it('renders a close button that calls onClose', () => {
-    const { onClose } = renderCard(makePanes(2));
-    fireEvent.click(screen.getByRole('button', { name: COPY.close }));
+  it('falls back to autoRectForIndex only when a pane is missing from the layout tree', () => {
+    const panes = makePanes(2);
+    const { container } = renderCard(panes, makeLayout(leaf('p1')));
+    const tiles = tilesOf(container);
+    // p1 在树中为整块；p2 缺失 → autoRectForIndex(1, 2) = { x: .5, y: 0, w: .5, h: 1 }
+    expect(tiles[0].style.width).toBe('100%');
+    expect(tiles[1].style.left).toBe('50%');
+    expect(tiles[1].style.width).toBe('50%');
+  });
+
+  it('close button invokes onClose with localized label', () => {
+    const { onClose } = renderCard(makePanes(1), makeLayout(leaf('p1')));
+    fireEvent.click(screen.getByLabelText('CLOSE'));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+});
 
-  it('exposes modal dialog semantics and moves focus into the card on open (L7)', () => {
-    const { container } = renderCard(makePanes(2));
-    const card = container.querySelector<HTMLElement>('.adl-layout-card');
-    expect(card?.getAttribute('role')).toBe('dialog');
-    expect(card?.getAttribute('aria-modal')).toBe('true');
-    expect(document.activeElement).toBe(card);
+describe('TerminalLayoutCard · 交换位置（点选 / 撤回）', () => {
+  it('click-to-swap selects two tiles, confirms swap, records history and reverts by swapping back', () => {
+    const { container, onSwap } = renderCard(makePanes(3), THREE_LAYOUT);
+    fireEvent.click(screen.getByLabelText('SWAP_MODE'));
+    expect(screen.getByText('SWAP_HINT')).toBeDefined();
+
+    const confirm = screen.getByText('SWAP_CONFIRM') as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+
+    fireEvent.click(tileByLabel(container, '1'));
+    fireEvent.click(tileByLabel(container, '2'));
+    expect(tileByLabel(container, '1').classList.contains('is-selected')).toBe(true);
+    expect(tileByLabel(container, '2').classList.contains('is-selected')).toBe(true);
+    expect(confirm.disabled).toBe(false);
+
+    fireEvent.click(confirm);
+    expect(onSwap).toHaveBeenCalledWith('p1', 'p2');
+    // 交换后保留模式且选择清空，可撤回
+    expect(screen.getByText('SWAP_HINT')).toBeDefined();
+    const revert = screen.getByText('SWAP_REVERT') as HTMLButtonElement;
+    expect(revert.disabled).toBe(false);
+
+    fireEvent.click(revert);
+    expect(onSwap).toHaveBeenLastCalledWith('p1', 'p2');
+    expect((screen.getByText('SWAP_REVERT') as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByText('SWAP_CANCEL'));
+    expect(screen.getByText('ANNOTATE_HINT')).toBeDefined();
+    expect(screen.queryByText('SWAP_CONFIRM')).toBeNull();
+  });
+
+  it('keyboard Enter toggles selection in swap mode and third tile does not exceed two selections', () => {
+    const { container } = renderCard(makePanes(3), THREE_LAYOUT);
+    fireEvent.click(screen.getByLabelText('SWAP_MODE'));
+    fireEvent.keyDown(tileByLabel(container, '1'), { key: 'Enter' });
+    fireEvent.keyDown(tileByLabel(container, '2'), { key: ' ' });
+    fireEvent.click(tileByLabel(container, '3'));
+    const tiles = tilesOf(container);
+    const selected = tiles.filter((el) => el.classList.contains('is-selected'));
+    expect(selected.map((el) => tiles.indexOf(el))).toEqual([0, 1]);
   });
 });
 
-describe('TerminalLayoutCard reorder (B 缝隙滑动)', () => {
-  it('拖到目标槽位松手 → onMove(原下标, 落点下标)', () => {
-    const { container, onMove } = renderCard(makePanes(3));
-    const squares = squaresOf(container);
-    pointerDragSquare(squares[0], [20, 68]);
-    expect(onMove).toHaveBeenCalledWith(0, 2);
+describe('TerminalLayoutCard · 拖拽对调（无重排）', () => {
+  it('dragging one tile onto another calls onSwap(from, target) on drop and does not reorder', () => {
+    const layout = THREE_LAYOUT;
+    const { container, onSwap } = renderCard(makePanes(3), layout);
+    stubTileRects(container, layout);
+    const from = tileByLabel(container, '1');
+
+    dispatchPointer(from, 'pointerdown', { button: 0, clientX: 50, clientY: 50 });
+    dispatchPointer(document, 'pointermove', { clientX: 150, clientY: 30 });
+    expect(tileByLabel(container, '1').classList.contains('is-dragging')).toBe(true);
+    expect(tileByLabel(container, '2').classList.contains('is-drop-target')).toBe(true);
+    dispatchPointer(document, 'pointerup', { clientX: 150, clientY: 30 });
+
+    expect(onSwap).toHaveBeenCalledTimes(1);
+    expect(onSwap).toHaveBeenCalledWith('p1', 'p2');
+    expect(tileByLabel(container, '1').classList.contains('is-dragging')).toBe(false);
+    expect(tileByLabel(container, '2').classList.contains('is-drop-target')).toBe(false);
   });
 
-  it('居中后拖拽落点按布局坐标计算（不被 FLIP transform 污染）', () => {
-    const { container, onMove } = renderCard(makePanes(3));
-    const squares = squaresOf(container);
-    const grid = container.querySelector<HTMLElement>('.adl-layout-card__grid');
-    expect(grid).not.toBeNull();
-    const rect = {
-      left: 100,
-      top: 100,
-      width: 200,
-      height: 200,
-      right: 300,
-      bottom: 300,
-      x: 100,
-      y: 100,
-      toJSON: () => ({}),
-    } as DOMRect;
-    const rectSpy = vi.spyOn(grid as HTMLElement, 'getBoundingClientRect').mockReturnValue(rect);
-    Object.defineProperty(squares[0], 'offsetWidth', { value: 40, configurable: true });
+  it('dropping on itself or empty area performs no swap; pointercancel cancels drag', () => {
+    const layout = THREE_LAYOUT;
+    const { container, onSwap } = renderCard(makePanes(3), layout);
+    stubTileRects(container, layout);
+    const from = tileByLabel(container, '1');
 
-    // cols=2、tile=40、gap=8 → 内容宽 88；网格 200 宽居中 → 原点 x=156、y=100。
-    // 从首块中心拖到第二列中心：新算法 floor((224-156)/48)=1；旧算法 floor((224-100)/48)=2。
-    pointerDragSquare(squares[0], [224, 120], [176, 120]);
-    expect(onMove).toHaveBeenCalledWith(0, 1);
-
-    rectSpy.mockRestore();
-  });
-
-  it('拖拽中本地顺序实时变化（其它方块让位），松手才提交一次', () => {
-    const { container, onMove } = renderCard(makePanes(3));
-    const panes = makePanes(3);
-    const squares = squaresOf(container);
-    dispatchPointer(squares[0], 'pointerdown', { button: 0, clientX: 20, clientY: 20 });
-    dispatchPointer(document, 'pointermove', { clientX: 20, clientY: 68 });
-    // 本地已重排为 [p2,p3,p1]，但尚未提交
-    expect(squaresOf(container).map(tileColorOf)).toEqual(
-      [panes[1], panes[2], panes[0]].map((pane) => paneColor(pane.colorIndex)),
-    );
-    expect(onMove).not.toHaveBeenCalled();
-    dispatchPointer(document, 'pointerup');
-    expect(onMove).toHaveBeenCalledTimes(1);
-    expect(onMove).toHaveBeenCalledWith(0, 2);
-  });
-
-  it('阈值内微移视为点击，不提交', () => {
-    const { container, onMove } = renderCard(makePanes(3));
-    const squares = squaresOf(container);
-    pointerDragSquare(squares[0], [70, 22], [68, 20]);
-    expect(onMove).not.toHaveBeenCalled();
-  });
-
-  it('纯点击（无位移）不提交', () => {
-    const { container, onMove } = renderCard(makePanes(3));
-    const squares = squaresOf(container);
-    dispatchPointer(squares[0], 'pointerdown', { button: 0, clientX: 0, clientY: 0 });
-    dispatchPointer(document, 'pointerup');
-    expect(onMove).not.toHaveBeenCalled();
-  });
-
-  it('取消拖拽不提交（本地顺序丢弃）', () => {
-    const { container, onMove } = renderCard(makePanes(3));
-    const squares = squaresOf(container);
-    dispatchPointer(squares[0], 'pointerdown', { button: 0, clientX: 20, clientY: 20 });
-    dispatchPointer(document, 'pointermove', { clientX: 20, clientY: 68 });
-    dispatchPointer(document, 'pointercancel');
-    expect(onMove).not.toHaveBeenCalled();
-    // 本地顺序已回退
-    expect(squaresOf(container).map(tileColorOf)).toEqual(
-      makePanes(3).map((pane) => paneColor(pane.colorIndex)),
-    );
-  });
-
-  it('拖拽源高亮 is-dragging，结束后清除', () => {
-    const { container } = renderCard(makePanes(3));
-    const squares = squaresOf(container);
-    dispatchPointer(squares[0], 'pointerdown', { button: 0, clientX: 20, clientY: 20 });
-    dispatchPointer(document, 'pointermove', { clientX: 20, clientY: 68 });
-    // keyed DOM 节点复用：原数组下标 0 的节点仍是被拖方块
-    expect(squares[0].classList.contains('is-dragging')).toBe(true);
-    dispatchPointer(document, 'pointerup');
-    expect(squares[0].classList.contains('is-dragging')).toBe(false);
-  });
-
-  it('同一帧内 move+up：落点取最新本地序，不偏旧', () => {
-    const { container, onMove } = renderCard(makePanes(3));
-    const squares = squaresOf(container);
-    dispatchPointer(squares[0], 'pointerdown', { button: 0, clientX: 20, clientY: 20 });
-    // move 与 up 同一 act 内派发（重渲染来不及 flush）：ref 同步写保证落点新鲜
-    act(() => {
-      document.dispatchEvent(
-        new MouseEvent('pointermove', { bubbles: true, clientX: 20, clientY: 68 }),
-      );
-      document.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
-    });
-    expect(onMove).toHaveBeenCalledWith(0, 2);
-  });
-
-  it('交换模式下指针拖拽被忽略', async () => {
-    const user = userEvent.setup();
-    const { container, onMove } = renderCard(makePanes(3));
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode }));
-    const squares = squaresOf(container);
-    pointerDragSquare(squares[0], [20, 68]);
-    expect(onMove).not.toHaveBeenCalled();
-  });
-
-  it('反向拖拽 2→0 → onMove(2, 0)', () => {
-    const { container, onMove } = renderCard(makePanes(3));
-    const squares = squaresOf(container);
-    // slot2 中心 (20,68) → slot0 中心 (20,20)
-    dispatchPointer(squares[2], 'pointerdown', { button: 0, clientX: 20, clientY: 68 });
-    dispatchPointer(document, 'pointermove', { clientX: 20, clientY: 20 });
-    dispatchPointer(document, 'pointerup');
-    expect(onMove).toHaveBeenCalledWith(2, 0);
-  });
-
-  it('4 窗格 0→2 → onMove(0, 2)（remove+insert 终序语义）', () => {
-    const { container, onMove } = renderCard(makePanes(4));
-    const squares = squaresOf(container);
-    expect(squares).toHaveLength(4);
-    dispatchPointer(squares[0], 'pointerdown', { button: 0, clientX: 20, clientY: 20 });
-    dispatchPointer(document, 'pointermove', { clientX: 20, clientY: 68 });
-    dispatchPointer(document, 'pointerup');
-    expect(onMove).toHaveBeenCalledWith(0, 2);
-  });
-
-  it('拖出卡片再松手仍提交且卡片不崩', () => {
-    const { container, onMove } = renderCard(makePanes(3));
-    const squares = squaresOf(container);
-    dispatchPointer(squares[0], 'pointerdown', { button: 0, clientX: 20, clientY: 20 });
-    // 远拖出卡片：槽位钳到末尾 slot2
+    // 拖到迷你图外再松手
+    dispatchPointer(from, 'pointerdown', { button: 0, clientX: 50, clientY: 50 });
     dispatchPointer(document, 'pointermove', { clientX: 500, clientY: 500 });
-    dispatchPointer(document, 'pointerup');
-    expect(onMove).toHaveBeenCalledWith(0, 2);
-    // 卡片不受宿主关闭竞跑影响（关闭只监听卡片外 mousedown，本次手势无第二次按下）
-    expect(container.querySelector('.adl-layout-card')).not.toBeNull();
+    dispatchPointer(document, 'pointerup', { clientX: 500, clientY: 500 });
+    expect(onSwap).not.toHaveBeenCalled();
+
+    // pointercancel 中止拖拽
+    dispatchPointer(from, 'pointerdown', { button: 0, clientX: 50, clientY: 50 });
+    dispatchPointer(document, 'pointermove', { clientX: 150, clientY: 30 });
+    dispatchPointer(document, 'pointercancel', {});
+    expect(onSwap).not.toHaveBeenCalled();
+    expect(tileByLabel(container, '1').classList.contains('is-dragging')).toBe(false);
   });
 
-  it('拖入末行占位格 → 移到末尾', () => {
-    // 5 窗格 → cols=3 rows=2，slot5 为占位；slot5 中心约 (116,68)
-    const { container, onMove } = renderCard(makePanes(5));
-    const squares = squaresOf(container);
-    expect(squares).toHaveLength(5);
-    dispatchPointer(squares[0], 'pointerdown', { button: 0, clientX: 20, clientY: 20 });
-    dispatchPointer(document, 'pointermove', { clientX: 116, clientY: 68 });
-    dispatchPointer(document, 'pointerup');
-    expect(onMove).toHaveBeenCalledWith(0, 4);
-  });
-
-  it('窗口失焦取消拖拽，不提交且本地回退', () => {
-    const { container, onMove } = renderCard(makePanes(3));
-    const squares = squaresOf(container);
-    dispatchPointer(squares[0], 'pointerdown', { button: 0, clientX: 20, clientY: 20 });
-    dispatchPointer(document, 'pointermove', { clientX: 20, clientY: 68 });
-    act(() => {
-      window.dispatchEvent(new Event('blur'));
-    });
-    expect(onMove).not.toHaveBeenCalled();
-    expect(squaresOf(container).map(tileColorOf)).toEqual(
-      makePanes(3).map((pane) => paneColor(pane.colorIndex)),
-    );
-  });
-
-  it('拖拽中滚动取消拖拽，不提交且本地回退', () => {
-    const { container, onMove } = renderCard(makePanes(3));
-    const squares = squaresOf(container);
-    dispatchPointer(squares[0], 'pointerdown', { button: 0, clientX: 20, clientY: 20 });
-    dispatchPointer(document, 'pointermove', { clientX: 20, clientY: 68 });
-    act(() => {
-      document.dispatchEvent(new Event('scroll'));
-    });
-    expect(onMove).not.toHaveBeenCalled();
-    expect(squaresOf(container).map(tileColorOf)).toEqual(
-      makePanes(3).map((pane) => paneColor(pane.colorIndex)),
-    );
-  });
-
-  it('拖后紧跟的 click 被吞掉，不误选中（交换模式）', async () => {
-    const user = userEvent.setup();
-    const { container } = renderCard(makePanes(3));
-    const squares = squaresOf(container);
-    // 普通模式拖拽一次，浏览器随后派发的 click 应被抑制
-    pointerDragSquare(squares[0], [20, 68]);
-    // 再进入交换模式并点击方块：若抑制失效，此次点击会选中
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode }));
-    fireEvent.click(squaresOf(container)[0]);
-    for (const square of squaresOf(container)) {
-      expect(square).toHaveAttribute('aria-pressed', 'false');
-    }
-  });
-});
-
-describe('TerminalLayoutCard swap mode', () => {
-  it('交换后保留模式：onSwap 被调用、选择清空、可连续交换', async () => {
-    const user = userEvent.setup();
-    const { container, onSwap } = renderCard(makePanes(3));
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode }));
-
-    const squares = squaresOf(container);
-    await user.click(squares[0]);
-    await user.click(squares[2]);
-
-    const confirm = screen.getByRole('button', { name: COPY.terminalLayoutCardSwapConfirm });
-    expect(confirm).toBeEnabled();
-    await user.click(confirm);
-
-    expect(onSwap).toHaveBeenCalledWith('p1', 'p3');
-    // 仍在交换模式：确认按钮还在，但选择已清空故禁用
-    expect(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapConfirm })).toBeDisabled();
-    expect(container.querySelector('.adl-layout-card__hint')?.textContent).toBe(
-      COPY.terminalLayoutCardSwapHint,
-    );
-  });
-
-  it('disables confirm until two squares are selected', async () => {
-    const user = userEvent.setup();
-    const { container, onSwap } = renderCard(makePanes(3));
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode }));
-
-    const confirm = screen.getByRole('button', { name: COPY.terminalLayoutCardSwapConfirm });
-    expect(confirm).toBeDisabled();
-
-    await user.click(squaresOf(container)[0]);
-    expect(confirm).toBeDisabled();
-
-    await user.click(squaresOf(container)[1]);
-    expect(confirm).toBeEnabled();
+  it('does not start tile drag while in swap mode', () => {
+    const layout = THREE_LAYOUT;
+    const { container, onSwap } = renderCard(makePanes(3), layout);
+    stubTileRects(container, layout);
+    fireEvent.click(screen.getByLabelText('SWAP_MODE'));
+    const from = tileByLabel(container, '1');
+    dispatchPointer(from, 'pointerdown', { button: 0, clientX: 50, clientY: 50 });
+    dispatchPointer(document, 'pointermove', { clientX: 150, clientY: 30 });
+    dispatchPointer(document, 'pointerup', { clientX: 150, clientY: 30 });
     expect(onSwap).not.toHaveBeenCalled();
   });
-
-  it('exits swap mode via cancel without swapping', async () => {
-    const user = userEvent.setup();
-    const { container, onSwap } = renderCard(makePanes(2));
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode }));
-    await user.click(squaresOf(container)[0]);
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapCancel }));
-
-    expect(onSwap).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode })).not.toBeNull();
-    expect(screen.queryByRole('button', { name: COPY.terminalLayoutCardSwapConfirm })).toBeNull();
-  });
 });
 
-describe('TerminalLayoutCard swap revert', () => {
-  it('撤回撤销上次交换（再交换一次），保留模式；历史清空后禁用撤回', async () => {
-    const user = userEvent.setup();
-    const { container, onSwap } = renderCard(makePanes(3));
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode }));
-
-    const revert = screen.getByRole('button', { name: COPY.terminalLayoutCardSwapRevert });
-    // 无历史时禁用
-    expect(revert).toBeDisabled();
-
-    const squares = squaresOf(container);
-    await user.click(squares[0]);
-    await user.click(squares[1]);
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapConfirm }));
-    expect(onSwap).toHaveBeenCalledTimes(1);
-    expect(revert).toBeEnabled();
-
-    await user.click(revert);
-    // 撤回 = 把最后一对再交换一次
-    expect(onSwap).toHaveBeenCalledTimes(2);
-    expect(onSwap).toHaveBeenNthCalledWith(2, 'p1', 'p2');
-    expect(revert).toBeDisabled();
-    // 仍在交换模式
-    expect(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapConfirm })).not.toBeNull();
-  });
-
-  it('退出模式清空历史：重新进入后撤回禁用', async () => {
-    const user = userEvent.setup();
-    const { container } = renderCard(makePanes(3));
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode }));
-
-    const squares = squaresOf(container);
-    await user.click(squares[0]);
-    await user.click(squares[1]);
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapConfirm }));
-    expect(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapRevert })).toBeEnabled();
-
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapCancel }));
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode }));
-    expect(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapRevert })).toBeDisabled();
-  });
-
-  it('增删窗格后选择与撤回历史失效（引用旧身份不再还原）', async () => {
-    const user = userEvent.setup();
-    const { container, onSwap, rerenderWith } = renderCard(makePanes(3));
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode }));
-
-    const squares = squaresOf(container);
-    await user.click(squares[0]);
-    await user.click(squares[1]);
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapConfirm }));
-    expect(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapRevert })).toBeEnabled();
-
-    // 外部删掉一个窗格：选择与历史一并失效
-    rerenderWith(makePanes(2));
-    expect(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapRevert })).toBeDisabled();
-    expect(onSwap).toHaveBeenCalledTimes(1);
-  });
-
-  it('进入交换模式后提示文案切换，退出后恢复', async () => {
-    const user = userEvent.setup();
-    const { container } = renderCard(makePanes(2));
-    expect(container.querySelector('.adl-layout-card__hint')?.textContent).toBe(
-      COPY.terminalLayoutCardAnnotateHint,
+describe('TerminalLayoutCard · 标注', () => {
+  it('double-click edits a 1-codepoint label and commits on Enter/blur', () => {
+    const { container, onLabelChange } = renderCard(
+      makePanes(2),
+      makeLayout(row(0.5, leaf('p1'), leaf('p2'))),
     );
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode }));
-    expect(container.querySelector('.adl-layout-card__hint')?.textContent).toBe(
-      COPY.terminalLayoutCardSwapHint,
-    );
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapCancel }));
-    expect(container.querySelector('.adl-layout-card__hint')?.textContent).toBe(
-      COPY.terminalLayoutCardAnnotateHint,
-    );
-  });
-});
-
-describe('TerminalLayoutCard grid mirrors terminal area', () => {
-  it('列数与 computeGrid 一致（固定 40px 方块），末行不足留空占位', () => {
-    const { container } = renderCard(makePanes(3));
-    const grid = container.querySelector<HTMLElement>('.adl-layout-card__grid');
-    expect(grid?.style.gridTemplateColumns).toBe('repeat(2, 40px)');
-    // 3 窗格 → 2×2 网格，1 个占位
-    expect(container.querySelectorAll('.adl-layout-card__square--placeholder')).toHaveLength(1);
-    expect(squaresOf(container)).toHaveLength(3);
+    const tile = tileByLabel(container, '');
+    fireEvent.doubleClick(tile);
+    const input = container.querySelector<HTMLInputElement>('.adl-layout-card__label-input');
+    expect(input).not.toBeNull();
+    fireEvent.change(input as HTMLInputElement, { target: { value: 'ab' } });
+    fireEvent.keyDown(input as HTMLInputElement, { key: 'Enter' });
+    expect(onLabelChange).toHaveBeenCalledWith('p1', 'a');
   });
 
-  it('方块列宽固定（px），不随窗格数量用 1fr 拉伸', () => {
-    for (const count of [1, 2, 5]) {
-      const { container, unmount } = render(
-        <TerminalLayoutCard
-          panes={makePanes(count)}
-          onMove={vi.fn()}
-          onSwap={vi.fn()}
-          onLabelChange={vi.fn()}
-          onClose={vi.fn()}
-        />,
-      );
-      const grid = container.querySelector<HTMLElement>('.adl-layout-card__grid');
-      expect(grid?.style.gridTemplateColumns).toMatch(/^repeat\(\d+, 40px\)$/);
-      unmount();
-    }
-  });
-});
-
-describe('TerminalLayoutCard keyboard', () => {
-  it('Enter in swap mode toggles selection via aria-pressed', async () => {
-    const user = userEvent.setup();
-    const { container } = renderCard(makePanes(3));
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode }));
-
-    const square = squaresOf(container)[0];
-    expect(square).toHaveAttribute('aria-pressed', 'false');
-    square.focus();
-
-    await user.keyboard('{Enter}');
-    expect(squaresOf(container)[0]).toHaveAttribute('aria-pressed', 'true');
-
-    await user.keyboard('{Enter}');
-    expect(squaresOf(container)[0]).toHaveAttribute('aria-pressed', 'false');
-  });
-
-  it('Space in swap mode toggles selection', async () => {
-    const user = userEvent.setup();
-    const { container } = renderCard(makePanes(3));
-    await user.click(screen.getByRole('button', { name: COPY.terminalLayoutCardSwapMode }));
-
-    squaresOf(container)[0].focus();
-    await user.keyboard(' ');
-    expect(squaresOf(container)[0]).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('Enter outside swap mode enters label editing', async () => {
-    const user = userEvent.setup();
-    const { container } = renderCard(makePanes(2));
-
-    squaresOf(container)[0].focus();
-    await user.keyboard('{Enter}');
-    expect(screen.getByRole('textbox')).not.toBeNull();
-  });
-});
-
-describe('TerminalLayoutCard label editing', () => {
-  it('commits the label on Enter after a double-click', async () => {
-    const user = userEvent.setup();
-    const { container, onLabelChange } = renderCard(makePanes(2));
-    await user.dblClick(squaresOf(container)[0]);
-
-    const input = screen.getByRole('textbox');
-    expect(input).not.toHaveAttribute('maxLength');
-    await user.type(input, '中');
-    await user.keyboard('{Enter}');
-
-    expect(onLabelChange).toHaveBeenCalledWith('p1', '中');
-  });
-
-  it('truncates input to the first code point on commit', () => {
-    const { container, onLabelChange } = renderCard(makePanes(2));
-    fireEvent.doubleClick(squaresOf(container)[0]);
-
-    const input = screen.getByRole('textbox');
-    fireEvent.change(input, { target: { value: '中文' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-
-    expect(onLabelChange).toHaveBeenCalledWith('p1', '中');
-  });
-
-  it('commits the label on blur', () => {
-    const { container, onLabelChange } = renderCard(makePanes(2));
-    fireEvent.doubleClick(squaresOf(container)[0]);
-
-    const input = screen.getByRole('textbox');
-    fireEvent.change(input, { target: { value: '中' } });
-    fireEvent.blur(input);
-
-    expect(onLabelChange).toHaveBeenCalledWith('p1', '中');
-  });
-
-  it('keeps the typed draft when the editing input itself is double-clicked', () => {
-    const { container } = renderCard(makePanes(2));
-    fireEvent.doubleClick(squaresOf(container)[0]);
-
-    const input = screen.getByRole('textbox');
-    fireEvent.change(input, { target: { value: '中' } });
-    fireEvent.doubleClick(input);
-
-    expect(screen.getByRole('textbox')).toHaveValue('中');
-  });
-
-  it('cancels editing on Escape without committing', () => {
-    const { container, onLabelChange } = renderCard(makePanes(2));
-    fireEvent.doubleClick(squaresOf(container)[0]);
-
-    const input = screen.getByRole('textbox');
-    fireEvent.change(input, { target: { value: '中' } });
-    fireEvent.keyDown(input, { key: 'Escape' });
-
+  it('Escape cancels label editing without committing; blur commits', () => {
+    const { container, onLabelChange } = renderCard(makePanes(1), makeLayout(leaf('p1')));
+    const tile = tilesOf(container)[0];
+    fireEvent.doubleClick(tile);
+    let input = container.querySelector<HTMLInputElement>('.adl-layout-card__label-input');
+    fireEvent.change(input as HTMLInputElement, { target: { value: 'x' } });
+    fireEvent.keyDown(input as HTMLInputElement, { key: 'Escape' });
     expect(onLabelChange).not.toHaveBeenCalled();
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(container.querySelector('.adl-layout-card__label-input')).toBeNull();
+
+    fireEvent.doubleClick(tile);
+    input = container.querySelector<HTMLInputElement>('.adl-layout-card__label-input');
+    fireEvent.change(input as HTMLInputElement, { target: { value: '中' } });
+    fireEvent.blur(input as HTMLInputElement);
+    expect(onLabelChange).toHaveBeenCalledWith('p1', '中');
+  });
+
+  it('pane-set change clears selection and swap history', () => {
+    const { container, rerenderWith } = renderCard(makePanes(3), THREE_LAYOUT);
+    fireEvent.click(screen.getByLabelText('SWAP_MODE'));
+    fireEvent.click(tileByLabel(container, '1'));
+    fireEvent.click(tileByLabel(container, '2'));
+    fireEvent.click(screen.getByText('SWAP_CONFIRM'));
+    expect((screen.getByText('SWAP_REVERT') as HTMLButtonElement).disabled).toBe(false);
+
+    // 窗格集合变化（新增 p4）→ 选择与撤回历史失效
+    const nextPanes = [...makePanes(3), ...makePanes(4).slice(3)];
+    rerenderWith(nextPanes, defaultPaneLayout(['p1', 'p2', 'p3', 'p4']));
+    expect((screen.getByText('SWAP_REVERT') as HTMLButtonElement).disabled).toBe(true);
+    expect(tilesOf(container).filter((el) => el.classList.contains('is-selected'))).toHaveLength(0);
   });
 });

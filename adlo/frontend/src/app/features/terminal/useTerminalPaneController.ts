@@ -20,7 +20,6 @@ export function useTerminalPaneController(activeTab: TerminalTabState | undefine
   const tabActions = useTerminalTabActions({ activeTab });
   const paneActions = useTerminalPaneActions({
     activeTab,
-    handleCreatePane: tabActions.handleCreatePane,
     closePane: tabActions.handleClosePane,
   });
   const shell = useTerminalShellManagement();

@@ -232,11 +232,13 @@ alwaysApply: false
 **根因**：`var(--theme-transition)`（定义于 `tokens.css`）包含 `background-color 200ms`、`color 200ms` 等过渡。主题切换时这些变量值剧变（如 `--bg-card`: light `#fbfbfb` ↔ dark `#1a1a1a`），200ms 过渡使变化可见。
 
 **正确做法**：
+
 - 对**背景/文字色使用主题变量**的交互元素：精确列举 `transition-property`，仅保留所需过渡（如 `transition: opacity var(--duration-150) var(--ease-default);`），**不要**使用 `var(--theme-transition)`
 - 对**背景为 `transparent`** 的元素：可安全使用 `var(--theme-transition)`（透明度不变，不触发 background-color 过渡）
 - 主题切换时背景/文字色应**即时更新**，与其他小型按钮（如 `preset-trigger`）保持一致
 
 **示例**：
+
 ```css
 /* ✅ 正确：仅过渡 opacity（aria-pressed 切换所需） */
 .adl-git-vis__series-toggle-btn {
@@ -247,7 +249,9 @@ alwaysApply: false
 /* ✅ 正确：背景透明，可使用 var(--theme-transition) */
 .adl-git-vis__refresh-btn {
   background: transparent;
-  transition: color 0.15s, background 0.15s;
+  transition:
+    color 0.15s,
+    background 0.15s;
 }
 ```
 
@@ -258,29 +262,35 @@ alwaysApply: false
 ## 7. "!" 解释子卡片（Hint Card）
 
 ### 触发方式
+
 - 菜单项设置 `hint` 属性 → 出现 "!" 图标 → 悬停弹出子卡片
 
 ### 视觉规范
+
 - 类名：`.adl-sub-hint-card`，直接 append 到 `document.body`
 - 三个独立 `position: fixed` 元素：卡片 + 箭头填充 + 箭头边框
 - 箭头使用 CSS 边框三角形，按 data-side 旋转
 - 阴影：`var(--shadow-md)`，圆角：`var(--radius-md)`
 
 ### 关键约束
+
 - 动态 DOM 必须绑定到组件生命周期（useEffect cleanup 移除）
 - 使用 `useRef<HTMLElement[]>` 存储引用，避免内存泄漏
 - `line-height` 必须为整数因子（如 1.5），避免子像素定位导致 1px 边框抗锯齿不对称
 
 ### 文档
+
 - [ContextMenu.tsx](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/adlo/frontend/src/app/components/ContextMenu.tsx) → `showHint()`
 - 左侧实现：[BrowserMenuHintItem.tsx](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/adlo/frontend/src/app/features/browser/BrowserMenuHintItem.tsx)
 - 经验：[hint-card-arrow-positioning-fix](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/knowledge-base/interaction/toast-hint-card/hint-card-arrow-positioning-fix-2026-06-11.md)
 - 子像素边框：[sub-card-border-subpixel-fix](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/knowledge-base/interaction/sub-card-border-subpixel-fix-2026-07-01.md)
 
 ### Hover Bridge（间隙桥接模式）
+
 子卡片与触发元素有间隙时，在触发元素上添加 `::after` 伪元素填满间隙。详见 CSS 实现文件。
 
 ### Dual-Text Label（双文本标签模式）
+
 标签文本在两种状态间切换时，使用 CSS Grid 叠放两个文本，通过 `opacity` 过渡切换。详见 [BranchSubCard.tsx](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/adlo/frontend/src/app/regions/right-panel/panels/BranchSubCard.tsx)。
 
 ---
@@ -329,17 +339,17 @@ alwaysApply: false
 
 ### 视觉规范
 
-| 属性 | 值                                                                 |
-| ---- | ------------------------------------------------------------------ |
-| 背景 | 同主题 3D 按钮渐变（`--tooltip-bg-top → --tooltip-bg-bottom`，无反色） |
-| 文字 | `var(--tooltip-fg)`（即 `var(--text-primary)`）                     |
-| 圆角 | `var(--tooltip-radius)`（7px）                                       |
-| 边框 | 无（`border: none`，立体感只靠内外阴影）                             |
-| 阴影 | `var(--tooltip-shadow)`（顶内高光 + 底内收影 + 贴边/环境投影）        |
+| 属性 | 值                                                                                               |
+| ---- | ------------------------------------------------------------------------------------------------ |
+| 背景 | 同主题 3D 按钮渐变（`--tooltip-bg-top → --tooltip-bg-bottom`，无反色）                           |
+| 文字 | `var(--tooltip-fg)`（即 `var(--text-primary)`）                                                  |
+| 圆角 | `var(--tooltip-radius)`（7px）                                                                   |
+| 边框 | 无（`border: none`，立体感只靠内外阴影）                                                         |
+| 阴影 | `var(--tooltip-shadow)`（顶内高光 + 底内收影 + 贴边/环境投影）                                   |
 | 动画 | `opacity + translateY(8px→0)` 滑入（`--duration-350` expo 进入 / `--duration-150` 退出，无缩放） |
-| 箭头 | 无（已删除；`data-side` 保留仅用于定位）                             |
-| 换行 | `overflow-wrap: anywhere`（长词/URL 强制断行，CJK 不受影响）         |
-| 宽度 | `maxWidth` prop（默认 240，接通到 `style.maxWidth`，定位用实测尺寸）  |
+| 箭头 | 无（已删除；`data-side` 保留仅用于定位）                                                         |
+| 换行 | `overflow-wrap: anywhere`（长词/URL 强制断行，CJK 不受影响）                                     |
+| 宽度 | `maxWidth` prop（默认 240，接通到 `style.maxWidth`，定位用实测尺寸）                             |
 
 ### WebView2 避让（Tauri 桌面）
 
@@ -698,70 +708,77 @@ z-index:3）在视觉上重叠，导致 Scrollbar 无法 hover/交互。
 
 ## 快速索引
 
-| 场景                                   | 查哪个文档                                                                                                                                                                                    |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 我要做个对话框                         | [§1 对话框](#1-对话框dialog) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                   |
-| 我要做个菜单                           | [§2 菜单](#2-菜单menu) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                         |
-| 我要调悬停颜色                         | [§3 悬停效果](#3-悬停效果hover) → [tokens.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/foundations/tokens.md)                                                                        |
-| 我要调点击反馈                         | [§4 点击效果](#4-点击效果click--active) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                        |
-| 我要选颜色变量                         | [§5 颜色](#5-颜色color) → [themes.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/foundations/themes.md)                                                                                |
-| 我要做按钮                             | [§6 按钮](#6-按钮button) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                       |
-| 我要做 "!" 提示                        | [§7 Hint Card](#7--解释子卡片hint-card) → [ContextMenu.tsx](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/adlo/frontend/src/app/components/ContextMenu.tsx)                           |
-| 我要做文件树                           | [§8 文件树](#8-文件树file-tree) → [css-architecture.md](./css-architecture.md)                                                                                                                |
-| 我要做 Tooltip                         | [§9 Tooltip](#9-tooltip) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                       |
-| 我要做 Toast                           | [§10 Toast](#10-toast-通知) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                    |
-| 我要做输入框                           | [§11 输入框](#11-输入框input) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                  |
-| 我要做卡片                             | [§12 卡片](#12-卡片card) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                       |
-| 我要做状态标签                         | [§13 Pill](#13-状态指示pill--badge) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                            |
-| 我要做导航                             | [§14 导航](#14-导航navigation) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                 |
-| 我要做加载态                           | [§15 加载态](#15-加载态loading--skeleton) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                      |
-| 我要做空状态                           | [§16 空状态](#16-空状态empty-state) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                            |
-| 我要做动画                             | [§17 动画](#17-动画与动效motion) → [tokens.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/foundations/tokens.md)                                                                       |
-| 我要调布局                             | [§18 布局](#18-布局layout) → [tokens.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/foundations/tokens.md)                                                                             |
-| 我要调响应式                           | [§19 响应式](#19-响应式responsive) → [responsive.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/guidelines/responsive.md)                                                             |
-| 我要做无障碍                           | [§20 无障碍](#20-无障碍accessibility) → [accessibility.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/guidelines/accessibility.md)                                                    |
-| 我要修 resize handle 与 scrollbar 重叠 | [§21 Resize Handle](#21-resize-handle--scrollbar) → [knowledge-base](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/knowledge-base/interaction/pointer-events/resize-handle-pointer-events-diversion-2026-06-23.md)        |
-| 我要做 hover text-overflow 遮罩        | [§23 Hover 渐变蒙版](#23-hover-渐变蒙版) → [knowledge-base](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/knowledge-base/browser/navigation/browser-navigator-4-mode-2026-06-24.md)                                 |
-| 我要做子卡片菜单（分支切换等）         | [§22 子卡片菜单](#22-子卡片菜单sub-card-menu) → [BranchSubCard.tsx](file:///E:/AI-DIGITAL-LIFE/SourceWorkspace/adlo/frontend/src/app/regions/right-panel/panels/BranchSubCard.tsx) |
-| 我要写 CSS                             | [css-architecture.md](./css-architecture.md)                                                                                                                                                  |
-| 我要拆组件                             | [component-architecture.md](./component-architecture.md)                                                                                                                                      |
-| 我要查设计约束                         | [design-system.md](./design-system.md)                                                                                                                                                        |
+| 场景                                   | 查哪个文档                                                                                                                                                                                                           |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 我要做个对话框                         | [§1 对话框](#1-对话框dialog) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                               |
+| 我要做个菜单                           | [§2 菜单](#2-菜单menu) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                                     |
+| 我要调悬停颜色                         | [§3 悬停效果](#3-悬停效果hover) → [tokens.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/foundations/tokens.md)                                                                                   |
+| 我要调点击反馈                         | [§4 点击效果](#4-点击效果click--active) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                    |
+| 我要选颜色变量                         | [§5 颜色](#5-颜色color) → [themes.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/foundations/themes.md)                                                                                           |
+| 我要做按钮                             | [§6 按钮](#6-按钮button) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                                   |
+| 我要做 "!" 提示                        | [§7 Hint Card](#7--解释子卡片hint-card) → [ContextMenu.tsx](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/adlo/frontend/src/app/components/ContextMenu.tsx)                                                             |
+| 我要做文件树                           | [§8 文件树](#8-文件树file-tree) → [css-architecture.md](./css-architecture.md)                                                                                                                                       |
+| 我要做 Tooltip                         | [§9 Tooltip](#9-tooltip) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                                   |
+| 我要做 Toast                           | [§10 Toast](#10-toast-通知) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                                |
+| 我要做输入框                           | [§11 输入框](#11-输入框input) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                              |
+| 我要做卡片                             | [§12 卡片](#12-卡片card) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                                   |
+| 我要做状态标签                         | [§13 Pill](#13-状态指示pill--badge) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                        |
+| 我要做导航                             | [§14 导航](#14-导航navigation) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                             |
+| 我要做加载态                           | [§15 加载态](#15-加载态loading--skeleton) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                  |
+| 我要做空状态                           | [§16 空状态](#16-空状态empty-state) → [components.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/components/components.md)                                                                        |
+| 我要做动画                             | [§17 动画](#17-动画与动效motion) → [tokens.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/foundations/tokens.md)                                                                                  |
+| 我要调布局                             | [§18 布局](#18-布局layout) → [tokens.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/foundations/tokens.md)                                                                                        |
+| 我要调响应式                           | [§19 响应式](#19-响应式responsive) → [responsive.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/guidelines/responsive.md)                                                                         |
+| 我要做无障碍                           | [§20 无障碍](#20-无障碍accessibility) → [accessibility.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/design-system/guidelines/accessibility.md)                                                                |
+| 我要修 resize handle 与 scrollbar 重叠 | [§21 Resize Handle](#21-resize-handle--scrollbar) → [knowledge-base](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/knowledge-base/interaction/pointer-events/resize-handle-pointer-events-diversion-2026-06-23.md) |
+| 我要做 hover text-overflow 遮罩        | [§23 Hover 渐变蒙版](#23-hover-渐变蒙版) → [knowledge-base](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/knowledge-base/browser/navigation/browser-navigator-4-mode-2026-06-24.md)                                |
+| 我要做子卡片菜单（分支切换等）         | [§22 子卡片菜单](#22-子卡片菜单sub-card-menu) → [BranchSubCard.tsx](file:///E:/AI-DIGITAL-LIFE/SourceWorkspace/adlo/frontend/src/app/regions/right-panel/panels/BranchSubCard.tsx)                                   |
+| 我要写 CSS                             | [css-architecture.md](./css-architecture.md)                                                                                                                                                                         |
+| 我要拆组件                             | [component-architecture.md](./component-architecture.md)                                                                                                                                                             |
+| 我要查设计约束                         | [design-system.md](./design-system.md)                                                                                                                                                                               |
 
 ---
 
 ## 22. 子卡片菜单（Sub-Card Menu）
 
 ### 场景
+
 菜单项悬停时弹出子卡片（如变更面板的"切换分支"功能），子卡片与菜单卡片之间存在间距。
 
 ### 标准
 
-| 属性 | 值 |
-|------|-----|
-| 子卡片定位 | `position: absolute`，相对于菜单项容器 |
-| 水平偏移 | `left: calc(100% + Npx)`（N 值按布局计算，见下节） |
-| 垂直对齐 | `top: var(--adl-changes-branch-sub-top, 0)` |
-| 背景/边框 | `var(--bg-card)` / `1px solid var(--border)` |
-| 圆角/阴影 | `var(--radius-lg)` / `var(--shadow-lg)` |
+| 属性       | 值                                                 |
+| ---------- | -------------------------------------------------- |
+| 子卡片定位 | `position: absolute`，相对于菜单项容器             |
+| 水平偏移   | `left: calc(100% + Npx)`（N 值按布局计算，见下节） |
+| 垂直对齐   | `top: var(--adl-changes-branch-sub-top, 0)`        |
+| 背景/边框  | `var(--bg-card)` / `1px solid var(--border)`       |
+| 圆角/阴影  | `var(--radius-lg)` / `var(--shadow-lg)`            |
 
 ### 悬停延迟规范
+
 主菜单到子卡片过渡使用 **200ms 延迟关闭**，防止鼠标意外移出时子卡片立即隐藏：
+
 - 主菜单项 `onMouseLeave`：启动 200ms `setTimeout`，到期才隐藏
 - 子卡片 `onMouseEnter`：清除延迟计时器，保持显示
 - 子卡片 `onMouseLeave`：立即隐藏
 
 ### ">" 图标固定在最右侧
+
 按 `flex: 1` 布局确保按钮内容扩展、箭头始终在最右。详见 [css-architecture.md](./css-architecture.md)。
 
 ### 标签显示规则（动态标签）
+
 - **默认态**：显示当前值（如分支名）；**悬停态**：显示功能说明文字（如"切换分支"）
 - 长文本使用 `text-overflow: ellipsis` 截断
 
 ### 关键文件
+
 - 组件：`BranchSubCard.tsx`；CSS：`changes-panel.css`、`file-operations.css`
 - 参考实现：`TerminalShellSelector.tsx`（水平偏移 + 延迟关闭模式）
 
 ### 文档
+
 - 经验沉淀：[knowledge-base/interaction/](../../docs/knowledge-base/interaction/)
 - 子卡片间距全局标准见 [§25](#25-子卡片间距全局标准)
 
@@ -770,20 +787,32 @@ z-index:3）在视觉上重叠，导致 Scrollbar 无法 hover/交互。
 ## 23. Hover 渐变蒙版
 
 ### 场景
+
 文字超出操作按钮覆盖范围时，使用 `::after` 伪元素渐变蒙版遮挡溢出文字。
 
 ### 标准模式
+
 ```css
 .row::after {
-  content: ''; position: absolute; top: 0; right: 0; bottom: 0;
-  width: 40px; pointer-events: none; z-index: 1;
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 40px;
+  pointer-events: none;
+  z-index: 1;
   background: linear-gradient(to right, transparent, var(--bg-occlusion) 40%);
-  opacity: 0; transition: opacity var(--duration-150);
+  opacity: 0;
+  transition: opacity var(--duration-150);
 }
-.row:hover::after { opacity: 1; }
+.row:hover::after {
+  opacity: 1;
+}
 ```
 
 ### 关键约束
+
 - `z-index: 1`（必须小于 meta 的 z-index: 2，确保关闭按钮可点击）
 - `pointer-events: none`（不阻塞点击）；仅 hover 显示
 - 详见 [knowledge-base/browser/](../../docs/knowledge-base/browser/navigation/browser-navigator-4-mode-2026-06-24.md)
@@ -793,9 +822,11 @@ z-index:3）在视觉上重叠，导致 Scrollbar 无法 hover/交互。
 ## 24. 悬停预览与确认回退（Hover Preview + Confirm Reset）
 
 ### 场景
+
 下拉菜单/选择器中，用户悬停选项时实时预览效果（无需点击），离开菜单时恢复为已确认状态。
 
 ### 标准模式
+
 ```tsx
 // 1. 两个状态：confirmed（已确认） + 实时 store
 const [confirmedVal, setConfirmedVal] = useState(storeVal);
@@ -811,22 +842,28 @@ useEffect(() => {
 }, [open]);
 
 // 3. 悬停 → 更新 store 预览
-const handleItemEnter = useCallback((val) => {
-  setStoreVal(val);       // 实时预览
-}, [setStoreVal]);
+const handleItemEnter = useCallback(
+  (val) => {
+    setStoreVal(val); // 实时预览
+  },
+  [setStoreVal],
+);
 
 // 4. 离开菜单 → 回退到确认值
 const handleMenuLeave = useCallback(() => {
-  setStoreVal(confirmedRef.current);  // 恢复
+  setStoreVal(confirmedRef.current); // 恢复
 }, [setStoreVal]);
 
 // 5. 点击选中 → 更新确认值 + 关闭
-const handleSelect = useCallback((val) => {
-  setStoreVal(val);
-  setConfirmedVal(val);
-  confirmedRef.current = val;
-  setOpen(false);
-}, [setStoreVal]);
+const handleSelect = useCallback(
+  (val) => {
+    setStoreVal(val);
+    setConfirmedVal(val);
+    confirmedRef.current = val;
+    setOpen(false);
+  },
+  [setStoreVal],
+);
 
 // 6. 外部点击/Escape → 恢复确认值 + 关闭
 const handleOutside = (e) => {
@@ -835,10 +872,13 @@ const handleOutside = (e) => {
 };
 
 // 7. 打勾图标用 confirmedVal（不跟随悬停预览）
-{confirmedVal === item.id && <IconCheck />}
+{
+  confirmedVal === item.id && <IconCheck />;
+}
 ```
 
 ### 关键约束
+
 - store 更新即时生效（无防抖），确保预览体验流畅
 - `confirmedRef`（ref）用于恢复逻辑（不触发重渲染），`confirmedVal`（state）用于打勾图标渲染
 - 必须同步处理 Escape 键、外部点击、菜单离开三种离开路径
@@ -848,22 +888,25 @@ const handleOutside = (e) => {
 ---
 
 ### 标准
+
 所有子卡片与主菜单之间的水平间距必须统一为 **1px**，使用 `left: calc(100% + Npx)` 实现，N 值按布局手动调校。
 
 **要点**：
+
 - 因 CSS Anchor Positioning 在 WebView2 中解析失败，所有子卡片使用 `absolute + calc(100% + Npx)` 回退方案
 - `100%` 相对于 offsetParent 的 content-box 宽度；border/padding 会影响 N 值
 - 添加新子卡片时用公式计算 N，通过 `[ADL-DEBUG] actual gap from ...` 日志验证
 
 ### 位置清单
 
-| # | 组件 | 选择器 | `N` |
-|---|------|--------|-----|
-| 1 | 变更面板分支子卡片 | `.adl-changes-branch-submenu` | 6 |
-| 2 | 终端面板右键子菜单 | `.adl-menu__dropdown--right` | 6 |
-| 3 | 拆分按钮菜单 | `.adl-split-btn__menu` | 11 |
+| #   | 组件               | 选择器                        | `N` |
+| --- | ------------------ | ----------------------------- | --- |
+| 1   | 变更面板分支子卡片 | `.adl-changes-branch-submenu` | 6   |
+| 2   | 终端面板右键子菜单 | `.adl-menu__dropdown--right`  | 6   |
+| 3   | 拆分按钮菜单       | `.adl-split-btn__menu`        | 11  |
 
 ### 文档
+
 - CSS 变量 `--space-px: 1px`（`tokens.css:15`）
 - 详细分析：[knowledge-base/interaction/](../../docs/knowledge-base/interaction/)
 
@@ -872,19 +915,24 @@ const handleOutside = (e) => {
 ## 25. 分栏拖拽分界线（Split Divider Drag）
 
 ### 场景
-面板内两个区域（如终端一个标签内的 N 个独立窗格之间、导航器与内容区）之间需要用户可拖拽调整占比的 1px 分界线。终端为多窗格模型：**一个标签 = N 个各自独立 PTY 的窗格**，每窗格可独立关闭 / 清空 / 最大化，布局分「均分（equal）」与「自由（free）」两种，并有自定义布局卡片（拖拽排序 / 交换位置 / 双击标注）。
+
+面板内两个区域（如终端一个标签内的 N 个独立窗格之间、导航器与内容区）之间需要用户可拖拽调整占比的 1px 分界线。终端为多窗格模型：**一个标签 = N 个各自独立 PTY 的窗格**，每窗格可独立关闭 / 清空 / 最大化，布局分「均分（equal）」与「自由（free）」两种（布局树 `tree` 保存切分拓扑与比例，自由模式几何存 `freeRects`），并有自定义布局卡片（交换位置 / 双击标注）。
 
 ### 实现（新实例必须复用此模式，不得另起炉灶）
-- 参考实现：`features/terminal/useTerminalPaneLayout.ts`（窗格间列 / 行分界线与自由拖拽，含卸载兜底）、`features/terminal/terminalPaneLayout.ts`（比例 / 归一化矩形纯函数与单测）、`hooks/useNavigatorResize.ts`（导航器，**缺卸载兜底**，勿照抄该缺口）
-- 分界线元素：`role="separator"` + `aria-orientation` + `aria-valuemin/max/now` + i18n `aria-label`；视觉 1px，命中区 `::before` 向两侧各外扩 ≥4px
-- 拖拽协议：`setPointerCapture` + `pointermove` 内 rAF 节流 + **拖拽期间只写 CSS 变量（不逐帧 setState）** + `pointerup` 提交状态并持久化（值未变化时不提交，避免纯点击产生冗余渲染/落盘）
+
+- 参考实现：`features/terminal/useTerminalPaneLayout.ts`（窗格间列 / 行分界线与自由拖拽，含卸载兜底）、`features/terminal/terminalPaneLayout.ts`（切分树 / 比例 / 归一化矩形纯函数与单测）、`hooks/useNavigatorResize.ts`（导航器，**缺卸载兜底**，勿照抄该缺口）
+- 分界线元素：`role="separator"` + `aria-orientation` + i18n `aria-label`（可拖拽分界线；数值型可调区域可加 `aria-valuemin/max/now`）；视觉 1px，命中区 `::before` 向两侧各外扩 ≥4px
+- 拖拽协议：`setPointerCapture` + `pointermove` 内 rAF 节流 + **拖拽期间就地更新相关元素的内联几何/CSS 变量（不逐帧 setState）** + `pointerup` 提交状态并持久化（值未变化时不提交，避免纯点击产生冗余渲染/落盘）
+- 终端均分边界由布局树分割节点推导，拖动某段只改该节点比例；预览按最新树重算并刷新全部窗格与全部边界段（其它分割段实时跟随），取消/卸载恢复基准树几何
 - **卸载兜底必须有**：`detach` 收尾函数存入 ref，卸载 effect 统一回收 pointer 监听 / rAF / body 上的 resizing 类
 - 比例换算抽成纯函数并配单测：像素下限换算成比例后与固定上下限双向钳制；极短面板（两像素下限矛盾）取包络区间兜底（先 `min` 后 `max`）
-- 区域换位用 flex `order`（DOM 顺序不变，避免重挂载有状态子树如终端视图）
+- 区域换位用 flex `order`（DOM 顺序不变，避免重挂载有状态子树如终端视图）；终端窗格交换以切分树叶子的身份交换实现（自由模式同步交换 `freeRects`）
 
 ### 文档
+
 - 终端多窗格交互说明：[ui-manual/rightpanel/tools/terminal.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/operations/ui-manual/rightpanel/tools/terminal.md)「边界线拖拽（均分模式）」
 - 设计文档：[terminal-multipane-design.md](file:///e:/AI-DIGITAL-LIFE/SourceWorkspace/docs/superpowers/specs/2026-10-07-terminal-multipane-design.md)
+
 ---
 
 ## 26. 进行中的破坏性操作：`aria-disabled` 而非 `disabled`（In-Flight Dialog Actions）
@@ -898,7 +946,7 @@ const handleOutside = (e) => {
 - 按钮保持可聚焦，用 `aria-disabled="true"` 表达状态；**动作层**用重入守卫拦截（`clearingRef` / 早期 return）
 - 指针层用 CSS 拦截（视觉与 `disabled` 一致）：
   ```css
-  .adl-prompt-modal [aria-disabled='true'] {
+  .adl-prompt-modal [aria-disabled="true"] {
     opacity: 0.45;
     cursor: not-allowed;
     pointer-events: none;

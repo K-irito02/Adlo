@@ -23,10 +23,11 @@ import { HintCardTrigger } from '../HintCard';
 import { IconResetDefaults, IconKeyboard } from '../../icons';
 import { IconCircleHelp } from '../../icons/status';
 
-const GROUP_ORDER: CommandGroup[] = ['general', 'navigation', 'view', 'zoom', 'file'];
+const GROUP_ORDER: CommandGroup[] = ['general', 'terminal', 'navigation', 'view', 'zoom', 'file'];
 
 const GROUP_LABEL_KEY: Record<CommandGroup, CopyKey> = {
   general: 'settingsShortcutsGroupGeneral',
+  terminal: 'settingsShortcutsGroupTerminal',
   navigation: 'settingsShortcutsGroupNavigation',
   view: 'settingsShortcutsGroupView',
   zoom: 'settingsShortcutsGroupZoom',

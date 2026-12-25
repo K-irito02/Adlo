@@ -100,7 +100,7 @@ export interface TerminalSlice {
   terminalCloseTab: (tabId: string) => void;
   // patch 不含 location（与浏览器侧 BrowserTabStateUpdate 对齐）：宿主迁移必须走
   // terminalSetLocation，全仓无经 update 路径改 location 的合法使用。
-  // 亦不含 panes：窗格集合只能经 terminalAddPane/Remove/Reorder/Swap 变更。
+  // 亦不含 panes：窗格集合只能经 terminalAddPane/Remove/Swap 变更。
   terminalUpdateActiveTab: (
     patch: Partial<Omit<TerminalTabState, 'id' | 'location' | 'panes'>>,
   ) => void;
@@ -111,8 +111,8 @@ export interface TerminalSlice {
   terminalReorderTabs: (newOrder: TerminalTabState[]) => void;
   terminalCloseAllTabs: (workspaceId?: string) => void;
   terminalSetLocation: (tabId: string, location: 'panel' | 'center') => void;
-  // 窗格动作。terminalAddPane 返回新窗格 id（调用方需立即建会话）。
-  terminalAddPane: (tabId: string, profile?: TerminalProfile) => string;
+  // 窗格动作。terminalAddPane 返回新窗格 id（调用方需立即建会话）；可选 paneId 供四向分屏预分配。
+  terminalAddPane: (tabId: string, profile?: TerminalProfile, paneId?: string) => string;
   terminalRemovePane: (tabId: string, paneId: string) => void;
   terminalUpdatePane: (
     tabId: string,
@@ -120,7 +120,6 @@ export interface TerminalSlice {
     patch: Partial<Omit<TerminalPane, 'id'>>,
   ) => void;
   terminalSetActivePane: (tabId: string, paneId: string) => void;
-  terminalReorderPanes: (tabId: string, orderedIds: string[]) => void;
   terminalSwapPanes: (tabId: string, a: string, b: string) => void;
   setDefaultTerminalProfile: (profile: TerminalProfile) => void;
   setWorkspaceDefaultTerminalProfile: (workspaceId: string, profile: TerminalProfile) => void;
@@ -238,17 +237,25 @@ export const createTerminalSlice = (
         return { terminalTabs: nextTabs, terminalTabsById: buildTabsById(nextTabs) };
       }),
 
-    terminalAddPane: (tabId, profile) => {
+    terminalAddPane: (tabId, profile, paneId) => {
       const state = get();
       const tab = state.terminalTabsById[tabId];
       if (!tab) {
         return '';
       }
+      if (paneId && tab.panes.some((candidate) => candidate.id === paneId)) {
+        return '';
+      }
       const finalProfile = profile ?? tab.profile;
-      const pane = createTerminalPane(finalProfile, nextPaneColorIndex(tab.panes));
+      const pane = createTerminalPane(finalProfile, nextPaneColorIndex(tab.panes), paneId);
+      // 四向分屏：新窗格紧跟活动窗格插入；布局树中的位置由 splitPane 写入对应叶。
+      const activeIndex = tab.panes.findIndex((candidate) => candidate.id === tab.activePaneId);
+      const insertAt = activeIndex >= 0 ? activeIndex + 1 : tab.panes.length;
+      const panes = [...tab.panes];
+      panes.splice(insertAt, 0, pane);
       const nextTab: TerminalTabState = {
         ...tab,
-        panes: [...tab.panes, pane],
+        panes,
         activePaneId: pane.id,
       };
       const nextTabs = sortTabs(state.terminalTabs.map((t) => (t.id === tabId ? nextTab : t)));
@@ -303,32 +310,6 @@ export const createTerminalSlice = (
       }
       set((state) => applyPaneChange(state, tabId, (tab) => ({ ...tab, activePaneId: paneId })));
     },
-
-    terminalReorderPanes: (tabId, orderedIds) =>
-      set((state) =>
-        applyPaneChange(state, tabId, (tab) => {
-          const byId = new Map(tab.panes.map((pane) => [pane.id, pane]));
-          const reordered: TerminalPane[] = [];
-          for (const id of orderedIds) {
-            const pane = byId.get(id);
-            if (pane !== undefined) {
-              reordered.push(pane);
-              byId.delete(id);
-            }
-          }
-          // 未出现在 orderedIds 的窗格按原顺序补回，保证不丢窗格。
-          for (const pane of tab.panes) {
-            if (byId.has(pane.id)) {
-              reordered.push(pane);
-            }
-          }
-          // 顺序未变则视为无操作，避免无谓写盘。
-          if (reordered.every((pane, index) => pane.id === tab.panes[index]?.id)) {
-            return undefined;
-          }
-          return { ...tab, panes: reordered };
-        }),
-      ),
 
     terminalSwapPanes: (tabId, a, b) =>
       set((state) =>

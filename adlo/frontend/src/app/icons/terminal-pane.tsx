@@ -1,21 +1,37 @@
 import { makeFilledStroked, resolveA11y, type IconProps } from './helper';
 
 /**
- * 「增加终端」图标：256 viewBox 的方形加号（Phosphor 风格 outline）。
- * 用 `makeFilledStroked` 叠加同色描边，避免大 viewBox 线框路径在小尺寸下发虚。
+ * 「增加终端」图标：用户 2026-12-25 选定的方案 B（中心小窗 + 四枚向内箭头）。
+ * 工具栏按钮本身按指针所在象限直接四向分屏；图标用四向内指表达“指向哪边就在哪边新建”。
+ * 纯描边 24 viewBox / 1.7 线宽，颜色继承 `currentColor`，亮暗自适应。
  */
-export const IconAddTerminal = makeFilledStroked(
-  '0 0 256 256',
-  4,
-  <path d="M208,36H48A12,12,0,0,0,36,48V208a12,12,0,0,0,12,12H208a12,12,0,0,0,12-12V48A12,12,0,0,0,208,36Zm4,172a4,4,0,0,1-4,4H48a4,4,0,0,1-4-4V48a4,4,0,0,1,4-4H208a4,4,0,0,1,4,4Zm-40-80a4,4,0,0,1-4,4H132v36a4,4,0,0,1-8,0V132H88a4,4,0,0,1,0-8h36V88a4,4,0,0,1,8,0v36h36A4,4,0,0,1,172,128Z" />,
-);
+export function IconAddTerminal({ size = 16, ...rest }: IconProps) {
+  const { title, decorative, className, ...other } = rest;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={['adl-icon', className].filter(Boolean).join(' ')}
+      {...resolveA11y(title, decorative)}
+      {...other}
+    >
+      <rect x="8.4" y="8.4" width="7.2" height="7.2" rx="1.6" />
+      <path d="M12 2.4v3.2M10.4 4 12 5.6l1.6-1.6M12 21.6v-3.2M10.4 20 12 18.4l1.6 1.6M2.4 12h3.2M4 10.4 5.6 12 4 13.6M21.6 12h-3.2M20 10.4 18.4 12l1.6 1.6" />
+    </svg>
+  );
+}
 
 /**
- * 「恢复自动布局」图标：用户选定方案 B（虚线外框 + 2×2 四格）。
+ * 「恢复自动布局」图标：用户 2026-12-25 选定的方案 B（四角取景框 + 2×2 四格）。
  *
- * 虚线外框表示「自动/待排布」，内部四格是恢复后的结果；纯描边 24 viewBox。
- * 1.6/24 的线宽比同排标准 stroke 图标（2/24）略细，视觉上更接近工具栏的填充+描边图标。
- * 颜色继承 `currentColor`，亮暗自适应。
+ * 四个实线取景角标替代旧版虚线外框，像“把窗格重新框回自动网格”；内部四格是恢复后的结果。
+ * 纯描边 24 viewBox / 1.7 线宽，颜色继承 `currentColor`，亮暗自适应。
  */
 export function IconAutoLayout({ size = 16, ...rest }: IconProps) {
   const { title, decorative, className, ...other } = rest;
@@ -26,18 +42,21 @@ export function IconAutoLayout({ size = 16, ...rest }: IconProps) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.6}
+      strokeWidth={1.7}
       strokeLinecap="round"
       strokeLinejoin="round"
       className={['adl-icon', className].filter(Boolean).join(' ')}
       {...resolveA11y(title, decorative)}
       {...other}
     >
-      <rect x="2.5" y="2.5" width="19" height="19" rx="3" strokeDasharray="3 3" />
-      <rect x="6" y="6" width="5" height="5" rx="1" />
-      <rect x="13" y="6" width="5" height="5" rx="1" />
-      <rect x="6" y="13" width="5" height="5" rx="1" />
-      <rect x="13" y="13" width="5" height="5" rx="1" />
+      <path d="M3 8V5a2 2 0 0 1 2-2h3" />
+      <path d="M16 3h3a2 2 0 0 1 2 2v3" />
+      <path d="M21 16v3a2 2 0 0 1-2 2h-3" />
+      <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
+      <rect x="7.2" y="7.2" width="4.2" height="4.2" rx="0.9" />
+      <rect x="12.6" y="7.2" width="4.2" height="4.2" rx="0.9" />
+      <rect x="7.2" y="12.6" width="4.2" height="4.2" rx="0.9" />
+      <rect x="12.6" y="12.6" width="4.2" height="4.2" rx="0.9" />
     </svg>
   );
 }
@@ -80,7 +99,7 @@ export function IconSwapPositions({ size = 16, ...rest }: IconProps) {
 
 /**
  * 「自定义布局」图标：用户提供的魔棒 SVG（256 viewBox）。
- * 与「增加终端」同为大 viewBox 填充路径，用 `makeFilledStroked` 叠加同色描边加粗。
+ * 用 `makeFilledStroked` 叠加同色描边加粗。
  */
 export const IconCustomLayout = makeFilledStroked(
   '0 0 256 256',

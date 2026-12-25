@@ -8,7 +8,6 @@ import {
   IconPanelLeftClose,
   IconDelete,
   IconUnfoldVertical,
-  IconAddTerminal,
   IconAutoLayout,
   IconCustomLayout,
 } from '@icons';
@@ -18,6 +17,7 @@ import { asWorkspaceID } from '@shared/branded';
 import { TerminalPaneGrid } from '@components/terminal/TerminalPaneGrid';
 import { TerminalPaneView } from '@components/terminal/TerminalPaneView';
 import { TerminalLayoutCard } from '@components/terminal/TerminalLayoutCard';
+import { TerminalAddPaneButton } from '@components/terminal/TerminalAddPaneButton';
 import type { TerminalProfile } from '@stores/types';
 import { useTerminalPanel } from './useTerminalPanel';
 import { TerminalShellSelector } from './TerminalShellSelector';
@@ -26,8 +26,8 @@ import { MultiWorkspaceTerminal } from '../workspace-terminal';
 import { nextTerminalWorkspaceToggleValue } from './terminalWorkspaceToggle';
 import { useTCopy } from '@i18n/useTCopy';
 import { TERMINAL_INDEPENDENT_WORKSPACE_ID } from '../workspace-terminal/terminalWorkspaceIds';
-import { useTerminalPaneLayout } from './useTerminalPaneLayout';
 import { useEqualOnlyLayoutCardCloser, useLayoutCard } from './useLayoutCard';
+import { useTerminalSplitShortcuts } from './useTerminalSplitShortcuts';
 
 export function TerminalPanel({ visible = true }: { visible?: boolean }) {
   const { t } = useTCopy();
@@ -46,7 +46,9 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
     })),
   );
 
-  const { terminalState, terminalActions } = useTerminalPanel();
+  // 布局容器：包裹终端网格的滚动区；布局 Hook 以它为测量分母换算拖拽比例。
+  const gridContainerRef = useRef<HTMLDivElement | null>(null);
+  const { terminalState, terminalActions } = useTerminalPanel(gridContainerRef);
   const {
     activeTab,
     hasActiveTab,
@@ -65,7 +67,16 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
     editingTabId,
     editValue,
     editInputRef,
+    layout: paneLayout,
   } = terminalState;
+  const {
+    handleAddPane,
+    handleSwapPanes,
+    setLayoutMode: setPaneLayoutMode,
+    resetAutoLayout: resetPaneLayout,
+    handleDividerPointerDown,
+    handleFreeDragPointerDown,
+  } = terminalActions;
 
   // 窗格最大化态为面板本地态：切换标签、增删窗格或切换布局模式时复位
   // （spec §8：均分/自由切换清空最大化，避免指向被模式切换改变几何的窗格）。
@@ -74,24 +85,7 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
   // 「增加终端」禁用条件：无活动标签时禁用；paneCount>0 是防御性条件（store 契约
   // 保证标签至少 1 格，正常流程不会出现空标签）。
   const canAddPane = hasActiveTab && paneCount > 0;
-
-  // 布局容器：包裹终端网格的滚动区。C2 布局 Hook 拖拽期在其上写 CSS 变量
-  // （`--adl-term-*`），并测量其尺寸换算拖拽比例；变量沿 DOM 继承到内层网格。
-  const gridContainerRef = useRef<HTMLDivElement | null>(null);
-  const paneIds = useMemo(() => activeTab?.panes.map((pane) => pane.id) ?? [], [activeTab]);
-  const {
-    layout: paneLayout,
-    setMode: setPaneLayoutMode,
-    resetAuto: resetPaneLayout,
-    handleColDividerPointerDown,
-    handleRowDividerPointerDown,
-    handleFreeDragPointerDown,
-  } = useTerminalPaneLayout({
-    containerRef: gridContainerRef,
-    activeTabId: activeTab?.id,
-    paneCount,
-    paneIds,
-  });
+  const handleSplitShortcut = useTerminalSplitShortcuts(handleAddPane);
 
   // 用 useLayoutEffect 在 DOM 变更后、浏览器绘制前复位，避免切标签/切模式时出现一帧“空窗格”。
   useLayoutEffect(() => {
@@ -185,7 +179,7 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
   );
 
   return (
-    <div className="adl-tool-panel adl-tool-panel--terminal">
+    <div className="adl-tool-panel adl-tool-panel--terminal" onKeyDownCapture={handleSplitShortcut}>
       <div className="adl-tool-context adl-tool-context--files" aria-label={t.toolTerminal}>
         <div className="adl-tool-context__group adl-tool-context__group--grow adl-tool-context__group--files">
           <TooltipSimple content={t.panelNavigatorToggle} placement="top">
@@ -256,17 +250,7 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
               <IconAutoLayout size={14} decorative />
             </button>
           </TooltipSimple>
-          <TooltipSimple content={t.terminalAddPane} placement="top">
-            <button
-              type="button"
-              className="adl-tool-context__iconbtn"
-              onClick={() => terminalActions.handleAddPane()}
-              aria-label={t.terminalAddPane}
-              disabled={!canAddPane}
-            >
-              <IconAddTerminal size={14} decorative />
-            </button>
-          </TooltipSimple>
+          <TerminalAddPaneButton onAdd={handleAddPane} disabled={!canAddPane} />
           <div className="adl-layout-card-anchor" ref={layoutCardRef}>
             {isEqualLayout ? (
               <TooltipSimple content={t.terminalCustomLayout} placement="top">
@@ -286,8 +270,9 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
             {layoutCardOpen && activeTab && isEqualLayout ? (
               <TerminalLayoutCard
                 panes={activeTab.panes}
-                onMove={terminalActions.handleReorderPanes}
-                onSwap={terminalActions.handleSwapPanes}
+                layout={paneLayout}
+                activePaneId={terminalState.activePane?.id}
+                onSwap={handleSwapPanes}
                 onLabelChange={terminalActions.handlePaneLabelChange}
                 onClose={closeLayoutCard}
               />
@@ -414,8 +399,7 @@ export function TerminalPanel({ visible = true }: { visible?: boolean }) {
                 showBorders={terminalShowPaneBorders}
                 showActiveHighlight={terminalShowActiveHighlight}
                 dividerLabel={t.terminalPaneResizeDivider}
-                onColDividerPointerDown={handleColDividerPointerDown}
-                onRowDividerPointerDown={handleRowDividerPointerDown}
+                onDividerPointerDown={handleDividerPointerDown}
                 onFreeDragPointerDown={handleFreeDragPointerDown}
                 renderPane={(pane) => (
                   <TerminalPaneView

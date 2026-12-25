@@ -1,0 +1,738 @@
+<!doctype html>
+<!-- PROTOTYPE ONLY — 「恢复自动布局」图标候选 A–H（一次性文件，不参与打包，不接产品数据）。 -->
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>原型 · 「恢复自动布局」图标候选（A–H）</title>
+    <link rel="stylesheet" href="../../src/styles/index.css" />
+    <style>
+      /* ==========================================================================
+         PROTOTYPE — throwaway
+         目的：为终端工具栏「恢复自动布局」图标挑一个替代方案（A–H）。
+         所有候选均为 24 viewBox / stroke 1.7 / currentColor；14px 为工具栏实际尺寸。
+         点击卡片选中，底部悬浮条 ←/→ 或键盘 ←/→ 切换；把编号发给助手即可。
+         ========================================================================== */
+      html,
+      body {
+        height: auto;
+        min-height: 100%;
+      }
+      body {
+        overflow: auto;
+        padding: 28px 24px 112px;
+        background: var(--bg);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 13px;
+        line-height: 1.55;
+      }
+      main {
+        max-width: 1180px;
+        margin: 0 auto;
+      }
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 8px;
+        color: var(--text-muted);
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      .eyebrow::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 22px;
+        letter-spacing: -0.01em;
+      }
+      .lead {
+        margin: 0 0 18px;
+        max-width: 780px;
+        color: var(--text-secondary);
+        font-size: 12.5px;
+        line-height: 1.7;
+      }
+      .bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 12px;
+        margin-bottom: 16px;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        background: var(--bg-secondary);
+      }
+      .bar__label {
+        color: var(--text-muted);
+        font-size: 11px;
+        margin-right: 2px;
+      }
+      .bar__spacer {
+        flex: 1;
+      }
+      .bar button {
+        padding: 4px 10px;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-sm);
+        background: var(--bg);
+        color: var(--text-secondary);
+        font-size: 11.5px;
+        transition: var(--transition-colors);
+      }
+      .bar button:hover {
+        background: var(--bg-hover);
+        color: var(--text-primary);
+      }
+      .bar button.is-active {
+        background: var(--bg-hover);
+        color: var(--text-primary);
+        font-weight: var(--font-semibold);
+      }
+      .bar code,
+      .out code {
+        font-family: var(--font-mono);
+        color: var(--text-primary);
+      }
+      .live {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 14px 20px;
+        margin-bottom: 18px;
+        padding: 14px 16px;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        background: var(--bg-secondary);
+      }
+      .live__text {
+        min-width: 190px;
+        flex: 1;
+      }
+      .live__title {
+        font-size: 12px;
+        font-weight: var(--font-semibold);
+        color: var(--text-primary);
+      }
+      .live__sub {
+        margin-top: 2px;
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+      /* 真实工具栏尺寸：31px 高 / 30px 图标按钮 / 14px 图标 / 直角悬停灰底 */
+      .tb {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 31px;
+        padding: 0 6px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--bg);
+        color: var(--text-secondary);
+        white-space: nowrap;
+      }
+      .tb__seg {
+        display: inline-flex;
+        align-items: center;
+        gap: 1px;
+        padding: 1px;
+        border-radius: var(--radius-full);
+        background: var(--surface-subtle);
+      }
+      .tb__seg span {
+        display: inline-flex;
+        align-items: center;
+        height: 22px;
+        padding: 0 8px;
+        border-radius: var(--radius-full);
+        color: var(--text-secondary);
+        font-size: 11px;
+        font-weight: var(--font-medium);
+      }
+      .tb__seg span.is-active {
+        background: var(--bg-muted);
+        color: var(--text-primary);
+      }
+      .tb__btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        flex: 0 0 30px;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--text-secondary);
+        transition: var(--transition-colors);
+      }
+      .tb__btn:hover,
+      .tb__btn--hover {
+        background: var(--bg-hover);
+        color: var(--text-primary);
+      }
+      .tb__btn--disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+      }
+      @media (max-width: 840px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 14px 14px 12px;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-lg);
+        background: var(--surface-raised);
+        cursor: pointer;
+        transition:
+          border-color var(--duration-150) var(--ease-default),
+          box-shadow var(--duration-150) var(--ease-default);
+      }
+      .card:hover {
+        border-color: var(--border-strong);
+      }
+      .card:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .card.is-picked {
+        border-color: var(--accent);
+        box-shadow: inset 0 0 0 1px var(--accent);
+      }
+      .card__head {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .card__id {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        flex: 0 0 24px;
+        border-radius: var(--radius-sm);
+        background: var(--bg-muted);
+        color: var(--text-primary);
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: var(--font-semibold);
+      }
+      .card.is-picked .card__id {
+        background: var(--accent);
+        color: var(--accent-contrast);
+      }
+      .card__title-wrap {
+        min-width: 0;
+        flex: 1;
+      }
+      .card__title {
+        margin: 0;
+        font-size: 13.5px;
+        font-weight: var(--font-semibold);
+        letter-spacing: 0;
+      }
+      .card__meta {
+        margin-top: 1px;
+        color: var(--text-muted);
+        font-size: 10.5px;
+      }
+      .card__tag {
+        flex: 0 0 auto;
+        padding: 1px 6px;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-sm);
+        color: var(--text-muted);
+        font-size: 10px;
+      }
+      .card__tag--warn {
+        border-color: color-mix(in srgb, var(--warning) 35%, transparent);
+        background: var(--warning-subtle);
+        color: var(--warning);
+      }
+      .card__why {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: 11.5px;
+        line-height: 1.65;
+      }
+      .card__demo {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .swatch {
+        min-width: 0;
+        overflow: hidden;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        background: var(--bg);
+        color: var(--text-primary);
+      }
+      .swatch .tb {
+        width: 100%;
+        justify-content: center;
+      }
+      .swatch__caption {
+        padding: 3px 8px 5px;
+        color: var(--text-muted);
+        font-size: 10px;
+        text-align: center;
+      }
+      .card__foot {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding-top: 10px;
+        border-top: 1px dashed var(--border-subtle);
+      }
+      .big-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 54px;
+        height: 54px;
+        flex: 0 0 54px;
+        border-radius: var(--radius-md);
+        background: var(--bg-muted);
+        color: var(--text-primary);
+      }
+      .states {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        flex: 0 0 auto;
+      }
+      .states__row {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+      }
+      .states__row .tb__btn {
+        width: 24px;
+        height: 24px;
+        flex-basis: 24px;
+      }
+      .states__label {
+        width: 26px;
+        color: var(--text-muted);
+        font-size: 9.5px;
+      }
+      .pros {
+        min-width: 0;
+        flex: 1;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: 10.5px;
+        line-height: 1.55;
+        color: var(--text-secondary);
+      }
+      .pros li + li {
+        margin-top: 2px;
+      }
+      .pros b {
+        color: var(--text-primary);
+        font-weight: var(--font-semibold);
+      }
+      .out {
+        margin-top: 18px;
+        padding: 12px 14px;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        background: var(--bg-secondary);
+        font-size: 12px;
+        line-height: 1.7;
+      }
+      .out__hint {
+        color: var(--text-muted);
+        font-size: 11px;
+      }
+      /* 底部悬浮切换条：明显不属于产品设计 */
+      .proto-float {
+        position: fixed;
+        left: 50%;
+        bottom: 18px;
+        z-index: 999;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 8px;
+        border-radius: var(--radius-full);
+        background: #111111;
+        color: #f5f5f5;
+        box-shadow:
+          0 8px 28px rgba(0, 0, 0, 0.38),
+          0 0 0 1px rgba(255, 255, 255, 0.12);
+        transform: translateX(-50%);
+        font-size: 12px;
+        user-select: none;
+      }
+      .proto-float button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        color: #f5f5f5;
+        font-size: 15px;
+        line-height: 1;
+      }
+      .proto-float button:hover {
+        background: rgba(255, 255, 255, 0.14);
+      }
+      .proto-float__label {
+        min-width: 190px;
+        text-align: center;
+        white-space: nowrap;
+        font-weight: var(--font-medium);
+      }
+      .proto-float__count {
+        color: #a3a3a3;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="eyebrow">Prototype · 一次性设计原型</div>
+      <h1>「恢复自动布局」图标候选</h1>
+      <p class="lead">
+        8 套方案（A–H），全部按 24×24 viewBox / 1.7 线宽 / <code>currentColor</code> 绘制，颜色随主题自动适配。每张卡同时展示<strong>暗色 / 亮色</strong>下的真实工具栏尺寸（30px 按钮 · 14px 图标）与 48px 放大图。点击卡片选择；底部悬浮条或键盘 <code>←</code> / <code>→</code> 可切换选中项。
+      </p>
+
+      <div class="bar">
+        <span class="bar__label">页面主题</span>
+        <button type="button" data-theme-btn="dark" class="is-active">暗色</button>
+        <button type="button" data-theme-btn="light">亮色</button>
+        <span class="bar__spacer"></span>
+        <span class="bar__label">当前选中</span>
+        <code id="pickedTop">A · 现状：虚线框 + 四宫格</code>
+      </div>
+
+      <section class="live" aria-label="选中图标在真实工具栏中的样子">
+        <div class="live__text">
+          <div class="live__title">真实工具栏上下文（30px 按钮 · 14px 图标）</div>
+          <div class="live__sub">左侧「均分 / 自由」分段 → 恢复自动布局（选中项）→ 增加终端 → 自定义布局；图标排在中间的位置与真实中心终端工具栏一致。</div>
+        </div>
+        <div id="liveToolbar"></div>
+      </section>
+
+      <section class="grid" id="grid" aria-label="图标候选列表"></section>
+
+      <section class="out" aria-live="polite">
+        <div>已选：<code id="picked">未选择</code></div>
+        <div class="out__hint">
+          把编号（例如 <code>C</code>）发给助手即可；也可直接说「用第 3 个」或「B 的框 + C 的箭头」。若喜欢跨方案组合，也请一并说明。
+        </div>
+      </section>
+    </main>
+
+    <div class="proto-float" role="group" aria-label="原型候选切换">
+      <button type="button" id="prevBtn" aria-label="上一个候选">‹</button>
+      <span class="proto-float__label" id="floatLabel">A · 现状：虚线框 + 四宫格</span>
+      <span class="proto-float__count" id="floatCount">1 / 8</span>
+      <button type="button" id="nextBtn" aria-label="下一个候选">›</button>
+    </div>
+
+    <script>
+      /* 24×24 viewBox，stroke 1.7 / round；填充元素（星芒）自行覆盖 fill/stroke。 */
+      const RESTORE_ICONS = [
+        {
+          id: 'A',
+          name: '现状：虚线框 + 四宫格',
+          meta: '虚线外框 + 2×2 四格 · 当前实现',
+          tag: '现状',
+          tagWarn: true,
+          why: '当前实现。虚线外框想表达“自动 / 待排布”，但 14px 下虚线碎成点，四格与虚线框挤在一起，整体更像“表格”而不是“恢复自动”。',
+          pros: ['<b>优</b>：与自由拖拽的实线框有区分', '<b>注意</b>：小尺寸发虚，用户明确不喜欢'],
+          body: `
+            <rect x="2.5" y="2.5" width="19" height="19" rx="3" stroke-dasharray="3 3" />
+            <rect x="6" y="6" width="5" height="5" rx="1" />
+            <rect x="13" y="6" width="5" height="5" rx="1" />
+            <rect x="6" y="13" width="5" height="5" rx="1" />
+            <rect x="13" y="13" width="5" height="5" rx="1" />`,
+        },
+        {
+          id: 'B',
+          name: '取景框归位',
+          meta: '四角取景框 + 2×2 四格',
+          why: '用四个实线取景角标替代虚线外框，像“把窗格重新框回自动网格”。没有旋转箭头，静态也干净利落。',
+          pros: ['<b>优</b>：14px 轮廓干净，与魔棒 / 加号并排不抢', '<b>注意</b>：“恢复”动作感偏弱，靠 tooltip 补足'],
+          body: `
+            <path d="M3 8V5a2 2 0 0 1 2-2h3" />
+            <path d="M16 3h3a2 2 0 0 1 2 2v3" />
+            <path d="M21 16v3a2 2 0 0 1-2 2h-3" />
+            <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
+            <rect x="7.2" y="7.2" width="4.2" height="4.2" rx="0.9" />
+            <rect x="12.6" y="7.2" width="4.2" height="4.2" rx="0.9" />
+            <rect x="7.2" y="12.6" width="4.2" height="4.2" rx="0.9" />
+            <rect x="12.6" y="12.6" width="4.2" height="4.2" rx="0.9" />`,
+        },
+        {
+          id: 'C',
+          name: '环形恢复',
+          meta: '回转箭头 + 中心 2×2 四格',
+          why: '最直白的“重置 / 恢复”语义：一圈回转箭头包住四格，第一次看也能猜到是恢复布局，不依赖 tooltip。',
+          pros: ['<b>优</b>：动作语义最强，辨识直接', '<b>注意</b>：24 格内元素偏满，需实测 14px；与“刷新 / 重载”略近'],
+          body: `
+            <path d="M20.5 12A8.5 8.5 0 1 1 12 3.5" />
+            <path d="M12 3.5 14.7 2.1M12 3.5 14.7 4.9" />
+            <rect x="7.3" y="7.3" width="4.2" height="4.2" rx="0.9" />
+            <rect x="12.5" y="7.3" width="4.2" height="4.2" rx="0.9" />
+            <rect x="7.3" y="12.5" width="4.2" height="4.2" rx="0.9" />
+            <rect x="12.5" y="12.5" width="4.2" height="4.2" rx="0.9" />`,
+        },
+        {
+          id: 'D',
+          name: '等分网格',
+          meta: '实线窗格 + 十字均分线',
+          why: '直接画出“自动布局的目标状态”——四格均分，不加任何动作符号。“自定义布局”用魔棒，“恢复自动布局”用目标网格，一乱一治正好成对。',
+          pros: ['<b>优</b>：14px 最清楚、最耐看，与当前 UI 的线性语言一致', '<b>注意</b>：没有“恢复”的方向感，需要 tooltip 解释'],
+          body: `
+            <rect x="3" y="3" width="18" height="18" rx="3" />
+            <path d="M12 3.5v17M3.5 12h17" />`,
+        },
+        {
+          id: 'E',
+          name: '自动魔棒',
+          meta: '2×2 四格 + 右上星芒',
+          why: '把“自动”讲成“魔法”：四格保持等分，右上星芒暗示一键整理。与工具栏里「自定义布局」的魔棒同属一个视觉家族。',
+          pros: ['<b>优</b>：与现有图标语言呼应，14px 星芒可辨', '<b>注意</b>：容易被读成“美化 / 智能”，恢复语义偏弱'],
+          body: `
+            <rect x="3" y="9" width="5" height="5" rx="1" />
+            <rect x="10" y="9" width="5" height="5" rx="1" />
+            <rect x="3" y="16" width="5" height="5" rx="1" />
+            <rect x="10" y="16" width="5" height="5" rx="1" />
+            <path d="M17.6 2.4l1.2 2.9 2.9 1.2-2.9 1.2-1.2 2.9-1.2-2.9-2.9-1.2 2.9-1.2z" fill="currentColor" stroke="none" />
+            <path d="M20.4 12.6l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" fill="currentColor" stroke="none" />`,
+        },
+        {
+          id: 'F',
+          name: '向心归位',
+          meta: '2×2 四格 + 四枚向内箭头',
+          why: '四个方向的箭头一起把窗格“收拢 / 归位”到均匀网格，既画出目标状态，也有回正的动作感。',
+          pros: ['<b>优</b>：方向明确，有“收拢回自动”的动势', '<b>注意</b>：元素最多，14px 下箭头与格子间距紧张'],
+          body: `
+            <rect x="7.2" y="7.2" width="4.2" height="4.2" rx="0.9" />
+            <rect x="12.6" y="7.2" width="4.2" height="4.2" rx="0.9" />
+            <rect x="7.2" y="12.6" width="4.2" height="4.2" rx="0.9" />
+            <rect x="12.6" y="12.6" width="4.2" height="4.2" rx="0.9" />
+            <path d="M12 1.6v3.7M10.1 3.5 12 5.4l1.9-1.9" />
+            <path d="M12 22.4v-3.7M10.1 20.5 12 18.6l1.9 1.9" />
+            <path d="M1.6 12h3.7M3.5 10.1 5.4 12l-1.9 1.9" />
+            <path d="M22.4 12h-3.7M20.5 10.1 18.6 12l1.9 1.9" />`,
+        },
+        {
+          id: 'G',
+          name: '自动就位',
+          meta: '2×2 四格 + 右上对勾徽标',
+          why: '把“自动布局已就位”讲成四格 + 对勾徽标：不用解释也能读出“已经排好了”。对勾在视觉上最跳，适合强调结果是确定的。',
+          pros: ['<b>优</b>：对勾远距离可辨，14px 仍然清楚', '<b>注意</b>：对勾偏“已完成 / 已确认”，恢复动作感需靠 tooltip 补足'],
+          body: `
+            <rect x="3" y="8.6" width="5.4" height="5.4" rx="1.1" />
+            <rect x="9.8" y="8.6" width="5.4" height="5.4" rx="1.1" />
+            <rect x="3" y="15.4" width="5.4" height="5.4" rx="1.1" />
+            <rect x="9.8" y="15.4" width="5.4" height="5.4" rx="1.1" />
+            <circle cx="17.4" cy="6.6" r="4.2" />
+            <path d="M15.5 6.6 16.8 7.9 19.4 5.3" />`,
+        },
+        {
+          id: 'H',
+          name: '回退归位',
+          meta: '2×2 四格 + 底部回退箭头',
+          why: '四格保持等分，下方一支回退箭头把动作讲成“回到自动排列”。比环形箭头少一半信息量，又比纯网格多一点动作感。',
+          pros: ['<b>优</b>：比 C 轻、比 D 有动作感，14px 结构稳', '<b>注意</b>：仍与普通“撤销 / 返回”图标有既视感'],
+          body: `
+            <rect x="4.2" y="2" width="6.8" height="6.8" rx="1.2" />
+            <rect x="12.8" y="2" width="6.8" height="6.8" rx="1.2" />
+            <rect x="4.2" y="10.6" width="6.8" height="6.8" rx="1.2" />
+            <rect x="12.8" y="10.6" width="6.8" height="6.8" rx="1.2" />
+            <path d="M20 19.4c-1.8 1.4-4 1.4-6.5 1.4H5.6" />
+            <path d="M8.4 18 5.6 20.8l2.8 2.8" />`,
+        },
+      ];
+
+      const NEIGHBOR_PLUS = `
+        <rect x="3.5" y="3.5" width="17" height="17" rx="3" />
+        <path d="M12 8v8M8 12h8" />`;
+      const NEIGHBOR_WAND = `
+        <path d="M14.8 5.2 18.8 9.2M4.5 19.5l9.8-9.8" />
+        <path d="M17.2 2.8l.55 1.55 1.55.55-1.55.55-.55 1.55-.55-1.55-1.55-.55 1.55-.55z" fill="currentColor" stroke="none" />
+        <path d="M20.4 12.6l.45 1.25 1.25.45-1.25.45-.45 1.25-.45-1.25-1.25-.45 1.25-.45z" fill="currentColor" stroke="none" />`;
+
+      function iconSvg(body, size) {
+        return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+      }
+
+      function toolbarHtml(candidate) {
+        return `
+          <div class="tb" aria-label="终端工具栏示意">
+            <div class="tb__seg"><span class="is-active">均分</span><span>自由</span></div>
+            <button type="button" class="tb__btn" tabindex="-1" aria-label="恢复自动布局（${candidate.id}）">${iconSvg(candidate.body, 14)}</button>
+            <button type="button" class="tb__btn" tabindex="-1" aria-label="增加终端">${iconSvg(NEIGHBOR_PLUS, 14)}</button>
+            <button type="button" class="tb__btn" tabindex="-1" aria-label="自定义布局">${iconSvg(NEIGHBOR_WAND, 14)}</button>
+          </div>`;
+      }
+
+      const grid = document.getElementById('grid');
+      const liveToolbar = document.getElementById('liveToolbar');
+      const pickedOut = document.getElementById('picked');
+      const pickedTop = document.getElementById('pickedTop');
+      const floatLabel = document.getElementById('floatLabel');
+      const floatCount = document.getElementById('floatCount');
+      let picked = 'A';
+      let theme = 'dark';
+
+      function currentCandidate() {
+        return RESTORE_ICONS.find((c) => c.id === picked);
+      }
+
+      function renderLive() {
+        const c = currentCandidate();
+        liveToolbar.innerHTML = toolbarHtml(c);
+      }
+
+      function renderGrid() {
+        grid.innerHTML = '';
+        for (const c of RESTORE_ICONS) {
+          const card = document.createElement('article');
+          card.className = `card${picked === c.id ? ' is-picked' : ''}`;
+          card.tabIndex = 0;
+          card.setAttribute('role', 'button');
+          card.setAttribute('aria-pressed', String(picked === c.id));
+          card.innerHTML = `
+            <div class="card__head">
+              <span class="card__id">${c.id}</span>
+              <div class="card__title-wrap">
+                <h2 class="card__title">${c.name}</h2>
+                <div class="card__meta">${c.meta}</div>
+              </div>
+              ${c.tag ? `<span class="card__tag${c.tagWarn ? ' card__tag--warn' : ''}">${c.tag}</span>` : ''}
+            </div>
+            <p class="card__why">${c.why}</p>
+            <div class="card__demo">
+              <div class="swatch" data-theme="dark">
+                ${toolbarHtml(c)}
+                <div class="swatch__caption">暗色 · 30px 按钮 / 14px 图标</div>
+              </div>
+              <div class="swatch" data-theme="light">
+                ${toolbarHtml(c)}
+                <div class="swatch__caption">亮色 · 30px 按钮 / 14px 图标</div>
+              </div>
+            </div>
+            <div class="card__foot">
+              <div class="big-icon" title="48px 放大">${iconSvg(c.body, 48)}</div>
+              <div class="states" aria-label="常态 / 悬停 / 禁用">
+                <div class="states__row"><span class="states__label">常态</span><button type="button" class="tb__btn" tabindex="-1" style="color: var(--text-secondary)">${iconSvg(c.body, 14)}</button></div>
+                <div class="states__row"><span class="states__label">悬停</span><button type="button" class="tb__btn tb__btn--hover" tabindex="-1">${iconSvg(c.body, 14)}</button></div>
+                <div class="states__row"><span class="states__label">禁用</span><button type="button" class="tb__btn tb__btn--disabled" tabindex="-1" disabled>${iconSvg(c.body, 14)}</button></div>
+              </div>
+              <ul class="pros">${c.pros.map((p) => `<li>${p}</li>`).join('')}</ul>
+            </div>`;
+          const choose = () => {
+            picked = c.id;
+            render();
+          };
+          card.addEventListener('click', choose);
+          card.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              choose();
+            }
+          });
+          grid.appendChild(card);
+        }
+      }
+
+      function renderSwitcher() {
+        const c = currentCandidate();
+        const index = RESTORE_ICONS.findIndex((x) => x.id === picked);
+        const label = `${c.id} · ${c.name}`;
+        pickedOut.textContent = label;
+        pickedTop.textContent = label;
+        floatLabel.textContent = label;
+        floatCount.textContent = `${index + 1} / ${RESTORE_ICONS.length}`;
+        history.replaceState(null, '', `?icon=${c.id}&theme=${theme}`);
+      }
+
+      function render() {
+        renderGrid();
+        renderLive();
+        renderSwitcher();
+      }
+
+      function setTheme(next) {
+        theme = next;
+        document.documentElement.setAttribute('data-theme', theme);
+        document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
+          btn.classList.toggle('is-active', btn.dataset.themeBtn === theme);
+        });
+        renderSwitcher();
+      }
+
+      function step(delta) {
+        const index = RESTORE_ICONS.findIndex((c) => c.id === picked);
+        const next = (index + delta + RESTORE_ICONS.length) % RESTORE_ICONS.length;
+        picked = RESTORE_ICONS[next].id;
+        render();
+      }
+
+      document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
+        btn.addEventListener('click', () => setTheme(btn.dataset.themeBtn));
+      });
+      document.getElementById('prevBtn').addEventListener('click', () => step(-1));
+      document.getElementById('nextBtn').addEventListener('click', () => step(1));
+
+      window.addEventListener('keydown', (event) => {
+        const target = event.target;
+        if (
+          target instanceof HTMLElement &&
+          target.closest('input, textarea, select, [contenteditable="true"]')
+        ) {
+          return;
+        }
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          step(-1);
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          step(1);
+        }
+      });
+
+      // 支持 ?icon=C&theme=light 直达，便于分享与复查
+      const params = new URLSearchParams(location.search);
+      const paramIcon = params.get('icon');
+      if (paramIcon && RESTORE_ICONS.some((c) => c.id === paramIcon.toUpperCase())) {
+        picked = paramIcon.toUpperCase();
+      }
+      const initialTheme = params.get('theme') === 'light' ? 'light' : 'dark';
+      setTheme(initialTheme);
+      render();
+    </script>
+  </body>
+</html>

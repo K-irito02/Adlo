@@ -12,18 +12,18 @@ alwaysApply: false
 
 ## 架构组成
 
-| 文件 | 职责 |
-|------|------|
-| `registry.ts` | **全局唯一事实来源**：`defineEntry()` 声明每条键的完整契约，一个键的形状只在同一处定义 |
-| `entry.ts` | `PersistEntry` 类型，`PersistScope`（global/byWorkspaceId/byTabId）、键名校验、`PruneCtx` |
-| `persist.ts` | 唯一写盘入口，复用跨切片去抖调度器；任何 slice 不得自建写入器 |
-| `apply.ts` | `persistField(key, value)` 落盘并返回可直接交给 zustand `set` 的补丁 |
-| `hydrate.ts` | store 构造期唯一同步水合时机，产出 `patch + dirtyKeys` |
-| `composite.ts` + `searchComposite.ts`/`terminalComposite.ts` | 跨键复合水合器（需多个键共同结果的归一化） |
-| `parsers.ts` | 逐键形状/取值校验器（越界钳制、枚举白名单、数组逐项校验） |
-| `prune.ts` / `pruneWiring.ts` | 引用类剪枝（工作区/目录/标签存在性），参照清单为空时必须跳过 |
-| `cleanup.ts` | 启动清理未登记脏键 |
-| `storageHelpers.ts` | 共享去抖调度器、`flushCrossSliceWrites` 关窗兜底 |
+| 文件                                                         | 职责                                                                                      |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `registry.ts`                                                | **全局唯一事实来源**：`defineEntry()` 声明每条键的完整契约，一个键的形状只在同一处定义    |
+| `entry.ts`                                                   | `PersistEntry` 类型，`PersistScope`（global/byWorkspaceId/byTabId）、键名校验、`PruneCtx` |
+| `persist.ts`                                                 | 唯一写盘入口，复用跨切片去抖调度器；任何 slice 不得自建写入器                             |
+| `apply.ts`                                                   | `persistField(key, value)` 落盘并返回可直接交给 zustand `set` 的补丁                      |
+| `hydrate.ts`                                                 | store 构造期唯一同步水合时机，产出 `patch + dirtyKeys`                                    |
+| `composite.ts` + `searchComposite.ts`/`terminalComposite.ts` | 跨键复合水合器（需多个键共同结果的归一化）                                                |
+| `parsers.ts`                                                 | 逐键形状/取值校验器（越界钳制、枚举白名单、数组逐项校验）                                 |
+| `prune.ts` / `pruneWiring.ts`                                | 引用类剪枝（工作区/目录/标签存在性），参照清单为空时必须跳过                              |
+| `cleanup.ts`                                                 | 启动清理未登记脏键                                                                        |
+| `storageHelpers.ts`                                          | 共享去抖调度器、`flushCrossSliceWrites` 关窗兜底                                          |
 
 ### 条目：甲类（field）/ 乙类（apply）二选一
 
@@ -46,16 +46,25 @@ let cacheSet = false;
 
 export const terminalPaneLayoutStore = {
   loadForTab(tabId: string | undefined): TerminalPaneLayout | undefined {
-    if (!cacheSet) { cache = readStored(); cacheSet = true; }
-    return tabId ? cache[tabId] : undefined;
+    if (!cacheSet) {
+      cache = readStored();
+      cacheSet = true;
+    }
+    return tabId && Object.hasOwn(cache, tabId) ? cache[tabId] : undefined;
   },
   saveForTab(tabId: string, layout: TerminalPaneLayout): void {
-    if (!cacheSet) { cache = readStored(); cacheSet = true; }
+    if (!cacheSet) {
+      cache = readStored();
+      cacheSet = true;
+    }
     cache = { ...cache, [tabId]: layout };
     persist(TERMINAL_PANE_LAYOUT_KEY, cache);
   },
   // 构造期水合回调（乙类条目 apply）
-  apply(value: Record<string, TerminalPaneLayout>): void { cache = value; cacheSet = true; },
+  apply(value: Record<string, TerminalPaneLayout>): void {
+    cache = value;
+    cacheSet = true;
+  },
 };
 ```
 
@@ -74,10 +83,11 @@ export const terminalPaneLayoutStore = {
 
 ```ts
 // slice 内写盘：persistField 落盘 + 返回补丁给 set，杜绝手写拼字段
-set((state) => persistField('adl:files.workspaceExpanded', next));
+set((state) => persistField("adl:files.workspaceExpanded", next));
 ```
 
 ### 大对象延迟加载
+
 - 单条序列化体积 > 32KB 必须设为 `sync: false`，构造期跳过，由模块按需读取（如 `ciLogCaches`、`ciSnapshots`）
 - 读侧边界必须与写侧 clamp 同源（同一 MIN/MAX 常量），避免接住 setter 产不出的越界值
 
@@ -99,6 +109,7 @@ function isTab(v: any) { ... } // 又抄了一份，与 registry 里的严/宽�
 ```
 
 ## 关键约束
+
 1. **写**：统一走 `persist()`/`persistField()`；失败由 storageHelpers 首个警告静默，绝不重试、绝不清理其他键
 2. **读**：`hydrateAll()` 是全应用唯一水合时机且是同步的 → 无"未水合即写盘"竞态窗口，无需 hydrated 守卫
 3. **损坏自愈**：键存在但读不出值/形状不合法 → 回退 fallback 并记入 `dirtyKeys`，本轮启动被覆盖

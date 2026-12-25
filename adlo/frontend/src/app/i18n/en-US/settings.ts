@@ -61,6 +61,7 @@ export const settingsEn = {
   settingsShortcutsResetOneFor: 'Reset {name}',
   settingsShortcutsClear: 'Clear',
   settingsShortcutsGroupGeneral: 'General',
+  settingsShortcutsGroupTerminal: 'Terminal',
   settingsShortcutsGroupNavigation: 'Navigation',
   settingsShortcutsGroupView: 'View',
   settingsShortcutsGroupZoom: 'Zoom',

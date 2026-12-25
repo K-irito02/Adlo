@@ -88,6 +88,7 @@
 - [0059 终端光标闪烁、输入回底、拖拽增益与菜单外点关闭对齐 Ghostty 默认](./0059-terminal-cursor-blink-scroll-and-menu-behavior.md) — 后端默认 mode 12 开启；聚焦 600ms 闪烁、失焦静态空心、预编辑实心（预编辑 caret 表现由 0061 修订）；输入/粘贴回底而纯输出不回；滚动条 1.5× 增益；菜单外点用 pointerdown 捕获
 - [0061 终端快捷键隔离、输入协议与渲染几何补充决策](./0061-terminal-shortcut-isolation-input-and-rendering.md) — 终端查找默认 `mod+alt+f` 且系统/IME 保留组合拒绝录制、AltGraph 不匹配不录制；整数设备像素网格/NEAREST 图集/块元素与 `ARMS` 框线几何；IME 预编辑末尾 caret、宽字符 2 格反色光标、闪烁重置与 OSC 22 指针形状；dirty=0 光标帧/同步输出/win32 配对 release
 - [0062 终端控制状态可见性重放与活动窗口高亮默认关闭](./0062-terminal-control-replay-and-active-highlight-default.md) — 视图重新可见时重放 `mouseTracking` 与已宣布的 OSC 22 `mouseShape`，普通 shell 不广播隐式 `Text`；活动窗口高亮在 store/持久化回退/网格 prop 三处默认关闭，保留手动开启与显式持久化恢复
+- [0065 终端多窗格布局以切分树为拓扑真源，恢复自动布局保拓扑均分](./0065-terminal-pane-layout-tree-and-restore.md) — `mode + tree + freeRects`；均分几何/边界段由树派生、拖拽只改节点比例并同步全段；自由恢复自动布局回原均分拓扑并均分；旧 v0.1.11 网格迁移为含占位叶的树
 
 ## 可观测性与诊断
 

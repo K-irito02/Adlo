@@ -12,12 +12,16 @@ vi.mock('../terminalPtyRuntime', () => ({
   terminalPtyRuntime: { handleKillPane: vi.fn(), activatePane: vi.fn() },
 }));
 
-// 本文件验证右面板终端操作接线：增加终端禁用态、自定义布局卡片、更多操作菜单；
-// PTY 生命周期、布局 Hook 与工作区树均与该接线无关，予以隔离。
+// 本文件验证右面板终端操作接线：增加终端禁用态、四向按钮/快捷键、自定义布局卡片、更多操作菜单；
+// PTY 生命周期与工作区树予以隔离。
+const ptyMock = vi.hoisted(() => ({
+  handleCreatePane: vi.fn(),
+}));
+
 vi.mock('@features/terminal/useTerminalPtyLifecycle', () => ({
   useTerminalPtyLifecycle: () => ({
     handleTerminalResize: vi.fn(),
-    handleCreatePane: vi.fn(),
+    handleCreatePane: ptyMock.handleCreatePane,
     handleClosePane: vi.fn(),
     handleCreateTab: vi.fn(),
     handleSelectTab: vi.fn(),
@@ -26,14 +30,29 @@ vi.mock('@features/terminal/useTerminalPtyLifecycle', () => ({
   }),
 }));
 
+const paneLayoutMock = vi.hoisted(() => ({
+  setMode: vi.fn((_mode: string) => {}),
+  resetAuto: vi.fn(() => {}),
+  splitPane: vi.fn((_activeId: string, _direction: string, _newPaneId: string) => true),
+  swapPaneRects: vi.fn((_a: string, _b: string) => {}),
+  handleDividerPointerDown: vi.fn(),
+  handleFreeDragPointerDown: vi.fn(),
+}));
+
 vi.mock('@features/terminal/useTerminalPaneLayout', () => ({
-  useTerminalPaneLayout: () => ({
-    layout: { mode: 'equal', colFractions: [1], rowFractions: [1], rects: {} },
-    setMode: vi.fn(),
-    resetAuto: vi.fn(),
-    handleColDividerPointerDown: vi.fn(),
-    handleRowDividerPointerDown: vi.fn(),
-    handleFreeDragPointerDown: vi.fn(),
+  useTerminalPaneLayout: (params: { paneIds: string[] }) => ({
+    layout: {
+      mode: 'equal' as const,
+      tree: null,
+      freeRects: {},
+      paneIds: params.paneIds,
+    },
+    setMode: paneLayoutMock.setMode,
+    resetAuto: paneLayoutMock.resetAuto,
+    handleDividerPointerDown: paneLayoutMock.handleDividerPointerDown,
+    handleFreeDragPointerDown: paneLayoutMock.handleFreeDragPointerDown,
+    splitPane: paneLayoutMock.splitPane,
+    swapPaneRects: paneLayoutMock.swapPaneRects,
   }),
 }));
 
@@ -50,6 +69,12 @@ const t = {
   terminalLayoutFree: '自由',
   terminalAutoLayout: '恢复自动布局',
   terminalAddPane: '增加终端',
+  terminalSplitUp: '向上新建终端',
+  terminalSplitDown: '向下新建终端',
+  terminalSplitLeft: '向左新建终端',
+  terminalSplitRight: '向右新建终端',
+  terminalSplitTooSmall: '当前窗格空间不足，无法继续分屏',
+  terminalSplitMenuLabel: '选择新建终端的方向',
   terminalCustomLayout: '自定义布局',
   terminalCollapseAll: '折叠全部',
   terminalExpandAll: '展开全部',
@@ -123,6 +148,8 @@ function dispatchPointer(
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
+  paneLayoutMock.splitPane.mockReturnValue(true);
   const tab = makePanelTab('tp', 2);
   useAppStore.setState({
     terminalTabs: [tab],
@@ -130,11 +157,13 @@ beforeEach(() => {
     terminalActiveTabId: 'tp',
     recentWorkspaces: [],
     terminalWorkspaceExpanded: {},
+    toasts: [],
   });
 });
 
 afterEach(() => {
   vi.clearAllMocks();
+  useAppStore.setState({ appInfo: undefined });
 });
 
 describe('TerminalPanel 增加终端禁用态', () => {
@@ -153,17 +182,13 @@ describe('TerminalPanel 增加终端禁用态', () => {
 });
 
 describe('TerminalPanel 自定义布局卡片接线', () => {
-  it('自定义布局按钮开合卡片，渲染与窗格数一致的方块，外部点击关闭', () => {
+  it('自定义布局按钮开合卡片，渲染与窗格数一致的迷你图块，外部点击关闭', () => {
     const { container } = renderPanel();
 
     expect(container.querySelector('.adl-layout-card')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '自定义布局' }));
     expect(container.querySelector('.adl-layout-card')).not.toBeNull();
-    expect(
-      container.querySelectorAll(
-        '.adl-layout-card__square:not(.adl-layout-card__square--placeholder)',
-      ),
-    ).toHaveLength(2);
+    expect(container.querySelectorAll('.adl-layout-card__tile')).toHaveLength(2);
 
     fireEvent.mouseDown(document.body);
     expect(container.querySelector('.adl-layout-card')).toBeNull();
@@ -189,37 +214,114 @@ describe('TerminalPanel 自定义布局卡片接线', () => {
     expect(container.querySelector('.adl-layout-card')).toBeNull();
   });
 
-  it('卡片拖拽排序接线到 store（terminalReorderPanes）', () => {
+  it('卡片拖拽到另一块上对调：同时交换 store 窗格顺序与布局 rect（不再重排）', () => {
     const { container } = renderPanel();
 
     fireEvent.click(screen.getByRole('button', { name: '自定义布局' }));
-    // 2 窗格（cols=2）：槽位中心 slot0=(20,20) slot1=(68,20)；
-    // jsdom PointerEvent 构造丢弃坐标，改用带坐标的 MouseEvent 派发。
-    const squares = Array.from(
-      container.querySelectorAll(
-        '.adl-layout-card__square:not(.adl-layout-card__square--placeholder)',
-      ),
-    );
-    dispatchPointer(squares[0], 'pointerdown', { button: 0, clientX: 20, clientY: 20 });
-    dispatchPointer(document, 'pointermove', { clientX: 68, clientY: 20 });
-    dispatchPointer(document, 'pointerup');
+    const tiles = Array.from(container.querySelectorAll<HTMLElement>('.adl-layout-card__tile'));
+    tiles.forEach((tile, index) => {
+      const left = index * 100;
+      tile.getBoundingClientRect = () =>
+        ({
+          left,
+          top: 0,
+          right: left + 100,
+          bottom: 100,
+          width: 100,
+          height: 100,
+          x: left,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect;
+    });
+    dispatchPointer(tiles[0], 'pointerdown', { button: 0, clientX: 50, clientY: 50 });
+    dispatchPointer(document, 'pointermove', { clientX: 150, clientY: 50 });
+    dispatchPointer(document, 'pointerup', { clientX: 150, clientY: 50 });
 
     expect(useAppStore.getState().terminalTabsById['tp'].panes.map((pane) => pane.id)).toEqual([
       'tp-pane1',
       'tp-pane0',
     ]);
+    expect(paneLayoutMock.swapPaneRects).toHaveBeenCalledWith('tp-pane0', 'tp-pane1');
   });
 
   it('卡片双击标注接线到 store（terminalUpdatePane，限 1 码点）', () => {
     const { container } = renderPanel();
 
     fireEvent.click(screen.getByRole('button', { name: '自定义布局' }));
-    fireEvent.doubleClick(container.querySelectorAll('.adl-layout-card__square')[0]);
+    fireEvent.doubleClick(container.querySelectorAll('.adl-layout-card__tile')[0]);
     const input = container.querySelector('.adl-layout-card__label-input') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '中文' } });
     fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(useAppStore.getState().terminalTabsById['tp'].panes[0].label).toBe('中');
+  });
+});
+
+describe('TerminalPanel 四向新建接线（右侧面板与中心同步）', () => {
+  function stubBtnRect(button: HTMLElement) {
+    button.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        right: 30,
+        bottom: 30,
+        width: 30,
+        height: 30,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+  }
+
+  it('四象限点击：按方向调用 splitPane 并把同一个预分配 paneId 交给 PTY 生命周期', () => {
+    renderPanel();
+    const button = screen.getByRole('button', { name: '增加终端' });
+    stubBtnRect(button);
+    fireEvent.click(button, { detail: 1, clientX: 15, clientY: 27 });
+    expect(paneLayoutMock.splitPane).toHaveBeenCalledTimes(1);
+    const [activeId, direction, newPaneId] = paneLayoutMock.splitPane.mock.calls[0];
+    expect(activeId).toBe('tp-pane0');
+    expect(direction).toBe('down');
+    expect(typeof newPaneId).toBe('string');
+    expect(ptyMock.handleCreatePane).toHaveBeenCalledWith('tp', undefined, newPaneId);
+  });
+
+  it('splitPane 拒绝（窗格过小）时不创建窗格并提示空间不足', () => {
+    paneLayoutMock.splitPane.mockReturnValueOnce(false);
+    renderPanel();
+    const button = screen.getByRole('button', { name: '增加终端' });
+    stubBtnRect(button);
+    fireEvent.click(button, { detail: 1, clientX: 3, clientY: 15 });
+    expect(ptyMock.handleCreatePane).not.toHaveBeenCalled();
+    expect(
+      useAppStore
+        .getState()
+        .toasts.some((toast) => toast.message === '当前窗格空间不足，无法继续分屏'),
+    ).toBe(true);
+  });
+
+  it('终端上下文快捷键在右侧面板内生效（Alt+Shift+方向键），面板外不触发', () => {
+    const { container } = renderPanel();
+    const pane = container.querySelector('.adl-terminal-live') as HTMLElement;
+    fireEvent.keyDown(pane, { key: 'ArrowLeft', altKey: true, shiftKey: true });
+    expect(paneLayoutMock.splitPane).toHaveBeenCalledWith('tp-pane0', 'left', expect.any(String));
+    expect(ptyMock.handleCreatePane).toHaveBeenCalledTimes(1);
+
+    paneLayoutMock.splitPane.mockClear();
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    fireEvent.keyDown(outside, { key: 'ArrowUp', altKey: true, shiftKey: true });
+    expect(paneLayoutMock.splitPane).not.toHaveBeenCalled();
+    outside.remove();
+
+    // 面板内真实输入框（布局卡片标注 / 标签重命名）不拦截快捷键
+    const labelInput = document.createElement('input');
+    labelInput.className = 'adl-layout-card__label-input';
+    container.appendChild(labelInput);
+    fireEvent.keyDown(labelInput, { key: 'ArrowLeft', altKey: true, shiftKey: true });
+    expect(paneLayoutMock.splitPane).not.toHaveBeenCalled();
+    labelInput.remove();
   });
 });
 

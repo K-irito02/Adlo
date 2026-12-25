@@ -14,7 +14,8 @@
 
 ## 教训 3：布局与结构分离持久化、按标签独立
 
-窗格结构（顺序 / profile / 标注 / colorIndex）随 `adl:terminal.tabs`；排布（`mode` + `colFractions/rowFractions` + 归一化 `rects`）存独立键 `adl:terminal.paneLayout`（按 tabId，关标签经 `pruneWiring` 剪枝）。拖拽预览用 CSS 变量（`--adl-term-*-fractions` / `--adl-term-*-divider-<i>`）避免逐帧 setState；像素↔比例换算的**分母必须是内层网格内容尺寸**（`measureGridContent`），否则卷帘门裁剪下拖拽会「跑得比光标快」。
+窗格结构（顺序 / profile / 标注 / colorIndex）随 `adl:terminal.tabs`；排布存独立键 `adl:terminal.paneLayout`（按 tabId，关标签经 `pruneWiring` 剪枝）。2026-12-25 起排布模型为 `mode + tree + freeRects`：`tree` 是切分拓扑树（叶子 = paneId 或末行空位 `null`；分支 = `row` 左右 / `column` 上下 + ratio，均分/自由两模式都保留），均分几何与边界段由 `tree` 派生，自由模式用 `freeRects` 存归一化矩形；旧版 `colFractions/rowFractions + rects` 读盘迁移为同比例树/自由矩形（ADR-0065）。
+拖拽预览不再逐帧 setState：按最新树重算全部窗格矩形与全部边界段并就地写入内联 `left/top/width/height`（拖父节点时子边界段同步移动），取消/卸载恢复基准树几何；像素↔比例换算的**分母必须是内层网格内容尺寸**（`measureGridContent`），否则卷帘门裁剪下拖拽会「跑得比光标快」。
 
 ## 教训 4（工具/流程）：AOCI 全量认知对大型前端仓库过重
 

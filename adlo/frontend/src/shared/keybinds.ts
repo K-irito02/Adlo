@@ -228,6 +228,19 @@ export function formatKeybind(keybind: string | undefined): string {
       if (p === 'shift') {
         return isMac ? '⇧' : 'Shift';
       }
+      // 方向键存为 up/down/left/right（normalizeKey 归一化），显示为箭头符号（亮暗 / 平台一致）。
+      if (p === 'up') {
+        return '↑';
+      }
+      if (p === 'down') {
+        return '↓';
+      }
+      if (p === 'left') {
+        return '←';
+      }
+      if (p === 'right') {
+        return '→';
+      }
       return p.charAt(0).toUpperCase() + p.slice(1);
     })
     .join(isMac ? '' : '+');

@@ -158,6 +158,30 @@ describe('terminalPtyRuntime 应用级单例', () => {
     expect(tab.panes[1].sessionId).toBeTruthy();
   });
 
+  it('handleCreatePane uses a preset paneId, inserts after the active pane, returns it and rejects duplicate ids', async () => {
+    useAppStore.getState().terminalCreateTab('powershell');
+    const tabId = useAppStore.getState().terminalActiveTabId;
+    const firstId = useAppStore.getState().terminalTabsById[tabId].panes[0].id;
+    const secondId = useAppStore.getState().terminalAddPane(tabId, 'bash');
+    useAppStore.getState().terminalSetActivePane(tabId, firstId);
+
+    const created = await terminalPtyRuntime.handleCreatePane(tabId, 'bash', 'preset-pane');
+    expect(created).toBe('preset-pane');
+    const tab = useAppStore.getState().terminalTabsById[tabId];
+    expect(tab.panes.map((pane) => pane.id)).toEqual([firstId, 'preset-pane', secondId]);
+    expect(tab.activePaneId).toBe('preset-pane');
+    expect(tab.panes[1].profile).toBe('bash');
+    expect(tab.panes[1].sessionId).toBeTruthy();
+    expect(createSpy).toHaveBeenCalledTimes(1);
+
+    createSpy.mockClear();
+    const before = useAppStore.getState().terminalTabsById[tabId].panes;
+    const duplicate = await terminalPtyRuntime.handleCreatePane(tabId, 'bash', 'preset-pane');
+    expect(duplicate).toBeUndefined();
+    expect(useAppStore.getState().terminalTabsById[tabId].panes).toEqual(before);
+    expect(createSpy).not.toHaveBeenCalled();
+  });
+
   it('handleClosePane kills only that pane; last pane closes the tab', async () => {
     useAppStore.getState().terminalCreateTab('powershell');
     const tabId = useAppStore.getState().terminalActiveTabId;

@@ -43,7 +43,7 @@ function useTooltipContext(): TooltipContextValue {
   return ctx;
 }
 
-export interface TooltipProps {
+interface TooltipProps {
   children: React.ReactNode;
   defaultPlacement?: Placement;
   trigger?: UseTooltipOptions['trigger'];
@@ -55,6 +55,7 @@ export interface TooltipProps {
   sideOffset?: number;
   align?: Alignment;
   dismissible?: boolean;
+  closeOnEscape?: boolean;
 }
 
 export function Tooltip({
@@ -69,6 +70,7 @@ export function Tooltip({
   sideOffset,
   align = 'center',
   dismissible = false,
+  closeOnEscape = true,
 }: TooltipProps) {
   const tooltip = useTooltip({
     trigger,
@@ -79,6 +81,7 @@ export function Tooltip({
     onOpenChange,
     sideOffset,
     align,
+    closeOnEscape,
   });
 
   const contextValue = useMemo<TooltipContextValue>(
@@ -93,7 +96,7 @@ export function Tooltip({
   return <TooltipContext.Provider value={contextValue}>{children}</TooltipContext.Provider>;
 }
 
-export interface TooltipTriggerProps {
+interface TooltipTriggerProps {
   children: React.ReactNode;
   asChild?: boolean;
 }
@@ -186,7 +189,7 @@ export function TooltipTrigger({ children, asChild = false }: TooltipTriggerProp
   );
 }
 
-export interface TooltipContentProps {
+interface TooltipContentProps {
   children: React.ReactNode;
   side?: Placement;
   align?: Alignment;
@@ -381,7 +384,7 @@ export function TooltipContent({
   );
 }
 
-export interface TooltipSimpleProps {
+interface TooltipSimpleProps {
   content: React.ReactNode;
   children: React.ReactNode;
   placement?: Placement;
@@ -396,6 +399,7 @@ export interface TooltipSimpleProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   id?: string;
+  closeOnEscape?: boolean;
 }
 
 export function TooltipSimple({
@@ -413,6 +417,7 @@ export function TooltipSimple({
   open,
   onOpenChange,
   id,
+  closeOnEscape,
 }: TooltipSimpleProps) {
   return (
     <Tooltip
@@ -426,6 +431,7 @@ export function TooltipSimple({
       onOpenChange={onOpenChange}
       align={align}
       sideOffset={sideOffset}
+      closeOnEscape={closeOnEscape}
     >
       <TooltipTrigger>{children}</TooltipTrigger>
       <TooltipContent className={className} id={id}>

@@ -77,7 +77,7 @@ export interface PaneRef {
  *
  * 身份：PTY 会话按**窗格**（`paneId`）归属；`activating` 以 paneId 为键。
  */
-export class TerminalPtyRuntime {
+class TerminalPtyRuntime {
   /**
    * 会话身份与生命周期账本（created / live / dims）。
    * 存活真相只在这里；store 的 `pane.sessionId` 是它的投影。
@@ -469,18 +469,23 @@ export class TerminalPtyRuntime {
     useAppStore.getState().terminalUpdatePane(pane.tabId, pane.paneId, { status: 'terminated' });
   };
 
-  handleCreatePane = async (tabId: string, profile?: TerminalProfile): Promise<void> => {
+  handleCreatePane = async (
+    tabId: string,
+    profile?: TerminalProfile,
+    paneId?: string,
+  ): Promise<string | undefined> => {
     const tab = useAppStore.getState().terminalTabsById[tabId];
     if (!tab) {
-      return;
+      return undefined;
     }
-    const paneId = useAppStore.getState().terminalAddPane(tabId, profile);
-    if (!paneId) {
-      return;
+    const createdPaneId = useAppStore.getState().terminalAddPane(tabId, profile, paneId);
+    if (!createdPaneId) {
+      return undefined;
     }
     // 走 activatePane 而非直接 attachSession：视图侧激活 effect 也会对同一新窗格
     // 调用 activatePane，经其 activating 汇流避免同一窗格被创建出两个 PTY。
-    await this.activatePane(tabId, paneId);
+    await this.activatePane(tabId, createdPaneId);
+    return createdPaneId;
   };
 
   handleClosePane = (tabId: string, paneId: string): void => {

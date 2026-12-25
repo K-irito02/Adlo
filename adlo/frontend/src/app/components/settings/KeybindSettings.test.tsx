@@ -99,7 +99,7 @@ describe('KeybindSettings', () => {
     );
 
     const groups = document.querySelectorAll('.adl-settings-keybinds__group');
-    expect(groups.length).toBe(5);
+    expect(groups.length).toBe(6);
     for (const group of groups) {
       const header = group.querySelector(':scope > .adl-settings-keybinds__group-header');
       const card = group.querySelector(':scope > .adl-settings-card');
@@ -141,7 +141,7 @@ describe('KeybindSettings', () => {
     const groupCards = document.querySelectorAll(
       '.adl-settings-keybinds__group > .adl-settings-card',
     );
-    expect(groupCards.length).toBe(5);
+    expect(groupCards.length).toBe(6);
   });
 
   it('renders a group-level reset button per block', () => {
@@ -152,7 +152,44 @@ describe('KeybindSettings', () => {
     );
 
     const groupResets = document.querySelectorAll('.adl-settings-keybinds__group-reset');
-    expect(groupResets.length).toBe(5);
+    expect(groupResets.length).toBe(6);
+  });
+
+  it('renders the Terminal group with the five terminal-only commands (terminal.search stays here, view.terminal stays in View)', () => {
+    render(
+      <TestProvider>
+        <KeybindSettings />
+      </TestProvider>,
+    );
+
+    expect(screen.getByText('settingsShortcutsGroupTerminal')).toBeDefined();
+    const groups = Array.from(document.querySelectorAll('.adl-settings-keybinds__group'));
+    const terminalGroup = groups.find(
+      (group) =>
+        group.querySelector('.adl-settings-header__title')?.textContent ===
+        'settingsShortcutsGroupTerminal',
+    );
+    expect(terminalGroup).toBeDefined();
+    const terminalLabels = Array.from(
+      terminalGroup?.querySelectorAll('.adl-settings-keybinds__label') ?? [],
+    ).map((label) => label.textContent);
+    expect(terminalLabels).toEqual([
+      'terminalSearchLabel',
+      'terminalSplitUp',
+      'terminalSplitDown',
+      'terminalSplitLeft',
+      'terminalSplitRight',
+    ]);
+    const viewGroup = groups.find(
+      (group) =>
+        group.querySelector('.adl-settings-header__title')?.textContent ===
+        'settingsShortcutsGroupView',
+    );
+    const viewLabels = Array.from(
+      viewGroup?.querySelectorAll('.adl-settings-keybinds__label') ?? [],
+    ).map((label) => label.textContent);
+    expect(viewLabels).toContain('menuOpenTerminalPanel');
+    expect(terminalLabels).not.toContain('menuOpenTerminalPanel');
   });
 
   it('renders a per-row reset button before each shortcut name', () => {
@@ -163,8 +200,8 @@ describe('KeybindSettings', () => {
     );
 
     const rowResets = screen.getAllByLabelText('settingsShortcutsResetOneFor');
-    // 18 条快捷键：原 17 条 + 终端查找（terminal.search）。
-    expect(rowResets.length).toBe(18);
+    // 22 条快捷键：原 18 条（含 terminal.search）+ 四个方向新建终端（2026-12-25）。
+    expect(rowResets.length).toBe(22);
   });
 
   it('filters commands by keybind text (raw mod+n)', () => {
@@ -474,10 +511,10 @@ describe('KeybindSettings', () => {
     );
 
     const groupResets = document.querySelectorAll('.adl-settings-keybinds__group-reset');
-    expect(groupResets.length).toBe(5);
-    // navigation group is second; its reset restores workspace.new/open defaults
+    expect(groupResets.length).toBe(6);
+    // 分组顺序：general, terminal, navigation, view, zoom, file；navigation 是第三个
     await act(async () => {
-      fireEvent.click(groupResets[1]);
+      fireEvent.click(groupResets[2]);
     });
 
     const confirmButton = screen.getByText('confirm');
@@ -502,7 +539,7 @@ describe('KeybindSettings', () => {
     const groupResets = Array.from(
       document.querySelectorAll('.adl-settings-keybinds__group-reset'),
     ) as HTMLButtonElement[];
-    expect(groupResets.length).toBe(5);
+    expect(groupResets.length).toBe(6);
     for (const btn of groupResets) {
       expect(btn.disabled).toBe(true);
     }
@@ -522,9 +559,9 @@ describe('KeybindSettings', () => {
     const groupResets = Array.from(
       document.querySelectorAll('.adl-settings-keybinds__group-reset'),
     ) as HTMLButtonElement[];
-    // general, navigation, view, zoom, file — only navigation changed
+    // general, terminal, navigation, view, zoom, file — only navigation changed
     const enabled = groupResets.map((btn) => btn.disabled);
-    expect(enabled).toEqual([true, false, true, true, true]);
+    expect(enabled).toEqual([true, true, false, true, true, true]);
   });
 
   it('keypress-capture button enters capture mode with a distinct prompt', () => {

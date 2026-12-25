@@ -112,8 +112,9 @@
   height: 0;
 }
 
-/* 内层网格：最小尺寸 = MIN_PANE_W×cols / MIN_PANE_H×rows，随窗格数增长。
-   equal 轨道（grid-template-*）与 free 窗格几何均由组件内联提供。 */
+/* 内层网格：均分模式最小尺寸 = MIN_PANE_W×cols / MIN_PANE_H×rows，随窗格数增长；
+   自由模式与最大化态的最小尺寸为单窗格 MIN_PANE_W×MIN_PANE_H。
+   equal 与 free 的窗格几何均由组件内联写入 left/top/width/height。 */
 .adl-terminal-pane-grid {
   position: relative;
   width: 100%;
@@ -122,8 +123,10 @@
   background: var(--bg-terminal);
 }
 
-.adl-terminal-pane-grid.is-equal {
-  display: grid;
+/* 平铺（is-equal）与自由（is-free）都由内联 left/top/width/height 绝对定位；
+   容器自身仅在最大化态使用 display:grid 做单格兜底。 */
+.adl-terminal-pane-grid.is-equal .adl-terminal-pane {
+  position: absolute;
 }
 
 /* free 层叠全表（同一体系，改一处须核对余下；JS 拖拽置顶值见 useTerminalPaneLayout 的 DRAG_Z_INDEX）：
@@ -197,8 +200,8 @@
   height: 100%;
 }
 
-/* equal 模式：列 / 行边界线，绝对定位于轨道缝隙（纯覆盖层，不占 grid 轨道，
-   故开关隐藏用 display:none 不会打乱轨道分布）；命中带经伪元素加宽。 */
+/* equal 模式：列 / 行边界线，绝对定位覆盖层（由布局树每个分割节点推导为段，
+   不占布局流）；开关隐藏用 display:none；命中带经伪元素加宽。 */
 .adl-terminal-col-divider,
 .adl-terminal-row-divider {
   position: absolute;
@@ -207,9 +210,9 @@
   touch-action: none;
 }
 
+/* 边界段几何（left/top/height/width）由 TerminalPaneGrid 按布局树分割节点推导后内联写入；
+   这里只负责线宽、命中带与光标。 */
 .adl-terminal-col-divider {
-  top: 0;
-  bottom: 0;
   width: 1px;
   transform: translateX(-50%);
   cursor: col-resize;
@@ -225,8 +228,6 @@
 }
 
 .adl-terminal-row-divider {
-  left: 0;
-  right: 0;
   height: 1px;
   transform: translateY(-50%);
   cursor: row-resize;
@@ -561,6 +562,165 @@
   align-items: center;
 }
 
+/* ==========================================================================
+   「增加终端」整合按钮（四象限直点，用户 2026-12-25 选定方案 B）
+   ========================================================================== */
+.adl-terminal-add-pane {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.adl-terminal-add-pane__btn {
+  position: relative;
+  overflow: hidden;
+}
+
+/* 四个三角象限：悬停 / tooltip 指向某方向时点亮对应区域。 */
+.adl-terminal-add-pane__wedge {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0;
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  pointer-events: none;
+  transition: opacity var(--duration-100) var(--ease-default);
+}
+
+.adl-terminal-add-pane__wedge--up {
+  clip-path: polygon(0 0, 100% 0, 50% 50%);
+}
+
+.adl-terminal-add-pane__wedge--down {
+  clip-path: polygon(0 100%, 100% 100%, 50% 50%);
+}
+
+.adl-terminal-add-pane__wedge--left {
+  clip-path: polygon(0 0, 0 100%, 50% 50%);
+}
+
+.adl-terminal-add-pane__wedge--right {
+  clip-path: polygon(100% 0, 100% 100%, 50% 50%);
+}
+
+.adl-terminal-add-pane[data-hover-dir='up'] .adl-terminal-add-pane__wedge--up,
+.adl-terminal-add-pane[data-hover-dir='down'] .adl-terminal-add-pane__wedge--down,
+.adl-terminal-add-pane[data-hover-dir='left'] .adl-terminal-add-pane__wedge--left,
+.adl-terminal-add-pane[data-hover-dir='right'] .adl-terminal-add-pane__wedge--right {
+  opacity: 1;
+}
+
+.adl-terminal-add-pane__icon {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* tooltip 内的方向字与方向箭头：同翻译插件兼容提示的淡蓝底 + 蓝字，四角完全直角。 */
+.adl-terminal-add-pane__tip-token,
+.adl-terminal-add-pane__tip-arrow {
+  display: inline-block;
+  padding: 0 3px;
+  border-radius: 0;
+  background: var(--adl-compat-bg);
+  color: var(--adl-compat-fg);
+  line-height: 1.3;
+}
+
+/* 方向字与前后文字留细微间距，避免蓝底紧贴相邻字。 */
+.adl-terminal-add-pane__tip-token {
+  margin-inline: 2px;
+}
+
+.adl-terminal-add-pane__tip-arrow {
+  margin-left: 2px;
+}
+
+/* 键盘 Enter/Space 回退的四向菜单（右侧面板锚按钮右缘，避免窄面板右缘裁剪）。 */
+.adl-terminal-add-pane__menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: var(--z-dropdown);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 244px;
+  padding: var(--space-1-5, 6px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-lg);
+}
+
+/* 中心终端：「增加终端」按钮在靠左按钮组中；容器改为 static，使菜单锚定工具栏左缘
+   （同自定义布局卡片），宽度跟随工具栏收窄，窄面板下左右都不越出中心面板。 */
+.adl-center-terminal .adl-terminal-add-pane {
+  position: static;
+}
+
+.adl-center-terminal .adl-terminal-add-pane__menu {
+  left: 0;
+  right: auto;
+  width: min(244px, calc(100% - 8px));
+}
+
+.adl-terminal-add-pane__menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  width: 100%;
+  padding: var(--space-1-5, 6px) var(--space-2, 8px);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  text-align: left;
+  transition: var(--transition-colors);
+}
+
+.adl-terminal-add-pane__menu-item:hover,
+.adl-terminal-add-pane__menu-item:focus-visible {
+  outline: none;
+  background: var(--bg-hover);
+}
+
+.adl-terminal-add-pane__menu-item:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.adl-terminal-add-pane__menu-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  flex: 0 0 18px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.adl-terminal-add-pane__menu-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.adl-terminal-add-pane__kbd {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
 /* 终端工具栏作为卡片定位上下文：宽度≈面板宽度，卡片据此在窄面板内收窄。 */
 .adl-tool-panel--terminal .adl-tool-context--files {
   position: relative;
@@ -635,26 +795,40 @@
   color: var(--text-primary);
 }
 
-/* 方块网格：列数与终端实时显示区一致（computeGrid 行主序 cols×rows），
-   组件以内联 gridTemplateColumns 注入固定列宽（LAYOUT_CARD_TILE_PX）；
-   此处仅保留兜底与间距。窗格数不足末行留空占位（--placeholder）。
-   方块整体水平居中：列数固定时，居中由 justify-content 完成（拖拽落点按布局坐标
-   换算——内容盒左缘 + 居中偏移，块宽取 offsetWidth，不读 tile 的 rect；
-   见 TerminalLayoutCard.readSlotMetrics）。 */
-.adl-layout-card__grid {
-  display: grid;
-  grid-template-columns: repeat(4, 40px);
-  justify-content: center;
-  gap: var(--space-2, 8px);
+/* 真实迷你图：位置与尺寸取 layoutRects(layout, panes)（与 TerminalPaneGrid 同源，
+   由 tree / freeRects 派生），非均匀切分与四向分屏后的几何与终端实际窗格一致。 */
+.adl-layout-card__minimap {
+  position: relative;
+  width: 100%;
+  height: 136px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
 }
 
-.adl-layout-card__square {
+.adl-layout-card__tile {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 2px;
+  cursor: grab;
+  user-select: none;
+  /* 触摸下指针移动即拖拽（不滚动卡片）；桌面端无影响 */
+  touch-action: none;
+  transition: scale var(--duration-150) var(--ease-default);
+}
+
+.adl-layout-card__tile:active {
+  cursor: grabbing;
+}
+
+.adl-layout-card__tile-inner {
   display: flex;
   align-items: center;
   justify-content: center;
-  /* 固定尺寸：与窗格数量无关（LAYOUT_CARD_TILE_PX = 40，改一边必须改另一边） */
-  width: 40px;
-  height: 40px;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   /* 底色 = 身份色按主题向白/黑混合（亮色淡彩、暗色深彩）：首行是不支持
@@ -670,44 +844,41 @@
   font-size: var(--text-sm);
   font-weight: var(--font-semibold);
   line-height: var(--leading-none);
-  cursor: grab;
-  user-select: none;
-  /* 触摸下指针移动即拖拽（不滚动卡片）；桌面端无影响 */
-  touch-action: none;
-  /* 位移（FLIP 缝隙滑动）单独给 300ms ease-out：减速收尾显平滑；
-     其余状态保持 150ms 跟手。时长走 token，reduced-motion 下自动压到 1ms。 */
   transition:
-    transform var(--duration-300) var(--ease-enter),
-    scale var(--duration-150) var(--ease-default),
-    box-shadow var(--duration-150) var(--ease-default);
+    box-shadow var(--duration-150) var(--ease-default),
+    border-color var(--duration-150) var(--ease-default);
 }
 
-.adl-layout-card__square:active {
-  cursor: grabbing;
+/* 活动窗格：与终端活动窗格一致的中性描边。 */
+.adl-layout-card__tile.is-active .adl-layout-card__tile-inner {
+  box-shadow: inset 0 0 0 1px var(--text-primary);
 }
 
-/* 指针拖拽源（B 缝隙滑动）：提起效果。用独立 `scale` 属性实现放大，
-   不与 FLIP 补间写的 inline `transform` 冲突。 */
-.adl-layout-card__square.is-dragging {
-  scale: 1.08;
+/* 拖拽提起：独立 scale 属性放大，不改变布局坐标（落点仍按真实 rect 命中）。 */
+.adl-layout-card__tile.is-dragging {
+  z-index: 3;
+  scale: 1.04;
+}
+
+.adl-layout-card__tile.is-dragging .adl-layout-card__tile-inner {
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
-  z-index: 1;
 }
 
-/* 空位占位：与真实网格末行留空对应，不可交互 */
-.adl-layout-card__square--placeholder {
-  visibility: hidden;
-  pointer-events: none;
+/* 拖到另一块上：目标块用中性虚线描边 + 实线外环，与选中态（实线描边 + 灰外环）区分。 */
+.adl-layout-card__tile.is-drop-target {
+  z-index: 2;
 }
 
-/* 交换模式选中态：中性描边 + 缩放，避免 accent 蓝与选中语义混淆。
-   注意与 is-dragging 的两种放大机制不同：选中用 `transform: scale()`（静态态，
-   无 FLIP 写入冲突）；拖拽提起用独立 `scale` 属性（FLIP 会写 inline transform，
-   若同用 transform 会互相覆盖）。统一迁移前勿动此分工。 */
-.adl-layout-card__square.is-selected {
+.adl-layout-card__tile.is-drop-target .adl-layout-card__tile-inner {
+  border-style: dashed;
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 2px var(--text-primary);
+}
+
+/* 交换模式选中态：中性实线描边 + 灰色外环。 */
+.adl-layout-card__tile.is-selected .adl-layout-card__tile-inner {
   border-color: var(--text-primary);
   box-shadow: 0 0 0 2px var(--text-secondary);
-  transform: scale(1.08);
 }
 
 /* 内联标注输入：单字符，居中覆盖方块（编辑态方块本身无额外描边，

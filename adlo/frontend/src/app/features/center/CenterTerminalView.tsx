@@ -1,14 +1,16 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { terminalSelectors } from '@stores/selectors';
-import { IconPlus, IconAddTerminal, IconAutoLayout, IconCustomLayout } from '@icons';
+import { IconPlus, IconAutoLayout, IconCustomLayout } from '@icons';
 import { SettingsSelect } from '@components/settings/SettingsSelect';
 import { TooltipSimple } from '@components/Tooltip';
 import { TerminalPaneGrid } from '@components/terminal/TerminalPaneGrid';
 import { TerminalPaneView } from '@components/terminal/TerminalPaneView';
 import { TerminalLayoutCard } from '@components/terminal/TerminalLayoutCard';
+import { TerminalAddPaneButton } from '@components/terminal/TerminalAddPaneButton';
 import { TerminalMenuDropdown } from '@features/terminal/TerminalMenuDropdown';
 import { useEqualOnlyLayoutCardCloser, useLayoutCard } from '@features/terminal/useLayoutCard';
+import { useTerminalSplitShortcuts } from '@features/terminal/useTerminalSplitShortcuts';
 import type { TerminalProfile } from '@stores/types';
 import { useTCopy } from '@i18n/useTCopy';
 import { useTerminalView } from './useTerminalView';
@@ -31,7 +33,7 @@ const PROFILES: TerminalProfile[] = ['powershell', 'bash', 'cmd'];
 /**
  * 中心终端视图：承载一个 `location === 'center'` 的终端标签，或（`refId === null`）终端选择器。
  *
- * 顶部工具栏**只含**「菜单」，不含新建终端复合按钮与左侧目录导航；
+ * 顶部工具栏含布局模式分段、恢复自动布局、增加终端、自定义布局（均分模式）与更多操作，不含左侧目录导航；
  * 内容区按窗格渲染实时 `TerminalView` 网格。
  * 视图与叶子 Hook 的接线见 `useTerminalView`。
  */
@@ -152,8 +154,8 @@ function CenterTerminalSession({ terminalTabId }: { terminalTabId: string }) {
   // 窗格边界线 / 活动高亮总开关（更多操作），经 TerminalPaneGrid 落到分割线/描边。
   const showPaneBorders = useAppStore((s) => s.terminalShowPaneBorders);
   const showActiveHighlight = useAppStore((s) => s.terminalShowActiveHighlight);
-  // 布局容器：包裹终端网格的滚动区。C2 布局 Hook 拖拽期在其上写 CSS 变量
-  // （`--adl-term-*`），并测量其尺寸换算拖拽比例；变量沿 DOM 继承到内层网格。
+  // 布局容器：包裹终端网格的滚动区；布局 Hook 测量其尺寸换算拖拽比例，
+  // 拖拽期按最新布局树直接更新窗格与分隔线的内联几何。
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const view = useTerminalView(tab, gridContainerRef);
 
@@ -183,6 +185,9 @@ function CenterTerminalSession({ terminalTabId }: { terminalTabId: string }) {
 
   useEqualOnlyLayoutCardCloser(view.layout.mode, layoutCardOpen, closeLayoutCard);
 
+  // 终端上下文快捷键（Alt+Shift+方向键四向分屏）：挂在中心终端根节点捕获阶段，仅焦点在终端面板内生效。
+  const handleSplitShortcut = useTerminalSplitShortcuts(view.handleAddPane);
+
   // 布局卡片双重门控共用同一判定（按钮渲染 + 卡片渲染），与上面的自动关闭 hook 一致。
   const isEqualLayout = view.layout.mode === 'equal';
 
@@ -191,7 +196,10 @@ function CenterTerminalSession({ terminalTabId }: { terminalTabId: string }) {
   }
 
   return (
-    <div className="adl-tool-panel adl-tool-panel--terminal adl-center-terminal">
+    <div
+      className="adl-tool-panel adl-tool-panel--terminal adl-center-terminal"
+      onKeyDownCapture={handleSplitShortcut}
+    >
       {/* 中心终端工具栏布局（跟进 24，中心专属）：
           - 左侧组：分段控制器（均分/自由）+ 恢复自动布局 + 增加终端 +
             自定义布局（含卡片锚点），全部靠左；
@@ -232,17 +240,7 @@ function CenterTerminalSession({ terminalTabId }: { terminalTabId: string }) {
               <IconAutoLayout size={14} decorative />
             </button>
           </TooltipSimple>
-          <TooltipSimple content={t.terminalAddPane} placement="top">
-            <button
-              type="button"
-              className="adl-tool-context__iconbtn"
-              onClick={() => view.handleAddPane()}
-              aria-label={t.terminalAddPane}
-              disabled={!canAddPane}
-            >
-              <IconAddTerminal size={14} decorative />
-            </button>
-          </TooltipSimple>
+          <TerminalAddPaneButton onAdd={view.handleAddPane} disabled={!canAddPane} />
           {/* 自定义布局按钮（含卡片锚点）同样靠左：卡片相对整个工具栏定位，
               锚点容器搬到左组不影响开合与外部点击判定（判定只看是否包含卡片 DOM）。
               仅均分模式渲染，自由模式隐藏（跟进 2 既有语义，保持不变）。 */}
@@ -264,7 +262,8 @@ function CenterTerminalSession({ terminalTabId }: { terminalTabId: string }) {
             {layoutCardOpen && isEqualLayout ? (
               <TerminalLayoutCard
                 panes={tab.panes}
-                onMove={view.handleReorderPanes}
+                layout={view.layout}
+                activePaneId={effectiveActivePaneId}
                 onSwap={view.handleSwapPanes}
                 onLabelChange={view.handlePaneLabelChange}
                 onClose={closeLayoutCard}
@@ -297,8 +296,7 @@ function CenterTerminalSession({ terminalTabId }: { terminalTabId: string }) {
               showBorders={showPaneBorders}
               showActiveHighlight={showActiveHighlight}
               dividerLabel={t.terminalPaneResizeDivider}
-              onColDividerPointerDown={view.handleColDividerPointerDown}
-              onRowDividerPointerDown={view.handleRowDividerPointerDown}
+              onDividerPointerDown={view.handleDividerPointerDown}
               onFreeDragPointerDown={view.handleFreeDragPointerDown}
               renderPane={(pane) => (
                 <TerminalPaneView

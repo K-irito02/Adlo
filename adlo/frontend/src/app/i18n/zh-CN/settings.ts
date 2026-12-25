@@ -57,6 +57,7 @@ export const settingsZh = {
   settingsShortcutsResetOneFor: '重置 {name}',
   settingsShortcutsClear: '清除',
   settingsShortcutsGroupGeneral: '通用',
+  settingsShortcutsGroupTerminal: '终端',
   settingsShortcutsGroupNavigation: '导航',
   settingsShortcutsGroupView: '视图',
   settingsShortcutsGroupZoom: '缩放',

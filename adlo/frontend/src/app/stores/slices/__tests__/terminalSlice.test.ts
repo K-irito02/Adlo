@@ -330,16 +330,23 @@ describe('terminalSlice', () => {
     expect(tab.activePaneId).toBe(tab.panes[0].id);
   });
 
-  it('terminalAddPane appends an independent pane and activates it', () => {
+  it('terminalAddPane creates an independent pane, inserts it after the active pane and activates it', () => {
     const { get } = createMockStore();
-    (get() as unknown as TerminalSlice).terminalCreateTab('powershell');
-    const tabId = (get() as unknown as TerminalSlice).terminalTabs[0].id;
-    const paneId = (get() as unknown as TerminalSlice).terminalAddPane(tabId, 'bash');
-    const tab = (get() as unknown as TerminalSlice).terminalTabsById[tabId];
-    expect(tab.panes).toHaveLength(2);
-    expect(tab.panes[1].id).toBe(paneId);
-    expect(tab.panes[1].profile).toBe('bash');
-    expect(tab.activePaneId).toBe(paneId);
+    get().terminalCreateTab('powershell');
+    const tabId = get().terminalTabs[0].id;
+    const first = get().terminalTabsById[tabId].panes[0].id;
+    const second = get().terminalAddPane(tabId, 'bash');
+    // 再切回第一个窗格后新增：新窗格应插在活动窗格（first）之后，而不是简单追加到末尾
+    get().terminalSetActivePane(tabId, first);
+    const third = get().terminalAddPane(tabId, 'cmd', 'preset-pane');
+    expect(third).toBe('preset-pane');
+    const tab = get().terminalTabsById[tabId];
+    expect(tab.panes.map((pane) => pane.id)).toEqual([first, 'preset-pane', second]);
+    expect(tab.panes[1].profile).toBe('cmd');
+    expect(tab.activePaneId).toBe('preset-pane');
+    // 预分配 id 冲突：拒绝创建，不改动已有窗格
+    expect(get().terminalAddPane(tabId, 'bash', 'preset-pane')).toBe('');
+    expect(get().terminalTabsById[tabId].panes).toHaveLength(3);
   });
 
   it('terminalRemovePane removes a pane but keeps the last one', () => {
@@ -354,20 +361,21 @@ describe('terminalSlice', () => {
     expect((get() as unknown as TerminalSlice).terminalTabsById[tabId].panes).toHaveLength(1);
   });
 
-  it('terminalReorderPanes and terminalSwapPanes reorder by id', () => {
+  it('terminalSwapPanes exchanges the two panes by id (and ignores unknown/same ids)', () => {
     const { get } = createMockStore();
-    (get() as unknown as TerminalSlice).terminalCreateTab('powershell');
-    const tabId = (get() as unknown as TerminalSlice).terminalTabs[0].id;
-    const a = (get() as unknown as TerminalSlice).terminalTabsById[tabId].panes[0].id;
-    const b = (get() as unknown as TerminalSlice).terminalAddPane(tabId);
-    (get() as unknown as TerminalSlice).terminalReorderPanes(tabId, [b, a]);
-    expect(
-      (get() as unknown as TerminalSlice).terminalTabsById[tabId].panes.map((p) => p.id),
-    ).toEqual([b, a]);
-    (get() as unknown as TerminalSlice).terminalSwapPanes(tabId, a, b);
-    expect(
-      (get() as unknown as TerminalSlice).terminalTabsById[tabId].panes.map((p) => p.id),
-    ).toEqual([a, b]);
+    get().terminalCreateTab('powershell');
+    const tabId = get().terminalTabs[0].id;
+    const a = get().terminalTabsById[tabId].panes[0].id;
+    const b = get().terminalAddPane(tabId);
+    get().terminalSetActivePane(tabId, a);
+    const c = get().terminalAddPane(tabId, 'bash');
+    // 初始 [a, c, b]；交换 a 与 b → [b, c, a]
+    get().terminalSwapPanes(tabId, a, b);
+    expect(get().terminalTabsById[tabId].panes.map((p) => p.id)).toEqual([b, c, a]);
+    // 未知 id / 同 id 为无操作
+    get().terminalSwapPanes(tabId, a, a);
+    get().terminalSwapPanes(tabId, a, 'missing');
+    expect(get().terminalTabsById[tabId].panes.map((p) => p.id)).toEqual([b, c, a]);
   });
 
   it('terminalUpdatePane patches only the target pane', () => {

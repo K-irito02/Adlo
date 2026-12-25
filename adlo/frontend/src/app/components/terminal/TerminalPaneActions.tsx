@@ -1,7 +1,7 @@
 // src/app/components/terminal/TerminalPaneActions.tsx
 import { IconWindowClose, IconWindowMaximize, IconWindowRestore } from '@icons';
 
-export interface TerminalPaneActionsProps {
+interface TerminalPaneActionsProps {
   onClose: () => void;
   isMaximized: boolean;
   onToggleMaximize: () => void;
@@ -24,8 +24,8 @@ export function TerminalPaneActions({
   return (
     <div
       className="adl-terminal-region-actions"
-      // 阻止按钮 pointerdown 冒泡到 TerminalPaneView 的 onPointerDown={onActivate}：
-      // 否则点击动作按钮会先激活窗格并为其新建一个 shell（再立即被关闭）。
+      // 动作按钮区域不触发窗格激活（TerminalPaneView 捕获阶段跳过本区域）；
+      // 同时阻止 pointerdown 继续冒泡到外层。
       onPointerDown={(event) => event.stopPropagation()}
     >
       <button

@@ -2,23 +2,18 @@ import { useCallback } from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { useShallow } from 'zustand/react/shallow';
 import type { TerminalTabState } from '@stores/slices/terminalSliceTypes';
-import type { TerminalProfile } from '@stores/types';
 import { terminalPtyRuntime } from './terminalPtyRuntime';
-import { paneLabelPatch, reorderPaneIds } from './terminalPaneActions';
+import { paneLabelPatch } from './terminalPaneActions';
 
-export interface TerminalPaneActions {
-  handleAddPane: () => void;
+interface TerminalPaneActions {
   handleClosePane: (paneId: string) => void;
   handleSelectPane: (paneId: string) => void;
-  handleReorderPanes: (fromIndex: number, toIndex: number) => void;
   handleSwapPanes: (a: string, b: string) => void;
   handlePaneLabelChange: (paneId: string, label: string) => void;
 }
 
 interface Params {
   activeTab: TerminalTabState | undefined;
-  /** 来自 `useTerminalTabActions` 的窗格创建入口。 */
-  handleCreatePane: (tabId: string, profile?: TerminalProfile) => Promise<void>;
   /** 来自 `useTerminalTabActions` 的窗格关闭入口（已含关最后一个时关标签）。 */
   closePane: (tabId: string, paneId: string) => void;
 }
@@ -26,29 +21,16 @@ interface Params {
 /**
  * 单个终端标签的窗格动作（右面板与中心共用）。
  *
- * 两边此前各写一份 `handleAddPane` / `handleClosePane` / `handleSelectPane` /
- * `handleReorderPanes` / `handleSwapPanes` / `handlePaneLabelChange`，差别只有
- * 变量名是 `tab` 还是 `activeTab`；修一侧忘另一侧就会出现「面板能拖、中心拖不动」。
- * 现在两个视图只渲染，动作从这里来。
+ * 两侧各自视图 Hook 基于本 Hook 再叠加布局相关动作（四向分屏先切布局树再建窗格、
+ * 交换位置同时换布局树叶子与窗格顺序），避免任一侧漏接线。
  */
-export function useTerminalPaneActions({
-  activeTab,
-  handleCreatePane,
-  closePane,
-}: Params): TerminalPaneActions {
-  const { terminalReorderPanes, terminalSwapPanes, terminalUpdatePane } = useAppStore(
+export function useTerminalPaneActions({ activeTab, closePane }: Params): TerminalPaneActions {
+  const { terminalSwapPanes, terminalUpdatePane } = useAppStore(
     useShallow((state) => ({
-      terminalReorderPanes: state.terminalReorderPanes,
       terminalSwapPanes: state.terminalSwapPanes,
       terminalUpdatePane: state.terminalUpdatePane,
     })),
   );
-
-  const handleAddPane = useCallback(() => {
-    if (activeTab) {
-      void handleCreatePane(activeTab.id);
-    }
-  }, [activeTab, handleCreatePane]);
 
   const handleClosePane = useCallback(
     (paneId: string) => {
@@ -67,23 +49,6 @@ export function useTerminalPaneActions({
       }
     },
     [activeTab],
-  );
-
-  const handleReorderPanes = useCallback(
-    (fromIndex: number, toIndex: number) => {
-      if (!activeTab) {
-        return;
-      }
-      const next = reorderPaneIds(
-        activeTab.panes.map((pane) => pane.id),
-        fromIndex,
-        toIndex,
-      );
-      if (next) {
-        terminalReorderPanes(activeTab.id, next);
-      }
-    },
-    [activeTab, terminalReorderPanes],
   );
 
   const handleSwapPanes = useCallback(
@@ -105,10 +70,8 @@ export function useTerminalPaneActions({
   );
 
   return {
-    handleAddPane,
     handleClosePane,
     handleSelectPane,
-    handleReorderPanes,
     handleSwapPanes,
     handlePaneLabelChange,
   };

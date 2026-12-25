@@ -42,7 +42,15 @@ export function TerminalPaneView({
     <div
       className={`adl-terminal-live${isActive ? ' is-active' : ''}${isMaximized ? ' is-maximized' : ''}`}
       data-pane-id={pane.id}
-      onPointerDown={onActivate}
+      onPointerDownCapture={(event) => {
+        // TerminalView 内的 pointerdown 会 stopPropagation，因此在捕获阶段触发 onActivate。
+        // 动作按钮区域（最大化/关闭）跳过激活，避免为随即关闭的空白窗格新建 shell。
+        const target = event.target as HTMLElement | null;
+        if (target?.closest?.('.adl-terminal-region-actions')) {
+          return;
+        }
+        onActivate();
+      }}
     >
       <TerminalView
         sessionId={pane.sessionId ?? null}

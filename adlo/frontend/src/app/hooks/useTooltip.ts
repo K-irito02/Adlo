@@ -16,6 +16,8 @@ export interface UseTooltipOptions {
   onOpenChange?: (open: boolean) => void;
   sideOffset?: number;
   align?: Alignment;
+  /** 打开期间按 Escape 是否由 Tooltip 自己拦截并关闭；hover 提示可关闭以免吞掉全局 Escape。 */
+  closeOnEscape?: boolean;
 }
 
 export interface UseTooltipReturn {
@@ -73,6 +75,7 @@ export function useTooltip(options: UseTooltipOptions = {}): UseTooltipReturn {
     onOpenChange,
     sideOffset = 8,
     align = 'center',
+    closeOnEscape = true,
   } = options;
 
   const isControlled = controlledOpen !== undefined;
@@ -315,7 +318,7 @@ export function useTooltip(options: UseTooltipOptions = {}): UseTooltipReturn {
       }
     }) as EventListener;
 
-    if (isOpen) {
+    if (isOpen && closeOnEscape) {
       document.addEventListener('keydown', handleKeyDown);
       instanceListeners.push({ target: document, type: 'keydown', handler: handleKeyDown });
     }
@@ -327,7 +330,7 @@ export function useTooltip(options: UseTooltipOptions = {}): UseTooltipReturn {
         target.removeEventListener(type, handler);
       });
     };
-  }, [isOpen, scheduleUpdatePosition, close]);
+  }, [isOpen, scheduleUpdatePosition, close, closeOnEscape]);
 
   useEffect(() => {
     return () => {

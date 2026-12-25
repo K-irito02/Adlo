@@ -6,7 +6,7 @@ import { createUiId } from '../shared';
 import type { TerminalProfile } from '../types';
 import type { TabLocation } from './tabLocation';
 
-export type TerminalPaneStatus = 'idle' | 'running' | 'terminated';
+type TerminalPaneStatus = 'idle' | 'running' | 'terminated';
 
 /**
  * 一个终端标签内的一个实时终端窗口，对应一个**独立 PTY 会话**。
@@ -71,9 +71,16 @@ const TERMINAL_PANE_STATUS_SET: Record<TerminalPaneStatus, true> = {
   terminated: true,
 };
 
-/** 由给定 profile 与颜色下标创建一个全新的空窗格（`status: 'idle'`，无会话）。 */
-export function createTerminalPane(profile: TerminalProfile, colorIndex: number): TerminalPane {
-  return { id: createUiId('pane'), profile, status: 'idle', colorIndex };
+/**
+ * 由给定 profile 与颜色下标创建一个全新的空窗格（`status: 'idle'`，无会话）。
+ * 可选的 `paneId` 供四向分屏预先分配 id（布局树需在写入 store 前按新 id 落位）。
+ */
+export function createTerminalPane(
+  profile: TerminalProfile,
+  colorIndex: number,
+  paneId?: string,
+): TerminalPane {
+  return { id: paneId ?? createUiId('pane'), profile, status: 'idle', colorIndex };
 }
 
 /**

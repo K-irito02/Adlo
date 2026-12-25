@@ -224,6 +224,67 @@ describe('keybinds', () => {
     expect(DEFAULT_COMMANDS.find((cmd) => cmd.id === 'terminal.search')).toMatchObject({
       defaultKeybind: 'mod+alt+f',
       scope: 'terminal',
+      group: 'terminal',
     });
+    // 四向分屏默认键（Alt+Shift+方向键）同样不能命中保留组合
+    for (const keybind of ['alt+shift+up', 'alt+shift+down', 'alt+shift+left', 'alt+shift+right']) {
+      expect(isReservedSystemKeybind(keybind)).toBe(false);
+    }
+  });
+
+  it('formats arrow keys as direction glyphs', () => {
+    expect(formatKeybind('alt+shift+up')).toContain('↑');
+    expect(formatKeybind('alt+shift+down')).toContain('↓');
+    expect(formatKeybind('alt+shift+left')).toContain('←');
+    expect(formatKeybind('alt+shift+right')).toContain('→');
+  });
+
+  it('groups the five terminal-only commands under terminal; view.terminal stays in View', () => {
+    const terminalCommands = DEFAULT_COMMANDS.filter((cmd) => cmd.group === 'terminal');
+    expect(terminalCommands.map((cmd) => cmd.id)).toEqual([
+      'terminal.search',
+      'terminal.split-up',
+      'terminal.split-down',
+      'terminal.split-left',
+      'terminal.split-right',
+    ]);
+    expect(terminalCommands.every((cmd) => cmd.scope === 'terminal')).toBe(true);
+    expect(terminalCommands.find((cmd) => cmd.id === 'terminal.split-up')?.defaultKeybind).toBe(
+      'alt+shift+up',
+    );
+    expect(terminalCommands.find((cmd) => cmd.id === 'terminal.split-down')?.defaultKeybind).toBe(
+      'alt+shift+down',
+    );
+    expect(terminalCommands.find((cmd) => cmd.id === 'terminal.split-left')?.defaultKeybind).toBe(
+      'alt+shift+left',
+    );
+    expect(terminalCommands.find((cmd) => cmd.id === 'terminal.split-right')?.defaultKeybind).toBe(
+      'alt+shift+right',
+    );
+    // 用户 2026-12-25 第二轮 Q4 选定：打开终端面板留在视图组
+    expect(DEFAULT_COMMANDS.find((cmd) => cmd.id === 'view.terminal')).toMatchObject({
+      group: 'view',
+      defaultKeybind: 'mod+shift+`',
+    });
+    // 所有默认键互不冲突（同签名只出现一次）
+    const bySignature = new Map<string, string>();
+    for (const cmd of DEFAULT_COMMANDS) {
+      if (!cmd.defaultKeybind) {
+        continue;
+      }
+      const [sig] = signatures(cmd.defaultKeybind);
+      expect(bySignature.get(sig)).toBeUndefined();
+      bySignature.set(sig, cmd.id);
+    }
+  });
+
+  it('matches the prototype shortcut combination for split-up against the keyboard event', () => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowUp',
+      altKey: true,
+      shiftKey: true,
+    });
+    expect(matchesKeybind(event, 'alt+shift+up')).toBe(true);
+    expect(matchesKeybind(event, 'alt+shift+down')).toBe(false);
   });
 });
