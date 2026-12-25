@@ -16,6 +16,7 @@
 | [2026-12-17-deepening](./2026-12-17-deepening/) | [architecture-review.html](./2026-12-17-deepening/architecture-review.html) | 12（9 Strong / 3 Worth exploring） | 12/12 已落地；双轴审查 R1/R2 已收口；见轮次 README 状态表 |
 | [2026-12-19-deepening](./2026-12-19-deepening/) | [architecture-review.html](./2026-12-19-deepening/architecture-review.html) | 12（9 Strong / 3 Worth exploring） | 12/12 已落地；双轴审查 R1/R2 已收口；见轮次 README 状态表 |
 | [2026-12-25-deepening](./2026-12-25-deepening/) | [architecture-review.html](./2026-12-25-deepening/architecture-review.html) | 3（2 Strong / 1 Worth exploring） | 3/3 已落地（`3b54e789b` / `8db3137a7` / `6ac875d02`）；双轴审查 R1/R2 已收口；见轮次 README 状态表 |
+| [2026-12-26-deepening](./2026-12-26-deepening/) | [architecture-review.html](./2026-12-26-deepening/architecture-review.html) | 3（3 Strong） | Phase 2 报告已生成；等待用户选择候选 |
 
 ## 按能力域找候选
 
@@ -56,11 +57,15 @@
 | 后端 · WebView2 启动参数 | 01 WebView2 启动参数收成一个真源（补回 `--allow-file-access-from-files`） | 2026-12-25 |
 | 工具链 · 门禁 `--base` | 02 剩余 3 个门禁脚本的 `--base` 解析收进 shared `parseBaseArg` | 2026-12-25 |
 | 工具链 · dev 实例探针 | 03 dev-status 实例探针收一份：一次 netstat 表 + 精确端口匹配 | 2026-12-25 |
+| 浏览器 · 事件与元数据 | 01 浏览器事件去重按 tab 收成一个 module（跨标签吞事件 / 无界 favicon 缓存） | 2026-12-26 |
+| 插件 · 内容脚本注入 | 02 插件自动注入先过标签激活闸，只向内核询问已激活插件脚本 | 2026-12-26 |
+| 工作区与检索 · 搜索 | 03 工作区搜索收成单趟遍历：`.gitignore` 边遍历边收集 + 惰性扫描 + 跳过冗余 stat | 2026-12-26 |
 
 ## 使用说明
 
 - **生成新报告与审查循环按 [architecture-deepening](../../../.agents/skills/architecture-deepening/SKILL.md)**：候选来自 [deepening/BACKLOG.md](../deepening/BACKLOG.md)（台账优先 + 冷区轮转 + 冷却），不是现场从 git 热点发明；HTML 报告规范（暗主题、每候选「用大白话说」与「after 之后，请这样验」、存放与索引、交付前自检）见 [scan-and-html.md](../../../.agents/skills/architecture-deepening/references/scan-and-html.md)；双轴审查循环（两轴并行、候选→提交映射、修复锁、复审退出条件）见 [dual-axis-review.md](../../../.agents/skills/architecture-deepening/references/dual-axis-review.md)；其独立进度索引在 [deepening/README.md](../deepening/README.md)。
 - 报告是自包含的暗主题 HTML，Tailwind 与 Mermaid 走 CDN：直接双击打开即可，但 before/after 图需要联网渲染。
+- 图示交互模板约定：「放大」按钮与「适应」等工具栏按钮同款（不得专属强调色 / 边框）；灯箱头部标题容器 `flex: 1; min-width: 0`，提示与关闭按钮贴靠弹窗顶部最右侧；`adlo/scripts/check-review-html.mjs` 已断言这两项。
 - 报告里的 `file:line` 以当轮记录的提交为准；代码移动后按模块名检索，不要追行号。
 - 选定候选后进入 grilling：约束、依赖、seam 位置、哪些测试能活下来；结论按需落到 ADR 与 `GLOSSARY.md`。
 

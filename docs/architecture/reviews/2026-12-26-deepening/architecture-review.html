@@ -1,0 +1,968 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adlo 架构审查 · 2026-12-26</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      body { font-feature-settings: "kern"; }
+      .seam { stroke-dasharray: 4 4; }
+      .leak { stroke: #f87171; }
+      .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
+      .badge { display: inline-flex; align-items: center; padding: .2rem .55rem; border-radius: 9999px; font-size: .7rem; letter-spacing: .04em; font-weight: 600; }
+      .b-strong { background: rgba(16,185,129,.15); color: #6ee7b7; }
+      .b-worth { background: rgba(245,158,11,.15); color: #fcd34d; }
+      .b-spec { background: rgba(148,163,184,.18); color: #cbd5e1; }
+      .t-tag { border: 1px solid #334155; color: #94a3b8; background: #0b1120; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .68rem; padding: .18rem .5rem; border-radius: 6px; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .card { border: 1px solid #1e293b; background: #0c1220; }
+      .perf-box { border: 1px solid #1e293b; background: #0b1120; border-radius: .5rem; padding: .75rem .9rem; }
+      .label-xs { font-size: .65rem; letter-spacing: .12em; text-transform: uppercase; color: #94a3b8; }
+      .diagram-shell { border: 1px solid #1e293b; background: #0a0f1a; border-radius: .6rem; padding: .75rem; }
+      .diagram-viewport { position: relative; height: 300px; margin-top: .25rem; overflow: hidden; border-radius: .4rem; background: #070b14; }
+      .diagram-stage { position: absolute; inset: 0; overflow: hidden; outline: none; cursor: grab; touch-action: none; }
+      .diagram-stage.is-dragging { cursor: grabbing; }
+      .diagram-stage:focus-visible { box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.45); }
+      .diagram-stage pre.mermaid { position: absolute; inset: 0; display: block; margin: 0; padding: 0; overflow: visible; border: 0; background: transparent; white-space: normal; text-align: left; }
+      .diagram-controls { position: absolute; right: 8px; bottom: 8px; z-index: 4; display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid rgba(51, 65, 85, 0.95); border-radius: 8px; background: rgba(7, 11, 20, 0.9); backdrop-filter: blur(4px); }
+      .diagram-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #cbd5e1; font-size: 10.5px; line-height: 1; cursor: pointer; }
+      .diagram-btn:hover { background: #1e293b; color: #f1f5f9; }
+      .diagram-btn:focus-visible { outline: 2px solid rgba(52, 211, 153, 0.6); outline-offset: 1px; }
+      .diagram-pct { min-width: 38px; color: #94a3b8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; text-align: center; user-select: none; }
+      .diagram-sep { width: 1px; height: 14px; margin: 0 2px; background: #263449; }
+      .diagram-hint { font-size: .6rem; letter-spacing: .02em; text-transform: none; color: #64748b; }
+      .diagram-lightbox { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(2, 6, 23, 0.84); backdrop-filter: blur(5px); }
+      .diagram-lightbox[hidden] { display: none; }
+      body.report-lightbox-open { overflow: hidden; }
+      .diagram-lightbox-panel { display: flex; flex-direction: column; width: min(1280px, 96vw); height: min(880px, 92vh); overflow: hidden; border: 1px solid #2b3a50; border-radius: 14px; background: #0c1220; box-shadow: 0 30px 100px rgba(0, 0, 0, 0.65); }
+      .diagram-lightbox-head { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #1e293b; background: #0b1220; }
+      .diagram-lightbox-head > div { flex: 1; min-width: 0; }
+      .diagram-lightbox-head .diagram-hint, .diagram-lightbox-head .diagram-btn { flex: 0 0 auto; }
+      .diagram-lightbox-head h2 { margin: 0; overflow: hidden; color: #f1f5f9; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+      .diagram-lightbox-body { position: relative; flex: 1; min-height: 0; background: #070b14; }
+      .diagram-lightbox-stage { cursor: grab; touch-action: none; }
+      .diagram-lightbox-controls { left: 50%; right: auto; bottom: 14px; transform: translateX(-50%); }
+    </style>
+  </head>
+  <body class="bg-[#070b14] text-slate-200 font-sans antialiased">
+    <main class="max-w-6xl mx-auto px-6 py-12 space-y-10">
+      <header class="space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p class="text-xs uppercase tracking-[0.2em] text-slate-500">Architecture review</p>
+            <h1 class="font-serif text-4xl mt-1 text-slate-100">Adlo · 加深深度的机会（2026-12-26）</h1>
+            <p class="text-sm text-slate-400 mt-2 mono">slot-1 @ 3adb5a394 · 2026-12-26 · 数字取自代码事实或已标注测量</p>
+          </div>
+          <div class="flex flex-wrap gap-2 text-xs">
+            <span class="badge b-strong">3 Strong</span>
+            <span class="t-tag">in-process / local-substitutable</span>
+            <span class="t-tag">CPU · MEM · IO</span>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2 text-[.68rem] text-slate-400">
+          <span class="t-tag">实线框 = module</span>
+          <span class="t-tag">虚线 = seam</span>
+          <span class="t-tag text-red-300 border-red-400/40">红箭头 = leakage / 丢失 / 浪费</span>
+          <span class="t-tag border-emerald-400/40 text-emerald-300">粗深框 = deep module</span>
+          <span class="t-tag">性能标签：CPU / MEM / IO</span>
+        </div>
+      </header>
+
+      <section id="summary" class="card rounded-xl p-5 space-y-3">
+        <p class="label-xs">本轮范围</p>
+        <p class="text-sm text-slate-300 leading-relaxed">
+          台账 <span class="mono">open</span> 项重验（B-01 锚点随终端引擎迁移消失 → rejected；B-07 / B-11 属最近 2 轮已落地模块，冷却不入选；其余逐条核验）+ 最冷 2 个域（工作区与检索 2026-12-14、环境依赖 2026-12-17）。工作区与检索冷区产出 B-39…B-46（+ B-47…B-51 micro），其中 B-39 进本轮 C3；环境依赖冷区产出 B-29…B-34（+ B-35…B-38 micro），留台账下一轮。最终 3 项候选均为 Strong，证据以代码事实为主，性能数字标明实测或测量计划。
+        </p>
+        <div class="flex flex-wrap gap-2 text-xs">
+          <a href="#c1" class="t-tag hover:border-emerald-400/60">01 浏览器事件去重按 tab 收一份（B-22）</a>
+          <a href="#c2" class="t-tag hover:border-emerald-400/60">02 插件自动注入先过激活闸（B-23）</a>
+          <a href="#c3" class="t-tag hover:border-emerald-400/60">03 工作区搜索收成单趟遍历（B-39）</a>
+        </div>
+      </section>
+
+      <section id="candidates" class="space-y-10">
+        <article id="c1" class="card rounded-xl p-6 space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">01 · C1 · B-22</p>
+              <h2 class="text-2xl font-semibold text-slate-100 mt-1">浏览器事件去重状态按 tab 收成一个 module，修跨标签吞事件与无界网站图标记录</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">seam / locality / resource</span>
+              <span class="t-tag">in-process</span>
+              <span class="t-tag">MEM</span>
+              <span class="t-tag">CPU</span>
+            </div>
+          </div>
+          <p class="text-xs text-slate-400 mono leading-relaxed">
+            adlo/crates/browser/src/browser_events.rs:17-23,33-34,46-72,74-116 · webview2_message.rs:21-90 · webview2_postmessage.rs:146,164 · webview2_title.rs:67-78,95-100 · webview2_favicon.rs:68-100 · webview2_history.rs:49-53 · browser_webview.rs:209-214 · adlo/src-tauri/src/commands/browser.rs:751-755 · browser_webview_setup.rs:346-362 · frontend/src/tauri-bridge/tauri-browser.ts:62-107
+          </p>
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div class="perf-box">
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">浏览器事件的去重状态分散在 3 处且口径不一：<span class="mono">browser_events::LAST_EMIT</span> 是进程全局（4s，<span class="mono">on_navigation</span> 不带 tab 身份），meta 去重 <span class="mono">LAST_EMIT_URL/TITLE/FAVICON/TIME</span> 也是进程全局（2s、4 把 Mutex、仅 <span class="mono">cfg(windows)</span>），只有 history 是 per-tab；跨 tab 同 URL/同标题/同图标的事件会被吞，<span class="mono">FAVICON_CACHE</span> 无上限且 tab 销毁不清。</p>
+            </div>
+            <div class="perf-box">
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">新增一个跨平台可测的浏览器事件/元数据状态 module：按 tab 持有 url/meta/history 去重状态（单锁）与有界 favicon 缓存；<span class="mono">navigation_handler</span> 携带 tab 身份，Windows 各 handler 统一委托，tab / silent WebView 销毁时一次清理全部 per-tab 项。</p>
+            </div>
+          </div>
+          <div>
+            <p class="label-xs mb-2">Wins</p>
+            <ul class="grid md:grid-cols-2 gap-x-6 gap-y-1 text-sm text-slate-300 list-disc ml-4">
+              <li>修跨标签同 URL / 同标题吞事件（重复标签、双宿主同页）</li>
+              <li>清掉 <span class="mono">LAST_EMIT*</span> 4 个全局静态与 4 把锁，状态收一处</li>
+              <li><span class="mono">destroy_tab</span> / silent 销毁一次清理全部 per-tab 状态</li>
+              <li><span class="mono">FAVICON_CACHE</span> 有界，不再随访问 URL 无上限增长</li>
+              <li>去重逻辑不再只在 Windows 编译，可加跨平台单测</li>
+              <li>清理入口保持 2 处调用，不改前端事件契约</li>
+            </ul>
+          </div>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell" data-diagram-frame>
+              <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <p class="label-xs"><span class="diagram-title">before · 三套全局/按 tab 状态 + 无界缓存</span></p>
+                <p class="diagram-hint">滚轮缩放 · 拖拽平移 · 双击复位</p>
+              </div>
+              <div class="diagram-viewport">
+                <div class="diagram-stage" data-diagram-stage tabindex="0" role="group" aria-label="可缩放图示：before · 三套去重状态">
+                  <pre class="mermaid">
+flowchart LR
+  NAV["on_navigation<br/>tab A / tab B"] --> LAST["LAST_EMIT<br/>进程全局 4s"]
+  LAST -->|同 URL 4s 内| DROP1["tab B url-changed 被吞"]
+  PM["postMessage / Title / Favicon"] --> META["LAST_EMIT_URL/TITLE/FAVICON/TIME<br/>进程全局 2s · 4 把 Mutex"]
+  META -->|同 title/favicon 2s 内| DROP2["tab B meta 被吞"]
+  HIST["HistoryChanged"] --> HISTMAP["LAST_HISTORY_URL<br/>per-tab 500ms"]
+  FAV["FaviconChanged"] --> FAVCACHE["FAVICON_CACHE<br/>按 URL · 无上限 · 不清理"]
+  classDef leak fill:#3b1220,stroke:#f87171,color:#fecaca;
+  classDef global fill:#1e293b,stroke:#64748b,color:#e2e8f0;
+  classDef pert fill:#0f2a2a,stroke:#34d399,color:#a7f3d0;
+  class DROP1,DROP2,FAVCACHE leak;
+  class LAST,META global;
+  class HISTMAP pert;
+                  </pre>
+                </div>
+                <div class="diagram-controls" data-diagram-controls role="toolbar" aria-label="图示缩放控制">
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-out" aria-label="缩小" title="缩小（-）">−</button>
+                  <span class="diagram-pct" data-diagram-pct>100%</span>
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-in" aria-label="放大" title="放大（+）">+</button>
+                  <span class="diagram-sep"></span>
+                  <button type="button" class="diagram-btn" data-diagram-action="fit" title="适应窗口（0 / 双击）">适应</button>
+                  <button type="button" class="diagram-btn" data-diagram-open aria-label="在灯箱中放大查看" title="在灯箱中放大查看">放大</button>
+                </div>
+              </div>
+            </div>
+            <div class="diagram-shell" data-diagram-frame>
+              <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <p class="label-xs"><span class="diagram-title">after · 一个 per-tab 状态 module（单锁、清理一处、缓存有界）</span></p>
+                <p class="diagram-hint">滚轮缩放 · 拖拽平移 · 双击复位</p>
+              </div>
+              <div class="diagram-viewport">
+                <div class="diagram-stage" data-diagram-stage tabindex="0" role="group" aria-label="可缩放图示：after · per-tab 状态 module">
+                  <pre class="mermaid">
+flowchart LR
+  NAV["on_navigation (tab)"] --> STATE["browser_events module<br/>per-tab 状态 · 单锁"]
+  PM["postMessage (tab)"] --> STATE
+  TITLE["TitleChanged (tab)"] --> STATE
+  FAV["FaviconChanged (tab)"] --> STATE
+  HIST["HistoryChanged (tab)"] --> STATE
+  STATE --> EMIT["按 tab 发射事件<br/>A / B 各自独立"]
+  STATE --> CLEAN["destroy_tab / silent 销毁<br/>一次清理 + 有界 favicon 缓存"]
+  classDef deep fill:#0f172a,stroke:#34d399,stroke-width:2px,color:#ecfdf5;
+  classDef ok fill:#0b1120,stroke:#475569,color:#cbd5e1;
+  class STATE deep;
+  class EMIT,CLEAN ok;
+                  </pre>
+                </div>
+                <div class="diagram-controls" data-diagram-controls role="toolbar" aria-label="图示缩放控制">
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-out" aria-label="缩小" title="缩小（-）">−</button>
+                  <span class="diagram-pct" data-diagram-pct>100%</span>
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-in" aria-label="放大" title="放大（+）">+</button>
+                  <span class="diagram-sep"></span>
+                  <button type="button" class="diagram-btn" data-diagram-action="fit" title="适应窗口（0 / 双击）">适应</button>
+                  <button type="button" class="diagram-btn" data-diagram-open aria-label="在灯箱中放大查看" title="在灯箱中放大查看">放大</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">同时开两个浏览器标签看同一个网站（或很快打开成重复标签）时，第二个标签的标题、图标或地址变化有时不显示，因为这些「已经推过什么」的记录整个应用只有一份，第一个标签刚更新过，第二个就被当成重复跳过了。另一个问题是应用会把每个访问过的图标记在一张只增不减的表里，标签关了也不删。改完后每个标签各记各的，关标签时一次清干净，图标记录也有上限，两个标签各自更新互不影响。</p>
+          </div>
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 浏览器标签地址栏同步、标题与网站图标更新</li>
+                  <li>· 历史去重（后退 / 前进）与静默抓取 WebView 清理</li>
+                  <li>· 中心与右侧面板两个宿主、标签关闭 / 池淘汰</li>
+                  <li>· 长会话内存（去重表 + 网站图标记录）</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面正常路径：打开一个网页，2 秒内复制标签或再次打开同一 URL，确认两个标签各自收到地址 / 标题 / 图标更新（改前第二个丢）。</li>
+                  <li>桌面边界：关闭第一个标签后再打开新标签到同一 URL，确认事件仍发射；关闭多个标签后检查去重表与网站图标记录已清 / 有界。</li>
+                  <li>浏览器模式：无 WebView2 事件，确认既有前端事件订阅形状与行为不变（<span class="mono">tauri-browser.ts</span>）。</li>
+                  <li>自动化：<span class="mono">cargo test -p adl-browser</span>（跨 tab 独立、清理、缓存上限、<span class="mono">navigation_handler</span> 带 tab）。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+          <div class="perf-box">
+            <p class="label-xs mb-2">Performance &amp; resources</p>
+            <ul class="text-xs text-slate-300 space-y-1 list-disc ml-4">
+              <li><strong>维度：</strong>内存 / 资源生命周期（MEM）+ 去重路径 CPU。代码事实：meta 事件每次 4 把全局 Mutex；<span class="mono">FAVICON_CACHE</span>（<span class="mono">webview2_message.rs:33-34</span>）无淘汰；<span class="mono">cleanup_history_dedup</span> 只清 history。</li>
+              <li><strong>基线 / 测量方法：</strong>跨 tab 事件发射次数单测（改前红）；访问 N 个 URL 后断言 favicon 缓存长度增长，改后上限恒定；销毁 tab 后 per-tab 条目数 = 0。未实测毫秒，不宣称耗时下降。</li>
+              <li><strong>权衡：</strong>per-tab map 必须绑定销毁清理（<span class="mono">destroy_tab</span> / <span class="mono">destroy_silent_webview</span> 两入口）；去重窗口保持 4s/2s/500ms 不变；跨方法同 tab 去重（postMessage/title/favicon）仍保留。</li>
+            </ul>
+          </div>
+          <div class="rounded-lg border border-amber-400/30 bg-amber-400/[0.06] px-4 py-3">
+            <p class="label-xs mb-1 text-amber-300">ADR / 规则</p>
+            <p class="text-xs text-slate-300 leading-relaxed">无冲突；对齐 ADR-0021/0033 站点元数据语义与 12-19 C6「桌面 / 前端缓存有界」方向；P5 同步 <span class="mono">docs/architecture/features/builtin-browser.md</span> 事件去重说明。</p>
+          </div>
+        </article>
+
+        <article id="c2" class="card rounded-xl p-6 space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">02 · C2 · B-23</p>
+              <h2 class="text-2xl font-semibold text-slate-100 mt-1">插件自动注入先过标签激活闸，只向内核询问已激活插件的脚本</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">performance / seam</span>
+              <span class="t-tag">local-substitutable</span>
+              <span class="t-tag">IO</span>
+              <span class="t-tag">CPU</span>
+            </div>
+          </div>
+          <p class="text-xs text-slate-400 mono leading-relaxed">
+            adlo/src-tauri/src/commands/plugin_content.rs:85-118,188-229,236-272,298-348 · plugin_activation.rs:24-70 · src-tauri/src/main.rs:176-187 · crates/server/src/handlers/plugin.rs:436-447,490-538 · crates/plugin/src/content.rs:79-171 · packages/builtin-plugins/translate/{adlo-plugin.json,content.js} · docs/superpowers/specs/2026-12-05-plugin-browser-toolbar-and-translate-design.md:181,247-255
+          </p>
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div class="perf-box">
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">每次页面 <span class="mono">Finished</span>，<span class="mono">inject_for_page</span> 先向 ad-server <span class="mono">POST /plugin/content-scripts</span>（不带 plugin id），服务端 <span class="mono">content_scripts_for_all</span> 列全部插件、读清单、对启用且授权且 origin 命中的插件从磁盘读脚本并包装 <span class="mono">evals</span>（单次上限 4 MB）；宿主拿到全部结果后才按 <span class="mono">is_activated(id, tab_id)</span> 过滤，未激活插件（新标签默认全未激活）也被读盘、HTTP 传输和解析后丢弃。</p>
+            </div>
+            <div class="perf-box">
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">自动注入先用 <span class="mono">active_plugins_for_tab(tab_id)</span> 过闸（空 → 直接返回，零 HTTP / 零读盘）；非空时把激活 id 列表随请求发给 content-scripts 端点，服务端只对列出的 id 调既有 <span class="mono">content_scripts_for(id, url)</span>（内核仍不知道 tab；无其他调用方则删除 <span class="mono">content_scripts_for_all</span>）；单 id 显式注入 / 切换路径不变。</p>
+            </div>
+          </div>
+          <div>
+            <p class="label-xs mb-2">Wins</p>
+            <ul class="grid md:grid-cols-2 gap-x-6 gap-y-1 text-sm text-slate-300 list-disc ml-4">
+              <li>未激活标签每次导航省 1 次本地 HTTP + 全插件清单 / 脚本读盘</li>
+              <li>有激活时响应只含激活插件（内置翻译未激活时 0 B，而非 31.9 KB）</li>
+              <li>删除 <span class="mono">content_scripts_for_all</span> 全量遍历与宿主后置过滤循环</li>
+              <li>激活判定回到宿主适配层一处，内核保持 tab 无关</li>
+              <li>可测请求数 / 响应字节 / 读盘集合</li>
+              <li>页面加载后更快腾出 <span class="mono">on_page_load</span> 任务与本地服务线程</li>
+            </ul>
+          </div>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell" data-diagram-frame>
+              <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <p class="label-xs"><span class="diagram-title">before · 先向内核要全部脚本，再在宿主丢弃未激活</span></p>
+                <p class="diagram-hint">滚轮缩放 · 拖拽平移 · 双击复位</p>
+              </div>
+              <div class="diagram-viewport">
+                <div class="diagram-stage" data-diagram-stage tabindex="0" role="group" aria-label="可缩放图示：before · 插件自动注入">
+                  <pre class="mermaid">
+flowchart LR
+  LOAD["页面 Finished<br/>on_page_load"] --> INJ["inject_for_page"]
+  INJ -->|"POST /plugin/content-scripts (无 id)"| ALL["content_scripts_for_all<br/>list + 读每个清单"]
+  ALL -->|"读盘 + 包装 evals ≤4MB"| RESP["响应全部插件"]
+  RESP --> GATE["is_activated 过滤"]
+  GATE -->|丢弃未激活| DISCARD["读盘 / 传输 / JSON 解析<br/>全部白费"]
+  GATE --> EVAL["仅激活插件 eval"]
+  classDef leak fill:#3b1220,stroke:#f87171,color:#fecaca;
+  classDef warn fill:#3a2a0a,stroke:#f59e0b,color:#fde68a;
+  classDef ok fill:#0b1120,stroke:#475569,color:#cbd5e1;
+  class DISCARD leak;
+  class ALL,RESP warn;
+  class LOAD,INJ,GATE,EVAL ok;
+                  </pre>
+                </div>
+                <div class="diagram-controls" data-diagram-controls role="toolbar" aria-label="图示缩放控制">
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-out" aria-label="缩小" title="缩小（-）">−</button>
+                  <span class="diagram-pct" data-diagram-pct>100%</span>
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-in" aria-label="放大" title="放大（+）">+</button>
+                  <span class="diagram-sep"></span>
+                  <button type="button" class="diagram-btn" data-diagram-action="fit" title="适应窗口（0 / 双击）">适应</button>
+                  <button type="button" class="diagram-btn" data-diagram-open aria-label="在灯箱中放大查看" title="在灯箱中放大查看">放大</button>
+                </div>
+              </div>
+            </div>
+            <div class="diagram-shell" data-diagram-frame>
+              <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <p class="label-xs"><span class="diagram-title">after · 激活闸在 HTTP 之前，只询问激活插件</span></p>
+                <p class="diagram-hint">滚轮缩放 · 拖拽平移 · 双击复位</p>
+              </div>
+              <div class="diagram-viewport">
+                <div class="diagram-stage" data-diagram-stage tabindex="0" role="group" aria-label="可缩放图示：after · 插件自动注入">
+                  <pre class="mermaid">
+flowchart LR
+  LOAD["页面 Finished"] --> GATE["active_plugins_for_tab(tab_id)"]
+  GATE -->|空| NONE["直接返回<br/>0 HTTP · 0 读盘"]
+  GATE -->|"ids=[...]"| REQ["POST /plugin/content-scripts<br/>只带激活 ids"]
+  REQ --> ONLY["对每个 id 调<br/>content_scripts_for(id, url)"]
+  ONLY --> EVAL["仅激活插件 eval"]
+  classDef deep fill:#0f172a,stroke:#34d399,stroke-width:2px,color:#ecfdf5;
+  classDef ok fill:#0b1120,stroke:#475569,color:#cbd5e1;
+  class GATE deep;
+  class LOAD,NONE,REQ,ONLY,EVAL ok;
+                  </pre>
+                </div>
+                <div class="diagram-controls" data-diagram-controls role="toolbar" aria-label="图示缩放控制">
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-out" aria-label="缩小" title="缩小（-）">−</button>
+                  <span class="diagram-pct" data-diagram-pct>100%</span>
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-in" aria-label="放大" title="放大（+）">+</button>
+                  <span class="diagram-sep"></span>
+                  <button type="button" class="diagram-btn" data-diagram-action="fit" title="适应窗口（0 / 双击）">适应</button>
+                  <button type="button" class="diagram-btn" data-diagram-open aria-label="在灯箱中放大查看" title="在灯箱中放大查看">放大</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">浏览器每打开或刷新一个网页，应用都会先问后台「所有插件里哪些要往这个页面注入脚本」，后台把每个插件的清单和脚本都读一遍、打包发回来，宿主最后才说「这个标签其实一个插件都没激活」然后全丢掉。即使只装了内置翻译插件，也会每次白白读走约 32 KB 的脚本。改完后先看当前标签激活了哪些插件：一个都没有就直接不打扰后台；有的话只问这几个，后台不再把用不上的脚本搬来搬去。</p>
+          </div>
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 桌面浏览器标签页面加载后的插件自动注入</li>
+                  <li>· 工具栏插件激活 / 取消激活与当前页立即注入</li>
+                  <li>· 插件面板 / 翻译图标与页面内去重标记</li>
+                  <li>· 浏览器模式仍为显式 <span class="mono">NOT_SUPPORTED</span> 例外</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>桌面正常路径：新标签打开 <span class="mono">https://example.com</span>（未激活任何插件），日志 / 计数确认无 <span class="mono">/plugin/content-scripts</span> 请求（改前每次 1 次、内置翻译脚本 31,892 B）。</li>
+                  <li>桌面激活路径：在页面点某插件图标激活，同标签跳到另一页，确认脚本仍注入一次；响应 / 日志只含该插件；新标签不继承激活。</li>
+                  <li>浏览器模式：插件注入入口仍返回 <span class="mono">NOT_SUPPORTED</span>，插件面板其它功能不变。</li>
+                  <li>自动化：<span class="mono">cargo test -p adl-plugin -p adl-server</span>（带 ids 的判定）+ <span class="mono">cargo test -p adlo --bins</span>（未激活不 fetch、激活集合只请求对应 id）。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+          <div class="perf-box">
+            <p class="label-xs mb-2">Performance &amp; resources</p>
+            <ul class="text-xs text-slate-300 space-y-1 list-disc ml-4">
+              <li><strong>维度：</strong>IO（清单 / 脚本读盘 + 本地 HTTP 传输）+ CPU（JSON 序列化 / 解析）。已测：内置翻译 <span class="mono">content.js</span> = 31,892 B（<span class="mono">wc -c</span>），清单 <span class="mono">matches: ["*://*/*"]</span>，内置默认启用 + 已授权 → 未激活时每次页面加载仍被读盘并随响应传输。</li>
+              <li><strong>基线 / 测量计划：</strong>用 HTTP stub 计数和字节数断言：改前无激活仍 1 次请求、含 31,892 B；改后无激活 0 次，激活 k 个只评估 k 个并只返回这些脚本。未实测墙钟毫秒，不宣称耗时数字。</li>
+              <li><strong>权衡：</strong>不再记录未激活插件的 <span class="mono">NOT_ACTIVATED</span> debug skipped；若存在无 id 返回全部插件的外部调用方需评估（当前仅 <span class="mono">inject_for_page</span> 使用 <span class="mono">None</span>，未发布阶段可删）；激活表多一次内存锁（微秒级）。</li>
+            </ul>
+          </div>
+          <div class="rounded-lg border border-amber-400/30 bg-amber-400/[0.06] px-4 py-3">
+            <p class="label-xs mb-1 text-amber-300">ADR / 规则</p>
+            <p class="text-xs text-slate-300 leading-relaxed">对齐 2026-12-05 插件设计 §6.2「内核不知道标签页」与 §6.5「页面加载自动注入前置 <span class="mono">is_activated</span>」及 ADR-0045/0046；未发布阶段无兼容层；P5 同步插件 / 浏览器架构说明。</p>
+          </div>
+        </article>
+
+        <article id="c3" class="card rounded-xl p-6 space-y-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="label-xs">03 · C3 · B-39</p>
+              <h2 class="text-2xl font-semibold text-slate-100 mt-1">工作区搜索收成单趟遍历：.gitignore 边遍历边收集、文件惰性扫描、跳过冗余 stat</h2>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <span class="badge b-strong">Strong</span>
+              <span class="t-tag">performance / locality</span>
+              <span class="t-tag">in-process</span>
+              <span class="t-tag">CPU</span>
+              <span class="t-tag">IO</span>
+            </div>
+          </div>
+          <p class="text-xs text-slate-400 mono leading-relaxed">
+            adlo/crates/workspace/src/search.rs:56-66,116-141,143-187,231-375 · crates/workspace/src/tree.rs:640-669,775-829 · crates/workspace/src/gitignore.rs:275-347 · crates/server/src/handlers/workspace.rs:699-758（只读参照：签名不变） · frontend/src/app/features/workspace-file-tree / search
+          </p>
+          <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <div class="perf-box">
+              <p class="label-xs mb-1">Problem</p>
+              <p class="text-slate-300 leading-relaxed">每次 <span class="mono">search_text</span> 先 <span class="mono">filter.matcher_for(root)</span> → <span class="mono">load_gitignore_chain</span> 递归 <span class="mono">read_dir</span> 全树找全部 <span class="mono">.gitignore</span>（除 <span class="mono">.git</span> / <span class="mono">node_modules</span> 外不剪枝），再 <span class="mono">collect_text_files</span> 第二趟全树遍历，对每个候选文件 <span class="mono">is_text_file(..., u64::MAX)</span> 再 <span class="mono">fs::metadata</span> 一次，并把最多 50k 个 <span class="mono">PathBuf</span> 具体化到 <span class="mono">Vec</span> 后才扫描——即使第一个文件就填满窗口，两趟遍历 + 全量 stat 已经跑完；<span class="mono">search_in_files</span> 同样每次重载整树 <span class="mono">.gitignore</span>。</p>
+            </div>
+            <div class="perf-box">
+              <p class="label-xs mb-1">Solution</p>
+              <p class="text-slate-300 leading-relaxed">把 <span class="mono">.gitignore</span> 收集与条目过滤合进同一次 DFS（进入目录读该目录 <span class="mono">.gitignore</span>、累积规则、剪枝被忽略目录、惰性扫描文本文件直到收满 <span class="mono">limit + 1</span> 即停）；<span class="mono">load_gitignore_chain</span> 只服务 <span class="mono">search_in_files</span> 或改为只读相关祖先；复用 <span class="mono">DirEntry::file_type</span> 去掉冗余 <span class="mono">metadata</span>；公共接口与 <span class="mono">SearchWindow</span> 契约不变。</p>
+            </div>
+          </div>
+          <div>
+            <p class="label-xs mb-2">Wins</p>
+            <ul class="grid md:grid-cols-2 gap-x-6 gap-y-1 text-sm text-slate-300 list-disc ml-4">
+              <li>每次搜索少一整趟全树 <span class="mono">read_dir</span> 遍历</li>
+              <li>去掉每个候选文件一次冗余 <span class="mono">fs::metadata</span></li>
+              <li>首文件命中即停，不再先具体化最多 50k 个 <span class="mono">PathBuf</span></li>
+              <li><span class="mono">search_in_files</span> 不再每次整树重读 <span class="mono">.gitignore</span></li>
+              <li>约 100 行遍历 / 收集逻辑收成一处（locality / depth）</li>
+              <li>公共接口不变，handler / 前端无需改</li>
+            </ul>
+          </div>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="diagram-shell" data-diagram-frame>
+              <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <p class="label-xs"><span class="diagram-title">before · 两趟全树遍历 + 每文件冗余 stat + 全量 PathBuf</span></p>
+                <p class="diagram-hint">滚轮缩放 · 拖拽平移 · 双击复位</p>
+              </div>
+              <div class="diagram-viewport">
+                <div class="diagram-stage" data-diagram-stage tabindex="0" role="group" aria-label="可缩放图示：before · workspace 搜索">
+                  <pre class="mermaid">
+flowchart LR
+  Q["search_text(query)"] --> IG["load_gitignore_chain<br/>第 1 趟：全树 read_dir 找 .gitignore"]
+  IG --> CT["collect_text_files<br/>第 2 趟：全树遍历 + 过滤"]
+  CT --> META["is_text_file(..., u64::MAX)<br/>每文件 fs::metadata"]
+  META --> VEC["Vec 最多 50k PathBuf"]
+  VEC --> SCAN["逐文件扫描<br/>命中满才停"]
+  classDef leak fill:#3b1220,stroke:#f87171,color:#fecaca;
+  classDef warn fill:#3a2a0a,stroke:#f59e0b,color:#fde68a;
+  classDef ok fill:#0b1120,stroke:#475569,color:#cbd5e1;
+  class META,VEC leak;
+  class IG,CT warn;
+  class Q,SCAN ok;
+                  </pre>
+                </div>
+                <div class="diagram-controls" data-diagram-controls role="toolbar" aria-label="图示缩放控制">
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-out" aria-label="缩小" title="缩小（-）">−</button>
+                  <span class="diagram-pct" data-diagram-pct>100%</span>
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-in" aria-label="放大" title="放大（+）">+</button>
+                  <span class="diagram-sep"></span>
+                  <button type="button" class="diagram-btn" data-diagram-action="fit" title="适应窗口（0 / 双击）">适应</button>
+                  <button type="button" class="diagram-btn" data-diagram-open aria-label="在灯箱中放大查看" title="在灯箱中放大查看">放大</button>
+                </div>
+              </div>
+            </div>
+            <div class="diagram-shell" data-diagram-frame>
+              <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <p class="label-xs"><span class="diagram-title">after · 单趟 DFS：边读规则边剪枝、惰性扫描、收满即停</span></p>
+                <p class="diagram-hint">滚轮缩放 · 拖拽平移 · 双击复位</p>
+              </div>
+              <div class="diagram-viewport">
+                <div class="diagram-stage" data-diagram-stage tabindex="0" role="group" aria-label="可缩放图示：after · workspace 搜索">
+                  <pre class="mermaid">
+flowchart LR
+  Q["search_text(query)"] --> DFS["单趟 DFS<br/>进入目录读 .gitignore 累积规则"]
+  DFS --> PRUNE{"手动忽略 / .gitignore<br/>命中？"}
+  PRUNE -->|是| SKIP["剪枝整棵子树<br/>不读其 .gitignore"]
+  PRUNE -->|否| SCAN["DirEntry.file_type 分类<br/>文本文件惰性流式扫描"]
+  SCAN --> FULL{"命中满 limit+1？"}
+  FULL -->|否| DFS
+  FULL -->|是| STOP["立即返回"]
+  classDef deep fill:#0f172a,stroke:#34d399,stroke-width:2px,color:#ecfdf5;
+  classDef ok fill:#0b1120,stroke:#475569,color:#cbd5e1;
+  class DFS deep;
+  class Q,PRUNE,SKIP,SCAN,FULL,STOP ok;
+                  </pre>
+                </div>
+                <div class="diagram-controls" data-diagram-controls role="toolbar" aria-label="图示缩放控制">
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-out" aria-label="缩小" title="缩小（-）">−</button>
+                  <span class="diagram-pct" data-diagram-pct>100%</span>
+                  <button type="button" class="diagram-btn" data-diagram-action="zoom-in" aria-label="放大" title="放大（+）">+</button>
+                  <span class="diagram-sep"></span>
+                  <button type="button" class="diagram-btn" data-diagram-action="fit" title="适应窗口（0 / 双击）">适应</button>
+                  <button type="button" class="diagram-btn" data-diagram-open aria-label="在灯箱中放大查看" title="在灯箱中放大查看">放大</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="rounded-lg bg-slate-800/40 border-l-2 border-emerald-400/50 px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-slate-500 mb-1">用大白话说</p>
+            <p class="text-sm text-slate-300 leading-relaxed">在工作区里搜文字时，后台现在先绕整棵树找一遍所有 <span class="mono">.gitignore</span>，再绕整棵树收集所有候选文件，还给每个文件多查一次大小，全收齐后才开始找内容——哪怕第一个文件就搜够了，前面的两趟整树巡游也已经跑完。仓库越大、<span class="mono">node_modules</span> 之类目录越多，每敲一个字触发的搜索就越费时间。改完后边逛边看规则、边逛边搜，搜够上限就停，不再提前把整棵树翻两遍。</p>
+          </div>
+          <div class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3">
+            <p class="text-[.65rem] uppercase tracking-wider text-emerald-400 mb-2">after 之后，请这样验</p>
+            <div class="grid md:grid-cols-2 gap-5 text-sm">
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">影响的层面 / 功能</p>
+                <ul class="text-xs text-slate-300 space-y-1">
+                  <li>· 文件面板内容搜索 / 文件内搜索与分页</li>
+                  <li>· 检索设置：手动忽略名单 + <span class="mono">.gitignore</span> 开关</li>
+                  <li>· watcher 触发后的 <span class="mono">search_in_files</span> 重算</li>
+                  <li>· 桌面（Tauri → adl-server）与浏览器预览共用服务端检索</li>
+                </ul>
+              </div>
+              <div>
+                <p class="text-xs font-semibold text-slate-300 mb-1">桌面 / 浏览器各走一遍</p>
+                <ol class="list-decimal ml-4 space-y-1 text-xs text-slate-300">
+                  <li>正常路径：大工作区（含 <span class="mono">node_modules</span> / <span class="mono">out</span>）输入简短查询，确认命中内容、分页 <span class="mono">has_more</span>、忽略规则与改前一致。</li>
+                  <li>边界：把 <span class="mono">out/</span> 写进 <span class="mono">.gitignore</span> 并在 <span class="mono">out/</span> 内放另一个 <span class="mono">.gitignore</span>，确认被忽略目录里的规则不再被读取 / 影响结果；无命中仍返回空页。</li>
+                  <li>双端：桌面与浏览器预览（HTTP <span class="mono">/workspace/search</span>）分别重复，结果逐项一致。</li>
+                  <li>自动化：<span class="mono">cargo test -p adl-workspace</span>（search / gitignore / prune）+ <span class="mono">cargo test -p adl-server</span>（既有 search handler 测试）。</li>
+                </ol>
+              </div>
+            </div>
+          </div>
+          <div class="perf-box">
+            <p class="label-xs mb-2">Performance &amp; resources</p>
+            <ul class="text-xs text-slate-300 space-y-1 list-disc ml-4">
+              <li><strong>维度：</strong>IO（全树 <span class="mono">read_dir</span> + 每候选文件 <span class="mono">fs::metadata</span>）+ CPU（遍历 / 路径分配）。代码事实：每次 <span class="mono">search_text</span> = 1 次全树 <span class="mono">.gitignore</span> walk + 1 次全树 <span class="mono">collect_text_files</span> walk + 每候选文件 1 次 metadata（<span class="mono">collect_text_files_inner:823</span> 传 <span class="mono">u64::MAX</span>）；<span class="mono">load_gitignore_chain</span> 仅跳过 <span class="mono">.git</span> / <span class="mono">node_modules</span>（<span class="mono">gitignore.rs:313-316</span>），会被忽略的 <span class="mono">out/</span>、<span class="mono">target/</span> 也照走；候选清单最多 50k 条 <span class="mono">PathBuf</span>。</li>
+              <li><strong>测量计划：</strong>在合成仓库（2k 目录 / 20k 文件 + <span class="mono">.gitignore</span> 忽略大目录）对 <span class="mono">search_text</span> 记录 <span class="mono">read_dir</span> / <span class="mono">metadata</span> 调用次数与墙钟（改前 → 改后），「首文件命中」与「无命中」两种查询各跑多次。未实测毫秒，不宣称耗时数字。</li>
+              <li><strong>权衡：</strong>单趟 DFS 需在进入目录时维护规则栈（按深度顺序求值，保持祖先前缀匹配语义）；<span class="mono">search_in_files</span> 只加载相关祖先 <span class="mono">.gitignore</span> 时需保持与现 matcher 相同的祖先排除语义（现有 gitignore 测试兜底）；不改变 <span class="mono">SearchWindow</span> / <span class="mono">MAX_COLLECTED_FILES</span> 契约。</li>
+            </ul>
+          </div>
+          <div class="rounded-lg border border-amber-400/30 bg-amber-400/[0.06] px-4 py-3">
+            <p class="label-xs mb-1 text-amber-300">ADR / 规则</p>
+            <p class="text-xs text-slate-300 leading-relaxed">对齐 ADR-0056（文件树全量展示与检索忽略分层）；公共接口 <span class="mono">search_text</span> / <span class="mono">search_text_async</span> / <span class="mono">search_in_files</span> 与 <span class="mono">SearchFilter</span> 契约不变；P5 同步 <span class="mono">docs/architecture/features/workspace-and-retrieval.md</span> 检索实现说明。</p>
+          </div>
+        </article>
+      </section>
+
+      <section id="top-recommendation" class="card rounded-xl p-6 space-y-3">
+        <p class="label-xs">Top recommendation</p>
+        <h2 class="text-2xl font-semibold text-slate-100">优先做 <a href="#c1" class="text-emerald-300 hover:underline">01 浏览器事件去重按 tab 收一份（B-22）</a></h2>
+        <p class="text-sm text-slate-300 leading-relaxed">它是本轮唯一的用户可感知正确性缺陷（重复标签 / 双宿主同页会吞地址 / 标题 / 图标事件），同时顺手清掉无界缓存与 4 把全局锁，范围集中在一个跨平台状态 module，最符合「小接口 + 大量行为」的深度方向；02（插件注入激活闸）与 03（工作区搜索单趟遍历）是独立可并行的性能 / 接缝候选，可按用户选择子集执行。</p>
+        <div class="flex flex-wrap gap-2 text-xs">
+          <a href="#c1" class="t-tag hover:border-emerald-400/60">01 B-22</a>
+          <a href="#c2" class="t-tag hover:border-emerald-400/60">02 B-23</a>
+          <a href="#c3" class="t-tag hover:border-emerald-400/60">03 B-39</a>
+        </div>
+      </section>
+    </main>
+
+    <div class="diagram-lightbox" data-diagram-lightbox hidden>
+      <div class="diagram-lightbox-panel" role="dialog" aria-modal="true" aria-labelledby="diagram-lightbox-title">
+        <header class="diagram-lightbox-head">
+          <div class="min-w-0">
+            <p class="label-xs">放大检视</p>
+            <h2 id="diagram-lightbox-title" data-diagram-lightbox-title>—</h2>
+          </div>
+          <p class="diagram-hint hidden sm:block">滚轮缩放 · 拖拽平移 · 双击复位 · Esc 关闭</p>
+          <button type="button" class="diagram-btn" data-diagram-close aria-label="关闭灯箱" title="关闭（Esc）">✕</button>
+        </header>
+        <div class="diagram-lightbox-body">
+          <div class="diagram-stage diagram-lightbox-stage" data-lightbox-stage tabindex="0" role="application" aria-label="灯箱放大画布"></div>
+          <div class="diagram-controls diagram-lightbox-controls" role="toolbar" aria-label="灯箱缩放控制">
+            <button type="button" class="diagram-btn" data-lightbox-action="zoom-out" aria-label="缩小" title="缩小（-）">−</button>
+            <span class="diagram-pct" data-lightbox-pct>100%</span>
+            <button type="button" class="diagram-btn" data-lightbox-action="zoom-in" aria-label="放大" title="放大（+）">+</button>
+            <span class="diagram-sep"></span>
+            <button type="button" class="diagram-btn" data-lightbox-action="fit" title="适应窗口（0 / 双击）">适应</button>
+            <button type="button" class="diagram-btn" data-lightbox-action="actual" title="100%">100%</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: "dark",
+        securityLevel: "loose",
+        deterministicIds: true,
+        deterministicIDSeed: "adlo-arch-2026-12-26",
+        themeVariables: {
+          background: "#0a0f1a",
+          primaryColor: "#1e293b",
+          primaryTextColor: "#e2e8f0",
+          primaryBorderColor: "#475569",
+          secondaryColor: "#0f172a",
+          tertiaryColor: "#0b1120",
+          lineColor: "#64748b",
+          edgeLabelBackground: "#0b1120",
+          clusterBkg: "#0f172a",
+          clusterBorder: "#334155",
+          actorBkg: "#1e293b",
+          actorBorder: "#475569",
+          actorTextColor: "#e2e8f0",
+          signalColor: "#94a3b8",
+          signalTextColor: "#e2e8f0",
+          labelBoxBkgColor: "#1e293b",
+          labelBoxBorderColor: "#475569",
+          noteBkgColor: "#1e293b",
+          noteTextColor: "#e2e8f0",
+          noteBorderColor: "#475569",
+          fontSize: "12px",
+          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Microsoft YaHei", monospace',
+        },
+      });
+
+      const $ = (selector, root = document) => root.querySelector(selector);
+      const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+      const lightboxEl = $("[data-diagram-lightbox]");
+      const lightboxStage = $("[data-lightbox-stage]");
+      const lightboxTitle = $("[data-diagram-lightbox-title]");
+      const lightboxPct = $("[data-lightbox-pct]");
+      let lightboxPz = null;
+      let lightboxTrigger = null;
+      let cloneSeq = 0;
+
+      function prepareSvg(svg) {
+        let vb = svg.viewBox && svg.viewBox.baseVal;
+        if (!vb || !vb.width || !vb.height) {
+          try {
+            const bb = svg.getBBox();
+            if (bb && bb.width && bb.height) svg.setAttribute("viewBox", `${bb.x} ${bb.y} ${bb.width} ${bb.height}`);
+          } catch {}
+          vb = svg.viewBox && svg.viewBox.baseVal;
+        }
+        const w = vb && vb.width ? vb.width : 800;
+        const h = vb && vb.height ? vb.height : 400;
+        svg.setAttribute("width", String(w));
+        svg.setAttribute("height", String(h));
+        Object.assign(svg.style, {
+          maxWidth: "none",
+          width: `${w}px`,
+          height: `${h}px`,
+          position: "absolute",
+          left: "0",
+          top: "0",
+          margin: "0",
+          transformOrigin: "0 0",
+          display: "block",
+          transform: "",
+          visibility: "visible",
+        });
+        return { w, h };
+      }
+
+      class PanZoom {
+        constructor(stage, { paddingX = 16, paddingY = 16, onChange, onActivate } = {}) {
+          this.stage = stage;
+          this.paddingX = paddingX;
+          this.paddingY = paddingY;
+          this.onChange = onChange;
+          this.onActivate = onActivate;
+          this.svg = null;
+          this.w = 1;
+          this.h = 1;
+          this.scale = 1;
+          this.tx = 0;
+          this.ty = 0;
+          this.minScale = 0.05;
+          this.maxScale = 8;
+          this.mode = "fit";
+          this.drag = null;
+          this._bind();
+          this.resizeObserver = new ResizeObserver(() => {
+            if (!this.svg || this.stage.clientWidth < 2 || this.stage.clientHeight < 2) return;
+            if (this.mode === "fit") this.fit();
+          });
+          this.resizeObserver.observe(stage);
+        }
+
+        _bind() {
+          const stage = this.stage;
+          stage.addEventListener("pointerdown", (event) => {
+            if (!this.svg) return;
+            if (event.pointerType === "mouse" && event.button !== 0) return;
+            if (event.target instanceof Element && event.target.closest("button, input, a, select, textarea")) return;
+            event.preventDefault();
+            if (stage.hasAttribute("tabindex")) stage.focus({ preventScroll: true });
+            try {
+              stage.setPointerCapture(event.pointerId);
+            } catch {}
+            this.drag = { id: event.pointerId, startX: event.clientX, startY: event.clientY, baseTx: this.tx, baseTy: this.ty, moved: false };
+            stage.classList.add("is-dragging");
+          });
+          stage.addEventListener("pointermove", (event) => {
+            const drag = this.drag;
+            if (!drag || drag.id !== event.pointerId) return;
+            const dx = event.clientX - drag.startX;
+            const dy = event.clientY - drag.startY;
+            if (!drag.moved && Math.hypot(dx, dy) > 3) drag.moved = true;
+            if (!drag.moved) return;
+            this.tx = drag.baseTx + dx;
+            this.ty = drag.baseTy + dy;
+            this.mode = "manual";
+            this.apply();
+          });
+          const endDrag = (event) => {
+            if (!this.drag || this.drag.id !== event.pointerId) return;
+            try {
+              stage.releasePointerCapture(event.pointerId);
+            } catch {}
+            this.drag = null;
+            stage.classList.remove("is-dragging");
+          };
+          stage.addEventListener("pointerup", endDrag);
+          stage.addEventListener("pointercancel", endDrag);
+          stage.addEventListener(
+            "wheel",
+            (event) => {
+              if (!this.svg) return;
+              event.preventDefault();
+              const rect = stage.getBoundingClientRect();
+              const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
+              const delta = Math.max(-240, Math.min(240, event.deltaY * unit));
+              this.zoomAt(Math.exp(-delta * 0.0018), event.clientX - rect.left, event.clientY - rect.top);
+            },
+            { passive: false },
+          );
+          stage.addEventListener("dblclick", (event) => {
+            if (!this.svg) return;
+            event.preventDefault();
+            this.fit();
+          });
+          stage.addEventListener("keydown", (event) => {
+            if (!this.svg) return;
+            const handled = ["+", "=", "-", "_", "0", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+            if (handled.includes(event.key)) {
+              event.preventDefault();
+              event.stopPropagation();
+              this.handleKey(event.key);
+            } else if ((event.key === "Enter" || event.key === " ") && this.onActivate) {
+              event.preventDefault();
+              event.stopPropagation();
+              this.onActivate(event);
+            }
+          });
+        }
+
+        setSvg(svg) {
+          if (!svg) return;
+          this.svg = svg;
+          const { w, h } = prepareSvg(svg);
+          this.w = w;
+          this.h = h;
+          this.drag = null;
+          this.stage.classList.remove("is-dragging");
+          this.fit();
+        }
+
+        detach() {
+          if (this.svg) this.svg.style.transform = "";
+          this.svg = null;
+          this.drag = null;
+          this.stage.classList.remove("is-dragging");
+        }
+
+        size() {
+          return { sw: this.stage.clientWidth, sh: this.stage.clientHeight };
+        }
+
+        fit() {
+          if (!this.svg) return;
+          const { sw, sh } = this.size();
+          if (sw < 2 || sh < 2) return;
+          const nextFit = Math.min((sw - this.paddingX * 2) / this.w, (sh - this.paddingY * 2) / this.h);
+          const fitScale = nextFit > 0 ? nextFit : 0.01;
+          this.minScale = Math.min(0.05, fitScale * 0.5);
+          this.maxScale = Math.max(4, fitScale * 12);
+          this.scale = fitScale;
+          this.tx = (sw - this.w * this.scale) / 2;
+          this.ty = (sh - this.h * this.scale) / 2;
+          this.mode = "fit";
+          this.apply();
+        }
+
+        apply() {
+          if (!this.svg) return;
+          this.svg.style.transform = `translate(${this.tx}px, ${this.ty}px) scale(${this.scale})`;
+          if (typeof this.onChange === "function") this.onChange(this);
+        }
+
+        clamp(value) {
+          return Math.min(this.maxScale, Math.max(this.minScale, value));
+        }
+
+        zoomAt(factor, cx, cy) {
+          if (!this.svg) return;
+          const next = this.clamp(this.scale * factor);
+          if (next === this.scale) return;
+          const k = next / this.scale;
+          this.tx = cx - (cx - this.tx) * k;
+          this.ty = cy - (cy - this.ty) * k;
+          this.scale = next;
+          this.mode = "manual";
+          this.apply();
+        }
+
+        zoomCentered(factor) {
+          const { sw, sh } = this.size();
+          this.zoomAt(factor, sw / 2, sh / 2);
+        }
+
+        actualSize() {
+          if (!this.svg) return;
+          const { sw, sh } = this.size();
+          this.scale = this.clamp(1);
+          this.tx = (sw - this.w * this.scale) / 2;
+          this.ty = (sh - this.h * this.scale) / 2;
+          this.mode = "manual";
+          this.apply();
+        }
+
+        panBy(dx, dy) {
+          if (!this.svg) return;
+          this.tx += dx;
+          this.ty += dy;
+          this.mode = "manual";
+          this.apply();
+        }
+
+        handleKey(key) {
+          if (key === "+" || key === "=") this.zoomCentered(1.25);
+          else if (key === "-" || key === "_") this.zoomCentered(0.8);
+          else if (key === "0") this.fit();
+          else if (key === "ArrowLeft") this.panBy(48, 0);
+          else if (key === "ArrowRight") this.panBy(-48, 0);
+          else if (key === "ArrowUp") this.panBy(0, 48);
+          else if (key === "ArrowDown") this.panBy(0, -48);
+        }
+      }
+
+      function cloneSvgForViewer(sourceSvg) {
+        const clone = sourceSvg.cloneNode(true);
+        const prefix = `pz${++cloneSeq}-`;
+        const idMap = new Map();
+        const nodes = [clone, ...clone.querySelectorAll("[id]")];
+        for (const node of nodes) {
+          const oldId = node.getAttribute("id");
+          if (oldId) idMap.set(oldId, prefix + oldId);
+        }
+        for (const node of nodes) {
+          const oldId = node.getAttribute("id");
+          if (oldId) node.setAttribute("id", idMap.get(oldId));
+        }
+        const rewriteRefs = (value) => {
+          let out = value.replace(/url\(\s*(['"]?)#([^)'"]+)\1\s*\)/g, (match, _quote, id) => (idMap.has(id) ? `url(#${idMap.get(id)})` : match));
+          if (/^#[^\s]+$/.test(out)) {
+            const id = out.slice(1);
+            if (idMap.has(id)) out = `#${idMap.get(id)}`;
+          }
+          return out;
+        };
+        for (const node of [clone, ...clone.querySelectorAll("*")]) {
+          for (const attr of Array.from(node.attributes)) {
+            if (attr.name === "id") continue;
+            if (attr.name === "aria-labelledby" || attr.name === "aria-describedby") {
+              const mapped = attr.value.split(/\s+/).map((token) => idMap.get(token) || token).join(" ");
+              if (mapped !== attr.value) node.setAttribute(attr.name, mapped);
+              continue;
+            }
+            if (attr.value && (attr.value.includes("url(") || attr.value.trim().startsWith("#"))) {
+              const mapped = rewriteRefs(attr.value);
+              if (mapped !== attr.value) node.setAttribute(attr.name, mapped);
+            }
+          }
+        }
+        const orderedIds = [...idMap.keys()].sort((a, b) => b.length - a.length);
+        for (const styleNode of clone.querySelectorAll("style")) {
+          let css = styleNode.textContent || "";
+          for (const oldId of orderedIds) css = css.split(`#${oldId}`).join(`#${idMap.get(oldId)}`);
+          styleNode.textContent = css;
+        }
+        clone.style.transform = "";
+        return clone;
+      }
+
+      function openLightbox(block) {
+        if (!block || !block.svg || !lightboxEl) return;
+        lightboxTrigger = block;
+        if (lightboxTitle) lightboxTitle.textContent = block.displayTitle;
+        if (lightboxPct) lightboxPct.textContent = "100%";
+        const clone = cloneSvgForViewer(block.svg);
+        lightboxStage.replaceChildren(clone);
+        lightboxEl.hidden = false;
+        document.body.classList.add("report-lightbox-open");
+        if (!lightboxPz) {
+          lightboxPz = new PanZoom(lightboxStage, {
+            paddingX: 26,
+            paddingY: 26,
+            onChange: (pz) => {
+              if (lightboxPct) lightboxPct.textContent = `${Math.round(pz.scale * 100)}%`;
+            },
+          });
+        }
+        window.requestAnimationFrame(() => {
+          if (lightboxEl.hidden) return;
+          lightboxPz.setSvg(clone);
+          lightboxPz.fit();
+          lightboxStage.focus({ preventScroll: true });
+        });
+      }
+
+      function closeLightbox({ restoreFocus = true } = {}) {
+        if (!lightboxEl || lightboxEl.hidden) return;
+        lightboxEl.hidden = true;
+        lightboxStage.replaceChildren();
+        if (lightboxPz) lightboxPz.detach();
+        document.body.classList.remove("report-lightbox-open");
+        const trigger = lightboxTrigger;
+        lightboxTrigger = null;
+        if (restoreFocus && trigger) trigger.stage.focus({ preventScroll: true });
+      }
+
+      function initLightbox() {
+        if (!lightboxEl) return;
+        lightboxEl.addEventListener("click", (event) => {
+          if (event.target === lightboxEl) closeLightbox();
+        });
+        $("[data-diagram-close]")?.addEventListener("click", () => closeLightbox());
+        for (const btn of $$("[data-lightbox-action]")) {
+          btn.addEventListener("click", () => {
+            if (!lightboxPz) return;
+            const act = btn.dataset.lightboxAction;
+            if (act === "zoom-out") lightboxPz.zoomCentered(0.8);
+            else if (act === "zoom-in") lightboxPz.zoomCentered(1.25);
+            else if (act === "fit") lightboxPz.fit();
+            else if (act === "actual") lightboxPz.actualSize();
+          });
+        }
+        window.addEventListener("keydown", (event) => {
+          if (lightboxEl.hidden) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            closeLightbox();
+          }
+        });
+      }
+
+      async function main() {
+        try {
+          await mermaid.run({ querySelector: "pre.mermaid" });
+        } catch (error) {
+          const box = document.createElement("p");
+          box.className = "rounded-lg border border-red-400/40 bg-red-900/20 px-4 py-3 text-xs text-red-200";
+          box.textContent = `Mermaid 渲染失败：${error instanceof Error ? error.message : String(error)}（需联网加载 Mermaid CDN）`;
+          $(".report-col, main")?.prepend(box);
+          return;
+        }
+        initLightbox();
+        for (const frame of $$("[data-diagram-frame]")) {
+          const stage = $("[data-diagram-stage]", frame);
+          const svg = stage && ($("pre.mermaid svg", stage) || $("svg", stage));
+          if (!stage || !svg) continue;
+          const displayTitle = $(".diagram-title", frame)?.textContent.trim() || "图示";
+          const pctEl = $("[data-diagram-pct]", frame);
+          const block = { frame, stage, svg, displayTitle };
+          const pz = new PanZoom(stage, {
+            paddingX: 16,
+            paddingY: 16,
+            onChange: (state) => {
+              if (pctEl) pctEl.textContent = `${Math.round(state.scale * 100)}%`;
+            },
+            onActivate: () => openLightbox(block),
+          });
+          block.pz = pz;
+          pz.setSvg(svg);
+          for (const btn of $$("[data-diagram-action]", frame)) {
+            btn.addEventListener("click", () => {
+              const act = btn.dataset.diagramAction;
+              if (act === "zoom-out") pz.zoomCentered(0.8);
+              else if (act === "zoom-in") pz.zoomCentered(1.25);
+              else if (act === "fit") pz.fit();
+            });
+          }
+          $("[data-diagram-open]", frame)?.addEventListener("click", () => openLightbox(block));
+          frame.dataset.diagramReady = "true";
+        }
+      }
+
+      main();
+    </script>
+  </body>
+</html>

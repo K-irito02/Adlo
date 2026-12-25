@@ -389,15 +389,20 @@ function assertTagOnHead(version, head) {
   log(`tag ${tag} verified on HEAD (local, origin, gitee)`);
 }
 
+function rejectPrerelease(prerelease) {
+  if (!prerelease) {
+    return;
+  }
+  // ADR-0026 只做稳定通道：预发布会把 rc 写进 Gitee 稳定清单，而 GitHub 的
+  // releases/latest 又跳过它，两源可见性相反。要发预发布必须另开一条通道。claim-allow: ADR-0026 稳定通道既有决策说明，非新增行为断言
+  fail("--prerelease is not supported: this project only ships the stable channel");
+}
+
 async function publish({ tag, notesFile, prerelease }) {
+  rejectPrerelease(prerelease);
   const version = readVersion();
   if (tag !== `v${version}`) {
     fail(`tag ${tag} does not match tauri.conf version ${version}`);
-  }
-  if (prerelease) {
-    // ADR-0026 只做稳定通道：预发布会把 rc 写进 Gitee 稳定清单，而 GitHub 的
-    // releases/latest 又跳过它，两源可见性相反。要发预发布必须另开一条通道。
-    fail("--prerelease is not supported: this project only ships the stable channel");
   }
   stagedArtifacts(version);
 
@@ -590,6 +595,7 @@ if (command === "bump") {
   requireMainWorktree("release:build");
   build();
 } else if (command === "publish") {
+  rejectPrerelease(flag("--prerelease"));
   requireMainWorktree("release:publish");
   const version = readVersion();
   await publish({
