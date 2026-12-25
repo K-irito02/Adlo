@@ -749,10 +749,10 @@ async fn poll_silent_meta(
 
 /// 在主线程销毁静默 WebView（按 label 定位），找不到则记 warn 提示泄漏风险。
 fn destroy_silent_webview(app: &tauri::AppHandle, tab_id: &str) {
-    // 静默 WebView 同样注册了音频处理器与历史去重表；销毁时一并清掉，
-    // 否则每个 silent_<id> 会永久留在全局 HANDLER_STORE / LAST_HISTORY_URL。
+    // 静默 WebView 同样注册了音频处理器与按 tab 事件状态；销毁时一并清掉，
+    // 否则每个 silent_<id> 会永久留在全局 HANDLER_STORE / 事件去重表与 favicon 缓存。
     adl_browser::cleanup_audio_handler(tab_id);
-    adl_browser::cleanup_history_dedup(tab_id);
+    adl_browser::forget_tab(tab_id);
     let label = silent_webview_label(tab_id);
     let app_inner = app.clone();
     if let Err(e) = app.run_on_main_thread(move || match app_inner.get_window("main") {

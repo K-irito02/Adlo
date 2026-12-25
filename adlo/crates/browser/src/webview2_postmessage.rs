@@ -25,7 +25,8 @@ mod imp {
     use windows::core::Interface;
 
     use crate::WebView2EventBridge;
-    use crate::webview2_message::shared::{POSTMESSAGE_RECEIVED_COUNT, should_emit_and_update};
+    use crate::browser_event_state::record_meta_change;
+    use crate::webview2_message::shared::POSTMESSAGE_RECEIVED_COUNT;
 
     pub fn setup_webview2_messaging(
         core: &ICoreWebView2,
@@ -142,8 +143,8 @@ mod imp {
                             let url =
                                 meta.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
-                            // Skip stale/duplicate emissions
-                            if !should_emit_and_update(&url, &title, &favicon) {
+                            // Skip stale/duplicate emissions (per tab)
+                            if !record_meta_change(&tab_id_for_handler, &url, &title, &favicon) {
                                 debug!(
                                     "[ADL-META-RECV] Method 1 (postMessage): SKIPPED (stale/duplicate) | title: {} | url: {}",
                                     title.chars().take(50).collect::<String>(),

@@ -20,10 +20,9 @@ mod imp {
     use webview2_com::take_pwstr;
     use windows::core::{IUnknown, Interface};
 
+    use crate::browser_event_state::{record_meta_change, remember_favicon};
     use crate::webview_handle::WebView2EventBridge;
-    use crate::webview2_message::shared::{
-        FAVICON_CACHE, FAVICON_CHANGED_COUNT, should_emit_and_update,
-    };
+    use crate::webview2_message::shared::FAVICON_CHANGED_COUNT;
 
     /// FaviconChanged 事件处理逻辑（从闭包提取为自由函数，降低嵌套深度）。
     ///
@@ -65,18 +64,8 @@ mod imp {
         }
         let url = if url_pwstr.is_null() { String::new() } else { take_pwstr(url_pwstr) };
 
-        // 仅「新 favicon」（较缓存旧值有变化）才补回传，配合 should_emit_and_update 去重。
-        let changed = if !url.is_empty() {
-            if let Ok(mut cache) = FAVICON_CACHE.write() {
-                let changed = cache.get(&url) != Some(&favicon);
-                cache.insert(url.clone(), favicon.clone());
-                changed
-            } else {
-                false
-            }
-        } else {
-            false
-        };
+        // 仅「新 favicon」（较缓存旧值有变化）才补回传，配合 per-tab 去重。
+        let changed = remember_favicon(tab_id, &url, &favicon);
 
         let count = FAVICON_CHANGED_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
         debug!(
@@ -86,7 +75,7 @@ mod imp {
             url.chars().take(80).collect::<String>()
         );
 
-        if changed && !url.is_empty() {
+        if changed {
             let title = {
                 let mut title_pwstr = windows::core::PWSTR::null();
                 let res = unsafe { sender.DocumentTitle(&mut title_pwstr) };
@@ -96,7 +85,7 @@ mod imp {
                     String::new()
                 }
             };
-            if !title.is_empty() && should_emit_and_update(&url, &title, &favicon) {
+            if record_meta_change(tab_id, &url, &title, &favicon) {
                 bridge.emit_meta_changed(tab_id, &title, &favicon, &url);
                 debug!(
                     "[ADL-META-RECV] Method 4 (FaviconChanged): RE-EMIT ✓ (late favicon) | title: {} | favicon: {} | url: {}",

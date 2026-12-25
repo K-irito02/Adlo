@@ -16,9 +16,8 @@ mod imp {
     use windows::core::IUnknown;
 
     use crate::WebView2EventBridge;
-    use crate::webview2_message::shared::{
-        DOCUMENT_TITLE_CHANGED_COUNT, FAVICON_CACHE, should_emit_and_update,
-    };
+    use crate::browser_event_state::meta_event_with_cached_favicon;
+    use crate::webview2_message::shared::DOCUMENT_TITLE_CHANGED_COUNT;
 
     pub fn setup_document_title_handler(
         core: &ICoreWebView2,
@@ -62,41 +61,36 @@ mod imp {
                     let url =
                         if url_pwstr.is_null() { String::new() } else { take_pwstr(url_pwstr) };
 
-                    // Look up cached favicon for this URL
-                    let favicon = if !url.is_empty() {
-                        if let Ok(cache) = FAVICON_CACHE.read() {
-                            cache.get(&url).cloned().unwrap_or_default()
-                        } else {
-                            String::new()
-                        }
-                    } else {
-                        String::new()
-                    };
-
-                    // Skip stale/duplicate emissions
-                    if !should_emit_and_update(&url, &title, &favicon) {
+                    // Resolve cached favicon and dedup under the same ledger lock.
+                    let Some(event) =
+                        meta_event_with_cached_favicon(&tab_id_for_handler, &url, &title)
+                    else {
                         debug!(
                             "[ADL-META-RECV] Method 3 (DocumentTitleChanged): SKIPPED (stale/duplicate) | title: {} | url: {}",
                             title.chars().take(50).collect::<String>(),
                             url.chars().take(80).collect::<String>()
                         );
                         return Ok(());
-                    }
+                    };
 
                     let count = DOCUMENT_TITLE_CHANGED_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
                     debug!(
                         "[ADL-META-RECV] ◄ Method 3 (DocumentTitleChanged): RECEIVED ✓ (#{}) | title: {} | favicon: {} | url: {}",
                         count,
-                        title.chars().take(50).collect::<String>(),
-                        if favicon.is_empty() { "(empty)".to_string() } else { "✓".to_string() },
-                        url.chars().take(80).collect::<String>()
+                        event.title.chars().take(50).collect::<String>(),
+                        if event.favicon.is_empty() {
+                            "(empty)".to_string()
+                        } else {
+                            "✓".to_string()
+                        },
+                        event.url.chars().take(80).collect::<String>()
                     );
 
                     bridge_for_handler.emit_meta_changed(
                         &tab_id_for_handler,
-                        &title,
-                        &favicon,
-                        &url,
+                        &event.title,
+                        &event.favicon,
+                        &event.url,
                     );
 
                     Ok(())

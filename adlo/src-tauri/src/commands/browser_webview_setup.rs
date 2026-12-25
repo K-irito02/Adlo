@@ -352,7 +352,7 @@ pub(super) fn build_webview_builder(
                 return true;
             }
             tracing::debug!(raw_url = %url.as_str(), "on_navigation: ENTER");
-            adl_browser::navigation_handler(url, &|normalized| {
+            adl_browser::navigation_handler(&tab_id_owned, url, &|normalized| {
                 tracing::debug!(normalized_url = %normalized, "on_navigation: emitting browser-url-changed");
                 let _ = app_nav.emit(
                     "digital-life://browser-url-changed",
