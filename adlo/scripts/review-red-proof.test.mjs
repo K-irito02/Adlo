@@ -1,8 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
+  buildBatchPlanFromAck,
   buildTestInvocation,
   formatLineRange,
+  isTestLikePath,
+  parseAckBatchCases,
   parseArgs,
   parseDiffHunks,
   parseRevertHunkSpec,
@@ -31,6 +37,8 @@ test("parses the red-proof test, revert list and optional filters", () => {
   assert.deepEqual(options.reverts, ["adlo/frontend/src/a.ts", "adlo/frontend/src/b.ts"]);
   assert.deepEqual(options.revertHunks, ["adlo/frontend/src/c.ts:2"]);
   assert.equal(options.base, "HEAD~1");
+  assert.equal(options.baseExplicit, true);
+  assert.equal(options.fromTestsAck, null);
   assert.equal(options.name, "covers stale echo");
   assert.equal(options.timeoutMs, 90_000);
   assert.deepEqual(parseArgs(["--help"]), {
@@ -39,9 +47,14 @@ test("parses the red-proof test, revert list and optional filters", () => {
     reverts: [],
     revertHunks: [],
     base: "HEAD",
+    baseExplicit: false,
+    fromTestsAck: null,
     name: null,
     timeoutMs: 180_000,
   });
+  const batch = parseArgs(["--from-tests-ack", ".review-diffs/tests-ack-r1-rev2.md"]);
+  assert.equal(batch.fromTestsAck, ".review-diffs/tests-ack-r1-rev2.md");
+  assert.equal(batch.baseExplicit, false);
 });
 
 test("resolves frontend and script tests with matching runner invocations", () => {
@@ -82,6 +95,124 @@ test("requires a test file and at least one revert target", () => {
     () => parseArgs(["--test", "src/a.test.ts", "--revert", "x", "--timeout", "0"]),
     /--timeout/,
   );
+  assert.throws(
+    () => parseArgs(["--test", "src/a.test.ts", "--from-tests-ack", "tests.md"]),
+    /not both/,
+  );
+});
+
+test("parses and dedupes tests-ack cases while skipping title-only renames", () => {
+  const ack = [
+    "- [x] adlo/frontend/src/a.test.ts::first case — 删掉 a.ts:1 会红",
+    "- [ ] adlo/frontend/src/b.test.ts::second (case) — 待填：删掉哪行会变红",
+    "- [x] adlo/frontend/src/c.test.ts::old title — 既有用例仅改名（断言与正文未变），无需删除性推演",
+    "- [x] adlo/frontend/src/a.test.ts::first case — duplicate ignored",
+  ].join("\n");
+  assert.deepEqual(parseAckBatchCases(ack), [
+    { test: "adlo/frontend/src/a.test.ts", name: "first case" },
+    { test: "adlo/frontend/src/b.test.ts", name: "second (case)" },
+  ]);
+  assert.equal(isTestLikePath("adlo/frontend/src/a.test.tsx"), true);
+  assert.equal(isTestLikePath("adlo/frontend/src/__tests__/helpers.ts"), true);
+  assert.equal(isTestLikePath("adlo/frontend/src/a.ts"), false);
+});
+
+test("builds a batch plan from tests-ack, manifest scope and state base", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-red-proof-batch-"));
+  try {
+    const ackPath = join(dir, "tests-ack-r1-rev2.md");
+    writeFileSync(
+      ackPath,
+      [
+        "- [ ] adlo/frontend/src/features/a.test.tsx::case one — 待填",
+        "- [x] adlo/scripts/check-a.test.mjs::case two — 删掉 check-a.mjs:3 会红",
+      ].join("\n"),
+      "utf8",
+    );
+    writeFileSync(
+      join(dir, "state-r1-rev2.json"),
+      JSON.stringify({ version: 1, base: "abc123def456", files: {} }),
+      "utf8",
+    );
+    writeFileSync(
+      join(dir, "manifest-r1-rev2.md"),
+      [
+        "# Review manifest — r1 rev2",
+        "",
+        "## Scope ownership",
+        "",
+        "### feature-a (4)",
+        "- adlo/frontend/src/features/a.tsx",
+        "- adlo/frontend/src/features/a.test.tsx",
+        "- adlo/frontend/src/features/__tests__/helper.ts",
+        "- adlo/frontend/src/features/a.css",
+        "",
+        "### tooling (3)",
+        "- adlo/scripts/check-a.mjs",
+        "- adlo/scripts/check-a.test.mjs",
+        "- adlo/crates/demo/src/lib.rs",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const plan = buildBatchPlanFromAck({ ackPath });
+    assert.equal(plan.base, "abc123def456");
+    assert.equal(plan.phase, "r1");
+    assert.equal(plan.rev, 2);
+    assert.deepEqual(
+      plan.cases.map((entry) => ({
+        test: entry.test,
+        name: entry.name,
+        reverts: entry.reverts,
+        revertHunks: entry.revertHunks,
+      })),
+      [
+        {
+          test: "adlo/frontend/src/features/a.test.tsx",
+          name: "case one",
+          reverts: ["adlo/frontend/src/features/a.tsx", "adlo/frontend/src/features/a.css"],
+          revertHunks: [],
+        },
+        {
+          test: "adlo/scripts/check-a.test.mjs",
+          name: "case two",
+          reverts: ["adlo/scripts/check-a.mjs"],
+          revertHunks: [],
+        },
+      ],
+    );
+
+    const explicit = buildBatchPlanFromAck({
+      ackPath,
+      explicitBase: "HEAD~1",
+      reverts: ["adlo/frontend/src/features/a.tsx"],
+      revertHunks: ["adlo/scripts/check-a.mjs:2-3"],
+    });
+    assert.equal(explicit.base, "HEAD~1");
+    for (const entry of explicit.cases) {
+      assert.deepEqual(entry.reverts, ["adlo/frontend/src/features/a.tsx"]);
+      assert.deepEqual(entry.revertHunks, ["adlo/scripts/check-a.mjs:2-3"]);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("batch plan fails early when manifest ownership cannot resolve a test", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-red-proof-batch-missing-"));
+  try {
+    const ackPath = join(dir, "tests-ack-r1-rev1.md");
+    writeFileSync(ackPath, "- [ ] adlo/frontend/src/unowned.test.ts::lost — 待填\n", "utf8");
+    writeFileSync(
+      join(dir, "manifest-r1-rev1.md"),
+      ["## Scope ownership", "", "### other (1)", "- adlo/frontend/src/other.ts"].join("\n"),
+      "utf8",
+    );
+    assert.throws(() => buildBatchPlanFromAck({ ackPath }), /cannot find .*scope ownership/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("parses hunk index and new-file line range selectors", () => {

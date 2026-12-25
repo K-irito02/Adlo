@@ -234,8 +234,10 @@ async function main() {
   const own = ownCdpContext(adloRoot);
   const verdict = evaluateCdpOwnership({
     pageUrl: page.url,
+    cdpPort: options.port,
     ownOwner: own.owner,
     ownDevPort: own.devPort,
+    ownCdpPort: own.cdpPort,
     allowForeign: options.allowForeign,
   });
   if (!verdict.ok) {

@@ -32,9 +32,23 @@
  * 那一轮 R1 的 9 个 rev 里约一半只改注释措辞，触发词全是这五个（旧模式一个都没拦）。
  * 这些是「要求 + 全称」的自然语言形态；命中后改写为「当前实现…/本用例覆盖…」或加
  * `claim-allow: <证据>` 即可。
+ *
+ * 2026-12-26 细化：普通连接词在测试要求和带 hedge 的说明里不是可证伪断言：
+ * - 测试文件（`*.test.*` / `__tests__/`）里的 `SOFT_CLAIM_PATTERN` 软词是需求表述，
+ *   交给强断言词、数字断言与测试本身；强断言词与数字断言仍生效。
+ * - 带 hedge 前缀（可能/通常/一般/往往/多数…）的软词不按绝对断言处理。
+ * - `UNIFIED_CLAIM_PATTERN` 只在接动作/结果补语时算全称断言，避免「统一格式」
+ *   「统一命名」这类普通描述误报。
  */
 export const CLAIM_PATTERN =
-  /必然|总是|永远|从不|唯一|(?<!单)一定|不可达|不会走到|不会|不得|必须|统一|同量级|所有[^，。；]*都|全部[^，。；]*都|都会|一律|always|never|unreachable|只此一|仅此一|只有这一|完全一致|逐值一致|逐句一致|逐条一致|同尺寸|同宽|同高|恒为|恒等于|最多\s*(?:\d+|[一二三四五六七八九十两]+)\s*(?:行|处|个|条)|至多\s*(?:\d+|[一二三四五六七八九十两]+)\s*(?:行|处|个|条)/i;
+  /必然|总是|永远|从不|唯一|(?<![单不])一定|不可达|不会走到|同量级|一律|always|never|unreachable|只此一|仅此一|只有这一|完全一致|逐值一致|逐句一致|逐条一致|同尺寸|同宽|同高|恒为|恒等于|最多\s*(?:\d+|[一二三四五六七八九十两]+)\s*(?:行|处|个|条)|至多\s*(?:\d+|[一二三四五六七八九十两]+)\s*(?:行|处|个|条)/i;
+
+const SOFT_CLAIM_PATTERN = /不会|不得|必须|都会|所有[^，。；]*都|全部[^，。；]*都/;
+const UNIFIED_CLAIM_PATTERN = /统一(?=\s*(?:为|成|走|用|由|经|通过|使用|调用|在|带|加|接入))/;
+const TEST_PATH_PATTERN =
+  /(?:(?:^|\/)__tests__\/|\.(?:test|spec)\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$)/i;
+const HEDGE_PREFIX =
+  /(?:可能|通常|一般|往往|有时|多数|大多|大概|基本|应该|容易|或许|也许)[^，。；]{0,12}$/;
 
 /** 「数字断言」：注释/文案里的计数容易随代码漂移，与绝对断言同等门控。 */
 export const NUMERIC_CLAIM_PATTERN =
@@ -92,15 +106,54 @@ export function commentLineNumbers(content) {
 }
 
 /** `absolute` | `numeric` | `null`；`claim-allow` 行返回 null。 */
-export function claimKind(text) {
+export function claimKind(text, options = {}) {
+  return detectClaim(text, options)?.kind ?? null;
+}
+
+function isTestPath(file) {
+  return TEST_PATH_PATTERN.test(String(file ?? "").replace(/\\/g, "/"));
+}
+
+function softClaimMatch(text, { file = "" } = {}) {
+  const inTestFile = isTestPath(file);
+  for (const pattern of [SOFT_CLAIM_PATTERN, UNIFIED_CLAIM_PATTERN]) {
+    const scanner = new RegExp(
+      pattern.source,
+      pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`,
+    );
+    for (const match of text.matchAll(scanner)) {
+      const word = match[0];
+      const prefix = text.slice(0, match.index ?? 0);
+      if (HEDGE_PREFIX.test(prefix)) {
+        continue;
+      }
+      // Test comments state requirements (e.g. reset button stays enabled); normative soft
+      // words belong to test assertions, not absolute claims about production behavior.
+      // Strong claim words and numeric assertions still apply to test files.
+      if (inTestFile) {
+        continue;
+      }
+      return word;
+    }
+  }
+  return null;
+}
+
+function detectClaim(text, options = {}) {
   if (text.includes(CLAIM_ALLOW_MARKER)) {
     return null;
   }
-  if (CLAIM_PATTERN.test(text)) {
-    return "absolute";
+  const absolute = CLAIM_PATTERN.exec(text);
+  if (absolute) {
+    return { kind: "absolute", match: absolute[0] };
   }
-  if (NUMERIC_CLAIM_PATTERN.test(text)) {
-    return "numeric";
+  const soft = softClaimMatch(text, options);
+  if (soft) {
+    return { kind: "absolute", match: soft };
+  }
+  const numeric = NUMERIC_CLAIM_PATTERN.exec(text);
+  if (numeric) {
+    return { kind: "numeric", match: numeric[0] };
   }
   return null;
 }
@@ -112,16 +165,8 @@ export function claimKind(text) {
  * 实测被阻三次（分别命中绝对断言词表的三个不同条目），每次都要肉眼比对词表。
  * 这里把触发片段一并给出，报错直接可操作。
  */
-export function claimMatch(text) {
-  if (text.includes(CLAIM_ALLOW_MARKER)) {
-    return null;
-  }
-  const absolute = CLAIM_PATTERN.exec(text);
-  if (absolute) {
-    return absolute[0];
-  }
-  const numeric = NUMERIC_CLAIM_PATTERN.exec(text);
-  return numeric ? numeric[0] : null;
+export function claimMatch(text, options = {}) {
+  return detectClaim(text, options)?.match ?? null;
 }
 
 /**
@@ -163,7 +208,7 @@ export function parseDiffClaims(diffText, file, fileContent = null) {
           }
         }
       }
-      const kind = commentLine ? claimKind(text) : null;
+      const kind = commentLine ? claimKind(text, { file }) : null;
       if (kind) {
         hits.push({ file, line: newLine, text: text.trim(), kind });
       }
@@ -180,7 +225,7 @@ export function scanFileClaims(content, file) {
   const hits = [];
   const commentLines = commentLineNumbers(content);
   content.split(/\r?\n/).forEach((text, index) => {
-    const kind = commentLines.has(index + 1) ? claimKind(text) : null;
+    const kind = commentLines.has(index + 1) ? claimKind(text, { file }) : null;
     if (kind) {
       hits.push({ file, line: index + 1, text: text.trim(), kind });
     }
@@ -223,7 +268,7 @@ export function splitDiffByFile(diffText) {
 
 /** 统一输出格式：`file:line [kind: 触发词] text`（无触发词时只写 kind）。 */
 export function formatClaim(hit) {
-  const word = claimMatch(hit.text);
+  const word = claimMatch(hit.text, { file: hit.file });
   const tag = word ? `${hit.kind}: ${word}` : hit.kind;
   return `${hit.file}:${hit.line} [${tag}] ${hit.text}`;
 }

@@ -57,6 +57,20 @@ test("tauri readiness requires own CDP page matching the frontend port", () => {
   assert.equal(ready.ready, true);
   assert.equal(ready.cdpPort, 9333);
   assert.equal(ready.cdpOwner, "(main)");
+  const custom = evaluateTauriReadiness({
+    marker: {
+      mode: "tauri",
+      port: 5173,
+      serverUrl: null,
+      cdpPort: 9334,
+      instanceSuffix: "terminal-wsl-demo",
+    },
+    portOpen: true,
+    cdpRows: [{ port: 9334, owner: "(main)", sampleUrl: "http://127.0.0.1:5173/" }],
+  });
+  assert.equal(custom.ready, true);
+  assert.equal(custom.cdpPort, 9334);
+  assert.equal(custom.cdpOwner, "terminal-wsl-demo");
 
   // CDP port open but belongs to another worktree / not loaded yet: still not ready.
   const foreign = evaluateTauriReadiness({

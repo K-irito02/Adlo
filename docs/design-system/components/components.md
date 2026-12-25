@@ -177,15 +177,18 @@ tokens `--status-badge-*` in `frontend/src/styles/themes.css`; guards in
 - Two layers: `.adl-settings-status--compact`（行标题内的 10px 胶囊）使用专用 `--status-badge-*`
   与 1px inset 描边；非 compact 的句级状态块（存储迁移失败、后端离线等）继续用 `--pastel-*`，
   不加描边，避免高饱和色块压过正文。
-- 紧凑色板按亮/暗两套定义；文字对比 ≥4.5，底色与 `--surface-raised` 卡片对比 ≥1.25（旧 pastel
-  仅 1.11–1.15，用户反馈“糊在卡片里”）。改色必须同时跑 `settings-status-badge.test.ts`。
+- 紧凑色板按亮/暗两套定义；`settings-status-badge.test.ts` 自动枚举主题里的全部
+  `--status-badge-*`（含 purple），并复算/断言注释记录的当前实测最低下限（亮色文字
+  ≥6.49、底/卡 ≥1.40；暗色文字 ≥7.18、底/卡 ≥1.37；叠加 WCAG AA ≥4.5 与卡片分离
+  ≥1.25 底线）。新增色值或改 token 必须保持两套对称与对比度，并同步注释/本文档下限。
 - **特异性陷阱**：通用 `.adl-settings-row__label > .adl-settings-row__label-text span` 是 0-2-1，
   会压过徽章 tone 色（0-2-0）。不要给通用规则加 `:not(.adl-settings-status)`（会升到 0-3-1，
   并压掉 DSH/OpenCode 为 0-2-1 写的 0-3-0 摘要提示）。正确做法是保持通用规则原样，把 color 改为
   `var(--adl-row-label-color, var(--text-primary))`；紧凑徽章的 tone 规则（0-2-0）只设背景与
   `--adl-row-label-color: var(--status-badge-*-fg)`。不需要四类选择器，也不会抬高通用规则特异性。
 - 不要把 `--status-badge-*` 用于长文本状态块；它的饱和度只为 10px 胶囊设计。
-- 紧凑色板包含 success / info / warning / danger / purple（终端设置组同名重复计数胶囊使用 `--status-badge-purple-*`），新增色值同样需保持亮暗两套的文字与卡片对比并补守卫复算。
+- 紧凑色板包含 success / info / warning / danger / purple（终端设置组同名重复计数胶囊使用
+  `--status-badge-purple-*`），新增色值同样需保持亮暗两套的文字与卡片对比并自动纳入守卫复算。
 
 ## Row refresh（行级刷新·悬停显现）
 

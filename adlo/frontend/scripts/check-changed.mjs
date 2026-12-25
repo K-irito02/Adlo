@@ -10,7 +10,9 @@
  * 用法：node scripts/check-changed.mjs [--base <ref>] [--skip-tests] [--tests-only] [--fix]
  * 修复循环可传 `--base HEAD` 只查本轮改动；已提交的审查用 `--base merge-base`
  * （脚本会在 base=HEAD 且工作区无改动时直接失败，避免门禁假绿）。
- * 只跑 lint/format/typecheck，落盘前再跑一次不带该参数的全量受影响范围。
+ * `--fix` 对改动文件同步执行 eslint --fix 与 prettier --write，并顺带跑注释断言门禁
+ * （秒级暴露措辞问题，避免等完整门禁或审查轮次才报）。
+ * 只跑 lint/format/typecheck，落盘前再跑一次不带 `--fix` 的完整受影响范围。
  * `--tests-only` 复用同一变更集，只跑 `vitest related` / CSS 样式锁（几十秒到数分钟，
  * 随变更面）：审查循环每个 rev 派发前用它把「生产签名变化导致相关用例失效」挡在复审
  * 之前（2026-12-13 实测：失效用例拖到完整门禁才暴露，多耗两轮复审）。
@@ -424,20 +426,40 @@ if (options.testsOnly) {
 
 // `lint:changed:fix`：只修本轮改动文件，避免 `eslint . --fix` 顺手改写无关
 // 配置（2026-11-15 实测：仓库级 lint:fix 改写了 vite.config.ts，只能手工还原）。
+// 同时跑 eslint --fix + prettier --write，并提前验证注释断言（如修复轮触发
+// comment-claims，这里秒级失败，不必等完整 check:changed）。
 if (options.fix) {
-  if (lintable.length === 0) {
-    console.log('[check:changed] --fix: no lintable changed files');
-    process.exit(0);
-  }
   if (lintable.length > 100) {
     console.error(
       '[check:changed] --fix refused: >100 changed lintable files; fix in batches or use the full lint:fix intentionally',
     );
     process.exit(1);
   }
+  if (prettierable.length > 100) {
+    console.error(
+      '[check:changed] --fix refused: >100 changed prettier files; fix in batches instead of formatting the whole tree',
+    );
+    process.exit(1);
+  }
+  if (lintable.length === 0 && prettierable.length === 0) {
+    console.log('[check:changed] --fix: no lintable or prettierable changed files');
+    process.exit(0);
+  }
+  if (lintable.length > 0) {
+    run(
+      `eslint --fix (${lintable.length} files)`,
+      `npx eslint --fix --no-warn-ignored ${lintable.map(quote).join(' ')}`,
+    );
+  }
+  if (prettierable.length > 0) {
+    run(
+      `prettier --write (${prettierable.length} files)`,
+      `npx prettier --write ${prettierable.map(quote).join(' ')}`,
+    );
+  }
   run(
-    `eslint --fix (${lintable.length} files)`,
-    `npx eslint --fix --no-warn-ignored ${lintable.map(quote).join(' ')}`,
+    'comment claims (new code comments)',
+    `node ../scripts/check-comment-claims.mjs --base ${quote(base)}`,
   );
   console.log('[check:changed] fix done; rerun check:changed without --fix');
   process.exit(0);

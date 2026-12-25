@@ -48,6 +48,41 @@ test("catches the wording that cost the 2026-12-13 review rounds", () => {
   assert.equal(claimKind("// sentinel 必须在 terminated 之前到达"), "absolute");
 });
 
+test("keeps ordinary description wording out of the absolute-claim gate", () => {
+  // 2026-12-26 retro：普通连接词/测试要求词反复误伤门禁。测试文件里的要求词、
+  // hedge 前缀（可能/通常…）和「统一格式」这类普通搭配不是可证伪断言。
+  assert.equal(
+    claimKind("// 恢复按钮不得切换为禁用", {
+      file: "adlo/frontend/src/app/features/terminal-settings/TerminalSettings.test.tsx",
+    }),
+    null,
+  );
+  assert.equal(
+    claimKind("// 所有入口都必须走该校验", { file: "adlo/frontend/src/a.test.ts" }),
+    null,
+  );
+  assert.equal(
+    claimKind("// 可能都会触发 mousedown", { file: "adlo/frontend/src/menuSurface.tsx" }),
+    null,
+  );
+  assert.equal(claimKind("// 可能存在多条路径都会触发"), null);
+  assert.equal(claimKind("// 统一格式与命名"), null);
+  assert.equal(claimKind("// 这个值不一定会命中缓存"), null);
+  // 强断言词与生产代码的软断言仍拦截。
+  assert.equal(
+    claimKind("// 唯一入口不得切换", { file: "adlo/frontend/src/a.test.ts" }),
+    "absolute",
+  );
+  assert.equal(
+    claimKind("// 生产分支不得越过该值", { file: "adlo/frontend/src/a.ts" }),
+    "absolute",
+  );
+  assert.equal(
+    claimKind("// 所有请求都经过该校验", { file: "adlo/frontend/src/a.ts" }),
+    "absolute",
+  );
+});
+
 test("keeps provable-by-shape wording out of the net", () => {
   // `同构` 是架构对称描述，不是可证伪取值；`最多等待 N ms` 是超时预算，不是行数上限。
   assert.equal(claimKind("// 与 DSH 块同构"), null);

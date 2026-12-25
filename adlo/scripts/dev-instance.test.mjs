@@ -134,4 +134,12 @@ test("dev scripts wire ownership and status helpers", () => {
   assert.match(runProject, /isExeLocked\(serverDevExePath\)/);
   assert.match(runProject, /dev:preview -- --ephemeral/);
   assert.match(runProject, /devStopHint\(\)/);
+  // 自定义实例的显式 CDP 端口必须透传并写入 marker，dev:status 据此归属。
+  assert.match(runProject, /explicitCdpPort\(process\.env\)/);
+  assert.match(runProject, /appEnv\.ADL_WEBVIEW_DEBUG_PORT = cdpPort/);
+  assert.match(runProject, /cdpPort: cdpPort/);
+  assert.match(runProject, /instanceSuffix: instance\.suffix/);
+  assert.match(status, /ownCdpContext\(adloRoot\)/);
+  assert.match(status, /evaluateCdpRowOwnership\(row, ownershipOptions\)/);
+  assert.match(status, /marker 的 cdpPort\/port\/instanceSuffix/);
 });

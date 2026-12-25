@@ -17,7 +17,7 @@ alwaysApply: false
 | `pnpm run dev:preview` | 浏览器预览 + 预构建 `adl-server`（应用壳可完整挂载；Agent `ui-probe` / 真实 `app` 域验证首选）；并行/临时验证加 `-- --ephemeral`：复制预构建 sidecar 到临时目录并使用临时 data dir，不占 `target/debug/adl-server.exe`、不污染持久 dev 数据 |
 | `pnpm run dev:tauri` | Tauri 桌面应用 |
 | `pnpm run dev:both` | 同时启动 Tauri + 浏览器 Vite 页（浏览器侧无 `VITE_ADL_SERVER_URL`，仅 preview/mock 回退；真实双端验证用 `dev:tauri` 与 `dev:preview` 分开跑） |
-| `pnpm run dev:status` | 列出本机各工作树实例（端口 / 令牌 / PID / 后端） |
+| `pnpm run dev:status` | 列出本机各工作树实例（端口 / 令牌 / PID / 后端）与 CDP 归属；本实例按 marker 的 cdpPort/port/instanceSuffix 识别（自定义 `ADL_INSTANCE_ID` 实例也能正确标注） |
 | `pnpm run dev:stop` | 停止本工作树的 dev 实例，释放 `target/debug` 构建产物锁 |
 | `pnpm run demo:heavy:start\|refresh\|stop` | 重型差异演示：`start` 从 HEAD 生成演示 lockfile，`refresh` 在 pnpm 自动修复后重新应用，`stop` 还原；只改 `adlo/pnpm-lock.yaml`，非演示改动时拒绝覆盖 |
 | `pnpm run prototype:serve` / `prototype:stop` | 起/停原型静态服务（根目录 `adlo/frontend/`；端口按工作树派生：主工作树 5200，`slot-N` → 5200+N，被占硬失败不放宽，`ADL_PROTOTYPE_PORT` 可覆盖）；运行登记写 `adlo/.adl-instance/prototype-server.json`，`dev:status` 显示、`dev:stop` 一并停止 |
@@ -114,7 +114,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | 渲染取证   | `ADL_WEBVIEW_DEBUG_PORT=9333 pnpm dev:tauri` → CDP（`/json/list`、`Page.captureScreenshot`、`Runtime.evaluate`；外部 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 会被覆盖）。正式版默认关；让用户复现时加 `ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` 并设同端口后重启。终端专题见 [terminal.md](../../docs/architecture/features/terminal.md#调试入口) |
 | 驱动已运行窗口 | `node scripts/cdp-eval.mjs --port <cdp> --file <js>`（支持 async IIFE/await，可在同一文件里做完「改尺寸 → 等 → 读状态」；另有 `--expr` / `--hover` / `--drag-*`）。复现或驱动已运行实例时用它，不要自建 CDP 客户端；脚本会校验页面归属，连到别的工作树页面默认拒绝（确需跨工作树用 `--allow-foreign`） |
 | 计算样式/主题 | `node scripts/ui-probe.mjs --url <预览地址> --selector <css> --props <属性>`（亮暗两套；见 `.agents/rules/desktop-ui-verification.md`） |
-| CDP 归属   | **连 CDP 前先跑 `pnpm run dev:status`**：它列出每个 CDP 端口的 `owner`（`(main)` / `slot-N`）与页面 URL。端口按工作树派生（主工作树 9333，slot-N → 9333+N），显式设 `ADL_WEBVIEW_DEBUG_PORT` 时仍可能撞；探到别的工作树会表现为「插件清单为空」「标签页不存在」这类假象。主工作树与运行中的安装版共用 `%APPDATA%\com.adlo.app` WebView2 profile 时 CDP 可能不监听：桌面验证请成对设 `ADL_INSTANCE_ID=<临时名>` + `ADL_WEBVIEW_DEBUG_PORT=<空闲端口>` 隔离（自定义实例未显式设 CDP 端口时启动器会自动从 9333 起挑空闲端口） |
+| CDP 归属   | **连 CDP 前先跑 `pnpm run dev:status`**：它列出每个 CDP 端口的 `owner`（`(main)` / `slot-N` / 自定义实例 suffix）与页面 URL。端口按工作树派生（主工作树 9333，slot-N → 9333+N），显式设 `ADL_WEBVIEW_DEBUG_PORT` 会原样透传并写入实例 marker（不再被派生值覆盖）；探到别的工作树会表现为「插件清单为空」「标签页不存在」这类假象。主工作树与运行中的安装版共用 `%APPDATA%\com.adlo.app` WebView2 profile 时 CDP 可能不监听：桌面验证请成对设 `ADL_INSTANCE_ID=<临时名>` + `ADL_WEBVIEW_DEBUG_PORT=<空闲端口>` 隔离（自定义实例未显式设 CDP 端口时启动器会自动从 9333 起挑空闲端口） |
 | 网络预检   | `pnpm run probe:net`（长操作前确认 Gitee/GitHub 的 API 与 git 端点可达） |
 | 剪贴板 E2E | `pnpm run test:clipboard-e2e`（会写系统剪贴板，手工触发；断言 `clip.exe` ×N 全部入库） |
 | 浏览器后端 | `frontend/dev/previewWorkspaceService/`（`logging.ts` → `writeDebugLogs`）                       |
@@ -132,7 +132,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm --dir frontend run coverage` | 前端覆盖率收集 |
 | `pnpm --dir frontend run typecheck` | 前端类型检查 |
 | `pnpm --dir frontend run typecheck:dev` | 前端 dev 工具链类型检查（CI 门禁） |
-| `pnpm --dir frontend run lint` | 前端 Lint 检查（**修复用 `lint:changed:fix`，只改本轮改动文件**；仓库级 `lint:fix` 仅用于显式全量清理，会改写无关配置） |
+| `pnpm --dir frontend run lint` | 前端 Lint 检查（**修复用 `lint:changed:fix`，只改本轮改动文件，同步跑 eslint --fix + prettier --write + 注释断言门禁**；仓库级 `lint:fix` 仅用于显式全量清理，会改写无关配置） |
 | `pnpm --dir frontend run format:check` | 前端格式检查（修复用 `format`；`format` 带 `--log-level warn`，只报异常不逐文件刷屏） |
 | `pnpm --dir frontend run check:i18n` | 前端 i18n 覆盖检查（CI 门禁） |
 | `pnpm --dir frontend run check:changed` | 受影响范围门禁：按 `changed-gate-plan.mjs` 的类别门控只跑与 ts/css/docs/rust/mjs 改动相关的检查（与 pre-commit 同一分类器）；前端 + 自动带 Rust 受影响 crate 的 fmt/clippy/test，`--base` 透传全部 diff 门禁 |
@@ -144,15 +144,15 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm run check:static` | 前端静态门禁全套（lint / typecheck / i18n / glossary / dead-code / gen:check；等价于 `pnpm --dir frontend run check:static`） |
 | `pnpm run check:fast` | 秒级前置（changed-scope）：注释断言 + 死代码（含类型重导出/测试文件/既有死导出）+ 新 Rust `pub` 文档 + 脚本 lint；写完注释/新导出先跑它，再跑 `check:review` / 定向测试 |
 | `pnpm --dir frontend run check:slice` | 未提交的修复循环只查本轮改动（= `check:changed --base HEAD --skip-tests`）；已提交/checkpoint 后用 `check:review` 或 `check:changed --base merge-base`（base=HEAD 且工作区无改动会直接失败） |
-| `pnpm run check:comment-claims` | 新增代码注释里的绝对/计数断言（`唯一`/`总是`/`只此一处`/`完全一致`/`同尺寸`/`最多 N 行`…）；行尾 `claim-allow: <证据>` 放行，`check:changed` 自动执行 |
+| `pnpm run check:comment-claims` | 新增代码注释里的绝对/计数断言（`唯一`/`总是`/`只此一处`/`完全一致`/`同尺寸`/`最多 N 行`…）；测试文件软词、hedge 前缀与普通「统一格式」搭配不误报；行尾 `claim-allow: <证据>` 放行，`check:changed` 与 `lint:changed:fix` 自动执行 |
 | `pnpm run check:ui-manual` | `docs/operations/ui-manual/**` 里的 CSS 选择器必须仍存在于样式表（29 个手册文件，`check:repo` 自动执行）。脚本真名 `scripts/check-ui-manual-selectors.mjs` |
 | `pnpm run check:ui-evidence -- --base merge-base` | CSS 改动证据门禁：diff 含 `frontend/src/**/*.css`（排除 generated vendor）时，变更的进度文件必须含 `ui-probe` / `getComputedStyle` 证据，或有 `ui-evidence-allow: <理由>`；`check:changed` 在 CSS 改动时自动执行 |
 | `pnpm run check:css-guard-tests` | CSS 守卫测试静态约束：读 `.css` 的 `styles/**/*.test.ts` 与 `*.css.test.ts` 必须声明 `@vitest-environment`、引用 `styles/testing/cssRules.ts` 且不得本地重定义其导出的提取器；`check:repo` / pre-commit / `check:changed` 自动执行 |
-| `pnpm run check:rust-platform-cfg` | 私有顶层 Rust helper 只被 `#[cfg(windows)]` / `#[cfg(test)]`（或等价 cfg）区域调用时必须自带匹配的 `#[cfg(...)]`；`check:repo` / pre-commit / `check:changed` 自动执行 |
+| `pnpm run check:rust-platform-cfg` | 私有顶层 Rust helper 只被 `#[cfg(windows)]` / `#[cfg(test)]`（或等价 cfg）区域调用时必须自带匹配的 `#[cfg(...)]`；跟踪任意缩进层级的嵌套 cfg 块（如函数体内的 `#[cfg(windows)] { ... }`）；`check:repo` / pre-commit / `check:changed` 自动执行 |
 | `pnpm run check:rust-pub-docs -- --base <ref>` | 本次新增的 Rust `pub` 条目必须带 `///` 文档说明领域/消费方；pre-commit、`check:review`、`check:changed` 与 `check:repo` 自动执行 |
 | `pnpm run check:glossary` | `GLOSSARY.md` 结构 + 术语定义里不得出现实现细节/路径 token/强调记号（`check:repo` 自动执行） |
-| `pnpm run review:snapshot -- --rev <N> [--scopes <json>]` | P4 审查快照：每文件 diff + manifest + claims + `state-<phase>-rev<N>.json`；`--scopes` 生成 scope 归属；省略时若有既有 scopes 文件复用，否则使用内置默认 scope 预设 |
-| `pnpm run review:red-proof -- --test <test-file> (--revert <source-file> \| --revert-hunk <file>:<hunk\|start-end>)` | 删除性推演：在隔离临时副本中回退选中源文件/差异 hunk 后跑单用例，要求失败（RED）；不改活工作树、不持锁可与其它门禁并行，输出实际回退行范围 |
+| `pnpm run review:snapshot -- --rev <N> [--scopes <json>]` | P4 审查快照：每文件 diff + manifest + claims + `state-<phase>-rev<N>.json`；省略 `--base` 时工作区有未提交改动自动按 HEAD（只审本轮未提交差异，提交后/需含分支提交时显式传 `--base`），干净工作区才回落 merge-base；`--scopes` 生成 scope 归属；省略时若有既有 scopes 文件复用，否则使用内置默认 scope 预设 |
+| `pnpm run review:red-proof -- --test <test-file> (--revert <source-file> \| --revert-hunk <file>:<hunk\|start-end>)` 或 `-- --from-tests-ack <tests-ack-r1-revN.md>` | 删除性推演：在隔离临时副本中回退选中源文件/差异 hunk 后跑单用例，要求失败（RED）；`--from-tests-ack` 批量跑 ack 内全部用例，默认按同目录 manifest scope 自动回退非测试源文件（base 取 state JSON），也可用 `--revert`/`--revert-hunk` 覆盖；不改活工作树、不持锁可与其它门禁并行，输出实际回退行范围 |
 | `node adlo/scripts/cleanup-retro-artifacts.mjs [--apply]`（workdir 仓库根） | P6 清理：干跑/执行两处 `.adl-logs` 超龄与 `debug-logs*`、保留最新 `adl-server-logs*.txt`、根 `test-artifacts` 超 3 天、`.playwright-cli/`；可选 `--temp-dir` + `--temp-prefix` 清本会话 Temp 产物 |
 | 多候选分支的设计审查 | 提示词先给 `git diff --stat <base>...HEAD` + 候选→提交/文件表，或直接用上面的 `--scopes` 派生范围 | 大 diff 上子代理会自行重建范围并漏掉部分提交（2026-12-15 retro）；不要把 20+ 提交的 diff 丢给子代理让它自己找边界 |
 | `pnpm run review:report -- create <path> --scope <s> --phase <r1\|r2> --rev <N>` | 建审查报告骨架（子代理只在骨架上填空）；`-- check <path>` 校验物证 |

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  explicitCdpPort,
   hasHostFlag,
   hasPortFlag,
   hostFromArgs,
@@ -41,6 +42,13 @@ test("unknown worktree names get no fixed CDP derivation (launcher picks a free 
   // 启动器会从基准端口起挑一个空闲端口。
   assert.equal(preferredCdpPort("session-2"), undefined);
   assert.equal(preferredCdpPort("pr-42"), undefined);
+});
+
+test("explicit ADL_WEBVIEW_DEBUG_PORT wins over worktree derivation", () => {
+  assert.equal(explicitCdpPort({ ADL_WEBVIEW_DEBUG_PORT: " 9334 " }), "9334");
+  assert.equal(explicitCdpPort({ ADL_WEBVIEW_DEBUG_PORT: "" }), null);
+  assert.equal(explicitCdpPort({}), null);
+  assert.equal(explicitCdpPort({ ADL_WEBVIEW_DEBUG_PORT: "   " }), null);
 });
 
 test("only slot-N gets a derived port; other numeric suffixes could collide", () => {

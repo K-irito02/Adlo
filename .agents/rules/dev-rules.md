@@ -47,6 +47,7 @@ Agent 在完成任何代码修改、Bug 修复、新功能实现或重构后，�
 7. **安装源回退**：`pnpm install` 遇网络错误（`error 23` / `ECONNRESET`）时加 `--registry=https://registry.npmmirror.com` 重试
 8. **退出码判断**：长命令 / 测试不要用 `Select-Object` 等管道判断结果（管道会吞掉原命令退出码）；重定向到文件后读 tail，并用 `$LASTEXITCODE` 判定成败
 9. **文件操作走专用工具**：列目录用 `glob`、读文件用 `read`、文本检索用 `grep`、写文件用 `write`/`edit`；`Get-Content`、`Select-String`、`Get-ChildItem -Recurse` 会被 shell 规则拒绝并中断命令
+10. **编辑锚点**：`edit` 用短唯一锚点；大块 JSX/Rust/转义文本分步小改，勿整块复制。
 
 ## 代码修改规则
 

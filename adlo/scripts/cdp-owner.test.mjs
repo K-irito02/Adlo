@@ -1,9 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   CDP_PORT_BASE,
   evaluateCdpOwnership,
+  evaluateCdpRowOwnership,
   foreignCdpMessage,
+  ownCdpContext,
   pickOwnershipUrl,
   portFromUrl,
   probeCdp,
@@ -84,6 +89,92 @@ test("evaluateCdpOwnership accepts own pages, marker ports and unknown non-dev p
   assert.equal(
     evaluateCdpOwnership({ pageUrl: "https://example.com/", ownOwner: "slot-1" }).ok,
     true,
+  );
+  // Custom ADL_INSTANCE_ID: marker cdpPort identifies own window even when its
+  // page still looks like the main worktree's 5173 dev port.
+  const custom = evaluateCdpOwnership({
+    pageUrl: "http://127.0.0.1:5173/",
+    cdpPort: 9334,
+    ownOwner: "(unknown)",
+    ownDevPort: 5173,
+    ownCdpPort: 9334,
+  });
+  assert.equal(custom.matchesCdpPort, true);
+  assert.equal(custom.foreign, false);
+  assert.equal(custom.ok, true);
+  const customWrongPort = evaluateCdpOwnership({
+    pageUrl: "http://127.0.0.1:5173/",
+    cdpPort: 9334,
+    ownOwner: "slot-1",
+    ownDevPort: 5175,
+    ownCdpPort: 9335,
+  });
+  assert.equal(customWrongPort.foreign, true);
+});
+
+test("ownCdpContext reads marker cdpPort, instanceSuffix and dev port", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "adl-cdp-own-"));
+  try {
+    const markerDir = path.join(root, ".adl-instance");
+    fs.mkdirSync(markerDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(markerDir, "dev-instance.json"),
+      JSON.stringify({
+        mode: "tauri",
+        port: 5175,
+        cdpPort: 9334,
+        instanceSuffix: "terminal-wsl-demo",
+        launcherPid: 123,
+      }),
+      "utf8",
+    );
+    const own = ownCdpContext(root, { env: {} });
+    assert.equal(own.owner, "(unknown)");
+    assert.equal(own.label, "terminal-wsl-demo");
+    assert.equal(own.devPort, 5175);
+    assert.equal(own.cdpPort, 9334);
+    // Explicit env is honored only when the marker did not record one.
+    fs.writeFileSync(
+      path.join(markerDir, "dev-instance.json"),
+      JSON.stringify({ mode: "tauri", port: 5175, launcherPid: 123 }),
+      "utf8",
+    );
+    const fromEnv = ownCdpContext(root, { env: { ADL_WEBVIEW_DEBUG_PORT: "9340" } });
+    assert.equal(fromEnv.cdpPort, 9340);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("evaluateCdpRowOwnership labels marker-owned custom instances", () => {
+  const row = { port: 9334, owner: "(main)", sampleUrl: "http://127.0.0.1:5173/" };
+  assert.deepEqual(
+    evaluateCdpRowOwnership(row, {
+      ownCdpPort: 9334,
+      ownDevPort: 5173,
+      ownLabel: "terminal-wsl-demo",
+    }),
+    {
+      owned: true,
+      owner: "terminal-wsl-demo",
+      matchesCdpPort: true,
+      matchesDevPort: true,
+      pageDevPort: 5173,
+    },
+  );
+  assert.deepEqual(
+    evaluateCdpRowOwnership(row, {
+      ownCdpPort: 9335,
+      ownDevPort: 5175,
+      ownLabel: "slot-2",
+    }),
+    {
+      owned: false,
+      owner: "(main)",
+      matchesCdpPort: false,
+      matchesDevPort: false,
+      pageDevPort: 5173,
+    },
   );
 });
 
