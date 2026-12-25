@@ -40,10 +40,9 @@ vi.mock('@features/terminal/useTerminalPaneLayout', () => ({
 
 const t = {
   menuNewTerminal: '新建终端',
-  terminalNewTerminal: '新建终端',
   terminalBindWorkspace: '绑定工作区',
   terminalIndependent: '默认终端目录',
-  terminalShellLabel: 'Shell',
+  terminalTypeLabel: '终端类型',
   toolTerminal: '终端',
   terminalMoreActions: '更多操作',
   terminalKillProcess: '杀死进程',
@@ -158,17 +157,24 @@ beforeEach(() => {
     terminalTabsById: {},
     terminalActiveTabId: '',
     recentWorkspaces: [],
+    injectedWslProfiles: [],
+    shellSelectorProfile: 'powershell',
+    errorToasts: [],
+    toasts: [],
   });
 });
 
 afterEach(() => {
   vi.clearAllMocks();
+  delete (window as unknown as { digitalLife?: unknown }).digitalLife;
 });
 
 describe('CenterTerminalView', () => {
-  it('refId=null 时渲染终端选择器', () => {
-    renderView('c1', null);
-    expect(screen.getByRole('button', { name: /终端/i })).toBeTruthy();
+  it('refId=null 时渲染终端选择器且不显示「新建终端」卡片标题', () => {
+    const { container } = renderView('c1', null);
+    expect(screen.getByRole('button', { name: '新建终端' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '终端类型' })).toBeTruthy();
+    expect(container.querySelector('.adl-center-terminal__chooser-title')).toBeNull();
   });
 
   it('选择器创建终端：移动到中心并回填 refId', () => {
@@ -180,7 +186,7 @@ describe('CenterTerminalView', () => {
     });
 
     renderView('c1', null);
-    fireEvent.click(screen.getByRole('button', { name: /终端/i }));
+    fireEvent.click(screen.getByRole('button', { name: '新建终端' }));
 
     const s = useAppStore.getState();
     const created = s.terminalTabs.find((x) => x.location === 'center');
@@ -206,6 +212,172 @@ describe('CenterTerminalView', () => {
 
     const created = useAppStore.getState().terminalTabs.find((x) => x.location === 'center');
     expect(created?.workspaceId).toBe('ws-2');
+  });
+
+  it('terminal type is a SettingsSelect dropdown including injected WSL profiles', async () => {
+    const detectWsl = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        supported: true,
+        distros: [{ name: 'Ubuntu 24.04', version: 2, isDefault: true, duplicateCount: 1 }],
+      },
+    });
+    (window as unknown as { digitalLife?: unknown }).digitalLife = {
+      env: { detectWsl },
+      appInfo: { config: { language: 'zh-CN' } },
+    };
+    useAppStore.setState({
+      injectedWslProfiles: [{ name: 'Ubuntu 24.04', version: 2, status: 'active', inMenus: true }],
+    });
+    renderView('c1', null);
+
+    fireEvent.click(screen.getByRole('button', { name: '终端类型' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Ubuntu 24.04' }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: '终端类型' }).textContent).toContain(
+        'Ubuntu 24.04',
+      ),
+    );
+    expect(detectWsl).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '新建终端' }));
+    await vi.waitFor(() =>
+      expect(
+        useAppStore.getState().terminalTabs.find((tab) => tab.location === 'center')?.profile,
+      ).toBe('wsl:Ubuntu 24.04'),
+    );
+    expect(detectWsl).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not create a terminal or fall back to PowerShell when the selected WSL is missing', async () => {
+    const detectWsl = vi.fn().mockResolvedValue({
+      ok: true,
+      data: { supported: true, distros: [] },
+    });
+    (window as unknown as { digitalLife?: unknown }).digitalLife = {
+      env: { detectWsl },
+      appInfo: { config: { language: 'zh-CN' } },
+    };
+    useAppStore.setState({
+      shellSelectorProfile: 'wsl:CentOS 7',
+      injectedWslProfiles: [{ name: 'CentOS 7', version: 2, status: 'active', inMenus: true }],
+    });
+    useAppStore.setState({
+      centerTabs: [{ id: 'c1', kind: 'terminal', refId: null, createdAt: 1 }],
+      centerActiveTabId: 'c1',
+      terminalTabs: [],
+      terminalTabsById: {},
+      terminalActiveTabId: '',
+    });
+    renderView('c1', null);
+
+    fireEvent.click(screen.getByRole('button', { name: '新建终端' }));
+    await vi.waitFor(() =>
+      expect(useAppStore.getState().errorToasts[0]?.title).toContain('CentOS 7'),
+    );
+    expect(useAppStore.getState().terminalTabs).toHaveLength(0);
+    expect(useAppStore.getState().injectedWslProfiles[0]).toMatchObject({
+      status: 'invalid',
+      inMenus: false,
+    });
+    expect(detectWsl).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a late WSL selection guard result after switching to a built-in profile', async () => {
+    let resolveDetect!: (value: unknown) => void;
+    const detectWsl = vi.fn().mockReturnValue(
+      new Promise((resolve) => {
+        resolveDetect = resolve;
+      }),
+    );
+    (window as unknown as { digitalLife?: unknown }).digitalLife = {
+      env: { detectWsl },
+      appInfo: { config: { language: 'zh-CN' } },
+    };
+    useAppStore.setState({
+      injectedWslProfiles: [{ name: 'Ubuntu 24.04', version: 2, status: 'active', inMenus: true }],
+    });
+    renderView('c1', null);
+
+    fireEvent.click(screen.getByRole('button', { name: '终端类型' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Ubuntu 24.04' }));
+    fireEvent.click(screen.getByRole('button', { name: '终端类型' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Bash' }));
+    expect(screen.getByRole('button', { name: '终端类型' }).textContent).toContain('Bash');
+
+    await act(async () => {
+      resolveDetect({
+        ok: true,
+        data: {
+          supported: true,
+          distros: [{ name: 'Ubuntu 24.04', version: 2, isDefault: false, duplicateCount: 1 }],
+        },
+      });
+    });
+    expect(screen.getByRole('button', { name: '终端类型' }).textContent).toContain('Bash');
+    expect(screen.getByRole('button', { name: '终端类型' }).textContent).not.toContain(
+      'Ubuntu 24.04',
+    );
+  });
+
+  it('disables chooser controls and creates only once while the WSL guard is pending', async () => {
+    let resolveCreate!: (value: unknown) => void;
+    const detectWsl = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          supported: true,
+          distros: [{ name: 'Ubuntu 24.04', version: 2, isDefault: false, duplicateCount: 1 }],
+        },
+      })
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveCreate = resolve;
+        }),
+      );
+    (window as unknown as { digitalLife?: unknown }).digitalLife = {
+      env: { detectWsl },
+      appInfo: { config: { language: 'zh-CN' } },
+    };
+    useAppStore.setState({
+      injectedWslProfiles: [{ name: 'Ubuntu 24.04', version: 2, status: 'active', inMenus: true }],
+    });
+    renderView('c1', null);
+    fireEvent.click(screen.getByRole('button', { name: '终端类型' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Ubuntu 24.04' }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: '终端类型' }).textContent).toContain(
+        'Ubuntu 24.04',
+      ),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '新建终端' }));
+    const createButton = screen.getByRole('button', { name: '新建终端' }) as HTMLButtonElement;
+    expect(createButton.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '终端类型' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect((screen.getByRole('button', { name: '绑定工作区' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.click(createButton);
+    expect(detectWsl).toHaveBeenCalledTimes(2);
+    expect(useAppStore.getState().terminalTabs).toHaveLength(0);
+
+    await act(async () => {
+      resolveCreate({
+        ok: true,
+        data: {
+          supported: true,
+          distros: [{ name: 'Ubuntu 24.04', version: 2, isDefault: false, duplicateCount: 1 }],
+        },
+      });
+    });
+    expect(
+      useAppStore.getState().terminalTabs.filter((tab) => tab.location === 'center'),
+    ).toHaveLength(1);
+    expect(detectWsl).toHaveBeenCalledTimes(2);
   });
 
   it('所选工作区变为不可用后回退为「默认终端目录」（不展示裸 ID、不绑定失效工作区）', () => {

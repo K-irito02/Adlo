@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import type { RecentWorkspaceEntry } from '@shared/ipc';
 import type { CopyDict } from '@i18n';
 import type { TerminalTabState } from '@stores/slices/terminalSlice';
-import type { TerminalProfile } from '@stores/types';
 import {
   IconCheck,
   IconDelete,
@@ -26,7 +25,7 @@ import { useTerminalContextMenu } from '../terminal/useTerminalContextMenu';
 import { formatT } from '@i18n/formatT';
 import { useTerminalMenu } from './useTerminalMenu';
 
-export interface WorkspaceTerminalEntryProps {
+interface WorkspaceTerminalEntryProps {
   workspace: RecentWorkspaceEntry;
   isExpanded: boolean;
   /**
@@ -95,7 +94,7 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
     headerRef,
     menuContainerRef,
     currentProfile,
-    profileLabels,
+    profileOptions,
     defaultProfileLabel,
     handleNameClick,
     handleNameContextMenu,
@@ -301,19 +300,18 @@ export const WorkspaceTerminalEntry = React.memo(function WorkspaceTerminalEntry
                   onMouseEnter={showSubMenu}
                   onMouseLeave={hideSubMenuDelayed}
                 >
-                  {(['powershell', 'bash', 'cmd'] as TerminalProfile[]).map((profile) => (
+                  {profileOptions.map((option) => (
                     <button
-                      key={profile}
+                      key={option.value}
                       type="button"
-                      className={`adl-multitree-entry__menu-item${profile === currentProfile ? ' is-active' : ''}`}
+                      className={`adl-multitree-entry__menu-item${option.value === currentProfile ? ' is-active' : ''}`}
                       role="menuitemradio"
-                      aria-checked={profile === currentProfile}
-                      onClick={() => handleSelectDefaultProfile(profile)}
+                      aria-checked={option.value === currentProfile}
+                      title={option.label}
+                      onClick={() => handleSelectDefaultProfile(option.value)}
                     >
-                      <span className="adl-multitree-entry__menu-item-label">
-                        {profileLabels[profile]}
-                      </span>
-                      {profile === currentProfile ? (
+                      <span className="adl-multitree-entry__menu-item-label">{option.label}</span>
+                      {option.value === currentProfile ? (
                         <span className="adl-multitree-entry__menu-item-check">
                           <IconCheck size={12} decorative />
                         </span>

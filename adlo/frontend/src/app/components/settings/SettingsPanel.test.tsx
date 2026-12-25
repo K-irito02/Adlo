@@ -582,6 +582,35 @@ describe('SettingsPanel group reset', () => {
     expect(screen.queryByText('Reset settingsWorkspace?')).toBeNull();
   });
 
+  it('terminal group reset asks confirm and clears WSL profiles/default references via terminal slice', async () => {
+    const { updatePreferences, showToast } = setupStore();
+    useAppStore.setState({
+      injectedWslProfiles: [{ name: 'Ubuntu 24.04', version: 2, status: 'active', inMenus: true }],
+      defaultTerminalProfile: 'wsl:Ubuntu 24.04',
+      terminalWslResetToken: 0,
+    });
+    try {
+      renderPanel();
+      fireEvent.click(screen.getByRole('button', { name: 'Reset settingsTerminal all defaults' }));
+      expect(screen.getByText('Reset settingsTerminal?')).not.toBeNull();
+      expect(updatePreferences).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'confirm' }));
+      await waitFor(() => {
+        expect(useAppStore.getState().injectedWslProfiles).toEqual([]);
+      });
+      expect(useAppStore.getState().defaultTerminalProfile).toBe('powershell');
+      expect(useAppStore.getState().terminalWslResetToken).toBe(1);
+      expect(showToast).toHaveBeenCalledWith('settingsResetComplete', 'success');
+      expect(updatePreferences).not.toHaveBeenCalled();
+    } finally {
+      useAppStore.setState({
+        injectedWslProfiles: [],
+        defaultTerminalProfile: 'powershell',
+        terminalWslResetToken: 0,
+      });
+    }
+  });
+
   it('storage nav reset disabled only when storage aggregate reports all-default', () => {
     setupStore();
     const prevAppInfo = useAppStore.getState().appInfo;

@@ -46,12 +46,16 @@ export interface ErrorToastEntry {
   actions?: ErrorToastAction[];
   /** 可选的级别覆盖（缺省按 code/detail 推导）。 */
   level?: 'error' | 'warning' | 'info';
+  /** 可选标题覆盖（缺省按 code 映射 i18n 标题；用于需动态标题的提示卡）。 */
+  title?: string;
 }
 
-export interface ErrorToastOptions {
+interface ErrorToastOptions {
   actions?: ErrorToastAction[];
   /** 覆盖由 code 推导的级别（如推送失败即使 code=WORKSPACE_ERROR 也按 error 展示）。 */
   level?: 'error' | 'warning' | 'info';
+  /** 覆盖由 code 映射的标题（动态标题场景；未提供时保持原查表行为）。 */
+  title?: string;
 }
 
 export interface ErrorToastSlice {
@@ -161,6 +165,7 @@ export const createErrorToastSlice = (
               lastSeenAt: now,
               ...(options?.actions ? { actions: options.actions } : {}),
               ...(options?.level ? { level: options.level } : {}),
+              ...(options?.title ? { title: options.title } : {}),
             },
           ]),
         };
@@ -179,6 +184,7 @@ export const createErrorToastSlice = (
             lastSeenAt: Date.now(),
             ...(options?.actions ? { actions: options.actions } : {}),
             ...(options?.level ? { level: options.level } : {}),
+            ...(options?.title ? { title: options.title } : {}),
           }
         : {
             id,
@@ -188,6 +194,7 @@ export const createErrorToastSlice = (
             lastSeenAt: Date.now(),
             ...(options?.actions ? { actions: options.actions } : {}),
             ...(options?.level ? { level: options.level } : {}),
+            ...(options?.title ? { title: options.title } : {}),
           };
     set((state) => ({
       errorToasts: keepVisibleFirst([...state.errorToasts, entry]),

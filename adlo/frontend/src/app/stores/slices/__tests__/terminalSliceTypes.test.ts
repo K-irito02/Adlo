@@ -1,6 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import {
   isTerminalProfile,
+  isWslProfile,
+  wslProfileId,
+  wslDistroNameFromProfile,
+  terminalProfileLabel,
+  terminalProfileOptions,
+  readInjectedWslProfiles,
+  readWslDetectionResult,
   createTerminalPane,
   readTerminalPane,
   readTerminalPanes,
@@ -44,10 +51,113 @@ describe('isTerminalProfile', () => {
 
   it('rejects unknown or non-string values', () => {
     expect(isTerminalProfile('zsh')).toBe(false);
+    expect(isTerminalProfile('wsl:')).toBe(false);
     expect(isTerminalProfile('')).toBe(false);
+    expect(isTerminalProfile('constructor')).toBe(false);
+    expect(isTerminalProfile('__proto__')).toBe(false);
+    expect(isTerminalProfile('toString')).toBe(false);
     expect(isTerminalProfile(null)).toBe(false);
     expect(isTerminalProfile(undefined)).toBe(false);
     expect(isTerminalProfile(42)).toBe(false);
+  });
+
+  it('accepts dynamic wsl:<distro> profiles and reads their distro name', () => {
+    expect(isTerminalProfile('wsl:Ubuntu-26.04')).toBe(true);
+    expect(isWslProfile('wsl:Ubuntu-26.04')).toBe(true);
+    expect(isWslProfile('powershell')).toBe(false);
+    expect(wslProfileId('Ubuntu 24.04')).toBe('wsl:Ubuntu 24.04');
+    expect(wslDistroNameFromProfile('wsl:Ubuntu 24.04')).toBe('Ubuntu 24.04');
+    expect(wslDistroNameFromProfile('wsl:')).toBeNull();
+    expect(wslDistroNameFromProfile('bash')).toBeNull();
+    expect(readTerminalPane(makePane({ profile: 'wsl:Ubuntu-26.04' }))).toEqual(
+      makePane({ profile: 'wsl:Ubuntu-26.04' }),
+    );
+  });
+});
+
+describe('terminalProfileLabel / terminalProfileOptions', () => {
+  it('labels built-ins and WSL profiles, and lists only inMenus WSL entries', () => {
+    expect(terminalProfileLabel('powershell')).toBe('PowerShell');
+    expect(terminalProfileLabel('wsl:Ubuntu 24.04')).toBe('Ubuntu 24.04');
+    const options = terminalProfileOptions([
+      { name: 'Ubuntu 24.04', version: 2, status: 'active', inMenus: true },
+      { name: 'Debian 12', version: 1, status: 'active', inMenus: false },
+      { name: 'Ubuntu 20.04', version: 2, status: 'deleted', inMenus: true },
+      { name: 'CentOS 7', version: 2, status: 'invalid', inMenus: false },
+    ]);
+    expect(options.map((option) => option.value)).toEqual([
+      'powershell',
+      'bash',
+      'cmd',
+      'wsl:Ubuntu 24.04',
+      'wsl:Ubuntu 20.04',
+    ]);
+    expect(options[3].label).toBe('Ubuntu 24.04');
+  });
+});
+
+describe('readInjectedWslProfiles', () => {
+  it('accepts valid entries and rejects malformed ones as a whole', () => {
+    const valid = [
+      { name: 'Ubuntu', version: 2, status: 'active', inMenus: true },
+      { name: 'CentOS', version: null, status: 'invalid', inMenus: false },
+    ];
+    expect(readInjectedWslProfiles(valid)).toEqual(valid);
+    expect(readInjectedWslProfiles(undefined)).toBeUndefined();
+    expect(readInjectedWslProfiles({})).toBeUndefined();
+    expect(
+      readInjectedWslProfiles([{ name: '', version: 2, status: 'active', inMenus: true }]),
+    ).toBeUndefined();
+    expect(
+      readInjectedWslProfiles([{ name: 'Ubuntu', version: 2, status: 'gone', inMenus: true }]),
+    ).toBeUndefined();
+    expect(
+      readInjectedWslProfiles([{ name: 'Ubuntu', version: 2, status: 'active', inMenus: 'yes' }]),
+    ).toBeUndefined();
+  });
+});
+
+describe('readWslDetectionResult', () => {
+  it('accepts a valid snapshot and explicit null', () => {
+    const snapshot = {
+      supported: true,
+      distros: [
+        { name: 'Ubuntu 24.04', version: 2, isDefault: true, duplicateCount: 1 },
+        { name: 'Debian 12', version: 1, isDefault: false, duplicateCount: 2 },
+      ],
+    };
+    expect(readWslDetectionResult(snapshot)).toEqual(snapshot);
+    expect(readWslDetectionResult(null)).toBeNull();
+    expect(readWslDetectionResult({ supported: false, distros: [] })).toEqual({
+      supported: false,
+      distros: [],
+    });
+  });
+
+  it('rejects malformed snapshots as a whole', () => {
+    expect(readWslDetectionResult(undefined)).toBeUndefined();
+    expect(readWslDetectionResult([])).toBeUndefined();
+    expect(readWslDetectionResult('ok')).toBeUndefined();
+    expect(readWslDetectionResult({ supported: true })).toBeUndefined();
+    expect(readWslDetectionResult({ supported: true, distros: [null] })).toBeUndefined();
+    expect(
+      readWslDetectionResult({
+        supported: true,
+        distros: [{ name: 'Ubuntu', version: '2', isDefault: true, duplicateCount: 1 }],
+      }),
+    ).toBeUndefined();
+    expect(
+      readWslDetectionResult({
+        supported: true,
+        distros: [{ name: 'Ubuntu', version: 2, isDefault: true, duplicateCount: 0 }],
+      }),
+    ).toBeUndefined();
+    expect(
+      readWslDetectionResult({
+        supported: true,
+        distros: [{ name: 'Ubuntu', version: 2, isDefault: 'yes', duplicateCount: 1 }],
+      }),
+    ).toBeUndefined();
   });
 });
 

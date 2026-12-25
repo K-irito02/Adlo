@@ -25,6 +25,9 @@ pub mod baseline;
 /// Runtime resolution of the latest stable Node / Git versions.
 pub mod latest;
 
+/// Windows Subsystem for Linux distribution detection (manual, no polling).
+pub mod wsl;
+
 /// Source-aware PATH contribution: hosted copies + custom-path parents
 /// (server prepends these to its own PATH).
 pub mod path_env;

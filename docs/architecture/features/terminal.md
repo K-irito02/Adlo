@@ -21,8 +21,9 @@
 | 性能计数 | `features/terminal/terminalPerfCounters.ts`、`app/utils/appPerfMetrics.ts` | 帧/字节/绘制耗时/可见性计数，接入 `window.__adlPerf` 与 `perf-logs-*.jsonl` |
 | 网格/布局 | `components/terminal/TerminalPaneGrid.tsx`、`features/terminal/useTerminalPaneLayout.ts`、`terminalPaneLayout.ts` | 均分/自由布局、边界拖拽、按标签持久化 |
 | 布局卡片 | `components/terminal/TerminalLayoutCard.tsx` | 自定义布局：排序、交换、标注 |
-| 工具栏/菜单 | `features/terminal/TerminalPanel.tsx`（右侧）、`features/center/CenterTerminalView.tsx`（中心）、`TerminalShellSelector.tsx`、`useTerminalMenus.ts` | 布局模式、增加终端、Shell/工作区绑定、更多操作 |
-| 状态 | `stores/slices/terminalSlice.ts`、`terminalSliceTypes.ts` | 标签/窗口/会话身份与持久化字段 |
+| 工具栏/菜单 | `features/terminal/TerminalPanel.tsx`（右侧）、`features/center/CenterTerminalView.tsx`（中心）、`TerminalShellSelector.tsx`、`useTerminalMenus.ts` | 布局模式、增加终端、Shell/工作区绑定（含已注入 WSL 发行版）、更多操作；菜单项单行省略并提供 title |
+| 状态 | `stores/slices/terminalSlice.ts`、`terminalSliceTypes.ts` | 标签/窗口/会话身份与持久化字段（含注入 WSL 列表与最近检测快照） |
+| WSL 检测与注入 | `crates/adl-env/src/wsl.rs`、`crates/server/src/handlers/env.rs`、`features/terminal/wslProfileGuard.ts`、`features/terminal-settings/TerminalSettings.tsx` | 手动检测（有界超时/退出码分类）、注入开关与失效守卫、三处菜单同源选项与设置组展示（ADR-0066） |
 | 侧栏标签树 | `features/workspace-terminal/useTerminalTabDnd.ts`、`terminalTabDnd.ts`、`terminalWorkspaceIds.ts` | 标签行插入/工作区放入、跨工作区移动与顺序持久化 |
 | 后端引擎 | `crates/server/src/terminal_engine.rs`、`crates/ghostty-vt/` | 每会话独占 OS 线程持有 `libghostty-vt` Terminal/RenderState；输出解析、帧编码、搜索/选区、Kitty 图片与动画定时 |
 | 后端 PTY | `crates/pty/src/*`、`crates/server/src/pty_ws.rs` | 壳层解析、ConPTY 会话、WS 帧/控制通道与背压 |

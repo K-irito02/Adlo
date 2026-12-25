@@ -15,6 +15,7 @@ import { BrowserSettings } from '@features/browser-settings/BrowserSettings';
 import { DshSettings } from '@features/dsh/DshSettings';
 import { NetworkSettings } from '@features/network/NetworkSettings';
 import { EnvironmentSettings } from '@features/environment/EnvironmentSettings';
+import { TerminalSettings } from '@features/terminal-settings/TerminalSettings';
 import { KeybindSettings } from './KeybindSettings';
 import { zhCN } from '@i18n/zh-CN';
 import { enUS } from '@i18n/en-US';
@@ -365,6 +366,15 @@ const CASES: { group: SettingsGroupId; render: () => ReturnType<typeof render> }
       ),
   },
   {
+    group: 'terminal',
+    render: () =>
+      render(
+        <TestProvider>
+          <TerminalSettings />
+        </TestProvider>,
+      ),
+  },
+  {
     group: 'storage',
     render: () =>
       render(
@@ -417,8 +427,8 @@ describe('settings search anchors', () => {
   });
 
   it('索引中每组的锚点都能在对应组 DOM 命中', async () => {
-    // 防空洞通过：用例必须覆盖全部九组，缺组即失败（不允许测试断言为空）。
-    expect(CASES).toHaveLength(9);
+    // 防空洞通过：当前用例覆盖十组；缺组时用例数断言或索引断言失败。
+    expect(CASES).toHaveLength(10);
 
     const index = buildSettingsSearchIndex({
       t: mockT,

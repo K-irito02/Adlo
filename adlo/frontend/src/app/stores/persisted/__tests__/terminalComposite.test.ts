@@ -72,6 +72,41 @@ describe('terminal composite hydration', () => {
     expect(patch.terminalFontSize).toBe(13);
   });
 
+  it('hydrates valid injected WSL profiles and falls back to [] for malformed ones', () => {
+    const entries = [
+      { name: 'Ubuntu 24.04', version: 2, status: 'active', inMenus: true },
+      { name: 'CentOS 7', version: null, status: 'deleted', inMenus: false },
+    ];
+    localStorage.setItem('adl:terminal.injectedWslProfiles', JSON.stringify(entries));
+    expect(hydrateAll().patch.injectedWslProfiles).toEqual(entries);
+
+    resetHydrationForTest();
+    localStorage.setItem(
+      'adl:terminal.injectedWslProfiles',
+      JSON.stringify([{ name: 'Ubuntu', status: 'bogus' }]),
+    );
+    expect(hydrateAll().patch.injectedWslProfiles).toEqual([]);
+  });
+
+  it('hydrates a valid persisted WSL detection snapshot and falls back to null for malformed ones', () => {
+    const snapshot = {
+      supported: true,
+      distros: [
+        { name: 'Ubuntu 24.04', version: 2, isDefault: true, duplicateCount: 1 },
+        { name: 'Debian 12', version: 1, isDefault: false, duplicateCount: 2 },
+      ],
+    };
+    localStorage.setItem('adl:terminal.wslDetectionResult', JSON.stringify(snapshot));
+    expect(hydrateAll().patch.wslDetectionResult).toEqual(snapshot);
+
+    resetHydrationForTest();
+    localStorage.setItem(
+      'adl:terminal.wslDetectionResult',
+      JSON.stringify({ supported: true, distros: [{ name: 'Ubuntu' }] }),
+    );
+    expect(hydrateAll().patch.wslDetectionResult).toBeNull();
+  });
+
   it('falls back active highlight off when missing while replaying an explicit persisted true', () => {
     const missing = hydrateAll().patch;
     expect(missing.terminalShowActiveHighlight).toBe(false);

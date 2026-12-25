@@ -96,7 +96,7 @@ import type {
 } from './shared/ipc/dsh';
 import type { OpencodeSourceStatus } from './shared/ipc/opencode';
 import type { DurableSessionState } from './shared/ipc/durable';
-import type { EnvBridge, EnvSourceMode, EnvStatus } from './shared/ipc/env';
+import type { EnvBridge, EnvSourceMode, EnvStatus, WslDetectionResult } from './shared/ipc/env';
 import type { ClipboardBridge } from './shared/ipc/clipboard';
 import type { TranslateBridge, TranslateStatus } from './shared/ipc/translate';
 import type { FileSaveBridge, FileSaveResult } from './shared/ipc/fileSave';
@@ -172,7 +172,7 @@ export function resolveAdlServerBaseUrl(): string {
   return DEFAULT_ADL_SERVER_BASE_URL;
 }
 
-export interface HttpBridgeOptions {
+interface HttpBridgeOptions {
   baseUrl: string;
   /** Injectable EventSource constructor (defaults to the global one). */
   eventSourceFactory?: EventSourceFactory;
@@ -1313,6 +1313,7 @@ export function createHttpBridge({
           '/env/recheck',
           POST(deps !== undefined && deps.length > 0 ? { deps } : {}),
         ),
+      detectWsl: () => call<WslDetectionResult>(baseUrl, '/env/wsl-detect', POST({})),
     } satisfies EnvBridge,
 
     // ── Workspace domain (workspace_* + sidebar + git + git-vis).

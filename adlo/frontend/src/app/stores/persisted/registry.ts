@@ -96,6 +96,8 @@ import type {
   FilesSearchScope,
   TerminalProfile,
 } from '../types';
+import type { InjectedWslProfile } from '../slices/terminalSliceTypes';
+import type { WslDetectionResult } from '../../../shared/ipc/env';
 import type { PluginCategory, PluginStatusFilter } from '../slices/pluginCategorySlice';
 import type {
   HeatmapTab,
@@ -106,6 +108,8 @@ import type {
 import {
   isTerminalProfile,
   readTerminalProfile,
+  readInjectedWslProfiles,
+  readWslDetectionResult,
   readTerminalPanes,
   TERMINAL_NAVIGATOR_WIDTH_MIN,
   TERMINAL_NAVIGATOR_WIDTH_MAX,
@@ -1107,6 +1111,20 @@ export const registry = {
     fallback: 'powershell',
     scope: 'global',
     read: readTerminalProfile,
+  }),
+  'adl:terminal.injectedWslProfiles': defineEntry<InjectedWslProfile[]>({
+    key: 'adl:terminal.injectedWslProfiles',
+    field: 'injectedWslProfiles',
+    fallback: [],
+    scope: 'global',
+    read: readInjectedWslProfiles,
+  }),
+  'adl:terminal.wslDetectionResult': defineEntry<WslDetectionResult | null>({
+    key: 'adl:terminal.wslDetectionResult',
+    field: 'wslDetectionResult',
+    fallback: null,
+    scope: 'global',
+    read: readWslDetectionResult,
   }),
   'adl:terminal.navigatorWidth': defineEntry<number>({
     key: 'adl:terminal.navigatorWidth',

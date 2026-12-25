@@ -8,6 +8,7 @@ import { proposeTerminalGrid, readTerminalFontFamilyFromCss } from './renderer/t
 import { clampTerminalFontSize } from '@stores/slices/terminalSliceTypes';
 import { TerminalSessionRegistry } from './terminalSessionRegistry';
 import { flushCrossSliceWrites } from '@stores/storageHelpers';
+import { ensureWslProfileUsable } from './wslProfileGuard';
 import {
   scheduleTerminalFrame,
   TERMINAL_READY_MAX_FRAMES,
@@ -77,7 +78,7 @@ export interface PaneRef {
  *
  * 身份：PTY 会话按**窗格**（`paneId`）归属；`activating` 以 paneId 为键。
  */
-export class TerminalPtyRuntime {
+class TerminalPtyRuntime {
   /**
    * 会话身份与生命周期账本（created / live / dims）。
    * 存活真相只在这里；store 的 `pane.sessionId` 是它的投影。
@@ -474,7 +475,11 @@ export class TerminalPtyRuntime {
     if (!tab) {
       return;
     }
-    const paneId = useAppStore.getState().terminalAddPane(tabId, profile);
+    const finalProfile = profile ?? tab.profile;
+    if (!(await ensureWslProfileUsable(finalProfile, 'open'))) {
+      return;
+    }
+    const paneId = useAppStore.getState().terminalAddPane(tabId, finalProfile);
     if (!paneId) {
       return;
     }
@@ -513,6 +518,12 @@ export class TerminalPtyRuntime {
       finalProfile = currentProfiles[workspaceId];
     } else {
       finalProfile = currentDefault;
+    }
+
+    // WSL profile 打开前验证发行版仍存在：失效时不回退 PowerShell，也不创建终端标签，
+    // 由 guard 弹右下角提示卡并同步从三处终端入口移出。
+    if (!(await ensureWslProfileUsable(finalProfile, 'open'))) {
+      return;
     }
 
     useAppStore.getState().terminalCreateTab(finalProfile, workspaceId ?? '');

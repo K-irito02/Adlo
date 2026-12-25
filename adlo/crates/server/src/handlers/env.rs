@@ -145,6 +145,23 @@ pub struct EnvStatus {
     pub dsh_ready: bool,
 }
 
+/// `POST /env/wsl-detect` — manual WSL distribution detection.
+///
+/// Only called on an explicit user action (settings button / validating an
+/// injected profile). Runs `wsl.exe --list --verbose` on a blocking thread; no
+/// polling and no caching. Non-Windows or missing `wsl.exe` returns
+/// `{ supported: false, distros: [] }`.
+pub async fn wsl_detect() -> impl IntoResponse {
+    let result = async {
+        let detected = tokio::task::spawn_blocking(adl_env::wsl::detect)
+            .await
+            .map_err(|e| AppError::Internal(format!("wsl detection task failed: {e}")))??;
+        serde_json::to_value(detected).map_err(|e| AppError::Internal(e.to_string()))
+    }
+    .await;
+    ipc::to_response(result)
+}
+
 /// GET `/env/status` — full environment snapshot. Detection runs live (cheap
 /// `spawn_blocking` probes) but the serialized response is cached for
 /// [`STATUS_CACHE_TTL`] and the registry probe never uses the 30s transfer

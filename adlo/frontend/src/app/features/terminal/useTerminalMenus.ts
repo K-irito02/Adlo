@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@stores/slicedStore';
 import { useShallow } from 'zustand/react/shallow';
-import { activePaneOf } from '@stores/slices/terminalSliceTypes';
+import type { TerminalProfile } from '@stores/types';
+import {
+  activePaneOf,
+  isWslProfile,
+  terminalProfileLabel,
+  terminalProfileOptions,
+} from '@stores/slices/terminalSliceTypes';
 import { terminalPtyRuntime } from './terminalPtyRuntime';
+import { ensureWslProfileUsable } from './wslProfileGuard';
 import {
   TERMINAL_FONT_SIZE_DEFAULT,
   TERMINAL_FONT_SIZE_MAX,
@@ -22,6 +29,7 @@ export function useTerminalMenus() {
 
   const terminalMenuRef = useRef<HTMLDivElement | null>(null);
   const shellMenuRef = useRef<HTMLDivElement | null>(null);
+  const selectionSeqRef = useRef(0);
 
   const recentWorkspaces = useAppStore((state) => state.recentWorkspaces);
   // 窗格边界线 / 活动高亮总开关（更多操作，仿文件面板行号开关）
@@ -64,7 +72,32 @@ export function useTerminalMenus() {
     void terminalPtyRuntime.activatePane(killTarget.tabId, killTarget.paneId);
   }, [killTarget]);
 
-  const updateProfile = useAppStore((state) => state.setShellSelectorProfile);
+  const setShellSelectorProfile = useAppStore((state) => state.setShellSelectorProfile);
+  const injectedWslProfiles = useAppStore((state) => state.injectedWslProfiles);
+
+  /**
+   * 选择 shell 类型：内置类型同步写入；WSL 先验证发行版仍存在（用户点选触发，
+   * 非轮询）。失效时 guard 弹右下角提示卡并把条目从三处入口同步移出，不应用选择。
+   */
+  const updateProfile = useCallback(
+    (profile: TerminalProfile) => {
+      const seq = selectionSeqRef.current + 1;
+      selectionSeqRef.current = seq;
+      if (!isWslProfile(profile)) {
+        setShellSelectorProfile(profile);
+        return;
+      }
+      void (async () => {
+        if (await ensureWslProfileUsable(profile, 'select')) {
+          if (selectionSeqRef.current !== seq) {
+            return;
+          }
+          setShellSelectorProfile(profile);
+        }
+      })();
+    },
+    [setShellSelectorProfile],
+  );
 
   useEffect(() => {
     if (!terminalMenuOpen && !shellMenuOpen) {
@@ -164,8 +197,8 @@ export function useTerminalMenus() {
     return items;
   }, [recentWorkspaces, t.terminalIndependent]);
 
-  const shellMenuItems: TerminalShellMenuItem[] = useMemo(
-    () => [
+  const shellMenuItems: TerminalShellMenuItem[] = useMemo(() => {
+    const items: TerminalShellMenuItem[] = [
       {
         id: 'workspace-section',
         label: t.terminalBindWorkspace,
@@ -175,15 +208,39 @@ export function useTerminalMenus() {
       { id: 'sep-1', separator: true },
       {
         id: 'powershell',
-        label: 'PowerShell',
+        label: terminalProfileLabel('powershell'),
         profile: 'powershell',
         action: () => updateProfile('powershell'),
       },
-      { id: 'bash', label: 'Bash', profile: 'bash', action: () => updateProfile('bash') },
-      { id: 'cmd', label: 'CMD', profile: 'cmd', action: () => updateProfile('cmd') },
-    ],
-    [t, workspaceMenuItems, updateProfile],
-  );
+      {
+        id: 'bash',
+        label: terminalProfileLabel('bash'),
+        profile: 'bash',
+        action: () => updateProfile('bash'),
+      },
+      {
+        id: 'cmd',
+        label: terminalProfileLabel('cmd'),
+        profile: 'cmd',
+        action: () => updateProfile('cmd'),
+      },
+    ];
+    const wslOptions = terminalProfileOptions(injectedWslProfiles).filter((option) =>
+      isWslProfile(option.value),
+    );
+    if (wslOptions.length > 0) {
+      items.push({ id: 'sep-wsl', separator: true });
+      for (const option of wslOptions) {
+        items.push({
+          id: option.value,
+          label: option.label,
+          profile: option.value,
+          action: () => updateProfile(option.value),
+        });
+      }
+    }
+    return items;
+  }, [t, workspaceMenuItems, updateProfile, injectedWslProfiles]);
 
   return {
     terminalMenuOpen,

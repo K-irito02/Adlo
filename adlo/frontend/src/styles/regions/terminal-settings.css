@@ -1,0 +1,142 @@
+/* ==========================================================================
+   Terminal settings group — WSL distributions
+   --------------------------------------------------------------------------
+   Reuses settings card/header/row/toggle primitives; local classes cover the
+   block header row, table-like distribution rows (name / badges / switch),
+   row hover-focus highlight, stale dimming, badges, and icon-less empty states.
+   ========================================================================== */
+
+.adl-terminal-settings {
+  gap: var(--space-3);
+}
+
+.adl-terminal-settings__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.adl-terminal-settings__header .adl-settings-header {
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: none;
+}
+
+.adl-terminal-settings__results-header {
+  border-bottom: none;
+  padding-bottom: var(--space-1);
+}
+
+.adl-terminal-settings__table {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: var(--space-3);
+}
+
+.adl-terminal-settings__table > .adl-terminal-settings__row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  margin-inline: calc(var(--space-3) * -1);
+  border-radius: 2px;
+  transition: var(--transition-colors);
+}
+
+.adl-terminal-settings__row:hover,
+.adl-terminal-settings__row:has(:focus-visible) {
+  background: var(--bg-hover);
+}
+
+.adl-terminal-settings__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+}
+
+.adl-terminal-settings__row.is-stale .adl-terminal-settings__name {
+  color: var(--text-muted);
+}
+
+.adl-terminal-settings__badges {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.adl-terminal-settings__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  font-size: 10px;
+  font-weight: var(--font-normal);
+  line-height: 1.5;
+  letter-spacing: 0;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.adl-terminal-settings__badge--version {
+  background: var(--bg-muted);
+  color: var(--text-secondary);
+}
+
+.adl-terminal-settings__badge--default {
+  background: var(--status-badge-info-bg);
+  color: var(--status-badge-info-fg);
+}
+
+.adl-terminal-settings__badge--duplicate {
+  background: var(--status-badge-purple-bg);
+  color: var(--status-badge-purple-fg);
+}
+
+.adl-terminal-settings__badge--deleted {
+  background: var(--status-badge-danger-bg);
+  color: var(--status-badge-danger-fg);
+}
+
+.adl-terminal-settings__badge--invalid {
+  background: var(--status-badge-warning-bg);
+  color: var(--status-badge-warning-fg);
+}
+
+.adl-terminal-settings__control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.adl-terminal-settings__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding-top: var(--space-3-5);
+  text-align: center;
+}
+
+.adl-terminal-settings__empty-title {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-medium);
+}
+
+.adl-terminal-settings__empty-desc {
+  max-width: 30em;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-relaxed);
+}

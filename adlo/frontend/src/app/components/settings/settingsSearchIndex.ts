@@ -86,8 +86,7 @@ const DOWNLOAD_PATH_ROWS: BlockRowEntry[] = [
 
 /**
  * 各组「段/块」锚点与文案 key 的就近声明（单一真源：此处登记 + 组件挂同名锚点）。
- * 仅覆盖由固定块构成、且不由传入 `settings` 派生的组：workspace / storage /
- * browser / dsh / network / environment。
+ * 仅覆盖由固定块构成、且不由传入 `settings` 派生的组（完整组成员见 `GROUP_BLOCK_ENTRIES`）。
  * `general` 由传入 `settings` 逐项派生，`shortcuts` 由 `DEFAULT_COMMANDS` 逐命令派生。
  *
  * `rows` 覆盖块内的行副标题与提示说明：块级固定组件的行文案写在各自 JSX 里，
@@ -113,6 +112,12 @@ const GROUP_BLOCK_ENTRIES: BlockEntry[] = [
     anchorId: 'maxConcurrentWorkspaces',
     labelKey: 'maxConcurrentWorkspaces',
     descriptionKey: 'maxConcurrentWorkspacesDesc',
+  },
+  {
+    group: 'terminal',
+    anchorId: 'wsl',
+    labelKey: 'terminalWslTitle',
+    rows: [{ labelKey: 'terminalWslDetectTitle', hintKeys: ['terminalWslDetectDesc'] }],
   },
   {
     group: 'storage',

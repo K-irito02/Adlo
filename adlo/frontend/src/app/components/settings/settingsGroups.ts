@@ -24,6 +24,7 @@ export const SETTINGS_GROUPS: { id: SettingsGroupId; labelKey: keyof CopyDict }[
   { id: 'workspace', labelKey: 'settingsWorkspace' },
   { id: 'storage', labelKey: 'storageTitle' },
   { id: 'shortcuts', labelKey: 'settingsShortcuts' },
+  { id: 'terminal', labelKey: 'settingsTerminal' },
   { id: 'browser', labelKey: 'settingsBrowser' },
   { id: 'openMethod', labelKey: 'settingsOpenMethod' },
   { id: 'dsh', labelKey: 'settingsDsh' },
@@ -53,10 +54,11 @@ export const RESET_ALL_GROUP_LABEL_KEYS: Record<GroupKey, keyof CopyDict> = {
  * 组级重置 patch 工厂（偏好直写组）：按钮渲染与执行行为同源。
  * 未接入 patch 工厂的组：storage/browser/dsh/network/environment/opencode 走自有流程（侧边栏只切组 +
  * 置 pending 信号，确认对话框与执行由 StorageSettings / BrowserSettings /
- * DshSettings / NetworkSettings / EnvironmentSettings / OpencodeSettings 承接，见 uiSlice `*GroupResetPending`）。
+ * DshSettings / NetworkSettings / EnvironmentSettings / OpencodeSettings 承接，见 uiSlice `*GroupResetPending`）；
+ * terminal 走终端切片 resetTerminalGroup（SettingsPanel 通用确认框触发）。
  *
- * 类型不变式：`RESETTABLE_GROUPS ⊇ keys(GROUP_RESET_PATCHES)`，差集仅允许
- * `storage`、`browser`、`dsh`、`network`、`environment`、`opencode`。
+ * 类型不变式：`RESETTABLE_GROUPS ⊇ keys(GROUP_RESET_PATCHES)`，差集为
+ * `storage`、`browser`、`dsh`、`network`、`environment`、`opencode`、`terminal`。
  */
 export const GROUP_RESET_PATCHES: Partial<Record<SettingsGroupId, () => AppPreferencePatch>> = {
   // 刻意不含 language / themeMode：二者是用户个人基线（跟随系统或用户选定值），
@@ -89,12 +91,10 @@ export const GROUP_RESET_PATCHES: Partial<Record<SettingsGroupId, () => AppPrefe
 
 /**
  * 侧边栏渲染重置按钮的组 = patch 工厂键 + storage + browser + dsh + network +
- * environment + opencode（自有流程见上）。
+ * environment + opencode（自有流程见上）；terminal 由 SettingsPanel 通用确认框触发终端切片重置。
  *
- * 通用消费者不得直接取 `GROUP_RESET_PATCHES[group]`（storage/browser/dsh/network/environment/opencode
- * 无工厂）——用 `getGroupResetPatch(group)`（六组返回 null，调用方走自有流程），
- * `SettingsPanel.handleRequestResetGroup` 已对六组提前分支；
- * `SettingsPanel.test.tsx` 的"单注册表"用例锁定该差集（task4 M-2）。
+ * 通用消费者取 `getGroupResetPatch(group)`（七组返回 null：六组走自有流程，terminal 由
+ * `SettingsPanel.handleResetGroup` 分支处理）；`settingsGroups.test.ts` 的单注册表用例锁定该差集。
  */
 export const RESETTABLE_GROUPS: ReadonlySet<SettingsGroupId> = new Set([
   ...(Object.keys(GROUP_RESET_PATCHES) as SettingsGroupId[]),
@@ -104,12 +104,14 @@ export const RESETTABLE_GROUPS: ReadonlySet<SettingsGroupId> = new Set([
   'network',
   'environment',
   'opencode',
+  'terminal',
 ]);
 
 /**
  * 组级重置 patch 单一入口：偏好直写组返回 patch，storage/browser/dsh/network/environment/opencode
- * 返回 null（调用方走各组自有确认对话框与多步流程）。
- * 直接索引 `GROUP_RESET_PATCHES[group]` 是非惯用法（六组会拿到 undefined）。
+ * 返回 null（调用方走各组自有确认对话框与多步流程）；terminal 亦返回 null，由 SettingsPanel 的
+ * 通用确认框调用终端切片 `resetTerminalGroup`。
+ * 直接索引 `GROUP_RESET_PATCHES[group]` 是非惯用法（七组会拿到 undefined）。
  */
 export function getGroupResetPatch(group: SettingsGroupId): AppPreferencePatch | null {
   if (
@@ -118,7 +120,8 @@ export function getGroupResetPatch(group: SettingsGroupId): AppPreferencePatch |
     group === 'dsh' ||
     group === 'network' ||
     group === 'environment' ||
-    group === 'opencode'
+    group === 'opencode' ||
+    group === 'terminal'
   ) {
     return null;
   }
@@ -158,7 +161,7 @@ export function isKeybindsAtDefault(
 /** 工作区三字段快照（本地编辑态 / store config 均可），与重置 patch 同源判定。
  *  不含 `workspaceNaturalOrder`：它被自动同步自动写入（有工作区即非空），
  *  参与判定会让组恢复按钮永不禁用；且已移出重置 patch（事项 12b）。 */
-export interface WorkspaceResetValues {
+interface WorkspaceResetValues {
   maxConcurrentWorkspaces: number | undefined;
   workspacePriorityIds: readonly string[] | undefined;
   workspaceDeferredIds: readonly string[] | undefined;

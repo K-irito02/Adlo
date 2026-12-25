@@ -79,8 +79,9 @@ pub struct ShellNotFound {
 
 impl ShellNotFound {
     /// Creates a `ShellNotFound` for an unrecognized shell name.
-    /// Generates a comprehensive recovery guide for all three shell types,
-    /// including the `app_data_dir` paths so users know where to place custom binaries.
+    /// Generates a comprehensive recovery guide for built-in shell types and
+    /// `wsl:<distro>` profiles, including the `app_data_dir` paths so users know
+    /// where to place custom binaries.
     pub fn unknown(input: &str) -> Self {
         let ad = || -> String {
             dirs::data_dir()
@@ -110,7 +111,11 @@ impl ShellNotFound {
              3. Bash\n\
                需安装 Git for Windows 或 WSL\n\
                或自行放置 bash.exe 到以下目录：\n\
-                  {}",
+                  {}\n\
+             \n\
+             4. WSL 发行版（wsl:<发行版名>）\n\
+                需安装 WSL，并在「终端」设置组手动检测、注入发行版\n\
+                例如：wsl:Ubuntu-24.04",
             ps_dir.display(),
             cmd_dir.display(),
             bash_dir.display(),
@@ -120,7 +125,7 @@ impl ShellNotFound {
 
     pub fn message(&self) -> String {
         format!(
-            "Unknown shell: '{}'. Expected one of: powershell, cmd, bash\n\nRecovery:\n{}",
+            "Unknown shell: '{}'. Expected one of: powershell, cmd, bash, or wsl:<distro>\n\nRecovery:\n{}",
             self.input, self.recovery
         )
     }
@@ -151,10 +156,40 @@ fn bash_path_candidate(path: Option<PathBuf>) -> Option<PathBuf> {
     Some(path)
 }
 
+/// Parse a `wsl:<distro>` terminal profile into the distro name.
+fn wsl_distro_name(shell: &str) -> Option<&str> {
+    let name = shell.strip_prefix("wsl:")?;
+    if name.trim().is_empty() { None } else { Some(name) }
+}
+
 pub struct ShellResolver;
 
 impl ShellResolver {
     pub fn resolve(shell: &str) -> Result<ShellResolution, ShellNotFound> {
+        // WSL profile: `wsl:<distro>` launches that specific distribution.
+        // `wsl.exe` translates the inherited Windows cwd to the distro path.
+        if shell.starts_with("wsl:") {
+            let Some(distro) = wsl_distro_name(shell) else {
+                return Err(ShellNotFound::unknown(shell));
+            };
+            let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+            let sys32 = Path::new(&sys_root).join("System32");
+            let candidates =
+                [sys32.join("wsl.exe"), Path::new(&sys_root).join("SysNative").join("wsl.exe")];
+            let program = candidates
+                .into_iter()
+                .find(|candidate| candidate.exists())
+                .map(|candidate| candidate.to_string_lossy().to_string())
+                .unwrap_or_else(|| "wsl.exe".to_string());
+            let args = vec!["--distribution".to_string(), distro.to_string()];
+            tracing::debug!(
+                shell = %shell,
+                program = %program,
+                "WSL profile resolved to wsl.exe"
+            );
+            return Ok(ShellResolution { program, args });
+        }
+
         let kind = ShellKind::from_name(shell).ok_or_else(|| ShellNotFound::unknown(shell))?;
 
         // Level 0 (bash only): PATH first. The server prepends the hosted
@@ -369,6 +404,24 @@ mod tests {
             "应以 ESC + 反斜杠（ST）终止，否则会吞掉提示符：{BASH_PROMPT_COMMAND}"
         );
         assert!(BASH_PROMPT_COMMAND.contains("$PWD"), "应上报 $PWD：{BASH_PROMPT_COMMAND}");
+    }
+
+    #[test]
+    fn wsl_profile_resolves_to_wsl_exe_with_distribution_arg() {
+        let resolution = ShellResolver::resolve("wsl:Ubuntu-26.04").expect("wsl profile resolves");
+        assert!(resolution.program.to_ascii_lowercase().ends_with("wsl.exe"));
+        assert_eq!(resolution.args, vec!["--distribution", "Ubuntu-26.04"]);
+    }
+
+    #[test]
+    fn empty_wsl_profile_is_rejected() {
+        assert!(ShellResolver::resolve("wsl:").is_err());
+        assert!(ShellResolver::resolve("wsl:   ").is_err());
+        assert_eq!(wsl_distro_name("wsl:Ubuntu"), Some("Ubuntu"));
+        assert_eq!(wsl_distro_name("powershell"), None);
+        let message = ShellResolver::resolve("wsl:").unwrap_err().message();
+        assert!(message.contains("wsl:<distro>"));
+        assert!(message.contains("wsl:<发行版名>"));
     }
 
     #[test]

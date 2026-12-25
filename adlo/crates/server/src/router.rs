@@ -162,6 +162,7 @@ pub fn app_router(_state: ServerState) -> Router<ServerState> {
         .route("/env/select-source", post(handlers::env::select_source))
         .route("/env/set-custom-path", post(handlers::env::set_custom_path))
         .route("/env/recheck", post(handlers::env::recheck))
+        .route("/env/wsl-detect", post(handlers::env::wsl_detect))
         // CI / GitHub domain
         .route("/ci/status", post(handlers::ci::get_status))
         .route("/ci/status-without-token", post(handlers::ci::get_status_without_token))

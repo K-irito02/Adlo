@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TerminalPanel } from '../TerminalPanel';
 import { TCopyProvider } from '@i18n/TCopyContext';
 import { useAppStore } from '@stores/slicedStore';
@@ -130,11 +130,101 @@ beforeEach(() => {
     terminalActiveTabId: 'tp',
     recentWorkspaces: [],
     terminalWorkspaceExpanded: {},
+    injectedWslProfiles: [],
+    shellSelectorProfile: 'powershell',
+    errorToasts: [],
+    toasts: [],
   });
 });
 
 afterEach(() => {
   vi.clearAllMocks();
+  delete (window as unknown as { digitalLife?: unknown }).digitalLife;
+  useAppStore.setState({
+    injectedWslProfiles: [],
+    shellSelectorProfile: 'powershell',
+    errorToasts: [],
+    toasts: [],
+  });
+});
+
+describe('TerminalPanel shell 选择器 WSL 选项', () => {
+  it('lists injected WSL profiles and validates them on selection', async () => {
+    const detectWsl = vi.fn().mockResolvedValue({
+      ok: true,
+      data: {
+        supported: true,
+        distros: [{ name: 'Ubuntu 24.04', version: 2, isDefault: true, duplicateCount: 1 }],
+      },
+    });
+    (window as unknown as { digitalLife?: unknown }).digitalLife = {
+      env: { detectWsl },
+      appInfo: { config: { language: 'zh-CN' } },
+    };
+    useAppStore.setState({
+      injectedWslProfiles: [
+        { name: 'Ubuntu 24.04', version: 2, status: 'active', inMenus: true },
+        { name: 'CentOS 7', version: 2, status: 'active', inMenus: true },
+      ],
+    });
+    renderPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: /Shell 类型/ }));
+    const ubuntuItem = screen.getByRole('menuitemradio', { name: 'Ubuntu 24.04' });
+    expect(ubuntuItem.getAttribute('title')).toBe('Ubuntu 24.04');
+    fireEvent.click(ubuntuItem);
+    await waitFor(() =>
+      expect(useAppStore.getState().shellSelectorProfile).toBe('wsl:Ubuntu 24.04'),
+    );
+    expect(detectWsl).toHaveBeenCalledTimes(1);
+
+    detectWsl.mockResolvedValueOnce({ ok: true, data: { supported: true, distros: [] } });
+    fireEvent.click(screen.getByRole('button', { name: /Shell 类型/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'CentOS 7' }));
+    await waitFor(() =>
+      expect(
+        useAppStore.getState().injectedWslProfiles.find((e) => e.name === 'CentOS 7'),
+      ).toMatchObject({
+        status: 'deleted',
+        inMenus: false,
+      }),
+    );
+    await waitFor(() => expect(useAppStore.getState().errorToasts[0]?.title).toContain('CentOS 7'));
+    expect(useAppStore.getState().shellSelectorProfile).toBe('wsl:Ubuntu 24.04');
+  });
+  it('ignores a late WSL selection probe after choosing a built-in shell', async () => {
+    let resolveDetect!: (value: unknown) => void;
+    const detectWsl = vi.fn().mockReturnValue(
+      new Promise((resolve) => {
+        resolveDetect = resolve;
+      }),
+    );
+    (window as unknown as { digitalLife?: unknown }).digitalLife = {
+      env: { detectWsl },
+      appInfo: { config: { language: 'zh-CN' } },
+    };
+    useAppStore.setState({
+      injectedWslProfiles: [{ name: 'Ubuntu 24.04', version: 2, status: 'active', inMenus: true }],
+    });
+    renderPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: /Shell 类型/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Ubuntu 24.04' }));
+    fireEvent.click(screen.getByRole('button', { name: /Shell 类型/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'PowerShell' }));
+    expect(useAppStore.getState().shellSelectorProfile).toBe('powershell');
+
+    await act(async () => {
+      resolveDetect({
+        ok: true,
+        data: {
+          supported: true,
+          distros: [{ name: 'Ubuntu 24.04', version: 2, isDefault: false, duplicateCount: 1 }],
+        },
+      });
+    });
+    expect(useAppStore.getState().shellSelectorProfile).toBe('powershell');
+  });
 });
 
 describe('TerminalPanel 增加终端禁用态', () => {

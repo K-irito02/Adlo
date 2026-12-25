@@ -232,6 +232,7 @@ export const TerminalShellSelector = React.memo(function TerminalShellSelector({
               <div
                 key={item.id}
                 className={`adl-menu__item adl-menu__item--has-sub${activeSubMenuId === item.id ? ' is-open' : ''}`}
+                title={item.label}
                 onMouseEnter={() => handleMouseEnterSubMenu(item.id)}
                 onMouseLeave={handleMouseLeaveSubMenu}
               >
@@ -272,6 +273,7 @@ export const TerminalShellSelector = React.memo(function TerminalShellSelector({
                 role="menuitemradio"
                 aria-checked={item.profile ? item.profile === currentProfile : false}
                 className="adl-menu__item"
+                title={item.label}
                 onClick={() => {
                   if (item.profile) {
                     onSelect(item.profile);

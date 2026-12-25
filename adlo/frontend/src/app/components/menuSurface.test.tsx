@@ -194,6 +194,28 @@ describe('useMenuSurface', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
+  it('dismisses on outside pointerdown even when the target suppresses compatibility mousedown', () => {
+    mockMenuRect(100, 100);
+    const onClose = vi.fn();
+    render(<DismissHarness onClose={onClose} />);
+
+    // 终端主内容区在 pointerdown 里 preventDefault（抑制兼容 mousedown）并 stopPropagation。
+    const suppressPointerDown = document.createElement('div');
+    suppressPointerDown.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    document.body.appendChild(suppressPointerDown);
+
+    fireEvent.pointerDown(screen.getByTestId('menu-inside'));
+    fireEvent.pointerDown(screen.getByTestId('trigger'));
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(suppressPointerDown, { button: 0 });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    suppressPointerDown.remove();
+  });
+
   it('closes on ancestor scroll only when closeOnScroll is enabled', () => {
     const onCloseWithScroll = vi.fn();
     const withScroll = render(<DismissHarness onClose={onCloseWithScroll} closeOnScroll />);

@@ -9,6 +9,23 @@
   position: relative;
 }
 
+/* 终端菜单选项单行显示：超长省略 + title 提示完整文案（主菜单、二级菜单、更多操作）。 */
+.adl-terminal-shell-menu .adl-menu__item > span:first-child,
+.adl-tool-panel--terminal .adl-menu__item > span:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adl-terminal-shell-menu .adl-menu__item > svg,
+.adl-terminal-shell-menu .adl-menu__item > .adl-menu__check,
+.adl-tool-panel--terminal .adl-menu__item > .adl-menu__check,
+.adl-tool-panel--terminal .adl-menu__item > .adl-menu-item__hint {
+  flex-shrink: 0;
+}
+
 .adl-menu__item--has-sub {
   position: relative;
 }

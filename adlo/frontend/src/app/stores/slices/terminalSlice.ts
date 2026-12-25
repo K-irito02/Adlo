@@ -4,6 +4,7 @@
  */
 import type { StoreState } from '../StoreState';
 import type { TerminalProfile } from '../types';
+import type { WslDetectionResult } from '@shared/ipc/env';
 import type { TerminalPane, TerminalTabState } from './terminalSliceTypes';
 import { persistField } from '../persisted/apply';
 import { applyTabPrune } from '../persisted/pruneWiring';
@@ -14,11 +15,15 @@ import {
   buildTabsById,
   clampTerminalFontSize,
   createTerminalPane,
+  isWslProfile,
   nextPaneColorIndex,
+  terminalProfileLabel,
   TERMINAL_FONT_SIZE_DEFAULT,
   TERMINAL_NAVIGATOR_WIDTH_MIN,
   TERMINAL_NAVIGATOR_WIDTH_MAX,
   DEFAULT_TERMINAL_NAVIGATOR_WIDTH,
+  wslProfileId,
+  type InjectedWslProfile,
 } from './terminalSliceTypes';
 
 export type { TerminalPane, TerminalTabState };
@@ -32,7 +37,7 @@ export {
 import { clamp, createUiId } from '../shared';
 
 function deriveTerminalTitle(profile: TerminalProfile, count: number): string {
-  const label = profile === 'powershell' ? 'PowerShell' : profile === 'bash' ? 'Bash' : 'CMD';
+  const label = terminalProfileLabel(profile);
   return count > 1 ? `${label} ${count}` : label;
 }
 
@@ -68,6 +73,48 @@ function applyPaneChange(
 }
 
 const initialTerminalTabs: TerminalTabState[] = [];
+
+/** 复位匹配的 WSL profile 引用（default / workspace / shell 选择器）并落盘。 */
+function clearWslProfileReferences(
+  state: Pick<
+    StoreState,
+    'defaultTerminalProfile' | 'shellSelectorProfile' | 'workspaceDefaultProfiles'
+  >,
+  shouldReset: (profile: TerminalProfile) => boolean,
+): Partial<StoreState> {
+  const patch: Partial<StoreState> = {};
+  if (shouldReset(state.defaultTerminalProfile)) {
+    persist('adl:terminal.defaultProfile', 'powershell');
+    patch.defaultTerminalProfile = 'powershell';
+  }
+  if (shouldReset(state.shellSelectorProfile)) {
+    persist('adl:terminal.shellSelectorProfile', 'powershell');
+    patch.shellSelectorProfile = 'powershell';
+  }
+  const resettled: Record<string, TerminalProfile> = {};
+  let workspaceChanged = false;
+  for (const [workspaceId, value] of Object.entries(state.workspaceDefaultProfiles)) {
+    if (shouldReset(value)) {
+      resettled[workspaceId] = 'powershell';
+      workspaceChanged = true;
+    } else {
+      resettled[workspaceId] = value;
+    }
+  }
+  if (workspaceChanged) {
+    persist('adl:terminal.workspaceDefaultProfiles', resettled);
+    patch.workspaceDefaultProfiles = resettled;
+  }
+  return patch;
+}
+
+function removeWslProfile(state: StoreState, name: string): Partial<StoreState> {
+  const next = state.injectedWslProfiles.filter((entry) => entry.name !== name);
+  return {
+    ...persistField('adl:terminal.injectedWslProfiles', next),
+    ...clearWslProfileReferences(state, (profile) => profile === wslProfileId(name)),
+  };
+}
 
 // Type and slice definition
 export interface TerminalSlice {
@@ -134,6 +181,26 @@ export interface TerminalSlice {
   setTerminalFontSize: (size: number) => void;
   shellSelectorProfile: TerminalProfile;
   setShellSelectorProfile: (profile: TerminalProfile) => void;
+  /** 已注入的 WSL 发行版（含失效后仅保留在设置中的条目；三处入口只消费 inMenus=true）。 */
+  injectedWslProfiles: InjectedWslProfile[];
+  /** 最近一次手动检测成功后的结果快照（持久化）；从未检测或重置后为 null。 */
+  wslDetectionResult: WslDetectionResult | null;
+  /** 记录手动检测结果快照（写盘）；仅用户点击「检测」成功时写入，不自动检测。 */
+  setWslDetectionResult: (result: WslDetectionResult | null) => void;
+  /** 设置组注入/移出：injected=true 时 upsert 为 active+inMenus；false 时从设置列表移除并复位相关 profile 引用。 */
+  setWslProfileInjected: (name: string, version: number | null, injected: boolean) => void;
+  /** 手动检测完成后对账：仍存在 → active 并更新版本；缺失 → active 降为 deleted（inMenus 保留，等首次点选）。 */
+  reconcileWslProfilesAfterDetection: (
+    detected: readonly { name: string; version: number }[],
+  ) => void;
+  /** 点选/打开终端命中失效项：标为 deleted/invalid 且 inMenus=false（同步从三处移出，设置组保留）。 */
+  markWslProfileUnavailable: (name: string, status: 'deleted' | 'invalid') => void;
+  /** 用户在终端设置组手动移出失效项：删条目并复位指向它的默认/profile 引用。 */
+  removeInjectedWslProfile: (name: string) => void;
+  /** 终端设置组「恢复全部默认」/「恢复 WSL 发行版 全部默认」：清空已注入 WSL、检测结果快照与相关 profile 引用。 */
+  resetTerminalGroup: () => void;
+  /** 单调递增的组级重置信号（不持久化）：TerminalSettings 监听后复位本地检测状态并取消在途请求；持久化快照由 resetTerminalGroup 直接清空。 */
+  terminalWslResetToken: number;
 }
 
 export const createTerminalSlice = (
@@ -154,6 +221,9 @@ export const createTerminalSlice = (
     terminalShowActiveHighlight: false,
     terminalFontSize: TERMINAL_FONT_SIZE_DEFAULT,
     shellSelectorProfile: 'powershell',
+    injectedWslProfiles: [],
+    wslDetectionResult: null,
+    terminalWslResetToken: 0,
 
     terminalCreateTab: (profile: TerminalProfile | undefined, workspaceId = '') =>
       set((state) => {
@@ -452,5 +522,67 @@ export const createTerminalSlice = (
       persist('adl:terminal.shellSelectorProfile', profile);
       set({ shellSelectorProfile: profile });
     },
+
+    setWslDetectionResult: (result) => {
+      set(persistField('adl:terminal.wslDetectionResult', result));
+    },
+
+    setWslProfileInjected: (name, version, injected) =>
+      set((state) => {
+        const existing = state.injectedWslProfiles.find((entry) => entry.name === name);
+        if (injected) {
+          const next = existing
+            ? state.injectedWslProfiles.map((entry) =>
+                entry.name === name
+                  ? {
+                      ...entry,
+                      version: version ?? entry.version,
+                      status: 'active' as const,
+                      inMenus: true,
+                    }
+                  : entry,
+              )
+            : [
+                ...state.injectedWslProfiles,
+                { name, version, status: 'active' as const, inMenus: true },
+              ];
+          return persistField('adl:terminal.injectedWslProfiles', next);
+        }
+        return removeWslProfile(state, name);
+      }),
+
+    reconcileWslProfilesAfterDetection: (detected) =>
+      set((state) => {
+        const detectedByName = new Map(detected.map((item) => [item.name, item]));
+        const next = state.injectedWslProfiles.map((entry) => {
+          const hit = detectedByName.get(entry.name);
+          if (hit) {
+            return { ...entry, version: hit.version, status: 'active' as const };
+          }
+          return entry.status === 'active' ? { ...entry, status: 'deleted' as const } : entry;
+        });
+        return persistField('adl:terminal.injectedWslProfiles', next);
+      }),
+
+    markWslProfileUnavailable: (name, status) =>
+      set((state) => {
+        const exists = state.injectedWslProfiles.some((entry) => entry.name === name);
+        const next = exists
+          ? state.injectedWslProfiles.map((entry) =>
+              entry.name === name ? { ...entry, status, inMenus: false } : entry,
+            )
+          : [...state.injectedWslProfiles, { name, version: null, status, inMenus: false }];
+        return persistField('adl:terminal.injectedWslProfiles', next);
+      }),
+
+    removeInjectedWslProfile: (name) => set((state) => removeWslProfile(state, name)),
+
+    resetTerminalGroup: () =>
+      set((state) => ({
+        ...persistField('adl:terminal.injectedWslProfiles', []),
+        ...persistField('adl:terminal.wslDetectionResult', null),
+        ...clearWslProfileReferences(state, isWslProfile),
+        terminalWslResetToken: state.terminalWslResetToken + 1,
+      })),
   };
 };

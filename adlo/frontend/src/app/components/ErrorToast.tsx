@@ -7,7 +7,7 @@ import type { ErrorToastAction, ErrorToastEntry } from '../stores/slices/errorTo
 import type { CopyKey } from '../i18n/types';
 import { ToastCard } from './ToastCard';
 
-export const ERROR_TOAST_VISIBLE_LIMIT = 5;
+const ERROR_TOAST_VISIBLE_LIMIT = 5;
 
 /** error code → i18n 标题 key（未知 code 回退 errorsGenericTitle） */
 const ERROR_TITLE_BY_CODE: Record<string, CopyKey> = {
@@ -87,7 +87,8 @@ const ErrorToast = forwardRef<HTMLDivElement, ErrorToastProps>(function ErrorToa
   const { t } = useTCopy();
   const level = entry.level ?? resolveErrorToastLevel(entry.code, entry.detail);
   const title =
-    level === 'info' ? t.errorsInfo : t[ERROR_TITLE_BY_CODE[entry.code] ?? 'errorsGenericTitle'];
+    entry.title ??
+    (level === 'info' ? t.errorsInfo : t[ERROR_TITLE_BY_CODE[entry.code] ?? 'errorsGenericTitle']);
   // 重复计数后缀（Phase 4 F7）：纯数字标记、与语言无关；仅 count > 1 时显示。
   // 读屏会把"×3"读作"乘 3"，恰好传达重复含义，无需额外 aria（Closing L-5 结论）。
   const detail =

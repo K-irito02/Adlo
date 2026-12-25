@@ -185,6 +185,7 @@ tokens `--status-badge-*` in `frontend/src/styles/themes.css`; guards in
   `var(--adl-row-label-color, var(--text-primary))`；紧凑徽章的 tone 规则（0-2-0）只设背景与
   `--adl-row-label-color: var(--status-badge-*-fg)`。不需要四类选择器，也不会抬高通用规则特异性。
 - 不要把 `--status-badge-*` 用于长文本状态块；它的饱和度只为 10px 胶囊设计。
+- 紧凑色板包含 success / info / warning / danger / purple（终端设置组同名重复计数胶囊使用 `--status-badge-purple-*`），新增色值同样需保持亮暗两套的文字与卡片对比并补守卫复算。
 
 ## Row refresh（行级刷新·悬停显现）
 

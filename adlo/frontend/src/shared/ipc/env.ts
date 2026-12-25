@@ -1,7 +1,7 @@
 import type { IpcResult } from '@adlo/kernel';
 
 export type EnvSourceMode = 'auto' | 'system' | 'host' | 'custom';
-export type EnvEffectiveSource = 'system' | 'host' | 'none';
+type EnvEffectiveSource = 'system' | 'host' | 'none';
 export interface EnvDependencyState {
   mode: EnvSourceMode;
   effective: EnvEffectiveSource;
@@ -12,7 +12,7 @@ export interface EnvDependencyState {
   path: string | null;
   customPath?: string;
 }
-export interface EnvNetState {
+interface EnvNetState {
   registryOk: boolean;
   registryLatencyMs: number;
   ciTokenConfigured: boolean;
@@ -42,6 +42,20 @@ export interface EnvStatus {
   dataDir: string;
   dshReady: boolean;
 }
+interface WslDistroInfo {
+  name: string;
+  version: number;
+  isDefault: boolean;
+  /** 同名发行版聚合数（≥1）；>1 表示检测到多个同名条目，WSL 只能按名称启动。 */
+  duplicateCount: number;
+}
+
+export interface WslDetectionResult {
+  /** 非 Windows 或缺少 wsl.exe 时为 false。 */
+  supported: boolean;
+  distros: WslDistroInfo[];
+}
+
 export interface EnvBridge {
   getStatus: () => Promise<IpcResult<EnvStatus>>;
   /** 后端已接受的安装请求（`{started:true}`）；终态经 `/env/status` 的 task 轮询。 */
@@ -52,4 +66,9 @@ export interface EnvBridge {
   setCustomPath: (dep: string, path: string) => Promise<IpcResult<boolean>>;
   /** 重检指定依赖（缺省 = 全量），返回合并后的环境状态。 */
   recheck: (deps?: string[]) => Promise<IpcResult<EnvStatus>>;
+  /**
+   * 手动检测本机 WSL 发行版（`POST /env/wsl-detect`）。仅由用户点击触发；
+   * 不轮询、不自动调用。非 Windows / 无 wsl.exe 返回 `{ supported: false }`。
+   */
+  detectWsl: () => Promise<IpcResult<WslDetectionResult>>;
 }

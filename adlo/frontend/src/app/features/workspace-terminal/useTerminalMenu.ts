@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RecentWorkspaceEntry } from '@shared/ipc';
 import type { TerminalProfile } from '@stores/types';
+import {
+  isWslProfile,
+  terminalProfileLabel,
+  terminalProfileOptions,
+} from '@stores/slices/terminalSliceTypes';
 import { useAppStore } from '@stores/slicedStore';
 import { useShallow } from 'zustand/react/shallow';
+import { ensureWslProfileUsable } from '@features/terminal/wslProfileGuard';
 
-export interface UseTerminalMenuParams {
+interface UseTerminalMenuParams {
   workspace: RecentWorkspaceEntry;
   isIndependent: boolean;
   onToggleExpand: () => void;
@@ -39,17 +45,20 @@ export function useTerminalMenu({
     workspaceDefaultProfiles,
     setDefaultTerminalProfile,
     setWorkspaceDefaultTerminalProfile,
+    injectedWslProfiles,
   } = useAppStore(
     useShallow((state) => ({
       defaultTerminalProfile: state.defaultTerminalProfile,
       workspaceDefaultProfiles: state.workspaceDefaultProfiles,
       setDefaultTerminalProfile: state.setDefaultTerminalProfile,
       setWorkspaceDefaultTerminalProfile: state.setWorkspaceDefaultTerminalProfile,
+      injectedWslProfiles: state.injectedWslProfiles,
     })),
   );
   const subHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const selectionSeqRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -65,13 +74,11 @@ export function useTerminalMenu({
     ? defaultTerminalProfile
     : (workspaceDefaultProfiles[workspace.id] ?? defaultTerminalProfile);
 
-  const profileLabels: Record<TerminalProfile, string> = {
-    powershell: 'PowerShell',
-    bash: 'Bash',
-    cmd: 'CMD',
-  };
-
-  const defaultProfileLabel = profileLabels[currentProfile];
+  const defaultProfileLabel = terminalProfileLabel(currentProfile);
+  const profileOptions = useMemo(
+    () => terminalProfileOptions(injectedWslProfiles),
+    [injectedWslProfiles],
+  );
 
   const closeMenu = useCallback(() => {
     if (subHideTimerRef.current) {
@@ -135,14 +142,30 @@ export function useTerminalMenu({
 
   const handleSelectDefaultProfile = useCallback(
     (profile: TerminalProfile) => {
-      if (isIndependent) {
-        setDefaultTerminalProfile(profile);
-      } else {
-        setWorkspaceDefaultTerminalProfile(workspace.id, profile);
+      const seq = selectionSeqRef.current + 1;
+      selectionSeqRef.current = seq;
+      const apply = () => {
+        if (isIndependent) {
+          setDefaultTerminalProfile(profile);
+        } else {
+          setWorkspaceDefaultTerminalProfile(workspace.id, profile);
+        }
+        requestAnimationFrame(() => {
+          setRenderKey((prev) => prev + 1);
+        });
+      };
+      if (!isWslProfile(profile)) {
+        apply();
+        return;
       }
-      requestAnimationFrame(() => {
-        setRenderKey((prev) => prev + 1);
-      });
+      void (async () => {
+        if (await ensureWslProfileUsable(profile, 'select')) {
+          if (selectionSeqRef.current !== seq) {
+            return;
+          }
+          apply();
+        }
+      })();
     },
     [isIndependent, workspace.id, setDefaultTerminalProfile, setWorkspaceDefaultTerminalProfile],
   );
@@ -184,7 +207,7 @@ export function useTerminalMenu({
     headerRef,
     menuContainerRef,
     currentProfile,
-    profileLabels,
+    profileOptions,
     defaultProfileLabel,
     handleNameClick,
     handleNameContextMenu,
