@@ -13,7 +13,7 @@
 
 | # | 候选 | 强度 | 依赖类型 | 状态 |
 | --- | --- | --- | --- | --- |
-| 01 | 浏览器事件去重状态按 tab 收成一个 module，修跨标签吞事件与无界网站图标记录（B-22） | Strong | in-process | 进行中（slot-1） |
+| 01 | 浏览器事件去重状态按 tab 收成一个 module，修跨标签吞事件与无界网站图标记录（B-22） | Strong | in-process | 已落地（bec6e922e） |
 | 02 | 插件自动注入先过标签激活闸，只向内核询问已激活插件的脚本（B-23） | Strong | local-substitutable | 未开始 |
 | 03 | 工作区搜索收成单趟遍历：`.gitignore` 边遍历边收集、文件惰性扫描、跳过冗余 stat（B-39） | Strong | in-process | 未开始 |
 
