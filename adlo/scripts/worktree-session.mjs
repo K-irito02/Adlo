@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import {
   blockingClaims,
   closeActiveSessions,
+  findRecentAutoClosedSession,
   formatAge,
   readActiveSessions,
   sessionsDirFor,
@@ -323,6 +324,13 @@ function check() {
       console.error(
         "[worktree:session] run `pnpm --dir adlo run worktree:session -- claim <name>` before committing code (docs-only commits are exempt).",
       );
+      const recent = findRecentAutoClosedSession(toplevel, { branch });
+      if (recent) {
+        console.error(
+          `[worktree:session] last session ${recent.record.session} ${recent.record.closure}; ` +
+            `re-claim to continue: pnpm --dir adlo run worktree:session -- claim ${recent.record.session}`,
+        );
+      }
       process.exitCode = 1;
     } else {
       console.log("[worktree:session] no active session for this worktree");

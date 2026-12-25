@@ -23,10 +23,8 @@ description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建�
    （规则见下节），把推荐号、理由与必要备选放进**普通助手消息正文**并结束回合，问用户
    「确认用 X.Y.Z，还是要改成其它版本号？」；**用户确认前不得执行 `release:bump`、不得提交或推 tag**
    （用户已在请求中给出明确版本号时视为已确认；若与 SemVer 判断不一致，先指出差异再按用户指定的号执行）。
-   版本选择依据可写入发版记录 / release commit 正文。**本地测试构建不适用本节**：始终沿用当前版本号，不 bump。
-5. **发版与本地测试构建统一在 `main` 工作树分支执行**。`release:preflight`、`release:bump`、`release:build`、
-   `release:build:local`、`release:publish` 都会拒绝非 `main` 分支或 slot 工作树；若当前不在 main 工作树分支，
-   先切到 main 工作树再运行（脚本会打印应切换到的路径）。
+   版本选择依据可写入发版记录 / release commit 正文。
+5. **只在 `main` 工作树分支构建/发布**（本地测试包沿用当前版本，不 bump；脚本会拒绝 slot 工作树并给出应切换路径）。
 
 ## 版本号判定（SemVer）
 
@@ -151,13 +149,14 @@ description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建�
 
 ## 只构建不发布（本地签名包）
 
-- **版本号**：本地测试包一律沿用当前 `tauri.conf.json` 的版本号，**不升版本号、不执行 `release:bump`**；只有正式发布才按 SemVer 判定并升位。
-- **工作树**：统一在 `main` 工作树分支构建；当前若在 slot 工作树先切回 `main` 工作树（`release:preflight` / `release:build:local` 会拒绝其它分支与工作树）。
+- **版本号**：本地测试包沿用当前 `tauri.conf.json` 版本，**不 `release:bump`**；只有正式发布才按 SemVer 判定并升位（见 `references/versioning.md`）。
+- **工作树**：只在 `main` 工作树分支构建；在 slot 工作树时按报错路径切回 main 工作树再跑。
 - 自动性能遥测在本地测试构建（ADR 0060）：本地签名测试包**默认开启**（构建期 `VITE_ADL_PERF_TELEMETRY_DEFAULT=1`，直接启动即每 10s 采样并写 `perf-logs-*.jsonl`，无需启动参数；`ADL_PERF_TELEMETRY=1` / `--perf-telemetry` 仍兼容，需停止可 `window.__adlPerf.stop()`）；dev 预览仍显式 opt-in；正式发布构建编译期关闭自动遥测能力。
-- 一条命令完成旧包备份、构建、验签与按提交 SHA 归档：
+- 一条命令完成旧包备份、构建、验签与按提交 SHA 归档（长构建用 `:log` 包装再 `wait:logged`）：
   ```powershell
   pnpm --dir adlo run release:preflight
-  pnpm --dir adlo run release:build:local
+  pnpm --dir adlo run release:build:local:log
+  pnpm --dir adlo run wait:logged -- --name release-build-local
   ```
   命令要求工作区干净；它会备份旧包、构建、本地验签，并按提交 SHA 归档到
   `ADLO_BUILD_ARCHIVE_ROOT`（默认 `E:/AI-DIGITAL-LIFE/Adlo-builds`）下的 `v<ver>-pre-<sha>/`，
@@ -196,7 +195,7 @@ description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建�
 | 仓库还没有 tag（首版） | 日期取首个提交，草稿注明「首个版本」；不要编造「相比上版」的措辞 |
 | 版本号拿不准 / 变更跨多类 | 按最高位升一次并归零低位；把分歧与较高/较低两个候选写明交用户选，确认前不要 bump |
 | 用户确认的号码与推荐不同 | 以用户指定为准；未 bump 时直接按新号执行，已 bump 则重跑 `release:bump -- <新号>` 并核对三处（尚未建 tag 不受影响） |
-| 脚本报 `must run in the main worktree on branch "main"` | 当前不在 main 工作树分支：按报错里的路径切到 main 工作树后重跑；本地测试包与正式发布都不在 slot 工作树构建 |
+| 脚本报 `must run in the main worktree on branch "main"` | 按报错路径切回 main 工作树分支后重跑（不在 slot 工作树构建/发布） |
 | tag 已存在但 Release 不存在 | `gh` 会复用旧 tag；先删 tag 再发 |
 | GitHub 成功、Gitee 失败 | **不重跑 publish**：① 确认 Gitee 有该 commit；② 网页建 Release（target `main`）；③ 传 `Adlo_X.Y.Z_x64-setup.exe`、`.exe.sig`、`.release/vX.Y.Z/gitee/SHA256SUMS.txt`；④ 把 `.release/vX.Y.Z/gitee/latest.json` 提交到 Gitee `release/latest.json`；⑤ 重跑 verify |
 | Gitee Release 已建 / 附件不全 / 重试 400/409 | 只补缺附件与清单，不再 create |
@@ -210,8 +209,7 @@ description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建�
 
 ## 自检清单
 
-- [ ] 版本号按 SemVer（上一个正式 tag 以来的用户可见变更）判定并获用户确认；低位归零正确、未复用旧号；本地测试包保持当前版本且未 bump
-- [ ] 正式发布与本地测试构建均在 `main` 工作树分支执行
+- [ ] 版本号按 SemVer（上一个正式 tag 以来的用户可见变更）判定并获用户确认；低位归零正确、未复用旧号
 - [ ] 分支正确、HEAD 已推送；tag 已建并推到两个远程，三处都指向本次 HEAD
 - [ ] Gitee 清单提交已并回本地 `main` 并推送到 `origin`（本地与 `gitee/main` 对齐）
 - [ ] 三处版本一致且等于用户确认的 `X.Y.Z`；`Cargo.toml` 未动

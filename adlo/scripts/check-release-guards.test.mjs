@@ -279,6 +279,38 @@ test("publish --prerelease is rejected before touching release assets or network
   );
 });
 
+test("release entry points keep the main-worktree guard and session auto-close wiring", () => {
+  const releaseLocal = readText("scripts/release-local.mjs");
+  const releasePipeline = readText("scripts/release.mjs");
+  const preflight = readText("scripts/release-preflight.mjs");
+  const preflightLib = readText("scripts/release/preflight.mjs");
+  assert.match(
+    releaseLocal,
+    /assertMainWorktree\s*\(/,
+    "release-local.mjs must reject non-main worktrees before building",
+  );
+  assert.match(
+    releasePipeline,
+    /assertMainWorktree\s*\(/,
+    "release.mjs must reject non-main worktrees before bump/build/publish",
+  );
+  for (const command of ["release:bump", "release:build", "release:publish"]) {
+    assert.match(
+      releasePipeline,
+      new RegExp(`requireMainWorktree\\("${command}"\\)`),
+      `release.mjs must guard ${command}`,
+    );
+  }
+  assert.match(preflight, /inspectMainWorktree\s*\(/);
+  assert.match(preflight, /isMainWorktree/);
+  assert.match(preflightLib, /git\.isMainWorktree === false/);
+
+  const postCommit = readFileSync(join(appRoot, "..", ".husky", "post-commit"), "utf8");
+  assert.match(postCommit, /worktree-session\.mjs"\s+auto-close/);
+  assert.match(readText("scripts/worktree-align.mjs"), /closeActiveSessions\s*\(/);
+  assert.match(readText("scripts/push-both.mjs"), /closeActiveSessions\s*\(/);
+});
+
 test("capability files do not use wildcard permissions", () => {
   const capabilityDir = join(appRoot, "src-tauri/capabilities");
   for (const file of readdirSync(capabilityDir).filter((name) => name.endsWith(".json"))) {

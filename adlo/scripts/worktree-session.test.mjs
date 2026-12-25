@@ -220,3 +220,31 @@ test("auto-close merged status stores merge metadata", () => {
     fs.rmSync(fixture.base, { recursive: true, force: true });
   }
 });
+
+test("check mentions the recently auto-closed session so the next commit can reclaim", () => {
+  const fixture = makeSessionWorktree();
+  try {
+    writeSessionClaim(fixture, { session: "old" });
+    const closed = runSessionCommand(fixture, [
+      "auto-close",
+      "--note",
+      "auto-closed after commit abc1234",
+    ]);
+    assert.equal(closed.status, 0, closed.stderr);
+    fs.mkdirSync(path.join(fixture.worktree, "adlo", "src-tauri"), { recursive: true });
+    fs.writeFileSync(path.join(fixture.worktree, "adlo", "src-tauri", "app.rs"), "fn main() {}\n");
+    const add = spawnSync("git", ["add", "adlo/src-tauri/app.rs"], {
+      cwd: fixture.worktree,
+      encoding: "utf8",
+    });
+    assert.equal(add.status, 0, add.stderr);
+
+    const result = runSessionCommand(fixture, ["check"], { OPENCODE_SESSION_ID: "self-owner" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /no active session for this worktree/);
+    assert.match(result.stderr, /last session old auto-closed after commit abc1234/);
+    assert.match(result.stderr, /worktree:session -- claim old/);
+  } finally {
+    fs.rmSync(fixture.base, { recursive: true, force: true });
+  }
+});

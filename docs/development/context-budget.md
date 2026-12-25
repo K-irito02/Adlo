@@ -34,7 +34,7 @@
 | alwaysApply 单文件         | 16 KB    | Trae 常驻注入                                                                         |
 | alwaysApply **总量**       | 46 KB    | Trae 会话总成本（当前 45.65 KB / 46,748 B）                                           |
 | 自建技能 SKILL.md 单文件   | 60 KB    | 当前最大 56.8 KB（root-cause-to-close）                                               |
-| 自建技能 SKILL.md **总量** | 185 KB   | 当前 184.0 KB（188,463 B；2026-12-15 新增 `architecture-deepening` 后由 165 KB 调整） |
+| 自建技能 SKILL.md **总量** | 185 KB   | 当前 182.9 KB（187,244 B；2026-12-26 收敛重复规则后） |
 | 自建技能 description       | 600 字符 | frontmatter 描述（影响 skills 索引体积）                                              |
 
 **只降不升**：预算只许降低。需要提高某项预算时，单独开 PR，在本节说明理由并更新本文档的测量表。失败时门禁会打印各技能 `SKILL.md` 体积（降序）、总量余量与修复提示；新增细节优先放技能目录的 `references/*.md`（不纳入此预算）。
@@ -56,6 +56,7 @@
 
 | 日期       | 事件                                                                                                                                                                                                                                                                           |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-12-26 | 收敛 `adlo-release` / `parallel-branch-development` SKILL.md 中主工作树、版本号与自动收口规则的重复表述，自建技能总量 188,163 B → 187,244 B（余量 2,196 B）；新增 `scripts:format:files` 定向格式化入口与会话自动收口后的 pre-commit 提示 |
 | 2026-11-09 | 首次建立本文档与门禁；双根 AGENTS.md 瘦身（14.1/19.6 KB → 9.2/9.2 KB）；`commands.md`、`multi-dimensional-architecture-design.md` 改为 `adlo/**` globs 注入；`mandatory-testing.md` 去重；存储实现迁出至 `docs/architecture/core/storage-locations.md`                         |
 | 2026-12-15 | 新增自建技能 `architecture-deepening` 并整合报告 / 双轴审查要求；因新增独立 SKILL.md 承担完整闭环、且未扩张既有技能，自建技能总量预算由 165 KB 调整为 185 KB（当前 184.0 KB / 188,463 B），单文件上限保持 60 KB；`check:context-budget` 失败时输出各技能体积 / 余量 / 修复提示 |
 | 2026-12-26 | 精简 `phase-boundary.md` 中与 `docs/architecture/core/system-overview.md` 重复的终端能力长清单为短指针（跨目录细节留单一真源），为 alwaysApply 释放余量；`agents:verify` 顺带执行 `check-context-budget`，规则镜像同步时更早发现预算溢出                                       |

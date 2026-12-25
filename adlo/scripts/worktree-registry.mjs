@@ -298,4 +298,43 @@ export function closeActiveSessions(worktreePath, options = {}) {
   return closed;
 }
 
+/** 最近一条自动收口（`closure` 以 `auto-closed` 开头）的登记，供 pre-commit 提示重新 claim。 */
+export function findRecentAutoClosedSession(worktreePath, { branch = null } = {}) {
+  const target = path.resolve(worktreePath).toLowerCase();
+  const dir = sessionsDirFor(worktreePath);
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return null;
+  }
+  let best = null;
+  for (const name of names) {
+    if (!name.endsWith(".json")) {
+      continue;
+    }
+    const file = path.join(dir, name);
+    let record;
+    try {
+      record = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      continue;
+    }
+    if (
+      typeof record?.closure !== "string" ||
+      !record.closure.startsWith("auto-closed") ||
+      typeof record.worktree !== "string" ||
+      path.resolve(record.worktree).toLowerCase() !== target ||
+      (branch && record.branch && record.branch !== branch)
+    ) {
+      continue;
+    }
+    const at = Date.parse(record.endedAt ?? "") || 0;
+    if (!best || at > best.at) {
+      best = { name, file, record, at };
+    }
+  }
+  return best;
+}
+
 export { STALE_AFTER_MS };
