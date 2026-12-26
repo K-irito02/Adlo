@@ -601,7 +601,7 @@ mod tests {
     fn navigation_handler_dedups_per_tab_through_global_facade() {
         let url = url::Url::parse("https://global.test/page#frag").expect("http url should parse");
         let emitted = RefCell::new(Vec::new());
-        let mut push = |u: &str| emitted.borrow_mut().push(u.to_string());
+        let push = |u: &str| emitted.borrow_mut().push(u.to_string());
         assert!(navigation_handler("tab-nav-global-a", &url, &push));
         assert!(navigation_handler("tab-nav-global-b", &url, &push));
         assert!(navigation_handler("tab-nav-global-a", &url, &push));
