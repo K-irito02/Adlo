@@ -25,9 +25,9 @@
 | 内置浏览器 | [features/builtin-browser.md](../features/builtin-browser.md) | 2026-12-19（C3–C6、C12）；2026-12-25（C1/B-20） | B-20 已落地；有 open 项（B-21…B-23） | WebView2 升级；站点元数据 schema 变更 |
 | 存储与设置 | [features/storage-settings.md](../features/storage-settings.md) | 2026-12-19（C7） | 未发现新加深项 | 新增存储分类；迁移 Plan 变更 |
 | 剪贴板 | [features/clipboard-history.md](../features/clipboard-history.md) | 2026-12-19（C11） | 未发现新加深项 | ADR-0034 上限调整；大文本路径改动 |
-| 环境依赖 | [features/env-dependency-management.md](../features/env-dependency-management.md) | 2026-12-26（冷区走查） | 有 open 项（B-29…B-34；B-35…B-38 micro），本轮未选入；其余 12-17 落地项未回归 | 新增依赖类型；安装/探测路径改动 |
+| 环境依赖 | [features/env-dependency-management.md](../features/env-dependency-management.md) | 2026-12-26（冷区走查）；2026-12-26 晚（本轮复核 B-29…B-34） | 有 open 项（B-30、B-32…B-34；本轮候选 C1=B-29、C2=B-31 待用户选择；B-35…B-38 micro）；其余 12-17 落地项未回归 | 新增依赖类型；安装/探测路径改动 |
 | 更新 | [features/update.md](../features/update.md) | 2026-12-25（冷区走查） | 未发现新加深项（`crates/update` 纯逻辑 + `commands/update.rs` + `appUpdateSlice` 边界清晰） | 发布流程或更新源变更 |
-| 工作区与检索 | [features/workspace-and-retrieval.md](../features/workspace-and-retrieval.md) | 2026-12-26（冷区走查，key modules + preview dev service） | 有 open 项（B-39 本轮 C3 候选；B-40…B-46；B-47…B-51 micro） | 检索索引 / 工作区状态改动；文件树 / 检索路径改动 |
+| 工作区与检索 | [features/workspace-and-retrieval.md](../features/workspace-and-retrieval.md) | 2026-12-26（冷区走查，key modules + preview dev service）；2026-12-26 晚（本轮复核 B-40…B-46） | B-39 已落地（`fb6af95d2`）；有 open 项（B-40…B-42、B-44…B-46；本轮候选 C3=B-43 待用户选择；B-40/B-41/B-45 冷却；B-47…B-51 micro） | 检索索引 / 工作区状态改动；文件树 / 检索路径改动 |
 | 运行活动 | [features/run-activity-and-run-summary.md](../features/run-activity-and-run-summary.md) | 2026-12-25（冷区走查） | 未发现加深项（事件映射 + `run_activity_events` 保留策略已分离；`patch.rs` 已注明 legacy event） | 新增运行态或摘要口径 |
 | 编辑器 | （无 features 文档，见 [core/system-overview.md](../core/system-overview.md)） | 2026-12-25（冷区走查） | 未发现进轮候选；`cmScrollSync.ts` 同文件 CSS 变量写入块重复记 B-28（micro） | 编辑器大改 / 新增语言能力 |
 | 插件 | [ADR-0044/0045/0046](../../adr/README.md)、`docs/plugin-spec/SPEC.md` | 2026-12-17（D1–D3） | 已落地，未复扫 | 能力表变更；SDK 契约变更 |
@@ -114,3 +114,4 @@
 | 2026-12-25 | 新一轮（`progress-2026-12-25-023126`）：重验 B-25 为 `landed @c5b6b9f06`；更新 B-05/B-06/B-20 锚点并排入本轮 C3/C2/C1；冷区走查更新/运行活动/编辑器/发布打包/主题国际化并补 B-28（micro）。 |
 | 2026-12-25 | 本轮收口：C1/B-20 `landed @3b54e789b`、C2/B-06 `landed @8db3137a7`、C3/B-05 `landed @6ac875d02`；R1（rev1 4 项 → `f51025e5e` → rev2 零）与 R2（rev1 3 项 → `77ddd5333` → rev2 零）双轴收口；R1 修复后实测 `dev-status` 5 次单次快照 27.9–35.8 ms（calls=1/次）并修 `:51730` 误配。 |
 | 2026-12-26 | 新一轮（`progress-2026-12-26-064713`）：台账 open 项重验（B-01 → rejected；B-08/B-21 → micro；B-07/B-11 冷却保持 open；B-22/B-23 扩锚点并列为 C1/C2）；冷区走查 2 域新增 B-29…B-51（环境依赖 6 项 + 4 micro；工作区与检索 8 项 + 5 micro），选入 C3 = B-39；B-15/B-16/B-18 核验不升卡。 |
+| 2026-12-26 晚 | 新一轮（`progress-2026-12-26-230650`）：重验 18 个 open 项（B-07/B-11 与 B-40/B-41/B-45 因冷却保持 open；B-43 实测返回最新年 2026-12-26 而非根提交年 2026-04-17 且浏览器预览缺路由），候选 C1=B-29、C2=B-31、C3=B-43 待用户选择（暂保持 open）；域覆盖表补本轮复核。 |
