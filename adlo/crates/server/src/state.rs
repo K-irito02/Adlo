@@ -91,8 +91,9 @@ pub struct ServerState {
     pub env_config_lock: Arc<AsyncMutex<()>>,
     /// 当前 env 安装任务进度（`env-{dep}-install` kind；结构体内部持 Arc）。
     pub env_task: adl_hosted::ProgressTask,
-    /// `/env/status` 序列化快照缓存（2s TTL）：安装期间前端每 3s 轮询，
-    /// 避免每次都重新探测 registry。安装/卸载完成与 `/env/recheck` 显式失效。
+    /// `/env/status` 序列化快照缓存：空闲路径按 2s TTL 复用；活动任务期间忽略 TTL
+    /// 复用最近依赖快照并覆盖最新 `task`（见 `env_status::resolve`）；任务结束由
+    /// `RunGuard::drop` 失效。
     pub env_status_cache: Arc<AsyncMutex<Option<(std::time::Instant, serde_json::Value)>>>,
     /// 短超时（2s）registry 探测客户端缓存：key 为下载源配置快照，
     /// 配置变更即重建（`build_http_client` 不按请求重复构造）。
