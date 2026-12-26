@@ -31,7 +31,7 @@ alwaysApply: false
 | `pnpm run build` | 构建所有包 |
 | `pnpm run start` | 启动已构建应用 |
 | `pnpm run notices:generate` | 重新生成「关于 → 第三方声明」的全量依赖许可清单（离线加 `-- --offline`；缺元数据默认拒绝写盘，`-- --allow-partial` 显式放行） |
-| `pnpm run notices:check` | 离线校验生成物与锁文件是否一致（`release:build` 前自动执行） |
+| `pnpm run notices:check` | 离线校验生成物与锁文件是否一致（`release:build` 前、`check:changed` 检测到依赖清单 / 锁文件变化时自动执行） |
 | `pnpm run notices:inspect` | 第三方声明体检：同包重复正文、未覆盖的声明 id、`textSource` 分布；加 `-- --package <name>` 看单包明细（只读，不写盘） |
 
 > **升级 pnpm / 包管理器版本**：按 [toolchain-upgrades.md](../../docs/development/toolchain-upgrades.md) 清单同步两处 `packageManager`、锁文件、第三方声明、规则镜像与 worktree deps 兼容测试；查版本变更走官方 blog（该文档列了可用 URL）。

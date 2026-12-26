@@ -120,6 +120,7 @@ test("changed gates come from the shared category plan", async () => {
   assert.deepEqual(
     Object.keys(plan.gates).sort(),
     [
+      "notices",
       "cssArchitecture",
       "cssGlobals",
       "cssCascade",
@@ -171,6 +172,7 @@ test("changed gates come from the shared category plan", async () => {
     /const plan = planForChanged\(\{ changed: repoChanged, options: \{ frontendPrefix: prefix \} \}\)/,
   );
   for (const consumption of [
+    "if (gates.notices)",
     "if (gates.cssArchitecture)",
     "if (gates.cssGlobals)",
     "if (gates.cssCascade)",
@@ -264,6 +266,8 @@ test("daily check:changed wires affected Rust tests and accepts --base", () => {
   // 中间审查轮次可只跑 lint/format/typecheck；落盘前的最终门禁仍必须跑测试。
   assert.match(text, /--skip-tests/);
   assert.match(text, /tests skipped \(--skip-tests\)/);
+  assert.match(text, /if \(gates\.notices\)/);
+  assert.match(text, /generate-third-party-notices\.mjs --check --offline/);
 });
 
 test("known flaky tests are registered and excluded from check:changed", () => {

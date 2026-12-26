@@ -20,3 +20,4 @@ Lessons learned from Tauri backend development and synchronization fixes.
 - [tauri-capability-window-webview-remote.md](./tauri-capability-window-webview-remote.md) — 子 WebView 的 `shell|open` 被拒：窗口/WebView 匹配、`remote.urls` 按 scheme 覆盖、`__TAURI_INTERNALS__` 无条件注入三件事分开看；http 页没有 capability 覆盖其 remote 源
 - [windows-file-drop-2026-11-26.md](./windows-file-drop-2026-11-26.md) — Windows 文件拖放四层失效（HTML5 缺失 / event ACL / wry 回调未触发 / WM_DROPFILES 被吞）：自建 OLE IDropTarget + STA 消息泵 + 队列轮询兜底
 - [webview2-additional-args-precedence-2026-12-25.md](./webview2-additional-args-precedence-2026-12-25.md) — `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 压过 wry 显式 options：启动参数串单源 `webview2_args.rs` + `tauri.conf.json` parity 测试 + CDP 用 `ADL_WEBVIEW_DEBUG_PORT`
+- [nsis-installer-hook-probe-2026-12-27.md](./nsis-installer-hook-probe-2026-12-27.md) — NSIS 安装钩子探针默认 `ADL_SIDECAR_IMAGE` 误杀宿主进程：统一走强制假进程名的 `nsis-hook-probe.mjs` + 安装失败诊断落盘

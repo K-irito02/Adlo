@@ -20,6 +20,15 @@ const RUST_SOURCE_PATH = /^adlo\/(?:crates|src-tauri)\/.*\.rs$/;
 const DOCS_PATH = new RegExp(GOVERNANCE_DOC_PATTERN);
 const README_PATH = /^README(?:\.en)?\.md$/;
 const MJS_PATH = /^adlo\/.*\.mjs$/;
+const DEPENDENCY_MANIFEST_PATH =
+  /^adlo\/(?:Cargo\.lock|Cargo\.toml|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/;
+const FRONTEND_PACKAGE_JSON_PATH = 'adlo/frontend/package.json';
+
+/** 依赖清单 / 锁文件变化可能让第三方声明生成物过期（notices:check 口径）。 */
+export function isDependencyManifestPath(file) {
+  const normalized = String(file).replace(/\\/g, '/');
+  return DEPENDENCY_MANIFEST_PATH.test(normalized) || normalized === FRONTEND_PACKAGE_JSON_PATH;
+}
 
 export function resolveFrontendDir(scriptUrl) {
   return resolve(dirname(fileURLToPath(scriptUrl)), '..');
@@ -89,6 +98,7 @@ export function classifyChangedPaths(changed = []) {
     ts: files.some(isTsPath),
     css: files.some(isCssPath),
     docs: files.some(isDocsPath),
+    notices: files.some(isDependencyManifestPath),
     rust: files.some(isRustSourcePath),
     rustAffected: files.some((file) => isRustPath(file)),
     mjs: files.some(isMjsPath),
@@ -96,7 +106,7 @@ export function classifyChangedPaths(changed = []) {
 }
 
 /**
- * 完整变更计划：类别标志、12 个类别作用域门禁、docs/mjs 标志与测试计划。
+ * 完整变更计划：类别标志、13 个类别作用域门禁、docs/mjs 标志与测试计划。
  *
  * `changed` 是仓库根相对路径列表；`options.frontendPrefix` 指定前端工作目录相对
  * 仓库根的前缀（缺省 `adlo/frontend/`），用于产出 CLI 直接消费的前端相对文件表。
@@ -121,6 +131,7 @@ export function planForChanged({ changed = [], options = {} } = {}) {
   const mjsFiles = frontendChanged.filter((file) => file.endsWith('.mjs'));
 
   const gates = {
+    notices: categories.notices,
     cssArchitecture: categories.css,
     cssGlobals: categories.css,
     cssCascade: categories.css,

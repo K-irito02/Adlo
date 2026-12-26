@@ -10,6 +10,7 @@ import {
 } from './changed-gate-plan.mjs';
 
 const GATE_KEYS = [
+  'notices',
   'cssArchitecture',
   'cssGlobals',
   'cssCascade',
@@ -48,6 +49,7 @@ test('frontend invocation derives workdir and prefix from the script URL', () =>
 test('TypeScript changes gate TS checks and not CSS or Rust scans', () => {
   const plan = planForChanged({ changed: ['adlo/frontend/src/app/App.tsx'] });
   const g = plan.gates;
+  assert.equal(g.notices, false);
   assert.equal(g.deadCode, true);
   assert.equal(g.testSelectors, true);
   assert.equal(g.sourceAssertions, true);
@@ -139,6 +141,20 @@ test('Cargo manifests keep the Rust gate but not pre-commit HAS_RUST category sc
     assert.equal(plan.gates.unsafeSafety, false, file);
     assert.equal(plan.steps.rustAffected, true, file);
   }
+  for (const file of [
+    'adlo/Cargo.lock',
+    'adlo/Cargo.toml',
+    'adlo/package.json',
+    'adlo/pnpm-lock.yaml',
+    'adlo/pnpm-workspace.yaml',
+    'adlo/frontend/package.json',
+  ]) {
+    assert.equal(planForChanged({ changed: [file] }).gates.notices, true, file);
+  }
+  assert.equal(
+    planForChanged({ changed: ['adlo/crates/browser/src/lib.rs'] }).gates.notices,
+    false,
+  );
 });
 
 test('mjs and docs category flags and file lists are derived from the plan', () => {

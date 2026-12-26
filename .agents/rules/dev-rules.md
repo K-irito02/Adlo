@@ -101,6 +101,7 @@ Agent 在完成任何代码修改、Bug 修复、新功能实现或重构后，�
 | 覆盖层动画卡顿 | 主线程 CPU 争用 | 检查动画帧率日志、主线程阻塞帧 |
 | 覆盖层期间加载光标 | CSS cursor 属性沿 DOM 级联 | 检查覆盖层元素的 `cursor` 计算值 |
 | 浅色主题下覆盖层空白/动画不显示 | `transferControlToOffscreen()` 重复调用崩溃 | 检查 canvas 组件的 useEffect 依赖项是否包含颜色 props；主题切换时 effect 是否重新执行 |
+| NSIS 安装钩子探针误杀宿主进程 | 默认 `ADL_SIDECAR_IMAGE` 执行 taskkill | 用 `scripts/nsis-hook-probe.mjs`（传假进程名）运行探针 |
 
 ### 无法定位根因时的调试手段
 

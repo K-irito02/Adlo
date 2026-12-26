@@ -46,7 +46,7 @@ alwaysApply: false
 
 | 场景 | 命令 | 说明 |
 |------|------|------|
-| 日常改动 / 提交前 | `pnpm --dir frontend run check:changed` | 变更文件 lint/format + 类型/契约不变量 + `vitest related` 受影响用例；检测到 Rust 变更时自动追加受影响 crate 的 fmt/clippy/单测（普通 crate `--lib`，bin-only 外壳 `adlo` 跑 `--bins`）；无 `src/` 变更则跳过前端测试 |
+| 日常改动 / 提交前 | `pnpm --dir frontend run check:changed` | 变更文件 lint/format + 类型/契约不变量 + `vitest related` 受影响用例；检测到 Rust 变更时自动追加受影响 crate 的 fmt/clippy/单测（普通 crate `--lib`，bin-only 外壳 `adlo` 跑 `--bins`）；依赖清单 / 锁文件变化时追加 `notices:check` 离线漂移检查；无 `src/` 变更则跳过前端测试 |
 | 修复循环（未提交） | `pnpm --dir frontend run check:changed --base HEAD` | 只检查工作区本轮改动；工作区干净且 base=HEAD 时直接失败（防止提交后假绿） |
 | 修复循环（已提交 / checkpoint） | `pnpm --dir frontend run check:changed --base merge-base` | 覆盖「分支分叉点..工作区」；`check:review` 默认即此口径 |
 | 审查后续轮次 | `pnpm --dir adlo/frontend run check:review:since -- --since-state "<out>/state-<phase>-rev<N>.json"`（已提交迭代可用 `-- --base <last-rev-sha>`） | 只覆盖上一轮快照以来的改动；中间 rev 另只跑定向 `test:one`，退出 P4 前仍跑完整 `check:changed` |

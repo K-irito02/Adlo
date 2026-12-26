@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   classifyChangedPaths,
   isCssPath,
+  isDependencyManifestPath,
   isDocsPath,
   isMjsPath,
   isRustSourcePath,
@@ -49,12 +50,7 @@ export function preCommitEnv(stagedPaths = []) {
     MJSFILES: byCategory('mjs', isMjsPath),
     README_STAGED: matching((file) => /^README(?:\.en)?\.md$/.test(file)),
     RUSTFILES: byCategory('rust', isRustSourcePath),
-    DEPS: matching(
-      (file) =>
-        /^adlo\/(?:Cargo\.lock|Cargo\.toml|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(
-          file,
-        ) || file === 'adlo/frontend/package.json',
-    ),
+    DEPS: matching(isDependencyManifestPath),
   };
 }
 

@@ -480,6 +480,14 @@ run(
   'bridge parity (changed files only)',
   `node ../scripts/check-bridge-parity.mjs --base ${quote(base)}`,
 );
+if (gates.notices) {
+  run(
+    'notices drift (dependency manifests changed)',
+    'node ../scripts/generate-third-party-notices.mjs --check --offline',
+  );
+} else {
+  console.log('[check:changed] notices drift skipped (no dependency manifest changes)');
+}
 if (gates.cssArchitecture) {
   run('css architecture', `node scripts/check-css-architecture.mjs --base ${quote(base)}`);
 } else {

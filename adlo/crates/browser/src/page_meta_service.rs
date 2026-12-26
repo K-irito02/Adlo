@@ -1141,35 +1141,43 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn note_failure_async_offloads_blocking_sqlite_work() {
         use std::sync::atomic::AtomicBool;
+        use std::sync::mpsc;
+        use std::time::Duration;
 
         let dir = make_dir("async-offload");
         let store = SiteMetaCacheStore::open(&dir).unwrap();
-        let started_clock = Arc::new(AtomicBool::new(false));
-        let flag = started_clock.clone();
+        let entered = Arc::new(AtomicBool::new(false));
+        let released = Arc::new(AtomicBool::new(false));
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        let entered_clock = entered.clone();
+        let released_clock = released.clone();
         let svc = Arc::new(PageMetaService::with_limits_and_clock(
             store,
             wide_limits(),
             Arc::new(move || {
-                flag.store(true, Ordering::SeqCst);
-                std::thread::sleep(std::time::Duration::from_millis(120));
+                entered_clock.store(true, Ordering::SeqCst);
+                // If note_failure_async runs this clock inline on the runtime thread, the
+                // receiver times out before the test future can send the release signal.
+                let signaled =
+                    release_rx.lock().unwrap().recv_timeout(Duration::from_secs(1)).is_ok();
+                released_clock.store(signaled, Ordering::SeqCst);
                 chrono_now_ms()
             }),
         ));
         let worker = svc.clone();
-        let started = tokio::time::Instant::now();
         let task = tokio::spawn(async move {
             worker.note_failure_async("https://async-offload.example/").await
         });
-        while !started_clock.load(Ordering::SeqCst) {
+        while !entered.load(Ordering::SeqCst) {
             tokio::task::yield_now().await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < std::time::Duration::from_millis(80),
-            "blocking SQLite work blocked the async runtime: {elapsed:?}"
-        );
+        let _ = release_tx.send(());
         task.await.unwrap().unwrap();
+        assert!(
+            released.load(Ordering::SeqCst),
+            "note_failure_async blocked the async runtime instead of offloading to spawn_blocking"
+        );
         assert!(svc.peek("https://async-offload.example/").is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -38,6 +38,12 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(900);
 const NOTES_MAX_CHARS: usize = 8000;
 /// 进度事件的最小间隔字节数。
 const PROGRESS_EMIT_STEP: u64 = 512 * 1024;
+/// 更新安装失败的追加式诊断文件（应用日志目录下，不随下次启动覆盖）。
+const INSTALL_FAILURE_LOG_FILE: &str = "update-install-failure.log";
+/// 传给 NSIS 安装器的诊断路径与版本环境变量（安装退出后仍可读取）。
+const UPDATE_DIAG_FILE_ENV: &str = "ADL_UPDATE_DIAG_FILE";
+const UPDATE_FROM_VERSION_ENV: &str = "ADL_UPDATE_FROM_VERSION";
+const UPDATE_TO_VERSION_ENV: &str = "ADL_UPDATE_TO_VERSION";
 
 /// 由 `main.rs` 注册的托管状态。
 #[derive(Default)]
@@ -86,6 +92,25 @@ fn updater_pubkey() -> Result<String, AppError> {
 
 fn storage_root(app: &AppHandle) -> std::path::PathBuf {
     app.state::<AppState>().storage.paths().root.clone()
+}
+
+fn install_failure_log_path(app: &AppHandle) -> std::path::PathBuf {
+    app.state::<AppState>().log_manager.log_dir().join(INSTALL_FAILURE_LOG_FILE)
+}
+
+/// 追加一条安装失败诊断记录；安装器钩子以相同 KV 段格式写入同名文件。
+fn append_install_failure_record(path: &Path, fields: &[(&str, &str)]) -> std::io::Result<()> {
+    use std::io::Write;
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+    writeln!(file, "[update-install-failure]")?;
+    for (key, value) in fields {
+        writeln!(file, "{key}={value}")?;
+    }
+    Ok(())
 }
 
 fn staged_info(staged: StagedUpdate, language: &str) -> StagedUpdateInfo {
@@ -364,14 +389,15 @@ pub async fn app_update_install(app: AppHandle) -> IpcResult<()> {
         Err(error) => return ipc(Err(error)),
     };
     let root = storage_root(&app);
-    let staged = match load_staged_blocking(root, pubkey, current_version).await {
+    let staged = match load_staged_blocking(root, pubkey, current_version.clone()).await {
         Ok(Some(staged)) => staged,
         Ok(None) => return ipc(Err(AppError::NotFound("no downloaded update".into()))),
         Err(error) => return ipc(Err(error)),
     };
 
     let _ = app.emit(INSTALLING_EVENT, serde_json::json!({}));
-    match launch_installer(&staged.path) {
+    let diag_path = install_failure_log_path(&app);
+    match launch_installer(&staged.path, &diag_path, &current_version, &staged.meta.version) {
         Ok(()) => {
             if let Some(window) = app.get_window("main") {
                 let _ = window.hide();
@@ -385,6 +411,22 @@ pub async fn app_update_install(app: AppHandle) -> IpcResult<()> {
             std::process::exit(0)
         },
         Err(error) => {
+            let message = error.to_string();
+            if let Err(write_error) = append_install_failure_record(
+                &diag_path,
+                &[
+                    ("stage", "launch"),
+                    ("fromVersion", current_version.as_str()),
+                    ("toVersion", staged.meta.version.as_str()),
+                    ("error", message.as_str()),
+                ],
+            ) {
+                tracing::warn!(
+                    error = %write_error,
+                    path = %diag_path.display(),
+                    "[update] failed to record installer launch failure"
+                );
+            }
             tracing::error!(%error, "[update] failed to launch staged installer");
             ipc(Err(error))
         },
@@ -407,14 +449,34 @@ where
 }
 
 #[cfg(windows)]
-fn launch_installer(path: &Path) -> Result<(), AppError> {
+fn installer_command(
+    path: &Path,
+    params: &std::ffi::OsStr,
+    diag_path: &Path,
+    from_version: &str,
+    to_version: &str,
+) -> std::process::Command {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
 
-    let params = installer_launch_params(std::env::args_os().skip(1));
     let mut command = Command::new(path);
-    command.raw_arg(&params);
+    command.raw_arg(params);
     command
+        .env(UPDATE_DIAG_FILE_ENV, diag_path)
+        .env(UPDATE_FROM_VERSION_ENV, from_version)
+        .env(UPDATE_TO_VERSION_ENV, to_version);
+    command
+}
+
+#[cfg(windows)]
+fn launch_installer(
+    path: &Path,
+    diag_path: &Path,
+    from_version: &str,
+    to_version: &str,
+) -> Result<(), AppError> {
+    let params = installer_launch_params(std::env::args_os().skip(1));
+    installer_command(path, &params, diag_path, from_version, to_version)
         .spawn()
         .map(|_| ())
         .map_err(|error| AppError::Internal(format!("failed to launch update installer: {error}")))
@@ -453,7 +515,12 @@ fn escape_nsis_current_exe_arg(arg: impl AsRef<std::ffi::OsStr>) -> std::ffi::Os
 }
 
 #[cfg(not(windows))]
-fn launch_installer(_path: &Path) -> Result<(), AppError> {
+fn launch_installer(
+    _path: &Path,
+    _diag_path: &Path,
+    _from_version: &str,
+    _to_version: &str,
+) -> Result<(), AppError> {
     Err(AppError::Internal("staged update installer launch is only implemented on Windows".into()))
 }
 
@@ -567,7 +634,7 @@ fn apply_proxy(app: &AppHandle, builder: UpdaterBuilder) -> Result<UpdaterBuilde
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ffi::OsString;
+    use std::ffi::{OsStr, OsString};
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -601,6 +668,59 @@ mod tests {
     fn updater_pubkey_reads_configured_public_key() {
         let pubkey = updater_pubkey().expect("pubkey");
         assert!(pubkey.len() > 40);
+    }
+
+    #[test]
+    fn append_install_failure_record_creates_and_appends_diagnosis_blocks() {
+        let temp = TempRoot::new("install-failure-log");
+        let path = temp.0.join("logs").join(INSTALL_FAILURE_LOG_FILE);
+        append_install_failure_record(
+            &path,
+            &[("stage", "launch"), ("fromVersion", "0.1.0"), ("error", "spawn failed")],
+        )
+        .expect("first record");
+        append_install_failure_record(
+            &path,
+            &[
+                ("stage", "preinstall"),
+                ("lockedFile", "D:\\Adlo\\adlo.exe"),
+                ("toVersion", "0.2.0"),
+            ],
+        )
+        .expect("second record");
+
+        let content = std::fs::read_to_string(&path).expect("read diagnosis log");
+        assert_eq!(content.matches("[update-install-failure]").count(), 2);
+        assert!(content.contains("stage=launch"));
+        assert!(content.contains("error=spawn failed"));
+        assert!(content.contains("stage=preinstall"));
+        assert!(content.contains("lockedFile=D:\\Adlo\\adlo.exe"));
+        assert!(content.contains("toVersion=0.2.0"));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn installer_command_passes_diagnosis_path_and_versions() {
+        let diag_path = Path::new("C:\\logs\\update-install-failure.log");
+        let command = installer_command(
+            Path::new("installer.exe"),
+            OsStr::new("/P"),
+            diag_path,
+            "0.1.0",
+            "0.2.0",
+        );
+        let envs: std::collections::HashMap<OsString, Option<OsString>> = command
+            .get_envs()
+            .map(|(key, value)| (key.to_os_string(), value.map(|v| v.to_os_string())))
+            .collect();
+        let value_of =
+            |name: &str| envs.get(&OsString::from(name)).cloned().flatten().unwrap_or_default();
+        assert_eq!(
+            value_of(UPDATE_DIAG_FILE_ENV),
+            OsString::from("C:\\logs\\update-install-failure.log")
+        );
+        assert_eq!(value_of(UPDATE_FROM_VERSION_ENV), OsString::from("0.1.0"));
+        assert_eq!(value_of(UPDATE_TO_VERSION_ENV), OsString::from("0.2.0"));
     }
 
     #[test]
@@ -726,9 +846,23 @@ mod tests {
         );
         assert!(
             preinstall.contains("adl_preinstall_timeout:")
+                && preinstall.contains("ADL_RECORD_UPDATE_FAILURE preinstall")
                 && preinstall.contains("MessageBox MB_OK|MB_ICONSTOP")
                 && preinstall.contains("Quit"),
-            "PREINSTALL timeout branch must report and quit"
+            "PREINSTALL timeout branch must record diagnosis, report and quit"
+        );
+        assert!(
+            preinstall.find("ADL_RECORD_UPDATE_FAILURE preinstall")
+                < preinstall.find("MessageBox MB_OK|MB_ICONSTOP"),
+            "PREINSTALL must persist the locked file before showing the modal dialog"
+        );
+        assert!(
+            hooks.contains("ReadEnvStr $R8 \"ADL_UPDATE_DIAG_FILE\"")
+                && hooks.contains("ADL_UPDATE_FROM_VERSION")
+                && hooks.contains("ADL_UPDATE_TO_VERSION")
+                && hooks.contains("FileOpen $R9 $R8 a")
+                && hooks.contains("[update-install-failure]"),
+            "installer diagnostics macro must append the env-selected log with failure context"
         );
 
         let preuninstall = hooks
@@ -759,9 +893,10 @@ mod tests {
         }
         assert!(
             preuninstall.contains("adl_preuninstall_timeout:")
+                && preuninstall.contains("ADL_RECORD_UPDATE_FAILURE preuninstall")
                 && preuninstall.contains("MessageBox MB_OK|MB_ICONSTOP")
                 && preuninstall.contains("Quit"),
-            "PREUNINSTALL timeout branch must report and quit"
+            "PREUNINSTALL timeout branch must record diagnosis, report and quit"
         );
     }
 }

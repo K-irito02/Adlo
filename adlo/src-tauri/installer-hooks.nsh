@@ -9,10 +9,42 @@
 ; (up to 15 s) and exits cleanly with one error dialog if a file remains locked. The uninstall
 ; hook waits for the sidecar/DLL/resource handles before deleting them, while the main exe stays
 ; handled by the template's CheckIfAppIsRunning prompt.
+;
+; A timeout also appends a diagnosis block to the app log dir's update-install-failure.log
+; (path passed via ADL_UPDATE_DIAG_FILE; fallback under %LOCALAPPDATA%\Adlo\logs) so the locked
+; file and versions survive the next app launch's log overwrite.
 
 !ifndef ADL_SIDECAR_IMAGE
   !define ADL_SIDECAR_IMAGE "adl-server.exe"
 !endif
+
+!macro ADL_RECORD_UPDATE_FAILURE STAGE
+  Push $R0
+  Push $R8
+  Push $R9
+  ReadEnvStr $R8 "ADL_UPDATE_DIAG_FILE"
+  ${If} $R8 == ""
+    StrCpy $R8 "$LOCALAPPDATA\Adlo\logs\update-install-failure.log"
+    CreateDirectory "$LOCALAPPDATA\Adlo"
+    CreateDirectory "$LOCALAPPDATA\Adlo\logs"
+  ${EndIf}
+  FileOpen $R9 $R8 a
+  ${If} $R9 != ""
+    FileWrite $R9 "[update-install-failure]$\r$\n"
+    FileWrite $R9 "stage=${STAGE}$\r$\n"
+    FileWrite $R9 "lockedFile=$R7$\r$\n"
+    ReadEnvStr $R0 "ADL_UPDATE_FROM_VERSION"
+    FileWrite $R9 "fromVersion=$R0$\r$\n"
+    ReadEnvStr $R0 "ADL_UPDATE_TO_VERSION"
+    FileWrite $R9 "toVersion=$R0$\r$\n"
+    StrCpy $R0 "$INSTDIR"
+    FileWrite $R9 "installDir=$R0$\r$\n"
+    FileClose $R9
+  ${EndIf}
+  Pop $R9
+  Pop $R8
+  Pop $R0
+!macroend
 
 !macro ADL_WAIT_FILE_UNLOCKED FILE TIMEOUT_LABEL
   !define AdlWaitFileUnique ${__LINE__}
@@ -53,6 +85,7 @@
   !insertmacro ADL_WAIT_FILE_UNLOCKED "$INSTDIR\resources\libghostty-vt\x64\LICENSE" adl_preinstall_timeout
   Goto adl_preinstall_files_ready
   adl_preinstall_timeout:
+    !insertmacro ADL_RECORD_UPDATE_FAILURE preinstall
     MessageBox MB_OK|MB_ICONSTOP "Adlo update could not replace a locked file:$\r$\n$R7$\r$\nClose the program using this file and run the update again."
     Quit
   adl_preinstall_files_ready:
@@ -76,6 +109,7 @@
   !insertmacro ADL_WAIT_FILE_UNLOCKED "$INSTDIR\resources\libghostty-vt\x64\LICENSE" adl_preuninstall_timeout
   Goto adl_preuninstall_files_ready
   adl_preuninstall_timeout:
+    !insertmacro ADL_RECORD_UPDATE_FAILURE preuninstall
     MessageBox MB_OK|MB_ICONSTOP "Adlo uninstall could not remove a locked file:$\r$\n$R7$\r$\nClose the program using this file and run the uninstall again."
     Quit
   adl_preuninstall_files_ready:

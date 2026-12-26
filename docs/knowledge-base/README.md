@@ -19,7 +19,7 @@
 | [code-quality](./code-quality/) | 代码质量检测与修复、工具链门禁（diff-viewer / git-vis-charts / toolchain-lint / 审计） | 40 |
 | [multi-workspace](./multi-workspace/) | 多工作区开发中的变更面板、文件树、终端、布局等经验 | 18 |
 | [ci-monitoring](./ci-monitoring/) | GitHub Actions CI 状态监控模块经验（按目录独立绑定、Token 持久化、日志隔离） | 6 |
-| [tauri-backend](./tauri-backend/) | Tauri 命令性能、Rust 异步模式、主线程阻塞、serde JSON 等后端经验 | 17 |
+| [tauri-backend](./tauri-backend/) | Tauri 命令性能、Rust 异步模式、主线程阻塞、serde JSON 等后端经验 | 18 |
 | [toolchain](./toolchain/) | 开发工具链与环境配置经验（Git、Node、Rust、技能体系演进等） | 8 |
 | [logging](./logging/) | 日志系统统一改造经验（OpenOptions 权限、ANSI 控制、双端一致性） | 1 |
 
@@ -114,6 +114,7 @@
 | [branch-graph-lane-algorithm.md](./tauri-backend/branch-graph-lane-algorithm.md) | 分支图泳道算法 |
 | [handwritten-json-key-casing-2026-09-26.md](./tauri-backend/handwritten-json-key-casing-2026-09-26.md) | 手写 JSON 键名必须与 TS 类型逐键对齐（附键名存在性断言测试） |
 | [storage-status-ui-thread-hang-2026-10-20.md](./tauri-backend/storage-status-ui-thread-hang-2026-10-20.md) | 设置面板打开即卡死：storage 同步命令在 UI 线程遍历 6 万文件 + 诊断心跳重 arm 防抖 |
+| [nsis-installer-hook-probe-2026-12-27.md](./tauri-backend/nsis-installer-hook-probe-2026-12-27.md) | NSIS 安装钩子探针默认进程名误杀宿主：假 `ADL_SIDECAR_IMAGE` 包装脚本 + 失败诊断落盘 |
 
 ### Toolchain
 
