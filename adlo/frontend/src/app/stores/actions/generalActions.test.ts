@@ -1,22 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useAppStore } from '../slicedStore';
-import {
-  accumulateBatch,
-  resetCalibrationMemo,
-  resolveCalibrationOptions,
-  setCalibrationOptionsForTesting,
-} from './generalActions';
-import { applyTreeLoadedPrune } from '../persisted/pruneWiring';
+import { accumulateBatch } from './generalActions';
+import { applyLoadedDirPrune } from '../persisted/pruneWiring';
 import type * as PruneWiringModule from '../persisted/pruneWiring';
 import type { WorkspaceTreeNode } from '@adlo/kernel';
 import type { StoreState } from '../StoreState';
 import type { AppPreferencePatch } from '../../../shared/ipc-types.generated';
 
-// loadBatch 的剪枝入口直接导入模块函数：经 vi.mock 设 spy（ESM 只读绑定无法 spyOn），
-// behavior coverage 走真实 store + 真实 collectDirPaths，仅剪枝副作用被观测。
+// bootstrap 的懒加载根目录剪枝入口直接导入模块函数：经 vi.mock 设 spy（ESM 只读绑定无法 spyOn），
+// behavior coverage 走真实 store，仅剪枝副作用被观测。
 vi.mock('../persisted/pruneWiring', async (importOriginal) => {
   const actual = await importOriginal<typeof PruneWiringModule>();
-  return { ...actual, applyTreeLoadedPrune: vi.fn(), applyWorkspacePrune: vi.fn() };
+  return { ...actual, applyLoadedDirPrune: vi.fn(), applyWorkspacePrune: vi.fn() };
 });
 
 // Mock themeController 依赖（updatePreferences 成功路径会调用）
@@ -396,7 +391,7 @@ describe('workspace load cascade ordering', () => {
   it('calls loadBatch in order: priority → completeStartup → deferred → natural', async () => {
     // Mock window.digitalLife for bootstrap path
     const callOrder: string[] = [];
-    const mockListTreeForWorkspace = vi.fn().mockResolvedValue({ ok: true, data: [] });
+    const mockListTreeChildren = vi.fn().mockResolvedValue({ ok: true, data: { children: [] } });
     const mockListGitStatusForWorkspace = vi.fn().mockResolvedValue({ ok: true, data: undefined });
     const mockGetGitStatus = vi.fn().mockResolvedValue({ ok: true, data: { branch: 'main' } });
 
@@ -467,7 +462,7 @@ describe('workspace load cascade ordering', () => {
           ],
         }),
         getGitStatus: mockGetGitStatus,
-        listTreeForWorkspace: mockListTreeForWorkspace,
+        listTreeChildrenForWorkspace: mockListTreeChildren,
         listGitStatusForWorkspace: mockListGitStatusForWorkspace,
         setEditorDirtyPaths: vi.fn().mockResolvedValue({ ok: true }),
       },
@@ -483,10 +478,11 @@ describe('workspace load cascade ordering', () => {
       },
     };
 
-    // Track call order via listTreeForWorkspace invocations (each phase triggers N calls)
-    mockListTreeForWorkspace.mockImplementation(async (path: string) => {
+    // Track call order via listTreeChildrenForWorkspace invocations (each phase triggers N calls)
+    mockListTreeChildren.mockClear();
+    mockListTreeChildren.mockImplementation(async (path: string) => {
       callOrder.push(`loadBatch:${path}`);
-      return { ok: true, data: [] };
+      return { ok: true, data: { children: [] } };
     });
     mockListGitStatusForWorkspace.mockImplementation(async (path: string) => {
       callOrder.push(`loadBatch:${path}`);
@@ -506,12 +502,12 @@ describe('workspace load cascade ordering', () => {
     // priority batch must complete before appReady flips to true
     expect(useAppStore.getState().appReady).toBe(true);
     // All 3 workspaces should have been loaded (each triggers 2 calls — tree + git)
-    expect(mockListTreeForWorkspace).toHaveBeenCalledTimes(3);
+    expect(mockListTreeChildren).toHaveBeenCalledTimes(3);
     expect(mockListGitStatusForWorkspace).toHaveBeenCalledTimes(3);
   });
 
   it('方案 B: preloads all visible workspaces even when currentWorkspace is none', async () => {
-    const mockListTreeForWorkspace = vi.fn().mockResolvedValue({ ok: true, data: [] });
+    const mockListTreeChildren = vi.fn().mockResolvedValue({ ok: true, data: { children: [] } });
     const mockListGitStatusForWorkspace = vi.fn().mockResolvedValue({ ok: true, data: undefined });
 
     (window as unknown as { digitalLife: unknown }).digitalLife = {
@@ -557,7 +553,7 @@ describe('workspace load cascade ordering', () => {
           ],
         }),
         getGitStatus: vi.fn().mockResolvedValue({ ok: true, data: { branch: 'main' } }),
-        listTreeForWorkspace: mockListTreeForWorkspace,
+        listTreeChildrenForWorkspace: mockListTreeChildren,
         listGitStatusForWorkspace: mockListGitStatusForWorkspace,
         setEditorDirtyPaths: vi.fn().mockResolvedValue({ ok: true }),
       },
@@ -584,16 +580,16 @@ describe('workspace load cascade ordering', () => {
 
     // 方案 B：无 currentWorkspace 时也必须预加载可见工作区树
     expect(useAppStore.getState().appReady).toBe(true);
-    expect(mockListTreeForWorkspace).toHaveBeenCalledTimes(1);
+    expect(mockListTreeChildren).toHaveBeenCalledTimes(1);
     expect(mockListGitStatusForWorkspace).toHaveBeenCalledTimes(1);
   });
 
   it('M2: clears loading flags for rejected workspace loads so they can retry', async () => {
-    const mockListTreeForWorkspace = vi
+    const mockListTreeChildren = vi
       .fn()
-      .mockResolvedValueOnce({ ok: true, data: [] })
+      .mockResolvedValueOnce({ ok: true, data: { children: [] } })
       .mockRejectedValueOnce(new Error('boom'))
-      .mockResolvedValue({ ok: true, data: [] });
+      .mockResolvedValue({ ok: true, data: { children: [] } });
     const mockListGitStatusForWorkspace = vi.fn().mockResolvedValue({ ok: true, data: undefined });
 
     (window as unknown as { digitalLife: unknown }).digitalLife = {
@@ -651,7 +647,7 @@ describe('workspace load cascade ordering', () => {
           ],
         }),
         getGitStatus: vi.fn().mockResolvedValue({ ok: true, data: { branch: 'main' } }),
-        listTreeForWorkspace: mockListTreeForWorkspace,
+        listTreeChildrenForWorkspace: mockListTreeChildren,
         listGitStatusForWorkspace: mockListGitStatusForWorkspace,
         setEditorDirtyPaths: vi.fn().mockResolvedValue({ ok: true }),
       },
@@ -670,7 +666,12 @@ describe('workspace load cascade ordering', () => {
     const store = useAppStore.getState();
     useAppStore.setState({
       appReady: false,
+      workspaceTrees: {},
+      workspaceTreeLoadedDirs: {},
+      workspaceTreeDirLoading: {},
+      workspaceTreeDirErrors: {},
       workspaceTreeLoading: {},
+      workspaceTreeErrors: {},
       workspaceChangesTreeLoading: {},
     });
     await store.bootstrap();
@@ -679,29 +680,19 @@ describe('workspace load cascade ordering', () => {
       expect(useAppStore.getState().workspaceTreeLoading['ws-boom']).toBe(false);
     });
 
-    // rejected 的 ws-boom 必须清除两个 loading 标记，否则新 guard（hasData||isLoading）会永久卡住它
+    // rejected 的 ws-boom 必须清除两个 loading 标记并记录错误态，否则 UI 误显示空目录
     expect(useAppStore.getState().workspaceTreeLoading['ws-boom']).toBe(false);
+    expect(useAppStore.getState().workspaceTreeErrors['ws-boom']).toBe('boom');
     expect(useAppStore.getState().workspaceChangesTreeLoading['ws-boom']).toBe(false);
     expect(useAppStore.getState().workspaceTreeLoading['ws-ok']).toBe(false);
   });
 });
 
-describe('loadBatch stale-first + silent calibration (T7)', () => {
-  const STALE_TREE: WorkspaceTreeNode[] = [
-    { path: 'stale-dir', name: 'stale-dir', kind: 'directory', children: [] },
+describe('bootstrap lazy root loading', () => {
+  const ROOT_NODES: WorkspaceTreeNode[] = [
+    { path: 'src', name: 'src', kind: 'directory', children: [] },
+    { path: 'README.md', name: 'README.md', kind: 'file', children: [] },
   ];
-  const FRESH_TREE: WorkspaceTreeNode[] = [
-    {
-      path: 'src',
-      name: 'src',
-      kind: 'directory',
-      children: [{ path: 'src/new', name: 'new', kind: 'directory', children: [] }],
-    },
-  ];
-  const MISS_NODES: WorkspaceTreeNode[] = [
-    { path: 'docs', name: 'docs', kind: 'directory', children: [] },
-  ];
-  const TTL_MS = 15 * 60 * 1000;
 
   function workspaceEntry(id: string) {
     return {
@@ -718,17 +709,12 @@ describe('loadBatch stale-first + silent calibration (T7)', () => {
     };
   }
 
-  type TreeImpl = (
-    path: string,
-    options?: { force?: boolean; allowStale?: boolean },
-  ) => Promise<unknown>;
+  let mockListTreeChildren: ReturnType<typeof vi.fn>;
+  let legacyListTree: ReturnType<typeof vi.fn>;
 
-  let mockListTree: ReturnType<typeof vi.fn>;
-  let mockRefresh: ReturnType<typeof vi.fn>;
-  let origRefresh: StoreState['refreshOneWorkspaceTree'] | undefined;
-
-  function setupStaleBootstrap(ids: string[], treeImpl: TreeImpl) {
-    mockListTree = vi.fn(treeImpl);
+  function setupBootstrap(ids: string[], childrenImpl: (path: string) => Promise<unknown>) {
+    mockListTreeChildren = vi.fn(childrenImpl);
+    legacyListTree = vi.fn();
     (window as unknown as { digitalLife: unknown }).digitalLife = {
       app: {
         getInfo: vi.fn().mockResolvedValue({
@@ -761,7 +747,8 @@ describe('loadBatch stale-first + silent calibration (T7)', () => {
       workspace: {
         listRecent: vi.fn().mockResolvedValue({ ok: true, data: ids.map(workspaceEntry) }),
         getGitStatus: vi.fn().mockResolvedValue({ ok: true, data: { branch: 'main' } }),
-        listTreeForWorkspace: mockListTree,
+        listTreeForWorkspace: legacyListTree,
+        listTreeChildrenForWorkspace: mockListTreeChildren,
         listGitStatusForWorkspace: vi.fn().mockResolvedValue({ ok: true, data: undefined }),
         listGitBranches: vi.fn().mockResolvedValue({ ok: true, data: [] }),
         setEditorDirtyPaths: vi.fn().mockResolvedValue({ ok: true }),
@@ -779,394 +766,100 @@ describe('loadBatch stale-first + silent calibration (T7)', () => {
     };
   }
 
-  function resetLoadState() {
+  beforeEach(() => {
+    vi.mocked(applyLoadedDirPrune).mockClear();
     useAppStore.setState({
       appReady: false,
       workspaceTrees: {},
+      workspaceTreeLoadedDirs: {},
+      workspaceTreeDirLoading: {},
+      workspaceTreeDirErrors: {},
       workspaceTreeLoading: {},
       workspaceTreeErrors: {},
       gitSnapshots: {},
       workspaceChangesTreeLoading: {},
+      workspaceTreeExpandedInFileNav: {},
+      expandedFileTreePaths: {},
     });
-  }
-
-  beforeEach(() => {
-    origRefresh ??= useAppStore.getState().refreshOneWorkspaceTree;
-    vi.mocked(applyTreeLoadedPrune).mockClear();
-    // 模拟 T8 拆包后的校准行为：静默刷新写入新鲜树数组（T7 只验证门控与剪枝门，
-    // 不验证 T8 的拆包；真实 refreshOneWorkspaceTree 的 payload 写入归 T8）。
-    mockRefresh = vi.fn(async (id: string) => {
-      useAppStore.setState((s) => ({ workspaceTrees: { ...s.workspaceTrees, [id]: FRESH_TREE } }));
-    });
-    useAppStore.setState({
-      refreshOneWorkspaceTree: mockRefresh as unknown as StoreState['refreshOneWorkspaceTree'],
-    });
-    resetLoadState();
-    setCalibrationOptionsForTesting(undefined);
   });
 
-  afterEach(() => {
-    if (origRefresh) {
-      useAppStore.setState({ refreshOneWorkspaceTree: origRefresh });
-    }
-    setCalibrationOptionsForTesting(undefined);
-  });
-
-  it('renders the stale tree immediately without the loading flag', async () => {
-    setupStaleBootstrap(['ws-1'], async () => ({
-      ok: true,
-      data: { tree: STALE_TREE, fromCache: true, capturedAt: Date.now() },
-    }));
-    const seen: unknown[] = [];
-    const unsub = useAppStore.subscribe((s) => {
-      seen.push(s.workspaceTreeLoading['ws-1']);
-    });
+  it('loads only each workspace root children (no legacy full tree scan)', async () => {
+    setupBootstrap(['ws-1'], async () => ({ ok: true, data: { children: ROOT_NODES } }));
     await useAppStore.getState().bootstrap();
-    // 等首包落库（waitFor 替代固定 sleep）
     await vi.waitFor(() => {
-      expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(STALE_TREE);
-    });
-    unsub();
-
-    expect(mockListTree).toHaveBeenCalledWith('/fake/ws-1', { allowStale: true });
-    expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(STALE_TREE);
-    expect(useAppStore.getState().workspaceTreeLoading['ws-1']).not.toBe(true);
-    // stale 可用时 loading 永不置 true（订阅全程无 true，而非事后清零）
-    expect(seen).not.toContain(true);
-  });
-
-  it('silently calibrates after a stale first packet and prunes only on the fresh tree', async () => {
-    setupStaleBootstrap(['ws-1'], async (_path, options) => {
-      if (options?.force) {
-        return { ok: true, data: { tree: FRESH_TREE, fromCache: false, capturedAt: Date.now() } };
-      }
-      return {
-        ok: true,
-        data: { tree: STALE_TREE, fromCache: true, capturedAt: Date.now() - TTL_MS - 60_000 },
-      };
-    });
-    await useAppStore.getState().bootstrap();
-    // 等后台静默校准触发（fire-and-forget，waitFor 替代固定 100ms sleep）
-    await vi.waitFor(() => {
-      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(ROOT_NODES);
     });
 
-    expect(mockRefresh).toHaveBeenCalledTimes(1);
-    expect(mockRefresh).toHaveBeenCalledWith('ws-1', '/fake/ws-1', { silent: true });
-    expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(FRESH_TREE);
-    // 剪枝只消费新鲜树：恰一次，且目录集为 fresh（含新目录 src/new，无 stale-dir）
-    const pruneMock = vi.mocked(applyTreeLoadedPrune);
-    expect(pruneMock).toHaveBeenCalledTimes(1);
-    expect(pruneMock).toHaveBeenCalledWith('ws-1', new Set(['src', 'src/new']));
-  });
-
-  it('falls back to the blocking load when no stale row exists', async () => {
-    setupStaleBootstrap(['ws-1'], async () => ({
-      ok: true,
-      data: { tree: MISS_NODES, fromCache: false, capturedAt: Date.now() },
-    }));
-    const seen: unknown[] = [];
-    const unsub = useAppStore.subscribe((s) => {
-      seen.push(s.workspaceTreeLoading['ws-1']);
-    });
-    await useAppStore.getState().bootstrap();
-    // 等阻塞回退落库（waitFor 替代固定 sleep）
-    await vi.waitFor(() => {
-      expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(MISS_NODES);
-    });
-    unsub();
-
-    expect(mockListTree).toHaveBeenCalledWith('/fake/ws-1', { allowStale: true });
-    // 阻塞回退：loading 正常置位又清除，与现状一致
-    expect(seen).toContain(true);
+    expect(mockListTreeChildren).toHaveBeenCalledWith('/fake/ws-1', '');
+    expect(mockListTreeChildren).toHaveBeenCalledTimes(1);
+    expect(legacyListTree).not.toHaveBeenCalled();
+    expect(useAppStore.getState().workspaceTreeLoadedDirs['ws-1']).toEqual({ '': true });
+    expect(useAppStore.getState().workspaceTreeDirErrors['ws-1']).toEqual({ '': undefined });
     expect(useAppStore.getState().workspaceTreeLoading['ws-1']).toBe(false);
-    expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(MISS_NODES);
-    // miss 即新鲜：直接剪枝，无需校准
-    expect(vi.mocked(applyTreeLoadedPrune)).toHaveBeenCalledWith('ws-1', new Set(['docs']));
-    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(vi.mocked(applyLoadedDirPrune)).toHaveBeenCalledWith('ws-1', '', new Set(['src']));
   });
 
-  it('skips calibration inside the TTL window and honors the master switch', async () => {
-    // TTL 窗内：无二次 refresh，无剪枝，树保持 STALE
-    setupStaleBootstrap(['ws-1'], async () => ({
-      ok: true,
-      data: { tree: STALE_TREE, fromCache: true, capturedAt: Date.now() },
-    }));
-    await useAppStore.getState().bootstrap();
-    // 等首包落库（waitFor 替代固定 sleep）
-    await vi.waitFor(() => {
-      expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(STALE_TREE);
-    });
-    expect(mockRefresh).not.toHaveBeenCalled();
-    expect(vi.mocked(applyTreeLoadedPrune)).not.toHaveBeenCalled();
-
-    // 总开关关闭：首包请求不带 allowStale，行为等同现状
-    setCalibrationOptionsForTesting({ enabled: false, ttlMinutes: 15 });
-    mockListTree.mockImplementation(async () => ({
-      ok: true,
-      data: { tree: FRESH_TREE, fromCache: false, capturedAt: Date.now() },
-    }));
-    mockListTree.mockClear();
-    vi.mocked(applyTreeLoadedPrune).mockClear();
-    mockRefresh.mockClear();
-    resetLoadState();
-    await useAppStore.getState().bootstrap();
-    // 等开关关闭后的全量包落库（waitFor 替代固定 sleep）
-    await vi.waitFor(() => {
-      expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(FRESH_TREE);
-    });
-
-    expect(mockListTree).toHaveBeenCalled();
-    for (const call of mockListTree.mock.calls) {
-      expect(call[1]).toBeUndefined();
-    }
-    expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(FRESH_TREE);
-    expect(useAppStore.getState().workspaceTreeLoading['ws-1']).toBe(false);
-  });
-
-  it('重新 bootstrap 时不清空已加载的 workspaceTrees（避免添加/创建工作区时树短暂消失）', async () => {
-    setupStaleBootstrap(['ws-1'], async () => ({
-      ok: true,
-      data: { tree: FRESH_TREE, fromCache: false, capturedAt: Date.now() },
-    }));
+  it('keeps an already loaded lazily expanded tree intact on re-bootstrap', async () => {
+    const existingTree: WorkspaceTreeNode[] = [
+      {
+        path: 'src',
+        name: 'src',
+        kind: 'directory',
+        children: [{ path: 'src/index.ts', name: 'index.ts', kind: 'file', children: [] }],
+      },
+    ];
     useAppStore.setState({
-      appReady: false,
-      workspaceTrees: { 'ws-1': STALE_TREE },
-      workspaceTreeLoading: {},
-      workspaceTreeErrors: {},
-      workspaceChangesTreeLoading: {},
+      workspaceTrees: { 'ws-1': existingTree },
+      workspaceTreeLoadedDirs: { 'ws-1': { '': true, src: true } },
     });
-    const seenWs1Trees: (WorkspaceTreeNode[] | undefined)[] = [];
-    const unsub = useAppStore.subscribe((s) => {
-      seenWs1Trees.push(s.workspaceTrees['ws-1']);
-    });
+    setupBootstrap(['ws-1'], async () => ({ ok: true, data: { children: ROOT_NODES } }));
+    const seenLoading: (boolean | undefined)[] = [];
+    const unsub = useAppStore.subscribe((s) => seenLoading.push(s.workspaceTreeLoading['ws-1']));
     try {
-      await useAppStore.getState().bootstrap();
-      await vi.waitFor(() => {
-        expect(mockListTree).toHaveBeenCalledWith('/fake/ws-1', { allowStale: true });
-      });
-    } finally {
-      unsub();
-    }
-
-    expect(seenWs1Trees).not.toContain(undefined);
-    expect(seenWs1Trees).toContainEqual(STALE_TREE);
-  });
-
-  it('已有树/变更快照时 bootstrap 不点亮 workspaceTreeLoading 与 workspaceChangesTreeLoading', async () => {
-    setupStaleBootstrap(['ws-1'], async () => ({
-      ok: true,
-      data: { tree: FRESH_TREE, fromCache: false, capturedAt: Date.now() },
-    }));
-    useAppStore.setState({
-      appReady: false,
-      workspaceTrees: { 'ws-1': STALE_TREE },
-      gitSnapshots: { 'ws-1': { id: 'ws-1' } as never },
-      workspaceTreeLoading: {},
-      workspaceTreeErrors: {},
-      workspaceChangesTreeLoading: {},
-    });
-    const seenTreeLoading: (boolean | undefined)[] = [];
-    const seenChangesLoading: (boolean | undefined)[] = [];
-    const unsub = useAppStore.subscribe((s) => {
-      seenTreeLoading.push(s.workspaceTreeLoading['ws-1']);
-      seenChangesLoading.push(s.workspaceChangesTreeLoading['ws-1']);
-    });
-    try {
-      await useAppStore.getState().bootstrap();
-      await vi.waitFor(() => {
-        expect(mockListTree).toHaveBeenCalledWith('/fake/ws-1', { allowStale: true });
-      });
-    } finally {
-      unsub();
-    }
-
-    expect(seenTreeLoading).not.toContain(true);
-    expect(seenChangesLoading).not.toContain(true);
-    expect(useAppStore.getState().workspaceTreeLoading['ws-1']).toBe(false);
-    expect(useAppStore.getState().workspaceChangesTreeLoading['ws-1']).toBe(false);
-  });
-
-  it('已有缓存树时重复 bootstrap 的 stale 首包仍触发过期 TTL 静默校准', async () => {
-    setupStaleBootstrap(['ws-1'], async () => ({
-      ok: true,
-      data: { tree: STALE_TREE, fromCache: true, capturedAt: Date.now() - TTL_MS - 60_000 },
-    }));
-    useAppStore.setState({
-      appReady: false,
-      workspaceTrees: { 'ws-1': STALE_TREE },
-      workspaceTreeLoading: {},
-      workspaceTreeErrors: {},
-      workspaceChangesTreeLoading: {},
-    });
-
-    await useAppStore.getState().bootstrap();
-    await vi.waitFor(() => {
-      expect(mockRefresh).toHaveBeenCalledTimes(1);
-    });
-
-    expect(mockRefresh).toHaveBeenCalledWith('ws-1', '/fake/ws-1', { silent: true });
-    expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(FRESH_TREE);
-  });
-
-  it('skips the stale write when a fresh tree lands first (F2 seq guard)', async () => {
-    // 真实竞态：stale 首包在途时用户触发新鲜加载并先落库 → stale 不得覆盖。
-    // 注：在 stale 请求在途时预置新鲜树（模拟用户触发的同工作区加载先落库）。
-    let releaseStale!: () => void;
-    const staleGate = new Promise<void>((resolve) => {
-      releaseStale = resolve;
-    });
-    setupStaleBootstrap(['ws-1'], async () => {
-      await staleGate;
-      return {
-        ok: true,
-        data: { tree: STALE_TREE, fromCache: true, capturedAt: Date.now() - TTL_MS - 60_000 },
-      };
-    });
-    const bootstrapped = useAppStore.getState().bootstrap();
-    // 等 stale 请求发出（首包在途），再模拟用户新鲜加载先落库。
-    await vi.waitFor(() => {
-      expect(mockListTree).toHaveBeenCalled();
-    });
-    useAppStore.setState((s) => ({ workspaceTrees: { ...s.workspaceTrees, 'ws-1': FRESH_TREE } }));
-    releaseStale();
-    await bootstrapped;
-    await vi.waitFor(() => {
-      expect(useAppStore.getState().appReady).toBe(true);
-    });
-
-    // 用户点击的新鲜树必胜：stale 首包跳过写，且不计入校准（无需二次刷新）。
-    expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(FRESH_TREE);
-    expect(mockRefresh).not.toHaveBeenCalled();
-  });
-
-  it('treats non-boolean fromCache or non-number capturedAt as a miss (F6)', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      setupStaleBootstrap(['ws-1'], async () => ({
-        ok: true,
-        // 失格载荷：fromCache 非布尔、capturedAt 非 number。
-        data: { tree: STALE_TREE, fromCache: 'yes', capturedAt: 'now' },
-      }));
       await useAppStore.getState().bootstrap();
       await vi.waitFor(() => {
         expect(useAppStore.getState().appReady).toBe(true);
       });
+    } finally {
+      unsub();
+    }
+    expect(mockListTreeChildren).not.toHaveBeenCalled();
+    expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(existingTree);
+    expect(useAppStore.getState().workspaceTreeLoadedDirs['ws-1']).toEqual({ '': true, src: true });
+    expect(seenLoading).not.toContain(true);
+  });
 
-      // miss 语义：不落库、不记 stale（永不校准），warn 一次。
+  it('treats a malformed children payload as a miss and warns once', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      setupBootstrap(['ws-1'], async () => ({ ok: true, data: { children: 'not-an-array' } }));
+      await useAppStore.getState().bootstrap();
+      await vi.waitFor(() => {
+        expect(useAppStore.getState().appReady).toBe(true);
+      });
       expect(useAppStore.getState().workspaceTrees['ws-1']).toBeUndefined();
-      expect(mockRefresh).not.toHaveBeenCalled();
+      expect(useAppStore.getState().workspaceTreeLoading['ws-1']).toBe(false);
       expect(warnSpy).toHaveBeenCalledWith(
-        '[workspace load] malformed tree payload, treating as miss',
+        '[workspace load] malformed tree children payload',
         expect.objectContaining({ id: 'ws-1' }),
       );
     } finally {
       warnSpy.mockRestore();
     }
   });
-});
 
-describe('resolveCalibrationOptions from stats (T9)', () => {
-  const STATS_BASE = {
-    workspaceCount: 0,
-    totalBytes: 0,
-    oldestCapturedAt: null,
-    newestCapturedAt: null,
-  };
-
-  function setStorageBridge(impl: unknown) {
-    (window as unknown as { digitalLife?: unknown }).digitalLife = { storage: impl };
-  }
-
-  afterEach(() => {
-    setCalibrationOptionsForTesting(undefined);
-    (window as unknown as { digitalLife?: unknown }).digitalLife = undefined;
-  });
-
-  it('returns the stats options when the bridge resolves', async () => {
-    setStorageBridge({
-      getTreeCacheStats: vi
-        .fn()
-        .mockResolvedValue({ ok: true, data: { ...STATS_BASE, enabled: false, ttlMinutes: 60 } }),
+  it('clears root loading when the children request returns an error', async () => {
+    setupBootstrap(['ws-1'], async () => ({
+      ok: false,
+      error: { code: 'NOT_FOUND', message: 'unavailable' },
+    }));
+    await useAppStore.getState().bootstrap();
+    await vi.waitFor(() => {
+      expect(useAppStore.getState().appReady).toBe(true);
     });
-    await expect(resolveCalibrationOptions()).resolves.toEqual({
-      enabled: false,
-      ttlMinutes: 60,
-    });
-  });
-
-  it('falls back to Rust defaults when stats fail', async () => {
-    setStorageBridge({
-      getTreeCacheStats: vi.fn().mockResolvedValue({ ok: false, error: { message: 'gone' } }),
-    });
-    await expect(resolveCalibrationOptions()).resolves.toEqual({ enabled: true, ttlMinutes: 15 });
-  });
-
-  it('falls back to Rust defaults when the bridge is missing', async () => {
-    (window as unknown as { digitalLife?: unknown }).digitalLife = {};
-    await expect(resolveCalibrationOptions()).resolves.toEqual({ enabled: true, ttlMinutes: 15 });
-  });
-
-  it('testing override still wins over stats', async () => {
-    setStorageBridge({
-      getTreeCacheStats: vi
-        .fn()
-        .mockResolvedValue({ ok: true, data: { ...STATS_BASE, enabled: false, ttlMinutes: 60 } }),
-    });
-    setCalibrationOptionsForTesting({ enabled: true, ttlMinutes: 5 });
-    await expect(resolveCalibrationOptions()).resolves.toEqual({ enabled: true, ttlMinutes: 5 });
-  });
-
-  it('clamps out-of-range TTL to Rust defaults (F5)', async () => {
-    for (const ttlMinutes of [0, -5, 1441, 100_000, Number.NaN, Number.POSITIVE_INFINITY]) {
-      setStorageBridge({
-        getTreeCacheStats: vi.fn().mockResolvedValue({
-          ok: true,
-          data: { ...STATS_BASE, enabled: true, ttlMinutes },
-        }),
-      });
-      resetCalibrationMemo();
-      await expect(resolveCalibrationOptions()).resolves.toEqual({
-        enabled: true,
-        ttlMinutes: 15,
-      });
-    }
-    // 合法边界原样采用。
-    for (const ttlMinutes of [1, 15, 1440]) {
-      setStorageBridge({
-        getTreeCacheStats: vi.fn().mockResolvedValue({
-          ok: true,
-          data: { ...STATS_BASE, enabled: false, ttlMinutes },
-        }),
-      });
-      resetCalibrationMemo();
-      await expect(resolveCalibrationOptions()).resolves.toEqual({
-        enabled: false,
-        ttlMinutes,
-      });
-    }
-  });
-
-  it('single-flights concurrent resolutions into one stats RPC (F5)', async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const getTreeCacheStats = vi.fn().mockImplementation(() =>
-      gate.then(() => ({
-        ok: true,
-        data: { ...STATS_BASE, enabled: true, ttlMinutes: 60 },
-      })),
-    );
-    setStorageBridge({ getTreeCacheStats });
-    resetCalibrationMemo();
-    // 首调用发起 fetch（memo 同步落定），次调用复用同一 promise。
-    const first = resolveCalibrationOptions();
-    const second = resolveCalibrationOptions();
-    release();
-    await expect(first).resolves.toEqual({ enabled: true, ttlMinutes: 60 });
-    await expect(second).resolves.toEqual({ enabled: true, ttlMinutes: 60 });
-    expect(getTreeCacheStats).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().workspaceTrees['ws-1']).toBeUndefined();
+    expect(useAppStore.getState().workspaceTreeErrors['ws-1']).toBe('unavailable');
+    expect(useAppStore.getState().workspaceTreeLoading['ws-1']).toBe(false);
   });
 });
 
@@ -1175,17 +868,13 @@ describe('fresh-path payload unwrap (T8)', () => {
     { path: 'src', name: 'src', kind: 'directory', children: [] },
   ];
 
+  let mockChildren: ReturnType<typeof vi.fn>;
+
   function setupFreshBridge() {
+    mockChildren = vi.fn().mockResolvedValue({ ok: true, data: { children: NODES } });
     (window as unknown as { digitalLife: unknown }).digitalLife = {
       workspace: {
-        listTreeForWorkspace: vi.fn().mockResolvedValue({
-          ok: true,
-          data: { tree: NODES, fromCache: false, capturedAt: Date.now() },
-        }),
-        listTree: vi.fn().mockResolvedValue({
-          ok: true,
-          data: { tree: NODES, fromCache: false, capturedAt: Date.now() },
-        }),
+        listTreeChildrenForWorkspace: mockChildren,
       },
     };
   }
@@ -1193,29 +882,43 @@ describe('fresh-path payload unwrap (T8)', () => {
   beforeEach(() => {
     setupFreshBridge();
     useAppStore.setState({
+      recentWorkspaces: [
+        {
+          id: 'ws-1',
+          path: '/fake/ws-1',
+          rootPath: '/fake/ws-1',
+          name: 'ws-1',
+          lastOpenedAt: 0,
+          isPinned: false,
+          pinnedOrder: 0,
+          unpinnedOrder: 0,
+          removedFromSidebar: false,
+          available: true,
+        } as never,
+      ],
       workspaceTrees: {},
+      workspaceTreeLoadedDirs: {},
+      workspaceTreeDirLoading: {},
+      workspaceTreeDirErrors: {},
       workspaceTreeLoading: {},
       workspaceTreeErrors: {},
       workspaceTreeRefreshing: {},
     });
   });
 
-  it('unwraps the payload tree on lazy load', async () => {
-    // 桥返回 { tree: NODES, fromCache: false } → workspaceTrees[id] === NODES。
-    // .catch 收敛剪枝段对未拆包对象的 TypeError，让 RED 落在下面的断言 diff 上。
-    await useAppStore
-      .getState()
-      .loadWorkspaceTree('ws-1' as never, '/fake/ws-1')
-      .catch(() => {});
+  it('unwraps children payload on lazy root load', async () => {
+    await useAppStore.getState().loadWorkspaceTree('ws-1' as never, '/fake/ws-1');
+    expect(mockChildren).toHaveBeenCalledWith('/fake/ws-1', '');
     expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(NODES);
+    expect(useAppStore.getState().workspaceTreeLoadedDirs['ws-1']).toEqual({ '': true });
   });
 
-  it('unwraps the payload tree on refreshOneWorkspaceTree', async () => {
+  it('unwraps children payload on refreshOneWorkspaceTree', async () => {
     await useAppStore.getState().refreshOneWorkspaceTree('ws-1' as never, '/fake/ws-1');
     expect(useAppStore.getState().workspaceTrees['ws-1']).toEqual(NODES);
   });
 
-  it('unwraps the payload tree on refreshWorkspaceTree', async () => {
+  it('unwraps children payload on refreshWorkspaceTree', async () => {
     useAppStore.setState({
       appInfo: {
         currentWorkspace: { id: 'ws-1', path: '/fake/ws-1', rootPath: '/fake/ws-1', name: 'ws-1' },

@@ -7,7 +7,6 @@ import type { RecentWorkspaceEntry } from '@shared/ipc';
 describe('pruneCenterTabs', () => {
   const ctx = {
     workspaceIds: new Set<string>(),
-    loadedDirPaths: new Map(),
     tabIds: new Set(['t1']),
   };
   it('保留 refId 存在或为 null 的标签', () => {

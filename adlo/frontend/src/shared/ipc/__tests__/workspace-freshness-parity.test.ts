@@ -21,7 +21,7 @@ import { createPreviewEventsBridge } from '../../../preview-bridge/preview-event
 const TEST_BASE_URL = 'http://127.0.0.1:9999';
 
 describe('workspace freshness IPC parity', () => {
-  it('every bridge exposes searchInFiles and onFilesChanged', () => {
+  it('every bridge exposes searchInFiles, searchFileNames and onFilesChanged', () => {
     const previewWorkspace = {
       ...createPreviewSearchBridge({
         currentWorkspace: undefined,
@@ -36,6 +36,7 @@ describe('workspace freshness IPC parity', () => {
     ];
     for (const bridge of bridges) {
       expect(typeof bridge.searchInFiles).toBe('function');
+      expect(typeof bridge.searchFileNames).toBe('function');
       expect(typeof bridge.onFilesChanged).toBe('function');
       expect(typeof bridge.setFilesChangedRoots).toBe('function');
     }
@@ -108,6 +109,40 @@ describe('workspace freshness IPC parity', () => {
       expect(typeof result.data.capturedAt).toBe('number');
     }
   });
+  it('mock searchFileNames skips excluded paths and pages with precise hasMore', async () => {
+    const { documents } = await import('../../../mock/mock-shared-workspace');
+    documents.set('parity-dir/app-one.md', 'x');
+    documents.set('parity-dir/app-two.md', 'x');
+    documents.set('parity-dir/skip-app.md', 'x');
+    try {
+      const page = await mockDigitalLifeBridge.workspace.searchFileNames(
+        'app',
+        { offset: 0, limit: 1 },
+        { excludedPaths: ['parity-dir/skip-app.md'] },
+      );
+      expect(page.ok).toBe(true);
+      if (page.ok) {
+        expect(page.data.hits).toHaveLength(1);
+        expect(page.data.hasMore).toBe(true);
+        expect(page.data.hits[0].name.startsWith('app-')).toBe(true);
+      }
+      const rest = await mockDigitalLifeBridge.workspace.searchFileNames(
+        'app',
+        { offset: 1, limit: 10 },
+        { excludedPaths: ['parity-dir/skip-app.md'] },
+      );
+      expect(rest.ok).toBe(true);
+      if (rest.ok) {
+        expect(rest.data.hits).toHaveLength(1);
+        expect(rest.data.hasMore).toBe(false);
+      }
+    } finally {
+      documents.delete('parity-dir/app-one.md');
+      documents.delete('parity-dir/app-two.md');
+      documents.delete('parity-dir/skip-app.md');
+    }
+  });
+
   it('mock search applies excludedPaths (manual list only, no gitignore equivalent)', async () => {
     // mock 只实现手动名单（无内存 gitignore 对应物，注释已声明）：
     // 钉住"仅手动名单"语义，避免与后端分歧无声扩大。

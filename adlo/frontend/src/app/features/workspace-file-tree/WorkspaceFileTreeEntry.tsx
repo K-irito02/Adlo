@@ -21,6 +21,7 @@ import { MenuHintItem } from '@components/MenuHintItem';
 import { MenuScrollArea } from '@components/MenuScrollArea';
 import { useMenuSurface } from '@components/menuSurface';
 import { WorkspaceRemoveConfirmDialog } from '@components/WorkspaceRemoveConfirmDialog';
+import { useDelayedLoadingVisible } from '@features/preview/useDelayedLoadingVisible';
 import { joinPathSegments } from '@app/utils/workspacePaths';
 import { bindWorkspaceClipboard, pasteClipboardIntoWorkspace } from './workspaceClipboard';
 
@@ -31,6 +32,10 @@ export interface WorkspaceFileTreeEntryProps {
   treeNodes: WorkspaceTreeNode[] | undefined;
   isLoading: boolean;
   isRefreshing: boolean;
+  /** 正在加载子项的目录路径集（行内 Spinner）。 */
+  dirLoadingPaths?: ReadonlySet<string>;
+  /** 目录加载错误映射（行内错误标记）。 */
+  dirErrorPaths?: Readonly<Record<string, string | undefined>>;
   error: string | undefined;
   selectedFilePath: string | undefined;
   selectedFileWorkspaceId: string | undefined;
@@ -62,6 +67,8 @@ export const WorkspaceFileTreeEntry = React.memo(function WorkspaceFileTreeEntry
   treeNodes,
   isLoading,
   isRefreshing,
+  dirLoadingPaths,
+  dirErrorPaths,
   error,
   selectedFilePath,
   selectedFileWorkspaceId,
@@ -93,6 +100,9 @@ export const WorkspaceFileTreeEntry = React.memo(function WorkspaceFileTreeEntry
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
   const gitSnapshot = useAppStore((s) => s.gitSnapshots[workspace.id]);
   const currentBranch = gitSnapshot?.branch ?? '';
+  // 根目录加载同样延迟 150ms 才显示占位、显示后至少 300ms，避免快加载闪烁。
+  const rootLoadingPending = isLoading && (!treeNodes || treeNodes.length === 0);
+  const showRootLoading = useDelayedLoadingVisible(rootLoadingPending);
   // 工作区菜单的「粘贴」只在剪贴板有内容时可用。
   const hasClipboard = useAppStore((state) => state.clipboardOperation !== null);
 
@@ -398,13 +408,17 @@ export const WorkspaceFileTreeEntry = React.memo(function WorkspaceFileTreeEntry
 
       {isExpanded ? (
         <div className="adl-multitree-entry__tree">
-          {treeNodes && treeNodes.length > 0 ? (
+          {showRootLoading ? (
+            <LoadingRow />
+          ) : treeNodes && treeNodes.length > 0 ? (
             <FileTree
               nodes={treeNodes}
               selectedFilePath={effectiveSelectedPath}
               extraSelectedPath={clickedPath}
               activePathIsWeak
               expandedPaths={expandedPaths}
+              loadingPaths={dirLoadingPaths}
+              errorPaths={dirErrorPaths}
               dirtyPaths={dirtyPaths}
               externalChangePath={externalChangePath}
               onToggle={(path) => {
@@ -421,12 +435,18 @@ export const WorkspaceFileTreeEntry = React.memo(function WorkspaceFileTreeEntry
               expandLabel={expandLabel}
               collapseLabel={collapseLabel}
             />
-          ) : isLoading ? (
-            <LoadingRow />
-          ) : error ? (
-            <div className="adl-multitree-entry__error">
+          ) : isLoading ? null : error ? (
+            <div className="adl-multitree-entry__error" role="alert">
               <IconAlertCircle size={14} decorative />
               <span>{error}</span>
+              <button
+                type="button"
+                className="adl-icon-btn adl-icon-btn--xs"
+                onClick={onRefreshTree}
+                aria-label={t.fileRefresh}
+              >
+                <IconRefreshCw size={12} decorative />
+              </button>
             </div>
           ) : (
             <EmptyRow message={t.workspaceTreeEmpty as string} />

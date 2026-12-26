@@ -75,6 +75,18 @@ export interface WorkspaceSearchPage {
   hasMore: boolean;
 }
 
+/** 文件名检索命中项：仅含相对路径与文件名（不读取文件内容）。 */
+export interface WorkspaceFileNameHit {
+  path: string;
+  name: string;
+}
+
+/** 文件名检索结果页：`hasMore` 表示窗口之后仍有匹配文件。 */
+export interface WorkspaceFileNameSearchPage {
+  hits: WorkspaceFileNameHit[];
+  hasMore: boolean;
+}
+
 export interface WorkspaceFilesChangedBatch {
   /**
    * 批次归属的工作区根路径（与 `recentWorkspaces[].path` 同源）。
@@ -138,12 +150,20 @@ export interface WorkspaceTreeNode {
 /**
  * POST `/workspace/tree` 的响应载荷：树 + 是否来自缓存行 + 行捕获时间。
  * 与 Rust `TreePayload`（`#[serde(rename_all = "camelCase")]`）逐字段对齐；
- * `capturedAt` 供校准门判定行龄，miss/force 时为本次扫描时间。
+ * `capturedAt` 为命中缓存行的捕获时间或本次扫描时间。
  */
 export interface WorkspaceTreePayload {
   tree: WorkspaceTreeNode[];
   fromCache: boolean;
   capturedAt: number;
+}
+
+/**
+ * POST `/workspace/tree-children` 的响应载荷：指定目录（空相对路径 = 工作区根）
+ * 的全部直接子项；固定 `children` 字段与 Rust `TreeChildrenPayload` 对齐。
+ */
+export interface WorkspaceTreeChildrenPayload {
+  children: WorkspaceTreeNode[];
 }
 
 export interface FileOutlineItem {

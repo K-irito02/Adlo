@@ -1,12 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useAppStore } from '@stores/slicedStore';
-import {
-  applyWorkspacePrune,
-  applyTreeLoadedPrune,
-  applyTabPrune,
-  resetLoadedDirPathsForTest,
-  isPruneStoreRegistered,
-} from '../pruneWiring';
+import { applyWorkspacePrune, applyTabPrune, isPruneStoreRegistered } from '../pruneWiring';
 import { flushCrossSliceWrites } from '@stores/storageHelpers';
 import { terminalCwdStore } from '../../../features/terminal/terminalCwdStore';
 import {
@@ -40,7 +34,6 @@ describe('prune wiring', () => {
 
   beforeEach(() => {
     localStorage.clear();
-    resetLoadedDirPathsForTest();
     useAppStore.setState({
       recentWorkspaces: [],
       expandedFileTreePaths: {},
@@ -52,6 +45,9 @@ describe('prune wiring', () => {
       browserTabs: [],
       browserTabsById: {},
       workspaceTrees: {},
+      workspaceTreeLoadedDirs: {},
+      workspaceTreeDirLoading: {},
+      workspaceTreeDirErrors: {},
       workspaceTreeLoading: {},
       workspaceTreeErrors: {},
     });
@@ -137,19 +133,6 @@ describe('prune wiring', () => {
     expect(useAppStore.getState().expandedFileTreePaths.workspace_a.expanded.src).toBe(true);
   });
 
-  it('drops a directory that is absent from the loaded tree', () => {
-    useAppStore.setState({
-      recentWorkspaces: [workspaceEntry('workspace_a')],
-      expandedFileTreePaths: {
-        workspace_a: { expanded: { src: true, 'src/deleted': true } },
-      },
-    });
-    applyTreeLoadedPrune('workspace_a', new Set(['src']));
-    expect(useAppStore.getState().expandedFileTreePaths.workspace_a.expanded).toEqual({
-      src: true,
-    });
-  });
-
   it('keeps browser-live tab expansions: tabIds cover terminal AND browser tabs', () => {
     // browser-*/terminal-* id 永不相撞（createUiId 前缀不同）：若 tabIds 只取终端标签，
     // 存活的浏览器展开会被误判为孤儿删掉。
@@ -173,26 +156,24 @@ describe('prune wiring', () => {
   it('keeps per-file preview (edit) mode when closing a terminal tab triggers a prune', () => {
     // 回归（用户反馈）：文件面板把 md 切到编辑态后，关闭中心终端标签会触发
     // applyTabPrune → 全量 pruneRegistry；previewMode 按「工作区 → 文件路径」存储，
-    // 若沿用目录路径剪枝，文件键会被判为「目录已不存在」删除，表现为自动回到预览态。
+    // 若按目录路径剪枝，文件键会被判为「目录已不存在」删除，表现为自动回到预览态。
     useAppStore.setState({
       recentWorkspaces: [workspaceEntry('ws-a')],
       filePreviewModeByPath: { 'ws-a': { 'docs/README.md': false } },
       terminalTabs: [{ id: 'terminal-live' } as never],
     });
-    // 真实顺序：工作区树先加载（写入 loadedDirPaths），随后才关标签。
-    applyTreeLoadedPrune('ws-a', new Set(['docs']));
     applyTabPrune();
     expect(useAppStore.getState().filePreviewModeByPath).toEqual({
       'ws-a': { 'docs/README.md': false },
     });
   });
 
-  it('keeps per-file preview (edit) mode when the loaded tree prunes directories', () => {
+  it('keeps per-file preview (edit) mode when workspace prune runs', () => {
     useAppStore.setState({
       recentWorkspaces: [workspaceEntry('ws-a')],
       filePreviewModeByPath: { 'ws-a': { 'docs/README.md': false } },
     });
-    applyTreeLoadedPrune('ws-a', new Set(['docs']));
+    applyWorkspacePrune();
     expect(useAppStore.getState().filePreviewModeByPath).toEqual({
       'ws-a': { 'docs/README.md': false },
     });
@@ -232,33 +213,41 @@ describe('prune wiring', () => {
     });
   });
 
-  it('prunes an orphan directory after the tree loads successfully', async () => {
+  it('prunes an orphan directory only after its parent directory loads lazily', async () => {
+    const listTreeChildrenForWorkspace = vi
+      .fn()
+      .mockImplementation(async (_path: string, relativePath: string) => ({
+        ok: true,
+        data: {
+          children:
+            relativePath === ''
+              ? [{ path: 'src', name: 'src', kind: 'directory', children: [] }]
+              : [],
+        },
+      }));
     (window as unknown as { digitalLife?: unknown }).digitalLife = {
-      workspace: {
-        listTreeForWorkspace: vi.fn().mockResolvedValue({
-          ok: true,
-          data: {
-            tree: [{ path: 'src', name: 'src', kind: 'directory', children: [] }],
-            fromCache: false,
-            capturedAt: Date.now(),
-          },
-        }),
-      },
+      workspace: { listTreeChildrenForWorkspace },
     };
     useAppStore.setState({
       recentWorkspaces: [workspaceEntry('ws-a')],
       expandedFileTreePaths: {
-        'ws-a': { expanded: { src: true, 'src/deleted': true } },
+        'ws-a': { expanded: { src: true, 'src/deleted': true, gone: true } },
       },
     });
     await useAppStore.getState().loadWorkspaceTree('ws-a' as never, '/fake/ws-a');
+    // 根已加载：根下不存在的 gone 被剪；src 下尚未加载，src/deleted 保留待恢复。
+    expect(useAppStore.getState().expandedFileTreePaths['ws-a'].expanded).toEqual({
+      src: true,
+      'src/deleted': true,
+    });
+    await useAppStore.getState().loadWorkspaceDir('ws-a' as never, '/fake/ws-a', 'src');
     expect(useAppStore.getState().expandedFileTreePaths['ws-a'].expanded).toEqual({ src: true });
   });
 
   it('NEGATIVE: skips pruning when the tree load fails', async () => {
     (window as unknown as { digitalLife?: unknown }).digitalLife = {
       workspace: {
-        listTreeForWorkspace: vi.fn().mockResolvedValue({
+        listTreeChildrenForWorkspace: vi.fn().mockResolvedValue({
           ok: false,
           error: { message: 'unavailable' },
         }),

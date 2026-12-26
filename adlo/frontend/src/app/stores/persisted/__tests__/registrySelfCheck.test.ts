@@ -7,7 +7,6 @@ const SYNC_BYTES_LIMIT = 32 * 1024;
 
 const EMPTY_CTX: PruneCtx = {
   workspaceIds: new Set<string>(),
-  loadedDirPaths: new Map(),
   tabIds: new Set<string>(),
 };
 

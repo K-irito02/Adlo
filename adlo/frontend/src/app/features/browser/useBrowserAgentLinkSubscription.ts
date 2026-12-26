@@ -55,7 +55,7 @@ export function useBrowserAgentLinkSubscription(): void {
         openUrlByMethod(url);
         return;
       }
-      openFileByMethod(fileUrlToLocalPath(url));
+      void openFileByMethod(fileUrlToLocalPath(url));
     });
   }, []);
 }

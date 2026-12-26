@@ -24,7 +24,6 @@ export class PreviewServiceError extends Error {
   }
 }
 export const MAX_TREE_DEPTH = 64;
-export const MAX_TREE_NODES = 200_000;
 export const MAX_COLLECTED_FILES = 50_000;
 // 仅 retrieval snapshot 的批量收集保留通用构建目录预过滤；文件树（listTree）不隐藏任何
 // 目录，检索（collectTextFiles）由内置保护 + `.gitignore`/手动名单决定（与 Rust 对齐）。
@@ -135,56 +134,165 @@ export function createWorkspaceId(rootPath: string): string {
   return `workspace_${Math.abs(hash).toString(16).padStart(8, '0')}`;
 }
 
+interface PendingTreeDir {
+  dirPath: string;
+  currentReal: string;
+  depth: number;
+  parent: number | null;
+  ancestors: Set<string>;
+}
+
+interface TreeArenaNode {
+  path: string;
+  name: string;
+  kind: 'directory' | 'file';
+  children: number[];
+}
+
+/**
+ * 按相对目录路径列出该目录的全部直接子项（无节点预算；惰性文件树主路径）。
+ * 与 Rust `list_tree_children` 对齐：排序、符号链接/junction 规则、循环与 `node_modules` 链接防护。
+ */
+export async function listTreeChildren(
+  rootPath: string,
+  relativeDir = '',
+): Promise<import('../src/kernel/index').WorkspaceTreeNode[]> {
+  const trimmed = relativeDir.trim();
+  let normalizedRelative = '';
+  if (trimmed !== '') {
+    if (path.isAbsolute(trimmed) || /^[A-Za-z]:/.test(trimmed)) {
+      throw new Error(`path escapes workspace boundary: ${relativeDir}`);
+    }
+    const segments: string[] = [];
+    for (const raw of trimmed.replace(/\\/g, '/').split('/')) {
+      if (raw === '' || raw === '.') continue;
+      if (raw === '..') {
+        throw new Error(`path escapes workspace boundary: ${relativeDir}`);
+      }
+      segments.push(raw);
+    }
+    normalizedRelative = segments.join('/');
+  }
+  const resolvedRoot = path.resolve(rootPath);
+  resolveWorkspacePath(rootPath, normalizedRelative);
+  let currentReal: string;
+  try {
+    currentReal = await fs.realpath(resolvedRoot);
+  } catch {
+    currentReal = resolvedRoot;
+  }
+  const ancestors = new Set<string>([currentReal]);
+  let currentDir = resolvedRoot;
+  let currentRelative = '';
+  const segments = normalizedRelative === '' ? [] : normalizedRelative.split('/');
+  for (const segment of segments) {
+    const nextDir = path.join(currentDir, segment);
+    let lstat;
+    try {
+      lstat = await fs.lstat(nextDir);
+    } catch {
+      throw new Error(`directory not found: ${relativeDir}`);
+    }
+    const isSymlink = lstat.isSymbolicLink();
+    if (isSymlink) {
+      let target;
+      try {
+        target = await fs.stat(nextDir);
+      } catch {
+        throw new Error(`directory not found: ${relativeDir}`);
+      }
+      if (!target.isDirectory()) {
+        throw new Error(`not a directory: ${relativeDir}`);
+      }
+    } else if (!lstat.isDirectory()) {
+      throw new Error(`not a directory: ${relativeDir}`);
+    }
+    currentRelative = currentRelative === '' ? segment : `${currentRelative}/${segment}`;
+    // node_modules 内符号链接目录只展示节点不展开副本（与 Rust `should_skip_symlink_expansion` 对齐）。
+    if (isSymlink && currentRelative.split('/').includes('node_modules')) {
+      return [];
+    }
+    let nextReal = path.join(currentReal, segment);
+    if (isSymlink) {
+      try {
+        nextReal = await fs.realpath(nextDir);
+      } catch {
+        // 保持父级拼接的降级路径。
+      }
+    }
+    if (ancestors.has(nextReal)) {
+      return [];
+    }
+    ancestors.add(nextReal);
+    currentDir = nextDir;
+    currentReal = nextReal;
+  }
+
+  const entries = (await fs.readdir(currentDir, {
+    withFileTypes: true,
+  })) as import('node:fs').Dirent[];
+  const children: import('../src/kernel/index').WorkspaceTreeNode[] = [];
+  for (const entry of entries) {
+    const entryPath = path.join(currentDir, entry.name);
+    const nodePath = relativePath(resolvedRoot, entryPath);
+    let isDirectory = entry.isDirectory();
+    let isFile = entry.isFile();
+    if (entry.isSymbolicLink()) {
+      try {
+        const target = await fs.stat(entryPath);
+        isDirectory = target.isDirectory();
+        isFile = target.isFile();
+      } catch {
+        continue;
+      }
+    }
+    if (!isDirectory && !isFile) continue;
+    children.push({
+      path: nodePath,
+      name: entry.name,
+      kind: isDirectory ? 'directory' : 'file',
+      children: [],
+    });
+  }
+  children.sort(compareWorkspaceTreeNodes);
+  return children;
+}
+
+/**
+ * 兼容全量树接口：广度优先展开完整工作区文件树，不按节点数截断
+ *（与 Rust `list_tree` 对齐；新的懒加载主路径请用 `listTreeChildren`）。
+ */
 export async function listTree(
   rootPath: string,
 ): Promise<import('../src/kernel/index').WorkspaceTreeNode[]> {
-  let remaining = MAX_TREE_NODES;
-  const ancestors = new Set<string>();
   let rootReal: string;
   try {
     rootReal = await fs.realpath(rootPath);
   } catch {
     rootReal = rootPath;
   }
-  return listTreeInner(
-    rootPath,
-    rootPath,
-    rootReal,
-    0,
-    () => remaining,
-    (next) => {
-      remaining = next;
+  const pending: PendingTreeDir[] = [
+    {
+      dirPath: rootPath,
+      currentReal: rootReal,
+      depth: 0,
+      parent: null,
+      ancestors: new Set([rootReal]),
     },
-    ancestors,
-  );
-}
+  ];
+  const arena: TreeArenaNode[] = [];
+  const rootChildren: number[] = [];
 
-async function listTreeInner(
-  rootPath: string,
-  currentPath: string,
-  currentReal: string,
-  depth: number,
-  getRemaining: () => number,
-  setRemaining: (value: number) => void,
-  ancestors: Set<string>,
-): Promise<import('../src/kernel/index').WorkspaceTreeNode[]> {
-  if (getRemaining() === 0 || depth > MAX_TREE_DEPTH) return [];
-  // 祖先链循环防护：沿当前递归栈已出现同一真实目录即停止展开，节点本身仍保留
-  //（children 为空），与 Rust `list_tree_inner` 同语义。普通目录的真实路径可由父级
-  // 拼接得到，避免每目录一次 realpath 调用。
-  if (ancestors.has(currentReal)) return [];
-  ancestors.add(currentReal);
-  try {
+  for (let head = 0; head < pending.length; head += 1) {
+    const task = pending[head];
     let entries;
     try {
-      entries = await fs.readdir(currentPath, { withFileTypes: true });
+      entries = await fs.readdir(task.dirPath, { withFileTypes: true });
     } catch {
-      return [];
+      continue;
     }
-    const nodes: import('../src/kernel/index').WorkspaceTreeNode[] = [];
     for (const entry of entries) {
-      if (getRemaining() === 0) break;
-      const entryPath = path.join(currentPath, entry.name);
+      const entryPath = path.join(task.dirPath, entry.name);
       const nodePath = relativePath(rootPath, entryPath);
       let isDirectory = entry.isDirectory();
       let isFile = entry.isFile();
@@ -198,45 +306,64 @@ async function listTreeInner(
         }
       }
       if (!isDirectory && !isFile) continue;
-      setRemaining(getRemaining() - 1);
+      const nodeIndex = arena.length;
       if (isDirectory) {
         // node_modules 内的符号链接目录（pnpm 链接农场）只展示节点不展开：数千个指向
         // `.pnpm` 的别名会把树膨胀到数十万节点（与 Rust `should_skip_symlink_expansion` 对齐）。
         const skipSymlinkExpansion =
           entry.isSymbolicLink() && nodePath.split('/').includes('node_modules');
-        let childReal = path.join(currentReal, entry.name);
-        if (entry.isSymbolicLink() && !skipSymlinkExpansion) {
-          try {
-            childReal = await fs.realpath(entryPath);
-          } catch {
-            // 保持父级拼接的降级路径。
+        arena.push({ path: nodePath, name: entry.name, kind: 'directory', children: [] });
+        const childDepth = task.depth + 1;
+        if (childDepth <= MAX_TREE_DEPTH && !skipSymlinkExpansion) {
+          // 普通目录的真实路径可由父级拼接得到，避免每目录一次 realpath 调用；
+          // 仅符号链接才真实解析目标（与 Rust `list_tree` 对齐）。
+          let childReal = path.join(task.currentReal, entry.name);
+          if (entry.isSymbolicLink()) {
+            try {
+              childReal = await fs.realpath(entryPath);
+            } catch {
+              // 保持父级拼接的降级路径。
+            }
+          }
+          // 祖先链循环防护：当前路径栈已出现同一真实目录则停止展开（节点本身保留、children 为空）。
+          if (!task.ancestors.has(childReal)) {
+            const ancestors = new Set(task.ancestors);
+            ancestors.add(childReal);
+            pending.push({
+              dirPath: entryPath,
+              currentReal: childReal,
+              depth: childDepth,
+              parent: nodeIndex,
+              ancestors,
+            });
           }
         }
-        nodes.push({
-          path: nodePath,
-          name: entry.name,
-          kind: 'directory',
-          children: skipSymlinkExpansion
-            ? []
-            : await listTreeInner(
-                rootPath,
-                entryPath,
-                childReal,
-                depth + 1,
-                getRemaining,
-                setRemaining,
-                ancestors,
-              ),
-        });
-        continue;
+      } else {
+        arena.push({ path: nodePath, name: entry.name, kind: 'file', children: [] });
       }
-      nodes.push({ path: nodePath, name: entry.name, kind: 'file', children: [] });
+      if (task.parent === null) {
+        rootChildren.push(nodeIndex);
+      } else {
+        arena[task.parent].children.push(nodeIndex);
+      }
     }
-    nodes.sort(compareWorkspaceTreeNodes);
-    return nodes;
-  } finally {
-    ancestors.delete(currentReal);
   }
+
+  const nodes = rootChildren.map((index) => materializeTreeNode(index, arena));
+  nodes.sort(compareWorkspaceTreeNodes);
+  return nodes;
+}
+
+function materializeTreeNode(
+  index: number,
+  arena: TreeArenaNode[],
+): import('../src/kernel/index').WorkspaceTreeNode {
+  const node = arena[index];
+  const children = node.children
+    .slice()
+    .sort((left, right) => compareWorkspaceTreeNodes(arena[left], arena[right]))
+    .map((child) => materializeTreeNode(child, arena));
+  return { path: node.path, name: node.name, kind: node.kind, children };
 }
 
 export async function readFile(
@@ -649,21 +776,9 @@ interface CollectResult {
 async function collectFilesAndBuildTree(rootPath: string): Promise<CollectResult> {
   const files: string[] = [];
   const entries: import('../src/kernel/index').WorkspaceTreeNode[] = [];
-  let fileRemaining = MAX_COLLECTED_FILES;
-  let nodeRemaining = MAX_TREE_NODES;
+  const remaining = { files: MAX_COLLECTED_FILES };
 
-  await collectInner(
-    rootPath,
-    rootPath,
-    0,
-    files,
-    entries,
-    () => ({ fileRemaining, nodeRemaining }),
-    (updates: { fileRemaining?: number; nodeRemaining?: number }) => {
-      if (updates.fileRemaining !== undefined) fileRemaining = updates.fileRemaining;
-      if (updates.nodeRemaining !== undefined) nodeRemaining = updates.nodeRemaining;
-    },
-  );
+  await collectInner(rootPath, rootPath, 0, files, entries, remaining);
 
   entries.sort(compareWorkspaceTreeNodes);
 
@@ -676,12 +791,9 @@ async function collectInner(
   depth: number,
   files: string[],
   nodes: import('../src/kernel/index').WorkspaceTreeNode[],
-  getRemaining: () => { fileRemaining: number; nodeRemaining: number },
-  setRemaining: (updates: { fileRemaining?: number; nodeRemaining?: number }) => void,
+  remaining: { files: number },
 ): Promise<void> {
   if (depth > MAX_TREE_DEPTH) return;
-  const { fileRemaining, nodeRemaining } = getRemaining();
-  if (fileRemaining === 0 && nodeRemaining === 0) return;
 
   let entries;
   try {
@@ -696,20 +808,8 @@ async function collectInner(
     const nodePath = relativePath(rootPath, entryPath);
 
     if (entry.isDirectory()) {
-      const { nodeRemaining: nr } = getRemaining();
-      if (nr === 0) break;
-      setRemaining({ nodeRemaining: nr - 1 });
-
       const childNodes: import('../src/kernel/index').WorkspaceTreeNode[] = [];
-      await collectInner(
-        rootPath,
-        entryPath,
-        depth + 1,
-        files,
-        childNodes,
-        getRemaining,
-        setRemaining,
-      );
+      await collectInner(rootPath, entryPath, depth + 1, files, childNodes, remaining);
       childNodes.sort(compareWorkspaceTreeNodes);
       nodes.push({ path: nodePath, name: entry.name, kind: 'directory', children: childNodes });
       continue;
@@ -717,13 +817,9 @@ async function collectInner(
 
     if (!entry.isFile()) continue;
 
-    const { nodeRemaining: nr, fileRemaining: fr } = getRemaining();
-    if (nr === 0) break;
-    setRemaining({ nodeRemaining: nr - 1 });
-
     nodes.push({ path: nodePath, name: entry.name, kind: 'file', children: [] });
 
-    if (fr === 0) continue;
+    if (remaining.files === 0) continue;
     let stats;
     try {
       stats = await fs.stat(entryPath);
@@ -736,7 +832,7 @@ async function collectInner(
       const fd = await fs.open(entryPath, 'r');
       await fd.close();
       files.push(entryPath);
-      setRemaining({ fileRemaining: fr - 1 });
+      remaining.files -= 1;
     } catch {
       // 不可读文件跳过，不阻塞检索快照构建。
     }

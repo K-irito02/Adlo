@@ -5,10 +5,9 @@ use adl_errors::AppError;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-/// 单行树 JSON 字节上限（64MB）：超限拒绝写入，返回 `Ok` 并记 `debug`，不报错。
-/// 文件树完整展示真实目录（含 node_modules / .git / 构建产物）后，大型工作区
-/// （如 MediaWorkspace：约 15.8 万节点、JSON ≈ 29MB）会超过旧的 8MB 硬上限，
-/// 导致缓存被静默拒写、每次启动都重新全量扫描；按 MAX_TREE_NODES 上限留足余量。
+/// 单行树 JSON 字节上限（64MB）：超限仅跳过本行落盘缓存（返回 `Ok` 并记 `debug`，不报错），
+/// 不影响调用方已经拿到的完整树结果。文件树完整展示真实目录（含 node_modules / .git /
+/// 构建产物）后，大型工作区整树 JSON 可达数十 MB，因此预留 64MB 余量。
 const MAX_TREE_JSON_BYTES: usize = 64 * 1024 * 1024;
 
 const DB_FILE_NAME: &str = "tree-cache.db";
@@ -46,7 +45,7 @@ pub struct CachedTreeRow {
 }
 
 /// 设置页展示用的缓存统计（空表时计数为 0、时间为 `None`；
-/// `enabled`/`ttl_minutes` 与 `get_options()` 同源，供校准门直接消费）。
+/// `enabled`/`ttl_minutes` 与 `get_options()` 同源）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TreeCacheStats {

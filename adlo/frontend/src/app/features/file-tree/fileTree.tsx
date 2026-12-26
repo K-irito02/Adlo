@@ -12,6 +12,7 @@ import type {
 } from './fileTree.utils';
 import { useFileTreeVirtualization, VIRTUAL_ITEM_HEIGHT } from './useFileTreeVirtualization';
 import { useFileTreeHover } from './useFileTreeHover';
+import { useDelayedLoadingVisible } from '@features/preview/useDelayedLoadingVisible';
 
 interface VirtualNodeProps<T extends FileTreeRenderableNode> {
   flatNode: FlattenedTreeNode<T>;
@@ -21,6 +22,8 @@ interface VirtualNodeProps<T extends FileTreeRenderableNode> {
   activePathIsWeak: boolean;
   highlightedPath: string | undefined;
   hoveredPath: string | undefined;
+  loadingPaths?: ReadonlySet<string>;
+  errorPaths?: Readonly<Record<string, string | undefined>>;
   dirtyPaths?: Set<string>;
   externalChangePath: string | undefined;
   onToggle: (path: string) => void;
@@ -49,6 +52,8 @@ function VirtualNodeComponent<T extends FileTreeRenderableNode>({
   activePathIsWeak,
   highlightedPath,
   hoveredPath,
+  loadingPaths,
+  errorPaths,
   dirtyPaths,
   externalChangePath,
   onToggle,
@@ -82,6 +87,11 @@ function VirtualNodeComponent<T extends FileTreeRenderableNode>({
   const isHovered = node.path === hoveredPath;
   const isDirty = dirtyPaths?.has(node.path) ?? false;
   const isExternal = node.path === externalChangePath;
+  const isLoading = loadingPaths?.has(node.path) ?? false;
+  // 目录子项加载：延迟 150ms 才显示旋转指示（快目录完全无感），
+  // 一旦显示至少保持 300ms，避免“刚出现就消失”的闪烁。
+  const showLoading = useDelayedLoadingVisible(isDirectory && isLoading);
+  const loadError = showLoading ? undefined : errorPaths?.[node.path];
   // File icon is rendered directly by FileIcon component (no visual spec needed)
   const customMeta = renderMeta?.(node);
   const customCount = renderCount?.(node);
@@ -138,6 +148,7 @@ function VirtualNodeComponent<T extends FileTreeRenderableNode>({
       rowOffset={depth * 48 + 4}
       hasChildren={isDirectory}
       isExpanded={isExpanded}
+      isLoading={isDirectory && showLoading}
       isActive={isSelected}
       isWeakSelected={isWeakSelected}
       isHovered={isHovered}
@@ -168,12 +179,17 @@ function VirtualNodeComponent<T extends FileTreeRenderableNode>({
       count={customCount}
       countClassName="adl-filetree__count"
       meta={
-        customMeta || isExternal || isDirty ? (
+        customMeta || isExternal || isDirty || loadError ? (
           <>
             {isDirty ? (
               <IconCircle size={12} decorative className="adl-filetree__dirty-dot" />
             ) : null}
             {customMeta}
+            {loadError ? (
+              <span className="adl-filetree__dir-error" title={loadError}>
+                <IconAlertCircle size={12} decorative />
+              </span>
+            ) : null}
             {isExternal ? <IconAlertCircle size={12} decorative /> : null}
           </>
         ) : undefined
@@ -193,6 +209,8 @@ export function FileTree<T extends FileTreeRenderableNode>({
   extraSelectedPath,
   activePathIsWeak = false,
   expandedPaths,
+  loadingPaths,
+  errorPaths,
   dirtyPaths,
   externalChangePath,
   onToggle,
@@ -395,6 +413,8 @@ export function FileTree<T extends FileTreeRenderableNode>({
                 activePathIsWeak={activePathIsWeak}
                 highlightedPath={highlightedPath}
                 hoveredPath={hoveredPath}
+                loadingPaths={loadingPaths}
+                errorPaths={errorPaths}
                 dirtyPaths={dirtyPaths}
                 externalChangePath={externalChangePath}
                 onToggle={handleToggleDirectory}

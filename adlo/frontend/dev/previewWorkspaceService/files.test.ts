@@ -3,13 +3,17 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildRetrievalSnapshot, listTree } from './files';
+import { buildRetrievalSnapshot, listTree, listTreeChildren } from './files';
 
 interface TreeNode {
   path: string;
   name: string;
   kind: 'directory' | 'file';
   children: TreeNode[];
+}
+
+function countNodes(nodes: TreeNode[]): number {
+  return nodes.reduce((sum, node) => sum + 1 + countNodes(node.children), 0);
 }
 
 function findByPath(nodes: TreeNode[], target: string): TreeNode | undefined {
@@ -26,6 +30,68 @@ function findByPath(nodes: TreeNode[], target: string): TreeNode | undefined {
   }
   return undefined;
 }
+
+describe('preview listTreeChildren (lazy directory parity with desktop)', () => {
+  it('returns every direct child sorted', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'adl-preview-children-all-'));
+    try {
+      mkdirSync(join(root, 'b'));
+      mkdirSync(join(root, 'a'));
+      for (let index = 0; index < 300; index += 1) {
+        writeFileSync(join(root, `f-${String(index).padStart(3, '0')}.txt`), 'x');
+      }
+      const children = (await listTreeChildren(root, '')) as unknown as TreeNode[];
+      expect(children).toHaveLength(302);
+      expect(children.slice(0, 3).map((node) => node.name)).toEqual(['a', 'b', 'f-000.txt']);
+      expect(children.every((node) => node.children.length === 0)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('reads nested directories and rejects escapes, missing paths and files', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'adl-preview-children-nested-'));
+    try {
+      mkdirSync(join(root, 'nested', 'deep'), { recursive: true });
+      writeFileSync(join(root, 'nested', 'deep', 'a.txt'), 'a');
+      writeFileSync(join(root, 'file.txt'), 'f');
+      const children = (await listTreeChildren(root, 'nested/deep')) as unknown as TreeNode[];
+      expect(children.map((node) => node.path)).toEqual(['nested/deep/a.txt']);
+      await expect(listTreeChildren(root, '../outside')).rejects.toThrow(/escapes workspace/);
+      await expect(listTreeChildren(root, 'nested/missing')).rejects.toThrow();
+      await expect(listTreeChildren(root, 'file.txt')).rejects.toThrow(/not a directory/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps symlink/junction cycle and node_modules link rules', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'adl-preview-children-links-'));
+    try {
+      mkdirSync(join(root, 'real'));
+      writeFileSync(join(root, 'real', 'a.txt'), 'a');
+      const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+      symlinkSync(join(root, 'real'), join(root, 'link'), linkType);
+      symlinkSync(root, join(root, 'loop'), linkType);
+      mkdirSync(join(root, 'node_modules'));
+      symlinkSync(join(root, 'real'), join(root, 'node_modules', 'linked'), linkType);
+
+      const linkChildren = (await listTreeChildren(root, 'link')) as unknown as TreeNode[];
+      expect(linkChildren.map((node) => node.name)).toEqual(['a.txt']);
+      const loopChildren = (await listTreeChildren(root, 'loop')) as unknown as TreeNode[];
+      expect(loopChildren).toEqual([]);
+      const nodeModules = (await listTreeChildren(root, 'node_modules')) as unknown as TreeNode[];
+      expect(nodeModules.map((node) => node.name)).toContain('linked');
+      const linkedChildren = (await listTreeChildren(
+        root,
+        'node_modules/linked',
+      )) as unknown as TreeNode[];
+      expect(linkedChildren).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('preview listTree (file tree parity with desktop)', () => {
   it('shows .git/out/node_modules/target and symlinked dirs without looping', async () => {
@@ -59,6 +125,37 @@ describe('preview listTree (file tree parity with desktop)', () => {
       const nmLink = findByPath(tree, 'node_modules/linked');
       expect(nmLink?.kind).toBe('directory');
       expect(nmLink?.children).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('returns the complete tree for a multi-level fixture', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'adl-preview-tree-complete-'));
+    try {
+      for (const [dir, topFile, deepDir] of [
+        ['a', 'top.txt', 'deep'],
+        ['b', 'child.txt', 'deep2'],
+      ]) {
+        mkdirSync(join(root, dir, deepDir), { recursive: true });
+        writeFileSync(join(root, dir, topFile), 'x');
+        for (let index = 0; index < 10; index += 1) {
+          writeFileSync(join(root, dir, deepDir, `${index}.txt`), 'x');
+        }
+      }
+
+      const tree = (await listTree(root)) as unknown as TreeNode[];
+      expect(tree.map((node) => node.name)).toEqual(['a', 'b']);
+      for (const [dir, topFile, deepDir] of [
+        ['a', 'top.txt', 'deep'],
+        ['b', 'child.txt', 'deep2'],
+      ]) {
+        const node = tree.find((entry) => entry.name === dir);
+        expect(node?.children.map((child) => child.name)).toEqual([deepDir, topFile]);
+        const deep = node?.children.find((child) => child.name === deepDir);
+        expect(deep?.children).toHaveLength(10);
+      }
+      expect(countNodes(tree)).toBe(26);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

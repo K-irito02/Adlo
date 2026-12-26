@@ -1,5 +1,6 @@
 /**
- * 检索忽略匹配器（前端三端共用：文件范围前端过滤 / mock 桥 / preview dev 服务）。
+ * 检索忽略匹配器（前端共享：mock 桥、preview dev 服务、忽略树勾选/持久化辅助；
+ * 文件名范围检索已迁至后端同语义实现）。
  *
  * - 手动名单：精确路径或目录前缀（目录隐含全部后代），见 `isSearchPathExcluded`。
  * - `.gitignore`：类 git 语义的最小子集（VSCode / ripgrep 对齐）——
@@ -20,19 +21,11 @@
  * 路径约定：工作区相对路径，`/` 分隔，无前导斜杠；`\` 会被归一化为 `/`。
  */
 
-export interface GitignoreRuleSet {
+interface GitignoreRuleSet {
   /** 该 `.gitignore` 所在目录相对工作区根的路径（根为 `''`），`/` 分隔 */
   baseDir: string;
   /** 文件原文（按行解析，注释/空行自动跳过） */
   content: string;
-}
-
-/** 最小树节点形状（与 kernel `WorkspaceTreeNode` 结构兼容；避免共享层依赖上层类型）。 */
-interface GitignoreTreeNode {
-  path: string;
-  name: string;
-  kind: 'directory' | 'file';
-  children: readonly GitignoreTreeNode[];
 }
 
 interface ParsedPattern {
@@ -269,41 +262,6 @@ export function isBuiltinSearchIgnoredPath(relativePath: string): boolean {
   }
   const lower = last.toLowerCase();
   return lower === 'debug-logs.txt' || lower === 'debug-logs-browser.txt';
-}
-
-/**
- * 从工作区树收集 `.gitignore` 相对路径（跳过 `.git` / `node_modules` 子树，与 preview
- * `loadGitignoreChain` 一致）；返回按字典序排序的路径。Rust 检索侧已改为遍历活动链 /
- * 祖先按需读取（`crates/workspace/src/gitignore.rs`），不再整树加载。
- */
-export function collectGitignorePathsFromTree(nodes: readonly GitignoreTreeNode[]): string[] {
-  const paths: string[] = [];
-  const stack = [...nodes];
-  while (stack.length > 0) {
-    const node = stack.pop();
-    if (!node) {
-      continue;
-    }
-    if (node.kind === 'directory') {
-      if (node.name === '.git' || node.name === 'node_modules') {
-        continue;
-      }
-      stack.push(...node.children);
-    } else if (node.name === '.gitignore') {
-      paths.push(node.path);
-    }
-  }
-  return paths.sort();
-}
-
-/**
- * `.gitignore` 规则集按 `baseDir` 相对路径长度从短到长排序：祖先目录路径必为后代的严格
- * 前缀，因此长度更短，根在前、深层规则覆盖浅层；与 Rust/preview 加载链的排序键一致。
- */
-export function sortGitignoreRuleSets(ruleSets: readonly GitignoreRuleSet[]): GitignoreRuleSet[] {
-  const depth = (set: GitignoreRuleSet) =>
-    stripTrailingSlash(normalizeSeparators(set.baseDir)).length;
-  return [...ruleSets].sort((left, right) => depth(left) - depth(right));
 }
 
 /**

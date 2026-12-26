@@ -17,6 +17,8 @@ import type {
   WorkspaceChangePreview,
   WorkspaceFileChangedEvent,
   WorkspaceFileDocument,
+  WorkspaceFileNameHit,
+  WorkspaceFileNameSearchPage,
   WorkspaceFilesChangedBatch,
   WorkspaceMediaSource,
   WorkspaceGitBranchChangeResult,
@@ -27,6 +29,7 @@ import type {
   WorkspaceSearchPage,
   WorkspaceSearchWindow,
   WorkspaceTreeNode,
+  WorkspaceTreeChildrenPayload,
   WorkspaceTreePayload,
   WorkspaceWorktreeEnsureInput,
   WorkspaceWorktreeEnsureResult,
@@ -52,6 +55,8 @@ export type {
   WorkspaceChangePreview,
   WorkspaceFileChangedEvent,
   WorkspaceFileDocument,
+  WorkspaceFileNameHit,
+  WorkspaceFileNameSearchPage,
   WorkspaceFilesChangedBatch,
   WorkspaceMediaSource,
   WorkspaceGitBranchChangeResult,
@@ -62,6 +67,7 @@ export type {
   WorkspaceSearchPage,
   WorkspaceSearchWindow,
   WorkspaceTreeNode,
+  WorkspaceTreeChildrenPayload,
   WorkspaceTreePayload,
   WorkspaceWorktreeEnsureInput,
   WorkspaceWorktreeEnsureResult,
@@ -166,6 +172,21 @@ export interface WorkspaceBridge {
     workspacePath: string,
     options?: { force?: boolean; allowStale?: boolean },
   ) => Promise<IpcResult<WorkspaceTreePayload>>;
+  /**
+   * 列出指定工作区某一目录（空 `relativePath` = 工作区根）的全部直接子项。
+   * 惰性文件树主路径：无节点预算，只读单个目录；读取失败返回结构化错误。
+   * @param workspacePath 工作区的绝对路径
+   * @param relativePath 相对工作区的目录路径；缺省/空串表示根目录
+   * @returns 该目录的全部直接子项（目录优先 + 名称码点序）
+   * @command POST /workspace/tree-children
+   * @see tauri-bridge.ts → workspace.listTreeChildrenForWorkspace（经 http 继承）
+   * @see mock/mock-workspace.ts → workspace.listTreeChildrenForWorkspace
+   * @see preview-bridge/preview-workspace.ts → workspace.listTreeChildrenForWorkspace
+   */
+  listTreeChildrenForWorkspace: (
+    workspacePath: string,
+    relativePath?: string,
+  ) => Promise<IpcResult<WorkspaceTreeChildrenPayload>>;
   /**
    * 获取指定工作区的 Git 状态快照
    * @param workspacePath 工作区的绝对路径
@@ -356,6 +377,28 @@ export interface WorkspaceBridge {
     filter?: WorkspaceSearchFilter,
     workspacePath?: string,
   ) => Promise<IpcResult<WorkspaceSearchPage>>;
+  /**
+   * 文件名检索：只按文件名匹配工作区全部目录（含尚未展开的目录），不读文件内容。
+   * 过滤分层与 `search` 一致（内置保护 → 手动忽略名单 → `.gitignore` 开关/链）；
+   * 窗口（offset/limit）在过滤后生效，`hasMore` 由后端多探一条精确给出。
+   * @param query 文件名关键词
+   * @param window 分页窗口（可选）
+   * @param filter 检索过滤器（可选）
+   * @param workspacePath 显式检索根（可选）；缺省用后端当前激活工作区
+   * @param options.matchCase 是否区分大小写（缺省 false）
+   * @returns 文件名命中页（相对路径 + 文件名）
+   * @command POST /workspace/search-file-names
+   * @see tauri-bridge.ts（...http 继承）→ workspace.searchFileNames
+   * @see mock/mock-workspace.ts → workspace.searchFileNames
+   * @see preview-bridge/preview-search.ts → workspace.searchFileNames
+   */
+  searchFileNames: (
+    query: string,
+    window?: WorkspaceSearchWindow,
+    filter?: WorkspaceSearchFilter,
+    workspacePath?: string,
+    options?: { matchCase?: boolean },
+  ) => Promise<IpcResult<WorkspaceFileNameSearchPage>>;
   /**
    * 订阅活动工作区的文件批量变更（后端 watcher → WS / 预览模式轮询）
    * @param listener 接收批次（changed/removed/overflow）的回调

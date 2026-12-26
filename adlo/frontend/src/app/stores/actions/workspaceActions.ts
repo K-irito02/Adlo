@@ -18,21 +18,43 @@ const SCOPE = 'workspace';
 // Re-export for test convenience (tests import from workspaceActions)
 export { type BrowserCleanupResult, stripWorkspaceFromBrowserState } from './browserCleanupHelpers';
 
+function parentDirOfRelativePath(rawPath: string): string {
+  const normalized = normalizeWorkspaceRelativePath(rawPath);
+  const slash = normalized.lastIndexOf('/');
+  return slash <= 0 ? '' : normalized.slice(0, slash);
+}
+
 /**
- * 按工作区路径刷新对应文件树；找不到对应工作区或未提供路径时降级为全量刷新。
+ * 按工作区路径刷新对应文件树：只刷新受影响相对路径所属的已加载父目录
+ * （根路径仅在其已加载时刷新）；未加载目录跳过，展开时再读取。
+ * 未提供工作区路径或找不到工作区时降级刷新当前工作区树。
  */
-export async function refreshTreeByWorkspacePath(get: () => StoreState, workspacePath?: string) {
+export async function refreshTreeByWorkspacePath(
+  get: () => StoreState,
+  workspacePath: string | undefined,
+  affectedRelativePaths: string[],
+) {
   if (!workspacePath) {
     await get().refreshWorkspaceTree();
     return;
   }
-  const ws = get().recentWorkspaces.find((r) => r.path === workspacePath);
-  if (ws) {
-    // 自动刷新（重命名/删除/移动/复制后）为静默刷新，不触发刷新按钮旋转
-    await get().refreshOneWorkspaceTree(asWorkspaceID(ws.id), workspacePath, { silent: true });
-  } else {
+  const state = get();
+  const ws = state.recentWorkspaces.find((r) => r.path === workspacePath);
+  if (!ws) {
     await get().refreshWorkspaceTree();
+    return;
   }
+  if (state.workspaceTrees?.[ws.id] === undefined) {
+    return;
+  }
+  const loaded = state.workspaceTreeLoadedDirs?.[ws.id] ?? {};
+  const dirs = Array.from(new Set(affectedRelativePaths.map(parentDirOfRelativePath))).filter(
+    (dir) => dir === '' || loaded[dir] === true,
+  );
+  if (dirs.length === 0) {
+    return;
+  }
+  await get().refreshWorkspaceTreeDirs(asWorkspaceID(ws.id), workspacePath, dirs);
 }
 
 export type PostRenameOpenTarget =
@@ -246,7 +268,7 @@ export function createWorkspaceActions(
           get().carryFilePreviewModeForRename(ws.id, relativePath, newPath);
         }
       }
-      void refreshTreeByWorkspacePath(get, workspacePath);
+      void refreshTreeByWorkspacePath(get, workspacePath, [relativePath, newPath]);
       const target = resolvePostRenameOpenTarget(
         get().selectedFilePath,
         relativePath,
@@ -290,8 +312,8 @@ export function createWorkspaceActions(
       const result = await window.digitalLife.workspace.deleteFile(relativePath, workspacePath);
       if (!result.ok) {
         captureError(get, result.error, SCOPE);
-        // 删除失败：刷新以恢复乐观移除的节点。
-        await refreshTreeByWorkspacePath(get, workspacePath);
+        // 删除失败：刷新受影响父目录以恢复乐观移除的节点。
+        await refreshTreeByWorkspacePath(get, workspacePath, [relativePath]);
         return;
       }
       // 删除成功后：被删路径自身及子孙的标签一律关闭（收尾 F-19：
@@ -362,7 +384,7 @@ export function createWorkspaceActions(
           externalFileChange: nextExternal,
         };
       });
-      await refreshTreeByWorkspacePath(get, workspacePath);
+      await refreshTreeByWorkspacePath(get, workspacePath, [relativePath]);
     },
 
     /**
@@ -388,7 +410,7 @@ export function createWorkspaceActions(
         captureError(get, result.error, SCOPE);
         return false;
       }
-      await refreshTreeByWorkspacePath(get, workspacePath);
+      await refreshTreeByWorkspacePath(get, workspacePath, [relativePath, newPath]);
       return true;
     },
 
@@ -414,9 +436,11 @@ export function createWorkspaceActions(
         captureError(get, result.error, SCOPE);
         return false;
       }
-      await refreshTreeByWorkspacePath(get, input.sourceWorkspacePath);
+      await refreshTreeByWorkspacePath(get, input.sourceWorkspacePath, [input.sourceRelativePath]);
       if (input.targetWorkspacePath !== input.sourceWorkspacePath) {
-        await refreshTreeByWorkspacePath(get, input.targetWorkspacePath);
+        await refreshTreeByWorkspacePath(get, input.targetWorkspacePath, [
+          input.targetRelativePath,
+        ]);
       }
       return true;
     },
@@ -438,7 +462,7 @@ export function createWorkspaceActions(
         captureError(get, result.error, SCOPE);
         return false;
       }
-      await refreshTreeByWorkspacePath(get, input.targetWorkspacePath);
+      await refreshTreeByWorkspacePath(get, input.targetWorkspacePath, [input.targetRelativePath]);
       return true;
     },
 
@@ -483,7 +507,7 @@ export function createWorkspaceActions(
         captureError(get, result.error, SCOPE);
         return false;
       }
-      await refreshTreeByWorkspacePath(get, workspacePath);
+      await refreshTreeByWorkspacePath(get, workspacePath, [dstRelativePath]);
       return true;
     },
 
@@ -505,34 +529,25 @@ export function createWorkspaceActions(
 
     /**
      * [refreshWorkspaceTree - 刷新当前工作区的文件树]
+     * 只重载根与已加载目录（懒加载语义，不触发全量树扫描）。
      * @reads workspaceSlice.appInfo, workspaceSlice.workspaceTrees
      * @writes workspaceSlice.workspaceTrees
-     * @see shared/ipc.ts → workspace.listTree
-     * @see mock-bridge.ts → workspace.listTree
-     * @see preview-bridge/index.ts → workspace.listTree
+     * @see shared/ipc.ts → workspace.listTreeChildrenForWorkspace
+     * @see mock-bridge.ts → workspace.listTreeChildrenForWorkspace
+     * @see preview-bridge/index.ts → workspace.listTreeChildrenForWorkspace
      */
     refreshWorkspaceTree: async () => {
       clearError(get, SCOPE);
-      const result = await window.digitalLife.workspace.listTree({ force: true });
-      if (!result.ok) {
-        captureError(get, result.error, SCOPE);
+      const current = get().appInfo?.currentWorkspace;
+      if (current?.id) {
+        const ws = get().recentWorkspaces.find((entry) => entry.id === current.id);
+        await get().refreshOneWorkspaceTree(
+          asWorkspaceID(current.id),
+          ws?.path ?? current.rootPath ?? current.path,
+        );
         return;
       }
-      const appInfo = get().appInfo;
-      // 畸形载荷显式判 miss（F7）：`data?.tree` 失格即记错，不写脏树。
-      const freshTree = result.data?.tree;
-      if (!Array.isArray(freshTree)) {
-        captureError(get, new Error('malformed tree payload'), SCOPE);
-        return;
-      }
-      if (appInfo?.currentWorkspace?.id) {
-        set({
-          workspaceTrees: {
-            ...get().workspaceTrees,
-            [appInfo.currentWorkspace.id]: freshTree,
-          },
-        });
-      }
+      await get().refreshAllWorkspaceTrees();
     },
   };
 }

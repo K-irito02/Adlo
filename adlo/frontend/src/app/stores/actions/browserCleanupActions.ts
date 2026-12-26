@@ -26,6 +26,9 @@ export function createBrowserCleanupActions(
     cleanupRemovedWorkspaceTree: (workspaceId: WorkspaceID) => {
       const state = get();
       const { [workspaceId]: _omit, ...restTrees } = state.workspaceTrees;
+      const { [workspaceId]: _omitLoaded, ...restLoadedDirs } = state.workspaceTreeLoadedDirs;
+      const { [workspaceId]: _omitDirLoading, ...restDirLoading } = state.workspaceTreeDirLoading;
+      const { [workspaceId]: _omitDirErrors, ...restDirErrors } = state.workspaceTreeDirErrors;
       const { [workspaceId]: _omitLoading, ...restLoading } = state.workspaceTreeLoading;
       const { [workspaceId]: _omitErrors, ...restErrors } = state.workspaceTreeErrors;
 
@@ -57,6 +60,9 @@ export function createBrowserCleanupActions(
 
       set({
         workspaceTrees: restTrees,
+        workspaceTreeLoadedDirs: restLoadedDirs,
+        workspaceTreeDirLoading: restDirLoading,
+        workspaceTreeDirErrors: restDirErrors,
         workspaceTreeLoading: restLoading,
         workspaceTreeErrors: restErrors,
         browserTabs: cleaned.browserTabs,

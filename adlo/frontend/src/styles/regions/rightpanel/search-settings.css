@@ -298,6 +298,50 @@ button.adl-search-ignore__toggle:hover,
   color: var(--text-primary);
 }
 
+/* 目录加载失败的行内重试入口（title 显示错误详情） */
+.adl-search-ignore__retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--danger);
+  cursor: pointer;
+}
+
+.adl-search-ignore__retry:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* 根目录加载 / 错误的整块状态（仅圆圈旋转 Spinner，无进度条） */
+.adl-search-ignore__state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 72px;
+  padding: 12px 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.adl-search-ignore__state--error {
+  color: var(--danger);
+}
+
+.adl-search-ignore__state-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .adl-search-ignore__label {
   display: inline-flex;
   align-items: center;

@@ -13,12 +13,6 @@ export { persist } from './persist';
 export { persistField } from './apply';
 export { hydrateAll, resetHydrationForTest } from './hydrate';
 export type { HydrationResult } from './hydrate';
-export {
-  pruneByTabId,
-  pruneByWorkspaceId,
-  pruneDirPathsByWorkspace,
-  prunePathPrefix,
-  pruneRegistry,
-} from './prune';
+export { pruneByTabId, pruneByWorkspaceId, prunePathPrefix, pruneRegistry } from './prune';
 export { cleanupUnregisteredKeys } from './cleanup';
 export type { CleanupOptions } from './cleanup';

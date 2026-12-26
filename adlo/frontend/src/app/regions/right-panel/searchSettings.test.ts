@@ -102,20 +102,20 @@ describe('search settings dialog wiring', () => {
     expect(searchActionsSource).toContain('selectSearchFilter');
   });
 
-  it('applies gitignore to file-name scope too (parity with content search)', () => {
-    // 事项 M-2 功能补齐：文件名范围经桥读 `.gitignore` 内容后用共享 matcher 判定。
-    expect(shellSource).toContain('createGitignoreMatcher');
-    expect(shellSource).toContain('readFileForWorkspace');
-    expect(shellSource).toContain('gitignoreMatchers');
-  });
-
-  it('filename-search gitignore chain matches Rust/preview order and builtin exclusion', () => {
-    expect(shellSource).toContain('collectGitignorePathsFromTree(roots).slice(0, 64)');
-    expect(shellSource).toContain('createGitignoreMatcher(sortGitignoreRuleSets(sets))');
-    const builtinGuard = shellSource.indexOf('if (isBuiltinSearchIgnoredPath(path)) {');
-    const manualGuard = shellSource.indexOf('if (isSearchPathExcluded(path,');
-    expect(builtinGuard).toBeGreaterThan(-1);
-    expect(manualGuard).toBeGreaterThan(builtinGuard);
+  it('delegates file-name scope to the backend with the same filters (parity with content search)', () => {
+    const helperSource = readFileSync(new URL('./fileNameSearch.ts', import.meta.url), 'utf8');
+    expect(shellSource).toContain('searchFileNamesAcrossWorkspaces');
+    expect(helperSource).toContain('searchFileNames');
+    expect(helperSource).toContain('excludedPaths');
+    expect(helperSource).toContain('useGitignore');
+    expect(helperSource).toContain('matchCase');
+    // 文件名检索不再在前端读 .gitignore 或遍历已加载树。
+    expect(shellSource).not.toContain('collectGitignorePathsFromTree');
+    expect(shellSource).not.toContain('createGitignoreMatcher');
+    // 部分工作区失败不再静默当作空结果：结果带 failures 并由面板显示可辨识提示。
+    expect(helperSource).toContain('failures');
+    expect(shellSource).toContain('fileNameFailures');
+    expect(shellSource).toContain('searchFileFailed');
   });
 
   it('saves via an explicit Save button with feedback and immediate effect', () => {

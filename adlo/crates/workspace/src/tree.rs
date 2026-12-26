@@ -4,14 +4,14 @@ use adl_types::{
     RepoMapEntry, RetrievalFileTypeCount, RetrievalSnapshot, RetrievalStatusV1, WorkspaceTreeNode,
     now_ms,
 };
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Mutex, OnceLock};
 use tracing::{debug, info};
 
 const MAX_TREE_DEPTH: usize = 64;
-const MAX_TREE_NODES: usize = 200_000;
 /// 普通文本候选文件总数上限（与检索历史预算一致）。
 pub(crate) const MAX_COLLECTED_FILES: usize = 50_000;
 
@@ -304,11 +304,11 @@ pub fn list_tree_fresh(root: &Path) -> Result<(Vec<WorkspaceTreeNode>, i64), App
     Ok((tree, scanned_at))
 }
 
-/// `list_tree_cached` 的 stale-感知形态（供 Task 4 的 `allow_stale` 首包与
-/// `TreePayload.capturedAt` 校准门）：
+/// `list_tree_cached` 的 stale-感知形态（供 `allow_stale` 首包与
+/// `TreePayload.captured_at`）：
 /// L1/L2 命中返 `(tree, true, captured_at)`（命中行的捕获时间），miss 经
 /// `list_tree_fresh` 全量扫并回写后返 `(tree, false, scanned_at)`（本次扫描时间，
-/// 即新鲜；调用方凭 `from_cache == false` 即知，无需二次校准）。
+/// 即新鲜；调用方凭 `from_cache == false` 即知）。
 pub fn list_tree_cached_stale_ok(
     root: &Path,
 ) -> Result<(Vec<WorkspaceTreeNode>, bool, i64), AppError> {
@@ -395,51 +395,33 @@ pub(crate) fn ignored_dirs() -> &'static HashSet<&'static str> {
     })
 }
 
+/// 兼容全量树接口：返回完整树，不按节点数截断。
+/// 新的文件面板/监听/启动热路径请使用按目录懒加载的 [`list_tree_children`]。
 pub fn list_tree(root: &Path) -> Result<Vec<WorkspaceTreeNode>, AppError> {
-    let mut remaining = MAX_TREE_NODES;
-    let root_canonical = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    let mut ancestors = HashSet::new();
-    list_tree_inner(root, root, &root_canonical, 0, &mut remaining, &mut ancestors)
+    list_tree_complete(root)
 }
 
-/// 符号链接目录在 `node_modules` 内不展开：pnpm 等包管理器会生成数千个指向 `.pnpm` 的
-/// 目录链接，逐个展开会让树节点数膨胀到数十万并显著拖慢首屏扫描；节点本身仍展示为目录
-/// （真实 `.pnpm` 目录照常展开），避免隐藏目录。其余符号链接目录按祖先循环防护展开。
-fn should_skip_symlink_expansion(relative: &str) -> bool {
-    relative.split('/').any(|segment| segment == "node_modules")
+/// 一个目录条目的分类结果（全量树与按目录枚举共用，保证类型/链接规则同源）。
+struct ClassifiedDirEntry {
+    path: String,
+    name: String,
+    kind: &'static str,
+    is_symlink: bool,
+    child_canonical: Option<PathBuf>,
 }
 
-/// Outcome of processing a single directory entry in the workspace tree.
-enum TreeEntryOutcome {
-    /// Entry should be skipped (dangling symlink or neither file nor dir).
-    Skip,
-    /// Tree node budget exhausted; caller should stop iterating.
-    Stop,
-    /// A node to push onto the result vector.
-    Push(WorkspaceTreeNode),
-}
-
-/// Processes a single directory entry into a `WorkspaceTreeNode` (or signals skip/stop).
-///
-/// The file tree mirrors Windows Explorer: no directory/name is hidden by ignore lists.
-/// Symlinks/junctions are resolved to their target type so linked files/folders appear;
-/// dangling links are skipped. Linked folders expand under the ancestor cycle guard,
-/// except `node_modules` symlink directories, which stay listed as folders without
-/// eagerly expanding their target (see `should_skip_symlink_expansion`).
-fn process_tree_entry(
+fn classify_dir_entry(
     root: &Path,
     entry: &fs::DirEntry,
     dir_canonical: &Path,
-    depth: usize,
-    remaining: &mut usize,
-    ancestors: &mut HashSet<PathBuf>,
-) -> TreeEntryOutcome {
+) -> Option<ClassifiedDirEntry> {
     let path = entry.path();
     let name = entry.file_name().to_string_lossy().into_owned();
     // 事项 1-A：普通目录/文件条目复用 readdir 自带的 file_type（d_type），免去逐条目 stat。
     // 符号链接/junction 需要跟随一次 metadata 判断目标是目录还是文件；pnpm 链接农场下
     // 仍有逐链接 metadata，但已跳过其展开。file_type 取不到时回退到 path 判定。
     let file_type = entry.file_type().ok();
+    let file_type_unknown = file_type.is_none();
     let is_symlink = file_type.as_ref().is_some_and(|file_type| file_type.is_symlink());
     let followed_metadata = if is_symlink { fs::metadata(&path).ok() } else { None };
     let is_dir = match &file_type {
@@ -456,112 +438,282 @@ fn process_tree_entry(
         Some(file_type) => file_type.is_file(),
         None => path.is_file(),
     };
+    if !is_dir && !is_file {
+        return None;
+    }
     let relative = relative_path(root, &path);
     if is_dir {
-        if *remaining == 0 {
-            return TreeEntryOutcome::Stop;
-        }
-        *remaining = remaining.saturating_sub(1);
-        let children = if is_symlink && should_skip_symlink_expansion(&relative) {
-            vec![]
+        // 普通目录的规范化路径可由父级拼接得到（免去每目录一次 canonicalize 系统调用，
+        // 大工作区首屏扫描显著提速）；仅符号链接 / file_type 未知时才真实解析目标。
+        let child_canonical = if is_symlink || file_type_unknown {
+            fs::canonicalize(&path).unwrap_or_else(|_| dir_canonical.join(&name))
         } else {
-            // 普通目录的规范化路径可由父级拼接得到（免去每目录一次 canonicalize 系统调用，
-            // 大工作区首屏扫描显著提速）；仅符号链接 / file_type 未知时才真实解析目标。
-            let child_canonical = if is_symlink || file_type.is_none() {
-                fs::canonicalize(&path).unwrap_or_else(|_| dir_canonical.join(&name))
-            } else {
-                dir_canonical.join(&name)
-            };
-            list_tree_inner(root, &path, &child_canonical, depth + 1, remaining, ancestors)
-                .unwrap_or_else(|err| {
-                    debug!(
-                        dir = %path.to_string_lossy(),
-                        error = %err,
-                        "failed to read child directory for workspace tree"
-                    );
-                    vec![]
-                })
+            dir_canonical.join(&name)
         };
-        TreeEntryOutcome::Push(WorkspaceTreeNode {
+        Some(ClassifiedDirEntry {
             path: relative,
             name,
-            kind: "directory".into(),
-            children,
-        })
-    } else if is_file {
-        if *remaining == 0 {
-            return TreeEntryOutcome::Stop;
-        }
-        *remaining = remaining.saturating_sub(1);
-        TreeEntryOutcome::Push(WorkspaceTreeNode {
-            path: relative,
-            name,
-            kind: "file".into(),
-            children: vec![],
+            kind: "directory",
+            is_symlink,
+            child_canonical: Some(child_canonical),
         })
     } else {
-        TreeEntryOutcome::Skip
+        Some(ClassifiedDirEntry {
+            path: relative,
+            name,
+            kind: "file",
+            is_symlink,
+            child_canonical: None,
+        })
     }
 }
 
-fn list_tree_inner(
+/// 按相对目录路径列出该目录的全部直接子项（无节点预算；惰性文件树主路径）。
+///
+/// 继承全量扫描的类型/链接规则：目录优先 + 名称码点序；符号链接/junction 按目标类型展示；
+/// 祖先链循环与 `node_modules` 内链接目录返回空子项（节点本身保留在父目录结果中）。
+/// 目标不存在/非目录/越界路径返回错误，由调用方呈现为可重试错误。
+pub fn list_tree_children(
     root: &Path,
-    dir: &Path,
-    dir_canonical: &Path,
-    depth: usize,
-    remaining: &mut usize,
-    ancestors: &mut HashSet<PathBuf>,
+    relative_dir: &str,
 ) -> Result<Vec<WorkspaceTreeNode>, AppError> {
-    if *remaining == 0 {
-        return Ok(vec![]);
+    let root_canonical = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let mut ancestors = HashSet::new();
+    ancestors.insert(root_canonical.clone());
+    let mut current_dir = root.to_path_buf();
+    let mut current_canonical = root_canonical;
+    let mut current_relative = String::new();
+
+    if !relative_dir.trim().is_empty() {
+        let normalized = adl_fs_ops::normalize_relative_path(relative_dir)?;
+        for component in normalized.components() {
+            let std::path::Component::Normal(segment) = component else {
+                continue;
+            };
+            let segment = segment.to_string_lossy().into_owned();
+            let next_dir = current_dir.join(&segment);
+            let metadata = fs::symlink_metadata(&next_dir).map_err(|err| {
+                if err.kind() == std::io::ErrorKind::NotFound {
+                    AppError::NotFound(format!("directory not found: {relative_dir}"))
+                } else {
+                    AppError::from(err)
+                }
+            })?;
+            let is_symlink = metadata.file_type().is_symlink();
+            if is_symlink {
+                match fs::metadata(&next_dir) {
+                    Ok(target) if target.is_dir() => {},
+                    Ok(_) => {
+                        return Err(AppError::InvalidInput(format!(
+                            "not a directory: {relative_dir}"
+                        )));
+                    },
+                    Err(err) => return Err(AppError::from(err)),
+                }
+            } else if !metadata.is_dir() {
+                return Err(AppError::InvalidInput(format!("not a directory: {relative_dir}")));
+            }
+            current_relative = if current_relative.is_empty() {
+                segment.clone()
+            } else {
+                format!("{current_relative}/{segment}")
+            };
+            if is_symlink && should_skip_symlink_expansion(&current_relative) {
+                return Ok(vec![]);
+            }
+            let next_canonical = if is_symlink {
+                fs::canonicalize(&next_dir).unwrap_or_else(|_| current_canonical.join(&segment))
+            } else {
+                current_canonical.join(&segment)
+            };
+            if ancestors.contains(&next_canonical) {
+                debug!(
+                    dir = %next_dir.to_string_lossy(),
+                    "workspace tree symlink cycle stopped"
+                );
+                return Ok(vec![]);
+            }
+            ancestors.insert(next_canonical.clone());
+            current_dir = next_dir;
+            current_canonical = next_canonical;
+        }
     }
-    if depth > MAX_TREE_DEPTH {
-        return Ok(vec![]);
-    }
-    // 祖先链循环防护：沿当前递归栈已出现同一规范化目录即停止展开（链接节点仍保留、
-    // children 为空），兄弟共享同一目标则各自可展开。
-    let canonical = dir_canonical.to_path_buf();
-    if !ancestors.insert(canonical.clone()) {
+
+    let entries = fs::read_dir(&current_dir).map_err(|err| {
         debug!(
-            dir = %dir.to_string_lossy(),
-            "workspace tree symlink cycle stopped"
+            dir = %current_dir.to_string_lossy(),
+            error = %err,
+            "failed to read directory for workspace tree"
         );
-        return Ok(vec![]);
-    }
-    let entries = match fs::read_dir(dir) {
-        Ok(value) => value,
-        Err(err) => {
-            debug!(
-                dir = %dir.to_string_lossy(),
-                error = %err,
-                "failed to read directory for workspace tree"
-            );
-            ancestors.remove(&canonical);
-            return Ok(vec![]);
-        },
-    };
+        AppError::from(err)
+    })?;
     let mut nodes = Vec::new();
     for entry in entries {
         let entry = match entry {
             Ok(value) => value,
             Err(err) => {
                 debug!(
-                    dir = %dir.to_string_lossy(),
+                    dir = %current_dir.to_string_lossy(),
                     error = %err,
                     "failed to read directory entry for workspace tree"
                 );
                 continue;
             },
         };
-        match process_tree_entry(root, &entry, dir_canonical, depth, remaining, ancestors) {
-            TreeEntryOutcome::Skip => continue,
-            TreeEntryOutcome::Stop => break,
-            TreeEntryOutcome::Push(node) => nodes.push(node),
-        }
+        let Some(item) = classify_dir_entry(root, &entry, &current_canonical) else {
+            continue;
+        };
+        nodes.push(WorkspaceTreeNode {
+            path: item.path,
+            name: item.name,
+            kind: item.kind.into(),
+            children: vec![],
+        });
     }
-    ancestors.remove(&canonical);
     nodes.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.name.cmp(&b.name)));
     Ok(nodes)
+}
+
+/// 待展开目录任务（广度优先队列项）。
+struct PendingTreeDir {
+    dir: PathBuf,
+    dir_canonical: PathBuf,
+    depth: usize,
+    parent: Option<usize>,
+    ancestors: Rc<HashSet<PathBuf>>,
+}
+
+/// 扫描期间的临时节点：子节点用 arena 下标记录，结束后再转成嵌套 `WorkspaceTreeNode`。
+struct TreeArenaNode {
+    path: String,
+    name: String,
+    kind: &'static str,
+    children: Vec<usize>,
+}
+
+/// 完整扫描整棵目录树（无节点预算）：广度优先逐层展开，返回全部真实条目。
+fn list_tree_complete(root: &Path) -> Result<Vec<WorkspaceTreeNode>, AppError> {
+    let root_canonical = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let mut root_ancestors = HashSet::new();
+    root_ancestors.insert(root_canonical.clone());
+    let mut pending = VecDeque::new();
+    pending.push_back(PendingTreeDir {
+        dir: root.to_path_buf(),
+        dir_canonical: root_canonical,
+        depth: 0,
+        parent: None,
+        ancestors: Rc::new(root_ancestors),
+    });
+    let mut arena: Vec<Option<TreeArenaNode>> = Vec::new();
+    let mut root_children: Vec<usize> = Vec::new();
+
+    while let Some(task) = pending.pop_front() {
+        let entries = match fs::read_dir(&task.dir) {
+            Ok(value) => value,
+            Err(err) => {
+                debug!(
+                    dir = %task.dir.to_string_lossy(),
+                    error = %err,
+                    "failed to read directory for workspace tree"
+                );
+                continue;
+            },
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(value) => value,
+                Err(err) => {
+                    debug!(
+                        dir = %task.dir.to_string_lossy(),
+                        error = %err,
+                        "failed to read directory entry for workspace tree"
+                    );
+                    continue;
+                },
+            };
+            let entry_path = entry.path();
+            let Some(item) = classify_dir_entry(root, &entry, &task.dir_canonical) else {
+                continue;
+            };
+            let ClassifiedDirEntry { path: relative, name, kind, is_symlink, child_canonical } =
+                item;
+            let node_index = arena.len();
+            if kind == "directory" {
+                arena.push(Some(TreeArenaNode {
+                    path: relative.clone(),
+                    name: name.clone(),
+                    kind: "directory",
+                    children: vec![],
+                }));
+                let child_depth = task.depth + 1;
+                if child_depth <= MAX_TREE_DEPTH
+                    && !(is_symlink && should_skip_symlink_expansion(&relative))
+                {
+                    let child_canonical =
+                        child_canonical.expect("directory entry carries canonical path");
+                    if task.ancestors.contains(&child_canonical) {
+                        debug!(
+                            dir = %entry_path.to_string_lossy(),
+                            "workspace tree symlink cycle stopped"
+                        );
+                    } else {
+                        let mut child_ancestors = (*task.ancestors).clone();
+                        child_ancestors.insert(child_canonical.clone());
+                        pending.push_back(PendingTreeDir {
+                            dir: entry_path,
+                            dir_canonical: child_canonical,
+                            depth: child_depth,
+                            parent: Some(node_index),
+                            ancestors: Rc::new(child_ancestors),
+                        });
+                    }
+                }
+            } else {
+                arena.push(Some(TreeArenaNode {
+                    path: relative,
+                    name,
+                    kind: "file",
+                    children: vec![],
+                }));
+            }
+            match task.parent {
+                Some(parent) => {
+                    arena[parent]
+                        .as_mut()
+                        .expect("parent tree arena node present")
+                        .children
+                        .push(node_index);
+                },
+                None => root_children.push(node_index),
+            }
+        }
+    }
+
+    let mut nodes = root_children
+        .into_iter()
+        .map(|index| materialize_tree_node(index, &mut arena))
+        .collect::<Vec<_>>();
+    nodes.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.name.cmp(&b.name)));
+    Ok(nodes)
+}
+
+fn materialize_tree_node(index: usize, arena: &mut [Option<TreeArenaNode>]) -> WorkspaceTreeNode {
+    let mut node = arena[index].take().expect("tree arena node present");
+    let mut children = std::mem::take(&mut node.children);
+    children.sort_by(|left, right| {
+        let left_node = arena[*left].as_ref().expect("tree arena child present");
+        let right_node = arena[*right].as_ref().expect("tree arena child present");
+        left_node.kind.cmp(right_node.kind).then_with(|| left_node.name.cmp(&right_node.name))
+    });
+    let children = children.into_iter().map(|child| materialize_tree_node(child, arena)).collect();
+    WorkspaceTreeNode { path: node.path, name: node.name, kind: node.kind.into(), children }
+}
+
+/// 符号链接目录在 `node_modules` 内不展开：pnpm 等包管理器会生成数千个指向 `.pnpm` 的
+/// 目录链接，逐个展开会让树节点数膨胀到数十万并显著拖慢首屏扫描；节点本身仍展示为目录
+/// （真实 `.pnpm` 目录照常展开），避免隐藏目录。其余符号链接目录按祖先循环防护展开。
+fn should_skip_symlink_expansion(relative: &str) -> bool {
+    relative.split('/').any(|segment| segment == "node_modules")
 }
 
 pub fn build_retrieval_snapshot(
@@ -960,6 +1112,101 @@ mod tree_cache_tests {
         cleanup(&tmp);
     }
 
+    /// 兼容全量树接口返回多层级完整子树（真实 20 万+ 节点工作区的无截断实测由 P3 探针覆盖）。
+    #[test]
+    fn list_tree_returns_all_nested_entries_for_multilevel_fixture() {
+        let tmp = unique_tmp_dir("complete-no-budget");
+        for (dir, top_file, deep_dir) in [("a", "top.txt", "deep"), ("b", "child.txt", "deep2")] {
+            std::fs::create_dir_all(tmp.join(dir).join(deep_dir)).unwrap();
+            std::fs::write(tmp.join(dir).join(top_file), b"x").unwrap();
+            for index in 0..10 {
+                std::fs::write(tmp.join(dir).join(deep_dir).join(format!("{index}.txt")), b"x")
+                    .unwrap();
+            }
+        }
+
+        let tree = list_tree(&tmp).unwrap();
+        let root_names: Vec<&str> = tree.iter().map(|node| node.name.as_str()).collect();
+        assert_eq!(root_names, vec!["a", "b"]);
+        for (dir, top_file, deep_dir) in [("a", "top.txt", "deep"), ("b", "child.txt", "deep2")] {
+            let node = tree.iter().find(|node| node.name == dir).unwrap();
+            let child_names: Vec<&str> =
+                node.children.iter().map(|child| child.name.as_str()).collect();
+            assert!(child_names.contains(&top_file), "{dir} children: {child_names:?}");
+            let deep = node.children.iter().find(|child| child.name == deep_dir).unwrap();
+            assert_eq!(deep.children.len(), 10, "{dir}/{deep_dir} must list every entry");
+        }
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn list_tree_children_returns_complete_direct_entries() {
+        let tmp = unique_tmp_dir("children-all");
+        std::fs::create_dir_all(tmp.join("b")).unwrap();
+        std::fs::create_dir_all(tmp.join("a")).unwrap();
+        for index in 0..300 {
+            std::fs::write(tmp.join(format!("f-{index:03}.txt")), b"x").unwrap();
+        }
+        let tree = list_tree_children(&tmp, "").unwrap();
+        assert_eq!(tree.len(), 302, "300 files + 2 directories");
+        assert_eq!(tree[0].name, "a");
+        assert_eq!(tree[1].name, "b");
+        assert_eq!(tree[2].name, "f-000.txt");
+        assert!(tree.iter().all(|node| node.children.is_empty()));
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn list_tree_children_targets_nested_directory_and_rejects_invalid_paths() {
+        let tmp = unique_tmp_dir("children-nested");
+        std::fs::create_dir_all(tmp.join("nested/deep")).unwrap();
+        std::fs::write(tmp.join("nested/deep/a.txt"), b"a").unwrap();
+        std::fs::write(tmp.join("file.txt"), b"f").unwrap();
+
+        let tree = list_tree_children(&tmp, "nested/deep").unwrap();
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].path, "nested/deep/a.txt");
+        assert_eq!(tree[0].name, "a.txt");
+        assert_eq!(tree[0].kind, "file");
+
+        let escape = list_tree_children(&tmp, "../outside").unwrap_err();
+        assert!(matches!(escape, AppError::Security(_)), "escape error: {escape:?}");
+        let missing = list_tree_children(&tmp, "nested/missing").unwrap_err();
+        assert!(matches!(missing, AppError::NotFound(_)), "missing error: {missing:?}");
+        let not_dir = list_tree_children(&tmp, "file.txt").unwrap_err();
+        assert!(matches!(not_dir, AppError::InvalidInput(_)), "not-dir error: {not_dir:?}");
+        cleanup(&tmp);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn list_tree_children_preserves_junction_rules() {
+        let tmp = unique_tmp_dir("children-junction");
+        std::fs::create_dir_all(tmp.join("real")).unwrap();
+        std::fs::write(tmp.join("real/a.txt"), b"a").unwrap();
+        create_junction(&tmp.join("link"), &tmp.join("real"));
+        create_junction(&tmp.join("loop"), &tmp);
+        std::fs::create_dir_all(tmp.join("node_modules")).unwrap();
+        create_junction(&tmp.join("node_modules").join("linked"), &tmp.join("real"));
+
+        let link_children = list_tree_children(&tmp, "link").unwrap();
+        assert!(link_children.iter().any(|node| node.name == "a.txt"));
+        let loop_children = list_tree_children(&tmp, "loop").unwrap();
+        assert!(loop_children.is_empty(), "ancestor loop must not expand, got {loop_children:?}");
+        let node_modules = list_tree_children(&tmp, "node_modules").unwrap();
+        assert!(node_modules.iter().any(|node| node.name == "linked"));
+        let linked_children = list_tree_children(&tmp, "node_modules/linked").unwrap();
+        assert!(
+            linked_children.is_empty(),
+            "node_modules junction must not duplicate target, got {linked_children:?}"
+        );
+
+        let _ = std::fs::remove_dir(tmp.join("link"));
+        let _ = std::fs::remove_dir(tmp.join("loop"));
+        let _ = std::fs::remove_dir(tmp.join("node_modules").join("linked"));
+        cleanup(&tmp);
+    }
+
     #[test]
     fn list_tree_shows_all_real_directories_and_files() {
         let tmp = unique_tmp_dir("show-all");
@@ -1020,6 +1267,34 @@ mod tree_cache_tests {
             linked.children.is_empty(),
             "node_modules symlink farm must not duplicate target subtree"
         );
+        cleanup(&tmp);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_tree_children_preserves_symlink_rules() {
+        let tmp = unique_tmp_dir("children-symlink");
+        std::fs::create_dir_all(tmp.join("real")).unwrap();
+        std::fs::write(tmp.join("real/a.txt"), b"a").unwrap();
+        std::os::unix::fs::symlink(tmp.join("real"), tmp.join("link")).unwrap();
+        std::os::unix::fs::symlink(&tmp, tmp.join("loop")).unwrap();
+        std::fs::create_dir_all(tmp.join("node_modules")).unwrap();
+        std::os::unix::fs::symlink(tmp.join("real"), tmp.join("node_modules").join("linked"))
+            .unwrap();
+
+        let link_children = list_tree_children(&tmp, "link").unwrap();
+        assert!(link_children.iter().any(|node| node.name == "a.txt"));
+        let loop_children = list_tree_children(&tmp, "loop").unwrap();
+        assert!(loop_children.is_empty(), "ancestor loop must not expand, got {loop_children:?}");
+        let node_modules = list_tree_children(&tmp, "node_modules").unwrap();
+        assert!(node_modules.iter().any(|node| node.name == "linked"));
+        let linked_children = list_tree_children(&tmp, "node_modules/linked").unwrap();
+        assert!(
+            linked_children.is_empty(),
+            "node_modules symlink must not duplicate target, got {linked_children:?}"
+        );
+        let root_children = list_tree_children(&tmp, "").unwrap();
+        assert!(root_children.iter().any(|node| node.path == "link" && node.kind == "directory"));
         cleanup(&tmp);
     }
 
@@ -1161,7 +1436,7 @@ mod tree_cache_tests {
 
     /// L2：跨“内存清空”后仍命中（模拟进程重启后 L1 丢失，L2 落盘存活）。
     /// miss 首包 `captured_at ≈ now`；L2 命中包原样携带落盘行的 `captured_at`
-    /// （供 Task 4 校准门；与首包相等即证明未重扫）。
+    /// （与首包相等即证明未重扫）。
     #[test]
     fn list_tree_cached_survives_memory_clear_via_disk_row() {
         let _l2 = l2_isolated_env("survive");

@@ -32,11 +32,12 @@ pub use git::{
 pub use preview::read_change_preview;
 pub use search::{
     MAX_SEARCH_RESULTS, MAX_SEARCH_RESULTS_HARD_CAP, MAX_SEARCH_RESULTS_UNLIMITED, SearchFilter,
-    SearchWindow, search_in_files, search_text, search_text_async,
+    SearchWindow, search_file_names, search_in_files, search_text, search_text_async,
 };
 pub use tree::{
     build_retrieval_snapshot, build_retrieval_snapshot_async, invalidate_tree_cache, list_tree,
-    list_tree_cached_stale_ok, list_tree_force, list_tree_fresh, tree_cache_dir_env_override,
+    list_tree_cached_stale_ok, list_tree_children, list_tree_force, list_tree_fresh,
+    tree_cache_dir_env_override,
 };
 pub use watch::{FilesChangedBatch, WorkspaceWatcher, resolve_git_dirs};
 

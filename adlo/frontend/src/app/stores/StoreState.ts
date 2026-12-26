@@ -171,6 +171,33 @@ interface WorkspaceActions {
   ) => Promise<string | undefined>;
   refreshWorkspaceTree: () => Promise<void>;
   loadWorkspaceTree: (workspaceId: WorkspaceID, workspacePath: string) => Promise<void>;
+  /** 按需加载某工作区单个目录（空路径 = 根）的全部直接子项（无节点预算）。 */
+  loadWorkspaceDir: (
+    workspaceId: WorkspaceID,
+    workspacePath: string,
+    relativePath: string,
+  ) => Promise<void>;
+  /**
+   * 按目标路径链逐级加载所需目录（不触发全量树扫描）；
+   * 返回树上规范大小写路径，找不到或加载失败返回 null。
+   */
+  ensureWorkspacePathLoaded: (
+    workspaceId: WorkspaceID,
+    workspacePath: string,
+    relPath: string,
+    targetKind?: 'directory' | 'file' | 'any',
+  ) => Promise<string | null>;
+  /**
+   * 只刷新指定目录集合（根用空串；未加载目录自动跳过）的懒加载刷新。
+   * watcher 批次按受影响父目录调用，避免整树重扫。
+   */
+  refreshWorkspaceTreeDirs: (
+    workspaceId: WorkspaceID,
+    workspacePath: string,
+    dirPaths: string[],
+  ) => Promise<void>;
+  /** 按持久化展开态逐级恢复已加载目录链（仅加载展开路径的目录子项）。 */
+  restoreExpandedWorkspaceDirs: (workspaceId: WorkspaceID, workspacePath: string) => Promise<void>;
   refreshOneWorkspaceTree: (
     workspaceId: WorkspaceID,
     workspacePath: string,

@@ -38,4 +38,13 @@ describe('workspace bridge method parity', () => {
       expect(typeof bridge.initGitRepo).toBe('function');
     }
   });
+
+  it('exposes listTreeChildrenForWorkspace on every bridge', () => {
+    const tauri = createTauriBridge(TEST_BASE_URL).workspace;
+    const http = createHttpBridge({ baseUrl: TEST_BASE_URL }).workspace;
+    const mock = mockDigitalLifeBridge.workspace;
+    for (const bridge of [tauri, http, mock]) {
+      expect(typeof bridge.listTreeChildrenForWorkspace).toBe('function');
+    }
+  });
 });

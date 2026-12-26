@@ -700,10 +700,8 @@ export const registry = {
     fallback: {},
     scope: 'byWorkspaceId',
     read: readBooleanPropRecord,
-    // 按工作区存在性剪枝，**不能用** `pruneDirPathsByWorkspace`：本条目键是文件
-    // 相对路径，而 `collectDirPaths` 只收集目录（规范：文件不参与目录剪枝）。用目录
-    // 集合剪枝会把全部文件键当成「目录已不存在」删除——表现为 md 编辑态在关标签 /
-    // 树加载后自动回到预览（2026-12-12 用户反馈，pruneWiring 回归用例锁定）。
+    // 按工作区存在性剪枝：本条目键是文件相对路径而非目录路径，
+    // 目录级清理由懒加载的 applyLoadedDirPrune 处理，不能按目录集合剪文件键。
     prune: pruneByWorkspaceId,
   }),
   // ─────────────────────────────────────────────────────────────

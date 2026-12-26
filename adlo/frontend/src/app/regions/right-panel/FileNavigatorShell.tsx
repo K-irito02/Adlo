@@ -15,14 +15,6 @@ import {
 import { NavigatorResizeHandle } from '@components/NavigatorResizeHandle';
 import { useNavigatorResize } from '@hooks/useNavigatorResize';
 import { OutlineTree, getDefaultExpandedOutlineIds } from '@features/outline';
-import {
-  collectGitignorePathsFromTree,
-  createGitignoreMatcher,
-  isBuiltinSearchIgnoredPath,
-  isSearchPathExcluded,
-  sortGitignoreRuleSets,
-  type GitignoreRuleSet,
-} from '../../../shared/ipc/searchIgnore';
 import { useFileCreation, useSearchPanel, useFileTreeSelectionExpansion } from './hooks';
 import { useFileTreeRevealOnRequest } from './hooks/useFileTreeRevealOnRequest';
 import { useAppStore } from '@stores/slicedStore';
@@ -35,17 +27,15 @@ import { resolveNavigatorHighlightWorkspaceId } from './navigatorHighlight';
 import { FileNavigatorRenaming } from './FileNavigatorRenaming';
 import { SearchLimitHelpCard } from './SearchLimitHelpCard';
 import { SearchSettingsDialog } from './SearchSettingsDialog';
+import {
+  searchFileNamesAcrossWorkspaces,
+  type FileNameHit,
+  type FileNameSearchFailure,
+} from './fileNameSearch';
 
 /** 结构信号 nonce：单调计数（Date.now 同毫秒连点可碰撞）。 */
 let structureSignalNonce = 0;
 
-interface FileNameHit {
-  workspaceId: string;
-  path: string;
-  name: string;
-}
-
-/** 文件范围命中上限（与内容检索的默认页大小对齐；超限走 searchFilePartial 提示）。 */
 const MAX_FILE_HITS = 200;
 import { FileCreationDialog } from './FileCreationDialog';
 import { useFileNavigatorContextMenu } from './FileNavigatorContextMenu';
@@ -277,61 +267,88 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
   const searchPageSize = useAppStore((s) => s.searchPageSize);
   const searchIgnoredPaths = useAppStore((s) => s.searchIgnoredPaths);
   const searchUseGitignoreMap = useAppStore((s) => s.searchUseGitignore);
-  // 文件名范围的 `.gitignore` 判定器（按工作区缓存）：前端无 fs，只能经桥读
-  // `.gitignore` 内容后用共享 matcher 判定，与内容检索（后端）语义对齐（事项 M-2）。
-  // 加载完成前该工作区暂不过滤（闪现旧结果一次，重算/重搜后收敛）。
-  const [gitignoreMatchers, setGitignoreMatchers] = useState<
-    Record<string, ((path: string, isDir: boolean) => boolean) | undefined>
-  >({});
+  const [fileNameHits, setFileNameHits] = useState<FileNameHit[]>([]);
+  const [fileNameLoading, setFileNameLoading] = useState(false);
+  const [fileNameTruncated, setFileNameTruncated] = useState(false);
+  const [fileNameFailures, setFileNameFailures] = useState<FileNameSearchFailure[]>([]);
+
+  // 文件名范围检索走后端完整遍历（不依赖已加载树；过滤分层与内容检索同源）。
+  // 结果按目标工作区顺序合并，全局上限 MAX_FILE_HITS；窗口后仍有命中时显示部分提示。
   useEffect(() => {
-    let cancelled = false;
-    // 与文件名命中同源（P4-R1-F1）：按检索目标工作区加载，否则固定模式下
-    // 被检索工作区的 gitignore 判定器缺失，名单过滤被静默跳过。
+    if (filesSearchScope !== 'file' || !committedSearchQuery.trim()) {
+      setFileNameHits([]);
+      setFileNameTruncated(false);
+      setFileNameFailures([]);
+      setFileNameLoading(false);
+      return;
+    }
     const targetIds = effectiveSearchWorkspaceId
       ? [effectiveSearchWorkspaceId]
-      : visibleWorkspaces.map((w) => w.id);
+      : visibleWorkspaces.map((workspace) => workspace.id);
+    const targets = targetIds
+      .map((id) => recentWorkspaces.find((workspace) => workspace.id === id))
+      .filter((workspace): workspace is RecentWorkspaceEntry => workspace !== undefined);
+    if (targets.length === 0) {
+      setFileNameHits([]);
+      setFileNameTruncated(false);
+      setFileNameFailures([]);
+      setFileNameLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setFileNameLoading(true);
+    setFileNameFailures([]);
     void (async () => {
-      const next: Record<string, ((path: string, isDir: boolean) => boolean) | undefined> = {};
-      for (const wsId of targetIds) {
-        const ws = recentWorkspaces.find((w) => w.id === wsId);
-        const roots = workspaceTrees[wsId];
-        if (!ws || !roots) {
-          continue;
+      try {
+        const result = await searchFileNamesAcrossWorkspaces({
+          targets,
+          query: committedSearchQuery,
+          matchCase: searchMatchCase,
+          excludedPathsByWorkspace: searchIgnoredPaths,
+          useGitignoreByWorkspace: searchUseGitignoreMap,
+          limit: MAX_FILE_HITS,
+        });
+        if (cancelled) {
+          return;
         }
-        // 与 Rust / preview 同链：跳过 .git / node_modules 子树、截取前 64 个规则文件，
-        // 规则集按 baseDir 路径长度从短到长排序（祖先路径更短，深层覆盖浅层）。
-        const gitPaths = collectGitignorePathsFromTree(roots).slice(0, 64);
-        if (gitPaths.length === 0) {
-          continue;
+        setFileNameHits(result.hits);
+        setFileNameTruncated(result.truncated);
+        setFileNameFailures(result.failures);
+        if (result.failures.length > 0) {
+          console.warn('[file-name search] some workspaces failed', result.failures);
         }
-        const sets: GitignoreRuleSet[] = [];
-        for (const gitPath of gitPaths) {
-          try {
-            const result = await window.digitalLife.workspace.readFileForWorkspace(
-              ws.path,
-              gitPath,
-            );
-            if (result.ok) {
-              const slash = gitPath.lastIndexOf('/');
-              sets.push({
-                baseDir: slash === -1 ? '' : gitPath.slice(0, slash),
-                content: result.data.content,
-              });
-            }
-          } catch {
-            // 单文件读失败即跳过：不阻塞整树判定。
-          }
+      } catch (error) {
+        if (cancelled) {
+          return;
         }
-        next[wsId] = createGitignoreMatcher(sortGitignoreRuleSets(sets));
-      }
-      if (!cancelled) {
-        setGitignoreMatchers(next);
+        console.warn('[file-name search] failed', error);
+        setFileNameHits([]);
+        setFileNameTruncated(false);
+        setFileNameFailures([
+          {
+            workspaceId: '',
+            message: error instanceof Error ? error.message : String(error),
+          },
+        ]);
+      } finally {
+        if (!cancelled) {
+          setFileNameLoading(false);
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [workspaceTrees, effectiveSearchWorkspaceId, visibleWorkspaces, recentWorkspaces]);
+  }, [
+    committedSearchQuery,
+    effectiveSearchWorkspaceId,
+    filesSearchScope,
+    recentWorkspaces,
+    searchIgnoredPaths,
+    searchMatchCase,
+    searchUseGitignoreMap,
+    visibleWorkspaces,
+  ]);
   const searchEntriesCount = searchEntries.length;
   const loadMoreSearchResults = useAppStore((s) => s.loadMoreSearchResults);
   const showAllSearchResults = useAppStore((s) => s.showAllSearchResults);
@@ -347,73 +364,6 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
         ? formatT(t, 'searchResultsShown', { count: searchEntriesCount })
         : formatT(t, 'searchAllShown', { count: searchEntriesCount })
       : '';
-
-  // "文件"范围：仅按文件名匹配（目录路径不参与，避免无关文件出现）。
-  // 前端基于已加载的工作区树做包含匹配（后端仅支持内容检索，
-  // 不新增 IPC 以保持 Tauri/mock/preview/http 四端一致）。优先限定在检索目标工作区
-  // （effectiveSearchWorkspaceId：跟随模式为 activeWorkspaceId，固定模式为 pinned；
-  // 均缺失时回退全部可见工作区）。内置保护（.git / Adl 日志）先于手动忽略名单与
-  // `.gitignore` 生效；目录隐含后代。
-  const fileNameHits = useMemo(() => {
-    if (filesSearchScope !== 'file' || !committedSearchQuery.trim()) {
-      return [] as FileNameHit[];
-    }
-    const needle = searchMatchCase ? committedSearchQuery : committedSearchQuery.toLowerCase();
-    const targetIds = effectiveSearchWorkspaceId
-      ? [effectiveSearchWorkspaceId]
-      : visibleWorkspaces.map((w) => w.id);
-    // 与后端过滤同语义：复用共享匹配器（含分隔符归一化，事项 F7 去手写版）。
-    // 文件名范围同样叠加 `.gitignore`（与内容检索一致，事项 M-2）。
-    const isIgnored = (wsId: string, path: string, isDir: boolean) => {
-      if (isBuiltinSearchIgnoredPath(path)) {
-        return true;
-      }
-      if (isSearchPathExcluded(path, searchIgnoredPaths[wsId] ?? [])) {
-        return true;
-      }
-      if ((searchUseGitignoreMap[wsId] ?? true) === false) {
-        return false;
-      }
-      const matcher = gitignoreMatchers[wsId];
-      return matcher ? matcher(path, isDir) : false;
-    };
-    const out: FileNameHit[] = [];
-    for (const wsId of targetIds) {
-      const roots = workspaceTrees[wsId];
-      if (!roots || out.length >= MAX_FILE_HITS) {
-        continue;
-      }
-      const stack = [...roots];
-      while (stack.length > 0 && out.length < MAX_FILE_HITS) {
-        const node = stack.pop();
-        if (!node) {
-          continue;
-        }
-        if (isIgnored(wsId, node.path, node.kind === 'directory')) {
-          continue;
-        }
-        if (node.kind === 'file') {
-          const hayName = searchMatchCase ? node.name : node.name.toLowerCase();
-          if (hayName.includes(needle)) {
-            out.push({ workspaceId: wsId, path: node.path, name: node.name });
-          }
-        } else if (node.children) {
-          stack.push(...node.children);
-        }
-      }
-    }
-    return out;
-  }, [
-    filesSearchScope,
-    committedSearchQuery,
-    searchMatchCase,
-    searchIgnoredPaths,
-    searchUseGitignoreMap,
-    gitignoreMatchers,
-    effectiveSearchWorkspaceId,
-    visibleWorkspaces,
-    workspaceTrees,
-  ]);
 
   const handleOpenFileNameHit = useCallback(
     (hit: FileNameHit) => {
@@ -939,7 +889,7 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
           ) : null}
 
           <div className="adl-search-results-wrap">
-            {visibleWorkspaces.length > 0 && searching ? (
+            {visibleWorkspaces.length > 0 && (searching || fileNameLoading) ? (
               <div className="adl-search-loading adl-search-loading--overlay" role="status">
                 <Spinner size="sm" speed="normal" />
                 <span>{t.searchSearching as string}</span>
@@ -1022,7 +972,12 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
                     </span>
                   </div>
                 ) : null}
-                {filesSearchScope === 'file' && fileNameHits.length >= MAX_FILE_HITS ? (
+                {filesSearchScope === 'file' && fileNameFailures.length > 0 ? (
+                  <p className="adl-search-partial" role="alert">
+                    {t.searchFileFailed as string}
+                  </p>
+                ) : null}
+                {filesSearchScope === 'file' && fileNameTruncated ? (
                   <p className="adl-search-partial">{t.searchFilePartial as string}</p>
                 ) : null}
                 <SearchResultsTree
@@ -1042,7 +997,11 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
                   onCollapseStatusChange={handleCollapseStatusChange}
                 />
               </>
-            ) : searching ? null : (
+            ) : filesSearchScope === 'file' && !fileNameLoading && fileNameFailures.length > 0 ? (
+              <p className="adl-search-partial" role="alert">
+                {t.searchFileFailed as string}
+              </p>
+            ) : searching || fileNameLoading ? null : (
               <p className="adl-empty-hint">{t.noResults as string}</p>
             )}
           </div>

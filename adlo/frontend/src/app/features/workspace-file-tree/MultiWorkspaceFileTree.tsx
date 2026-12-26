@@ -77,6 +77,8 @@ export function MultiWorkspaceFileTree({
 }: MultiWorkspaceFileTreeProps) {
   const { t } = useTCopy();
   const fileChildOrder = useAppStore((state) => state.fileChildOrder);
+  const dirLoadingByWorkspace = useAppStore((state) => state.workspaceTreeDirLoading);
+  const dirErrorsByWorkspace = useAppStore((state) => state.workspaceTreeDirErrors);
 
   // 目录自定义顺序（手动排过序的目录允许目录/文件混排；未列出项保持默认顺序）。
   const orderedTreeData = useMemo(() => {
@@ -113,6 +115,20 @@ export function MultiWorkspaceFileTree({
         onNodeClicked(workspace.id, path, kind);
       };
 
+      const loadingMap = dirLoadingByWorkspace[workspace.id] ?? {};
+      const loadingPaths = new Set(
+        Object.entries(loadingMap)
+          .filter(([path, loading]) => path !== '' && loading)
+          .map(([path]) => path),
+      );
+      const errorMap = dirErrorsByWorkspace[workspace.id] ?? {};
+      const errorPaths: Record<string, string | undefined> = {};
+      for (const [path, message] of Object.entries(errorMap)) {
+        if (path !== '' && message) {
+          errorPaths[path] = message;
+        }
+      }
+
       return (
         <div key={workspace.id} className="adl-multitree-entry" data-workspace-id={workspace.id}>
           <WorkspaceFileTreeEntry
@@ -122,6 +138,8 @@ export function MultiWorkspaceFileTree({
             treeNodes={orderedTreeData[workspace.id]}
             isLoading={loadingStates[workspace.id] ?? false}
             isRefreshing={refreshingStates?.[workspace.id] ?? false}
+            dirLoadingPaths={loadingPaths}
+            dirErrorPaths={errorPaths}
             error={errorStates[workspace.id]}
             selectedFilePath={selectedFilePath}
             selectedFileWorkspaceId={selectedFileWorkspaceId}
@@ -160,6 +178,8 @@ export function MultiWorkspaceFileTree({
       clickedWorkspaceId,
       expandedPaths,
       dirtyPathsByWorkspace,
+      dirLoadingByWorkspace,
+      dirErrorsByWorkspace,
       externalChangePath,
       onToggleExpand,
       onRefreshOne,

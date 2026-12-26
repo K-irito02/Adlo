@@ -1,7 +1,6 @@
 import type { StoreState } from '../StoreState';
 import type { RecentWorkspaceEntry, WorkspaceTreeNode } from '@adlo/kernel';
 import type { AppPreferencePatch } from '../../../shared/ipc-types.generated';
-import type { TreeCacheOptions } from '../../../shared/ipc/storage';
 import { workspaceRequestSeq, queueLowPriorityRefresh, clearError, captureError } from '../shared';
 import { clearedChangePreviewState } from '../cacheHelpers';
 import { buildGitSnapshotSyncPatch } from '../gitSnapshotSync';
@@ -12,8 +11,7 @@ import { runWithConcurrency } from '../../shared/asyncUtils';
 import { computeLoadPhases } from './workspaceLoadOrder';
 import { syncNewWorkspacesToNaturalOrder } from './workspaceNaturalOrderSync';
 import { mergePrefPatches } from './preferencePatchMerge';
-import { collectDirPaths } from '../persisted/prune';
-import { applyTreeLoadedPrune, applyWorkspacePrune } from '../persisted/pruneWiring';
+import { applyLoadedDirPrune, applyWorkspacePrune } from '../persisted/pruneWiring';
 import type { StoreApi } from 'zustand';
 // 只导入 settings 命名空间而非全量语言包索引（Closing L-1：减小 action chunk 体积）。
 import { settingsZh } from '../../i18n/zh-CN/settings';
@@ -32,77 +30,6 @@ function sessionOverrideNotice(get: () => StoreState, patch?: AppPreferencePatch
   const locale = resolveAppLanguage(patch?.language ?? get().appInfo?.config.language);
   const dict = locale === 'en-US' ? settingsEn : settingsZh;
   return dict.settingsSessionOverrideTakesEffectOnRestart;
-}
-
-/**
- * T7 校准门选项：T9 起经 `storage.getTreeCacheStats` 读真实值
- *（stats 与 `get_options()` 同源）；桥不可用/失败时回退 Rust 缺省。
- * 测试经 `setCalibrationOptionsForTesting` 注入覆盖（覆盖优先于真实值，T9 保留）。
- * 注意：此处字面量与 `storageAtDefault.ts` 的 `TREE_CACHE_DEFAULTS` 同值双份
- *（stores/actions 不得依赖 features/ 层，见 Phase 4 R1-7.4 记录；改 Rust 缺省时两处同步）。
- */
-const RUST_TREE_CACHE_DEFAULTS: TreeCacheOptions = { enabled: true, ttlMinutes: 15 };
-
-/** TTL 合法范围（分钟），与 Rust `TREE_CACHE_TTL_RANGE`（1..=1440）一致，越界回缺省。 */
-const CALIBRATION_TTL_MIN = 1;
-const CALIBRATION_TTL_MAX = 1440;
-
-let calibrationOptionsOverride: TreeCacheOptions | undefined;
-
-/**
- * 单飞 memo：一次 bootstrap 内 priority/deferred/natural 三 phase 共用一次
- * `getTreeCacheStats` RPC（F5：此前每 `loadBatch` 调一次 → 每启动 3 次 RPC）。
- * `bootstrap` 入口重置（见 `runWorkspaceLoadCascade` 开头）。
- */
-let calibrationMemo: Promise<TreeCacheOptions> | undefined;
-
-/** TTL 清洗：有限数且落在 1..=1440 才采用，否则回 Rust 缺省（NaN/0/负数/超大不再 fail-open 全扫描）。 */
-function clampCalibrationOptions(opts: TreeCacheOptions): TreeCacheOptions {
-  const enabled =
-    typeof opts.enabled === 'boolean' ? opts.enabled : RUST_TREE_CACHE_DEFAULTS.enabled;
-  const ttl = opts.ttlMinutes;
-  const ttlMinutes =
-    typeof ttl === 'number' &&
-    Number.isFinite(ttl) &&
-    ttl >= CALIBRATION_TTL_MIN &&
-    ttl <= CALIBRATION_TTL_MAX
-      ? Math.floor(ttl)
-      : RUST_TREE_CACHE_DEFAULTS.ttlMinutes;
-  return { enabled, ttlMinutes };
-}
-
-async function loadCalibrationOptions(): Promise<TreeCacheOptions> {
-  try {
-    const result = await window.digitalLife?.storage?.getTreeCacheStats();
-    if (result?.ok) {
-      return clampCalibrationOptions({
-        enabled: result.data.enabled,
-        ttlMinutes: result.data.ttlMinutes,
-      });
-    }
-  } catch {
-    // 桥失败（channel closed 等）即回退缺省，行为等同现状全量加载。
-  }
-  return RUST_TREE_CACHE_DEFAULTS;
-}
-
-export async function resolveCalibrationOptions(): Promise<TreeCacheOptions> {
-  if (calibrationOptionsOverride !== undefined) {
-    return clampCalibrationOptions(calibrationOptionsOverride);
-  }
-  calibrationMemo ??= loadCalibrationOptions();
-  return calibrationMemo;
-}
-
-/** 仅供测试注入覆盖校准门选项；传 `undefined` 恢复 Rust 缺省。T9 接真实值后保留。 */
-export function setCalibrationOptionsForTesting(opts: TreeCacheOptions | undefined): void {
-  calibrationOptionsOverride = opts;
-  calibrationMemo = undefined;
-}
-
-/** 重置单飞 memo：生产经 `bootstrap` 级联入口调用；测试按需调用。 */
-export function resetCalibrationMemo(): void {
-  calibrationMemo = undefined;
 }
 
 /**
@@ -316,19 +243,17 @@ export function createGeneralActions(set: StoreApi<StoreState>['setState'], get:
       syncNewWorkspacesToNaturalOrder();
 
       /**
-       * 在后台按 priority → deferred → natural 阶段预加载所有可见工作区的
-       * 文件树 + git 快照，并在完成后标记首屏就绪。
+       * 在后台按 priority → deferred → natural 阶段加载所有可见工作区的
+       * 根目录直接子项（第一层）+ git 快照，并在完成后标记首屏就绪。
        *
        * 方案 B：无论是否存在 currentWorkspace 都会执行（只要 visibleWorkspaces
-       * 非空），避免重启/无当前工作区时点击某个工作区才触发全量扫描。
+       * 非空），避免重启/无当前工作区时点击某个工作区才触发根目录读取。
        * 若 visibleWorkspaces 为空则直接 completeStartup。
        */
       const runWorkspaceLoadCascade = async () => {
         if (requestSeq !== workspaceRequestSeq) {
           return;
         }
-        // 新一轮级联重置校准单飞 memo：三 phase 共用本轮一次 stats 读取。
-        resetCalibrationMemo();
         if (visibleWorkspaces.length === 0) {
           completeStartup();
           return;
@@ -360,63 +285,39 @@ export function createGeneralActions(set: StoreApi<StoreState>['setState'], get:
         async function loadBatch(
           items: RecentWorkspaceEntry[],
           concurrency: number,
-        ): Promise<
-          PromiseSettledResult<{
-            id: string;
-            tree: WorkspaceTreeNode[] | undefined;
-            snapshot: unknown;
-          }>[]
-        > {
-          // 校准门（T7 缺口裁定 + T9 接线）：入口 await 一次 resolveCalibrationOptions
-          //（注入覆盖优先，无桥/失败回退 Rust 缺省）；
-          // enabled:false → 全批次 allowStale:false（首包请求不带 allowStale，等同现状）。
-          const calibOpts = await resolveCalibrationOptions();
-          const staleAllowed = calibOpts.enabled;
-          const ttlMs = calibOpts.ttlMinutes * 60000;
-          // 发请求前记录已有树：缓存保留后，需要区分「开始时已有的树」与
-          // 「请求在途期间由其它加载写入的新鲜树」（seq 守卫只拦后者）。
-          const workspaceTreesAtStart = new Map<string, WorkspaceTreeNode[] | undefined>();
-          for (const w of items) {
-            workspaceTreesAtStart.set(w.id, get().workspaceTrees[w.id]);
-          }
-
-          interface TreePacket {
-            tree: WorkspaceTreeNode[];
-            fromCache: boolean;
-            capturedAt: number;
-          }
-
+        ): Promise<PromiseSettledResult<unknown>[]> {
           const tasks = items.map((w) => ({
-            id: w.id,
-            path: w.path,
-            treeLoader: (): Promise<TreePacket | undefined> => {
-              const request = staleAllowed
-                ? window.digitalLife.workspace.listTreeForWorkspace(w.path, { allowStale: true })
-                : window.digitalLife.workspace.listTreeForWorkspace(w.path);
-              return request.then((r) => {
-                if (!r.ok) {
-                  return undefined;
-                }
-                const payload = r.data;
-                // 全字段校验：tree 非数组、fromCache 非布尔、capturedAt 非 number
-                // 一律按 miss 处理（失格 capturedAt 若记入 stale 门会永不校准，见 F6）。
-                if (
-                  !payload ||
-                  !Array.isArray(payload.tree) ||
-                  typeof payload.fromCache !== 'boolean' ||
-                  typeof payload.capturedAt !== 'number'
-                ) {
-                  console.warn('[workspace load] malformed tree payload, treating as miss', {
+            treeLoader: (): Promise<{ tree?: WorkspaceTreeNode[]; error?: string }> => {
+              // 已加载根目录（含用户懒加载展开的子项）不因 bootstrap 覆盖重建。
+              if (get().workspaceTrees[w.id] !== undefined) {
+                return Promise.resolve({ tree: get().workspaceTrees[w.id] });
+              }
+              return window.digitalLife.workspace
+                .listTreeChildrenForWorkspace(w.path, '')
+                .then((r) => {
+                  if (!r.ok) {
+                    console.warn('[workspace load] root children failed', {
+                      id: w.id,
+                      message: r.error.message,
+                    });
+                    return { error: r.error.message };
+                  }
+                  if (!Array.isArray(r.data?.children)) {
+                    console.warn('[workspace load] malformed tree children payload', {
+                      id: w.id,
+                    });
+                    return {};
+                  }
+                  return { tree: r.data.children };
+                })
+                .catch((error: unknown) => {
+                  const message = error instanceof Error ? error.message : String(error);
+                  console.warn('[workspace load] root children rejected', {
                     id: w.id,
+                    message,
                   });
-                  return undefined;
-                }
-                return {
-                  tree: payload.tree,
-                  fromCache: payload.fromCache,
-                  capturedAt: payload.capturedAt,
-                };
-              });
+                  return { error: message };
+                });
             },
             snapshotLoader: () => {
               return window.digitalLife.workspace.listGitStatusForWorkspace(w.path).then((r) => {
@@ -424,14 +325,10 @@ export function createGeneralActions(set: StoreApi<StoreState>['setState'], get:
               });
             },
           }));
-          // 快照无 stale 语义：仅无快照时提前置 changes-loading（防 loadBatch 进行中
-          // 触发重复加载）；已有快照保留旧数据静默刷新，不点亮 loading；树 loading
-          // 见下，不再提前置位。
+          // 快照无 stale 语义：仅无快照时提前置 changes-loading（防 loadBatch 进行中触发重复加载）。
           {
             const loadingBatch: Partial<StoreState> = {};
             for (const w of items) {
-              // 已有快照的工作区保留旧数据静默刷新，不点亮 loading（避免变更/图表等
-              // 面板在添加工作区或重新 bootstrap 时闪出加载态）；仅无缓存时占位。
               if (get().gitSnapshots[w.id] === undefined) {
                 accumulateBatch(loadingBatch, get, 'workspaceChangesTreeLoading', w.id, true);
               }
@@ -440,79 +337,47 @@ export function createGeneralActions(set: StoreApi<StoreState>['setState'], get:
               set(loadingBatch);
             }
           }
-          // 第一包：stale 先行 — 树请求带 allowStale 即到即渲染；
-          // 正常落库或保留原缓存的 fromCache:true 行记入 staleCapturedAt（在途被改写
-          // 而跳过的行不登记，见下）；其 workspaceTreeLoading 不置 true
-          //（守卫靠已落库的 hasData 生效，无需 loading 占位）。
+          // 仅从未加载过根目录的工作区点亮阻塞 loading 占位。
+          {
+            const treeLoadingBatch: Partial<StoreState> = {};
+            for (const w of items) {
+              if (get().workspaceTrees[w.id] === undefined) {
+                accumulateBatch(treeLoadingBatch, get, 'workspaceTreeLoading', w.id, true);
+              }
+            }
+            if (Object.keys(treeLoadingBatch).length > 0) {
+              set(treeLoadingBatch);
+            }
+          }
           const treeResults = await runWithConcurrency(tasks, concurrency, (task) =>
             task.treeLoader(),
           );
-          const staleCapturedAt = new Map<string, number>();
-          const firstPacket: Partial<StoreState> = {};
-          for (let i = 0; i < treeResults.length; i += 1) {
-            const r = treeResults[i];
-            const item = items[i];
-            if (r.status !== 'fulfilled' || r.value === undefined) {
-              continue;
-            }
-            if (r.value.fromCache) {
-              // stale 先行 seq 守卫（F2）：首包落库前用户若已触发同 id 新鲜加载
-              //（lazy/refresh 已写入 `workspaceTrees[id]`），stale 不得覆盖——用户点击的新鲜树必胜。
-              const treeAtStart = workspaceTreesAtStart.get(item.id);
-              const currentTree = get().workspaceTrees[item.id];
-              if (treeAtStart === undefined) {
-                if (currentTree !== undefined) {
-                  continue;
-                }
-                accumulateBatch(firstPacket, get, 'workspaceTrees', item.id, r.value.tree);
-              } else if (currentTree !== treeAtStart) {
-                // 开始时已有树但在途期间被改写：不覆盖当前树，也不把本次 stale 行计入校准。
-                continue;
-              }
-              // 原有缓存保持不变时也登记 capturedAt，保证 TTL 过期后仍触发静默校准。
-              staleCapturedAt.set(item.id, r.value.capturedAt);
-            }
-          }
-          if (Object.keys(firstPacket).length > 0) {
-            set(firstPacket);
-          }
-          // 第二包：miss 回退阻塞加载 — 非 stale 行中从未加载过树的工作区置 loading，
-          // 快照全量并发，结算后统一清零。
-          const nonStaleItems = items.filter((w) => !staleCapturedAt.has(w.id));
-          {
-            const blockingBatch: Partial<StoreState> = {};
-            for (const w of nonStaleItems) {
-              // 已有树数据时保持可见与空目录稳定（空数组也按已加载态渲染），
-              // 仅从未加载过的工作区显示阻塞 loading 占位。
-              if (get().workspaceTrees[w.id] === undefined) {
-                accumulateBatch(blockingBatch, get, 'workspaceTreeLoading', w.id, true);
-              }
-            }
-            if (Object.keys(blockingBatch).length > 0) {
-              set(blockingBatch);
-            }
-          }
           const snapshotResults = await runWithConcurrency(tasks, concurrency, (task) =>
             task.snapshotLoader(),
           );
           const batch_: Partial<StoreState> = {};
+          const prunedRoots: { id: string; children: WorkspaceTreeNode[] }[] = [];
           for (let i = 0; i < items.length; i += 1) {
             const item = items[i];
             const id = item.id;
             const tr = treeResults[i];
             const sr = snapshotResults[i];
-            if (tr.status === 'fulfilled' && tr.value !== undefined) {
-              if (!tr.value.fromCache) {
-                // miss 即新鲜：阻塞语义，落库
-                accumulateBatch(batch_, get, 'workspaceTrees', id, tr.value.tree);
+            if (tr.status === 'fulfilled') {
+              const treeValue = tr.value.tree;
+              if (treeValue !== undefined && get().workspaceTrees[id] === undefined) {
+                accumulateBatch(batch_, get, 'workspaceTrees', id, treeValue);
+                accumulateBatch(batch_, get, 'workspaceTreeLoadedDirs', id, { '': true });
+                accumulateBatch(batch_, get, 'workspaceTreeDirLoading', id, { '': false });
+                accumulateBatch(batch_, get, 'workspaceTreeDirErrors', id, { '': undefined });
+                prunedRoots.push({ id, children: treeValue });
               }
-              if (!staleCapturedAt.has(id)) {
-                // stale 行跳过该 id 的 loading 置位；失败行正常清除。
-                accumulateBatch(batch_, get, 'workspaceTreeLoading', id, false);
+              if (tr.value.error !== undefined) {
+                accumulateBatch(batch_, get, 'workspaceTreeErrors', id, tr.value.error);
+              } else if (treeValue !== undefined) {
+                accumulateBatch(batch_, get, 'workspaceTreeErrors', id, undefined);
               }
+              accumulateBatch(batch_, get, 'workspaceTreeLoading', id, false);
             } else {
-              // runWithConcurrency 保证结果与 items 对齐；rejected 时同样
-              // 清除 loading 标记，避免该工作区永久 loading 且被新 guard 卡住无法重试。
               accumulateBatch(batch_, get, 'workspaceTreeLoading', id, false);
             }
             if (sr.status === 'fulfilled' && sr.value !== undefined) {
@@ -523,53 +388,33 @@ export function createGeneralActions(set: StoreApi<StoreState>['setState'], get:
           if (Object.keys(batch_).length > 0) {
             set(batch_);
           }
-          // 启动级联直接加载树（不经过 loadWorkspaceTree）：剪枝只消费新鲜树——
-          // miss 包直接剪；stale 首包不剪（规格 §3.5.1 R2），待校准成功后以新鲜树剪；
-          // 失败（tree === undefined）跳过（规格 §3.5.1）。
-          for (let i = 0; i < items.length; i += 1) {
-            const tr = treeResults[i];
-            if (tr.status !== 'fulfilled' || tr.value === undefined || tr.value.fromCache) {
+          for (const { id, children } of prunedRoots) {
+            applyLoadedDirPrune(
+              id,
+              '',
+              new Set(
+                children.filter((node) => node.kind === 'directory').map((node) => node.path),
+              ),
+            );
+          }
+          // 持久化展开的工作区：根目录加载后逐级恢复其已展开目录链（仅加载这些目录，不递归整棵树）。
+          for (const item of items) {
+            if (
+              get().workspaceTrees[item.id] === undefined ||
+              get().workspaceTreeExpandedInFileNav[item.id] !== true
+            ) {
               continue;
             }
-            applyTreeLoadedPrune(items[i].id, collectDirPaths(tr.value.tree));
+            void get()
+              .restoreExpandedWorkspaceDirs(asWorkspaceID(item.id), item.path)
+              .catch((err) => {
+                console.warn('[workspace load] restore expanded dirs failed', {
+                  id: item.id,
+                  err,
+                });
+              });
           }
-          // 静默校准（后台，不阻塞首屏）：仅对 fromCache 且行龄超 TTL 的行逐个
-          // refreshOneWorkspaceTree(id, path, { silent: true })；成功且无错则以新鲜树剪枝。
-          // TTL 行龄小跳过（零扫描重启）；单行失败只记 warn，不影响其他行与启动流程。
-          if (staleCapturedAt.size > 0) {
-            const calibrateAt = Date.now();
-            // id → 条目预建 Map（F3.2：校准循环内不再逐次 `items.find`）。
-            const itemsById = new Map(items.map((w) => [w.id, w] as const));
-            const calibrate = async () => {
-              for (const [id, capturedAt] of staleCapturedAt) {
-                if (typeof capturedAt !== 'number' || calibrateAt - capturedAt <= ttlMs) {
-                  continue;
-                }
-                const target = itemsById.get(id);
-                if (!target) {
-                  continue;
-                }
-                try {
-                  await get().refreshOneWorkspaceTree(asWorkspaceID(id), target.path, {
-                    silent: true,
-                  });
-                  if (get().workspaceTreeErrors[id] !== undefined) {
-                    continue;
-                  }
-                  const fresh = get().workspaceTrees[id];
-                  if (fresh !== undefined) {
-                    applyTreeLoadedPrune(id, collectDirPaths(fresh));
-                  }
-                } catch (err) {
-                  console.warn('[workspace load] silent tree calibration failed', { id, err });
-                }
-              }
-            };
-            void calibrate().catch((err) => {
-              console.warn('[workspace load] silent tree calibration failed', { err });
-            });
-          }
-          return items.map((item, i) => {
+          return items.map((_item, i) => {
             const tr = treeResults[i];
             const sr = snapshotResults[i];
             if (tr.status === 'rejected') {
@@ -578,14 +423,7 @@ export function createGeneralActions(set: StoreApi<StoreState>['setState'], get:
             if (sr.status === 'rejected') {
               return { status: 'rejected' as const, reason: sr.reason };
             }
-            return {
-              status: 'fulfilled' as const,
-              value: {
-                id: item.id,
-                tree: tr.value?.tree,
-                snapshot: sr.value,
-              },
-            };
+            return { status: 'fulfilled' as const, value: undefined };
           });
           // rejected items are logged by logRejected() at the call site
         }
@@ -622,8 +460,8 @@ export function createGeneralActions(set: StoreApi<StoreState>['setState'], get:
       if (appInfoResult.data.currentWorkspace) {
         // 保留已加载的 workspaceTrees：添加/创建工作区走 openWorkspace → bootstrap，
         // 清空会让文件面板已展开的目录树短暂消失再重新加载（用户实测闪烁）。
-        // 已移除工作区的树缓存由 cleanupRemovedWorkspaceTree 清理；其余可见工作区由
-        // 后续 loadBatch 原地刷新数据（不可用工作区的保留缓存待恢复可见后刷新）。
+        // 已移除工作区的树缓存由 cleanupRemovedWorkspaceTree 清理；已加载根目录不因
+        // bootstrap 覆盖重建，未加载工作区由后续 loadBatch 读取根目录直接子项。
         set({
           ...nextState,
           dirtyEditorPaths: [],
@@ -689,8 +527,8 @@ export function createGeneralActions(set: StoreApi<StoreState>['setState'], get:
         externalFileChange: undefined,
       });
 
-      // 方案 B：即使没有当前工作区，也在后台预加载所有可见工作区树，
-      // 使重启后点击任一工作区不再触发全量扫描。
+      // 方案 B：即使没有当前工作区，也在后台加载所有可见工作区根目录直接子项，
+      // 使重启后点击任一工作区即可直接显示第一层。
       queueLowPriorityRefresh(() => runWorkspaceLoadCascade());
     },
 

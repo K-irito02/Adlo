@@ -2,18 +2,20 @@ import type { PruneCtx } from './entry';
 import type { StoreState } from '../StoreState';
 import { applyPrunePatch, pruneByTabId } from './prune';
 import { persist } from './persist';
+import { persistField } from './apply';
+import { repairManualCollapsed } from './parsers';
 import { registryEntries, type RegistryKey } from './registry';
 import { terminalCwdStore } from '../../features/terminal/terminalCwdStore';
 import { terminalPaneLayoutStore } from '../../features/terminal/terminalPaneLayout';
 
 /**
- * 懒剪五入口的接线层（规格 §3.5.1）。
+ * 懒剪四入口的接线层（规格 §3.5.1）。
  *
- * 五个入口职责互斥：
+ * 四个入口职责互斥：
  * - applyWorkspacePrune：工作区列表就绪后（setRecentWorkspaces / bootstrap），
  *   按工作区存在性 + 标签存在性剔除；
- * - applyTreeLoadedPrune：某工作区树成功加载后，剔除该工作区已不存在的目录；
- *   树未加载 / 加载失败时不调用（R2）；
+ * - applyLoadedDirPrune：某目录子项成功加载后，仅剔除该目录下已确认不存在的
+ *   直接子目录对应的持久化展开态；
  * - applyTabPrune：标签集合变化后（终端 / 浏览器关标签），剔除已不存在标签的条目；
  * - applyWorkspaceRemoved：工作区被移除时（cleanupRemovedWorkspaceTree 末尾），
  *   直接剔除该工作区在全部按工作区隔离条目中的记录 —— 不依赖参照清单是否就绪
@@ -30,7 +32,6 @@ import { terminalPaneLayoutStore } from '../../features/terminal/terminalPaneLay
  * 乙类条目（终端外部微型存储 cwdByTab）：它们没有 store 字段，不在 pruneRegistry 内，
  * 在此经模块自身的 load/save 清理（save 系走 persist 唯一写通道）。
  */
-let loadedDirPaths = new Map<string, ReadonlySet<string>>();
 
 /**
  * 指向真实 app store 的引用，由 slicedStore 在创建后注入。
@@ -68,7 +69,6 @@ function currentCtx(): PruneCtx | undefined {
   const state = ref.getState();
   return {
     workspaceIds: new Set(state.recentWorkspaces.map((workspace) => workspace.id)),
-    loadedDirPaths,
     tabIds: new Set([
       ...state.terminalTabs.map((tab) => tab.id),
       ...state.browserTabs.map((tab) => tab.id),
@@ -138,11 +138,78 @@ export function applyWorkspacePrune(): void {
   }
 }
 
-export function applyTreeLoadedPrune(workspaceId: string, dirPaths: ReadonlySet<string>): void {
-  loadedDirPaths = new Map(loadedDirPaths).set(workspaceId, dirPaths);
-  const ctx = currentCtx();
-  if (ctx) {
-    runPrune(ctx);
+/**
+ * 懒加载目录剪枝：某目录子项已成功加载后，仅剔除该目录下已确认不存在的直接子目录
+ * （含其全部后代路径）的展开态；未加载目录的持久化展开态保持不动。
+ */
+export function applyLoadedDirPrune(
+  workspaceId: string,
+  dirPath: string,
+  childDirPaths: ReadonlySet<string>,
+): void {
+  const ref = storeRef;
+  if (!ref) {
+    return;
+  }
+  const normalizedDir = dirPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const childSegmentMissing = (path: string): boolean => {
+    if (normalizedDir === '') {
+      if (!path) {
+        return false;
+      }
+      return !childDirPaths.has(path.split('/')[0]);
+    }
+    if (!path.startsWith(`${normalizedDir}/`)) {
+      return false;
+    }
+    const rest = path.slice(normalizedDir.length + 1);
+    if (!rest) {
+      return false;
+    }
+    return !childDirPaths.has(`${normalizedDir}/${rest.split('/')[0]}`);
+  };
+  const state = ref.getState();
+  const patch: Partial<StoreState> = {};
+  let changedAny = false;
+  const filterMap = (map: Record<string, unknown>): Record<string, unknown> => {
+    const next: Record<string, unknown> = {};
+    for (const [path, value] of Object.entries(map)) {
+      if (childSegmentMissing(path)) {
+        continue;
+      }
+      next[path] = value;
+    }
+    return next;
+  };
+  const pruneField = (
+    field: 'expandedFileTreePaths' | 'expandedChangesTreePaths',
+    key: 'adl:files.dirExpanded' | 'adl:changes.dirExpanded',
+  ) => {
+    const all = state[field] as Record<
+      string,
+      { expanded: Record<string, boolean>; manualCollapsed?: Record<string, true> }
+    >;
+    const current = all[workspaceId];
+    if (!current) {
+      return;
+    }
+    const nextExpanded = filterMap(current.expanded) as Record<string, boolean>;
+    const nextManualRaw = filterMap(current.manualCollapsed ?? {}) as Record<string, true>;
+    if (
+      Object.keys(nextExpanded).length === Object.keys(current.expanded).length &&
+      Object.keys(nextManualRaw).length === Object.keys(current.manualCollapsed ?? {}).length
+    ) {
+      return;
+    }
+    const repairedManual = repairManualCollapsed(nextExpanded, nextManualRaw);
+    const nextValue = { expanded: nextExpanded, manualCollapsed: repairedManual };
+    Object.assign(patch, persistField(key, { ...all, [workspaceId]: nextValue }));
+    changedAny = true;
+  };
+  pruneField('expandedFileTreePaths', 'adl:files.dirExpanded');
+  pruneField('expandedChangesTreePaths', 'adl:changes.dirExpanded');
+  if (changedAny) {
+    ref.setState(patch);
   }
 }
 
@@ -198,9 +265,4 @@ export function applyWorkspaceRemoved(workspaceId: string): void {
   if (Object.keys(patch).length > 0) {
     ref.setState(patch as Partial<StoreState>);
   }
-}
-
-/** 仅供测试重置已加载目录缓存 */
-export function resetLoadedDirPathsForTest(): void {
-  loadedDirPaths = new Map();
 }

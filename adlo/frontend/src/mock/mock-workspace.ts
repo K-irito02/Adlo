@@ -11,6 +11,8 @@ import type {
   WorkspaceGitBranchCreateInput,
   WorkspaceGitBranchSwitchInput,
   WorkspaceMeta,
+  WorkspaceFileNameHit,
+  WorkspaceFileNameSearchPage,
   WorkspaceSearchFilter,
   WorkspaceSearchHit,
   WorkspaceSearchWindow,
@@ -18,8 +20,11 @@ import type {
   WorkspaceWorktreeEnsureResult,
   WorkspaceWorktreeRemoveInput
 } from "@adlo/kernel";
-import { paginateSearchHits } from "../shared/ipc/searchWindow";
-import { isSearchPathExcluded } from "../shared/ipc/searchIgnore";
+import {
+  normalizeSearchWindow,
+  paginateSearchHits,
+} from "../shared/ipc/searchWindow";
+import { isBuiltinSearchIgnoredPath, isSearchPathExcluded } from "../shared/ipc/searchIgnore";
 import {
   buildMockChangePreview,
   buildMockWorkspaceMeta,
@@ -133,6 +138,43 @@ export const mockWorkspace: WorkspaceBridge = {
       capturedAt: Date.now(),
     },
   }),
+  listTreeChildrenForWorkspace: async (
+    _workspacePath: string,
+    relativePath = '',
+  ): Promise<{
+    ok: true;
+    data: { children: import('@adlo/kernel').WorkspaceTreeNode[] };
+  } | {
+    ok: false;
+    error: { code: IpcErrorCode; message: string };
+  }> => {
+    const tree = currentWorkspaceMeta
+      ? buildWorkspaceTreeFromPaths(Array.from(documents.keys()), Array.from(emptyDirectories))
+      : [];
+    const normalized = relativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!normalized) {
+      return { ok: true as const, data: { children: tree } };
+    }
+    let nodes = tree;
+    let found: import('@adlo/kernel').WorkspaceTreeNode | undefined;
+    for (const segment of normalized.split('/').filter(Boolean)) {
+      found = nodes.find((node) => node.name === segment);
+      if (!found) {
+        return {
+          ok: false as const,
+          error: { code: IpcErrorCode.NOT_FOUND, message: `directory not found: ${relativePath}` },
+        };
+      }
+      nodes = found.children;
+    }
+    if (!found || found.kind !== 'directory') {
+      return {
+        ok: false as const,
+        error: { code: IpcErrorCode.INVALID_INPUT, message: `not a directory: ${relativePath}` },
+      };
+    }
+    return { ok: true as const, data: { children: found.children } };
+  },
   listGitStatusForWorkspace: async (_workspacePath: string) => ({
     ok: true,
     data: { isRepo: true, branch: "main", staged: [], unstaged: [], untracked: [], conflicts: [], capturedAt: Date.now() }
@@ -265,6 +307,43 @@ export const mockWorkspace: WorkspaceBridge = {
       );
     // 与后端同语义：窗口切片 + 精确 hasMore（`paginateSearchHits` 是前端单一来源）。
     return { ok: true, data: paginateSearchHits(all, window) };
+  },
+  searchFileNames: async (
+    query: string,
+    window?: WorkspaceSearchWindow,
+    filter?: WorkspaceSearchFilter,
+    _workspacePath?: string,
+    options?: { matchCase?: boolean },
+  ) => {
+    if (!query.trim()) {
+      return {
+        ok: true as const,
+        data: { hits: [] as WorkspaceFileNameHit[], hasMore: false } satisfies WorkspaceFileNameSearchPage,
+      };
+    }
+    const excluded = filter?.excludedPaths ?? [];
+    const needle = options?.matchCase ? query : query.toLowerCase();
+    const { offset, limit } = normalizeSearchWindow(window);
+    const all: WorkspaceFileNameHit[] = Array.from(documents.keys())
+      .filter(
+        (filePath) =>
+          !isBuiltinSearchIgnoredPath(filePath) &&
+          !isSearchPathExcluded(filePath, excluded),
+      )
+      .map((filePath) => ({
+        path: filePath,
+        name: filePath.split('/').pop() ?? filePath,
+      }))
+      .filter((hit) =>
+        options?.matchCase
+          ? hit.name.includes(needle)
+          : hit.name.toLowerCase().includes(needle),
+      );
+    const hits = all.slice(offset, offset + limit);
+    return {
+      ok: true as const,
+      data: { hits, hasMore: all.length > offset + hits.length } satisfies WorkspaceFileNameSearchPage,
+    };
   },
   searchInFiles: async (
     paths: string[],

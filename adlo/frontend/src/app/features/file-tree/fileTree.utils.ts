@@ -45,6 +45,10 @@ export interface FileTreeProps<T extends FileTreeRenderableNode> {
    */
   activePathIsWeak?: boolean;
   expandedPaths: Record<string, boolean>;
+  /** 正在加载直接子项的目录路径集（行内显示圆圈旋转 Spinner）。 */
+  loadingPaths?: ReadonlySet<string>;
+  /** 按目录路径记录的加载错误消息（行内显示错误标记）。 */
+  errorPaths?: Readonly<Record<string, string | undefined>>;
   dirtyPaths?: Set<string>;
   externalChangePath?: string;
   onToggle: (path: string) => void;

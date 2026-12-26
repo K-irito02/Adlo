@@ -16,6 +16,12 @@ export interface WorkspaceSlice {
   appInfo?: AppInfo;
   recentWorkspaces: RecentWorkspaceEntry[];
   workspaceTrees: Record<string, WorkspaceTreeNode[]>;
+  /** 每工作区已加载子项的目录集合（根目录用空串 `''` 表示）。 */
+  workspaceTreeLoadedDirs: Record<string, Record<string, true>>;
+  /** 每工作区按目录路径记录的加载中状态。 */
+  workspaceTreeDirLoading: Record<string, Record<string, boolean>>;
+  /** 每工作区按目录路径记录的加载错误。 */
+  workspaceTreeDirErrors: Record<string, Record<string, string | undefined>>;
   workspaceTreeLoading: Record<string, boolean>;
   workspaceTreeRefreshing: Record<string, boolean>;
   workspaceTreeErrors: Record<string, string | undefined>;
@@ -96,6 +102,9 @@ export const createWorkspaceSlice = (
     recentWorkspaces: [],
     externalFileRoots: {},
     workspaceTrees: {},
+    workspaceTreeLoadedDirs: {},
+    workspaceTreeDirLoading: {},
+    workspaceTreeDirErrors: {},
     workspaceTreeLoading: {},
     workspaceTreeRefreshing: {},
     workspaceTreeErrors: {},

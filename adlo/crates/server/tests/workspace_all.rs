@@ -93,6 +93,123 @@ async fn open_workspace_returns_meta_and_activates() {
     let _ = std::fs::remove_dir_all(ws);
 }
 
+/// POST /workspace/tree-children lists one directory's complete direct children for
+/// the active workspace (empty relativePath = root), and rejects escaping paths.
+#[tokio::test]
+async fn tree_children_lists_active_workspace_directory() {
+    let state = common::state("ws-tree-children").await;
+    let ws = common::make_workspace("ws-children-src");
+    std::fs::create_dir_all(ws.join("docs")).unwrap();
+    std::fs::write(ws.join("docs/a.md"), b"x").unwrap();
+    let (status, body) = common::send_request(
+        state.clone(),
+        Method::POST,
+        "/workspace/open",
+        Some(serde_json::json!({ "workspacePath": ws.to_string_lossy() })),
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "open body: {body}");
+
+    let (status, root) = common::send_request(
+        state.clone(),
+        Method::POST,
+        "/workspace/tree-children",
+        Some(serde_json::json!({ "relativePath": "" })),
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "root body: {root}");
+    let root_children = root["data"]["children"].as_array().expect("children array");
+    assert!(root_children.iter().any(|n| n["name"] == "docs"), "body: {root}");
+    assert!(root_children.iter().any(|n| n["name"] == "notes.txt"), "body: {root}");
+
+    let (status, nested) = common::send_request(
+        state.clone(),
+        Method::POST,
+        "/workspace/tree-children",
+        Some(serde_json::json!({ "relativePath": "docs" })),
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "nested body: {nested}");
+    let nested_children = nested["data"]["children"].as_array().expect("children array");
+    assert_eq!(nested_children.len(), 1, "body: {nested}");
+    assert_eq!(nested_children[0]["path"], "docs/a.md");
+
+    let (status, escape) = common::send_request(
+        state,
+        Method::POST,
+        "/workspace/tree-children",
+        Some(serde_json::json!({ "relativePath": "../outside" })),
+    )
+    .await;
+    assert!(!status.is_success(), "escape must fail: {status} {escape}");
+    assert_eq!(escape["ok"], false);
+    let _ = std::fs::remove_dir_all(ws);
+}
+
+/// POST /workspace/search-file-names finds files by name across nested directories
+/// with the same ignore layering and pagination contract as content search.
+#[tokio::test]
+async fn search_file_names_returns_nested_matches_with_filters() {
+    let state = common::state("ws-file-name-search").await;
+    let ws = common::make_workspace("ws-filename-src");
+    std::fs::create_dir_all(ws.join("src")).unwrap();
+    std::fs::write(ws.join("src/app.ts"), b"x").unwrap();
+    std::fs::write(ws.join("src/other.ts"), b"x").unwrap();
+    std::fs::write(ws.join("README-app.md"), b"x").unwrap();
+    std::fs::write(ws.join("APP-two.ts"), b"x").unwrap();
+    std::fs::create_dir_all(ws.join("ignored")).unwrap();
+    std::fs::write(ws.join("ignored/app-hidden.ts"), b"x").unwrap();
+    std::fs::write(ws.join(".gitignore"), b"ignored/\n").unwrap();
+    std::fs::create_dir_all(ws.join("manual")).unwrap();
+    std::fs::write(ws.join("manual/app-manual.ts"), b"x").unwrap();
+    let (status, body) = common::send_request(
+        state.clone(),
+        Method::POST,
+        "/workspace/open",
+        Some(serde_json::json!({ "workspacePath": ws.to_string_lossy() })),
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "open body: {body}");
+
+    let (status, page) = common::send_request(
+        state.clone(),
+        Method::POST,
+        "/workspace/search-file-names",
+        Some(serde_json::json!({
+            "query": "app",
+            "excludedPaths": ["manual"],
+            "limit": 10
+        })),
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "search body: {page}");
+    let hits = page["data"]["hits"].as_array().expect("hits array");
+    let paths: Vec<&str> = hits.iter().filter_map(|hit| hit["path"].as_str()).collect();
+    assert!(paths.contains(&"src/app.ts"), "paths: {paths:?}");
+    assert!(paths.contains(&"README-app.md"), "paths: {paths:?}");
+    assert!(!paths.contains(&"ignored/app-hidden.ts"), "gitignore: {paths:?}");
+    assert!(!paths.contains(&"manual/app-manual.ts"), "manual ignore: {paths:?}");
+    assert!(!paths.contains(&"src/other.ts"), "name only: {paths:?}");
+    assert_eq!(page["data"]["hasMore"], false);
+
+    let (status, sensitive) = common::send_request(
+        state,
+        Method::POST,
+        "/workspace/search-file-names",
+        Some(serde_json::json!({ "query": "APP", "matchCase": true })),
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "case body: {sensitive}");
+    let sensitive_names: Vec<&str> = sensitive["data"]["hits"]
+        .as_array()
+        .expect("hits array")
+        .iter()
+        .filter_map(|hit| hit["name"].as_str())
+        .collect();
+    assert_eq!(sensitive_names, vec!["APP-two.ts"], "case-sensitive match");
+    let _ = std::fs::remove_dir_all(ws);
+}
+
 /// POST /workspace/add registers a workspace in the sidebar **without**
 /// activating it (agent file links outside every known workspace rely on this).
 #[tokio::test]

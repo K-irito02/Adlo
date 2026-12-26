@@ -270,8 +270,8 @@ describe('files search mode wiring', () => {
     expect(resultsTreeSource).toContain('nameQuery');
   });
 
-  it('matches file scope by file name only (事项 35)', () => {
-    expect(shellSource).toContain('hayName.includes(needle)');
+  it('delegates file scope by file name only to the backend (事项 35)', () => {
+    expect(shellSource).toContain('searchFileNamesAcrossWorkspaces');
     expect(shellSource).not.toContain('hayPath');
   });
 

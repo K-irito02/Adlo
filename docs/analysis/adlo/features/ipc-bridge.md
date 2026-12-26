@@ -151,8 +151,12 @@ Rust Command
 interface WorkspaceBridge {
   listTreeForWorkspace(
     workspacePath: string,
-    options?: { force?: boolean },
-  ): Promise<IpcResult<WorkspaceTreeNode[]>>;
+    options?: { force?: boolean; allowStale?: boolean },
+  ): Promise<IpcResult<WorkspaceTreePayload>>;
+  listTreeChildrenForWorkspace(
+    workspacePath: string,
+    relativePath?: string,
+  ): Promise<IpcResult<WorkspaceTreeChildrenPayload>>;
 }
 
 // 四端实现都必须使用相同参数类型

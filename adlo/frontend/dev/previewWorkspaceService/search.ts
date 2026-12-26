@@ -13,8 +13,13 @@ import {
   createGitignoreMatcher,
   isBuiltinSearchIgnoredPath,
   isSearchPathExcluded,
-  type GitignoreRuleSet,
 } from '../../src/shared/ipc/searchIgnore';
+
+/** 与 `searchIgnore.ts` 中 `GitignoreRuleSet` 结构一致（dev 侧仅作本地类型）。 */
+interface GitignoreRuleSet {
+  baseDir: string;
+  content: string;
+}
 
 /** 单批路径上限（DoS 护栏，与服务端 search-in-files 同级）。 */
 const MAX_SEARCH_PATHS = 2000;
@@ -210,6 +215,69 @@ export async function searchText(
     }
   }
   return paginateSearchHits(hits, window);
+}
+
+export async function searchFileNames(
+  rootPath: string,
+  query: string,
+  window?: WorkspaceSearchWindow,
+  filter?: WorkspaceSearchFilter,
+  matchCase = false,
+): Promise<import('../../src/kernel/index').WorkspaceFileNameSearchPage> {
+  if (!query.trim()) {
+    return { hits: [], hasMore: false };
+  }
+  const { offset, limit } = normalizeSearchWindow(window);
+  const needle = matchCase ? query : query.toLowerCase();
+  const allowed = makeFileAllowed(filter, await resolveGitignore(rootPath, filter));
+  const hits: import('../../src/kernel/index').WorkspaceFileNameHit[] = [];
+  let skipped = 0;
+  let hasMore = false;
+
+  const walk = async (dir: string, dirRelative: string): Promise<boolean> => {
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return true;
+    }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) {
+        continue;
+      }
+      const relative = dirRelative === '' ? entry.name : `${dirRelative}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (!allowed(relative, true)) {
+          continue;
+        }
+        if (!(await walk(join(dir, entry.name), relative))) {
+          return false;
+        }
+        continue;
+      }
+      if (!entry.isFile() || !allowed(relative, false)) {
+        continue;
+      }
+      const matched = matchCase
+        ? entry.name.includes(needle)
+        : entry.name.toLowerCase().includes(needle);
+      if (!matched) {
+        continue;
+      }
+      if (skipped < offset) {
+        skipped += 1;
+      } else if (hits.length < limit) {
+        hits.push({ path: relative, name: entry.name });
+      } else {
+        hasMore = true;
+        return false;
+      }
+    }
+    return true;
+  };
+
+  await walk(rootPath, '');
+  return { hits, hasMore };
 }
 
 export async function searchInFiles(

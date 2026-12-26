@@ -1,5 +1,7 @@
 use adl_errors::AppError;
-use adl_types::{WorkspaceSearchHit, WorkspaceSearchPage};
+use adl_types::{
+    WorkspaceFileNameHit, WorkspaceFileNameSearchPage, WorkspaceSearchHit, WorkspaceSearchPage,
+};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Component, Path, PathBuf};
@@ -501,6 +503,172 @@ impl<'a, O: WalkObserver> SearchRun<'a, O> {
             self.candidates += 1;
             self.observer.on_scan_file(&path);
             if !self.hits.scan_file(&path, &relative, is_cancelled) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+/// 文件名检索：只按文件名匹配（不读文件内容、不要求文本扩展名），过滤分层与
+/// [`search_text`] 一致（内置保护 → 手动忽略名单 → `.gitignore` 开关/链），
+/// 窗口（offset/limit）在过滤之后生效并多探一条得出 `has_more`。
+/// 符号链接跳过（与全文检索/preview 对齐，防循环与界外）。
+pub fn search_file_names(
+    root: &Path,
+    query: &str,
+    window: SearchWindow,
+    filter: &SearchFilter,
+    match_case: bool,
+) -> Result<WorkspaceFileNameSearchPage, AppError> {
+    if query.trim().is_empty() {
+        return Ok(WorkspaceFileNameSearchPage { hits: vec![], has_more: false });
+    }
+    let mut run = FileNameSearchRun {
+        filter,
+        ignore: crate::gitignore::IgnoreStack::new(),
+        needle: if match_case { query.to_string() } else { query.to_lowercase() },
+        match_case,
+        window,
+        hits: Vec::new(),
+        skipped: 0,
+        has_more: false,
+    };
+    run.walk_dir(root, "")?;
+    Ok(WorkspaceFileNameSearchPage { hits: run.hits, has_more: run.has_more })
+}
+
+struct FileNameSearchRun<'a> {
+    filter: &'a SearchFilter,
+    ignore: crate::gitignore::IgnoreStack,
+    needle: String,
+    match_case: bool,
+    window: SearchWindow,
+    hits: Vec<WorkspaceFileNameHit>,
+    skipped: usize,
+    has_more: bool,
+}
+
+impl FileNameSearchRun<'_> {
+    fn entry_allowed(&self, relative: &str, is_dir: bool) -> bool {
+        if is_manually_excluded(relative, &self.filter.excluded_paths) {
+            return false;
+        }
+        if self.filter.use_gitignore && self.ignore.is_ignored(relative, is_dir) {
+            return false;
+        }
+        true
+    }
+
+    /// 返回 `true` 表示继续遍历；`false` 表示已满足窗口 + 多探一条。
+    /// 目录读取或枚举项失败时记录日志并跳过该项/目录，继续遍历其余目录（与 preview 对齐）。
+    fn walk_dir(&mut self, dir: &Path, dir_relative: &str) -> Result<bool, AppError> {
+        let entries: Vec<fs::DirEntry> = match fs::read_dir(dir) {
+            Ok(iter) => iter
+                .filter_map(|entry| match entry {
+                    Ok(entry) => Some(entry),
+                    Err(err) => {
+                        tracing::debug!(
+                            dir = %dir.to_string_lossy(),
+                            error = %err,
+                            "file name search: skip unreadable directory entry"
+                        );
+                        None
+                    },
+                })
+                .collect(),
+            Err(err) => {
+                tracing::debug!(
+                    dir = %dir.to_string_lossy(),
+                    error = %err,
+                    "file name search: skip unreadable directory"
+                );
+                return Ok(true);
+            },
+        };
+        let mut pushed_rule = false;
+        if self.filter.use_gitignore {
+            for entry in &entries {
+                if entry.file_name() != std::ffi::OsStr::new(".gitignore") {
+                    continue;
+                }
+                let is_dir_entry = entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false);
+                if !is_dir_entry {
+                    let path = entry.path();
+                    if self.ignore.is_full() {
+                        crate::gitignore::warn_gitignore_chain_limit();
+                    } else if let Some(rule_set) =
+                        crate::gitignore::read_gitignore_file(&path, dir_relative)
+                    {
+                        pushed_rule = self.ignore.push_rule_set(&rule_set);
+                    }
+                }
+                break;
+            }
+        }
+        let result = self.walk_entries(&entries, dir_relative);
+        if pushed_rule {
+            self.ignore.pop();
+        }
+        result
+    }
+
+    fn walk_entries(
+        &mut self,
+        entries: &[fs::DirEntry],
+        dir_relative: &str,
+    ) -> Result<bool, AppError> {
+        for entry in entries {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if crate::tree::is_builtin_search_ignored_dir(&name)
+                || crate::tree::is_builtin_search_ignored_file(&name)
+            {
+                continue;
+            }
+            let path = entry.path();
+            let file_type = entry.file_type().ok();
+            if file_type.as_ref().is_some_and(|ft| ft.is_symlink()) {
+                continue;
+            }
+            let relative = if dir_relative.is_empty() {
+                name.clone()
+            } else {
+                format!("{dir_relative}/{name}")
+            };
+            let is_dir = match &file_type {
+                Some(ft) => ft.is_dir(),
+                None => path.is_dir(),
+            };
+            if is_dir {
+                if !self.entry_allowed(&relative, true) {
+                    continue;
+                }
+                if !self.walk_dir(&path, &relative)? {
+                    return Ok(false);
+                }
+                continue;
+            }
+            let is_file = match &file_type {
+                Some(ft) => ft.is_file(),
+                None => path.is_file(),
+            };
+            if !is_file || !self.entry_allowed(&relative, false) {
+                continue;
+            }
+            let matched = if self.match_case {
+                name.contains(&self.needle)
+            } else {
+                name.to_lowercase().contains(&self.needle)
+            };
+            if !matched {
+                continue;
+            }
+            if self.skipped < self.window.offset {
+                self.skipped += 1;
+            } else if self.hits.len() < self.window.limit {
+                self.hits.push(WorkspaceFileNameHit { path: relative, name });
+            } else {
+                self.has_more = true;
                 return Ok(false);
             }
         }
@@ -1549,6 +1717,129 @@ mod search_filter_tests {
         )
         .unwrap();
         assert!(in_files.hits.is_empty(), "in-files recompute must keep builtin exclusion");
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn file_name_search_matches_names_with_filter_layers_and_builtins() {
+        let tmp = unique_tmp_dir();
+        std::fs::create_dir_all(tmp.join("src")).unwrap();
+        std::fs::write(tmp.join("src/app.ts"), b"x").unwrap();
+        std::fs::write(tmp.join("src/other.ts"), b"x").unwrap();
+        std::fs::write(tmp.join("README-app.md"), b"x").unwrap();
+        std::fs::create_dir_all(tmp.join("ignored")).unwrap();
+        std::fs::write(tmp.join("ignored/app-hidden.ts"), b"x").unwrap();
+        std::fs::write(tmp.join(".gitignore"), b"ignored/\n").unwrap();
+        std::fs::create_dir_all(tmp.join("manual")).unwrap();
+        std::fs::write(tmp.join("manual/app-manual.ts"), b"x").unwrap();
+        std::fs::create_dir_all(tmp.join(".git")).unwrap();
+        std::fs::write(tmp.join(".git/app-git.ts"), b"x").unwrap();
+
+        let filter = SearchFilter { excluded_paths: vec!["manual".into()], use_gitignore: true };
+        let page = search_file_names(&tmp, "app", SearchWindow::default(), &filter, false).unwrap();
+        let paths: Vec<&str> = page.hits.iter().map(|hit| hit.path.as_str()).collect();
+        assert!(paths.contains(&"src/app.ts"), "paths: {paths:?}");
+        assert!(paths.contains(&"README-app.md"), "paths: {paths:?}");
+        assert!(!paths.contains(&"ignored/app-hidden.ts"), "gitignore excludes: {paths:?}");
+        assert!(!paths.contains(&"manual/app-manual.ts"), "manual excludes: {paths:?}");
+        assert!(!paths.contains(&".git/app-git.ts"), "builtin .git excludes: {paths:?}");
+        assert!(!paths.contains(&"src/other.ts"), "non-matching file excluded: {paths:?}");
+        assert!(!page.has_more);
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn file_name_search_case_option_and_window() {
+        let tmp = unique_tmp_dir();
+        std::fs::write(tmp.join("app-one.ts"), b"x").unwrap();
+        std::fs::write(tmp.join("APP-two.ts"), b"x").unwrap();
+        std::fs::write(tmp.join("app-three.ts"), b"x").unwrap();
+
+        let insensitive = search_file_names(
+            &tmp,
+            "app",
+            SearchWindow::default(),
+            &SearchFilter::default(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(insensitive.hits.len(), 3, "default search is case-insensitive");
+        let sensitive =
+            search_file_names(&tmp, "APP", SearchWindow::default(), &SearchFilter::default(), true)
+                .unwrap();
+        assert_eq!(
+            sensitive.hits.iter().map(|hit| hit.name.as_str()).collect::<Vec<_>>(),
+            vec!["APP-two.ts"]
+        );
+
+        let first = search_file_names(
+            &tmp,
+            "app",
+            SearchWindow::clamped(0, 1),
+            &SearchFilter::default(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(first.hits.len(), 1);
+        assert!(first.has_more);
+        let second = search_file_names(
+            &tmp,
+            "app",
+            SearchWindow::clamped(1, 2),
+            &SearchFilter::default(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(second.hits.len(), 2);
+        assert!(!second.has_more);
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn file_name_search_skips_missing_directory_and_keeps_other_hits() {
+        let tmp = unique_tmp_dir();
+        std::fs::create_dir_all(tmp.join("keep")).unwrap();
+        std::fs::write(tmp.join("keep/app-keep.ts"), b"x").unwrap();
+        let filter = SearchFilter::default();
+        let mut run = FileNameSearchRun {
+            filter: &filter,
+            ignore: crate::gitignore::IgnoreStack::new(),
+            needle: "app".to_string(),
+            match_case: false,
+            window: SearchWindow::default(),
+            hits: Vec::new(),
+            skipped: 0,
+            has_more: false,
+        };
+        assert!(run.walk_dir(&tmp.join("missing"), "missing").unwrap());
+        run.walk_dir(&tmp, "").unwrap();
+        let paths: Vec<&str> = run.hits.iter().map(|hit| hit.path.as_str()).collect();
+        assert_eq!(paths, vec!["keep/app-keep.ts"]);
+        cleanup(&tmp);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_name_search_skips_permission_denied_directory_and_keeps_root_hits() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = unique_tmp_dir();
+        std::fs::create_dir_all(tmp.join("locked")).unwrap();
+        std::fs::write(tmp.join("locked/app-hidden.ts"), b"x").unwrap();
+        std::fs::write(tmp.join("app-root.ts"), b"x").unwrap();
+        std::fs::set_permissions(tmp.join("locked"), std::fs::Permissions::from_mode(0o000))
+            .unwrap();
+        let page = search_file_names(
+            &tmp,
+            "app",
+            SearchWindow::default(),
+            &SearchFilter::default(),
+            false,
+        )
+        .unwrap();
+        let paths: Vec<&str> = page.hits.iter().map(|hit| hit.path.as_str()).collect();
+        assert_eq!(paths, vec!["app-root.ts"]);
+        std::fs::set_permissions(tmp.join("locked"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
         cleanup(&tmp);
     }
 }

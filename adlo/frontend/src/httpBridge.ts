@@ -75,9 +75,11 @@ import type {
   WorkspaceWorktreeEnsureResult,
   WorkspaceWorktreeRemoveInput,
   WorkspaceSearchPage,
+  WorkspaceFileNameSearchPage,
   WorkspaceSearchFilter,
   WorkspaceSearchWindow,
   WorkspaceTreePayload,
+  WorkspaceTreeChildrenPayload,
 } from '@adlo/kernel';
 import type { WorkspaceBridge } from './shared/ipc';
 import type { SnapshotRecord, RevertResult } from './shared/ipc/snapshot';
@@ -1016,6 +1018,12 @@ export function createHttpBridge({
               : { workspacePath },
           ),
         ),
+      listTreeChildrenForWorkspace: (workspacePath: string, relativePath = '') =>
+        call<WorkspaceTreeChildrenPayload>(
+          baseUrl,
+          '/workspace/tree-children',
+          POST({ workspacePath, relativePath }),
+        ),
       listGitStatusForWorkspace: (workspacePath: string) =>
         call<GitSnapshot>(baseUrl, '/workspace/git/status', POST({ workspacePath })),
       initGitRepo: (workspacePath: string) =>
@@ -1098,6 +1106,24 @@ export function createHttpBridge({
             ...window,
             ...filterBody(filter),
             ...(workspacePath ? { workspacePath } : {}),
+          }),
+        ),
+      searchFileNames: (
+        query: string,
+        window?: WorkspaceSearchWindow,
+        filter?: WorkspaceSearchFilter,
+        workspacePath?: string,
+        options?: { matchCase?: boolean },
+      ) =>
+        call<WorkspaceFileNameSearchPage>(
+          baseUrl,
+          '/workspace/search-file-names',
+          POST({
+            query,
+            ...window,
+            ...filterBody(filter),
+            ...(workspacePath ? { workspacePath } : {}),
+            ...(options?.matchCase ? { matchCase: true } : {}),
           }),
         ),
       outline: (relativePath: string) =>

@@ -358,7 +358,7 @@ const FilePreviewRenderers = React.memo(function FilePreviewRenderers({
     () => ({
       onOpenUrl: openUrlByMethod,
       onOpenFile: (href: string) => {
-        openMarkdownFileLink(workspaceId, filePath, href);
+        void openMarkdownFileLink(workspaceId, filePath, href);
       },
     }),
     [filePath, workspaceId],

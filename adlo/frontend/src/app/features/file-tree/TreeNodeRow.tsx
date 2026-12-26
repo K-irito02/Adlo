@@ -1,11 +1,14 @@
 import React from 'react';
 import { IconChevronDown, IconChevronRight } from '@icons';
+import { Spinner } from '@components/Spinner';
 
 interface TreeNodeRowProps {
   depth: number;
   rowOffset: number;
   hasChildren: boolean;
   isExpanded?: boolean;
+  /** 目录子项加载中：用现有圆圈旋转 Spinner 替换展开箭头。 */
+  isLoading?: boolean;
   isActive?: boolean;
   /** 弱选中态（与 isActive 视觉区分），用于“点击节点”这类非打开场景的临时高亮 */
   isWeakSelected?: boolean;
@@ -52,6 +55,7 @@ export const TreeNodeRow = React.memo(function TreeNodeRow({
   rowOffset,
   hasChildren,
   isExpanded = false,
+  isLoading = false,
   isActive = false,
   isWeakSelected = false,
   isHovered = false,
@@ -109,13 +113,16 @@ export const TreeNodeRow = React.memo(function TreeNodeRow({
             type="button"
             className={`adl-tree-node__toggle${toggleClassName ? ` ${toggleClassName}` : ''}`}
             onClick={onToggle}
+            aria-busy={isLoading || undefined}
             // 名称恒定（状态交给 `aria-expanded`）：名称随状态变会让读屏播报
             // 「折叠分类，已展开」这类自相矛盾组合。视觉提示走 `title`。
             aria-label={expandLabel}
             aria-expanded={isExpanded ? 'true' : 'false'}
             title={isExpanded ? collapseLabel : expandLabel}
           >
-            {isExpanded ? (
+            {isLoading ? (
+              <Spinner size="sm" speed="fast" />
+            ) : isExpanded ? (
               <IconChevronDown size={12} decorative />
             ) : (
               <IconChevronRight size={12} decorative />

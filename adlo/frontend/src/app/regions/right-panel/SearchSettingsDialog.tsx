@@ -10,6 +10,7 @@ import { UnderlineTabs } from '@components/UnderlineTabs';
 import { SearchIgnoreHelpCard } from './SearchIgnoreHelpCard';
 import { SearchLimitsHelpCard } from './SearchLimitsHelpCard';
 import { SearchIgnoreTree } from './SearchIgnoreTree';
+import { asWorkspaceID } from '../../../shared/branded';
 import {
   SEARCH_HARD_MAX_RESULTS,
   SEARCH_MAX_RESULTS,
@@ -122,6 +123,72 @@ function SearchSettingsDialog({ open, onClose }: SearchSettingsDialogProps) {
     () => (currentWorkspaceId ? (workspaceTrees[currentWorkspaceId] ?? []) : []),
     [workspaceTrees, currentWorkspaceId],
   );
+  const currentWorkspaceEntry = useMemo(
+    () => visibleWorkspaces.find((workspace) => workspace.id === currentWorkspaceId),
+    [visibleWorkspaces, currentWorkspaceId],
+  );
+  // 忽略树复用文件树的按目录懒加载状态：根与已展开目录共享缓存。
+  const currentLoadedDirs = useAppStore((s) =>
+    currentWorkspaceId ? s.workspaceTreeLoadedDirs[currentWorkspaceId] : undefined,
+  );
+  const currentDirLoading = useAppStore((s) =>
+    currentWorkspaceId ? s.workspaceTreeDirLoading[currentWorkspaceId] : undefined,
+  );
+  const currentDirErrors = useAppStore((s) =>
+    currentWorkspaceId ? s.workspaceTreeDirErrors[currentWorkspaceId] : undefined,
+  );
+  const currentTreeLoading = useAppStore((s) =>
+    currentWorkspaceId ? s.workspaceTreeLoading[currentWorkspaceId] === true : false,
+  );
+  const currentTreeError = useAppStore((s) =>
+    currentWorkspaceId ? s.workspaceTreeErrors[currentWorkspaceId] : undefined,
+  );
+
+  // 打开忽略 tab 时使用已加载根目录；根尚未加载则按需请求一次（不触发全量扫描）。
+  useEffect(() => {
+    if (!open || tab !== 'ignore' || !currentWorkspaceId) {
+      return;
+    }
+    const state = useAppStore.getState();
+    if (state.workspaceTrees[currentWorkspaceId] !== undefined) {
+      return;
+    }
+    if (state.workspaceTreeLoading[currentWorkspaceId]) {
+      return;
+    }
+    const entry = state.recentWorkspaces.find((workspace) => workspace.id === currentWorkspaceId);
+    if (!entry) {
+      return;
+    }
+    void state.loadWorkspaceTree(asWorkspaceID(currentWorkspaceId), entry.path);
+  }, [open, tab, currentWorkspaceId]);
+
+  const handleLoadIgnoreDir = useCallback(
+    (path: string) => {
+      if (!currentWorkspaceId) {
+        return;
+      }
+      const state = useAppStore.getState();
+      const entry = state.recentWorkspaces.find((workspace) => workspace.id === currentWorkspaceId);
+      if (!entry) {
+        return;
+      }
+      void state.loadWorkspaceDir(asWorkspaceID(currentWorkspaceId), entry.path, path);
+    },
+    [currentWorkspaceId],
+  );
+
+  const handleRetryIgnoreRoot = useCallback(() => {
+    if (!currentWorkspaceId) {
+      return;
+    }
+    const state = useAppStore.getState();
+    const entry = state.recentWorkspaces.find((workspace) => workspace.id === currentWorkspaceId);
+    if (!entry) {
+      return;
+    }
+    void state.loadWorkspaceTree(asWorkspaceID(currentWorkspaceId), entry.path);
+  }, [currentWorkspaceId]);
   const currentIgnored = useMemo(
     () => (currentWorkspaceId ? (draftIgnored[currentWorkspaceId] ?? []) : []),
     [draftIgnored, currentWorkspaceId],
@@ -387,9 +454,20 @@ function SearchSettingsDialog({ open, onClose }: SearchSettingsDialogProps) {
                 onChange={handleIgnoreChange}
                 expandLabel={t.fileExpandAll as string}
                 collapseLabel={t.fileCollapseAll as string}
+                rowExpandLabel={t.fileExpand as string}
+                rowCollapseLabel={t.fileCollapse as string}
                 checkLabel={checkLabel}
                 emptyHint={t.searchSettingsEmptyTree as string}
                 toolbarExtra={settingsToolbarExtra}
+                loadedDirs={currentLoadedDirs}
+                loadingDirs={currentDirLoading}
+                errorDirs={currentDirErrors}
+                onLoadDir={handleLoadIgnoreDir}
+                rootLoading={currentTreeLoading}
+                rootError={currentTreeError}
+                onRetryRoot={currentWorkspaceEntry ? handleRetryIgnoreRoot : undefined}
+                loadingLabel={t.loading as string}
+                retryLabel={t.retry as string}
               />
             ) : (
               <p className="adl-empty-hint">{t.searchNoWorkspace as string}</p>

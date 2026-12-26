@@ -302,6 +302,22 @@ pub struct WorkspaceSearchPage {
     pub has_more: bool,
 }
 
+/// 文件名检索命中项：仅包含文件相对路径与文件名（不读文件内容）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileNameHit {
+    pub path: String,
+    pub name: String,
+}
+
+/// 文件名检索结果页：`has_more` 表示窗口之后仍有匹配文件。
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileNameSearchPage {
+    pub hits: Vec<WorkspaceFileNameHit>,
+    pub has_more: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceFileDocument {

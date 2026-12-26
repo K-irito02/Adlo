@@ -3,7 +3,49 @@ import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { searchInFiles, searchText } from './search';
+import { searchFileNames, searchInFiles, searchText } from './search';
+
+describe('preview searchFileNames (parity with desktop backend)', () => {
+  it('matches file names across nested filters with case and paging options', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'adl-preview-filename-search-'));
+    try {
+      mkdirSync(join(root, 'src'));
+      writeFileSync(join(root, 'src', 'app.ts'), 'x');
+      writeFileSync(join(root, 'src', 'other.ts'), 'x');
+      writeFileSync(join(root, 'APP-two.md'), 'x');
+      writeFileSync(join(root, 'app-one.md'), 'x');
+      mkdirSync(join(root, 'ignored'));
+      writeFileSync(join(root, 'ignored', 'app-hidden.ts'), 'x');
+      writeFileSync(join(root, '.gitignore'), 'ignored/\n');
+      mkdirSync(join(root, 'manual'));
+      writeFileSync(join(root, 'manual', 'app-manual.ts'), 'x');
+      mkdirSync(join(root, '.git'));
+      writeFileSync(join(root, '.git', 'app-git.ts'), 'x');
+
+      const filter = { excludedPaths: ['manual'], useGitignore: true };
+      const page = await searchFileNames(root, 'app', undefined, filter);
+      const paths = page.hits.map((hit) => hit.path);
+      expect(paths).toEqual(expect.arrayContaining(['src/app.ts', 'APP-two.md', 'app-one.md']));
+      expect(paths).not.toContain('ignored/app-hidden.ts');
+      expect(paths).not.toContain('manual/app-manual.ts');
+      expect(paths).not.toContain('.git/app-git.ts');
+      expect(paths).not.toContain('src/other.ts');
+      expect(page.hasMore).toBe(false);
+
+      const sensitive = await searchFileNames(root, 'APP', undefined, filter, true);
+      expect(sensitive.hits.map((hit) => hit.name)).toEqual(['APP-two.md']);
+
+      const first = await searchFileNames(root, 'app', { offset: 0, limit: 1 }, filter);
+      expect(first.hits).toHaveLength(1);
+      expect(first.hasMore).toBe(true);
+      const second = await searchFileNames(root, 'app', { offset: 1, limit: 10 }, filter);
+      expect(second.hits).toHaveLength(2);
+      expect(second.hasMore).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('preview searchInFiles', () => {
   it('pages with precise hasMore like the Rust backend', async () => {

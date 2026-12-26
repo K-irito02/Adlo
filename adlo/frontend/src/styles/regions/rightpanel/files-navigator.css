@@ -382,6 +382,13 @@
   stroke: currentColor;
 }
 
+.adl-filetree__dir-error {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--text-secondary);
+}
+
 .adl-tool-list__item--terminal-tab {
   flex-direction: row;
   align-items: center;

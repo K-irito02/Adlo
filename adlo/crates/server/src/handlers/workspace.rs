@@ -302,14 +302,47 @@ struct TreeBody {
     allow_stale: bool,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TreeChildrenBody {
+    #[serde(default)]
+    workspace_path: Option<String>,
+    #[serde(default)]
+    relative_path: String,
+}
+
+/// POST `/workspace/tree-children` 的响应载荷：该目录全部直接子项。
+#[derive(serde::Serialize)]
+struct TreeChildrenPayload {
+    children: Vec<WorkspaceTreeNode>,
+}
+
 /// POST `/workspace/tree` 的响应载荷：树 + 是否来自缓存行 + 行捕获时间。
-/// `captured_at` 供前端校准门判定；miss/force 时为本次扫描时间。
+/// `captured_at` 为命中缓存行的捕获时间或本次扫描时间。
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TreePayload {
     tree: Vec<WorkspaceTreeNode>,
     from_cache: bool,
     captured_at: i64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FileNameSearchBody {
+    query: String,
+    #[serde(default)]
+    offset: Option<usize>,
+    #[serde(default)]
+    limit: Option<usize>,
+    #[serde(default)]
+    excluded_paths: Vec<String>,
+    #[serde(default = "default_true")]
+    use_gitignore: bool,
+    #[serde(default)]
+    workspace_path: Option<String>,
+    #[serde(default)]
+    match_case: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -647,6 +680,43 @@ pub async fn get_change_preview(
     ipc::to_response(result)
 }
 
+/// POST `/workspace/tree-children` — complete direct children of one workspace directory.
+///
+/// 惰性文件树主路径：只扫描单个目录，无节点预算；空 `relativePath` 返回工作区根的直接子项。
+/// 目录不存在/非目录/越界路径返回结构化错误，前端据此呈现可重试错误而非静默空目录。
+pub async fn list_tree_children(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let input: TreeChildrenBody = match ipc::json_body(body).await {
+        Ok(v) => v,
+        Err((_, msg)) => return ipc::to_response(Err(AppError::InvalidInput(msg))),
+    };
+    let path = match input.workspace_path {
+        Some(p) => PathBuf::from(p),
+        None => match current_workspace(&state) {
+            Ok(ws) => PathBuf::from(&ws.root_path),
+            Err(e) => return ipc::to_response(Err(e)),
+        },
+    };
+    let relative_path = input.relative_path;
+    let t_start = std::time::Instant::now();
+    let display_path = path.display().to_string();
+    let relative_for_log = relative_path.clone();
+    let result = run_blocking(move || -> Result<serde_json::Value, AppError> {
+        let children = adl_workspace::list_tree_children(path.as_path(), relative_path.as_str())?;
+        Ok(serde_json::to_value(TreeChildrenPayload { children })?)
+    })
+    .await;
+    tracing::debug!(
+        elapsed_ms = t_start.elapsed().as_millis(),
+        root = %display_path,
+        relative_path = %relative_for_log,
+        "workspace_list_tree_children: done"
+    );
+    ipc::to_response(result)
+}
+
 /// POST `/workspace/tree` — file tree for the active (or explicit) workspace.
 pub async fn list_tree(
     State(state): State<ServerState>,
@@ -722,6 +792,42 @@ pub async fn search(
             &input.query,
             window,
             &filter,
+        )?;
+        Ok(serde_json::to_value(page)?)
+    })
+    .await;
+    ipc::to_response(result)
+}
+
+/// POST `/workspace/search-file-names` — filename-only search over a workspace.
+/// 过滤分层与全文检索一致；不读取文件内容。
+pub async fn search_file_names(
+    State(state): State<ServerState>,
+    body: axum::body::Bytes,
+) -> impl IntoResponse {
+    let input: FileNameSearchBody = match ipc::json_body(body).await {
+        Ok(v) => v,
+        Err((_, msg)) => return ipc::to_response(Err(AppError::InvalidInput(msg))),
+    };
+    let root_path = match workspace_root(&state, input.workspace_path) {
+        Ok(p) => p,
+        Err(e) => return ipc::to_response(Err(e)),
+    };
+    if let Err(e) = reject_oversized_filter(&input.excluded_paths) {
+        return ipc::to_response(Err(e));
+    }
+    let window = search_window(input.offset, input.limit);
+    let filter = adl_workspace::SearchFilter {
+        excluded_paths: input.excluded_paths,
+        use_gitignore: input.use_gitignore,
+    };
+    let result = run_blocking(move || -> Result<serde_json::Value, AppError> {
+        let page = adl_workspace::search_file_names(
+            PathBuf::from(root_path).as_path(),
+            &input.query,
+            window,
+            &filter,
+            input.match_case,
         )?;
         Ok(serde_json::to_value(page)?)
     })

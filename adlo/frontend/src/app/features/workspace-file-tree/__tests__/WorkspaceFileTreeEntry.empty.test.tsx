@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { TCopyProvider } from '@i18n';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { zhCN as t } from '@i18n/zh-CN';
-import type { RecentWorkspaceEntry } from '@shared/ipc';
+import type { RecentWorkspaceEntry, WorkspaceTreeNode } from '@shared/ipc';
 import { useAppStore } from '@stores/slicedStore';
 import { WorkspaceFileTreeEntry } from '../WorkspaceFileTreeEntry';
 
@@ -34,27 +34,39 @@ const workspace = {
   },
 } as unknown as RecentWorkspaceEntry;
 
-function renderEntry(overrides: { isLoading?: boolean } = {}) {
-  return render(
+function entryElement(
+  overrides: {
+    isLoading?: boolean;
+    treeNodes?: WorkspaceTreeNode[];
+    expandedPaths?: Record<string, boolean>;
+    dirLoadingPaths?: ReadonlySet<string>;
+    dirErrorPaths?: Readonly<Record<string, string | undefined>>;
+    error?: string;
+    onRefreshTree?: () => void;
+  } = {},
+) {
+  return (
     <TCopyProvider t={t} locale="zh-CN">
       <WorkspaceFileTreeEntry
         workspace={workspace}
         isCurrent={false}
         isExpanded
-        treeNodes={[]}
+        treeNodes={overrides.treeNodes ?? []}
         isLoading={overrides.isLoading ?? false}
         isRefreshing={false}
-        error={undefined}
+        dirLoadingPaths={overrides.dirLoadingPaths}
+        dirErrorPaths={overrides.dirErrorPaths}
+        error={overrides.error}
         selectedFilePath={undefined}
         selectedFileWorkspaceId={undefined}
         clickedPath={undefined}
-        expandedPaths={{}}
+        expandedPaths={overrides.expandedPaths ?? {}}
         dirtyPaths={new Set()}
         externalChangePath={undefined}
         onToggleExpand={noop}
         onSelectWorkspace={noop}
         onHideFromRightPanels={noop}
-        onRefreshTree={noop}
+        onRefreshTree={overrides.onRefreshTree ?? noop}
         onToggleFileTreePath={noop}
         onOpenFile={noop}
         onNodeClicked={noop}
@@ -65,8 +77,22 @@ function renderEntry(overrides: { isLoading?: boolean } = {}) {
         collapseLabel="collapse"
         t={t}
       />
-    </TCopyProvider>,
+    </TCopyProvider>
   );
+}
+
+function renderEntry(
+  overrides: {
+    isLoading?: boolean;
+    treeNodes?: WorkspaceTreeNode[];
+    expandedPaths?: Record<string, boolean>;
+    dirLoadingPaths?: ReadonlySet<string>;
+    dirErrorPaths?: Readonly<Record<string, string | undefined>>;
+    error?: string;
+    onRefreshTree?: () => void;
+  } = {},
+) {
+  return render(entryElement(overrides));
 }
 
 describe('WorkspaceFileTreeEntry empty branch', () => {
@@ -76,10 +102,155 @@ describe('WorkspaceFileTreeEntry empty branch', () => {
     expect(screen.queryByText(t.workspaceEmpty)).toBeNull();
   });
 
-  it('shows the loading row instead of the empty message while loading', () => {
-    renderEntry({ isLoading: true });
-    expect(screen.queryByText(t.workspaceTreeEmpty)).toBeNull();
-    expect(screen.getByText(t.loading)).toBeTruthy();
+  it('delays the root loading row until 150ms and shows nothing during the grace period', () => {
+    vi.useFakeTimers();
+    try {
+      renderEntry({ isLoading: true });
+      expect(screen.queryByText(t.workspaceTreeEmpty)).toBeNull();
+      expect(screen.queryByText(t.loading)).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(149);
+      });
+      expect(screen.queryByText(t.loading)).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.queryByText(t.workspaceTreeEmpty)).toBeNull();
+      expect(screen.getByText(t.loading)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never flashes the root loading row when a quick load finishes before the delay', () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = renderEntry({ isLoading: true });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      rerender(
+        entryElement({
+          isLoading: false,
+          treeNodes: [{ path: 'README.md', name: 'README.md', kind: 'file', children: [] }],
+        }),
+      );
+      expect(screen.queryByText(t.loading)).toBeNull();
+      expect(screen.queryByText(t.workspaceTreeEmpty)).toBeNull();
+      expect(document.querySelector('[data-path="README.md"]')).not.toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(screen.queryByText(t.loading)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the root loading row visible for at least 300ms once shown', () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = renderEntry({ isLoading: true });
+      act(() => {
+        vi.advanceTimersByTime(150);
+      });
+      expect(screen.getByText(t.loading)).toBeTruthy();
+      rerender(entryElement({ isLoading: false, treeNodes: [] }));
+      act(() => {
+        vi.advanceTimersByTime(299);
+      });
+      expect(screen.getByText(t.loading)).toBeTruthy();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.queryByText(t.loading)).toBeNull();
+      expect(screen.getByText(t.workspaceTreeEmpty)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('delays the directory spinner and keeps it for the minimum duration once shown', () => {
+    vi.useFakeTimers();
+    try {
+      const treeNodes: WorkspaceTreeNode[] = [
+        { path: 'docs', name: 'docs', kind: 'directory', children: [] },
+      ];
+      const { container, rerender } = renderEntry({
+        treeNodes,
+        expandedPaths: { docs: true },
+        dirLoadingPaths: new Set(['docs']),
+      });
+      const docsRow = () => container.querySelector('[data-path="docs"]');
+      expect(docsRow()).not.toBeNull();
+      expect(docsRow()?.querySelector('.adl-spinner')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(149);
+      });
+      expect(docsRow()?.querySelector('.adl-spinner')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(docsRow()?.querySelector('.adl-spinner')).not.toBeNull();
+
+      rerender(
+        entryElement({ treeNodes, expandedPaths: { docs: true }, dirLoadingPaths: new Set() }),
+      );
+      act(() => {
+        vi.advanceTimersByTime(299);
+      });
+      expect(docsRow()?.querySelector('.adl-spinner')).not.toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(docsRow()?.querySelector('.adl-spinner')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never flashes a directory spinner when the directory loads before the delay', () => {
+    vi.useFakeTimers();
+    try {
+      const treeNodes: WorkspaceTreeNode[] = [
+        { path: 'docs', name: 'docs', kind: 'directory', children: [] },
+      ];
+      const { container, rerender } = renderEntry({
+        treeNodes,
+        expandedPaths: { docs: true },
+        dirLoadingPaths: new Set(['docs']),
+      });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      rerender(entryElement({ treeNodes, expandedPaths: { docs: true } }));
+      expect(container.querySelector('[data-path="docs"] .adl-spinner')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(container.querySelector('[data-path="docs"] .adl-spinner')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a retryable root error with the refresh action wired', () => {
+    const onRefreshTree = vi.fn();
+    const { container } = renderEntry({ error: 'root failed', onRefreshTree });
+    expect(screen.getByText('root failed')).toBeTruthy();
+    const retry = container.querySelector('.adl-multitree-entry__error button');
+    expect(retry).not.toBeNull();
+    fireEvent.click(retry as HTMLElement);
+    expect(onRefreshTree).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks a directory row with its load error title', () => {
+    const { container } = renderEntry({
+      treeNodes: [{ path: 'docs', name: 'docs', kind: 'directory', children: [] }],
+      expandedPaths: { docs: true },
+      dirErrorPaths: { docs: 'permission denied' },
+    });
+    expect(container.querySelector('[title="permission denied"]')).not.toBeNull();
   });
 });
 

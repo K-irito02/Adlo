@@ -1,7 +1,8 @@
 import { useAppStore } from '@stores/slicedStore';
 import { isExternalWorkspaceId } from '@stores/actions/externalWorkspace';
 import { joinPathSegments } from '@utils/workspacePaths';
-import type { WorkspaceTreeNode } from '../../../kernel/types-workspace-files';
+import { asWorkspaceID } from '../../../shared/branded';
+import { findTreeNode } from '../../stores/treeLazy';
 import { resolveAppLanguage } from '../../i18n/resolveLanguage';
 import { browserZh } from '../../i18n/zh-CN/browser';
 import { browserEn } from '../../i18n/en-US/browser';
@@ -148,7 +149,11 @@ export function resolveOwningWorkspace(absPath: string): LinkWorkspaceTarget | n
 }
 
 /** 本地文件始终在右侧「文件」面板打开（不再提供系统默认应用选项）。 */
-export function openFileByMethod(absPath: string, workspaceId?: string): void {
+export async function openFileByMethod(
+  absPath: string,
+  workspaceId?: string,
+  options: { skipChainLoad?: boolean } = {},
+): Promise<void> {
   const state = useAppStore.getState();
   // Agent links often carry an absolute path without a workspace id. Prefer the
   // recent workspace that actually contains the file over the current workspace.
@@ -160,18 +165,23 @@ export function openFileByMethod(absPath: string, workspaceId?: string): void {
   if (!target || !rel) {
     // 不属于任何用户工作区：用内存隐藏工作区直接在文件面板打开，绝不登记侧栏工作区。
     // 只有真正发起了打开才切面板；路径不可解析时给出提示，不留下一次空切换。
-    void state.openFileOutsideWorkspaces(absPath).then((opened) => {
-      if (opened) {
-        useAppStore.getState().navigateRightTool('files');
-      } else {
-        notifyOutsideWorkspace();
-      }
-    });
+    const opened = await state.openFileOutsideWorkspaces(absPath);
+    if (opened) {
+      useAppStore.getState().navigateRightTool('files');
+    } else {
+      notifyOutsideWorkspace();
+    }
     return;
   }
+  if (!options.skipChainLoad) {
+    // 本地文件链接定位：按目标路径链逐级加载祖先目录（不触发全量树扫描）；
+    // 加载失败不阻塞打开文件本身（读取失败走既有错误提示）。
+    await state.ensureWorkspacePathLoaded(asWorkspaceID(target.id), target.root, rel, 'any');
+  }
+  const latest = useAppStore.getState();
   // 文件在右侧「文件」面板打开：从浏览器/其他工具触发时必须切过去，否则读进隐藏面板。
-  void state.openFileForWorkspace(target.id, target.root, rel);
-  state.navigateRightTool('files');
+  void latest.openFileForWorkspace(target.id, target.root, rel);
+  latest.navigateRightTool('files');
 }
 
 /** 路径无法解析为可打开的文件时的统一提示（`browserFileOutsideWorkspace`）。 */
@@ -206,49 +216,14 @@ export function revealInFileTree(
 }
 
 /**
- * 在工作区文件树中定位已知目录：树中有该目录节点时展开并选中，返回 true；
- * 树未加载或路径未知时返回 false（调用方走读文件链，缺失则友好报错）。
- */
-export function revealWorkspaceDirectory(workspaceId: string, relPath: string): boolean {
-  const state = useAppStore.getState();
-  const roots = state.workspaceTrees?.[workspaceId];
-  if (!roots || roots.length === 0) {
-    return false;
-  }
-  const norm = relPath.replace(/\\/g, '/').replace(/\/+$/, '');
-  if (!norm) {
-    return false;
-  }
-  const segments = norm.split('/');
-  let nodes: WorkspaceTreeNode[] = roots;
-  let node: WorkspaceTreeNode | undefined;
-  // 收集树中节点的规范大小写：链接大小写与树不一致时（Windows 盘常见），
-  // 后续展开/选中用树自身的规范路径，避免展开键失配（复审 N8）。
-  const canonical: string[] = [];
-  for (const segment of segments) {
-    node = nodes.find((candidate) => candidate.name.toLowerCase() === segment.toLowerCase());
-    if (!node || node.kind !== 'directory') {
-      return false;
-    }
-    canonical.push(node.name);
-    nodes = node.children ?? [];
-  }
-  if (!node) {
-    return false;
-  }
-  revealInFileTree(workspaceId, canonical.join('/'), 'directory');
-  return true;
-}
-
-/**
  * Markdown 正文文件链接统一入口：解析为工作区内绝对路径后，
  * 若目标是文件树中的已知目录则在文件树定位展开，否则在右侧文件面板打开。
  */
-export function openMarkdownFileLink(
+export async function openMarkdownFileLink(
   workspaceId: string | undefined,
   currentRelPath: string | undefined,
   href: string,
-): void {
+): Promise<void> {
   const target = resolveLinkWorkspace(workspaceId);
   if (!target || !currentRelPath) {
     return;
@@ -259,22 +234,40 @@ export function openMarkdownFileLink(
   }
   const rel = workspaceRelative(target.root, abs);
   if (!rel) {
-    openFileByMethod(abs, workspaceId);
-    return;
-  }
-  if (revealWorkspaceDirectory(target.id, rel)) {
+    await openFileByMethod(abs, workspaceId);
     return;
   }
   // 目录形链接（尾部分隔符，如 `docs/`）只做文件树定位，不按文件去读
   // （事项 6 审查 P-F3：树未加载时也按目录揭示，不误标 kind:'file'）。
   // 判定前先剥掉 `#fragment` 与 `?query` 后缀：`newdir/?raw=true` 仍是目录（复审 N2）。
   const hashless = href.split('#', 1)[0].split('?', 1)[0].trim();
-  if (/[\\/]$/.test(hashless)) {
+  const directoryShaped = /[\\/]$/.test(hashless);
+  const state = useAppStore.getState();
+  // 按路径链逐级加载并解析规范大小写；当前实现只调用按目录懒加载接口，不调用全量树接口。
+  const canonical = await state.ensureWorkspacePathLoaded(
+    asWorkspaceID(target.id),
+    target.root,
+    rel,
+    'any',
+  );
+  if (canonical) {
+    const node = findTreeNode(useAppStore.getState().workspaceTrees[target.id] ?? [], canonical);
+    if (node?.kind === 'directory') {
+      revealInFileTree(target.id, canonical, 'directory');
+      return;
+    }
+    if (!directoryShaped) {
+      revealInFileTree(target.id, canonical, 'file');
+      await openFileByMethod(abs, workspaceId, { skipChainLoad: true });
+      return;
+    }
+  }
+  if (directoryShaped) {
     revealInFileTree(target.id, rel, 'directory');
     return;
   }
   revealInFileTree(target.id, rel, 'file');
-  openFileByMethod(abs, workspaceId);
+  await openFileByMethod(abs, workspaceId, { skipChainLoad: true });
 }
 
 /**

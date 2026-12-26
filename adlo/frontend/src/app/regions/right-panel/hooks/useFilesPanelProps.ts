@@ -59,8 +59,7 @@ export function useFilesPanelProps(
     const wasVisible = searchPanelVisibleRef.current;
     searchPanelVisibleRef.current = searchPanelVisible;
     if (!wasVisible && searchPanelVisible) {
-      // 隐藏期间 watcher 批次不刷新文件树（大工作区全量 force 重扫会压满 CPU/内存）；
-      // 回到文件面板时把累积的脏工作区合并补刷一次。
+      // 隐藏期间 watcher 批次不刷新文件树；回到文件面板时把累积的已加载父目录合并补刷一次。
       actions.flushWorkspaceTreeFollow();
       if (useAppStore.getState().searchQuery.trim()) {
         // 隐藏期间 watcher 批次不跑搜索重算；回到文件面板时补一次当前窗口刷新。

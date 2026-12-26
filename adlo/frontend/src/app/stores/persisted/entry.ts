@@ -68,8 +68,6 @@ export function parsePersistKey(key: string): ParsedPersistKey | null {
 export interface PruneCtx {
   /** 当前实际存在的工作区 id */
   workspaceIds: ReadonlySet<string>;
-  /** 已成功加载过目录树的工作区 → 该工作区的目录相对路径全集；未加载/加载失败的工作区不在表内 */
-  loadedDirPaths: ReadonlyMap<string, ReadonlySet<string>>;
   /** 当前实际存在的标签 id */
   tabIds: ReadonlySet<string>;
 }

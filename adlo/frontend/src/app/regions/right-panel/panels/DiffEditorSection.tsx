@@ -354,7 +354,7 @@ const DiffEditorSection = React.memo(function DiffEditorSection({
     () => ({
       onOpenUrl: openUrlByMethod,
       onOpenFile: (href: string) => {
-        openMarkdownFileLink(selectedChangePreviewWorkspaceId, changePreview?.path, href);
+        void openMarkdownFileLink(selectedChangePreviewWorkspaceId, changePreview?.path, href);
       },
     }),
     [changePreview?.path, selectedChangePreviewWorkspaceId],

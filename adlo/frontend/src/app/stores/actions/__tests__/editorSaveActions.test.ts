@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import type { WorkspaceTreeNode } from '@adlo/kernel';
 import { createStore } from 'zustand';
 import {
   createEditorActions,
@@ -14,6 +15,7 @@ function makeStore(overrides: Record<string, unknown> = {}) {
   const showToast = vi.fn(() => 'toast-id');
   const refreshGitSnapshot = vi.fn(async () => {});
   const refreshOneWorkspaceTree = vi.fn(async () => {});
+  const refreshWorkspaceTreeDirs = vi.fn(async () => {});
   const refreshAllWorkspaceTrees = vi.fn(async () => {});
   const pushFileConflictNotice = vi.fn(() => 'notice-1');
   const dismissFileOpNotice = vi.fn();
@@ -41,8 +43,10 @@ function makeStore(overrides: Record<string, unknown> = {}) {
       refreshGitSnapshot,
       fetchGitStatus: vi.fn(async () => {}),
       refreshOneWorkspaceTree,
+      refreshWorkspaceTreeDirs,
       refreshAllWorkspaceTrees,
       workspaceTrees: { 'ws-1': [] },
+      workspaceTreeLoadedDirs: { 'ws-1': { '': true } },
       workspaceChangesExpanded: { 'ws-1': true },
       gitSnapshots: {},
       pushFileConflictNotice,
@@ -58,6 +62,7 @@ function makeStore(overrides: Record<string, unknown> = {}) {
     showToast,
     refreshGitSnapshot,
     refreshOneWorkspaceTree,
+    refreshWorkspaceTreeDirs,
     refreshAllWorkspaceTrees,
     pushFileConflictNotice,
     dismissFileOpNotice,
@@ -747,8 +752,8 @@ describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
     vi.unstubAllGlobals();
   });
 
-  it('命中选中文件：调度重载 + git 跟手 + 树静默跟手', async () => {
-    const { store, refreshGitSnapshot, refreshOneWorkspaceTree } = makeStore();
+  it('命中选中文件：调度重载 + git 跟手 + 按已加载父目录树跟手', async () => {
+    const { store, refreshGitSnapshot, refreshWorkspaceTreeDirs } = makeStore();
     bridge().readFile.mockResolvedValue({
       ok: true,
       data: { path: 'note.txt', content: 'v-batch\n', lastModifiedAt: 3 },
@@ -758,11 +763,11 @@ describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
     expect(bridge().readFile).toHaveBeenCalledWith('note.txt');
     expect((store.getState() as unknown as { fileContent: string }).fileContent).toBe('v-batch\n');
     expect(refreshGitSnapshot).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledWith('ws-1', '/repo', ['']);
   });
 
-  it('文件面板不可见：只刷新 git 快照，不做全量文件树重扫；回到面板后合并补刷一次', async () => {
-    const { store, refreshGitSnapshot, refreshOneWorkspaceTree, flushWorkspaceTreeFollow } =
+  it('文件面板不可见：只刷新 git 快照，不做树刷新；回到面板后合并补刷一次', async () => {
+    const { store, refreshGitSnapshot, refreshWorkspaceTreeDirs, flushWorkspaceTreeFollow } =
       makeStore({
         activeRightTool: 'changes',
         rightCollapsed: false,
@@ -771,23 +776,23 @@ describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
     handleExternalBatch(() => store.getState() as never, { changed: ['b.txt'], removed: [] });
     await vi.advanceTimersByTimeAsync(500);
     expect(refreshGitSnapshot).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
-    expect(refreshOneWorkspaceTree).not.toHaveBeenCalled();
+    expect(refreshWorkspaceTreeDirs).not.toHaveBeenCalled();
 
     store.setState({ activeRightTool: 'files' });
     flushWorkspaceTreeFollow();
     await vi.advanceTimersByTimeAsync(500);
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(1);
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledTimes(1);
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledWith('ws-1', '/repo', ['']);
   });
 
-  it('超大文件树：watcher 跟手跳过自动全量重扫', async () => {
+  it('已有大量条目的已加载目录仍按父目录跟手刷新，不再按整树节点数跳过', async () => {
     const hugeTree = Array.from({ length: 25_001 }, (_, index) => ({
       path: `f${index}.txt`,
       name: `f${index}.txt`,
       kind: 'file',
       children: [],
     }));
-    const { store, refreshGitSnapshot, refreshOneWorkspaceTree } = makeStore({
+    const { store, refreshGitSnapshot, refreshWorkspaceTreeDirs } = makeStore({
       activeRightTool: 'files',
       rightCollapsed: false,
       workspaceTrees: { 'ws-1': hugeTree },
@@ -795,11 +800,62 @@ describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
     handleExternalBatch(() => store.getState() as never, { changed: ['new.txt'], removed: [] });
     await vi.advanceTimersByTimeAsync(500);
     expect(refreshGitSnapshot).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
-    expect(refreshOneWorkspaceTree).not.toHaveBeenCalled();
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledWith('ws-1', '/repo', ['']);
   });
 
-  it('可见→隐藏发生在防抖窗口内：执行前复查可见性，不发起全量树重扫', async () => {
-    const { store, refreshOneWorkspaceTree } = makeStore({
+  it('只刷新变更路径所在的已加载父目录，不刷新根或其它已加载目录', async () => {
+    const deep: WorkspaceTreeNode = {
+      path: 'src/deep',
+      name: 'deep',
+      kind: 'directory',
+      children: [],
+    };
+    const src: WorkspaceTreeNode = {
+      path: 'src',
+      name: 'src',
+      kind: 'directory',
+      children: [deep],
+    };
+    const other: WorkspaceTreeNode = {
+      path: 'other',
+      name: 'other',
+      kind: 'directory',
+      children: [],
+    };
+    const { store, refreshWorkspaceTreeDirs } = makeStore({
+      activeRightTool: 'files',
+      rightCollapsed: false,
+      workspaceTrees: { 'ws-1': [src, other] },
+      workspaceTreeLoadedDirs: { 'ws-1': { '': true, src: true, 'src/deep': true } },
+    });
+    handleExternalBatch(() => store.getState() as never, {
+      changed: ['src/deep/a.txt'],
+      removed: [],
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledTimes(1);
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledWith('ws-1', '/repo', ['src/deep']);
+  });
+
+  it('变更路径的父目录尚未加载时不发起树刷新（展开时再按需读取）', async () => {
+    const src = { path: 'src', name: 'src', kind: 'directory' as const, children: [] };
+    const { store, refreshGitSnapshot, refreshWorkspaceTreeDirs } = makeStore({
+      activeRightTool: 'files',
+      rightCollapsed: false,
+      workspaceTrees: { 'ws-1': [src] },
+      workspaceTreeLoadedDirs: { 'ws-1': { '': true } },
+    });
+    handleExternalBatch(() => store.getState() as never, {
+      changed: ['src/a.txt'],
+      removed: [],
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshGitSnapshot).toHaveBeenCalled();
+    expect(refreshWorkspaceTreeDirs).not.toHaveBeenCalled();
+  });
+
+  it('可见→隐藏发生在防抖窗口内：执行前复查可见性，不发起树刷新', async () => {
+    const { store, refreshWorkspaceTreeDirs } = makeStore({
       activeRightTool: 'files',
       rightCollapsed: false,
     });
@@ -807,10 +863,10 @@ describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
     // 400ms 防抖窗口内切走文件面板。
     store.setState({ activeRightTool: 'changes' });
     await vi.advanceTimersByTimeAsync(700);
-    expect(refreshOneWorkspaceTree).not.toHaveBeenCalled();
+    expect(refreshWorkspaceTreeDirs).not.toHaveBeenCalled();
   });
 
-  it('在途扫描后树超过节点阈值：排队回放丢弃，不再二次全量重扫', async () => {
+  it('在途刷新后新批次合并补刷，不因树规模丢弃排队', async () => {
     let releaseFirst: (() => void) | undefined;
     const firstScan = new Promise<void>((resolve) => {
       releaseFirst = resolve;
@@ -821,51 +877,51 @@ describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
       kind: 'file',
       children: [],
     }));
-    const { store, refreshOneWorkspaceTree } = makeStore();
-    refreshOneWorkspaceTree.mockImplementationOnce(() => firstScan);
+    const { store, refreshWorkspaceTreeDirs } = makeStore();
+    refreshWorkspaceTreeDirs.mockImplementationOnce(() => firstScan);
     handleExternalBatch(() => store.getState() as never, { changed: ['a.txt'], removed: [] });
     await vi.advanceTimersByTimeAsync(500);
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(1);
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledTimes(1);
 
     handleExternalBatch(() => store.getState() as never, { changed: ['b.txt'], removed: [] });
     await vi.advanceTimersByTimeAsync(500);
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(1);
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledTimes(1);
 
     store.setState({ workspaceTrees: { 'ws-1': hugeTree } });
     releaseFirst?.();
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(500);
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(1);
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledTimes(2);
   });
 
-  it('树刷新在途时新批次不并发重扫；完成后合并补刷一次', async () => {
+  it('树刷新在途时新批次不并发刷新；完成后合并补刷一次', async () => {
     let releaseFirst: (() => void) | undefined;
     const firstScan = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
-    const { store, refreshOneWorkspaceTree } = makeStore();
-    refreshOneWorkspaceTree.mockImplementationOnce(() => firstScan);
+    const { store, refreshWorkspaceTreeDirs } = makeStore();
+    refreshWorkspaceTreeDirs.mockImplementationOnce(() => firstScan);
     handleExternalBatch(() => store.getState() as never, { changed: ['a.txt'], removed: [] });
     await vi.advanceTimersByTimeAsync(500);
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(1);
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledTimes(1);
 
     handleExternalBatch(() => store.getState() as never, { changed: ['b.txt'], removed: [] });
     await vi.advanceTimersByTimeAsync(500);
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(1);
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledTimes(1);
 
     releaseFirst?.();
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(500);
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(2);
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledTimes(2);
   });
 
   it('未命中选中文件：只跟手 git + 树，不重读', async () => {
-    const { store, refreshGitSnapshot, refreshOneWorkspaceTree } = makeStore();
+    const { store, refreshGitSnapshot, refreshWorkspaceTreeDirs } = makeStore();
     handleExternalBatch(() => store.getState() as never, { changed: ['other.txt'], removed: [] });
     await vi.advanceTimersByTimeAsync(500);
     expect(bridge().readFile).not.toHaveBeenCalled();
     expect(refreshGitSnapshot).toHaveBeenCalledTimes(1);
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledWith('ws-1', '/repo', ['']);
   });
 
   it('折叠且无快照的工作区仍跟手刷新 Git 快照（事项 3）', async () => {
@@ -878,8 +934,8 @@ describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
     expect(refreshGitSnapshot).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
   });
 
-  it('溢出批次（无批次归属）：逐根静默补刷已加载的树与变更快照', async () => {
-    const { store, refreshGitSnapshot, refreshOneWorkspaceTree } = makeStore();
+  it('溢出批次（无批次归属）：逐根刷新已加载目录与变更快照', async () => {
+    const { store, refreshGitSnapshot, refreshWorkspaceTreeDirs } = makeStore();
     bridge().readFile.mockResolvedValue({
       ok: true,
       data: { path: 'note.txt', content: 'v1\n', lastModifiedAt: 1 },
@@ -890,18 +946,38 @@ describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
       overflow: true,
     });
     await vi.advanceTimersByTimeAsync(500);
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledWith('ws-1', '/repo', ['']);
     expect(refreshGitSnapshot).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
   });
 
-  it('带批次归属的批次：只刷新该工作区（非当前工作区也生效）', async () => {
-    const { store, refreshGitSnapshot, refreshOneWorkspaceTree } = makeStore();
+  it('溢出批次刷新该工作区全部已加载目录（含嵌套已加载目录）', async () => {
+    const { store, refreshWorkspaceTreeDirs } = makeStore({
+      activeRightTool: 'files',
+      rightCollapsed: false,
+      selectedFilePath: undefined,
+      selectedFileWorkspaceId: undefined,
+      workspaceTrees: { 'ws-1': [] },
+      workspaceTreeLoadedDirs: { 'ws-1': { '': true, src: true, zeta: true } },
+    });
+    handleExternalBatch(() => store.getState() as never, {
+      rootPath: '/repo',
+      changed: [],
+      removed: [],
+      overflow: true,
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledWith('ws-1', '/repo', ['', 'src', 'zeta']);
+  });
+
+  it('带批次归属的批次：只刷新该工作区的已加载目录（非当前工作区也生效）', async () => {
+    const { store, refreshGitSnapshot, refreshWorkspaceTreeDirs } = makeStore();
     store.setState({
       recentWorkspaces: [
         { id: 'ws-1', path: '/repo' },
         { id: 'ws-2', path: '/repo-2' },
       ],
       workspaceTrees: { 'ws-1': [], 'ws-2': [] },
+      workspaceTreeLoadedDirs: { 'ws-1': { '': true }, 'ws-2': { '': true } },
       workspaceChangesExpanded: { 'ws-1': true, 'ws-2': true },
     });
     handleExternalBatch(() => store.getState() as never, {
@@ -910,8 +986,8 @@ describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
       removed: [],
     });
     await vi.advanceTimersByTimeAsync(500);
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledTimes(1);
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledWith('ws-2', '/repo-2', { silent: true });
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledTimes(1);
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledWith('ws-2', '/repo-2', ['']);
     expect(refreshGitSnapshot).toHaveBeenCalledTimes(1);
     expect(refreshGitSnapshot).toHaveBeenCalledWith('ws-2', '/repo-2', { silent: true });
     // 选中文件属于当前工作区 ws-1：不被其它工作区的批次触发重读。
@@ -927,6 +1003,7 @@ describe('handleExternalBatch 批次跟手（Tauri 主通道）', () => {
       ],
       selectedFileWorkspaceId: 'ws-2',
       workspaceTrees: { 'ws-1': [], 'ws-2': [] },
+      workspaceTreeLoadedDirs: { 'ws-1': { '': true }, 'ws-2': { '': true } },
       workspaceChangesExpanded: { 'ws-1': true, 'ws-2': true },
     });
     readFileForWorkspaceMock.mockImplementation(async () => ({
@@ -1177,7 +1254,7 @@ describe('handleExternalBatch git 元数据批次', () => {
   });
 
   it('混合批次：树照常刷新，选中文件仍对账，git 快照刷新照拿', async () => {
-    const { store, refreshGitSnapshot, refreshOneWorkspaceTree } = makeStore();
+    const { store, refreshGitSnapshot, refreshWorkspaceTreeDirs } = makeStore();
     bridge().readFile.mockResolvedValue({
       ok: true,
       data: { path: 'note.txt', content: 'v-mix\n', lastModifiedAt: 4 },
@@ -1188,7 +1265,7 @@ describe('handleExternalBatch git 元数据批次', () => {
     });
     await vi.advanceTimersByTimeAsync(500);
     expect(refreshGitSnapshot).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
-    expect(refreshOneWorkspaceTree).toHaveBeenCalledWith('ws-1', '/repo', { silent: true });
+    expect(refreshWorkspaceTreeDirs).toHaveBeenCalledWith('ws-1', '/repo', ['']);
     expect(bridge().readFile).toHaveBeenCalledWith('note.txt');
   });
 

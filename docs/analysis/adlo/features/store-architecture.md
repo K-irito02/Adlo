@@ -87,6 +87,7 @@ export const useAppStore = useSlicedAppStore;
 | 文件 | 说明 |
 |------|------|
 | `editorSavePipeline.ts` | 编辑器存盘流水线（按文件串行、保存代际、自写回声指纹、watcher 信号） |
+| `treeLazy.ts` | 文件树按目录懒加载辅助（规范目录路径、查找目录节点、更新直接子项、剪枝已加载目录映射与深度计算） |
 
 ## cacheHelpers.ts 模式
 

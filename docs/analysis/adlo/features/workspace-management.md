@@ -64,7 +64,7 @@
 | `fs.rs` | `create_file`, `create_folder`, `delete_entry`, `duplicate_entry`, `move_entry`, `rename_entry` | 文件系统操作，支持工作区路径内的文件 CRUD |
 | `git.rs` | `capture_git_snapshot`, `capture_git_snapshot_async`, `create_git_branch`, `git_has_local_changes`, `list_git_branches`, `switch_git_branch` | Git 操作：快照捕获（分支/HEAD/暂存/未暂存/未跟踪/冲突）、分支管理、本地变更检测（30 秒超时） |
 | `search.rs` | `search_text`, `search_text_async` | 工作区文本搜索 |
-| `tree.rs` | `build_retrieval_snapshot`, `build_retrieval_snapshot_async`, `list_tree` | 文件树生成：递归目录遍历、检索快照构建 |
+| `tree.rs` | `build_retrieval_snapshot`, `build_retrieval_snapshot_async`, `list_tree`, `list_tree_children`, `list_tree_fresh`, `list_tree_force`, `invalidate_tree_cache` | 文件树：按目录懒加载单目录直接子项（主路径、无节点预算）；兼容全量树完整返回；检索快照构建与树缓存 |
 | `preview.rs` | `read_change_preview` | 变更文件内容预览读取 |
 
 ### GitSnapshot 数据结构
@@ -113,7 +113,9 @@ GitSnapshot {
 
 | 命令 | 说明 |
 |------|------|
-| `list_tree` | 获取工作区文件树 |
+| `list_tree` | 获取完整工作区文件树（兼容全量树，不按节点数截断） |
+| `list_tree_children` | 按目录列出工作区指定目录的全部直接子项（无节点预算） |
+| `search_file_names` | 文件名范围检索（按工作区忽略分层、分页窗口） |
 | `build_retrieval_snapshot` | 构建检索快照 |
 | `search_text` | 文本搜索 |
 | `read_file` | 读取文件内容 |
@@ -137,8 +139,19 @@ interface WorkspaceBridge {
   list(): Promise<IpcResult<WorkspaceSummary[]>>;
   listTreeForWorkspace(
     workspacePath: string,
-    options?: { force?: boolean },
-  ): Promise<IpcResult<WorkspaceTreeNode[]>>;
+    options?: { force?: boolean; allowStale?: boolean },
+  ): Promise<IpcResult<WorkspaceTreePayload>>;
+  listTreeChildrenForWorkspace(
+    workspacePath: string,
+    relativePath?: string,
+  ): Promise<IpcResult<WorkspaceTreeChildrenPayload>>;
+  searchFileNames(
+    query: string,
+    window?: WorkspaceSearchWindow,
+    filter?: WorkspaceSearchFilter,
+    workspacePath?: string,
+    options?: { matchCase?: boolean },
+  ): Promise<IpcResult<WorkspaceFileNameSearchPage>>;
   removeFromSidebar(input: { workspaceId: string }): Promise<IpcResult<WorkspaceSummary[]>>;
   rename(input: { id: string; name: string }): Promise<IpcResult<void>>;
   remove(input: { id: string }): Promise<IpcResult<void>>;
@@ -180,7 +193,7 @@ GitSlice {
 |-------------|----------|------|
 | `workspaceActions.ts` | `openWorkspace`, `closeWorkspace`, `listWorkspaces`, `reorderWorkspaces` | 工作区 CRUD |
 | `workspaceLifecycleActions.ts` | `initWorkspaces`, `activateWorkspace`, `deactivateWorkspace` | 工作区生命周期 |
-| `workspaceTreeActions.ts` | `fetchFileTree`, `expandNode`, `collapseNode`, `createFile`, `deleteFile` | 文件树操作 |
+| `workspaceTreeActions.ts` | `loadWorkspaceTree`, `loadWorkspaceDir`, `restoreExpandedWorkspaceDirs`, `ensureWorkspacePathLoaded`, `expandAllWorkspaceTreesInFileNav`, `refreshWorkspaceTreeDirs` | 文件树按目录懒加载、恢复展开、目录定位、展开全部第一层与刷新 |
 | `gitActions.ts` | `fetchGitSnapshot`, `fetchGitBranches`, `switchBranch`, `createBranch` | Git 操作 |
 | `searchActions.ts` | `searchWorkspace` | 工作区搜索 |
 
@@ -214,7 +227,7 @@ GitSlice {
 | 高亮解析 | `regions/right-panel/navigatorHighlight.ts` | 三态：`undefined`（点空白显式清除）不回退、`null`（水合值）回退后端当前工作区、`string` 用派生结果 |
 | 模式容器 | `regions/right-panel/NavigatorModePane.tsx` | 四面板导航模式首次激活后挂载、之后 `hidden` + `display` 显隐切换不卸载（文件面板 tree/search/outline；变更/浏览器/插件各模式） |
 | 顺序合并 | `shared/customOrder.ts`、`features/file-tree/childOrder.ts` | 已拖拽项保持相对顺序；未列入的新建同级项按默认顺序插入同类区域；文件树/变更树、书签、插件共用 |
-| 默认兄弟序 | `shared/workspaceTreeOrder.ts` | 与 Rust `list_tree_inner` 对齐：目录在前 + 名称按 Unicode 码点序；乐观插入、mock 树与预览服务共用 |
+| 默认兄弟序 | `shared/workspaceTreeOrder.ts` | 与 Rust `list_tree_children` / `list_tree_complete` 对齐：目录在前 + 名称按 Unicode 码点序；乐观插入、mock 树与预览服务共用 |
 | 拖拽节点解析 | `features/workspace-file-tree/useWorkspaceTreeDnd.ts` | 拖拽时按路径逐段解析节点 + 会话内缓存，避免挂载时遍历全树建 Map |
 
 清选写入 `stores/slices/editorSlice.ts` 的 `clearFileTreeClickedNode` / `clearChangesTreeClickedNode`；「点空白却高亮某个工作区」的回归入口是 `navigatorHighlight.test.ts` 与对应面板接线断言。

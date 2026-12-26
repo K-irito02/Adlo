@@ -9,7 +9,7 @@ function findRowElement(workspaceId: string, relPath: string): HTMLElement | nul
   if (!scope) {
     return null;
   }
-  // 文件树匹配段不区分大小写（与 revealWorkspaceDirectory 同口径），滚动查找同理。
+  // 文件树匹配段不区分大小写（与路径定位的规范大小写解析同口径），滚动查找同理。
   const want = relPath.replace(/\\/g, '/').toLowerCase();
   const rows = scope.querySelectorAll<HTMLElement>('[data-path]');
   for (const row of rows) {

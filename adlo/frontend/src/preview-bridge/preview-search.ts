@@ -1,4 +1,5 @@
 import type {
+  WorkspaceFileNameSearchPage,
   WorkspaceSearchFilter,
   WorkspaceSearchPage,
   WorkspaceSearchWindow,
@@ -90,6 +91,31 @@ export function createPreviewSearchBridge(ctx: PreviewSearchContext) {
             ...(filter?.useGitignore !== undefined ? { useGitignore: filter.useGitignore } : {}),
           }),
         },
+      );
+    },
+    searchFileNames: async (
+      query: string,
+      window?: WorkspaceSearchWindow,
+      filter?: WorkspaceSearchFilter,
+      workspacePath?: string,
+      options?: { matchCase?: boolean },
+    ) => {
+      const root = workspacePath ?? ctx.currentWorkspace?.rootPath;
+      if (!root) {
+        return {
+          ok: true as const,
+          data: { hits: [], hasMore: false } satisfies WorkspaceFileNameSearchPage,
+        };
+      }
+      const params = new URLSearchParams({
+        rootPath: root,
+        query,
+        ...windowParams(window),
+        ...filterParams(filter),
+        ...(options?.matchCase ? { matchCase: '1' } : {}),
+      });
+      return requestPreviewApi<WorkspaceFileNameSearchPage>(
+        `/workspace/search-file-names?${params.toString()}`,
       );
     },
     outline: async (relativePath: string) => {

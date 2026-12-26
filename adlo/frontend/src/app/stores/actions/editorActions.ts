@@ -347,59 +347,55 @@ function resolveWatchTargets(get: () => StoreState, rootPath?: string): WatchTar
   });
 }
 
-interface TreeSizeNode {
-  children?: readonly TreeSizeNode[];
+/** 自动 watcher 跟手按受影响父目录刷新已加载目录；不再按整树节点数跳过。 */
+const pendingTreeFollowTargets = new Map<string, { target: WatchTarget; dirs: Set<string> }>();
+/** 每个工作区同一时刻最多一轮树刷新，避免同一批次的多次刷新并发堆积。 */
+const treeFollowInFlight = new Set<string>();
+
+function parentDirOfRelativePath(rawPath: string): string {
+  const normalized = normalizeWorkspaceRelativePath(rawPath);
+  const slash = normalized.lastIndexOf('/');
+  return slash <= 0 ? '' : normalized.slice(0, slash);
 }
 
-/** 自动 watcher 跟手的文件树节点上限；超过时只由用户手动刷新。 */
-const AUTO_FOLLOW_TREE_NODE_LIMIT = 25_000;
-const treeNodeCounts = new WeakMap<readonly TreeSizeNode[], number>();
-
-function treeNodeCount(tree: readonly TreeSizeNode[]): number {
-  const cached = treeNodeCounts.get(tree);
-  if (cached !== undefined) {
-    return cached;
-  }
-  let count = 0;
-  const stack: (readonly TreeSizeNode[])[] = [tree];
-  while (stack.length > 0) {
-    const nodes = stack.pop();
-    if (!nodes) {
-      continue;
-    }
-    for (const node of nodes) {
-      count += 1;
-      if (count > AUTO_FOLLOW_TREE_NODE_LIMIT) {
-        treeNodeCounts.set(tree, count);
-        return count;
-      }
-      if (node.children && node.children.length > 0) {
-        stack.push(node.children);
-      }
-    }
-  }
-  treeNodeCounts.set(tree, count);
-  return count;
+function loadedDirSetForWorkspace(get: () => StoreState, workspaceId: string): Set<string> {
+  const loaded = get().workspaceTreeLoadedDirs?.[workspaceId] ?? {};
+  return new Set(Object.keys(loaded));
 }
 
-function scheduleTreeFollowQuietly(get: () => StoreState, target: WatchTarget): void {
-  // 文件树跟手：只刷新"已有树数据"的工作区（未加载的没有陈旧数据，
-  // 首次展开时本来就会全量拉取）。silent 不转刷新图标。
-  const tree = get().workspaceTrees[target.id];
-  if (tree === undefined) {
-    return;
+function resolveAffectedLoadedDirs(
+  get: () => StoreState,
+  workspaceId: string,
+  changed: string[],
+  removed: string[],
+  overflow: boolean,
+): string[] {
+  if (get().workspaceTrees?.[workspaceId] === undefined) {
+    return [];
   }
-  // 超大树的自动跟手每次都是 O(节点数) 全量 force 扫描 + 巨型 JSON 回传；
-  // 当前实现跳过自动刷新，用户仍可通过文件面板刷新按钮手动重扫。
-  if (treeNodeCount(tree) > AUTO_FOLLOW_TREE_NODE_LIMIT) {
-    return;
+  const loaded = loadedDirSetForWorkspace(get, workspaceId);
+  if (overflow) {
+    return [...loaded].sort();
   }
-  // 文件面板不可见时不在后台做全量 force 重扫：大工作区单次扫描可达 12–20s
-  // 且回传 32 MB 级 JSON，Agent 执行命令持续写文件时会形成重扫风暴（CPU/内存/
-  // 风扇噪声与点击卡顿）。隐藏期间只记脏；回到文件面板时由 flush 补一次刷新。
+  const affected = new Set<string>();
+  for (const path of [...changed, ...removed]) {
+    const parent = parentDirOfRelativePath(path);
+    if (loaded.has(parent)) {
+      affected.add(parent);
+    }
+  }
+  return [...affected].sort();
+}
+
+function mergePendingTreeFollow(get: () => StoreState, target: WatchTarget, dirs: string[]): void {
+  const existing = pendingTreeFollowTargets.get(target.id);
+  const merged = new Set(existing?.dirs ?? []);
+  for (const dir of dirs) {
+    merged.add(dir);
+  }
+  pendingTreeFollowTargets.set(target.id, { target, dirs: merged });
   const state = get();
   if (!isFilesPanelVisible(state)) {
-    pendingTreeFollowTargets.set(target.id, target);
     return;
   }
   scheduleExternalFollow(get, `tree:${target.id}`, () => {
@@ -414,53 +410,41 @@ function isFilesPanelVisible(
   return !state.activeRightTool || (state.activeRightTool === 'files' && !state.rightCollapsed);
 }
 
-/** 隐藏期间或扫描在途时累积的树跟手目标（按工作区 id 去重合并）。 */
-const pendingTreeFollowTargets = new Map<string, WatchTarget>();
-/** 每个工作区同一时刻最多一轮自动树刷新，避免 12–20s 全量扫描并发堆积。 */
-const treeFollowInFlight = new Set<string>();
-
 async function runTreeFollowTask(get: () => StoreState, target: WatchTarget): Promise<void> {
   const state = get();
-  const tree = state.workspaceTrees[target.id];
-  if (tree === undefined) {
-    pendingTreeFollowTargets.delete(target.id);
+  const pending = pendingTreeFollowTargets.get(target.id);
+  if (!pending || pending.dirs.size === 0) {
     return;
   }
   if (!isFilesPanelVisible(state)) {
-    // 批次可能到达于 400ms 防抖窗口内、真正执行前用户已切走/折叠文件面板；只记脏待回显补刷。
-    pendingTreeFollowTargets.set(target.id, target);
-    return;
-  }
-  if (treeNodeCount(tree) > AUTO_FOLLOW_TREE_NODE_LIMIT) {
-    pendingTreeFollowTargets.delete(target.id);
+    // 防抖窗口内切走/折叠文件面板：保留脏目录，回到面板时补刷。
     return;
   }
   if (treeFollowInFlight.has(target.id)) {
-    // 在途扫描期间的新批次合并为完成后的一轮补刷（不再并发起第二轮）。
-    pendingTreeFollowTargets.set(target.id, target);
+    // 在途刷新期间的新批次留在 pending，完成后补一轮。
+    return;
+  }
+  const dirs = [...pending.dirs];
+  pendingTreeFollowTargets.delete(target.id);
+  const loaded = loadedDirSetForWorkspace(get, target.id);
+  const eligible = dirs.filter((dir) =>
+    dir === '' ? get().workspaceTrees[target.id] !== undefined : loaded.has(dir),
+  );
+  if (eligible.length === 0) {
     return;
   }
   treeFollowInFlight.add(target.id);
   try {
-    await get().refreshOneWorkspaceTree(asWorkspaceID(target.id), target.path, { silent: true });
+    await get().refreshWorkspaceTreeDirs(asWorkspaceID(target.id), target.path, eligible);
   } catch (error) {
-    console.warn('[workspace tree follow] silent refresh failed', error);
+    console.warn('[workspace tree follow] refresh failed', error);
   } finally {
     treeFollowInFlight.delete(target.id);
     const queued = pendingTreeFollowTargets.get(target.id);
-    if (queued) {
-      const queuedState = get();
-      const queuedTree = queuedState.workspaceTrees[queued.id];
-      if (isFilesPanelVisible(queuedState)) {
-        if (queuedTree === undefined || treeNodeCount(queuedTree) > AUTO_FOLLOW_TREE_NODE_LIMIT) {
-          pendingTreeFollowTargets.delete(queued.id);
-        } else {
-          pendingTreeFollowTargets.delete(target.id);
-          scheduleExternalFollow(get, `tree:${queued.id}`, () => {
-            void runTreeFollowTask(get, queued);
-          });
-        }
-      }
+    if (queued && queued.dirs.size > 0 && isFilesPanelVisible(get())) {
+      scheduleExternalFollow(get, `tree:${target.id}`, () => {
+        void runTreeFollowTask(get, target);
+      });
     }
   }
 }
@@ -474,21 +458,21 @@ function flushPendingWorkspaceTreeFollow(get: () => StoreState): void {
     return;
   }
   const state = get();
-  const targets = [...pendingTreeFollowTargets.values()];
-  pendingTreeFollowTargets.clear();
-  for (const target of targets) {
-    if (state.workspaceTrees[target.id] === undefined) {
+  for (const [id, pending] of [...pendingTreeFollowTargets.entries()]) {
+    if (state.workspaceTrees[id] === undefined) {
+      pendingTreeFollowTargets.delete(id);
       continue;
     }
     const stillAdded =
-      state.appInfo?.currentWorkspace?.id === target.id ||
-      (state.recentWorkspaces ?? []).some(
-        (entry) => entry.id === target.id && !entry.removedFromSidebar,
-      );
+      state.appInfo?.currentWorkspace?.id === id ||
+      (state.recentWorkspaces ?? []).some((entry) => entry.id === id && !entry.removedFromSidebar);
     if (!stillAdded) {
+      pendingTreeFollowTargets.delete(id);
       continue;
     }
-    scheduleTreeFollowQuietly(get, target);
+    scheduleExternalFollow(get, `tree:${id}`, () => {
+      void runTreeFollowTask(get, pending.target);
+    });
   }
 }
 
@@ -536,7 +520,16 @@ export function handleExternalBatch(
   }
   for (const target of targets) {
     if (hasNormalPayload) {
-      scheduleTreeFollowQuietly(get, target);
+      const affectedDirs = resolveAffectedLoadedDirs(
+        get,
+        target.id,
+        normalChanged,
+        normalRemoved,
+        batch.overflow === true,
+      );
+      if (affectedDirs.length > 0) {
+        mergePendingTreeFollow(get, target, affectedDirs);
+      }
     }
     scheduleChangesFollowQuietly(get, target);
     if (!hasNormalPayload) {
@@ -580,8 +573,8 @@ export function handleExternalBatch(
 }
 
 /**
- * 创建成功后本地插入新建节点到目标工作区文件树，避免立即全量 `listTree`
- * 递归扫描（大工作区下可达数秒）。之后再由调用方做后台静默刷新校准。
+ * 创建成功后本地插入新建节点到目标工作区文件树，避免立即重建整棵树或递归扫描；
+ * 调用方随后按受影响父目录做静默刷新。
  */
 function insertTreeNodeOptimistic(
   get: () => StoreState,
@@ -1006,9 +999,9 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
         }
         return undefined;
       }
-      // 乐观插入节点，立即显示；后台静默刷新校准，不阻塞 UI。
+      // 乐观插入节点，立即显示；随后按受影响父目录静默刷新，不阻塞 UI。
       insertTreeNodeOptimistic(get, set, relativePath, 'file', workspacePath);
-      void refreshTreeByWorkspacePath(get, workspacePath);
+      void refreshTreeByWorkspacePath(get, workspacePath, [relativePath]);
       const ws = workspacePath
         ? get().recentWorkspaces.find((r) => r.path === workspacePath)
         : undefined;
@@ -1075,9 +1068,9 @@ export function createEditorActions(set: StoreApi<StoreState>['setState'], get: 
         }
         return undefined;
       }
-      // 乐观插入节点，立即显示；后台静默刷新校准，不阻塞 UI。
+      // 乐观插入节点，立即显示；随后按受影响父目录静默刷新，不阻塞 UI。
       insertTreeNodeOptimistic(get, set, relativePath, 'directory', workspacePath);
-      void refreshTreeByWorkspacePath(get, workspacePath);
+      void refreshTreeByWorkspacePath(get, workspacePath, [relativePath]);
       return relativePath;
     },
 

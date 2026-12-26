@@ -206,7 +206,6 @@ describe('browser panel persistence — write → simulated restart → read bac
     };
     const ctx: PruneCtx = {
       workspaceIds: new Set(['ws-a']),
-      loadedDirPaths: new Map(),
       tabIds: new Set(['tab-a']),
     };
 
@@ -224,7 +223,7 @@ describe('browser panel persistence — write → simulated restart → read bac
     const value = { 'workspace:ws-a': true, 'tab:key-1:tab-a': true };
     const result = pruneRegistry(
       { browserTabTreeExpanded: value },
-      { workspaceIds: new Set(), loadedDirPaths: new Map(), tabIds: new Set() },
+      { workspaceIds: new Set(), tabIds: new Set() },
     );
 
     expect(result.changed).toBe(false);

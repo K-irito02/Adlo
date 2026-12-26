@@ -80,7 +80,7 @@
 | [component-split.md](./multi-workspace/component-split.md) | Phase 3 组件拆分（Rust 异步模式、拆分策略） |
 | [file-selection-fix.md](./multi-workspace/file-selection-fix.md) | 文件选择修复经验 |
 | [file-tree.md](./multi-workspace/file-tree.md) | 多工作区文件树 11 条经验 |
-| [full-tree-display-ignore-layering-2026-12-20.md](./multi-workspace/full-tree-display-ignore-layering-2026-12-20.md) | 文件树全量展示：out/node_modules 隐藏根因、符号链接/pnpm 链接农场预算、检索忽略分层与 64MB 树缓存 |
+| [full-tree-display-ignore-layering-2026-12-20.md](./multi-workspace/full-tree-display-ignore-layering-2026-12-20.md) | 文件树全量展示：out/node_modules 隐藏根因、符号链接/pnpm 链接农场预算、检索忽略分层与 64MB 树缓存；2026-12-27 修订按目录懒加载、无全局节点预算 |
 | [git-metadata-watch-silent-miss-2026-11-09.md](./multi-workspace/git-metadata-watch-silent-miss-2026-11-09.md) | 变更面板 commit/push 后不刷新：git 元数据盲区与 linked worktree gitdir/commondir 双监听 |
 | [git-push-no-upstream-ux-2026-11-22.md](./multi-workspace/git-push-no-upstream-ux-2026-11-22.md) | 无 upstream 推送：后端自动 `push -u`、前端预检/错误卡前缀清理/忙碌互斥 |
 | [interactive-terminal.md](./multi-workspace/interactive-terminal.md) | 交互式终端讨论总结 |

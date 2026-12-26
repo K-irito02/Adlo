@@ -1,6 +1,7 @@
 /**
  * 工作区文件树兄弟节点的默认顺序：目录在前，名称按 Unicode 码点序比较，
- * 与 Rust 后端 `list_tree_inner` 的 `kind.cmp().then_with(|| name.cmp())` 对齐。
+ * 与 Rust 后端 `list_tree_children` / `list_tree_complete` 的
+ * `kind.cmp().then_with(|| name.cmp())` 对齐。
  * 文件树乐观插入、mock 树与预览服务的默认排序共用此比较器。
  */
 export function compareTreeNameOrder(left: string, right: string): number {

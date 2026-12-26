@@ -1,18 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const openBrowserUrl = vi.fn(() => 't1');
-const openFile = vi.fn();
 const openFileForWorkspace = vi.fn();
 let config: { linkOpenMethod?: string };
 let recentWorkspaces: { id: string; path: string; rootPath: string }[] = [];
 let trees: Record<string, { name: string; path: string; kind: string; children: unknown[] }[]> = {};
-const expandFileTreePathChain = vi.fn();
 const setFileTreeClickedNode = vi.fn();
 const requestFileTreeReveal = vi.fn();
 const setFileTreePathExpanded = vi.fn();
 const openFileOutsideWorkspaces = vi.fn(async () => true);
 const navigateRightTool = vi.fn();
 const showToast = vi.fn();
+const ensureWorkspacePathLoaded = vi.fn();
 let externalFileRoots: Record<string, string> = {};
 
 vi.mock('@stores/slicedStore', () => ({
@@ -22,17 +21,15 @@ vi.mock('@stores/slicedStore', () => ({
       recentWorkspaces,
       externalFileRoots,
       workspaceTrees: trees,
-      expandFileTreePathChain,
       setFileTreeClickedNode,
       requestFileTreeReveal,
       setFileTreePathExpanded,
       openBrowserUrl,
-      openFile,
       openFileForWorkspace,
       openFileOutsideWorkspaces,
       navigateRightTool,
       showToast,
-      browserActiveTabId: 't1',
+      ensureWorkspacePathLoaded,
     }),
   },
 }));
@@ -45,7 +42,6 @@ import {
   resolveLinkWorkspace,
   resolveMarkdownFileLink,
   resolveOwningWorkspace,
-  revealWorkspaceDirectory,
 } from '../openByMethod';
 
 beforeEach(() => {
@@ -54,6 +50,40 @@ beforeEach(() => {
   recentWorkspaces = [];
   externalFileRoots = {};
   trees = {};
+  ensureWorkspacePathLoaded.mockImplementation(
+    async (wsId: string, _workspacePath: string, rel: string, kind = 'any') => {
+      const roots = trees[wsId] as
+        | { name: string; path: string; kind: string; children: unknown[] }[]
+        | undefined;
+      if (!roots) {
+        return null;
+      }
+      const segments = rel.split('/').filter(Boolean);
+      let nodes = roots;
+      let node: { name: string; kind: string; children: unknown[] } | undefined;
+      const canonical: string[] = [];
+      for (const segment of segments) {
+        node = nodes.find((candidate) => candidate.name.toLowerCase() === segment.toLowerCase()) as
+          | { name: string; kind: string; children: unknown[] }
+          | undefined;
+        if (!node) {
+          return null;
+        }
+        canonical.push(node.name);
+        nodes = node.children as typeof roots;
+      }
+      if (!node) {
+        return null;
+      }
+      if (kind === 'directory' && node.kind !== 'directory') {
+        return null;
+      }
+      if (kind === 'file' && node.kind !== 'file') {
+        return null;
+      }
+      return canonical.join('/');
+    },
+  );
 });
 
 describe('openUrlByMethod', () => {
@@ -86,29 +116,57 @@ describe('openUrlByMethod', () => {
 });
 
 describe('openFileByMethod', () => {
-  it('opens in the visible file panel within the workspace', () => {
+  it('loads the target path chain then opens in the visible file panel within the workspace', async () => {
     config = { linkOpenMethod: 'panel' };
-    openFileByMethod('C:/ws/src/a.md');
+    trees = {
+      ws1: [
+        {
+          name: 'src',
+          path: 'src',
+          kind: 'directory',
+          children: [{ name: 'a.md', path: 'src/a.md', kind: 'file', children: [] }],
+        },
+      ],
+    };
+    await openFileByMethod('C:/ws/src/a.md');
+    expect(ensureWorkspacePathLoaded).toHaveBeenCalledWith('ws1', 'C:/ws', 'src/a.md', 'any');
     expect(openFileForWorkspace).toHaveBeenCalledWith('ws1', 'C:/ws', 'src/a.md');
     expect(navigateRightTool).toHaveBeenCalledWith('files');
     expect(openFileOutsideWorkspaces).not.toHaveBeenCalled();
   });
-  it('opens in the file-owning workspace instead of the current one', () => {
+  it('opens in the file-owning workspace instead of the current one', async () => {
     config = { linkOpenMethod: 'panel' };
     recentWorkspaces = [{ id: 'ws2', path: 'C:/ws2', rootPath: 'C:/ws2' }];
-    openFileByMethod('C:/ws2/src/a.md', 'ws2');
+    trees = {
+      ws2: [
+        {
+          name: 'src',
+          path: 'src',
+          kind: 'directory',
+          children: [{ name: 'a.md', path: 'src/a.md', kind: 'file', children: [] }],
+        },
+      ],
+    };
+    await openFileByMethod('C:/ws2/src/a.md', 'ws2');
+    expect(ensureWorkspacePathLoaded).toHaveBeenCalledWith('ws2', 'C:/ws2', 'src/a.md', 'any');
     expect(openFileForWorkspace).toHaveBeenCalledWith('ws2', 'C:/ws2', 'src/a.md');
     expect(navigateRightTool).toHaveBeenCalledWith('files');
     recentWorkspaces = [];
   });
 
-  it('infers the owning recent workspace from an absolute agent-link path', () => {
+  it('infers the owning recent workspace from an absolute agent-link path', async () => {
     config = { linkOpenMethod: 'panel' };
     recentWorkspaces = [
       { id: 'ws2', path: 'E:/Test-Workspace-1', rootPath: 'E:/Test-Workspace-1' },
       { id: 'ws3', path: 'E:/Test-Workspace-1/nested', rootPath: 'E:/Test-Workspace-1/nested' },
     ];
-    openFileByMethod('E:\\Test-Workspace-1\\current-time.md');
+    await openFileByMethod('E:\\Test-Workspace-1\\current-time.md');
+    expect(ensureWorkspacePathLoaded).toHaveBeenCalledWith(
+      'ws2',
+      'E:/Test-Workspace-1',
+      'current-time.md',
+      'any',
+    );
     expect(openFileForWorkspace).toHaveBeenCalledWith(
       'ws2',
       'E:/Test-Workspace-1',
@@ -119,18 +177,27 @@ describe('openFileByMethod', () => {
 
   it('opens a file outside every workspace through the hidden workspace', async () => {
     config = { linkOpenMethod: 'panel' };
-    openFileByMethod('E:\\Downloads\\photo.png');
+    await openFileByMethod('E:\\Downloads\\photo.png');
     expect(openFileForWorkspace).not.toHaveBeenCalled();
     expect(openFileOutsideWorkspaces).toHaveBeenCalledWith('E:\\Downloads\\photo.png');
-    await vi.waitFor(() => expect(navigateRightTool).toHaveBeenCalledWith('files'));
+    expect(navigateRightTool).toHaveBeenCalledWith('files');
   });
 
   it('does not switch the panel and warns when the path cannot be parsed', async () => {
     openFileOutsideWorkspaces.mockResolvedValueOnce(false);
     config = { linkOpenMethod: 'panel' };
-    openFileByMethod('docs\\relative.md');
-    await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.any(String), 'warning'));
+    await openFileByMethod('docs\\relative.md');
+    expect(showToast).toHaveBeenCalledWith(expect.any(String), 'warning');
     expect(navigateRightTool).not.toHaveBeenCalled();
+  });
+
+  it('still opens the file when the path chain cannot be loaded (fallback read error)', async () => {
+    config = { linkOpenMethod: 'panel' };
+    trees = {};
+    ensureWorkspacePathLoaded.mockResolvedValueOnce(null);
+    await openFileByMethod('C:/ws/docs/missing.md');
+    expect(openFileForWorkspace).toHaveBeenCalledWith('ws1', 'C:/ws', 'docs/missing.md');
+    expect(navigateRightTool).toHaveBeenCalledWith('files');
   });
 });
 
@@ -257,57 +324,8 @@ describe('resolveMarkdownAssetRelative', () => {
   });
 });
 
-describe('revealWorkspaceDirectory', () => {
-  const dirTree = {
-    ws1: [
-      {
-        name: 'docs',
-        path: 'docs',
-        kind: 'directory',
-        children: [
-          {
-            name: 'analysis',
-            path: 'docs/analysis',
-            kind: 'directory',
-            children: [
-              {
-                name: 'adlo',
-                path: 'docs/analysis/adlo',
-                kind: 'directory',
-                children: [],
-              },
-            ],
-          },
-        ],
-      },
-      { name: 'README.md', path: 'README.md', kind: 'file', children: [] },
-    ],
-  };
-
-  it('expands and selects a known directory without opening a file', () => {
-    trees = dirTree;
-    config = { linkOpenMethod: 'panel' };
-    expect(revealWorkspaceDirectory('ws1', 'docs/analysis/adlo')).toBe(true);
-    expect(setFileTreePathExpanded).toHaveBeenCalledWith('ws1', 'docs', true);
-    expect(setFileTreePathExpanded).toHaveBeenCalledWith('ws1', 'docs/analysis', true);
-    expect(setFileTreeClickedNode).toHaveBeenCalledWith('ws1', 'docs/analysis/adlo', 'directory');
-    expect(openFileForWorkspace).not.toHaveBeenCalled();
-  });
-
-  it('returns false for files and unknown paths', () => {
-    trees = dirTree;
-    expect(revealWorkspaceDirectory('ws1', 'README.md')).toBe(false);
-    expect(revealWorkspaceDirectory('ws1', 'docs/missing')).toBe(false);
-    expect(revealWorkspaceDirectory('ws1', '')).toBe(false);
-    // 实现走 setFileTreePathExpanded 逐层展开：断言该函数未被调用，而非无关函数。
-    expect(setFileTreePathExpanded).not.toHaveBeenCalled();
-    expect(setFileTreeClickedNode).not.toHaveBeenCalled();
-    expect(requestFileTreeReveal).not.toHaveBeenCalled();
-  });
-});
-
 describe('openMarkdownFileLink', () => {
-  it('reveals a known directory link instead of reading it as a file', () => {
+  it('reveals a known directory link instead of reading it as a file', async () => {
     config = { linkOpenMethod: 'panel' };
     trees = {
       ws1: [
@@ -319,35 +337,55 @@ describe('openMarkdownFileLink', () => {
         },
       ],
     };
-    openMarkdownFileLink('ws1', 'a.md', 'docs/');
+    await openMarkdownFileLink('ws1', 'a.md', 'docs/');
+    expect(ensureWorkspacePathLoaded).toHaveBeenCalledWith('ws1', 'C:/ws', 'docs', 'any');
     expect(setFileTreeClickedNode).toHaveBeenCalledWith('ws1', 'docs', 'directory');
     expect(requestFileTreeReveal).toHaveBeenCalledWith('ws1', 'docs');
     expect(openFileForWorkspace).not.toHaveBeenCalled();
   });
 
-  it('opens a file link through the owning workspace', () => {
+  it('loads the path chain once and opens a file link through the owning workspace', async () => {
     config = { linkOpenMethod: 'panel' };
-    openMarkdownFileLink('ws1', 'docs/a.md', 'other.md');
+    trees = {
+      ws1: [
+        {
+          name: 'docs',
+          path: 'docs',
+          kind: 'directory',
+          children: [{ name: 'other.md', path: 'docs/other.md', kind: 'file', children: [] }],
+        },
+      ],
+    };
+    await openMarkdownFileLink('ws1', 'docs/a.md', 'other.md');
+    expect(ensureWorkspacePathLoaded).toHaveBeenCalledTimes(1);
+    expect(ensureWorkspacePathLoaded).toHaveBeenCalledWith('ws1', 'C:/ws', 'docs/other.md', 'any');
     expect(openFileForWorkspace).toHaveBeenCalledWith('ws1', 'C:/ws', 'docs/other.md');
     expect(setFileTreeClickedNode).toHaveBeenCalledWith('ws1', 'docs/other.md', 'file');
     expect(requestFileTreeReveal).toHaveBeenCalledWith('ws1', 'docs/other.md');
   });
 
-  it('reveals an unloaded directory-shaped link without reading it as a file', () => {
+  it('reveals an unloaded directory-shaped link without reading it as a file', async () => {
     config = { linkOpenMethod: 'panel' };
     trees = {};
-    openMarkdownFileLink('ws1', 'a.md', 'newdir/');
-    // 树未加载 → revealWorkspaceDirectory 为 false，但尾部分隔符表明是目录：
-    // 只做目录揭示，不调文件读取。
+    await openMarkdownFileLink('ws1', 'a.md', 'newdir/');
+    // 路径链加载失败 → 尾部分隔符表明是目录：只做目录揭示，不调文件读取。
     expect(setFileTreeClickedNode).toHaveBeenCalledWith('ws1', 'newdir', 'directory');
     expect(openFileForWorkspace).not.toHaveBeenCalled();
   });
 
-  it('still reveals as directory when the link carries a query string', () => {
+  it('still reveals as directory when the link carries a query string', async () => {
     config = { linkOpenMethod: 'panel' };
     trees = {};
-    openMarkdownFileLink('ws1', 'a.md', 'newdir/?raw=true');
+    await openMarkdownFileLink('ws1', 'a.md', 'newdir/?raw=true');
     expect(setFileTreeClickedNode).toHaveBeenCalledWith('ws1', 'newdir', 'directory');
     expect(openFileForWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('falls back to opening a missing file link so the read error is surfaced', async () => {
+    config = { linkOpenMethod: 'panel' };
+    trees = {};
+    await openMarkdownFileLink('ws1', 'a.md', 'missing.md');
+    expect(setFileTreeClickedNode).toHaveBeenCalledWith('ws1', 'missing.md', 'file');
+    expect(openFileForWorkspace).toHaveBeenCalledWith('ws1', 'C:/ws', 'missing.md');
   });
 });

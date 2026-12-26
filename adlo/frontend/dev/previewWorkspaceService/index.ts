@@ -835,6 +835,16 @@ const routes: Route[] = [
   },
   {
     method: 'GET',
+    pathname: makePath('/workspace/tree-children'),
+    handler: async (_req, _body, searchParams) => {
+      const rootPath = searchParams.get('rootPath');
+      if (!rootPath?.trim()) return fail('rootPath is required', 'INVALID_INPUT');
+      const relativePath = searchParams.get('relativePath') ?? '';
+      return ok(await files.listTreeChildren(rootPath, relativePath));
+    },
+  },
+  {
+    method: 'GET',
     pathname: makePath('/workspace/file'),
     handler: async (_req, _body, searchParams) => {
       const rootPath = searchParams.get('rootPath');
@@ -853,6 +863,24 @@ const routes: Route[] = [
       if (!rootPath?.trim() || !relativePath?.trim())
         return fail('rootPath and relativePath are required', 'INVALID_INPUT');
       return ok(await git.readChangePreview(rootPath, relativePath));
+    },
+  },
+  {
+    method: 'GET',
+    pathname: makePath('/workspace/search-file-names'),
+    handler: async (_req, _body, searchParams) => {
+      const rootPath = searchParams.get('rootPath');
+      const query = searchParams.get('query') ?? '';
+      if (!rootPath?.trim()) return fail('rootPath is required', 'INVALID_INPUT');
+      return ok(
+        await search.searchFileNames(
+          rootPath,
+          query,
+          parseWindow(searchParams),
+          normalizeFilter(parseFilterFromQuery(searchParams)),
+          searchParams.get('matchCase') === '1',
+        ),
+      );
     },
   },
   {

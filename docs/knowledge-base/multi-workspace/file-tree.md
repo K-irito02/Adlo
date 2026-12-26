@@ -148,7 +148,7 @@
 
 **问题**: 在已有自定义顺序的目录里新建文件夹/文件时，新项先出现在一个位置，后台刷新后又跳到另一个位置。
 
-**根因**: 前端乐观插入用 `name.localeCompare`（本地化拼音/大小写折叠序）重排同级节点，Rust 后端 `list_tree_inner` 用 `name.cmp`（UTF-8 字节序，即 Unicode 码点序）。两者在 `README.md` 与 `no-upstream-*.txt`、中文名称等场景顺序不同；`mergeCustomOrder` 用默认 fallback rank 定位新项，于是乐观树与刷新树算出的插入位置不同。浏览器回退预览服务与内存 mock 也各用了一份 `localeCompare`。
+**根因**: 前端乐观插入用 `name.localeCompare`（本地化拼音/大小写折叠序）重排同级节点，Rust 后端文件树遍历（现由 `list_tree_children` / `list_tree_complete` 共享）用 `name.cmp`（UTF-8 字节序，即 Unicode 码点序）。两者在 `README.md` 与 `no-upstream-*.txt`、中文名称等场景顺序不同；`mergeCustomOrder` 用默认 fallback rank 定位新项，于是乐观树与刷新树算出的插入位置不同。浏览器回退预览服务与内存 mock 也各用了一份 `localeCompare`。
 
 **解决方案**:
 - 共享比较器 `shared/workspaceTreeOrder.ts` 按目录优先 + Unicode 码点序实现，供乐观插入 `insertTreeNode`、mock 树与 preview 服务三处共用；Rust 后端序号是唯一真源。
