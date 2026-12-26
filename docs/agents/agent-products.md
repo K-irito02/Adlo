@@ -55,7 +55,7 @@ OpenCode 的 shell 工具在前台命令退出后会回收该调用派生的子�
 ## 编码陷阱（与产品无关）
 
 - `Get-Content` / `cat` 在 GBK 控制台会把 UTF-8 中文打成乱码，不要用它们读文本；一律用 `read` 工具。
-- `Select-String` / `Get-ChildItem` 带 `-Recurse` 不要依赖命令级拦截（各产品实况见上表），检索用 `grep` 工具，文件名用 `glob` / `git ls-files`，列目录用单层 `Get-ChildItem <dir>`。
+- `Select-String` / `Get-ChildItem` 带 `-Recurse` 不要依赖命令级拦截（各产品实况见上表），检索用 `grep` 工具，文件名用 `glob` / `git ls-files`，列目录用单层 `Get-ChildItem <dir>`。被 deny 时 `shell-deny-hint` 提示会直接给出替代示例：`grep`（pattern + path/include）、`read`（直接传文件路径）、`glob`/`git ls-files`、临时脚本 `write` 后 `node <file>`。
 
 ## OpenCode 禁止命令提示插件
 

@@ -197,7 +197,7 @@ pnpm run check:all        # 提交前与合并后都跑（含前端 check:full�
 
 - 只在自己的工作树、自己的分支提交；`git add` 前先 `git status`。
 - 格式：`type(scope): summary`，scope ∈ `core/frontend/rust/stores/browser/terminal/ipc/docs/deps/tooling`。
-- **提交后自动收口**：post-commit 把当前工作树分支的活动会话置 `done`；同分支继续提交代码前重新 `claim <name>`。
+- **提交后自动收口**：post-commit 把当前工作树分支的普通活动会话置 `done`；单提交后继续提交代码前重新 `claim <name>`。**多提交会话**（架构加深/审查收尾等）用 `claim <name> --keep-active` 登记 `keepActive: true`：post-commit / `auto-close` 跳过该会话并打印提示，不会在每次提交后关闭；结束时显式 `close <name> --status done|merged`（`worktree:align` / `push:both` 仍会收口）。
 - **禁止在分支工作树内写入多分支共享且被 git 跟踪的记忆/笔记类目录**（多分支并行必然冲突）。分支结论写入会话注册表 `notes` 或提交信息，长期记忆只在主工作树维护。
 
 ### 5.2 合并（主工作树执行，一次一个分支）
@@ -263,7 +263,7 @@ Windows 长路径导致 `worktree remove` 失败时见 [`references/troubleshoot
 
 位置 `$WT_ROOT/.sessions/<session>.json`（目录不存在先 `New-Item -ItemType Directory -Force`）；**只写自己的文件，永不改别人的**。工作树占用以“存在 `status: active`、目录相同且未 stale（文件 mtime 距今 < 24h）”为判据；stale 的他人 active claim 只打印 NOTE，不阻塞。
 
-登记/收口：`pnpm --dir adlo run worktree:session -- claim <name>` / `close <name> --status merged|done`；提交前 `check` 会拒绝分支不一致的活动会话。**自动收口**：post-commit / `worktree:align` / `push:both` 收口当前分支 / 对齐分支 / 已推送分支的活动登记（详见 `commands.md`）；提前放弃仍可手工 `close`。派发会提交的子代理时把登记 `owner` 交给它（仅 commit 设 `OPENCODE_SESSION_ID=<owner>`，或主代理提交），见 [subagent-commit.md](./references/subagent-commit.md)。
+登记/收口：`pnpm --dir adlo run worktree:session -- claim <name>`（多提交会话加 `--keep-active`，结束显式 close）/ `close <name> --status merged|done`；提交前 `check` 会拒绝分支不一致的活动会话。**自动收口**：post-commit / `worktree:align` / `push:both` 收口当前分支 / 对齐分支 / 已推送分支的活动登记（`--keep-active` 会话在 `auto-close` 中跳过；详见 `commands.md`）；提前放弃仍可手工 `close`。派发会提交的子代理时把登记 `owner` 交给它（仅 commit 设 `OPENCODE_SESSION_ID=<owner>`，或主代理提交），见 [subagent-commit.md](./references/subagent-commit.md)。
 
 ```json
 {
