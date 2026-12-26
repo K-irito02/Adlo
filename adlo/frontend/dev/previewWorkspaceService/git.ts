@@ -94,6 +94,32 @@ interface GitCapture {
   stderr: string;
 }
 
+/**
+ * 仓库定位环境变量：父子进程（git hook / 链接工作树）注入后会压过 `cwd`，
+ * 让预览服务的 git 命令误落到真实仓库。本列表与 Rust `git_command` 对齐
+ * （另含 `GIT_PREFIX`）。所有 `runGitCapture` 子进程统一剥离。
+ */
+const GIT_REPO_LOCATION_ENV_KEYS = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_COMMON_DIR',
+  'GIT_NAMESPACE',
+  'GIT_CEILING_DIRECTORIES',
+  'GIT_DISCOVERY_ACROSS_FILESYSTEM',
+  'GIT_PREFIX',
+] as const;
+
+function gitSpawnEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const key of GIT_REPO_LOCATION_ENV_KEYS) {
+    delete env[key];
+  }
+  return env;
+}
+
 async function runGitCapture(
   rootPath: string,
   args: string[],
@@ -101,7 +127,7 @@ async function runGitCapture(
 ): Promise<GitCapture | undefined> {
   const gitBin = await resolveGitBinary();
   return new Promise((resolve) => {
-    const child = spawn(gitBin, args, { cwd: rootPath, windowsHide: true });
+    const child = spawn(gitBin, args, { cwd: rootPath, windowsHide: true, env: gitSpawnEnv() });
     let stdout = '';
     let stderr = '';
     let timer: NodeJS.Timeout | undefined;

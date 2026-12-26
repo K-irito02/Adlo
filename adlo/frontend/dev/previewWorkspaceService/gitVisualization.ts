@@ -14,6 +14,32 @@ function normalizeUntilDate(until: string): string {
   return until;
 }
 
+/**
+ * Parses `git log --max-parents=0 --format=%aI` output into the earliest
+ * 4-digit ASCII year; malformed/blank lines are ignored. Returns null when
+ * there is no valid year (empty repo, git failure, timeout).
+ */
+export function parseFirstCommitYear(raw: string | undefined): number | null {
+  if (!raw) return null;
+  let earliest: number | null = null;
+  for (const line of raw.split(/\r?\n/)) {
+    const head = line.trim().slice(0, 4);
+    if (!/^\d{4}$/.test(head)) continue;
+    const year = parseInt(head, 10);
+    if (earliest === null || year < earliest) earliest = year;
+  }
+  return earliest;
+}
+
+/**
+ * Root commit year for the Git visualization year bounds, mirroring the Rust
+ * `adl_workspace::first_commit_year` (root commit, not latest commit).
+ */
+export async function handleFirstCommitYear(rootPath: string): Promise<number | null> {
+  const raw = await runGit(rootPath, ['log', '--max-parents=0', '--format=%aI', 'HEAD']);
+  return parseFirstCommitYear(raw);
+}
+
 /** Builds the `--since`/`--until` filter args shared by all git-vis handlers.
  *  Uses `--since=value` / `--until=value` single-arg format to match the
  *  Rust backend's `build_time_filter` in `helpers.rs`. */

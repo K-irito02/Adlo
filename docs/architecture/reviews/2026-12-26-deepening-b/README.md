@@ -13,13 +13,13 @@
 
 | # | 候选 | 强度 | 依赖类型 | 状态 |
 | --- | --- | --- | --- | --- |
-| 01 | `/env/status` 活动任务轮询复用依赖快照，不再每次全量探测（B-29） | Strong | in-process | 未开始 |
-| 02 | 安装归档流式写盘 + 校验，去掉无上限 `Vec<u8>` 与 async 线程同步写（B-31） | Strong | local-substitutable | 未开始 |
-| 03 | `first_commit_year` 取根提交年 + 统一 git 封装 + 浏览器预览补路由（B-43） | Strong | in-process | 未开始 |
+| 01 | `/env/status` 活动任务轮询复用依赖快照，不再每次全量探测（B-29） | Strong | in-process | 进行中（slot-2） |
+| 02 | 安装归档流式写盘 + 校验，去掉无上限 `Vec<u8>` 与 async 线程同步写（B-31） | Strong | local-substitutable | 进行中（slot-2） |
+| 03 | `first_commit_year` 取根提交年 + 统一 git 封装 + 浏览器预览补路由（B-43） | Strong | in-process | 进行中（slot-2） |
 
 状态取值：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）。
 
-> 2026-12-26 晚：Phase 1 扫描与 HTML 报告已生成并自检；等待用户选择候选（Q1）。
+> 2026-12-26 晚：Phase 1 扫描与 HTML 报告已生成并自检；用户选择 **A：全选 · 按推荐顺序 03 → 01 → 02（C3/B-43 → C1/B-29 → C2/B-31）**，台账对应项改 `scheduled`，进入 Phase 3（完成后自动核实验证）。
 
 ## 本轮范围与依据
 

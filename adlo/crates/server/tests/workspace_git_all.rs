@@ -340,6 +340,50 @@ async fn first_commit_year_in_git_repo_returns_year() {
     assert!(body["data"].as_i64().unwrap() >= 1970, "sane year: {body}");
 }
 
+fn git_at(dir: &std::path::Path, args: &[&str], date: Option<&str>) {
+    let mut command = std::process::Command::new("git");
+    command.args(args).current_dir(dir);
+    if let Some(date) = date {
+        command.env("GIT_AUTHOR_DATE", date).env("GIT_COMMITTER_DATE", date);
+    }
+    let output = command.output().expect("git should be available");
+    assert!(
+        output.status.success(),
+        "git {} failed: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// 回归：本用例断言年份边界取根提交年，而不是最新提交年（`--reverse --max-count=1`
+/// 先截断最新一条再反转，会得到 HEAD 年份）。
+#[tokio::test]
+async fn first_commit_year_returns_root_commit_year_not_latest() {
+    let state = state("git-vis-root-year").await;
+    let dir = temp_dir("first-year-root");
+    std::fs::create_dir_all(&dir).unwrap();
+    git_at(&dir, &["init"], None);
+    git_at(&dir, &["config", "user.email", "adl-tests@example.com"], None);
+    git_at(&dir, &["config", "user.name", "ADL Tests"], None);
+    std::fs::write(dir.join("a.txt"), "root\n").unwrap();
+    git_at(&dir, &["add", "."], None);
+    git_at(&dir, &["commit", "-m", "root"], Some("2020-03-04T05:06:07+00:00"));
+    std::fs::write(dir.join("b.txt"), "head\n").unwrap();
+    git_at(&dir, &["add", "."], None);
+    git_at(&dir, &["commit", "-m", "head"], Some("2026-06-07T08:09:10+00:00"));
+
+    let (status, body) = send_post(
+        state,
+        "/workspace/git-vis/first-commit-year",
+        Some(common::root_path_body(&dir)),
+    )
+    .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "body: {body}");
+    assert_eq!(body["ok"], true, "body: {body}");
+    assert_eq!(body["data"], 2020, "root commit year, not HEAD year: {body}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// POST /workspace/git-vis/code-evolution on a non-git dir returns an error.
 #[tokio::test]
 async fn code_evolution_non_git_dir_returns_error() {

@@ -20,7 +20,7 @@ pub use fs::{
 };
 pub use git::git_vis::{
     capture_branch_graph, capture_code_evolution, capture_commit_stats,
-    capture_contributor_modules, capture_file_hotspots,
+    capture_contributor_modules, capture_file_hotspots, first_commit_year,
 };
 pub use git::{
     capture_git_snapshot, capture_git_snapshot_async, commit, create_git_branch, discard_all,

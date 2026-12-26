@@ -1296,6 +1296,15 @@ const routes: Route[] = [
   },
   {
     method: 'GET',
+    pathname: makePath('/workspace/git-vis-first-commit-year'),
+    handler: async (_req, _body, searchParams) => {
+      const rootPath = searchParams.get('rootPath');
+      if (!rootPath?.trim()) return fail('rootPath is required', 'INVALID_INPUT');
+      return ok(await gitVis.handleFirstCommitYear(rootPath));
+    },
+  },
+  {
+    method: 'GET',
     pathname: makePath('/workspace/git-vis-branch-label-state'),
     handler: async () => ok(await readGitVisBranchLabelState(process.cwd())),
   },
