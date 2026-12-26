@@ -22,9 +22,9 @@ use std::io::Read;
 use std::path::Path;
 
 /// 单个 `.gitignore` 文件（`base_dir` 为其所在目录相对工作区根的路径，根为 `""`）。
-pub struct GitignoreRuleSet {
-    pub base_dir: String,
-    pub content: String,
+pub(crate) struct GitignoreRuleSet {
+    pub(crate) base_dir: String,
+    pub(crate) content: String,
 }
 
 #[derive(Clone)]
@@ -271,19 +271,22 @@ fn is_ignored_by_sets(sets: &[CompiledSet], relative_path: &str, is_dir: bool) -
 }
 
 /// 编译后的 `.gitignore` 链判定器（`is_ignored(相对路径, 是否目录)`）。
-pub struct GitignoreMatcher {
+#[cfg(test)]
+pub(crate) struct GitignoreMatcher {
     sets: Vec<CompiledSet>,
 }
 
+#[cfg(test)]
 impl GitignoreMatcher {
-    pub fn new(rule_sets: &[GitignoreRuleSet]) -> Self {
+    /// 编译给定规则链（根在前、深层在后由调用方排序）。
+    pub(crate) fn new(rule_sets: &[GitignoreRuleSet]) -> Self {
         let sets =
             rule_sets.iter().map(|set| CompiledSet::compile(&set.base_dir, &set.content)).collect();
         Self { sets }
     }
 
     /// 路径是否被忽略。父目录被排除后其下文件不可再被加回：先逐层判定祖先目录。
-    pub fn is_ignored(&self, relative_path: &str, is_dir: bool) -> bool {
+    pub(crate) fn is_ignored(&self, relative_path: &str, is_dir: bool) -> bool {
         is_ignored_by_sets(&self.sets, relative_path, is_dir)
     }
 }

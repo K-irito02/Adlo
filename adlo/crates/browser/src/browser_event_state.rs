@@ -7,24 +7,28 @@ use std::time::{Duration, Instant};
 /// Per-tab dedup window for `browser-url-changed` emitted from `on_navigation`.
 pub(crate) const URL_EMIT_DEDUP_WINDOW: Duration = Duration::from_secs(4);
 /// Per-tab dedup window for meta (title/favicon/url) emissions.
+#[cfg(any(windows, test))]
 pub(crate) const META_DEDUP_WINDOW: Duration = Duration::from_secs(2);
 /// Per-tab dedup window for `HistoryChanged` URL emissions.
+#[cfg(any(windows, test))]
 pub(crate) const HISTORY_DEDUP_WINDOW: Duration = Duration::from_millis(500);
 /// Global maximum number of cached favicon entries across all tabs (FIFO).
+#[cfg(any(windows, test))]
 pub(crate) const FAVICON_CACHE_CAPACITY: usize = 256;
 
 /// Emitted browser metadata tuple returned after per-tab dedup accepts it.
+#[cfg(any(windows, test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MetaEvent {
-    pub title: String,
-    pub favicon: String,
-    pub url: String,
+pub(crate) struct MetaEvent {
+    pub(crate) title: String,
+    pub(crate) favicon: String,
+    pub(crate) url: String,
 }
 
 /// Per-tab browser event dedup state and favicon cache, testable with an
 /// injected clock. A single mutex guards the whole ledger in production.
 #[derive(Default)]
-pub struct EventLedger {
+pub(crate) struct EventLedger {
     tabs: HashMap<String, TabEventState>,
     favicon_order: VecDeque<(String, String)>,
     favicon_total: usize,
@@ -33,7 +37,9 @@ pub struct EventLedger {
 #[derive(Default)]
 struct TabEventState {
     last_url: Option<(String, Instant)>,
+    #[cfg(any(windows, test))]
     last_meta: Option<(String, String, String, Instant)>,
+    #[cfg(any(windows, test))]
     last_history: Option<(String, Instant)>,
     favicons: HashMap<String, String>,
 }
@@ -58,6 +64,7 @@ impl EventLedger {
         true
     }
 
+    #[cfg(any(windows, test))]
     fn should_emit_meta_for_state(
         state: &mut TabEventState,
         url: &str,
@@ -83,6 +90,7 @@ impl EventLedger {
 
     /// Returns true when a meta tuple for `tab_id` is non-empty and outside
     /// its 2s dedup window, then records the tuple.
+    #[cfg(any(windows, test))]
     pub(crate) fn should_emit_meta(
         &mut self,
         tab_id: &str,
@@ -100,6 +108,7 @@ impl EventLedger {
 
     /// Resolves the tab's cached favicon for `url`, applies the meta dedup
     /// check and records the emission under one ledger lock.
+    #[cfg(any(windows, test))]
     pub(crate) fn meta_event_with_cached_favicon(
         &mut self,
         tab_id: &str,
@@ -124,6 +133,7 @@ impl EventLedger {
 
     /// Caches a favicon URI for `tab_id`/`url` and returns whether it changed;
     /// evicts the oldest global entry when the 256-entry cap is exceeded.
+    #[cfg(any(windows, test))]
     pub(crate) fn remember_favicon(&mut self, tab_id: &str, url: &str, favicon: &str) -> bool {
         if url.is_empty() {
             return false;
@@ -148,6 +158,7 @@ impl EventLedger {
         true
     }
 
+    #[cfg(any(windows, test))]
     fn evict_favicons_over_capacity(&mut self) {
         while self.favicon_total > FAVICON_CACHE_CAPACITY {
             let Some((old_tab, old_url)) = self.favicon_order.pop_front() else {
@@ -163,6 +174,7 @@ impl EventLedger {
 
     /// Returns true when a history URL for `tab_id` is outside its 500ms dedup
     /// window and records it.
+    #[cfg(any(windows, test))]
     pub(crate) fn should_emit_history_changed(
         &mut self,
         tab_id: &str,

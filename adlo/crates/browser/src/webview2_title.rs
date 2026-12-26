@@ -1,8 +1,9 @@
 //! WebView2 DocumentTitleChanged handler (Method 3).
 //!
 //! Native title change detection via WebView2's DocumentTitleChanged event.
-//! Reads cached favicon from `webview2_message::shared::FAVICON_CACHE` and emits
-//! a meta event with (title, favicon, url).
+//! Resolves the per-tab cached favicon and meta dedup through
+//! `browser_event_state::meta_event_with_cached_favicon` and emits a meta event
+//! with (title, favicon, url).
 
 #[cfg(windows)]
 mod imp {

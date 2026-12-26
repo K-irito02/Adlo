@@ -616,7 +616,8 @@ mod search_walker_tests {
 
     fn unique_tmp_dir(prefix: &str) -> PathBuf {
         let id = SWK_SEQ.fetch_add(1, Ordering::SeqCst);
-        let path = std::env::temp_dir().join(format!("search-walker-{prefix}-{id}"));
+        let path = std::env::temp_dir()
+            .join(format!("search-walker-{prefix}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).expect("temp dir creation should succeed");
         path
@@ -700,6 +701,63 @@ mod search_walker_tests {
             page.hits.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(),
             vec!["sub/keep.log"]
         );
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn early_stop_does_not_traverse_remaining_directories() {
+        let tmp = unique_tmp_dir("early-stop");
+        for dir in ["one", "two"] {
+            fs::create_dir_all(tmp.join(dir)).unwrap();
+            fs::write(tmp.join(dir).join("hit.txt"), b"needle\nneedle\n").unwrap();
+        }
+        let mut observer = CountingWalkObserver::default();
+        let page = SearchRun::new(
+            &tmp,
+            "needle",
+            SearchWindow::clamped(0, 1),
+            &SearchFilter::default(),
+            &mut observer,
+        )
+        .run(&|| false)
+        .unwrap();
+        assert_eq!(page.hits.len(), 1);
+        assert!(page.has_more);
+        assert_eq!(
+            observer.stats.read_dirs, 2,
+            "root + first directory only: {:?}",
+            observer.read_dirs
+        );
+        assert_eq!(observer.stats.scanned_files, 1, "must stop in first matching file");
+        let child_dirs_read = observer
+            .read_dirs
+            .iter()
+            .filter(|p| p.file_name().is_some_and(|n| n == "one" || n == "two"))
+            .count();
+        assert_eq!(child_dirs_read, 1, "second directory must not be read");
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn miss_query_returns_empty_page_without_has_more() {
+        let tmp = unique_tmp_dir("miss-empty");
+        fs::create_dir_all(tmp.join("sub")).unwrap();
+        fs::write(tmp.join("a.txt"), b"alpha\nbeta\n").unwrap();
+        fs::write(tmp.join("sub").join("b.txt"), b"gamma\n").unwrap();
+        let mut observer = CountingWalkObserver::default();
+        let page = SearchRun::new(
+            &tmp,
+            "definitely-not-present",
+            SearchWindow::default(),
+            &SearchFilter::default(),
+            &mut observer,
+        )
+        .run(&|| false)
+        .unwrap();
+        assert!(page.hits.is_empty());
+        assert!(!page.has_more);
+        assert_eq!(observer.stats.read_dirs, 2);
+        assert_eq!(observer.stats.scanned_files, 2);
         cleanup(&tmp);
     }
 

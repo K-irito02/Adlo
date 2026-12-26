@@ -15,7 +15,7 @@ use crate::ServerState;
 use crate::ipc;
 use adl_errors::AppError;
 use adl_plugin::{
-    CapabilityId, ContentScriptDecision, InstalledPlugin, PluginRegistry, PluginStatus,
+    CapabilityId, ContentScriptDecision, InstalledPlugin, PluginRegistry, PluginStatus, SkipReason,
     read_plugin_asset, wrap_for_eval,
 };
 
@@ -510,9 +510,19 @@ pub async fn content_scripts(
     let result = run_blocking(move || {
         let registry = registry(&state)?;
         let env = adl_plugin::HostEnv { language: &language, theme: &theme };
+        // 多 id 批量请求按 id 隔离失败（陈旧激活 id / 清单损坏不能拖垮同标签页其它
+        // 已激活插件）；单元素 ids 保留既有显式查询的错误映射（如未知 id → 404）。
+        let isolate_batch_failures = parsed.ids.len() > 1;
         let mut decisions = Vec::with_capacity(parsed.ids.len());
         for id in &parsed.ids {
-            decisions.push((id.clone(), registry.content_scripts_for(id, &parsed.url)?));
+            match registry.content_scripts_for(id, &parsed.url) {
+                Ok(decision) => decisions.push((id.clone(), decision)),
+                Err(error) if isolate_batch_failures => {
+                    tracing::warn!(plugin = %id, error = %error, "批量内容脚本判定失败，跳过该插件");
+                    decisions.push((id.clone(), ContentScriptDecision::Skipped(SkipReason::Broken)));
+                },
+                Err(error) => return Err(error),
+            }
         }
         let mut budget = 0usize;
         let plugins: Vec<serde_json::Value> = decisions

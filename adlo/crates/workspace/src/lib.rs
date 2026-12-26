@@ -29,7 +29,6 @@ pub use git::{
     pull_ff_only, push, remove_worktree, sibling_worktree_dir, stage_all, stage_file,
     switch_git_branch, unstage_all, unstage_file, worktree_for_branch,
 };
-pub use gitignore::{GitignoreMatcher, GitignoreRuleSet};
 pub use preview::read_change_preview;
 pub use search::{
     MAX_SEARCH_RESULTS, MAX_SEARCH_RESULTS_HARD_CAP, MAX_SEARCH_RESULTS_UNLIMITED, SearchFilter,

@@ -648,6 +648,40 @@ async fn content_scripts_only_evaluate_requested_ids_in_order() {
 }
 
 #[tokio::test]
+async fn content_scripts_batch_isolates_unknown_plugin_failures() {
+    let state = state().await;
+    let source = write_content_plugin_dir("dev.example.a", r#"["*://*/*"]"#, "");
+    install_ready_with(
+        state.clone(),
+        "dev.example.a",
+        &source,
+        &["panel.ui", "browser.contentScript"],
+    )
+    .await;
+
+    let (status, body) = send(
+        state,
+        Method::POST,
+        "/plugin/content-scripts",
+        Some(json!({
+            "url": "https://example.com/page",
+            "ids": ["dev.example.missing", "dev.example.a"]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "batch must isolate stale/missing id: {body}");
+    let plugins = body["data"]["plugins"].as_array().unwrap();
+    assert_eq!(plugins.len(), 2, "{body}");
+    assert_eq!(plugins[0]["id"], json!("dev.example.missing"));
+    assert_eq!(plugins[0]["injected"], json!(false));
+    assert_eq!(plugins[0]["reason"], json!("SCRIPT_UNREADABLE"));
+    assert_eq!(plugins[0]["evals"], json!([]));
+    assert_eq!(plugins[1]["id"], json!("dev.example.a"));
+    assert_eq!(plugins[1]["injected"], json!(true));
+    assert_eq!(plugins[1]["evals"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn content_scripts_require_the_grant() {
     let state = state().await;
     let source = write_content_plugin_dir("dev.example.demo", r#"["*://*/*"]"#, "");

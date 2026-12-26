@@ -129,6 +129,34 @@ fn retain_live_active(
     });
 }
 
+/// 一次内容脚本判定的结果（注入条目 + 跳过说明）。
+type FetchedEvals = (Vec<(String, Vec<String>)>, Vec<SkippedPlugin>);
+
+/// 读取标签页当前 URL；WebView 已销毁或 URL 不可读时返回 `None`。
+fn current_webview_url(app: &tauri::AppHandle, label: &str) -> Option<String> {
+    app.get_webview(label)?.url().ok().map(|url| url.to_string())
+}
+
+/// await 之后当前页面 URL 是否仍与被请求的页面一致。
+fn url_still_matches(current: Option<&str>, expected: &str) -> bool {
+    current.is_some_and(|current| current == expected)
+}
+
+/// 在抓取返回后复核页面未导航，避免把旧页面的注入结果落到新文档。
+async fn fetch_evals_for_current_page<F, Fut, C>(
+    page_url: &str,
+    fetch: F,
+    current_url: C,
+) -> Result<Option<FetchedEvals>, AppError>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<FetchedEvals, AppError>>,
+    C: FnOnce() -> Option<String>,
+{
+    let fetched = fetch().await?;
+    if url_still_matches(current_url().as_deref(), page_url) { Ok(Some(fetched)) } else { Ok(None) }
+}
+
 /// 向 ad-server 询问「这个 URL 该注入哪些插件脚本」。
 ///
 /// 返回每个插件的 `(id, eval 列表)`；未注入的插件在 `skipped` 里带原因。
@@ -136,7 +164,7 @@ async fn fetch_evals(
     base_url: &str,
     plugin_ids: &[String],
     page_url: &str,
-) -> Result<(Vec<(String, Vec<String>)>, Vec<SkippedPlugin>), AppError> {
+) -> Result<FetchedEvals, AppError> {
     let body = content_scripts_body(page_url, plugin_ids);
     let response = http_client()?
         .post(format!("{base_url}/plugin/content-scripts"))
@@ -250,8 +278,18 @@ pub(crate) fn inject_for_page(app: tauri::AppHandle, label: String, tab_id: Stri
             tracing::debug!("ad-server 未就绪，跳过插件内容脚本注入");
             return;
         };
-        let (mut evals, mut skipped) = match fetch_evals(&base_url, &plan.ids, &plan.url).await {
-            Ok(result) => result,
+        let (mut evals, mut skipped) = match fetch_evals_for_current_page(
+            &plan.url,
+            || fetch_evals(&base_url, &plan.ids, &plan.url),
+            || current_webview_url(&app, &label),
+        )
+        .await
+        {
+            Ok(Some(result)) => result,
+            Ok(None) => {
+                tracing::debug!(tab = %plan.tab_id, url = %plan.url, "标签页在抓取期间已导航，丢弃自动注入结果");
+                return;
+            },
             Err(error) => {
                 tracing::warn!(error = %error, "获取插件内容脚本失败");
                 return;
@@ -312,7 +350,13 @@ async fn inject_content(
     }
     .ok_or_else(|| AppError::Internal("ad-server 未就绪，无法判定内容脚本".to_string()))?;
 
-    let (evals, skipped) = fetch_evals(&base_url, std::slice::from_ref(&plugin_id), &url).await?;
+    let (evals, skipped) = fetch_evals_for_current_page(
+        &url,
+        || fetch_evals(&base_url, std::slice::from_ref(&plugin_id), &url),
+        || current_webview_url(&app, &label),
+    )
+    .await?
+    .ok_or_else(|| AppError::InvalidInput("当前页面已导航，内容脚本注入已取消".to_string()))?;
     let dispatched = apply_evals(&app, &label, &evals);
     Ok(InjectionReport { tab_id, url, dispatched, skipped })
 }
@@ -368,8 +412,13 @@ async fn toggle_activation(
             state.ad_server.base_url()
         }
         .ok_or_else(|| AppError::Internal("ad-server 未就绪".to_string()))?;
-        let (evals, skipped) =
-            fetch_evals(&base_url, std::slice::from_ref(&plugin_id), &url).await?;
+        let (evals, skipped) = fetch_evals_for_current_page(
+            &url,
+            || fetch_evals(&base_url, std::slice::from_ref(&plugin_id), &url),
+            || current_webview_url(&app, &label),
+        )
+        .await?
+        .ok_or_else(|| AppError::InvalidInput("当前页面已导航，无法激活插件".to_string()))?;
         // 内核拒绝时不能只点亮图标：把 skipped 的原因翻译成用户能懂的报错，
         // 否则界面显示已激活、页面却毫无变化。
         ensure_activation_allowed(&plugin_id, &evals, &skipped)?;
@@ -768,6 +817,41 @@ mod tests {
         assert_eq!(skipped[1].id, "dev.example.b");
         assert_eq!(skipped[1].reason, "NOT_ACTIVATED");
         assert!(checks.borrow().iter().all(|(_, tab)| tab == "tab-race"));
+    }
+
+    #[tokio::test]
+    async fn fetch_for_current_page_discards_result_after_navigation() {
+        let fetched: FetchedEvals =
+            (vec![("dev.example.a".to_string(), vec!["void 0;".to_string()])], Vec::new());
+        let calls = std::cell::Cell::new(0usize);
+        let navigated = fetch_evals_for_current_page(
+            "https://a.test/page",
+            || async {
+                calls.set(calls.get() + 1);
+                Ok::<FetchedEvals, AppError>(fetched.clone())
+            },
+            || Some("https://b.test/other".to_string()),
+        )
+        .await
+        .unwrap();
+        assert!(navigated.is_none(), "navigation during fetch must discard fetched evals");
+        assert_eq!(calls.get(), 1);
+        let kept = fetch_evals_for_current_page(
+            "https://a.test/page",
+            || async { Ok::<FetchedEvals, AppError>(fetched.clone()) },
+            || Some("https://a.test/page".to_string()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(kept.map(|(evals, _)| evals.len()), Some(1));
+        let gone = fetch_evals_for_current_page(
+            "https://a.test/page",
+            || async { Ok::<FetchedEvals, AppError>(fetched.clone()) },
+            || None,
+        )
+        .await
+        .unwrap();
+        assert!(gone.is_none(), "unreadable/missing webview must discard fetched evals");
     }
 
     #[test]

@@ -3,11 +3,12 @@
 //! Native favicon detection via WebView2's FaviconChanged event
 //! (requires ICoreWebView2_15, SDK 1.0.2950+).
 //!
-//! Caches the favicon URI in `FAVICON_CACHE`. The DocumentTitleChanged
-//! handler (in `webview2_title`) reads from `FAVICON_CACHE` and emits
-//! with the title. Additionally, when a favicon arrives late (after the
-//! title event already fired), this handler re-emits a meta with the
-//! current document title so the late favicon isn't dropped.
+//! Caches the favicon URI per tab via `crate::browser_event_state::remember_favicon`
+//! (EventLedger). The DocumentTitleChanged handler (in `webview2_title`) resolves
+//! the cached favicon and emits with the title under the same ledger lock.
+//! Additionally, when a favicon arrives late (after the title event already fired),
+//! this handler re-emits a meta with the current document title so the late favicon
+//! isn't dropped.
 
 #[cfg(windows)]
 mod imp {
@@ -26,11 +27,11 @@ mod imp {
 
     /// FaviconChanged 事件处理逻辑（从闭包提取为自由函数，降低嵌套深度）。
     ///
-    /// 获取 favicon URI 和页面 URL，缓存到 `FAVICON_CACHE` 并递增计数器。
+    /// 获取 favicon URI 和页面 URL，经 per-tab `browser_event_state` 缓存并递增计数器。
     /// 计时序修复：favicon（尤其 bilibili/runoob 等站点）常在 DocumentTitleChanged
     /// 之后才可达；若仅靠 Method 3（标题事件）读缓存的那一次发射，晚期到达的
     /// favicon 会被丢弃。故缓存到「新」favicon 时，这里读取当前 document title
-    /// 并用该 favicon 补发一次 meta（配合全局去重，避免刷屏）。
+    /// 并用该 favicon 补发一次 meta（配合 per-tab 去重，避免刷屏）。
     /// 所有错误路径均静默返回 `Ok(())`，因为 favicon 检测是尽力而为的增强功能。
     fn handle_favicon_changed(
         sender: Option<ICoreWebView2>,
