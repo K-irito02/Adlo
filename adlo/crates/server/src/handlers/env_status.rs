@@ -18,7 +18,7 @@ use super::env::{EnvStatus, NetprobeState, cache_get, cache_peek, cache_put_at, 
 /// `/env/status` 响应缓存（值 + 最近时间戳）；由 `env.rs` 持有，经本 module 与 `env.rs` 的 cache_* 助手读写。
 type StatusCache = tokio::sync::Mutex<Option<(Instant, Value)>>;
 
-/// 除 `task` 之外的完整状态字段（探测 port 的返回值）。
+/// 除 `task`（与派生的 `dshReady`）之外的探测状态字段（探测 port 的返回值）。
 pub(super) struct StatusSections {
     pub(super) node: DependencyState,
     pub(super) git: DependencyState,
@@ -75,13 +75,8 @@ pub(super) fn overlay_task(
     Ok(())
 }
 
-fn has_task_snapshot(value: &Value) -> bool {
-    value.as_object().is_some_and(|object| object.contains_key("task"))
-}
-
-/// 状态视图入口：运行中 + 缓存已有 `task` 字段（生产写入完整 `EnvStatus`）时只覆盖
-/// 新鲜 `task`（0 探测）；否则探测一次并写回（运行中写“已过期”时间戳），空闲保持
-/// 2s TTL 语义。
+/// 状态视图入口：运行中命中缓存时只覆盖新鲜 `task`（0 探测）；缓存为空时探测
+/// 一次并写回（运行中写“已过期”时间戳），空闲保持 2s TTL 语义。
 pub(super) async fn resolve(
     cache: &StatusCache,
     ttl: Duration,
@@ -94,13 +89,9 @@ pub(super) async fn resolve(
     let cached = if running { cache_peek(cache).await } else { cache_get(cache, ttl).await };
     if let Some(mut cached) = cached {
         if running {
-            if has_task_snapshot(&cached) {
-                overlay_task(&mut cached, snapshot.as_ref())?;
-                return Ok(cached);
-            }
-        } else {
-            return Ok(cached);
+            overlay_task(&mut cached, snapshot.as_ref())?;
         }
+        return Ok(cached);
     }
 
     let sections = probe.detect(running).await?;
@@ -258,21 +249,6 @@ mod tests {
             guard.as_ref().map(|(at, _)| *at).expect("cache kept")
         };
         assert_eq!(before, after, "warm running reuse must not rewrite cache");
-        task.finish();
-    }
-
-    #[tokio::test]
-    async fn incomplete_cache_entry_is_treated_as_cold_while_running() {
-        let cache = StatusCache::new(None);
-        cache_put_at(&cache, Instant::now(), serde_json::json!({ "stale": true })).await;
-        let task = ProgressTask::new();
-        assert!(task.begin_with("env-node-install", "node 22.14.0", false));
-        let (probe, calls) = CountingProbe::new(true);
-
-        let value = resolve(&cache, TTL, &task, &probe).await.unwrap();
-        assert_eq!(calls.load(Ordering::SeqCst), 1, "partial cache must not be reused");
-        assert_eq!(value["node"]["meetsBaseline"], true);
-        assert_eq!(value["task"]["kind"], "env-node-install");
         task.finish();
     }
 }

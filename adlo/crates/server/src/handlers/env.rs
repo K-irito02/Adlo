@@ -166,17 +166,18 @@ pub async fn wsl_detect() -> impl IntoResponse {
     ipc::to_response(result)
 }
 
-/// GET `/env/status` — full environment snapshot. Detection runs live (cheap
-/// `spawn_blocking` probes) but the serialized response is cached for
-/// [`STATUS_CACHE_TTL`] and the registry probe never uses the 30s transfer
-/// timeout; install/uninstall progress polling therefore never waits on the
-/// network.
+/// GET `/env/status` — environment snapshot.
+///
+/// 空闲路径：live 探测（cheap `spawn_blocking` probes）后按 [`STATUS_CACHE_TTL`]
+/// 缓存，registry 探测不使用 30s 传输超时。活动任务期间：复用最近一次依赖快照并
+/// 只覆盖最新 `task`（不探测、不触网），冷缓存才探测一次；任务结束由 `RunGuard`
+/// 失效缓存。
 pub async fn status(State(state): State<ServerState>) -> impl IntoResponse {
     let result = status_inner(&state).await;
     ipc::to_response(result)
 }
 
-/// `/env/status` 响应缓存 TTL（前端安装期间 3s 轮询，2s 内重复请求直接复用）。
+/// 空闲路径 `/env/status` 响应缓存 TTL（2s）；活动任务期间走忽略 TTL 的 peek 复用。
 const STATUS_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(2);
 /// registry 探测请求超时：轮询端点绝不能等共享 client 的 30s。
 const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);

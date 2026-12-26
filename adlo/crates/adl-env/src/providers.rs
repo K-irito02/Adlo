@@ -205,7 +205,9 @@ async fn download_to_sink<W: tokio::io::AsyncWrite + Unpin>(
 pub(crate) type SourceFetchFuture<T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send>>;
 
 /// Details from trying an installer's candidate download sources.
-/// `cancelled` marks an early exit before all candidates were tried.
+/// `cancelled` marks that the attempt was cancelled: either an early exit
+/// before all candidates were tried, or cancellation observed while/after the
+/// last candidate failed.
 #[derive(Debug)]
 pub(crate) struct SourceAttemptFailure {
     pub errors: Vec<String>,
