@@ -290,6 +290,22 @@ describe('terminalSlice', () => {
     );
   });
 
+  it('center chooser setters write through to independent registry keys', () => {
+    window.localStorage.clear();
+    const { get } = createMockStore();
+    get().setShellSelectorProfile('bash');
+    get().setCenterTerminalProfile('cmd');
+    get().setCenterTerminalWorkspaceId('ws-9');
+    flushCrossSliceWrites();
+    expect(get().centerTerminalProfile).toBe('cmd');
+    expect(get().centerTerminalWorkspaceId).toBe('ws-9');
+    expect(get().shellSelectorProfile).toBe('bash');
+    expect(window.localStorage.getItem('adl:terminal.centerProfile')).toBe(JSON.stringify('cmd'));
+    expect(window.localStorage.getItem('adl:terminal.centerWorkspaceId')).toBe(
+      JSON.stringify('ws-9'),
+    );
+  });
+
   it('setDefaultTerminalProfile writes through to the registry key', () => {
     window.localStorage.clear();
     const { get } = createMockStore();
@@ -427,10 +443,12 @@ describe('terminalSlice WSL profiles', () => {
     next().setWorkspaceDefaultTerminalProfile('ws-1', 'wsl:Ubuntu 24.04');
     next().setWorkspaceDefaultTerminalProfile('ws-2', 'bash');
     next().setShellSelectorProfile('wsl:Ubuntu 24.04');
+    next().setCenterTerminalProfile('wsl:Ubuntu 24.04');
     next().setWslProfileInjected('Ubuntu 24.04', 2, false);
     expect(next().injectedWslProfiles).toEqual([]);
     expect(next().defaultTerminalProfile).toBe('powershell');
     expect(next().shellSelectorProfile).toBe('powershell');
+    expect(next().centerTerminalProfile).toBe('powershell');
     expect(next().workspaceDefaultProfiles).toEqual({ 'ws-1': 'powershell', 'ws-2': 'bash' });
     flushCrossSliceWrites();
     expect(window.localStorage.getItem('adl:terminal.injectedWslProfiles')).toBe('[]');
@@ -438,6 +456,9 @@ describe('terminalSlice WSL profiles', () => {
       JSON.stringify('powershell'),
     );
     expect(window.localStorage.getItem('adl:terminal.shellSelectorProfile')).toBe(
+      JSON.stringify('powershell'),
+    );
+    expect(window.localStorage.getItem('adl:terminal.centerProfile')).toBe(
       JSON.stringify('powershell'),
     );
     expect(window.localStorage.getItem('adl:terminal.workspaceDefaultProfiles')).toBe(
@@ -522,12 +543,14 @@ describe('terminalSlice WSL profiles', () => {
     next().setWorkspaceDefaultTerminalProfile('ws-1', 'wsl:Ubuntu 20.04');
     next().setWorkspaceDefaultTerminalProfile('ws-2', 'bash');
     next().setShellSelectorProfile('wsl:Ubuntu 20.04');
+    next().setCenterTerminalProfile('wsl:Ubuntu 20.04');
 
     next().resetTerminalGroup();
     expect(next().injectedWslProfiles).toEqual([]);
     expect(next().wslDetectionResult).toBeNull();
     expect(next().defaultTerminalProfile).toBe('powershell');
     expect(next().shellSelectorProfile).toBe('powershell');
+    expect(next().centerTerminalProfile).toBe('powershell');
     expect(next().workspaceDefaultProfiles).toEqual({ 'ws-1': 'powershell', 'ws-2': 'bash' });
     expect(next().terminalWslResetToken).toBe(1);
     flushCrossSliceWrites();
@@ -544,11 +567,13 @@ describe('terminalSlice WSL profiles', () => {
     next().setWorkspaceDefaultTerminalProfile('ws-1', 'wsl:Ubuntu 20.04');
     next().setWorkspaceDefaultTerminalProfile('ws-2', 'bash');
     next().setShellSelectorProfile('wsl:Ubuntu 20.04');
+    next().setCenterTerminalProfile('wsl:Ubuntu 20.04');
 
     next().removeInjectedWslProfile('Ubuntu 20.04');
     expect(next().injectedWslProfiles).toEqual([]);
     expect(next().defaultTerminalProfile).toBe('powershell');
     expect(next().shellSelectorProfile).toBe('powershell');
+    expect(next().centerTerminalProfile).toBe('powershell');
     expect(next().workspaceDefaultProfiles).toEqual({ 'ws-1': 'powershell', 'ws-2': 'bash' });
     flushCrossSliceWrites();
     expect(window.localStorage.getItem('adl:terminal.defaultProfile')).toBe(

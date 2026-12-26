@@ -58,6 +58,22 @@ fn within_rich_cap(code: u32) -> bool {
     raw::size(code).is_some_and(|n| n.get() <= MAX_RICH_PAYLOAD_BYTES)
 }
 
+/// 终端 OSC 52 桥：读取系统剪贴板的纯文本（CF_UNICODETEXT）。
+/// 返回 `Ok(None)` 表示当前剪贴板没有文本格式；空文本返回 `Ok(Some(""))`；
+/// 打开/读取失败返回 `Err`（供协议层映射为剪贴板错误结果）。
+pub fn read_text_from_clipboard() -> Result<Option<String>, AppError> {
+    let _clip = Clipboard::new_attempts(5)
+        .map_err(|e| AppError::Io(format!("clipboard open failed: {e}")))?;
+    if !formats::Unicode.is_format_avail() {
+        return Ok(None);
+    }
+    let mut text = String::new();
+    formats::Unicode
+        .read_clipboard(&mut text)
+        .map_err(|e| AppError::Io(format!("clipboard text read failed: {e}")))?;
+    Ok(Some(text))
+}
+
 /// 读取当前剪贴板序号（`GetClipboardSequenceNumber`），供监听线程做一致性判据。
 /// 序号不可用时返回 `None`（此时一致性判据自动跳过，不影响捕获）。
 pub(crate) fn current_seq() -> Option<u32> {

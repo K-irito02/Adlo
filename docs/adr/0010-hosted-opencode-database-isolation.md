@@ -116,3 +116,7 @@ wrapper 满足上游 curl 安装法的 home/execPath 约束；`OPENCODE_DISABLE_
 - 宿主托管环境不再写入 `OPENCODE_DISABLE_AUTOUPDATE`（所有包线一致），恢复上游后台更新检查/通知；用户自己在环境中设置的该变量按普通继承值保留，不再被强制覆盖。
 - `is_forced_managed_key` 只保留 `XDG_DATA_HOME` / `XDG_STATE_HOME`；该键移出强制托管键集合。
 - 2.x 的 `OPENCODE_TEST_HOME`、`XDG_CONFIG_HOME`、`XDG_CACHE_HOME`、`OPENCODE_GIT_BASH_PATH` 与 live exe `/update` 对账链路保持不变；手动 `/update` 仍经 live exe 对账导入。
+
+## 修订（2026-12-26，WSL 会话）
+
+WSL 发行版终端无法直接继承 Windows PATH 与环境变量：当宿主托管生效时，受管 WSL 启动包装在发行版内前置托管目录并启动 `opencode`（2.x 仍强制 `--standalone`），将托管环境变量经 `WSLENV` 透传给 Windows 进程；非强制环境变量仅在发行版内未设置/为空时导出以保留用户 Linux 值，强制隔离变量（`XDG_*`）仍覆盖；宿主托管未生效时不改动发行版 PATH 与既有文件。详见 [ADR-0068](./0068-wsl-hosted-cli-launch.md)。

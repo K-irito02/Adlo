@@ -74,11 +74,14 @@ function applyPaneChange(
 
 const initialTerminalTabs: TerminalTabState[] = [];
 
-/** 复位匹配的 WSL profile 引用（default / workspace / shell 选择器）并落盘。 */
+/** 复位匹配的 WSL profile 引用（默认 / 工作区 / 右侧面板选择器 / 中心新建选择器）并落盘。 */
 function clearWslProfileReferences(
   state: Pick<
     StoreState,
-    'defaultTerminalProfile' | 'shellSelectorProfile' | 'workspaceDefaultProfiles'
+    | 'defaultTerminalProfile'
+    | 'shellSelectorProfile'
+    | 'centerTerminalProfile'
+    | 'workspaceDefaultProfiles'
   >,
   shouldReset: (profile: TerminalProfile) => boolean,
 ): Partial<StoreState> {
@@ -90,6 +93,10 @@ function clearWslProfileReferences(
   if (shouldReset(state.shellSelectorProfile)) {
     persist('adl:terminal.shellSelectorProfile', 'powershell');
     patch.shellSelectorProfile = 'powershell';
+  }
+  if (shouldReset(state.centerTerminalProfile)) {
+    persist('adl:terminal.centerProfile', 'powershell');
+    patch.centerTerminalProfile = 'powershell';
   }
   const resettled: Record<string, TerminalProfile> = {};
   let workspaceChanged = false;
@@ -180,6 +187,12 @@ export interface TerminalSlice {
   setTerminalFontSize: (size: number) => void;
   shellSelectorProfile: TerminalProfile;
   setShellSelectorProfile: (profile: TerminalProfile) => void;
+  /** 中心新建终端选择器的终端类型（独立于右侧面板 shellSelectorProfile，持久化）。 */
+  centerTerminalProfile: TerminalProfile;
+  setCenterTerminalProfile: (profile: TerminalProfile) => void;
+  /** 中心新建终端选择器的绑定工作区（'' = 默认终端目录；独立持久化）。 */
+  centerTerminalWorkspaceId: string;
+  setCenterTerminalWorkspaceId: (workspaceId: string) => void;
   /** 已注入的 WSL 发行版（含失效后仅保留在设置中的条目；三处入口只消费 inMenus=true）。 */
   injectedWslProfiles: InjectedWslProfile[];
   /** 最近一次手动检测成功后的结果快照（持久化）；从未检测或重置后为 null。 */
@@ -220,6 +233,8 @@ export const createTerminalSlice = (
     terminalShowActiveHighlight: false,
     terminalFontSize: TERMINAL_FONT_SIZE_DEFAULT,
     shellSelectorProfile: 'powershell',
+    centerTerminalProfile: 'powershell',
+    centerTerminalWorkspaceId: '',
     injectedWslProfiles: [],
     wslDetectionResult: null,
     terminalWslResetToken: 0,
@@ -502,6 +517,16 @@ export const createTerminalSlice = (
     setShellSelectorProfile: (profile) => {
       persist('adl:terminal.shellSelectorProfile', profile);
       set({ shellSelectorProfile: profile });
+    },
+
+    setCenterTerminalProfile: (profile) => {
+      persist('adl:terminal.centerProfile', profile);
+      set({ centerTerminalProfile: profile });
+    },
+
+    setCenterTerminalWorkspaceId: (workspaceId) => {
+      persist('adl:terminal.centerWorkspaceId', workspaceId);
+      set({ centerTerminalWorkspaceId: workspaceId });
     },
 
     setWslDetectionResult: (result) => {

@@ -6,6 +6,7 @@ import { useAppStore } from '@stores/slicedStore';
 import type { CopyDict } from '@i18n/types';
 import type { TerminalTabState } from '@stores/slices/terminalSlice';
 import { createAppInfo } from '../../../../test-fixtures/appInfo';
+import { flushCrossSliceWrites } from '@stores/storageHelpers';
 
 // 中心终端视图的渲染组合测试：隔离 PTY 生命周期（本文件不验证真实 PTY，
 // 只验证「选择器 → 绑定 → 会话工具栏/内容区」的视图接线）。真实 PTY 行为由
@@ -183,6 +184,8 @@ beforeEach(() => {
     recentWorkspaces: [],
     injectedWslProfiles: [],
     shellSelectorProfile: 'powershell',
+    centerTerminalProfile: 'powershell',
+    centerTerminalWorkspaceId: '',
     errorToasts: [],
     toasts: [],
   });
@@ -284,7 +287,7 @@ describe('CenterTerminalView', () => {
       appInfo: { config: { language: 'zh-CN' } },
     };
     useAppStore.setState({
-      shellSelectorProfile: 'wsl:CentOS 7',
+      centerTerminalProfile: 'wsl:CentOS 7',
       injectedWslProfiles: [{ name: 'CentOS 7', version: 2, status: 'active', inMenus: true }],
     });
     useAppStore.setState({
@@ -426,6 +429,42 @@ describe('CenterTerminalView', () => {
     fireEvent.click(screen.getByRole('button', { name: '新建终端' }));
     const created = useAppStore.getState().terminalTabs.find((x) => x.location === 'center');
     expect(created?.workspaceId).toBe('');
+  });
+
+  it('选择器与右侧终端面板 Shell 解耦，并把终端类型/绑定工作区各自持久化', () => {
+    useAppStore.setState({
+      shellSelectorProfile: 'bash',
+      terminalWorkspaceId: 'ws-right',
+      centerTerminalProfile: 'powershell',
+      centerTerminalWorkspaceId: '',
+      recentWorkspaces: [makeWorkspace('ws-1', '工作区一'), makeWorkspace('ws-2', '工作区二')],
+    });
+    const { unmount } = renderView('c1', null);
+    expect(screen.getByRole('button', { name: '终端类型' }).textContent).toContain('PowerShell');
+    expect(screen.getByRole('button', { name: '终端类型' }).textContent).not.toContain('Bash');
+
+    fireEvent.click(screen.getByRole('button', { name: '终端类型' }));
+    fireEvent.click(screen.getByRole('option', { name: 'CMD' }));
+    fireEvent.click(screen.getByRole('button', { name: '绑定工作区' }));
+    fireEvent.click(screen.getByRole('option', { name: '工作区二' }));
+
+    const state = useAppStore.getState();
+    expect(state.centerTerminalProfile).toBe('cmd');
+    expect(state.centerTerminalWorkspaceId).toBe('ws-2');
+    // 右侧终端面板与侧栏默认终端的 Shell/工作区状态不受影响。
+    expect(state.shellSelectorProfile).toBe('bash');
+    expect(state.terminalWorkspaceId).toBe('ws-right');
+    flushCrossSliceWrites();
+    expect(window.localStorage.getItem('adl:terminal.centerProfile')).toBe(JSON.stringify('cmd'));
+    expect(window.localStorage.getItem('adl:terminal.centerWorkspaceId')).toBe(
+      JSON.stringify('ws-2'),
+    );
+
+    // 重新挂载后保留中心选择器自己的持久值，而不是右侧面板的 shellSelectorProfile。
+    unmount();
+    renderView('c1', null);
+    expect(screen.getByRole('button', { name: '终端类型' }).textContent).toContain('CMD');
+    expect(screen.getByRole('button', { name: '绑定工作区' }).textContent).toContain('工作区二');
   });
 
   it('terminalTabId 非空时工具栏含菜单与增加终端，内容区渲染一个窗格', () => {

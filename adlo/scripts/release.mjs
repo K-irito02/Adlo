@@ -53,6 +53,8 @@ const STAGING_ROOT = join(REPO_ROOT, ".release");
 const LOCAL_ROOT = join(STAGING_ROOT, "local");
 
 const GITEE_API = "https://gitee.com/api/v5";
+const PRERELEASE_UNSUPPORTED =
+  "--prerelease is not supported: this project only ships the stable channel";
 
 function log(message) {
   process.stdout.write(`[release] ${message}\n`);
@@ -61,6 +63,16 @@ function log(message) {
 function fail(message) {
   process.stderr.write(`[release] ${message}\n`);
   process.exit(1);
+}
+
+/** 静态参数校验：放在主工作树守卫之前，非主工作树先得到稳定通道拒绝。 */
+function rejectPrerelease(prerelease) {
+  if (!prerelease) {
+    return;
+  }
+  // ADR-0026 只做稳定通道：预发布会把 rc 写进 Gitee 稳定清单，而 GitHub 的
+  // releases/latest 又跳过它，两源可见性相反；预发布需另开一条通道。
+  fail(PRERELEASE_UNSUPPORTED);
 }
 
 function arg(name, fallback = undefined) {
@@ -387,15 +399,6 @@ function assertTagOnHead(version, head) {
     }
   }
   log(`tag ${tag} verified on HEAD (local, origin, gitee)`);
-}
-
-function rejectPrerelease(prerelease) {
-  if (!prerelease) {
-    return;
-  }
-  // ADR-0026 只做稳定通道：预发布会把 rc 写进 Gitee 稳定清单，而 GitHub 的
-  // releases/latest 又跳过它，两源可见性相反。要发预发布必须另开一条通道。claim-allow: ADR-0026 稳定通道既有决策说明，非新增行为断言
-  fail("--prerelease is not supported: this project only ships the stable channel");
 }
 
 async function publish({ tag, notesFile }) {

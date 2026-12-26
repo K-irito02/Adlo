@@ -1,0 +1,7 @@
+{
+  "scopes": [
+    "changes-panel",
+    "frontend",
+    "rust"
+  ]
+}

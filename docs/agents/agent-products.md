@@ -59,7 +59,7 @@ OpenCode 的 shell 工具在前台命令退出后会回收该调用派生的子�
 
 ## OpenCode 禁止命令提示插件
 
-`.opencode/plugins/shell-deny-hint/` 是本地 V2 插件（default `{ id, setup }`，用 `ctx.tool.hook("execute.before")`）：读取 `.opencode/opencode.json` 的 shell deny 通配规则，在命令执行前抛错并附上匹配规则与替代工具（`grep` / `read` / `glob` / `write` 等）。单元测试见 `adlo/scripts/shell-deny-hint.test.mjs`。修改 deny 列表后插件自动读取，无需同步；新增非 shell 规则或新 hint 映射时补测试。
+`.opencode/plugins/shell-deny-hint/` 是本地 V2 插件（default `{ id, setup }`，用 `ctx.tool.hook("execute.before")`）：读取 `.opencode/opencode.json` 的 shell deny 通配规则，在命令执行前抛错并附上匹配规则与替代工具（`grep` / `read` / `glob` / `write` 等）；另对所有命令做工作目录防错：仓库根直接调用 `cargo` 提示把 `workdir` 设为 `adlo`，重定向到 `.git/`（worktree 下是文件）提示改用 `$env:TEMP\opencode\` 或 `adlo/.adl-instance/`。单元测试见 `adlo/scripts/shell-deny-hint.test.mjs`。修改 deny 列表后插件自动读取，无需同步；新增非 shell 规则或新 hint 映射时补测试。
 
 ## OpenCode CodeGraph 直接工具插件
 

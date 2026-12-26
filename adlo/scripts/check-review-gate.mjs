@@ -187,6 +187,52 @@ export function evaluateExitGate(entries) {
   };
 }
 
+const P5_LEDGER_ITEM_RE = /^[ \t]*[-*+][ \t]+P5[ \t]*台账[ \t]*[：:][ \t]*(\S.*)$/gmu;
+
+/** 最新 R1/R2 报告里的规范化 P5 台账条目（review-brief 约定独占行 `- P5 台账：…`）。 */
+export function extractP5LedgerItems(entries) {
+  const items = [];
+  for (const report of [...latestR1Reports(entries), ...latestR2Reports(entries)]) {
+    for (const match of report.text.matchAll(P5_LEDGER_ITEM_RE)) {
+      items.push({ scope: report.scope, rev: report.rev, item: match[1].trim() });
+    }
+  }
+  return items;
+}
+
+/** 进度文件 `## P5 待办台账` 中已填写的数据行（排除表头与分隔行）。 */
+export function extractP5LedgerRows(progressText) {
+  const lines = String(progressText ?? "").split(/\r?\n/);
+  const start = lines.findIndex((line) => /^##\s+P5\s+待办台账/.test(line));
+  if (start < 0) {
+    return [];
+  }
+  const rows = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^##\s+/.test(line)) {
+      break;
+    }
+    if (!/^\s*\|/.test(line) || /^\s*\|[\s:|-]+\|\s*$/.test(line)) {
+      continue;
+    }
+    if (/^\s*\|\s*(?:来源|文件)/.test(line)) {
+      continue;
+    }
+    rows.push(line.trim());
+  }
+  return rows;
+}
+
+/**
+ * P4 exit 台账门：报告写明 P5 台账条目时，进度文件的 P5 待办表须至少有一行，
+ * 防止交接时表为空、P5 靠 grep 重建影响面。
+ */
+export function evaluateP5LedgerGate(entries, progressText) {
+  const items = extractP5LedgerItems(entries);
+  const rows = extractP5LedgerRows(progressText);
+  return { ok: items.length === 0 || rows.length > 0, items, rows };
+}
+
 /**
  * P6 归档门：最新 R1/R2 报告必须存在于 archive，且（快照仍在时）与快照中的
  * 最新报告逐一同名。快照已删时退化为「archive 自身至少各有一份 R1/R2」。
@@ -568,6 +614,26 @@ function main() {
         console.error(`  ${scope} rev${rev}: report structure invalid`);
         for (const error of errors) console.error(`    - ${error}`);
       }
+      process.exit(1);
+    }
+    const progress = options.progress ?? findLatestProgressFile(ROOT);
+    const progressText = progress && existsSync(progress) ? readFileSync(progress, "utf8") : "";
+    const ledger = evaluateP5LedgerGate(entries, progressText);
+    if (!ledger.ok) {
+      console.error(
+        "[review-gate] P4 exit blocked: review reports carry P5 ledger items but the progress P5 待办台账 table is empty.",
+      );
+      if (!progress || !existsSync(progress)) {
+        console.error("  progress file not found; pass --progress <file>.");
+      } else {
+        console.error(`  progress: ${path.relative(ROOT, progress)}`);
+      }
+      for (const item of ledger.items) {
+        console.error(`  - ${item.scope}@rev${item.rev}: ${item.item}`);
+      }
+      console.error(
+        '  fill "## P5 待办台账（P4 发现、留待 P5）" with one row per item, or remove stale report lines before exit.',
+      );
       process.exit(1);
     }
     console.log(

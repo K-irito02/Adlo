@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@stores/slicedStore';
-import { terminalSelectors } from '@stores/selectors';
 import { IconPlus, IconAutoLayout, IconCustomLayout } from '@icons';
 import { SettingsSelect } from '@components/settings/SettingsSelect';
 import { TooltipSimple } from '@components/Tooltip';
@@ -47,7 +46,6 @@ export function CenterTerminalView({ centerTabId, terminalTabId }: CenterTermina
  */
 function CenterTerminalChooser({ centerTabId }: { centerTabId: string }) {
   const { t } = useTCopy();
-  const shellSelectorProfile = terminalSelectors.useShellSelectorProfile();
   const recentWorkspaces = useAppStore((s) => s.recentWorkspaces);
   const terminalCreateTab = useAppStore((s) => s.terminalCreateTab);
   const terminalSetLocation = useAppStore((s) => s.terminalSetLocation);
@@ -55,8 +53,11 @@ function CenterTerminalChooser({ centerTabId }: { centerTabId: string }) {
   const clampPanelActiveTab = useAppStore((s) => s.clampPanelActiveTab);
   const injectedWslProfiles = useAppStore((s) => s.injectedWslProfiles);
 
-  const [profile, setProfile] = useState<TerminalProfile>(shellSelectorProfile);
-  const [workspaceId, setWorkspaceId] = useState('');
+  // 中心新建选择器拥有独立持久化状态，不读写右侧终端面板的 shellSelectorProfile。
+  const profile = useAppStore((s) => s.centerTerminalProfile);
+  const setProfile = useAppStore((s) => s.setCenterTerminalProfile);
+  const workspaceId = useAppStore((s) => s.centerTerminalWorkspaceId);
+  const setWorkspaceId = useAppStore((s) => s.setCenterTerminalWorkspaceId);
   const [creating, setCreating] = useState(false);
   const profileSeqRef = useRef(0);
   const createSeqRef = useRef(0);
@@ -79,23 +80,26 @@ function CenterTerminalChooser({ centerTabId }: { centerTabId: string }) {
     return [...options, { value: profile, label: terminalProfileLabel(profile) }];
   }, [injectedWslProfiles, profile]);
 
-  const handleProfileChange = useCallback((value: string) => {
-    const next = value as TerminalProfile;
-    const seq = profileSeqRef.current + 1;
-    profileSeqRef.current = seq;
-    if (!isWslProfile(next)) {
-      setProfile(next);
-      return;
-    }
-    void (async () => {
-      if (await ensureWslProfileUsable(next, 'select')) {
-        if (profileSeqRef.current !== seq) {
-          return;
-        }
+  const handleProfileChange = useCallback(
+    (value: string) => {
+      const next = value as TerminalProfile;
+      const seq = profileSeqRef.current + 1;
+      profileSeqRef.current = seq;
+      if (!isWslProfile(next)) {
         setProfile(next);
+        return;
       }
-    })();
-  }, []);
+      void (async () => {
+        if (await ensureWslProfileUsable(next, 'select')) {
+          if (profileSeqRef.current !== seq) {
+            return;
+          }
+          setProfile(next);
+        }
+      })();
+    },
+    [setProfile],
+  );
 
   const visibleWorkspaces = useMemo(
     () => recentWorkspaces.filter((w) => !w.removedFromSidebar && w.available),
@@ -161,7 +165,7 @@ function CenterTerminalChooser({ centerTabId }: { centerTabId: string }) {
         setProfile('powershell');
       }
     })();
-  }, [creating, profile, effectiveWorkspaceId, createTabWithProfile]);
+  }, [creating, profile, effectiveWorkspaceId, createTabWithProfile, setProfile]);
 
   return (
     <div className="adl-center-terminal adl-center-terminal--chooser">

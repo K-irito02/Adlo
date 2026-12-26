@@ -21,6 +21,20 @@ pub struct ManagedState {
 static MANAGED: RwLock<ManagedState> =
     RwLock::new(ManagedState { dirs: Vec::new(), env: Vec::new() });
 
+/// WSL 启动脚本（`managed/wsl-shim/adlo-wsl-launch.sh`，仅在宿主托管 OpenCode
+/// 生效时登记；`None` 时 WSL 终端保持原有 PATH 解析）。
+static WSL_LAUNCH_SCRIPT: RwLock<Option<PathBuf>> = RwLock::new(None);
+
+/// 登记/清除 WSL 启动脚本路径。
+pub fn set_wsl_launch_script(launcher_path: Option<PathBuf>) {
+    *WSL_LAUNCH_SCRIPT.write().unwrap_or_else(|e| e.into_inner()) = launcher_path;
+}
+
+/// 当前登记的 WSL 启动脚本路径。
+pub fn wsl_launch_script() -> Option<PathBuf> {
+    WSL_LAUNCH_SCRIPT.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// 原子覆盖 PATH 目录与注入变量（空 vec 即关闭注入）。
 pub fn set_managed_state(dirs: Vec<PathBuf>, env: Vec<(OsString, OsString)>) {
     let mut guard = MANAGED.write().unwrap_or_else(|e| e.into_inner());
@@ -231,6 +245,16 @@ mod tests {
         assert!(!user_value_blocks_injection(None));
         assert!(!user_value_blocks_injection(Some(&OsString::new())));
         assert!(user_value_blocks_injection(Some(&OsString::from("custom.db"))));
+    }
+
+    #[test]
+    fn wsl_launch_script_round_trips_and_clears() {
+        let _guard = test_guard();
+        let launcher = PathBuf::from("C:/data/managed/wsl-shim/adlo-wsl-launch.sh");
+        set_wsl_launch_script(Some(launcher.clone()));
+        assert_eq!(wsl_launch_script(), Some(launcher));
+        set_wsl_launch_script(None);
+        assert_eq!(wsl_launch_script(), None);
     }
 
     #[test]

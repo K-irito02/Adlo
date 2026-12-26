@@ -91,6 +91,8 @@
 - [0062 终端控制状态可见性重放与活动窗口高亮默认关闭](./0062-terminal-control-replay-and-active-highlight-default.md) — 视图重新可见时重放 `mouseTracking` 与已宣布的 OSC 22 `mouseShape`，普通 shell 不广播隐式 `Text`；活动窗口高亮在 store/持久化回退/网格 prop 三处默认关闭，保留手动开启与显式持久化恢复
 - [0065 终端多窗格布局以切分树为拓扑真源，恢复自动布局保拓扑均分](./0065-terminal-pane-layout-tree-and-restore.md) — `mode + tree + freeRects`；均分几何/边界段由树派生、拖拽只改节点比例并同步全段；自由恢复自动布局回原均分拓扑并均分；旧 v0.1.11 网格迁移为含占位叶的树
 - [0066 WSL 发行版手动检测与注入终端 Shell 类型菜单](./0066-wsl-detection-and-injection.md) — 只手动检测、检测快照与注入选择持久化；仅已注入且可用项进入三处菜单；失效项菜单同步移出、设置组保留置灰至手动移出
+- [0067 终端 OSC 52 剪贴板桥：仅文本、仅聚焦会话](./0067-terminal-osc52-clipboard-bridge.md) — 仅前台聚焦终端可经 OSC 52/Kitty 协议读写宿主剪贴板纯文本；空载荷清空、空串写零长度文本、读无文本与失败区分；焦点 fail-closed 且窗口失焦/切换/卸载撤销
+- [0068 WSL 会话中宿主托管 CLI 经受管启动脚本生效](./0068-wsl-hosted-cli-launch.md) — 托管生效才生成受管启动脚本与 rc（bash 经 `--init-file` 前置 PATH）；非强制 env 仅在空时导出并进 `WSLENV`；`wsl.exe` 只传 `/bin/sh <路径>`，未登记回退原参数、不改用户 WSL 文件
 
 ## 可观测性与诊断
 

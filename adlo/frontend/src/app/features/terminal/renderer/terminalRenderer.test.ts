@@ -5,7 +5,7 @@ import { TerminalWebglRenderer } from './terminalWebglRenderer';
 import { createTerminalRenderer } from './terminalRenderer';
 import { computeImagePlacementRect } from './terminalImageGeometry';
 import { measureTerminalMetrics, readTerminalRenderTheme } from './terminalFont';
-import { buildBackgroundRuns, buildTextRuns } from './terminalRendererTypes';
+import { buildBackgroundRuns, buildTextRuns, resolveRenderRowCells } from './terminalRendererTypes';
 import { blockElementRects } from './terminalBlockGlyphs';
 import { boxDrawingRects } from './terminalBoxDrawingGlyphs';
 import { isGeometricGlyphText } from './terminalGlyphGeometry';
@@ -758,7 +758,7 @@ describe('terminal renderers', () => {
     confirmedWebglRenderer.dispose();
   });
 
-  it('shifts background runs and clips cells overflowing the row end during IME preedit', () => {
+  it('keeps background runs fixed while shifting text cells during IME preedit', () => {
     const metrics = {
       cellWidth: 8,
       cellHeight: 15,
@@ -784,6 +784,7 @@ describe('terminal renderers', () => {
     const host = document.createElement('div');
     const canvasRenderer = new TerminalCanvas2dRenderer(host);
     canvasRenderer.resize(200, 60, 1);
+    fake2d.fillText.mockClear();
     canvasRenderer.render(
       backgroundScreen,
       metrics,
@@ -794,23 +795,30 @@ describe('terminal renderers', () => {
       undefined,
       preedit,
     );
+    // 背景留在原位（不随预编辑右移），避免 TUI 边框/背景被撑出额外元素。
     expect(fills).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           style: 'rgb(10, 200, 10)',
-          x: 5 * metrics.cellWidth,
+          x: 2 * metrics.cellWidth,
           w: metrics.cellWidth,
         }),
         expect.objectContaining({
           style: 'rgb(200, 10, 10)',
-          x: 6 * metrics.cellWidth,
+          x: 3 * metrics.cellWidth,
           w: metrics.cellWidth,
         }),
       ]),
     );
     expect(
-      fills.some((fill) => fill.style === 'rgb(200, 10, 10)' && fill.x === 3 * metrics.cellWidth),
+      fills.some(
+        (fill) =>
+          (fill.style === 'rgb(10, 200, 10)' || fill.style === 'rgb(200, 10, 10)') &&
+          (fill.x === 5 * metrics.cellWidth || fill.x === 6 * metrics.cellWidth),
+      ),
     ).toBe(false);
+    const suffixCall = fake2d.fillText.mock.calls.find((call) => call[0] === 'X');
+    expect(suffixCall?.[1]).toBe(5 * metrics.cellWidth);
     canvasRenderer.dispose();
 
     const webglHost = document.createElement('div');
@@ -837,9 +845,11 @@ describe('terminal renderers', () => {
           Math.abs(quad.g - g / 255) < 0.001 &&
           Math.abs(quad.b - b / 255) < 0.001,
       );
-    expect(hasBackgroundQuad(5 * metrics.cellWidth, 10, 200, 10)).toBe(true);
-    expect(hasBackgroundQuad(6 * metrics.cellWidth, 200, 10, 10)).toBe(true);
-    expect(hasBackgroundQuad(3 * metrics.cellWidth, 200, 10, 10)).toBe(false);
+    expect(hasBackgroundQuad(2 * metrics.cellWidth, 10, 200, 10)).toBe(true);
+    expect(hasBackgroundQuad(3 * metrics.cellWidth, 200, 10, 10)).toBe(true);
+    expect(hasBackgroundQuad(5 * metrics.cellWidth, 10, 200, 10)).toBe(false);
+    expect(hasBackgroundQuad(6 * metrics.cellWidth, 200, 10, 10)).toBe(false);
+    expect(texturedQuadStarts(fakeGl!)).toContain(5 * metrics.cellWidth - 1);
     webglRenderer.dispose();
 
     const overflowScreen = makeTextScreen('abcdef', 4, 6);
@@ -883,6 +893,19 @@ describe('terminal renderers', () => {
     expect(overflowWebglTexts.some((text) => /[ef]/.test(text))).toBe(false);
     expect(texturedQuadStarts(fakeGl!).every((x) => x < 6 * metrics.cellWidth)).toBe(true);
     overflowWebglRenderer.dispose();
+  });
+
+  it('keeps geometric glyph cells fixed while shifting only text cells during preedit', () => {
+    const screen = makeTextScreen('ab', 0, 8);
+    const row = screen.rowsData[0];
+    row.cells[6] = { ...row.cells[6], text: '█' };
+    const shifted = resolveRenderRowCells(row, screen.colors, { row: 0, col: 0, columns: 1 });
+    expect(shifted[0].text).toBe('');
+    expect(shifted[1].text).toBe('a');
+    expect(shifted[2].text).toBe('b');
+    // 几何字形（边框/块元素）留在原列，不随文本右移。
+    expect(shifted[6].text).toBe('█');
+    expect(shifted[7].text).toBe('');
   });
 
   it('shifts selection and search overlays with the IME preedit row in both renderers', () => {
@@ -977,6 +1000,113 @@ describe('terminal renderers', () => {
     expect(hasOverlayQuad(3 * metrics.cellWidth, 0, 0, 1, 1)).toBe(false);
     expect(hasOverlayQuad(6 * metrics.cellWidth, 1, 213 / 255, 79 / 255, 0.32)).toBe(true);
     expect(hasOverlayQuad(6 * metrics.cellWidth, 1, 152 / 255, 0, 0.55)).toBe(true);
+    webglRenderer.dispose();
+  });
+
+  it('keeps selection and search overlays off fixed geometric glyph columns during preedit', () => {
+    const metrics = {
+      cellWidth: 8,
+      cellHeight: 15,
+      baseline: 12,
+      glyphScaleX: 1,
+      fontFamily: 'monospace',
+      fontSize: 13,
+      dpr: 1,
+      ligatures: true,
+    };
+    const screen = makeTextScreen('ab c', 1, 6, { rowSelection: { start: 1, end: 3 } });
+    const row = screen.rowsData[0];
+    row.cells[2] = { ...row.cells[2], text: '┃', selected: true };
+    row.cells[3] = { ...row.cells[3], selected: true };
+    const selection = { start: { row: 0, col: 0 }, end: { row: 0, col: 1 } };
+    const match = { start: { row: 0, col: 0 }, end: { row: 0, col: 3 } };
+    const search = { matches: [match], current: match };
+    const preedit = { row: 0, col: 1, columns: 1 };
+
+    const fills: { style: string; x: number; w: number }[] = [];
+    fake2d.fillRect.mockImplementation((x: number, _y: number, w: number) => {
+      fills.push({ style: String(fake2d.fillStyle), x, w });
+    });
+    const host = document.createElement('div');
+    const canvasRenderer = new TerminalCanvas2dRenderer(host);
+    canvasRenderer.resize(200, 60, 1);
+    canvasRenderer.render(
+      screen,
+      metrics,
+      renderTheme,
+      selection,
+      search,
+      undefined,
+      undefined,
+      preedit,
+    );
+    const isOverlay = (style: string): boolean => style === '#00f' || style.startsWith('rgba(');
+    const overlayFills = fills.filter((fill) => isOverlay(fill.style));
+    expect(overlayFills).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ style: '#00f', x: 0, w: metrics.cellWidth }),
+        expect.objectContaining({
+          style: 'rgba(255, 213, 79, 0.32)',
+          x: 0,
+          w: metrics.cellWidth,
+        }),
+        expect.objectContaining({
+          style: 'rgba(255, 152, 0, 0.55)',
+          x: 4 * metrics.cellWidth,
+          w: metrics.cellWidth,
+        }),
+      ]),
+    );
+    expect(
+      overlayFills.some(
+        (fill) =>
+          [1, 2, 3].includes(fill.x / metrics.cellWidth) || fill.w === 2 * metrics.cellWidth,
+      ),
+    ).toBe(false);
+    canvasRenderer.dispose();
+
+    const webglHost = document.createElement('div');
+    const webglRenderer = new TerminalWebglRenderer(webglHost, () => {});
+    webglRenderer.resize(200, 60, 1);
+    fakeGl!.bufferData.mockClear();
+    webglRenderer.render(
+      screen,
+      metrics,
+      renderTheme,
+      selection,
+      search,
+      undefined,
+      undefined,
+      preedit,
+    );
+    const quads = solidQuads(fakeGl!);
+    const hasOverlayQuad = (
+      x: number,
+      r: number,
+      g: number,
+      b: number,
+      a: number,
+      width = metrics.cellWidth,
+    ): boolean =>
+      quads.some(
+        (quad) =>
+          Math.abs(quad.x - x) < 0.001 &&
+          Math.abs(quad.w - width) < 0.001 &&
+          Math.abs(quad.r - r) < 0.001 &&
+          Math.abs(quad.g - g) < 0.001 &&
+          Math.abs(quad.b - b) < 0.001 &&
+          Math.abs(quad.a - a) < 0.001,
+      );
+    expect(hasOverlayQuad(0, 0, 0, 1, 1)).toBe(true);
+    expect(hasOverlayQuad(0, 1, 213 / 255, 79 / 255, 0.32)).toBe(true);
+    expect(hasOverlayQuad(4 * metrics.cellWidth, 1, 152 / 255, 0, 0.55)).toBe(true);
+    for (const col of [1, 2, 3]) {
+      const x = col * metrics.cellWidth;
+      expect(hasOverlayQuad(x, 0, 0, 1, 1)).toBe(false);
+      expect(hasOverlayQuad(x, 1, 213 / 255, 79 / 255, 0.32)).toBe(false);
+      expect(hasOverlayQuad(x, 1, 152 / 255, 0, 0.55)).toBe(false);
+    }
+    expect(hasOverlayQuad(0, 0, 0, 1, 1, 2 * metrics.cellWidth)).toBe(false);
     webglRenderer.dispose();
   });
 

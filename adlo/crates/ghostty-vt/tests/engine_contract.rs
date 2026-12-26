@@ -384,3 +384,91 @@ fn exposes_virtual_and_relative_kitty_placements() {
     assert_eq!((relative_placement.source_width, relative_placement.source_height), (2, 1));
     assert!(relative_placement.pixel_width > 0 && relative_placement.pixel_height > 0);
 }
+
+#[test]
+fn routes_osc52_clipboard_errors_and_empty_reads_through_bridge() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use adl_ghostty_vt::{ClipboardBridge, ClipboardError};
+
+    let write_calls = Rc::new(Cell::new(0u32));
+    let read_calls = Rc::new(Cell::new(0u32));
+    let mut terminal = Terminal::new(20, 4).expect("terminal");
+    let write_calls_for_bridge = Rc::clone(&write_calls);
+    let read_calls_for_bridge = Rc::clone(&read_calls);
+    terminal.set_clipboard_bridge(ClipboardBridge::new(
+        move |_| {
+            write_calls_for_bridge.set(write_calls_for_bridge.get() + 1);
+            Err(ClipboardError::Io)
+        },
+        move || {
+            read_calls_for_bridge.set(read_calls_for_bridge.get() + 1);
+            Ok(Some(String::new()))
+        },
+    ));
+    terminal.write(b"\x1b]52;c;\x07\x1b]52;c;?\x07");
+    assert_eq!(write_calls.get(), 1, "clear request should reach bridge");
+    assert_eq!(read_calls.get(), 1, "read request should reach bridge");
+    let empty_reply = String::from_utf8_lossy(&terminal.take_pty_writes()).into_owned();
+    assert!(
+        empty_reply.contains("52;c;"),
+        "explicit empty text read should answer on OSC 52 channel, got {empty_reply:?}"
+    );
+    assert!(!empty_reply.contains("UGFzdGU="), "empty read must not leak stale text");
+
+    // 显式空文本读取返回 Ok(Some(""))，不属于无文本 Ok(None)。
+    let read_calls_for_none = Rc::clone(&read_calls);
+    terminal.set_clipboard_bridge(ClipboardBridge::new(
+        |_| Ok(()),
+        move || {
+            read_calls_for_none.set(read_calls_for_none.get() + 1);
+            Ok(None)
+        },
+    ));
+    terminal.write(b"\x1b]52;c;?\x07");
+    assert_eq!(read_calls.get(), 2, "no-text read should reach bridge");
+}
+
+#[test]
+fn routes_osc52_clipboard_writes_and_reads_through_bridge() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use adl_ghostty_vt::ClipboardBridge;
+
+    let writes = Rc::new(RefCell::new(Vec::<Option<String>>::new()));
+    let clipboard = Rc::new(RefCell::new(Some("Paste".to_string())));
+    let mut terminal = Terminal::new(20, 4).expect("terminal");
+    let writes_for_write = Rc::clone(&writes);
+    let clipboard_for_write = Rc::clone(&clipboard);
+    let clipboard_for_read = Rc::clone(&clipboard);
+    terminal.set_clipboard_bridge(ClipboardBridge::new(
+        move |text| {
+            writes_for_write.borrow_mut().push(text.map(str::to_string));
+            *clipboard_for_write.borrow_mut() = text.map(str::to_string);
+            Ok(())
+        },
+        move || Ok(clipboard_for_read.borrow().clone()),
+    ));
+
+    // OSC 52 写：base64("Hello") = SGVsbG8=。
+    terminal.write(b"\x1b]52;c;SGVsbG8=\x07");
+    // OSC 52 空载荷表示清空剪贴板。
+    terminal.write(b"\x1b]52;c;\x07");
+    assert_eq!(
+        writes.borrow().as_slice(),
+        &[Some("Hello".to_string()), None],
+        "writes should forward decoded text then clear"
+    );
+
+    // OSC 52 读：base64("Paste") = UGFzdGU=。
+    *clipboard.borrow_mut() = Some("Paste".to_string());
+    let _ = terminal.take_pty_writes();
+    terminal.write(b"\x1b]52;c;?\x07");
+    let response = String::from_utf8_lossy(&terminal.take_pty_writes()).into_owned();
+    assert!(
+        response.contains("52;c;UGFzdGU="),
+        "OSC 52 read reply should carry base64 clipboard text, got {response:?}"
+    );
+}

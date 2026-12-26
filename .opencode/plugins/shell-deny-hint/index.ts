@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const FALLBACK_PERMISSIONS = [
   { action: "shell", resource: "*Select-String*", effect: "deny" },
@@ -48,9 +49,49 @@ const HINTS = [
   ["sed -i", "edit/write tools"],
 ];
 
+const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+
 export function globToRegExp(pattern) {
   const escaped = String(pattern).replace(/[.+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`^${escaped.replaceAll("*", ".*")}$`, "i");
+}
+
+function normalizePath(value) {
+  return path.resolve(value).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+}
+
+/**
+ * 确定性的工作目录防错提示：
+ * - 在仓库根直接运行 cargo 会找不到 adlo/Cargo.toml；提示改用 workdir=adlo / --manifest-path。
+ * - worktree 的 .git 是文件而非目录；重定向到 .git/ 会失败并污染路径语义，提示改用临时目录。
+ */
+export function findWorkdirHint(command, workdir, repoRoot = PLUGIN_ROOT) {
+  const text = String(command ?? "");
+  const root = normalizePath(repoRoot);
+  const base = process.cwd();
+  const rawWorkdir = workdir ? String(workdir) : base;
+  const cwd = normalizePath(path.isAbsolute(rawWorkdir) ? rawWorkdir : path.resolve(base, rawWorkdir));
+  if (cwd === root) {
+    const cargoInvocation = /(?:^|[;&|]\s*)cargo(?:\.exe)?(?:\s|$)/i.test(text);
+    const hasManifest = /--manifest-path(?:\s+|=)/i.test(text);
+    const changesIntoAdlo =
+      /(?:^|[;&|]\s*)(?:cd|set-location|push-location)\s+(?:\.\/)?["']?adlo["']?(?:\s|$|[;&|])/i.test(
+        text,
+      );
+    if (cargoInvocation && !hasManifest && !changesIntoAdlo) {
+      return {
+        kind: "cargo-workdir",
+        hint: "在仓库根直接运行 cargo 找不到 adlo/Cargo.toml：请把 workdir 设为 adlo，或用 `pnpm --dir adlo run ...` / `cargo --manifest-path adlo/Cargo.toml`",
+      };
+    }
+  }
+  if (/(?:^|[\s;&|(])[0-9*]?>{1,2}\s*["']?\.git[\\/]/i.test(text)) {
+    return {
+      kind: "git-dir-redirect",
+      hint: "worktree 的 .git 是文件而非目录：日志请重定向到 `$env:TEMP\\opencode\\` 或 `adlo/.adl-instance/`，再用 read 工具读取",
+    };
+  }
+  return null;
 }
 
 export function hintFor(resource) {
@@ -103,6 +144,13 @@ export default {
       }
       const input = event.input ?? event.args ?? {};
       const command = String(input.command ?? input.cmd ?? "");
+      const workdir = input.workdir ?? input.cwd ?? input.directory ?? process.cwd();
+      const workdirHit = findWorkdirHint(command, workdir);
+      if (workdirHit) {
+        throw new Error(
+          `[shell-deny-hint] 阻止了会导致失败或污染工作树的 shell 命令（${workdirHit.kind}）：${workdirHit.hint}；见 docs/agents/agent-products.md 与 AGENTS.md「工具选择」。`,
+        );
+      }
       const hit = findDenyHint(command, permissions);
       if (!hit) {
         return;
