@@ -172,7 +172,7 @@ This release makes workspaces and the terminal smoother, fixes several everyday 
 
 `.release/notes.md` 已 gitignore，不需提交；但 `--notes-file` 必须传给它，否则脚本会使用测试版默认文案。
 
-## 6. 文案确认后的媒体检查（自动，不写入 notes）
+## 6. 文案确认后的媒体预判与批准门（不写入 notes）
 
-1. **草稿确认后立即预判**：按 [release-media.md](./release-media.md) §3 对已确认中文条目逐条判断「是否需要 / 适合做演示视频」（画面可感知性、动作→结果闭环、slot-2 采集可复现性、30s 单主题可讲性），给出版本级结论与推荐候选。结果只写发版记录 / release commit 正文或 `.release/media-preview.md`，**不追加到 `.release/notes.md` 或线上发布说明正文**。
-2. **正式发布后正式执行**：`release:verify` 通过且清单并回后，自动完成说明图（每版必做，`poster-render` 管线）与演示视频候选表交接（按需做，`video-shotcraft` 共同创作，最终清单交用户拍板），完整流程与文案真源防坑见 [release-media.md](./release-media.md)。
+1. **草稿确认后立即预判（仅内部记录）**：按 [release-media.md](./release-media.md) §3 对已确认中文条目逐条判断「是否需要 / 适合做演示视频」（画面可感知性、动作→结果闭环、slot-2 采集可复现性、30s 单主题可讲性），给出版本级结论与推荐候选。结果只写发版记录 / release commit 正文或 `.release/media-preview.md`，**不追加到 `.release/notes.md` 或线上发布说明正文**；不在 `MediaWorkspace` 创建任何目录或文件、不渲染、不采集。
+2. **正式发布后只提示并征求批准**：`release:verify` 通过且清单并回后，报告发布完成并询问用户是否制作更新说明图 / 演示视频；**未经用户明确批准不得自动启动制作**。用户批准后仅执行获批部分：说明图用 `poster-render` 管线（§4.2）；演示视频先产出候选表并交用户拍板具体条目，再用 `video-shotcraft` 共同创作（§4.3）。未批准不创建 MediaWorkspace 版本目录、不渲染、不采集不制作。完整流程与文案真源防坑见 [release-media.md](./release-media.md)。
