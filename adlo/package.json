@@ -43,6 +43,7 @@
     "review:snapshot": "node ./scripts/review-snapshot.mjs",
     "review:red-proof": "node ./scripts/review-red-proof.mjs",
     "review:report": "node ./scripts/review-report.mjs",
+    "review:prompt": "node ./scripts/review-prompt.mjs",
     "review:archive": "node ./scripts/archive-review-reports.mjs",
     "cleanup:retro": "node ./scripts/cleanup-retro-artifacts.mjs",
     "check:review-gate": "node ./scripts/check-review-gate.mjs --phase r2",

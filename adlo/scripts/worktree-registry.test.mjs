@@ -259,6 +259,41 @@ test("closeActiveSessions closes only active entries of the target worktree and 
   }
 });
 
+test("closeActiveSessions skips keep-active sessions when requested", () => {
+  const pool = fs.mkdtempSync(path.join(os.tmpdir(), "adl-registry-keep-"));
+  try {
+    const slot1 = path.join(pool, "slot-1");
+    const sessions = path.join(pool, ".sessions");
+    fs.mkdirSync(slot1, { recursive: true });
+    fs.mkdirSync(sessions, { recursive: true });
+    const write = (name, record) =>
+      fs.writeFileSync(path.join(sessions, `${name}.json`), JSON.stringify(record), "utf8");
+    write("kept", {
+      session: "kept",
+      status: "active",
+      worktree: slot1,
+      branch: "slot-1",
+      keepActive: true,
+    });
+    write("normal", { session: "normal", status: "active", worktree: slot1, branch: "slot-1" });
+
+    const closed = closeActiveSessions(slot1, {
+      branch: "slot-1",
+      status: "done",
+      skipKeepActive: true,
+    });
+    assert.deepEqual(
+      closed.map((entry) => entry.name),
+      ["normal.json"],
+    );
+    const read = (name) => JSON.parse(fs.readFileSync(path.join(sessions, `${name}.json`), "utf8"));
+    assert.equal(read("kept").status, "active");
+    assert.equal(read("normal").status, "done");
+  } finally {
+    fs.rmSync(pool, { recursive: true, force: true });
+  }
+});
+
 test("depsState distinguishes ok / stale / missing lock snapshots", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "adl-deps-"));
   try {

@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  createFindingsSkeleton,
   createReport,
+  mergeFindingsReports,
   resolveReportPath,
   validateReport,
   validateReportFile,
@@ -126,6 +128,147 @@ test("validates a report file and reports missing files", () => {
     writeFileSync(path, validReport(0));
     assert.deepEqual(validateReportFile(path), { ok: true, errors: [], count: 0 });
     assert.equal(validateReportFile(join(dir, "missing.md")).ok, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("create-findings skeletons use the required headings and stay invalid until filled", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-findings-"));
+  try {
+    const path = join(dir, "standards-r1-rev1-findings.md");
+    const text = createFindingsSkeleton(path, { axis: "Standards", phase: "r1", rev: 1 });
+    assert.match(text, /^# Standards 轴 findings/m);
+    assert.match(text, /^## 上轮问题关闭情况/m);
+    assert.match(text, /^## 新增发现$/m);
+    assert.match(text, /^## 记录不修$/m);
+    assert.match(text, /^- 需修复项：未填写/m);
+    assert.throws(
+      () => createFindingsSkeleton(path, { axis: "Standards", phase: "r1", rev: 1 }),
+      /already exists/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("merges two axis findings files into a report with per-axis sections", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-merge-"));
+  try {
+    const standards = join(dir, "standards-r1-rev1-findings.md");
+    const spec = join(dir, "spec-r1-rev1-findings.md");
+    const out = join(dir, "deepening-round-r1-rev1-report.md");
+    writeFileSync(
+      standards,
+      [
+        "# Standards 轴 findings（r1 rev1）",
+        "",
+        "## 范围",
+        "",
+        "- axis：Standards",
+        "",
+        "## 上轮问题关闭情况（逐条：已关闭 / 未关闭 + 理由）",
+        "",
+        "- 无上一轮 finding。",
+        "",
+        "## 新增发现",
+        "",
+        "### F1 [severity: medium] [category: 正确性]",
+        "- 轴：Standards",
+        "- 位置：a.ts:1",
+        "",
+        "## 记录不修",
+        "",
+        "- optional：保持现状。",
+        "",
+        "## 结论",
+        "",
+        "- 需修复项：1",
+        "- critical/high/medium/low：0/0/1/0",
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
+      spec,
+      [
+        "# Spec 轴 findings（r1 rev1）",
+        "",
+        "## 范围",
+        "",
+        "- axis：Spec",
+        "",
+        "## 上轮问题关闭情况",
+        "",
+        "- 无。",
+        "",
+        "## 新增发现",
+        "",
+        "- 无。",
+        "",
+        "## 结论",
+        "",
+        "- 需修复项：0",
+        "",
+      ].join("\n"),
+    );
+
+    const merged = mergeFindingsReports({
+      path: out,
+      standardsPath: standards,
+      specPath: spec,
+      scope: "deepening-round",
+      phase: "r1",
+      rev: 1,
+    });
+    assert.equal(merged.count, 1);
+    assert.equal(merged.standardsCount, 1);
+    assert.equal(merged.specCount, 0);
+    const text = readFileSync(out, "utf8");
+    assert.match(text, /^### Standards$/m);
+    assert.match(text, /^### Spec$/m);
+    assert.match(text, /a\.ts:1/);
+    assert.match(text, /^- 需修复项：1$/m);
+    assert.equal(validateReport(text).ok, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("merge requires valid axis conclusions and accepts an explicit deduped --count", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-merge-count-"));
+  try {
+    const standards = join(dir, "standards-r1-rev2-findings.md");
+    const spec = join(dir, "spec-r1-rev2-findings.md");
+    const out = join(dir, "deepening-round-r1-rev2-report.md");
+    const findings = (count) =>
+      `## 上轮问题关闭情况\n\n- 无。\n\n## 新增发现\n\n- 无。\n\n## 结论\n\n- 需修复项：${count}\n`;
+    writeFileSync(standards, findings(2));
+    writeFileSync(spec, findings(1));
+    const merged = mergeFindingsReports({
+      path: out,
+      standardsPath: standards,
+      specPath: spec,
+      scope: "deepening-round",
+      phase: "r1",
+      rev: 2,
+      count: 2,
+    });
+    assert.equal(merged.count, 2);
+    assert.match(readFileSync(out, "utf8"), /^- 需修复项：2$/m);
+
+    writeFileSync(standards, "## 新增发现\n\n- 无。\n\n## 结论\n\n- 需修复项：0\n");
+    assert.throws(
+      () =>
+        mergeFindingsReports({
+          path: out,
+          standardsPath: standards,
+          specPath: spec,
+          scope: "deepening-round",
+          phase: "r1",
+          rev: 2,
+        }),
+      /missing "## 上轮问题关闭情况"/,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

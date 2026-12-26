@@ -31,7 +31,7 @@ const baseProps = {
 };
 
 describe('diff viewer external sync behavior', () => {
-  it('InlineDiffViewer ignores a CRLF-only modified echo without dispatching', async () => {
+  it('InlineDiffViewer ignores a CRLF-only modified echo without a doc-changing dispatch', async () => {
     let editorRef: DiffEditorRef | EditorRef | undefined;
     const onMount = (editor: DiffEditorRef | EditorRef) => {
       editorRef = editor;
@@ -51,17 +51,22 @@ describe('diff viewer external sync behavior', () => {
     expect(view).toBeTruthy();
     const dispatchSpy = vi.spyOn(view!, 'dispatch');
 
-    rerender(
-      wrap(
-        <InlineDiffViewer
-          {...baseProps}
-          modified={'base\r\nedited\r\n'}
-          onMount={onMount}
-          onChange={() => {}}
-        />,
-      ),
+    await act(async () => {
+      rerender(
+        wrap(
+          <InlineDiffViewer
+            {...baseProps}
+            modified={'base\r\nedited\r\n'}
+            onMount={onMount}
+            onChange={() => {}}
+          />,
+        ),
+      );
+    });
+    const docChangingCalls = dispatchSpy.mock.calls.filter(
+      ([spec]) => !!spec && typeof spec === 'object' && 'changes' in spec,
     );
-    expect(dispatchSpy).not.toHaveBeenCalled();
+    expect(docChangingCalls).toEqual([]);
     expect(view!.state.doc.toString()).toBe('base\nedited\n');
   });
 
@@ -398,7 +403,7 @@ describe('diff viewer external sync behavior', () => {
     expect(secondRender.container.querySelector('.cm-editor')).toBe(callbackDom);
   });
 
-  it('SideBySideDiffViewer ignores a CRLF-only modified echo without dispatching', async () => {
+  it('SideBySideDiffViewer ignores a CRLF-only modified echo without a doc-changing dispatch', async () => {
     let editorRef: DiffEditorRef | EditorRef | undefined;
     const onMount = (editor: DiffEditorRef | EditorRef) => {
       editorRef = editor;

@@ -90,6 +90,7 @@ export function parseArgs(argv) {
     contracts: [],
     note: null,
     force: false,
+    keepActive: false,
     status: "done",
     mergedInto: "main",
     mergeCommit: null,
@@ -112,6 +113,8 @@ export function parseArgs(argv) {
       options.mergeCommit = argv[++index] ?? null;
     } else if (arg === "--force") {
       options.force = true;
+    } else if (arg === "--keep-active") {
+      options.keepActive = true;
     } else if (arg === "--help" || arg === "-h") {
       options.help = true;
     } else if (arg.startsWith("--")) {
@@ -135,6 +138,7 @@ function printUsage() {
       "    --contract <glob>          repeatable; recorded in the entry",
       "    --note <text>              session note",
       "    --force                    take over another active session",
+      "    --keep-active              multi-commit mode: auto-close after commit leaves it active until explicit close",
       "  close <name>                 close this session",
       "    --status done|merged       default done",
       "    --merged-into <branch>     default main",
@@ -196,6 +200,7 @@ function claim(options) {
     contractFiles:
       options.contracts.length > 0 ? options.contracts : (existing?.contractFiles ?? []),
     startedAt: existing?.startedAt ?? now,
+    ...(options.keepActive ? { keepActive: true } : {}),
     status: "active",
     notes: options.note ?? existing?.notes ?? "",
   };
@@ -246,15 +251,28 @@ function autoClose(options) {
     throw new Error(`invalid --status: ${options.status} (expected done or merged)`);
   }
   const { toplevel, branch, slot } = currentWorktree();
+  const kept = readActiveSessions(toplevel)
+    .filter(
+      ({ record }) => record.keepActive === true && (!record.branch || record.branch === branch),
+    )
+    .map(({ record }) => record.session);
   const closed = closeActiveSessions(toplevel, {
     branch,
+    skipKeepActive: true,
     status: options.status,
     mergedInto: options.mergedInto,
     mergeCommit: options.mergeCommit,
     note: options.note ?? `auto-closed on ${branch}`,
   });
+  for (const session of kept) {
+    console.log(
+      `[worktree:session] kept active session ${session} on ${branch} (--keep-active; close explicitly when done)`,
+    );
+  }
   if (closed.length === 0) {
-    console.log(`[worktree:session] no active session to auto-close on ${branch} (${slot})`);
+    if (kept.length === 0) {
+      console.log(`[worktree:session] no active session to auto-close on ${branch} (${slot})`);
+    }
     return;
   }
   for (const entry of closed) {

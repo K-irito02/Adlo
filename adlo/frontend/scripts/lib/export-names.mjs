@@ -78,3 +78,26 @@ export function findNewlyDeadExports({
   }
   return found;
 }
+
+/**
+ * 修改文件的死导出集合：已有历史死导出只在本次新增行本身触及该导出声明时报告，
+ * 避免仅改注释/无关代码时被迫顺手清理不相关历史债。
+ */
+export function findDeadExportsForChangedFile({
+  currentText,
+  baseText,
+  otherCurrentTexts,
+  otherBaseTexts,
+  addedText = '',
+}) {
+  const found = findNewlyDeadExports({
+    currentText,
+    baseText,
+    otherCurrentTexts,
+    otherBaseTexts,
+    includeExistingDead: true,
+  });
+  if (!found.some((entry) => entry.kind === 'existing')) return found;
+  const touched = collectExportedDeclarationNames(addedText ?? '');
+  return found.filter((entry) => entry.kind !== 'existing' || touched.has(entry.name));
+}

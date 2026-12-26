@@ -7,7 +7,7 @@
  * 3) 改了 i18n 字典新增的 key 没有任何 TS/TSX 引用（词典与测试枚举同步膨胀）；
  * 4) 新增 CSS 选择器的复合层级超过 3 层（`css-architecture.md` 上限；超限会被覆盖或误伤）；
  * 5) 普通模块新增或失去最后外部消费者的 `export` 声明；
- *    base 中本就无外部引用的历史死导出不报告。
+ *    base 中本就无外部引用的历史死导出不报告（仅当本次 diff 的声明行本身触及它时报告）。
  *
  * 只看变更文件，避免要求维护一份 400+ 条历史死 CSS 基线。
  * 用法：`pnpm --dir frontend run check:dead-code`（check:changed 自动调用）。
@@ -26,7 +26,7 @@ import { parseRenameMap } from './lib/rename-map.mjs';
 import { deepSelectorsAdded } from './lib/css-selectors.mjs';
 import {
   collectExportedDeclarationNames,
-  findNewlyDeadExports,
+  findDeadExportsForChangedFile,
   stripReExportBlocks,
 } from './lib/export-names.mjs';
 
@@ -219,12 +219,12 @@ for (const file of changedTs) {
   const otherBaseTexts = [...baseExternalSourceTexts.entries()]
     .filter(([source]) => source !== file)
     .map(([, text]) => text);
-  const newlyDead = findNewlyDeadExports({
+  const newlyDead = findDeadExportsForChangedFile({
     currentText,
     baseText,
     otherCurrentTexts,
     otherBaseTexts,
-    includeExistingDead: true,
+    addedText: addedText(file),
   });
   exportsChecked += collectExportedDeclarationNames(currentText).size;
   for (const { name, kind } of newlyDead) {

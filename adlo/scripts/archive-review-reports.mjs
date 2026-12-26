@@ -149,7 +149,19 @@ function main() {
 
   if (options.cleanup) {
     rmSync(options.dir, { recursive: true, force: true });
-    console.log(`[archive-reviews] cleaned ${path.relative(ROOT, options.dir)}`);
+    if (existsSync(options.dir)) {
+      // Windows 偶发句柄延迟释放：重试一次，仍残留则显式失败而不是打印已清理。
+      rmSync(options.dir, { recursive: true, force: true });
+    }
+    if (existsSync(options.dir)) {
+      console.error(
+        `[archive-reviews] failed to remove ${path.relative(ROOT, options.dir)}; residual files remain`,
+      );
+      process.exit(1);
+    }
+    console.log(
+      `[archive-reviews] cleaned ${path.relative(ROOT, options.dir)} (directory removed)`,
+    );
   } else {
     console.log(
       "[archive-reviews] snapshots kept; rerun with --cleanup after confirming archive, or delete .review-diffs manually.",
