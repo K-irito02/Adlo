@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-/// 解析 `%aI` 行列表：取最早的 4 位 ASCII 年份；空/畸形行忽略，全无有效行返回 `None`。
+/// 解析 `%aI` 行列表：取最早的 4 位 ASCII 年份；不以 4 位数字开头的行忽略，全无有效行返回 `None`。
 fn parse_root_commit_years(stdout: &str) -> Option<i32> {
     fn parse_year(line: &str) -> Option<i32> {
         let bytes = line.trim().as_bytes();

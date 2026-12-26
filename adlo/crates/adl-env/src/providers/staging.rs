@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use adl_errors::AppError;
+use adl_hosted::ProgressTask;
 
 /// 临时归档种类（决定文件名，放在 staging 同级的临时根目录下）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,11 +80,15 @@ impl StagingSession {
         err
     }
 
-    /// 删除可能残留的归档、解除 Drop 清理并移交 staging 路径。
-    pub(super) async fn commit(mut self) -> PathBuf {
+    /// 若已取消则清理归档与 staging 并返回 `Cancelled`；否则删除残留归档、
+    /// 解除 Drop 清理并返回 staging 路径。
+    pub(super) async fn commit(mut self, reporter: &ProgressTask) -> Result<PathBuf, AppError> {
+        if reporter.is_cancelled() {
+            return Err(self.discard(AppError::Cancelled("env install cancelled".into())).await);
+        }
         self.remove_archive().await;
         self.committed = true;
-        self.staging.clone()
+        Ok(self.staging.clone())
     }
 }
 

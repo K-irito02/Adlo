@@ -322,13 +322,18 @@ async fn first_commit_year_non_git_dir_returns_null() {
     assert!(body["data"].is_null(), "no commits -> null: {body}");
 }
 
-/// POST /workspace/git-vis/first-commit-year on a real repo returns the commit
-/// year (positive path; requires git).
+/// POST /workspace/git-vis/first-commit-year on a single-commit repo returns
+/// that commit's year exactly (positive path; requires git).
 #[tokio::test]
 async fn first_commit_year_in_git_repo_returns_year() {
     let state = state("git-vis-api").await;
     let dir = temp_dir("first-year-repo");
-    init_git_repo(&dir);
+    git_at(&dir, &["init"], None);
+    git_at(&dir, &["config", "user.email", "adl-tests@example.com"], None);
+    git_at(&dir, &["config", "user.name", "ADL Tests"], None);
+    std::fs::write(dir.join("only.txt"), "single\n").unwrap();
+    git_at(&dir, &["add", "."], None);
+    git_at(&dir, &["commit", "-m", "only"], Some("2024-02-03T04:05:06+00:00"));
     let (status, body) = send_post(
         state,
         "/workspace/git-vis/first-commit-year",
@@ -336,8 +341,9 @@ async fn first_commit_year_in_git_repo_returns_year() {
     )
     .await;
     assert_eq!(status, axum::http::StatusCode::OK, "body: {body}");
-    assert!(body["data"].as_i64().is_some(), "commit year returned: {body}");
-    assert!(body["data"].as_i64().unwrap() >= 1970, "sane year: {body}");
+    assert_eq!(body["ok"], true, "body: {body}");
+    assert_eq!(body["data"], 2024, "single-commit year must be 2024: {body}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn git_at(dir: &std::path::Path, args: &[&str], date: Option<&str>) {

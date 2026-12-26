@@ -128,9 +128,9 @@ async fn probe_download_url(client: &reqwest::Client, url: &str) -> Option<u128>
 
 /// 流式下载回执：增量 SHA-256（小写 hex）与总字节数。
 #[derive(Debug)]
-pub(super) struct DownloadReceipt {
-    pub(super) sha256: String,
-    pub(super) bytes: u64,
+struct DownloadReceipt {
+    sha256: String,
+    bytes: u64,
 }
 
 /// Stream a binary asset chunk-by-chunk into `sink` while hashing it and
@@ -419,10 +419,7 @@ async fn stage_zip(
             )))
             .await);
     }
-    if reporter.is_cancelled() {
-        return Err(session.discard(AppError::Cancelled("zip install cancelled".into())).await);
-    }
-    Ok(session.commit().await)
+    session.commit(reporter).await
 }
 
 /// Download a 7-Zip self-extracting archive (Git for Windows PortableGit
@@ -506,10 +503,7 @@ async fn stage_sfx(
             )))
             .await);
     }
-    if reporter.is_cancelled() {
-        return Err(session.discard(AppError::Cancelled("git install cancelled".into())).await);
-    }
-    Ok(session.commit().await)
+    session.commit(reporter).await
 }
 
 /// Silent 7-Zip SFX extraction arguments. Never add `-gm2`: the official
@@ -704,7 +698,11 @@ mod tests {
 
     use tokio::io::AsyncWrite;
 
-    use super::{git, nonce, staging::StagingSession, webview2};
+    use super::{
+        git, nonce,
+        staging::{ArchiveKind, StagingSession},
+        webview2,
+    };
 
     type SharedWriteSizes = Arc<Mutex<Vec<usize>>>;
     type SharedBytes = Arc<Mutex<Vec<u8>>>;
@@ -1147,6 +1145,94 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
             .expect_err("cancelled download must fail");
         assert!(matches!(err, adl_errors::AppError::Cancelled(_)), "unexpected error: {err}");
         assert!(written.lock().expect("written lock").is_empty(), "cancelled before writing");
+    }
+
+    #[tokio::test]
+    async fn staging_session_commit_refuses_cancelled_and_cleans_up() {
+        let root = temp_root("staging-commit-cancel");
+        let mut session = StagingSession::begin_in(&root).expect("session");
+        let (archive, file) = session.create_archive(ArchiveKind::Zip).await.expect("archive");
+        drop(file);
+        std::fs::write(&archive, b"partial").expect("write archive");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-node-install", "node test", false);
+        reporter.cancel();
+
+        let err = session.commit(&reporter).await.expect_err("cancelled commit must fail");
+        assert!(matches!(err, adl_errors::AppError::Cancelled(_)), "unexpected error: {err}");
+        assert!(dir_entries(&root).is_empty(), "leftovers: {:?}", dir_entries(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    async fn await_cancel_after_first_bytes(reporter: &adl_hosted::ProgressTask) {
+        let mut attempts = 0;
+        while attempts < 400 {
+            if let Some(snapshot) = reporter.snapshot() {
+                if snapshot.done > 0 {
+                    reporter.cancel();
+                    return;
+                }
+            }
+            attempts += 1;
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("download never reported progress before cancellation");
+    }
+
+    #[tokio::test]
+    async fn stage_zip_cancels_mid_download_and_cleans_up() {
+        let body = vec![b'z'; 256 * 1024];
+        let url = spawn_chunked_http_stub(body, 8, Duration::from_millis(60)).await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-node-install", "node test", false);
+        let root = temp_root("stage-zip-cancel");
+        let session = StagingSession::begin_in(&root).expect("session");
+        let task_reporter = reporter.clone();
+        let handle = tokio::spawn(async move {
+            super::stage_zip(
+                &client,
+                &url,
+                session,
+                "node.exe",
+                "0000000000000000000000000000000000000000000000000000000000000000",
+                &task_reporter,
+            )
+            .await
+        });
+        await_cancel_after_first_bytes(&reporter).await;
+        let err = handle.await.expect("join").expect_err("cancelled download must fail");
+        assert!(matches!(err, adl_errors::AppError::Cancelled(_)), "unexpected error: {err}");
+        assert!(dir_entries(&root).is_empty(), "leftovers: {:?}", dir_entries(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn stage_sfx_cancels_mid_download_and_cleans_up() {
+        let body = vec![b's'; 256 * 1024];
+        let url = spawn_chunked_http_stub(body, 8, Duration::from_millis(60)).await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-git-install", "git test", false);
+        let root = temp_root("stage-sfx-cancel");
+        let session = StagingSession::begin_in(&root).expect("session");
+        let task_reporter = reporter.clone();
+        let handle = tokio::spawn(async move {
+            super::stage_sfx(
+                &client,
+                &url,
+                session,
+                "cmd/git.exe",
+                "0000000000000000000000000000000000000000000000000000000000000000",
+                &task_reporter,
+            )
+            .await
+        });
+        await_cancel_after_first_bytes(&reporter).await;
+        let err = handle.await.expect("join").expect_err("cancelled download must fail");
+        assert!(matches!(err, adl_errors::AppError::Cancelled(_)), "unexpected error: {err}");
+        assert!(dir_entries(&root).is_empty(), "leftovers: {:?}", dir_entries(&root));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]

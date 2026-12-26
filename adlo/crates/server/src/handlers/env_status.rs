@@ -1,6 +1,6 @@
 //! `/env/status` 视图决策 module：缓存判定、运行中复用依赖快照、`task` 新鲜覆盖与写回。
 //!
-//! 探测副作用（5 个 provider + keyring + 非运行中 registry 探测）集中在
+//! 探测副作用（依赖 provider + keyring + 非运行中 registry 探测）集中在
 //! [`StatusProbe`] port 后；生产 adapter 位于 `env.rs` 的 `LiveProbe`，测试用
 //! 计数 fake 一步替换（replace, don't layer）。
 
@@ -15,8 +15,8 @@ use serde_json::Value;
 
 use super::env::{EnvStatus, NetprobeState, cache_get, cache_peek, cache_put_at, task_is_running};
 
-/// `/env/status` 响应缓存（值 + 最近时间戳）；`env.rs` 持有实例，本 module 读写。
-pub(super) type StatusCache = tokio::sync::Mutex<Option<(Instant, Value)>>;
+/// `/env/status` 响应缓存（值 + 最近时间戳）；仅在 `env_status` module 内读写。
+type StatusCache = tokio::sync::Mutex<Option<(Instant, Value)>>;
 
 /// 除 `task` 之外的完整状态字段（探测 port 的返回值）。
 pub(super) struct StatusSections {
@@ -53,8 +53,8 @@ fn status_payload(sections: StatusSections, task: Option<ProgressSnapshot>) -> E
 }
 
 /// 记录一次探测的缓存时间戳：空闲按 `now`（TTL 内可用）；运行中写成“已过期”
-/// （`now - ttl`）——运行中轮询走忽略 TTL 的 peek 仍能命中，空闲路径则按 TTL
-/// 判定为过期。
+/// （`now - ttl`；单调时钟不足时回退 `now`）——运行中轮询走忽略 TTL 的 peek
+/// 仍能命中，空闲路径则按 TTL 判定为过期。
 pub(super) fn stamp_probed(at: &mut Instant, running: bool, ttl: Duration) {
     let now = Instant::now();
     *at = if running { now.checked_sub(ttl).unwrap_or(now) } else { now };
@@ -75,12 +75,13 @@ pub(super) fn overlay_task(
     Ok(())
 }
 
-fn is_complete_status_snapshot(value: &Value) -> bool {
+fn has_task_snapshot(value: &Value) -> bool {
     value.as_object().is_some_and(|object| object.contains_key("task"))
 }
 
-/// 状态视图入口：运行中 + 已有完整缓存快照时只覆盖新鲜 `task`（0 探测）；
-/// 否则探测一次并写回（运行中写“已过期”时间戳），空闲保持 2s TTL 语义。
+/// 状态视图入口：运行中 + 缓存已有 `task` 字段（生产写入完整 `EnvStatus`）时只覆盖
+/// 新鲜 `task`（0 探测）；否则探测一次并写回（运行中写“已过期”时间戳），空闲保持
+/// 2s TTL 语义。
 pub(super) async fn resolve(
     cache: &StatusCache,
     ttl: Duration,
@@ -93,7 +94,7 @@ pub(super) async fn resolve(
     let cached = if running { cache_peek(cache).await } else { cache_get(cache, ttl).await };
     if let Some(mut cached) = cached {
         if running {
-            if is_complete_status_snapshot(&cached) {
+            if has_task_snapshot(&cached) {
                 overlay_task(&mut cached, snapshot.as_ref())?;
                 return Ok(cached);
             }

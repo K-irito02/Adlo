@@ -97,7 +97,7 @@ interface GitCapture {
 /**
  * 仓库定位环境变量：父子进程（git hook / 链接工作树）注入后会压过 `cwd`，
  * 让预览服务的 git 命令误落到真实仓库。本列表与 Rust `git_command` 对齐
- * （另含 `GIT_PREFIX`）。所有 `runGitCapture` 子进程统一剥离。
+ * （另含 `GIT_PREFIX`）。所有预览 git 子进程统一剥离。
  */
 const GIT_REPO_LOCATION_ENV_KEYS = [
   'GIT_DIR',
@@ -120,6 +120,14 @@ function gitSpawnEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+function gitSpawnOptions(rootPath: string): {
+  cwd: string;
+  windowsHide: true;
+  env: NodeJS.ProcessEnv;
+} {
+  return { cwd: rootPath, windowsHide: true, env: gitSpawnEnv() };
+}
+
 async function runGitCapture(
   rootPath: string,
   args: string[],
@@ -127,7 +135,7 @@ async function runGitCapture(
 ): Promise<GitCapture | undefined> {
   const gitBin = await resolveGitBinary();
   return new Promise((resolve) => {
-    const child = spawn(gitBin, args, { cwd: rootPath, windowsHide: true, env: gitSpawnEnv() });
+    const child = spawn(gitBin, args, gitSpawnOptions(rootPath));
     let stdout = '';
     let stderr = '';
     let timer: NodeJS.Timeout | undefined;
@@ -344,7 +352,7 @@ export async function discardFile(rootPath: string, relativePath: string): Promi
 async function runGitBytes(rootPath: string, args: string[]): Promise<Buffer | undefined> {
   const gitBin = await resolveGitBinary();
   return new Promise((resolve) => {
-    const child = spawn(gitBin, args, { cwd: rootPath, windowsHide: true });
+    const child = spawn(gitBin, args, gitSpawnOptions(rootPath));
     const chunks: Buffer[] = [];
     child.stdout.on('data', (chunk) => {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
@@ -409,10 +417,11 @@ export async function initGitRepo(rootPath: string): Promise<GitSnapshot> {
 async function gitHeadFileExists(rootPath: string, relativeTarget: string): Promise<boolean> {
   const gitBin = await resolveGitBinary();
   return new Promise((resolve) => {
-    const child = spawn(gitBin, ['cat-file', '-e', `HEAD:${normalizePath(relativeTarget)}`], {
-      cwd: rootPath,
-      windowsHide: true,
-    });
+    const child = spawn(
+      gitBin,
+      ['cat-file', '-e', `HEAD:${normalizePath(relativeTarget)}`],
+      gitSpawnOptions(rootPath),
+    );
     child.on('error', () => resolve(false));
     child.on('close', (code) => resolve(code === 0));
   });

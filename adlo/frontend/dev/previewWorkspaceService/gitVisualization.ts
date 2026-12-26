@@ -16,8 +16,8 @@ function normalizeUntilDate(until: string): string {
 
 /**
  * Parses `git log --max-parents=0 --format=%aI` output into the earliest
- * 4-digit ASCII year; malformed/blank lines are ignored. Returns null when
- * there is no valid year (empty repo, git failure, timeout).
+ * 4-digit ASCII year; lines not starting with a four-digit year are ignored.
+ * Returns null when there is no valid year (empty repo, git failure, timeout).
  */
 export function parseFirstCommitYear(raw: string | undefined): number | null {
   if (!raw) return null;

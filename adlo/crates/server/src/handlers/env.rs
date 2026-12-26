@@ -188,7 +188,7 @@ pub(super) fn task_is_running(snapshot: Option<&adl_hosted::ProgressSnapshot>) -
     snapshot.is_some_and(|task| task.error.is_none())
 }
 
-/// 生产探测 adapter：把 5 个 provider + keyring + registry 网络探测包在
+/// 生产探测 adapter：把依赖 provider + keyring + registry 网络探测包在
 /// [`StatusProbe`] 后；`running == true` 时不触网（`netprobe` 取上次缓存值）。
 struct LiveProbe<'a> {
     state: &'a ServerState,
@@ -1345,6 +1345,42 @@ mod tests {
         }
     }
 
+    struct CountingProbe {
+        calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        meets: bool,
+    }
+
+    impl crate::handlers::env_status::StatusProbe for CountingProbe {
+        fn detect<'a>(
+            &'a self,
+            _running: bool,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<
+                        Output = Result<crate::handlers::env_status::StatusSections, AppError>,
+                    > + Send
+                    + 'a,
+            >,
+        > {
+            Box::pin(async move {
+                self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(crate::handlers::env_status::StatusSections {
+                    node: dep_state(self.meets),
+                    git: dep_state(false),
+                    bash: dep_state(true),
+                    webview2: dep_state(false),
+                    adlserver: dep_state(true),
+                    netprobe: NetprobeState {
+                        registry_ok: true,
+                        registry_latency_ms: 7,
+                        ci_token_configured: false,
+                    },
+                    data_dir: "/data".into(),
+                })
+            })
+        }
+    }
+
     /// select-source 非法 dep 返回 4xx 口径：`parse_dep` 拒绝未知依赖。
     #[test]
     fn select_source_rejects_unknown_dep() {
@@ -1892,6 +1928,47 @@ mod tests {
             cache_peek(&state.env_status_cache).await.is_some(),
             "running warm poll leaves the warm dependency snapshot in cache"
         );
+    }
+
+    /// C1/B-29：本用例断言任务结束（RunGuard 失效缓存）后，下一次状态请求重新全量探测。
+    #[tokio::test]
+    async fn run_guard_drop_invalidates_cache_and_next_request_probes_again() {
+        let state = crate::test_util::test_server_state();
+        cache_put(
+            &state.env_status_cache,
+            serde_json::json!({
+                "node": { "marker": "warm" },
+                "task": null
+            }),
+        )
+        .await;
+        assert!(state.env_task.begin_with("env-node-install", "node 22.14.0", false));
+        let warm = status_inner(&state).await.expect("warm running status");
+        assert_eq!(warm["node"]["marker"], "warm");
+
+        drop(RunGuard::new(&state));
+        assert!(
+            cache_peek(&state.env_status_cache).await.is_none(),
+            "RunGuard drop must invalidate the status cache"
+        );
+
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let probe = CountingProbe { calls: calls.clone(), meets: true };
+        let after = crate::handlers::env_status::resolve(
+            &state.env_status_cache,
+            STATUS_CACHE_TTL,
+            &state.env_task,
+            &probe,
+        )
+        .await
+        .expect("status after guard drop");
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "next status request probes again after cache invalidation"
+        );
+        assert_eq!(after["node"]["meetsBaseline"], true);
+        assert!(after["node"].get("marker").is_none(), "fresh probe result, not cached marker");
     }
 
     /// 状态缓存：TTL 内命中、过期失效、显式清理。离线单元测试（不触网）。
