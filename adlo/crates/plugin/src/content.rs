@@ -39,15 +39,19 @@ pub enum SkipReason {
     NoMatch,
     /// 声明在册但脚本文件读不出来（被删、超限、非 UTF-8）。
     Broken,
+    /// 批量查询无法定位插件（未知/已卸载的陈旧 id）。
+    Unavailable,
 }
 
 impl SkipReason {
+    /// 稳定的线上原因字符串。
     pub fn as_str(self) -> &'static str {
         match self {
             Self::NotEnabled => "NOT_ENABLED",
             Self::NotGranted => "NOT_GRANTED",
             Self::NoMatch => "ORIGIN_MISMATCH",
             Self::Broken => "SCRIPT_UNREADABLE",
+            Self::Unavailable => "PLUGIN_UNAVAILABLE",
         }
     }
 }

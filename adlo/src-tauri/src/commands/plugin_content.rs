@@ -35,7 +35,7 @@ pub struct InjectionReport {
     /// 已把脚本派发给页面的插件标识（不代表脚本已经执行完）。
     pub dispatched: Vec<String>,
     /// 未注入的插件与原因（`NOT_ENABLED` / `NOT_GRANTED` / `ORIGIN_MISMATCH` /
-    /// `SCRIPT_UNREADABLE` / `NOT_ACTIVATED`）。
+    /// `SCRIPT_UNREADABLE` / `NOT_ACTIVATED` / `PLUGIN_UNAVAILABLE`）。
     pub skipped: Vec<SkippedPlugin>,
 }
 

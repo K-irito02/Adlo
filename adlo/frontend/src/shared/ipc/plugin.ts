@@ -3,7 +3,7 @@ import type { IpcResult } from '@adlo/kernel';
 export type { IpcResult };
 
 /** 插件生命周期状态；运行态（running / error）由宿主派生，不入库。 */
-export type PluginStatus = 'enabled' | 'stopped' | 'disabled';
+type PluginStatus = 'enabled' | 'stopped' | 'disabled';
 
 /** 插件界面承载面：中栏（翻译等主视图）或右侧面板。 */
 export type PluginSurface = 'center' | 'panel';
@@ -103,7 +103,8 @@ export interface ActivationReport {
  *
  * `dispatched` 是已把脚本派发给 WebView 的插件标识（`eval` 没有执行回执）；
  * `skipped` 给出未注入的插件与原因（`NOT_ENABLED` / `NOT_GRANTED` /
- * `ORIGIN_MISMATCH` / `SCRIPT_UNREADABLE` / `NOT_ACTIVATED`）。
+ * `ORIGIN_MISMATCH` / `SCRIPT_UNREADABLE` / `NOT_ACTIVATED` /
+ * `PLUGIN_UNAVAILABLE`）。
  * `tabId` 由后端随响应返回，前端当前不读取。
  */
 export interface InjectionReport {
@@ -128,7 +129,7 @@ export type CapabilityUnavailableReason = 'NOT_SUPPORTED_IN_BROWSER';
  * 质量交给第三方。这里是宿主对已知能力的解释——表里只放「能力 → i18n 键」的
  * 对应关系，具体文案留在两种语言的字典里，未知能力由调用方用兜底键。
  */
-export type CapabilityPurposeKey =
+type CapabilityPurposeKey =
   | 'pluginCapabilityPurposePanelUi'
   | 'pluginCapabilityPurposeStorage'
   | 'pluginCapabilityPurposeContentScript';

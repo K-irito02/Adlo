@@ -674,7 +674,7 @@ async fn content_scripts_batch_isolates_unknown_plugin_failures() {
     assert_eq!(plugins.len(), 2, "{body}");
     assert_eq!(plugins[0]["id"], json!("dev.example.missing"));
     assert_eq!(plugins[0]["injected"], json!(false));
-    assert_eq!(plugins[0]["reason"], json!("SCRIPT_UNREADABLE"));
+    assert_eq!(plugins[0]["reason"], json!("PLUGIN_UNAVAILABLE"));
     assert_eq!(plugins[0]["evals"], json!([]));
     assert_eq!(plugins[1]["id"], json!("dev.example.a"));
     assert_eq!(plugins[1]["injected"], json!(true));

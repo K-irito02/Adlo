@@ -518,8 +518,12 @@ pub async fn content_scripts(
             match registry.content_scripts_for(id, &parsed.url) {
                 Ok(decision) => decisions.push((id.clone(), decision)),
                 Err(error) if isolate_batch_failures => {
+                    let reason = match &error {
+                        AppError::NotFound(_) => SkipReason::Unavailable,
+                        _ => SkipReason::Broken,
+                    };
                     tracing::warn!(plugin = %id, error = %error, "批量内容脚本判定失败，跳过该插件");
-                    decisions.push((id.clone(), ContentScriptDecision::Skipped(SkipReason::Broken)));
+                    decisions.push((id.clone(), ContentScriptDecision::Skipped(reason)));
                 },
                 Err(error) => return Err(error),
             }
