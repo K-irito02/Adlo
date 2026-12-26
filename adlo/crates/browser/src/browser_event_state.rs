@@ -72,9 +72,6 @@ impl EventLedger {
         favicon: &str,
         now: Instant,
     ) -> bool {
-        if title.is_empty() {
-            return false;
-        }
         if let Some((last_url, last_title, last_favicon, last_time)) = state.last_meta.as_ref() {
             if last_url == url
                 && last_title == title

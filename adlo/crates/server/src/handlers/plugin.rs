@@ -532,14 +532,18 @@ pub async fn content_scripts(
         let plugins: Vec<serde_json::Value> = decisions
             .into_iter()
             .map(|(id, decision)| {
-                let config = match registry.config_of(&id) {
-                    Ok(config) => config,
-                    Err(error) => {
-                        // 配置读不出来不等于插件不该注入：按「无配置」降级，但留痕，
-                        // 否则会静默丢掉所有配置且无从排查。
-                        tracing::warn!(plugin = %id, error = %error, "读取插件配置失败，按无配置注入");
-                        None
-                    },
+                let config = if matches!(&decision, ContentScriptDecision::Inject(_)) {
+                    match registry.config_of(&id) {
+                        Ok(config) => config,
+                        Err(error) => {
+                            // 配置读不出来不等于插件不该注入：按「无配置」降级，但留痕，
+                            // 否则会静默丢掉所有配置且无从排查。
+                            tracing::warn!(plugin = %id, error = %error, "读取插件配置失败，按无配置注入");
+                            None
+                        },
+                    }
+                } else {
+                    None
                 };
                 content_script_wire(&id, decision, config.as_deref(), env, &mut budget)
             })
