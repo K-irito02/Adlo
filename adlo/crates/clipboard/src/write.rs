@@ -129,6 +129,21 @@ fn read_optional_sidecar(path: Option<&str>) -> Result<Option<Vec<u8>>, AppError
     }
 }
 
+/// 终端 OSC 52 桥：把文本写入系统剪贴板（先清空既有格式，再仅写 CF_UNICODETEXT）。
+/// 空字符串写入零长度 CF_UNICODETEXT 表示（区别于 [`clear_clipboard`] 清空到无格式；
+/// 既有格式仍会先被清除）。
+pub fn write_text_to_clipboard(text: &str) -> Result<(), AppError> {
+    apply(&[FormatWrite::Unicode(text.to_string())])
+        .map_err(|e| AppError::Io(format!("clipboard text write: {e}")))
+}
+
+/// 终端 OSC 52 桥：清空系统剪贴板（OSC 52 空载荷）。
+pub fn clear_clipboard() -> Result<(), AppError> {
+    let _clip = Clipboard::new_attempts(10)
+        .map_err(|e| AppError::Io(format!("clipboard open failed: {e}")))?;
+    clipboard_win::empty().map_err(|e| AppError::Io(format!("clipboard clear failed: {e}")))
+}
+
 /// 一条 `ClipboardItem` 的完整写回：加载富文本载荷 → 计划 → 执行。
 /// 富载荷缺失时降级为纯文本；无任何可写载荷时报错（不静默成功）。
 pub fn write_item_to_clipboard(item: &ClipboardItem) -> Result<(), AppError> {

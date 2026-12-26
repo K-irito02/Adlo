@@ -18,7 +18,7 @@
 
 ## 决定
 
-1. **光标呈现**：后端引擎初始化时设置 `DEFAULT_CURSOR_BLINK=true`（`ghostty-vt` wrapper 新增 `set_default_cursor_blink`），`reset`/RIS 后仍保持默认闪烁。前端新增 `resolveTerminalCursor`，按 Ghostty `renderer/cursor.zig::style` 优先级解析：视口缺失不渲染 → IME 预编辑期间隐藏画布光标（2026-12-24 由 ADR 0061 修订：改由预编辑覆盖层文本末尾的 DOM 光标块呈现） → 终端显式隐藏不渲染 → 失焦显示静态 `block-hollow` → 聚焦且 `blinking` 按 600ms 半周期切换显示/隐藏 → 否则使用终端请求样式。闪烁定时器仅在输入焦点、窗口焦点与视图可见同时成立时运行；程序关闭 mode 12 时保持实心静止，不触发周期重绘。
+1. **光标呈现**：后端引擎初始化时设置 `DEFAULT_CURSOR_BLINK=true`（`ghostty-vt` wrapper 新增 `set_default_cursor_blink`），`reset`/RIS 后仍保持默认闪烁。前端新增 `resolveTerminalCursor`，按 Ghostty `renderer/cursor.zig::style` 优先级解析：视口缺失不渲染 → IME 预编辑期间隐藏画布光标（2026-12-24 由 ADR 0061 修订：改由预编辑覆盖层内的 DOM 光标块呈现，2026-12-26 0061 修订：光标位置跟随输入法选区，可在预编辑内移动） → 终端显式隐藏不渲染 → 失焦显示静态 `block-hollow` → 聚焦且 `blinking` 按 600ms 半周期切换显示/隐藏 → 否则使用终端请求样式。闪烁定时器仅在输入焦点、窗口焦点与视图可见同时成立时运行；程序关闭 mode 12 时保持实心静止，不触发周期重绘。
 2. **输入回底**：`EngineCommand::Key`/`Text`/`Paste` 编码得到非空 PTY 数据后，若滚动条不满足 `offset + len >= total`，调用 `scroll_viewport_bottom` 并置 `pending_force_full` 与 `need_frame`；同一批次随后输出新的 `scrollbar` 状态。`EngineCommand::Output` 不自动回底，保留用户上滚阅读历史的行为。
 3. **滚动条拖拽增益**：`TerminalView` 指针位移映射乘 `SCROLLBAR_DRAG_GAIN = 1.5` 后再按 `[0, maxOffset]` 截断；本地浮点预览、rAF 合并、行去重与松手确认策略不变。
 4. **菜单外点关闭**：`useTerminalMenus` 改在 `document` 捕获阶段监听 `pointerdown`，在终端 `preventDefault`/`stopPropagation` 之前完成外点判断；菜单容器（包括触发按钮）内的指针事件不关闭。点击终端区域时同时清理未确认的滚动条松手预览，避免残留本地 offset 覆盖新的底部状态。
@@ -33,7 +33,7 @@
 
 ## 后果
 
-- 聚焦终端时光标默认 600ms 闪烁；点击终端外区域/窗口失焦时立即变为静止空心方块，重新聚焦恢复闪烁；IME 预编辑期间隐藏画布光标，光标块显示在组字文本末尾（ADR 0061 修订）。
+- 聚焦终端时光标默认 600ms 闪烁；点击终端外区域/窗口失焦时立即变为静止空心方块，重新聚焦恢复闪烁；IME 预编辑期间隐藏画布光标，光标块显示在预编辑覆盖层内并跟随输入法选区（ADR 0061 修订）。
 - 上滚历史后按键、Enter、输入法提交或粘贴会立即跳回底部；用户仅上滚阅读时，后台输出不会抢回视口。
 - 长 scrollback 下拖满滚动条轨道可覆盖 1.5 倍滚动范围（截断到 `[0, maxOffset]`），拖动仍连续跟手。
 - 点击终端区域会关闭「更多操作」/Shell 菜单；点击菜单自身与触发按钮保持原有开合行为。

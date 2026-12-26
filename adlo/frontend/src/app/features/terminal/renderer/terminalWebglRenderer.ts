@@ -16,7 +16,7 @@ import {
   buildBackgroundRuns,
   buildTextRuns,
   resolveRenderRowCells,
-  shiftRangeForPreedit,
+  shiftRangesForPreedit,
   type TerminalPreedit,
   type TerminalRenderer,
   type TerminalSearchHighlight,
@@ -523,7 +523,8 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       }
       const cells = resolveRenderRowCells(row, screen.colors, preedit);
       const top = y * cellHeight;
-      for (const bgRun of buildBackgroundRuns(cells)) {
+      // 背景 run 使用原始 cells：预编辑右移不移动 TUI 背景/边框。
+      for (const bgRun of buildBackgroundRuns(row.cells)) {
         if (bgRun.bgCss === defaultBg) {
           continue;
         }
@@ -537,13 +538,11 @@ export class TerminalWebglRenderer implements TerminalRenderer {
           rgba(bgRun.bg),
         );
       }
-      const localRange = shiftRangeForPreedit(
+      for (const localRange of shiftRangesForPreedit(
+        row,
         selectionRowRange(selection ?? null, y, screen.cols),
-        y,
-        screen.cols,
         preedit,
-      );
-      if (localRange) {
+      )) {
         pushQuad(
           solidBefore,
           localRange.start * cellWidth,
@@ -556,13 +555,11 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       }
       if (search) {
         for (const match of search.matches) {
-          const range = shiftRangeForPreedit(
+          for (const range of shiftRangesForPreedit(
+            row,
             selectionRowRange(match, y, screen.cols),
-            y,
-            screen.cols,
             preedit,
-          );
-          if (range) {
+          )) {
             pushQuad(
               solidBefore,
               range.start * cellWidth,
@@ -575,13 +572,11 @@ export class TerminalWebglRenderer implements TerminalRenderer {
           }
         }
         if (search.current) {
-          const range = shiftRangeForPreedit(
+          for (const range of shiftRangesForPreedit(
+            row,
             selectionRowRange(search.current, y, screen.cols),
-            y,
-            screen.cols,
             preedit,
-          );
-          if (range) {
+          )) {
             pushQuad(
               solidBefore,
               range.start * cellWidth,
@@ -594,11 +589,20 @@ export class TerminalWebglRenderer implements TerminalRenderer {
           }
         }
       }
-      const rowSelection = shiftRangeForPreedit(row.selection, y, screen.cols, preedit);
+      for (const range of shiftRangesForPreedit(row, row.selection, preedit)) {
+        pushQuad(
+          solidBefore,
+          range.start * cellWidth,
+          top,
+          (range.end - range.start + 1) * cellWidth,
+          cellHeight,
+          [0, 0, 0, 0],
+          rgba(selectionColor, selectionAlpha),
+        );
+      }
       for (let x = 0; x < cells.length; x += 1) {
         const cell = cells[x];
-        const inRange = rowSelection !== null && x >= rowSelection.start && x <= rowSelection.end;
-        if (cell.selected || inRange) {
+        if (cell.selected && !isGeometricGlyphText(cell.text)) {
           pushQuad(
             solidBefore,
             x * cellWidth,

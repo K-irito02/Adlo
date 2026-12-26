@@ -70,8 +70,8 @@
 | 项目 | 值 |
 |------|-----|
 | 路径 | `crates/pty/` |
-| 用途 | Rust 侧 PTY 进程生命周期管理、Shell 解析、会话管理 |
-| 模块 | `traits.rs`, `rust_pty_impl.rs`, `session_manager`, `shell_resolver.rs` |
+| 用途 | Rust 侧 PTY 进程生命周期管理、Shell 解析（含 WSL 受管启动脚本参数与 launcher 登记）、会话管理 |
+| 模块 | `traits.rs`, `rust_pty_impl.rs`, `session_manager`, `shell_resolver.rs`, `managed_bins.rs` |
 
 **依赖:** `adl-errors`, `serde_json`, `tokio`
 
@@ -112,12 +112,12 @@
 
 **依赖:** `adl-errors`, `reqwest`, `serde_json`
 
-## 13. clipboard（剪贴板历史）
+## 13. clipboard（剪贴板历史与终端剪贴板桥）
 
 | 项目 | 值 |
 |------|-----|
 | 路径 | `crates/clipboard/` |
-| 用途 | 剪贴板历史持久化 |
+| 用途 | 剪贴板历史持久化；终端 OSC 52 / Kitty 剪贴板桥的宿主系统剪贴板文本读写（`read.rs` / `write.rs`） |
 
 ## 14. sysmon（系统监视器）
 

@@ -213,6 +213,104 @@ fn write_shims(shim_dir: &Path, live: &Path) -> bool {
     written
 }
 
+fn is_shell_env_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// 写 WSL 侧 `opencode` 包装脚本：经 Windows 互操作执行托管 exe，并把托管环境变量
+/// 通过 WSLENV 透传给 Windows 进程（WSL 默认不向 Windows exe 透传 Linux 环境变量）。
+/// 非强制键在用户已设置非空值时保留用户值，仅强制隔离键（XDG_DATA_HOME/XDG_STATE_HOME）
+/// 无条件覆盖，与 Windows 终端 `terminal_env` 的规则一致。
+fn write_wsl_opencode_script(
+    shim_dir: &Path,
+    target_exe: &Path,
+    env: &[(OsString, OsString)],
+    standalone: bool,
+) -> bool {
+    let target = pathdiff_like(shim_dir, target_exe);
+    let mut script = String::from("#!/bin/sh\n");
+    let mut env_keys = Vec::new();
+    for (key, value) in env {
+        let key = key.to_string_lossy();
+        let value = value.to_string_lossy();
+        if !is_shell_env_key(&key) {
+            continue;
+        }
+        let quoted = shell_quote(&value);
+        if adl_pty::managed_bins::is_forced_managed_key(std::ffi::OsStr::new(key.as_ref())) {
+            script.push_str(&format!("export {key}={quoted}\n"));
+        } else {
+            script
+                .push_str(&format!("if [ -z \"${{{key}:-}}\" ]; then export {key}={quoted}; fi\n"));
+        }
+        env_keys.push(key.into_owned());
+    }
+    if !env_keys.is_empty() {
+        script.push_str(&format!("_adl_wsl_env={}\n", shell_quote(&env_keys.join(":"))));
+        script.push_str(
+            "if [ -n \"${WSLENV:-}\" ]; then _adl_wsl_env=\"$WSLENV:$_adl_wsl_env\"; fi\n",
+        );
+        script.push_str("export WSLENV=\"$_adl_wsl_env\"\n");
+    }
+    let standalone_flag = if standalone { " --standalone" } else { "" };
+    script.push_str(&format!("exec \"$(dirname \"$0\")/{target}\"{standalone_flag} \"$@\"\n"));
+    std::fs::write(shim_dir.join("opencode"), script).is_ok()
+}
+
+/// 写 WSL bash 初始化 rc：先读取系统 profile 与用户 profile（其内部按惯例 source `~/.bashrc`），
+/// 再把托管包装目录前置到 PATH（本实现于用户 profile 之后执行，因此覆盖其中的 PATH 追加）。
+fn write_wsl_bash_rc(shim_dir: &Path) -> std::io::Result<PathBuf> {
+    let rc = shim_dir.join("adlo-bash.rc");
+    let content = "# Adlo managed WSL bash init\n\
+if [ -r /etc/profile ]; then . /etc/profile; fi\n\
+if [ -f \"$HOME/.bash_profile\" ]; then . \"$HOME/.bash_profile\"; \
+elif [ -f \"$HOME/.bash_login\" ]; then . \"$HOME/.bash_login\"; \
+elif [ -f \"$HOME/.profile\" ]; then . \"$HOME/.profile\"; \
+elif [ -f \"$HOME/.bashrc\" ]; then . \"$HOME/.bashrc\"; fi\n\
+_adl_wsl_shim=\"$(CDPATH= cd -- \"$(dirname -- \"${BASH_SOURCE[0]}\")\" && pwd)\"\n\
+case \":${PATH}:\" in *\":${_adl_wsl_shim}:\"*) ;; *) PATH=\"${_adl_wsl_shim}:${PATH}\" ;; esac\n\
+export PATH\n\
+unset _adl_wsl_shim\n";
+    std::fs::write(&rc, content)?;
+    Ok(rc)
+}
+
+/// 写 WSL 启动脚本：根据 WSL 用户默认 shell 选择启动方式；bash 时加载生成的
+/// `adlo-bash.rc`（在用户 profile 之后前置托管 shim），其他 shell 回退 `$shell -l`。
+fn write_wsl_launcher(shim_dir: &Path) -> std::io::Result<PathBuf> {
+    let launcher = shim_dir.join("adlo-wsl-launch.sh");
+    let content = "#!/bin/sh\n\
+shell=$(getent passwd \"$(id -un)\" 2>/dev/null | cut -d: -f7)\n\
+[ -n \"$shell\" ] || shell=${SHELL:-/bin/bash}\n\
+case \"$shell\" in\n\
+  bash|*/bash)\n\
+    rc=\"$(CDPATH= cd -- \"$(dirname -- \"$0\")\" && pwd)/adlo-bash.rc\"\n\
+    if [ -f \"$rc\" ]; then exec \"$shell\" --init-file \"$rc\" -i; fi\n\
+    ;;\n\
+esac\n\
+exec \"$shell\" -l\n";
+    std::fs::write(&launcher, content)?;
+    Ok(launcher)
+}
+
+/// 生成 WSL 托管启动文件；返回需交给 `ShellResolver` 的启动脚本路径。
+fn write_wsl_shell_init(
+    managed_dir: &Path,
+    target_exe: &Path,
+    env: &[(OsString, OsString)],
+    standalone: bool,
+) -> Option<PathBuf> {
+    let shim_dir = managed_dir.join("wsl-shim");
+    std::fs::create_dir_all(&shim_dir).ok()?;
+    if !write_wsl_opencode_script(&shim_dir, target_exe, env, standalone) {
+        return None;
+    }
+    write_wsl_bash_rc(&shim_dir).ok()?;
+    write_wsl_launcher(&shim_dir).ok()
+}
+
 /// cmd 包装器里的值转义：`%` 会被 cmd 当变量展开，必须写成 `%%`；引号会破坏 `set "K=V"`。
 fn batch_value(value: &str) -> String {
     value.replace('%', "%%").replace('"', "")
@@ -829,6 +927,16 @@ fn refresh_managed_bins_for_paths(paths: &adl_kernel::storage::StoragePaths) {
             );
         }
     }
+    // WSL 终端：仅当宿主托管实际生效时登记启动脚本覆盖 PATH；未生效清空，保持 WSL 自有解析。
+    let wsl_launch_script = active.and_then(|(version, line)| {
+        let target_exe = if is_v2_line(line) {
+            live.clone()
+        } else {
+            harness_root.join("installed").join(version).join(line.marker_rel)
+        };
+        write_wsl_shell_init(&managed_dir, &target_exe, &env, is_v2_line(line))
+    });
+    adl_pty::managed_bins::set_wsl_launch_script(wsl_launch_script);
     adl_pty::managed_bins::set_managed_state(dirs, env);
 }
 
@@ -1285,6 +1393,46 @@ mod tests {
     }
 
     #[test]
+    fn wsl_shell_init_writes_hosted_wrapper_env_and_bash_rc() {
+        let root = temp_root("wsl-shim");
+        let managed = root.join("managed");
+        let target = managed
+            .join("update-home")
+            .join(".opencode")
+            .join("bin")
+            .join(opencode_bin_marker().trim_start_matches("bin/"));
+        let env = vec![
+            (OsString::from("OPENCODE_DB"), OsString::from(r"D:\data\v2\opencode.db")),
+            (OsString::from("XDG_DATA_HOME"), OsString::from(r"D:\data\v2\data")),
+        ];
+        let launcher = write_wsl_shell_init(&managed, &target, &env, true).expect("wsl init");
+        assert_eq!(launcher, managed.join("wsl-shim").join("adlo-wsl-launch.sh"));
+        let launcher_text = std::fs::read_to_string(&launcher).expect("wsl launcher");
+        assert!(launcher_text.contains("--init-file \"$rc\" -i"));
+        assert!(launcher_text.contains("exec \"$shell\" -l"));
+        assert!(launcher_text.contains("adlo-bash.rc"));
+        let script = std::fs::read_to_string(managed.join("wsl-shim").join("opencode"))
+            .expect("wsl wrapper script");
+        assert!(script.contains("#!/bin/sh\n"));
+        assert!(script.contains(
+            "if [ -z \"${OPENCODE_DB:-}\" ]; then export OPENCODE_DB='D:\\data\\v2\\opencode.db'; fi\n"
+        ));
+        assert!(script.contains("export XDG_DATA_HOME='D:\\data\\v2\\data'\n"));
+        assert!(script.contains("export WSLENV=\"$_adl_wsl_env\"\n"));
+        assert!(script.contains("_adl_wsl_env='OPENCODE_DB:XDG_DATA_HOME'"));
+        assert!(script.contains(" --standalone \"$@\""));
+        assert!(script.contains("update-home/.opencode/bin/"));
+        assert!(!script.contains("\nexport OPENCODE_DB="));
+        let rc = managed.join("wsl-shim").join("adlo-bash.rc");
+        let rc_text = std::fs::read_to_string(&rc).expect("rc");
+        assert!(rc_text.contains(". /etc/profile"));
+        assert!(rc_text.contains(". \"$HOME/.profile\""));
+        assert!(rc_text.contains("PATH=\"${_adl_wsl_shim}:${PATH}\""));
+        assert!(rc_text.contains("export PATH"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn git_bash_wrapper_embeds_proxy_env_in_both_cases() {
         let root = temp_root("wrapper-proxy");
         let shim_dir = root.join("managed").join("shim");
@@ -1399,6 +1547,10 @@ mod tests {
         let managed = adl_pty::managed_bins::managed_state();
         assert!(!managed.dirs.is_empty(), "宿主托管版本生效时必须注入 bin 目录");
         assert!(
+            adl_pty::managed_bins::wsl_launch_script().is_some(),
+            "宿主托管版本生效时必须登记 WSL 启动脚本"
+        );
+        assert!(
             !managed.env.iter().any(|(k, _)| k.to_string_lossy() == "OPENCODE_DB"),
             "共用会话库时不得注入 OPENCODE_DB"
         );
@@ -1434,6 +1586,16 @@ mod tests {
             managed.env.iter().any(|(k, _)| k.to_string_lossy() == "OPENCODE_TEST_HOME"),
             "v2 must keep live-home env for /update reconciliation"
         );
+        assert!(adl_pty::managed_bins::wsl_launch_script().is_some());
+        // 托管不可用（选中版本未安装）时清空 WSL 启动脚本登记，保持 WSL 自有 PATH 解析。
+        std::fs::write(harness_root.join("selected.txt"), "9.9.9\n")
+            .expect("write missing selected");
+        refresh_managed_bins(&state);
+        assert!(
+            adl_pty::managed_bins::wsl_launch_script().is_none(),
+            "托管版本不可用时不得覆盖 WSL PATH"
+        );
+        adl_pty::managed_bins::set_wsl_launch_script(None);
         adl_pty::managed_bins::set_managed_state(Vec::new(), Vec::new());
     }
 

@@ -284,6 +284,7 @@ export function TerminalView({
   const ignoreCompositionEndRef = useRef(false);
   const imeCommitGuardRef = useRef(false);
   const [preeditText, setPreeditText] = useState('');
+  const [preeditCaret, setPreeditCaret] = useState(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const searchOpenRef = useRef(false);
   const searchQueryRef = useRef('');
@@ -296,6 +297,8 @@ export function TerminalView({
   const [windowFocused, setWindowFocused] = useState(true);
   const terminalInputFocusedRef = useRef(false);
   const windowFocusedRef = useRef(true);
+  const isActiveRef = useRef(isActive);
+  const sentFocusRef = useRef(false);
   const cursorBlinkVisibleRef = useRef(true);
   const cursorBlinkTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const resetCursorBlinkRef = useRef<() => void>(() => {});
@@ -371,6 +374,7 @@ export function TerminalView({
 
   callbacksRef.current = { onResize };
   hostVisibleRef.current = hostVisible;
+  isActiveRef.current = isActive;
   sessionIdRef.current = sessionId;
 
   const effectiveTransport = useMemo<TerminalTransport | null>(() => {
@@ -383,6 +387,19 @@ export function TerminalView({
     return createBridgeTerminalTransport(sessionId);
   }, [transport, sessionId]);
   transportRef.current = effectiveTransport;
+
+  const syncTerminalFocus = useCallback((): void => {
+    const next =
+      terminalInputFocusedRef.current &&
+      windowFocusedRef.current &&
+      hostVisibleRef.current &&
+      isActiveRef.current;
+    if (sentFocusRef.current === next) {
+      return;
+    }
+    sentFocusRef.current = next;
+    transportRef.current?.sendFocus(next);
+  }, []);
 
   const isHiddenNow = useCallback((): boolean => {
     if (!hostVisibleRef.current) {
@@ -505,10 +522,44 @@ export function TerminalView({
     }
   }, []);
 
+  const syncPreeditCaret = useCallback((): void => {
+    if (!composingRef.current) {
+      return;
+    }
+    const textarea = inputRef.current;
+    if (!textarea) {
+      return;
+    }
+    const text = preeditTextRef.current;
+    const clampIndex = (value: number | null): number =>
+      Math.max(
+        0,
+        Math.min(
+          text.length,
+          typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : text.length,
+        ),
+      );
+    const start = clampIndex(textarea.selectionStart);
+    const end = clampIndex(textarea.selectionEnd);
+    const caret = start === end ? start : textarea.selectionDirection === 'backward' ? start : end;
+    setPreeditCaret((previous) => (previous === caret ? previous : caret));
+  }, []);
+
   useLayoutEffect(() => {
     preeditTextRef.current = preeditText;
     positionImeOverlays();
-  }, [preeditText, positionImeOverlays]);
+  }, [preeditText, preeditCaret, positionImeOverlays]);
+
+  useEffect(() => {
+    if (!preeditText) {
+      return;
+    }
+    const handleSelectionChange = (): void => {
+      syncPreeditCaret();
+    };
+    document.addEventListener('selectionchange', handleSelectionChange);
+    return () => document.removeEventListener('selectionchange', handleSelectionChange);
+  }, [preeditText, syncPreeditCaret]);
 
   const updateSemanticLayer = useCallback((): void => {
     semanticTimerRef.current = null;
@@ -1053,11 +1104,13 @@ export function TerminalView({
     const onWindowFocus = (): void => {
       windowFocusedRef.current = true;
       setWindowFocused(true);
+      syncTerminalFocus();
     };
     const onWindowBlur = (): void => {
       pressedKeyIdsRef.current.clear();
       windowFocusedRef.current = false;
       setWindowFocused(false);
+      syncTerminalFocus();
     };
     window.addEventListener('focus', onWindowFocus);
     window.addEventListener('blur', onWindowBlur);
@@ -1065,7 +1118,7 @@ export function TerminalView({
       window.removeEventListener('focus', onWindowFocus);
       window.removeEventListener('blur', onWindowBlur);
     };
-  }, []);
+  }, [syncTerminalFocus]);
 
   useEffect(() => {
     const restart = (): void => {
@@ -1128,6 +1181,7 @@ export function TerminalView({
     ignoreCompositionEndRef.current = false;
     imeCommitGuardRef.current = false;
     setPreeditText('');
+    setPreeditCaret(0);
     if (inputRef.current) {
       inputRef.current.value = '';
     }
@@ -1287,6 +1341,20 @@ export function TerminalView({
     inputRef.current?.focus({ preventScroll: true });
   }, [positionImeOverlays]);
 
+  // 新会话/新传输：先向旧 transport 撤销焦点上报，再重置并补发当前焦点状态
+  // （覆盖同一 textarea 跨 session 不重触发 focus，以及卸载/切会话后后台会话保持聚焦的情况）。
+  useEffect(() => {
+    sentFocusRef.current = false;
+    syncTerminalFocus();
+    return () => {
+      if (!sentFocusRef.current) {
+        return;
+      }
+      sentFocusRef.current = false;
+      effectiveTransport?.sendFocus(false);
+    };
+  }, [effectiveTransport, sessionId, syncTerminalFocus]);
+
   // 切换标签 / 激活已存活窗格后把键盘焦点交还活动终端（查找栏打开时保留其焦点）。
   useEffect(() => {
     if (!sessionId || !isActive || !hostVisible || searchOpenRef.current) {
@@ -1294,6 +1362,10 @@ export function TerminalView({
     }
     focusTerminal();
   }, [focusTerminal, hostVisible, isActive, sessionId]);
+
+  useEffect(() => {
+    syncTerminalFocus();
+  }, [hostVisible, isActive, syncTerminalFocus]);
 
   const writeClipboard = useCallback((text: string): void => {
     if (!text) {
@@ -1750,6 +1822,12 @@ export function TerminalView({
         if (sessionIdRef.current) {
           recordTerminalComposingSkip(sessionIdRef.current);
         }
+        if (composingRef.current) {
+          queueMicrotask(syncPreeditCaret);
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(syncPreeditCaret);
+          }
+        }
         return;
       }
       resetCursorBlink();
@@ -1809,22 +1887,35 @@ export function TerminalView({
         recordTerminalInputKey(sessionIdRef.current, input.text?.length ?? 0);
       }
     },
-    [clearScrollbarRelease, copySelection, openSearch, resetCursorBlink, scheduleDraw],
+    [
+      clearScrollbarRelease,
+      copySelection,
+      openSearch,
+      resetCursorBlink,
+      scheduleDraw,
+      syncPreeditCaret,
+    ],
   );
 
-  const handleKeyUp = useCallback((event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) {
-      return;
-    }
-    if (!pressedKeyIdsRef.current.delete(keyPressId(event.nativeEvent))) {
-      // keydown 被粘贴/复制/搜索等路径消费或未发送给 PTY：不发送无配对 release。
-      return;
-    }
-    const input = keyboardEventToPtyKey(event.nativeEvent, 'release');
-    if (input) {
-      transportRef.current?.sendKey(input);
-    }
-  }, []);
+  const handleKeyUp = useCallback(
+    (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+      if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) {
+        if (composingRef.current) {
+          syncPreeditCaret();
+        }
+        return;
+      }
+      if (!pressedKeyIdsRef.current.delete(keyPressId(event.nativeEvent))) {
+        // keydown 被粘贴/复制/搜索等路径消费或未发送给 PTY：不发送无配对 release。
+        return;
+      }
+      const input = keyboardEventToPtyKey(event.nativeEvent, 'release');
+      if (input) {
+        transportRef.current?.sendKey(input);
+      }
+    },
+    [syncPreeditCaret],
+  );
 
   const handlePaste = useCallback(
     (event: React.ClipboardEvent<HTMLTextAreaElement>): void => {
@@ -1884,6 +1975,7 @@ export function TerminalView({
       const text = event.data ?? '';
       preeditTextRef.current = text;
       setPreeditText(text);
+      setPreeditCaret(text.length);
       positionImeOverlays();
       scheduleDraw();
       if (sessionIdRef.current) {
@@ -1900,13 +1992,14 @@ export function TerminalView({
       const text = event.data ?? textarea.value;
       preeditTextRef.current = text;
       setPreeditText(text);
+      syncPreeditCaret();
       positionImeOverlays();
       scheduleDraw();
       if (sessionIdRef.current) {
         recordTerminalComposition(sessionIdRef.current, 'update');
       }
     },
-    [positionImeOverlays, scheduleDraw],
+    [positionImeOverlays, scheduleDraw, syncPreeditCaret],
   );
 
   const handleCompositionEnd = useCallback(
@@ -1915,6 +2008,7 @@ export function TerminalView({
       composingRef.current = false;
       preeditTextRef.current = '';
       setPreeditText('');
+      setPreeditCaret(0);
       const data = event.data ?? textarea.value;
       textarea.value = '';
       textarea.scrollLeft = 0;
@@ -1975,11 +2069,11 @@ export function TerminalView({
     terminalInputFocusedRef.current = true;
     setInputFocused(true);
     positionImeOverlays();
-    transportRef.current?.sendFocus(true);
+    syncTerminalFocus();
     if (sessionIdRef.current) {
       recordTerminalFocus(sessionIdRef.current, true);
     }
-  }, [positionImeOverlays]);
+  }, [positionImeOverlays, syncTerminalFocus]);
 
   const handleInputBlur = useCallback((): void => {
     terminalInputFocusedRef.current = false;
@@ -1992,6 +2086,7 @@ export function TerminalView({
       preeditTextRef.current = '';
       ignoreCompositionEndRef.current = true;
       setPreeditText('');
+      setPreeditCaret(0);
       if (textarea) {
         textarea.value = '';
         textarea.scrollLeft = 0;
@@ -2006,15 +2101,20 @@ export function TerminalView({
       }
       positionImeOverlays();
     }
-    transportRef.current?.sendFocus(false);
+    syncTerminalFocus();
     if (sessionIdRef.current) {
       recordTerminalFocus(sessionIdRef.current, false);
     }
-  }, [clearScrollbarRelease, positionImeOverlays]);
+  }, [clearScrollbarRelease, positionImeOverlays, syncTerminalFocus]);
+
+  const handleInputSelect = useCallback((): void => {
+    syncPreeditCaret();
+  }, [syncPreeditCaret]);
 
   const trackHeightPercent = Math.max(8, (scrollbar.len / Math.max(1, scrollbar.total)) * 100);
   const maxScrollOffset = Math.max(1, scrollbar.total - scrollbar.len);
   const thumbTopPercent = (scrollbar.offset / maxScrollOffset) * (100 - trackHeightPercent);
+  const preeditCaretIndex = Math.max(0, Math.min(preeditText.length, preeditCaret));
   const showScrollbar = scrollbar.total > scrollbar.len && scrollbar.len > 0;
   const searchCountLabel = !searchQuery.trim()
     ? ''
@@ -2125,7 +2225,7 @@ export function TerminalView({
               overflow: 'hidden',
             }}
           >
-            {preeditText}
+            {preeditText.slice(0, preeditCaretIndex)}
             <span
               ref={preeditCaretRef}
               data-terminal-preedit-caret="true"
@@ -2136,6 +2236,7 @@ export function TerminalView({
                 background: 'var(--text-primary, #d4d4d4)',
               }}
             />
+            {preeditText.slice(preeditCaretIndex)}
           </div>
         )}
         <textarea
@@ -2153,6 +2254,7 @@ export function TerminalView({
           onCopy={handleCopy}
           onCut={handleCopy}
           onInput={handleInput}
+          onSelect={handleInputSelect}
           onCompositionStart={handleCompositionStart}
           onCompositionUpdate={handleCompositionUpdate}
           onCompositionEnd={handleCompositionEnd}

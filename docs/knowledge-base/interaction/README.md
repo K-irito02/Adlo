@@ -65,6 +65,7 @@ GitHub CI 面板 UI、菜单、对话框、i18n。
 | [terminal-canvas-overlay-cover-2026-12-01.md](./terminal/terminal-canvas-overlay-cover-2026-12-01.md) | 整屏空白根因：WebGL 叠加渲染层被「统一画布底色」盖住（缓冲区取证 + CSS 守卫自证） |
 | [conpty-openconsole-passthrough-2026-12-11.md](./terminal/conpty-openconsole-passthrough-2026-12-11.md) | 第二类 TUI 残影：in-box conhost 重绘 vs 随包 OpenConsole 原始透传（含 `dwFlags=0` 已是 passthrough、资源落点与端口坑） |
 | [psreadline-resize-anchor-2026-12-13.md](./terminal/psreadline-resize-anchor-2026-12-13.md) | 窄窗格放宽后输入覆盖提示符：PSReadLine 锚点取模缺陷（上游 #3637），终端 reflow/ConPTY 光标同步都不能恢复提示符列宽；含临时规避 |
+| [terminal-ime-wsl-clipboard-lessons-2026-12-26.md](./terminal/terminal-ime-wsl-clipboard-lessons-2026-12-26.md) | IME 预编辑只移纯文本单元格、WSL 内联脚本展开坑与受管启动脚本、OSC 52 剪贴板 fail-closed 焦点门控、选择器独立持久化 |
 
 ### [search/](./search/)
 

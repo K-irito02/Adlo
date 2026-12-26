@@ -8,15 +8,18 @@
 //! 不跨线程共享）；PTY 读取任务把原始输出字节送入有界命令队列形成背压；出站帧经
 //! 有界 WebSocket 发送队列阻塞投递，慢客户端会反向暂停引擎与 PTY 读取。
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use adl_errors::AppError;
 use adl_ghostty_vt::{
-    Colors, Cursor, CursorStyle, Dirty, Effect, Frame, KeyAction, KeyEncoder, KeyEvent, KittyImage,
-    MouseAction, MouseButton, MouseEncoder, MouseEvent, MouseGeometry, MouseShape, RenderState,
-    Rgb, Terminal, Win32Key, encode_focus, encode_paste, keys, mods,
+    ClipboardBridge, ClipboardError, Colors, Cursor, CursorStyle, Dirty, Effect, Frame, KeyAction,
+    KeyEncoder, KeyEvent, KittyImage, MouseAction, MouseButton, MouseEncoder, MouseEvent,
+    MouseGeometry, MouseShape, RenderState, Rgb, Terminal, Win32Key, encode_focus, encode_paste,
+    keys, mods,
 };
 use adl_pty::{AsyncSessionManager, PtyEventEmitter};
 use serde_json::{Value, json};
@@ -360,6 +363,59 @@ impl EngineEvent {
     }
 }
 
+/// 宿主系统剪贴板操作（测试可注入内存实现，生产使用 Windows 剪贴板）。
+type ClipboardWriteOp = Box<dyn Fn(Option<&str>) -> Result<(), AppError>>;
+type ClipboardReadOp = Box<dyn Fn() -> Result<Option<String>, AppError>>;
+
+struct ClipboardOps {
+    write_text: ClipboardWriteOp,
+    read_text: ClipboardReadOp,
+}
+
+fn real_clipboard_ops() -> ClipboardOps {
+    ClipboardOps {
+        write_text: Box::new(|text| match text {
+            Some(text) => adl_clipboard::write_text_to_clipboard(text),
+            None => adl_clipboard::clear_clipboard(),
+        }),
+        read_text: Box::new(adl_clipboard::read_text_from_clipboard),
+    }
+}
+
+fn clipboard_error_of(error: &AppError) -> ClipboardError {
+    match error {
+        AppError::Timeout(_) => ClipboardError::Busy,
+        _ => ClipboardError::Io,
+    }
+}
+
+/// 构造聚焦门控的 OSC 52 剪贴板桥：未聚焦会话 fail-closed 返回 `Denied`。
+fn build_clipboard_bridge(focus: Rc<Cell<bool>>, ops: ClipboardOps) -> ClipboardBridge {
+    let ClipboardOps { write_text, read_text } = ops;
+    let write_focus = Rc::clone(&focus);
+    let read_focus = Rc::clone(&focus);
+    ClipboardBridge::new(
+        move |text| {
+            if !write_focus.get() {
+                return Err(ClipboardError::Denied);
+            }
+            write_text(text).map_err(|error| {
+                tracing::warn!(error = %error, "terminal clipboard write failed");
+                clipboard_error_of(&error)
+            })
+        },
+        move || {
+            if !read_focus.get() {
+                return Err(ClipboardError::Denied);
+            }
+            read_text().map_err(|error| {
+                tracing::warn!(error = %error, "terminal clipboard read failed");
+                clipboard_error_of(&error)
+            })
+        },
+    )
+}
+
 struct TerminalEngine {
     terminal: Terminal,
     render: RenderState,
@@ -380,16 +436,25 @@ struct TerminalEngine {
     sent_images: HashMap<u32, u64>,
     last_kitty_generation: Option<u64>,
     pending_image_frames: Vec<Vec<u8>>,
+    /// 终端输入焦点（仅前台/聚焦会话允许通过 OSC 52 读写系统剪贴板）。
+    clipboard_focus: Rc<Cell<bool>>,
 }
 
 impl TerminalEngine {
     fn new(cols: u16, rows: u16) -> Result<Self, String> {
+        Self::new_with_clipboard(cols, rows, real_clipboard_ops())
+    }
+
+    fn new_with_clipboard(cols: u16, rows: u16, ops: ClipboardOps) -> Result<Self, String> {
         let mut terminal = Terminal::new(cols, rows).map_err(|e| e.to_string())?;
         terminal.set_default_cursor_blink(true).map_err(|e| e.to_string())?;
         let _ = terminal.set_scrollback_lines(Some(SCROLLBACK_LINES));
         let _ = terminal.set_kitty_image_storage_limit(Some(KITTY_STORAGE_LIMIT_BYTES));
         #[cfg(windows)]
         let _ = terminal.set_resize_pull_scrollback(false);
+        // OSC 52 / Kitty 剪贴板桥：默认 fail-closed，仅收到 Focus(true) 的聚焦会话可读写。
+        let clipboard_focus = Rc::new(Cell::new(false));
+        terminal.set_clipboard_bridge(build_clipboard_bridge(Rc::clone(&clipboard_focus), ops));
         let render = RenderState::new().map_err(|e| e.to_string())?;
         let key_encoder = KeyEncoder::new().map_err(|e| e.to_string())?;
         let mut mouse_encoder = MouseEncoder::new().map_err(|e| e.to_string())?;
@@ -416,6 +481,7 @@ impl TerminalEngine {
             sent_images: HashMap::new(),
             last_kitty_generation: initial_kitty_generation,
             pending_image_frames: Vec::new(),
+            clipboard_focus,
         })
     }
 
@@ -565,6 +631,12 @@ impl TerminalEngine {
 
     fn encode_focus(&self, gained: bool) -> Result<Vec<u8>, String> {
         encode_focus(gained).map_err(|e| e.to_string())
+    }
+
+    /// 应用焦点变化：同步剪贴板门控并向 PTY 编码 focus 事件（`EngineCommand::Focus` 的焦点编码与剪贴板门控共走该入口）。
+    fn apply_focus(&mut self, gained: bool) -> Result<Vec<u8>, String> {
+        self.clipboard_focus.set(gained);
+        self.encode_focus(gained)
     }
 
     fn encode_paste(&self, text: &str, bracketed: bool) -> Result<Vec<u8>, String> {
@@ -1029,7 +1101,7 @@ fn run_engine_thread_with_clock<F: FnMut() -> Instant>(
                     },
                     Err(message) => responses.push(error_json(Some(&session_id), &message)),
                 },
-                EngineCommand::Focus(gained) => match engine.encode_focus(gained) {
+                EngineCommand::Focus(gained) => match engine.apply_focus(gained) {
                     Ok(bytes) => {
                         let _ = pty_ops.send(PtyOp::Write(bytes));
                     },
@@ -1769,6 +1841,64 @@ mod tests {
             engine.render_wire_frame("pty_test", false).expect("second frame").expect("some");
         let rows = decode_frame_rows(&second);
         assert!(rows.iter().any(|(_, text)| text.contains("second line")));
+    }
+
+    #[test]
+    fn clipboard_bridge_is_fail_closed_until_focus_and_maps_errors() {
+        use std::cell::RefCell;
+
+        let writes = Rc::new(RefCell::new(Vec::<Option<String>>::new()));
+        let read_calls = Rc::new(Cell::new(0u32));
+        let writes_for_op = Rc::clone(&writes);
+        let read_calls_for_op = Rc::clone(&read_calls);
+        let mut engine = TerminalEngine::new_with_clipboard(
+            20,
+            4,
+            ClipboardOps {
+                write_text: Box::new(move |text| {
+                    writes_for_op.borrow_mut().push(text.map(str::to_string));
+                    Ok(())
+                }),
+                read_text: Box::new(move || {
+                    read_calls_for_op.set(read_calls_for_op.get() + 1);
+                    Ok(Some("Paste".to_string()))
+                }),
+            },
+        )
+        .expect("engine");
+        assert!(!engine.clipboard_focus.get(), "未聚焦会话默认不得访问剪贴板");
+
+        // 通过 Focus 边界保持失焦：本用例断言 mock 剪贴板读写调用计数为 0。
+        engine.apply_focus(false).expect("focus lost bytes");
+        engine.write_output(b"\x1b]52;c;SGVsbG8=\x07\x1b]52;c;?\x07");
+        assert!(writes.borrow().is_empty());
+        assert_eq!(read_calls.get(), 0);
+
+        // Focus(true)：写恢复，读返回 base64 文本。
+        engine.apply_focus(true).expect("focus gained bytes");
+        let _ = engine.drain_side_effects();
+        engine.write_output(b"\x1b]52;c;SGVsbG8=\x07");
+        assert_eq!(writes.borrow().as_slice(), &[Some("Hello".to_string())]);
+        engine.write_output(b"\x1b]52;c;?\x07");
+        assert_eq!(read_calls.get(), 1);
+        let (_, pty_writes) = engine.drain_side_effects();
+        let reply = String::from_utf8_lossy(&pty_writes).into_owned();
+        assert!(reply.contains("52;c;UGFzdGU="), "read reply should carry base64, got {reply:?}");
+
+        // Focus(false)：读写重新被拒绝，证明 Focus 接线更新了门控。
+        engine.apply_focus(false).expect("focus lost bytes");
+        engine.write_output(b"\x1b]52;c;Q2xlYXI=\x07\x1b]52;c;?\x07");
+        assert_eq!(writes.borrow().len(), 1);
+        assert_eq!(read_calls.get(), 1);
+
+        assert_eq!(
+            clipboard_error_of(&AppError::Timeout("clipboard busy".into())),
+            ClipboardError::Busy
+        );
+        assert_eq!(
+            clipboard_error_of(&AppError::Io("clipboard failed".into())),
+            ClipboardError::Io
+        );
     }
 
     #[test]

@@ -22,4 +22,6 @@ pub use render::{
 };
 pub use search::{MatchCell, MatchRange, Search};
 pub use sys::init;
-pub use terminal::{Effect, KittyImage, MouseShape, Scrollbar, Terminal};
+pub use terminal::{
+    ClipboardBridge, ClipboardError, Effect, KittyImage, MouseShape, Scrollbar, Terminal,
+};

@@ -21,12 +21,12 @@ crates/adl-logging/src/         # 日志系统（tracing + appender）
 
 ```
 crates/workspace/src/           # 工作区管理（文件系统/Git/搜索/预览）
-crates/pty/src/                 # 伪终端进程管理（traits.rs/rust_pty_impl.rs/session_manager/shell_resolver.rs）
+crates/pty/src/                 # 伪终端进程管理（traits.rs/rust_pty_impl.rs/session_manager/shell_resolver.rs/managed_bins.rs）
 crates/fs-ops/src/              # 文件系统操作 + watcher
 crates/outline/src/             # 大纲解析
 crates/credential/src/          # 凭据存储（keyring + 加密文件降级）
 crates/ci-status/src/           # CI 状态
-crates/clipboard/src/           # 剪贴板历史
+crates/clipboard/src/           # 剪贴板历史 + 终端 OSC 52 文本桥
 crates/sysmon/src/              # 系统监视器
 crates/change-engine/src/       # 变更引擎（Patch/Snapshot/Revert）
 crates/server/src/              # adl-server 后端引擎（浏览器模式真实后端）

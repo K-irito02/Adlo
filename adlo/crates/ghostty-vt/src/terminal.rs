@@ -145,10 +145,215 @@ pub enum Effect {
     PwdChanged(String),
 }
 
-#[derive(Debug)]
+/// 剪贴板桥操作失败原因（映射到 libghostty clipboard reply 结果）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardError {
+    /// 权限/焦点策略拒绝（例如后台终端）。
+    Denied,
+    /// 剪贴板格式或目标不受支持。
+    Unsupported,
+    /// 剪贴板暂时被占用。
+    Busy,
+    /// 系统剪贴板 I/O 失败。
+    Io,
+}
+
+/// 剪贴板文本写入回调；`None` 表示清空剪贴板。
+type ClipboardWriteHandler = Box<dyn Fn(Option<&str>) -> std::result::Result<(), ClipboardError>>;
+/// 剪贴板文本读取回调；`Ok(None)` 表示剪贴板无文本，`Ok(Some(""))` 表示显式空文本。
+type ClipboardReadHandler = Box<dyn Fn() -> std::result::Result<Option<String>, ClipboardError>>;
+
+/// 终端剪贴板桥：把 OSC 52 / Kitty 剪贴板协议映射到宿主系统剪贴板。
+///
+/// 由嵌入方（`adl-server` 的终端引擎线程）在创建 `Terminal` 后安装；回调在 VT 写入
+/// 同一线程同步调用，闭包无需 `Send`。
+pub struct ClipboardBridge {
+    write_text: ClipboardWriteHandler,
+    read_text: ClipboardReadHandler,
+}
+
+impl ClipboardBridge {
+    /// 构造文本剪贴板桥：`write_text(None)` 清空剪贴板、`Some("")` 写显式空文本；
+    /// `read_text()` 的 `Ok(None)` 表示无文本，错误会映射到协议回复结果。
+    pub fn new(
+        write_text: impl Fn(Option<&str>) -> std::result::Result<(), ClipboardError> + 'static,
+        read_text: impl Fn() -> std::result::Result<Option<String>, ClipboardError> + 'static,
+    ) -> Self {
+        Self { write_text: Box::new(write_text), read_text: Box::new(read_text) }
+    }
+}
+
+fn clipboard_write_result(error: ClipboardError) -> bindings::ClipboardWriteResult::Type {
+    match error {
+        ClipboardError::Denied => bindings::ClipboardWriteResult::DENIED,
+        ClipboardError::Unsupported => bindings::ClipboardWriteResult::UNSUPPORTED,
+        ClipboardError::Busy => bindings::ClipboardWriteResult::BUSY,
+        ClipboardError::Io => bindings::ClipboardWriteResult::IO_ERROR,
+    }
+}
+
+fn clipboard_read_result(error: ClipboardError) -> bindings::ClipboardReadResult::Type {
+    match error {
+        ClipboardError::Denied => bindings::ClipboardReadResult::DENIED,
+        ClipboardError::Unsupported => bindings::ClipboardReadResult::UNSUPPORTED,
+        ClipboardError::Busy => bindings::ClipboardReadResult::BUSY,
+        ClipboardError::Io => bindings::ClipboardReadResult::IO_ERROR,
+    }
+}
+
+/// `list` 请求只在读成功且有文本可提供时返回 `available`（避免把无文本/失败报成可用）。
+fn clipboard_read_available(
+    result: bindings::ClipboardReadResult::Type,
+    request_list: bool,
+    has_text: bool,
+) -> bool {
+    result == bindings::ClipboardReadResult::SUCCESS && request_list && has_text
+}
+
 struct EffectState {
     effects: RefCell<Vec<Effect>>,
     pty_writes: RefCell<Vec<u8>>,
+    clipboard: RefCell<Option<ClipboardBridge>>,
+}
+
+/// OSC 52 / Kitty clipboard 写入回调：仅接受标准剪贴板的 `text/plain` 载荷。
+unsafe extern "C" fn on_clipboard_write(
+    _terminal: bindings::Terminal,
+    userdata: *mut c_void,
+    write: *const bindings::ClipboardWrite,
+) {
+    if userdata.is_null() || write.is_null() {
+        return;
+    }
+    // SAFETY: userdata is the Box<EffectState> owned by Terminal for the duration of the callback;
+    // `write` and its borrowed contents are valid during this call.
+    let state = unsafe { &*(userdata as *const EffectState) };
+    // SAFETY: `write` is a non-null request pointer valid for the duration of this callback.
+    let request = unsafe { &*write };
+    let mut result = bindings::ClipboardWriteResult::UNSUPPORTED;
+    if request.location == bindings::ClipboardLocation::STANDARD {
+        let payload: Option<Option<String>> = if request.contents_len == 0 {
+            Some(None)
+        } else if request.contents.is_null() {
+            None
+        } else {
+            let contents =
+                // SAFETY: `contents_len > 0` and `contents` is non-null; the borrowed array is
+                // valid for the duration of this callback.
+                unsafe { std::slice::from_raw_parts(request.contents, request.contents_len) };
+            contents.iter().find_map(|content| {
+                // SAFETY: `content.mime` is a borrowed string valid for the callback lifetime.
+                let mime = unsafe { crate::sys::string_from_raw(content.mime) };
+                let lower = mime.to_ascii_lowercase();
+                if lower == "text/plain" || lower.starts_with("text/plain;") {
+                    // SAFETY: `content.data` is a borrowed string valid for the callback lifetime.
+                    let data = unsafe { crate::sys::string_from_raw(content.data) };
+                    Some(Some(data))
+                } else {
+                    None
+                }
+            })
+        };
+        if let Some(text) = payload {
+            let outcome = {
+                let bridge = state.clipboard.borrow();
+                bridge.as_ref().map(|bridge| (bridge.write_text)(text.as_deref()))
+            };
+            result = match outcome {
+                Some(Ok(())) => bindings::ClipboardWriteResult::SUCCESS,
+                Some(Err(error)) => clipboard_write_result(error),
+                None => bindings::ClipboardWriteResult::UNSUPPORTED,
+            };
+        }
+    }
+    if let Some(reply) = request.reply {
+        let response = bindings::ClipboardWriteReply {
+            size: std::mem::size_of::<bindings::ClipboardWriteReply>(),
+            result,
+            remember: false,
+        };
+        // SAFETY: reply must be called before the callback returns per clipboard write contract.
+        unsafe { reply(write, &response) };
+    }
+}
+
+/// OSC 52 / Kitty clipboard 读取回调：同步回复前台终端的文本剪贴板请求。
+unsafe extern "C" fn on_clipboard_read(
+    _terminal: bindings::Terminal,
+    userdata: *mut c_void,
+    read: *const bindings::ClipboardRead,
+) {
+    if userdata.is_null() || read.is_null() {
+        return;
+    }
+    // SAFETY: userdata is the Box<EffectState> owned by Terminal for the duration of the callback;
+    // `read` and its borrowed mimes are valid during this call.
+    let state = unsafe { &*(userdata as *const EffectState) };
+    // SAFETY: `read` is a non-null request pointer valid for the duration of this callback.
+    let request = unsafe { &*read };
+    let mut result = bindings::ClipboardReadResult::UNSUPPORTED;
+    let mut clipboard_text: Option<String> = None;
+    if request.location == bindings::ClipboardLocation::STANDARD {
+        let wants_text = if request.mimes_len == 0 {
+            true
+        } else if request.mimes.is_null() {
+            false
+        } else {
+            // SAFETY: `mimes_len > 0` and `mimes` is non-null; the borrowed array is valid for
+            // the duration of this callback.
+            let mimes = unsafe { std::slice::from_raw_parts(request.mimes, request.mimes_len) };
+            mimes.iter().any(|mime| {
+                // SAFETY: each entry points to a borrowed string valid for the callback lifetime.
+                let mime = unsafe { crate::sys::string_from_raw(*mime) };
+                let lower = mime.to_ascii_lowercase();
+                lower == "text/plain" || lower.starts_with("text/plain;")
+            })
+        };
+        if wants_text {
+            let outcome = {
+                let bridge = state.clipboard.borrow();
+                bridge.as_ref().map(|bridge| (bridge.read_text)())
+            };
+            match outcome {
+                Some(Ok(text)) => {
+                    clipboard_text = text;
+                    result = bindings::ClipboardReadResult::SUCCESS;
+                },
+                Some(Err(error)) => result = clipboard_read_result(error),
+                None => {},
+            }
+        }
+    }
+    if let Some(reply) = request.reply {
+        let mime_bytes = b"text/plain";
+        let mime = bindings::String { ptr: mime_bytes.as_ptr(), len: mime_bytes.len() };
+        let has_text = clipboard_text.is_some();
+        let contents = if result == bindings::ClipboardReadResult::SUCCESS {
+            clipboard_text.as_deref().map_or_else(Vec::new, |text| {
+                vec![bindings::ClipboardContent {
+                    mime,
+                    data: bindings::String { ptr: text.as_ptr(), len: text.len() },
+                }]
+            })
+        } else {
+            Vec::new()
+        };
+        let choose_available = clipboard_read_available(result, request.list, has_text);
+        let available =
+            if choose_available { &mime as *const bindings::String } else { ptr::null() };
+        let available_len = if choose_available { 1 } else { 0 };
+        let response = bindings::ClipboardReadReply {
+            size: std::mem::size_of::<bindings::ClipboardReadReply>(),
+            result,
+            contents: if contents.is_empty() { ptr::null() } else { contents.as_ptr() },
+            contents_len: contents.len(),
+            available,
+            available_len,
+            remember: false,
+        };
+        // SAFETY: reply must be called before the callback returns per clipboard read contract.
+        unsafe { reply(read, &response) };
+    }
 }
 
 unsafe extern "C" fn on_write_pty(
@@ -232,6 +437,7 @@ impl Terminal {
         let state = Box::new(EffectState {
             effects: RefCell::new(Vec::new()),
             pty_writes: RefCell::new(Vec::new()),
+            clipboard: RefCell::new(None),
         });
         let state_ptr = (&*state as *const EffectState as *mut c_void).cast::<c_void>();
         let result = (|| -> Result<()> {
@@ -262,6 +468,16 @@ impl Terminal {
                     bindings::TerminalOption::BELL,
                     on_bell as *const () as *const c_void,
                 ))?;
+                check(bindings::ghostty_terminal_set(
+                    handle,
+                    bindings::TerminalOption::CLIPBOARD_WRITE,
+                    on_clipboard_write as *const () as *const c_void,
+                ))?;
+                check(bindings::ghostty_terminal_set(
+                    handle,
+                    bindings::TerminalOption::CLIPBOARD_READ,
+                    on_clipboard_read as *const () as *const c_void,
+                ))?;
             }
             Ok(())
         })();
@@ -275,6 +491,11 @@ impl Terminal {
 
     pub(crate) fn raw(&self) -> bindings::Terminal {
         self.handle
+    }
+
+    /// 安装/替换宿主剪贴板桥（OSC 52 / Kitty clipboard 协议）。
+    pub fn set_clipboard_bridge(&mut self, bridge: ClipboardBridge) {
+        *self.state.clipboard.borrow_mut() = Some(bridge);
     }
 
     pub fn write(&mut self, bytes: &[u8]) {
@@ -677,4 +898,59 @@ pub struct KittyImage {
     pub format: bindings::KittyImageFormat::Type,
     pub generation: u64,
     pub pixels: Vec<u8>,
+}
+
+#[cfg(test)]
+mod clipboard_tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_write_result_maps_every_bridge_error() {
+        assert_eq!(
+            clipboard_write_result(ClipboardError::Denied),
+            bindings::ClipboardWriteResult::DENIED
+        );
+        assert_eq!(
+            clipboard_write_result(ClipboardError::Unsupported),
+            bindings::ClipboardWriteResult::UNSUPPORTED
+        );
+        assert_eq!(
+            clipboard_write_result(ClipboardError::Busy),
+            bindings::ClipboardWriteResult::BUSY
+        );
+        assert_eq!(
+            clipboard_write_result(ClipboardError::Io),
+            bindings::ClipboardWriteResult::IO_ERROR
+        );
+    }
+
+    #[test]
+    fn clipboard_read_result_maps_every_bridge_error() {
+        assert_eq!(
+            clipboard_read_result(ClipboardError::Denied),
+            bindings::ClipboardReadResult::DENIED
+        );
+        assert_eq!(
+            clipboard_read_result(ClipboardError::Unsupported),
+            bindings::ClipboardReadResult::UNSUPPORTED
+        );
+        assert_eq!(
+            clipboard_read_result(ClipboardError::Busy),
+            bindings::ClipboardReadResult::BUSY
+        );
+        assert_eq!(
+            clipboard_read_result(ClipboardError::Io),
+            bindings::ClipboardReadResult::IO_ERROR
+        );
+    }
+
+    #[test]
+    fn clipboard_read_available_only_for_success_list_and_text() {
+        assert!(clipboard_read_available(bindings::ClipboardReadResult::SUCCESS, true, true));
+        assert!(!clipboard_read_available(bindings::ClipboardReadResult::SUCCESS, true, false));
+        assert!(!clipboard_read_available(bindings::ClipboardReadResult::SUCCESS, false, true));
+        assert!(!clipboard_read_available(bindings::ClipboardReadResult::BUSY, true, true));
+        assert!(!clipboard_read_available(bindings::ClipboardReadResult::DENIED, true, true));
+        assert!(!clipboard_read_available(bindings::ClipboardReadResult::IO_ERROR, true, true));
+    }
 }

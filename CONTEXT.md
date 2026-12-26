@@ -106,7 +106,7 @@ dsh 基于 npm 发布，启动方式为 `npx @deepseek-ai/dsh@<version> --profil
 dsh 与 OpenCode CLI 共用的版本内核，位于 `crates/harness-version/`：版本目录、选中/回退/卸载、安装任务、来源解析与目录限量由通用层承担，工具差异集中在 `spec.rs` 的 `HarnessSpec` 描述符（DSH = npm 通道；OpenCode = 平台包 tarball 通道，含 1.x `opencode-ai` 与 2.x `@opencode/cli` 两条包线）。DSH 的运行态（端口/标签/auth）仍在 `crates/server/src/handlers/dsh.rs`。
 
 ### OpenCode CLI
-以命令行形式运行的 harness。版本安装到 `<harnesses>/opencode/versions/installed/<version>/bin/opencode.exe`（直接下载 npm 平台包，不经 node）；每个版本目录内的 `.adl-package` 记录所属包线（1.x / 2.x 的预发布版本号无法从 major 区分）。版本来源解析为宿主托管时，新建终端会把该 `bin` 目录前置到会话 PATH，并额外注入托管数据库/XDG 变量与 2.x 的 `--standalone` shim（见 ADR-0005、ADR-0010、ADR-0011），不写系统/用户环境变量。
+以命令行形式运行的 harness。版本安装到 `<harnesses>/opencode/versions/installed/<version>/bin/opencode.exe`（直接下载 npm 平台包，不经 node）；每个版本目录内的 `.adl-package` 记录所属包线（1.x / 2.x 的预发布版本号无法从 major 区分）。版本来源解析为宿主托管时，新建终端会把该 `bin` 目录前置到会话 PATH，并额外注入托管数据库/XDG 变量与 2.x 的 `--standalone` shim（见 ADR-0005、ADR-0010、ADR-0011），不写系统/用户环境变量。WSL 发行版会话无法继承 Windows PATH，宿主托管生效时改由受管 WSL 启动脚本在发行版内前置托管目录并把托管环境变量经 `WSLENV` 传递，未生效时不改动发行版 PATH 与用户既有文件（见 ADR-0066、ADR-0068）。
 
 ### Harness 获取 (Provisioning)
 安装包不预置任何 harness 版本。首启环境准备把 DSH 与 OpenCode CLI 作为任务清单中的两项：本机已有（系统或宿主）直接就绪；否则按下载源拉取最新正式版，无正式版退最新预发布版。失败不阻塞应用，可随时在对应设置组重试。
@@ -211,7 +211,7 @@ WebView2 的 `PreferredColorScheme` 在同一用户数据目录（UDF）会话�
 导入导出的实现落点：编解码纯函数 `app/features/bookmarks/bookmarkHtml.ts`，导出选择树 `collectExportTree.ts`，两个对话框与宿主 `BookmarkTransferDialogs.tsx`（挂在 `App.tsx`，菜单项只负责开关），落盘走通用能力 `shared/ipc/fileSave.ts`（Tauri `app_save_file` / dev 预览路由 `/file/save` / 浏览器 `Blob` 下载）。
 
 ### 终端 (Terminal)
-伪终端管理模块。桌面与浏览器模式均由 Rust `adl-server` 的终端引擎（`crates/server/src/terminal_engine.rs` + `crates/ghostty-vt`，libghostty-vt 1.1.0）解析和输出二进制渲染帧，前端 `TerminalView` 用自建 WebGL2 主渲染器 / Canvas2D 降级绘制（无 xterm.js 运行时回退）；浏览器模式要求 `adl-server` 可达，不可达时明确提示不可用。渲染器按整数设备像素网格、NEAREST 图集与几何矩形绘制块元素/受支持框线，支持宽字符 2 格反色光标、IME 预编辑末尾 caret 与 OSC 22 鼠标指针形状（`/pty` 控制事件 `mouseShape`）。桌面 PTY 的 Windows 宿主优先用随包 OpenConsole（`conpty.dll` + `OpenConsole.exe`，原始 VT 透传），加载失败回退 in-box conhost（ADR-0050）。终端查找为可配置命令 `terminal.search`（默认 `mod+alt+f`），快捷键与系统/IME 保留组合隔离见 ADR-0061。视图重挂/重新可见时引擎在 `SetHidden(false)` 重放当前 `scrollbar`（含 `mouseTracking`）与已宣布的 OSC 22 `mouseShape`，普通 shell 不广播隐式 `Text`；活动窗口高亮默认关闭，可手动开启并持久化（ADR-0062）。WSL 发行版检测与注入见 ADR-0066：仅用户手动检测，检测快照与注入选择持久化；已注入且可用项进入三处 Shell 菜单，失效项移出菜单并在「终端」设置组置灰保留。
+伪终端管理模块。桌面与浏览器模式均由 Rust `adl-server` 的终端引擎（`crates/server/src/terminal_engine.rs` + `crates/ghostty-vt`，libghostty-vt 1.1.0）解析和输出二进制渲染帧，前端 `TerminalView` 用自建 WebGL2 主渲染器 / Canvas2D 降级绘制（无 xterm.js 运行时回退）；浏览器模式要求 `adl-server` 可达，不可达时明确提示不可用。渲染器按整数设备像素网格、NEAREST 图集与几何矩形绘制块元素/受支持框线，支持宽字符 2 格反色光标、IME 预编辑覆盖层（仅纯文本单元格右移、背景/几何字形/边框固定、光标随输入法选区移动）与 OSC 22 鼠标指针形状（`/pty` 控制事件 `mouseShape`）。桌面 PTY 的 Windows 宿主优先用随包 OpenConsole（`conpty.dll` + `OpenConsole.exe`，原始 VT 透传），加载失败回退 in-box conhost（ADR-0050）。终端查找为可配置命令 `terminal.search`（默认 `mod+alt+f`），快捷键与系统/IME 保留组合隔离见 ADR-0061。视图重挂/重新可见时引擎在 `SetHidden(false)` 重放当前 `scrollbar`（含 `mouseTracking`）与已宣布的 OSC 22 `mouseShape`，普通 shell 不广播隐式 `Text`；活动窗口高亮默认关闭，可手动开启并持久化（ADR-0062）。后端引擎注册 OSC 52 / Kitty 剪贴板桥：仅纯文本、仅前台聚焦会话可读写宿主剪贴板，默认 fail-closed 并在失焦/切换/卸载时撤销焦点（ADR-0067）。WSL 发行版检测与注入见 ADR-0066：仅用户手动检测，检测快照与注入选择持久化；已注入且可用项进入三处 Shell 菜单，失效项移出菜单并在「终端」设置组置灰保留；宿主托管 OpenCode 生效时经受管 WSL 启动脚本在发行版内前置托管目录并保留用户 Linux 环境，未生效时不改动发行版 PATH（ADR-0068）。中心「新建终端」选择器的终端类型与绑定工作区独立于右侧面板持久化。
 
 ### 变更引擎 (Change Engine)
 代码变更预览、应用、回滚、checkpoint 管理。位于 `crates/change-engine/`。

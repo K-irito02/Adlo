@@ -69,9 +69,9 @@
 - **职责**：GitHub Actions CI 状态轮询
 - **依赖**：`kernel`, `reqwest`
 
-#### `clipboard` — 剪贴板历史
+#### `clipboard` — 剪贴板历史与终端剪贴板桥
 - **路径**：`crates/clipboard/src/`
-- **职责**：剪贴板历史持久化
+- **职责**：剪贴板历史持久化；终端 OSC 52 / Kitty 剪贴板协议的宿主系统剪贴板文本读写与清空
 
 #### `sysmon` — 系统监视器
 - **路径**：`crates/sysmon/src/`

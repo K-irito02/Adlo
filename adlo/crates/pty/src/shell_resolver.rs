@@ -162,10 +162,74 @@ fn wsl_distro_name(shell: &str) -> Option<&str> {
     if name.trim().is_empty() { None } else { Some(name) }
 }
 
+/// 将 Windows 盘符路径转换为 WSL 默认自动挂载路径（`D:\a\b` → `/mnt/d/a/b`）。
+/// 非盘符绝对路径（如 UNC/相对路径）返回 `None`，调用方回退原 `wsl.exe` 启动参数。
+fn wsl_linux_path(path: &Path) -> Option<String> {
+    let raw = path.to_string_lossy().replace('\\', "/");
+    let normalized = raw.strip_prefix("//?/").unwrap_or(&raw);
+    let mut chars = normalized.chars();
+    let drive = chars.next()?;
+    if !drive.is_ascii_alphabetic() {
+        return None;
+    }
+    let rest = chars.as_str().strip_prefix(':')?;
+    if !rest.starts_with('/') {
+        return None;
+    }
+    Some(format!("/mnt/{}{}", drive.to_ascii_lowercase(), rest))
+}
+
+/// WSL 默认发行版启动参数：`None` 表示不指定 `--distribution`（使用默认发行版）；
+/// 仅在已登记并成功转换启动脚本时追加 `-- /bin/sh <launcher>`。
+fn wsl_launch_args(distro: Option<&str>, wsl_init: Option<&Path>) -> Vec<String> {
+    let mut args = Vec::new();
+    if let Some(distro) = distro {
+        args.push("--distribution".to_string());
+        args.push(distro.to_string());
+    }
+    let Some(launch_win) = wsl_init else {
+        return args;
+    };
+    let Some(launch_linux) = wsl_linux_path(launch_win) else {
+        return args;
+    };
+    args.push("--".to_string());
+    args.push("/bin/sh".to_string());
+    args.push(launch_linux);
+    args
+}
+
+/// WSL `<distro>` profile 启动参数：托管脚本生效时运行生成的 launcher，否则保持
+/// 原 `wsl.exe --distribution <distro>` 行为。
+fn wsl_profile_args(distro: &str, wsl_init: Option<&Path>) -> Vec<String> {
+    wsl_launch_args(Some(distro), wsl_init)
+}
+
+/// WSL 默认发行版（内置 bash 解析到 wsl.exe）的启动参数：无 `--distribution`。
+fn wsl_default_args(wsl_init: Option<&Path>) -> Vec<String> {
+    wsl_launch_args(None, wsl_init)
+}
+
+fn is_wsl_launcher_path(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|s| s.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("wsl.exe"))
+}
+
+/// 候选可执行文件对应的启动参数：wsl.exe 走 WSL 默认发行版启动器，其余用既有 shell 参数。
+fn shell_args_for_candidate(candidate: &Path, wsl_init: Option<&Path>) -> Vec<String> {
+    if is_wsl_launcher_path(candidate) {
+        wsl_default_args(wsl_init)
+    } else {
+        shell_args_for(candidate)
+    }
+}
+
 pub struct ShellResolver;
 
 impl ShellResolver {
     pub fn resolve(shell: &str) -> Result<ShellResolution, ShellNotFound> {
+        let wsl_init = crate::managed_bins::wsl_launch_script();
         // WSL profile: `wsl:<distro>` launches that specific distribution.
         // `wsl.exe` translates the inherited Windows cwd to the distro path.
         if shell.starts_with("wsl:") {
@@ -181,10 +245,11 @@ impl ShellResolver {
                 .find(|candidate| candidate.exists())
                 .map(|candidate| candidate.to_string_lossy().to_string())
                 .unwrap_or_else(|| "wsl.exe".to_string());
-            let args = vec!["--distribution".to_string(), distro.to_string()];
+            let args = wsl_profile_args(distro, wsl_init.as_deref());
             tracing::debug!(
                 shell = %shell,
                 program = %program,
+                wsl_init = ?wsl_init,
                 "WSL profile resolved to wsl.exe"
             );
             return Ok(ShellResolution { program, args });
@@ -212,7 +277,7 @@ impl ShellResolver {
         // Level 1: Well-known system paths
         for candidate in system_candidates(kind) {
             if candidate.exists() {
-                let args = shell_args_for(&candidate);
+                let args = shell_args_for_candidate(&candidate, wsl_init.as_deref());
                 tracing::debug!(
                     shell = %shell,
                     program = %candidate.to_string_lossy(),
@@ -229,16 +294,7 @@ impl ShellResolver {
         let (prog_name, args) = match kind {
             ShellKind::PowerShell => ("powershell.exe", powershell_args()),
             ShellKind::Cmd => ("cmd.exe", vec!["/q".to_string()]),
-            ShellKind::Bash => {
-                let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
-                let sys32 = Path::new(&sys_root).join("System32");
-                let wsl_path = sys32.join("wsl.exe");
-                if wsl_path.exists() {
-                    ("wsl.exe", vec![])
-                } else {
-                    ("bash.exe", vec!["-l".to_string()])
-                }
-            },
+            ShellKind::Bash => ("bash.exe", vec!["-l".to_string()]),
         };
         tracing::debug!(
             shell = %shell,
@@ -408,9 +464,90 @@ mod tests {
 
     #[test]
     fn wsl_profile_resolves_to_wsl_exe_with_distribution_arg() {
+        let _guard = crate::managed_bins::test_guard();
+        crate::managed_bins::set_wsl_launch_script(None);
         let resolution = ShellResolver::resolve("wsl:Ubuntu-26.04").expect("wsl profile resolves");
         assert!(resolution.program.to_ascii_lowercase().ends_with("wsl.exe"));
         assert_eq!(resolution.args, vec!["--distribution", "Ubuntu-26.04"]);
+    }
+
+    #[test]
+    fn wsl_profile_public_resolve_uses_registered_launcher_and_falls_back() {
+        let _guard = crate::managed_bins::test_guard();
+        let launch =
+            PathBuf::from(r"D:\Adlo-data\harnesses\opencode\managed\wsl-shim\adlo-wsl-launch.sh");
+        crate::managed_bins::set_wsl_launch_script(Some(launch));
+        let resolution = ShellResolver::resolve("wsl:Ubuntu-26.04").expect("resolve with launcher");
+        crate::managed_bins::set_wsl_launch_script(Some(PathBuf::from(
+            r"\\server\share\adlo-wsl-launch.sh",
+        )));
+        let fallback = ShellResolver::resolve("wsl:Ubuntu-26.04").expect("resolve fallback");
+        crate::managed_bins::set_wsl_launch_script(None);
+        assert_eq!(
+            resolution.args,
+            vec![
+                "--distribution",
+                "Ubuntu-26.04",
+                "--",
+                "/bin/sh",
+                "/mnt/d/Adlo-data/harnesses/opencode/managed/wsl-shim/adlo-wsl-launch.sh",
+            ]
+        );
+        assert_eq!(fallback.args, vec!["--distribution", "Ubuntu-26.04"]);
+    }
+
+    #[test]
+    fn default_distro_wsl_candidate_uses_managed_launcher() {
+        let launch =
+            Path::new(r"D:\Adlo-data\harnesses\opencode\managed\wsl-shim\adlo-wsl-launch.sh");
+        let wsl = Path::new(r"C:\Windows\System32\wsl.exe");
+        assert!(is_wsl_launcher_path(wsl));
+        assert_eq!(
+            shell_args_for_candidate(wsl, Some(launch)),
+            vec![
+                "--",
+                "/bin/sh",
+                "/mnt/d/Adlo-data/harnesses/opencode/managed/wsl-shim/adlo-wsl-launch.sh",
+            ]
+        );
+        assert_eq!(shell_args_for_candidate(wsl, None), Vec::<String>::new());
+        assert_eq!(wsl_default_args(Some(launch)).len(), 3);
+    }
+
+    #[test]
+    fn wsl_profile_args_override_path_only_when_managed_init_is_registered() {
+        let launch =
+            Path::new(r"D:\Adlo-data\harnesses\opencode\managed\wsl-shim\adlo-wsl-launch.sh");
+        assert_eq!(
+            wsl_profile_args("Ubuntu-26.04", Some(launch)),
+            vec![
+                "--distribution",
+                "Ubuntu-26.04",
+                "--",
+                "/bin/sh",
+                "/mnt/d/Adlo-data/harnesses/opencode/managed/wsl-shim/adlo-wsl-launch.sh",
+            ]
+        );
+        assert_eq!(wsl_profile_args("Ubuntu-26.04", None), vec!["--distribution", "Ubuntu-26.04"]);
+        // 非盘符路径无法转换为 /mnt/<drive>，回退原启动参数而不是传坏路径。
+        assert_eq!(
+            wsl_profile_args("Ubuntu-26.04", Some(Path::new(r"\\server\share\launch.sh"))),
+            vec!["--distribution", "Ubuntu-26.04"]
+        );
+    }
+
+    #[test]
+    fn wsl_linux_path_maps_drive_letters_and_preserves_spaces() {
+        assert_eq!(
+            wsl_linux_path(Path::new(r"D:\My Data\wsl-shim\launch.sh")).as_deref(),
+            Some("/mnt/d/My Data/wsl-shim/launch.sh")
+        );
+        assert_eq!(
+            wsl_linux_path(Path::new(r"\\?\C:\Users\a b\launch.sh")).as_deref(),
+            Some("/mnt/c/Users/a b/launch.sh")
+        );
+        assert_eq!(wsl_linux_path(Path::new("relative/launch.sh")), None);
+        assert_eq!(wsl_linux_path(Path::new(r"\\server\share\launch.sh")), None);
     }
 
     #[test]

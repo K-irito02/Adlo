@@ -1112,6 +1112,20 @@ export const registry = {
     scope: 'global',
     read: readTerminalProfile,
   }),
+  'adl:terminal.centerProfile': defineEntry<TerminalProfile>({
+    key: 'adl:terminal.centerProfile',
+    field: 'centerTerminalProfile',
+    fallback: 'powershell',
+    scope: 'global',
+    read: readTerminalProfile,
+  }),
+  'adl:terminal.centerWorkspaceId': defineEntry<string>({
+    key: 'adl:terminal.centerWorkspaceId',
+    field: 'centerTerminalWorkspaceId',
+    fallback: '',
+    scope: 'global',
+    read: readString,
+  }),
   'adl:terminal.injectedWslProfiles': defineEntry<InjectedWslProfile[]>({
     key: 'adl:terminal.injectedWslProfiles',
     field: 'injectedWslProfiles',

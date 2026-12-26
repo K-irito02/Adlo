@@ -190,6 +190,23 @@ describe('terminal composite hydration', () => {
     expect(patch.shellSelectorProfile).toBe('bash');
   });
 
+  it('hydrates independent center chooser profile and workspace id including corrupt fallbacks', () => {
+    localStorage.setItem('adl:terminal.centerProfile', JSON.stringify('cmd'));
+    localStorage.setItem('adl:terminal.centerWorkspaceId', JSON.stringify('ws-center'));
+    const patch = hydrateAll().patch;
+    expect(patch.centerTerminalProfile).toBe('cmd');
+    expect(patch.centerTerminalWorkspaceId).toBe('ws-center');
+    expect(patch.shellSelectorProfile).toBe('powershell');
+
+    resetHydrationForTest();
+    localStorage.clear();
+    localStorage.setItem('adl:terminal.centerProfile', JSON.stringify('not-a-shell'));
+    localStorage.setItem('adl:terminal.centerWorkspaceId', JSON.stringify(123));
+    const invalid = hydrateAll().patch;
+    expect(invalid.centerTerminalProfile).toBe('powershell');
+    expect(invalid.centerTerminalWorkspaceId).toBe('');
+  });
+
   it('hands every composite the simple-entry snapshot, never a previous composite derived value', () => {
     // 契约（composite.ts 的 priorPatch 文档）：priorPatch 只含「简单条目已产出的补丁」。
     // compositeHydrators / terminalCompositeHydrators 是应用内共享的复合水合器序列，

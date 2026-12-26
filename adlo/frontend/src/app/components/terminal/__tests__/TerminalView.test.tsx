@@ -539,6 +539,80 @@ describe('TerminalView', () => {
     expect(document.activeElement).not.toBe(input);
   });
 
+  it('reports terminal focus only while active, visible, input-focused and window-focused', () => {
+    const { transport } = makeTransport();
+    const { container, rerender, unmount } = render(
+      <TerminalView
+        sessionId="s1"
+        isActive
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(input);
+    expect(transport.sendFocus).toHaveBeenLastCalledWith(true);
+
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    expect(transport.sendFocus).toHaveBeenLastCalledWith(false);
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(transport.sendFocus).toHaveBeenLastCalledWith(true);
+
+    rerender(
+      <TerminalView
+        sessionId="s1"
+        isActive={false}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    expect(transport.sendFocus).toHaveBeenLastCalledWith(false);
+
+    rerender(
+      <TerminalView
+        sessionId="s1"
+        isActive
+        hostVisible={false}
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    expect(transport.sendFocus).toHaveBeenLastCalledWith(false);
+
+    rerender(
+      <TerminalView
+        sessionId="s1"
+        isActive
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    expect(transport.sendFocus).toHaveBeenLastCalledWith(true);
+
+    // 跨会话复用同一 textarea（仍保持焦点）时为新会话引擎补发当前焦点状态。
+    const beforeSwitch = vi.mocked(transport.sendFocus).mock.calls.length;
+    rerender(
+      <TerminalView
+        sessionId="s2"
+        isActive
+        transport={transport}
+        rendererOptions={rendererOptions}
+      />,
+    );
+    expect(vi.mocked(transport.sendFocus).mock.calls.length).toBeGreaterThan(beforeSwitch);
+    expect(transport.sendFocus).toHaveBeenLastCalledWith(true);
+    expect(vi.mocked(transport.sendFocus).mock.calls.slice(-2)).toEqual([[false], [true]]);
+    act(() => {
+      unmount();
+    });
+    expect(transport.sendFocus).toHaveBeenLastCalledWith(false);
+  });
+
   it('primary pointer press on terminal focuses hidden input and prevents native blur', () => {
     const { transport } = makeTransport();
     const { container } = render(
@@ -2164,6 +2238,49 @@ describe('TerminalView', () => {
     expect(parseFloat(input.style.left)).toBe(0);
     expect(parseFloat(input.style.width)).toBeCloseTo(120, 5);
     expect(parseFloat(input.style.paddingLeft)).toBeCloseTo(5 * metrics.cellWidth, 5);
+  });
+
+  it('moves the preedit caret with composition selection while arrow keys stay with the IME', async () => {
+    const { transport } = makeTransport();
+    const { container } = render(
+      <TerminalView sessionId="s1" transport={transport} rendererOptions={rendererOptions} />,
+    );
+    const input = container.querySelector('[data-terminal-input]') as HTMLTextAreaElement;
+    await act(async () => {
+      fireEvent.compositionStart(input, { data: '' });
+      input.value = 'ni你好';
+      input.setSelectionRange(4, 4);
+      fireEvent.compositionUpdate(input, { data: 'ni你好' });
+    });
+    const preedit = container.querySelector('[data-terminal-preedit]') as HTMLDivElement;
+    const caretSplit = (): { before: string; after: string } => {
+      const caret = preedit.querySelector('[data-terminal-preedit-caret]') as HTMLSpanElement;
+      return {
+        before: caret.previousSibling?.nodeValue ?? '',
+        after: caret.nextSibling?.nodeValue ?? '',
+      };
+    };
+    expect(caretSplit()).toEqual({ before: 'ni你好', after: '' });
+
+    // 方向键在隐藏 textarea 的组字文本内移动光标：浏览器只更新 selection，覆盖层需跟随。
+    input.setSelectionRange(2, 2);
+    await act(async () => {
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    expect(caretSplit()).toEqual({ before: 'ni', after: '你好' });
+
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'ArrowLeft', code: 'ArrowLeft' });
+      input.setSelectionRange(1, 1);
+      fireEvent.keyUp(input, { key: 'ArrowLeft', code: 'ArrowLeft' });
+    });
+    expect(caretSplit()).toEqual({ before: 'n', after: 'i你好' });
+    expect(transport.sendKey).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.compositionEnd(input, { data: 'ni你好' });
+    });
+    expect(container.querySelector('[data-terminal-preedit]')).toBeNull();
   });
 
   it('commits or clears pending IME composition on blur without losing or duplicating text', async () => {

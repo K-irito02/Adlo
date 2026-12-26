@@ -124,20 +124,76 @@ export function buildTextRuns(
   return runs;
 }
 
+interface PreeditColumnShift {
+  /** 预编辑覆盖层在原始行占用的起始列。 */
+  col: number;
+  /** 原始列 → 移位后目标列；`-1` 表示该列被固定几何字形阻挡/行尾溢出而丢弃，或本身是固定几何字形。 */
+  targets: Int32Array;
+}
+
+/**
+ * 计算 IME 预编辑行内文本/字形层的列映射：几何字形（Block Elements / 支持框线）
+ * 留在原列；普通文本单元格从 `preedit.col` 起右移 `preedit.columns` 列，行尾溢出与
+ * 撞到目标列原始几何字形时丢弃。文本层与选区/搜索叠加层共用该映射。
+ */
+function resolvePreeditColumnShift(
+  row: TerminalRow,
+  preedit?: TerminalPreedit | null,
+): PreeditColumnShift | null {
+  if (!preedit || preedit.row !== row.y || preedit.columns <= 0) {
+    return null;
+  }
+  const cells = row.cells;
+  const cols = cells.length;
+  if (cols <= 0) {
+    return null;
+  }
+  const col = Math.max(0, Math.min(cols, Math.trunc(preedit.col)));
+  const columns = Math.max(0, Math.min(cols - col, Math.trunc(preedit.columns)));
+  if (columns === 0) {
+    return null;
+  }
+  const targets = new Int32Array(cols);
+  targets.fill(-1);
+  for (let x = 0; x < col; x += 1) {
+    if (!isGeometricGlyphText(cells[x].text)) {
+      targets[x] = x;
+    }
+  }
+  for (let x = col; x < cols; x += 1) {
+    if (isGeometricGlyphText(cells[x].text)) {
+      continue;
+    }
+    const target = x + columns;
+    if (target >= cols) {
+      break;
+    }
+    if (isGeometricGlyphText(cells[target].text)) {
+      continue;
+    }
+    targets[x] = target;
+  }
+  return { col, targets };
+}
+
+/**
+ * 渲染层 IME 预编辑文本变换（只作用于文本/字形层）：
+ * - 在 `preedit.col` 起插入 `preedit.columns` 个空白文本格，把其后的普通文本单元格整体右移；
+ * - 行尾溢出与目标列为几何字形（Block Elements / 支持框线的边框/控件）的文本被裁掉；
+ * - 背景与几何字形留在原位，避免 TUI 输入框右边界/背景被推出行尾形成额外元素；
+ * - 选区/搜索叠加层使用同一列映射随文本移动（见 `shiftRangesForPreedit`）。
+ * 背景绘制直接读原始 `row.cells`，不要用本函数的返回值。
+ */
 export function resolveRenderRowCells(
   row: TerminalRow,
   colors: TerminalColors,
   preedit?: TerminalPreedit | null,
 ): readonly TerminalCell[] {
-  if (!preedit || preedit.row !== row.y || preedit.columns <= 0) {
+  const shift = resolvePreeditColumnShift(row, preedit);
+  if (!shift) {
     return row.cells;
   }
   const cells = row.cells;
-  const col = Math.max(0, Math.min(cells.length, Math.trunc(preedit.col)));
-  const columns = Math.max(0, Math.min(cells.length - col, Math.trunc(preedit.columns)));
-  if (columns === 0) {
-    return cells;
-  }
   const blank = (): TerminalCell => ({
     text: '',
     flags: 0,
@@ -146,40 +202,62 @@ export function resolveRenderRowCells(
     underlineColor: undefined,
     selected: false,
   });
-  const shifted: TerminalCell[] = cells.slice(0, col);
-  for (let index = 0; index < columns; index += 1) {
-    shifted.push(blank());
+  // 几何字形（边框/块元素控件）固定在原列；其余从 col 起先置空，再按映射写入。
+  const shifted: TerminalCell[] = [];
+  for (let x = 0; x < cells.length; x += 1) {
+    if (x < shift.col || isGeometricGlyphText(cells[x].text)) {
+      shifted.push(cells[x]);
+    } else {
+      shifted.push(blank());
+    }
   }
-  for (let index = col; index < cells.length - columns; index += 1) {
-    shifted.push(cells[index]);
+  for (let x = shift.col; x < cells.length; x += 1) {
+    const target = shift.targets[x];
+    if (target >= 0) {
+      shifted[target] = cells[x];
+    }
   }
   return shifted;
 }
 
-export function shiftRangeForPreedit(
+/**
+ * 将原始行选区/搜索列范围映射到预编辑后的目标列范围；无预编辑时返回原范围。
+ * 含固定几何字形或文本被丢弃时可能拆成多段，返回按列升序的连续段数组。
+ */
+export function shiftRangesForPreedit(
+  row: TerminalRow,
   range: { start: number; end: number } | null | undefined,
-  y: number,
-  cols: number,
   preedit?: TerminalPreedit | null,
-): { start: number; end: number } | null {
+): { start: number; end: number }[] {
   if (!range) {
-    return null;
+    return [];
   }
-  if (!preedit || preedit.row !== y || preedit.columns <= 0 || cols <= 0) {
-    return range;
+  const shift = resolvePreeditColumnShift(row, preedit);
+  if (!shift) {
+    return [range];
   }
-  const col = Math.max(0, Math.min(cols, Math.trunc(preedit.col)));
-  const columns = Math.max(0, Math.min(cols - col, Math.trunc(preedit.columns)));
-  if (columns === 0) {
-    return range;
+  const cols = row.cells.length;
+  const start = Math.max(0, Math.min(cols - 1, Math.trunc(range.start)));
+  const end = Math.max(0, Math.min(cols - 1, Math.trunc(range.end)));
+  if (start > end) {
+    return [];
   }
-  const shift = (value: number): number => (value >= col ? value + columns : value);
-  const start = Math.max(0, shift(range.start));
-  const end = Math.min(cols - 1, shift(range.end));
-  if (start > cols - 1 || start > end) {
-    return null;
+  const ranges: { start: number; end: number }[] = [];
+  let current: { start: number; end: number } | null = null;
+  for (let x = start; x <= end; x += 1) {
+    const target = shift.targets[x];
+    if (target < 0) {
+      current = null;
+      continue;
+    }
+    if (current && target === current.end + 1) {
+      current.end = target;
+    } else {
+      current = { start: target, end: target };
+      ranges.push(current);
+    }
   }
-  return { start, end };
+  return ranges;
 }
 
 export function buildBackgroundRuns(cells: readonly TerminalCell[]): TerminalBackgroundRun[] {

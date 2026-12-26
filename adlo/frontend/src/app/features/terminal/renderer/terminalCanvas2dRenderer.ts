@@ -16,12 +16,12 @@ import {
   buildBackgroundRuns,
   buildTextRuns,
   resolveRenderRowCells,
-  shiftRangeForPreedit,
+  shiftRangesForPreedit,
   type TerminalPreedit,
   type TerminalRenderer,
   type TerminalSearchHighlight,
 } from './terminalRendererTypes';
-import { geometricGlyphRects } from './terminalGlyphGeometry';
+import { geometricGlyphRects, isGeometricGlyphText } from './terminalGlyphGeometry';
 import { resolveCursorGeometry } from './terminalCursorGeometry';
 
 export class TerminalCanvas2dRenderer implements TerminalRenderer {
@@ -106,20 +106,19 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
       }
       const cells = resolveRenderRowCells(row, screen.colors, preedit);
       const top = y * cellHeight;
-      for (const bgRun of buildBackgroundRuns(cells)) {
+      // 背景行直接从原始 cells 构建：预编辑右移只作用于文本，不移动 TUI 背景/边框。
+      for (const bgRun of buildBackgroundRuns(row.cells)) {
         if (bgRun.bgCss === rgbCss(screen.colors.background)) {
           continue;
         }
         ctx.fillStyle = bgRun.bgCss;
         ctx.fillRect(bgRun.x * cellWidth, top, bgRun.columns * cellWidth, cellHeight);
       }
-      const localRange = shiftRangeForPreedit(
+      for (const localRange of shiftRangesForPreedit(
+        row,
         selectionRowRange(selection ?? null, y, screen.cols),
-        y,
-        screen.cols,
         preedit,
-      );
-      if (localRange) {
+      )) {
         ctx.fillStyle = theme.selection;
         ctx.fillRect(
           localRange.start * cellWidth,
@@ -131,13 +130,11 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
       if (search) {
         ctx.fillStyle = 'rgba(255, 213, 79, 0.32)';
         for (const match of search.matches) {
-          const range = shiftRangeForPreedit(
+          for (const range of shiftRangesForPreedit(
+            row,
             selectionRowRange(match, y, screen.cols),
-            y,
-            screen.cols,
             preedit,
-          );
-          if (range) {
+          )) {
             ctx.fillRect(
               range.start * cellWidth,
               top,
@@ -147,14 +144,12 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
           }
         }
         if (search.current) {
-          const range = shiftRangeForPreedit(
+          ctx.fillStyle = 'rgba(255, 152, 0, 0.55)';
+          for (const range of shiftRangesForPreedit(
+            row,
             selectionRowRange(search.current, y, screen.cols),
-            y,
-            screen.cols,
             preedit,
-          );
-          if (range) {
-            ctx.fillStyle = 'rgba(255, 152, 0, 0.55)';
+          )) {
             ctx.fillRect(
               range.start * cellWidth,
               top,
@@ -164,11 +159,18 @@ export class TerminalCanvas2dRenderer implements TerminalRenderer {
           }
         }
       }
-      const rowSelection = shiftRangeForPreedit(row.selection, y, screen.cols, preedit);
+      ctx.fillStyle = theme.selection;
+      for (const range of shiftRangesForPreedit(row, row.selection, preedit)) {
+        ctx.fillRect(
+          range.start * cellWidth,
+          top,
+          (range.end - range.start + 1) * cellWidth,
+          cellHeight,
+        );
+      }
       for (let x = 0; x < cells.length; x += 1) {
         const cell = cells[x];
-        const inRange = rowSelection !== null && x >= rowSelection.start && x <= rowSelection.end;
-        if (cell.selected || inRange) {
+        if (cell.selected && !isGeometricGlyphText(cell.text)) {
           ctx.fillStyle = theme.selection;
           ctx.fillRect(x * cellWidth, top, cellWidth, cellHeight);
         }
