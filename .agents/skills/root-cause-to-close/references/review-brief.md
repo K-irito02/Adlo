@@ -33,6 +33,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 **审查代理类型（硬性）**：R1/R2 必须派发可写报告的 general-purpose / general 子代理，并先用
 `pnpm --dir adlo run review:report -- create <报告路径> --scope <scope> --phase <r1|r2> --rev <N>`
 生成骨架；子代理只填空。当前环境只有只读代理时，允许其返回完整报告由主代理按同一契约落盘；Explore / 检索代理只返回代码片段，不得作为审查代理。
+单 scope 双轴模式（architecture-deepening）例外：两轴子代理先用 `pnpm --dir adlo run review:report -- create-findings <findings 路径> --axis <Standards|Spec> --phase <r1|r2> --rev <N>` 各建自己的 findings 骨架并只填自己的文件；主代理用 `review:report -- merge <报告路径> --scope <scope> --phase <r1|r2> --rev <N> --standards <file> --spec <file> [--count <N>]` 合并为唯一报告（保留两轴分节，默认计数为两轴之和、跨轴重复用 `--count` 确认），再 `review:report -- check` 校验。其余报告契约相同。
 结论行写 `- 需修复项：N` 或 `- 需修复项：N（说明）`；正文复述历史结论（如
 “上一轮结论「需修复项：0」”）不算结论行。派发只给 crafted context（本简报路径 + 本轮 manifest + scope + 要验证的上轮项 + 报告路径），不给完整会话历史或主代理推理；不要自审 diff 代替派发。
 **报告自检**：子代理填完报告后先用 `pnpm --dir adlo run review:report -- check <报告路径>` 验证（退出码 0 才返回）；主代理收到后仍须再核验一次。

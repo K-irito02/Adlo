@@ -113,7 +113,8 @@
 ### 4.3 内容脚本注入时机
 
 - 宿主在页面文档创建后**按页注入一次**；页面内以 `window.__adlPluginInjected[pluginId]` 去重，同一文档不重复执行同一插件的脚本。
-- 判定顺序固定为「已启用 → 已授权 `browser.contentScript` → origin 命中」；任一不满足都不执行任何代码，并给出可读原因（`NOT_ENABLED` / `NOT_GRANTED` / `ORIGIN_MISMATCH` / `SCRIPT_UNREADABLE`）。
+- 判定顺序固定为「已启用 → 已授权 `browser.contentScript` → origin 命中」；任一不满足都不执行任何代码，并给出可读原因（`NOT_ENABLED` / `NOT_GRANTED` / `ORIGIN_MISMATCH` / `SCRIPT_UNREADABLE` / `PLUGIN_UNAVAILABLE`）。
+- 宿主自动注入只向 `POST /plugin/content-scripts` 发送 `{url, ids}`（当前标签页已激活插件集合）：空集合不发请求；多 id 批量中缺失/已卸载的陈旧 id 记 `PLUGIN_UNAVAILABLE`、清单损坏等不可读记 `SCRIPT_UNREADABLE`，且不影响其它 id 的判定；单 id 显式查询未知 id 仍按请求错误处理。宿主收到响应后按实时激活状态过滤，并在抓取期间页面已导航时丢弃旧页结果。
 - 注入内容来自清单声明，插件不能在运行时传代码；脚本在页面主世界执行（与页面脚本同权），跨到宿主只能走消息总线。
 
 ### 4.4 资源与脚本大小上限

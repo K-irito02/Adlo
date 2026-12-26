@@ -110,6 +110,7 @@
 - **就地操作（每个图框）**：初始「适应窗口」；鼠标在图框内直接滚轮缩放（**不按修饰键**，以鼠标位置为锚点；在图框内 `preventDefault()` 不让页面滚动——这是有意的权衡，图框外页面正常滚动）；按住拖拽平移；双击或「适应」复位（图框单击不触发动作，避免与双击复位冲突）；右下常驻工具条 `− / 比例 / + / 适应 / 放大`；画布聚焦后键盘 `+` / `-` 缩放、`0` 复位、方向键平移、`Enter` / 空格打开灯箱；**点右下「放大」按钮（或画布聚焦后按 `Enter` / 空格）**打开灯箱。
 - **灯箱（全页共用一个）**：暗色遮罩 + 居中大画布；滚轮以鼠标位置缩放、拖拽平移、双击 /「适应」复位、「100%」切到 1:1、`− / +` 按钮；`Esc`、✕ 或点遮罩关闭，并把焦点还给来源图。打开时**克隆**来源 SVG（原图留在原框）；克隆必须重写全部 `id`（前缀 `pz<n>-`）并同步 `url(#…)` / `href="#…"`、`aria-labelledby` 与 SVG 内部 `<style>` 选择器，保证全页无重复 `id`、克隆样式与源码一致；关闭时清空克隆并 `detach`。
 - **性能 / 资源约束**：交互只改 SVG 的 CSS `transform: translate(...) scale(...)`，不重新渲染 Mermaid、不重写 DOM；无定时器 / 轮询 / rAF 循环（仅打开灯箱时一次 `requestAnimationFrame` 等待布局）；每个画布一个 `ResizeObserver`，仅在 `fit` 模式且尺寸变化时重算；`wheel` 监听只挂在 `.diagram-stage` 上（`{ passive: false }`）；灯箱关闭即释放克隆节点。
+- **按钮与灯箱头部外观**：「放大」按钮与「适应」等工具栏按钮同款，不得加单独的绿色 / 强调色或边框（`data-diagram-open` 只作为钩子，不写专属样式）；灯箱头部标题容器 `flex: 1; min-width: 0`，让提示文案与关闭按钮始终贴靠弹窗顶部最右侧（标题过长时在容器内截断，不把右侧控件挤到中间）。
 - **自包含边界**：除 Tailwind CDN、Mermaid ESM CDN 外不引入任何外部库 / 字体 / 图片；交互 CSS 与脚本内联在报告 HTML 中（参考实现见下），只负责图示缩放 / 平移 / 灯箱，不写业务逻辑。
 - **检查器契约（`check-review-html.mjs` 静态 + 交互门禁依赖这些钩子）**：
 
@@ -240,7 +241,6 @@ flowchart LR
 .diagram-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #cbd5e1; font-size: 10.5px; line-height: 1; cursor: pointer; }
 .diagram-btn:hover { background: #1e293b; color: #f1f5f9; }
 .diagram-btn:focus-visible { outline: 2px solid rgba(52, 211, 153, 0.6); outline-offset: 1px; }
-.diagram-btn[data-diagram-open] { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.35); background: rgba(16, 185, 129, 0.1); }
 .diagram-pct { min-width: 38px; color: #94a3b8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; text-align: center; user-select: none; }
 .diagram-sep { width: 1px; height: 14px; margin: 0 2px; background: #263449; }
 .diagram-hint { font-size: .6rem; letter-spacing: .02em; text-transform: none; color: #64748b; }
@@ -249,7 +249,9 @@ flowchart LR
 body.report-lightbox-open { overflow: hidden; }
 .diagram-lightbox-panel { display: flex; flex-direction: column; width: min(1280px, 96vw); height: min(880px, 92vh); overflow: hidden; border: 1px solid #2b3a50; border-radius: 14px; background: #0c1220; box-shadow: 0 30px 100px rgba(0, 0, 0, 0.65); }
 .diagram-lightbox-head { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #1e293b; background: #0b1220; }
-.diagram-lightbox-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: #f1f5f9; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.diagram-lightbox-head > div { flex: 1; min-width: 0; }
+.diagram-lightbox-head .diagram-hint, .diagram-lightbox-head .diagram-btn { flex: 0 0 auto; }
+.diagram-lightbox-head h2 { margin: 0; overflow: hidden; color: #f1f5f9; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .diagram-lightbox-body { position: relative; flex: 1; min-height: 0; background: #070b14; }
 .diagram-lightbox-stage { cursor: grab; touch-action: none; }
 .diagram-lightbox-controls { left: 50%; right: auto; bottom: 14px; transform: translateX(-50%); }
@@ -691,7 +693,7 @@ body.report-lightbox-open { overflow: hidden; }
    node adlo/scripts/check-review-html.mjs docs/architecture/reviews/<YYYY-MM-DD>-<slug>/architecture-review.html --screenshot "$env:TEMP\arch.png"
    ```
    - **静态部分**（`--dump-dom`）：打印 `mermaidTotal` / `processed` / `withSvg` / `withNodes` / `svgIds` / `duplicateIds` / `emptyNodes` / `syntaxError` / `frames` / `ready` / `lightbox`，逐块断言每块都已处理且含带 `viewBox` 的非空 `<svg>` 与节点 `<g>`；同时断言每个 Mermaid 图一个 `data-diagram-frame`（`data-diagram-ready="true"`）、画布 / 控件 / 放大按钮齐全，且灯箱及控件完整。有重复 `svg id`、缺非空节点 `<g>`、出现 `Syntax error` 或图示交互钩子缺失时退出码非 0。可用 `--browser <path>` 或 `ADL_PROBE_BROWSER` 指定浏览器。只数 `data-processed` 不够：多图在同一毫秒并发渲染会共用一个 id，导致后续 `<pre>` 为空或节点被合并进前一张 SVG（仍未报 `Syntax error`）。
-   - **交互部分**（CDP 无头浏览器，打印 `interactive frames=<N> status=OK`）：逐图断言图内滚轮缩放（`preventDefault` 且比例变化）、拖拽平移、双击复位、`+` / `−` 缩放按钮、`适应` 复位、「放大」按钮打开灯箱（原图留在框内、克隆无重复 id）；灯箱内断言滚轮缩放、拖拽平移、双击复位、`适应` 复位、`Esc` 与 ✕ 关闭；并验证画布聚焦后按 `Enter` 打开灯箱。任一项失败时输出具体条目并退出非 0。
+   - **交互部分**（CDP 无头浏览器，打印 `interactive frames=<N> status=OK`）：逐图断言图内滚轮缩放（`preventDefault` 且比例变化）、拖拽平移、双击复位、`+` / `−` 缩放按钮、`适应` 复位、「放大」按钮打开灯箱（原图留在框内、克隆无重复 id）、「放大」按钮与「适应」按钮计算样式一致（不得有专门强调色 / 边框）；灯箱内断言滚轮缩放、拖拽平移、双击复位、`适应` 复位、`Esc` 与 ✕ 关闭，并断言头部提示与关闭按钮贴靠弹窗右上角（右对齐）；并验证画布聚焦后按 `Enter` 打开灯箱。任一项失败时输出具体条目并退出非 0。
 3. 在暗色主题下对报告截图（或计算值）确认一次对比度：正文、卡片、tag / badge、琥珀或绿色提示块，以及图示工具条 / 灯箱控件均清晰可读（WCAG 对比度）。
 4. 手动复核一次交互手感：打开报告，鼠标在图内滚轮缩放（不按修饰键、页面不跟着滚；移到图外滚轮正常滚页面）、拖拽平移、双击复位、点「放大」或聚焦画布按 `Enter` 进灯箱、灯箱内滚轮 / 拖拽 / 双击复位 / `Esc` 关闭；确认没有控制台报错，交互只改 `transform`、不触发整页重排或重新渲染 Mermaid。
 

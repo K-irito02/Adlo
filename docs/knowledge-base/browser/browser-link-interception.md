@@ -23,7 +23,7 @@
 
 ## 最终实现的拦截机制
 
-### 1. Rust 端 (`crates/browser/src/browser_navigation.rs` + `crates/browser/src/browser_events.rs`)
+### 1. Rust 端 (`crates/browser/src/browser_navigation.rs` + `crates/browser/src/browser_event_state.rs`)
 
 #### 初始化脚本 (`INIT_SCRIPT`)
 
@@ -39,8 +39,8 @@
 
 | 处理器 | 文件 | 说明 |
 |--------|------|------|
-| `navigation_handler` | `browser_events.rs` | 捕获所有 WebView 导航事件，4s URL 去重 |
-| `new_window_handler` | `browser_events.rs` | 拦截新窗口请求（`target=_blank` / `window.open`），按发起标签所在宿主开新标签（中心 → 中心标签条，面板 → 面板） |
+| `navigation_handler` | `browser_event_state.rs` | 捕获 WebView 导航事件，按 tab 4s URL 去重 |
+| `new_window_handler` | `src-tauri/src/commands/browser_webview_setup.rs` | 拦截新窗口请求（`target=_blank` / `window.open`），按发起标签所在宿主开新标签（中心 → 中心标签条，面板 → 面板） |
 | `setup_history_changed_handler` | `webview2_message.rs` | COM HistoryChanged 事件，SPA pushState 检测 |
 
 ### 2. JavaScript 端拦截点

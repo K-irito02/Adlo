@@ -12,7 +12,8 @@ use tracing::{debug, info};
 
 const MAX_TREE_DEPTH: usize = 64;
 const MAX_TREE_NODES: usize = 200_000;
-const MAX_COLLECTED_FILES: usize = 50_000;
+/// 普通文本候选文件总数上限（与检索历史预算一致）。
+pub(crate) const MAX_COLLECTED_FILES: usize = 50_000;
 
 /// 进程内文件树缓存（方案 C）：避免对同一工作区目录在短时间内重复全量扫描。
 ///
@@ -649,6 +650,11 @@ pub(crate) fn is_text_file(root: &Path, relative: &str, max_file_bytes: u64) -> 
         return false;
     }
 
+    is_text_extension(relative)
+}
+
+/// 仅按扩展名做文本预过滤（不 stat）；遍历/显式路径检索复用它免得每文件 metadata。
+pub(crate) fn is_text_extension(relative: &str) -> bool {
     // Exclude known binary extensions
     const BINARY_EXTENSIONS: &[&str] = &[
         "exe", "dll", "so", "dylib", "bin", "obj", "o", "a", "lib", "png", "jpg", "jpeg", "gif",
@@ -656,16 +662,8 @@ pub(crate) fn is_text_file(root: &Path, relative: &str, max_file_bytes: u64) -> 
         "avi", "mov", "wmv", "flv", "wav", "ogg", "pdf", "doc", "docx", "xls", "xlsx", "ppt",
         "pptx", "sqlite", "db", "mdb", "wasm", "class",
     ];
-    let ext = std::path::Path::new(relative)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_lowercase();
-    if BINARY_EXTENSIONS.contains(&ext.as_str()) {
-        return false;
-    }
-
-    true
+    let ext = Path::new(relative).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    !BINARY_EXTENSIONS.contains(&ext.as_str())
 }
 
 fn collect_retrieval_inner(
@@ -772,62 +770,6 @@ pub async fn build_retrieval_snapshot_async(
     })
 }
 
-pub(crate) fn collect_text_files(
-    root: &Path,
-    allow: &dyn Fn(&str, bool) -> bool,
-) -> Result<Vec<PathBuf>, AppError> {
-    let mut files = Vec::new();
-    collect_text_files_inner(root, root, &mut files, allow)?;
-    Ok(files)
-}
-
-fn collect_text_files_inner(
-    root: &Path,
-    dir: &Path,
-    files: &mut Vec<PathBuf>,
-    allow: &dyn Fn(&str, bool) -> bool,
-) -> Result<(), AppError> {
-    for entry in fs::read_dir(dir)? {
-        if files.len() >= MAX_COLLECTED_FILES {
-            return Ok(());
-        }
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if is_builtin_search_ignored_dir(&name) || is_builtin_search_ignored_file(&name) {
-            continue;
-        }
-        let file_type = entry.file_type().ok();
-        // 与 preview 对齐：检索不跟随符号链接（防循环/界外）；文件树侧已按循环防护展开。
-        if file_type.as_ref().is_some_and(|value| value.is_symlink()) {
-            continue;
-        }
-        let path = entry.path();
-        let relative = relative_path(root, &path);
-        let is_dir = match &file_type {
-            Some(value) => value.is_dir(),
-            None => path.is_dir(),
-        };
-        if is_dir {
-            if !allow(&relative, true) {
-                continue;
-            }
-            collect_text_files_inner(root, &path, files, allow)?;
-        } else {
-            let is_file = match &file_type {
-                Some(value) => value.is_file(),
-                None => path.is_file(),
-            };
-            if !is_file || !allow(&relative, false) {
-                continue;
-            }
-            if is_text_file(root, &relative, u64::MAX) {
-                files.push(path);
-            }
-        }
-    }
-    Ok(())
-}
-
 pub(crate) fn should_ignore(name: &str) -> bool {
     ignored_dirs().contains(name)
 }
@@ -904,51 +846,14 @@ mod is_text_file_tests {
         assert!(is_text_file(&tmp, "README", 1024 * 1024));
         cleanup(&tmp);
     }
-}
 
-#[cfg(test)]
-mod search_collection_tests {
-    use super::*;
-    use std::cell::RefCell;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static SC_SEQ: AtomicU64 = AtomicU64::new(0);
-
-    fn unique_tmp_dir() -> std::path::PathBuf {
-        let id = SC_SEQ.fetch_add(1, Ordering::SeqCst);
-        let path = std::env::temp_dir().join(format!("tree-collect-test-{id}"));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).expect("temp dir creation should succeed");
-        path
-    }
-
-    /// 内部入口锁定遍历期剪枝：本用例验证 allow 拒绝目录后其子代路径不出现于回调记录（区别于逐文件过滤）。
     #[test]
-    fn collect_text_files_prunes_rejected_directories_before_descending() {
-        let tmp = unique_tmp_dir();
-        std::fs::create_dir_all(tmp.join("skip").join("deep")).unwrap();
-        std::fs::write(tmp.join("skip").join("deep").join("hit.txt"), b"needle").unwrap();
-        std::fs::write(tmp.join("keep.txt"), b"needle").unwrap();
-        let calls: RefCell<Vec<(String, bool)>> = RefCell::new(Vec::new());
-
-        let files = collect_text_files(&tmp, &|relative, is_dir| {
-            calls.borrow_mut().push((relative.to_string(), is_dir));
-            !relative.starts_with("skip")
-        })
-        .unwrap();
-
-        let recorded = calls.borrow();
-        assert!(
-            recorded.iter().any(|(path, is_dir)| path == "skip" && *is_dir),
-            "allow must be asked about the skipped directory itself: {recorded:?}"
-        );
-        assert!(
-            !recorded.iter().any(|(path, _)| path.starts_with("skip/")),
-            "rejected directory must not be descended into: {recorded:?}"
-        );
-        assert_eq!(files.len(), 1, "only keep.txt should be collected: {files:?}");
-        assert!(files[0].ends_with("keep.txt"));
-        let _ = std::fs::remove_dir_all(&tmp);
+    fn is_text_extension_filters_binary_without_statting() {
+        assert!(!is_text_extension("a.exe"));
+        assert!(!is_text_extension("DIR/IMAGE.PNG"));
+        assert!(is_text_extension("a.txt"));
+        assert!(is_text_extension("README"));
+        assert!(is_text_extension(".gitignore"));
     }
 }
 

@@ -28,14 +28,14 @@ const FALLBACK_PERMISSIONS = [
 ];
 
 const HINTS = [
-  ["select-string", "grep tool"],
-  ["node -e", "read/grep tools or a temp script run with `node <file>`"],
-  ["git grep", "grep tool"],
-  ["rg -", "grep tool"],
-  ["findstr", "grep tool"],
-  ["get-childitem", "glob tool or `git ls-files`"],
-  ["gci", "glob tool or `git ls-files`"],
-  ["get-content", "read tool"],
+  ["select-string", "grep tool（pattern + path/include，不要管道筛选）"],
+  ["node -e", "read/grep tools or a temp script: write 到 $env:TEMP 后 `node <file>`"],
+  ["git grep", "grep tool（pattern + path/include）"],
+  ["rg -", "grep tool（pattern + path/include）"],
+  ["findstr", "grep tool（pattern + path/include）"],
+  ["get-childitem", "glob tool or `git ls-files`（单层用 `Get-ChildItem -Name <dir>`）"],
+  ["gci", "glob tool or `git ls-files`（单层用 `Get-ChildItem -Name <dir>`）"],
+  ["get-content", "read tool（直接传文件路径）"],
   ["-replace", "edit/write tools"],
   ["out-file", "write tool (or `>` to `$env:TEMP` then read)"],
   ["set-content", "write tool (or `>` to `$env:TEMP` then read)"],

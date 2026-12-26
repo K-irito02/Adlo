@@ -36,6 +36,7 @@
 | 文档 | 内容 |
 |------|------|
 | [reviews/README.md](./reviews/README.md) | 加深深度审查的轮次索引；候选按能力域回链到具体轮次 |
+| [reviews/2026-12-26-deepening/](./reviews/2026-12-26-deepening/README.md) | 2026-12-26 轮次：3 个加深候选（B-22 / B-23 / B-39）的报告、状态表与执行计划 |
 | [deepening/BACKLOG.md](./deepening/BACKLOG.md) | 加深机会台账：域覆盖表 + `B-<n>` 候选（状态 / 锚点 / 强度），轮次候选的唯一来源 |
 | [deepening/README.md](./deepening/README.md) | `architecture-deepening` 独立进度索引与审查报告归档（独立于 `docs/root-cause-to-close/`） |
 | [architecture-deepening](../../.agents/skills/architecture-deepening/SKILL.md) | 加深机会发现、HTML 审查报告规范、双轴审查循环与收尾（报告 / 循环要求已并入该技能） |

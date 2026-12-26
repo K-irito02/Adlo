@@ -39,15 +39,19 @@ pub enum SkipReason {
     NoMatch,
     /// 声明在册但脚本文件读不出来（被删、超限、非 UTF-8）。
     Broken,
+    /// 批量查询无法定位插件（未知/已卸载的陈旧 id）。
+    Unavailable,
 }
 
 impl SkipReason {
+    /// 稳定的线上原因字符串。
     pub fn as_str(self) -> &'static str {
         match self {
             Self::NotEnabled => "NOT_ENABLED",
             Self::NotGranted => "NOT_GRANTED",
             Self::NoMatch => "ORIGIN_MISMATCH",
             Self::Broken => "SCRIPT_UNREADABLE",
+            Self::Unavailable => "PLUGIN_UNAVAILABLE",
         }
     }
 }
@@ -84,31 +88,6 @@ impl PluginRegistry {
         let plugin = self.get(id)?;
         let manifest = self.manifest_of(id)?;
         Ok(self.decide_content_scripts(&plugin, &manifest, page_url))
-    }
-
-    /// 对全部已登记插件各做一次判定（宿主自动注入用），按标识排序。
-    pub fn content_scripts_for_all(
-        &self,
-        page_url: &str,
-    ) -> Result<Vec<(String, ContentScriptDecision)>, AppError> {
-        let plugins = self.list()?;
-        let mut decisions = Vec::with_capacity(plugins.len());
-        for plugin in plugins {
-            let manifest = match self.manifest_of(plugin.id.as_str()) {
-                Ok(manifest) => manifest,
-                Err(error) => {
-                    tracing::warn!(plugin = %plugin.id, error = %error, "读取插件清单失败，跳过注入");
-                    decisions.push((
-                        plugin.id.as_str().to_string(),
-                        ContentScriptDecision::Skipped(SkipReason::Broken),
-                    ));
-                    continue;
-                },
-            };
-            let decision = self.decide_content_scripts(&plugin, &manifest, page_url);
-            decisions.push((plugin.id.as_str().to_string(), decision));
-        }
-        Ok(decisions)
     }
 
     fn decide_content_scripts(
@@ -904,7 +883,7 @@ mod registry_tests {
     }
 
     #[test]
-    fn all_plugins_are_evaluated_independently() {
+    fn each_plugin_is_evaluated_independently_by_id() {
         let a = manifest_body(
             "dev.example.a",
             "1.0.0",
@@ -923,13 +902,14 @@ mod registry_tests {
         registry.record_consent("dev.example.a", &[CapabilityId::ContentScript]).unwrap();
         registry.set_status("dev.example.a", PluginStatus::Enabled).unwrap();
 
-        let decisions = registry.content_scripts_for_all("https://a.example/x").unwrap();
+        let a_decision =
+            registry.content_scripts_for("dev.example.a", "https://a.example/x").unwrap();
+        let b_decision =
+            registry.content_scripts_for("dev.example.b", "https://a.example/x").unwrap();
 
-        assert_eq!(decisions.len(), 2);
-        assert_eq!(decisions[0].0, "dev.example.a");
-        assert!(decisions[0].1.is_injected(), "a 命中并已授权");
-        assert_eq!(decisions[0].1.skip_reason(), None);
-        assert_eq!(decisions[1].1.skip_reason(), Some("NOT_ENABLED"));
+        assert!(a_decision.is_injected(), "a 命中并已授权");
+        assert_eq!(a_decision.skip_reason(), None);
+        assert_eq!(b_decision.skip_reason(), Some("NOT_ENABLED"));
     }
 
     #[test]

@@ -81,7 +81,7 @@ C1 将「归一化后同 URL」的 pushState 转为 replaceState，与 React Rou
 ## 相关文件
 
 - 注入脚本：`crates/browser/src/init_script.js`
-- 历史去重：`crates/browser/src/browser_events.rs`、`webview2_history.rs`
+- 历史去重：`crates/browser/src/browser_event_state.rs`（`EventLedger`）、`webview2_history.rs`
 - 智能回退：`frontend/src/app/features/browser/useBrowserNavigation.ts`
 - 标题门控：`frontend/src/app/features/browser/useBrowserPageMeta.ts`
 - 去重键：`frontend/src/app/utils/browserDisplayUtils.ts`

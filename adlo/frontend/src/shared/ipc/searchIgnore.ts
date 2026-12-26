@@ -272,8 +272,9 @@ export function isBuiltinSearchIgnoredPath(relativePath: string): boolean {
 }
 
 /**
- * 从工作区树收集 `.gitignore` 相对路径（跳过 `.git` / `node_modules` 子树，与 Rust
- * `load_gitignore_chain` / preview `loadGitignoreChain` 一致）；返回按字典序排序的路径。
+ * 从工作区树收集 `.gitignore` 相对路径（跳过 `.git` / `node_modules` 子树，与 preview
+ * `loadGitignoreChain` 一致）；返回按字典序排序的路径。Rust 检索侧已改为遍历活动链 /
+ * 祖先按需读取（`crates/workspace/src/gitignore.rs`），不再整树加载。
  */
 export function collectGitignorePathsFromTree(nodes: readonly GitignoreTreeNode[]): string[] {
   const paths: string[] = [];

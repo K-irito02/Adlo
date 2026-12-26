@@ -1,6 +1,6 @@
 #![allow(unreachable_pub)]
 
-mod browser_events;
+mod browser_event_state;
 mod browser_meta;
 mod browser_navigation;
 mod browser_pool;
@@ -28,7 +28,7 @@ mod webview2_reload;
 mod webview2_title;
 pub mod webview_handle;
 
-pub use browser_events::{cleanup_history_dedup, navigation_handler};
+pub use browser_event_state::{forget_tab, navigation_handler};
 pub use browser_meta::PageMeta;
 pub use browser_navigation::{
     INIT_SCRIPT, init_script_with_background, init_script_with_background_and_agent, resolve_url,

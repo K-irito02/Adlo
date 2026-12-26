@@ -210,7 +210,7 @@ impl BrowserManager {
         self.pool.remove(tab_id);
 
         crate::webview2_audio::cleanup_audio_handler(tab_id);
-        crate::browser_events::cleanup_history_dedup(tab_id);
+        crate::browser_event_state::forget_tab(tab_id);
 
         let mut handles = self
             .handles

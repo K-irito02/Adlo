@@ -20,7 +20,7 @@ mod imp {
     use windows::core::IUnknown;
 
     use crate::WebView2EventBridge;
-    use crate::browser_events::should_emit_history_changed;
+    use crate::browser_event_state::should_emit_history_changed;
     use crate::webview2_message::shared::HISTORY_CHANGED_COUNT;
 
     fn build_history_handler(

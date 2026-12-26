@@ -27,7 +27,7 @@
 
 ### 单 scope 整轮审查（一次覆盖全部候选）
 
-单会话一轮、全部候选共用一个固定点时，允许只设一个汇总 scope（如 `{"deepening-round": ["adlo/**", ".husky/**"]}`）。两轴子代理仍各写独立 findings 文件（不入库，如 `.review-diffs/standards-<phase>-revN-findings.md` 与 `.review-diffs/spec-<phase>-revN-findings.md`，`phase` 为 `r1` / `r2`）；主代理只把两轴结果合并进同一份 `<scope>-<phase>-revN-report.md`，每条 finding 保留 `轴：Standards` / `轴：Spec` 标注，`上轮问题关闭情况` 按两轴分列。`check-review-gate` 仍只认这份 scope 报告；根级钩子/配置变更记得把 `.husky/**` 等加入 scope。合并后运行 `pnpm --dir adlo run review:report -- check <报告路径>` 校验章节与结论行。
+单会话一轮、全部候选共用一个固定点时，允许只设一个汇总 scope（如 `{"deepening-round": ["adlo/**", ".husky/**"]}`）。两轴子代理仍各写独立 findings 文件（不入库，如 `.review-diffs/standards-<phase>-revN-findings.md` 与 `.review-diffs/spec-<phase>-revN-findings.md`，`phase` 为 `r1` / `r2`）；派发前用 `pnpm --dir adlo run review:report -- create-findings <path> --axis <Standards|Spec> --phase <r1|r2> --rev N` 生成 findings 骨架（`## 上轮问题关闭情况` / `## 新增发现` / `## 记录不修` / `## 结论`，结论行 `- 需修复项：N`）。两轴返回后用 `pnpm --dir adlo run review:report -- merge <report> --scope <scope> --phase <r1|r2> --rev N --standards <standards-findings> --spec <spec-findings> [--count <N>]` 合并成唯一 `<scope>-<phase>-revN-report.md`（保留 `### Standards` / `### Spec` 分节与每条 `轴：` 标注；默认计数为两轴之和，跨轴重复项由主代理确认后用 `--count` 指定）；合并后运行 `pnpm --dir adlo run review:report -- check <报告路径>` 校验章节与结论行。`check-review-gate` 仍只认这份 scope 报告；根级钩子/配置变更记得把 `.husky/**` 等加入 scope。
 
 ### Standards 轴
 
@@ -45,6 +45,8 @@
 ## 3. 子代理提示词契约
 
 每次派发至少包含：
+
+0. 固定点、diff 统计、scope ownership 与「候选 → 提交 → 文件」映射可直接用 `pnpm --dir adlo run review:prompt -- --phase <r1|r2> --rev <N> [--manifest <manifest-r...md>] [--progress <progress.md>]` 生成上下文片段（只读；仍需把本轮 prompt 的规范来源、findings 输出路径与收口短语一并给出）。
 
 1. 固定点、`git diff` 命令、提交数、文件数、增删行数。
 2. 候选 → 提交 → 文件映射。

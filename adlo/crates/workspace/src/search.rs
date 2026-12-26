@@ -50,21 +50,6 @@ impl Default for SearchFilter {
     }
 }
 
-impl SearchFilter {
-    /// 为本次检索加载 `.gitignore` 链（开关关闭或无规则文件时返回 `None`，
-    /// 调用方即跳过 gitignore 判定；每次检索重新加载，改完立即生效）。
-    fn matcher_for(&self, root: &Path) -> Option<crate::gitignore::GitignoreMatcher> {
-        if !self.use_gitignore {
-            return None;
-        }
-        let chain = crate::gitignore::load_gitignore_chain(root);
-        if chain.is_empty() {
-            return None;
-        }
-        Some(crate::gitignore::GitignoreMatcher::new(&chain))
-    }
-}
-
 /// 调用方相对路径是否命中手动忽略名单（精确或目录前缀）。
 fn is_manually_excluded(relative: &str, excluded_paths: &[String]) -> bool {
     let normalized = relative.replace('\\', "/");
@@ -75,19 +60,6 @@ fn is_manually_excluded(relative: &str, excluded_paths: &[String]) -> bool {
         !ignored.is_empty()
             && (normalized == ignored || normalized.starts_with(&format!("{ignored}/")))
     })
-}
-
-/// 手动忽略名单 + `.gitignore` 链（并集）：命中任一即跳过（目录与文件同语义）。
-fn is_filtered_out(
-    relative: &str,
-    is_dir: bool,
-    filter: &SearchFilter,
-    matcher: Option<&crate::gitignore::GitignoreMatcher>,
-) -> bool {
-    if is_manually_excluded(relative, &filter.excluded_paths) {
-        return true;
-    }
-    matcher.is_some_and(|matcher| matcher.is_ignored(relative, is_dir))
 }
 
 /// 检索分页窗口：跳过前 `offset` 条命中，最多返回 `limit` 条。
@@ -113,6 +85,76 @@ impl SearchWindow {
     }
 }
 
+/// 遍历期观测计数（仅测试 / 性能回归用；生产使用 no-op observer）。
+#[cfg(test)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct WalkStats {
+    read_dirs: usize,
+    gitignore_reads: usize,
+    metadata_calls: usize,
+    scanned_files: usize,
+}
+
+/// 私有观测探针：生产过程由零大小的 [`NoopWalkObserver`] 实现。
+trait WalkObserver {
+    fn on_read_dir(&mut self, _dir: &Path) {}
+    fn on_gitignore_read(&mut self, _path: &Path) {}
+    fn on_metadata_call(&mut self, _path: &Path) {}
+    fn on_scan_file(&mut self, _path: &Path) {}
+}
+
+struct NoopWalkObserver;
+impl WalkObserver for NoopWalkObserver {}
+
+impl<T: WalkObserver + ?Sized> WalkObserver for &mut T {
+    fn on_read_dir(&mut self, dir: &Path) {
+        (**self).on_read_dir(dir);
+    }
+
+    fn on_gitignore_read(&mut self, path: &Path) {
+        (**self).on_gitignore_read(path);
+    }
+
+    fn on_metadata_call(&mut self, path: &Path) {
+        (**self).on_metadata_call(path);
+    }
+
+    fn on_scan_file(&mut self, path: &Path) {
+        (**self).on_scan_file(path);
+    }
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct CountingWalkObserver {
+    stats: WalkStats,
+    read_dirs: Vec<PathBuf>,
+    gitignore_paths: Vec<PathBuf>,
+    scanned: Vec<PathBuf>,
+}
+
+#[cfg(test)]
+impl WalkObserver for CountingWalkObserver {
+    fn on_read_dir(&mut self, dir: &Path) {
+        self.stats.read_dirs += 1;
+        self.read_dirs.push(dir.to_path_buf());
+    }
+
+    fn on_gitignore_read(&mut self, path: &Path) {
+        self.stats.gitignore_reads += 1;
+        self.gitignore_paths.push(path.to_path_buf());
+    }
+
+    fn on_metadata_call(&mut self, _path: &Path) {
+        self.stats.metadata_calls += 1;
+    }
+
+    fn on_scan_file(&mut self, path: &Path) {
+        self.stats.scanned_files += 1;
+        self.scanned.push(path.to_path_buf());
+    }
+}
+
 pub fn search_text(
     root: &Path,
     query: &str,
@@ -122,22 +164,7 @@ pub fn search_text(
     if query.trim().is_empty() {
         return Ok(WorkspaceSearchPage { hits: vec![], has_more: false });
     }
-    // ripgrep-style C：检索枚举不设总大小上限（u64::MAX = 仅扩展名预过滤）；
-    // 体积/二进制判定下沉到流式扫描（NUL 即停该文件）与单行护栏。
-    // 过滤在遍历期即生效（目录命中手动/.gitignore 即整棵剪掉），避免先枚举
-    // node_modules/out 等目录再逐文件过滤造成无谓全树负担。
-    let matcher = filter.matcher_for(root);
-    let files = crate::tree::collect_text_files(root, &|relative, is_dir| {
-        !is_filtered_out(relative, is_dir, filter, matcher.as_ref())
-    })?;
-    tracing::debug!(
-        root = %root.display(),
-        candidates = files.len(),
-        use_gitignore = filter.use_gitignore,
-        excluded_paths = filter.excluded_paths.len(),
-        "search_text: candidates collected"
-    );
-    search_text_in_files(&files, root, query, window, &|| false)
+    SearchRun::new(root, query, window, filter, NoopWalkObserver).run(&|| false)
 }
 
 pub async fn search_text_async(
@@ -157,26 +184,18 @@ pub async fn search_text_async(
     let cancelled = Arc::new(AtomicBool::new(false));
     let cancelled_clone = cancelled.clone();
 
-    // Move collect_text_files INSIDE spawn_blocking — it does heavy I/O
-    // (directory walk + metadata probes) and must not block the async runtime.
+    // Move the single-pass walk+scan INSIDE spawn_blocking — it does heavy I/O
+    // (directory walk + line scanning) and must not block the async runtime.
     let search_task = tokio::task::spawn_blocking(move || {
-        // ripgrep-style C：同上，无总大小上限；过滤同样在遍历期剪枝。
-        let matcher = filter_owned.matcher_for(&root_owned);
-        let files = crate::tree::collect_text_files(&root_owned, &|relative, is_dir| {
-            !is_filtered_out(relative, is_dir, &filter_owned, matcher.as_ref())
-        })?;
-        let cancelled_fn = move || cancelled_clone.load(Ordering::Relaxed);
-        search_text_in_files(&files, &root_owned, &query, window, &cancelled_fn)
+        let is_cancelled = move || cancelled_clone.load(Ordering::Relaxed);
+        SearchRun::new(&root_owned, &query, window, &filter_owned, NoopWalkObserver)
+            .run(&is_cancelled)
     });
 
-    // Use select! instead of a detached tokio::spawn cancellation listener.
-    // biased: check cancellation first (priority over search completion).
     tokio::select! {
         biased;
         _ = cancellation.recv() => {
-            // Signal the blocking task to stop (it checks is_cancelled() periodically).
-            // The blocking task will finish on its own; we don't abort it (unsafe for
-            // spawn_blocking). Return empty results immediately.
+            // Signal the blocking task to stop (it checks is_cancelled() during the walk/scan).
             cancelled.store(true, Ordering::Relaxed);
             Ok(WorkspaceSearchPage { hits: vec![], has_more: false })
         }
@@ -225,33 +244,41 @@ fn read_capped_line(
     }
 }
 
-/// 按窗口收集命中：跳过前 `offset` 条，收满 `limit` 条后**再多探一条**用于判定 `has_more`，
-/// 随后立即返回（不扫描剩余文件）。调用方保证候选已按忽略规则/文本预过滤，
-/// 被忽略文件不进入 `files`、不占窗口名额，分页语义不受影响。
-fn search_text_in_files(
-    files: &[PathBuf],
-    root: &Path,
-    query: &str,
+/// 命中收集器：复用流式行扫描、分页窗口（offset/limit）与取消语义。
+struct HitAccumulator {
+    query_lower: String,
     window: SearchWindow,
-    is_cancelled: &dyn Fn() -> bool,
-) -> Result<WorkspaceSearchPage, AppError> {
-    let query_lower = query.to_lowercase();
-    let mut hits: Vec<WorkspaceSearchHit> = Vec::new();
-    let mut skipped = 0usize;
-    let mut has_more = false;
-    // P4-R1-B5：行缓冲提到文件循环外复用（病态文件后容量可达 8MB，避免逐文件释放重建）。
-    // read_capped_line 入口即 clear，无跨文件残留。
-    let mut line_buf: Vec<u8> = Vec::new();
+    hits: Vec<WorkspaceSearchHit>,
+    skipped: usize,
+    has_more: bool,
+    line_buf: Vec<u8>,
+}
 
-    'files: for file in files {
+impl HitAccumulator {
+    fn new(query: &str, window: SearchWindow) -> Self {
+        Self {
+            query_lower: query.to_lowercase(),
+            window,
+            hits: Vec::new(),
+            skipped: 0,
+            has_more: false,
+            line_buf: Vec::new(),
+        }
+    }
+
+    fn mark_truncated(&mut self) {
+        self.has_more = true;
+    }
+
+    /// 扫描单个候选文本文件；返回 `false` 表示窗口已满足（多探一条命中）或已取消，
+    /// 遍历应立即停止。
+    fn scan_file(&mut self, file: &Path, relative: &str, is_cancelled: &dyn Fn() -> bool) -> bool {
         if is_cancelled() {
             // 取消即"扫描被截断"：宁可保守上报还有更多（调用方续页自会纠正），
             // 也不能让截断页伪装成"已取尽"终结 UI 的续页入口。
-            has_more = true;
-            break;
+            self.has_more = true;
+            return false;
         }
-
-        let relative = crate::tree::relative_path(root, file);
         // ripgrep-style C：流式行扫描（无总大小上限；内存恒为 O(行)）。
         // - 二进制（NUL）即停扫该文件，已得命中保留；
         // - 超长单行截断匹配（病态护栏）；非 UTF-8 按 lossy 尽力匹配，不再整文件跳过。
@@ -259,7 +286,7 @@ fn search_text_in_files(
             Ok(f) => f,
             Err(e) => {
                 tracing::warn!(path = %file.display(), error = %e, "failed to open file during search");
-                continue;
+                return true;
             },
         };
         let mut reader = BufReader::with_capacity(SEARCH_READ_BUFFER_BYTES, handle);
@@ -267,7 +294,7 @@ fn search_text_in_files(
         loop {
             let (eof, saw_nul) = match read_capped_line(
                 &mut reader,
-                &mut line_buf,
+                &mut self.line_buf,
                 MAX_SEARCH_LINE_BYTES,
             ) {
                 Ok(v) => v,
@@ -279,14 +306,14 @@ fn search_text_in_files(
             if saw_nul {
                 break;
             }
-            if line_buf.is_empty() {
+            if self.line_buf.is_empty() {
                 // EOF 且无残留（空文件或尾换行后）：无行可匹配。
                 // 空行（仅 "\n"）的 buf 为 [b'\n'] 非空，会正常进入匹配（恒不命中非空 query）。 // hygiene-allow: intentional \n mention
                 break;
             }
             line_number += 1;
             // 去行尾 \n / \r（与 str::lines 同语义），lossy 解码后匹配。 // hygiene-allow: intentional \n mention
-            let mut line_bytes = line_buf.as_slice();
+            let mut line_bytes = self.line_buf.as_slice();
             if let Some(stripped) = line_bytes.strip_suffix(b"\n") {
                 line_bytes = stripped;
             }
@@ -294,19 +321,19 @@ fn search_text_in_files(
                 line_bytes = stripped;
             }
             let line = String::from_utf8_lossy(line_bytes);
-            if line.to_lowercase().contains(&query_lower) {
-                if skipped < window.offset {
-                    skipped += 1;
-                } else if hits.len() < window.limit {
-                    hits.push(WorkspaceSearchHit {
-                        path: relative.clone(),
+            if line.to_lowercase().contains(&self.query_lower) {
+                if self.skipped < self.window.offset {
+                    self.skipped += 1;
+                } else if self.hits.len() < self.window.limit {
+                    self.hits.push(WorkspaceSearchHit {
+                        path: relative.to_string(),
                         line: line_number,
                         preview: line.trim().chars().take(240).collect(),
                     });
                 } else {
                     // 窗口之后的命中已出现：本页就是"还有更多"，不必继续扫描。
-                    has_more = true;
-                    break 'files;
+                    self.has_more = true;
+                    return false;
                 }
             }
             if eof {
@@ -314,19 +341,178 @@ fn search_text_in_files(
             }
             if is_cancelled() {
                 // 取消 = 截断，保守上报还有更多。
-                has_more = true;
-                break 'files;
+                self.has_more = true;
+                return false;
             }
         }
+        true
     }
-    Ok(WorkspaceSearchPage { hits, has_more })
+
+    fn finish(self) -> WorkspaceSearchPage {
+        WorkspaceSearchPage { hits: self.hits, has_more: self.has_more }
+    }
+}
+
+/// 单趟检索运行器：目录遍历、活动 `.gitignore` 栈、手动/内置过滤、文本扩展预过滤与
+/// 窗口扫描在同一个深度优先遍历中完成；收满窗口 +1 或取消即停止后续读目录/读文件。
+struct SearchRun<'a, O: WalkObserver> {
+    root: &'a Path,
+    filter: &'a SearchFilter,
+    ignore: crate::gitignore::IgnoreStack,
+    hits: HitAccumulator,
+    observer: O,
+    candidates: usize,
+}
+
+impl<'a, O: WalkObserver> SearchRun<'a, O> {
+    fn new(
+        root: &'a Path,
+        query: &str,
+        window: SearchWindow,
+        filter: &'a SearchFilter,
+        observer: O,
+    ) -> Self {
+        Self {
+            root,
+            filter,
+            ignore: crate::gitignore::IgnoreStack::new(),
+            hits: HitAccumulator::new(query, window),
+            observer,
+            candidates: 0,
+        }
+    }
+
+    fn run(mut self, is_cancelled: &dyn Fn() -> bool) -> Result<WorkspaceSearchPage, AppError> {
+        self.walk_dir(self.root, "", is_cancelled)?;
+        Ok(self.hits.finish())
+    }
+
+    fn entry_allowed(&self, relative: &str, is_dir: bool) -> bool {
+        if is_manually_excluded(relative, &self.filter.excluded_paths) {
+            return false;
+        }
+        if self.filter.use_gitignore && self.ignore.is_ignored(relative, is_dir) {
+            return false;
+        }
+        true
+    }
+
+    fn walk_dir(
+        &mut self,
+        dir: &Path,
+        dir_relative: &str,
+        is_cancelled: &dyn Fn() -> bool,
+    ) -> Result<bool, AppError> {
+        self.observer.on_read_dir(dir);
+        let entries: Vec<fs::DirEntry> = fs::read_dir(dir)?.collect::<Result<_, _>>()?;
+        let mut pushed_rule = false;
+        if self.filter.use_gitignore {
+            for entry in &entries {
+                if entry.file_name() != std::ffi::OsStr::new(".gitignore") {
+                    continue;
+                }
+                let is_dir_entry = entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false);
+                if !is_dir_entry {
+                    let path = entry.path();
+                    if self.ignore.is_full() {
+                        crate::gitignore::warn_gitignore_chain_limit();
+                    } else {
+                        self.observer.on_gitignore_read(&path);
+                        if let Some(rule_set) =
+                            crate::gitignore::read_gitignore_file(&path, dir_relative)
+                        {
+                            pushed_rule = self.ignore.push_rule_set(&rule_set);
+                        }
+                    }
+                }
+                break;
+            }
+        }
+        let result = self.walk_entries(&entries, dir_relative, is_cancelled);
+        if pushed_rule {
+            self.ignore.pop();
+        }
+        result
+    }
+
+    fn walk_entries(
+        &mut self,
+        entries: &[fs::DirEntry],
+        dir_relative: &str,
+        is_cancelled: &dyn Fn() -> bool,
+    ) -> Result<bool, AppError> {
+        for entry in entries {
+            if self.candidates >= crate::tree::MAX_COLLECTED_FILES {
+                return Ok(false);
+            }
+            if is_cancelled() {
+                self.hits.mark_truncated();
+                return Ok(false);
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if crate::tree::is_builtin_search_ignored_dir(&name)
+                || crate::tree::is_builtin_search_ignored_file(&name)
+            {
+                continue;
+            }
+            let path = entry.path();
+            let file_type = entry.file_type().ok();
+            // 与 preview 对齐：检索不跟随符号链接（防循环/界外）。
+            if file_type.as_ref().is_some_and(|ft| ft.is_symlink()) {
+                continue;
+            }
+            let relative = if dir_relative.is_empty() {
+                name.clone()
+            } else {
+                format!("{dir_relative}/{name}")
+            };
+            let is_dir = match &file_type {
+                Some(ft) => ft.is_dir(),
+                None => {
+                    self.observer.on_metadata_call(&path);
+                    path.is_dir()
+                },
+            };
+            if is_dir {
+                if !self.entry_allowed(&relative, true) {
+                    continue;
+                }
+                if !self.walk_dir(&path, &relative, is_cancelled)? {
+                    return Ok(false);
+                }
+                continue;
+            }
+            let is_file = match &file_type {
+                Some(ft) => ft.is_file(),
+                None => {
+                    self.observer.on_metadata_call(&path);
+                    path.is_file()
+                },
+            };
+            if !is_file {
+                continue;
+            }
+            if !self.entry_allowed(&relative, false) {
+                continue;
+            }
+            if !crate::tree::is_text_extension(&relative) {
+                continue;
+            }
+            self.candidates += 1;
+            self.observer.on_scan_file(&path);
+            if !self.hits.scan_file(&path, &relative, is_cancelled) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
 }
 
 /// 仅对给定工作区相对路径集合执行检索：行匹配语义（大小写不敏感 contains、
 /// 行预览截断、全局上限与窗口语义）与 [`search_text`] 一致；候选需通过与全量检索
 /// 相同的忽略/文本（扩展名预过滤、不设体积上限）过滤。调用方传入的每条路径均做归一化＋工作区收敛
 /// 校验（`a/../b` 放行、绝对路径/`..` 逃逸/symlink 跃出/缺失文件一律跳过），
-/// 与 [`search_text`]（经 `collect_text_files` 约束在根内）不对等的旧行为已收敛。
+/// 与 [`search_text`]（经根内遍历约束）不对等的旧行为已收敛。
 /// 不存在的路径直接跳过（文件可能在检索后被删除/重命名）。
 pub fn search_in_files(
     root: &Path,
@@ -338,8 +524,9 @@ pub fn search_in_files(
     if query.trim().is_empty() || relative_paths.is_empty() {
         return Ok(WorkspaceSearchPage { hits: vec![], has_more: false });
     }
-    let matcher = filter.matcher_for(root);
-    let mut files: Vec<PathBuf> = Vec::with_capacity(relative_paths.len());
+    // 只为显式路径的祖先目录按需加载 `.gitignore`（调用内 memoize，不扫整棵树）。
+    let mut resolver = filter.use_gitignore.then(crate::gitignore::GitignorePathResolver::new);
+    let mut files: Vec<(PathBuf, String)> = Vec::with_capacity(relative_paths.len());
     // 根 canonicalize 只算一次（每候选重复计算是浪费，且根在检索期间视为不变）。
     let canonical_root = match root.canonicalize() {
         Ok(canonical_root) => canonical_root,
@@ -361,17 +548,29 @@ pub fn search_in_files(
             continue;
         }
         // watcher 重算同样受检索设置约束：被忽略的文件不再回写命中。
-        if is_filtered_out(&normalized, false, filter, matcher.as_ref()) {
+        if is_manually_excluded(&normalized, &filter.excluded_paths) {
             continue;
         }
-        // ripgrep-style C：显式路径同样不设总大小上限（仅扩展名预过滤）；
+        if let Some(resolver) = resolver.as_mut() {
+            if resolver.is_ignored(root, &normalized, false) {
+                continue;
+            }
+        }
+        // ripgrep-style C：显式路径同样不设总大小上限（仅扩展名预过滤，不 stat）；
         // 二进制由扫描期 NUL 检出。
-        if !crate::tree::is_text_file(root, &normalized, u64::MAX) {
+        if !crate::tree::is_text_extension(&normalized) {
             continue;
         }
-        files.push(absolute);
+        files.push((absolute, normalized));
     }
-    search_text_in_files(&files, root, query, window, &|| false)
+    let mut hits = HitAccumulator::new(query, window);
+    let is_cancelled = || false;
+    for (absolute, relative) in &files {
+        if !hits.scan_file(absolute, relative, &is_cancelled) {
+            break;
+        }
+    }
+    Ok(hits.finish())
 }
 
 /// 把调用方相对路径收敛到工作区内：归一化后仍在根内的放行（含 `a/../b`）；
@@ -406,6 +605,239 @@ fn resolve_search_path(root: &Path, canonical_root: &Path, relative: &str) -> Op
         return None;
     }
     Some(absolute)
+}
+
+#[cfg(test)]
+mod search_walker_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SWK_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    fn unique_tmp_dir(prefix: &str) -> PathBuf {
+        let id = SWK_SEQ.fetch_add(1, Ordering::SeqCst);
+        let path = std::env::temp_dir()
+            .join(format!("search-walker-{prefix}-{}-{id}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("temp dir creation should succeed");
+        path
+    }
+
+    fn cleanup(path: &Path) {
+        let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
+    fn walker_prunes_rejected_directories_before_descending() {
+        let tmp = unique_tmp_dir("prune");
+        fs::create_dir_all(tmp.join("skip").join("deep")).unwrap();
+        fs::write(tmp.join("skip").join("deep").join("hit.txt"), b"needle").unwrap();
+        fs::write(tmp.join("keep.txt"), b"needle").unwrap();
+        let filter = SearchFilter { excluded_paths: vec!["skip".to_string()], use_gitignore: true };
+        let mut observer = CountingWalkObserver::default();
+        let page = SearchRun::new(&tmp, "needle", SearchWindow::default(), &filter, &mut observer)
+            .run(&|| false)
+            .unwrap();
+        assert_eq!(page.hits.len(), 1);
+        assert_eq!(page.hits[0].path, "keep.txt");
+        assert_eq!(
+            observer.stats.read_dirs, 1,
+            "rejected directory must not be read: {:?}",
+            observer.read_dirs
+        );
+        assert_eq!(observer.stats.scanned_files, 1);
+        assert!(!observer.read_dirs.iter().any(|p| p.file_name().is_some_and(|n| n == "skip")));
+        assert!(!observer.scanned.iter().any(|p| p.to_string_lossy().contains("skip")));
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn ignored_directory_gitignore_is_not_read_or_applied() {
+        let tmp = unique_tmp_dir("ignored-gitignore");
+        fs::create_dir_all(tmp.join("out").join("deep")).unwrap();
+        fs::write(tmp.join(".gitignore"), b"out/\n").unwrap();
+        fs::write(tmp.join("out").join(".gitignore"), b"!deep/hit.txt\n").unwrap();
+        fs::write(tmp.join("out").join("deep").join(".gitignore"), b"!hit.txt\n").unwrap();
+        fs::write(tmp.join("out").join("deep").join("hit.txt"), b"needle").unwrap();
+        fs::write(tmp.join("keep.txt"), b"needle").unwrap();
+        let mut observer = CountingWalkObserver::default();
+        let page = SearchRun::new(
+            &tmp,
+            "needle",
+            SearchWindow::default(),
+            &SearchFilter::default(),
+            &mut observer,
+        )
+        .run(&|| false)
+        .unwrap();
+        assert_eq!(page.hits.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), vec!["keep.txt"]);
+        assert_eq!(observer.stats.read_dirs, 1, "ignored out/ subtree must not be entered");
+        assert_eq!(
+            observer.stats.gitignore_reads, 1,
+            "only root .gitignore is read: {:?}",
+            observer.gitignore_paths
+        );
+        assert!(!observer.read_dirs.iter().any(|p| p.file_name().is_some_and(|n| n == "out")));
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn search_in_files_loads_ancestor_gitignore_rules() {
+        let tmp = unique_tmp_dir("in-files-ancestors");
+        fs::create_dir_all(tmp.join("sub")).unwrap();
+        fs::write(tmp.join(".gitignore"), b"*.log\n").unwrap();
+        fs::write(tmp.join("sub").join(".gitignore"), b"!keep.log\n").unwrap();
+        fs::write(tmp.join("sub").join("keep.log"), b"needle").unwrap();
+        fs::write(tmp.join("sub").join("drop.log"), b"needle").unwrap();
+        let page = search_in_files(
+            &tmp,
+            &["sub/keep.log".to_string(), "sub/drop.log".to_string()],
+            "needle",
+            SearchWindow::default(),
+            &SearchFilter::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            page.hits.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(),
+            vec!["sub/keep.log"]
+        );
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn early_stop_does_not_traverse_remaining_directories() {
+        let tmp = unique_tmp_dir("early-stop");
+        for dir in ["one", "two"] {
+            fs::create_dir_all(tmp.join(dir)).unwrap();
+            fs::write(tmp.join(dir).join("hit.txt"), b"needle\nneedle\n").unwrap();
+        }
+        let mut observer = CountingWalkObserver::default();
+        let page = SearchRun::new(
+            &tmp,
+            "needle",
+            SearchWindow::clamped(0, 1),
+            &SearchFilter::default(),
+            &mut observer,
+        )
+        .run(&|| false)
+        .unwrap();
+        assert_eq!(page.hits.len(), 1);
+        assert!(page.has_more);
+        assert_eq!(
+            observer.stats.read_dirs, 2,
+            "root + first directory only: {:?}",
+            observer.read_dirs
+        );
+        assert_eq!(observer.stats.scanned_files, 1, "must stop in first matching file");
+        let child_dirs_read = observer
+            .read_dirs
+            .iter()
+            .filter(|p| p.file_name().is_some_and(|n| n == "one" || n == "two"))
+            .count();
+        assert_eq!(child_dirs_read, 1, "second directory must not be read");
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn miss_query_returns_empty_page_without_has_more() {
+        let tmp = unique_tmp_dir("miss-empty");
+        fs::create_dir_all(tmp.join("sub")).unwrap();
+        fs::write(tmp.join("a.txt"), b"alpha\nbeta\n").unwrap();
+        fs::write(tmp.join("sub").join("b.txt"), b"gamma\n").unwrap();
+        let mut observer = CountingWalkObserver::default();
+        let page = SearchRun::new(
+            &tmp,
+            "definitely-not-present",
+            SearchWindow::default(),
+            &SearchFilter::default(),
+            &mut observer,
+        )
+        .run(&|| false)
+        .unwrap();
+        assert!(page.hits.is_empty());
+        assert!(!page.has_more);
+        assert_eq!(observer.stats.read_dirs, 2);
+        assert_eq!(observer.stats.scanned_files, 2);
+        cleanup(&tmp);
+    }
+
+    #[test]
+    #[ignore = "heavy synthetic walk measurement (2k dirs x 10 files)"]
+    fn synthetic_two_thousand_dirs_counts_and_early_stop() {
+        let root = unique_tmp_dir("synthetic-2k");
+        fs::create_dir_all(root.join("out").join("nested")).unwrap();
+        fs::write(root.join(".gitignore"), b"out/\n").unwrap();
+        fs::write(root.join("out").join(".gitignore"), b"*.tmp\n").unwrap();
+        fs::write(root.join("out").join("nested").join(".gitignore"), b"*.log\n").unwrap();
+        fs::write(root.join("out").join("a.tmp"), b"needle needle").unwrap();
+        fs::write(root.join("out").join("nested").join("b.log"), b"needle needle").unwrap();
+        for i in 0..2000 {
+            let dir = root.join(format!("d{i:04}"));
+            fs::create_dir_all(&dir).unwrap();
+            for j in 0..10 {
+                fs::write(dir.join(format!("f{j}.txt")), b"needle needle\nline\n").unwrap();
+            }
+        }
+        let filter = SearchFilter::default();
+
+        let mut observer = CountingWalkObserver::default();
+        let start = std::time::Instant::now();
+        let page = SearchRun::new(
+            &root,
+            "definitely-absent-token-xyz",
+            SearchWindow::default(),
+            &filter,
+            &mut observer,
+        )
+        .run(&|| false)
+        .unwrap();
+        let miss_us = start.elapsed().as_micros();
+        assert!(page.hits.is_empty());
+        assert!(!page.has_more);
+        assert_eq!(observer.stats.read_dirs, 2001);
+        assert_eq!(observer.stats.gitignore_reads, 1);
+        assert_eq!(observer.stats.metadata_calls, 0);
+        assert_eq!(observer.stats.scanned_files, 20_001);
+        println!(
+            "C3_AFTER miss read_dirs={} gitignore_reads={} metadata_calls={} scanned_files={} us={}",
+            observer.stats.read_dirs,
+            observer.stats.gitignore_reads,
+            observer.stats.metadata_calls,
+            observer.stats.scanned_files,
+            miss_us
+        );
+
+        let mut observer = CountingWalkObserver::default();
+        let start = std::time::Instant::now();
+        let page =
+            SearchRun::new(&root, "needle", SearchWindow::clamped(0, 1), &filter, &mut observer)
+                .run(&|| false)
+                .unwrap();
+        let early_us = start.elapsed().as_micros();
+        assert_eq!(page.hits.len(), 1);
+        assert!(page.has_more);
+        assert_eq!(observer.stats.gitignore_reads, 1);
+        assert_eq!(observer.stats.metadata_calls, 0);
+        assert!(
+            observer.stats.read_dirs <= 2,
+            "early stop must not walk all dirs: {}",
+            observer.stats.read_dirs
+        );
+        assert!(
+            observer.stats.scanned_files <= 3,
+            "early stop scanned too many files: {}",
+            observer.stats.scanned_files
+        );
+        println!(
+            "C3_AFTER early read_dirs={} gitignore_reads={} metadata_calls={} scanned_files={} us={}",
+            observer.stats.read_dirs,
+            observer.stats.gitignore_reads,
+            observer.stats.metadata_calls,
+            observer.stats.scanned_files,
+            early_us
+        );
+        cleanup(&root);
+    }
 }
 
 #[cfg(test)]
@@ -955,11 +1387,11 @@ mod search_window_tests {
     fn cancelled_scan_reports_has_more_instead_of_claiming_exhausted() {
         // 取消 = 扫描被截断：截断页必须保守上报 `has_more`，
         // 否则 UI 会把"还没扫完"误判成"已取尽"而终结续页入口。
-        // 直接测私有 `search_text_in_files`：公开 `search_in_files` 固定传 `&|| false`。
         let tmp = fixture();
-        let files = vec![tmp.join("a.txt")];
-        let page = search_text_in_files(&files, &tmp, "needle", SearchWindow::default(), &|| true)
-            .unwrap();
+        let mut acc = HitAccumulator::new("needle", SearchWindow::default());
+        let continued = acc.scan_file(&tmp.join("a.txt"), "a.txt", &|| true);
+        assert!(!continued, "cancelled scan should stop");
+        let page = acc.finish();
         assert!(page.has_more, "cancelled page must not claim exhausted");
         cleanup(&tmp);
     }

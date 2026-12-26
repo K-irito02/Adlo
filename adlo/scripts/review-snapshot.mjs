@@ -1014,7 +1014,6 @@ function main() {
 
   const uncommittedChanges = worktreeHasUncommittedChanges();
   const outDir = path.resolve(repoRoot, options.out);
-  fs.mkdirSync(outDir, { recursive: true });
   if (scopesInputTargetsSnapshotScopesFile(options.scopes, outDir, repoRoot)) {
     const ownedScopes = path.join(outDir, "scopes.json");
     console.error(
@@ -1043,13 +1042,6 @@ function main() {
       console.error(`[review-snapshot] ${error.message}`);
       process.exit(1);
     }
-    // 首轮传入的 scope 归属落一份到快照目录：后续 rev 可省略 --scopes 自动复用。
-    fs.writeFileSync(
-      path.join(outDir, "scopes.json"),
-      `${JSON.stringify(scopeMap, null, 2)}\n`,
-      "utf8",
-    );
-    writeScopesMeta(outDir);
   }
 
   if (options.rev === 1 && options.phase === "r1") {
@@ -1168,6 +1160,20 @@ function main() {
     console.log(
       "[review-snapshot] using built-in default scopes (override with --scopes or .review-scopes.json)",
     );
+  }
+
+  // 校验通过后才创建输出目录并落 scopes（`review-snapshot` CLI 负改用例曾把默认
+  // `.review-diffs` 的 scopes.json 写出来；现由 `CLI invalid base does not create output
+  // directory or scopes files` 用例锁定无效 base 不创建输出目录）。
+  fs.mkdirSync(outDir, { recursive: true });
+  if (options.scopes) {
+    // 首轮传入的 scope 归属落一份到快照目录：后续 rev 可省略 --scopes 自动复用。
+    fs.writeFileSync(
+      path.join(outDir, "scopes.json"),
+      `${JSON.stringify(scopeMap, null, 2)}\n`,
+      "utf8",
+    );
+    writeScopesMeta(outDir);
   }
 
   const phase = options.phase;

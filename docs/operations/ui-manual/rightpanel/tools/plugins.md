@@ -241,6 +241,7 @@
 | `NOT_GRANTED` | 未授权 `browser.contentScript`（撤销授权后立即生效） |
 | `ORIGIN_MISMATCH` | 页面 URL 不在声明范围内 |
 | `SCRIPT_UNREADABLE` | 脚本文件缺失、超限或不是 UTF-8 |
+| `PLUGIN_UNAVAILABLE` | 批量判定中该插件未安装/已卸载（陈旧激活 id）；不影响同批其它插件 |
 
 总线方法 `browser.inject`（需 `browser.contentScript` 授权）请求把该插件声明的脚本
 注入**当前活动浏览器标签页**，返回 `{ dispatched, skipped, url }`；`dispatched` 只表示

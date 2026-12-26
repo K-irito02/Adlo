@@ -4,7 +4,7 @@
  *
  *   node scripts/release.mjs bump 0.1.1
  *   node scripts/release.mjs build [--local]
- *   node scripts/release.mjs publish --tag v0.1.1 [--notes-file path] [--prerelease]
+ *   node scripts/release.mjs publish --tag v0.1.1 [--notes-file path]（--prerelease 会被拒绝，仅稳定通道）
  *   node scripts/release.mjs verify  --tag v0.1.1
  *
  * 设计约束（ADR-0026 / ADR-0027）：
@@ -389,15 +389,19 @@ function assertTagOnHead(version, head) {
   log(`tag ${tag} verified on HEAD (local, origin, gitee)`);
 }
 
-async function publish({ tag, notesFile, prerelease }) {
+function rejectPrerelease(prerelease) {
+  if (!prerelease) {
+    return;
+  }
+  // ADR-0026 只做稳定通道：预发布会把 rc 写进 Gitee 稳定清单，而 GitHub 的
+  // releases/latest 又跳过它，两源可见性相反。要发预发布必须另开一条通道。claim-allow: ADR-0026 稳定通道既有决策说明，非新增行为断言
+  fail("--prerelease is not supported: this project only ships the stable channel");
+}
+
+async function publish({ tag, notesFile }) {
   const version = readVersion();
   if (tag !== `v${version}`) {
     fail(`tag ${tag} does not match tauri.conf version ${version}`);
-  }
-  if (prerelease) {
-    // ADR-0026 只做稳定通道：预发布会把 rc 写进 Gitee 稳定清单，而 GitHub 的
-    // releases/latest 又跳过它，两源可见性相反。要发预发布必须另开一条通道。
-    fail("--prerelease is not supported: this project only ships the stable channel");
   }
   stagedArtifacts(version);
 
@@ -422,7 +426,7 @@ async function publish({ tag, notesFile, prerelease }) {
     ? readFileSync(resolve(REPO_ROOT, notesFile), "utf8")
     : defaultTestNotes(version);
   // 客户端只按界面语言展示一半，结构错了不会在发布时报错，只会静默降级。
-  const notesCheck = validateNotes(notes, { prerelease });
+  const notesCheck = validateNotes(notes);
   if (!notesCheck.ok) {
     fail(
       `release notes failed validation (${notesFile ?? "default test notes"}): ` +
@@ -473,7 +477,7 @@ async function publish({ tag, notesFile, prerelease }) {
         name: tag,
         body: notes,
         target_commitish: head,
-        prerelease,
+        prerelease: false,
       }),
     },
   );
@@ -590,12 +594,12 @@ if (command === "bump") {
   requireMainWorktree("release:build");
   build();
 } else if (command === "publish") {
+  rejectPrerelease(flag("--prerelease"));
   requireMainWorktree("release:publish");
   const version = readVersion();
   await publish({
     tag: arg("--tag", `v${version}`),
     notesFile: arg("--notes-file"),
-    prerelease: flag("--prerelease"),
   });
 } else if (command === "verify") {
   await verify(arg("--tag"));

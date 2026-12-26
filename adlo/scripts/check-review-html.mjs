@@ -2,10 +2,13 @@
 /**
  * Review-report HTML gate: render a generated architecture-review report with
  * headless Edge/Chrome and verify that
- *   1. every Mermaid block produced a real SVG, and
+ *   1. every Mermaid block produced a real SVG,
  *   2. every diagram frame has the required zoom/pan/lightbox hooks and works
  *      (in-place wheel zoom + drag pan + double-click/button fit, open button or
- *      Enter -> lightbox, lightbox wheel zoom + drag pan + fit + close).
+ *      Enter -> lightbox, lightbox wheel zoom + drag pan + fit + close), and
+ *   3. the toolbar open button shares the same styling as the fit button, and the
+ *      lightbox header keeps its hint + close button right-aligned at the far
+ *      right (so the title wrapper grows instead of leaving them mid-header).
  *
  * Usage (from the repo root):
  *   node adlo/scripts/check-review-html.mjs <report.html> [--screenshot <png>]
@@ -520,6 +523,33 @@ const INTERACTION_PROBE = `(async () => {
     if (frame.getAttribute("data-diagram-ready") !== "true") {
       problems.push(tag + ": not marked data-diagram-ready");
     }
+    const openStyle = getComputedStyle(openButton);
+    const fitStyle = getComputedStyle(fitButton);
+    for (const prop of [
+      "color",
+      "backgroundColor",
+      "borderTopColor",
+      "borderRightColor",
+      "borderBottomColor",
+      "borderLeftColor",
+      "borderTopWidth",
+      "borderTopStyle",
+      "borderRadius",
+      "fontWeight",
+    ]) {
+      if (openStyle[prop] !== fitStyle[prop]) {
+        problems.push(
+          tag +
+            ": open button style differs from fit (" +
+            prop +
+            ": " +
+            openStyle[prop] +
+            " vs " +
+            fitStyle[prop] +
+            ")",
+        );
+      }
+    }
     const fit = readMatrix(svg);
     const wheelAccepted = fireWheel(stage);
     await sleep(25);
@@ -589,6 +619,28 @@ const INTERACTION_PROBE = `(async () => {
     if (!lightboxChecked) {
       lightboxChecked = true;
       await waitFor(() => Boolean(lbSvg.style.transform));
+      const header = lightbox.querySelector(".diagram-lightbox-head");
+      const closeButton = lightbox.querySelector("[data-diagram-close]");
+      const hint = lightbox.querySelector(".diagram-hint");
+      if (!header || !closeButton) {
+        problems.push("lightbox: header or close button missing");
+      } else {
+        const headerRect = header.getBoundingClientRect();
+        const closeRect = closeButton.getBoundingClientRect();
+        if (headerRect.width > 0 && headerRect.right - closeRect.right > 24) {
+          problems.push("lightbox: close button is not right-aligned in header");
+        }
+        if (hint && hint.offsetParent !== null) {
+          const hintRect = hint.getBoundingClientRect();
+          if (hintRect.left <= 0 || closeRect.left - hintRect.right > 24) {
+            problems.push("lightbox: hint is not right-aligned before the close button");
+          }
+          const titleWrap = lightbox.querySelector("[data-diagram-lightbox-title]")?.parentElement;
+          if (titleWrap && titleWrap.getBoundingClientRect().right > hintRect.left + 2) {
+            problems.push("lightbox header: title overlaps hint");
+          }
+        }
+      }
       const lbFit = readMatrix(lbSvg);
       const lbWheelAccepted = fireWheel(lbStage);
       await sleep(25);

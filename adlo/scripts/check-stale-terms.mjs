@@ -178,6 +178,36 @@ export const STALE_TERMS = [
     term: "按此顺序行主序",
     hint: "removed wording; restore auto layout equalizes the preserved split tree",
   },
+  {
+    term: "LAST_EMIT",
+    hint: "removed; browser event dedup lives per tab in browser_event_state::EventLedger",
+  },
+  {
+    term: "LAST_HISTORY_URL",
+    hint: "removed; history dedup lives per tab in browser_event_state::EventLedger",
+  },
+  {
+    term: "should_emit_and_update",
+    hint: "removed; use browser_event_state ledger dedup",
+  },
+  { term: "cleanup_history_dedup", hint: "removed; use forget_tab" },
+  {
+    term: "browser_events.rs",
+    hint: "removed; use browser_event_state.rs / browser_navigation.rs",
+  },
+  {
+    term: "content_scripts_for_all",
+    hint: "removed; /plugin/content-scripts takes explicit ids",
+  },
+  {
+    term: "load_gitignore_chain",
+    hint: "removed; use IgnoreStack / GitignorePathResolver",
+  },
+  {
+    term: "collect_text_files",
+    hint: "removed; use SearchRun single-pass walker",
+  },
+  { term: "search_text_in_files", hint: "removed; use HitAccumulator" },
 ];
 
 export function scanText(text, file = "<memory>") {

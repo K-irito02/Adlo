@@ -102,6 +102,13 @@
 |------|------|
 | WebView2 启动参数 | 参数串常量在 `src-tauri/src/webview2_args.rs::WEBVIEW_ADDITIONAL_ARGS`（含 `--allow-file-access-from-files`）。`main.rs` 在 `single_instance::boot` 启动管道线程前写入 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`，并在启动日志打印 `webview2 startup args` 行的实际参数串；WebView2 对该环境变量的优先级高于 wry 传入的 environment options，可选 `ADL_WEBVIEW_DEBUG_PORT` 只追加一次 `--remote-debugging-port`（仅 ASCII 数字端口）。子 WebView builder 复用同一常量；`tauri.conf.json` 的 `additionalBrowserArgs` 是独立字面量，由 `browser_webview_setup.rs` 的 `main_window_shares_webview_additional_args` 测试锁定与常量逐字一致。 |
 
+## 2026-12 增量（加深轮：浏览器事件状态与插件自动注入）
+
+| 能力 | 契约 |
+|------|------|
+| 浏览器事件去重与 favicon 缓存 | `crates/browser/src/browser_event_state.rs` 的 `EventLedger` 在一把锁内按 `tabId` 保存 url（4s）/meta（2s，url+title+favicon）/history（500ms）去重状态与 per-tab favicon 缓存（全局 256 条 FIFO）；`on_navigation` 带 `tabId`，postMessage/DocumentTitleChanged/FaviconChanged/HistoryChanged 统一委托（标题+缓存同锁解析）；`destroy_tab` / `destroy_silent_webview` 调用 `forget_tab` 一次清理；`webview2_message::shared` 仅保留计数器；锁中毒 `into_inner` 恢复；前端事件形状不变（`browser-url-changed` / `browser-meta-changed` 均带 `tabId`）。 |
+| 插件自动注入激活闸 | 页面加载自动注入先读 `active_plugins_for_tab(tabId)`：空集合零 HTTP / 零读盘 / 零占位；非空仅以 `{url, ids}` 请求 `/plugin/content-scripts`，服务端仅评估请求 ids（多 id 单条失败按 id 隔离：缺失/陈旧 id → `PLUGIN_UNAVAILABLE`，其它 → `SCRIPT_UNREADABLE`，不影响其余 id；单元素保留错误映射）；响应后仍按实时 `is_activated` 过滤，抓取期间页面已导航则丢弃旧页结果。 |
+
 ## 已知限制
 
 | 限制 | 影响范围 |

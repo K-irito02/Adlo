@@ -168,6 +168,38 @@ test("fresh foreign claims still block claim and check", () => {
   }
 });
 
+test("parseArgs accepts --keep-active for multi-commit sessions", () => {
+  assert.equal(parseArgs(["claim", "x", "--keep-active"]).keepActive, true);
+  assert.equal(parseArgs(["claim", "x"]).keepActive, false);
+});
+
+test("claim --keep-active survives post-commit auto-close until explicit close", () => {
+  const fixture = makeSessionWorktree();
+  try {
+    const claim = runSessionCommand(fixture, ["claim", "multi", "--keep-active"], {
+      OPENCODE_SESSION_ID: "self-owner",
+    });
+    assert.equal(claim.status, 0, claim.stderr);
+    const auto = runSessionCommand(fixture, [
+      "auto-close",
+      "--note",
+      "auto-closed after commit abc1234",
+    ]);
+    assert.equal(auto.status, 0, auto.stderr);
+    assert.match(auto.stdout, /kept active session multi on slot-test/);
+    let record = JSON.parse(fs.readFileSync(path.join(fixture.sessions, "multi.json"), "utf8"));
+    assert.equal(record.status, "active");
+    assert.equal(record.keepActive, true);
+
+    const closed = runSessionCommand(fixture, ["close", "multi", "--status", "done"]);
+    assert.equal(closed.status, 0, closed.stderr);
+    record = JSON.parse(fs.readFileSync(path.join(fixture.sessions, "multi.json"), "utf8"));
+    assert.equal(record.status, "done");
+  } finally {
+    fs.rmSync(fixture.base, { recursive: true, force: true });
+  }
+});
+
 test("help commands and --help request usage output", () => {
   for (const argv of [["--help"], ["-h"], ["help"]]) {
     const parsed = parseArgs(argv);

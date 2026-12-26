@@ -15,7 +15,7 @@ use crate::ServerState;
 use crate::ipc;
 use adl_errors::AppError;
 use adl_plugin::{
-    CapabilityId, ContentScriptDecision, InstalledPlugin, PluginRegistry, PluginStatus,
+    CapabilityId, ContentScriptDecision, InstalledPlugin, PluginRegistry, PluginStatus, SkipReason,
     read_plugin_asset, wrap_for_eval,
 };
 
@@ -437,9 +437,8 @@ pub async fn storage_delete(
 #[serde(rename_all = "camelCase")]
 struct ContentScriptBody {
     url: String,
-    /// 只判定某个插件；缺省时判定全部已登记插件（宿主自动注入用）。
-    #[serde(default)]
-    id: Option<String>,
+    /// 只判定列出的插件 id：宿主自动注入传当前标签页已激活集合，显式调用传单元素。
+    ids: Vec<String>,
 }
 
 /// 单次响应里所有 eval 字符串的总预算（4 MB）。插件数量与条目数都不设上限，
@@ -511,22 +510,40 @@ pub async fn content_scripts(
     let result = run_blocking(move || {
         let registry = registry(&state)?;
         let env = adl_plugin::HostEnv { language: &language, theme: &theme };
-        let decisions = match parsed.id.as_deref() {
-            Some(id) => vec![(id.to_string(), registry.content_scripts_for(id, &parsed.url)?)],
-            None => registry.content_scripts_for_all(&parsed.url)?,
-        };
+        // 多 id 批量请求按 id 隔离失败（陈旧激活 id / 清单损坏不能拖垮同标签页其它
+        // 已激活插件）；单元素 ids 保留既有显式查询的错误映射（如未知 id → 404）。
+        let isolate_batch_failures = parsed.ids.len() > 1;
+        let mut decisions = Vec::with_capacity(parsed.ids.len());
+        for id in &parsed.ids {
+            match registry.content_scripts_for(id, &parsed.url) {
+                Ok(decision) => decisions.push((id.clone(), decision)),
+                Err(error) if isolate_batch_failures => {
+                    let reason = match &error {
+                        AppError::NotFound(_) => SkipReason::Unavailable,
+                        _ => SkipReason::Broken,
+                    };
+                    tracing::warn!(plugin = %id, error = %error, "批量内容脚本判定失败，跳过该插件");
+                    decisions.push((id.clone(), ContentScriptDecision::Skipped(reason)));
+                },
+                Err(error) => return Err(error),
+            }
+        }
         let mut budget = 0usize;
         let plugins: Vec<serde_json::Value> = decisions
             .into_iter()
             .map(|(id, decision)| {
-                let config = match registry.config_of(&id) {
-                    Ok(config) => config,
-                    Err(error) => {
-                        // 配置读不出来不等于插件不该注入：按「无配置」降级，但留痕，
-                        // 否则会静默丢掉所有配置且无从排查。
-                        tracing::warn!(plugin = %id, error = %error, "读取插件配置失败，按无配置注入");
-                        None
-                    },
+                let config = if matches!(&decision, ContentScriptDecision::Inject(_)) {
+                    match registry.config_of(&id) {
+                        Ok(config) => config,
+                        Err(error) => {
+                            // 配置读不出来不等于插件不该注入：按「无配置」降级，但留痕，
+                            // 否则会静默丢掉所有配置且无从排查。
+                            tracing::warn!(plugin = %id, error = %error, "读取插件配置失败，按无配置注入");
+                            None
+                        },
+                    }
+                } else {
+                    None
                 };
                 content_script_wire(&id, decision, config.as_deref(), env, &mut budget)
             })

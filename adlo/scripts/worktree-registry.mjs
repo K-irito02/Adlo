@@ -280,6 +280,9 @@ export function closeActiveSessions(worktreePath, options = {}) {
     if (options.branch && record.branch && record.branch !== options.branch) {
       continue;
     }
+    if (options.skipKeepActive && record.keepActive === true) {
+      continue;
+    }
     record.status = status;
     record.endedAt = stamp;
     if (options.note) {

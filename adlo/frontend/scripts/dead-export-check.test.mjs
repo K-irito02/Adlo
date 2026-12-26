@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   collectExportedDeclarationNames,
+  findDeadExportsForChangedFile,
   findNewlyDeadExports,
   hasExternalReference,
   stripReExportBlocks,
@@ -104,4 +105,40 @@ test('findNewlyDeadExports reports new and became-dead exports but ignores pre-e
       { name: 'ReExported', kind: 'new' },
     ],
   );
+});
+
+test('findDeadExportsForChangedFile hides historical dead exports on comment-only edits', () => {
+  const base = [
+    'export function alreadyDead() {}',
+    'export function lostConsumer() {}',
+    'const localOnly = 1;',
+  ].join('\n');
+  const current = [
+    'export function alreadyDead() {}',
+    'export function lostConsumer() {}',
+    'const localOnly = 2;',
+  ].join('\n');
+  const othersCurrent = ['// consumer removed'];
+  const othersBase = ['// consumer removed', 'lostConsumer();'];
+
+  const commentOnly = findDeadExportsForChangedFile({
+    currentText: current,
+    baseText: base,
+    otherCurrentTexts: othersCurrent,
+    otherBaseTexts: othersBase,
+    addedText: 'const localOnly = 2;',
+  });
+  assert.deepEqual(commentOnly, [{ name: 'lostConsumer', kind: 'became-dead' }]);
+
+  const touchedExport = findDeadExportsForChangedFile({
+    currentText: current,
+    baseText: base,
+    otherCurrentTexts: othersCurrent,
+    otherBaseTexts: othersBase,
+    addedText: 'export function alreadyDead() { /* touched */ }',
+  });
+  assert.deepEqual(touchedExport, [
+    { name: 'alreadyDead', kind: 'existing' },
+    { name: 'lostConsumer', kind: 'became-dead' },
+  ]);
 });
