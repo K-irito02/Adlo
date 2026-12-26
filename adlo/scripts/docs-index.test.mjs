@@ -6,6 +6,7 @@ import test from "node:test";
 import {
   buildMonthIndex,
   collectIndexProblems,
+  formatRunSummary,
   normalizeSummary,
   parseExistingIndex,
   readProgressSummary,
@@ -27,6 +28,17 @@ function writeProgress(dir, stamp, summary) {
   ];
   writeFileSync(join(dir, `progress-${stamp}.md`), body.join("\n"), "utf8");
 }
+
+test("formatRunSummary reports written and unchanged counts", () => {
+  assert.equal(
+    formatRunSummary({ written: 0, unchanged: 3 }),
+    "[docs-index] 0 written, 3 unchanged",
+  );
+  assert.equal(
+    formatRunSummary({ written: 2, unchanged: 1 }),
+    "[docs-index] 2 written, 1 unchanged",
+  );
+});
 
 test("normalizeSummary flattens newlines and escapes table pipes", () => {
   assert.equal(normalizeSummary("a|b\nc"), "a\\|b c");

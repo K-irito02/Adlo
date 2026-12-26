@@ -14,7 +14,7 @@
 | 打包      | `cargo tauri build`                                                                                                                                                                                                              |
 | 包管理    | pnpm（前端）/ Cargo（Rust）                                                                                                                                                                                                      |
 | 质量      | `cargo clippy` + `cargo fmt` + ESLint v9（flat）+ Prettier + TypeScript-ESLint + React Hooks plugin                                                                                                                              |
-| 门禁      | 唯一真源：[`.agents/rules/quality-gates.md`](../.agents/rules/quality-gates.md)。日常 `pnpm --dir frontend run check:changed`；合并/发布前 `pnpm run check:all`（含仓库卫生 `check:repo` 与前端 `check:full`）。全量必须先获用户批准 |
+| 门禁      | 唯一真源：[`.agents/rules/quality-gates.md`](../.agents/rules/quality-gates.md)。日常 `pnpm --dir frontend run check:changed`；合并/发布前 `pnpm run check:all`（含仓库卫生 `check:repo` 与前端 `check:full`）。全量必须先获用户批准；按 `parallel-branch-development` 技能合并/对齐分支时，其规定的 `check:all` 视为随合并请求预先批准 |
 | 凭据存储  | `crates/credential/`（keyring + 加密文件降级）                                                                                                                                                                                   |
 
 应用存储（Locator / 启动期迁移 Plan B / 设置组 Plan C）的实现参考见 [docs/architecture/core/storage-locations.md](../docs/architecture/core/storage-locations.md)；统一根、日志目录与 `ADL_STORAGE_LOCATOR_PATH` 落点也以该文为准。

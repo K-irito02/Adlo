@@ -38,6 +38,11 @@ const TABLE_HEADER = ["| 日期 | 进度文件 | 摘要 |", "| --- | --- | --- |
 const PLACEHOLDER = "（未登记摘要）";
 const SUMMARY_PATTERN = /^>\s*摘要[：:]\s*(.+?)\s*$/;
 
+/** 写入模式的结束摘要：无变化也要打印，调用方不必再靠静默猜测是否跑过。 */
+export function formatRunSummary({ written = 0, unchanged = 0 } = {}) {
+  return `[docs-index] ${written} written, ${unchanged} unchanged`;
+}
+
 /** 单行化并转义表格分隔符：摘要里出现 `|` 会把表格撑坏。 */
 export function normalizeSummary(text) {
   return String(text).replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
@@ -221,6 +226,8 @@ function main() {
   }
 
   let failed = false;
+  let written = 0;
+  let unchanged = 0;
   for (const { dir, defaultTitle } of monthDirs(only)) {
     if (!fs.existsSync(dir)) {
       console.error(`[docs-index] missing month directory: ${path.relative(repoRoot, dir)}`);
@@ -242,7 +249,10 @@ function main() {
     const current = fs.existsSync(readmePath) ? fs.readFileSync(readmePath, "utf8") : null;
     if (current !== text) {
       fs.writeFileSync(readmePath, text, "utf8");
+      written += 1;
       console.log(`[docs-index] wrote ${path.relative(repoRoot, readmePath)}`);
+    } else {
+      unchanged += 1;
     }
     for (const problem of problems) {
       console.warn(`[docs-index] warn: ${problem}`);
@@ -254,6 +264,8 @@ function main() {
   }
   if (check) {
     console.log("[docs-index] OK (indexes match progress files)");
+  } else {
+    console.log(formatRunSummary({ written, unchanged }));
   }
 }
 

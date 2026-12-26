@@ -88,7 +88,7 @@ export function pickSourceBranch(tips, isAncestor, explicitSource = null) {
         .map(([branch, sha]) => `${branch}=${sha.slice(0, 9)}`)
         .join(
           ", ",
-        )}; merge manually in main following .agents/skills/parallel-branch-development/SKILL.md §5.2, or pass --from <branch> when one tip is an ancestor`,
+        )}; merge into main with \`pnpm --dir adlo run worktree:merge -- main <slot...> --message-file <file>\` (manual steps: .agents/skills/parallel-branch-development/SKILL.md §5.2), or pass --from <branch> when one tip is an ancestor`,
     };
   }
   const [branch, sha] = candidates[0];

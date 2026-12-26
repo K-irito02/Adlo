@@ -18,6 +18,7 @@
     "codegraph:sync": "codegraph sync",
     "codegraph:explore": "codegraph explore",
     "worktree:align": "node ./scripts/worktree-align.mjs",
+    "worktree:merge": "node ./scripts/worktree-merge.mjs",
     "worktree:disk": "node ./scripts/worktree-disk.mjs",
     "worktree:sessions": "node ./scripts/worktree-sessions.mjs",
     "worktree:session": "node ./scripts/worktree-session.mjs",
