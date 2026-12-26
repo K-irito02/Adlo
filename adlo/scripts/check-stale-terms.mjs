@@ -208,6 +208,14 @@ export const STALE_TERMS = [
     hint: "removed; use SearchRun single-pass walker",
   },
   { term: "search_text_in_files", hint: "removed; use HitAccumulator" },
+  {
+    term: "get_first_commit_year",
+    hint: "removed; use adl_workspace::first_commit_year (root commit year) and preview handleFirstCommitYear",
+  },
+  {
+    term: "download_artifact_bytes",
+    hint: "removed; stream to sink via download_to_sink + StagingSession",
+  },
 ];
 
 export function scanText(text, file = "<memory>") {
