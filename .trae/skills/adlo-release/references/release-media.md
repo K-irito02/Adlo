@@ -58,6 +58,7 @@
 ### 4.1 目录与规范真源
 
 - 规范唯一真源：`E:\AI-DIGITAL-LIFE\MediaWorkspace\docs\media\release-notes-guide.md`（先完整阅读）。
+- **开工前冲突检查**：若目标版本目录 `MediaWorkspace/projects/adlo/release-notes/vX.Y.Z/` 已存在，先询问用户是否已有其他 Agent 在制作，**不要覆盖**；确认无冲突后再创建/写入。
 - 版本目录：`MediaWorkspace/projects/adlo/release-notes/vX.Y.Z/`（目录名 = tag 名），包含：
   - `notes-zh.json`（文案快照）
   - `README.md`（摘要、全量条目表、全量演示候选表 + Agent 推荐与版本级结论、产物清单；表头格式严格按现有版本，以通过 `scripts/release-notes-check.mjs` 正则校验）
