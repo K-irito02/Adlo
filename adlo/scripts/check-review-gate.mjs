@@ -200,10 +200,10 @@ export function extractP5LedgerItems(entries) {
   return items;
 }
 
-/** 进度文件 `## P5 待办台账` 中已填写的数据行（排除表头与分隔行）。 */
+/** 进度文件 `## P5 待办台账`（兼容旧模板 `## Phase 5 待办台账`）中已填写的数据行（排除表头与分隔行）。 */
 export function extractP5LedgerRows(progressText) {
   const lines = String(progressText ?? "").split(/\r?\n/);
-  const start = lines.findIndex((line) => /^##\s+P5\s+待办台账/.test(line));
+  const start = lines.findIndex((line) => /^##\s+(?:P5|Phase\s+5)\s+待办台账/.test(line));
   if (start < 0) {
     return [];
   }
@@ -231,6 +231,32 @@ export function evaluateP5LedgerGate(entries, progressText) {
   const items = extractP5LedgerItems(entries);
   const rows = extractP5LedgerRows(progressText);
   return { ok: items.length === 0 || rows.length > 0, items, rows };
+}
+
+const UNCHECKED_ITEM_HEADING_RE = /^#{2,3}[ \t]+\[[ \t]*\][ \t]+/;
+const PENDING_ITEM_STATUS_RE =
+  /^[ \t]*-[ \t]*状态[：:][ \t]*(?:待处理|待用户确认)(?:[ \t]*[|｜/]|$)/;
+const TEMPLATE_PLACEHOLDER_RE =
+  /^[ \t]*-[ \t]+[^：:\n]+[：:][ \t]*(?:待实施|待定|待用户选择后)(?:[ \t]*[（(][^\n]*[）)])?[ \t]*$/;
+
+/**
+ * P6 进度完整性门：检查选中的事项章节已勾选并填完，拦截模板里的
+ * `[ ]` / `待处理` / `待实施` 占位留到轮次收尾。
+ */
+export function evaluateProgressCompletionGate(progressText) {
+  const lines = String(progressText ?? "").split(/\r?\n/);
+  const issues = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (UNCHECKED_ITEM_HEADING_RE.test(line)) {
+      issues.push({ line: index + 1, reason: "unchecked item heading ([ ])" });
+    } else if (PENDING_ITEM_STATUS_RE.test(line)) {
+      issues.push({ line: index + 1, reason: "pending item status" });
+    } else if (TEMPLATE_PLACEHOLDER_RE.test(line)) {
+      issues.push({ line: index + 1, reason: "unfilled template placeholder" });
+    }
+  }
+  return { ok: issues.length === 0, issues };
 }
 
 /**
@@ -561,8 +587,20 @@ function main() {
       );
       process.exit(1);
     }
+    const completion = evaluateProgressCompletionGate(readFileSync(progress, "utf8"));
+    if (!completion.ok) {
+      console.error(
+        "[review-gate] P6 blocked: progress file still contains unfilled template placeholders.",
+      );
+      console.error(`  progress: ${path.relative(ROOT, progress)}`);
+      for (const issue of completion.issues) {
+        console.error(`  - ${path.relative(ROOT, progress)}:${issue.line}: ${issue.reason}`);
+      }
+      console.error("  hint: fill the selected item sections before P6.");
+      process.exit(1);
+    }
     console.log(
-      `[review-gate] OK (P6 archive: ${result.r1.length} R1 + ${result.r2.length} R2 reports in ${path.relative(ROOT, archiveDir)})`,
+      `[review-gate] OK (P6 archive: ${result.r1.length} R1 + ${result.r2.length} R2 reports in ${path.relative(ROOT, archiveDir)}; progress complete)`,
     );
     return;
   }

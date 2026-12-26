@@ -4,6 +4,7 @@ pub mod clipboard;
 pub mod dsh;
 pub mod durable;
 pub mod env;
+mod env_status;
 pub mod harness;
 pub mod health;
 pub mod patch;

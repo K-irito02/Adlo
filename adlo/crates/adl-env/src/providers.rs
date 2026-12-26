@@ -11,6 +11,8 @@ pub mod netprobe;
 pub mod node;
 pub mod webview2;
 
+mod staging;
+
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -19,6 +21,9 @@ use std::time::{Duration, Instant};
 use adl_errors::AppError;
 use adl_hosted::{ProgressPhase, ProgressTask};
 use sha2::{Digest, Sha256};
+use tokio::io::AsyncWriteExt;
+
+use staging::{ArchiveKind, StagingSession};
 
 /// Probe window for source ranking: 128 KiB distinguishes throttled hosts
 /// (e.g. GitHub release assets at ~46 KiB/s) from responsive mirrors without
@@ -121,16 +126,28 @@ async fn probe_download_url(client: &reqwest::Client, url: &str) -> Option<u128>
     Some(started.elapsed().as_millis())
 }
 
-/// Stream a binary asset while reporting byte progress to the task poller.
-/// Maps download bytes to 1..=89%; unknown Content-Length stays at 1% while
-/// `done` bytes keep advancing. The 90% Finalizing update precedes checksum,
-/// extraction, and adoption; a successful source advances to 95% in
-/// [`fetch_from_best_source`].
-async fn download_artifact_bytes(
+/// 流式下载回执：增量 SHA-256（小写 hex）与总字节数。
+#[derive(Debug)]
+struct DownloadReceipt {
+    sha256: String,
+    bytes: u64,
+}
+
+/// Stream a binary asset chunk-by-chunk into `sink` while hashing it and
+/// reporting byte progress to the task poller. Memory stays bounded to one
+/// response chunk. Maps download bytes to 1..=89%; unknown Content-Length
+/// stays at 1% while `done` bytes keep advancing. The 90% Finalizing update
+/// precedes checksum verification, extraction, and adoption; a successful
+/// source advances to 95% in [`fetch_from_best_source`].
+async fn download_to_sink<W: tokio::io::AsyncWrite + Unpin>(
     client: &reqwest::Client,
     url: &str,
+    mut sink: W,
     reporter: &ProgressTask,
-) -> Result<Vec<u8>, AppError> {
+) -> Result<DownloadReceipt, AppError> {
+    if reporter.is_cancelled() {
+        return Err(AppError::Cancelled(format!("download {url} cancelled")));
+    }
     let mut resp = client
         .get(url)
         .send()
@@ -141,9 +158,13 @@ async fn download_artifact_bytes(
         return Err(AppError::Network(format!("download {url}: HTTP {} ({meta})", resp.status())));
     }
     let total = resp.content_length();
-    let mut bytes = Vec::new();
+    let mut hasher = Sha256::new();
+    let mut done: u64 = 0;
     let mut last_report = Instant::now();
     loop {
+        if reporter.is_cancelled() {
+            return Err(AppError::Cancelled(format!("download {url} cancelled")));
+        }
         let chunk = resp
             .chunk()
             .await
@@ -154,8 +175,11 @@ async fn download_artifact_bytes(
         if chunk.is_empty() {
             continue;
         }
-        bytes.extend_from_slice(&chunk);
-        let done = bytes.len() as u64;
+        sink.write_all(&chunk)
+            .await
+            .map_err(|e| AppError::Io(format!("write archive for {url}: {e}")))?;
+        hasher.update(&chunk);
+        done += chunk.len() as u64;
         let percent = Some(match total {
             Some(total) if total > 0 => 1 + (done.min(total).saturating_mul(88) / total) as u8,
             _ => 1,
@@ -165,9 +189,15 @@ async fn download_artifact_bytes(
             last_report = Instant::now();
         }
     }
-    let done = bytes.len() as u64;
+    sink.flush().await.map_err(|e| AppError::Io(format!("flush archive for {url}: {e}")))?;
+    drop(sink);
+    if reporter.is_cancelled() {
+        return Err(AppError::Cancelled(format!("download {url} cancelled")));
+    }
+    let digest = hasher.finalize();
+    let sha256: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
     reporter.update(ProgressPhase::Finalizing, Some(90), done, total.unwrap_or(done), false);
-    Ok(bytes)
+    Ok(DownloadReceipt { sha256, bytes: done })
 }
 
 /// Boxed coroutine used by [`fetch_from_best_source`] to download one source
@@ -175,7 +205,9 @@ async fn download_artifact_bytes(
 pub(crate) type SourceFetchFuture<T> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send>>;
 
 /// Details from trying an installer's candidate download sources.
-/// `cancelled` marks an early exit before all candidates were tried.
+/// `cancelled` marks that the attempt was cancelled: either an early exit
+/// before all candidates were tried, or cancellation observed while/after the
+/// last candidate failed.
 #[derive(Debug)]
 pub(crate) struct SourceAttemptFailure {
     pub errors: Vec<String>,
@@ -208,6 +240,9 @@ where
                 return Ok(found);
             },
             Err(error) => {
+                if matches!(error, AppError::Cancelled(_)) {
+                    return Err(SourceAttemptFailure { errors, integrity_failed, cancelled: true });
+                }
                 let message = error.to_string();
                 if message.contains("checksum mismatch") {
                     integrity_failed = true;
@@ -217,7 +252,7 @@ where
             },
         }
     }
-    Err(SourceAttemptFailure { errors, integrity_failed, cancelled: false })
+    Err(SourceAttemptFailure { errors, integrity_failed, cancelled: reporter.is_cancelled() })
 }
 
 /// Whether `value` is a 64-character hex SHA-256 digest.
@@ -251,6 +286,7 @@ pub(crate) fn first_system_candidate(stdout: &str) -> Option<String> {
 }
 
 /// Lowercase hex SHA-256 of the downloaded bytes.
+#[cfg(test)]
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -290,8 +326,7 @@ pub(crate) async fn fetch_sha256_manifest(
         .ok_or_else(|| AppError::Network(format!("{asset} not found in {url}")))
 }
 
-fn verify_sha256(url: &str, bytes: &[u8], expected: &str) -> Result<(), AppError> {
-    let actual = sha256_hex(bytes);
+fn verify_sha256_hex(url: &str, actual: &str, expected: &str) -> Result<(), AppError> {
     if actual.eq_ignore_ascii_case(expected) {
         return Ok(());
     }
@@ -323,44 +358,70 @@ pub async fn fetch_and_stage(
     expected_sha256: &str,
     reporter: &ProgressTask,
 ) -> Result<PathBuf, AppError> {
-    let staging = std::env::temp_dir().join(format!("adl-env-staging-{}", nonce()));
-    std::fs::create_dir_all(&staging)
-        .map_err(|e| AppError::Io(format!("create {}: {e}", staging.display())))?;
+    let session = StagingSession::begin()?;
+    stage_zip(client, url, session, marker_rel, expected_sha256, reporter).await
+}
 
-    let bytes =
-        download_artifact_bytes(client, url, reporter).await.map_err(|e| abort(&staging, e))?;
-    verify_sha256(url, &bytes, expected_sha256).map_err(|e| abort(&staging, e))?;
+/// Zip staging orchestration: create session/archive → stream download + hash →
+/// verify → extract from file in `spawn_blocking` → marker/cancel check → commit.
+async fn stage_zip(
+    client: &reqwest::Client,
+    url: &str,
+    mut session: StagingSession,
+    marker_rel: &str,
+    expected_sha256: &str,
+    reporter: &ProgressTask,
+) -> Result<PathBuf, AppError> {
+    let (archive, file) = match session.create_archive(ArchiveKind::Zip).await {
+        Ok(created) => created,
+        Err(e) => return Err(session.discard(e).await),
+    };
+    let receipt = match download_to_sink(client, url, file, reporter).await {
+        Ok(receipt) => receipt,
+        Err(e) => return Err(session.discard(e).await),
+    };
+    tracing::debug!(url, bytes = receipt.bytes, "env: zip archive streamed to staging");
+    if let Err(e) = verify_sha256_hex(url, &receipt.sha256, expected_sha256) {
+        return Err(session.discard(e).await);
+    }
 
-    // zip 解压是阻塞 CPU+IO（几十 MB 归档可达数秒）：搬到 blocking 池。
-    let staging_for_zip = staging.clone();
+    // zip 解压是阻塞 CPU+IO（几十 MB 归档可达数秒）：搬到 blocking 池，
+    // 直接从文件读取（File: Read + Seek），不把整份归档读进内存。
+    let staging = session.dir().to_path_buf();
     let marker_owned = marker_rel.to_string();
     let url_owned = url.to_string();
+    let archive_for_zip = archive.clone();
     let extracted = tokio::task::spawn_blocking(move || -> Result<(), AppError> {
-        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+        let file = std::fs::File::open(&archive_for_zip)
+            .map_err(|e| AppError::InvalidInput(format!("open zip from {url_owned}: {e}")))?;
+        let mut zip = zip::ZipArchive::new(file)
             .map_err(|e| AppError::InvalidInput(format!("open zip from {url_owned}: {e}")))?;
         // `extract` rejects absolute / `..` entries via `enclosed_name` (zip 2.x).
-        archive
-            .extract(&staging_for_zip)
+        zip.extract(&staging)
             .map_err(|e| AppError::InvalidInput(format!("extract zip from {url_owned}: {e}")))?;
-        unwrap_single_top_dir(&staging_for_zip, &marker_owned);
+        unwrap_single_top_dir(&staging, &marker_owned);
         Ok(())
     })
     .await;
     match extracted {
         Ok(Ok(())) => {},
-        Ok(Err(e)) => return Err(abort(&staging, e)),
+        Ok(Err(e)) => return Err(session.discard(e).await),
         Err(e) => {
-            return Err(abort(&staging, AppError::Io(format!("zip extract task failed: {e}"))));
+            return Err(session
+                .discard(AppError::Io(format!("zip extract task failed: {e}")))
+                .await);
         },
     }
 
-    if !staging.join(marker_rel).is_file() {
-        return Err(abort(
-            &staging,
-            AppError::InvalidInput(format!("marker {marker_rel} missing after extracting {url}")),
-        ));
+    session.remove_archive().await;
+    if !session.dir().join(marker_rel).is_file() {
+        return Err(session
+            .discard(AppError::InvalidInput(format!(
+                "marker {marker_rel} missing after extracting {url}"
+            )))
+            .await);
     }
-    Ok(staging)
+    session.commit(reporter).await
 }
 
 /// Download a 7-Zip self-extracting archive (Git for Windows PortableGit
@@ -379,51 +440,72 @@ pub async fn fetch_and_stage_sfx(
     expected_sha256: &str,
     reporter: &ProgressTask,
 ) -> Result<PathBuf, AppError> {
-    let staging = std::env::temp_dir().join(format!("adl-env-staging-{}", nonce()));
-    std::fs::create_dir_all(&staging)
-        .map_err(|e| AppError::Io(format!("create {}: {e}", staging.display())))?;
+    let session = StagingSession::begin()?;
+    stage_sfx(client, url, session, marker_rel, expected_sha256, reporter).await
+}
 
-    let bytes =
-        download_artifact_bytes(client, url, reporter).await.map_err(|e| abort(&staging, e))?;
-    verify_sha256(url, &bytes, expected_sha256).map_err(|e| abort(&staging, e))?;
+/// SFX staging orchestration: stream download + hash → verify → run the
+/// verified archive from disk in `spawn_blocking` → remove archive / marker &
+/// cancel check → commit (or discard on every error path).
+async fn stage_sfx(
+    client: &reqwest::Client,
+    url: &str,
+    mut session: StagingSession,
+    marker_rel: &str,
+    expected_sha256: &str,
+    reporter: &ProgressTask,
+) -> Result<PathBuf, AppError> {
+    let (archive, file) = match session.create_archive(ArchiveKind::Sfx7zExe).await {
+        Ok(created) => created,
+        Err(e) => return Err(session.discard(e).await),
+    };
+    let receipt = match download_to_sink(client, url, file, reporter).await {
+        Ok(receipt) => receipt,
+        Err(e) => return Err(session.discard(e).await),
+    };
+    tracing::debug!(url, bytes = receipt.bytes, "env: sfx archive streamed to staging");
+    if let Err(e) = verify_sha256_hex(url, &receipt.sha256, expected_sha256) {
+        return Err(session.discard(e).await);
+    }
+    if reporter.is_cancelled() {
+        return Err(session.discard(AppError::Cancelled("git install cancelled".into())).await);
+    }
 
-    // 7z SFX 必须落成文件才能执行；放在 staging 旁边，避免污染最终目录。
-    let archive = std::env::temp_dir().join(format!("adl-env-sfx-{}.7z.exe", nonce()));
-    std::fs::write(&archive, &bytes)
-        .map_err(|e| abort(&staging, AppError::Io(format!("write {}: {e}", archive.display()))))?;
-
-    let staging_for_run = staging.clone();
+    let staging = session.dir().to_path_buf();
     let archive_for_run = archive.clone();
     let marker_owned = marker_rel.to_string();
     let url_owned = url.to_string();
     let extracted = tokio::task::spawn_blocking(move || -> Result<(), AppError> {
-        let code = run_sfx(&archive_for_run, &staging_for_run)
+        let code = run_sfx(&archive_for_run, &staging)
             .map_err(|e| AppError::Io(format!("run 7z sfx from {url_owned}: {e}")))?;
         if code != 0 {
             return Err(AppError::InvalidInput(format!(
                 "7z sfx from {url_owned} exited with code {code}"
             )));
         }
-        unwrap_single_top_dir(&staging_for_run, &marker_owned);
+        unwrap_single_top_dir(&staging, &marker_owned);
         Ok(())
     })
     .await;
-    let _ = std::fs::remove_file(&archive);
+    session.remove_archive().await;
     match extracted {
         Ok(Ok(())) => {},
-        Ok(Err(e)) => return Err(abort(&staging, e)),
+        Ok(Err(e)) => return Err(session.discard(e).await),
         Err(e) => {
-            return Err(abort(&staging, AppError::Io(format!("7z sfx extract task failed: {e}"))));
+            return Err(session
+                .discard(AppError::Io(format!("7z sfx extract task failed: {e}")))
+                .await);
         },
     }
 
-    if !staging.join(marker_rel).is_file() {
-        return Err(abort(
-            &staging,
-            AppError::InvalidInput(format!("marker {marker_rel} missing after extracting {url}")),
-        ));
+    if !session.dir().join(marker_rel).is_file() {
+        return Err(session
+            .discard(AppError::InvalidInput(format!(
+                "marker {marker_rel} missing after extracting {url}"
+            )))
+            .await);
     }
-    Ok(staging)
+    session.commit(reporter).await
 }
 
 /// Silent 7-Zip SFX extraction arguments. Never add `-gm2`: the official
@@ -578,12 +660,6 @@ fn unwrap_single_top_dir(staging: &Path, marker_rel: &str) {
     }
 }
 
-/// Best-effort staging cleanup; returns `err` so call sites read as one line.
-fn abort(staging: &Path, err: AppError) -> AppError {
-    let _ = std::fs::remove_dir_all(staging);
-    err
-}
-
 /// Response header summary for diagnostics (never the body).
 fn response_meta(resp: &reqwest::Response) -> String {
     let header = |name: reqwest::header::HeaderName| {
@@ -597,7 +673,8 @@ fn response_meta(resp: &reqwest::Response) -> String {
     )
 }
 
-fn nonce() -> u128 {
+/// 生成 staging/归档临时文件名用的 nonce（纳秒 + pid + 进程内自增序号）。
+pub(crate) fn nonce() -> u128 {
     // Windows 的 SystemTime 粒度可能让同一刻的两次调用拿到相同纳秒；并行测试 /
     // 并发下载会因此共用同一个 staging 目录（实测 `os error 183`）。用
     // 纳秒 + 进程 id + 进程内自增序号，避免同刻重名。
@@ -614,9 +691,79 @@ fn nonce() -> u128 {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::pin::Pin;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Poll};
     use std::time::Duration;
 
-    use super::{git, nonce, webview2};
+    use tokio::io::AsyncWrite;
+
+    use super::{
+        git, nonce,
+        staging::{ArchiveKind, StagingSession},
+        webview2,
+    };
+
+    type SharedWriteSizes = Arc<Mutex<Vec<usize>>>;
+    type SharedBytes = Arc<Mutex<Vec<u8>>>;
+
+    struct RecordingSink {
+        written: SharedWriteSizes,
+        collected: SharedBytes,
+        fail_after: Option<usize>,
+    }
+
+    impl RecordingSink {
+        fn new(fail_after: Option<usize>) -> (Self, SharedWriteSizes, SharedBytes) {
+            let written = Arc::new(Mutex::new(Vec::new()));
+            let collected = Arc::new(Mutex::new(Vec::new()));
+            (
+                Self { written: written.clone(), collected: collected.clone(), fail_after },
+                written,
+                collected,
+            )
+        }
+    }
+
+    impl AsyncWrite for RecordingSink {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<std::io::Result<usize>> {
+            let already: usize = self.written.lock().expect("written lock").iter().sum();
+            if self.fail_after.is_some_and(|limit| already + buf.len() > limit) {
+                return Poll::Ready(Err(std::io::Error::other("sink write failed")));
+            }
+            self.written.lock().expect("written lock").push(buf.len());
+            self.collected.lock().expect("collected lock").extend_from_slice(buf);
+            Poll::Ready(Ok(buf.len()))
+        }
+
+        fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+    }
+
+    fn temp_root(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("adl-env-{tag}-{}", nonce()));
+        std::fs::create_dir_all(&dir).expect("create temp root");
+        dir
+    }
+
+    fn dir_entries(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .expect("read dir")
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect()
+    }
 
     /// 回归：同刻两次取 nonce 必须不同（Windows 时钟粒度下曾撞同一 staging 目录）。
     #[test]
@@ -734,10 +881,10 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
 
     #[test]
     fn verify_sha256_rejects_a_mismatch() {
-        let err = super::verify_sha256(
+        let err = super::verify_sha256_hex(
             "https://example/asset.zip",
-            b"payload",
             "0000000000000000000000000000000000000000000000000000000000000000",
+            "1111111111111111111111111111111111111111111111111111111111111111",
         )
         .expect_err("mismatch must fail");
         assert!(err.to_string().contains("checksum mismatch"), "{err}");
@@ -877,7 +1024,7 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
     }
 
     #[tokio::test]
-    async fn download_artifact_bytes_reports_streaming_progress() {
+    async fn download_to_sink_streams_chunks_and_reports_streaming_progress() {
         let body = vec![b'x'; 256 * 1024];
         let url = spawn_chunked_http_stub(body.clone(), 8, Duration::from_millis(60)).await;
         let client = reqwest::Client::builder().no_proxy().build().expect("client");
@@ -885,8 +1032,11 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
         reporter.begin_with("env-git-install", "git test", false);
         let task_reporter = reporter.clone();
         let url_for_task = url.clone();
+        let (sink, written, collected) = RecordingSink::new(None);
         let handle = tokio::spawn(async move {
-            super::download_artifact_bytes(&client, &url_for_task, &task_reporter).await
+            let receipt =
+                super::download_to_sink(&client, &url_for_task, sink, &task_reporter).await;
+            (receipt, written, collected)
         });
         let mut percents = Vec::new();
         loop {
@@ -902,19 +1052,30 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        let bytes = handle.await.expect("join").expect("download");
-        assert_eq!(bytes, body);
+        let (receipt, written, collected) = handle.await.expect("join");
+        let receipt = receipt.expect("stream download");
+        let writes = written.lock().expect("written lock").clone();
+        assert!(writes.len() > 1, "sink should receive multiple streamed writes: {writes:?}");
+        let max_write = writes.iter().copied().max().unwrap_or(0);
+        assert!(
+            max_write < body.len(),
+            "no single sink write may hold the whole archive: max={max_write}, total={}",
+            body.len()
+        );
+        assert_eq!(*collected.lock().expect("collected lock"), body);
+        assert_eq!(receipt.bytes, body.len() as u64);
+        assert_eq!(receipt.sha256, super::sha256_hex(&body));
         let snapshot = reporter.snapshot().expect("final snapshot");
         assert_eq!(snapshot.phase, adl_hosted::ProgressPhase::Finalizing);
         assert_eq!(snapshot.percent, Some(90));
         assert!(
             percents.iter().any(|percent| *percent > 1 && *percent < 90),
-            "expected intermediate download progress, got {percents:?}"
+            "expected intermediate streaming progress, got {percents:?}"
         );
     }
 
     #[tokio::test]
-    async fn download_artifact_bytes_keeps_installing_progress_without_content_length() {
+    async fn download_to_sink_keeps_installing_progress_without_content_length() {
         let body = vec![b'y'; 64 * 1024];
         let url =
             spawn_chunked_http_stub_with_length(body.clone(), 4, Duration::from_millis(60), false)
@@ -924,8 +1085,11 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
         reporter.begin_with("env-git-install", "git test", false);
         let task_reporter = reporter.clone();
         let url_for_task = url.clone();
+        let (sink, _written, collected) = RecordingSink::new(None);
         let handle = tokio::spawn(async move {
-            super::download_artifact_bytes(&client, &url_for_task, &task_reporter).await
+            let receipt =
+                super::download_to_sink(&client, &url_for_task, sink, &task_reporter).await;
+            (receipt, collected)
         });
         let mut saw_installing_fallback = false;
         loop {
@@ -942,8 +1106,10 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        let bytes = handle.await.expect("join").expect("download");
-        assert_eq!(bytes, body);
+        let (receipt, collected) = handle.await.expect("join");
+        let receipt = receipt.expect("stream download");
+        assert_eq!(*collected.lock().expect("collected lock"), body);
+        assert_eq!(receipt.sha256, super::sha256_hex(&body));
         assert!(
             saw_installing_fallback,
             "unknown Content-Length must keep 1% Installing progress with advancing bytes"
@@ -951,6 +1117,235 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
         let snapshot = reporter.snapshot().expect("final snapshot");
         assert_eq!(snapshot.phase, adl_hosted::ProgressPhase::Finalizing);
         assert_eq!(snapshot.percent, Some(90));
+    }
+
+    #[tokio::test]
+    async fn download_to_sink_propagates_write_failure() {
+        let body = vec![b'z'; 64 * 1024];
+        let url = spawn_chunked_http_stub(body, 4, Duration::from_millis(20)).await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-git-install", "git test", false);
+        let (sink, _written, _collected) = RecordingSink::new(Some(1024));
+        let err = super::download_to_sink(&client, &url, sink, &reporter)
+            .await
+            .expect_err("sink failure must propagate");
+        assert!(matches!(err, adl_errors::AppError::Io(_)), "unexpected error: {err}");
+    }
+
+    #[tokio::test]
+    async fn download_to_sink_honours_cancellation() {
+        let body = vec![b'c'; 64 * 1024];
+        let url = spawn_chunked_http_stub(body, 4, Duration::from_millis(30)).await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-node-install", "node test", false);
+        reporter.cancel();
+        let (sink, written, _collected) = RecordingSink::new(None);
+        let err = super::download_to_sink(&client, &url, sink, &reporter)
+            .await
+            .expect_err("cancelled download must fail");
+        assert!(matches!(err, adl_errors::AppError::Cancelled(_)), "unexpected error: {err}");
+        assert!(written.lock().expect("written lock").is_empty(), "cancelled before writing");
+    }
+
+    #[tokio::test]
+    async fn staging_session_commit_refuses_cancelled_and_cleans_up() {
+        let root = temp_root("staging-commit-cancel");
+        let mut session = StagingSession::begin_in(&root).expect("session");
+        let (archive, file) = session.create_archive(ArchiveKind::Zip).await.expect("archive");
+        drop(file);
+        std::fs::write(&archive, b"partial").expect("write archive");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-node-install", "node test", false);
+        reporter.cancel();
+
+        let err = session.commit(&reporter).await.expect_err("cancelled commit must fail");
+        assert!(matches!(err, adl_errors::AppError::Cancelled(_)), "unexpected error: {err}");
+        assert!(dir_entries(&root).is_empty(), "leftovers: {:?}", dir_entries(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    async fn await_cancel_after_first_bytes(reporter: &adl_hosted::ProgressTask) {
+        let mut attempts = 0;
+        while attempts < 400 {
+            if let Some(snapshot) = reporter.snapshot() {
+                if snapshot.done > 0 {
+                    reporter.cancel();
+                    return;
+                }
+            }
+            attempts += 1;
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("download never reported progress before cancellation");
+    }
+
+    #[tokio::test]
+    async fn stage_zip_cancels_mid_download_and_cleans_up() {
+        let body = vec![b'z'; 256 * 1024];
+        let url = spawn_chunked_http_stub(body, 8, Duration::from_millis(60)).await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-node-install", "node test", false);
+        let root = temp_root("stage-zip-cancel");
+        let session = StagingSession::begin_in(&root).expect("session");
+        let task_reporter = reporter.clone();
+        let handle = tokio::spawn(async move {
+            super::stage_zip(
+                &client,
+                &url,
+                session,
+                "node.exe",
+                "0000000000000000000000000000000000000000000000000000000000000000",
+                &task_reporter,
+            )
+            .await
+        });
+        await_cancel_after_first_bytes(&reporter).await;
+        let err = handle.await.expect("join").expect_err("cancelled download must fail");
+        assert!(matches!(err, adl_errors::AppError::Cancelled(_)), "unexpected error: {err}");
+        assert!(dir_entries(&root).is_empty(), "leftovers: {:?}", dir_entries(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn stage_sfx_cancels_mid_download_and_cleans_up() {
+        let body = vec![b's'; 256 * 1024];
+        let url = spawn_chunked_http_stub(body, 8, Duration::from_millis(60)).await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-git-install", "git test", false);
+        let root = temp_root("stage-sfx-cancel");
+        let session = StagingSession::begin_in(&root).expect("session");
+        let task_reporter = reporter.clone();
+        let handle = tokio::spawn(async move {
+            super::stage_sfx(
+                &client,
+                &url,
+                session,
+                "cmd/git.exe",
+                "0000000000000000000000000000000000000000000000000000000000000000",
+                &task_reporter,
+            )
+            .await
+        });
+        await_cancel_after_first_bytes(&reporter).await;
+        let err = handle.await.expect("join").expect_err("cancelled download must fail");
+        assert!(matches!(err, adl_errors::AppError::Cancelled(_)), "unexpected error: {err}");
+        assert!(dir_entries(&root).is_empty(), "leftovers: {:?}", dir_entries(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn stage_zip_commits_staging_and_removes_archive() {
+        let zip = sample_zip();
+        let expected = super::sha256_hex(&zip);
+        let url = spawn_http_stub(zip).await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-node-install", "node test", false);
+        let root = temp_root("stage-zip-ok");
+        let session = StagingSession::begin_in(&root).expect("session");
+        let staging = super::stage_zip(&client, &url, session, "node.exe", &expected, &reporter)
+            .await
+            .expect("staged zip");
+        assert!(staging.join("node.exe").is_file());
+        let entries = dir_entries(&root);
+        assert_eq!(entries.len(), 1, "only staging dir remains: {entries:?}");
+        assert_eq!(Path::new(&entries[0]), Path::new(staging.file_name().expect("staging name")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn stage_zip_cleans_up_on_checksum_mismatch() {
+        let url = spawn_http_stub(sample_zip()).await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-node-install", "node test", false);
+        let root = temp_root("stage-zip-mismatch");
+        let session = StagingSession::begin_in(&root).expect("session");
+        let err = super::stage_zip(
+            &client,
+            &url,
+            session,
+            "node.exe",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            &reporter,
+        )
+        .await
+        .expect_err("mismatch must fail");
+        assert!(err.to_string().contains("checksum mismatch"), "{err}");
+        assert!(dir_entries(&root).is_empty(), "leftovers: {:?}", dir_entries(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn stage_sfx_cleans_up_on_checksum_mismatch_without_running() {
+        let url = spawn_http_stub(b"not a real sfx".to_vec()).await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-git-install", "git test", false);
+        let root = temp_root("stage-sfx-mismatch");
+        let session = StagingSession::begin_in(&root).expect("session");
+        let err = super::stage_sfx(
+            &client,
+            &url,
+            session,
+            "cmd/git.exe",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            &reporter,
+        )
+        .await
+        .expect_err("mismatch must fail");
+        assert!(err.to_string().contains("checksum mismatch"), "{err}");
+        assert!(dir_entries(&root).is_empty(), "leftovers: {:?}", dir_entries(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn stage_sfx_cleans_up_when_extractor_fails() {
+        let payload = b"not a real sfx".to_vec();
+        let expected = super::sha256_hex(&payload);
+        let url = spawn_http_stub(payload).await;
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-git-install", "git test", false);
+        let root = temp_root("stage-sfx-fail");
+        let session = StagingSession::begin_in(&root).expect("session");
+        let err = super::stage_sfx(&client, &url, session, "cmd/git.exe", &expected, &reporter)
+            .await
+            .expect_err("invalid sfx must fail");
+        assert!(!err.to_string().is_empty());
+        assert!(dir_entries(&root).is_empty(), "leftovers: {:?}", dir_entries(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn fetch_from_best_source_stops_after_cancelled_fetch() {
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-git-install", "git test", false);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_for_fetch = calls.clone();
+        let result = super::fetch_from_best_source(
+            &client,
+            &["http://127.0.0.1:1/a".to_string(), "http://127.0.0.1:1/b".to_string()],
+            &reporter,
+            move |_url, _report| {
+                let calls = calls_for_fetch.clone();
+                Box::pin(async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    Err::<String, adl_errors::AppError>(adl_errors::AppError::Cancelled(
+                        "cancelled by test".into(),
+                    ))
+                })
+            },
+        )
+        .await
+        .expect_err("cancelled fetch must stop the source loop");
+        assert!(result.cancelled, "failure must be flagged cancelled: {result:?}");
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "cancelled fetch must not try the next source");
     }
 
     #[tokio::test]

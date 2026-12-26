@@ -8,6 +8,7 @@ import {
   evaluateArchiveGate,
   evaluateExitGate,
   evaluateP5LedgerGate,
+  evaluateProgressCompletionGate,
   evaluateR1ZeroGate,
   evaluateSnapshotFreshness,
   extractP5LedgerItems,
@@ -203,6 +204,78 @@ describe("P5 ledger gate", () => {
     );
     assert.equal(result.ok, true);
     assert.equal(result.rows.length, 1);
+  });
+
+  it("accepts both canonical P5 and legacy Phase 5 ledger headings", () => {
+    const entries = [reportWithNotes("favicon", 5, "- P5 台账：ADR-0005 → 更新 WSL 说明")];
+    for (const heading of [
+      "## P5 待办台账（Phase 4 发现、留待 P5）",
+      "## Phase 5 待办台账（Phase 4 发现、留待 P5）",
+    ]) {
+      const filled = [
+        heading,
+        "",
+        "| 来源 | 文件:行 | 修法 | 状态 |",
+        "| ---- | ------- | ---- | ---- |",
+        "| R1 rev2 rust | ADR-0005 | 更新 WSL 说明 | 已完成 |",
+      ].join("\n");
+      assert.equal(extractP5LedgerRows(filled).length, 1, heading);
+      assert.equal(evaluateP5LedgerGate(entries, filled).ok, true, heading);
+    }
+  });
+});
+
+describe("P6 progress completion gate", () => {
+  it("passes when selected items are checked and template fields are filled", () => {
+    const completed = [
+      "# 进度",
+      "",
+      "## 事项",
+      "",
+      "### [x] C1：完成项",
+      "",
+      "- 状态：已完成 | 类型：performance",
+      "- 决策（grilling 已定）：Q3=B，已落地 `abc1234`",
+      "- TDD 证据（red → green）：red 失败；green 通过",
+      "- 落地提交 / 关键文件：`abc1234`；`src/lib.rs`",
+      "- 验证：",
+      "  - 命令：`cargo test`",
+      "  - 时间：2026-12-27",
+    ].join("\n");
+    assert.deepEqual(evaluateProgressCompletionGate(completed), { ok: true, issues: [] });
+  });
+
+  it("flags unchecked headings, pending statuses, and unfilled placeholders with line numbers", () => {
+    const draft = [
+      "# 进度",
+      "",
+      "## 事项",
+      "",
+      "### [ ] C1：未完成项",
+      "",
+      "- 状态：待处理 | 类型：performance",
+      "- 规格 / 工单（Matt 流程）：待定",
+      "- TDD 证据（red → green 命令 / 结果）：待实施",
+      "- 落地提交 / 关键文件：待实施（预计 `src/lib.rs`）",
+      "  - 命令：待实施",
+    ].join("\n");
+    const result = evaluateProgressCompletionGate(draft);
+    assert.equal(result.ok, false);
+    assert.deepEqual(
+      result.issues.map((issue) => issue.line),
+      [5, 7, 8, 9, 10, 11],
+    );
+    assert.deepEqual(
+      result.issues.map((issue) => issue.reason),
+      [
+        "unchecked item heading ([ ])",
+        "pending item status",
+        "unfilled template placeholder",
+        "unfilled template placeholder",
+        "unfilled template placeholder",
+        "unfilled template placeholder",
+      ],
+    );
   });
 });
 

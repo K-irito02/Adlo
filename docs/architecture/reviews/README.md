@@ -17,6 +17,7 @@
 | [2026-12-19-deepening](./2026-12-19-deepening/) | [architecture-review.html](./2026-12-19-deepening/architecture-review.html) | 12（9 Strong / 3 Worth exploring） | 12/12 已落地；双轴审查 R1/R2 已收口；见轮次 README 状态表 |
 | [2026-12-25-deepening](./2026-12-25-deepening/) | [architecture-review.html](./2026-12-25-deepening/architecture-review.html) | 3（2 Strong / 1 Worth exploring） | 3/3 已落地（`3b54e789b` / `8db3137a7` / `6ac875d02`）；双轴审查 R1/R2 已收口；见轮次 README 状态表 |
 | [2026-12-26-deepening](./2026-12-26-deepening/) | [architecture-review.html](./2026-12-26-deepening/architecture-review.html) | 3（3 Strong） | 3/3 已落地（`bec6e922e` / `aea219d4c` / `fb6af95d2`）；双轴审查 R1/R2 已收口；见轮次 README 状态表 |
+| [2026-12-26-deepening-b](./2026-12-26-deepening-b/) | [architecture-review.html](./2026-12-26-deepening-b/architecture-review.html) | 3（3 Strong） | 3/3 已落地（`281eb5f06` / `2eabbd5eb` / `789833e78`）；双轴审查 R1/R2 已收口；见轮次 README 状态表 |
 
 ## 按能力域找候选
 
@@ -60,6 +61,9 @@
 | 浏览器 · 事件与元数据 | 01 浏览器事件去重按 tab 收成一个 module（跨标签吞事件 / 无界 favicon 缓存） | 2026-12-26 |
 | 插件 · 内容脚本注入 | 02 插件自动注入先过标签激活闸，只向内核询问已激活插件脚本 | 2026-12-26 |
 | 工作区与检索 · 搜索 | 03 工作区搜索收成单趟遍历：`.gitignore` 边遍历边收集 + 惰性扫描 + 跳过冗余 stat | 2026-12-26 |
+| 环境依赖 · 状态轮询 | 01 `/env/status` 活动任务轮询复用依赖快照，不再每次全量探测（B-29） | 2026-12-26 晚 |
+| 环境依赖 · 安装归档 | 02 安装归档流式写盘 + 校验，去掉无上限 `Vec<u8>` 与 async 线程同步写（B-31） | 2026-12-26 晚 |
+| 工作区与检索 · Git 可视化 | 03 `first_commit_year` 取根提交年 + 统一 git 封装 + 浏览器预览补路由（B-43） | 2026-12-26 晚 |
 
 ## 使用说明
 

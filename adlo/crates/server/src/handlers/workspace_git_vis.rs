@@ -11,7 +11,7 @@
 use crate::ServerState;
 use crate::git_vis_cache::{
     CHART_TYPE_CODE_EVOLUTION, CHART_TYPE_CONTRIBUTOR_MODULES, CHART_TYPE_DAILY_COMMITS,
-    CHART_TYPE_FILE_HOTSPOTS, get_first_commit_year, with_cached,
+    CHART_TYPE_FILE_HOTSPOTS, with_cached,
 };
 use crate::ipc;
 use adl_errors::AppError;
@@ -73,9 +73,8 @@ pub async fn first_commit_year(
         Err(e) => return ipc::to_response(Err(e)),
     };
     let root = Path::new(&input.root_path);
-    let result = get_first_commit_year(root)
-        .await
-        .and_then(|year| serde_json::to_value(year).map_err(AppError::from));
+    let year = adl_workspace::first_commit_year(root).await;
+    let result = serde_json::to_value(year).map_err(AppError::from);
     ipc::to_response(result)
 }
 

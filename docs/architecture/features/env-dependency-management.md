@@ -21,6 +21,8 @@
 - **宿主托管来源（host source）**：应用自行下载并安装在数据目录下的副本；系统来源可为 PATH / 注册表 / 随包 / 手填路径（`origin`）。
 - **下载完整性**：Git PortableGit 在执行 SFX 前用 GitHub release `digest`（或 baseline 钉死哈希）校验；Node zip 在解压前校验，钉死版本用钉死哈希，其它版本先取官方 `SHASUMS256.txt`、官方不可达才退同源清单（此时镜像仍可能同时替换 zip 与清单，属残余风险，校验失败即中止）。SFX 以隐藏窗口启动（`STARTF_USESHOWWINDOW` + `SW_HIDE`），失败仍通过任务错误/诊断单上报。
 - **候选下载源测速与安装进度**（[ADR-0063](../../adr/0063-environment-installer-source-probe-and-streaming-progress.md)）：Node/Git 安装前对候选下载地址并发发送 128 KiB Range 探测（4 s 超时），可响应的源按实测耗时从快到慢优先，失败源按原顺序排后；全部探测失败时保持原顺序。安装通过共享 `fetch_from_best_source` 逐源尝试（取消检查、reporter 透传、失败聚合与完整性失败归类）。下载流式读取并上报 `Installing 1..=89%`（无 `Content-Length` 时保持 `Some(1)` 且 `done` 字节继续递增）；下载完写 `Finalizing 90%`，暂存成功返回前写 `Finalizing 95%`，随后才做落位（adopt）。
+- **归档流式写盘与 staging 清理**：下载分块直接写入临时文件并增量计算 SHA-256（不再整份缓冲进内存）；Node zip 从文件解压（`ZipArchive::new(File)`），PortableGit SFX 在校验通过后直接于 blocking 池运行。staging 目录与 `adl-env-zip-*` / `adl-env-sfx-*` 临时归档由 `StagingSession` 统一拥有：失败、校验不符、解压/执行失败或取消走 `discard` 清理并返回 `Cancelled`（取消视为终止候选源循环），成功仅在未取消时 `commit` 移交 staging。强杀 / 崩溃遗留临时文件的清扫仍属未覆盖缺口（台账 B-34）。
+  - 证据边界（未实测假设）：流式写入/单块内存、取消清理由 `RecordingSink` 计数与本地 chunked HTTP stub 单测覆盖；未做真实 PortableGit 大归档的墙钟/内存峰值基准。`/env/status` 运行中 0 探测由计数 fake 单测与热缓存回归覆盖；未在真实安装任务中抓长时子进程计数。
 
 ## Providers
 
@@ -51,7 +53,7 @@
 
 | 路由 | 说明 |
 |------|------|
-| `GET /env/status` | 全量快照：六依赖 + `task`（进行中任务）+ `dataDir` + `dshReady`；2s TTL，活动任务期间不触网 |
+| `GET /env/status` | 全量快照：六依赖 + `task`（进行中任务）+ `dataDir` + `dshReady`；空闲路径全量探测并缓存 2s；活动任务期间复用最近缓存依赖快照并只覆盖最新 `task`（不探测、不触网），冷缓存才探测一次并写“已过期”时间戳；任务结束由 `RunGuard` 失效缓存 |
 | `POST /env/install` | `{ dep, version? }`，返回 `{ started: true }`，进度经 `/env/status` 轮询 |
 | `POST /env/uninstall` | `{ dep, version? }`，semver 守卫 + 选中版回退/清空，`removing` 阶段 |
 | `POST /env/select-source` | `{ dep, mode }`（auto/system/host） |
