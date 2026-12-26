@@ -16,6 +16,9 @@
 //!
 //! 单测用例与前端 `searchIgnore.test.ts` 逐项对照：任一侧改动语义都会在各自测试里失败。
 
+use std::collections::HashMap;
+use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 /// 单个 `.gitignore` 文件（`base_dir` 为其所在目录相对工作区根的路径，根为 `""`）。
@@ -24,6 +27,7 @@ pub struct GitignoreRuleSet {
     pub content: String,
 }
 
+#[derive(Clone)]
 struct ParsedPattern {
     negate: bool,
     dir_only: bool,
@@ -195,9 +199,75 @@ fn pattern_matches(pattern: &ParsedPattern, rel: &str, is_dir: bool) -> bool {
     segments[..end].iter().any(|segment| glob_match(&pattern.body, segment))
 }
 
+/// 单个 `.gitignore` 文件字节上限（64 KB）：防止恶意超大文件整读（事项 F3）。
+pub(crate) const MAX_GITIGNORE_BYTES: u64 = 64 * 1024;
+/// 活动链上最多同时生效的 `.gitignore` 文件数：防超深嵌套（根在前、深层在后）。
+pub(crate) const MAX_ACTIVE_GITIGNORE_FILES: usize = 64;
+
+#[derive(Clone)]
 struct CompiledSet {
     base_dir: String,
     patterns: Vec<ParsedPattern>,
+}
+
+impl CompiledSet {
+    fn compile(base_dir: &str, content: &str) -> Self {
+        let base_dir = base_dir.replace('\\', "/");
+        let base_dir = base_dir.trim_matches('/').to_string();
+        let patterns = content.lines().filter_map(parse_line).collect();
+        Self { base_dir, patterns }
+    }
+}
+
+fn relative_to_base<'a>(path: &'a str, base_dir: &str) -> Option<&'a str> {
+    if base_dir.is_empty() {
+        return Some(path);
+    }
+    if path == base_dir {
+        return Some("");
+    }
+    path.strip_prefix(base_dir).and_then(|rest| rest.strip_prefix('/'))
+}
+
+fn evaluate_sets(sets: &[CompiledSet], path: &str, is_dir: bool) -> bool {
+    let mut ignored = false;
+    for set in sets {
+        let Some(rel) = relative_to_base(path, &set.base_dir) else {
+            continue;
+        };
+        // 空 rel 表示"规则目录自身"：.gitignore 只作用于其所在目录之下，
+        // 不作用于目录自身（否则子目录的 `*` 会把自身判为忽略，
+        // 祖先短路直接返回 true，同文件的 `!` 永无加回机会；与前端镜像一致）。
+        if rel.is_empty() {
+            continue;
+        }
+        for pattern in &set.patterns {
+            if pattern_matches(pattern, rel, is_dir) {
+                ignored = !pattern.negate;
+            }
+        }
+    }
+    ignored
+}
+
+fn is_ignored_by_sets(sets: &[CompiledSet], relative_path: &str, is_dir: bool) -> bool {
+    let path = relative_path.replace('\\', "/");
+    let path = path.trim_matches('/');
+    if path.is_empty() || path == "." || path.starts_with("../") {
+        return false;
+    }
+    let segments: Vec<&str> = path.split('/').collect();
+    let mut prefix = String::new();
+    for (i, segment) in segments.iter().enumerate() {
+        if i > 0 {
+            prefix.push('/');
+        }
+        prefix.push_str(segment);
+        if i + 1 < segments.len() && evaluate_sets(sets, &prefix, true) {
+            return true;
+        }
+    }
+    evaluate_sets(sets, path, is_dir)
 }
 
 /// 编译后的 `.gitignore` 链判定器（`is_ignored(相对路径, 是否目录)`）。
@@ -207,143 +277,158 @@ pub struct GitignoreMatcher {
 
 impl GitignoreMatcher {
     pub fn new(rule_sets: &[GitignoreRuleSet]) -> Self {
-        let sets = rule_sets
-            .iter()
-            .map(|set| {
-                let base_dir = set.base_dir.replace('\\', "/");
-                let base_dir = base_dir.trim_matches('/').to_string();
-                let patterns = set.content.lines().filter_map(parse_line).collect();
-                CompiledSet { base_dir, patterns }
-            })
-            .collect();
+        let sets =
+            rule_sets.iter().map(|set| CompiledSet::compile(&set.base_dir, &set.content)).collect();
         Self { sets }
-    }
-
-    fn relative_to_base<'a>(&self, path: &'a str, base_dir: &str) -> Option<&'a str> {
-        if base_dir.is_empty() {
-            return Some(path);
-        }
-        if path == base_dir {
-            return Some("");
-        }
-        path.strip_prefix(base_dir).and_then(|rest| rest.strip_prefix('/'))
-    }
-
-    fn evaluate(&self, path: &str, is_dir: bool) -> bool {
-        let mut ignored = false;
-        for set in &self.sets {
-            let Some(rel) = self.relative_to_base(path, &set.base_dir) else {
-                continue;
-            };
-            // 空 rel 表示"规则目录自身"：.gitignore 只作用于其所在目录之下，
-            // 不作用于目录自身（否则子目录的 `*` 会把自身判为忽略，
-            // 祖先短路直接返回 true，同文件的 `!` 永无加回机会；与前端镜像一致）。
-            if rel.is_empty() {
-                continue;
-            }
-            for pattern in &set.patterns {
-                if pattern_matches(pattern, rel, is_dir) {
-                    ignored = !pattern.negate;
-                }
-            }
-        }
-        ignored
     }
 
     /// 路径是否被忽略。父目录被排除后其下文件不可再被加回：先逐层判定祖先目录。
     pub fn is_ignored(&self, relative_path: &str, is_dir: bool) -> bool {
+        is_ignored_by_sets(&self.sets, relative_path, is_dir)
+    }
+}
+
+/// 单趟遍历时随目录进入/离开维护的活动 `.gitignore` 规则栈。
+#[derive(Default)]
+pub(crate) struct IgnoreStack {
+    sets: Vec<CompiledSet>,
+}
+
+impl IgnoreStack {
+    /// 创建空栈（根目录进入前）。
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// 活动 `.gitignore` 链是否已达 64 个上限。
+    pub(crate) fn is_full(&self) -> bool {
+        self.sets.len() >= MAX_ACTIVE_GITIGNORE_FILES
+    }
+
+    /// 压入当前目录的 `.gitignore`；超过活动链上限时拒绝并返回 `false`。
+    pub(crate) fn push_rule_set(&mut self, rule_set: &GitignoreRuleSet) -> bool {
+        if self.is_full() {
+            return false;
+        }
+        self.sets.push(CompiledSet::compile(&rule_set.base_dir, &rule_set.content));
+        true
+    }
+
+    /// 离开当前目录时弹出其 `.gitignore` 规则集。
+    pub(crate) fn pop(&mut self) {
+        self.sets.pop();
+    }
+
+    /// 用当前活动链判定路径是否被忽略。
+    pub(crate) fn is_ignored(&self, relative_path: &str, is_dir: bool) -> bool {
+        is_ignored_by_sets(&self.sets, relative_path, is_dir)
+    }
+}
+
+/// 活动链超过上限的告警：病态仓库才触发，每进程只记一次。
+pub(crate) fn warn_gitignore_chain_limit() {
+    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        tracing::warn!(
+            "gitignore: more than {MAX_ACTIVE_GITIGNORE_FILES} active .gitignore files, deeper rules dropped"
+        );
+    }
+}
+
+fn warn_oversized_gitignore_once(path: &Path) {
+    static WARNED_OVERSIZED: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+    if !WARNED_OVERSIZED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        tracing::warn!(
+            path = %path.display(),
+            "gitignore: oversized .gitignore (>{MAX_GITIGNORE_BYTES} bytes) skipped"
+        );
+    }
+}
+
+/// 读取指定目录下的 `.gitignore`（有界读取；缺失静默跳过）。
+pub(crate) fn read_gitignore_rule_set(root: &Path, dir_relative: &str) -> Option<GitignoreRuleSet> {
+    let dir = if dir_relative.is_empty() { root.to_path_buf() } else { root.join(dir_relative) };
+    read_gitignore_file(&dir.join(".gitignore"), dir_relative)
+}
+
+/// 读取已定位的 `.gitignore` 文件；最多读 `MAX_GITIGNORE_BYTES + 1` 字节，
+/// 不先 stat，超大/非 UTF-8 跳过并记 warn/debug。
+pub(crate) fn read_gitignore_file(path: &Path, base_dir: &str) -> Option<GitignoreRuleSet> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            tracing::debug!(path = %path.display(), error = %error, "gitignore: unreadable file, skipped");
+            return None;
+        },
+    };
+    let mut bytes = Vec::new();
+    if let Err(error) = file.take(MAX_GITIGNORE_BYTES + 1).read_to_end(&mut bytes) {
+        tracing::debug!(path = %path.display(), error = %error, "gitignore: read failed, skipped");
+        return None;
+    }
+    if bytes.len() as u64 > MAX_GITIGNORE_BYTES {
+        warn_oversized_gitignore_once(path);
+        return None;
+    }
+    let content = match String::from_utf8(bytes) {
+        Ok(content) => content,
+        Err(error) => {
+            tracing::debug!(path = %path.display(), error = %error, "gitignore: non-UTF-8 file, skipped");
+            return None;
+        },
+    };
+    Some(GitignoreRuleSet { base_dir: base_dir.to_string(), content })
+}
+
+/// `search_in_files` 用：按显式路径的祖先目录按需读取 `.gitignore`，调用内缓存
+/// （同一目录只读一次），不扫描整棵工作区。
+#[derive(Default)]
+pub(crate) struct GitignorePathResolver {
+    cache: HashMap<String, Option<CompiledSet>>,
+}
+
+impl GitignorePathResolver {
+    /// 新建空缓存（一次 `search_in_files` 调用内复用）。
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// 按路径祖先目录加载并缓存 `.gitignore` 后判定忽略。
+    pub(crate) fn is_ignored(&mut self, root: &Path, relative_path: &str, is_dir: bool) -> bool {
         let path = relative_path.replace('\\', "/");
         let path = path.trim_matches('/');
         if path.is_empty() || path == "." || path.starts_with("../") {
             return false;
         }
         let segments: Vec<&str> = path.split('/').collect();
+        let mut dirs = vec![String::new()];
         let mut prefix = String::new();
-        for (i, segment) in segments.iter().enumerate() {
-            if i > 0 {
+        for segment in &segments[..segments.len().saturating_sub(1)] {
+            if !prefix.is_empty() {
                 prefix.push('/');
             }
             prefix.push_str(segment);
-            if i + 1 < segments.len() && self.evaluate(&prefix, true) {
-                return true;
+            dirs.push(prefix.clone());
+        }
+        let mut active_sets: Vec<CompiledSet> = Vec::new();
+        for dir in &dirs {
+            if active_sets.len() >= MAX_ACTIVE_GITIGNORE_FILES {
+                warn_gitignore_chain_limit();
+                break;
+            }
+            if !self.cache.contains_key(dir) {
+                let compiled = read_gitignore_rule_set(root, dir)
+                    .map(|set| CompiledSet::compile(&set.base_dir, &set.content));
+                self.cache.insert(dir.clone(), compiled);
+            }
+            if let Some(Some(set)) = self.cache.get(dir) {
+                active_sets.push(set.clone());
             }
         }
-        self.evaluate(path, is_dir)
+        is_ignored_by_sets(&active_sets, path, is_dir)
     }
-}
-
-/// 自工作区根向下收集全部 `.gitignore`（根在前、深层在后；上限 64 个防超深嵌套）。
-/// 缺失/不可读即跳过（记 debug 日志，排查"规则不生效"时可查）；每次检索重新收集
-///（改完下次检索立即生效，不做缓存——检索本就全树 walk，.gitignore 文件极少）。
-/// 单个文件超 64KB 跳过并记 warn（防止恶意超大文件整读，事项 F3）。
-pub fn load_gitignore_chain(root: &Path) -> Vec<GitignoreRuleSet> {
-    const MAX_GITIGNORE_FILES: usize = 64;
-    const MAX_GITIGNORE_BYTES: u64 = 64 * 1024;
-    let mut sets: Vec<GitignoreRuleSet> = Vec::new();
-    let mut stack: Vec<String> = vec![String::new()];
-    while let Some(dir) = stack.pop() {
-        if sets.len() >= MAX_GITIGNORE_FILES {
-            // 病态仓库才触发：每进程只记一次，避免击键防抖检索刷屏（事项 N2）。
-            static WARNED: std::sync::atomic::AtomicBool =
-                std::sync::atomic::AtomicBool::new(false);
-            if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                tracing::warn!(
-                    "load_gitignore_chain: more than {MAX_GITIGNORE_FILES} .gitignore files, deeper rules dropped"
-                );
-            }
-            break;
-        }
-        let abs = if dir.is_empty() { root.to_path_buf() } else { root.join(&dir) };
-        let entries = match std::fs::read_dir(&abs) {
-            Ok(entries) => entries,
-            Err(error) => {
-                tracing::debug!(path = %abs.display(), error = %error, "load_gitignore_chain: unreadable dir, skipped");
-                continue;
-            },
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let file_type = match entry.file_type() {
-                Ok(file_type) => file_type,
-                Err(error) => {
-                    tracing::debug!(path = %entry.path().display(), error = %error, "load_gitignore_chain: stat failed, skipped");
-                    continue;
-                },
-            };
-            if file_type.is_dir() {
-                if name == ".git" || name == "node_modules" {
-                    continue;
-                }
-                stack.push(if dir.is_empty() { name } else { format!("{dir}/{name}") });
-            } else if name == ".gitignore" {
-                let too_big = entry
-                    .metadata()
-                    .map(|metadata| metadata.len() > MAX_GITIGNORE_BYTES)
-                    .unwrap_or(false);
-                if too_big {
-                    // 同 64 文件截断：每进程只记一次，避免击键防抖检索刷屏（事项 N2-b）。
-                    static WARNED_OVERSIZED: std::sync::atomic::AtomicBool =
-                        std::sync::atomic::AtomicBool::new(false);
-                    if !WARNED_OVERSIZED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                        tracing::warn!(
-                            path = %entry.path().display(),
-                            "load_gitignore_chain: oversized .gitignore skipped"
-                        );
-                    }
-                    continue;
-                }
-                match std::fs::read_to_string(entry.path()) {
-                    Ok(content) => sets.push(GitignoreRuleSet { base_dir: dir.clone(), content }),
-                    Err(error) => {
-                        tracing::debug!(path = %entry.path().display(), error = %error, "load_gitignore_chain: unreadable file, skipped");
-                    },
-                }
-            }
-        }
-    }
-    // 栈是 LIFO：按 baseDir 路径长度排序（祖先路径更短）保证根在前、深层在后（同级顺序无关）。
-    sets.sort_by_key(|set| set.base_dir.len());
-    sets
 }
 
 #[cfg(test)]
