@@ -317,11 +317,28 @@ export function summarizeSession(data, { since } = {}) {
     }))
     .sort((a, b) => b.ms - a.ms)
     .slice(0, 15);
-  const errors = tools
-    .filter((tool) => tool.state?.status === "error")
-    .map((tool) => ({ id: tool.id, name: tool.name, created: tool.message.time?.created }));
+  const errorTools = tools.filter((tool) => tool.state?.status === "error");
+  const errors = errorTools.map((tool) => ({
+    id: tool.id,
+    name: tool.name,
+    created: tool.message.time?.created,
+  }));
   const errorsByTool = {};
   for (const error of errors) errorsByTool[error.name] = (errorsByTool[error.name] ?? 0) + 1;
+  const errorMessageCounts = new Map();
+  for (const tool of errorTools) {
+    const raw =
+      typeof tool.state?.error === "string" ? tool.state.error : (tool.state?.error?.message ?? "");
+    const firstLine = String(raw).split(/\r?\n/, 1)[0]?.trim() ?? "";
+    if (!firstLine) continue;
+    const chars = Array.from(firstLine);
+    const message = chars.length > 160 ? `${chars.slice(0, 159).join("")}…` : firstLine;
+    errorMessageCounts.set(message, (errorMessageCounts.get(message) ?? 0) + 1);
+  }
+  const allErrorMessages = [...errorMessageCounts.entries()]
+    .map(([message, count]) => ({ message, count }))
+    .sort((a, b) => b.count - a.count || a.message.localeCompare(b.message));
+  const errorMessages = allErrorMessages.slice(0, 12);
   const repeats = [];
   for (let index = 0; index < tools.length; ) {
     let end = index + 1;
@@ -362,6 +379,8 @@ export function summarizeSession(data, { since } = {}) {
     errorsByTool,
     errors: errors.slice(0, 20),
     errorsTruncated: errors.length > 20,
+    errorMessages,
+    errorMessagesTruncated: allErrorMessages.length > errorMessages.length,
     repeats: repeats.sort((a, b) => b.count - a.count).slice(0, 12),
     tokenPeaks,
     slowest,

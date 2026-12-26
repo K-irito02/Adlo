@@ -284,6 +284,63 @@ test("detects repeated same-tool runs", () => {
   assert.ok(result.repeats.some((entry) => entry.name === "read" && entry.count === 4));
 });
 
+test("groups truncated first-line error messages without dumping tool bodies", () => {
+  const errorTool = (id, name, message) => ({
+    type: "tool",
+    id,
+    name,
+    state: { status: "error", error: { message }, time: { ran: 0, completed: 1 } },
+  });
+  const repeated = "[shell-deny-hint] blocked command\nfull body must stay out";
+  const longLine = `${"x".repeat(180)}\nsecond line`;
+  const summary = summarizeSession({
+    info: {},
+    messages: [
+      {
+        id: "a1",
+        type: "assistant",
+        time: { created: 1 },
+        content: [
+          errorTool("e1", "shell", repeated),
+          errorTool("e2", "shell", repeated),
+          errorTool("e3", "edit", "  Could not find oldString  \nclosest lines"),
+          errorTool("e4", "edit", longLine),
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(summary.errorMessages[0], {
+    message: "[shell-deny-hint] blocked command",
+    count: 2,
+  });
+  assert.equal(summary.errorMessages[1].message, "Could not find oldString");
+  assert.equal(Array.from(summary.errorMessages[2].message).length, 160);
+  assert.ok(summary.errorMessages[2].message.endsWith("…"));
+  const serialized = JSON.stringify(summary);
+  assert.equal(serialized.includes("full body must stay out"), false);
+  assert.equal(serialized.includes("second line"), false);
+  assert.equal(summary.errorMessagesTruncated, false);
+});
+
+test("caps grouped error messages at 12 distinct headlines", () => {
+  const errors = Array.from({ length: 15 }, (_, index) => ({
+    type: "tool",
+    id: `e${index}`,
+    name: "edit",
+    state: {
+      status: "error",
+      error: { message: `failure ${index}` },
+      time: { ran: 0, completed: 1 },
+    },
+  }));
+  const summary = summarizeSession({
+    info: {},
+    messages: [{ id: "a1", type: "assistant", time: { created: 1 }, content: errors }],
+  });
+  assert.equal(summary.errorMessages.length, 12);
+  assert.equal(summary.errorMessagesTruncated, true);
+});
+
 test("caps the error id list and groups error counts by tool", () => {
   const errors = Array.from({ length: 25 }, (_, index) =>
     tool(`e${index}`, index % 2 === 0 ? "read" : "shell", 1, 0, 1, "error"),

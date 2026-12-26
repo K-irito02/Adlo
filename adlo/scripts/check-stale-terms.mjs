@@ -216,6 +216,42 @@ export const STALE_TERMS = [
     term: "download_artifact_bytes",
     hint: "removed; stream to sink via download_to_sink + StagingSession",
   },
+  {
+    term: "MAX_TREE_NODES",
+    hint: "removed; file tree loads per directory via list_tree_children with no global node budget",
+  },
+  {
+    term: "list_tree_with_budget",
+    hint: "removed; no node-count budget in file tree scans",
+  },
+  {
+    term: "list_tree_inner",
+    hint: "use list_tree_children (per-directory) or list_tree_complete (complete compatibility tree)",
+  },
+  {
+    term: "collectGitignorePathsFromTree",
+    hint: "removed; backend file-name search applies .gitignore filtering while traversing",
+  },
+  {
+    term: "resolveCalibrationOptions",
+    hint: "removed with the frontend tree-cache calibration gate",
+  },
+  {
+    term: "applyTreeLoadedPrune",
+    hint: "removed; prune the loaded-directory map instead of the full tree",
+  },
+  {
+    term: "sortGitignoreRuleSets",
+    hint: "removed dead helper; keep .gitignore rule ordering in the shared ignore helpers",
+  },
+  {
+    term: "revealWorkspaceDirectory",
+    hint: "removed; path-chain reveal uses ensureWorkspacePathLoaded / openMarkdownFileLink",
+  },
+  {
+    term: "校准门",
+    hint: "removed with the tree-cache calibration gate; describe per-directory loading/refresh instead",
+  },
 ];
 
 export function scanText(text, file = "<memory>") {

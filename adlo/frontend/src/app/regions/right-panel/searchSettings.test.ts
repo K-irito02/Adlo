@@ -110,7 +110,7 @@ describe('search settings dialog wiring', () => {
     expect(helperSource).toContain('useGitignore');
     expect(helperSource).toContain('matchCase');
     // 文件名检索不再在前端读 .gitignore 或遍历已加载树。
-    expect(shellSource).not.toContain('collectGitignorePathsFromTree');
+    expect(shellSource).not.toContain('collectGitignorePathsFromTree'); // stale-term-allow: negative assertion
     expect(shellSource).not.toContain('createGitignoreMatcher');
     // 部分工作区失败不再静默当作空结果：结果带 failures 并由面板显示可辨识提示。
     expect(helperSource).toContain('failures');

@@ -96,10 +96,11 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 
 `pnpm run log:tail -- --file <abs> [--grep <regex>] [--tail <n>] [--max-line-chars <n>]`
 
-- `--grep` 走 JS 正则字面量，**不支持 `(?i)` 之类内联 flag**（会报 `Invalid group`）：大小写不敏感请写显式字符类（`[Pp]ty`、`(WARN|ERROR)`）。圆括号直接写，不要按 shell 习惯转义成 `\\(`（同样报 `Invalid group`/`Unterminated group`）；字面括号用 `[(]`。
+- 适用于 `.adl-logs/`、`%TEMP%` 下的重定向日志以及任意 UTF-8 文本日志；读取末尾或按关键词过滤一律用它或 `read` / `grep` 工具，不要用 `Get-Content` / `Select-String`（会被拦截且可能乱码）。
+- `--grep` 支持**前导** `(?i)` 表示大小写不敏感（只识别最前面的 `(?i)`，其它内联 flag 不支持）；其余按 JS 正则字面量书写，圆括号直接写，不要按 shell 习惯转义成 `\\(`（会报 `Invalid group`/`Unterminated group`），字面括号用 `[(]`。
 - 输出每行带 `行号: ` 前缀（如 `3676: 2026-12-01T…`），按裸行做 `grep -o | paste` 聚合会错位；聚合统计先 `--tail <n>` 限窗，再用**同一行内**的锚点字段（`session_id=`、`bytes=`）配对。
 - 被 `--grep` 过滤后仍然很长时加 `--max-line-chars`（超长行默认只留头尾），别把整段 PTY 输出灌进上下文。
-- `.adl-logs/` 虽在 `.gitignore` 里，**给绝对路径时 `Grep` / `read` 都能读**（实测）：纯关键词 + 要行号上下文时直接用 `Grep`，比串管道快；需要按时间窗切片或单行原样（含 `session_id=`/`bytes=` 这类字段）时再用 `log:tail`。
+- `.adl-logs/` 虽在 `.gitignore` 里，**给绝对路径时 `grep` / `read` 都能读**（实测）：纯关键词 + 要行号上下文时直接用 `grep`，比串管道快；需要按时间窗切片或单行原样（含 `session_id=`/`bytes=` 这类字段）时再用 `log:tail`。
 
 ## 调试与取证入口
 
@@ -111,7 +112,7 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | 导出 API   | 控制台 / Agent 读取 `window.__dlDebugLogs` / `window.__exportDebugLogs`（界面不提供复制按钮）    |
 | 自动写入   | `.adl-logs/`（debug 构建）；Tauri 桌面壳 `debug-logs*.txt`、浏览器模式 `debug-logs-browser*.txt` |
 | 后端命令   | `src-tauri/src/commands/app.rs` → `write_debug_logs_to_project`                                  |
-| 日志检索   | `pnpm run log:tail -- --file <path> --grep <regex> [--tail 80] [--max-line-chars 800]`（UTF-8 安全；超长行默认保留头尾并截断，替代被禁的 `Select-String`；`--grep` 是 JS 正则字面量，不支持 `(?i)`） |
+| 日志检索   | `pnpm run log:tail -- --file <path> --grep <regex> [--tail 80] [--max-line-chars 800]`（UTF-8 安全；适用于 `.adl-logs/` 与 `%TEMP%` 重定向日志；`--grep` 支持前导 `(?i)`，只识别最前面的该前缀；超长行默认保留头尾并截断，替代被禁的 `Select-String` / `Get-Content`） |
 | 持久化状态 | `node scripts/read-webview-state.mjs --identifier <id> --key <localStorage 键>`（只读解码 WebView2 localStorage；落点见 [storage-locations.md](../../docs/architecture/core/storage-locations.md)） |
 | 渲染取证   | `ADL_WEBVIEW_DEBUG_PORT=9333 pnpm dev:tauri` → CDP（`/json/list`、`Page.captureScreenshot`、`Runtime.evaluate`；外部 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 会被覆盖）。正式版默认关；让用户复现时加 `ADL_WEBVIEW_DEBUG_ALLOW_RELEASE=1` 并设同端口后重启。终端专题见 [terminal.md](../../docs/architecture/features/terminal.md#调试入口) |
 | 驱动已运行窗口 | `node scripts/cdp-eval.mjs --port <cdp> --file <js>`（支持 async IIFE/await，可在同一文件里做完「改尺寸 → 等 → 读状态」；另有 `--expr` / `--hover` / `--drag-*`）。复现或驱动已运行实例时用它，不要自建 CDP 客户端；脚本会校验页面归属，连到别的工作树页面默认拒绝（确需跨工作树用 `--allow-foreign`） |
@@ -147,8 +148,8 @@ pnpm dev:preview -- --log-mode multi          # 兼容简写：同时设两个�
 | `pnpm run check:fast` | 秒级前置（changed-scope）：注释断言 + 死代码（含类型重导出/测试文件/既有死导出）+ 新 Rust `pub` 文档 + 脚本 lint；写完注释/新导出先跑它，再跑 `check:review` / 定向测试 |
 | `pnpm --dir frontend run check:slice` | 未提交的修复循环只查本轮改动（= `check:changed --base HEAD --skip-tests`）；已提交/checkpoint 后用 `check:review` 或 `check:changed --base merge-base`（base=HEAD 且工作区无改动会直接失败） |
 | `pnpm run check:comment-claims` | 新增代码注释里的绝对/计数断言（`唯一`/`总是`/`只此一处`/`完全一致`/`同尺寸`/`最多 N 行`…）；测试文件软词、hedge 前缀与普通「统一格式」搭配不误报；行尾 `claim-allow: <证据>` 放行，`check:changed` 与 `lint:changed:fix` 自动执行 |
-| `pnpm run check:ui-manual` | `docs/operations/ui-manual/**` 里的 CSS 选择器必须仍存在于样式表（29 个手册文件，`check:repo` 自动执行）。脚本真名 `scripts/check-ui-manual-selectors.mjs` |
-| `pnpm run check:ui-evidence -- --base merge-base` | CSS 改动证据门禁：diff 含 `frontend/src/**/*.css`（排除 generated vendor）时，变更的进度文件必须含 `ui-probe` / `getComputedStyle` 证据，或有 `ui-evidence-allow: <理由>`；`check:changed` 在 CSS 改动时自动执行 |
+| `pnpm run check:ui-manual` | `docs/operations/ui-manual/**` 里的 CSS 选择器必须仍存在于样式表（29 个手册文件，`check:repo` 自动执行）。脚本真名 `adlo/scripts/check-ui-manual-selectors.mjs` |
+| `pnpm run check:ui-evidence -- --base merge-base` | CSS 改动证据门禁：diff 含 `frontend/src/**/*.css`（排除 generated vendor）时，变更的进度文件必须含 `ui-probe` / `getComputedStyle` 证据，或有 `ui-evidence-allow: <理由>`；`check:changed` 在 CSS 改动时自动执行。脚本真名 `adlo/scripts/check-ui-evidence.mjs` |
 | `pnpm run check:css-guard-tests` | CSS 守卫测试静态约束：读 `.css` 的 `styles/**/*.test.ts` 与 `*.css.test.ts` 必须声明 `@vitest-environment`、引用 `styles/testing/cssRules.ts` 且不得本地重定义其导出的提取器；`check:repo` / pre-commit / `check:changed` 自动执行 |
 | `pnpm run check:rust-platform-cfg` | 私有顶层 Rust helper 只被 `#[cfg(windows)]` / `#[cfg(test)]`（或等价 cfg）区域调用时必须自带匹配的 `#[cfg(...)]`；跟踪任意缩进层级的嵌套 cfg 块（如函数体内的 `#[cfg(windows)] { ... }`）；`check:repo` / pre-commit / `check:changed` 自动执行 |
 | `pnpm run check:rust-pub-docs -- --base <ref>` | 本次新增的 Rust `pub` 条目必须带 `///` 文档说明领域/消费方；pre-commit、`check:review`、`check:changed` 与 `check:repo` 自动执行 |
