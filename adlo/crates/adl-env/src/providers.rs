@@ -697,6 +697,7 @@ pub(crate) fn nonce() -> u128 {
 mod tests {
     use std::path::Path;
     use std::pin::Pin;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use std::task::{Context, Poll};
     use std::time::Duration;
@@ -1230,6 +1231,33 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  node-v24.22.1-
         assert!(!err.to_string().is_empty());
         assert!(dir_entries(&root).is_empty(), "leftovers: {:?}", dir_entries(&root));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn fetch_from_best_source_stops_after_cancelled_fetch() {
+        let client = reqwest::Client::builder().no_proxy().build().expect("client");
+        let reporter = adl_hosted::ProgressTask::new();
+        reporter.begin_with("env-git-install", "git test", false);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_for_fetch = calls.clone();
+        let result = super::fetch_from_best_source(
+            &client,
+            &["http://127.0.0.1:1/a".to_string(), "http://127.0.0.1:1/b".to_string()],
+            &reporter,
+            move |_url, _report| {
+                let calls = calls_for_fetch.clone();
+                Box::pin(async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    Err::<String, adl_errors::AppError>(adl_errors::AppError::Cancelled(
+                        "cancelled by test".into(),
+                    ))
+                })
+            },
+        )
+        .await
+        .expect_err("cancelled fetch must stop the source loop");
+        assert!(result.cancelled, "failure must be flagged cancelled: {result:?}");
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "cancelled fetch must not try the next source");
     }
 
     #[tokio::test]
