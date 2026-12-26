@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { captureGitSnapshot, readChangePreview } from './git';
 import { sanitizeGitEnvForTest } from './testing/cleanGitEnv';
 
@@ -40,6 +41,36 @@ function injectGitEnv(repoDir: string): void {
 }
 
 describe('preview git subprocess environment isolation', () => {
+  it('routes every repository git spawn through gitSpawnOptions', () => {
+    const source = readFileSync(fileURLToPath(new URL('./git.ts', import.meta.url)), 'utf8');
+    const calls: string[] = [];
+    const spawnGitPattern = /\bspawn\s*\(\s*gitBin\b/g;
+    let match: RegExpExecArray | null;
+    while ((match = spawnGitPattern.exec(source)) !== null) {
+      const open = source.indexOf('(', match.index);
+      let depth = 0;
+      let end = -1;
+      for (let cursor = open; cursor < source.length; cursor += 1) {
+        if (source[cursor] === '(') depth += 1;
+        else if (source[cursor] === ')') {
+          depth -= 1;
+          if (depth === 0) {
+            end = cursor + 1;
+            break;
+          }
+        }
+      }
+      expect(end, 'unbalanced spawn(gitBin ...) call').toBeGreaterThan(match.index);
+      calls.push(source.slice(match.index, end));
+      spawnGitPattern.lastIndex = end;
+    }
+
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+    for (const call of calls) {
+      expect(call).toContain('gitSpawnOptions(');
+    }
+  });
+
   it('ignores injected GIT_DIR/GIT_WORK_TREE for snapshot and change preview', async () => {
     const base = mkdtempSync(join(tmpdir(), 'adl-vis-env-iso-'));
     const real = join(base, 'real');
