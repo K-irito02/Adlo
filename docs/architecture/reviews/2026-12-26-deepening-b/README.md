@@ -13,13 +13,15 @@
 
 | # | 候选 | 强度 | 依赖类型 | 状态 |
 | --- | --- | --- | --- | --- |
-| 01 | `/env/status` 活动任务轮询复用依赖快照，不再每次全量探测（B-29） | Strong | in-process | 进行中（slot-2） |
-| 02 | 安装归档流式写盘 + 校验，去掉无上限 `Vec<u8>` 与 async 线程同步写（B-31） | Strong | local-substitutable | 进行中（slot-2） |
-| 03 | `first_commit_year` 取根提交年 + 统一 git 封装 + 浏览器预览补路由（B-43） | Strong | in-process | 进行中（slot-2） |
+| 01 | `/env/status` 活动任务轮询复用依赖快照，不再每次全量探测（B-29） | Strong | in-process | 已落地（2eabbd5eb） |
+| 02 | 安装归档流式写盘 + 校验，去掉无上限 `Vec<u8>` 与 async 线程同步写（B-31） | Strong | local-substitutable | 已落地（789833e78；回归锁 e0c5707f1） |
+| 03 | `first_commit_year` 取根提交年 + 统一 git 封装 + 浏览器预览补路由（B-43） | Strong | in-process | 已落地（281eb5f06；clippy 修复 411388c63） |
 
 状态取值：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）。
 
-> 2026-12-26 晚：Phase 1 扫描与 HTML 报告已生成并自检；用户选择 **A：全选 · 按推荐顺序 03 → 01 → 02（C3/B-43 → C1/B-29 → C2/B-31）**，台账对应项改 `scheduled`，进入 Phase 3（完成后自动核实验证）。
+> 2026-12-26 晚：Phase 1 扫描与 HTML 报告已生成并自检；用户选择 **A：全选 · 按推荐顺序 03 → 01 → 02（C3/B-43 → C1/B-29 → C2/B-31）**，台账对应项改 `scheduled`，进入 Phase 3。
+>
+> 2026-12-27：C3 `281eb5f06`（clippy 修复 `411388c63`）、C1 `2eabbd5eb`、C2 `789833e78`（回归锁 `e0c5707f1`）全部落地；P3 测试 / `check:review` 静态门禁通过；自动核验完成（`dev:preview` + ui-probe CDP：预览路由返回 2020、env 状态六节齐全；`dev:tauri` + cdp-eval：真实 WebView2 调 `gitVisFirstCommitYear` 返回 2020、`env.getStatus()` 正常）；`dev:stop` 已收尾。
 
 ## 本轮范围与依据
 
