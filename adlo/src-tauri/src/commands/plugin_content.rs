@@ -79,18 +79,65 @@ fn claim_injection_slot(tab_id: &str, url: &str) -> bool {
     true
 }
 
+/// 构造 `/plugin/content-scripts` 请求体：只携带页面 URL 与要判定的插件 id 列表。
+fn content_scripts_body(page_url: &str, ids: &[String]) -> Value {
+    json!({ "url": page_url, "ids": ids })
+}
+
+/// 自动注入的前置计划：URL 校验 → 读激活集合 → 去重占位，顺序固定。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AutoInjectionPlan {
+    tab_id: String,
+    url: String,
+    ids: Vec<String>,
+}
+
+fn plan_auto_injection(
+    tab_id: &str,
+    url: &str,
+    load_active_ids: impl FnOnce() -> Vec<String>,
+    claim_slot: impl FnOnce(&str, &str) -> bool,
+) -> Option<AutoInjectionPlan> {
+    if url.len() > MAX_URL_LEN || !adl_plugin::is_injectable_url(url) {
+        return None;
+    }
+    let ids = load_active_ids();
+    if ids.is_empty() {
+        tracing::debug!(tab = %tab_id, url = %url, "标签页没有已激活插件，跳过自动注入");
+        return None;
+    }
+    if !claim_slot(tab_id, url) {
+        tracing::debug!(tab = %tab_id, url = %url, "同一 URL 刚注入过，跳过重复事件");
+        return None;
+    }
+    Some(AutoInjectionPlan { tab_id: tab_id.to_string(), url: url.to_string(), ids })
+}
+
+/// 响应返回后按实时激活状态过滤，关闭「抓取期间取消激活」的竞态。
+fn retain_live_active(
+    evals: &mut Vec<(String, Vec<String>)>,
+    skipped: &mut Vec<SkippedPlugin>,
+    tab_id: &str,
+    is_activated: impl Fn(&str, &str) -> bool,
+) {
+    evals.retain(|(id, _)| {
+        let active = is_activated(id, tab_id);
+        if !active {
+            skipped.push(SkippedPlugin { id: id.clone(), reason: "NOT_ACTIVATED".to_string() });
+        }
+        active
+    });
+}
+
 /// 向 ad-server 询问「这个 URL 该注入哪些插件脚本」。
 ///
 /// 返回每个插件的 `(id, eval 列表)`；未注入的插件在 `skipped` 里带原因。
 async fn fetch_evals(
     base_url: &str,
-    plugin_id: Option<&str>,
+    plugin_ids: &[String],
     page_url: &str,
 ) -> Result<(Vec<(String, Vec<String>)>, Vec<SkippedPlugin>), AppError> {
-    let mut body = json!({ "url": page_url });
-    if let Some(id) = plugin_id {
-        body["id"] = json!(id);
-    }
+    let body = content_scripts_body(page_url, plugin_ids);
     let response = http_client()?
         .post(format!("{base_url}/plugin/content-scripts"))
         .json(&body)
@@ -186,13 +233,14 @@ fn apply_evals(
 /// 在独立任务里跑：`on_page_load` 回调处于主线程且不在 tokio 上下文里，直接发
 /// HTTP 会卡住页面；失败只记日志，不影响页面本身。
 pub(crate) fn inject_for_page(app: tauri::AppHandle, label: String, tab_id: String, url: String) {
-    if url.len() > MAX_URL_LEN || !adl_plugin::is_injectable_url(&url) {
+    let Some(plan) = plan_auto_injection(
+        &tab_id,
+        &url,
+        || crate::commands::plugin_activation::active_plugins_for_tab(&tab_id),
+        claim_injection_slot,
+    ) else {
         return;
-    }
-    if !claim_injection_slot(&tab_id, &url) {
-        tracing::debug!(tab = %tab_id, url = %url, "同一 URL 刚注入过，跳过重复事件");
-        return;
-    }
+    };
     tauri::async_runtime::spawn(async move {
         let base_url = {
             let state = app.state::<AppState>();
@@ -202,28 +250,26 @@ pub(crate) fn inject_for_page(app: tauri::AppHandle, label: String, tab_id: Stri
             tracing::debug!("ad-server 未就绪，跳过插件内容脚本注入");
             return;
         };
-        let (mut evals, mut skipped) = match fetch_evals(&base_url, None, &url).await {
+        let (mut evals, mut skipped) = match fetch_evals(&base_url, &plan.ids, &plan.url).await {
             Ok(result) => result,
             Err(error) => {
                 tracing::warn!(error = %error, "获取插件内容脚本失败");
                 return;
             },
         };
-        // 激活闸：只对「用户在工具栏点过」的标签页注入。新标签页、后台标签页从未登记，
-        // 因此天然不注入——标签页维度的激活判定就在这一处收窄。
-        evals.retain(|(id, _)| {
-            let active = crate::commands::plugin_activation::is_activated(id, &tab_id);
-            if !active {
-                skipped.push(SkippedPlugin { id: id.clone(), reason: "NOT_ACTIVATED".to_string() });
-            }
-            active
-        });
+        // 响应返回后再次按实时激活状态过滤，关闭抓取期间取消激活的竞态。
+        retain_live_active(
+            &mut evals,
+            &mut skipped,
+            &plan.tab_id,
+            crate::commands::plugin_activation::is_activated,
+        );
         let dispatched = apply_evals(&app, &label, &evals);
         if !dispatched.is_empty() {
-            tracing::info!(tab = %tab_id, plugins = ?dispatched, "已派发插件内容脚本");
+            tracing::info!(tab = %plan.tab_id, plugins = ?dispatched, "已派发插件内容脚本");
         }
         if !skipped.is_empty() {
-            tracing::debug!(tab = %tab_id, skipped = ?skipped, "跳过未注入的插件");
+            tracing::debug!(tab = %plan.tab_id, skipped = ?skipped, "跳过未注入的插件");
         }
     });
 }
@@ -266,7 +312,7 @@ async fn inject_content(
     }
     .ok_or_else(|| AppError::Internal("ad-server 未就绪，无法判定内容脚本".to_string()))?;
 
-    let (evals, skipped) = fetch_evals(&base_url, Some(&plugin_id), &url).await?;
+    let (evals, skipped) = fetch_evals(&base_url, std::slice::from_ref(&plugin_id), &url).await?;
     let dispatched = apply_evals(&app, &label, &evals);
     Ok(InjectionReport { tab_id, url, dispatched, skipped })
 }
@@ -322,7 +368,8 @@ async fn toggle_activation(
             state.ad_server.base_url()
         }
         .ok_or_else(|| AppError::Internal("ad-server 未就绪".to_string()))?;
-        let (evals, skipped) = fetch_evals(&base_url, Some(&plugin_id), &url).await?;
+        let (evals, skipped) =
+            fetch_evals(&base_url, std::slice::from_ref(&plugin_id), &url).await?;
         // 内核拒绝时不能只点亮图标：把 skipped 的原因翻译成用户能懂的报错，
         // 否则界面显示已激活、页面却毫无变化。
         ensure_activation_allowed(&plugin_id, &evals, &skipped)?;
@@ -593,6 +640,134 @@ mod tests {
             activation_error(Some("SCRIPT_UNREADABLE")),
             AppError::Internal(message) if message == "插件脚本不可读，请重新导入插件"
         ));
+    }
+
+    #[test]
+    fn content_scripts_body_carries_url_and_requested_ids() {
+        let ids = vec!["dev.example.a".to_string(), "dev.example.b".to_string()];
+        let body = content_scripts_body("https://example.com/page", &ids);
+        assert_eq!(
+            body,
+            json!({ "url": "https://example.com/page", "ids": ["dev.example.a", "dev.example.b"] })
+        );
+    }
+
+    #[test]
+    fn auto_injection_skips_claim_and_fetch_when_no_plugin_is_active() {
+        let mut active_lookups = 0usize;
+        let mut claim_calls = 0usize;
+        let mut fetch_calls = 0usize;
+        let plan = plan_auto_injection(
+            "tab-inactive",
+            "https://example.com/",
+            || {
+                active_lookups += 1;
+                Vec::new()
+            },
+            |_, _| {
+                claim_calls += 1;
+                true
+            },
+        );
+        if plan.is_some() {
+            fetch_calls += 1;
+        }
+        assert!(plan.is_none());
+        assert_eq!(active_lookups, 1);
+        assert_eq!(claim_calls, 0, "无激活插件时不得占注入名额");
+        assert_eq!(fetch_calls, 0, "无激活插件时不得发 HTTP/读盘");
+    }
+
+    #[test]
+    fn auto_injection_requests_only_active_ids() {
+        let mut claim_calls = 0usize;
+        let mut fetch_calls = 0usize;
+        let plan = plan_auto_injection(
+            "tab-active",
+            "https://example.com/page",
+            || vec!["dev.example.b".to_string(), "dev.example.a".to_string()],
+            |tab, url| {
+                claim_calls += 1;
+                assert_eq!(tab, "tab-active");
+                assert_eq!(url, "https://example.com/page");
+                true
+            },
+        )
+        .expect("有激活插件且占位成功应生成计划");
+        fetch_calls += 1;
+        let body = content_scripts_body(&plan.url, &plan.ids);
+        assert_eq!(
+            body,
+            json!({ "url": "https://example.com/page", "ids": ["dev.example.b", "dev.example.a"] })
+        );
+        assert_eq!(claim_calls, 1);
+        assert_eq!(fetch_calls, 1);
+        assert_eq!(plan.ids, vec!["dev.example.b".to_string(), "dev.example.a".to_string()]);
+    }
+
+    #[test]
+    fn auto_injection_rejects_non_injectable_url_before_lookup_and_claim() {
+        let mut active_lookups = 0usize;
+        let mut claim_calls = 0usize;
+        let plan = plan_auto_injection(
+            "tab-file",
+            "file:///C:/tmp/a.html",
+            || {
+                active_lookups += 1;
+                vec!["dev.example.a".to_string()]
+            },
+            |_, _| {
+                claim_calls += 1;
+                true
+            },
+        );
+        assert!(plan.is_none());
+        assert_eq!(active_lookups, 0);
+        assert_eq!(claim_calls, 0);
+    }
+
+    #[test]
+    fn auto_injection_skips_fetch_when_recent_slot_is_taken() {
+        let mut claim_calls = 0usize;
+        let mut fetch_calls = 0usize;
+        let plan = plan_auto_injection(
+            "tab-dup",
+            "https://example.com/page",
+            || vec!["dev.example.a".to_string()],
+            |_, _| {
+                claim_calls += 1;
+                false
+            },
+        );
+        if plan.is_some() {
+            fetch_calls += 1;
+        }
+        assert!(plan.is_none());
+        assert_eq!(claim_calls, 1);
+        assert_eq!(fetch_calls, 0);
+    }
+
+    #[test]
+    fn auto_injection_retains_only_still_active_plugins_after_fetch() {
+        let mut evals = vec![
+            ("dev.example.a".to_string(), vec!["void 0;".to_string()]),
+            ("dev.example.b".to_string(), vec!["void 0;".to_string()]),
+        ];
+        let mut skipped = vec![SkippedPlugin {
+            id: "dev.example.c".to_string(),
+            reason: "NOT_GRANTED".to_string(),
+        }];
+        let checks = std::cell::RefCell::new(Vec::new());
+        retain_live_active(&mut evals, &mut skipped, "tab-race", |id, tab| {
+            checks.borrow_mut().push((id.to_string(), tab.to_string()));
+            id == "dev.example.a"
+        });
+        assert_eq!(evals.len(), 1);
+        assert_eq!(evals[0].0, "dev.example.a");
+        assert_eq!(skipped.len(), 2);
+        assert_eq!(skipped[1].id, "dev.example.b");
+        assert_eq!(skipped[1].reason, "NOT_ACTIVATED");
+        assert!(checks.borrow().iter().all(|(_, tab)| tab == "tab-race"));
     }
 
     #[test]

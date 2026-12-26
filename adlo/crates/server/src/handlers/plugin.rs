@@ -437,9 +437,8 @@ pub async fn storage_delete(
 #[serde(rename_all = "camelCase")]
 struct ContentScriptBody {
     url: String,
-    /// 只判定某个插件；缺省时判定全部已登记插件（宿主自动注入用）。
-    #[serde(default)]
-    id: Option<String>,
+    /// 只判定列出的插件 id：宿主自动注入传当前标签页已激活集合，显式调用传单元素。
+    ids: Vec<String>,
 }
 
 /// 单次响应里所有 eval 字符串的总预算（4 MB）。插件数量与条目数都不设上限，
@@ -511,10 +510,10 @@ pub async fn content_scripts(
     let result = run_blocking(move || {
         let registry = registry(&state)?;
         let env = adl_plugin::HostEnv { language: &language, theme: &theme };
-        let decisions = match parsed.id.as_deref() {
-            Some(id) => vec![(id.to_string(), registry.content_scripts_for(id, &parsed.url)?)],
-            None => registry.content_scripts_for_all(&parsed.url)?,
-        };
+        let mut decisions = Vec::with_capacity(parsed.ids.len());
+        for id in &parsed.ids {
+            decisions.push((id.clone(), registry.content_scripts_for(id, &parsed.url)?));
+        }
         let mut budget = 0usize;
         let plugins: Vec<serde_json::Value> = decisions
             .into_iter()

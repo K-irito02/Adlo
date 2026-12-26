@@ -568,7 +568,7 @@ async fn content_scripts_are_scoped_to_the_declared_origin() {
         state.clone(),
         Method::POST,
         "/plugin/content-scripts",
-        Some(json!({ "url": "https://example.com/page" })),
+        Some(json!({ "url": "https://example.com/page", "ids": ["dev.example.demo"] })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -587,13 +587,64 @@ async fn content_scripts_are_scoped_to_the_declared_origin() {
         state,
         Method::POST,
         "/plugin/content-scripts",
-        Some(json!({ "url": "https://evil.test/page" })),
+        Some(json!({ "url": "https://evil.test/page", "ids": ["dev.example.demo"] })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["plugins"][0]["injected"], json!(false));
     assert_eq!(body["data"]["plugins"][0]["reason"], json!("ORIGIN_MISMATCH"));
     assert_eq!(body["data"]["plugins"][0]["evals"], json!([]));
+}
+
+#[tokio::test]
+async fn content_scripts_only_evaluate_requested_ids_in_order() {
+    let state = state().await;
+    let source_a = write_content_plugin_dir("dev.example.a", r#"["*://*/*"]"#, "");
+    let source_b = write_content_plugin_dir("dev.example.b", r#"["*://*/*"]"#, "");
+    install_ready_with(
+        state.clone(),
+        "dev.example.a",
+        &source_a,
+        &["panel.ui", "browser.contentScript"],
+    )
+    .await;
+    install_ready_with(
+        state.clone(),
+        "dev.example.b",
+        &source_b,
+        &["panel.ui", "browser.contentScript"],
+    )
+    .await;
+
+    let (status, body) = send(
+        state.clone(),
+        Method::POST,
+        "/plugin/content-scripts",
+        Some(json!({ "url": "https://example.com/page", "ids": ["dev.example.b"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let plugins = body["data"]["plugins"].as_array().unwrap();
+    assert_eq!(plugins.len(), 1, "只评估请求的 id：{body}");
+    assert_eq!(plugins[0]["id"], json!("dev.example.b"));
+    assert_eq!(plugins[0]["injected"], json!(true));
+
+    let (_, body) = send(
+        state,
+        Method::POST,
+        "/plugin/content-scripts",
+        Some(
+            json!({ "url": "https://example.com/page", "ids": ["dev.example.b", "dev.example.a"] }),
+        ),
+    )
+    .await;
+    let ids: Vec<&str> = body["data"]["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec!["dev.example.b", "dev.example.a"], "{body}");
 }
 
 #[tokio::test]
@@ -626,7 +677,7 @@ async fn content_scripts_require_the_grant() {
         state.clone(),
         Method::POST,
         "/plugin/content-scripts",
-        Some(json!({ "url": "https://example.com/" })),
+        Some(json!({ "url": "https://example.com/", "ids": ["dev.example.demo"] })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -634,14 +685,7 @@ async fn content_scripts_require_the_grant() {
     assert_eq!(body["data"]["plugins"][0]["reason"], json!("NOT_GRANTED"));
     assert_eq!(body["data"]["plugins"][0]["evals"], json!([]));
 
-    // 单插件查询形态：只回该插件，且原因一致。
-    let (_, body) = send(
-        state,
-        Method::POST,
-        "/plugin/content-scripts",
-        Some(json!({ "id": "dev.example.demo", "url": "https://example.com/" })),
-    )
-    .await;
+    // 单元素 ids：只回该插件，且原因一致。
     assert_eq!(body["data"]["plugins"].as_array().unwrap().len(), 1);
 }
 
@@ -672,7 +716,7 @@ async fn content_scripts_follow_the_runtime_host_env() {
         state.clone(),
         Method::POST,
         "/plugin/content-scripts",
-        Some(json!({ "id": "dev.example.demo", "url": "https://example.com/" })),
+        Some(json!({ "url": "https://example.com/", "ids": ["dev.example.demo"] })),
     )
     .await;
     let script = body["data"]["plugins"][0]["evals"][0]["script"]
@@ -701,7 +745,7 @@ async fn content_scripts_stop_after_revoke() {
         state.clone(),
         Method::POST,
         "/plugin/content-scripts",
-        Some(json!({ "id": "dev.example.demo", "url": "https://example.com/" })),
+        Some(json!({ "url": "https://example.com/", "ids": ["dev.example.demo"] })),
     )
     .await;
     assert_eq!(before["data"]["plugins"][0]["injected"], json!(true));
@@ -718,7 +762,7 @@ async fn content_scripts_stop_after_revoke() {
         state,
         Method::POST,
         "/plugin/content-scripts",
-        Some(json!({ "id": "dev.example.demo", "url": "https://example.com/" })),
+        Some(json!({ "url": "https://example.com/", "ids": ["dev.example.demo"] })),
     )
     .await;
     assert_eq!(after["data"]["plugins"][0]["injected"], json!(false));
@@ -733,7 +777,7 @@ async fn content_scripts_reject_unknown_plugin() {
         state,
         Method::POST,
         "/plugin/content-scripts",
-        Some(json!({ "id": "dev.example.missing", "url": "https://example.com/" })),
+        Some(json!({ "url": "https://example.com/", "ids": ["dev.example.missing"] })),
     )
     .await;
 
@@ -774,7 +818,10 @@ async fn content_scripts_each_plugin_gets_its_own_config() {
         state,
         Method::POST,
         "/plugin/content-scripts",
-        Some(json!({ "url": "https://example.com/page" })),
+        Some(json!({
+            "url": "https://example.com/page",
+            "ids": ["dev.example.a", "dev.example.b"]
+        })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
