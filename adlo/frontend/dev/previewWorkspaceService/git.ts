@@ -97,7 +97,8 @@ interface GitCapture {
 /**
  * 仓库定位环境变量：父子进程（git hook / 链接工作树）注入后会压过 `cwd`，
  * 让预览服务的 git 命令误落到真实仓库。本列表与 Rust `git_command` 对齐
- * （另含 `GIT_PREFIX`）。所有预览 git 子进程统一剥离。
+ * （另含 `GIT_PREFIX`）。读写仓库的预览 git 子进程走 `gitSpawnOptions`；
+ * `resolveGitBinary` 的 `--version` 探测不触仓库，不走该剥离。
  */
 const GIT_REPO_LOCATION_ENV_KEYS = [
   'GIT_DIR',

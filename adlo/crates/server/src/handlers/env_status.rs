@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::env::{EnvStatus, NetprobeState, cache_get, cache_peek, cache_put_at, task_is_running};
 
-/// `/env/status` 响应缓存（值 + 最近时间戳）；仅在 `env_status` module 内读写。
+/// `/env/status` 响应缓存（值 + 最近时间戳）；由 `env.rs` 持有，经本 module 与 `env.rs` 的 cache_* 助手读写。
 type StatusCache = tokio::sync::Mutex<Option<(Instant, Value)>>;
 
 /// 除 `task` 之外的完整状态字段（探测 port 的返回值）。

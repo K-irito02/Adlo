@@ -1,8 +1,9 @@
 //! 安装归档临时路径生命周期：staging 目录与临时归档由同一个 guard 拥有。
 //!
 //! 正常失败路径走 [`StagingSession::discard`]（异步清理并解除 Drop 责任）；
-//! [`StagingSession::commit`] 只把 staging 移交给调用方并删除已用完的归档；
-//! `Drop` 只是无法 `.await` 时的同步兜底，不替代正常清理路径。
+//! 未取消时 [`StagingSession::commit`] 把 staging 移交给调用方并删除已用完的归档；
+//! 已取消时走 `discard` 清理并返回 `Cancelled`；`Drop` 只是无法 `.await` 时的
+//! 同步兜底，不替代正常清理路径。
 
 use std::path::{Path, PathBuf};
 
