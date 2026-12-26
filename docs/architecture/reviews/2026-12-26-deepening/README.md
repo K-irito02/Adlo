@@ -21,7 +21,9 @@
 
 > 2026-12-26：Phase 1 扫描与 HTML 报告已生成并自检；用户选择 **A：全选 · 按 01 → 02 → 03 顺序**（写入进度文件与台账 `scheduled`），进入 Phase 3。前置修复提交 `16e90e483`。
 >
-> 2026-12-26：C1 `bec6e922e`（+ clippy 修复 `b4c516e42`）、C2 `aea219d4c`、C3 `fb6af95d2` 已落地；P3 定向测试与 `check:round` 静态门禁通过，待用户批准 P3→P4。
+> 2026-12-26：C1 `bec6e922e`（+ clippy 修复 `b4c516e42`）、C2 `aea219d4c`、C3 `fb6af95d2` 已落地；P3 定向测试与 `check:round` 静态门禁通过，用户批准 P3→P4。
+>
+> 2026-12-26：双轴审查收口——R1 rev3 零问题（Standards `no actionable defects` / Spec `all 3 candidates meet their cards`），R2 rev2 零问题；R1 修复 `c786a9205`、`53836246a`，R2 清理 `41a6be314`；报告归档于 `docs/architecture/deepening/2026-12/reviews/progress-2026-12-26-064713/`。
 
 ## 本轮范围与依据
 
@@ -36,9 +38,11 @@
 ## 审查与收口
 
 - 2026-12-26 用户反馈修订：工具条「放大」按钮去掉专属绿色样式（与「适应」同款）；修复灯箱头部布局使提示与关闭按钮贴靠右上角。同步更新模板真源 `scan-and-html.md` 与门禁 `adlo/scripts/check-review-html.mjs`（新增计算样式与头部右对齐断言）；见进度文件「Phase 2 报告模板修订」。
-- Phase 2 之后进入 Matt 流程（grilling → implement / to-spec），落地后如 ≥2 候选走 Phase 4 双轴审查；待补。
+- Phase 3：C1–C3 全部落地并完成 P3 定向验证（含 C3 合成 2k 目录基准：read_dir 4004→2001/2、`.gitignore` 读 3→1、metadata 20004→0）。
+- Phase 4：R1（rev1 6 项 → `c786a9205` → rev2 1 项 → `53836246a` → rev3 零）与 R2（rev1 3 项 → `41a6be314` → rev2 零）均双轴收口；optional/预存项与 P5 文档待办记录于进度文件。
+- Phase 5/6：十类文档同步、报告归档与清理见进度文件；未执行人工 GUI 验证的待办已如实记录。
 
 ## 下一步
 
-1. 用户在候选对照总表后选择：全选 / 子集 / 优先级 / 暂不处理。
-2. 选定后把台账对应条目改 `scheduled`，进入 Phase 3（先 grilling 定 interface / seam / 权衡）。
+1. 用户可按进度文件「after 之后，请这样验」做桌面/浏览器人工 GUI 验证（不阻塞本轮审查收口）。
+2. 后续架构加深轮次从 `docs/architecture/deepening/BACKLOG.md` 的 `open` 项继续；本轮候选已全部 `landed`。

@@ -28,7 +28,7 @@
 **解决方案**：使用 `tauri::Builder::on_page_load` 全局钩子 + `std::thread::spawn`（WebView2 回调上下文无 Tokio）+ `webview.eval()` 从 Rust 侧执行 JS。用 `window.location.hash` 和 `window.open('adl-title:...')` 两种通道将数据传回主进程：
 - `hash` → `on_navigation` 拦截（返回 `false` 阻止导航）
 - `window.open` → `on_new_window` 拦截（返回 `Deny`）
-**关键文件**：`src-tauri/src/main.rs`、`crates/browser/src/browser_events.rs`
+**关键文件**：`src-tauri/src/main.rs`、`crates/browser/src/browser_event_state.rs`、`src-tauri/src/commands/browser_webview_setup.rs`
 **测试结果**：YouTube ✅、Bilibili ✅、ChatGPT ✅（经多轮轮询可捕获 SPA 动态标题）
 
 ### 6. SPA 页面标题轮询策略
@@ -40,7 +40,7 @@
 **问题**：`window.open('adl-title:Title')` 触发的 `new_window_handler` 无法获取页面 URL，emit 时 `url: ""` 导致前端 `tabsUpdated: 0`。
 **解决方案**：eval 脚本将 `location.href` 编码为 query 参数 `?url=...`，Rust 端用 `url.query_pairs()` 提取。
 **格式**：`adl-title:<encoded_title>?url=<encoded_page_url>`
-**关键文件**：`src-tauri/src/main.rs`、`crates/browser/src/browser_events.rs`
+**关键文件**：`src-tauri/src/main.rs`、`src-tauri/src/commands/browser_webview_setup.rs`、`crates/browser/src/browser_event_state.rs`
 
 ### 8. INIT_SCRIPT 注入所有框架导致 iframe 标题污染
 **问题**：`initialization_script` 通过 `WebviewBuilder::initialization_script` 注入到子 WebView 的每一帧（主页面和所有 iframe）。带有 iframe 的页面（如 bilibili）的每个 iframe 都调用 `window.open('adl-title:...')` 上报标题，导致标签栏展示 iframe 标题（如 "Leader Iframe"、"Cross Origin Local Storage"），并引发后续导航循环。
@@ -192,10 +192,10 @@
 **问题**：postMessage（JS → Rust）和 Rust 轮询（eval JS）检测页面标题/favicon 都有不可忽视的延迟（postMessage ~10ms，轮询 100ms~5s），且 postMessage 在非 Windows 平台不可用。
 **解决方案**：使用 WebView2 原生 COM 事件，在 Rust 侧直接订阅 `DocumentTitleChanged`（`ICoreWebView2` 基础接口）和 `FaviconChanged`（`ICoreWebView2_15` 需要 SDK 1.0.2950+）：标题变化时亚毫秒级回调 Rust，无需经过 JS 消息队列。
 - `DocumentTitleChanged`：注册在 `ICoreWebView2`（基础接口），所有 Windows 系统可用。回调中通过 `sender.DocumentTitle()` 获取标题，`sender.Source()` 获取 URL。
-- `FaviconChanged`：注册在 `ICoreWebView2_15`（较高版本要求）。回调中通过 `sender.FaviconUri()` 获取 favicon URL，写入共享 `FAVICON_CACHE`，供 `DocumentTitleChanged` 回调读取发射。
+- `FaviconChanged`：注册在 `ICoreWebView2_15`（较高版本要求）。回调中通过 `sender.FaviconUri()` 获取 favicon URL，经 `browser_event_state::remember_favicon` 写入 per-tab 缓存，供 `DocumentTitleChanged` 回调读取发射。
 - 版本不兼容时静默降级：cast 失败 → 日志警告 → 回退到 postMessage/轮询。
-- **经验**：`FaviconChanged` 回调中 `DocumentTitle()` 经常返回空（WebView2 行为），因此 handler 只缓存不发射——标题由 `DocumentTitleChanged` handler 从共享缓存读取 favicon 后统一发射。
-**关键文件**：`crates/browser/src/webview2_message.rs`（`setup_document_title_handler`、`setup_favicon_changed_handler`）、`crates/browser/src/browser_webview.rs`
+- **经验**：`FaviconChanged` 回调中 `DocumentTitle()` 经常返回空（WebView2 行为），因此 handler 只缓存不发射——标题由 `DocumentTitleChanged` handler 从同一 `EventLedger` 锁内解析缓存 favicon 后统一发射。
+**关键文件**：`crates/browser/src/browser_event_state.rs`、`crates/browser/src/webview2_title.rs`、`crates/browser/src/webview2_favicon.rs`、`crates/browser/src/browser_webview.rs`
 
 ### 18. Favicon 闪烁预防
 **问题**：favicon URL 变更时 `<img>` 的 `src` 直接更新为新 URL，但新图片尚未加载，产生短暂空白/闪烁。
@@ -204,10 +204,10 @@
 - **CSS 过渡**：`<img>` 上添加 `transition: opacity 0.15s ease-in-out`，即使有极短延迟也平滑过渡。
 **关键文件**：`frontend/src/app/features/browser/useBrowserPageMeta.ts`、`frontend/src/app/components/BrowserFavicon.tsx`
 
-### 19. Rust 侧多源去重 + 旧标题检测
+### 19. Rust 侧多源去重（per-tab `EventLedger`）
 **问题**：三个独立的 `onMetaChanged` 源（postMessage、DocumentTitleChanged、FaviconChanged）对相同 `(url, title, favicon)` 组合并发发射，导致重复事件和自动连播时的旧标题闪现。
-**解决方案**：在 Rust 侧添加 `should_emit_and_update(url, title, favicon)` 去重函数：
-- 同 `(url, title, favicon)` 在 1s 内 → 重复 → 跳过
-- `url` 不同但 `(title, favicon)` 相同 → 旧标题（pushState 残留） → 跳过
-- `url` 相同但 favicon 不同 → 放行（允许 favicon 迟到时补发）
-**关键文件**：`crates/browser/src/webview2_message.rs`
+**解决方案**：跨平台 `crates/browser/src/browser_event_state.rs` 的 `EventLedger` 统一持有 per-tab 状态与 favicon 缓存：
+- 同一 tab 的 meta 三元组 `(url, title, favicon)` 在 2s 内重复 → 跳过；空标题不发射、不建状态；不同 tab 互不影响。
+- 同 tab 的 url 导航去重 4s、history 去重 500ms；favicon 缓存按 tab 归属、全局上限 256 条 FIFO 淘汰，`forget_tab` 在标签/静默 WebView 销毁时一次清理。
+- WebView2 各 handler 只委托该状态模块，锁中毒经 `into_inner()` 恢复。
+**关键文件**：`crates/browser/src/browser_event_state.rs`、`crates/browser/src/webview2_{postmessage,title,favicon,history}.rs`
