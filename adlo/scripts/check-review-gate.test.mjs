@@ -7,8 +7,11 @@ import path from "node:path";
 import {
   evaluateArchiveGate,
   evaluateExitGate,
+  evaluateP5LedgerGate,
   evaluateR1ZeroGate,
   evaluateSnapshotFreshness,
+  extractP5LedgerItems,
+  extractP5LedgerRows,
   filterEntriesByManifestScopes,
   findLatestProgressFile,
   hasP3P4Approval,
@@ -146,6 +149,60 @@ describe("P4 exit gate", () => {
   it("ignores R1 report names when evaluating the R2 side", () => {
     const result = evaluateExitGate([report("favicon", 5, 0), r2report("cleanup", 1, 0)]);
     assert.deepEqual(result.r2.scopes, [{ scope: "cleanup", rev: 1 }]);
+  });
+});
+
+describe("P5 ledger gate", () => {
+  const reportWithNotes = (scope, rev, notes) => ({
+    name: `${scope}-r1-rev${rev}-report.md`,
+    text: `${reportText(0)}\n## 记录不修\n\n${notes}\n`,
+  });
+  const emptyLedger = [
+    "## P5 待办台账（P4 发现、留待 P5）",
+    "",
+    "| 来源 | 文件:行 | 修法 | 状态 |",
+    "| ---- | ------- | ---- | ---- |",
+  ].join("\n");
+
+  it("extracts canonical P5 ledger lines only from the latest report per scope", () => {
+    const items = extractP5LedgerItems([
+      reportWithNotes("favicon", 4, "- P5 台账：old item"),
+      reportWithNotes("favicon", 5, "- P5 台账：ADR-0005 → 更新 WSL 说明"),
+      reportWithNotes("cleanup", 1, "- P5 台账：terminal.md → 补影响面索引"),
+    ]);
+    assert.deepEqual(items, [
+      { scope: "cleanup", rev: 1, item: "terminal.md → 补影响面索引" },
+      { scope: "favicon", rev: 5, item: "ADR-0005 → 更新 WSL 说明" },
+    ]);
+  });
+
+  it("passes when reports have no P5 ledger items even if the progress table is empty", () => {
+    const result = evaluateP5LedgerGate(
+      [reportWithNotes("favicon", 5, "- 无需 P5（代码范围）")],
+      emptyLedger,
+    );
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.items, []);
+  });
+
+  it("blocks exit when reports carry P5 ledger items and the progress table is empty or missing", () => {
+    const entries = [reportWithNotes("favicon", 5, "- P5 台账：ADR-0005 → 更新 WSL 说明")];
+    const blocked = evaluateP5LedgerGate(entries, emptyLedger);
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.items.length, 1);
+    assert.equal(evaluateP5LedgerGate(entries, "").ok, false);
+    assert.equal(extractP5LedgerRows("").length, 0);
+  });
+
+  it("passes when the progress P5 ledger table has a data row", () => {
+    const filled = [emptyLedger, "| R1 rev2 rust | ADR-0005 | 更新 WSL 说明 | 已完成 |"].join("\n");
+    assert.equal(extractP5LedgerRows(filled).length, 1);
+    const result = evaluateP5LedgerGate(
+      [reportWithNotes("favicon", 5, "- P5 台账：ADR-0005 → 更新 WSL 说明")],
+      filled,
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.rows.length, 1);
   });
 });
 

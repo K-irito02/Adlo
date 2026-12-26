@@ -99,3 +99,15 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
 - 尺寸/渲染器日志统一前缀 `[adl-terminal]`（`console.debug`，`!TEST` 门控）；终端配置/错误见应用日志与浏览器控制台。
 - 「终端空白 / 画不出东西」：先用 CDP `Runtime.evaluate` 检查 `[data-terminal-host]` 尺寸、`[data-terminal-view]` 的 `data-renderer` 与 `window.__adlPerf.snapshot().terminals`；再对比 `/pty` 是否收到二进制帧（渲染帧首字节 `0x01`、图片帧 `0x02`）。WebGL2 不可用或 context lost 会自动降级 Canvas2D，仍失败时检查 canvas 上下文与帧订阅。
 - 后端日志与调试端口见 [session-evidence.md](../../agents/session-evidence.md)；`ui-probe.mjs` / `cdp-eval.mjs` 用法见 [commands.md](../../../../.agents/rules/commands.md)。
+
+## 行为变更影响面索引
+
+> 改动下表中的终端行为时，按表同步对应 ADR、GLOSSARY、操作手册与分析/沉淀文档，避免 P5 靠全仓 grep 重建影响面。`docs/analysis/adlo/features/terminal-system.md` 仅是 xterm 时期历史分析，不随现行行为更新。
+
+| 行为域 | 决策 / 架构 | 手册 / 分析与沉淀 |
+| --- | --- | --- |
+| IME 预编辑列移位与光标 | ADR 0059、0061；本文「IME 预编辑与文本重排」 | `docs/operations/ui-manual/rightpanel/tools/terminal.md`；GLOSSARY「终端渲染器」 |
+| OSC 52 / Kitty 剪贴板桥 | ADR 0067；本文「终端剪贴板桥」 | ui-manual terminal.md；GLOSSARY「终端剪贴板桥」；`docs/analysis/adlo/features/rust-crates.md`、`docs/analysis/adlo/03-package-index.md` |
+| WSL 受管启动 / 宿主托管 CLI | ADR 0005、0010、0066、0068 | ui-manual terminal.md；GLOSSARY「WSL 托管启动」「终端注入」；`docs/analysis/adlo/features/rust-crates.md`、`docs/analysis/adlo/03-package-index.md`；`docs/knowledge-base/interaction/terminal/` |
+| 中心新建终端选择器持久化 | ADR 0066 修订；本文「布局持久化」 | ui-manual terminal.md；GLOSSARY「中心新建终端选择器」「终端 Shell 类型」 |
+| 终端引擎 / 渲染器 / 布局 / 快捷键 | ADR 0050、0057–0062、0065 | 本文文件地图；`docs/knowledge-base/interaction/terminal/`；`docs/analysis/adlo/features/terminal-system.md` 仅作历史溯源 |

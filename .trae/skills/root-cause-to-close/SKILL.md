@@ -233,7 +233,7 @@ P3 自动化通过后必须停下，按 §2.2 用 grilling 轮次报告验证结
 
 > **进入 P4 时读 `references/p4-workflow.md`**（4a 前置检查、4b 快照、4c 顺序门控、4d 验证、4e 修复循环完整流程）；`references/review-brief.md` 是 R1/R2 审查唯一契约（规约、气味基线、强制项、报告契约）。
 
-- **范围边界：** P4 只修**代码与代码内注释**；`GLOSSARY.md`、`docs/**`、`.agents|.opencode|.trae/**` 等文档工件留 P5（或只作需求真源）。P4 发现的文档过期当场写进进度文件 P5 待办台账（文件:行 + 修法 + 来源 F#），不送进下一轮快照。
+- **范围边界：** P4 只修**代码与代码内注释**；`GLOSSARY.md`、`docs/**`、`.agents|.opencode|.trae/**` 等文档工件留 P5（或只作需求真源）。P4 发现的文档过期当场写进进度文件 P5 待办台账（文件:行 + 修法 + 来源 F#；审查报告统一用独占行 `- P5 台账：…` 标注，`check-review-gate --phase exit` 会校验进度表非空），不送进下一轮快照。
 - **顺序门控（铁律）：** R1（正确性，双轴 Spec + Standards）达到本轮零问题后才进 R2（清理）；两轮各自循环到子代理报告「需修复项：0」，自判/改动小/跳过派发均不算通过。派发 R2 前跑 `node adlo/scripts/check-review-gate.mjs --phase r2`，进入 P5 前跑 `--phase exit`。
 - **每轮循环：** `审查 → 4d 逐项验证（默认修；误报/有据保留记理由）→ 4e 修复 → rev 递增并重生成最新快照 → 同范围复审`；可用 `review-snapshot.mjs --phase r1|r2 --rev <N>` 一键快照，每轮生成快照前跑 `check:review`（静态），仅收尾候选轮跑完整 `check:changed`。
 - **Exit criteria：** 已批准收尾（P3→P4 门控通过或已授权直进）且 R1 零问题且 R2 零问题且分级测试通过。**最终状态证据：** 最后一次端到端 / 视觉验证后若又改代码，必须在最终快照上重跑对应验证并记录命令与时间。

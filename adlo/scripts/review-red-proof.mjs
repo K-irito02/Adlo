@@ -27,6 +27,7 @@
  *   --name <text>    vitest -t filter (test title substring)
  *   --timeout <ms>   test timeout (default 180000)
  *   --from-tests-ack <file>  batch-run all test cases from a tests-ack file
+ *   --record-ack     batch mode: write actual PASS revert evidence into unchecked ack lines
  *   --help
  */
 import { spawnSync } from "node:child_process";
@@ -66,6 +67,7 @@ export function parseArgs(argv) {
     fromTestsAck: null,
     name: null,
     timeoutMs: 180_000,
+    recordAck: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -93,6 +95,8 @@ export function parseArgs(argv) {
       options.fromTestsAck = next();
     } else if (arg === "--name") {
       options.name = next();
+    } else if (arg === "--record-ack") {
+      options.recordAck = true;
     } else if (arg === "--timeout") {
       const value = Number(next());
       if (!Number.isFinite(value) || value <= 0) throw new Error("--timeout must be positive ms");
@@ -102,6 +106,9 @@ export function parseArgs(argv) {
     }
   }
   if (options.help) return options;
+  if (options.recordAck && !options.fromTestsAck) {
+    throw new Error("--record-ack requires --from-tests-ack <file>");
+  }
   if (options.fromTestsAck) {
     if (options.test) {
       throw new Error("use either --from-tests-ack <file> or --test <file>, not both");
@@ -180,6 +187,30 @@ export function parseAckBatchCases(ackText) {
     cases.push({ test, name });
   }
   return cases;
+}
+
+/**
+ * 把批量 red-proof 的实测 PASS 结果回填到未勾选的 ack 行；已人工勾选的行保持原文，
+ * 未变红/报错项不回填，审查代理仍需复核证据与实现一致。
+ */
+export function recordAckEvidence(ackText, results) {
+  const evidenceByKey = new Map();
+  for (const entry of results ?? []) {
+    if (!entry?.passed || !entry.key || !entry.evidence) continue;
+    evidenceByKey.set(entry.key, entry.evidence);
+  }
+  let written = 0;
+  const lines = String(ackText ?? "")
+    .split(/\r?\n/)
+    .map((line) => {
+      const parsed = parseTestsAckLine(line);
+      if (!parsed || parsed.checked) return line;
+      const evidence = evidenceByKey.get(parsed.key);
+      if (!evidence) return line;
+      written += 1;
+      return `- [x] ${parsed.key} — ${evidence}`;
+    });
+  return { text: lines.join("\n"), written };
 }
 
 /** Find the manifest scope owning one file; manifest ownership is exact repo path. */
@@ -761,10 +792,11 @@ function main() {
     console.log(
       [
         "usage: node scripts/review-red-proof.mjs --test <test-file> (--revert <source-file> | --revert-hunk <file>:<hunk|start-end>)... [--name <substr>] [--base <ref>] [--timeout <ms>]",
-        "       node scripts/review-red-proof.mjs --from-tests-ack <tests-ack-r1-revN.md> [--revert <file> | --revert-hunk <file>:<selector>] [--base <ref>]",
+        "       node scripts/review-red-proof.mjs --from-tests-ack <tests-ack-r1-revN.md> [--revert <file> | --revert-hunk <file>:<selector>] [--base <ref>] [--record-ack]",
         "  Runs a frontend vitest test (adlo/frontend/**) or a node test file (adlo/scripts/**/*.test.mjs) in an isolated temp copy",
         "  with selected source files/hunks reverted to --base (default HEAD); requires it to fail (RED). The live worktree is not modified.",
         "  --from-tests-ack batches every test case in the ack; without explicit revert flags it reverts non-test files from the same manifest scope.",
+        "  --record-ack writes PASS evidence back into unchecked ack lines (manually checked lines are preserved).",
       ].join("\n"),
     );
     return;
@@ -790,7 +822,9 @@ function main() {
       let passed = 0;
       let failed = 0;
       let errors = 0;
+      const ackResults = [];
       for (const [index, item] of plan.cases.entries()) {
+        const key = `${item.test}::${item.name}`;
         const prefix = `[${index + 1}/${plan.cases.length}]`;
         try {
           const result = runRedProof({
@@ -806,11 +840,17 @@ function main() {
           if (result.red) {
             passed += 1;
             const failure = firstFailureLine(result.output);
+            ackResults.push({
+              key,
+              passed: true,
+              evidence: `实测隔离回退 ${reverted} 后失败（exit=${result.status}）${failure ? `：${failure}` : ""}`,
+            });
             console.log(
               `${prefix} PASS: ${result.testFile}${nameFilter} after isolated revert (${result.base}) of ${reverted} failed (exit=${result.status})${failure ? `: ${failure}` : ""}`,
             );
           } else {
             failed += 1;
+            ackResults.push({ key, passed: false });
             console.log(
               `${prefix} FAIL: ${result.testFile}${nameFilter} still passed after isolated revert (${result.base}) of ${reverted}; no regression protection`,
             );
@@ -818,8 +858,18 @@ function main() {
           }
         } catch (error) {
           errors += 1;
+          ackResults.push({ key, passed: false });
           console.log(`${prefix} ERROR: ${item.test} -t "${item.name}": ${error.message}`);
         }
+      }
+      if (options.recordAck) {
+        const recorded = recordAckEvidence(readFileSync(plan.ackPath, "utf8"), ackResults);
+        if (recorded.written > 0) {
+          writeFileSync(plan.ackPath, recorded.text, "utf8");
+        }
+        console.log(
+          `[review:red-proof] recorded ${recorded.written} ack line(s) in ${path.relative(REPO_ROOT, plan.ackPath)}`,
+        );
       }
       console.log(
         `[review:red-proof] batch summary: ${passed} PASS, ${failed} FAIL, ${errors} ERROR (base=${plan.base})`,

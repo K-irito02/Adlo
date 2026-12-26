@@ -15,6 +15,7 @@ import {
   parseArgs,
   parseDiffHunks,
   parseRevertHunkSpec,
+  recordAckEvidence,
   removeIsolatedCopy,
   resolveTestTarget,
   revertHunksInText,
@@ -58,10 +59,54 @@ test("parses the red-proof test, revert list and optional filters", () => {
     fromTestsAck: null,
     name: null,
     timeoutMs: 180_000,
+    recordAck: false,
   });
   const batch = parseArgs(["--from-tests-ack", ".review-diffs/tests-ack-r1-rev2.md"]);
   assert.equal(batch.fromTestsAck, ".review-diffs/tests-ack-r1-rev2.md");
   assert.equal(batch.baseExplicit, false);
+  const recording = parseArgs([
+    "--from-tests-ack",
+    ".review-diffs/tests-ack-r1-rev2.md",
+    "--record-ack",
+  ]);
+  assert.equal(recording.recordAck, true);
+  assert.throws(() => parseArgs(["--record-ack"]), /--record-ack requires --from-tests-ack/);
+});
+
+test("records isolated red-proof evidence into unchecked ack lines only", () => {
+  const ack = [
+    "# New tests ack — rev2",
+    "- [ ] adlo/frontend/src/a.test.ts::first case — 待填：删掉哪行会变红",
+    "- [x] adlo/frontend/src/a.test.ts::second case — 人工证据保留",
+    "- [ ] adlo/frontend/src/b.test.ts::third case — 待填",
+  ].join("\n");
+  const recorded = recordAckEvidence(ack, [
+    {
+      key: "adlo/frontend/src/a.test.ts::first case",
+      passed: true,
+      evidence: "实测隔离回退 adlo/frontend/src/a.tsx:1-2 后失败（exit=1）",
+    },
+    {
+      key: "adlo/frontend/src/a.test.ts::second case",
+      passed: true,
+      evidence: "新证据不应覆盖人工勾选",
+    },
+    {
+      key: "adlo/frontend/src/b.test.ts::third case",
+      passed: false,
+      evidence: "未变红不回填",
+    },
+  ]);
+  assert.equal(recorded.written, 1);
+  assert.match(
+    recorded.text,
+    /- \[x\] adlo\/frontend\/src\/a\.test\.ts::first case — 实测隔离回退 adlo\/frontend\/src\/a\.tsx:1-2 后失败（exit=1）/,
+  );
+  assert.match(
+    recorded.text,
+    /- \[x\] adlo\/frontend\/src\/a\.test\.ts::second case — 人工证据保留/,
+  );
+  assert.match(recorded.text, /- \[ \] adlo\/frontend\/src\/b\.test\.ts::third case — 待填/);
 });
 
 test("resolves frontend and script tests with matching runner invocations", () => {

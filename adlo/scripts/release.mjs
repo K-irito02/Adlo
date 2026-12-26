@@ -53,6 +53,8 @@ const STAGING_ROOT = join(REPO_ROOT, ".release");
 const LOCAL_ROOT = join(STAGING_ROOT, "local");
 
 const GITEE_API = "https://gitee.com/api/v5";
+const PRERELEASE_UNSUPPORTED =
+  "--prerelease is not supported: this project only ships the stable channel";
 
 function log(message) {
   process.stdout.write(`[release] ${message}\n`);
@@ -61,6 +63,16 @@ function log(message) {
 function fail(message) {
   process.stderr.write(`[release] ${message}\n`);
   process.exit(1);
+}
+
+/** 静态参数校验：放在主工作树守卫之前，非主工作树先得到稳定通道拒绝。 */
+function rejectPrerelease(prerelease) {
+  if (!prerelease) {
+    return;
+  }
+  // ADR-0026 只做稳定通道：预发布会把 rc 写进 Gitee 稳定清单，而 GitHub 的
+  // releases/latest 又跳过它，两源可见性相反；预发布需另开一条通道。
+  fail(PRERELEASE_UNSUPPORTED);
 }
 
 function arg(name, fallback = undefined) {
@@ -394,11 +406,7 @@ async function publish({ tag, notesFile, prerelease }) {
   if (tag !== `v${version}`) {
     fail(`tag ${tag} does not match tauri.conf version ${version}`);
   }
-  if (prerelease) {
-    // ADR-0026 只做稳定通道：预发布会把 rc 写进 Gitee 稳定清单，而 GitHub 的
-    // releases/latest 又跳过它，两源可见性相反。要发预发布必须另开一条通道。
-    fail("--prerelease is not supported: this project only ships the stable channel");
-  }
+  rejectPrerelease(prerelease);
   stagedArtifacts(version);
 
   // tag 必须指向本机 HEAD（含本次版本号），否则 gh 会用远端默认分支最新提交建 tag。
@@ -590,12 +598,14 @@ if (command === "bump") {
   requireMainWorktree("release:build");
   build();
 } else if (command === "publish") {
+  const prerelease = flag("--prerelease");
+  rejectPrerelease(prerelease);
   requireMainWorktree("release:publish");
   const version = readVersion();
   await publish({
     tag: arg("--tag", `v${version}`),
     notesFile: arg("--notes-file"),
-    prerelease: flag("--prerelease"),
+    prerelease,
   });
 } else if (command === "verify") {
   await verify(arg("--tag"));

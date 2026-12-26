@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   findDenyHint,
+  findWorkdirHint,
   globToRegExp,
   hintFor,
   loadDenyPermissions,
 } from "../../.opencode/plugins/shell-deny-hint/index.ts";
 import plugin from "../../.opencode/plugins/shell-deny-hint/index.ts";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 test("globToRegExp matches project deny wildcards case-insensitively", () => {
   assert.equal(globToRegExp("*Select-String*").test("Get-Content x | select-string foo"), true);
@@ -37,6 +42,43 @@ test("findDenyHint returns the matched rule and an actionable replacement", () =
   assert.match(hintFor("*node -e*"), /read\/grep|node <file>/);
 });
 
+test("findWorkdirHint catches root cargo and .git/ log redirects with deterministic fixes", () => {
+  const rootCargo = findWorkdirHint("cargo test -p adl-pty", REPO_ROOT, REPO_ROOT);
+  assert.equal(rootCargo?.kind, "cargo-workdir");
+  assert.match(rootCargo.hint, /workdir 设为 adlo/);
+  const chainedCargo = findWorkdirHint(
+    "pnpm install && cargo clippy -p adl-pty",
+    REPO_ROOT,
+    REPO_ROOT,
+  );
+  assert.equal(chainedCargo?.kind, "cargo-workdir");
+  assert.equal(
+    findWorkdirHint("cargo test -p adl-pty", path.join(REPO_ROOT, "adlo"), REPO_ROOT),
+    null,
+  );
+  assert.equal(
+    findWorkdirHint("cargo test --manifest-path adlo/Cargo.toml", REPO_ROOT, REPO_ROOT),
+    null,
+  );
+  assert.equal(findWorkdirHint("cd adlo; cargo test", REPO_ROOT, REPO_ROOT), null);
+  assert.equal(findWorkdirHint("pnpm --dir adlo run cargo:test", REPO_ROOT, REPO_ROOT), null);
+  const gitRedirect = findWorkdirHint(
+    "pnpm --dir adlo run check:repo *> .git/check.log",
+    REPO_ROOT,
+    REPO_ROOT,
+  );
+  assert.equal(gitRedirect?.kind, "git-dir-redirect");
+  assert.match(gitRedirect.hint, /\$env:TEMP/);
+  assert.equal(
+    findWorkdirHint(
+      "pnpm --dir adlo run check:changed > $env:TEMP/check.log",
+      REPO_ROOT,
+      REPO_ROOT,
+    ),
+    null,
+  );
+});
+
 test("plugin hooks execute.before and throws the hint for denied shell commands", async () => {
   let before;
   await plugin.setup({
@@ -62,4 +104,26 @@ test("plugin hooks execute.before and throws the hint for denied shell commands"
   );
   assert.doesNotThrow(() => before({ tool: "shell", input: { command: "node app.mjs" } }));
   assert.doesNotThrow(() => before({ tool: "read", input: { filePath: "x.txt" } }));
+  assert.throws(
+    () =>
+      before({
+        tool: "shell",
+        input: { command: "cargo test -p adl-pty", workdir: REPO_ROOT },
+      }),
+    /workdir 设为 adlo/,
+  );
+  assert.doesNotThrow(() =>
+    before({
+      tool: "shell",
+      input: { command: "cargo test -p adl-pty", workdir: path.join(REPO_ROOT, "adlo") },
+    }),
+  );
+  assert.throws(
+    () =>
+      before({
+        tool: "shell",
+        input: { command: "pnpm --dir adlo run check:repo *> .git/check.log", workdir: REPO_ROOT },
+      }),
+    /\$env:TEMP/,
+  );
 });

@@ -66,9 +66,9 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 - `review-snapshot.mjs` 现在会为新增注释中的绝对断言生成 `claims-ack-<phase>-rev<N>.md`，并写出 `state-<phase>-rev<N>.json` 供下一 rev 的 `check:review:since -- --since-state ...` 使用；未逐条标 `[x]` 时快照命令以非零退出，先核对代码/测试再放行。
 - `review-snapshot.mjs` 为新增/改名的 JS·TS 用例生成 `tests-ack-<phase>-rev<N>.md`；每条写清「删掉哪行修复会变红」，未填满非零退出（`--allow-tests` 可放行）。默认 `--base`：工作区有未提交改动时自动按 `HEAD`（只审本轮差异，manifest 的 `base policy` 会注明；需含已提交分支改动时显式传 `--base merge-base`），干净工作区才走 merge-base。
   - **先跑回退验证再填 ack：**
-    - 批量：`pnpm --dir adlo run review:red-proof -- --from-tests-ack <out>/tests-ack-<phase>-rev<N>.md` 一次跑 ack 里全部新增/改名用例。默认按同目录 manifest 的 scope ownership 回退该测试文件同 scope 内的非测试源文件（排除 `*.test.*` / `__tests__/` / Rust），base 取同目录 `state-<phase>-rev<N>.json` 的 `base`；失败或缺少归属时会在运行前给出明确错误。可用显式 `--revert <source-file>` / `--revert-hunk <file>:<hunk|start-end>` 覆盖全部用例的回退目标。
+    - 批量：`pnpm --dir adlo run review:red-proof -- --from-tests-ack <out>/tests-ack-<phase>-rev<N>.md [--record-ack]` 一次跑 ack 里全部新增/改名用例；加 `--record-ack` 会把实跑结果（隔离回退范围、退出码与失败断言）自动回填未勾选的 ack 行，已人工勾选的行保留原文，未变红/报错项仍留 `[ ]`。默认按同目录 manifest 的 scope ownership 回退该测试文件同 scope 内的非测试源文件（排除 `*.test.*` / `__tests__/` / Rust），base 取同目录 `state-<phase>-rev<N>.json` 的 `base`；失败或缺少归属时会在运行前给出明确错误。可用显式 `--revert <source-file>` / `--revert-hunk <file>:<hunk|start-end>` 覆盖全部用例的回退目标。
     - 单条：`--test <test-file> --revert <source-file> [--revert-hunk <file>:<hunk|start-end>] [--name <用例名子串>]` 在隔离临时副本里把选中文件/差异 hunk 回退到 `--base`（默认 `HEAD`）、跑单条 vitest，要求失败（RED）；不改活工作树、不持锁，可与其它门禁并行，并输出实际回退行范围。
-    - 把实际失败断言与回退行范围写进 ack。只在口头上写「删掉 X 会红」但未实跑过回退的 ack 按不成立处理（审查代理可据删改推演反驳）。仅改标题、断言与正文未变的既有用例由 `isTitleOnlyRename` 自动标 `[x]` 并写「既有用例仅改名」，批量模式会跳过这类条目。
+    - 把实际失败断言与回退行范围写进 ack（批量 `--record-ack` 可直接回填未勾选行）。只在口头上写「删掉 X 会红」但未实跑过回退的 ack 按不成立处理（审查代理可据删改推演反驳）。仅改标题、断言与正文未变的既有用例由 `isTitleOnlyRename` 自动标 `[x]` 并写「既有用例仅改名」，批量模式会跳过这类条目。
   - 中间 rev 的定向测试只跑触碰文件（`pnpm --dir adlo/frontend run test:one -- <files>`）；全量 related 测试留给零问题候选轮。
   - `--verbose` 可打印逐文件 diff 名；默认只打印摘要与 manifest/缺失 ack，完整清单在 manifest 中。
 
@@ -167,6 +167,8 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 13. **清理链一次查全（R2 必查）**：删除协议字段/事件/分支或无消费者方法时，同轮核对 producer、consumer、re-export、mock、测试、相邻注释与错误帧契约；只写不读字段按死代码处理。简化错误分支时必须保持线上 `kind`/字段契约（如 `kind:"error"` 与现有处理方一致），并为该错误路径补协议测试。
 14. **渲染层坐标变换完整性**：插入或移除列 / 行（IME 预编辑、缩进、列变换等）时，同一行所有消费列坐标的绘制层（背景 run、文本 run、预打包、选区、搜索高亮、行选区叠加）必须共用同一映射并同步裁剪；同时覆盖 WebGL2 与 Canvas2D 两条路径，以及行尾溢出裁剪与预打包路径。只移动单元格数组而漏掉同行叠加层，按正确性问题报。
 
+- **P5 台账可机检**：报告里留给 P5 的文档同步项统一写成独占行 `- P5 台账：<文件/事实> → <修法>`（放在「记录不修」）。`check-review-gate.mjs --phase exit` 会从最新 R1/R2 报告抽取这些条目；只要存在条目，进度文件 `## P5 待办台账` 表就必须至少有一行数据，否则 P4 exit 被阻断（2026-12-26 实证：交接时进度表为空，P5 需靠全仓 grep 重建影响面）。
+
 ## 6. 报告契约
 
 **报告前缀由当前阶段决定，不由审查内容决定**：针对 R1 finding 的定向确认仍写 `<scope>-r1-rev<N>-report.md`；只有 `check-review-gate.mjs --phase r2` 通过后，才写 `<scope>-r2-rev<N>-report.md`。把 R1 复核写成 r2 会让门控继续读到 R1 非零（2026-11-22 实测：多花一轮三份确认）。
@@ -198,7 +200,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 - **跨 scope 的代码事实漂移照常报 finding**：代码注释 / i18n 与实现不符时，即使目标文件不在本 scope 归属内，也要写进主表交主代理修；只在「记录不修」注明会漏修（2026-12-13 实测多花一个 rev 快照 + 复审）。
 - 每个 scope 的 low 最多 3 条；超过时合并为一条概括，细节放报告末尾，避免淹没高价值发现。
 - **复审收敛（rev≥2）**：主表只收「上一轮主表 finding 未关闭」与「本次修复引入的回归 / 契约错误」；更早的 pre-existing low 若属于**死代码 / 无效守卫 / 失效注释**，先核实零引用/无生产者/未被本次改动掩盖，再记录并修复（用户 2026-11-30 决定，不再只记录）；纯风格与可选优化仍放「记录不修」。
-- **同一 rev 批量修低危项**：R1/R2 的多条 low 在同一轮一次修完，下一轮只对已修项做定向复核；禁止一项一个 rev（2026-11-22 实测：R2 的注释/测试锁类 low 分散修导致 rev2→rev6 五个快照）。
+- **同一 rev 批量修低危项**：R1/R2 的多条 low 在同一轮一次修完，下一轮只对已修项做定向复核；禁止一项一个 rev（2026-11-22 实测：R2 的注释/测试锁类 low 分散修导致 rev2→rev6 五个快照）。若某轮唯一 finding 仅是注释措辞/清理，先在当前修复轮把同域其余 low 一次改完；下一 rev 仅做该增量的定向复核，不再跑完整门禁（2026-12-26 实测：单行注释仍触发完整 rev 快照/复审）。
 
 返回消息只给：报告路径 + ≤5 行摘要 + 「需修复项：N」。主代理收到后必须先运行 `pnpm --dir adlo run review:report -- check <报告路径>`，确认文件实际存在、必要章节齐全、结论行合法，再运行 `check-review-gate`；子代理的口头“已写入”不算物证。门控自己也会复核最新轮报告的章节结构（缺章节直接判失败），这里先跑一次是为了让返工发生在派发下一轮之前。
 
