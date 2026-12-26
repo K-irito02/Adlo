@@ -10,8 +10,7 @@ fn parse_root_commit_years(stdout: &str) -> Option<i32> {
         if !head.iter().all(u8::is_ascii_digit) {
             return None;
         }
-        head.iter()
-            .fold(Some(0i32), |acc, byte| acc.map(|value| value * 10 + i32::from(byte - b'0')))
+        std::str::from_utf8(head).ok()?.parse::<i32>().ok()
     }
 
     stdout.lines().filter_map(parse_year).min()
