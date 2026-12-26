@@ -6,6 +6,7 @@ export type { UseFileCreationInput, UseFileCreationResult } from './useFileCreat
 export { useFileHistory } from './useFileHistory';
 export type { FileHistoryState, FileHistoryEntry } from './useFileHistory';
 export { useFileTreeRevealOnRequest } from './useFileTreeRevealOnRequest';
+export { useFileTreeSelectionExpansion } from './useFileTreeSelectionExpansion';
 export { useSearchPanel } from './useSearchPanel';
 export type { UseSearchPanelInput, UseSearchPanelResult, SearchHit } from './useSearchPanel';
 export { useStickyContext } from './useStickyContext';

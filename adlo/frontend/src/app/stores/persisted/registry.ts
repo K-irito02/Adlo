@@ -399,8 +399,9 @@ function readSettingsSearchHistory(raw: unknown): string[] | undefined {
 }
 
 /**
- * 应用更新的持久偏好：四个字段都允许 `null`（从未发生过），其余类型一律拒绝并回退
- * 默认值。`skippedVersion` 是版本号字符串，跨版本升级后自然失效（新版本 ≠ 跳过值）。
+ * 应用更新的持久偏好：各字段允许 `null`（从未发生过）；类型不符时回退默认值
+ * （字段清单见 `AppUpdatePersistedState`）。
+ * `skippedVersion` 是版本号字符串，跨版本升级后自然失效（新版本 ≠ 跳过值）。
  */
 function readAppUpdatePersisted(raw: unknown): AppUpdatePersistedState | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -410,18 +411,11 @@ function readAppUpdatePersisted(raw: unknown): AppUpdatePersistedState | undefin
   const isNullableString = (value: unknown) => value === null || typeof value === 'string';
   const isNullableTimestamp = (value: unknown) =>
     value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0);
-  if (
-    !isNullableString(record.skippedVersion) ||
-    !isNullableString(record.lastPromptedVersion) ||
-    !isNullableTimestamp(record.lastPromptedAt) ||
-    !isNullableTimestamp(record.lastCheckedAt)
-  ) {
+  if (!isNullableString(record.skippedVersion) || !isNullableTimestamp(record.lastCheckedAt)) {
     return undefined;
   }
   return {
     skippedVersion: record.skippedVersion as string | null,
-    lastPromptedVersion: record.lastPromptedVersion as string | null,
-    lastPromptedAt: record.lastPromptedAt as number | null,
     lastCheckedAt: record.lastCheckedAt as number | null,
   };
 }
@@ -1417,7 +1411,7 @@ export const registry = {
 
   // ─────────────────────────────────────────────────────────────
   // 应用自身更新（ADR-0026 / ADR-0027）：只存偏好与时间戳。
-  // 「已下载待安装」有意不落盘 —— 重启后临时包不再保证可用，界面回到可下载态。
+  // 「已下载待安装」由后端暂存到数据根 updates/ 并在启动时恢复，不在 localStorage 复制。
   // ─────────────────────────────────────────────────────────────
   'adl:update.state': defineEntry<AppUpdatePersistedState>({
     key: 'adl:update.state',

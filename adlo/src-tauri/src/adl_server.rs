@@ -35,6 +35,18 @@ unsafe impl Send for KillOnCloseJob {}
 unsafe impl Sync for KillOnCloseJob {}
 
 #[cfg(windows)]
+impl KillOnCloseJob {
+    /// 同步结束 job 内的 sidecar 及其派生的 helper（OpenConsole / shell 树），
+    /// 比仅按 pid `taskkill /T` 更完整；句柄释放仍由安装钩子等待探测兜底。
+    fn terminate_all(&self) {
+        // SAFETY: `self.0` is a live job handle owned by this value (closed only in Drop).
+        unsafe {
+            let _ = windows::Win32::System::JobObjects::TerminateJobObject(self.0, 1);
+        }
+    }
+}
+
+#[cfg(windows)]
 impl Drop for KillOnCloseJob {
     fn drop(&mut self) {
         unsafe {
@@ -175,23 +187,26 @@ fn kill_child_tree(child: &mut Child) {
 pub struct AdServerHandle {
     child: RwLock<Option<Child>>,
     base_url: RwLock<Option<String>>,
-    /// Windows kill-on-close job for the sidecar (hard-kill safety net).
+    /// Windows kill-on-close job for the sidecar: `terminate()` explicitly terminates it,
+    /// `Drop` closes the handle as the hard-kill safety net.
     #[cfg(windows)]
-    #[allow(dead_code)] // held only for its Drop (closing the job kills the child)
     job: Option<KillOnCloseJob>,
 }
 
 impl AdServerHandle {
     /// 结束 sidecar 进程树并等待退出。
     ///
-    /// 应用更新安装前必须调用：NSIS 要覆盖 `adl-server.exe`，而正在运行的
-    /// sidecar 会锁住这个文件，安装器会弹 `Error opening file for writing`
-    /// 并停在进度条上（用户只能点「忽略」才能继续）。
+    /// 应用更新安装前调用：先通过 job 结束同组派生进程，再按 pid `taskkill /T`
+    /// 并等待 sidecar 退出；安装器钩子会继续等待目标文件解锁。
     pub fn terminate(&self) {
         let mut guard = match self.child.write() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
+        #[cfg(windows)]
+        if let Some(job) = self.job.as_ref() {
+            job.terminate_all();
+        }
         if let Some(mut child) = guard.take() {
             kill_child_tree(&mut child);
         }

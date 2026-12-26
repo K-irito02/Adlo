@@ -43,11 +43,12 @@ describe('createUnsupportedMediaSessionBridge', () => {
 });
 
 describe('createUnsupportedUpdateBridge', () => {
-  it('标记 supported=false 并让三个动作返回 NOT_SUPPORTED', async () => {
+  it('标记 supported=false 并让四个动作返回 NOT_SUPPORTED', async () => {
     const bridge = createUnsupportedUpdateBridge();
     expect(bridge.supported).toBe(false);
     for (const result of [
       await bridge.check('zh'),
+      await bridge.staged('zh'),
       await bridge.download(),
       await bridge.install(),
     ]) {

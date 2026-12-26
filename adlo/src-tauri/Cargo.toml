@@ -36,6 +36,8 @@ futures.workspace = true
 reqwest.workspace = true
 url.workspace = true
 base64 = "0.22"
+minisign-verify = "0.2"
+sha2.workspace = true
 uuid.workspace = true
 
 # Desktop E2E only: embedded WebDriver server + WDIO bridge plugin

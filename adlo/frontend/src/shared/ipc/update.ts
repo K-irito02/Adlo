@@ -22,6 +22,18 @@ export interface AppUpdateCheckResult {
   source: string | null;
   /** 仅当所有来源都失败时给出。 */
   error: string | null;
+  /** 当前可用版本是否已有校验通过的暂存安装包。 */
+  downloaded: boolean;
+}
+
+/** `app_update_staged` 的返回载荷（Rust 侧 `StagedUpdateInfo`，camelCase）；无暂存包时为 null。 */
+export interface AppUpdateStagedResult {
+  version: string;
+  /** 已按请求语言整理成纯文本的更新说明。 */
+  notes: string | null;
+  publishedAt: string | null;
+  source: string;
+  downloadedAt: number;
 }
 
 /** 下载进度（`digital-life://app-update-progress`）。 */
@@ -40,9 +52,11 @@ export interface UpdateBridge {
   readonly supported: boolean;
   /** @command app_update_check */
   check: (language: AppUpdateNotesLanguage) => Promise<IpcResult<AppUpdateCheckResult>>;
-  /** 只下载、不安装；结果留在壳层内存里等用户点安装（ADR-0027）。 @command app_update_download */
+  /** 快速恢复已暂存但未安装的更新；不访问网络，无暂存返回 null。 @command app_update_staged */
+  staged: (language: AppUpdateNotesLanguage) => Promise<IpcResult<AppUpdateStagedResult | null>>;
+  /** 只下载、不安装；校验后暂存到应用数据目录，重启后仍可恢复（ADR-0027）。 @command app_update_download */
   download: () => Promise<IpcResult<void>>;
-  /** 安装已下载的更新；Windows 上会关闭应用并自动重启。 @command app_update_install */
+  /** 安装已暂存的更新；Windows 上会关闭应用并自动重启。 @command app_update_install */
   install: () => Promise<IpcResult<void>>;
   onProgress: (listener: (event: AppUpdateProgress) => void) => () => void;
   onInstalling: (listener: () => void) => () => void;

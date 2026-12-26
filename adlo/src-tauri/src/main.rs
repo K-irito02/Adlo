@@ -23,6 +23,7 @@ mod setup;
 mod single_instance;
 mod state;
 mod tauri_webview_handle;
+mod update_stage;
 mod webview2_args;
 mod webview_event_bridge;
 mod window_shape;
@@ -226,6 +227,7 @@ fn main() {
             commands::app::write_perf_telemetry,
             commands::app::app_get_server_info,
             commands::update::app_update_check,
+            commands::update::app_update_staged,
             commands::update::app_update_download,
             commands::update::app_update_install,
             commands::workspace::workspace_pick_directory,

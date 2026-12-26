@@ -48,6 +48,7 @@ export function createUnsupportedUpdateBridge(): UpdateBridge {
   return {
     supported: false,
     check: () => notSupported(),
+    staged: () => notSupported(),
     download: () => notSupported(),
     install: () => notSupported(),
     onProgress: () => () => undefined,

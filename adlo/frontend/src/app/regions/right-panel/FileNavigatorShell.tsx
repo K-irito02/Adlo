@@ -23,7 +23,7 @@ import {
   sortGitignoreRuleSets,
   type GitignoreRuleSet,
 } from '../../../shared/ipc/searchIgnore';
-import { useFileCreation, useSearchPanel } from './hooks';
+import { useFileCreation, useSearchPanel, useFileTreeSelectionExpansion } from './hooks';
 import { useFileTreeRevealOnRequest } from './hooks/useFileTreeRevealOnRequest';
 import { useAppStore } from '@stores/slicedStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -640,13 +640,15 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
     }
   }, [navigatorMode, activeWorkspaceId, visibleWorkspaces, setSearchTargetWorkspaceId]);
 
-  // 选中文件变化时展开其祖先链（无任何视觉提示；手动折叠的祖先保持折叠，
-  // 由 expandFileTreePathChain 的 blocked 语义保证，见 T12）。
-  useEffect(() => {
-    if (selectedFilePath && activeWorkspaceId) {
-      expandFileTreePathChain(activeWorkspaceId, selectedFilePath);
-    }
-  }, [expandFileTreePathChain, selectedFilePath, activeWorkspaceId]);
+  // 仅文件树模式（navigatorMode === 'tree'）下选中文件变化时展开其祖先链（无视觉提示；
+  // 手动折叠的祖先由 expandFileTreePathChain 的 blocked 语义保持折叠）；检索/大纲模式
+  // 只记录选中、不写展开态，细节见 useFileTreeSelectionExpansion。
+  useFileTreeSelectionExpansion({
+    navigatorMode,
+    activeWorkspaceId,
+    selectedFilePath,
+    expandFileTreePathChain,
+  });
 
   const handleToggleAllOutlineItems = () => {
     if (!hasExpandableOutlineItems) {

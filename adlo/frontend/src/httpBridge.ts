@@ -1477,7 +1477,8 @@ export function createHttpBridge({
     } satisfies SystemMonitorBridge,
 
     // ── App self-update: no ad-server route exists and the browser has no
-    // installable body to replace, so the whole domain is NOT_SUPPORTED here.
+    // installable body to replace, so check/staged/download/install are all
+    // NOT_SUPPORTED here.
     // The desktop shell overrides it with `createTauriUpdateBridge()`; the
     // preview/mock bridges use the same shared unsupported implementation.
     update: createUnsupportedUpdateBridge(),
