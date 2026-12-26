@@ -16,7 +16,11 @@ use crate::ipc;
 use adl_errors::AppError;
 use axum::extract::State;
 use axum::response::IntoResponse;
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
+
+use super::env_status::{self, StatusProbe, StatusSections};
 
 use adl_env::providers::{adlserver, bash, git, node, webview2};
 use adl_env::{DependencyState, EffectiveSource, Origin, resolve};
@@ -180,92 +184,94 @@ const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 /// A task is "running" only while it has no terminal error. An errored
 /// snapshot is finished-but-failed (kept for polling), so it must not suppress
 /// probing/caching or block `/env/recheck`.
-fn task_is_running(snapshot: Option<&adl_hosted::ProgressSnapshot>) -> bool {
+pub(super) fn task_is_running(snapshot: Option<&adl_hosted::ProgressSnapshot>) -> bool {
     snapshot.is_some_and(|task| task.error.is_none())
 }
 
-async fn status_inner(state: &ServerState) -> Result<serde_json::Value, AppError> {
-    // 活动任务期间不走缓存（task 快照必须新鲜）且绝不触网：安装进度轮询
-    // 不能被 registry 探测阻塞。错误快照是已结束任务，照常探测/缓存。
-    let task = state.env_task.snapshot();
-    let running = task_is_running(task.as_ref());
-    if !running {
-        if let Some(cached) = cache_get(&state.env_status_cache, STATUS_CACHE_TTL).await {
-            return Ok(cached);
-        }
-    }
+/// 生产探测 adapter：把 5 个 provider + keyring + registry 网络探测包在
+/// [`StatusProbe`] 后；`running == true` 时不触网（`netprobe` 取上次缓存值）。
+struct LiveProbe<'a> {
+    state: &'a ServerState,
+}
 
-    let paths = state.storage.paths();
-    let root = paths.root.clone();
-    let credentials_dir = paths.credentials_dir.clone();
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-        .unwrap_or_default();
-    let baseline = adl_env::baseline::load(&exe_dir)?;
-    let sources = adl_env::config::load(&root)?;
+impl StatusProbe for LiveProbe<'_> {
+    fn detect<'a>(
+        &'a self,
+        running: bool,
+    ) -> Pin<Box<dyn Future<Output = Result<StatusSections, AppError>> + Send + 'a>> {
+        let state = self.state;
+        Box::pin(async move {
+            let paths = state.storage.paths();
+            let root = paths.root.clone();
+            let credentials_dir = paths.credentials_dir.clone();
+            let exe_dir = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(Path::to_path_buf))
+                .unwrap_or_default();
+            let baseline = adl_env::baseline::load(&exe_dir)?;
+            let sources = adl_env::config::load(&root)?;
 
-    // 同步探测（where/注册表/文件存在性）集中进一次 blocking 调度，别占运行时。
-    let det = {
-        let root = root.clone();
-        let sources = sources.clone();
-        let baseline = baseline.clone();
-        let exe_dir = exe_dir.clone();
-        tokio::task::spawn_blocking(move || collect_states(&root, &sources, &baseline, &exe_dir))
+            // 同步探测（where/注册表/文件存在性）集中进一次 blocking 调度，别占运行时。
+            let det = {
+                let root = root.clone();
+                let sources = sources.clone();
+                let baseline = baseline.clone();
+                let exe_dir = exe_dir.clone();
+                tokio::task::spawn_blocking(move || {
+                    collect_states(&root, &sources, &baseline, &exe_dir)
+                })
+                .await
+                .map_err(|e| AppError::Internal(format!("env detection task failed: {e}")))?
+            };
+
+            // CI/GitHub token presence only — NOT dsh model-key status (unknowable
+            // from backend; Phase 2 renders the model-key row as guidance-only).
+            // 阻塞 keyring/文件 IO 走 spawn_blocking（同 ci 域 read_ci_access_token 模式）。
+            let ci_token_configured = tokio::task::spawn_blocking(move || {
+                adl_credential::get_ci_access_token_in_dir(&credentials_dir).is_some()
+            })
             .await
-            .map_err(|e| AppError::Internal(format!("env detection task failed: {e}")))?
-    };
+            .unwrap_or(false);
 
-    // CI/GitHub token presence only — NOT dsh model-key status (unknowable
-    // from backend; Phase 2 renders the model-key row as guidance-only).
-    // Existence check only (`get_…` returned value discarded, never in response;
-    // no suitable presence-only API, so reuse existing `get_ci_access_token_in_dir` ——
-    // 本 crate 在此任务内不扩展，见 concerns）。阻塞 keyring/文件 IO 走
-    // `spawn_blocking`（同 ci 域 `read_ci_access_token` 模式）。
-    let ci_token_configured = tokio::task::spawn_blocking(move || {
-        adl_credential::get_ci_access_token_in_dir(&credentials_dir).is_some()
-    })
-    .await
-    .unwrap_or(false);
+            let netprobe = if running {
+                // 有任务在跑：只报上次已知的 registry 结果（未知时 false），不探测。
+                let (registry_ok, registry_latency_ms) = last_known_registry(state).await;
+                NetprobeState { registry_ok, registry_latency_ms, ci_token_configured }
+            } else {
+                let download = adl_download_source::load(&root)?;
+                let registry = adl_download_source::resolve_registry(&download).to_string();
+                let probe = match probe_client(state, &download).await {
+                    Ok(client) => {
+                        Some(adl_env::providers::netprobe::check(&client, &registry).await)
+                    },
+                    Err(e) => {
+                        tracing::warn!(error = %e, "env: probe client build failed; registry unknown");
+                        None
+                    },
+                };
+                NetprobeState {
+                    registry_ok: probe.as_ref().is_some_and(|p| p.registry_ok),
+                    registry_latency_ms: probe.map(|p| p.registry_latency_ms).unwrap_or(0),
+                    ci_token_configured,
+                }
+            };
 
-    let netprobe = if running {
-        // 有任务在跑：只报上次已知的 registry 结果（未知时 false），不探测。
-        let (registry_ok, registry_latency_ms) = last_known_registry(state).await;
-        NetprobeState { registry_ok, registry_latency_ms, ci_token_configured }
-    } else {
-        let download = adl_download_source::load(&root)?;
-        let registry = adl_download_source::resolve_registry(&download).to_string();
-        let probe = match probe_client(state, &download).await {
-            Ok(client) => Some(adl_env::providers::netprobe::check(&client, &registry).await),
-            Err(e) => {
-                tracing::warn!(error = %e, "env: probe client build failed; registry unknown");
-                None
-            },
-        };
-        NetprobeState {
-            registry_ok: probe.as_ref().is_some_and(|p| p.registry_ok),
-            registry_latency_ms: probe.map(|p| p.registry_latency_ms).unwrap_or(0),
-            ci_token_configured,
-        }
-    };
-
-    let dsh_ready = det.node.meets_baseline;
-    let status = EnvStatus {
-        node: det.node,
-        git: det.git,
-        bash: det.bash,
-        webview2: det.webview2,
-        adlserver: det.adlserver,
-        netprobe,
-        task,
-        data_dir: root.to_string_lossy().into_owned(),
-        dsh_ready,
-    };
-    let value = serde_json::to_value(&status).map_err(|e| AppError::Internal(e.to_string()))?;
-    if !running {
-        cache_put(&state.env_status_cache, value.clone()).await;
+            Ok(StatusSections {
+                node: det.node,
+                git: det.git,
+                bash: det.bash,
+                webview2: det.webview2,
+                adlserver: det.adlserver,
+                netprobe,
+                data_dir: root.to_string_lossy().into_owned(),
+            })
+        })
     }
-    Ok(value)
+}
+
+async fn status_inner(state: &ServerState) -> Result<serde_json::Value, AppError> {
+    let probe = LiveProbe { state };
+    env_status::resolve(&state.env_status_cache, STATUS_CACHE_TTL, &state.env_task, &probe).await
 }
 
 /// 复用缓存的短超时探测 client；下载源配置或「自动回退直连」状态变化时重建。
@@ -311,7 +317,8 @@ async fn last_known_registry(state: &ServerState) -> (bool, u64) {
     )
 }
 
-async fn cache_get(
+/// 读取 TTL 内的状态缓存快照（`/env/status` 视图 module 与测试共用）。
+pub(super) async fn cache_get(
     cache: &tokio::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>,
     ttl: std::time::Duration,
 ) -> Option<serde_json::Value> {
@@ -324,17 +331,27 @@ async fn cache_get(
 
 /// 读取最近一次快照（忽略 TTL）：按 dep 重检需要以它为合并基线，
 /// 不能因 2s TTL 过期就退化成全量探测。
-async fn cache_peek(
+pub(super) async fn cache_peek(
     cache: &tokio::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>,
 ) -> Option<serde_json::Value> {
     cache.lock().await.as_ref().map(|(_, value)| value.clone())
 }
 
+/// 以指定时间戳写入状态缓存（`env_status::resolve` 控制运行中/空闲时间戳）。
+pub(super) async fn cache_put_at(
+    cache: &tokio::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>,
+    at: std::time::Instant,
+    value: serde_json::Value,
+) {
+    *cache.lock().await = Some((at, value));
+}
+
+#[cfg(test)]
 async fn cache_put(
     cache: &tokio::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>,
     value: serde_json::Value,
 ) {
-    *cache.lock().await = Some((std::time::Instant::now(), value));
+    cache_put_at(cache, std::time::Instant::now(), value).await;
 }
 
 async fn cache_clear(cache: &tokio::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>) {
@@ -1049,10 +1066,11 @@ async fn select_source_inner(
     // 快照为合并基线，不因 2s TTL 过期就退化成全量探测。
     match probe_deps(state, std::slice::from_ref(&dep)).await {
         Ok(probed) => {
+            let running = task_is_running(state.env_task.snapshot().as_ref());
             let mut guard = state.env_status_cache.lock().await;
             if let Some((at, value)) = guard.as_mut() {
                 merge_probed(value, &probed);
-                *at = std::time::Instant::now();
+                env_status::stamp_probed(at, running, STATUS_CACHE_TTL);
             }
             // 冷缓存（从未拉过状态）时没有合并基线：丢弃本次片段，下一次
             // /env/status 走全量探测（含 netprobe）。仅在切换前没看过设置面板时发生。
@@ -1190,18 +1208,12 @@ async fn recheck_inner(
                 merge_probed(value, &probed);
                 // 活动任务期间 task 必须新鲜（与 status_inner 的不变量对齐）：
                 // 缓存里的旧 task 可能还是安装开始前的 null，直接返回会抹掉进度行。
-                if let Some(obj) = value.as_object_mut() {
-                    obj.insert(
-                        "task".to_string(),
-                        serde_json::to_value(&task_snapshot)
-                            .map_err(|e| AppError::Internal(e.to_string()))?,
-                    );
-                }
+                env_status::overlay_task(value, task_snapshot.as_ref())?;
                 if !running {
                     // running 时不延期 at：依赖所有 env 任务结束时的 RunGuard Drop
                     // 失效缓存；若将来出现绕过 RunGuard 的结束路径，这里会留下
                     // 「进行中」幽灵 task 直到 TTL 到期。
-                    *at = std::time::Instant::now();
+                    env_status::stamp_probed(at, false, STATUS_CACHE_TTL);
                 }
                 Some(value.clone())
             },
@@ -1310,11 +1322,11 @@ fn merge_probed(value: &mut serde_json::Value, probed: &[(&'static str, serde_js
 mod tests {
     use super::{
         CustomPathInput, EnvStatus, NetprobeState, RunGuard, STATUS_CACHE_TTL, SelectInput,
-        UninstallInput, bash_state_from_candidates, cache_clear, cache_get, cache_put,
+        UninstallInput, bash_state_from_candidates, cache_clear, cache_get, cache_peek, cache_put,
         meets_dotted, meets_semver, parse_dep, parse_mode, parse_recheck_deps, recheck_inner,
-        select_source_inner, selected_hosted_version, set_custom_path_inner, task_is_running,
-        try_begin_env_task, uninstall_inner, uninstall_kind, validate_hosted_source,
-        validate_uninstall,
+        select_source_inner, selected_hosted_version, set_custom_path_inner, status_inner,
+        task_is_running, try_begin_env_task, uninstall_inner, uninstall_kind,
+        validate_hosted_source, validate_uninstall,
     };
     use adl_env::providers::{bash, git};
     use adl_env::{DependencyState, EffectiveSource, Origin, SourceMode};
@@ -1840,6 +1852,46 @@ mod tests {
             "unexpected error: {err}"
         );
         assert!(state.env_task.snapshot().is_none());
+    }
+
+    /// C1/B-29：运行中任务且缓存已有依赖快照时，轮询复用缓存并只覆盖最新 task。
+    #[tokio::test]
+    async fn status_inner_running_reuses_cached_dependencies_and_overlays_fresh_task() {
+        let state = crate::test_util::test_server_state();
+        cache_put(
+            &state.env_status_cache,
+            serde_json::json!({
+                "node": { "marker": "warm" },
+                "git": { "marker": "warm-git" },
+                "bash": { "marker": "warm-bash" },
+                "webview2": { "marker": "warm-webview2" },
+                "adlserver": { "marker": "warm-adlserver" },
+                "netprobe": {
+                    "registryOk": true,
+                    "registryLatencyMs": 42,
+                    "ciTokenConfigured": false
+                },
+                "task": null,
+                "dataDir": "/tmp",
+                "dshReady": true
+            }),
+        )
+        .await;
+        assert!(state.env_task.begin_with("env-node-install", "node 22.14.0", false));
+
+        let first = status_inner(&state).await.expect("status");
+        assert_eq!(first["node"]["marker"], "warm", "running poll must reuse cached dependencies");
+        assert_eq!(first["task"]["kind"], "env-node-install");
+
+        state.env_task.update(adl_hosted::ProgressPhase::Installing, Some(37), 37, 100, false);
+        let second = status_inner(&state).await.expect("status");
+        assert_eq!(second["node"]["marker"], "warm", "second poll still reuses cached deps");
+        assert_eq!(second["task"]["percent"], 37, "task snapshot stays fresh");
+        state.env_task.finish();
+        assert!(
+            cache_peek(&state.env_status_cache).await.is_some(),
+            "running warm poll leaves the warm dependency snapshot in cache"
+        );
     }
 
     /// 状态缓存：TTL 内命中、过期失效、显式清理。离线单元测试（不触网）。
