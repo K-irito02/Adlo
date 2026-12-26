@@ -651,6 +651,34 @@ test("CLI accepts inline and file scopes before resolving the base ref", () => {
   }
 });
 
+test("CLI invalid base does not create output directory or scopes files", () => {
+  const script = fileURLToPath(new URL("./review-snapshot.mjs", import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-snapshot-nobase-"));
+  try {
+    const outDir = join(dir, "out");
+    const result = spawnSync(
+      process.execPath,
+      [
+        script,
+        "--base",
+        "definitely-not-a-ref",
+        "--rev",
+        "2",
+        "--scopes",
+        JSON.stringify({ browser: ["adlo/crates/**"] }),
+        "--out",
+        outDir,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /rev-parse --verify definitely-not-a-ref failed/);
+    assert.equal(existsSync(outDir), false, "invalid base must not create out dir/scopes.json");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("scope patterns match exact, directory, and glob paths", () => {
   assert.equal(matchesScopePattern("a/b.ts", "a/b.ts"), true);
   assert.equal(matchesScopePattern("a/b.ts", "a/**"), true);
