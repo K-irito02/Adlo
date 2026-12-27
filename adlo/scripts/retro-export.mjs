@@ -9,7 +9,8 @@
  * own `fs.writeFileSync` is not a shell command, so this script sidesteps it.
  *
  * Usage (from `adlo/` or via `pnpm --dir adlo`):
- *   pnpm run retro:export                 # uses OPENCODE_SESSION_ID, session-scoped default path
+ *   pnpm run retro:export                 # uses OPENCODE_SESSION_ID or DSH_SESSION_ID
+ *   pnpm run retro:export -- --export-file <host-file> --out <new summary path>
  *   pnpm run retro:export -- <sessionId>
  *   pnpm run retro:export -- <sessionId> --out <path>
  *   pnpm run retro:export -- --force --out <path>   # overwrite another session's file deliberately
@@ -21,15 +22,33 @@
  * review reports and command output for qualitative evidence.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import {
+  dshExport,
+  extractDshEvents,
+  normalizeDshEvents,
+  resolveDshSession,
+  stripDshExport,
+} from "./dsh-retro.mjs";
+import { parseSessionExport, summarizeSession } from "./retro-summary.mjs";
 
-export function parseArgs(argv) {
+export function parseArgs(argv, env = process.env) {
   const options = {
-    sessionId: process.env.OPENCODE_SESSION_ID ?? "",
+    sessionId: env.OPENCODE_SESSION_ID || env.DSH_SESSION_ID || "",
+    text: null,
     out: null,
     force: false,
     help: false,
@@ -38,9 +57,12 @@ export function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--") {
       continue;
-    } else if (arg === "--out") {
+    } else if (arg === "--out" || arg === "--export-file") {
       options.out = argv[i + 1] ?? null;
+      if (arg === "--export-file") options.text = options.out;
       i += 1;
+      if (options.out === null || options.out.startsWith("-"))
+        throw new Error(`${arg} requires a path`);
     } else if (arg === "--force") {
       options.force = true;
     } else if (arg === "--help" || arg === "-h") {
@@ -59,7 +81,69 @@ export function exportPath(sessionId, out) {
   if (out) {
     return path.resolve(out);
   }
-  return path.join(os.tmpdir(), "opencode", `retro-session-${sessionId || "current"}.json`);
+  return path.join(
+    os.tmpdir(),
+    "opencode",
+    `retro-session-${sessionId.replace(/[^a-zA-Z0-9_-]/g, "_") || "current"}.json`,
+  );
+}
+
+/** Read host-exported JSONL as data from one revision; parse DSH records or an OpenCode export. */
+export function readExportText(file) {
+  if (!file) throw new Error("--export-file requires a path");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const fd = openSync(file, "r");
+    try {
+      const before = fstatSync(fd, { bigint: true });
+      if (!before.isFile() || before.size > 64n * 1024n * 1024n)
+        throw new Error("export must be a regular file no larger than 64 MiB");
+      const bytes = Buffer.alloc(Number(before.size));
+      let read = 0;
+      while (read < bytes.length) {
+        const n = readSync(fd, bytes, read, bytes.length - read, read);
+        if (n === 0) break;
+        read += n;
+      }
+      const after = fstatSync(fd, { bigint: true });
+      if (
+        read !== bytes.length ||
+        before.ino !== after.ino ||
+        before.dev !== after.dev ||
+        before.size !== after.size ||
+        before.mtimeNs !== after.mtimeNs ||
+        before.ctimeNs !== after.ctimeNs
+      )
+        continue;
+      const text = bytes.toString("utf8");
+      return { text, summary: summarizeSession(dshExportText(text)) };
+    } finally {
+      closeSync(fd);
+    }
+  }
+  throw new Error("host export changed while reading; retry");
+}
+
+export function dshExportText(text) {
+  if (!text.trimStart().startsWith("{")) throw new Error("expected JSON Lines exports only");
+  const lines = text.split(/\r?\n/).filter(Boolean);
+  const records = lines.map((line) => JSON.parse(line));
+  return rewriteDshExport(records);
+}
+
+function rewriteDshExport(records) {
+  if (!records[0] || typeof records[0] !== "object" || Array.isArray(records[0]))
+    throw new Error("unexpected host export format");
+  if (records[0].type === "session") {
+    return normalizeDshEvents(
+      extractDshEvents(
+        Buffer.from(records.map((row) => JSON.stringify(row)).join("\n") + "\n"),
+        records[0].id,
+      ),
+    );
+  }
+  if (typeof records[0].type !== "string" || typeof records[0].info !== "object")
+    throw new Error("unsupported host export format");
+  return parseSessionExport(JSON.stringify({ info: records[0].info, messages: records.slice(1) }));
 }
 
 /** 目标文件已属另一个 session（或不是可识别的导出）时拒绝静默覆盖。 */
@@ -68,17 +152,23 @@ export function assertExportTargetAvailable(target, sessionId, { force = false }
   let existingId = null;
   try {
     const text = readFileSync(target, "utf8");
-    const start = text.indexOf("{");
-    const parsed = start >= 0 ? JSON.parse(text.slice(start)) : null;
-    existingId = typeof parsed?.info?.id === "string" ? parsed.info.id : null;
+    const parsed = JSON.parse(text);
+    existingId =
+      typeof parsed?.info?.id === "string"
+        ? parsed.info.id
+        : typeof parsed?.session?.id === "string" && parsed?.format === "retro-sanitized-v1"
+          ? parsed.session.id
+          : null;
   } catch {
     // invalid or unreadable target falls through to the ownership error
   }
   if (existingId === sessionId) return;
+  // Do not mistake a regular transcript or a foreign host export for this script's sanitized summary,
+  // and do not echo any raw line from an unrecognized file.
   const owner = existingId ? `session ${existingId}` : "an unrecognized file";
   throw new Error(
-    `refusing to overwrite ${target} (${owner}); ` +
-      "omit --out to use the session-scoped default path or pass --force to overwrite deliberately",
+    `refusing to overwrite ${target} (${owner} or a different session); ` +
+      "use a new session-scoped --out path",
   );
 }
 
@@ -92,8 +182,8 @@ function main() {
   }
   if (options.help) {
     console.log(
-      "usage: node scripts/retro-export.mjs [--out <path>] [--force] [-- <sessionId>]\n" +
-        "       default session = OPENCODE_SESSION_ID; default path = temp/opencode/retro-session-<id>.json",
+      "usage: node scripts/retro-export.mjs [--out <path>] [--export-file <host-file>] [--force] [-- <sessionId>]\n" +
+        "       default session = OPENCODE_SESSION_ID, then DSH_SESSION_ID; default path = temp/opencode/retro-session-<id>.json",
     );
     return;
   }
@@ -112,6 +202,64 @@ function main() {
     process.exit(1);
   }
 
+  if (options.text) {
+    const source = path.resolve(options.text);
+    if (path.resolve(source).toLowerCase() === path.resolve(target).toLowerCase())
+      throw new Error("refusing to overwrite the source export");
+    const exposed = readExportText(source);
+    const sessionId = exposed.summary.session?.id || options.sessionId;
+    if (!sessionId) throw new Error("export has no session identifier");
+    try {
+      assertExportTargetAvailable(target, sessionId, { force: options.force });
+    } catch (error) {
+      console.error(`[retro:export] ${error.message}`);
+      process.exit(1);
+    }
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(
+      target,
+      JSON.stringify(
+        stripDshExport(
+          { ...exposed.summary, session: exposed.summary.session ?? { id: sessionId } },
+          { rawBodies: sessionId.startsWith("ses_") },
+        ),
+      ),
+      "utf8",
+    );
+    if (options.force) console.log("[retro:export] removed message arrays; summary only.");
+    console.log(`[retro:export] wrote ${target}`);
+    console.log("[retro:export] sanitized summary only; host file left unchanged.");
+    return;
+  }
+  if (options.sessionId.startsWith("session-")) {
+    let exported;
+    try {
+      const source = resolveDshSession(options.sessionId);
+      if (path.resolve(source.file) === path.resolve(target))
+        throw new Error("refusing to overwrite the DSH log");
+      exported = dshExport(source.file, options.sessionId, {
+        compressed: source.compressed,
+        maxLogBytes: source.maxLogBytes,
+      });
+    } catch (error) {
+      console.error(`[retro:export] ${error.message}`);
+      process.exit(1);
+    }
+    const summary = summarizeSession({ ...exported, duplicateToolCallsOmitted: true });
+    const duplicateCount = exported.messages
+      .flatMap((m) => m.parts)
+      .filter((part) => part.duplicate === true).length;
+    summary.toolsEstimated = true;
+    if (duplicateCount > 0) summary.tools = Math.max(0, (summary.tools ?? 0) - duplicateCount);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, JSON.stringify(stripDshExport(summary)), "utf8");
+    if (options.force) console.log("[retro:export] removed message arrays; summary only.");
+    console.log(`[retro:export] wrote ${target}`);
+    console.log(
+      "[retro:export] bodies omitted; use the recorded summary and command evidence. DSH step times are not tool durations.",
+    );
+    return;
+  }
   // Windows 的 `opencode` 是 .cmd 垫片，CreateProcess 不能直接执行；走 cmd /c。
   const command = process.platform === "win32" ? "cmd" : "opencode";
   const args =

@@ -274,26 +274,65 @@ export function summarizeSession(data, { since } = {}) {
   if (since !== undefined && (!Number.isFinite(since) || since < 0)) {
     throw new Error("--since must be a non-negative epoch milliseconds value");
   }
+  if (data.messagesRedacted) {
+    return {
+      format: data.format ?? "retro-sanitized-v1",
+      timingNote: data.timingNote ?? null,
+      session: data.session ?? data.info ?? null,
+      segmentStart: data.segmentStart ?? null,
+      userTimes: data.userTimes ?? [],
+      messages: data.messagesRedacted ? 0 : (data.messages?.length ?? 0),
+      tools: data.tools ?? 0,
+      toolsEstimated: data.toolsEstimated === true,
+      byType: data.byType ?? {},
+      byName: data.byName ?? {},
+      byStatus: data.byStatus ?? {},
+      toolMs: data.toolMs ?? null,
+      toolMinutes: data.toolMinutes ?? null,
+      consecutiveSameName: data.consecutiveSameName ?? 0,
+      shellOver60s: data.shellOver60s ?? null,
+      shellOver120s: data.shellOver120s ?? null,
+      errorCount: data.errorCount ?? 0,
+      errorsByTool: data.errorsByTool ?? {},
+      errors: data.errors ?? [],
+      errorsTruncated: data.errorsTruncated ?? false,
+      errorMessages: data.errorMessages ?? [],
+      errorMessagesTruncated: data.errorMessagesTruncated ?? false,
+      repeats: data.repeats ?? [],
+      tokenPeaks: [],
+      slowest: data.slowest ?? [],
+      codegraphCalls: data.codegraphCalls ?? 0,
+      shellCommands: data.shellCommands ?? [],
+      shellMatch: data.shellMatch ?? { mode: "none", matched: 0, candidates: 0, toleranceMs: null },
+    };
+  }
   const allMessages = data.messages ?? [];
   const messages =
     since === undefined
       ? allMessages
       : allMessages.filter((message) => (message.time?.created ?? 0) >= since);
   const tools = messages.flatMap((message) =>
-    (message.content ?? [])
-      .filter((item) => item.type === "tool")
+    [...(message.content ?? []), ...(message.parts ?? [])]
+      .filter((item) => item.type === "tool" && item.duplicate !== true)
       .map((item) => ({ message, ...item })),
   );
   const byType = {};
   const byName = {};
   const byStatus = {};
   let toolMs = 0;
-  for (const message of messages) byType[message.type] = (byType[message.type] ?? 0) + 1;
-  for (const tool of tools) {
-    byName[tool.name] = (byName[tool.name] ?? 0) + 1;
-    const status = tool.state?.status ?? "unknown";
-    byStatus[status] = (byStatus[status] ?? 0) + 1;
-    toolMs += duration(tool);
+  for (const message of messages)
+    byType[message.type ?? message.info?.role ?? "unknown"] =
+      (byType[message.type ?? message.info?.role ?? "unknown"] ?? 0) + 1;
+  if (data.duplicateToolCallsOmitted === true) {
+    Object.assign(byName, data.byName ?? {});
+    Object.assign(byStatus, data.byStatus ?? {});
+  } else {
+    for (const tool of tools) {
+      byName[tool.name] = (byName[tool.name] ?? 0) + 1;
+      const status = tool.state?.status ?? "unknown";
+      byStatus[status] = (byStatus[status] ?? 0) + 1;
+      toolMs += duration(tool);
+    }
   }
   const tokenPeaks = messages
     .filter((message) => message.tokens)
@@ -318,11 +357,14 @@ export function summarizeSession(data, { since } = {}) {
     .sort((a, b) => b.ms - a.ms)
     .slice(0, 15);
   const errorTools = tools.filter((tool) => tool.state?.status === "error");
-  const errors = errorTools.map((tool) => ({
-    id: tool.id,
-    name: tool.name,
-    created: tool.message.time?.created,
-  }));
+  const errors =
+    data.duplicateToolCallsOmitted === true && Array.isArray(data.errors)
+      ? data.errors.map(({ name, created }) => ({ name, created }))
+      : errorTools.map((tool) => ({
+          id: tool.id,
+          name: tool.name,
+          created: tool.message.time?.created,
+        }));
   const errorsByTool = {};
   for (const error of errors) errorsByTool[error.name] = (errorsByTool[error.name] ?? 0) + 1;
   const errorMessageCounts = new Map();
@@ -360,6 +402,13 @@ export function summarizeSession(data, { since } = {}) {
     .filter(([name]) => name.toLowerCase().includes("codegraph"))
     .reduce((sum, [, count]) => sum + count, 0);
   return {
+    ...(data.format === "retro-sanitized-v1"
+      ? {
+          format: data.format,
+          timingNote: data.timingNote ?? null,
+          toolsEstimated: data.toolsEstimated === true,
+        }
+      : {}),
     session: data.info ?? null,
     segmentStart: since ?? null,
     userTimes: messages
@@ -370,11 +419,18 @@ export function summarizeSession(data, { since } = {}) {
     byType,
     byName,
     byStatus,
-    toolMs,
-    toolMinutes: Math.round(toolMs / 60_000),
+    toolMs: typeof data.toolMs === "number" ? data.toolMs : toolMs,
+    toolMinutes:
+      typeof data.toolMinutes === "number" ? data.toolMinutes : Math.round(toolMs / 60_000),
     consecutiveSameName,
-    shellOver60s: tools.filter((tool) => tool.name === "shell" && duration(tool) > 60_000).length,
-    shellOver120s: tools.filter((tool) => tool.name === "shell" && duration(tool) > 120_000).length,
+    shellOver60s:
+      typeof data.shellOver60s === "number"
+        ? data.shellOver60s
+        : tools.filter((tool) => tool.name === "shell" && duration(tool) > 60_000).length,
+    shellOver120s:
+      typeof data.shellOver120s === "number"
+        ? data.shellOver120s
+        : tools.filter((tool) => tool.name === "shell" && duration(tool) > 120_000).length,
     errorCount: errors.length,
     errorsByTool,
     errors: errors.slice(0, 20),
@@ -383,7 +439,7 @@ export function summarizeSession(data, { since } = {}) {
     errorMessagesTruncated: allErrorMessages.length > errorMessages.length,
     repeats: repeats.sort((a, b) => b.count - a.count).slice(0, 12),
     tokenPeaks,
-    slowest,
+    slowest: Array.isArray(data.slowest) ? data.slowest : slowest,
     codegraphCalls,
   };
 }
@@ -403,8 +459,8 @@ function main() {
   const shellDir = shellIndex >= 0 ? argv[shellIndex + 1] : undefined;
   const data = parseSessionExport(readFileSync(resolve(file), "utf8"));
   const summary = summarizeSession(data, { since });
-  const sessionStart = Number(data.info?.time?.created);
-  const sessionEnd = Number(data.info?.time?.updated);
+  const sessionStart = Number(data.info?.time?.created ?? data.session?.time?.created);
+  const sessionEnd = Number(data.info?.time?.updated ?? data.session?.time?.updated);
   const shellSince = Number.isFinite(since)
     ? since
     : Number.isFinite(sessionStart)
@@ -414,7 +470,10 @@ function main() {
   const shellCalls = collectShellCallWindows(data, {
     since: Number.isFinite(since) ? since : 0,
   });
-  const shellToolCount = summary.byName?.shell ?? 0;
+  const shellToolCount = ["shell", "pwsh", "PowerShell", "bash"].reduce(
+    (n, name) => n + (summary.byName?.[name] ?? 0),
+    0,
+  );
   if (shellToolCount === 0) {
     summary.shellCommands = [];
     summary.shellMatch = {
