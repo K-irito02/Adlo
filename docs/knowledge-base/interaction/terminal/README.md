@@ -1,6 +1,6 @@
 # Interaction / terminal
 
-终端面板的修复经验（现行 libghostty-vt 架构见 [terminal.md](../../../architecture/features/terminal.md)；下列 xterm 记录为迁移前历史经验）。
+终端面板的修复经验（现行 libghostty-vt 架构见 [终端架构](../../../architecture/current/terminal.md)；下列 xterm 记录为迁移前历史经验）。
 
 ## 文件
 

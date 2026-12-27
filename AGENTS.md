@@ -32,7 +32,7 @@
 
 **开工铁律：** 改任何文件前，先输出该技能 §2 的 `[ENV]` 快照并经用户选定工作树（`pnpm --dir adlo run worktree:env`）。新工作树先跑 `pnpm --dir adlo run setup:worktree`（hooks + CodeGraph 索引）。
 
-**跨工作树对齐**：分支提交/对齐后跑 `local-docs:sync` / `skills:worktrees:sync`，并用 `check:local-docs` / `check:skills-worktrees` 校验（未提交的 tracked 技能改动会报冲突）；详见 [skill-updates.md](./docs/development/skill-updates.md)。
+**跨工作树对齐**：分支提交/对齐后跑 `local-docs:sync` / `skills:worktrees:sync`，并用 `check:local-docs` / `check:skills-worktrees` 校验（未提交的 tracked 技能改动会报冲突）；详见 [skill-updates.md](docs/development/skills.md)。
 
 ## 问题排查与调试
 
@@ -84,4 +84,4 @@
 - [parallel-branch-development](.agents/skills/parallel-branch-development/SKILL.md) / [run-project-surfaces](.agents/skills/run-project-surfaces/SKILL.md) / [root-cause-to-close](.agents/skills/root-cause-to-close/SKILL.md) — 并行开发 / 双端启动 / 根因排查与收尾
 - [RULES.md](./RULES.md) / [SKILLS.md](./SKILLS.md) — 规则 / 技能索引
 - [GLOSSARY.md](./GLOSSARY.md) — 术语；[CONTEXT.md](./CONTEXT.md) — 架构；[RELEASE-CHECKLIST.md](./RELEASE-CHECKLIST.md) — 发布清单
-- [project-engineering-constraints.md](./docs/development/project-engineering-constraints.md) · [adding-an-ipc-domain.md](./docs/development/adding-an-ipc-domain.md) · [knowledge-base/README.md](./docs/knowledge-base/README.md) · [session-evidence.md](./docs/agents/session-evidence.md) — 工程约束 / IPC 接线 / 经验教训 / 会话证据与已运行实例取证
+- [project-engineering-constraints.md](docs/development/constraints.md) · [adding-an-ipc-domain.md](./docs/development/adding-an-ipc-domain.md) · [knowledge-base/README.md](./docs/knowledge-base/README.md) · [session-evidence.md](./docs/agents/session-evidence.md) — 工程约束 / IPC 接线 / 经验教训 / 会话证据与已运行实例取证

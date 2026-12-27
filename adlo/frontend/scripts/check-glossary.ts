@@ -26,7 +26,7 @@ const ALLOW_MARKER = 'glossary-allow';
 const ENFORCED_SOURCES = [
   { root: path.join(here, '../src'), extensions: ['.ts', '.tsx'] },
   { root: path.join(repoRoot, 'docs/operations'), extensions: ['.md'] },
-  { root: path.join(repoRoot, 'docs/architecture'), extensions: ['.md'] },
+  { root: path.join(repoRoot, 'docs/architecture'), extensions: ['.md'], exclude: ['reviews'] },
   { root: path.join(repoRoot, 'adlo/crates'), extensions: ['.rs'] },
   { root: path.join(repoRoot, 'adlo/src-tauri'), extensions: ['.rs'] },
 ];
@@ -128,15 +128,18 @@ function enforcedTerms(): string[] {
   return [...terms];
 }
 
-function walk(dir: string, extensions: string[]): string[] {
+function walk(dir: string, extensions: string[], exclude: string[] = []): string[] {
   if (!fs.existsSync(dir)) {
     return [];
   }
   const out: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (exclude.includes(entry.name)) {
+      continue;
+    }
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      out.push(...walk(full, extensions));
+      out.push(...walk(full, extensions, exclude));
       continue;
     }
     if (extensions.includes(path.extname(entry.name))) {
@@ -149,7 +152,7 @@ function walk(dir: string, extensions: string[]): string[] {
 const enforced = enforcedTerms();
 if (enforced.length > 0) {
   for (const source of ENFORCED_SOURCES) {
-    for (const file of walk(source.root, source.extensions)) {
+    for (const file of walk(source.root, source.extensions, source.exclude)) {
       const content = fs.readFileSync(file, 'utf8');
       content.split(/\r?\n/).forEach((line, index) => {
         if (line.includes(ALLOW_MARKER)) {

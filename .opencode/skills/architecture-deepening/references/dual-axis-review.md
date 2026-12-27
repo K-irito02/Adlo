@@ -86,7 +86,7 @@
 
 - 轮次目录 `docs/architecture/reviews/<date>-<slug>/`（`architecture-review.html`、`README.md`、`plan.md`）是入库归档产物，不删除；HTML 快照不回改历史结论。
 - Phase 4 **执行了双轴审查**时，P6 必须归档最新 R1 / R2 报告：
-  1. `node adlo/scripts/archive-review-reports.mjs --progress <docs/architecture/deepening/YYYY-MM/progress-*.md> --cleanup`：把 `.review-diffs` 最新报告复制到 `docs/architecture/deepening/<YYYY-MM>/reviews/<progress-stem>/`（含 `scopes.json`），校验格式与归档完整性后清理 `.review-diffs`。
+  1. `node adlo/scripts/archive-review-reports.mjs --progress <docs/architecture/deepening/current/<round>/progress-*.md> --cleanup`：把 `.review-diffs` 最新报告复制到 `docs/architecture/reviews/<progress-stem>-deepening/reviews/<progress-stem>/`，清单为同轮目录下的 `scope-manifest.json`；校验格式与归档完整性后清理 `.review-diffs`。
   2. `node adlo/scripts/check-review-gate.mjs --phase p6 --progress <progress.md>`：必须返回 OK；归档目录由进度文件所在目录推导，不写死 `root-cause-to-close`。
 - **不得**以「`.review-diffs` 里没有报告」为由跳过已执行审查的归档；只有本轮确实未执行双轴审查（例如仅单点小改且未启动 Phase 4）时，才在进度文件写「未执行双轴审查 + 原因」，且不伪造报告。
 - 发现文档漂移 / 需同步术语 ADR 时写入 Phase 5 待办台账（进度文件），不进代码需修复项；审查相关的代码修复与文档同步分开提交。

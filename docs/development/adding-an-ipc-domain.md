@@ -1,77 +1,30 @@
-# 新增一个 IPC 域（端到端清单）
+# 新增 IPC 域
 
-> 用途：新增一个跨 Rust / 四端桥接 / store / UI 的功能域时，按本清单逐项接线，避免「只接了 Tauri、浏览器模式空白」这类返工。
-> 先例：`dsh`、`opencode`、`env`、`storage` 四个业务域；桌面壳独有域见 `mediaSession`（系统媒体卡片）。
->
-> 媒体预览先例：`workspace.mediaSource` 只做 HEAD 探测并返回 Range URL，内容由 `GET /workspace/media` 流式读取——**不再有** `read-media` / base64 命令。新增媒体类 IPC 时不要回到整文件字节通道。
+按功能从后端到界面接线；共享形状和规则归 [桥接规则](../../.agents/rules/bridge-four-implementation-pattern.md)、[壳层边界](../../.agents/rules/tauri-shell.md)与 [工程约束](constraints.md)。本清单用 `env`、`storage`、媒体预览与 `mediaSession` 作不同策略的入口，实际类型以现有代码为准。
 
-## 1. Rust 侧
+## 后端与接口
 
-- [ ] 业务逻辑落在独立 crate（如 `crates/harness-version`），不写进 handler。
-- [ ] `crates/server/src/handlers/<domain>.rs`：只做参数解析、状态读取、错误映射；返回 `Result<serde_json::Value, AppError>`。
-- [ ] `handlers/mod.rs` 注册模块；`router.rs` 注册路由（`POST /<domain>/<action>` 为主）。
-- [ ] 需要跨请求状态的，加到 `ServerState` 并在 `engine.rs` 与 `test_util.rs` 两处初始化。
-- [ ] 只有壳层独有能力（窗口/对话框/原生 API）才加 `#[tauri::command]`，并登记 `src-tauri/permissions/digital-life.toml` 与 `capabilities/*.json`；纯业务一律走 HTTP 路由。
-  - 例：`workspace_open_in_default_app`（系统默认程序打开）是壳体能力；浏览器预览由 `preview-bridge` 覆盖为 `/system/open-file`（dev 预览服务），不落 `NOT_SUPPORTED` 兜底。
-  - 例：`media_session_update` / `media_session_clear` / `browser_media_control_tab` 是 Windows 壳层能力（Rust SMTC），域接口用 `supported: boolean` 让浏览器模式回落到 `navigator.mediaSession`；四端仍必须接线（不支持端返回 `supported:false` + no-op），且事件（如 `digital-life://browser-media-state`）要在 `tauri-bridge` 订阅、`preview/mock` 显式 no-op。
+- [ ] 业务放独立领域包，由 handler 做解析/状态/错误映射。启动服务端时注册模块、路由与所需共享状态（含测试初始化），不把业务塞进 Tauri 壳。加接口前确认是业务 HTTP/WS 还是壳层独有的窗口/系统动作；不是每个 Command 都需要一份独立 HTTP 路由。
+- [ ] 独有桌面操作以类型化 `#[tauri::command]` 暴露，更新权限清单与 capability 引用；底层输入、范围与返回类型明确。允许的 `Error` 编码与前端翻译分开。新形状跨 Rust/TS 时维护规范中的序列化镜像和测试。
+- [ ] 媒体读取用**按需流/受控 URL 并支持 Range**；不要把整份文件换回 base64 同步 IPC。浏览器无此系统能力时仍给用户可理解的结果，不以“只看旧 UI 路径”忽略可用性。
+- [ ] `frontend/src/shared/ipc/<domain>.ts` 声明接口与结果；经 [统一导出](../../adlo/frontend/src/shared/ipc/index.ts)及 [DigitalLifeBridge](../../adlo/frontend/src/shared/ipc/digital-life.ts)接线。现有方法之间可复用 DTO；写失败结构不引入第二个返回标准。
 
-## 2. 前端契约
+| 策略 | 形状要求 |
+| --- | --- |
+| Tauri / HTTP | 系统域走 `invoke()`，业务域可继承 `createHttpBridge()` 的 HTTP 实现；有单独错误包装的路径不跳过 |
+| Preview | HTTP 可达用真实服务；保留已规约的显式覆盖和失败状态。可以回退 mock 的域，不等于 `app`、终端或存储重启都可假成功 |
+| Mock | 覆盖真实形状及可控成功/失败；不依赖后端是测试能力，不冒充已验证其他模式的正确性 |
+| 仅桌面能力 | 返回 `supported: false` 并 no-op；例如 SMTC 的控制回到浏览器页面的 `navigator.mediaSession`。原生事件要有相应订阅与无能力端处理，不能只实现按钮函数 |
 
-- [ ] `frontend/src/shared/ipc/<domain>.ts`：定义返回值类型与 `XxxBridge` 接口；每个方法写清 `@command` / `@see` 指向对应两端实现。
-- [ ] `shared/ipc/index.ts` 增加 `export *`。
-- [ ] `shared/ipc/digital-life.ts` 的 `DigitalLifeBridge` 增加该域字段。
-- [ ] 若与既有域共享形状（如版本状态），在注释里写明复用理由；迁移时再抽通用类型。
+## 从状态到用户反馈
 
-## 3. 四端实现（缺一即双端不一致）
+- [ ] 只有跨组件共享的内容进 [Store](../../adlo/frontend/src/app/stores/slicedStore.ts) 与 [类型](../../adlo/frontend/src/app/stores/StoreState.ts)；局部 UI 留组件。跨切片动作接入现有调度，读取/取消/错误使用所属 store 的状态和代际，持久字段登记 [中心登记表](../../adlo/frontend/src/app/stores/persisted/registry.ts)。按工作区删除同其键控子表一起处理。
+- [ ] 在 `features/<domain>/` 实现；特权通过桥接而非直接依赖后端包。`supported` 之外的动态 UI 分支只限规则批准。按钮的进行中/禁用态、空态、键盘、主题和双端表现一起实现。
+- [ ] 新增设置组时，同步导航/设置组件注册、重置清单与组级 diff、索引锚点，确保“恢复默认”、只读来源和页内搜索看到的是同一组。组索引位置见 [设置源码](../../adlo/frontend/src/app/components/settings)与对应测试，别只改 nav。
+- [ ] 新域用中英成对字典并在两侧入口导出；复用 `useTCopy` 的能力，错误码走后端/桥接，UI 呈现本地化文本。运行仓库的 i18n 检查；增加语言、日期格式时同步 locale 能力。
 
-- [ ] `httpBridge.ts`：真实 HTTP 调用（浏览器/预览）。
-- [ ] `tauri-bridge/tauri-<domain>.ts` + `tauri-bridge/index.ts`：桌面端委托 http 域。
-- [ ] `mock/mock-<domain>.ts` + `mock-bridge.ts`：纯前端可用的假实现（含成功/失败路径）。
-- [ ] `preview-bridge/index.ts`：按域选择 `preferHttpWhenReachable` 或 mock-only，并在注释里说明选择理由。
+## 变更现有共享形状与测试
 
-## 4. Store 与状态
-
-- [ ] 共享状态才进 store：`app/stores/slices/<domain>Slice.ts` + `actions/<domain>Actions.ts`。
-- [ ] 注册到 `slicedStore.ts`、`StoreState.ts`；需要持久化的字段登记到 `persisted/registry.ts`。
-- [ ] 只在单个组件使用的状态留在组件内，不建 slice。
-
-## 5. UI 与设置面板
-
-- [ ] 功能目录放 `app/features/<domain>/`；组件不直接 import `@adlo/kernel`（从 `@shared/ipc` 取）。
-- [ ] 若进设置面板：`SettingsGroupId`、`settingsGroups.ts`、`SETTINGS_COMPONENTS`、组级重置流程、搜索锚点五处同时接线。
-- [ ] 锚点用 `anchorFor(group, sub)`；新增分组后跑 `settingsSearchAnchors` 与 `SettingsPanel` 测试。
-
-## 6. 文案
-
-- [ ] `i18n/zh-CN/<domain>.ts` 与 `en-US/<domain>.ts` 成对新增，并在两侧 `index.ts` 展开。
-- [ ] 跑 `pnpm --dir adlo/frontend run check:i18n`（键必须完全对齐）。
-- [ ] 同步更新 `i18n/__tests__/keys.test.ts` 的关键键清单（若该域有关键文案契约）。
-
-## 7. 测试与契约
-
-- [ ] 服务端：handler 级测试（非法 body、缺参数、成功路径）。
-- [ ] 桥接：至少一条四端形状一致的测试（参照 `shared/ipc/__tests__/storage-parity.test.ts`）。
-- [ ] 组件：注入假桥，断言用户可见行为，不测内部实现。
-- [ ] 跨语言契约：固定 JSON 夹具 + Rust 序列化断言 + TS `satisfies` 断言（参照 `fixtures/harness-version-status.json`）。
-
-## 8. 扩展现有共享契约（以 `AppInfo` 为例）
-
-新增字段/类型时，除本清单外还要同步以下位置；漏一处会在运行时变成 `undefined` 或让测试 fixture 大面积报错。
-
-- [ ] Rust 类型：`crates/types/src/types/config.rs`（可选字段带 `#[serde(default)]`）
-- [ ] 序列化契约：`crates/types/src/types/mod.rs` 的 `app_info_serializes` 断言新字段
-- [ ] kernel 构造：`crates/kernel/src/app_info.rs::build` 的签名与调用方
-- [ ] 桌面壳填充：`src-tauri/src/commands/app.rs::build_app_info`
-- [ ] 浏览器填充：`crates/server/src/handlers/app.rs`（`get_info` 与 `update_preferences` 两处）
-- [ ] 前端镜像：`frontend/src/kernel/types.ts`
-- [ ] mock / preview 快照：`frontend/src/mock/**`、`frontend/src/preview-bridge/**`
-- [ ] 测试 fixture：优先用 `frontend/src/test-fixtures/appInfo.ts` 的 `createAppInfo({...})`，不要再复制整份 `AppInfo`
-- [ ] 契约测试：Rust 序列化 + server 路由 + 前端行为各一条
-
-## 常见漏项
-
-- 只加 httpBridge，忘记 mock/preview → 浏览器模式报「不支持」。
-- 只加前端类型，忘记 `digital-life.ts` → `window.digitalLife.<domain>` 类型缺失。
-- 设置组加了导航，忘记 `SETTINGS_COMPONENTS` → 点进去空白。
-- 新增分组后忘记 `RESETTABLE_GROUPS` / `getGroupResetPatch` 的差集约束 → 顶部「恢复全部默认」判定失真。
-- 改了 Rust 序列化字段，没同步 TS 形状 → 运行时 `undefined`（契约测试可拦）。
+- [ ] 对已有 DTO（如 `AppInfo`）新增字段时，要追踪 Rust 类型和序列化断言、内核构造/壳与服务端填充、TS 镜像、Mock/Preview 快照及测试工厂。测试工厂用 `createAppInfo` 而非复制整份夹具；字段缺失的 case 仍验证真实形状。
+- [ ] 后端测试覆盖非法载荷、缺参/权限、成功路径；桥接测试确认同一数据形状，组件通过注入假桥断言行为与失败路径；序列化/跨语言夹具另外验证两端一致。参照 [IPC 契约测试位置](../../adlo/frontend/src/shared/ipc)和 [源码测试模式](../analysis/adlo/patterns/testing.md)。
+- [ ] 跑定向测试，再验证受影响的真实应用入口；最终按 [质量门禁](../../.agents/rules/quality-gates.md) 的本地增量要求收口。常见漏项：类型声明了却未汇集/挂载、HTTP 有路由但 Preview 没选择策略、设置可导航却没有组件或重置接线、Rust 改了而 TS/Mock 仍是旧形状。复用时首先查这四处，再查行为回归。

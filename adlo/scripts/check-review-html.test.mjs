@@ -53,6 +53,8 @@ function reviewDom(frames, { lightbox = true } = {}) {
 test("parseArgs reads the report path and optional flags", () => {
   assert.deepEqual(parseArgs(["report.html"]), {
     reportPath: "report.html",
+    reports: ["report.html"],
+    all: false,
     screenshot: "",
     browser: "",
     budgetMs: 30000,
@@ -70,6 +72,8 @@ test("parseArgs reads the report path and optional flags", () => {
     ]),
     {
       reportPath: "report.html",
+      reports: ["report.html"],
+      all: false,
       screenshot: "shot.png",
       browser: "chrome.exe",
       budgetMs: 25000,
@@ -79,7 +83,8 @@ test("parseArgs reads the report path and optional flags", () => {
   assert.equal(parseArgs(["report.html", "--budget-ms=12000"]).budgetMs, 12000);
   assert.throws(() => parseArgs(["report.html", "--budget-ms", "0"]), /--budget-ms/);
   assert.throws(() => parseArgs(["report.html", "--unknown"]), /unknown argument/);
-  assert.throws(() => parseArgs(["a.html", "b.html"]), /unexpected extra arguments/);
+  assert.deepEqual(parseArgs(["a.html", "b.html"]).reports, ["a.html", "b.html"]);
+  assert.equal(parseArgs(["--all"]).all, true);
 });
 
 test("analyzeReviewDom accepts rendered Mermaid blocks wrapped in interactive frames", () => {

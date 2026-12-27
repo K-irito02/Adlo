@@ -15,8 +15,8 @@ agent_created: true
 ## 0. 入口与通用协议
 
 - 尚未完成本会话工作树自检时，先按 `parallel-branch-development` 输出 `[ENV]` 并确认工作树 / 分支；一分支 = 一工作树 = 一会话。
-- **台账（候选唯一来源）：** `docs/architecture/deepening/BACKLOG.md` —— 域覆盖表 + 机会台账（`B-<n>`）。Phase 1 先读它再定范围；Phase 5 强制回写状态。**不要**跳过台账现场发明候选。
-- **进度文件（唯一真实来源）：** 复制 `docs/architecture/deepening/_template.md` 到 `docs/architecture/deepening/YYYY-MM/progress-YYYY-MM-DD-HHmmss.md`（不共用 `docs/root-cause-to-close/`）；每个选中机会记为一个事项（决策、规格/工单、接缝、性能/资源证据、审查报告、P5 结论）。每阶段完成立即落盘，压缩前确认；状态 `待处理 → 进行中 → 待用户确认 → 已完成`，`已完成` 仅在用户确认后标。
+- **台账（候选唯一来源）：** `docs/architecture/reviews/reusable-ledger.md` —— 域覆盖表 + 机会台账（`B-<n>`）。Phase 1 先读它再定范围；Phase 5 强制回写状态。**不要**跳过台账现场发明候选。
+- **进度文件（唯一真实来源）：** 复制 `docs/architecture/reviews/_template.md` 到 `docs/architecture/deepening/current/<round>/progress-YYYY-MM-DD-HHmmss.md`（不共用 `docs/root-cause-to-close/`）；每个选中机会记为一个事项（决策、规格/工单、接缝、性能/资源证据、审查报告、P5 结论）。每阶段完成立即落盘，压缩前确认；状态 `待处理 → 进行中 → 待用户确认 → 已完成`，`已完成` 仅在用户确认后标。
 - **提问 / 报告协议：** 按 `root-cause-to-close` §2.2——正文先完整输出分析 / 报告 / 对照表，再按 grilling 轮次（设计树 / frontier / 编号问题 + `➡️` 推荐答案）提问；禁止纯卡片轮次。事实自己查，只把决策交用户；脱敏按 §2.3。
 - **不适用：** 普通 Bug 根因排查用 `root-cause-to-close`；琐碎改动不走本技能。
 
@@ -28,8 +28,8 @@ agent_created: true
 | `references/dual-axis-review.md` | 双轴定义、全部审查维度、派发/报告契约与循环门控 | Phase 4 派发前 |
 | `../root-cause-to-close/references/matt-flow.md` | Matt Pocock 流程路由（`ask-matt` 浓缩） | Phase 3 |
 | `../root-cause-to-close/references/review-brief.md` | 共享基线：仓库规约、气味基线、专项检查、判断项、报告契约 | Phase 4 |
-| `docs/architecture/deepening/BACKLOG.md` | 加深机会台账：域覆盖表 + `B-<n>` 机会（状态 / 锚点 / 强度） | Phase 1 / 5 |
-| `docs/architecture/deepening/_template.md`、`docs/architecture/reviews/<date>-<slug>/` | 本技能独立进度模板与轮次报告 | 全程 |
+| `docs/architecture/reviews/reusable-ledger.md` | 加深机会台账：域覆盖表 + `B-<n>` 机会（状态 / 锚点 / 强度） | Phase 1 / 5 |
+| `docs/architecture/reviews/_template.md`、`docs/architecture/reviews/<date>-<slug>/` | 本技能独立进度模板与轮次报告 | 全程 |
 | `references/phase5-6-closeout.md` | 自包含 Phase 5 十类文档同步 / Phase 6 清理、归档与总结 | Phase 5–6 |
 | `../codebase-design/SKILL.md`、`DEEPENING.md`、`DESIGN-IT-TWICE.md` | 深模块词汇、依赖类别、接缝纪律、接口双设计 | Phase 1 / 3 |
 
@@ -49,7 +49,7 @@ agent_created: true
 **先读：** `references/scan-and-html.md`、`../improve-codebase-architecture/SKILL.md`、`../codebase-design/SKILL.md`；`GLOSSARY.md`、`docs/adr/README.md`、`docs/agents/domain.md`、`docs/agents/agent-products.md`（单行生成物与 shell 陷阱）、相关 `.agents/rules/` 与 `docs/knowledge-base/`。用 `codegraph-knowledge-graph` 查符号/调用链/影响面；字面量用 `grep`。
 
 1. **定范围（台账优先，不从 git 热点起手）：**
-   - 先读 `docs/architecture/deepening/BACKLOG.md`：`open` 项（按强度 × 域覆盖排序）与「域覆盖表」里最冷的 2 个域。
+   - 先读 `docs/architecture/reviews/reusable-ledger.md`：`open` 项（按强度 × 域覆盖排序）与「域覆盖表」里最冷的 2 个域。
    - 顺序：用户点名方向 > 台账 `open` top 3 > 最冷 2 域。`git log` 只用于两件事：给已落地候选做**回归核对**、给冷区挑**入口文件**（统计用 `git log --format= --name-only <range>`，不用无过滤 `git show` / `git log -p`）。
    - **冷却**：台账里最近 2 轮 `landed` 的模块，本轮不出新卡；除非有回归证据（失败测试 / 遥测 / 用户报告），并在进度文件写明证据。
    - **门槛（显著性）**：新卡至少满足一条——删 ≥1 个 module 或 ≥80 行；有可测指标（墙钟 / 内存 / payload / IPC 次数）；解锁一个点名的用户能力。不达标记台账 `micro`，走 `root-cause-to-close` 或随手小修，不进深化轮。
@@ -71,7 +71,7 @@ agent_created: true
 
 1. **触发：** 候选 ≥2 且用户要对比时才生成 HTML；只有 1 项时跳过本阶段，直接进 Phase 3（仍在进度文件与轮次 README 记一句「单项，未出 HTML」）。生成时按 `references/scan-and-html.md` §6（硬性规范）在 `docs/architecture/reviews/<YYYY-MM-DD>-<slug>/` 写暗主题自包含 `architecture-review.html` + `README.md`（摘要、候选/状态表：未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）、范围与未覆盖、下一步）+ `plan.md`（执行顺序、完成定义、落地要点）；**不写系统临时目录**。打开报告并告知路径。
 2. 执行 §6 全部要求，核心：仅暗色、无亮色 fallback/切换；Mermaid `theme:"dark"` 暗色变量与暗色 `classDef`/自绘图示；每候选保留 Before/After 图（并排约 320px）、files `path:line`、Problem/Solution 各一句、Wins ≤6、强度 badge、依赖 tag、ADR/规则 callout，并必含 `用大白话说`（Problem/Solution 后，3–5 句、不用 module/seam/interface/depth 术语，讲清摩擦表现/代码原因/after 后变化）与 `after 之后，请这样验`（两列：影响的层面/功能；桌面/浏览器各走一遍——入口/操作/观察点、能给命令就给、覆盖正常路径 + 一条边界 + 双端差异）。
-3. 自检与索引：`pnpm --dir adlo run check:docs-links` 绿；`node adlo/scripts/check-review-html.mjs <report.html>` 确认 Mermaid 真 SVG、无 `Syntax error` 且逐块通过（见 `references/scan-and-html.md` §6）；暗色主题下确认对比度；更新 `docs/architecture/reviews/README.md` 轮次索引/「按能力域找候选」表；新目录首次出现时在 `docs/architecture/README.md` 的 `reviews/` 一节登记。
+3. 自检与索引：`pnpm --dir adlo run check:docs-links` 绿；`node adlo/scripts/check-review-html.mjs <report.html>` 确认 Mermaid 真 SVG、无 `Syntax error` 且逐块通过（见 `references/scan-and-html.md` §6）；暗色主题下确认对比度；更新 `docs/architecture/reviews/README.md` 轮次索引/「按能力域找候选」表（次轮入口在 `docs/architecture/README.md`）。
 4. 正文先给完整对照总表（编号/候选/类型/强度/性能资源影响/权衡风险/工作量）+ 报告路径 + Top recommendation；再按 §2.2 grilling 轮次让用户选择候选（子集 / 优先级 / 暂不处理），结果写进度文件与轮次 README 状态表，并把台账对应条目改 `scheduled` 或保持 `open`；此时不提接口方案。
 5. **Exit criteria：** （≥2 项时）HTML + README（+ `plan.md`）已生成并自检、打开；索引已更新；用户已选定候选（或明确停止）并落盘；台账状态已同步。
 
@@ -100,12 +100,12 @@ agent_created: true
 
 ## 5. Phase 5：文档同步（自包含）
 
-按 `references/phase5-6-closeout.md` §1：十类逐项表态记进度文件，涉术语 / ADR 调 `domain-modeling`，三目录同步与哈希，`docs:index` 更新 `docs/architecture/deepening/<月>/README.md`，加深决策与性能证据写入对应文档。
+按 `references/phase5-6-closeout.md` §1：十类逐项表态记进度文件，涉术语 / ADR 调 `domain-modeling`，三目录同步与哈希，`docs:index` 更新当前轮的归档索引，加深决策与性能证据写入对应文档。
 **台账回写（本阶段强制项）：** 本轮 `scheduled` → `landed @<commit>` / `rejected（理由）`；未入选保持 `open` 并更新「最近核验」；`open` 超 90 天 → `stale`；更新「域覆盖表」的最近扫描 / 结论；某域 `open=0` 且最近候选验证跑过 → 记 `sealed @<commit>` + 重开触发器（新需求 / ADR 变更、模块 churn > 20%、实测回归）。
 
 ## 6. Phase 6：清理与归档总结（自包含）
 
-按 `references/phase5-6-closeout.md` §2：先门禁后清理；Phase 4 已审时归档最新 R1/R2 到 `docs/architecture/deepening/<月>/reviews/<progress-stem>/` 并过 `check-review-gate --phase p6`（未审记原因，不伪造报告）；轮次目录 `docs/architecture/reviews/<date>-<slug>/` 不删；提交不 push，总结含双轴收口短语 / 性能证据 / 轮次路径 / 台账 open 数变化与封存域 / 工作树与推送状态。
+按 `references/phase5-6-closeout.md` §2：先门禁后清理；Phase 4 已审时归档最新 R1/R2 到结算轮次的 `reviews/<progress-stem>/` 并过 `check-review-gate --phase p6`（未审记原因，不伪造报告）；轮次目录不删；提交不 push，总结含双轴收口短语 / 性能证据 / 轮次路径 / 台账 open 数变化与封存域 / 工作树与推送状态。
 
 ## Red Flags（出现任一即停，回到对应阶段）
 

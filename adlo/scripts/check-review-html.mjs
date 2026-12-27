@@ -29,8 +29,8 @@ import { connectCdp, evaluate } from "./lib/cdp-client.mjs";
 const DEFAULT_BUDGET_MS = 30000;
 const MAX_BUFFER = 64 * 1024 * 1024;
 
-const USAGE =
-  "usage: node scripts/check-review-html.mjs <report.html> [--screenshot <png>] [--browser <path>] [--budget-ms <ms>]";
+const USAGE = `usage: node scripts/check-review-html.mjs [<report.html> ...] [--all] [--screenshot <png>] [--browser <path>] [--budget-ms <ms>]
+  --all: check the checked-in architecture-review.html reports in the architecture review archive`;
 
 function delay(ms) {
   return new Promise((resolve) => {
@@ -49,6 +49,8 @@ function readOptionValue(argv, index, flag) {
 export function parseArgs(argv) {
   const options = {
     reportPath: "",
+    reports: [],
+    all: false,
     screenshot: "",
     browser: "",
     budgetMs: DEFAULT_BUDGET_MS,
@@ -62,6 +64,8 @@ export function parseArgs(argv) {
     }
     if (arg === "--help" || arg === "-h") {
       options.help = true;
+    } else if (arg === "--all") {
+      options.all = true;
     } else if (arg === "--screenshot") {
       options.screenshot = readOptionValue(argv, i, arg);
       i += 1;
@@ -93,9 +97,7 @@ export function parseArgs(argv) {
       positional.push(arg);
     }
   }
-  if (positional.length > 1) {
-    throw new Error(`unexpected extra arguments: ${positional.slice(1).join(" ")}`);
-  }
+  options.reports = positional;
   options.reportPath = positional[0] ?? "";
   return options;
 }
@@ -799,19 +801,36 @@ async function runInteractiveCheck(browser, reportPath, budgetMs) {
   }
 }
 
+function discoverReports() {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  const archived = path.join(repoRoot, "docs", "architecture", "reviews");
+  const files = [];
+  for (const entry of fs.readdirSync(archived, { withFileTypes: true })) {
+    const candidate = path.join(archived, entry.name, "architecture-review.html");
+    if (entry.isDirectory() && fs.existsSync(candidate)) files.push(candidate);
+  }
+  return files.sort();
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
     console.log(USAGE);
     return;
   }
-  if (!options.reportPath) {
+  const inputs = options.reports.length ? options.reports : options.all ? discoverReports() : [];
+  if (!inputs.length) {
     console.error(USAGE);
     process.exit(1);
   }
-  const reportPath = path.resolve(options.reportPath);
-  if (!fs.existsSync(reportPath) || !fs.statSync(reportPath).isFile()) {
-    throw new Error(`report not found: ${reportPath}`);
+  if (options.screenshot && inputs.length !== 1) {
+    throw new Error("--screenshot requires exactly one report");
+  }
+  const reportPaths = inputs.map((report) => path.resolve(report));
+  for (const report of reportPaths) {
+    if (!fs.existsSync(report) || !fs.statSync(report).isFile()) {
+      throw new Error(`report not found: ${report}`);
+    }
   }
   const browser = options.browser ? path.resolve(options.browser) : resolveBrowserPath();
   if (!browser || !fs.existsSync(browser)) {
@@ -820,26 +839,34 @@ async function main() {
     );
     process.exit(2);
   }
-  const dom = renderDom(browser, reportPath, options.budgetMs);
-  const result = analyzeReviewDom(dom);
-  console.log(formatMetrics(result));
-  let interactive = null;
-  if (result.ok) {
-    interactive = await runInteractiveCheck(browser, reportPath, options.budgetMs);
-    console.log(formatInteractiveMetrics(interactive));
-  }
-  if (options.screenshot) {
-    const screenshot = captureScreenshot(browser, reportPath, options.screenshot, options.budgetMs);
-    console.log(`[check-review-html] screenshot=${screenshot}`);
-  }
-  const problems = [...result.problems, ...(interactive ? interactive.problems : [])];
-  if (!result.ok || (interactive && !interactive.ok)) {
-    for (const problem of problems) {
-      console.error(`[check-review-html] - ${problem}`);
+  let failures = 0;
+  for (const reportPath of reportPaths) {
+    console.log(`[check-review-html] ${path.relative(process.cwd(), reportPath)}`);
+    const dom = renderDom(browser, reportPath, options.budgetMs);
+    const result = analyzeReviewDom(dom);
+    console.log(formatMetrics(result));
+    let interactive = null;
+    if (result.ok) {
+      interactive = await runInteractiveCheck(browser, reportPath, options.budgetMs);
+      console.log(formatInteractiveMetrics(interactive));
     }
-    console.error(`[check-review-html] FAILED (${problems.length} problem(s))`);
-    process.exit(1);
+    if (options.screenshot) {
+      const screenshot = captureScreenshot(
+        browser,
+        reportPath,
+        options.screenshot,
+        options.budgetMs,
+      );
+      console.log(`[check-review-html] screenshot=${screenshot}`);
+    }
+    const problems = [...result.problems, ...(interactive ? interactive.problems : [])];
+    if (!result.ok || (interactive && !interactive.ok)) {
+      failures += 1;
+      for (const problem of problems) console.error(`[check-review-html] - ${problem}`);
+      console.error(`[check-review-html] FAILED (${problems.length} problem(s))`);
+    }
   }
+  if (failures) process.exit(1);
   console.log("[check-review-html] OK");
 }
 

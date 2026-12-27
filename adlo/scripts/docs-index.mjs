@@ -2,7 +2,7 @@
  * 进度索引生成器（root-cause-to-close 与 architecture-deepening 各自独立根）。
  *
  * 为什么需要：`docs/root-cause-to-close/<月>/README.md` 与
- * `docs/architecture/deepening/<月>/README.md` 的索引表此前由每个会话手动追加，
+ * `docs/architecture/deepening/current/<轮次>/README.md` 的索引表此前由每个会话手动追加，
  * 两条分支各加一行时会在同一位置产生冲突（2026-12-10 实测：本轮合并的冲突正是它，
  * 而解决冲突时既不能脚本写盘、`edit` 又需要逐字匹配整行 CJK）。
  *
@@ -18,7 +18,7 @@
  * 用法：
  *   node scripts/docs-index.mjs            # 重写所有月份索引
  *   node scripts/docs-index.mjs --check    # 只校验（CI/门禁用），不写盘
- *   node scripts/docs-index.mjs --month 2026-12 [--check]
+ *   node scripts/docs-index.mjs --month <轮次> [--check]
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -30,8 +30,16 @@ const repoRoot = path.resolve(scriptDir, "..", "..");
 /** 每个技能各用独立进度根与月份索引默认标题，互不混写。 */
 export const INDEX_ROOTS = [
   { dir: "docs/root-cause-to-close", title: "根因排查 / 收尾记录" },
-  { dir: "docs/architecture/deepening", title: "架构加深记录" },
+  { dir: "docs/architecture/deepening/current", title: "架构加深记录" },
 ];
+
+export function isDeepeningRoundProgress(progress, root = repoRoot) {
+  return (
+    path.dirname(path.dirname(path.dirname(progress))) ===
+      path.join(root, "docs", "architecture", "deepening", "current") &&
+    /^progress-\d{4}-\d{2}-\d{2}-\d{6}\.md$/.test(path.basename(progress))
+  );
+}
 
 const PROGRESS_PATTERN = /^progress-(\d{4}-\d{2}-\d{2})-(\d{6})\.md$/;
 const TABLE_HEADER = ["| 日期 | 进度文件 | 摘要 |", "| --- | --- | --- |"];
@@ -182,9 +190,9 @@ export function collectIndexProblems(monthDir, options = {}) {
   return problems;
 }
 
-function monthDirs(only) {
+function monthDirs(only, rootFilter = null) {
   const dirs = [];
-  for (const root of INDEX_ROOTS) {
+  for (const root of INDEX_ROOTS.filter((entry) => !rootFilter || entry.dir === rootFilter)) {
     const indexRoot = path.join(repoRoot, root.dir);
     if (!fs.existsSync(indexRoot)) {
       continue;
@@ -205,7 +213,12 @@ function monthDirs(only) {
       }
     }
   }
-  if (only && dirs.length === 0) {
+  if (only && dirs.length === 0 && rootFilter) {
+    dirs.push({
+      dir: path.join(repoRoot, rootFilter, only),
+      defaultTitle: `# ${only} ${INDEX_ROOTS.find((entry) => entry.dir === rootFilter)?.title ?? rootFilter}`,
+    });
+  } else if (only && dirs.length === 0) {
     dirs.push({
       dir: path.join(repoRoot, INDEX_ROOTS[0].dir, only),
       defaultTitle: `# ${only} ${INDEX_ROOTS[0].title}`,
@@ -220,7 +233,18 @@ function main() {
   const check = args.includes("--check");
   const monthFlag = args.indexOf("--month");
   const only = monthFlag >= 0 ? args[monthFlag + 1] : null;
-  if (only && !/^\d{4}-\d{2}$/.test(only)) {
+  if (only && !/^[a-z0-9][a-z0-9._-]*$/i.test(only)) {
+    console.error(`[docs-index] invalid --month: ${only}`);
+    process.exit(1);
+  }
+  const rootFlag = args.indexOf("--root");
+  const rootFilter = rootFlag >= 0 ? args[rootFlag + 1] : null;
+  if (rootFilter && !INDEX_ROOTS.some((entry) => entry.dir === rootFilter)) {
+    console.error(`[docs-index] invalid --root: ${rootFilter}`);
+    process.exit(1);
+  }
+  if (only && !rootFilter && !/^\d{4}-\d{2}$/.test(only)) {
+    // old month layout stays limited
     console.error(`[docs-index] invalid --month: ${only}`);
     process.exit(1);
   }
@@ -228,11 +252,15 @@ function main() {
   let failed = false;
   let written = 0;
   let unchanged = 0;
-  for (const { dir, defaultTitle } of monthDirs(only)) {
+  for (const { dir, defaultTitle } of monthDirs(only, rootFilter)) {
     if (!fs.existsSync(dir)) {
-      console.error(`[docs-index] missing month directory: ${path.relative(repoRoot, dir)}`);
-      failed = true;
-      continue;
+      if (!check && rootFilter) {
+        fs.mkdirSync(dir, { recursive: true });
+      } else {
+        console.error(`[docs-index] missing progress directory: ${path.relative(repoRoot, dir)}`);
+        failed = true;
+        continue;
+      }
     }
     if (check) {
       const problems = collectIndexProblems(dir, { defaultTitle });

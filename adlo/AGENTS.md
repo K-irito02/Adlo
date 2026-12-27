@@ -17,15 +17,15 @@
 | 门禁      | 唯一真源：[`.agents/rules/quality-gates.md`](../.agents/rules/quality-gates.md)。日常 `pnpm --dir frontend run check:changed`；合并/发布前 `pnpm run check:all`（含仓库卫生 `check:repo` 与前端 `check:full`）。全量必须先获用户批准；按 `parallel-branch-development` 技能合并/对齐分支时，其规定的 `check:all` 视为随合并请求预先批准 |
 | 凭据存储  | `crates/credential/`（keyring + 加密文件降级）                                                                                                                                                                                   |
 
-应用存储（Locator / 启动期迁移 Plan B / 设置组 Plan C）的实现参考见 [docs/architecture/core/storage-locations.md](../docs/architecture/core/storage-locations.md)；统一根、日志目录与 `ADL_STORAGE_LOCATOR_PATH` 落点也以该文为准。
+应用存储（Locator / 启动期迁移 Plan B / 设置组 Plan C）的实现参考见 [docs/architecture/core/storage-locations.md](../docs/architecture/current/storage.md)；统一根、日志目录与 `ADL_STORAGE_LOCATOR_PATH` 落点也以该文为准。
 
 ## 项目形态
 
 当前形态：**桌面应用宿主**（Rust + Tauri 2.x + React 19 WebView）。
 
-- 能力清单与实现落点：[system-overview.md](../docs/architecture/core/system-overview.md#已实现能力清单详细)（AGENTS 不复制清单，只保留边界与约束）。
-- 终端子系统文件地图与 PTY 生命周期：[terminal.md](../docs/architecture/features/terminal.md)。
-- 应用更新子系统文件地图：[update.md](../docs/architecture/features/update.md)。
+- 能力清单与实现落点：[system-overview.md](../docs/architecture/current/system-overview.md#分层与启动)（AGENTS 不复制清单，只保留边界与约束）。
+- 终端子系统文件地图与 PTY 生命周期：[terminal.md](../docs/architecture/current/terminal.md)。
+- 应用更新子系统文件地图：[update.md](../docs/architecture/current/update.md)。
 - 架构概念与文件落点：[CONTEXT.md](../CONTEXT.md)；并行 / 运行：技能 [parallel-branch-development](../.agents/skills/parallel-branch-development/SKILL.md)（唯一真源）；调试见 [调试工具](#调试工具) 与根 [root-cause-to-close](../.agents/skills/root-cause-to-close/SKILL.md)。
 - Tauri capability / internals 排查：[tauri-capability-window-webview-remote.md](../docs/knowledge-base/tauri-backend/tauri-capability-window-webview-remote.md)。
 - 测试计数不在此维护，运行 `pnpm run cargo:test` / `pnpm --dir frontend run test` 获取。
@@ -84,7 +84,7 @@ CSS 选择器/层叠/布局/主题变更：按 [desktop-ui-verification.md](../.
 
 **vendored 第三方源码**（整体拷贝 + 打补丁的 crate，如 `crates/fxtranslate`）：在 [scripts/vendored-crates.mjs](./scripts/vendored-crates.mjs) 登记目录并写 `VENDORED.md`（成员另登包名）；否则 `cargo clippy --all-targets` 会因上游自带 tests 编译失败。
 
-日志 CLI 与三个进程落点的完整说明见 [docs/development/log-system-manual.md](../docs/development/log-system-manual.md)；本表只列入口。
+日志 CLI 与三个进程落点的完整说明见 [docs/development/log-system-manual.md](../docs/development/logs.md)；本表只列入口。
 
 ## 问题排查规范
 
@@ -92,20 +92,20 @@ CSS 选择器/层叠/布局/主题变更：按 [desktop-ui-verification.md](../.
 
 ## 未发布阶段约束
 
-未发布阶段只保留当前数据格式；不保留旧版解析 / 版本迁移层或向后兼容重导出（发布后需先与用户确认）。完整约束见 [project-engineering-constraints.md](../docs/development/project-engineering-constraints.md)。
+未发布阶段只保留当前数据格式；不保留旧版解析 / 版本迁移层或向后兼容重导出（发布后需先与用户确认）。完整约束见 [project-engineering-constraints.md](../docs/development/constraints.md)。
 
 ## 文档入口
 
 - [README.md](./README.md) / [CONTRIBUTING.md](./CONTRIBUTING.md)
-- [system-overview.md](../docs/architecture/core/system-overview.md) · [docs/design-system/](../docs/design-system/) · [docs/operations/ui-manual/](../docs/operations/ui-manual/)（`check:repo` 校验选择器仍存在）
-- [storage-locations.md](../docs/architecture/core/storage-locations.md) · [docs/analysis/adlo/](../docs/analysis/adlo/)（ADL 源码地图）
-- [workspace-management.md](../docs/analysis/adlo/features/workspace-management.md) 的「右侧面板导航树结构（文件 / 变更）」与「右侧面板编辑器与差异编辑器」分层表 — 改 `FileNavigatorShell` / 文件树 / 变更树或 `CodeEditor` / `DiffViewer` 前先读，不要从 1000+ 行文件逐个 grep
+- [system-overview.md](../docs/architecture/current/system-overview.md) · [docs/design-system/](../docs/design-system/) · [docs/operations/ui-manual/](../docs/operations/ui-manual/)（`check:repo` 校验选择器仍存在）
+- [storage-locations.md](../docs/architecture/current/storage.md) · [docs/analysis/adlo/](../docs/analysis/adlo/)（ADL 源码地图）
+- [workspace-management.md](../docs/analysis/adlo/workspace.md) 的「右侧面板导航树结构（文件 / 变更）」与「右侧面板编辑器与差异编辑器」分层表 — 改 `FileNavigatorShell` / 文件树 / 变更树或 `CodeEditor` / `DiffViewer` 前先读，不要从 1000+ 行文件逐个 grep
 - 并行分支开发：[parallel-branch-development](../.agents/skills/parallel-branch-development/SKILL.md)（唯一真源）
 
 ## 磁盘空间管理
 
 - 第三方依赖 `debug=1` + `opt-level=1`；自有 crate 白名单保留 `debug=2`（`.cargo/config.toml`）。
-- **dev 实例状态不在 `target/`**：launcher 登记（`dev-instance.json`）、locator 指针与 adl-server 数据根在 `adlo/.adl-instance/`（gitignored）；**桌面壳数据根与 WebView2 profile 在 `%APPDATA%\<identifier>`**（`com.adlo.app` / `com.adlo.app.<worktree>`，含 `site-meta-cache.db`）。两处都不受 `cargo clean` 影响；旧工作树的 `target/adl-instance/` 会在首次清理时迁移过去。逐路径对照表见 [storage-locations.md](../docs/architecture/core/storage-locations.md#多工作树-dev-实例的磁盘落点排查用)。
+- **dev 实例状态不在 `target/`**：launcher 登记（`dev-instance.json`）、locator 指针与 adl-server 数据根在 `adlo/.adl-instance/`（gitignored）；**桌面壳数据根与 WebView2 profile 在 `%APPDATA%\<identifier>`**（`com.adlo.app` / `com.adlo.app.<worktree>`，含 `site-meta-cache.db`）。两处都不受 `cargo clean` 影响；旧工作树的 `target/adl-instance/` 会在首次清理时迁移过去。逐路径对照表见 [storage-locations.md](../docs/architecture/current/storage.md#同机实例的路径)。
 - **清理策略**：`target/debug` 超过 30 GB → `pwsh -NoProfile -File .cargo\clean-target.ps1`（保留 dev 状态；`-WhatIf` 干跑）。脚本先做进程预检，`adlo.exe` / `adl-server.exe` 被占用时退出码 2；确需连 dev 状态一起删，显式加 `-IncludeInstanceState`。
 - **跨工作树**：`pnpm run worktree:disk` 报告各槽体积、`cleaned`（距上次清理）与 `session`（active 会话占用；报告默认只扫描 `target/`，`node_modules` / `.adl-instance` 仅在 `--include-node-modules` / `--include-instance-state` 时测量，未测量显示 `—`）；`-- --only <branch,…> --clean` 只清理点名的工作树（默认只删 `target/`，`--include-node-modules` / `--include-instance-state` 才连依赖与 dev 状态；locked dev image 或他人**非 stale** active claim 时跳过，stale claim 只打印 NOTE 并被忽略；`--dry-run` 不扫描大小只打印待删目录名；`--force` 仅在用户明确批准后使用），清理事件追加到 `adlo/.adl-instance/clean-events.jsonl`。其余开关见 `-- --help`。注册表维护用 `pnpm run worktree:sessions`：`--reap` 把 stale active（默认阈值 24h，与注册表 stale 一致）收口为 paused，并顺带 `--purge`（默认删除 30 天前的 done / merged / paused 条目，active 永不删除；`--purge-after 90d` 调整阈值，`--dry-run` 预览）。stale 他人 active claim 不再阻塞 `worktree:env`、`worktree:session claim/check` 与磁盘清理，但不擅自修改他人注册表文件。
 - 所有删除均为**永久删除**：不进回收站/垃圾箱。

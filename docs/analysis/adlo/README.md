@@ -1,72 +1,18 @@
-# Adlo 源码地图 — 导航入口
+# Adlo 源码地图
 
-> 源码路径：`adlo/`
-> 版本：0.1.0 | 许可：MIT
-> 前端：React 19 + Vite + TypeScript | 后端：Rust + Tauri 2.x
->
-> **快照说明**：本目录为实现快照（只读索引），数字可能滞后；准确计数以源码实测为准（`slicedStore.ts`、`shared/ipc/`、`i18n/` 等），规范约束见 `.agents/rules/`。
+源码根是 [`adlo/`](../../../adlo/README.md)。本目录是面向查阅的分层导航，不追抄版本、数模块、依赖全表或每个符号；找到职责入口后按需展开。现行设计以 [架构说明](../../architecture/current/README.md)为准，规范以 [规则](../../../RULES.md)为准。
 
-## 使用指南
+| 我要找 | 入口 |
+| --- | --- |
+| 一个功能或文件的落点 | [Renderer](./frontend.md) · [Rust 入口](./rust-references.md) |
+| Store、三种桥接口、i18n、布局 | [状态与桥接](./frontend.md#状态与桥接) · [UI 与文案](./frontend.md#界面与文案) |
+| 工作区、Git、预览、编辑与导航 | [工作区与编辑器](./frontend.md#工作区与编辑器) · [工作区补充](./workspace.md) · [导航和 diff](./features/workspace-navigation-reference.md) |
+| 终端、浏览器、系统工具 | [Renderer 功能域](./frontend.md#功能簇) · [终端补充](./features/terminal-reference.md) · [浏览器补充](./features/browser-reference.md) |
+| 共享机制与测试写法 | [源码模式](./patterns/README.md) |
+| 如何验证、怎样核对证据 | [验证与边界](./operations.md) |
 
-本目录是 Adlo 源码的**结构化索引**，按渐进式披露设计：
+## 查阅约定
 
-| 层级 | 文件 | 何时阅读 |
-|------|------|----------|
-| **L0 快查** | [00-quick-reference.md](./00-quick-reference.md) | 需要快速定位某个功能的源文件路径 |
-| **L1 总览** | [01-project-overview.md](./01-project-overview.md) | 了解项目定位、技术栈、规模快照 |
-| **L1 架构** | [02-architecture.md](./02-architecture.md) | 理解双端架构、Crate 依赖、设计模式 |
-| **L1 包索引** | [03-package-index.md](./03-package-index.md) | 查阅任一个 crate/包/目录的职责 |
-| **L2 功能** | [features/](./features/) | 深入某个具体功能的实现细节 |
-| **L3 模式** | [patterns/](./patterns/) | 学习跨功能的编码模式和惯例 |
-
-### 阅读策略
-
-```
-需要找某个文件/功能？   → 00-quick-reference.md（Ctrl+F 搜索关键词）
-需要理解整体设计？     → 01 → 02 → 03（顺序阅读）
-需要参考某个功能实现？  → README（本页）→ 定位到 features/ 对应文件
-需要学习编码模式？     → patterns/
-```
-
-## 功能 → 文件快速映射
-
-| 想看什么 | 去哪个文件 |
-|----------|-----------|
-| Rust 后端所有 Crate 详解 | [features/rust-crates.md](./features/rust-crates.md)（22 个，以源码为准） |
-| 前端组件架构 | [features/frontend-structure.md](./features/frontend-structure.md) |
-| dsh 宿主集成（进程托管/版本管理/宿主渲染） | 中心多标签宿主 + `crates/webapp-host`、`crates/harness-version`、`crates/adl-hosted` |
-| 内置浏览器 WebView 管理 | [features/builtin-browser.md](./features/builtin-browser.md) |
-| Zustand Store 架构 | [features/store-architecture.md](./features/store-architecture.md) |
-| 终端系统（libghostty-vt 引擎 + 自建渲染器） | [features/terminal-system.md](./features/terminal-system.md)（历史 xterm 分析；现行见 [终端架构](../../architecture/features/terminal.md)） |
-| 工作区管理（多工作区 + Git） | [features/workspace-management.md](./features/workspace-management.md) |
-| Diff 查看器与 Patch 系统 | [features/diff-viewer.md](./features/diff-viewer.md) |
-| IPC 四端桥接模式 | [features/ipc-bridge.md](./features/ipc-bridge.md)（Tauri/preview/http/mock，`shared/ipc/` 数量以目录实测为准） |
-| Rust 编码模式 | [patterns/rust-patterns.md](./patterns/rust-patterns.md) |
-| React 编码模式 | [patterns/react-patterns.md](./patterns/react-patterns.md) |
-| Zustand 状态管理模式 | [patterns/zustand-patterns.md](./patterns/zustand-patterns.md) |
-| 测试模式 | [patterns/testing.md](./patterns/testing.md) |
-
-## 关键路径速记
-
-```
-ADL 源码根: adlo/
-
-Rust 后端:
-  crates/           → 22 个独立 crate
-  src-tauri/        → Tauri 入口 + 13 命令文件（12 领域 + mod.rs）
-  Cargo.toml        → 工作区配置
-
-前端:
-  frontend/src/app/
-    ├── features/   → 30 个功能域模块
-    ├── components/ → 通用组件（settings/terminal/drag/HintCard/UnderlineTabs）
-    ├── stores/     → Zustand（切片数以 slicedStore.ts 实测为准）
-    ├── hooks/      → 通用 Hook
-    ├── i18n/       → 国际化（25 领域 × 中英）
-    ├── regions/    → 布局区域（TitleBar/CenterPane/LeftSidebar/RightPanel）
-    └── commands/   → 命令注册表（defaultCommands.ts）
-  frontend/src/shared/ipc/ → IPC 域接口文件（数量以目录实测为准）
-  frontend/src/design-system/ → 设计系统（tokens.ts 真源）
-  frontend/src/styles/ → CSS 样式（tokens.css/themes.css + components/regions/ 分散文件）
-  frontend/src/preview-bridge/ → 浏览器模式桥接（12 个实现文件 + 入口 index.ts）
-```
+- 先按产品层或功能域定位，之后才进入文件、导出符号与调用路径。符号、调用链、影响面优先用 CodeGraph；字面量如 i18n key 或 CSS selector 用 grep；单文件才直接读源码。
+- 工具链、许可、兼容范围和入口版本以 [实现工作区说明](../../../adlo/AGENTS.md)与各包清单为准。JSON 描述符、生成类型和数据结构由源文件拥有，不复制到导航中。
+- [编码模式](./patterns/README.md)保存少量可复查的非平凡做法；“推荐”不是额外规则。终端的 xterm 历史来源见 [旧版终端版本](https://github.com/K-irito02/Adlo)，现行入口仍从本页定位，运行入口与持久化边界分别在 [终端设计](../../architecture/current/terminal.md) 与 [开发手册](../../development/guide.md)。

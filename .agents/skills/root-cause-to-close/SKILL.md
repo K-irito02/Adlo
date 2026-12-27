@@ -45,7 +45,7 @@ agent_created: true
 | `references/field-notes.md`               | 本仓实测依据、反例与代价                                               | 需要理解「为什么」时       |
 | `references/playwright-cli-experience.md` | 浏览器自动化经验                                                       | 用 `playwright-cli` 时     |
 
-> 流程中另引用 `docs/development/log-system-manual.md` §1（日志启动）与 `docs/root-cause-to-close/_template.md`（进度模板），按对应步骤读取；先读指针段落，需要细节再读全文。
+> 流程中另引用 `docs/development/logs.md` §1（日志启动）与 `docs/root-cause-to-close/_template.md`（进度模板），按对应步骤读取；先读指针段落，需要细节再读全文。
 
 ## 1. 范围与原则
 
@@ -148,7 +148,7 @@ agent_created: true
 
 加了日志 / 埋点必须产生一次日志再下结论；「加完即认为生效」不算验证。
 
-1. **按手册启动：** 读 `docs/development/log-system-manual.md` §1，用 CLI 加日志：桌面 `pnpm dev:tauri -- --log-level trace --terminal-log-mode multi`；浏览器 `pnpm dev:preview -- ...`；双端 `pnpm dev:both -- ...`。`--` 不可省；设过 `RUST_LOG` 先 unset（硬顶）。启动后先断言 `[ADL-LOG]` / `[ADL-CLI]` 行（session-only，重启即失效）。
+1. **按手册启动：** 读 `docs/development/logs.md` §1，用 CLI 加日志：桌面 `pnpm dev:tauri -- --log-level trace --terminal-log-mode multi`；浏览器 `pnpm dev:preview -- ...`；双端 `pnpm dev:both -- ...`。`--` 不可省；设过 `RUST_LOG` 先 unset（硬顶）。启动后先断言 `[ADL-LOG]` / `[ADL-CLI]` 行（session-only，重启即失效）。
 2. **触发（二选一）：**
    - A. 有自动化能力（优先环境内置 browser 工具，否则 `playwright-cli`；见 `references/playwright-cli-experience.md`）→ 自己驱动，复现后读最新日志断言。
    - B. 无能力 → 用户当「手」：给编号步骤（启动模式 → 打开地址 / 窗口 → 点击 → 看什么）并声明预期日志文件与标记；等用户回复「操作完成」后再读日志。

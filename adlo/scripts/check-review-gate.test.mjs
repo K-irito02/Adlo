@@ -14,11 +14,13 @@ import {
   extractP5LedgerItems,
   extractP5LedgerRows,
   filterEntriesByManifestScopes,
+  filterEntriesByScopes,
   findLatestProgressFile,
   hasP3P4Approval,
   latestR1Reports,
   latestSnapshotEntries,
   readArchiveScopes,
+  readReportEntries,
   readSnapshotEntries,
   scopesFromManifest,
 } from "./check-review-gate.mjs";
@@ -534,10 +536,41 @@ describe("snapshot freshness", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "adl-gate-archive-"));
     try {
       assert.equal(readArchiveScopes(dir).size, 0);
-      writeFileSync(path.join(dir, "scopes.json"), '{"scopes":["a","b"]}');
-      assert.deepEqual([...readArchiveScopes(dir)].sort(), ["a", "b"]);
+      const round = path.join(dir, "review", "deepening");
+      mkdirSync(round, { recursive: true });
+      writeFileSync(path.join(round, "scope-manifest.json"), '{"scopes":["a","b"]}');
+      assert.deepEqual([...readArchiveScopes(round)].sort(), ["a", "b"]);
+      writeFileSync(path.join(round, "scopes.json"), '{"scopes":["a","b"]}');
+      assert.deepEqual([...readArchiveScopes(round)].sort(), ["a", "b"]);
+      writeFileSync(path.join(dir, "scopes.json"), '{"scopes":["legacy"]}');
+      assert.deepEqual([...readArchiveScopes(dir)], ["legacy"]);
       writeFileSync(path.join(dir, "scopes.json"), "{ not json");
       assert.equal(readArchiveScopes(dir).size, 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads final deepening reports without abbreviating their phase and revision", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "adl-gate-archive-round-"));
+    try {
+      writeFileSync(path.join(dir, "deepening-round-r1-rev3-report.md"), "## 范围\n");
+      writeFileSync(path.join(dir, "deepening-round-r2-rev2-report.md"), "## 范围\n");
+      writeFileSync(path.join(dir, "progress-2026-12-17-190412.md"), "not a report");
+      const result = readReportEntries(dir, { deep: true });
+      assert.deepEqual(
+        result.map((entry) => entry.name),
+        ["deepening-round-r1-rev3.md", "deepening-round-r2-rev2.md"],
+      );
+      // Exact scope names must not admit a different name.
+      assert.equal(
+        filterEntriesByScopes(result, { r1: new Set(["unrelated-scope"]), r2: new Set() }).length,
+        0,
+      );
+      assert.equal(
+        filterEntriesByScopes(result, { r1: new Set(["deepening-round"]), r2: new Set() }).length,
+        1,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -547,7 +580,14 @@ describe("snapshot freshness", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "adl-progress-roots-"));
     try {
       const rcDir = path.join(dir, "docs", "root-cause-to-close", "2026-12");
-      const deepeningDir = path.join(dir, "docs", "architecture", "deepening", "2026-12");
+      const deepeningDir = path.join(
+        dir,
+        "docs",
+        "architecture",
+        "deepening",
+        "current",
+        "2026-12",
+      );
       mkdirSync(rcDir, { recursive: true });
       mkdirSync(deepeningDir, { recursive: true });
       const older = path.join(rcDir, "progress-2026-12-01-100000.md");

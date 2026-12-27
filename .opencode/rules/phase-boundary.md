@@ -9,14 +9,14 @@ alwaysApply: true
 
 - 架构底座：Rust + Tauri 2.x 桌面壳、SQLite 持久化、安全边界（capability 白名单）、双端一致（Tauri / 浏览器预览（http 优先）/ Mock 四端桥接）
 - 工作区：多工作区管理、文件树、大纲解析、搜索、Git 可视化、补丁预览/应用/回滚、快照
-- 终端：libghostty-vt 终端引擎 + 多窗格布局（均分/自由、四向分屏、恢复自动布局、自定义布局卡片）；详见 [terminal.md](../../docs/architecture/features/terminal.md)
+- 终端：libghostty-vt 终端引擎 + 多窗格布局（均分/自由、四向分屏、恢复自动布局、自定义布局卡片）；详见 [terminal.md](../../docs/architecture/current/terminal.md)
 - 编辑器：CodeMirror + 文件预览 + 差异查看器（inline/side-by-side）
 - 内置浏览器：Tauri WebView / iframe 双模式、标签/书签/历史/下载、站点元数据缓存
 - harness 宿主集成：进程托管、内嵌与系统版本管理、下载源/镜像配置、独立 WebView2 子窗口 / iframe 宿主渲染
 - 存储治理：统一路径解析 + 启动期迁移 + 设置面板存储组
 - 系统能力：剪贴板历史、系统监视器、CI 状态、GitHub 面板、凭据存储、i18n 国际化
 
-功能清单真源见 [docs/architecture/core/system-overview.md](../../docs/architecture/core/system-overview.md)。
+功能清单真源见 [docs/architecture/core/system-overview.md](../../docs/architecture/current/system-overview.md)。
 
 ## 受控变更（须遵循对应规则）
 

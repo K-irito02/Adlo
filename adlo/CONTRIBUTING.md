@@ -56,7 +56,7 @@ rustup target add x86_64-pc-windows-msvc
 
 ## Must-Sync Docs
 
-以下变更必须同步 `docs/architecture/*` 和必要的规划文档：
+以下变更必须同步 `docs/architecture/current/` 和必要的规划文档：
 
 - 技术栈变化（Cargo 依赖、Tauri 插件、前端依赖）
 - 桌面 E2E 脚手架或版本变化（`e2e/`、`e2e` feature、`@wdio/*` 与 `tauri-plugin-wdio*`）

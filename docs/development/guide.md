@@ -1,0 +1,54 @@
+# 开发操作手册
+
+命令默认在 `adlo/` 执行；从仓库根加 `pnpm --dir adlo ...`。运行锁定、最低硬件与工作树选择以 [根 README](../README.md)和 [并行分支技能](../../.agents/skills/parallel-branch-development/SKILL.md)为准；详细命令表在 [commands 规则](../../.agents/rules/commands.md)，不在这里另画一份。
+
+## 开发运行
+
+| 命令 | 用途与限制 |
+| --- | --- |
+| `pnpm run dev:tauri` | 真实桌面，WebView2 与 Tauri IPC；启动前查 [实例和占用](../../.agents/rules/commands.md#开发命令adlo) |
+| `pnpm run dev:preview` | Vite + 真实 `adl-server`，完整 app 域；验证浏览器行为 |
+| `pnpm run dev:browser` | Vite 的轻量前端迭代，可能无后端 app 域或多功能缺位，不能代替真实浏览器验证 |
+| `pnpm run dev:both` | 看两个窗口样式；浏览器 Vite 页只有回退能力，真实双端验证分开用上两项 |
+| `pnpm run dev:status` / `stop` | 定位/停止**本工作树**实例；先检查 PID/路径，不按同名进程误杀它人实例 |
+
+启动器把槽位标识、端口与后端地址约定成实例身份；不要抄端口或手工并行启动第二个共用数据的 server。本地资料是否应同步另由 [本地工作树](local-worktrees.md)决定。`--` 之后参数没有传递时不生效；长驻输出和重启使用规则入口（含 `--verbose`/日志文件提示），敏感令牌只在本地定位，不入文档。
+
+## 环境、日志与本地状态
+
+| 位置 | 入口 | 注意 |
+| --- | --- | --- |
+| 依赖模型/运行目录 | [环境依赖](../architecture/current/env-dependencies.md) | 已装、系统、受管来源与具体落点；开发 locator 不写正式数据根 |
+| 日志的开关、目录和动态开关 | [日志手册](logs.md) | CLI > `ADL_*` > config > 默认；`RUST_LOG` 是硬上限；debug 不同进程可能写不同 `.adl-logs` |
+| 现场排查 | [会话取证](../agents/session-evidence.md) | 先取实例与真实日志；UI 缓存只读查看器与 CDP 分开 |
+| 本地资料、参考仓 | [本地工作树](local-worktrees.md) | 跟踪项目内容与本地副本不同，不能同步全 `docs/`、忽略产物或凭据 |
+| DSH 状态卡与恢复 | [应用与宿主边界](../architecture/current/builtin-browser.md#宿主标签和导航) | 两个 harness 共用版本 UI，进程恢复是宿主行为 |
+| Git 恢复与冲突 | [工作区与检索](../architecture/current/workspace-and-retrieval.md#工作区git-与预览) 与 [合并技能](../../.agents/skills/finishing-a-development-branch/SKILL.md) | 诊断前先读当前操作的效果，不把失败归于陈旧版本 |
+
+运行环境检查遇到缺失、坏文件或网络失败时，按诊断标识定位来源；环境向导可重试，不跳过后伪造成功。测试/服务要隔离日志、数据和进程时先设置规定的变量及临时路径，再在结束时回收自己的实例。凭据/模型选择不归环境检测，所以模型引导行不计入就绪。
+
+## 测试、发布与源码定位
+
+- 日常优先受影响用例；`pnpm run check:changed:log -- --base HEAD` 是**本地**检查循环入口，按更改目录/类型进行；完成时跑规定的 `check:changed` 或合并前范围。完整 `check:all`/打包/发布属于用户批准的流程，先看 [质量门禁](../../.agents/rules/quality-gates.md)及执行范围。检查失败以实际日志定位原因，不跳过 hook。
+- 用 `pnpm run log:tail -- --file <路径> --grep <模式> --tail <行数>` 或日志读取工具；超长输出写文件后读尾，不靠进程未结束的输出判断失败。若工具作用域看不到 ignored 日志，直接读明确绝对路径。
+- 发布见 [发布技能](../../.agents/skills/adlo-release/SKILL.md)；更新机制与钩子见 [应用更新](../architecture/current/update.md)。测试用例应说明输入与验证目标，不把通过次数伪造成质量证明；结构化运行证据见[测试模式](../analysis/adlo/patterns/testing.md)。
+- 查代码优先 [CodeGraph](../../.agents/skills/codegraph-knowledge-graph/SKILL.md)（符号/调用链/影响面），字面量用 grep，单文件用 read。每工作树独立 `.codegraph/`；常规修改前按 [并行技能](../../.agents/skills/parallel-branch-development/SKILL.md) 检查树、占用和依赖。入口到源码的索引见 [源码地图](../analysis/README.md)。
+
+## 开发工具链维护
+
+pnpm / Corepack 的 pin 是包装器的行为契约，不是一次安装命令的快照。升级按以下顺序执行，每一步以实际命令结果决定是否继续：
+
+| 步骤 | 核对点 | 权威配置或操作 |
+| --- | --- | --- |
+| 目标与完整性 | 从目标 tag/版本读真实版本与 `dist.integrity`；用现有 pin 校验换算方法。Corepack 的 `sha512` 是 hex，不是原 base64 | 两处 `package.json` 的 `packageManager`；npm 元数据与 Corepack |
+| 双锁文件、依赖 | 仓库根与 `adlo/` 均做冻结安装；锁文件对不齐时只更新应有的 pnpm lock 区段，再冻结安装；pnpm 12 的 `packageManagerDependencies` 是新的前置 YAML 文档，分析器不能误读前段 | 两份现行 `pnpm-lock.yaml`、工作区生产脚本 |
+| 声明与版本文实 | `notices:generate` 后离线检查；只更新有效基线说明、同步规则镜像，旧实验/历史计划保留 | `thirdPartyNotices.generated.ts`、[规则镜像](../../.agents/rules/project-overview.md)、[声明说明](../analysis/adlo/operations.md#源码证据读法) |
+| 工作树兼容 | 锁文件段布局变化才需要改 `worktree-registry.mjs` 的 `depsState`，有匹配回归再判通过 | `worktree:env`、`check:repo`、[本地工作树](local-worktrees.md) |
+
+pnpm 12 的原生实现仍用既有命令、配置和 lock 概念；命令/锁文件的精确流程以 [pnpm 12 发布说明](https://pnpm.io/blog/whats-different-in-pnpm-12)和目标版本的官方发布页为准。升级后如环境工具报告 `deps: stale`，按脚本提示重装；不要凭缓存名删目录。提交和范围检查按 [贡献说明](../../adlo/CONTRIBUTING.md)与规则入口执行。
+
+## 技能与上下文治理
+
+- [技能维护与同步机制](skills.md)负责引入/更新第三方技能、overlay、三镜像和跨工作树补副本；当前命令及说明以工具可读输出为准。
+- 注入上下文按根说明、目录专页与自动应用规则计算，规则快照不直接写进架构页。预算和技能判定从[上下文治理](context.md)和 [门禁实现](../../adlo/scripts/check-context-budget.mjs)核实；改预算要显式评审，不把文档瘦身变相变成规则放宽。
+- 核对跨工作树变更要分“已提交的内容”与“本地副本”；本地同步工具不会替入口判断所有不可入库的文件。查看 [同步清单](local-worktrees.md#仓库内外的资料与核验步骤)和校验结果，再决定合并。

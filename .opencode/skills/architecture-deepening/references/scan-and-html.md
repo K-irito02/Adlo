@@ -87,10 +87,10 @@
 
 - **触发**：候选 ≥2 且用户要对比时才出报告；1 项直接进 Matt 流程（在进度文件与轮次 README 记「单项，未出 HTML」）。
 - 报告路径：`docs/architecture/reviews/<YYYY-MM-DD>-<主题 slug>/architecture-review.html`；单个自包含 HTML，**不要写进系统临时目录或仓库外**。
-- 进度与审查报告归档独立存放：进度在 `docs/architecture/deepening/YYYY-MM/progress-YYYY-MM-DD-HHmmss.md`（模板 `docs/architecture/deepening/_template.md`），Phase 4 报告在 `docs/architecture/deepening/YYYY-MM/reviews/<progress-stem>/`；不与 `docs/root-cause-to-close/` 共用。
+- 进行中进度在 `docs/architecture/deepening/current/<round>/progress-YYYY-MM-DD-HHmmss.md`（模板 `docs/architecture/reviews/_template.md`），待处理审查在其旁的 `reviews/`；结算后移入 `docs/architecture/reviews/<progress-stem>-deepening/`。不与 `docs/root-cause-to-close/` 共用。
 - 同目录 `README.md`：本轮摘要、候选与状态表（状态：`未开始 / 进行中（分支名）/ 已落地（提交）/ 已否决（ADR 或理由）`）、范围与未覆盖项、下一步。
 - 同目录 `plan.md`：执行顺序与理由、每项完成定义、各候选落地要点（作为后续 Spec 轴规格真源之一）。
-- 更新 `docs/architecture/reviews/README.md` 的轮次索引与「按能力域找候选」表；新目录首次出现时，在 `docs/architecture/README.md` 的 `reviews/` 一节登记。
+- 更新 `docs/architecture/reviews/README.md` 的轮次索引与「按能力域找候选」表；`docs/architecture/README.md` 只指向该统一入口。
 - 生成后打开给用户：Windows `start <path>`（或直接打开仓库路径）、macOS `open`、Linux `xdg-open`，并告知绝对路径 / 仓库相对路径。
 
 ### 暗主题（只提供暗色外观）

@@ -28,9 +28,9 @@
 | 入口技能 | `using-superpowers` — 对话开始时建立技能使用规范，要求任何回复（含澄清提问）之前先判断并调用相关技能 |
 | 调用方式 | `Skill` 工具，按技能的 `name` 字段调用（部分目录名与 `name` 不同，见 §4 摘要表的「调用名」列） |
 | 安装记录 | `.agents/.skill-lock.json` 是第三方技能的 manifest：GitHub 来源、安装路径与上游 tree hash；项目自建技能是目录中不在 lock 里的那些 |
-| 更新工具 | `pnpm --dir adlo run skills:<audit\|apply\|mirror\|lock\|docs\|verify>`；`apply` / `restore` 自动输出逐文件变更清单并写差异报告到 `adlo/.adl-instance/skill-updates/`；完整流程、报告格式与必须向用户汇报的内容见 [docs/development/skill-updates.md](./docs/development/skill-updates.md) |
+| 更新工具 | `pnpm --dir adlo run skills:<audit\|apply\|mirror\|lock\|docs\|verify>`；`apply` / `restore` 自动输出逐文件变更清单并写差异报告到 `adlo/.adl-instance/skill-updates/`；完整流程、报告格式与必须向用户汇报的内容见 [docs/development/skill-updates.md](docs/development/skills.md) |
 | 更新安全 | 更新/批量修改技能只走 `skills-sync` 批量提交；不要在运行中的 OpenCode TUI 会话里手工逐文件写 `.agents/skills` 或 `.opencode/skills`（watcher 会 rescan，可能断连） |
-| 跨工作树对齐 | 合并/对齐工作树分支后跑 `pnpm --dir adlo run skills:worktrees:sync`，`check:skills-worktrees` 校验所有工作树技能一致；第三方技能仍 gitignored，项目自建技能同步在 HEAD 对齐后参与，见 [docs/development/skill-updates.md](./docs/development/skill-updates.md) |
+| 跨工作树对齐 | 合并/对齐工作树分支后跑 `pnpm --dir adlo run skills:worktrees:sync`，`check:skills-worktrees` 校验所有工作树技能一致；第三方技能仍 gitignored，项目自建技能同步在 HEAD 对齐后参与，见 [docs/development/skill-updates.md](docs/development/skills.md) |
 | 更新汇报 | 每次更新技能后必须列出所有更新技能与每个技能的**全部**变更文件（新增/修改/删除），并依据报告 diff 说明每个技能改了什么内容；退役移除的技能单独列出 |
 | 创建 / 修改技能 | 遵循 `writing-skills`（技能编写与部署前验证规范）或 `skill-creator`（从零创建、改进与评测）；完成后用 `skills:docs` / `skills:verify` 同步三目录与 §4 摘要 |
 | 审计 | 技能目录一致性由 `governance-audit` 技能纳入治理审计范围 |
@@ -112,7 +112,7 @@
 | 技能目录 | 调用名 | 说明 |
 |----------|--------|------|
 | `codegraph-knowledge-graph` | `codegraph-knowledge-graph` | 查询本地 CodeGraph 代码知识图谱，追踪符号、调用链与变更影响范围；需要理解代码结构、追踪调用关系或评估变更影响时优先使用，替代逐文件 `grep` / 读取。 |
-| `architecture-deepening` | `architecture-deepening` | 当用户要寻找并修复代码库的「加深机会」（架构摩擦、浅模块、接缝/适配器、性能与电脑资源消耗）时使用：按 codebase-design 审视并产出 HTML 可视化报告（含性能/资源权衡）→ 走 Matt Pocock 流程（grill-with-docs → to-spec/to-tickets → implement/tdd/code-review）解决选中项 → 循环执行双轴审查（Spec + Standards：仓库规约、判断项、气味基线、副作用与安全、预存问题、优化机会、死代码、冗余守卫、多余防御）至零问题 → 自包含 Phase 5/6 文档同步、清理与归档总结（进度独立存 `docs/architecture/deepening/`）。触发词：加深机会、架构审视、架构优化、性能优化、资源占用、双轴审查。 |
+| `architecture-deepening` | `architecture-deepening` | 当用户要寻找并修复代码库的「加深机会」（架构摩擦、浅模块、接缝/适配器、性能与电脑资源消耗）时使用：按 codebase-design 审视并产出 HTML 可视化报告（含性能/资源权衡）→ 走 Matt Pocock 流程（grill-with-docs → to-spec/to-tickets → implement/tdd/code-review）解决选中项 → 循环执行双轴审查（Spec + Standards：仓库规约、判断项、气味基线、副作用与安全、预存问题、优化机会、死代码、冗余守卫、多余防御）至零问题 → 自包含 Phase 5/6 文档同步、清理与归档总结（活动进度存 `docs/architecture/deepening/current/`，结算归档在 `docs/architecture/reviews/`）。触发词：加深机会、架构审视、架构优化、性能优化、资源占用、双轴审查。 |
 | `adlo-release` | `adlo-release` | 发布 Adlo 桌面应用新版本：按 SemVer 判断并建议版本号（经用户确认后 `release:bump` 同步三处版本号，`tauri.conf` + 两个 `package.json`，Cargo workspace 版本不动）、`release:build` 产出 NSIS + minisign 签名、`release:publish` 双源（GitHub + Gitee）发布并更新 `latest.json`、`release:verify` 自检两个更新源；写发布说明前自动收集上次发布以来关闭的 issue、合并的 PR 与提交，整理成简洁友好的更新内容并交用户确认；发布说明确认后做演示视频需求预判（仅内部记录）；正式发布后只提示并询问，未经用户明确批准不得制作更新说明图或演示视频，批准后按获批范围交接对应产线；也覆盖只构建不发布与离线验签。用户说发版、打 tag、升版本号、该升哪个版本、版本号怎么定、同步 Gitee、补发 Release、整理发布说明、生成发布说明、更新内容、更新说明图、版本演示视频时使用。 |
 | `desktop-e2e-wdio` | `desktop-e2e-wdio` | 当需要验证 Tauri 桌面端真实交互（原生点击、窗口/面板、窗口几何、真实 IPC）、运行桌面冒烟、排查 WDIO 的 5s 超时/窗口焦点警告/adl-server 残留，或维护 `adlo/e2e/` 时使用；用 embedded WebDriver 驱动真实窗口，无需 `tauri-driver`/`msedgedriver`，不进 `check:all`。 |
 | `documentation-organizer` | `documentation-organizer` | 将项目文档整理为清晰、规范的层级结构；用户要求整理文档、清理文档结构、修复散乱文档文件或建立文档约定时调用。 |

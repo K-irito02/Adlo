@@ -40,11 +40,11 @@
 
 ## 快速导航
 
-- 系统架构总览 → [architecture/core/system-overview.md](./architecture/core/system-overview.md)
+- 系统架构总览 → [architecture/core/system-overview.md](architecture/current/system-overview.md)
 - 并行分支开发技能（唯一真源）→ [parallel-branch-development](../.agents/skills/parallel-branch-development/SKILL.md)
 - 设计系统入口 → [design-system/README.md](./design-system/README.md)
-- 工程约束 → [development/project-engineering-constraints.md](./development/project-engineering-constraints.md)
-- 日志系统手册 → [development/log-system-manual.md](./development/log-system-manual.md)
+- 工程约束 → [development/project-engineering-constraints.md](development/constraints.md)
+- 日志系统手册 → [development/log-system-manual.md](development/logs.md)
 - 经验教训索引 → [knowledge-base/README.md](./knowledge-base/README.md)
 - 架构审查报告 → [architecture/reviews/README.md](./architecture/reviews/README.md)
 - ADL 源码地图 → [analysis/adlo/README.md](./analysis/adlo/README.md)

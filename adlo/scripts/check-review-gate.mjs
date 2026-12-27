@@ -17,7 +17,7 @@
  *   或 `docs/architecture/deepening/<YYYY-MM>/`）；`.review-diffs` 仍在时还要求归档文件名与最新快照逐一同名。
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import fs, { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -51,7 +51,17 @@ export function hasP3P4Approval(progressText) {
 }
 
 /** 进度文件根目录：root-cause-to-close 与 architecture-deepening 各自独立，但共用同一套门控。 */
-const PROGRESS_ROOTS = ["docs/root-cause-to-close", "docs/architecture/deepening"];
+const PROGRESS_ROOTS = ["docs/root-cause-to-close", "docs/architecture/deepening/current"];
+
+export function archivedRoundDir(progress, root = ROOT) {
+  return path.join(
+    root,
+    "docs",
+    "architecture",
+    "reviews",
+    `${path.basename(progress, ".md")}-deepening`,
+  );
+}
 
 /** 最近修改的进度文件（`docs/{root-cause-to-close,architecture/deepening}/<YYYY-MM>/progress-*.md`）。 */
 export function findLatestProgressFile(root) {
@@ -111,14 +121,14 @@ const parseArgs = (argv) => {
 };
 
 /** 每个 scope 取 rev 最大的一份（rev 数字按数值比较，避免 rev10 < rev9）。 */
-function latestReports(entries, reportRe) {
+function latestReports(entries, reportRe, phase) {
   const latest = new Map();
   for (const entry of entries) {
-    const match = reportRe.exec(entry.name);
-    if (!match) {
-      continue;
-    }
-    const [, scope, revText] = match;
+    // The optional -report suffix lets archived shallow copies share the gate.
+    const match = entry.name.match(/^(.*)-(r[12])-rev(\d+)(?:-report)?\.md$/);
+    if (!match || match[2] !== phase) continue;
+    const scope = match[1];
+    const revText = match[3];
     const rev = Number(revText);
     const prev = latest.get(scope);
     if (!prev || rev > prev.rev) {
@@ -129,11 +139,11 @@ function latestReports(entries, reportRe) {
 }
 
 export function latestR1Reports(entries) {
-  return latestReports(entries, REPORT_RE);
+  return latestReports(entries, REPORT_RE, "r1");
 }
 
 export function latestR2Reports(entries) {
-  return latestReports(entries, R2_REPORT_RE);
+  return latestReports(entries, R2_REPORT_RE, "r2");
 }
 
 /**
@@ -285,13 +295,16 @@ export function evaluateArchiveGate(snapshotEntries, archiveEntries) {
 }
 
 /** 读取目录里的 R1/R2 报告；目录不存在时返回空数组（P6 快照已删是合法状态）。 */
-function readReportEntries(dir) {
-  if (!existsSync(dir)) {
-    return [];
-  }
+export function readReportEntries(dir, { deep = false } = {}) {
+  if (!existsSync(dir)) return [];
+  const pattern = deep
+    ? /^deepening-round-r[12]-rev\d+(?:-report)?\.md$/
+    : /-r[12]-rev\d+-report\.md$/;
+  const strip = (name) =>
+    deep && name.endsWith("-report.md") ? name.replace(/-report\.md$/, ".md") : name;
   return readdirSync(dir)
-    .filter((name) => REPORT_RE.test(name) || R2_REPORT_RE.test(name))
-    .map((name) => ({ name, text: readFileSync(path.join(dir, name), "utf8") }));
+    .filter((name) => pattern.test(name))
+    .map((name) => ({ name: strip(name), text: readFileSync(path.join(dir, name), "utf8") }));
 }
 
 const MANIFEST_RE = /^manifest-(r1|r2)-rev(\d+)\.md$/;
@@ -315,7 +328,9 @@ export function scopesFromManifest(text) {
   return scopes;
 }
 
-/**
+/** Scope names are regular expressions only in the scope-config consumers;
+ * exported archive entries are deliberately not used as patterns here.
+ *
  * 最新 manifest 声明的 scope 集合（按 phase 取 rev 最大的一份）。
  *
  * `.review-diffs` 会被 P6 删除，但会话中途失败时会把旧会话的报告留到下一次；
@@ -352,20 +367,30 @@ export function filterEntriesByManifestScopes(entries, dir) {
 
 export function filterEntriesByScopes(entries, scopesByPhase) {
   return entries.filter((entry) => {
-    const r1 = REPORT_RE.exec(entry.name);
-    const r2 = R2_REPORT_RE.exec(entry.name);
-    const allowed = r1 ? scopesByPhase.r1 : r2 ? scopesByPhase.r2 : null;
-    if (!allowed || allowed.size === 0) {
-      return true;
+    const r1 = REPORT_RE.exec(entry.name) ?? /^(.*)-r1-rev\d+\.md$/.exec(entry.name);
+    const r2 = R2_REPORT_RE.exec(entry.name) ?? /^(.*)-r2-rev\d+\.md$/.exec(entry.name);
+    if (r1) {
+      const allowed = scopesByPhase.r1;
+      return !allowed || allowed.size === 0 || allowed.has(r1[1]);
     }
-    return allowed.has((r1 ?? r2)[1]);
+    if (r2) {
+      const allowed = scopesByPhase.r2;
+      return !allowed || allowed.size === 0 || allowed.has(r2[1]);
+    }
+    return false;
   });
 }
 
 /** 归档目录的 `scopes.json`（archive-review-reports 写入）：只认本次归档的 scope。 */
 export function readArchiveScopes(archiveDir) {
   try {
-    const parsed = JSON.parse(readFileSync(path.join(archiveDir, "scopes.json"), "utf8"));
+    const manifestPath = path.join(
+      archiveDir,
+      fs.existsSync(path.join(archiveDir, "scope-manifest.json"))
+        ? "scope-manifest.json"
+        : "scopes.json",
+    );
+    const parsed = JSON.parse(readFileSync(manifestPath, "utf8"));
     return new Set(Array.isArray(parsed.scopes) ? parsed.scopes.map(String) : []);
   } catch {
     return new Set();
@@ -560,11 +585,27 @@ function main() {
       console.error("[review-gate] progress file not found; pass --progress <file>.");
       process.exit(1);
     }
-    const archiveDir = path.join(path.dirname(progress), "reviews", path.basename(progress, ".md"));
-    const archiveScopes = readArchiveScopes(archiveDir);
+    const isDeepening = path
+      .dirname(progress)
+      .endsWith(path.join("architecture", "deepening", "current"));
+    const archiveDir = isDeepening
+      ? path.join(
+          path.dirname(path.dirname(progress)),
+          "reviews",
+          `${path.basename(progress, ".md")}-deepening`,
+          "reviews",
+          path.basename(progress, ".md"),
+        )
+      : path.join(path.dirname(progress), "reviews", path.basename(progress, ".md"));
+    // Round evidence owns the scope manifest; the raw R1/R2 names sit in the
+    // per-progress directory. The normalizer keeps other gates' naming contract.
+    const archiveScopes = readArchiveScopes(
+      isDeepening ? archivedRoundDir(path.dirname(progress), ROOT) : archiveDir,
+    );
+    const archived = readReportEntries(archiveDir, { deep: isDeepening });
     const result = evaluateArchiveGate(
       filterEntriesByManifestScopes(readReportEntries(options.dir), options.dir),
-      filterEntriesByScopes(readReportEntries(archiveDir), {
+      filterEntriesByScopes(archived, {
         r1: archiveScopes,
         r2: archiveScopes,
       }),
@@ -608,7 +649,25 @@ function main() {
     console.error(`[review-gate] review dir not found: ${options.dir}`);
     process.exit(1);
   }
+  // Deepening evidence lives in the dated review center. Keep its progress
+  // and reports in separate subdirectories, but validate both gates together.
+  const deepeningProgress = options.progress ?? findLatestProgressFile(ROOT);
+  const deepeningRound =
+    deepeningProgress && isDeepeningRoundProgress(deepeningProgress, ROOT)
+      ? archivedRoundDir(deepeningProgress, ROOT)
+      : null;
+  const archiveEntries = deepeningRound
+    ? readReportEntries(
+        path.join(deepeningRound, "reviews", path.basename(deepeningProgress, ".md")),
+        { deep: true },
+      )
+    : [];
+  const scopes = deepeningRound ? readArchiveScopes(deepeningRound) : null;
+  const archivedReports = scopes
+    ? filterEntriesByScopes(archiveEntries, { r1: scopes, r2: scopes })
+    : archiveEntries;
   const entries = filterEntriesByManifestScopes(readReportEntries(options.dir), options.dir);
+  const phaseReviewEntries = archivedReports.length ? [...entries, ...archivedReports] : entries;
   // 快照过期 = 审查对象不是当前代码。只校验**本阶段最新 rev**：历史 rev 天然
   // 对应旧代码；R2 阶段也不再看 R1 的快照（审查对象已换成 R2 那批）。
   const snapshotPhase = options.phase === "r1" ? "r1" : "r2";
@@ -633,7 +692,7 @@ function main() {
     process.exit(1);
   }
   if (options.phase === "exit") {
-    const result = evaluateExitGate(entries);
+    const result = evaluateExitGate(phaseReviewEntries);
     if (!result.ok) {
       console.error("[review-gate] P4 exit blocked: R1 and R2 must both be at zero.");
       if (result.r1.scopes.length === 0) {
@@ -683,7 +742,7 @@ function main() {
     );
     return;
   }
-  const result = evaluateR1ZeroGate(entries);
+  const result = evaluateR1ZeroGate(phaseReviewEntries);
   if (!result.ok) {
     console.error("[review-gate] R1 is not at zero; R2 must not start.");
     if (result.scopes.length === 0) {

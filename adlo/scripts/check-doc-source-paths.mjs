@@ -8,9 +8,9 @@
  * 不覆盖反引号里的源码路径。
  *
  * 范围：
- * - 无参数：全量扫描「描述当前实现」的 `docs/architecture/**` 与 `.agents/rules/codebase-map.md`。
+ * - 无参数：全量扫描「描述当前实现」的 `docs/architecture/**`（排除 review 归档）与 `.agents/rules/codebase-map.md`。
  * - `--base <ref>`（check:changed / pre-commit 传变更基线）：除上述全量范围外，对
- *   `docs/analysis/adlo/**` 与 `docs/operations/ui-manual/**` 只检查本次新增/修改的行，
+ *   `docs/analysis/{adlo,workspace}/**` 与 `docs/operations/ui-manual/**` 只检查本次新增/修改的行，
  *   避免追讨既有历史路径债务，同时拦住新引入的已删路径/符号。
  * 历史轮次（`docs/root-cause-to-close/**`、`docs/superpowers/**`）、`docs/architecture/reviews/**`
  * 与 `docs/architecture/deepening/**`（进度/审查归档）不在扫描内。
@@ -35,7 +35,11 @@ const repoRoot = path.resolve(here, "../..");
 const SCAN_DIRS = ["docs/architecture"];
 const SCAN_FILES = [".agents/rules/codebase-map.md"];
 // 这些文档保留既有历史路径债；--base 模式下只检查本次新增/修改的行。
-const CHANGED_ONLY_DIRS = ["docs/analysis/adlo", "docs/operations/ui-manual"];
+const CHANGED_ONLY_DIRS = [
+  "docs/analysis/adlo",
+  "docs/analysis/workspace",
+  "docs/operations/ui-manual",
+];
 const SOURCE_EXT = /\.(?:ts|tsx|js|jsx|mjs|cjs|rs|css|md|json)$/;
 const ALLOW_MARKER = "doc-path-allow";
 
@@ -223,9 +227,8 @@ function collectMarkdown(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      // reviews/ 是某一轮的快照（before/after、已删文件），不是当前实现描述；
-      // deepening/ 是 architecture-deepening 的历史进度/审查归档，也非当前实现描述。
-      if (entry.name === "reviews" || entry.name === "deepening") continue;
+      // 当前设计采用 `<domain>/review/`，其余 reviews 与 deepening 也容纳历史证据。
+      if (["reviews", "review", "deepening"].includes(entry.name)) continue;
       out.push(...collectMarkdown(full));
     } else if (entry.name.endsWith(".md")) out.push(full);
   }
