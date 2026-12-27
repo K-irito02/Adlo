@@ -60,8 +60,8 @@ test("worktree-merge syncs cross-worktree local copies before check:all", () => 
   const source = readFileSync(new URL("./worktree-merge.mjs", import.meta.url), "utf8");
   const checkAll = source.indexOf('runPnpmScript("check:all"');
   const skillsSync = source.indexOf('"skills:worktrees:sync"');
-  const docsSync = source.indexOf('"local-docs:sync"');
+  const docsSync = source.indexOf('"local-worktrees:sync"');
   assert.ok(checkAll > 0, "check:all invocation must be identifiable");
   assert.ok(skillsSync > 0 && skillsSync < checkAll, "skills sync must precede check:all");
-  assert.ok(docsSync > 0 && docsSync < checkAll, "local docs sync must precede check:all");
+  assert.ok(docsSync > 0 && docsSync < checkAll, "local assets sync must precede check:all");
 });
