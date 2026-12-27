@@ -50,9 +50,10 @@ export const LOCAL_REGISTRY = Object.freeze({
       id: "reference-bklit",
       kind: "directory",
       path: "references/bklit-ui",
-      presence: "main-only",
+      presence: "all",
       ignore: "gitignore",
-      policy: "原有外部源码在 main 保留，槽位不额外制作副本；保留其所有者。",
+      policy:
+        "用户确认跨三树共享的本地外部参考源码；保持忽略，materialize 只读副本，不 vendor 成产品源码。",
     },
     {
       id: "memory",
@@ -331,6 +332,26 @@ function getWorktrees(cwd) {
 }
 
 const fullPath = (dir) => path.resolve(dir);
+
+function materialize(shared, target) {
+  const stat = fs.lstatSync(shared, { throwIfNoEntry: false });
+  if (!stat) return false;
+  if (stat.isDirectory()) {
+    if (!fs.statSync(target).isDirectory())
+      throw new Error(`reference directory collision: ${target}`);
+    for (const item of fs.readdirSync(shared, { withFileTypes: true })) {
+      if (item.name === ".git" || item.isSymbolicLink()) continue;
+      materialize(path.join(shared, item.name), path.join(target, item.name));
+    }
+  } else if (stat.isFile()) {
+    if (fs.existsSync(target)) {
+      if (!fs.statSync(target).isFile()) throw new Error(`reference file collision: ${target}`);
+      return false;
+    }
+    fs.copyFileSync(shared, target);
+  }
+  return true;
+}
 
 export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}) {
   validateRegistry(registry);
@@ -626,6 +647,7 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
             rule.id === "docs-roadmap" ||
             rule.id === "maoxiong-vpn" ||
             rule.id === "reference-ghostty" ||
+            rule.id === "reference-bklit" ||
             (rule.id === "memory" && isMemoryBranch(branch));
           if (existing) {
             if (allowed) {
@@ -640,11 +662,13 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
                 });
               }
             } else if (rule.id === "reference-bklit" && branch !== "main") {
-              conflicts.push({
+              actions.push({
+                id: rule.id,
                 path: key,
-                ids: [rule.id],
-                branches: [branch],
-                reason: "unlisted-copy",
+                branch,
+                from: canonical.abs,
+                to: existing.abs,
+                reason: "content",
               });
             }
           } else if (allowed && !(material && rule.id !== "memory")) {
@@ -909,6 +933,22 @@ export function main(argv = process.argv.slice(2)) {
   for (const old of oldDir) {
     if (path.basename(old) === "参考" && fs.readdirSync(old).length === 0) fs.rmdirSync(old);
   }
+  let materialized = 0;
+  if (plan.actions.some((action) => action.id === "reference-bklit")) {
+    const shared = LOCAL_REGISTRY.rules.find((rule) => rule.id === "reference-bklit");
+    const source = worktrees.find((tree) => tree.branch === "main");
+    if (!source) throw new Error("reference-bklit requires the main worktree");
+    for (const tree of worktrees.filter((item) => item.branch !== "main")) {
+      const target = path.join(tree.path, shared.path);
+      if (!fs.existsSync(target)) fs.mkdirSync(path.dirname(target), { recursive: true });
+      materialize(path.join(source.path, shared.path), target);
+      materialized++;
+    }
+  }
+  const remaining = plan.actions.filter(
+    (action) =>
+      action.reason !== "relocate" && action.reason !== "eol" && action.id !== "reference-bklit",
+  );
   for (const action of plan.actions.filter((action) => action.reason === "eol")) {
     const mine = fs.readFileSync(action.to);
     const fixed = Buffer.from(mine.toString("utf8").replace(/\r\n/g, "\n"));
@@ -916,9 +956,6 @@ export function main(argv = process.argv.slice(2)) {
       throw new Error(`refusing non-EOL overwrite: ${action.path}`);
     fs.writeFileSync(action.to, fixed);
   }
-  const remaining = plan.actions.filter(
-    (action) => action.reason !== "relocate" && action.reason !== "eol",
-  );
   for (const [i, action] of remaining.entries()) {
     for (const earlier of remaining.slice(0, i)) {
       if (earlier.to === action.to && earlier.reason !== action.reason)
@@ -968,7 +1005,9 @@ export function main(argv = process.argv.slice(2)) {
       `alignment did not converge (${after.actions.length} pending, ${after.conflicts.length} conflict)`,
     );
   }
-  console.log(`[local-worktrees] OK (${dirs} directories, ${files} files updated)`);
+  console.log(
+    `[local-worktrees] OK (${dirs} directories, ${files} files, ${materialized} reference copies updated)`,
+  );
   return 0;
 }
 

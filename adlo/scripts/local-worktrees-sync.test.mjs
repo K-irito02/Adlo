@@ -116,7 +116,7 @@ test("different existing copies produce content review actions", () =>
     assert.ok(plan(reg).actions.some((action) => action.reason === "content"));
   }));
 
-test("session-only memory is not searched and main-only references are not copied", () => {
+test("session-only memory is not searched and bklit is shared while local state is isolated", () => {
   const custom = {
     version: 1,
     rules: [
@@ -131,18 +131,25 @@ test("session-only memory is not searched and main-only references are not copie
         ...registry.rules[0],
         id: "reference-bklit",
         path: "references/bklit-ui",
-        presence: "main-only",
+        presence: "all",
         ignore: "gitignore",
       },
     ],
   };
   return cleanup(({ worktrees, file, plan }) => {
     file(worktrees[0], "references/bklit-ui/a.ts", "x");
-    file(worktrees[1], "references/bklit-ui/b.ts", "unwanted");
+    file(worktrees[0], "references/bklit-ui/nested/b.ts", "x");
+    fs.mkdirSync(path.join(worktrees[0].path, "references/bklit-ui/.git"), { recursive: true });
     file(worktrees[1], ".workbuddy/memory/private.md", "secret");
     const result = plan(custom);
-    assert.equal(result.actions.length, 0);
     assert.ok(result.exclusions.some((item) => item.id === "memory"));
+    assert.ok(
+      result.actions.some((action) => action.branch === "slot-1" && action.path.endsWith("/a.ts")),
+    );
+    assert.ok(
+      result.actions.some((action) => action.branch === "slot-2" && action.path.endsWith("/b.ts")),
+    );
+    assert.ok(result.actions.every((action) => !action.path.includes("/.git")));
   }, custom);
 });
 

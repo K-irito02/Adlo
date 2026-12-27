@@ -9,7 +9,7 @@
 | 仓库根目录 | 规划与治理：`AGENTS.md`、`docs/`、`CONTRIBUTING.md`、`GLOSSARY.md`、`CONTEXT.md`、`SECURITY.md` |
 | `adlo/`    | 实现工作区：Rust + Tauri 桌面应用 + WebView 前端                                                |
 
-> `references/`（主工作树本地，未入库）：外部参考源码；工作树中不存在。
+> `references/`（本地，未入库）：`ghostty`、`bklit-ui` 参考源码在三个工作树中对齐；新参考项目先向用户确认范围。详见 [local-worktrees.md](./docs/development/local-worktrees.md)。
 
 > **媒体仓**：`E:\AI-DIGITAL-LIFE\MediaWorkspace`（独立 Git 仓）——宣传物料技能/产物/文档均在其仓内（规则见其 `AGENTS.md`）；本仓用 `.agents/skills/` junction 引用（如 `video-shotcraft`），`pnpm --dir adlo run setup:worktree` 会建好。
 

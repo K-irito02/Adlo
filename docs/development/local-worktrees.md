@@ -8,7 +8,7 @@
 | 本地规划 `docs/roadmap/` | 三个工作树，按相同文件路径比较原始字节 | 忽略 |
 | 订阅规则源 `docs/maoxiong-vpn/` | 三个工作树，README 与规则源一起复制，保留文件 | 忽略 |
 | 参考项目 `references/ghostty/` | 三个工作树。原 `docs/参考/ghostty/` 只迁到同级 `references/`，不保留旧目录 | 忽略 |
-| 参考项目 `references/bklit-ui/` | 只在 main，所有者维护，不向槽位制造副本 | 忽略 |
+| 参考项目 `references/bklit-ui/` | 用户确认三树共享；以 main 为只读来源，向槽位补齐实体文件，不带其 `.git` | 忽略 |
 | 17 份历史文档的 CRLF/LF 差异 | 三树。忽略换行后正文相同才允许改原始字节 | **跟踪**，正文不变 |
 | 本机会话记忆 `.workbuddy/memory/` | 逐日期文件按内容对齐；缺少的日期不新造 | 忽略 |
 | 环境、凭据、日志、数据库、索引、缓存、测试产物、发布产物、审查快照、临时草稿与技能备份 | 各自工作树内保留；不抄、不删 | 忽略或会话临时状态 |
@@ -21,13 +21,13 @@
 
 ```powershell
 pnpm --dir adlo run local-worktrees:sync -- --check
-pnpm --dir adlo run local-worktrees:sync -- --only docs-roadmap,maoxiong-vpn,reference-ghostty
+pnpm --dir adlo run local-worktrees:sync -- --only docs-roadmap,maoxiong-vpn,reference-ghostty,reference-bklit
 pnpm --dir adlo run local-worktrees:sync
 pnpm --dir adlo run check:local-worktrees
 ```
 
 - `--check` 只报告。`--only` 接逗号分隔的 id；可以是重跑的子集。没有选项时只运行清单；不是全磁盘复制脚本。未知目录用独立的只读 `--audit` 或 `check:local-worktrees` 发现。
-- 显式目录单元与文件单元以清单为准。`docs/roadmap`、`docs/maoxiong-vpn`、`references/ghostty` 为明确共享项；`references/bklit-ui` 是 main 所有者项目。第一次出现的参考根、新目录或新的忽略规则先询问用户决定，调研过程不得擅自创建策略。
+- 显式目录单元与文件单元以清单为准。`docs/roadmap`、`docs/maoxiong-vpn`、`references/ghostty` 和 `references/bklit-ui` 均属于明确共享项。第一次出现的参考根、新目录或新的忽略规则先询问用户决定，调研过程不得擅自创建策略。
 - `local-docs:sync` 是现有入口的兼容别名，默认处理 roadmap、订阅规则和 ghostty。它保留 mtime 选源逻辑及 `--dir` / `--check`；**不要**把整段 `docs/` 或任意 `--dir` 作为批量同步范围，以免把引擎生成的临时文件、报告、测试夹具或旧路径当成共享内容。新增的常规项登记在 `adlo/scripts/local-worktrees-sync.mjs` 并加测试。
 - `local-worktrees:sync` 能识别明确的缺失目录、漏文件、已存在但内容不同的副本；`--check` 在发现新增的未分类文件、版本未分配的目录或跟踪的意外资料时停止并列出来源。存在无根据的覆盖或非换行正文合并不自动覆盖，也不删除任何副本。
 - 17 个被跟踪文档原字节对照三树；必须先做换行忽略后全篇等同检查，通过后只改 CRLF/LF 字节。Git 只跟踪正文，不能用它将 LF 写回每条分支的忽略副本。文件类型和空白构成不是另一个“已对齐”的口径：这里的原始字节比较是当前显式清单所定义的。
