@@ -34,10 +34,13 @@ export const INDEX_ROOTS = [
 ];
 
 export function isDeepeningRoundProgress(progress, root = repoRoot) {
+  const relative = path.relative(root, progress);
+  if (path.isAbsolute(relative)) return false;
+  const segments = relative.split(/[\\/]/);
   return (
-    path.dirname(path.dirname(path.dirname(progress))) ===
-      path.join(root, "docs", "architecture", "deepening", "current") &&
-    /^progress-\d{4}-\d{2}-\d{2}-\d{6}\.md$/.test(path.basename(progress))
+    segments.length === 6 &&
+    segments.slice(0, 4).join("/") === "docs/architecture/deepening/current" &&
+    /^progress-\d{4}-\d{2}-\d{2}-\d{6}\.md$/.test(segments[5])
   );
 }
 

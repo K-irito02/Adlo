@@ -86,7 +86,7 @@ test("settlement archives final evidence before removing the snapshot", () => {
       );
     }
     writeFileSync(path.join(reviewDir, "scopes.json"), '{"scopes":["deepening-round"]}\n', "utf8");
-    const result = run("--dir", reviewDir, "--progress", progress, "--cleanup");
+    const result = run("--repo", root, "--dir", reviewDir, "--progress", progress, "--cleanup");
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const archive = path.join(
       root,
@@ -96,6 +96,8 @@ test("settlement archives final evidence before removing the snapshot", () => {
       "progress-2026-12-01-120000-deepening",
     );
     const reports = path.join(archive, "reviews", "progress-2026-12-01-120000");
+    assert.match(result.stdout, /progress-2026-12-01-120000-deepening/);
+    assert.equal(existsSync(path.join(reports, "deepening-round-r1-rev3-report.md")), false);
     assert.equal(readFileSync(path.join(reports, "deepening-round-r1-rev3.md"), "utf8"), report);
     assert.equal(readFileSync(path.join(reports, "deepening-round-r2-rev2.md"), "utf8"), report);
     assert.match(
@@ -105,6 +107,49 @@ test("settlement archives final evidence before removing the snapshot", () => {
     assert.equal(existsSync(path.join(archive, "notes.md")), true);
     assert.equal(existsSync(path.join(archive, "progress-2026-12-01-120000.md")), true);
     assert.equal(existsSync(reviewDir), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("settlement refuses to overwrite an existing archive or use malformed scope metadata", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "adl-archive-conflict-"));
+  try {
+    const reviewDir = path.join(root, ".review-diffs");
+    const progressDir = path.join(root, "docs", "architecture", "deepening", "current", "round");
+    const progress = path.join(progressDir, "progress-2026-12-01-120000.md");
+    const archive = path.join(
+      root,
+      "docs",
+      "architecture",
+      "reviews",
+      "progress-2026-12-01-120000-deepening",
+    );
+    mkdirSync(reviewDir, { recursive: true });
+    mkdirSync(progressDir, { recursive: true });
+    writeFileSync(progress, "# progress\n", "utf8");
+    for (const phase of ["r1", "r2"]) {
+      writeFileSync(
+        path.join(reviewDir, `deepening-round-${phase}-rev2-report.md`),
+        report,
+        "utf8",
+      );
+    }
+    writeFileSync(path.join(reviewDir, "scopes.json"), '{"scopes":["deepening-round"]}\n', "utf8");
+    mkdirSync(archive, { recursive: true });
+    const existing = path.join(archive, "keep-this.txt");
+    writeFileSync(existing, "existing archive", "utf8");
+    const args = ["--repo", root, "--dir", reviewDir, "--progress", progress, "--cleanup"];
+    assert.notEqual(run(...args).status, 0);
+    assert.equal(readFileSync(existing, "utf8"), "existing archive");
+    assert.equal(existsSync(reviewDir), true);
+    rmSync(archive, { recursive: true, force: true });
+    writeFileSync(path.join(progressDir, "scopes.json"), "{ malformed", "utf8");
+    const malformed = run(...args);
+    assert.notEqual(malformed.status, 0);
+    assert.match(malformed.stderr, /invalid scopes\.json/);
+    assert.equal(existsSync(archive), false);
+    assert.equal(existsSync(reviewDir), true);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

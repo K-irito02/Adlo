@@ -28,16 +28,22 @@ import { isDeepeningRoundProgress } from "./docs-index.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-function parseArgs(argv) {
-  const options = { dir: path.join(ROOT, ".review-diffs"), progress: null, cleanup: false };
+function parseArgs(argv, root = ROOT) {
+  const options = {
+    root: path.resolve(root),
+    dir: path.join(root, ".review-diffs"),
+    progress: null,
+    cleanup: false,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === "--dir") options.dir = path.resolve(argv[++i] ?? "");
+    if (arg === "--repo") options.root = path.resolve(argv[++i] ?? "");
+    else if (arg === "--dir") options.dir = path.resolve(argv[++i] ?? "");
     else if (arg === "--progress") options.progress = path.resolve(argv[++i] ?? "");
     else if (arg === "--cleanup") options.cleanup = true;
     else if (arg === "--help" || arg === "-h") {
       console.log(
-        "usage: node scripts/archive-review-reports.mjs [--dir .review-diffs] [--progress <file>] [--cleanup]",
+        "usage: node scripts/archive-review-reports.mjs [--repo <directory>] [--dir .review-diffs] [--progress <file>] [--cleanup]",
       );
       process.exit(0);
     } else throw new Error(`unknown argument: ${arg}`);
@@ -59,11 +65,11 @@ function main() {
     options = parseArgs(process.argv.slice(2));
   } catch (error) {
     console.error(
-      `[archive-reviews] ${String(error)}\nusage: node scripts/archive-review-reports.mjs [--dir .review-diffs] [--progress <file>] [--cleanup]`,
+      `[archive-reviews] ${String(error)}\nusage: node scripts/archive-review-reports.mjs [--repo <directory>] [--dir .review-diffs] [--progress <file>] [--cleanup]`,
     );
     process.exit(1);
   }
-  const progress = options.progress ?? findLatestProgressFile(ROOT);
+  const progress = options.progress ?? findLatestProgressFile(options.root);
   if (!progress || !existsSync(progress)) {
     console.error("[archive-reviews] progress file not found; pass --progress <file>.");
     process.exit(1);
@@ -83,9 +89,7 @@ function main() {
 
   const progressDir = path.dirname(progress);
   const round = path.basename(progress, ".md");
-  // Resolve paths from the progress tree being checked. Real invocations use ROOT;
-  // resolving from it here would mix a proof fixture with the checked-out archive.
-  const repositoryRoot = path.resolve(progressDir, "..", "..", "..", "..");
+  const repositoryRoot = options.root;
   const isDeepening = isDeepeningRoundProgress(progress, repositoryRoot);
   const allowed = isDeepening;
   const finalDir = allowed
@@ -114,16 +118,21 @@ function main() {
   const inputs = isDeepening
     ? readdirSync(progressDir, { withFileTypes: true }).filter((f) => f.isFile())
     : [];
-  if (
-    isDeepening &&
-    inputs.some(
-      (f) =>
-        f.name.endsWith(".json") &&
-        JSON.parse(readFileSync(path.join(progressDir, f.name), "utf8")).scopes === undefined,
-    )
-  ) {
-    console.error("[archive-reviews] scope manifest is invalid.");
-    process.exit(1);
+  if (isDeepening) {
+    for (const file of inputs.filter((entry) => entry.name.endsWith(".json"))) {
+      try {
+        const parsed = JSON.parse(readFileSync(path.join(progressDir, file.name), "utf8"));
+        if (
+          !Array.isArray(parsed.scopes) ||
+          parsed.scopes.some((name) => typeof name !== "string")
+        ) {
+          throw new Error("scopes must be a string array");
+        }
+      } catch (error) {
+        console.error(`[archive-reviews] invalid ${file.name}: ${error.message}`);
+        process.exit(1);
+      }
+    }
   }
   const reportDir =
     isDeepening && options.cleanup ? path.join(finalDir, "reviews", round) : archiveDir;
@@ -132,12 +141,13 @@ function main() {
   mkdirSync(metadataDir, { recursive: true });
   const archived = [];
   for (const report of reports) {
+    const source = readFileSync(path.join(options.dir, report.name));
     const dst = path.join(
       reportDir,
       isDeepening ? report.name.replace(/-report\.md$/, ".md") : report.name,
     );
-    copyFileSync(path.join(options.dir, report.name), dst);
-    if (!existsSync(dst)) {
+    writeFileSync(dst, source, { flag: "wx" });
+    if (!readFileSync(dst).equals(source)) {
       rmSync(finalDir, { recursive: true, force: true });
       console.error(`[archive-reviews] copy verification failed: ${report.name}`);
       process.exit(1);
