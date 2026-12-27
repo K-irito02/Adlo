@@ -20,7 +20,7 @@
  *
  * 未跟踪的纯数字名 / `.tmp/.log/.out/.bak` 会被拒绝（审查子代理临时产物）。
  * 新增注释里的绝对断言必须先在 claims-ack-<phase>-rev<N>.md 逐条标 [x]，否则退出码为 1。
- * 新增/改名的 JS·TS 用例必须先在 tests-ack-<phase>-rev<N>.md 写清「删掉哪一行修复会让它变红」，
+ * 新增/改名的 JS·TS 与 Rust 用例先在 tests-ack-<phase>-rev<N>.md 写清「删掉哪一行修复会让它变红」，
  * 否则退出码为 1（`--allow-tests` 只在用例确已做过删除性推演时放行）。
  */
 import { spawnSync } from "node:child_process";
@@ -734,9 +734,65 @@ function reportClaimsDelta(outDir, phase, rev) {
  * 主表因此连续几轮都在报同一类「假回归保护」（本仓实测：一个事项的 6 轮 R1 里约 8 条属此类）。
  * 压到审查发现前：生成 `tests-<phase>-rev<N>.md` + `tests-ack-...md`，作者逐条写清
  * 「删掉哪一行修复会让该用例变红」，未填满时阻断快照生成（`--allow-tests` 可放行）。
- * 只解析 JS/TS 测试文件；Rust 的 `#[test]` 由 R1 报告自行核对。
+ * 解析 JS/TS 测试标题与 Rust `#[test]` / `#[tokio::test]` 函数名。
  */
 const TEST_FILE_PATTERN = /\.(?:test|spec)\.(?:ts|tsx|mts|js|jsx|mjs)$/i;
+const RUST_SOURCE_PATTERN = /\.rs$/i;
+
+function collectRustTestNames(entries) {
+  const names = [];
+  let pendingTest = false;
+  for (const { text, added } of entries) {
+    const trimmed = text.trim();
+    const inline =
+      /^\s*#\[(?:test|tokio::test)(?:\s*\([^)]*\))?\]\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(
+        text,
+      );
+    if (inline) {
+      if (added) names.push(inline[1]);
+      pendingTest = false;
+      continue;
+    }
+    if (/^#\[(?:test|tokio::test)(?:\s*\([^)]*\))?\]\s*$/.test(trimmed)) {
+      pendingTest = true;
+      continue;
+    }
+    if (!pendingTest) continue;
+    if (trimmed === "" || trimmed.startsWith("//") || trimmed.startsWith("#[")) continue;
+    const matched =
+      /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(text);
+    pendingTest = false;
+    if (matched && added) names.push(matched[1]);
+  }
+  return names;
+}
+
+/** 从新增行抽 Rust 测试函数名（单测可直接传 added lines）。 */
+export function extractRustTestNames(addedLines) {
+  return collectRustTestNames(addedLines.map((text) => ({ text, added: true })));
+}
+
+/** 从 diff 抽 Rust 测试函数名：属性行可为上下文，仅当函数定义行在新增侧时收录。 */
+export function extractRustTestNamesFromDiff(diffText) {
+  const entries = [];
+  for (const line of String(diffText ?? "").split(/\r?\n/)) {
+    if (
+      line.startsWith("+++") ||
+      line.startsWith("---") ||
+      line.startsWith("@@") ||
+      line.startsWith("diff ") ||
+      line.startsWith("index ")
+    ) {
+      continue;
+    }
+    if (line.startsWith("+")) {
+      entries.push({ text: line.slice(1), added: true });
+    } else if (line.startsWith(" ")) {
+      entries.push({ text: line.slice(1), added: false });
+    }
+  }
+  return collectRustTestNames(entries);
+}
 
 /** 从 diff 的新增行里抽用例标题（兼容单行、预发布 `it.each([...])(` 与 prettier 折行）。 */
 export function extractTestTitles(addedLines) {
@@ -838,7 +894,9 @@ export function collectNewTests(files, outDir, phase, rev, { priorCheckedKeys = 
   const seen = new Set();
   const cases = [];
   for (const file of files) {
-    if (!TEST_FILE_PATTERN.test(file.replace(/\\/g, "/"))) {
+    const normalizedFile = file.replace(/\\/g, "/");
+    const isRust = RUST_SOURCE_PATTERN.test(normalizedFile);
+    if (!isRust && !TEST_FILE_PATTERN.test(normalizedFile)) {
       continue;
     }
     const diffPath = path.join(outDir, `${safeSnapshotName(file)}-${phase}-rev${rev}.diff`);
@@ -846,6 +904,15 @@ export function collectNewTests(files, outDir, phase, rev, { priorCheckedKeys = 
       continue;
     }
     const diffText = fs.readFileSync(diffPath, "utf8");
+    if (isRust) {
+      for (const name of extractRustTestNamesFromDiff(diffText)) {
+        const key = `${file}::${name}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        cases.push({ file, name });
+      }
+      continue;
+    }
     const addedLines = diffText
       .split(/\r?\n/)
       .filter((line) => line.startsWith("+") && !line.startsWith("+++"))

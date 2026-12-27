@@ -9,6 +9,7 @@ import type {
 } from '../../../shared/ipc/dsh';
 import { captureError, clearError } from '../shared';
 import { isPanelTab } from '../slices/tabLocation';
+import { routeLocalUrl } from '@features/browser/browser-landing/localAuthPorts';
 const SCOPE = 'dsh';
 
 /**
@@ -85,6 +86,9 @@ type DshRecoveryCopy = Pick<CopyDict, 'dshRecovering' | 'dshStarting'> &
 
 /** applyPendingVersionSource 并发重入守卫（StrictMode 双 effect 安全）。 */
 let applyPendingInFlight: Promise<boolean> | null = null;
+
+/** 启动期恢复遗留 DSH 标签的并发重入守卫（App 启动与 WebView 恢复可能同时调用）。 */
+let recoverDshTabsInFlight: Promise<boolean> | null = null;
 
 /** 版本任务轮询只记状态变迁（每 400ms 轮询一次，全量记会刷屏）。 */
 let lastVersionTaskSig: string | null = null;
@@ -815,6 +819,85 @@ export function createDshActions(set: StoreApi<StoreState>['setState'], get: () 
         return await applyPendingInFlight;
       } finally {
         applyPendingInFlight = null;
+      }
+    },
+
+    /**
+     * [recoverDshTabsOnStartup - 启动期把遗留的 DSH 标签刷新到新认证入口]
+     *
+     * 重启后持久化的 DSH 标签常见为干净根路径（`http://127.0.0.1:3080/`）：token
+     * 交换后 DSH 会 303 到 `./`，而启动期 `pre_start` 捕获的新入口 URL 只留在
+     * 后端；标签也可能保留旧 token 或 SPA 子路径。若用户直接恢复标签，裸根在
+     * DSH 尚未完整就绪或旧 Cookie 失效时会停在 401（用户实测更新/重启后
+     * `unauthorized`）。
+     *
+     * 仅在确有 DSH 标签时调用 `/dsh/open(false)`（不 force 杀进程；端口被占用/无
+     * 可用来源时静默跳过，**不弹确认框、不记错误卡片**）；把裸根或旧 token 的
+     * DSH 标签更新并导航到新入口 URL。SPA 子路径按既有策略保留，不拽回根路由。
+     *
+     * @returns true=至少刷新了一个遗留 DSH 标签；false=无 DSH 标签、无需刷新或静默跳过
+     * @reads dshVersionSourcePending、browserTabs
+     * @writes dshLastUrl、browserTabs（经 browserUpdateTab）
+     * @see httpBridge.ts → dsh.open (/dsh/open)
+     */
+    recoverDshTabsOnStartup: async (): Promise<boolean> => {
+      if (recoverDshTabsInFlight) {
+        return recoverDshTabsInFlight;
+      }
+      recoverDshTabsInFlight = (async () => {
+        const hasDshTab = (): boolean =>
+          get().browserTabs.some((tab) => routeLocalUrl(tab.url)?.opener === 'dsh');
+        if (!hasDshTab()) {
+          return false;
+        }
+        // “下次启动生效”的版本来源可能重启 DSH 并重建标签：先兑现，再按最新标签恢复。
+        if (get().dshVersionSourcePending) {
+          await get().applyPendingVersionSource();
+          if (!hasDshTab()) {
+            return false;
+          }
+        }
+        let result: Awaited<ReturnType<typeof window.digitalLife.dsh.open>>;
+        try {
+          result = await window.digitalLife.dsh.open(false);
+        } catch (e) {
+          console.debug('[dsh] startup recovery: open failed', e);
+          return false;
+        }
+        if (!result.ok) {
+          console.debug('[dsh] startup recovery: open error', { code: result.error.code });
+          return false;
+        }
+        const data = result.data;
+        if (!data || data.status !== 'opened' || !data.url) {
+          console.debug('[dsh] startup recovery: skipped', {
+            status: data?.status ?? 'empty',
+          });
+          return false;
+        }
+        const entryUrl = data.url;
+        get().setDshLastUrl(entryUrl.split('?')[0]);
+        let refreshed = 0;
+        for (const tab of get().browserTabs) {
+          if (!shouldRefreshDshTab(tab.url, entryUrl)) {
+            continue;
+          }
+          get().browserUpdateTab(tab.id, { url: entryUrl });
+          const bridge = window.digitalLife?.browser;
+          if (bridge?.navigateTab) {
+            void bridge.navigateTab(tab.id, entryUrl).catch((e) => {
+              console.warn('[dsh] navigate restored tab to authenticated URL failed:', e);
+            });
+          }
+          refreshed += 1;
+        }
+        console.debug('[dsh] startup recovery: completed', { refreshed });
+        return refreshed > 0;
+      })();
+      try {
+        return await recoverDshTabsInFlight;
+      } finally {
+        recoverDshTabsInFlight = null;
       }
     },
 

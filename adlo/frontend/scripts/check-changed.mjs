@@ -474,6 +474,7 @@ run(
   `node ../scripts/check-comment-claims.mjs --base ${quote(base)}`,
 );
 run('source hygiene', `node ../scripts/check-source-hygiene.mjs --base ${quote(base)}`);
+run('vendored pristine', `node ../scripts/check-vendored-pristine.mjs --base ${quote(base)}`);
 run('vite config load', 'node scripts/check-vite-config.mjs');
 run('store cast ratchet', `node ../scripts/check-no-new-any.mjs --base ${quote(base)}`);
 run(

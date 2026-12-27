@@ -7,7 +7,7 @@
 | Agent 产品 | 仓库配置 / 入口 | 工具与权限机制 | `Select-String` 实际拦截 | 验证证据 | 使用结论 |
 | --- | --- | --- | --- | --- | --- |
 | Trae（当前会话：TraeCode） | `.trae/rules`、`.trae/skills`；PowerShell 7 shell | 规则文本约束；无命令级 deny 配置 | 否 | 2026-11-29 本会话实际执行 `Select-String -Path .review-diffs/... -Pattern '需修复项'` 并返回匹配行 | 不能依赖拦截；检索一律用 `grep` 工具，命令文本遵守 shell-encoding 规则 |
-| OpenCode | `.opencode/opencode.json` 的 `permissions`；本地插件 `.opencode/plugins/shell-deny-hint/`、`.opencode/plugins/shell-utf8/` | 声明 `*Select-String*`、`*node -e*`、`*git grep*`、`*rg -n*`、`*Get-ChildItem*-Recurse*`、`*gci*-Recurse*`、`*Get-Content*` 等 deny；`shell-deny-hint` 在 `tool.execute.before` 前置提示；`shell-utf8` 在每次 shell 调用前设置 UTF-8 输出编码 | 是 | 2026-12-13 发 v0.1.5 会话三次 `permission.rejected`；2026-12-15 本会话再次 5 次（`Get-Content` / `Select-String`）；2026-12-25 新增 `shell-utf8`，修正会话级 `chcp` 在 `pwsh -NoProfile` 每次新进程下无效的问题；2026-12-25 新增 `node -e` deny（harness portable shell scanner 对 `node -e` 判 `invalid-structure`，项目层改为确定性提示） | 拦截生效；`shell-deny-hint` 插件会把拒绝替换为带匹配规则与替代工具的错误（2026-12-15 实测返回 `[shell-deny-hint] ... 请改用 read tool`）；2026-12-17 本会话再次 7 次（`Out-File` / `Get-Content` / `Select-String` / `Get-ChildItem -Recurse` / `git grep`）；检索仍按下方用 `grep` / `read` / `glob` / `git ls-files` |
+| OpenCode | `.opencode/opencode.json` 的 `permissions`；本地插件 `.opencode/plugins/shell-deny-hint/`、`.opencode/plugins/shell-utf8/` | 声明 `*Select-String*`、`*node -e*`、`*git grep*`、`*rg -n*`、`*Get-ChildItem*-Recurse*`、`*gci*-Recurse*`、`*Get-Content*` 等 deny；`shell-deny-hint` 在 `tool.execute.before` 前置提示；`shell-utf8` 在每次 shell 调用前设置 UTF-8 输出编码 | 是 | 2026-12-13 发 v0.1.5 会话三次 `permission.rejected`；2026-12-15 本会话再次 5 次（`Get-Content` / `Select-String`）；2026-12-25 新增 `shell-utf8`，修正会话级 `chcp` 在 `pwsh -NoProfile` 每次新进程下无效的问题；2026-12-25 新增 `node -e` deny（harness portable shell scanner 对 `node -e` 判 `invalid-structure`，项目层改为确定性提示） | 拦截生效；`shell-deny-hint` 插件会把拒绝替换为带匹配规则与替代工具的错误（2026-12-15 实测返回 `[shell-deny-hint] ... 请改用 read tool`）；2026-12-17 本会话再次 7 次（`Out-File` / `Get-Content` / `Select-String` / `Get-ChildItem -Recurse` / `git grep`）；检索仍按下方用 `grep` / `read` / `glob` / `git ls-files`；2026-12-28 提示补充具体工具调用参数示例（`grep({ pattern, path })` / `read({ filePath })` / `glob({ pattern, path })`）与 `cargo` workdir 示例 |
 | 其他（Claude Code / Codex / Cursor 等） | 仓库未发现 `.claude` / `.codex` / `.cursor` 配置 | 未验证 | 未验证 | 2026-11-30 目录扫描无对应配置 | 当前未使用；引入时按下方流程验证后追加一行 |
 
 ## 新 Agent 产品验证流程
@@ -55,7 +55,7 @@ OpenCode 的 shell 工具在前台命令退出后会回收该调用派生的子�
 ## 编码陷阱（与产品无关）
 
 - `Get-Content` / `cat` 在 GBK 控制台会把 UTF-8 中文打成乱码，不要用它们读文本；一律用 `read` 工具。
-- `Select-String` / `Get-ChildItem` 带 `-Recurse` 不要依赖命令级拦截（各产品实况见上表），检索用 `grep` 工具，文件名用 `glob` / `git ls-files`，列目录用单层 `Get-ChildItem <dir>`。被 deny 时 `shell-deny-hint` 提示会直接给出替代示例：`grep`（pattern + path/include）、`read`（直接传文件路径）、`glob`/`git ls-files`、临时脚本 `write` 后 `node <file>`。
+- `Select-String` / `Get-ChildItem` 带 `-Recurse` 不要依赖命令级拦截（各产品实况见上表），检索用 `grep` 工具，文件名用 `glob` / `git ls-files`，列目录用单层 `Get-ChildItem <dir>`。被 deny 时 `shell-deny-hint` 提示会直接给出替代工具与参数示例：`grep({ pattern, path })`、`read({ filePath })`、`glob({ pattern, path })` / `git ls-files`、临时脚本 `write` 到 `$env:TEMP` 后 `node <file>`。
 
 ## OpenCode 禁止命令提示插件
 

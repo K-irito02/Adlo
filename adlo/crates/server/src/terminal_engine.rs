@@ -9,7 +9,7 @@
 //! 有界 WebSocket 发送队列阻塞投递，慢客户端会反向暂停引擎与 PTY 读取。
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -63,6 +63,12 @@ pub(crate) enum EngineCommand {
         rows: u16,
         cell_width: u32,
         cell_height: u32,
+    },
+    /// PTY resize 已实际应用（由 reader task 回传）：此时才调整本地终端网格。
+    ResizeApplied {
+        cols: u16,
+        rows: u16,
+        error: Option<String>,
     },
     SetTheme {
         foreground: Option<Rgb>,
@@ -187,6 +193,10 @@ impl PtyEventEmitter for EnginePtyEmitter {
 
     async fn emit_terminated(&self, _session_id: &str) {
         let _ = self.tx.send(EngineCommand::Terminated).await;
+    }
+
+    async fn emit_resized(&self, _session_id: &str, cols: u16, rows: u16, error: Option<String>) {
+        let _ = self.tx.send(EngineCommand::ResizeApplied { cols, rows, error }).await;
     }
 }
 
@@ -1028,6 +1038,8 @@ fn run_engine_thread_with_clock<F: FnMut() -> Instant>(
     let mut replay_control_state = false;
     let mut sync_output_deadline: Option<Instant> = None;
     let mut sync_output_force_flush = false;
+    // Resize 与异步 PTY resize 的确认队列（FIFO）：本地网格只在 PTY 实际 resize 后调整。
+    let mut pending_resizes: VecDeque<(u16, u16, u32, u32)> = VecDeque::new();
     'engine: loop {
         let first = if let Some(deadline) = sync_output_deadline {
             // tokio mpsc 的同步接收没有 recv_timeout：同步输出挂起期间用 1ms 轮询等待边界/超时。
@@ -1124,13 +1136,37 @@ fn run_engine_thread_with_clock<F: FnMut() -> Instant>(
                     }
                 },
                 EngineCommand::Resize { cols, rows, cell_width, cell_height } => {
-                    match engine.resize(cols, rows, cell_width, cell_height) {
-                        Ok(()) => {
-                            let _ = pty_ops.send(PtyOp::Resize { cols, rows });
-                            pending_force_full = true;
-                            need_frame = true;
-                        },
-                        Err(message) => responses.push(error_json(Some(&session_id), &message)),
+                    // 收到命令时不立刻改本地网格：PTY reader 可能还持有旧几何输出，
+                    // 先让它在 resize 前 flush，再等 ResizeApplied 确认后改网格。
+                    pending_resizes.push_back((cols, rows, cell_width, cell_height));
+                    tracing::debug!(
+                        cols,
+                        rows,
+                        pending = pending_resizes.len(),
+                        "terminal engine: resize queued until PTY ack"
+                    );
+                    let _ = pty_ops.send(PtyOp::Resize { cols, rows });
+                },
+                EngineCommand::ResizeApplied { cols, rows, error } => {
+                    let expected = pending_resizes.pop_front();
+                    if let Some(error) = error {
+                        tracing::warn!(%cols, %rows, %error, "terminal engine PTY resize failed");
+                    } else if let Some((queued_cols, queued_rows, cell_width, cell_height)) =
+                        expected
+                    {
+                        let (cols, rows) = (queued_cols, queued_rows);
+                        match engine.resize(cols, rows, cell_width, cell_height) {
+                            Ok(()) => {
+                                tracing::debug!(
+                                    cols,
+                                    rows,
+                                    "terminal engine: resize applied after PTY ack"
+                                );
+                                pending_force_full = true;
+                                need_frame = true;
+                            },
+                            Err(message) => responses.push(error_json(Some(&session_id), &message)),
+                        }
                     }
                 },
                 EngineCommand::SetTheme { foreground, background, cursor, palette } => {
@@ -2556,6 +2592,98 @@ mod tests {
         assert!(
             visible_text.contains("LINE_29"),
             "visible frame must contain pending output: {visible_text}"
+        );
+
+        cmd_tx.try_send(EngineCommand::Shutdown).unwrap();
+        drop(cmd_tx);
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn resize_waits_for_pty_ack_so_old_geometry_output_is_not_parsed_on_new_grid() {
+        let (cmd_tx, cmd_rx) = mpsc::channel(64);
+        let (pty_tx, mut pty_rx) = mpsc::unbounded_channel();
+        let (out_tx, out_rx) = std::sync::mpsc::channel();
+        let sink = Arc::new(RecordingSink(Mutex::new(out_tx)));
+        let animation_tx = cmd_tx.downgrade();
+        let thread = std::thread::spawn(move || {
+            run_engine_thread("s1".into(), 20, 4, cmd_rx, animation_tx, pty_tx, sink);
+        });
+        let is_search = |value: &Value| value.get("kind").and_then(Value::as_str) == Some("search");
+
+        // 进入备用屏幕并清屏（模拟 OpenCode TUI）。
+        cmd_tx.try_send(EngineCommand::Output(b"\x1b[?1049h\x1b[2J\x1b[H".to_vec())).unwrap();
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, _) = recv_until_json(&out_rx, is_search);
+
+        // 发 resize 但暂不确认：旧几何输出（写在 20 列网格的第 15 列）按旧网格解析。
+        cmd_tx
+            .try_send(EngineCommand::Resize { cols: 10, rows: 4, cell_width: 9, cell_height: 18 })
+            .unwrap();
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, _) = recv_until_json(&out_rx, is_search);
+        assert!(matches!(pty_rx.try_recv(), Ok(PtyOp::Resize { cols: 10, rows: 4 })));
+        cmd_tx.try_send(EngineCommand::Output(b"\x1b[1;15HZZZ".to_vec())).unwrap();
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, _) = recv_until_json(&out_rx, is_search);
+        // Search 回执先于渲染帧发出；再用一次 Search 作为屏障收取上一批渲染帧。
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, before_ack) = recv_until_json(&out_rx, is_search);
+        let before_text = before_ack
+            .iter()
+            .rev()
+            .find_map(|message| match message {
+                SinkMessage::Binary(bytes) => Some(
+                    decode_frame_rows(bytes)
+                        .into_iter()
+                        .map(|(_, text)| text)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                ),
+                SinkMessage::Text(_) => None,
+            })
+            .expect("frame before resize ack");
+        assert!(
+            before_text.contains("ZZZ"),
+            "pre-ack output must be parsed with the old 20-col grid: {before_text}"
+        );
+
+        // PTY resize 实际应用后确认：本地网格改为 10 列，旧网格第 15 列的内容被裁掉；
+        // 本用例断言最终帧没有 `ZZZ` 残留（先 resize 再解析旧输出时它会落到新网格内）。
+        cmd_tx.try_send(EngineCommand::ResizeApplied { cols: 10, rows: 4, error: None }).unwrap();
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, _) = recv_until_json(&out_rx, is_search);
+        cmd_tx
+            .try_send(EngineCommand::Search { action: SearchAction::Clear, query: None })
+            .unwrap();
+        let (_, after_ack) = recv_until_json(&out_rx, is_search);
+        let after_text = after_ack
+            .iter()
+            .rev()
+            .find_map(|message| match message {
+                SinkMessage::Binary(bytes) => Some(
+                    decode_frame_rows(bytes)
+                        .into_iter()
+                        .map(|(_, text)| text)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                ),
+                SinkMessage::Text(_) => None,
+            })
+            .expect("frame after resize ack");
+        assert!(
+            !after_text.contains("ZZZ"),
+            "old-geometry output beyond the new 10-col grid must be discarded, got: {after_text}"
         );
 
         cmd_tx.try_send(EngineCommand::Shutdown).unwrap();

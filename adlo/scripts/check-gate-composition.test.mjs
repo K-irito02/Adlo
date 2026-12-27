@@ -17,6 +17,7 @@ test("comment claims and fast checks run before the slow legs in check:changed",
   assert.ok(rustLeg > 0, "rust leg must be identifiable in check:changed");
   for (const fast of [
     "check-comment-claims.mjs",
+    "check-vendored-pristine.mjs",
     "check-i18n-coverage.ts",
     "check-glossary.ts",
     "check-bridge-parity.mjs",
@@ -44,6 +45,7 @@ test("cheap deterministic checks precede background tests and slow typecheck/esl
     assert.ok(leg > backgroundStart, "slow static legs must overlap tests");
   for (const fast of [
     "comment claims (new code comments)",
+    "vendored pristine",
     "store cast ratchet",
     "dead code (changed files only)",
     "i18n orphan regressions",
@@ -337,6 +339,7 @@ test("diff gates use the shared git scope and check:changed passes its base to a
     "check-unsafe-safety.mjs",
     "check-no-cjk-source.mjs",
     "check-i18n-orphans.ts",
+    "check-vendored-pristine.mjs",
   ]) {
     const invocation = lines.find((line) => /(?:node|tsx)\b/.test(line) && line.includes(script));
     assert.ok(invocation, `${script} must be invoked by check:changed`);
@@ -474,6 +477,18 @@ test("diff gates reject an unknown --base ref instead of ignoring it", () => {
     });
     assert.notEqual(result.status, 0, `${script} must fail on an unknown --base ref`);
   }
+});
+
+test("vendored pristine gate is wired into check:fast, check:changed, pre-commit and check:repo", () => {
+  assert.match(pkg.scripts["check:fast"], /check-vendored-pristine\.mjs/);
+  assert.match(pkg.scripts["check:repo"], /check:vendored-pristine/);
+  const changed = readFileSync(
+    new URL("../frontend/scripts/check-changed.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(changed, /check-vendored-pristine\.mjs --base \$\{quote\(base\)\}/);
+  const hook = readFileSync(new URL("../../.husky/pre-commit", import.meta.url), "utf8");
+  assert.match(hook, /check-vendored-pristine\.mjs --base "\$BASE"/);
 });
 
 test("new Rust pub docs gate is wired into check:fast, pre-commit, check:repo and check:rust:changed", () => {

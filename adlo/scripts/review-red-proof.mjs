@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Red-proof helper for root-cause-to-close P4 tests-ack: runs one frontend test
- * against an isolated copy of `adlo/frontend` where selected source files (or
- * selected diff hunks) are reverted to a base ref. The live worktree is not
- * mutated, so other tests / gates can run concurrently.
+ * Red-proof helper for root-cause-to-close P4 tests-ack: runs one frontend,
+ * node or Rust test against an isolated copy of `adlo` where selected source
+ * files (or selected diff hunks) are reverted to a base ref. The live worktree
+ * is not mutated, so other tests / gates can run concurrently.
  *
  * Usage:
  *   node scripts/review-red-proof.mjs --test <test-file> --revert <source-file> [options]
@@ -153,11 +153,16 @@ function toRepoRelative(input, { mustExist = true } = {}) {
 }
 
 const TEST_FILE_PATTERN = /\.(?:test|spec)\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i;
+const RUST_INTEGRATION_TEST_PATTERN = /(?:^|\/)tests\/(?:.*\/)?[^/]+\.rs$/;
 
 /** Test files and test-support directories are not reverted in auto batch mode. */
 export function isTestLikePath(file) {
   const normalized = String(file).replace(/\\/g, "/");
-  return TEST_FILE_PATTERN.test(normalized) || /(?:^|\/)__tests__\//.test(normalized);
+  return (
+    TEST_FILE_PATTERN.test(normalized) ||
+    /(?:^|\/)__tests__\//.test(normalized) ||
+    RUST_INTEGRATION_TEST_PATTERN.test(normalized)
+  );
 }
 
 function normalizeRepoPath(file) {
@@ -225,14 +230,16 @@ export function findScopeForFile(scopeMap, file) {
 }
 
 /** Changed non-test production files in the same scope are the auto revert set. */
-export function revertTargetsForScope(scopeFiles) {
-  return scopeFiles
-    .map(normalizeRepoPath)
-    .filter(
-      (file) =>
-        !isTestLikePath(file) &&
-        (file.startsWith("adlo/frontend/") || file.startsWith("adlo/scripts/")),
-    );
+export function revertTargetsForScope(scopeFiles, { testFile = null } = {}) {
+  const normalizedTest = testFile ? normalizeRepoPath(testFile) : null;
+  const rustTest = Boolean(normalizedTest && /\.rs$/i.test(normalizedTest));
+  return scopeFiles.map(normalizeRepoPath).filter((file) => {
+    if (file === normalizedTest || isTestLikePath(file)) return false;
+    if (rustTest) {
+      return file.startsWith("adlo/crates/") || file.startsWith("adlo/src-tauri/");
+    }
+    return file.startsWith("adlo/frontend/") || file.startsWith("adlo/scripts/");
+  });
 }
 
 function resolveAckPath(input) {
@@ -321,7 +328,18 @@ export function buildBatchPlanFromAck({
         `cannot find ${item.test} in ${manifestPath} scope ownership; pass --revert/--revert-hunk`,
       );
     }
-    const targets = revertTargetsForScope(scopeMap.get(scope));
+    const scopeFiles = scopeMap.get(scope);
+    const isRust = /\.rs$/i.test(item.test);
+    if (
+      isRust &&
+      !isTestLikePath(item.test) &&
+      scopeFiles.some((file) => normalizeRepoPath(file) === normalizeRepoPath(item.test))
+    ) {
+      throw new Error(
+        `Rust inline test ${item.test} shares its file with production code; pass --revert-hunk ${item.test}:<start-end> (or explicit --revert) so the test body stays in place`,
+      );
+    }
+    const targets = revertTargetsForScope(scopeFiles, { testFile: item.test });
     if (targets.length === 0) {
       throw new Error(
         `scope "${scope}" has no changed non-test source files for ${item.test}; pass --revert/--revert-hunk`,
@@ -337,6 +355,53 @@ export function buildBatchPlanFromAck({
     ackPath: resolvedAck,
     manifestPath,
     statePath: existsSync(statePath) ? statePath : null,
+  };
+}
+
+function findCargoPackageDir(repoFile) {
+  let dir = path.posix.dirname(repoFile);
+  while (dir && dir !== ".") {
+    if (existsSync(path.join(REPO_ROOT, dir, "Cargo.toml"))) return dir;
+    const parent = path.posix.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return null;
+}
+
+function readCargoPackageName(crateDir) {
+  const manifest = readFileSync(path.join(REPO_ROOT, crateDir, "Cargo.toml"), "utf8");
+  const packageSection = manifest.split(/^\[/m).find((part) => part.startsWith("package]"));
+  const matched = packageSection ? /^name\s*=\s*"([^"]+)"/m.exec(packageSection) : null;
+  if (!matched) {
+    throw new Error(`cannot read [package].name from ${crateDir}/Cargo.toml`);
+  }
+  return matched[1];
+}
+
+function resolveRustTarget(repoFile) {
+  const crateDir = findCargoPackageDir(repoFile);
+  if (!crateDir) {
+    throw new Error(`cannot locate Cargo.toml for Rust test: ${repoFile}`);
+  }
+  const packageName = readCargoPackageName(crateDir);
+  const rel = path.posix.relative(crateDir, repoFile);
+  let targetArgs;
+  if (rel.startsWith("tests/")) {
+    const segments = rel.slice("tests/".length).split("/");
+    const testName = segments[0].replace(/\.rs$/, "");
+    targetArgs = ["--test", testName];
+  } else if (existsSync(path.join(REPO_ROOT, crateDir, "src", "lib.rs"))) {
+    targetArgs = ["--lib"];
+  } else {
+    targetArgs = ["--bins"];
+  }
+  return {
+    kind: "rust",
+    file: repoFile,
+    repoFile,
+    packageName,
+    targetArgs,
   };
 }
 
@@ -359,8 +424,14 @@ export function resolveTestTarget(input) {
       repoFile: absolute,
     };
   }
+  if (
+    /\.rs$/i.test(absolute) &&
+    (absolute.startsWith("adlo/crates/") || absolute.startsWith("adlo/src-tauri/"))
+  ) {
+    return resolveRustTarget(absolute);
+  }
   throw new Error(
-    `review:red-proof supports frontend tests under adlo/frontend/ and node test files under adlo/scripts/: ${input}`,
+    `review:red-proof supports frontend tests under adlo/frontend/, node test files under adlo/scripts/, and Rust tests under adlo/crates/ or adlo/src-tauri/: ${input}`,
   );
 }
 
@@ -380,6 +451,19 @@ export function buildTestInvocation(target, { name = null } = {}) {
     ];
     if (name) args.push("-t", name);
     return { command: process.execPath, args, cwdKey: "tempFrontend" };
+  }
+  if (target.kind === "rust") {
+    const args = [
+      "test",
+      "--color",
+      "never",
+      "--offline",
+      "-p",
+      target.packageName,
+      ...target.targetArgs,
+    ];
+    if (name) args.push(name);
+    return { command: process.env.CARGO ?? "cargo", args, cwdKey: "tempAdlo" };
   }
   const args = ["--test", "--test-reporter=dot"];
   if (name) args.push("--test-name-pattern", escapeRegExp(name));
@@ -647,6 +731,36 @@ export function createIsolatedCopy(target, { tempRoot } = {}) {
   if (existsSync(realAdloNodeModules)) {
     linkDirectory(realAdloNodeModules, path.join(tempAdlo, "node_modules"));
   }
+  if (target.kind === "rust") {
+    for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "clippy.toml"]) {
+      const source = path.join(ADLO_DIR, name);
+      if (existsSync(source)) cpSync(source, path.join(tempAdlo, name));
+    }
+    const cargoConfig = path.join(ADLO_DIR, ".cargo");
+    if (existsSync(cargoConfig)) {
+      cpSync(cargoConfig, path.join(tempAdlo, ".cargo"), { recursive: true });
+    }
+    cpSync(path.join(ADLO_DIR, "crates"), path.join(tempAdlo, "crates"), {
+      recursive: true,
+      filter: (source) => {
+        const rel = path.relative(path.join(ADLO_DIR, "crates"), source).replace(/\\/g, "/");
+        if (!rel) return true;
+        return !["node_modules", "target", ".git"].includes(rel.split("/")[0]);
+      },
+    });
+    const srcTauri = path.join(ADLO_DIR, "src-tauri");
+    if (existsSync(srcTauri)) {
+      cpSync(srcTauri, path.join(tempAdlo, "src-tauri"), {
+        recursive: true,
+        filter: (source) => {
+          const rel = path.relative(srcTauri, source).replace(/\\/g, "/");
+          if (!rel) return true;
+          return !["binaries", "icons", "resources", "gen"].includes(rel.split("/")[0]);
+        },
+      });
+    }
+    return { root, tempAdlo, tempFrontend: null };
+  }
   if (target.kind !== "frontend") {
     return { root, tempAdlo, tempFrontend: null };
   }
@@ -720,6 +834,9 @@ export function hasExecutedTestFailure(targetKind, status, output) {
   if (targetKind === "frontend") {
     return /Tests\s+[^\r\n]*\b[1-9]\d*\s+failed\b/i.test(text);
   }
+  if (targetKind === "rust") {
+    return /test result:\s*FAILED/i.test(text) && /\b[1-9]\d*\s+failed\b/i.test(text);
+  }
   return true;
 }
 
@@ -747,7 +864,15 @@ export function runRedProof({
       encoding: "utf8",
       maxBuffer: 32 * 1024 * 1024,
       timeout: timeoutMs,
-      env: { ...process.env },
+      env: {
+        ...process.env,
+        ...(target.kind === "rust"
+          ? {
+              CARGO_TARGET_DIR: path.join(ADLO_DIR, "target"),
+              CARGO_TERM_COLOR: "never",
+            }
+          : {}),
+      },
     });
     const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
     return {
@@ -777,6 +902,7 @@ function firstFailureLine(output) {
 function formatNameFilter(result) {
   if (!result.name) return "";
   if (result.target.kind === "frontend") return ` -t "${result.name}"`;
+  if (result.target.kind === "rust") return ` ${result.name}`;
   return ` --test-name-pattern "${result.name}"`;
 }
 
@@ -793,8 +919,8 @@ function main() {
       [
         "usage: node scripts/review-red-proof.mjs --test <test-file> (--revert <source-file> | --revert-hunk <file>:<hunk|start-end>)... [--name <substr>] [--base <ref>] [--timeout <ms>]",
         "       node scripts/review-red-proof.mjs --from-tests-ack <tests-ack-r1-revN.md> [--revert <file> | --revert-hunk <file>:<selector>] [--base <ref>] [--record-ack]",
-        "  Runs a frontend vitest test (adlo/frontend/**) or a node test file (adlo/scripts/**/*.test.mjs) in an isolated temp copy",
-        "  with selected source files/hunks reverted to --base (default HEAD); requires it to fail (RED). The live worktree is not modified.",
+        "  Runs a frontend vitest test (adlo/frontend/**), a node test file (adlo/scripts/**/*.test.mjs), or a Rust test (adlo/crates/** or adlo/src-tauri/**/*.rs)",
+        "  in an isolated temp copy with selected source files/hunks reverted to --base (default HEAD); requires it to fail (RED). The live worktree is not modified.",
         "  --from-tests-ack batches every test case in the ack; without explicit revert flags it reverts non-test files from the same manifest scope.",
         "  --record-ack writes PASS evidence back into unchecked ack lines (manually checked lines are preserved).",
       ].join("\n"),

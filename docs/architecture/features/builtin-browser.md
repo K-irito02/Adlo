@@ -201,3 +201,11 @@
 | 启动期回收 | 无活跃操作的 `in_progress` 行标 `failed / Interrupted`，`paused` 不动；避免崩溃残留行永久阻止迁移。 |
 
 > 决策见 [ADR 0039](../../adr/0039-download-card-file-state-and-migration.md)；根因与验收清单见 [progress-2026-11-27-080441.md](../../root-cause-to-close/2026-11/progress-2026-11-27-080441.md)。
+
+## 2026-12-27 增量（DSH 恢复标签启动刷新）
+
+| 能力 | 契约 |
+|------|------|
+| DSH 启动恢复 | 重启恢复的 DSH 标签在创建 WebView 前等待启动期恢复：存在 DSH 标签时调用 `/dsh/open(false)`，把裸根或旧 token 标签更新并导航到本次认证入口并回写 `dshLastUrl`；已进入站内子路径的标签保留原路由；无 DSH 标签、端口占用、错误响应或空 URL 时静默跳过，不弹确认框、不显示错误提示。App 启动自检与 WebView 生命周期复用同一启动恢复 promise，异常降级为未恢复；恢复更新 store URL 后由新 effect 用认证入口创建 WebView，URL 未变时按原 URL 继续原流程（[ADR 0035](../../adr/0035-dsh-port-conflict-confirm-and-recovery-toast.md)）。 |
+
+> 根因与实测取证见 [dsh-restored-tab-startup-recovery-2026-12-27.md](../../knowledge-base/browser/dsh-restored-tab-startup-recovery-2026-12-27.md)。

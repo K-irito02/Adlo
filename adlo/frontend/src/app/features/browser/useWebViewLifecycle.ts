@@ -18,6 +18,8 @@ import {
   unmarkDownloadOnlyTab,
 } from './downloadOnlyTabs';
 import { isDownloadUrl } from '@utils/downloadUrl';
+import { routeLocalUrl } from './browser-landing/localAuthPorts';
+import { ensureDshStartupRecovery } from '@features/dsh/dshStartupRecovery';
 
 /** 首帧揭示门控的兜底上限：页面迟迟不发元数据（或加载失败）时仍按时揭示。 */
 const REVEAL_FALLBACK_MS = 12_000;
@@ -306,6 +308,22 @@ export function useWebViewLifecycle(options: UseWebViewLifecycleOptions) {
           if (suppressDownload) {
             webViewActiveRef.current = false;
             return;
+          }
+          // 重启恢复的 DSH 标签：后端 pre_start 捕获的认证入口只留在后端。先等启动期
+          // 恢复；成功且 store URL 已更新时由新 effect 用认证入口创建 WebView；恢复被
+          // 静默跳过或失败、URL 未变时按原 URL 继续原流程。
+          if (!isFresh && routeLocalUrl(tabUrl)?.opener === 'dsh') {
+            setLoadingTabId(currentTabId);
+            await ensureDshStartupRecovery();
+            if (ac.signal.aborted || activeTabSnapshotRef.current?.id !== currentTabId) {
+              return;
+            }
+            const latestUrl = useAppStore.getState().browserTabsById[currentTabId]?.url?.trim();
+            if (latestUrl && latestUrl !== tabUrl) {
+              // store URL 已由恢复动作更新：本 effect 会因 activeTabUrl 变化重跑，
+              // 由新 effect 使用认证入口创建 WebView。
+              return;
+            }
           }
           // 重启恢复的 loopback 标签：先等服务可达再创建，避免首帧 ERR_CONNECTION_REFUSED
           // （以及失败窗口把站点元数据判成"无图标" → favicon 兜底字母）。

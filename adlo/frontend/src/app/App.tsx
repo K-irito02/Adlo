@@ -30,6 +30,7 @@ import { useBrowserDownloads } from './features/browser/useBrowserDownloads';
 import { useGlobalBrowserMeta } from './features/browser/useGlobalBrowserMeta';
 import { useBrowserSystemMedia } from './features/browser/useBrowserSystemMedia';
 import { DshPortConflictDialog } from './features/dsh/DshPortConflictDialog';
+import { ensureDshStartupRecovery } from './features/dsh/dshStartupRecovery';
 import { useAppUpdateWatcher } from './hooks/useAppUpdateWatcher';
 import type { BrowserNewTabRequest } from '@shared/ipc/browser';
 
@@ -255,6 +256,9 @@ export function App() {
   useEffect(() => {
     void (async () => {
       await applyPendingVersionSource();
+      // 遗留 DSH 标签的启动认证恢复与版本/环境自检并行：不阻塞首启向导展示，
+      // 恢复标签的 WebView 生命周期会 await 同一个启动恢复 promise。
+      void ensureDshStartupRecovery();
       await fetchDshVersionStatus(true);
       await fetchEnvStatus(true);
       setEnvWizardResolved(true);

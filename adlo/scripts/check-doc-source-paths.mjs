@@ -115,6 +115,14 @@ function collectSourceFiles(dir, out) {
 }
 
 let sourceIndex = null;
+const sourceTextCache = new Map();
+
+function readSourceText(rel) {
+  if (!sourceTextCache.has(rel)) {
+    sourceTextCache.set(rel, readFileSync(path.join(repoRoot, rel), "utf8"));
+  }
+  return sourceTextCache.get(rel);
+}
 
 /** 源码路径符号（`module.member`）只在该 module 文件存在时校验 member 出现。 */
 function sourceFilesByName() {
@@ -164,7 +172,15 @@ export function resolvesSymbolInRepo(ref, filesByName = sourceFilesByName()) {
     return true;
   }
   const word = new RegExp(`\\b${ref.member}\\b`);
-  return files.some((rel) => word.test(readFileSync(path.join(repoRoot, rel), "utf8")));
+  if (files.some((rel) => word.test(readSourceText(rel)))) {
+    return true;
+  }
+  // 全小写标识符常是局部接收者变量（如 `engine.resize`），可能撞上无关同名文件；
+  // 此时只要成员在任一同类源码里真实存在就放行，避免把合法实例方法误报成已删成员。
+  if (/^[a-z][a-z0-9]*$/.test(ref.module)) {
+    return [...filesByName.values()].flat().some((rel) => word.test(readSourceText(rel)));
+  }
+  return false;
 }
 
 /** 返回不存在于仓库的路径 / 符号引用。`exists` 可注入用于测试。 */
@@ -277,7 +293,8 @@ function main() {
     console.error(`  ${problem.file}:${problem.line} ${label} \`${problem.raw}\` does not exist`);
   }
   console.error(
-    "[check-doc-source-paths] Update the path, remove the claim, or add `doc-path-allow: <reason>`.",
+    "[check-doc-source-paths] Update the path, remove the claim, or add `doc-path-allow: <reason>`" +
+      " (for a receiver variable such as `engine.resize`, use `doc-path-allow: receiver variable`).",
   );
   process.exit(1);
 }

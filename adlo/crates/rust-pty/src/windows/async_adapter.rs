@@ -14,6 +14,7 @@ use std::task::{Context, Poll, Waker};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
+use windows_sys::Win32::System::Pipes::PeekNamedPipe;
 
 /// Windows FALSE constant (0)
 const FALSE: i32 = 0;
@@ -78,6 +79,105 @@ impl WindowsPtyMaster {
             window_size: initial_size,
             pending_read: Arc::new(Mutex::new(PendingReadState::Idle)),
         }
+    }
+
+    /// Take a completed result left by a cancelled/in-flight read without starting a new read.
+    ///
+    /// `poll_read` keeps its blocking `ReadFile` result in `pending_read` when the future is
+    /// dropped (for example by a `select!` branch cancellation). Callers that must drain
+    /// pre-resize output before applying a resize can take that result here.
+    pub fn take_ready_read(&mut self) -> Option<io::Result<Vec<u8>>> {
+        let mut state = self
+            .pending_read
+            .lock()
+            .expect("pending_read mutex poisoned: no panicking op runs while held");
+        if !matches!(*state, PendingReadState::Ready(_)) {
+            return None;
+        }
+        match std::mem::replace(&mut *state, PendingReadState::Idle) {
+            PendingReadState::Ready(result) => Some(result),
+            _ => None,
+        }
+    }
+
+    /// Whether the blocking read spawned by `poll_read` is still in flight.
+    pub fn read_in_progress(&self) -> bool {
+        let state = self
+            .pending_read
+            .lock()
+            .expect("pending_read mutex poisoned: no panicking op runs while held");
+        matches!(*state, PendingReadState::InProgress(_))
+    }
+
+    fn available_bytes(&self) -> u32 {
+        let mut available: u32 = 0;
+        // SAFETY: `self.output` owns a live pipe handle for `&self`; `PeekNamedPipe` only
+        // writes the requested byte count and does not consume buffered bytes.
+        let ok = unsafe {
+            PeekNamedPipe(
+                self.output.as_raw_handle() as HANDLE,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                &mut available,
+                std::ptr::null_mut(),
+            )
+        };
+        if ok == FALSE {
+            0
+        } else {
+            available
+        }
+    }
+
+    /// Whether the output pipe currently has bytes available to read (`PeekNamedPipe`).
+    pub fn output_bytes_available(&self) -> bool {
+        self.available_bytes() > 0
+    }
+
+    /// Synchronously read bytes already available in the output pipe without starting a read task.
+    ///
+    /// Returns `Ok(None)` both when the pipe has no buffered bytes in `Idle` state and when
+    /// `pending_read` is not `Idle` (for example a cancelled read left a `Ready` result);
+    /// callers must drain [`Self::take_ready_read`] before and after calling this and must not
+    /// call this while [`Self::read_in_progress`] is true (concurrent pipe readers are not
+    /// serialized).
+    pub fn read_available_now(&mut self) -> io::Result<Option<Vec<u8>>> {
+        let state = self
+            .pending_read
+            .lock()
+            .expect("pending_read mutex poisoned: no panicking op runs while held");
+        if !matches!(*state, PendingReadState::Idle) {
+            return Ok(None);
+        }
+        drop(state);
+        let available = self.available_bytes();
+        if available == 0 {
+            return Ok(None);
+        }
+        let len = (available as usize).min(4096);
+        let mut buffer = vec![0u8; len];
+        let mut bytes_read: u32 = 0;
+        // SAFETY: `self.output` owns a live pipe handle; `PeekNamedPipe` reported buffered
+        // bytes, so this `ReadFile` reads available data without blocking for new input.
+        let success = unsafe {
+            ReadFile(
+                self.output.as_raw_handle() as HANDLE,
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+                &raw mut bytes_read,
+                std::ptr::null_mut(),
+            )
+        };
+        if success == FALSE {
+            let err = io::Error::last_os_error();
+            if err.raw_os_error() == Some(109) {
+                return Ok(Some(Vec::new()));
+            }
+            return Err(err);
+        }
+        buffer.truncate(bytes_read as usize);
+        Ok(Some(buffer))
     }
 
     /// Get a clone of the shared "open" flag.

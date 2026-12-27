@@ -71,6 +71,7 @@ interface DshTestStore {
   saveSourceConfig: (config: unknown, silent?: boolean) => Promise<boolean>;
   fetchSourceStatus: (silent?: boolean, force?: boolean) => Promise<boolean>;
   applyPendingVersionSource: () => Promise<boolean>;
+  recoverDshTabsOnStartup: () => Promise<boolean>;
   showToast: (message: string, type?: string) => string;
   showLoadingToast: (message: string, type?: string) => string;
   removeToast: (id: string) => void;
@@ -93,6 +94,7 @@ function makeStore() {
       | 'updateDsh'
       | 'cancelVersionTask'
       | 'applyPendingVersionSource'
+      | 'recoverDshTabsOnStartup'
     >;
     return {
       versionStatus: null,
@@ -609,6 +611,212 @@ describe('dshActions.openDsh', () => {
     expect(r2).toEqual({ status: 'opened', url: 'http://127.0.0.1:3080' });
     expect(store.getState().browserTabs).toHaveLength(1);
     expect(open).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('dshActions.recoverDshTabsOnStartup', () => {
+  let openMock: ReturnType<typeof vi.fn>;
+  let navigateMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    openMock = vi.fn(async () => ({
+      ok: true,
+      data: { status: 'opened', url: 'http://127.0.0.1:3080/?token=fresh' },
+    }));
+    navigateMock = vi.fn(async () => {});
+    vi.stubGlobal('digitalLife', {
+      dsh: { open: openMock },
+      browser: { navigateTab: navigateMock },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('把遗留的裸根 DSH 标签刷新到认证入口并导航，返回 true', async () => {
+    const store = makeStore();
+    const id = store
+      .getState()
+      .browserOpenTab('http://127.0.0.1:3080/', 'dsh', undefined, undefined, 'center');
+
+    await expect(store.getState().recoverDshTabsOnStartup()).resolves.toBe(true);
+
+    expect(openMock).toHaveBeenCalledTimes(1);
+    expect(openMock).toHaveBeenCalledWith(false);
+    expect(store.getState().browserTabs.find((tab) => tab.id === id)?.url).toBe(
+      'http://127.0.0.1:3080/?token=fresh',
+    );
+    expect(navigateMock).toHaveBeenCalledWith(id, 'http://127.0.0.1:3080/?token=fresh');
+    expect(store.getState().dshLastUrl).toBe('http://127.0.0.1:3080/');
+  });
+
+  it('存在待生效版本来源时先兑现，再按最新标签发起恢复', async () => {
+    const store = makeStore();
+    store
+      .getState()
+      .browserOpenTab('http://127.0.0.1:3080/', 'dsh', undefined, undefined, 'center');
+    const events: string[] = [];
+    const applyPending = vi.fn(async () => {
+      events.push('apply');
+      store.setState({ dshVersionSourcePending: null });
+      return true;
+    });
+    openMock.mockImplementation(async () => {
+      events.push('open');
+      return { ok: true, data: { status: 'opened', url: 'http://127.0.0.1:3080/?token=fresh' } };
+    });
+    store.setState({
+      dshVersionSourcePending: 'host',
+      applyPendingVersionSource: applyPending,
+    });
+
+    await expect(store.getState().recoverDshTabsOnStartup()).resolves.toBe(true);
+
+    expect(applyPending).toHaveBeenCalledTimes(1);
+    expect(events).toEqual(['apply', 'open']);
+  });
+
+  it('兑现待生效版本来源后若已无 DSH 标签，不再调用后端 open', async () => {
+    const store = makeStore();
+    store
+      .getState()
+      .browserOpenTab('http://127.0.0.1:3080/', 'dsh', undefined, undefined, 'center');
+    const applyPending = vi.fn(async () => {
+      store.setState({ dshVersionSourcePending: null, browserTabs: [] });
+      return true;
+    });
+    store.setState({
+      dshVersionSourcePending: 'host',
+      applyPendingVersionSource: applyPending,
+    });
+
+    await expect(store.getState().recoverDshTabsOnStartup()).resolves.toBe(false);
+
+    expect(applyPending).toHaveBeenCalledTimes(1);
+    expect(openMock).not.toHaveBeenCalled();
+  });
+
+  it('open 抛异常时静默返回 false 且不改标签/导航', async () => {
+    openMock.mockRejectedValue(new Error('bridge down'));
+    const store = makeStore();
+    const id = store
+      .getState()
+      .browserOpenTab('http://127.0.0.1:3080/', 'dsh', undefined, undefined, 'center');
+
+    await expect(store.getState().recoverDshTabsOnStartup()).resolves.toBe(false);
+
+    expect(store.getState().errorToasts).toEqual([]);
+    expect(store.getState().browserTabs.find((tab) => tab.id === id)?.url).toBe(
+      'http://127.0.0.1:3080/',
+    );
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('open 返回错误或空 URL 时静默返回 false 且不弹错误卡片', async () => {
+    const results = [
+      { ok: false, error: { code: 'NETWORK_ERROR', message: 'boom' } },
+      { ok: true, data: { status: 'opened', url: null } },
+      { ok: true, data: null },
+    ];
+    for (const result of results) {
+      navigateMock.mockClear();
+      openMock.mockReset();
+      openMock.mockResolvedValue(result);
+      const store = makeStore();
+      const id = store
+        .getState()
+        .browserOpenTab('http://127.0.0.1:3080/', 'dsh', undefined, undefined, 'center');
+
+      await expect(store.getState().recoverDshTabsOnStartup()).resolves.toBe(false);
+
+      expect(store.getState().errorToasts).toEqual([]);
+      expect(store.getState().browserTabs.find((tab) => tab.id === id)?.url).toBe(
+        'http://127.0.0.1:3080/',
+      );
+      expect(navigateMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it('并发调用复用同一个恢复 promise，只调用一次后端 open 并只导航一次', async () => {
+    let resolveOpen!: (value: unknown) => void;
+    openMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOpen = resolve;
+        }),
+    );
+    const store = makeStore();
+    const id = store
+      .getState()
+      .browserOpenTab('http://127.0.0.1:3080/', 'dsh', undefined, undefined, 'center');
+
+    const first = store.getState().recoverDshTabsOnStartup();
+    const second = store.getState().recoverDshTabsOnStartup();
+    expect(openMock).toHaveBeenCalledTimes(1);
+
+    resolveOpen({
+      ok: true,
+      data: { status: 'opened', url: 'http://127.0.0.1:3080/?token=shared' },
+    });
+    await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
+
+    expect(openMock).toHaveBeenCalledTimes(1);
+    expect(store.getState().browserTabs.find((tab) => tab.id === id)?.url).toBe(
+      'http://127.0.0.1:3080/?token=shared',
+    );
+    expect(navigateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('没有 DSH 标签时不调用后端 open，返回 false', async () => {
+    const store = makeStore();
+    store.getState().browserOpenTab('https://example.com/', 'web');
+
+    await expect(store.getState().recoverDshTabsOnStartup()).resolves.toBe(false);
+
+    expect(openMock).not.toHaveBeenCalled();
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('端口被占用时静默跳过：不弹确认框、不记错误卡片、不改标签', async () => {
+    openMock.mockResolvedValue({
+      ok: true,
+      data: {
+        status: 'port_occupied',
+        url: null,
+        occupant: {
+          port: 3080,
+          processes: [{ pid: 42, name: 'node.exe', cmdline: 'node other', isDsh: false }],
+        },
+      },
+    });
+    const store = makeStore();
+    const id = store
+      .getState()
+      .browserOpenTab('http://127.0.0.1:3080/', 'dsh', undefined, undefined, 'center');
+
+    await expect(store.getState().recoverDshTabsOnStartup()).resolves.toBe(false);
+
+    expect(store.getState().dshPortConflict).toBeNull();
+    expect(store.getState().errorToasts).toEqual([]);
+    expect(store.getState().browserTabs.find((tab) => tab.id === id)?.url).toBe(
+      'http://127.0.0.1:3080/',
+    );
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('保留 SPA 子路径标签，不拽回入口根路由', async () => {
+    const store = makeStore();
+    const id = store
+      .getState()
+      .browserOpenTab('http://127.0.0.1:3080/chat/123', 'dsh', undefined, undefined, 'center');
+
+    await expect(store.getState().recoverDshTabsOnStartup()).resolves.toBe(false);
+
+    expect(store.getState().browserTabs.find((tab) => tab.id === id)?.url).toBe(
+      'http://127.0.0.1:3080/chat/123',
+    );
+    expect(navigateMock).not.toHaveBeenCalled();
   });
 });
 

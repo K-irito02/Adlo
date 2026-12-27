@@ -11,6 +11,8 @@ import {
   collectCheckedTestAckKeys,
   collectClaimHints,
   collectNewTests,
+  extractRustTestNames,
+  extractRustTestNamesFromDiff,
   extractTestTitles,
   findSuspiciousUntracked,
   isGeneratedArtifact,
@@ -122,6 +124,53 @@ test("extracts inline and folded test titles from added lines", () => {
     "  const it = 1;",
   ]);
   assert.deepEqual(titles, ["inline title", "folded title", "each title"]);
+});
+
+test("extracts Rust #[test]/#[tokio::test] function names and collects them in new tests", () => {
+  assert.deepEqual(
+    extractRustTestNames([
+      "    #[tokio::test(start_paused = true)]",
+      "    async fn waits_for_read() {",
+      "    #[test]",
+      "    fn plain_case() {",
+    ]),
+    ["waits_for_read", "plain_case"],
+  );
+  assert.deepEqual(
+    extractRustTestNamesFromDiff(
+      [
+        "@@ -10,3 +10,5 @@",
+        "     #[tokio::test]",
+        "-    async fn old_case() {",
+        "+    async fn renamed_case() {",
+        "+    #[test]",
+        "+    fn added_case() {",
+      ].join("\n"),
+    ),
+    ["renamed_case", "added_case"],
+  );
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-rust-tests-"));
+  try {
+    const file = "adlo/crates/demo/src/lib.rs";
+    writeFileSync(
+      join(dir, `${safeSnapshotName(file)}-r1-rev1.diff`),
+      [
+        "+++ b/adlo/crates/demo/src/lib.rs",
+        "+    #[test]",
+        "+    fn inline_case() {",
+        "+    #[tokio::test]",
+        "+    #[ignore]",
+        "+    async fn ignored_case() {",
+      ].join("\n"),
+    );
+    const result = collectNewTests([file], dir, "r1", 1);
+    assert.deepEqual(result.cases, [
+      { file, name: "inline_case" },
+      { file, name: "ignored_case" },
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("collectNewTests keeps only test files and dedupes by file+title", () => {

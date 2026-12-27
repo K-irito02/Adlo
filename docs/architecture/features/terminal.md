@@ -75,6 +75,12 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
 | WS 出站    | **有界**队列（256 帧）；队满时阻塞投递反向暂停引擎与 PTY 读取；发送任务整批 `feed` + 一次 `flush`     | `crates/server/src/pty_ws.rs`                                                             |
 | 前端帧处理 | 只在可见视图 rAF 中应用/绘制；WebGL2 主渲染、上下文不可用或丢失降级 Canvas2D；图片缓存 32 MB 有界淘汰 | `TerminalView`、`terminalWebglRenderer`、`terminalCanvas2dRenderer`、`terminalImageCache` |
 
+### resize 顺序与 PTY 确认
+
+- **引擎延迟切网格**：`EngineCommand::Resize` 只记录待应用 resize 并发送 `PtyOp::Resize`，不立即调用本地网格调整、不置强制帧；收到 `ResizeApplied`（含失败）后才按既有单元格度量调整本地网格并置强制全量帧，失败记录 warn 且不切网格（ADR 0069）。
+- **reader 先排空旧几何输出**：`PtyCommand::Resize` 先投递合批器旧输出，再在同一把 master 锁内执行 `drain_before_resize`：排空已完成的取消/在途读取结果、无在途读时同步读空管道缓冲直到 `PeekNamedPipe` 报空（50 ms wall-clock 预算）、在途读且管道可读时以 50 ms 预算/1 ms 轮询等待落地、各退出路径返回前复检 `Ready`；之后才 `m.resize` 并 `emit_resized`。管道无可读字节的阻塞读、超预算未落地或剩余缓冲字节按 resize 后流处理。
+- **vendored 能力与源码锁**：`crates/rust-pty` 补丁 4 提供 `take_ready_read` / `read_in_progress` / `output_bytes_available` / `read_available_now`；同步步骤见 `crates/rust-pty/VENDORED.md`，源码锁见 `crates/pty/tests/conpty_passthrough.rs`。helper 单测覆盖在途读等待、退出前复检、`Ready` 竞态、无固定上限读空与预算退出；引擎用例锁定 ack 前按旧网格解析、ack 后按新网格裁切。
+
 ## 浏览器模式
 
 - 浏览器预览与 Tauri 桌面共用同一 `adl-server` `/pty` WebSocket 协议与后端引擎。
@@ -110,4 +116,5 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
 | OSC 52 / Kitty 剪贴板桥 | ADR 0067；本文「终端剪贴板桥」 | ui-manual terminal.md；GLOSSARY「终端剪贴板桥」；`docs/analysis/adlo/features/rust-crates.md`、`docs/analysis/adlo/03-package-index.md` |
 | WSL 受管启动 / 宿主托管 CLI | ADR 0005、0010、0066、0068 | ui-manual terminal.md；GLOSSARY「WSL 托管启动」「终端注入」；`docs/analysis/adlo/features/rust-crates.md`、`docs/analysis/adlo/03-package-index.md`；`docs/knowledge-base/interaction/terminal/` |
 | 中心新建终端选择器持久化 | ADR 0066 修订；本文「布局持久化」 | ui-manual terminal.md；GLOSSARY「中心新建终端选择器」「终端 Shell 类型」 |
-| 终端引擎 / 渲染器 / 布局 / 快捷键 | ADR 0050、0057–0062、0065 | 本文文件地图；`docs/knowledge-base/interaction/terminal/`；`docs/analysis/adlo/features/terminal-system.md` 仅作历史溯源 |
+| 终端引擎 / 渲染器 / 布局 / 快捷键 | ADR 0050、0057–0062、0065、0069 | 本文文件地图；`docs/knowledge-base/interaction/terminal/`；`docs/analysis/adlo/features/terminal-system.md` 仅作历史溯源 |
+| resize 顺序 / PTY 确认 | ADR 0069；本文「resize 顺序与 PTY 确认」 | `docs/knowledge-base/interaction/terminal/terminal-resize-ack-drain-2026-12-27.md`；`crates/rust-pty/VENDORED.md` |
