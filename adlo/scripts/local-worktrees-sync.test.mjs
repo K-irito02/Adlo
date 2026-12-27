@@ -151,7 +151,7 @@ test("session-only memory is not searched and bklit is shared while local state 
     assert.ok(
       result.actions.some((action) => action.branch === "slot-2" && action.path.endsWith("/b.ts")),
     );
-    assert.ok(result.actions.every((action) => !action.path.includes("/.git")));
+    assert.ok(result.actions.every((action) => !action.path.split("/").includes(".git")));
     file(worktrees[1], "references/bklit-ui/a.ts", "other");
     assert.ok(plan(bklit).conflicts.some((conflict) => conflict.reason === "content"));
   }, custom);
@@ -165,9 +165,18 @@ test("reference verification rejects missing, changed or unmanaged files", () =>
     fs.mkdirSync(path.join(source, "nested"), { recursive: true });
     fs.writeFileSync(path.join(source, "a.ts"), "same\n");
     fs.writeFileSync(path.join(source, "nested", "b.ts"), "same\n");
+    fs.writeFileSync(path.join(source, "nested", ".git"), "gitdir: metadata\n");
     fs.mkdirSync(target);
     assert.throws(() => verifyReferenceTree(source, target), /missing/);
-    fs.cpSync(source, target, { recursive: true });
+    for (const [rel, content] of [
+      ["a.ts", "same\n"],
+      ["nested/b.ts", "same\n"],
+    ]) {
+      fs.mkdirSync(path.dirname(path.join(target, rel)), { recursive: true });
+      fs.writeFileSync(path.join(target, rel), content);
+    }
+    assert.equal(verifyReferenceTree(source, target), true);
+    fs.writeFileSync(path.join(target, "nested", ".git"), "gitdir: metadata\n");
     assert.equal(verifyReferenceTree(source, target), true);
     fs.writeFileSync(path.join(target, "nested", "own.ts"), "unmanaged");
     assert.throws(() => verifyReferenceTree(source, target), /nested\/own\.ts/);

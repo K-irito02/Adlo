@@ -300,6 +300,7 @@ function snapshot(dir) {
   const walk = (current, prefix = "") => {
     for (const e of fs.readdirSync(current, { withFileTypes: true })) {
       const rel = prefix ? `${prefix}/${e.name}` : e.name;
+      if (rel.split("/").includes(".git")) continue;
       const full = path.join(current, e.name);
       if (e.isSymbolicLink()) {
         if (!e.isDirectory()) throw new Error(`unsupported file symlink: ${rel}`);
@@ -384,7 +385,7 @@ export function verifyReferenceTree(shared, target, { allowMissing = false } = {
     for (const e of fs.readdirSync(p, { withFileTypes: true })) {
       const rel = prefix ? `${prefix}/${e.name}` : e.name;
       const full = path.join(p, e.name);
-      if (rel === ".git" || allowed.has(rel)) continue;
+      if (rel.split("/").includes(".git") || allowed.has(rel)) continue;
       const sourceDirectory = fs.lstatSync(path.join(shared, rel), { throwIfNoEntry: false });
       if (sourceDirectory?.isDirectory() && e.isDirectory() && !e.isSymbolicLink()) {
         read(full, rel);
