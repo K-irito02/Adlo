@@ -337,18 +337,74 @@ function materialize(shared, target) {
   const stat = fs.lstatSync(shared, { throwIfNoEntry: false });
   if (!stat) return false;
   if (stat.isDirectory()) {
-    if (!fs.statSync(target).isDirectory())
+    const existing = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (!existing) {
+      fs.mkdirSync(target, { recursive: true });
+      for (const item of fs.readdirSync(shared, { withFileTypes: true })) {
+        if (item.name === ".git" || item.isSymbolicLink()) continue;
+        materialize(path.join(shared, item.name), path.join(target, item.name));
+      }
+      return true;
+    }
+    if (!existing.isDirectory() || existing.isSymbolicLink())
       throw new Error(`reference directory collision: ${target}`);
     for (const item of fs.readdirSync(shared, { withFileTypes: true })) {
       if (item.name === ".git" || item.isSymbolicLink()) continue;
       materialize(path.join(shared, item.name), path.join(target, item.name));
     }
   } else if (stat.isFile()) {
-    if (fs.existsSync(target)) {
-      if (!fs.statSync(target).isFile()) throw new Error(`reference file collision: ${target}`);
-      return false;
+    const existing = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (!existing) {
+      fs.copyFileSync(shared, target);
+      return true;
     }
-    fs.copyFileSync(shared, target);
+    if (!existing.isFile() || existing.isSymbolicLink())
+      throw new Error(`reference file collision: ${target}`);
+    if (!fs.readFileSync(shared).equals(fs.readFileSync(target)))
+      throw new Error(`unexpected reference copy (not overwritten): ${target}`);
+    return false;
+  }
+  return false;
+}
+
+export function verifyReferenceTree(shared, target, { allowMissing = false } = {}) {
+  const sharedStat = fs.lstatSync(shared, { throwIfNoEntry: false });
+  const targetStat = fs.lstatSync(target, { throwIfNoEntry: false });
+  if (!sharedStat?.isDirectory() || sharedStat.isSymbolicLink())
+    throw new Error(`reference source unavailable or linked: ${shared}`);
+  if (!targetStat) {
+    if (allowMissing) return false;
+    throw new Error(`reference directory missing: ${target}`);
+  }
+  if (!targetStat.isDirectory() || targetStat.isSymbolicLink())
+    throw new Error(`reference target not an ordinary directory: ${target}`);
+  const allowed = snapshot(shared);
+  const unexpected = [];
+  const read = (p, prefix = "") => {
+    for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${e.name}` : e.name;
+      const full = path.join(p, e.name);
+      if (rel === ".git" || allowed.has(rel)) continue;
+      const sourceDirectory = fs.lstatSync(path.join(shared, rel), { throwIfNoEntry: false });
+      if (sourceDirectory?.isDirectory() && e.isDirectory() && !e.isSymbolicLink()) {
+        read(full, rel);
+      } else if (e.isSymbolicLink() || !e.isDirectory() || !allowMissing) {
+        unexpected.push(rel);
+      }
+    }
+  };
+  read(target);
+  if (unexpected.length)
+    throw new Error(
+      `unclassified reference files (not copied, overwritten or removed): ${unexpected.join(", ")}`,
+    );
+  for (const [rel, full] of snapshot(shared)) {
+    const other = path.join(target, rel);
+    const stat = fs.lstatSync(other, { throwIfNoEntry: false });
+    if (!stat?.isFile() || stat.isSymbolicLink())
+      throw new Error(`reference file missing or linked: ${other}`);
+    if (!fs.readFileSync(full).equals(fs.readFileSync(other)))
+      throw new Error(`reference content differs: ${other}`);
   }
   return true;
 }
@@ -491,6 +547,18 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
         const canonical = anchor
           ? anchor[1]
           : present.reduce((best, next) => (next[1].mtimeMs > best[1].mtimeMs ? next : best))[1];
+        if (
+          rule.id === "reference-bklit" &&
+          present.some(([, value]) => !value.bytes.equals(canonical.bytes))
+        ) {
+          conflicts.push({
+            path: key,
+            ids: [rule.id],
+            branches: present.map(([branch]) => branch),
+            reason: "content",
+          });
+          continue;
+        }
         const alignedWith = (f) =>
           !f || !f.bytes || !canonical.bytes
             ? false
@@ -938,10 +1006,14 @@ export function main(argv = process.argv.slice(2)) {
     const shared = LOCAL_REGISTRY.rules.find((rule) => rule.id === "reference-bklit");
     const source = worktrees.find((tree) => tree.branch === "main");
     if (!source) throw new Error("reference-bklit requires the main worktree");
+    const sharedDir = path.join(source.path, shared.path);
     for (const tree of worktrees.filter((item) => item.branch !== "main")) {
       const target = path.join(tree.path, shared.path);
-      if (!fs.existsSync(target)) fs.mkdirSync(path.dirname(target), { recursive: true });
-      materialize(path.join(source.path, shared.path), target);
+      // No staging or overwrite: protect both the shared project and the
+      // top-level reference root from unrelated local material.
+      verifyReferenceTree(sharedDir, target, { allowMissing: true });
+      materialize(sharedDir, target);
+      verifyReferenceTree(sharedDir, target);
       materialized++;
     }
   }
@@ -985,7 +1057,7 @@ export function main(argv = process.argv.slice(2)) {
       fs.copyFileSync(action.from, action.to);
       files++;
     }
-    // Copy in memory for a second pass, so equal modification time cannot hide disagreement.
+    // Compare the written bytes after a second read, so equal mtimes cannot hide disagreement.
     if (action.from) {
       const mine = fs.readFileSync(action.to);
       const candidate = fs.readFileSync(action.from);

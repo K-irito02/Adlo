@@ -8,6 +8,7 @@ import {
   inspectUnknownLocalPaths,
   planLocalAlignment,
   validateRegistry,
+  verifyReferenceTree,
 } from "./local-worktrees-sync.mjs";
 
 function fixture(registry = LOCAL_REGISTRY) {
@@ -141,8 +142,9 @@ test("session-only memory is not searched and bklit is shared while local state 
     file(worktrees[0], "references/bklit-ui/nested/b.ts", "x");
     fs.mkdirSync(path.join(worktrees[0].path, "references/bklit-ui/.git"), { recursive: true });
     file(worktrees[1], ".workbuddy/memory/private.md", "secret");
-    const result = plan(custom);
-    assert.ok(result.exclusions.some((item) => item.id === "memory"));
+    const bklit = { version: 1, rules: [custom.rules[1]] };
+    const result = plan(bklit);
+    assert.ok(result.exclusions.every((item) => item.id !== "memory"));
     assert.ok(
       result.actions.some((action) => action.branch === "slot-1" && action.path.endsWith("/a.ts")),
     );
@@ -150,7 +152,34 @@ test("session-only memory is not searched and bklit is shared while local state 
       result.actions.some((action) => action.branch === "slot-2" && action.path.endsWith("/b.ts")),
     );
     assert.ok(result.actions.every((action) => !action.path.includes("/.git")));
+    file(worktrees[1], "references/bklit-ui/a.ts", "other");
+    assert.ok(plan(bklit).conflicts.some((conflict) => conflict.reason === "content"));
   }, custom);
+});
+
+test("reference verification rejects missing, changed or unmanaged files", () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "adl-bklit-verify-"));
+  try {
+    const source = path.join(work, "source");
+    const target = path.join(work, "target");
+    fs.mkdirSync(path.join(source, "nested"), { recursive: true });
+    fs.writeFileSync(path.join(source, "a.ts"), "same\n");
+    fs.writeFileSync(path.join(source, "nested", "b.ts"), "same\n");
+    fs.mkdirSync(target);
+    assert.throws(() => verifyReferenceTree(source, target), /missing/);
+    fs.cpSync(source, target, { recursive: true });
+    assert.equal(verifyReferenceTree(source, target), true);
+    fs.writeFileSync(path.join(target, "nested", "own.ts"), "unmanaged");
+    assert.throws(() => verifyReferenceTree(source, target), /nested\/own\.ts/);
+    fs.unlinkSync(path.join(target, "nested", "own.ts"));
+    fs.writeFileSync(path.join(target, "unrelated-top.ts"), "unmanaged");
+    assert.throws(() => verifyReferenceTree(source, target), /unrelated-top\.ts/);
+    fs.unlinkSync(path.join(target, "unrelated-top.ts"));
+    fs.writeFileSync(path.join(target, "a.ts"), "different");
+    assert.throws(() => verifyReferenceTree(source, target), /differs/);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 });
 
 test("directory collisions are reported instead of writing into a file", () =>
