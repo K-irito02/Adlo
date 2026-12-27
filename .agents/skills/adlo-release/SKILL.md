@@ -154,7 +154,7 @@ description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建�
 - 自动性能遥测在本地测试构建（ADR 0060）：本地签名测试包**默认开启**（构建期 `VITE_ADL_PERF_TELEMETRY_DEFAULT=1`，直接启动即每 10s 采样并写 `perf-logs-*.jsonl`，无需启动参数；`ADL_PERF_TELEMETRY=1` / `--perf-telemetry` 仍兼容，需停止可 `window.__adlPerf.stop()`）；dev 预览仍显式 opt-in；正式发布构建编译期关闭自动遥测能力。
 - 一条命令完成旧包备份、构建、验签与按提交 SHA 归档（长构建用 `:log` 包装再 `wait:logged`）：
   ```powershell
-  pnpm --dir adlo run release:preflight
+  pnpm --dir adlo run release:preflight:local
   pnpm --dir adlo run release:build:local:log
   pnpm --dir adlo run wait:logged -- --name release-build-local
   ```
@@ -162,8 +162,8 @@ description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建�
   `ADLO_BUILD_ARCHIVE_ROOT`（默认 `E:/AI-DIGITAL-LIFE/Adlo-builds`）下的 `v<ver>-pre-<sha>/`，
   该目录不参与更新检查。
 - 单独验签：`pnpm --dir adlo run release:local:verify`，期望 `SIGNATURE_OK= true`。确认 `.exe`/`.sig` 时间戳与 `trusted comment` 里的 `file:`/`timestamp`；**不要跑 `release:verify`**（它读线上清单，未发布必失败且不验签）。
-- 安装试用：运行 setup → 关于页版本正确 → 启动应用。该验证已由用户实测通过（v0.1.5），
-  agent 不主动提示这条；未发布时应用内「检查更新」没有线上源，属预期。
+- 安装试用：运行 setup → 关于页版本正确 → 启动应用。已由用户实测通过（v0.1.5），
+  agent 不主动提示；未发布时应用内「检查更新」没有线上源，属预期。
 - 数据根：安装版用 `%APPDATA%\com.adlo.app`，与 dev 工作树的 `.adl-instance` 隔离；长期试用前重新添加工作区/书签，或先迁移数据根。
 
 ## 必须守住的约束

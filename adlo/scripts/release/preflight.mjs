@@ -207,7 +207,25 @@ export function classifyArtifactFreshness(artifacts, referenceMs) {
   return { stale, fresh };
 }
 
+/**
+ * 解析 preflight 模式。
+ *
+ * `release`（默认）= 正式发版前检查：含 gh/Gitee 凭据、远端 tag 与发布端点可达性。
+ * `local` = 本地测试包检查：只校验本地构建所需条件（版本、签名、分支/干净树、磁盘、
+ * 旧产物、清单可读），不碰网络与发布凭据，离线或代理未起时也能通过。
+ */
+export function parsePreflightMode(args = []) {
+  let mode = "release";
+  for (const arg of args) {
+    if (arg === "--local") mode = "local";
+    else if (arg === "--release") mode = "release";
+    else throw new Error(`unknown argument: ${arg}`);
+  }
+  return mode;
+}
+
 export function collectPreflight({
+  mode = "release",
   versions,
   signing,
   git,
@@ -219,6 +237,7 @@ export function collectPreflight({
   publishedManifest,
   network,
 }) {
+  const isLocal = mode === "local";
   const blockers = [];
   const warnings = [];
   if (!versions.ok) blockers.push(`version check failed: ${versions.errors.join("; ")}`);
@@ -252,7 +271,7 @@ export function collectPreflight({
   if (git.dirty) blockers.push("working tree is dirty");
   if (!git.remotes?.origin) blockers.push("missing origin remote");
   if (!git.remotes?.gitee) blockers.push("missing gitee remote");
-  if (gh) {
+  if (!isLocal && gh) {
     if (gh.authenticated !== true) {
       blockers.push(
         "gh is not authenticated (run `gh auth login`; behind a proxy set HTTPS_PROXY)",
@@ -260,7 +279,7 @@ export function collectPreflight({
     }
     if (gh.giteeToken !== true) blockers.push("GITEE_TOKEN is not set");
   }
-  if (network && !network.ok) {
+  if (!isLocal && network && !network.ok) {
     const detail = network.failures
       .map((failure) => `${failure.name}: ${failure.error ?? "unreachable"}`)
       .join("; ");
@@ -288,7 +307,7 @@ export function collectPreflight({
   if (manifest) {
     if (!manifest.version) {
       blockers.push(`release/latest.json unreadable: ${manifest.error ?? "unknown error"}`);
-    } else if (publishedManifest?.version) {
+    } else if (!isLocal && publishedManifest?.version) {
       const drift = compareVersions(manifest.version, publishedManifest.version);
       if (drift < 0) {
         blockers.push(
@@ -303,13 +322,13 @@ export function collectPreflight({
             `${publishedManifest.version}; publish will update the Gitee manifest`,
         );
       }
-    } else if (publishedManifest?.error) {
+    } else if (!isLocal && publishedManifest?.error) {
       warnings.push(
         `could not verify release/latest.json against Gitee main: ${publishedManifest.error}`,
       );
     }
   }
-  if (tag) {
+  if (!isLocal && tag) {
     const currentVersion = versions.versions?.tauri ?? null;
     if (!tag.local && !tag.origin && !tag.gitee) {
       warnings.push(`tag ${tag.name} does not exist yet`);
@@ -331,6 +350,7 @@ export function collectPreflight({
   }
   return {
     ok: blockers.length === 0,
+    mode,
     blockers,
     warnings,
     versions,

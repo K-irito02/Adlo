@@ -20,6 +20,7 @@ import {
   decodeUpdaterPubkey,
   inspectManifestVersion,
   inspectVersions,
+  parsePreflightMode,
   probeReleaseEndpoints,
   resolveArchiveRoot,
   resolvePasswordConflict,
@@ -283,6 +284,8 @@ function testSign(keyPath, password) {
 }
 
 async function main() {
+  const mode = parsePreflightMode(process.argv.slice(2));
+  const local = mode === "local";
   const versions = inspectVersions(REPO_ROOT);
   const password = resolvePasswordConflict(
     process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? "",
@@ -299,13 +302,18 @@ async function main() {
     gitState.head,
     referenceCommitMs(versions.versions.tauri),
   );
+  // 本地测试包模式跳过所有只对正式发布有意义的远端检查（gh/Gitee 凭据、远端 tag、
+  // 发布端点探测与 Gitee 清单拉取），离线也能给出干净的预检结果。
   const network =
-    process.env.ADL_PREFLIGHT_SKIP_NETWORK === "1" ? undefined : await probeReleaseEndpoints();
+    local || process.env.ADL_PREFLIGHT_SKIP_NETWORK === "1"
+      ? undefined
+      : await probeReleaseEndpoints();
 
   const workDir = mkdtempSync(join(tmpdir(), "adl-preflight-key-"));
   let report;
   try {
     report = collectPreflight({
+      mode,
       versions,
       signing: {
         ...signing,
@@ -316,10 +324,10 @@ async function main() {
       git: gitState,
       disk,
       archive,
-      tag: inspectTag(versions.versions.tauri),
-      gh: inspectGh(),
+      tag: local ? null : inspectTag(versions.versions.tauri),
+      gh: local ? undefined : inspectGh(),
       manifest: inspectManifestVersion(REPO_ROOT),
-      publishedManifest: inspectPublishedManifest(),
+      publishedManifest: local ? undefined : inspectPublishedManifest(),
       network,
     });
   } finally {
@@ -332,9 +340,19 @@ async function main() {
 const isMain =
   process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 if (isMain) {
-  const proxy = ensureNodeProxy({ repoRoot: REPO_ROOT, env: process.env, argv: process.argv });
-  if (proxy.reexec) {
-    process.exit(proxy.status);
+  let mode;
+  try {
+    mode = parsePreflightMode(process.argv.slice(2));
+  } catch (error) {
+    console.error(`[release-preflight] ${error.message}`);
+    process.exit(1);
+  }
+  if (mode !== "local") {
+    // 只有正式发版模式会做 Node fetch 探测，才需要代理环境变量重执行。
+    const proxy = ensureNodeProxy({ repoRoot: REPO_ROOT, env: process.env, argv: process.argv });
+    if (proxy.reexec) {
+      process.exit(proxy.status);
+    }
   }
   main().catch((error) => {
     console.error(`[release-preflight] ${error.message}`);

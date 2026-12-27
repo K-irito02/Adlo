@@ -12,6 +12,7 @@ import {
   decodeUpdaterPubkey,
   inspectManifestVersion,
   inspectVersions,
+  parsePreflightMode,
   probeReleaseEndpoints,
   RELEASE_NETWORK_ENDPOINTS,
   resolvePasswordConflict,
@@ -149,6 +150,62 @@ const cleanInput = () => ({
   manifest: { version: "0.1.0", error: null },
   publishedManifest: { version: "0.1.0", error: null },
   network: { ok: true, results: [], failures: [] },
+});
+
+test("parses preflight mode flags and rejects unknown arguments", () => {
+  assert.equal(parsePreflightMode([]), "release");
+  assert.equal(parsePreflightMode(["--local"]), "local");
+  assert.equal(parsePreflightMode(["--release"]), "release");
+  assert.equal(parsePreflightMode(["--release", "--local"]), "local");
+  assert.throws(() => parsePreflightMode(["--bogus"]), /unknown argument/);
+});
+
+/**
+ * 本用例断言：本地模式下 gh 未登录、发布端点探测失败、远端 tag 漂移与 Gitee 清单拉取失败
+ * 都不进入 blockers / warnings；只对正式发布有意义的检查由 `mode: "local"` 跳过。
+ */
+test("local preflight ignores release-only credentials, remote tags and network probes", () => {
+  const local = cleanInput();
+  local.mode = "local";
+  local.gh = { authenticated: false, giteeToken: false };
+  local.network = {
+    ok: false,
+    results: [],
+    failures: [{ name: "github manifest", error: "fetch failed (ECONNREFUSED)" }],
+  };
+  local.publishedManifest = { version: null, error: "fetch failed" };
+  local.manifest = { version: "0.1.0", error: null };
+  local.tag = {
+    name: "v0.1.0",
+    head: "abc1234",
+    treeVersion: "0.0.9",
+    local: "abc1234",
+    origin: "def5678",
+    gitee: null,
+  };
+  local.archive = { exists: false, staleArtifactPaths: [] };
+  const result = collectPreflight(local);
+  assert.equal(result.ok, true);
+  assert.equal(result.mode, "local");
+  assert.deepEqual(result.blockers, []);
+  assert.deepEqual(result.warnings, []);
+});
+
+test("local preflight still blocks missing signing, dirty tree and low disk", () => {
+  const local = cleanInput();
+  local.mode = "local";
+  local.signing.passwordConfigured = false;
+  local.git.dirty = true;
+  local.disk.freeBytes = 1_000_000_000;
+  local.archive = { exists: false, staleArtifactPaths: [] };
+  const result = collectPreflight(local);
+  assert.equal(result.ok, false);
+  for (const fragment of ["dirty", "password", "disk"]) {
+    assert.ok(
+      result.blockers.some((blocker) => blocker.includes(fragment)),
+      fragment,
+    );
+  }
 });
 
 test("blocks release preflight outside the main worktree branch", () => {

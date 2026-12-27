@@ -1,5 +1,12 @@
 # 本地 verify 更新签名（不发布也能做）
 
+## 本地构建预检
+
+本地测试包构建前运行 `pnpm --dir adlo run release:preflight:local`（即 `release:preflight -- --local`）：
+只校验版本、签名、分支/干净树、磁盘、旧产物与本地 `release/latest.json`，跳过只对正式发布有意义的
+gh/Gitee 凭据、远端 tag、发布端点探测与 Gitee 清单拉取，离线或代理未起时也能通过。
+正式发布仍用 `release:preflight`（不带 `--local`），保留全部发布态检查。
+
 `release:verify` 只读线上双源清单，**不校验签名**。本地构建完成后，用仓库脚本验证
 「安装包字节 + 应用内置公钥 + `.sig`」三方一致——与 `tauri-plugin-updater` 下载后做的校验同一套算法。
 
