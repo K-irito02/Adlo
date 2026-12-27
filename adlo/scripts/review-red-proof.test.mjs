@@ -122,11 +122,39 @@ test("resolves frontend and script tests with matching runner invocations", () =
     file: "scripts/dev-probe.test.mjs",
     repoFile: "adlo/scripts/dev-probe.test.mjs",
   });
+  const rustLib = resolveTestTarget("adlo/crates/pty/src/session_manager.rs");
+  assert.deepEqual(rustLib, {
+    kind: "rust",
+    file: "adlo/crates/pty/src/session_manager.rs",
+    repoFile: "adlo/crates/pty/src/session_manager.rs",
+    packageName: "adl-pty",
+    targetArgs: ["--lib"],
+  });
+  const rustIntegration = resolveTestTarget("adlo/crates/pty/tests/conpty_passthrough.rs");
+  assert.deepEqual(rustIntegration, {
+    kind: "rust",
+    file: "adlo/crates/pty/tests/conpty_passthrough.rs",
+    repoFile: "adlo/crates/pty/tests/conpty_passthrough.rs",
+    packageName: "adl-pty",
+    targetArgs: ["--test", "conpty_passthrough"],
+  });
   assert.throws(() => resolveTestTarget("adlo/scripts/dev-probe.mjs"), /supports frontend tests/);
   assert.throws(
     () => resolveTestTarget("docs/agents/session-evidence.md"),
     /supports frontend tests/,
   );
+
+  const rustCall = buildTestInvocation(rustLib, { name: "waits_for_read" });
+  assert.equal(rustCall.cwdKey, "tempAdlo");
+  assert.deepEqual(rustCall.args.slice(0, 4), ["test", "--color", "never", "--offline"]);
+  assert.ok(rustCall.args.includes("-p"));
+  assert.ok(rustCall.args.includes("adl-pty"));
+  assert.ok(rustCall.args.includes("--lib"));
+  assert.equal(rustCall.args.at(-1), "waits_for_read");
+  const integrationCall = buildTestInvocation(rustIntegration, { name: "keeps_lock" });
+  assert.ok(integrationCall.args.includes("--test"));
+  assert.ok(integrationCall.args.includes("conpty_passthrough"));
+  assert.equal(integrationCall.args.at(-1), "keeps_lock");
 
   const frontendCall = buildTestInvocation(frontend, { name: "covers foo" });
   assert.equal(frontendCall.cwdKey, "tempFrontend");
@@ -167,6 +195,8 @@ test("parses and dedupes tests-ack cases while skipping title-only renames", () 
   assert.equal(isTestLikePath("adlo/frontend/src/a.test.tsx"), true);
   assert.equal(isTestLikePath("adlo/frontend/src/__tests__/helpers.ts"), true);
   assert.equal(isTestLikePath("adlo/frontend/src/a.ts"), false);
+  assert.equal(isTestLikePath("adlo/crates/pty/tests/conpty_passthrough.rs"), true);
+  assert.equal(isTestLikePath("adlo/crates/pty/src/session_manager.rs"), false);
 });
 
 test("builds a batch plan from tests-ack, manifest scope and state base", () => {
@@ -246,6 +276,42 @@ test("builds a batch plan from tests-ack, manifest scope and state base", () => 
       assert.deepEqual(entry.reverts, ["adlo/frontend/src/features/a.tsx"]);
       assert.deepEqual(entry.revertHunks, ["adlo/scripts/check-a.mjs:2-3"]);
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("batch plan maps Rust integration tests to prod files and rejects inline Rust tests without hunk", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-red-proof-rust-batch-"));
+  try {
+    const ackPath = join(dir, "tests-ack-r1-rev1.md");
+    writeFileSync(ackPath, "- [ ] adlo/crates/demo/tests/it.rs::integration_case — 待填\n", "utf8");
+    writeFileSync(
+      join(dir, "manifest-r1-rev1.md"),
+      [
+        "## Scope ownership",
+        "",
+        "### rust-demo (3)",
+        "- adlo/crates/demo/src/lib.rs",
+        "- adlo/crates/demo/tests/it.rs",
+        "- adlo/crates/demo/tests/common.rs",
+      ].join("\n"),
+      "utf8",
+    );
+    const plan = buildBatchPlanFromAck({ ackPath });
+    assert.deepEqual(plan.cases[0].reverts, ["adlo/crates/demo/src/lib.rs"]);
+    writeFileSync(
+      ackPath,
+      [
+        "- [ ] adlo/crates/demo/tests/it.rs::integration_case — 待填",
+        "- [ ] adlo/crates/demo/src/lib.rs::inline_case — 待填",
+      ].join("\n"),
+      "utf8",
+    );
+    assert.throws(
+      () => buildBatchPlanFromAck({ ackPath }),
+      /Rust inline test adlo\/crates\/demo\/src\/lib\.rs shares its file/,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -349,6 +415,19 @@ test("counts only executed failing tests as RED, not collection or setup errors"
   assert.equal(hasExecutedTestFailure("frontend", 1, "No test found in suite"), false);
   assert.equal(hasExecutedTestFailure("node-test", 1, "✖ sample test failed"), true);
   assert.equal(hasExecutedTestFailure("node-test", 0, "pass 1"), false);
+  assert.equal(
+    hasExecutedTestFailure(
+      "rust",
+      101,
+      "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out",
+    ),
+    true,
+  );
+  assert.equal(
+    hasExecutedTestFailure("rust", 101, "error[E0425]: cannot find function `helper`"),
+    false,
+  );
+  assert.equal(hasExecutedTestFailure("rust", 0, "test result: ok. 1 passed; 0 failed"), false);
 });
 
 test("isolated copy links adlo/node_modules so pnpm relative symlinks resolve and cleans it up", () => {

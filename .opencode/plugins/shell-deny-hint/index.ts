@@ -29,14 +29,26 @@ const FALLBACK_PERMISSIONS = [
 ];
 
 const HINTS = [
-  ["select-string", "grep tool（pattern + path/include，不要管道筛选）"],
-  ["node -e", "read/grep tools or a temp script: write 到 $env:TEMP 后 `node <file>`"],
-  ["git grep", "grep tool（pattern + path/include）"],
-  ["rg -", "grep tool（pattern + path/include）"],
-  ["findstr", "grep tool（pattern + path/include）"],
-  ["get-childitem", "glob tool or `git ls-files`（单层用 `Get-ChildItem -Name <dir>`）"],
-  ["gci", "glob tool or `git ls-files`（单层用 `Get-ChildItem -Name <dir>`）"],
-  ["get-content", "read tool（直接传文件路径）"],
+  [
+    "select-string",
+    'grep tool（如 grep({ pattern: "foo", path: "adlo" })；不要管道筛选）',
+  ],
+  [
+    "node -e",
+    "write 临时脚本到 $env:TEMP 后 `node <file>`（write 工具创建，不使用内联 JS）",
+  ],
+  ["git grep", 'grep tool（如 grep({ pattern: "foo", path: "adlo" })）'],
+  ["rg -", 'grep tool（如 grep({ pattern: "foo", path: "adlo" })）'],
+  ["findstr", 'grep tool（如 grep({ pattern: "foo", path: "adlo" })）'],
+  [
+    "get-childitem",
+    'glob tool（如 glob({ pattern: "**/*.ts", path: "adlo" })）或 `git ls-files`（单层用 `Get-ChildItem -Name <dir>`）',
+  ],
+  [
+    "gci",
+    'glob tool（如 glob({ pattern: "**/*.ts", path: "adlo" })）或 `git ls-files`（单层用 `Get-ChildItem -Name <dir>`）',
+  ],
+  ["get-content", 'read tool（如 read({ filePath: "adlo/AGENTS.md" })）'],
   ["-replace", "edit/write tools"],
   ["out-file", "write tool (or `>` to `$env:TEMP` then read)"],
   ["set-content", "write tool (or `>` to `$env:TEMP` then read)"],
@@ -81,7 +93,7 @@ export function findWorkdirHint(command, workdir, repoRoot = PLUGIN_ROOT) {
     if (cargoInvocation && !hasManifest && !changesIntoAdlo) {
       return {
         kind: "cargo-workdir",
-        hint: "在仓库根直接运行 cargo 找不到 adlo/Cargo.toml：请把 workdir 设为 adlo，或用 `pnpm --dir adlo run ...` / `cargo --manifest-path adlo/Cargo.toml`",
+        hint: '在仓库根直接运行 cargo 找不到 adlo/Cargo.toml：请把 workdir 设为 adlo（workdir="adlo"），或用 `pnpm --dir adlo run ...` / `cargo --manifest-path adlo/Cargo.toml`',
       };
     }
   }

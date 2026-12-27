@@ -106,6 +106,16 @@ test("validates module.member symbols only when that module exists", () => {
     false,
   );
   assert.equal(resolvesSymbolInRepo(refs[1], filesByName), true);
+  // 全小写接收者名撞上同名文件时，成员只要在任一同类源码存在即放行（如 `engine.resize`）。
+  const receiverFiles = new Map([
+    ["engine", ["adlo/crates/server/src/engine.rs"]],
+    ["terminal_engine", ["adlo/crates/server/src/terminal_engine.rs"]],
+  ]);
+  assert.equal(resolvesSymbolInRepo({ module: "engine", member: "resize" }, receiverFiles), true);
+  assert.equal(
+    resolvesSymbolInRepo({ module: "engine", member: "gone_receiver_method" }, receiverFiles),
+    false,
+  );
   // 常量（SCREAMING_SNAKE）也参与校验，不再因为下划线被跳过。
   const constants = extractDocSymbolRefs("`terminalTiming.TERMINAL_READY_TIMEOUT_MS`");
   assert.equal(constants.length, 1);

@@ -9,7 +9,7 @@
 **主代理每轮命令（子代理不执行；workdir = 仓库根；不确定 cwd 可用 `pnpm run adlo -- <script>`）：**
 
 ```powershell
-# 修复循环先跑秒级前置：注释断言 + 死代码（含类型重导出/测试文件/既有死导出）+ 新 Rust pub 文档 + 脚本 lint
+# 修复循环先跑秒级前置：注释断言 + vendored 补丁登记 + 死代码（含类型重导出/测试文件/既有死导出）+ 新 Rust pub 文档 + 脚本 lint
 pnpm --dir adlo run check:fast
 # 长门禁先落盘再读尾部，不前台阻塞（commands.md 同口径）
 # 每个 rev：check:review = 静态项 + Rust fmt/clippy（无 vitest / cargo test）
@@ -65,10 +65,10 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
 - 需要上下文时读取工作区源码（绝对路径）。
 - **不运行测试套件**：不跑 `check:changed`、多文件/全量 vitest、`cargo test --workspace`。判断测试有效性用删除性推演：读用例 + 读实现，说明删掉修复后哪个断言会变红。只有「必须实跑才能判定」时才跑单个测试文件，并在报告里注明跑了哪个；最终门禁由主代理执行。
 - `review-snapshot.mjs` 现在会为新增注释中的绝对断言生成 `claims-ack-<phase>-rev<N>.md`，并写出 `state-<phase>-rev<N>.json` 供下一 rev 的 `check:review:since -- --since-state ...` 使用；未逐条标 `[x]` 时快照命令以非零退出，先核对代码/测试再放行。
-- `review-snapshot.mjs` 为新增/改名的 JS·TS 用例生成 `tests-ack-<phase>-rev<N>.md`；每条写清「删掉哪行修复会变红」，未填满非零退出（`--allow-tests` 可放行）。默认 `--base`：工作区有未提交改动时自动按 `HEAD`（只审本轮差异，manifest 的 `base policy` 会注明；需含已提交分支改动时显式传 `--base merge-base`），干净工作区才走 merge-base。
+- `review-snapshot.mjs` 为新增/改名的 JS·TS 用例与 Rust `#[test]` / `#[tokio::test]` 函数生成 `tests-ack-<phase>-rev<N>.md`；每条写清「删掉哪行修复会变红」，未填满非零退出（`--allow-tests` 可放行）。默认 `--base`：工作区有未提交改动时自动按 `HEAD`（只审本轮差异，manifest 的 `base policy` 会注明；需含已提交分支改动时显式传 `--base merge-base`），干净工作区才走 merge-base。
   - **先跑回退验证再填 ack：**
-    - 批量：`pnpm --dir adlo run review:red-proof -- --from-tests-ack <out>/tests-ack-<phase>-rev<N>.md [--record-ack]` 一次跑 ack 里全部新增/改名用例；加 `--record-ack` 会把实跑结果（隔离回退范围、退出码与失败断言）自动回填未勾选的 ack 行，已人工勾选的行保留原文，未变红/报错项仍留 `[ ]`。默认按同目录 manifest 的 scope ownership 回退该测试文件同 scope 内的非测试源文件（排除 `*.test.*` / `__tests__/` / Rust），base 取同目录 `state-<phase>-rev<N>.json` 的 `base`；失败或缺少归属时会在运行前给出明确错误。可用显式 `--revert <source-file>` / `--revert-hunk <file>:<hunk|start-end>` 覆盖全部用例的回退目标。
-    - 单条：`--test <test-file> --revert <source-file> [--revert-hunk <file>:<hunk|start-end>] [--name <用例名子串>]` 在隔离临时副本里把选中文件/差异 hunk 回退到 `--base`（默认 `HEAD`）、跑单条 vitest，要求失败（RED）；不改活工作树、不持锁，可与其它门禁并行，并输出实际回退行范围。
+    - 批量：`pnpm --dir adlo run review:red-proof -- --from-tests-ack <out>/tests-ack-<phase>-rev<N>.md [--record-ack]` 一次跑 ack 里全部新增/改名用例；加 `--record-ack` 会把实跑结果（隔离回退范围、退出码与失败断言）自动回填未勾选的 ack 行，已人工勾选的行保留原文，未变红/报错项仍留 `[ ]`。默认按同目录 manifest 的 scope ownership 回退该测试文件同 scope 内的同语言非测试源文件（JS/TS 排除 `*.test.*` / `__tests__/`；Rust 排除 `tests/*.rs` 集成测试；Rust 内联测试与生产代码同文件时需显式 `--revert-hunk`），base 取同目录 `state-<phase>-rev<N>.json` 的 `base`；失败或缺少归属时会在运行前给出明确错误。可用显式 `--revert <source-file>` / `--revert-hunk <file>:<hunk|start-end>` 覆盖全部用例的回退目标。
+    - 单条：`--test <test-file> --revert <source-file> [--revert-hunk <file>:<hunk|start-end>] [--name <用例名子串>]` 在隔离临时副本里把选中文件/差异 hunk 回退到 `--base`（默认 `HEAD`）、跑单条前端 vitest / Node 测试 / Rust `cargo test`，要求失败（RED）；不改活工作树，并输出实际回退行范围。Rust 验收看 `test result: FAILED` + `N failed`，编译错误或 `no tests` 不算 RED。
     - 把实际失败断言与回退行范围写进 ack（批量 `--record-ack` 可直接回填未勾选行）。只在口头上写「删掉 X 会红」但未实跑过回退的 ack 按不成立处理（审查代理可据删改推演反驳）。仅改标题、断言与正文未变的既有用例由 `isTitleOnlyRename` 自动标 `[x]` 并写「既有用例仅改名」，批量模式会跳过这类条目。
   - 中间 rev 的定向测试只跑触碰文件（`pnpm --dir adlo/frontend run test:one -- <files>`）；全量 related 测试留给零问题候选轮。
   - `--verbose` 可打印逐文件 diff 名；默认只打印摘要与 manifest/缺失 ack，完整清单在 manifest 中。
