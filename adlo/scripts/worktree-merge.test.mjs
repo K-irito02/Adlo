@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { classifyMerge, defaultMergeMessage, parseArgs, summarizeTail } from "./worktree-merge.mjs";
 
 test("parseArgs reads branches, --message-file and opt-out flags", () => {
@@ -53,4 +54,14 @@ test("summarizeTail keeps the last lines and counts the full output", () => {
   const { totalLines, tail } = summarizeTail("line1\nline2\nline3\nline4\n", 2);
   assert.equal(totalLines, 4);
   assert.deepEqual(tail, ["line3", "line4"]);
+});
+
+test("worktree-merge syncs cross-worktree local copies before check:all", () => {
+  const source = readFileSync(new URL("./worktree-merge.mjs", import.meta.url), "utf8");
+  const checkAll = source.indexOf('runPnpmScript("check:all"');
+  const skillsSync = source.indexOf('"skills:worktrees:sync"');
+  const docsSync = source.indexOf('"local-docs:sync"');
+  assert.ok(checkAll > 0, "check:all invocation must be identifiable");
+  assert.ok(skillsSync > 0 && skillsSync < checkAll, "skills sync must precede check:all");
+  assert.ok(docsSync > 0 && docsSync < checkAll, "local docs sync must precede check:all");
 });

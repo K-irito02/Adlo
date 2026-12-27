@@ -240,6 +240,19 @@ function mergeBranch(mainBranch, branch, mainPath, options) {
       `[worktree:merge] WARN --skip-check-all: merge commit ${commitSha.slice(0, 9)} not verified by check:all`,
     );
   } else {
+    // check:all 含跨工作树本地副本检查（check:skills-worktrees / check:local-docs）。非快进合并后
+    // 槽位分支尚未对齐，gitignored 的技能/规划副本可能因 mtime 漂移先导致 check:all 失败；
+    // 在门禁前先按既有同步脚本对齐这些本地副本（不改变 tracked 文件或分支指向）。
+    for (const script of ["skills:worktrees:sync", "local-docs:sync"]) {
+      const sync = runPnpmScript(script, script);
+      if (sync.status !== 0) {
+        const logPath = reportOutput(script, sync.text);
+        throw new Error(
+          `cross-worktree sync ${script} failed on merge commit ${commitSha.slice(0, 9)} (log: ${logPath})`,
+        );
+      }
+      console.log(`[worktree:merge] ${script} OK before check:all`);
+    }
     console.log(
       `[worktree:merge] check:all on merge commit ${commitSha.slice(0, 9)} (may take several minutes)`,
     );
