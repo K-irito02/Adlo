@@ -37,7 +37,6 @@ async fn forward_raw_output(
 trait ResizeDrainSource {
     fn take_ready_result(&mut self) -> Option<std::io::Result<Vec<u8>>>;
     fn is_read_in_flight(&self) -> bool;
-    fn has_buffered_output(&self) -> bool;
     fn read_buffered_now(&mut self) -> std::io::Result<Option<Vec<u8>>>;
 }
 
@@ -50,17 +49,14 @@ impl ResizeDrainSource for WindowsPtyMaster {
         self.read_in_progress()
     }
 
-    fn has_buffered_output(&self) -> bool {
-        self.output_bytes_available()
-    }
-
     fn read_buffered_now(&mut self) -> std::io::Result<Option<Vec<u8>>> {
         self.read_available_now()
     }
 }
 
-/// 在途读且管道可读时等待其落地的 wall-clock 预算；超时即把剩余输出视为 resize 后流。
-const RESIZE_DRAIN_WAIT_BUDGET: Duration = Duration::from_millis(50);
+/// 在途读等待落地的短 wall-clock 预算；同步管道上 `PeekNamedPipe` 会与在途 `ReadFile`
+/// 串行互斥，不能探测管道，只能短暂等待读取完成；超时即把剩余输出视为 resize 后流。
+const RESIZE_DRAIN_WAIT_BUDGET: Duration = Duration::from_millis(5);
 /// 无在途读时同步读空管道的 wall-clock 预算；连续输出占满管道时避免长期持有 master 锁。
 const RESIZE_DRAIN_PIPE_BUDGET: Duration = Duration::from_millis(50);
 /// 等待在途读落地期间的轮询间隔。
@@ -96,9 +92,10 @@ async fn drain_ready_reads(
 ///   `Ok(None)`）；
 /// - 无在途读时同步读空管道已缓冲字节（直到 `PeekNamedPipe` 报空），不受固定迭代上限
 ///   截断，但整段受 [`RESIZE_DRAIN_PIPE_BUDGET`] wall-clock 预算限制；
-/// - 在途读且管道可读时以 [`RESIZE_DRAIN_WAIT_BUDGET`] 轮询等待落地；预算耗尽或管道无
-///   可读字节时结束等待。仍在途、后续写入或超预算剩余的输出按 resize 后的流处理
-///   （边界见 [`PtyEventEmitter::emit_resized`] 文档）。
+/// - 在途读以 [`RESIZE_DRAIN_WAIT_BUDGET`] 轮询等待落地（不探测管道，避免同步管道上
+///   `PeekNamedPipe` 与在途 `ReadFile` 互锁）；预算耗尽或管道无可读字节时结束等待。
+///   仍在途、后续写入或超预算剩余的输出按 resize 后的流处理（边界见
+///   [`PtyEventEmitter::emit_resized`] 文档）。
 async fn drain_before_resize(
     source: &mut impl ResizeDrainSource,
     emitter: &dyn PtyEventEmitter,
@@ -110,17 +107,15 @@ async fn drain_before_resize(
         let emitted = drain_ready_reads(source, emitter, session_id).await;
 
         if source.is_read_in_flight() {
-            if source.has_buffered_output() {
-                if wait_started.elapsed() < RESIZE_DRAIN_WAIT_BUDGET {
-                    tokio::time::sleep(RESIZE_DRAIN_POLL_INTERVAL).await;
-                    continue;
-                }
-                tracing::debug!(
-                    session_id = %session_id,
-                    budget_ms = RESIZE_DRAIN_WAIT_BUDGET.as_millis(),
-                    "Reader task: in-flight read did not land within resize drain budget"
-                );
+            if wait_started.elapsed() < RESIZE_DRAIN_WAIT_BUDGET {
+                tokio::time::sleep(RESIZE_DRAIN_POLL_INTERVAL).await;
+                continue;
             }
+            tracing::debug!(
+                session_id = %session_id,
+                budget_ms = RESIZE_DRAIN_WAIT_BUDGET.as_millis(),
+                "Reader task: in-flight read did not land within resize drain budget"
+            );
         } else if !emitted {
             let started = *pipe_drain_started.get_or_insert_with(tokio::time::Instant::now);
             if started.elapsed() < RESIZE_DRAIN_PIPE_BUDGET {
@@ -171,10 +166,10 @@ pub trait PtyEventEmitter: Send + Sync + 'static {
     async fn emit_terminated(&self, session_id: &str);
 
     /// 通知一次 PTY resize 已实际应用（或失败）：终端引擎等到该确认后才调整本地网格。
-    /// reader 在确认前投递 coalescer 中已读回的输出、取消/在途读取已完成的输出，以及
-    /// resize 时管道中仍可读的缓冲字节（受短 wall-clock 预算约束）；resize 时管道无可读
-    /// 字节的阻塞读取、超过等待预算仍未落地的在途读取，或连续输出超过同步排空预算时
-    /// 剩余的缓冲字节，其后续输出属于 resize 后的流。
+    /// reader 在确认前投递 coalescer 中已读回的输出、取消/在途读取已完成的输出，以及无
+    /// 在途读取时管道中仍可读的缓冲字节（受短 wall-clock 预算约束）；超过等待预算仍未
+    /// 落地的在途读取，或连续输出超过同步排空预算时剩余的缓冲字节，其后续输出属于
+    /// resize 后的流。
     async fn emit_resized(&self, session_id: &str, cols: u16, rows: u16, error: Option<String>);
 }
 
@@ -808,7 +803,6 @@ mod tests {
         ready: RefCell<VecDeque<std::io::Result<Vec<u8>>>>,
         buffered: RefCell<VecDeque<Vec<u8>>>,
         in_progress: Cell<bool>,
-        buffered_available: Cell<bool>,
         /// 空取 `ready` 达到该次数后，在途读才落地（模拟跨 `await` 的阻塞读取完成）。
         empty_ready_calls_before_landing: Cell<usize>,
         landing_data: RefCell<Option<Vec<u8>>>,
@@ -824,7 +818,6 @@ mod tests {
                 ready: RefCell::new(VecDeque::new()),
                 buffered: RefCell::new(VecDeque::new()),
                 in_progress: Cell::new(false),
-                buffered_available: Cell::new(false),
                 empty_ready_calls_before_landing: Cell::new(0),
                 landing_data: RefCell::new(None),
                 land_during_in_flight_check: Cell::new(false),
@@ -832,14 +825,9 @@ mod tests {
             }
         }
 
-        fn with_in_flight_read(
-            data: &[u8],
-            empty_ready_calls_before_landing: usize,
-            buffered_available: bool,
-        ) -> Self {
+        fn with_in_flight_read(data: &[u8], empty_ready_calls_before_landing: usize) -> Self {
             let source = Self::new();
             source.in_progress.set(true);
-            source.buffered_available.set(buffered_available);
             source.empty_ready_calls_before_landing.set(empty_ready_calls_before_landing);
             *source.landing_data.borrow_mut() = Some(data.to_vec());
             source
@@ -869,7 +857,6 @@ mod tests {
                     return None;
                 }
                 self.in_progress.set(false);
-                self.buffered_available.set(false);
                 let data =
                     self.landing_data.borrow_mut().take().expect("landing data checked above");
                 return Some(Ok(data));
@@ -881,17 +868,12 @@ mod tests {
             if self.land_during_in_flight_check.get() && self.in_progress.get() {
                 self.land_during_in_flight_check.set(false);
                 self.in_progress.set(false);
-                self.buffered_available.set(false);
                 if let Some(data) = self.landing_data.borrow_mut().take() {
                     self.ready.borrow_mut().push_back(Ok(data));
                 }
                 return false;
             }
             self.in_progress.get()
-        }
-
-        fn has_buffered_output(&self) -> bool {
-            self.buffered_available.get()
         }
 
         fn read_buffered_now(&mut self) -> std::io::Result<Option<Vec<u8>>> {
@@ -931,9 +913,9 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn drain_before_resize_waits_for_in_flight_read_with_buffered_output() {
-        // 管道可读但在途读尚未落地：本用例断言轮询等待到读取落地并先投递，再结束排空。
-        let mut source = ScriptedDrainSource::with_in_flight_read(b"OLD_IN_FLIGHT", 2, true);
+    async fn drain_before_resize_waits_for_in_flight_read_to_land() {
+        // 在途读尚未落地：本用例断言短预算内轮询等待到读取落地并先投递，再结束排空。
+        let mut source = ScriptedDrainSource::with_in_flight_read(b"OLD_IN_FLIGHT", 2);
         let emitter = RecordingEmitter::default();
 
         drain_before_resize(&mut source, &emitter, "pty-drain-wait").await;
@@ -944,9 +926,9 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn drain_before_resize_catches_read_landing_during_final_recheck() {
-        // 管道无可读字节时判定结束等待，但读取恰在状态检查与退出间落地：本用例断言
-        // 退出前的无条件复检会投递该结果，避免其落到 ResizeApplied 之后。
-        let mut source = ScriptedDrainSource::with_in_flight_read(b"LANDED_LATE", 1, false);
+        // 5ms 等待预算耗尽后、退出前的无条件复检才拿到读取结果：本用例断言该结果
+        // 仍会在 ResizeApplied 之前投递。
+        let mut source = ScriptedDrainSource::with_in_flight_read(b"LANDED_LATE", 6);
         let emitter = RecordingEmitter::default();
 
         drain_before_resize(&mut source, &emitter, "pty-drain-final").await;
@@ -1010,7 +992,6 @@ mod tests {
         // 在途读始终不落地时以短 wall-clock 预算退出，不能无限阻塞 resize。
         let mut source = ScriptedDrainSource::new();
         source.in_progress.set(true);
-        source.buffered_available.set(true);
         let emitter = RecordingEmitter::default();
 
         tokio::time::timeout(

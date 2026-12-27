@@ -18,16 +18,17 @@ OpenCode TUI 在窗口或窗格尺寸变化后出现元素残留/错位：输入
 2. **reader 排空顺序**：收到 `PtyCommand::Resize` 先投递合批器旧输出，再在同一把 master 锁内调用 `drain_before_resize`：
    - 无条件排空已完成的取消/在途读取结果（`take_ready_read`）；
    - 无在途读时用 `read_available_now` 同步读空管道缓冲直到 `PeekNamedPipe` 报告为空，整段受 50 ms wall-clock 预算约束；
-   - 在途读且管道可读时以 50 ms 预算、1 ms 轮询等待阻塞读落地；
+   - 在途读以 5 ms 预算、1 ms 轮询等待阻塞读落地；**不得在在途 `ReadFile` 期间调用 `PeekNamedPipe`**，同步管道会串行互锁；
    - 每条退出路径在返回前复检一次 `Ready`；
-   - 之后才 `m.resize` 并 `emit_resized`；管道无可读字节的阻塞读、超预算未落地或剩余的缓冲字节按 resize 后流处理。
-3. **vendored `rust-pty` 补丁 4**：`WindowsPtyMaster` 增 `take_ready_read` / `read_in_progress` / `output_bytes_available` / `read_available_now`；`VENDORED.md` 记录补丁与同步步骤；`crates/pty/tests/conpty_passthrough.rs` 锁定 helper 与 reader 调用顺序。
+   - 之后才 `m.resize` 并 `emit_resized`；超预算未落地、管道无可读字节或剩余的缓冲字节按 resize 后流处理。
+3. **vendored `rust-pty` 补丁 4**：`WindowsPtyMaster` 增 `take_ready_read` / `read_in_progress` / `read_available_now`；`VENDORED.md` 记录补丁与同步步骤；`crates/pty/tests/conpty_passthrough.rs` 锁定 helper 与 reader 调用顺序。
 
 ## 踩过的坑
 
 - **只 flush 合批器不够**：取消的在途 `ReadFile` 结果会留在 `pending_read`，管道缓冲字节也仍在；必须持锁排空并等待在途读落地。
 - **`is_read_in_flight()` 的 `Ready` 竞态**：读取可能在顶部排空与状态判断之间从 `InProgress` 变为 `Ready`，此时 `is_read_in_flight()` 返回 false、`read_available_now()` 因非 `Idle` 返回 `Ok(None)`；退出前必须复检 `Ready`，不能把 `Ok(None)` 当管道为空直接 break。
 - **固定迭代上限与无上限都不可取**：64 次 `yield_now` 耗尽会带着已可读字节 resize；同步排空完全无上限又会在持续输出叠加背压时长期持有 master 锁阻塞 resize/写入；最终采用两个 50 ms wall-clock 预算并在文档里明确 resize 后流边界。
+- **同步管道上的 `PeekNamedPipe` 互锁**：`CreatePipe` 的同步输出管道在后台 `ReadFile` 阻塞时，另一线程调 `PeekNamedPipe` 会排在那个 `ReadFile` 后面永不返回；2026-12-28 集成 `pty_ws_resize_updates_grid_and_emits_matching_frame` 在 `check:all` 中复现（单测 fake source 无真实管道发现不了）。因此取消在途读取期间的管道探测，仅以短 wall-clock 等待 `Ready`，无在途读时才安全地 `read_available_now`。
 - **冗余防御清理**：抽出 helper 后排空首步已覆盖已完成读取结果，旧的 `take_pending_output` 调用与 trait/fake 实现属重复路径，R2 清理时删除。
 
 ## 验证

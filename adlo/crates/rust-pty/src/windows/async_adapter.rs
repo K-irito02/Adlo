@@ -130,11 +130,6 @@ impl WindowsPtyMaster {
         }
     }
 
-    /// Whether the output pipe currently has bytes available to read (`PeekNamedPipe`).
-    pub fn output_bytes_available(&self) -> bool {
-        self.available_bytes() > 0
-    }
-
     /// Synchronously read bytes already available in the output pipe without starting a read task.
     ///
     /// Returns `Ok(None)` both when the pipe has no buffered bytes in `Idle` state and when

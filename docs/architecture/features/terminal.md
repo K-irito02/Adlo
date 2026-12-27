@@ -78,8 +78,8 @@ PTY 由 `adl-pty` 经 rust-pty 创建。宿主实现有两套，按可用性选�
 ### resize 顺序与 PTY 确认
 
 - **引擎延迟切网格**：`EngineCommand::Resize` 只记录待应用 resize 并发送 `PtyOp::Resize`，不立即调用本地网格调整、不置强制帧；收到 `ResizeApplied`（含失败）后才按既有单元格度量调整本地网格并置强制全量帧，失败记录 warn 且不切网格（ADR 0069）。
-- **reader 先排空旧几何输出**：`PtyCommand::Resize` 先投递合批器旧输出，再在同一把 master 锁内执行 `drain_before_resize`：排空已完成的取消/在途读取结果、无在途读时同步读空管道缓冲直到 `PeekNamedPipe` 报空（50 ms wall-clock 预算）、在途读且管道可读时以 50 ms 预算/1 ms 轮询等待落地、各退出路径返回前复检 `Ready`；之后才 `m.resize` 并 `emit_resized`。管道无可读字节的阻塞读、超预算未落地或剩余缓冲字节按 resize 后流处理。
-- **vendored 能力与源码锁**：`crates/rust-pty` 补丁 4 提供 `take_ready_read` / `read_in_progress` / `output_bytes_available` / `read_available_now`；同步步骤见 `crates/rust-pty/VENDORED.md`，源码锁见 `crates/pty/tests/conpty_passthrough.rs`。helper 单测覆盖在途读等待、退出前复检、`Ready` 竞态、无固定上限读空与预算退出；引擎用例锁定 ack 前按旧网格解析、ack 后按新网格裁切。
+- **reader 先排空旧几何输出**：`PtyCommand::Resize` 先投递合批器旧输出，再在同一把 master 锁内执行 `drain_before_resize`：排空已完成的取消/在途读取结果、无在途读时同步读空管道缓冲直到 `PeekNamedPipe` 报空（50 ms wall-clock 预算）、在途读以 5 ms wall-clock 预算/1 ms 轮询等待落地（不探测同步管道，避免 `PeekNamedPipe` 与在途 `ReadFile` 互锁）、各退出路径返回前复检 `Ready`；之后才 `m.resize` 并 `emit_resized`。超预算未落地、管道无可读字节或剩余缓冲字节按 resize 后流处理。
+- **vendored 能力与源码锁**：`crates/rust-pty` 补丁 4 提供 `take_ready_read` / `read_in_progress` / `read_available_now`；同步步骤见 `crates/rust-pty/VENDORED.md`，源码锁见 `crates/pty/tests/conpty_passthrough.rs`。helper 单测覆盖在途读等待、退出前复检、`Ready` 竞态、无固定上限读空与预算退出；引擎用例锁定 ack 前按旧网格解析、ack 后按新网格裁切，集成 `pty_ws_resize_updates_grid_and_emits_matching_frame` 覆盖真实同步管道 resize。
 
 ## 浏览器模式
 

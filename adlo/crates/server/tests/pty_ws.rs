@@ -317,6 +317,8 @@ async fn pty_ws_text_and_key_enter_close_the_input_loop() {
 
 #[tokio::test]
 async fn pty_ws_resize_updates_grid_and_emits_matching_frame() {
+    // Regression: 在途同步 ReadFile 阻塞期间调用 PeekNamedPipe 会互锁；本用例覆盖 resize
+    // 无探测地短暂等待读取落地并在超时后仍应用 resize / 回传确认。
     let mut sock = connect_pty_socket().await;
     let sid = create_session(&mut sock, "cmd", 80, 24).await;
     let _initial = recv_render_frame(&mut sock).await;

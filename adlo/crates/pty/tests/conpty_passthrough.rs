@@ -66,12 +66,8 @@ fn adl_pty_installs_the_loader_before_spawning() {
 #[test]
 fn vendored_async_adapter_exposes_pending_read_drain_for_resize() {
     let adapter = include_str!("../../rust-pty/src/windows/async_adapter.rs");
-    for needle in [
-        "pub fn take_ready_read",
-        "pub fn read_in_progress",
-        "pub fn output_bytes_available",
-        "pub fn read_available_now",
-    ] {
+    for needle in ["pub fn take_ready_read", "pub fn read_in_progress", "pub fn read_available_now"]
+    {
         assert!(
             adapter.contains(needle),
             "vendored async_adapter.rs lost resize-boundary helper `{needle}`"
@@ -83,7 +79,6 @@ fn vendored_async_adapter_exposes_pending_read_drain_for_resize() {
         "drain_before_resize(m, emitter.as_ref(), &sid).await",
         "source.take_ready_result()",
         "source.is_read_in_flight()",
-        "source.has_buffered_output()",
         "source.read_buffered_now()",
     ] {
         assert!(reader.contains(needle), "session_manager.rs resize drain lost `{needle}`");

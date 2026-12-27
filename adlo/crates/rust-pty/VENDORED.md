@@ -52,10 +52,11 @@ Windows 上 `CreatePseudoConsole` 的 in-box conhost 会把子进程的 VT 输�
 
 ### 补丁 4 — `src/windows/async_adapter.rs`：resize 前排空已取消读取结果
 
-`WindowsPtyMaster` 新增 `take_ready_read` / `read_in_progress` / `output_bytes_available` /
-`read_available_now`：`tokio::select!` 取消在途 `read` future 时，阻塞 `ReadFile` 的结果会留在
-`pending_read`（或管道中）；`adl-pty` reader 在应用 resize 前可排空这些旧几何输出，并在无在途读时
-用 `read_available_now` 同步读空管道已缓冲字节，再切 PTY 尺寸并确认。
+`WindowsPtyMaster` 新增 `take_ready_read` / `read_in_progress` / `read_available_now`：
+`tokio::select!` 取消在途 `read` future 时，阻塞 `ReadFile` 的结果会留在 `pending_read`（或管道中）；
+`adl-pty` reader 在应用 resize 前可排空这些旧几何输出，并在无在途读时用 `read_available_now` 同步读空
+管道已缓冲字节，再切 PTY 尺寸并确认。不在在途 `ReadFile` 期间调用 `PeekNamedPipe`：同步管道上两种调用
+会串行互锁。
 
 ## 接线（下游）
 
@@ -72,6 +73,6 @@ Windows 上 `CreatePseudoConsole` 的 in-box conhost 会把子进程的 VT 输�
 1. 从 crates.io 下载新版 tarball，解包后整体覆盖本目录（保留 `VENDORED.md`）；
 2. 重新应用补丁 1–4（`grep -n "set_conpty_library" src/windows/conpty.rs`、
    `grep -n "ConptyLibraryError" src/windows.rs src/lib.rs`、确认 `Cargo.toml` 无 `[dev-dependencies]`、
-   `grep -n "fn take_ready_read\|fn read_in_progress\|fn output_bytes_available\|fn read_available_now" src/windows/async_adapter.rs`）；
+   `grep -n "fn take_ready_read\|fn read_in_progress\|fn read_available_now" src/windows/async_adapter.rs`）；
 3. 跑 `cargo test -p adl-pty`（含 `conpty_passthrough` 源码锁与 `conpty_library` 用例）；
 4. 升级前先看上游是否已支持自定义 conpty 库——已支持则删除补丁 1–2 并在本文件记录。
