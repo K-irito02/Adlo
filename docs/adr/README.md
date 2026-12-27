@@ -93,6 +93,7 @@
 - [0066 WSL 发行版手动检测与注入终端 Shell 类型菜单](./0066-wsl-detection-and-injection.md) — 只手动检测、检测快照与注入选择持久化；仅已注入且可用项进入三处菜单；失效项菜单同步移出、设置组保留置灰至手动移出
 - [0067 终端 OSC 52 剪贴板桥：仅文本、仅聚焦会话](./0067-terminal-osc52-clipboard-bridge.md) — 仅前台聚焦终端可经 OSC 52/Kitty 协议读写宿主剪贴板纯文本；空载荷清空、空串写零长度文本、读无文本与失败区分；焦点 fail-closed 且窗口失焦/切换/卸载撤销
 - [0068 WSL 会话中宿主托管 CLI 经受管启动脚本生效](./0068-wsl-hosted-cli-launch.md) — 托管生效才生成受管启动脚本与 rc（bash 经 `--init-file` 前置 PATH）；非强制 env 仅在空时导出并进 `WSLENV`；`wsl.exe` 只传 `/bin/sh <路径>`，未登记回退原参数、不改用户 WSL 文件
+- [0069 终端 resize 等待 PTY 确认并先排空旧几何输出](./0069-terminal-resize-waits-for-pty-ack.md) — 引擎延迟 `engine.resize` 到 `ResizeApplied` 后并置强制全量帧；reader 持锁排空合批器/已完成读取/管道字节（50 ms 预算，出口复检 `Ready`）再 resize 确认；超预算或管道无可读字节按 resize 后流
 
 ## 可观测性与诊断
 

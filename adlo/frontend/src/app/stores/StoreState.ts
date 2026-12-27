@@ -507,6 +507,11 @@ interface DshActions {
   saveSourceConfig: (config: DshSourceConfig, silent?: boolean) => Promise<boolean>;
   testSource: (url: string, silent?: boolean) => Promise<DshTestResult | null>;
   applyPendingVersionSource: () => Promise<boolean>;
+  /**
+   * 启动期把遗留的 DSH 浏览器标签刷新到新认证入口（裸根/旧 token）；
+   * 无 DSH 标签、端口被占用或后端失败时静默跳过，不弹确认框/错误卡片。
+   */
+  recoverDshTabsOnStartup: () => Promise<boolean>;
 }
 
 interface BrowserOpenActions {

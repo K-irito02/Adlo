@@ -9,7 +9,8 @@
 //! - `adl-pty` 在第一次 `NativePtySystem::spawn` **之前**调用它（不是只把函数留在库里）；
 //! - workspace 仍把 `rust-pty` 指向本地副本（删掉 `[patch.crates-io]` 会让编译失败，
 //!   因为上游没有 `set_conpty_library`——静默面是安装调用被挪走而 patch 还在）；
-//! - 打包清单仍随包分发 `conpty.dll` 与同目录的 `OpenConsole.exe`。
+//! - 打包清单仍随包分发 `conpty.dll` 与同目录的 `OpenConsole.exe`；
+//! - resize 前 reader 仍调用 vendored adapter 提供的 pending read 排空 helper。
 
 use std::path::Path;
 
@@ -59,6 +60,43 @@ fn adl_pty_installs_the_loader_before_spawning() {
     assert!(
         install < spawn,
         "install the conpty.dll before NativePtySystem::spawn creates the first console"
+    );
+}
+
+#[test]
+fn vendored_async_adapter_exposes_pending_read_drain_for_resize() {
+    let adapter = include_str!("../../rust-pty/src/windows/async_adapter.rs");
+    for needle in [
+        "pub fn take_ready_read",
+        "pub fn read_in_progress",
+        "pub fn output_bytes_available",
+        "pub fn read_available_now",
+    ] {
+        assert!(
+            adapter.contains(needle),
+            "vendored async_adapter.rs lost resize-boundary helper `{needle}`"
+        );
+    }
+    let reader = include_str!("../src/session_manager.rs");
+    for needle in [
+        "async fn drain_before_resize",
+        "drain_before_resize(m, emitter.as_ref(), &sid).await",
+        "source.take_ready_result()",
+        "source.is_read_in_flight()",
+        "source.has_buffered_output()",
+        "source.read_buffered_now()",
+    ] {
+        assert!(reader.contains(needle), "session_manager.rs resize drain lost `{needle}`");
+    }
+    let drain_call = reader
+        .find("drain_before_resize(m, emitter.as_ref(), &sid).await")
+        .expect("reader resize path must call drain_before_resize");
+    let resize_call = reader
+        .find("m.resize(WindowSize::new(cols, rows))")
+        .expect("reader resize path must still apply PTY resize");
+    assert!(
+        drain_call < resize_call,
+        "drain_before_resize must run before m.resize in the reader resize path"
     );
 }
 

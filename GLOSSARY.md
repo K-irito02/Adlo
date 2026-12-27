@@ -18,6 +18,10 @@ _Avoid_: 智能体, Agent, 引擎, 模型服务
 以 Web 应用形式运行的 harness；应用负责其进程托管、版本管理与浏览器标签承载。
 _Avoid_: DeepSeek Shell, deepseek, dsh 客户端
 
+**DSH 启动恢复 (DSH Startup Recovery)**:
+应用启动时把上次遗留的 DSH 标签刷新到本次有效认证入口的行为：仅在存在遗留 DSH 标签时触发；不弹端口确认框、不显示错误提示，端口被占用或无可用入口时静默跳过；已进入站内子页面的标签保留原路由。
+_Avoid_: DSH 自动登录, DSH 认证刷新
+
 **OpenCode (OpenCode CLI)**:
 以命令行形式运行的 harness；应用只负责其版本管理与终端可用性（新会话用哪个版本、会话库是否隔离），不托管其进程。当前有 1.x 与 2.x 两条包线（见「包线」），共用同一套版本管理界面。
 _Avoid_: opencode 桌面版, OpenCode 客户端

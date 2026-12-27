@@ -50,6 +50,13 @@ Windows 上 `CreatePseudoConsole` 的 in-box conhost 会把子进程的 VT 输�
 带进依赖解析（当前 `Cargo.lock` 无 `proptest`）。上游
 `autotests = false` 已关闭自动测试发现，删除 dev-deps 不影响 lib 编译。
 
+### 补丁 4 — `src/windows/async_adapter.rs`：resize 前排空已取消读取结果
+
+`WindowsPtyMaster` 新增 `take_ready_read` / `read_in_progress` / `output_bytes_available` /
+`read_available_now`：`tokio::select!` 取消在途 `read` future 时，阻塞 `ReadFile` 的结果会留在
+`pending_read`（或管道中）；`adl-pty` reader 在应用 resize 前可排空这些旧几何输出，并在无在途读时
+用 `read_available_now` 同步读空管道已缓冲字节，再切 PTY 尺寸并确认。
+
 ## 接线（下游）
 
 - 路由：`adlo/Cargo.toml` 的 `[patch.crates-io] rust-pty = { path = "crates/rust-pty" }`。
@@ -57,13 +64,14 @@ Windows 上 `CreatePseudoConsole` 的 in-box conhost 会把子进程的 VT 输�
   （首次建会话前执行，路径候选与回退策略见该文件文档）。
 - 资源：`adlo/src-tauri/resources/conpty/x64/{conpty.dll,OpenConsole.exe}`，
   由 `tauri.conf.json` 的 `bundle.resources` 随包分发（见该目录的 `VENDORED.md`）。
-- 源码锁：`adlo/crates/pty/tests/conpty_passthrough.rs` 对上述三处做文本断言，
-  重新 vendor 或删掉 `[patch.crates-io]` 会让门禁变红。
+- 源码锁：`adlo/crates/pty/tests/conpty_passthrough.rs` 对上述接线与补丁 4 的 resize
+  排空 helper / reader 调用做文本断言，重新 vendor 或删掉 `[patch.crates-io]` 会让门禁变红。
 
 ## 同步上游的做法
 
 1. 从 crates.io 下载新版 tarball，解包后整体覆盖本目录（保留 `VENDORED.md`）；
-2. 重新应用补丁 1–3（`grep -n "set_conpty_library" src/windows/conpty.rs`、
-   `grep -n "ConptyLibraryError" src/windows.rs src/lib.rs`、确认 `Cargo.toml` 无 `[dev-dependencies]`）；
+2. 重新应用补丁 1–4（`grep -n "set_conpty_library" src/windows/conpty.rs`、
+   `grep -n "ConptyLibraryError" src/windows.rs src/lib.rs`、确认 `Cargo.toml` 无 `[dev-dependencies]`、
+   `grep -n "fn take_ready_read\|fn read_in_progress\|fn output_bytes_available\|fn read_available_now" src/windows/async_adapter.rs`）；
 3. 跑 `cargo test -p adl-pty`（含 `conpty_passthrough` 源码锁与 `conpty_library` 用例）；
 4. 升级前先看上游是否已支持自定义 conpty 库——已支持则删除补丁 1–2 并在本文件记录。
