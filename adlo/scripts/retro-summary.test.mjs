@@ -191,6 +191,21 @@ test("candidateShellDirs includes local share and OPENCODE_SHELL_DIR candidates"
   );
 });
 
+test("summarizeShellOutputsWithMeta reports no candidates when a shell output directory is empty", () => {
+  const dir = mkdtempSync(join(tmpdir(), "retro-shell-empty-"));
+  try {
+    const result = summarizeShellOutputsWithMeta(dir, {
+      shellCalls: [{ id: "c1", times: [Date.now()] }],
+    });
+    assert.deepEqual(result.commands, []);
+    assert.equal(result.meta.mode, "window-only");
+    assert.equal(result.meta.matched, 0);
+    assert.equal(result.meta.candidates, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("resolveShellOutputDir falls back from a stale explicit dir to a local-dir with outputs", () => {
   const home = mkdtempSync(join(tmpdir(), "retro-shell-resolve-"));
   try {

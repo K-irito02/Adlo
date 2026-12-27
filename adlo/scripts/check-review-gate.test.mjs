@@ -307,6 +307,18 @@ describe("P6 archive gate", () => {
     const onlyR1 = [report("favicon", 5, 0)];
     assert.equal(evaluateArchiveGate([], onlyR1).ok, false);
   });
+
+  it("matches deepening final reports using their phase and revision", () => {
+    const snapshots = [report("deepening-round", 3, 0), r2report("deepening-round", 2, 0)];
+    const archive = snapshots.map((entry) => ({
+      ...entry,
+      name: entry.name.replace("-report.md", ".md"),
+    }));
+    assert.equal(evaluateArchiveGate(snapshots, archive).ok, true);
+    assert.deepEqual(evaluateArchiveGate(snapshots, archive.slice(1)).missing, [
+      "deepening-round-r1-rev3-report.md",
+    ]);
+  });
 });
 
 describe("P3→P4 approval gate", () => {
@@ -562,14 +574,18 @@ describe("snapshot freshness", () => {
         result.map((entry) => entry.name),
         ["deepening-round-r1-rev3.md", "deepening-round-r2-rev2.md"],
       );
-      // Exact scope names must not admit a different name.
-      assert.equal(
-        filterEntriesByScopes(result, { r1: new Set(["unrelated-scope"]), r2: new Set() }).length,
-        0,
+      // An unrelated R1 scope is rejected; an empty R2 scope does not hide unrelated R2 work.
+      assert.deepEqual(
+        filterEntriesByScopes(result, { r1: new Set(["unrelated-scope"]), r2: new Set() }).map(
+          (entry) => entry.name,
+        ),
+        ["deepening-round-r2-rev2.md"],
       );
-      assert.equal(
-        filterEntriesByScopes(result, { r1: new Set(["deepening-round"]), r2: new Set() }).length,
-        1,
+      assert.deepEqual(
+        filterEntriesByScopes(result, { r1: new Set(["deepening-round"]), r2: new Set() }).map(
+          (entry) => entry.name,
+        ),
+        ["deepening-round-r1-rev3.md", "deepening-round-r2-rev2.md"],
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

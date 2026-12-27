@@ -22,10 +22,11 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { validateReport } from "./review-report.mjs";
+import { isDeepeningRoundProgress } from "./docs-index.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const REPORT_RE = /^(.+)-r1-rev(\d+)-report\.md$/;
-const R2_REPORT_RE = /^(.+)-r2-rev(\d+)-report\.md$/;
+const REPORT_RE = /^(.+)-r1-rev(\d+)(?:-report)?\.md$/;
+const R2_REPORT_RE = /^(.+)-r2-rev(\d+)(?:-report)?\.md$/;
 /** 快照 diff：`<safe-path>-<phase>-rev<N>.diff`（`safeSnapshotName` 把 `/` 与 `.` 换成 `_`）。 */
 const SNAPSHOT_RE = /^(.+)-(r1|r2)-rev(\d+)\.diff$/;
 const INDEX_LINE_RE = /^index ([0-9a-f]+)\.\.([0-9a-f]+)/m;
@@ -144,6 +145,11 @@ export function latestR1Reports(entries) {
 
 export function latestR2Reports(entries) {
   return latestReports(entries, R2_REPORT_RE, "r2");
+}
+
+function reportKey(entry) {
+  const matched = /^(.*)-(r[12])-rev(\d+)(?:-report)?\.md$/.exec(entry.name);
+  return matched ? `${matched[1]}@${matched[2]}@${Number(matched[3])}` : null;
 }
 
 /**
@@ -277,15 +283,13 @@ export function evaluateProgressCompletionGate(progressText) {
  * @param {{name: string, text: string}[]} archiveEntries
  */
 export function evaluateArchiveGate(snapshotEntries, archiveEntries) {
-  const hasSnapshots = snapshotEntries.some(
-    (entry) => REPORT_RE.test(entry.name) || R2_REPORT_RE.test(entry.name),
-  );
-  const r1 = latestR1Reports(hasSnapshots ? snapshotEntries : archiveEntries);
-  const r2 = latestR2Reports(hasSnapshots ? snapshotEntries : archiveEntries);
-  const archiveNames = new Set(archiveEntries.map((entry) => entry.name));
+  const r1 = latestR1Reports(snapshotEntries.length ? snapshotEntries : archiveEntries);
+  const r2 = latestR2Reports(snapshotEntries.length ? snapshotEntries : archiveEntries);
+  const archiveKeys = new Set(archiveEntries.map(reportKey));
+  const archived = archiveEntries.map(reportKey).filter(Boolean);
   const missing = [...r1, ...r2]
-    .map((report) => report.name)
-    .filter((name) => !archiveNames.has(name));
+    .filter(({ name }) => !archiveKeys.has(reportKey({ name })))
+    .map(({ name }) => name);
   return {
     ok: r1.length > 0 && r2.length > 0 && missing.length === 0,
     r1: r1.map(({ scope, rev, name }) => ({ scope, rev, name })),
@@ -297,11 +301,8 @@ export function evaluateArchiveGate(snapshotEntries, archiveEntries) {
 /** 读取目录里的 R1/R2 报告；目录不存在时返回空数组（P6 快照已删是合法状态）。 */
 export function readReportEntries(dir, { deep = false } = {}) {
   if (!existsSync(dir)) return [];
-  const pattern = deep
-    ? /^deepening-round-r[12]-rev\d+(?:-report)?\.md$/
-    : /-r[12]-rev\d+-report\.md$/;
-  const strip = (name) =>
-    deep && name.endsWith("-report.md") ? name.replace(/-report\.md$/, ".md") : name;
+  const pattern = deep ? /^.+-(?:r1|r2)-rev\d+(?:-report)?\.md$/ : /-r[12]-rev\d+-report\.md$/;
+  const strip = (name) => name.replace(/-report\.md$/, ".md");
   return readdirSync(dir)
     .filter((name) => pattern.test(name))
     .map((name) => ({ name: strip(name), text: readFileSync(path.join(dir, name), "utf8") }));
@@ -365,20 +366,18 @@ export function filterEntriesByManifestScopes(entries, dir) {
   return filterEntriesByScopes(entries, scopesByPhase);
 }
 
-export function filterEntriesByScopes(entries, scopesByPhase) {
-  return entries.filter((entry) => {
-    const r1 = REPORT_RE.exec(entry.name) ?? /^(.*)-r1-rev\d+\.md$/.exec(entry.name);
-    const r2 = R2_REPORT_RE.exec(entry.name) ?? /^(.*)-r2-rev\d+\.md$/.exec(entry.name);
-    if (r1) {
-      const allowed = scopesByPhase.r1;
-      return !allowed || allowed.size === 0 || allowed.has(r1[1]);
-    }
-    if (r2) {
-      const allowed = scopesByPhase.r2;
-      return !allowed || allowed.size === 0 || allowed.has(r2[1]);
-    }
-    return false;
-  });
+export function filterEntriesByScopes(entries, { r1: r1Scopes, r2: r2Scopes } = {}) {
+  const output = [];
+  for (const entry of entries) {
+    const filename = entry.name;
+    const phase = filename.includes("-r1-rev") ? "r1" : filename.includes("-r2-rev") ? "r2" : "";
+    if (!phase) continue;
+    const allowed = phase === "r1" ? r1Scopes : r2Scopes;
+    const match = /^(.*)-(?:r1|r2)-rev\d+(?:-report)?\.md$/.exec(filename);
+    if (!match) continue;
+    if (!allowed || allowed.size === 0 || allowed.has(match[1])) output.push(entry);
+  }
+  return output;
 }
 
 /** 归档目录的 `scopes.json`（archive-review-reports 写入）：只认本次归档的 scope。 */

@@ -49,7 +49,8 @@ function entriesFrom(dir) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((name) => /-r[12]-rev\d+-report\.md$/.test(name))
-    .map((name) => ({ name, text: readFileSync(path.join(dir, name), "utf8") }));
+    .map((name) => ({ name, text: readFileSync(path.join(dir, name), "utf8") }))
+    .sort((left, right) => left.name.localeCompare(right.name, "en"));
 }
 
 function main() {
@@ -82,14 +83,12 @@ function main() {
 
   const progressDir = path.dirname(progress);
   const round = path.basename(progress, ".md");
-  const isDeepening =
-    path.dirname(path.dirname(progressDir)) ===
-      path.join(ROOT, "docs", "architecture", "deepening", "current") &&
-    /^progress-\d{4}-\d{2}-\d{2}-\d{6}\.md$/.test(path.basename(progress));
   // Resolve paths from the progress tree being checked. Real invocations use ROOT;
   // resolving from it here would mix a proof fixture with the checked-out archive.
   const repositoryRoot = path.resolve(progressDir, "..", "..", "..", "..");
-  const finalDir = isDeepening
+  const isDeepening = isDeepeningRoundProgress(progress, repositoryRoot);
+  const allowed = isDeepening;
+  const finalDir = allowed
     ? path.join(repositoryRoot, "docs", "architecture", "reviews", `${round}-deepening`)
     : null;
   const archiveDir = path.join(progressDir, "reviews", round);
@@ -145,7 +144,7 @@ function main() {
     }
     archived.push(path.relative(metadataDir, dst));
   }
-  const scopeFile = isDeepening ? "scope-manifest.json" : "scopes.json";
+  const scopeFile = allowed ? "scope-manifest.json" : "scopes.json";
   writeFileSync(
     path.join(metadataDir, scopeFile),
     `${JSON.stringify({ scopes: [...new Set(reports.map((report) => report.scope))].sort() }, null, 2)}\n`,

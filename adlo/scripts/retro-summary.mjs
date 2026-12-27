@@ -199,7 +199,12 @@ export function summarizeShellOutputsWithMeta(
   return {
     commands: aggregateShellFiles(candidates),
     meta: {
-      mode: shellCalls?.length ? "mtime-since-fallback" : "mtime-since",
+      mode:
+        candidates.length === 0
+          ? "window-only"
+          : shellCalls?.length
+            ? "mtime-since-fallback"
+            : "mtime-since",
       matched: candidates.length,
       candidates: candidates.length,
       toleranceMs: null,
