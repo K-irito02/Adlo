@@ -1,0 +1,162 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  LOCAL_REGISTRY,
+  inspectUnknownLocalPaths,
+  planLocalAlignment,
+  validateRegistry,
+} from "./local-worktrees-sync.mjs";
+
+function fixture(registry = LOCAL_REGISTRY) {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "adl-local-policy-"));
+  const worktrees = ["main", "slot-1", "slot-2"].map((branch) => {
+    const dir = path.join(work, branch);
+    fs.mkdirSync(dir, { recursive: true });
+    return { branch, path: dir };
+  });
+  const file = (tree, rel, content) => {
+    const target = path.join(tree.path, rel);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+    return target;
+  };
+  const plan = (registry, options = {}) =>
+    planLocalAlignment(registry, worktrees, { classify: () => "gitignore" }, options);
+  return { work, worktrees, file, plan };
+}
+
+const registry = {
+  version: 1,
+  rules: [
+    {
+      id: "docs-roadmap",
+      kind: "directory",
+      path: "docs/roadmap",
+      presence: "all",
+      ignore: "gitignore",
+      policy: "test",
+    },
+  ],
+};
+const cleanup = (testBody) => {
+  const ctx = fixture();
+  try {
+    return testBody(ctx, registry);
+  } finally {
+    fs.rmSync(ctx.work, { recursive: true, force: true });
+  }
+};
+
+test("registry rejects unsafe paths, overlap and inconsistent classification", () => {
+  const base = registry.rules[0];
+  assert.throws(
+    () => validateRegistry({ version: 1, rules: [{ ...base, path: "../x" }] }),
+    /unsafe/,
+  );
+  assert.throws(
+    () =>
+      validateRegistry({ version: 1, rules: [base, { ...base, id: "other", ignore: "tracked" }] }),
+    /overlapping/,
+  );
+  assert.throws(
+    () =>
+      validateRegistry({
+        version: 1,
+        rules: [
+          base,
+          {
+            id: "file",
+            kind: "files",
+            branches: ["slot-1", "slot-2"],
+            entries: [{ path: "docs/roadmap/x", root: "slot-1" }],
+            ignore: "gitignore",
+            presence: "all",
+            policy: "x",
+          },
+        ],
+      }),
+    /overlapping/,
+  );
+  assert.throws(() => validateRegistry({ ...registry, version: 2 }), /unsupported/);
+  assert.ok(validateRegistry() instanceof Set);
+});
+
+test("missing shared directories and files are planned on their targets", () =>
+  cleanup(({ worktrees, file, plan }, reg) => {
+    file(worktrees[2], "docs/roadmap/a.md", "a");
+    file(worktrees[2], "docs/roadmap/b.md", "b");
+    const { actions, conflicts } = plan(reg);
+    assert.equal(conflicts.length, 0);
+    assert.ok(
+      actions.some(
+        (action) =>
+          action.branch === "main" &&
+          action.path.endsWith("/a.md") &&
+          action.reason === "missing-copy",
+      ),
+    );
+    assert.ok(
+      actions.some(
+        (action) =>
+          action.branch === "slot-1" &&
+          action.path.endsWith("/a.md") &&
+          action.reason === "missing-copy",
+      ),
+    );
+  }));
+
+test("different existing copies produce content review actions", () =>
+  cleanup(({ worktrees, file, plan }, reg) => {
+    for (const tree of worktrees) file(tree, "docs/roadmap/a.md", "same");
+    fs.writeFileSync(path.join(worktrees[1].path, "docs/roadmap/a.md"), "left");
+    fs.writeFileSync(path.join(worktrees[0].path, "docs/roadmap/a.md"), "right");
+    assert.ok(plan(reg).actions.some((action) => action.reason === "content"));
+  }));
+
+test("session-only memory is not searched and main-only references are not copied", () => {
+  const custom = {
+    version: 1,
+    rules: [
+      {
+        ...registry.rules[0],
+        id: "memory",
+        path: ".workbuddy/memory",
+        presence: "session-only",
+        ignore: "gitignore",
+      },
+      {
+        ...registry.rules[0],
+        id: "reference-bklit",
+        path: "references/bklit-ui",
+        presence: "main-only",
+        ignore: "gitignore",
+      },
+    ],
+  };
+  return cleanup(({ worktrees, file, plan }) => {
+    file(worktrees[0], "references/bklit-ui/a.ts", "x");
+    file(worktrees[1], "references/bklit-ui/b.ts", "unwanted");
+    file(worktrees[1], ".workbuddy/memory/private.md", "secret");
+    const result = plan(custom);
+    assert.equal(result.actions.length, 0);
+    assert.ok(result.exclusions.some((item) => item.id === "memory"));
+  }, custom);
+});
+
+test("directory collisions are reported instead of writing into a file", () =>
+  cleanup(({ worktrees, file, plan }, reg) => {
+    file(worktrees[0], "docs/roadmap", "prevent directory creation");
+    assert.throws(() => plan(reg), /blocked by a file/);
+  }));
+
+test("audits discover unclassified reference projects and report path-level policy drift", () =>
+  cleanup(({ worktrees, file }, reg) => {
+    for (const tree of worktrees)
+      file(tree, "adlo/scripts/local-worktrees-sync.mjs", "placeholder");
+    file(worktrees[1], "references/a-new-ref/README.md", "reference");
+    const findings = inspectUnknownLocalPaths(worktrees, reg);
+    assert.ok(findings.some((item) => item.includes("slot-1:references/a-new-ref")));
+  }));

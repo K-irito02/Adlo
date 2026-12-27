@@ -30,6 +30,7 @@ import {
 } from "./worktree-registry.mjs";
 import { planWorktreeSkills } from "./skills-worktrees-sync.mjs";
 import { codegraphIndexState } from "./codegraph-index.mjs";
+import { LOCAL_REGISTRY, validateRegistry } from "./local-worktrees-sync.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -107,6 +108,7 @@ if (claimMessages.length > 0) {
 }
 
 if (process.argv.includes("--all")) {
+  validateRegistry(LOCAL_REGISTRY);
   console.log("");
   console.log(buildWorktreeTable(toplevel));
 }
@@ -221,5 +223,22 @@ function buildWorktreeTable(currentToplevel) {
       );
     }
   }
-  return table.join("\n");
+  const localMode = git(
+    ["status", "--porcelain", "--", "adlo/scripts/local-worktrees-sync.mjs"],
+    toplevel,
+  );
+  const localWarnings = localMode
+    ? []
+    : worktrees.length > 1
+      ? spawnSync(
+          process.execPath,
+          [path.join(toplevel, "adlo/scripts/local-worktrees-sync.mjs"), "--check"],
+          { encoding: "utf8", cwd: toplevel },
+        ).status === 1
+        ? [
+            "[worktree:env] WARN local alignment pending/conflict; run: pnpm --dir adlo run local-worktrees:check",
+          ]
+        : []
+      : [];
+  return [...table, ...localWarnings].join("\n");
 }

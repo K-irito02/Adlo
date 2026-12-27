@@ -65,8 +65,7 @@ digitalLife/
 .scratch/
 
 # 本地个人资料与本地规划（不入库）
-# - maoxiong-vpn/：代理客户端订阅规则源
-# - roadmap/：FUTURE-ROADMAP.md（未来工作与待完成任务）
+# - roadmap/、maoxiong-vpn/：本地规划及订阅规则源
 docs/maoxiong-vpn/
 docs/roadmap/
 
@@ -78,6 +77,7 @@ docs/roadmap/
 
 # External reference code (not part of the project, for learning/reference only)
 references/bklit-ui/
+references/ghostty/
 # 外部参考项目（仅本地调研，不入库；含 ghostty 等上游源码）
 docs/参考/
 

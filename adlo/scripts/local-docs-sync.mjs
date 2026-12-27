@@ -2,7 +2,7 @@
 /**
  * 本地规划文档跨工作树同步。
  *
- * `docs/roadmap/` 等本地规划文件**不入库**（在 `.gitignore` 里），但本仓用
+ * `docs/roadmap/`、`docs/maoxiong-vpn/`、`references/ghostty/` 等本地文件**不入库**，但本仓用
  * 多工作树并行开发：每个工作树各存一份就会分叉（曾出现 slot-1 有、main 与
  * slot-2 没有的情况）。本脚本把各工作树的副本对齐：
  *
@@ -25,7 +25,7 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "../..");
 
 /** 需要跨工作树保持一致的本地目录（相对仓库根）。 */
-export const DEFAULT_SHARED_DIRS = ["docs/roadmap"];
+export const DEFAULT_SHARED_DIRS = ["docs/roadmap", "docs/maoxiong-vpn", "references/ghostty"];
 
 /** mtime 相同（±1s）且内容不同 → 冲突。 */
 const MTIME_TOLERANCE_MS = 1000;

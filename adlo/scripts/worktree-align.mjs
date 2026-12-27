@@ -234,19 +234,22 @@ function main() {
     console.log((tip.stdout ?? "").trim());
   }
 
-  if (!options.skipSkillsSync) {
-    for (const args of [["skills-worktrees-sync.mjs"], ["skills-worktrees-sync.mjs", "--check"]]) {
-      const result = spawnSync(
-        process.execPath,
-        args.map((part) => (part.endsWith(".mjs") ? path.join(scriptDir, part) : part)),
-        {
-          cwd: repoRoot,
-          stdio: "inherit",
-        },
+  for (const name of [
+    ...(options.skipSkillsSync ? [] : ["skills-worktrees-sync.mjs"]),
+    "local-worktrees-sync.mjs",
+  ]) {
+    const result = spawnSync(process.execPath, [path.join(scriptDir, name), "--check"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    if (result.status === 1) {
+      console.warn(
+        `[worktree:align] ${name}: drift/conflict; local content is not merged. Preview/sync explicitly, then rerun.`,
       );
-      if (result.status !== 0) {
-        throw new Error(`skills worktree alignment failed (${args.join(" ")})`);
-      }
+    } else if (result.status !== 0) {
+      throw new Error(
+        `${name} verification failed (${result.status})${result.stderr ? `\n${result.stderr}` : ""}`,
+      );
     }
   }
   if (options.verify) {

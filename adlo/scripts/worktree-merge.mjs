@@ -241,9 +241,9 @@ function mergeBranch(mainBranch, branch, mainPath, options) {
     );
   } else {
     // check:all 含跨工作树本地副本检查（check:skills-worktrees / check:local-docs）。非快进合并后
-    // 槽位分支尚未对齐，gitignored 的技能/规划副本可能因 mtime 漂移先导致 check:all 失败；
+    // 槽位分支尚未对齐，gitignored 的显式本地副本可能先导致 check:all 失败；
     // 在门禁前先按既有同步脚本对齐这些本地副本（不改变 tracked 文件或分支指向）。
-    for (const script of ["skills:worktrees:sync", "local-docs:sync"]) {
+    for (const script of ["skills:worktrees:sync", "local-worktrees:sync"]) {
       const sync = runPnpmScript(script, script);
       if (sync.status !== 0) {
         const logPath = reportOutput(script, sync.text);

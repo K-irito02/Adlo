@@ -18,6 +18,7 @@ test("the step table still covers every gate check:all promised", () => {
   for (const step of [
     "check:repo",
     "check:local-docs",
+    "check:local-worktrees",
     "check:skills-worktrees",
     "cargo:fmt:check",
     "cargo:clippy",
