@@ -244,6 +244,7 @@ function mergeBranch(mainBranch, branch, mainPath, options) {
     // 槽位分支尚未对齐，gitignored 的显式本地副本可能先导致 check:all 失败；
     // 在门禁前先按既有同步脚本对齐这些本地副本（不改变 tracked 文件或分支指向）。
     for (const script of ["skills:worktrees:sync", "local-worktrees:sync"]) {
+      console.log(`[worktree:merge] ${script}`);
       const sync = runPnpmScript(script, script);
       if (sync.status !== 0) {
         const logPath = reportOutput(script, sync.text);

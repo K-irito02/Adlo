@@ -88,7 +88,7 @@ export function main(argv = process.argv.slice(2)) {
   }
 
   for (const step of remaining) {
-    console.log(`[check:all] ${step}`);
+    console.log(`[check:all] ${step} (started ${new Date().toISOString()})`);
     const result = spawnSync(`pnpm run ${step}`, {
       cwd: ADLO_ROOT,
       env: process.env,

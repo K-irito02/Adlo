@@ -223,22 +223,5 @@ function buildWorktreeTable(currentToplevel) {
       );
     }
   }
-  const localMode = git(
-    ["status", "--porcelain", "--", "adlo/scripts/local-worktrees-sync.mjs"],
-    toplevel,
-  );
-  const localWarnings = localMode
-    ? []
-    : worktrees.length > 1
-      ? spawnSync(
-          process.execPath,
-          [path.join(toplevel, "adlo/scripts/local-worktrees-sync.mjs"), "--check"],
-          { encoding: "utf8", cwd: toplevel },
-        ).status === 1
-        ? [
-            "[worktree:env] WARN local alignment pending/conflict; run: pnpm --dir adlo run local-worktrees:check",
-          ]
-        : []
-      : [];
-  return [...table, ...localWarnings].join("\n");
+  return table.join("\n");
 }

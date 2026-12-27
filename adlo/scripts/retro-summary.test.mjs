@@ -386,6 +386,64 @@ test("counts direct codegraph_explore tool calls without emitting gap flags", ()
   assert.equal("codegraphGap" in summary, false);
 });
 
+test("sanitized summaries preserve measurements, count shells and reject unverifiable time slices", () => {
+  const native = {
+    info: {},
+    messages: [
+      {
+        id: "a",
+        type: "assistant",
+        time: { created: 10 },
+        parts: [
+          {
+            type: "tool",
+            name: "pwsh",
+            state: { status: "completed", time: { ran: 100, completed: 71_100 } },
+          },
+        ],
+      },
+    ],
+  };
+  assert.equal(collectShellCallWindows(native).length, 1);
+  const summary = summarizeSession({
+    messagesRedacted: true,
+    tools: 1,
+    byName: { pwsh: 1 },
+    byStatus: { completed: 1 },
+    toolMs: 0,
+    shellOver60s: 1,
+    errorCount: 0,
+    errorsByTool: {},
+    shellCalls: 1,
+  });
+  assert.equal(summary.tools, 1);
+  assert.equal(summary.byName.pwsh, 1);
+  assert.equal(summary.toolMs, 0);
+  assert.equal(summary.shellOver60s, 1);
+  assert.equal(summary.shellMatch.mode, "window-only");
+  assert.throws(
+    () =>
+      summarizeSession(
+        { messagesRedacted: true, tools: 1, byName: { pwsh: 1 }, byStatus: { completed: 1 } },
+        { since: 20 },
+      ),
+    /full event timeline/,
+  );
+  const broken = summarizeSession({
+    messagesRedacted: true,
+    tools: 9,
+    byName: {},
+    byStatus: { completed: 1 },
+    errorCount: 0,
+    errorsByTool: { pwsh: 1 },
+  });
+  assert.deepEqual(broken.warnings.sort(), [
+    "errorCount<errorsByTool",
+    "tools!=byName",
+    "tools!=byStatus",
+  ]);
+});
+
 test("filters messages and tools by epoch milliseconds", () => {
   const result = summarizeSession(fixture, { since: 300 });
   assert.equal(result.segmentStart, 300);

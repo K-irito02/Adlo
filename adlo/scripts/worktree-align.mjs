@@ -234,13 +234,16 @@ function main() {
     console.log((tip.stdout ?? "").trim());
   }
 
-  for (const name of [
-    ...(options.skipSkillsSync ? [] : ["skills-worktrees-sync.mjs"]),
-    "local-worktrees-sync.mjs",
+  for (const [name, timeout] of [
+    ...(options.skipSkillsSync ? [] : [["skills-worktrees-sync.mjs", 30_000]]),
+    ["local-worktrees-sync.mjs", 30_000],
   ]) {
+    console.log(`[worktree:align] checking ${name}`);
     const result = spawnSync(process.execPath, [path.join(scriptDir, name), "--check"], {
       cwd: repoRoot,
       encoding: "utf8",
+      timeout,
+      killSignal: "SIGKILL",
     });
     if (result.status === 1) {
       console.warn(
@@ -248,7 +251,7 @@ function main() {
       );
     } else if (result.status !== 0) {
       throw new Error(
-        `${name} verification failed (${result.status})${result.stderr ? `\n${result.stderr}` : ""}`,
+        `${name} verification failed (${result.status ?? result.error?.code})${result.error ? `\n${result.error.message}` : result.stderr ? `\n${result.stderr}` : ""}`,
       );
     }
   }

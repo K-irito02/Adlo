@@ -10,10 +10,12 @@
  * An unregistered path in a managed unit stops alignment before any write.
  */
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import process from "node:process";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createDigestCache } from "./skills-digest-cache.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(scriptDir, "../..");
@@ -228,23 +230,26 @@ export function validateRegistry(registry = LOCAL_REGISTRY) {
         throw new Error(`unsafe local path in ${where}: ${rel}`);
       }
       if (paths.has(normalized)) throw new Error(`duplicate or overlapping local units at ${rel}`);
-      const later = [...paths].some(
-        (existing) =>
-          existing.startsWith(normalized + "/") &&
-          !(rule.presence === "session-only" && rule.ignore === "gitignore"),
-      );
-      if (later) throw new Error(`overlapping local units at ${normalized}`);
-      // Child units may already be registered before their enclosing
-      // session-only directory (`inv-backup`, then `inv-instance`).
       let ancestor = path.posix.dirname(normalized);
       while (ancestor !== ".") {
-        if (
-          paths.has(ancestor) &&
-          !(sessionRoots.has(ancestor) && rule.presence === "session-only")
-        )
+        const parent = registry.rules.find((r) => r.path === ancestor);
+        const sessionNested =
+          rule.presence === "session-only" && parent?.presence === "session-only";
+        if (paths.has(ancestor) && !sessionNested)
           throw new Error(`overlapping local units at ${ancestor}`);
         ancestor = path.posix.dirname(ancestor);
       }
+      const nested = [...paths].filter((existing) => existing.startsWith(normalized + "/"));
+      if (
+        nested.some((child) => {
+          const existing = registry.rules.find((r) => r.kind === "directory" && r.path === child);
+          return (
+            existing && !(rule.presence === "session-only" && existing.presence === "session-only")
+          );
+        })
+      )
+        throw new Error(`overlapping local units at ${normalized}`);
+      // Child units may already be registered before their enclosing directory.
       paths.add(normalized);
       if (rule.presence === "session-only") sessionRoots.add(normalized);
     }
@@ -291,6 +296,25 @@ function same(a, b) {
   return Buffer.from(a).equals(Buffer.from(b));
 }
 
+function directoryPolicy(rule) {
+  return rule.kind === "files"
+    ? "file"
+    : rule.presence === "session-only"
+      ? "session"
+      : rule.ignore === "tracked"
+        ? "tracked"
+        : "shared";
+}
+
+function task(label) {
+  if (process.env.ADL_LOCAL_WORKTREES_TRACE === "1")
+    console.error(`[local-worktrees] phase ${label}`);
+}
+
+function classifyIgnore(tree, rel) {
+  return classifyLocalIgnores(tree, [rel])[rel.replaceAll("\\", "/")] ?? "unclassified";
+}
+
 function isMemoryBranch(branch) {
   return ["main", "slot-1", "slot-2"].includes(branch);
 }
@@ -316,11 +340,14 @@ function snapshot(dir) {
 }
 
 function getWorktrees(cwd) {
-  const run = spawnSync("git", ["worktree", "list", "--porcelain", "-z"], {
+  const run = spawnSync("git", ["--no-optional-locks", "worktree", "list", "--porcelain", "-z"], {
     cwd,
     encoding: "utf8",
+    timeout: 15_000,
+    killSignal: "SIGKILL",
   });
-  if (run.status !== 0) throw new Error(`cannot list worktrees: ${run.stderr}`);
+  if (run.status !== 0)
+    throw new Error(`cannot list worktrees: ${run.error?.message ?? run.stderr}`);
   return run.stdout
     .split("\0\0")
     .filter(Boolean)
@@ -368,7 +395,29 @@ function materialize(shared, target) {
   return false;
 }
 
-export function verifyReferenceTree(shared, target, { allowMissing = false } = {}) {
+function digestFile(file, stat, cache) {
+  const cached = cache.lookup(file, stat);
+  if (cached) return cached;
+  const hash = crypto.createHash("sha256");
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const fd = fs.openSync(file, "r");
+  try {
+    let read;
+    while ((read = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0)
+      hash.update(buffer.subarray(0, read));
+  } finally {
+    fs.closeSync(fd);
+  }
+  const result = hash.digest("hex");
+  cache.remember(file, stat, result);
+  return result;
+}
+
+export function verifyReferenceTree(
+  shared,
+  target,
+  { allowMissing = false, digestCache = createDigestCache() } = {},
+) {
   const sharedStat = fs.lstatSync(shared, { throwIfNoEntry: false });
   const targetStat = fs.lstatSync(target, { throwIfNoEntry: false });
   if (!sharedStat?.isDirectory() || sharedStat.isSymbolicLink())
@@ -399,12 +448,12 @@ export function verifyReferenceTree(shared, target, { allowMissing = false } = {
     throw new Error(
       `unclassified reference files (not copied, overwritten or removed): ${unexpected.join(", ")}`,
     );
-  for (const [rel, full] of snapshot(shared)) {
+  for (const [rel, full] of allowed) {
     const other = path.join(target, rel);
     const stat = fs.lstatSync(other, { throwIfNoEntry: false });
     if (!stat?.isFile() || stat.isSymbolicLink())
       throw new Error(`reference file missing or linked: ${other}`);
-    if (!fs.readFileSync(full).equals(fs.readFileSync(other)))
+    if (digestFile(full, fs.lstatSync(full), digestCache) !== digestFile(other, stat, digestCache))
       throw new Error(`reference content differs: ${other}`);
   }
   return true;
@@ -438,6 +487,14 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
   }
   const selected = options.only ? new Set(options.only) : null;
   const read = fsOps.readFileSync ?? fs.readFileSync;
+  const digests = fsOps.digestCache === false ? null : (fsOps.digestCache ?? createDigestCache());
+  const digest = (file, stat) => {
+    const known = digests?.lookup(file, stat);
+    if (known) return known;
+    const value = crypto.createHash("sha256").update(read(file)).digest("hex");
+    digests?.remember(file, stat, value);
+    return value;
+  };
   const readDir = fsOps.readdirSync ?? fs.readdirSync;
   if (selected)
     for (const id of selected)
@@ -510,16 +567,8 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
         if (rule.kind === "files") {
           const stat = lstat(path.resolve(abs), { throwIfNoEntry: false });
           if (stat?.isFile()) {
-            const bytes = read(abs);
             const entries = copies.get(subject.path) ?? [];
-            entries.push([
-              branch,
-              {
-                abs,
-                bytes: Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes),
-                mtimeMs: stat.mtimeMs,
-              },
-            ]);
+            entries.push([branch, { abs, digest: digest(abs, stat), mtimeMs: stat.mtimeMs }]);
             copies.set(subject.path, entries);
           }
         } else {
@@ -530,7 +579,12 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
             for (const [rel, full] of snapshot(fullPath(abs))) {
               const key = subject.path + "/" + rel;
               const files = copies.get(key) ?? new Map();
-              files.set(branch, { abs: full, bytes: read(full), mtimeMs: lstat(full).mtimeMs });
+              const fileStat = lstat(full);
+              files.set(branch, {
+                abs: full,
+                digest: digest(full, fileStat),
+                mtimeMs: fileStat.mtimeMs,
+              });
               copies.set(key, files);
             }
           }
@@ -550,7 +604,7 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
           : present.reduce((best, next) => (next[1].mtimeMs > best[1].mtimeMs ? next : best))[1];
         if (
           rule.id === "reference-bklit" &&
-          present.some(([, value]) => !value.bytes.equals(canonical.bytes))
+          present.some(([, value]) => value.digest !== canonical.digest)
         ) {
           conflicts.push({
             path: key,
@@ -560,12 +614,7 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
           });
           continue;
         }
-        const alignedWith = (f) =>
-          !f || !f.bytes || !canonical.bytes
-            ? false
-            : rule.kind === "files"
-              ? same(f.bytes, canonical.bytes)
-              : f.bytes.equals(canonical.bytes);
+        const alignedWith = (f) => Boolean(f?.digest) && f.digest === canonical.digest;
         if (rule.kind === "directory") {
           if (rule.ignore === "tracked")
             throw new Error(`tracked material found in a directory unit: ${key}`);
@@ -810,19 +859,100 @@ function allowedSnapshot(registry, worktrees) {
   });
 }
 
-function classifyIgnore(tree, rel) {
-  const result = spawnSync("git", ["-C", tree, "check-ignore", "--no-index", "-q", "--", rel], {
-    encoding: "utf8",
+function git(tree, args, input) {
+  const result = spawnSync("git", ["-C", tree, "--no-optional-locks", ...args], {
     cwd: tree,
-  });
-  if (result.status === 0) return "gitignore";
-  if (result.status !== 1) throw new Error(`git check-ignore failed: ${rel}`);
-  return spawnSync("git", ["-C", tree, "ls-files", "--error-unmatch", "--", rel], {
     encoding: "utf8",
-    stdio: "ignore",
-  }).status === 0
-    ? "tracked"
-    : "unclassified";
+    input,
+    timeout: 15_000,
+    killSignal: "SIGKILL",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (
+    result.error ||
+    (result.status !== 0 && !(args.includes("check-ignore") && result.status === 1))
+  )
+    throw new Error(
+      `git ${args[0]} failed: ${result.error?.message || (result.stderr ?? "").trim()}`,
+    );
+  return result.stdout;
+}
+
+export function classifyLocalIgnores(tree, paths) {
+  const unique = [...new Set(paths.map((rel) => String(rel).replaceAll("\\", "/")))];
+  const queries = [];
+  for (const rel of unique) {
+    const full = path.join(tree, rel);
+    if (!fs.lstatSync(full, { throwIfNoEntry: false })?.isDirectory()) {
+      queries.push(rel);
+      continue;
+    }
+    for (const entry of fs.readdirSync(full, { withFileTypes: true })) {
+      if (entry.name === ".git") continue;
+      const key = `${rel}/${entry.name}`;
+      if (!entry.isDirectory()) queries.push(key);
+      else if (
+        fs.lstatSync(path.join(full, entry.name), { throwIfNoEntry: false })?.isSymbolicLink()
+      )
+        queries.push(key);
+    }
+    queries.push(rel);
+  }
+  const ignored = new Set(
+    git(
+      tree,
+      ["check-ignore", "--no-index", "--stdin", "-z"],
+      queries.map((rel) => `${rel}\0`).join(""),
+    )
+      .split("\0")
+      .filter(Boolean)
+      .map((rel) => rel.replace(/\/$/, "")),
+  );
+  const rest = queries.filter((rel) => !ignored.has(rel));
+  const status = rest.length
+    ? git(tree, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ...rest])
+    : "";
+  const statuses = new Map([...ignored].map((rel) => [rel.replace(/\/$/, ""), "gitignore"]));
+  const rows = status.split("\0");
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row) continue;
+    const code = row.slice(0, 2),
+      name = row.slice(3).replaceAll("\\", "/");
+    if (code[0] === "R" || code[0] === "C") i++;
+    if (code === "??") {
+      const rest = ignored.size
+        ? fs
+            .readdirSync(path.join(tree, name), { withFileTypes: true })
+            .filter((entry) => entry.name !== ".git")
+            .map((entry) => `${name}/${entry.name}`)
+            .filter((key) => !ignored.has(key) && !statuses.has(key))
+        : [];
+      for (const key of rest) statuses.set(key, "unclassified");
+    }
+    statuses.set(name.replace(/\/$/, ""), code === "??" ? "unclassified" : "tracked");
+  }
+  const resolve = (rel) => {
+    let found = statuses.get(rel);
+    for (
+      let parent = path.posix.dirname(rel);
+      !found && parent !== ".";
+      parent = path.posix.dirname(parent)
+    ) {
+      const mode = statuses.get(parent);
+      if (mode === "gitignore") found = mode;
+    }
+    return found ?? "unclassified";
+  };
+  const output = {};
+  for (const rel of unique) {
+    output[rel] = resolve(rel);
+    const full = path.join(tree, rel);
+    if (fs.lstatSync(full, { throwIfNoEntry: false })?.isDirectory())
+      for (const child of fs.readdirSync(full, { withFileTypes: true }))
+        if (child.name !== ".git") output[`${rel}/${child.name}`] = resolve(`${rel}/${child.name}`);
+  }
+  return output;
 }
 
 export function inspectUnknownLocalPaths(worktrees, registry = LOCAL_REGISTRY) {
@@ -834,22 +964,33 @@ export function inspectUnknownLocalPaths(worktrees, registry = LOCAL_REGISTRY) {
   const findings = [];
   const main = worktrees.find((tree) => tree.branch === "main");
   if (!main) return findings;
-  for (const [rel, id] of [...known].sort((a, b) => String(a[0]).localeCompare(String(b[0])))) {
-    const underRoot = worktrees.filter((tree) =>
-      fs.existsSync(path.join(tree.path, "adlo/scripts/local-worktrees-sync.mjs")),
-    );
-    for (const tree of underRoot) {
+  for (const tree of worktrees.filter((tree) => fs.existsSync(path.join(tree.path, ".git")))) {
+    const directories = [...known].flatMap(([rel]) => {
+      const stat = fs.lstatSync(path.join(tree.path, rel), { throwIfNoEntry: false });
+      return stat?.isDirectory()
+        ? [
+            rel,
+            ...fs
+              .readdirSync(path.join(tree.path, rel), { withFileTypes: true })
+              .filter((child) => child.name !== ".git")
+              .map((child) => `${rel}/${child.name}`),
+          ]
+        : [rel];
+    });
+    const modes = classifyLocalIgnores(tree.path, directories);
+    for (const [rel, id] of known) {
       const stat = fs.lstatSync(path.join(tree.path, rel), { throwIfNoEntry: false });
       if (!stat) continue;
-      const rootStatus = stat.isDirectory() ? "gitignore" : classifyIgnore(tree.path, rel);
-      if (rootStatus === "unclassified")
+      const mode = modes[rel];
+      if (mode === "unclassified")
         findings.push(`${tree.branch}:${rel} (unclassified; unit ${id})`);
-      if (stat.isDirectory() && rootStatus === "gitignore") {
-        for (const child of fs.readdirSync(path.join(tree.path, rel), { withFileTypes: true })) {
-          const key = `${rel}/${child.name}`;
-          const mode = classifyIgnore(tree.path, key);
-          if (mode !== "gitignore")
-            findings.push(`${tree.branch}:${key} (${mode}; add explicit path or ignore policy)`);
+      if (stat.isDirectory()) {
+        for (const key of directories.filter((p) => p !== rel && p.startsWith(`${rel}/`))) {
+          const childMode = modes[key];
+          if (childMode !== mode)
+            findings.push(
+              `${tree.branch}:${key} (${childMode}; add explicit path or ignore policy)`,
+            );
         }
       }
     }
@@ -886,6 +1027,7 @@ export function main(argv = process.argv.slice(2)) {
   }
   validateRegistry(LOCAL_REGISTRY);
   if (options.audit) {
+    task("audit local paths");
     const findings = inspectUnknownLocalPaths(getWorktrees(root));
     for (const finding of findings) console.log(`[local-worktrees] REVIEW ${finding}`);
     if (!findings.length)
@@ -895,25 +1037,45 @@ export function main(argv = process.argv.slice(2)) {
     return findings.length ? 1 : 0;
   }
   if (options.help) {
-    console.log("usage: node ./scripts/local-worktrees-sync.mjs [--check] [--only <id,...>]");
+    console.log(
+      "usage: node ./scripts/local-worktrees-sync.mjs [--check] [--audit] [--only <id,...>]",
+    );
     return 0;
   }
   if (options.only?.some((id) => !id)) throw new Error("--only requires at least one unit id");
+  task("enumerate worktrees");
   const worktrees = getWorktrees(root);
-  for (const tree of worktrees) {
-    for (const pathName of ["references", "docs"]) {
-      if (!fs.existsSync(path.join(tree.path, pathName, "参考"))) continue;
-      const p = `${pathName}/参考`;
-      if (classifyIgnore(tree.path, p) !== "gitignore")
-        throw new Error(`reference migration path is not ignored: ${tree.branch}:${p}`);
+  if (!options.only)
+    for (const tree of worktrees) {
+      for (const pathName of ["references", "docs"]) {
+        if (!fs.existsSync(path.join(tree.path, pathName, "参考"))) continue;
+        const p = `${pathName}/参考`;
+        if (classifyIgnore(tree.path, p) !== "gitignore")
+          throw new Error(`reference migration path is not ignored: ${tree.branch}:${p}`);
+      }
     }
-  }
-  const snapshotForRun = allowedSnapshot(LOCAL_REGISTRY, worktrees);
+  task("snapshot local roots");
+  const snapshotForRun = allowedSnapshot(
+    LOCAL_REGISTRY,
+    worktrees.filter(
+      (tree) =>
+        !options.only ||
+        LOCAL_REGISTRY.rules.some(
+          (rule) =>
+            rule.kind === "directory" &&
+            options.only.includes(rule.id) &&
+            fs.existsSync(path.join(tree.path, rule.path)) &&
+            !rule.id.startsWith("inv-"),
+        ),
+    ),
+  );
+  const digests = createDigestCache();
+  task("classify and plan");
   const plan = planLocalAlignment(
     LOCAL_REGISTRY,
     worktrees,
-    { classify: classifyIgnore },
-    { ...options, allWorktrees: snapshotForRun },
+    { digestCache: digests },
+    { ...options, allWorktrees: snapshotForRun.length ? snapshotForRun : undefined },
   );
   if (argv.includes("--check")) {
     for (const unit of LOCAL_REGISTRY.rules) {
@@ -1003,20 +1165,25 @@ export function main(argv = process.argv.slice(2)) {
     if (path.basename(old) === "参考" && fs.readdirSync(old).length === 0) fs.rmdirSync(old);
   }
   let materialized = 0;
-  if (plan.actions.some((action) => action.id === "reference-bklit")) {
-    const shared = LOCAL_REGISTRY.rules.find((rule) => rule.id === "reference-bklit");
-    const source = worktrees.find((tree) => tree.branch === "main");
-    if (!source) throw new Error("reference-bklit requires the main worktree");
-    const sharedDir = path.join(source.path, shared.path);
-    for (const tree of worktrees.filter((item) => item.branch !== "main")) {
-      const target = path.join(tree.path, shared.path);
-      // No staging or overwrite: protect both the shared project and the
-      // top-level reference root from unrelated local material.
-      verifyReferenceTree(sharedDir, target, { allowMissing: true });
-      materialize(sharedDir, target);
-      verifyReferenceTree(sharedDir, target);
-      materialized++;
+  const checkedDigests = createDigestCache();
+  try {
+    if (plan.actions.some((action) => action.id === "reference-bklit")) {
+      const shared = LOCAL_REGISTRY.rules.find((rule) => rule.id === "reference-bklit");
+      const source = worktrees.find((tree) => tree.branch === "main");
+      if (!source) throw new Error("reference-bklit requires the main worktree");
+      const sharedDir = path.join(source.path, shared.path);
+      for (const tree of worktrees.filter((item) => item.branch !== "main")) {
+        const target = path.join(tree.path, shared.path);
+        // No staging or overwrite: protect both the shared project and the
+        // top-level reference root from unrelated local material.
+        verifyReferenceTree(sharedDir, target, { allowMissing: true, digestCache: checkedDigests });
+        materialize(sharedDir, target);
+        verifyReferenceTree(sharedDir, target, { digestCache: checkedDigests });
+        materialized++;
+      }
     }
+  } finally {
+    checkedDigests.flush();
   }
   const remaining = plan.actions.filter(
     (action) =>
@@ -1067,10 +1234,11 @@ export function main(argv = process.argv.slice(2)) {
       }
     }
   }
+  digests.flush();
   const after = planLocalAlignment(
     LOCAL_REGISTRY,
     worktrees,
-    { classify: classifyIgnore },
+    { digestCache: digests },
     { ...options, allWorktrees: allowedSnapshot(LOCAL_REGISTRY, worktrees) },
   );
   if (after.actions.length || after.conflicts.length) {

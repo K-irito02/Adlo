@@ -43,7 +43,11 @@ import {
   resolveDshSession,
   stripDshExport,
 } from "./dsh-retro.mjs";
-import { parseSessionExport, summarizeSession } from "./retro-summary.mjs";
+import {
+  collectShellCallWindows as collectedShellWindows,
+  parseSessionExport,
+  summarizeSession,
+} from "./retro-summary.mjs";
 
 export function parseArgs(argv, env = process.env) {
   const options = {
@@ -245,12 +249,16 @@ function main() {
       console.error(`[retro:export] ${error.message}`);
       process.exit(1);
     }
-    const summary = summarizeSession({ ...exported, duplicateToolCallsOmitted: true });
-    const duplicateCount = exported.messages
-      .flatMap((m) => m.parts)
-      .filter((part) => part.duplicate === true).length;
-    summary.toolsEstimated = true;
-    if (duplicateCount > 0) summary.tools = Math.max(0, (summary.tools ?? 0) - duplicateCount);
+    const summary = summarizeSession(exported);
+    const shellCalls = collectedShellWindows(exported);
+    summary.toolsEstimated = true; // DSH message rows can be evicted; keep call totals explicitly bounded.
+    summary.shellCalls = shellCalls.length;
+    summary.shellMatch = {
+      mode: shellCalls.length ? "window-only" : "none",
+      matched: 0,
+      candidates: 0,
+      toleranceMs: shellCalls.length ? 1000 : null,
+    };
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, JSON.stringify(stripDshExport(summary)), "utf8");
     if (options.force) console.log("[retro:export] removed message arrays; summary only.");
@@ -258,6 +266,7 @@ function main() {
     console.log(
       "[retro:export] bodies omitted; use the recorded summary and command evidence. DSH step times are not tool durations.",
     );
+    console.log(`[retro:export] next: pnpm --dir adlo run retro:summary -- "${target}"`);
     return;
   }
   // Windows 的 `opencode` 是 .cmd 垫片，CreateProcess 不能直接执行；走 cmd /c。

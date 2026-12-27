@@ -96,17 +96,19 @@ export function commandKey(outputText) {
   return isCommand ? truncated : `(output headline) ${truncated}`;
 }
 
+/** Normalize host-specific tool names at the analytics boundary. */
+const SHELL_TOOL_NAMES = new Set(["shell", "pwsh", "PowerShell", "bash"]);
+
 /** Shell output files are written per tool call; completion times can identify this session's files. */
 export const SHELL_OUTPUT_MATCH_TOLERANCE_MS = 1000;
 
 /** 从导出数据提取本会话的 shell 调用时间窗（每次 shell 工具调用一个条目）。 */
 export function collectShellCallWindows(data, { since = 0 } = {}) {
   const calls = [];
-  for (const message of data.messages ?? []) {
+  for (const message of Array.isArray(data.messages) ? data.messages : []) {
     if (since > 0 && (message.time?.created ?? 0) < since) continue;
-    if (!Array.isArray(message.content)) continue;
-    for (const part of message.content) {
-      if (part?.type !== "tool" || part.name !== "shell") continue;
+    for (const part of [...(message.content ?? []), ...(message.parts ?? [])]) {
+      if (part?.type !== "tool" || !SHELL_TOOL_NAMES.has(part.name)) continue;
       const time = part.time ?? part.state?.time ?? {};
       let times = [time.completed].filter(Number.isFinite);
       if (times.length === 0) {
@@ -275,24 +277,46 @@ export function summarizeSession(data, { since } = {}) {
     throw new Error("--since must be a non-negative epoch milliseconds value");
   }
   if (data.messagesRedacted) {
-    return {
+    if (since !== undefined)
+      throw new Error(
+        "--since requires the full event timeline; a redacted summary has no per-message timestamps",
+      );
+    const count = (value) =>
+      Object.values(value ?? {}).reduce((sum, item) => sum + (Number.isFinite(item) ? item : 0), 0);
+    const errorCount = Number.isFinite(data.errorCount)
+      ? data.errorCount
+      : count(data.errorsByTool);
+    const tools = Number.isFinite(data.tools) ? data.tools : count(data.byName);
+    const warnings = new Set();
+    if (count(data.byName) !== tools) warnings.add("tools!=byName");
+    if (count(data.byStatus) !== tools) warnings.add("tools!=byStatus");
+    if (errorCount < count(data.errorsByTool)) warnings.add("errorCount<errorsByTool");
+    const shellCalls = Number.isFinite(data.shellCalls)
+      ? data.shellCalls
+      : Number.isFinite(data.shellToolCalls?.length)
+        ? data.shellToolCalls.length
+        : collectShellCallWindows(data, { since: data.segmentStart ?? 0 }).length;
+    const redacted = {
       format: data.format ?? "retro-sanitized-v1",
-      timingNote: data.timingNote ?? null,
+      timingNote:
+        data.timingNote ?? "Sanitized summary input; tool timings and bodies are unavailable.",
       session: data.session ?? data.info ?? null,
-      segmentStart: data.segmentStart ?? null,
-      userTimes: data.userTimes ?? [],
-      messages: data.messagesRedacted ? 0 : (data.messages?.length ?? 0),
-      tools: data.tools ?? 0,
-      toolsEstimated: data.toolsEstimated === true,
+      toolsEstimated: true,
+      tools,
+      messages: Number.isFinite(data.messages) ? data.messages : (data.messages?.length ?? 0),
       byType: data.byType ?? {},
       byName: data.byName ?? {},
       byStatus: data.byStatus ?? {},
-      toolMs: data.toolMs ?? null,
-      toolMinutes: data.toolMinutes ?? null,
+      toolMs: Number.isFinite(data.toolMs) ? data.toolMs : null,
+      toolMinutes: Number.isFinite(data.toolMinutes)
+        ? data.toolMinutes
+        : Number.isFinite(data.toolMs)
+          ? data.toolMs / 60_000
+          : null,
       consecutiveSameName: data.consecutiveSameName ?? 0,
       shellOver60s: data.shellOver60s ?? null,
       shellOver120s: data.shellOver120s ?? null,
-      errorCount: data.errorCount ?? 0,
+      errorCount,
       errorsByTool: data.errorsByTool ?? {},
       errors: data.errors ?? [],
       errorsTruncated: data.errorsTruncated ?? false,
@@ -301,19 +325,30 @@ export function summarizeSession(data, { since } = {}) {
       repeats: data.repeats ?? [],
       tokenPeaks: [],
       slowest: data.slowest ?? [],
-      codegraphCalls: data.codegraphCalls ?? 0,
+      codegraphCalls:
+        data.codegraphCalls ??
+        Object.entries(data.byName ?? {})
+          .filter(([name]) => name.toLowerCase().includes("codegraph"))
+          .reduce((sum, [, value]) => sum + value, 0),
       shellCommands: data.shellCommands ?? [],
+      shellCalls,
       shellMatch: data.shellMatch ?? { mode: "none", matched: 0, candidates: 0, toleranceMs: null },
+      warnings: [...warnings],
     };
+    if (shellCalls > 0 && redacted.shellMatch.candidates === 0)
+      redacted.shellMatch = { ...redacted.shellMatch, mode: "window-only", toleranceMs: 1000 };
+    return redacted;
   }
-  const allMessages = data.messages ?? [];
+  const shellOver = (minimum) =>
+    tools.filter((tool) => SHELL_TOOL_NAMES.has(tool.name) && duration(tool) > minimum).length;
+  const allMessages = Array.isArray(data.messages) ? data.messages : [];
   const messages =
     since === undefined
       ? allMessages
       : allMessages.filter((message) => (message.time?.created ?? 0) >= since);
   const tools = messages.flatMap((message) =>
     [...(message.content ?? []), ...(message.parts ?? [])]
-      .filter((item) => item.type === "tool" && item.duplicate !== true)
+      .filter((item) => item.type === "tool")
       .map((item) => ({ message, ...item })),
   );
   const byType = {};
@@ -323,17 +358,16 @@ export function summarizeSession(data, { since } = {}) {
   for (const message of messages)
     byType[message.type ?? message.info?.role ?? "unknown"] =
       (byType[message.type ?? message.info?.role ?? "unknown"] ?? 0) + 1;
-  if (data.duplicateToolCallsOmitted === true) {
-    Object.assign(byName, data.byName ?? {});
-    Object.assign(byStatus, data.byStatus ?? {});
-  } else {
-    for (const tool of tools) {
-      byName[tool.name] = (byName[tool.name] ?? 0) + 1;
-      const status = tool.state?.status ?? "unknown";
-      byStatus[status] = (byStatus[status] ?? 0) + 1;
-      toolMs += duration(tool);
-    }
+  for (const tool of tools) {
+    if (tool.duplicate === true) continue;
+    byName[tool.name] = (byName[tool.name] ?? 0) + 1;
+    const status = tool.state?.status ?? "unknown";
+    byStatus[status] = (byStatus[status] ?? 0) + 1;
+    toolMs += duration(tool);
   }
+  const errorTools = tools.filter(
+    (tool) => tool.state?.status === "error" && tool.duplicate !== true,
+  );
   const tokenPeaks = messages
     .filter((message) => message.tokens)
     .map((message) => ({
@@ -356,15 +390,11 @@ export function summarizeSession(data, { since } = {}) {
     }))
     .sort((a, b) => b.ms - a.ms)
     .slice(0, 15);
-  const errorTools = tools.filter((tool) => tool.state?.status === "error");
-  const errors =
-    data.duplicateToolCallsOmitted === true && Array.isArray(data.errors)
-      ? data.errors.map(({ name, created }) => ({ name, created }))
-      : errorTools.map((tool) => ({
-          id: tool.id,
-          name: tool.name,
-          created: tool.message.time?.created,
-        }));
+  const errors = errorTools.map((tool) => ({
+    id: tool.id,
+    name: tool.name,
+    created: tool.message.time?.created,
+  }));
   const errorsByTool = {};
   for (const error of errors) errorsByTool[error.name] = (errorsByTool[error.name] ?? 0) + 1;
   const errorMessageCounts = new Map();
@@ -406,7 +436,7 @@ export function summarizeSession(data, { since } = {}) {
       ? {
           format: data.format,
           timingNote: data.timingNote ?? null,
-          toolsEstimated: data.toolsEstimated === true,
+          toolsEstimated: true,
         }
       : {}),
     session: data.info ?? null,
@@ -419,18 +449,12 @@ export function summarizeSession(data, { since } = {}) {
     byType,
     byName,
     byStatus,
-    toolMs: typeof data.toolMs === "number" ? data.toolMs : toolMs,
-    toolMinutes:
-      typeof data.toolMinutes === "number" ? data.toolMinutes : Math.round(toolMs / 60_000),
+    toolMs,
+    toolMinutes: Math.round(toolMs / 60_000),
     consecutiveSameName,
-    shellOver60s:
-      typeof data.shellOver60s === "number"
-        ? data.shellOver60s
-        : tools.filter((tool) => tool.name === "shell" && duration(tool) > 60_000).length,
-    shellOver120s:
-      typeof data.shellOver120s === "number"
-        ? data.shellOver120s
-        : tools.filter((tool) => tool.name === "shell" && duration(tool) > 120_000).length,
+    shellOver60s: typeof data.shellOver60s === "number" ? data.shellOver60s : shellOver(60_000),
+    shellOver120s: typeof data.shellOver120s === "number" ? data.shellOver120s : shellOver(120_000),
+    shellCalls: collectShellCallWindows(data, { since: since ?? 0 }).length,
     errorCount: errors.length,
     errorsByTool,
     errors: errors.slice(0, 20),
@@ -441,6 +465,17 @@ export function summarizeSession(data, { since } = {}) {
     tokenPeaks,
     slowest: Array.isArray(data.slowest) ? data.slowest : slowest,
     codegraphCalls,
+    ...(data.toolsEstimated === true
+      ? {
+          shellCommands: data.shellCommands ?? [],
+          shellMatch: data.shellMatch ?? {
+            mode: "none",
+            matched: 0,
+            candidates: 0,
+            toleranceMs: null,
+          },
+        }
+      : {}),
   };
 }
 
@@ -467,13 +502,12 @@ function main() {
       ? sessionStart
       : 0;
   const shellUntil = Number.isFinite(sessionEnd) ? sessionEnd : 0;
-  const shellCalls = collectShellCallWindows(data, {
-    since: Number.isFinite(since) ? since : 0,
-  });
-  const shellToolCount = ["shell", "pwsh", "PowerShell", "bash"].reduce(
-    (n, name) => n + (summary.byName?.[name] ?? 0),
-    0,
-  );
+  const shellCalls = collectShellCallWindows(data, { since: Number.isFinite(since) ? since : 0 });
+  const shellToolCount =
+    summary.shellCalls ??
+    Object.entries(summary.byName ?? {})
+      .filter(([name, n]) => SHELL_TOOL_NAMES.has(name) && n > 0)
+      .reduce((sum, [, count]) => sum + count, 0);
   if (shellToolCount === 0) {
     summary.shellCommands = [];
     summary.shellMatch = {

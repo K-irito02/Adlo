@@ -178,6 +178,13 @@ test("worktree:env reports ok when CodeGraph index has no pending changes", () =
   }
 });
 
+test("worktree:env does not launch the local alignment scanner", () => {
+  const source = fs.readFileSync(new URL("./worktree-env.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /local alignment pending\/conflict/);
+  assert.match(source, /return table\.join\(/);
+  assert.doesNotMatch(source, /spawnSync\(process\.execPath/);
+});
+
 test("worktree:env --all surfaces cross-worktree skill drift and fix command", () => {
   const source = fs.readFileSync(new URL("./worktree-env.mjs", import.meta.url), "utf8");
   assert.match(source, /planWorktreeSkills\(worktrees\)/);

@@ -1,7 +1,15 @@
 #!/usr/bin/env node
 /** Read a materialized DSH JSONL file for retro:export; records are parsed as data, not executed. */
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, openSync, readdirSync, readSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readdirSync,
+  readSync,
+  statSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -21,7 +29,14 @@ export function resolveDshSession(
     throw new Error("DSH export requires Node built-in zstd support");
   const projectsDir = path.join(home, "sessions");
   const matcher = /^session(?:\.v[1-9]\d*)?\.jsonl(?:\.zstd)?$/;
-  const candidates = readdirSync(projectsDir, { withFileTypes: true })
+  let projects;
+  try {
+    projects = readdirSync(projectsDir, { withFileTypes: true });
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    throw new Error("no materialized DSH JSONL log; export from the host UI and use --export-file");
+  }
+  const candidates = projects
     .filter((entry) => entry.isDirectory())
     .map((entry) => ({ project: entry.name, dir: path.join(projectsDir, entry.name, sessionId) }))
     .filter((entry) => {
@@ -41,11 +56,16 @@ export function resolveDshSession(
   // SQLite-only stores do not have a materialized JSONL log; this reader stays read-only.
   const log = readdirSync(dir)
     .filter((name) => matcher.test(name))
-    .sort((a, b) => Number(a.match(/\.v(\d+)/)?.[1] ?? 0) - Number(b.match(/\.v(\d+)/)?.[1] ?? 0))
+    .map((name) => ({ name, version: Number(name.match(/\.v(\d+)/)?.[1] ?? 0) }))
+    .sort((a, b) => a.version - b.version)
     .at(-1);
+  const file = path.join(dir, log.name);
+  const maxBytes = log.name.endsWith(".zstd") ? maxLogBytes * 4 : maxLogBytes;
+  if (!statSync(file).isFile() || statSync(file).size > maxBytes)
+    throw new Error("DSH log exceeds read budget or is not a file");
   return {
-    file: path.join(dir, log),
-    compressed: log.endsWith(".zstd"),
+    file,
+    compressed: log.name.endsWith(".zstd"),
     project: pathsHash(candidates[0].project),
     platform,
     maxLogBytes,
@@ -111,6 +131,22 @@ function visible(content) {
     .join("\n");
 }
 
+function toolFailure(data, message, name) {
+  const exitCodes = [...message.matchAll(/\[exit code: ([1-9]\d*)\]/g)].map((match) =>
+    Number(match[1]),
+  );
+  const flag =
+    data.message?.isError === true ||
+    data.error != null ||
+    (new Set(["pwsh", "shell", "PowerShell", "bash"]).has(name) && exitCodes.length > 0);
+  const error =
+    data.error?.reason ||
+    data.error?.message ||
+    data.error?.code ||
+    exitCodes.map((code) => `EXIT_CODE_${code}`).join(", ");
+  return { flag, error: safeText(String(error || "TOOL_ERROR")) };
+}
+
 /** Keep only evidence used by retro:summary; exported parts omit model reasoning, prompts and attachment bytes. */
 export function extractDshEvents(log, sessionId, platform = process.platform) {
   if (platform !== "linux" && typeof zstdDecompressSync !== "function")
@@ -147,7 +183,8 @@ export function normalizeDshEvents(records) {
   const header = records[0];
   const messages = [],
     calls = new Map(),
-    toolResults = new Map();
+    executions = [],
+    results = new Map();
   const createdAt = Number.isFinite(header.createdAt)
     ? header.createdAt
     : Date.parse(header.createdAt);
@@ -163,22 +200,17 @@ export function normalizeDshEvents(records) {
       const content = e.data?.message?.content ?? [];
       const parts = [];
       for (const block of content) {
-        if (block?.type !== "tool-call") continue;
+        if (!["tool-call", "tool"].includes(block?.type)) continue;
         const id = String(block.callId ?? block.toolCallId ?? block.id ?? "");
         const name = safeText(block.name ?? block.toolName);
         if (!id || !/^[a-z][a-z0-9_-]*$/i.test(name)) continue;
+        const entries = calls.get(id) ?? [];
+        calls.set(id, entries);
+        // Only assistant rows add calls to this index. Execution rows annotate them.
         const part = { type: "tool", id, name, state: { status: "pending", time: { created } } };
+        const entry = { id, name, created, part, execution: false };
+        entries.push(entry);
         parts.push(part);
-        // A provider's call id can repeat in another turn or after a restart.
-        const previous = calls.get(id);
-        if (previous && name !== previous.at(-1).name) previous.at(-1).closed = true;
-        (previous ?? calls.set(id, []).get(id)).push({
-          part,
-          created,
-          time: {},
-          name,
-          closed: false,
-        });
       }
       const text = visible(content);
       if (text) parts.push({ type: "text", text });
@@ -190,32 +222,14 @@ export function normalizeDshEvents(records) {
     } else if (e.type === "tool/call") {
       const id = String(e.data?.callId ?? "");
       const name = safeText(e.data?.name);
-      const call = calls
-        .get(id)
-        ?.findLast((entry) => !entry.closed && !entry.time.completed && entry.name === name);
-      if (call) call.time = { ran: e.time };
+      if (id && name) executions.push({ id, name, ran: e.time, seq: e.seq });
     } else if (e.type === "tool/result") {
       const data = e.data ?? {};
       const id = String(data.message?.toolCallId ?? "");
-      const isError = data.message?.isError === true || data.error != null;
-      const failure = data.error?.reason || data.error?.message || data.error?.code || "";
-      const call = calls.get(id)?.findLast((entry) => !entry.closed && !entry.time.completed);
-      if (call) {
-        const { ran } = call.time;
-        call.time = { ...(ran !== undefined ? { ran } : {}), completed: e.time };
-        call.part.state = {
-          status: isError ? "error" : "completed",
-          time: { created: call.created, ...call.time },
-          ...(isError ? { error: safeText(String(failure)) } : {}),
-        };
-      } else {
-        toolResults.set(id, { isError, error: safeText(String(failure)), completed: e.time });
-      }
-      if (isError)
-        messages.push({
-          info: { id: `dsh-${e.seq}`, role: "tool", time: { created, completed: created } },
-          parts: [{ type: "tool-result", toolCallId: id, isError: true }],
-        });
+      if (!id) continue;
+      const list = results.get(id) ?? [];
+      const item = { id, time: e.time, seq: e.seq, data, message: visible(data.message?.content) };
+      results.set(id, [...list, item]);
     } else if (e.type === "user/message" && e.data?.source?.kind === "user") {
       const text = visible(e.data?.content);
       if (text)
@@ -225,30 +239,90 @@ export function normalizeDshEvents(records) {
         });
     }
   }
-  // Results can finalize an already emitted assistant message after the fact.
+  // Assistant declarations create calls. Execution and result rows can be
+  // written later and out of order, so annotate one compatible declaration;
+  // ambiguous or missing observations stay unpaired instead of attaching to
+  // another tool or to the next invocation that reuses the id.
   for (const [id, entries] of calls) {
-    const result = toolResults.get(id);
-    if (!result) continue;
-    const completed = entries.filter((entry) => entry.time.completed);
-    if (!result.isError && completed.length >= 2) completed.at(-1).part.duplicate = true;
-    const call = entries.findLast((entry) => !entry.time.completed);
-    if (!call) continue;
-    call.time = {
-      ...(call.time.ran !== undefined ? { ran: call.time.ran } : {}),
-      completed: result.completed,
-    };
-    call.part.state = {
-      status: result.isError ? "error" : "completed",
-      time: { created: call.created, ...call.time },
-      ...(result.isError ? { error: result.error } : {}),
-    };
-    toolResults.delete(id);
+    if (!results.has(id)) continue;
+    const found = results.get(id);
+    const runs = executions.filter((execution) => execution.id === id);
+    for (const entry of entries) {
+      const result = found.find((item) => {
+        if (item.used || item.time < entry.created) return false;
+        const waiting = entries.filter((other) => other.created <= item.time && !other.result);
+        return waiting.length === 1 && waiting[0] === entry;
+      });
+      if (!result) continue;
+      const run = runs.find(
+        (execution) =>
+          execution.name === entry.name &&
+          !execution.used &&
+          execution.seq < result.seq &&
+          !entries.some((other) => other.execution === execution),
+      );
+      const fail = toolFailure(result.data, result.message, entry.part.name);
+      const ran = run?.ran;
+      if (run) {
+        run.used = entry;
+        entry.ran = ran;
+      }
+      entry.result = result;
+      const time = {
+        created: entry.created,
+        ...(Number.isFinite(ran) ? { ran } : {}),
+        completed: result.time,
+      };
+      entry.part.state = {
+        status: fail.flag ? "error" : "completed",
+        time,
+        ...(fail.flag ? { error: fail.error } : {}),
+      };
+      result.used = entry;
+    }
   }
-  for (const [id, result] of toolResults) {
-    if (!result.isError)
+  for (const execution of executions) {
+    if (execution.used) continue;
+    messages.push({
+      info: {
+        id: `dsh-${execution.seq}`,
+        role: "tool",
+        time: { created: execution.ran, completed: execution.ran },
+      },
+      parts: [
+        {
+          type: "tool",
+          name: "unpaired",
+          state: {
+            status: "error",
+            error: `UNPAIRED_${execution.name}`,
+            time: { created: execution.ran, completed: execution.ran },
+          },
+        },
+      ],
+    });
+  }
+  for (const result of [...results.values()].flat()) {
+    if (result.used) continue;
+    const fail = toolFailure(result.data, result.message, "");
+    if (fail.flag)
       messages.push({
-        info: { id: `dsh-orphan-${id}`, role: "tool-result", time: { created: result.completed } },
-        parts: [{ type: "tool-result", toolCallId: id, isError: false }],
+        info: {
+          id: `dsh-${result.seq}`,
+          role: "tool",
+          time: { created: result.time, completed: result.time },
+        },
+        parts: [
+          {
+            type: "tool",
+            name: "unpaired",
+            state: {
+              status: "error",
+              error: fail.error,
+              time: { created: result.time, completed: result.time },
+            },
+          },
+        ],
       });
   }
   return {
@@ -278,14 +352,20 @@ export function stripDshExport(full, { rawBodies = false } = {}) {
     ...common,
     userTimes: full.userTimes ?? [],
     messagesRedacted: true,
+    messages: full.messagesRedacted
+      ? (full.messages ?? 0)
+      : typeof full.messages === "number"
+        ? full.messages
+        : (full.messages?.length ?? 0),
     tools: full.tools ?? 0,
-    toolsEstimated: full.toolsEstimated === true,
+    toolsEstimated: true,
     byType: full.byType ?? {},
     byName: full.byName ?? {},
     byStatus: full.byStatus ?? {},
     toolMs: null,
     toolMinutes: null,
     consecutiveSameName: full.consecutiveSameName ?? 0,
+
     shellOver60s: null,
     shellOver120s: null,
     errorCount: full.errorCount ?? 0,
@@ -294,14 +374,32 @@ export function stripDshExport(full, { rawBodies = false } = {}) {
     errorsTruncated: full.errorsTruncated ?? false,
     errorMessages: full.errorMessages ?? [],
     errorMessagesTruncated: full.errorMessagesTruncated ?? false,
-    repeats: full.repeats ?? [],
+    repeats: (full.repeats ?? []).map(({ name, count, start }) => ({ name, count, start })),
     tokenPeaks: [],
     slowest: [],
     codegraphCalls: full.codegraphCalls ?? 0,
-    shellCommands: full.shellCommands ?? [],
-    shellMatch: full.shellMatch ?? { mode: "none", matched: 0, candidates: 0, toleranceMs: null },
+    shellCommands: [],
+    shellCalls: full.shellCalls ?? 0,
+    shellMatch:
+      full.shellMatch?.mode === "none" || !full.shellMatch
+        ? {
+            mode: (full.shellCalls ?? 0) ? "window-only" : "none",
+            matched: 0,
+            candidates: 0,
+            toleranceMs: null,
+          }
+        : {
+            ...full.shellMatch,
+            mode:
+              full.shellMatch.mode === "session-shell-call-times"
+                ? "window-only"
+                : full.shellMatch.mode,
+            matched: 0,
+            candidates: 0,
+            toleranceMs: full.shellMatch.toleranceMs ?? 1000,
+          },
     timingNote:
-      "DSH step times are not tool duration; durations and slowest are unavailable. Body arrays and raw identifiers are omitted.",
+      "DSH timing uses recorded call/result events, not step duration. Message bodies, raw ids and unmatched-call identities are omitted.",
   };
   return {
     ...metadata,
@@ -309,10 +407,7 @@ export function stripDshExport(full, { rawBodies = false } = {}) {
   };
 }
 
-/**
- * Convert one DSH log to the existing export shape. Unlike an OpenCode export,
- * there is no durable historical duration in `tool/call`; such tool durations stay unknown (zero).
- */
+/** Convert one DSH log to the export shape, using paired call/result timestamps for shell windows. */
 export function dshExport(
   file,
   sessionId,

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { formatVerifyFailure, parseArgs, pickSourceBranch } from "./worktree-align.mjs";
 
 test("parseArgs reads branches, --from, --verify and --no-skills-sync", () => {
@@ -58,6 +59,18 @@ test("formatVerifyFailure keeps only the tail and names the log file", () => {
   assert.match(text, /main check:repo failed \(log: \/tmp\/verify\.log\)/);
   assert.match(text, /line3\nline4$/);
   assert.doesNotMatch(text, /line1/);
+});
+
+test("worktree-align names checks and terminates hung verification processes", () => {
+  const source = readFileSync(new URL("./worktree-align.mjs", import.meta.url), "utf8");
+  const checks = source.slice(
+    source.indexOf("for (const [name, timeout]"),
+    source.indexOf("if (options.verify)"),
+  );
+  assert.match(checks, /timeout,/);
+  assert.match(checks, /killSignal: "SIGKILL"/);
+  assert.match(checks, /checking \${name}/);
+  assert.match(source, /result\.status \?\? result\.error\?\.code/);
 });
 
 test("pickSourceBranch rejects divergence and bad explicit --from", () => {

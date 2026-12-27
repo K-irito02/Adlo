@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { zstdCompressSync } from "node:zlib";
-import { dshExport, resolveDshSession } from "./dsh-retro.mjs";
+import { dshExport, normalizeDshEvents, resolveDshSession } from "./dsh-retro.mjs";
 import { dshExportText, parseArgs, readExportText } from "./retro-export.mjs";
 import { summarizeSession } from "./retro-summary.mjs";
 
@@ -79,12 +81,13 @@ test("DSH local/current and compressed logs preserve real call/result pairing, w
       tools.map((p) => p.state.status),
       ["completed", "error"],
     );
-    const summary = summarizeSession({ ...converted, duplicateToolCallsOmitted: true });
+    const summary = summarizeSession(converted);
     assert.equal(summary.tools, 2);
     assert.equal(tools[0].state.status, "completed");
     assert.equal(summary.errorCount, 1);
     assert.equal(summary.errorMessages[0].message, "TEST_CODE");
-    assert.equal(summary.toolMs, 0);
+    assert.equal(summary.toolMs, 2);
+    assert.equal(summary.toolMinutes, 0);
     const serialized = JSON.stringify(converted);
     for (const secret of [
       header.cwd,
@@ -147,6 +150,92 @@ test("DSH integration selects only a matching session, and a truncated log fails
       () => resolveDshSession("session-00000000-0000-0000-0000-000000000002", { home: root }),
       /no materialized DSH JSONL log/,
     );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("normalized DSH messages retain names, failed scripts and real shell calls", () => {
+  const readMessage = message(2, "x");
+  readMessage.data.message.content[0].name = "read";
+  const failed = result(4, "x");
+  failed.data.message.content = [{ type: "text", text: "[exit code: 1]" }];
+  // The second call reuses the provider id after the first attempt ends.
+  const second = call(3, "x");
+  second.data.name = "read";
+  const records = [header, user, readMessage, second, failed];
+  const normalized = normalizeDshEvents(records);
+  const readParts = normalized.messages
+    .flatMap((item) => item.parts)
+    .filter((part) => part.name === "read");
+  assert.equal(
+    readParts.length,
+    1,
+    "the assistant block and the later tool/call reuse one call id",
+  );
+  assert.equal(readParts[0].state.status, "completed", "a read tool's text is not a shell result");
+  const summary = summarizeSession(normalized);
+  assert.deepEqual(summary.byName, { read: 1 });
+  assert.deepEqual(summary.byStatus, { completed: 1 });
+  const shell = result(6, "pwsh-id", false);
+  const shellCall = call(5, "pwsh-id");
+  shellCall.data.name = "pwsh";
+  shell.data.message.toolCallId = "pwsh-id";
+  shell.data.message.content = [{ type: "text", text: "[exit code: 7]" }];
+  const shellSummary = summarizeSession(
+    normalizeDshEvents([header, message(5, "pwsh-id"), shellCall, shell]),
+  );
+  assert.deepEqual(shellSummary.byName, { pwsh: 1 });
+  assert.deepEqual(shellSummary.byStatus, { error: 1 });
+  assert.equal(shellSummary.errorMessages[0].message, "EXIT_CODE_7");
+});
+
+test("DSH-native normalized shape is counted once without a legacy sanitized flag", () => {
+  const file = path.join(os.tmpdir(), `adl-dsh-native-${process.pid}.jsonl.zstd`);
+  try {
+    writeFileSync(file, zstdCompressSync(json(...source)));
+    const native = dshExport(file, sid, { compressed: true });
+    const summary = summarizeSession(native);
+    assert.equal(summary.tools, 2);
+    assert.deepEqual(summary.byType, { user: 1, assistant: 2 });
+    assert.deepEqual(summary.byName, { pwsh: 2 });
+    assert.equal(summary.errorCount, 1);
+    assert.equal(summary.errorMessages[0].message, "TEST_CODE");
+    assert.equal(summary.tools, 2, "raw normalized calls must not trust a stale sanitized count");
+    assert.equal(summary.toolMinutes, 0);
+  } finally {
+    rmSync(file, { force: true });
+  }
+});
+
+test("retro export writes only a redacted summary and summary reuses native shell counts", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "dsh-export-e2e-"));
+  try {
+    const dir = path.join(root, "sessions", "fixture", sid);
+    mkdirSync(dir, { recursive: true });
+    const log = path.join(dir, "session.v4.jsonl.zstd");
+    const out = path.join(root, "retro.json");
+    const shell = result(8, "extra");
+    shell.data.message.content = [{ type: "text", text: "[exit code: 3]" }];
+    writeFileSync(log, zstdCompressSync(json(...source, shell)));
+    const resultRun = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL("./retro-export.mjs", import.meta.url)), "--", sid, "--out", out],
+      { encoding: "utf8", env: { ...process.env, DSH_HOME: root } },
+    );
+    assert.equal(resultRun.status, 0, resultRun.stderr);
+    const saved = JSON.parse(readFileSync(out, "utf8"));
+    assert.equal(saved.messagesRedacted, true);
+    assert.equal(saved.tools, 2);
+    assert.deepEqual(saved.byName, { pwsh: 2 });
+    assert.equal(saved.errorCount, 1);
+    const summary = summarizeSession(saved);
+    assert.equal(summary.tools, saved.tools);
+    assert.deepEqual(summary.byName, saved.byName);
+    assert.equal(summary.errorCount, saved.errorCount);
+    assert.equal(summary.toolMinutes, saved.toolMinutes);
+    assert.equal(summary.messages, 0);
+    assert.equal(JSON.stringify(saved).includes("sensitive"), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

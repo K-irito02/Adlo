@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import {
   LOCAL_REGISTRY,
+  classifyLocalIgnores,
   inspectUnknownLocalPaths,
   planLocalAlignment,
   validateRegistry,
@@ -50,6 +52,32 @@ const cleanup = (testBody) => {
     fs.rmSync(ctx.work, { recursive: true, force: true });
   }
 };
+
+test("Git ignores a nested repository through its parent rule and preserves parent classification", () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "adl-local-nested-git-"));
+  try {
+    const tree = path.join(work, "tree");
+    fs.mkdirSync(path.join(tree, "references", "nested", ".git"), { recursive: true });
+    const init = spawnSync("git", ["-C", tree, "init", "--quiet"], { encoding: "utf8" });
+    assert.equal(init.status, 0, init.stderr);
+    fs.writeFileSync(path.join(tree, ".gitignore"), "references/\n");
+    fs.writeFileSync(
+      path.join(tree, "references", "nested", ".git", "HEAD"),
+      "ref: refs/heads/main\n",
+    );
+    fs.writeFileSync(path.join(tree, "references", "nested", "a.txt"), "source\n");
+    const result = classifyLocalIgnores(tree, [
+      "references/nested",
+      "references/nested/.git",
+      "references/nested/a.txt",
+    ]);
+    assert.equal(result["references/nested"], "gitignore");
+    assert.equal(result["references/nested/a.txt"], "gitignore");
+    assert.equal(result["references/nested/.git"], "gitignore");
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+});
 
 test("registry rejects unsafe paths, overlap and inconsistent classification", () => {
   const base = registry.rules[0];
@@ -155,6 +183,29 @@ test("session-only memory is not searched and bklit is shared while local state 
     file(worktrees[1], "references/bklit-ui/a.ts", "other");
     assert.ok(plan(bklit).conflicts.some((conflict) => conflict.reason === "content"));
   }, custom);
+});
+
+test("reference verification omits nested Git metadata and notices content changes without trusting mtime", () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "adl-reference-tree-"));
+  try {
+    const source = path.join(work, "source");
+    const target = path.join(work, "target");
+    fs.mkdirSync(path.join(source, "sub", ".git", "objects"), { recursive: true });
+    fs.writeFileSync(path.join(source, "sub", "a.ts"), "source\n");
+    fs.writeFileSync(path.join(source, "sub", ".git", "HEAD"), "ref: source\n");
+    fs.cpSync(source, target, {
+      recursive: true,
+      filter: (p) => !p.split(path.sep).includes(".git"),
+    });
+    assert.equal(fs.existsSync(path.join(target, "sub", ".git")), false);
+    assert.equal(verifyReferenceTree(source, target), true);
+    fs.writeFileSync(path.join(target, "sub", ".git"), "gitdir: linked\n");
+    assert.equal(verifyReferenceTree(source, target), true, "metadata is not content");
+    fs.writeFileSync(path.join(target, "sub", "a.ts"), "change\n");
+    assert.throws(() => verifyReferenceTree(source, target), /differs/);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 });
 
 test("reference verification rejects missing, changed or unmanaged files", () => {
