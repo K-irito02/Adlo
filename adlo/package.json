@@ -78,6 +78,7 @@
     "check:static": "pnpm --dir frontend run check:static",
     "check:review": "pnpm --dir frontend run check:review",
     "check:review:since": "pnpm --dir frontend run check:review:since --",
+    "browser-engine:fetch-cef": "node ./scripts/fetch-cef-build.mjs",
     "browser-engine:package": "node ./scripts/package-browser-engine.mjs",
     "check:fast": "node ./scripts/check-comment-claims.mjs && node ./scripts/check-vendored-pristine.mjs && node ./frontend/scripts/check-dead-code.mjs && node ./scripts/check-rust-pub-docs.mjs && node ./scripts/check-script-lint.mjs",
     "demo:heavy:start": "node ./scripts/heavy-diff-demo.mjs start",
