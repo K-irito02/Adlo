@@ -22,13 +22,13 @@ mod file_drop;
 mod setup;
 mod single_instance;
 mod state;
+#[allow(dead_code)]
 mod tauri_webview_handle;
 mod update_stage;
 mod webview2_args;
+#[allow(dead_code)]
 mod webview_event_bridge;
 mod window_shape;
-
-const BROWSER_TITLE_SCRIPT: &str = include_str!("../scripts/browser-title-eval.js");
 
 /// 发布构建的诊断开关（默认关闭）。
 ///
@@ -158,64 +158,6 @@ fn main() {
                     }
                 }
             }
-            if !webview.label().starts_with("adl-browser-view") {
-                return;
-            }
-            if !matches!(payload.event(), PageLoadEvent::Finished) {
-                return;
-            }
-            // Ignore hash-only navigations (set by our eval'd script)
-            if payload.url().fragment().is_some_and(|f| f.starts_with("adl-title=")) {
-                return;
-            }
-            tracing::info!(url = %payload.url(), "browser page finished loading");
-            // 通知前端该标签页面已加载完成（用于把新建的屏外 WebView2 在内容就绪后揭示，
-            // 避免空白首帧闪烁）。标签格式 `adl-browser-view-{tabId}`。
-            // 只对真实可渲染页面发（跳过初始 about:blank，否则会在真实页面加载前就揭示）。
-            // `file` 也必须发：本地文件没有 page-ready 时只能等兜底定时器揭示，
-            // 表现为"打开本地文件明显变慢"。
-            // 插件内容脚本：只在真实 http(s) 页面上按 origin 注入；判定在 ad-server
-            // 内核里做（未启用 / 未授权 / origin 不命中都不执行任何代码）。
-            if adl_plugin::is_injectable_url(payload.url().as_str()) {
-                if let Some(tab_id) = webview.label().strip_prefix("adl-browser-view-") {
-                    commands::plugin_content::inject_for_page(
-                        webview.app_handle().clone(),
-                        webview.label().to_string(),
-                        tab_id.to_string(),
-                        payload.url().to_string(),
-                    );
-                }
-            }
-            if matches!(payload.url().scheme(), "http" | "https" | "file") {
-                if let Some(tab_id) = webview.label().strip_prefix("adl-browser-view-") {
-                    let _ = webview.app_handle().emit(
-                        "digital-life://browser-page-ready",
-                        serde_json::json!({ "tabId": tab_id }),
-                    );
-                }
-            }
-            let app = webview.app_handle().clone();
-            let wv_label = webview.label().to_string();
-            // Use std::thread instead of tokio::spawn because on_page_load runs
-            // outside the tokio runtime context. The thread exits within ~600ms
-            // (3 retries × 200ms sleep), so OS thread churn is negligible.
-            std::thread::spawn(move || {
-                for attempt in 1..=3 {
-                    std::thread::sleep(std::time::Duration::from_millis(200));
-                    if let Some(wv) = app.get_webview(&wv_label) {
-                        match wv.eval(BROWSER_TITLE_SCRIPT) {
-                            Ok(()) => tracing::info!("browser on_page_load: eval ok"),
-                            Err(e) => tracing::error!("browser on_page_load: eval failed: {e}"),
-                        }
-                        return;
-                    } else {
-                        tracing::warn!(
-                            "browser on_page_load: webview not found (attempt {}/3)",
-                            attempt
-                        );
-                    }
-                }
-            });
         })
         .invoke_handler(tauri::generate_handler![
             commands::app::app_get_info,
@@ -245,27 +187,6 @@ fn main() {
             commands::default_browser::default_browser_open_settings,
             commands::default_browser::external_open_take_pending,
             commands::default_browser::window_open_external_url,
-            commands::browser::browser_create_for_tab,
-            commands::browser::browser_activate_tab,
-            commands::browser::browser_destroy_tab,
-            commands::browser::browser_navigate_tab,
-            commands::browser::browser_set_tab_bounds,
-            commands::browser::browser_go_back_tab,
-            commands::browser::browser_go_forward_tab,
-            commands::browser::browser_can_go_back_tab,
-            commands::browser::browser_can_go_forward_tab,
-            commands::browser::browser_reload_tab,
-            commands::browser::browser_hard_reload_tab,
-            commands::browser::browser_open_devtools,
-            commands::browser::browser_mute_tab,
-            commands::browser::browser_media_control_tab,
-            commands::browser::browser_set_color_scheme,
-            commands::browser::browser_set_agent_intercept,
-            commands::browser::browser_set_zoom,
-            commands::browser::browser_clear_cookies,
-            commands::browser::browser_clear_site_cookies,
-            commands::browser::browser_clear_cache,
-            commands::browser::browser_clear_site_cache,
             commands::browser::browser_site_meta_get_all,
             commands::browser::browser_site_meta_clear,
             commands::browser::browser_site_meta_upsert,
@@ -276,7 +197,6 @@ fn main() {
             commands::browser::browser_page_meta_warmup,
             commands::browser::browser_page_meta_fetch_http,
             commands::browser::browser_page_meta_get_silent,
-            commands::browser::browser_memory_pressure,
             commands::reserved::acp_get_status,
             commands::reserved::acp_get_config,
             commands::reserved::http_api_get_status,
@@ -400,16 +320,6 @@ mod tests {
         assert!(!super::release_debug_allowed(Some("true")));
         assert!(super::release_debug_allowed(Some("1")));
         assert!(super::release_debug_allowed(Some(" 1 ")));
-    }
-
-    #[test]
-    fn browser_title_eval_skips_non_http_documents() {
-        // wry's IPC handler parses the message source URL; file:// paths with
-        // non-ASCII characters abort the app. The title backfill script must not
-        // post from those documents.
-        assert!(super::BROWSER_TITLE_SCRIPT.contains("location.protocol !== 'http:'"));
-        assert!(super::BROWSER_TITLE_SCRIPT.contains("location.protocol !== 'https:'"));
-        assert!(super::BROWSER_TITLE_SCRIPT.contains("{ return; }"));
     }
 
     /// 崩溃修复的实际落点是 vendored wry 运行时：浏览器/静默 WebView 不注册

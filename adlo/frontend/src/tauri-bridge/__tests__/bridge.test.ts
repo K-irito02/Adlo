@@ -229,72 +229,19 @@ describe('createTauriBridge system-capability domains stay on Tauri', () => {
     expect(res).toEqual({ ok: true, data: true });
   });
 
-  it('browser.createForTab returns null in httpBridge but is Tauri-native on desktop', async () => {
-    mockInvoke.mockResolvedValue(okResult('tab-1'));
+  it('desktop WebView2 browser bridge is disabled and never invokes browser commands', async () => {
     const bridge = createTauriBridge('http://127.0.0.1:9999');
-    const res = await bridge.browser.createForTab({ tabId: 't1', url: 'https://example.com' });
-
-    expect(mockInvoke).toHaveBeenCalledWith('browser_create_for_tab', {
-      tabId: 't1',
-      url: 'https://example.com',
-      colorScheme: undefined,
-      location: undefined,
-      agentOrigins: undefined,
-      agentInterceptEnabled: undefined,
-    });
-    expect(res).toBe('tab-1');
-  });
-
-  it('browser.createForTab forwards the host location for UDF grouping', async () => {
-    mockInvoke.mockResolvedValue(okResult(null));
-    const bridge = createTauriBridge('http://127.0.0.1:9999');
-    await bridge.browser.createForTab({
-      tabId: 't2',
-      url: 'https://example.com',
-      colorScheme: 'light',
-      location: 'center',
-    });
-
-    expect(mockInvoke).toHaveBeenCalledWith('browser_create_for_tab', {
-      tabId: 't2',
-      url: 'https://example.com',
-      colorScheme: 'light',
-      location: 'center',
-      agentOrigins: undefined,
-      agentInterceptEnabled: undefined,
-    });
-  });
-
-  it('browser.createForTab forwards shareProfile/referrer/initialSize payload keys', async () => {
-    mockInvoke.mockResolvedValue(okResult('tab-3'));
-    const bridge = createTauriBridge('http://127.0.0.1:9999');
-    await bridge.browser.createForTab({
-      tabId: 't3',
-      url: 'https://example.com',
-      colorScheme: 'dark',
-      location: 'center',
-      agentOrigins: ['https://a.test'],
-      agentInterceptEnabled: true,
-      agentSiteRules: [],
-      agentSiteOverrides: [],
-      shareProfile: false,
-      referrer: 'https://source.test/',
-      initialSize: { width: 800, height: 600 },
-    });
-
-    expect(mockInvoke).toHaveBeenCalledWith('browser_create_for_tab', {
-      tabId: 't3',
-      url: 'https://example.com',
-      colorScheme: 'dark',
-      location: 'center',
-      agentOrigins: ['https://a.test'],
-      agentInterceptEnabled: true,
-      agentSiteRules: [],
-      agentSiteOverrides: [],
-      shareProfile: false,
-      referrer: 'https://source.test/',
-      initialSize: { width: 800, height: 600 },
-    });
+    expect(
+      await bridge.browser.createForTab({ tabId: 't1', url: 'https://example.com' }),
+    ).toBeNull();
+    expect(await bridge.browser.memoryPressure()).toBe(false);
+    expect(await bridge.browser.canGoBackTab('t1')).toBe(false);
+    const offUrl = bridge.browser.onUrlChanged(() => {});
+    offUrl();
+    await expect(bridge.browser.openDevtools('t1')).rejects.toThrow(/WebView2 browser removed/);
+    await expect(bridge.browser.setZoom('t1', 1.25)).rejects.toThrow(/WebView2 browser removed/);
+    expect(mockInvoke).not.toHaveBeenCalledWith('browser_create_for_tab', expect.anything());
+    expect(mockInvoke).not.toHaveBeenCalledWith('browser_open_devtools', expect.anything());
   });
 });
 

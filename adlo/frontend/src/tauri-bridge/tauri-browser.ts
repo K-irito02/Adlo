@@ -1,5 +1,3 @@
-import { invoke } from '@tauri-apps/api/core';
-import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
   BrowserBridge,
   BrowserMediaCommand,
@@ -7,240 +5,58 @@ import type {
   BrowserNewTabRequest,
 } from '../shared/ipc/browser';
 import type { AgentSiteOverride, AgentSiteRule } from '../shared/ipc-types.generated';
-import { invokeIpc, requireIpcOk, subscribeChannel } from './tauri-shared';
+
+/**
+ * Desktop WebView2 browser bridge is removed (ADR-0071 / slice 1): the desktop
+ * browser will be rebuilt on the CEF OSR sidecar (ADR-0072). Until then the
+ * desktop bridge keeps the BrowserBridge shape without invoking WebView2
+ * commands: lifecycle calls are no-ops, user actions reject with an explicit
+ * reason, and browser event subscriptions are inert.
+ */
+const BROWSER_REMOVED = 'desktop WebView2 browser removed; CEF browser engine pending';
+
+function removedAction(): Promise<never> {
+  return Promise.reject(new Error(BROWSER_REMOVED));
+}
 
 export function createTauriBrowserBridge(): BrowserBridge {
   return {
-    createForTab: ({
-      tabId,
-      url,
-      colorScheme,
-      location,
-      agentOrigins,
-      agentInterceptEnabled,
-      agentSiteRules,
-      agentSiteOverrides,
-      shareProfile,
-      referrer,
-      initialSize,
-    }) =>
-      invokeIpc<string | null>('browser_create_for_tab', {
-        tabId,
-        url,
-        colorScheme,
-        location,
-        agentOrigins,
-        agentInterceptEnabled,
-        agentSiteRules,
-        agentSiteOverrides,
-        shareProfile,
-        referrer,
-        initialSize,
-      }).then((r) => (r.ok ? r.data : null)),
-    activateTab: (tabId: string) =>
-      invokeIpc<void>('browser_activate_tab', { tabId }).then(() => undefined),
-    destroyTab: (tabId: string) =>
-      invokeIpc<void>('browser_destroy_tab', { tabId }).then(() => undefined),
-    navigateTab: (tabId: string, url: string) =>
-      invokeIpc<void>('browser_navigate_tab', { tabId, url }).then(() => undefined),
-    setTabBounds: (
-      tabId: string,
-      bounds: { x: number; y: number; width: number; height: number },
-    ) => invokeIpc<void>('browser_set_tab_bounds', { tabId, bounds }).then(() => undefined),
-    memoryPressure: () =>
-      invokeIpc<boolean>('browser_memory_pressure').then((r) => r.ok && !!r.data),
-    goBackTab: (tabId: string) =>
-      invokeIpc<boolean>('browser_go_back_tab', { tabId }).then((r) => r.ok && !!r.data),
-    goForwardTab: (tabId: string) =>
-      invokeIpc<boolean>('browser_go_forward_tab', { tabId }).then((r) => r.ok && !!r.data),
-    canGoBackTab: (tabId: string) =>
-      invokeIpc<boolean>('browser_can_go_back_tab', { tabId }).then((r) => r.ok && !!r.data),
-    canGoForwardTab: (tabId: string) =>
-      invokeIpc<boolean>('browser_can_go_forward_tab', { tabId }).then((r) => r.ok && !!r.data),
-    reloadTab: (tabId: string) =>
-      invokeIpc<void>('browser_reload_tab', { tabId }).then(() => undefined),
-    onUrlChanged: (listener: (tabId: string, url: string) => void) => {
-      let active = true;
-      let ul: UnlistenFn | undefined;
-      void listen<{ tabId: string; url: string }>('digital-life://browser-url-changed', (event) => {
-        if (active) {
-          listener(event.payload.tabId, event.payload.url);
-        }
-      }).then((unlisten) => {
-        if (active) {
-          ul = unlisten;
-        } else {
-          /* unlisten() is typed () => void but actually async; catch rejection via wrapper */
-          void Promise.resolve(unlisten()).catch(() => {});
-        }
-      });
-      return () => {
-        active = false;
-        void Promise.resolve(ul?.()).catch(() => {});
-      };
-    },
-    onMetaChanged: (
-      listener: (tabId: string, meta: { title: string; favicon: string; url: string }) => void,
-    ) => {
-      let active = true;
-      let ul: UnlistenFn | undefined;
-      void listen<{ tabId: string; title: string; favicon: string; url: string }>(
-        'digital-life://browser-meta-changed',
-        (event) => {
-          if (active) {
-            const { tabId, ...meta } = event.payload;
-            listener(tabId, meta);
-          }
-        },
-      ).then((unlisten) => {
-        if (active) {
-          ul = unlisten;
-        } else {
-          /* unlisten() is typed as () => void but actually async; catch rejection via wrapper */
-          void Promise.resolve(unlisten()).catch(() => {});
-        }
-      });
-      return () => {
-        active = false;
-        void Promise.resolve(ul?.()).catch(() => {});
-      };
-    },
-    muteTab: (tabId: string, muted: boolean) =>
-      invoke('browser_mute_tab', { tabId, muted }).then(() => undefined),
-    onPageReady: (listener: (tabId: string) => void) => {
-      let active = true;
-      let ul: UnlistenFn | undefined;
-      void listen<{ tabId: string }>('digital-life://browser-page-ready', (event) => {
-        if (active) {
-          listener(event.payload.tabId);
-        }
-      }).then((unlisten) => {
-        if (active) {
-          ul = unlisten;
-        } else {
-          void Promise.resolve(unlisten()).catch(() => {});
-        }
-      });
-      return () => {
-        active = false;
-        void Promise.resolve(ul?.()).catch(() => {});
-      };
-    },
-    onOpenNewTab: (listener: (request: BrowserNewTabRequest) => void) => {
-      let active = true;
-      let ul: UnlistenFn | undefined;
-      void listen<BrowserNewTabRequest>('digital-life://browser-open-new-tab', (event) => {
-        if (active) {
-          listener(event.payload);
-        }
-      }).then((unlisten) => {
-        if (active) {
-          ul = unlisten;
-        } else {
-          /* unlisten() is typed as () => void but actually async; catch rejection via wrapper */
-          void Promise.resolve(unlisten()).catch(() => {});
-        }
-      });
-      return () => {
-        active = false;
-        void Promise.resolve(ul?.()).catch(() => {});
-      };
-    },
-    onAgentLink: (listener: (payload: { kind: 'url' | 'file'; url: string }) => void) => {
-      let active = true;
-      let ul: UnlistenFn | undefined;
-      void listen<{ kind: 'url' | 'file'; url: string }>(
-        'digital-life://browser-agent-link',
-        (event) => {
-          if (active) {
-            listener({ kind: event.payload.kind, url: event.payload.url });
-          }
-        },
-      ).then((unlisten) => {
-        if (active) {
-          ul = unlisten;
-        } else {
-          /* unlisten() is typed () => void but actually async; catch rejection via wrapper */
-          void Promise.resolve(unlisten()).catch(() => {});
-        }
-      });
-      return () => {
-        active = false;
-        void Promise.resolve(ul?.()).catch(() => {});
-      };
-    },
-    setAgentIntercept: (
-      origins: string[],
-      enabled: boolean,
-      rules?: AgentSiteRule[],
-      overrides?: AgentSiteOverride[],
-    ) =>
-      invoke<void>('browser_set_agent_intercept', { origins, enabled, rules, overrides }).then(
-        () => undefined,
-        () => undefined,
-      ),
-    onAudioStateChanged: (
-      listener: (payload: { tabId: string; isPlaying: boolean; isMuted: boolean }) => void,
-    ) => {
-      let active = true;
-      let ul: UnlistenFn | undefined;
-      void listen<{ tabId: string; isPlaying: boolean; isMuted: boolean }>(
-        'digital-life://browser-audio-changed',
-        (event) => {
-          if (active) {
-            listener(event.payload);
-          }
-        },
-      ).then((unlisten) => {
-        if (active) {
-          ul = unlisten;
-        } else {
-          /* unlisten() is typed as () => void but actually async; catch rejection via wrapper */
-          void Promise.resolve(unlisten()).catch(() => {});
-        }
-      });
-      return () => {
-        active = false;
-        void Promise.resolve(ul?.()).catch(() => {});
-      };
-    },
-    onMediaStateChanged: (listener: (payload: BrowserMediaStatePayload) => void) =>
-      subscribeChannel<BrowserMediaStatePayload>('digital-life://browser-media-state', listener),
-    mediaControlTab: (tabId: string, action: BrowserMediaCommand) =>
-      invokeIpc<void>('browser_media_control_tab', { tabId, action }).then(() => undefined),
-    setBrowserColorScheme: (resolvedTheme: 'light' | 'dark') =>
-      invokeIpc<void>('browser_set_color_scheme', { colorScheme: resolvedTheme }).then(
-        () => undefined,
-      ),
-    // 以下各项都是「用户点菜单就要有结果」的动作：失败必须冒泡给调用方
-    // （toast 具体原因），不能退化成“点了没反应”。
-    setZoom: (tabId: string, zoomFactor: number) =>
-      invokeIpc<void>('browser_set_zoom', { tabId, zoomFactor })
-        .then(requireIpcOk)
-        .then(() => undefined),
-    hardReloadTab: (tabId: string) =>
-      invokeIpc<void>('browser_hard_reload_tab', { tabId })
-        .then(requireIpcOk)
-        .then(() => undefined),
-    openDevtools: (tabId: string) =>
-      invokeIpc<void>('browser_open_devtools', { tabId })
-        .then(requireIpcOk)
-        .then(() => undefined),
-    clearSiteCookies: (tabId: string) =>
-      invokeIpc<void>('browser_clear_site_cookies', { tabId })
-        .then(requireIpcOk)
-        .then(() => undefined),
-    clearCookies: (tabId: string) =>
-      invokeIpc<void>('browser_clear_cookies', { tabId })
-        .then(requireIpcOk)
-        .then(() => undefined),
-    clearCache: (tabId: string) =>
-      invokeIpc<void>('browser_clear_cache', { tabId })
-        .then(requireIpcOk)
-        .then(() => undefined),
-    clearSiteCache: (tabId: string) =>
-      invokeIpc<void>('browser_clear_site_cache', { tabId })
-        .then(requireIpcOk)
-        .then(() => undefined),
+    createForTab: () => Promise.resolve(null),
+    activateTab: () => Promise.resolve(),
+    destroyTab: () => Promise.resolve(),
+    navigateTab: () => Promise.resolve(),
+    setTabBounds: () => Promise.resolve(),
+    memoryPressure: () => Promise.resolve(false),
+    goBackTab: () => Promise.resolve(false),
+    goForwardTab: () => Promise.resolve(false),
+    canGoBackTab: () => Promise.resolve(false),
+    canGoForwardTab: () => Promise.resolve(false),
+    reloadTab: () => Promise.resolve(),
+    onUrlChanged: () => () => {},
+    onMetaChanged: () => () => {},
+    muteTab: () => Promise.resolve(),
+    onPageReady: () => () => {},
+    onOpenNewTab: () => () => {},
+    onAgentLink: () => () => {},
+    setAgentIntercept: () => Promise.resolve(),
+    onAudioStateChanged: () => () => {},
+    onMediaStateChanged: () => () => {},
+    mediaControlTab: () => Promise.resolve(),
+    setBrowserColorScheme: () => Promise.resolve(),
+    setZoom: () => removedAction(),
+    hardReloadTab: () => removedAction(),
+    openDevtools: () => removedAction(),
+    clearSiteCookies: () => removedAction(),
+    clearCookies: () => removedAction(),
+    clearCache: () => removedAction(),
+    clearSiteCache: () => removedAction(),
   };
 }
+
+export type {
+  BrowserMediaCommand,
+  BrowserMediaStatePayload,
+  BrowserNewTabRequest,
+  AgentSiteOverride,
+  AgentSiteRule,
+};

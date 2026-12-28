@@ -1,7 +1,12 @@
 pub mod app;
 pub mod background_asset;
+// Transitional: WebView2 browser lifecycle commands are unregistered (ADR-0071);
+// the remaining browser.rs data commands stay registered until the CEF slices land.
+#[allow(dead_code)]
 pub mod browser;
+#[allow(dead_code)]
 pub mod browser_memory;
+#[allow(dead_code)]
 pub(crate) mod browser_webview_setup;
 pub mod default_browser;
 pub mod download_commands;
@@ -10,6 +15,7 @@ pub mod media_session;
 pub mod platform;
 pub mod plugin_activation;
 pub mod plugin_assets;
+#[allow(dead_code)]
 pub mod plugin_content;
 pub mod plugin_docs;
 pub mod port_scan;

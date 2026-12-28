@@ -25,6 +25,10 @@ fn resolve_project_root() -> PathBuf {
 /// 凭据目录与默认下载目录分别取平台默认与 `adl_browser` 的启发式值。
 pub fn resolve_defaults(app: &tauri::App) -> anyhow::Result<adl_kernel::storage::StorageDefaults> {
     let app_data_root = app.path().app_data_dir().context("failed to resolve app data dir")?;
+    let removed = cleanup_legacy_browser_profiles(&app_data_root);
+    if !removed.is_empty() {
+        info!(removed = ?removed, "removed legacy WebView2 browser profile directories");
+    }
     let root = default_data_root(app_data_root.clone());
     let credentials_dir = adl_kernel::storage::locator::locator_dir().join("credentials");
     let downloads_dir = adl_browser::download_manager::get_default_download_path();
@@ -62,6 +66,32 @@ fn preferred_default_root(install_dir: &Path, fallback: PathBuf) -> PathBuf {
 /// 否则对 Program Files 等受保护位置的写入会被静默重定向到 VirtualStore，导致误判为可写。
 fn is_writable(dir: &Path) -> bool {
     adl_kernel::storage::probe_writable(dir).is_ok()
+}
+
+/// Remove legacy desktop-browser WebView2 profile directories (`<app_data>/webview/center`
+/// and `.../silent`). The main Tauri shell WebView2 profile lives at the app-data root and
+/// is left untouched; only browser-specific sub-profiles are deleted (ADR-0071).
+pub(crate) fn cleanup_legacy_browser_profiles(app_data_root: &Path) -> Vec<PathBuf> {
+    let base = app_data_root.join("webview");
+    let mut removed = Vec::new();
+    for name in ["center", "silent"] {
+        let dir = base.join(name);
+        if dir.is_dir() {
+            if let Err(e) = std::fs::remove_dir_all(&dir) {
+                tracing::warn!(path = %dir.display(), error = %e, "failed to remove legacy browser profile");
+                continue;
+            }
+            removed.push(dir);
+        }
+    }
+    if removed.len() == 2 || base.is_dir() {
+        if let Ok(mut entries) = std::fs::read_dir(&base) {
+            if entries.next().is_none() {
+                let _ = std::fs::remove_dir(&base);
+            }
+        }
+    }
+    removed
 }
 
 /// 壳层启动迁移：在打开任何 DB/日志句柄之前执行待迁移。
@@ -560,5 +590,27 @@ mod tests {
         };
         let delta = log_settings_delta(&current, &reloaded, &overrides);
         assert!(delta.is_empty(), "session-overridden fields must not be synced: {delta:?}");
+    }
+
+    #[test]
+    fn cleanup_removes_only_legacy_browser_profiles() {
+        let root = temp_root("legacy-cleanup");
+        // 主 Tauri WebView2 profile 与其它文件保持存在。
+        std::fs::write(root.join("Local State"), b"main").unwrap();
+        let center = root.join("webview").join("center");
+        let silent = root.join("webview").join("silent");
+        std::fs::create_dir_all(&center).unwrap();
+        std::fs::create_dir_all(&silent).unwrap();
+        std::fs::write(center.join("Cookies"), b"x").unwrap();
+        std::fs::write(silent.join("Cookies"), b"x").unwrap();
+        let removed = cleanup_legacy_browser_profiles(&root);
+        assert_eq!(removed.len(), 2);
+        assert!(!center.exists());
+        assert!(!silent.exists());
+        assert!(root.join("Local State").exists());
+        assert!(!root.join("webview").exists(), "empty webview parent should be removed");
+        // 再次运行是 no-op。
+        assert!(cleanup_legacy_browser_profiles(&root).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

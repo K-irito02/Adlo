@@ -10,7 +10,6 @@
     "security": {
       "capabilities": [
         "default",
-        "browser-remote",
         {
           "identifier": "e2e-wdio",
           "description": "E2E-only WDIO bridge permissions (test builds only)",
