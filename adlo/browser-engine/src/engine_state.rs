@@ -8,7 +8,9 @@
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
+use crate::browser_data::{BrowserData, CdpCallEntry, CdpLedger};
 use crate::extensions::ExtensionRegistry;
 use crate::protocol::{base64_encode, encode_line};
 use crate::server::{EngineInfo, ready_message};
@@ -70,11 +72,17 @@ pub struct EngineState {
     pub tabs: BTreeMap<u64, TabModel>,
     pub extensions: ExtensionRegistry,
     pub hello_received: bool,
+    pub data: BrowserData,
+    pub cdp: CdpLedger,
 }
 
 impl EngineState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_profile_root(&mut self, profile_root: &Path) {
+        self.data.set_root(profile_root.join("browser"));
     }
 
     /// Handle one decoded wire message; returns outbound newline-JSON lines.
@@ -128,6 +136,7 @@ impl EngineState {
                 }
             },
             HostMsg::CloseTab { tab_id } => {
+                self.cdp.clear_tab(tab_id);
                 if self.tabs.remove(&tab_id).is_some() {
                     push_msg(&mut out, &EngineMsg::TabClosed { tab_id });
                 }
@@ -171,6 +180,106 @@ impl EngineState {
                     &EngineMsg::ExtensionMetrics {
                         request_id,
                         metrics: crate::extensions::ShimMetrics::default(),
+                    },
+                );
+            },
+            HostMsg::ListBookmarks { request_id } => {
+                push_msg(
+                    &mut out,
+                    &EngineMsg::BookmarksState {
+                        request_id: Some(request_id),
+                        bookmarks: self.data.bookmarks.clone(),
+                    },
+                );
+            },
+            HostMsg::AddBookmark { request_id, url, title } => {
+                let bookmarks = self.data.add_bookmark(&url, &title);
+                push_msg(
+                    &mut out,
+                    &EngineMsg::BookmarksState { request_id: Some(request_id), bookmarks },
+                );
+            },
+            HostMsg::RemoveBookmark { request_id, id } => {
+                let bookmarks = self.data.remove_bookmark(id);
+                push_msg(
+                    &mut out,
+                    &EngineMsg::BookmarksState { request_id: Some(request_id), bookmarks },
+                );
+            },
+            HostMsg::ListHistory { request_id, limit } => {
+                push_msg(
+                    &mut out,
+                    &EngineMsg::HistoryState {
+                        request_id: Some(request_id),
+                        entries: self.data.history_recent(limit),
+                    },
+                );
+            },
+            HostMsg::ClearHistory { request_id } => {
+                self.data.clear_history();
+                push_msg(
+                    &mut out,
+                    &EngineMsg::HistoryState { request_id: Some(request_id), entries: Vec::new() },
+                );
+            },
+            HostMsg::ListSiteRules { request_id } => {
+                push_msg(
+                    &mut out,
+                    &EngineMsg::SiteRulesState {
+                        request_id: Some(request_id),
+                        entries: self.data.site_permissions.clone(),
+                    },
+                );
+            },
+            HostMsg::SetSiteRule { request_id, entry } => {
+                let entries = self.data.set_site_rule(entry);
+                push_msg(
+                    &mut out,
+                    &EngineMsg::SiteRulesState { request_id: Some(request_id), entries },
+                );
+            },
+            HostMsg::RemoveSiteRule { request_id, origin, kind } => {
+                let entries = self.data.remove_site_rule(&origin, kind);
+                push_msg(
+                    &mut out,
+                    &EngineMsg::SiteRulesState { request_id: Some(request_id), entries },
+                );
+            },
+            HostMsg::SyncSitePermissions { entries } => {
+                let entries = self.data.sync_site_permissions(entries);
+                push_msg(&mut out, &EngineMsg::SiteRulesState { request_id: None, entries });
+            },
+            HostMsg::ResetPermission { origin, kind } => {
+                let entries = self.data.remove_site_rule(&origin, kind);
+                push_msg(&mut out, &EngineMsg::SiteRulesState { request_id: None, entries });
+            },
+            HostMsg::CdpCall { tab_id, request_id, method, session_id, .. } => {
+                self.cdp.begin(CdpCallEntry {
+                    tab_id,
+                    request_id,
+                    method,
+                    session_id,
+                    typed: false,
+                    frame_id: None,
+                });
+            },
+            HostMsg::TypedCdpCall { tab_id, request_id, method, session_id, frame_id, .. } => {
+                self.cdp.begin(CdpCallEntry {
+                    tab_id,
+                    request_id,
+                    method,
+                    session_id,
+                    typed: true,
+                    frame_id,
+                });
+            },
+            HostMsg::CdpLedger { request_id } => {
+                push_msg(
+                    &mut out,
+                    &EngineMsg::CdpLedgerState {
+                        request_id: Some(request_id),
+                        pending: self.cdp.pending(),
+                        recent_events: self.cdp.recent_events(),
                     },
                 );
             },
@@ -324,20 +433,27 @@ impl EngineState {
                 }
             },
             TabEvent::Title(title) => {
+                let mut history_update = None;
                 if let Some(tab) = self.tabs.get_mut(&tab_id) {
                     if tab.title != title {
                         tab.title = title;
+                        history_update = Some((tab.url.clone(), tab.title.clone()));
                         push_msg(&mut out, &EngineMsg::TabUpdate { tab: tab.snapshot() });
                     }
+                }
+                if let Some((url, title)) = history_update {
+                    self.data.update_latest_title(&url, &title);
                 }
             },
             TabEvent::Address(url) => {
+                let title = self.tabs.get(&tab_id).map(|tab| tab.title.clone()).unwrap_or_default();
                 if let Some(tab) = self.tabs.get_mut(&tab_id) {
                     if tab.url != url {
-                        tab.url = url;
+                        tab.url = url.clone();
                         push_msg(&mut out, &EngineMsg::TabUpdate { tab: tab.snapshot() });
                     }
                 }
+                self.data.record_visit(&url, &title);
             },
             TabEvent::History { can_go_back, can_go_forward } => {
                 if let Some(tab) = self.tabs.get_mut(&tab_id) {
@@ -349,6 +465,7 @@ impl EngineState {
                 }
             },
             TabEvent::Closed => {
+                self.cdp.clear_tab(tab_id);
                 if self.tabs.remove(&tab_id).is_some() {
                     push_msg(&mut out, &EngineMsg::TabClosed { tab_id });
                 }
@@ -500,6 +617,111 @@ mod tests {
                 .is_empty()
         );
         assert!(state.apply_tab_event(99, TabEvent::Title("missing".into())).is_empty());
+    }
+
+    #[test]
+    fn browser_data_and_cdp_ledger_wire_commands_roundtrip() {
+        let root = std::env::temp_dir().join(format!("adlo-engine-data-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut state = EngineState::new();
+        state.set_profile_root(&root);
+
+        let lines = state
+            .handle_line(
+                r#"{"type":"add_bookmark","request_id":1,"url":"https://a.test/","title":"A"}"#,
+                info(),
+            )
+            .unwrap();
+        let value = decode(&lines[0]);
+        assert_eq!(value["type"], "bookmarks_state");
+        assert_eq!(value["request_id"], 1);
+        assert_eq!(value["bookmarks"][0]["url"], "https://a.test/");
+        let lines =
+            state.handle_line(r#"{"type":"list_bookmarks","request_id":2}"#, info()).unwrap();
+        assert_eq!(decode(&lines[0])["bookmarks"].as_array().unwrap().len(), 1);
+        let lines = state
+            .handle_line(r#"{"type":"remove_bookmark","request_id":3,"id":1}"#, info())
+            .unwrap();
+        assert_eq!(decode(&lines[0])["bookmarks"].as_array().unwrap().len(), 0);
+
+        let _ = state
+            .handle_line(
+                r#"{"type":"open_tab","tab_id":1,"url":"https://start.test/","width_pt":800,"height_pt":600,"scale":1.0,"focused":true}"#,
+                info(),
+            )
+            .unwrap();
+        state.apply_tab_event(1, TabEvent::Address("https://a.test/".into()));
+        state.apply_tab_event(1, TabEvent::Title("Page A".into()));
+        let lines = state
+            .handle_line(r#"{"type":"list_history","request_id":4,"limit":5}"#, info())
+            .unwrap();
+        let value = decode(&lines[0]);
+        assert_eq!(value["type"], "history_state");
+        assert_eq!(value["entries"][0]["url"], "https://a.test/");
+        assert_eq!(value["entries"][0]["title"], "Page A");
+        let lines =
+            state.handle_line(r#"{"type":"clear_history","request_id":5}"#, info()).unwrap();
+        assert_eq!(decode(&lines[0])["entries"].as_array().unwrap().len(), 0);
+
+        let lines = state
+            .handle_line(
+                r#"{"type":"set_site_rule","request_id":6,"entry":{"origin":"https://a.test","kind":"location","allow":true}}"#,
+                info(),
+            )
+            .unwrap();
+        let value = decode(&lines[0]);
+        assert_eq!(value["type"], "site_rules_state");
+        assert_eq!(value["entries"][0]["origin"], "https://a.test");
+        assert_eq!(value["entries"][0]["kind"], "location");
+        let lines =
+            state.handle_line(r#"{"type":"list_site_rules","request_id":7}"#, info()).unwrap();
+        assert_eq!(decode(&lines[0])["entries"].as_array().unwrap().len(), 1);
+        let lines = state
+            .handle_line(
+                r#"{"type":"remove_site_rule","request_id":8,"origin":"https://a.test","kind":"location"}"#,
+                info(),
+            )
+            .unwrap();
+        assert_eq!(decode(&lines[0])["entries"].as_array().unwrap().len(), 0);
+        let lines = state
+            .handle_line(
+                r#"{"type":"sync_site_permissions","entries":[{"origin":"https://b.test","kind":"notifications","allow":false}]}"#,
+                info(),
+            )
+            .unwrap();
+        let value = decode(&lines[0]);
+        assert_eq!(value["type"], "site_rules_state");
+        assert!(value["request_id"].is_null());
+        assert_eq!(value["entries"][0]["origin"], "https://b.test");
+        let lines = state
+            .handle_line(
+                r#"{"type":"reset_permission","origin":"https://b.test","kind":"notifications"}"#,
+                info(),
+            )
+            .unwrap();
+        assert_eq!(decode(&lines[0])["entries"].as_array().unwrap().len(), 0);
+
+        let _ = state
+            .handle_line(
+                r#"{"type":"cdp_call","tab_id":1,"request_id":11,"method":"Page.navigate","params":{},"session_id":null}"#,
+                info(),
+            )
+            .unwrap();
+        let _ = state
+            .handle_line(
+                r#"{"type":"typed_cdp_call","tab_id":1,"request_id":12,"method":"Runtime.evaluate","params":{},"session_id":"s1","frame_id":"f1"}"#,
+                info(),
+            )
+            .unwrap();
+        let lines = state.handle_line(r#"{"type":"cdp_ledger","request_id":9}"#, info()).unwrap();
+        let value = decode(&lines[0]);
+        assert_eq!(value["type"], "cdp_ledger_state");
+        assert_eq!(value["pending"].as_array().unwrap().len(), 2);
+        assert_eq!(value["pending"][1]["typed"], true);
+        let _ = state.handle_line(r#"{"type":"close_tab","tab_id":1}"#, info()).unwrap();
+        let lines = state.handle_line(r#"{"type":"cdp_ledger","request_id":10}"#, info()).unwrap();
+        assert_eq!(decode(&lines[0])["pending"].as_array().unwrap().len(), 0);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

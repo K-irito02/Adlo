@@ -519,6 +519,23 @@ pub enum EngineMsg {
         pool: u64,
         slot: u32,
     },
+    BookmarksState {
+        request_id: Option<u64>,
+        bookmarks: Vec<crate::browser_data::BookmarkEntry>,
+    },
+    HistoryState {
+        request_id: Option<u64>,
+        entries: Vec<crate::browser_data::HistoryEntry>,
+    },
+    SiteRulesState {
+        request_id: Option<u64>,
+        entries: Vec<SitePermissionEntry>,
+    },
+    CdpLedgerState {
+        request_id: Option<u64>,
+        pending: Vec<crate::browser_data::CdpCallEntry>,
+        recent_events: Vec<crate::browser_data::CdpEventEntry>,
+    },
     ExtensionsState {
         request_id: Option<u64>,
         extensions: Vec<crate::extensions::ExtensionActionSnapshot>,

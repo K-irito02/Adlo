@@ -152,6 +152,23 @@ define_type_tagged_enum! {
         "reload_extension" => ReloadExtension { ext_id: String },
         "cancel_extension_open_tab" => CancelExtensionOpenTab { request_id: u64 },
         "extension_metrics" => ExtensionMetrics { request_id: u64 },
+        "list_bookmarks" => ListBookmarks { request_id: u64 },
+        "add_bookmark" => AddBookmark { request_id: u64, url: String, title: String },
+        "remove_bookmark" => RemoveBookmark { request_id: u64, id: u64 },
+        "list_history" => ListHistory {
+            request_id: u64,
+            @serde(default)
+            limit: Option<u32>,
+        },
+        "clear_history" => ClearHistory { request_id: u64 },
+        "list_site_rules" => ListSiteRules { request_id: u64 },
+        "set_site_rule" => SetSiteRule { request_id: u64, entry: SitePermissionEntry },
+        "remove_site_rule" => RemoveSiteRule {
+            request_id: u64,
+            origin: String,
+            kind: PermissionKind,
+        },
+        "cdp_ledger" => CdpLedger { request_id: u64 },
         "set_tab_policy" => SetTabPolicy {
             tab_id: u64,
             #[allow(dead_code)]

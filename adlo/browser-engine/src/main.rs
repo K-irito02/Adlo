@@ -6,6 +6,7 @@
 //! pump message loop → report OSR paint callbacks). The socket host loop still
 //! wires the same `cef_runtime` primitives (see `NOTICE.md`).
 
+mod browser_data;
 #[cfg(feature = "cef")]
 mod cef_runtime;
 mod downloads;

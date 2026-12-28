@@ -22,7 +22,11 @@ Adlo Rune 壳骨架（Slice 4）：同一份 `src/lib.rs` 同时面向桌面与 
   （base64 BGRA 转 RGBA `Pixels` 并通过 `El::pixels_fit` 绘制）、`shared_frame`（记录 D3D11 共享纹理句柄）、
   `tab_update`（含标题、加载状态、`can_go_back` / `can_go_forward`）、扩展事件、下载事件
   （按 id 去重更新状态/字节数/路径/错误）与错误；地址栏可发送 `navigate`，
-  `browser-back` / `browser-forward` / `browser-reload` 发送后退/前进/刷新；断线自动 1s 重连。
+  `browser-back` / `browser-forward` / `browser-reload` 发送后退/前进/刷新；
+  连接后自动请求并展示书签（`browser-bookmarks`/`browser-bookmark-*`）、历史
+  （`browser-history`/`browser-history-*`）、站点规则（`browser-site-rules`/`browser-site-rule-*`）
+  与 CDP 账本摘要（`browser-cdp`），`browser-add-bookmark` 收藏当前页、`browser-clear-history`
+  清空历史；断线自动 1s 重连。
 - **无头场景**：`--scene wizard`（待处理项）、`--scene ready`（设置页就绪态）、
   `--scene workspace`（文件与变更）、`--scene terminal`（终端场景输出）、`--scene browser`（浏览器帧场景）、`--scene error`。
 - 依赖钉版：`rune = { git = "https://github.com/anomalyco/rune", rev = "5696bba4" }`（Rune 为 MIT 许可）。

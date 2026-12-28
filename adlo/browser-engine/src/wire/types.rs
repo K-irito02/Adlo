@@ -64,7 +64,7 @@ pub enum PermissionKind {
     ClipboardRead,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SitePermissionEntry {
     pub origin: String,
     pub kind: PermissionKind,

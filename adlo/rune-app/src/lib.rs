@@ -14,7 +14,9 @@ mod terminal;
 mod transport;
 mod workspace;
 
-use browser::{BrowserClient, BrowserState, DownloadEntry};
+use browser::{
+    BookmarkView, BrowserClient, BrowserState, DownloadEntry, HistoryView, SiteRuleView,
+};
 use model::*;
 #[cfg(target_arch = "wasm32")]
 use rune::AppHandle;
@@ -317,6 +319,22 @@ fn submit_browser_navigate(state: &mut State) {
     }
     if let Some(client) = &state.browser {
         client.navigate(url);
+    }
+}
+
+fn bookmark_current(state: &mut State) {
+    let snapshot = browser_snapshot(state);
+    if snapshot.tab_url.is_empty() {
+        return;
+    }
+    if let Some(client) = &state.browser {
+        client.add_bookmark(snapshot.tab_url, snapshot.tab_title);
+    }
+}
+
+fn clear_browser_history(state: &mut State) {
+    if let Some(client) = &state.browser {
+        client.clear_history();
     }
 }
 
@@ -937,6 +955,20 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                                         client.reload();
                                     }
                                 }),
+                        )
+                        .child(
+                            text("收藏")
+                                .key("browser-add-bookmark")
+                                .font(type_::LABEL)
+                                .color(tok::accent(0, dark))
+                                .on_press(bookmark_current),
+                        )
+                        .child(
+                            text("清空历史")
+                                .key("browser-clear-history")
+                                .font(type_::LABEL)
+                                .color(t.text_secondary)
+                                .on_press(clear_browser_history),
                         ),
                 ),
         );
@@ -1058,6 +1090,74 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
             );
         }
     }
+    if !bs.bookmarks.is_empty() {
+        content = content.child(
+            text(format!("书签（{}）", bs.bookmarks.len()))
+                .key("browser-bookmarks")
+                .font(type_::LABEL)
+                .color(t.text),
+        );
+        let skip = bs.bookmarks.len().saturating_sub(6);
+        for (idx, entry) in bs.bookmarks.iter().skip(skip).enumerate() {
+            let detail = if entry.title.is_empty() {
+                entry.url.clone()
+            } else {
+                format!("{} — {}", entry.title, entry.url)
+            };
+            content = content.child(
+                text(detail)
+                    .key(format!("browser-bookmark-{idx}"))
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+            );
+        }
+    }
+    if !bs.history.is_empty() {
+        content = content.child(
+            text(format!("历史（{}）", bs.history.len()))
+                .key("browser-history")
+                .font(type_::LABEL)
+                .color(t.text),
+        );
+        let skip = bs.history.len().saturating_sub(6);
+        for (idx, entry) in bs.history.iter().skip(skip).enumerate() {
+            let detail = if entry.title.is_empty() {
+                entry.url.clone()
+            } else {
+                format!("{} — {}", entry.title, entry.url)
+            };
+            content = content.child(
+                text(detail)
+                    .key(format!("browser-history-{idx}"))
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+            );
+        }
+    }
+    if !bs.site_rules.is_empty() {
+        content = content.child(
+            text(format!("站点规则（{}）", bs.site_rules.len()))
+                .key("browser-site-rules")
+                .font(type_::LABEL)
+                .color(t.text),
+        );
+        let skip = bs.site_rules.len().saturating_sub(6);
+        for (idx, rule) in bs.site_rules.iter().skip(skip).enumerate() {
+            let decision = if rule.allow { "允许" } else { "拒绝" };
+            content = content.child(
+                text(format!("{} · {} · {decision}", rule.origin, rule.kind))
+                    .key(format!("browser-site-rule-{idx}"))
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+            );
+        }
+    }
+    content = content.child(
+        text(format!("CDP 账本：pending {} · events {}", bs.cdp_pending, bs.cdp_events))
+            .key("browser-cdp")
+            .font(type_::LABEL)
+            .color(t.text_secondary),
+    );
     content
 }
 
@@ -1384,6 +1484,23 @@ fn scene_browser(state: &mut State) {
             path: "/tmp/demo.txt".to_string(),
             error: None,
         }],
+        bookmarks: vec![BookmarkView {
+            id: 1,
+            url: "https://example.com/".to_string(),
+            title: "Example Domain".to_string(),
+        }],
+        history: vec![HistoryView {
+            url: "https://example.com/".to_string(),
+            title: "Example Domain".to_string(),
+            visited_at: 1,
+        }],
+        site_rules: vec![SiteRuleView {
+            origin: "https://example.com".to_string(),
+            kind: "notifications".to_string(),
+            allow: true,
+        }],
+        cdp_pending: 1,
+        cdp_events: 2,
         error: None,
         generation: 1,
     });

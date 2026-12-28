@@ -35,6 +35,15 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
   NT shared texture back to BGRA8 through a D3D11 staging texture
   (`shared_texture_readback.rs`) and forwards it as a regular `cpu_frame`, so the
   Rune browser pane displays GPU-path frames; fallback emits `shared_frame`.
+- Persistent browser data (`browser_data.rs`, under `<profile>/browser/`):
+  bookmarks (`add_bookmark` / `remove_bookmark` / `list_bookmarks` →
+  `bookmarks_state`), visited history auto-recorded from committed main-frame
+  addresses with title updates (`list_history` / `clear_history` →
+  `history_state`), and site permission rules (`set_site_rule` /
+  `remove_site_rule` / `list_site_rules` / `sync_site_permissions` /
+  `reset_permission` → `site_rules_state`). `cdp_call` / `typed_cdp_call` enter
+  the in-memory `CdpLedger` (cleared per tab close; queried by `cdp_ledger` →
+  `cdp_ledger_state`).
 - CEF `DisplayHandler` forwards main-frame address changes and page titles;
   `LoadHandler` forwards loading state; `Back` / `Forward` / `Reload` / `Stop` /
   `FocusTab` drive the real CEF browser, and `CefSession::pump` syncs

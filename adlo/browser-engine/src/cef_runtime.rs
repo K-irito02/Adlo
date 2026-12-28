@@ -936,6 +936,7 @@ impl CefSession {
     }
 
     pub fn set_profile_root(&mut self, profile_root: std::path::PathBuf) {
+        self.state.set_profile_root(&profile_root);
         self.profile_root = Some(profile_root);
     }
 

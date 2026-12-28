@@ -13,6 +13,27 @@ pub struct DownloadEntry {
     pub error: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BookmarkView {
+    pub id: u64,
+    pub url: String,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HistoryView {
+    pub url: String,
+    pub title: String,
+    pub visited_at: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SiteRuleView {
+    pub origin: String,
+    pub kind: String,
+    pub allow: bool,
+}
+
 #[derive(Clone, Default)]
 pub struct BrowserState {
     pub status: String,
@@ -31,6 +52,11 @@ pub struct BrowserState {
     pub last_shared_texture: Option<String>,
     pub events: Vec<String>,
     pub downloads: Vec<DownloadEntry>,
+    pub bookmarks: Vec<BookmarkView>,
+    pub history: Vec<HistoryView>,
+    pub site_rules: Vec<SiteRuleView>,
+    pub cdp_pending: usize,
+    pub cdp_events: usize,
     pub error: Option<String>,
     pub generation: u64,
 }
@@ -166,6 +192,85 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
             let ext = value.get("ext_id").and_then(|v| v.as_str()).unwrap_or("unknown");
             state.events.push(format!("{kind}：{ext}"));
         },
+        "bookmarks_state" => {
+            state.bookmarks = value
+                .get("bookmarks")
+                .and_then(|v| v.as_array())
+                .map(|items| {
+                    items
+                        .iter()
+                        .map(|item| BookmarkView {
+                            id: item.get("id").and_then(|v| v.as_u64()).unwrap_or(0),
+                            url: item.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            title: item
+                                .get("title")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+        },
+        "history_state" => {
+            state.history = value
+                .get("entries")
+                .and_then(|v| v.as_array())
+                .map(|items| {
+                    items
+                        .iter()
+                        .map(|item| HistoryView {
+                            url: item.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            title: item
+                                .get("title")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            visited_at: item
+                                .get("visited_at")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+        },
+        "site_rules_state" => {
+            state.site_rules = value
+                .get("entries")
+                .and_then(|v| v.as_array())
+                .map(|items| {
+                    items
+                        .iter()
+                        .map(|item| SiteRuleView {
+                            origin: item
+                                .get("origin")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            kind: item
+                                .get("kind")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            allow: item.get("allow").and_then(|v| v.as_bool()).unwrap_or(false),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+        },
+        "cdp_ledger_state" => {
+            state.cdp_pending = value
+                .get("pending")
+                .and_then(|v| v.as_array())
+                .map(|items| items.len())
+                .unwrap_or(0);
+            state.cdp_events = value
+                .get("recent_events")
+                .and_then(|v| v.as_array())
+                .map(|items| items.len())
+                .unwrap_or(0);
+        },
         "download" => {
             if let Some(file) = value.get("file") {
                 let entry = DownloadEntry {
@@ -268,6 +373,14 @@ mod native {
                                 });
                                 let _ = writeln!(writer, "{hello}");
                                 let _ = writeln!(writer, "{open_tab}");
+                                for request in [
+                                    serde_json::json!({"type":"list_bookmarks","request_id":1}),
+                                    serde_json::json!({"type":"list_history","request_id":2,"limit":20}),
+                                    serde_json::json!({"type":"list_site_rules","request_id":3}),
+                                    serde_json::json!({"type":"cdp_ledger","request_id":4}),
+                                ] {
+                                    let _ = writeln!(writer, "{request}");
+                                }
                                 let _ = writer.flush();
                                 let mut reader = BufReader::new(reader_stream);
                                 let mut line = String::new();
@@ -361,6 +474,21 @@ mod native {
             self.send_history_command("reload", "刷新");
         }
 
+        pub fn add_bookmark(&self, url: String, title: String) {
+            let message = serde_json::json!({
+                "type": "add_bookmark",
+                "request_id": 101,
+                "url": url,
+                "title": title,
+            });
+            let _ = self.send_command(message);
+        }
+
+        pub fn clear_history(&self) {
+            let message = serde_json::json!({"type": "clear_history", "request_id": 102});
+            let _ = self.send_command(message);
+        }
+
         fn send_history_command(&self, kind: &str, label: &str) {
             let sent = self.send_command(serde_json::json!({"type": kind, "tab_id": 1}));
             if let Ok(mut state) = self.state.lock() {
@@ -414,6 +542,10 @@ impl BrowserClient {
     pub fn go_forward(&self) {}
 
     pub fn reload(&self) {}
+
+    pub fn add_bookmark(&self, _url: String, _title: String) {}
+
+    pub fn clear_history(&self) {}
 }
 
 #[cfg(test)]
@@ -504,6 +636,35 @@ mod tests {
         assert_eq!(state.downloads.len(), 1);
         assert_eq!(state.downloads[0].bytes, 12);
         assert_eq!(state.downloads[0].state, "completed");
+    }
+
+    #[test]
+    fn apply_engine_line_tracks_bookmarks_history_site_rules_and_cdp_ledger() {
+        let mut state = BrowserState::default();
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"bookmarks_state","request_id":1,"bookmarks":[{"id":1,"url":"https://a.test/","title":"A","created_at":1}]}"#,
+        );
+        assert_eq!(state.bookmarks.len(), 1);
+        assert_eq!(state.bookmarks[0].title, "A");
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"history_state","request_id":2,"entries":[{"id":1,"url":"https://a.test/","title":"A","visited_at":5}]}"#,
+        );
+        assert_eq!(state.history.len(), 1);
+        assert_eq!(state.history[0].visited_at, 5);
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"site_rules_state","request_id":3,"entries":[{"origin":"https://a.test","kind":"location","allow":true}]}"#,
+        );
+        assert_eq!(state.site_rules.len(), 1);
+        assert!(state.site_rules[0].allow);
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"cdp_ledger_state","request_id":4,"pending":[{"tab_id":1,"request_id":7,"method":"Page.navigate","session_id":null,"typed":true,"frame_id":null}],"recent_events":[{"tab_id":1,"method":"Runtime.consoleAPICalled","session_id":null}]}"#,
+        );
+        assert_eq!(state.cdp_pending, 1);
+        assert_eq!(state.cdp_events, 1);
     }
 
     #[test]
