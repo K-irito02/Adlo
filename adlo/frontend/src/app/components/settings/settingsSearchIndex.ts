@@ -309,6 +309,18 @@ const GROUP_BLOCK_ENTRIES: BlockEntry[] = [
     ],
   },
   {
+    // 运行状态与手动重启卡：无独立块标题（行主文案即标题，照抄存储 locator 卡）。
+    group: 'dsh',
+    anchorId: 'runtime',
+    labelKey: 'dshRuntimeStatus',
+    rows: [
+      {
+        labelKey: 'dshRuntimeStatus',
+        hintKeys: ['dshRuntimeDesc', 'dshRuntimeHint'],
+      },
+    ],
+  },
+  {
     // 「当前下载源」独立沉底卡：无块标题（行主文案即标题，照抄存储 locator 卡）。
     group: 'dsh',
     anchorId: 'source',

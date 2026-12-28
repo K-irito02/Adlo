@@ -492,6 +492,9 @@ interface DshActions {
   /** 目标标签页已打开：收起「启动/恢复中」加载 toast。 */
   dismissDshRecoveryToast: () => void;
   restartDsh: () => Promise<DshRestartResult & { failed: boolean }>;
+  /** 打开手动重启确认框；版本任务/重启/行内操作进行中时拒绝并返回 false。 */
+  openDshRestartConfirm: () => boolean;
+  closeDshRestartConfirm: () => void;
   fetchVersionTask: () => Promise<void>;
   cancelVersionTask: () => Promise<boolean>;
   fetchDshVersionStatus: (silent?: boolean) => Promise<boolean>;
@@ -526,6 +529,13 @@ interface CenterActions {
   centerShowBrowserTab: (browserTabId: string) => void;
   centerShowTerminalTab: (terminalTabId: string) => void;
   centerReturnToPanel: (centerTabId: string) => void;
+  /**
+   * 把中心「新建终端选择器 / 空白新建标签页」原地退回入口页（不新增中心标签）；
+   * 空白浏览器标签从 store 移除并返回其 id，供调用方回收共享 WebView 池。
+   */
+  centerReturnToEntry: (centerTabId: string) => {
+    closedBrowserTabId: string | null;
+  };
 }
 
 interface EnvActions {

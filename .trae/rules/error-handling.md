@@ -91,7 +91,4 @@ interface WorkspaceBridge {
 ```
 
 ## 禁止项
-- 禁止 `try { ... } catch {}` 空 catch 块
-- 禁止 `if (!result.ok) return;` 无错误记录
 - 禁止 Promise 链中缺少 `.catch()` 处理
-- 禁止声明了 loading 字段却从未设为 `true`

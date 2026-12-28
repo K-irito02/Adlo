@@ -109,6 +109,17 @@ function cloneSourceStatus(): DshSourceStatus {
   };
 }
 
+function markMockRunning(): void {
+  sourceStatus.running = {
+    url: 'http://127.0.0.1:61234/',
+    port: 3080,
+    managed: true,
+    version: localState.currentSelected ?? MOCK_VERSION,
+    source: sourceStatus.versionSource.mode === 'system' ? 'system' : 'host',
+  };
+  syncEffective();
+}
+
 function cloneCatalog(): DshVersionCatalog {
   return {
     ...MOCK_CATALOG,
@@ -118,17 +129,23 @@ function cloneCatalog(): DshVersionCatalog {
 }
 
 export const mockDsh: DshBridge = {
-  open: async () => ({
-    ok: true,
-    data: {
-      status: 'opened',
-      url: 'http://127.0.0.1:61234/?token=mock',
-    },
-  }),
-  restart: async () => ({
-    ok: true,
-    data: { restarted: true, url: 'http://127.0.0.1:61234/?token=mock' },
-  }),
+  open: async () => {
+    markMockRunning();
+    return {
+      ok: true,
+      data: {
+        status: 'opened',
+        url: 'http://127.0.0.1:61234/?token=mock',
+      },
+    };
+  },
+  restart: async () => {
+    markMockRunning();
+    return {
+      ok: true,
+      data: { restarted: true, url: 'http://127.0.0.1:61234/?token=mock' },
+    };
+  },
   getVersionTask: async () => ({ ok: true, data: { task: null } }),
   cancelVersionTask: async () => ({ ok: true, data: true }),
   getVersionStatus: async () => ({ ok: true, data: currentStatus() }),

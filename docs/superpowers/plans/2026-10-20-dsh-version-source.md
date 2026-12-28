@@ -211,7 +211,11 @@ fn resolve_source_modes() {
 
 #[test]
 fn dsh_response_fingerprint() {
-    assert!(is_dsh_http_response(401, "dsh web authentication required; reopen the URL"));
+    assert!(is_dsh_http_response(
+        401,
+        "<title>Connect to this Host</title><p>Enter a login token or link</p>"
+    ));
+    assert!(!is_dsh_http_response(401, "dsh web authentication required; reopen the URL"));
     assert!(is_dsh_http_response(200, "<title>DeepSeek Harness</title>"));
     assert!(!is_dsh_http_response(200, "<title>Some Dev Server</title>"));
     assert!(!is_dsh_http_response(404, "DeepSeek Harness"));

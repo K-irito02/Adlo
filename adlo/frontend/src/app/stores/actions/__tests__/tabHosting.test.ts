@@ -1,5 +1,21 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import type { RecentWorkspaceEntry } from '@adlo/kernel';
 import { useAppStore } from '@stores/slicedStore';
+
+function workspaceEntry(id: string, path: string): RecentWorkspaceEntry {
+  return {
+    id,
+    path,
+    rootPath: path,
+    name: id,
+    lastOpenedAt: 0,
+    isPinned: false,
+    pinnedOrder: 0,
+    unpinnedOrder: 0,
+    removedFromSidebar: false,
+    available: true,
+  };
+}
 
 describe('tabHosting actions', () => {
   beforeEach(() => {
@@ -8,6 +24,7 @@ describe('tabHosting actions', () => {
       centerActiveTabId: '',
       browserTabs: [],
       browserActiveTabId: '',
+      recentWorkspaces: [],
     });
   });
 
@@ -70,6 +87,96 @@ describe('tabHosting actions', () => {
     const s = useAppStore.getState();
     expect(s.centerTabs).toHaveLength(before);
     expect(s.terminalTabs.some((t) => t.location === 'center')).toBe(false);
+  });
+
+  it('centerReturnToEntry 把终端选择器就地变回 launcher（不新增标签）', () => {
+    useAppStore.setState({
+      centerTabs: [{ id: 'c1', kind: 'terminal', refId: null, createdAt: 1 }],
+      centerActiveTabId: 'c1',
+    });
+
+    const result = useAppStore.getState().centerReturnToEntry('c1');
+
+    const s = useAppStore.getState();
+    expect(result).toEqual({ closedBrowserTabId: null });
+    expect(s.centerTabs).toHaveLength(1);
+    expect(s.centerTabs[0]).toMatchObject({ id: 'c1', kind: 'launcher', refId: null });
+    expect(s.centerActiveTabId).toBe('c1');
+  });
+
+  it('centerReturnToEntry 关闭空白浏览器新标签页并就地变回 launcher', () => {
+    useAppStore.setState({ recentWorkspaces: [workspaceEntry('ws-1', '/ws/one')] });
+    useAppStore.getState().browserOpenTab('', undefined, undefined, undefined, 'center');
+    const browserId = useAppStore.getState().browserTabs[0].id;
+    useAppStore.getState().centerShowBrowserTab(browserId);
+    const centerId = useAppStore.getState().centerTabs.find((t) => t.refId === browserId)!.id;
+
+    const result = useAppStore.getState().centerReturnToEntry(centerId);
+
+    const s = useAppStore.getState();
+    expect(result).toEqual({ closedBrowserTabId: browserId });
+    expect(s.centerTabs).toHaveLength(1);
+    expect(s.centerTabs[0]).toMatchObject({ id: centerId, kind: 'launcher', refId: null });
+    expect(s.centerActiveTabId).toBe(centerId);
+    expect(s.browserTabs.some((t) => t.id === browserId)).toBe(false);
+    expect(s.browserTabsById[browserId]).toBeUndefined();
+  });
+
+  it('centerReturnToEntry 有工作区剪枝时保留原中心标签 id/顺序并激活它', () => {
+    useAppStore.setState({ recentWorkspaces: [workspaceEntry('ws-1', '/ws/one')] });
+    useAppStore.getState().browserOpenTab('', undefined, undefined, undefined, 'center');
+    const browserId = useAppStore.getState().browserTabs[0].id;
+    useAppStore.setState({
+      centerTabs: [
+        { id: 'c1', kind: 'launcher', refId: null, createdAt: 1 },
+        { id: 'c2', kind: 'browser', refId: browserId, createdAt: 2 },
+      ],
+      centerActiveTabId: 'c2',
+    });
+
+    const result = useAppStore.getState().centerReturnToEntry('c2');
+
+    const s = useAppStore.getState();
+    expect(result).toEqual({ closedBrowserTabId: browserId });
+    expect(s.centerTabs.map((t) => t.id)).toEqual(['c1', 'c2']);
+    expect(s.centerTabs[1]).toMatchObject({ id: 'c2', kind: 'launcher', refId: null });
+    expect(s.centerActiveTabId).toBe('c2');
+    expect(s.browserTabs.some((t) => t.id === browserId)).toBe(false);
+  });
+
+  it('centerReturnToEntry 对已导航浏览器标签与已有终端会话不生效', () => {
+    useAppStore
+      .getState()
+      .browserOpenTab('https://example.com', 'Example', undefined, undefined, 'center');
+    const browserId = useAppStore.getState().browserTabs[0].id;
+    useAppStore.getState().centerShowBrowserTab(browserId);
+    const browserCenterId = useAppStore
+      .getState()
+      .centerTabs.find((t) => t.refId === browserId)!.id;
+
+    const browserResult = useAppStore.getState().centerReturnToEntry(browserCenterId);
+    expect(browserResult).toEqual({ closedBrowserTabId: null });
+    expect(useAppStore.getState().browserTabs.some((t) => t.id === browserId)).toBe(true);
+    expect(useAppStore.getState().centerTabs.find((t) => t.id === browserCenterId)?.kind).toBe(
+      'browser',
+    );
+
+    const countBefore = useAppStore.getState().terminalTabs.length;
+    useAppStore.getState().terminalCreateTab('powershell', '');
+    const terminalId = useAppStore
+      .getState()
+      .terminalTabs.slice(countBefore)
+      .find((t) => t.profile === 'powershell')!.id;
+    useAppStore.getState().centerShowTerminalTab(terminalId);
+    const terminalCenterId = useAppStore
+      .getState()
+      .centerTabs.find((t) => t.kind === 'terminal' && t.refId === terminalId)!.id;
+
+    const terminalResult = useAppStore.getState().centerReturnToEntry(terminalCenterId);
+    expect(terminalResult).toEqual({ closedBrowserTabId: null });
+    expect(useAppStore.getState().centerTabs.find((t) => t.id === terminalCenterId)?.refId).toBe(
+      terminalId,
+    );
   });
 
   it('centerReturnToPanel 底层浏览器标签已删除时只摘除中心标签并重夹面板活动标签', () => {

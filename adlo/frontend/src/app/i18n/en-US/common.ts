@@ -121,6 +121,8 @@ export const commonEn = {
   centerTabStripLabel: 'Center tabs',
   centerContentLabel: 'Center content',
   centerLauncherLabel: 'Center entry page',
+  centerReturnEntryLabel: 'Entry',
+  centerReturnEntryTitle: 'Back to entry page',
   centerBrowserTabMissing: 'Browser tab unavailable',
   centerTabShowInBrowserPanel: 'Show in right panel',
   centerTabShowInTerminalPanel: 'Show in right panel',

@@ -28,6 +28,7 @@
  *   --timeout <ms>   test timeout (default 180000)
  *   --from-tests-ack <file>  batch-run all test cases from a tests-ack file
  *   --record-ack     batch mode: write actual PASS revert evidence into unchecked ack lines
+ *   --concise-ack    with --record-ack: summarize reverted files (paths only, cap at 3 + count)
  *   --help
  */
 import { spawnSync } from "node:child_process";
@@ -68,6 +69,7 @@ export function parseArgs(argv) {
     name: null,
     timeoutMs: 180_000,
     recordAck: false,
+    conciseAck: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -97,6 +99,8 @@ export function parseArgs(argv) {
       options.name = next();
     } else if (arg === "--record-ack") {
       options.recordAck = true;
+    } else if (arg === "--concise-ack") {
+      options.conciseAck = true;
     } else if (arg === "--timeout") {
       const value = Number(next());
       if (!Number.isFinite(value) || value <= 0) throw new Error("--timeout must be positive ms");
@@ -108,6 +112,9 @@ export function parseArgs(argv) {
   if (options.help) return options;
   if (options.recordAck && !options.fromTestsAck) {
     throw new Error("--record-ack requires --from-tests-ack <file>");
+  }
+  if (options.conciseAck && !options.recordAck) {
+    throw new Error("--concise-ack requires --record-ack");
   }
   if (options.fromTestsAck) {
     if (options.test) {
@@ -575,6 +582,25 @@ export function formatLineRange(range) {
   return range.start === range.end ? String(range.start) : `${range.start}-${range.end}`;
 }
 
+/**
+ * 回退计划的可读摘要。默认保留完整 label（含行范围与 hunk 号）；`concise`
+ * 只列回退文件路径，超过 3 个时折叠为「前 3 个 等 N 个文件」，用于 ack 回填。
+ */
+export function formatRevertSummary(plan, { concise = false } = {}) {
+  const entries = Array.isArray(plan) ? plan : [];
+  if (!concise) {
+    return entries.flatMap((entry) => entry?.labels ?? []).join("; ");
+  }
+  const files = [...new Set(entries.map((entry) => entry?.file).filter(Boolean))];
+  if (files.length === 0) {
+    return entries.flatMap((entry) => entry?.labels ?? []).join("; ");
+  }
+  if (files.length <= 3) {
+    return files.join("; ");
+  }
+  return `${files.slice(0, 3).join("; ")} 等 ${files.length} 个文件`;
+}
+
 function splitTextLines(text) {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const endsWithNewline = text.endsWith("\n");
@@ -952,11 +978,13 @@ function main() {
     console.log(
       [
         "usage: node scripts/review-red-proof.mjs --test <test-file> (--revert <source-file> | --revert-hunk <file>:<hunk|start-end>)... [--name <substr>] [--base <ref>] [--timeout <ms>]",
-        "       node scripts/review-red-proof.mjs --from-tests-ack <tests-ack-r1-revN.md> [--revert <file> | --revert-hunk <file>:<selector>] [--base <ref>] [--record-ack]",
+        "       node scripts/review-red-proof.mjs --from-tests-ack <tests-ack-r1-revN.md> [--revert <file> | --revert-hunk <file>:<selector>] [--base <ref>] [--record-ack [--concise-ack]]",
         "  Runs a frontend vitest test (adlo/frontend/**), a node test file (adlo/scripts/**/*.test.mjs), or a Rust test (adlo/crates/** or adlo/src-tauri/**/*.rs)",
         "  in an isolated temp copy with selected source files/hunks reverted to --base (default HEAD); requires it to fail (RED). The live worktree is not modified.",
-        "  --from-tests-ack batches every test case in the ack; lines marked `manual-red-proof` are skipped for review-agent verification.",
-        "  Without explicit revert flags, batch mode reverts non-test files from the same manifest scope; --record-ack writes PASS evidence back into unchecked ack lines (manually checked lines are preserved).",
+        "  --from-tests-ack batches every actionable test case in the ack (lines marked `manual-red-proof` are skipped for review-agent verification).",
+        "  Without explicit revert flags, batch mode reverts non-test files from the same manifest scope.",
+        "  --record-ack writes PASS evidence back into unchecked ack lines (manually checked lines are preserved).",
+        "  --concise-ack limits recorded revert details to file paths (first 3 + total count when larger).",
       ].join("\n"),
     );
     return;
@@ -996,7 +1024,7 @@ function main() {
             name: item.name,
             timeoutMs: options.timeoutMs,
           });
-          const reverted = result.plan.flatMap((entry) => entry.labels).join("; ");
+          const reverted = formatRevertSummary(result.plan, { concise: options.conciseAck });
           const nameFilter = formatNameFilter(result);
           if (result.red) {
             passed += 1;

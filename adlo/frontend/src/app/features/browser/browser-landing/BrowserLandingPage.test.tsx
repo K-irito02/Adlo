@@ -31,6 +31,11 @@ const t = {
   browserDelete: '删除',
   browserLabelPort: '重命名端口',
   browserViewDetails: '查看详情',
+  dshRestartButton: '重启',
+  dshVersionBusyRetry: '稍候再试',
+  dshOpenNoVersion: '暂无可用版本',
+  centerReturnEntryLabel: '入口页',
+  centerReturnEntryTitle: '返回入口页',
 } as unknown as CopyDict;
 
 const site: ShortcutSite = {
@@ -83,11 +88,22 @@ describe('BrowserLandingPage 右键复制', () => {
       browserShortcuts: [],
       browserLocalPorts: [],
       toasts: [],
+      sourceStatus: null,
+      versionTask: null,
+      dshRestarting: false,
+      dshOpBusy: false,
+      dshRestartConfirmOpen: false,
     });
   });
 
   afterEach(() => {
-    useAppStore.setState({ browserShortcuts: [], browserLocalPorts: [], toasts: [] });
+    (window as unknown as { digitalLife?: unknown }).digitalLife = undefined;
+    useAppStore.setState({
+      browserShortcuts: [],
+      browserLocalPorts: [],
+      toasts: [],
+      dshRestartConfirmOpen: false,
+    });
   });
 
   it('快捷站点右键菜单包含「复制链接」，复制站点保存的 URL', () => {
@@ -184,6 +200,39 @@ describe('BrowserLandingPage 右键复制', () => {
       expect(useAppStore.getState().toasts[0]?.message).toBe('无法获取占用该端口的进程'),
     );
     expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('3080 端口右键菜单含「重启」，点击只打开确认框不直接重启', async () => {
+    const dshPort: LocalPort = {
+      ...port,
+      id: 'p3080',
+      port: 3080,
+      label: 'DeepSeek Harness',
+    };
+    const restart = vi.fn();
+    (window as unknown as { digitalLife?: unknown }).digitalLife = { dsh: { restart } };
+    useAppStore.setState({ browserLocalPorts: [dshPort] });
+    const { container } = renderLanding();
+    openPortMenu(container);
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '重启' }));
+
+    await waitFor(() => expect(useAppStore.getState().dshRestartConfirmOpen).toBe(true));
+    expect(restart).not.toHaveBeenCalled();
+  });
+
+  it('非 3080 端口右键菜单不显示「重启」', () => {
+    useAppStore.setState({ browserLocalPorts: [port] });
+    const { container } = renderLanding();
+    openPortMenu(container);
+
+    expect(screen.queryByRole('menuitem', { name: '重启' })).toBeNull();
+  });
+
+  it('着陆页本身不渲染「返回入口页」按钮（右侧面板共用此组件）', () => {
+    const { container } = renderLanding();
+    expect(screen.queryByRole('button', { name: '返回入口页' })).toBeNull();
+    expect(container.querySelector('.adl-center-return-entry')).toBeNull();
   });
 
   it('剪贴板写入失败时提示复制失败', async () => {

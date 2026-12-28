@@ -51,7 +51,7 @@ const CenterPane = React.memo(function CenterPane() {
     <section className="adl-center adl-center--tab-host" aria-label={t.centerContentLabel}>
       {active.kind === 'browser' ? (
         active.refId ? (
-          <CenterBrowserView browserTabId={active.refId} />
+          <CenterBrowserView browserTabId={active.refId} centerTabId={active.id} />
         ) : (
           // 损坏态占位：browser 中心标签无底层标签引用时不渲染空工具栏。
           <div className="adl-center__empty">

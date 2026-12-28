@@ -158,6 +158,18 @@ export const dshZh = {
   dshReinstalledOnly: '已重新安装 {version}',
   dshOpenNoVersion: '暂无可用版本，请先在设置 DSH 组版本管理中安装',
   dshVersionBusyRetry: '版本操作进行中，请稍候再试',
+  dshRestartButton: '重启',
+  dshRestartConfirmTitle: '重启 DeepSeek Harness？',
+  dshRestartConfirmMessage:
+    '重启会断开当前打开的 DeepSeek Harness 页面并重新启动助手；新安装的插件或修改过的配置将在重启后生效，正在进行中的操作可能会中断。',
+  dshRestartSuccess: 'DeepSeek Harness 已重启',
+  dshRestartManualFailed: '重启 DeepSeek Harness 失败，请稍后重试',
+  dshRuntimeStatus: '运行状态',
+  dshRuntimeDesc: '重启后新安装的插件或修改过的配置会生效',
+  dshRuntimeHint:
+    '需要让新安装的插件或修改过的配置生效时，可以在这里重启 DeepSeek Harness。\n· 点击后先弹确认框，确认后才会重启\n· 重启会断开当前打开的 DeepSeek Harness 页面并重新启动助手，正在进行中的操作可能会中断\n· 若当前没有可用版本，将无法重启',
+  dshRuntimeRunning: '运行中',
+  dshRuntimeStopped: '未运行',
   dshInstallFailed: '安装版本失败',
   dshOfficialLinksLabel: '官方版本信息',
   dshOfficialLinksDesc: '完整版本列表、发布时间和更新详情见官方渠道：',

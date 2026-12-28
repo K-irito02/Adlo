@@ -9,6 +9,7 @@ import {
   buildTestInvocation,
   createIsolatedCopy,
   formatLineRange,
+  formatRevertSummary,
   hasExecutedTestFailure,
   isTestLikePath,
   normalizeTestNamePattern,
@@ -62,6 +63,7 @@ test("parses the red-proof test, revert list and optional filters", () => {
     name: null,
     timeoutMs: 180_000,
     recordAck: false,
+    conciseAck: false,
   });
   const batch = parseArgs(["--from-tests-ack", ".review-diffs/tests-ack-r1-rev2.md"]);
   assert.equal(batch.fromTestsAck, ".review-diffs/tests-ack-r1-rev2.md");
@@ -70,9 +72,37 @@ test("parses the red-proof test, revert list and optional filters", () => {
     "--from-tests-ack",
     ".review-diffs/tests-ack-r1-rev2.md",
     "--record-ack",
+    "--concise-ack",
   ]);
   assert.equal(recording.recordAck, true);
+  assert.equal(recording.conciseAck, true);
   assert.throws(() => parseArgs(["--record-ack"]), /--record-ack requires --from-tests-ack/);
+  assert.throws(
+    () => parseArgs(["--from-tests-ack", ".review-diffs/tests-ack-r1-rev2.md", "--concise-ack"]),
+    /--concise-ack requires --record-ack/,
+  );
+});
+
+test("formats concise revert summaries with path cap for ack evidence", () => {
+  const plan = [
+    {
+      file: "adlo/frontend/src/a.tsx",
+      labels: ["adlo/frontend/src/a.tsx (whole file, lines 1-20, 30-44)"],
+    },
+    { file: "adlo/frontend/src/b.tsx", labels: ["adlo/frontend/src/b.tsx:10-12 [hunk #1]"] },
+    { file: "adlo/frontend/src/c.tsx", labels: ["adlo/frontend/src/c.tsx:3 [hunk #2]"] },
+    { file: "adlo/frontend/src/d.tsx", labels: ["adlo/frontend/src/d.tsx:7 [hunk #3]"] },
+  ];
+  assert.match(formatRevertSummary(plan), /whole file, lines 1-20/);
+  assert.equal(
+    formatRevertSummary(plan, { concise: true }),
+    "adlo/frontend/src/a.tsx; adlo/frontend/src/b.tsx; adlo/frontend/src/c.tsx 等 4 个文件",
+  );
+  assert.equal(
+    formatRevertSummary(plan.slice(0, 2), { concise: true }),
+    "adlo/frontend/src/a.tsx; adlo/frontend/src/b.tsx",
+  );
+  assert.equal(formatRevertSummary([], { concise: true }), "");
 });
 
 test("records isolated red-proof evidence into unchecked ack lines only", () => {

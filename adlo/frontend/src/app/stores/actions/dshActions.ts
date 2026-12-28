@@ -303,6 +303,8 @@ export function createDshActions(set: StoreApi<StoreState>['setState'], get: () 
           if (!data || data.canceled) {
             return null;
           }
+          // 打开成功后立即刷新运行状态，设置组若同时挂载无需等下一轮轮询。
+          void get().fetchDshRunning(true);
           const url = data.url?.trim() ?? '';
 
           // 把浏览器标签就地绑定到入口页标签（launcher → browser）：不新增中心标签，
@@ -385,6 +387,26 @@ export function createDshActions(set: StoreApi<StoreState>['setState'], get: () 
       // 重启结束立刻轻量刷新运行状态/拉起标志：避免读数在轮询间隔内停留在旧值。
       void get().fetchDshRunning(true);
       return { ...result.data, failed: false };
+    },
+
+    /**
+     * [openDshRestartConfirm - 打开手动重启确认框]
+     * 三处重启入口（DSH 设置组 / 入口页 DSH 行 / 3080 端口右键）共用；
+     * 版本任务、重启长尾或行内操作进行中时拒绝打开（与入口守卫同口径）。
+     * @returns true=已打开确认框；false=当前忙碌未打开
+     */
+    openDshRestartConfirm: () => {
+      const st = get();
+      if (st.versionTask != null || st.dshRestarting || st.dshOpBusy) {
+        return false;
+      }
+      st.setDshRestartConfirmOpen(true);
+      return true;
+    },
+
+    /** [closeDshRestartConfirm - 关闭手动重启确认框] */
+    closeDshRestartConfirm: () => {
+      get().setDshRestartConfirmOpen(false);
     },
 
     /**

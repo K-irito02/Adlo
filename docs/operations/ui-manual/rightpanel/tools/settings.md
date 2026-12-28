@@ -34,7 +34,7 @@
 | `terminal` | 终端 | WSL 发行版手动检测、注入开关、失效项移出与重置 |
 | `browser` | 浏览器 | 默认浏览器、挂起时长、下载模式、下载路径 |
 | `openMethod` | 打开方式 | 内部网址链接打开位置 + 智能体站点链接拦截与白名单 |
-| `dsh` | DSH | 版本管理（下载源 / 代理设置已迁入「网络」组） |
+| `dsh` | DSH | 版本管理、运行状态与手动重启（下载源 / 代理设置已迁入「网络」组） |
 
 > 组顺序与标签的单一真源为 `frontend/src/app/components/settings/settingsGroups.ts` 的 `SETTINGS_GROUPS`。
 
@@ -233,7 +233,7 @@ await page.fill('.adl-settings-row__control input', 'value');
 
 ## DSH 设置
 
-> DeepSeek Harness 版本管理（下载源 / 代理设置 / 测试连接已迁入「网络」组，本组仅剩版本管理块 + 块底只读摘要卡）：
+> DeepSeek Harness 版本管理（下载源 / 代理设置 / 测试连接已迁入「网络」组；本组包含版本管理块、运行状态与手动重启卡、块底只读摘要卡）：
 > 版本管理块由**通用版本卡片**渲染（`features/harness/HarnessVersionCard.tsx`，DSH 与 OpenCode CLI 共用同一套 UI；OpenCode 仅多来源行下的终端可用性开关/说明）；
 > DSH 通过适配器注入自己的 store/actions，并以插槽挂上运行态/来源读数与官方版本外链。
 > 块头在卡外（装饰图标 + 主标题，无恢复按钮），卡内副标题行左说明（行首「?」提示图标 + 描述小字）、右控件；变更即自动保存。
@@ -265,11 +265,14 @@ await page.fill('.adl-settings-row__control input', 'value');
 | `.adl-harness-version__action-btn` | 版本操作文字按钮（更新到最新/安装/切换/卸载/重装/取消） |
 | `.adl-harness-version__control-slot` | 双通道版本选择器（稳定版 / 预发布各一） |
 | `.adl-harness-version__version-menu` | 选择器展开菜单（Portal 挂 body） |
+| `[data-settings-anchor="dsh:runtime"]` | 运行状态与手动重启卡（`data-settings-row="运行状态"`） |
+| `.adl-dsh-settings__runtime-state` | 运行状态 compact 徽章（只显示「运行中」success / 「未运行」neutral 两类文案） |
+| `[data-testid="dsh-runtime-card"] .adl-dsh-settings__action-btn` | 「重启」按钮：点击只打开全局确认框，确认后才重启，执行中禁用 |
 | `[data-settings-anchor="dsh:source"]` | 块底只读摘要卡（当前下载源 + 模式提示） |
 | `.adl-dsh-settings__source-mode` | 摘要行的模式提示（中性灰，「自动检测」/「手动选择」） |
-| `.adl-dsh-settings__action-btn` | 摘要卡的「前往修改」按钮 |
+| `.adl-dsh-settings__action-btn` | 摘要卡的「前往修改」按钮（亦复用为运行状态卡重启按钮样式） |
 
-> 下载源 / 代理设置 / 测试连接三块已迁入「网络」设置组；本组只保留版本管理块与块底只读摘要卡。
+> 下载源 / 代理设置 / 测试连接三块已迁入「网络」设置组；本组保留版本管理块、运行状态与手动重启卡、块底只读摘要卡。
 
 ### 操作流程
 
@@ -288,6 +291,9 @@ await page.click('button:has-text("再次点击确认卸载")');
 
 // 块底摘要卡只读；点「前往修改」跳到「网络」组改下载源
 await page.click('button:has-text("前往修改")');
+
+// 运行状态卡：点「重启」只打开全局确认框；确认后才真正重启（执行中按钮禁用，不自动新建 DSH 标签）
+await page.click('[data-testid="dsh-runtime-card"] .adl-dsh-settings__action-btn');
 ```
 
 > 组级恢复默认经侧栏触发；该流程会**取消在途的自动保存防抖并立即落盘**，避免旧快照补写。

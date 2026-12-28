@@ -169,6 +169,18 @@ export const dshEn = {
   dshReinstalledOnly: 'Reinstalled {version}',
   dshOpenNoVersion: 'No usable version; install one in Settings → DSH → Version first',
   dshVersionBusyRetry: 'A version operation is in progress, please try again shortly',
+  dshRestartButton: 'Restart',
+  dshRestartConfirmTitle: 'Restart DeepSeek Harness?',
+  dshRestartConfirmMessage:
+    'Restarting will disconnect open DeepSeek Harness pages and start the assistant again. Newly installed plugins or configuration changes take effect after the restart, and ongoing operations may be interrupted.',
+  dshRestartSuccess: 'DeepSeek Harness restarted',
+  dshRestartManualFailed: 'Failed to restart DeepSeek Harness; please try again',
+  dshRuntimeStatus: 'Status',
+  dshRuntimeDesc: 'Restart to apply newly installed plugins or configuration changes',
+  dshRuntimeHint:
+    'Restart DeepSeek Harness here when newly installed plugins or configuration changes need to take effect.\n· Clicking opens a confirmation dialog first; nothing restarts until you confirm\n· Restarting disconnects open DeepSeek Harness pages and starts the assistant again; ongoing operations may be interrupted\n· Restart is unavailable when no usable version exists',
+  dshRuntimeRunning: 'Running',
+  dshRuntimeStopped: 'Not running',
   dshInstallFailed: 'Failed to install version',
   dshOfficialLinksLabel: 'Official release info',
   dshOfficialLinksDesc: 'Full version list, publish dates and details on the official channels:',

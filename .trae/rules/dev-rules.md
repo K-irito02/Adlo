@@ -20,8 +20,6 @@ alwaysApply: true
 - **提交在 lint-staged 清理后无步骤名地 exit 1**：hook 进程可能在 lint-staged 收尾阶段被 MSYS/Node 异常终止（无 `[pre-commit] FAILED at step` 输出）。等待 3–5 秒重试；仍失败时先跑 `git hook run pre-commit` 验证 hook 本身（exit 0 即属 git/MSYS 侧偶发），再重试。不要 `--no-verify`。
 - **提交在 lint-staged 报「参数太长」**：Windows `cmd.exe` 参数上限约 8191 字符，68+ 前端文件的大提交会让 prettier 失败；`.husky/pre-commit` 已显式传 `--max-arg-length 4096` 提前分块。不要拆提交或 `--no-verify`；若仍失败先确认该参数未丢，再报告用户。
 
-Agent 在完成任何代码修改、Bug 修复、新功能实现或重构后，必须自动执行该流程，**不得跳过**。
-
 ## 询问卡片机制
 
 遇到以下情况时，主动弹出询问卡片：

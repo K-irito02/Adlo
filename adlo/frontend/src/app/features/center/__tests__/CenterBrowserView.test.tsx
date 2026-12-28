@@ -85,6 +85,8 @@ const t = {
   browserDeleteAllBookmarksConfirmMessage: 'This deletes bookmarks but keeps folders.',
   browserDeleteAllBookmarksConfirmAction: 'Delete bookmarks',
   cancel: 'Cancel',
+  centerReturnEntryLabel: '入口页',
+  centerReturnEntryTitle: '返回入口页',
 } as unknown as CopyDict;
 
 function makeTab(id: string, url: string): BrowserTabState {
@@ -103,10 +105,10 @@ function makeTab(id: string, url: string): BrowserTabState {
   };
 }
 
-function renderView(browserTabId: string) {
+function renderView(browserTabId: string, centerTabId?: string) {
   return render(
     <TCopyProvider t={t} locale="zh-CN">
-      <CenterBrowserView browserTabId={browserTabId} />
+      <CenterBrowserView browserTabId={browserTabId} centerTabId={centerTabId} />
     </TCopyProvider>,
   );
 }
@@ -222,6 +224,49 @@ describe('CenterBrowserView', () => {
     renderView('b1');
     expect(screen.getByText('Shortcuts')).toBeTruthy();
     expect(screen.getByText('Local ports')).toBeTruthy();
+  });
+
+  it('中心空白新标签页显示「返回入口页」按钮；点击后就地回入口页并回收空白浏览器标签', () => {
+    const tab = makeTab('b1', '');
+    useAppStore.setState({
+      browserTabs: [tab],
+      browserTabsById: { b1: tab },
+      browserActiveTabId: '',
+      centerTabs: [{ id: 'c1', kind: 'browser', refId: 'b1', createdAt: 1 }],
+      centerActiveTabId: 'c1',
+    });
+    const destroySpy = vi.spyOn(browserPool, 'destroyTab').mockResolvedValue(undefined);
+    try {
+      renderView('b1', 'c1');
+      const back = screen.getByRole('button', { name: '返回入口页' });
+      expect(back.getAttribute('title')).toBe('返回入口页');
+      expect(back.textContent).toContain('入口页');
+
+      fireEvent.click(back);
+
+      const s = useAppStore.getState();
+      expect(s.centerTabs).toEqual([
+        expect.objectContaining({ id: 'c1', kind: 'launcher', refId: null }),
+      ]);
+      expect(s.browserTabs).toHaveLength(0);
+      expect(s.browserTabsById.b1).toBeUndefined();
+      expect(destroySpy).toHaveBeenCalledWith('b1');
+    } finally {
+      destroySpy.mockRestore();
+    }
+  });
+
+  it('普通已导航中心浏览器标签不显示「返回入口页」按钮', () => {
+    const tab = makeTab('b1', 'https://example.com');
+    useAppStore.setState({
+      browserTabs: [tab],
+      browserTabsById: { b1: tab },
+      browserActiveTabId: '',
+      centerTabs: [{ id: 'c1', kind: 'browser', refId: 'b1', createdAt: 1 }],
+      centerActiveTabId: 'c1',
+    });
+    renderView('b1', 'c1');
+    expect(screen.queryByRole('button', { name: '返回入口页' })).toBeNull();
   });
 
   it('落地页点击快捷站点就地导航当前中心标签（事项 7，不新建标签）', () => {

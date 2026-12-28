@@ -203,6 +203,8 @@ html:not(.no-transition) [data-theme] {
   --status-badge-danger-fg: #781b19;
   --status-badge-purple-bg: #d9c7f7;
   --status-badge-purple-fg: #4a247a;
+  --status-badge-neutral-bg: #d8d7d3;
+  --status-badge-neutral-fg: #444444;
 
   /* === Focus & Interaction === */
   --focus-ring: rgba(37, 99, 235, 0.28);
@@ -551,6 +553,8 @@ html:not(.no-transition) [data-theme] {
   --status-badge-danger-fg: #f5bcbc;
   --status-badge-purple-bg: #3f2f5e;
   --status-badge-purple-fg: #ddc6ff;
+  --status-badge-neutral-bg: #3a3a3a;
+  --status-badge-neutral-fg: #d0d0d0;
 
   /* === Window Controls (dark) === */
   --window-close-hover: rgb(232, 17, 35);

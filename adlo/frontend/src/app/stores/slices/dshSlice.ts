@@ -55,6 +55,8 @@ export interface DshSlice {
    * toast 提示稍候——用户实测 2026-10-21：安装后立即点开会被灰掉几秒）。
    */
   dshRestarting: boolean;
+  /** 手动重启确认框可见（设置组/入口页/3080 右键三处入口共用；确认后才重启）。 */
+  dshRestartConfirmOpen: boolean;
 
   setDshVersionStatus: (status: DshVersionStatus | null) => void;
   setDshVersionCatalog: (catalog: DshVersionCatalog | null) => void;
@@ -70,6 +72,7 @@ export interface DshSlice {
   setDshVersionSourcePending: (mode: DshVersionSourceMode | null) => void;
   setDshLastUrl: (url: string | null) => void;
   setDshRestarting: (restarting: boolean) => void;
+  setDshRestartConfirmOpen: (open: boolean) => void;
   /**
    * 版本变更操作进行中（安装/切换/重装/卸载，已含重启长尾；由 UI 层各 handler
    * 在操作开始时同步置 true、结束时复位——store 级同步标志，无 action 异步间隙）。
@@ -106,6 +109,7 @@ export const createDshSlice = (
   dshVersionSourcePending: readPendingSource(),
   dshLastUrl: null,
   dshRestarting: false,
+  dshRestartConfirmOpen: false,
   dshOpBusy: false,
   dshPortConflict: null,
   dshRecoveryToastId: null,
@@ -152,6 +156,7 @@ export const createDshSlice = (
   },
   setDshLastUrl: (url) => set({ dshLastUrl: url }),
   setDshRestarting: (restarting) => set({ dshRestarting: restarting }),
+  setDshRestartConfirmOpen: (open) => set({ dshRestartConfirmOpen: open }),
   setDshOpBusy: (busy) => set({ dshOpBusy: busy }),
   setDshPortConflict: (info) => set({ dshPortConflict: info }),
   setDshRecoveryToastId: (id) => set({ dshRecoveryToastId: id }),

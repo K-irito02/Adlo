@@ -80,4 +80,19 @@ describe('mockDsh', () => {
     await mockDsh.installVersion('0.1.0-rc.7', false);
     await mockDsh.saveSourceConfig({ version_source: 'auto' });
   });
+
+  it('open/restart 后 mock 运行状态变为运行中（预览模式状态可变化）', async () => {
+    const opened = await mockDsh.open();
+    expect(opened.ok).toBe(true);
+    const running = await mockDsh.getRunning();
+    expect(running.ok && running.data.running).toMatchObject({
+      port: 3080,
+      managed: true,
+    });
+    expect(running.ok && running.data.starting).toBe(false);
+
+    const snapshot = await mockDsh.getSettingsSnapshot();
+    expect(snapshot.ok && snapshot.data.sourceStatus?.running).not.toBeNull();
+    expect(snapshot.ok && snapshot.data.sourceStatus?.versionSource.effective).toBe('running');
+  });
 });

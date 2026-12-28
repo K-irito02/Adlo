@@ -42,10 +42,13 @@ import { useCenterBrowserAddressSubmit } from './useCenterBrowserAddressSubmit';
 import { checkEmbed, isEmbedBlocked } from '@features/browser/checkEmbed';
 import { useCenterObscured } from './useCenterObscured';
 import { computeCenterOverlayActive } from './centerOverlay';
+import { CenterReturnEntryButton } from './CenterReturnEntryButton';
 import './CenterBrowserView.css';
 
 interface CenterBrowserViewProps {
   browserTabId: string;
+  /** 承载本浏览器标签的中心标签 id；空白新建标签页据此显示「返回入口页」按钮。 */
+  centerTabId?: string;
 }
 
 /**
@@ -58,7 +61,7 @@ interface CenterBrowserViewProps {
  * `useBrowserViewHost({ hostId: 'center' })` 驱动原生 WebView；浏览器模式下渲染
  * 该标签自己的 iframe（`BrowserIframeStack` 依赖面板上下文，不可直接复用）。
  */
-export function CenterBrowserView({ browserTabId }: CenterBrowserViewProps) {
+export function CenterBrowserView({ browserTabId, centerTabId }: CenterBrowserViewProps) {
   const { t } = useTCopy();
   const {
     deleteAllBookmarksConfirmOpen,
@@ -601,6 +604,7 @@ export function CenterBrowserView({ browserTabId }: CenterBrowserViewProps) {
             : undefined
         }
       >
+        {isEmptyUrl && centerTabId ? <CenterReturnEntryButton centerTabId={centerTabId} /> : null}
         {isEmptyUrl ? (
           <div className="adl-tool-primary__scroll adl-tool-primary__scroll--browser">
             <BrowserLandingPage t={t} onOpenUrl={handleLandingOpenUrl} active={!centerObscured} />

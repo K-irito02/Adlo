@@ -44,8 +44,9 @@ export function useDshSettings() {
   useVisibilityPolling({
     active: true,
     intervalMs: dshFastPoll ? 1000 : 5000,
-    // 挂载/快慢档切换不立即拉取，仅在恢复可见时补一次。
-    immediate: false,
+    // 进入设置组 / 回到窗口时立即探测一次，避免首屏长时间停留在旧的「未运行」。
+    immediate: true,
+    refreshOnFocus: true,
     tick: () => {
       void actions.fetchDshRunning(true);
     },

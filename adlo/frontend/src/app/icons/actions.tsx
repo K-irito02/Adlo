@@ -204,6 +204,14 @@ export const IconRefreshCw = make(
   </>,
 );
 
+/** 电源图标：DSH 入口「重启」幽灵图标按钮（样式 A）。 */
+export const IconPower = make(
+  <>
+    <path d="M12 2v10" />
+    <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
+  </>,
+);
+
 /**
  * 单圆弧刷新图标（Git 可视化页刷新按钮同款，来源
  * `features/git-visualization/RefreshButton.tsx`）。路径字符串导出为常量，

@@ -88,5 +88,50 @@ export function createTabHostingActions(
       }
       get().centerRemoveTab(centerTabId);
     },
+
+    centerReturnToEntry: (centerTabId: string) => {
+      const tab = get().centerTabs.find((t) => t.id === centerTabId);
+      if (!tab) {
+        return { closedBrowserTabId: null };
+      }
+      if (tab.kind === 'launcher') {
+        return { closedBrowserTabId: null };
+      }
+      if (tab.kind === 'terminal') {
+        // 仅终端选择器（refId=null）可退回入口页；已创建的终端会话标签不在此列。
+        if (tab.refId !== null) {
+          return { closedBrowserTabId: null };
+        }
+        get().centerUpdateTab(centerTabId, { kind: 'launcher', refId: null });
+        get().centerSelectTab(centerTabId);
+        return { closedBrowserTabId: null };
+      }
+
+      // 浏览器中心标签：仅空白新建标签页可退回；已导航页面不处理。
+      if (tab.refId) {
+        const browserTabId = tab.refId;
+        const browserTab = get().browserTabsById[browserTabId];
+        if (browserTab) {
+          const trimmedUrl = browserTab.url.trim();
+          const isEmptyUrl = trimmedUrl === '' || trimmedUrl === 'about:blank';
+          if (!isEmptyUrl) {
+            return { closedBrowserTabId: null };
+          }
+        }
+        // 先就地转回 launcher，再关闭浏览器标签：browserCloseTab 会触发标签剪枝，
+        // 若此时中心标签仍引用已删浏览器标签，会被 pruneCenterTabs 删掉并另建 launcher。
+        get().centerUpdateTab(centerTabId, { kind: 'launcher', refId: null });
+        if (browserTab) {
+          get().browserCloseTab(browserTabId);
+        }
+        get().centerSelectTab(centerTabId);
+        return { closedBrowserTabId: browserTab ? browserTabId : null };
+      }
+
+      // 损坏态（browser 但 refId 为空）：没有可回收的浏览器标签，直接恢复成入口页。
+      get().centerUpdateTab(centerTabId, { kind: 'launcher', refId: null });
+      get().centerSelectTab(centerTabId);
+      return { closedBrowserTabId: null };
+    },
   };
 }

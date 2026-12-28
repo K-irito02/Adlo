@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { useTCopy } from '@i18n/useTCopy';
 import { useAppStore } from '@stores/slicedStore';
 import { isDshBusySnap, isDshConfirmedUnusable } from '@features/dsh/dshOpenGuard';
-import { IconDeepSeek, IconGlobe, IconTerminal } from '@icons';
+import { IconDeepSeek, IconGlobe, IconPower, IconTerminal } from '@icons';
 
 interface CenterEntryPageProps {
   centerTabId: string;
@@ -28,6 +28,7 @@ export function CenterEntryPage({ centerTabId }: CenterEntryPageProps) {
   const centerUpdateTab = useAppStore((s) => s.centerUpdateTab);
   const centerRemoveTab = useAppStore((s) => s.centerRemoveTab);
   const showToast = useAppStore((s) => s.showToast);
+  const openDshRestartConfirm = useAppStore((s) => s.openDshRestartConfirm);
   // openDsh 在途标志：拉起进程可能耗时数秒；入口按钮保持可用，
   // 重复点击走 in-flight 复用＋busy 提示。dsh 迟到完成时仅当本标签仍为
   // launcher 才移除（stillLauncher 守卫），不会误删已转换的标签。
@@ -91,13 +92,40 @@ export function CenterEntryPage({ centerTabId }: CenterEntryPageProps) {
     centerUpdateTab(centerTabId, { kind: 'terminal', refId: null });
   }, [centerUpdateTab, centerTabId]);
 
+  const handleRestartDsh = useCallback(() => {
+    if (openingDsh || isDshBusySnap()) {
+      showToast(t.dshVersionBusyRetry, 'warning');
+      return;
+    }
+    void (async () => {
+      if (await isDshConfirmedUnusable()) {
+        showToast(t.dshOpenNoVersion, 'warning');
+        return;
+      }
+      if (!openDshRestartConfirm()) {
+        showToast(t.dshVersionBusyRetry, 'warning');
+      }
+    })();
+  }, [openDshRestartConfirm, openingDsh, showToast, t]);
+
   return (
     <section className="adl-center-entry" aria-label={t.centerLauncherLabel}>
       <div className="adl-launcher-entries" aria-busy={openingDsh}>
-        <button type="button" className="adl-launcher-entry" onClick={handleOpenDsh}>
-          <IconDeepSeek size={16} decorative />
-          <span>{t.centerLauncherOpenDsh}</span>
-        </button>
+        <div className="adl-launcher-entry-row">
+          <button type="button" className="adl-launcher-entry" onClick={handleOpenDsh}>
+            <IconDeepSeek size={16} decorative />
+            <span>{t.centerLauncherOpenDsh}</span>
+          </button>
+          <button
+            type="button"
+            className="adl-launcher-restart"
+            title={t.dshRestartButton}
+            aria-label={t.dshRestartButton}
+            onClick={handleRestartDsh}
+          >
+            <IconPower size={16} decorative />
+          </button>
+        </div>
         <button type="button" className="adl-launcher-entry" onClick={handleOpenBrowser}>
           <IconGlobe size={16} decorative />
           <span>{t.centerLauncherOpenBrowser}</span>

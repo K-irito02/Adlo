@@ -76,7 +76,7 @@ DSH 与 OpenCode CLI 共用一张版本卡片 `features/harness/HarnessVersionCa
 | 桥接接口 | `features/harness/harnessVersionBridge.ts`：卡片唯一依赖的接缝（测试注入假桥）；`managed`（含待切换/钉住系统）与 `systemManaged`（仅真实生效）刻意分开 |
 | 操作会话状态 | `features/harness/harnessVersionOps.ts`：按 `opsKey` 保存快照/忙碌/任务/行内错误，跨设置组卸载存活；快照写回按 store 代际守卫，空闲且无行内错误才回收 |
 | DSH 适配器 | `features/dsh/dshVersionBridge.ts`：把 DSH store/actions 映射为桥；运行态与来源读数经 `DshVersionReadout` 插槽注入 |
-| DSH 组外壳 | `features/dsh/DshSettings.tsx`：块头锚点 `anchorFor('dsh','version')`、只读来源摘要卡 `anchorFor('dsh','source')`、组级重置 |
+| DSH 组外壳 | `features/dsh/DshSettings.tsx`：块头锚点 `anchorFor('dsh','version')`、运行状态与手动重启卡 `anchorFor('dsh','runtime')`、只读来源摘要卡 `anchorFor('dsh','source')`、组级重置 |
 | OpenCode 适配器 | `features/opencode/opencodeVersionBridge.ts` + `OpencodeSettings.tsx`（终端可用性插槽） |
 
 状态在 `stores/slices/dshSlice.ts`、动作在 `stores/actions/dshActions.ts`；样式为
@@ -84,7 +84,7 @@ DSH 与 OpenCode CLI 共用一张版本卡片 `features/harness/HarnessVersionCa
 「最新预发布」取官方预发布桶（semver 降序）首位，不跟随可能滞后的 `dist-tags`；检查更新徽章
 按两个通道各自是否有更新独立显示，toast 先按当前版本过滤候选、只播报发布时间较晚的通道
 （时间缺失回退版本序，见 ADR 0042）。
-设置搜索索引的 `dsh/version`、`dsh/source` 锚点与 `dsh` / `opencode` 分组标识保持不变。
+设置搜索索引的 `dsh/version`、`dsh/runtime`、`dsh/source` 锚点与 `dsh` / `opencode` 分组标识保持不变。
 
 **卡片行显隐矩阵**（术语见 GLOSSARY「管理项 / 系统托管 / 待切换来源」，实现见上表两处派生值）：
 
@@ -101,6 +101,8 @@ DSH 与 OpenCode CLI 共用一张版本卡片 `features/harness/HarnessVersionCa
 ### DSH 宿主渲染
 
 dsh 基于 npm 发布，启动方式为 `npx @deepseek-ai/dsh@<version> --profile web --no-open`。在应用中作为**普通浏览器标签**承载于中心的多标签宿主（`location='center'` + `isDsh`），面板↔中心为同一原生 WebView 的位置移动；关闭 dsh 标签即彻底退出 DSH 进程（`dsh.close(false)`），DSH 进程不跨重启保留；持久化的 DSH 浏览器标签重启后恢复，并由 DSH 启动恢复在创建 WebView 前刷新到本次认证入口（端口占用/失败静默跳过，见 ADR 0035）。DSH 标签只按同源且属于 DSH 应用页的 URL 识别；同端口接口与插件面板页面不视为 DSH 入口，不被复用、移动或随重启/卸载关闭（ADR 0035 修订）。
+
+DSH 手动重启可从设置面板 DSH 组运行状态卡、入口页 DSH 行尾或 3080 本地端口卡片右键菜单发起，三处共用确认框，确认后才调用重启且执行中禁用，不自动新建标签（OpenCode CLI 不提供手动重启，见 ADR 0070）。运行状态只展示真实探测的「运行中 / 未运行」compact 徽章；401 运行态指纹只匹配 DSH 0.2.3+ host gate（`Connect to this Host` + `Enter a login token or link`），2xx 以正文包含 `DeepSeek Harness` 子串判定。
 
 ### Harness 版本管理 (Harness Version)
 dsh 与 OpenCode CLI 共用的版本内核，位于 `crates/harness-version/`：版本目录、选中/回退/卸载、安装任务、来源解析与目录限量由通用层承担，工具差异集中在 `spec.rs` 的 `HarnessSpec` 描述符（DSH = npm 通道；OpenCode = 平台包 tarball 通道，含 1.x `opencode-ai` 与 2.x `@opencode/cli` 两条包线）。DSH 的运行态（端口/标签/auth）仍在 `crates/server/src/handlers/dsh.rs`。
@@ -150,7 +152,7 @@ dsh 与 OpenCode CLI 共用的版本内核，位于 `crates/harness-version/`：
 桥接层按功能域拆分为多个子接口文件（`shared/ipc/` 目录），每个域文件定义该域的接口类型。新增域时按 [新增 IPC 域清单](./docs/development/adding-an-ipc-domain.md) 逐项接线（Rust handler/路由、四端桥接、store、UI、i18n、契约测试）。
 
 ### 中心标签（Center Tab）
-中心多标签宿主中的标签，`kind` 为 `launcher`（统一入口页 `CenterEntryPage`，三入口：deepseek harness / 浏览器 / 终端；标签与 `+` 按钮显示「新建入口页」）/`browser`（浏览器视图）/`terminal`（终端视图）。浏览器/终端中心标签通过 `refId` 指向底层标签；底层标签以 `location: 'panel' | 'center'` 标记所属宿主，位置排他。面板的破坏性操作（关闭/清空/删除）跳过 `location === 'center'` 的标签；标题栏标签条支持切换、真关闭与移回对应面板。
+中心多标签宿主中的标签，`kind` 为 `launcher`（统一入口页 `CenterEntryPage`，三入口：deepseek harness / 浏览器 / 终端；标签与 `+` 按钮显示「新建入口页」）/`browser`（浏览器视图）/`terminal`（终端视图）。浏览器/终端中心标签通过 `refId` 指向底层标签；底层标签以 `location: 'panel' | 'center'` 标记所属宿主，位置排他。面板的破坏性操作（关闭/清空/删除）跳过 `location === 'center'` 的标签；标题栏标签条支持切换、真关闭与移回对应面板。中心终端选择器与空白新建标签页右上角提供「返回入口页」按钮：点击后当前中心标签就地变回入口页（空白浏览器标签同时关闭并回收）；该按钮不用于右侧面板新建标签页、已导航页面或已有终端会话。
 
 ### 浏览器宿主会话隔离（UDF Isolation）
 WebView2 的 `PreferredColorScheme` 在同一用户数据目录（UDF）会话内实际是环境级全局（上游 WebView2Feedback #4920），曾把主界面 WebView 的 `prefers-color-scheme` 一起改写。UDF 拓扑默认由「共享浏览配置文件」让中心与面板共用默认 UDF，关闭后中心走独立 `webview/center`、静默走 `webview/silent`。主题同步按是否与主界面共享默认 UDF 分流：共享默认 UDF（面板 / 共享模式中心 / fail-open）走每 WebView CDP `Emulation.setEmulatedMedia`；独占独立 UDF 保留原生同步 `PreferredColorScheme`（首帧生效）。代价：独立 UDF = 独立空 profile，中心与面板的 Cookie/localStorage/登录态互不共享（中心升级后需重新登录一次）；后端主题另有"是否已显式同步"状态位，启动窗口内用创建时刻前端值，防重启首帧落到硬编码默认主题。决策记录见 [ADR-0001](./docs/adr/0001-browser-udf-isolation.md)。

@@ -22,16 +22,16 @@ pub const DSH_DEFAULT_PORT: u16 = 3080;
 /// `adl_hosted::spawn_with_marker` 复用同一条捕获管线，无需复制实现。
 pub const DSH_URL_MARKER: &str = "dsh web:";
 
-/// 需要认证的本地 Web 应用在裸 `/` 上返回的 401 指纹（通用层）。
-/// 当前仅 dsh（`dsh-client-connection` 的 `writeUnauthorized`）；
-/// 未来其它站点新增指纹时追加到 `is_auth_required_body` 的匹配表即可。
-pub const DSH_AUTH_REQUIRED_BODY: &str = "dsh web authentication required";
+/// dsh 0.2.3+ 的 host gate 401 页面标题与 token 登录提示。
+/// 当前实现同时要求两者出现，避免仅凭通用标题 “Connect to this Host” 误判。
+const DSH_AUTH_REQUIRED_TITLE: &str = "Connect to this Host";
+const DSH_AUTH_REQUIRED_TOKEN_HINT: &str = "Enter a login token or link";
 
-/// 判断 401 正文是否为“需认证，先打开打印出的 URL”的已知本地应用指纹。
+/// 判断 401 正文是否为“需认证，先打开打印出的 URL”的 dsh 指纹。
 /// 调用方（如运行态探测）据此把“进程在运行但需认证”与“进程未运行”区分开，
 /// 避免误判未运行而重复 spawn 撞上 `EADDRINUSE`。
 pub fn is_auth_required_body(body: &str) -> bool {
-    body.contains(DSH_AUTH_REQUIRED_BODY)
+    body.contains(DSH_AUTH_REQUIRED_TITLE) && body.contains(DSH_AUTH_REQUIRED_TOKEN_HINT)
 }
 
 /// 系统 dsh 候选端口顺序：默认端口 3080 优先，临时空闲端口兜底（保留既有顺序）。
@@ -112,7 +112,15 @@ mod tests {
 
     #[test]
     fn is_auth_required_body_matches_known_fingerprints() {
+        // dsh 0.2.3+ host gate: 标题 + token 输入提示同时出现才认作鉴权页。
         assert!(is_auth_required_body(
+            r#"<title>Connect to this Host</title><body><label for="token">Enter a login token or link</label></body>"#
+        ));
+        assert!(!is_auth_required_body(
+            r#"<title>Connect to this Host</title><body>some other page</body>"#
+        ));
+        // 不兼容旧版 dsh 401 文案。
+        assert!(!is_auth_required_body(
             "dsh web authentication required; reopen the URL printed by dsh web."
         ));
         assert!(!is_auth_required_body("hello world"));

@@ -856,10 +856,10 @@ pub fn resolve_effective_source(
     }
 }
 
-/// dsh 响应指纹：401 鉴权文案，或已鉴权页面的产品标题。
-/// 取舍说明（有意设计）：2xx 要求精确标题串，误判普通页面（旧事故）已消除，
-/// 代价是 dsh 改版标题即漏检；漏检后果可控——调用方会尝试重起，
-/// 端口被占用时交前端确认（默认不杀进程），不会静默双跑。
+/// dsh 响应指纹：401 鉴权文案，或 2xx 页面正文包含产品标题串。
+/// 取舍说明（有意设计）：2xx 以正文子串匹配 `DeepSeek Harness`（不校验 `<title>` 位置，
+/// 也非精确相等），正文含该串的普通页面会被误判；代价是 dsh 改版标题即漏检。
+/// 漏检后果可控——调用方会尝试重起，端口被占用时交前端确认（默认不杀进程），避免静默双跑。
 pub fn is_dsh_http_response(status: u16, body: &str) -> bool {
     (status == 401 && adl_webapp_host::is_auth_required_body(body))
         || ((200..300).contains(&status) && body.contains("DeepSeek Harness"))
@@ -1837,6 +1837,10 @@ mod tests {
     #[test]
     fn dsh_response_fingerprint() {
         assert!(is_dsh_http_response(
+            401,
+            r#"<title>Connect to this Host</title><body><label for="token">Enter a login token or link</label></body>"#
+        ));
+        assert!(!is_dsh_http_response(
             401,
             "dsh web authentication required; reopen the URL printed by dsh web."
         ));

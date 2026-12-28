@@ -23,6 +23,7 @@
 - [0012 环境依赖通过进程级 PATH 注入生效](./0012-env-dependency-path-injection.md)
 - [0042 版本操作跨设置组存活；检查更新徽章双通道、提示单通道](./0042-harness-version-session-and-update-notice.md) — 状态按 opsKey 持久；最新预发布取桶首；提示按时间线择一、徽章并存；失败行内原因
 - [0063 环境依赖安装候选源测速排序与流式下载进度](./0063-environment-installer-source-probe-and-streaming-progress.md) — Node/Git 安装前并发 128 KiB Range 探测（4 s 超时）按实测耗时排序候选源；共享逐源尝试与错误归类；下载流式上报 `Installing 1..=89%`（未知长度保持 1% 且 `done` 递增）、`Finalizing 90% → 95%`
+- [0070 DSH 手动重启三入口共用确认框，运行态只显示真实探测结果](./0070-dsh-manual-restart-and-runtime-state.md) — 三入口先确认后重启；OpenCode 不做；401 只匹配 0.2.3+ host gate
 
 ## 网络与来源
 
