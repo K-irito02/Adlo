@@ -794,17 +794,80 @@ export function extractRustTestNamesFromDiff(diffText) {
   return collectRustTestNames(entries);
 }
 
-/** 从 diff 的新增行里抽用例标题（兼容单行、预发布 `it.each([...])(` 与 prettier 折行）。 */
+function skipQuotedText(text, start) {
+  const quote = text[start];
+  if (quote !== "'" && quote !== '"' && quote !== "`") return -1;
+  for (let index = start + 1; index < text.length; index += 1) {
+    if (text[index] === "\\") {
+      index += 1;
+      continue;
+    }
+    if (text[index] === quote) return index + 1;
+  }
+  return -1;
+}
+
+function readQuotedText(text, start) {
+  const end = skipQuotedText(text, start);
+  if (end < 0) return null;
+  const quote = text[start];
+  const raw = text.slice(start + 1, end - 1);
+  const value = raw.replace(/\\(['"`\\])/g, "$1");
+  if (quote === "`" && value.includes("${")) return null;
+  return value;
+}
+
+/** 解析参数化用例 `it.each(table)(title, fn)` / `test.for(table)(title, fn)` 的标题（table 与标题都可跨行）。 */
+function extractParameterizedTitle(text, openParenIndex) {
+  let depth = 0;
+  let index = openParenIndex;
+  for (; index < text.length; index += 1) {
+    const ch = text[index];
+    if (ch === "'" || ch === '"' || ch === "`") {
+      const next = skipQuotedText(text, index);
+      if (next < 0) return null;
+      index = next - 1;
+      continue;
+    }
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        index += 1;
+        break;
+      }
+    }
+  }
+  if (depth !== 0) return null;
+  while (index < text.length && /\s/.test(text[index])) index += 1;
+  if (text[index] !== "(") return null;
+  index += 1;
+  while (index < text.length && /\s/.test(text[index])) index += 1;
+  const title = readQuotedText(text, index);
+  return title === null ? null : title.trim();
+}
+
+/** 从 diff 的新增行里抽用例标题（兼容单行、多行 `it.each`/`test.each` 表与 prettier 折行）。 */
 export function extractTestTitles(addedLines) {
   const titles = [];
   for (let index = 0; index < addedLines.length; index += 1) {
     const line = addedLines[index];
+    const parameterized = /\b(?:it|test)(?:\.\w+)*\.(?:each|for)\s*\(/.exec(line);
+    if (parameterized) {
+      const openParenIndex = parameterized.index + parameterized[0].length - 1;
+      const title = extractParameterizedTitle(addedLines.slice(index).join("\n"), openParenIndex);
+      if (title) {
+        titles.push(title);
+      }
+      continue;
+    }
     const inline = /\b(?:it|test)(?:\.\w+)?\([^'"`\n]*?(['"`])((?:\\.|(?!\1).)+)\1/.exec(line);
     if (inline) {
       titles.push(inline[2].trim());
       continue;
     }
-    // prettier 折行：`it(` / `it.each([...])(` 单独一行，标题在下一行。
+    // prettier 折行：`it(` 单独一行，标题在下一行。
     if (
       /\b(?:it|test)(?:\.\w+)?\(.*\(\s*$/.test(line) ||
       /\b(?:it|test)(?:\.\w+)?\(\s*$/.test(line)
@@ -1026,6 +1089,7 @@ export function writeTestsAckTemplate(ackPath, phase, rev, cases) {
     "",
     "派发审查前逐条写清：**删掉哪一行修复会让这条用例变红**（写不出就是在锁包装层/断言空转）。",
     "格式：`- [x] <file>::<用例名> — 删掉 <文件:行> 的 <改动> 后此用例变红`。跨 rev 同键自动沿用。",
+    "中间态回归无法回退到 base 复现时，证据写成 `manual-red-proof：<删掉哪行 + 修复前工作树实跑断言>`；批量 red-proof 会跳过该行，审查代理逐条核对。",
     "",
   ];
   for (const item of cases) {
@@ -1450,7 +1514,7 @@ function main() {
       [
         `# 新增/改名用例 — rev${rev}`,
         "",
-        "逐条回答：删掉哪一行修复会让它变红？先跑批量回退验证：`pnpm --dir adlo run review:red-proof -- --from-tests-ack <tests-ack 文件>`（按本轮 manifest 的 scope 自动回退同 scope 非测试改动；也可单独 `--test <test-file> --revert <source-file>` / `--revert-hunk <file>:<hunk|start-end>`，隔离临时副本运行，不改活工作树），把实际失败断言与回退行范围填进 ack。",
+        "逐条回答：删掉哪一行修复会让它变红？先跑批量回退验证：`pnpm --dir adlo run review:red-proof -- --from-tests-ack <tests-ack 文件>`（按本轮 manifest 的 scope 自动回退同 scope 非测试改动；也可单独 `--test <test-file> --revert <source-file>` / `--revert-hunk <file>:<hunk|start-end>`，隔离临时副本运行，不改活工作树），把实际失败断言与回退行范围填进 ack。无法用 base 回退复现的中间工作树回归，在 evidence 写 `manual-red-proof：<实跑断言>`（批量脚本跳过该行，审查代理核对）。",
         "",
         ...newTests.cases.map((item) => `- ${item.file} — ${item.name}`),
         "",
@@ -1470,7 +1534,7 @@ function main() {
           [
             `[review-snapshot] new tests not acknowledged (${ack.missing.length} missing):`,
             ...ack.missing.map((item) => `  - ${testCaseKey(item)}`),
-            `Run review:red-proof -- --from-tests-ack ${path.relative(repoRoot, ackPath)} (or one --test/--revert run per case), then fill ${path.relative(repoRoot, ackPath)} with "- [x] file::test — 删掉哪行会变红（含实际失败断言）", and rerun.`,
+            `Run review:red-proof -- --from-tests-ack ${path.relative(repoRoot, ackPath)} (or one --test/--revert run per case), then fill ${path.relative(repoRoot, ackPath)} with "- [x] file::test — 删掉哪行会变红（含实际失败断言）"（中间工作树回归用 "- [x] file::test — manual-red-proof：<实跑断言>"）, and rerun.`,
             "Use --allow-tests only when every new test was verified red-on-fix-removal.",
           ].join("\n"),
         );

@@ -38,16 +38,11 @@ Agent 在完成任何代码修改、Bug 修复、新功能实现或重构后，�
 
 ## 终端命令规则
 
-1. **超时监控**：所有命令设置合理超时，检测并处理无响应进程
-2. **预检环境**：执行前检查代理状态、网络连通性及应用影响，必要时提醒手动干预
-3. **校验容错**：校验命令语法与参数；失败时进行错误处理与恢复
-4. **性能反馈**：优化慢速命令（如使用镜像源），长操作显示进度
-5. **持续增强**：评估并改进执行框架，处理意外边缘情况
-6. **超时基线**：vitest 冷跑预留 ≥300s；`check:changed` 通常约 150s，但 `src/test-setup.ts` 等共享 setup 变更会让 `vitest related` fan-out 到 500+ 文件（约 10–13 min），此时超时设 **1800s**；修复循环可先 `--skip-tests` + 定向测试，最终快照再跑全量。长命令一律显式设 timeout，不依赖默认 120s。
-7. **安装源回退**：`pnpm install` 遇网络错误（`error 23` / `ECONNRESET`）时加 `--registry=https://registry.npmmirror.com` 重试
-8. **退出码判断**：长命令 / 测试不要用 `Select-Object` 等管道判断结果（管道会吞掉原命令退出码）；重定向到文件后读 tail，并用 `$LASTEXITCODE` 判定成败
-9. **文件操作走专用工具**：列目录用 `glob`、读文件用 `read`、文本检索用 `grep`、写文件用 `write`/`edit`；`Get-Content`、`Select-String`、`Get-ChildItem -Recurse` 会被 shell 规则拒绝并中断命令
-10. **编辑锚点**：`edit` 用短唯一锚点；大块 JSX/Rust/转义文本分步小改，勿整块复制。
+1. **超时基线**：vitest 冷跑预留 ≥300s；`check:changed` 通常约 150s，但 `src/test-setup.ts` 等共享 setup 变更会让 `vitest related` fan-out 到 500+ 文件（约 10–13 min），此时超时设 **1800s**；修复循环可先 `--skip-tests` + 定向测试，最终快照再跑全量。长命令一律显式设 timeout，不依赖默认 120s。
+2. **安装源回退**：`pnpm install` 遇网络错误（`error 23` / `ECONNRESET`）时加 `--registry=https://registry.npmmirror.com` 重试。
+3. **退出码判断**：长命令 / 测试不要用 `Select-Object` 等管道判断结果（管道会吞掉原命令退出码）；重定向到文件后读 tail，并用 `$LASTEXITCODE` 判定成败。
+4. **文件操作走专用工具**：列目录用 `glob`、读文件用 `read`、文本检索用 `grep`、写文件用 `write`/`edit`；`Get-Content`、`Select-String`、`Get-ChildItem -Recurse` 会被 shell 规则拒绝并中断命令。
+5. **编辑锚点**：`edit` 用短唯一锚点；大块 JSX/Rust/转义文本分步小改，勿整块复制。
 
 ## 代码修改规则
 
@@ -163,15 +158,7 @@ Agent 在完成任何代码修改、Bug 修复、新功能实现或重构后，�
 
 ## 磁盘清理与 target 治理
 
-构建产物由 `.cargo/config.toml` 统一治理（第三方依赖 `debug=1`，自有 crate 白名单 `debug=2`）。遵循以下规范：
-
-1. 收尾流程（`root-cause-to-close` P6 清理阶段）执行 `pwsh -NoProfile -File "adlo\.cargo\clean-target.ps1" -WhatIf` 干跑检查
-2. 空间阈值触发全量清理：`target/debug` 超 30 GB → 执行 `clean-target.ps1` 全量 `cargo clean`（不按时间窗口判断）
-3. 手动全清使用 `cargo clean`（或 `cargo prune` 别名 = `clean`）
-4. **dev 状态不随构建清理**：实例 DB / WebView2 profile / locator 在 `adlo/.adl-instance/`（gitignored），`cargo clean` 不碰它；旧工作树的 `target/adl-instance/` 会在清理时迁移。要连状态一起删必须显式 `clean-target.ps1 -IncludeInstanceState`
-5. **跨工作树**：`pnpm --dir adlo run worktree:disk` 报告各槽体积、`cleaned`（距上次清理）与会话占用（默认只扫描 `target/`，`node_modules` / `.adl-instance` 仅在 `--include-node-modules` / `--include-instance-state` 时测量，未测量显示 `—`），`-- --only <branch,…> --clean` 只清点名的树（默认只删 `target`；`--include-node-modules` / `--include-instance-state` 才连依赖与 dev 状态；locked dev image 或他人**非 stale** active claim 跳过，stale claim 只打印 NOTE 并被忽略；`--force` 需用户明确批准；`--dry-run` 不扫描大小只打印待删目录名；其余开关见 `-- --help`；清理事件写入 `adlo/.adl-instance/clean-events.jsonl`）；注册表维护用 `worktree:sessions -- --reap`（默认 24h，stale active → paused，并顺带 purge 30 天前的已关闭条目）；stale 他人 claim 不阻塞 `worktree:env`、`worktree:session claim/check` 与磁盘清理，但不擅自修改他人注册表文件
-
-> 上述清理均为**永久删除**：`cargo clean` / `clean-target.ps1` 直接物理删除构建产物，**不进入回收站/垃圾箱**，无需清空回收站。
+构建产物由 `.cargo/config.toml` 统一治理。P6 收尾用 `clean-target.ps1 -WhatIf` 干跑；`target/debug` 超 30 GB 才全量清理；dev 实例状态在 `adlo/.adl-instance/`，`cargo clean` 不碰它（要连状态删需显式 `-IncludeInstanceState`）。完整规则与 `worktree:disk` / `worktree:sessions` 开关见 [adlo/AGENTS.md](../../adlo/AGENTS.md#磁盘空间管理)；所有清理均为**永久删除**。
 
 ## 相关文件
 

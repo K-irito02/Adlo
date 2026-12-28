@@ -11,7 +11,9 @@ import {
   formatLineRange,
   hasExecutedTestFailure,
   isTestLikePath,
+  normalizeTestNamePattern,
   parseAckBatchCases,
+  parseAckManualCases,
   parseArgs,
   parseDiffHunks,
   parseRevertHunkSpec,
@@ -197,6 +199,49 @@ test("parses and dedupes tests-ack cases while skipping title-only renames", () 
   assert.equal(isTestLikePath("adlo/frontend/src/a.ts"), false);
   assert.equal(isTestLikePath("adlo/crates/pty/tests/conpty_passthrough.rs"), true);
   assert.equal(isTestLikePath("adlo/crates/pty/src/session_manager.rs"), false);
+});
+
+test("skips manual-red-proof ack lines in batch mode while keeping them ackable", () => {
+  const ack = [
+    "- [x] adlo/frontend/src/a.test.ts::manual case — manual-red-proof：修复前工作树实跑变红（Tests 1 failed）",
+    "- [ ] adlo/frontend/src/b.test.ts::auto case — 待填",
+  ].join("\n");
+  assert.deepEqual(parseAckBatchCases(ack), [
+    { test: "adlo/frontend/src/b.test.ts", name: "auto case" },
+  ]);
+  assert.deepEqual(parseAckManualCases(ack), [
+    {
+      test: "adlo/frontend/src/a.test.ts",
+      name: "manual case",
+      evidence: "manual-red-proof：修复前工作树实跑变红（Tests 1 failed）",
+    },
+  ]);
+
+  const dir = mkdtempSync(join(tmpdir(), "adl-red-proof-manual-"));
+  try {
+    const ackPath = join(dir, "tests-ack-r1-rev1.md");
+    writeFileSync(ackPath, ack, "utf8");
+    writeFileSync(
+      join(dir, "manifest-r1-rev1.md"),
+      "## Scope ownership\n\n### a (4)\n- adlo/frontend/src/a.ts\n- adlo/frontend/src/a.test.ts\n- adlo/frontend/src/b.ts\n- adlo/frontend/src/b.test.ts\n",
+      "utf8",
+    );
+    const plan = buildBatchPlanFromAck({ ackPath });
+    assert.equal(plan.cases.length, 1);
+    assert.equal(plan.manualSkipped.length, 1);
+    assert.equal(plan.manualSkipped[0].name, "manual case");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("normalizes printf placeholders for parameterized vitest -t filters", () => {
+  assert.equal(normalizeTestNamePattern("plain (case)"), "plain (case)");
+  assert.equal(normalizeTestNamePattern("keeps %s tile (a)"), "keeps .* tile \\(a\\)");
+  const frontend = resolveTestTarget("adlo/frontend/vite.config.ts");
+  const call = buildTestInvocation(frontend, { name: "keeps %s tile (a)" });
+  assert.ok(call.args.includes("-t"));
+  assert.equal(call.args.at(-1), "keeps .* tile \\(a\\)");
 });
 
 test("builds a batch plan from tests-ack, manifest scope and state base", () => {

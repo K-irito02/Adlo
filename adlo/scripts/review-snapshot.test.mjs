@@ -126,6 +126,46 @@ test("extracts inline and folded test titles from added lines", () => {
   assert.deepEqual(titles, ["inline title", "folded title", "each title"]);
 });
 
+test("extracts parameterized it.each/test.each titles across multi-line tables", () => {
+  const titles = extractTestTitles([
+    "  it.each([",
+    "    ['black', 0],",
+    "    ['light gray', 240],",
+    "  ])('WebGL2 treats equal-channel %s emoji pixels as color tiles', (_name, channel) => {",
+    "  test.each([['a', 1]])('single-line table %s', () => {",
+    "  it.each([1])(",
+    "    'folded each title',",
+    "    () => {",
+    "  });",
+  ]);
+  assert.deepEqual(titles, [
+    "WebGL2 treats equal-channel %s emoji pixels as color tiles",
+    "single-line table %s",
+    "folded each title",
+  ]);
+});
+
+test("collectNewTests includes parameterized cases from multi-line tables", () => {
+  const dir = mkdtempSync(join(tmpdir(), "adl-review-param-tests-"));
+  try {
+    const file = "param.test.ts";
+    writeFileSync(
+      join(dir, `${safeSnapshotName(file)}-r1-rev1.diff`),
+      [
+        "+++ b/param.test.ts",
+        "+  it.each([",
+        "+    ['black', 0],",
+        "+  ])('keeps %s tile', () => {",
+        "+  });",
+      ].join("\n"),
+    );
+    const result = collectNewTests([file], dir, "r1", 1);
+    assert.deepEqual(result.cases, [{ file, name: "keeps %s tile" }]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("extracts Rust #[test]/#[tokio::test] function names and collects them in new tests", () => {
   assert.deepEqual(
     extractRustTestNames([

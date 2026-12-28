@@ -10,16 +10,7 @@ alwaysApply: false
 
 ## 结束验收流程
 
-代码变更后的完整验收流程定义见 [mandatory-testing.md](./mandatory-testing.md) — **结束验收流程（强制红绿测试）**。
-
-该文档是质量保障的核心入口，包含：
-- 触发条件与自动触发机制
-- 变更层级与测试范围（L1/L2/L3）
-- 测试材料管理与自动生成规则
-- 验收执行步骤与命令顺序
-- ESLint/Prettier/Clippy/rustfmt 修复流程与约束
-- 覆盖率收集
-- 结果处理与失败升级机制
+代码变更后的自动验收入口与层级划分见 [mandatory-testing.md](./mandatory-testing.md)（触发条件、L1/L2/L3、测试材料与禁止行为）；本文是验收执行步骤、命令、修复约束、失败处理与测试补充约定的唯一真源。
 
 ## 合并前必检
 
@@ -104,7 +95,64 @@ alwaysApply: false
 - [ ] 行为回归：关键用户路径无退化
 - [ ] 双端一致性：Tauri 桌面和浏览器模式下功能一致
 
-> 完整验收流程（触发条件、层级划分、修复约束）见 [mandatory-testing.md](./mandatory-testing.md)。
+> 触发条件与层级划分见 [mandatory-testing.md](./mandatory-testing.md)；命令、修复约束与失败处理以本文为准。
+
+## 验收执行流程
+
+按依赖关系先轻量后重量，前后端可并行：
+
+```
+步骤 1（并行）：
+├── 前端组：① ESLint 检测并修复 lint:fix ② Prettier 格式化 format ③ TypeScript 类型检查 typecheck
+└── 后端组（Rust）：① rustfmt 格式化 ② pnpm run cargo:clippy --fix ③ pnpm run cargo:check
+步骤 2（并行）：前端 pnpm --dir frontend run test；Rust pnpm run cargo:test
+步骤 3（可选）：前端 coverage；Rust cargo llvm-cov --workspace（仅收集，不设硬性门禁）
+```
+
+日常无需全量测试，只跑受影响部分；全量执行前必须取得用户批准（见上文「执行范围」）。命令清单见 [commands.md](./commands.md#测试命令)。
+
+### 修复约束
+
+ESLint/Clippy 的 `--fix` 自动修复和人工修复必须：不破坏现有功能与 UI/UX；修复前评估涉及模块与依赖；是经充分论证的正向改进（性能、安全、可维护性或体验）；只修工具报告的问题，不做无关代码变更；修复后重跑类型检查和测试确认无回归。
+
+### 结果处理
+
+失败时：记录失败步骤/错误/用例名 → 区分实现 bug 与测试过时 → 按修复约束修复 → 从步骤 1 重新执行完整流程 → 修复尝试 3 次仍失败向用户报告并等待指示。
+
+### Flaky Test 处理
+
+| 判定 | 处理 |
+| --- | --- |
+| 连续运行 5 次，偶发失败 ≤ 2 次 | 标记为 flaky，记录日志，不阻塞验收 |
+| 连续运行 5 次，失败 > 2 次 | 视为真实失败，按失败流程处理 |
+| 已知 flaky test | 登记到 `adlo/frontend/scripts/flaky-tests.json`；`pnpm --dir frontend run test:flaky` 单独运行，`check:changed` 自动加 `--exclude` |
+
+### 覆盖率收集
+
+前端 `@vitest/coverage-v8`（lcov + text）、Rust `cargo llvm-cov`（lcov + html），仅参考，不设硬性门禁。
+
+## 测试用例强度与变异自检
+
+| 场景 | 最低强度 |
+| --- | --- |
+| 计时 / 防闪烁（延迟、最短展示、去抖） | 用 fake timers 跨过阈值两侧断言；断言「不应出现」时也越过阈值再断 |
+| 资源生命周期（缓存淘汰、worker、object URL） | 断言 dispose/destroy 被调用；覆盖组件已卸载 / 已被新请求取代的路径 |
+| 缓存命中 | 同时断言「未重复解析/渲染」且「越过延迟窗口后仍无加载占位」 |
+| 仅 DOM 的交互（双击、触屏、焦点） | 用事件级别测试（必要时自造 `pointerType`），不只测回调 |
+| 回归修复 | 以修复前代码/数据形态作输入，先在修复前确认变红；不预置修复后的状态 |
+| 分支切换 / 竞态 | 模拟旧请求晚于新文档返回，断言旧结果不落到新视图 |
+
+新增或修改行为/UI 用例后先自做变异：删除或反转被测实现/关键分支，运行用例确认变红（可用 `test:mutation`，见 [commands.md](./commands.md)）；同一断言多处重复时保留一处。
+
+## 测试补充约定
+
+- **异步拉取后读 store**：effect/action 先 `await` 拉取再读 store 时，必须有冷启动用例（store 初始为空，拉取后断言后续使用新数据）；只有「store 已有数据」的温路径不算覆盖。
+- **Store 测试状态种子**：从真实 `useAppStore` 入口读写；不要照抄旧测试的 `as unknown as UISlice`（`check-no-new-any` 拦新增行），局部状态用 `satisfies Partial<StoreState>`。
+- **Portal 组件测试**：`createPortal` 挂载的对话框/菜单/Toast 从 `document.body` 查，不用 `render()` 的 `container`。
+- **询问机制**：需要外部服务/API mock、复杂业务数据编排、无法从现有类型推断测试数据时询问用户，不自行生成。
+- **测试临时目录隔离**：测试创建的临时目录必须进程唯一（`uuid` 或 `std::process::id()` + 计数器）；禁止固定名目录，`check-source-hygiene` 对新增行给出 warning。
+- **异步渲染与行为就绪**：内容就绪用 `findByText` / `findByRole`；行为就绪必须等焦点进入、按钮启用或 store 状态落定；单文件绿、全量红时先查此竞态。
+- **设置卡片行律收边锁**：行律契约要求测量尺、portal 挂载点等非行空 div 不得出现在卡片内末位；结构测试锁定 `card.lastElementChild` 即末行本身（例 `HarnessVersionCard.structure.test.tsx`）。
 
 ## 注意事项
 

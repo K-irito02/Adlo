@@ -122,8 +122,24 @@ Invoke-RestMethod http://127.0.0.1:9222/json
 | Tooltip 方案（自定义组件/原生 `title`）双端一致检查 | 两模式一致                                                |
 | 终端主题同步 / 空状态按钮组                         | 两模式一致                                                |
 
+## jsdom 与真实浏览器的断言边界
+
+`jsdom` 不实现浏览器的焦点修正与布局引擎，以下断言在 jsdom 中「恒真/恒假」，会形成假信心：
+
+| 断言类型 | jsdom 表现 | 真实浏览器（Chromium/WebView2） |
+| --- | --- | --- |
+| 元素 `disabled` 后焦点去向 | 焦点仍停留在元素上 | 焦点被移到 `<body>`（模态框外） |
+| `dialog.contains(document.activeElement)` | 恒真（不会失焦） | `disabled` 后恒假 |
+| `Tab` 是否逃出模态框 | 无焦点遍历顺序语义 | 按可聚焦元素集合真实遍历 |
+| `pointer-events: none` / `opacity` 计算值 | 需真实样式表加载 | 需把 `styles/index.css` 全量注入 |
+
+1. **焦点/键盘可达性/模态框契约**类断言必须在真实 Chromium 中验证（Playwright，`channel: msedge` 与 WebView2 同引擎）；jsdom 只用于锁属性存在与否与逻辑分支。
+2. 真实浏览器验证时注入**完整** `styles/index.css`（缺某个 region 文件会因 `z-index`/定位缺失误报），用 esbuild/vite 打包真实组件而非重写简化版。
+3. 结论必须附实测输出（`activeElement` 等计算值），不得仅凭 jsdom 通过宣称无障碍正确；需要不可重复点击时用 `aria-disabled` + `pointer-events: none`。
+
 ## 相关文件
 
 - [mandatory-testing.md](./mandatory-testing.md)
+- [quality-gates.md](./quality-gates.md)
 - [design-system.md](./design-system.md)
 - 技能 `desktop-e2e-wdio`（`adlo/e2e/` 的自动化冒烟）

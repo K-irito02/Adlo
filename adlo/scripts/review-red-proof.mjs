@@ -169,10 +169,12 @@ function normalizeRepoPath(file) {
   return String(file).replace(/\\/g, "/");
 }
 
-/** Parse `- [x] file::test title — evidence` lines into batch test cases. */
-export function parseAckBatchCases(ackText) {
+const MANUAL_RED_PROOF_MARKER = /manual-red-proof/i;
+
+function collectAckCases(ackText) {
   const seen = new Set();
-  const cases = [];
+  const actionable = [];
+  const manual = [];
   for (const line of String(ackText ?? "").split(/\r?\n/)) {
     const parsed = parseTestsAckLine(line);
     if (!parsed || /既有用例仅改名/.test(parsed.evidence)) {
@@ -189,9 +191,23 @@ export function parseAckBatchCases(ackText) {
       continue;
     }
     seen.add(dedupeKey);
-    cases.push({ test, name });
+    if (MANUAL_RED_PROOF_MARKER.test(parsed.evidence)) {
+      manual.push({ test, name, evidence: parsed.evidence });
+    } else {
+      actionable.push({ test, name });
+    }
   }
-  return cases;
+  return { actionable, manual };
+}
+
+/** Parse `- [x] file::test title — evidence` lines into actionable batch test cases. */
+export function parseAckBatchCases(ackText) {
+  return collectAckCases(ackText).actionable;
+}
+
+/** Parse ack lines explicitly marked `manual-red-proof` (intermediate-worktree regressions). */
+export function parseAckManualCases(ackText) {
+  return collectAckCases(ackText).manual;
 }
 
 /**
@@ -281,8 +297,8 @@ export function buildBatchPlanFromAck({
   const phase = nameMatch[1];
   const rev = Number(nameMatch[2]);
   const outDir = path.dirname(resolvedAck);
-  const cases = parseAckBatchCases(text);
-  if (cases.length === 0) {
+  const { actionable: cases, manual: manualSkipped } = collectAckCases(text);
+  if (cases.length === 0 && manualSkipped.length === 0) {
     throw new Error(`no actionable test cases found in ${resolvedAck}`);
   }
 
@@ -349,6 +365,7 @@ export function buildBatchPlanFromAck({
   });
   return {
     cases: planned,
+    manualSkipped,
     base,
     phase,
     rev,
@@ -439,6 +456,23 @@ function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/**
+ * Vitest `-t` is a regex against runtime test names. Parameterized titles keep
+ * printf placeholders (`%s` / `%d` / …) in source but expand at runtime, so turn
+ * each placeholder into `.*` and escape literal regex characters.
+ */
+export function normalizeTestNamePattern(name) {
+  const raw = String(name);
+  const placeholder = /%(?:[sdifjo#])|\$\w+/;
+  if (!placeholder.test(raw)) {
+    return raw;
+  }
+  return raw
+    .split(/(%(?:[sdifjo#])|\$\w+)/g)
+    .map((part) => (placeholder.test(part) ? ".*" : escapeRegExp(part)))
+    .join("");
+}
+
 /** Build the isolated-copy runner command for a resolved test target. */
 export function buildTestInvocation(target, { name = null } = {}) {
   if (target.kind === "frontend") {
@@ -449,7 +483,7 @@ export function buildTestInvocation(target, { name = null } = {}) {
       "--silent=passed-only",
       target.file,
     ];
-    if (name) args.push("-t", name);
+    if (name) args.push("-t", normalizeTestNamePattern(name));
     return { command: process.execPath, args, cwdKey: "tempFrontend" };
   }
   if (target.kind === "rust") {
@@ -921,8 +955,8 @@ function main() {
         "       node scripts/review-red-proof.mjs --from-tests-ack <tests-ack-r1-revN.md> [--revert <file> | --revert-hunk <file>:<selector>] [--base <ref>] [--record-ack]",
         "  Runs a frontend vitest test (adlo/frontend/**), a node test file (adlo/scripts/**/*.test.mjs), or a Rust test (adlo/crates/** or adlo/src-tauri/**/*.rs)",
         "  in an isolated temp copy with selected source files/hunks reverted to --base (default HEAD); requires it to fail (RED). The live worktree is not modified.",
-        "  --from-tests-ack batches every test case in the ack; without explicit revert flags it reverts non-test files from the same manifest scope.",
-        "  --record-ack writes PASS evidence back into unchecked ack lines (manually checked lines are preserved).",
+        "  --from-tests-ack batches every test case in the ack; lines marked `manual-red-proof` are skipped for review-agent verification.",
+        "  Without explicit revert flags, batch mode reverts non-test files from the same manifest scope; --record-ack writes PASS evidence back into unchecked ack lines (manually checked lines are preserved).",
       ].join("\n"),
     );
     return;
@@ -942,8 +976,9 @@ function main() {
         reverts: options.reverts,
         revertHunks: options.revertHunks,
       });
+      const manualCount = plan.manualSkipped.length;
       console.log(
-        `[review:red-proof] batch ${plan.cases.length} case(s) from ${path.relative(REPO_ROOT, plan.ackPath)} (base=${plan.base})`,
+        `[review:red-proof] batch ${plan.cases.length} case(s)${manualCount ? ` (+${manualCount} manual-red-proof skipped)` : ""} from ${path.relative(REPO_ROOT, plan.ackPath)} (base=${plan.base})`,
       );
       let passed = 0;
       let failed = 0;
@@ -998,7 +1033,7 @@ function main() {
         );
       }
       console.log(
-        `[review:red-proof] batch summary: ${passed} PASS, ${failed} FAIL, ${errors} ERROR (base=${plan.base})`,
+        `[review:red-proof] batch summary: ${passed} PASS, ${failed} FAIL, ${errors} ERROR${manualCount ? `, ${manualCount} manual-skipped` : ""} (base=${plan.base})`,
       );
       if (failed > 0 || errors > 0) {
         process.exitCode = 1;

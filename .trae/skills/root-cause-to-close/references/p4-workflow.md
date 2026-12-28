@@ -27,7 +27,7 @@
    - **未跟踪文件：** 脚本已 `git add -N`；手工执行必须先做，否则快照漏审。
    - **临时文件守卫：** 未跟踪的纯数字名 / `.tmp/.log/.out/.bak` 会被拒绝；临时脚本 / 输出放 `$env:TEMP` 或 `.review-diffs/tmp/`；确需纳入用 `--allow-untracked`。
    - **绝对断言门控：** 新增注释含「必然 / 永远 / always / never…」会生成 `claims-<phase>-rev<N>.md` + `claims-ack-<phase>-rev<N>.md`；逐条标 `[x]` 并写证据 / 降级措辞后脚本才放行。`--allow-claims` 只在每条断言都已由代码 / 测试证明时使用。
-   - **新用例门控：** 见简报 §1（`tests-ack-…`）。填 ack 前先跑 `pnpm --dir adlo run review:red-proof -- --from-tests-ack <out>/tests-ack-<phase>-rev<N>.md` 批量验证（默认按同目录 manifest 的 scope 自动回退同语言非测试源文件、base 取 state JSON；Rust 内联测试与生产代码同文件时需显式 `--revert-hunk`）；也可单条 `--test <test-file> --revert <source-file>` 或 `--revert-hunk <file>:<hunk|start-end>` 验证回退后 RED。脚本覆盖前端 vitest、Node 测试与 Rust `cargo test`，在隔离临时副本中运行，不改活工作树（默认输出只含摘要与 reverted line ranges，`--verbose` 看逐文件 diff 名）。RED 必须来自真实失败断言：`Tests no tests`、`Failed to resolve import`、Rust 编译错误等收集/依赖错误会判为非 RED（若复现工具环境问题，先修工具再重跑）。
+   - **新用例门控：** 见简报 §1（`tests-ack-…`）。填 ack 前先跑 `pnpm --dir adlo run review:red-proof -- --from-tests-ack <out>/tests-ack-<phase>-rev<N>.md` 批量验证（默认按同目录 manifest 的 scope 自动回退同语言非测试源文件、base 取 state JSON；Rust 内联测试与生产代码同文件时需显式 `--revert-hunk`）；也可单条 `--test <test-file> --revert <source-file>` 或 `--revert-hunk <file>:<hunk|start-end>` 验证回退后 RED。脚本覆盖前端 vitest、Node 测试与 Rust `cargo test`，在隔离临时副本中运行，不改活工作树（默认输出只含摘要与 reverted line ranges，`--verbose` 看逐文件 diff 名）。多行 `it.each`/`test.each` 参数化用例按模板标题（含 `%s` 等占位符）收录，`-t` 过滤会自动把占位符转成 `.*`；修复前工作树中间态回归无法回退 base 复现时，在 ack evidence 写 `manual-red-proof：<删掉哪行 + 修复前实跑断言>`，批量脚本跳过该行并由审查代理核对。RED 必须来自真实失败断言：`Tests no tests`、`Failed to resolve import`、Rust 编译错误等收集/依赖错误会判为非 RED（若复现工具环境问题，先修工具再重跑）。
 3. 子代理只读快照；终端 `git diff` 由主代理执行。每轮修复后 rev 递增并重生成**该阶段最新快照**；门控只校验每个文件在本阶段的最新 rev（历史 rev 无需重生）。复审看最新完整 diff（不看增量、不复用旧快照）。派发时给 `manifest-<phase>-rev<N>.md` 路径。
    - **目录消失降级：** 若 `.review-diffs/` 生成后消失（观察到的环境清理/同步现象），不要重复生成覆盖证据；改用 `--out "$env:TEMP\opencode\review-diffs-<phase>-rev<N>"` 生成稳定快照，报告同目录，`check-review-gate` / `archive-review-reports` 传 `--dir <该目录>`，并在进度文件记录实际目录与现象。
 
@@ -35,7 +35,7 @@
 
 1. 每个新增 / 修改用例的标题逐词核对断言；标题承诺的行为至少有一个会失败的断言。默认值 / 开关变更覆盖初始值、持久化 fallback（缺键 / 脏值）、显式持久化 `true` / `false` 与 UI 开关双向断言，不只测单侧。
 2. 接线 / 委托类修复有用例覆盖调用点，不只测纯函数；共享 helper 要让 provider / 闭包委托测试确认 reporter、参数实际透传。
-3. 新增注释只描述代码能证明的事实，不把意图写成事实；新增错误 / 取消 / 回退类型的注释逐个提前返回分支核对（例如 `cancelled` / `integrity_failed` 不能写成「耗尽全部候选源」这类绝对范围）。
+3. 新增注释只描述代码能证明的事实，不把意图写成事实；新增错误 / 取消 / 回退类型的注释逐个提前返回分支核对（例如 `cancelled` / `integrity_failed` 不能写成「耗尽全部候选源」这类绝对范围）。被修改函数 / 组件的既有 JSDoc 与相邻注释也逐句对照最终行为，不只看新增行。
 4. 用户可见文案承诺的行为已在本轮双端落地。
 5. 行为上限 / 过滤条件 / 托管环境策略变更：已回扫代码注释、i18n 帮助文案、测试标题/夹具与 ADR/GLOSSARY；旧措辞已登记到 `adlo/scripts/check-stale-terms.mjs` 的 `STALE_TERMS`（代码树自动拦截）；文档类漂移已记入 P5 台账。
 
