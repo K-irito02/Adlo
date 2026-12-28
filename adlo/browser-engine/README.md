@@ -16,6 +16,15 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
 - Optional dependency feature `cef` pins `cef = "=158.1.0"` and
   `cef-dll-sys = "=158.1.0"`; default build compiles without CEF.
 
+## Build prerequisites for the `cef` feature
+
+`cargo check -p adlo-browser-engine --features cef` compiles `cef-dll-sys`,
+which requires **CMake (>= 3.19)**, **Ninja**, the MSVC toolchain and the pinned
+CEF `158.0.7` binary distribution (`CEF_PATH` or the cache populated by
+`browser-engine:fetch-cef`). Without CMake and Ninja the build fails inside
+`cef-dll-sys`'s build script (`cmake` program not found). The default build
+(the wrapper skeleton, protocol and local socket handshake) does not need CMake.
+
 ## Next steps
 
 1. Port the CEF OSR host loop (CEF initialize/launch, browser/tab lifecycle,
