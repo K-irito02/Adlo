@@ -1269,11 +1269,8 @@ impl DownloadManager {
             "[ADL-DL] pause_download: pre-pause state snapshot"
         );
 
-        // Query the native operation state FIRST (a CanPause()-equivalent check —
-        // WebView2 has no CanPause() API). Never report "paused" for a transfer
-        // that has already completed: mark it completed instead, matching
-        // Chrome/Edge which transition a just-finished download straight to
-        // "Complete".
+        // Query the stored operation state first; after WebView2 removal no live
+        // native operation exists, so only completed/interrupted records short-circuit.
         match self.native_operation_state(&url) {
             NativeDownloadState::Completed => {
                 tracing::info!(
@@ -1292,27 +1289,19 @@ impl DownloadManager {
                 );
                 return Err("Download is already interrupted and cannot be paused".to_string());
             },
-            NativeDownloadState::InProgress => {
-                // Proceed to native Pause() below.
-            },
+            NativeDownloadState::InProgress => {},
             NativeDownloadState::Unknown => {
                 tracing::warn!(
                     id = %id,
                     url = %url,
-                    "[ADL-DL] pause_download: native operation state unknown; attempting native Pause()"
+                    "[ADL-DL] pause_download: no live native operation; recording DB pause"
                 );
             },
         }
 
-        // A download whose server does not support HTTP Range requests cannot
-        // actually be paused by WebView2: calling Pause() corrupts the operation
-        // (the transfer keeps running but the op never reaches `Completed`, and
-        // WebView2 deletes the file when the webview/app shuts down — the "file
-        // vanished after close" bug). When the server is confirmed non-resumable
-        // (resumability == Some(false)), cancel the download and clean up the temp
-        // file so the user can restart cleanly. If resumability has not been probed
-        // yet (None), fall back to a cosmetic pause — the transfer continues and
-        // completes normally, preserving the file.
+        // A non-resumable server cannot resume from a byte offset; mark the
+        // record paused and remove the partial temp file so the user can restart
+        // cleanly. If resumability is unknown, keep a cosmetic pause record.
         if self.resumability(&url) == Some(false) {
             tracing::info!(
                 id = %id,
@@ -1362,13 +1351,8 @@ impl DownloadManager {
             return Ok(DownloadStatus::Paused);
         }
 
-        // Mark the DB as paused BEFORE calling native Pause(): the native
-        // Pause() fires a spurious `finished(success=false)` state change, and if
-        // that event is dispatched before we write `paused` here, the download
-        // would be misclassified as failed and its resume handle dropped. With
-        // the DB written first, the finished handler always sees `Paused` and
-        // ignores the spurious interrupt (mirrors cancel_download's DB-first
-        // order).
+        // Persist the paused state before any follow-up state query so a racing
+        // completion cannot be misclassified as failed.
         let conn = self.db.conn().map_err(|e| e.to_string())?;
         conn.execute(
             "UPDATE download_history SET status = ?1, interrupt_reason = ?2 WHERE id = ?3",
@@ -1376,12 +1360,8 @@ impl DownloadManager {
         )
         .map_err(|e| format!("Failed to pause download: {}", e))?;
 
-        // No native WebView2 operation exists after the WebView2 removal; the
-        // DB status above is the pause record until CEF download parity lands.
-        // Double-check the native state again: a very
-        // fast transfer can finish between the state check above and Pause()
-        // returning Ok, in which case WebView2 still reports Completed — reflect
-        // that truth instead of lying with "paused".
+        // The DB status above is the pause record; double-check the stored state
+        // in case a very fast transfer completed in between.
         match self.native_operation_state(&url) {
             NativeDownloadState::Completed => {
                 tracing::info!(
@@ -1400,10 +1380,10 @@ impl DownloadManager {
         Ok(DownloadStatus::Paused)
     }
 
-    /// Resume an interrupted download. Follows Chrome/Edge's design:
+    /// Resume an interrupted download:
     /// 1. Check ResumeMode to determine if resume is possible
-    /// 2. Try WebView2's native Resume() first
-    /// 3. If that fails, fall back to HTTP Range-based resume using reqwest
+    /// 2. Restart non-resumable downloads from offset 0
+    /// 3. Use HTTP Range-based resume via reqwest for resumable transfers
     /// 4. Enforce auto-resume limit (max 5 attempts)
     pub fn resume_download(&self, id: &str, app_handle: &tauri::AppHandle) -> Result<(), String> {
         let record = self.get_record(id)?;
@@ -1445,12 +1425,8 @@ impl DownloadManager {
             "[ADL-DL] resume_download: pre-resume state snapshot"
         );
 
-        // A download the user explicitly paused is resumed directly via the
-        // still-alive native WebView2 operation, which continues from the
-        // current byte offset. It needs no ETag/Last-Modified validator (those
-        // only matter for the unimplemented HTTP Range fallback) and is never
-        // subject to the auto-resume limit (which guards *automatic* retries,
-        // not explicit user actions).
+        // A download the user explicitly paused is resumed from its stored
+        // offset and is not subject to the automatic retry limit.
         let user_paused = record.status == DownloadStatus::Paused;
 
         // A NonResumablePaused download was paused by canceling the native
@@ -1480,12 +1456,8 @@ impl DownloadManager {
             return Ok(());
         }
 
-        // A cosmetic pause (non-resumable server) never paused the native engine:
-        // the transfer kept running. If it's still in progress there is nothing
-        // to resume — just restore the DB status and let it complete naturally.
-        // Calling native Resume() on a still-running op would only error. The
-        // decision is persisted in interrupt_reason so we don't re-derive it from
-        // the mutable resumability cache (which can flip after the probe).
+        // A cosmetic pause record can be restored to in_progress when its stored
+        // operation state still reports an active transfer.
         if record.interrupt_reason.as_deref() == Some("CosmeticPaused")
             && self.native_operation_state(&url) == NativeDownloadState::InProgress
         {
@@ -1528,12 +1500,8 @@ impl DownloadManager {
             "[ADL-DL] resume_download: determined resume mode"
         );
 
-        // Only `Invalid` changes the control flow — every other mode falls through
-        // to the native Resume() fast path. `resume_download` is only ever invoked
-        // by an explicit user action (the "Resume" button), which satisfies any
-        // "needs user action" mode. (Previously the User* branches wrongly
-        // reported "Auto-resume limit reached" for a user-paused download even
-        // when auto_resume_count was 0.)
+        // `Invalid` rejects the resume; every other mode proceeds through the
+        // HTTP Range resume path. The caller is an explicit user action.
         if resume_mode == ResumeMode::Invalid {
             return Err(
                 "Download cannot be resumed — the server may not support range requests, or the download was cancelled"
@@ -1541,9 +1509,7 @@ impl DownloadManager {
             );
         }
 
-        // HTTP Range-based resume (Chrome/Edge fallback)
-        // When the native WebView2 Resume() fails (e.g. operation handle lost)
-        // or is unavailable, fall back to reqwest-based HTTP Range resume.
+        // HTTP Range-based resume via reqwest.
         tracing::info!(
             id = %id,
             url = %url,

@@ -48,7 +48,7 @@ fn has_favicon(e: &SiteMetaCacheEntry) -> bool {
 }
 
 /// 无图标条目的补抓冷却（per cache key）：标题-only 条目在 `get` 缓存命中与显式
-/// 刷新时会各触发一次静默补抓；冷却避免同一会话对无图标站点反复创建 WebView。
+/// 刷新时各触发一次后台 HTTP 元数据补抓，冷却避免对同一站点反复请求。
 static FAVICON_LESS_REFETCH_COOLDOWN: std::sync::OnceLock<
     std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>,
 > = std::sync::OnceLock::new();
@@ -807,14 +807,13 @@ pub async fn browser_page_meta_get(
     if !force.unwrap_or(false) {
         if let Some(e) = svc.peek(&url) {
             // 退避期中的墓碑条目（从未成功过且仍在 next_retry_at 窗口）：不创建
-            // WebView，直接返回空 meta；不 emit——避免空 meta 广播清空前端镜像。
+            // 无 WebView2 浏览器路径，直接返回空 meta；不 emit——避免空 meta 广播清空前端镜像。
             if !silent_cache_hit(&e, &url) && silent_backoff_active(&e, now_ms()) {
                 return Ok(ipc(Ok(PageMeta { url: url.clone(), ..PageMeta::default() })));
             }
             if silent_cache_hit(&e, &url) {
-                // 标题-only 缓存（无任何图标）：命中仍即时返回，但后台补抓一次
-                // 静默渲染补上 favicon 并广播自愈。否则该 URL 的图标会永久停在
-                // 兜底首字母，只能靠用户手动「刷新网站图标与标题」。
+                // 标题-only 缓存（无任何图标）：命中仍即时返回，但后台通过 HTTP
+                // 元数据/图标下载补上 favicon 并广播自愈。
                 let needs_favicon_refetch = !has_favicon(&e);
                 let meta = PageMeta {
                     title: e.title,
@@ -1266,7 +1265,7 @@ fn spawn_meta_refetch(app: &tauri::AppHandle, url: String) {
 
 /// 惯例 favicon 兜底：抓取 `{origin}/favicon.ico` 并写入站点元数据缓存。
 ///
-/// 只在静默渲染完全没拿到图标时调用；下载失败（非图片 / 超时 / 404 / 超限）静默跳过。
+/// 只在 HTTP 元数据路径没拿到图标时调用；下载失败（非图片 / 超时 / 404 / 超限）静默跳过。
 /// 与预览端 `previewFetchPageMeta` 的 origin 惯例兜底同语义（双端一致）。
 fn spawn_convention_favicon(
     app: tauri::AppHandle,
@@ -1278,7 +1277,7 @@ fn spawn_convention_favicon(
         return;
     };
     let favicon_url = format!("{origin}/favicon.ico");
-    // 60s per-origin 冷却：避免同一站点被静默渲染/显式刷新反复探测惯例图标。
+    // 60s per-origin 冷却：避免同一站点被显式刷新/缓存补抓反复探测惯例图标。
     if !favicon_download_cooldown_check(&format!("convention:{favicon_url}")) {
         return;
     }
@@ -1353,7 +1352,7 @@ fn url_origin(url: &str) -> Option<String> {
     })
 }
 
-/// 后台补全 favicon data-URI（M2 共享入口）：`fetch_silent_meta`（静默渲染后）与
+/// 后台补全 favicon data-URI（M2 共享入口）：HTTP 元数据抓取与
 /// `browser_page_meta_get` 缓存命中缺 data-URI 的路径（重启后补全）共用。
 ///
 /// - 并发上限：`FAVICON_DOWNLOAD_SEM`（8 路）限制对 CDN 的并发连接。
