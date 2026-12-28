@@ -18,8 +18,8 @@
     "version": "158.0.7",
     "engine_revision": 77,
     "cef_build": "158.1.0",
-    "source": "",
-    "trust": "",
+    "source": "https://github.com/K-irito02/Adlo/releases/download/browser-engine-158.0.7-77/index.json",
+    "trust": "index",
     "sha256": null
   }
 }

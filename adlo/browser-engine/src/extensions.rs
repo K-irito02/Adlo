@@ -103,7 +103,7 @@ fn read_varint(data: &[u8], pos: &mut usize) -> Result<u64, String> {
 
 /// Validate CRX3 header structure: `Cr24` v3 + protobuf header carrying at
 /// least one RSA/ECDSA proof (`sha256_with_rsa`=1 / `sha256_with_ecdsa`=2)
-/// and `signed_header_data` (3).
+/// and `signed_header_data` (10000).
 pub fn parse_crx3_header(bytes: &[u8]) -> Result<Crx3Header, String> {
     let version = validate_crx_header(bytes)?;
     if version != 3 {
@@ -127,7 +127,7 @@ pub fn parse_crx3_header(bytes: &[u8]) -> Result<Crx3Header, String> {
         match field {
             1 => parsed.rsa_proofs += 1,
             2 => parsed.ecdsa_proofs += 1,
-            3 => parsed.has_signed_header_data = true,
+            10000 => parsed.has_signed_header_data = true,
             _ => {},
         }
         pos += len;
@@ -165,8 +165,20 @@ pub trait Crx3SignatureVerifier {
     fn verify(&self, public_key: &[u8], signature: &[u8], signed_header_data: &[u8]) -> bool;
 }
 
-/// Extract the first CRX3 RSA proof, verify its signature via `verifier`, and
-/// ensure `signed_header_data.crx_id` matches the public key derived id.
+const CRX3_SIGNED_DATA_PREFIX: &[u8] = b"CRX3 SignedData\0";
+
+fn crx3_id_from_crx_id(crx_id: &[u8]) -> String {
+    let mut id = String::with_capacity(32);
+    for byte in crx_id {
+        id.push((b'a' + (byte >> 4)) as char);
+        id.push((b'a' + (byte & 0x0f)) as char);
+    }
+    id
+}
+
+/// Extract the first CRX3 proof, verify its signature over
+/// `"CRX3 SignedData\0" || le32(len) || signed_header_data || archive`, and
+/// require `signed_header_data.crx_id` (16 bytes) to match the public key id.
 pub fn verify_crx3_with(
     bytes: &[u8],
     verifier: &impl Crx3SignatureVerifier,
@@ -185,34 +197,46 @@ pub fn verify_crx3_with(
         .find(|(field, _)| *field == 1)
         .map(|(_, payload)| *payload)
         .filter(|key| !key.is_empty())
-        .ok_or_else(|| "CRX3 RSA proof lacks public key".to_string())?;
+        .ok_or_else(|| "CRX3 proof lacks public key".to_string())?;
     let signature = proof_fields
         .iter()
         .find(|(field, _)| *field == 2)
         .map(|(_, payload)| *payload)
         .filter(|sig| !sig.is_empty())
-        .ok_or_else(|| "CRX3 RSA proof lacks signature".to_string())?;
+        .ok_or_else(|| "CRX3 proof lacks signature".to_string())?;
     let signed_payload = fields
         .iter()
-        .find(|(field, _)| *field == 3)
+        .find(|(field, _)| *field == 10000)
         .map(|(_, payload)| *payload)
         .ok_or_else(|| "CRX3 header lacks signed_header_data".to_string())?;
-    if !verifier.verify(public_key, signature, signed_payload) {
+    let archive = &bytes[12 + header_size..];
+    if archive.is_empty() {
+        return Err("CRX3 archive payload is empty".into());
+    }
+    let signed_len = u32::try_from(signed_payload.len())
+        .map_err(|_| "CRX3 signed_header_data is too large".to_string())?;
+    let mut signed_message = Vec::with_capacity(
+        CRX3_SIGNED_DATA_PREFIX.len() + 4 + signed_payload.len() + archive.len(),
+    );
+    signed_message.extend_from_slice(CRX3_SIGNED_DATA_PREFIX);
+    signed_message.extend_from_slice(&signed_len.to_le_bytes());
+    signed_message.extend_from_slice(signed_payload);
+    signed_message.extend_from_slice(archive);
+    if !verifier.verify(public_key, signature, &signed_message) {
         return Err("CRX3 signature verification failed".into());
     }
     let derived = extension_id_from_public_key(public_key);
     let signed_fields = protobuf_fields(signed_payload)?;
-    if let Some((_, crx_id)) = signed_fields.iter().find(|(field, _)| *field == 1) {
-        let crx_id_hex: String = crx_id.iter().map(|b| format!("{b:02x}")).collect();
-        if crx_id_hex.len() == 32 {
-            let mapped: String = crx_id_hex
-                .chars()
-                .map(|c| (b'a' + c.to_digit(16).unwrap_or(0) as u8) as char)
-                .collect();
-            if mapped != derived {
-                return Err("CRX3 crx_id does not match public key".into());
-            }
-        }
+    let crx_id = signed_fields
+        .iter()
+        .find(|(field, _)| *field == 1)
+        .map(|(_, payload)| *payload)
+        .ok_or_else(|| "CRX3 signed_header_data lacks crx_id".to_string())?;
+    if crx_id.len() != 16 {
+        return Err("CRX3 crx_id must be 16 bytes".into());
+    }
+    if crx3_id_from_crx_id(crx_id) != derived {
+        return Err("CRX3 crx_id does not match public key".into());
     }
     Ok(derived)
 }
@@ -462,19 +486,6 @@ pub fn unpack_crx_payload(bytes: &[u8], dest_dir: &std::path::Path) -> Result<()
     Ok(())
 }
 
-/// Backwards-compatible structural check (no crypto verifier attached).
-pub fn verify_crx3_identity(bytes: &[u8]) -> Result<String, String> {
-    verify_crx3_with(bytes, &AcceptStructuralProof)
-}
-
-struct AcceptStructuralProof;
-
-impl Crx3SignatureVerifier for AcceptStructuralProof {
-    fn verify(&self, _public_key: &[u8], _signature: &[u8], _signed_header_data: &[u8]) -> bool {
-        true
-    }
-}
-
 /// Validate an extension's requested permissions against the known allowlist.
 pub fn validate_permissions(permissions: &[String]) -> Result<(), String> {
     for permission in permissions {
@@ -588,30 +599,47 @@ mod tests {
         }
     }
 
-    fn crx3_with_header(header: &[u8]) -> Vec<u8> {
+    fn crx3_with_header_and_payload(header: &[u8], payload: &[u8]) -> Vec<u8> {
         let mut bytes = Vec::from(*b"Cr24");
         bytes.extend_from_slice(&3u32.to_le_bytes());
         bytes.extend_from_slice(&(header.len() as u32).to_le_bytes());
         bytes.extend_from_slice(header);
+        bytes.extend_from_slice(payload);
         bytes
     }
 
-    fn pb_bytes(field: u8, payload: &[u8]) -> Vec<u8> {
-        let mut out = vec![(field << 3) | 2];
-        let mut len = payload.len();
+    fn crx3_with_header(header: &[u8]) -> Vec<u8> {
+        crx3_with_header_and_payload(header, b"PK\x03\x04archive")
+    }
+
+    fn push_varint(out: &mut Vec<u8>, mut value: u64) {
         loop {
-            let mut byte = (len & 0x7f) as u8;
-            len >>= 7;
-            if len > 0 {
+            let mut byte = (value & 0x7f) as u8;
+            value >>= 7;
+            if value > 0 {
                 byte |= 0x80;
             }
             out.push(byte);
-            if len == 0 {
+            if value == 0 {
                 break;
             }
         }
+    }
+
+    fn pb_bytes(field: u64, payload: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        push_varint(&mut out, (field << 3) | 2);
+        push_varint(&mut out, payload.len() as u64);
         out.extend_from_slice(payload);
         out
+    }
+
+    fn crx3_signed_message(signed_header_data: &[u8], archive: &[u8]) -> Vec<u8> {
+        let mut message = Vec::from(*b"CRX3 SignedData\0");
+        message.extend_from_slice(&(signed_header_data.len() as u32).to_le_bytes());
+        message.extend_from_slice(signed_header_data);
+        message.extend_from_slice(archive);
+        message
     }
 
     #[test]
@@ -634,28 +662,51 @@ mod tests {
     }
 
     #[test]
-    fn crx3_identity_binds_public_key_and_crx_id() {
+    fn crx3_identity_binds_public_key_crx_id_and_signed_payload() {
         use sha2::{Digest, Sha256};
         let pubkey = b"hello";
         let derived = extension_id_from_public_key(pubkey);
         let digest = Sha256::digest(pubkey);
         let crx_id = &digest[..16];
+        let archive = b"PK\x03\x04archive";
+        let signed = pb_bytes(1, crx_id);
+        let message = crx3_signed_message(&signed, archive);
         let mut proof = pb_bytes(1, pubkey);
         proof.extend(pb_bytes(2, b"signature-bytes"));
         let mut header = pb_bytes(1, &proof);
-        let signed = pb_bytes(1, crx_id);
-        header.extend(pb_bytes(3, &signed));
-        let crx = crx3_with_header(&header);
-        assert_eq!(verify_crx3_identity(&crx).unwrap(), derived);
+        header.extend(pb_bytes(10000, &signed));
+        let crx = crx3_with_header_and_payload(&header, archive);
+        struct Deny;
+        impl Crx3SignatureVerifier for Deny {
+            fn verify(&self, _k: &[u8], _s: &[u8], _d: &[u8]) -> bool {
+                false
+            }
+        }
+        struct Allow(Vec<u8>);
+        impl Crx3SignatureVerifier for Allow {
+            fn verify(&self, _k: &[u8], _s: &[u8], signed_message: &[u8]) -> bool {
+                signed_message == self.0.as_slice()
+            }
+        }
+        let allow = Allow(message.clone());
+        assert!(verify_crx3_with(&crx, &Deny).is_err());
+        assert_eq!(verify_crx3_with(&crx, &allow).unwrap(), derived);
         // mismatched crx_id is rejected
         let mut bad_header = pb_bytes(1, &proof);
-        bad_header.extend(pb_bytes(3, &pb_bytes(1, &[0u8; 16])));
-        assert!(verify_crx3_identity(&crx3_with_header(&bad_header)).is_err());
+        bad_header.extend(pb_bytes(10000, &pb_bytes(1, &[0u8; 16])));
+        assert!(verify_crx3_with(&crx3_with_header(&bad_header), &allow).is_err());
+        // missing/short crx_id is rejected
+        let mut short_header = pb_bytes(1, &proof);
+        short_header.extend(pb_bytes(10000, &pb_bytes(2, b"x")));
+        assert!(verify_crx3_with(&crx3_with_header(&short_header), &allow).is_err());
         // missing signature is rejected
         let no_sig = pb_bytes(1, &pb_bytes(1, pubkey));
         let mut header2 = pb_bytes(1, &no_sig);
-        header2.extend(pb_bytes(3, &signed));
-        assert!(verify_crx3_identity(&crx3_with_header(&header2)).is_err());
+        header2.extend(pb_bytes(10000, &signed));
+        assert!(verify_crx3_with(&crx3_with_header(&header2), &allow).is_err());
+        // replaced archive payload is rejected
+        let tampered = crx3_with_header_and_payload(&header, b"PK\x03\x04tampered");
+        assert!(verify_crx3_with(&tampered, &allow).is_err());
 
         // Invalid SPKI/signature must be rejected by the production verifier.
         assert!(!RsaPkcs1Sha256Verifier.verify(b"not-der", b"not-sig", b"data"));
@@ -674,20 +725,6 @@ mod tests {
             assert!(EcdsaP256Sha256Verifier.verify(&public_key_der, sig.as_bytes(), payload));
             assert!(!EcdsaP256Sha256Verifier.verify(&public_key_der, sig.as_bytes(), b"tampered"));
         }
-        struct Deny;
-        impl Crx3SignatureVerifier for Deny {
-            fn verify(&self, _k: &[u8], _s: &[u8], _d: &[u8]) -> bool {
-                false
-            }
-        }
-        struct Allow;
-        impl Crx3SignatureVerifier for Allow {
-            fn verify(&self, _k: &[u8], _s: &[u8], _d: &[u8]) -> bool {
-                true
-            }
-        }
-        assert!(verify_crx3_with(&crx, &Deny).is_err());
-        assert_eq!(verify_crx3_with(&crx, &Allow).unwrap(), derived);
     }
 
     #[test]
@@ -701,14 +738,15 @@ mod tests {
         let public_key_der = verifying.to_public_key_der().unwrap().as_bytes().to_vec();
         let digest = Sha256::digest(&public_key_der);
         let crx_id = &digest[..16];
+        let archive = b"PK\x03\x04archive";
         let signed_header_data = pb_bytes(1, crx_id);
-        let sig: p256::ecdsa::DerSignature = signing.sign(&signed_header_data);
+        let message = crx3_signed_message(&signed_header_data, archive);
+        let sig: p256::ecdsa::DerSignature = signing.sign(&message);
         let mut proof = pb_bytes(1, &public_key_der);
         proof.extend(pb_bytes(2, sig.as_bytes()));
-        // ECDSA proof is field 2, signed_header_data is field 3.
         let mut header = pb_bytes(2, &proof);
-        header.extend(pb_bytes(3, &signed_header_data));
-        let crx = crx3_with_header(&header);
+        header.extend(pb_bytes(10000, &signed_header_data));
+        let crx = crx3_with_header_and_payload(&header, archive);
         let derived = verify_crx3_production(&crx).unwrap();
         assert_eq!(derived, extension_id_from_public_key(&public_key_der));
         let mut registry = ExtensionRegistry::new();
@@ -721,22 +759,25 @@ mod tests {
         wrong.action.as_mut().unwrap().ext_id = wrong.id.clone();
         let mut registry2 = ExtensionRegistry::new();
         assert!(verify_and_register_extension(&mut registry2, &crx, wrong).is_err());
+        // tampered archive with unchanged header/signature rejected
+        let tampered = crx3_with_header_and_payload(&header, b"PK\x03\x04tampered");
+        assert!(verify_crx3_production(&tampered).is_err());
         // tampered proof signature rejected
         let mut bad_header = pb_bytes(2, &pb_bytes(1, &public_key_der));
-        bad_header.extend(pb_bytes(3, &signed_header_data));
+        bad_header.extend(pb_bytes(10000, &signed_header_data));
         assert!(verify_crx3_production(&crx3_with_header(&bad_header)).is_err());
     }
 
     #[test]
     fn crx3_header_requires_rsa_or_ecdsa_proof_and_signed_header_data() {
-        // field 1 (bytes len 3), field 3 (bytes len 2)
-        let header = [0x0a, 0x03, 1, 2, 3, 0x1a, 0x02, 4, 5];
+        // field 1 proof and field 10000 signed_header_data
+        let header = [0x0a, 0x03, 1, 2, 3, 0x82, 0xf1, 0x04, 0x02, 4, 5];
         let parsed = parse_crx3_header(&crx3_with_header(&header)).unwrap();
         assert_eq!(parsed.rsa_proofs, 1);
         assert_eq!(parsed.ecdsa_proofs, 0);
         assert!(parsed.has_signed_header_data);
         // only signed_header_data -> rejected
-        let no_proof = [0x1a, 0x02, 4, 5];
+        let no_proof = [0x82, 0xf1, 0x04, 0x02, 4, 5];
         assert!(parse_crx3_header(&crx3_with_header(&no_proof)).is_err());
         // only proof -> rejected
         let no_signed = [0x0a, 0x03, 1, 2, 3];

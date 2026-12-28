@@ -94,6 +94,9 @@ pub fn load_from(path: &Path) -> Result<EnvBaseline, AppError> {
             "env baseline cef requires version, cef_build and engine_revision".into(),
         ));
     }
+    if baseline.cef.source.trim().is_empty() || baseline.cef.trust.trim().is_empty() {
+        return Err(AppError::Config("env baseline cef requires source and trust rules".into()));
+    }
     if let Some(hash) = baseline.cef.sha256.as_deref()
         && !crate::providers::is_sha256_hex(hash)
     {
@@ -154,8 +157,8 @@ mod tests {
             "version": "158.0.7",
             "engine_revision": 77,
             "cef_build": "158.1.0",
-            "source": "",
-            "trust": "",
+            "source": "https://example.test/cef/index.json",
+            "trust": "index",
             "sha256": null
         }
     }"#;

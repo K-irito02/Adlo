@@ -830,12 +830,17 @@ mod tests {
         let public_key_der = verifying.to_public_key_der().unwrap().as_bytes().to_vec();
         let digest = Sha256::digest(&public_key_der);
         let crx_id = &digest[..16];
+        let archive = zip_with_manifest(version);
         let signed_header_data = {
             let mut out = vec![(1u8 << 3) | 2, crx_id.len() as u8];
             out.extend_from_slice(crx_id);
             out
         };
-        let sig: p256::ecdsa::DerSignature = signing.sign(&signed_header_data);
+        let mut message = Vec::from(*b"CRX3 SignedData\0");
+        message.extend_from_slice(&(signed_header_data.len() as u32).to_le_bytes());
+        message.extend_from_slice(&signed_header_data);
+        message.extend_from_slice(&archive);
+        let sig: p256::ecdsa::DerSignature = signing.sign(&message);
         let mut proof = vec![(1u8 << 3) | 2, public_key_der.len() as u8];
         proof.extend_from_slice(&public_key_der);
         proof.extend_from_slice(&[(2u8 << 3) | 2, sig.as_bytes().len() as u8]);
@@ -854,14 +859,13 @@ mod tests {
             }
         }
         header.extend_from_slice(&proof);
-        header.push((3u8 << 3) | 2);
-        header.push(signed_header_data.len() as u8);
+        header.extend_from_slice(&[0x82, 0xf1, 0x04, signed_header_data.len() as u8]);
         header.extend_from_slice(&signed_header_data);
         let mut crx = Vec::from(*b"Cr24");
         crx.extend_from_slice(&3u32.to_le_bytes());
         crx.extend_from_slice(&(header.len() as u32).to_le_bytes());
         crx.extend_from_slice(&header);
-        crx.extend_from_slice(&zip_with_manifest(version));
+        crx.extend_from_slice(&archive);
         let id = crate::extensions::extension_id_from_public_key(&public_key_der);
         (crx, id)
     }

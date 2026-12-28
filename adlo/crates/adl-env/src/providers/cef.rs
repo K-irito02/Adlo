@@ -118,6 +118,34 @@ fn read_selected(data_dir: &Path) -> Option<String> {
     (is_complete(&version_dir(data_dir, &parsed.to_string()))).then_some(parsed.to_string())
 }
 
+fn trust_marker(rule: &str, sha256: &str) -> String {
+    format!("rule={} sha256={sha256}", rule.trim())
+}
+
+fn marker_accepts(marker: &str, baseline: &CefBaseline) -> bool {
+    let marker = marker.trim();
+    let Some(rule) = marker.strip_prefix("rule=").and_then(|rest| rest.split_whitespace().next())
+    else {
+        return false;
+    };
+    if rule != baseline.trust.trim() {
+        return false;
+    }
+    let Some(sha) = marker.split_whitespace().find_map(|part| part.strip_prefix("sha256=")) else {
+        return false;
+    };
+    if !super::is_sha256_hex(sha) {
+        return false;
+    }
+    validate_trust(&baseline.trust, sha).is_ok()
+        && baseline.sha256.as_deref().is_none_or(|pinned| pinned.eq_ignore_ascii_case(sha))
+}
+
+fn version_trusted(data_dir: &Path, version: &str, baseline: &CefBaseline) -> bool {
+    let marker = version_dir(data_dir, version).join("trust");
+    std::fs::read_to_string(marker).is_ok_and(|text| marker_accepts(&text, baseline))
+}
+
 fn write_selected(data_dir: &Path, version: &str) -> Result<(), AppError> {
     let path = selected_file(data_dir);
     if let Some(parent) = path.parent() {
@@ -155,6 +183,21 @@ pub fn detect(data_dir: &Path) -> Detection {
     let Some(selected) = read_selected(data_dir) else {
         return Detection::unavailable();
     };
+    Detection {
+        available: true,
+        version: Some(selected.clone()),
+        path: Some(host_bin_path(data_dir, &selected).to_string_lossy().into_owned()),
+    }
+}
+
+/// Detection that also requires the install trust marker to match `baseline`.
+pub fn detect_with_baseline(data_dir: &Path, baseline: &CefBaseline) -> Detection {
+    let Some(selected) = read_selected(data_dir) else {
+        return Detection::unavailable();
+    };
+    if !version_trusted(data_dir, &selected, baseline) {
+        return Detection::unavailable();
+    }
     Detection {
         available: true,
         version: Some(selected.clone()),
@@ -251,7 +294,7 @@ fn validate_trust(trust: &str, expected_sha: &str) -> Result<(), AppError> {
     if trust.is_empty() {
         return Err(bad("cef trust rule is not configured"));
     }
-    if trust == "local" {
+    if trust == "local" || trust == "index" {
         return Ok(());
     }
     if let Some(pinned) = trust.strip_prefix("sha256:") {
@@ -269,6 +312,7 @@ async fn download_to_archive(
     url: &str,
     dest: &Path,
     expected_sha: &str,
+    expected_size: u64,
     download: &DownloadSourceConfig,
     reporter: &ProgressTask,
 ) -> Result<(), AppError> {
@@ -277,6 +321,12 @@ async fn download_to_archive(
         let bytes = tokio::fs::read(&src)
             .await
             .map_err(|e| AppError::Io(format!("read cef archive {}: {e}", src.display())))?;
+        if bytes.len() as u64 != expected_size {
+            return Err(bad(format!(
+                "cef archive size mismatch for {url}: expected {expected_size}, got {}",
+                bytes.len()
+            )));
+        }
         reporter.update(
             ProgressPhase::Installing,
             Some(89),
@@ -312,6 +362,15 @@ async fn download_to_archive(
         return Err(bad(format!(
             "checksum mismatch for {url}: expected {expected_sha}, got {}",
             receipt.sha256
+        )));
+    }
+    let actual_size = tokio::fs::metadata(dest)
+        .await
+        .map_err(|e| AppError::Io(format!("read cef archive metadata {}: {e}", dest.display())))?
+        .len();
+    if actual_size != expected_size {
+        return Err(bad(format!(
+            "cef archive size mismatch for {url}: expected {expected_size}, got {actual_size}"
         )));
     }
     Ok(())
@@ -475,7 +534,8 @@ async fn install_inner(
         .map_err(|e| AppError::Io(format!("create {}: {e}", staging.display())))?;
     let url = resolve_artifact_url(baseline.source.trim(), &artifact.url);
     let result = async {
-        download_to_archive(&url, &archive, expected_sha, cfg.download, reporter).await?;
+        download_to_archive(&url, &archive, expected_sha, artifact.size, cfg.download, reporter)
+            .await?;
         if reporter.is_cancelled() {
             return Err(AppError::Cancelled("cef install cancelled".into()));
         }
@@ -489,7 +549,7 @@ async fn install_inner(
         }
         let data_dir = cfg.data_dir.to_path_buf();
         let version_owned = full_version.to_string();
-        let trust_marker = format!("local sha256:{expected_sha}");
+        let trust_marker = trust_marker(&baseline.trust, expected_sha);
         let staging_owned = staging.clone();
         let installed = tokio::task::spawn_blocking(move || -> Result<Installed, AppError> {
             let target = version_dir(&data_dir, &version_owned);
@@ -655,6 +715,15 @@ mod tests {
         assert!(det.available);
         assert_eq!(det.version.as_deref(), Some("158.0.7.77"));
         assert!(meets_baseline(det.version.as_deref(), &base2));
+        assert!(detect_with_baseline(&data2, &base2).available);
+        let mut wrong_trust = base2.clone();
+        wrong_trust.trust = "index".into();
+        assert!(!detect_with_baseline(&data2, &wrong_trust).available);
+        let marker = std::fs::read_to_string(
+            data2.join(HOSTED_NAME).join("installed").join("158.0.7.77").join("trust"),
+        )
+        .unwrap();
+        assert!(marker.starts_with("rule=local sha256="));
         let _ = std::fs::remove_dir_all(&tmp2);
     }
 

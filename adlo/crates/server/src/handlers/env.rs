@@ -632,7 +632,7 @@ fn cef_state(
     baseline: &adl_env::baseline::CefBaseline,
 ) -> DependencyState {
     let mode = sources.cef.mode;
-    let det = cef::detect(root);
+    let det = cef::detect_with_baseline(root, baseline);
     let full = baseline.full_version();
     // Only host-managed installs count for CEF; forced system/custom
     // resolve to none instead of silently downgrading.
