@@ -117,13 +117,35 @@ fn main() {
             eprintln!("--listen requires a socket path");
             std::process::exit(2);
         };
-        if let Err(error) =
-            server::serve_socket(std::path::Path::new(path), server::EngineInfo::default())
+        #[cfg(feature = "cef")]
         {
-            eprintln!("--listen failed: {error}");
-            std::process::exit(1);
+            if std::env::var_os("ADLO_CEF_SOFTWARE").is_some() {
+                cef_runtime::set_software_compositing(true);
+            }
+            let profile = args
+                .iter()
+                .position(|arg| arg == "--profile")
+                .and_then(|profile_pos| args.get(profile_pos + 1))
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| std::env::temp_dir().join("adlo-browser-engine-profile"));
+            if let Err(error) =
+                cef_runtime::serve_socket_with_cef(std::path::Path::new(path), &profile)
+            {
+                eprintln!("--listen failed: {error}");
+                std::process::exit(1);
+            }
+            return;
         }
-        return;
+        #[cfg(not(feature = "cef"))]
+        {
+            if let Err(error) =
+                server::serve_socket(std::path::Path::new(path), server::EngineInfo::default())
+            {
+                eprintln!("--listen failed: {error}");
+                std::process::exit(1);
+            }
+            return;
+        }
     }
     if args.iter().any(|arg| arg == "--version" || arg == "-V") {
         println!("{ENGINE_BIN_NAME} {ENGINE_VERSION}");

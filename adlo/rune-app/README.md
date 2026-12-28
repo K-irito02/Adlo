@@ -16,8 +16,13 @@ Adlo Rune 壳骨架（Slice 4）：同一份 `src/lib.rs` 同时面向桌面与 
 - **终端**：native 通过 `/pty` WebSocket 连接 `adl-server`（`create` → `created`、二进制渲染帧
   `WIRE_RENDER_FRAME` 解码为屏幕行、`input` 发送回车输入、`resize` 尺寸调整、断线自动 1s 重连与手动重连）；
   输入框使用 Rune `TextEdit`，自带 IME 组合输入；wasm 端显示「Web 端终端待接入」占位。
+- **浏览器**：native 通过本地 socket（`ADLO_BROWSER_ENGINE_SOCKET`，默认临时目录
+  `adlo-browser-engine.sock`）连接 `adl-browser-engine --listen`，发送 `hello`（`extensions: true`、
+  `software_frames: true`）与 `open_tab`（初始 URL 取 `ADLO_BROWSER_URL`）；消费 `cpu_frame`
+  （base64 BGRA 转 RGBA `Pixels` 并通过 `El::pixels_fit` 绘制）、`shared_frame`（记录 D3D11 共享纹理句柄）、
+  `tab_update`、扩展事件与错误；地址栏可发送 `navigate`；断线自动 1s 重连。
 - **无头场景**：`--scene wizard`（待处理项）、`--scene ready`（设置页就绪态）、
-  `--scene workspace`（文件与变更）、`--scene terminal`（终端场景输出）、`--scene error`。
+  `--scene workspace`（文件与变更）、`--scene terminal`（终端场景输出）、`--scene browser`（浏览器帧场景）、`--scene error`。
 - 依赖钉版：`rune = { git = "https://github.com/anomalyco/rune", rev = "5696bba4" }`（Rune 为 MIT 许可）。
 - 桌面运行：`cargo run -p adlo-rune`（需要 `ADL_SERVER_URL` 或 `ADL_SERVER_PORT`）。
 - 无头验证：`adlo-rune --tree tree.json --scene wizard`、`adlo-rune --snap snap.png --scene ready --settle`；

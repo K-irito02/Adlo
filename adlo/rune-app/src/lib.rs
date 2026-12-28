@@ -8,18 +8,20 @@
 //! (node → git → bash → cef → dsh → opencode) plus the read-only CEF row in
 //! environment settings.
 
+mod browser;
 mod model;
 mod terminal;
 mod transport;
 mod workspace;
 
+use browser::{BrowserClient, BrowserState};
 use model::*;
 #[cfg(target_arch = "wasm32")]
 use rune::AppHandle;
 #[cfg(not(target_arch = "wasm32"))]
 use rune::Latest;
 use rune::tok::{self, type_};
-use rune::{AppSpec, Cx, El, ScrollSpec, TextEdit, Tx, col, row, text, text_input};
+use rune::{AppSpec, Cx, El, ScrollSpec, SurfaceFit, TextEdit, Tx, col, el, row, text, text_input};
 use terminal::{TerminalClient, TerminalState};
 use transport::Op;
 use workspace::{FileNode, GitView, WorkspaceView};
@@ -33,6 +35,7 @@ enum Screen {
     Settings,
     Workspace,
     Terminal,
+    Browser,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -56,6 +59,10 @@ struct State {
     terminal_fixture: Option<TerminalState>,
     terminal_input: TextEdit,
     terminal_last_gen: u64,
+    browser: Option<BrowserClient>,
+    browser_fixture: Option<BrowserState>,
+    browser_url_input: TextEdit,
+    browser_last_gen: u64,
     #[cfg(not(target_arch = "wasm32"))]
     latest: Latest<(Op, Result<Snapshot, String>)>,
     #[cfg(target_arch = "wasm32")]
@@ -80,6 +87,10 @@ impl State {
             terminal_fixture: None,
             terminal_input: TextEdit::new(""),
             terminal_last_gen: 0,
+            browser: None,
+            browser_fixture: None,
+            browser_url_input: TextEdit::new(""),
+            browser_last_gen: 0,
             latest: Latest::default(),
         }
     }
@@ -99,6 +110,10 @@ impl State {
             terminal_fixture: None,
             terminal_input: TextEdit::new(""),
             terminal_last_gen: 0,
+            browser: None,
+            browser_fixture: None,
+            browser_url_input: TextEdit::new(""),
+            browser_last_gen: 0,
             handle,
             seq: 0,
         }
@@ -264,6 +279,68 @@ fn terminal_snapshot(state: &State) -> TerminalState {
     }
 }
 
+fn browser_socket_path() -> String {
+    if let Ok(path) = std::env::var("ADLO_BROWSER_ENGINE_SOCKET") {
+        let path = path.trim().to_string();
+        if !path.is_empty() {
+            return path;
+        }
+    }
+    std::env::temp_dir().join("adlo-browser-engine.sock").display().to_string()
+}
+
+fn browser_default_url() -> String {
+    std::env::var("ADLO_BROWSER_URL")
+        .ok()
+        .map(|url| url.trim().to_string())
+        .filter(|url| !url.is_empty())
+        .unwrap_or_else(|| "https://example.com".to_string())
+}
+
+fn open_browser(state: &mut State) {
+    state.screen = Screen::Browser;
+    if state.browser.is_none() {
+        if let Some(waker) = state.waker.clone() {
+            let typed = state.browser_url_input.text.trim().to_string();
+            let url = if typed.is_empty() { browser_default_url() } else { typed };
+            state.browser_url_input = TextEdit::new(url.clone());
+            state.browser_last_gen = 0;
+            state.browser = Some(BrowserClient::start(browser_socket_path(), url, waker));
+        }
+    }
+}
+
+fn submit_browser_navigate(state: &mut State) {
+    let url = state.browser_url_input.text.trim().to_string();
+    if url.is_empty() {
+        return;
+    }
+    if let Some(client) = &state.browser {
+        client.navigate(url);
+    }
+}
+
+fn browser_snapshot(state: &State) -> BrowserState {
+    if let Some(client) = &state.browser {
+        let shared = client.state();
+        if let Ok(guard) = shared.lock() {
+            return guard.clone();
+        }
+    }
+    if let Some(fixture) = &state.browser_fixture {
+        return fixture.clone();
+    }
+    BrowserState {
+        status: if state.base_url.is_some() {
+            "尚未连接浏览器引擎".to_string()
+        } else {
+            "未配置服务器".to_string()
+        },
+        tab_url: state.browser_url_input.text.clone(),
+        ..BrowserState::default()
+    }
+}
+
 fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -285,6 +362,18 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
         if let Some(generation) = generation {
             if generation != state.terminal_last_gen {
                 state.terminal_last_gen = generation;
+                changed = true;
+            }
+        }
+        let browser_gen = state.browser.as_ref().and_then(|client| {
+            let shared = client.state();
+            shared.lock().ok().map(|guard| guard.generation)
+        });
+        let browser_fixture_gen = state.browser_fixture.as_ref().map(|fixture| fixture.generation);
+        let generation = browser_gen.or(browser_fixture_gen);
+        if let Some(generation) = generation {
+            if generation != state.browser_last_gen {
+                state.browser_last_gen = generation;
                 changed = true;
             }
         }
@@ -767,6 +856,133 @@ fn terminal_view(state: &State, t: tok::Theme, dark: bool) -> El {
         .child(row().key("terminal-input-row").w_full().gap(8.0).child(input))
 }
 
+fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
+    let bs = browser_snapshot(state);
+    let header = row()
+        .key("browser-header")
+        .w_full()
+        .justify_between()
+        .center_y()
+        .gap(8.0)
+        .child(
+            col()
+                .gap(4.0)
+                .child(
+                    text("浏览器 · CEF OSR sidecar")
+                        .key("browser-title")
+                        .font(type_::BODY)
+                        .color(t.text),
+                )
+                .child(
+                    text(format!(
+                        "帧 {} · 共享纹理 {} · {}×{}",
+                        bs.cpu_frames, bs.shared_frames, bs.width, bs.height
+                    ))
+                    .key("browser-metrics")
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+                ),
+        )
+        .child(
+            text(bs.status.clone())
+                .key("browser-status")
+                .font(type_::LABEL)
+                .color(if bs.connected { tok::accent(0, dark) } else { t.text_secondary }),
+        );
+    let input = text_input(&state.browser_url_input, type_::BODY)
+        .key("browser-url-input")
+        .label("地址栏")
+        .placeholder("输入网址后回车", t.text_secondary)
+        .color(t.text)
+        .grow(1.0)
+        .h(44.0)
+        .padding(12.0)
+        .radius(10.0)
+        .fill(t.card)
+        .on_edit(|state: &mut State| &mut state.browser_url_input)
+        .on_submit(|state: &mut State, _| submit_browser_navigate(state));
+    let open_button = text("打开")
+        .key("browser-open")
+        .font(type_::LABEL)
+        .color(tok::accent(0, dark))
+        .on_press(submit_browser_navigate);
+    let url_row =
+        row().key("browser-url-row").w_full().gap(8.0).center_y().child(input).child(open_button);
+    let mut frame = col()
+        .key("browser-frame-wrap")
+        .w_full()
+        .h(420.0)
+        .shrink()
+        .padding(8.0)
+        .radius(10.0)
+        .fill(t.card)
+        .gap(4.0);
+    if let Some(pixels) = &bs.pixels {
+        frame = frame.child(
+            el().key("browser-frame")
+                .w_full()
+                .grow(1.0)
+                .radius(8.0)
+                .clip_rounded(8.0)
+                .pixels_fit(pixels, SurfaceFit::Fit),
+        );
+    } else if let Some(texture) = &bs.last_shared_texture {
+        frame = frame.child(
+            text(format!("共享纹理帧（D3D11）：{texture}"))
+                .key("browser-shared-texture")
+                .font(type_::BODY.mono())
+                .color(t.text),
+        );
+    } else {
+        frame = frame.child(
+            text("等待 CEF 首帧…")
+                .key("browser-frame-empty")
+                .font(type_::BODY)
+                .color(t.text_secondary),
+        );
+    }
+    let mut content = col()
+        .key("browser")
+        .w_full()
+        .shrink()
+        .gap(8.0)
+        .child(header)
+        .child(url_row)
+        .child(frame)
+        .child(
+            text(format!("当前标签：{}", bs.tab_url))
+                .key("browser-tab-url")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+    if let Some(error) = &bs.error {
+        content = content.child(
+            text(format!("错误：{error}"))
+                .key("browser-error")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+    }
+    if let Some(texture) = &bs.last_shared_texture {
+        content = content.child(
+            text(format!("共享纹理：{texture}"))
+                .key("browser-texture")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+    }
+    let skip = bs.events.len().saturating_sub(4);
+    for (idx, event) in bs.events.iter().skip(skip).enumerate() {
+        content = content.child(
+            text(event.clone())
+                .key(format!("browser-event-{idx}"))
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+    }
+    content
+}
+
 fn view(state: &State, cx: &mut Cx<State>) -> El {
     let dark = cx.system_dark();
     let t = tok::theme(dark);
@@ -832,6 +1048,17 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                             t.text_secondary
                         })
                         .on_press(open_terminal),
+                )
+                .child(
+                    text("浏览器")
+                        .key("nav-browser")
+                        .font(type_::LABEL)
+                        .color(if state.screen == Screen::Browser {
+                            tok::accent(0, dark)
+                        } else {
+                            t.text_secondary
+                        })
+                        .on_press(open_browser),
                 ),
         );
     let busy_or_refresh = match &state.busy {
@@ -868,12 +1095,15 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     }
     if state.screen == Screen::Terminal {
         body = body.child(terminal_view(state, t, dark));
+    } else if state.screen == Screen::Browser {
+        body = body.child(browser_view(state, t, dark));
     } else if let Some(snapshot) = state.snapshot() {
         let content = match state.screen {
             Screen::Wizard => wizard_view(state, snapshot, t, dark),
             Screen::Settings => settings_view(state, snapshot, t, dark),
             Screen::Workspace => workspace_view(state, snapshot, t, dark),
             Screen::Terminal => terminal_view(state, t, dark),
+            Screen::Browser => browser_view(state, t, dark),
         };
         body = body.child(content);
     } else if state.busy.is_none() && matches!(state.status, Status::Unconfigured) {
@@ -1039,6 +1269,37 @@ fn scene_terminal(state: &mut State) {
     });
 }
 
+fn scene_browser(state: &mut State) {
+    scene_ready(state);
+    state.screen = Screen::Browser;
+    state.browser_url_input = TextEdit::new("https://example.com/");
+    let pixels = rune::Pixels::from_rgba(
+        4,
+        3,
+        vec![
+            240, 120, 60, 255, 240, 120, 60, 255, 40, 120, 240, 255, 40, 120, 240, 255, 60, 200,
+            90, 255, 60, 200, 90, 255, 230, 230, 230, 255, 230, 230, 230, 255, 128, 64, 200, 255,
+            128, 64, 200, 255, 240, 200, 50, 255, 240, 200, 50, 255,
+        ],
+    );
+    state.browser_fixture = Some(BrowserState {
+        status: "CPU 帧 · 4×3".to_string(),
+        connected: true,
+        cpu_frames: 2,
+        shared_frames: 1,
+        frame_id: 9,
+        width: 4,
+        height: 3,
+        pixels: Some(pixels),
+        tab_url: "https://example.com/".to_string(),
+        tab_loading: false,
+        last_shared_texture: Some("tex-demo".to_string()),
+        events: vec!["扩展 popup：abcdefghijklmnopabcdefghijklmnop → popup.html".to_string()],
+        error: None,
+        generation: 1,
+    });
+}
+
 fn scene_error(state: &mut State) {
     state.base_url = Some("http://127.0.0.1:9".to_string());
     state.screen = Screen::Wizard;
@@ -1055,6 +1316,7 @@ pub fn start() {
         ("wizard", scene_wizard),
         ("workspace", scene_workspace),
         ("terminal", scene_terminal),
+        ("browser", scene_browser),
         ("error", scene_error),
     ];
     spec.setup = Some(setup_state);

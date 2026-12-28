@@ -22,6 +22,11 @@ static SOFTWARE_COMPOSITING: std::sync::atomic::AtomicBool =
 const VIEW_WIDTH: i32 = 800;
 const VIEW_HEIGHT: i32 = 600;
 
+/// Select Skia software OSR compositing (CPU `CpuFrame`s) before CEF init.
+pub fn set_software_compositing(enabled: bool) {
+    SOFTWARE_COMPOSITING.store(enabled, Ordering::Relaxed);
+}
+
 use crate::engine_state::{EngineState, TabEvent};
 use crate::extensions::ExtensionManifest;
 use crate::server::EngineInfo;
@@ -659,6 +664,17 @@ impl CefSession {
         Ok(out)
     }
 
+    /// Initialize the CEF runtime wired to this session's event pump.
+    pub fn initialize_cef(&self, profile_root: &Path) -> Result<CefRuntime, String> {
+        CefRuntime::initialize(profile_root, self.pump_tx.clone())
+    }
+
+    /// Drive one CEF message-loop turn and drain resulting wire lines.
+    pub fn pump(&mut self) -> Vec<String> {
+        cef::do_message_loop_work();
+        self.poll_events()
+    }
+
     /// Verify a CRX3 archive with the production RSA/ECDSA verifier and register
     /// its manifest in this session's extension registry (CEF extension load path).
     pub fn load_verified_extension(
@@ -717,6 +733,77 @@ impl CefSession {
 impl Default for CefSession {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Serve the newline-JSON host protocol on a local socket while driving CEF on
+/// the current (main) thread. Each connection gets a reader thread and the main
+/// loop pumps `do_message_loop_work` every 10ms so OSR frames reach the host.
+pub fn serve_socket_with_cef(socket_path: &Path, profile_root: &Path) -> Result<(), String> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::sync::mpsc::{self, RecvTimeoutError};
+    use std::time::Duration;
+
+    let mut session = CefSession::new();
+    let _runtime = session.initialize_cef(profile_root)?;
+    let listener =
+        crate::server::bind_listener(socket_path).map_err(|e| format!("bind socket: {e}"))?;
+    let info = crate::server::EngineInfo::default();
+    loop {
+        let (stream, _) = listener.accept().map_err(|e| format!("accept socket: {e}"))?;
+        let reader_stream = stream.try_clone().map_err(|e| format!("clone socket: {e}"))?;
+        let mut writer = stream;
+        let (line_tx, line_rx) = mpsc::channel::<Option<String>>();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(reader_stream);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => {
+                        let _ = line_tx.send(None);
+                        break;
+                    },
+                    Ok(_) => {
+                        if line_tx.send(Some(line.clone())).is_err() {
+                            break;
+                        }
+                    },
+                }
+            }
+        });
+        loop {
+            match line_rx.recv_timeout(Duration::from_millis(10)) {
+                Ok(Some(line)) => {
+                    let trimmed = line.trim_end_matches(['\r', '\n']);
+                    if trimmed.trim().is_empty() {
+                        continue;
+                    }
+                    let replies = match session.handle_line(trimmed, info) {
+                        Ok(replies) => replies,
+                        Err(error) => vec![format!(
+                            "{}\n",
+                            serde_json::json!({ "type": "error", "message": error })
+                        )],
+                    };
+                    for reply in replies {
+                        if writer.write_all(reply.as_bytes()).is_err() {
+                            break;
+                        }
+                    }
+                    let _ = writer.flush();
+                },
+                Ok(None) | Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {
+                    for line in session.pump() {
+                        if writer.write_all(line.as_bytes()).is_err() {
+                            break;
+                        }
+                    }
+                    let _ = writer.flush();
+                },
+            }
+        }
     }
 }
 

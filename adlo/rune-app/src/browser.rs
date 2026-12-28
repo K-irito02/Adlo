@@ -1,0 +1,420 @@
+//! Local-socket browser pane client for `adl-browser-engine`.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
+use rune::{Pixels, Waker};
+
+#[derive(Clone, Default)]
+pub struct BrowserState {
+    pub status: String,
+    pub connected: bool,
+    pub cpu_frames: u64,
+    pub shared_frames: u64,
+    pub frame_id: u64,
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Option<Pixels>,
+    pub tab_url: String,
+    pub tab_loading: bool,
+    pub last_shared_texture: Option<String>,
+    pub events: Vec<String>,
+    pub error: Option<String>,
+    pub generation: u64,
+}
+
+fn b64_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'A'..=b'Z' => Some(byte - b'A'),
+        b'a'..=b'z' => Some(byte - b'a' + 26),
+        b'0'..=b'9' => Some(byte - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+pub fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
+    let bytes = input.as_bytes();
+    if bytes.len() % 4 != 0 {
+        return Err("invalid base64 length".to_string());
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    for chunk in bytes.chunks_exact(4) {
+        let a = b64_value(chunk[0]).ok_or_else(|| "invalid base64 byte".to_string())?;
+        let b = b64_value(chunk[1]).ok_or_else(|| "invalid base64 byte".to_string())?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = b64_value(chunk[2]).ok_or_else(|| "invalid base64 byte".to_string())?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = b64_value(chunk[3]).ok_or_else(|| "invalid base64 byte".to_string())?;
+                out.push((c << 6) | d);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Decode a `CpuFrame` BGRA base64 payload into RGBA `Pixels`.
+pub fn decode_cpu_frame(width: u32, height: u32, bgra_b64: &str) -> Result<Pixels, String> {
+    let expected = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4))
+        .ok_or_else(|| "frame dimensions overflow".to_string())?;
+    let bytes = base64_decode(bgra_b64)?;
+    if bytes.len() != expected {
+        return Err(format!("frame byte length {} != expected {expected}", bytes.len()));
+    }
+    let mut rgba = vec![0u8; bytes.len()];
+    for (src, dst) in bytes.chunks_exact(4).zip(rgba.chunks_exact_mut(4)) {
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+        dst[3] = src[3];
+    }
+    Ok(Pixels::from_rgba(width, height, rgba))
+}
+
+pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else { return };
+    let kind = value.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    match kind {
+        "ready" => {
+            state.connected = true;
+            state.status = "引擎已就绪".to_string();
+        },
+        "tab_update" => {
+            if let Some(tab) = value.get("tab") {
+                if let Some(url) = tab.get("url").and_then(|v| v.as_str()) {
+                    state.tab_url = url.to_string();
+                }
+                if let Some(loading) = tab.get("loading").and_then(|v| v.as_bool()) {
+                    state.tab_loading = loading;
+                }
+            }
+            state.status = if state.tab_loading {
+                "页面加载中…".to_string()
+            } else {
+                "标签已就绪".to_string()
+            };
+        },
+        "cpu_frame" => {
+            let width = value.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let height = value.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let frame_id = value.get("frame_id").and_then(|v| v.as_u64()).unwrap_or(0);
+            let b64 = value.get("bgra_b64").and_then(|v| v.as_str()).unwrap_or("");
+            match decode_cpu_frame(width, height, b64) {
+                Ok(pixels) => {
+                    state.pixels = Some(pixels);
+                    state.width = width;
+                    state.height = height;
+                    state.frame_id = frame_id;
+                    state.cpu_frames = state.cpu_frames.saturating_add(1);
+                    state.status = format!("CPU 帧 · {width}×{height}");
+                    state.error = None;
+                },
+                Err(error) => {
+                    state.error = Some(format!("CPU 帧解码失败：{error}"));
+                    state.status = "CPU 帧解码失败".to_string();
+                },
+            }
+        },
+        "shared_frame" => {
+            let width = value.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let height = value.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+            let frame_id = value.get("frame_id").and_then(|v| v.as_u64()).unwrap_or(0);
+            let texture = value.get("texture").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            state.width = width;
+            state.height = height;
+            state.frame_id = frame_id;
+            state.last_shared_texture = Some(texture);
+            state.shared_frames = state.shared_frames.saturating_add(1);
+            state.status = format!("共享纹理帧 · {width}×{height}");
+        },
+        "extension_action" => {
+            let ext = value.pointer("/action/ext_id").and_then(|v| v.as_str()).unwrap_or("unknown");
+            state.events.push(format!("扩展 action：{ext}"));
+        },
+        "extension_popup_requested" => {
+            let ext = value.get("ext_id").and_then(|v| v.as_str()).unwrap_or("unknown");
+            let url = value.get("url").and_then(|v| v.as_str()).unwrap_or("");
+            state.events.push(format!("扩展 popup：{ext} → {url}"));
+        },
+        "extension_uninstalled" | "extension_reloaded" => {
+            let ext = value.get("ext_id").and_then(|v| v.as_str()).unwrap_or("unknown");
+            state.events.push(format!("{kind}：{ext}"));
+        },
+        "error" => {
+            let message = value.get("message").and_then(|v| v.as_str()).unwrap_or("engine error");
+            state.error = Some(message.to_string());
+            state.status = format!("错误：{message}");
+        },
+        _ => {},
+    }
+    state.generation = state.generation.saturating_add(1);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use std::io::{BufRead, BufReader, Write};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use super::*;
+
+    #[cfg(unix)]
+    use std::os::unix::net::UnixStream;
+    #[cfg(windows)]
+    use uds_windows::UnixStream;
+
+    pub struct BrowserClient {
+        state: Arc<Mutex<BrowserState>>,
+        writer: Arc<Mutex<Option<UnixStream>>>,
+        waker: Waker,
+    }
+
+    impl BrowserClient {
+        pub fn start(socket_path: String, url: String, waker: Waker) -> Self {
+            let state = Arc::new(Mutex::new(BrowserState {
+                status: "连接引擎…".to_string(),
+                tab_url: url.clone(),
+                ..BrowserState::default()
+            }));
+            let writer_slot: Arc<Mutex<Option<UnixStream>>> = Arc::new(Mutex::new(None));
+            let shared = Arc::clone(&state);
+            let shared_writer = Arc::clone(&writer_slot);
+            let thread_waker = waker.clone();
+            std::thread::spawn(move || {
+                loop {
+                    match UnixStream::connect(&socket_path) {
+                        Ok(mut writer) => {
+                            let reader_stream = writer.try_clone();
+                            if let Ok(reader_stream) = reader_stream {
+                                if let Ok(mut state) = shared.lock() {
+                                    state.connected = true;
+                                    state.status = "已连接，发送 Hello/OpenTab".to_string();
+                                    state.generation = state.generation.saturating_add(1);
+                                }
+                                if let Ok(mut slot) = shared_writer.lock() {
+                                    *slot = writer.try_clone().ok();
+                                }
+                                thread_waker();
+                                let hello = serde_json::json!({
+                                    "type": "hello",
+                                    "mach_service": null,
+                                    "pid": std::process::id(),
+                                    "prompts": false,
+                                    "extensions": true,
+                                    "download_save": false,
+                                    "tab_lifecycle": true,
+                                    "software_frames": true,
+                                    "cpu_shm_version": 0,
+                                });
+                                let open_tab = serde_json::json!({
+                                    "type": "open_tab",
+                                    "tab_id": 1,
+                                    "url": url,
+                                    "width_pt": 800.0,
+                                    "height_pt": 600.0,
+                                    "scale": 1.0,
+                                    "focused": true,
+                                });
+                                let _ = writeln!(writer, "{hello}");
+                                let _ = writeln!(writer, "{open_tab}");
+                                let _ = writer.flush();
+                                let mut reader = BufReader::new(reader_stream);
+                                let mut line = String::new();
+                                loop {
+                                    line.clear();
+                                    match reader.read_line(&mut line) {
+                                        Ok(0) | Err(_) => break,
+                                        Ok(_) => {
+                                            if line.trim().is_empty() {
+                                                continue;
+                                            }
+                                            if let Ok(mut state) = shared.lock() {
+                                                apply_engine_line(&mut state, line.trim_end());
+                                            }
+                                            thread_waker();
+                                        },
+                                    }
+                                }
+                            }
+                        },
+                        Err(error) => {
+                            if let Ok(mut state) = shared.lock() {
+                                state.connected = false;
+                                state.error = Some(format!("连接失败：{error}"));
+                                state.status = "连接引擎失败，1s 后重试…".to_string();
+                                state.generation = state.generation.saturating_add(1);
+                            }
+                            thread_waker();
+                        },
+                    }
+                    if let Ok(mut slot) = shared_writer.lock() {
+                        *slot = None;
+                    }
+                    if let Ok(mut state) = shared.lock() {
+                        state.connected = false;
+                        state.status = "连接断开，1s 后重连…".to_string();
+                        state.generation = state.generation.saturating_add(1);
+                    }
+                    thread_waker();
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            });
+            Self { state, writer: writer_slot, waker }
+        }
+
+        pub fn state(&self) -> Arc<Mutex<BrowserState>> {
+            Arc::clone(&self.state)
+        }
+
+        pub fn navigate(&self, url: String) {
+            let sent = {
+                let mut slot = self.writer.lock().ok();
+                match slot.as_deref_mut() {
+                    Some(Some(writer)) => {
+                        let navigate = serde_json::json!({
+                            "type": "navigate",
+                            "tab_id": 1,
+                            "url": url,
+                        });
+                        writeln!(writer, "{navigate}").is_ok() && writer.flush().is_ok()
+                    },
+                    _ => false,
+                }
+            };
+            if let Ok(mut state) = self.state.lock() {
+                if sent {
+                    state.tab_url = url;
+                    state.status = "导航中…".to_string();
+                    state.error = None;
+                } else {
+                    state.error = Some("引擎未连接".to_string());
+                    state.status = "引擎未连接，无法导航".to_string();
+                }
+                state.generation = state.generation.saturating_add(1);
+            }
+            (self.waker)();
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::BrowserClient;
+
+#[cfg(target_arch = "wasm32")]
+pub struct BrowserClient {
+    state: std::sync::Arc<std::sync::Mutex<BrowserState>>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl BrowserClient {
+    pub fn start(_socket_path: String, url: String, _waker: Waker) -> Self {
+        Self {
+            state: std::sync::Arc::new(std::sync::Mutex::new(BrowserState {
+                status: "Web 端浏览器 pane 待接入".to_string(),
+                tab_url: url,
+                ..BrowserState::default()
+            })),
+        }
+    }
+
+    pub fn state(&self) -> std::sync::Arc<std::sync::Mutex<BrowserState>> {
+        std::sync::Arc::clone(&self.state)
+    }
+
+    pub fn navigate(&self, url: String) {
+        if let Ok(mut state) = self.state.lock() {
+            state.tab_url = url;
+            state.error = Some("Web 端浏览器 pane 暂不可用".to_string());
+            state.generation = state.generation.saturating_add(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn b64_encode(bytes: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in bytes.chunks(3) {
+            let b0 = u32::from(chunk[0]);
+            let b1 = chunk.get(1).copied().map(u32::from);
+            let b2 = chunk.get(2).copied().map(u32::from);
+            out.push(TABLE[(b0 >> 2) as usize] as char);
+            out.push(TABLE[(((b0 & 0b11) << 4) | (b1.unwrap_or(0) >> 4)) as usize] as char);
+            if b1.is_some() {
+                out.push(
+                    TABLE[(((b1.unwrap_or(0) & 0b1111) << 2) | (b2.unwrap_or(0) >> 6)) as usize]
+                        as char,
+                );
+            } else {
+                out.push('=');
+            }
+            if let Some(b2) = b2 {
+                out.push(TABLE[(b2 & 0b11_1111) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn base64_decode_and_bgra_to_rgba_frame() {
+        // BGRA pixels: (B=10,G=20,R=30,A=255), (B=40,G=50,R=60,A=255)
+        let bytes = [10u8, 20, 30, 255, 40, 50, 60, 255];
+        let encoded = b64_encode(&bytes);
+        assert_eq!(base64_decode(&encoded).unwrap(), bytes.to_vec());
+        let pixels = decode_cpu_frame(2, 1, &encoded).unwrap();
+        assert_eq!(pixels.size(), (2, 1));
+        let (_, _, rgba) = pixels.to_rgba().unwrap();
+        assert_eq!(rgba, vec![30, 20, 10, 255, 60, 50, 40, 255]);
+    }
+
+    #[test]
+    fn apply_engine_line_tracks_frames_and_extension_events() {
+        let mut state = BrowserState::default();
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"tab_update","tab":{"url":"https://a.test/","loading":true}}"#,
+        );
+        assert_eq!(state.tab_url, "https://a.test/");
+        assert!(state.tab_loading);
+        let encoded = b64_encode(&[10u8, 20, 30, 255, 40, 50, 60, 255]);
+        let frame = format!(
+            r#"{{"type":"cpu_frame","tab_id":1,"frame_id":7,"width":2,"height":1,"bgra_b64":"{encoded}"}}"#
+        );
+        apply_engine_line(&mut state, &frame);
+        assert_eq!(state.frame_id, 7);
+        assert_eq!(state.cpu_frames, 1);
+        assert_eq!(state.width, 2);
+        assert!(state.pixels.is_some());
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"shared_frame","tab_id":1,"frame_id":8,"width":800,"height":600,"texture":"tex-42","release_fence":""}"#,
+        );
+        assert_eq!(state.shared_frames, 1);
+        assert_eq!(state.last_shared_texture.as_deref(), Some("tex-42"));
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"extension_popup_requested","ext_id":"abcdefghijklmnopabcdefghijklmnop","url":"popup.html"}"#,
+        );
+        assert!(state.events.last().unwrap().contains("popup.html"));
+    }
+
+    #[test]
+    fn apply_engine_line_reports_decode_errors() {
+        let mut state = BrowserState::default();
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"cpu_frame","tab_id":1,"frame_id":1,"width":2,"height":2,"bgra_b64":"AAAA"}"#,
+        );
+        assert!(state.error.as_deref().unwrap().contains("解码失败"));
+        assert!(state.pixels.is_none());
+    }
+}
