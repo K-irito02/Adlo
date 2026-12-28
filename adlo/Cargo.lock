@@ -453,6 +453,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "adlo-browser-engine"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "aead"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

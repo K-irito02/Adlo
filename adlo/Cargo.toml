@@ -14,6 +14,7 @@ members = [
     "crates/fs-ops",
     "crates/change-engine",
     "crates/browser",
+    "browser-engine",
     "crates/ci-status",
     "crates/credential",
     "crates/harness-version",
