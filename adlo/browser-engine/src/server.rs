@@ -7,12 +7,18 @@
 
 #![allow(dead_code)]
 
-use std::io;
+use std::io::{self, BufRead, BufReader, Write};
+use std::path::Path;
 
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use crate::protocol::encode_line;
 use crate::wire::{EngineMsg, HostMsg};
+
+#[cfg(unix)]
+use std::os::unix::net::{UnixListener as SocketListener, UnixStream as SocketStream};
+#[cfg(windows)]
+use uds_windows::{UnixListener as SocketListener, UnixStream as SocketStream};
 
 /// Engine identity reported in `EngineMsg::Ready`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,11 +74,95 @@ pub fn ready_message(info: EngineInfo) -> EngineMsg {
 pub fn handle_line(line: &str, info: EngineInfo) -> Result<Option<String>, String> {
     let msg = HostMsg::from_json_str(line).map_err(|e| e.to_string())?;
     match msg {
-        HostMsg::Hello { .. } => encode_line(&ready_message(info))
-            .map(Some)
-            .map_err(|e| e.to_string()),
+        HostMsg::Hello { .. } => {
+            encode_line(&ready_message(info)).map(Some).map_err(|e| e.to_string())
+        },
         _ => Ok(None),
     }
+}
+
+/// Blocking newline-delimited JSON handler over a buffered reader + writer
+/// (used by the AF_UNIX / Windows UDS listener; shares `handle_line`).
+pub fn serve_blocking_stream<R: BufRead, W: Write>(
+    mut reader: R,
+    mut writer: W,
+    info: EngineInfo,
+) -> io::Result<()> {
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 {
+            return Ok(());
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        match handle_line(line.trim_end_matches(['\r', '\n']), info) {
+            Ok(Some(reply)) => {
+                writer.write_all(reply.as_bytes())?;
+                writer.flush()?;
+            },
+            Ok(None) => {},
+            Err(error) => {
+                let reply =
+                    format!("{}\n", serde_json::json!({ "type": "error", "message": error }));
+                writer.write_all(reply.as_bytes())?;
+                writer.flush()?;
+            },
+        }
+    }
+}
+
+/// Bind a local socket path (Windows uses AF_UNIX via `uds_windows`). A stale
+/// socket file at `path` is removed first when it is a socket file.
+pub fn bind_listener(path: &Path) -> io::Result<SocketListener> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    #[cfg(unix)]
+    {
+        let _ = std::fs::remove_file(path);
+        SocketListener::bind(path)
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::fs::remove_file(path);
+        SocketListener::bind(path)
+    }
+}
+
+/// Accept connections forever on `path`; each connection runs on its own thread.
+pub fn serve_socket(path: &Path, info: EngineInfo) -> io::Result<()> {
+    let listener = bind_listener(path)?;
+    for incoming in listener.incoming() {
+        match incoming {
+            Ok(stream) => {
+                std::thread::spawn(move || {
+                    let _ = serve_one_stream(stream, info);
+                });
+            },
+            Err(error) => {
+                eprintln!("browser-engine: accept failed: {error}");
+            },
+        }
+    }
+    Ok(())
+}
+
+fn serve_one_stream(stream: SocketStream, info: EngineInfo) -> io::Result<()> {
+    let writer = stream.try_clone()?;
+    serve_blocking_stream(BufReader::new(stream), writer, info)
+}
+
+/// Accept exactly one connection and serve it until EOF (tests / single-shot).
+pub fn serve_one(listener: &SocketListener, info: EngineInfo) -> io::Result<()> {
+    let (stream, _) = listener.accept()?;
+    serve_one_stream(stream, info)
+}
+
+/// Connect to a local socket path (tests and host adapter helper).
+pub fn connect_socket(path: &Path) -> io::Result<SocketStream> {
+    SocketStream::connect(path)
 }
 
 /// Serve newline-delimited JSON messages on one connection until EOF.
@@ -81,7 +171,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let (read_half, mut write_half) = tokio::io::split(stream);
-    let mut lines = BufReader::new(read_half).lines();
+    let mut lines = tokio::io::BufReader::new(read_half).lines();
     while let Some(line) = lines.next_line().await? {
         if line.trim().is_empty() {
             continue;
@@ -106,6 +196,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn hello_returns_ready_with_identity() {
@@ -131,18 +222,43 @@ mod tests {
         assert!(reply.is_none());
     }
 
+    #[test]
+    fn socket_listener_serves_hello_handshake() {
+        let path: PathBuf = std::env::temp_dir().join(format!(
+            "adl-engine-{}-{}.sock",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or_default()
+        ));
+        let listener = bind_listener(&path).expect("bind socket");
+        let info = EngineInfo { chromium_major: 158, pid: 11 };
+        let handle = std::thread::spawn(move || serve_one(&listener, info));
+        let mut client = connect_socket(&path).expect("connect socket");
+        client.write_all(b"{\"type\":\"hello\",\"mach_service\":null,\"pid\":1}\n").unwrap();
+        client.flush().unwrap();
+        let mut reader = BufReader::new(client.try_clone().unwrap());
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let value: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+        assert_eq!(value["type"], "ready");
+        assert_eq!(value["pid"], 11);
+        drop(reader);
+        drop(client);
+        handle.join().unwrap().unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
     #[tokio::test]
     async fn serve_connection_replies_to_hello_over_duplex_stream() {
         let (client, server) = tokio::io::duplex(4096);
         let info = EngineInfo { chromium_major: 158, pid: 5 };
         let task = tokio::spawn(serve_connection(server, info));
         let (reader, mut writer) = tokio::io::split(client);
-        writer
-            .write_all(b"{\"type\":\"hello\",\"mach_service\":null,\"pid\":1}\n")
-            .await
-            .unwrap();
+        writer.write_all(b"{\"type\":\"hello\",\"mach_service\":null,\"pid\":1}\n").await.unwrap();
         writer.flush().await.unwrap();
-        let mut lines = BufReader::new(reader).lines();
+        let mut lines = tokio::io::BufReader::new(reader).lines();
         let line = lines.next_line().await.unwrap().expect("ready line");
         let value: serde_json::Value = serde_json::from_str(&line).unwrap();
         assert_eq!(value["type"], "ready");
