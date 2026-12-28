@@ -8,6 +8,7 @@
 mod extensions;
 #[allow(dead_code)]
 mod protocol;
+mod server;
 mod wire;
 
 const ENGINE_BIN_NAME: &str = "adlo-browser-engine";

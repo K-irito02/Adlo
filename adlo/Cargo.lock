@@ -460,6 +460,7 @@ dependencies = [
  "cef-dll-sys",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
