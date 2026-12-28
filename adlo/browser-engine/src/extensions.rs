@@ -44,6 +44,24 @@ pub fn validate_extension_id(id: &str) -> Result<(), String> {
     }
 }
 
+/// Minimal CRX container validation: magic `Cr24`, supported version (2 or 3)
+/// and non-empty header. Full CRX3 signature/pubkey verification is performed by
+/// the CEF extension host slice after unpacking.
+pub fn validate_crx_header(bytes: &[u8]) -> Result<u32, String> {
+    if bytes.len() < 12 || &bytes[..4] != b"Cr24" {
+        return Err("not a CRX archive (missing Cr24 magic)".into());
+    }
+    let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+    if version != 2 && version != 3 {
+        return Err(format!("unsupported CRX version {version}"));
+    }
+    let header_size = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+    if header_size == 0 || bytes.len() < 12 + header_size as usize {
+        return Err("CRX header is empty or truncated".into());
+    }
+    Ok(version)
+}
+
 /// Validate an extension's requested permissions against the known allowlist.
 pub fn validate_permissions(permissions: &[String]) -> Result<(), String> {
     for permission in permissions {
@@ -143,6 +161,22 @@ mod tests {
                 enabled: true,
             }),
         }
+    }
+
+    #[test]
+    fn crx_header_validation_accepts_v2_v3_and_rejects_bad_archives() {
+        let mut v3 = Vec::from(*b"Cr24");
+        v3.extend_from_slice(&3u32.to_le_bytes());
+        v3.extend_from_slice(&4u32.to_le_bytes());
+        v3.extend_from_slice(&[1, 2, 3, 4]);
+        assert_eq!(validate_crx_header(&v3).unwrap(), 3);
+        assert!(validate_crx_header(b"not-a-crx").is_err());
+        let mut bad_version = v3.clone();
+        bad_version[4] = 9;
+        assert!(validate_crx_header(&bad_version).is_err());
+        let mut truncated = v3.clone();
+        truncated.truncate(14);
+        assert!(validate_crx_header(&truncated).is_err());
     }
 
     #[test]
