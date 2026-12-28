@@ -24,6 +24,14 @@ pub struct TabModel {
     pub focused: bool,
     pub zoom: f64,
     pub agent_driven: bool,
+    pub loading: bool,
+}
+
+/// Tab-scoped events emitted by the CEF render/load/lifespan callbacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabEvent {
+    Loading(bool),
+    Closed,
 }
 
 impl TabModel {
@@ -32,7 +40,7 @@ impl TabModel {
             tab_id: self.tab_id,
             url: self.url.clone(),
             title: self.title.clone(),
-            loading: false,
+            loading: self.loading,
             can_go_back: false,
             can_go_forward: false,
             zoom: self.zoom,
@@ -89,6 +97,7 @@ impl EngineState {
                     focused,
                     zoom: 1.0,
                     agent_driven,
+                    loading: false,
                 };
                 push_msg(&mut out, &EngineMsg::TabUpdate { tab: tab.snapshot() });
                 self.tabs.insert(tab_id, tab);
@@ -127,6 +136,27 @@ impl EngineState {
     pub fn handle_line(&mut self, line: &str, info: EngineInfo) -> Result<Vec<String>, String> {
         let msg = HostMsg::from_json_str(line).map_err(|e| e.to_string())?;
         Ok(self.handle(msg, info))
+    }
+
+    /// Apply a tab-scoped CEF callback event and return outbound wire lines.
+    pub fn apply_tab_event(&mut self, tab_id: u64, event: TabEvent) -> Vec<String> {
+        let mut out = Vec::new();
+        match event {
+            TabEvent::Loading(loading) => {
+                if let Some(tab) = self.tabs.get_mut(&tab_id) {
+                    if tab.loading != loading {
+                        tab.loading = loading;
+                        push_msg(&mut out, &EngineMsg::TabUpdate { tab: tab.snapshot() });
+                    }
+                }
+            },
+            TabEvent::Closed => {
+                if self.tabs.remove(&tab_id).is_some() {
+                    push_msg(&mut out, &EngineMsg::TabClosed { tab_id });
+                }
+            },
+        }
+        out
     }
 }
 
@@ -180,6 +210,26 @@ mod tests {
         assert_eq!(decode(&lines[0])["type"], "tab_closed");
         assert_eq!(decode(&lines[0])["tab_id"], 7);
         assert!(state.tabs.is_empty());
+    }
+
+    #[test]
+    fn cef_callback_events_update_loading_and_close_tabs() {
+        let mut state = EngineState::new();
+        let _ = state
+            .handle_line(
+                r#"{"type":"open_tab","tab_id":5,"url":"https://a.test","width_pt":800,"height_pt":600,"scale":1.0,"focused":true}"#,
+                info(),
+            )
+            .unwrap();
+        let lines = state.apply_tab_event(5, TabEvent::Loading(true));
+        assert_eq!(decode(&lines[0])["type"], "tab_update");
+        assert_eq!(decode(&lines[0])["tab"]["loading"], true);
+        // duplicate loading state does not emit another update
+        assert!(state.apply_tab_event(5, TabEvent::Loading(true)).is_empty());
+        let lines = state.apply_tab_event(5, TabEvent::Closed);
+        assert_eq!(decode(&lines[0])["type"], "tab_closed");
+        assert!(state.tabs.is_empty());
+        assert!(state.apply_tab_event(99, TabEvent::Closed).is_empty());
     }
 
     #[test]

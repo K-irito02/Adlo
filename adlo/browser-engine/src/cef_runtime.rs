@@ -21,21 +21,25 @@ use cef::{
     wrap_life_span_handler, wrap_load_handler, wrap_render_handler,
 };
 
-/// Host-loop wake-ups / CEF callback events.
+/// Host-loop wake-ups / CEF callback events (tab-scoped callbacks carry `tab_id`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Pump(i64),
     /// OSR paint callback arrived (width/height of the BGRA buffer).
     Frame {
+        tab_id: u64,
         width: i32,
         height: i32,
     },
     /// Main-frame loading state changed (`is_loading`).
     Loading {
+        tab_id: u64,
         is_loading: i32,
     },
     /// The CEF browser is about to close.
-    Closed,
+    Closed {
+        tab_id: u64,
+    },
 }
 
 /// Compute the CEF API hash pointer for the pinned CEF 158 API version.
@@ -84,6 +88,7 @@ impl Drop for CefRuntime {
 wrap_render_handler! {
     struct AdloRender {
         pump: Sender<Event>,
+        tab_id: u64,
     }
 
     impl RenderHandler {
@@ -102,7 +107,7 @@ wrap_render_handler! {
             width: i32,
             height: i32,
         ) {
-            let _ = self.pump.send(Event::Frame { width, height });
+            let _ = self.pump.send(Event::Frame { tab_id: self.tab_id, width, height });
         }
     }
 }
@@ -110,6 +115,7 @@ wrap_render_handler! {
 wrap_load_handler! {
     struct AdloLoad {
         pump: Sender<Event>,
+        tab_id: u64,
     }
 
     impl LoadHandler {
@@ -120,7 +126,7 @@ wrap_load_handler! {
             _can_go_back: ::std::os::raw::c_int,
             _can_go_forward: ::std::os::raw::c_int,
         ) {
-            let _ = self.pump.send(Event::Loading { is_loading });
+            let _ = self.pump.send(Event::Loading { tab_id: self.tab_id, is_loading });
         }
     }
 }
@@ -128,11 +134,12 @@ wrap_load_handler! {
 wrap_life_span_handler! {
     struct AdloLife {
         pump: Sender<Event>,
+        tab_id: u64,
     }
 
     impl LifeSpanHandler {
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
-            let _ = self.pump.send(Event::Closed);
+            let _ = self.pump.send(Event::Closed { tab_id: self.tab_id });
         }
     }
 }
@@ -161,22 +168,23 @@ wrap_client! {
 /// CEF UI thread after `CefRuntime::initialize`. Returns `None` when CEF
 /// refuses to create the browser (e.g. runtime not initialized).
 pub fn create_offscreen_browser(url: &str) -> Option<Browser> {
-    create_offscreen_browser_with_pump(url, None)
+    create_offscreen_browser_with_pump(url, None, 0)
 }
 
 /// Create one windowless (OSR) browser whose Render/Load/LifeSpan callbacks are
-/// forwarded to `pump` as `Event::{Frame, Loading, Closed}`.
+/// forwarded to `pump` as tab-scoped `Event::{Frame, Loading, Closed}`.
 pub fn create_offscreen_browser_with_pump(
     url: &str,
     pump: Option<Sender<Event>>,
+    tab_id: u64,
 ) -> Option<Browser> {
     let mut window = WindowInfo::default().set_as_windowless(Default::default());
     window.shared_texture_enabled = 0;
     let settings = BrowserSettings { windowless_frame_rate: 60, ..Default::default() };
     let mut client = AdloClient::new(
-        AdloRender::new(pump.clone().unwrap_or_else(discard_pump)),
-        AdloLoad::new(pump.clone().unwrap_or_else(discard_pump)),
-        AdloLife::new(pump.unwrap_or_else(discard_pump)),
+        AdloRender::new(pump.clone().unwrap_or_else(discard_pump), tab_id),
+        AdloLoad::new(pump.clone().unwrap_or_else(discard_pump), tab_id),
+        AdloLife::new(pump.unwrap_or_else(discard_pump), tab_id),
     );
     cef::browser_host_create_browser_sync(
         Some(&window),
