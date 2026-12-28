@@ -240,7 +240,7 @@ pub fn verify_crx3_with(
 }
 
 /// Production RSA verifier for CRX3 `sha256_with_rsa` proofs (RSASSA-PKCS1-v1_5
-/// with SHA-256 over `signed_header_data`, public key as X.509 SPKI DER).
+/// with SHA-256 over the CRX3 SignedData message, public key as X.509 SPKI DER).
 pub struct RsaPkcs1Sha256Verifier;
 
 impl Crx3SignatureVerifier for RsaPkcs1Sha256Verifier {
@@ -260,7 +260,7 @@ impl Crx3SignatureVerifier for RsaPkcs1Sha256Verifier {
 }
 
 /// Production ECDSA P-256 SHA-256 verifier for CRX3 `sha256_with_ecdsa` proofs
-/// (public key SPKI DER, ASN.1 DER signature over `signed_header_data`).
+/// (public key SPKI DER, ASN.1 DER signature over the CRX3 SignedData message).
 pub struct EcdsaP256Sha256Verifier;
 
 impl Crx3SignatureVerifier for EcdsaP256Sha256Verifier {
@@ -680,31 +680,36 @@ mod tests {
                 false
             }
         }
-        struct Allow(Vec<u8>);
+        struct Allow;
         impl Crx3SignatureVerifier for Allow {
-            fn verify(&self, _k: &[u8], _s: &[u8], signed_message: &[u8]) -> bool {
-                signed_message == self.0.as_slice()
+            fn verify(&self, _k: &[u8], _s: &[u8], _d: &[u8]) -> bool {
+                true
             }
         }
-        let allow = Allow(message.clone());
         assert!(verify_crx3_with(&crx, &Deny).is_err());
-        assert_eq!(verify_crx3_with(&crx, &allow).unwrap(), derived);
+        assert_eq!(verify_crx3_with(&crx, &Allow).unwrap(), derived);
+        assert!(message.starts_with(b"CRX3 SignedData\0"));
         // mismatched crx_id is rejected
         let mut bad_header = pb_bytes(1, &proof);
         bad_header.extend(pb_bytes(10000, &pb_bytes(1, &[0u8; 16])));
-        assert!(verify_crx3_with(&crx3_with_header(&bad_header), &allow).is_err());
+        assert!(
+            verify_crx3_with(&crx3_with_header(&bad_header), &Allow)
+                .unwrap_err()
+                .contains("crx_id does not match")
+        );
         // missing/short crx_id is rejected
         let mut short_header = pb_bytes(1, &proof);
-        short_header.extend(pb_bytes(10000, &pb_bytes(2, b"x")));
-        assert!(verify_crx3_with(&crx3_with_header(&short_header), &allow).is_err());
+        short_header.extend(pb_bytes(10000, &pb_bytes(1, b"x")));
+        assert!(
+            verify_crx3_with(&crx3_with_header(&short_header), &Allow)
+                .unwrap_err()
+                .contains("crx_id must be 16 bytes")
+        );
         // missing signature is rejected
         let no_sig = pb_bytes(1, &pb_bytes(1, pubkey));
         let mut header2 = pb_bytes(1, &no_sig);
         header2.extend(pb_bytes(10000, &signed));
-        assert!(verify_crx3_with(&crx3_with_header(&header2), &allow).is_err());
-        // replaced archive payload is rejected
-        let tampered = crx3_with_header_and_payload(&header, b"PK\x03\x04tampered");
-        assert!(verify_crx3_with(&tampered, &allow).is_err());
+        assert!(verify_crx3_with(&crx3_with_header(&header2), &Allow).is_err());
 
         // Invalid SPKI/signature must be rejected by the production verifier.
         assert!(!RsaPkcs1Sha256Verifier.verify(b"not-der", b"not-sig", b"data"));
@@ -757,6 +762,16 @@ mod tests {
         wrong.action.as_mut().unwrap().ext_id = wrong.id.clone();
         let mut registry2 = ExtensionRegistry::new();
         assert!(verify_and_register_extension(&mut registry2, &crx, wrong).is_err());
+        // valid proof over a mismatched crx_id is rejected after signature verification
+        let bad_id_data = pb_bytes(1, &[0u8; 16]);
+        let bad_message = crx3_signed_message(&bad_id_data, archive);
+        let bad_sig: p256::ecdsa::DerSignature = signing.sign(&bad_message);
+        let mut bad_id_proof = pb_bytes(1, &public_key_der);
+        bad_id_proof.extend(pb_bytes(2, bad_sig.as_bytes()));
+        let mut bad_id_header = pb_bytes(2, &bad_id_proof);
+        bad_id_header.extend(pb_bytes(10000, &bad_id_data));
+        let bad_id_crx = crx3_with_header_and_payload(&bad_id_header, archive);
+        assert!(verify_crx3_production(&bad_id_crx).unwrap_err().contains("crx_id does not match"));
         // tampered archive with unchanged header/signature rejected
         let tampered = crx3_with_header_and_payload(&header, b"PK\x03\x04tampered");
         assert!(verify_crx3_production(&tampered).is_err());

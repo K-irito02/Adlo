@@ -313,6 +313,12 @@ mod tests {
                 (|descriptor: &crate::deps::DepDescriptor| descriptor.supports_custom_path())
                     as fn(&crate::deps::DepDescriptor) -> bool,
             ),
+            (
+                "system",
+                (|descriptor: &crate::deps::DepDescriptor| {
+                    descriptor.source_modes.contains(&SourceMode::System)
+                }) as fn(&crate::deps::DepDescriptor) -> bool,
+            ),
         ] {
             let raw = serde_json::Value::Object(
                 crate::deps::all()

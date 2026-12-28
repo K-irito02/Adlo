@@ -475,6 +475,28 @@ mod tests {
     }
 
     #[test]
+    fn corrupt_browser_data_files_are_ignored_without_panicking() {
+        let root = temp_root("corrupt");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("bookmarks.json"), "{broken").unwrap();
+        std::fs::write(root.join("history.json"), "not-json").unwrap();
+        let mut data = BrowserData::new();
+        data.set_root(root.clone());
+        assert!(data.bookmarks.is_empty());
+        assert!(data.history.is_empty());
+        data.add_bookmark("https://a.test/", "A");
+        assert!(root.join("bookmarks.json").is_file());
+        assert!(
+            !std::fs::read_dir(&root)
+                .unwrap()
+                .flatten()
+                .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn cdp_ledger_tracks_pending_and_events_with_limits() {
         let mut ledger = CdpLedger::new();
         let entry = CdpCallEntry {

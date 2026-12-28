@@ -72,7 +72,7 @@ pub fn ready_message(info: EngineInfo) -> EngineMsg {
 }
 
 /// Handle one decoded `HostMsg` line. Returns `Some(reply_line)` when the
-/// engine must answer; `None` for commands the skeleton does not implement yet.
+/// engine must answer; `None` for commands handled only on the CEF socket path.
 pub fn handle_line(line: &str, info: EngineInfo) -> Result<Option<String>, String> {
     let msg = HostMsg::from_json_str(line).map_err(|e| e.to_string())?;
     match msg {
