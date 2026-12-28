@@ -61,20 +61,23 @@ fn normalize_extension_dir(path: &Path) -> String {
     text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
 }
 
+use crate::downloads::{DownloadLedger, DownloadProgress};
 use crate::engine_state::{EngineState, TabEvent};
 use crate::extensions::ExtensionManifest;
 use crate::server::EngineInfo;
-use crate::wire::{HostMsg, PointerBtn};
+use crate::wire::{DownloadFile, HostMsg, PointerBtn};
 
 use cef::rc::Rc as _;
 use cef::{
-    App, Browser, BrowserHost, BrowserProcessHandler, BrowserSettings, CefString, Client,
-    CommandLine, ImplApp, ImplBrowser, ImplBrowserHost, ImplBrowserProcessHandler, ImplClient,
-    ImplCommandLine, ImplFrame, ImplLifeSpanHandler, ImplLoadHandler, ImplRenderHandler,
+    App, BeforeDownloadCallback, Browser, BrowserHost, BrowserProcessHandler, BrowserSettings,
+    CefString, Client, CommandLine, DownloadHandler, DownloadInterruptReason, DownloadItem,
+    DownloadItemCallback, ImplApp, ImplBeforeDownloadCallback, ImplBrowser, ImplBrowserHost,
+    ImplBrowserProcessHandler, ImplClient, ImplCommandLine, ImplDownloadHandler, ImplDownloadItem,
+    ImplDownloadItemCallback, ImplFrame, ImplLifeSpanHandler, ImplLoadHandler, ImplRenderHandler,
     LifeSpanHandler, LoadHandler, PaintElementType, Rect, RenderHandler, Settings, WindowInfo,
-    WrapApp, WrapBrowserProcessHandler, WrapClient, WrapLifeSpanHandler, WrapLoadHandler,
-    WrapRenderHandler, sys, wrap_app, wrap_browser_process_handler, wrap_client,
-    wrap_life_span_handler, wrap_load_handler, wrap_render_handler,
+    WrapApp, WrapBrowserProcessHandler, WrapClient, WrapDownloadHandler, WrapLifeSpanHandler,
+    WrapLoadHandler, WrapRenderHandler, sys, wrap_app, wrap_browser_process_handler, wrap_client,
+    wrap_download_handler, wrap_life_span_handler, wrap_load_handler, wrap_render_handler,
 };
 
 /// Host-loop wake-ups / CEF callback events (tab-scoped callbacks carry `tab_id`).
@@ -103,6 +106,11 @@ pub enum Event {
         width: u32,
         height: u32,
         texture: u64,
+    },
+    /// A page download started or changed state.
+    Download {
+        tab_id: u64,
+        file: DownloadFile,
     },
 }
 
@@ -272,11 +280,113 @@ wrap_life_span_handler! {
     }
 }
 
+fn interrupt_reason_label(reason: &DownloadInterruptReason) -> String {
+    use DownloadInterruptReason as R;
+    if *reason == R::USER_CANCELED {
+        "canceled".to_string()
+    } else if *reason == R::NETWORK_FAILED {
+        "network_failed".to_string()
+    } else if *reason == R::NETWORK_TIMEOUT {
+        "network_timeout".to_string()
+    } else if *reason == R::NETWORK_DISCONNECTED {
+        "network_disconnected".to_string()
+    } else if *reason == R::FILE_NO_SPACE {
+        "file_no_space".to_string()
+    } else if *reason == R::FILE_TOO_LARGE {
+        "too_large".to_string()
+    } else if *reason == R::FILE_ACCESS_DENIED {
+        "file_access_denied".to_string()
+    } else if *reason == R::CRASH {
+        "crash".to_string()
+    } else {
+        format!("interrupt_{}", reason.get_raw())
+    }
+}
+
+wrap_download_handler! {
+    struct AdloDownload {
+        pump: Sender<Event>,
+        tab_id: u64,
+        download_dir: std::path::PathBuf,
+        ledger: Arc<std::sync::Mutex<DownloadLedger>>,
+    }
+
+    impl DownloadHandler {
+        fn can_download(
+            &self,
+            _browser: Option<&mut Browser>,
+            _url: Option<&CefString>,
+            _request_method: Option<&CefString>,
+        ) -> ::std::os::raw::c_int {
+            1
+        }
+
+        fn on_before_download(
+            &self,
+            _browser: Option<&mut Browser>,
+            download_item: Option<&mut DownloadItem>,
+            suggested_name: Option<&CefString>,
+            callback: Option<&mut BeforeDownloadCallback>,
+        ) -> ::std::os::raw::c_int {
+            let Some(item) = download_item else { return 0 };
+            let cef_id = item.id();
+            let suggested = suggested_name.map(|name| name.to_string()).unwrap_or_default();
+            let mime = CefString::from(&item.mime_type()).to_string();
+            let url = CefString::from(&item.url()).to_string();
+            let source_url = if url.is_empty() { None } else { Some(url) };
+            let file = {
+                let Ok(mut ledger) = self.ledger.lock() else { return 0 };
+                match ledger.begin(cef_id, &suggested, &mime, source_url, &self.download_dir) {
+                    Ok(file) => file,
+                    Err(_) => return 0,
+                }
+            };
+            let Some(callback) = callback else { return 0 };
+            callback.cont(Some(&CefString::from(file.path.as_str())), 0);
+            let _ = self.pump.send(Event::Download { tab_id: self.tab_id, file });
+            1
+        }
+
+        fn on_download_updated(
+            &self,
+            _browser: Option<&mut Browser>,
+            download_item: Option<&mut DownloadItem>,
+            callback: Option<&mut DownloadItemCallback>,
+        ) {
+            let Some(item) = download_item else { return };
+            let cef_id = item.id();
+            let interrupted = item.is_interrupted() != 0;
+            let progress = DownloadProgress {
+                received: u64::try_from(item.received_bytes()).unwrap_or(0),
+                total: u64::try_from(item.total_bytes()).unwrap_or(0),
+                complete: item.is_complete() != 0,
+                canceled: item.is_canceled() != 0,
+                interrupted,
+                interrupt_reason: interrupted
+                    .then(|| interrupt_reason_label(&item.interrupt_reason())),
+                full_path: Some(CefString::from(&item.full_path()).to_string()),
+                mime: Some(CefString::from(&item.mime_type()).to_string()),
+            };
+            let updated = {
+                let Ok(mut ledger) = self.ledger.lock() else { return };
+                ledger.update(cef_id, progress)
+            };
+            if let Some((file, cancel)) = updated {
+                if cancel && let Some(callback) = callback {
+                    callback.cancel();
+                }
+                let _ = self.pump.send(Event::Download { tab_id: self.tab_id, file });
+            }
+        }
+    }
+}
+
 wrap_client! {
     struct AdloClient {
         render: RenderHandler,
         load: LoadHandler,
         life: LifeSpanHandler,
+        download: DownloadHandler,
     }
 
     impl Client {
@@ -289,6 +399,9 @@ wrap_client! {
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
             Some(self.life.clone())
         }
+        fn download_handler(&self) -> Option<DownloadHandler> {
+            Some(self.download.clone())
+        }
     }
 }
 
@@ -299,12 +412,24 @@ pub fn create_offscreen_browser(url: &str) -> Option<Browser> {
     create_offscreen_browser_with_pump(url, None, 0)
 }
 
-/// Create one windowless (OSR) browser whose Render/Load/LifeSpan callbacks are
-/// forwarded to `pump` as tab-scoped `Event::{Frame, Loading, Closed}`.
+/// Create one windowless (OSR) browser whose Render/Load/LifeSpan/Download
+/// callbacks are forwarded to `pump` as tab-scoped events.
 pub fn create_offscreen_browser_with_pump(
     url: &str,
     pump: Option<Sender<Event>>,
     tab_id: u64,
+) -> Option<Browser> {
+    let download_dir = std::env::temp_dir().join("adlo-browser-engine-downloads");
+    let downloads = Arc::new(std::sync::Mutex::new(DownloadLedger::new()));
+    create_offscreen_browser_with_downloads(url, pump, tab_id, &download_dir, downloads)
+}
+
+fn create_offscreen_browser_with_downloads(
+    url: &str,
+    pump: Option<Sender<Event>>,
+    tab_id: u64,
+    download_dir: &Path,
+    downloads: Arc<std::sync::Mutex<DownloadLedger>>,
 ) -> Option<Browser> {
     let mut window = WindowInfo::default().set_as_windowless(Default::default());
     window.bounds = Rect { x: 0, y: 0, width: VIEW_WIDTH, height: VIEW_HEIGHT };
@@ -314,10 +439,12 @@ pub fn create_offscreen_browser_with_pump(
         background_color: 0xFF20_2020,
         ..Default::default()
     };
+    let pump = pump.unwrap_or_else(discard_pump);
     let mut client = AdloClient::new(
-        AdloRender::new(pump.clone().unwrap_or_else(discard_pump), tab_id),
-        AdloLoad::new(pump.clone().unwrap_or_else(discard_pump), tab_id),
-        AdloLife::new(pump.unwrap_or_else(discard_pump), tab_id),
+        AdloRender::new(pump.clone(), tab_id),
+        AdloLoad::new(pump.clone(), tab_id),
+        AdloLife::new(pump.clone(), tab_id),
+        AdloDownload::new(pump, tab_id, download_dir.to_path_buf(), downloads),
     );
     cef::browser_host_create_browser_sync(
         Some(&window),
@@ -358,6 +485,7 @@ pub fn osr_smoke(profile_root: &Path, url: &str, timeout_ms: u64) -> Result<Stri
     let (pump_tx, pump_rx) = mpsc::channel();
     let runtime = CefRuntime::initialize(profile_root, pump_tx.clone())?;
     let mut tabs = CefTabManager::new();
+    tabs.set_download_dir(profile_root.join("opencode-page-downloads"));
     let started = std::time::Instant::now();
     if tabs.open_tab(1, url, Some(pump_tx.clone())).is_none() {
         return Err("browser_host_create_browser_sync returned None".to_string());
@@ -368,6 +496,8 @@ pub fn osr_smoke(profile_root: &Path, url: &str, timeout_ms: u64) -> Result<Stri
     let mut first_shared_texture: Option<u64> = None;
     let mut loading_events: Vec<bool> = Vec::new();
     let mut pump_events = 0u64;
+    let mut downloads = 0u64;
+    let mut last_download: Option<DownloadFile> = None;
     let mut loaded = false;
     let mut closed = false;
     PAINT_CALLS.store(0, Ordering::Relaxed);
@@ -412,6 +542,10 @@ pub fn osr_smoke(profile_root: &Path, url: &str, timeout_ms: u64) -> Result<Stri
                     }
                 },
                 Event::Closed { .. } => closed = true,
+                Event::Download { file, .. } => {
+                    downloads += 1;
+                    last_download = Some(file);
+                },
             }
         }
         let have_frame = frames > 0 || shared_frames > 0;
@@ -452,20 +586,37 @@ pub fn osr_smoke(profile_root: &Path, url: &str, timeout_ms: u64) -> Result<Stri
         "paint_calls": PAINT_CALLS.load(Ordering::Relaxed),
         "view_rect_calls": VIEW_RECT_CALLS.load(Ordering::Relaxed),
         "screen_info_calls": SCREEN_INFO_CALLS.load(Ordering::Relaxed),
+        "downloads": downloads,
+        "last_download": last_download,
     })
     .to_string())
 }
 
 /// Owns the live `tab_id → CEF Browser` mapping and drives real browser hosts.
 /// Must be used on the CEF UI thread.
-#[derive(Default)]
 pub struct CefTabManager {
     tabs: HashMap<u64, Browser>,
+    download_dir: std::path::PathBuf,
+    downloads: Arc<std::sync::Mutex<DownloadLedger>>,
+}
+
+impl Default for CefTabManager {
+    fn default() -> Self {
+        Self {
+            tabs: HashMap::new(),
+            download_dir: std::env::temp_dir().join("adlo-browser-engine-downloads"),
+            downloads: Arc::new(std::sync::Mutex::new(DownloadLedger::new())),
+        }
+    }
 }
 
 impl CefTabManager {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_download_dir(&mut self, dir: std::path::PathBuf) {
+        self.download_dir = dir;
     }
 
     pub fn len(&self) -> usize {
@@ -483,7 +634,13 @@ impl CefTabManager {
         url: &str,
         pump: Option<Sender<Event>>,
     ) -> Option<&Browser> {
-        let browser = create_offscreen_browser_with_pump(url, pump, tab_id)?;
+        let browser = create_offscreen_browser_with_downloads(
+            url,
+            pump,
+            tab_id,
+            &self.download_dir,
+            Arc::clone(&self.downloads),
+        )?;
         if let Some(host) = browser.host() {
             host.was_hidden(0);
             host.was_resized();
@@ -771,6 +928,16 @@ impl CefSession {
                         out.push(line);
                     }
                 },
+                Event::Download { tab_id, file } => {
+                    if let Ok(line) =
+                        crate::protocol::encode_line(&crate::wire::EngineMsg::Download {
+                            tab_id,
+                            file,
+                        })
+                    {
+                        out.push(line);
+                    }
+                },
                 Event::Pump(_) => {},
             }
         }
@@ -797,6 +964,7 @@ pub fn serve_socket_with_cef(
     use std::time::Duration;
 
     let mut session = CefSession::new();
+    session.tabs.set_download_dir(profile_root.join("opencode-page-downloads"));
     for path in extension_paths {
         let bytes =
             std::fs::read(path).map_err(|e| format!("read extension {}: {e}", path.display()))?;

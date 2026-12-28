@@ -3,6 +3,16 @@
 
 use rune::{Pixels, Waker};
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DownloadEntry {
+    pub id: String,
+    pub name: String,
+    pub bytes: u64,
+    pub state: String,
+    pub path: String,
+    pub error: Option<String>,
+}
+
 #[derive(Clone, Default)]
 pub struct BrowserState {
     pub status: String,
@@ -17,6 +27,7 @@ pub struct BrowserState {
     pub tab_loading: bool,
     pub last_shared_texture: Option<String>,
     pub events: Vec<String>,
+    pub downloads: Vec<DownloadEntry>,
     pub error: Option<String>,
     pub generation: u64,
 }
@@ -142,6 +153,31 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
         "extension_uninstalled" | "extension_reloaded" => {
             let ext = value.get("ext_id").and_then(|v| v.as_str()).unwrap_or("unknown");
             state.events.push(format!("{kind}：{ext}"));
+        },
+        "download" => {
+            if let Some(file) = value.get("file") {
+                let entry = DownloadEntry {
+                    id: file.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    name: file.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    bytes: file.get("bytes").and_then(|v| v.as_u64()).unwrap_or(0),
+                    state: file
+                        .get("state")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("pending")
+                        .to_string(),
+                    path: file.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                    error: file.get("error").and_then(|v| v.as_str()).map(str::to_string),
+                };
+                if let Some(existing) = state.downloads.iter_mut().find(|item| item.id == entry.id)
+                {
+                    *existing = entry;
+                } else {
+                    state.downloads.push(entry);
+                    if state.downloads.len() > 20 {
+                        state.downloads.remove(0);
+                    }
+                }
+            }
         },
         "error" => {
             let message = value.get("message").and_then(|v| v.as_str()).unwrap_or("engine error");
@@ -405,6 +441,19 @@ mod tests {
             r#"{"type":"extension_popup_requested","ext_id":"abcdefghijklmnopabcdefghijklmnop","url":"popup.html"}"#,
         );
         assert!(state.events.last().unwrap().contains("popup.html"));
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"download","tab_id":1,"file":{"id":"file_1","name":"a.txt","mime":"text/plain","bytes":5,"state":"pending","path":"/tmp/file_1_a.txt"}}"#,
+        );
+        assert_eq!(state.downloads.len(), 1);
+        assert_eq!(state.downloads[0].state, "pending");
+        apply_engine_line(
+            &mut state,
+            r#"{"type":"download","tab_id":1,"file":{"id":"file_1","name":"a.txt","mime":"text/plain","bytes":12,"state":"completed","path":"/tmp/file_1_a.txt"}}"#,
+        );
+        assert_eq!(state.downloads.len(), 1);
+        assert_eq!(state.downloads[0].bytes, 12);
+        assert_eq!(state.downloads[0].state, "completed");
     }
 
     #[test]

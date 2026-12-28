@@ -14,7 +14,7 @@ mod terminal;
 mod transport;
 mod workspace;
 
-use browser::{BrowserClient, BrowserState};
+use browser::{BrowserClient, BrowserState, DownloadEntry};
 use model::*;
 #[cfg(target_arch = "wasm32")]
 use rune::AppHandle;
@@ -980,6 +980,29 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                 .color(t.text_secondary),
         );
     }
+    if !bs.downloads.is_empty() {
+        content = content.child(
+            text(format!("下载（{}）", bs.downloads.len()))
+                .key("browser-downloads")
+                .font(type_::LABEL)
+                .color(t.text),
+        );
+        let skip = bs.downloads.len().saturating_sub(4);
+        for (idx, entry) in bs.downloads.iter().skip(skip).enumerate() {
+            let detail = match &entry.error {
+                Some(error) => {
+                    format!("{} · {} · {} B · {error}", entry.name, entry.state, entry.bytes)
+                },
+                None => format!("{} · {} · {} B", entry.name, entry.state, entry.bytes),
+            };
+            content = content.child(
+                text(detail)
+                    .key(format!("browser-download-{idx}"))
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+            );
+        }
+    }
     content
 }
 
@@ -1295,6 +1318,14 @@ fn scene_browser(state: &mut State) {
         tab_loading: false,
         last_shared_texture: Some("tex-demo".to_string()),
         events: vec!["扩展 popup：abcdefghijklmnopabcdefghijklmnop → popup.html".to_string()],
+        downloads: vec![DownloadEntry {
+            id: "file_1".to_string(),
+            name: "demo.txt".to_string(),
+            bytes: 12,
+            state: "completed".to_string(),
+            path: "/tmp/demo.txt".to_string(),
+            error: None,
+        }],
         error: None,
         generation: 1,
     });

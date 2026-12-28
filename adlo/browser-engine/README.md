@@ -23,6 +23,11 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
   RSA/ECDSA verifier, unpacked to `<profile>/extensions/<id>` (with the CRX
   public key injected into `manifest.json`), registered in the session registry
   and passed to CEF via `--load-extension` on the browser command line.
+- CEF `DownloadHandler` keeps page downloads under
+  `<profile>/opencode-page-downloads/file_<n>_<name>` (5 MiB cap, too-large
+  downloads canceled), emits `download` wire events (`pending` / `completed` /
+  `failed` with `too_large` / `canceled` / interrupt reason) and reports
+  `downloads` / `last_download` in `--cef-smoke`.
 - `--cef-smoke <url> [profile-dir] [timeout-ms]` (feature `cef`): initializes the
   real CEF runtime with windowless rendering + external message pump, opens an
   offscreen browser, pumps the CEF message loop, and prints a JSON report

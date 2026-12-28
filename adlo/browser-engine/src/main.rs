@@ -8,6 +8,7 @@
 
 #[cfg(feature = "cef")]
 mod cef_runtime;
+mod downloads;
 mod engine_state;
 mod extensions;
 #[allow(dead_code)]
