@@ -5,6 +5,9 @@
 //! OSR host loop are ported from OpenCode's MIT `apps/browser-engine` in the
 //! next slice (see `NOTICE.md`).
 
+#[allow(dead_code)]
+mod protocol;
+
 const ENGINE_BIN_NAME: &str = "adlo-browser-engine";
 const ENGINE_REVISION: u32 = 77;
 const CEF_VERSION: &str = "158.0.7";

@@ -458,6 +458,7 @@ version = "0.1.0"
 dependencies = [
  "cef",
  "cef-dll-sys",
+ "serde",
  "serde_json",
 ]
 
