@@ -676,10 +676,14 @@ fn settings_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) 
                             .color(t.text_secondary),
                     )
                     .child(
-                        text(format!("路径：{}", dep.path.as_deref().unwrap_or("—")))
-                            .key(format!("env-path-{key}"))
-                            .font(type_::LABEL)
-                            .color(t.text_secondary),
+                        raw_text(format!(
+                            "{}{}",
+                            i18n::tr("路径："),
+                            dep.path.as_deref().unwrap_or("—")
+                        ))
+                        .key(format!("env-path-{key}"))
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
                     ),
             );
         if key == "cef" {
@@ -737,10 +741,15 @@ fn settings_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) 
         )
         .child(list)
         .child(
-            text(format!("数据根：{} · 任务：{task_line}", snapshot.data_dir))
-                .key("env-footer")
-                .font(type_::LABEL)
-                .color(t.text_secondary),
+            raw_text(format!(
+                "{}{} · {}{task_line}",
+                i18n::tr("数据根："),
+                snapshot.data_dir,
+                i18n::tr("任务：")
+            ))
+            .key("env-footer")
+            .font(type_::LABEL)
+            .color(t.text_secondary),
         )
 }
 
@@ -756,10 +765,10 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
             col()
                 .gap(4.0)
                 .child(
-                    text(if ws.open {
-                        format!("工作区 · {}", ws.name)
+                    raw_text(if ws.open {
+                        format!("{}{}", i18n::tr("工作区 · "), ws.name)
                     } else {
-                        "工作区".to_string()
+                        i18n::tr("工作区")
                     })
                     .key("workspace-name")
                     .font(type_::BODY)
@@ -781,7 +790,10 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
         );
     if !ws.open {
         return col().key("workspace").w_full().shrink().gap(8.0).child(header).child(
-            text(ws.note.clone()).key("workspace-empty").font(type_::LABEL).color(t.text_secondary),
+            raw_text(ws.note.clone())
+                .key("workspace-empty")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
         );
     }
     let mut files_col = col().key("workspace-files").grow(1.0).shrink().h(380.0).gap(4.0).child(
@@ -813,7 +825,7 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
         );
     } else {
         changes_col = changes_col.child(
-            text(format!("分支：{}", git.branch.as_deref().unwrap_or("—")))
+            raw_text(format!("{}{}", i18n::tr("分支："), git.branch.as_deref().unwrap_or("—")))
                 .key("git-branch")
                 .font(type_::LABEL)
                 .color(t.text),
@@ -859,7 +871,10 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
     );
     if !ws.note.is_empty() {
         body = body.child(
-            text(ws.note.clone()).key("workspace-note").font(type_::LABEL).color(t.text_secondary),
+            raw_text(ws.note.clone())
+                .key("workspace-note")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
         );
     }
     body
@@ -888,10 +903,16 @@ fn terminal_view(state: &State, t: tok::Theme, dark: bool) -> El {
                         .color(t.text),
                 )
                 .child(
-                    text(format!("{}×{} · 帧 {}", ts.cols, ts.rows, ts.frame_count))
-                        .key("terminal-dims")
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
+                    raw_text(format!(
+                        "{}×{} · {}{}",
+                        ts.cols,
+                        ts.rows,
+                        i18n::tr("帧 "),
+                        ts.frame_count
+                    ))
+                    .key("terminal-dims")
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
                 ),
         )
         .child(
@@ -995,9 +1016,14 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                         .color(t.text),
                 )
                 .child(
-                    text(format!(
-                        "帧 {} · 共享纹理 {} · {}×{}",
-                        bs.cpu_frames, bs.shared_frames, bs.width, bs.height
+                    raw_text(format!(
+                        "{}{} · {}{} · {}×{}",
+                        i18n::tr("帧 "),
+                        bs.cpu_frames,
+                        i18n::tr("共享纹理 "),
+                        bs.shared_frames,
+                        bs.width,
+                        bs.height
                     ))
                     .key("browser-metrics")
                     .font(type_::LABEL)
@@ -1147,7 +1173,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         );
     if let Some(error) = &bs.error {
         content = content.child(
-            text(format!("错误：{error}"))
+            raw_text(format!("{}{}", i18n::tr("错误："), error))
                 .key("browser-error")
                 .font(type_::LABEL)
                 .color(t.text_secondary),
@@ -1368,7 +1394,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         );
     if let Some((dep, error)) = &state.last_error {
         body = body.child(
-            text(format!("操作失败（{dep}）：{error}"))
+            raw_text(format!("{}{}）：{error}", i18n::tr("操作失败（"), dep))
                 .key("last-error")
                 .font(type_::LABEL)
                 .color(t.text_secondary),
@@ -1706,7 +1732,8 @@ mod tests {
             &Op::SelectHost { deps: vec!["cef".into()] },
             None,
         );
-        assert!(result.is_err());
+        let error = result.expect_err("unreachable server must fail");
+        assert!(error.contains("钉定 cef"), "{error}");
     }
 
     #[cfg(not(target_arch = "wasm32"))]

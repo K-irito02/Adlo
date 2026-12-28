@@ -1309,13 +1309,8 @@ impl DownloadManager {
                 "[ADL-DL] pause_download: server does not support Range — canceling download for clean restart"
             );
 
-            // Mark the DB as paused BEFORE canceling the native download: the
-            // native Cancel() fires a spurious `finished(success=false)` interrupt,
-            // and if that event is dispatched before the `paused` write lands, the
-            // finished handler would see `InProgress` and misclassify the download
-            // as failed (the NonResumablePaused pseudo-pause guard in
-            // handle_download_finished would not match). Mirrors the DB-first order
-            // used by the UserPaused path below.
+            // Mark the DB as paused before cleaning up the partial temp file so
+            // racing completion callbacks see the paused state first.
             let conn = self.db.conn().map_err(|e| e.to_string())?;
             conn.execute(
                 "UPDATE download_history SET status = ?1, interrupt_reason = ?2, bytes_received = 0 WHERE id = ?3",
@@ -1373,7 +1368,7 @@ impl DownloadManager {
                 return Ok(DownloadStatus::Completed);
             },
             _ => {
-                // Interrupted/InProgress/Unknown after Pause() → user intent is a pause.
+                // Interrupted/InProgress/Unknown after recording pause → keep pause intent.
             },
         }
 
@@ -1429,9 +1424,8 @@ impl DownloadManager {
         // offset and is not subject to the automatic retry limit.
         let user_paused = record.status == DownloadStatus::Paused;
 
-        // A NonResumablePaused download was paused by canceling the native
-        // WebView2 operation and deleting the temp file (Task 6). Resuming
-        // requires starting a fresh reqwest download from offset 0. Update the
+        // A NonResumablePaused download was paused by deleting the temp file.
+        // Resuming requires starting a fresh reqwest download from offset 0. Update the
         // DB to InProgress (clearing interrupt_reason and resetting
         // bytes_received) and spawn the restart thread DIRECTLY here — not via
         // the progress monitor — so a fast pause→resume cycle (< one monitor

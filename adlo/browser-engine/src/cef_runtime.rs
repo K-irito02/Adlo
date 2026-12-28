@@ -976,6 +976,10 @@ impl CefTabManager {
         true
     }
 
+    pub fn contains_tab(&self, tab_id: u64) -> bool {
+        self.tabs.contains_key(&tab_id)
+    }
+
     pub fn generation(&self, tab_id: u64) -> Option<u64> {
         self.tab_generations.get(&tab_id).copied()
     }
@@ -1055,11 +1059,7 @@ impl CefTabManager {
         let Some(host) = self.host(tab_id) else {
             return false;
         };
-        let windows_code = named.map(named_key_code).unwrap_or(0);
-        let character = text
-            .and_then(|text| text.encode_utf16().next())
-            .or_else(|| (windows_code == 32).then_some(b' ' as u16))
-            .unwrap_or(0);
+        let (windows_code, character) = key_event_fields(text, named);
         let modifiers = cef_mods(mods);
         let key_type = if down {
             sys::cef_key_event_type_t::KEYEVENT_RAWKEYDOWN
@@ -1114,6 +1114,19 @@ impl CefTabManager {
         }
         true
     }
+}
+
+fn key_event_fields(text: Option<&str>, named: Option<&str>) -> (i32, u16) {
+    let code = named.map(named_key_code).unwrap_or(0);
+    let character = text
+        .and_then(|value| value.encode_utf16().next())
+        .or_else(|| (code == 32).then_some(b' ' as u16))
+        .unwrap_or(0);
+    (code, character)
+}
+
+fn closed_matches_generation(current: Option<&u64>, event: u64) -> bool {
+    current.is_some_and(|generation| *generation == event)
 }
 
 fn named_key_code(named: &str) -> i32 {
@@ -1303,6 +1316,10 @@ impl CefSession {
         }
         match &msg {
             HostMsg::OpenTab { tab_id, url, width_pt, height_pt, scale, .. } => {
+                if self.tabs.contains_tab(*tab_id) {
+                    self.tab_generations.remove(tab_id);
+                    self.tabs.close_tab(*tab_id);
+                }
                 self.tabs.set_viewport(*tab_id, *width_pt, *height_pt, *scale);
                 let _ = self.tabs.open_tab(*tab_id, url, Some(self.pump_tx.clone()));
                 if let Some(generation) = self.tabs.generation(*tab_id) {
@@ -1422,7 +1439,7 @@ impl CefSession {
                     );
                 },
                 Event::Closed { tab_id, generation } => {
-                    if self.tab_generations.get(&tab_id) == Some(&generation) {
+                    if closed_matches_generation(self.tab_generations.get(&tab_id), generation) {
                         self.tab_generations.remove(&tab_id);
                         out.extend(self.state.apply_tab_event(tab_id, TabEvent::Closed));
                     }
@@ -1686,6 +1703,12 @@ mod tests {
         assert_eq!(named_key_code("ArrowLeft"), 37);
         assert_eq!(named_key_code("Space"), 32);
         assert_eq!(named_key_code("unknown"), 0);
+        assert_eq!(key_event_fields(Some("a"), None), (0, b'a' as u16));
+        assert_eq!(key_event_fields(None, Some("Space")), (32, b' ' as u16));
+        assert_eq!(key_event_fields(None, Some("Enter")), (13, 0));
+        assert!(closed_matches_generation(Some(&2), 2));
+        assert!(!closed_matches_generation(Some(&3), 2));
+        assert!(!closed_matches_generation(None, 2));
     }
 
     #[test]

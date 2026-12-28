@@ -47,6 +47,10 @@ const EN_PREFIX: &[(&str, &str)] = &[
     ("数据根：", "Data root: "),
     ("操作失败（", "Operation failed ("),
     ("CDP 账本：", "CDP ledger: "),
+    ("帧 ", "frame "),
+    ("共享纹理 ", "shared textures "),
+    ("工作区 · ", "Workspace · "),
+    ("分支：", "Branch: "),
     ("当前标签：", "Current tab: "),
     ("已连接 · session ", "Connected · session "),
     ("已连接 · port ", "Connected · port "),
@@ -106,6 +110,8 @@ const EN_REPLACE: &[(&str, &str)] = &[
     (" · 空闲", " · idle"),
     (" · 已结束", " · finished"),
     ("任务：", "task: "),
+    ("帧 ", "frame "),
+    ("共享纹理 ", "shared textures "),
     (
         "失败项可稍后在「环境设置」补装",
         "Failed items can be installed later in Environment Settings",
@@ -276,6 +282,10 @@ mod tests {
             "CDP ledger: pending 1 · events 2"
         );
         assert_eq!(translate(Lang::EnUs, "CEF 浏览器引擎"), "CEF browser engine");
+        assert_eq!(
+            translate(Lang::EnUs, "帧 1 · 共享纹理 2 · 800×600"),
+            "frame 1 · shared textures 2 · 800×600"
+        );
         assert_eq!(translate(Lang::EnUs, "首启准备"), "Setup");
     }
 }
