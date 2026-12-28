@@ -1,0 +1,262 @@
+//! Locale selection and zh-CN/en-US dictionary for the Rune shell.
+#![allow(dead_code)]
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    ZhCn,
+    EnUs,
+}
+
+pub fn detect_lang() -> Lang {
+    for key in ["ADLO_UI_LANG", "LC_ALL", "LANG"] {
+        if let Ok(value) = std::env::var(key) {
+            let value = value.trim().to_ascii_lowercase();
+            if value.starts_with("en") {
+                return Lang::EnUs;
+            }
+            if value.starts_with("zh") {
+                return Lang::ZhCn;
+            }
+        }
+    }
+    Lang::ZhCn
+}
+
+pub fn translate(lang: Lang, text: &str) -> String {
+    if lang == Lang::ZhCn || text.is_empty() {
+        return text.to_string();
+    }
+    let mut out = text.to_string();
+    for (zh, en) in EN_PREFIX {
+        if let Some(rest) = out.strip_prefix(zh) {
+            out = format!("{en}{rest}");
+            break;
+        }
+    }
+    for (zh, en) in EN_REPLACE {
+        out = out.replace(zh, en);
+    }
+    out
+}
+
+const EN_PREFIX: &[(&str, &str)] = &[
+    ("路径：", "Path: "),
+    ("数据根：", "Data root: "),
+    ("操作失败（", "Operation failed ("),
+    ("已连接 · session ", "Connected · session "),
+    ("已连接 · port ", "Connected · port "),
+    ("已连接 · ", "Connected · "),
+    ("已断开：", "Disconnected: "),
+    ("连接失败：", "Connection failed: "),
+    ("连接错误：", "Connection error: "),
+    ("启动 CEF 引擎失败：", "Failed to start CEF engine: "),
+    ("CPU 帧解码失败：", "CPU frame decode failed: "),
+    ("共享纹理帧 · ", "Shared texture frame · "),
+    ("共享纹理帧（D3D11）：", "Shared texture frame (D3D11): "),
+    ("CPU 帧 · ", "CPU frame · "),
+    ("错误：", "Error: "),
+    ("当前标签：", "Current tab: "),
+    ("共享纹理：", "Shared texture: "),
+    ("下载（", "Downloads ("),
+    ("书签（", "Bookmarks ("),
+    ("历史（", "History ("),
+    ("站点规则（", "Site rules ("),
+    ("文件（", "Files ("),
+    ("变更（", "Changes ("),
+    ("分支：", "Branch: "),
+    ("工作区 · ", "Workspace · "),
+    ("进行中：", "Running: "),
+    ("扩展 action：", "Extension action: "),
+    ("扩展 popup：", "Extension popup: "),
+    ("已就绪（", "Ready ("),
+    ("安装 ", "Install "),
+    ("刷新 ", "Refresh "),
+    ("钉定来源 ", "Pin sources "),
+    ("钉定 ", "Pin "),
+    ("请求 ", "Request "),
+    ("读取 ", "Read "),
+    ("工作区加载失败：", "Workspace load failed: "),
+    ("文件树加载失败：", "File tree load failed: "),
+    ("Git 状态加载失败：", "Git status load failed: "),
+    ("安装 ", "Install "),
+    ("宿主 ", "Hosted "),
+    ("系统", "System "),
+    ("{}完成", "{} done"),
+    ("未找到 CEF 引擎可执行文件：", "CEF engine executable not found: "),
+    ("读取 CEF selected.txt 失败：", "Failed to read CEF selected.txt: "),
+    ("CEF 已安装版本无效：", "Invalid installed CEF version: "),
+    ("CEF 引擎缺少信任记录：", "CEF engine trust record missing: "),
+    ("创建 CEF profile 目录失败：", "Failed to create CEF profile dir: "),
+];
+
+const EN_REPLACE: &[(&str, &str)] = &[
+    (" · 安装 ", " · install "),
+    (" / 基线 ", " / baseline "),
+    (" · 达标 ", " · meets baseline "),
+    ("{}×{} · 帧 ", "{}×{} · frame "),
+    ("帧 {} · 共享纹理 {} · {}×{}", "Frames {} · shared textures {} · {}×{}"),
+    ("{} {} {}", "{} {} {}"),
+    (" · 允许", " · allow"),
+    (" · 拒绝", " · deny"),
+    (" · 空闲", " · idle"),
+    (" · 已结束", " · finished"),
+    ("任务：", "task: "),
+    (
+        "失败项可稍后在「环境设置」补装",
+        "Failed items can be installed later in Environment Settings",
+    ),
+    ("六项准备完成", "All six preparations complete"),
+    ("钉定宿主来源并进入设置", "Pin host sources and open settings"),
+    ("前往环境设置", "Open environment settings"),
+    (
+        "首启运行准备 · node → git → bash → cef → dsh → opencode",
+        "First-run setup · node → git → bash → cef → dsh → opencode",
+    ),
+    ("CEF 浏览器引擎（只读）", "CEF browser engine (read-only)"),
+    ("只读 · 宿主托管", "Read-only · host-managed"),
+    ("设置 · 环境 → 基础依赖", "Settings · Environment → Base dependencies"),
+    ("重新检测全部", "Re-check all"),
+    ("非 Git 仓库", "Not a Git repository"),
+    ("无未提交变更", "No uncommitted changes"),
+    ("调整尺寸 100×30", "Resize 100×30"),
+    ("终端 · /pty WebSocket", "Terminal · /pty WebSocket"),
+    ("等待终端输出…", "Waiting for terminal output…"),
+    ("终端输入", "Terminal input"),
+    ("地址栏", "Address bar"),
+    ("输入命令后回车（支持 IME 组合输入）", "Type a command and press Enter (IME supported)"),
+    ("浏览器 · CEF OSR sidecar", "Browser · CEF OSR sidecar"),
+    ("输入网址后回车", "Type a URL and press Enter"),
+    ("等待 CEF 首帧…", "Waiting for first CEF frame…"),
+    ("Rune 壳 · 首启准备与环境设置", "Rune shell · Setup and environment settings"),
+    ("首启准备", "Setup"),
+    ("环境设置", "Environment"),
+    ("文件与变更", "Files & changes"),
+    ("终端", "Terminal"),
+    ("浏览器", "Browser"),
+    ("刷新", "Refresh"),
+    ("后退", "Back"),
+    ("前进", "Forward"),
+    ("收藏", "Bookmark"),
+    ("清空历史", "Clear history"),
+    ("打开", "Open"),
+    ("安装", "Install"),
+    ("验证", "Verify"),
+    ("已完成", "Done"),
+    ("失败", "Failed"),
+    ("进行中…", "In progress…"),
+    ("待处理", "Pending"),
+    ("空闲", "Idle"),
+    ("已结束", "Finished"),
+    ("工作区", "Workspace"),
+    ("已暂存", "staged"),
+    ("未暂存", "unstaged"),
+    ("未跟踪", "untracked"),
+    ("冲突", "conflicts"),
+    ("重连", "Reconnect"),
+    ("允许", "Allow"),
+    ("拒绝", "Deny"),
+    ("系统", "System"),
+    ("宿主", "Hosted"),
+    ("安装中…", "Installing…"),
+    ("尚未连接", "Not connected"),
+    ("尚未连接浏览器引擎", "Browser engine not connected"),
+    ("未配置服务器", "Server not configured"),
+    (
+        "尚未连接 adl-server，无法定位已安装的 CEF 引擎",
+        "Not connected to adl-server; cannot locate installed CEF engine",
+    ),
+    (
+        "adl-server 未返回数据根，无法定位 CEF 引擎",
+        "adl-server did not return a data root; cannot locate CEF engine",
+    ),
+    ("CEF 引擎信任记录格式无效", "Invalid CEF engine trust record"),
+    (
+        "adl-server：未配置（设置 ADL_SERVER_URL 或 ADL_SERVER_PORT）",
+        "adl-server: not configured (set ADL_SERVER_URL or ADL_SERVER_PORT)",
+    ),
+    ("adl-server：连接中…", "adl-server: connecting…"),
+    ("adl-server：连接失败 · ", "adl-server: connection failed · "),
+    ("adl-server：已连接 · port ", "adl-server: connected · port "),
+    (
+        "浏览器模式暂不支持环境安装/来源写入，请在桌面端执行",
+        "Environment install/source writes are unsupported in browser mode; use desktop",
+    ),
+    (
+        "失败项可稍后在「环境设置」补装",
+        "Failed items can be installed later in Environment Settings",
+    ),
+    ("无未提交变更", "No uncommitted changes"),
+    ("引擎已就绪", "Engine ready"),
+    ("页面加载中…", "Loading page…"),
+    ("标签已就绪", "Tab ready"),
+    ("CPU 帧解码失败", "CPU frame decode failed"),
+    ("共享纹理帧 · ", "Shared texture frame · "),
+    ("连接引擎…", "Connecting to engine…"),
+    ("已连接，发送 Hello/OpenTab", "Connected, sending Hello/OpenTab"),
+    ("连接引擎失败，1s 后重试…", "Engine connection failed; retrying in 1s…"),
+    ("连接断开，1s 后重连…", "Connection closed; reconnecting in 1s…"),
+    ("导航中…", "Navigating…"),
+    ("引擎未连接", "Engine not connected"),
+    ("引擎未连接，无法导航", "Engine not connected; cannot navigate"),
+    ("Web 端浏览器 pane 待接入", "Web browser pane not wired yet"),
+    ("Web 端浏览器 pane 暂不可用", "Web browser pane unavailable"),
+    ("Web 端终端待接入", "Web terminal not wired yet"),
+    ("连接中…", "Connecting…"),
+    ("已连接", "Connected"),
+    ("会话已结束", "Session ended"),
+    ("连接已关闭", "Connection closed"),
+    ("手动重连", "Manual reconnect"),
+    ("重连中…", "Reconnecting…"),
+    ("未打开工作区", "No workspace open"),
+    ("宿主托管", "Host-managed"),
+    ("随宿主 Git 提供", "Provided by hosted Git"),
+    ("需要安装宿主托管 Node", "Hosted Node install required"),
+    ("需要安装宿主托管 Git", "Hosted Git install required"),
+    ("等待宿主 Git 就绪后验证", "Verify after hosted Git is ready"),
+    ("需要安装宿主托管 CEF 引擎", "Hosted CEF engine install required"),
+    ("未检测到 dsh（完整安装流程待后续切片）", "dsh not detected (full install flow pending)"),
+    (
+        "未检测到 OpenCode（完整安装流程待后续切片）",
+        "OpenCode not detected (full install flow pending)",
+    ),
+    ("探测环境", "Probe environment"),
+    ("刷新环境", "Refresh environment"),
+    ("工作区加载失败：", "Workspace load failed: "),
+    ("文件树加载失败：", "File tree load failed: "),
+    ("Git 状态加载失败：", "Git status load failed: "),
+    ("请求 ", "Request "),
+    ("读取 ", "Read "),
+    ("安装 ", "Install "),
+    ("宿主 ", "Hosted "),
+];
+
+/// Translate one user-visible message using the active locale.
+pub fn tr(text: &str) -> String {
+    translate(detect_lang(), text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fallback_is_zh_cn_and_english_dictionary_translates_labels() {
+        assert_eq!(translate(Lang::ZhCn, "首启准备"), "首启准备");
+        assert_eq!(translate(Lang::EnUs, "首启准备"), "Setup");
+        assert_eq!(translate(Lang::EnUs, "路径：C:/cef"), "Path: C:/cef");
+        assert_eq!(
+            translate(Lang::EnUs, "数据根：/data · 任务：空闲"),
+            "Data root: /data · task: Idle"
+        );
+        assert_eq!(
+            translate(Lang::EnUs, "当前标签：A — https://a.test/"),
+            "Current tab: A — https://a.test/"
+        );
+        assert_eq!(
+            translate(Lang::EnUs, "https://a.test · location · 允许"),
+            "https://a.test · location · allow"
+        );
+        assert_eq!(translate(Lang::EnUs, "unknown text"), "unknown text");
+        assert_eq!(translate(Lang::EnUs, "首启准备"), "Setup");
+    }
+}

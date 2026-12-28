@@ -9,6 +9,7 @@
 //! environment settings.
 
 mod browser;
+mod i18n;
 mod model;
 mod terminal;
 mod transport;
@@ -24,12 +25,16 @@ use rune::AppHandle;
 #[cfg(not(target_arch = "wasm32"))]
 use rune::Latest;
 use rune::tok::{self, type_};
-use rune::{AppSpec, Cx, El, ScrollSpec, SurfaceFit, TextEdit, Tx, col, el, row, text, text_input};
+use rune::{AppSpec, Cx, El, ScrollSpec, SurfaceFit, TextEdit, Tx, col, el, row, text_input};
 use terminal::{TerminalClient, TerminalState};
 use transport::Op;
 use workspace::{FileNode, GitView, WorkspaceView};
 
 const DEFAULT_TITLE: &str = "Adlo";
+
+fn text(value: impl Into<String>) -> El {
+    rune::text(i18n::tr(&value.into()))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Screen {
@@ -930,8 +935,8 @@ fn terminal_view(state: &State, t: tok::Theme, dark: bool) -> El {
     }
     let input = text_input(&state.terminal_input, type_::BODY)
         .key("terminal-input")
-        .label("终端输入")
-        .placeholder("输入命令后回车（支持 IME 组合输入）", t.text_secondary)
+        .label(i18n::tr("终端输入"))
+        .placeholder(i18n::tr("输入命令后回车（支持 IME 组合输入）"), t.text_secondary)
         .color(t.text)
         .grow(1.0)
         .h(44.0)
@@ -1050,8 +1055,8 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         );
     let input = text_input(&state.browser_url_input, type_::BODY)
         .key("browser-url-input")
-        .label("地址栏")
-        .placeholder("输入网址后回车", t.text_secondary)
+        .label(i18n::tr("地址栏"))
+        .placeholder(i18n::tr("输入网址后回车"), t.text_secondary)
         .color(t.text)
         .grow(1.0)
         .h(44.0)
