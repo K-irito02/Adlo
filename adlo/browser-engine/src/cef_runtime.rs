@@ -27,6 +27,40 @@ pub fn set_software_compositing(enabled: bool) {
     SOFTWARE_COMPOSITING.store(enabled, Ordering::Relaxed);
 }
 
+static VERIFIED_EXTENSION_DIRS: std::sync::OnceLock<std::sync::Mutex<Vec<String>>> =
+    std::sync::OnceLock::new();
+
+fn verified_extension_dirs_slot() -> &'static std::sync::Mutex<Vec<String>> {
+    VERIFIED_EXTENSION_DIRS.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+/// Replace the unpacked extension directories passed to CEF via
+/// `--load-extension` on the next browser-process command line.
+pub fn set_verified_extension_dirs(dirs: Vec<String>) {
+    if let Ok(mut slot) = verified_extension_dirs_slot().lock() {
+        *slot = dirs;
+    }
+}
+
+/// Add one verified unpacked extension directory to the CEF command line list.
+pub fn register_verified_extension_dir(dir: String) {
+    if let Ok(mut slot) = verified_extension_dirs_slot().lock() {
+        if !slot.iter().any(|existing| existing == &dir) {
+            slot.push(dir);
+        }
+    }
+}
+
+/// Snapshot of the verified unpacked extension directories for CEF startup.
+pub fn verified_extension_dirs() -> Vec<String> {
+    verified_extension_dirs_slot().lock().map(|slot| slot.clone()).unwrap_or_default()
+}
+
+fn normalize_extension_dir(path: &Path) -> String {
+    let text = path.to_string_lossy().to_string();
+    text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
+}
+
 use crate::engine_state::{EngineState, TabEvent};
 use crate::extensions::ExtensionManifest;
 use crate::server::EngineInfo;
@@ -685,6 +719,20 @@ impl CefSession {
         self.state.load_verified_extension(crx_bytes, manifest)
     }
 
+    /// Verify a CRX3 archive, unpack it under `profile_root/extensions/<id>` and
+    /// register the unpacked directory for the next CEF `--load-extension` list.
+    pub fn load_verified_crx(
+        &mut self,
+        crx_bytes: &[u8],
+        profile_root: &Path,
+    ) -> Result<String, String> {
+        let root = profile_root.join("extensions");
+        let id = self.state.install_extension_crx(crx_bytes, &root)?;
+        let dir = normalize_extension_dir(&root.join(&id));
+        register_verified_extension_dir(dir);
+        Ok(id)
+    }
+
     /// Drain CEF callback events into wire `TabUpdate`/`TabClosed` lines.
     pub fn poll_events(&mut self) -> Vec<String> {
         let mut out = Vec::new();
@@ -739,12 +787,22 @@ impl Default for CefSession {
 /// Serve the newline-JSON host protocol on a local socket while driving CEF on
 /// the current (main) thread. Each connection gets a reader thread and the main
 /// loop pumps `do_message_loop_work` every 10ms so OSR frames reach the host.
-pub fn serve_socket_with_cef(socket_path: &Path, profile_root: &Path) -> Result<(), String> {
+pub fn serve_socket_with_cef(
+    socket_path: &Path,
+    profile_root: &Path,
+    extension_paths: &[std::path::PathBuf],
+) -> Result<(), String> {
     use std::io::{BufRead, BufReader, Write};
     use std::sync::mpsc::{self, RecvTimeoutError};
     use std::time::Duration;
 
     let mut session = CefSession::new();
+    for path in extension_paths {
+        let bytes =
+            std::fs::read(path).map_err(|e| format!("read extension {}: {e}", path.display()))?;
+        let id = session.load_verified_crx(&bytes, profile_root)?;
+        eprintln!("browser-engine: verified extension {id} from {}", path.display());
+    }
     let _runtime = session.initialize_cef(profile_root)?;
     let listener =
         crate::server::bind_listener(socket_path).map_err(|e| format!("bind socket: {e}"))?;
@@ -845,7 +903,16 @@ wrap_app! {
                 cmd.append_switch(Some(&"no-sandbox".into()));
             }
             cmd.append_switch(Some(&"disable-component-extensions-with-background-pages".into()));
-            cmd.append_switch(Some(&"disable-extensions".into()));
+            let extension_dirs = verified_extension_dirs();
+            if extension_dirs.is_empty() {
+                cmd.append_switch(Some(&"disable-extensions".into()));
+            } else {
+                let joined = extension_dirs.join(",");
+                cmd.append_switch_with_value(
+                    Some(&"load-extension".into()),
+                    Some(&joined.as_str().into()),
+                );
+            }
             cmd.append_switch(Some(&"disable-component-update".into()));
             cmd.append_switch(Some(&"disable-background-networking".into()));
             if SOFTWARE_COMPOSITING.load(Ordering::Relaxed) {

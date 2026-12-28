@@ -208,6 +208,42 @@ impl EngineState {
         crate::extensions::verify_and_register_extension(&mut self.extensions, crx_bytes, manifest)
     }
 
+    /// Verify a CRX3 archive, unpack it under `extension_root/<id>`, parse its
+    /// Chrome manifest and register it. Returns the trusted extension id.
+    pub fn install_extension_crx(
+        &mut self,
+        crx_bytes: &[u8],
+        extension_root: &std::path::Path,
+    ) -> Result<String, String> {
+        let id = crate::extensions::verify_crx3_production(crx_bytes)?;
+        if self.extensions.get(&id).is_some() {
+            return Err(format!("extension already registered: {id}"));
+        }
+        let manifest_json = crate::extensions::crx_manifest_bytes(crx_bytes)?;
+        let manifest = crate::extensions::manifest_from_chrome_json(&id, &manifest_json)?;
+        let public_key = crate::extensions::crx3_public_key(crx_bytes)?;
+        let dest = extension_root.join(&id);
+        if dest.exists() {
+            std::fs::remove_dir_all(&dest)
+                .map_err(|e| format!("remove existing extension dir: {e}"))?;
+        }
+        if let Err(error) = crate::extensions::unpack_crx_payload(crx_bytes, &dest) {
+            let _ = std::fs::remove_dir_all(&dest);
+            return Err(error);
+        }
+        if let Err(error) =
+            crate::extensions::ensure_manifest_key(&dest.join("manifest.json"), &public_key)
+        {
+            let _ = std::fs::remove_dir_all(&dest);
+            return Err(error);
+        }
+        if !self.extensions.register(manifest) {
+            let _ = std::fs::remove_dir_all(&dest);
+            return Err("extension manifest rejected".into());
+        }
+        Ok(id)
+    }
+
     /// Apply a tab-scoped CEF callback event and return outbound wire lines.
     pub fn apply_tab_event(&mut self, tab_id: u64, event: TabEvent) -> Vec<String> {
         let mut out = Vec::new();
@@ -359,6 +395,114 @@ mod tests {
             action: None,
         };
         assert!(state.load_verified_extension(b"not-a-crx", manifest).is_err());
+        assert!(state.extensions.is_empty());
+    }
+
+    fn zip_with_manifest() -> Vec<u8> {
+        use std::io::Write;
+        let cursor = std::io::Cursor::new(Vec::new());
+        let mut writer = zip::ZipWriter::new(cursor);
+        let options = zip::write::SimpleFileOptions::default();
+        writer.start_file("manifest.json", options).unwrap();
+        writer
+            .write_all(
+                br#"{"manifest_version":3,"name":"Demo Ext","version":"1.2.3","permissions":["tabs","storage"],"action":{"default_title":"Demo","default_popup":"popup.html","default_icon":{"16":"icon16.png"}}}"#,
+            )
+            .unwrap();
+        writer.start_file("popup.html", options).unwrap();
+        writer.write_all(b"<html><body>popup</body></html>").unwrap();
+        writer.finish().unwrap().into_inner()
+    }
+
+    fn signed_crx_with_payload() -> (Vec<u8>, String) {
+        use p256::ecdsa::signature::Signer;
+        use p256::ecdsa::{SigningKey, VerifyingKey};
+        use p256::pkcs8::EncodePublicKey;
+        use sha2::{Digest, Sha256};
+        let signing = SigningKey::from_slice(&[11u8; 32]).unwrap();
+        let verifying = VerifyingKey::from(&signing);
+        let public_key_der = verifying.to_public_key_der().unwrap().as_bytes().to_vec();
+        let digest = Sha256::digest(&public_key_der);
+        let crx_id = &digest[..16];
+        let signed_header_data = {
+            let mut out = vec![(1u8 << 3) | 2, crx_id.len() as u8];
+            out.extend_from_slice(crx_id);
+            out
+        };
+        let sig: p256::ecdsa::DerSignature = signing.sign(&signed_header_data);
+        let mut proof = vec![(1u8 << 3) | 2, public_key_der.len() as u8];
+        proof.extend_from_slice(&public_key_der);
+        proof.extend_from_slice(&[(2u8 << 3) | 2, sig.as_bytes().len() as u8]);
+        proof.extend_from_slice(sig.as_bytes());
+        let mut header = vec![(2u8 << 3) | 2];
+        let mut len = proof.len();
+        loop {
+            let mut byte = (len & 0x7f) as u8;
+            len >>= 7;
+            if len > 0 {
+                byte |= 0x80;
+            }
+            header.push(byte);
+            if len == 0 {
+                break;
+            }
+        }
+        header.extend_from_slice(&proof);
+        header.push((3u8 << 3) | 2);
+        header.push(signed_header_data.len() as u8);
+        header.extend_from_slice(&signed_header_data);
+        let mut crx = Vec::from(*b"Cr24");
+        crx.extend_from_slice(&3u32.to_le_bytes());
+        crx.extend_from_slice(&(header.len() as u32).to_le_bytes());
+        crx.extend_from_slice(&header);
+        crx.extend_from_slice(&zip_with_manifest());
+        let id = crate::extensions::extension_id_from_public_key(&public_key_der);
+        (crx, id)
+    }
+
+    #[test]
+    fn install_extension_crx_verifies_unpacks_and_registers() {
+        let (crx, expected_id) = signed_crx_with_payload();
+        let root =
+            std::env::temp_dir().join(format!("adlo-engine-ext-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut state = EngineState::new();
+        let id = state.install_extension_crx(&crx, &root).unwrap();
+        assert_eq!(id, expected_id);
+        let manifest = state.extensions.get(&id).unwrap();
+        assert_eq!(manifest.name, "Demo Ext");
+        assert_eq!(manifest.version, "1.2.3");
+        assert_eq!(manifest.permissions, vec!["tabs".to_string(), "storage".to_string()]);
+        let action = manifest.action.as_ref().unwrap();
+        assert_eq!(action.popup.as_deref(), Some("popup.html"));
+        assert_eq!(action.icon.as_deref(), Some("icon16.png"));
+        assert!(root.join(&id).join("manifest.json").is_file());
+        let unpacked: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join(&id).join("manifest.json")).unwrap())
+                .unwrap();
+        assert!(
+            unpacked.get("key").and_then(|v| v.as_str()).is_some_and(|key| !key.is_empty()),
+            "unpacked manifest.json carries the CRX public key"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(&id).join("popup.html")).unwrap(),
+            "<html><body>popup</body></html>"
+        );
+        assert!(state.install_extension_crx(&crx, &root).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn install_extension_crx_rejects_bad_payload_without_extracting() {
+        let (crx, _) = signed_crx_with_payload();
+        let header_size = u32::from_le_bytes([crx[8], crx[9], crx[10], crx[11]]) as usize;
+        let mut bad = crx[..12 + header_size].to_vec();
+        bad.extend_from_slice(b"not-a-zip");
+        let root = std::env::temp_dir().join(format!("adlo-engine-ext-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut state = EngineState::new();
+        assert!(state.install_extension_crx(&bad, &root).is_err());
+        assert!(!root.exists());
         assert!(state.extensions.is_empty());
     }
 

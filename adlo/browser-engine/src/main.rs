@@ -128,9 +128,21 @@ fn main() {
                 .and_then(|profile_pos| args.get(profile_pos + 1))
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|| std::env::temp_dir().join("adlo-browser-engine-profile"));
-            if let Err(error) =
-                cef_runtime::serve_socket_with_cef(std::path::Path::new(path), &profile)
-            {
+            let extensions: Vec<std::path::PathBuf> = args
+                .iter()
+                .enumerate()
+                .filter_map(|(index, arg)| {
+                    (arg == "--extension")
+                        .then(|| args.get(index + 1))
+                        .flatten()
+                        .map(std::path::PathBuf::from)
+                })
+                .collect();
+            if let Err(error) = cef_runtime::serve_socket_with_cef(
+                std::path::Path::new(path),
+                &profile,
+                &extensions,
+            ) {
                 eprintln!("--listen failed: {error}");
                 std::process::exit(1);
             }

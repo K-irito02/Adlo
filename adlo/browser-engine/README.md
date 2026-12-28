@@ -12,9 +12,17 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
   shared enums and newline-JSON framing helpers.
 - `src/wire/` — ported `HostMsg` / `EngineMsg` wire message definitions and
   device types.
-- `src/extensions.rs` — extension action snapshot / shim metrics wire types.
+- `src/extensions.rs` — extension action snapshot / shim metrics wire types,
+  CRX3 RSA/ECDSA verification, unpacked payload extraction, `manifest.json`
+  parsing and public-key binding for unpacked extension ids.
 - Optional dependency feature `cef` pins `cef = "=158.1.0"` and
   `cef-dll-sys = "=158.1.0"`; default build compiles without CEF.
+- `--listen <socket> --profile <dir> [--extension <crx>]...` (feature `cef`):
+  serves the newline-JSON host protocol on a local socket while pumping the CEF
+  message loop. Each `--extension` CRX3 is verified with the production
+  RSA/ECDSA verifier, unpacked to `<profile>/extensions/<id>` (with the CRX
+  public key injected into `manifest.json`), registered in the session registry
+  and passed to CEF via `--load-extension` on the browser command line.
 - `--cef-smoke <url> [profile-dir] [timeout-ms]` (feature `cef`): initializes the
   real CEF runtime with windowless rendering + external message pump, opens an
   offscreen browser, pumps the CEF message loop, and prints a JSON report
@@ -35,11 +43,10 @@ local socket handshake) does not need CMake.
 
 ## Next steps
 
-1. Port the CEF OSR host loop (CEF initialize/launch, browser/tab lifecycle,
-   D3D11 shared-texture frame transport, input/IME forwarding) under the `cef`
-   feature.
-2. Port the local-socket IPC server and trust/handshake (`HostMsg::Hello` →
-   `EngineMsg::Ready`) from OpenCode's engine.
-3. Replace the skeleton exit path with the real host loop and wire the
-   packaging pipeline (`browser-engine:fetch-cef` → `browser-engine:assemble`
-   → `browser-engine:package` → `adl-env::providers::cef`).
+1. Persist installed extension CRX files across engine restarts and expose
+   extension install/reload over the host protocol.
+2. Complete browser feature parity (downloads, bookmarks, history, site rules,
+   CDP ledger) and wire the Rune browser pane to shared-texture frame transport.
+3. Wire the packaging pipeline (`browser-engine:fetch-cef` →
+   `browser-engine:assemble` → `browser-engine:package` →
+   `adl-env::providers::cef`).

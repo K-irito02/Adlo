@@ -290,6 +290,178 @@ pub fn verify_and_register_extension(
     Ok(id)
 }
 
+/// Extract the first CRX3 proof public key (X.509 SPKI DER).
+pub fn crx3_public_key(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let _ = parse_crx3_header(bytes)?;
+    let header_size = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+    let fields = protobuf_fields(&bytes[12..12 + header_size])?;
+    let proof = fields
+        .iter()
+        .find(|(field, _)| *field == 1 || *field == 2)
+        .map(|(_, payload)| *payload)
+        .ok_or_else(|| "CRX3 header has no RSA/ECDSA proof".to_string())?;
+    let proof_fields = protobuf_fields(proof)?;
+    proof_fields
+        .iter()
+        .find(|(field, _)| *field == 1)
+        .map(|(_, payload)| payload.to_vec())
+        .filter(|key| !key.is_empty())
+        .ok_or_else(|| "CRX3 proof lacks public key".to_string())
+}
+
+/// Make the unpacked `manifest.json` carry the CRX public key so Chromium
+/// derives the same extension id for the loaded directory. A differing
+/// existing key is rejected.
+pub fn ensure_manifest_key(
+    manifest_path: &std::path::Path,
+    public_key: &[u8],
+) -> Result<(), String> {
+    let raw =
+        std::fs::read(manifest_path).map_err(|e| format!("read unpacked manifest.json: {e}"))?;
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&raw).map_err(|e| format!("parse unpacked manifest.json: {e}"))?;
+    let expected = crate::protocol::base64_encode(public_key);
+    if let Some(existing) = value.get("key").and_then(|v| v.as_str()) {
+        if existing.trim() != expected {
+            return Err("extension manifest key does not match CRX public key".into());
+        }
+        return Ok(());
+    }
+    let object = value
+        .as_object_mut()
+        .ok_or_else(|| "extension manifest.json is not an object".to_string())?;
+    object.insert("key".to_string(), serde_json::Value::String(expected));
+    let patched = serde_json::to_vec_pretty(&value)
+        .map_err(|e| format!("serialize unpacked manifest.json: {e}"))?;
+    std::fs::write(manifest_path, patched)
+        .map_err(|e| format!("write unpacked manifest.json: {e}"))?;
+    Ok(())
+}
+
+const MAX_EXTENSION_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_EXTENSION_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
+
+/// Byte offset where the ZIP payload starts after the CRX3 header.
+pub fn crx_payload_offset(bytes: &[u8]) -> Result<usize, String> {
+    validate_crx_header(bytes)?;
+    let header_size = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+    let offset =
+        12usize.checked_add(header_size).ok_or_else(|| "CRX header offset overflow".to_string())?;
+    if offset >= bytes.len() {
+        return Err("CRX payload is empty".into());
+    }
+    Ok(offset)
+}
+
+/// Read `manifest.json` directly from a CRX3 ZIP payload without extracting it.
+pub fn crx_manifest_bytes(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let offset = crx_payload_offset(bytes)?;
+    let cursor = std::io::Cursor::new(&bytes[offset..]);
+    let mut archive =
+        zip::ZipArchive::new(cursor).map_err(|e| format!("invalid CRX zip payload: {e}"))?;
+    let mut file = archive
+        .by_name("manifest.json")
+        .map_err(|e| format!("CRX payload lacks manifest.json: {e}"))?;
+    let mut out = Vec::new();
+    std::io::Read::read_to_end(&mut file, &mut out)
+        .map_err(|e| format!("read extension manifest.json: {e}"))?;
+    Ok(out)
+}
+
+fn icon_value(value: &serde_json::Value) -> Option<String> {
+    if let Some(text) = value.as_str() {
+        return Some(text.to_string());
+    }
+    let object = value.as_object()?;
+    object.values().find_map(|value| value.as_str()).map(str::to_string)
+}
+
+/// Build an `ExtensionManifest` from a Chromium `manifest.json` and the trusted
+/// extension id derived from the CRX public key.
+pub fn manifest_from_chrome_json(id: &str, json: &[u8]) -> Result<ExtensionManifest, String> {
+    validate_extension_id(id)?;
+    let value: serde_json::Value =
+        serde_json::from_slice(json).map_err(|e| format!("parse extension manifest.json: {e}"))?;
+    let name = value
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "extension manifest lacks name".to_string())?
+        .to_string();
+    let version = value
+        .get("version")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "extension manifest lacks version".to_string())?
+        .to_string();
+    let permissions = value
+        .get("permissions")
+        .and_then(|v| v.as_array())
+        .map(|items| {
+            items.iter().filter_map(|item| item.as_str()).map(str::to_string).collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let options = value
+        .get("options_ui")
+        .and_then(|v| v.get("page"))
+        .or_else(|| value.get("options_page"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let action = value
+        .get("action")
+        .or_else(|| value.get("browser_action"))
+        .and_then(|v| v.as_object())
+        .map(|action| {
+            let title =
+                action.get("default_title").and_then(|v| v.as_str()).unwrap_or(&name).to_string();
+            let popup = action.get("default_popup").and_then(|v| v.as_str()).map(str::to_string);
+            let icon = action
+                .get("default_icon")
+                .and_then(icon_value)
+                .or_else(|| value.get("icons").and_then(icon_value));
+            ExtensionActionSnapshot {
+                ext_id: id.to_string(),
+                name: name.clone(),
+                version: version.clone(),
+                title,
+                popup,
+                options: options.clone(),
+                icon,
+                badge_text: String::new(),
+                badge_color: None,
+                badge_text_color: None,
+                enabled: true,
+            }
+        });
+    Ok(ExtensionManifest { id: id.to_string(), name, version, permissions, action })
+}
+
+/// Extract the ZIP payload of a verified CRX3 archive into `dest_dir`.
+pub fn unpack_crx_payload(bytes: &[u8], dest_dir: &std::path::Path) -> Result<(), String> {
+    let offset = crx_payload_offset(bytes)?;
+    let cursor = std::io::Cursor::new(&bytes[offset..]);
+    let mut archive =
+        zip::ZipArchive::new(cursor).map_err(|e| format!("invalid CRX zip payload: {e}"))?;
+    let mut total = 0u64;
+    for index in 0..archive.len() {
+        let entry =
+            archive.by_index(index).map_err(|e| format!("read CRX zip entry {index}: {e}"))?;
+        let size = entry.size();
+        if size > MAX_EXTENSION_ENTRY_BYTES {
+            return Err(format!("CRX entry exceeds size limit: {}", entry.name()));
+        }
+        total = total.saturating_add(size);
+        if total > MAX_EXTENSION_TOTAL_BYTES {
+            return Err("CRX payload exceeds total size limit".into());
+        }
+    }
+    std::fs::create_dir_all(dest_dir).map_err(|e| format!("create extension dir: {e}"))?;
+    archive.extract(dest_dir).map_err(|e| format!("extract extension payload: {e}"))?;
+    Ok(())
+}
+
 /// Backwards-compatible structural check (no crypto verifier attached).
 pub fn verify_crx3_identity(bytes: &[u8]) -> Result<String, String> {
     verify_crx3_with(bytes, &AcceptStructuralProof)
@@ -428,6 +600,25 @@ mod tests {
         }
         out.extend_from_slice(payload);
         out
+    }
+
+    #[test]
+    fn manifest_from_chrome_json_parses_permissions_action_and_options() {
+        let id = "abcdefghijklmnopabcdefghijklmnop";
+        let json = br#"{"manifest_version":3,"name":"Demo Ext","version":"1.2.3","permissions":["tabs","alarms"],"options_page":"options.html","action":{"default_title":"Demo","default_popup":"popup.html","default_icon":{"16":"icon16.png"}}}"#;
+        let manifest = manifest_from_chrome_json(id, json).unwrap();
+        assert_eq!(manifest.id, id);
+        assert_eq!(manifest.name, "Demo Ext");
+        assert_eq!(manifest.version, "1.2.3");
+        assert_eq!(manifest.permissions, vec!["tabs".to_string(), "alarms".to_string()]);
+        let action = manifest.action.unwrap();
+        assert_eq!(action.ext_id, id);
+        assert_eq!(action.title, "Demo");
+        assert_eq!(action.popup.as_deref(), Some("popup.html"));
+        assert_eq!(action.options.as_deref(), Some("options.html"));
+        assert_eq!(action.icon.as_deref(), Some("icon16.png"));
+        assert!(manifest_from_chrome_json("bad", br#"{"name":"x","version":"1"}"#).is_err());
+        assert!(manifest_from_chrome_json(id, br#"{"version":"1"}"#).is_err());
     }
 
     #[test]
