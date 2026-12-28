@@ -1,5 +1,7 @@
 //! Pure environment model/parsers for the Rune shell (shared desktop/web).
 
+use crate::workspace::WorkspaceView;
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DepSummary {
     pub effective: String,
@@ -52,6 +54,7 @@ pub struct Snapshot {
     pub dsh_note: String,
     pub opencode_ready: bool,
     pub opencode_note: String,
+    pub workspace: WorkspaceView,
     pub data_dir: String,
 }
 
@@ -218,6 +221,7 @@ pub fn parse_env_status(body: &str) -> Result<Snapshot, String> {
         dsh_note: String::new(),
         opencode_ready: false,
         opencode_note: String::new(),
+        workspace: WorkspaceView::default(),
         data_dir: data.get("dataDir").and_then(|v| v.as_str()).unwrap_or("").to_string(),
     })
 }
@@ -286,6 +290,7 @@ pub fn combine_recheck(
     snapshot.dsh_note = previous.dsh_note.clone();
     snapshot.opencode_ready = previous.opencode_ready;
     snapshot.opencode_note = previous.opencode_note.clone();
+    snapshot.workspace = previous.workspace.clone();
     Ok(snapshot)
 }
 

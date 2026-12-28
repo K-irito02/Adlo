@@ -10,6 +10,7 @@
 
 mod model;
 mod transport;
+mod workspace;
 
 use model::*;
 #[cfg(target_arch = "wasm32")]
@@ -17,8 +18,9 @@ use rune::AppHandle;
 #[cfg(not(target_arch = "wasm32"))]
 use rune::Latest;
 use rune::tok::{self, type_};
-use rune::{AppSpec, Cx, El, Tx, col, row, text};
+use rune::{AppSpec, Cx, El, ScrollSpec, Tx, col, row, text};
 use transport::Op;
+use workspace::{FileNode, GitView, WorkspaceView};
 
 const DEFAULT_TITLE: &str = "Adlo";
 
@@ -27,6 +29,7 @@ enum Screen {
     #[default]
     Wizard,
     Settings,
+    Workspace,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -458,6 +461,127 @@ fn settings_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) 
         )
 }
 
+fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) -> El {
+    let ws = &snapshot.workspace;
+    let header = row()
+        .key("workspace-header")
+        .w_full()
+        .justify_between()
+        .center_y()
+        .gap(8.0)
+        .child(
+            col()
+                .gap(4.0)
+                .child(
+                    text(if ws.open {
+                        format!("工作区 · {}", ws.name)
+                    } else {
+                        "工作区".to_string()
+                    })
+                    .key("workspace-name")
+                    .font(type_::BODY)
+                    .color(t.text),
+                )
+                .child(
+                    text(if ws.open { ws.root_path.clone() } else { ws.note.clone() })
+                        .key("workspace-root")
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
+                ),
+        )
+        .child(
+            text("刷新")
+                .key("workspace-refresh")
+                .font(type_::LABEL)
+                .color(tok::accent(0, dark))
+                .on_press(|state: &mut State| request_probe(state, false)),
+        );
+    if !ws.open {
+        return col().key("workspace").w_full().shrink().gap(8.0).child(header).child(
+            text(ws.note.clone()).key("workspace-empty").font(type_::LABEL).color(t.text_secondary),
+        );
+    }
+    let mut files_col = col().key("workspace-files").grow(1.0).shrink().h(380.0).gap(4.0).child(
+        text(format!("文件（{}）", ws.files.len()))
+            .key("workspace-files-title")
+            .font(type_::LABEL)
+            .color(t.text_secondary),
+    );
+    for (idx, node) in ws.files.iter().enumerate() {
+        let indent = "  ".repeat(node.depth);
+        let prefix = if node.kind == "dir" { "> " } else { "- " };
+        files_col = files_col.child(
+            text(format!("{indent}{prefix}{}", node.name))
+                .key(format!("file-node-{idx}"))
+                .font(type_::LABEL)
+                .color(t.text),
+        );
+    }
+    let git = &ws.git;
+    let mut changes_col = col().key("workspace-changes").w(320.0).h(380.0).shrink().gap(4.0).child(
+        text(format!("变更（{}）", git.total_changes()))
+            .key("workspace-changes-title")
+            .font(type_::LABEL)
+            .color(t.text_secondary),
+    );
+    if !git.is_repo {
+        changes_col = changes_col.child(
+            text("非 Git 仓库").key("git-not-repo").font(type_::LABEL).color(t.text_secondary),
+        );
+    } else {
+        changes_col = changes_col.child(
+            text(format!("分支：{}", git.branch.as_deref().unwrap_or("—")))
+                .key("git-branch")
+                .font(type_::LABEL)
+                .color(t.text),
+        );
+        let groups: [(&str, &str, &[String]); 4] = [
+            ("staged", "已暂存", &git.staged),
+            ("unstaged", "未暂存", &git.unstaged),
+            ("untracked", "未跟踪", &git.untracked),
+            ("conflicts", "冲突", &git.conflicts),
+        ];
+        for (code, label, list) in groups {
+            if list.is_empty() {
+                continue;
+            }
+            changes_col = changes_col.child(
+                text(format!("{label}（{}）", list.len()))
+                    .key(format!("git-{code}-title"))
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+            );
+            for (idx, path) in list.iter().enumerate() {
+                changes_col = changes_col.child(
+                    text(format!("  {path}"))
+                        .key(format!("git-{code}-{idx}"))
+                        .font(type_::LABEL)
+                        .color(t.text),
+                );
+            }
+        }
+        if git.total_changes() == 0 {
+            changes_col = changes_col.child(
+                text("无未提交变更").key("git-clean").font(type_::LABEL).color(t.text_secondary),
+            );
+        }
+    }
+    let mut body = col().key("workspace").w_full().shrink().gap(8.0).child(header).child(
+        row()
+            .key("workspace-body")
+            .w_full()
+            .gap(16.0)
+            .child(files_col.scroll(ScrollSpec { stick_bottom: false }))
+            .child(changes_col),
+    );
+    if !ws.note.is_empty() {
+        body = body.child(
+            text(ws.note.clone()).key("workspace-note").font(type_::LABEL).color(t.text_secondary),
+        );
+    }
+    body
+}
+
 fn view(state: &State, cx: &mut Cx<State>) -> El {
     let dark = cx.system_dark();
     let t = tok::theme(dark);
@@ -501,6 +625,17 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                             t.text_secondary
                         })
                         .on_press(|state: &mut State| state.screen = Screen::Settings),
+                )
+                .child(
+                    text("文件与变更")
+                        .key("nav-workspace")
+                        .font(type_::LABEL)
+                        .color(if state.screen == Screen::Workspace {
+                            tok::accent(0, dark)
+                        } else {
+                            t.text_secondary
+                        })
+                        .on_press(|state: &mut State| state.screen = Screen::Workspace),
                 ),
         );
     let busy_or_refresh = match &state.busy {
@@ -539,6 +674,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         let content = match state.screen {
             Screen::Wizard => wizard_view(state, snapshot, t, dark),
             Screen::Settings => settings_view(state, snapshot, t, dark),
+            Screen::Workspace => workspace_view(state, snapshot, t, dark),
         };
         body = body.child(content);
     } else if state.busy.is_none() && matches!(state.status, Status::Unconfigured) {
@@ -619,9 +755,46 @@ fn scene_ready(state: &mut State) {
         dsh_note: "宿主 0.2.1".into(),
         opencode_ready: true,
         opencode_note: "系统 1.2.3".into(),
+        workspace: WorkspaceView::default(),
         data_dir: "/tmp/adlo-dev".into(),
     };
     state.status = Status::Ready(Box::new(snapshot));
+}
+
+fn scene_workspace(state: &mut State) {
+    scene_ready(state);
+    state.screen = Screen::Workspace;
+    if let Status::Ready(snapshot) = &mut state.status {
+        snapshot.workspace = WorkspaceView {
+            open: true,
+            name: "Adlo".into(),
+            root_path: "/repo/adlo".into(),
+            files: vec![
+                FileNode { path: "src".into(), name: "src".into(), kind: "dir".into(), depth: 0 },
+                FileNode {
+                    path: "src/main.rs".into(),
+                    name: "main.rs".into(),
+                    kind: "file".into(),
+                    depth: 1,
+                },
+                FileNode {
+                    path: "README.md".into(),
+                    name: "README.md".into(),
+                    kind: "file".into(),
+                    depth: 0,
+                },
+            ],
+            git: GitView {
+                is_repo: true,
+                branch: Some("slot-1".into()),
+                staged: vec!["src/main.rs".into()],
+                unstaged: vec!["README.md".into()],
+                untracked: vec!["notes.txt".into()],
+                conflicts: vec![],
+            },
+            note: String::new(),
+        };
+    }
 }
 
 fn scene_wizard(state: &mut State) {
@@ -657,7 +830,12 @@ pub fn start() {
     let base_url = resolve_server_url();
     let mut spec = AppSpec::new(DEFAULT_TITLE, (820.0, 640.0), || unreachable!(), view);
     spec.min_size = Some((720.0, 520.0));
-    spec.scenes = &[("ready", scene_ready), ("wizard", scene_wizard), ("error", scene_error)];
+    spec.scenes = &[
+        ("ready", scene_ready),
+        ("wizard", scene_wizard),
+        ("workspace", scene_workspace),
+        ("error", scene_error),
+    ];
     spec.setup = Some(setup_state);
     spec.poll = Some(poll_state);
     let app = rune::App::new(spec);

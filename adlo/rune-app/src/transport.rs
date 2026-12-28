@@ -1,6 +1,7 @@
 //! HTTP transport and environment operations against `adl-server`.
 
 use crate::model::{Snapshot, combine_probe};
+use crate::workspace::WorkspaceView;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Op {
@@ -76,6 +77,32 @@ mod native {
         Ok(text)
     }
 
+    fn fetch_workspace(client: &reqwest::blocking::Client, base_url: &str) -> WorkspaceView {
+        use crate::workspace::{
+            parse_git_status, parse_workspace_current, parse_workspace_tree, workspace_from_parts,
+        };
+        let summary = match get_json(client, &format!("{base_url}/workspace/current"))
+            .and_then(|body| parse_workspace_current(&body))
+        {
+            Ok(summary) => summary,
+            Err(error) => {
+                return WorkspaceView {
+                    note: format!("工作区加载失败：{error}"),
+                    ..WorkspaceView::default()
+                };
+            },
+        };
+        let Some(summary) = summary else {
+            return workspace_from_parts(None, Ok(Vec::new()), Ok(Default::default()));
+        };
+        let tree = post_json(client, &format!("{base_url}/workspace/tree"), &serde_json::json!({}))
+            .and_then(|body| parse_workspace_tree(&body));
+        let git =
+            post_json(client, &format!("{base_url}/workspace/git/status"), &serde_json::json!({}))
+                .and_then(|body| parse_git_status(&body));
+        workspace_from_parts(Some(summary), tree, git)
+    }
+
     pub fn probe_snapshot(base_url: &str) -> Result<Snapshot, String> {
         let client = client()?;
         let health = get_json(&client, &format!("{base_url}/health"))?;
@@ -89,7 +116,9 @@ mod native {
             &serde_json::json!({}),
         )
         .unwrap_or_else(|_| r#"{"ok":false}"#.to_string());
-        combine_probe(&health, &env, &dsh, &opencode)
+        let mut snapshot = combine_probe(&health, &env, &dsh, &opencode)?;
+        snapshot.workspace = fetch_workspace(&client, base_url);
+        Ok(snapshot)
     }
 
     fn recheck(
@@ -120,6 +149,7 @@ mod native {
             snapshot.dsh_note = previous.dsh_note.clone();
             snapshot.opencode_ready = previous.opencode_ready;
             snapshot.opencode_note = previous.opencode_note.clone();
+            snapshot.workspace = previous.workspace.clone();
         }
         snapshot
     }
@@ -228,6 +258,34 @@ mod wasm {
         Ok(text)
     }
 
+    async fn fetch_workspace(base_url: &str) -> WorkspaceView {
+        use crate::workspace::{
+            parse_git_status, parse_workspace_current, parse_workspace_tree, workspace_from_parts,
+        };
+        let summary = match fetch_json("GET", &format!("{base_url}/workspace/current"), None)
+            .await
+            .and_then(|body| parse_workspace_current(&body))
+        {
+            Ok(summary) => summary,
+            Err(error) => {
+                return WorkspaceView {
+                    note: format!("工作区加载失败：{error}"),
+                    ..WorkspaceView::default()
+                };
+            },
+        };
+        let Some(summary) = summary else {
+            return workspace_from_parts(None, Ok(Vec::new()), Ok(Default::default()));
+        };
+        let tree = fetch_json("POST", &format!("{base_url}/workspace/tree"), Some("{}"))
+            .await
+            .and_then(|body| parse_workspace_tree(&body));
+        let git = fetch_json("POST", &format!("{base_url}/workspace/git/status"), Some("{}"))
+            .await
+            .and_then(|body| parse_git_status(&body));
+        workspace_from_parts(Some(summary), tree, git)
+    }
+
     pub async fn probe_snapshot(base_url: &str) -> Result<Snapshot, String> {
         let health = fetch_json("GET", &format!("{base_url}/health"), None).await?;
         let env = fetch_json("GET", &format!("{base_url}/env/status"), None).await?;
@@ -238,7 +296,9 @@ mod wasm {
             fetch_json("POST", &format!("{base_url}/opencode/source-status"), Some("{}"))
                 .await
                 .unwrap_or_else(|_| r#"{"ok":false}"#.to_string());
-        combine_probe(&health, &env, &dsh, &opencode)
+        let mut snapshot = combine_probe(&health, &env, &dsh, &opencode)?;
+        snapshot.workspace = fetch_workspace(base_url).await;
+        Ok(snapshot)
     }
 
     pub async fn recheck(base_url: &str, dep: Option<&str>) -> Result<Snapshot, String> {
