@@ -10,6 +10,20 @@ const ENGINE_REVISION: u32 = 77;
 const CEF_VERSION: &str = "158.0.7";
 const CEF_BUILD: &str = "158.1.0";
 const ENGINE_VERSION: &str = "158.0.7-77";
+const REQUIRED_BUNDLE_FILES: &[&str] = &[
+    "Adlo Browser Engine/adlo-browser-engine.exe",
+    "Adlo Browser Engine/adlo-browser-engine.dll",
+    "Adlo Browser Engine/chrome_elf.dll",
+    "Adlo Browser Engine/libcef.dll",
+    "Adlo Browser Engine/dxcompiler.dll",
+    "Adlo Browser Engine/resources.pak",
+    "Adlo Browser Engine/icudtl.dat",
+    "Adlo Browser Engine/chrome_200_percent.pak",
+    "Adlo Browser Engine/v8_context_snapshot.bin",
+    "Adlo Browser Engine/chrome_100_percent.pak",
+    "Adlo Browser Engine/CREDITS.html",
+    "Adlo Browser Engine/LICENSE.txt",
+];
 
 fn describe_json() -> String {
     serde_json::json!({
@@ -22,10 +36,37 @@ fn describe_json() -> String {
     .to_string()
 }
 
+fn missing_bundle_files(stage_dir: &std::path::Path) -> Vec<&'static str> {
+    REQUIRED_BUNDLE_FILES.iter().copied().filter(|rel| !stage_dir.join(rel).is_file()).collect()
+}
+
+fn verify_stage_json(stage_dir: &std::path::Path) -> String {
+    let missing = missing_bundle_files(stage_dir);
+    serde_json::json!({
+        "stage": stage_dir.display().to_string(),
+        "ok": missing.is_empty(),
+        "missing": missing,
+    })
+    .to_string()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--describe") {
         println!("{}", describe_json());
+        return;
+    }
+    if let Some(pos) = args.iter().position(|arg| arg == "--verify-stage") {
+        let Some(dir) = args.get(pos + 1) else {
+            eprintln!("--verify-stage requires a directory");
+            std::process::exit(2);
+        };
+        let path = std::path::PathBuf::from(dir);
+        let report = verify_stage_json(&path);
+        println!("{report}");
+        if !missing_bundle_files(&path).is_empty() {
+            std::process::exit(1);
+        }
         return;
     }
     if args.iter().any(|arg| arg == "--version" || arg == "-V") {
@@ -59,5 +100,30 @@ mod tests {
         assert_eq!(value["name"], "Adlo Browser Engine");
         assert_eq!(value["engine_revision"], 77);
         assert_eq!(value["version"], "158.0.7-77");
+    }
+
+    #[test]
+    fn verify_stage_reports_missing_and_complete_bundles() {
+        let root = std::env::temp_dir().join(format!(
+            "adl-engine-stage-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or_default()
+        ));
+        let bundle = root.join("Adlo Browser Engine");
+        std::fs::create_dir_all(&bundle).expect("mkdir");
+        for rel in REQUIRED_BUNDLE_FILES {
+            let name = rel.trim_start_matches("Adlo Browser Engine/");
+            std::fs::write(bundle.join(name), b"x").expect("write");
+        }
+        let ok: serde_json::Value = serde_json::from_str(&verify_stage_json(&root)).expect("json");
+        assert_eq!(ok["ok"], true);
+        std::fs::remove_file(bundle.join("libcef.dll")).expect("remove");
+        let bad: serde_json::Value = serde_json::from_str(&verify_stage_json(&root)).expect("json");
+        assert_eq!(bad["ok"], false);
+        assert!(bad["missing"].as_array().is_some_and(|a| a.len() == 1));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
