@@ -2,48 +2,31 @@
 
 //! Adlo shell skeleton on Rune (Slice 4).
 //!
-//! Shared source renders on desktop and `wasm32`; the shell probes the local
-//! `adl-server` (`GET /health` and `GET /env/status`) and shows a minimal status
-//! view. Desktop and web transports are isolated behind `fetch_json`.
+//! Shared source renders on desktop and `wasm32`; the shell talks to the local
+//! `adl-server` over HTTP (`/health`, `/env/status`, `/env/install`,
+//! `/env/recheck`, `/env/select-source`) and exposes the first-run wizard
+//! (node → git → bash → cef → dsh → opencode) plus the read-only CEF row in
+//! environment settings.
 
+mod model;
+mod transport;
+
+use model::*;
 #[cfg(target_arch = "wasm32")]
 use rune::AppHandle;
 #[cfg(not(target_arch = "wasm32"))]
 use rune::Latest;
-use rune::Tx;
 use rune::tok::{self, type_};
-use rune::{AppSpec, Cx, El, col, row, text};
+use rune::{AppSpec, Cx, El, Tx, col, row, text};
+use transport::Op;
 
 const DEFAULT_TITLE: &str = "Adlo";
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-struct DepSummary {
-    effective: String,
-    baseline_version: String,
-    installed_version: Option<String>,
-    meets_baseline: bool,
-    mode: String,
-}
-
-impl DepSummary {
-    fn display_line(&self) -> String {
-        let installed = self.installed_version.as_deref().unwrap_or("—");
-        format!(
-            "{} · {} · 安装 {} / 基线 {} · 达标 {}",
-            self.effective, self.mode, installed, self.baseline_version, self.meets_baseline
-        )
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-struct Snapshot {
-    health_port: Option<u64>,
-    cef: DepSummary,
-    node: DepSummary,
-    git: DepSummary,
-    bash: DepSummary,
-    task_running: bool,
-    data_dir: String,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Screen {
+    #[default]
+    Wizard,
+    Settings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -58,8 +41,12 @@ enum Status {
 struct State {
     base_url: Option<String>,
     status: Status,
+    screen: Screen,
+    busy: Option<String>,
+    last_error: Option<(String, String)>,
+    last_message: Option<String>,
     #[cfg(not(target_arch = "wasm32"))]
-    latest: Latest<(bool, Result<Snapshot, String>)>,
+    latest: Latest<(Op, Result<Snapshot, String>)>,
     #[cfg(target_arch = "wasm32")]
     handle: AppHandle<State>,
     #[cfg(target_arch = "wasm32")]
@@ -70,13 +57,37 @@ impl State {
     #[cfg(not(target_arch = "wasm32"))]
     fn new(base_url: Option<String>) -> Self {
         let status = if base_url.is_some() { Status::Loading } else { Status::Unconfigured };
-        Self { base_url, status, latest: Latest::default() }
+        Self {
+            base_url,
+            status,
+            screen: Screen::Wizard,
+            busy: None,
+            last_error: None,
+            last_message: None,
+            latest: Latest::default(),
+        }
     }
 
     #[cfg(target_arch = "wasm32")]
     fn new(base_url: Option<String>, handle: AppHandle<State>) -> Self {
         let status = if base_url.is_some() { Status::Loading } else { Status::Unconfigured };
-        Self { base_url, status, handle, seq: 0 }
+        Self {
+            base_url,
+            status,
+            screen: Screen::Wizard,
+            busy: None,
+            last_error: None,
+            last_message: None,
+            handle,
+            seq: 0,
+        }
+    }
+
+    fn snapshot(&self) -> Option<&Snapshot> {
+        match &self.status {
+            Status::Ready(snapshot) => Some(snapshot),
+            _ => None,
+        }
     }
 }
 
@@ -93,164 +104,111 @@ fn resolve_server_url() -> Option<String> {
     Some(format!("http://127.0.0.1:{port}"))
 }
 
-fn dep_summary(value: &serde_json::Value) -> DepSummary {
-    DepSummary {
-        effective: value.get("effective").and_then(|v| v.as_str()).unwrap_or("none").to_string(),
-        baseline_version: value
-            .get("baselineVersion")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string(),
-        installed_version: value
-            .get("installedVersion")
-            .and_then(|v| v.as_str())
-            .map(str::to_string),
-        meets_baseline: value.get("meetsBaseline").and_then(|v| v.as_bool()).unwrap_or(false),
-        mode: value.get("mode").and_then(|v| v.as_str()).unwrap_or("auto").to_string(),
+#[cfg(not(target_arch = "wasm32"))]
+fn request_op(state: &mut State, op: Op) {
+    if state.busy.is_some() {
+        return;
     }
-}
-
-fn parse_health(body: &str) -> Result<Option<u64>, String> {
-    let value: serde_json::Value =
-        serde_json::from_str(body).map_err(|e| format!("health JSON: {e}"))?;
-    if value.get("ok").and_then(|v| v.as_bool()) != Some(true) {
-        return Err("health responded not-ok".to_string());
+    let Some(base_url) = state.base_url.clone() else {
+        state.status = Status::Unconfigured;
+        return;
+    };
+    let initial = matches!(&op, Op::Probe { initial: true });
+    if initial {
+        state.status = Status::Loading;
     }
-    Ok(value.get("port").and_then(|v| v.as_u64()))
-}
-
-fn parse_env_status(body: &str) -> Result<Snapshot, String> {
-    let value: serde_json::Value =
-        serde_json::from_str(body).map_err(|e| format!("env status JSON: {e}"))?;
-    if value.get("ok").and_then(|v| v.as_bool()) != Some(true) {
-        let code = value.pointer("/error/code").and_then(|v| v.as_str()).unwrap_or("ERROR");
-        let message =
-            value.pointer("/error/message").and_then(|v| v.as_str()).unwrap_or("env status failed");
-        return Err(format!("{code}: {message}"));
-    }
-    let data = value.get("data").ok_or_else(|| "env status missing data".to_string())?;
-    let task = data.get("task");
-    let task_running = task.is_some_and(|task| {
-        task.is_object() && task.get("error").is_none_or(serde_json::Value::is_null)
+    state.busy = Some(op.busy_label());
+    state.last_error = None;
+    let previous = state.snapshot().cloned();
+    state.latest.request((op, base_url, previous), |(op, base_url, previous)| {
+        let result = transport::run_op(&base_url, &op, previous.as_ref());
+        (op, result)
     });
-    Ok(Snapshot {
-        health_port: None,
-        cef: dep_summary(data.get("cef").unwrap_or(&serde_json::Value::Null)),
-        node: dep_summary(data.get("node").unwrap_or(&serde_json::Value::Null)),
-        git: dep_summary(data.get("git").unwrap_or(&serde_json::Value::Null)),
-        bash: dep_summary(data.get("bash").unwrap_or(&serde_json::Value::Null)),
-        task_running,
-        data_dir: data.get("dataDir").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-    })
-}
-
-fn combine_probe(health_body: &str, env_body: &str) -> Result<Snapshot, String> {
-    let port = parse_health(health_body)?;
-    let mut snapshot = parse_env_status(env_body)?;
-    snapshot.health_port = port;
-    Ok(snapshot)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn fetch_json(url: &str) -> Result<String, String> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .build()
-        .map_err(|e| format!("http client: {e}"))?;
-    let response = client.get(url).send().map_err(|e| format!("请求 {url}: {e}"))?;
-    let status = response.status();
-    let body = response.text().map_err(|e| format!("读取 {url}: {e}"))?;
-    if !status.is_success() {
-        return Err(format!("{url} -> HTTP {}: {}", status.as_u16(), body.trim()));
-    }
-    Ok(body)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn fetch_snapshot(base_url: &str) -> Result<Snapshot, String> {
-    let health = fetch_json(&format!("{base_url}/health"))?;
-    let env = fetch_json(&format!("{base_url}/env/status"))?;
-    combine_probe(&health, &env)
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_json(url: &str) -> Result<String, String> {
-    use js_sys::futures::JsFuture;
-    use wasm_bindgen::JsCast;
-
-    let window = web_sys::window().ok_or_else(|| "no browser window".to_string())?;
-    let headers = web_sys::Headers::new().map_err(|e| format!("headers: {e:?}"))?;
-    headers.set("Accept", "application/json").map_err(|e| format!("headers: {e:?}"))?;
-    let init = web_sys::RequestInit::new();
-    init.set_method("GET");
-    init.set_headers_headers(&headers);
-    let promise = window.fetch_with_str_and_init(url, &init);
-    let response: web_sys::Response = JsFuture::from(promise)
-        .await
-        .map_err(|e| format!("请求 {url}: {e:?}"))?
-        .dyn_into()
-        .map_err(|_| "unexpected fetch response".to_string())?;
-    if !response.ok() {
-        return Err(format!("{url} -> HTTP {}", response.status()));
+fn request_op(state: &mut State, op: Op) {
+    if state.busy.is_some() {
+        return;
     }
-    let text = JsFuture::from(response.text().map_err(|e| format!("读取 {url}: {e:?}"))?)
-        .await
-        .map_err(|e| format!("读取 {url}: {e:?}"))?;
-    text.as_string().ok_or_else(|| "non-string response body".to_string())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn request_probe(state: &mut State, initial: bool) {
     let Some(base_url) = state.base_url.clone() else {
         state.status = Status::Unconfigured;
         return;
     };
-    state.status = Status::Loading;
-    state
-        .latest
-        .request((initial, base_url), |(initial, base_url)| (initial, fetch_snapshot(&base_url)));
-}
-
-#[cfg(target_arch = "wasm32")]
-fn request_probe(state: &mut State, initial: bool) {
-    let Some(base_url) = state.base_url.clone() else {
-        state.status = Status::Unconfigured;
-        return;
-    };
+    if matches!(&op, Op::Probe { initial: true }) {
+        state.status = Status::Loading;
+    }
+    state.busy = Some(op.busy_label());
+    state.last_error = None;
     state.seq = state.seq.wrapping_add(1);
     let (id, handle) = (state.seq, state.handle.clone());
-    state.status = Status::Loading;
     js_sys::futures::spawn_local(async move {
-        let res = async {
-            let health = fetch_json(&format!("{base_url}/health")).await?;
-            let env = fetch_json(&format!("{base_url}/env/status")).await?;
-            combine_probe(&health, &env)
-        }
-        .await;
-        handle.update_if(move |s, tx| {
-            if s.seq != id {
+        let op_for_result = op.clone();
+        let result = match &op {
+            Op::Probe { .. } => transport::wasm_probe_snapshot(&base_url).await,
+            Op::Recheck { dep } => transport::wasm_recheck(&base_url, dep.as_deref()).await,
+            Op::Install { .. } | Op::SelectHost { .. } => {
+                Err("浏览器模式暂不支持环境安装/来源写入，请在桌面端执行".to_string())
+            },
+        };
+        handle.update_if(move |state, tx| {
+            if state.seq != id {
                 return false;
             }
-            s.status = match res {
-                Ok(snapshot) => Status::Ready(Box::new(snapshot)),
-                Err(error) => Status::Error(error),
-            };
-            if initial {
-                tx.instant();
-            }
+            apply_op_result(state, op_for_result.clone(), result);
+            tx.instant();
             true
         });
     });
 }
 
+fn apply_op_result(state: &mut State, op: Op, result: Result<Snapshot, String>) {
+    state.busy = None;
+    match result {
+        Ok(snapshot) => {
+            state.status = Status::Ready(Box::new(snapshot));
+            state.last_message = Some(format!("{}完成", op.busy_label()));
+            state.last_error = None;
+        },
+        Err(error) => {
+            let initial_probe = matches!(&op, Op::Probe { .. }) && state.snapshot().is_none();
+            if initial_probe {
+                state.status = Status::Error(error);
+            } else {
+                let key = match &op {
+                    Op::Install { dep } => dep.clone(),
+                    Op::Recheck { dep: Some(dep) } => dep.clone(),
+                    _ => "server".to_string(),
+                };
+                state.last_error = Some((key, error));
+            }
+        },
+    }
+}
+
+fn request_probe(state: &mut State, initial: bool) {
+    request_op(state, Op::Probe { initial });
+}
+
+fn request_recheck(state: &mut State, dep: Option<String>) {
+    request_op(state, Op::Recheck { dep });
+}
+
+fn request_install(state: &mut State, dep: String) {
+    request_op(state, Op::Install { dep });
+}
+
+fn request_select_host(state: &mut State) {
+    let deps = vec!["node".to_string(), "git".to_string(), "bash".to_string(), "cef".to_string()];
+    request_op(state, Op::SelectHost { deps });
+}
+
 fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let Some((initial, result)) = state.latest.take() else { return false };
-        state.status = match result {
-            Ok(snapshot) => Status::Ready(Box::new(snapshot)),
-            Err(error) => Status::Error(error),
-        };
+        let Some((op, result)) = state.latest.take() else { return false };
+        let initial = matches!(&op, Op::Probe { initial: true });
+        apply_op_result(state, op, result);
         if initial {
             tx.instant();
         }
@@ -263,9 +221,12 @@ fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
     }
 }
 
-fn view(state: &State, cx: &mut Cx<State>) -> El {
-    let t = tok::theme(cx.system_dark());
-    let status_line = match &state.status {
+fn error_for<'a>(state: &'a State, key: &str) -> Option<&'a str> {
+    state.last_error.as_ref().filter(|(dep, _)| dep == key).map(|(_, message)| message.as_str())
+}
+
+fn status_line(state: &State) -> String {
+    match &state.status {
         Status::Unconfigured => {
             "adl-server：未配置（设置 ADL_SERVER_URL 或 ADL_SERVER_PORT）".to_string()
         },
@@ -278,64 +239,316 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                 .unwrap_or_else(|| "?".to_string());
             format!("adl-server：已连接 · port {port}")
         },
-    };
-    let mut body = col()
-        .key("root")
-        .w_full()
-        .h_full()
-        .padding(24.0)
-        .gap(12.0)
-        .fill(t.bg)
-        .child(text(DEFAULT_TITLE).font(type_::TITLE).color(t.text))
-        .child(text("Rune 壳骨架 · adl-server 连接").font(type_::LABEL).color(t.text_secondary));
-    let mut status_col = col()
-        .key("server-status")
-        .w_full()
-        .padding(16.0)
-        .radius(12.0)
-        .fill(t.card)
-        .gap(8.0)
-        .child(text(status_line).font(type_::BODY).color(t.text));
-    if let Status::Ready(snapshot) = &state.status {
-        let task = if snapshot.task_running { "运行中" } else { "空闲" };
-        status_col = status_col
-            .child(
-                text(format!("CEF · {}", snapshot.cef.display_line()))
-                    .key("env-cef")
-                    .font(type_::BODY)
-                    .color(t.text),
-            )
-            .child(
-                text(format!("Node · {}", snapshot.node.display_line()))
-                    .key("env-node")
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
-            )
-            .child(
-                text(format!("Git · {}", snapshot.git.display_line()))
-                    .key("env-git")
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
-            )
-            .child(
-                text(format!("Bash · {}", snapshot.bash.display_line()))
-                    .key("env-bash")
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
-            )
-            .child(
-                text(format!("任务：{task} · 数据根：{}", snapshot.data_dir))
-                    .key("env-task")
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
-            );
     }
-    let refresh = text("刷新")
-        .key("refresh")
-        .font(type_::LABEL)
-        .color(tok::accent(0, cx.system_dark()))
-        .on_press(|state: &mut State| request_probe(state, false));
-    body = body.child(status_col).child(row().key("actions").w_full().gap(12.0).child(refresh));
+}
+
+fn wizard_status_text(state: &State, snapshot: &Snapshot, id: WizardItemId) -> String {
+    if wizard_item_ready(snapshot, id) {
+        return "已完成".to_string();
+    }
+    if error_for(state, id.key()).is_some() {
+        return "失败".to_string();
+    }
+    let installing = match (id, state.busy.as_deref()) {
+        (WizardItemId::Node, Some("安装 node"))
+        | (WizardItemId::Git, Some("安装 git"))
+        | (WizardItemId::Cef, Some("安装 cef")) => true,
+        (WizardItemId::Bash, Some(label)) => label.starts_with("安装") || label.starts_with("刷新"),
+        _ => false,
+    };
+    if installing { "进行中…".to_string() } else { "待处理".to_string() }
+}
+
+fn wizard_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) -> El {
+    let mut list = col().key("wizard-list").w_full().gap(8.0);
+    for id in WIZARD_ORDER {
+        let ready = wizard_item_ready(snapshot, id);
+        let status_text = wizard_status_text(state, snapshot, id);
+        let note = match error_for(state, id.key()) {
+            Some(error) => error.to_string(),
+            None => wizard_item_note(snapshot, id),
+        };
+        let mut row_el = row()
+            .key(format!("wizard-{}", id.key()))
+            .w_full()
+            .justify_between()
+            .center_y()
+            .padding(12.0)
+            .radius(10.0)
+            .fill(t.card)
+            .gap(8.0)
+            .child(
+                col().gap(4.0).child(text(id.label()).font(type_::BODY).color(t.text)).child(
+                    text(format!("{status_text} · {note}"))
+                        .key(format!("wizard-note-{}", id.key()))
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
+                ),
+            );
+        let mut actions = row().key(format!("wizard-actions-{}", id.key())).gap(8.0).center_y();
+        if !ready {
+            if wizard_actionable(id) {
+                let dep = id.key().to_string();
+                actions = actions.child(
+                    text("安装")
+                        .key(format!("wizard-install-{}", id.key()))
+                        .font(type_::LABEL)
+                        .color(tok::accent(0, dark))
+                        .on_press(move |state: &mut State| request_install(state, dep.clone())),
+                );
+            } else if id == WizardItemId::Bash {
+                actions = actions.child(
+                    text("验证")
+                        .key("wizard-verify-bash")
+                        .font(type_::LABEL)
+                        .color(tok::accent(0, dark))
+                        .on_press(|state: &mut State| {
+                            request_recheck(state, Some("bash".to_string()))
+                        }),
+                );
+            }
+        }
+        row_el = row_el.child(actions);
+        list = list.child(row_el);
+    }
+    let all_done = WIZARD_ORDER.iter().all(|&id| wizard_item_ready(snapshot, id));
+    let footer = if all_done {
+        row()
+            .key("wizard-footer")
+            .w_full()
+            .justify_between()
+            .center_y()
+            .child(text("六项准备完成").font(type_::BODY).color(t.text))
+            .child(
+                text("钉定宿主来源并进入设置")
+                    .key("wizard-finish")
+                    .font(type_::LABEL)
+                    .color(tok::accent(0, dark))
+                    .on_press(|state: &mut State| request_select_host(state)),
+            )
+    } else {
+        row()
+            .key("wizard-footer")
+            .w_full()
+            .justify_between()
+            .center_y()
+            .child(
+                text("失败项可稍后在「环境设置」补装").font(type_::LABEL).color(t.text_secondary),
+            )
+            .child(
+                text("前往环境设置")
+                    .key("wizard-goto-settings")
+                    .font(type_::LABEL)
+                    .color(tok::accent(0, dark))
+                    .on_press(|state: &mut State| state.screen = Screen::Settings),
+            )
+    };
+    col()
+        .key("wizard")
+        .w_full()
+        .shrink()
+        .gap(8.0)
+        .child(
+            text("首启运行准备 · node → git → bash → cef → dsh → opencode")
+                .key("wizard-title")
+                .font(type_::BODY)
+                .color(t.text),
+        )
+        .child(list)
+        .child(footer)
+}
+
+fn settings_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) -> El {
+    let deps = [
+        ("node", "Node.js"),
+        ("git", "Git"),
+        ("bash", "Bash"),
+        ("cef", "CEF 浏览器引擎（只读）"),
+        ("webview2", "WebView2"),
+        ("adlserver", "adl-server"),
+    ];
+    let mut list = col().key("env-list").w_full().gap(8.0);
+    for (key, label) in deps {
+        let dep = snapshot.dep(key);
+        let mut row_el = row()
+            .key(format!("env-row-{key}"))
+            .w_full()
+            .justify_between()
+            .center_y()
+            .padding(12.0)
+            .radius(10.0)
+            .fill(t.card)
+            .gap(8.0)
+            .child(
+                col()
+                    .gap(4.0)
+                    .child(text(label).font(type_::BODY).color(t.text))
+                    .child(
+                        text(dep.display_line())
+                            .key(format!("env-summary-{key}"))
+                            .font(type_::LABEL)
+                            .color(t.text_secondary),
+                    )
+                    .child(
+                        text(format!("路径：{}", dep.path.as_deref().unwrap_or("—")))
+                            .key(format!("env-path-{key}"))
+                            .font(type_::LABEL)
+                            .color(t.text_secondary),
+                    ),
+            );
+        if key == "cef" {
+            row_el = row_el.child(
+                row()
+                    .key("env-cef-readonly")
+                    .gap(8.0)
+                    .center_y()
+                    .child(
+                        text("只读 · 宿主托管")
+                            .key("env-cef-readonly-label")
+                            .font(type_::LABEL)
+                            .color(t.text_secondary),
+                    )
+                    .child(
+                        text("刷新")
+                            .key("env-refresh-cef")
+                            .font(type_::LABEL)
+                            .color(tok::accent(0, dark))
+                            .on_press(|state: &mut State| {
+                                request_recheck(state, Some("cef".to_string()))
+                            }),
+                    ),
+            );
+        }
+        list = list.child(row_el);
+    }
+    let task_line = match &snapshot.task {
+        Some(task) if task.is_running() => {
+            format!("{} {}%", task.kind, task.percent.unwrap_or(0))
+        },
+        Some(task) => format!("{} {}", task.kind, task.error.as_deref().unwrap_or("已结束")),
+        None => "空闲".to_string(),
+    };
+    let _ = state;
+    col()
+        .key("settings-env")
+        .w_full()
+        .shrink()
+        .gap(8.0)
+        .child(
+            row()
+                .key("settings-header")
+                .w_full()
+                .justify_between()
+                .center_y()
+                .child(text("设置 · 环境 → 基础依赖").font(type_::BODY).color(t.text))
+                .child(
+                    text("重新检测全部")
+                        .key("env-refresh-all")
+                        .font(type_::LABEL)
+                        .color(tok::accent(0, dark))
+                        .on_press(|state: &mut State| request_recheck(state, None)),
+                ),
+        )
+        .child(list)
+        .child(
+            text(format!("数据根：{} · 任务：{task_line}", snapshot.data_dir))
+                .key("env-footer")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
+}
+
+fn view(state: &State, cx: &mut Cx<State>) -> El {
+    let dark = cx.system_dark();
+    let t = tok::theme(dark);
+    let header = row()
+        .key("header")
+        .w_full()
+        .justify_between()
+        .center_y()
+        .gap(8.0)
+        .child(
+            col().gap(4.0).child(text(DEFAULT_TITLE).font(type_::TITLE).color(t.text)).child(
+                text("Rune 壳 · 首启准备与环境设置")
+                    .key("subtitle")
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
+            ),
+        )
+        .child(
+            row()
+                .key("nav")
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text("首启准备")
+                        .key("nav-wizard")
+                        .font(type_::LABEL)
+                        .color(if state.screen == Screen::Wizard {
+                            tok::accent(0, dark)
+                        } else {
+                            t.text_secondary
+                        })
+                        .on_press(|state: &mut State| state.screen = Screen::Wizard),
+                )
+                .child(
+                    text("环境设置")
+                        .key("nav-settings")
+                        .font(type_::LABEL)
+                        .color(if state.screen == Screen::Settings {
+                            tok::accent(0, dark)
+                        } else {
+                            t.text_secondary
+                        })
+                        .on_press(|state: &mut State| state.screen = Screen::Settings),
+                ),
+        );
+    let busy_or_refresh = match &state.busy {
+        Some(label) => text(format!("进行中：{label}"))
+            .key("server-busy")
+            .font(type_::LABEL)
+            .color(t.text_secondary),
+        None => text("刷新")
+            .key("refresh")
+            .font(type_::LABEL)
+            .color(tok::accent(0, dark))
+            .on_press(|state: &mut State| request_recheck(state, None)),
+    };
+    let mut body =
+        col().key("root").w_full().h_full().padding(24.0).gap(12.0).fill(t.bg).child(header).child(
+            row()
+                .key("server-status")
+                .w_full()
+                .justify_between()
+                .center_y()
+                .padding(12.0)
+                .radius(10.0)
+                .fill(t.card)
+                .child(text(status_line(state)).font(type_::BODY).color(t.text))
+                .child(busy_or_refresh),
+        );
+    if let Some((dep, error)) = &state.last_error {
+        body = body.child(
+            text(format!("操作失败（{dep}）：{error}"))
+                .key("last-error")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+    }
+    if let Some(snapshot) = state.snapshot() {
+        let content = match state.screen {
+            Screen::Wizard => wizard_view(state, snapshot, t, dark),
+            Screen::Settings => settings_view(state, snapshot, t, dark),
+        };
+        body = body.child(content);
+    } else if state.busy.is_none() && matches!(state.status, Status::Unconfigured) {
+        body = body.child(
+            text("启动 adl-server 后设置 ADL_SERVER_URL 或 ADL_SERVER_PORT")
+                .key("unconfigured-hint")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+    }
     body
 }
 
@@ -350,51 +563,101 @@ fn setup_state(state: &mut State, waker: rune::Waker) {
 
 fn scene_ready(state: &mut State) {
     state.base_url = Some("http://127.0.0.1:3080".to_string());
-    state.status = Status::Ready(Box::new(Snapshot {
+    state.screen = Screen::Settings;
+    let snapshot = Snapshot {
         health_port: Some(3080),
+        node: DepSummary {
+            effective: "host".into(),
+            baseline_version: "24.22.1".into(),
+            installed_version: Some("24.22.1".into()),
+            meets_baseline: true,
+            mode: "host".into(),
+            path: Some("/hosted/node/24.22.1/node.exe".into()),
+        },
+        git: DepSummary {
+            effective: "host".into(),
+            baseline_version: "2.56.0".into(),
+            installed_version: Some("2.56.0".into()),
+            meets_baseline: true,
+            mode: "host".into(),
+            path: Some("/hosted/git/2.56.0/cmd/git.exe".into()),
+        },
+        bash: DepSummary {
+            effective: "host".into(),
+            baseline_version: String::new(),
+            installed_version: None,
+            meets_baseline: true,
+            mode: "host".into(),
+            path: Some("/hosted/git/2.56.0/bin/bash.exe".into()),
+        },
         cef: DepSummary {
             effective: "host".into(),
             baseline_version: "158.0.7.77".into(),
             installed_version: Some("158.0.7.77".into()),
             meets_baseline: true,
             mode: "host".into(),
+            path: Some("/hosted/cef/158.0.7.77/Adlo Browser Engine/adlo-browser-engine.exe".into()),
         },
-        node: DepSummary {
-            effective: "host".into(),
-            baseline_version: "22.14.0".into(),
-            installed_version: Some("22.14.0".into()),
-            meets_baseline: true,
-            mode: "auto".into(),
-        },
-        git: DepSummary {
+        webview2: DepSummary {
             effective: "system".into(),
-            baseline_version: "2.45.0".into(),
-            installed_version: Some("2.49.0".into()),
+            baseline_version: "140.0.0.0".into(),
+            installed_version: Some("159.0.4402.78".into()),
             meets_baseline: true,
             mode: "auto".into(),
+            path: None,
         },
-        bash: DepSummary {
+        adlserver: DepSummary {
             effective: "system".into(),
-            baseline_version: "5.0.0".into(),
-            installed_version: Some("5.2.0".into()),
+            baseline_version: String::new(),
+            installed_version: None,
             meets_baseline: true,
             mode: "auto".into(),
+            path: Some("/app/adl-server.exe".into()),
         },
-        task_running: false,
+        task: None,
+        dsh_ready: true,
+        dsh_note: "宿主 0.2.1".into(),
+        opencode_ready: true,
+        opencode_note: "系统 1.2.3".into(),
         data_dir: "/tmp/adlo-dev".into(),
-    }));
+    };
+    state.status = Status::Ready(Box::new(snapshot));
+}
+
+fn scene_wizard(state: &mut State) {
+    scene_ready(state);
+    state.screen = Screen::Wizard;
+    if let Status::Ready(snapshot) = &mut state.status {
+        snapshot.node.effective = "system".into();
+        snapshot.node.installed_version = Some("24.15.0".into());
+        snapshot.node.meets_baseline = false;
+        snapshot.git.effective = "system".into();
+        snapshot.git.installed_version = Some("2.55.0".into());
+        snapshot.git.meets_baseline = false;
+        snapshot.bash.effective = "system".into();
+        snapshot.cef.effective = "none".into();
+        snapshot.cef.installed_version = None;
+        snapshot.cef.meets_baseline = false;
+        snapshot.cef.path = None;
+        snapshot.dsh_ready = false;
+        snapshot.dsh_note = String::new();
+        snapshot.opencode_ready = false;
+        snapshot.opencode_note = String::new();
+    }
 }
 
 fn scene_error(state: &mut State) {
     state.base_url = Some("http://127.0.0.1:9".to_string());
+    state.screen = Screen::Wizard;
     state.status = Status::Error("请求 http://127.0.0.1:9/health 失败".into());
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
 pub fn start() {
     let base_url = resolve_server_url();
-    let mut spec = AppSpec::new(DEFAULT_TITLE, (760.0, 520.0), || unreachable!(), view);
-    spec.scenes = &[("ready", scene_ready), ("error", scene_error)];
+    let mut spec = AppSpec::new(DEFAULT_TITLE, (820.0, 640.0), || unreachable!(), view);
+    spec.min_size = Some((720.0, 520.0));
+    spec.scenes = &[("ready", scene_ready), ("wizard", scene_wizard), ("error", scene_error)];
     spec.setup = Some(setup_state);
     spec.poll = Some(poll_state);
     let app = rune::App::new(spec);
@@ -425,64 +688,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_env_status_reads_cef_and_task_state() {
-        let body = r#"{
-            "ok": true,
-            "data": {
-                "cef": {
-                    "mode": "host",
-                    "effective": "host",
-                    "baselineVersion": "158.0.7.77",
-                    "installedVersion": "158.0.7.77",
-                    "meetsBaseline": true
-                },
-                "node": {
-                    "mode": "auto",
-                    "effective": "system",
-                    "baselineVersion": "22.14.0",
-                    "meetsBaseline": true
-                },
-                "task": null,
-                "dataDir": "/data"
-            }
-        }"#;
-        let snapshot = parse_env_status(body).unwrap();
-        assert_eq!(snapshot.cef.effective, "host");
-        assert_eq!(snapshot.cef.baseline_version, "158.0.7.77");
-        assert!(snapshot.cef.meets_baseline);
-        assert_eq!(snapshot.node.effective, "system");
-        assert!(!snapshot.task_running);
-        assert_eq!(snapshot.data_dir, "/data");
+    fn apply_install_error_records_dep_specific_message() {
+        let mut state = State::new(None);
+        state.status = Status::Ready(Box::default());
+        apply_op_result(
+            &mut state,
+            Op::Install { dep: "cef".into() },
+            Err("network failed".into()),
+        );
+        assert!(state.busy.is_none());
+        assert_eq!(error_for(&state, "cef"), Some("network failed"));
+        assert!(error_for(&state, "node").is_none());
     }
 
     #[test]
-    fn parse_env_status_rejects_error_envelope() {
-        let body = r#"{"ok":false,"error":{"code":"INVALID_INPUT","message":"bad"}}"#;
-        let error = parse_env_status(body).unwrap_err();
-        assert!(error.contains("INVALID_INPUT"));
+    fn apply_probe_success_replaces_snapshot() {
+        let mut state = State::new(None);
+        let snapshot = Snapshot { health_port: Some(41234), ..Snapshot::default() };
+        apply_op_result(&mut state, Op::Probe { initial: true }, Ok(snapshot));
+        assert_eq!(state.snapshot().and_then(|s| s.health_port), Some(41234));
+        assert!(state.last_message.is_some());
     }
 
     #[test]
-    fn parse_health_requires_ok_and_reads_port() {
-        assert_eq!(parse_health(r#"{"ok":true,"port":41234}"#).unwrap(), Some(41234));
-        assert!(parse_health(r#"{"ok":false}"#).is_err());
-        assert!(parse_health("not json").is_err());
+    fn apply_initial_probe_error_sets_status_error() {
+        let mut state = State::new(None);
+        apply_op_result(&mut state, Op::Probe { initial: true }, Err("unreachable".into()));
+        assert!(matches!(state.status, Status::Error(_)));
     }
 
     #[test]
-    fn combine_probe_merges_health_port_into_snapshot() {
-        let health = r#"{"ok":true,"port":3080}"#;
-        let env = r#"{"ok":true,"data":{"cef":{"effective":"none","baselineVersion":"158.0.7.77","meetsBaseline":false},"node":{},"git":{},"bash":{},"task":null,"dataDir":"x"}}"#;
-        let snapshot = combine_probe(health, env).unwrap();
-        assert_eq!(snapshot.health_port, Some(3080));
-        assert_eq!(snapshot.cef.effective, "none");
-    }
-
-    #[test]
-    fn resolve_server_url_prefers_explicit_url() {
-        // Pure helper check for ADL_SERVER_PORT formatting is covered by the
-        // parse path; this assertion keeps URL trimming covered without env mutation.
-        let url = "http://127.0.0.1:3080/".trim_end_matches('/').to_string();
-        assert_eq!(url, "http://127.0.0.1:3080");
+    fn wizard_status_reflects_busy_and_error() {
+        let mut state = State::new(None);
+        let snapshot = Snapshot::default();
+        state.busy = Some("安装 cef".into());
+        assert_eq!(wizard_status_text(&state, &snapshot, WizardItemId::Cef), "进行中…");
+        state.busy = None;
+        state.last_error = Some(("cef".into(), "boom".into()));
+        assert_eq!(wizard_status_text(&state, &snapshot, WizardItemId::Cef), "失败");
     }
 }
