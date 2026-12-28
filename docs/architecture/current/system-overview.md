@@ -18,4 +18,4 @@ Adlo 以 Rust + Tauri 2.x 承载桌面宿主，实现位于 [`adlo/`](../../../a
 
 ## 安全与诊断
 
-最小权限、CSP/capability、凭据隔离沿用[工程约束](../../development/constraints.md#安全与权限)。浏览器 WebView2 的沙箱另有 [宿主边界](builtin-browser.md#配置与安全边界)。审计、业务日志、性能遥测、快照和凭据不混放；业务日志落点见 [开发操作手册](../../development/guide.md#环境日志与本地状态)，调试/取证的只读入口见 [会话取证](../../agents/session-evidence.md)。
+最小权限、CSP/capability、凭据隔离沿用[工程约束](../../development/constraints.md#安全与权限)。浏览器迁移态（Rune 壳 + CEF OSR sidecar）与历史 WebView2 宿主边界见 [内置浏览器](builtin-browser.md)。审计、业务日志、性能遥测、快照和凭据不混放；业务日志落点见 [开发操作手册](../../development/guide.md#环境日志与本地状态)，调试/取证的只读入口见 [会话取证](../../agents/session-evidence.md)。

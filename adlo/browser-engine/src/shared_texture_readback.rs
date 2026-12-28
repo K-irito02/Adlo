@@ -25,6 +25,7 @@ impl Readback {
     fn new() -> Result<Self, String> {
         let mut device: Option<ID3D11Device> = None;
         let mut context: Option<ID3D11DeviceContext> = None;
+        // SAFETY: D3D11CreateDevice initializes COM and returns owned interface pointers.
         unsafe {
             D3D11CreateDevice(
                 None,
@@ -50,6 +51,7 @@ impl Readback {
         if handle.is_null() || width == 0 || height == 0 {
             return Err("shared texture handle or dimensions invalid".to_string());
         }
+        // SAFETY: the handle comes from CEF's accelerated paint callback, dimensions are validated above, and all COM calls run on the captured D3D11 device/context on this thread.
         unsafe {
             let source: ID3D11Texture2D = self
                 .device

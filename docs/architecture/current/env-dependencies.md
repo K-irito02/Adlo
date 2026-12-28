@@ -4,7 +4,7 @@
 
 ## 来源与安装
 
-`environment` 前端由 `shared/env-deps.json` 描述符派生状态；六项依赖是 node、git、bash、webview2、adlserver、netprobe。`net` 从 netprobe 导出，`model` 只是凭据引导，不算检测项。`adl-env` 解析 `auto`（宿主优先）、`system`、`host`，强制来源缺失返回 `none`，不静默降级。版本基线、下载目标的 SHA-256 来自打包资源；Node 或 Git 的系统版本需满足要求。相应依赖和配置细节由 `adl-env` 与资源数据持有。
+`environment` 前端由 `shared/env-deps.json` 描述符派生状态；七项依赖是 node、git、bash、cef、webview2、adlserver、netprobe。`net` 从 netprobe 导出，`model` 只是凭据引导，不算检测项。CEF 为宿主托管基础依赖（无系统源/自定义路径），设置中只读并保留刷新/诊断/runbook。`adl-env` 解析 `auto`（宿主优先）、`system`、`host`，强制来源缺失返回 `none`，不静默降级。版本基线、下载目标的 SHA-256 来自打包资源；Node 或 Git 的系统版本需满足要求。相应依赖和配置细节由 `adl-env` 与资源数据持有。
 
 - Node 使用官方归档；Git 首选 PortableGit（含 Bash），最终归档验证合格才落位。安装候选做 128 KiB Range 探测，按响应速度选序；逐源流式尝试、进度上报有字节依据。固定哈希优先，镜像清单只作已披露的回退边界；不把官方镜像当作独立签名。
 - `adl-hosted` 管理版本目录、原子切换、adopt、安装锁、可轮询任务；任务经 `StagingSession` 收敛 stage：取消、校验失败、解压或执行失败走清理，成功才 commit 移交。强杀/崩溃遗留的临时文件不是已覆盖能力，见 [未闭合机会](../reviews/reusable-ledger.md)。
@@ -27,4 +27,4 @@
 
 `path_env::path_dirs` 生成受管目录，在启动及安装、卸载、来源/路径变更后应用。内部 Git、DSH 的 `spawn_node_direct("node")` 与新终端继承服务端进程环境；不回溯既有 PTY，不修改用户系统环境。切换来源先移除上一轮 `APPLIED`，`join_paths` 失败保留原 PATH 并告警。`auto` 优先宿主然后自定义路径；`system`/`custom` 按指定目录解析，未指定则保持系统行为。PortableGit 的 Bash 与 Git host 同源；内置 Bash Shell 选择器仍保留其既有优先级。
 
-就绪统计含五项可检测版本依赖与网络，排除模型引导。`dshReady` 只看 Node。首次启动五项任务为 Node/Git/Bash/DSH/OpenCode；失败可续接，不阻塞应用。功能界面、runbook 与诊断说明的具体布局、URL 和开关见 [开发操作手册](../../development/guide.md#环境日志与本地状态)。`adl-server` 用静态 CRT 随包，构建前后由 staging 脚本校验；WebView2 使用 `embedBootstrapper`，固定版本默认关闭。环境设计依据见 [ADR 0012](../../adr/0012-env-dependency-path-injection.md)与 [环境依赖实施进度](../../root-cause-to-close/2026-10/progress-2026-10-23-230432.md)。
+就绪统计含六项可检测版本依赖与网络，排除模型引导。`dshReady` 只看 Node。首次启动六项任务顺序为 Node → Git → Bash → CEF → DSH → OpenCode（CEF 宿主托管、失败跳过不阻塞并可续接）；`adl-server` 与 WebView2 仍作为应用运行基础依赖处理。功能界面、runbook 与诊断说明的具体布局、URL 和开关见 [开发操作手册](../../development/guide.md#环境日志与本地状态)。`adl-server` 用静态 CRT 随包，构建前后由 staging 脚本校验；WebView2 使用 `embedBootstrapper`，固定版本默认关闭。环境设计依据见 [ADR 0012](../../adr/0012-env-dependency-path-injection.md)与 [环境依赖实施进度](../../root-cause-to-close/2026-10/progress-2026-10-23-230432.md)。

@@ -1,6 +1,15 @@
 # 内置浏览器
 
+> **迁移态（2026-12-29）**：桌面浏览器已迁至 **Rune 壳 + CEF 158.1.0 OSR sidecar**（`adlo/rune-app` + `adlo/browser-engine`）；桌面 WebView2 浏览器实现与旧 profile 已移除，Tauri 过渡壳保留。下方 WebView2 段落为迁移前宿主边界与行为语义的历史记录，新增实现以本页「Rune + CEF 迁移态」和 ADR 0071/0072/0073 为准。
+
 桌面用同一 WebView2 池承载中心与面板；浏览器模式用 iframe 和受限降级。分清宿主路由、生命周期、会话和站点拦截，再决定改哪一层；运行边界见 [CONTEXT](../../../CONTEXT.md#浏览器-browser)。
+
+## Rune + CEF 迁移态（当前）
+
+- **Rune 壳**（`adlo/rune-app`）：同一份 Rust 源码面向桌面与 wasm32；已承载首启准备（`node → git → bash → cef → dsh → opencode`）、环境设置（CEF 只读行）、文件与变更、`/pty` 终端、浏览器面板（CPU 回读帧、地址栏、前进/后退/刷新、下载/书签/历史/站点规则/CDP 账本展示与收藏/清空历史）。
+- **CEF 引擎**（`adlo/browser-engine`，feature `cef`）：`--listen <socket> --profile <dir> [--extension <crx>]` 在本地 socket 上承接换行 JSON 线协议并驱动 CEF 外部消息泵；支持标签创建/导航/前进后退/刷新/停止/聚焦/尺寸、鼠标键盘 IME 转发、OSR 帧（Windows D3D11 NT 共享纹理经 D3D11 staging 回读为 BGRA `cpu_frame`，失败回退 `shared_frame`；`ADLO_CEF_SOFTWARE=1` 走 Skia 软件路径）、下载（`<profile>/opencode-page-downloads`，5 MiB 上限）、页面标题/地址/历史状态、CRX3 生产验签/解包/`--load-extension`/持久化/热重载、书签/历史/站点权限持久化（`<profile>/browser/*.json`）、CDP 账本与真实 CEF DevTools 消息执行。
+- **发布与依赖**：CEF 版本钉 `158.1.0`（CEF `158.0.7`、引擎 revision 77），取 `anomalyco/cef-builds` 钉版归档，Adlo 自建索引/校验/打包链；CEF 作为环境基础依赖由 `adl-env::providers::cef` 宿主托管，设置只读并保留刷新/诊断/runbook（`env-cef`）。
+- **边界**：Web 端浏览器保留 iframe/受限降级；页面元数据/下载管理数据服务仍在 `adl-browser`，WebView2 实现模块与旧命令已删除。
 
 ## 宿主、标签和导航
 
