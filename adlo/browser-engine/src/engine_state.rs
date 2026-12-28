@@ -26,6 +26,7 @@ pub struct TabModel {
     pub zoom: f64,
     pub agent_driven: bool,
     pub loading: bool,
+    pub muted: bool,
 }
 
 /// Tab-scoped events emitted by the CEF render/load/lifespan callbacks.
@@ -54,7 +55,7 @@ impl TabModel {
             document: 1,
             audible: false,
             playback: Default::default(),
-            muted: false,
+            muted: self.muted,
         }
     }
 }
@@ -100,6 +101,7 @@ impl EngineState {
                     zoom: 1.0,
                     agent_driven,
                     loading: false,
+                    muted: false,
                 };
                 push_msg(&mut out, &EngineMsg::TabUpdate { tab: tab.snapshot() });
                 self.tabs.insert(tab_id, tab);
@@ -173,6 +175,12 @@ impl EngineState {
                         extensions: self.extensions.actions(),
                     },
                 );
+            },
+            HostMsg::SetAudioMuted { tab_id, muted } => {
+                if let Some(tab) = self.tabs.get_mut(&tab_id) {
+                    tab.muted = muted;
+                    push_msg(&mut out, &EngineMsg::TabUpdate { tab: tab.snapshot() });
+                }
             },
             HostMsg::SetZoom { tab_id, factor } => {
                 if let Some(tab) = self.tabs.get_mut(&tab_id) {
@@ -318,6 +326,26 @@ mod tests {
         assert_eq!(decode(&lines[0])["type"], "tab_closed");
         assert_eq!(decode(&lines[0])["tab_id"], 7);
         assert!(state.tabs.is_empty());
+    }
+
+    #[test]
+    fn set_audio_muted_updates_tab_snapshot() {
+        let mut state = EngineState::new();
+        let _ = state
+            .handle_line(
+                r#"{"type":"open_tab","tab_id":2,"url":"https://a.test","width_pt":800,"height_pt":600,"scale":1.0,"focused":true}"#,
+                info(),
+            )
+            .unwrap();
+        let lines = state
+            .handle_line(r#"{"type":"set_audio_muted","tab_id":2,"muted":true}"#, info())
+            .unwrap();
+        assert_eq!(decode(&lines[0])["type"], "tab_update");
+        assert_eq!(decode(&lines[0])["tab"]["muted"], true);
+        let lines = state
+            .handle_line(r#"{"type":"set_audio_muted","tab_id":99,"muted":true}"#, info())
+            .unwrap();
+        assert!(lines.is_empty());
     }
 
     #[test]
