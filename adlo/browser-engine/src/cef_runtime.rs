@@ -1059,33 +1059,9 @@ impl CefTabManager {
         let Some(host) = self.host(tab_id) else {
             return false;
         };
-        let (windows_code, character) = key_event_fields(text, named);
-        let modifiers = cef_mods(mods);
-        let key_type = if down {
-            sys::cef_key_event_type_t::KEYEVENT_RAWKEYDOWN
-        } else {
-            sys::cef_key_event_type_t::KEYEVENT_KEYUP
-        };
-        let event = cef::KeyEvent {
-            type_: key_type.into(),
-            modifiers,
-            windows_key_code: windows_code,
-            native_key_code: windows_code,
-            character,
-            unmodified_character: character,
-            ..Default::default()
-        };
-        host.send_key_event(Some(&event));
-        if down && text.is_some() && character != 0 {
-            let char_event = cef::KeyEvent {
-                type_: sys::cef_key_event_type_t::KEYEVENT_CHAR.into(),
-                modifiers,
-                windows_key_code: windows_code,
-                native_key_code: windows_code,
-                character,
-                unmodified_character: character,
-                ..Default::default()
-            };
+        let (key_event, char_event) = key_events(down, text, named, mods);
+        host.send_key_event(Some(&key_event));
+        if let Some(char_event) = char_event {
             host.send_key_event(Some(&char_event));
         }
         true
@@ -1123,6 +1099,40 @@ fn key_event_fields(text: Option<&str>, named: Option<&str>) -> (i32, u16) {
         .or_else(|| (code == 32).then_some(b' ' as u16))
         .unwrap_or(0);
     (code, character)
+}
+
+fn key_events(
+    down: bool,
+    text: Option<&str>,
+    named: Option<&str>,
+    mods: u8,
+) -> (cef::KeyEvent, Option<cef::KeyEvent>) {
+    let (windows_code, character) = key_event_fields(text, named);
+    let modifiers = cef_mods(mods);
+    let key_type = if down {
+        sys::cef_key_event_type_t::KEYEVENT_RAWKEYDOWN
+    } else {
+        sys::cef_key_event_type_t::KEYEVENT_KEYUP
+    };
+    let event = cef::KeyEvent {
+        type_: key_type.into(),
+        modifiers,
+        windows_key_code: windows_code,
+        native_key_code: windows_code,
+        character,
+        unmodified_character: character,
+        ..Default::default()
+    };
+    let char_event = (down && text.is_some() && character != 0).then(|| cef::KeyEvent {
+        type_: sys::cef_key_event_type_t::KEYEVENT_CHAR.into(),
+        modifiers,
+        windows_key_code: windows_code,
+        native_key_code: windows_code,
+        character,
+        unmodified_character: character,
+        ..Default::default()
+    });
+    (event, char_event)
 }
 
 fn closed_matches_generation(current: Option<&u64>, event: u64) -> bool {
@@ -1385,6 +1395,14 @@ impl CefSession {
         out
     }
 
+    fn apply_closed_event(&mut self, tab_id: u64, generation: u64) -> Vec<String> {
+        if !closed_matches_generation(self.tab_generations.get(&tab_id), generation) {
+            return Vec::new();
+        }
+        self.tab_generations.remove(&tab_id);
+        self.state.apply_tab_event(tab_id, TabEvent::Closed)
+    }
+
     fn sync_history(&mut self) -> Vec<String> {
         let mut out = Vec::new();
         for tab_id in self.tabs.tab_ids() {
@@ -1439,10 +1457,7 @@ impl CefSession {
                     );
                 },
                 Event::Closed { tab_id, generation } => {
-                    if closed_matches_generation(self.tab_generations.get(&tab_id), generation) {
-                        self.tab_generations.remove(&tab_id);
-                        out.extend(self.state.apply_tab_event(tab_id, TabEvent::Closed));
-                    }
+                    out.extend(self.apply_closed_event(tab_id, generation));
                 },
                 Event::Frame { tab_id, width, height, pixels } => {
                     self.next_frame_id = self.next_frame_id.saturating_add(1);
@@ -1709,6 +1724,28 @@ mod tests {
         assert!(closed_matches_generation(Some(&2), 2));
         assert!(!closed_matches_generation(Some(&3), 2));
         assert!(!closed_matches_generation(None, 2));
+        let (down, char_event) = key_events(true, Some("a"), None, 0);
+        assert!(char_event.is_some());
+        assert_eq!(down.character, b'a' as u16);
+        let (up, no_char) = key_events(false, Some("a"), None, 0);
+        assert!(no_char.is_none());
+        assert_eq!(up.character, b'a' as u16);
+
+        let mut session = CefSession::new();
+        let info = EngineInfo { chromium_major: 158, pid: 1 };
+        let _ = session
+            .state
+            .handle_line(
+                r#"{"type":"open_tab","tab_id":1,"url":"https://a.test/","width_pt":800,"height_pt":600,"scale":1.0,"focused":true}"#,
+                info,
+            )
+            .unwrap();
+        session.tab_generations.insert(1, 2);
+        assert!(session.apply_closed_event(1, 1).is_empty());
+        assert!(session.state.tabs.contains_key(&1));
+        let closed = session.apply_closed_event(1, 2);
+        assert!(!closed.is_empty());
+        assert!(!session.state.tabs.contains_key(&1));
     }
 
     #[test]

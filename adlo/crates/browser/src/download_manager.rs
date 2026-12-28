@@ -145,10 +145,10 @@ fn cleanup_orphaned_tmp_files(file_path: &str, grace_secs: u64) {
 /// How long a pending re-download request stays valid before it is ignored.
 const REDOWNLOAD_PENDING_TTL: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// A pending re-download request awaiting the WebView2 download to actually
-/// start. Registered by the `download_redownload` / `download_prepare_redownload`
-/// commands and consumed by `begin_download_record` once the handler resolves the
-/// final path, so the existing record is reused instead of a new one being created.
+/// A pending re-download request awaiting the HTTP download to start.
+/// Registered by the `download_redownload` / `download_prepare_redownload`
+/// commands and consumed by `begin_download_record` once the final path is
+/// resolved, so the existing record is reused instead of creating a new one.
 pub(crate) struct PendingRedownload {
     pub record_id: String,
     pub tab_id: Option<String>,
@@ -163,16 +163,11 @@ pub struct DownloadManager {
     active_downloads: Arc<Mutex<HashMap<String, DownloadProgress>>>,
     /// Cached per-URL resumability (server supports HTTP Range requests), probed
     /// on the progress-monitor thread so `pause_download` can decide without a
-    /// blocking network call. A download whose server does not support Range
-    /// cannot actually be paused by WebView2: calling `Pause()` corrupts the
-    /// operation's lifecycle (it never reaches `Completed`, so WebView2 deletes
-    /// the file when the webview/app shuts down). `None` = not probed yet.
+    /// blocking network call. `None` = not probed yet.
     resumability: Arc<Mutex<HashMap<String, bool>>>,
-    /// Tracks when each download was last resumed via native WebView2 Resume().
-    /// Key: record ID, Value: timestamp when Resume() returned Ok(()).
-    /// Used by handle_download_finished to detect post-resume failures
-    /// (Resume() succeeds but download fails within seconds — indicating a
-    /// broken TCP connection that WebView2 only discovers on next read).
+    /// Tracks when each download was last resumed via HTTP Range/reqwest.
+    /// Key: record ID, Value: timestamp of the resume attempt; used to detect
+    /// early failures and auto-retry via Range resume.
     resume_timestamps: Arc<Mutex<HashMap<String, Instant>>>,
     /// Record IDs for which a fresh reqwest restart download (from offset 0) is
     /// currently in flight. Guards against spawning two concurrent restart
@@ -309,9 +304,8 @@ impl DownloadManager {
         self.resumability.lock().ok().and_then(|m| m.get(url).copied())
     }
 
-    /// Record that a download was just resumed via native WebView2 Resume().
-    /// Called after Resume() returns Ok(()) so handle_download_finished can
-    /// detect post-resume failures within the 5-second window.
+    /// Record that an HTTP Range/reqwest resume was just started so early
+    /// failures can be retried within the 5-second window.
     pub fn record_resume(&self, id: &str) {
         if let Ok(mut m) = self.resume_timestamps.lock() {
             m.insert(id.to_string(), Instant::now());
@@ -350,9 +344,8 @@ impl DownloadManager {
         }
     }
 
-    /// Trigger HTTP Range-based resume as a fallback for a failed native Resume().
-    /// This is called by handle_download_finished when a post-resume failure is detected
-    /// (Resume() returned Ok(()) but download failed within 5 seconds).
+    /// Trigger HTTP Range-based resume after an early resume failure detected
+    /// by handle_download_finished within the 5-second window.
     ///
     /// Note: this automatic retry deliberately does NOT increment
     /// `auto_resume_count` / consult `MAX_AUTO_RESUME_ATTEMPTS`. That limit
@@ -382,9 +375,8 @@ impl DownloadManager {
         // (idempotent).
         self.clear_resume_timestamp(id);
 
-        // The native WebView2 operation already reported `finished(false)` and is
-        // dead; the retry uses reqwest (RangeResumeDownload), never the native op.
-        // Drop the stale handle now so it does not linger in the operations map.
+        // The retry uses reqwest (RangeResumeDownload); drop any stale handle
+        // so it does not linger in the operations map.
         self.remove_operation(&record.url);
 
         // Get the current file size from the .crdownload as the true offset. If
@@ -1335,7 +1327,7 @@ impl DownloadManager {
             tracing::info!(
                 id = %id,
                 url = %url,
-                "[ADL-DL] pause_download: server does not support Range (non-resumable); skipping native Pause (cosmetic pause, transfer continues)"
+                "[ADL-DL] pause_download: server does not support Range (non-resumable); recording cosmetic pause"
             );
             let conn = self.db.conn().map_err(|e| e.to_string())?;
             conn.execute(
@@ -1727,9 +1719,8 @@ impl DownloadManager {
                 }
             }
             self.resumability.lock().ok().map(|mut m| m.remove(&record.url));
-            // WebView2's native Cancel() may leave its staging `{GUID}.tmp`
-            // file in the destination folder; clean it up like the `.crdownload`
-            // above so no confusing temp garbage remains.
+            // Legacy staging `{GUID}.tmp` files may exist in the destination
+            // folder; clean them up like `.crdownload` above.
             cleanup_orphaned_tmp_files(&record.file_path, TMP_ORPHAN_GRACE_SECS);
         }
 

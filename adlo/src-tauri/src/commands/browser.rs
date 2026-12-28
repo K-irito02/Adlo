@@ -802,12 +802,11 @@ pub async fn browser_page_meta_get(
 ) -> Result<IpcResult<PageMeta>, CommandError> {
     let svc = state.browser_manager.page_meta_service();
     // 静默主路径：缓存优先（零 WebView）。命中有效缓存（有效标题或非空 favicon）
-    // 直接返回；`force=true` 绕过缓存。桌面浏览器 WebView2 路径移除后由 HTTP 元数据路径抓取，
-    // 不再保留任何 HTTP 爬虫回退。
+    // 直接返回；`force=true` 绕过缓存。桌面浏览器无内嵌 WebView 路径，走 HTTP 元数据/图标补全。
     if !force.unwrap_or(false) {
         if let Some(e) = svc.peek(&url) {
             // 退避期中的墓碑条目（从未成功过且仍在 next_retry_at 窗口）：不创建
-            // 无 WebView2 浏览器路径，直接返回空 meta；不 emit——避免空 meta 广播清空前端镜像。
+            // 无内嵌浏览器路径，直接返回空 meta；不 emit——避免空 meta 广播清空前端镜像。
             if !silent_cache_hit(&e, &url) && silent_backoff_active(&e, now_ms()) {
                 return Ok(ipc(Ok(PageMeta { url: url.clone(), ..PageMeta::default() })));
             }

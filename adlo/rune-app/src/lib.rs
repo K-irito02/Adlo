@@ -550,9 +550,9 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) ->
     for id in WIZARD_ORDER {
         let ready = wizard_item_ready(snapshot, id);
         let status_text = wizard_status_text(state, snapshot, id);
-        let note = match error_for(state, id.key()) {
-            Some(error) => error.to_string(),
-            None => wizard_item_note(snapshot, id),
+        let (note, note_is_error) = match error_for(state, id.key()) {
+            Some(error) => (error.to_string(), true),
+            None => (wizard_item_note(snapshot, id), false),
         };
         let mut row_el = row()
             .key(format!("wizard-{}", id.key()))
@@ -565,10 +565,14 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool) ->
             .gap(8.0)
             .child(
                 col().gap(4.0).child(text(id.label()).font(type_::BODY).color(t.text)).child(
-                    text(format!("{status_text} · {note}"))
-                        .key(format!("wizard-note-{}", id.key()))
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
+                    raw_text(format!(
+                        "{} · {}",
+                        i18n::tr(&status_text),
+                        if note_is_error { note } else { i18n::tr(&note) }
+                    ))
+                    .key(format!("wizard-note-{}", id.key()))
+                    .font(type_::LABEL)
+                    .color(t.text_secondary),
                 ),
             );
         let mut actions = row().key(format!("wizard-actions-{}", id.key())).gap(8.0).center_y();
@@ -775,7 +779,7 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
                     .color(t.text),
                 )
                 .child(
-                    text(if ws.open { ws.root_path.clone() } else { ws.note.clone() })
+                    raw_text(if ws.open { ws.root_path.clone() } else { ws.note.clone() })
                         .key("workspace-root")
                         .font(type_::LABEL)
                         .color(t.text_secondary),
@@ -1034,10 +1038,18 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
             col()
                 .gap(4.0)
                 .child(
-                    text(bs.status.clone())
-                        .key("browser-status")
-                        .font(type_::LABEL)
-                        .color(if bs.connected { tok::accent(0, dark) } else { t.text_secondary }),
+                    if bs.error.is_some() {
+                        raw_text(bs.status.clone())
+                    } else {
+                        text(bs.status.clone())
+                    }
+                    .key("browser-status")
+                    .font(type_::LABEL)
+                    .color(if bs.connected {
+                        tok::accent(0, dark)
+                    } else {
+                        t.text_secondary
+                    }),
                 )
                 .child(
                     row()
@@ -1274,7 +1286,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         for (idx, rule) in bs.site_rules.iter().skip(skip).enumerate() {
             let decision = if rule.allow { "允许" } else { "拒绝" };
             content = content.child(
-                text(format!("{} · {} · {decision}", rule.origin, rule.kind))
+                raw_text(format!("{} · {} · {}", rule.origin, rule.kind, i18n::tr(decision)))
                     .key(format!("browser-site-rule-{idx}"))
                     .font(type_::LABEL)
                     .color(t.text_secondary),
@@ -1389,12 +1401,20 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                 .padding(12.0)
                 .radius(10.0)
                 .fill(t.card)
-                .child(text(status_line(state)).font(type_::BODY).color(t.text))
+                .child(
+                    if let Status::Error(error) = &state.status {
+                        raw_text(format!("{}: {error}", i18n::tr("adl-server: connection failed")))
+                    } else {
+                        text(status_line(state))
+                    }
+                    .font(type_::BODY)
+                    .color(t.text),
+                )
                 .child(busy_or_refresh),
         );
     if let Some((dep, error)) = &state.last_error {
         body = body.child(
-            raw_text(format!("{}{}）：{error}", i18n::tr("操作失败（"), dep))
+            raw_text(format!("{} [{dep}]: {error}", i18n::tr("操作失败")))
                 .key("last-error")
                 .font(type_::LABEL)
                 .color(t.text_secondary),

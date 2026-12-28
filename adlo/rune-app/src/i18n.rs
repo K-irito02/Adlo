@@ -156,6 +156,8 @@ const EN_REPLACE: &[(&str, &str)] = &[
     ("验证", "Verify"),
     ("已完成", "Done"),
     ("失败", "Failed"),
+    ("操作失败", "Operation failed"),
+    ("adl-server: connection failed", "adl-server: connection failed"),
     ("进行中…", "In progress…"),
     ("待处理", "Pending"),
     ("空闲", "Idle"),
