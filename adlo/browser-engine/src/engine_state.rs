@@ -134,6 +134,37 @@ impl EngineState {
                     }
                 }
             },
+            HostMsg::UninstallExtension { ext_id } => {
+                let ok = self.extensions.unregister(&ext_id);
+                push_msg(
+                    &mut out,
+                    &EngineMsg::ExtensionUninstalled {
+                        ext_id,
+                        ok,
+                        error: (!ok).then(|| "not installed".to_string()),
+                    },
+                );
+            },
+            HostMsg::ReloadExtension { ext_id } => {
+                let ok = self.extensions.get(&ext_id).is_some();
+                push_msg(
+                    &mut out,
+                    &EngineMsg::ExtensionReloaded {
+                        ext_id,
+                        ok,
+                        error: (!ok).then(|| "not installed".to_string()),
+                    },
+                );
+            },
+            HostMsg::ExtensionMetrics { request_id } => {
+                push_msg(
+                    &mut out,
+                    &EngineMsg::ExtensionMetrics {
+                        request_id,
+                        metrics: crate::extensions::ShimMetrics::default(),
+                    },
+                );
+            },
             HostMsg::ListExtensions { request_id } => {
                 push_msg(
                     &mut out,
@@ -322,6 +353,22 @@ mod tests {
         let lines =
             state.handle_line(r#"{"type":"click_extension","ext_id":"missing"}"#, info()).unwrap();
         assert!(lines.is_empty());
+
+        let metrics =
+            state.handle_line(r#"{"type":"extension_metrics","request_id":3}"#, info()).unwrap();
+        assert_eq!(decode(&metrics[0])["type"], "extension_metrics");
+        assert_eq!(decode(&metrics[0])["request_id"], 3);
+        let reload = format!(r#"{{"type":"reload_extension","ext_id":"{ext_id}"}}"#);
+        let lines = state.handle_line(&reload, info()).unwrap();
+        assert_eq!(decode(&lines[0])["type"], "extension_reloaded");
+        assert_eq!(decode(&lines[0])["ok"], true);
+        let uninstall = format!(r#"{{"type":"uninstall_extension","ext_id":"{ext_id}"}}"#);
+        let lines = state.handle_line(&uninstall, info()).unwrap();
+        assert_eq!(decode(&lines[0])["type"], "extension_uninstalled");
+        assert_eq!(decode(&lines[0])["ok"], true);
+        assert!(state.extensions.is_empty());
+        let lines = state.handle_line(&uninstall, info()).unwrap();
+        assert_eq!(decode(&lines[0])["ok"], false);
     }
 
     #[test]
