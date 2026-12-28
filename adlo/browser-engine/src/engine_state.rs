@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::browser_data::{BrowserData, CdpCallEntry, CdpLedger};
+use crate::browser_data::{BrowserData, CdpCallEntry, CdpEventEntry, CdpLedger};
 use crate::extensions::ExtensionRegistry;
 use crate::protocol::{base64_encode, encode_line};
 use crate::server::{EngineInfo, ready_message};
@@ -420,6 +420,38 @@ impl EngineState {
         Ok(())
     }
 
+    /// Complete a pending CDP call and emit its wire response.
+    pub fn apply_cdp_result(
+        &mut self,
+        tab_id: u64,
+        request_id: u64,
+        ok: bool,
+        result: serde_json::Value,
+    ) -> Vec<String> {
+        self.cdp.complete(tab_id, request_id);
+        let mut out = Vec::new();
+        push_msg(&mut out, &EngineMsg::CdpResponse { tab_id, request_id, ok, result });
+        out
+    }
+
+    /// Record a CDP event in the ledger and emit it to the host.
+    pub fn apply_cdp_event(
+        &mut self,
+        tab_id: u64,
+        method: String,
+        params: serde_json::Value,
+        session_id: Option<String>,
+    ) -> Vec<String> {
+        self.cdp.record_event(CdpEventEntry {
+            tab_id,
+            method: method.clone(),
+            session_id: session_id.clone(),
+        });
+        let mut out = Vec::new();
+        push_msg(&mut out, &EngineMsg::CdpEvent { tab_id, method, params, session_id });
+        out
+    }
+
     /// Apply a tab-scoped CEF callback event and return outbound wire lines.
     pub fn apply_tab_event(&mut self, tab_id: u64, event: TabEvent) -> Vec<String> {
         let mut out = Vec::new();
@@ -722,6 +754,37 @@ mod tests {
         let lines = state.handle_line(r#"{"type":"cdp_ledger","request_id":10}"#, info()).unwrap();
         assert_eq!(decode(&lines[0])["pending"].as_array().unwrap().len(), 0);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cdp_results_and_events_update_ledger_and_emit_wire_lines() {
+        let mut state = EngineState::new();
+        let _ = state
+            .handle_line(
+                r#"{"type":"typed_cdp_call","tab_id":3,"request_id":8,"method":"Runtime.evaluate","params":{},"session_id":null,"frame_id":null}"#,
+                info(),
+            )
+            .unwrap();
+        assert_eq!(state.cdp.pending_count(), 1);
+        let lines = state.apply_cdp_result(3, 8, true, serde_json::json!({"result":{"value":2}}));
+        let value = decode(&lines[0]);
+        assert_eq!(value["type"], "cdp_response");
+        assert_eq!(value["tab_id"], 3);
+        assert_eq!(value["request_id"], 8);
+        assert_eq!(value["ok"], true);
+        assert_eq!(value["result"]["result"]["value"], 2);
+        assert_eq!(state.cdp.pending_count(), 0);
+        let lines = state.apply_cdp_event(
+            3,
+            "Runtime.consoleAPICalled".into(),
+            serde_json::json!({"type":"log"}),
+            None,
+        );
+        let value = decode(&lines[0]);
+        assert_eq!(value["type"], "cdp_event");
+        assert_eq!(value["method"], "Runtime.consoleAPICalled");
+        assert_eq!(value["params"]["type"], "log");
+        assert_eq!(state.cdp.event_count(), 1);
     }
 
     #[test]

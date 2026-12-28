@@ -61,6 +61,7 @@ fn normalize_extension_dir(path: &Path) -> String {
     text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
 }
 
+use crate::browser_data::CdpCallEntry;
 use crate::downloads::{DownloadLedger, DownloadProgress};
 use crate::engine_state::{EngineState, TabEvent};
 use crate::extensions::ExtensionManifest;
@@ -70,16 +71,18 @@ use crate::wire::{DownloadFile, HostMsg, PointerBtn};
 use cef::rc::Rc as _;
 use cef::{
     App, BeforeDownloadCallback, Browser, BrowserHost, BrowserProcessHandler, BrowserSettings,
-    CefString, Client, CommandLine, DisplayHandler, DownloadHandler, DownloadInterruptReason,
-    DownloadItem, DownloadItemCallback, ImplApp, ImplBeforeDownloadCallback, ImplBrowser,
-    ImplBrowserHost, ImplBrowserProcessHandler, ImplClient, ImplCommandLine, ImplDisplayHandler,
+    CefString, Client, CommandLine, DevToolsMessageObserver, DisplayHandler, DownloadHandler,
+    DownloadInterruptReason, DownloadItem, DownloadItemCallback, ImplApp,
+    ImplBeforeDownloadCallback, ImplBrowser, ImplBrowserHost, ImplBrowserProcessHandler,
+    ImplClient, ImplCommandLine, ImplDevToolsMessageObserver, ImplDisplayHandler,
     ImplDownloadHandler, ImplDownloadItem, ImplDownloadItemCallback, ImplFrame,
     ImplLifeSpanHandler, ImplLoadHandler, ImplRenderHandler, LifeSpanHandler, LoadHandler,
-    PaintElementType, Rect, RenderHandler, Settings, WindowInfo, WrapApp,
-    WrapBrowserProcessHandler, WrapClient, WrapDisplayHandler, WrapDownloadHandler,
-    WrapLifeSpanHandler, WrapLoadHandler, WrapRenderHandler, sys, wrap_app,
-    wrap_browser_process_handler, wrap_client, wrap_display_handler, wrap_download_handler,
-    wrap_life_span_handler, wrap_load_handler, wrap_render_handler,
+    PaintElementType, Rect, Registration, RenderHandler, Settings, WindowInfo, WrapApp,
+    WrapBrowserProcessHandler, WrapClient, WrapDevToolsMessageObserver, WrapDisplayHandler,
+    WrapDownloadHandler, WrapLifeSpanHandler, WrapLoadHandler, WrapRenderHandler, sys, wrap_app,
+    wrap_browser_process_handler, wrap_client, wrap_dev_tools_message_observer,
+    wrap_display_handler, wrap_download_handler, wrap_life_span_handler, wrap_load_handler,
+    wrap_render_handler,
 };
 
 /// Host-loop wake-ups / CEF callback events (tab-scoped callbacks carry `tab_id`).
@@ -129,6 +132,19 @@ pub enum Event {
         tab_id: u64,
         can_go_back: bool,
         can_go_forward: bool,
+    },
+    /// A CDP method call result arrived from CEF.
+    CdpResult {
+        tab_id: u64,
+        request_id: u64,
+        ok: bool,
+        result: serde_json::Value,
+    },
+    /// A CDP event arrived from CEF.
+    CdpNotification {
+        tab_id: u64,
+        method: String,
+        params: serde_json::Value,
     },
 }
 
@@ -447,6 +463,61 @@ wrap_download_handler! {
     }
 }
 
+wrap_dev_tools_message_observer! {
+    struct AdloDevTools {
+        pump: Sender<Event>,
+        tab_id: u64,
+    }
+
+    impl DevToolsMessageObserver {
+        fn on_dev_tools_message(
+            &self,
+            _browser: Option<&mut Browser>,
+            _message: Option<&[u8]>,
+        ) -> ::std::os::raw::c_int {
+            0
+        }
+
+        fn on_dev_tools_method_result(
+            &self,
+            _browser: Option<&mut Browser>,
+            message_id: ::std::os::raw::c_int,
+            success: ::std::os::raw::c_int,
+            result: Option<&[u8]>,
+        ) {
+            let value = result
+                .filter(|bytes| !bytes.is_empty())
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+                .unwrap_or(serde_json::Value::Null);
+            let _ = self.pump.send(Event::CdpResult {
+                tab_id: self.tab_id,
+                request_id: message_id.max(0) as u64,
+                ok: success != 0,
+                result: value,
+            });
+        }
+
+        fn on_dev_tools_event(
+            &self,
+            _browser: Option<&mut Browser>,
+            method: Option<&CefString>,
+            params: Option<&[u8]>,
+        ) {
+            let Some(method) = method else { return };
+            let method = method.to_string();
+            let params = params
+                .filter(|bytes| !bytes.is_empty())
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+                .unwrap_or(serde_json::Value::Null);
+            let _ = self.pump.send(Event::CdpNotification {
+                tab_id: self.tab_id,
+                method,
+                params,
+            });
+        }
+    }
+}
+
 wrap_client! {
     struct AdloClient {
         render: RenderHandler,
@@ -618,6 +689,7 @@ pub fn osr_smoke(profile_root: &Path, url: &str, timeout_ms: u64) -> Result<Stri
                     last_download = Some(file);
                 },
                 Event::Address { .. } | Event::Title { .. } | Event::History { .. } => {},
+                Event::CdpResult { .. } | Event::CdpNotification { .. } => {},
             }
         }
         let have_frame = frames > 0 || shared_frames > 0;
@@ -668,6 +740,8 @@ pub fn osr_smoke(profile_root: &Path, url: &str, timeout_ms: u64) -> Result<Stri
 /// Must be used on the CEF UI thread.
 pub struct CefTabManager {
     tabs: HashMap<u64, Browser>,
+    devtools_observers: HashMap<u64, DevToolsMessageObserver>,
+    devtools_registrations: HashMap<u64, Registration>,
     download_dir: std::path::PathBuf,
     downloads: Arc<std::sync::Mutex<DownloadLedger>>,
 }
@@ -676,6 +750,8 @@ impl Default for CefTabManager {
     fn default() -> Self {
         Self {
             tabs: HashMap::new(),
+            devtools_observers: HashMap::new(),
+            devtools_registrations: HashMap::new(),
             download_dir: std::env::temp_dir().join("adlo-browser-engine-downloads"),
             downloads: Arc::new(std::sync::Mutex::new(DownloadLedger::new())),
         }
@@ -706,6 +782,7 @@ impl CefTabManager {
         url: &str,
         pump: Option<Sender<Event>>,
     ) -> Option<&Browser> {
+        let observer_pump = pump.clone().unwrap_or_else(discard_pump);
         let browser = create_offscreen_browser_with_downloads(
             url,
             pump,
@@ -714,12 +791,32 @@ impl CefTabManager {
             Arc::clone(&self.downloads),
         )?;
         if let Some(host) = browser.host() {
+            let mut observer = AdloDevTools::new(observer_pump, tab_id);
+            if let Some(registration) = host.add_dev_tools_message_observer(Some(&mut observer)) {
+                self.devtools_observers.insert(tab_id, observer);
+                self.devtools_registrations.insert(tab_id, registration);
+            }
             host.was_hidden(0);
             host.was_resized();
             host.invalidate(PaintElementType::VIEW);
         }
         self.tabs.insert(tab_id, browser);
         self.tabs.get(&tab_id)
+    }
+
+    /// Send one raw CDP JSON message to the tab's CEF browser host.
+    pub fn send_dev_tools_message(
+        &self,
+        tab_id: u64,
+        request_id: i32,
+        method: &str,
+        params: serde_json::Value,
+    ) -> bool {
+        let Some(host) = self.host(tab_id) else { return false };
+        let params = if params.is_null() { serde_json::json!({}) } else { params };
+        let message = serde_json::json!({"id": request_id, "method": method, "params": params});
+        let Ok(bytes) = serde_json::to_vec(&message) else { return false };
+        host.send_dev_tools_message(Some(&bytes)) != 0
     }
 
     /// Register an externally created browser (e.g. synchronous creation path).
@@ -804,6 +901,8 @@ impl CefTabManager {
     }
 
     pub fn close_tab(&mut self, tab_id: u64) -> bool {
+        self.devtools_observers.remove(&tab_id);
+        self.devtools_registrations.remove(&tab_id);
         let Some(browser) = self.tabs.remove(&tab_id) else {
             return false;
         };
@@ -955,10 +1054,93 @@ impl CefSession {
         Ok(())
     }
 
+    fn cdp_response_line(
+        &self,
+        tab_id: u64,
+        request_id: u64,
+        ok: bool,
+        result: serde_json::Value,
+    ) -> Vec<String> {
+        crate::protocol::encode_line(&crate::wire::EngineMsg::CdpResponse {
+            tab_id,
+            request_id,
+            ok,
+            result,
+        })
+        .map(|line| vec![line])
+        .unwrap_or_default()
+    }
+
+    fn dispatch_cdp_call(&mut self, entry: CdpCallEntry, params: serde_json::Value) -> Vec<String> {
+        let (tab_id, request_id) = (entry.tab_id, entry.request_id);
+        if !self.state.cdp.begin(entry.clone()) {
+            return self.cdp_response_line(
+                tab_id,
+                request_id,
+                false,
+                serde_json::json!({"error": "duplicate or invalid CDP request"}),
+            );
+        }
+        let Ok(message_id) = i32::try_from(request_id) else {
+            self.state.cdp.complete(tab_id, request_id);
+            return self.cdp_response_line(
+                tab_id,
+                request_id,
+                false,
+                serde_json::json!({"error": "CDP request id out of range"}),
+            );
+        };
+        if !self.tabs.send_dev_tools_message(tab_id, message_id, &entry.method, params) {
+            self.state.cdp.complete(tab_id, request_id);
+            return self.cdp_response_line(
+                tab_id,
+                request_id,
+                false,
+                serde_json::json!({"error": "send_dev_tools_message failed"}),
+            );
+        }
+        Vec::new()
+    }
+
     /// Parse one wire line, drive real CEF commands, and return outbound lines
     /// (wire replies + any drained CEF callback updates).
     pub fn handle_line(&mut self, line: &str, info: EngineInfo) -> Result<Vec<String>, String> {
         let msg = HostMsg::from_json_str(line).map_err(|e| e.to_string())?;
+        if let HostMsg::CdpCall { tab_id, request_id, method, params, session_id } = &msg {
+            let entry = CdpCallEntry {
+                tab_id: *tab_id,
+                request_id: *request_id,
+                method: method.clone(),
+                session_id: session_id.clone(),
+                typed: false,
+                frame_id: None,
+            };
+            let mut out = self.dispatch_cdp_call(entry, params.clone());
+            out.extend(self.poll_events());
+            return Ok(out);
+        }
+        if let HostMsg::TypedCdpCall {
+            tab_id,
+            request_id,
+            method,
+            params,
+            session_id,
+            frame_id,
+            ..
+        } = &msg
+        {
+            let entry = CdpCallEntry {
+                tab_id: *tab_id,
+                request_id: *request_id,
+                method: method.clone(),
+                session_id: session_id.clone(),
+                typed: true,
+                frame_id: frame_id.clone(),
+            };
+            let mut out = self.dispatch_cdp_call(entry, params.clone());
+            out.extend(self.poll_events());
+            return Ok(out);
+        }
         if let HostMsg::ReloadExtension { ext_id } = &msg
             && let Some(profile_root) = self.profile_root.clone()
         {
@@ -1141,6 +1323,12 @@ impl CefSession {
                         tab_id,
                         TabEvent::History { can_go_back, can_go_forward },
                     ));
+                },
+                Event::CdpResult { tab_id, request_id, ok, result } => {
+                    out.extend(self.state.apply_cdp_result(tab_id, request_id, ok, result));
+                },
+                Event::CdpNotification { tab_id, method, params } => {
+                    out.extend(self.state.apply_cdp_event(tab_id, method, params, None));
                 },
                 Event::Pump(_) => {},
             }

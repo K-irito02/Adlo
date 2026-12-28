@@ -43,7 +43,10 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
   `remove_site_rule` / `list_site_rules` / `sync_site_permissions` /
   `reset_permission` → `site_rules_state`). `cdp_call` / `typed_cdp_call` enter
   the in-memory `CdpLedger` (cleared per tab close; queried by `cdp_ledger` →
-  `cdp_ledger_state`).
+  `cdp_ledger_state`). Each tab registers a CEF `DevToolsMessageObserver` and
+  dispatches `cdp_call` / `typed_cdp_call` via `BrowserHost::send_dev_tools_message`;
+  `on_dev_tools_method_result` emits `cdp_response` and completes the ledger
+  entry, while `on_dev_tools_event` records and emits `cdp_event`.
 - CEF `DisplayHandler` forwards main-frame address changes and page titles;
   `LoadHandler` forwards loading state; `Back` / `Forward` / `Reload` / `Stop` /
   `FocusTab` drive the real CEF browser, and `CefSession::pump` syncs
