@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use crate::engine_state::{EngineState, TabEvent};
+use crate::extensions::{ExtensionManifest, verify_and_register_extension};
 use crate::server::EngineInfo;
 use crate::wire::{HostMsg, PointerBtn};
 
@@ -489,6 +490,16 @@ impl CefSession {
         let mut out = self.state.handle(msg, info);
         out.extend(self.poll_events());
         Ok(out)
+    }
+
+    /// Verify a CRX3 archive with the production RSA/ECDSA verifier and register
+    /// its manifest in this session's extension registry (CEF extension load path).
+    pub fn load_verified_extension(
+        &mut self,
+        crx_bytes: &[u8],
+        manifest: ExtensionManifest,
+    ) -> Result<String, String> {
+        verify_and_register_extension(&mut self.state.extensions, crx_bytes, manifest)
     }
 
     /// Drain CEF callback events into wire `TabUpdate`/`TabClosed` lines.
