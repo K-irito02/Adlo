@@ -12,6 +12,7 @@ use std::path::Path;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 
+use crate::engine_state::EngineState;
 use crate::protocol::encode_line;
 use crate::wire::{EngineMsg, HostMsg};
 
@@ -89,6 +90,7 @@ pub fn serve_blocking_stream<R: BufRead, W: Write>(
     info: EngineInfo,
 ) -> io::Result<()> {
     let mut line = String::new();
+    let mut state = EngineState::new();
     loop {
         line.clear();
         if reader.read_line(&mut line)? == 0 {
@@ -97,12 +99,13 @@ pub fn serve_blocking_stream<R: BufRead, W: Write>(
         if line.trim().is_empty() {
             continue;
         }
-        match handle_line(line.trim_end_matches(['\r', '\n']), info) {
-            Ok(Some(reply)) => {
-                writer.write_all(reply.as_bytes())?;
+        match state.handle_line(line.trim_end_matches(['\r', '\n']), info) {
+            Ok(replies) => {
+                for reply in replies {
+                    writer.write_all(reply.as_bytes())?;
+                }
                 writer.flush()?;
             },
-            Ok(None) => {},
             Err(error) => {
                 let reply =
                     format!("{}\n", serde_json::json!({ "type": "error", "message": error }));
@@ -244,6 +247,17 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
         assert_eq!(value["type"], "ready");
         assert_eq!(value["pid"], 11);
+        client
+            .write_all(
+                b"{\"type\":\"open_tab\",\"tab_id\":3,\"url\":\"https://socket.test\",\"width_pt\":800,\"height_pt\":600,\"scale\":1.0,\"focused\":true}\n",
+            )
+            .unwrap();
+        client.flush().unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        let tab: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+        assert_eq!(tab["type"], "tab_update");
+        assert_eq!(tab["tab"]["url"], "https://socket.test");
         drop(reader);
         drop(client);
         handle.join().unwrap().unwrap();

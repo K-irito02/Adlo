@@ -7,6 +7,7 @@
 
 #[cfg(feature = "cef")]
 mod cef_runtime;
+mod engine_state;
 mod extensions;
 #[allow(dead_code)]
 mod protocol;
