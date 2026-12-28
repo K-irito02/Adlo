@@ -21,9 +21,10 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
 `cargo check -p adlo-browser-engine --features cef` compiles `cef-dll-sys`,
 which requires **CMake (>= 3.19)**, **Ninja**, the MSVC toolchain and the pinned
 CEF `158.0.7` binary distribution (`CEF_PATH` or the cache populated by
-`browser-engine:fetch-cef`). Without CMake and Ninja the build fails inside
-`cef-dll-sys`'s build script (`cmake` program not found). The default build
-(the wrapper skeleton, protocol and local socket handshake) does not need CMake.
+`browser-engine:fetch-cef`). On this machine CMake 4.5.2 and Ninja 1.13.2 are
+installed via MSYS2 under `D:\msys64\ucrt64\bin` (wrappers in `D:\DevTools\bin`,
+both on the user PATH). The default build (the wrapper skeleton, protocol and
+local socket handshake) does not need CMake.
 
 ## Next steps
 
