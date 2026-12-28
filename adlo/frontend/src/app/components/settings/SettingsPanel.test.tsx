@@ -2,7 +2,9 @@ import React from 'react';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import type { AppInfo, SettingItem, SettingValue } from '@shared/ipc';
+import type { DshSettingsSnapshot, DshSourceStatus, IpcResult } from '@shared/ipc/dsh';
 import type { CopyDict } from '../../i18n';
+import { dshSourceStatus } from '../../../test-fixtures/dsh';
 import { TCopyProvider } from '../../i18n/TCopyContext';
 import { useAppStore } from '../../stores/slicedStore';
 import { SettingsPanel } from './SettingsPanel';
@@ -1058,23 +1060,8 @@ describe('SettingsPanel group reset', () => {
       dsh: {
         getSourceStatus: vi.fn().mockResolvedValue({
           ok: true,
-          data: {
-            system: null,
-            running: null,
-            versionSource: {
-              mode: 'auto',
-              effective: 'none',
-              resolvedByMode: { auto: 'none', host: 'none', system: 'none' },
-              hostVersion: null,
-            },
-            config: {
-              npm_registry: 'https://registry.npmjs.org',
-              dsh_mirror: null,
-              source_mode: 'manual',
-              proxy: { mode: 'auto', http_proxy: null, https_proxy: null, no_proxy: null },
-            },
-          },
-        }),
+          data: dshSourceStatus(),
+        } satisfies IpcResult<DshSourceStatus>),
         // 版本管理块挂载即拉取版本状态：静默桩。
         getVersionStatus: vi.fn().mockResolvedValue({
           ok: true,
@@ -1089,23 +1076,7 @@ describe('SettingsPanel group reset', () => {
         getSettingsSnapshot: vi.fn().mockResolvedValue({
           ok: true,
           data: {
-            sourceStatus: {
-              system: null,
-              running: null,
-              versionSource: {
-                mode: 'auto',
-                effective: 'none',
-                resolvedByMode: { auto: 'none', host: 'none', system: 'none' },
-                hostVersion: null,
-              },
-              config: {
-                npm_registry: 'https://registry.npmjs.org',
-                dsh_mirror: null,
-                source_mode: 'manual',
-                version_source: 'auto',
-                proxy: { mode: 'auto', http_proxy: null, https_proxy: null, no_proxy: null },
-              },
-            },
+            sourceStatus: dshSourceStatus(),
             versionStatus: {
               currentSelected: null,
               installed: [],
@@ -1117,7 +1088,7 @@ describe('SettingsPanel group reset', () => {
             },
             catalog: null,
           },
-        }),
+        } satisfies IpcResult<DshSettingsSnapshot>),
         getRunning: vi
           .fn()
           .mockResolvedValue({ ok: true, data: { running: null, starting: false } }),

@@ -636,7 +636,9 @@ function main() {
       for (const issue of completion.issues) {
         console.error(`  - ${path.relative(ROOT, progress)}:${issue.line}: ${issue.reason}`);
       }
-      console.error("  hint: fill the selected item sections before P6.");
+      console.error(
+        "  hint: mark item headings [x], set statuses to 已完成, and fill remaining template fields before P6.",
+      );
       process.exit(1);
     }
     console.log(

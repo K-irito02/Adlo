@@ -43,6 +43,7 @@
 ## P4 审查
 
 > 各事项不重复粘贴 R1/R2 报告；所有 scope 的轮次、需修复项与记录不修统一记录在本节，P6 归档到 `reviews/<progress-stem>/`。
+> scopes 起步：按目录级 glob 从 rev1 起归属，不要把共享目录（如 `adlo/frontend/src/styles/**`、`adlo/frontend/src/app/components/settings/**`、`adlo/frontend/src/app/stores/**`）按单文件收窄；快照报未归属时按脚本 suggested snippet 补进现有 scope 再重跑。
 
 - 当前门禁状态：`<none | running | succeeded | failed>`；等待命令：`<wait:logged 命令 | —>`；已通过代码摘要：`<check-changed-tests.json digest 前 12 位 | —>`
 - rev 快照：`.review-diffs/manifest-<phase>-rev<N>.md`（files / commits / base；R1 / R2 各自一套 rev）
@@ -73,6 +74,8 @@
 | F1   |         |      | 待处理 |
 
 ## P6 清理与提交
+
+> P6 归档前先把上方事项标题改为 `[x]`、状态改为 `已完成` 并填完剩余字段，否则 `check-review-gate --phase p6` 会因未填占位阻断。
 
 - 审查报告归档：`node adlo/scripts/archive-review-reports.mjs --progress <progress.md>`；`check-review-gate --phase p6` OK
 - 快照 / 临时日志 / 探针产物：已清理项与保留项

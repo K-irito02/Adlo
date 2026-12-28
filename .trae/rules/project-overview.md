@@ -19,11 +19,7 @@ alwaysApply: true
 
 ## 双根结构
 
-| 目录 | 职责 |
-|------|------|
-| 仓库根目录 | 规划与治理：文档、`AGENTS.md`、`docs/development/`、`CONTRIBUTING.md`、`CONTEXT.md`、`SECURITY.md` |
-| `adlo/` | 实现工作区：Rust + Tauri 桌面应用 + WebView 前端 |
-| `references/` | 外部参考源码（本地拉取的开源项目，供开发参考与复用） |
+仓库根（规划与治理）+ `adlo/`（Rust + Tauri + WebView 实现）；目录职责与本地 `references/` 说明见 [AGENTS.md](../../AGENTS.md)。
 
 ## 架构层级
 

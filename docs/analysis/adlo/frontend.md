@@ -26,6 +26,7 @@
 ## 状态与桥接
 
 - **单 Store**：[slicedStore.ts](../../../adlo/frontend/src/app/stores/slicedStore.ts) 合并切片和动作；[StoreState](../../../adlo/frontend/src/app/stores/StoreState.ts) 是类型，`selectors.ts` 派生状态，`slices/` 在本地拥有状态与生命周期，`actions/` 负责跨切片调用。对象选择器按需 `useShallow`，真实计数从合并入口查，不用文档数作约定。本地持久化经 `stores/persisted/registry.ts`；读取保持 storage schema 和 fallback，清理按所有者剪枝。
+- **持久化剪枝（中心标签）**：`stores/persisted/pruneWiring.ts` 在 `browserCloseTab` 等标签集合变化后执行 `runPrune`，调用 `prune.ts` 的 `pruneCenterTabs`；中心标签动作要先解除或迁移中心标签引用再关闭底层标签，否则有工作区时悬空中心标签会被剪掉并另建入口页。
 - **接口与三个运行桥**：`src/shared/ipc/` 是类型化接口，`tauri-bridge/` 实现桌面策略，`preview-bridge/` 处理浏览器与真实后端可回退，`httpBridge.ts` 提供语义化 HTTP 调用，`mock-bridge.ts`+`mock/` 提供测试内存实现。共享的桥接方法形状不是所有后端能力，具体接线见 [开发清单](../../development/adding-an-ipc-domain.md)。
 - **IPC 返回/错误**：成功与失败用类型化结果，错误在边界消费成用户消息；Action 更新 loading/error 时避免遗漏 finally 或让错误覆盖成功。`typedErrors.ts` 与 `cacheHelpers.ts` 分别持有映射和写 Store 的工具；不要把异常吞成默认成功。
 
@@ -35,4 +36,4 @@
 
 ## 界面与文案
 
-`src/app/i18n/{zh-CN,en-US}/` 的领域模块通过入口展开，`TCopyContext` 与格式化工具供组件消费；`resolveLanguage.ts` 解析用户/OS 语言，新增文案需同域成对声明，见 [i18n 架构](../../architecture/current/internationalization.md)。主题消费由 CSS 变量与 [设计系统](../../design-system/README.md)持有。菜单及 Tooltip、拖拽、卡片滚动、焦点与键盘交互统一在可复用组件；功能自己的 DOM 只负责语义和内容，并用公共模式避免模式间冲突。
+`src/app/i18n/{zh-CN,en-US}/` 的领域模块通过入口展开，`TCopyContext` 与格式化工具供组件消费；`resolveLanguage.ts` 解析用户/OS 语言，新增文案需同域成对声明，见 [i18n 架构](../../architecture/current/internationalization.md)。主题消费由 CSS 变量与 [设计系统](../../design-system/README.md)持有；共享控件样式在 `src/styles/components/`，区域样式在 `src/styles/regions/`，功能自有样式随 feature 同目录。菜单及 Tooltip、拖拽、卡片滚动、焦点与键盘交互统一在可复用组件；功能自己的 DOM 只负责语义和内容，并用公共模式避免模式间冲突。

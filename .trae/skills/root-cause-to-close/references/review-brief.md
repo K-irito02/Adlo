@@ -49,7 +49,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
     "tooling-hooks": ["adlo/scripts/**", "adlo/frontend/scripts/**", ".husky/**"]
   }
   ```
-  路径支持 `dir/**` 与 `*` 通配（`matchesScopePattern`），**按目录圈 scope**，不要逐文件枚举：修复轮新增的文件会漏归属，快照直接失败，白跑一次快照。改动根级钩子/配置（如 `.husky/pre-commit`）时必须把 `.husky/**` 纳入某个 scope；有未归属文件时快照会直接打印可粘贴的 `--scopes` JSON 片段。
+  路径支持 `dir/**` 与 `*` 通配（`matchesScopePattern`），**按目录圈 scope**，不要逐文件枚举：修复轮新增的文件会漏归属，快照直接失败，白跑一次快照。改动根级钩子/配置（如 `.husky/pre-commit`）时必须把 `.husky/**` 纳入某个 scope；有未归属文件时快照会直接打印可粘贴的 `--scopes` JSON 片段。前端从 rev1 起把共享目录（如 `adlo/frontend/src/styles/**`、`adlo/frontend/src/app/components/settings/**`、`adlo/frontend/src/app/stores/**`）归入唯一 scope，避免修复轮改到共享文件时反复补归属。
 
 - 仓库根：以主代理在提示词里给出的工作树为准。
 - **scope 文件位置**：显式 `--scopes <file>` 请放在 `.review-diffs/` 之外（如 `$env:TEMP\opencode\scopes-<round>.json`）；`review-snapshot.mjs` 会拒绝指向 `outDir/scopes.json` 的显式 `--scopes`（该文件由快照自己维护，首轮落盘供后续 rev 自动复用）。省略 `--scopes` 时会按 `scopes.meta.json` 的会话归属复用本会话的 `scopes.json`。
@@ -69,6 +69,7 @@ node adlo/scripts/review-snapshot.mjs --phase r1 --rev <N> [--scopes <json|file>
   - **先跑回退验证再填 ack：**
     - 批量：`pnpm --dir adlo run review:red-proof -- --from-tests-ack <out>/tests-ack-<phase>-rev<N>.md [--record-ack]` 一次跑 ack 里全部新增/改名用例；加 `--record-ack` 会把实跑结果（隔离回退范围、退出码与失败断言）自动回填未勾选的 ack 行，已人工勾选的行保留原文，未变红/报错项仍留 `[ ]`。默认按同目录 manifest 的 scope ownership 回退该测试文件同 scope 内的同语言非测试源文件（JS/TS 排除 `*.test.*` / `__tests__/`；Rust 排除 `tests/*.rs` 集成测试；Rust 内联测试与生产代码同文件时需显式 `--revert-hunk`），base 取同目录 `state-<phase>-rev<N>.json` 的 `base`；失败或缺少归属时会在运行前给出明确错误。可用显式 `--revert <source-file>` / `--revert-hunk <file>:<hunk|start-end>` 覆盖全部用例的回退目标。
     - 单条：`--test <test-file> --revert <source-file> [--revert-hunk <file>:<hunk|start-end>] [--name <用例名子串>]` 在隔离临时副本里把选中文件/差异 hunk 回退到 `--base`（默认 `HEAD`）、跑单条前端 vitest / Node 测试 / Rust `cargo test`，要求失败（RED）；不改活工作树，并输出实际回退行范围。Rust 验收看 `test result: FAILED` + `N failed`，编译错误或 `no tests` 不算 RED。
+    - 行为/UI 用例优先用定向 `test:mutation` 或单条 `--test ... --name` 写出精确的删改证据；批量 `--record-ack` 仅作兜底，加 `--concise-ack` 可把回退详情收敛为最多前 3 个路径 + 总数（默认仍保留完整范围）。
     - 把实际失败断言与回退行范围写进 ack（批量 `--record-ack` 可直接回填未勾选行）。只在口头上写「删掉 X 会红」但未实跑过回退的 ack 按不成立处理（审查代理可据删改推演反驳）。仅改标题、断言与正文未变的既有用例由 `isTitleOnlyRename` 自动标 `[x]` 并写「既有用例仅改名」，批量模式会跳过这类条目。
   - 中间 rev 的定向测试只跑触碰文件（`pnpm --dir adlo/frontend run test:one -- <files>`）；全量 related 测试留给零问题候选轮。
   - `--verbose` 可打印逐文件 diff 名；默认只打印摘要与 manifest/缺失 ack，完整清单在 manifest 中。

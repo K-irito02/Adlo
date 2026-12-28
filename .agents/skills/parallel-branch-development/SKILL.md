@@ -335,16 +335,4 @@ pnpm --dir adlo run worktree:session -- close <name> --status merged|done  # 更
 # 报告：工作树、分支、变更范围、验证结果、推送状态（R1–R3）
 ```
 
-目录默认保留，清理需用户明确要求。
-
----
-
-## 附录：与既有实现映射
-
-| 能力                                    | 位置                                                                                                                   |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| 工作树路径公式与增删                    | `adlo/crates/workspace/src/git/git_worktree.rs`（`sibling_worktree_dir`、`ensure_branch_worktree`、`remove_worktree`） |
-| 特批换分支底层（建分支并切换）          | `adlo/crates/workspace/src/git/git_branch.rs`（`create_git_branch`、`switch_git_branch`、`adl-auto-stash`）            |
-| 分支子卡片                              | `adlo/frontend/src/app/regions/right-panel/panels/BranchSubCard.tsx`、`stores/actions/gitBranchActions.ts`             |
-| 设计边界（ignored 不跟随、不自动 push） | `docs/superpowers/specs/2026-10-15-git-worktree-design.md`                                                             |
-| 磁盘治理                                | `adlo/.cargo/clean-target.ps1`、`adlo/AGENTS.md#磁盘空间管理`                                                          |
+目录默认保留，清理需用户明确要求。既有实现映射见 [`references/implementation-map.md`](references/implementation-map.md)。
