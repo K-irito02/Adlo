@@ -14,15 +14,28 @@ use std::sync::mpsc::Sender;
 use cef::rc::Rc as _;
 use cef::{
     App, Browser, BrowserProcessHandler, BrowserSettings, CefString, Client, CommandLine, ImplApp,
-    ImplBrowserProcessHandler, ImplClient, ImplCommandLine, Settings, WindowInfo, WrapApp,
-    WrapBrowserProcessHandler, WrapClient, sys, wrap_app, wrap_browser_process_handler,
-    wrap_client,
+    ImplBrowserProcessHandler, ImplClient, ImplCommandLine, ImplLifeSpanHandler, ImplLoadHandler,
+    ImplRenderHandler, LifeSpanHandler, LoadHandler, PaintElementType, Rect, RenderHandler,
+    Settings, WindowInfo, WrapApp, WrapBrowserProcessHandler, WrapClient, WrapLifeSpanHandler,
+    WrapLoadHandler, WrapRenderHandler, sys, wrap_app, wrap_browser_process_handler, wrap_client,
+    wrap_life_span_handler, wrap_load_handler, wrap_render_handler,
 };
 
-/// Host-loop wake-ups requested by CEF's message pump.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Host-loop wake-ups / CEF callback events.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Pump(i64),
+    /// OSR paint callback arrived (width/height of the BGRA buffer).
+    Frame {
+        width: i32,
+        height: i32,
+    },
+    /// Main-frame loading state changed (`is_loading`).
+    Loading {
+        is_loading: i32,
+    },
+    /// The CEF browser is about to close.
+    Closed,
 }
 
 /// Compute the CEF API hash pointer for the pinned CEF 158 API version.
@@ -68,19 +81,103 @@ impl Drop for CefRuntime {
     }
 }
 
+wrap_render_handler! {
+    struct AdloRender {
+        pump: Sender<Event>,
+    }
+
+    impl RenderHandler {
+        fn view_rect(&self, _browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
+            if let Some(rect) = rect {
+                *rect = Rect { x: 0, y: 0, width: 1, height: 1 };
+            }
+        }
+
+        fn on_paint(
+            &self,
+            _browser: Option<&mut Browser>,
+            _type_: PaintElementType,
+            _dirty: Option<&[Rect]>,
+            _buffer: *const u8,
+            width: i32,
+            height: i32,
+        ) {
+            let _ = self.pump.send(Event::Frame { width, height });
+        }
+    }
+}
+
+wrap_load_handler! {
+    struct AdloLoad {
+        pump: Sender<Event>,
+    }
+
+    impl LoadHandler {
+        fn on_loading_state_change(
+            &self,
+            _browser: Option<&mut Browser>,
+            is_loading: ::std::os::raw::c_int,
+            _can_go_back: ::std::os::raw::c_int,
+            _can_go_forward: ::std::os::raw::c_int,
+        ) {
+            let _ = self.pump.send(Event::Loading { is_loading });
+        }
+    }
+}
+
+wrap_life_span_handler! {
+    struct AdloLife {
+        pump: Sender<Event>,
+    }
+
+    impl LifeSpanHandler {
+        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            let _ = self.pump.send(Event::Closed);
+        }
+    }
+}
+
 wrap_client! {
-    struct AdloClient {}
-    impl Client {}
+    struct AdloClient {
+        render: RenderHandler,
+        load: LoadHandler,
+        life: LifeSpanHandler,
+    }
+
+    impl Client {
+        fn render_handler(&self) -> Option<RenderHandler> {
+            Some(self.render.clone())
+        }
+        fn load_handler(&self) -> Option<LoadHandler> {
+            Some(self.load.clone())
+        }
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(self.life.clone())
+        }
+    }
 }
 
 /// Create one windowless (OSR) browser synchronously. Must be called on the
 /// CEF UI thread after `CefRuntime::initialize`. Returns `None` when CEF
 /// refuses to create the browser (e.g. runtime not initialized).
 pub fn create_offscreen_browser(url: &str) -> Option<Browser> {
+    create_offscreen_browser_with_pump(url, None)
+}
+
+/// Create one windowless (OSR) browser whose Render/Load/LifeSpan callbacks are
+/// forwarded to `pump` as `Event::{Frame, Loading, Closed}`.
+pub fn create_offscreen_browser_with_pump(
+    url: &str,
+    pump: Option<Sender<Event>>,
+) -> Option<Browser> {
     let mut window = WindowInfo::default().set_as_windowless(Default::default());
     window.shared_texture_enabled = 0;
     let settings = BrowserSettings { windowless_frame_rate: 60, ..Default::default() };
-    let mut client = AdloClient::new();
+    let mut client = AdloClient::new(
+        AdloRender::new(pump.clone().unwrap_or_else(discard_pump)),
+        AdloLoad::new(pump.clone().unwrap_or_else(discard_pump)),
+        AdloLife::new(pump.unwrap_or_else(discard_pump)),
+    );
     cef::browser_host_create_browser_sync(
         Some(&window),
         Some(&mut client),
@@ -89,6 +186,11 @@ pub fn create_offscreen_browser(url: &str) -> Option<Browser> {
         None,
         None,
     )
+}
+
+fn discard_pump() -> Sender<Event> {
+    let (tx, _rx) = std::sync::mpsc::channel();
+    tx
 }
 
 wrap_app! {
