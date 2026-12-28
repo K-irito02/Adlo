@@ -74,6 +74,8 @@ export const LOCAL_REGISTRY = Object.freeze({
       ignore: "gitignore",
       policy: "技能退役备份仅留在原树，不共享或删除。",
     },
+    // 根目录 release/latest.json 是随 Git 发布、供 Gitee 更新源读取的清单（ADR-0026），
+    // 不是本地资料单元；本地发布暂存与签名产物在 .release（inv-release）。
     {
       id: "inv-release",
       kind: "directory",
@@ -81,14 +83,6 @@ export const LOCAL_REGISTRY = Object.freeze({
       presence: "session-only",
       ignore: "gitignore",
       policy: "隔离的发布暂存、签名产物与笔记，不同步。",
-    },
-    {
-      id: "inv-root-templates",
-      kind: "directory",
-      path: "release",
-      presence: "session-only",
-      ignore: "gitignore",
-      policy: "已有的根目录 release 本地模板，不从别处复制。",
     },
     {
       id: "inv-logs",
@@ -171,7 +165,7 @@ export const LOCAL_REGISTRY = Object.freeze({
       kind: "files",
       branches: ["main", "slot-1", "slot-2"],
       presence: "all",
-      ignore: "gitignore",
+      ignore: "tracked",
       policy: "既有 17 份被跟踪文档的字节差仅来自 CRLF/LF；只对齐原字节，保持 Git 内容。",
       entries: [
         ["docs/knowledge-base/code-quality/opencode-phase2-audit", "opencode-audit-fix-2026-07.md"],
@@ -676,7 +670,8 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
           if (
             rule.kind === "files" &&
             !present.every(([_, f]) => alignedWith(f)) &&
-            rule.ignore !== "gitignore"
+            rule.ignore !== "gitignore" &&
+            rule.id !== "docs-drift"
           ) {
             conflicts.push({
               path: key,
@@ -921,16 +916,34 @@ export function classifyLocalIgnores(tree, paths) {
       name = row.slice(3).replaceAll("\\", "/");
     if (code[0] === "R" || code[0] === "C") i++;
     if (code === "??") {
-      const rest = ignored.size
-        ? fs
-            .readdirSync(path.join(tree, name), { withFileTypes: true })
-            .filter((entry) => entry.name !== ".git")
-            .map((entry) => `${name}/${entry.name}`)
-            .filter((key) => !ignored.has(key) && !statuses.has(key))
-        : [];
-      for (const key of rest) statuses.set(key, "unclassified");
+      const untrackedPath = path.join(tree, name);
+      if (fs.lstatSync(untrackedPath, { throwIfNoEntry: false })?.isDirectory()) {
+        const children = fs
+          .readdirSync(untrackedPath, { withFileTypes: true })
+          .filter((entry) => entry.name !== ".git")
+          .map((entry) => `${name}/${entry.name}`)
+          .filter((key) => !ignored.has(key) && !statuses.has(key));
+        for (const key of children) statuses.set(key, "unclassified");
+      }
     }
     statuses.set(name.replace(/\/$/, ""), code === "??" ? "unclassified" : "tracked");
+  }
+  if (rest.length) {
+    // 用一次 ls-files 为干净已跟踪路径补全 tracked 分类（git status 输出覆盖变更/未跟踪路径），
+    // 并把包含已跟踪文件的父目录（如 release/ 之于 release/latest.json）归为 tracked。
+    const trackedOutput = git(tree, ["ls-files", "-z", "--", ...rest]);
+    const trackedPaths = new Set();
+    for (const file of trackedOutput.split("\0").filter(Boolean)) {
+      trackedPaths.add(file);
+      for (
+        let parent = path.posix.dirname(file);
+        parent !== ".";
+        parent = path.posix.dirname(parent)
+      )
+        trackedPaths.add(parent);
+    }
+    for (const rel of rest)
+      if (!statuses.has(rel) && trackedPaths.has(rel)) statuses.set(rel, "tracked");
   }
   const resolve = (rel) => {
     let found = statuses.get(rel);
@@ -959,13 +972,13 @@ export function inspectUnknownLocalPaths(worktrees, registry = LOCAL_REGISTRY) {
   const known = new Map();
   for (const rule of registry.rules) {
     const paths = rule.kind === "files" ? rule.entries.map((entry) => entry.path) : [rule.path];
-    for (const rel of paths) known.set(rel, rule.id);
+    for (const rel of paths) known.set(rel, rule);
   }
   const findings = [];
   const main = worktrees.find((tree) => tree.branch === "main");
   if (!main) return findings;
   for (const tree of worktrees.filter((tree) => fs.existsSync(path.join(tree.path, ".git")))) {
-    const directories = [...known].flatMap(([rel]) => {
+    const directories = [...known.keys()].flatMap((rel) => {
       const stat = fs.lstatSync(path.join(tree.path, rel), { throwIfNoEntry: false });
       return stat?.isDirectory()
         ? [
@@ -978,12 +991,18 @@ export function inspectUnknownLocalPaths(worktrees, registry = LOCAL_REGISTRY) {
         : [rel];
     });
     const modes = classifyLocalIgnores(tree.path, directories);
-    for (const [rel, id] of known) {
+    for (const [rel, rule] of known) {
       const stat = fs.lstatSync(path.join(tree.path, rel), { throwIfNoEntry: false });
       if (!stat) continue;
       const mode = modes[rel];
+      const id = rule.id;
       if (mode === "unclassified")
         findings.push(`${tree.branch}:${rel} (unclassified; unit ${id})`);
+      const expected = rule.ignore === "tracked" ? "tracked" : "gitignore";
+      if (mode !== "unclassified" && mode !== expected)
+        findings.push(
+          `${tree.branch}:${rel} (policy drift: expected ${expected}, got ${mode}; unit ${id})`,
+        );
       if (stat.isDirectory()) {
         for (const key of directories.filter((p) => p !== rel && p.startsWith(`${rel}/`))) {
           const childMode = modes[key];
@@ -1101,7 +1120,7 @@ export function main(argv = process.argv.slice(2)) {
   }
   for (const area of plan.areas)
     console.log(
-      `[local-worktrees] ${area.id} (${area.policy}${area.kind === "files" ? ", tracked EOL only" : ""}): ${area.branches.join("/")}`,
+      `[local-worktrees] ${area.id} (${area.policy}${area.kind === "files" && area.policy === "tracked" ? ", tracked EOL only" : ""}): ${area.branches.join("/")}`,
     );
   for (const { id } of plan.exclusions)
     console.log(`[local-worktrees] excluded ${id}: local session state`);

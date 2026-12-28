@@ -79,6 +79,143 @@ test("Git ignores a nested repository through its parent rule and preserves pare
   }
 });
 
+test("classifies clean tracked files and their directories as tracked", () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "adl-local-tracked-"));
+  try {
+    const tree = path.join(work, "tree");
+    fs.mkdirSync(path.join(tree, "docs"), { recursive: true });
+    fs.mkdirSync(path.join(tree, "local"), { recursive: true });
+    fs.writeFileSync(path.join(tree, ".gitignore"), "local/\n");
+    fs.writeFileSync(path.join(tree, "docs", "a.md"), "tracked\n");
+    fs.writeFileSync(path.join(tree, "local", "ignored.md"), "ignored\n");
+    fs.writeFileSync(path.join(tree, "untracked.txt"), "untracked\n");
+    assert.equal(spawnSync("git", ["-C", tree, "init", "--quiet"]).status, 0);
+    assert.equal(spawnSync("git", ["-C", tree, "add", ".gitignore", "docs/a.md"]).status, 0);
+    const commit = spawnSync(
+      "git",
+      [
+        "-C",
+        tree,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--quiet",
+        "--no-gpg-sign",
+        "-m",
+        "init",
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(commit.status, 0, commit.stderr);
+    const result = classifyLocalIgnores(tree, [
+      "docs/a.md",
+      "docs",
+      "local",
+      "local/ignored.md",
+      "untracked.txt",
+    ]);
+    assert.equal(result["docs/a.md"], "tracked");
+    assert.equal(result["docs"], "tracked");
+    assert.equal(result["local"], "gitignore");
+    assert.equal(result["local/ignored.md"], "gitignore");
+    assert.equal(result["untracked.txt"], "unclassified");
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("audit reports policy drift instead of treating a clean tracked unit as unclassified", () => {
+  const ctx = fixture();
+  try {
+    for (const tree of ctx.worktrees) {
+      fs.mkdirSync(path.join(tree.path, "docs"), { recursive: true });
+      fs.writeFileSync(path.join(tree.path, "docs", "tracked.md"), "same\n");
+      assert.equal(spawnSync("git", ["-C", tree.path, "init", "--quiet"]).status, 0);
+      assert.equal(spawnSync("git", ["-C", tree.path, "add", "docs/tracked.md"]).status, 0);
+      const commit = spawnSync(
+        "git",
+        [
+          "-C",
+          tree.path,
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.com",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "--quiet",
+          "--no-gpg-sign",
+          "-m",
+          "init",
+        ],
+        { encoding: "utf8" },
+      );
+      assert.equal(commit.status, 0, commit.stderr);
+    }
+    const trackedRegistry = {
+      version: 1,
+      rules: [
+        {
+          id: "tracked-doc",
+          kind: "files",
+          branches: ["main", "slot-1", "slot-2"],
+          presence: "all",
+          ignore: "tracked",
+          policy: "test",
+          entries: [{ path: "docs/tracked.md", root: "main" }],
+        },
+      ],
+    };
+    assert.deepEqual(inspectUnknownLocalPaths(ctx.worktrees, trackedRegistry), []);
+    const drifted = inspectUnknownLocalPaths(ctx.worktrees, {
+      version: 1,
+      rules: [{ ...trackedRegistry.rules[0], ignore: "gitignore" }],
+    });
+    assert.ok(drifted.some((item) => item.includes("main:docs/tracked.md (policy drift")));
+  } finally {
+    fs.rmSync(ctx.work, { recursive: true, force: true });
+  }
+});
+
+test("tracked docs-drift unit plans EOL alignment instead of a content conflict", () =>
+  cleanup(({ worktrees, file, plan }) => {
+    const reg = {
+      version: 1,
+      rules: [
+        {
+          id: "docs-drift",
+          kind: "files",
+          branches: ["main", "slot-1", "slot-2"],
+          presence: "all",
+          ignore: "tracked",
+          policy: "test",
+          entries: [
+            { path: "docs/a.md", root: "slot-2" },
+            { path: "docs/b.md", root: "slot-2" },
+          ],
+        },
+      ],
+    };
+    for (const tree of worktrees) {
+      file(tree, "docs/a.md", "same\n");
+      file(tree, "docs/b.md", "same\n");
+    }
+    fs.writeFileSync(path.join(worktrees[1].path, "docs/a.md"), "same\r\n");
+    const result = plan(reg);
+    assert.equal(result.conflicts.length, 0);
+    assert.ok(
+      result.actions.some(
+        (action) =>
+          action.reason === "eol" && action.branch === "slot-1" && action.path === "docs/a.md",
+      ),
+    );
+  }));
+
 test("registry rejects unsafe paths, overlap and inconsistent classification", () => {
   const base = registry.rules[0];
   assert.throws(
