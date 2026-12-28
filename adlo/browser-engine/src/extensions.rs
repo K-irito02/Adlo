@@ -62,6 +62,69 @@ pub fn validate_crx_header(bytes: &[u8]) -> Result<u32, String> {
     Ok(version)
 }
 
+/// Parsed CRX3 protobuf header proof summary (full RSA/ECDSA signature
+/// verification against trusted publisher keys is wired with the CEF host).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Crx3Header {
+    pub rsa_proofs: usize,
+    pub ecdsa_proofs: usize,
+    pub has_signed_header_data: bool,
+}
+
+fn read_varint(data: &[u8], pos: &mut usize) -> Result<u64, String> {
+    let mut result = 0u64;
+    let mut shift = 0u32;
+    loop {
+        let byte = *data.get(*pos).ok_or_else(|| "truncated varint".to_string())?;
+        *pos += 1;
+        result |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Ok(result);
+        }
+        shift += 7;
+        if shift >= 64 {
+            return Err("varint overflow".into());
+        }
+    }
+}
+
+/// Validate CRX3 header structure: `Cr24` v3 + protobuf header carrying at
+/// least one RSA/ECDSA proof (`sha256_with_rsa`=1 / `sha256_with_ecdsa`=2)
+/// and `signed_header_data` (3).
+pub fn parse_crx3_header(bytes: &[u8]) -> Result<Crx3Header, String> {
+    let version = validate_crx_header(bytes)?;
+    if version != 3 {
+        return Err(format!("CRX version {version} is not CRX3"));
+    }
+    let header_size = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+    let header = &bytes[12..12 + header_size];
+    let mut pos = 0usize;
+    let mut parsed = Crx3Header { rsa_proofs: 0, ecdsa_proofs: 0, has_signed_header_data: false };
+    while pos < header.len() {
+        let key = read_varint(header, &mut pos)?;
+        let field = key >> 3;
+        let wire = key & 0x7;
+        if wire != 2 {
+            return Err(format!("unexpected wire type {wire} in CRX3 header"));
+        }
+        let len = read_varint(header, &mut pos)? as usize;
+        if pos + len > header.len() {
+            return Err("truncated CRX3 header field".into());
+        }
+        match field {
+            1 => parsed.rsa_proofs += 1,
+            2 => parsed.ecdsa_proofs += 1,
+            3 => parsed.has_signed_header_data = true,
+            _ => {},
+        }
+        pos += len;
+    }
+    if parsed.rsa_proofs + parsed.ecdsa_proofs == 0 || !parsed.has_signed_header_data {
+        return Err("CRX3 header lacks proof or signed_header_data".into());
+    }
+    Ok(parsed)
+}
+
 /// Validate an extension's requested permissions against the known allowlist.
 pub fn validate_permissions(permissions: &[String]) -> Result<(), String> {
     for permission in permissions {
@@ -161,6 +224,33 @@ mod tests {
                 enabled: true,
             }),
         }
+    }
+
+    fn crx3_with_header(header: &[u8]) -> Vec<u8> {
+        let mut bytes = Vec::from(*b"Cr24");
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(&(header.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(header);
+        bytes
+    }
+
+    #[test]
+    fn crx3_header_requires_rsa_or_ecdsa_proof_and_signed_header_data() {
+        // field 1 (bytes len 3), field 3 (bytes len 2)
+        let header = [0x0a, 0x03, 1, 2, 3, 0x1a, 0x02, 4, 5];
+        let parsed = parse_crx3_header(&crx3_with_header(&header)).unwrap();
+        assert_eq!(parsed.rsa_proofs, 1);
+        assert_eq!(parsed.ecdsa_proofs, 0);
+        assert!(parsed.has_signed_header_data);
+        // only signed_header_data -> rejected
+        let no_proof = [0x1a, 0x02, 4, 5];
+        assert!(parse_crx3_header(&crx3_with_header(&no_proof)).is_err());
+        // only proof -> rejected
+        let no_signed = [0x0a, 0x03, 1, 2, 3];
+        assert!(parse_crx3_header(&crx3_with_header(&no_signed)).is_err());
+        // truncated field length -> rejected
+        let truncated = [0x0a, 0x09, 1];
+        assert!(parse_crx3_header(&crx3_with_header(&truncated)).is_err());
     }
 
     #[test]
