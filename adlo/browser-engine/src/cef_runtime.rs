@@ -152,6 +152,8 @@ wrap_render_handler! {
             else {
                 return;
             };
+            // SAFETY: buffer is checked non-null and width/height are positive;
+            // CEF's on_paint supplies a BGRA buffer of width*height*4 bytes.
             let pixels = unsafe { std::slice::from_raw_parts(buffer, len) }.to_vec();
             let _ = self.pump.send(Event::Frame {
                 tab_id: self.tab_id,

@@ -9,18 +9,7 @@ use adl_browser::download_types::{
 };
 use adl_errors::AppError;
 use adl_types::IpcResult;
-use std::path::PathBuf;
 use tauri::{Emitter, State};
-
-/// 页面 blob 下载的原始字节上限，与 `init_script.js` 的
-/// `__ADL_BLOB_MAX_BYTES`（64 MiB）保持一致；WebView2 `save-blob` postMessage
-/// 桥接在 base64 解码后按原始字节大小兜底写盘（解码分配由 base64 长度上限约束）。
-const MAX_BLOB_BYTES: usize = 64 * 1024 * 1024;
-
-/// 解码后的 blob 是否超过上限（`==` 放行，与 JS 侧 `>` 判定同界）。
-fn blob_exceeds_limit(len: usize) -> bool {
-    len > MAX_BLOB_BYTES
-}
 
 fn map_download_err(e: String) -> AppError {
     if e.contains("NoSpace") {
@@ -35,6 +24,7 @@ fn map_download_err(e: String) -> AppError {
 /// 防路径穿越 + 平台健壮性：仅接受不含路径分隔符的单一安全文件名。
 /// 拒绝空名、`.`、`..`、含 `/`、`\`、控制字符或 Windows 非法字符/保留设备名的文件名，
 /// 杜绝下载落到下载目录之外或落盘失败。
+#[cfg(test)]
 fn sanitize_download_file_name(file_name: &str) -> Result<String, AppError> {
     let reject = |reason: &str| {
         Err(AppError::InvalidInput(format!("illegal download file name '{file_name}': {reason}")))
@@ -62,7 +52,7 @@ fn sanitize_download_file_name(file_name: &str) -> Result<String, AppError> {
 }
 
 /// Windows 保留设备名与非法字符校验（仅在文件名净化后的单一 basename 上执行）。
-#[cfg(windows)]
+#[cfg(all(test, windows))]
 fn is_windows_illegal(name: &str) -> bool {
     const INVALID_CHARS: &[char] = &[':', '*', '?', '"', '<', '>', '|'];
     if name.chars().any(|c| INVALID_CHARS.contains(&c)) {
@@ -489,30 +479,14 @@ pub async fn download_redownload(
         .into());
     }
 
-    state
-        .download_manager
-        .register_pending_redownload(&record.id, Some(&tab_id), &record.url)
-        .map_err(map_download_err)?;
-
-    let browser = state.browser_manager.clone();
-    let tab_for_work = tab_id.clone();
-    let url_for_work = record.url.clone();
-    let navigate_outcome =
-        crate::commands::browser::serial_browser_cmd_for_tab(tab_for_work.clone(), move || {
-            browser.navigate_tab(&tab_for_work, &url_for_work)
-        })
-        .await;
-    let navigate_outcome = match navigate_outcome {
-        Ok(result) => result,
-        Err(e) => Err(AppError::Internal(e.to_string())),
-    };
-    if let Err(e) = navigate_outcome {
-        // 导航失败：清理 pending（精确匹配即消费当前这一条）。
-        let _ = state.download_manager.take_pending_redownload(Some(&tab_id), &record.url);
-        return Err(map_download_err(format!("Failed to navigate tab for re-download: {e}")).into());
-    }
-
-    Ok(ipc(Ok(())))
+    // 旧路径靠导航到原 URL 触发 WebView2 的 DownloadStarting；桌面 WebView2
+    // 浏览器已移除（ADR-0071），在 CEF 浏览器切片提供下载对等前明确拒绝。
+    let _ = tab_id;
+    Err(map_download_err(
+        "Re-download requires the desktop browser engine, unavailable until CEF parity lands"
+            .to_string(),
+    )
+    .into())
 }
 
 /// 无活动 tab 时的重新下载回退：只登记 pending（`tab_id=None`），由前端打开
@@ -542,152 +516,9 @@ pub async fn download_prepare_redownload(
     Ok(ipc(Ok(())))
 }
 
-/// 保存页面 blob 下载（WebView2 `save-blob` postMessage 桥接的落盘入口）。
-/// 文件名净化、base64 解码、冲突路径解析与下载记录生命周期都在这里。
-///
-/// `source_tab_id` 为发起下载的标签页，写入下载记录的 `source_tab_id`；该标签
-/// 在下载期间由挂起调度器保护（`useBrowserSuspendScheduler`）。
-pub(crate) async fn save_blob_download(
-    app_handle: &tauri::AppHandle,
-    state: &AppState,
-    file_name: String,
-    data_base64: String,
-    source_tab_id: Option<String>,
-) -> Result<DownloadRecord, AppError> {
-    tracing::debug!(
-        file_name = %file_name,
-        data_len = data_base64.len(),
-        source_tab_id = source_tab_id.as_deref().unwrap_or("<none>"),
-        "[ADL-DL] save_blob_download called"
-    );
-
-    // 净化文件名（轻量）在此先做，拒绝路径穿越/非法名；失败也发同一条错误
-    // 事件（带 fileName），让前端能提示，而不是只剩日志。随后在 spawn_blocking
-    // 中执行 base64 解码 + 全量落盘，避免大 blob 阻塞主线程（窗口卡顿/未响应）。
-    let raw_file_name = file_name;
-    let file_name = match sanitize_download_file_name(&raw_file_name) {
-        Ok(name) => name,
-        Err(err) => {
-            tracing::warn!(
-                file_name = %raw_file_name,
-                error = %err,
-                "[ADL-DL] save_blob_download rejected file name"
-            );
-            let _ = app_handle.emit(
-                "browser-download-error",
-                &serde_json::json!({
-                    "id": "",
-                    "url": format!("blob://local/{}", raw_file_name),
-                    "fileName": raw_file_name,
-                    "reason": err.to_string(),
-                    "canRetry": false,
-                }),
-            );
-            return Err(err);
-        },
-    };
-    let blob_url = format!("blob://local/{}", file_name);
-    let blob_url_spawn = blob_url.clone();
-    let mgr = state.download_manager.clone();
-    let file_name_spawn = file_name.clone();
-    let source_tab_id_spawn = source_tab_id.clone();
-
-    let result = run_blocking(
-        "save_blob_download spawn_blocking",
-        move || -> Result<DownloadRecord, AppError> {
-            let decoded =
-                base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &data_base64)
-                    .map_err(|e| AppError::Internal(format!("base64 decode failed: {e}")))?;
-            if blob_exceeds_limit(decoded.len()) {
-                return Err(AppError::InvalidInput(format!(
-                    "blob download too large: {} bytes (max {} bytes)",
-                    decoded.len(),
-                    MAX_BLOB_BYTES
-                )));
-            }
-
-            let default_path = mgr.get_settings().default_path;
-            let target_dir = if default_path.is_empty() {
-                get_default_download_path()
-            } else {
-                PathBuf::from(&default_path)
-            };
-            let _ = std::fs::create_dir_all(&target_dir);
-
-            let mut final_path = target_dir.join(&file_name_spawn);
-            let resolved = mgr.resolve_conflict_path(final_path.to_string_lossy().as_ref());
-            final_path = PathBuf::from(resolved);
-
-            std::fs::write(&final_path, &decoded)
-                .map_err(|e| AppError::Internal(format!("failed to write file: {e}")))?;
-
-            let record = mgr
-                .create_download(
-                    &blob_url_spawn,
-                    final_path.to_string_lossy().as_ref(),
-                    source_tab_id_spawn,
-                )
-                .map_err(map_download_err)?;
-            Ok(record)
-        },
-    )
-    .await;
-
-    let record = match result {
-        Ok(record) => record,
-        Err(err) => {
-            tracing::warn!(
-                file_name = %file_name,
-                error = %err,
-                "[ADL-DL] save_blob_download FAILED"
-            );
-            let _ = app_handle.emit(
-                "browser-download-error",
-                &serde_json::json!({
-                    "id": "",
-                    "url": blob_url,
-                    "fileName": file_name,
-                    "reason": err.to_string(),
-                    "canRetry": false,
-                }),
-            );
-            return Err(err);
-        },
-    };
-
-    let _ = app_handle.emit("browser-download-started", &record);
-
-    let _ = state.download_manager.complete_download(&record.id, true, None);
-
-    tracing::debug!(
-        record_id = &record.id,
-        file_path = %record.file_path,
-        "[ADL-DL] blob download saved successfully"
-    );
-
-    let _ = app_handle.emit(
-        "browser-download-finished",
-        &serde_json::json!({
-            "id": record.id,
-            "url": record.url,
-            "filePath": record.file_path,
-            "success": true,
-            "source_tab_id": record.source_tab_id,
-        }),
-    );
-    Ok(record)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn blob_limit_allows_exactly_64_mib_and_rejects_one_more_byte() {
-        assert!(!blob_exceeds_limit(MAX_BLOB_BYTES));
-        assert!(blob_exceeds_limit(MAX_BLOB_BYTES + 1));
-        assert!(!blob_exceeds_limit(0));
-    }
 
     #[test]
     fn map_download_err_no_space() {

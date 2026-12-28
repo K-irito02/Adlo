@@ -1,330 +1,17 @@
 use std::sync::{Arc, LazyLock, Mutex};
 
-use crate::commands::browser_memory::system_memory_pressured;
-use crate::commands::browser_webview_setup::{
-    apply_theme_and_navigate_for_platform, build_silent_webview_builder, build_webview_builder,
-    has_download_extension, register_webview_with_manager, resolve_window_and_url,
-    sanitize_referrer, setup_webview2_handlers_for_platform, webview_data_directory,
-};
 use crate::commands::ipc;
 use crate::error::CommandError;
 use crate::state::AppState;
-use crate::webview_event_bridge::TauriWebView2EventBridge;
-use adl_browser::webview_handle::{Bounds, EventBridgeRef};
 use adl_browser::{
-    CachedMetaBridge, META_SOURCE_COM, META_SOURCE_HTTP, PageMeta, PageMetaService,
-    SiteMetaCacheEntry, is_placeholder_title, is_unsafe_title, normalize_color_scheme,
-    webview_label,
+    META_SOURCE_COM, META_SOURCE_HTTP, PageMeta, PageMetaService, SiteMetaCacheEntry,
+    is_placeholder_title, is_unsafe_title,
 };
 use adl_errors::AppError;
-use adl_types::{AgentSiteOverride, AgentSiteRule, IpcResult};
+use adl_types::IpcResult;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures::StreamExt;
 use tauri::{Manager, State};
-
-#[derive(Debug, Clone, Copy, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InitialSize {
-    pub width: f64,
-    pub height: f64,
-}
-
-#[tauri::command]
-#[allow(clippy::too_many_arguments)] // IPC boundary mirrors the frontend create call fields.
-pub async fn browser_create_for_tab(
-    app: tauri::AppHandle,
-    tab_id: String,
-    url: String,
-    color_scheme: Option<String>,
-    location: Option<String>,
-    share_profile: Option<bool>,
-    agent_origins: Vec<String>,
-    agent_intercept_enabled: bool,
-    agent_site_rules: Option<Vec<AgentSiteRule>>,
-    agent_site_overrides: Option<Vec<AgentSiteOverride>>,
-    referrer: Option<String>,
-    initial_size: Option<InitialSize>,
-) -> Result<IpcResult<Option<String>>, CommandError> {
-    let referrer = sanitize_referrer(referrer);
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    let app_inner = app.clone();
-
-    app.run_on_main_thread(move || {
-        let state = app_inner.state::<AppState>();
-        let label = webview_label(&tab_id);
-        tracing::debug!(tab_id = &tab_id, url = &url, color_scheme = ?&color_scheme, location = ?&location, "browser_create_for_tab: ENTER");
-
-        let result = (|| -> Result<Option<String>, AppError> {
-            let (window, _target) = resolve_window_and_url(&app_inner, &url)?;
-
-            // Resolve the color scheme early — it's needed for the init script
-            // (themed background for the initial about:blank document only).
-            // apply_theme_and_navigate_for_platform will re-read the latest color
-            // scheme at closure execution time, so this value only affects the
-            // INIT_SCRIPT background.
-            let cs = match color_scheme {
-                Some(cs) => normalize_color_scheme(&cs),
-                None => {
-                    // 无显式传参时没有可用的 fallback：后端尚未同步过则读到的是
-                    // 硬编码默认值（事项 10）。前端创建链路恒传 Some，此分支仅
-                    // 直接 IPC 调用可达，留痕以便排查。
-                    if !state.browser_manager.is_theme_initialized() {
-                        tracing::warn!("browser_create_for_tab: no color_scheme provided and backend theme never synced; using backend default (may be stale)");
-                    }
-                    state.browser_manager.current_color_scheme()
-                }
-            };
-
-            // Create the WebView with about:blank as the initial URL so the real
-            // page does not load before the background color and theme color
-            // scheme are applied (isolated UDF: sync Profile; shared default UDF:
-            // per-WebView CDP Emulation). The real URL is navigated to after
-            // theme setup in apply_theme_and_navigate_for_platform.
-            let blank_url = url::Url::parse("about:blank")
-                .map_err(|e| AppError::Internal(format!("failed to parse about:blank: {e}")))?;
-            // 默认共享 WebView2 用户数据目录（中心与面板同一会话）；关闭「共享浏览
-            // 配置文件」后中心走独立 UDF（ADR 0001 修订版）。
-            let data_directory = webview_data_directory(&app_inner, location.as_deref(), share_profile);
-            // 共享默认 UDF（含 app_data_dir 不可用时 fail-open）不写环境级
-            // Profile.PreferredColorScheme；shares_default_udf 由解析结果给出，
-            // 主题走每 WebView CDP Emulation。
-            let shares_default_udf = data_directory.shares_default_udf;
-            let builder = build_webview_builder(
-                &label,
-                &tab_id,
-                blank_url,
-                app_inner.clone(),
-                &cs,
-                false,
-                &agent_origins,
-                agent_intercept_enabled,
-                &agent_site_rules.unwrap_or_default(),
-                &agent_site_overrides.unwrap_or_default(),
-            );
-            let webview_builder = match data_directory.path {
-                Some(dir) => builder.data_directory(dir),
-                None => builder,
-            };
-
-            // Off-screen child attachment + WebView2 handler setup — shared with
-            // the silent-tab path so both paths keep identical creation semantics.
-            let host = location.as_deref().unwrap_or("panel");
-            attach_webview_child(
-                &window,
-                &label,
-                &tab_id,
-                host,
-                webview_builder,
-                || Arc::new(TauriWebView2EventBridge::new(app_inner.clone())),
-                false,
-                initial_size,
-            )?;
-            // Register the webview with BrowserManager BEFORE calling
-            // apply_theme_and_navigate_for_platform. This ensures the webview is
-            // in the manager's map when set_color_scheme_for_all runs, so any
-            // pending theme change can update it. apply_theme_and_navigate_for_platform
-            // will also re-read the latest color scheme at closure execution time,
-            // handling the race where the theme was changed between
-            // browser_create_for_tab and the with_webview closure execution.
-            let register_result = register_webview_with_manager(
-                &state,
-                app_inner.clone(),
-                label.clone(),
-                &tab_id,
-                shares_default_udf,
-            );
-
-            match register_result {
-                Ok(result) => {
-                    if let Some(webview) = window.get_webview(&label) {
-                        apply_theme_and_navigate_for_platform(
-                            &webview,
-                            app_inner.clone(),
-                            &url,
-                            &cs,
-                            shares_default_udf,
-                            referrer.as_deref(),
-                        );
-                    }
-                    Ok(result)
-                },
-                Err(e) => {
-                    // Clean up the orphan WebView to prevent resource leaks
-                    if let Some(webview) = window.get_webview(&label) {
-                        let _ = webview.close();
-                    }
-                    Err(e)
-                },
-            }
-        })();
-
-        let _ = tx.send(result);
-    })
-    .map_err(|e| AppError::Internal(format!("main thread dispatch: {e}")))?;
-
-    Ok(ipc(rx.await.map_err(|e| AppError::Internal(format!("creation channel: {e}")))?))
-}
-
-/// Attach a child WebView to the main window at an off-screen position and set
-/// up its platform (WebView2) handlers with the given event bridge.
-///
-/// Shared by the visible-tab (`browser_create_for_tab`) and silent-tab
-/// (`create_silent_webview`) creation paths. The off-screen placement keeps the
-/// webview invisible to the user; navigation onto a real page happens later via
-/// `apply_theme_and_navigate_for_platform` (registered visible tabs) or the
-/// silent path described in `create_silent_webview`.
-fn initial_webview_size(initial_size: Option<InitialSize>) -> (f64, f64) {
-    let width = initial_size.map(|s| s.width).unwrap_or(800.0).clamp(1.0, 10_000.0);
-    let height = initial_size.map(|s| s.height).unwrap_or(600.0).clamp(1.0, 10_000.0);
-    (width, height)
-}
-
-fn attach_webview_child(
-    window: &tauri::Window<tauri::Wry>,
-    label: &str,
-    tab_id: &str,
-    host: &str,
-    webview_builder: tauri::webview::WebviewBuilder<tauri::Wry>,
-    make_bridge: impl FnOnce() -> EventBridgeRef,
-    is_silent: bool,
-    initial_size: Option<InitialSize>,
-) -> Result<(), AppError> {
-    // 屏外创建，但尽量按最终容器尺寸初始化：页面在揭示前就以正确宽度/高度完成
-    // 首屏布局，揭示时只移动位置，避免按默认 800×600 渲染后二次 resize 的重排。
-    let (width, height) = initial_webview_size(initial_size);
-    window
-        .add_child(
-            webview_builder,
-            tauri::LogicalPosition::new(-10000.0, -10000.0),
-            tauri::LogicalSize::new(width, height),
-        )
-        .map_err(|e| {
-            AppError::Internal(format!("failed to create webview for tab {tab_id}: {e}"))
-        })?;
-
-    if is_silent {
-        // silent 建窗（可见标签/显式刷新触发）走 DEBUG；正常标签页保留 INFO。
-        tracing::debug!(tab_id = &tab_id, "browser webview created for silent tab");
-    } else {
-        tracing::info!(tab_id = &tab_id, "browser webview created for tab");
-    }
-
-    if let Some(webview) = window.get_webview(label) {
-        let bridge = make_bridge();
-        setup_webview2_handlers_for_platform(&webview, tab_id, label, host, bridge, is_silent);
-    }
-    Ok(())
-}
-
-/// WebView label for a silent (background, off-screen) tab.
-///
-/// Uses a distinct prefix (`adl-silent-view-`) so it can never collide with the
-/// visible-tab labels produced by `webview_label` (`adl-browser-view-{tab_id}`).
-/// Task 3 holds the silent tab id returned by `create_silent_webview` and uses
-/// this to locate / close the underlying webview.
-pub fn silent_webview_label(tab_id: &str) -> String {
-    format!("adl-silent-view-{tab_id}")
-}
-
-/// 创建静默 WebView（后台不可见，不注册进可见标签系统）。
-///
-/// 在主线程 dispatch；渲染出的 title/favicon 经 Task 1 的 `CachedMetaBridge`
-/// 流入返回的 channel（channel receiver 由 Task 3 的 fetch 循环在 tokio await
-/// 上下文消费）。返回 `(silent_tab_id, meta 接收 channel)`。
-#[allow(clippy::type_complexity)] // 签名按简报锁定，不可改为类型别名
-pub fn create_silent_webview(
-    app: tauri::AppHandle,
-    state: &AppState,
-    url: &str,
-) -> Result<
-    (String, tokio::sync::mpsc::UnboundedReceiver<(String, String, String, String)>),
-    AppError,
-> {
-    // 静默 tab 不可见，配色仅用于 INIT_SCRIPT 背景色，无需像可见 tab 那样处理
-    // 主题闪烁的竞态（apply_theme... 命名处仍会在主线程闭包执行时重读最新配色）。
-    // 诚实说明：启动期此处读到的仍可能是后端默认值（脏），随后作为 fallback
-    // 原样返回——静默面不可见，可接受。正常路径走独立 UDF；app_data_dir 不可用
-    // 时 fail-open 回默认 UDF（shares_default_udf=true），主题走每 WebView CDP。
-    // 归一化把非法输入转为 dark，使 init 背景与主题值同色、不分裂。
-    let cs = normalize_color_scheme(&state.browser_manager.current_color_scheme());
-    let url_owned = url.to_string();
-    let silent_tab_id = adl_types::create_id("silent");
-    let label = silent_webview_label(&silent_tab_id);
-    let tab_id_inner = silent_tab_id.clone();
-
-    // meta 经非阻塞 channel 流入由调用方持有的 receiver。
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<(String, String, String, String)>();
-    let (created_tx, created_rx) = tokio::sync::oneshot::channel();
-    let app_inner = app.clone();
-
-    app.run_on_main_thread(move || {
-        let result = (|| -> Result<(), AppError> {
-            let (window, _target) = resolve_window_and_url(&app_inner, &url_owned)?;
-            let blank_url = url::Url::parse("about:blank")
-                .map_err(|e| AppError::Internal(format!("failed to parse about:blank: {e}")))?;
-            // 静默 WebView 正常路径走独立 UDF：后台创建同样会重置同会话 profile 主题，
-            // 隔离后避免闪到面板/中心任一可见组；app_data_dir 不可用时 fail-open 回
-            // 默认 UDF，主题走下方每 WebView CDP，避免污染主界面 prefers-color-scheme。
-            let silent_builder = build_silent_webview_builder(&label, blank_url, &cs, true);
-            let silent_data_directory = webview_data_directory(&app_inner, Some("silent"), None);
-            // fail-open 回默认 UDF 时 shares_default_udf=true，同样走每 WebView CDP
-            // 主题（避免污染主界面 prefers-color-scheme）。
-            let shares_default_udf = silent_data_directory.shares_default_udf;
-            let webview_builder = match silent_data_directory.path {
-                Some(dir) => silent_builder.data_directory(dir),
-                None => silent_builder,
-            };
-            attach_webview_child(
-                &window,
-                &label,
-                &tab_id_inner,
-                "silent",
-                webview_builder,
-                move || Arc::new(CachedMetaBridge::new(Some(tx))),
-                true,
-                None,
-            )?;
-            if let Some(webview) = window.get_webview(&label) {
-                apply_theme_and_navigate_for_platform(
-                    &webview,
-                    app_inner.clone(),
-                    &url_owned,
-                    &cs,
-                    shares_default_udf,
-                    None,
-                );
-            }
-            Ok(())
-        })();
-        let _ = created_tx.send(result);
-    })
-    .map_err(|e| AppError::Internal(format!("main thread dispatch: {e}")))?;
-
-    // 本函数为同步 `pub fn`（签名锁定），故用 blocking_recv 等待主线程创建结果，
-    // 而非 `.await`。调用方（Task 3 的 fetch 循环）应在其自身的阻塞/tokio 上下文
-    // 调用本函数，避免在 tokio runtime 的工作线程内直接调用（会 panic）。
-    let created: Result<(), AppError> = created_rx
-        .blocking_recv()
-        .map_err(|e| AppError::Internal(format!("creation channel: {e}")))?;
-    match &created {
-        Ok(()) => tracing::debug!(
-            url = %url,
-            tab_id = %silent_tab_id,
-            "[ADL-META] create_silent_webview: created OK"
-        ),
-        Err(e) => tracing::error!(
-            url = %url,
-            tab_id = %silent_tab_id,
-            error = %e,
-            "[ADL-META] create_silent_webview: created FAILED"
-        ),
-    }
-    created?;
-    Ok((silent_tab_id, rx))
-}
-
-/// 静默标签页抓取超时（毫秒），与前端 bookMarkMeta 体验对齐。
-pub const SILENT_FETCH_TIMEOUT_MS: u64 = 6000;
 
 /// 后台 favicon 字节下载并发上限：批量补齐/多标签刷新可能各自触发一次下载，
 /// 无上限会对 CDN/远端打满连接（M2 移入后台任务后新引入的并发面）。
@@ -426,27 +113,6 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// 静默抓取结束后的请求键回写（消除重定向分叉）：
-///
-/// - full-empty meta（无标题/图标/data-URI）→ `note_failure` 落墓碑（fail_count+1、
-///   指数退避、持久化），该站点后续启动不再重抓；
-/// - 非空 meta → 按**请求键** `report`（复用占位/质量/data-URI 既有门控），与 poll
-///   期间写在上报键下的条目并存。重定向站点从此在 warmup/get 的请求键 peek 上命中。
-///
-/// 无重定向（请求键 == 上报键，poll 已按请求键 report）时重复 report 为无变更 no-op。
-async fn backfill_request_meta(svc: &PageMetaService, req_url: &str, meta: &PageMeta) {
-    if meta.title.is_empty() && meta.favicon.is_empty() && meta.favicon_data_uri.is_empty() {
-        if let Err(e) = svc.note_failure_async(req_url).await {
-            tracing::warn!(url = %req_url, error = %e, "backfill_request_meta: note_failure failed");
-        }
-        return;
-    }
-    let source = if meta.source.is_empty() { META_SOURCE_COM } else { meta.source.as_str() };
-    if let Err(e) = svc.report(req_url, &meta.title, &meta.favicon, source).await {
-        tracing::warn!(url = %req_url, error = %e, "backfill_request_meta: report failed");
-    }
-}
-
 /// 缓存命中判定：缓存条目含有效标题（非空且过 unsafe/placeholder 检查）或非空
 /// favicon 视为有效缓存 → 可直接返回（零 WebView 创建）。
 fn silent_cache_hit(e: &SiteMetaCacheEntry, url: &str) -> bool {
@@ -458,327 +124,6 @@ fn silent_cache_hit(e: &SiteMetaCacheEntry, url: &str) -> bool {
 /// 标题启发式：真实（非空、非占位标题、非反爬/验证码）标题才算有效。
 fn silent_title_ok(title: &str, url: &str) -> bool {
     !title.is_empty() && !is_placeholder_title(title, url) && !is_unsafe_title(title)
-}
-
-/// 收敛判定：同时具备真实标题与 favicon 才视为完整元数据，可立即返回。
-fn silent_converged(title: &str, url: &str, favicon_url: &str) -> bool {
-    silent_title_ok(title, url) && !favicon_url.is_empty()
-}
-
-/// 将缓存条目转换为返回给命令层的 `PageMeta`。source 语义：有真实标题则标
-/// `META_SOURCE_COM`（对齐 WebView2/Chromium 静默渲染来源），否则置空。
-fn page_meta_from_entry(e: SiteMetaCacheEntry, url: &str) -> PageMeta {
-    let source = if e.title.is_empty() { String::new() } else { META_SOURCE_COM.to_string() };
-    PageMeta {
-        title: e.title,
-        favicon: e.favicon_url,
-        favicon_data_uri: e.favicon_data_uri,
-        url: url.to_string(),
-        source,
-    }
-}
-
-/// 从缓存条目返回"已得部分"元数据；无任何有效元数据则回退 `empty_page_meta`。
-///
-/// `reported`：静默 WebView2 实际上报的 URL（`sender.Source()`，重定向后与请求 URL
-/// 不同）。条目经 `svc.report` 存于上报键下，故优先探测上报键；请求键作回退
-/// （L1：重定向站点此前收敛判定/读取用请求键落空 → 空转 6s 后返回空 meta）。
-fn best_silent_meta(svc: &PageMetaService, url: &str, reported: Option<&str>) -> PageMeta {
-    let mut keys = Vec::with_capacity(2);
-    if let Some(r) = reported {
-        if !r.is_empty() && r != url {
-            keys.push(r);
-        }
-    }
-    keys.push(url);
-    for key in keys {
-        if let Some(e) = svc.peek(key) {
-            if silent_title_ok(&e.title, key) || !e.favicon_url.is_empty() {
-                let mut meta = page_meta_from_entry(e, key);
-                // 键分叉兜底：标题与 favicon 事件之间发生导航时，标题/图标可能分别
-                // 落在上报键与请求键（或反之），各含一半字段。命中条目缺失的标题/
-                // 图标/数据 URI 从另一键条目补全，避免返回仅 favicon 无标题的部分 meta。
-                if meta.title.is_empty() || meta.favicon.is_empty() {
-                    let other = if key == url { reported } else { Some(url) }
-                        .filter(|o| !o.is_empty() && *o != key);
-                    if let Some(ok) = other {
-                        if let Some(oe) = svc.peek(ok) {
-                            if meta.title.is_empty() && silent_title_ok(&oe.title, ok) {
-                                meta.title = oe.title.clone();
-                                meta.source = oe.title_source.clone();
-                            }
-                            if meta.favicon.is_empty() {
-                                meta.favicon = oe.favicon_url.clone();
-                            }
-                            // data-URI 必须来自同 favicon URL（否则 A 的 URL 配 B 的字节）。
-                            if meta.favicon_data_uri.is_empty() && oe.favicon_url == meta.favicon {
-                                meta.favicon_data_uri = oe.favicon_data_uri.clone();
-                            }
-                        }
-                    }
-                }
-                return meta;
-            }
-        }
-    }
-    empty_page_meta(url)
-}
-
-/// 轮询参数（可注入以便单测用短时长加速驱动时序分支）。
-#[derive(Clone, Copy)]
-struct SilentPollDurations {
-    /// 单轮 recv 超时：无数据收包时本轮等待时长。
-    round_ms: u64,
-    /// 部分元数据（自首个有效起）等待的提前返回阈值。
-    partial_ms: u64,
-}
-
-impl Default for SilentPollDurations {
-    fn default() -> Self {
-        SilentPollDurations { round_ms: 300, partial_ms: 1500 }
-    }
-}
-
-/// 轮询静默元数据 channel 直至收敛 / 部分提前返回 / 总体超时。
-///
-/// - 收到元组即 `svc.report(_, _, _, META_SOURCE_COM)` 持久化入缓存；
-/// - 已收敛（真实标题 + favicon）→ 立即返回；
-/// - 部分（仅标题或仅 favicon）→ 自首个非空起等待 ≥ `partial_ms` 提前返回
-///   （无论该等待期间 channel 是否仍有数据/静默）；
-/// - 总体 `SILENT_FETCH_TIMEOUT_MS`（6s）超时 → 返回已得部分，无则空。
-async fn wait_for_silent_meta(
-    rx: &mut tokio::sync::mpsc::UnboundedReceiver<(String, String, String, String)>,
-    svc: &PageMetaService,
-    url: &str,
-) -> PageMeta {
-    let result = tokio::time::timeout(
-        std::time::Duration::from_millis(SILENT_FETCH_TIMEOUT_MS),
-        poll_silent_meta(rx, svc, url, SilentPollDurations::default()),
-    )
-    .await;
-
-    match result {
-        Ok(meta) => meta,
-        // 总体超时：poll 内部无有效上报到达（channel 全程静默），双键探测兜底。
-        Err(_elapsed) => {
-            tracing::debug!(
-                req_url = %url,
-                timeout_ms = SILENT_FETCH_TIMEOUT_MS,
-                "[ADL-META-POLL] TOTAL TIMEOUT → fallback to best_silent_meta"
-            );
-            best_silent_meta(svc, url, None)
-        },
-    }
-}
-
-/// `wait_for_silent_meta` 的轮询主体（无总体超时，由外层 `timeout` 兜底）。
-///
-/// 策略（favicon 感知部分返回）：
-/// - 首个有效元数据到达时启动 `partial_ms` 计时器
-/// - 若计时器到期前达到**收敛**（标题 + favicon 齐全）→ 立即返回
-/// - 若只有标题无 favicon 且 `partial_ms` 到期 → **不立即返回**，而是延长等待
-///   `FAVICON_ONLY_WAIT_MS`（favicon 通常在标题之后由 Method 4 FaviconChanged 触发）
-/// - 延长期间若 favicon 到达 → 收敛返回；否则等到总体超时或 channel 关闭
-async fn poll_silent_meta(
-    rx: &mut tokio::sync::mpsc::UnboundedReceiver<(String, String, String, String)>,
-    svc: &PageMetaService,
-    url: &str,
-    d: SilentPollDurations,
-) -> PageMeta {
-    let round = std::time::Duration::from_millis(d.round_ms);
-    let partial_threshold = std::time::Duration::from_millis(d.partial_ms);
-    /// 仅标题无 favicon 时，额外等待 favicon 到达的最长时间（毫秒）。
-    const FAVICON_ONLY_WAIT_MS: u64 = 3000;
-    let favicon_only_threshold = std::time::Duration::from_millis(FAVICON_ONLY_WAIT_MS);
-    let mut first_meta_at: Option<std::time::Instant> = None;
-    let mut favicon_extended = false;
-    // 最近一次实际上报的 URL（`sender.Source()`）。重定向后与请求 URL 不同。
-    let mut last_reported: Option<String> = None;
-    let poll_start = std::time::Instant::now();
-    let mut tuple_count: u32 = 0;
-    tracing::debug!(
-        req_url = %url,
-        round_ms = d.round_ms,
-        partial_ms = d.partial_ms,
-        favicon_only_ms = FAVICON_ONLY_WAIT_MS,
-        "[ADL-META-POLL] poll_silent_meta: START"
-    );
-    loop {
-        let recv = tokio::time::timeout(round, rx.recv()).await;
-        match recv {
-            Ok(Some((_tab_id, u, title, fav))) => {
-                tuple_count += 1;
-                let elapsed_ms = poll_start.elapsed().as_millis();
-                tracing::trace!(
-                    url = %u,
-                    req_url = %url,
-                    title_len = title.len(),
-                    title = %title,
-                    favicon_len = fav.len(),
-                    favicon_preview = %fav.chars().take(40).collect::<String>(),
-                    elapsed_ms = elapsed_ms,
-                    tuple_count = tuple_count,
-                    "[ADL-META-POLL] received tuple from silent webview"
-                );
-                if let Err(e) = svc.report(&u, &title, &fav, META_SOURCE_COM).await {
-                    tracing::warn!(url = %u, error = %e, "[ADL-META-POLL] report failed");
-                }
-                last_reported = Some(u.clone());
-                let peek_key = last_reported.as_deref().unwrap_or(url);
-                if let Some(entry) = svc.peek(peek_key) {
-                    let title_ok = silent_title_ok(&entry.title, peek_key);
-                    let fav_present = !entry.favicon_url.is_empty();
-                    tracing::trace!(
-                        req_url = %url,
-                        peek_key = %peek_key,
-                        stored_title = %entry.title,
-                        stored_favicon = %entry.favicon_url,
-                        stored_favicon_len = entry.favicon_url.len(),
-                        title_ok,
-                        favicon_present = fav_present,
-                        converged = title_ok && fav_present,
-                        elapsed_ms = elapsed_ms,
-                        "[ADL-META-POLL] cache state after report"
-                    );
-                    if silent_converged(&entry.title, peek_key, &entry.favicon_url) {
-                        tracing::debug!(
-                            req_url = %url,
-                            peek_key = %peek_key,
-                            elapsed_ms = elapsed_ms,
-                            "[ADL-META-POLL] CONVERGED → return early"
-                        );
-                        return page_meta_from_entry(entry, peek_key);
-                    }
-                    if title_ok || fav_present {
-                        if first_meta_at.is_none() {
-                            tracing::debug!(
-                                req_url = %url,
-                                has_title = title_ok,
-                                has_favicon = fav_present,
-                                elapsed_ms = elapsed_ms,
-                                "[ADL-META-POLL] first_meta_at SET (waiting for other)"
-                            );
-                        }
-                        first_meta_at.get_or_insert_with(std::time::Instant::now);
-                    }
-                }
-                // ---- 部分返回逻辑（favicon 感知） ----
-                if let Some(start) = first_meta_at {
-                    let since_first = start.elapsed();
-                    if !favicon_extended && since_first >= partial_threshold {
-                        // partial_ms 到期：检查是否只有标题无 favicon
-                        let peek_url = last_reported.as_deref().unwrap_or(url);
-                        if let Some(entry) = svc.peek(peek_url) {
-                            let title_ok = silent_title_ok(&entry.title, peek_url);
-                            let has_fav = !entry.favicon_url.is_empty();
-                            if title_ok && !has_fav {
-                                // 只有标题无 favicon → 延长等待 favicon 到达
-                                favicon_extended = true;
-                                tracing::debug!(
-                                    req_url = %url,
-                                    elapsed_ms = elapsed_ms,
-                                    "[ADL-META-POLL] partial_ms reached, title-only → extend wait for favicon"
-                                );
-                            } else {
-                                // 无有效标题（不需要等待）或已有 favicon（应已收敛）
-                                tracing::debug!(
-                                    req_url = %url,
-                                    elapsed_ms = elapsed_ms,
-                                    title_ok,
-                                    has_favicon = has_fav,
-                                    "[ADL-META-POLL] partial threshold reached → return partial"
-                                );
-                                return best_silent_meta(svc, url, last_reported.as_deref());
-                            }
-                        }
-                    }
-                    // 延长等待到期：favicon_only_ms 从首个元数据开始算
-                    if favicon_extended && since_first >= partial_threshold + favicon_only_threshold
-                    {
-                        tracing::debug!(
-                            req_url = %url,
-                            elapsed_ms = elapsed_ms,
-                            "[ADL-META-POLL] favicon_only extension expired → return partial"
-                        );
-                        return best_silent_meta(svc, url, last_reported.as_deref());
-                    }
-                }
-            },
-            Ok(None) => {
-                tracing::debug!(
-                    req_url = %url,
-                    elapsed_ms = poll_start.elapsed().as_millis(),
-                    tuple_count = tuple_count,
-                    "[ADL-META-POLL] channel CLOSED → return best"
-                );
-                return best_silent_meta(svc, url, last_reported.as_deref());
-            },
-            // 单轮无数据收包：
-            // - 若早已记录部分元数据且等待已到 `partial_ms` → 立即提前返回部分结果，
-            //   而非继续空转直到外层 6s 总体超时（修复前行为）。
-            // - 否则继续轮询等待（后续消息或总体超时兜底）。
-            Err(_elapsed) => {
-                if let Some(start) = first_meta_at {
-                    let since_first = start.elapsed();
-                    // 部分数据已到、channel 静默且已过 partial_ms：直接返回当前
-                    // 部分结果（对齐文档声明；favicon 延长等待仅适用于收到消息分支）。
-                    if !favicon_extended && since_first >= partial_threshold {
-                        tracing::debug!(
-                            req_url = %url,
-                            elapsed_ms = poll_start.elapsed().as_millis(),
-                            tuple_count = tuple_count,
-                            "[ADL-META-POLL] idle + partial threshold reached → return partial"
-                        );
-                        return best_silent_meta(svc, url, last_reported.as_deref());
-                    }
-                    if favicon_extended && since_first >= partial_threshold + favicon_only_threshold
-                    {
-                        tracing::debug!(
-                            req_url = %url,
-                            elapsed_ms = poll_start.elapsed().as_millis(),
-                            tuple_count = tuple_count,
-                            "[ADL-META-POLL] idle + favicon_only expired → return partial"
-                        );
-                        return best_silent_meta(svc, url, last_reported.as_deref());
-                    }
-                }
-            },
-        }
-    }
-}
-
-/// 在主线程销毁静默 WebView（按 label 定位），找不到则记 warn 提示泄漏风险。
-fn destroy_silent_webview(app: &tauri::AppHandle, tab_id: &str) {
-    // 静默 WebView 同样注册了音频处理器与按 tab 事件状态；销毁时一并清掉，
-    // 否则每个 silent_<id> 会永久留在全局 HANDLER_STORE / 事件去重表与 favicon 缓存。
-    adl_browser::cleanup_audio_handler(tab_id);
-    adl_browser::forget_tab(tab_id);
-    let label = silent_webview_label(tab_id);
-    let app_inner = app.clone();
-    if let Err(e) = app.run_on_main_thread(move || match app_inner.get_window("main") {
-        Some(window) => match window.get_webview(&label) {
-            Some(webview) => {
-                if let Err(e) = webview.close() {
-                    tracing::warn!(
-                        error = %e,
-                        label = %label,
-                        "destroy_silent_webview: close failed"
-                    );
-                }
-            },
-            None => tracing::warn!(
-                label = %label,
-                "destroy_silent_webview: webview not found (leak risk)"
-            ),
-        },
-        None => tracing::warn!(label = %label, "destroy_silent_webview: main window not found"),
-    }) {
-        tracing::warn!(
-            error = %e,
-            tab_id,
-            "destroy_silent_webview: main thread dispatch failed"
-        );
-    }
 }
 
 /// Search-result, human-verification, and consent pages are not metadata
@@ -820,41 +165,23 @@ fn is_search_or_challenge_url(parsed: &url::Url) -> bool {
     false
 }
 
-/// 静默抓取只接受公网 http(s)：盘符伪主机（历史坏数据 `https://c/Users/...`）会让
-/// WebView2 在主线程创建/导航时卡死（实测 AppHang），必须在建 WebView 前拦截。
-/// 判定口径（与前端 `sanitizeRestoredBrowserUrl` 同源）：
-/// - 扩展名检查作用于 path 而非 host（`https://agents.md/` 是真域名，不得误杀）；
-/// - 单字母主机一律拒绝（盘符混淆）；
-/// - 其余单标签主机（`http://nas/` 类内网）同样跳过静默抓取：手动打开不受影响，
-///   仅后台元数据预热降级为空（有意设计，见 F9）。
-fn silent_fetch_url_allowed(value: &str) -> bool {
-    let Ok(parsed) = url::Url::parse(value) else {
-        return false;
-    };
-    if parsed.scheme() != "http" && parsed.scheme() != "https" {
-        return false;
-    }
-    if is_search_or_challenge_url(&parsed) {
-        return false;
-    }
-    // 下载目标本身没有可抓取的页面元数据；后台静默抓取这类 URL 只会让页面
-    // 自动触发的安装包/压缩包请求被取消（既有 WARN 噪声，事项 9）。
-    // 只按扩展名判断：`/download/`、`/get/` 等路径可能是正常页面，不做宽匹配。
-    if has_download_extension(&parsed) {
-        return false;
-    }
-    let Some(host) = parsed.host_str() else {
-        return false;
-    };
-    // IPv6 host_str 带方括号（`[::1]`），先剥掉再做 IP 判定。
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    if host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok() {
-        return true;
-    }
-    if host.len() == 1 && host.as_bytes()[0].is_ascii_alphabetic() {
-        return false;
-    }
-    host.contains('.')
+/// Download-URL extension list shared with the frontend `isDownloadUrl`
+/// helper. Only the extension is matched so `/download/` paths stay valid pages.
+static DOWNLOAD_EXTENSIONS: &[&str] = &[
+    "exe", "msi", "dmg", "pkg", "deb", "rpm", "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "pdf",
+    "apk", "ipa", "iso", "img", "cab", "msix", "appx", "bat", "cmd", "ps1", "scr", "com", "pif",
+    "vbs", "wsf", "hta", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "rtf", "odt", "ods",
+    "odp", "key", "mp3", "mp4", "avi", "mkv", "mov", "wmv", "flv", "webm", "ogg", "wav", "flac",
+    "aac", "wma", "ttf", "otf", "woff", "woff2", "eot", "svg",
+];
+
+fn has_download_extension(url: &url::Url) -> bool {
+    let path = url.path().to_lowercase();
+    DOWNLOAD_EXTENSIONS.iter().any(|ext| {
+        path.len() > ext.len() + 1
+            && path.as_bytes()[path.len() - ext.len() - 1] == b'.'
+            && path.ends_with(ext)
+    })
 }
 
 /// 解析 HTML 属性值（大小写不敏感；允许 `attr = "value"` 的空格）。
@@ -1262,103 +589,16 @@ async fn fetch_page_meta_http(url: &str) -> Option<PageMeta> {
     })
 }
 
-/// 返回已写缓存的结果 `PageMeta`，不广播。（DRY：`browser_page_meta_get_silent` /
-/// `browser_page_meta_get` / `browser_page_meta_refresh` 三个命令共用。）
-///
-/// # spawn_blocking 契约
-/// `create_silent_webview` 是同步函数（内部 `blocking_recv()` 等待主线程创建结果），
-/// 在 tokio async 命令工作线程内直接调用会 panic。故创建必须放入 `spawn_blocking`，
-/// 轮询封装的 channel 在 async 上下文 await 消费。
-async fn fetch_silent_meta(
-    app: tauri::AppHandle,
+/// Metadata fetch without a desktop browser webview: uses the shared HTTP
+/// metadata path (cache write + favicon data-URI backfill happen inside
+/// `fetch_and_store_http_meta`). Returns an empty `PageMeta` on failure.
+async fn fetch_meta_via_http(
+    app: &tauri::AppHandle,
     state: &AppState,
     url: &str,
 ) -> Result<PageMeta, AppError> {
-    if !silent_fetch_url_allowed(url) {
-        // 静默抓取入口可能收到空白/非 http 页面/单标签内网主机：属正常跳过，不产生告警。
-        tracing::debug!(%url, "fetch_silent_meta: invalid URL, skip silent webview");
-        return Ok(PageMeta { url: url.to_string(), ..PageMeta::default() });
-    }
-    let app_owned = app.clone();
-    let url_owned = url.to_string();
-    // 创建本身也可能被主线程阻塞（WebView2 初始化慢/UI 忙），`create_silent_webview`
-    // 内部 `blocking_recv` 无超时；故对整个 spawn_blocking 套 6s 超时，避免命令无限挂起。
-    let mut create_handle = tokio::task::spawn_blocking(move || {
-        let g = app_owned.state::<AppState>(); // Manager trait；borrow 绑定到 app_owned
-        create_silent_webview(app_owned.clone(), &g, &url_owned)
-    });
-    let (tab_id, mut rx) = match tokio::time::timeout(
-        std::time::Duration::from_millis(SILENT_FETCH_TIMEOUT_MS),
-        &mut create_handle,
-    )
-    .await
-    {
-        Ok(Ok(Ok(created))) => created,
-        Ok(Ok(Err(e))) => return Err(e),
-        Ok(Err(e)) => return Err(AppError::Internal(format!("silent webview join: {e}"))),
-        Err(_) => {
-            // 超时：spawn_blocking 任务不可取消，主线程稍后可能仍创建成功 → 承接句柄，
-            // 若最终成功则销毁孤儿 WebView，避免泄漏；超时仅提前返回给调用方。
-            let app_late = app.clone();
-            tokio::spawn(async move {
-                if let Ok(Ok((orphan_tab_id, _))) = create_handle.await {
-                    destroy_silent_webview(&app_late, &orphan_tab_id);
-                }
-            });
-            return Err(AppError::Internal("silent webview creation timed out".into()));
-        },
-    };
-
-    let page_meta =
-        wait_for_silent_meta(&mut rx, state.browser_manager.page_meta_service(), url).await;
-
-    destroy_silent_webview(&app, &tab_id);
-
-    // 请求键回写（消除重定向分叉）：非空 meta 按请求键 report，空 meta 落墓碑。
-    // poll 只保证上报键命中，本步补齐请求键——否则重定向站点 warmup/get 永远 miss。
-    backfill_request_meta(state.browser_manager.page_meta_service(), url, &page_meta).await;
-
-    // 静默路径补全 data-URI（M2）：WebView2 只给出 favicon URL，若前端直接跨域 <img>
-    // 加载会命中 CDN 防盗链（bilibili/runoob 等），导致渲染回退到兜底图标。以页面自身
-    // 为 Referer 下载 favicon 字节内嵌为 data-URI，使渲染不受跨域/防盗链影响。
-    // 下载移入后台任务：命令先行返回（≤6s 抓取窗口），favicon 字节下载（至多 ~10s）
-    // 不再阻塞调用方；完成后持久化 + emit 广播，前端镜像自愈。
-    // 注：网络环境正常时（reqwest 可达）后台下载成功；无网络/被墙时下载失败，
-    // data-URI 不生成，前端回退显示外部 URL 或兜底图标（可接受，不强求）。
-    if !page_meta.favicon.is_empty() && page_meta.favicon_data_uri.is_empty() {
-        // L1：条目经 report 存于实际最终 URL（重定向后 ≠ 请求 URL），data-URI 必须以
-        // 持有该 favicon 的条目键回填（重定向/fork 时标题与 favicon 可能分落两键，
-        // 直接写 page_meta.url 会命中陈旧守卫被丢弃）。
-        let cache_key = resolve_favicon_backfill_key(
-            state.browser_manager.page_meta_service(),
-            &page_meta.url,
-            url,
-            &page_meta.favicon,
-        );
-        let favicon_url = page_meta.favicon.clone();
-        let req_url_owned = url.to_string();
-        let svc = state.browser_manager.page_meta_service().clone();
-        spawn_favicon_download(&app, svc, cache_key, favicon_url, req_url_owned);
-    } else if page_meta.favicon.is_empty() {
-        // 惯例兜底：静默渲染一个图标都没拿到（页面未声明 / 隐藏渲染被登录墙挡住）时，
-        // 按 Chrome 语义回退 `{origin}/favicon.ico`。与预览端 `previewFetchPageMeta`
-        // 的「`<link rel=icon>` → origin 惯例兜底」对齐——否则同一网站浏览器模式有
-        // 图标、桌面端只显示首字母。
-        let svc = state.browser_manager.page_meta_service().clone();
-        spawn_convention_favicon(app.clone(), svc, url.to_string(), page_meta.title.clone());
-    }
-
-    tracing::debug!(
-        req_url = %url,
-        favicon_len = page_meta.favicon.len(),
-        favicon_full = %page_meta.favicon,
-        title_len = page_meta.title.len(),
-        title = %page_meta.title,
-        data_uri_len = page_meta.favicon_data_uri.len(),
-        "fetch_silent_meta: FINAL returned meta"
-    );
-
-    Ok(page_meta)
+    let svc = state.browser_manager.page_meta_service().clone();
+    Ok(fetch_and_store_http_meta(app, svc, url).await.unwrap_or_else(|| empty_page_meta(url)))
 }
 
 #[tauri::command]
@@ -1368,7 +608,7 @@ pub async fn browser_page_meta_get_silent(
     url: String,
 ) -> Result<IpcResult<PageMeta>, CommandError> {
     tracing::debug!(url = %url, "[ADL-META] browser_page_meta_get_silent: ENTER (tauri IPC hit)");
-    match fetch_silent_meta(app.clone(), &state, &url).await {
+    match fetch_meta_via_http(&app, &state, &url).await {
         Ok(page_meta) => {
             let src = if page_meta.source.is_empty() {
                 META_SOURCE_COM
@@ -1492,98 +732,6 @@ pub(crate) fn tab_cmd_lock_registered(tab_id: &str) -> bool {
 }
 
 #[tauri::command]
-pub async fn browser_activate_tab(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<()>, CommandError> {
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.activate_tab(&tab_id))).await
-}
-
-#[tauri::command]
-pub async fn browser_destroy_tab(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<()>, CommandError> {
-    // 标签页关闭即清掉它的激活记录：激活是一次性会话状态，不能跨标签页泄漏。
-    crate::commands::plugin_activation::clear_tab(&tab_id);
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab_and_cleanup(
-        tab_id.clone(),
-        move || ipc(manager.destroy_tab(&tab_id)),
-    )
-    .await
-}
-
-#[tauri::command]
-pub async fn browser_navigate_tab(
-    state: State<'_, AppState>,
-    tab_id: String,
-    url: String,
-) -> Result<IpcResult<()>, CommandError> {
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.navigate_tab(&tab_id, &url)))
-        .await
-}
-
-#[tauri::command]
-pub async fn browser_set_tab_bounds(
-    state: State<'_, AppState>,
-    tab_id: String,
-    bounds: Bounds,
-) -> Result<IpcResult<()>, CommandError> {
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.set_tab_bounds(&tab_id, bounds)))
-        .await
-}
-
-#[tauri::command]
-pub async fn browser_go_back_tab(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<bool>, CommandError> {
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.go_back_tab(&tab_id))).await
-}
-
-#[tauri::command]
-pub async fn browser_go_forward_tab(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<bool>, CommandError> {
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.go_forward_tab(&tab_id))).await
-}
-
-#[tauri::command]
-pub async fn browser_can_go_back_tab(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<bool>, CommandError> {
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.can_go_back_tab(&tab_id))).await
-}
-
-#[tauri::command]
-pub async fn browser_can_go_forward_tab(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<bool>, CommandError> {
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.can_go_forward_tab(&tab_id)))
-        .await
-}
-
-#[tauri::command]
-pub async fn browser_reload_tab(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<()>, CommandError> {
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.reload_tab(&tab_id))).await
-}
-
-#[tauri::command]
 pub async fn browser_site_meta_get_all(
     state: State<'_, AppState>,
 ) -> Result<IpcResult<HashMap<String, adl_browser::SiteMetaCacheEntry>>, CommandError> {
@@ -1646,11 +794,6 @@ pub async fn browser_site_meta_remove(
 }
 
 #[tauri::command]
-pub fn browser_memory_pressure() -> Result<IpcResult<bool>, CommandError> {
-    Ok(ipc(Ok(system_memory_pressured())))
-}
-
-#[tauri::command]
 pub async fn browser_page_meta_get(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -1700,8 +843,9 @@ pub async fn browser_page_meta_get(
             }
         }
     }
-    let meta = fetch_silent_meta(app.clone(), &state, &url).await?;
-    emit_page_meta_updated(&app, &meta, META_SOURCE_COM);
+    let meta = fetch_meta_via_http(&app, &state, &url).await?;
+    let src = if meta.source.is_empty() { META_SOURCE_HTTP } else { meta.source.as_str() };
+    emit_page_meta_updated(&app, &meta, src);
     Ok(ipc(Ok(meta)))
 }
 
@@ -1791,9 +935,10 @@ pub async fn browser_page_meta_refresh(
     state: State<'_, AppState>,
     url: String,
 ) -> Result<IpcResult<PageMeta>, CommandError> {
-    // 静默主路径：刷新强制重新渲染抓取。Tauri 桌面应用只用 WebView2 静默渲染。
-    let meta = fetch_silent_meta(app.clone(), &state, &url).await?;
-    emit_page_meta_updated(&app, &meta, META_SOURCE_COM);
+    // 刷新强制重新抓取：桌面浏览器 WebView2 移除后走 HTTP 元数据路径。
+    let meta = fetch_meta_via_http(&app, &state, &url).await?;
+    let src = if meta.source.is_empty() { META_SOURCE_HTTP } else { meta.source.as_str() };
+    emit_page_meta_updated(&app, &meta, src);
     Ok(ipc(Ok(meta)))
 }
 
@@ -1895,192 +1040,6 @@ fn emit_page_meta_updated_raw(
             "faviconDataUri": e.favicon_data_uri, "source": source,
         }),
     );
-}
-
-#[tauri::command]
-pub async fn browser_mute_tab(
-    state: State<'_, AppState>,
-    tab_id: String,
-    muted: bool,
-) -> Result<IpcResult<()>, CommandError> {
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.mute_tab(&tab_id, muted))).await
-}
-
-/// 事项 17 路线 A：系统媒体卡片的播放/暂停/停止 → 标签页内的媒体元素。
-///
-/// `action` 只接受 `play|pause|stop`（越界值在这里就拒绝，不下发到页面）；
-/// 元素挑选规则与 `init_script.js` 的上报口径一致。
-#[tauri::command]
-pub async fn browser_media_control_tab(
-    state: State<'_, AppState>,
-    tab_id: String,
-    action: String,
-) -> Result<IpcResult<()>, CommandError> {
-    if !matches!(action.as_str(), "play" | "pause" | "stop") {
-        return Ok(ipc(Err(AppError::InvalidInput(format!("unsupported media action: {action}")))));
-    }
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.control_media(&tab_id, &action)))
-        .await
-}
-
-#[tauri::command]
-pub async fn browser_set_color_scheme(
-    state: State<'_, AppState>,
-    color_scheme: String,
-) -> Result<IpcResult<()>, CommandError> {
-    tracing::info!(color_scheme, "browser_set_color_scheme command invoked");
-    let manager = state.browser_manager.clone();
-    serial_browser_global_cmd(move || ipc(manager.set_color_scheme_for_all(&color_scheme)))
-        .await
-        .map_err(|message| CommandError::from(AppError::Internal(message)))
-}
-
-#[tauri::command]
-pub async fn browser_set_agent_intercept(
-    state: State<'_, AppState>,
-    origins: Vec<String>,
-    enabled: bool,
-    rules: Option<Vec<AgentSiteRule>>,
-    overrides: Option<Vec<AgentSiteOverride>>,
-) -> Result<(), adl_errors::AppError> {
-    tracing::info!(
-        origin_count = origins.len(),
-        enabled,
-        rule_count = rules.as_ref().map(Vec::len).unwrap_or(0),
-        override_count = overrides.as_ref().map(Vec::len).unwrap_or(0),
-        "browser_set_agent_intercept command invoked"
-    );
-    let manager = state.browser_manager.clone();
-    serial_browser_global_cmd(move || {
-        manager.set_agent_intercept_for_all(
-            &origins,
-            enabled,
-            &rules.unwrap_or_default(),
-            &overrides.unwrap_or_default(),
-        )
-    })
-    .await
-    .map_err(AppError::Internal)?
-}
-
-#[tauri::command]
-pub async fn browser_set_zoom(
-    state: State<'_, AppState>,
-    tab_id: String,
-    zoom_factor: f64,
-) -> Result<IpcResult<()>, CommandError> {
-    tracing::info!(tab_id = %tab_id, zoom_factor = zoom_factor, "browser_set_zoom command invoked");
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.set_zoom(&tab_id, zoom_factor)))
-        .await
-}
-
-/// 等待平台侧清理真正完成后再返回。
-///
-/// CDP 与 `CookieManager` 都是异步的：命令若「发出即返回 Ok」，前端只能按
-/// “已清除”报成功，CDP 失败时就成了假承诺。这里把完成回执等回来（超时上限见
-/// `CLEANUP_TIMEOUT`，清空全局 HTTP 缓存可能耗时十几秒），把真实结果交给前端。
-async fn await_cleanup(
-    rx: std::sync::mpsc::Receiver<Result<(), String>>,
-) -> Result<IpcResult<()>, CommandError> {
-    const CLEANUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
-    let joined = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(CLEANUP_TIMEOUT))
-        .await
-        .map_err(|e| CommandError::from(anyhow::anyhow!("cleanup waiter failed: {e}")))?;
-    match joined {
-        Ok(Ok(())) => Ok(ipc::<()>(Ok(()))),
-        Ok(Err(message)) => {
-            tracing::warn!(%message, "browser cleanup reported failure");
-            Ok(ipc::<()>(Err(AppError::Internal(message))))
-        },
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Ok(ipc::<()>(Err(AppError::Timeout(
-            "browser cleanup did not report completion in time".into(),
-        )))),
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Ok(ipc::<()>(Err(
-            AppError::Internal("browser cleanup channel closed before reporting".into()),
-        ))),
-    }
-}
-
-#[tauri::command]
-pub async fn browser_clear_cookies(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<()>, CommandError> {
-    tracing::info!(tab_id = %tab_id, "browser_clear_cookies command invoked");
-    let (tx, rx) = std::sync::mpsc::channel();
-    if let Err(e) = state.browser_manager.clear_cookies_for_tab(&tab_id, tx) {
-        return Ok(ipc(Err(e)));
-    }
-    await_cleanup(rx).await
-}
-
-/// 「清除全部缓存」：清空全局 HTTP 缓存，完成后重载**该标签页**（不动其它标签）。
-#[tauri::command]
-pub async fn browser_clear_cache(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<()>, CommandError> {
-    tracing::info!(tab_id = %tab_id, "browser_clear_cache command invoked");
-    let (tx, rx) = std::sync::mpsc::channel();
-    if let Err(e) = state.browser_manager.clear_cache_for_tab(&tab_id, tx) {
-        return Ok(ipc(Err(e)));
-    }
-    await_cleanup(rx).await
-}
-
-/// 「清除本站缓存」：清该标签页当前站点的站点数据（不含 Cookie），完成后重载该标签页。
-#[tauri::command]
-pub async fn browser_clear_site_cache(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<()>, CommandError> {
-    tracing::info!(tab_id = %tab_id, "browser_clear_site_cache command invoked");
-    let (tx, rx) = std::sync::mpsc::channel();
-    if let Err(e) = state.browser_manager.clear_site_cache_for_tab(&tab_id, tx) {
-        return Ok(ipc(Err(e)));
-    }
-    await_cleanup(rx).await
-}
-
-/// 清除指定标签页**当前站点**的 Cookie（站点级；`browser_clear_cookies` 是全局），
-/// 完成后重载该标签。
-#[tauri::command]
-pub async fn browser_clear_site_cookies(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<()>, CommandError> {
-    tracing::info!(tab_id = %tab_id, "browser_clear_site_cookies command invoked");
-    let (tx, rx) = std::sync::mpsc::channel();
-    if let Err(e) = state.browser_manager.clear_site_cookies_for_tab(&tab_id, tx) {
-        return Ok(ipc(Err(e)));
-    }
-    await_cleanup(rx).await
-}
-
-/// 「强制刷新」：忽略 HTTP 缓存重新加载该标签页。
-#[tauri::command]
-pub async fn browser_hard_reload_tab(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<()>, CommandError> {
-    tracing::info!(tab_id = %tab_id, "browser_hard_reload_tab command invoked");
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.hard_reload_tab(&tab_id))).await
-}
-
-/// 为标签页打开**它自己的** DevTools 窗口（不是应用壳的）。
-#[tauri::command]
-pub async fn browser_open_devtools(
-    state: State<'_, AppState>,
-    tab_id: String,
-) -> Result<IpcResult<()>, CommandError> {
-    tracing::info!(tab_id = %tab_id, "browser_open_devtools command invoked");
-    let manager = state.browser_manager.clone();
-    serial_browser_cmd_for_tab(tab_id.clone(), move || ipc(manager.open_devtools_for_tab(&tab_id)))
-        .await
 }
 
 /// Canonical User-Agent for outbound HTTP requests that fetch favicon bytes.
@@ -2244,34 +1203,6 @@ fn to_data_uri(bytes: &[u8], content_type: &str) -> String {
     format!("data:{content_type};base64,{}", STANDARD.encode(bytes))
 }
 
-/// 解析 favicon data-URI 回填的目标缓存键。
-///
-/// 条目经 `report` 存于实际上报 URL（重定向后 ≠ 请求 URL）；键分叉（标题/favicon
-/// 事件间导航）时 `best_silent_meta` 可能把 favicon 从另一键补全，此时 `page_meta.url`
-/// 是持标题的键而 favicon 落在 `url`/上报键。data-URI 必须写回**持有该 favicon_url** 的
-/// 条目键，否则陈旧守卫 `peek(key).favicon_url != favicon_url` 会把它当陈旧下载丢弃。
-fn resolve_favicon_backfill_key(
-    svc: &PageMetaService,
-    page_meta_url: &str,
-    req_url: &str,
-    favicon: &str,
-) -> String {
-    // 候选键：返回键（= 实际缓存键）与请求键。优先取缓存中 favicon_url 匹配的键。
-    let mut candidates = Vec::with_capacity(2);
-    if !page_meta_url.is_empty() {
-        candidates.push(page_meta_url.to_string());
-    }
-    if !req_url.is_empty() && req_url != page_meta_url {
-        candidates.push(req_url.to_string());
-    }
-    for key in &candidates {
-        if svc.peek(key).is_some_and(|e| e.favicon_url == favicon) {
-            return key.clone();
-        }
-    }
-    candidates.first().cloned().unwrap_or_default()
-}
-
 /// per-URL 下载冷却窗口：缓存命中缺 data-URI 的重试（重启后 / 此前失败）若每次
 /// cache-hit 都触发下载，会对永久无法生成 data-URI 的站点反复打 CDN。窗口内不重复。
 static FAVICON_DOWNLOAD_COOLDOWN: std::sync::OnceLock<
@@ -2316,11 +1247,9 @@ fn spawn_meta_refetch(app: &tauri::AppHandle, url: String) {
     let app = app.clone();
     tokio::spawn(async move {
         let state = app.state::<AppState>();
-        match fetch_silent_meta(app.clone(), &state, &url).await {
-            Ok(meta) => {
-                let src =
-                    if meta.source.is_empty() { META_SOURCE_COM } else { meta.source.as_str() };
-                emit_page_meta_updated(&app, &meta, src);
+        let svc = state.browser_manager.page_meta_service().clone();
+        match fetch_and_store_http_meta(&app, svc, &url).await {
+            Some(meta) => {
                 tracing::debug!(
                     url = %url,
                     favicon_len = meta.favicon.len(),
@@ -2328,9 +1257,8 @@ fn spawn_meta_refetch(app: &tauri::AppHandle, url: String) {
                     "spawn_meta_refetch: favicon-less entry refetched"
                 );
             },
-            Err(e) => {
-                // 后台静默补抓失败很常见（站点拒绝/超时）；按 best-effort 降为 DEBUG。
-                tracing::debug!(url = %url, error = %e, "spawn_meta_refetch: silent refetch failed");
+            None => {
+                tracing::debug!(url = %url, "spawn_meta_refetch: HTTP refetch returned no metadata");
             },
         }
     });
@@ -2647,76 +1575,6 @@ mod html_meta_tests {
 }
 
 #[cfg(test)]
-mod initial_size_tests {
-    use super::*;
-
-    #[test]
-    fn initial_webview_size_defaults_and_clamps() {
-        assert_eq!(initial_webview_size(None), (800.0, 600.0));
-        assert_eq!(
-            initial_webview_size(Some(InitialSize { width: 1024.0, height: 768.0 })),
-            (1024.0, 768.0)
-        );
-        assert_eq!(
-            initial_webview_size(Some(InitialSize { width: 0.0, height: -5.0 })),
-            (1.0, 1.0)
-        );
-        assert_eq!(
-            initial_webview_size(Some(InitialSize { width: 50_000.0, height: 50_000.0 })),
-            (10_000.0, 10_000.0)
-        );
-    }
-}
-
-#[cfg(test)]
-mod silent_url_tests {
-    use super::*;
-
-    #[test]
-    fn rejects_drive_letter_pseudo_hosts() {
-        assert!(!silent_fetch_url_allowed("https://c/Users/31432/AppData/Local/Temp/x.html"));
-        assert!(!silent_fetch_url_allowed("http://AGENTS"));
-        assert!(!silent_fetch_url_allowed("file:///C:/x.html"));
-        assert!(!silent_fetch_url_allowed("about:blank"));
-    }
-
-    #[test]
-    fn accepts_public_and_loopback_hosts() {
-        // agents.md 是真域名（扩展名检查不得作用于 host）。
-        assert!(silent_fetch_url_allowed("https://agents.md/"));
-        assert!(silent_fetch_url_allowed("http://AGENTS.md/"));
-        assert!(silent_fetch_url_allowed("https://www.bilibili.com/video"));
-        assert!(silent_fetch_url_allowed("http://127.0.0.1:3080/"));
-        assert!(silent_fetch_url_allowed("http://localhost:5173/"));
-        assert!(silent_fetch_url_allowed("http://[::1]:3080/"));
-    }
-
-    #[test]
-    fn rejects_search_and_challenge_pages() {
-        assert!(!silent_fetch_url_allowed("https://www.google.com/search?q=secret"));
-        assert!(!silent_fetch_url_allowed("https://www.google.com/sorry/index"));
-        assert!(!silent_fetch_url_allowed("https://www.bing.com/search?q=secret"));
-        assert!(!silent_fetch_url_allowed("https://cn.bing.com/search?q=secret"));
-        assert!(!silent_fetch_url_allowed("https://duckduckgo.com/?q=secret"));
-        assert!(!silent_fetch_url_allowed("https://www.baidu.com/s?wd=secret"));
-        assert!(silent_fetch_url_allowed("https://www.google.com/about"));
-    }
-
-    #[test]
-    fn rejects_download_targets() {
-        // 安装包/压缩包等下载目标不是元数据页面，静默抓取会触发取消下载（事项 9）。
-        assert!(!silent_fetch_url_allowed(
-            "https://autopatchcn.bhsr.com/client/4.5.0/launcher/StarRail_setup_1.18.0.380.exe"
-        ));
-        assert!(!silent_fetch_url_allowed("https://example.com/archive.zip"));
-        // 仅扩展名命中；`/download/` 等路径可能是正常页面，不跳过（避免元数据缺失）。
-        assert!(silent_fetch_url_allowed("https://example.com/download/firefox"));
-        // 正常页面不受影响。
-        assert!(silent_fetch_url_allowed("https://example.com/article"));
-    }
-}
-
-#[cfg(test)]
 mod favicon_data_uri_tests {
     use super::*;
 
@@ -2846,18 +1704,7 @@ mod page_meta_service_cmd_tests {
 #[cfg(test)]
 mod silent_meta_tests {
     use super::*;
-    use adl_browser::{SiteMetaCacheEntry, SiteMetaCacheStore};
-
-    /// 构造一个内存空缓存的 PageMetaService（隔离于真实磁盘存储，使用临时目录）。
-    /// 目录名加入 `create_id` 唯一后缀：tests 并行时若复用同一目录会互相删建导致
-    /// 磁盘竞争（Store::open 在目录被并发删除时失败）。
-    fn empty_svc() -> PageMetaService {
-        let dir = std::env::temp_dir()
-            .join(format!("adl-silent-meta-test-{}", adl_types::create_id("sm")));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        PageMetaService::new(SiteMetaCacheStore::open(&dir).unwrap())
-    }
+    use adl_browser::SiteMetaCacheEntry;
 
     #[test]
     fn silent_title_ok_rejects_unsafe_and_placeholder() {
@@ -2873,149 +1720,6 @@ mod silent_meta_tests {
     fn silent_title_ok_accepts_real_title() {
         assert!(silent_title_ok("哔哩哔哩 (゜-゜)つロ 干杯~", "https://www.bilibili.com/"));
         assert!(silent_title_ok("真实的标题", "https://a.com/"));
-    }
-
-    #[test]
-    fn silent_converged_requires_title_and_favicon() {
-        let url = "https://a.com/";
-        assert!(silent_converged("真实标题", url, "https://a.com/favicon.ico"));
-        assert!(!silent_converged("真实标题", url, ""));
-        assert!(!silent_converged("", url, "https://a.com/favicon.ico"));
-        assert!(!silent_converged("a.com", url, "https://a.com/favicon.ico"));
-    }
-
-    #[test]
-    fn page_meta_from_entry_sets_com_source_when_title_present() {
-        let e = SiteMetaCacheEntry {
-            title: "标题".into(),
-            title_source: META_SOURCE_COM.into(),
-            favicon_url: "https://a.com/favicon.ico".into(),
-            favicon_data_uri: String::new(),
-            fetched_at: 0,
-            last_ok_at: 0,
-            next_retry_at: 0,
-            fail_count: 0,
-        };
-        let meta = page_meta_from_entry(e, "https://a.com/");
-        assert_eq!(meta.title, "标题");
-        assert_eq!(meta.favicon, "https://a.com/favicon.ico");
-        assert_eq!(meta.source, META_SOURCE_COM);
-        assert_eq!(meta.url, "https://a.com/");
-    }
-
-    #[test]
-    fn page_meta_from_entry_empty_title_loses_source() {
-        let e = SiteMetaCacheEntry {
-            title: String::new(),
-            title_source: META_SOURCE_COM.into(),
-            favicon_url: String::new(),
-            favicon_data_uri: String::new(),
-            fetched_at: 0,
-            last_ok_at: 0,
-            next_retry_at: 0,
-            fail_count: 0,
-        };
-        let meta = page_meta_from_entry(e, "https://a.com/");
-        assert!(meta.title.is_empty());
-        assert!(meta.source.is_empty());
-        assert_eq!(meta.url, "https://a.com/");
-    }
-
-    #[tokio::test]
-    async fn best_silent_meta_falls_back_to_empty_when_no_cache() {
-        let svc = empty_svc();
-        let meta = best_silent_meta(&svc, "https://nope.example/", None);
-        assert!(meta.title.is_empty());
-        assert!(meta.favicon.is_empty());
-        assert_eq!(meta.url, "https://nope.example/");
-    }
-
-    #[tokio::test]
-    async fn report_then_best_returns_partial_com_meta() {
-        let svc = empty_svc();
-        // 只上报标题（无 favicon）→ 部分元数据，来源应为 COM
-        svc.report("https://a.example/", "标题", "", META_SOURCE_COM).await.unwrap();
-        let meta = best_silent_meta(&svc, "https://a.example/", None);
-        assert_eq!(meta.title, "标题");
-        assert!(meta.favicon.is_empty());
-        assert_eq!(meta.source, META_SOURCE_COM);
-    }
-
-    #[tokio::test]
-    async fn best_silent_meta_probes_reported_key_before_request_key() {
-        // L1：重定向后条目存于上报 URL（最终 URL）下；请求键/上报键均有条目时
-        // 必须优先返回上报键（探测顺序为上报键优先）。
-        let svc = empty_svc();
-        svc.report(
-            "https://final.example/page",
-            "重定向后标题",
-            "https://cdn.example/icon.ico",
-            META_SOURCE_COM,
-        )
-        .await
-        .unwrap();
-        // 请求键也存在条目（旧缓存或并发写入）→ 用于证明上报键被优先探测。
-        svc.report("https://request.example/", "请求键标题", "", META_SOURCE_COM).await.unwrap();
-        let meta =
-            best_silent_meta(&svc, "https://request.example/", Some("https://final.example/page"));
-        assert_eq!(meta.title, "重定向后标题", "上报键条目必须优先于请求键条目");
-        assert_eq!(meta.url, "https://final.example/page", "返回值应携带实际缓存键");
-    }
-
-    #[tokio::test]
-    async fn best_silent_meta_merges_missing_fields_across_key_fork() {
-        // 键分叉兜底：标题事件与 favicon 事件间发生导航 → 上报键仅有 favicon、请求键仅有标题，
-        // 命中条目缺失字段须从另一键条目补全，而非返回仅 favicon 无标题的部分 meta。
-        let svc = empty_svc();
-        svc.report("https://b.example/", "", "https://cdn.example/b.ico", META_SOURCE_COM)
-            .await
-            .unwrap();
-        svc.report("https://a.example/", "页面标题", "", META_SOURCE_COM).await.unwrap();
-        let meta = best_silent_meta(&svc, "https://a.example/", Some("https://b.example/"));
-        assert_eq!(meta.title, "页面标题", "上报键缺标题应从请求键条目补全");
-        assert_eq!(meta.favicon, "https://cdn.example/b.ico");
-        // 反向分叉：上报键有标题、请求键有图标 → 同样互补。
-        let svc2 = empty_svc();
-        svc2.report("https://b.example/", "页面标题", "", META_SOURCE_COM).await.unwrap();
-        svc2.report("https://a.example/", "", "https://cdn.example/a.ico", META_SOURCE_COM)
-            .await
-            .unwrap();
-        let meta2 = best_silent_meta(&svc2, "https://a.example/", Some("https://b.example/"));
-        assert_eq!(meta2.title, "页面标题");
-        assert_eq!(meta2.favicon, "https://cdn.example/a.ico", "上报键缺图标应从请求键条目补全");
-    }
-
-    #[tokio::test]
-    async fn resolve_backfill_key_targets_favicon_holding_entry_across_fork() {
-        // F1 回归：键分叉（标题在 b、favicon 在 a）时，data-URI 回填必须写回持有
-        // favicon_url 的条目键，否则陈旧守卫会把它当陈旧下载丢弃，防盗链站点长期兜底图标。
-        let svc = empty_svc();
-        svc.report("https://b.example/", "页面标题", "", META_SOURCE_COM).await.unwrap();
-        svc.report("https://a.example/", "", "https://cdn.example/a.ico", META_SOURCE_COM)
-            .await
-            .unwrap();
-        // best_silent_meta 返回的 url 是持标题键（b），但 favicon 在请求键（a）。
-        let meta = best_silent_meta(&svc, "https://a.example/", Some("https://b.example/"));
-        assert_eq!(meta.url, "https://b.example/");
-        assert_eq!(meta.favicon, "https://cdn.example/a.ico");
-        let key =
-            resolve_favicon_backfill_key(&svc, &meta.url, "https://a.example/", &meta.favicon);
-        // 必须解析到持 favicon 的键 a，使陈旧守卫通过（a 条目 favicon_url == favicon）。
-        assert_eq!(key, "https://a.example/");
-        assert!(svc.peek(&key).is_some_and(|e| e.favicon_url == meta.favicon));
-    }
-
-    #[test]
-    fn resolve_backfill_key_falls_back_to_page_meta_url_when_no_match() {
-        // 无分叉（favicon 与标题同键）时解析结果等于 page_meta.url。
-        let svc = empty_svc();
-        let key = resolve_favicon_backfill_key(
-            &svc,
-            "https://x.example/",
-            "https://x.example/",
-            "https://cdn.example/x.ico",
-        );
-        assert_eq!(key, "https://x.example/");
     }
 
     #[test]
@@ -3137,124 +1841,6 @@ mod silent_meta_tests {
         );
         assert_eq!(url_origin("file:///C:/a.html"), None);
         assert_eq!(url_origin("about:blank"), None);
-    }
-
-    #[tokio::test]
-    async fn backfill_request_meta_writes_request_key_alias() {
-        // 重定向分叉：poll 把条目写在上报键（final），fetch 结束后按请求键（request）
-        // 回写别名——使 warmup/get 的请求键 peek 能命中，消除每次启动重抓。
-        let svc = empty_svc();
-        // 模拟 poll 阶段已写入上报键
-        svc.report(
-            "https://final.example/page",
-            "跳转后标题",
-            "https://cdn.example/i.ico",
-            META_SOURCE_COM,
-        )
-        .await
-        .unwrap();
-        let meta = PageMeta {
-            title: "跳转后标题".into(),
-            favicon: "https://cdn.example/i.ico".into(),
-            favicon_data_uri: String::new(),
-            url: "https://final.example/page".into(),
-            source: META_SOURCE_COM.into(),
-        };
-        backfill_request_meta(&svc, "https://request.example/", &meta).await;
-        let entry = svc.peek("https://request.example/").expect("请求键应有别名条目");
-        assert_eq!(entry.title, "跳转后标题");
-        assert_eq!(entry.favicon_url, "https://cdn.example/i.ico");
-        assert!(silent_cache_hit(&entry, "https://request.example/"), "别名条目应计为有效缓存");
-    }
-
-    #[tokio::test]
-    async fn backfill_request_meta_empty_writes_tombstone() {
-        // 抓取全空 → 请求键落墓碑（fail_count+1、退避），重启后不再重抓。
-        let svc = empty_svc();
-        let meta = PageMeta {
-            title: String::new(),
-            favicon: String::new(),
-            favicon_data_uri: String::new(),
-            url: "https://fail.example/".into(),
-            source: String::new(),
-        };
-        backfill_request_meta(&svc, "https://fail.example/", &meta).await;
-        let entry = svc.peek("https://fail.example/").expect("失败应落墓碑");
-        assert_eq!(entry.fail_count, 1);
-        assert!(entry.next_retry_at > 0);
-        assert!(silent_backoff_active(&entry, entry.fetched_at + 1));
-    }
-
-    #[tokio::test]
-    async fn poll_converges_on_reported_url_after_redirect() {
-        // L1 回归：请求 URL 与上报 URL 不同（重定向）时，poll 必须用上报键收敛，
-        // 否则空转至总体超时后返回空 meta。
-        let svc = empty_svc();
-        let req_url = "https://request.example/";
-        let final_url = "https://final.example/page";
-        let (tx, mut rx) =
-            tokio::sync::mpsc::unbounded_channel::<(String, String, String, String)>();
-        // 上报键 = final_url（WebView2 sender.Source()），请求键 = req_url。
-        tx.send((
-            "tab".into(),
-            final_url.into(),
-            "重定向后标题".into(),
-            "https://cdn.example/icon.ico".into(),
-        ))
-        .unwrap();
-        drop(tx);
-        let meta = wait_for_silent_meta(&mut rx, &svc, req_url).await;
-        assert_eq!(meta.title, "重定向后标题", "重定向后应从上报键收敛而非返回空");
-        assert_eq!(meta.url, final_url);
-    }
-
-    #[tokio::test]
-    async fn channel_close_returns_best_partial_meta() {
-        let svc = empty_svc();
-        let (tx, mut rx) =
-            tokio::sync::mpsc::unbounded_channel::<(String, String, String, String)>();
-        tx.send(("tab".into(), "https://p.example/".into(), "标题".into(), String::new())).unwrap();
-        drop(tx); // 关闭 channel → poll 走 Ok(None) 分支返回已得部分
-        let meta = wait_for_silent_meta(&mut rx, &svc, "https://p.example/").await;
-        assert_eq!(meta.title, "标题");
-        assert!(meta.favicon.is_empty());
-        assert_eq!(meta.source, META_SOURCE_COM);
-        assert_eq!(meta.url, "https://p.example/");
-    }
-
-    // 回归测试（2026-08-29 恢复）：部分元数据到达一次后 channel 保持静默（不关闭、
-    // 不再发数据），`poll_silent_meta` 应自首个有效起等待 ≥ `partial_ms` 后提前返回
-    // 当前部分结果，而非空转直到外层 6s 总体超时。此行为曾未实现导致测试挂死（后已
-    // 在 Err(idle) 分支实现提前返回）；用 tokio::time::timeout 兜底防 CI 挂起。
-    // 注入短时长：round_ms=20ms / partial_ms=100ms，使时序路径确定且毫秒级完成。
-    #[tokio::test]
-    async fn partial_meta_pre_returns_even_when_channel_goes_silent() {
-        let svc = empty_svc();
-        let url = "https://silent-partial.example/";
-        let (tx, mut rx) =
-            tokio::sync::mpsc::unbounded_channel::<(String, String, String, String)>();
-        // 只上报标题（无 favicon）→ 部分元数据；tx 保持存活 → channel 静默但不关闭。
-        tx.send(("tab".into(), url.into(), "部分标题".into(), String::new())).unwrap();
-
-        let d = SilentPollDurations { round_ms: 20, partial_ms: 100 };
-        let start = std::time::Instant::now();
-        let meta = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            poll_silent_meta(&mut rx, &svc, url, d),
-        )
-        .await
-        .expect("poll_silent_meta should return well before the timeout (no hang)");
-        let elapsed = start.elapsed();
-
-        // 应在约 `partial_ms` 处（而非 6s 总体超时）提前返回。
-        assert!(
-            elapsed < std::time::Duration::from_millis(1000),
-            "partial pre-return too slow (would wait until 6s timeout): {elapsed:?}"
-        );
-        assert_eq!(meta.title, "部分标题");
-        assert!(meta.favicon.is_empty());
-        assert_eq!(meta.source, META_SOURCE_COM);
-        assert_eq!(meta.url, url);
     }
 
     /// 构造一个 SiteMetaCacheEntry 便于断言 `silent_cache_hit`。

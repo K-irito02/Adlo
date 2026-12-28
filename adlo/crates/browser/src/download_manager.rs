@@ -8,12 +8,6 @@ use chrono::Utc;
 use serde::Serialize;
 use uuid::Uuid;
 
-#[cfg(windows)]
-use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_DOWNLOAD_STATE, COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
-    COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
-};
-
 use adl_errors::AppError;
 use adl_storage::Database;
 use tauri::Emitter;
@@ -24,28 +18,9 @@ use super::download_types::{
     DownloadStatus, ResumeMode,
 };
 
-/// The native WebView2 download operation handle. Only available on Windows.
-/// On other platforms downloads are not handled natively, so this is `()`.
-#[cfg(windows)]
-type DownloadOp = webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2DownloadOperation;
-#[cfg(not(windows))]
-type DownloadOp = ();
-
-/// WebView2 download operations are agile (IAgileObject) and safe to use across
-/// threads, but `windows`'s `IUnknown` wrapper is not auto `Send`/`Sync`. Wrap it
-/// and assert the (sound, per WebView2 docs) thread-safety so we can store it in a
-/// shared map.
-#[cfg(windows)]
-struct AgileDownloadOp(DownloadOp);
-#[cfg(windows)]
-unsafe impl Send for AgileDownloadOp {}
-#[cfg(windows)]
-unsafe impl Sync for AgileDownloadOp {}
-
-/// Current state of the native WebView2 download operation. WebView2 has no
-/// `CanPause()` API, so we query `State()` to determine whether a download can
-/// actually be paused (only `InProgress` can be) and to detect the race where a
-/// fast transfer completes between a user's pause click and the native call.
+/// Current state of a native browser download operation. After the desktop
+/// WebView2 removal (ADR-0071) no native operation exists, so queries return
+/// `Unknown`; the enum stays as the shared shape for CEF download parity.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum NativeDownloadState {
     /// The download is actively receiving bytes and can be paused.
@@ -54,32 +29,8 @@ pub enum NativeDownloadState {
     Interrupted,
     /// The download has fully completed at the byte level.
     Completed,
-    /// No native operation is captured, or `State()` could not be queried.
+    /// No native operation is captured, or its state could not be queried.
     Unknown,
-}
-
-/// Query a raw native WebView2 download operation's current state. Shared by
-/// `native_operation_state` (a `CanPause()`-equivalent check before pausing) and
-/// `register_operation` (to avoid overwriting a live operation with a
-/// silent-webview duplicate).
-#[cfg(windows)]
-fn query_operation_state(op: &DownloadOp) -> NativeDownloadState {
-    let mut state = COREWEBVIEW2_DOWNLOAD_STATE(0);
-    match unsafe { op.State(&mut state) } {
-        Ok(()) => match state {
-            s if s == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => NativeDownloadState::Completed,
-            s if s == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED => NativeDownloadState::Interrupted,
-            s if s == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS => NativeDownloadState::InProgress,
-            _ => NativeDownloadState::Unknown,
-        },
-        Err(e) => {
-            tracing::warn!(
-                error = %e,
-                "[ADL-DL] query_operation_state: State() query failed"
-            );
-            NativeDownloadState::Unknown
-        },
-    }
 }
 
 /// Remove orphaned WebView2 staging files (`{GUID}.tmp`) that the browser
@@ -210,13 +161,6 @@ pub struct DownloadManager {
     db: Database,
     settings: Arc<Mutex<DownloadSettings>>,
     active_downloads: Arc<Mutex<HashMap<String, DownloadProgress>>>,
-    /// Maps a download URL to the live native WebView2 download operation so we
-    /// can actually pause/resume/cancel it. Without this, pause/resume/cancel
-    /// only flip a DB flag while the native engine keeps downloading.
-    #[cfg(windows)]
-    operations: Arc<Mutex<HashMap<String, AgileDownloadOp>>>,
-    #[cfg(not(windows))]
-    operations: Arc<Mutex<HashMap<String, DownloadOp>>>,
     /// Cached per-URL resumability (server supports HTTP Range requests), probed
     /// on the progress-monitor thread so `pause_download` can decide without a
     /// blocking network call. A download whose server does not support Range
@@ -272,7 +216,6 @@ impl DownloadManager {
             db,
             settings: Arc::new(Mutex::new(settings)),
             active_downloads: Arc::new(Mutex::new(HashMap::new())),
-            operations: Arc::new(Mutex::new(HashMap::new())),
             resumability: Arc::new(Mutex::new(HashMap::new())),
             resume_timestamps: Arc::new(Mutex::new(HashMap::new())),
             non_resumable_restarting: Arc::new(Mutex::new(std::collections::HashSet::new())),
@@ -762,76 +705,10 @@ impl DownloadManager {
         Ok(())
     }
 
-    /// Register the live native download operation so it can later be paused /
-    /// resumed / canceled. Keyed by the download URL.
-    #[cfg(windows)]
-    pub fn register_operation(&self, url: &str, op: DownloadOp) {
-        if let Ok(mut m) = self.operations.lock() {
-            // Never replace a still-downloading operation. The metadata-preload
-            // "silent webview" also fires DownloadStarting for the same URL, and
-            // its (cancelled) operation would otherwise overwrite the real
-            // download's handle — leaving pause/resume/cancel pointing at a dead
-            // operation that always reports INTERRUPTED.
-            if let Some(existing) = m.get(url) {
-                if query_operation_state(&existing.0) == NativeDownloadState::InProgress {
-                    tracing::debug!(
-                        url = url,
-                        "[ADL-DL] register_operation: keeping existing IN_PROGRESS operation (silent/duplicate DownloadStarting ignored)"
-                    );
-                    return;
-                }
-            }
-            m.insert(url.to_string(), AgileDownloadOp(op));
-            tracing::debug!(
-                url = url,
-                "[ADL-DL] register_operation: captured native download operation for pause/resume/cancel"
-            );
-        }
-    }
-
-    /// No-op on non-Windows platforms.
-    #[cfg(not(windows))]
-    pub fn register_operation(&self, _url: &str, _op: ()) {}
-
-    /// Take a clone of the live native download operation for a URL, if captured.
-    #[cfg(windows)]
-    pub fn get_operation(&self, url: &str) -> Option<DownloadOp> {
-        self.operations.lock().ok().and_then(|m| m.get(url).map(|o| o.0.clone()))
-    }
-
-    /// No-op on non-Windows platforms.
-    #[cfg(not(windows))]
-    pub fn get_operation(&self, _url: &str) -> Option<()> {
-        None
-    }
-
-    /// Drop the native operation handle (e.g. once the download finished/canceled).
-    #[cfg(windows)]
-    pub fn remove_operation(&self, url: &str) {
-        if let Ok(mut m) = self.operations.lock() {
-            m.remove(url);
-        }
-    }
-
-    /// No-op on non-Windows platforms.
-    #[cfg(not(windows))]
+    /// Drop the native operation handle (no-op after WebView2 removal).
     pub fn remove_operation(&self, _url: &str) {}
 
-    /// Query the live native WebView2 download operation's current state.
-    ///
-    /// Used as a `CanPause()`-equivalent check before pausing (only `InProgress`
-    /// downloads can be paused) and to verify a "finished" event really reflects
-    /// a completed transfer before flipping a paused/canceled record.
-    #[cfg(windows)]
-    pub fn native_operation_state(&self, url: &str) -> NativeDownloadState {
-        let Some(op) = self.get_operation(url) else {
-            return NativeDownloadState::Unknown;
-        };
-        query_operation_state(&op)
-    }
-
-    /// No native operation exists on non-Windows platforms.
-    #[cfg(not(windows))]
+    /// No native WebView2 operation exists after the WebView2 removal.
     pub fn native_operation_state(&self, _url: &str) -> NativeDownloadState {
         NativeDownloadState::Unknown
     }
@@ -1382,8 +1259,8 @@ impl DownloadManager {
 
         let url = record.url.clone();
 
-        // Check if native operation handle exists
-        let has_native_op = self.get_operation(&url).is_some();
+        // Native WebView2 operations no longer exist after the WebView2 removal.
+        let has_native_op = false;
         tracing::debug!(
             id = %id,
             url = %url,
@@ -1457,12 +1334,6 @@ impl DownloadManager {
             )
             .map_err(|e| format!("Failed to pause download: {}", e))?;
 
-            // Cancel the native WebView2 download
-            #[cfg(windows)]
-            if let Some(op) = self.get_operation(&url) {
-                let _ = unsafe { op.Cancel() };
-            }
-
             // Remove the .crdownload temp file
             let crdownload_path = format!("{}.crdownload", record.file_path);
             let _ = std::fs::remove_file(&crdownload_path);
@@ -1505,52 +1376,9 @@ impl DownloadManager {
         )
         .map_err(|e| format!("Failed to pause download: {}", e))?;
 
-        // Now pause the native WebView2 download (fast path). On failure, revert
-        // the DB status so the record doesn't stay "paused" falsely.
-        #[cfg(windows)]
-        {
-            match self.get_operation(&url) {
-                Some(op) => match unsafe { op.Pause() } {
-                    Ok(()) => {
-                        tracing::debug!(
-                            id = %id,
-                            url = %url,
-                            "[ADL-DL] pause_download: native WebView2 download PAUSED"
-                        );
-                    },
-                    Err(e) => {
-                        let code = e.code();
-                        let hresult = code.0 as u32;
-                        tracing::warn!(
-                            id = %id,
-                            url = %url,
-                            error = %e,
-                            hresult = format!("0x{hresult:08X}"),
-                            "[ADL-DL] pause_download: native Pause() failed, reverting DB status"
-                        );
-                        let _ = conn.execute(
-                            "UPDATE download_history SET status = ?1, interrupt_reason = NULL WHERE id = ?2",
-                            rusqlite::params![DownloadStatus::InProgress.as_str(), id],
-                        );
-                        return Err(format!("Failed to pause native download: 0x{hresult:08X}"));
-                    },
-                },
-                None => {
-                    tracing::warn!(
-                        id = %id,
-                        url = %url,
-                        "[ADL-DL] pause_download: no native download operation captured; reverting DB status"
-                    );
-                    let _ = conn.execute(
-                        "UPDATE download_history SET status = ?1, interrupt_reason = NULL WHERE id = ?2",
-                        rusqlite::params![DownloadStatus::InProgress.as_str(), id],
-                    );
-                    return Err("No native download operation captured; cannot pause".to_string());
-                },
-            }
-        }
-
-        // Native Pause() succeeded. Double-check the native state again: a very
+        // No native WebView2 operation exists after the WebView2 removal; the
+        // DB status above is the pause record until CEF download parity lands.
+        // Double-check the native state again: a very
         // fast transfer can finish between the state check above and Pause()
         // returning Ok, in which case WebView2 still reports Completed — reflect
         // that truth instead of lying with "paused".
@@ -1605,8 +1433,8 @@ impl DownloadManager {
             ));
         }
 
-        // Check native operation handle availability
-        let has_native_op = self.get_operation(&url).is_some();
+        // Native WebView2 operations no longer exist after the WebView2 removal.
+        let has_native_op = false;
         let native_state = self.native_operation_state(&url);
         tracing::debug!(
             id = %id,
@@ -1711,69 +1539,6 @@ impl DownloadManager {
                 "Download cannot be resumed — the server may not support range requests, or the download was cancelled"
                     .to_string(),
             );
-        }
-
-        // Try WebView2's native Resume() first (fast path)
-        #[cfg(windows)]
-        {
-            match self.get_operation(&url) {
-                Some(op) => {
-                    tracing::info!(
-                        id = %id,
-                        url = %url,
-                        "[ADL-DL] resume_download: calling native WebView2 op.Resume()..."
-                    );
-                    match unsafe { op.Resume() } {
-                        Ok(()) => {
-                            tracing::info!(
-                                id = %id,
-                                url = %url,
-                                "[ADL-DL] resume_download: native WebView2 download RESUMED successfully — recording resume timestamp"
-                            );
-                            // Record resume timestamp so handle_download_finished
-                            // can detect post-resume failures within the 5-second window.
-                            self.record_resume(id);
-                            // auto_resume_count only counts *automatic* recoveries
-                            // of interrupted downloads; a user-initiated
-                            // pause/resume cycle must not consume the limit.
-                            let new_auto_resume_count = if user_paused {
-                                record.auto_resume_count
-                            } else {
-                                record.auto_resume_count + 1
-                            };
-                            {
-                                let conn = self.db.conn().map_err(|e| e.to_string())?;
-                                conn.execute(
-                                "UPDATE download_history SET auto_resume_count = ?1, status = ?2, interrupt_reason = NULL WHERE id = ?3",
-                                rusqlite::params![new_auto_resume_count as i64, DownloadStatus::InProgress.as_str(), id],
-                            )
-                            .map_err(|e| format!("Failed to resume download: {}", e))?;
-                            }
-                            return Ok(());
-                        },
-                        Err(e) => {
-                            let code = e.code();
-                            let hresult = code.0 as u32;
-                            tracing::warn!(
-                                id = %id,
-                                url = %url,
-                                error = %e,
-                                hresult = format!("0x{hresult:08X}"),
-                                "[ADL-DL] resume_download: native Resume() FAILED — falling through to HTTP Range resume"
-                            );
-                            // Fall through to HTTP Range-based resume
-                        },
-                    }
-                },
-                None => {
-                    tracing::warn!(
-                        id = %id,
-                        url = %url,
-                        "[ADL-DL] resume_download: NO native download operation captured (handle may have been dropped by WebView2); falling through to HTTP Range resume"
-                    );
-                    // Fall through to HTTP Range-based resume
-                },
-            }
         }
 
         // HTTP Range-based resume (Chrome/Edge fallback)
@@ -1979,27 +1744,7 @@ impl DownloadManager {
         )
         .map_err(|e| format!("Failed to cancel download: {}", e))?;
 
-        // Actually cancel the native WebView2 download, then drop the handle.
-        #[cfg(windows)]
-        {
-            if let Some(op) = self.get_operation(&url) {
-                if let Err(e) = unsafe { op.Cancel() } {
-                    tracing::warn!(
-                        id = %id,
-                        url = %url,
-                        error = %e,
-                        "[ADL-DL] cancel_download: native Cancel() failed"
-                    );
-                } else {
-                    tracing::debug!(
-                        id = %id,
-                        url = %url,
-                        "[ADL-DL] cancel_download: native WebView2 download CANCELED"
-                    );
-                }
-            }
-            self.remove_operation(&url);
-        }
+        self.remove_operation(&url);
 
         self.active_downloads
             .lock()

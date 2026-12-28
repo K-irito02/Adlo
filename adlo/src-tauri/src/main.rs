@@ -22,12 +22,8 @@ mod file_drop;
 mod setup;
 mod single_instance;
 mod state;
-#[allow(dead_code)]
-mod tauri_webview_handle;
 mod update_stage;
 mod webview2_args;
-#[allow(dead_code)]
-mod webview_event_bridge;
 mod window_shape;
 
 /// 发布构建的诊断开关（默认关闭）。

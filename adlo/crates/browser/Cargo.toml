@@ -30,8 +30,3 @@ tauri-plugin-dialog.workspace = true
 
 [dev-dependencies]
 adl-migration = { path = "../migration" }
-
-[target.'cfg(windows)'.dependencies]
-webview2-com = "0.38"
-windows = "0.61"
-windows-core = "0.61"
