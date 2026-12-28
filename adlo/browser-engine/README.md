@@ -23,6 +23,10 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
   RSA/ECDSA verifier, unpacked to `<profile>/extensions/<id>` (with the CRX
   public key injected into `manifest.json`), registered in the session registry
   and passed to CEF via `--load-extension` on the browser command line.
+- CEF `DisplayHandler` forwards main-frame address changes and page titles;
+  `LoadHandler` forwards loading state; `Back` / `Forward` / `Reload` / `Stop` /
+  `FocusTab` drive the real CEF browser, and `CefSession::pump` syncs
+  `can_go_back` / `can_go_forward` into `TabSnapshot` updates.
 - CEF `DownloadHandler` keeps page downloads under
   `<profile>/opencode-page-downloads/file_<n>_<name>` (5 MiB cap, too-large
   downloads canceled), emits `download` wire events (`pending` / `completed` /

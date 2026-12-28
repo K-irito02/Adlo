@@ -27,12 +27,17 @@ pub struct TabModel {
     pub agent_driven: bool,
     pub loading: bool,
     pub muted: bool,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
 }
 
-/// Tab-scoped events emitted by the CEF render/load/lifespan callbacks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Tab-scoped events emitted by the CEF render/load/display/lifespan callbacks.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TabEvent {
     Loading(bool),
+    Title(String),
+    Address(String),
+    History { can_go_back: bool, can_go_forward: bool },
     Closed,
 }
 
@@ -43,8 +48,8 @@ impl TabModel {
             url: self.url.clone(),
             title: self.title.clone(),
             loading: self.loading,
-            can_go_back: false,
-            can_go_forward: false,
+            can_go_back: self.can_go_back,
+            can_go_forward: self.can_go_forward,
             zoom: self.zoom,
             cursor: CursorKind::Default,
             load_error: None,
@@ -102,6 +107,8 @@ impl EngineState {
                     agent_driven,
                     loading: false,
                     muted: false,
+                    can_go_back: false,
+                    can_go_forward: false,
                 };
                 push_msg(&mut out, &EngineMsg::TabUpdate { tab: tab.snapshot() });
                 self.tabs.insert(tab_id, tab);
@@ -256,6 +263,31 @@ impl EngineState {
                     }
                 }
             },
+            TabEvent::Title(title) => {
+                if let Some(tab) = self.tabs.get_mut(&tab_id) {
+                    if tab.title != title {
+                        tab.title = title;
+                        push_msg(&mut out, &EngineMsg::TabUpdate { tab: tab.snapshot() });
+                    }
+                }
+            },
+            TabEvent::Address(url) => {
+                if let Some(tab) = self.tabs.get_mut(&tab_id) {
+                    if tab.url != url {
+                        tab.url = url;
+                        push_msg(&mut out, &EngineMsg::TabUpdate { tab: tab.snapshot() });
+                    }
+                }
+            },
+            TabEvent::History { can_go_back, can_go_forward } => {
+                if let Some(tab) = self.tabs.get_mut(&tab_id) {
+                    if tab.can_go_back != can_go_back || tab.can_go_forward != can_go_forward {
+                        tab.can_go_back = can_go_back;
+                        tab.can_go_forward = can_go_forward;
+                        push_msg(&mut out, &EngineMsg::TabUpdate { tab: tab.snapshot() });
+                    }
+                }
+            },
             TabEvent::Closed => {
                 if self.tabs.remove(&tab_id).is_some() {
                     push_msg(&mut out, &EngineMsg::TabClosed { tab_id });
@@ -382,6 +414,32 @@ mod tests {
             .handle_line(r#"{"type":"set_audio_muted","tab_id":99,"muted":true}"#, info())
             .unwrap();
         assert!(lines.is_empty());
+    }
+
+    #[test]
+    fn apply_tab_event_updates_title_address_and_history_snapshot() {
+        let mut state = EngineState::new();
+        let _ = state
+            .handle_line(
+                r#"{"type":"open_tab","tab_id":4,"url":"https://a.test","width_pt":800,"height_pt":600,"scale":1.0,"focused":true}"#,
+                info(),
+            )
+            .unwrap();
+        let lines = state.apply_tab_event(4, TabEvent::Title("Page A".into()));
+        assert_eq!(decode(&lines[0])["tab"]["title"], "Page A");
+        assert!(state.apply_tab_event(4, TabEvent::Title("Page A".into())).is_empty());
+        let lines = state.apply_tab_event(4, TabEvent::Address("https://b.test/".into()));
+        assert_eq!(decode(&lines[0])["tab"]["url"], "https://b.test/");
+        let lines = state
+            .apply_tab_event(4, TabEvent::History { can_go_back: true, can_go_forward: false });
+        assert_eq!(decode(&lines[0])["tab"]["can_go_back"], true);
+        assert!(state.tabs[&4].can_go_back);
+        assert!(
+            state
+                .apply_tab_event(4, TabEvent::History { can_go_back: true, can_go_forward: false })
+                .is_empty()
+        );
+        assert!(state.apply_tab_event(99, TabEvent::Title("missing".into())).is_empty());
     }
 
     #[test]

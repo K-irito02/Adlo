@@ -24,7 +24,10 @@ pub struct BrowserState {
     pub height: u32,
     pub pixels: Option<Pixels>,
     pub tab_url: String,
+    pub tab_title: String,
     pub tab_loading: bool,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
     pub last_shared_texture: Option<String>,
     pub events: Vec<String>,
     pub downloads: Vec<DownloadEntry>,
@@ -98,8 +101,17 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
                 if let Some(url) = tab.get("url").and_then(|v| v.as_str()) {
                     state.tab_url = url.to_string();
                 }
+                if let Some(title) = tab.get("title").and_then(|v| v.as_str()) {
+                    state.tab_title = title.to_string();
+                }
                 if let Some(loading) = tab.get("loading").and_then(|v| v.as_bool()) {
                     state.tab_loading = loading;
+                }
+                if let Some(can_back) = tab.get("can_go_back").and_then(|v| v.as_bool()) {
+                    state.can_go_back = can_back;
+                }
+                if let Some(can_forward) = tab.get("can_go_forward").and_then(|v| v.as_bool()) {
+                    state.can_go_forward = can_forward;
                 }
             }
             state.status = if state.tab_loading {
@@ -305,21 +317,24 @@ mod native {
             Arc::clone(&self.state)
         }
 
-        pub fn navigate(&self, url: String) {
-            let sent = {
-                let mut slot = self.writer.lock().ok();
-                match slot.as_deref_mut() {
-                    Some(Some(writer)) => {
-                        let navigate = serde_json::json!({
-                            "type": "navigate",
-                            "tab_id": 1,
-                            "url": url,
-                        });
-                        writeln!(writer, "{navigate}").is_ok() && writer.flush().is_ok()
-                    },
-                    _ => false,
-                }
+        fn send_command(&self, message: serde_json::Value) -> bool {
+            let mut slot = match self.writer.lock() {
+                Ok(slot) => slot,
+                Err(_) => return false,
             };
+            match slot.as_mut() {
+                Some(writer) => writeln!(writer, "{message}").is_ok() && writer.flush().is_ok(),
+                None => false,
+            }
+        }
+
+        pub fn navigate(&self, url: String) {
+            let navigate = serde_json::json!({
+                "type": "navigate",
+                "tab_id": 1,
+                "url": url,
+            });
+            let sent = self.send_command(navigate);
             if let Ok(mut state) = self.state.lock() {
                 if sent {
                     state.tab_url = url;
@@ -328,6 +343,32 @@ mod native {
                 } else {
                     state.error = Some("引擎未连接".to_string());
                     state.status = "引擎未连接，无法导航".to_string();
+                }
+                state.generation = state.generation.saturating_add(1);
+            }
+            (self.waker)();
+        }
+
+        pub fn go_back(&self) {
+            self.send_history_command("back", "后退");
+        }
+
+        pub fn go_forward(&self) {
+            self.send_history_command("forward", "前进");
+        }
+
+        pub fn reload(&self) {
+            self.send_history_command("reload", "刷新");
+        }
+
+        fn send_history_command(&self, kind: &str, label: &str) {
+            let sent = self.send_command(serde_json::json!({"type": kind, "tab_id": 1}));
+            if let Ok(mut state) = self.state.lock() {
+                if sent {
+                    state.error = None;
+                } else {
+                    state.error = Some("引擎未连接".to_string());
+                    state.status = format!("引擎未连接，无法{label}");
                 }
                 state.generation = state.generation.saturating_add(1);
             }
@@ -367,6 +408,12 @@ impl BrowserClient {
             state.generation = state.generation.saturating_add(1);
         }
     }
+
+    pub fn go_back(&self) {}
+
+    pub fn go_forward(&self) {}
+
+    pub fn reload(&self) {}
 }
 
 #[cfg(test)]
@@ -417,10 +464,13 @@ mod tests {
         let mut state = BrowserState::default();
         apply_engine_line(
             &mut state,
-            r#"{"type":"tab_update","tab":{"url":"https://a.test/","loading":true}}"#,
+            r#"{"type":"tab_update","tab":{"url":"https://a.test/","title":"A Test","loading":true,"can_go_back":true,"can_go_forward":false}}"#,
         );
         assert_eq!(state.tab_url, "https://a.test/");
+        assert_eq!(state.tab_title, "A Test");
         assert!(state.tab_loading);
+        assert!(state.can_go_back);
+        assert!(!state.can_go_forward);
         let encoded = b64_encode(&[10u8, 20, 30, 255, 40, 50, 60, 255]);
         let frame = format!(
             r#"{{"type":"cpu_frame","tab_id":1,"frame_id":7,"width":2,"height":1,"bgra_b64":"{encoded}"}}"#

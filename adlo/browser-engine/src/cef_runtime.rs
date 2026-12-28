@@ -70,14 +70,16 @@ use crate::wire::{DownloadFile, HostMsg, PointerBtn};
 use cef::rc::Rc as _;
 use cef::{
     App, BeforeDownloadCallback, Browser, BrowserHost, BrowserProcessHandler, BrowserSettings,
-    CefString, Client, CommandLine, DownloadHandler, DownloadInterruptReason, DownloadItem,
-    DownloadItemCallback, ImplApp, ImplBeforeDownloadCallback, ImplBrowser, ImplBrowserHost,
-    ImplBrowserProcessHandler, ImplClient, ImplCommandLine, ImplDownloadHandler, ImplDownloadItem,
-    ImplDownloadItemCallback, ImplFrame, ImplLifeSpanHandler, ImplLoadHandler, ImplRenderHandler,
-    LifeSpanHandler, LoadHandler, PaintElementType, Rect, RenderHandler, Settings, WindowInfo,
-    WrapApp, WrapBrowserProcessHandler, WrapClient, WrapDownloadHandler, WrapLifeSpanHandler,
-    WrapLoadHandler, WrapRenderHandler, sys, wrap_app, wrap_browser_process_handler, wrap_client,
-    wrap_download_handler, wrap_life_span_handler, wrap_load_handler, wrap_render_handler,
+    CefString, Client, CommandLine, DisplayHandler, DownloadHandler, DownloadInterruptReason,
+    DownloadItem, DownloadItemCallback, ImplApp, ImplBeforeDownloadCallback, ImplBrowser,
+    ImplBrowserHost, ImplBrowserProcessHandler, ImplClient, ImplCommandLine, ImplDisplayHandler,
+    ImplDownloadHandler, ImplDownloadItem, ImplDownloadItemCallback, ImplFrame,
+    ImplLifeSpanHandler, ImplLoadHandler, ImplRenderHandler, LifeSpanHandler, LoadHandler,
+    PaintElementType, Rect, RenderHandler, Settings, WindowInfo, WrapApp,
+    WrapBrowserProcessHandler, WrapClient, WrapDisplayHandler, WrapDownloadHandler,
+    WrapLifeSpanHandler, WrapLoadHandler, WrapRenderHandler, sys, wrap_app,
+    wrap_browser_process_handler, wrap_client, wrap_display_handler, wrap_download_handler,
+    wrap_life_span_handler, wrap_load_handler, wrap_render_handler,
 };
 
 /// Host-loop wake-ups / CEF callback events (tab-scoped callbacks carry `tab_id`).
@@ -111,6 +113,22 @@ pub enum Event {
     Download {
         tab_id: u64,
         file: DownloadFile,
+    },
+    /// Main-frame URL changed.
+    Address {
+        tab_id: u64,
+        url: String,
+    },
+    /// Page title changed.
+    Title {
+        tab_id: u64,
+        title: String,
+    },
+    /// Back/forward availability changed.
+    History {
+        tab_id: u64,
+        can_go_back: bool,
+        can_go_forward: bool,
     },
 }
 
@@ -267,6 +285,37 @@ wrap_load_handler! {
     }
 }
 
+wrap_display_handler! {
+    struct AdloDisplay {
+        pump: Sender<Event>,
+        tab_id: u64,
+    }
+
+    impl DisplayHandler {
+        fn on_address_change(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut cef::Frame>,
+            url: Option<&CefString>,
+        ) {
+            if let Some(url) = url {
+                let _ = self.pump.send(Event::Address {
+                    tab_id: self.tab_id,
+                    url: url.to_string(),
+                });
+            }
+        }
+
+        fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
+            if let Some(title) = title {
+                let _ = self
+                    .pump
+                    .send(Event::Title { tab_id: self.tab_id, title: title.to_string() });
+            }
+        }
+    }
+}
+
 wrap_life_span_handler! {
     struct AdloLife {
         pump: Sender<Event>,
@@ -386,6 +435,7 @@ wrap_client! {
         render: RenderHandler,
         load: LoadHandler,
         life: LifeSpanHandler,
+        display: DisplayHandler,
         download: DownloadHandler,
     }
 
@@ -398,6 +448,9 @@ wrap_client! {
         }
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
             Some(self.life.clone())
+        }
+        fn display_handler(&self) -> Option<DisplayHandler> {
+            Some(self.display.clone())
         }
         fn download_handler(&self) -> Option<DownloadHandler> {
             Some(self.download.clone())
@@ -444,6 +497,7 @@ fn create_offscreen_browser_with_downloads(
         AdloRender::new(pump.clone(), tab_id),
         AdloLoad::new(pump.clone(), tab_id),
         AdloLife::new(pump.clone(), tab_id),
+        AdloDisplay::new(pump.clone(), tab_id),
         AdloDownload::new(pump, tab_id, download_dir.to_path_buf(), downloads),
     );
     cef::browser_host_create_browser_sync(
@@ -546,6 +600,7 @@ pub fn osr_smoke(profile_root: &Path, url: &str, timeout_ms: u64) -> Result<Stri
                     downloads += 1;
                     last_download = Some(file);
                 },
+                Event::Address { .. } | Event::Title { .. } | Event::History { .. } => {},
             }
         }
         let have_frame = frames > 0 || shared_frames > 0;
@@ -670,12 +725,57 @@ impl CefTabManager {
         true
     }
 
+    pub fn go_back(&self, tab_id: u64) -> bool {
+        let Some(browser) = self.tabs.get(&tab_id) else {
+            return false;
+        };
+        browser.go_back();
+        true
+    }
+
+    pub fn go_forward(&self, tab_id: u64) -> bool {
+        let Some(browser) = self.tabs.get(&tab_id) else {
+            return false;
+        };
+        browser.go_forward();
+        true
+    }
+
+    pub fn reload(&self, tab_id: u64, ignore_cache: bool) -> bool {
+        let Some(browser) = self.tabs.get(&tab_id) else {
+            return false;
+        };
+        if ignore_cache {
+            browser.reload_ignore_cache();
+        } else {
+            browser.reload();
+        }
+        true
+    }
+
+    pub fn stop(&self, tab_id: u64) -> bool {
+        let Some(browser) = self.tabs.get(&tab_id) else {
+            return false;
+        };
+        browser.stop_load();
+        true
+    }
+
     pub fn resize(&self, tab_id: u64) -> bool {
         let Some(host) = self.host(tab_id) else {
             return false;
         };
         host.was_resized();
         true
+    }
+
+    pub fn tab_ids(&self) -> Vec<u64> {
+        self.tabs.keys().copied().collect()
+    }
+
+    pub fn history(&self, tab_id: u64) -> Option<(bool, bool)> {
+        let browser = self.tabs.get(&tab_id)?;
+        Some((browser.can_go_back() != 0, browser.can_go_forward() != 0))
     }
 
     pub fn set_focus(&self, tab_id: u64, focused: bool) -> bool {
@@ -827,6 +927,21 @@ impl CefSession {
             HostMsg::Navigate { tab_id, url } => {
                 self.tabs.navigate(*tab_id, url);
             },
+            HostMsg::Back { tab_id } => {
+                self.tabs.go_back(*tab_id);
+            },
+            HostMsg::Forward { tab_id } => {
+                self.tabs.go_forward(*tab_id);
+            },
+            HostMsg::Reload { tab_id, ignore_cache } => {
+                self.tabs.reload(*tab_id, *ignore_cache);
+            },
+            HostMsg::Stop { tab_id } => {
+                self.tabs.stop(*tab_id);
+            },
+            HostMsg::FocusTab { tab_id } => {
+                self.tabs.set_focus(*tab_id, true);
+            },
             HostMsg::Resize { tab_id, .. } => {
                 self.tabs.resize(*tab_id);
             },
@@ -863,7 +978,23 @@ impl CefSession {
     /// Drive one CEF message-loop turn and drain resulting wire lines.
     pub fn pump(&mut self) -> Vec<String> {
         cef::do_message_loop_work();
-        self.poll_events()
+        let mut out = self.poll_events();
+        out.extend(self.sync_history());
+        out
+    }
+
+    fn sync_history(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
+        for tab_id in self.tabs.tab_ids() {
+            let Some((can_go_back, can_go_forward)) = self.tabs.history(tab_id) else {
+                continue;
+            };
+            out.extend(
+                self.state
+                    .apply_tab_event(tab_id, TabEvent::History { can_go_back, can_go_forward }),
+            );
+        }
+        out
     }
 
     /// Verify a CRX3 archive with the production RSA/ECDSA verifier and register
@@ -937,6 +1068,18 @@ impl CefSession {
                     {
                         out.push(line);
                     }
+                },
+                Event::Address { tab_id, url } => {
+                    out.extend(self.state.apply_tab_event(tab_id, TabEvent::Address(url)));
+                },
+                Event::Title { tab_id, title } => {
+                    out.extend(self.state.apply_tab_event(tab_id, TabEvent::Title(title)));
+                },
+                Event::History { tab_id, can_go_back, can_go_forward } => {
+                    out.extend(self.state.apply_tab_event(
+                        tab_id,
+                        TabEvent::History { can_go_back, can_go_forward },
+                    ));
                 },
                 Event::Pump(_) => {},
             }

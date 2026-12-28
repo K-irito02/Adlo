@@ -884,10 +884,61 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                 ),
         )
         .child(
-            text(bs.status.clone())
-                .key("browser-status")
-                .font(type_::LABEL)
-                .color(if bs.connected { tok::accent(0, dark) } else { t.text_secondary }),
+            col()
+                .gap(4.0)
+                .child(
+                    text(bs.status.clone())
+                        .key("browser-status")
+                        .font(type_::LABEL)
+                        .color(if bs.connected { tok::accent(0, dark) } else { t.text_secondary }),
+                )
+                .child(
+                    row()
+                        .key("browser-nav")
+                        .gap(8.0)
+                        .center_y()
+                        .child(
+                            text("后退")
+                                .key("browser-back")
+                                .font(type_::LABEL)
+                                .color(if bs.can_go_back {
+                                    tok::accent(0, dark)
+                                } else {
+                                    t.text_secondary
+                                })
+                                .on_press(|state: &mut State| {
+                                    if let Some(client) = &state.browser {
+                                        client.go_back();
+                                    }
+                                }),
+                        )
+                        .child(
+                            text("前进")
+                                .key("browser-forward")
+                                .font(type_::LABEL)
+                                .color(if bs.can_go_forward {
+                                    tok::accent(0, dark)
+                                } else {
+                                    t.text_secondary
+                                })
+                                .on_press(|state: &mut State| {
+                                    if let Some(client) = &state.browser {
+                                        client.go_forward();
+                                    }
+                                }),
+                        )
+                        .child(
+                            text("刷新")
+                                .key("browser-reload")
+                                .font(type_::LABEL)
+                                .color(tok::accent(0, dark))
+                                .on_press(|state: &mut State| {
+                                    if let Some(client) = &state.browser {
+                                        client.reload();
+                                    }
+                                }),
+                        ),
+                ),
         );
     let input = text_input(&state.browser_url_input, type_::BODY)
         .key("browser-url-input")
@@ -950,10 +1001,14 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         .child(url_row)
         .child(frame)
         .child(
-            text(format!("当前标签：{}", bs.tab_url))
-                .key("browser-tab-url")
-                .font(type_::LABEL)
-                .color(t.text_secondary),
+            text(if bs.tab_title.is_empty() {
+                format!("当前标签：{}", bs.tab_url)
+            } else {
+                format!("当前标签：{} — {}", bs.tab_title, bs.tab_url)
+            })
+            .key("browser-tab-url")
+            .font(type_::LABEL)
+            .color(t.text_secondary),
         );
     if let Some(error) = &bs.error {
         content = content.child(
@@ -1315,7 +1370,10 @@ fn scene_browser(state: &mut State) {
         height: 3,
         pixels: Some(pixels),
         tab_url: "https://example.com/".to_string(),
+        tab_title: "Example Domain".to_string(),
         tab_loading: false,
+        can_go_back: true,
+        can_go_forward: false,
         last_shared_texture: Some("tex-demo".to_string()),
         events: vec!["扩展 popup：abcdefghijklmnopabcdefghijklmnop → popup.html".to_string()],
         downloads: vec![DownloadEntry {
