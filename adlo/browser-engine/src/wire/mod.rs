@@ -601,3 +601,48 @@ pub enum EngineMsg {
         height: u32,
     },
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_ready_serializes_type_tag_and_capabilities() {
+        let msg = EngineMsg::Ready {
+            chromium_major: 158,
+            pid: 7,
+            downloads: true,
+            policy: true,
+            prompts: true,
+            popups: true,
+            find: true,
+            context_menu: true,
+            partitions: true,
+            remote_proxy: false,
+            agent_tools: true,
+            preview: true,
+            permission_sync: true,
+            preview_credit: true,
+            frame_authority: true,
+            extensions: true,
+            cookies: true,
+            agent_files: true,
+            passkeys: true,
+            trace_isolation: true,
+            menu_extras: true,
+            tab_lifecycle: true,
+            tab_hibernation: true,
+            host_clipboard: true,
+            x11_clipboard: false,
+            retain_hidden_frame: true,
+            os_sandbox: true,
+            software_frames: false,
+            cpu_shm_version: CPU_SHM_PROTOCOL_VERSION,
+        };
+        let value = serde_json::to_value(&msg).expect("serialize ready");
+        assert_eq!(value["type"], "ready");
+        assert_eq!(value["chromium_major"], 158);
+        assert_eq!(value["cpu_shm_version"], 1);
+        assert_eq!(value["policy"], true);
+    }
+}
