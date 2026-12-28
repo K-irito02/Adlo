@@ -14,9 +14,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use crate::engine_state::{EngineState, TabEvent};
-use crate::protocol::{base64_encode, encode_line};
 use crate::server::EngineInfo;
-use crate::wire::{EngineMsg, HostMsg, PointerBtn};
+use crate::wire::{HostMsg, PointerBtn};
 
 use cef::rc::Rc as _;
 use cef::{
@@ -480,15 +479,13 @@ impl CefSession {
                 },
                 Event::Frame { tab_id, width, height, pixels } => {
                     self.next_frame_id = self.next_frame_id.saturating_add(1);
-                    let msg = EngineMsg::CpuFrame {
+                    if let Some(line) = crate::engine_state::cpu_frame_line(
                         tab_id,
-                        frame_id: self.next_frame_id,
-                        width: width.max(0) as u32,
-                        height: height.max(0) as u32,
-                        bgra_b64: base64_encode(&pixels),
-                        downscaled: false,
-                    };
-                    if let Ok(line) = encode_line(&msg) {
+                        self.next_frame_id,
+                        width.max(0) as u32,
+                        height.max(0) as u32,
+                        &pixels,
+                    ) {
                         out.push(line);
                     }
                 },

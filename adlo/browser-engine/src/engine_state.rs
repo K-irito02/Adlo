@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::protocol::encode_line;
+use crate::protocol::{base64_encode, encode_line};
 use crate::server::{EngineInfo, ready_message};
 use crate::wire::{CursorKind, EngineMsg, HostMsg, TabSnapshot};
 
@@ -160,6 +160,29 @@ impl EngineState {
     }
 }
 
+/// Build one `EngineMsg::CpuFrame` wire line from a BGRA paint buffer.
+pub fn cpu_frame_line(
+    tab_id: u64,
+    frame_id: u64,
+    width: u32,
+    height: u32,
+    bgra: &[u8],
+) -> Option<String> {
+    let expected = (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(4))?;
+    if bgra.len() != expected {
+        return None;
+    }
+    encode_line(&EngineMsg::CpuFrame {
+        tab_id,
+        frame_id,
+        width,
+        height,
+        bgra_b64: base64_encode(bgra),
+        downscaled: false,
+    })
+    .ok()
+}
+
 fn push_msg(out: &mut Vec<String>, msg: &EngineMsg) {
     if let Ok(line) = encode_line(msg) {
         out.push(line);
@@ -210,6 +233,19 @@ mod tests {
         assert_eq!(decode(&lines[0])["type"], "tab_closed");
         assert_eq!(decode(&lines[0])["tab_id"], 7);
         assert!(state.tabs.is_empty());
+    }
+
+    #[test]
+    fn cpu_frame_line_validates_dimensions_and_encodes_bgra() {
+        let line = cpu_frame_line(2, 9, 1, 1, &[1, 2, 3, 4]).expect("frame line");
+        let value = decode(&line);
+        assert_eq!(value["type"], "cpu_frame");
+        assert_eq!(value["tab_id"], 2);
+        assert_eq!(value["frame_id"], 9);
+        assert_eq!(value["width"], 1);
+        assert_eq!(value["height"], 1);
+        assert_eq!(value["bgra_b64"], "AQIDBA==");
+        assert!(cpu_frame_line(2, 10, 2, 2, &[1, 2, 3]).is_none());
     }
 
     #[test]
