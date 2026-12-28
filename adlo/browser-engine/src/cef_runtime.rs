@@ -22,6 +22,38 @@ static SOFTWARE_COMPOSITING: std::sync::atomic::AtomicBool =
 const VIEW_WIDTH: i32 = 800;
 const VIEW_HEIGHT: i32 = 600;
 
+#[derive(Clone, Copy)]
+struct Viewport {
+    width: i32,
+    height: i32,
+    scale: f32,
+}
+
+impl Default for Viewport {
+    fn default() -> Self {
+        Self { width: VIEW_WIDTH, height: VIEW_HEIGHT, scale: 1.0 }
+    }
+}
+
+type ViewportMap = Arc<std::sync::Mutex<HashMap<u64, Viewport>>>;
+
+fn viewport_for(map: &ViewportMap, tab_id: u64) -> Viewport {
+    map.lock().ok().and_then(|guard| guard.get(&tab_id).copied()).unwrap_or_default()
+}
+
+fn set_viewport(map: &ViewportMap, tab_id: u64, width_pt: f32, height_pt: f32, scale: f32) {
+    if let Ok(mut guard) = map.lock() {
+        guard.insert(
+            tab_id,
+            Viewport {
+                width: width_pt.round().max(1.0) as i32,
+                height: height_pt.round().max(1.0) as i32,
+                scale: if scale.is_finite() && scale > 0.0 { scale } else { 1.0 },
+            },
+        );
+    }
+}
+
 /// Select Skia software OSR compositing (CPU `CpuFrame`s) before CEF init.
 pub fn set_software_compositing(enabled: bool) {
     SOFTWARE_COMPOSITING.store(enabled, Ordering::Relaxed);
@@ -202,13 +234,20 @@ wrap_render_handler! {
     struct AdloRender {
         pump: Sender<Event>,
         tab_id: u64,
+        viewports: ViewportMap,
     }
 
     impl RenderHandler {
         fn view_rect(&self, _browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
             VIEW_RECT_CALLS.fetch_add(1, Ordering::Relaxed);
             if let Some(rect) = rect {
-                *rect = Rect { x: 0, y: 0, width: VIEW_WIDTH, height: VIEW_HEIGHT };
+                let viewport = viewport_for(&self.viewports, self.tab_id);
+                *rect = Rect {
+                    x: 0,
+                    y: 0,
+                    width: viewport.width,
+                    height: viewport.height,
+                };
             }
         }
 
@@ -219,8 +258,14 @@ wrap_render_handler! {
         ) -> ::std::os::raw::c_int {
             SCREEN_INFO_CALLS.fetch_add(1, Ordering::Relaxed);
             let Some(info) = info else { return 0 };
-            let rect = Rect { x: 0, y: 0, width: VIEW_WIDTH, height: VIEW_HEIGHT };
-            info.device_scale_factor = 1.0;
+            let viewport = viewport_for(&self.viewports, self.tab_id);
+            let rect = Rect {
+                x: 0,
+                y: 0,
+                width: viewport.width,
+                height: viewport.height,
+            };
+            info.device_scale_factor = viewport.scale;
             info.depth = 32;
             info.depth_per_component = 8;
             info.is_monochrome = 0;
@@ -562,7 +607,8 @@ pub fn create_offscreen_browser_with_pump(
 ) -> Option<Browser> {
     let download_dir = std::env::temp_dir().join("adlo-browser-engine-downloads");
     let downloads = Arc::new(std::sync::Mutex::new(DownloadLedger::new()));
-    create_offscreen_browser_with_downloads(url, pump, tab_id, &download_dir, downloads)
+    let viewports: ViewportMap = Arc::new(std::sync::Mutex::new(HashMap::new()));
+    create_offscreen_browser_with_downloads(url, pump, tab_id, &download_dir, downloads, viewports)
 }
 
 fn create_offscreen_browser_with_downloads(
@@ -571,9 +617,11 @@ fn create_offscreen_browser_with_downloads(
     tab_id: u64,
     download_dir: &Path,
     downloads: Arc<std::sync::Mutex<DownloadLedger>>,
+    viewports: ViewportMap,
 ) -> Option<Browser> {
+    let initial = viewport_for(&viewports, tab_id);
     let mut window = WindowInfo::default().set_as_windowless(Default::default());
-    window.bounds = Rect { x: 0, y: 0, width: VIEW_WIDTH, height: VIEW_HEIGHT };
+    window.bounds = Rect { x: 0, y: 0, width: initial.width, height: initial.height };
     window.shared_texture_enabled = 1;
     let settings = BrowserSettings {
         windowless_frame_rate: 60,
@@ -582,7 +630,7 @@ fn create_offscreen_browser_with_downloads(
     };
     let pump = pump.unwrap_or_else(discard_pump);
     let mut client = AdloClient::new(
-        AdloRender::new(pump.clone(), tab_id),
+        AdloRender::new(pump.clone(), tab_id, viewports),
         AdloLoad::new(pump.clone(), tab_id),
         AdloLife::new(pump.clone(), tab_id),
         AdloDisplay::new(pump.clone(), tab_id),
@@ -744,6 +792,7 @@ pub struct CefTabManager {
     devtools_registrations: HashMap<u64, Registration>,
     download_dir: std::path::PathBuf,
     downloads: Arc<std::sync::Mutex<DownloadLedger>>,
+    viewports: ViewportMap,
 }
 
 impl Default for CefTabManager {
@@ -754,6 +803,7 @@ impl Default for CefTabManager {
             devtools_registrations: HashMap::new(),
             download_dir: std::env::temp_dir().join("adlo-browser-engine-downloads"),
             downloads: Arc::new(std::sync::Mutex::new(DownloadLedger::new())),
+            viewports: Arc::new(std::sync::Mutex::new(HashMap::new())),
         }
     }
 }
@@ -792,6 +842,7 @@ impl CefTabManager {
             tab_id,
             &self.download_dir,
             Arc::clone(&self.downloads),
+            Arc::clone(&self.viewports),
         )?;
         if let Some(host) = browser.host() {
             let mut observer = AdloDevTools::new(observer_pump, tab_id);
@@ -878,11 +929,14 @@ impl CefTabManager {
         true
     }
 
-    pub fn resize(&self, tab_id: u64) -> bool {
+    pub fn resize(&self, tab_id: u64, width_pt: f32, height_pt: f32, scale: f32) -> bool {
+        set_viewport(&self.viewports, tab_id, width_pt, height_pt, scale);
         let Some(host) = self.host(tab_id) else {
             return false;
         };
+        host.notify_screen_info_changed();
         host.was_resized();
+        host.invalidate(PaintElementType::VIEW);
         true
     }
 
@@ -1236,8 +1290,8 @@ impl CefSession {
             HostMsg::FocusTab { tab_id } => {
                 self.tabs.set_focus(*tab_id, true);
             },
-            HostMsg::Resize { tab_id, .. } => {
-                self.tabs.resize(*tab_id);
+            HostMsg::Resize { tab_id, width_pt, height_pt, scale } => {
+                self.tabs.resize(*tab_id, *width_pt, *height_pt, *scale);
             },
             HostMsg::CloseTab { tab_id } => {
                 self.tabs.close_tab(*tab_id);

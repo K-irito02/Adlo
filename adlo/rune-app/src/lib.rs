@@ -15,7 +15,8 @@ mod transport;
 mod workspace;
 
 use browser::{
-    BookmarkView, BrowserClient, BrowserState, DownloadEntry, HistoryView, SiteRuleView,
+    BookmarkView, BrowserClient, BrowserState, DownloadEntry, EngineLaunch, HistoryView,
+    SiteRuleView,
 };
 use model::*;
 #[cfg(target_arch = "wasm32")]
@@ -299,14 +300,62 @@ fn terminal_snapshot(state: &State) -> TerminalState {
     }
 }
 
-fn browser_socket_path() -> String {
+#[cfg(not(target_arch = "wasm32"))]
+fn browser_launch_for(state: &State) -> Result<(String, Option<EngineLaunch>), String> {
     if let Ok(path) = std::env::var("ADLO_BROWSER_ENGINE_SOCKET") {
         let path = path.trim().to_string();
         if !path.is_empty() {
-            return path;
+            return Ok((path, None));
         }
     }
-    std::env::temp_dir().join("adlo-browser-engine.sock").display().to_string()
+    let Some(snapshot) = state.snapshot() else {
+        return Err("尚未连接 adl-server，无法定位已安装的 CEF 引擎".to_string());
+    };
+    let data_dir = snapshot.data_dir.trim();
+    if data_dir.is_empty() {
+        return Err("adl-server 未返回数据根，无法定位 CEF 引擎".to_string());
+    }
+    let base = std::path::Path::new(data_dir).join("env-hosted").join("cef");
+    let selected = std::fs::read_to_string(base.join("selected.txt"))
+        .map_err(|error| format!("读取 CEF selected.txt 失败：{error}"))?
+        .trim()
+        .to_string();
+    let valid_version = selected.split(['.', '-']).count() == 4
+        && selected.split(['.', '-']).all(|part| part.parse::<u32>().is_ok())
+        && !selected.contains(['/', '\\']);
+    if !valid_version {
+        return Err(format!("CEF 已安装版本无效：{selected}"));
+    }
+    let version_dir = base.join("installed").join(&selected);
+    let executable = version_dir.join("Adlo Browser Engine").join("adlo-browser-engine.exe");
+    if !executable.is_file() {
+        return Err(format!("未找到 CEF 引擎可执行文件：{}", executable.display()));
+    }
+    let trust = std::fs::read_to_string(version_dir.join("trust"))
+        .map_err(|error| format!("CEF 引擎缺少信任记录：{error}"))?;
+    if !trust.trim().starts_with("rule=") || !trust.contains(" sha256=") {
+        return Err("CEF 引擎信任记录格式无效".to_string());
+    }
+    let socket = std::env::temp_dir()
+        .join(format!("adlo-rune-cef-{}.sock", std::process::id()))
+        .display()
+        .to_string();
+    let _ = std::fs::remove_file(&socket);
+    let profile = std::path::Path::new(data_dir).join("browser").join("rune-profile");
+    std::fs::create_dir_all(&profile)
+        .map_err(|error| format!("创建 CEF profile 目录失败：{error}"))?;
+    Ok((
+        socket,
+        Some(EngineLaunch {
+            executable: executable.display().to_string(),
+            profile: profile.display().to_string(),
+        }),
+    ))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn browser_launch_for(_state: &State) -> Result<(String, Option<EngineLaunch>), String> {
+    Ok((std::env::temp_dir().join("adlo-browser-engine.sock").display().to_string(), None))
 }
 
 fn browser_default_url() -> String {
@@ -323,9 +372,18 @@ fn open_browser(state: &mut State) {
         if let Some(waker) = state.waker.clone() {
             let typed = state.browser_url_input.text.trim().to_string();
             let url = if typed.is_empty() { browser_default_url() } else { typed };
-            state.browser_url_input = TextEdit::new(url.clone());
-            state.browser_last_gen = 0;
-            state.browser = Some(BrowserClient::start(browser_socket_path(), url, waker));
+            match browser_launch_for(state) {
+                Ok((socket, launch)) => {
+                    state.browser_url_input = TextEdit::new(url.clone());
+                    state.browser_last_gen = 0;
+                    state.browser =
+                        Some(BrowserClient::start_with_engine(socket, url, waker, launch));
+                },
+                Err(error) => {
+                    state.last_error = Some(("cef".to_string(), error));
+                    state.last_message = None;
+                },
+            }
         }
     }
 }

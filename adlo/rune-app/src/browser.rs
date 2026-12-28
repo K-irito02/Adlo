@@ -306,6 +306,12 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
     state.generation = state.generation.saturating_add(1);
 }
 
+#[derive(Clone, Debug)]
+pub struct EngineLaunch {
+    pub executable: String,
+    pub profile: String,
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use std::io::{BufRead, BufReader, Write};
@@ -323,15 +329,55 @@ mod native {
         state: Arc<Mutex<BrowserState>>,
         writer: Arc<Mutex<Option<UnixStream>>>,
         waker: Waker,
+        child: Arc<Mutex<Option<std::process::Child>>>,
+    }
+
+    impl Drop for BrowserClient {
+        fn drop(&mut self) {
+            if let Ok(mut guard) = self.child.lock() {
+                if let Some(mut child) = guard.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
+        }
     }
 
     impl BrowserClient {
-        pub fn start(socket_path: String, url: String, waker: Waker) -> Self {
+        pub fn start_with_engine(
+            socket_path: String,
+            url: String,
+            waker: Waker,
+            launch: Option<EngineLaunch>,
+        ) -> Self {
             let state = Arc::new(Mutex::new(BrowserState {
                 status: "连接引擎…".to_string(),
                 tab_url: url.clone(),
                 ..BrowserState::default()
             }));
+            let child_slot: Arc<Mutex<Option<std::process::Child>>> = Arc::new(Mutex::new(None));
+            if let Some(launch) = launch {
+                let mut command = std::process::Command::new(&launch.executable);
+                command.arg("--listen").arg(&socket_path).arg("--profile").arg(&launch.profile);
+                if let Some(parent) = std::path::Path::new(&launch.executable).parent() {
+                    command.current_dir(parent);
+                }
+                match command.spawn() {
+                    Ok(child) => {
+                        if let Ok(mut slot) = child_slot.lock() {
+                            *slot = Some(child);
+                        }
+                    },
+                    Err(error) => {
+                        if let Ok(mut state) = state.lock() {
+                            state.connected = false;
+                            state.status = format!("启动 CEF 引擎失败：{error}");
+                            state.error = Some(format!("启动 CEF 引擎失败：{error}"));
+                            state.generation = state.generation.saturating_add(1);
+                        }
+                    },
+                }
+            }
             let writer_slot: Arc<Mutex<Option<UnixStream>>> = Arc::new(Mutex::new(None));
             let shared = Arc::clone(&state);
             let shared_writer = Arc::clone(&writer_slot);
@@ -423,7 +469,7 @@ mod native {
                     std::thread::sleep(Duration::from_secs(1));
                 }
             });
-            Self { state, writer: writer_slot, waker }
+            Self { state, writer: writer_slot, waker, child: child_slot }
         }
 
         pub fn state(&self) -> Arc<Mutex<BrowserState>> {
@@ -515,7 +561,12 @@ pub struct BrowserClient {
 
 #[cfg(target_arch = "wasm32")]
 impl BrowserClient {
-    pub fn start(_socket_path: String, url: String, _waker: Waker) -> Self {
+    pub fn start_with_engine(
+        _socket_path: String,
+        url: String,
+        _waker: Waker,
+        _launch: Option<EngineLaunch>,
+    ) -> Self {
         Self {
             state: std::sync::Arc::new(std::sync::Mutex::new(BrowserState {
                 status: "Web 端浏览器 pane 待接入".to_string(),
