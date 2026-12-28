@@ -1,9 +1,10 @@
 //! Adlo Browser Engine wrapper entrypoint (CEF OSR sidecar).
 //!
-//! Skeleton for Slice 3: pins the engine identity/protocol revision to the same
-//! baseline as `env-baseline.json` and `env-deps.json`. The CEF bindings and
-//! OSR host loop are ported from OpenCode's MIT `apps/browser-engine` in the
-//! next slice (see `NOTICE.md`).
+//! Pins the engine identity/protocol revision to the same baseline as
+//! `env-baseline.json` and `env-deps.json`. With feature `cef`,
+//! `--cef-smoke` drives a real offscreen CEF browser (initialize → open tab →
+//! pump message loop → report OSR paint callbacks). The socket host loop still
+//! wires the same `cef_runtime` primitives (see `NOTICE.md`).
 
 #[cfg(feature = "cef")]
 mod cef_runtime;
@@ -60,6 +61,10 @@ fn verify_stage_json(stage_dir: &std::path::Path) -> String {
 }
 
 fn main() {
+    #[cfg(feature = "cef")]
+    if let Some(code) = cef_runtime::maybe_handle_subprocess() {
+        std::process::exit(code);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--describe") {
         println!("{}", describe_json());
@@ -71,6 +76,28 @@ fn main() {
         let args_ok = cef_runtime::args_constructible();
         println!("{}", serde_json::json!({ "cef_api_hash": hash, "args_ok": args_ok }));
         return;
+    }
+    #[cfg(feature = "cef")]
+    if let Some(pos) = args.iter().position(|arg| arg == "--cef-smoke") {
+        let url = args
+            .get(pos + 1)
+            .cloned()
+            .unwrap_or_else(|| "data:text/html,<h1>Adlo CEF OSR smoke</h1>".to_string());
+        let profile = args
+            .get(pos + 2)
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join("adlo-cef-smoke"));
+        let timeout_ms = args.get(pos + 3).and_then(|value| value.parse().ok()).unwrap_or(10_000);
+        match cef_runtime::osr_smoke(&profile, &url, timeout_ms) {
+            Ok(report) => {
+                println!("{report}");
+                return;
+            },
+            Err(error) => {
+                eprintln!("--cef-smoke failed: {error}");
+                std::process::exit(1);
+            },
+        }
     }
     if let Some(pos) = args.iter().position(|arg| arg == "--verify-stage") {
         let Some(dir) = args.get(pos + 1) else {

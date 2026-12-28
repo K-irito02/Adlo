@@ -15,6 +15,13 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
 - `src/extensions.rs` — extension action snapshot / shim metrics wire types.
 - Optional dependency feature `cef` pins `cef = "=158.1.0"` and
   `cef-dll-sys = "=158.1.0"`; default build compiles without CEF.
+- `--cef-smoke <url> [profile-dir] [timeout-ms]` (feature `cef`): initializes the
+  real CEF runtime with windowless rendering + external message pump, opens an
+  offscreen browser, pumps the CEF message loop, and prints a JSON report
+  (`loaded`, `loading_events`, `frames`/`shared_frames`, `first_frame`,
+  `first_shared_texture`, callback counts). Desktop GPU mode takes the D3D11
+  shared-texture path by default; `ADLO_CEF_SOFTWARE=1` forces the Skia software
+  OSR path (`disable-gpu` + `disable-gpu-compositing`) for CPU frames.
 
 ## Build prerequisites for the `cef` feature
 

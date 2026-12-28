@@ -3,15 +3,24 @@
 //! Ported/trimmed from OpenCode `apps/browser-engine/src/cef_runtime.rs` (MIT):
 //! initializes CEF with offscreen rendering + external message pump, strips
 //! untrusted command-line switches and forwards pump work to the host loop.
-//! Browser/tab creation and OSR frame/input handlers are wired in the next
-//! slice; this module establishes the real `cef::initialize` path.
+//! Browser/tab creation, OSR frame handlers, input/IME forwarding, and the
+//! `--cef-smoke` runtime check all drive the same `CefRuntime`/`CefTabManager`.
 
 #![allow(dead_code, unsafe_code)]
 
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+
+static PAINT_CALLS: AtomicU64 = AtomicU64::new(0);
+static VIEW_RECT_CALLS: AtomicU64 = AtomicU64::new(0);
+static SCREEN_INFO_CALLS: AtomicU64 = AtomicU64::new(0);
+static SOFTWARE_COMPOSITING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+const VIEW_WIDTH: i32 = 800;
+const VIEW_HEIGHT: i32 = 600;
 
 use crate::engine_state::{EngineState, TabEvent};
 use crate::extensions::ExtensionManifest;
@@ -79,10 +88,12 @@ impl CefRuntime {
         let _ = cef::api_hash(sys::CEF_API_VERSION_LAST, 0);
         let cache = profile_root.join("cache");
         std::fs::create_dir_all(&cache).map_err(|e| format!("create CEF cache dir: {e}"))?;
+        let main_args = cef::args::Args::new();
         let mut app = AdloCefApp::new(pump);
         let settings = Settings {
             windowless_rendering_enabled: 1,
             external_message_pump: 1,
+            no_sandbox: 1,
             root_cache_path: CefString::from(profile_root.to_string_lossy().as_ref()),
             cache_path: CefString::from(cache.to_string_lossy().as_ref()),
             persist_session_cookies: 1,
@@ -90,7 +101,12 @@ impl CefRuntime {
             log_file: CefString::from(profile_root.join("debug.log").to_string_lossy().as_ref()),
             ..Default::default()
         };
-        let ok = cef::initialize(None, Some(&settings), Some(&mut app), std::ptr::null_mut());
+        let ok = cef::initialize(
+            Some(main_args.as_main_args()),
+            Some(&settings),
+            Some(&mut app),
+            std::ptr::null_mut(),
+        );
         if ok == 1 { Ok(Self) } else { Err(format!("cef::initialize failed ({ok})")) }
     }
 }
@@ -109,9 +125,27 @@ wrap_render_handler! {
 
     impl RenderHandler {
         fn view_rect(&self, _browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
+            VIEW_RECT_CALLS.fetch_add(1, Ordering::Relaxed);
             if let Some(rect) = rect {
-                *rect = Rect { x: 0, y: 0, width: 1, height: 1 };
+                *rect = Rect { x: 0, y: 0, width: VIEW_WIDTH, height: VIEW_HEIGHT };
             }
+        }
+
+        fn screen_info(
+            &self,
+            _browser: Option<&mut Browser>,
+            info: Option<&mut cef::ScreenInfo>,
+        ) -> ::std::os::raw::c_int {
+            SCREEN_INFO_CALLS.fetch_add(1, Ordering::Relaxed);
+            let Some(info) = info else { return 0 };
+            let rect = Rect { x: 0, y: 0, width: VIEW_WIDTH, height: VIEW_HEIGHT };
+            info.device_scale_factor = 1.0;
+            info.depth = 32;
+            info.depth_per_component = 8;
+            info.is_monochrome = 0;
+            info.rect = rect.clone();
+            info.available_rect = rect;
+            1
         }
 
         fn on_accelerated_paint(
@@ -121,6 +155,7 @@ wrap_render_handler! {
             _dirty: Option<&[Rect]>,
             info: Option<&cef::AcceleratedPaintInfo>,
         ) {
+            PAINT_CALLS.fetch_add(1, Ordering::Relaxed);
             let Some(info) = info else { return };
             if type_ != PaintElementType::VIEW {
                 return;
@@ -143,6 +178,7 @@ wrap_render_handler! {
             width: i32,
             height: i32,
         ) {
+            PAINT_CALLS.fetch_add(1, Ordering::Relaxed);
             if buffer.is_null() || width <= 0 || height <= 0 {
                 return;
             }
@@ -232,8 +268,13 @@ pub fn create_offscreen_browser_with_pump(
     tab_id: u64,
 ) -> Option<Browser> {
     let mut window = WindowInfo::default().set_as_windowless(Default::default());
-    window.shared_texture_enabled = 0;
-    let settings = BrowserSettings { windowless_frame_rate: 60, ..Default::default() };
+    window.bounds = Rect { x: 0, y: 0, width: VIEW_WIDTH, height: VIEW_HEIGHT };
+    window.shared_texture_enabled = 1;
+    let settings = BrowserSettings {
+        windowless_frame_rate: 60,
+        background_color: 0xFF20_2020,
+        ..Default::default()
+    };
     let mut client = AdloClient::new(
         AdloRender::new(pump.clone().unwrap_or_else(discard_pump), tab_id),
         AdloLoad::new(pump.clone().unwrap_or_else(discard_pump), tab_id),
@@ -252,6 +293,128 @@ pub fn create_offscreen_browser_with_pump(
 fn discard_pump() -> Sender<Event> {
     let (tx, _rx) = std::sync::mpsc::channel();
     tx
+}
+
+/// Handle a Chromium subprocess launch (`--type=...`) via `cef::execute_process`.
+/// Returns `Some(exit_code)` when this process is a CEF subprocess.
+pub fn maybe_handle_subprocess() -> Option<i32> {
+    let args: Vec<String> = std::env::args().collect();
+    if !args.iter().skip(1).any(|arg| arg.starts_with("--type=")) {
+        return None;
+    }
+    let _ = cef::api_hash(sys::CEF_API_VERSION_LAST, 0);
+    let main_args = cef::args::Args::new();
+    let (pump_tx, _pump_rx) = mpsc::channel();
+    let mut app = AdloCefApp::new(pump_tx);
+    let code =
+        cef::execute_process(Some(main_args.as_main_args()), Some(&mut app), std::ptr::null_mut());
+    Some(code)
+}
+
+/// Real CEF OSR smoke: initialize CEF, open an offscreen browser at `url`, pump
+/// the message loop until a frame paints or `timeout_ms` elapses, then report
+/// what callbacks arrived as JSON.
+pub fn osr_smoke(profile_root: &Path, url: &str, timeout_ms: u64) -> Result<String, String> {
+    SOFTWARE_COMPOSITING.store(std::env::var_os("ADLO_CEF_SOFTWARE").is_some(), Ordering::Relaxed);
+    let (pump_tx, pump_rx) = mpsc::channel();
+    let runtime = CefRuntime::initialize(profile_root, pump_tx.clone())?;
+    let mut tabs = CefTabManager::new();
+    let started = std::time::Instant::now();
+    if tabs.open_tab(1, url, Some(pump_tx.clone())).is_none() {
+        return Err("browser_host_create_browser_sync returned None".to_string());
+    }
+    let mut frames = 0u64;
+    let mut shared_frames = 0u64;
+    let mut first_frame: Option<(u32, u32, usize)> = None;
+    let mut first_shared_texture: Option<u64> = None;
+    let mut loading_events: Vec<bool> = Vec::new();
+    let mut pump_events = 0u64;
+    let mut loaded = false;
+    let mut closed = false;
+    PAINT_CALLS.store(0, Ordering::Relaxed);
+    VIEW_RECT_CALLS.store(0, Ordering::Relaxed);
+    SCREEN_INFO_CALLS.store(0, Ordering::Relaxed);
+    let deadline = started + std::time::Duration::from_millis(timeout_ms);
+    while std::time::Instant::now() < deadline {
+        if let Some(host) = tabs.host(1) {
+            host.was_hidden(0);
+            host.set_focus(1);
+            host.notify_screen_info_changed();
+            host.was_resized();
+            host.invalidate(PaintElementType::VIEW);
+        }
+        cef::do_message_loop_work();
+        while let Ok(event) = pump_rx.try_recv() {
+            match event {
+                Event::Pump(_) => pump_events += 1,
+                Event::Frame { width, height, pixels, .. } => {
+                    frames += 1;
+                    if first_frame.is_none() {
+                        first_frame =
+                            Some((width.max(0) as u32, height.max(0) as u32, pixels.len()));
+                    }
+                },
+                Event::SharedFrame { width, height, texture, .. } => {
+                    shared_frames += 1;
+                    if first_shared_texture.is_none() && texture != 0 {
+                        first_shared_texture = Some(texture);
+                    }
+                    if first_frame.is_none() {
+                        first_frame = Some((width, height, 0));
+                    }
+                },
+                Event::Loading { is_loading, .. } => {
+                    let now_loading = is_loading != 0;
+                    if loading_events.last() != Some(&now_loading) {
+                        loading_events.push(now_loading);
+                    }
+                    if !now_loading && loading_events.iter().any(|&v| v) {
+                        loaded = true;
+                    }
+                },
+                Event::Closed { .. } => closed = true,
+            }
+        }
+        let have_frame = frames > 0 || shared_frames > 0;
+        if have_frame && (loaded || loading_events.len() >= 2) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    tabs.close_tab(1);
+    for _ in 0..20 {
+        cef::do_message_loop_work();
+        while let Ok(event) = pump_rx.try_recv() {
+            if matches!(event, Event::Closed { .. }) {
+                closed = true;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    drop(tabs);
+    drop(runtime);
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    Ok(serde_json::json!({
+        "ok": frames > 0 || shared_frames > 0,
+        "url": url,
+        "elapsed_ms": elapsed_ms,
+        "frames": frames,
+        "shared_frames": shared_frames,
+        "first_shared_texture": first_shared_texture,
+        "first_frame": first_frame.map(|(width, height, bytes)| serde_json::json!({
+            "width": width,
+            "height": height,
+            "bytes": bytes,
+        })),
+        "loading_events": loading_events,
+        "loaded": loaded,
+        "closed": closed,
+        "pump_events": pump_events,
+        "paint_calls": PAINT_CALLS.load(Ordering::Relaxed),
+        "view_rect_calls": VIEW_RECT_CALLS.load(Ordering::Relaxed),
+        "screen_info_calls": SCREEN_INFO_CALLS.load(Ordering::Relaxed),
+    })
+    .to_string())
 }
 
 /// Owns the live `tab_id → CEF Browser` mapping and drives real browser hosts.
@@ -283,7 +446,9 @@ impl CefTabManager {
     ) -> Option<&Browser> {
         let browser = create_offscreen_browser_with_pump(url, pump, tab_id)?;
         if let Some(host) = browser.host() {
-            host.was_hidden(1);
+            host.was_hidden(0);
+            host.was_resized();
+            host.invalidate(PaintElementType::VIEW);
         }
         self.tabs.insert(tab_id, browser);
         self.tabs.get(&tab_id)
@@ -587,11 +752,19 @@ wrap_app! {
                 ] {
                     cmd.remove_switch(Some(&sw.into()));
                 }
+                // The untrusted-switch strip above removed `--no-sandbox`; the
+                // skeleton initializes CEF without a Windows sandbox bootstrap,
+                // so subprocesses need the switch re-applied after the strip.
+                cmd.append_switch(Some(&"no-sandbox".into()));
             }
             cmd.append_switch(Some(&"disable-component-extensions-with-background-pages".into()));
             cmd.append_switch(Some(&"disable-extensions".into()));
             cmd.append_switch(Some(&"disable-component-update".into()));
             cmd.append_switch(Some(&"disable-background-networking".into()));
+            if SOFTWARE_COMPOSITING.load(Ordering::Relaxed) {
+                cmd.append_switch(Some(&"disable-gpu".into()));
+                cmd.append_switch(Some(&"disable-gpu-compositing".into()));
+            }
             cmd.append_switch(Some(&"no-startup-window".into()));
             cmd.append_switch(Some(&"noerrdialogs".into()));
         }
