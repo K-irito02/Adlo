@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use crate::engine_state::{EngineState, TabEvent};
-use crate::extensions::{ExtensionManifest, verify_and_register_extension};
+use crate::extensions::ExtensionManifest;
 use crate::server::EngineInfo;
 use crate::wire::{HostMsg, PointerBtn};
 
@@ -499,7 +499,7 @@ impl CefSession {
         crx_bytes: &[u8],
         manifest: ExtensionManifest,
     ) -> Result<String, String> {
-        verify_and_register_extension(&mut self.state.extensions, crx_bytes, manifest)
+        self.state.load_verified_extension(crx_bytes, manifest)
     }
 
     /// Drain CEF callback events into wire `TabUpdate`/`TabClosed` lines.

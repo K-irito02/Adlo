@@ -191,6 +191,15 @@ impl EngineState {
         Ok(self.handle(msg, info))
     }
 
+    /// Verify a CRX3 archive with the production verifier and register its manifest.
+    pub fn load_verified_extension(
+        &mut self,
+        crx_bytes: &[u8],
+        manifest: crate::extensions::ExtensionManifest,
+    ) -> Result<String, String> {
+        crate::extensions::verify_and_register_extension(&mut self.extensions, crx_bytes, manifest)
+    }
+
     /// Apply a tab-scoped CEF callback event and return outbound wire lines.
     pub fn apply_tab_event(&mut self, tab_id: u64, event: TabEvent) -> Vec<String> {
         let mut out = Vec::new();
@@ -309,6 +318,20 @@ mod tests {
         assert_eq!(decode(&lines[0])["type"], "tab_closed");
         assert_eq!(decode(&lines[0])["tab_id"], 7);
         assert!(state.tabs.is_empty());
+    }
+
+    #[test]
+    fn load_verified_extension_rejects_invalid_crx_without_registering() {
+        let mut state = EngineState::new();
+        let manifest = crate::extensions::ExtensionManifest {
+            id: "abcdefghijklmnopabcdefghijklmnop".into(),
+            name: "Bad".into(),
+            version: "1.0.0".into(),
+            permissions: vec![],
+            action: None,
+        };
+        assert!(state.load_verified_extension(b"not-a-crx", manifest).is_err());
+        assert!(state.extensions.is_empty());
     }
 
     #[test]
