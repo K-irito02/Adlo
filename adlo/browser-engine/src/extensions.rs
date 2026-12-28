@@ -62,6 +62,19 @@ pub fn validate_crx_header(bytes: &[u8]) -> Result<u32, String> {
     Ok(version)
 }
 
+/// Derive the Chromium extension id from a CRX public key: first 16 bytes of
+/// SHA-256(pubkey), each hex nibble mapped to `a..=p`.
+pub fn extension_id_from_public_key(public_key: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(public_key);
+    let mut id = String::with_capacity(32);
+    for byte in &digest[..16] {
+        id.push((b'a' + (byte >> 4)) as char);
+        id.push((b'a' + (byte & 0x0f)) as char);
+    }
+    id
+}
+
 /// Parsed CRX3 protobuf header proof summary (full RSA/ECDSA signature
 /// verification against trusted publisher keys is wired with the CEF host).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -251,6 +264,14 @@ mod tests {
         // truncated field length -> rejected
         let truncated = [0x0a, 0x09, 1];
         assert!(parse_crx3_header(&crx3_with_header(&truncated)).is_err());
+    }
+
+    #[test]
+    fn extension_id_is_derived_from_public_key_sha256() {
+        let id = extension_id_from_public_key(b"hello");
+        assert_eq!(id, "cmpcenlkfplakdaocgoidlckmfljocjo");
+        assert!(validate_extension_id(&id).is_ok());
+        assert_eq!(id.len(), 32);
     }
 
     #[test]
