@@ -48,6 +48,13 @@ pub enum Event {
     Closed {
         tab_id: u64,
     },
+    /// Windows accelerated OSR paint arrived (D3D11 shared texture handle).
+    SharedFrame {
+        tab_id: u64,
+        width: u32,
+        height: u32,
+        texture: u64,
+    },
 }
 
 /// Compute the CEF API hash pointer for the pinned CEF 158 API version.
@@ -104,6 +111,26 @@ wrap_render_handler! {
             if let Some(rect) = rect {
                 *rect = Rect { x: 0, y: 0, width: 1, height: 1 };
             }
+        }
+
+        fn on_accelerated_paint(
+            &self,
+            _browser: Option<&mut Browser>,
+            type_: PaintElementType,
+            _dirty: Option<&[Rect]>,
+            info: Option<&cef::AcceleratedPaintInfo>,
+        ) {
+            let Some(info) = info else { return };
+            if type_ != PaintElementType::VIEW {
+                return;
+            }
+            let rect = &info.extra.content_rect;
+            let _ = self.pump.send(Event::SharedFrame {
+                tab_id: self.tab_id,
+                width: rect.width.max(0) as u32,
+                height: rect.height.max(0) as u32,
+                texture: info.shared_texture_handle as usize as u64,
+            });
         }
 
         fn on_paint(
@@ -485,6 +512,19 @@ impl CefSession {
                         width.max(0) as u32,
                         height.max(0) as u32,
                         &pixels,
+                    ) {
+                        out.push(line);
+                    }
+                },
+                Event::SharedFrame { tab_id, width, height, texture } => {
+                    self.next_frame_id = self.next_frame_id.saturating_add(1);
+                    if let Some(line) = crate::engine_state::shared_frame_line(
+                        tab_id,
+                        self.next_frame_id,
+                        width,
+                        height,
+                        &texture.to_string(),
+                        "",
                     ) {
                         out.push(line);
                     }
