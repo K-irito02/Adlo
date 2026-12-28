@@ -33,7 +33,10 @@ pub fn translate(lang: Lang, text: &str) -> String {
             break;
         }
     }
-    for (zh, en) in EN_REPLACE {
+    let mut pairs: Vec<&(&str, &str)> =
+        EN_REPLACE.iter().filter(|(zh, _)| !zh.contains("{}")).collect();
+    pairs.sort_by_key(|(zh, _)| std::cmp::Reverse(zh.chars().count()));
+    for (zh, en) in pairs {
         out = out.replace(zh, en);
     }
     out
@@ -43,6 +46,8 @@ const EN_PREFIX: &[(&str, &str)] = &[
     ("路径：", "Path: "),
     ("数据根：", "Data root: "),
     ("操作失败（", "Operation failed ("),
+    ("CDP 账本：", "CDP ledger: "),
+    ("当前标签：", "Current tab: "),
     ("已连接 · session ", "Connected · session "),
     ("已连接 · port ", "Connected · port "),
     ("已连接 · ", "Connected · "),
@@ -113,6 +118,8 @@ const EN_REPLACE: &[(&str, &str)] = &[
         "First-run setup · node → git → bash → cef → dsh → opencode",
     ),
     ("CEF 浏览器引擎（只读）", "CEF browser engine (read-only)"),
+    ("CEF 浏览器引擎", "CEF browser engine"),
+    ("完成", " done"),
     ("只读 · 宿主托管", "Read-only · host-managed"),
     ("设置 · 环境 → 基础依赖", "Settings · Environment → Base dependencies"),
     ("重新检测全部", "Re-check all"),
@@ -170,6 +177,11 @@ const EN_REPLACE: &[(&str, &str)] = &[
         "adl-server did not return a data root; cannot locate CEF engine",
     ),
     ("CEF 引擎信任记录格式无效", "Invalid CEF engine trust record"),
+    (
+        "CEF 引擎未就绪或未通过服务端信任与基线校验",
+        "CEF engine is not ready or failed server trust/baseline verification",
+    ),
+    ("CEF 引擎安装不完整，缺少 ", "CEF engine install incomplete; missing "),
     (
         "adl-server：未配置（设置 ADL_SERVER_URL 或 ADL_SERVER_PORT）",
         "adl-server: not configured (set ADL_SERVER_URL or ADL_SERVER_PORT)",
@@ -257,6 +269,13 @@ mod tests {
             "https://a.test · location · allow"
         );
         assert_eq!(translate(Lang::EnUs, "unknown text"), "unknown text");
+        assert_eq!(translate(Lang::EnUs, "安装中…"), "Installing…");
+        assert_eq!(translate(Lang::EnUs, "宿主托管"), "Host-managed");
+        assert_eq!(
+            translate(Lang::EnUs, "CDP 账本：pending 1 · events 2"),
+            "CDP ledger: pending 1 · events 2"
+        );
+        assert_eq!(translate(Lang::EnUs, "CEF 浏览器引擎"), "CEF browser engine");
         assert_eq!(translate(Lang::EnUs, "首启准备"), "Setup");
     }
 }

@@ -36,6 +36,11 @@ fn text(value: impl Into<String>) -> El {
     rune::text(i18n::tr(&value.into()))
 }
 
+fn raw_text(value: impl Into<String>) -> El {
+    let rendered: String = value.into();
+    rune::text(rendered)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Screen {
     #[default]
@@ -316,6 +321,9 @@ fn browser_launch_for(state: &State) -> Result<(String, Option<EngineLaunch>), S
     let Some(snapshot) = state.snapshot() else {
         return Err("尚未连接 adl-server，无法定位已安装的 CEF 引擎".to_string());
     };
+    if snapshot.cef.effective != "host" || !snapshot.cef.meets_baseline {
+        return Err("CEF 引擎未就绪或未通过服务端信任与基线校验".to_string());
+    }
     let data_dir = snapshot.data_dir.trim();
     if data_dir.is_empty() {
         return Err("adl-server 未返回数据根，无法定位 CEF 引擎".to_string());
@@ -332,13 +340,27 @@ fn browser_launch_for(state: &State) -> Result<(String, Option<EngineLaunch>), S
         return Err(format!("CEF 已安装版本无效：{selected}"));
     }
     let version_dir = base.join("installed").join(&selected);
-    let executable = version_dir.join("Adlo Browser Engine").join("adlo-browser-engine.exe");
-    if !executable.is_file() {
-        return Err(format!("未找到 CEF 引擎可执行文件：{}", executable.display()));
+    for rel in [
+        "Adlo Browser Engine/adlo-browser-engine.exe",
+        "Adlo Browser Engine/adlo-browser-engine.dll",
+        "Adlo Browser Engine/chrome_elf.dll",
+        "Adlo Browser Engine/libcef.dll",
+    ] {
+        if !version_dir.join(rel).is_file() {
+            return Err(format!("CEF 引擎安装不完整，缺少 {rel}"));
+        }
     }
+    let executable = version_dir.join("Adlo Browser Engine").join("adlo-browser-engine.exe");
     let trust = std::fs::read_to_string(version_dir.join("trust"))
         .map_err(|error| format!("CEF 引擎缺少信任记录：{error}"))?;
-    if !trust.trim().starts_with("rule=") || !trust.contains(" sha256=") {
+    let marker_ok = trust.split_whitespace().all(|part| {
+        part.strip_prefix("rule=").is_some_and(|rule| !rule.is_empty())
+            || part
+                .strip_prefix("sha256=")
+                .is_some_and(|sha| sha.len() == 64 && sha.chars().all(|c| c.is_ascii_hexdigit()))
+    }) && trust.contains("rule=")
+        && trust.contains(" sha256=");
+    if !marker_ok {
         return Err("CEF 引擎信任记录格式无效".to_string());
     }
     let socket = std::env::temp_dir()
@@ -772,7 +794,7 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
         let indent = "  ".repeat(node.depth);
         let prefix = if node.kind == "dir" { "> " } else { "- " };
         files_col = files_col.child(
-            text(format!("{indent}{prefix}{}", node.name))
+            raw_text(format!("{indent}{prefix}{}", node.name))
                 .key(format!("file-node-{idx}"))
                 .font(type_::LABEL)
                 .color(t.text),
@@ -814,7 +836,7 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
             );
             for (idx, path) in list.iter().enumerate() {
                 changes_col = changes_col.child(
-                    text(format!("  {path}"))
+                    raw_text(format!("  {path}"))
                         .key(format!("git-{code}-{idx}"))
                         .font(type_::LABEL)
                         .color(t.text),
@@ -926,7 +948,7 @@ fn terminal_view(state: &State, t: tok::Theme, dark: bool) -> El {
         for (idx, line) in ts.lines.iter().skip(skip).enumerate() {
             let display = if line.is_empty() { " ".to_string() } else { line.clone() };
             output = output.child(
-                text(display)
+                raw_text(display)
                     .key(format!("terminal-line-{idx}"))
                     .font(type_::BODY.mono())
                     .color(t.text),
@@ -1114,10 +1136,10 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
         .child(url_row)
         .child(frame)
         .child(
-            text(if bs.tab_title.is_empty() {
-                format!("当前标签：{}", bs.tab_url)
+            raw_text(if bs.tab_title.is_empty() {
+                format!("{}{}", i18n::tr("当前标签："), bs.tab_url)
             } else {
-                format!("当前标签：{} — {}", bs.tab_title, bs.tab_url)
+                format!("{}{} — {}", i18n::tr("当前标签："), bs.tab_title, bs.tab_url)
             })
             .key("browser-tab-url")
             .font(type_::LABEL)
@@ -1142,7 +1164,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
     let skip = bs.events.len().saturating_sub(4);
     for (idx, event) in bs.events.iter().skip(skip).enumerate() {
         content = content.child(
-            text(event.clone())
+            raw_text(event.clone())
                 .key(format!("browser-event-{idx}"))
                 .font(type_::LABEL)
                 .color(t.text_secondary),
@@ -1164,7 +1186,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                 None => format!("{} · {} · {} B", entry.name, entry.state, entry.bytes),
             };
             content = content.child(
-                text(detail)
+                raw_text(detail)
                     .key(format!("browser-download-{idx}"))
                     .font(type_::LABEL)
                     .color(t.text_secondary),
@@ -1186,7 +1208,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                 format!("{} — {}", entry.title, entry.url)
             };
             content = content.child(
-                text(detail)
+                raw_text(detail)
                     .key(format!("browser-bookmark-{idx}"))
                     .font(type_::LABEL)
                     .color(t.text_secondary),
@@ -1208,7 +1230,7 @@ fn browser_view(state: &State, t: tok::Theme, dark: bool) -> El {
                 format!("{} — {}", entry.title, entry.url)
             };
             content = content.child(
-                text(detail)
+                raw_text(detail)
                     .key(format!("browser-history-{idx}"))
                     .font(type_::LABEL)
                     .color(t.text_secondary),

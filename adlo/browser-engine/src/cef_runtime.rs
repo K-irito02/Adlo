@@ -136,6 +136,7 @@ pub enum Event {
     /// The CEF browser is about to close.
     Closed {
         tab_id: u64,
+        generation: u64,
     },
     /// Windows accelerated OSR paint arrived (D3D11 shared texture handle).
     SharedFrame {
@@ -398,11 +399,12 @@ wrap_life_span_handler! {
     struct AdloLife {
         pump: Sender<Event>,
         tab_id: u64,
+        generation: u64,
     }
 
     impl LifeSpanHandler {
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
-            let _ = self.pump.send(Event::Closed { tab_id: self.tab_id });
+            let _ = self.pump.send(Event::Closed { tab_id: self.tab_id, generation: self.generation });
         }
     }
 }
@@ -608,13 +610,22 @@ pub fn create_offscreen_browser_with_pump(
     let download_dir = std::env::temp_dir().join("adlo-browser-engine-downloads");
     let downloads = Arc::new(std::sync::Mutex::new(DownloadLedger::new()));
     let viewports: ViewportMap = Arc::new(std::sync::Mutex::new(HashMap::new()));
-    create_offscreen_browser_with_downloads(url, pump, tab_id, &download_dir, downloads, viewports)
+    create_offscreen_browser_with_downloads(
+        url,
+        pump,
+        tab_id,
+        0,
+        &download_dir,
+        downloads,
+        viewports,
+    )
 }
 
 fn create_offscreen_browser_with_downloads(
     url: &str,
     pump: Option<Sender<Event>>,
     tab_id: u64,
+    generation: u64,
     download_dir: &Path,
     downloads: Arc<std::sync::Mutex<DownloadLedger>>,
     viewports: ViewportMap,
@@ -632,7 +643,7 @@ fn create_offscreen_browser_with_downloads(
     let mut client = AdloClient::new(
         AdloRender::new(pump.clone(), tab_id, viewports),
         AdloLoad::new(pump.clone(), tab_id),
-        AdloLife::new(pump.clone(), tab_id),
+        AdloLife::new(pump.clone(), tab_id, generation),
         AdloDisplay::new(pump.clone(), tab_id),
         AdloDownload::new(pump, tab_id, download_dir.to_path_buf(), downloads),
     );
@@ -793,6 +804,8 @@ pub struct CefTabManager {
     download_dir: std::path::PathBuf,
     downloads: Arc<std::sync::Mutex<DownloadLedger>>,
     viewports: ViewportMap,
+    next_generation: u64,
+    tab_generations: HashMap<u64, u64>,
 }
 
 impl Default for CefTabManager {
@@ -804,6 +817,8 @@ impl Default for CefTabManager {
             download_dir: std::env::temp_dir().join("adlo-browser-engine-downloads"),
             downloads: Arc::new(std::sync::Mutex::new(DownloadLedger::new())),
             viewports: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            next_generation: 0,
+            tab_generations: HashMap::new(),
         }
     }
 }
@@ -835,15 +850,19 @@ impl CefTabManager {
         if self.tabs.contains_key(&tab_id) {
             self.close_tab(tab_id);
         }
+        self.next_generation = self.next_generation.saturating_add(1);
+        let generation = self.next_generation;
         let observer_pump = pump.clone().unwrap_or_else(discard_pump);
         let browser = create_offscreen_browser_with_downloads(
             url,
             pump,
             tab_id,
+            generation,
             &self.download_dir,
             Arc::clone(&self.downloads),
             Arc::clone(&self.viewports),
         )?;
+        self.tab_generations.insert(tab_id, generation);
         if let Some(host) = browser.host() {
             let mut observer = AdloDevTools::new(observer_pump, tab_id);
             if let Some(registration) = host.add_dev_tools_message_observer(Some(&mut observer)) {
@@ -957,7 +976,19 @@ impl CefTabManager {
         true
     }
 
+    pub fn generation(&self, tab_id: u64) -> Option<u64> {
+        self.tab_generations.get(&tab_id).copied()
+    }
+
+    pub fn set_viewport(&self, tab_id: u64, width_pt: f32, height_pt: f32, scale: f32) {
+        set_viewport(&self.viewports, tab_id, width_pt, height_pt, scale);
+    }
+
     pub fn close_tab(&mut self, tab_id: u64) -> bool {
+        self.tab_generations.remove(&tab_id);
+        if let Ok(mut guard) = self.viewports.lock() {
+            guard.remove(&tab_id);
+        }
         self.devtools_observers.remove(&tab_id);
         self.devtools_registrations.remove(&tab_id);
         let Some(browser) = self.tabs.remove(&tab_id) else {
@@ -1129,6 +1160,7 @@ pub struct CefSession {
     pump_rx: Receiver<Event>,
     next_frame_id: u64,
     profile_root: Option<std::path::PathBuf>,
+    tab_generations: HashMap<u64, u64>,
 }
 
 impl CefSession {
@@ -1141,6 +1173,7 @@ impl CefSession {
             pump_rx,
             next_frame_id: 0,
             profile_root: None,
+            tab_generations: HashMap::new(),
         }
     }
 
@@ -1269,8 +1302,12 @@ impl CefSession {
             return Ok(out);
         }
         match &msg {
-            HostMsg::OpenTab { tab_id, url, .. } => {
+            HostMsg::OpenTab { tab_id, url, width_pt, height_pt, scale, .. } => {
+                self.tabs.set_viewport(*tab_id, *width_pt, *height_pt, *scale);
                 let _ = self.tabs.open_tab(*tab_id, url, Some(self.pump_tx.clone()));
+                if let Some(generation) = self.tabs.generation(*tab_id) {
+                    self.tab_generations.insert(*tab_id, generation);
+                }
             },
             HostMsg::Navigate { tab_id, url } => {
                 self.tabs.navigate(*tab_id, url);
@@ -1384,8 +1421,11 @@ impl CefSession {
                         self.state.apply_tab_event(tab_id, TabEvent::Loading(is_loading != 0)),
                     );
                 },
-                Event::Closed { tab_id } => {
-                    out.extend(self.state.apply_tab_event(tab_id, TabEvent::Closed));
+                Event::Closed { tab_id, generation } => {
+                    if self.tab_generations.get(&tab_id) == Some(&generation) {
+                        self.tab_generations.remove(&tab_id);
+                        out.extend(self.state.apply_tab_event(tab_id, TabEvent::Closed));
+                    }
                 },
                 Event::Frame { tab_id, width, height, pixels } => {
                     self.next_frame_id = self.next_frame_id.saturating_add(1);

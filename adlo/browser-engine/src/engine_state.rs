@@ -103,6 +103,9 @@ impl EngineState {
                 agent_driven,
                 ..
             } => {
+                if self.tabs.contains_key(&tab_id) {
+                    self.cdp.clear_tab(tab_id);
+                }
                 let tab = TabModel {
                     tab_id,
                     url,
