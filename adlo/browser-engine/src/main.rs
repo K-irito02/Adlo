@@ -14,6 +14,8 @@ mod extensions;
 #[allow(dead_code)]
 mod protocol;
 mod server;
+#[cfg(all(windows, feature = "cef"))]
+mod shared_texture_readback;
 mod wire;
 
 const ENGINE_BIN_NAME: &str = "adlo-browser-engine";

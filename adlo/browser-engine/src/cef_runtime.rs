@@ -225,13 +225,30 @@ wrap_render_handler! {
             if type_ != PaintElementType::VIEW {
                 return;
             }
-            let rect = &info.extra.content_rect;
-            let _ = self.pump.send(Event::SharedFrame {
-                tab_id: self.tab_id,
-                width: rect.width.max(0) as u32,
-                height: rect.height.max(0) as u32,
-                texture: info.shared_texture_handle as usize as u64,
-            });
+            let width = info.extra.coded_size.width.max(0) as u32;
+            let height = info.extra.coded_size.height.max(0) as u32;
+            match crate::shared_texture_readback::read_shared_texture(
+                info.shared_texture_handle,
+                width,
+                height,
+            ) {
+                Ok(pixels) => {
+                    let _ = self.pump.send(Event::Frame {
+                        tab_id: self.tab_id,
+                        width: width as i32,
+                        height: height as i32,
+                        pixels: Arc::new(pixels),
+                    });
+                },
+                Err(_) => {
+                    let _ = self.pump.send(Event::SharedFrame {
+                        tab_id: self.tab_id,
+                        width,
+                        height,
+                        texture: info.shared_texture_handle as usize as u64,
+                    });
+                },
+            }
         }
 
         fn on_paint(

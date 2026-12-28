@@ -23,6 +23,10 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
   RSA/ECDSA verifier, unpacked to `<profile>/extensions/<id>` (with the CRX
   public key injected into `manifest.json`), registered in the session registry
   and passed to CEF via `--load-extension` on the browser command line.
+- Windows D3D11 shared-texture OSR frames: `on_accelerated_paint` reads CEF's
+  NT shared texture back to BGRA8 through a D3D11 staging texture
+  (`shared_texture_readback.rs`) and forwards it as a regular `cpu_frame`, so the
+  Rune browser pane displays GPU-path frames; fallback emits `shared_frame`.
 - CEF `DisplayHandler` forwards main-frame address changes and page titles;
   `LoadHandler` forwards loading state; `Back` / `Forward` / `Reload` / `Stop` /
   `FocusTab` drive the real CEF browser, and `CefSession::pump` syncs
