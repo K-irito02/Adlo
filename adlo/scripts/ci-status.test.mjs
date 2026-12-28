@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   findWatchRun,
+  formatDuration,
   formatRunTable,
+  formatWatchProgress,
   mapApiRun,
   parseArgs,
+  parseRunSnapshot,
   parseRunState,
   pickRunForSha,
   repoSlugFromRemote,
@@ -141,4 +144,85 @@ test("watchAction separates network retries from real outcomes", () => {
   assert.equal(watchAction({ status: "queued", conclusion: "" }), "wait");
   assert.equal(watchAction({ status: "completed", conclusion: "success" }), "pass");
   assert.equal(watchAction({ status: "completed", conclusion: "failure" }), "fail");
+});
+
+test("parseRunSnapshot keeps job and step timing for progress display", () => {
+  const snapshot = parseRunSnapshot(
+    JSON.stringify({
+      status: "in_progress",
+      conclusion: null,
+      jobs: [
+        {
+          name: "full gate (check:all)",
+          status: "in_progress",
+          conclusion: "",
+          startedAt: "2026-12-28T13:24:27Z",
+          steps: [
+            {
+              name: "check:all",
+              status: "in_progress",
+              conclusion: "",
+              startedAt: "2026-12-28T13:30:00Z",
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.equal(snapshot.conclusion, "");
+  assert.equal(snapshot.jobs[0].steps[0].name, "check:all");
+  assert.equal(snapshot.jobs[0].steps[0].startedAt, "2026-12-28T13:30:00Z");
+  assert.equal(parseRunSnapshot("not json"), null);
+});
+
+test("formatDuration renders compact elapsed durations", () => {
+  assert.equal(formatDuration(0), "0s");
+  assert.equal(formatDuration(45_000), "45s");
+  assert.equal(formatDuration(754_000), "12m34s");
+  assert.equal(formatDuration(3_720_000), "1h02m");
+  assert.equal(formatDuration("nope"), "");
+});
+
+test("formatWatchProgress reports elapsed time and the active job step", () => {
+  const now = Date.parse("2026-12-28T13:45:00Z");
+  const progress = formatWatchProgress(
+    {
+      status: "in_progress",
+      jobs: [
+        {
+          name: "full gate (check:all)",
+          status: "in_progress",
+          startedAt: "2026-12-28T13:24:27Z",
+          steps: [
+            {
+              name: "install dependencies",
+              status: "completed",
+              startedAt: "2026-12-28T13:24:30Z",
+            },
+            {
+              name: "check:all",
+              status: "in_progress",
+              startedAt: "2026-12-28T13:30:00Z",
+            },
+          ],
+        },
+      ],
+    },
+    { createdAt: "2026-12-28T13:24:24Z", now },
+  );
+  assert.match(progress, /运行中 已 20m36s/);
+  assert.match(progress, /full gate \(check:all\) → check:all，已 15m00s/);
+  const queued = formatWatchProgress(
+    {
+      status: "queued",
+      jobs: [{ name: "full gate (check:all)", status: "queued", steps: [] }],
+    },
+    { createdAt: "2026-12-28T13:24:24Z", now },
+  );
+  assert.match(queued, /full gate \(check:all\)（排队中）/);
+  const anonymous = formatWatchProgress(
+    { status: "in_progress" },
+    { createdAt: "2026-12-28T13:24:24Z", now },
+  );
+  assert.equal(anonymous, "[ci] 运行中 已 20m36s");
 });

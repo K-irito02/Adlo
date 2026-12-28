@@ -92,6 +92,26 @@ export function defaultRunGh(args) {
   return { ok: true, error: null, stdout: result.stdout ?? "" };
 }
 
+/**
+ * 拆出完成时间早于或等于上一 tag 提交（`closedAt` / `mergedAt` <= tag 提交时间）的条目：
+ * 它们属于上一正式版，不计入本版候选；缺少或非法时间戳的条目保留，避免静默丢失。
+ */
+export function splitCompletedBefore(result, boundaryIso) {
+  const boundaryMs = Date.parse(String(boundaryIso ?? ""));
+  if (!result?.ok || !Number.isFinite(boundaryMs)) {
+    return { current: result, prior: [] };
+  }
+  const current = [];
+  const prior = [];
+  for (const item of result.items ?? []) {
+    const when = item.closedAt ?? item.mergedAt ?? "";
+    const ms = Date.parse(String(when));
+    if (when && Number.isFinite(ms) && ms <= boundaryMs) prior.push(item);
+    else current.push(item);
+  }
+  return { current: { ...result, items: current }, prior };
+}
+
 /** 查询关闭 issue 或合并 PR；失败与空结果分别标记，供报告如实记录来源缺口。 */
 export function queryGithubList(kind, { since, repo = GITHUB_REPO, run = defaultRunGh } = {}) {
   const args =
@@ -236,14 +256,23 @@ function resolveRange(tagOption) {
   };
 }
 
-function formatGhList(label, result) {
-  if (!result.ok) return [`- ${label}：查询失败 — ${result.error}`];
-  if (result.items.length === 0) return [`- ${label}：0 条（已查询，空结果）`];
-  const lines = [`- ${label}：${result.items.length} 条`];
-  for (const item of result.items) {
-    const when = item.closedAt ?? item.mergedAt ?? "";
+function formatGhList(label, result, prior = []) {
+  const lines = [];
+  if (!result.ok) lines.push(`- ${label}：查询失败 — ${result.error}`);
+  else if (result.items.length === 0) lines.push(`- ${label}：0 条（已查询，空结果）`);
+  else {
+    lines.push(`- ${label}：${result.items.length} 条`);
+    for (const item of result.items) {
+      const when = item.closedAt ?? item.mergedAt ?? "";
+      lines.push(
+        `  - #${item.number} ${item.title}${when ? ` (${when})` : ""}${item.url ? ` ${item.url}` : ""}`,
+      );
+    }
+  }
+  if (prior.length > 0) {
     lines.push(
-      `  - #${item.number} ${item.title}${when ? ` (${when})` : ""}${item.url ? ` ${item.url}` : ""}`,
+      `- ${label} 已排除：${prior.length} 条（完成时间早于或等于上一 tag 提交，属于上一正式版）：` +
+        prior.map((item) => `#${item.number}`).join(" "),
     );
   }
   return lines;
@@ -266,8 +295,8 @@ export function buildCollectReport(data) {
   );
   lines.push("");
   lines.push("## GitHub 查询");
-  lines.push(...formatGhList("closed issues", data.issues));
-  lines.push(...formatGhList("merged PRs", data.prs));
+  lines.push(...formatGhList("closed issues", data.issues, data.priorIssues ?? []));
+  lines.push(...formatGhList("merged PRs", data.prs, data.priorPrs ?? []));
   lines.push("");
   lines.push(`## 区间提交 (${data.commits.length})`);
   if (data.commits.length === 0) lines.push("- （无）");
@@ -322,8 +351,12 @@ function main() {
   const range = resolveRange(options.tag);
   const commitRange = range.tag ? `${range.tag}..HEAD` : "HEAD";
   const commits = splitLines(runGit(["log", commitRange, "--pretty=format:%h %s"]) ?? "");
-  const issues = queryGithubList("issues", { since: range.since });
-  const prs = queryGithubList("prs", { since: range.since });
+  const issueResult = queryGithubList("issues", { since: range.since });
+  const prResult = queryGithubList("prs", { since: range.since });
+  const issueSplit = splitCompletedBefore(issueResult, range.tag ? range.tagDate : null);
+  const prSplit = splitCompletedBefore(prResult, range.tag ? range.tagDate : null);
+  const issues = issueSplit.current;
+  const prs = prSplit.current;
   const changedProgressPaths = range.tag
     ? new Set(
         splitLines(
@@ -337,7 +370,16 @@ function main() {
     changedPaths: changedProgressPaths,
   });
   const changed = collectChanged(range.tag);
-  const markdown = buildCollectReport({ ...range, commits, issues, prs, progress, changed });
+  const markdown = buildCollectReport({
+    ...range,
+    commits,
+    issues,
+    prs,
+    priorIssues: issueSplit.prior,
+    priorPrs: prSplit.prior,
+    progress,
+    changed,
+  });
   const outPath = options.out
     ? resolve(REPO_ROOT, options.out)
     : join(tmpdir(), `release-notes-collect-${range.tag ?? "first"}.md`);

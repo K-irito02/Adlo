@@ -10,6 +10,7 @@ import {
   extractProgressStatuses,
   parseProgressRows,
   queryGithubList,
+  splitCompletedBefore,
 } from "./release-notes-collect.mjs";
 
 test("computes the issue/PR query date one day before the tag date", () => {
@@ -184,6 +185,55 @@ test("collectProgress keeps only progress files changed in the tag..HEAD range",
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("splits GitHub items completed at or before the previous tag commit", () => {
+  const tagDate = "2026-12-26T23:56:58Z";
+  const result = splitCompletedBefore(
+    {
+      ok: true,
+      error: null,
+      items: [
+        { number: 16, closedAt: "2026-12-26T23:09:00Z" },
+        { number: 23, closedAt: "2026-12-27T01:00:00Z" },
+        { number: 24, closedAt: tagDate },
+        { number: 25 },
+        { number: 26, mergedAt: "2026-12-26T23:50:00Z" },
+      ],
+    },
+    tagDate,
+  );
+  assert.deepEqual(
+    result.current.items.map((item) => item.number),
+    [23, 25],
+  );
+  assert.deepEqual(
+    result.prior.map((item) => item.number),
+    [16, 24, 26],
+  );
+  const failed = { ok: false, error: "gh auth failed", items: [] };
+  assert.equal(splitCompletedBefore(failed, tagDate).current, failed);
+  const firstRelease = { ok: true, error: null, items: [{ number: 1 }] };
+  assert.equal(splitCompletedBefore(firstRelease, null).current, firstRelease);
+});
+
+test("report lists items excluded as belonging to the previous release", () => {
+  const markdown = buildCollectReport({
+    tag: "v0.3.0",
+    tagDate: "2026-12-26T23:56:58+08:00",
+    since: "2026-12-25",
+    head: "abc1234",
+    firstRelease: false,
+    commits: [],
+    issues: { ok: true, error: null, items: [] },
+    prs: { ok: true, error: null, items: [] },
+    priorIssues: [{ number: 16, title: "old" }],
+    priorPrs: [{ number: 7, title: "merged before tag" }],
+    progress: [],
+    changed: [],
+  });
+  assert.match(markdown, /closed issues 已排除：1 条.*#16/);
+  assert.match(markdown, /merged PRs 已排除：1 条.*#7/);
 });
 
 test("builds a first-release report without a previous tag", () => {

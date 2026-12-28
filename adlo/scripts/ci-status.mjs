@@ -13,7 +13,7 @@
  * 用法（在 `adlo/` 下）：
  *   pnpm run ci:status                 # 最近 10 次运行
  *   pnpm run ci:status -- --branch main
- *   pnpm run ci:status -- --watch      # 等当前 HEAD 的运行结束
+ *   pnpm run ci:status -- --watch      # 等当前 HEAD 的运行结束，期间打印已耗时与当前 job/step
  *   pnpm run ci:status -- --watch --sha <sha> --branch main
  *   pnpm run ci:logs                   # 当前分支最近一次运行的失败日志尾部（需要 gh）
  *   pnpm run ci:logs -- --run 1234567  # 指定运行
@@ -100,6 +100,87 @@ export function parseRunState(stdout) {
   } catch {
     return null;
   }
+}
+
+function normalizeJob(job) {
+  return {
+    name: String(job?.name ?? ""),
+    status: String(job?.status ?? ""),
+    conclusion: String(job?.conclusion ?? ""),
+    startedAt: job?.startedAt ?? job?.started_at ?? null,
+    steps: Array.isArray(job?.steps)
+      ? job.steps.map((step) => ({
+          name: String(step?.name ?? ""),
+          status: String(step?.status ?? ""),
+          conclusion: String(step?.conclusion ?? ""),
+          startedAt: step?.startedAt ?? step?.started_at ?? null,
+        }))
+      : [],
+  };
+}
+
+/** 解析 `gh run view --json status,conclusion,jobs`：带 job/step 供等待期显示进度。 */
+export function parseRunSnapshot(stdout) {
+  const raw = String(stdout ?? "").trim();
+  if (!raw) return null;
+  try {
+    const data = JSON.parse(raw);
+    return {
+      status: String(data.status ?? ""),
+      conclusion: String(data.conclusion ?? ""),
+      jobs: Array.isArray(data.jobs) ? data.jobs.map(normalizeJob) : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 毫秒 → `12m34s` / `1h02m` / `45s`；非法输入返回空串。 */
+export function formatDuration(ms) {
+  const numeric = Number(ms);
+  if (!Number.isFinite(numeric)) return "";
+  const total = Math.max(0, Math.floor(numeric / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  if (hours > 0) return `${hours}h${String(minutes).padStart(2, "0")}m`;
+  if (minutes > 0) return `${minutes}m${String(seconds).padStart(2, "0")}s`;
+  return `${seconds}s`;
+}
+
+function elapsedSince(iso, now) {
+  const started = Date.parse(String(iso ?? ""));
+  if (!Number.isFinite(started)) return "";
+  return formatDuration(now - started);
+}
+
+/** 等待期的一行进度：总耗时 + 运行中 job 的当前 step 与已耗时。 */
+export function formatWatchProgress(state, { now = Date.now(), createdAt = null } = {}) {
+  const jobs = Array.isArray(state?.jobs) ? state.jobs : [];
+  const active = jobs.filter((job) => job.status && job.status !== "completed");
+  const targets = [];
+  for (const job of active) {
+    const step =
+      (job.steps ?? []).find((item) => item.status === "in_progress") ??
+      (job.steps ?? []).find((item) => item.status && item.status !== "completed") ??
+      null;
+    const elapsed = step ? elapsedSince(step.startedAt, now) : elapsedSince(job.startedAt, now);
+    const label = step
+      ? `${job.name} → ${step.name}`
+      : `${job.name}（${job.status === "queued" ? "排队中" : job.status}）`;
+    targets.push(elapsed ? `${label}，已 ${elapsed}` : label);
+  }
+  if (targets.length === 0 && jobs.length > 0) {
+    const completed = jobs.filter((job) => job.status === "completed").length;
+    targets.push(`${completed}/${jobs.length} 个 job 已完成`);
+  }
+  const earliest = jobs
+    .map((job) => job.startedAt)
+    .filter(Boolean)
+    .sort()[0];
+  const total = elapsedSince(createdAt ?? earliest ?? null, now);
+  const prefix = total ? `[ci] 运行中 已 ${total}` : "[ci] 运行中";
+  return targets.length > 0 ? `${prefix} · ${targets.join("；")}` : prefix;
 }
 
 /** 单次轮询后的动作：retry（读取失败）/ wait（未完成）/ pass（成功）/ fail（完成但失败）。 */
@@ -318,9 +399,9 @@ const WATCH_MAX_FIND_ATTEMPTS = 24;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function readRunState(runId) {
-  const result = gh(["run", "view", String(runId), "--json", "status,conclusion"]);
+  const result = gh(["run", "view", String(runId), "--json", "status,conclusion,jobs"]);
   if (result.status !== 0) return null;
-  return parseRunState(result.stdout);
+  return parseRunSnapshot(result.stdout);
 }
 
 async function readAnonymousRunState(runId) {
@@ -411,6 +492,9 @@ async function watch({ sha, branch, authed }) {
       if (action === "fail") {
         console.error(`\n[ci] 运行失败；拉日志：pnpm run ci:logs -- --run ${id}`);
         process.exit(1);
+      }
+      if (action === "wait") {
+        console.log(formatWatchProgress(state, { createdAt: run.createdAt ?? null }));
       }
     }
     await sleep(WATCH_INTERVAL_MS);

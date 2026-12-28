@@ -114,6 +114,9 @@ description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建�
    git push gitee vX.Y.Z
    ```
    tag 推送只跑 tag-only 门禁；仍逐条推，避免连跑两次 push 的偶发失败。
+   tag 推送会触发 GitHub 全量 CI（`CI / full gate (check:all)`）；**`release:publish` 前确认该 tag 的 CI 已绿**
+   （`pnpm --dir adlo run ci:status -- --watch --sha <tag 指向的提交> --branch vX.Y.Z` 会显示已耗时与当前 job/step，
+   或直接 `gh run watch`）。失败且尚未创建 Release 时按「失败处置」在 `main` 修复并重指 tag；已建 Release 后不重指 tag。
 7. **构建 + 签名**（长命令，输出落盘）：
    ```powershell
    pnpm --dir adlo run release:build:log
@@ -197,6 +200,7 @@ description: 发布 Adlo 桌面应用的新版本——按 SemVer 判断并建�
 | 用户确认的号码与推荐不同 | 以用户指定为准；未 bump 时直接按新号执行，已 bump 则重跑 `release:bump -- <新号>` 并核对三处（尚未建 tag 不受影响） |
 | 脚本报 `must run in the main worktree on branch "main"` | 按报错路径切回 main 工作树分支后重跑（不在 slot 工作树构建/发布） |
 | tag 已存在但 Release 不存在 | `gh` 会复用旧 tag；先删 tag 再发 |
+| tag 推送后的 CI 全量门禁失败（尚未 publish / 建 Release） | 在 `main` 修复并提交、推送到两端；`git tag -f vX.Y.Z <新 HEAD>` 后分别 `git push --force origin vX.Y.Z`、`git push --force gitee vX.Y.Z`，等新 tag 的 CI 全绿再 `release:publish`。`release:publish` 报 `local tag vX.Y.Z points to …, expected HEAD` 且提示 `No Release exists yet` 即此情形（仅未建 Release 时可重指；已建 Release 不可重指 tag） |
 | GitHub 成功、Gitee 失败 | **不重跑 publish**：① 确认 Gitee 有该 commit；② 网页建 Release（target `main`）；③ 传 `Adlo_X.Y.Z_x64-setup.exe`、`.exe.sig`、`.release/vX.Y.Z/gitee/SHA256SUMS.txt`；④ 把 `.release/vX.Y.Z/gitee/latest.json` 提交到 Gitee `release/latest.json`；⑤ 重跑 verify |
 | Gitee Release 已建 / 附件不全 / 重试 400/409 | 只补缺附件与清单，不再 create |
 | verify 版本不符 | 先确认默认分支 `main` 与 raw 文件存在 → 等缓存 1–2 分钟 → 查令牌权限 |
