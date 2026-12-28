@@ -1033,6 +1033,11 @@ impl CefSession {
     ) -> Result<String, String> {
         let root = profile_root.join("extensions");
         let id = self.state.install_extension_crx(crx_bytes, &root)?;
+        let installed = root.join("installed");
+        std::fs::create_dir_all(&installed)
+            .map_err(|e| format!("create installed extension dir: {e}"))?;
+        std::fs::write(installed.join(format!("{id}.crx")), crx_bytes)
+            .map_err(|e| format!("persist extension {id}.crx: {e}"))?;
         let dir = normalize_extension_dir(&root.join(&id));
         register_verified_extension_dir(dir);
         Ok(id)
@@ -1130,6 +1135,29 @@ pub fn serve_socket_with_cef(
             std::fs::read(path).map_err(|e| format!("read extension {}: {e}", path.display()))?;
         let id = session.load_verified_crx(&bytes, profile_root)?;
         eprintln!("browser-engine: verified extension {id} from {}", path.display());
+    }
+    let mut persisted: Vec<std::path::PathBuf> =
+        std::fs::read_dir(profile_root.join("extensions").join("installed"))
+            .map(|entries| {
+                entries
+                    .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                    .filter(|path| path.extension().is_some_and(|ext| ext == "crx"))
+                    .collect()
+            })
+            .unwrap_or_default();
+    persisted.sort();
+    for path in persisted {
+        let bytes =
+            std::fs::read(&path).map_err(|e| format!("read extension {}: {e}", path.display()))?;
+        match session.load_verified_crx(&bytes, profile_root) {
+            Ok(id) => {
+                eprintln!("browser-engine: verified extension {id} from {}", path.display());
+            },
+            Err(error) if error.contains("already registered") => {},
+            Err(error) => {
+                return Err(format!("load persisted extension {}: {error}", path.display()));
+            },
+        }
     }
     let _runtime = session.initialize_cef(profile_root)?;
     let listener =

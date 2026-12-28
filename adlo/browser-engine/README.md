@@ -22,7 +22,9 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
   message loop. Each `--extension` CRX3 is verified with the production
   RSA/ECDSA verifier, unpacked to `<profile>/extensions/<id>` (with the CRX
   public key injected into `manifest.json`), registered in the session registry
-  and passed to CEF via `--load-extension` on the browser command line.
+  and passed to CEF via `--load-extension` on the browser command line. Each
+  verified CRX is persisted to `<profile>/extensions/installed/<id>.crx` and
+  re-verified/reloaded on later startups without `--extension`.
 - Windows D3D11 shared-texture OSR frames: `on_accelerated_paint` reads CEF's
   NT shared texture back to BGRA8 through a D3D11 staging texture
   (`shared_texture_readback.rs`) and forwards it as a regular `cpu_frame`, so the
