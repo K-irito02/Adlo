@@ -20,10 +20,16 @@
 - **直接修改发行版内 `~/.bashrc` / `/etc/profile` 或全局 PATH**：污染用户环境、跨版本难回滚且可能覆盖用户配置；改为受管启动脚本只影响新会话。
 - **在 WSL 里强制覆盖所有环境变量**：会丢掉用户在 Linux 中已有的配置；非强制键改为仅在未设置/空时导出，强制隔离键仍覆盖。
 - **托管未生效时仍注入包装**：会产生指向不存在版本或与系统版本冲突的命令；仅在宿主托管实际生效时生成并登记。
+- **WSL 中始终经互操作执行托管 Windows 可执行文件**：WSL 互操作把 Windows 控制台程序接到隐藏的旧 conhost，终端能力查询由该 conhost 应答（不支持 grapheme clustering 等能力），输出也会经它重渲染，导致全屏 TUI 宽度/emoji 错位与残影；改为发行版原生程序优先，找不到原生程序时才回退托管 Windows 可执行文件。
 
 ## 后果
 
-- 宿主托管 OpenCode 生效时，WSL 终端里的 `opencode` 优先解析到 Adlo 受托管的版本（2.x 强制 `--standalone` 并维持独立数据根）；用户 Linux 已有的非强制环境变量保留。
+- 发行版内已有可执行的原生 Linux `opencode` 时，WSL 终端里的 `opencode` 优先执行原生版本；否则才解析到 Adlo 受托管的版本（2.x 强制 `--standalone` 并维持独立数据根）。用户 Linux 已有的非强制环境变量保留。
 - 宿主托管未生效或用户切换来源后，WSL 保持原有 PATH 与系统/发行版解析，不出现悬空包装。
 - 用户 WSL 既有文件（`~/.opencode`、profile 等）无需改动，应用卸载/回滚不残留发行版内配置。
+
+## 修订（2026-12-28，WSL 原生程序优先）
+
+- `opencode` 包装脚本先按 `PATH` 与 `$HOME/.opencode/bin` 查找发行版内可执行的 ELF 原生 `opencode`（排除包装自身目录）；命中时直接 `exec`，不导出托管环境变量；找不到原生 Linux 版本时才回退上述经 WSL 互操作执行托管可执行文件的分支。
+- 原因：WSL 互操作启动的 Windows 控制台程序由隐藏的旧 conhost 应答终端查询与重渲染输出，Adlo 的终端引擎能力与宽度语义无法到达 TUI；优先原生程序避免这层中间宿主。该优先级只在宿主托管生效且包装脚本被加载时适用。
 - 相关 ADR：[0005 宿主托管 CLI 通过终端 PATH 注入生效](./0005-terminal-path-injection-for-hosted-cli.md)、[0010 宿主托管 OpenCode CLI 使用独立会话数据库](./0010-hosted-opencode-database-isolation.md)、[0066 WSL 发行版手动检测与注入终端 Shell 类型菜单](./0066-wsl-detection-and-injection.md)；架构见 [终端](../architecture/features/terminal.md)；进度记录见 [progress-2026-12-26-081456.md](../root-cause-to-close/2026-12/progress-2026-12-26-081456.md)。

@@ -596,6 +596,7 @@ const FileNavigatorShell = React.memo(function FileNavigatorShell(props: FileNav
   useFileTreeSelectionExpansion({
     navigatorMode,
     activeWorkspaceId,
+    selectedFileWorkspaceId,
     selectedFilePath,
     expandFileTreePathChain,
   });

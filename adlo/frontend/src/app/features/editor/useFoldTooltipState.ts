@@ -6,7 +6,7 @@ import {
   computeTooltipFromEvent,
   computeTooltipFromPlaceholder,
   updateGutterHoverOverlay,
-  repositionOverlayOnScroll,
+  clearGutterHoverOverlays,
   getGutterRowAtY,
   getLineNumberFromEvent,
   getFoldStartRange,
@@ -78,6 +78,7 @@ export function useFoldTooltipState(
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tooltipVisibleRef = useRef(false);
   const lastMouseEventRef = useRef<MouseEvent | null>(null);
+  const pointerInGutterRef = useRef(false);
 
   const hide = useCallback(() => {
     if (hideTimerRef.current !== null) {
@@ -100,7 +101,7 @@ export function useFoldTooltipState(
       return;
     }
     const me = lastMouseEventRef.current;
-    if (me && (me.target as HTMLElement).closest?.('.cm-gutters')) {
+    if (me && pointerInGutterRef.current) {
       updateGutterHoverOverlay(view, me);
     }
   }, [view]);
@@ -153,6 +154,7 @@ export function useFoldTooltipState(
       const target = e.target as HTMLElement;
 
       if (!target.closest('.cm-gutters')) {
+        pointerInGutterRef.current = false;
         if (rafId) {
           cancelAnimationFrame(rafId);
         }
@@ -182,6 +184,7 @@ export function useFoldTooltipState(
         return;
       }
 
+      pointerInGutterRef.current = true;
       if (rafId) {
         cancelAnimationFrame(rafId);
       }
@@ -216,6 +219,7 @@ export function useFoldTooltipState(
         return;
       }
       lastMouseEventRef.current = null;
+      pointerInGutterRef.current = false;
       if (rafId) {
         cancelAnimationFrame(rafId);
       }
@@ -269,9 +273,10 @@ export function useFoldTooltipState(
         cancelAnimationFrame(rafId);
       }
       observer?.disconnect();
-      updateGutterHoverOverlay(view, null);
+      clearGutterHoverOverlays(view);
       tooltipVisibleRef.current = false;
       lastMouseEventRef.current = null;
+      pointerInGutterRef.current = false;
       editorDom.removeEventListener('mousemove', handleMouseMove);
       editorDom.removeEventListener('mouseleave', handleMouseLeave);
       document.removeEventListener('mousedown', captureMouseDown, true);
@@ -287,10 +292,31 @@ export function useFoldTooltipState(
       return;
     }
     const editorDom = view.dom;
-    const handleScroll = () => repositionOverlayOnScroll(view);
+    let scrollRafId = 0;
+    const handleScroll = () => {
+      if (tooltipVisibleRef.current) {
+        hide();
+      }
+      if (scrollRafId) {
+        return;
+      }
+      scrollRafId = requestAnimationFrame(() => {
+        scrollRafId = 0;
+        const me = lastMouseEventRef.current;
+        if (!me || !pointerInGutterRef.current) {
+          return;
+        }
+        updateGutterHoverOverlay(view, me);
+      });
+    };
     editorDom.addEventListener('scroll', handleScroll, true);
-    return () => editorDom.removeEventListener('scroll', handleScroll, true);
-  }, [view]);
+    return () => {
+      editorDom.removeEventListener('scroll', handleScroll, true);
+      if (scrollRafId) {
+        cancelAnimationFrame(scrollRafId);
+      }
+    };
+  }, [view, hide]);
 
   return { tooltip, tooltipRef };
 }

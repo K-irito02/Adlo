@@ -42,11 +42,20 @@ export interface TerminalRenderer {
   dispose(): void;
 }
 
+const COLOR_EMOJI_RANGES =
+  /[\u{00A9}\u{00AE}\u{203C}\u{2049}\u{2122}\u{2139}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{25FB}-\u{25FE}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{3030}\u{303D}\u{3297}\u{3299}\u{1F000}-\u{1FAFF}]/u;
+
+/** Whether text may rasterize as a color emoji glyph (needs color sampling/rgb drawing). */
+export function hasColorEmojiCandidate(text: string): boolean {
+  return text.includes('\uFE0F') || COLOR_EMOJI_RANGES.test(text);
+}
+
 interface TerminalTextRun {
   x: number;
   columns: number;
   text: string;
   style: ResolvedCellStyle;
+  emojiCandidate: boolean;
 }
 
 interface TerminalBackgroundRun {
@@ -67,6 +76,7 @@ function sameOptionalRgb(a?: TerminalRgb, b?: TerminalRgb): boolean {
  * 按行聚合可绘制文本片段：
  * - 相邻且视觉样式相同的 cell 合并为 run；启用连字时整段交给浏览器 shaping，
  *   关闭时每个非空 cell 单独绘制，避免连字替换。
+ * - 可能渲染为彩色 emoji 的 cell 不与相邻 cell 合并（单独成 run），供 WebGL2 按彩色纹理批次绘制。
  * - 空文本 cell（宽字符尾格/空白）保留占位但不进入文本 run，避免破坏列对齐。
  * - `maxColumns` 限制单 run 列数，避免 WebGL2 图集 tile 超宽被丢弃。
  */
@@ -87,17 +97,20 @@ export function buildTextRuns(
       continue;
     }
     const style = resolveCellStyle(cell);
+    const emojiCandidate = hasColorEmojiCandidate(cell.text);
     if (isGeometricGlyphText(cell.text)) {
       // 块元素/受支持框线按单元格几何绘制（见 terminalGlyphGeometry），不与相邻文本合并且不走字形图集；
       // 其余框线字符返回 null 并回退普通字形 run。
       current = null;
-      runs.push({ x, columns: 1, text: cell.text, style });
+      runs.push({ x, columns: 1, text: cell.text, style, emojiCandidate: false });
       continue;
     }
     if (
       current &&
       mergeForLigatures &&
       current.columns < columnLimit &&
+      !current.emojiCandidate &&
+      !emojiCandidate &&
       sameRgb(current.style.fg, style.fg) &&
       sameRgb(current.style.bg, style.bg) &&
       current.style.bold === style.bold &&
@@ -117,6 +130,7 @@ export function buildTextRuns(
         columns: 1,
         text: cell.text,
         style,
+        emojiCandidate,
       };
       runs.push(current);
     }

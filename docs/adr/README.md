@@ -58,7 +58,7 @@
 - [0032 搜索引擎首次启动静默自动选择，手动选择后不再覆盖](./0032-search-engine-auto-selection-on-first-run.md) — `no-cors` 探测；首启静默；手动后不覆盖
 - [0033 站点元数据改为按需补齐，显式刷新分两段抓取](./0033-on-demand-site-metadata-and-explicit-refresh.md) — 启动零预取；被动条目限速轻量读取；显式刷新先取图标再渲染取标题；静态标题不写回
 - [0043 浏览器子 WebView 的 `target=_blank` 由应用内新标签接管](./0043-browser-subwebview-blank-links-own-the-tab.md) — 跳过 shell 插件的自动外开处理器；智能体拦截只作用于站点正文
-- [0035 DSH 端口占用先确认，断连自动恢复并提示](./0035-dsh-port-conflict-confirm-and-recovery-toast.md) — 不静默杀进程；force 接手；扫光加载 toast 常驻到标签打开；入口共用解析器
+- [0035 DSH 端口占用先确认，断连自动恢复并提示](./0035-dsh-port-conflict-confirm-and-recovery-toast.md) — 不静默杀进程；force 接手；扫光加载 toast 常驻到标签打开；入口共用解析器；2026-12-28 修订：标签只认同源 DSH 应用页，排除同端口 `/api` 插件/接口页
 - [0038 浏览器更多操作菜单按标签定位 DevTools、清理站点化、重载只影响当前标签](./0038-browser-menu-devtools-and-cleanup-scope.md) — DevTools 按 tab 定位；发布版逐 WebView 控制 inspector；清理带完成回执；清缓存后只重载该标签；2026-12-20 修订：提示卡省略桌面版限定，菜单末尾新增经确认的删除全部书签
 - [0039 下载卡片以记录为骨架，重下载复用记录，迁移只搬记录内文件](./0039-download-card-file-state-and-migration.md) — 瞬时文件状态 + 单列表；同文档下载避免新建标签；pending 复用原 id；tracked-only 迁移
 - [0040 Markdown 预览内嵌资源统一走工作区媒体端点](./0040-markdown-preview-embedded-media.md) — 复用 `/workspace/media`；远程 PDF 不内嵌
@@ -87,12 +87,12 @@
 - [0057 终端引擎迁移到 Rust 原生 libghostty-vt，前端自建渲染器](./0057-terminal-engine-libghostty-vt.md) — 引擎在 adl-server，官方预编译 DLL 1.1.0 + 校验/源码锁；前端 WebGL2+Canvas2D 自建渲染（含连字、Kitty 图形、搜索、无障碍）；一次性切换删除 xterm
 - [0058 终端连续 resize 与滚动交互按 Ghostty 模型收敛](./0058-terminal-continuous-resize-and-smooth-scroll.md) — 去掉 120ms 冻结改为 rAF 连续合并；滚动条本地乐观浮点预览 + 行去重 + 松手确认；滚轮帧内聚合；WebGL2 图集 tile 级 texSubImage2D
 - [0059 终端光标闪烁、输入回底、拖拽增益与菜单外点关闭对齐 Ghostty 默认](./0059-terminal-cursor-blink-scroll-and-menu-behavior.md) — 后端默认 mode 12 开启；聚焦 600ms 闪烁、失焦静态空心、预编辑实心（预编辑 caret 表现由 0061 修订）；输入/粘贴回底而纯输出不回；滚动条 1.5× 增益；菜单外点用 pointerdown 捕获
-- [0061 终端快捷键隔离、输入协议与渲染几何补充决策](./0061-terminal-shortcut-isolation-input-and-rendering.md) — 终端查找默认 `mod+alt+f` 且系统/IME 保留组合拒绝录制、AltGraph 不匹配不录制；整数设备像素网格/NEAREST 图集/块元素与 `ARMS` 框线几何；IME 预编辑末尾 caret 与后续文本右移（2026-12-25 修订）、宽字符 2 格反色光标、闪烁重置与 OSC 22 指针形状；dirty=0 光标帧/同步输出/win32 配对 release
+- [0061 终端快捷键隔离、输入协议与渲染几何补充决策](./0061-terminal-shortcut-isolation-input-and-rendering.md) — 终端查找默认 `mod+alt+f` 且系统/IME 保留组合拒绝录制、AltGraph 不匹配不录制；整数设备像素网格/NEAREST 图集/块元素与 `ARMS` 框线几何；IME 预编辑末尾 caret 与后续文本右移（2026-12-25 修订）、宽字符 2 格反色光标、闪烁重置与 OSC 22 指针形状；彩色 emoji 走独立彩色纹理批次（2026-12-28 修订）；dirty=0 光标帧/同步输出/win32 配对 release
 - [0062 终端控制状态可见性重放与活动窗口高亮默认关闭](./0062-terminal-control-replay-and-active-highlight-default.md) — 视图重新可见时重放 `mouseTracking` 与已宣布的 OSC 22 `mouseShape`，普通 shell 不广播隐式 `Text`；活动窗口高亮在 store/持久化回退/网格 prop 三处默认关闭，保留手动开启与显式持久化恢复
 - [0065 终端多窗格布局以切分树为拓扑真源，恢复自动布局保拓扑均分](./0065-terminal-pane-layout-tree-and-restore.md) — `mode + tree + freeRects`；均分几何/边界段由树派生、拖拽只改节点比例并同步全段；自由恢复自动布局回原均分拓扑并均分；旧 v0.1.11 网格迁移为含占位叶的树
 - [0066 WSL 发行版手动检测与注入终端 Shell 类型菜单](./0066-wsl-detection-and-injection.md) — 只手动检测、检测快照与注入选择持久化；仅已注入且可用项进入三处菜单；失效项菜单同步移出、设置组保留置灰至手动移出
 - [0067 终端 OSC 52 剪贴板桥：仅文本、仅聚焦会话](./0067-terminal-osc52-clipboard-bridge.md) — 仅前台聚焦终端可经 OSC 52/Kitty 协议读写宿主剪贴板纯文本；空载荷清空、空串写零长度文本、读无文本与失败区分；焦点 fail-closed 且窗口失焦/切换/卸载撤销
-- [0068 WSL 会话中宿主托管 CLI 经受管启动脚本生效](./0068-wsl-hosted-cli-launch.md) — 托管生效才生成受管启动脚本与 rc（bash 经 `--init-file` 前置 PATH）；非强制 env 仅在空时导出并进 `WSLENV`；`wsl.exe` 只传 `/bin/sh <路径>`，未登记回退原参数、不改用户 WSL 文件
+- [0068 WSL 会话中宿主托管 CLI 经受管启动脚本生效](./0068-wsl-hosted-cli-launch.md) — 托管生效才生成受管启动脚本与 rc（bash 经 `--init-file` 前置 PATH）；非强制 env 仅在空时导出并进 `WSLENV`；`wsl.exe` 只传 `/bin/sh <路径>`，未登记回退原参数、不改用户 WSL 文件；2026-12-28 修订：包装优先发行版原生 ELF `opencode`，无原生时才回退托管 Windows 可执行文件
 - [0069 终端 resize 等待 PTY 确认并先排空旧几何输出](./0069-terminal-resize-waits-for-pty-ack.md) — 引擎延迟 `engine.resize` 到 `ResizeApplied` 后并置强制全量帧；reader 持锁排空合批器/已完成读取/无在途读时的管道字节（同步排空 50 ms、在途等待 5 ms，不探测同步管道，出口复检 `Ready`）再 resize 确认；超预算或未落地按 resize 后流
 
 ## 可观测性与诊断

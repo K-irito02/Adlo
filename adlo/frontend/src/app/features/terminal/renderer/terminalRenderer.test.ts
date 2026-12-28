@@ -43,6 +43,11 @@ class Fake2dContext {
     this.lastTransform = { a, b, c, d, e, f };
   });
   measureText = vi.fn((text: string) => ({ width: text.length * 8 }));
+  getImageData = vi.fn((_x: number, _y: number, width: number, height: number) => ({
+    width,
+    height,
+    data: new Uint8ClampedArray(width * height * 4),
+  }));
 }
 
 class FakeWebgl2 {
@@ -1244,6 +1249,170 @@ describe('terminal renderers', () => {
     renderer.dispose();
   });
 
+  it('WebGL2 preserves color emoji via texture-mode batch instead of alpha-tinting them into solid blocks', () => {
+    const fg = { r: 10, g: 20, b: 30 };
+    const frame = makeFrame();
+    frame.cols = 4;
+    frame.rows = 1;
+    frame.cursor = { ...frame.cursor, visible: false };
+    frame.rowsData = [
+      {
+        y: 0,
+        dirty: true,
+        cells: ['A', '➡️', '', 'B'].map((text) => ({
+          text,
+          flags: 0,
+          fg,
+          bg: { r: 0, g: 0, b: 0 },
+          selected: false,
+        })),
+      },
+    ];
+    const screen = new TerminalScreen();
+    screen.applyFrame(frame);
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      1,
+    );
+    const fillText = fake2d.fillText;
+    fake2d.getImageData.mockImplementation(
+      (_x: number, _y: number, width: number, height: number) => {
+        const data = new Uint8ClampedArray(width * height * 4);
+        const last = fillText.mock.calls.at(-1)?.[0];
+        if (typeof last === 'string' && last.includes('➡')) {
+          data[0] = 85;
+          data[1] = 155;
+          data[2] = 240;
+          data[3] = 255;
+        }
+        return { width, height, data };
+      },
+    );
+
+    const host = document.createElement('div');
+    const renderer = new TerminalWebglRenderer(host, () => {});
+    renderer.resize(200, 100, 1);
+    fakeGl!.uniform1i.mockClear();
+    fakeGl!.bufferData.mockClear();
+    renderer.render(screen, metrics, renderTheme);
+
+    const batches = fakeGl!.bufferData.mock.calls
+      .map((call) => call[1])
+      .filter((value): value is Float32Array => value instanceof Float32Array);
+    const modes = fakeGl!.uniform1i.mock.calls.slice(1).map((call) => call[1]);
+    expect(batches.length).toBe(modes.length);
+    const colorBatchIndex = batches.findIndex((vertices) => {
+      for (let offset = 0; offset + 7 < vertices.length; offset += 8) {
+        const r = vertices[offset + 4];
+        const g = vertices[offset + 5];
+        const b = vertices[offset + 6];
+        const hasUv = vertices[offset + 2] !== 0 || vertices[offset + 3] !== 0;
+        if (hasUv && r === 1 && g === 1 && b === 1) {
+          return true;
+        }
+      }
+      return false;
+    });
+    expect(colorBatchIndex).toBeGreaterThanOrEqual(0);
+    expect(modes[colorBatchIndex]).toBe(2);
+
+    const normalTextBatch = batches.find((vertices) => {
+      for (let offset = 0; offset + 7 < vertices.length; offset += 8) {
+        if (
+          Math.abs(vertices[offset + 4] - 10 / 255) < 0.001 &&
+          Math.abs(vertices[offset + 5] - 20 / 255) < 0.001 &&
+          Math.abs(vertices[offset + 6] - 30 / 255) < 0.001
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
+    expect(normalTextBatch).toBeDefined();
+    renderer.dispose();
+  });
+
+  it.each([
+    ['black', 0],
+    ['light gray', 240],
+  ])('WebGL2 treats equal-channel %s emoji pixels as color tiles', (_name, channel) => {
+    const fg = { r: 10, g: 20, b: 30 };
+    const frame = makeFrame();
+    frame.cols = 2;
+    frame.rows = 1;
+    frame.cursor = { ...frame.cursor, visible: false };
+    frame.rowsData = [
+      {
+        y: 0,
+        dirty: true,
+        cells: [
+          {
+            text: '🖤',
+            flags: 0,
+            fg,
+            bg: { r: 0, g: 0, b: 0 },
+            selected: false,
+          },
+          {
+            text: '',
+            flags: 0,
+            fg,
+            bg: { r: 0, g: 0, b: 0 },
+            selected: false,
+          },
+        ],
+      },
+    ];
+    const screen = new TerminalScreen();
+    screen.applyFrame(frame);
+    const metrics = measureTerminalMetrics(
+      { fontFamily: 'monospace', fontSize: 13, ligatures: true },
+      1,
+    );
+    const fillText = fake2d.fillText;
+    fake2d.getImageData.mockImplementation(
+      (_x: number, _y: number, width: number, height: number) => {
+        const data = new Uint8ClampedArray(width * height * 4);
+        const last = fillText.mock.calls.at(-1)?.[0];
+        if (typeof last === 'string' && last.includes('🖤')) {
+          data[0] = channel;
+          data[1] = channel;
+          data[2] = channel;
+          data[3] = 255;
+        }
+        return { width, height, data };
+      },
+    );
+
+    const host = document.createElement('div');
+    const renderer = new TerminalWebglRenderer(host, () => {});
+    renderer.resize(200, 100, 1);
+    fakeGl!.uniform1i.mockClear();
+    fakeGl!.bufferData.mockClear();
+    renderer.render(screen, metrics, renderTheme);
+
+    const batches = fakeGl!.bufferData.mock.calls
+      .map((call) => call[1])
+      .filter((value): value is Float32Array => value instanceof Float32Array);
+    const modes = fakeGl!.uniform1i.mock.calls.slice(1).map((call) => call[1]);
+    expect(batches.length).toBe(modes.length);
+    const colorBatchIndex = batches.findIndex((vertices) => {
+      for (let offset = 0; offset + 7 < vertices.length; offset += 8) {
+        const r = vertices[offset + 4];
+        const g = vertices[offset + 5];
+        const b = vertices[offset + 6];
+        const hasUv = vertices[offset + 2] !== 0 || vertices[offset + 3] !== 0;
+        if (hasUv && r === 1 && g === 1 && b === 1) {
+          return true;
+        }
+      }
+      return false;
+    });
+    expect(colorBatchIndex).toBeGreaterThanOrEqual(0);
+    expect(modes[colorBatchIndex]).toBe(2);
+    renderer.dispose();
+  });
+
   it('Canvas2D draws images by layer and z with source clipping and caches bitmaps', () => {
     const host = document.createElement('div');
     const renderer = new TerminalCanvas2dRenderer(host);
@@ -1652,6 +1821,9 @@ describe('terminal renderers', () => {
     expect(runs).toHaveLength(2);
     expect(runs[0]).toMatchObject({ x: 0, columns: 1, text: 'A' });
     expect(runs[1]).toMatchObject({ x: 3, columns: 1, text: 'B' });
+
+    const emojiRuns = buildTextRuns([cell('A'), cell('➡️'), cell('B')], metrics, true);
+    expect(emojiRuns.map((run) => run.text)).toEqual(['A', '➡️', 'B']);
   });
 
   it('renders box drawing glyphs as contiguous integer-pixel geometry', () => {

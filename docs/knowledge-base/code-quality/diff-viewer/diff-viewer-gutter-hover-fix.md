@@ -88,3 +88,18 @@ gutterHoverSync()
 | 文件 | 变更 |
 |------|------|
 | `frontend/src/app/features/editor/gutterHoverSync.ts` | 第 87-91 行：`mergeViewEditor.parentElement?.classList.contains('cm-merge-a')` → `editor.classList.contains('cm-merge-a')` |
+
+## 2026-12-28：覆盖层迁入行号槽内容坐标与所有权隔离
+
+### 问题与根因
+
+- **行号槽悬停灰色背景滚动后残留/闪烁**：`useFoldTooltipPosition` 曾把 `.adl-gutter-hover-overlay` 以 `position: fixed` 挂在 `document.body`，滚动时仅更新 left/width 或清空重建；覆盖层不属于编辑器滚动内容，滚动瞬间停在旧视口坐标并压住其它行号，清空后 mousemove/rAF 重建又产生闪烁。
+- **修复**：覆盖层挂到 `.cm-gutters` 内使用 `position: absolute; left:0; right:0`，`top = rowRect.top - guttersRect.top`（行号槽内容坐标），随行号槽内容滚动并被 scroller 裁剪；滚动时用 rAF 在原节点上按指针 Y 重定位，不 remove/recreate；指针离开或卸载才移除。
+- **回归：内容行 hover 行号灰底消失**：迁入后 `updateGutterHoverOverlay(view, null)` 会清除 gutter 内全部同名 overlay，把 `gutterHoverSync` 在内容行 `mouseover` 时创建的覆盖层一并删掉，只有点击设为 active line 后由 `.cm-activeLineGutter` 显示灰底。修复为两条悬停来源各自拥有覆盖层：`useFoldTooltipPosition` 只管理自己 `overlayCache` 中的节点，不删除或接管 `gutterHoverSync` 的节点。
+
+### 可复用经验
+
+1. **贴在滚动内容上的高亮必须属于内容坐标系**：不要用 `position: fixed` 视口坐标模拟滚动内容的悬停背景；放进 gutter 内容坐标后滚动/裁剪天然一致。
+2. **多个事件源共用同名 DOM 类时必须有所有权边界**：清理自己的节点时不能用全量 `querySelectorAll` 误删另一条链路的节点，否则内容 hover（`gutterHoverSync`）与行号槽 hover（`useFoldTooltipPosition`）会互相覆盖。
+3. **测试要模拟真实事件顺序**：内容行悬停依次触发 `mouseover` 与 `mousemove`；只派发 `mouseover` 会漏掉 mousemove 清理链把高亮删掉的回归。
+4. **几何定位以 `getBoundingClientRect` 差值计算**并测试滚动后 top/height 更新与同一节点复用（`useFoldTooltipState.scroll.test.tsx`）。

@@ -15,6 +15,7 @@ import {
 import {
   buildBackgroundRuns,
   buildTextRuns,
+  hasColorEmojiCandidate,
   resolveRenderRowCells,
   shiftRangesForPreedit,
   type TerminalPreedit,
@@ -40,6 +41,8 @@ interface AtlasTile {
   sw: number;
   sh: number;
   cssWidth: number;
+  /** Color emoji bitmap tile: draw with rgb texture mode, not alpha-only fg tint. */
+  color: boolean;
 }
 
 interface PendingAtlasUpload {
@@ -140,12 +143,39 @@ function rasterizeRun(
     TEXTURE_PADDING + Math.round(metrics.baseline * scale),
   );
 
+  let color = false;
+  if (hasColorEmojiCandidate(text)) {
+    try {
+      const pixels = ctx.getImageData(0, 0, tileWidth, tileHeight).data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] > 0) {
+          const r = pixels[i];
+          const g = pixels[i + 1];
+          const b = pixels[i + 2];
+          // 单色文本字形用白色填充，已绘制像素 RGB 为近白；任一通道低于阈值或通道差明显，
+          // 说明字形自带颜色（含 RGB 相等的黑/灰 emoji），需要走彩色纹理批次。
+          if (
+            Math.min(r, g, b) < 245 ||
+            Math.abs(r - g) > 10 ||
+            Math.abs(g - b) > 10 ||
+            Math.abs(r - b) > 10
+          ) {
+            color = true;
+            break;
+          }
+        }
+      }
+    } catch {
+      color = false;
+    }
+  }
   const tile: AtlasTile = {
     sx,
     sy,
     sw: tileWidth,
     sh: tileHeight,
     cssWidth: (measured.width * glyphScaleX) / scale,
+    color,
   };
   atlas.tiles.set(key, tile);
   atlas.pendingUploads.push({ sx, sy, canvas });
@@ -507,9 +537,11 @@ export class TerminalWebglRenderer implements TerminalRenderer {
 
     const solidBefore: VertexSink = [];
     const textured: VertexSink = [];
+    const coloredTextured: VertexSink = [];
     const solidDecor: VertexSink = [];
     const solidCursor: VertexSink = [];
     const cursorGlyphTextured: VertexSink = [];
+    const cursorColorGlyph: VertexSink = [];
     const { cellWidth, cellHeight, baseline } = metrics;
     const parsedSelection = parseCssColorWithAlpha(theme.selection);
     const selectionColor = parsedSelection?.rgb ?? { r: 38, g: 79, b: 120 };
@@ -668,7 +700,19 @@ export class TerminalWebglRenderer implements TerminalRenderer {
             const v0 = tile.sy / ATLAS_SIZE;
             const u1 = (tile.sx + tile.sw) / ATLAS_SIZE;
             const v1 = (tile.sy + tile.sh) / ATLAS_SIZE;
-            pushQuad(textured, x, quadY, width, height, [u0, v0, u1, v1], color);
+            if (tile.color) {
+              pushQuad(
+                coloredTextured,
+                x,
+                quadY,
+                width,
+                height,
+                [u0, v0, u1, v1],
+                [1, 1, 1, style.faint ? 0.55 : 1],
+              );
+            } else {
+              pushQuad(textured, x, quadY, width, height, [u0, v0, u1, v1], color);
+            }
           }
         }
         if (style.underline) {
@@ -749,7 +793,7 @@ export class TerminalWebglRenderer implements TerminalRenderer {
           pushQuad(solidCursor, x + width - lw, y, lw, height, [0, 0, 0, 0], rgba(cursorColor));
         } else {
           pushQuad(solidCursor, x, y, width, height, [0, 0, 0, 0], rgba(cursorColor));
-          this.pushInvertedCursorGlyph(cursorGlyphTextured, geometry, metrics);
+          this.pushInvertedCursorGlyph(cursorGlyphTextured, cursorColorGlyph, geometry, metrics);
         }
       }
     }
@@ -777,6 +821,10 @@ export class TerminalWebglRenderer implements TerminalRenderer {
     this.drawImageLayer(activeImages, screen, metrics, IMAGE_LAYER_BELOW_TEXT);
     gl.bindTexture(gl.TEXTURE_2D, this.atlasTexture);
     this.drawBatch(textured, 1);
+    if (coloredTextured.length > 0) {
+      gl.bindTexture(gl.TEXTURE_2D, this.atlasTexture);
+      this.drawBatch(coloredTextured, 2);
+    }
     this.drawBatch(solidDecor, 0);
     this.drawImageLayer(activeImages, screen, metrics, IMAGE_LAYER_ABOVE_TEXT);
     this.drawBatch(solidCursor, 0);
@@ -784,15 +832,21 @@ export class TerminalWebglRenderer implements TerminalRenderer {
       gl.bindTexture(gl.TEXTURE_2D, this.atlasTexture);
       this.drawBatch(cursorGlyphTextured, 1);
     }
+    if (cursorColorGlyph.length > 0) {
+      gl.bindTexture(gl.TEXTURE_2D, this.atlasTexture);
+      this.drawBatch(cursorColorGlyph, 2);
+    }
     gl.bindVertexArray(null);
   }
 
   /**
    * 实心 block 光标上的反色字形：读取 prepare 阶段预栅格化的单字图集 tile（单图集容量内命中缓存），
-   * 在光标实心块之后以该格背景色（mode=1 取 alpha 乘 vColor）叠加绘制。
+   * 在光标实心块之后叠加绘制：普通字形按该格背景色走 mode=1（alpha 乘 vColor）；
+   * 彩色 emoji tile 推入 colorSink，以 mode=2 白色顶点色保留 RGB 并乘 faint alpha。
    */
   private pushInvertedCursorGlyph(
     sink: VertexSink,
+    colorSink: VertexSink,
     geometry: NonNullable<ReturnType<typeof resolveCursorGeometry>>,
     metrics: TerminalMetrics,
   ): void {
@@ -820,7 +874,12 @@ export class TerminalWebglRenderer implements TerminalRenderer {
     const v0 = tile.sy / ATLAS_SIZE;
     const u1 = (tile.sx + tile.sw) / ATLAS_SIZE;
     const v1 = (tile.sy + tile.sh) / ATLAS_SIZE;
-    pushQuad(sink, x, y, width, height, [u0, v0, u1, v1], rgba(style.bg, style.faint ? 0.55 : 1));
+    const alpha = style.faint ? 0.55 : 1;
+    if (tile.color) {
+      pushQuad(colorSink, x, y, width, height, [u0, v0, u1, v1], [1, 1, 1, alpha]);
+    } else {
+      pushQuad(sink, x, y, width, height, [u0, v0, u1, v1], rgba(style.bg, alpha));
+    }
   }
 
   private syncImageTextures(

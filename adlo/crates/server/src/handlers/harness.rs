@@ -219,8 +219,14 @@ fn is_shell_env_key(key: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// 写 WSL 侧 `opencode` 包装脚本：经 Windows 互操作执行托管 exe，并把托管环境变量
-/// 通过 WSLENV 透传给 Windows 进程（WSL 默认不向 Windows exe 透传 Linux 环境变量）。
+/// 写 WSL 侧 `opencode` 包装脚本：优先执行发行版内原生 Linux `opencode`（若存在）；
+/// 否则经 Windows 互操作执行托管 exe，并把托管环境变量通过 WSLENV 透传给 Windows 进程
+/// （WSL 默认不向 Windows exe 透传 Linux 环境变量）。
+///
+/// 优先原生 Linux 可执行文件的原因：WSL 互操作把 Windows 控制台程序接到隐藏的旧
+/// conhost 上，终端能力查询由该 conhost 应答（如不支持 grapheme clustering mode 2027），
+/// 且输出经它重渲染，导致全屏 TUI 宽度/emoji 错位与残影。
+///
 /// 非强制键在用户已设置非空值时保留用户值，仅强制隔离键（XDG_DATA_HOME/XDG_STATE_HOME）
 /// 无条件覆盖，与 Windows 终端 `terminal_env` 的规则一致。
 fn write_wsl_opencode_script(
@@ -231,6 +237,26 @@ fn write_wsl_opencode_script(
 ) -> bool {
     let target = pathdiff_like(shim_dir, target_exe);
     let mut script = String::from("#!/bin/sh\n");
+    script.push_str(
+        r#"# Prefer a distribution-native Linux opencode when one is installed.
+_adl_shim_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+_adl_old_ifs=$IFS
+IFS=:
+for _adl_dir in ${PATH:-} ${HOME:+$HOME/.opencode/bin}; do
+  IFS=$_adl_old_ifs
+  [ -n "$_adl_dir" ] || continue
+  _adl_candidate="$_adl_dir/opencode"
+  [ -f "$_adl_candidate" ] && [ -x "$_adl_candidate" ] || continue
+  _adl_cand_dir="$(CDPATH= cd -- "$_adl_dir" 2>/dev/null && pwd)" || continue
+  [ "$_adl_cand_dir" = "$_adl_shim_dir" ] && continue
+  [ "$(head -c 4 "$_adl_candidate" 2>/dev/null)" = "$(printf '\177ELF')" ] || continue
+  IFS=$_adl_old_ifs
+  exec "$_adl_candidate" "$@"
+done
+IFS=$_adl_old_ifs
+unset _adl_shim_dir _adl_old_ifs _adl_dir _adl_candidate _adl_cand_dir
+"#,
+    );
     let mut env_keys = Vec::new();
     for (key, value) in env {
         let key = key.to_string_lossy();
@@ -1423,6 +1449,13 @@ mod tests {
         assert!(script.contains(" --standalone \"$@\""));
         assert!(script.contains("update-home/.opencode/bin/"));
         assert!(!script.contains("\nexport OPENCODE_DB="));
+        assert!(script.contains("exec \"$_adl_candidate\" \"$@\""));
+        assert!(script.contains("printf '\\177ELF'"));
+        assert!(
+            script.find("_adl_shim_dir=").expect("native probe")
+                < script.find("if [ -z \"${OPENCODE_DB:-}\" ]").expect("env export"),
+            "native Linux opencode probe must run before managed Windows env exports"
+        );
         let rc = managed.join("wsl-shim").join("adlo-bash.rc");
         let rc_text = std::fs::read_to_string(&rc).expect("rc");
         assert!(rc_text.contains(". /etc/profile"));

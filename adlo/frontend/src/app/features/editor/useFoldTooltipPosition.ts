@@ -247,69 +247,69 @@ function cssVar(name: string, fallback: string): string {
   }
 }
 
+function removeGutterHoverOverlay(gutters: HTMLElement): void {
+  const cached = overlayCache.get(gutters);
+  if (!cached) {
+    return;
+  }
+  cached.remove();
+  overlayCache.delete(gutters);
+}
+
+function ensureGutterHoverOverlay(gutters: HTMLElement): HTMLElement {
+  const cached = overlayCache.get(gutters);
+  if (cached && cached.isConnected && cached.parentElement === gutters) {
+    return cached;
+  }
+  const overlay = document.createElement('div');
+  overlay.className = 'adl-gutter-hover-overlay';
+  overlay.style.position = 'absolute';
+  overlay.style.left = '0';
+  overlay.style.right = '0';
+  overlay.style.pointerEvents = 'none';
+  overlay.style.zIndex = '25';
+  if (getComputedStyle(gutters).position === 'static') {
+    gutters.style.position = 'relative';
+  }
+  gutters.appendChild(overlay);
+  overlayCache.set(gutters, overlay);
+  return overlay;
+}
+
 export function updateGutterHoverOverlay(view: EditorView, event: MouseEvent | null): void {
   const gutters = view.dom.querySelector('.cm-gutters') as HTMLElement | null;
   if (!gutters) {
     return;
   }
 
-  let overlay = overlayCache.get(gutters) ?? null;
-
   if (!event) {
-    if (overlay) {
-      overlay.remove();
-      overlayCache.delete(gutters);
-    }
+    removeGutterHoverOverlay(gutters);
     return;
   }
 
-  const target = event.target as HTMLElement;
-  if (target.closest('.cm-deletedLineGutter')) {
-    if (overlay) {
-      overlay.remove();
-      overlayCache.delete(gutters);
-    }
+  const target = event.target as HTMLElement | null;
+  if (target?.closest?.('.cm-deletedLineGutter')) {
+    removeGutterHoverOverlay(gutters);
     return;
   }
 
   const { rowRect } = getGutterRowAtY(gutters, event.clientY);
   if (!rowRect) {
-    if (overlay) {
-      overlay.remove();
-      overlayCache.delete(gutters);
-    }
+    removeGutterHoverOverlay(gutters);
     return;
   }
 
+  const overlay = ensureGutterHoverOverlay(gutters);
   const guttersRect = gutters.getBoundingClientRect();
-
-  if (!overlay) {
-    overlay = document.createElement('div');
-    overlay.className = 'adl-gutter-hover-overlay';
-    overlay.style.position = 'fixed';
-    overlay.style.pointerEvents = 'none';
-    overlay.style.zIndex = '25';
-    overlay.style.backgroundColor = cssVar('--editor-hover-bg', 'rgba(128,128,128,0.08)');
-    document.body.appendChild(overlay);
-    overlayCache.set(gutters, overlay);
-  }
-
-  overlay.style.left = guttersRect.left + 'px';
-  overlay.style.width = guttersRect.width + 'px';
-  overlay.style.top = rowRect.top + 'px';
+  overlay.style.top = rowRect.top - guttersRect.top + 'px';
   overlay.style.height = rowRect.height + 'px';
+  overlay.style.backgroundColor = cssVar('--editor-hover-bg', 'rgba(128,128,128,0.08)');
 }
 
-export function repositionOverlayOnScroll(view: EditorView): void {
+export function clearGutterHoverOverlays(view: EditorView): void {
   const gutters = view.dom.querySelector('.cm-gutters') as HTMLElement | null;
-  if (!gutters) {
-    return;
-  }
-  const overlay = overlayCache.get(gutters);
-  if (overlay) {
-    const guttersRect = gutters.getBoundingClientRect();
-    overlay.style.left = guttersRect.left + 'px';
-    overlay.style.width = guttersRect.width + 'px';
+  if (gutters) {
+    removeGutterHoverOverlay(gutters);
   }
 }
 

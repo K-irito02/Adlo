@@ -9,24 +9,25 @@ import type {
 } from '../../../shared/ipc/dsh';
 import { captureError, clearError } from '../shared';
 import { isPanelTab } from '../slices/tabLocation';
-import { routeLocalUrl } from '@features/browser/browser-landing/localAuthPorts';
+import { isDshAppUrl, routeLocalUrl } from '@features/browser/browser-landing/localAuthPorts';
 const SCOPE = 'dsh';
 
 /**
- * 两个 URL 是否指向同一个本地服务（**按 origin，含端口**）。
+ * 两个 URL 是否指向同一个 DSH 应用服务（**按 origin，含端口**，且都须是 DSH 应用页）。
  *
  * 不能复用 `historyDedupKey`——它只用 hostname（**忽略端口**），会把
  * `127.0.0.1:3080` 与 `127.0.0.1:5173` 视为同一个，导致 openDsh 误聚焦错误标签。
- * 只比较 origin（scheme+host+port）：同一 origin 即同一本地服务，路径/query/hash
- * 不参与 —— dsh SPA 路由到子路径后仍复用同一标签，避免产生重复标签。
+ * 只比较 origin（scheme+host+port），路径/query/hash 不参与 —— dsh SPA 路由到
+ * 子路径后仍复用同一标签；但 `/api/...` 等同端口插件/接口页面不算 DSH 应用标签，
+ * 不能被 openDsh 复用、移入中心或随 DSH 重启/卸载一起关闭。
  *
  * 导出供设置页版本管理块复用（卸载到空后按 origin 关闭残留 dsh 标签）。
  */
 export function sameServiceOrigin(a: string, b: string): boolean {
   try {
-    return new URL(a).origin === new URL(b).origin;
+    return new URL(a).origin === new URL(b).origin && isDshAppUrl(a) && isDshAppUrl(b);
   } catch {
-    return a.trim() === b.trim();
+    return false;
   }
 }
 
@@ -89,9 +90,6 @@ let applyPendingInFlight: Promise<boolean> | null = null;
 
 /** 启动期恢复遗留 DSH 标签的并发重入守卫（App 启动与 WebView 恢复可能同时调用）。 */
 let recoverDshTabsInFlight: Promise<boolean> | null = null;
-
-/** 版本任务轮询只记状态变迁（每 400ms 轮询一次，全量记会刷屏）。 */
-let lastVersionTaskSig: string | null = null;
 
 /** 变异成功后的版本状态刷新：best-effort 静默，不记录错误卡片（主操作已成功）。 */
 async function refreshVersionStatusSilently(get: () => StoreState): Promise<void> {
@@ -402,14 +400,7 @@ export function createDshActions(set: StoreApi<StoreState>['setState'], get: () 
         return;
       }
       if (result.ok) {
-        const task = result.data.task;
-        const sig = task
-          ? `${task.kind}@${task.version}:${task.phase}:${task.percent ?? 'na'}`
-          : 'null';
-        if (sig !== lastVersionTaskSig) {
-          lastVersionTaskSig = sig;
-        }
-        get().setDshVersionTask(task);
+        get().setDshVersionTask(result.data.task);
         return;
       }
     },

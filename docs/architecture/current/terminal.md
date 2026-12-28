@@ -15,9 +15,9 @@
 1. `activatePane` 选活动目标；`attachSession` 等容器可测，以实际字体度量求初始网格，经 WS 创建会话。后端返回首帧，前端挂载后订阅帧/控制事件。创建取消或失败也清理会话；关闭先 kill、退役账本、清目录。没连上报后真实服务时显示不可用，不用 xterm、Vite 假终端或记忆数据充数。
 2. 前端只按帧绘制，后端处理输出、查询、图片和动画计时；全量帧用于首屏或恢复，正常按增量和光标局部更新。纯输出不把用户暂停的历史视口抢回底部，产生非空输入则回底。
 3. 隐藏、最小化会话不绘制；恢复后请求新帧以及当前滚轮、鼠标形状状态。可见性重挂不向普通 shell 广播隐式 `Text`。resize 经 PTY ack 后切网格，见 [ADR 0069](../../adr/0069-terminal-resize-waits-for-pty-ack.md)。
-4. 连续 reflow、整数设备像素网格、宽字符光标、IME 预编辑列移位、几何框线和 WebGL 图集共用 metrics。字体和 DPR 变化会刷新，背景与固定几何不移位；拖动滚动条采用本地目标，不等旧 offset 回包才移动。
+4. 连续 reflow、整数设备像素网格、宽字符光标、IME 预编辑列移位、几何框线和 WebGL 图集共用 metrics；彩色 emoji 独立成 run 并走彩色纹理批次保留原生 RGB，普通文本仍按前景色 alpha 着色。字体和 DPR 变化会刷新，背景与固定几何不移位；拖动滚动条采用本地目标，不等旧 offset 回包才移动。
 5. 输入、快捷键与终端查找有上下文边界：AltGr 与 composing 不误录，保留组合被拒绝。默认查找 `mod+alt+f`、四向分屏 `Alt+Shift+方向键`；活动窗格高亮默认关闭。见 [ADR 0059](../../adr/0059-terminal-cursor-blink-scroll-and-menu-behavior.md)、[ADR 0062](../../adr/0062-terminal-control-replay-and-active-highlight-default.md)。
-6. OSC 52/Kitty 只读写文本，仅活动、可见、窗口与输入框同时聚焦的前台会话可用；失焦、切换、卸载撤销权限。宿主 OpenCode 生效时才生成受管 WSL 启动脚本与环境变量，保留用户非强制配置；见 [ADR 0067](../../adr/0067-terminal-osc52-clipboard-bridge.md)、[ADR 0068](../../adr/0068-wsl-hosted-cli-launch.md)。
+6. OSC 52/Kitty 只读写文本，仅活动、可见、窗口与输入框同时聚焦的前台会话可用；失焦、切换、卸载撤销权限。宿主 OpenCode 生效时才生成受管 WSL 启动脚本与环境变量，保留用户非强制配置；包装优先执行发行版内原生 ELF `opencode`，找不到时才回退托管 Windows 可执行文件；见 [ADR 0067](../../adr/0067-terminal-osc52-clipboard-bridge.md)、[ADR 0068](../../adr/0068-wsl-hosted-cli-launch.md)。
 
 ## 背压、宿主和布局
 

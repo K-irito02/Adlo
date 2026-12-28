@@ -19,6 +19,7 @@ function renderSelection(initialMode: 'tree' | 'search' | 'outline', initialPath
       useFileTreeSelectionExpansion({
         navigatorMode,
         activeWorkspaceId: WS,
+        selectedFileWorkspaceId: WS,
         selectedFilePath,
         expandFileTreePathChain,
       });
@@ -60,5 +61,56 @@ describe('useFileTreeSelectionExpansion', () => {
     const { rerender } = renderSelection('outline', 'src/a.ts');
     rerender({ navigatorMode: 'outline', selectedFilePath: 'nested/dir/b.ts' });
     expect(expanded()).toEqual({});
+  });
+
+  it('does not auto-expand the same relative path when active workspace switches away from the selected file workspace', () => {
+    const MAIN = 'workspace_main';
+    const SLOT1 = 'workspace_slot1';
+    useAppStore.setState({ expandedFileTreePaths: { [MAIN]: { expanded: { src: true } } } });
+    const expandFileTreePathChain = (workspaceId: string, path: string) =>
+      useAppStore.getState().expandFileTreePathChain(workspaceId, path);
+    const { rerender } = renderHook(
+      ({
+        activeWorkspaceId,
+        selectedFileWorkspaceId,
+        selectedFilePath,
+      }: {
+        activeWorkspaceId: string;
+        selectedFileWorkspaceId: string;
+        selectedFilePath: string;
+      }) => {
+        useFileTreeSelectionExpansion({
+          navigatorMode: 'tree',
+          activeWorkspaceId,
+          selectedFileWorkspaceId,
+          selectedFilePath,
+          expandFileTreePathChain,
+        });
+      },
+      {
+        initialProps: {
+          activeWorkspaceId: MAIN,
+          selectedFileWorkspaceId: MAIN,
+          selectedFilePath: 'src/a.ts',
+        },
+      },
+    );
+    expect(useAppStore.getState().expandedFileTreePaths[MAIN]?.expanded).toEqual({ src: true });
+
+    // 点击另一个工作区标题只切换 activeWorkspaceId；选中文件仍属于 main。
+    rerender({
+      activeWorkspaceId: SLOT1,
+      selectedFileWorkspaceId: MAIN,
+      selectedFilePath: 'src/a.ts',
+    });
+    expect(useAppStore.getState().expandedFileTreePaths[SLOT1]).toBeUndefined();
+
+    // 只有选中文件真正属于 slot-1 时才自动展开 slot-1 祖先链。
+    rerender({
+      activeWorkspaceId: SLOT1,
+      selectedFileWorkspaceId: SLOT1,
+      selectedFilePath: 'src/a.ts',
+    });
+    expect(useAppStore.getState().expandedFileTreePaths[SLOT1]?.expanded).toEqual({ src: true });
   });
 });

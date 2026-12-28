@@ -4,6 +4,7 @@ import type { FilesNavigatorMode } from '@stores/types';
 interface UseFileTreeSelectionExpansionInput {
   navigatorMode: FilesNavigatorMode;
   activeWorkspaceId: string | undefined;
+  selectedFileWorkspaceId: string | undefined;
   selectedFilePath: string | undefined;
   expandFileTreePathChain: (workspaceId: string, path: string) => { blocked: string[] };
 }
@@ -15,11 +16,19 @@ interface UseFileTreeSelectionExpansionInput {
  * 不能污染 `expandedFileTreePaths`，切入或切回文件树时也不补展开。
  */
 export function useFileTreeSelectionExpansion(input: UseFileTreeSelectionExpansionInput): void {
-  const { navigatorMode, activeWorkspaceId, selectedFilePath, expandFileTreePathChain } = input;
+  const {
+    navigatorMode,
+    activeWorkspaceId,
+    selectedFileWorkspaceId,
+    selectedFilePath,
+    expandFileTreePathChain,
+  } = input;
   const previousSelectionRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!activeWorkspaceId || !selectedFilePath) {
+    // 当前实现只在选中文件属于当前工作区时自动展开：只切换 activeWorkspaceId
+    // （点击工作区标题）时，不能把另一个工作区选中文件的相对路径祖先链展开到新工作区。
+    if (!activeWorkspaceId || !selectedFilePath || selectedFileWorkspaceId !== activeWorkspaceId) {
       previousSelectionRef.current = null;
       return;
     }
@@ -30,5 +39,11 @@ export function useFileTreeSelectionExpansion(input: UseFileTreeSelectionExpansi
       return;
     }
     expandFileTreePathChain(activeWorkspaceId, selectedFilePath);
-  }, [navigatorMode, activeWorkspaceId, selectedFilePath, expandFileTreePathChain]);
+  }, [
+    navigatorMode,
+    activeWorkspaceId,
+    selectedFileWorkspaceId,
+    selectedFilePath,
+    expandFileTreePathChain,
+  ]);
 }

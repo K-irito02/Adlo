@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { createStore } from 'zustand';
-import { createDshActions, shouldRefreshDshTab } from '../dshActions';
+import { createDshActions, sameServiceOrigin, shouldRefreshDshTab } from '../dshActions';
 import { createToastSlice } from '../../slices/toastSlice';
 import type { DshOpenResult } from '../../../../shared/ipc/dsh';
 
@@ -565,6 +565,32 @@ describe('dshActions.openDsh', () => {
     expect(navigateTab).not.toHaveBeenCalled();
   });
 
+  it('同 origin 的插件/API 路径标签不被当成 DSH 标签复用或移入中心', async () => {
+    vi.mocked(window.digitalLife.dsh.open).mockResolvedValue({
+      ok: true,
+      data: { status: 'opened', url: 'http://127.0.0.1:3080/?token=new' },
+    });
+    const store = makeStore();
+    const pluginId = store
+      .getState()
+      .browserOpenTab('http://127.0.0.1:3080/api/relay/panel', 'relay');
+
+    const result = await store.getState().openDsh();
+
+    expect(result).toEqual({ status: 'opened', url: 'http://127.0.0.1:3080/?token=new' });
+    const tabs = store.getState().browserTabs;
+    const pluginTab = tabs.find((t) => t.id === pluginId);
+    expect(pluginTab?.url).toBe('http://127.0.0.1:3080/api/relay/panel');
+    expect(pluginTab?.location).not.toBe('center');
+    expect(tabs).toHaveLength(2);
+    const dshTab = tabs.find((t) => t.id !== pluginId);
+    expect(dshTab?.url).toBe('http://127.0.0.1:3080/?token=new');
+    expect(dshTab?.location).toBe('center');
+    expect(
+      store.getState().centerTabs.some((c) => c.kind === 'browser' && c.refId === dshTab?.id),
+    ).toBe(true);
+  });
+
   it('裸根路径在拿到 token 后会被刷新（认证入口修复）', async () => {
     const navigateTab = vi.fn(async () => {});
     vi.stubGlobal('digitalLife', {
@@ -1123,5 +1149,12 @@ describe('shouldRefreshDshTab', () => {
     expect(shouldRefreshDshTab('http://127.0.0.1:3081/', 'http://127.0.0.1:3080/?token=x')).toBe(
       false,
     );
+  });
+});
+
+describe('sameServiceOrigin', () => {
+  it('treats unparseable URLs as not matching even when the raw strings are equal', () => {
+    expect(sameServiceOrigin('not a url', 'not a url')).toBe(false);
+    expect(sameServiceOrigin('', '')).toBe(false);
   });
 });

@@ -25,8 +25,15 @@ Adlo 重启后，持久化恢复的 DeepSeek Harness（DSH）浏览器标签仍�
 - **恢复后 URL 竞态**：恢复动作同步更新 store 后 effect 还未重跑时，旧 effect 必须检查 `latestUrl !== tabUrl` 再决定是否创建 WebView，否则会抢先用旧裸根 URL 建 WebView；回归用例用不订阅 store 的静态 prop + 手动 `rerender` 模拟这一竞态。
 - **测试不能只测假字段**：生命周期/`dshActions`/启动恢复三个接缝分别锁定门控、静默跳过与 promise 复用；DSH 实际页面加载由桌面 dev 实例 CDP 取证（修复前 title `127.0.0.1:3080`，修复后 `DeepSeek Harness`，日志 `[dsh] startup recovery: completed {"refreshed":1}`）。
 
+## 2026-12-28 补充：DSH 标签识别排除同端口 API/插件页
+
+- **症状**：浏览器里已打开同源 `http://127.0.0.1:3080/api/relay/panel` 插件面板标签时，点击「打开 DeepSeek Harness」会把该插件标签移入中心/聚焦或改写为 DSH 入口，无法正常打开 DSH 主界面；卸载 DSH 还可能误关插件标签。
+- **根因**：DSH 识别只按 loopback 端口 3080 / origin 判定，不看路径归属。`routeLocalUrl` 把 `/api/...` 重写成 DSH 入口；`sameServiceOrigin` 让 `openDsh`、重启重建、启动恢复与 `closeDshTabsByUrl` 把插件 API 标签当成 DSH 标签。
+- **修复**：区分 DSH 应用页与非应用路径：`/api` 与 `/api/...` 不属于 DSH 应用页，`routeLocalUrl` 对它们返回 null（调用方裸开原 URL）；`sameServiceOrigin` 要求同 origin 且双方都是 DSH 应用页 URL。DSH 根与 SPA 子路径（如 `/chat/123`）仍按原逻辑复用/保留，插件 API 标签不再被复用、移动、关闭或重写。
+- **教训**：同端口/同 origin 只是服务归属的必要条件，不是页面语义身份；标签复用与清理前要用路径语义区分应用页与接口/插件页，避免把插件面板当 harness 入口。
+
 ## 相关
 
-- 架构：[builtin-browser.md](../../../architecture/features/builtin-browser.md#2026-12-27-增量dsh-恢复标签启动刷新)
+- 架构：[builtin-browser.md](../../../architecture/current/builtin-browser.md)
 - 决策：[ADR 0035](../../../adr/0035-dsh-port-conflict-confirm-and-recovery-toast.md)
-- 进度记录：[progress-2026-12-27-220848.md](../../../root-cause-to-close/2026-12/progress-2026-12-27-220848.md)
+- 进度记录：[progress-2026-12-27-220848.md](../../../root-cause-to-close/2026-12/progress-2026-12-27-220848.md)、[progress-2026-12-28-072333.md](../../../root-cause-to-close/2026-12/progress-2026-12-28-072333.md)

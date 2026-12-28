@@ -16,4 +16,4 @@
 | [psreadline-resize-anchor-2026-12-13.md](./psreadline-resize-anchor-2026-12-13.md) | 窄窗格放宽后输入覆盖提示符：PSReadLine `_initialX` 取模无法恢复真实提示符宽度（上游 #3637/#5191）；终端侧边界与临时规避 |
 | [terminal-output-backpressure-2026-12-13.md](./terminal-output-backpressure-2026-12-13.md) | 输出合批与有界背压：逐行成帧实测 7358 帧/秒；`isConnected` 不等于可见（右面板 hidden）；计数生命周期与「私有方法用例锁不住接线」 |
 | [terminal-resize-ack-drain-2026-12-27.md](./terminal-resize-ack-drain-2026-12-27.md) | libghostty-vt 下 TUI resize 残留：引擎等 `ResizeApplied` 再切网格，reader 持锁排空合批/已完成读取/管道字节后再 resize（50 ms 预算 + 出口复检 `Ready`），含 64 次上限与 `Ready` 竞态教训 |
-| [terminal-ime-wsl-clipboard-lessons-2026-12-26.md](./terminal-ime-wsl-clipboard-lessons-2026-12-26.md) | IME 预编辑只移纯文本单元格与叠加层几何感知映射、WSL 内联脚本被 Windows 侧展开改受管脚本/`WSLENV`、OSC 52 仅文本 fail-closed 焦点门控、中心选择器独立持久化 |
+| [terminal-ime-wsl-clipboard-lessons-2026-12-26.md](./terminal-ime-wsl-clipboard-lessons-2026-12-26.md) | IME 预编辑只移纯文本单元格与叠加层几何感知映射、WSL 内联脚本被 Windows 侧展开改受管脚本/`WSLENV`、OSC 52 仅文本 fail-closed 焦点门控、中心选择器独立持久化；2026-12-28 补充 WSL 原生 OpenCode 优先与彩色 emoji 批次 |

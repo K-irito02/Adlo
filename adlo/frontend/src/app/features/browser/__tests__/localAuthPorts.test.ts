@@ -66,6 +66,12 @@ describe('routeLocalUrl', () => {
     expect(routeLocalUrl('https://127.0.0.1:8080')).toBeNull();
   });
 
+  it('非 DSH 应用的同端口 API/插件路径不按 dsh 入口路由', () => {
+    expect(routeLocalUrl('http://127.0.0.1:3080/api/relay/panel')).toBeNull();
+    expect(routeLocalUrl('http://localhost:3080/api/relay/panel?x=1')).toBeNull();
+    expect(routeLocalUrl('http://127.0.0.1:3080/chat/123')).toEqual({ opener: 'dsh' });
+  });
+
   it('分发表与集合同源（OPENER_BY_PORT 键即集合成员）', () => {
     expect(new Set(OPENER_BY_PORT.keys())).toEqual(AUTH_REQUIRED_LOCAL_PORTS);
   });

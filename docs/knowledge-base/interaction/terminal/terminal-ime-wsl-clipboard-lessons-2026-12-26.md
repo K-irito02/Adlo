@@ -25,6 +25,15 @@
 - 中心「新建终端」选择器的终端类型与绑定工作区使用独立持久键，不读取也不写入右侧面板的 Shell/工作区状态；WSL 引用复位同时清理中心 profile 键。回归测试需直接断言落盘键（un-inject 后 `localStorage` 仍含中心键），仅验证渲染状态无法锁住 persistence。
 - 默认值/水合校验在持久化 registry 集中登记，避免组件初始值与右侧面板隐式共享。
 
+## 5. WSL 互操作隐藏旧 conhost 与彩色 emoji（2026-12-28）
+
+- **现象**：WSL 发行版终端中 OpenCode TUI 元素错位、缺字与残影，彩色 emoji 显示为实心白方块；Windows 原生 PowerShell 同版本正常。
+- **根因 A（WSL 路径）**：WSL 受管 `opencode` 包装脚本经 WSL 互操作拉起 Windows `opencode.exe`，Windows 控制台程序被 WSL 隐藏的旧 conhost 接管。同一 Adlo 引擎下，PowerShell 直连的 Windows 程序收到 libghostty 应答（DA1 `ESC[?62;22c`、DECRQM `ESC[?2027;2$y`），WSL 互操作收到旧 conhost 应答（DA1 `ESC[?61;6;...c`、DECRQM `ESC[?2027;0$y`），且输出经它重渲染；TUI 拿不到 Adlo 的 grapheme/宽度语义，产生与网格不一致的错位与残留。发行版内已有 Linux 原生 ELF `opencode` 时仍被前面的 Windows 托管 exe 覆盖。
+- **根因 B（彩色 emoji）**：WebGL2 文本批次用 `uMode=1` 只取纹理 alpha 乘前景色；彩色 emoji 由白色 `fillText` 在 canvas 产出彩色 RGBA，按 alpha 着色后丢失 RGB 并变成实心前景色块。普通文本必须继续按 alpha 着色，不能整批改成彩色模式。
+- **修复**：WSL shim 顶部先按 `PATH` 与 `$HOME/.opencode/bin` 查找可执行 ELF 原生 `opencode`（排除自身目录），命中直接 `exec` 且不导出托管环境变量；找不到原生版本时才回退托管 Windows exe。前端用 `hasColorEmojiCandidate` 把可能彩色的 emoji 单元格独立成 run；WebGL 栅格化后采样像素（通道差或任一通道低于 245 的非白等通道像素）判定彩色 tile，走独立 `uMode=2` 白色顶点色批次保留 RGB；实心光标反色字形同样区分彩色批次。
+- **边界**：纯白/近白（各通道 ≥ 245）的等通道 emoji 像素与白色文本字形不可区分，仍按非彩色 tile 走前景色 alpha；更完整的覆盖需要字形来源或元数据判据。
+- **验证要点**：同一引擎下 PowerShell 与 WSL 的终端查询应答对照、"WSL 原生 ELF 优先 / 无原生回退 / `$HOME` 命中"三种 shim 脚本实测、WebGL 彩色批次与普通文本批次断言、dev 实例 PowerShell 输出彩色 emoji 截图与语义行。
+
 ## 验证接缝
 
 - 前端：preedit 列移位/重叠层跳过固定几何列、焦点上报条件与撤销、中心选择器独立持久化均有删除性 red-proof；Rust：桥错误结果映射表、available 选择条件、OSC 52 空读回复、WSL launcher 参数与 rc/wrapper 文本断言。
