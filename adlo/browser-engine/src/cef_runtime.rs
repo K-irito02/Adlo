@@ -919,6 +919,7 @@ pub struct CefSession {
     pump_tx: Sender<Event>,
     pump_rx: Receiver<Event>,
     next_frame_id: u64,
+    profile_root: Option<std::path::PathBuf>,
 }
 
 impl CefSession {
@@ -930,13 +931,50 @@ impl CefSession {
             pump_tx,
             pump_rx,
             next_frame_id: 0,
+            profile_root: None,
         }
+    }
+
+    pub fn set_profile_root(&mut self, profile_root: std::path::PathBuf) {
+        self.profile_root = Some(profile_root);
+    }
+
+    fn reload_extension_from_disk(
+        &mut self,
+        ext_id: &str,
+        profile_root: &Path,
+    ) -> Result<(), String> {
+        let root = profile_root.join("extensions");
+        let crx_path = root.join("installed").join(format!("{ext_id}.crx"));
+        let bytes = std::fs::read(&crx_path)
+            .map_err(|e| format!("read persisted extension {ext_id}.crx: {e}"))?;
+        self.state.reload_extension_crx(ext_id, &bytes, &root)?;
+        let dir = normalize_extension_dir(&root.join(ext_id));
+        register_verified_extension_dir(dir);
+        Ok(())
     }
 
     /// Parse one wire line, drive real CEF commands, and return outbound lines
     /// (wire replies + any drained CEF callback updates).
     pub fn handle_line(&mut self, line: &str, info: EngineInfo) -> Result<Vec<String>, String> {
         let msg = HostMsg::from_json_str(line).map_err(|e| e.to_string())?;
+        if let HostMsg::ReloadExtension { ext_id } = &msg
+            && let Some(profile_root) = self.profile_root.clone()
+        {
+            let (ok, error) = match self.reload_extension_from_disk(ext_id, &profile_root) {
+                Ok(()) => (true, None),
+                Err(error) => (false, Some(error)),
+            };
+            let reply = crate::protocol::encode_line(&crate::wire::EngineMsg::ExtensionReloaded {
+                ext_id: ext_id.clone(),
+                ok,
+                error,
+            })
+            .map_err(|e| e.to_string())?;
+            let mut out = vec![reply];
+            out.extend(self.poll_events());
+            return Ok(out);
+        }
         match &msg {
             HostMsg::OpenTab { tab_id, url, .. } => {
                 let _ = self.tabs.open_tab(*tab_id, url, Some(self.pump_tx.clone()));
@@ -1129,6 +1167,7 @@ pub fn serve_socket_with_cef(
     use std::time::Duration;
 
     let mut session = CefSession::new();
+    session.set_profile_root(profile_root.to_path_buf());
     session.tabs.set_download_dir(profile_root.join("opencode-page-downloads"));
     for path in extension_paths {
         let bytes =

@@ -251,6 +251,66 @@ impl EngineState {
         Ok(id)
     }
 
+    /// Re-verify a persisted CRX for an installed extension, unpack it into a
+    /// staging directory, swap it into place and replace the registry manifest.
+    pub fn reload_extension_crx(
+        &mut self,
+        ext_id: &str,
+        crx_bytes: &[u8],
+        extension_root: &std::path::Path,
+    ) -> Result<(), String> {
+        if self.extensions.get(ext_id).is_none() {
+            return Err(format!("extension not installed: {ext_id}"));
+        }
+        let derived = crate::extensions::verify_crx3_production(crx_bytes)?;
+        if derived != ext_id {
+            return Err("CRX extension id does not match reloaded extension".into());
+        }
+        let manifest_json = crate::extensions::crx_manifest_bytes(crx_bytes)?;
+        let manifest = crate::extensions::manifest_from_chrome_json(&derived, &manifest_json)?;
+        let public_key = crate::extensions::crx3_public_key(crx_bytes)?;
+        let staging = extension_root.join(format!("{ext_id}.staging"));
+        if staging.exists() {
+            let _ = std::fs::remove_dir_all(&staging);
+        }
+        if let Err(error) = crate::extensions::unpack_crx_payload(crx_bytes, &staging) {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(error);
+        }
+        if let Err(error) =
+            crate::extensions::ensure_manifest_key(&staging.join("manifest.json"), &public_key)
+        {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(error);
+        }
+        let target = extension_root.join(ext_id);
+        let backup = extension_root.join(format!("{ext_id}.old"));
+        if backup.exists() {
+            let _ = std::fs::remove_dir_all(&backup);
+        }
+        let had_target = target.exists();
+        if had_target {
+            if let Err(error) = std::fs::rename(&target, &backup) {
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(format!("backup existing extension dir: {error}"));
+            }
+        }
+        if let Err(error) = std::fs::rename(&staging, &target) {
+            if had_target {
+                let _ = std::fs::rename(&backup, &target);
+            }
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(format!("swap reloaded extension dir: {error}"));
+        }
+        if had_target {
+            let _ = std::fs::remove_dir_all(&backup);
+        }
+        if !self.extensions.replace(manifest) {
+            return Err("reloaded extension manifest rejected".into());
+        }
+        Ok(())
+    }
+
     /// Apply a tab-scoped CEF callback event and return outbound wire lines.
     pub fn apply_tab_event(&mut self, tab_id: u64, event: TabEvent) -> Vec<String> {
         let mut out = Vec::new();
@@ -456,7 +516,7 @@ mod tests {
         assert!(state.extensions.is_empty());
     }
 
-    fn zip_with_manifest() -> Vec<u8> {
+    fn zip_with_manifest(version: &str) -> Vec<u8> {
         use std::io::Write;
         let cursor = std::io::Cursor::new(Vec::new());
         let mut writer = zip::ZipWriter::new(cursor);
@@ -464,7 +524,10 @@ mod tests {
         writer.start_file("manifest.json", options).unwrap();
         writer
             .write_all(
-                br#"{"manifest_version":3,"name":"Demo Ext","version":"1.2.3","permissions":["tabs","storage"],"action":{"default_title":"Demo","default_popup":"popup.html","default_icon":{"16":"icon16.png"}}}"#,
+                format!(
+                    r#"{{"manifest_version":3,"name":"Demo Ext","version":"{version}","permissions":["tabs","storage"],"action":{{"default_title":"Demo","default_popup":"popup.html","default_icon":{{"16":"icon16.png"}}}}}}"#
+                )
+                .as_bytes(),
             )
             .unwrap();
         writer.start_file("popup.html", options).unwrap();
@@ -472,7 +535,7 @@ mod tests {
         writer.finish().unwrap().into_inner()
     }
 
-    fn signed_crx_with_payload() -> (Vec<u8>, String) {
+    fn signed_crx_with_version(version: &str) -> (Vec<u8>, String) {
         use p256::ecdsa::signature::Signer;
         use p256::ecdsa::{SigningKey, VerifyingKey};
         use p256::pkcs8::EncodePublicKey;
@@ -513,9 +576,42 @@ mod tests {
         crx.extend_from_slice(&3u32.to_le_bytes());
         crx.extend_from_slice(&(header.len() as u32).to_le_bytes());
         crx.extend_from_slice(&header);
-        crx.extend_from_slice(&zip_with_manifest());
+        crx.extend_from_slice(&zip_with_manifest(version));
         let id = crate::extensions::extension_id_from_public_key(&public_key_der);
         (crx, id)
+    }
+
+    fn signed_crx_with_payload() -> (Vec<u8>, String) {
+        signed_crx_with_version("1.2.3")
+    }
+
+    #[test]
+    fn reload_extension_crx_reverifies_swaps_files_and_updates_manifest() {
+        let root =
+            std::env::temp_dir().join(format!("adlo-engine-ext-reload-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (v1, id) = signed_crx_with_version("1.0.0");
+        let (v2, id2) = signed_crx_with_version("1.1.0");
+        assert_eq!(id, id2);
+        let mut state = EngineState::new();
+        assert_eq!(state.install_extension_crx(&v1, &root).unwrap(), id);
+        assert_eq!(state.extensions.get(&id).unwrap().version, "1.0.0");
+        state.reload_extension_crx(&id, &v2, &root).unwrap();
+        assert_eq!(state.extensions.get(&id).unwrap().version, "1.1.0");
+        let unpacked: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join(&id).join("manifest.json")).unwrap())
+                .unwrap();
+        assert_eq!(unpacked["version"], "1.1.0");
+        assert!(unpacked.get("key").and_then(|v| v.as_str()).is_some());
+        assert!(!root.join(format!("{id}.staging")).exists());
+        assert!(!root.join(format!("{id}.old")).exists());
+
+        assert!(
+            state.reload_extension_crx("abcdefghijklmnopabcdefghijklmnop", &v2, &root).is_err()
+        );
+        assert!(state.reload_extension_crx(&id, b"not-a-crx", &root).is_err());
+        assert_eq!(state.extensions.get(&id).unwrap().version, "1.1.0");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

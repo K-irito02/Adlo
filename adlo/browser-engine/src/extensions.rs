@@ -511,6 +511,18 @@ impl ExtensionRegistry {
         true
     }
 
+    /// Replace an installed extension manifest with a freshly verified one.
+    pub fn replace(&mut self, manifest: ExtensionManifest) -> bool {
+        if validate_extension_id(&manifest.id).is_err()
+            || manifest.version.trim().is_empty()
+            || validate_permissions(&manifest.permissions).is_err()
+        {
+            return false;
+        }
+        self.extensions.insert(manifest.id.clone(), manifest);
+        true
+    }
+
     pub fn unregister(&mut self, ext_id: &str) -> bool {
         self.extensions.remove(ext_id).is_some()
     }

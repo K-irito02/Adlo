@@ -25,6 +25,12 @@ adapted from OpenCode Desktop's MIT `apps/browser-engine` and
   and passed to CEF via `--load-extension` on the browser command line. Each
   verified CRX is persisted to `<profile>/extensions/installed/<id>.crx` and
   re-verified/reloaded on later startups without `--extension`.
+- `reload_extension` re-reads `<profile>/extensions/installed/<id>.crx`,
+  re-verifies the CRX3 signature/id, unpacks into a staging directory, swaps it
+  over the live unpacked directory, updates the registry manifest/action and
+  replies `extension_reloaded { ext_id, ok, error }`. Chromium serves updated
+  page resources after a tab reload/reopen; manifest/permission changes also
+  take effect on the next engine start.
 - Windows D3D11 shared-texture OSR frames: `on_accelerated_paint` reads CEF's
   NT shared texture back to BGRA8 through a D3D11 staging texture
   (`shared_texture_readback.rs`) and forwards it as a regular `cpu_frame`, so the
