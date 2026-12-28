@@ -488,6 +488,43 @@ mod tests {
     }
 
     #[test]
+    fn production_verifier_accepts_real_ecdsa_crx3_and_registers_manifest() {
+        use p256::ecdsa::signature::Signer;
+        use p256::ecdsa::{SigningKey, VerifyingKey};
+        use p256::pkcs8::EncodePublicKey;
+        use sha2::{Digest, Sha256};
+        let signing = SigningKey::from_slice(&[9u8; 32]).unwrap();
+        let verifying = VerifyingKey::from(&signing);
+        let public_key_der = verifying.to_public_key_der().unwrap().as_bytes().to_vec();
+        let digest = Sha256::digest(&public_key_der);
+        let crx_id = &digest[..16];
+        let signed_header_data = pb_bytes(1, crx_id);
+        let sig: p256::ecdsa::DerSignature = signing.sign(&signed_header_data);
+        let mut proof = pb_bytes(1, &public_key_der);
+        proof.extend(pb_bytes(2, sig.as_bytes()));
+        // ECDSA proof is field 2, signed_header_data is field 3.
+        let mut header = pb_bytes(2, &proof);
+        header.extend(pb_bytes(3, &signed_header_data));
+        let crx = crx3_with_header(&header);
+        let derived = verify_crx3_production(&crx).unwrap();
+        assert_eq!(derived, extension_id_from_public_key(&public_key_der));
+        let mut registry = ExtensionRegistry::new();
+        let mut manifest = self::tests::manifest(&derived);
+        manifest.action.as_mut().unwrap().ext_id = derived.clone();
+        assert_eq!(verify_and_register_extension(&mut registry, &crx, manifest).unwrap(), derived);
+        assert_eq!(registry.len(), 1);
+        // wrong manifest id rejected
+        let mut wrong = self::tests::manifest("abcdefghijklmnopabcdefghijklmnop");
+        wrong.action.as_mut().unwrap().ext_id = wrong.id.clone();
+        let mut registry2 = ExtensionRegistry::new();
+        assert!(verify_and_register_extension(&mut registry2, &crx, wrong).is_err());
+        // tampered proof signature rejected
+        let mut bad_header = pb_bytes(2, &pb_bytes(1, &public_key_der));
+        bad_header.extend(pb_bytes(3, &signed_header_data));
+        assert!(verify_crx3_production(&crx3_with_header(&bad_header)).is_err());
+    }
+
+    #[test]
     fn crx3_header_requires_rsa_or_ecdsa_proof_and_signed_header_data() {
         // field 1 (bytes len 3), field 3 (bytes len 2)
         let header = [0x0a, 0x03, 1, 2, 3, 0x1a, 0x02, 4, 5];
