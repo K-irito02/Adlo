@@ -15,6 +15,7 @@ members = [
     "crates/change-engine",
     "crates/browser",
     "browser-engine",
+    "rune-app",
     "crates/ci-status",
     "crates/credential",
     "crates/harness-version",

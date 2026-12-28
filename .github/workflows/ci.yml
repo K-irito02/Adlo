@@ -114,7 +114,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: adlo/pnpm-lock.yaml
 
-      # 工具链版本以 adlo/rust-toolchain.toml 为准（1.97.1 + clippy/rustfmt）；
+      # 工具链版本以 adlo/rust-toolchain.toml 为准（1.99.1 + clippy/rustfmt）；
       # 在这里额外写一份版本会与本地漂移。`rustup show` 会按该文件装好 channel 与组件。
       - name: install pinned Rust toolchain
         working-directory: adlo
