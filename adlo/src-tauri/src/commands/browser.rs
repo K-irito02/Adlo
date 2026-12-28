@@ -802,7 +802,7 @@ pub async fn browser_page_meta_get(
 ) -> Result<IpcResult<PageMeta>, CommandError> {
     let svc = state.browser_manager.page_meta_service();
     // 静默主路径：缓存优先（零 WebView）。命中有效缓存（有效标题或非空 favicon）
-    // 直接返回；`force=true` 绕过缓存。Tauri 桌面应用只用 WebView2 静默渲染抓取，
+    // 直接返回；`force=true` 绕过缓存。桌面浏览器 WebView2 路径移除后由 HTTP 元数据路径抓取，
     // 不再保留任何 HTTP 爬虫回退。
     if !force.unwrap_or(false) {
         if let Some(e) = svc.peek(&url) {
@@ -896,7 +896,7 @@ async fn fetch_and_store_http_meta(
 }
 
 /// HTTP-first 元数据抓取（无 WebView）：启动不再批量预热；书签/标签的缺图标补齐
-/// 先走本条。显式刷新/可见标签可再调用 `browser_page_meta_refresh` 回退静默 WebView。
+/// 先走本条。显式刷新可再调用 `browser_page_meta_refresh` 走 HTTP 元数据路径复核。
 #[tauri::command]
 pub async fn browser_page_meta_fetch_http(
     app: tauri::AppHandle,
@@ -1238,7 +1238,7 @@ fn favicon_download_cooldown_check(url: &str) -> bool {
     true
 }
 
-/// 后台补抓无图标条目的元数据（静默 WebView 渲染 + 图标字节下载）：
+/// 后台补抓无图标条目的元数据（HTTP 元数据 + 图标字节下载）：
 /// `get` 命中标题-only 缓存时的自愈入口。完成后广播，前端镜像即时换上真实图标。
 ///
 /// 触发面与预算：仅"已结算成功但一个图标都没有"的条目，且受

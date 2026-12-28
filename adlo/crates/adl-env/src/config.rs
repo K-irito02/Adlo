@@ -76,6 +76,15 @@ fn normalize_hostless(config: &mut EnvSourcesConfig, path: &Path) {
         let Ok(slot) = slot_mut(config, &descriptor.key) else {
             continue;
         };
+        if slot.mode == SourceMode::System && !descriptor.source_modes.contains(&SourceMode::System)
+        {
+            slot.mode = SourceMode::Auto;
+            tracing::warn!(
+                dep = %descriptor.key,
+                path = %path.display(),
+                "env sources: system mode is not supported by descriptor; reset to auto"
+            );
+        }
         if slot.mode == SourceMode::Host && !descriptor.supports_host() {
             slot.mode = SourceMode::Auto;
             tracing::warn!(

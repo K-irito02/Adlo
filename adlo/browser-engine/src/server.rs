@@ -1,9 +1,8 @@
 //! Local-socket line-protocol service and HostMsg::Hello → EngineMsg::Ready
 //! handshake (ported shape from OpenCode `apps/browser-engine`, MIT).
 //!
-//! Transport binding (AF_UNIX / Windows UDS) and the CEF OSR host loop are
-//! ported in the next slice; this module owns the transport-agnostic line
-//! handler so both the real sidecar and tests exercise the same handshake.
+//! Transport binding (AF_UNIX / Windows UDS) and the CEF OSR host loop share
+//! this transport-agnostic line handler with the real sidecar and tests.
 
 #![allow(dead_code)]
 
@@ -35,13 +34,14 @@ impl Default for EngineInfo {
     }
 }
 
-/// Current engine capabilities. The CEF OSR host loop fills these once ported;
-/// the skeleton advertises no browser features yet.
+/// Current engine capabilities: CEF builds advertise the implemented frame,
+/// download, extension, tab lifecycle, permission sync and CDP features.
 pub fn ready_message(info: EngineInfo) -> EngineMsg {
+    let cef = cfg!(feature = "cef");
     EngineMsg::Ready {
         chromium_major: info.chromium_major,
         pid: info.pid,
-        downloads: false,
+        downloads: cef,
         policy: false,
         prompts: false,
         popups: false,
@@ -49,24 +49,24 @@ pub fn ready_message(info: EngineInfo) -> EngineMsg {
         context_menu: false,
         partitions: false,
         remote_proxy: false,
-        agent_tools: false,
+        agent_tools: cef,
         preview: false,
-        permission_sync: false,
+        permission_sync: true,
         preview_credit: false,
-        frame_authority: false,
-        extensions: false,
+        frame_authority: cef,
+        extensions: cef,
         cookies: false,
         agent_files: false,
         passkeys: false,
         trace_isolation: false,
         menu_extras: false,
-        tab_lifecycle: false,
+        tab_lifecycle: true,
         tab_hibernation: false,
         host_clipboard: false,
         x11_clipboard: false,
         retain_hidden_frame: false,
         os_sandbox: false,
-        software_frames: false,
+        software_frames: cef,
         cpu_shm_version: 0,
     }
 }

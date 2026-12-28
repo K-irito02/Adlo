@@ -195,11 +195,12 @@ mod native {
     ) -> Result<Snapshot, String> {
         let client = client()?;
         for dep in deps {
-            let _ = post_json(
+            post_json(
                 &client,
                 &format!("{base_url}/env/select-source"),
                 &serde_json::json!({ "dep": dep, "mode": "host" }),
-            );
+            )
+            .map_err(|error| format!("钉定 {dep} 宿主来源失败：{error}"))?;
         }
         let _ = previous;
         probe_snapshot(base_url)

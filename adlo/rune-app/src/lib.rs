@@ -207,6 +207,9 @@ fn apply_op_result(state: &mut State, op: Op, result: Result<Snapshot, String>) 
             state.status = Status::Ready(Box::new(snapshot));
             state.last_message = Some(format!("{}完成", op.busy_label()));
             state.last_error = None;
+            if matches!(&op, Op::SelectHost { .. }) {
+                state.screen = Screen::Settings;
+            }
         },
         Err(error) => {
             let initial_probe = matches!(&op, Op::Probe { .. }) && state.snapshot().is_none();
@@ -237,7 +240,22 @@ fn request_install(state: &mut State, dep: String) {
 }
 
 fn request_select_host(state: &mut State) {
-    let deps = vec!["node".to_string(), "git".to_string(), "bash".to_string(), "cef".to_string()];
+    let mut deps = Vec::new();
+    if let Some(snapshot) = state.snapshot() {
+        for (key, dep) in [
+            ("node", &snapshot.node),
+            ("git", &snapshot.git),
+            ("bash", &snapshot.bash),
+            ("cef", &snapshot.cef),
+        ] {
+            if dep.effective != "system" {
+                deps.push(key.to_string());
+            }
+        }
+    }
+    if deps.is_empty() {
+        deps = vec!["node".into(), "git".into(), "bash".into(), "cef".into()];
+    }
     request_op(state, Op::SelectHost { deps });
 }
 

@@ -132,8 +132,8 @@ pub struct NetprobeState {
     pub ci_token_configured: bool,
 }
 
-/// `GET /env/status` response: six dependency sections plus the in-flight
-/// install `task` snapshot (seven sections), the environment data root
+/// `GET /env/status` response: dependency sections (see descriptor manifest)
+/// plus the in-flight install `task` snapshot, the environment data root
 /// (`dataDir`) the providers resolve hosted dirs against, plus the derived
 /// `dshReady` flag (`dsh_ready = node.meetsBaseline` — the harness needs node).
 #[derive(Debug, Clone, serde::Serialize)]

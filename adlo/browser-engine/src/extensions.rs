@@ -45,8 +45,7 @@ pub fn validate_extension_id(id: &str) -> Result<(), String> {
 }
 
 /// Minimal CRX container validation: magic `Cr24`, supported version (2 or 3)
-/// and non-empty header. Full CRX3 signature/pubkey verification is performed by
-/// the CEF extension host slice after unpacking.
+/// and non-empty header. Cryptographic CRX3 proof verification is in `verify_crx3_production`.
 pub fn validate_crx_header(bytes: &[u8]) -> Result<u32, String> {
     if bytes.len() < 12 || &bytes[..4] != b"Cr24" {
         return Err("not a CRX archive (missing Cr24 magic)".into());
@@ -75,8 +74,7 @@ pub fn extension_id_from_public_key(public_key: &[u8]) -> String {
     id
 }
 
-/// Parsed CRX3 protobuf header proof summary (full RSA/ECDSA signature
-/// verification against trusted publisher keys is wired with the CEF host).
+/// Parsed CRX3 protobuf header proof summary (counts and signed_header_data presence).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Crx3Header {
     pub rsa_proofs: usize,

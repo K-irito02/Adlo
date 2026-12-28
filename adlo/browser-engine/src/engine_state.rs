@@ -377,6 +377,7 @@ impl EngineState {
         }
         let manifest_json = crate::extensions::crx_manifest_bytes(crx_bytes)?;
         let manifest = crate::extensions::manifest_from_chrome_json(&derived, &manifest_json)?;
+        crate::extensions::validate_permissions(&manifest.permissions)?;
         let public_key = crate::extensions::crx3_public_key(crx_bytes)?;
         let staging = extension_root.join(format!("{ext_id}.staging"));
         if staging.exists() {
@@ -411,11 +412,15 @@ impl EngineState {
             let _ = std::fs::remove_dir_all(&staging);
             return Err(format!("swap reloaded extension dir: {error}"));
         }
+        if !self.extensions.replace(manifest) {
+            let _ = std::fs::remove_dir_all(&target);
+            if had_target {
+                let _ = std::fs::rename(&backup, &target);
+            }
+            return Err("reloaded extension manifest rejected".into());
+        }
         if had_target {
             let _ = std::fs::remove_dir_all(&backup);
-        }
-        if !self.extensions.replace(manifest) {
-            return Err("reloaded extension manifest rejected".into());
         }
         Ok(())
     }

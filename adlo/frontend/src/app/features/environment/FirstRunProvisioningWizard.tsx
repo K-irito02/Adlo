@@ -565,7 +565,7 @@ export function FirstRunProvisioningWizard({
       itemsRef.current.some((item) => item.status === 'error') ? Date.now() : null,
     );
 
-    // Q2：Node/Git/Bash 的来源偏好钉到宿主托管；用户主动选过系统兜底的项
+    // Q2：Node/Git/Bash/CEF 的来源偏好钉到宿主托管；用户主动选过系统兜底的项
     // （system=true）不覆盖。随后刷新 env store 与两个 harness 组，避免设置
     // 面板停留在安装前的旧快照（用户实测：切组后才变成宿主托管）。
     const env = typeof window !== 'undefined' ? window.digitalLife?.env : undefined;

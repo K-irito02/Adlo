@@ -72,19 +72,38 @@ impl BrowserData {
     pub fn set_root(&mut self, root: PathBuf) {
         let _ = std::fs::create_dir_all(&root);
         self.root = Some(root.clone());
-        if let Ok(bytes) = std::fs::read(root.join("bookmarks.json")) {
-            if let Ok(bookmarks) = serde_json::from_slice::<Vec<BookmarkEntry>>(&bytes) {
-                self.bookmarks = bookmarks;
+        let load = |name: &str| -> Option<Vec<u8>> {
+            let path = root.join(name);
+            match std::fs::read(&path) {
+                Ok(bytes) => Some(bytes),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => {
+                    eprintln!(
+                        "browser-engine: read browser data {} failed: {error}",
+                        path.display()
+                    );
+                    None
+                },
+            }
+        };
+        if let Some(bytes) = load("bookmarks.json") {
+            match serde_json::from_slice::<Vec<BookmarkEntry>>(&bytes) {
+                Ok(bookmarks) => self.bookmarks = bookmarks,
+                Err(error) => eprintln!("browser-engine: corrupt bookmarks.json ignored: {error}"),
             }
         }
-        if let Ok(bytes) = std::fs::read(root.join("history.json")) {
-            if let Ok(history) = serde_json::from_slice::<Vec<HistoryEntry>>(&bytes) {
-                self.history = history;
+        if let Some(bytes) = load("history.json") {
+            match serde_json::from_slice::<Vec<HistoryEntry>>(&bytes) {
+                Ok(history) => self.history = history,
+                Err(error) => eprintln!("browser-engine: corrupt history.json ignored: {error}"),
             }
         }
-        if let Ok(bytes) = std::fs::read(root.join("site_permissions.json")) {
-            if let Ok(entries) = serde_json::from_slice::<Vec<SitePermissionEntry>>(&bytes) {
-                self.site_permissions = entries;
+        if let Some(bytes) = load("site_permissions.json") {
+            match serde_json::from_slice::<Vec<SitePermissionEntry>>(&bytes) {
+                Ok(entries) => self.site_permissions = entries,
+                Err(error) => {
+                    eprintln!("browser-engine: corrupt site_permissions.json ignored: {error}")
+                },
             }
         }
         self.next_bookmark_id = self.bookmarks.iter().map(|b| b.id).max().unwrap_or(0) + 1;
@@ -97,9 +116,37 @@ impl BrowserData {
 
     fn save<T: Serialize>(&self, name: &str, value: &T) {
         let Some(root) = &self.root else { return };
-        let _ = std::fs::create_dir_all(root);
-        if let Ok(bytes) = serde_json::to_vec_pretty(value) {
-            let _ = std::fs::write(root.join(name), bytes);
+        if let Err(error) = std::fs::create_dir_all(root) {
+            eprintln!("browser-engine: create browser data dir {} failed: {error}", root.display());
+            return;
+        }
+        let bytes = match serde_json::to_vec_pretty(value) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                eprintln!("browser-engine: serialize browser data {name} failed: {error}");
+                return;
+            },
+        };
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_nanos())
+            .unwrap_or(0);
+        let target = root.join(name);
+        let tmp = root.join(format!("{name}.{nonce}.tmp"));
+        let result = (|| -> std::io::Result<()> {
+            use std::io::Write;
+            let mut file = std::fs::File::create(&tmp)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&tmp, &target)
+        })();
+        if let Err(error) = result {
+            let _ = std::fs::remove_file(&tmp);
+            eprintln!(
+                "browser-engine: atomic browser data write {} failed: {error}",
+                target.display()
+            );
         }
     }
 

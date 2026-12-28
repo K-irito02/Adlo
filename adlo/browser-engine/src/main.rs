@@ -168,7 +168,7 @@ fn main() {
         return;
     }
     eprintln!(
-        "{ENGINE_BIN_NAME} {ENGINE_VERSION}: CEF OSR host loop is not implemented yet (Slice 3 port pending)"
+        "{ENGINE_BIN_NAME} {ENGINE_VERSION}: CEF OSR sidecar ready (use --listen --profile <dir>)"
     );
     std::process::exit(2);
 }

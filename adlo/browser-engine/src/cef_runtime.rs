@@ -782,6 +782,9 @@ impl CefTabManager {
         url: &str,
         pump: Option<Sender<Event>>,
     ) -> Option<&Browser> {
+        if self.tabs.contains_key(&tab_id) {
+            self.close_tab(tab_id);
+        }
         let observer_pump = pump.clone().unwrap_or_else(discard_pump);
         let browser = create_offscreen_browser_with_downloads(
             url,
@@ -956,17 +959,50 @@ impl CefTabManager {
         true
     }
 
-    pub fn send_key(&self, tab_id: u64, down: bool, mods: u8) -> bool {
+    pub fn send_key(
+        &self,
+        tab_id: u64,
+        down: bool,
+        text: Option<&str>,
+        named: Option<&str>,
+        mods: u8,
+    ) -> bool {
         let Some(host) = self.host(tab_id) else {
             return false;
         };
-        let type_ = if down {
-            sys::cef_key_event_type_t::KEYEVENT_RAWKEYDOWN.into()
+        let windows_code = named.map(named_key_code).unwrap_or(0);
+        let character = text
+            .and_then(|text| text.encode_utf16().next())
+            .or_else(|| (windows_code == 32).then_some(b' ' as u16))
+            .unwrap_or(0);
+        let modifiers = cef_mods(mods);
+        let key_type = if down {
+            sys::cef_key_event_type_t::KEYEVENT_RAWKEYDOWN
         } else {
-            sys::cef_key_event_type_t::KEYEVENT_KEYUP.into()
+            sys::cef_key_event_type_t::KEYEVENT_KEYUP
         };
-        let event = cef::KeyEvent { type_, modifiers: cef_mods(mods), ..Default::default() };
+        let event = cef::KeyEvent {
+            type_: key_type.into(),
+            modifiers,
+            windows_key_code: windows_code,
+            native_key_code: windows_code,
+            character,
+            unmodified_character: character,
+            ..Default::default()
+        };
         host.send_key_event(Some(&event));
+        if down && text.is_some() && character != 0 {
+            let char_event = cef::KeyEvent {
+                type_: sys::cef_key_event_type_t::KEYEVENT_CHAR.into(),
+                modifiers,
+                windows_key_code: windows_code,
+                native_key_code: windows_code,
+                character,
+                unmodified_character: character,
+                ..Default::default()
+            };
+            host.send_key_event(Some(&char_event));
+        }
         true
     }
 
@@ -992,6 +1028,26 @@ impl CefTabManager {
             }
         }
         true
+    }
+}
+
+fn named_key_code(named: &str) -> i32 {
+    match named.to_ascii_lowercase().as_str() {
+        "backspace" => 8,
+        "tab" => 9,
+        "enter" | "return" => 13,
+        "escape" | "esc" => 27,
+        "space" => 32,
+        "pageup" => 33,
+        "pagedown" => 34,
+        "end" => 35,
+        "home" => 36,
+        "arrowleft" | "left" => 37,
+        "arrowup" | "up" => 38,
+        "arrowright" | "right" => 39,
+        "arrowdown" | "down" => 40,
+        "delete" => 46,
+        _ => 0,
     }
 }
 
@@ -1195,8 +1251,8 @@ impl CefSession {
             HostMsg::Wheel { tab_id, x, y, dx, dy, mods } => {
                 self.tabs.send_wheel(*tab_id, *x, *y, *dx, *dy, *mods);
             },
-            HostMsg::Key { tab_id, down, mods, .. } => {
-                self.tabs.send_key(*tab_id, *down, *mods);
+            HostMsg::Key { tab_id, down, text, named, mods } => {
+                self.tabs.send_key(*tab_id, *down, text.as_deref(), named.as_deref(), *mods);
             },
             HostMsg::Ime { tab_id, commit, preedit } => {
                 self.tabs.send_ime(*tab_id, commit.as_deref(), preedit.as_deref());
