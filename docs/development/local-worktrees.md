@@ -10,7 +10,7 @@
 2. **选择白名单**：同步清单在 [local-worktrees-sync.mjs](../../adlo/scripts/local-worktrees-sync.mjs)。`docs/roadmap`、`docs/maoxiong-vpn`、明确登记的外部参考副本和已约定的本地记忆是有范围的项；不要将整个 `docs/`、`references/` 或 `.adl-instance/` 作为同步范围。`.gitignore` 只针对本仓库，参考资料内部自己的 `.git` 是证据，不可导入或删除。
 3. **先只读检查，再同步需要的项**：清单/草稿，确认新增或版本未分配路径是故意登记还是误入。缺目录、多文件、已有文件内容不同需要按所有者/版本和显式清单决定，不能拿 mtime 当正文一致性的证明；有冲突不覆盖。**每项是否改动原始字节以工具对比为准**；换行只对登记的跟踪文档使用，必须换行归一后内容相同。
 4. **核对不写穿、不误暂存**：忽略检查以 `git check-ignore --no-index --stdin -z` 对真实路径出结果，不把一次父目录查询或 `status` 折叠目录误作深层结论；符号链接/junction 保留，尤其第三方目录不可改写其目标。不要删除外部参考仓的 `.git`。只看本次副本相关状态；不替用户提交/推送，不把未跟踪资料自动入库。
-5. **执行命令并留证**：在仓库根 `pnpm --dir adlo run local-worktrees:sync -- --check` 只报告；`--only` 接逗号分隔 id，可指定少数明确项。清单未全齐时可先做已登记项的有限检查，合并前按 [规则](../../.agents/rules/commands.md)运行同步后的校验。`local-docs:sync` 是为特定旧入口保留的兼容别名，且 `--dir` 仅限业务约定，不是任意目录复制器。真实输出与校验结果才证明完成。
+5. **执行命令并留证**：在仓库根 `pnpm --dir adlo run local-worktrees:sync -- --check` 只报告；`--only` 接逗号分隔 id，可指定少数明确项。清单未全齐时可先做已登记项的有限检查，合并前按 [规则](../../.agents/rules/commands.md)运行同步后的校验。`local-docs:sync` 是为特定旧入口保留的兼容别名，且 `--dir` 仅限业务约定，不是任意目录复制器。与 `check:local-docs` / `check:skills-worktrees` 一致，单工作树（CI、tag 检出或全新检出）没有跨树对齐对象，`--check`、`--audit` 与同步都直接跳过并打印跳过原因。真实输出与校验结果才证明完成。
 
 ## 登记字段速查
 

@@ -1054,16 +1054,6 @@ export function main(argv = process.argv.slice(2)) {
     else throw new Error(`unknown argument: ${arg}`);
   }
   validateRegistry(LOCAL_REGISTRY);
-  if (options.audit) {
-    task("audit local paths");
-    const findings = inspectUnknownLocalPaths(getWorktrees(root));
-    for (const finding of findings) console.log(`[local-worktrees] REVIEW ${finding}`);
-    if (!findings.length)
-      console.log(
-        "[local-worktrees] no unclassified top-level roots: confirm unit policy before claiming repo-wide closure",
-      );
-    return findings.length ? 1 : 0;
-  }
   if (options.help) {
     console.log(
       "usage: node ./scripts/local-worktrees-sync.mjs [--check] [--audit] [--only <id,...>]",
@@ -1073,6 +1063,20 @@ export function main(argv = process.argv.slice(2)) {
   if (options.only?.some((id) => !id)) throw new Error("--only requires at least one unit id");
   task("enumerate worktrees");
   const worktrees = getWorktrees(root);
+  if (worktrees.length <= 1) {
+    console.log(`[local-worktrees] 只有 ${worktrees.length} 棵工作树，跳过`);
+    return 0;
+  }
+  if (options.audit) {
+    task("audit local paths");
+    const findings = inspectUnknownLocalPaths(worktrees);
+    for (const finding of findings) console.log(`[local-worktrees] REVIEW ${finding}`);
+    if (!findings.length)
+      console.log(
+        "[local-worktrees] no unclassified top-level roots: confirm unit policy before claiming repo-wide closure",
+      );
+    return findings.length ? 1 : 0;
+  }
   if (!options.only)
     for (const tree of worktrees) {
       for (const pathName of ["references", "docs"]) {

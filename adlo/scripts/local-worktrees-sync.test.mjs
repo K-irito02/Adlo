@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
   LOCAL_REGISTRY,
   classifyLocalIgnores,
@@ -418,3 +419,47 @@ test("audits discover unclassified reference projects and report path-level poli
     const findings = inspectUnknownLocalPaths(worktrees, reg);
     assert.ok(findings.some((item) => item.includes("slot-1:references/a-new-ref")));
   }));
+
+test("single-worktree checkouts (CI and tags) skip sync checks and audit", () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "adl-local-single-tree-"));
+  try {
+    const sourceDir = path.dirname(fileURLToPath(import.meta.url));
+    const scriptDir = path.join(work, "adlo", "scripts");
+    fs.mkdirSync(scriptDir, { recursive: true });
+    for (const name of ["local-worktrees-sync.mjs", "skills-digest-cache.mjs"]) {
+      fs.copyFileSync(path.join(sourceDir, name), path.join(scriptDir, name));
+    }
+    const git = (args) => {
+      const result = spawnSync("git", ["-C", work, ...args], { encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+    };
+    git(["init", "--quiet"]);
+    git(["add", "adlo/scripts/local-worktrees-sync.mjs", "adlo/scripts/skills-digest-cache.mjs"]);
+    git([
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "--quiet",
+      "--no-gpg-sign",
+      "-m",
+      "init",
+    ]);
+    const script = path.join(scriptDir, "local-worktrees-sync.mjs");
+    const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+    for (const args of [["--check"], ["--audit"]]) {
+      const result = run(...args);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /\[local-worktrees\] 只有 1 棵工作树，跳过/);
+    }
+    git(["checkout", "--quiet", "--detach"]);
+    const detached = run("--check");
+    assert.equal(detached.status, 0, detached.stderr);
+    assert.match(detached.stdout, /\[local-worktrees\] 只有 1 棵工作树，跳过/);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+});
