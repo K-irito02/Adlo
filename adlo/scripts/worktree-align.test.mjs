@@ -64,12 +64,13 @@ test("formatVerifyFailure keeps only the tail and names the log file", () => {
 test("worktree-align names checks and terminates hung verification processes", () => {
   const source = readFileSync(new URL("./worktree-align.mjs", import.meta.url), "utf8");
   const checks = source.slice(
-    source.indexOf("for (const [name, timeout]"),
+    source.indexOf("for (const [name, args, timeout]"),
     source.indexOf("if (options.verify)"),
   );
   assert.match(checks, /timeout,/);
   assert.match(checks, /killSignal: "SIGKILL"/);
-  assert.match(checks, /checking \${name}/);
+  assert.match(checks, /checking \$\{label\}/);
+  assert.match(checks, /\["local-worktrees-sync\.mjs", \["--audit"\], 30_000\]/);
   assert.match(source, /result\.status \?\? result\.error\?\.code/);
 });
 

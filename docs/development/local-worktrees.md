@@ -12,6 +12,15 @@
 4. **核对不写穿、不误暂存**：忽略检查以 `git check-ignore --no-index --stdin -z` 对真实路径出结果，不把一次父目录查询或 `status` 折叠目录误作深层结论；符号链接/junction 保留，尤其第三方目录不可改写其目标。不要删除外部参考仓的 `.git`。只看本次副本相关状态；不替用户提交/推送，不把未跟踪资料自动入库。
 5. **执行命令并留证**：在仓库根 `pnpm --dir adlo run local-worktrees:sync -- --check` 只报告；`--only` 接逗号分隔 id，可指定少数明确项。清单未全齐时可先做已登记项的有限检查，合并前按 [规则](../../.agents/rules/commands.md)运行同步后的校验。`local-docs:sync` 是为特定旧入口保留的兼容别名，且 `--dir` 仅限业务约定，不是任意目录复制器。真实输出与校验结果才证明完成。
 
+## 登记字段速查
+
+| 场景 | `kind` | `presence` | `ignore` | 对齐行为 |
+| --- | --- | --- | --- | --- |
+| 本地共享资料：`docs/roadmap`、`docs/maoxiong-vpn`、外部参考、已有日期记忆 | `directory` | `all`（`memory` 带 `ignoreDates`） | `gitignore` | 按路径在三树补齐/对齐，缺失目录可建；内容冲突先报 `CONFLICT` |
+| 仅单树保留的本机状态：日志、缓存、实例数据、审查快照、`.release` 暂存 | `directory` / `files` | `session-only` | `gitignore` | 以隔离为主，不做跨树复制；只核验存在与分类 |
+| 受 Git 跟踪、只允许换行对齐的旧文档（`docs-drift`） | `files` | `all` | `tracked` + `eolOnly: true` | 只有 CRLF/LF 差异时改原始字节；正文不一致仍按 `CONFLICT` 处理 |
+| 受 Git 跟踪的发布清单（根目录 `release/latest.json`） | — | — | — | 随 Git 合并与发布流程维护，不登记为本地资料 |
+
 ## 新目录或本地文档策略
 
 先问它属于谁、是否含秘密或运行数据、是否需要跨树维护、应否随 Git 发布。只在一树可只在所有者的忽略区保留，不强制造空目录；准备进远程则确认内容后从忽略移除并在分支评审。对需要共享的本地内容才登记来源/路径/版本，并补回归、核验忽略与暂存状态。清掉一项清单不代表删文件；已跟踪变为忽略须显式移出索引且仍保留历史。

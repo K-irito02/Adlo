@@ -166,6 +166,7 @@ export const LOCAL_REGISTRY = Object.freeze({
       branches: ["main", "slot-1", "slot-2"],
       presence: "all",
       ignore: "tracked",
+      eolOnly: true,
       policy: "既有 17 份被跟踪文档的字节差仅来自 CRLF/LF；只对齐原字节，保持 Git 内容。",
       entries: [
         ["docs/knowledge-base/code-quality/opencode-phase2-audit", "opencode-audit-fix-2026-07.md"],
@@ -257,6 +258,13 @@ export function validateRegistry(registry = LOCAL_REGISTRY) {
       !rule.policy
     ) {
       throw new Error(`incomplete local unit: ${where}`);
+    }
+    if (
+      rule.eolOnly !== undefined &&
+      (typeof rule.eolOnly !== "boolean" ||
+        (rule.eolOnly && (rule.kind !== "files" || rule.ignore !== "tracked")))
+    ) {
+      throw new Error(`invalid eolOnly policy: ${where}`);
     }
     const tracked = rule.ignore === "tracked";
     const session = rule.ignore === "session-only";
@@ -501,6 +509,7 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
         id: rule.id,
         kind: rule.kind,
         policy: rule.ignore,
+        eolOnly: rule.eolOnly === true,
         branches: [...names],
         count: 0,
       });
@@ -634,7 +643,6 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
           if (
             rule.ignore !== "session-only" &&
             rule.id !== "inv-env" &&
-            rule.id !== "docs-drift" &&
             !rule.id.startsWith("inv-") &&
             !(
               rule.id === "reference-ghostty" &&
@@ -671,7 +679,7 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
             rule.kind === "files" &&
             !present.every(([_, f]) => alignedWith(f)) &&
             rule.ignore !== "gitignore" &&
-            rule.id !== "docs-drift"
+            rule.eolOnly !== true
           ) {
             conflicts.push({
               path: key,
@@ -711,7 +719,7 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
             continue;
           }
           if (rule.kind === "files") {
-            if (rule.id === "docs-drift") {
+            if (rule.eolOnly === true) {
               if (branch === subject.root) continue;
               if (existing) {
                 if (!alignedWith(existing))
@@ -825,6 +833,7 @@ export function planLocalAlignment(registry, worktrees, fsOps = {}, options = {}
       id: rule.id,
       kind: rule.kind,
       policy: rule.ignore,
+      eolOnly: rule.eolOnly === true,
       branches: [...branchSet],
       count,
     });
@@ -1120,7 +1129,7 @@ export function main(argv = process.argv.slice(2)) {
   }
   for (const area of plan.areas)
     console.log(
-      `[local-worktrees] ${area.id} (${area.policy}${area.kind === "files" && area.policy === "tracked" ? ", tracked EOL only" : ""}): ${area.branches.join("/")}`,
+      `[local-worktrees] ${area.id} (${area.policy}${area.eolOnly ? ", tracked EOL only" : ""}): ${area.branches.join("/")}`,
     );
   for (const { id } of plan.exclusions)
     console.log(`[local-worktrees] excluded ${id}: local session state`);
@@ -1248,7 +1257,7 @@ export function main(argv = process.argv.slice(2)) {
     if (action.from) {
       const mine = fs.readFileSync(action.to);
       const candidate = fs.readFileSync(action.from);
-      if (action.id === "docs-drift" ? !same(mine, candidate) : !mine.equals(candidate)) {
+      if (action.reason === "eol" ? !same(mine, candidate) : !mine.equals(candidate)) {
         throw new Error(`write verification failed: ${action.to}`);
       }
     }

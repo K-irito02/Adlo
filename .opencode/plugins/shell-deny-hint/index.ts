@@ -48,7 +48,10 @@ const HINTS = [
     "gci",
     'glob tool（如 glob({ pattern: "**/*.ts", path: "adlo" })）或 `git ls-files`（单层用 `Get-ChildItem -Name <dir>`）',
   ],
-  ["get-content", 'read tool（如 read({ filePath: "adlo/AGENTS.md" })）'],
+  [
+    "get-content",
+    'read tool（如 read({ filePath: "adlo/AGENTS.md", offset: 1, limit: 200 })）；日志尾部用 pnpm run log:tail -- --file <path> --tail <n>',
+  ],
   ["-replace", "edit/write tools"],
   ["out-file", "write tool (or `>` to `$env:TEMP` then read)"],
   ["set-content", "write tool (or `>` to `$env:TEMP` then read)"],

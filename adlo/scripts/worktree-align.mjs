@@ -234,24 +234,26 @@ function main() {
     console.log((tip.stdout ?? "").trim());
   }
 
-  for (const [name, timeout] of [
-    ...(options.skipSkillsSync ? [] : [["skills-worktrees-sync.mjs", 30_000]]),
-    ["local-worktrees-sync.mjs", 30_000],
+  for (const [name, args, timeout] of [
+    ...(options.skipSkillsSync ? [] : [["skills-worktrees-sync.mjs", ["--check"], 30_000]]),
+    ["local-worktrees-sync.mjs", ["--check"], 30_000],
+    ["local-worktrees-sync.mjs", ["--audit"], 30_000],
   ]) {
-    console.log(`[worktree:align] checking ${name}`);
-    const result = spawnSync(process.execPath, [path.join(scriptDir, name), "--check"], {
+    const label = `${name} ${args.join(" ")}`;
+    console.log(`[worktree:align] checking ${label}`);
+    const result = spawnSync(process.execPath, [path.join(scriptDir, name), ...args], {
       cwd: repoRoot,
       encoding: "utf8",
       timeout,
       killSignal: "SIGKILL",
     });
-    if (result.status === 1) {
+    if (result.status === 1 && args.includes("--check")) {
       console.warn(
-        `[worktree:align] ${name}: drift/conflict; local content is not merged. Preview/sync explicitly, then rerun.`,
+        `[worktree:align] ${label}: drift/conflict; local content is not merged. Preview/sync explicitly, then rerun.`,
       );
     } else if (result.status !== 0) {
       throw new Error(
-        `${name} verification failed (${result.status ?? result.error?.code})${result.error ? `\n${result.error.message}` : result.stderr ? `\n${result.stderr}` : ""}`,
+        `${label} verification failed (${result.status ?? result.error?.code})${result.error ? `\n${result.error.message}` : result.stderr ? `\n${result.stderr}` : ""}`,
       );
     }
   }

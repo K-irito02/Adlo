@@ -28,7 +28,7 @@ test("findDenyHint returns the matched rule and an actionable replacement", () =
   });
   assert.equal(
     findDenyHint("Get-Content file.txt", permissions)?.hint,
-    'read tool（如 read({ filePath: "adlo/AGENTS.md" })）',
+    'read tool（如 read({ filePath: "adlo/AGENTS.md", offset: 1, limit: 200 })）；日志尾部用 pnpm run log:tail -- --file <path> --tail <n>',
   );
   assert.deepEqual(findDenyHint("Get-ChildItem adlo/docs -Recurse -Filter SPEC.md", permissions), {
     resource: "*Get-ChildItem*-Recurse*",

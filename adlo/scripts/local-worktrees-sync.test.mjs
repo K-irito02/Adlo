@@ -79,7 +79,7 @@ test("Git ignores a nested repository through its parent rule and preserves pare
   }
 });
 
-test("classifies clean tracked files and their directories as tracked", () => {
+test("classifies tracked, ignored and untracked paths across clean, modified and deleted states", () => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "adl-local-tracked-"));
   try {
     const tree = path.join(work, "tree");
@@ -87,10 +87,14 @@ test("classifies clean tracked files and their directories as tracked", () => {
     fs.mkdirSync(path.join(tree, "local"), { recursive: true });
     fs.writeFileSync(path.join(tree, ".gitignore"), "local/\n");
     fs.writeFileSync(path.join(tree, "docs", "a.md"), "tracked\n");
+    fs.writeFileSync(path.join(tree, "docs", "deleted.md"), "removed later\n");
     fs.writeFileSync(path.join(tree, "local", "ignored.md"), "ignored\n");
     fs.writeFileSync(path.join(tree, "untracked.txt"), "untracked\n");
     assert.equal(spawnSync("git", ["-C", tree, "init", "--quiet"]).status, 0);
-    assert.equal(spawnSync("git", ["-C", tree, "add", ".gitignore", "docs/a.md"]).status, 0);
+    assert.equal(
+      spawnSync("git", ["-C", tree, "add", ".gitignore", "docs/a.md", "docs/deleted.md"]).status,
+      0,
+    );
     const commit = spawnSync(
       "git",
       [
@@ -113,16 +117,32 @@ test("classifies clean tracked files and their directories as tracked", () => {
     assert.equal(commit.status, 0, commit.stderr);
     const result = classifyLocalIgnores(tree, [
       "docs/a.md",
+      "docs/deleted.md",
       "docs",
       "local",
       "local/ignored.md",
       "untracked.txt",
     ]);
     assert.equal(result["docs/a.md"], "tracked");
+    assert.equal(result["docs/deleted.md"], "tracked");
     assert.equal(result["docs"], "tracked");
     assert.equal(result["local"], "gitignore");
     assert.equal(result["local/ignored.md"], "gitignore");
     assert.equal(result["untracked.txt"], "unclassified");
+    fs.mkdirSync(path.join(tree, "untracked-dir"), { recursive: true });
+    fs.writeFileSync(path.join(tree, "untracked-dir", "nested.md"), "nested\n");
+    fs.writeFileSync(path.join(tree, "docs", "a.md"), "modified\n");
+    fs.rmSync(path.join(tree, "docs", "deleted.md"));
+    const after = classifyLocalIgnores(tree, [
+      "docs/a.md",
+      "docs/deleted.md",
+      "untracked-dir",
+      "untracked-dir/nested.md",
+    ]);
+    assert.equal(after["docs/a.md"], "tracked");
+    assert.equal(after["docs/deleted.md"], "tracked");
+    assert.equal(after["untracked-dir"], "unclassified");
+    assert.equal(after["untracked-dir/nested.md"], "unclassified");
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
@@ -193,6 +213,7 @@ test("tracked docs-drift unit plans EOL alignment instead of a content conflict"
           branches: ["main", "slot-1", "slot-2"],
           presence: "all",
           ignore: "tracked",
+          eolOnly: true,
           policy: "test",
           entries: [
             { path: "docs/a.md", root: "slot-2" },
@@ -247,6 +268,10 @@ test("registry rejects unsafe paths, overlap and inconsistent classification", (
     /overlapping/,
   );
   assert.throws(() => validateRegistry({ ...registry, version: 2 }), /unsupported/);
+  assert.throws(
+    () => validateRegistry({ version: 1, rules: [{ ...base, eolOnly: true }] }),
+    /invalid eolOnly/,
+  );
   assert.ok(validateRegistry() instanceof Set);
 });
 
