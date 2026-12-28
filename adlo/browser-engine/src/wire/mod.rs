@@ -607,6 +607,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn host_hello_decodes_via_borrowed_type_tag() {
+        let json = r#"{"type":"hello","mach_service":null,"pid":4242,"prompts":true}"#;
+        let msg = HostMsg::from_json_str(json).expect("hello wire message");
+        match msg {
+            HostMsg::Hello { pid, prompts, .. } => {
+                assert_eq!(pid, 4242);
+                assert!(prompts);
+            },
+            other => panic!("expected hello, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn host_navigate_decodes_required_fields() {
+        let msg = HostMsg::from_json_str(
+            r#"{"type":"navigate","tab_id":9,"url":"https://example.test"}"#,
+        )
+        .expect("navigate wire message");
+        match msg {
+            HostMsg::Navigate { tab_id, url } => {
+                assert_eq!(tab_id, 9);
+                assert_eq!(url, "https://example.test");
+            },
+            other => panic!("expected navigate, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn engine_ready_serializes_type_tag_and_capabilities() {
         let msg = EngineMsg::Ready {
             chromium_major: 158,
