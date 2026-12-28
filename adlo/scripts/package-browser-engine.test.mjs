@@ -16,6 +16,14 @@ function makeStage() {
     "adlo-browser-engine.dll",
     "chrome_elf.dll",
     "libcef.dll",
+    "dxcompiler.dll",
+    "resources.pak",
+    "icudtl.dat",
+    "chrome_200_percent.pak",
+    "v8_context_snapshot.bin",
+    "chrome_100_percent.pak",
+    "CREDITS.html",
+    "LICENSE.txt",
   ]) {
     writeFileSync(path.join(bundle, name), name);
   }
