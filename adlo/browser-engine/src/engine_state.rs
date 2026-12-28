@@ -123,6 +123,17 @@ impl EngineState {
                     push_msg(&mut out, &EngineMsg::TabClosed { tab_id });
                 }
             },
+            HostMsg::ClickExtension { ext_id } => {
+                if let Some(manifest) = self.extensions.get(&ext_id)
+                    && let Some(action) = manifest.action.clone()
+                {
+                    let popup = action.popup.clone();
+                    push_msg(&mut out, &EngineMsg::ExtensionAction { action });
+                    if let Some(url) = popup {
+                        push_msg(&mut out, &EngineMsg::ExtensionPopupRequested { ext_id, url });
+                    }
+                }
+            },
             HostMsg::ListExtensions { request_id } => {
                 push_msg(
                     &mut out,
@@ -299,6 +310,17 @@ mod tests {
         assert_eq!(value["request_id"], 12);
         assert_eq!(value["extensions"][0]["ext_id"], "ext-1");
         assert_eq!(value["extensions"][0]["popup"], "popup.html");
+
+        let lines =
+            state.handle_line(r#"{"type":"click_extension","ext_id":"ext-1"}"#, info()).unwrap();
+        assert_eq!(decode(&lines[0])["type"], "extension_action");
+        assert_eq!(decode(&lines[0])["action"]["ext_id"], "ext-1");
+        assert_eq!(decode(&lines[1])["type"], "extension_popup_requested");
+        assert_eq!(decode(&lines[1])["ext_id"], "ext-1");
+        assert_eq!(decode(&lines[1])["url"], "popup.html");
+        let lines =
+            state.handle_line(r#"{"type":"click_extension","ext_id":"missing"}"#, info()).unwrap();
+        assert!(lines.is_empty());
     }
 
     #[test]
