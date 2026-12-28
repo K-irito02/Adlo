@@ -11,6 +11,7 @@ import {
 import { useHarnessBlockRefresh } from '@features/harness/hooks/useHarnessBlockRefresh';
 import { DshVersionReadout } from './DshVersionReadout';
 import { DshOfficialLinksCard } from './sub-components/DshOfficialLinksCard';
+import { DshRuntimeCard } from './sub-components/DshRuntimeCard';
 import { DshSourceSummaryCard } from './sub-components/DshSourceSummaryCard';
 import { DshSourceSwitchDialog } from './sub-components/DshSourceSwitchDialog';
 import { DshVersionSourceNote } from './sub-components/DshVersionSourceNote';
@@ -21,8 +22,8 @@ import { useDshSettings } from './useDshSettings';
  *
  * 卡片只消费 `HarnessVersionBridge`；DSH 的 store/actions 全部在
  * `dshVersionBridge` 适配器里。状态编排见 `useDshSettings`，渲染碎块在同目录
- * `sub-components/`。组内固定三块内容：块头（锚点 + 问号 + 标题）、版本管理卡
- * （通用卡片，自带块头隐藏）、当前下载源只读摘要卡。
+ * `sub-components/`。组内固定四块内容：块头（锚点 + 问号 + 标题）、版本管理卡
+ * （通用卡片，自带块头隐藏）、运行状态与手动重启卡、当前下载源只读摘要卡。
  */
 export function DshSettings() {
   const {
@@ -103,6 +104,7 @@ export function DshSettings() {
           footer: <DshOfficialLinksCard />,
         }}
       />
+      <DshRuntimeCard />
       <DshSourceSummaryCard />
 
       <ConfirmDialog

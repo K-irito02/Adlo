@@ -1061,6 +1061,12 @@ describe('SettingsPanel group reset', () => {
           data: {
             system: null,
             running: null,
+            versionSource: {
+              mode: 'auto',
+              effective: 'none',
+              resolvedByMode: { auto: 'none', host: 'none', system: 'none' },
+              hostVersion: null,
+            },
             config: {
               npm_registry: 'https://registry.npmjs.org',
               dsh_mirror: null,

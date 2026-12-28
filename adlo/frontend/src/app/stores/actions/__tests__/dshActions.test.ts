@@ -65,11 +65,19 @@ interface DshTestStore {
   setDshLastUrl: (url: string | null) => void;
   dshRestarting: boolean;
   setDshRestarting: (restarting: boolean) => void;
+  dshRestartConfirmOpen: boolean;
+  setDshRestartConfirmOpen: (open: boolean) => void;
+  dshOpBusy: boolean;
+  setDshOpBusy: (busy: boolean) => void;
+  versionTask: unknown;
+  openDshRestartConfirm: () => boolean;
+  closeDshRestartConfirm: () => void;
   dshVersionSourcePending: string | null;
   setDshVersionSourcePending: (mode: string | null) => void;
   setDshVersionSourceDeferred: (deferred: boolean) => void;
   saveSourceConfig: (config: unknown, silent?: boolean) => Promise<boolean>;
   fetchSourceStatus: (silent?: boolean, force?: boolean) => Promise<boolean>;
+  fetchDshRunning: (silent?: boolean) => Promise<boolean>;
   applyPendingVersionSource: () => Promise<boolean>;
   recoverDshTabsOnStartup: () => Promise<boolean>;
   showToast: (message: string, type?: string) => string;
@@ -90,6 +98,8 @@ function makeStore() {
       | 'resolveDshPortConflict'
       | 'dismissDshRecoveryToast'
       | 'restartDsh'
+      | 'openDshRestartConfirm'
+      | 'closeDshRestartConfirm'
       | 'fetchDshVersionStatus'
       | 'updateDsh'
       | 'cancelVersionTask'
@@ -185,11 +195,17 @@ function makeStore() {
       setDshLastUrl: (url) => set({ dshLastUrl: url }),
       dshRestarting: false,
       setDshRestarting: (restarting) => set({ dshRestarting: restarting }),
+      dshRestartConfirmOpen: false,
+      setDshRestartConfirmOpen: (open) => set({ dshRestartConfirmOpen: open }),
+      dshOpBusy: false,
+      setDshOpBusy: (busy) => set({ dshOpBusy: busy }),
+      versionTask: null,
       dshVersionSourcePending: null,
       setDshVersionSourcePending: (mode) => set({ dshVersionSourcePending: mode }),
       setDshVersionSourceDeferred: () => {},
       saveSourceConfig: async () => true,
       fetchSourceStatus: async () => true,
+      fetchDshRunning: async () => true,
       ...(() => {
         const toastSlice = createToastSlice(set as never, get as never);
         return {
@@ -990,6 +1006,56 @@ describe('dshActions.restartDsh', () => {
     expect(result.failed).toBe(false);
     expect(store.getState().browserTabs).toHaveLength(1);
     expect(store.getState().browserTabs[0].url).toBe('https://example.com');
+  });
+});
+
+describe('dshActions openDsh 运行状态刷新', () => {
+  beforeEach(() => {
+    vi.stubGlobal('digitalLife', {
+      dsh: {
+        open: vi.fn().mockResolvedValue({
+          ok: true,
+          data: { status: 'opened', url: 'http://127.0.0.1:3080/?token=t' },
+        }),
+      },
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('打开成功后立即刷新运行状态（不等下一轮设置页轮询）', async () => {
+    const store = makeStore();
+    const fetchRunning = vi.fn(async () => true);
+    store.setState({ fetchDshRunning: fetchRunning });
+
+    await store.getState().openDsh();
+
+    expect(fetchRunning).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('dshActions DSH 手动重启确认框开关', () => {
+  it('空闲时 open 返回 true 并置开；close 复位', () => {
+    const store = makeStore();
+    expect(store.getState().openDshRestartConfirm()).toBe(true);
+    expect(store.getState().dshRestartConfirmOpen).toBe(true);
+    store.getState().closeDshRestartConfirm();
+    expect(store.getState().dshRestartConfirmOpen).toBe(false);
+  });
+
+  it('版本任务 / 重启中 / 行内操作进行中时拒绝打开确认框', () => {
+    const store = makeStore();
+    store.setState({ versionTask: { phase: 'installing' } });
+    expect(store.getState().openDshRestartConfirm()).toBe(false);
+    expect(store.getState().dshRestartConfirmOpen).toBe(false);
+
+    store.setState({ versionTask: null, dshRestarting: true });
+    expect(store.getState().openDshRestartConfirm()).toBe(false);
+
+    store.setState({ dshRestarting: false, dshOpBusy: true });
+    expect(store.getState().openDshRestartConfirm()).toBe(false);
+    expect(store.getState().dshRestartConfirmOpen).toBe(false);
   });
 });
 

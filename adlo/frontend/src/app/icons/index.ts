@@ -103,6 +103,7 @@ export {
   IconPause,
   IconRefreshCw,
   IconRefreshArc,
+  IconPower,
   REFRESH_ARC_PATH,
   IconExpandVertical,
   IconResetDefaults,

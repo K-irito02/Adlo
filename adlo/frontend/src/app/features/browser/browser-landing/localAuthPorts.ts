@@ -12,7 +12,8 @@
  *（`is_auth_required_body`）与 stdout marker，见 `webapp-host`。
  *
  * 扩展步骤（缺一不可，否则新站点会被误路由到错误的 opener）：
- * 1) 后端：加 marker 常量（`webapp-host`）+ 401 指纹（`is_auth_required_body` 匹配表）；
+ * 1) 后端：在 `webapp-host` 新增 marker 常量并扩展 `is_auth_required_body`
+ *    （当前仅匹配 dsh 0.2.3+ host gate 标题 + token 提示）；
  * 2) 前端：在 `OPENER_BY_PORT` 追加 `端口 → opener` 映射（`AUTH_REQUIRED_LOCAL_PORTS`
  *    由该表键集合派生，保持单源）；
  * 3) 调用方：按 `routeLocalUrl` 返回的 opener 分发，未映射的端口走原逻辑

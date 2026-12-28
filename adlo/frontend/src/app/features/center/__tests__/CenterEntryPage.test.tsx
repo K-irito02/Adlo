@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { CenterEntryPage } from '../CenterEntryPage';
 import { CenterPane } from '@regions/CenterPane';
+import { browserPool } from '@features/browser/browserPoolSingleton';
 import { TCopyProvider } from '@i18n/TCopyContext';
 import { useAppStore } from '@stores/slicedStore';
 import type { CopyDict } from '@i18n/types';
@@ -29,6 +30,9 @@ const t = {
   dshOpenFailed: '打开失败',
   dshOpenNoVersion: '暂无可用版本',
   dshVersionBusyRetry: '稍候再试',
+  dshRestartButton: '重启',
+  centerReturnEntryLabel: '入口页',
+  centerReturnEntryTitle: '返回入口页',
 } as unknown as CopyDict;
 
 function renderLauncher(centerTabId = 'c1') {
@@ -51,6 +55,10 @@ beforeEach(() => {
     // 守卫用例会写入 sourceStatus（effective none）；此处复位，避免污染后续用例的守卫判定。
     sourceStatus: null,
     dshPortConflict: null,
+    dshRestartConfirmOpen: false,
+    dshRestarting: false,
+    dshOpBusy: false,
+    versionTask: null,
   });
 });
 
@@ -63,18 +71,42 @@ afterEach(() => {
 describe('CenterEntryPage', () => {
   it('渲染三个入口', () => {
     renderLauncher();
-    expect(screen.getByRole('button', { name: /deepseek harness/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '打开 deepseek harness' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '打开浏览器' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '打开终端' })).toBeTruthy();
   });
 
-  it('三入口按钮带图标（图标 + 名称）', () => {
+  it('三入口按钮带图标（图标 + 名称），DSH 行尾带重启按钮', () => {
     renderLauncher();
     const buttons = screen.getAllByRole('button');
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(4);
     for (const button of buttons) {
       expect(button.querySelector('svg')).toBeTruthy();
     }
+    const restartButton = screen.getByRole('button', { name: '重启' });
+    expect(restartButton.getAttribute('title')).toBe('重启');
+  });
+
+  it('入口页 DSH 重启按钮只打开确认框，不直接调用重启桥', async () => {
+    const restart = vi.fn();
+    (window as unknown as { digitalLife: unknown }).digitalLife = { dsh: { restart } };
+
+    renderLauncher();
+    fireEvent.click(screen.getByRole('button', { name: '重启' }));
+
+    await vi.waitFor(() => expect(useAppStore.getState().dshRestartConfirmOpen).toBe(true));
+    expect(restart).not.toHaveBeenCalled();
+  });
+
+  it('版本操作进行中点击 DSH 重启按钮只提示稍候，不打开确认框', async () => {
+    useAppStore.setState({ dshRestarting: true, dshRestartConfirmOpen: false });
+    const showToast = vi.spyOn(useAppStore.getState(), 'showToast');
+
+    renderLauncher();
+    fireEvent.click(screen.getByRole('button', { name: '重启' }));
+
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith('稍候再试', 'warning'));
+    expect(useAppStore.getState().dshRestartConfirmOpen).toBe(false);
   });
 
   it('渲染带 aria-label 的 section 地标', () => {
@@ -161,7 +193,7 @@ describe('CenterEntryPage', () => {
     (window as unknown as { digitalLife: unknown }).digitalLife = { dsh: { open } };
 
     renderLauncher();
-    fireEvent.click(screen.getByRole('button', { name: /deepseek harness/i }));
+    fireEvent.click(screen.getByRole('button', { name: '打开 deepseek harness' }));
 
     await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => {
@@ -201,7 +233,7 @@ describe('CenterEntryPage', () => {
     (window as unknown as { digitalLife: unknown }).digitalLife = { dsh: { open } };
 
     renderLauncher();
-    fireEvent.click(screen.getByRole('button', { name: /deepseek harness/i }));
+    fireEvent.click(screen.getByRole('button', { name: '打开 deepseek harness' }));
 
     // 用户确认前不杀进程、不建标签。
     await vi.waitFor(() => expect(useAppStore.getState().dshPortConflict).toEqual(occupant));
@@ -242,7 +274,7 @@ describe('CenterEntryPage', () => {
     });
 
     renderLauncher();
-    fireEvent.click(screen.getByRole('button', { name: /deepseek harness/i }));
+    fireEvent.click(screen.getByRole('button', { name: '打开 deepseek harness' }));
 
     await vi.waitFor(() => {
       expect(useAppStore.getState().centerTabs.some((c) => c.id === 'c1')).toBe(false);
@@ -257,7 +289,7 @@ describe('CenterEntryPage', () => {
     (window as unknown as { digitalLife: unknown }).digitalLife = { dsh: { open } };
 
     renderLauncher();
-    fireEvent.click(screen.getByRole('button', { name: /deepseek harness/i }));
+    fireEvent.click(screen.getByRole('button', { name: '打开 deepseek harness' }));
 
     await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
     // 失败分支不创建标签、不移除入口页（等微任务排空后断言）。
@@ -275,7 +307,7 @@ describe('CenterEntryPage', () => {
     const showToast = vi.spyOn(useAppStore.getState(), 'showToast');
 
     renderLauncher();
-    fireEvent.click(screen.getByRole('button', { name: /deepseek harness/i }));
+    fireEvent.click(screen.getByRole('button', { name: '打开 deepseek harness' }));
 
     await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith('打开失败', 'error'));
   });
@@ -303,7 +335,7 @@ describe('CenterEntryPage', () => {
     const showToast = vi.spyOn(useAppStore.getState(), 'showToast');
 
     renderLauncher();
-    fireEvent.click(screen.getByRole('button', { name: /deepseek harness/i }));
+    fireEvent.click(screen.getByRole('button', { name: '打开 deepseek harness' }));
 
     await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith('暂无可用版本', 'warning'));
     expect(open).not.toHaveBeenCalled();
@@ -334,7 +366,7 @@ describe('CenterEntryPage', () => {
     const showToast = vi.spyOn(useAppStore.getState(), 'showToast');
 
     const { container } = renderLauncher();
-    fireEvent.click(screen.getByRole('button', { name: /deepseek harness/i }));
+    fireEvent.click(screen.getByRole('button', { name: '打开 deepseek harness' }));
 
     // 在途只置 aria-busy，不禁用任何按钮（用户明确要求：永不灰化）。
     await vi.waitFor(() => {
@@ -346,7 +378,7 @@ describe('CenterEntryPage', () => {
       }
     });
     // 在途重复点击：走 in-flight 复用，不重复拉起，给 busy 提示。
-    fireEvent.click(screen.getByRole('button', { name: /deepseek harness/i }));
+    fireEvent.click(screen.getByRole('button', { name: '打开 deepseek harness' }));
     await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith('稍候再试', 'warning'));
     expect(open).toHaveBeenCalledTimes(1);
     // 在途时点开浏览器就地转换：迟到完成的 openDsh 不得移除已转换标签。
@@ -373,7 +405,7 @@ describe('CenterPane 调度', () => {
       </TCopyProvider>,
     );
 
-    expect(screen.getByRole('button', { name: /deepseek harness/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '打开 deepseek harness' })).toBeTruthy();
     const s = useAppStore.getState();
     expect(s.centerTabs).toHaveLength(1);
     expect(s.centerTabs[0].kind).toBe('launcher');
@@ -412,7 +444,69 @@ describe('CenterPane 调度', () => {
 
     // 修复 effect 把活动标签指向首个，而不是静默渲染首个。
     expect(useAppStore.getState().centerActiveTabId).toBe('c1');
-    expect(screen.getByRole('button', { name: /deepseek harness/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '打开 deepseek harness' })).toBeTruthy();
+  });
+
+  it('launcher 入口页不显示「返回入口页」按钮', () => {
+    useAppStore.setState({
+      centerTabs: [{ id: 'c1', kind: 'launcher', refId: null, createdAt: 1 }],
+      centerActiveTabId: 'c1',
+    });
+
+    render(
+      <TCopyProvider t={t} locale="zh-CN">
+        <CenterPane />
+      </TCopyProvider>,
+    );
+
+    expect(screen.queryByRole('button', { name: '返回入口页' })).toBeNull();
+  });
+
+  it('中心空白浏览器标签经 CenterPane 传入 centerTabId，点击返回入口页就地变回 launcher', () => {
+    const tab = {
+      id: 'b1',
+      workspaceId: '',
+      title: '',
+      url: '',
+      titleResolved: false,
+      isPinned: false,
+      sortOrder: 1,
+      isPlayingAudio: false,
+      isAudioMuted: false,
+      isDownloading: false,
+      location: 'center' as const,
+    };
+    useAppStore.setState({
+      browserTabs: [tab],
+      browserTabsById: { b1: tab },
+      browserActiveTabId: '',
+      centerTabs: [{ id: 'c1', kind: 'browser', refId: 'b1', createdAt: 1 }],
+      centerActiveTabId: 'c1',
+    });
+    const destroySpy = vi.spyOn(browserPool, 'destroyTab').mockResolvedValue(undefined);
+    try {
+      render(
+        <TCopyProvider t={t} locale="zh-CN">
+          <CenterPane />
+        </TCopyProvider>,
+      );
+
+      const back = screen.getByRole('button', { name: '返回入口页' });
+      expect(back.getAttribute('title')).toBe('返回入口页');
+      expect(back.textContent).toContain('入口页');
+      fireEvent.click(back);
+
+      const s = useAppStore.getState();
+      expect(s.centerTabs).toEqual([
+        expect.objectContaining({ id: 'c1', kind: 'launcher', refId: null }),
+      ]);
+      expect(s.centerActiveTabId).toBe('c1');
+      expect(s.browserTabs).toHaveLength(0);
+      expect(s.browserTabsById.b1).toBeUndefined();
+      expect(destroySpy).toHaveBeenCalledWith('b1');
+    } finally {
+      destroySpy.mockRestore();
+    }
   });
 
   it('browser 中心标签 refId 为空时渲染占位，不渲染空工具栏', () => {

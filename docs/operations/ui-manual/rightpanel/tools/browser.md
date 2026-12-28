@@ -686,10 +686,12 @@ await page.fill('.adl-prompt-modal__input:first-of-type', 'My App');
 await page.fill('.adl-prompt-modal__input:nth-of-type(2)', '3000');
 await page.click('button:has-text("添加")');
 
-// 右键菜单：重命名 / 删除
+// 右键菜单：重命名 / 删除（3080 端口/DSH 映射另含「重启」）
 await page.click('.adl-local-port-card', { button: 'right' });
 await page.click('.adl-sidebar-menu__item:has-text("删除")');
 ```
+
+> 3080 端口卡片（DSH 映射）右键菜单额外包含「重启」：点击只打开全局确认框，确认后才重启 DSH 且执行中禁用；非 3080/DSH 映射不显示该项。入口页 DSH 行尾与设置面板 DSH 运行状态卡的同名入口共用同一确认框。
 
 #### 自定义背景（v2026-11-26 更新）
 

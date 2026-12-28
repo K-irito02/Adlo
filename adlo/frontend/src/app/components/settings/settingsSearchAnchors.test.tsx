@@ -426,6 +426,24 @@ describe('settings search anchors', () => {
     }
   });
 
+  it('DSH 运行状态卡的可搜文案命中 runtime 块并落到行标记', () => {
+    const zhT = zhCN as unknown as CopyDict;
+    const index = buildSettingsSearchIndex({ t: zhT, settings: [], keybinds: {} });
+
+    for (const query of ['运行状态', '重启', '插件']) {
+      const hits = filterSearchIndex(index, query).map((entry) =>
+        anchorFor(entry.group, entry.anchorId),
+      );
+      expect(hits, query).toContain(anchorFor('dsh', 'runtime'));
+    }
+
+    const runtime = index.find((entry) => entry.group === 'dsh' && entry.anchorId === 'runtime');
+    expect(runtime?.label).toBe('运行状态');
+    expect(runtime?.details?.map((detail) => detail.locate)).toEqual(['运行状态', '运行状态']);
+    const zhDict = zhCN as unknown as Record<string, string>;
+    expect(runtime?.details?.map((detail) => detail.text)).toContain(zhDict.dshRuntimeDesc);
+  });
+
   it('索引中每组的锚点都能在对应组 DOM 命中', async () => {
     // 防空洞通过：当前用例覆盖十组；缺组时用例数断言或索引断言失败。
     expect(CASES).toHaveLength(10);

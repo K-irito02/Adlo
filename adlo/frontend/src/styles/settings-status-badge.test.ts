@@ -15,7 +15,7 @@ const lightCss = themesCss.slice(0, darkStart);
 const darkCss = themesCss.slice(darkStart);
 
 // 通用紧凑胶囊 tone（settings.css）；purple 由终端设置组专用徽章类消费，但同样纳入 token 守卫。
-const COMPACT_TONES = ['success', 'info', 'warning', 'danger'] as const;
+const COMPACT_TONES = ['success', 'info', 'warning', 'danger', 'neutral'] as const;
 
 function discoverBadgeTones(css: string): string[] {
   return [

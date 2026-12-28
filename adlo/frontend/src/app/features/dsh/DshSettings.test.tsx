@@ -185,6 +185,8 @@ describe('DshSettings', () => {
       dshBlocksAtDefault: null,
       activeSettingsGroup: 'general',
       dshRestarting: false,
+      dshOpBusy: false,
+      dshRestartConfirmOpen: false,
       versionTask: null,
       versionTaskCancelRequested: false,
       toasts: [],
@@ -223,6 +225,89 @@ describe('DshSettings', () => {
     // 来源行保留行内问号提示（沿用 DSH 的来源说明）。
     const sourceRow = root?.querySelector('[data-settings-row="harnessVersionSourceTitle"]');
     expect(sourceRow?.querySelector('.adl-icon-button--info')).not.toBeNull();
+  });
+
+  it('运行状态卡的重启按钮只打开确认框，不直接调用重启', () => {
+    useAppStore.setState({ sourceStatus: makeStatus() });
+    renderSettings();
+    const restartButton = screen.getByRole('button', { name: 'dshRestartButton' });
+    fireEvent.click(restartButton);
+    expect(useAppStore.getState().dshRestartConfirmOpen).toBe(true);
+    expect(restartDsh).not.toHaveBeenCalled();
+  });
+
+  it('版本操作在途时运行状态卡的重启按钮禁用', () => {
+    useAppStore.setState({ sourceStatus: makeStatus(), dshOpBusy: true });
+    renderSettings();
+    const restartButton = screen.getByRole('button', {
+      name: 'dshRestartButton',
+    }) as HTMLButtonElement;
+    expect(restartButton.disabled).toBe(true);
+  });
+
+  it('进入 DSH 设置组立即拉取一次运行状态', () => {
+    useAppStore.setState({ sourceStatus: makeStatus() });
+    renderSettings();
+    expect(fetchDshRunning).toHaveBeenCalledWith(true);
+  });
+
+  it('运行状态卡随 store 运行状态实时变化（未运行 → 运行中）', () => {
+    useAppStore.setState({ sourceStatus: makeStatus() });
+    renderSettings();
+    const stateEl = () => document.querySelector('.adl-dsh-settings__runtime-state');
+    expect(stateEl()?.textContent).toBe('dshRuntimeStopped');
+    expect(stateEl()?.classList.contains('adl-settings-status--neutral')).toBe(true);
+    expect(stateEl()?.classList.contains('adl-settings-status--compact')).toBe(true);
+
+    act(() => {
+      useAppStore.getState().setDshRunning(
+        {
+          url: 'http://127.0.0.1:3080/',
+          port: 3080,
+          managed: true,
+          version: '1.2.3',
+          source: 'host',
+        },
+        false,
+      );
+    });
+
+    expect(stateEl()?.textContent).toBe('dshRuntimeRunning');
+    expect(stateEl()?.classList.contains('adl-settings-status--success')).toBe(true);
+    expect(stateEl()?.classList.contains('adl-settings-status--neutral')).toBe(false);
+  });
+
+  it('启动中 / 重启中且尚未检测到运行时也只显示「未运行」', () => {
+    useAppStore.setState({
+      sourceStatus: { ...makeStatus(), starting: true, running: null },
+      dshRestarting: true,
+    });
+    renderSettings();
+    expect(document.querySelector('.adl-dsh-settings__runtime-state')?.textContent).toBe(
+      'dshRuntimeStopped',
+    );
+  });
+
+  it('重启进行中运行状态不显示「重启中…」文案（沿用真实运行状态）', () => {
+    const status = makeStatus();
+    useAppStore.setState({
+      sourceStatus: {
+        ...status,
+        running: {
+          url: 'http://127.0.0.1:3080/',
+          port: 3080,
+          managed: true,
+          version: '1.2.3',
+          source: 'host',
+        },
+        versionSource: { ...status.versionSource, effective: 'running' },
+      },
+      dshRestarting: true,
+    });
+    renderSettings();
+    expect(document.querySelector('.adl-dsh-settings__runtime-state')?.textContent).toBe(
+      'dshRuntimeRunning',
+    );
   });
 
   it('版本行提示图标位于标题左侧（当前 / 正式 / 预发布）', async () => {

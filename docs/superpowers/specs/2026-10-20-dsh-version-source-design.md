@@ -69,8 +69,8 @@ versionSource: {
 
 `detect_running_dsh` 改为：
 
-- 401 且响应体含 `dsh web authentication required`；或
-- 2xx 且响应体含 `<title>DeepSeek Harness</title>`（兼容大小写/空白差异可用包含品牌名判定）。
+- 401 且响应体为 DSH 0.2.3+ host gate（同时含 `Connect to this Host` 与 `Enter a login token or link`；2026-12-28 更新，不再匹配旧版 `dsh web authentication required`）；或
+- 2xx 且响应体含 `DeepSeek Harness` 子串（2026-12-28 更新：实现不校验 `<title>` 位置，也非精确相等）。
 
 其它 2xx 页面不再视为 dsh。端口被非 dsh 占用时沿用现有 `free_stale_dsh_on_default_port`：只杀命令行命中 dsh 的 PID，否则报错。
 

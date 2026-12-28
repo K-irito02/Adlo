@@ -88,6 +88,12 @@
   flex: 0 0 auto;
 }
 
+/* 运行状态卡尾部状态徽章：沿用通用 compact 徽章色板，仅控制间距与不收缩。 */
+.adl-dsh-settings .adl-settings-row__label-text .adl-dsh-settings__runtime-state {
+  flex: 0 0 auto;
+  margin-left: var(--space-1-5);
+}
+
 /* 版本操作按钮：与其它设置块控件同构——常驻灰底、无边框线、radius-sm 近直角；
    悬停时加边框线。统宽 + 内容居中：spinner 替换文案时按钮不变形
    （用户实测 2026-10-21：切换按钮加载态忽大忽小）。 */

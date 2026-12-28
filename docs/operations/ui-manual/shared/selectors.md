@@ -167,6 +167,8 @@ a[aria-label="帮助"]
 | ------------ | ---------------------------------------------------------- |
 | 中心宿主容器 | `.adl-center.adl-center--tab-host`                         |
 | 统一入口页   | `.adl-center-entry`（dsh/浏览器/终端三入口）                |
+| 入口页 DSH 重启按钮 | `.adl-launcher-restart`（`.adl-launcher-entry-row` 行尾） |
+| 返回入口页按钮 | `.adl-center-return-entry`（仅中心终端选择器/空白新建标签页） |
 | 缺 tab 提示  | `.adl-center__empty` + `.adl-welcome__empty`                |
 
 ### 右侧面板

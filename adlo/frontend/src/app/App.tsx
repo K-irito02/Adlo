@@ -30,6 +30,7 @@ import { useBrowserDownloads } from './features/browser/useBrowserDownloads';
 import { useGlobalBrowserMeta } from './features/browser/useGlobalBrowserMeta';
 import { useBrowserSystemMedia } from './features/browser/useBrowserSystemMedia';
 import { DshPortConflictDialog } from './features/dsh/DshPortConflictDialog';
+import { DshRestartConfirmDialog } from './features/dsh/DshRestartConfirmDialog';
 import { ensureDshStartupRecovery } from './features/dsh/dshStartupRecovery';
 import { useAppUpdateWatcher } from './hooks/useAppUpdateWatcher';
 import type { BrowserNewTabRequest } from '@shared/ipc/browser';
@@ -392,6 +393,7 @@ export function App() {
         </main>
         <BookmarkTransferDialogs />
         <DshPortConflictDialog />
+        <DshRestartConfirmDialog />
         <ToastContainer toasts={toasts} onRemove={removeToast} />
         <ToastRegion
           errorToasts={errorToasts}

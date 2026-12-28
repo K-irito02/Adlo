@@ -95,6 +95,8 @@ const t = {
   terminalLayoutCardSwapMode: '进入交换位置模式',
   terminalLayoutCardAnnotateHint: '双击方块标注（限 1 字符）',
   terminalLayoutCardSwapHint: '点击两个需要交换位置的方块',
+  centerReturnEntryLabel: '入口页',
+  centerReturnEntryTitle: '返回入口页',
 } as unknown as CopyDict;
 
 function makeTerminalTab(id: string, location: 'panel' | 'center'): TerminalTabState {
@@ -203,6 +205,20 @@ describe('CenterTerminalView', () => {
     expect(screen.getByRole('button', { name: '新建终端' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '终端类型' })).toBeTruthy();
     expect(container.querySelector('.adl-center-terminal__chooser-title')).toBeNull();
+  });
+
+  it('refId=null 时显示「返回入口页」按钮，点击后就地变回入口页', () => {
+    renderView('c1', null);
+    const back = screen.getByRole('button', { name: '返回入口页' });
+    expect(back.getAttribute('title')).toBe('返回入口页');
+    expect(back.textContent).toContain('入口页');
+    expect(back.querySelector('svg')).toBeTruthy();
+
+    fireEvent.click(back);
+
+    const s = useAppStore.getState();
+    expect(s.centerTabs).toHaveLength(1);
+    expect(s.centerTabs[0]).toMatchObject({ id: 'c1', kind: 'launcher', refId: null });
   });
 
   it('选择器创建终端：移动到中心并回填 refId', () => {
@@ -485,6 +501,7 @@ describe('CenterTerminalView', () => {
     expect(screen.queryByRole('button', { name: /交换/ })).toBeNull();
     expect(screen.queryByRole('button', { name: '新建终端' })).toBeNull();
     expect(screen.queryByRole('button', { name: '终端目录' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '返回入口页' })).toBeNull();
     // 内容区渲染一个窗格，内含一个实时终端
     expect(container.querySelectorAll('.adl-terminal-pane')).toHaveLength(1);
     expect(container.querySelectorAll('.adl-terminal-canvas')).toHaveLength(1);

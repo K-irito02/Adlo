@@ -132,6 +132,8 @@ export const commonZh = {
   centerTabStripLabel: '中心标签页',
   centerContentLabel: '中心内容区',
   centerLauncherLabel: '中心入口页',
+  centerReturnEntryLabel: '入口页',
+  centerReturnEntryTitle: '返回入口页',
   centerBrowserTabMissing: '浏览器标签不可用',
   centerTabShowInBrowserPanel: '在右侧面板显示',
   centerTabShowInTerminalPanel: '在右侧面板显示',

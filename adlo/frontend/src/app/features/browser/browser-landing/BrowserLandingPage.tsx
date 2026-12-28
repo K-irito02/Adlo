@@ -386,12 +386,43 @@ export function BrowserLandingPage({ t, onOpenUrl, active = true }: BrowserLandi
     },
   ];
 
+  const handleRestartDshFromMenu = useCallback(() => {
+    handleContextMenuClose();
+    if (isDshBusySnap()) {
+      useAppStore.getState().showToast(t.dshVersionBusyRetry, 'warning');
+      return;
+    }
+    void (async () => {
+      if (await isDshConfirmedUnusable()) {
+        useAppStore.getState().showToast(t.dshOpenNoVersion, 'warning');
+        return;
+      }
+      if (!useAppStore.getState().openDshRestartConfirm()) {
+        useAppStore.getState().showToast(t.dshVersionBusyRetry, 'warning');
+      }
+    })();
+  }, [handleContextMenuClose, t]);
+
+  // 仅 3080（分发表中的 DSH 端口）显示手动重启项；其它本地端口菜单保持原样。
+  const portMenuIsDsh =
+    portMenu.port !== null &&
+    routeLocalUrl(`http://${portMenu.port.host}:${portMenu.port.port}`)?.opener === 'dsh';
+
   const portContextMenuItems = [
     {
       id: 'show-in-center',
       label: t.centerTabShowInCenter,
       action: handleShowPortInCenter,
     },
+    ...(portMenuIsDsh
+      ? [
+          {
+            id: 'restart-dsh',
+            label: t.dshRestartButton,
+            action: handleRestartDshFromMenu,
+          },
+        ]
+      : []),
     {
       id: 'copy-link',
       label: t.browserContextCopyLink,

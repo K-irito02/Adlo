@@ -19,6 +19,7 @@ import { ensureWslProfileUsable } from '@features/terminal/wslProfileGuard';
 import type { TerminalProfile } from '@stores/types';
 import { useTCopy } from '@i18n/useTCopy';
 import { useTerminalView } from './useTerminalView';
+import { CenterReturnEntryButton } from './CenterReturnEntryButton';
 import './CenterTerminalView.css';
 
 interface CenterTerminalViewProps {
@@ -169,6 +170,7 @@ function CenterTerminalChooser({ centerTabId }: { centerTabId: string }) {
 
   return (
     <div className="adl-center-terminal adl-center-terminal--chooser">
+      <CenterReturnEntryButton centerTabId={centerTabId} />
       <div className="adl-center-terminal__chooser-card">
         <div className="adl-center-terminal__profile">
           <span className="adl-center-terminal__profile-label">{t.terminalTypeLabel}</span>

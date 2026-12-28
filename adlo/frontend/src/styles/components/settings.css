@@ -407,6 +407,11 @@
   color: var(--pastel-danger-fg);
 }
 
+.adl-settings-status--neutral {
+  background: var(--pastel-neutral-bg);
+  color: var(--pastel-neutral-fg);
+}
+
 /* Status pills live inside .adl-settings-row__label as <small>. The label
    rule (.adl-settings-row__label small, 0-1-1) would otherwise override
    display/color/line-height, so re-assert here with compound selectors (0-2-0). */
@@ -452,6 +457,11 @@
   --adl-row-label-color: var(--status-badge-danger-fg);
 }
 
+.adl-settings-status--compact.adl-settings-status--neutral {
+  background: var(--status-badge-neutral-bg);
+  --adl-row-label-color: var(--status-badge-neutral-fg);
+}
+
 .adl-settings-row__label .adl-settings-row__label-text .adl-settings-status--compact {
   padding: 1px 7px;
   font-size: 10px;
@@ -477,6 +487,10 @@
 
 .adl-settings-row__label .adl-settings-status--danger {
   color: var(--pastel-danger-fg);
+}
+
+.adl-settings-row__label .adl-settings-status--neutral {
+  color: var(--pastel-neutral-fg);
 }
 
 /* 聚合条/行内链接与前半部分同字号：label-text 规则只覆盖 span/label，
