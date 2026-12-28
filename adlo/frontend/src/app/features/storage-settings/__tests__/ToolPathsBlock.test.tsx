@@ -36,6 +36,12 @@ function seedStatuses(envPatch: Record<string, unknown> = {}, source: unknown = 
     node: dep({ path: 'C:/hosted/node/node.exe' }),
     git: dep({ effective: 'none', installedVersion: null, meetsBaseline: false, path: null }),
     bash: dep({ effective: 'system', installedVersion: null, baselineVersion: '', path: null }),
+    cef: dep({
+      mode: 'host',
+      installedVersion: '158.0.7.77',
+      baselineVersion: '158.0.7.77',
+      path: 'C:/hosted/cef/installed/158.0.7.77/Adlo Browser Engine/adlo-browser-engine.exe',
+    }),
     webview2: {
       mode: 'auto',
       effective: 'system',

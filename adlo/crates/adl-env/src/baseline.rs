@@ -39,12 +39,36 @@ pub struct Webview2Baseline {
     pub minimum: String,
 }
 
-/// Whole-file baseline: node + git + webview2 floors.
+/// CEF OSR browser engine baseline: CEF three-part version, engine protocol
+/// revision, pinned CEF build, and the Adlo release index/trust inputs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CefBaseline {
+    pub version: String,
+    pub engine_revision: u32,
+    pub cef_build: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub trust: String,
+    #[serde(default)]
+    pub sha256: Option<String>,
+}
+
+impl CefBaseline {
+    /// Full engine version (`158.0.7.77`) used for the hosted directory and
+    /// the installed-version comparison.
+    pub fn full_version(&self) -> String {
+        format!("{}.{}", self.version, self.engine_revision)
+    }
+}
+
+/// Whole-file baseline: node + git + webview2 floors + cef engine pin.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnvBaseline {
     pub node: NodeBaseline,
     pub git: GitBaseline,
     pub webview2: Webview2Baseline,
+    pub cef: CefBaseline,
 }
 
 /// Parse a baseline file from disk.
@@ -61,6 +85,21 @@ pub fn load_from(path: &Path) -> Result<EnvBaseline, AppError> {
                 "env baseline {name}.sha256 is not a 64-character hex digest"
             )));
         }
+    }
+    if baseline.cef.version.trim().is_empty()
+        || baseline.cef.cef_build.trim().is_empty()
+        || baseline.cef.engine_revision == 0
+    {
+        return Err(AppError::Config(
+            "env baseline cef requires version, cef_build and engine_revision".into(),
+        ));
+    }
+    if let Some(hash) = baseline.cef.sha256.as_deref()
+        && !crate::providers::is_sha256_hex(hash)
+    {
+        return Err(AppError::Config(
+            "env baseline cef.sha256 is not a 64-character hex digest".into(),
+        ));
     }
     Ok(baseline)
 }
@@ -110,7 +149,15 @@ mod tests {
             "base": "https://github.com/git-for-windows/git/releases/download",
             "sha256": "b1f3e52216e2ed6882d1bebfd4d3fdf319bec40d2edbbf9fd26ec4fd3fce7ed1"
         },
-        "webview2": { "minimum": "140.0.0.0" }
+        "webview2": { "minimum": "140.0.0.0" },
+        "cef": {
+            "version": "158.0.7",
+            "engine_revision": 77,
+            "cef_build": "158.1.0",
+            "source": "",
+            "trust": "",
+            "sha256": null
+        }
     }"#;
 
     fn write_sample(dir: &Path) -> PathBuf {
@@ -132,6 +179,10 @@ mod tests {
         assert_eq!(base.git.tag, "v2.56.0.windows.4");
         assert_eq!(base.git.asset, "PortableGit-2.56.0.4-64-bit.7z.exe");
         assert_eq!(base.webview2.minimum, "140.0.0.0");
+        assert_eq!(base.cef.version, "158.0.7");
+        assert_eq!(base.cef.engine_revision, 77);
+        assert_eq!(base.cef.cef_build, "158.1.0");
+        assert_eq!(base.cef.full_version(), "158.0.7.77");
         // tag+asset 逐字透传：不得由 short semver 推导。
         assert!(base.git.tag.starts_with('v'));
         assert_ne!(base.git.asset, format!("PortableGit-{}.7z.exe", base.git.stable));

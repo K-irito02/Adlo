@@ -29,6 +29,13 @@ function fakeStatus(): EnvStatus {
     node: { ...dep },
     git: { ...dep },
     bash: { ...versionless },
+    cef: {
+      ...dep,
+      mode: 'host' as const,
+      installedVersion: '158.0.7.77',
+      baselineVersion: '158.0.7.77',
+      path: 'C:/hosted/cef/installed/158.0.7.77/Adlo Browser Engine/adlo-browser-engine.exe',
+    },
     webview2: {
       mode: 'auto',
       effective: 'system',

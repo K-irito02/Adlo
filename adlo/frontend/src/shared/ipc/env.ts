@@ -34,6 +34,7 @@ export interface EnvStatus {
   node: EnvDependencyState;
   git: EnvDependencyState;
   bash: EnvDependencyState;
+  cef: EnvDependencyState;
   webview2: EnvDependencyState;
   adlserver: EnvDependencyState;
   netprobe: EnvNetState;

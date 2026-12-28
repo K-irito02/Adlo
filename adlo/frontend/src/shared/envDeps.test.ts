@@ -19,11 +19,12 @@ function cloneDescriptor(descriptor: EnvDepDescriptor): Record<string, unknown> 
 }
 
 describe('env dependency descriptors', () => {
-  it('covers the six wire dependencies in canonical order with declared capabilities', () => {
+  it('covers the seven wire dependencies in canonical order with declared capabilities', () => {
     expect(ENV_DEP_DESCRIPTORS.map((descriptor) => descriptor.key)).toEqual([
       'node',
       'git',
       'bash',
+      'cef',
       'webview2',
       'adlserver',
       'netprobe',
@@ -86,6 +87,26 @@ describe('env dependency descriptors', () => {
         baselineField: null,
         hosted: { name: 'env-hosted/git', marker: 'bin/bash.exe' },
         runbook: 'env-git-bash',
+        detectable: true,
+        recheckable: true,
+      },
+      {
+        key: 'cef',
+        uiKey: 'cef',
+        wireShape: 'dependency',
+        block: 'runtime',
+        labelKey: 'environmentDepCef',
+        descKey: 'environmentDepCefDesc',
+        hintKey: 'environmentDepCefHint',
+        missingStatusKey: 'environmentStatusNeedInstall',
+        officialUrl: 'https://github.com/anomalyco/cef-builds',
+        officialLinkKey: 'environmentOfficialSite',
+        sourceModes: ['host'],
+        installable: true,
+        versionless: false,
+        baselineField: 'cef.version',
+        hosted: { name: 'env-hosted/cef', marker: 'Adlo Browser Engine/adlo-browser-engine.exe' },
+        runbook: 'env-cef',
         detectable: true,
         recheckable: true,
       },
@@ -153,9 +174,9 @@ describe('env dependency descriptors', () => {
   });
 
   it('derives consumer indices from descriptor capabilities', () => {
-    expect(ENV_DEPENDENCY_KEYS).toEqual(['node', 'git', 'bash', 'webview2', 'adlserver']);
-    expect(ENV_INSTALLABLE_KEYS).toEqual(['node', 'git']);
-    expect(ENV_OPERABLE_KEYS).toEqual(['node', 'git', 'bash']);
+    expect(ENV_DEPENDENCY_KEYS).toEqual(['node', 'git', 'bash', 'cef', 'webview2', 'adlserver']);
+    expect(ENV_INSTALLABLE_KEYS).toEqual(['node', 'git', 'cef']);
+    expect(ENV_OPERABLE_KEYS).toEqual(['node', 'git', 'bash', 'cef']);
     expect(
       ENV_DEP_DESCRIPTORS.filter((descriptor) => descriptor.versionless).map(
         (descriptor) => descriptor.key,
@@ -165,11 +186,12 @@ describe('env dependency descriptors', () => {
       'node',
       'git',
       'bash',
+      'cef',
       'webview2',
       'adlserver',
       'net',
     ]);
-    expect(envDepKeysInBlock('runtime')).toEqual(['node', 'git', 'bash']);
+    expect(envDepKeysInBlock('runtime')).toEqual(['node', 'git', 'bash', 'cef']);
     expect(envDepKeysInBlock('system')).toEqual(['webview2', 'adlserver']);
     expect(isEnvBackendDepKey('node')).toBe(true);
     expect(isEnvBackendDepKey('netprobe')).toBe(false);
@@ -232,7 +254,7 @@ describe('env dependency descriptors', () => {
 
   it('validates wire-shaped sections from descriptor declarations', () => {
     const dependency = ENV_DEP_DESCRIPTORS[0];
-    const probe = ENV_DEP_DESCRIPTORS[5];
+    const probe = ENV_DEP_DESCRIPTORS[6];
     expect(isWellFormedEnvDepSection(dependency, { meetsBaseline: false })).toBe(true);
     expect(isWellFormedEnvDepSection(dependency, { meetsBaseline: undefined })).toBe(false);
     expect(isWellFormedEnvDepSection(dependency, null)).toBe(false);

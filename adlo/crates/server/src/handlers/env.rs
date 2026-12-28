@@ -22,7 +22,7 @@ use std::pin::Pin;
 
 use super::env_status::{self, StatusProbe, StatusSections};
 
-use adl_env::providers::{adlserver, bash, git, node, webview2};
+use adl_env::providers::{adlserver, bash, cef, git, node, webview2};
 use adl_env::{DependencyState, EffectiveSource, Origin, resolve};
 use adl_hosted::ProgressPhase;
 
@@ -54,6 +54,9 @@ pub fn validate_hosted_source(dep: &str, mode: adl_env::SourceMode) -> Result<()
     }
     if mode == adl_env::SourceMode::Custom && !descriptor.supports_custom_path() {
         return Err(AppError::InvalidInput("no-custom-path".into()));
+    }
+    if mode == adl_env::SourceMode::System && !descriptor.source_modes.contains(&mode) {
+        return Err(AppError::InvalidInput("no-system-source".into()));
     }
     Ok(())
 }
@@ -139,6 +142,7 @@ pub struct EnvStatus {
     pub node: adl_env::DependencyState,
     pub git: adl_env::DependencyState,
     pub bash: adl_env::DependencyState,
+    pub cef: adl_env::DependencyState,
     pub webview2: adl_env::DependencyState,
     pub adlserver: adl_env::DependencyState,
     pub netprobe: NetprobeState,
@@ -261,6 +265,7 @@ impl StatusProbe for LiveProbe<'_> {
                 node: det.node,
                 git: det.git,
                 bash: det.bash,
+                cef: det.cef,
                 webview2: det.webview2,
                 adlserver: det.adlserver,
                 netprobe,
@@ -402,6 +407,7 @@ struct DetectedStates {
     node: adl_env::DependencyState,
     git: adl_env::DependencyState,
     bash: adl_env::DependencyState,
+    cef: adl_env::DependencyState,
     webview2: adl_env::DependencyState,
     adlserver: adl_env::DependencyState,
 }
@@ -416,6 +422,7 @@ fn collect_states(
         node: node_state(root, sources, &baseline.node.stable),
         git: git_state(root, sources, baseline),
         bash: bash_state(root, sources),
+        cef: cef_state(root, sources, &baseline.cef),
         webview2: webview2_state(sources, &baseline.webview2.minimum),
         adlserver: adlserver_state(sources, exe_dir),
     }
@@ -619,6 +626,34 @@ fn bash_state_from_candidates(
     }
 }
 
+fn cef_state(
+    root: &Path,
+    sources: &adl_env::config::EnvSourcesConfig,
+    baseline: &adl_env::baseline::CefBaseline,
+) -> DependencyState {
+    let mode = sources.cef.mode;
+    let det = cef::detect(root);
+    let full = baseline.full_version();
+    // Only host-managed installs count for CEF; forced system/custom
+    // resolve to none instead of silently downgrading.
+    let effective = resolve(mode, false, det.version.clone()).effective;
+    let (installed_version, path) = match effective {
+        EffectiveSource::Host => (det.version.clone(), det.path.clone()),
+        _ => (None, None),
+    };
+    DependencyState {
+        mode,
+        effective,
+        origin: Origin::Bundled,
+        installed_version: installed_version.clone(),
+        baseline_version: full,
+        meets_baseline: effective == EffectiveSource::Host
+            && cef::meets_baseline(installed_version.as_deref(), baseline),
+        path,
+        custom_path: None,
+    }
+}
+
 fn webview2_state(sources: &adl_env::config::EnvSourcesConfig, minimum: &str) -> DependencyState {
     let mode = sources.webview2.mode;
     let sys = webview2::detect();
@@ -744,6 +779,12 @@ async fn install_inner(
             };
             try_begin_env_task(state, "env-git-install", &format!("git {version}"))?;
             spawn_git_install(state, version, base, tag, asset, sha256);
+            Ok(started_payload())
+        },
+        "cef" => {
+            let full_version = baseline.cef.full_version();
+            try_begin_env_task(state, "env-cef-install", &format!("cef {full_version}"))?;
+            spawn_cef_install(state, baseline.cef.clone());
             Ok(started_payload())
         },
         // WebView2 由安装器管理：provider 直接返回机器码引导错误（4xx）。
@@ -908,6 +949,26 @@ fn spawn_git_install(
     });
 }
 
+/// Background hosted CEF engine install (same lock/task/RunGuard semantics as
+/// node/git). The provider reads the Adlo release index named by the baseline.
+fn spawn_cef_install(state: &ServerState, baseline: adl_env::baseline::CefBaseline) {
+    let task_state = state.clone();
+    tokio::spawn(async move {
+        let _lock = task_state.env_install_lock.clone().lock_owned().await;
+        let _run = RunGuard::new(&task_state);
+        let root = task_state.storage.paths().root.clone();
+        let download = match adl_download_source::load(&root) {
+            Ok(c) => c,
+            Err(e) => {
+                task_state.env_task.set_error(&e.to_string());
+                return;
+            },
+        };
+        let cfg = cef::InstallConfig { data_dir: &root, baseline: &baseline, download: &download };
+        let _ = cef::install(&cfg, &task_state.env_task).await;
+    });
+}
+
 /// POST `/env/uninstall` — remove hosted `{ dep, version? }`. Missing
 /// `version` means the currently selected hosted version. Accepted removals
 /// run in the background (same `env_install_lock` as installs) and the
@@ -993,7 +1054,8 @@ fn spawn_uninstall(state: &ServerState, dep: &'static str, version: String) {
         let result = tokio::task::spawn_blocking(move || match dep {
             "node" => node::uninstall(&root, &version).map(|_| ()),
             "git" => git::uninstall(&root, &version).map(|_| ()),
-            _ => unreachable!("whitelist guarantees node|git"),
+            "cef" => cef::uninstall(&root, &version).map(|_| ()),
+            _ => unreachable!("whitelist guarantees node|git|cef"),
         })
         .await;
         match result {
@@ -1281,6 +1343,7 @@ async fn probe_deps(
                 "node" => node_state(&root, &sources, &baseline.node.stable),
                 "git" => git_state(&root, &sources, &baseline),
                 "bash" => bash_state(&root, &sources),
+                "cef" => cef_state(&root, &sources, &baseline.cef),
                 "webview2" => webview2_state(&sources, &baseline.webview2.minimum),
                 "adlserver" => adlserver_state(&sources, &exe_dir),
                 _ => continue,
@@ -1369,6 +1432,7 @@ mod tests {
                     node: dep_state(self.meets),
                     git: dep_state(false),
                     bash: dep_state(true),
+                    cef: dep_state(false),
                     webview2: dep_state(false),
                     adlserver: dep_state(true),
                     netprobe: NetprobeState {
@@ -1386,6 +1450,7 @@ mod tests {
     #[test]
     fn select_source_rejects_unknown_dep() {
         assert_eq!(parse_dep("node").unwrap(), "node");
+        assert_eq!(parse_dep("cef").unwrap(), "cef");
         assert_eq!(parse_dep("netprobe").unwrap(), "netprobe");
         assert!(parse_dep("bogus").is_err());
         assert!(parse_dep("").is_err());
@@ -1445,7 +1510,16 @@ mod tests {
         for descriptor in adl_env::deps::all() {
             let dep = descriptor.key.as_str();
             assert!(validate_hosted_source(dep, SourceMode::Auto).is_ok(), "{dep} auto");
-            assert!(validate_hosted_source(dep, SourceMode::System).is_ok(), "{dep} system");
+            if descriptor.source_modes.contains(&SourceMode::System) {
+                assert!(validate_hosted_source(dep, SourceMode::System).is_ok(), "{dep} system");
+            } else {
+                let err = validate_hosted_source(dep, SourceMode::System)
+                    .expect_err("system must be rejected");
+                assert!(
+                    matches!(err, AppError::InvalidInput(ref m) if m == "no-system-source"),
+                    "{dep}: unexpected error: {err}"
+                );
+            }
             let host = validate_hosted_source(dep, SourceMode::Host);
             if descriptor.supports_host() {
                 assert!(host.is_ok(), "{dep}: host must be allowed");
@@ -1842,6 +1916,7 @@ mod tests {
             node: dep_state(true),
             git: dep_state(false),
             bash: dep_state(false),
+            cef: dep_state(false),
             webview2: dep_state(false),
             adlserver: dep_state(false),
             netprobe: NetprobeState {

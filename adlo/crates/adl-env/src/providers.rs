@@ -6,6 +6,8 @@
 
 pub mod adlserver;
 pub mod bash;
+/// CEF OSR browser engine hosted-install provider (`env-hosted/cef`).
+pub mod cef;
 pub mod git;
 pub mod netprobe;
 pub mod node;

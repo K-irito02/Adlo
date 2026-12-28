@@ -10,6 +10,7 @@ import { SettingsRowRefresh } from '@components/settings/SettingsRefreshButton';
 import {
   ENV_INSTALLABLE_KEYS,
   envDepDescriptorForRow,
+  isEnvDepReadOnlyKey,
   type EnvDescriptorRowKey,
 } from '../../../shared/envDeps';
 import type {
@@ -188,9 +189,12 @@ export function EnvDepRow({
 
   const section = depSection(status, dep);
   const descriptor = envDepDescriptorForRow(dep);
+  // CEF 行只读：无来源下拉 / 指定路径 / 安装 / 卸载 / 重装（ADR-0073）。
+  const readOnlyRow = isEnvDepReadOnlyKey(dep);
   // 来源可切换（host/custom）的依赖：来源下拉、指定路径与浏览器模式本地配置
   // 都跟随 descriptor 的 sourceModes；安装/卸载等变更动作另由 installable 门控。
   const operable =
+    !readOnlyRow &&
     descriptor !== undefined &&
     (descriptor.sourceModes.includes('host') || descriptor.sourceModes.includes('custom'));
   const installable = descriptor?.installable === true;
@@ -204,8 +208,11 @@ export function EnvDepRow({
 
   const depTitle =
     descriptor !== undefined ? copyKey(t, descriptor.labelKey) : t.environmentDepModel;
-  const depDesc =
-    descriptor !== undefined ? copyKey(t, descriptor.descKey) : t.environmentDepModelDesc;
+  const depDesc = readOnlyRow
+    ? t.environmentDepCefDesc
+    : descriptor !== undefined
+      ? copyKey(t, descriptor.descKey)
+      : t.environmentDepModelDesc;
   // 浏览器模式：来源切换与指定路径是本地配置（可用），仅安装/卸载/重装
   // 等变更动作置灰，因此桌面模式提示只挂在可安装行且只描述这类动作，
   // 不能暗示整行不可用。
@@ -274,11 +281,17 @@ export function EnvDepRow({
   // `data-settings-row`，保证每个登记的行标记在 DOM 中恰好出现一次（R1-11）。
   const firstInstallDep =
     ENV_INSTALLABLE_KEYS.find(
-      (candidate) => !isEnvDepReady(status[candidate]) && taskFor(status, candidate) === null,
+      (candidate) =>
+        !isEnvDepReadOnlyKey(candidate) &&
+        !isEnvDepReady(status[candidate]) &&
+        taskFor(status, candidate) === null,
     ) ?? null;
 
   const firstUninstallDep =
     ENV_INSTALLABLE_KEYS.find((candidate) => {
+      if (isEnvDepReadOnlyKey(candidate)) {
+        return false;
+      }
       const candidateSection = status[candidate];
       return (
         candidateSection.effective === 'host' &&
@@ -294,6 +307,7 @@ export function EnvDepRow({
   // 安装按钮仅 installable 依赖、来源允许宿主生效（auto/host）、未就绪、无进行中任务且
   // 在线时出现：把缺失/过低的依赖一键装成宿主内置版本（装完自动生效）。
   const showInstall =
+    !readOnlyRow &&
     section !== null &&
     installable &&
     (section.mode === 'auto' || section.mode === 'host') &&
@@ -303,6 +317,7 @@ export function EnvDepRow({
   // 向导（compact）行底部无帮助链接，断网时控制列保留复制按钮作唯一诊断出口；
   // 设置组非 compact 行底部已有复制诊断链接，控制列不再重复（用户要求）。
   const showOfflineCopy =
+    !readOnlyRow &&
     compact &&
     section !== null &&
     installable &&
@@ -313,6 +328,7 @@ export function EnvDepRow({
   // 卸载/重装仅对宿主托管的安装类依赖可见；系统来源或未安装不出现。
   // 运行中任务（含 remount 后仍带 task 快照）同样不提供按钮，避免重复触发。
   const showUninstallReinstall =
+    !readOnlyRow &&
     section !== null &&
     installable &&
     section.effective === 'host' &&
@@ -466,6 +482,10 @@ export function EnvDepRow({
     if (compact) {
       return false;
     }
+    // 只读的 CEF 行始终保留复制诊断/runbook 与官方链接（ADR-0073）。
+    if (readOnlyRow) {
+      return true;
+    }
     if (dep === 'net') {
       return !status.netprobe.registryOk;
     }
@@ -475,8 +495,11 @@ export function EnvDepRow({
     return section !== null && !isEnvDepReady(section);
   })();
   // 副标题问号提示文案：大众化详细版，短描述仅保留在副标题下方。
-  const depHint =
-    descriptor !== undefined ? copyKey(t, descriptor.hintKey) : t.environmentDepModelHint;
+  const depHint = readOnlyRow
+    ? t.environmentDepCefHint
+    : descriptor !== undefined
+      ? copyKey(t, descriptor.hintKey)
+      : t.environmentDepModelHint;
   const officialLink =
     descriptor !== undefined &&
     descriptor.officialUrl !== null &&

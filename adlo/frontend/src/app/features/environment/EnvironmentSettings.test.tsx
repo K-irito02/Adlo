@@ -89,6 +89,12 @@ function fixture(): EnvStatus {
       meetsBaseline: true,
       path: 'C:/Program Files/Git/bin/bash.exe',
     }),
+    cef: depState({
+      mode: 'host',
+      installedVersion: '158.0.7.77',
+      baselineVersion: '158.0.7.77',
+      path: 'C:/hosted/cef/installed/158.0.7.77/Adlo Browser Engine/adlo-browser-engine.exe',
+    }),
     webview2: {
       mode: 'auto',
       effective: 'system',
@@ -178,6 +184,7 @@ async function renderWithRows() {
     'environmentDepNode',
     'environmentDepGit',
     'environmentDepBash',
+    'environmentDepCef',
     'environmentDepWebview2',
     'environmentDepAdlserver',
   ]) {
@@ -189,7 +196,7 @@ async function renderWithRows() {
 }
 
 describe('EnvironmentSettings', () => {
-  it('挂载拉取状态并渲染五依赖行 + 聚合条', async () => {
+  it('挂载拉取状态并渲染六依赖行 + 聚合条', async () => {
     await renderWithRows();
     // 聚合条：就绪计数 + 重测 + 复制全部。
     expect(screen.getByText('environmentAggregateReady')).not.toBeNull();
@@ -220,12 +227,32 @@ describe('EnvironmentSettings', () => {
       )
       .filter((ids) => ids.length > 0);
     expect(depCards).toEqual([
-      ['env-dep-node', 'env-dep-git', 'env-dep-bash'],
+      ['env-dep-node', 'env-dep-git', 'env-dep-bash', 'env-dep-cef'],
       ['env-dep-webview2', 'env-dep-adlserver'],
     ]);
     // 网络行与模型行已删除：下载连通归网络组，凭据/模型归 dsh 侧。
     expect(container.querySelector('[data-testid="env-dep-net"]')).toBeNull();
     expect(container.querySelector('[data-testid="env-dep-model"]')).toBeNull();
+  });
+
+  it('CEF 行只读：无来源/路径/安装/卸载/重装，保留刷新、诊断与 runbook', async () => {
+    const { container } = await renderWithRows();
+    const cef = container.querySelector('[data-testid="env-dep-cef"]') as HTMLElement;
+    expect(cef).not.toBeNull();
+    expect(within(cef).queryByLabelText('environmentSwitch')).toBeNull();
+    expect(cef.querySelector('input')).toBeNull();
+    for (const name of ['environmentInstall', 'environmentUninstall', 'environmentReinstall']) {
+      expect(within(cef).queryByRole('button', { name }), name).toBeNull();
+    }
+    const refresh = within(cef).getByRole('button', { name: 'refresh:environmentDepCef' });
+    expect(refresh).not.toBeNull();
+    recheckEnv.mockClear();
+    fireEvent.click(refresh);
+    await waitFor(() => expect(recheckEnv).toHaveBeenCalledWith(['cef']));
+    const copy = within(cef).getByRole('button', { name: 'environmentCopyForAgentNote' });
+    fireEvent.click(copy);
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(clipboardReport()).toContain('（env-cef）');
   });
 
   it('Bash 系统模式下展示只读归属文本（非可交互三选一）', async () => {
@@ -814,8 +841,8 @@ describe('EnvironmentSettings', () => {
     expect(openUrlByMethod).not.toHaveBeenCalled();
   });
 
-  it('聚合条就绪计数只计五个版本依赖（网络/模型不计入）', async () => {
-    // fixture：node 缺失 + 其余四依赖就绪 = 4/5。
+  it('聚合条就绪计数只计六个版本依赖（网络/模型不计入）', async () => {
+    // fixture：node 缺失 + 其余五依赖就绪 = 5/6。
     const hybridT = new Proxy({} as Record<string, string>, {
       get: (_, key) =>
         typeof key === 'string' ? ((environmentZh as Record<string, string>)[key] ?? key) : '',
@@ -826,10 +853,10 @@ describe('EnvironmentSettings', () => {
         <EnvironmentSettings />
       </TCopyProvider>,
     );
-    expect(await screen.findByText('4/5 就绪')).not.toBeNull();
+    expect(await screen.findByText('5/6 就绪')).not.toBeNull();
   });
 
-  it('bash/adlserver 无版本号（真实 wire）仍按 meetsBaseline 计为就绪：5/5', async () => {
+  it('bash/adlserver 无版本号（真实 wire）仍按 meetsBaseline 计为就绪：6/6', async () => {
     const ready = fixture();
     ready.node = depState({
       mode: 'auto',
@@ -853,7 +880,7 @@ describe('EnvironmentSettings', () => {
         <EnvironmentSettings />
       </TCopyProvider>,
     );
-    expect(await screen.findByText('5/5 就绪')).not.toBeNull();
+    expect(await screen.findByText('6/6 就绪')).not.toBeNull();
     const bash = container.querySelector('[data-testid="env-dep-bash"]') as HTMLElement;
     expect(bash.textContent).toContain('已检测');
     expect(bash.textContent).not.toContain('缺失');
@@ -1049,7 +1076,7 @@ describe('EnvironmentSettings', () => {
     await renderWithRows();
     recheckEnv.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'refresh:environmentBlockRuntime' }));
-    await waitFor(() => expect(recheckEnv).toHaveBeenCalledWith(['node', 'git', 'bash']));
+    await waitFor(() => expect(recheckEnv).toHaveBeenCalledWith(['node', 'git', 'bash', 'cef']));
 
     recheckEnv.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'refresh:environmentBlockSystem' }));
@@ -1064,7 +1091,7 @@ describe('EnvironmentSettings', () => {
     recheckEnv.mockClear();
 
     fireEvent.click(screen.getByRole('button', { name: 'refresh:environmentBlockRuntime' }));
-    await waitFor(() => expect(recheckEnv).toHaveBeenCalledWith(['node', 'git', 'bash']));
+    await waitFor(() => expect(recheckEnv).toHaveBeenCalledWith(['node', 'git', 'bash', 'cef']));
     fireEvent.click(screen.getByRole('button', { name: 'refresh:environmentBlockSystem' }));
     // 第一个块仍在途：第二个请求入队而不是被丢弃。
     expect(recheckEnv).toHaveBeenCalledTimes(1);

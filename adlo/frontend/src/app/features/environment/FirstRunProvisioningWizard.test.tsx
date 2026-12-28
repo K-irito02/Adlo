@@ -68,6 +68,12 @@ function envFixture(nodeReady: boolean): EnvStatus {
       baselineVersion: '',
       path: 'C:/hosted/git/2.56.0/bin/bash.exe',
     }),
+    cef: depState({
+      mode: 'host',
+      installedVersion: '158.0.7.77',
+      baselineVersion: '158.0.7.77',
+      path: 'C:/hosted/cef/installed/158.0.7.77/Adlo Browser Engine/adlo-browser-engine.exe',
+    }),
     webview2: {
       mode: 'auto',
       effective: 'system',
@@ -307,6 +313,69 @@ describe('FirstRunProvisioningWizard', () => {
     expect(everFooter.size).toBe(0);
     expect(document.querySelector('.adl-fr-foot')).toBeNull();
     expect(document.querySelector('.adl-fr-title')?.textContent).toBe('firstRunTitleRunning');
+  });
+
+  it('orders CEF between Bash and DSH and installs missing CEF host-managed', async () => {
+    const initial = envFixture(true);
+    initial.cef = depState({
+      mode: 'host',
+      effective: 'none',
+      installedVersion: null,
+      baselineVersion: '158.0.7.77',
+      meetsBaseline: false,
+      path: null,
+    });
+    const ready = envFixture(true);
+    let calls = 0;
+    const envGetStatus = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return { ok: true, data: initial };
+      }
+      if (calls === 2) {
+        return {
+          ok: true,
+          data: {
+            ...initial,
+            task: {
+              kind: 'env-cef-install',
+              version: 'cef 158.0.7.77',
+              phase: 'installing',
+              percent: 40,
+              done: 40,
+              total: 100,
+              cancellable: false,
+              error: null,
+            },
+          },
+        };
+      }
+      return { ok: true, data: ready };
+    });
+    const envInstall = vi.fn(async () => ({ ok: true, data: { started: true } }));
+    installBridge(envGetStatus, envInstall);
+
+    render(
+      <TestProvider>
+        <FirstRunProvisioningWizard onClose={vi.fn()} />
+      </TestProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText('firstRunTitleDone')).toBeTruthy(), {
+      timeout: 8000,
+    });
+    const labels = Array.from(document.querySelectorAll('.adl-fr-task__label')).map(
+      (node) => node.textContent,
+    );
+    expect(labels).toEqual([
+      'environmentDepNode',
+      'environmentDepGit',
+      'environmentDepBash',
+      'environmentDepCef',
+      'harnessWizardDsh',
+      'harnessWizardOpencode',
+    ]);
+    expect(envInstall).toHaveBeenCalledWith('cef');
   });
 
   it('detects ready items, has no skip, and finishes with the guide', async () => {

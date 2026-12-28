@@ -18,9 +18,10 @@ import './firstRunProvisioning.css';
 /**
  * 首次运行准备（方案 A · 任务清单）。
  *
- * 五项固定顺序：node → git → bash → dsh → opencode。
+ * 六项固定顺序：node → git → bash → cef → dsh → opencode。
  * - node/git：始终安装宿主托管，忽略系统版本。
  * - bash：随宿主 PortableGit 提供，Git 完成后验证 `bin/bash.exe`。
+ * - cef：桌面浏览器引擎，始终安装宿主托管（不随浏览器开关跳过）。
  * - dsh/opencode：本机已有（系统或宿主）则跳过；否则装当前包线最新正式版，
  *   无正式版退最新预发布版。
  * - 每项首次 + 3 次重试（共 4 次尝试），退避 1s/3s/8s；仍失败则跳过并继续。
@@ -29,7 +30,7 @@ import './firstRunProvisioning.css';
  * 编排复用现有 IPC（env / dsh / opencode），不新增并行后端任务队列。
  */
 
-type ItemId = 'node' | 'git' | 'bash' | 'dsh' | 'opencode';
+type ItemId = 'node' | 'git' | 'bash' | 'cef' | 'dsh' | 'opencode';
 type ItemStatus =
   | 'pending'
   | 'detecting'
@@ -51,7 +52,7 @@ interface ItemState {
   history: string[];
 }
 
-const ITEM_IDS: ItemId[] = ['node', 'git', 'bash', 'dsh', 'opencode'];
+const ITEM_IDS: ItemId[] = ['node', 'git', 'bash', 'cef', 'dsh', 'opencode'];
 const MAX_ATTEMPTS = 4;
 const BACKOFF_MS = [1000, 3000, 8000];
 /** 等待后台 env 任务的上限：500ms × 600 = 5 分钟。慢网络下单次下载可能远超 2 分钟，
@@ -83,7 +84,7 @@ function initialItems(): ItemState[] {
   }));
 }
 
-/** 仅开发期预览用：五项都按「已完成」起步，直接进入完成态 UI。 */
+/** 仅开发期预览用：六项都按「已完成」起步，直接进入完成态 UI。 */
 function previewItems(note: string): ItemState[] {
   return ITEM_IDS.map((id) => ({
     id,
@@ -159,7 +160,7 @@ function ItemIcon({ status }: { status: ItemStatus }) {
 export interface FirstRunProvisioningWizardProps {
   onClose: () => void;
   /**
-   * 仅开发期：跳过真实准备流程，直接把五项标成完成并进入「准备完成」态。
+   * 仅开发期：跳过真实准备流程，直接把六项标成完成并进入「准备完成」态。
    *
    * 用途是让人在没有安装任何依赖的机器上查看完成态 UI（尤其是可选的翻译模型
    * 下载卡片），不必真的下载 node / git。生产构建不会传这个属性。
@@ -249,6 +250,8 @@ export function FirstRunProvisioningWizard({
           return t.environmentDepGit;
         case 'bash':
           return t.environmentDepBash;
+        case 'cef':
+          return t.environmentDepCef;
         case 'dsh':
           return t.harnessWizardDsh;
         case 'opencode':
@@ -325,7 +328,7 @@ export function FirstRunProvisioningWizard({
 
   const waitEnvTask = useCallback(
     async (
-      dep: 'node' | 'git',
+      dep: 'node' | 'git' | 'cef',
       maxPolls = MAX_WAIT_POLLS,
     ): Promise<{ ok: boolean; error?: string }> => {
       if (!envBridge) {
@@ -375,7 +378,7 @@ export function FirstRunProvisioningWizard({
 
   /** 任务成功收尾：统一写 done，避免三处重复。 */
   const markEnvDone = useCallback(
-    (id: 'node' | 'git') => {
+    (id: 'node' | 'git' | 'cef') => {
       patchItem(id, {
         status: 'done',
         progress: 100,
@@ -387,7 +390,7 @@ export function FirstRunProvisioningWizard({
   );
 
   const installEnvItem = useCallback(
-    async (id: 'node' | 'git'): Promise<boolean> => {
+    async (id: 'node' | 'git' | 'cef'): Promise<boolean> => {
       if (!envBridge) {
         patchItem(id, { status: 'error', error: t.firstRunBridgeUnavailable });
         return false;
@@ -567,7 +570,7 @@ export function FirstRunProvisioningWizard({
     // 面板停留在安装前的旧快照（用户实测：切组后才变成宿主托管）。
     const env = typeof window !== 'undefined' ? window.digitalLife?.env : undefined;
     if (env) {
-      const runtimeDone = (['node', 'git', 'bash'] as const).filter((id) => {
+      const runtimeDone = (['node', 'git', 'bash', 'cef'] as const).filter((id) => {
         const item = itemsRef.current.find((candidate) => candidate.id === id);
         return item?.status === 'done' && !item.system;
       });
@@ -602,7 +605,7 @@ export function FirstRunProvisioningWizard({
           return;
         }
         if (env.ok) {
-          for (const id of ['node', 'git'] as const) {
+          for (const id of ['node', 'git', 'cef'] as const) {
             const section = env.data[id];
             // 首启始终安装宿主托管：系统安装即使达标也不能跳过（否则 finish()
             // 会把来源钉成 host，却没有宿主副本，反而把可用环境判成缺失）。
@@ -648,7 +651,7 @@ export function FirstRunProvisioningWizard({
           return;
         }
         setActiveId(item.id);
-        if (item.id === 'node' || item.id === 'git') {
+        if (item.id === 'node' || item.id === 'git' || item.id === 'cef') {
           await installEnvItem(item.id);
         } else if (item.id === 'bash') {
           await verifyBash();
@@ -679,7 +682,7 @@ export function FirstRunProvisioningWizard({
       return;
     }
     startedRef.current = true;
-    // 开发期预览：五项已是 done，跑真实流程只会白跑一遍探测，直接跳过。
+    // 开发期预览：六项已是 done，跑真实流程只会白跑一遍探测，直接跳过。
     if (!previewOnly) {
       void runProvisioning('initial');
     }
@@ -1032,11 +1035,7 @@ export function FirstRunProvisioningWizard({
         </div>
         <div className="adl-fr-guide">
           <div className="adl-fr-guide__title">{t.firstRunGuideTitle}</div>
-          {guideRow(
-            `${t.environmentDepNode}、${t.environmentDepGit}、${t.environmentDepBash}`,
-            'environment',
-            t.settingsEnvironment,
-          )}
+          {guideRow(t.firstRunGuideRuntimeList, 'environment', t.settingsEnvironment)}
           {guideRow(t.harnessWizardDsh, 'dsh', t.settingsDsh)}
           {guideRow(t.harnessWizardOpencode, 'opencode', t.settingsOpencode)}
         </div>

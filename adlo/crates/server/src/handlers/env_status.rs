@@ -23,6 +23,7 @@ pub(super) struct StatusSections {
     pub(super) node: DependencyState,
     pub(super) git: DependencyState,
     pub(super) bash: DependencyState,
+    pub(super) cef: DependencyState,
     pub(super) webview2: DependencyState,
     pub(super) adlserver: DependencyState,
     pub(super) netprobe: NetprobeState,
@@ -43,6 +44,7 @@ fn status_payload(sections: StatusSections, task: Option<ProgressSnapshot>) -> E
         node: sections.node,
         git: sections.git,
         bash: sections.bash,
+        cef: sections.cef,
         webview2: sections.webview2,
         adlserver: sections.adlserver,
         netprobe: sections.netprobe,
@@ -129,6 +131,7 @@ mod tests {
             node: dep_state(meets),
             git: dep_state(false),
             bash: dep_state(true),
+            cef: dep_state(false),
             webview2: dep_state(false),
             adlserver: dep_state(true),
             netprobe: NetprobeState {

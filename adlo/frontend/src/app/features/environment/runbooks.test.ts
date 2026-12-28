@@ -14,8 +14,8 @@ const REQUIRED_SECTIONS = [
 const FORBIDDEN = ['sk-', 'ghp_', 'C:\\Users\\', 'localhost:'] as const;
 
 describe('env runbooks', () => {
-  it('六份 runbook 全部登记', () => {
-    expect(RUNBOOK_KEYS).toHaveLength(6);
+  it('七份 runbook 全部登记', () => {
+    expect(RUNBOOK_KEYS).toHaveLength(7);
   });
 
   it.each(RUNBOOK_KEYS)('%s 非空且包含五段固定标题', (key) => {

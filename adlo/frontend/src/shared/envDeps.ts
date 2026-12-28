@@ -282,6 +282,11 @@ export function isEnvBackendDepKey(key: string): key is EnvBackendDepKey {
   return (ENV_DEPENDENCY_KEYS as readonly string[]).includes(key);
 }
 
+/** CEF is a host-only base dependency: its settings row is read-only (ADR-0073). */
+export function isEnvDepReadOnlyKey(key: string): boolean {
+  return envDepDescriptorForKey(key)?.key === 'cef';
+}
+
 /** Wire-shape validation: dependency sections expose a boolean `meetsBaseline`; probes are objects. */
 export function isWellFormedEnvDepSection(descriptor: EnvDepDescriptor, value: unknown): boolean {
   if (typeof value !== 'object' || value === null) {

@@ -24,6 +24,7 @@
 - [0042 版本操作跨设置组存活；检查更新徽章双通道、提示单通道](./0042-harness-version-session-and-update-notice.md) — 状态按 opsKey 持久；最新预发布取桶首；提示按时间线择一、徽章并存；失败行内原因
 - [0063 环境依赖安装候选源测速排序与流式下载进度](./0063-environment-installer-source-probe-and-streaming-progress.md) — Node/Git 安装前并发 128 KiB Range 探测（4 s 超时）按实测耗时排序候选源；共享逐源尝试与错误归类；下载流式上报 `Installing 1..=89%`（未知长度保持 1% 且 `done` 递增）、`Finalizing 90% → 95%`
 - [0070 DSH 手动重启三入口共用确认框，运行态只显示真实探测结果](./0070-dsh-manual-restart-and-runtime-state.md) — 三入口先确认后重启；OpenCode 不做；401 只匹配 0.2.3+ host gate
+- [0073 CEF 作为环境基础依赖](./0073-cef-as-env-base-dependency.md) — 首启按 node→git→bash→cef→dsh→opencode 安装宿主托管，失败不阻塞；设置只读行保留刷新/诊断/runbook
 
 ## 网络与来源
 
@@ -64,6 +65,8 @@
 - [0039 下载卡片以记录为骨架，重下载复用记录，迁移只搬记录内文件](./0039-download-card-file-state-and-migration.md) — 瞬时文件状态 + 单列表；同文档下载避免新建标签；pending 复用原 id；tracked-only 迁移
 - [0040 Markdown 预览内嵌资源统一走工作区媒体端点](./0040-markdown-preview-embedded-media.md) — 复用 `/workspace/media`；远程 PDF 不内嵌
 - [0053 默认浏览器接管仅限 http/https/.html，必须经系统确认并保留外部打开兜底](./0053-default-browser-takeover.md) — HKCU 候选注册 + UserChoiceLatest 回显；中心/面板内部与外部打开分离；移除外部/文件打开设置
+- [0071 桌面壳迁 Rune（桌面 + Web 同期），立即移除 WebView2 与旧浏览器数据](./0071-rune-shell-and-immediate-webview2-removal.md) — 不迁移旧数据，Web 端浏览器保留 iframe 降级，CEF 仅桌面
+- [0072 桌面浏览器使用 CEF 158.1.0 OSR sidecar，由 Adlo 自建引擎发布链并裁剪移植 OpenCode MIT 源码](./0072-cef-osr-engine-and-adlo-release-chain.md) — 底层取 anomalyco/cef-builds 钉版 158.1.0；Windows x64 先行
 
 ## 品牌、工具链与 Git 可视化
 

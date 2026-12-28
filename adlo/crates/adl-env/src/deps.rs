@@ -203,7 +203,7 @@ pub fn require(key: &str) -> Result<&'static DepDescriptor, AppError> {
 mod tests {
     use super::{DepBlock, WireShape, all, by_key, keys, parse_descriptors, require};
     use crate::SourceMode;
-    use crate::providers::{bash, git, node};
+    use crate::providers::{bash, cef, git, node};
 
     const EXPECTED_FIELDS: [&str; 18] = [
         "baselineField",
@@ -227,9 +227,9 @@ mod tests {
     ];
 
     #[test]
-    fn manifest_declares_six_dependencies_in_canonical_order() {
-        assert_eq!(keys(), ["node", "git", "bash", "webview2", "adlserver", "netprobe"]);
-        assert_eq!(all().len(), 6);
+    fn manifest_declares_seven_dependencies_in_canonical_order() {
+        assert_eq!(keys(), ["node", "git", "bash", "cef", "webview2", "adlserver", "netprobe"]);
+        assert_eq!(all().len(), 7);
         assert!(require("bogus").is_err());
         assert_eq!(require("netprobe").unwrap().key, "netprobe");
     }
@@ -324,6 +324,23 @@ mod tests {
                 recheckable: true,
             },
             Expected {
+                key: "cef",
+                ui_key: "cef",
+                wire_shape: WireShape::Dependency,
+                block: Some(DepBlock::Runtime),
+                source_modes: &[SourceMode::Host][..],
+                installable: true,
+                versionless: false,
+                baseline_field: Some("cef.version"),
+                hosted: Some(("env-hosted/cef", "Adlo Browser Engine/adlo-browser-engine.exe")),
+                runbook: "env-cef",
+                official_url: Some("https://github.com/anomalyco/cef-builds"),
+                official_link_key: Some("environmentOfficialSite"),
+                label_key: "environmentDepCef",
+                detectable: true,
+                recheckable: true,
+            },
+            Expected {
                 key: "webview2",
                 ui_key: "webview2",
                 wire_shape: WireShape::Dependency,
@@ -395,7 +412,7 @@ mod tests {
             assert_eq!(descriptor.label_key, want.label_key);
             assert_eq!(descriptor.detectable, want.detectable);
             assert_eq!(descriptor.recheckable, want.recheckable);
-            assert_eq!(descriptor.is_operable(), want.source_modes.contains(&SourceMode::Host));
+            assert!(descriptor.is_operable() == want.source_modes.contains(&SourceMode::Host));
         }
         assert!(by_key("node").unwrap().supports_custom_path());
         assert!(!by_key("netprobe").unwrap().supports_host());
@@ -408,6 +425,7 @@ mod tests {
                 "node" => Some((node::HOSTED_NAME, node::MARKER_REL)),
                 "git" => Some((git::HOSTED_NAME, git::MARKER_REL)),
                 "bash" => Some((git::HOSTED_NAME, bash::HOSTED_MARKER_REL)),
+                "cef" => Some((cef::HOSTED_NAME, cef::MARKER_REL)),
                 _ => None,
             };
             let actual = descriptor

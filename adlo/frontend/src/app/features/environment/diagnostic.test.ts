@@ -31,6 +31,12 @@ function status(patch: Partial<EnvStatus> = {}): EnvStatus {
       baselineVersion: '',
       path: 'C:/Git/bin/bash.exe',
     }),
+    cef: dep({
+      mode: 'host',
+      installedVersion: '158.0.7.77',
+      baselineVersion: '158.0.7.77',
+      path: 'C:/data/env-hosted/cef/installed/158.0.7.77/Adlo Browser Engine/adlo-browser-engine.exe',
+    }),
     webview2: dep({
       origin: 'registry',
       installedVersion: '140.0.3485.94',
@@ -107,7 +113,7 @@ describe('agent diagnostic report', () => {
       meta,
     );
     expect(text).toContain('全部环境依赖（未就绪项优先）');
-    expect(text).toContain('就绪 5/6');
+    expect(text).toContain('就绪 6/7');
     // 未就绪的 Node.js 必须排在就绪的 Git 之前。
     expect(text.indexOf('#### Node.js')).toBeLessThan(text.indexOf('#### Git'));
     expect(text).toContain('#### 网络与凭据');
@@ -132,8 +138,8 @@ describe('agent diagnostic report', () => {
       }),
       meta,
     );
-    // 5 个版本依赖就绪 + 网络未连通 = 5/6；不得说“所有可检测项均已就绪”。
-    expect(text).toContain('就绪 5/6');
+    // 6 个版本依赖就绪 + 网络未连通 = 6/7；不得说“所有可检测项均已就绪”。
+    expect(text).toContain('就绪 6/7');
     expect(text).toContain('网络与凭据 — 未连通');
     expect(text).not.toContain('所有可检测项均已就绪');
     expect(text).toContain('（env-net-download）');

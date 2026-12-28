@@ -48,6 +48,7 @@ function fakeStatus(): EnvStatus {
     node: depState('24.22.1', true),
     git: depState('2.52.0', true),
     bash: depState('5.2.21', true),
+    cef: depState('158.0.7.77', true),
     webview2: {
       mode: 'auto',
       effective: 'system',

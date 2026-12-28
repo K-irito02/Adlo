@@ -41,6 +41,7 @@ export const environmentEn = {
   environmentDepNode: 'Node.js',
   environmentDepGit: 'Git',
   environmentDepBash: 'Bash',
+  environmentDepCef: 'CEF browser engine',
   environmentDepWebview2: 'WebView2',
   environmentDepAdlserver: 'adl-server',
   environmentDepNet: 'Network & credentials',
@@ -53,6 +54,8 @@ export const environmentEn = {
     'Shell for terminals and scripts.\n· The host-managed PortableGit includes Bash and installs it with Git\n· Auto detect prefers the hosted bash, then system Git / WSL / MSYS2\n· To install it, use the Git row; you can also switch to a system install or a custom path',
   environmentDepWebview2Hint:
     'System component for showing web content on desktop.\n· Managed by the system installer; read-only here\n· Copy diagnostics when embedded pages fail to open',
+  environmentDepCefHint:
+    'Offscreen rendering engine (CEF) used by the desktop browser.\n· Installed host-managed into the app data directory during first-run setup; no manual download needed\n· Read-only here: no source switching, custom path or uninstall; rerun first-run setup to reinstall\n· Recheck or copy diagnostics when troubleshooting',
   environmentDepAdlserverHint:
     'Local backend service bundled with the app.\n· Nothing to install and no source switching\n· Recheck or copy diagnostics when unhealthy',
   environmentDepNetHint:
@@ -65,6 +68,8 @@ export const environmentEn = {
     'Shell for terminals and scripts, provided by the hosted Git (PortableGit)',
   environmentDepWebview2Desc:
     'System runtime for embedded web views on desktop (installed via bootstrapper)',
+  environmentDepCefDesc:
+    'Offscreen rendering engine (CEF 158) for the desktop browser, installed during first-run setup',
   environmentDepAdlserverDesc: 'Local backend service bundled with the app (no source switching)',
   environmentDepNetDesc:
     'Registry connectivity, credential-store status, and where model credentials live',
@@ -130,6 +135,7 @@ export const environmentEn = {
   firstRunTitleDone: 'Ready',
   firstRunTitleFailed: 'Ready, with {n} item(s) to review',
   firstRunGuideTitle: 'Manage these in the matching group under Settings (right panel)',
+  firstRunGuideRuntimeList: 'Node.js, Git, Bash, CEF browser engine',
   firstRunStart: 'Get started',
   firstRunRetry: 'Try again',
   firstRunRetryCount: 'Retry {n}/3',
@@ -181,7 +187,7 @@ export const environmentEn = {
   firstRunRerun: 'Run first-time setup again',
   firstRunRerunConfirmTitle: 'Run first-time setup again?',
   firstRunRerunConfirmMessage:
-    'All 5 dependencies will be checked again: ready items are skipped, missing or unready items are reinstalled. Installed host-managed versions are kept, and the system environment is not modified.',
+    'All 6 dependencies will be checked again: ready items are skipped, missing or unready items are reinstalled. Installed host-managed versions are kept, and the system environment is not modified.',
   firstRunGo: 'Open',
   firstRunPath: 'Settings › {group}',
   firstRunFooterNote: 'Host-managed; switch sources anytime in Settings',

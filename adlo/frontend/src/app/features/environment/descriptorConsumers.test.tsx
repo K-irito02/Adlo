@@ -9,6 +9,7 @@ import {
   ENV_DEP_DESCRIPTORS,
   ENV_DEPENDENCY_KEYS,
   envDepDescriptorForKey,
+  isEnvDepReadOnlyKey,
   type EnvBackendDepKey,
   type EnvDepDescriptor,
 } from '../../../shared/envDeps';
@@ -179,9 +180,10 @@ describe('environment descriptor consumers', () => {
       expect(
         within(row).queryByRole('button', { name: 'environmentInstall' }) !== null,
         `${descriptor.key} install`,
-      ).toBe(descriptor.installable);
+      ).toBe(descriptor.installable && !isEnvDepReadOnlyKey(descriptor.key));
       const operable =
-        descriptor.sourceModes.includes('host') || descriptor.sourceModes.includes('custom');
+        !isEnvDepReadOnlyKey(descriptor.key) &&
+        (descriptor.sourceModes.includes('host') || descriptor.sourceModes.includes('custom'));
       expect(
         within(row).queryByLabelText('environmentSwitch') !== null,
         `${descriptor.key} source switch`,
@@ -205,7 +207,8 @@ describe('environment descriptor consumers', () => {
   it('derives source dropdown options and versionless display from descriptors', () => {
     const operable = ENV_DEP_DESCRIPTORS.filter(
       (descriptor) =>
-        descriptor.sourceModes.includes('host') || descriptor.sourceModes.includes('custom'),
+        !isEnvDepReadOnlyKey(descriptor.key) &&
+        (descriptor.sourceModes.includes('host') || descriptor.sourceModes.includes('custom')),
     );
     for (const descriptor of operable) {
       const actions = makeActions();

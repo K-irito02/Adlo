@@ -454,6 +454,14 @@ _Avoid_: 隐藏文件, 点文件, 配置文件（笼统指代时）
 
 ### 浏览器
 
+**浏览器引擎 (Browser Engine)**:
+在桌面端以离屏方式渲染网页、并把帧与输入交给 Rune 场景合成的独立进程组件（当前为 CEF OSR sidecar）；由 Adlo 自行发布、签名与校验，作为环境基础依赖在首启准备。Web 端不使用它。
+_Avoid_: 内嵌浏览器内核, Chromium 窗口, 浏览器插件
+
+**Rune 壳 (Rune Shell)**:
+Adlo 桌面与 Web 共用的 Rust GPU 原生界面实现（基于 Rune）；承载窗口、面板、终端、编辑器、设置与浏览器视图。它取代 React/Tauri WebView 桌面壳，不运行在 WebView DOM 中。
+_Avoid_: 新前端, Rune 客户端, 网页壳
+
 **浏览器标签**:
 承载单个网页的标签。
 _Avoid_: 网页标签, 浏览页

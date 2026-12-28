@@ -63,3 +63,4 @@
 | 2026-12-28 | [progress-2026-12-28-013352.md](./progress-2026-12-28-013352.md) | 合并 `slot-1` 到 `main` 过程中修复两处集成问题：① `worktree:merge` 在 `check:all` 前未同步跨工作树本地副本，非快进合并被 `check:skills-worktrees` 拦下；② 终端 resize 排空在同步输出管道上对在途 `ReadFile` 调用 `PeekNamedPipe` 导致真实 PTY 互锁（`pty_ws_resize_updates_grid_and_emits_matching_frame` 在 `check:all` 中挂起），改为不探测管道、在途读仅以 5 ms 预算等待落地。 |
 | 2026-12-28 | [progress-2026-12-28-072333.md](./progress-2026-12-28-072333.md) | 修复多工作区文件树展开态串扰、编辑器行号槽悬停高亮滚动溢出、DSH 同端口前缀 URL 误复用、WSL OpenCode TUI 错位与彩色 emoji 白块四个问题 |
 | 2026-12-28 | [progress-2026-12-28-074347.md](./progress-2026-12-28-074347.md) | 中间区新建终端/新建标签页增加透明描边胶囊「返回入口页」按钮；为 DSH 增加三处手动重启入口、统一确认框并修复 0.2.3+ 运行态探测与 compact 徽章展示（OpenCode CLI 不加重启）。 |
+| 2026-12-29 | [progress-2026-12-29-023639.md](./progress-2026-12-29-023639.md) | Adlo 迁移 Rune 壳 + CEF 158.1.0 离屏浏览器引擎（立即移除 WebView2），并把 CEF 纳入环境基础依赖（首启 + 设置只读行）。 |

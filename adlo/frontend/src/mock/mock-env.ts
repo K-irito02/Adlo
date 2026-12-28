@@ -6,7 +6,7 @@ const DATA_DIR = 'C:/ProgramData/AI-Digital-Life';
 const GIT_VERSION = '2.52.0';
 
 /** 与 Rust providers 同布局：`<dataDir>/<hosted.name>/installed/<version>/<hosted.marker>`。 */
-function hostedPath(dep: 'node' | 'git' | 'bash', version: string): string {
+function hostedPath(dep: EnvBackendDepKey, version: string): string {
   const hosted = envDepDescriptorForKey(dep)?.hosted;
   if (!hosted) {
     throw new Error(`env descriptor ${dep} has no hosted layout`);
@@ -38,6 +38,7 @@ const DEP_FIXTURES: Record<EnvBackendDepKey, EnvDependencyState> = {
     meetsBaseline: true,
     path: hostedPath('bash', GIT_VERSION),
   },
+  cef: hostedDep('158.0.7.77', hostedPath('cef', '158.0.7.77')),
   webview2: {
     mode: 'auto',
     effective: 'system',

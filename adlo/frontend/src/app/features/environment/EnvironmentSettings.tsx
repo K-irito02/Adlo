@@ -20,6 +20,7 @@ import {
   ENV_DEPENDENCY_KEYS,
   ENV_OPERABLE_KEYS,
   envDepKeysInBlock,
+  isEnvDepReadOnlyKey,
   type EnvBackendDepKey,
 } from '../../../shared/envDeps';
 import { EnvDepRow, isEnvDepReady, type EnvDepKey, type EnvDepRowActions } from './EnvDepRow';
@@ -329,6 +330,9 @@ export function EnvironmentSettings() {
       try {
         let ok = true;
         for (const dep of ENV_OPERABLE_KEYS) {
+          if (isEnvDepReadOnlyKey(dep)) {
+            continue;
+          }
           if (!(await resetOneDepSource(dep))) {
             ok = false;
             break;

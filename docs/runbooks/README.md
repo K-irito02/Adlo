@@ -4,7 +4,7 @@
 
 ## 唯一真源
 
-六份 runbook 的正文位于前端源码目录：
+七份 runbook 的正文位于前端源码目录：
 
 `adlo/frontend/src/app/features/environment/runbooks/`
 
@@ -21,6 +21,7 @@
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
 | Node.js    | [env-node.md](../../adlo/frontend/src/app/features/environment/runbooks/env-node.md)                         | 助手起不来、Node 缺失或版本过低    |
 | Git / Bash | [env-git-bash.md](../../adlo/frontend/src/app/features/environment/runbooks/env-git-bash.md)                 | Git 面板为空、Bash 不可选          |
+| CEF 引擎   | [env-cef.md](../../adlo/frontend/src/app/features/environment/runbooks/env-cef.md)                           | 首次准备 CEF 失败、桌面浏览器不可用 |
 | WebView2   | [env-webview2.md](../../adlo/frontend/src/app/features/environment/runbooks/env-webview2.md)                 | 窗口空白或应用起不来               |
 | adl-server | [env-adlserver.md](../../adlo/frontend/src/app/features/environment/runbooks/env-adlserver.md)               | 业务功能不可用、只剩系统能力       |
 | 下载通道   | [env-net-download.md](../../adlo/frontend/src/app/features/environment/runbooks/env-net-download.md)         | 安装下载失败（`EAI_AGAIN` / 超时） |
@@ -59,7 +60,7 @@ WSL、MSYS2，或用户在设置组手动填写的路径。宿主 Git 安装失�
 
 - `baseline: string | null` — 该依赖的基线版本。`bash` / `adlserver` 的 wire 是空串，载荷归一为 `null`；
   `net` / `model` 没有 `baselineVersion` 字段，载荷固定 `null`；`all` 聚合为 `null`。
-- 依赖映射：`node → env-node`、`git / bash → env-git-bash`、`webview2 → env-webview2`、
+- 依赖映射：`node → env-node`、`git / bash → env-git-bash`、`cef → env-cef`、`webview2 → env-webview2`、
   `adlserver → env-adlserver`、`net → env-net-download`、`model → env-model-credential`。
 - `dep = "all"` 时只拼接**未就绪项**的 runbook（Git 与 Bash 共用一份时只出现一次）；
   网络未连通会收录 `env-net-download`；模型行没有可检测就绪信号，不参与 `all` 聚合。

@@ -13,5 +13,13 @@
   },
   "webview2": {
     "minimum": "140.0.0.0"
+  },
+  "cef": {
+    "version": "158.0.7",
+    "engine_revision": 77,
+    "cef_build": "158.1.0",
+    "source": "",
+    "trust": "",
+    "sha256": null
   }
 }

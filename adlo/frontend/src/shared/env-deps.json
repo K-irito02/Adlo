@@ -60,6 +60,26 @@
     "recheckable": true
   },
   {
+    "key": "cef",
+    "uiKey": "cef",
+    "wireShape": "dependency",
+    "block": "runtime",
+    "labelKey": "environmentDepCef",
+    "descKey": "environmentDepCefDesc",
+    "hintKey": "environmentDepCefHint",
+    "missingStatusKey": "environmentStatusNeedInstall",
+    "officialUrl": "https://github.com/anomalyco/cef-builds",
+    "officialLinkKey": "environmentOfficialSite",
+    "sourceModes": ["host"],
+    "installable": true,
+    "versionless": false,
+    "baselineField": "cef.version",
+    "hosted": { "name": "env-hosted/cef", "marker": "Adlo Browser Engine/adlo-browser-engine.exe" },
+    "runbook": "env-cef",
+    "detectable": true,
+    "recheckable": true
+  },
+  {
     "key": "webview2",
     "uiKey": "webview2",
     "wireShape": "dependency",

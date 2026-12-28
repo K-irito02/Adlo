@@ -1,5 +1,6 @@
 import envNode from './env-node.md?raw';
 import envGitBash from './env-git-bash.md?raw';
+import envCef from './env-cef.md?raw';
 import envWebview2 from './env-webview2.md?raw';
 import envAdlserver from './env-adlserver.md?raw';
 import envNetDownload from './env-net-download.md?raw';
@@ -8,6 +9,7 @@ import envModelCredential from './env-model-credential.md?raw';
 export type RunbookKey =
   | 'env-node'
   | 'env-git-bash'
+  | 'env-cef'
   | 'env-webview2'
   | 'env-adlserver'
   | 'env-net-download'
@@ -20,6 +22,7 @@ export type RunbookKey =
 export const RUNBOOKS: Record<RunbookKey, string> = {
   'env-node': envNode,
   'env-git-bash': envGitBash,
+  'env-cef': envCef,
   'env-webview2': envWebview2,
   'env-adlserver': envAdlserver,
   'env-net-download': envNetDownload,

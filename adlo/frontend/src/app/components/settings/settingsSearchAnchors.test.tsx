@@ -231,6 +231,12 @@ function envFixture(): EnvStatus {
       baselineVersion: '',
       path: 'C:/Program Files/Git/bin/bash.exe',
     }),
+    cef: dep({
+      mode: 'host',
+      installedVersion: '158.0.7.77',
+      baselineVersion: '158.0.7.77',
+      path: 'C:/hosted/cef/installed/158.0.7.77/Adlo Browser Engine/adlo-browser-engine.exe',
+    }),
     webview2: {
       mode: 'auto',
       effective: 'system',

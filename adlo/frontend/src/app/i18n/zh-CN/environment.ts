@@ -41,6 +41,7 @@ export const environmentZh = {
   environmentDepNode: 'Node.js',
   environmentDepGit: 'Git',
   environmentDepBash: 'Bash',
+  environmentDepCef: 'CEF 浏览器引擎',
   environmentDepWebview2: 'WebView2',
   environmentDepAdlserver: 'adl-server',
   environmentDepNet: '网络与凭据',
@@ -53,6 +54,8 @@ export const environmentZh = {
     '命令行窗口要用的外壳。\n· 应用自带的 PortableGit 已包含 Bash，随 Git 一起安装\n· 自动检测会先看宿主 Git 里的 bash，再看系统里的 Git / WSL / MSYS2\n· 需要单独安装时，请在 Git 行安装；也可以切到系统安装或指定路径',
   environmentDepWebview2Hint:
     '电脑里显示网页内容用的系统部件。\n· 由系统安装程序管理，这里只能看状态，不能切换版本\n· 打不开内嵌网页时，复制诊断信息发给智能体即可',
+  environmentDepCefHint:
+    '桌面浏览器使用的离屏渲染引擎（CEF）。\n· 首次运行准备时会自动下载并安装到应用数据目录（宿主托管），不需要你手动下载\n· 这里只能查看状态，不能切换来源、指定路径或卸载；重装请重新运行首次准备\n· 需要排查时点刷新，或复制诊断信息发给智能体',
   environmentDepAdlserverHint:
     '应用自带的本地后台服务。\n· 不需要你安装，也不能切换来源\n· 状态不对时，重新检测一次，或复制诊断信息发给智能体',
   environmentDepNetHint:
@@ -63,6 +66,7 @@ export const environmentZh = {
   environmentDepGitDesc: '版本管理工具，宿主版本为 PortableGit（含 Bash）',
   environmentDepBashDesc: '终端与脚本的 shell，随宿主 Git（PortableGit）提供',
   environmentDepWebview2Desc: '桌面端内嵌网页视图的系统运行时（随安装包引导安装）',
+  environmentDepCefDesc: '桌面浏览器的离屏渲染引擎（CEF 158，随首次运行准备安装）',
   environmentDepAdlserverDesc: '随应用发布的本地后端服务（无来源切换）',
   environmentDepNetDesc: '下载源连通性、凭据存储状态与模型凭据去向',
   environmentDepModelDesc: '模型凭据在 dsh 侧配置，本组仅展示凭据存储状态',
@@ -125,6 +129,7 @@ export const environmentZh = {
   firstRunTitleDone: '准备完成',
   firstRunTitleFailed: '准备完成，有 {n} 项需要处理',
   firstRunGuideTitle: '可前往 右侧面板-设置面板 下对应设置组中查看与管理',
+  firstRunGuideRuntimeList: 'Node.js、Git、Bash、CEF 浏览器引擎',
   firstRunStart: '开始使用',
   firstRunRetry: '再次尝试',
   firstRunRetryCount: '重试 {n}/3',
@@ -175,7 +180,7 @@ export const environmentZh = {
   firstRunRerun: '重新运行首次准备',
   firstRunRerunConfirmTitle: '重新运行首次准备？',
   firstRunRerunConfirmMessage:
-    '将重新检测 5 项依赖：已就绪的项会跳过，缺失或未就绪的项会重新安装。已安装的宿主版本不会删除，也不会修改系统环境。',
+    '将重新检测 6 项依赖：已就绪的项会跳过，缺失或未就绪的项会重新安装。已安装的宿主版本不会删除，也不会修改系统环境。',
   firstRunGo: '前往',
   firstRunPath: '设置 › {group}',
   firstRunFooterNote: '宿主托管，可随时在设置中切换',
