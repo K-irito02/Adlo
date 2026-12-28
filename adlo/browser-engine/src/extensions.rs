@@ -138,6 +138,72 @@ pub fn parse_crx3_header(bytes: &[u8]) -> Result<Crx3Header, String> {
     Ok(parsed)
 }
 
+fn read_len_bytes<'a>(data: &'a [u8], pos: &mut usize) -> Result<&'a [u8], String> {
+    let len = read_varint(data, pos)? as usize;
+    let end = pos.checked_add(len).ok_or_else(|| "length overflow".to_string())?;
+    let slice = data.get(*pos..end).ok_or_else(|| "truncated length field".to_string())?;
+    *pos = end;
+    Ok(slice)
+}
+
+fn protobuf_fields(data: &[u8]) -> Result<Vec<(u64, &[u8])>, String> {
+    let mut pos = 0usize;
+    let mut out = Vec::new();
+    while pos < data.len() {
+        let key = read_varint(data, &mut pos)?;
+        if key & 0x7 != 2 {
+            return Err("expected length-delimited field".into());
+        }
+        out.push((key >> 3, read_len_bytes(data, &mut pos)?));
+    }
+    Ok(out)
+}
+
+/// Extract the first CRX3 RSA proof (public key + signature) and verify that
+/// the `signed_header_data.crx_id` (when present) matches the id derived from
+/// the public key. Full RSA/ECDSA signature verification is the next slice.
+pub fn verify_crx3_identity(bytes: &[u8]) -> Result<String, String> {
+    let _ = parse_crx3_header(bytes)?;
+    let header_size = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+    let fields = protobuf_fields(&bytes[12..12 + header_size])?;
+    let proof = fields
+        .iter()
+        .find(|(field, _)| *field == 1)
+        .map(|(_, payload)| *payload)
+        .ok_or_else(|| "CRX3 header has no RSA proof".to_string())?;
+    let proof_fields = protobuf_fields(proof)?;
+    let public_key = proof_fields
+        .iter()
+        .find(|(field, _)| *field == 1)
+        .map(|(_, payload)| *payload)
+        .filter(|key| !key.is_empty())
+        .ok_or_else(|| "CRX3 RSA proof lacks public key".to_string())?;
+    let signature = proof_fields
+        .iter()
+        .find(|(field, _)| *field == 2)
+        .map(|(_, payload)| *payload)
+        .filter(|sig| !sig.is_empty())
+        .ok_or_else(|| "CRX3 RSA proof lacks signature".to_string())?;
+    let _ = signature;
+    let derived = extension_id_from_public_key(public_key);
+    if let Some((_, signed)) = fields.iter().find(|(field, _)| *field == 3) {
+        let signed_fields = protobuf_fields(signed)?;
+        if let Some((_, crx_id)) = signed_fields.iter().find(|(field, _)| *field == 1) {
+            let crx_id_hex: String = crx_id.iter().map(|b| format!("{b:02x}")).collect();
+            if crx_id_hex.len() == 32 {
+                let mapped: String = crx_id_hex
+                    .chars()
+                    .map(|c| (b'a' + c.to_digit(16).unwrap_or(0) as u8) as char)
+                    .collect();
+                if mapped != derived {
+                    return Err("CRX3 crx_id does not match public key".into());
+                }
+            }
+        }
+    }
+    Ok(derived)
+}
+
 /// Validate an extension's requested permissions against the known allowlist.
 pub fn validate_permissions(permissions: &[String]) -> Result<(), String> {
     for permission in permissions {
@@ -245,6 +311,49 @@ mod tests {
         bytes.extend_from_slice(&(header.len() as u32).to_le_bytes());
         bytes.extend_from_slice(header);
         bytes
+    }
+
+    fn pb_bytes(field: u8, payload: &[u8]) -> Vec<u8> {
+        let mut out = vec![(field << 3) | 2];
+        let mut len = payload.len();
+        loop {
+            let mut byte = (len & 0x7f) as u8;
+            len >>= 7;
+            if len > 0 {
+                byte |= 0x80;
+            }
+            out.push(byte);
+            if len == 0 {
+                break;
+            }
+        }
+        out.extend_from_slice(payload);
+        out
+    }
+
+    #[test]
+    fn crx3_identity_binds_public_key_and_crx_id() {
+        use sha2::{Digest, Sha256};
+        let pubkey = b"hello";
+        let derived = extension_id_from_public_key(pubkey);
+        let digest = Sha256::digest(pubkey);
+        let crx_id = &digest[..16];
+        let mut proof = pb_bytes(1, pubkey);
+        proof.extend(pb_bytes(2, b"signature-bytes"));
+        let mut header = pb_bytes(1, &proof);
+        let signed = pb_bytes(1, crx_id);
+        header.extend(pb_bytes(3, &signed));
+        let crx = crx3_with_header(&header);
+        assert_eq!(verify_crx3_identity(&crx).unwrap(), derived);
+        // mismatched crx_id is rejected
+        let mut bad_header = pb_bytes(1, &proof);
+        bad_header.extend(pb_bytes(3, &pb_bytes(1, &[0u8; 16])));
+        assert!(verify_crx3_identity(&crx3_with_header(&bad_header)).is_err());
+        // missing signature is rejected
+        let no_sig = pb_bytes(1, &pb_bytes(1, pubkey));
+        let mut header2 = pb_bytes(1, &no_sig);
+        header2.extend(pb_bytes(3, &signed));
+        assert!(verify_crx3_identity(&crx3_with_header(&header2)).is_err());
     }
 
     #[test]
