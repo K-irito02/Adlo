@@ -283,13 +283,14 @@ mod tests {
     #[test]
     fn list_extensions_returns_registered_actions() {
         let mut state = EngineState::new();
+        let ext_id = "abcdefghijklmnopabcdefghijklmnop";
         let manifest = crate::extensions::ExtensionManifest {
-            id: "ext-1".into(),
+            id: ext_id.into(),
             name: "Ext".into(),
             version: "1.0.0".into(),
             permissions: vec!["tabs".into()],
             action: Some(crate::extensions::ExtensionActionSnapshot {
-                ext_id: "ext-1".into(),
+                ext_id: ext_id.into(),
                 name: "Ext".into(),
                 version: "1.0.0".into(),
                 title: "Ext".into(),
@@ -308,15 +309,15 @@ mod tests {
         let value = decode(&lines[0]);
         assert_eq!(value["type"], "extensions_state");
         assert_eq!(value["request_id"], 12);
-        assert_eq!(value["extensions"][0]["ext_id"], "ext-1");
+        assert_eq!(value["extensions"][0]["ext_id"], ext_id);
         assert_eq!(value["extensions"][0]["popup"], "popup.html");
 
-        let lines =
-            state.handle_line(r#"{"type":"click_extension","ext_id":"ext-1"}"#, info()).unwrap();
+        let click = format!(r#"{{"type":"click_extension","ext_id":"{ext_id}"}}"#);
+        let lines = state.handle_line(&click, info()).unwrap();
         assert_eq!(decode(&lines[0])["type"], "extension_action");
-        assert_eq!(decode(&lines[0])["action"]["ext_id"], "ext-1");
+        assert_eq!(decode(&lines[0])["action"]["ext_id"], ext_id);
         assert_eq!(decode(&lines[1])["type"], "extension_popup_requested");
-        assert_eq!(decode(&lines[1])["ext_id"], "ext-1");
+        assert_eq!(decode(&lines[1])["ext_id"], ext_id);
         assert_eq!(decode(&lines[1])["url"], "popup.html");
         let lines =
             state.handle_line(r#"{"type":"click_extension","ext_id":"missing"}"#, info()).unwrap();

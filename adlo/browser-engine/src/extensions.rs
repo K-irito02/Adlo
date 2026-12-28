@@ -35,6 +35,15 @@ pub struct ExtensionManifest {
 pub const KNOWN_PERMISSIONS: &[&str] =
     &["tabs", "storage", "notifications", "scripting", "activeTab", "alarms"];
 
+/// Validate a Chromium extension id: 32 lowercase letters in `a..=p`.
+pub fn validate_extension_id(id: &str) -> Result<(), String> {
+    if id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b)) {
+        Ok(())
+    } else {
+        Err(format!("invalid extension id: {id}"))
+    }
+}
+
 /// Validate an extension's requested permissions against the known allowlist.
 pub fn validate_permissions(permissions: &[String]) -> Result<(), String> {
     for permission in permissions {
@@ -58,7 +67,10 @@ impl ExtensionRegistry {
     }
 
     pub fn register(&mut self, manifest: ExtensionManifest) -> bool {
-        if manifest.id.trim().is_empty() || self.extensions.contains_key(&manifest.id) {
+        if validate_extension_id(&manifest.id).is_err()
+            || manifest.version.trim().is_empty()
+            || self.extensions.contains_key(&manifest.id)
+        {
             return false;
         }
         if validate_permissions(&manifest.permissions).is_err() {
@@ -134,24 +146,41 @@ mod tests {
     }
 
     #[test]
+    fn extension_id_must_be_32_chromium_letters() {
+        let valid = "abcdefghijklmnopabcdefghijklmnop";
+        assert!(validate_extension_id(valid).is_ok());
+        assert!(validate_extension_id("ext-a").is_err());
+        assert!(validate_extension_id("ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP").is_err());
+        let mut registry = ExtensionRegistry::new();
+        let mut bad = manifest("ext-a");
+        bad.id = "ext-a".into();
+        assert!(!registry.register(bad));
+        let mut ok = manifest(valid);
+        ok.action.as_mut().unwrap().ext_id = valid.into();
+        assert!(registry.register(ok));
+    }
+
+    const ID_A: &str = "abcdefghijklmnopabcdefghijklmnop";
+
+    #[test]
     fn registry_registers_lists_and_unregisters_extensions() {
         let mut registry = ExtensionRegistry::new();
         assert!(registry.is_empty());
-        assert!(registry.register(manifest("ext-a")));
-        assert!(!registry.register(manifest("ext-a")));
+        assert!(registry.register(manifest(ID_A)));
+        assert!(!registry.register(manifest(ID_A)));
         assert!(!registry.register(manifest("")));
         assert_eq!(registry.len(), 1);
         assert_eq!(registry.actions().len(), 1);
-        assert_eq!(registry.get("ext-a").unwrap().name, "Demo");
-        assert!(registry.unregister("ext-a"));
-        assert!(!registry.unregister("ext-a"));
+        assert_eq!(registry.get(ID_A).unwrap().name, "Demo");
+        assert!(registry.unregister(ID_A));
+        assert!(!registry.unregister(ID_A));
         assert!(registry.is_empty());
     }
 
     #[test]
     fn registry_rejects_unknown_permissions() {
         let mut registry = ExtensionRegistry::new();
-        let mut bad = manifest("ext-b");
+        let mut bad = manifest("abcdefghijklmnopabcdefghijklmnop");
         bad.permissions = vec!["<all_urls>".into()];
         assert!(!registry.register(bad));
         assert!(registry.is_empty());
