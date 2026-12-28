@@ -12,6 +12,7 @@ use std::path::Path;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 
+#[cfg(not(feature = "cef"))]
 use crate::engine_state::EngineState;
 use crate::protocol::encode_line;
 use crate::wire::{EngineMsg, HostMsg};
@@ -90,7 +91,10 @@ pub fn serve_blocking_stream<R: BufRead, W: Write>(
     info: EngineInfo,
 ) -> io::Result<()> {
     let mut line = String::new();
-    let mut state = EngineState::new();
+    #[cfg(feature = "cef")]
+    let mut session = crate::cef_runtime::CefSession::new();
+    #[cfg(not(feature = "cef"))]
+    let mut session = EngineState::new();
     loop {
         line.clear();
         if reader.read_line(&mut line)? == 0 {
@@ -99,7 +103,7 @@ pub fn serve_blocking_stream<R: BufRead, W: Write>(
         if line.trim().is_empty() {
             continue;
         }
-        match state.handle_line(line.trim_end_matches(['\r', '\n']), info) {
+        match session.handle_line(line.trim_end_matches(['\r', '\n']), info) {
             Ok(replies) => {
                 for reply in replies {
                     writer.write_all(reply.as_bytes())?;

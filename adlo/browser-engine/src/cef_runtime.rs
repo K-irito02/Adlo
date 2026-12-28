@@ -10,7 +10,11 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Receiver, Sender};
+
+use crate::engine_state::{EngineState, TabEvent};
+use crate::server::EngineInfo;
+use crate::wire::HostMsg;
 
 use cef::rc::Rc as _;
 use cef::{
@@ -282,6 +286,71 @@ impl CefTabManager {
             host.close_browser(1);
         }
         true
+    }
+}
+
+/// Socket session binding `EngineState` (wire replies) to `CefTabManager`
+/// (real CEF browsers) and the CEF callback event pump.
+pub struct CefSession {
+    state: EngineState,
+    tabs: CefTabManager,
+    pump_tx: Sender<Event>,
+    pump_rx: Receiver<Event>,
+}
+
+impl CefSession {
+    pub fn new() -> Self {
+        let (pump_tx, pump_rx) = mpsc::channel();
+        Self { state: EngineState::new(), tabs: CefTabManager::new(), pump_tx, pump_rx }
+    }
+
+    /// Parse one wire line, drive real CEF commands, and return outbound lines
+    /// (wire replies + any drained CEF callback updates).
+    pub fn handle_line(&mut self, line: &str, info: EngineInfo) -> Result<Vec<String>, String> {
+        let msg = HostMsg::from_json_str(line).map_err(|e| e.to_string())?;
+        match &msg {
+            HostMsg::OpenTab { tab_id, url, .. } => {
+                let _ = self.tabs.open_tab(*tab_id, url, Some(self.pump_tx.clone()));
+            },
+            HostMsg::Navigate { tab_id, url } => {
+                self.tabs.navigate(*tab_id, url);
+            },
+            HostMsg::Resize { tab_id, .. } => {
+                self.tabs.resize(*tab_id);
+            },
+            HostMsg::CloseTab { tab_id } => {
+                self.tabs.close_tab(*tab_id);
+            },
+            _ => {},
+        }
+        let mut out = self.state.handle(msg, info);
+        out.extend(self.poll_events());
+        Ok(out)
+    }
+
+    /// Drain CEF callback events into wire `TabUpdate`/`TabClosed` lines.
+    pub fn poll_events(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
+        while let Ok(event) = self.pump_rx.try_recv() {
+            match event {
+                Event::Loading { tab_id, is_loading } => {
+                    out.extend(
+                        self.state.apply_tab_event(tab_id, TabEvent::Loading(is_loading != 0)),
+                    );
+                },
+                Event::Closed { tab_id } => {
+                    out.extend(self.state.apply_tab_event(tab_id, TabEvent::Closed));
+                },
+                Event::Pump(_) | Event::Frame { .. } => {},
+            }
+        }
+        out
+    }
+}
+
+impl Default for CefSession {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
