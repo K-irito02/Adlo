@@ -16,7 +16,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use crate::engine_state::{EngineState, TabEvent};
 use crate::protocol::{base64_encode, encode_line};
 use crate::server::EngineInfo;
-use crate::wire::{EngineMsg, HostMsg};
+use crate::wire::{EngineMsg, HostMsg, PointerBtn};
 
 use cef::rc::Rc as _;
 use cef::{
@@ -305,6 +305,103 @@ impl CefTabManager {
         }
         true
     }
+
+    pub fn send_mouse_move(&self, tab_id: u64, x: f32, y: f32, mods: u8, leave: bool) -> bool {
+        let Some(host) = self.host(tab_id) else {
+            return false;
+        };
+        let event =
+            cef::MouseEvent { x: x.round() as i32, y: y.round() as i32, modifiers: cef_mods(mods) };
+        host.send_mouse_move_event(Some(&event), i32::from(leave));
+        true
+    }
+
+    pub fn send_mouse_click(
+        &self,
+        tab_id: u64,
+        x: f32,
+        y: f32,
+        button: PointerBtn,
+        up: bool,
+        clicks: u32,
+        mods: u8,
+    ) -> bool {
+        let Some(host) = self.host(tab_id) else {
+            return false;
+        };
+        let event =
+            cef::MouseEvent { x: x.round() as i32, y: y.round() as i32, modifiers: cef_mods(mods) };
+        let button = match button {
+            PointerBtn::Primary => sys::cef_mouse_button_type_t::MBT_LEFT.into(),
+            PointerBtn::Secondary => sys::cef_mouse_button_type_t::MBT_RIGHT.into(),
+            PointerBtn::Middle => sys::cef_mouse_button_type_t::MBT_MIDDLE.into(),
+        };
+        host.send_mouse_click_event(Some(&event), button, i32::from(up), clicks as i32);
+        true
+    }
+
+    pub fn send_wheel(&self, tab_id: u64, x: f32, y: f32, dx: f32, dy: f32, mods: u8) -> bool {
+        let Some(host) = self.host(tab_id) else {
+            return false;
+        };
+        let event =
+            cef::MouseEvent { x: x.round() as i32, y: y.round() as i32, modifiers: cef_mods(mods) };
+        host.send_mouse_wheel_event(Some(&event), dx.round() as i32, dy.round() as i32);
+        true
+    }
+
+    pub fn send_key(&self, tab_id: u64, down: bool, mods: u8) -> bool {
+        let Some(host) = self.host(tab_id) else {
+            return false;
+        };
+        let type_ = if down {
+            sys::cef_key_event_type_t::KEYEVENT_RAWKEYDOWN.into()
+        } else {
+            sys::cef_key_event_type_t::KEYEVENT_KEYUP.into()
+        };
+        let event = cef::KeyEvent { type_, modifiers: cef_mods(mods), ..Default::default() };
+        host.send_key_event(Some(&event));
+        true
+    }
+
+    pub fn send_ime(&self, tab_id: u64, commit: Option<&str>, preedit: Option<&str>) -> bool {
+        let Some(host) = self.host(tab_id) else {
+            return false;
+        };
+        let range = cef::Range { from: 0, to: 0 };
+        if let Some(commit) = commit {
+            host.ime_commit_text(Some(&CefString::from(commit)), Some(&range), 0);
+        } else if let Some(preedit) = preedit {
+            if preedit.is_empty() {
+                host.ime_cancel_composition();
+            } else {
+                let end = u32::try_from(preedit.encode_utf16().count()).unwrap_or(u32::MAX);
+                let selection = cef::Range { from: end, to: end };
+                host.ime_set_composition(
+                    Some(&CefString::from(preedit)),
+                    None,
+                    Some(&range),
+                    Some(&selection),
+                );
+            }
+        }
+        true
+    }
+}
+
+fn cef_mods(bits: u8) -> u32 {
+    let mut flags = 0u32;
+    for (bit, flag) in [
+        (1u8, sys::cef_event_flags_t::EVENTFLAG_SHIFT_DOWN),
+        (2u8, sys::cef_event_flags_t::EVENTFLAG_CONTROL_DOWN),
+        (4u8, sys::cef_event_flags_t::EVENTFLAG_ALT_DOWN),
+        (8u8, sys::cef_event_flags_t::EVENTFLAG_COMMAND_DOWN),
+    ] {
+        if bits & bit != 0 {
+            flags |= flag.0 as u32;
+        }
+    }
+    flags
 }
 
 /// Socket session binding `EngineState` (wire replies) to `CefTabManager`
@@ -345,6 +442,21 @@ impl CefSession {
             },
             HostMsg::CloseTab { tab_id } => {
                 self.tabs.close_tab(*tab_id);
+            },
+            HostMsg::MouseMove { tab_id, x, y, mods, leave } => {
+                self.tabs.send_mouse_move(*tab_id, *x, *y, *mods, *leave);
+            },
+            HostMsg::MouseButton { tab_id, x, y, button, up, clicks, mods } => {
+                self.tabs.send_mouse_click(*tab_id, *x, *y, *button, *up, *clicks, *mods);
+            },
+            HostMsg::Wheel { tab_id, x, y, dx, dy, mods } => {
+                self.tabs.send_wheel(*tab_id, *x, *y, *dx, *dy, *mods);
+            },
+            HostMsg::Key { tab_id, down, mods, .. } => {
+                self.tabs.send_key(*tab_id, *down, *mods);
+            },
+            HostMsg::Ime { tab_id, commit, preedit } => {
+                self.tabs.send_ime(*tab_id, commit.as_deref(), preedit.as_deref());
             },
             _ => {},
         }
