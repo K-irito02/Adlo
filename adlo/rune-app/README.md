@@ -13,8 +13,11 @@ Adlo Rune 壳骨架（Slice 4）：同一份 `src/lib.rs` 同时面向桌面与 
 - **文件与变更**：读取 `/workspace/current`、`/workspace/tree`、`/workspace/git/status`，
   展示当前工作区文件树（扁平限深/限数）与 Git 分支 + staged/unstaged/untracked/conflicts 变更列表，
   支持刷新。
+- **终端**：native 通过 `/pty` WebSocket 连接 `adl-server`（`create` → `created`、二进制渲染帧
+  `WIRE_RENDER_FRAME` 解码为屏幕行、`input` 发送回车输入、`resize` 尺寸调整、断线自动 1s 重连与手动重连）；
+  输入框使用 Rune `TextEdit`，自带 IME 组合输入；wasm 端显示「Web 端终端待接入」占位。
 - **无头场景**：`--scene wizard`（待处理项）、`--scene ready`（设置页就绪态）、
-  `--scene workspace`（文件与变更）、`--scene error`。
+  `--scene workspace`（文件与变更）、`--scene terminal`（终端场景输出）、`--scene error`。
 - 依赖钉版：`rune = { git = "https://github.com/anomalyco/rune", rev = "5696bba4" }`（Rune 为 MIT 许可）。
 - 桌面运行：`cargo run -p adlo-rune`（需要 `ADL_SERVER_URL` 或 `ADL_SERVER_PORT`）。
 - 无头验证：`adlo-rune --tree tree.json --scene wizard`、`adlo-rune --snap snap.png --scene ready --settle`；

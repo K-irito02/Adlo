@@ -9,6 +9,7 @@
 //! environment settings.
 
 mod model;
+mod terminal;
 mod transport;
 mod workspace;
 
@@ -18,7 +19,8 @@ use rune::AppHandle;
 #[cfg(not(target_arch = "wasm32"))]
 use rune::Latest;
 use rune::tok::{self, type_};
-use rune::{AppSpec, Cx, El, ScrollSpec, Tx, col, row, text};
+use rune::{AppSpec, Cx, El, ScrollSpec, TextEdit, Tx, col, row, text, text_input};
+use terminal::{TerminalClient, TerminalState};
 use transport::Op;
 use workspace::{FileNode, GitView, WorkspaceView};
 
@@ -30,6 +32,7 @@ enum Screen {
     Wizard,
     Settings,
     Workspace,
+    Terminal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -48,6 +51,11 @@ struct State {
     busy: Option<String>,
     last_error: Option<(String, String)>,
     last_message: Option<String>,
+    waker: Option<rune::Waker>,
+    terminal: Option<TerminalClient>,
+    terminal_fixture: Option<TerminalState>,
+    terminal_input: TextEdit,
+    terminal_last_gen: u64,
     #[cfg(not(target_arch = "wasm32"))]
     latest: Latest<(Op, Result<Snapshot, String>)>,
     #[cfg(target_arch = "wasm32")]
@@ -67,6 +75,11 @@ impl State {
             busy: None,
             last_error: None,
             last_message: None,
+            waker: None,
+            terminal: None,
+            terminal_fixture: None,
+            terminal_input: TextEdit::new(""),
+            terminal_last_gen: 0,
             latest: Latest::default(),
         }
     }
@@ -81,6 +94,11 @@ impl State {
             busy: None,
             last_error: None,
             last_message: None,
+            waker: None,
+            terminal: None,
+            terminal_fixture: None,
+            terminal_input: TextEdit::new(""),
+            terminal_last_gen: 0,
             handle,
             seq: 0,
         }
@@ -206,16 +224,71 @@ fn request_select_host(state: &mut State) {
     request_op(state, Op::SelectHost { deps });
 }
 
+fn open_terminal(state: &mut State) {
+    state.screen = Screen::Terminal;
+    if state.terminal.is_none() {
+        if let (Some(base_url), Some(waker)) = (state.base_url.clone(), state.waker.clone()) {
+            state.terminal_last_gen = 0;
+            state.terminal = Some(TerminalClient::start(&base_url, waker));
+        }
+    }
+}
+
+fn submit_terminal_input(state: &mut State) {
+    let line = state.terminal_input.text.trim_end_matches(['\r', '\n']).to_string();
+    if let Some(client) = &state.terminal {
+        client.send_input(format!("{line}\r"));
+    }
+    state.terminal_input.clear();
+}
+
+fn terminal_snapshot(state: &State) -> TerminalState {
+    if let Some(client) = &state.terminal {
+        let shared = client.state();
+        if let Ok(guard) = shared.lock() {
+            return guard.clone();
+        }
+    }
+    if let Some(fixture) = &state.terminal_fixture {
+        return fixture.clone();
+    }
+    TerminalState {
+        status: if state.base_url.is_some() {
+            "尚未连接".to_string()
+        } else {
+            "未配置服务器".to_string()
+        },
+        cols: 80,
+        rows: 24,
+        ..TerminalState::default()
+    }
+}
+
 fn poll_state(state: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let Some((op, result)) = state.latest.take() else { return false };
-        let initial = matches!(&op, Op::Probe { initial: true });
-        apply_op_result(state, op, result);
-        if initial {
-            tx.instant();
+        let mut changed = false;
+        if let Some((op, result)) = state.latest.take() {
+            let initial = matches!(&op, Op::Probe { initial: true });
+            apply_op_result(state, op, result);
+            if initial {
+                tx.instant();
+            }
+            changed = true;
         }
-        true
+        let terminal_gen = state.terminal.as_ref().and_then(|client| {
+            let shared = client.state();
+            shared.lock().ok().map(|guard| guard.generation)
+        });
+        let fixture_gen = state.terminal_fixture.as_ref().map(|fixture| fixture.generation);
+        let generation = terminal_gen.or(fixture_gen);
+        if let Some(generation) = generation {
+            if generation != state.terminal_last_gen {
+                state.terminal_last_gen = generation;
+                changed = true;
+            }
+        }
+        changed
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -582,6 +655,118 @@ fn workspace_view(_state: &State, snapshot: &Snapshot, t: tok::Theme, dark: bool
     body
 }
 
+fn terminal_view(state: &State, t: tok::Theme, dark: bool) -> El {
+    let ts = terminal_snapshot(state);
+    let status = if ts.connected {
+        format!("已连接 · session {}", ts.session_id.as_deref().unwrap_or("—"))
+    } else {
+        ts.status.clone()
+    };
+    let header = row()
+        .key("terminal-header")
+        .w_full()
+        .justify_between()
+        .center_y()
+        .gap(8.0)
+        .child(
+            col()
+                .gap(4.0)
+                .child(
+                    text("终端 · /pty WebSocket")
+                        .key("terminal-title")
+                        .font(type_::BODY)
+                        .color(t.text),
+                )
+                .child(
+                    text(format!("{}×{} · 帧 {}", ts.cols, ts.rows, ts.frame_count))
+                        .key("terminal-dims")
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
+                ),
+        )
+        .child(
+            row()
+                .key("terminal-actions")
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text("调整尺寸 100×30")
+                        .key("terminal-resize")
+                        .font(type_::LABEL)
+                        .color(tok::accent(0, dark))
+                        .on_press(|state: &mut State| {
+                            if let Some(client) = &state.terminal {
+                                client.resize(100, 30);
+                            }
+                        }),
+                )
+                .child(
+                    text("重连")
+                        .key("terminal-reconnect")
+                        .font(type_::LABEL)
+                        .color(tok::accent(0, dark))
+                        .on_press(|state: &mut State| {
+                            if let Some(client) = &state.terminal {
+                                client.reconnect();
+                            }
+                        }),
+                ),
+        );
+    let mut output = col()
+        .key("terminal-output")
+        .w_full()
+        .h(360.0)
+        .shrink()
+        .padding(12.0)
+        .radius(10.0)
+        .fill(t.card)
+        .gap(2.0)
+        .child(text(status).key("terminal-status").font(type_::LABEL).color(if ts.connected {
+            tok::accent(0, dark)
+        } else {
+            t.text_secondary
+        }));
+    if ts.lines.is_empty() {
+        output = output.child(
+            text("等待终端输出…")
+                .key("terminal-output-empty")
+                .font(type_::BODY.mono())
+                .color(t.text_secondary),
+        );
+    } else {
+        let skip = ts.lines.len().saturating_sub(80);
+        for (idx, line) in ts.lines.iter().skip(skip).enumerate() {
+            let display = if line.is_empty() { " ".to_string() } else { line.clone() };
+            output = output.child(
+                text(display)
+                    .key(format!("terminal-line-{idx}"))
+                    .font(type_::BODY.mono())
+                    .color(t.text),
+            );
+        }
+    }
+    let input = text_input(&state.terminal_input, type_::BODY)
+        .key("terminal-input")
+        .label("终端输入")
+        .placeholder("输入命令后回车（支持 IME 组合输入）", t.text_secondary)
+        .color(t.text)
+        .grow(1.0)
+        .h(44.0)
+        .padding(12.0)
+        .radius(10.0)
+        .fill(t.card)
+        .on_edit(|state: &mut State| &mut state.terminal_input)
+        .on_submit(|state: &mut State, _| submit_terminal_input(state));
+    col()
+        .key("terminal")
+        .w_full()
+        .shrink()
+        .gap(8.0)
+        .child(header)
+        .child(output.scroll(ScrollSpec { stick_bottom: true }))
+        .child(row().key("terminal-input-row").w_full().gap(8.0).child(input))
+}
+
 fn view(state: &State, cx: &mut Cx<State>) -> El {
     let dark = cx.system_dark();
     let t = tok::theme(dark);
@@ -636,6 +821,17 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                             t.text_secondary
                         })
                         .on_press(|state: &mut State| state.screen = Screen::Workspace),
+                )
+                .child(
+                    text("终端")
+                        .key("nav-terminal")
+                        .font(type_::LABEL)
+                        .color(if state.screen == Screen::Terminal {
+                            tok::accent(0, dark)
+                        } else {
+                            t.text_secondary
+                        })
+                        .on_press(open_terminal),
                 ),
         );
     let busy_or_refresh = match &state.busy {
@@ -670,11 +866,14 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                 .color(t.text_secondary),
         );
     }
-    if let Some(snapshot) = state.snapshot() {
+    if state.screen == Screen::Terminal {
+        body = body.child(terminal_view(state, t, dark));
+    } else if let Some(snapshot) = state.snapshot() {
         let content = match state.screen {
             Screen::Wizard => wizard_view(state, snapshot, t, dark),
             Screen::Settings => settings_view(state, snapshot, t, dark),
             Screen::Workspace => workspace_view(state, snapshot, t, dark),
+            Screen::Terminal => terminal_view(state, t, dark),
         };
         body = body.child(content);
     } else if state.busy.is_none() && matches!(state.status, Status::Unconfigured) {
@@ -689,11 +888,12 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
 }
 
 fn setup_state(state: &mut State, waker: rune::Waker) {
+    state.waker = Some(waker.clone());
     #[cfg(not(target_arch = "wasm32"))]
     state.latest.set_waker(waker);
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = (state, waker);
+        let _ = waker;
     }
 }
 
@@ -819,6 +1019,26 @@ fn scene_wizard(state: &mut State) {
     }
 }
 
+fn scene_terminal(state: &mut State) {
+    scene_ready(state);
+    state.screen = Screen::Terminal;
+    state.terminal_fixture = Some(TerminalState {
+        connected: true,
+        status: "已连接（场景）".to_string(),
+        session_id: Some("scene-term".to_string()),
+        cols: 80,
+        rows: 24,
+        lines: vec![
+            "PS C:\\dev> echo hi".to_string(),
+            "hi".to_string(),
+            "PS C:\\dev> ".to_string(),
+        ],
+        error: None,
+        frame_count: 3,
+        generation: 1,
+    });
+}
+
 fn scene_error(state: &mut State) {
     state.base_url = Some("http://127.0.0.1:9".to_string());
     state.screen = Screen::Wizard;
@@ -834,6 +1054,7 @@ pub fn start() {
         ("ready", scene_ready),
         ("wizard", scene_wizard),
         ("workspace", scene_workspace),
+        ("terminal", scene_terminal),
         ("error", scene_error),
     ];
     spec.setup = Some(setup_state);

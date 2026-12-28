@@ -1,0 +1,539 @@
+//! `/pty` WebSocket terminal client and binary render-frame decoder.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TerminalState {
+    pub connected: bool,
+    pub status: String,
+    pub session_id: Option<String>,
+    pub cols: u16,
+    pub rows: u16,
+    pub lines: Vec<String>,
+    pub error: Option<String>,
+    pub frame_count: u64,
+    pub generation: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedFrame {
+    pub full: bool,
+    pub cols: u16,
+    pub rows: u16,
+    pub rows_data: Vec<(i32, String)>,
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, pos: 0 }
+    }
+
+    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+        let end =
+            self.pos.checked_add(n).ok_or_else(|| "terminal frame length overflow".to_string())?;
+        let slice =
+            self.bytes.get(self.pos..end).ok_or_else(|| "terminal frame truncated".to_string())?;
+        self.pos = end;
+        Ok(slice)
+    }
+
+    fn u8(&mut self) -> Result<u8, String> {
+        Ok(self.take(1)?[0])
+    }
+
+    fn u16(&mut self) -> Result<u16, String> {
+        let b = self.take(2)?;
+        Ok(u16::from_le_bytes([b[0], b[1]]))
+    }
+
+    fn i32(&mut self) -> Result<i32, String> {
+        let b = self.take(4)?;
+        Ok(i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn rgb(&mut self) -> Result<(), String> {
+        self.take(3)?;
+        Ok(())
+    }
+
+    fn text(&mut self) -> Result<String, String> {
+        let len = self.u16()? as usize;
+        let bytes = self.take(len)?;
+        String::from_utf8(bytes.to_vec()).map_err(|e| format!("terminal frame utf8: {e}"))
+    }
+}
+
+/// Decode a `WIRE_RENDER_FRAME` binary frame into row text (cell grid text only;
+/// colors, underline, image placements are skipped by ignoring the frame tail).
+pub fn decode_render_frame(bytes: &[u8]) -> Result<DecodedFrame, String> {
+    let mut r = Reader::new(bytes);
+    let message_type = r.u8()?;
+    if message_type != 1 {
+        return Err(format!("unsupported terminal frame type {message_type}"));
+    }
+    let _session_id = r.text()?;
+    let flags = r.u8()?;
+    let full = flags & 1 != 0;
+    let cols = r.u16()?;
+    let rows = r.u16()?;
+    let _dirty = r.u8()?;
+    let _viewport_x = r.u16()?;
+    let _viewport_y = r.i32()?;
+    let _cursor_flags = r.u8()?;
+    let _cursor_style = r.u8()?;
+    r.rgb()?; // background
+    r.rgb()?; // foreground
+    r.rgb()?; // cursor
+    let _cursor_has_value = r.u8()?;
+    if full {
+        r.take(256 * 3)?;
+    }
+    let row_count = r.u16()?;
+    let mut rows_data = Vec::with_capacity(row_count as usize);
+    for _ in 0..row_count {
+        let y = r.i32()?;
+        let _row_flags = r.u8()?;
+        let _sel_start = r.u16()?;
+        let _sel_end = r.u16()?;
+        let cell_count = r.u16()?;
+        let mut line = String::new();
+        for _ in 0..cell_count {
+            let text = r.text()?;
+            let _flags = r.u16()?;
+            r.rgb()?; // fg
+            r.rgb()?; // bg
+            let underline_present = r.u8()?;
+            if underline_present != 0 {
+                r.rgb()?;
+            }
+            let _selected = r.u8()?;
+            line.push_str(&text);
+        }
+        rows_data.push((y, line));
+    }
+    Ok(DecodedFrame { full, cols, rows, rows_data })
+}
+
+pub fn apply_render_frame(
+    state: &mut TerminalState,
+    rows: &mut BTreeMap<i32, String>,
+    frame: DecodedFrame,
+) {
+    if frame.full || state.cols != frame.cols || state.rows != frame.rows {
+        rows.clear();
+        state.cols = frame.cols;
+        state.rows = frame.rows;
+    }
+    for (y, line) in frame.rows_data {
+        rows.insert(y, line);
+    }
+    state.lines = rows.values().cloned().collect();
+    state.frame_count = state.frame_count.saturating_add(1);
+    state.generation = state.generation.saturating_add(1);
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerText {
+    pub kind: String,
+    pub session_id: Option<String>,
+    pub message: Option<String>,
+    pub cols: Option<u16>,
+    pub rows: Option<u16>,
+}
+
+pub fn parse_server_text(text: &str) -> ServerText {
+    let value: serde_json::Value = serde_json::from_str(text).unwrap_or(serde_json::Value::Null);
+    ServerText {
+        kind: value.get("kind").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        session_id: value.get("sessionId").and_then(|v| v.as_str()).map(str::to_string),
+        message: value.get("message").and_then(|v| v.as_str()).map(str::to_string),
+        cols: value.get("cols").and_then(|v| v.as_u64()).and_then(|v| u16::try_from(v).ok()),
+        rows: value.get("rows").and_then(|v| v.as_u64()).and_then(|v| u16::try_from(v).ok()),
+    }
+}
+
+pub fn to_ws_url(base_url: &str) -> String {
+    let base = base_url.trim_end_matches('/');
+    let ws = if let Some(rest) = base.strip_prefix("https://") {
+        format!("wss://{rest}")
+    } else if let Some(rest) = base.strip_prefix("http://") {
+        format!("ws://{rest}")
+    } else {
+        base.to_string()
+    };
+    format!("{ws}/pty")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use std::sync::{Arc, Mutex};
+
+    use futures::{SinkExt, StreamExt};
+    use rune::Waker;
+    use tokio_tungstenite::tungstenite::Message;
+
+    use super::*;
+
+    enum Cmd {
+        Input(String),
+        Resize { cols: u16, rows: u16 },
+        Reconnect,
+    }
+
+    pub struct TerminalClient {
+        state: Arc<Mutex<TerminalState>>,
+        tx: tokio::sync::mpsc::UnboundedSender<Cmd>,
+    }
+
+    impl TerminalClient {
+        pub fn start(base_url: &str, waker: Waker) -> Self {
+            let state = Arc::new(Mutex::new(TerminalState {
+                status: "连接中…".to_string(),
+                cols: 80,
+                rows: 24,
+                ..TerminalState::default()
+            }));
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            let base = base_url.to_string();
+            let shared = Arc::clone(&state);
+            std::thread::spawn(move || {
+                let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+                    Ok(rt) => rt,
+                    Err(error) => {
+                        set_error(&shared, &format!("tokio runtime: {error}"), &waker);
+                        return;
+                    },
+                };
+                rt.block_on(run_worker(base, shared, rx, waker));
+            });
+            Self { state, tx }
+        }
+
+        pub fn state(&self) -> Arc<Mutex<TerminalState>> {
+            Arc::clone(&self.state)
+        }
+
+        pub fn send_input(&self, data: String) {
+            let _ = self.tx.send(Cmd::Input(data));
+        }
+
+        pub fn resize(&self, cols: u16, rows: u16) {
+            let _ = self.tx.send(Cmd::Resize { cols, rows });
+        }
+
+        pub fn reconnect(&self) {
+            let _ = self.tx.send(Cmd::Reconnect);
+        }
+    }
+
+    fn wake(waker: &Waker) {
+        waker();
+    }
+
+    fn set_error(shared: &Arc<Mutex<TerminalState>>, message: &str, waker: &Waker) {
+        if let Ok(mut state) = shared.lock() {
+            state.connected = false;
+            state.error = Some(message.to_string());
+            state.status = format!("已断开：{message}");
+            state.generation = state.generation.saturating_add(1);
+        }
+        wake(waker);
+    }
+
+    async fn send_json(
+        socket: &mut tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+        value: serde_json::Value,
+    ) -> Result<(), String> {
+        socket.send(Message::Text(value.to_string())).await.map_err(|e| format!("send failed: {e}"))
+    }
+
+    async fn run_worker(
+        base_url: String,
+        shared: Arc<Mutex<TerminalState>>,
+        mut rx: tokio::sync::mpsc::UnboundedReceiver<Cmd>,
+        waker: Waker,
+    ) {
+        let ws_url = to_ws_url(&base_url);
+        loop {
+            if let Ok(mut state) = shared.lock() {
+                state.status = "连接中…".to_string();
+                state.error = None;
+                state.generation = state.generation.saturating_add(1);
+            }
+            wake(&waker);
+            let connect = tokio_tungstenite::connect_async(&ws_url).await;
+            let (mut socket, _) = match connect {
+                Ok(pair) => pair,
+                Err(error) => {
+                    set_error(&shared, &format!("连接失败：{error}"), &waker);
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    continue;
+                },
+            };
+            let mut session_id: Option<String> = None;
+            let mut rows: BTreeMap<i32, String> = BTreeMap::new();
+            let mut pending_inputs: Vec<String> = Vec::new();
+            let initial_dims =
+                shared.lock().map(|s| (s.cols.max(20), s.rows.max(5))).unwrap_or((80, 24));
+            let create = serde_json::json!({
+                "kind": "create",
+                "cols": initial_dims.0,
+                "rows": initial_dims.1,
+            });
+            if let Err(error) = send_json(&mut socket, create).await {
+                set_error(&shared, &error, &waker);
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                continue;
+            }
+            let reason = loop {
+                tokio::select! {
+                    incoming = socket.next() => {
+                        match incoming {
+                            Some(Ok(Message::Text(text))) => {
+                                let parsed = parse_server_text(&text);
+                                match parsed.kind.as_str() {
+                                    "created" => {
+                                        session_id = parsed.session_id.clone();
+                                        if let Ok(mut state) = shared.lock() {
+                                            state.connected = true;
+                                            state.session_id = session_id.clone();
+                                            state.status = "已连接".to_string();
+                                            state.error = None;
+                                            if let Some(cols) = parsed.cols { state.cols = cols; }
+                                            if let Some(rows_n) = parsed.rows { state.rows = rows_n; }
+                                            state.generation = state.generation.saturating_add(1);
+                                        }
+                                        wake(&waker);
+                                        for data in pending_inputs.drain(..) {
+                                            if let Some(sid) = &session_id {
+                                                let _ = send_json(&mut socket, serde_json::json!({
+                                                    "kind": "input",
+                                                    "sessionId": sid,
+                                                    "data": data,
+                                                })).await;
+                                            }
+                                        }
+                                    }
+                                    "error" => {
+                                        let message = parsed.message.unwrap_or_else(|| "terminal error".to_string());
+                                        if let Ok(mut state) = shared.lock() {
+                                            state.error = Some(message.clone());
+                                            state.status = format!("错误：{message}");
+                                            state.generation = state.generation.saturating_add(1);
+                                        }
+                                        wake(&waker);
+                                    }
+                                    "terminated" => {
+                                        if let Ok(mut state) = shared.lock() {
+                                            state.connected = false;
+                                            state.status = "会话已结束".to_string();
+                                            state.generation = state.generation.saturating_add(1);
+                                        }
+                                        wake(&waker);
+                                        break "会话已结束".to_string();
+                                    }
+                                    "title" | "pwd" | "bell" | "pong" => {}
+                                    _ => {}
+                                }
+                            }
+                            Some(Ok(Message::Binary(bytes))) => {
+                                if let Ok(frame) = decode_render_frame(&bytes) {
+                                    if let Ok(mut state) = shared.lock() {
+                                        apply_render_frame(&mut state, &mut rows, frame);
+                                    }
+                                    wake(&waker);
+                                }
+                            }
+                            Some(Ok(Message::Close(_))) | None => break "连接已关闭".to_string(),
+                            Some(Err(error)) => break format!("连接错误：{error}"),
+                            Some(Ok(_)) => {}
+                        }
+                    }
+                    cmd = rx.recv() => {
+                        match cmd {
+                            Some(Cmd::Input(data)) => {
+                                if let Some(sid) = &session_id {
+                                    if let Err(error) = send_json(&mut socket, serde_json::json!({
+                                        "kind": "input",
+                                        "sessionId": sid,
+                                        "data": data,
+                                    })).await {
+                                        break error;
+                                    }
+                                } else {
+                                    pending_inputs.push(data);
+                                }
+                            }
+                            Some(Cmd::Resize { cols, rows: next_rows }) => {
+                                if let Ok(mut state) = shared.lock() {
+                                    state.cols = cols;
+                                    state.rows = next_rows;
+                                    state.generation = state.generation.saturating_add(1);
+                                }
+                                wake(&waker);
+                                if let Some(sid) = &session_id {
+                                    let _ = send_json(&mut socket, serde_json::json!({
+                                        "kind": "resize",
+                                        "sessionId": sid,
+                                        "cols": cols,
+                                        "rows": next_rows,
+                                        "cellWidth": 8,
+                                        "cellHeight": 16,
+                                    })).await;
+                                }
+                            }
+                            Some(Cmd::Reconnect) => break "手动重连".to_string(),
+                            None => return,
+                        }
+                    }
+                }
+            };
+            if let Ok(mut state) = shared.lock() {
+                state.connected = false;
+                state.status = format!("{reason}，重连中…");
+                state.generation = state.generation.saturating_add(1);
+            }
+            wake(&waker);
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::TerminalClient;
+
+#[cfg(target_arch = "wasm32")]
+pub struct TerminalClient {
+    state: std::sync::Arc<std::sync::Mutex<TerminalState>>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl TerminalClient {
+    pub fn start(_base_url: &str, _waker: rune::Waker) -> Self {
+        Self {
+            state: std::sync::Arc::new(std::sync::Mutex::new(TerminalState {
+                status: "Web 端终端待接入".to_string(),
+                ..TerminalState::default()
+            })),
+        }
+    }
+
+    pub fn state(&self) -> std::sync::Arc<std::sync::Mutex<TerminalState>> {
+        std::sync::Arc::clone(&self.state)
+    }
+
+    pub fn send_input(&self, _data: String) {}
+    pub fn resize(&self, _cols: u16, _rows: u16) {}
+    pub fn reconnect(&self) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn push_u16(out: &mut Vec<u8>, v: u16) {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+
+    fn push_i32(out: &mut Vec<u8>, v: i32) {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+
+    fn push_text(out: &mut Vec<u8>, text: &str) {
+        push_u16(out, text.len() as u16);
+        out.extend_from_slice(text.as_bytes());
+    }
+
+    fn render_frame(full: bool, cols: u16, rows: u16, rows_data: &[(i32, &[&str])]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.push(1);
+        push_text(&mut out, "s1");
+        out.push(u8::from(full));
+        push_u16(&mut out, cols);
+        push_u16(&mut out, rows);
+        out.push(2);
+        push_u16(&mut out, 0);
+        push_i32(&mut out, 0);
+        out.push(0);
+        out.push(1);
+        out.extend_from_slice(&[0, 0, 0, 255, 255, 255, 0, 0, 0, 1]);
+        if full {
+            out.resize(out.len() + 256 * 3, 0);
+        }
+        push_u16(&mut out, rows_data.len() as u16);
+        for (y, cells) in rows_data {
+            push_i32(&mut out, *y);
+            out.push(0);
+            push_u16(&mut out, 0);
+            push_u16(&mut out, 0);
+            push_u16(&mut out, cells.len() as u16);
+            for cell in *cells {
+                push_text(&mut out, cell);
+                push_u16(&mut out, 0);
+                out.extend_from_slice(&[1, 2, 3, 4, 5, 6]);
+                out.push(0);
+                out.push(0);
+            }
+        }
+        push_u16(&mut out, 0);
+        out.extend_from_slice(&0u64.to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn decode_full_frame_reads_cells() {
+        let bytes = render_frame(true, 2, 2, &[(0, &["h", "i"]), (1, &["o", "k"])]);
+        let frame = decode_render_frame(&bytes).unwrap();
+        assert!(frame.full);
+        assert_eq!(frame.cols, 2);
+        assert_eq!(frame.rows, 2);
+        assert_eq!(frame.rows_data, vec![(0, "hi".to_string()), (1, "ok".to_string())]);
+    }
+
+    #[test]
+    fn apply_render_frame_merges_partial_rows() {
+        let mut state = TerminalState::default();
+        let mut rows = BTreeMap::new();
+        let full = decode_render_frame(&render_frame(
+            true,
+            10,
+            2,
+            &[(0, &["$", " ", "e"]), (1, &["$", " ", "h"])],
+        ))
+        .unwrap();
+        apply_render_frame(&mut state, &mut rows, full);
+        assert_eq!(state.lines, vec!["$ e".to_string(), "$ h".to_string()]);
+        let partial =
+            decode_render_frame(&render_frame(false, 10, 2, &[(1, &["$", " ", "x"])])).unwrap();
+        apply_render_frame(&mut state, &mut rows, partial);
+        assert_eq!(state.lines, vec!["$ e".to_string(), "$ x".to_string()]);
+        assert_eq!(state.frame_count, 2);
+    }
+
+    #[test]
+    fn parse_server_text_reads_created_and_error() {
+        let created =
+            parse_server_text(r#"{"kind":"created","sessionId":"term-1","cols":120,"rows":30}"#);
+        assert_eq!(created.kind, "created");
+        assert_eq!(created.session_id.as_deref(), Some("term-1"));
+        assert_eq!(created.cols, Some(120));
+        assert_eq!(created.rows, Some(30));
+        let error = parse_server_text(r#"{"kind":"error","message":"boom"}"#);
+        assert_eq!(error.kind, "error");
+        assert_eq!(error.message.as_deref(), Some("boom"));
+    }
+
+    #[test]
+    fn ws_url_maps_http_and_https() {
+        assert_eq!(to_ws_url("http://127.0.0.1:3080"), "ws://127.0.0.1:3080/pty");
+        assert_eq!(to_ws_url("https://adlo.example/"), "wss://adlo.example/pty");
+    }
+}
