@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::extensions::ExtensionRegistry;
 use crate::protocol::{base64_encode, encode_line};
 use crate::server::{EngineInfo, ready_message};
 use crate::wire::{CursorKind, EngineMsg, HostMsg, TabSnapshot};
@@ -61,6 +62,7 @@ impl TabModel {
 #[derive(Debug, Default)]
 pub struct EngineState {
     pub tabs: BTreeMap<u64, TabModel>,
+    pub extensions: ExtensionRegistry,
     pub hello_received: bool,
 }
 
@@ -120,6 +122,15 @@ impl EngineState {
                 if self.tabs.remove(&tab_id).is_some() {
                     push_msg(&mut out, &EngineMsg::TabClosed { tab_id });
                 }
+            },
+            HostMsg::ListExtensions { request_id } => {
+                push_msg(
+                    &mut out,
+                    &EngineMsg::ExtensionsState {
+                        request_id: Some(request_id),
+                        extensions: self.extensions.actions(),
+                    },
+                );
             },
             HostMsg::SetZoom { tab_id, factor } => {
                 if let Some(tab) = self.tabs.get_mut(&tab_id) {
@@ -256,6 +267,38 @@ mod tests {
         assert_eq!(decode(&lines[0])["type"], "tab_closed");
         assert_eq!(decode(&lines[0])["tab_id"], 7);
         assert!(state.tabs.is_empty());
+    }
+
+    #[test]
+    fn list_extensions_returns_registered_actions() {
+        let mut state = EngineState::new();
+        let manifest = crate::extensions::ExtensionManifest {
+            id: "ext-1".into(),
+            name: "Ext".into(),
+            version: "1.0.0".into(),
+            permissions: vec!["tabs".into()],
+            action: Some(crate::extensions::ExtensionActionSnapshot {
+                ext_id: "ext-1".into(),
+                name: "Ext".into(),
+                version: "1.0.0".into(),
+                title: "Ext".into(),
+                popup: Some("popup.html".into()),
+                options: None,
+                icon: None,
+                badge_text: String::new(),
+                badge_color: None,
+                badge_text_color: None,
+                enabled: true,
+            }),
+        };
+        assert!(state.extensions.register(manifest));
+        let lines =
+            state.handle_line(r#"{"type":"list_extensions","request_id":12}"#, info()).unwrap();
+        let value = decode(&lines[0]);
+        assert_eq!(value["type"], "extensions_state");
+        assert_eq!(value["request_id"], 12);
+        assert_eq!(value["extensions"][0]["ext_id"], "ext-1");
+        assert_eq!(value["extensions"][0]["popup"], "popup.html");
     }
 
     #[test]

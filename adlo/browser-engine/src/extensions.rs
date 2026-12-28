@@ -31,6 +31,20 @@ pub struct ExtensionManifest {
     pub action: Option<ExtensionActionSnapshot>,
 }
 
+/// Permissions the extension host currently recognizes (MV3 subset).
+pub const KNOWN_PERMISSIONS: &[&str] =
+    &["tabs", "storage", "notifications", "scripting", "activeTab", "alarms"];
+
+/// Validate an extension's requested permissions against the known allowlist.
+pub fn validate_permissions(permissions: &[String]) -> Result<(), String> {
+    for permission in permissions {
+        if !KNOWN_PERMISSIONS.contains(&permission.as_str()) {
+            return Err(format!("unknown extension permission: {permission}"));
+        }
+    }
+    Ok(())
+}
+
 /// In-memory extension registry (MV3 host state comes with the CEF extension
 /// host slice; this owns listing/unregistering snapshots for `EngineMsg::ExtensionsState`).
 #[derive(Debug, Default)]
@@ -45,6 +59,9 @@ impl ExtensionRegistry {
 
     pub fn register(&mut self, manifest: ExtensionManifest) -> bool {
         if manifest.id.trim().is_empty() || self.extensions.contains_key(&manifest.id) {
+            return false;
+        }
+        if validate_permissions(&manifest.permissions).is_err() {
             return false;
         }
         self.extensions.insert(manifest.id.clone(), manifest);
@@ -129,5 +146,16 @@ mod tests {
         assert!(registry.unregister("ext-a"));
         assert!(!registry.unregister("ext-a"));
         assert!(registry.is_empty());
+    }
+
+    #[test]
+    fn registry_rejects_unknown_permissions() {
+        let mut registry = ExtensionRegistry::new();
+        let mut bad = manifest("ext-b");
+        bad.permissions = vec!["<all_urls>".into()];
+        assert!(!registry.register(bad));
+        assert!(registry.is_empty());
+        assert!(validate_permissions(&["tabs".into(), "storage".into()]).is_ok());
+        assert!(validate_permissions(&["bogus".into()]).is_err());
     }
 }
