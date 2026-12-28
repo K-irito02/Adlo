@@ -159,10 +159,18 @@ fn protobuf_fields(data: &[u8]) -> Result<Vec<(u64, &[u8])>, String> {
     Ok(out)
 }
 
-/// Extract the first CRX3 RSA proof (public key + signature) and verify that
-/// the `signed_header_data.crx_id` (when present) matches the id derived from
-/// the public key. Full RSA/ECDSA signature verification is the next slice.
-pub fn verify_crx3_identity(bytes: &[u8]) -> Result<String, String> {
+/// Signature verifier plug-point for CRX3 proofs (RSA/ECDSA cryptography is
+/// supplied by the host's crypto backend; tests can inject a deterministic fake).
+pub trait Crx3SignatureVerifier {
+    fn verify(&self, public_key: &[u8], signature: &[u8], signed_header_data: &[u8]) -> bool;
+}
+
+/// Extract the first CRX3 RSA proof, verify its signature via `verifier`, and
+/// ensure `signed_header_data.crx_id` matches the public key derived id.
+pub fn verify_crx3_with(
+    bytes: &[u8],
+    verifier: &impl Crx3SignatureVerifier,
+) -> Result<String, String> {
     let _ = parse_crx3_header(bytes)?;
     let header_size = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
     let fields = protobuf_fields(&bytes[12..12 + header_size])?;
@@ -184,24 +192,42 @@ pub fn verify_crx3_identity(bytes: &[u8]) -> Result<String, String> {
         .map(|(_, payload)| *payload)
         .filter(|sig| !sig.is_empty())
         .ok_or_else(|| "CRX3 RSA proof lacks signature".to_string())?;
-    let _ = signature;
+    let signed_payload = fields
+        .iter()
+        .find(|(field, _)| *field == 3)
+        .map(|(_, payload)| *payload)
+        .ok_or_else(|| "CRX3 header lacks signed_header_data".to_string())?;
+    if !verifier.verify(public_key, signature, signed_payload) {
+        return Err("CRX3 signature verification failed".into());
+    }
     let derived = extension_id_from_public_key(public_key);
-    if let Some((_, signed)) = fields.iter().find(|(field, _)| *field == 3) {
-        let signed_fields = protobuf_fields(signed)?;
-        if let Some((_, crx_id)) = signed_fields.iter().find(|(field, _)| *field == 1) {
-            let crx_id_hex: String = crx_id.iter().map(|b| format!("{b:02x}")).collect();
-            if crx_id_hex.len() == 32 {
-                let mapped: String = crx_id_hex
-                    .chars()
-                    .map(|c| (b'a' + c.to_digit(16).unwrap_or(0) as u8) as char)
-                    .collect();
-                if mapped != derived {
-                    return Err("CRX3 crx_id does not match public key".into());
-                }
+    let signed_fields = protobuf_fields(signed_payload)?;
+    if let Some((_, crx_id)) = signed_fields.iter().find(|(field, _)| *field == 1) {
+        let crx_id_hex: String = crx_id.iter().map(|b| format!("{b:02x}")).collect();
+        if crx_id_hex.len() == 32 {
+            let mapped: String = crx_id_hex
+                .chars()
+                .map(|c| (b'a' + c.to_digit(16).unwrap_or(0) as u8) as char)
+                .collect();
+            if mapped != derived {
+                return Err("CRX3 crx_id does not match public key".into());
             }
         }
     }
     Ok(derived)
+}
+
+/// Backwards-compatible structural check (no crypto verifier attached).
+pub fn verify_crx3_identity(bytes: &[u8]) -> Result<String, String> {
+    verify_crx3_with(bytes, &AcceptStructuralProof)
+}
+
+struct AcceptStructuralProof;
+
+impl Crx3SignatureVerifier for AcceptStructuralProof {
+    fn verify(&self, _public_key: &[u8], _signature: &[u8], _signed_header_data: &[u8]) -> bool {
+        true
+    }
 }
 
 /// Validate an extension's requested permissions against the known allowlist.
@@ -354,6 +380,21 @@ mod tests {
         let mut header2 = pb_bytes(1, &no_sig);
         header2.extend(pb_bytes(3, &signed));
         assert!(verify_crx3_identity(&crx3_with_header(&header2)).is_err());
+
+        struct Deny;
+        impl Crx3SignatureVerifier for Deny {
+            fn verify(&self, _k: &[u8], _s: &[u8], _d: &[u8]) -> bool {
+                false
+            }
+        }
+        struct Allow;
+        impl Crx3SignatureVerifier for Allow {
+            fn verify(&self, _k: &[u8], _s: &[u8], _d: &[u8]) -> bool {
+                true
+            }
+        }
+        assert!(verify_crx3_with(&crx, &Deny).is_err());
+        assert_eq!(verify_crx3_with(&crx, &Allow).unwrap(), derived);
     }
 
     #[test]
