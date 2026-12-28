@@ -13,9 +13,10 @@ use std::sync::mpsc::Sender;
 
 use cef::rc::Rc as _;
 use cef::{
-    App, BrowserProcessHandler, CefString, CommandLine, ImplApp, ImplBrowserProcessHandler,
-    ImplCommandLine, Settings, WrapApp, WrapBrowserProcessHandler, sys, wrap_app,
-    wrap_browser_process_handler,
+    App, Browser, BrowserProcessHandler, BrowserSettings, CefString, Client, CommandLine, ImplApp,
+    ImplBrowserProcessHandler, ImplClient, ImplCommandLine, Settings, WindowInfo, WrapApp,
+    WrapBrowserProcessHandler, WrapClient, sys, wrap_app, wrap_browser_process_handler,
+    wrap_client,
 };
 
 /// Host-loop wake-ups requested by CEF's message pump.
@@ -65,6 +66,29 @@ impl Drop for CefRuntime {
     fn drop(&mut self) {
         cef::shutdown();
     }
+}
+
+wrap_client! {
+    struct AdloClient {}
+    impl Client {}
+}
+
+/// Create one windowless (OSR) browser synchronously. Must be called on the
+/// CEF UI thread after `CefRuntime::initialize`. Returns `None` when CEF
+/// refuses to create the browser (e.g. runtime not initialized).
+pub fn create_offscreen_browser(url: &str) -> Option<Browser> {
+    let mut window = WindowInfo::default().set_as_windowless(Default::default());
+    window.shared_texture_enabled = 0;
+    let settings = BrowserSettings { windowless_frame_rate: 60, ..Default::default() };
+    let mut client = AdloClient::new();
+    cef::browser_host_create_browser_sync(
+        Some(&window),
+        Some(&mut client),
+        Some(&CefString::from(url)),
+        Some(&settings),
+        None,
+        None,
+    )
 }
 
 wrap_app! {
