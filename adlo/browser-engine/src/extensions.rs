@@ -176,9 +176,9 @@ pub fn verify_crx3_with(
     let fields = protobuf_fields(&bytes[12..12 + header_size])?;
     let proof = fields
         .iter()
-        .find(|(field, _)| *field == 1)
+        .find(|(field, _)| *field == 1 || *field == 2)
         .map(|(_, payload)| *payload)
-        .ok_or_else(|| "CRX3 header has no RSA proof".to_string())?;
+        .ok_or_else(|| "CRX3 header has no RSA/ECDSA proof".to_string())?;
     let proof_fields = protobuf_fields(proof)?;
     let public_key = proof_fields
         .iter()
@@ -235,6 +235,59 @@ impl Crx3SignatureVerifier for RsaPkcs1Sha256Verifier {
         };
         VerifyingKey::<sha2::Sha256>::new(key).verify(signed_header_data, &signature).is_ok()
     }
+}
+
+/// Production ECDSA P-256 SHA-256 verifier for CRX3 `sha256_with_ecdsa` proofs
+/// (public key SPKI DER, ASN.1 DER signature over `signed_header_data`).
+pub struct EcdsaP256Sha256Verifier;
+
+impl Crx3SignatureVerifier for EcdsaP256Sha256Verifier {
+    fn verify(&self, public_key: &[u8], signature: &[u8], signed_header_data: &[u8]) -> bool {
+        use p256::ecdsa::signature::Verifier;
+        use p256::ecdsa::{Signature, VerifyingKey};
+        use p256::pkcs8::DecodePublicKey;
+        let Ok(key) = VerifyingKey::from_public_key_der(public_key) else {
+            return false;
+        };
+        let Ok(signature) = Signature::from_der(signature) else {
+            return false;
+        };
+        key.verify(signed_header_data, &signature).is_ok()
+    }
+}
+
+/// Production CRX3 verifier: accepts either RSA PKCS#1 v1.5 SHA-256 or ECDSA
+/// P-256 SHA-256 proofs.
+pub struct AdloCrx3Verifier;
+
+impl Crx3SignatureVerifier for AdloCrx3Verifier {
+    fn verify(&self, public_key: &[u8], signature: &[u8], signed_header_data: &[u8]) -> bool {
+        RsaPkcs1Sha256Verifier.verify(public_key, signature, signed_header_data)
+            || EcdsaP256Sha256Verifier.verify(public_key, signature, signed_header_data)
+    }
+}
+
+/// Verify a CRX archive with the production RSA/ECDSA verifier and return the
+/// trusted extension id.
+pub fn verify_crx3_production(bytes: &[u8]) -> Result<String, String> {
+    verify_crx3_with(bytes, &AdloCrx3Verifier)
+}
+
+/// Register a verified CRX3 archive's extension id (crypto verification must
+/// succeed before the manifest can be registered).
+pub fn verify_and_register_extension(
+    registry: &mut ExtensionRegistry,
+    bytes: &[u8],
+    manifest: ExtensionManifest,
+) -> Result<String, String> {
+    let id = verify_crx3_production(bytes)?;
+    if manifest.id != id {
+        return Err("manifest id does not match CRX public key id".into());
+    }
+    if !registry.register(manifest) {
+        return Err("extension manifest rejected".into());
+    }
+    Ok(id)
 }
 
 /// Backwards-compatible structural check (no crypto verifier attached).
@@ -403,6 +456,21 @@ mod tests {
 
         // Invalid SPKI/signature must be rejected by the production verifier.
         assert!(!RsaPkcs1Sha256Verifier.verify(b"not-der", b"not-sig", b"data"));
+        assert!(!EcdsaP256Sha256Verifier.verify(b"not-der", b"not-sig", b"data"));
+
+        // ECDSA P-256 positive/negative verification with a deterministic key.
+        {
+            use p256::ecdsa::signature::Signer;
+            use p256::ecdsa::{SigningKey, VerifyingKey};
+            use p256::pkcs8::EncodePublicKey;
+            let signing = SigningKey::from_slice(&[7u8; 32]).unwrap();
+            let verifying = VerifyingKey::from(&signing);
+            let public_key_der = verifying.to_public_key_der().unwrap().as_bytes().to_vec();
+            let payload = b"signed-header-data";
+            let sig: p256::ecdsa::DerSignature = signing.sign(payload);
+            assert!(EcdsaP256Sha256Verifier.verify(&public_key_der, sig.as_bytes(), payload));
+            assert!(!EcdsaP256Sha256Verifier.verify(&public_key_der, sig.as_bytes(), b"tampered"));
+        }
         struct Deny;
         impl Crx3SignatureVerifier for Deny {
             fn verify(&self, _k: &[u8], _s: &[u8], _d: &[u8]) -> bool {
