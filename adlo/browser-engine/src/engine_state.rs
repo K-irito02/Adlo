@@ -758,9 +758,15 @@ mod tests {
         assert_eq!(value["type"], "cdp_ledger_state");
         assert_eq!(value["pending"].as_array().unwrap().len(), 2);
         assert_eq!(value["pending"][1]["typed"], true);
-        let _ = state.handle_line(r#"{"type":"close_tab","tab_id":1}"#, info()).unwrap();
+        let _ = state
+            .handle_line(
+                r#"{"type":"open_tab","tab_id":1,"url":"https://reopen.test/","width_pt":1024,"height_pt":768,"scale":1.5,"focused":true}"#,
+                info(),
+            )
+            .unwrap();
         let lines = state.handle_line(r#"{"type":"cdp_ledger","request_id":10}"#, info()).unwrap();
         assert_eq!(decode(&lines[0])["pending"].as_array().unwrap().len(), 0);
+        let _ = state.handle_line(r#"{"type":"close_tab","tab_id":1}"#, info()).unwrap();
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -810,6 +816,10 @@ mod tests {
     }
 
     fn zip_with_manifest(version: &str) -> Vec<u8> {
+        zip_with_permissions(version, r#"["tabs","storage"]"#)
+    }
+
+    fn zip_with_permissions(version: &str, permissions: &str) -> Vec<u8> {
         use std::io::Write;
         let cursor = std::io::Cursor::new(Vec::new());
         let mut writer = zip::ZipWriter::new(cursor);
@@ -818,7 +828,7 @@ mod tests {
         writer
             .write_all(
                 format!(
-                    r#"{{"manifest_version":3,"name":"Demo Ext","version":"{version}","permissions":["tabs","storage"],"action":{{"default_title":"Demo","default_popup":"popup.html","default_icon":{{"16":"icon16.png"}}}}}}"#
+                    r#"{{"manifest_version":3,"name":"Demo Ext","version":"{version}","permissions":{permissions},"action":{{"default_title":"Demo","default_popup":"popup.html","default_icon":{{"16":"icon16.png"}}}}}}"#
                 )
                 .as_bytes(),
             )
@@ -828,7 +838,15 @@ mod tests {
         writer.finish().unwrap().into_inner()
     }
 
+    fn signed_crx_with_permissions(version: &str, permissions: &str) -> (Vec<u8>, String) {
+        signed_crx_inner(version, permissions)
+    }
+
     fn signed_crx_with_version(version: &str) -> (Vec<u8>, String) {
+        signed_crx_with_permissions(version, r#"["tabs","storage"]"#)
+    }
+
+    fn signed_crx_inner(version: &str, permissions: &str) -> (Vec<u8>, String) {
         use p256::ecdsa::signature::Signer;
         use p256::ecdsa::{SigningKey, VerifyingKey};
         use p256::pkcs8::EncodePublicKey;
@@ -838,7 +856,7 @@ mod tests {
         let public_key_der = verifying.to_public_key_der().unwrap().as_bytes().to_vec();
         let digest = Sha256::digest(&public_key_der);
         let crx_id = &digest[..16];
-        let archive = zip_with_manifest(version);
+        let archive = zip_with_permissions(version, permissions);
         let signed_header_data = {
             let mut out = vec![(1u8 << 3) | 2, crx_id.len() as u8];
             out.extend_from_slice(crx_id);
@@ -908,6 +926,16 @@ mod tests {
         );
         assert!(state.reload_extension_crx(&id, b"not-a-crx", &root).is_err());
         assert_eq!(state.extensions.get(&id).unwrap().version, "1.1.0");
+        let (bad_perm, bad_id) = signed_crx_with_permissions("1.2.0", r#"["bogus_permission"]"#);
+        assert_eq!(bad_id, id);
+        assert!(state.reload_extension_crx(&id, &bad_perm, &root).is_err());
+        assert_eq!(state.extensions.get(&id).unwrap().version, "1.1.0");
+        let unpacked: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join(&id).join("manifest.json")).unwrap())
+                .unwrap();
+        assert_eq!(unpacked["version"], "1.1.0");
+        assert!(!root.join(format!("{id}.staging")).exists());
+        assert!(!root.join(format!("{id}.old")).exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 

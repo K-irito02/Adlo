@@ -1680,6 +1680,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn named_key_codes_map_to_windows_virtual_keys() {
+        assert_eq!(named_key_code("Enter"), 13);
+        assert_eq!(named_key_code("backspace"), 8);
+        assert_eq!(named_key_code("ArrowLeft"), 37);
+        assert_eq!(named_key_code("Space"), 32);
+        assert_eq!(named_key_code("unknown"), 0);
+    }
+
+    #[test]
     fn cef_api_hash_and_args_are_available() {
         assert_ne!(api_hash(), 0);
         assert!(args_constructible());

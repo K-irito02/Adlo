@@ -206,6 +206,27 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    fn ready_message_reports_cef_capabilities_when_enabled() {
+        let EngineMsg::Ready {
+            downloads,
+            extensions,
+            software_frames,
+            tab_lifecycle,
+            permission_sync,
+            ..
+        } = ready_message(EngineInfo { chromium_major: 158, pid: 1 })
+        else {
+            panic!("expected Ready");
+        };
+        let cef = cfg!(feature = "cef");
+        assert_eq!(downloads, cef);
+        assert_eq!(extensions, cef);
+        assert_eq!(software_frames, cef);
+        assert!(tab_lifecycle);
+        assert!(permission_sync);
+    }
+
+    #[test]
     fn hello_returns_ready_with_identity() {
         let info = EngineInfo { chromium_major: 158, pid: 99 };
         let reply = handle_line(r#"{"type":"hello","mach_service":null,"pid":7}"#, info)

@@ -1688,6 +1688,70 @@ mod tests {
     }
 
     #[test]
+    fn apply_select_host_success_switches_to_settings() {
+        let mut state = State::new(None);
+        apply_op_result(
+            &mut state,
+            Op::SelectHost { deps: vec!["cef".into()] },
+            Ok(Snapshot::default()),
+        );
+        assert_eq!(state.screen, Screen::Settings);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn select_host_propagates_http_errors() {
+        let result = transport::run_op(
+            "http://127.0.0.1:9",
+            &Op::SelectHost { deps: vec!["cef".into()] },
+            None,
+        );
+        assert!(result.is_err());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn browser_launch_for_validates_installed_trust_and_files() {
+        let root = std::env::temp_dir().join(format!("adlo-rune-cef-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let version_dir = root.join("env-hosted/cef/installed/158.0.7.77");
+        let engine_dir = version_dir.join("Adlo Browser Engine");
+        std::fs::create_dir_all(&engine_dir).unwrap();
+        for file in
+            ["adlo-browser-engine.exe", "adlo-browser-engine.dll", "chrome_elf.dll", "libcef.dll"]
+        {
+            std::fs::write(engine_dir.join(file), b"x").unwrap();
+        }
+        std::fs::write(root.join("env-hosted/cef/selected.txt"), "158.0.7.77").unwrap();
+        let sha = "a".repeat(64);
+        std::fs::write(version_dir.join("trust"), format!("rule=index sha256={sha}")).unwrap();
+        let mut state = State::new(None);
+        let snapshot = |effective: &str, meets: bool| Snapshot {
+            data_dir: root.display().to_string(),
+            cef: DepSummary {
+                effective: effective.into(),
+                meets_baseline: meets,
+                ..DepSummary::default()
+            },
+            ..Snapshot::default()
+        };
+        state.status = Status::Ready(Box::new(snapshot("host", true)));
+        let (_, launch) = browser_launch_for(&state).expect("valid launch");
+        assert!(launch.unwrap().executable.ends_with("adlo-browser-engine.exe"));
+        state.status = Status::Ready(Box::new(snapshot("system", true)));
+        assert!(browser_launch_for(&state).is_err());
+        state.status = Status::Ready(Box::new(snapshot("host", false)));
+        assert!(browser_launch_for(&state).is_err());
+        state.status = Status::Ready(Box::new(snapshot("host", true)));
+        std::fs::write(version_dir.join("trust"), "rule=evil sha256=zz").unwrap();
+        assert!(browser_launch_for(&state).is_err());
+        std::fs::write(version_dir.join("trust"), format!("rule=index sha256={sha}")).unwrap();
+        std::fs::remove_file(engine_dir.join("libcef.dll")).unwrap();
+        assert!(browser_launch_for(&state).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn wizard_status_reflects_busy_and_error() {
         let mut state = State::new(None);
         let snapshot = Snapshot::default();
