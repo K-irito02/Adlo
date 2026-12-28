@@ -8,16 +8,18 @@
 
 #![allow(dead_code)]
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::Sender;
 
 use cef::rc::Rc as _;
 use cef::{
-    App, Browser, BrowserProcessHandler, BrowserSettings, CefString, Client, CommandLine, ImplApp,
-    ImplBrowserProcessHandler, ImplClient, ImplCommandLine, ImplLifeSpanHandler, ImplLoadHandler,
-    ImplRenderHandler, LifeSpanHandler, LoadHandler, PaintElementType, Rect, RenderHandler,
-    Settings, WindowInfo, WrapApp, WrapBrowserProcessHandler, WrapClient, WrapLifeSpanHandler,
-    WrapLoadHandler, WrapRenderHandler, sys, wrap_app, wrap_browser_process_handler, wrap_client,
+    App, Browser, BrowserHost, BrowserProcessHandler, BrowserSettings, CefString, Client,
+    CommandLine, ImplApp, ImplBrowser, ImplBrowserHost, ImplBrowserProcessHandler, ImplClient,
+    ImplCommandLine, ImplFrame, ImplLifeSpanHandler, ImplLoadHandler, ImplRenderHandler,
+    LifeSpanHandler, LoadHandler, PaintElementType, Rect, RenderHandler, Settings, WindowInfo,
+    WrapApp, WrapBrowserProcessHandler, WrapClient, WrapLifeSpanHandler, WrapLoadHandler,
+    WrapRenderHandler, sys, wrap_app, wrap_browser_process_handler, wrap_client,
     wrap_life_span_handler, wrap_load_handler, wrap_render_handler,
 };
 
@@ -199,6 +201,88 @@ pub fn create_offscreen_browser_with_pump(
 fn discard_pump() -> Sender<Event> {
     let (tx, _rx) = std::sync::mpsc::channel();
     tx
+}
+
+/// Owns the live `tab_id → CEF Browser` mapping and drives real browser hosts.
+/// Must be used on the CEF UI thread.
+#[derive(Default)]
+pub struct CefTabManager {
+    tabs: HashMap<u64, Browser>,
+}
+
+impl CefTabManager {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn len(&self) -> usize {
+        self.tabs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.tabs.is_empty()
+    }
+
+    /// Create a windowless browser for `tab_id` and remember it.
+    pub fn open_tab(
+        &mut self,
+        tab_id: u64,
+        url: &str,
+        pump: Option<Sender<Event>>,
+    ) -> Option<&Browser> {
+        let browser = create_offscreen_browser_with_pump(url, pump, tab_id)?;
+        if let Some(host) = browser.host() {
+            host.was_hidden(1);
+        }
+        self.tabs.insert(tab_id, browser);
+        self.tabs.get(&tab_id)
+    }
+
+    /// Register an externally created browser (e.g. synchronous creation path).
+    pub fn insert(&mut self, tab_id: u64, browser: Browser) {
+        self.tabs.insert(tab_id, browser);
+    }
+
+    pub fn host(&self, tab_id: u64) -> Option<BrowserHost> {
+        self.tabs.get(&tab_id).and_then(|browser| browser.host())
+    }
+
+    pub fn navigate(&self, tab_id: u64, url: &str) -> bool {
+        let Some(browser) = self.tabs.get(&tab_id) else {
+            return false;
+        };
+        let Some(frame) = browser.main_frame() else {
+            return false;
+        };
+        frame.load_url(Some(&CefString::from(url)));
+        true
+    }
+
+    pub fn resize(&self, tab_id: u64) -> bool {
+        let Some(host) = self.host(tab_id) else {
+            return false;
+        };
+        host.was_resized();
+        true
+    }
+
+    pub fn set_focus(&self, tab_id: u64, focused: bool) -> bool {
+        let Some(host) = self.host(tab_id) else {
+            return false;
+        };
+        host.set_focus(i32::from(focused));
+        true
+    }
+
+    pub fn close_tab(&mut self, tab_id: u64) -> bool {
+        let Some(browser) = self.tabs.remove(&tab_id) else {
+            return false;
+        };
+        if let Some(host) = browser.host() {
+            host.close_browser(1);
+        }
+        true
+    }
 }
 
 wrap_app! {
