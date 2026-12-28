@@ -217,6 +217,26 @@ pub fn verify_crx3_with(
     Ok(derived)
 }
 
+/// Production RSA verifier for CRX3 `sha256_with_rsa` proofs (RSASSA-PKCS1-v1_5
+/// with SHA-256 over `signed_header_data`, public key as X.509 SPKI DER).
+pub struct RsaPkcs1Sha256Verifier;
+
+impl Crx3SignatureVerifier for RsaPkcs1Sha256Verifier {
+    fn verify(&self, public_key: &[u8], signature: &[u8], signed_header_data: &[u8]) -> bool {
+        use rsa::RsaPublicKey;
+        use rsa::pkcs1v15::{Signature, VerifyingKey};
+        use rsa::pkcs8::DecodePublicKey;
+        use rsa::signature::Verifier;
+        let Ok(key) = RsaPublicKey::from_public_key_der(public_key) else {
+            return false;
+        };
+        let Ok(signature) = Signature::try_from(signature) else {
+            return false;
+        };
+        VerifyingKey::<sha2::Sha256>::new(key).verify(signed_header_data, &signature).is_ok()
+    }
+}
+
 /// Backwards-compatible structural check (no crypto verifier attached).
 pub fn verify_crx3_identity(bytes: &[u8]) -> Result<String, String> {
     verify_crx3_with(bytes, &AcceptStructuralProof)
@@ -381,6 +401,8 @@ mod tests {
         header2.extend(pb_bytes(3, &signed));
         assert!(verify_crx3_identity(&crx3_with_header(&header2)).is_err());
 
+        // Invalid SPKI/signature must be rejected by the production verifier.
+        assert!(!RsaPkcs1Sha256Verifier.verify(b"not-der", b"not-sig", b"data"));
         struct Deny;
         impl Crx3SignatureVerifier for Deny {
             fn verify(&self, _k: &[u8], _s: &[u8], _d: &[u8]) -> bool {
