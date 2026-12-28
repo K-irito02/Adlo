@@ -6,15 +6,17 @@
 //! Browser/tab creation and OSR frame/input handlers are wired in the next
 //! slice; this module establishes the real `cef::initialize` path.
 
-#![allow(dead_code)]
+#![allow(dead_code, unsafe_code)]
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use crate::engine_state::{EngineState, TabEvent};
+use crate::protocol::{base64_encode, encode_line};
 use crate::server::EngineInfo;
-use crate::wire::HostMsg;
+use crate::wire::{EngineMsg, HostMsg};
 
 use cef::rc::Rc as _;
 use cef::{
@@ -31,11 +33,12 @@ use cef::{
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Pump(i64),
-    /// OSR paint callback arrived (width/height of the BGRA buffer).
+    /// OSR paint callback arrived with a copied BGRA buffer.
     Frame {
         tab_id: u64,
         width: i32,
         height: i32,
+        pixels: Arc<Vec<u8>>,
     },
     /// Main-frame loading state changed (`is_loading`).
     Loading {
@@ -109,11 +112,26 @@ wrap_render_handler! {
             _browser: Option<&mut Browser>,
             _type_: PaintElementType,
             _dirty: Option<&[Rect]>,
-            _buffer: *const u8,
+            buffer: *const u8,
             width: i32,
             height: i32,
         ) {
-            let _ = self.pump.send(Event::Frame { tab_id: self.tab_id, width, height });
+            if buffer.is_null() || width <= 0 || height <= 0 {
+                return;
+            }
+            let Some(len) = (width as usize)
+                .checked_mul(height as usize)
+                .and_then(|n| n.checked_mul(4))
+            else {
+                return;
+            };
+            let pixels = unsafe { std::slice::from_raw_parts(buffer, len) }.to_vec();
+            let _ = self.pump.send(Event::Frame {
+                tab_id: self.tab_id,
+                width,
+                height,
+                pixels: Arc::new(pixels),
+            });
         }
     }
 }
@@ -296,12 +314,19 @@ pub struct CefSession {
     tabs: CefTabManager,
     pump_tx: Sender<Event>,
     pump_rx: Receiver<Event>,
+    next_frame_id: u64,
 }
 
 impl CefSession {
     pub fn new() -> Self {
         let (pump_tx, pump_rx) = mpsc::channel();
-        Self { state: EngineState::new(), tabs: CefTabManager::new(), pump_tx, pump_rx }
+        Self {
+            state: EngineState::new(),
+            tabs: CefTabManager::new(),
+            pump_tx,
+            pump_rx,
+            next_frame_id: 0,
+        }
     }
 
     /// Parse one wire line, drive real CEF commands, and return outbound lines
@@ -341,7 +366,21 @@ impl CefSession {
                 Event::Closed { tab_id } => {
                     out.extend(self.state.apply_tab_event(tab_id, TabEvent::Closed));
                 },
-                Event::Pump(_) | Event::Frame { .. } => {},
+                Event::Frame { tab_id, width, height, pixels } => {
+                    self.next_frame_id = self.next_frame_id.saturating_add(1);
+                    let msg = EngineMsg::CpuFrame {
+                        tab_id,
+                        frame_id: self.next_frame_id,
+                        width: width.max(0) as u32,
+                        height: height.max(0) as u32,
+                        bgra_b64: base64_encode(&pixels),
+                        downscaled: false,
+                    };
+                    if let Ok(line) = encode_line(&msg) {
+                        out.push(line);
+                    }
+                },
+                Event::Pump(_) => {},
             }
         }
         out
