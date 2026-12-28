@@ -5,6 +5,8 @@
 //! OSR host loop are ported from OpenCode's MIT `apps/browser-engine` in the
 //! next slice (see `NOTICE.md`).
 
+#[cfg(feature = "cef")]
+mod cef_runtime;
 mod extensions;
 #[allow(dead_code)]
 mod protocol;
@@ -60,6 +62,13 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--describe") {
         println!("{}", describe_json());
+        return;
+    }
+    #[cfg(feature = "cef")]
+    if args.iter().any(|arg| arg == "--cef-selftest") {
+        let hash = cef_runtime::api_hash();
+        let args_ok = cef_runtime::args_constructible();
+        println!("{}", serde_json::json!({ "cef_api_hash": hash, "args_ok": args_ok }));
         return;
     }
     if let Some(pos) = args.iter().position(|arg| arg == "--verify-stage") {
