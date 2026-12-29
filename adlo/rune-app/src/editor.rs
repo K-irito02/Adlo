@@ -379,6 +379,115 @@ pub fn describe_audio(ext: &str, bytes: &[u8]) -> String {
     format!("{} 音频 · {} 字节（内联播放待后续切片）", ext.to_ascii_uppercase(), bytes.len())
 }
 
+fn xml_text_fragments(xml: &str) -> String {
+    let mut out = String::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find('<') {
+        let before = &rest[..start];
+        if !before.trim().is_empty() && !before.contains("<?") {
+            out.push_str(&decode_xml_entities(before));
+        }
+        let Some(end) = rest[start..].find('>') else {
+            break;
+        };
+        let tag = &rest[start + 1..start + end];
+        if tag.starts_with("/w:p") || tag.starts_with("/a:p") {
+            out.push('\n');
+        }
+        rest = &rest[start + end + 1..];
+    }
+    if !rest.trim().is_empty() {
+        out.push_str(&decode_xml_entities(rest));
+    }
+    out.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" / ")
+}
+
+fn decode_xml_entities(text: &str) -> String {
+    text.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+}
+
+fn truncate_chars(text: &str, max: usize) -> String {
+    let mut out: String = text.chars().take(max).collect();
+    if text.chars().count() > max {
+        out.push('…');
+    }
+    out
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn describe_office(ext: &str, bytes: &[u8]) -> String {
+    use std::io::{Cursor, Read};
+
+    let Ok(archive) = zip::ZipArchive::new(Cursor::new(bytes)) else {
+        return "Office 文档（无法读取压缩包）".to_string();
+    };
+    let mut archive = archive;
+    let mut read_entry = |name: &str| -> Option<String> {
+        let mut file = archive.by_name(name).ok()?;
+        let mut text = String::new();
+        file.read_to_string(&mut text).ok()?;
+        Some(text)
+    };
+    match ext {
+        "docx" | "doc" => match read_entry("word/document.xml") {
+            Some(xml) => {
+                let text = xml_text_fragments(&xml);
+                if text.is_empty() {
+                    "Word 文档（无正文文本）".to_string()
+                } else {
+                    format!("Word 文档：{}", truncate_chars(&text, 400))
+                }
+            },
+            None => "Word 文档（缺少 word/document.xml）".to_string(),
+        },
+        "xlsx" | "xls" => {
+            let mut strings = Vec::new();
+            for name in ["xl/sharedStrings.xml", "xl/worksheets/sheet1.xml"] {
+                if let Some(xml) = read_entry(name) {
+                    let text = xml_text_fragments(&xml);
+                    if !text.is_empty() {
+                        strings.push(text);
+                    }
+                }
+            }
+            if strings.is_empty() {
+                "Excel 表格（无可读文本）".to_string()
+            } else {
+                format!("Excel 表格：{}", truncate_chars(&strings.join(" / "), 400))
+            }
+        },
+        "pptx" | "ppt" => {
+            let mut slides = Vec::new();
+            for index in 1..=8 {
+                let name = format!("ppt/slides/slide{index}.xml");
+                if let Some(xml) = read_entry(&name) {
+                    slides.push(xml_text_fragments(&xml));
+                }
+            }
+            slides.retain(|text| !text.is_empty());
+            if slides.is_empty() {
+                "PowerPoint 演示（无可读文本）".to_string()
+            } else {
+                format!(
+                    "PowerPoint 演示（{} 页）：{}",
+                    slides.len(),
+                    truncate_chars(&slides.join(" / "), 400)
+                )
+            }
+        },
+        _ => "Office 文档（不支持的内容提取）".to_string(),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn describe_office(_ext: &str, _bytes: &[u8]) -> String {
+    "Office 文档（浏览器模式暂不支持内容解析）".to_string()
+}
+
 pub fn decode_media_preview(relative_path: &str, content_type: &str, bytes: &[u8]) -> MediaPreview {
     let kind = media_kind_for(relative_path).unwrap_or("binary").to_string();
     let mut preview = MediaPreview {
@@ -432,6 +541,8 @@ pub fn decode_media_preview(relative_path: &str, content_type: &str, bytes: &[u8
         preview.note = Some(describe_pdf(bytes));
     } else if kind == "audio" {
         preview.note = Some(describe_audio(&ext, bytes));
+    } else if kind == "office" {
+        preview.note = Some(describe_office(&ext, bytes));
     } else {
         preview.note = Some(format!("{kind} 媒体元数据（内联渲染待后续切片）"));
     }
@@ -964,6 +1075,33 @@ mod tests {
         let preview = decode_media_preview("docs/spec.pdf", "application/pdf", pdf);
         assert_eq!(preview.kind, "pdf");
         assert!(preview.note.unwrap_or_default().contains("PDF 1.7"));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn office_docx_extracts_paragraph_text() {
+        use std::io::{Cursor, Write};
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut cursor);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            writer.start_file("word/document.xml", options).unwrap();
+            writer
+                .write_all(
+                    br#"<?xml version="1.0"?><w:document><w:body><w:p><w:r><w:t>Hello</w:t></w:r><w:r><w:t> &amp; World</w:t></w:r></w:p><w:p><w:r><w:t>Second</w:t></w:r></w:p></w:body></w:document>"#,
+                )
+                .unwrap();
+            writer.finish().unwrap();
+        }
+        let bytes = cursor.into_inner();
+        let summary = describe_office("docx", &bytes);
+        assert!(summary.contains("Hello & World"), "{summary}");
+        assert!(summary.contains("Second"), "{summary}");
+        let preview = decode_media_preview("docs/report.docx", "application/octet-stream", &bytes);
+        assert_eq!(preview.kind, "office");
+        assert!(preview.note.unwrap_or_default().contains("Word 文档"));
+        assert!(describe_office("docx", b"not a zip").contains("无法读取"));
     }
 
     #[test]
