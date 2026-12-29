@@ -164,6 +164,7 @@ pub struct BrowserState {
     pub cdp_events: usize,
     pub cdp_request_id: u64,
     pub cdp_last: Option<String>,
+    pub screenshot: Option<Pixels>,
     pub error: Option<String>,
     pub generation: u64,
 }
@@ -410,6 +411,19 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
                 .or_else(|| value.get("error"))
                 .map(|v| v.to_string())
                 .unwrap_or_default();
+            if ok {
+                let data = value
+                    .pointer("/result/result/data")
+                    .or_else(|| value.pointer("/result/data"))
+                    .and_then(|v| v.as_str())
+                    .filter(|data| !data.is_empty());
+                if let Some(data) = data
+                    && let Ok(bytes) = base64_decode(data)
+                    && let Some((width, height, rgba)) = rune::image::png_rgba_bytes(&bytes)
+                {
+                    state.screenshot = Some(Pixels::from_rgba(width, height, rgba));
+                }
+            }
             let summary = format!("cdp #{request_id} ok={ok}: {result}");
             state.cdp_last = Some(summary);
             state.cdp_pending = state.cdp_pending.saturating_sub(1);
@@ -908,6 +922,21 @@ mod native {
             }
         }
 
+        pub fn capture_screenshot(&self) {
+            self.cdp_call(
+                "Page.captureScreenshot".to_string(),
+                serde_json::json!({ "format": "png" }),
+            );
+        }
+
+        pub fn clear_screenshot(&self) {
+            if let Ok(mut state) = self.state.lock() {
+                state.screenshot = None;
+                state.generation = state.generation.saturating_add(1);
+            }
+            (self.waker)();
+        }
+
         pub fn refresh_cdp_ledger(&self) {
             let request_id = match self.state.lock() {
                 Ok(mut state) => {
@@ -1065,6 +1094,10 @@ impl BrowserClient {
     pub fn cdp_call(&self, _method: String, _params: serde_json::Value) {}
 
     pub fn refresh_cdp_ledger(&self) {}
+
+    pub fn capture_screenshot(&self) {}
+
+    pub fn clear_screenshot(&self) {}
 }
 
 #[cfg(test)]
@@ -1184,6 +1217,46 @@ mod tests {
         );
         assert_eq!(state.cdp_pending, 1);
         assert_eq!(state.cdp_events, 1);
+    }
+
+    #[test]
+    fn cdp_screenshot_response_decodes_png_pixels() {
+        fn base64_encode(bytes: &[u8]) -> String {
+            const TABLE: &[u8; 64] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            let mut out = String::new();
+            for chunk in bytes.chunks(3) {
+                let b0 = chunk[0] as u32;
+                let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+                let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+                let n = (b0 << 16) | (b1 << 8) | b2;
+                out.push(TABLE[((n >> 18) & 63) as usize] as char);
+                out.push(TABLE[((n >> 12) & 63) as usize] as char);
+                out.push(if chunk.len() > 1 {
+                    TABLE[((n >> 6) & 63) as usize] as char
+                } else {
+                    '='
+                });
+                out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+            }
+            out
+        }
+        let png = rune::image::encode_png_rgba8(2, 1, &[255, 0, 0, 255, 0, 255, 0, 255])
+            .expect("png fixture");
+        let line = serde_json::json!({
+            "type": "cdp_response",
+            "tab_id": 1,
+            "request_id": 9,
+            "ok": true,
+            "result": { "result": { "data": base64_encode(&png) } },
+        })
+        .to_string();
+        let mut state = BrowserState::default();
+        apply_engine_line(&mut state, &line);
+        let pixels = state.screenshot.as_ref().expect("screenshot pixels");
+        let (width, height, rgba) = pixels.to_rgba().expect("rgba pixels");
+        assert_eq!((width, height), (2, 1));
+        assert_eq!(rgba.len(), 8);
     }
 
     #[test]

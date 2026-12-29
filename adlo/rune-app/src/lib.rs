@@ -1200,6 +1200,17 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
                                 .on_press(bookmark_current),
                         )
                         .child(
+                            text("截图")
+                                .key(k("browser-screenshot"))
+                                .font(type_::LABEL)
+                                .color(t.accent)
+                                .on_press(|state: &mut State| {
+                                    if let Some(client) = &state.browser {
+                                        client.capture_screenshot();
+                                    }
+                                }),
+                        )
+                        .child(
                             text("清空历史")
                                 .key(k("browser-clear-history"))
                                 .font(type_::LABEL)
@@ -1341,6 +1352,47 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
                 .key(k("browser-texture"))
                 .font(type_::LABEL)
                 .color(t.text_secondary),
+        );
+    }
+    if let Some(pixels) = &bs.screenshot {
+        content = content.child(
+            col()
+                .key(k("browser-screenshot-panel"))
+                .w_full()
+                .gap(4.0)
+                .child(
+                    row()
+                        .key(k("browser-screenshot-header"))
+                        .w_full()
+                        .center_y()
+                        .gap(6.0)
+                        .child(
+                            raw_text("页面截图")
+                                .key(k("browser-screenshot-title"))
+                                .font(type_::LABEL)
+                                .color(t.text)
+                                .grow(1.0),
+                        )
+                        .child(
+                            text("关闭")
+                                .key(k("browser-screenshot-clear"))
+                                .font(type_::LABEL)
+                                .color(t.text_secondary)
+                                .on_press(|state: &mut State| {
+                                    if let Some(client) = &state.browser {
+                                        client.clear_screenshot();
+                                    }
+                                }),
+                        ),
+                )
+                .child(
+                    el().key(k("browser-screenshot-image"))
+                        .w_full()
+                        .h(220.0)
+                        .radius(6.0)
+                        .clip_rounded(6.0)
+                        .pixels_fit(pixels, SurfaceFit::Fit),
+                ),
         );
     }
     let skip = bs.events.len().saturating_sub(4);
@@ -2734,6 +2786,7 @@ fn scene_browser(state: &mut State) {
         active_tab_id: 1,
         next_tab_id: 2,
         favicon: Some("data:image/png;base64,AA==".to_string()),
+        screenshot: Some(rune::Pixels::from_rgba(1, 1, vec![10, 20, 30, 255])),
         last_shared_texture: Some("tex-demo".to_string()),
         events: vec!["扩展 popup：abcdefghijklmnopabcdefghijklmnop → popup.html".to_string()],
         downloads: vec![DownloadEntry {
@@ -2878,6 +2931,11 @@ mod tests {
             "browser-cdp-last",
             "browser-favicon-row",
             "browser-favicon",
+            "browser-screenshot",
+            "browser-screenshot-panel",
+            "browser-screenshot-title",
+            "browser-screenshot-clear",
+            "browser-screenshot-image",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing browser key {key}");
         }
