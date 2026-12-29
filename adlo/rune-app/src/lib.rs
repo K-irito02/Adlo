@@ -2013,6 +2013,14 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
     content
 }
 
+/// Resolve the workspace directory a dropped file/folder should open.
+fn dropped_workspace_path(paths: &[std::path::PathBuf]) -> Option<String> {
+    let first = paths.first()?;
+    let directory = if first.is_dir() { first.clone() } else { first.parent()?.to_path_buf() };
+    let rendered = directory.to_string_lossy().into_owned();
+    if rendered.trim().is_empty() { None } else { Some(rendered) }
+}
+
 fn view(state: &State, cx: &mut Cx<State>) -> El {
     let t = Theme::for_mode(state.theme_mode, cx.system_dark());
     let dark = t.dark;
@@ -2029,7 +2037,12 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         .child(titlebar(state, &t, lang, insets))
         .child(el().key("titlebar-border").w_full().h(1.0).fill(t.border))
         .child(shell_body(state, &t, lang, dark))
-        .child(status_bar(state, &t, lang));
+        .child(status_bar(state, &t, lang))
+        .on_drop_files(|state: &mut State, files: &[std::path::PathBuf], _tx: &mut Tx| {
+            if let Some(workspace_path) = dropped_workspace_path(files) {
+                request_workspace_op(state, WorkspaceOp::Open { workspace_path, create: false });
+            }
+        });
     if state.shell.hamburger_open {
         root = root.child(hamburger_menu(state, &t, lang));
     }
@@ -3661,6 +3674,20 @@ mod tests {
         );
         assert!(state.editor.diff.preview.is_some());
         assert_eq!(state.shell.active_center_kind(), CenterTabKind::Diff);
+    }
+
+    #[test]
+    fn dropped_workspace_path_resolves_folder_or_parent_directory() {
+        let root = std::env::temp_dir().join(format!("adlo-rune-drop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("demo.txt");
+        std::fs::write(&file, "x").unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        assert_eq!(dropped_workspace_path(std::slice::from_ref(&root)), Some(root_text.clone()));
+        assert_eq!(dropped_workspace_path(std::slice::from_ref(&file)), Some(root_text));
+        assert_eq!(dropped_workspace_path(&[]), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
