@@ -82,7 +82,7 @@ describe("check-plugin-kernel-standalone static rules", () => {
   });
 
   it("flags a path dependency that escapes adlo/crates", () => {
-    const plugin = GOOD_PLUGIN.replace('path = "../errors"', 'path = "../../../src-tauri"');
+    const plugin = GOOD_PLUGIN.replace('path = "../errors"', 'path = "../../../resources"');
     withManifests(plugin, GOOD_ERRORS, (dirs) => {
       const problems = checkStatic(dirs);
       assert.ok(

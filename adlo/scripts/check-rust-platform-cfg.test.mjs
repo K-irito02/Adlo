@@ -34,7 +34,7 @@ describe("check-rust-platform-cfg", () => {
       "",
       "fn helper() {}",
     ].join("\n");
-    const violations = scanRustSource("adlo/src-tauri/src/sample.rs", source);
+    const violations = scanRustSource("adlo/rune-app/src/sample.rs", source);
     assert.equal(violations.length, 1);
     assert.equal(violations[0].name, "helper");
     assert.equal(violations[0].line, 6);
@@ -84,7 +84,7 @@ describe("check-rust-platform-cfg", () => {
       "}",
       "fn helper(s: String) -> usize { s.len() }",
     ].join("\n");
-    const violations = scanRustSource("adlo/src-tauri/src/sample.rs", source);
+    const violations = scanRustSource("adlo/rune-app/src/sample.rs", source);
     assert.equal(violations.length, 1);
     assert.equal(violations[0].name, "helper");
   });
@@ -98,7 +98,7 @@ describe("check-rust-platform-cfg", () => {
       "}",
       "fn helper() {}",
     ].join("\n");
-    const violations = scanRustSource("adlo/src-tauri/src/sample.rs", source);
+    const violations = scanRustSource("adlo/rune-app/src/sample.rs", source);
     assert.equal(violations.length, 1);
     assert.equal(violations[0].name, "helper");
   });
@@ -116,7 +116,7 @@ describe("check-rust-platform-cfg", () => {
       "fn gated() {}",
       "fn helper() {}",
     ].join("\n");
-    assert.deepEqual(scanRustSource("adlo/src-tauri/src/sample.rs", source), []);
+    assert.deepEqual(scanRustSource("adlo/rune-app/src/sample.rs", source), []);
   });
 
   it("skips public functions", () => {
@@ -125,6 +125,6 @@ describe("check-rust-platform-cfg", () => {
       "mod imp { fn run() { public_helper(); } }",
       "pub fn public_helper() {}",
     ].join("\n");
-    assert.deepEqual(scanRustSource("adlo/src-tauri/src/sample.rs", source), []);
+    assert.deepEqual(scanRustSource("adlo/rune-app/src/sample.rs", source), []);
   });
 });

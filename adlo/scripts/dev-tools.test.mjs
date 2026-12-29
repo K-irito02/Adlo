@@ -21,7 +21,7 @@ import {
 import { parseArgs as parseServeArgs } from "./serve-adl-server.mjs";
 
 test("safeSnapshotName keeps paths readable but filesystem-safe", () => {
-  assert.equal(safeSnapshotName("adlo/frontend/src/a.ts"), "adlo_frontend_src_a.ts");
+  assert.equal(safeSnapshotName("adlo/scripts/a.mjs"), "adlo_scripts_a.mjs");
   assert.equal(safeSnapshotName("docs/a:b*c?.md"), "docs_a_b_c_.md");
   assert.equal(safeSnapshotName("C:\\x\\y.rs"), "C__x_y.rs");
 });
@@ -119,9 +119,9 @@ test("review-snapshot excludes docs by default but keeps code and config", () =>
     assert.equal(isDocsArtifact(file), true, file);
   }
   for (const file of [
-    "adlo/frontend/src/a.ts",
+    "adlo/rune-app/src/a.rs",
     "adlo/crates/workspace/src/fs.rs",
-    "adlo/frontend/src/styles/a.css",
+    "adlo/scripts/a.mjs",
     "adlo/package.json",
   ]) {
     assert.equal(isDocsArtifact(file), false, file);
@@ -142,9 +142,8 @@ test("check-rust identifies Rust paths only", () => {
     assert.equal(isRustPath(file), true, file);
   }
   for (const file of [
-    "adlo/src-tauri/src/main.rs",
-    "adlo/frontend/src/app/App.tsx",
     "adlo/scripts/dev-port.mjs",
+    "adlo/resources/env-baseline.json",
     "docs/architecture/x.md",
     "GLOSSARY.md",
   ]) {
@@ -156,13 +155,13 @@ test("affectedCrateDirs extracts only crate directories", () => {
   assert.deepEqual(
     affectedCrateDirs([
       "adlo/crates/download-source/src/lib.rs",
-      "adlo/frontend/src/app/App.tsx",
+      "adlo/scripts/dev-port.mjs",
       "adlo/Cargo.lock",
     ]),
     ["crates/download-source"],
   );
   assert.deepEqual(
-    affectedCrateDirs(["adlo/src-tauri/src/main.rs", "adlo/src-tauri/tauri.conf.json"]),
+    affectedCrateDirs(["adlo/scripts/dev-port.mjs", "adlo/resources/env-baseline.json"]),
     [],
   );
   assert.deepEqual(affectedCrateDirs(["adlo/Cargo.toml"]), []);
@@ -282,12 +281,12 @@ test("check-rust scopes affected-crate unit tests", () => {
     ["test", "--workspace", "--lib"],
     ["test", "-p", "adlo-browser-engine", "--bins"],
   ]);
-  assert.deepEqual(testCommands(["adlo/src-tauri/src/commands/browser.rs"]), [
+  assert.deepEqual(testCommands(["adlo/scripts/dev-port.mjs"]), [
     ["test", "--workspace", "--lib"],
   ]);
   assert.deepEqual(
     testCommands([
-      "adlo/src-tauri/src/commands/browser.rs",
+      "adlo/scripts/dev-port.mjs",
       "adlo/crates/download-source/src/lib.rs",
     ]),
     [["test", "-p", "adl-download-source", "--lib"]],

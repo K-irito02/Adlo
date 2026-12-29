@@ -320,6 +320,34 @@ fn environment_view(state: &State, snapshot: Option<&Snapshot>, t: &Theme, lang:
                     }),
             ),
     );
+    let unmet = deps.len().saturating_sub(ready_count);
+    if snapshot.is_some() && unmet > 0 {
+        view = view.child(
+            row()
+                .key("env-wizard-resume-row")
+                .w_full()
+                .center_y()
+                .gap(8.0)
+                .child(
+                    raw_text(format!("首启准备仍有 {unmet} 项未就绪"))
+                        .key("env-wizard-resume-banner")
+                        .font(type_::LABEL)
+                        .color(t.warning)
+                        .grow(1.0),
+                )
+                .child(
+                    raw_text("继续准备")
+                        .key("env-wizard-resume")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(|state: &mut State, _tx: &mut rune::Tx| {
+                            state.shell.wizard_open = true;
+                        }),
+                ),
+        );
+    }
     for (dep, label_key, modes, installable) in deps {
         let summary = snapshot.map(|snap| snap.dep(dep).clone()).unwrap_or_default();
         let mut dep_card =

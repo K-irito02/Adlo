@@ -4011,6 +4011,9 @@ mod tests {
             "env-dsh-status",
             "env-opencode-status",
             "env-diagnostics-note",
+            "env-wizard-resume-row",
+            "env-wizard-resume-banner",
+            "env-wizard-resume",
             "settings-env-refresh",
             "settings-env-reset-defaults",
             "env-dep-node",
@@ -4033,6 +4036,10 @@ mod tests {
         ] {
             assert!(by_key(&tree, key).is_some(), "missing env key {key}");
         }
+        assert!(!rt.state.shell.wizard_open);
+        rt.click("env-wizard-resume");
+        rt.frame(0.0);
+        assert!(rt.state.shell.wizard_open);
     }
 
     #[test]
