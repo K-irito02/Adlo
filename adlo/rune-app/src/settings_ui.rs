@@ -71,12 +71,173 @@ pub fn group_content(
         SettingsGroup::Dsh => harness_view(state, SettingsGroup::Dsh, t, lang),
         SettingsGroup::Opencode => harness_view(state, SettingsGroup::Opencode, t, lang),
         SettingsGroup::About => about_view(t, lang),
-        SettingsGroup::Browser => placeholder("settings-browser-placeholder", lang, t),
-        SettingsGroup::OpenMethod => placeholder("settings-open-method-placeholder", lang, t),
-        SettingsGroup::Terminal => placeholder("settings-terminal-placeholder", lang, t),
-        SettingsGroup::Network => placeholder("settings-network-placeholder", lang, t),
+        SettingsGroup::Browser => browser_view(state, t, lang),
+        SettingsGroup::OpenMethod => open_method_view(t, lang),
+        SettingsGroup::Terminal => terminal_group_view(state, t, lang),
+        SettingsGroup::Network => network_view(state, t, lang),
         SettingsGroup::Environment => placeholder("settings-environment-placeholder", lang, t),
     }
+}
+
+fn browser_view(state: &State, t: &Theme, lang: Lang) -> El {
+    let cef = state.snapshot().map(|snap| snap.cef.clone()).unwrap_or_default();
+    col()
+        .key("settings-browser")
+        .w_full()
+        .gap(6.0)
+        .child(heading(label(lang, "settingsBrowser"), t))
+        .child(
+            raw_text(format!("{}: {}", label(lang, "environmentDepCef"), cef.display_line()))
+                .key("settings-browser-cef")
+                .font(type_::LABEL)
+                .color(if cef.is_host_ready() { t.success } else { t.text_secondary }),
+        )
+        .child(
+            raw_text(label(lang, "refresh"))
+                .key("settings-browser-refresh")
+                .role("button")
+                .focusable(true)
+                .font(type_::LABEL)
+                .color(t.accent)
+                .on_press(|state: &mut State| crate::request_probe(state, false)),
+        )
+}
+
+fn open_method_view(t: &Theme, lang: Lang) -> El {
+    col()
+        .key("settings-open-method")
+        .w_full()
+        .gap(6.0)
+        .child(heading(label(lang, "settingsOpenMethod"), t))
+        .child(note(label(lang, "settingsAgentDesktopOnlyHint"), t))
+        .child(
+            raw_text(label(lang, "quickSkillsComingSoon"))
+                .key("settings-open-method-placeholder")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
+}
+
+fn terminal_group_view(state: &State, t: &Theme, lang: Lang) -> El {
+    let mut shells = row()
+        .key("settings-terminal-shells")
+        .w_full()
+        .center_y()
+        .gap(6.0)
+        .child(note(label(lang, "settingsTerminal"), t));
+    for (shell, label_text) in [
+        ("default", "Default"),
+        ("powershell", "PowerShell"),
+        ("cmd", "cmd"),
+        ("bash", "Bash"),
+        ("wsl", "WSL"),
+    ] {
+        let active = state.terminals.shell == shell;
+        shells = shells.child(choice_button(
+            format!("settings-terminal-shell-{shell}"),
+            label_text.to_string(),
+            active,
+            t,
+            move |state, _tx| state.terminals.shell = shell.to_string(),
+        ));
+    }
+    let layout = state.terminals.layout;
+    col()
+        .key("settings-terminal")
+        .w_full()
+        .gap(8.0)
+        .child(heading(label(lang, "settingsTerminal"), t))
+        .child(shells)
+        .child(
+            row()
+                .key("settings-terminal-layout")
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(note(label(lang, "terminalLayoutModeLabel"), t))
+                .child(
+                    raw_text(label(lang, "terminalLayoutModeLabel"))
+                        .key("settings-terminal-layout-single")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(if layout == crate::terminal_ui::TerminalLayout::Single {
+                            t.accent
+                        } else {
+                            t.text_secondary
+                        })
+                        .on_press(|state: &mut State| {
+                            state.terminals.layout = crate::terminal_ui::TerminalLayout::Single
+                        }),
+                )
+                .child(
+                    raw_text(label(lang, "terminalSplitRight"))
+                        .key("settings-terminal-layout-split-v")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(if layout == crate::terminal_ui::TerminalLayout::SplitV {
+                            t.accent
+                        } else {
+                            t.text_secondary
+                        })
+                        .on_press(|state: &mut State| {
+                            state.terminals.layout = crate::terminal_ui::TerminalLayout::SplitV
+                        }),
+                )
+                .child(
+                    raw_text(label(lang, "terminalSplitDown"))
+                        .key("settings-terminal-layout-split-h")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(if layout == crate::terminal_ui::TerminalLayout::SplitH {
+                            t.accent
+                        } else {
+                            t.text_secondary
+                        })
+                        .on_press(|state: &mut State| {
+                            state.terminals.layout = crate::terminal_ui::TerminalLayout::SplitH
+                        }),
+                ),
+        )
+}
+
+fn network_view(state: &State, t: &Theme, lang: Lang) -> El {
+    let (dsh_ready, dsh_note, opencode_ready, opencode_note) = state
+        .snapshot()
+        .map(|snap| {
+            (snap.dsh_ready, snap.dsh_note.clone(), snap.opencode_ready, snap.opencode_note.clone())
+        })
+        .unwrap_or((false, String::new(), false, String::new()));
+    col()
+        .key("settings-network")
+        .w_full()
+        .gap(6.0)
+        .child(heading(label(lang, "settingsNetwork"), t))
+        .child(
+            raw_text(format!("{}: {} {}", label(lang, "settingsDsh"), dsh_ready, dsh_note))
+                .key("settings-network-dsh")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
+        .child(
+            raw_text(format!(
+                "{}: {} {}",
+                label(lang, "settingsOpencode"),
+                opencode_ready,
+                opencode_note
+            ))
+            .key("settings-network-opencode")
+            .font(type_::LABEL)
+            .color(t.text_secondary),
+        )
+        .child(
+            raw_text(label(lang, "quickSkillsComingSoon"))
+                .key("settings-network-placeholder")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
 }
 
 fn general_view(state: &State, t: &Theme, lang: Lang) -> El {

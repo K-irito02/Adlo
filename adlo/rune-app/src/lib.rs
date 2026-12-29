@@ -2240,6 +2240,10 @@ mod tests {
             (SettingsGroup::Shortcuts, "settings-shortcuts"),
             (SettingsGroup::Workspace, "settings-workspace-group"),
             (SettingsGroup::Storage, "settings-storage"),
+            (SettingsGroup::Browser, "settings-browser"),
+            (SettingsGroup::OpenMethod, "settings-open-method"),
+            (SettingsGroup::Terminal, "settings-terminal"),
+            (SettingsGroup::Network, "settings-network"),
             (SettingsGroup::Dsh, "settings-dsh"),
             (SettingsGroup::Opencode, "settings-opencode"),
             (SettingsGroup::About, "settings-about"),
@@ -2306,7 +2310,7 @@ mod tests {
         }
         rt.click("settings-group-browser");
         rt.frame(0.016);
-        assert!(by_key(&rt.accessibility_json(), "settings-browser-placeholder").is_some());
+        assert!(by_key(&rt.accessibility_json(), "settings-browser-cef").is_some());
         rt.click("shell-menu-button");
         rt.frame(0.016);
         let tree = rt.accessibility_json();
