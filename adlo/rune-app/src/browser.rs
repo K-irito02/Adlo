@@ -130,6 +130,7 @@ pub struct BrowserTabView {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub muted: bool,
+    pub favicon: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -152,6 +153,7 @@ pub struct BrowserState {
     pub can_go_forward: bool,
     pub zoom: f64,
     pub muted: bool,
+    pub favicon: Option<String>,
     pub last_shared_texture: Option<String>,
     pub events: Vec<String>,
     pub downloads: Vec<DownloadEntry>,
@@ -237,6 +239,7 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
                 let can_forward =
                     tab.get("can_go_forward").and_then(|v| v.as_bool()).unwrap_or(false);
                 let muted = tab.get("muted").and_then(|v| v.as_bool()).unwrap_or(false);
+                let favicon = tab.get("favicon").and_then(|v| v.as_str()).map(str::to_string);
                 let view = BrowserTabView {
                     tab_id,
                     url,
@@ -245,6 +248,7 @@ pub fn apply_engine_line(state: &mut BrowserState, line: &str) {
                     can_go_back: can_back,
                     can_go_forward: can_forward,
                     muted,
+                    favicon,
                 };
                 if let Some(existing) = state.tabs.iter_mut().find(|item| item.tab_id == tab_id) {
                     *existing = view;
@@ -476,6 +480,7 @@ fn sync_active_tab(state: &mut BrowserState) {
     state.can_go_back = active.can_go_back;
     state.can_go_forward = active.can_go_forward;
     state.muted = active.muted;
+    state.favicon = active.favicon;
 }
 
 pub fn step_zoom(current: f64, delta: f64) -> f64 {
@@ -1259,7 +1264,7 @@ mod tests {
         sync_active_tab(&mut state);
         apply_engine_line(
             &mut state,
-            r#"{"type":"tab_update","tab":{"tab_id":2,"url":"https://b.test","title":"B","loading":false,"can_go_back":true,"can_go_forward":false,"muted":true}}"#,
+            r#"{"type":"tab_update","tab":{"tab_id":2,"url":"https://b.test","title":"B","loading":false,"can_go_back":true,"can_go_forward":false,"muted":true,"favicon":"data:image/png;base64,AA=="}}"#,
         );
         assert_eq!(state.tabs.len(), 2);
         assert_eq!(state.active_tab_id, 1);
@@ -1268,6 +1273,7 @@ mod tests {
         sync_active_tab(&mut state);
         assert_eq!(state.tab_url, "https://b.test");
         assert!(state.muted);
+        assert_eq!(state.favicon.as_deref(), Some("data:image/png;base64,AA=="));
         apply_engine_line(&mut state, r#"{"type":"tab_closed","tab_id":2}"#);
         assert_eq!(state.tabs.len(), 1);
         assert_eq!(state.active_tab_id, 1);

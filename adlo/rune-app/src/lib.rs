@@ -1092,6 +1092,16 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
                 .color(if active { t.text } else { t.text_secondary }),
         );
     }
+    let favicon_label = match &bs.favicon {
+        Some(data_url) => format!("站点图标：已加载（data URL，{} 字节）", data_url.len()),
+        None => "站点图标：无".to_string(),
+    };
+    let favicon_row = row().key(k("browser-favicon-row")).w_full().center_y().child(
+        raw_text(favicon_label)
+            .key(k("browser-favicon"))
+            .font(type_::LABEL)
+            .color(t.text_secondary),
+    );
     let header = row()
         .key(k("browser-header"))
         .w_full()
@@ -1357,6 +1367,7 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
         .gap(8.0)
         .child(tabs_strip)
         .child(profile_row)
+        .child(favicon_row)
         .child(header)
         .child(url_row)
         .child(frame)
@@ -2799,6 +2810,7 @@ fn scene_browser(state: &mut State) {
         }],
         active_tab_id: 1,
         next_tab_id: 2,
+        favicon: Some("data:image/png;base64,AA==".to_string()),
         last_shared_texture: Some("tex-demo".to_string()),
         events: vec!["扩展 popup：abcdefghijklmnopabcdefghijklmnop → popup.html".to_string()],
         downloads: vec![DownloadEntry {
@@ -2941,6 +2953,8 @@ mod tests {
             "browser-cdp-params",
             "browser-cdp-run",
             "browser-cdp-last",
+            "browser-favicon-row",
+            "browser-favicon",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing browser key {key}");
         }
