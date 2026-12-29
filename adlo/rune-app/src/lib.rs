@@ -482,6 +482,7 @@ fn request_select_host(state: &mut State) {
     request_op(state, Op::SelectHost { deps });
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn start_next_harness(state: &mut State) {
     #[cfg(not(target_arch = "wasm32"))]
     {

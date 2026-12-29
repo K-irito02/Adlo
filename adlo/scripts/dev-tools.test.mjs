@@ -186,8 +186,6 @@ test("clippyArgs scopes to changed crates and excludes the shell when it did not
   assert.deepEqual(clippyArgs(["adlo/Cargo.lock"]), [
     "clippy",
     "--workspace",
-    "--exclude",
-    "adlo",
     // vendored crate 的 examples/tests 作为下游依赖编译不过，必须排除。
     "--exclude",
     "fxtranslate",
@@ -282,11 +280,11 @@ test("check-rust scopes affected-crate unit tests", () => {
     ["test", "-p", "adl-download-source", "--lib"],
   ]);
   assert.deepEqual(testCommands(["adlo/Cargo.lock"]), [
-    ["test", "--workspace", "--exclude", "adlo", "--lib"],
+    ["test", "--workspace", "--lib"],
     ["test", "-p", "adlo-browser-engine", "--bins"],
   ]);
   assert.deepEqual(testCommands(["adlo/src-tauri/src/commands/browser.rs"]), [
-    ["test", "--workspace", "--exclude", "adlo", "--lib"],
+    ["test", "--workspace", "--lib"],
   ]);
   assert.deepEqual(
     testCommands([

@@ -206,8 +206,6 @@ export function clippyArgs(files) {
   const args = ["clippy"];
   if (workspaceLevel || dirs.length === 0) {
     args.push("--workspace");
-    // 过渡壳 crate `adlo` 仍在 workspace 中时排除它，避免 tauri-build 的 sidecar/资源校验。
-    args.push("--exclude", "adlo");
     // vendored crate 的 examples/tests 依赖上游仓库布局，作为下游依赖编译不过；
     // 它们的正确性由我们自己的测试覆盖（见 scripts/vendored-crates.mjs）。
     for (const pkg of vendoredPackages()) {
@@ -282,12 +280,12 @@ export function testCommands(files) {
   const workspaceLevel = files.some((file) => WORKSPACE_LEVEL_FILES.has(file));
   const dirs = affectedCrateDirs(files);
   if (workspaceLevel) {
-    const args = ["test", "--workspace", "--exclude", "adlo", "--lib"];
+    const args = ["test", "--workspace", "--lib"];
     // `--workspace --lib` 会静默跳过 bin-only crate（adlo-browser-engine）。
     return [args, ["test", "-p", "adlo-browser-engine", "--bins"]];
   }
   if (dirs.length === 0) {
-    return [["test", "--workspace", "--exclude", "adlo", "--lib"]];
+    return [["test", "--workspace", "--lib"]];
   }
   const commands = [];
   const hasLib = (dir) => fs.existsSync(path.join(implRoot, dir, "src", "lib.rs"));

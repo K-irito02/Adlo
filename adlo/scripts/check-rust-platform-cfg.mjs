@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(scriptDir, "../..");
-const SCAN_DIRS = ["adlo/src-tauri/src", "adlo/crates"];
+const SCAN_DIRS = ["adlo/crates", "adlo/rune-app/src"];
 
 const TOP_LEVEL_FN_RE = /^(?:async\s+|unsafe\s+|const\s+)*fn\s+([A-Za-z_]\w*)/;
 const PUBLIC_FN_RE = /^pub(?:\([^)]*\))?\s+/;

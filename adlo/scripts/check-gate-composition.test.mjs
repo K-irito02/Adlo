@@ -80,9 +80,6 @@ test("diff gates share the git scope base parser and added-line helper", () => {
     "../scripts/check-rune-i18n.mjs",
     "../scripts/check-rust-dead-code.mjs",
     "../scripts/check-source-hygiene.mjs",
-    "../scripts/check-no-new-any.mjs",
-    "../scripts/check-css-vars.mjs",
-    "../scripts/check-ui-evidence.mjs",
     "../scripts/check-unsafe-safety.mjs",
     "../scripts/check-rust-changed.mjs",
     "../scripts/check-vendored-pristine.mjs",
@@ -113,11 +110,7 @@ test("diff gates share the git scope base parser and added-line helper", () => {
 
 test("diff gates reject a missing --base value instead of falling back", () => {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const scripts = [
-    "adlo/scripts/check-comment-claims.mjs",
-    "adlo/scripts/check-no-new-any.mjs",
-    "adlo/scripts/check-ui-evidence.mjs",
-  ];
+  const scripts = ["adlo/scripts/check-comment-claims.mjs"];
   for (const script of scripts) {
     for (const args of [["--base"], ["--base="], ["--base", "--verbose"]]) {
       const result = spawnSync(process.execPath, [script, ...args], {
@@ -139,9 +132,6 @@ test("diff gates reject an unknown --base ref instead of ignoring it", () => {
   const scripts = [
     "adlo/scripts/check-comment-claims.mjs",
     "adlo/scripts/check-source-hygiene.mjs",
-    "adlo/scripts/check-no-new-any.mjs",
-    "adlo/scripts/check-css-vars.mjs",
-    "adlo/scripts/check-ui-evidence.mjs",
     "adlo/scripts/check-unsafe-safety.mjs",
     "adlo/scripts/check-rust-changed.mjs",
     "adlo/scripts/check-vendored-pristine.mjs",

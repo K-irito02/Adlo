@@ -385,6 +385,7 @@ pub fn describe_audio(ext: &str, bytes: &[u8]) -> String {
     format!("{} 音频 · {} 字节（内联播放待后续切片）", ext.to_ascii_uppercase(), bytes.len())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn xml_text_fragments(xml: &str) -> String {
     let mut out = String::new();
     let mut rest = xml;
@@ -408,6 +409,7 @@ fn xml_text_fragments(xml: &str) -> String {
     out.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" / ")
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn decode_xml_entities(text: &str) -> String {
     text.replace("&amp;", "&")
         .replace("&lt;", "<")
@@ -416,6 +418,7 @@ fn decode_xml_entities(text: &str) -> String {
         .replace("&apos;", "'")
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn truncate_chars(text: &str, max: usize) -> String {
     let mut out: String = text.chars().take(max).collect();
     if text.chars().count() > max {
