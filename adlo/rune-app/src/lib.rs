@@ -11,6 +11,7 @@
 mod browser;
 mod commands;
 mod components;
+mod default_browser;
 mod editor;
 mod editor_ui;
 mod git_vis;
@@ -3684,10 +3685,25 @@ mod tests {
         state.shell.open_settings_group(SettingsGroup::Browser);
         state.periph.app_info =
             Some(periph::AppInfoView { agent_link_intercept: Some(false), ..Default::default() });
+        state.periph.default_browser = Some(default_browser::DefaultBrowserStatus {
+            supported: true,
+            is_default: false,
+            http_default: true,
+            https_default: false,
+            html_default: false,
+        });
         let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);
         let tree = rt.accessibility_json();
-        assert!(by_key(&tree, "settings-browser-agent-intercept").is_some());
+        for key in [
+            "settings-browser-agent-intercept",
+            "settings-browser-default-summary",
+            "settings-browser-default-actions",
+            "settings-browser-default-check",
+            "settings-browser-default-register",
+        ] {
+            assert!(by_key(&tree, key).is_some(), "missing browser key {key}");
+        }
     }
 
     #[test]

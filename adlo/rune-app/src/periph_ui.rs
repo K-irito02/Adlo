@@ -6,6 +6,7 @@ use rune::tok::type_;
 use rune::{El, col, el, row};
 
 use crate::State;
+use crate::default_browser::DefaultBrowserStatus;
 use crate::i18n::{Lang, t_lang};
 use crate::periph::{
     AppInfoView, ClipboardItemView, ContentScriptDecisionView, PeripheralOp, PeripheralUpdate,
@@ -30,6 +31,8 @@ pub struct PeripheralUiState {
     pub sysmon: Option<SysmonView>,
     pub plugins: Vec<PluginView>,
     pub content_scripts: Vec<ContentScriptDecisionView>,
+    pub default_browser: Option<DefaultBrowserStatus>,
+    pub default_browser_error: Option<String>,
     pub error: Option<String>,
     pub clipboard_open: bool,
     pub sysmon_open: bool,
@@ -86,6 +89,14 @@ pub fn apply_update(state: &mut State, update: PeripheralUpdate) {
         },
         PeripheralUpdate::ContentScripts(Err(error)) => {
             state.periph.error = Some(error.clone());
+            state.shell.push_toast(error, ToastKind::Error);
+        },
+        PeripheralUpdate::DefaultBrowser(Ok(status)) => {
+            state.periph.default_browser = Some(status);
+            state.periph.default_browser_error = None;
+        },
+        PeripheralUpdate::DefaultBrowser(Err(error)) => {
+            state.periph.default_browser_error = Some(error.clone());
             state.shell.push_toast(error, ToastKind::Error);
         },
     }

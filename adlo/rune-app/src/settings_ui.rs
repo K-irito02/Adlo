@@ -266,7 +266,7 @@ pub fn group_content(
 
 fn browser_view(state: &State, t: &Theme, lang: Lang) -> El {
     let cef = state.snapshot().map(|snap| snap.cef.clone()).unwrap_or_default();
-    col()
+    let mut view = col()
         .key("settings-browser")
         .w_full()
         .gap(6.0)
@@ -312,7 +312,66 @@ fn browser_view(state: &State, t: &Theme, lang: Lang) -> El {
                         },
                     );
                 })
-        })
+        });
+    let default_summary = state
+        .periph
+        .default_browser
+        .as_ref()
+        .map(|status| status.summary())
+        .unwrap_or_else(|| "默认浏览器：尚未检测".to_string());
+    view = view
+        .child(
+            raw_text(default_summary)
+                .key("settings-browser-default-summary")
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .wrap(),
+        )
+        .child(
+            row()
+                .key("settings-browser-default-actions")
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(
+                    raw_text("检测")
+                        .key("settings-browser-default-check")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(|state: &mut State| {
+                            crate::periph_ui::request(
+                                state,
+                                crate::periph::PeripheralOp::DefaultBrowserStatus,
+                            );
+                        }),
+                )
+                .child(
+                    raw_text("注册并打开默认应用设置")
+                        .key("settings-browser-default-register")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(|state: &mut State| {
+                            crate::periph_ui::request(
+                                state,
+                                crate::periph::PeripheralOp::DefaultBrowserRegister,
+                            );
+                        }),
+                ),
+        );
+    if let Some(error) = &state.periph.default_browser_error {
+        view = view.child(
+            raw_text(error.clone())
+                .key("settings-browser-default-error")
+                .font(type_::LABEL)
+                .color(t.danger)
+                .wrap(),
+        );
+    }
+    view
 }
 
 fn open_method_view(state: &State, t: &Theme, lang: Lang) -> El {

@@ -114,6 +114,8 @@ pub enum PeripheralOp {
         url: String,
         ids: Vec<String>,
     },
+    DefaultBrowserStatus,
+    DefaultBrowserRegister,
 }
 
 impl PeripheralOp {
@@ -130,6 +132,8 @@ impl PeripheralOp {
             Self::PluginStatus { .. } => "更新插件状态",
             Self::PluginUninstall { .. } => "卸载插件",
             Self::ContentScripts { .. } => "判定插件内容脚本",
+            Self::DefaultBrowserStatus => "读取默认浏览器状态",
+            Self::DefaultBrowserRegister => "注册默认浏览器并打开设置",
         }
     }
 }
@@ -138,6 +142,7 @@ impl PeripheralOp {
 pub enum PeripheralUpdate {
     AppInfo(Result<AppInfoView, String>),
     ContentScripts(Result<Vec<ContentScriptDecisionView>, String>),
+    DefaultBrowser(Result<crate::default_browser::DefaultBrowserStatus, String>),
     Clipboard(Result<Vec<ClipboardItemView>, String>),
     Sysmon(Result<SysmonView, String>),
     Plugins(Result<Vec<PluginView>, String>),
@@ -398,6 +403,9 @@ mod native {
                     PeripheralOp::ContentScripts { .. } => {
                         PeripheralUpdate::ContentScripts(Err(error))
                     },
+                    PeripheralOp::DefaultBrowserStatus | PeripheralOp::DefaultBrowserRegister => {
+                        PeripheralUpdate::DefaultBrowser(Err(error))
+                    },
                     PeripheralOp::LoadPlugins
                     | PeripheralOp::PluginStatus { .. }
                     | PeripheralOp::PluginUninstall { .. } => PeripheralUpdate::Plugins(Err(error)),
@@ -497,6 +505,12 @@ mod native {
                     Err(error) => PeripheralUpdate::Plugins(Err(error)),
                 }
             },
+            PeripheralOp::DefaultBrowserStatus => {
+                PeripheralUpdate::DefaultBrowser(Ok(crate::default_browser::status()))
+            },
+            PeripheralOp::DefaultBrowserRegister => PeripheralUpdate::DefaultBrowser(
+                crate::default_browser::register_and_open_settings(),
+            ),
             PeripheralOp::ContentScripts { url, ids } => {
                 let result = post_body(
                     &client,
@@ -533,6 +547,9 @@ pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
         },
         PeripheralOp::LoadSysmon => PeripheralUpdate::Sysmon(Err(error)),
         PeripheralOp::ContentScripts { .. } => PeripheralUpdate::ContentScripts(Err(error)),
+        PeripheralOp::DefaultBrowserStatus | PeripheralOp::DefaultBrowserRegister => {
+            PeripheralUpdate::DefaultBrowser(Err(error))
+        },
         PeripheralOp::LoadPlugins
         | PeripheralOp::PluginStatus { .. }
         | PeripheralOp::PluginUninstall { .. } => PeripheralUpdate::Plugins(Err(error)),
