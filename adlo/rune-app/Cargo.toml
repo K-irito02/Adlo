@@ -16,8 +16,13 @@ name = "adlo-pdf-render"
 path = "src/bin/pdf_render.rs"
 
 [dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "5696bba4", default-features = false, features = [
     "full-runtime",
+    "native-file-dialog",
     "text-full",
     "embedded-fonts",
     "cpu-boot",
@@ -37,10 +42,6 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "5696bba4", default-fe
     "media",
     "windows-media",
 ] }
-serde = { workspace = true }
-serde_json = { workspace = true }
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 reqwest = { workspace = true }
 tokio = { workspace = true }
 tokio-tungstenite = "0.24"
@@ -64,6 +65,27 @@ windows = { version = "0.61", features = [
 windows-future = "0.2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "5696bba4", default-features = false, features = [
+    "full-runtime",
+    "text-full",
+    "embedded-fonts",
+    "cpu-boot",
+    "headless",
+    "tooling",
+    "json",
+    "png",
+    "jpeg",
+    "gif",
+    "webp",
+    "dx12-backend",
+    "a11y-tree",
+    "text-edit",
+    "icons",
+    "svg",
+    "virtual-list",
+    "media",
+    "windows-media",
+] }
 wasm-bindgen = "0.2"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["Window", "Response", "RequestInit", "Headers"] }

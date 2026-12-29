@@ -3473,6 +3473,7 @@ mod tests {
         let tree = rt.accessibility_json();
         assert!(by_key(&tree, "workspace-dialog").is_some());
         assert!(by_key(&tree, "workspace-dialog-input").is_some());
+        assert!(by_key(&tree, "workspace-dialog-browse").is_some());
         rt.click("workspace-dialog-cancel");
         rt.frame(0.016);
         assert!(by_key(&rt.accessibility_json(), "workspace-dialog").is_none());

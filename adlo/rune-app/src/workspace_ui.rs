@@ -944,6 +944,32 @@ pub fn dialog_overlay(state: &State, t: &Theme, lang: Lang) -> El {
             .on_edit(|state: &mut State| &mut state.workspace.dialog_input)
             .on_submit(|state: &mut State, _| confirm_dialog(state));
         card = card.child(input);
+        if matches!(
+            dialog,
+            WorkspaceDialog::AddWorkspace
+                | WorkspaceDialog::OpenWorkspace
+                | WorkspaceDialog::CreateWorkspace
+        ) {
+            card = card.child(
+                raw_text("选择文件夹…")
+                    .key("workspace-dialog-browse")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|_state: &mut State, tx: &mut rune::Tx| {
+                        tx.open_folder(
+                            rune::FileDialogOptions::default(),
+                            |state: &mut State, result, _tx| {
+                                if let Ok(Some(path)) = result {
+                                    state.workspace.dialog_input =
+                                        rune::TextEdit::new(path.to_string_lossy().into_owned());
+                                }
+                            },
+                        );
+                    }),
+            );
+        }
     } else {
         let message = match dialog {
             WorkspaceDialog::Delete { .. } => label(lang, "fileDeleteMessage"),
