@@ -813,6 +813,61 @@ fn browser_view(state: &State, t: &Theme, lang: Lang) -> El {
                 .wrap(),
         );
     }
+    view = view.child(
+        row()
+            .key("settings-browser-port-scan-row")
+            .w_full()
+            .center_y()
+            .gap(6.0)
+            .child(
+                raw_text("本地端口扫描（3080 / 5173 / 9333）")
+                    .key("settings-browser-port-scan-label")
+                    .font(type_::LABEL)
+                    .color(t.text_secondary)
+                    .grow(1.0),
+            )
+            .child(
+                raw_text("扫描")
+                    .key("settings-browser-port-scan")
+                    .role("button")
+                    .focusable(true)
+                    .font(type_::LABEL)
+                    .color(t.accent)
+                    .on_press(|state: &mut State| {
+                        crate::periph_ui::request(
+                            state,
+                            crate::periph::PeripheralOp::PortScan {
+                                ports: crate::port_scan::default_ports(),
+                            },
+                        );
+                    }),
+            ),
+    );
+    if !state.periph.port_scan.is_empty() {
+        let summary = state
+            .periph
+            .port_scan
+            .iter()
+            .map(|entry| format!("{} {}", entry.port, entry.detail))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        view = view.child(
+            raw_text(summary)
+                .key("settings-browser-port-scan-result")
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .wrap(),
+        );
+    }
+    if let Some(error) = &state.periph.port_scan_error {
+        view = view.child(
+            raw_text(error.clone())
+                .key("settings-browser-port-scan-error")
+                .font(type_::LABEL)
+                .color(t.danger)
+                .wrap(),
+        );
+    }
     view
 }
 

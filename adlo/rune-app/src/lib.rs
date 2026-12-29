@@ -26,6 +26,7 @@ mod patch;
 mod patch_ui;
 mod periph;
 mod periph_ui;
+mod port_scan;
 mod settings_ui;
 mod shell;
 mod terminal;
@@ -4459,6 +4460,9 @@ mod tests {
             "settings-browser-media-pause",
             "settings-browser-media-clear",
             "settings-browser-media-commands",
+            "settings-browser-port-scan-row",
+            "settings-browser-port-scan",
+            "settings-browser-port-scan-label",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing browser key {key}");
         }

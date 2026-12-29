@@ -149,6 +149,9 @@ pub enum PeripheralOp {
         current_version: String,
     },
     WslDetect,
+    PortScan {
+        ports: Vec<u16>,
+    },
     MediaSessionUpdate {
         title: String,
         status: String,
@@ -179,6 +182,7 @@ impl PeripheralOp {
             Self::InstallUpdate { .. } => "启动应用更新安装器",
             Self::LoadStagedUpdate { .. } => "恢复暂存更新信息",
             Self::WslDetect => "检测 WSL 发行版",
+            Self::PortScan { .. } => "扫描本地端口",
             Self::MediaSessionUpdate { .. } => "更新系统媒体会话",
             Self::MediaSessionClear => "清除系统媒体会话",
             Self::MediaSessionCommands => "读取系统媒体按钮回调",
@@ -193,6 +197,7 @@ pub enum PeripheralUpdate {
     DefaultBrowser(Result<crate::default_browser::DefaultBrowserStatus, String>),
     Update(Result<crate::update::UpdateCheckView, String>),
     Wsl(Result<WslDetectionView, String>),
+    PortScan(Result<Vec<crate::port_scan::PortScanEntry>, String>),
     MediaSession(Result<String, String>),
     Clipboard(Result<Vec<ClipboardItemView>, String>),
     Sysmon(Result<SysmonView, String>),
@@ -481,6 +486,7 @@ mod native {
                         PeripheralUpdate::ContentScripts(Err(error))
                     },
                     PeripheralOp::WslDetect => PeripheralUpdate::Wsl(Err(error)),
+                    PeripheralOp::PortScan { .. } => PeripheralUpdate::PortScan(Err(error)),
                     PeripheralOp::MediaSessionUpdate { .. }
                     | PeripheralOp::MediaSessionClear
                     | PeripheralOp::MediaSessionCommands => {
@@ -659,6 +665,9 @@ mod native {
                 .and_then(|body| parse_wsl_detect(&body));
                 PeripheralUpdate::Wsl(result)
             },
+            PeripheralOp::PortScan { ports } => {
+                PeripheralUpdate::PortScan(Ok(crate::port_scan::scan_ports(ports)))
+            },
             PeripheralOp::LoadStagedUpdate { data_root, current_version } => {
                 PeripheralUpdate::Update(Ok(crate::update::staged_check(
                     data_root,
@@ -709,6 +718,7 @@ pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
         PeripheralOp::ContentScripts { .. } => PeripheralUpdate::ContentScripts(Err(error)),
         PeripheralOp::LocalSpecDoc => PeripheralUpdate::LocalSpec(Err(error)),
         PeripheralOp::WslDetect => PeripheralUpdate::Wsl(Err(error)),
+        PeripheralOp::PortScan { .. } => PeripheralUpdate::PortScan(Err(error)),
         PeripheralOp::MediaSessionUpdate { .. }
         | PeripheralOp::MediaSessionClear
         | PeripheralOp::MediaSessionCommands => PeripheralUpdate::MediaSession(Err(error)),

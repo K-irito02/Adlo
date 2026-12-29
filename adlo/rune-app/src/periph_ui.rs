@@ -40,6 +40,8 @@ pub struct PeripheralUiState {
     pub media_session_note: Option<String>,
     pub media_session_error: Option<String>,
     pub plugin_doc_error: Option<String>,
+    pub port_scan: Vec<crate::port_scan::PortScanEntry>,
+    pub port_scan_error: Option<String>,
     pub error: Option<String>,
     pub clipboard_open: bool,
     pub sysmon_open: bool,
@@ -157,6 +159,14 @@ pub fn apply_update(state: &mut State, update: PeripheralUpdate) {
         },
         PeripheralUpdate::LocalSpec(Err(error)) => {
             state.periph.plugin_doc_error = Some(error.clone());
+            state.shell.push_toast(error, ToastKind::Error);
+        },
+        PeripheralUpdate::PortScan(Ok(entries)) => {
+            state.periph.port_scan = entries;
+            state.periph.port_scan_error = None;
+        },
+        PeripheralUpdate::PortScan(Err(error)) => {
+            state.periph.port_scan_error = Some(error.clone());
             state.shell.push_toast(error, ToastKind::Error);
         },
     }
