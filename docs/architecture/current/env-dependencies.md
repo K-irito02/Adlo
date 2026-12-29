@@ -4,7 +4,7 @@
 
 ## 来源与安装
 
-`environment` 前端由 `shared/env-deps.json` 描述符派生状态；七项依赖是 node、git、bash、cef、webview2、adlserver、netprobe。`net` 从 netprobe 导出，`model` 只是凭据引导，不算检测项。CEF 为宿主托管基础依赖（无系统源/自定义路径），设置中只读并保留刷新/诊断/runbook。`adl-env` 解析 `auto`（宿主优先）、`system`、`host`，强制来源缺失返回 `none`，不静默降级。版本基线、下载目标的 SHA-256 来自打包资源；Node 或 Git 的系统版本需满足要求。相应依赖和配置细节由 `adl-env` 与资源数据持有。
+`environment` 设置页由 `adl-env` 基线与 `resources/env-baseline.json` 派生状态；依赖是 node、git、bash、cef、webview2、adlserver、netprobe。`net` 从 netprobe 导出，`model` 只是凭据引导，不算检测项。CEF 为宿主托管基础依赖（无系统源/自定义路径），设置中只读并保留刷新/诊断/runbook。`adl-env` 解析 `auto`（宿主优先）、`system`、`host`，强制来源缺失返回 `none`，不静默降级。版本基线、下载目标的 SHA-256 来自打包资源；Node 或 Git 的系统版本需满足要求。相应依赖和配置细节由 `adl-env` 与资源数据持有。
 
 - Node 使用官方归档；Git 首选 PortableGit（含 Bash），最终归档验证合格才落位。安装候选做 128 KiB Range 探测，按响应速度选序；逐源流式尝试、进度上报有字节依据。固定哈希优先，镜像清单只作已披露的回退边界；不把官方镜像当作独立签名。
 - `adl-hosted` 管理版本目录、原子切换、adopt、安装锁、可轮询任务；任务经 `StagingSession` 收敛 stage：取消、校验失败、解压或执行失败走清理，成功才 commit 移交。强杀/崩溃遗留的临时文件不是已覆盖能力，见 [未闭合机会](../reviews/reusable-ledger.md)。

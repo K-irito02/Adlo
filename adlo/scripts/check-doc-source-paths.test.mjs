@@ -89,22 +89,15 @@ test("changed-line scan catches new stale paths and ignores untouched historical
 });
 
 test("validates module.member symbols only when that module exists", () => {
-  const filesByName = new Map([
-    ["terminalTiming", ["adlo/frontend/src/app/features/terminal/terminalTiming.ts"]],
-  ]);
-  const refs = extractDocSymbolRefs(
-    "见 `terminalTiming.scheduleTerminalFrame` 与 `externalApi.foo`",
-  );
+  const filesByName = new Map([["router", ["adlo/crates/server/src/router.rs"]]]);
+  const refs = extractDocSymbolRefs("见 `router.route` 与 `externalApi.foo`");
   assert.deepEqual(
     refs.map((entry) => `${entry.module}.${entry.member}`),
-    ["terminalTiming.scheduleTerminalFrame", "externalApi.foo"],
+    ["router.route", "externalApi.foo"],
   );
   // 同名 module 存在时 member 需在文件里出现；未知 module 跳过。
   assert.equal(resolvesSymbolInRepo(refs[0], filesByName), true);
-  assert.equal(
-    resolvesSymbolInRepo({ module: "terminalTiming", member: "gone" }, filesByName),
-    false,
-  );
+  assert.equal(resolvesSymbolInRepo({ module: "router", member: "gone" }, filesByName), false);
   assert.equal(resolvesSymbolInRepo(refs[1], filesByName), true);
   // 全小写接收者名撞上同名文件时，成员只要在任一同类源码存在即放行（如 `engine.resize`）。
   const receiverFiles = new Map([

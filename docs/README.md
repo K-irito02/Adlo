@@ -26,7 +26,6 @@
 | 位置 | 内容 |
 |------|------|
 | [.editorconfig](../.editorconfig) | 编辑器格式配置（缩进、换行符、编码） |
-| [.prettierrc](../adlo/frontend/.prettierrc) | Prettier 格式化配置（前端工作区） |
 | [.prettierignore](../.prettierignore) | Prettier 忽略规则 |
 
 ## 本地目录（不入库）

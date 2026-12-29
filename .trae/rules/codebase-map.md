@@ -24,12 +24,11 @@ adlo/
 
 | 位置 | 职责 |
 |------|------|
-| `rune-app/` | Rune 桌面/Web 同源壳、终端/浏览器/设置/更新与辅助进程 |
-| `crates/server/` | `adl-server` 本地 HTTP/WS 后端（工作区、终端、插件、环境、浏览器引擎等） |
-| `frontend/src/shared/ipc/` | `DigitalLifeBridge` 类型契约域拆分（数量以目录实测为准，含文件操作：rename/delete/duplicate/getAbsolutePath） |
-| `frontend/src/shared/outline/` | 大纲解析模块化（10 个语言模块：brace + css/html/json/markdown/python/shell/sql/vue/yaml，+ config + types + utils + index.ts barrel） |
-| `frontend/dev/previewWorkspaceService/` | 浏览器开发态服务端 API 目录（index + 按域模块，含文件操作、Git、工作区管理等） |
-| `frontend/src/preview-bridge/preview-pty-bridge.ts` | 浏览器预览终端桥：复用共享 `/pty` WebSocket 访问 `adl-server` 终端引擎；`adl-server` 不可达时返回明确的不可用错误（不提供前端假终端） |
+| `rune-app/` | Rune 桌面/Web 同源壳、终端/浏览器/设置/更新与辅助进程（`terminal.rs`、`browser.rs`、`workspace_ui.rs`、`editor_ui.rs`、`settings_ui.rs`、`update.rs`） |
+| `crates/server/src/handlers/` | `adl-server` 本地 HTTP/WS 后端处理器（工作区、终端 WS、插件、环境、浏览器引擎等） |
+| `crates/browser/` · `browser-engine/` | 浏览器账本/下载管理与 CEF 引擎进程 |
+| `crates/workspace/` · `crates/outline/` | 工作区文件树/Git/搜索与多语言大纲解析 |
+| `rune-app/src/terminal_ui.rs` | 终端 UI：仅按 `/pty` WS 帧渲染，不提供假终端 |
 
 ## 桌面壳（Rune）要点
 

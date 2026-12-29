@@ -12,15 +12,11 @@ const commandsRule = readFileSync(
   "utf8",
 );
 
-test("review-tests:log wraps check:changed --tests-only without nested pnpm -- separators", () => {
+test("review-tests:log wraps the Rust test run through run-logged", () => {
   const script = packageJson.scripts["review-tests:log"];
   assert.equal(typeof script, "string");
   assert.match(script, /run-logged\.mjs start --name review-tests --force --/);
-  assert.match(
-    script,
-    /node \.\/frontend\/scripts\/check-changed\.mjs --tests-only --base merge-base/,
-  );
-  assert.doesNotMatch(script, /-- pnpm /);
+  assert.match(script, /cargo:test/);
 });
 
 test("P4 review brief uses the review-tests:log package script", () => {

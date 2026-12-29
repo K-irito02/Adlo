@@ -98,7 +98,7 @@ const shouldShowSeparator =
   (activeTab === nextTab.id || hoveredTab === nextTab.id);
 ```
 
-详见 [tool-switcher.css](../../adlo/frontend/src/styles/regions/rightpanel/tool-switcher.css)（`.adl-iconstrip__separator`）。
+Rune 壳的主题与组件样式定义在 `adlo/rune-app/src/theme.rs` 与 `components.rs`。
 
 ## CodeMirror 编辑器集成
 
@@ -200,9 +200,7 @@ const shouldShowSeparator =
 
 - [ui-patterns.md](./ui-patterns.md) — UI 模式速查（对话框、菜单、悬停、点击、颜色、Hint Card、按钮、文件树等 27 类模式的一站式入口）
 - [docs/design-system/README.md](../../docs/design-system/README.md)
-- [design-system/tokens.ts](../../adlo/frontend/src/design-system/tokens.ts)
-- [styles/themes.css](../../adlo/frontend/src/styles/themes.css)
-- [styles/index.css](../../adlo/frontend/src/styles/index.css) — CSS 入口（导入 layout + regions/*）
+- [Rune 主题定义](../../adlo/rune-app/src/theme.rs)
 - [mandatory-testing.md](./mandatory-testing.md)
 
 ## CSS 架构

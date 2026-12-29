@@ -94,8 +94,6 @@ STEP="check-deleted-crates"
 ( cd "$ROOT/adlo" && node scripts/check-deleted-crates.mjs )
 STEP="check-tracked-ignored"
 ( cd "$ROOT/adlo" && node scripts/check-tracked-ignored.mjs )
-STEP="check-bridge-parity"
-( cd "$ROOT/adlo" && node scripts/check-bridge-parity.mjs --base "$BASE" )
 
 STEP="check-doc-source-paths"
 if [ "$HAS_DOCS" -eq 1 ]; then

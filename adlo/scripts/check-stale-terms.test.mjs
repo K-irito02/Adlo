@@ -140,8 +140,7 @@ describe("check-stale-terms", () => {
   it("scans root manifests and configs in addition to source trees", () => {
     const relative = collectScanFiles().map((file) => file.relative);
     assert.ok(relative.includes("adlo/rune-app/src/lib.rs"));
-    assert.ok(relative.includes("adlo/frontend/vite.config.ts"));
-    assert.ok(relative.includes("adlo/frontend/src/styles/index.css"));
+    assert.ok(relative.includes("adlo/package.json"));
     assert.ok(relative.includes("adlo/scripts/cdp-target.mjs"));
     assert.ok(!relative.some((file) => file.startsWith("docs/")));
   });

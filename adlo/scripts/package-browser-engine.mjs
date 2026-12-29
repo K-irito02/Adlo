@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
-const manifestPath = path.join(repoRoot, "frontend", "src", "shared", "env-deps.json");
+const manifestPath = path.join(repoRoot, "resources", "env-baseline.json");
 
 export const ENGINE_BUNDLE_DIR = "Adlo Browser Engine";
 export const ENGINE_BIN_REL = `${ENGINE_BUNDLE_DIR}/adlo-browser-engine.exe`;
@@ -127,9 +127,8 @@ export function validateStage(stageDir) {
     throw new Error(`stage is missing required engine files: ${missing.join(", ")}`);
   }
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-  const cef = manifest.find((entry) => entry.key === "cef");
-  if (!cef || cef.hosted?.marker !== ENGINE_BIN_REL) {
-    throw new Error("env-deps.json cef hosted.marker does not match the packaging layout");
+  if (!manifest.cef || typeof manifest.cef.version !== "string") {
+    throw new Error("env-baseline.json is missing the cef baseline section");
   }
   return REQUIRED_REL;
 }

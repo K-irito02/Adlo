@@ -141,13 +141,7 @@ test("records isolated red-proof evidence into unchecked ack lines only", () => 
   assert.match(recorded.text, /- \[ \] adlo\/frontend\/src\/b\.test\.ts::third case — 待填/);
 });
 
-test("resolves frontend and script tests with matching runner invocations", () => {
-  const frontend = resolveTestTarget("adlo/frontend/vite.config.ts");
-  assert.deepEqual(frontend, {
-    kind: "frontend",
-    file: "vite.config.ts",
-    repoFile: "adlo/frontend/vite.config.ts",
-  });
+test("resolves script and Rust tests with matching runner invocations", () => {
   const script = resolveTestTarget("adlo/scripts/dev-probe.test.mjs");
   assert.deepEqual(script, {
     kind: "node-test",
@@ -188,10 +182,6 @@ test("resolves frontend and script tests with matching runner invocations", () =
   assert.ok(integrationCall.args.includes("conpty_passthrough"));
   assert.equal(integrationCall.args.at(-1), "keeps_lock");
 
-  const frontendCall = buildTestInvocation(frontend, { name: "covers foo" });
-  assert.equal(frontendCall.cwdKey, "tempFrontend");
-  assert.ok(frontendCall.args.includes("-t"));
-  assert.ok(frontendCall.args.includes("covers foo"));
   const scriptCall = buildTestInvocation(script, { name: "isPortOpen (connect)" });
   assert.equal(scriptCall.cwdKey, "tempAdlo");
   assert.deepEqual(scriptCall.args.slice(0, 2), ["--test", "--test-reporter=dot"]);
@@ -265,13 +255,9 @@ test("skips manual-red-proof ack lines in batch mode while keeping them ackable"
   }
 });
 
-test("normalizes printf placeholders for parameterized vitest -t filters", () => {
+test("normalizes printf placeholders for parameterized test name filters", () => {
   assert.equal(normalizeTestNamePattern("plain (case)"), "plain (case)");
   assert.equal(normalizeTestNamePattern("keeps %s tile (a)"), "keeps .* tile \\(a\\)");
-  const frontend = resolveTestTarget("adlo/frontend/vite.config.ts");
-  const call = buildTestInvocation(frontend, { name: "keeps %s tile (a)" });
-  assert.ok(call.args.includes("-t"));
-  assert.equal(call.args.at(-1), "keeps .* tile \\(a\\)");
 });
 
 test("builds a batch plan from tests-ack, manifest scope and state base", () => {

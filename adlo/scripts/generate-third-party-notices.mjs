@@ -191,13 +191,10 @@ function readJson(file) {
   }
 }
 
-/** pnpm 虚拟店（workspace 根 + frontend 各一份）→ name@version → 包目录。 */
+/** pnpm 虚拟店（workspace 根）→ name@version → 包目录。 */
 function scanPnpmStores() {
   const map = new Map();
-  const stores = [
-    join(ADLO_ROOT, "node_modules", ".pnpm"),
-    join(ADLO_ROOT, "frontend", "node_modules", ".pnpm"),
-  ];
+  const stores = [join(ADLO_ROOT, "node_modules", ".pnpm")];
   for (const store of stores) {
     if (!existsSync(store)) {
       continue;
@@ -241,7 +238,7 @@ function scanPnpmStores() {
 /** 非 pnpm 的扁平安装兜底：跟随符号链接扫描，带 realpath 环检测。 */
 function scanHoistedNodeModules() {
   const map = new Map();
-  const root = join(ADLO_ROOT, "frontend", "node_modules");
+  const root = join(ADLO_ROOT, "node_modules");
   if (!existsSync(root)) {
     return map;
   }

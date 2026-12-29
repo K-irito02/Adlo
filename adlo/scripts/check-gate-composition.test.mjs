@@ -74,14 +74,6 @@ test("rune i18n and rust dead-code allows are wired into fast and pre-commit gat
   assert.match(hook, /STEP="check:rust-dead-code"/);
 });
 
-test("bridge parity ratchet is wired into repo and pre-commit gates", () => {
-  assert.equal(pkg.scripts["check:bridge-parity"], "node ./scripts/check-bridge-parity.mjs");
-  assert.match(pkg.scripts["check:repo"], /check:bridge-parity/);
-  const hook = readFileSync(new URL("../../.husky/pre-commit", import.meta.url), "utf8");
-  assert.match(hook, /check-bridge-parity/);
-  assert.match(hook, /check-bridge-parity\.mjs --base "\$BASE"/);
-});
-
 test("diff gates share the git scope base parser and added-line helper", () => {
   const modules = [
     "../scripts/check-comment-claims.mjs",
@@ -89,7 +81,6 @@ test("diff gates share the git scope base parser and added-line helper", () => {
     "../scripts/check-rust-dead-code.mjs",
     "../scripts/check-source-hygiene.mjs",
     "../scripts/check-no-new-any.mjs",
-    "../scripts/check-bridge-parity.mjs",
     "../scripts/check-css-vars.mjs",
     "../scripts/check-ui-evidence.mjs",
     "../scripts/check-unsafe-safety.mjs",
@@ -149,7 +140,6 @@ test("diff gates reject an unknown --base ref instead of ignoring it", () => {
     "adlo/scripts/check-comment-claims.mjs",
     "adlo/scripts/check-source-hygiene.mjs",
     "adlo/scripts/check-no-new-any.mjs",
-    "adlo/scripts/check-bridge-parity.mjs",
     "adlo/scripts/check-css-vars.mjs",
     "adlo/scripts/check-ui-evidence.mjs",
     "adlo/scripts/check-unsafe-safety.mjs",
@@ -195,7 +185,7 @@ test("documented git scope default base policy is merge-base origin/HEAD then or
 test("check:all and pre-push share the repo-level gate (check:repo)", async () => {
   const repo = pkg.scripts["check:repo"];
   assert.equal(typeof repo, "string", "package.json missing check:repo");
-  for (const gate of ["check:bridge-parity", "test:scripts", "check:rust-pub-docs"]) {
+  for (const gate of ["test:scripts", "check:rust-pub-docs"]) {
     assert.match(repo, new RegExp(gate));
   }
   const { STEPS } = await import("./check-all.mjs");

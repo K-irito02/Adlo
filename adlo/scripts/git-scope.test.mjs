@@ -4,7 +4,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync, unlinkSync } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import {
   changedFiles,
   cleanGitEnv,
@@ -15,7 +14,6 @@ import {
   resolveBase,
   resolveRepoRoot,
 } from "./lib/git-scope.mjs";
-import { resolveCssStyleLockTargets } from "../frontend/scripts/changed-gate-plan.mjs";
 
 function initTempRepo() {
   const dir = mkdtempSync(path.join(tmpdir(), "adlo-git-scope-"));
@@ -265,40 +263,6 @@ test("changedFiles makes two git calls and parses -z rename/copy/delete status r
   assert.deepEqual(withDeletions.tracked, ["new.ts", "copy.ts", "gone.ts"]);
 });
 
-test("frontend-prefixed git ls-files pathspec discovers nested CSS style-lock tests", () => {
-  const repo = initTempRepo();
-  try {
-    const startupTest = path.join(
-      repo.dir,
-      "adlo",
-      "frontend",
-      "src",
-      "app",
-      "components",
-      "__tests__",
-      "StartupOverlay.css.test.ts",
-    );
-    const otherTest = path.join(repo.dir, "adlo", "frontend", "src", "styles", "主题.css.test.ts");
-    const appSource = path.join(repo.dir, "adlo", "frontend", "src", "app", "App.tsx");
-    mkdirSync(path.dirname(startupTest), { recursive: true });
-    mkdirSync(path.dirname(otherTest), { recursive: true });
-    writeFileSync(startupTest, "// css lock\n");
-    writeFileSync(otherTest, "// css lock\n");
-    writeFileSync(appSource, "export {};\n");
-    repo.run("add", "-A");
-    repo.run("commit", "-q", "-m", "style locks");
-
-    const git = createGit(repo.dir);
-    const output = git(["ls-files", "adlo/frontend/src/**/*.css.test.ts"]);
-    assert.deepEqual(resolveCssStyleLockTargets(output, "adlo/frontend/"), [
-      "src/app/components/__tests__/StartupOverlay.css.test.ts",
-      "src/styles/主题.css.test.ts",
-    ]);
-  } finally {
-    repo.cleanup();
-  }
-});
-
 test("resolveBase uses merge-base origin/HEAD then origin/main, explicit refs, and HEAD fallback", () => {
   const repo = initTempRepo();
   try {
@@ -328,21 +292,4 @@ test("resolveBase uses merge-base origin/HEAD then origin/main, explicit refs, a
   }
 });
 
-test("check:changed fails loudly when --base HEAD has no changes", () => {
-  const repo = initTempRepo();
-  try {
-    writeFileSync(path.join(repo.dir, "seed.txt"), "seed\n");
-    repo.run("add", "-A");
-    repo.run("commit", "-q", "-m", "seed");
-    const script = fileURLToPath(new URL("../frontend/scripts/check-changed.mjs", import.meta.url));
-    const result = spawnSync(process.execPath, [script, "--base", "HEAD"], {
-      cwd: repo.dir,
-      encoding: "utf8",
-      env: cleanGitEnv(),
-    });
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /base resolves to HEAD and the working tree has no changes/);
-  } finally {
-    repo.cleanup();
-  }
-});
+

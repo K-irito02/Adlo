@@ -4,10 +4,9 @@
 
 | 层 | 实现入口 | 边界 |
 | --- | --- | --- |
-| 运行时与账本 | `frontend/src/app/features/terminal/terminalPtyRuntime.ts` · `terminalSessionRegistry.ts` | PTY 创建、激活、终止、会话身份、teardown；账本唯一归属 |
-| 传输与尺寸 | `frontend/src/app/features/terminal/terminalTransport.ts` · `terminalResizeController.ts` | WS 二进制协议，rAF 合并尺寸；每帧最多提交一次 |
-| 视图与输入 | `frontend/src/app/components/terminal/TerminalView.tsx` · `frontend/src/shared/ipc/terminal-protocol.ts` | WebGL2 主渲染/Canvas2D 降级、IME、选区、搜索、剪贴板、无障碍与协议；数据/绘制模块见 [终端源码参照](../../analysis/adlo/frontend.md#功能簇) |
-| 布局与入口 | `frontend/src/app/components/terminal/TerminalPaneGrid.tsx` · `frontend/src/app/features/terminal/terminalPaneLayout.ts` | equal/free 共用 tree 拓扑与 freeRects；右侧与中心共用动作，侧栏管理归属和顺序 |
+| 客户端与传输 | `adlo/rune-app/src/terminal.rs` | WS 二进制协议、帧解码（单元格/光标/选区/Kitty 图片）、文本行回退与重连 |
+| 视图与输入 | `adlo/rune-app/src/terminal_ui.rs` | 多标签/分屏、全彩色单元格/光标/选区渲染、搜索、壳选择、图片帧预览与会话恢复 |
+| 设置与入口 | `adlo/rune-app/src/settings_ui.rs` | 默认终端 profile、布局、WSL 发行版检测与注入 profile 管理 |
 | 后端与部署 | `adlo/crates/pty/` · `adlo/crates/server/src/pty_ws.rs` · `adlo/crates/server/src/terminal_engine.rs` | Shell、ConPTY、有界 WS 与每会话独占线程的 Terminal/RenderState |
 
 ## 生命周期与交互

@@ -20,20 +20,8 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-const SCAN_DIRS = [
-  "adlo/frontend/src",
-  "adlo/frontend/dev",
-  "adlo/frontend/scripts",
-  "adlo/scripts",
-  "adlo/rune-app/src",
-];
-export const SCAN_FILES = [
-  "adlo/Cargo.toml",
-  "adlo/frontend/vite.config.ts",
-  "adlo/frontend/eslint.config.js",
-  "adlo/frontend/package.json",
-  "adlo/package.json",
-];
+const SCAN_DIRS = ["adlo/scripts", "adlo/rune-app/src"];
+export const SCAN_FILES = ["adlo/Cargo.toml", "adlo/package.json"];
 const EXCLUDED_DIRS = new Set([".git", ".codegraph", "node_modules", "target", "dist"]);
 const SELF_FILES = new Set([
   "adlo/scripts/check-stale-terms.mjs",

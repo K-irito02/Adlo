@@ -4,7 +4,7 @@ import fs from "node:fs";
 import process from "node:process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { debugLogModeForVite, parseLogFlags } from "../frontend/dev/logFlags.mjs";
+import { debugLogModeForVite, parseLogFlags } from "./logFlags.mjs";
 import {
   CDP_PORT_BASE,
   explicitCdpPort,
