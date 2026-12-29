@@ -15,6 +15,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { buildManifest, downloadUrl, sha256Line } from "./release/manifest.mjs";
+import { assertMainWorktree } from "./release/main-worktree.mjs";
 import { defaultPubkey, verifyRuneSignature } from "./rune-verify-signature.mjs";
 import { parseSeed, signInstaller } from "./rune-sign.mjs";
 
@@ -116,6 +117,12 @@ function main() {
     console.error(
       "usage: node scripts/rune-release.mjs --version <v> --installer <setup.exe> --seed <b64|@file> [--notes-file <path>] [--pub-date <iso>] [--out <dir>] [--host both|gitee|github]",
     );
+    process.exit(1);
+  }
+  try {
+    assertMainWorktree(path.resolve(adloRoot, ".."), "rune:release");
+  } catch (error) {
+    console.error(`[rune:release] ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
   }
   const installerPath = path.resolve(args.installer);

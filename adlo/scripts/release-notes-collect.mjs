@@ -18,9 +18,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, "..", "..");
 export const GITHUB_REPO = "K-irito02/Adlo";
 export const SOURCE_GROUPS = [
-  { label: "frontend app", path: "adlo/frontend/src/app" },
+  { label: "Rune app", path: "adlo/rune-app/src" },
   { label: "Rust crates", path: "adlo/crates" },
-  { label: "Rust app", path: "adlo/src-tauri/src" },
 ];
 const PROGRESS_ROOTS = [
   { label: "root-cause-to-close", path: "docs/root-cause-to-close" },

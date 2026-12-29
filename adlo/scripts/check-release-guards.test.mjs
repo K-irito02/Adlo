@@ -87,36 +87,27 @@ test("rune package and installer ship the server, shell, helpers and runtime DLL
 });
 
 test("release entry points keep the main-worktree guard and session auto-close wiring", () => {
-  const releaseLocal = readText("scripts/release-local.mjs");
-  const releasePipeline = readText("scripts/release.mjs");
-  const preflight = readText("scripts/release-preflight.mjs");
-  const preflightLib = readText("scripts/release/preflight.mjs");
+  const runeRelease = readText("scripts/rune-release.mjs");
   assert.match(
-    releaseLocal,
+    runeRelease,
     /assertMainWorktree\s*\(/,
-    "release-local.mjs must reject non-main worktrees before building",
+    "rune-release.mjs must reject non-main worktrees before signing",
   );
-  assert.match(
-    releasePipeline,
-    /assertMainWorktree\s*\(/,
-    "release.mjs must reject non-main worktrees before bump/build/publish",
-  );
-  for (const command of ["release:bump", "release:build", "release:publish"]) {
-    assert.match(
-      releasePipeline,
-      new RegExp(`requireMainWorktree\\("${command}"\\)`),
-      `release.mjs must guard ${command}`,
-    );
-  }
-  assert.match(preflight, /inspectMainWorktree\s*\(/);
-  assert.match(preflight, /isMainWorktree/);
-  assert.match(preflightLib, /git\.isMainWorktree === false/);
+  const mainWorktree = readText("scripts/release/main-worktree.mjs");
+  assert.match(mainWorktree, /isMainPath/);
+  assert.match(mainWorktree, /branch === "main"/);
+  assert.equal(pkgScripts().includes("./scripts/release.mjs"), false);
+  assert.equal(pkgScripts().includes("./scripts/release-local.mjs"), false);
 
   const postCommit = readFileSync(join(appRoot, "..", ".husky", "post-commit"), "utf8");
   assert.match(postCommit, /worktree-session\.mjs"\s+auto-close/);
   assert.match(readText("scripts/worktree-align.mjs"), /closeActiveSessions\s*\(/);
   assert.match(readText("scripts/push-both.mjs"), /closeActiveSessions\s*\(/);
 });
+
+function pkgScripts() {
+  return Object.values(packageJson.scripts ?? {}).join("\n");
+}
 
 test("rune release script rejects missing inputs before touching the filesystem", () => {
   const result = spawnSync(process.execPath, ["scripts/rune-release.mjs"], {
