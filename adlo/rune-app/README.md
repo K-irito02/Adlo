@@ -25,7 +25,7 @@ Adlo Rune 壳（全面迁移首个切片：壳基座 + 既有迁移屏）：同�
 - **Harness 版本管理（Slice 5 进行中）**：DSH/OpenCode 设置组显示版本状态（当前/已装/最新/更新提示/预发布）、官方版本目录（稳定/预发布一键安装）、版本任务进度与取消、指定版本安装、更新/重装/切换/卸载；来源偏好 auto/system/host 切换、系统安装与运行中状态（托管/外部/版本）、registry/镜像/代理生效提示、镜像保存、下载源 URL 连通性测试（可达/延迟/错误分类）、OpenCode 独立会话库开关；走 `/dsh/*` 与 `/opencode/*` 真实路由。认证/终端可用性与完整环境诊断待续。
 - **终端（Slice 4）**：持久化会话恢复（`rune-terminal-session.json` 保存 layout/壳/pane cwd，启动首次 Probe 后恢复）、多标签/多 pane（`TerminalManager`）与镜像/分屏布局（Single/SplitV/SplitH）、壳选择
   （Default/PowerShell/cmd/Bash/WSL）+ 工作区 cwd 随 `/pty` create 下发、标签关闭/新建、菜单弹出层、
-  查找过滤+计数、每 pane 标题/状态/尺寸/帧数/cwd、100×30 resize、重连、文本帧渲染与末 200 行；wasm 显式降级提示。
+  查找过滤+计数、每 pane 标题/状态/尺寸/帧数/cwd、100×30 resize、重连、全彩色单元格渲染（解析渲染帧每格 fg/bg/下划线/选中，`rune::rich` 彩色行 + 搜索高亮，无单元格时回退文本行）与末 200 行；wasm 显式降级提示。
 - **工作区与文件（Slice 2）**：多工作区侧栏/文件树（`/workspace/tree-children` 按目录懒加载、展开/收起、错误与加载态）、
   打开/创建/添加/移出/上移下移工作区（`/workspace/open|add`、`/sidebar/remove|reorder`）、文件新建/重命名/删除
   （`/workspace/file|folder|rename|delete`）、文件读取与大纲（`/workspace/read|outline`）、内容/文件名检索

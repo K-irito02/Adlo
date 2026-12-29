@@ -10,6 +10,16 @@ pub struct TerminalOptions {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TerminalCell {
+    pub text: String,
+    pub fg: (u8, u8, u8),
+    pub bg: (u8, u8, u8),
+    pub flags: u16,
+    pub underline: Option<(u8, u8, u8)>,
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TerminalState {
     pub connected: bool,
     pub status: String,
@@ -19,6 +29,10 @@ pub struct TerminalState {
     pub cols: u16,
     pub rows: u16,
     pub lines: Vec<String>,
+    /// Full-color cell grid keyed by row y (synced from render frames).
+    pub cell_lines: BTreeMap<i32, Vec<TerminalCell>>,
+    pub default_bg: (u8, u8, u8),
+    pub default_fg: (u8, u8, u8),
     pub error: Option<String>,
     pub frame_count: u64,
     pub generation: u64,
@@ -29,7 +43,10 @@ pub struct DecodedFrame {
     pub full: bool,
     pub cols: u16,
     pub rows: u16,
+    pub background: (u8, u8, u8),
+    pub foreground: (u8, u8, u8),
     pub rows_data: Vec<(i32, String)>,
+    pub row_cells: Vec<(i32, Vec<TerminalCell>)>,
 }
 
 struct Reader<'a> {
@@ -65,9 +82,9 @@ impl<'a> Reader<'a> {
         Ok(i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
-    fn rgb(&mut self) -> Result<(), String> {
-        self.take(3)?;
-        Ok(())
+    fn rgb_value(&mut self) -> Result<(u8, u8, u8), String> {
+        let bytes = self.take(3)?;
+        Ok((bytes[0], bytes[1], bytes[2]))
     }
 
     fn text(&mut self) -> Result<String, String> {
@@ -95,15 +112,16 @@ pub fn decode_render_frame(bytes: &[u8]) -> Result<DecodedFrame, String> {
     let _viewport_y = r.i32()?;
     let _cursor_flags = r.u8()?;
     let _cursor_style = r.u8()?;
-    r.rgb()?; // background
-    r.rgb()?; // foreground
-    r.rgb()?; // cursor
+    let background = r.rgb_value()?;
+    let foreground = r.rgb_value()?;
+    r.rgb_value()?; // cursor
     let _cursor_has_value = r.u8()?;
     if full {
         r.take(256 * 3)?;
     }
     let row_count = r.u16()?;
     let mut rows_data = Vec::with_capacity(row_count as usize);
+    let mut row_cells = Vec::with_capacity(row_count as usize);
     for _ in 0..row_count {
         let y = r.i32()?;
         let _row_flags = r.u8()?;
@@ -111,21 +129,22 @@ pub fn decode_render_frame(bytes: &[u8]) -> Result<DecodedFrame, String> {
         let _sel_end = r.u16()?;
         let cell_count = r.u16()?;
         let mut line = String::new();
+        let mut cells = Vec::with_capacity(cell_count as usize);
         for _ in 0..cell_count {
             let text = r.text()?;
-            let _flags = r.u16()?;
-            r.rgb()?; // fg
-            r.rgb()?; // bg
+            let flags = r.u16()?;
+            let fg = r.rgb_value()?;
+            let bg = r.rgb_value()?;
             let underline_present = r.u8()?;
-            if underline_present != 0 {
-                r.rgb()?;
-            }
-            let _selected = r.u8()?;
+            let underline = if underline_present != 0 { Some(r.rgb_value()?) } else { None };
+            let selected = r.u8()? != 0;
             line.push_str(&text);
+            cells.push(TerminalCell { text, fg, bg, flags, underline, selected });
         }
         rows_data.push((y, line));
+        row_cells.push((y, cells));
     }
-    Ok(DecodedFrame { full, cols, rows, rows_data })
+    Ok(DecodedFrame { full, cols, rows, background, foreground, rows_data, row_cells })
 }
 
 pub fn apply_render_frame(
@@ -135,11 +154,17 @@ pub fn apply_render_frame(
 ) {
     if frame.full || state.cols != frame.cols || state.rows != frame.rows {
         rows.clear();
+        state.cell_lines.clear();
         state.cols = frame.cols;
         state.rows = frame.rows;
+        state.default_bg = frame.background;
+        state.default_fg = frame.foreground;
     }
     for (y, line) in frame.rows_data {
         rows.insert(y, line);
+    }
+    for (y, cells) in frame.row_cells {
+        state.cell_lines.insert(y, cells);
     }
     state.lines = rows.values().cloned().collect();
     state.frame_count = state.frame_count.saturating_add(1);
@@ -539,6 +564,12 @@ mod tests {
         assert_eq!(frame.cols, 2);
         assert_eq!(frame.rows, 2);
         assert_eq!(frame.rows_data, vec![(0, "hi".to_string()), (1, "ok".to_string())]);
+        assert_eq!(frame.row_cells.len(), 2);
+        let (_, first_row) = &frame.row_cells[0];
+        assert_eq!(first_row.len(), 2);
+        assert_eq!(first_row[0].text, "h");
+        assert_eq!(first_row[0].fg, (1, 2, 3));
+        assert_eq!(first_row[0].bg, (4, 5, 6));
     }
 
     #[test]
@@ -554,6 +585,9 @@ mod tests {
         .unwrap();
         apply_render_frame(&mut state, &mut rows, full);
         assert_eq!(state.lines, vec!["$ e".to_string(), "$ h".to_string()]);
+        assert_eq!(state.cell_lines.len(), 2);
+        assert_eq!(state.cell_lines[&0][0].text, "$");
+        assert_eq!(state.cell_lines[&0][0].fg, (1, 2, 3));
         let partial =
             decode_render_frame(&render_frame(false, 10, 2, &[(1, &["$", " ", "x"])])).unwrap();
         apply_render_frame(&mut state, &mut rows, partial);

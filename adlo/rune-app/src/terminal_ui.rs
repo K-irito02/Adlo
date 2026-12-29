@@ -715,6 +715,19 @@ fn pane_view(
         .iter()
         .filter(|line| query.is_empty() || line.to_ascii_lowercase().contains(&query))
         .collect();
+    let color_rows: Vec<(&Vec<crate::terminal::TerminalCell>, String)> = ts
+        .cell_lines
+        .values()
+        .map(|cells| {
+            let text: String = cells
+                .iter()
+                .map(|cell| if cell.text.is_empty() { " " } else { cell.text.as_str() })
+                .collect();
+            (cells, text)
+        })
+        .filter(|(_, text)| query.is_empty() || text.to_ascii_lowercase().contains(&query))
+        .collect();
+    let line_total = if ts.cell_lines.is_empty() { matching.len() } else { color_rows.len() };
     let mut output = col()
         .key(k(&format!("terminal-output-{id}")))
         .w_full()
@@ -725,19 +738,19 @@ fn pane_view(
         .fill(t.card)
         .gap(2.0)
         .child(
-            raw_text(format!("{} ({})", label(lang, "terminalOutputLabel"), matching.len()))
+            raw_text(format!("{} ({line_total})", label(lang, "terminalOutputLabel")))
                 .key(k(&format!("terminal-output-count-{id}")))
                 .font(type_::LABEL)
                 .color(t.text_secondary),
         );
-    if ts.lines.is_empty() {
+    if ts.lines.is_empty() && ts.cell_lines.is_empty() {
         output = output.child(
             raw_text(label(lang, "loading"))
                 .key(k(&format!("terminal-output-empty-{id}")))
                 .font(type_::BODY.mono())
                 .color(t.text_secondary),
         );
-    } else {
+    } else if ts.cell_lines.is_empty() {
         let skip = matching.len().saturating_sub(200);
         for (idx, line) in matching.iter().skip(skip).enumerate() {
             let display = if line.is_empty() { " ".to_string() } else { (*line).clone() };
@@ -747,6 +760,31 @@ fn pane_view(
                     .font(type_::BODY.mono())
                     .color(if !query.is_empty() { t.accent } else { t.text }),
             );
+        }
+    } else {
+        let skip = color_rows.len().saturating_sub(200);
+        for (idx, (cells, text)) in color_rows.iter().skip(skip).enumerate() {
+            let mut spans = Vec::new();
+            let mut offset = 0usize;
+            for cell in cells.iter() {
+                let piece = if cell.text.is_empty() { " " } else { cell.text.as_str() };
+                let end = offset + piece.len();
+                let mut span = rune::Span::new(offset, end)
+                    .color(rune::Color::srgb_u8(cell.fg.0, cell.fg.1, cell.fg.2));
+                if cell.bg != ts.default_bg || cell.selected {
+                    span = span.bg(rune::Color::srgb_u8(cell.bg.0, cell.bg.1, cell.bg.2), 0.0);
+                }
+                spans.push(span);
+                offset = end;
+            }
+            let line_el = if spans.is_empty() {
+                raw_text(text.clone()).font(type_::BODY.mono()).color(t.text)
+            } else {
+                rune::rich(text.clone(), spans).font(type_::BODY.mono()).color(t.text)
+            };
+            let row_el = row().key(k(&format!("terminal-line-{idx}"))).w_full().child(line_el);
+            output =
+                output.child(if query.is_empty() { row_el } else { row_el.fill(t.accent_soft) });
         }
     }
     let input = text_input(&pane.input, type_::BODY)
@@ -796,6 +834,32 @@ pub(crate) fn add_fixture_pane(state: &mut State) {
                 "hi".to_string(),
                 "PS C:\\dev> ".to_string(),
             ],
+            cell_lines: std::collections::BTreeMap::from([
+                (
+                    0,
+                    vec![crate::terminal::TerminalCell {
+                        text: "PS C:\\dev> echo hi".to_string(),
+                        fg: (220, 220, 220),
+                        bg: (12, 12, 12),
+                        flags: 0,
+                        underline: None,
+                        selected: false,
+                    }],
+                ),
+                (
+                    1,
+                    vec![crate::terminal::TerminalCell {
+                        text: "hi".to_string(),
+                        fg: (80, 220, 120),
+                        bg: (12, 12, 12),
+                        flags: 0,
+                        underline: None,
+                        selected: false,
+                    }],
+                ),
+            ]),
+            default_bg: (12, 12, 12),
+            default_fg: (220, 220, 220),
             error: None,
             frame_count: 3,
             generation: 1,
