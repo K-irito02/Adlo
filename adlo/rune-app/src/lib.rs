@@ -145,6 +145,7 @@ struct State {
     browser_profile: String,
     browser_inspect: bool,
     browser_bookmarks_export: Option<String>,
+    browser_bookmarks_export_note: Option<String>,
     browser_bookmarks_import_open: bool,
     browser_bookmarks_import_text: TextEdit,
     browser_cdp_method: TextEdit,
@@ -212,6 +213,7 @@ impl State {
             browser_profile: "shared".to_string(),
             browser_inspect: false,
             browser_bookmarks_export: None,
+            browser_bookmarks_export_note: None,
             browser_bookmarks_import_open: false,
             browser_bookmarks_import_text: TextEdit::new(""),
             browser_cdp_method: TextEdit::new("Runtime.evaluate"),
@@ -267,6 +269,7 @@ impl State {
             browser_profile: "shared".to_string(),
             browser_inspect: false,
             browser_bookmarks_export: None,
+            browser_bookmarks_export_note: None,
             browser_bookmarks_import_open: false,
             browser_bookmarks_import_text: TextEdit::new(""),
             browser_cdp_method: TextEdit::new("Runtime.evaluate"),
@@ -1101,7 +1104,7 @@ fn wizard_view(state: &State, snapshot: &Snapshot, t: &Theme) -> El {
         .child(footer)
 }
 
-fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
+fn browser_view(state: &State, t: &Theme, lang: Lang, prefix: &str) -> El {
     let k = |name: &str| format!("{prefix}{name}");
     let bs = browser_snapshot(state);
     let mut tabs_strip = row().key(k("browser-tabs")).w_full().center_y().gap(4.0);
@@ -1739,26 +1742,85 @@ fn browser_view(state: &State, t: &Theme, _lang: Lang, prefix: &str) -> El {
         }
     }
     if let Some(html) = &state.browser_bookmarks_export {
-        content = content.child(
-            col()
-                .key(k("browser-bookmarks-export-panel"))
-                .w_full()
-                .gap(4.0)
-                .child(
-                    raw_text(html.clone())
-                        .key(k("browser-bookmarks-export-html"))
-                        .font(type_::LABEL.mono())
-                        .color(t.text_secondary)
-                        .wrap(),
-                )
-                .child(
-                    text("关闭")
-                        .key(k("browser-bookmarks-export-close"))
-                        .font(type_::LABEL)
-                        .color(t.accent)
-                        .on_press(|state: &mut State| state.browser_bookmarks_export = None),
-                ),
-        );
+        let html_for_press = html.clone();
+        let export_title = i18n::t_lang(lang, "bookmarkExportConfirm");
+        let mut panel = col()
+            .key(k("browser-bookmarks-export-panel"))
+            .w_full()
+            .gap(4.0)
+            .child(
+                raw_text(html.clone())
+                    .key(k("browser-bookmarks-export-html"))
+                    .font(type_::LABEL.mono())
+                    .color(t.text_secondary)
+                    .wrap(),
+            )
+            .child(
+                row()
+                    .key(k("browser-bookmarks-export-actions"))
+                    .w_full()
+                    .center_y()
+                    .gap(8.0)
+                    .child(
+                        raw_text(export_title.clone())
+                            .key(k("browser-bookmarks-export-save"))
+                            .role("button")
+                            .focusable(true)
+                            .font(type_::LABEL)
+                            .color(t.accent)
+                            .on_press(move |_state: &mut State, tx: &mut rune::Tx| {
+                                let html_to_save = html_for_press.clone();
+                                let options = rune::FileDialogOptions {
+                                    title: export_title.clone(),
+                                    file_name: Some("bookmarks.html".to_string()),
+                                    ..Default::default()
+                                }
+                                .filter("HTML", &["html"]);
+                                tx.save_file(options, move |state: &mut State, result, _tx| {
+                                    match result {
+                                        Ok(Some(path)) => {
+                                            match std::fs::write(&path, html_to_save.as_bytes()) {
+                                                Ok(()) => {
+                                                    state.browser_bookmarks_export_note = Some(
+                                                        format!("已导出到 {}", path.display()),
+                                                    );
+                                                },
+                                                Err(error) => {
+                                                    state.browser_bookmarks_export_note =
+                                                        Some(format!("导出失败：{error}"));
+                                                },
+                                            }
+                                        },
+                                        Ok(None) => {},
+                                        Err(error) => {
+                                            state.browser_bookmarks_export_note =
+                                                Some(format!("导出失败：{error}"));
+                                        },
+                                    }
+                                });
+                            }),
+                    )
+                    .child(
+                        text("关闭")
+                            .key(k("browser-bookmarks-export-close"))
+                            .font(type_::LABEL)
+                            .color(t.accent)
+                            .on_press(|state: &mut State| {
+                                state.browser_bookmarks_export = None;
+                                state.browser_bookmarks_export_note = None;
+                            }),
+                    ),
+            );
+        if let Some(note) = &state.browser_bookmarks_export_note {
+            panel = panel.child(
+                raw_text(note.clone())
+                    .key(k("browser-bookmarks-export-note"))
+                    .font(type_::LABEL)
+                    .color(t.text_secondary)
+                    .wrap(),
+            );
+        }
+        content = content.child(panel);
     }
     if state.browser_bookmarks_import_open {
         content = content.child(
@@ -3261,6 +3323,7 @@ mod tests {
     fn browser_scene_exposes_profile_tabs_and_download_actions() {
         let mut state = State::new(None);
         scene_browser(&mut state);
+        state.browser_bookmarks_export = Some("<html></html>".to_string());
         let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(true, 1.0));
         rt.frame(0.0);
         let tree = rt.accessibility_json();
@@ -3279,6 +3342,8 @@ mod tests {
             "browser-download-redownload-0",
             "browser-download-remove-0",
             "browser-bookmarks-export",
+            "browser-bookmarks-export-save",
+            "browser-bookmarks-export-close",
             "browser-bookmarks-import",
             "browser-devtools",
             "browser-clear-site",
