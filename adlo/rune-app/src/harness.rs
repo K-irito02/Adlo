@@ -56,22 +56,93 @@ pub struct HarnessTask {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DshRunningView {
+    pub url: String,
+    pub port: u16,
+    pub managed: bool,
+    pub version: Option<String>,
+    pub source: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DshSourceStatusView {
+    pub system_path: Option<String>,
+    pub system_version: Option<String>,
+    pub running: Option<DshRunningView>,
+    pub starting: bool,
+    pub version_source_mode: Option<String>,
+    pub effective: Option<String>,
+    pub host_version: Option<String>,
+    pub npm_registry: Option<String>,
+    pub dsh_mirror: Option<String>,
+    pub source_mode: Option<String>,
+    pub proxy_mode: Option<String>,
+    pub proxy_endpoint: Option<String>,
+    pub proxy_auto_fallback: bool,
+    pub isolated_session_db: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DshTestView {
+    pub reachable: bool,
+    pub latency_ms: Option<u64>,
+    pub error_kind: Option<String>,
+    pub http_status: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HarnessBundle {
     pub status: Option<HarnessVersionStatus>,
     pub catalog: Option<HarnessCatalog>,
     pub task: Option<HarnessTask>,
+    pub source: Option<DshSourceStatusView>,
+    pub source_errors: Vec<String>,
+    pub test_result: Option<DshTestView>,
+    pub test_error: Option<String>,
     pub errors: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HarnessOp {
-    Load { id: HarnessId },
-    Install { id: HarnessId, version: String, select: bool },
-    Update { id: HarnessId },
-    Revert { id: HarnessId, version: String },
-    Uninstall { id: HarnessId, version: String },
-    Reinstall { id: HarnessId },
-    CancelTask { id: HarnessId },
+    Load {
+        id: HarnessId,
+    },
+    Install {
+        id: HarnessId,
+        version: String,
+        select: bool,
+    },
+    Update {
+        id: HarnessId,
+    },
+    Revert {
+        id: HarnessId,
+        version: String,
+    },
+    Uninstall {
+        id: HarnessId,
+        version: String,
+    },
+    Reinstall {
+        id: HarnessId,
+    },
+    CancelTask {
+        id: HarnessId,
+    },
+    SaveDshSource {
+        version_source: Option<String>,
+        source_mode: Option<String>,
+        dsh_mirror: Option<String>,
+    },
+    TestDshSource {
+        url: String,
+    },
+    SaveOpencodeSource {
+        mode: String,
+    },
+    SetIsolatedSessionDb {
+        enabled: bool,
+    },
 }
 
 impl HarnessOp {
@@ -84,6 +155,10 @@ impl HarnessOp {
             | Self::Uninstall { id, .. }
             | Self::Reinstall { id }
             | Self::CancelTask { id } => *id,
+            Self::SaveDshSource { .. } | Self::TestDshSource { .. } => HarnessId::Dsh,
+            Self::SaveOpencodeSource { .. } | Self::SetIsolatedSessionDb { .. } => {
+                HarnessId::Opencode
+            },
         }
     }
 
@@ -97,6 +172,10 @@ impl HarnessOp {
             Self::Uninstall { version, .. } => format!("卸载 {label} {version}"),
             Self::Reinstall { .. } => format!("重装 {label}"),
             Self::CancelTask { .. } => format!("取消 {label} 版本任务"),
+            Self::SaveDshSource { .. } => "保存 DSH 下载源配置".to_string(),
+            Self::TestDshSource { .. } => "测试 DSH 下载源".to_string(),
+            Self::SaveOpencodeSource { .. } => "保存 OpenCode 版本来源".to_string(),
+            Self::SetIsolatedSessionDb { .. } => "设置 OpenCode 会话库隔离".to_string(),
         }
     }
 }
@@ -178,6 +257,67 @@ pub fn parse_task(body: &str) -> Result<Option<HarnessTask>, String> {
     }))
 }
 
+pub fn parse_running(value: &Value) -> Option<DshRunningView> {
+    let running = value.get("running").filter(|v| !v.is_null())?;
+    Some(DshRunningView {
+        url: opt_str(running, "url").unwrap_or_default(),
+        port: running.get("port").and_then(|v| v.as_u64()).unwrap_or(0) as u16,
+        managed: running.get("managed").and_then(|v| v.as_bool()).unwrap_or(false),
+        version: opt_str(running, "version"),
+        source: opt_str(running, "source"),
+    })
+}
+
+fn parse_source_common(data: &Value) -> DshSourceStatusView {
+    let system = data.get("system").filter(|v| !v.is_null());
+    let version_source = data.get("versionSource").cloned().unwrap_or(Value::Null);
+    let config = data.get("config").cloned().unwrap_or(Value::Null);
+    let proxy = config.get("proxy").cloned().unwrap_or(Value::Null);
+    let proxy_effective = data.get("proxyEffective").cloned().unwrap_or(Value::Null);
+    DshSourceStatusView {
+        system_path: system.and_then(|s| opt_str(s, "path")),
+        system_version: system.and_then(|s| opt_str(s, "version")),
+        running: parse_running(data),
+        starting: data.get("starting").and_then(|v| v.as_bool()).unwrap_or(false),
+        version_source_mode: opt_str(&version_source, "mode")
+            .or_else(|| opt_str(&config, "version_source")),
+        effective: opt_str(&version_source, "effective"),
+        host_version: opt_str(&version_source, "hostVersion"),
+        npm_registry: opt_str(&config, "npm_registry"),
+        dsh_mirror: opt_str(&config, "dsh_mirror"),
+        source_mode: opt_str(&config, "source_mode"),
+        proxy_mode: opt_str(&proxy, "mode"),
+        proxy_endpoint: opt_str(&proxy_effective, "endpoint"),
+        proxy_auto_fallback: proxy_effective
+            .get("autoFallback")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        isolated_session_db: config.get("opencode_isolated_session_db").and_then(|v| v.as_bool()),
+    }
+}
+
+pub fn parse_dsh_source_status(body: &str) -> Result<DshSourceStatusView, String> {
+    let data = ipc_data(body)?;
+    Ok(parse_source_common(&data))
+}
+
+pub fn parse_opencode_source_status(body: &str) -> Result<DshSourceStatusView, String> {
+    let data = ipc_data(body)?;
+    let mut view = parse_source_common(&data);
+    view.isolated_session_db = data.get("isolatedSessionDb").and_then(|v| v.as_bool());
+    Ok(view)
+}
+
+pub fn parse_dsh_test(body: &str) -> Result<DshTestView, String> {
+    let data = ipc_data(body)?;
+    Ok(DshTestView {
+        reachable: data.get("reachable").and_then(|v| v.as_bool()).unwrap_or(false),
+        latency_ms: data.get("latency_ms").and_then(|v| v.as_u64()),
+        error_kind: opt_str(&data, "error_kind"),
+        http_status: data.get("http_status").and_then(|v| v.as_u64()),
+    })
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use std::time::Duration;
@@ -237,6 +377,16 @@ mod native {
             Ok(task) => bundle.task = task,
             Err(error) => bundle.errors.push(format!("版本任务：{error}")),
         }
+        let source_result =
+            post(client, base_url, &format!("/{seg}/source-status"), &serde_json::json!({}))
+                .and_then(|body| match id {
+                    HarnessId::Dsh => parse_dsh_source_status(&body),
+                    HarnessId::Opencode => parse_opencode_source_status(&body),
+                });
+        match source_result {
+            Ok(source) => bundle.source = Some(source),
+            Err(error) => bundle.source_errors.push(format!("来源状态：{error}")),
+        }
         bundle
     }
 
@@ -249,8 +399,60 @@ mod native {
             },
         };
         let seg = id.segment();
+        let mut test_result: Option<DshTestView> = None;
+        let mut test_error: Option<String> = None;
         let result: Result<(), String> = match op {
             HarnessOp::Load { .. } => Ok(()),
+            HarnessOp::SaveDshSource { version_source, source_mode, dsh_mirror } => {
+                let mut patch = serde_json::Map::new();
+                if let Some(value) = version_source {
+                    patch.insert("version_source".to_string(), Value::String(value.clone()));
+                }
+                if let Some(value) = source_mode {
+                    patch.insert("source_mode".to_string(), Value::String(value.clone()));
+                }
+                if let Some(value) = dsh_mirror {
+                    if value.trim().is_empty() {
+                        patch.insert("dsh_mirror".to_string(), Value::Null);
+                    } else {
+                        patch.insert("dsh_mirror".to_string(), Value::String(value.clone()));
+                    }
+                }
+                post(&client, base_url, "/dsh/source-config", &Value::Object(patch)).map(|_| ())
+            },
+            HarnessOp::TestDshSource { url } => {
+                match post(
+                    &client,
+                    base_url,
+                    "/dsh/test-source",
+                    &serde_json::json!({ "url": url }),
+                )
+                .and_then(|body| parse_dsh_test(&body))
+                {
+                    Ok(view) => {
+                        test_result = Some(view);
+                        Ok(())
+                    },
+                    Err(error) => {
+                        test_error = Some(error.clone());
+                        Err(error)
+                    },
+                }
+            },
+            HarnessOp::SaveOpencodeSource { mode } => post(
+                &client,
+                base_url,
+                "/opencode/version-source",
+                &serde_json::json!({ "mode": mode }),
+            )
+            .map(|_| ()),
+            HarnessOp::SetIsolatedSessionDb { enabled } => post(
+                &client,
+                base_url,
+                "/opencode/isolated-session-db",
+                &serde_json::json!({ "enabled": enabled }),
+            )
+            .map(|_| ()),
             HarnessOp::Install { version, select, .. } => post(
                 &client,
                 base_url,
@@ -289,7 +491,9 @@ mod native {
             .map(|_| ()),
         };
         let error = result.err();
-        let bundle = load_bundle(&client, base_url, id);
+        let mut bundle = load_bundle(&client, base_url, id);
+        bundle.test_result = test_result;
+        bundle.test_error = test_error;
         HarnessUpdate { id, bundle, error }
     }
 }
@@ -345,6 +549,39 @@ mod tests {
         assert!(parsed.cancellable);
         assert_eq!(parse_task(r#"{"ok":true,"data":{"task":null}}"#).unwrap(), None);
         assert!(parse_task(r#"{"ok":false,"error":{"message":"boom"}}"#).is_err());
+    }
+
+    #[test]
+    fn source_status_running_and_test_parse() {
+        let dsh = r#"{"ok":true,"data":{
+            "system":{"path":"/bin/dsh","version":"0.2.1"},
+            "running":{"url":"http://127.0.0.1:3080","port":3080,"managed":true,"version":"1.0.0","source":"host"},
+            "starting":false,
+            "versionSource":{"mode":"auto","effective":"host","hostVersion":"1.0.0"},
+            "config":{"npm_registry":"https://registry.npmjs.org","dsh_mirror":"https://mirror.test",
+                      "source_mode":"auto","version_source":"auto","proxy":{"mode":"auto","http_proxy":null}},
+            "proxyEffective":{"endpoint":null,"autoFallback":true}
+        }}"#;
+        let view = parse_dsh_source_status(dsh).unwrap();
+        assert_eq!(view.system_path.as_deref(), Some("/bin/dsh"));
+        assert_eq!(view.running.as_ref().map(|r| r.port), Some(3080));
+        assert!(view.running.as_ref().is_some_and(|r| r.managed));
+        assert_eq!(view.dsh_mirror.as_deref(), Some("https://mirror.test"));
+        assert!(view.proxy_auto_fallback);
+        let opencode = r#"{"ok":true,"data":{
+            "system":null,
+            "versionSource":{"mode":"system","effective":"system","hostVersion":null},
+            "config":{"version_source":"system","source_mode":"auto","npm_registry":"https://r"},
+            "isolatedSessionDb":true
+        }}"#;
+        let view = parse_opencode_source_status(opencode).unwrap();
+        assert_eq!(view.version_source_mode.as_deref(), Some("system"));
+        assert_eq!(view.isolated_session_db, Some(true));
+        assert!(view.running.is_none());
+        let test = r#"{"ok":true,"data":{"reachable":false,"latency_ms":null,"error":"x","error_kind":"network","http_status":null}}"#;
+        let parsed = parse_dsh_test(test).unwrap();
+        assert!(!parsed.reachable);
+        assert_eq!(parsed.error_kind.as_deref(), Some("network"));
     }
 
     #[test]

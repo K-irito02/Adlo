@@ -3577,6 +3577,32 @@ mod tests {
                 total: 10,
                 cancellable: true,
             }),
+            source: Some(harness::DshSourceStatusView {
+                system_path: Some("C:/bin/dsh.exe".into()),
+                system_version: Some("0.2.1".into()),
+                running: Some(harness::DshRunningView {
+                    url: "http://127.0.0.1:3080".into(),
+                    port: 3080,
+                    managed: true,
+                    version: Some("1.0.0".into()),
+                    source: Some("host".into()),
+                }),
+                version_source_mode: Some("auto".into()),
+                effective: Some("host".into()),
+                host_version: Some("1.0.0".into()),
+                npm_registry: Some("https://registry.npmjs.org".into()),
+                proxy_mode: Some("auto".into()),
+                isolated_session_db: Some(false),
+                ..Default::default()
+            }),
+            source_errors: Vec::new(),
+            test_result: Some(harness::DshTestView {
+                reachable: true,
+                latency_ms: Some(42),
+                error_kind: None,
+                http_status: None,
+            }),
+            test_error: None,
             errors: Vec::new(),
         };
         let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
@@ -3599,6 +3625,20 @@ mod tests {
             "dsh-install-button",
             "dsh-catalog-stable-0",
             "dsh-catalog-install-stable-0",
+            "dsh-source",
+            "dsh-source-mode-auto",
+            "dsh-source-mode-system",
+            "dsh-source-mode-host",
+            "dsh-source-system",
+            "dsh-source-running",
+            "dsh-source-registry",
+            "dsh-source-proxy",
+            "dsh-mirror-input",
+            "dsh-mirror-save",
+            "dsh-test-input",
+            "dsh-test-button",
+            "dsh-test-result",
+            "dsh-isolated-session-db-toggle",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing harness key {key}");
         }
