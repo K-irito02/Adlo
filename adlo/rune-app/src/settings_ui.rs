@@ -792,15 +792,74 @@ fn about_view(state: &State, t: &Theme, lang: Lang) -> El {
             .color(t.text_secondary),
         )
         .child(
-            raw_text("刷新")
-                .key("about-refresh")
-                .role("button")
-                .focusable(true)
-                .font(type_::LABEL)
-                .color(t.accent)
-                .on_press(|state: &mut State| {
-                    crate::periph_ui::request(state, crate::periph::PeripheralOp::LoadAppInfo);
-                }),
+            row()
+                .key("about-actions")
+                .w_full()
+                .center_y()
+                .gap(6.0)
+                .child(
+                    raw_text("刷新")
+                        .key("about-refresh")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(|state: &mut State| {
+                            crate::periph_ui::request(
+                                state,
+                                crate::periph::PeripheralOp::LoadAppInfo,
+                            );
+                        }),
+                )
+                .child(
+                    raw_text("检查更新")
+                        .key("about-check-update")
+                        .role("button")
+                        .focusable(true)
+                        .font(type_::LABEL)
+                        .color(t.accent)
+                        .on_press(|state: &mut State| {
+                            let current = state
+                                .periph
+                                .app_info
+                                .as_ref()
+                                .map(|info| info.version.clone())
+                                .unwrap_or_else(|| "0.0.0".to_string());
+                            crate::periph_ui::request(
+                                state,
+                                crate::periph::PeripheralOp::CheckUpdate {
+                                    current_version: current,
+                                },
+                            );
+                        }),
+                ),
         );
+    if let Some(update) = &state.periph.update_check {
+        let status = update.summary();
+        view = view.child(
+            raw_text(status)
+                .key("about-update-status")
+                .font(type_::LABEL)
+                .color(if update.available { t.success } else { t.text_secondary })
+                .wrap(),
+        );
+        if let Some(notes) = &update.notes {
+            view = view.child(
+                raw_text(notes.clone())
+                    .key("about-update-notes")
+                    .font(type_::LABEL)
+                    .color(t.text_secondary)
+                    .wrap(),
+            );
+        }
+        if update.available {
+            view = view.child(
+                raw_text("下载与安装由原生更新链处理（Slice 8 迁移）")
+                    .key("about-update-install-note")
+                    .font(type_::LABEL)
+                    .color(t.text_muted),
+            );
+        }
+    }
     view
 }

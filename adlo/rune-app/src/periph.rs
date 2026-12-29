@@ -116,6 +116,9 @@ pub enum PeripheralOp {
     },
     DefaultBrowserStatus,
     DefaultBrowserRegister,
+    CheckUpdate {
+        current_version: String,
+    },
 }
 
 impl PeripheralOp {
@@ -134,6 +137,7 @@ impl PeripheralOp {
             Self::ContentScripts { .. } => "判定插件内容脚本",
             Self::DefaultBrowserStatus => "读取默认浏览器状态",
             Self::DefaultBrowserRegister => "注册默认浏览器并打开设置",
+            Self::CheckUpdate { .. } => "检查应用更新",
         }
     }
 }
@@ -143,6 +147,7 @@ pub enum PeripheralUpdate {
     AppInfo(Result<AppInfoView, String>),
     ContentScripts(Result<Vec<ContentScriptDecisionView>, String>),
     DefaultBrowser(Result<crate::default_browser::DefaultBrowserStatus, String>),
+    Update(Result<crate::update::UpdateCheckView, String>),
     Clipboard(Result<Vec<ClipboardItemView>, String>),
     Sysmon(Result<SysmonView, String>),
     Plugins(Result<Vec<PluginView>, String>),
@@ -406,6 +411,7 @@ mod native {
                     PeripheralOp::DefaultBrowserStatus | PeripheralOp::DefaultBrowserRegister => {
                         PeripheralUpdate::DefaultBrowser(Err(error))
                     },
+                    PeripheralOp::CheckUpdate { .. } => PeripheralUpdate::Update(Err(error)),
                     PeripheralOp::LoadPlugins
                     | PeripheralOp::PluginStatus { .. }
                     | PeripheralOp::PluginUninstall { .. } => PeripheralUpdate::Plugins(Err(error)),
@@ -505,6 +511,9 @@ mod native {
                     Err(error) => PeripheralUpdate::Plugins(Err(error)),
                 }
             },
+            PeripheralOp::CheckUpdate { current_version } => {
+                PeripheralUpdate::Update(Ok(crate::update::check(current_version)))
+            },
             PeripheralOp::DefaultBrowserStatus => {
                 PeripheralUpdate::DefaultBrowser(Ok(crate::default_browser::status()))
             },
@@ -549,6 +558,13 @@ pub fn run(_base_url: &str, op: &PeripheralOp) -> PeripheralUpdate {
         PeripheralOp::ContentScripts { .. } => PeripheralUpdate::ContentScripts(Err(error)),
         PeripheralOp::DefaultBrowserStatus | PeripheralOp::DefaultBrowserRegister => {
             PeripheralUpdate::DefaultBrowser(Err(error))
+        },
+        PeripheralOp::CheckUpdate { current_version } => {
+            PeripheralUpdate::Update(Ok(crate::update::UpdateCheckView {
+                current_version: current_version.clone(),
+                error: Some("浏览器模式暂不支持更新检查，请在桌面端执行".to_string()),
+                ..Default::default()
+            }))
         },
         PeripheralOp::LoadPlugins
         | PeripheralOp::PluginStatus { .. }

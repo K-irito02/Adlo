@@ -31,6 +31,7 @@ mod terminal;
 mod terminal_ui;
 mod theme;
 mod transport;
+mod update;
 mod workspace;
 mod workspace_events;
 mod workspace_ui;
@@ -3852,6 +3853,15 @@ mod tests {
             link_open_method: None,
             agent_link_intercept: None,
         });
+        state.periph.update_check = Some(update::UpdateCheckView {
+            current_version: "1.2.3".into(),
+            available: true,
+            version: Some("1.3.0".into()),
+            notes: Some("修复若干问题".into()),
+            source: Some("gitee".into()),
+            install_url: Some("https://example.test/adlo.exe".into()),
+            ..Default::default()
+        });
         let mut rt = rune::Runtime::new(state, view, (1280.0, 800.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);
         let tree = rt.accessibility_json();
@@ -3862,6 +3872,10 @@ mod tests {
             "about-webview",
             "about-log-dir",
             "about-refresh",
+            "about-check-update",
+            "about-update-status",
+            "about-update-notes",
+            "about-update-install-note",
         ] {
             assert!(by_key(&tree, key).is_some(), "missing about key {key}");
         }

@@ -14,6 +14,7 @@ use crate::periph::{
 };
 use crate::shell::ToastKind;
 use crate::theme::Theme;
+use crate::update::UpdateCheckView;
 
 fn raw_text(value: impl Into<String>) -> El {
     rune::text(value.into())
@@ -33,6 +34,7 @@ pub struct PeripheralUiState {
     pub content_scripts: Vec<ContentScriptDecisionView>,
     pub default_browser: Option<DefaultBrowserStatus>,
     pub default_browser_error: Option<String>,
+    pub update_check: Option<UpdateCheckView>,
     pub error: Option<String>,
     pub clipboard_open: bool,
     pub sysmon_open: bool,
@@ -97,6 +99,12 @@ pub fn apply_update(state: &mut State, update: PeripheralUpdate) {
         },
         PeripheralUpdate::DefaultBrowser(Err(error)) => {
             state.periph.default_browser_error = Some(error.clone());
+            state.shell.push_toast(error, ToastKind::Error);
+        },
+        PeripheralUpdate::Update(Ok(view)) => {
+            state.periph.update_check = Some(view);
+        },
+        PeripheralUpdate::Update(Err(error)) => {
             state.shell.push_toast(error, ToastKind::Error);
         },
     }
