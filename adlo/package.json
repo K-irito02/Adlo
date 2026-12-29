@@ -71,6 +71,8 @@
     "retro:export": "node ./scripts/retro-export.mjs",
     "retro:summary": "node ./scripts/retro-summary.mjs",
     "test:clipboard-e2e": "cargo test -p adl-clipboard --test clipboard_capture -- --ignored --nocapture",
+    "rune:build": "node ./scripts/build-rune.mjs",
+    "rune:build:release": "node ./scripts/build-rune.mjs --profile release",
     "frontend:dev": "pnpm --dir frontend run dev",
     "frontend:build": "pnpm --dir frontend run build",
     "frontend:typecheck": "pnpm --dir frontend run typecheck",

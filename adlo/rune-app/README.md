@@ -1,5 +1,7 @@
 # adlo-rune
 
+构建/暂存入口：`node adlo/scripts/build-rune.mjs [--profile debug|release] [--out <dir>]`（或 `pnpm --dir adlo run rune:build[:release]`），会同时构建并暂存 `adlo-rune` 与 SMTC 辅助进程 `adlo-media-session`。
+
 Adlo Rune 壳（全面迁移首个切片：壳基座 + 既有迁移屏）：同一份 `src/lib.rs` 同时面向桌面与
 `wasm32`，通过 `ADL_SERVER_URL`（或 `ADL_SERVER_PORT`）连接本地 `adl-server`，使用
 `/health`、`/env/status`、`/env/install`、`/env/recheck`、`/env/select-source`
